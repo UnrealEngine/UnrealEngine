@@ -2,7 +2,6 @@
 
 #include "Elements/PCGSpawnSplineMesh.h"
 
-#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGManagedResource.h"
 #include "PCGPin.h"
@@ -178,13 +177,13 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (!SourceComponent)
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	if (!ExecutionSource)
 	{
 		return true;
 	}
 
-	return ExecuteSlice(Context, [this, Settings, SourceComponent](ContextType* Context, const ExecStateType& ExecState, IterStateType& IterState, const uint32 IterIndex)
+	return ExecuteSlice(Context, [this, Settings](ContextType* Context, const ExecStateType& ExecState, IterStateType& IterState, const uint32 IterIndex)
 	{
 		if (Context->GetIterationStateResult(IterIndex) != EPCGTimeSliceInitResult::Success)
 		{
@@ -306,7 +305,10 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 			IterState.SMCBuilderParams.SettingsCrc = Settings->GetSettingsCrc();
 			ensure(IterState.SMCBuilderParams.SettingsCrc.IsValid());
 
-			if (USplineMeshComponent* SplineMeshComponent = UPCGActorHelpers::GetOrCreateSplineMeshComponent(ExecState.TargetActor, SourceComponent, IterState.SMCBuilderParams, Context))
+			IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+			check(ExecutionSource); // not likely to happen since it was tested at the beginning of the execute.
+
+			if (USplineMeshComponent* SplineMeshComponent = UPCGActorHelpers::GetOrCreateSplineMeshComponent(ExecState.TargetActor, ExecutionSource, IterState.SMCBuilderParams, Context))
 			{
 				// Apply the overrides on the spawned component
 				if (IterState.ComponentOverrides.IsValid())
@@ -315,7 +317,11 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 					IterState.ComponentOverrides.Apply(IterState.ElementIndex);
 
 					// Since the component overrides can override the component tags, we need to ensure that the default tags are still present
-					SplineMeshComponent->ComponentTags.AddUnique(SourceComponent->GetFName());
+					if (UObject* ExecutionSourceObject = Cast<UObject>(ExecutionSource))
+					{
+						SplineMeshComponent->ComponentTags.AddUnique(ExecutionSourceObject->GetFName());
+					}
+					
 					SplineMeshComponent->ComponentTags.AddUnique(PCGHelpers::DefaultPCGTag);
 				}
 

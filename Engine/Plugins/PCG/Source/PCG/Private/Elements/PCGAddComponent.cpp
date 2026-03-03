@@ -2,8 +2,8 @@
 
 #include "Elements/PCGAddComponent.h"
 
-#include "PCGComponent.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedResourceContainer.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -244,8 +244,8 @@ bool FPCGAddComponentElement::ExecuteInternal(FPCGContext* InContext) const
 	TArray<FPCGTaggedData> TargetActors = Context->InputData.GetInputsByPin(PCGAddComponentConstants::TargetActorPinLabel);
 
 	// Early outs & validation
-	const UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (Inputs.Num() == 0 || !SourceComponent)
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	if (Inputs.Num() == 0 || !ExecutionSource)
 	{
 		return true;
 	}
@@ -351,8 +351,14 @@ bool FPCGAddComponentElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 		else
 		{
-			// Wrap on default actor namely the owner of the PCG component.
-			TargetActorAccessor = MakeUnique<FPCGConstantValueAccessor<FSoftObjectPath>>(FSoftObjectPath(SourceComponent->GetOwner()));
+			if (!ExecutionSource->GetExecutionState().GetTarget())
+			{
+				PCGE_LOG(Error, GraphAndLog, LOCTEXT("DefaultTargetSourceInvalid", "Unable to retrieve the owner of the execution source."));
+				continue;
+			}
+
+			// Wrap on the execution source target (in most cases, this will be the owner of the PCG component)
+			TargetActorAccessor = MakeUnique<FPCGConstantValueAccessor<FSoftObjectPath>>(FSoftObjectPath(ExecutionSource->GetExecutionState().GetTarget()));
 			TargetActorKeys = MakeUnique<FPCGAttributeAccessorKeysSingleObjectPtr<void>>();
 		}
 
@@ -418,9 +424,9 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 	check(OutputComponentAccessor && OutputComponentKeys);
 
 	// TODO: implement component reuse
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	check(SourceComponent);
-	const bool bIsInPreviewMode = SourceComponent->IsInPreviewMode();
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	check(ExecutionSource);
+	const bool bIsInPreviewMode = ExecutionSource->GetExecutionState().IsInPreviewMode();
 	const EObjectFlags ObjectFlags = bIsInPreviewMode ? RF_Transient : RF_NoFlags;
 
 	// Similar approach to PCGMetadataCommon::ApplyOnAccessorRange
@@ -433,8 +439,16 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 		return;
 	}
 
+	FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(ExecutionSource);
+	UObject* ExecutionSourceAsObject = Cast<UObject>(ExecutionSource);
+	if (!ManagedResourcesContainerHelper.IsValid() || !ExecutionSourceAsObject)
+	{
+		// Need resource container for tracking purposes
+		return;
+	}
+
 	// TODO: root location? (needed for reuse) + settings UID
-	UPCGManagedComponentList* Resource = NewObject<UPCGManagedComponentList>(SourceComponent);
+	UPCGManagedComponentList* Resource = NewObject<UPCGManagedComponentList>(ExecutionSourceAsObject);
 	check(Resource);
 	Resource->GeneratedComponents.Reserve(NumberOfEntries);
 
@@ -532,7 +546,11 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 					SceneComponent->SetWorldTransform(Transform);
 				}
 
-				Component->ComponentTags.Add(SourceComponent->GetFName());
+				if (UObject* SourceObject = Cast<UObject>(ExecutionSource))
+				{
+					Component->ComponentTags.Add(SourceObject->GetFName());
+				}
+				
 				Component->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
 
 				// Add component reference on output data
@@ -550,7 +568,7 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 	// Finally add the resource to the component
 	if (!Resource->GeneratedComponents.IsEmpty())
 	{
-		SourceComponent->AddToManagedResources(Resource);
+		ManagedResourcesContainerHelper.AddManagedResource(Resource);
 	}	
 }
 

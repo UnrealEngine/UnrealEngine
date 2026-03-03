@@ -367,8 +367,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 
-	UPCGComponent* PCGComponent = Cast<UPCGComponent>(ExecutionSource);
-	AActor* Self = PCGComponent ? PCGComponent->GetOwner() : nullptr;
+	AActor* Self = ExecutionSource ? ExecutionSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
 
 	if (!Context->bPerformedQuery)
 	{
@@ -598,6 +597,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 	if (Context->bPerformedQuery)
 	{
 #if WITH_EDITOR
+		UPCGComponent* PCGComponent = Cast<UPCGComponent>(ExecutionSource);
 		// Remove ignored change origins now that we've completed the wait tasks.
 		UPCGComponent* OriginalComponent = PCGComponent ? PCGComponent->GetOriginalComponent() : nullptr;
 		if (OriginalComponent)

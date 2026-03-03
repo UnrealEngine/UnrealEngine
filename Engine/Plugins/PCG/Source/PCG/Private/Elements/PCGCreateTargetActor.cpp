@@ -2,14 +2,15 @@
 
 #include "Elements/PCGCreateTargetActor.h"
 
-#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGCrc.h"
 #include "PCGElement.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedResourceContainer.h"
 #include "PCGModule.h"
 #include "PCGParamData.h"
 #include "Data/PCGPointData.h"
+#include "Graph/PCGStackContext.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGDataLayerHelpers.h"
 #include "Helpers/PCGHelpers.h"
@@ -368,8 +369,8 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	const bool bHasAuthority = !SourceComponent || (SourceComponent->GetOwner() && SourceComponent->GetOwner()->HasAuthority());
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	const bool bHasAuthority = !ExecutionSource || ExecutionSource->GetExecutionState().HasAuthority();
 	const bool bSpawnedActorRequiresAuthority = CastChecked<AActor>(Settings->TemplateActorClass->GetDefaultObject())->GetIsReplicated();
 
 	if (!bHasAuthority && bSpawnedActorRequiresAuthority)
@@ -392,9 +393,9 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 	}
 
 	UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(TargetActor->GetWorld(), Settings->TemplateActorClass, Transform, SpawnParams);
-	SpawnDefaultActorParams.bIsRuntime = (SourceComponent && SourceComponent->IsManagedByRuntimeGenSystem());
+	SpawnDefaultActorParams.bIsRuntime = (ExecutionSource && ExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem());
 #if WITH_EDITOR
-	SpawnDefaultActorParams.bIsPreviewActor = (SourceComponent && SourceComponent->IsInPreviewMode());
+	SpawnDefaultActorParams.bIsPreviewActor = (ExecutionSource && ExecutionSource->GetExecutionState().IsInPreviewMode());
 
 	int32 DataLayerCrc;
 	SpawnDefaultActorParams.DataLayerInstances = PCGDataLayerHelpers::GetDataLayerInstancesAndCrc(Context, Settings->DataLayerSettings, TargetActor, DataLayerCrc);
@@ -404,6 +405,7 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 	SpawnDefaultActorParams.HLODLayer = PCGHLODHelpers::GetHLODLayerAndCrc(Context, Settings->HLODSettings, TargetActor, TemplateActorOrDefault, HLODLayerCrc);
 #endif
 
+	FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(ExecutionSource);
 	UPCGManagedActors* ReusableResource = nullptr;
 	FPCGCrc ResourceCrc;
 
@@ -443,9 +445,9 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 			const FPCGCrc AdditionalCRC = PCGCreateTargetActor::GetAdditionalDependenciesCrc(SpawnDefaultActorParams, TargetActor);
 			ResourceCrc.Combine(AdditionalCRC);
 
-			if (SourceComponent)
+			if (ManagedResourcesContainerHelper.IsValid())
 			{
-				SourceComponent->ForEachManagedResource([&ReusableResource, ResourceCrc, &Context, bIsPreview = SpawnDefaultActorParams.bIsPreviewActor](UPCGManagedResource* InResource)
+				ManagedResourcesContainerHelper.ForEachManagedResource([&ReusableResource, ResourceCrc, &Context, bIsPreview = SpawnDefaultActorParams.bIsPreviewActor](UPCGManagedResource* InResource)
 				{
 					if (ReusableResource)
 					{
@@ -530,9 +532,9 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 	// Create Resource if it isn't reused
 	if (!ReusableResource)
 	{
-		if (SourceComponent)
+		if(UObject* ExecutionSourceObject = Cast<UObject>(ExecutionSource); ExecutionSourceObject && ManagedResourcesContainerHelper.IsValid())
 		{
-			UPCGManagedActors* ManagedActors = NewObject<UPCGManagedActors>(SourceComponent);
+			UPCGManagedActors* ManagedActors = NewObject<UPCGManagedActors>(ExecutionSourceObject);
 			if (ResourceCrc.IsValid())
 			{
 				ManagedActors->SetCrc(ResourceCrc);
@@ -543,7 +545,7 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 			ManagedActors->GetMutableGeneratedActors().AddUnique(GeneratedActor);
 			ManagedActors->bSupportsReset = !Settings->bDeleteActorsBeforeGeneration;
 
-			SourceComponent->AddToManagedResources(ManagedActors);
+			ManagedResourcesContainerHelper.AddManagedResource(ManagedActors);
 		}
 	}
 

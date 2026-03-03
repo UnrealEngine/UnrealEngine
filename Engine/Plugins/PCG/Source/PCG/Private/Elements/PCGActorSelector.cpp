@@ -122,8 +122,7 @@ namespace PCGActorSelector
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGActorSelector::FindActor);
 
 		UWorld* World = InExecutionSource ? InExecutionSource->GetExecutionState().GetWorld() : nullptr;
-		const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource);
-		AActor* Self = PCGComponent ? PCGComponent->GetOwner() : nullptr;
+		AActor* Self = InExecutionSource ? InExecutionSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
 
 		TArray<AActor*> FoundActors;
 
@@ -251,8 +250,7 @@ namespace PCGActorSelector
 		case EPCGActorFilter::Original:
 		{
 			APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(Self);
-			UPCGComponent* OriginalComponent = (PartitionActor && PCGComponent) ? PartitionActor->GetOriginalComponent(PCGComponent) : nullptr;
-			AActor* OriginalActor = OriginalComponent ? OriginalComponent->GetOwner() : nullptr;
+			AActor* OriginalActor = PartitionActor && InExecutionSource ? InExecutionSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
 			if (OriginalActor)
 			{
 				ActorsToCheck.Add(OriginalActor);
@@ -451,15 +449,12 @@ bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const 
 			return false;
 		}
 
-		// @todo_pcg: support execution source
-		const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource);
-
 		// InKey provide the info for selecting a given actor.
 		// We reconstruct the selector settings from this key, and we also force it to SelectMultiple, since
 		// we want to gather all the actors that matches this given key, to find if ours matches.
 		FPCGActorSelectorSettings SelectorSettings = FPCGActorSelectorSettings::ReconstructFromKey(*this);
 		SelectorSettings.bSelectMultiple = true;
-		TArray<AActor*> AllActors = PCGActorSelector::FindActors(SelectorSettings, PCGComponent, [](const AActor*) { return true; }, [](const AActor*) { return true; });
+		TArray<AActor*> AllActors = PCGActorSelector::FindActors(SelectorSettings, InExecutionSource, [](const AActor*) { return true; }, [](const AActor*) { return true; });
 		return AllActors.Contains(InActor);
 	}
 

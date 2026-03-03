@@ -3,9 +3,9 @@
 #include "Elements/PCGCreateSpline.h"
 
 #include "PCGCommon.h"
-#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedResourceContainer.h"
 #include "PCGPin.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSplineData.h"
@@ -207,10 +207,15 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 		if (Settings->Mode != EPCGCreateSplineMode::CreateDataOnly)
 		{
 			check(IsInGameThread());
-			if (UPCGComponent* SourceComponent = CastChecked<UPCGComponent>(Context->ExecutionSource.Get()))
+
+			IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+			FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(ExecutionSource);
+			UObject* ExecutionSourceAsObject = Cast<UObject>(ExecutionSource);
+
+			if(ExecutionSourceAsObject && ManagedResourcesContainerHelper.IsValid())
 			{
 				SplineComponent = NewObject<USplineComponent>(SplineActor);
-				SplineComponent->ComponentTags.Add(SourceComponent->GetFName());
+				SplineComponent->ComponentTags.Add(ExecutionSourceAsObject->GetFName());
 				SplineComponent->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
 				for (const FName& Tag : Settings->TagsToAddOnComponents)
 				{
@@ -227,10 +232,10 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 
 				SplineData->ApplyTo(SplineComponent);
 
-				UPCGManagedComponent* ManagedComponent = NewObject<UPCGManagedComponent>(SourceComponent);
+				UPCGManagedComponent* ManagedComponent = NewObject<UPCGManagedComponent>(ExecutionSourceAsObject);
 				ManagedComponent->GeneratedComponent = SplineComponent;
 
-				SourceComponent->AddToManagedResources(ManagedComponent);
+				ManagedResourcesContainerHelper.AddManagedResource(ManagedComponent);
 			}
 		}
 

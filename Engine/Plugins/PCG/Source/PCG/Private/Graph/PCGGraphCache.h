@@ -12,7 +12,6 @@
 #include "UObject/ObjectKey.h"
 
 class IPCGElement;
-class UPCGComponent;
 class UPCGNode;
 class UPCGSettings;
 

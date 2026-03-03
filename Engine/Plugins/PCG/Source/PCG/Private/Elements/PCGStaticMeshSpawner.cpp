@@ -2,9 +2,9 @@
 
 #include "Elements/PCGStaticMeshSpawner.h"
 
-#include "PCGComponent.h"
 #include "PCGCustomVersion.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedResourceContainer.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGKernelHelpers.h"
 #include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
@@ -283,11 +283,13 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 		return true;
 	}
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (!SourceComponent)
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	if (!ExecutionSource)
 	{
 		return true;
 	}
+
+	FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(ExecutionSource);
 
 #if WITH_EDITOR
 	// In editor, we always want to generate this data for inspection & to prevent caching issues
@@ -299,7 +301,7 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 	// Check if we can reuse existing resources on an "all-or-nothing" basis
 	bool& bSkippedDueToReuse = Context->bSkippedDueToReuse;
 
-	if (!Context->bReuseCheckDone && PCGStaticMeshSpawner::CVarAllowISMReuse.GetValueOnAnyThread())
+	if (!Context->bReuseCheckDone && PCGStaticMeshSpawner::CVarAllowISMReuse.GetValueOnAnyThread() && ManagedResourcesContainerHelper.IsValid())
 	{
 		// Compute CRC if it has not been computed (it likely isn't, but this is to futureproof this)
 		if (!Context->DependenciesCrc.IsValid())
@@ -322,7 +324,7 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 		{
 			int32 CrcReuseCount = 0;
 			TArray<UPCGManagedISMComponent*> MISMCs;
-			SourceComponent->ForEachManagedResource([&MISMCs, &Context, Settings, &CrcReuseCount](UPCGManagedResource* InResource)
+			ManagedResourcesContainerHelper.ForEachManagedResource([&MISMCs, &Context, Settings, &CrcReuseCount](UPCGManagedResource* InResource)
 			{
 				if (UPCGManagedISMComponent* Resource = Cast<UPCGManagedISMComponent>(InResource))
 				{
@@ -414,7 +416,7 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 			// Prior to selection, if we have MISMC resources that have the same settings crc & the same data crc,
 			// We can skip the selection here, unless we need to output the data (again, could/should be cached instead).
 			FPCGCrc DataCrc;
-			if(!bSkippedDueToReuse && PCGStaticMeshSpawner::CVarAllowISMReuse.GetValueOnAnyThread())
+			if(!bSkippedDueToReuse && PCGStaticMeshSpawner::CVarAllowISMReuse.GetValueOnAnyThread() && ManagedResourcesContainerHelper.IsValid())
 			{
 				ensure(Context->DependenciesCrc.IsValid()); // should have been done earlier
 
@@ -437,7 +439,7 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 
 				int32 DataCrcReuseCount = 0;
 				TArray<UPCGManagedISMComponent*> MISMCs;
-				SourceComponent->ForEachManagedResource([&MISMCs, &SettingsCrc, &DataCrc, &Context, &DataCrcReuseCount](UPCGManagedResource* InResource)
+				ManagedResourcesContainerHelper.ForEachManagedResource([&MISMCs, &SettingsCrc, &DataCrc, &Context, &DataCrcReuseCount](UPCGManagedResource* InResource)
 				{
 					if (UPCGManagedISMComponent* Resource = Cast<UPCGManagedISMComponent>(InResource))
 					{
@@ -809,13 +811,13 @@ void FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances(FPCGStaticMeshSpawne
 
 	Params.bAllowDescriptorChanges = Settings->bAllowDescriptorChanges;
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (!ensure(SourceComponent))
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	if (!ensure(ExecutionSource))
 	{
 		return;
 	}
 
-	UPCGManagedISMComponent* MISMC = UPCGActorHelpers::GetOrCreateManagedISMC(TargetActor, SourceComponent, Params, Context);
+	UPCGManagedISMComponent* MISMC = UPCGActorHelpers::GetOrCreateManagedISMC(TargetActor, ExecutionSource, Params, Context);
 
 	check(MISMC);
 

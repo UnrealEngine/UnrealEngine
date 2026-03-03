@@ -2,7 +2,6 @@
 
 #include "Elements/PCGCreatePointsGrid.h"
 
-#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "Data/PCGPointArrayData.h"
 #include "Elements/PCGCreatePoints.h"
@@ -73,16 +72,14 @@ bool FPCGCreatePointsGridElement::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	FTransform LocalTransform = Settings->CoordinateSpace == EPCGCoordinateSpace::World ? FTransform::Identity : Context->ExecutionSource->GetExecutionState().GetTransform();
-
-	if (Settings->CoordinateSpace == EPCGCoordinateSpace::OriginalComponent)
+	FTransform LocalTransform = FTransform::Identity;
+	if (Settings->CoordinateSpace == EPCGCoordinateSpace::LocalComponent)
 	{
-		UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-		if (SourceComponent)
-		{
-			check(SourceComponent->GetOriginalComponent() && SourceComponent->GetOriginalComponent()->GetOwner());
-			LocalTransform = SourceComponent->GetOriginalComponent()->GetOwner()->GetActorTransform();
-		}
+		LocalTransform = Context->ExecutionSource->GetExecutionState().GetTransform();
+	}
+	else if (Settings->CoordinateSpace == EPCGCoordinateSpace::OriginalComponent)
+	{
+		LocalTransform = Context->ExecutionSource->GetExecutionState().GetOriginalTransform();
 	}
 
 	// Reset the scale on the local transform since we don't want to derive the points scale from the referential

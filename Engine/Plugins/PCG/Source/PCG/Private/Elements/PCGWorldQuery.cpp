@@ -2,7 +2,6 @@
 
 #include "Elements/PCGWorldQuery.h"
 
-#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGSubsystem.h"
 #include "Grid/PCGLandscapeCache.h"
@@ -250,8 +249,7 @@ bool FPCGWorldRayHitQueryElement::ExecuteInternal(FPCGContext* Context) const
 			{
 				BoundsCheck = [Data, ExecutionSource](const AActor* OtherActor) -> bool
 				{
-					// @todo_pcg: adapt to IPCGGraphExecutionSource (currently only for partitioning which isn't supported by other types than UPCGComponent)
-					const FBox OtherActorBounds = OtherActor ? PCGHelpers::GetGridBounds(OtherActor, Cast<UPCGComponent>(ExecutionSource)) : FBox(EForceInit::ForceInit);
+					const FBox OtherActorBounds = OtherActor ? PCGHelpers::GetGridBounds(OtherActor, ExecutionSource) : FBox(EForceInit::ForceInit);
 					return OtherActorBounds.Intersect(Data->Bounds);
 				};
 			}

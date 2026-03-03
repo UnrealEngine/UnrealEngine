@@ -2,7 +2,6 @@
 
 #include "Elements/Landscape/PCGWaitLandscapeReady.h"
 
-#include "PCGComponent.h"
 #include "PCGSubsystem.h"
 #include "Elements/PCGActorSelector.h"
 
@@ -56,8 +55,7 @@ bool FPCGWaitLandscapeReadyElement::ExecuteInternal(FPCGContext* InContext) cons
 		auto BoundsCheck = [](const AActor*) -> bool { return true; };
 		auto SelfIgnoreCheck = [](const AActor*) -> bool { return true; };
 
-		const UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-		TArray<AActor*> FoundLandscapeProxies = PCGActorSelector::FindActors(ActorSelector, SourceComponent, BoundsCheck, SelfIgnoreCheck);
+		TArray<AActor*> FoundLandscapeProxies = PCGActorSelector::FindActors(ActorSelector, Context->ExecutionSource.Get(), BoundsCheck, SelfIgnoreCheck);
 
 		for (AActor* Proxy : FoundLandscapeProxies)
 		{

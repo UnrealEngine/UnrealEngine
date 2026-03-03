@@ -2,9 +2,9 @@
 
 #include "Elements/PCGSpawnSpline.h"
 
-#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedResourceContainer.h"
 #include "Data/PCGSplineData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGHelpers.h"
@@ -53,8 +53,11 @@ bool FPCGSpawnSplineElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPCGSpawnSplineSettings* Settings = InContext->GetInputSettings<UPCGSpawnSplineSettings>();
 	check(Settings);
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
-	if (!*Settings->SplineComponent || !SourceComponent)
+	IPCGGraphExecutionSource* ExecutionSource = InContext->ExecutionSource.Get();
+	UObject* ExecutionSourceObject = Cast<UObject>(ExecutionSource);
+	FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(ExecutionSource);
+
+	if (!*Settings->SplineComponent || !ExecutionSource || !ManagedResourcesContainerHelper.IsValid())
 	{
 		return true;
 	}
@@ -117,9 +120,9 @@ bool FPCGSpawnSplineElement::ExecuteInternal(FPCGContext* InContext) const
 
 		InSplineData->ApplyTo(SplineComponent);
 
-		UPCGManagedComponent* ManagedComponent = NewObject<UPCGManagedComponent>(SourceComponent);
+		UPCGManagedComponent* ManagedComponent = NewObject<UPCGManagedComponent>(ExecutionSourceObject);
 		ManagedComponent->GeneratedComponent = SplineComponent;
-		SourceComponent->AddToManagedResources(ManagedComponent);
+		ManagedResourcesContainerHelper.AddManagedResource(ManagedComponent);
 
 		if (!Settings->PropertyOverrideDescriptions.IsEmpty())
 		{
@@ -137,7 +140,11 @@ bool FPCGSpawnSplineElement::ExecuteInternal(FPCGContext* InContext) const
 
 		// Add tags, both the default ones (source name + PCG Generated) and the ones from the override pin.
 		// We do this after the override in the case that the override was writing the tags.
-		SplineComponent->ComponentTags.Add(SourceComponent->GetFName());
+		if (ExecutionSourceObject)
+		{
+			SplineComponent->ComponentTags.Add(ExecutionSourceObject->GetFName());
+		}
+		
 		SplineComponent->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
 		for (const FName& Tag : Settings->TagsToAddOnComponents)
 		{

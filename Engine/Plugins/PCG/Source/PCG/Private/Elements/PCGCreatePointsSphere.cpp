@@ -2,7 +2,6 @@
 
 #include "Elements/PCGCreatePointsSphere.h"
 
-#include "PCGComponent.h"
 #include "Data/PCGBasePointData.h"
 #include "Elements/PCGCreatePoints.h"
 #include "Helpers/PCGAsync.h"
@@ -393,6 +392,13 @@ FPCGElementPtr UPCGCreatePointsSphereSettings::CreateElement() const
 bool FPCGCreatePointsSphereElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGCreatePointsSphereElement::Execute);
+	check(InContext);
+
+	if (!InContext->ExecutionSource.IsValid())
+	{
+		return true;
+	}
+
 	const UPCGCreatePointsSphereSettings* Settings = InContext->GetInputSettings<UPCGCreatePointsSphereSettings>();
 
 	// Used for culling, regardless of generation coordinate space
@@ -462,16 +468,14 @@ bool FPCGCreatePointsSphereElement::ExecuteInternal(FPCGContext* InContext) cons
 	UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(InContext);
 	Output.Data = PointData;
 
-	FTransform LocalTransform = Settings->CoordinateSpace == EPCGCoordinateSpace::World ? FTransform::Identity : InContext->ExecutionSource->GetExecutionState().GetTransform();
-
-	if (Settings->CoordinateSpace == EPCGCoordinateSpace::OriginalComponent)
+	FTransform LocalTransform = FTransform::Identity;
+	if (Settings->CoordinateSpace == EPCGCoordinateSpace::LocalComponent)
 	{
-		UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
-		if (SourceComponent)
-		{
-			check(SourceComponent->GetOriginalComponent() && SourceComponent->GetOriginalComponent()->GetOwner());
-			LocalTransform = SourceComponent->GetOriginalComponent()->GetOwner()->GetActorTransform();
-		}
+		LocalTransform = InContext->ExecutionSource->GetExecutionState().GetTransform();
+	}
+	else if (Settings->CoordinateSpace == EPCGCoordinateSpace::OriginalComponent)
+	{
+		LocalTransform = InContext->ExecutionSource->GetExecutionState().GetOriginalTransform();
 	}
 
 	// Point scale should not be relative to the coordinate space
