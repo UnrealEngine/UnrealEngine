@@ -72,19 +72,19 @@ struct FGroomFilterSettings
 
 	// Total number of cards to generate for this LOD settings
 	UPROPERTY(EditAnywhere, Category="Groom Cards", meta=(ClampMin="1", ClampMax="100000", DisplayName = "Num Clumps"))
-	int32 NumClumps = 50;
+	int32 NumClumps = 800;
 
 	// Maximum number of cards to assign to flyaway strands
 	UPROPERTY(EditAnywhere, Category="Groom Cards", meta=(ClampMin="0", ClampMax="1000"))
-	int32 NumFlyaways = 10;
+	int32 NumFlyaways = 100;
 
 	// Total number of triangles to generate for this LOD settings
 	UPROPERTY(EditAnywhere, Category="Groom Cards", meta=(ClampMin="1", ClampMax="100000"))
-	int32 NumTriangles = 2000;
+	int32 NumTriangles = 45000;
 
 	// Total number of textures to generate for this LOD settings
 	UPROPERTY(EditAnywhere, Category="Groom Cards")
-	int32 NumTextures = 75;
+	int32 NumTextures = 100;
 
 	// Card group names that will belong to the filter group settings
 	UPROPERTY(EditAnywhere, Category="Groom Cards")

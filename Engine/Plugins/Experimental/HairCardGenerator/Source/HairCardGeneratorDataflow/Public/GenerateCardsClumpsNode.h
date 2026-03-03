@@ -22,11 +22,11 @@ struct FCardsClumpsSettings
 
 	// Total number of cards to generate for this LOD settings
 	UPROPERTY(EditAnywhere, Category="Groom Cards", meta=(ClampMin="1", ClampMax="100000", DisplayName = "Num Clumps"))
-	int32 NumCards = 50;
+	int32 NumCards = 800;
 
 	// Maximum number of cards to assign to flyaway strands
 	UPROPERTY(EditAnywhere, Category="Groom Cards", meta=(ClampMin="0", ClampMax="1000"))
-	int32 NumFlyaways = 10;
+	int32 NumFlyaways = 100;
 };
 
 /** Generate the clumps used to build the cards from the strands */
