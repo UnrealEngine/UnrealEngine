@@ -24,7 +24,7 @@ class IRigVMRuntimeAssetInterface;
 
 namespace UE::UAF
 {
-template<typename TSharedData> struct TControlRigTraitBase;
+struct FControlRigTrait;
 struct FVariableOverrides;
 	struct FVariableOverridesCollection;
 	struct FUAFTrace;
@@ -50,7 +50,7 @@ private:
 	friend UE::UAF::FUAFTrace;
 	friend UE::UAF::FInstanceTaskContext;
 	friend FUAFRigVMComponent;
-	template<typename T> friend struct UE::UAF::TControlRigTraitBase;
+	friend UE::UAF::FControlRigTrait;
 
 	// Initialize from a host's asset and its references
 	void Initialize(const FUAFAssetInstance& InHostInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);

@@ -120,14 +120,12 @@ TSharedRef<SWidget> FControlRigAssetReferenceDetails::MakeComboMenuContent()
 	return SNew(SControlRigAssetReferencePicker)
 		.OnSelectionChanged_Lambda([this](FControlRigAssetSoftReference InReference)
 			{
-				if (TSharedPtr<IPropertyHandle> PropertyHandle = WeakStructPropertyHandle.Pin())
+				if (WeakStructPropertyHandle.IsValid())
 				{
 					void* StructData = nullptr;
-					const FPropertyAccess::Result Result = PropertyHandle->GetValueData(StructData);
+					const FPropertyAccess::Result Result = WeakStructPropertyHandle.Pin()->GetValueData(StructData);
 					if(Result == FPropertyAccess::Success)
 					{
-						PropertyHandle->NotifyPreChange();
-						
 						check(StructData);
 						if (bPropertyIsStrongReference)
 						{
@@ -139,16 +137,36 @@ TSharedRef<SWidget> FControlRigAssetReferenceDetails::MakeComboMenuContent()
 							FControlRigAssetSoftReference* Data = static_cast<FControlRigAssetSoftReference*>(StructData);
 							*Data = InReference;
 						}
-						
-						SelectedSource = InReference;
-						PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
-						PropertyHandle->NotifyFinishedChangingProperties();
+						if (ComboButton.IsValid())
+						{
+							ComboButton->SetIsOpen(false);
+						}
 					}
+				}
+				SelectedSource = InReference;
+				if (TSharedPtr<IPropertyHandle> PropertyHandle = WeakStructPropertyHandle.Pin())
+				{
+					PropertyHandle->NotifyPreChange();
 					
-					if (ComboButton.IsValid())
+					void* StructData = nullptr;
+					const FPropertyAccess::Result Result = PropertyHandle->GetValueData(StructData);
+					if(Result == FPropertyAccess::Success)
 					{
-						ComboButton->SetIsOpen(false);
+						check(StructData);
+						if (bPropertyIsStrongReference)
+						{
+							FControlRigAssetStrongReference* Data = static_cast<FControlRigAssetStrongReference*>(StructData);
+							*Data = InReference.LoadStrongReference();
+						}
+						else
+						{
+							FControlRigAssetSoftReference* Data = static_cast<FControlRigAssetSoftReference*>(StructData);
+							*Data = InReference;
+						}
 					}
+
+					PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+					PropertyHandle->NotifyFinishedChangingProperties();
 				}
 			});
 }

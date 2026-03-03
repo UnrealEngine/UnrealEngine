@@ -28,12 +28,10 @@
 //----------------------
 // --- FSharedData ---
 //----------------------
-
-
 void FControlRigTraitSharedData::ConstructLatentProperties(const UE::UAF::FTraitBinding& Binding)
 {
 	const FControlRigTraitSharedData* SharedData = Binding.GetSharedData<FControlRigTraitSharedData>();
-	if (SharedData && SharedData->HasValidControlRigReference())
+	if (SharedData && SharedData->ControlRigClass.Get() != nullptr)
 	{
 		UE::UAF::FControlRigTrait::FInstanceData* InstanceData = Binding.GetInstanceData<UE::UAF::FControlRigTrait::FInstanceData>();
 
@@ -42,45 +40,24 @@ void FControlRigTraitSharedData::ConstructLatentProperties(const UE::UAF::FTrait
 		UE::UAF::FControlRigTrait::FInstanceData::MapUAFVariablesToControlRig(Binding, SharedData, InstanceData->PropertyMappings);
 
 		const TArray<FControlRigVariableMappings::FCustomPropertyData>& Mappings = InstanceData->PropertyMappings.GetMappings();
-		InitializeLatentProperties(Mappings);
-	}
-}
+		const int32 NumProperties = Mappings.Num();
 
-void FControlRigTraitSharedData_v2::ConstructLatentProperties(const UE::UAF::FTraitBinding& Binding)
-{
-	const FControlRigTraitSharedData_v2* SharedData = Binding.GetSharedData<FControlRigTraitSharedData_v2>();
-	if (SharedData && SharedData->HasValidControlRigReference())
-	{
-		UE::UAF::FControlRigTrait_v2::FInstanceData* InstanceData = Binding.GetInstanceData<UE::UAF::FControlRigTrait_v2::FInstanceData>();
-
-		UE::UAF::FControlRigTrait_v2::FInstanceData::GetExposedVariablesData(Binding, SharedData, InstanceData->PropertyMappings);
-		UE::UAF::FControlRigTrait_v2::FInstanceData::GetExposedControlsData(Binding, SharedData, InstanceData->PropertyMappings);
-		UE::UAF::FControlRigTrait_v2::FInstanceData::MapUAFVariablesToControlRig(Binding, SharedData, InstanceData->PropertyMappings);
-
-		const TArray<FControlRigVariableMappings::FCustomPropertyData>& Mappings = InstanceData->PropertyMappings.GetMappings();
-		InitializeLatentProperties(Mappings);
-	}
-}
-
-void FControlRigTraitSharedDataBase::InitializeLatentProperties(const TArray<FControlRigVariableMappings::FCustomPropertyData>& Mappings)
-{
-	const int32 NumProperties = Mappings.Num();
-
-	for (const FControlRigVariableMappings::FCustomPropertyData& Mapping : Mappings)
-	{
-		const FProperty* Property = Mapping.Property;
-		if (const uint8* LatentPinMemory = Mapping.SourceMemory)
+		for (const FControlRigVariableMappings::FCustomPropertyData& Mapping : Mappings)
 		{
-			if (Property)
+			const FProperty* Property = Mapping.Property;
+			if (const uint8* LatentPinMemory = Mapping.SourceMemory)
 			{
-				// Init latent memory to default value
-				uint8* MutableMemory = const_cast<uint8*>(LatentPinMemory);
-				Property->InitializeValue(MutableMemory);
-			}
-			else if (Mapping.Type == FControlRigVariableMappings::FCustomPropertyData::ECustomPropertyType::Control)
-			{
-				uint8* MutableMemory = const_cast<uint8*>(LatentPinMemory);
-				InitializeControlLatentPinDefaultValue(Mapping.ControlType, MutableMemory);
+				if (Property)
+				{
+					// Init latent memory to default value
+					uint8* MutableMemory = const_cast<uint8*>(LatentPinMemory);
+					Property->InitializeValue(MutableMemory);
+				}
+				else if (Mapping.Type == FControlRigVariableMappings::FCustomPropertyData::ECustomPropertyType::Control)
+				{
+					uint8* MutableMemory = const_cast<uint8*>(LatentPinMemory);
+					InitializeControlLatentPinDefaultValue(Mapping.ControlType, MutableMemory);
+				}
 			}
 		}
 	}
@@ -89,39 +66,22 @@ void FControlRigTraitSharedDataBase::InitializeLatentProperties(const TArray<FCo
 void FControlRigTraitSharedData::DestructLatentProperties(const UE::UAF::FTraitBinding& Binding)
 {
 	const FControlRigTraitSharedData* SharedData = Binding.GetSharedData<FControlRigTraitSharedData>();
-	if (SharedData && SharedData->HasValidControlRigReference())
+	if (SharedData && SharedData->ControlRigClass.Get() != nullptr)
 	{
 		UE::UAF::FControlRigTrait::FInstanceData* InstanceData = Binding.GetInstanceData<UE::UAF::FControlRigTrait::FInstanceData>();
 
 		const TArray<FControlRigVariableMappings::FCustomPropertyData>& Mappings = InstanceData->PropertyMappings.GetMappings();
-		DestructLatentPropertiesValues(Mappings);
-	}
-}
+		const int32 NumProperties = Mappings.Num();
 
-void FControlRigTraitSharedData_v2::DestructLatentProperties(const UE::UAF::FTraitBinding& Binding)
-{
-	const FControlRigTraitSharedData_v2* SharedData = Binding.GetSharedData<FControlRigTraitSharedData_v2>();
-	if (SharedData && SharedData->HasValidControlRigReference())
-	{
-		UE::UAF::FControlRigTrait_v2::FInstanceData* InstanceData = Binding.GetInstanceData<UE::UAF::FControlRigTrait_v2::FInstanceData>();
-
-		const TArray<FControlRigVariableMappings::FCustomPropertyData>& Mappings = InstanceData->PropertyMappings.GetMappings();
-		DestructLatentPropertiesValues(Mappings);
-	}
-}
-
-void FControlRigTraitSharedDataBase::DestructLatentPropertiesValues(const TArray<FControlRigVariableMappings::FCustomPropertyData>& Mappings)
-{
-	const int32 NumProperties = Mappings.Num();
-
-	for (const FControlRigVariableMappings::FCustomPropertyData& Mapping : Mappings)
-	{
-		const FProperty* Property = Mapping.Property;
-		const uint8* LatentPinMemory = Mapping.SourceMemory;
-		if (Property && LatentPinMemory)
+		for (const FControlRigVariableMappings::FCustomPropertyData& Mapping : Mappings)
 		{
-			uint8* MutableMemory = const_cast<uint8*>(LatentPinMemory);
-			Property->DestroyValue(MutableMemory);
+			const FProperty* Property = Mapping.Property;
+			const uint8* LatentPinMemory = Mapping.SourceMemory;
+			if (Property && LatentPinMemory)
+			{
+				uint8* MutableMemory = const_cast<uint8*>(LatentPinMemory);
+				Property->DestroyValue(MutableMemory);
+			}
 		}
 	}
 }
@@ -129,7 +89,7 @@ void FControlRigTraitSharedDataBase::DestructLatentPropertiesValues(const TArray
 // Unlike mapped variables, controls does not come with an associated property, 
 // so I default init the latent property memory until the graph provides a valid value
 // This avoids setting control initial values with random memory
-void FControlRigTraitSharedDataBase::InitializeControlLatentPinDefaultValue(ERigControlType InControlType, uint8* InTargetLatentPinMemory)
+void FControlRigTraitSharedData::InitializeControlLatentPinDefaultValue(ERigControlType InControlType, uint8* InTargetLatentPinMemory)
 {
 	check(InTargetLatentPinMemory != nullptr);
 
@@ -193,12 +153,12 @@ USkeleton* FControlRigTraitSharedData::GetPreviewSkeleton() const
 {
 	USkeleton* PreviewSkeleton = ControlRigSkeleton;
 
-	if (PreviewSkeleton == nullptr && HasValidControlRigReference())
+	if (PreviewSkeleton == nullptr && ControlRigClass != nullptr)
 	{
 		// If the user has not provided an explicit skeleton to use, 
 		// as AnimNext does not have a preview skeleton, I get the one that was used to generate the rig
 		// (note that this might to be valid for some constructions and the user might have to provide the skeleton)
-		if (TScriptInterface<const IControlRigEditorAssetInterface> RigVMBlueprint = GetControlRigEditorAsset())
+		if (const UControlRigBlueprint* RigVMBlueprint = Cast<UControlRigBlueprint>(ControlRigClass->ClassGeneratedBy))
 		{
 			if (USkeletalMesh* SkeletalMesh = RigVMBlueprint->GetPreviewMesh())
 			{
@@ -209,53 +169,12 @@ USkeleton* FControlRigTraitSharedData::GetPreviewSkeleton() const
 
 	return PreviewSkeleton;
 }
-
-USkeleton* FControlRigTraitSharedData_v2::GetPreviewSkeleton() const
-{
-	USkeleton* PreviewSkeleton = ControlRigSkeleton;
-
-	if (PreviewSkeleton == nullptr && HasValidControlRigReference())
-	{
-		// If the user has not provided an explicit skeleton to use, 
-		// as AnimNext does not have a preview skeleton, I get the one that was used to generate the rig
-		// (note that this might to be valid for some constructions and the user might have to provide the skeleton)
-		if (TScriptInterface<const IControlRigEditorAssetInterface> RigVMBlueprint = GetControlRigEditorAsset())
-		{
-			if (USkeletalMesh* SkeletalMesh = RigVMBlueprint->GetPreviewMesh())
-			{
-				PreviewSkeleton = SkeletalMesh->GetSkeleton();
-			}
-		}
-	}
-
-	return PreviewSkeleton;
-}
-
-TScriptInterface<const IControlRigEditorAssetInterface> FControlRigTraitSharedData::GetControlRigEditorAsset() const
-{
-	if (ControlRigClass)
-	{
-		return ControlRigClass->ClassGeneratedBy;
-	}
-	return nullptr;
-}
-
-TScriptInterface<const IControlRigEditorAssetInterface> FControlRigTraitSharedData_v2::GetControlRigEditorAsset() const
-{
-	if (ControlRigAssetReference.IsValid())
-	{
-		return ControlRigAssetReference.GetEditorAsset();
-	}
-	return nullptr;
-}
-
 #endif //WITH_EDITOR
 
 namespace UE::UAF
 {
 
 AUTO_REGISTER_ANIM_TRAIT(FControlRigTrait)
-AUTO_REGISTER_ANIM_TRAIT(FControlRigTrait_v2)
 
 // Trait implementation boilerplate
 #define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
@@ -270,21 +189,13 @@ ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_INTERFACES(FControlRigTrait, TRAIT_INTERFAC
 ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_REQUIRED_INTERFACES(FControlRigTrait, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR)
 ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_ON_TRAIT_EVENT(FControlRigTrait, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_TRAIT_EVENTS(FControlRigTrait, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
-	
-ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT(FControlRigTrait_v2)
-ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_INTERFACE(FControlRigTrait_v2, TRAIT_INTERFACE_ENUMERATOR)
-ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_INTERFACES(FControlRigTrait_v2, TRAIT_INTERFACE_ENUMERATOR)
-ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_REQUIRED_INTERFACES(FControlRigTrait_v2, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR)
-ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_ON_TRAIT_EVENT(FControlRigTrait_v2, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
-ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_TRAIT_EVENTS(FControlRigTrait_v2, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 #undef TRAIT_INTERFACE_ENUMERATOR
 
 //----------------------
 // --- FInstanceData ---
 //----------------------
 
-template<typename TSharedData>
-void TControlRigTraitBase<TSharedData>::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
+void FControlRigTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
 {
 	FTrait::FInstanceData::Construct(Context, Binding);
 
@@ -293,17 +204,16 @@ void TControlRigTraitBase<TSharedData>::FInstanceData::Construct(const FExecutio
 
 #if WITH_EDITOR
 	{
-		OnObjectsReinstancedHandle = UE::UAF::ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.AddRaw(this, &FInstanceData::OnObjectsReinstanced);
+		OnObjectsReinstancedHandle = UE::UAF::ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.AddRaw(this, &FControlRigTrait::FInstanceData::OnObjectsReinstanced);
 	}
 #endif
 
-	FControlRigAssetStrongReference CRAssetReference = GetTargetAssetReference(SharedData);
-	if (CRAssetReference.IsValid())
+	if (UClass* ControlRigClass = GetTargetClass(SharedData))
 	{
 		if (UObject* AnimContext = GetAnimContext(Context))
 		{
 			USkeletalMeshComponent* BindableObject = const_cast<USkeletalMeshComponent*>(FInstanceData::GetBindableObject(Context));
-			if (ensure(CreateControlRig(GetAnimContext(Context), BindableObject, SharedData->GetControlRigAssetReference(), this)))
+			if (ensure(CreateControlRig(GetAnimContext(Context), BindableObject, SharedData->ControlRigClass, this)))
 			{
 				FAnimNextControlRigTaskParams Params;
 				Params.ControlRig = ControlRig;
@@ -327,8 +237,7 @@ void TControlRigTraitBase<TSharedData>::FInstanceData::Construct(const FExecutio
 	}
 }
 
-template<typename TSharedData>
-void TControlRigTraitBase<TSharedData>::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
+void FControlRigTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
 {
 	FTrait::FInstanceData::Destruct(Context, Binding);
 
@@ -341,8 +250,7 @@ void TControlRigTraitBase<TSharedData>::FInstanceData::Destruct(const FExecution
 	DestroyControlRig(Context, Binding);
 }
 
-template<typename TSharedData>
-void TControlRigTraitBase<TSharedData>::FInstanceData::InitializeControlRig(const FExecutionContext& Context, const FTraitBinding& Binding)
+void FControlRigTrait::FInstanceData::InitializeControlRig(const FExecutionContext& Context, const FTraitBinding& Binding)
 {
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 	check(EvaluationTask);
@@ -351,12 +259,11 @@ void TControlRigTraitBase<TSharedData>::FInstanceData::InitializeControlRig(cons
 		EvaluationTask->Initialize(true, &PropertyMappings);
 
 		ControlRig->OnInitialized_AnyThread().RemoveAll(this);
-		OnInitializedHandle = ControlRig->OnInitialized_AnyThread().AddRaw(this, &TControlRigTraitBase<TSharedData>::FInstanceData::HandleOnInitialized_AnyThread);
+		OnInitializedHandle = ControlRig->OnInitialized_AnyThread().AddRaw(this, &FControlRigTrait::FInstanceData::HandleOnInitialized_AnyThread);
 	}
 }
 
-template<typename TSharedData>
-void TControlRigTraitBase<TSharedData>::FInstanceData::DestroyControlRig(const FExecutionContext& Context, const FTraitBinding& Binding)
+void FControlRigTrait::FInstanceData::DestroyControlRig(const FExecutionContext& Context, const FTraitBinding& Binding)
 {
 	if (ControlRig.Get() != nullptr)
 	{
@@ -370,8 +277,7 @@ void TControlRigTraitBase<TSharedData>::FInstanceData::DestroyControlRig(const F
 	}
 }
 
-template<typename TSharedData>
-UObject* TControlRigTraitBase<TSharedData>::FInstanceData::GetAnimContext(const FExecutionContext& Context)
+UObject* FControlRigTrait::FInstanceData::GetAnimContext(const FExecutionContext& Context)
 {
 	UObject* AnimContext = nullptr;
 
@@ -383,67 +289,66 @@ UObject* TControlRigTraitBase<TSharedData>::FInstanceData::GetAnimContext(const 
 	return AnimContext;
 }
 
-template<typename TSharedData>
-const USkeletalMeshComponent* TControlRigTraitBase<TSharedData>::FInstanceData::GetBindableObject(const FExecutionContext& Context)
+const USkeletalMeshComponent* FControlRigTrait::FInstanceData::GetBindableObject(const FExecutionContext& Context)
 {
 	const USkeletalMeshComponent* BindableObject = Context.GetBindingObject().Get();
 	
 	return BindableObject;
 }
 
-template<typename TSharedData>
-FControlRigAssetStrongReference TControlRigTraitBase<TSharedData>::FInstanceData::GetTargetAssetReference(const FSharedData* SharedData)
+UClass* FControlRigTrait::FInstanceData::GetTargetClass(const FSharedData* SharedData)
 {
 	if (SharedData != nullptr)
 	{
-		return SharedData->GetControlRigAssetReference();
+		return SharedData->ControlRigClass;
 	}
 	return nullptr;
 }
 
-template<typename TSharedData>
-int32 TControlRigTraitBase<TSharedData>::FInstanceData::GetExposedVariablesData(const UE::UAF::FTraitBinding& Binding, const FSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings)
+int32 FControlRigTrait::FInstanceData::GetExposedVariablesData(const UE::UAF::FTraitBinding& Binding, const FSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings)
 {
 	int32 NumElementsAdded = 0;
 
-	if (SharedData && SharedData->HasValidControlRigReference() && SharedData->ExposedPropertyVariableNames.Num() > 0)
+	if (SharedData && SharedData->ControlRigClass.Get() != nullptr && SharedData->ExposedPropertyVariableNames.Num() > 0)
 	{
-		FControlRigAssetStrongReference CRAsset = SharedData->GetControlRigAssetReference();
-		const int32 NumLatentProperties = SharedData->LatentProperties.Num();
-		if (ensure(NumLatentProperties == SharedData->LatentPropertyMemoryLayouts.Num()))
+		if (const UControlRig* CDO = SharedData->ControlRigClass->GetDefaultObject<UControlRig>())
 		{
-			const TArray<FRigVMExternalVariable> PublicVariables = CRAsset.GetExternalVariables();
-			for (int32 LatentPropertyIndex = 0; LatentPropertyIndex < NumLatentProperties; LatentPropertyIndex++)
+			const int32 NumLatentProperties = SharedData->LatentProperties.Num();
+			if (ensure(NumLatentProperties == SharedData->LatentPropertyMemoryLayouts.Num()))
 			{
-				const FName& LatentPropertyName = SharedData->LatentProperties[LatentPropertyIndex];
-
-				if (!SharedData->ExposedPropertyVariableNames.Contains(LatentPropertyName))	// Only process exposed public variables
+				const TArray<FRigVMExternalVariable> PublicVariables = CDO->GetPublicVariables();
+				for (int32 LatentPropertyIndex = 0; LatentPropertyIndex < NumLatentProperties; LatentPropertyIndex++)
 				{
-					continue;
-				}
+					const FName& LatentPropertyName = SharedData->LatentProperties[LatentPropertyIndex];
 
-				const FRigVMExternalVariable* Variable = PublicVariables.FindByPredicate([&LatentPropertyName](const FRigVMExternalVariable& In)
+					if (!SharedData->ExposedPropertyVariableNames.Contains(LatentPropertyName))	// Only process exposed public variables
 					{
-						return In.GetName() == LatentPropertyName;
-					});
+						continue;
+					}
 
-				if (Variable != nullptr)
-				{
-					uint32 PropertyAlignment = 0;
-					uint32 PropertySize = 0;
-					UE::UAF::TControlRigTraitBase<TSharedData>::GetVariableSizeAndAlignment(*Variable, PropertySize, PropertyAlignment);
-					check(PropertyAlignment < MAX_uint16);
-					check(PropertySize < MAX_uint16);
-
-					if (ensure(SharedData->LatentPropertyMemoryLayouts[LatentPropertyIndex] == ((PropertySize << 16) | PropertyAlignment)))
-					{
-						const UE::UAF::FLatentPropertyHandle* TraitLatentPropertyHandles = Binding.GetLatentPropertyHandles();
-
-						const UE::UAF::FLatentPropertyHandle& LatentPropertyHandle = TraitLatentPropertyHandles[LatentPropertyIndex];
-						if (LatentPropertyHandle.IsOffsetValid())
+					const FRigVMExternalVariable* Variable = PublicVariables.FindByPredicate([&LatentPropertyName](const FRigVMExternalVariable& In)
 						{
-							const uint8* LatentPropertyMemory = const_cast<uint8*>(Binding.GetLatentProperty<uint8>(LatentPropertyHandle));
-							OutMappings.AddVariable(Variable->GetName(), const_cast<uint8*>(Variable->GetMemory()), Variable->GetProperty(), LatentPropertyMemory);
+							return In.GetName() == LatentPropertyName;
+						});
+
+					if (Variable != nullptr)
+					{
+						uint32 PropertyAlignment = 0;
+						uint32 PropertySize = 0;
+						UE::UAF::FControlRigTrait::GetVariableSizeAndAlignment(*Variable, PropertySize, PropertyAlignment);
+						check(PropertyAlignment < MAX_uint16);
+						check(PropertySize < MAX_uint16);
+
+						if (ensure(SharedData->LatentPropertyMemoryLayouts[LatentPropertyIndex] == ((PropertySize << 16) | PropertyAlignment)))
+						{
+							const UE::UAF::FLatentPropertyHandle* TraitLatentPropertyHandles = Binding.GetLatentPropertyHandles();
+
+							const UE::UAF::FLatentPropertyHandle& LatentPropertyHandle = TraitLatentPropertyHandles[LatentPropertyIndex];
+							if (LatentPropertyHandle.IsOffsetValid())
+							{
+								const uint8* LatentPropertyMemory = const_cast<uint8*>(Binding.GetLatentProperty<uint8>(LatentPropertyHandle));
+								OutMappings.AddVariable(Variable->GetName(), const_cast<uint8*>(Variable->GetMemory()), Variable->GetProperty(), LatentPropertyMemory);
+							}
 						}
 					}
 				}
@@ -454,12 +359,11 @@ int32 TControlRigTraitBase<TSharedData>::FInstanceData::GetExposedVariablesData(
 	return NumElementsAdded;
 }
 
-template<typename TSharedData>
-int32 TControlRigTraitBase<TSharedData>::FInstanceData::GetExposedControlsData(const UE::UAF::FTraitBinding& Binding, const FSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings)
+int32 FControlRigTrait::FInstanceData::GetExposedControlsData(const UE::UAF::FTraitBinding& Binding, const FSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings)
 {
 	int32 NumElementsAdded = 0;
 
-	if (SharedData && SharedData->HasValidControlRigReference())
+	if (SharedData && SharedData->ControlRigClass.Get() != nullptr)
 	{
 		const int32 NumLatentProperties = SharedData->LatentProperties.Num();
 		if (ensure(NumLatentProperties == SharedData->LatentPropertyMemoryLayouts.Num()))
@@ -483,7 +387,7 @@ int32 TControlRigTraitBase<TSharedData>::FInstanceData::GetExposedControlsData(c
 
 					uint32 PropertyAlignment = 0;
 					uint32 PropertySize = 0;
-					UE::UAF::TControlRigTraitBase<TSharedData>::GetControlSizeAndAlignment(ControlType, PropertySize, PropertyAlignment);
+					UE::UAF::FControlRigTrait::GetControlSizeAndAlignment(ControlType, PropertySize, PropertyAlignment);
 					ensure(PropertyAlignment < MAX_uint16);
 					ensure(PropertySize < MAX_uint16);
 
@@ -506,14 +410,12 @@ int32 TControlRigTraitBase<TSharedData>::FInstanceData::GetExposedControlsData(c
 	return NumElementsAdded;
 }
 
-template<typename TSharedData>
-void TControlRigTraitBase<TSharedData>::FInstanceData::MapUAFVariablesToControlRig(const UE::UAF::FTraitBinding& Binding, const FSharedData* SharedData,
+void FControlRigTrait::FInstanceData::MapUAFVariablesToControlRig(const UE::UAF::FTraitBinding& Binding, const FSharedData* SharedData,
 	FControlRigVariableMappings::FCustomPropertyMappings& OutMappings)
 {
 	FUAFInstanceVariableData& Variables = Binding.GetTraitPtr().GetNodeInstance()->GetOwner().GetVariables();
 
-	FControlRigAssetStrongReference CRAssetReference = SharedData->GetControlRigAssetReference();
-	if (const IRigVMRuntimeAssetInterface* ControlRigAsset = Cast<const IRigVMRuntimeAssetInterface>(CRAssetReference.Get()))
+	if (const IRigVMRuntimeAssetInterface* ControlRigAsset = Cast<const IRigVMRuntimeAssetInterface>(SharedData->ControlRigClass.Get()))
 	{
 		// Todo: this is a copy so its slow
 		// Ideally we can get the details of the control rig without a copy
@@ -558,8 +460,7 @@ void TControlRigTraitBase<TSharedData>::FInstanceData::MapUAFVariablesToControlR
 	
 }
 
-template<typename TSharedData>
-void TControlRigTraitBase<TSharedData>::FInstanceData::HandleOnInitialized_AnyThread(URigVMHost*, const FName&)
+void FControlRigTrait::FInstanceData::HandleOnInitialized_AnyThread(URigVMHost*, const FName&)
 {
 	check(EvaluationTask);
 	EvaluationTask->OnControlRigInitialized();
@@ -569,8 +470,7 @@ void TControlRigTraitBase<TSharedData>::FInstanceData::HandleOnInitialized_AnyTh
 	#endif
 }
 
-template<typename TSharedData>
-void TControlRigTraitBase<TSharedData>::FInstanceData::InitializeCustomProperties(const FTraitBinding& Binding, const FSharedData* SharedData)
+void FControlRigTrait::FInstanceData::InitializeCustomProperties(const FTraitBinding& Binding, const FSharedData* SharedData)
 {
 	check(EvaluationTask);
 	// Setup mappings using the latent pin memory as source (we have to copy from latent pin to external variable / rig control)
@@ -578,8 +478,7 @@ void TControlRigTraitBase<TSharedData>::FInstanceData::InitializeCustomPropertie
 }
 
 #if WITH_EDITOR
-template<typename TSharedData>
-void TControlRigTraitBase<TSharedData>::FInstanceData::OnObjectsReinstanced(const TMap<UObject*, UObject*>& OldToNewInstanceMap)
+void FControlRigTrait::FInstanceData::OnObjectsReinstanced(const TMap<UObject*, UObject*>& OldToNewInstanceMap)
 {
 	if (ControlRig)
 	{
@@ -606,17 +505,16 @@ void TControlRigTraitBase<TSharedData>::FInstanceData::OnObjectsReinstanced(cons
 // --- FControlRigTrait ---
 //-------------------------
 // --- Custom Latent Pin Support impl ---
-template<typename TSharedData>
-void TControlRigTraitBase<TSharedData>::SerializeTraitSharedData(FArchive& Ar, FAnimNextTraitSharedData& SharedData) const
+void FControlRigTrait::SerializeTraitSharedData(FArchive& Ar, FAnimNextTraitSharedData& SharedData) const
 {
-	TSharedData& ControlRigSharedData = static_cast<TSharedData&>(SharedData);
+	FControlRigTraitSharedData& ControlRigSharedData = static_cast<FControlRigTraitSharedData&>(SharedData);
 
 	TraitSuper::SerializeTraitSharedData(Ar, SharedData);
 
 	if (Ar.IsLoading())
 	{
 		// Compute our latent property data based on our ControlRig class
-		if (ControlRigSharedData.HasValidControlRigReference())
+		if (UClass* ControlRigClass = ControlRigSharedData.ControlRigClass)
 		{
 			// We build the size/alignment map for each property even if their pin isn't hooked to anything
 			// since handles are reserved for every one of them
@@ -626,28 +524,31 @@ void TControlRigTraitBase<TSharedData>::SerializeTraitSharedData(FArchive& Ar, F
 
 			if (ControlRigSharedData.ExposedPropertyVariableNames.Num() > 0)
 			{
-				const TArray<FRigVMExternalVariable> PublicVariables = ControlRigSharedData.GetControlRigAssetReference().GetExternalVariables();
-				if (!ensureMsgf(PublicVariables.Num() <= (int32)GetNumLatentTraitProperties(), TEXT("The ControlRig Trait only supports up to %u input variables"), GetNumLatentTraitProperties()))
+				if (const UControlRig* CDO = ControlRigClass->GetDefaultObject<UControlRig>())
 				{
-					return;
-				}
-
-				for (const FRigVMExternalVariable& Variable : PublicVariables)
-				{
-					if (!ControlRigSharedData.ExposedPropertyVariableNames.Contains(Variable.GetName()))	// Only process exposed public variables
+					const TArray<FRigVMExternalVariable> PublicVariables = CDO->GetPublicVariables();
+					if (!ensureMsgf(PublicVariables.Num() <= (int32)GetNumLatentTraitProperties(), TEXT("The ControlRig Trait only supports up to %u input variables"), GetNumLatentTraitProperties()))
 					{
-						continue;
+						return;
 					}
 
-					uint32 PropertyAlignment = 0;
-					uint32 PropertySize = 0;
-					if (GetVariableSizeAndAlignment(Variable, PropertySize, PropertyAlignment))
+					for (const FRigVMExternalVariable& Variable : PublicVariables)
 					{
-						check(PropertyAlignment < MAX_uint16);
-						check(PropertySize < MAX_uint16);
+						if (!ControlRigSharedData.ExposedPropertyVariableNames.Contains(Variable.GetName()))	// Only process exposed public variables
+						{
+							continue;
+						}
 
-						ControlRigSharedData.LatentProperties.Add(Variable.GetName());
-						ControlRigSharedData.LatentPropertyMemoryLayouts.Add((PropertySize << 16) | PropertyAlignment);
+						uint32 PropertyAlignment = 0;
+						uint32 PropertySize = 0;
+						if (GetVariableSizeAndAlignment(Variable, PropertySize, PropertyAlignment))
+						{
+							check(PropertyAlignment < MAX_uint16);
+							check(PropertySize < MAX_uint16);
+
+							ControlRigSharedData.LatentProperties.Add(Variable.GetName());
+							ControlRigSharedData.LatentPropertyMemoryLayouts.Add((PropertySize << 16) | PropertyAlignment);
+						}
 					}
 				}
 			}
@@ -676,18 +577,16 @@ void TControlRigTraitBase<TSharedData>::SerializeTraitSharedData(FArchive& Ar, F
 	}
 }
 
-template<typename TSharedData>
-uint32 TControlRigTraitBase<TSharedData>::GetNumLatentTraitProperties() const
+uint32 FControlRigTrait::GetNumLatentTraitProperties() const
 {
 	// Number of latent trait properties must be known ahead of time to reserve space
 	// We support a maximum number of input properties, each one will need a 2-byte handle in the shared data for each trait
 	return 64;
 }
 
-template<typename TSharedData>
-FTraitLatentPropertyMemoryLayout TControlRigTraitBase<TSharedData>::GetLatentPropertyMemoryLayout(const FAnimNextTraitSharedData& SharedData, FName PropertyName, uint32 PropertyIndex) const
+FTraitLatentPropertyMemoryLayout FControlRigTrait::GetLatentPropertyMemoryLayout(const FAnimNextTraitSharedData& SharedData, FName PropertyName, uint32 PropertyIndex) const
 {
-	const TSharedData& ControlRigSharedData = static_cast<const TSharedData&>(SharedData);
+	const FControlRigTraitSharedData& ControlRigSharedData = static_cast<const FControlRigTraitSharedData&>(SharedData);
 
 	const int32 LatentPropertyIndex = ControlRigSharedData.LatentProperties.IndexOfByKey(PropertyName);
 	if (LatentPropertyIndex == INDEX_NONE)
@@ -704,8 +603,7 @@ FTraitLatentPropertyMemoryLayout TControlRigTraitBase<TSharedData>::GetLatentPro
 }
 
 // --- IUpdate impl --- 
-template<typename TSharedData>
-void TControlRigTraitBase<TSharedData>::OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+void FControlRigTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 {
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 	check(SharedData);
@@ -718,8 +616,7 @@ void TControlRigTraitBase<TSharedData>::OnBecomeRelevant(FUpdateTraversalContext
 	}
 }
 
-template<typename TSharedData>
-void TControlRigTraitBase<TSharedData>::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+void FControlRigTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 {
 	IUpdate::PreUpdate(Context, Binding, TraitState);
 
@@ -741,9 +638,9 @@ void TControlRigTraitBase<TSharedData>::PreUpdate(FUpdateTraversalContext& Conte
 	if (InstanceData->bReinitializeControlRig)
 	{
 		InstanceData->PropertyMappings.Reset();
-		UE::UAF::TControlRigTraitBase<TSharedData>::FInstanceData::GetExposedVariablesData(Binding, SharedData, InstanceData->PropertyMappings);
-		UE::UAF::TControlRigTraitBase<TSharedData>::FInstanceData::GetExposedControlsData(Binding, SharedData, InstanceData->PropertyMappings);
-		UE::UAF::TControlRigTraitBase<TSharedData>::FInstanceData::MapUAFVariablesToControlRig(Binding, SharedData, InstanceData->PropertyMappings);
+		UE::UAF::FControlRigTrait::FInstanceData::GetExposedVariablesData(Binding, SharedData, InstanceData->PropertyMappings);
+		UE::UAF::FControlRigTrait::FInstanceData::GetExposedControlsData(Binding, SharedData, InstanceData->PropertyMappings);
+		UE::UAF::FControlRigTrait::FInstanceData::MapUAFVariablesToControlRig(Binding, SharedData, InstanceData->PropertyMappings);
 
 		InstanceData->InitializeControlRig(Context, Binding);
 		InstanceData->bReinitializeControlRig = false;
@@ -768,8 +665,7 @@ void TControlRigTraitBase<TSharedData>::PreUpdate(FUpdateTraversalContext& Conte
 }
 
 // --- IEvaluate impl --- 
-template<typename TSharedData>
-void TControlRigTraitBase<TSharedData>::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
+void FControlRigTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
 {
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 	FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
@@ -792,22 +688,19 @@ void TControlRigTraitBase<TSharedData>::PostEvaluate(FEvaluateTraversalContext& 
 }
 
 // --- IHierarchy impl --- 
-template<typename TSharedData>
-uint32 TControlRigTraitBase<TSharedData>::GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const
+uint32 FControlRigTrait::GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const
 {
 	return 1;
 }
 
-template<typename TSharedData>
-void TControlRigTraitBase<TSharedData>::GetChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding, FChildrenArray& Children) const
+void FControlRigTrait::GetChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding, FChildrenArray& Children) const
 {
 	const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 	Children.Add(InstanceData->Input);
 }
 
 // --- IGarbageCollection impl --- 
-template<typename TSharedData>
-void TControlRigTraitBase<TSharedData>::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const
+void FControlRigTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const
 {
 	IGarbageCollection::AddReferencedObjects(Context, Binding, Collector);
 
@@ -822,8 +715,7 @@ void TControlRigTraitBase<TSharedData>::AddReferencedObjects(const FExecutionCon
 
 // --- Utility --- 
 
-template<typename TSharedData>
-UControlRig* TControlRigTraitBase<TSharedData>::GetControlRig(FInstanceData* InstanceData)
+UControlRig* FControlRigTrait::GetControlRig(FInstanceData* InstanceData)
 {
 	if (InstanceData)
 	{
@@ -833,17 +725,16 @@ UControlRig* TControlRigTraitBase<TSharedData>::GetControlRig(FInstanceData* Ins
 	return nullptr;
 }
 
-template<typename TSharedData>
-bool TControlRigTraitBase<TSharedData>::CreateControlRig(UObject* InAnimContext, UObject* InBindableObject, FControlRigAssetStrongReference InControlRigAssetReference, FInstanceData* InstanceData)
+bool FControlRigTrait::CreateControlRig(UObject* InAnimContext, UObject* InBindableObject, UClass* InControlRigClass, FInstanceData* InstanceData)
 {
-	if (InstanceData->ControlRig == nullptr && InControlRigAssetReference.IsValid())
+	if (InstanceData->ControlRig == nullptr && InControlRigClass != nullptr)
 	{
 		bool bSuccess = false;
 		// Let's make sure the GC isn't running when we try to create a new Control Rig 
 		// or when setting the bindable object as GetDataSourceRegistry might create a new object
 		{
 			FGCScopeGuard GCGuard;
-			InstanceData->ControlRig = InControlRigAssetReference.CreateInstance(InAnimContext);
+			InstanceData->ControlRig = NewObject<UControlRig>(InAnimContext, InControlRigClass);
 			InstanceData->ControlRig->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
 			
 			bSuccess = SetBindableObject(InstanceData->ControlRig, InAnimContext, InBindableObject);
@@ -858,8 +749,7 @@ bool TControlRigTraitBase<TSharedData>::CreateControlRig(UObject* InAnimContext,
 }
 
 
-template<typename TSharedData>
-bool TControlRigTraitBase<TSharedData>::SetBindableObject(UControlRig* ControlRig, UObject* InAnimContext, UObject* InBindableObject)
+bool FControlRigTrait::SetBindableObject(UControlRig* ControlRig, UObject* InAnimContext, UObject* InBindableObject)
 {
 	if (ControlRig != nullptr && ensure(InAnimContext) && InBindableObject)
 	{
@@ -879,42 +769,44 @@ bool TControlRigTraitBase<TSharedData>::SetBindableObject(UControlRig* ControlRi
 }
 
 #if WITH_EDITOR
-template<typename TSharedData>
-void TControlRigTraitBase<TSharedData>::GetProgrammaticPins(FAnimNextTraitSharedData* InSharedData, URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, struct FRigVMPinInfoArray& OutPinArray) const
+void FControlRigTrait::GetProgrammaticPins(FAnimNextTraitSharedData* InSharedData, URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, struct FRigVMPinInfoArray& OutPinArray) const
 {
-	if (TSharedData* SharedData = (TSharedData*)InSharedData)
+	if (FControlRigTraitSharedData* SharedData = (FControlRigTraitSharedData*)InSharedData)
 	{
-		if (SharedData->HasValidControlRigReference())
+		if (SharedData->ControlRigClass != nullptr)
 		{
 			// --- Exposed Public Variables ---
 			if (SharedData->ExposedPropertyVariableNames.Num() > 0)
 			{
-				const TArray<FRigVMExternalVariable> PublicVariables = SharedData->GetControlRigAssetReference().GetExternalVariables();
-
-				for (const FRigVMExternalVariable& Variable : PublicVariables)
+				if (const UControlRig* CDO = SharedData->ControlRigClass->GetDefaultObject<UControlRig>())
 				{
-					if (!SharedData->ExposedPropertyVariableNames.Contains(Variable.GetName()))	// Only process exposed public variables
-					{
-						continue;
-					}
+					const TArray<FRigVMExternalVariable> PublicVariables = CDO->GetPublicVariables();
 
-					if (Variable.GetMemory() == nullptr) // if we make a variable public but don't recompile, we have to skip, as it comes without memory
+					for (const FRigVMExternalVariable& Variable : PublicVariables)
 					{
-						continue;
-					}
+						if (!SharedData->ExposedPropertyVariableNames.Contains(Variable.GetName()))	// Only process exposed public variables
+						{
+							continue;
+						}
 
-					if (const URigVMPin* SubPin = InTraitPin->FindSubPin(Variable.GetName().ToString()))
-					{
-						const FString PinDefaultValue = SubPin->GetDefaultValue();
-						FRigVMMemoryStorageStruct StorageDefaultValue(ERigVMMemoryType::External, {FRigVMPropertyDescription(Variable.GetProperty(), PinDefaultValue, Variable.GetName())});
+						if (Variable.GetMemory() == nullptr) // if we make a variable public but don't recompile, we have to skip, as it comes without memory
+						{
+							continue;
+						}
 
-						const uint8* DefaultMemory = StorageDefaultValue.GetDataByName<const uint8>(Variable.GetName());
-						
-						OutPinArray.AddPin(const_cast<FProperty*>(Variable.GetProperty()), InController, ERigVMPinDirection::Input, InParentPinIndex, ERigVMPinDefaultValueType::AutoDetect, DefaultMemory, true);
-					}
-					else
-					{
-						OutPinArray.AddPin(const_cast<FProperty*>(Variable.GetProperty()), InController, ERigVMPinDirection::Input, InParentPinIndex, ERigVMPinDefaultValueType::AutoDetect, Variable.GetMemory(), true);
+						if (const URigVMPin* SubPin = InTraitPin->FindSubPin(Variable.GetName().ToString()))
+						{
+							const FString PinDefaultValue = SubPin->GetDefaultValue();
+							FRigVMMemoryStorageStruct StorageDefaultValue(ERigVMMemoryType::External, {FRigVMPropertyDescription(Variable.GetProperty(), PinDefaultValue, Variable.GetName())});
+
+							const uint8* DefaultMemory = StorageDefaultValue.GetDataByName<const uint8>(Variable.GetName());
+							
+							OutPinArray.AddPin(const_cast<FProperty*>(Variable.GetProperty()), InController, ERigVMPinDirection::Input, InParentPinIndex, ERigVMPinDefaultValueType::AutoDetect, DefaultMemory, true);
+						}
+						else
+						{
+							OutPinArray.AddPin(const_cast<FProperty*>(Variable.GetProperty()), InController, ERigVMPinDirection::Input, InParentPinIndex, ERigVMPinDefaultValueType::AutoDetect, Variable.GetMemory(), true);
+						}
 					}
 				}
 			}
@@ -942,7 +834,7 @@ void TControlRigTraitBase<TSharedData>::GetProgrammaticPins(FAnimNextTraitShared
 					if (USkeleton* PreviewSkeleton = SharedData->GetPreviewSkeleton())
 					{
 						// Obtain the controls from the RigControlsData helper. This will instantiate a rig using the provided class and cache the controls until the class changes
-						const TArray<FControlRigIOMapping::FControlsInfo>& RigControls = RigControlsData.GetControls(SharedData->GetControlRigAssetReference(), PreviewSkeleton);
+						const TArray<FControlRigIOMapping::FControlsInfo>& RigControls = RigControlsData.GetControls(SharedData->ControlRigClass, PreviewSkeleton);
 
 						for (const FControlRigIOMapping::FControlsInfo& Control : RigControls)
 						{
@@ -966,15 +858,13 @@ void TControlRigTraitBase<TSharedData>::GetProgrammaticPins(FAnimNextTraitShared
 	}
 }
 
-template<typename TSharedData>
-int32 TControlRigTraitBase<TSharedData>::GetLatentPropertyIndex(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const
+int32 FControlRigTrait::GetLatentPropertyIndex(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const
 {
-	const TSharedData& SharedData = (const TSharedData&)InSharedData;
+	const FControlRigTraitSharedData& SharedData = (const FControlRigTraitSharedData&)InSharedData;
 	return SharedData.LatentProperties.IndexOfByKey(PropertyName);
 }
 
-template<typename TSharedData>
-uint32 TControlRigTraitBase<TSharedData>::GetLatentPropertyHandles(
+uint32 FControlRigTrait::GetLatentPropertyHandles(
 	const FAnimNextTraitSharedData* InSharedData,
 	TArray<FLatentPropertyMetadata>& OutLatentPropertyHandles,
 	bool bFilterEditorOnly,
@@ -984,32 +874,36 @@ uint32 TControlRigTraitBase<TSharedData>::GetLatentPropertyHandles(
 	uint32 NumLatentPinsAdded = Super::GetLatentPropertyHandles(InSharedData, OutLatentPropertyHandles, bFilterEditorOnly, GetTraitLatentPropertyIndex);
 
 	// Generate Control Rig exposed pins
-	if (TSharedData* SharedData = (TSharedData*)InSharedData)
+	if (FControlRigTraitSharedData* SharedData = (FControlRigTraitSharedData*)InSharedData)
 	{
-		if (SharedData->HasValidControlRigReference())
+		if (SharedData->ControlRigClass != nullptr)
 		{
 			// --- Iterate over public variables --- 
 			if (SharedData->ExposedPropertyVariableNames.Num() > 0)
 			{
-				const TArray<FRigVMExternalVariable> PublicVariables = SharedData->GetControlRigAssetReference().GetExternalVariables();
-				for (const FRigVMExternalVariable& Variable : PublicVariables)
+				if (const UControlRig* CDO = SharedData->ControlRigClass->GetDefaultObject<UControlRig>())
 				{
-					if (!SharedData->ExposedPropertyVariableNames.Contains(Variable.GetName()))	// Only process exposed public variables
+					const TArray<FRigVMExternalVariable> PublicVariables = CDO->GetPublicVariables();
+
+					for (const FRigVMExternalVariable& Variable : PublicVariables)
 					{
-						continue;
+						if (!SharedData->ExposedPropertyVariableNames.Contains(Variable.GetName()))	// Only process exposed public variables
+						{
+							continue;
+						}
+
+						const FProperty* Property = Variable.GetProperty();
+
+						FLatentPropertyMetadata Metadata;
+						Metadata.Name = Property->GetFName();
+						Metadata.RigVMIndex = GetTraitLatentPropertyIndex(Property->GetFName());
+
+						// Always false for now, we don't support freezing yet
+						Metadata.bCanFreeze = false;
+
+						OutLatentPropertyHandles.Add(Metadata);
+						NumLatentPinsAdded++;
 					}
-
-					const FProperty* Property = Variable.GetProperty();
-
-					FLatentPropertyMetadata Metadata;
-					Metadata.Name = Property->GetFName();
-					Metadata.RigVMIndex = GetTraitLatentPropertyIndex(Property->GetFName());
-
-					// Always false for now, we don't support freezing yet
-					Metadata.bCanFreeze = false;
-
-					OutLatentPropertyHandles.Add(Metadata);
-					NumLatentPinsAdded++;
 				}
 			}
 
@@ -1019,7 +913,7 @@ uint32 TControlRigTraitBase<TSharedData>::GetLatentPropertyHandles(
 				if (USkeleton* PreviewSkeleton = SharedData->GetPreviewSkeleton())
 				{
 					// Obtain the controls from the RigControlsData helper. This will instantiate a rig using the provided class and cache the controls until the class changes
-					const TArray<FControlRigIOMapping::FControlsInfo>& RigControls = RigControlsData.GetControls(SharedData->GetControlRigAssetReference(), PreviewSkeleton);
+					const TArray<FControlRigIOMapping::FControlsInfo>& RigControls = RigControlsData.GetControls(SharedData->ControlRigClass, PreviewSkeleton);
 
 					for (const FControlRigIOMapping::FControlsInfo& Control : RigControls)
 					{
@@ -1049,8 +943,7 @@ uint32 TControlRigTraitBase<TSharedData>::GetLatentPropertyHandles(
 
 #endif // WITH_EDITOR
 
-template<typename TSharedData>
-bool TControlRigTraitBase<TSharedData>::GetVariableSizeAndAlignment(const FRigVMExternalVariable& Variable, uint32& PropertySize, uint32& PropertyAlignment)
+bool FControlRigTrait::GetVariableSizeAndAlignment(const FRigVMExternalVariable& Variable, uint32& PropertySize, uint32& PropertyAlignment)
 {
 	bool bValidType = false;
 
@@ -1091,8 +984,7 @@ bool TControlRigTraitBase<TSharedData>::GetVariableSizeAndAlignment(const FRigVM
 	return bValidType;
 }
 
-template<typename TSharedData>
-bool TControlRigTraitBase<TSharedData>::GetControlSizeAndAlignment(ERigControlType ControlType, uint32& PropertySize, uint32& PropertyAlignment)
+bool FControlRigTrait::GetControlSizeAndAlignment(ERigControlType ControlType, uint32& PropertySize, uint32& PropertyAlignment)
 {
 	switch (ControlType)
 	{
