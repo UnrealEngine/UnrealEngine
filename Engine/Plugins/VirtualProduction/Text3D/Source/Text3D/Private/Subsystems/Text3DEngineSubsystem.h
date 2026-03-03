@@ -22,8 +22,6 @@ struct FText3DBuildGlyphMeshDesc
 	TSharedPtr<FFreeTypeFace> FontFace;
 	/** Index to the glyph to build */
 	uint32 GlyphIndex = 0;
-	/** Holds ref count of the glyph to prevent destruction */
-	UE::Text3D::Geometry::FCachedFontFaceGlyphHandle GlyphHandle;
 	/** Set when queuing the mesh desc to map to the glyph parameters used */
 	int32 GlyphParametersIndex = 0;
 };
@@ -74,7 +72,7 @@ struct FText3DFontFaceCache
 	FText3DCachedMesh* FindGlyphMesh(uint32 InGlyphHash);
 	uint32 CleanupCache();
 	
-	void PrintCache() const;
+	FString ToDebugString() const;
 	bool IsValid() const;
 	uint32 GetCacheRefCount() const;
 	uint32 GetCacheGlyphCount() const;

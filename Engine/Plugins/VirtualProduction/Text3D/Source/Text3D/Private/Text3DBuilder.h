@@ -79,7 +79,10 @@ public:
 	}
 
 	/** Gets a debug string to identify the builder */
-	FString GetDebugString() const;
+	FString GetDebugName() const;
+
+	/** Gets a debug string to identify the builder */
+	FString GetDebugStatus() const;
 
 	/** Returns true if the builder is currently in progress (i.e. between not-started and completed) */
 	bool IsInProgress() const;
@@ -116,6 +119,9 @@ public:
 	void AddReferencedObjects(FReferenceCollector& InCollector);
 
 private:
+	/** Whether the builder is currently in rendering phases */
+	bool IsInRenderingPhases() const;
+
 	/** Calls the appropriate function depending on the current phase */
 	EBuildResult BuildInternal();
 

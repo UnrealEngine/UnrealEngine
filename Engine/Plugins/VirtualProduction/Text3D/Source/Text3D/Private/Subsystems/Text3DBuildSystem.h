@@ -20,7 +20,7 @@ enum class EText3DRendererFlags : uint8;
  * Manages all the text builds for a world 
  * It's different from UText3DEngineSubsystem to keep these text builders referencing the text components scoped within the same world.
  */
-UCLASS()
+UCLASS(BlueprintType)
 class UText3DBuildSystem : public UWorldSubsystem, public IText3DBuildSystemInterface
 {
 	GENERATED_BODY()
@@ -42,6 +42,10 @@ public:
 	/** Called on tick to process builders and call IncrementalBuild on them */
 	void IncrementalTextBuild();
 
+	/** Returns true if there are Text3D components being built */
+	UFUNCTION(BlueprintPure, Category="Text 3D")
+	bool IsBuildingText() const;
+
 protected:
 	//~ Begin USubsystem
 	virtual void Initialize(FSubsystemCollectionBase& InCollection) override;
@@ -53,7 +57,7 @@ protected:
 	//~ End UWorldSubsystem
 
 	//~ Begin IText3DBuildSystemInterface
-	virtual bool IsPendingBuildCompletion() const override;
+	virtual bool IsBuildInProgress() const override;
 	virtual void HidePrimitivesBeingBuilt(FSceneView& InSceneView) const override;
 	//~ End IText3DBuildSystemInterface
 

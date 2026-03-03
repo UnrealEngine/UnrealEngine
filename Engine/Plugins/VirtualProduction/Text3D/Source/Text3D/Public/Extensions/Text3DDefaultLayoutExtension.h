@@ -242,4 +242,7 @@ private:
 
 	/** Determines how text is laid out, ie. parsing line breaks. */
 	TSharedPtr<FRichTextLayoutMarshaller> TextLayoutMarshaller;
+
+	/** Temporary storage for the glyph handles while text is built */
+	TArray<UE::Text3D::Geometry::FCachedFontFaceGlyphHandle> GlyphHandles;
 };

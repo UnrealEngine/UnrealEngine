@@ -19,7 +19,7 @@ class IText3DBuildSystemInterface
 
 public:
 	/** Returns true if there are builders yet to complete */
-	virtual bool IsPendingBuildCompletion() const = 0;
+	virtual bool IsBuildInProgress() const = 0;
 
 	/** Adds the Text3D-managed primitives that are being built to the scene view's hidden primitive list */
 	virtual void HidePrimitivesBeingBuilt(FSceneView& InSceneView) const = 0;

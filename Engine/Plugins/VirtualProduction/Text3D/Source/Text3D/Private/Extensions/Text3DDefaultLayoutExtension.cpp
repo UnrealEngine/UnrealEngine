@@ -215,6 +215,8 @@ void UText3DDefaultLayoutExtension::PrepareBuild(EText3DRendererFlags InUpdateFl
 		return;
 	}
 
+	GlyphHandles.Empty();
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultLayoutExtension::PrepareRebuild);
 
 	using namespace UE::Text3D::Layout;
@@ -273,6 +275,7 @@ void UText3DDefaultLayoutExtension::PrepareBuild(EText3DRendererFlags InUpdateFl
 			{
 				if (TOptional<FText3DBuildGlyphMeshDesc> GlyphOutline = FontFaceCache->PrepareCachedMesh(GlyphEntry->Entry.GlyphIndex, GlyphMeshParameters))
 				{
+					GlyphHandles.Emplace(*FontFaceCache, GlyphEntry->Entry.GlyphIndex, GlyphMeshParameters);
 					BuildGlyphMeshDescs.Emplace(MoveTemp(*GlyphOutline));
 				}
 			}
@@ -290,7 +293,10 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 {
 	using namespace UE::Text3D::Layout;
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultLayoutExtension::PreRendererUpdate);
+	if (InParameters.CurrentFlag != EText3DRendererFlags::Geometry && InParameters.CurrentFlag != EText3DRendererFlags::Layout)
+	{
+		return EText3DExtensionResult::Active;
+	}
 
 	if (!GlyphText.IsValid())
 	{
@@ -298,10 +304,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 		return EText3DExtensionResult::Failed;
 	}
 
-	if (InParameters.CurrentFlag != EText3DRendererFlags::Geometry && InParameters.CurrentFlag != EText3DRendererFlags::Layout)
-	{
-		return EText3DExtensionResult::Active;
-	}
+	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultLayoutExtension::PreRendererUpdate);
 
 	const UText3DComponent* Text3DComponent = GetText3DComponent();
 
@@ -476,6 +479,11 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 		}
 	}
 
+	if (EnumHasAnyFlags(InParameters.UpdateFlags, EText3DRendererFlags::Geometry))
+	{
+		// Glyph meshes have been processed. No longer need to keep handle to these.
+		GlyphHandles.Empty();
+	}
 	return EText3DExtensionResult::Finished;
 #else
 	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"))

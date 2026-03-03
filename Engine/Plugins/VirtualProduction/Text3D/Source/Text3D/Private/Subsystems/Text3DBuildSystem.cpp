@@ -4,6 +4,7 @@
 #include "Algo/Contains.h"
 #include "Algo/ForEach.h"
 #include "Components/PrimitiveComponent.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Logs/Text3DLogs.h"
 #include "Misc/CoreDelegates.h"
@@ -12,6 +13,7 @@
 #include "SceneViewExtension.h"
 #include "Text3DComponent.h"
 #include "Text3DSceneViewExtension.h"
+#include "Utilities/Text3DScopedLog.h"
 
 namespace UE::Text3D::Private
 {
@@ -101,14 +103,22 @@ void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponen
 		return;
 	}
 
-	UE_LOG(LogText3D, Verbose, TEXT("[%llu] Requesting %s text build for component '%s'. Flags %0.2d")
-		, GFrameCounter
+	UE::Text3D::FScopedLog ScopedLog;
+	UE_LOG(LogText3D, VeryVerbose, TEXT("%sRequesting %s text build for component '%s'. Flags %0.2d")
+		, ScopedLog.GetLogPrefix()
 		, bInBlockingBuild ? TEXT("BLOCKING") : TEXT("incremental")
 		, *InComponent->GetReadableName()
 		, static_cast<int32>(InFlags));
 
-	// allow if build is incremental. If blocking ensure the flags are exactly equal. If there's another flag, it can't be used.
-	auto IsBuilderFlagsCompatible = 
+	// A builder is relevant if it matches the component and has not complete
+	auto IsBuilderRelevant = 
+		[InComponent](const UE::Text3D::FTextBuilder& InBuilder)->bool
+		{
+			return InBuilder.GetComponent() == InComponent && !InBuilder.IsComplete();
+		};
+
+	// Always allow if build is incremental. If blocking ensure the flags are exactly equal. If there's another flag, it can't be used.
+	auto AreBuilderFlagsCompatible = 
 		[InFlags, bInBlockingBuild](const UE::Text3D::FTextBuilder& InBuilder)->bool
 		{
 			return !bInBlockingBuild || InBuilder.GetFlags() == InFlags;
@@ -118,19 +128,26 @@ void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponen
 	UE::Text3D::FTextBuilder* Builder = nullptr;
 	for (UE::Text3D::FTextBuilder& CandidateBuilder : TextBuilders)
 	{
-		if (CandidateBuilder.GetComponent() == InComponent)
+		if (IsBuilderRelevant(CandidateBuilder))
 		{
 			// Cancel builder if already in progress. A newer update is available.
-			if (EnumHasAllFlags(InFlags, CandidateBuilder.GetFlags()) && CandidateBuilder.IsInProgress())
+			// Only applicable if the new flags contain all the builders flags
+			// E.g. we don't want to cancel a Geometry&Material build when requesting a Material only build
+			// But we do want to cancel a Layout build when requesting a Geometry&Layout build
+			if (EnumHasAllFlags(InFlags, CandidateBuilder.GetFlags()))
 			{
-				UE_LOG(LogText3D, Verbose, TEXT("\tCanceling active builder '%s'. A newer build request was made."), *CandidateBuilder.GetDebugString());
+				UE_LOG(LogText3D, VeryVerbose, TEXT("%sCanceling active builder '%s'. A newer build request was made.")
+					, UE::Text3D::FScopedLog().GetLogPrefix()
+					, *CandidateBuilder.GetDebugName());
 				CandidateBuilder.CancelBuild();
 				continue;
 			}
 
-			if (IsBuilderFlagsCompatible(CandidateBuilder) && EnumHasAllFlags(CandidateBuilder.GetFlags(), InFlags))
+			if (AreBuilderFlagsCompatible(CandidateBuilder) && EnumHasAllFlags(CandidateBuilder.GetFlags(), InFlags))
 			{
-				UE_LOG(LogText3D, Verbose, TEXT("\tFound candidate active builder '%s'."), *CandidateBuilder.GetDebugString());
+				UE_LOG(LogText3D, VeryVerbose, TEXT("%sFound candidate active builder '%s'.")
+					, UE::Text3D::FScopedLog().GetLogPrefix()	
+					, *CandidateBuilder.GetDebugName());
 				Builder = &CandidateBuilder;
 				break;
 			}
@@ -142,9 +159,11 @@ void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponen
 	{
 		for (UE::Text3D::FTextBuilder& CandidateBuilder : QueuedBuilders)
 		{
-			if (CandidateBuilder.GetComponent() == InComponent && IsBuilderFlagsCompatible(CandidateBuilder))
+			if (IsBuilderRelevant(CandidateBuilder) && AreBuilderFlagsCompatible(CandidateBuilder))
 			{
-				UE_LOG(LogText3D, Verbose, TEXT("\tFound candidate queued builder '%s'."), *CandidateBuilder.GetDebugString());
+				UE_LOG(LogText3D, VeryVerbose, TEXT("%sFound candidate queued builder '%s'.")
+					, UE::Text3D::FScopedLog().GetLogPrefix()
+					, *CandidateBuilder.GetDebugName());
 				Builder = &CandidateBuilder;
 				break;
 			}
@@ -159,7 +178,10 @@ void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponen
 	{
 		Builder = &QueuedBuilders.Emplace_GetRef(InComponent);
 		Builder->PrepareFlags(InFlags);
-		UE_LOG(LogText3D, Verbose, TEXT("\tNo candidate text builder was found. Queueing a new builder '%s'"), *Builder->GetDebugString());
+
+		UE_LOG(LogText3D, VeryVerbose, TEXT("%sNo candidate text builder was found. Queueing a new builder '%s'")
+			, UE::Text3D::FScopedLog().GetLogPrefix()
+			, *Builder->GetDebugName());
 	}
 
 	ConditionallyRegisterDelegates();
@@ -209,7 +231,8 @@ void UText3DBuildSystem::IncrementalTextBuild()
 		BeginFrameCycles.Reset();
 	};
 
-	UE_LOG(LogText3D, VeryVerbose, TEXT("[%llu] Performing incremental Text3D build..."), GFrameCounter);
+	UE::Text3D::FScopedLog ScopedLog;
+	UE_LOG(LogText3D, VeryVerbose, TEXT("%sPerforming incremental Text3D build..."), ScopedLog.GetLogPrefix());
 
 	TextBuilders.Append(MoveTemp(QueuedBuilders));
 	QueuedBuilders.Reset();
@@ -218,13 +241,15 @@ void UText3DBuildSystem::IncrementalTextBuild()
 	TextBuilders.RemoveAll(
 		[](const UE::Text3D::FTextBuilder& InBuilder)
 		{
-			UE_CLOG(InBuilder.IsComplete(), LogText3D, Verbose, TEXT("\tRemoving finished Text3D builder '%s'"), *InBuilder.GetDebugString());
+			UE_CLOG(InBuilder.IsComplete(), LogText3D, VeryVerbose, TEXT("%sRemoving finished builder '%s'")
+				, UE::Text3D::FScopedLog().GetLogPrefix()
+				, *InBuilder.GetDebugName());
 			return InBuilder.IsComplete();
 		});
 
-	if (TextBuilders.IsEmpty())
+	if (!IsBuildingText())
 	{
-		UE_LOG(LogText3D, VeryVerbose, TEXT("\tIncremental Text3D build finished. No more build jobs left."));
+		UE_LOG(LogText3D, VeryVerbose, TEXT("%sIncremental Text3D build finished. No more build jobs left."), UE::Text3D::FScopedLog().GetLogPrefix());
 		FCoreDelegates::OnEndFrame.Remove(EndFrameHandle);
 		EndFrameHandle.Reset();
 		return; // nothing to update
@@ -268,6 +293,26 @@ void UText3DBuildSystem::IncrementalTextBuild()
 	}
 }
 
+bool UText3DBuildSystem::IsBuildingText() const
+{
+	if (!QueuedBuilders.IsEmpty() || !TextBuilders.IsEmpty())
+	{
+		return true;
+	}
+
+	// Assume that if there are levels that are still not fully registered, that text is still pending build.
+	// There could be Text3D components that are yet to register to request builds.
+	const UWorld* const World = GetWorld();
+	for (const ULevel* Level : World->GetLevels())
+	{
+		if (Level && !Level->bAreComponentsCurrentlyRegistered)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void UText3DBuildSystem::Initialize(FSubsystemCollectionBase& InCollection)
 {
 	Super::Initialize(InCollection);
@@ -303,14 +348,9 @@ bool UText3DBuildSystem::DoesSupportWorldType(const EWorldType::Type InWorldType
 	return InWorldType != EWorldType::None;
 }
 
-bool UText3DBuildSystem::IsPendingBuildCompletion() const
+bool UText3DBuildSystem::IsBuildInProgress() const
 {
-	// Pending build if there are queued builders, or if there's at least one active builder that hasn't finished.
-	return !QueuedBuilders.IsEmpty() || TextBuilders.ContainsByPredicate(
-		[](const UE::Text3D::FTextBuilder& InTextBuilder)
-		{
-			return !InTextBuilder.IsComplete();
-		});
+	return IsBuildingText();
 }
 
 void UText3DBuildSystem::HidePrimitivesBeingBuilt(FSceneView& InSceneView) const

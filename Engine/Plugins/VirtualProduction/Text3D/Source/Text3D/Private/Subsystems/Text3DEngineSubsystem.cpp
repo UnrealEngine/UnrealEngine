@@ -76,7 +76,27 @@ bool UText3DEngineSubsystem::Exec_Dev(UWorld* InWorld, const TCHAR* InCmd, FOutp
 
 			if (FParse::Command(&InCmd, TEXT("cleanup")))
 			{
-				CleanupCache(0);
+				if (bGlyphMeshBuildInProgress)
+				{
+					UE_LOG(LogText3D, Warning, TEXT("Cleanup failed. Text3D Engine Subsystem is currently building glyph meshes."));
+				}
+				else
+				{
+					CleanupCache(0);	
+				}
+				return true;
+			}
+
+			if (FParse::Command(&InCmd, TEXT("clear")))
+			{
+				if (bGlyphMeshBuildInProgress)
+				{
+					UE_LOG(LogText3D, Warning, TEXT("Clear cache failed. Text3D Engine Subsystem is currently building glyph meshes."));
+				}
+				else
+				{
+					ClearCache();	
+				}
 				return true;
 			}
 		}
@@ -114,8 +134,10 @@ void UText3DEngineSubsystem::ScheduleCacheCleanup()
 	const UText3DProjectSettings* const TextSettings = UText3DProjectSettings::Get();
 	const float CleanupDelay = TextSettings ? TextSettings->GetFontFaceGlyphCleanupDelay() : 5.f;
 
+	UE_LOG(LogText3D, Verbose, TEXT("Text3D Engine Subsystem cache cleanup requested."));
+
 	// Immediate cleanup if close to zero or negative.
-	if (CleanupDelay <= UE_SMALL_NUMBER)
+	if (CleanupDelay <= UE_SMALL_NUMBER && !bGlyphMeshBuildInProgress)
 	{
 		CleanupCache(0.f);
 	}
@@ -136,8 +158,11 @@ bool UText3DEngineSubsystem::CleanupCache(float)
 	if (bGlyphMeshBuildInProgress)
 	{
 		// Wait until next tick to see if cache can be cleaned up, glyph mesh building in progress
+		UE_LOG(LogText3D, Verbose, TEXT("Text3D Engine Subsystem cache cleanup could not be performed while glyph mesh building in progress. Trying again next call."));
 		return true;
 	}
+
+	UE_LOG(LogText3D, Verbose, TEXT("Text3D Engine Subsystem performing cache cleanup..."));
 
 	// Removing CleanupHandle Ticker while still executing this ticker delegate is by-design valid.
 	// see TickerTests.cpp:112 "a delegate removal from inside the delegate execution (used to be a deadlock)"
@@ -174,7 +199,7 @@ void UText3DEngineSubsystem::PrintCache() const
 	UE_LOG(LogText3D, Log, TEXT("Text3D Engine Subsystem is currently caching %i fonts: "), CachedFontFaces.Num());
 	for (const TPair<uint32, FText3DFontFaceCache>& CachedFont : CachedFontFaces)
 	{
-		CachedFont.Value.PrintCache();
+		UE_LOG(LogText3D, Log, TEXT("\t%s"), *CachedFont.Value.ToDebugString());
 	}
 }
 
@@ -340,7 +365,6 @@ TOptional<FText3DBuildGlyphMeshDesc> FText3DFontFaceCache::PrepareCachedMesh(uin
 	MeshDesc.GlyphOutline = MoveTemp(*GlyphOutline);
 	MeshDesc.FontFace = FontFace;
 	MeshDesc.GlyphIndex = InGlyphIndex;
-	MeshDesc.GlyphHandle = UE::Text3D::Geometry::FCachedFontFaceGlyphHandle(*this, InGlyphIndex, InParameters);
 	return MeshDesc;
 }
 
@@ -479,14 +503,24 @@ TOptional<UE::Text3D::FGlyphOutline> FText3DFontFaceCache::LoadGlyphOutline(uint
 #endif
 }
 
-void FText3DFontFaceCache::PrintCache() const
+FString FText3DFontFaceCache::ToDebugString() const
 {
 #if WITH_FREETYPE
-	if (IsValid())
+	if (!IsValid())
 	{
-		const FT_Face Face = FontFace->GetFace();
-		UE_LOG(LogText3D, Log, TEXT("Cached Font Face Family=%s Style=%s Index=%i Hash=%u Meshes=%i Usage=%i"), *FString(Face->family_name), *FString(Face->style_name), Face->face_index, FontFaceHash, GlyphMeshes.Num(), GetCacheRefCount());
+		return TEXT("(invalid font face cache)");
 	}
+
+	const FT_Face Face = FontFace->GetFace();
+	return FString::Printf(TEXT("Cached Font Face Family=%s Style=%s Index=%i Hash=%u Meshes=%i Usage=%i")
+		, Face->family_name ? *FString(Face->family_name) : TEXT("(invalid)")
+		, Face->style_name ? *FString(Face->style_name) : TEXT("(invalid)")
+		, Face->face_index
+		, FontFaceHash
+		, GlyphMeshes.Num()
+		, GetCacheRefCount());
+#else
+	return FString();
 #endif
 }
 

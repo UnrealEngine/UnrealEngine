@@ -38,7 +38,7 @@ bool FText3DSceneViewExtension::IsActiveThisFrame_Internal(const FSceneViewExten
 	}
 
 	const IText3DBuildSystemInterface* const BuildSystem = Utilities::FindBuildSystem(InContext.GetWorld());
-	return BuildSystem && BuildSystem->IsPendingBuildCompletion();
+	return BuildSystem && BuildSystem->IsBuildInProgress();
 }
 
 } // UE::Text3D

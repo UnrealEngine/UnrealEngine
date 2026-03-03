@@ -5,6 +5,7 @@
 #include "Logs/Text3DLogs.h"
 #include "Renderers/Text3DRendererBase.h"
 #include "Text3DComponent.h"
+#include "Utilities/Text3DScopedLog.h"
 
 namespace UE::Text3D
 {
@@ -20,7 +21,7 @@ const TCHAR* GetPhaseString(EBuildPhase InPhase)
 	case EBuildPhase::PrepareExtensions:  return TEXT("PrepareExtensions");
 	case EBuildPhase::PreRendererUpdate:  return TEXT("PreRendererUpdate");
 	case EBuildPhase::RendererUpdate:     return TEXT("RendererUpdate");
-	case EBuildPhase::PostRendererUpdate: return TEXT("PrepareExtensions");
+	case EBuildPhase::PostRendererUpdate: return TEXT("PostRendererUpdate");
 	case EBuildPhase::Succeeded:          return TEXT("Succeeded");
 	case EBuildPhase::Canceled:           return TEXT("Canceled");
 	}
@@ -45,10 +46,23 @@ bool FTextBuilder::PrepareFlags(EText3DRendererFlags InFlags)
 	return true;
 }
 
-FString FTextBuilder::GetDebugString() const
+FString FTextBuilder::GetDebugName() const
 {
-	return FString::Printf(TEXT("%s | %s | Flags %0.2d")
+	return FString::Printf(TEXT("%s (Status: %s)")
 		, Component ? *Component->GetReadableName() : TEXT("(none)")
+		, *GetDebugStatus());
+}
+
+FString FTextBuilder::GetDebugStatus() const
+{
+	if (IsInRenderingPhases())
+	{
+		return FString::Printf(TEXT("%s | Flags %0.2d | Current Flag %0.2d")
+			, Private::GetPhaseString(Phase)
+			, static_cast<int32>(Flags)
+			, static_cast<int32>(CurrentFlag));
+	}
+	return FString::Printf(TEXT("%s | Flags %0.2d")
 		, Private::GetPhaseString(Phase)
 		, static_cast<int32>(Flags));
 }
@@ -67,6 +81,9 @@ bool FTextBuilder::IsComplete() const
 void FTextBuilder::BlockingBuild()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Text3D::BlockingBuild);
+
+	FScopedLog ScopedLog;
+	UE_LOG(LogText3D, VeryVerbose, TEXT("%sPerforming BLOCKING build for '%s'..."), ScopedLog.GetLogPrefix(), *GetDebugName());
 
 	StarvedFrames = 0;
 	BudgetEnd.Reset();
@@ -101,21 +118,22 @@ void FTextBuilder::IncrementalBuild(const FIncrementalBuildParams& InParams)
 	{
 		if (StarvedFrames++ < InParams.MaxStarvedFrames)
 		{
-			UE_LOG(LogText3D, VeryVerbose, TEXT("\tIncremental Text3D build '%s' is out of budget. Continuing next frame")
-				, *GetDebugString());
 			return;
 		}
 
-		UE_LOG(LogText3D, VeryVerbose, TEXT("\tIncremental Text3D build '%s' is out of budget but has starved for more than %d frames. Forcing build...")
-			, *GetDebugString()
+		UE_LOG(LogText3D, VeryVerbose, TEXT("%sIncremental build is out of budget but has starved for more than %d frames. Forcing build...")
+			, FScopedLog().GetLogPrefix()
 			, InParams.MaxStarvedFrames);
 	}
 
+	FScopedLog ScopedLog;
+	UE_LOG(LogText3D, VeryVerbose, TEXT("%sPerforming incremental build for '%s'..."), ScopedLog.GetLogPrefix(), *GetDebugName());
 	StarvedFrames = 0;
 
 	const EBuildResult Result = BuildInternal();
 	if (Result == EBuildResult::OutOfBudget)
 	{
+		UE_LOG(LogText3D, VeryVerbose, TEXT("%sBuild ran out of budget. Continuing next frame"), FScopedLog().GetLogPrefix());
 		InParams.bBuildTimeExceeded = true;
 	}
 }
@@ -155,8 +173,16 @@ void FTextBuilder::AddReferencedObjects(FReferenceCollector& InCollector)
 	}
 }
 
+bool FTextBuilder::IsInRenderingPhases() const
+{
+	return Phase >= EBuildPhase::PreRendererUpdate 
+		&& Phase <= EBuildPhase::PostRendererUpdate;
+}
+
 EBuildResult FTextBuilder::BuildInternal()
 {
+	UE_LOG(LogText3D, VeryVerbose, TEXT("%sPerforming Build. Current Status: %s"), FScopedLog().GetLogPrefix(), *GetDebugStatus());	
+
 	EBuildResult Result;
 
 	switch (Phase)
@@ -418,6 +444,8 @@ void FTextBuilder::Finish()
 	Extensions.Reset();
 	ExtensionIndex = INDEX_NONE;
 	Phase = EBuildPhase::Succeeded;
+
+	UE_LOG(LogText3D, VeryVerbose, TEXT("%sText3D Builder Finished."), FScopedLog().GetLogPrefix());
 }
 
 } // UE::Text3D

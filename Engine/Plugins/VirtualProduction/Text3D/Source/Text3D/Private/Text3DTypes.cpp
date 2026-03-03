@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Text3DTypes.h"
-
+#include "Logs/Text3DLogs.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
 
 namespace UE::Text3D::Geometry
@@ -11,9 +11,18 @@ namespace UE::Text3D::Geometry
 		GlyphIndex = InGlyphIndex;
 		FontFaceHash = GetTypeHash(InFontFaceCache);
 		GlyphMeshHash = FText3DFontFaceCache::GetGlyphMeshHash(InGlyphIndex, InGlyphMeshParameters);
+
 		if (FText3DCachedMesh* CachedMesh = Resolve())
 		{
 			CachedMesh->RefCount++;
+		}
+		else
+		{
+			UE_LOG(LogText3D, Warning, TEXT("Constructed glyph handle does not point to a valid entry! No ref counting will occur. Glyph Index: %d, Font Face Hash: %u, Glyph Mesh Hash: %u. Font Face: %s")
+				, GlyphIndex
+				, FontFaceHash
+				, GlyphMeshHash
+				, *InFontFaceCache.ToDebugString());
 		}
 	}
 
