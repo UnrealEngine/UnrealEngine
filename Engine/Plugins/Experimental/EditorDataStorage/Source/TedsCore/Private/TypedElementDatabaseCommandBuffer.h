@@ -32,9 +32,7 @@ namespace UE::Editor::DataStorage
 			void ListColumns(RowHandle Row, ColumnListCallbackRef Callback) const;
 			/** Returns a list of columns and their data addresses (can be null for tags) pending processing for a row.. */
 			void ListColumns(RowHandle Row, ColumnListWithDataCallbackRef Callback);
-			/** Clears all entries in the internal cache for the provided row. */
-			void Clear(RowHandle Row);
-	
+			
 			/**
 			 * @section Queue_* functions create a command that can be stored for later execution in the provided command buffer.
 			 * Typically the Execute_* counter part will be called for execution.

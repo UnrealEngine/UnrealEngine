@@ -574,7 +574,6 @@ void UEditorDataStorage::RemoveRow(UE::Editor::DataStorage::RowHandle Row)
 		}
 		else
 		{
-			Environment->GetDirectDeferredCommands().Clear(Row);
 			ActiveEditorEntityManager->ReleaseReservedEntity(FMassEntityHandle::FromNumber(Row));
 		}
 		Environment->GetMappingTable().MarkDirty();
@@ -769,7 +768,7 @@ const void* UEditorDataStorage::GetColumnData(UE::Editor::DataStorage::RowHandle
 				return Column.GetMemory();
 			}
 		}
-		else
+		else if (ActiveEditorEntityManager->IsEntityValid(Entity) && ActiveEditorEntityManager->IsEntityReserved(Entity))
 		{
 			return Environment->GetDirectDeferredCommands().GetQueuedDataColumn(Row, ColumnType);
 		}
@@ -918,9 +917,7 @@ void UEditorDataStorage::BatchAddRemoveColumns(TConstArrayView<UE::Editor::DataS
 	{	
 		FMassElementBitSet ElementsToAdd = Private::ColumnsToBitSets(ColumnsToAdd);
 		FMassElementBitSet ElementsToRemove = Private::ColumnsToBitSets(ColumnsToRemove);
-			
-		Legacy::FCommandBuffer& CommandBuffer = Environment->GetDirectDeferredCommands();
-			
+				
 		// Sort rows (entities) into to matching table (archetype) bucket. If a row hasn't been constructed yet, but
 		// only reserved, then queue the command for later execution.
 		EntityArchetypeLookup LookupTable;
@@ -957,6 +954,7 @@ void UEditorDataStorage::BatchAddRemoveColumns(TConstArrayView<UE::Editor::DataS
 
 		if (!DelayedRows.IsEmpty())
 		{
+			Legacy::FCommandBuffer& CommandBuffer = Environment->GetDirectDeferredCommands();
 			CommandBuffer.Queue_AddRemoveColumnsCommand(DelayedRows, ElementsToAdd, ElementsToRemove);
 		}
 	}
@@ -966,11 +964,10 @@ bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 {
 	if (ActiveEditorEntityManager)
 	{
-		bool bHasAllColumns = true;
-		
 		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
+			bool bHasAllColumns = true;
 			FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
 			const FMassArchetypeCompositionDescriptor& Composition = ActiveEditorEntityManager->GetArchetypeComposition(Archetype);
 
@@ -986,18 +983,19 @@ bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 					return false;
 				}
 			}
+			return bHasAllColumns;
 		}
-		else
+		else if (ActiveEditorEntityManager->IsEntityValid(Entity) && ActiveEditorEntityManager->IsEntityReserved(Entity))
 		{
+			bool bHasAllColumns = true;
 			const UE::Editor::DataStorage::Legacy::FCommandBuffer& CommandBuffer = Environment->GetDirectDeferredCommands();
 			const UScriptStruct* const* ColumnTypesEnd = ColumnTypes.end();
 			for (const UScriptStruct* const* ColumnType = ColumnTypes.begin(); ColumnType != ColumnTypesEnd && bHasAllColumns; ++ColumnType)
 			{
 				bHasAllColumns = CommandBuffer.HasColumn(Row, *ColumnType);
 			}
+			return bHasAllColumns;
 		}
-
-		return bHasAllColumns;
 	}
 	return false;
 }
@@ -1006,11 +1004,10 @@ bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 {
 	if (ActiveEditorEntityManager)
 	{
-		bool bHasAllColumns = true;
-	
 		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
+			bool bHasAllColumns = true;
 			FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
 			const FMassArchetypeCompositionDescriptor& Composition = ActiveEditorEntityManager->GetArchetypeComposition(Archetype);
 
@@ -1027,18 +1024,24 @@ bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 				}
 				return false;
 			}
+			return bHasAllColumns;
 		}
-		else
+		else if (ActiveEditorEntityManager->IsEntityValid(Entity) && ActiveEditorEntityManager->IsEntityReserved(Entity))
 		{
+			bool bHasAllColumns = true;
 			const UE::Editor::DataStorage::Legacy::FCommandBuffer& CommandBuffer = Environment->GetDirectDeferredCommands();
 			const TWeakObjectPtr<const UScriptStruct>* ColumnTypesEnd = ColumnTypes.end();
 			for (const TWeakObjectPtr<const UScriptStruct>* ColumnType = ColumnTypes.begin(); ColumnType != ColumnTypesEnd && bHasAllColumns; ++ColumnType)
 			{
+				// It's ok if ColumnType is null since it's not de-referenced, only used as a hash.
 				bHasAllColumns = CommandBuffer.HasColumn(Row, ColumnType->Get());
 			}
+			return bHasAllColumns;
 		}
-
-		return bHasAllColumns;
+		else
+		{
+			return false;
+		}
 	}
 	return false;
 }
@@ -1063,7 +1066,7 @@ void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE:
 				};
 			Composition.GetElementsBitSet().ExportTypes(CallbackWrapper);
 		}
-		else
+		else if (ActiveEditorEntityManager->IsEntityValid(Entity) && ActiveEditorEntityManager->IsEntityReserved(Entity))
 		{
 			Environment->GetDirectDeferredCommands().ListColumns(Row, Callback);
 		}
@@ -1101,7 +1104,7 @@ void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE:
 				});
 
 		}
-		else
+		else if (ActiveEditorEntityManager->IsEntityValid(Entity) && ActiveEditorEntityManager->IsEntityReserved(Entity))
 		{
 			Environment->GetDirectDeferredCommands().ListColumns(Row, Callback);
 		}

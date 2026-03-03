@@ -83,69 +83,6 @@ namespace UE::Editor::DataStorage::Legacy
 		}
 	}
 
-	template <typename T>
-	concept HasRow = requires(T t) { t.Row; } && 
-		std::is_same_v<std::remove_cvref_t<decltype(std::declval<T>().Row)>, RowHandle>;
-
-	template <typename T>
-	concept HasRowsView = requires(T t) { t.Rows; } && 
-		(
-			std::is_same_v<std::remove_cvref_t<decltype(std::declval<T>().Rows)>, TArrayView<RowHandle>> ||
-			std::is_same_v<std::remove_cvref_t<decltype(std::declval<T>().Rows)>, TArrayView<const RowHandle>>
-		);
-
-	struct FCheckForRowVisitor
-	{
-		RowHandle Row;
-		
-		template<typename T>
-		bool operator()(T& Command) requires (!HasRowsView<T> && HasRow<T>)
-		{
-			return Command.Row == Row;
-		}
-
-		template<typename T>
-		bool operator()(T& Command) requires (HasRowsView<T> && !HasRow<T>)
-		{
-			int32 Index;
-			if (Command.Rows.Find(Row, Index))
-			{
-				// Swap the index and the last, then reduce the size of the array by one to remove the row without
-				// resizing the array as that's a fixed allocation plus it's short lived so not worth resizing.
-				Command.Rows[Index] = Command.Rows.Last();
-				Command.Rows.LeftChopInline(1);
-			}
-			return Command.Rows.IsEmpty();
-		}
-
-		template<typename T>
-		bool operator()(T& Command)
-		{
-			static_assert(sizeof(T) == 0, "Command requires either `RowHandle Row` or `TArrayView<RowHandle> Rows`.");
-		} //-V591
-	};
-
-	void FCommandBuffer::Clear(RowHandle Row)
-	{
-		for (TMap<PendingColumnMappingKey, void*>::TIterator It = PendingColumns.CreateIterator(); It; ++It)
-		{
-			if (It.Key().Key == Row)
-			{
-				It.RemoveCurrent();
-			}
-		}
-
-		FCheckForRowVisitor Visitor;
-		Visitor.Row = Row;
-		for (TArray<CommandData>::TIterator It = Commands.CreateIterator(); It; ++It)
-		{
-			if (Visit(Visitor, *It))
-			{
-				It.RemoveCurrent();
-			}
-		}
-	}
-
 	FCommandBuffer::FAddDataColumnCommand::~FAddDataColumnCommand()
 	{
 		if (ColumnType.IsValid() && (ColumnType->StructFlags & (STRUCT_IsPlainOldData | STRUCT_NoDestructor)) == 0)
