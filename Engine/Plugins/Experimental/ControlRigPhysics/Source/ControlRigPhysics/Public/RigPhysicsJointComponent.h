@@ -14,6 +14,15 @@
 
 #define UE_API CONTROLRIGPHYSICS_API
 
+enum class ERigPhysicsJointComponentDirtyFlags : uint8
+{
+	None  = 0,
+	Joint = 1 << 0,
+	Drive = 1 << 1,
+	All   = Joint | Drive
+};
+ENUM_CLASS_FLAGS(ERigPhysicsJointComponentDirtyFlags);
+
 USTRUCT(BlueprintType)
 struct FRigPhysicsJointComponent : public FRigBaseComponent
 {
@@ -46,6 +55,9 @@ public:
 	// Optional motor/drive associated with the physics joint
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Physics, meta = (ShowOnlyInnerProperties))
 	FRigPhysicsDriveData DriveData;
+
+	// Flags indicating what has been changed and needs to be set in the physics representation
+	mutable ERigPhysicsJointComponentDirtyFlags DirtyFlags = ERigPhysicsJointComponentDirtyFlags::All;
 
 	UE_API virtual void Save(FArchive& Ar) override;
 	UE_API virtual void Load(FArchive& Ar) override;

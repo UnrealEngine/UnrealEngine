@@ -70,20 +70,20 @@ struct FRigBodyRecord
 	// Cache the element key for where we will write the simulation result
 	FRigElementKey TargetElementKey;
 
-	// The final/simulated TM is stored before writing it into the output, so we can avoid
+	// The final/simulated transform is stored before writing it into the output, so we can avoid
 	// corrupting the output if anything is bad and we need to reset.
 	FTransform FinalComponentSpaceTM;
 
 	// These source (i.e. bone/element) transforms are updated for all records in UpdatePrePhysics.
 	// The times/validity are determined by the CurrentDeltaTime, PrevDeltaTime and update counters
 	// in the simulation itself.
-	UE::PhysicsControl::FPosQuat SourceComponentSpaceTM;
-	FVector                      SourceComponentSpaceVelocity = FVector::ZeroVector;
-	FVector                      SourceComponentSpaceAngularVelocity = FVector::ZeroVector;
+	FTransform SourceComponentSpaceTM;
+	FVector    SourceComponentSpaceVelocity = FVector::ZeroVector;
+	FVector    SourceComponentSpaceAngularVelocity = FVector::ZeroVector;
 
-	UE::PhysicsControl::FPosQuat PrevSourceComponentSpaceTM;
-	FVector                      PrevSourceComponentSpaceVelocity = FVector::ZeroVector;
-	FVector                      PrevSourceComponentSpaceAngularVelocity = FVector::ZeroVector;
+	FTransform PrevSourceComponentSpaceTM;
+	FVector    PrevSourceComponentSpaceVelocity = FVector::ZeroVector;
+	FVector    PrevSourceComponentSpaceAngularVelocity = FVector::ZeroVector;
 };
 
 //======================================================================================================================
@@ -105,7 +105,7 @@ struct FRigJointRecord
 	// Things that are updated as the simulation progresses
 
 	// The drive works with velocities so we store the previous target transform, and when it was stored.
-	UE::PhysicsControl::FPosQuat    PreviousDriveTargetTM;
+	FTransform                      PreviousDriveTargetTM;
 	// This is stored from the main solver update counter, marking when the previous drive TM was valid.
 	int64                           PreviousDriveTargetUpdateCounter = -999;
 };
@@ -128,10 +128,15 @@ struct FRigControlRecord
 
 	// Things that are updated as the simulation progresses
 
-	// The control works with velocities so we store the previous target transform, and when it was stored.
+	// The control works with velocities so we store the previous target, and when it was stored.
 	FTransform                      PreviousTargetTM;
 	// This is stored from the main solver update counter, marking when the previous target TM was valid.
 	int64                           PreviousTargetUpdateCounter = -999;
+
+	// When the FRigPhysicsControlComponent is dirty, this is calculated from the strengths etc, and
+	// then cached. Then if FRigPhysicsControlComponent is clean, we can see whether there is any
+	// strength/damping that would require the target to be updated.
+	bool bCachedHasStrengthOrDamping = true;
 };
 
 
@@ -150,7 +155,7 @@ public:
 	void Instantiate(
 		const FRigVMExecuteContext&       ExecuteContext, 
 		URigHierarchy&                    Hierarchy, 
-		const FRigPhysicsSolverComponent* SolverComponent);
+		const FRigPhysicsSolverComponent& SolverComponent);
 
 	// Integrates the simulation forwards.
 	// If DeltaTimeOverride is +ve, then that value is used.
@@ -161,7 +166,7 @@ public:
 		const AActor*                OwningActorPtr,
 		const FRigVMExecuteContext&  ExecuteContext, 
 		URigHierarchy&               Hierarchy,
-		FRigPhysicsSolverComponent*  SolverComponent,
+		FRigPhysicsSolverComponent&  SolverComponent,
 		const float                  DeltaTimeOverride, 
 		const float                  SimulationSpaceDeltaTimeOverride,
 		const float                  Alpha);
@@ -208,44 +213,46 @@ private:
 	};
 
 	// Creates the low level simulation
-	void InitialiseSimulation(const FRigPhysicsSolverComponent* SolverComponent);
+	void InitialiseSimulation();
 
 	// This collects all the bodies associated with the solver and makes records for them
-	void InitialiseBodyRecords(const URigHierarchy& Hierarchy, const FRigPhysicsSolverComponent* SolverComponent);
+	void InitialiseBodyRecords(const URigHierarchy& Hierarchy, const FRigPhysicsSolverComponent& SolverComponent);
 
 	// This collects all the joints associated with the solver and makes records for them
-	void InitialiseJointRecords(const URigHierarchy& Hierarchy, const FRigPhysicsSolverComponent* SolverComponent);
+	void InitialiseJointRecords(const URigHierarchy& Hierarchy, const FRigPhysicsSolverComponent& SolverComponent);
 
 	// This collects all the bodies associated with the solver and makes records for them
-	void InitialiseControlRecords(const URigHierarchy& Hierarchy, const FRigPhysicsSolverComponent* SolverComponent);
+	void InitialiseControlRecords(const URigHierarchy& Hierarchy, const FRigPhysicsSolverComponent& SolverComponent);
 
 	// Creates low level bodies
 	void InstantiatePhysicsBodies(
 		URigHierarchy&                    Hierarchy,
-		const FRigPhysicsSolverComponent* SolverComponent,
+		const FRigPhysicsSolverComponent& SolverComponent,
 		FRigPhysicsIgnorePairs&           IgnorePairs);
 
 	// Creates low level physics joints 
 	void InstantiatePhysicsJoints(
 		const URigHierarchy&              Hierarchy,
-		const FRigPhysicsSolverComponent* SolverComponent,
+		const FRigPhysicsSolverComponent& SolverComponent,
 		FRigPhysicsIgnorePairs&           IgnorePairs);
 
 	// Creates low level controls
 	void InstantiateControls(
 		const URigHierarchy&              Hierarchy,
-		const FRigPhysicsSolverComponent* SolverComponent,
+		const FRigPhysicsSolverComponent& SolverComponent,
 		FRigPhysicsIgnorePairs&           IgnorePairs);
 
 	// Creates collision shapes associated with the solver. Also applies IgnorePairs
 	void InstantiateSolverCollision(
-		const FRigPhysicsSolverComponent* SolverComponent,
+		const FRigPhysicsSolverComponent& SolverComponent,
 		FRigPhysicsIgnorePairs&           IgnorePairs);
 
 	// Returns true if the component is physics, and its solver matches the solver component
 	// (directly, or automatically)
 	bool ShouldComponentBeInSimulation(
-		const URigHierarchy& Hierarchy, FRigComponentKey SolverComponentKey, FRigComponentKey ComponentKey) const;
+		const URigHierarchy&              Hierarchy, 
+		const FRigPhysicsSolverComponent& SolverComponent, 
+		const FRigComponentKey&           ComponentKey) const;
 
 	// Creates an actor with collision. This will by dynamic if Dynamics is valid, or otherwise kinematic
 	ImmediatePhysics::FActorHandle* CreateBody(
@@ -255,51 +262,51 @@ private:
 		const FPhysicsControlModifierData* BodyData,
 		const FTransform&                  BodyRelSimSpaceTM) const;
 
-	// This releases the actors etc in the simulation, and destroys the simulation, but it doesn't
-	// change our records (apart from resetting pointers to actors etc).
+	// This releases the actors etc in the simulation, destroys the simulation, and resets our
+	// internal records.
 	void DestroyPhysicsSimulation();
 
 	void UpdatePrePhysics(
 		const FRigVMExecuteContext&        ExecuteContext, 
 		const URigHierarchy&               Hierarchy,
-		FRigPhysicsSolverComponent*        SolverComponent, 
+		FRigPhysicsSolverComponent&        SolverComponent, 
 		const float                        DeltaTime);
 
 	void UpdateBodyRecordPrePhysics(
 		const URigHierarchy&               Hierarchy,
-		const FRigPhysicsSolverComponent*  SolverComponent,
+		const FRigPhysicsSolverComponent&  SolverComponent,
 		const float                        DeltaTime,
 		FRigBodyRecord&                    Record,
 		const FRigPhysicsBodyComponent*    PhysicsComponent);
 
 	void UpdateBodyPrePhysics(
 		const FRigVMExecuteContext&        ExecuteContext, 
-		const FRigPhysicsSolverComponent*  SolverComponent,
+		const FRigPhysicsSolverComponent&  SolverComponent,
 		const FRigBodyRecord&              Record, 
-		const FRigPhysicsBodyComponent*    PhysicsComponent);
+		const FRigPhysicsBodyComponent&    PhysicsComponent);
 
 	void ApplyForcesPrePhysics(
 		const FRigVMExecuteContext&        ExecuteContext, 
-		const FRigPhysicsSolverComponent*  SolverComponent,
+		const FRigPhysicsSolverComponent&  SolverComponent,
 		const FRigBodyRecord&              Record, 
-		const FRigPhysicsBodyComponent*    PhysicsComponent);
+		const FRigPhysicsBodyComponent&    PhysicsComponent);
 
 	void UpdateJointPrePhysics(
 		const URigHierarchy&               Hierarchy, 
 		FRigJointRecord&                   JointRecord,
-		const FRigPhysicsJointComponent*   JointComponent, 
+		const FRigPhysicsJointComponent&   JointComponent, 
 		const float                        DeltaTime);
 
 	void UpdateControlPrePhysics(
 		FRigControlRecord&                 ControlRecord,
-		const FRigPhysicsControlComponent* ControlComponent,
-		const FRigPhysicsSolverComponent*  SolverComponent,
+		const FRigPhysicsControlComponent& ControlComponent,
+		const FRigPhysicsSolverComponent&  SolverComponent,
 		const URigHierarchy&               Hierarchy,
 		const float                        DeltaTime);
 
 	void UpdatePostPhysics(
 		URigHierarchy&              Hierarchy,
-		FRigPhysicsSolverComponent* SolverComponent, 
+		FRigPhysicsSolverComponent& SolverComponent, 
 		const float                 Alpha, 
 		const float                 DeltaTime,
 		const bool                  bUsingFixedStep);
@@ -316,15 +323,18 @@ private:
 	void InitSimulationSpace(const FTransform& ComponentToWorld, const FTransform& BoneToComponent);
 
 	void CheckForResetsPrePhysics(
-		const URigHierarchy& Hierarchy, FRigPhysicsSolverComponent* SolverComponent, const float DeltaTime);
+		const URigHierarchy& Hierarchy, FRigPhysicsSolverComponent& SolverComponent, const float DeltaTime);
 
 	// AbsoluteTime is used for calculating turbulence when applying the "wind"
 	FSimulationSpaceData UpdateSimulationSpaceStateAndCalculateData(
 		const FRigVMExecuteContext&         ExecuteContext,
 		const URigHierarchy&                Hierarchy,
-		const FRigPhysicsSolverComponent*   SolverComponent,
+		const FRigPhysicsSolverComponent&   SolverComponent,
 		const float                         Dt,
 		const double                        AbsoluteTime);
+
+	static FTransform GetSpaceTransform(
+		ERigPhysicsSimulationSpace Space, const FTransform& ComponentTM, const FTransform& BoneTM);
 
 	// Returns the simulation space transform, in world space
 	FTransform GetSimulationSpaceTransform(const FRigPhysicsSolverSettings& SolverSettings) const;
@@ -418,9 +428,8 @@ private:
 	// (b) it avoids passing it through the functions.
 	FSimulationSpaceData SimulationSpaceData;
 
-	// This is incremented at the end of each simulation step, used to identify when previously
-	// calculated values are valid
-	// Note that the universe will roll over before a uint64 does
+	// This is incremented at the very beginning of each simulation step, used to identify when previously
+	// calculated values are valid. Note that the universe will roll over before a int64 does
 	int64 UpdateCounter = 0;
 
 	// The update counter when PrevSourceComponentSpaceTM etc were written. Check this before using them

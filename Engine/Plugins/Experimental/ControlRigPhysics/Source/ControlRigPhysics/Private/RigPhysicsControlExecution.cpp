@@ -29,6 +29,7 @@ FRigUnit_AddPhysicsControl_Execute()
 	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("AddPhysicsControl can only be used during Setup"));
+		return;
 	}
 
 	if (URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController())
@@ -49,6 +50,7 @@ FRigUnit_AddPhysicsControl_Execute()
 				Component->ControlData = ControlData;
 				Component->ControlMultiplier = ControlMultiplier;
 				Component->ControlTarget = ControlTarget;
+				Component->DirtyFlags |= ERigPhysicsControlComponentDirtyFlags::Data;
 			}
 		}
 	}
@@ -63,6 +65,7 @@ FRigUnit_HierarchySetControlEnabled_Execute()
 		if (FRigPhysicsControlComponent* Component = GetControl(ExecuteContext.Hierarchy, PhysicsControlComponentKey))
 		{
 			Component->ControlData.bEnabled = bEnabled;
+			Component->DirtyFlags |= ERigPhysicsControlComponentDirtyFlags::Data;
 		}
 	}
 }
@@ -75,12 +78,16 @@ FRigUnit_HierarchySetControlCustomControlPoint_Execute()
 	{
 		if (FRigPhysicsControlComponent* Component = GetControl(ExecuteContext.Hierarchy, PhysicsControlComponentKey))
 		{
-			Component->ControlData.CustomControlPoint = CustomControlPoint;
-			Component->ControlData.bUseCustomControlPoint = bUseCustomControlPoint;
+			if (Component->ControlData.CustomControlPoint != CustomControlPoint ||
+				Component->ControlData.bUseCustomControlPoint != bUseCustomControlPoint)
+			{
+				Component->ControlData.CustomControlPoint = CustomControlPoint;
+				Component->ControlData.bUseCustomControlPoint = bUseCustomControlPoint;
+				Component->DirtyFlags |= ERigPhysicsControlComponentDirtyFlags::Data;
+			}
 		}
 	}
 }
-
 
 //======================================================================================================================
 FRigUnit_HierarchySetControlData_Execute()
@@ -90,7 +97,25 @@ FRigUnit_HierarchySetControlData_Execute()
 	{
 		if (FRigPhysicsControlComponent* Component = GetControl(ExecuteContext.Hierarchy, PhysicsControlComponentKey))
 		{
-			Component->ControlData = ControlData;
+			if (Component->ControlData != ControlData)
+			{
+				Component->ControlData = ControlData;
+				Component->DirtyFlags |= ERigPhysicsControlComponentDirtyFlags::Data;
+			}
+		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyGetControlData_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (ExecuteContext.Hierarchy)
+	{
+		if (const FRigPhysicsControlComponent* Component =
+			GetControl(ExecuteContext.Hierarchy, PhysicsControlComponentKey))
+		{
+			ControlData = Component->ControlData;
 		}
 	}
 }
@@ -104,6 +129,7 @@ FRigUnit_HierarchySetControlLinearStrength_Execute()
 		if (FRigPhysicsControlComponent* Component = GetControl(ExecuteContext.Hierarchy, PhysicsControlComponentKey))
 		{
 			Component->ControlData.LinearStrength = Strength;
+			Component->DirtyFlags |= ERigPhysicsControlComponentDirtyFlags::Data;
 		}
 	}
 }
@@ -117,6 +143,7 @@ FRigUnit_HierarchySetControlLinearDampingRatio_Execute()
 		if (FRigPhysicsControlComponent* Component = GetControl(ExecuteContext.Hierarchy, PhysicsControlComponentKey))
 		{
 			Component->ControlData.LinearDampingRatio = DampingRatio;
+			Component->DirtyFlags |= ERigPhysicsControlComponentDirtyFlags::Data;
 		}
 	}
 }
@@ -131,6 +158,7 @@ FRigUnit_HierarchySetControlTargetVelocityMultipliers_Execute()
 		{
 			Component->ControlData.LinearTargetVelocityMultiplier = LinearTargetVelocityMultiplier;
 			Component->ControlData.AngularTargetVelocityMultiplier = AngularTargetVelocityMultiplier;
+			Component->DirtyFlags |= ERigPhysicsControlComponentDirtyFlags::Data;
 		}
 	}
 }
@@ -144,6 +172,7 @@ FRigUnit_HierarchySetControlAngularStrength_Execute()
 		if (FRigPhysicsControlComponent* Component = GetControl(ExecuteContext.Hierarchy, PhysicsControlComponentKey))
 		{
 			Component->ControlData.AngularStrength = Strength;
+			Component->DirtyFlags |= ERigPhysicsControlComponentDirtyFlags::Data;
 		}
 	}
 }
@@ -156,20 +185,11 @@ FRigUnit_HierarchySetControlAngularDampingRatio_Execute()
 	{
 		if (FRigPhysicsControlComponent* Component = GetControl(ExecuteContext.Hierarchy, PhysicsControlComponentKey))
 		{
-			Component->ControlData.AngularDampingRatio = DampingRatio;
-		}
-	}
-}
-
-//======================================================================================================================
-FRigUnit_HierarchyGetControlData_Execute()
-{
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
-	if (ExecuteContext.Hierarchy)
-	{
-		if (FRigPhysicsControlComponent* Component = GetControl(ExecuteContext.Hierarchy, PhysicsControlComponentKey))
-		{
-			ControlData = Component->ControlData;
+			if (Component->ControlData.AngularDampingRatio != DampingRatio)
+			{
+				Component->ControlData.AngularDampingRatio = DampingRatio;
+				Component->DirtyFlags |= ERigPhysicsControlComponentDirtyFlags::Data;
+			}
 		}
 	}
 }
@@ -182,7 +202,11 @@ FRigUnit_HierarchySetControlMultiplier_Execute()
 	{
 		if (FRigPhysicsControlComponent* Component = GetControl(ExecuteContext.Hierarchy, PhysicsControlComponentKey))
 		{
-			Component->ControlMultiplier = ControlMultiplier;
+			if (Component->ControlMultiplier != ControlMultiplier)
+			{
+				Component->ControlMultiplier = ControlMultiplier;
+				Component->DirtyFlags |= ERigPhysicsControlComponentDirtyFlags::Data;
+			}
 		}
 	}
 }
@@ -195,8 +219,16 @@ FRigUnit_HierarchySetControlDataAndMultiplier_Execute()
 	{
 		if (FRigPhysicsControlComponent* Component = GetControl(ExecuteContext.Hierarchy, PhysicsControlComponentKey))
 		{
-			Component->ControlData = ControlData;
-			Component->ControlMultiplier = ControlMultiplier;
+			if (Component->ControlData != ControlData)
+			{
+				Component->ControlData = ControlData;
+				Component->DirtyFlags |= ERigPhysicsControlComponentDirtyFlags::Data;
+			}
+			if (Component->ControlMultiplier != ControlMultiplier)
+			{
+				Component->ControlMultiplier = ControlMultiplier;
+				Component->DirtyFlags |= ERigPhysicsControlComponentDirtyFlags::Data;
+			}
 		}
 	}
 }
@@ -210,6 +242,7 @@ FRigUnit_HierarchySetControlTarget_Execute()
 		if (FRigPhysicsControlComponent* Component = GetControl(ExecuteContext.Hierarchy, PhysicsControlComponentKey))
 		{
 			Component->ControlTarget = ControlTarget;
+			Component->DirtyFlags |= ERigPhysicsControlComponentDirtyFlags::Target;
 		}
 	}
 }
@@ -228,6 +261,7 @@ FRigUnit_HierarchyUpdateControlTarget_Execute()
 				TargetOrientation.Quaternion(), Component->ControlTarget.TargetOrientation.Quaternion(), DeltaTime);
 			Component->ControlTarget.TargetPosition = TargetPosition;
 			Component->ControlTarget.TargetOrientation = TargetOrientation;
+			Component->DirtyFlags |= ERigPhysicsControlComponentDirtyFlags::Target;
 		}
 	}
 }

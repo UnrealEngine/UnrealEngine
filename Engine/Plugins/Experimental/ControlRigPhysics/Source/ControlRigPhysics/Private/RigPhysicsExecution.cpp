@@ -45,6 +45,7 @@ FRigUnit_AddPhysicsSolver_Execute()
 	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("AddPhysicsSolver can only be used during Setup"));
+		return;
 	}
 
 	if (URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController())
@@ -116,7 +117,7 @@ FRigUnit_StepPhysicsSolver_Execute()
 
 				if (ControlRig->RegisterPhysicsSimulation(NewPhysicsSimulation, PhysicsSolverComponentKey))
 				{
-					NewPhysicsSimulation->Instantiate(ExecuteContext, Hierarchy, SolverComponent);
+					NewPhysicsSimulation->Instantiate(ExecuteContext, Hierarchy, *SolverComponent);
 				}
 				PhysicsSimulation = NewPhysicsSimulation.Get();
 			}
@@ -127,7 +128,7 @@ FRigUnit_StepPhysicsSolver_Execute()
 				const AActor* OwningActorPtr = OwningSceneComponent ? OwningSceneComponent->GetOwner() : nullptr;
 
 				PhysicsSimulation->StepSimulation(
-					ControlRig->GetWorld(), OwningActorPtr, ExecuteContext, Hierarchy, SolverComponent, 
+					ControlRig->GetWorld(), OwningActorPtr, ExecuteContext, Hierarchy, *SolverComponent, 
 					DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha);
 				int32 VisualizationOverride = CVarControlRigPhysicsVisualizationOverride.GetValueOnAnyThread();
 				if (VisualizationOverride == 1 || 
@@ -211,7 +212,7 @@ FRigUnit_InstantiatePhysics_Execute()
 
 			if (ControlRig->RegisterPhysicsSimulation(PhysicsSimulation, PhysicsSolverComponentKey))
 			{
-				PhysicsSimulation->Instantiate(ExecuteContext, Hierarchy, SolverComponent);
+				PhysicsSimulation->Instantiate(ExecuteContext, Hierarchy, *SolverComponent);
 			}
 		}
 	}
@@ -228,6 +229,7 @@ FRigUnit_AddPhysicsComponents_Execute()
 	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("AddPhysicsComponents can only be used during Setup"));
+		return;
 	}
 
 	if (URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController())
@@ -265,6 +267,7 @@ FRigUnit_AddPhysicsComponents_Execute()
 						Component->ChildBodyComponentKey = PhysicsBodyComponentKey;
 						Component->JointData = JointData;
 						Component->DriveData = DriveData;
+						Component->DirtyFlags |= ERigPhysicsJointComponentDirtyFlags::All;
 					}
 				}
 			}
@@ -741,6 +744,7 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 					Component->DriveData = DriveData;
 					Component->ParentBodyComponentKey = *ParentBodyComponentKey;
 					Component->ChildBodyComponentKey = *ChildBodyComponentKey;
+					Component->DirtyFlags |= ERigPhysicsJointComponentDirtyFlags::All;
 
 					PhysicsJointComponentKeys.Add(PhysicsJointComponentKey);
 				}

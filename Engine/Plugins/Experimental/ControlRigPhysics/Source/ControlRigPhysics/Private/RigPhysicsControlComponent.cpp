@@ -41,6 +41,7 @@ void FRigPhysicsControlComponent::Load(FArchive& Ar)
 	{
 		Ar << ControlMultiplier;
 	}
+	DirtyFlags = ERigPhysicsControlComponentDirtyFlags::All;
 }
 
 //======================================================================================================================
@@ -75,4 +76,5 @@ void FRigPhysicsControlComponent::OnRigHierarchyKeyChanged(
 			ChildBodyComponentKey = InNewKey.GetComponent();
 		}
 	}
+	DirtyFlags = ERigPhysicsControlComponentDirtyFlags::All;
 }

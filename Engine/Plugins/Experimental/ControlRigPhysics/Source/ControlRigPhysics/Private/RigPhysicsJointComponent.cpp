@@ -33,6 +33,7 @@ void FRigPhysicsJointComponent::Load(FArchive& Ar)
 	Ar << ChildBodyComponentKey;
 	Ar << JointData;
 	Ar << DriveData;
+	DirtyFlags = ERigPhysicsJointComponentDirtyFlags::All;
 }
 
 //======================================================================================================================
@@ -67,4 +68,5 @@ void FRigPhysicsJointComponent::OnRigHierarchyKeyChanged(const FRigHierarchyKey&
 			ChildBodyComponentKey = InNewKey.GetComponent();
 		}
 	}
+	DirtyFlags = ERigPhysicsJointComponentDirtyFlags::All;
 }

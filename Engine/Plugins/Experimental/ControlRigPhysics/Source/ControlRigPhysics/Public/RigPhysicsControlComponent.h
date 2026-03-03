@@ -11,6 +11,16 @@
 
 #define UE_API CONTROLRIGPHYSICS_API
 
+enum class ERigPhysicsControlComponentDirtyFlags : uint8
+{
+	None = 0,
+	Data = 1 << 0, // Strength etc (not target)
+	Target = 1 << 1,
+	All = Data | Target
+};
+ENUM_CLASS_FLAGS(ERigPhysicsControlComponentDirtyFlags);
+
+
 /**
  * A component that can be added to hierarchy elements (joints) to add the data required to control 
  * the simulation of them
@@ -57,6 +67,9 @@ public:
 	/** Describes the initial target for the new control */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control)
 	FPhysicsControlTarget ControlTarget;
+
+	// Flags indicating what has been changed and needs to be set in the physics representation
+	mutable ERigPhysicsControlComponentDirtyFlags DirtyFlags = ERigPhysicsControlComponentDirtyFlags::All;
 
 	UE_API virtual void Save(FArchive& A) override;
 	UE_API virtual void Load(FArchive& Ar) override;

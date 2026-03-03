@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigPhysicsSimulation.h"
+#include "RigPhysicsSimulationSpace.inl"
+
 #include "RigPhysicsSolverComponent.h"
 
 #include "Rigs/RigHierarchy.h"
@@ -31,187 +33,6 @@ TAutoConsoleVariable<int> CVarControlRigPhysicsShowSimulationSpaceInfo(
 	TEXT("Shows information associated with the simulation space used in control rig physics."));
 
 //======================================================================================================================
-FORCEINLINE_DEBUGGABLE FTransform GetSpaceTransform(
-	ERigPhysicsSimulationSpace Space, const FTransform& ComponentTM, const FTransform& BoneTM)
-{
-	switch (Space)
-	{
-	case ERigPhysicsSimulationSpace::Component: return ComponentTM;
-	case ERigPhysicsSimulationSpace::World: return FTransform::Identity;
-	case ERigPhysicsSimulationSpace::SpaceBone: return BoneTM * ComponentTM;
-	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return FTransform::Identity;
-	}
-}
-
-//======================================================================================================================
-FTransform FRigPhysicsSimulation::GetSimulationSpaceTransform(const FRigPhysicsSolverSettings& SolverSettings) const
-{
-	switch (SolverSettings.SimulationSpace)
-	{
-	case ERigPhysicsSimulationSpace::Component: return SimulationSpaceState.ComponentTM;
-	case ERigPhysicsSimulationSpace::World: return FTransform::Identity;
-	case ERigPhysicsSimulationSpace::SpaceBone: return SimulationSpaceState.BoneRelComponentTM * SimulationSpaceState.ComponentTM;
-	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return FTransform::Identity;
-	}
-}
-
-//======================================================================================================================
-FTransform FRigPhysicsSimulation::ConvertComponentSpaceTransformToSimSpace(
-	const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const
-{
-	switch (SolverSettings.SimulationSpace)
-	{
-	case ERigPhysicsSimulationSpace::Component: return TM;
-	case ERigPhysicsSimulationSpace::World:  return TM * SimulationSpaceState.ComponentTM;
-	case ERigPhysicsSimulationSpace::SpaceBone: return TM.GetRelativeTransform(SimulationSpaceState.BoneRelComponentTM);
-	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return TM;
-	}
-}
-
-//======================================================================================================================
-FVector FRigPhysicsSimulation::ConvertComponentSpacePositionToSimSpace(
-	const FRigPhysicsSolverSettings& SolverSettings, const FVector& P) const
-{
-	switch (SolverSettings.SimulationSpace)
-	{
-	case ERigPhysicsSimulationSpace::Component: return P;
-	case ERigPhysicsSimulationSpace::World:  return SimulationSpaceState.ComponentTM.TransformPositionNoScale(P);
-	case ERigPhysicsSimulationSpace::SpaceBone: return SimulationSpaceState.BoneRelComponentTM.InverseTransformPositionNoScale(P);
-	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return P;
-	}
-}
-
-//======================================================================================================================
-FVector FRigPhysicsSimulation::ConvertComponentSpaceVectorToSimSpace(
-	const FRigPhysicsSolverSettings& SolverSettings, const FVector& V) const
-{
-	switch (SolverSettings.SimulationSpace)
-	{
-	case ERigPhysicsSimulationSpace::Component: return V;
-	case ERigPhysicsSimulationSpace::World:  return SimulationSpaceState.ComponentTM.TransformVectorNoScale(V);
-	case ERigPhysicsSimulationSpace::SpaceBone: return SimulationSpaceState.BoneRelComponentTM.InverseTransformVectorNoScale(V);
-	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return V;
-	}
-}
-
-//======================================================================================================================
-FTransform FRigPhysicsSimulation::ConvertSimSpaceTransformToComponentSpace(
-	const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const
-{
-	switch (SolverSettings.SimulationSpace)
-	{
-	case ERigPhysicsSimulationSpace::Component: return TM;
-	case ERigPhysicsSimulationSpace::World:  return TM.GetRelativeTransform(SimulationSpaceState.ComponentTM);
-	case ERigPhysicsSimulationSpace::SpaceBone: return TM * SimulationSpaceState.BoneRelComponentTM;
-	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return TM;
-	}
-}
-
-//======================================================================================================================
-FVector FRigPhysicsSimulation::ConvertSimSpacePositionToComponentSpace(
-	const FRigPhysicsSolverSettings& SolverSettings, const FVector& Position) const
-{
-	switch (SolverSettings.SimulationSpace)
-	{
-	case ERigPhysicsSimulationSpace::Component: return Position;
-	case ERigPhysicsSimulationSpace::World: return SimulationSpaceState.ComponentTM.InverseTransformPositionNoScale(Position);
-	case ERigPhysicsSimulationSpace::SpaceBone: return SimulationSpaceState.BoneRelComponentTM.TransformPositionNoScale(Position);
-	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return Position;
-	}
-}
-
-//======================================================================================================================
-FVector FRigPhysicsSimulation::ConvertSimSpaceVectorToComponentSpace(
-	const FRigPhysicsSolverSettings& SolverSettings, const FVector& Vector) const
-{
-	switch (SolverSettings.SimulationSpace)
-	{
-	case ERigPhysicsSimulationSpace::Component: return Vector;
-	case ERigPhysicsSimulationSpace::World: return SimulationSpaceState.ComponentTM.InverseTransformVectorNoScale(Vector);
-	case ERigPhysicsSimulationSpace::SpaceBone: return SimulationSpaceState.BoneRelComponentTM.TransformVectorNoScale(Vector);
-	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return Vector;
-	}
-}
-
-//======================================================================================================================
-FORCEINLINE_DEBUGGABLE FVector ConvertWorldVectorToSimSpaceNoScale(
-	ERigPhysicsSimulationSpace Space, const FVector& WorldVector, 
-	const FTransform& ComponentTM, const FTransform& BoneTM)
-{
-	switch (Space)
-	{
-	case ERigPhysicsSimulationSpace::Component: return ComponentTM.InverseTransformVectorNoScale(WorldVector);
-	case ERigPhysicsSimulationSpace::World: return WorldVector;
-	case ERigPhysicsSimulationSpace::SpaceBone:
-		return BoneTM.InverseTransformVectorNoScale(ComponentTM.InverseTransformVectorNoScale(WorldVector));
-	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return WorldVector;
-	}
-}
-
-//======================================================================================================================
-FVector FRigPhysicsSimulation::ConvertWorldVectorToSimSpaceNoScale(
-	const FRigPhysicsSolverSettings& SolverSettings, const FVector& WorldVector) const
-{
-	switch (SolverSettings.SimulationSpace)
-	{
-	case ERigPhysicsSimulationSpace::Component: 
-		return SimulationSpaceState.ComponentTM.InverseTransformVectorNoScale(WorldVector);
-	case ERigPhysicsSimulationSpace::World: return WorldVector;
-	case ERigPhysicsSimulationSpace::SpaceBone:
-		return SimulationSpaceState.BoneRelComponentTM.InverseTransformVectorNoScale(
-			SimulationSpaceState.ComponentTM.InverseTransformVectorNoScale(WorldVector));
-	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return WorldVector;
-	}
-}
-
-//======================================================================================================================
-FVector FRigPhysicsSimulation::ConvertWorldPositionToSimSpaceNoScale(
-	const FRigPhysicsSolverSettings& SolverSettings, const FVector& WorldPosition) const
-{
-	switch (SolverSettings.SimulationSpace)
-	{
-	case ERigPhysicsSimulationSpace::Component: 
-		return SimulationSpaceState.ComponentTM.InverseTransformPositionNoScale(WorldPosition);
-	case ERigPhysicsSimulationSpace::World: return WorldPosition;
-	case ERigPhysicsSimulationSpace::SpaceBone:
-		return SimulationSpaceState.BoneRelComponentTM.InverseTransformPositionNoScale(
-			SimulationSpaceState.ComponentTM.InverseTransformPositionNoScale(WorldPosition));
-	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return WorldPosition;
-	}
-}
-
-//======================================================================================================================
-FTransform FRigPhysicsSimulation::ConvertWorldTransformToSimSpace(
-	const FRigPhysicsSolverSettings& SolverSettings, const FTransform& WorldTM) const
-{
-	switch (SolverSettings.SimulationSpace)
-	{
-	case ERigPhysicsSimulationSpace::Component: return WorldTM.GetRelativeTransform(SimulationSpaceState.ComponentTM);
-	case ERigPhysicsSimulationSpace::World: return WorldTM;
-	case ERigPhysicsSimulationSpace::SpaceBone:
-		return WorldTM.GetRelativeTransform(SimulationSpaceState.BoneRelComponentTM * SimulationSpaceState.ComponentTM);
-	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return WorldTM;
-	}
-}
-
-//======================================================================================================================
-FTransform FRigPhysicsSimulation::ConvertCollisionSpaceTransformToSimSpace(
-	const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const
-{
-	FTransform SimSpaceTM = GetSpaceTransform(
-		SolverSettings.SimulationSpace, 
-		SimulationSpaceState.ComponentTM, 
-		SimulationSpaceState.BoneRelComponentTM);
-	FTransform CollisionSpaceTM = GetSpaceTransform(
-		SolverSettings.CollisionSpace, 
-		SimulationSpaceState.ComponentTM, 
-		SimulationSpaceState.BoneRelComponentTM);
-
-	FTransform WorldSpaceTM = TM * CollisionSpaceTM;
-	return WorldSpaceTM.GetRelativeTransform(SimSpaceTM);
-}
-
-//======================================================================================================================
 void FRigPhysicsSimulation::InitSimulationSpace(
 	const FTransform& ComponentTM,
 	const FTransform& BoneRelComponentTM)
@@ -219,7 +40,6 @@ void FRigPhysicsSimulation::InitSimulationSpace(
 	SimulationSpaceState.ComponentTM = ComponentTM;
 	SimulationSpaceState.BoneRelComponentTM = BoneRelComponentTM;
 }
-
 
 //======================================================================================================================
 // Danny TODO We need support for double precision Perlin inputs - for now duplicate.
@@ -275,19 +95,17 @@ namespace FPerlinHelpers
 	}
 }
 
-
-
 //======================================================================================================================
 // Note - don't use the space conversion functions here as the state won't have been set yet.
 FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulationSpaceStateAndCalculateData(
 	const FRigVMExecuteContext&         ExecuteContext, 
 	const URigHierarchy&                Hierarchy,
-	const FRigPhysicsSolverComponent* SolverComponent,
+	const FRigPhysicsSolverComponent&   SolverComponent,
 	const float                         Dt,
 	const double                        AbsoluteTime)
 {
-	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent->SolverSettings;
-	const FRigPhysicsSimulationSpaceSettings& SimulationSpaceSettings = SolverComponent->SimulationSpaceSettings;
+	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent.SolverSettings;
+	const FRigPhysicsSimulationSpaceSettings& SimulationSpaceSettings = SolverComponent.SimulationSpaceSettings;
 
 	SimulationSpaceState.ComponentTM = ExecuteContext.GetToWorldSpaceTransform();
 
@@ -480,15 +298,15 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 
 	// Transform world-space motion into simulation space Danny TODO note that this matches the code
 	// in RBAN, and is doing what the interface requires (i.e. movement of the space in the space of
-	// the space!). 
+	// the space!). Danny TODO note that we don't currently support scaling
 	SimulationSpaceData.LinearVelocity =
-		SimulationSpaceState.SimulationSpaceTM.InverseTransformVector(SimulationSpaceData.LinearVelocity);
+		SimulationSpaceState.SimulationSpaceTM.InverseTransformVectorNoScale(SimulationSpaceData.LinearVelocity);
 	SimulationSpaceData.AngularVelocity =
-		SimulationSpaceState.SimulationSpaceTM.InverseTransformVector(SimulationSpaceData.AngularVelocity);
+		SimulationSpaceState.SimulationSpaceTM.InverseTransformVectorNoScale(SimulationSpaceData.AngularVelocity);
 	SimulationSpaceData.LinearAcceleration =
-		SimulationSpaceState.SimulationSpaceTM.InverseTransformVector(SimulationSpaceData.LinearAcceleration);
+		SimulationSpaceState.SimulationSpaceTM.InverseTransformVectorNoScale(SimulationSpaceData.LinearAcceleration);
 	SimulationSpaceData.AngularAcceleration =
-		SimulationSpaceState.SimulationSpaceTM.InverseTransformVector(SimulationSpaceData.AngularAcceleration);
+		SimulationSpaceState.SimulationSpaceTM.InverseTransformVectorNoScale(SimulationSpaceData.AngularAcceleration);
 
 	if (GEngine && CVarControlRigPhysicsShowSimulationSpaceInfo.GetValueOnAnyThread())
 	{

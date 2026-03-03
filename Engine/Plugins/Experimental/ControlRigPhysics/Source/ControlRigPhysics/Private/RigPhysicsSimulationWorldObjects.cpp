@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigPhysicsSimulation.h"
+#include "RigPhysicsSimulationSpace.inl"
 
 #include "Physics/ImmediatePhysics/ImmediatePhysicsActorHandle.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsAdapters.h"
@@ -13,10 +14,16 @@
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 
+#include "Stats/Stats.h"
+#include "Stats/StatsHierarchical.h"
+
 //======================================================================================================================
 // Note that the simulation mutex will already be taken when we are called
 void FRigPhysicsSimulation::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolverSettings& SolverSettings)
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdateWorldObjectsPrePhysics);
+
 	if (SolverSettings.WorldCollisionType == ERigPhysicsWorldCollisionType::None)
 	{
 		for (TPair<uint32, FWorldObject>& WorldObjectPair : *WorldObjects.Get())
@@ -63,6 +70,8 @@ void FRigPhysicsSimulation::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolver
 	{
 		FWorldObject& WorldObject = WorldObjectPair.Value;
 		FTransform SimSpaceTM = ConvertWorldTransformToSimSpace(SolverSettings, WorldObject.ComponentWorldTransform);
+		// Note that the code above should have ensured we don't have a null pointer
+		check(WorldObject.ActorHandle != nullptr);
 		if (WorldObject.LastSeenUpdateCounter == -1)
 		{
 			UE_LOG(LogRigPhysics, Log,
@@ -79,7 +88,6 @@ void FRigPhysicsSimulation::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolver
 			WorldObject.ActorHandle->SetKinematicTarget(SimSpaceTM);
 		}
 	}
-
 }
 
 //======================================================================================================================
@@ -87,6 +95,9 @@ void FRigPhysicsSimulation::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolver
 void FRigPhysicsSimulation::UpdateWorldObjectsPostPhysics(
 	const UWorld* World, const FRigPhysicsSolverSettings& SolverSettings, const AActor* OwningActorPtr)
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdateWorldObjectsPostPhysics);
+
 	WorldOverlapBox = FBox();
 	if (SolverSettings.WorldCollisionType == ERigPhysicsWorldCollisionType::None)
 	{

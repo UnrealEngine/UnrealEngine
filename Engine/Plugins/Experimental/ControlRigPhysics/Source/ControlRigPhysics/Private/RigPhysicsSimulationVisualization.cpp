@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigPhysicsSimulation.h"
+#include "RigPhysicsSimulationSpace.inl"
 
 #include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyController.h"

@@ -57,25 +57,79 @@ enum class MapConstraintsBehaviorType : uint8
  * RigidBodyWithControl does.
  */
 PHYSICSCONTROL_API void UpdateBodyFromModifierData(
-	ImmediatePhysics::FActorHandle* ActorHandle,
-	ImmediatePhysics::FSimulation* PhysicsSimulation,
+	ImmediatePhysics::FActorHandle&    ActorHandle,
+	ImmediatePhysics::FSimulation&     PhysicsSimulation,
 	const FPhysicsControlModifierData& ModifierData,
-	const FVector& SimSpaceGravity);
+	const FVector&                     SimSpaceGravity);
 
+// Adjusts the constraint spring drive settings to reflect the control data. Also enabled or
+// disables the underlying constraint based on whether there is any strength/damping. Returns true
+// if there is some control, false if the drive has no effect
 PHYSICSCONTROL_API bool UpdateDriveSpringDamperSettings(
-	ImmediatePhysics::FJointHandle* JointHandle,
-	const Chaos::FPBDJointSettings& Settings,
-	const FPhysicsControlData& Data,
+	ImmediatePhysics::FJointHandle&  JointHandle,
+	const Chaos::FPBDJointSettings&  Settings,
+	const FPhysicsControlData&       Data,
 	const FPhysicsControlMultiplier& Multiplier);
 
 // Creates a physics joint in the form that's useful for controls.
 PHYSICSCONTROL_API ImmediatePhysics::FJointHandle* CreatePhysicsJoint(
-	ImmediatePhysics::FSimulation*  Simulation,
-	ImmediatePhysics::FActorHandle* ChildActorHandle,
-	ImmediatePhysics::FActorHandle* ParentActorHandle);
+	ImmediatePhysics::FSimulation&  Simulation,
+	ImmediatePhysics::FActorHandle& ChildActorHandle,
+	ImmediatePhysics::FActorHandle& ParentActorHandle);
 
 PHYSICSCONTROL_API void SetPhysicsJointEnabled(
-	ImmediatePhysics::FJointHandle* const JointHandle, const bool bIsEnabled);
+	ImmediatePhysics::FJointHandle& JointHandle, const bool bIsEnabled);
+
+// Deprecated versions of the functions above
+
+UE_DEPRECATED(5.8, "Use the version of UpdateBodyFromModifierData taking references instead instead")
+PHYSICSCONTROL_API inline void UpdateBodyFromModifierData(
+	ImmediatePhysics::FActorHandle*    ActorHandle,
+	ImmediatePhysics::FSimulation*     PhysicsSimulation,
+	const FPhysicsControlModifierData& ModifierData,
+	const FVector&                     SimSpaceGravity)
+{
+	if (ActorHandle && PhysicsSimulation)
+	{
+		UpdateBodyFromModifierData(*ActorHandle, *PhysicsSimulation, ModifierData, SimSpaceGravity);
+	}
+}
+
+UE_DEPRECATED(5.8, "Use the version of UpdateDriveSpringDamperSettings taking references instead instead")
+PHYSICSCONTROL_API inline bool UpdateDriveSpringDamperSettings(
+	ImmediatePhysics::FJointHandle* JointHandle,
+	const Chaos::FPBDJointSettings& Settings,
+	const FPhysicsControlData& Data,
+	const FPhysicsControlMultiplier& Multiplier)
+{
+	if (JointHandle)
+	{
+		return UpdateDriveSpringDamperSettings(*JointHandle, Settings, Data, Multiplier);
+	}
+	return false;
+}
+
+UE_DEPRECATED(5.8, "Use the version of CreatePhysicsJoint taking references instead instead")
+PHYSICSCONTROL_API inline ImmediatePhysics::FJointHandle* CreatePhysicsJoint(
+	ImmediatePhysics::FSimulation* Simulation,
+	ImmediatePhysics::FActorHandle* ChildActorHandle,
+	ImmediatePhysics::FActorHandle* ParentActorHandle)
+{
+	if (Simulation && ChildActorHandle && ParentActorHandle)
+	{
+		return CreatePhysicsJoint(*Simulation, *ChildActorHandle, *ParentActorHandle);
+	}
+	return nullptr;
+}
+
+UE_DEPRECATED(5.8, "Use the version of SetPhysicsJointEnabled taking references instead instead")
+PHYSICSCONTROL_API inline void SetPhysicsJointEnabled(ImmediatePhysics::FJointHandle* JointHandle, const bool bIsEnabled)
+{
+	if (JointHandle)
+	{
+		SetPhysicsJointEnabled(*JointHandle, bIsEnabled);
+	}
+}
 
 /**
  * Controller that simulates physics based on the physics asset of the skeletal mesh component
