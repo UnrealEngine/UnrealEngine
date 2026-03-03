@@ -4,9 +4,7 @@
 #include "AssetToolsModule.h"
 #include "CineAssembly.h"
 #include "CineAssemblyToolsStyle.h"
-
-#include "Editor.h"
-#include "FileHelpers.h"
+#include "CineAssemblyEditorFunctionLibrary.h"
 
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
@@ -125,49 +123,13 @@ TArray<FAssetData> UAssetDefinition_CineAssembly::PrepareToActivateAssets(const 
 	if (ActivateArgs.Assets.Num() == 1)
 	{
 		const FAssetData& CineAssemblyData = ActivateArgs.Assets[0];
-		AssetsToOpen.Add(CineAssemblyData);
-
-		const FName IsDataOnlyAssetRegistrySearchablePropertyName = GET_MEMBER_NAME_CHECKED(UCineAssembly, bIsDataOnly);
-
-		bool bAssemblyIsDataOnly;
-		CineAssemblyData.GetTagValue(IsDataOnlyAssetRegistrySearchablePropertyName, bAssemblyIsDataOnly);
 
 		UCineAssembly* CineAssembly = Cast<UCineAssembly>(CineAssemblyData.GetAsset());
-		if (!bAssemblyIsDataOnly && CineAssembly != nullptr)
+
+		// Attempt to open the level associated with this assembly (if it has one). If this operation fails, then the assembly should not be opened. 
+		if (UCineAssemblyEditorFunctionLibrary::OpenAssociatedLevel(CineAssembly))
 		{
-			if (CineAssembly->Level.IsValid())
-			{
-				if (UWorld* WorldToOpen = Cast<UWorld>(CineAssembly->Level.TryLoad()))
-				{
-					UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
-					if (CurrentWorld != WorldToOpen)
-					{
-						// Prompt the user to save their unsaved changes to the current level before loading the level associated with this asset
-						constexpr bool bPromptUserToSave = true;
-						constexpr bool bSaveMapPackages = true;
-						constexpr bool bSaveContentPackages = false;
-						if (FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages))
-						{
-							if (!WorldToOpen->GetPackage()->HasAnyPackageFlags(PKG_NewlyCreated))
-							{
-								const FString FileToOpen = FPackageName::LongPackageNameToFilename(WorldToOpen->GetOutermost()->GetName(), FPackageName::GetMapPackageExtension());
-								const bool bLoadAsTemplate = false;
-								const bool bShowProgress = true;
-								FEditorFileUtils::LoadMap(FileToOpen, bLoadAsTemplate, bShowProgress);
-							}
-						}
-						else
-						{
-							// If the user canceled out of the prompt to save the current level, then do not try to open the asset
-							AssetsToOpen.Empty();
-						}
-					}
-				}
-				else
-				{
-					UE_LOG(LogCineAssemblyDefinition, Error, TEXT("Failed to load %s while opening %s"), *CineAssembly->Level.ToString(), *CineAssembly->GetFName().ToString());
-				}
-			}
+			AssetsToOpen.Add(CineAssemblyData);
 		}
 	}
 
