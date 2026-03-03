@@ -77,6 +77,9 @@ bool IsTexturedLightTileType(uint TileType)
 #include "../Lumen/LumenPosition.ush"
 #include "../StochasticLighting/StochasticLightingUpsample.ush"
 
+#define USE_CLOUD_TRANSMITTANCE 1
+#include "../VolumetricCloudCommon.ush"
+
 #if !PLATFORM_SUPPORTS_REAL_TYPES
 	#define half3x2 float3x2
 #endif
@@ -423,4 +426,19 @@ float SmoothFalloffMask(float X, float Treshold)
 	}
 
 	return Mask;
+}
+
+int bCloudShadowEnabled;
+int SelectedForwardDirectionalLightIndex;
+
+float GetVolumetricCloudShadowFactor(float3 TranslatedWorldPosition, int ForwardLightIndex, FDeferredLightData LightData)
+{
+#if USE_CLOUD_TRANSMITTANCE
+	if (bCloudShadowEnabled && SelectedForwardDirectionalLightIndex == ForwardLightIndex && !LightData.bRadialLight)
+	{
+		float UnusedOpticalDepth = 0.0f;
+		return lerp(1.0f, GetCloudVolumetricShadow(TranslatedWorldPosition, CloudShadowmapTranslatedWorldToLightClipMatrix, CloudShadowmapFarDepthKm, CloudShadowmapTexture, CloudShadowmapSampler, UnusedOpticalDepth), CloudShadowmapStrength);
+	}
+#endif
+	return 1.0f;
 }

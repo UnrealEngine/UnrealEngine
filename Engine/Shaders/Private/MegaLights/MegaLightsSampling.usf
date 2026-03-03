@@ -162,7 +162,7 @@ void SampleLight(
 		LightAttenuation.w = UnpackUseTransmission(ForwardLightData) ? TransmissionSampleWeight : 0.0f;
 	}
 
-	FLightTargetPDF LightTargetPDF = GetLocalLightTargetPDF(LightData, LightAttenuation, TranslatedWorldPosition, Material, ScreenCoord, DebugContext);
+	FLightTargetPDF LightTargetPDF = GetLocalLightTargetPDF(ForwardLightIndex, LightData, LightAttenuation, TranslatedWorldPosition, Material, ScreenCoord, DebugContext);
 
 	bool bWasVisibleInLastFrame = true;
 	if (bGuideByHistory)

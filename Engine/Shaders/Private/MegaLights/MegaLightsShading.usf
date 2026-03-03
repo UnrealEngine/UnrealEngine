@@ -438,7 +438,7 @@ void ShadeLightSamplesCS(
 
 								FDeferredLightingSplit SplitLighting = GetMegaLightsSplitLighting(
 									TranslatedWorldPosition, CameraVector, Material, AmbientOcclusion, 
-									LightData, LightAttenuation, Dither, ScreenCoord, 
+									LocalLightIndex, LightData, LightAttenuation, Dither, ScreenCoord, 
 									SurfaceShadow);
 
 								if (LightData.IESAtlasIndex >= 0)

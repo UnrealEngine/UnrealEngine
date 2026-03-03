@@ -52,7 +52,7 @@ void SampleLight(
     inout FShaderPrintContext DebugContext)
 {
 	float3 L;
-	float3 LightScattering = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity, IsUnifiedVolume > 0, L) * View.PreExposure;
+	float3 LightScattering = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, ForwardLightIndex, LightData, VolumetricScatteringIntensity, IsUnifiedVolume > 0, L) * View.PreExposure;
 	float SampleWeight = Luminance(LightScattering);
 
 	SampleWeight *= SmoothFalloffMask(SampleWeight, VolumeMinSampleWeight);

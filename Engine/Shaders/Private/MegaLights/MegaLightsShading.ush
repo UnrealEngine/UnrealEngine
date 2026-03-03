@@ -15,6 +15,7 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 	float3 CameraVector,
 	FMegaLightsMaterial Material,
 	float AmbientOcclusion,
+	int ForwardLightIndex,
 	FDeferredLightData LightData,
 	float4 LightAttenuation,
 	float Dither,
@@ -48,6 +49,8 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 				LightAttenuation *= AVSM_SampleTransmittance(TranslatedWorldPosition, LightData.TranslatedWorldPosition);
 #endif // ADAPTIVE_VOLUMETRIC_SHADOW_MAP
 			}
+
+			LightData.Color *= GetVolumetricCloudShadowFactor(TranslatedWorldPosition, ForwardLightIndex, LightData);
 
 			if (LightMask > 0)
 			{
@@ -118,6 +121,8 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 }
 #else // INPUT_TYPE == INPUT_TYPE_GBUFFER || INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 {
+	LightData.Color *= GetVolumetricCloudShadowFactor(TranslatedWorldPosition, ForwardLightIndex, LightData);
+
 	return GetDynamicLightingSplit(
 		TranslatedWorldPosition, CameraVector, Material.GBuffer, AmbientOcclusion,
 		LightData, LightAttenuation, Dither, ScreenCoord,

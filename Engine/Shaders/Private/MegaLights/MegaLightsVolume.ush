@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MegaLights.ush"
 #include "../LightFunctionAtlas/LightFunctionAtlasCommon.usf"
 #include "../Nanite/NaniteHZBCull.ush"
 #include "../TranslucencyVolumeInjectionCommon.ush"
@@ -133,6 +134,7 @@ float3 GetMegaLightsVolumeLighting(
 	float3 CameraVector,
 	float DistanceBiasSqr,
 	float LightVolumetricSoftFadeDistance,
+	int ForwardLightIndex,
 	FDeferredLightData LightData,
 	float VolumetricScatteringIntensity,
 	bool bUnifiedVolumeSampling,
@@ -203,7 +205,9 @@ float3 GetMegaLightsVolumeLighting(
 			LightFunctionColor = GetLocalLightFunctionCommon(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
 		}
 
-		const float CombinedAttenuation = Attenuation * LightMask;
+		float CloudShadowFactor = GetVolumetricCloudShadowFactor(TranslatedWorldPosition, ForwardLightIndex, LightData);
+
+		const float CombinedAttenuation = Attenuation * LightMask * CloudShadowFactor;
 
 		const float TranslucentyLightingScale = 1.0f / PI;
 		const float FogLightingScale = HenyeyGreensteinPhase(VolumePhaseG, dot(L, -CameraVector)) * VolumetricScatteringIntensity;

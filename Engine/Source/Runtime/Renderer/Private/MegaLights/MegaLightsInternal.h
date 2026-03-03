@@ -6,6 +6,7 @@
 #include "RendererPrivate.h"
 #include "BlueNoise.h"
 #include "MegaLightsDefinitions.h"
+#include "VolumetricCloudRendering.h"
 #include "StochasticLighting/StochasticLighting.h"
 #include "Lumen/LumenHardwareRayTracingCommon.h"
 
@@ -19,6 +20,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(LightFunctionAtlas::FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FLightCloudTransmittanceParameters, CloudShadow)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FSceneLightingChannelParameters, LightingChannelParameters)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FFrontLayerTranslucencyGBufferParameters, FrontLayerTranslucencyGBufferParameters)
 	SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
@@ -45,6 +47,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsParameters, )
 	SHADER_PARAMETER(int32, DebugVisualizeTraces)
 	SHADER_PARAMETER(int32, UseIESProfiles)
 	SHADER_PARAMETER(int32, UseLightFunctionAtlas)
+	SHADER_PARAMETER(int32, bCloudShadowEnabled)
+	SHADER_PARAMETER(int32, SelectedForwardDirectionalLightIndex)
 	SHADER_PARAMETER(FMatrix44f, UnjitteredClipToTranslatedWorld)
 	SHADER_PARAMETER(FMatrix44f, UnjitteredTranslatedWorldToClip)
 	SHADER_PARAMETER(FMatrix44f, UnjitteredPrevTranslatedWorldToClip)

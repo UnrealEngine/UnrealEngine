@@ -289,7 +289,7 @@ void VolumeShadeLightSamplesCS(
 						const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(ForwardLightData);
 						const bool bUnifiedVolumeSampling = false;
 
-						float3 DiffuseLighting = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity, bUnifiedVolumeSampling, L);
+						float3 DiffuseLighting = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LocalLightIndex, LightData, VolumetricScatteringIntensity, bUnifiedVolumeSampling, L);
 
 						const float Lum = Luminance(DiffuseLighting) * View.PreExposure;
 						SampleWeight *= SmoothFalloffMask(Lum, VolumeMinSampleWeight);

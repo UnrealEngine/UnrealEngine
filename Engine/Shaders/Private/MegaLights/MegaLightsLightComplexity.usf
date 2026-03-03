@@ -38,6 +38,7 @@ FLightTargetPDF GetLightTargetPDF(
 	float3 VolumeCoord,
 	float3 TranslatedWorldPosition,
 	const FMegaLightsMaterial Material,
+	int ForwardLightIndex,
 	FDeferredLightData LightData,
 	FForwardLightData ForwardLightData,
 	float AssumedTransmissionThickness,
@@ -71,6 +72,7 @@ FLightTargetPDF GetLightTargetPDF(
 		CameraVector,
 		DistanceBiasSqr,
 		LightVolumetricSoftFadeDistance,
+		ForwardLightIndex,
 		LightData,
 		VolumetricScatteringIntensity,
 		IsUnifiedVolume > 0,
@@ -95,7 +97,7 @@ FLightTargetPDF GetLightTargetPDF(
 		LightAttenuation.w = UnpackUseTransmission(ForwardLightData) ? AssumedTransmissionThickness : 0.0f;
 	}
 
-	return GetLocalLightTargetPDF(LightData, LightAttenuation, TranslatedWorldPosition, Material, ScreenCoord, DebugContext);
+	return GetLocalLightTargetPDF(ForwardLightIndex, LightData, LightAttenuation, TranslatedWorldPosition, Material, ScreenCoord, DebugContext);
 #endif
 }
 
@@ -104,6 +106,7 @@ FLightTargetPDF GetDirectionalLightTargetPDF(
 	float3 VolumeCoord,
 	float3 TranslatedWorldPosition,
 	const FMegaLightsMaterial Material,
+	int ForwardLightIndex,
 	FDeferredLightData LightData,
 	FForwardLightData ForwardLightData,
 	float AssumedTransmissionThickness,
@@ -112,7 +115,7 @@ FLightTargetPDF GetDirectionalLightTargetPDF(
 	LightData.bRadialLight = false;
 	LightData.bInverseSquared = false;
 
-	return GetLightTargetPDF(ScreenCoord, VolumeCoord, TranslatedWorldPosition, Material, LightData, ForwardLightData, AssumedTransmissionThickness, DebugContext);
+	return GetLightTargetPDF(ScreenCoord, VolumeCoord, TranslatedWorldPosition, Material, ForwardLightIndex, LightData, ForwardLightData, AssumedTransmissionThickness, DebugContext);
 }
 
 float GetMaxSceneDepthForInvalidPixels()
@@ -367,6 +370,7 @@ void MegaLightsSortLightsForDisplayCS(
 				VolumeCoord,
 				TranslatedWorldPosition,
 				Material,
+				ForwardLightIndex,
 				LightData,
 				ForwardLightData,
 				TransmissionSampleWeight,
@@ -393,6 +397,7 @@ void MegaLightsSortLightsForDisplayCS(
 					VolumeCoord,
 					TranslatedWorldPosition,
 					Material,
+					LocalLightIndex,
 					LightData,
 					LocalLightData.Internal,
 					TransmissionSampleWeight,

@@ -721,6 +721,7 @@ public:
 	TRDGUniformBufferRef<FForwardLightUniformParameters> ForwardLightUniformBuffer = nullptr;
 
 	const FLightSceneProxy* SelectedForwardDirectionalLightProxy = nullptr;
+	int32 SelectedForwardDirectionalLightIndex = INDEX_NONE;
 
 	// Buffers shared between primary and secondary view in single-pass stereo
 	FRDGBufferSRVRef CulledLightDataGridSRV;

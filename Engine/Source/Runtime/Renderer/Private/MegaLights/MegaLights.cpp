@@ -1594,6 +1594,21 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsParameters.DebugVisualizeTraces = CVarMegaLightsDebugVisualizeTraces.GetValueOnRenderThread();
 		MegaLightsParameters.UseIESProfiles = CVarMegaLightsIESProfiles.GetValueOnRenderThread() != 0;
 		MegaLightsParameters.UseLightFunctionAtlas = bUseLightFunctionAtlas;
+		
+		if (View.ForwardLightingResources.SelectedForwardDirectionalLightProxy
+			&& View.ForwardLightingResources.SelectedForwardDirectionalLightIndex >= 0
+			&& View.ForwardLightingResources.ForwardLightUniformParameters
+			&& View.ForwardLightingResources.ForwardLightUniformParameters->DirectionalLightHandledByMegaLights != 0)
+		{
+			const FLightSceneInfo* LightSceneInfo = View.ForwardLightingResources.SelectedForwardDirectionalLightProxy->GetLightSceneInfo();
+			MegaLightsParameters.bCloudShadowEnabled = SetupLightCloudTransmittanceParameters(GraphBuilder, Scene, View, LightSceneInfo, MegaLightsParameters.CloudShadow);
+			MegaLightsParameters.SelectedForwardDirectionalLightIndex = View.ForwardLightingResources.SelectedForwardDirectionalLightIndex;
+		}
+		else
+		{
+			MegaLightsParameters.bCloudShadowEnabled = SetupLightCloudTransmittanceParameters(GraphBuilder, nullptr, View, nullptr, MegaLightsParameters.CloudShadow);
+			MegaLightsParameters.SelectedForwardDirectionalLightIndex = INDEX_NONE;
+		}
 
 		// If editor is disabled then we don't have a valid cursor position and have to force it to the center of the screen
 		if (!GIsEditor && (MegaLightsParameters.DebugCursorPosition.X < 0 || MegaLightsParameters.DebugCursorPosition.Y < 0))
