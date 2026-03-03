@@ -18,6 +18,7 @@ namespace UE::Chaos::ClothAsset::Private
 			ClothCollectionAttribute::PhysicsAssetSoftObjectPathName,
 			ClothCollectionAttribute::SkeletalMeshSoftObjectPathName,
 			ClothCollectionAttribute::ReferenceBoneName,
+			ClothCollectionAttribute::CopyAllUserAttributesToSimModel,
 		};
 		return LodsGroupAttributes;
 	}
@@ -338,6 +339,7 @@ namespace UE::Chaos::ClothAsset
 		PhysicsAssetSoftObjectPathName = ManagedArrayCollection->FindAttribute<FSoftObjectPath>(ClothCollectionAttribute::PhysicsAssetSoftObjectPathName, ClothCollectionGroup::Lods);
 		SkeletalMeshSoftObjectPathName = ManagedArrayCollection->FindAttribute<FSoftObjectPath>(ClothCollectionAttribute::SkeletalMeshSoftObjectPathName, ClothCollectionGroup::Lods);
 		ReferenceBoneName = ManagedArrayCollection->FindAttribute<FName>(ClothCollectionAttribute::ReferenceBoneName, ClothCollectionGroup::Lods);
+		CopyAllUserAttributesToSimModel = ManagedArrayCollection->FindAttribute<bool>(ClothCollectionAttribute::CopyAllUserAttributesToSimModel, ClothCollectionGroup::Lods);
 
 		// Solvers Group
 		SolverGravity = ManagedArrayCollection->FindAttribute<FVector3f>(ClothCollectionAttribute::SolverGravity, ClothCollectionGroup::Solvers);
@@ -479,6 +481,7 @@ namespace UE::Chaos::ClothAsset
 			PhysicsAssetSoftObjectPathName &&
 			SkeletalMeshSoftObjectPathName &&
 			ReferenceBoneName &&
+			CopyAllUserAttributesToSimModel &&
 
 			// Solvers Group
 			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Solvers) ||
@@ -646,6 +649,7 @@ namespace UE::Chaos::ClothAsset
 		PhysicsAssetSoftObjectPathName = &GetManagedArrayCollection()->AddAttribute<FSoftObjectPath>(ClothCollectionAttribute::PhysicsAssetSoftObjectPathName, ClothCollectionGroup::Lods);
 		SkeletalMeshSoftObjectPathName = &GetManagedArrayCollection()->AddAttribute<FSoftObjectPath>(ClothCollectionAttribute::SkeletalMeshSoftObjectPathName, ClothCollectionGroup::Lods);
 		ReferenceBoneName = &GetManagedArrayCollection()->AddAttribute<FName>(ClothCollectionAttribute::ReferenceBoneName, ClothCollectionGroup::Lods);
+		CopyAllUserAttributesToSimModel = &GetManagedArrayCollection()->AddAttribute<bool>(ClothCollectionAttribute::CopyAllUserAttributesToSimModel, ClothCollectionGroup::Lods);
 
 		// Solvers Group
 		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Solvers))
@@ -831,6 +835,12 @@ namespace UE::Chaos::ClothAsset
 			if (PhysicsAssetSoftObjectPathName && SkeletalMeshSoftObjectPathName && !ReferenceBoneName)
 			{
 				ReferenceBoneName = &GetManagedArrayCollection()->AddAttribute<FName>(ClothCollectionAttribute::ReferenceBoneName, ClothCollectionGroup::Lods);
+			}
+
+			// Add CopyAllUserAttributesToSimModel attribute if other LODs group attributes are defined.
+			if (PhysicsAssetSoftObjectPathName && SkeletalMeshSoftObjectPathName && ReferenceBoneName && !CopyAllUserAttributesToSimModel)
+			{
+				CopyAllUserAttributesToSimModel = &GetManagedArrayCollection()->AddAttribute<bool>(ClothCollectionAttribute::CopyAllUserAttributesToSimModel, ClothCollectionGroup::Lods);
 			}
 		}
 	}

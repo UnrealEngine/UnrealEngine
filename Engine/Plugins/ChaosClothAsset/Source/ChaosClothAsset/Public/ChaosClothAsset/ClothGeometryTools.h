@@ -101,6 +101,9 @@ namespace UE::Chaos::ClothAsset
 		*/
 		static UE_API void CleanupAndCompactMesh(const TSharedRef<FManagedArrayCollection>& ClothCollection);
 
+		/** Strip maps, sets, etc. that are not referenced by properties from a cloth collection. */
+		static UE_API void StripUnusedUserAttributes(const TSharedRef<FManagedArrayCollection>& ClothCollection, bool bStripUnusedSimWeightMaps, const TArray<FName>& ExtraSimWeightMaps, bool bStripUnusedSets, const TArray<FName>& ExtraSets, bool bStripUnusedFaceIntMaps, const TArray<FName>& ExtraFaceIntMaps, bool bStripUnusedRenderWeightMaps, const TArray<FName>& ExtraRenderWeightMaps);
+
 		/**
 		 * Find sets of connected stitches for the input stitches given in random order.
 	     * Stitch (A, B) is connected to stitch (C, D) if there exist edges {(A, C), (B, D)} *or* {(A, D), (B, C)} in the given DynamicMesh.

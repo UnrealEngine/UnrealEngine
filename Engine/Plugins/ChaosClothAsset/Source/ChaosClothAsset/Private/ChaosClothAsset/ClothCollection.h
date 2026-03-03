@@ -137,6 +137,7 @@ namespace UE::Chaos::ClothAsset
 		UE_DEPRECATED(5.7, "Use GetSkeletalMeshSoftObjectPathName instead")
 		const TManagedArray<FString>* GetSkeletalMeshPathName() const { return nullptr; }
 		const TManagedArray<FName>* GetReferenceBoneName() const { return ReferenceBoneName; }
+		const TManagedArray<bool>* GetCopyAllUserAttributesToSimModel() const { return CopyAllUserAttributesToSimModel; }
 
 		// ~ Solvers Group
 		const TManagedArray<FVector3f>* GetSolverGravity() const { return SolverGravity; }
@@ -266,6 +267,7 @@ namespace UE::Chaos::ClothAsset
 		UE_DEPRECATED(5.7, "Use SkeletalMeshSoftObjectPathName instead")
 		const TManagedArray<FString>* SkeletalMeshPathName;
 		const TManagedArray<FName>* ReferenceBoneName;
+		const TManagedArray<bool>* CopyAllUserAttributesToSimModel;
 
 		//~ Solvers group
 		const TManagedArray<FVector3f>* SolverGravity;
@@ -427,6 +429,7 @@ namespace UE::Chaos::ClothAsset
 		UE_DEPRECATED(5.7, "Use GetSkeletalMeshSoftObjectPathName instead")
 		TManagedArray<FString>* GetSkeletalMeshPathName() { return nullptr; }
 		TManagedArray<FName>* GetReferenceBoneName() { return  const_cast<TManagedArray<FName>*>(ReferenceBoneName); }
+		TManagedArray<bool>* GetCopyAllUserAttributesToSimModel() { return const_cast<TManagedArray<bool>*>(CopyAllUserAttributesToSimModel); }
 
 		//~ Solver Group
 		TManagedArray<FVector3f>* GetSolverGravity() { return const_cast<TManagedArray<FVector3f>*>(SolverGravity); }

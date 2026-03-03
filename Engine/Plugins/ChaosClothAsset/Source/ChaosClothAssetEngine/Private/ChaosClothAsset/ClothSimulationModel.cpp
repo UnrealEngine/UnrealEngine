@@ -219,8 +219,16 @@ FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<c
 		TArray<TArray<int32>> WeldedToPatternIndices;
 		Cloth.BuildSimulationMesh(LodModel.Positions, LodModel.Normals, LodModel.Indices, LodModel.PatternPositions, LodModel.PatternIndices, LodModel.PatternToWeldedIndices, &WeldedToPatternIndices);
 
-		// Copy weight maps
 		const ::Chaos::Softs::FCollectionPropertyConstFacade Properties(ClothCollections[LodIndex]);
+		const bool bCopyAllUserAttributes = Cloth.GetCopyAllUserAttributesToSimModel();
+
+		// Copy weight maps
+		LodModel.WeightMaps.Reserve(WeightMapNames.Num());
+		for (const FName& WeightMapName : WeightMapNames)
+		{
+			// Keep all weight maps to allow runtime switching. This is legacy behavior even regardless of value of bCopyAllUserAttributes
+			LodModel.WeightMaps.Add(WeightMapName) = Cloth.GetWeightMap(WeightMapName);
+		}
 
 		auto IsNameUsedInProperties = [&Properties](const FName& WeightMapName)->bool
 			{
@@ -239,13 +247,6 @@ FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<c
 				return WeightMapName.ToString().StartsWith(TEXT("_"));
 			};
 
-		LodModel.WeightMaps.Reserve(WeightMapNames.Num());
-		for (const FName& WeightMapName : WeightMapNames)
-		{
-			// Keep all weight maps to allow runtime switching.
-			LodModel.WeightMaps.Add(WeightMapName) = Cloth.GetWeightMap(WeightMapName);
-		}
-
 		// Copy vertex and face sets
 		FCollectionClothSelectionConstFacade Selection(ClothCollections[LodIndex]);
 		const TArray<FName> SelectionNames = Selection.GetNames();
@@ -253,7 +254,7 @@ FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<c
 		LodModel.FaceSets.Reserve(SelectionNames.Num());
 		for (const FName& SelectionName : SelectionNames)
 		{
-			if (IsNameUsedInProperties(SelectionName) || IsNameReserved(SelectionName))
+			if (bCopyAllUserAttributes || IsNameUsedInProperties(SelectionName) || IsNameReserved(SelectionName))
 			{
 				const FName SelectionGroup = Selection.GetSelectionGroup(SelectionName);
 				if (SelectionGroup == ClothCollectionGroup::SimVertices3D)
@@ -272,7 +273,7 @@ FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<c
 		LodModel.FaceIntMaps.Reserve(FaceIntMapNames.Num());
 		for (const FName& FaceIntMapName : FaceIntMapNames)
 		{
-			if (IsNameUsedInProperties(FaceIntMapName) || IsNameReserved(FaceIntMapName))
+			if (bCopyAllUserAttributes || IsNameUsedInProperties(FaceIntMapName) || IsNameReserved(FaceIntMapName))
 			{
 				LodModel.FaceIntMaps.Add(FaceIntMapName) = Cloth.GetUserDefinedAttribute<int32>(FaceIntMapName, ClothCollectionGroup::SimFaces);
 			}
