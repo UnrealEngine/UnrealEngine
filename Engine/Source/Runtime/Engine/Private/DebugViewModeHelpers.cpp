@@ -70,6 +70,7 @@ bool IsDebugViewShaderModeODSCOnly()
 	return false;
 }
 
+// UE_DEPRECATED(5.8, "SupportDebugViewModes is deprecated, please use ForceEnableDebugViewSupport/ForceDisableDebugViewSupport instead.")
 bool SupportDebugViewModes()
 {
 	// Allow command line disable of debug view modes.
@@ -79,9 +80,27 @@ bool SupportDebugViewModes()
 	return !bForceDisableDebugViewModes;
 }
 
+
+/** Returns true if we are forcing debug view support even for non editor or ODSC use cases. */
+bool ForceEnableDebugViewSupport(EShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<int32> CVar(TEXT("r.ForceDebugViewModes"));
+	return CVar.Get(Platform) == 1;
+}
+
+/** Returns true if we are force disabling debug view support even for editor use cases. */
+bool ForceDisableDebugViewSupport(EShaderPlatform Platform)
+{
+	// Allow command line disable of debug view modes.
+	// This is intended only for a very specific commandlet case where we can demand debug view shaders through ODSC even when they are not actually needed.
+	// Setting this command line avoids _any_ potential overhead from debug shader compilation.
+	static const bool bForceDisableDebugViewModes = FParse::Param(FCommandLine::Get(), TEXT("forceDisableDebugViewModes"));
+	return bForceDisableDebugViewModes;
+}
+
 bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform)
 {
-	if (!SupportDebugViewModes())
+	if (ForceDisableDebugViewSupport(Platform))
 	{
 		return false;
 	}
@@ -132,6 +151,11 @@ bool AllowDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform P
 	if (!SupportDebugViewShaderMode(ShaderMode, Platform))
 	{
 		return false;
+	}
+
+	if (ForceEnableDebugViewSupport(Platform))
+	{
+		return true;
 	}
 
 #if WITH_EDITORONLY_DATA

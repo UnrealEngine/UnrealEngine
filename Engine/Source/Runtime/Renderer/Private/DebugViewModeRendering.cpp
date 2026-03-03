@@ -162,7 +162,12 @@ TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePas
 
 static bool ShouldCompileDebugViewModeShaders(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	if (!SupportDebugViewModes())
+	if (ForceEnableDebugViewSupport(Parameters.Platform))
+	{
+		return true;
+	}
+
+	if (ForceDisableDebugViewSupport(Parameters.Platform))
 	{
 		return false;
 	}

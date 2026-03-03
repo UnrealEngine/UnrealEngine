@@ -43,17 +43,27 @@ ENGINE_API const TCHAR* DebugViewShaderModeToString(EDebugViewShaderMode InShade
 #if WITH_DEBUG_VIEW_MODES
 /** Returns true if debug view shaders are only ODSC compiled (in editor or cooked builds). Returns false if they are can also be compiled for editor only shader maps as well as ODSC. */
 ENGINE_API bool IsDebugViewShaderModeODSCOnly();
-/** Returns true if any debug view rendering is supported. Can be used as input for shader cooking. */
+/** DEPRECATED 5.8 - Returns true if any debug view rendering is supported. Can be used as input for shader cooking. */
+UE_DEPRECATED(5.8, "SupportDebugViewModes is deprecated, please use ForceEnableDebugViewSupport/ForceDisableDebugViewSupport instead.")
 ENGINE_API bool SupportDebugViewModes();
 /** Returns true if a specific debug view supported for a platform. Can be used as input for shader cooking. */
 ENGINE_API bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform);
 /** Returns true if a specific debug view can be displayed at runtime. */
 ENGINE_API bool AllowDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel);
+/** Returns true if we are forcing debug view support even for non editor or ODSC use cases. */
+ENGINE_API bool ForceEnableDebugViewSupport(EShaderPlatform Platform);
+/** Returns true if we are force disabling debug view support even for editor use cases. */
+ENGINE_API bool ForceDisableDebugViewSupport(EShaderPlatform Platform);
+
 #else
 inline bool IsDebugViewShaderModeODSCOnly() { return false; }
+/** DEPRECATED 5.8 - Returns true if any debug view rendering is supported. Can be used as input for shader cooking. */
+UE_DEPRECATED(5.8, "SupportDebugViewModes is deprecated, please use ForceEnableDebugViewSupport/ForceDisableDebugViewSupport instead.")
 inline bool SupportDebugViewModes() { return false; }
 inline bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform) { return false; }
 inline bool AllowDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel) { return false; }
+inline bool ForceEnableDebugViewSupport(EShaderPlatform Platform) { return false; }
+inline bool ForceDisableDebugViewSupport(EShaderPlatform Platform) { return false; }
 #endif
 
 ENGINE_API int32 GetNumActorsInWorld(UWorld* InWorld);
