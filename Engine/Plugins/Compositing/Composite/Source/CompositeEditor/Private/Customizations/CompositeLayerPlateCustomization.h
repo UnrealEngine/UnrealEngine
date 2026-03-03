@@ -8,7 +8,7 @@ class SWidget;
 class IDetailPropertyRow;
 class IPropertyHandle;
 class SCompositeActorPickerTable;
-class SCompositePlatePassPanel;
+class SCompositePassTreePanel;
 class FMenuBuilder;
 
 /**
@@ -26,7 +26,7 @@ public:
 	// End of IDetailCustomization interface
 
 	bool IsCustomizingObject(UObject* InObject) const;
-	TSharedPtr<SCompositePlatePassPanel> GetPassPanelWidget() const;
+	TSharedPtr<SCompositePassTreePanel> GetPassPanelWidget() const;
 	TSharedPtr<SCompositeActorPickerTable> GetCompositeMeshPickerWidget() const;
 	
 private:
@@ -59,7 +59,7 @@ private:
 	
 private:
 	TWeakPtr<IDetailLayoutBuilder> CachedDetailBuilder;
-	TWeakPtr<SCompositePlatePassPanel> PassPanel;
+	TWeakPtr<SCompositePassTreePanel> PassPanel;
 	TWeakPtr<SCompositeActorPickerTable> CompositeMeshPicker;
 	TSharedPtr<IPropertyHandle> TexturePropertyHandle;
 };

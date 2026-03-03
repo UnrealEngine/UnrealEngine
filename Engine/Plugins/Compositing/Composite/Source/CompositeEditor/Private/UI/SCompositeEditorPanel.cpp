@@ -11,12 +11,14 @@
 #include "IDetailCustomization.h"
 #include "LevelEditor.h"
 #include "SCompositePanelLayerTree.h"
-#include "SCompositePlatePassPanel.h"
+#include "SCompositePassTreePanel.h"
 #include "ScopedTransaction.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "Customizations/CompositeLayerPlateCustomization.h"
+#include "Customizations/CompositeLayerSceneCaptureCustomization.h"
 #include "Layers/CompositeLayerPlate.h"
+#include "Layers/CompositeLayerSceneCapture.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboBox.h"
@@ -185,9 +187,11 @@ void SCompositeEditorPanel::Construct(const FArguments& InArgs)
 		return MakeShared<FCompositeActorPanelDetailCustomization>();
 	}));
 
-	// Create an instanced version of the plate customization so that a pointer to it can be stored and accessed later
+	// Create an instanced version of certain layer customizations so that a pointer to it can be stored and accessed later
 	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerPlate::StaticClass(),
 		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerPlate, FCompositeLayerPlateCustomization>));
+	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerSceneCapture::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerSceneCapture, FCompositeLayerSceneCaptureCustomization>));
 	
 	ChildSlot
 	[
@@ -257,43 +261,49 @@ void SCompositeEditorPanel::SelectObjects(const TArray<UObject*>& InSelection)
 		LayerTree->SelectObjects(CompositeActorsAndLayers);
 	}
 
-	for (const TPair<UCompositeLayerBase*, TArray<UCompositePassBase*>>& PassesForLayer : CompositePasses)
+	auto SelectPassesForClass = [this, &CompositePasses]<typename TClass, typename TCustomization>()
 	{
-		UCompositeLayerBase* Layer = PassesForLayer.Key;
-		TArray<UCompositePassBase*> Passes = PassesForLayer.Value;
-		
-		if (UCompositeLayerPlate* PlateOwner = Cast<UCompositeLayerPlate>(Layer))
+		for (const TPair<UCompositeLayerBase*, TArray<UCompositePassBase*>>& PassesForLayer : CompositePasses)
 		{
-			if (!InstancedCustomizations.Contains(UCompositeLayerPlate::StaticClass()))
+			UCompositeLayerBase* Layer = PassesForLayer.Key;
+			TArray<UCompositePassBase*> Passes = PassesForLayer.Value;
+		
+			if (TClass* TypedLayer = Cast<TClass>(Layer))
 			{
-				continue;
-			}
-
-			TWeakPtr<IDetailCustomization>* Customization = InstancedCustomizations[UCompositeLayerPlate::StaticClass()].FindByPredicate([PlateOwner](const TWeakPtr<IDetailCustomization>& Customization)
-			{
-				if (TSharedPtr<IDetailCustomization> PinnedCustomization = Customization.Pin())
+				if (!InstancedCustomizations.Contains(TClass::StaticClass()))
 				{
-					if (TSharedPtr<FCompositeLayerPlateCustomization> PlateCustomization = StaticCastSharedPtr<FCompositeLayerPlateCustomization>(PinnedCustomization))
-					{
-						return PlateCustomization->IsCustomizingObject(PlateOwner);
-					}
+					continue;
 				}
 
-				return false;
-			});
-
-			if (Customization)
-			{
-				if (TSharedPtr<FCompositeLayerPlateCustomization> PlateCustomization = StaticCastSharedPtr<FCompositeLayerPlateCustomization>(Customization->Pin()))
+				TWeakPtr<IDetailCustomization>* Customization = InstancedCustomizations[UCompositeLayerPlate::StaticClass()].FindByPredicate([TypedLayer](const TWeakPtr<IDetailCustomization>& Customization)
 				{
-					if (TSharedPtr<SCompositePlatePassPanel> PassPanel = PlateCustomization->GetPassPanelWidget())
+					if (TSharedPtr<IDetailCustomization> PinnedCustomization = Customization.Pin())
 					{
-						PassPanel->SelectPasses(Passes);
+						if (TSharedPtr<TCustomization> TypeCustomization = StaticCastSharedPtr<TCustomization>(PinnedCustomization))
+						{
+							return TypeCustomization->IsCustomizingObject(TypedLayer);
+						}
+					}
+
+					return false;
+				});
+
+				if (Customization)
+				{
+					if (TSharedPtr<TCustomization> PlateCustomization = StaticCastSharedPtr<TCustomization>(Customization->Pin()))
+					{
+						if (TSharedPtr<SCompositePassTreePanel> PassPanel = PlateCustomization->GetPassPanelWidget())
+						{
+							PassPanel->SelectPasses(Passes);
+						}
 					}
 				}
 			}
 		}
-	}
+	};
+	
+	SelectPassesForClass.operator()<UCompositeLayerPlate, FCompositeLayerPlateCustomization>();
+	SelectPassesForClass.operator()<UCompositeLayerSceneCapture, FCompositeLayerSceneCaptureCustomization>();
 }
 
 TArray<UObject*> SCompositeEditorPanel::GetSelectedObjects() const
@@ -304,27 +314,33 @@ TArray<UObject*> SCompositeEditorPanel::GetSelectedObjects() const
 		SelectedObjects.Append(LayerTree->GetSelectedObjects());
 	}
 
-	for (const TTuple<UClass*, TArray<TWeakPtr<IDetailCustomization>>>& CustomizationsForClass : InstancedCustomizations)
+	auto GetSelectedPassesForClass = [this, &SelectedObjects]<typename TClass, typename TCustomization>()
 	{
-		if (CustomizationsForClass.Key == UCompositeLayerPlate::StaticClass())
+		for (const TTuple<UClass*, TArray<TWeakPtr<IDetailCustomization>>>& CustomizationsForClass : InstancedCustomizations)
 		{
-			for (const TWeakPtr<IDetailCustomization>& Customization : CustomizationsForClass.Value)
+			if (CustomizationsForClass.Key == TClass::StaticClass())
 			{
-				if (!Customization.IsValid())
+				for (const TWeakPtr<IDetailCustomization>& Customization : CustomizationsForClass.Value)
 				{
-					continue;
-				}
-
-				if (TSharedPtr<FCompositeLayerPlateCustomization> PlateCustomization = StaticCastSharedPtr<FCompositeLayerPlateCustomization>(Customization.Pin()))
-				{
-					if (TSharedPtr<SCompositePlatePassPanel> PassPanel = PlateCustomization->GetPassPanelWidget())
+					if (!Customization.IsValid())
 					{
-						SelectedObjects.Append(PassPanel->GetSelectedPasses());
+						continue;
+					}
+
+					if (TSharedPtr<TCustomization> TypeCustomization = StaticCastSharedPtr<TCustomization>(Customization.Pin()))
+					{
+						if (TSharedPtr<SCompositePassTreePanel> PassPanel = TypeCustomization->GetPassPanelWidget())
+						{
+							SelectedObjects.Append(PassPanel->GetSelectedPasses());
+						}
 					}
 				}
 			}
 		}
-	}
+	};
+	
+	GetSelectedPassesForClass.operator()<UCompositeLayerPlate, FCompositeLayerPlateCustomization>();
+	GetSelectedPassesForClass.operator()<UCompositeLayerSceneCapture, FCompositeLayerSceneCaptureCustomization>();
 	
 	return SelectedObjects;
 }

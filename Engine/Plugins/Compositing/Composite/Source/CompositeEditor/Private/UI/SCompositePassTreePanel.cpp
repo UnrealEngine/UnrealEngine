@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 
-#include "SCompositePlatePassPanel.h"
+#include "SCompositePassTreePanel.h"
 
 #include "DetailsViewArgs.h"
 #include "PropertyEditorModule.h"
@@ -12,9 +12,8 @@
 #include "Layers/CompositeLayerPlate.h"
 #include "Modules/ModuleManager.h"
 
-void SCompositePlatePassPanel::Construct(const FArguments& InArgs, UCompositeLayerPlate* InPlate)
+void SCompositePassTreePanel::Construct(const FArguments& InArgs, const TSharedPtr<ICompositePassListOwner>& InPassListOwner)
 {
-	Plate = InPlate;
 	OnLayoutSizeChanged = InArgs._OnLayoutSizeChanged;
 	
 	FDetailsViewArgs DetailsViewArgs;
@@ -37,8 +36,8 @@ void SCompositePlatePassPanel::Construct(const FArguments& InArgs, UCompositeLay
 		+SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			SAssignNew(TreeView, SCompositePassTree, Plate)
-			.OnSelectionChanged(this, &SCompositePlatePassPanel::OnTreeViewSelectionChanged)
+			SAssignNew(TreeView, SCompositePassTree, InPassListOwner)
+			.OnSelectionChanged(this, &SCompositePassTreePanel::OnTreeViewSelectionChanged)
 			.OnLayoutChanged_Lambda([this]
 			{
 				OnLayoutSizeChanged.ExecuteIfBound();
@@ -53,7 +52,7 @@ void SCompositePlatePassPanel::Construct(const FArguments& InArgs, UCompositeLay
 	];
 }
 
-void SCompositePlatePassPanel::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+void SCompositePassTreePanel::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
@@ -80,7 +79,7 @@ void SCompositePlatePassPanel::Tick(const FGeometry& AllottedGeometry, const dou
 	}
 }
 
-void SCompositePlatePassPanel::SelectPasses(TArray<UCompositePassBase*>& InPasses)
+void SCompositePassTreePanel::SelectPasses(TArray<UCompositePassBase*>& InPasses)
 {
 	if (TreeView.IsValid())
 	{
@@ -88,7 +87,7 @@ void SCompositePlatePassPanel::SelectPasses(TArray<UCompositePassBase*>& InPasse
 	}
 }
 
-TArray<UCompositePassBase*> SCompositePlatePassPanel::GetSelectedPasses() const
+TArray<UCompositePassBase*> SCompositePassTreePanel::GetSelectedPasses() const
 {
 	if (TreeView)
 	{
@@ -98,7 +97,7 @@ TArray<UCompositePassBase*> SCompositePlatePassPanel::GetSelectedPasses() const
 	return { };
 }
 
-void SCompositePlatePassPanel::OnTreeViewSelectionChanged(const TArray<UObject*>& Objects)
+void SCompositePassTreePanel::OnTreeViewSelectionChanged(const TArray<UObject*>& Objects)
 {
 	if (!DetailsView.IsValid())
 	{

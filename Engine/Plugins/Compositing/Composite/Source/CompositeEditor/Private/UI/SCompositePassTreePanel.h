@@ -5,6 +5,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 class IDetailsView;
+class ICompositePassListOwner;
 class SCompositePassTree;
 class UCompositePassBase;
 class UCompositeLayerPlate;
@@ -12,14 +13,14 @@ class UCompositeLayerPlate;
 /**
  * A panel that displays a tree view and a details panel for passes within the plate composite layer
  */
-class SCompositePlatePassPanel : public SCompoundWidget
+class SCompositePassTreePanel : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SCompositePlatePassPanel) { }
+	SLATE_BEGIN_ARGS(SCompositePassTreePanel) { }
 		SLATE_EVENT(FSimpleDelegate, OnLayoutSizeChanged)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UCompositeLayerPlate* InPlate);
+	void Construct(const FArguments& InArgs, const TSharedPtr<ICompositePassListOwner>& InPassListOwner);
 
 	// SWidget interface
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
@@ -36,9 +37,6 @@ private:
 	void OnTreeViewSelectionChanged(const TArray<UObject*>& Objects);
 	
 private:
-	/** The plate whose passes are being displayed in the panel */
-	TWeakObjectPtr<UCompositeLayerPlate> Plate;
-	
 	/** Tree view that displays a hierarchical list of passes in the plate */
 	TSharedPtr<SCompositePassTree> TreeView;
 

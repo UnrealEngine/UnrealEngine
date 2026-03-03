@@ -27,8 +27,9 @@
 #include "Profile/MediaProfilePlaybackManager.h"
 #include "Styling/SlateIconFinder.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "UI/CompositePlatePassListOwner.h"
 #include "UI/SCompositeActorPickerTable.h"
-#include "UI/SCompositePlatePassPanel.h"
+#include "UI/SCompositePassTreePanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Text/STextBlock.h"
@@ -55,9 +56,17 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 {
 	TArray<TWeakObjectPtr<UCompositeLayerPlate>> Objects = DetailLayout.GetObjectsOfTypeBeingCustomized<UCompositeLayerPlate>();
 
-	DetailLayout.HideProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, CompositeMeshes));
-	DetailLayout.HideProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, MediaPasses));
-	DetailLayout.HideProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, LayerPasses));
+	static TArray<FName> HiddenProperties =
+	{
+		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, CompositeMeshes),
+		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, MediaPasses),
+		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, LayerPasses)
+	};
+
+	for (const FName& PropertyName : HiddenProperties)
+	{
+		DetailLayout.HideProperty(PropertyName);
+	}
 	
 	IDetailCategoryBuilder& PlateCategory = DetailLayout.EditCategoryAllowNone(NAME_None);
 
@@ -74,7 +83,7 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 	PlateCategory.GetDefaultProperties(PlateProperties, /* bSimpleProperties */ true, /* bAdvancedProperties */ false);
 	for (const TSharedRef<IPropertyHandle>& Property : PlateProperties)
 	{
-		if (!Property->IsCustomized())
+		if (!HiddenProperties.Contains(Property->GetProperty()->GetNameCPP()))
 		{
 			const FName PropertyName = Property->GetProperty()->GetFName();
 			IDetailPropertyRow& PropertyRow = PlateCategory.AddProperty(Property);
@@ -107,7 +116,7 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 		PassesGroup.AddWidgetRow()
 		.WholeRowContent()
 		[
-			SAssignNew(PassPanel, SCompositePlatePassPanel, Plate)
+			SAssignNew(PassPanel, SCompositePassTreePanel, MakeShared<FCompositePlatePassListOwner>(Plate))
 			.OnLayoutSizeChanged(this, &FCompositeLayerPlateCustomization::OnLayoutSizeChanged)
 		];
 	}  
@@ -143,7 +152,7 @@ bool FCompositeLayerPlateCustomization::IsCustomizingObject(UObject* InObject) c
 	return false;
 }
 
-TSharedPtr<SCompositePlatePassPanel> FCompositeLayerPlateCustomization::GetPassPanelWidget() const
+TSharedPtr<SCompositePassTreePanel> FCompositeLayerPlateCustomization::GetPassPanelWidget() const
 {
 	return PassPanel.Pin();
 }

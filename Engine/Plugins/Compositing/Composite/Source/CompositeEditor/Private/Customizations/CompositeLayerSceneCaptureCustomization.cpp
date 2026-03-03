@@ -9,7 +9,9 @@
 #include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
 #include "Layers/CompositeLayerSceneCapture.h"
+#include "UI/CompositeSceneCapturePassListOwner.h"
 #include "UI/SCompositeActorPickerTable.h"
+#include "UI/SCompositePassTreePanel.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "FCompositeLayerSceneCaptureCustomization"
@@ -33,7 +35,16 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeDetails(IDetailLayoutBui
 		}),
 		MakeShared<FResolutionPropertyIdentifier>());
 
-	DetailLayout.HideProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Actors));
+	static TArray<FName> HiddenProperties =
+	{
+		GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Actors),
+		GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, LayerPasses)
+	};
+
+	for (const FName& PropertyName : HiddenProperties)
+	{
+		DetailLayout.HideProperty(PropertyName);
+	}
 	
 	TArray<TWeakObjectPtr<UCompositeLayerSceneCapture>> Objects = DetailLayout.GetObjectsOfTypeBeingCustomized<UCompositeLayerSceneCapture>();
 
@@ -44,7 +55,7 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeDetails(IDetailLayoutBui
 	LayerCategory.GetDefaultProperties(LayerProperties, /* bSimpleProperties */ true, /* bAdvancedProperties */ false);
 	for (const TSharedRef<IPropertyHandle>& Property : LayerProperties)
 	{
-		if (!Property->IsCustomized())
+		if (!HiddenProperties.Contains(Property->GetProperty()->GetNameCPP()))
 		{
 			LayerCategory.AddProperty(Property);
 		}
@@ -53,6 +64,15 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeDetails(IDetailLayoutBui
 	if (Objects.Num() == 1 && Objects[0].IsValid())
 	{
 		UCompositeLayerSceneCapture* SceneCapture = Cast<UCompositeLayerSceneCapture>(Objects[0].Get());
+		
+		IDetailGroup& PassesGroup = LayerCategory.AddGroup("Passes", LOCTEXT("PassesGroupName", "Passes"), false, true);
+
+		PassesGroup.AddWidgetRow()
+		.WholeRowContent()
+		[
+			SAssignNew(PassPanel, SCompositePassTreePanel, MakeShared<FCompositeSceneCapturePassListOwner>(SceneCapture))
+			.OnLayoutSizeChanged(this, &FCompositeLayerSceneCaptureCustomization::OnLayoutSizeChanged)
+		];
 		
 		IDetailGroup& ActorListGroup = LayerCategory.AddGroup("ActorContent", LOCTEXT("ActorListGroupName", "Scene Capture Content"), false, true);
 		FCompositeActorPickerListRef ActorListRef(SceneCapture, GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Actors), &SceneCapture->Actors);
@@ -66,6 +86,21 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeDetails(IDetailLayoutBui
 	}
 	else
 	{
+		// Can't display pass panel if multiple layers are selected, so simply put a "Multiple Values" entry in the property list
+		LayerCategory.AddCustomRow(LOCTEXT("PassesGroupName", "Passes"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("PassesGroupName", "Passes"))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+		.ValueContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("MultipleValues", "Multiple Values"))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		];
+		
 		// Can't display actor list if multiple layers are selected, so simply put a "Multiple Values" entry in the property list
 		LayerCategory.AddCustomRow(LOCTEXT("ActorListGroupName", "Scene Capture Content"))
 		.NameContent()
@@ -81,6 +116,24 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeDetails(IDetailLayoutBui
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
 	}
+}
+
+bool FCompositeLayerSceneCaptureCustomization::IsCustomizingObject(UObject* InObject) const
+{
+	if (TSharedPtr<IDetailLayoutBuilder> Builder = CachedDetailBuilder.Pin())
+	{
+		TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
+		Builder->GetObjectsBeingCustomized(ObjectsBeingCustomized);
+
+		return ObjectsBeingCustomized.Contains(InObject);
+	}
+
+	return false;
+}
+
+TSharedPtr<SCompositePassTreePanel> FCompositeLayerSceneCaptureCustomization::GetPassPanelWidget() const
+{
+	return PassPanel.Pin();
 }
 
 void FCompositeLayerSceneCaptureCustomization::OnLayoutSizeChanged()
