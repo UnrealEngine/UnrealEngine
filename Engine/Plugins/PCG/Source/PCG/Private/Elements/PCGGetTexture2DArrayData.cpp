@@ -118,13 +118,9 @@ bool FPCGGetTexture2DArrayDataElement::ExecuteInternal(FPCGContext* Context) con
 		return true;
 	}
 
-	FTransform Transform = Context->ExecutionSource->GetExecutionState().GetOriginalTransform();
-	const FBox OriginalActorLocalBounds = Context->ExecutionSource->GetExecutionState().GetOriginalLocalSpaceBounds();
-	Transform.SetScale3D(Transform.GetScale3D() * 0.5 * (OriginalActorLocalBounds.Max - OriginalActorLocalBounds.Min));
-
 	FPCGTexture2DArrayDataInitParams InitParams;
 	InitParams.Filter = Settings->Filter;
-	InitParams.Transform = MoveTemp(Transform);
+	InitParams.Transform = UPCGTexture2DBaseData::ComputeTransform(Context->ExecutionSource.Get());
 
 	UPCGTexture2DArrayData* Texture2DArrayData = FPCGContext::NewObject_AnyThread<UPCGTexture2DArrayData>(Context);
 	Texture2DArrayData->Initialize(Texture, InitParams);

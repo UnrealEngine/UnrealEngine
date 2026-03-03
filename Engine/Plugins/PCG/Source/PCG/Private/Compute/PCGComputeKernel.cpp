@@ -590,10 +590,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 				TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
 				if (FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr)
 				{
-					const FBox OriginalLocalBounds = Context->ExecutionSource->GetExecutionState().GetOriginalLocalSpaceBounds();
-					FTransform Transform = Context->ExecutionSource->GetExecutionState().GetOriginalTransform();
-					Transform.SetScale3D(Transform.GetScale3D() * 0.5 * (OriginalLocalBounds.Max - OriginalLocalBounds.Min));
-					OutPinDesc->SetTextureTransformForAllData(Transform);
+					OutPinDesc->SetTextureTransformForAllData(UPCGTexture2DBaseData::ComputeTransform(Context->ExecutionSource.Get()));
 				}
 			}
 		}
@@ -640,10 +637,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 				TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
 				if (FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr)
 				{
-					const FBox OriginalLocalBounds = Context->ExecutionSource->GetExecutionState().GetOriginalLocalSpaceBounds();
-					FTransform Transform = Context->ExecutionSource->GetExecutionState().GetOriginalTransform();
-					Transform.SetScale3D(Transform.GetScale3D() * 0.5 * (OriginalLocalBounds.Max - OriginalLocalBounds.Min));
-					OutPinDesc->SetTextureTransformForAllData(Transform);
+					OutPinDesc->SetTextureTransformForAllData(UPCGTexture2DBaseData::ComputeTransform(Context->ExecutionSource.Get()));
 				}
 			}
 			else

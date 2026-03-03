@@ -23,3 +23,17 @@ void UPCGTexture2DBaseData::CopyTexture2DBaseData(UPCGTexture2DBaseData* NewText
 	NewTextureData->TextureHandle = TextureHandle;
 	NewTextureData->Bounds = Bounds;
 }
+
+FTransform UPCGTexture2DBaseData::ComputeTransform(const IPCGGraphExecutionSource* InExecutionSource)
+{
+	FTransform Transform = FTransform::Identity;
+
+	if (InExecutionSource)
+	{
+		const FBox Bounds = InExecutionSource->GetExecutionState().GetBounds();
+		Transform = InExecutionSource->GetExecutionState().GetTransform();
+		Transform.SetScale3D(Transform.GetScale3D() * Bounds.GetExtent());
+	}
+
+	return Transform;
+}

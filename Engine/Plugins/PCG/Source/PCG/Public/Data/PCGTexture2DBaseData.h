@@ -43,6 +43,9 @@ public:
 	virtual FIntPoint GetResolution() const PURE_VIRTUAL(UPCGTexture2DBaseData::GetResolution, return FIntPoint::ZeroValue;);
 	virtual TRefCountPtr<IPooledRenderTarget> GetRefCountedTexture() const { return TextureHandle; }
 
+	/** Helper to compute the texture data transform based on the execution source transform and bounds. */
+	static FTransform ComputeTransform(const IPCGGraphExecutionSource* InExecutionSource);
+
 protected:
 	PCG_API void CopyTexture2DBaseData(UPCGTexture2DBaseData* NewTextureData) const;
 

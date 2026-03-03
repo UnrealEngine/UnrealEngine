@@ -300,10 +300,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 			TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
 			if (FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr)
 			{
-				const FBox OriginalLocalBounds = Context->ExecutionSource->GetExecutionState().GetOriginalLocalSpaceBounds();
-				FTransform Transform = Context->ExecutionSource->GetExecutionState().GetOriginalTransform();
-				Transform.SetScale3D(Transform.GetScale3D() * 0.5 * (OriginalLocalBounds.Max - OriginalLocalBounds.Min));
-				OutDataDesc->SetTextureTransformForAllData(Transform);
+				OutDataDesc->SetTextureTransformForAllData(UPCGTexture2DBaseData::ComputeTransform(Context->ExecutionSource.Get()));
 			}
 		}
 	}
