@@ -1225,6 +1225,8 @@ void FPrimitiveSceneProxy::SetLightingChannels_GameThread(FLightingChannels Ligh
 	{
 		PrimitiveSceneProxy->LightingChannelMask = LocalLightingChannelMask;
 
+		Scene->UpdateCachedRayTracingState(PrimitiveSceneProxy, EPrimitiveDirtyRayTracingState::Default | EPrimitiveDirtyRayTracingState::LightingChannelMask);
+
 		if (PrimitiveSceneInfo)
 		{
 			Scene->RequestUniformBufferUpdate(*PrimitiveSceneInfo);

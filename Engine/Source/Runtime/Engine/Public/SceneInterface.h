@@ -104,9 +104,10 @@ enum class EPrimitiveDirtyRayTracingState
 	None = 0,
 	MeshCommandsAndInstances = 1 << 0,
 	DrawInGame = 1 << 1,
+	LightingChannelMask = 1 << 2,
 
 	Default = MeshCommandsAndInstances,
-	All = MeshCommandsAndInstances | DrawInGame
+	All = MeshCommandsAndInstances | DrawInGame | LightingChannelMask
 };
 ENUM_CLASS_FLAGS(EPrimitiveDirtyRayTracingState);
 
