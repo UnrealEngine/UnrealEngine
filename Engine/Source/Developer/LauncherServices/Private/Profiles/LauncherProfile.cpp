@@ -79,7 +79,7 @@ FString LexToStringLocalized(ELauncherProfileValidationErrors::Type Value)
 	switch (Value)
 	{
 		case ELauncherProfileValidationErrors::CopyToDeviceRequiresCookByTheBook:
-			return LOCTEXT("CopyToDeviceRequiresCookByTheBookError", "Deployment by copying to device requires cooking or zen snapshot import.").ToString();
+			return LOCTEXT("CopyToDeviceRequiresCookByTheBookError", "Deployment by copying to device requires cooking, zen streaming or a pre-staged build.").ToString();
 		case ELauncherProfileValidationErrors::CustomRolesNotSupportedYet:
 			return LOCTEXT("CustomRolesNotSupportedYet", "Custom launch roles are not supported yet.").ToString();
 		case ELauncherProfileValidationErrors::DeployedDeviceGroupRequired:

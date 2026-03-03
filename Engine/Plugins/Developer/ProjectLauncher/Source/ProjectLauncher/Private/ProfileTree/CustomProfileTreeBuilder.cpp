@@ -52,6 +52,7 @@ namespace ProjectLauncher
 
 			BuildCookRun.AddTargetProperty(GeneralBuildCookRunHeader);
 			BuildCookRun.AddPlatformProperty(GeneralBuildCookRunHeader);
+			BuildCookRun.AddArchitectureProperty(GeneralBuildCookRunHeader);
 			BuildCookRun.AddConfigurationProperty(GeneralBuildCookRunHeader);
 			BuildCookRun.AddContentSchemeProperty(GeneralBuildCookRunHeader);
 
@@ -71,7 +72,6 @@ namespace ProjectLauncher
 			FLaunchProfileTreeNode& BuildHeader = AddHeading( GeneralBuildCookRunHeader,  TEXT("Build"), LOCTEXT("BuildHeading", "Build") );
 			BuildCookRun.AddBuildProperty(BuildHeader);
 			BuildCookRun.AddForceBuildProperty(BuildHeader);
-			BuildCookRun.AddArchitectureProperty(BuildHeader);
 
 			FLaunchProfileTreeNode& DirectoryHeader = AddHeading( GeneralBuildCookRunHeader,  TEXT("Directory"), LOCTEXT("DirectoryHeading", "Directory") );
 			BuildCookRun.AddArchiveBuildProperty(DirectoryHeader);

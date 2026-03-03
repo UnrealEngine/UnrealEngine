@@ -40,6 +40,7 @@ namespace ProjectLauncher
 		SubmissionPackage,
 		LooseFiles,
 		CookOnTheFly,
+		PreStagedBuild,
 		MAX
 	};
 

@@ -783,6 +783,7 @@ public:
 		Writer.WriteValue("UseZenStreaming", bUseZenStreaming);
 		Writer.WriteValue("UseZenPakStreaming", bUseZenPakStreaming);
 		Writer.WriteValue("ZenPakStreamingPath", ZenPakStreamingPath);
+		Writer.WriteValue("PreStaged", bUsePreStagedBuild);
 		Writer.WriteValue("ClientArchitectures", ClientArchitectures);
 		Writer.WriteValue("ServerArchitectures", ServerArchitectures);
 		Writer.WriteValue("EditorArchitectures", EditorArchitectures);
@@ -1139,6 +1140,11 @@ public:
 			}
 		}
 
+		if (ProfileVersion >= LAUNCHERSERVICES_ADDPRESTAGED)
+		{
+			bUsePreStagedBuild = Object.GetBoolField(TEXT("PreStaged"));
+		}
+
 		// load the default launch role
 		TSharedPtr<FJsonObject> Role = Object.GetObjectField(TEXT("DefaultRole"));
 		DefaultLaunchRole->Load(*(Role.Get()));
@@ -1249,6 +1255,7 @@ public:
 		bImportingZenSnapshot = false;
 		bUseZenStreaming = false;
 		bUseZenPakStreaming = false;
+		bUsePreStagedBuild = false;
 		bIsDeviceASimulator = false;
 		bMakeBinaryConfig = false;
 
@@ -1714,6 +1721,21 @@ public:
 		return ZenPakStreamingPath;
 	}
 
+	virtual void SetUsePreStagedBuild( bool UsePreStagedBuild ) override
+	{
+		if (bUsePreStagedBuild != UsePreStagedBuild)
+		{
+			bUsePreStagedBuild = UsePreStagedBuild;
+			Validate();
+		}
+	}
+
+	virtual bool IsUsingPreStagedBuild() const override
+	{
+		return bUsePreStagedBuild;
+	}
+
+
 	virtual void SetDeviceIsASimulator(bool bInIsDeviceASimualtor) override
 	{
 		bIsDeviceASimulator = bInIsDeviceASimualtor;
@@ -2087,6 +2109,9 @@ private:
 
 	// Holds the full path to a folder to use for Zen pak streaming
 	FString ZenPakStreamingPath;
+
+	// Whether to use a pre-staged build
+	bool bUsePreStagedBuild;
 
     // Holds the time out time for the cook on the fly server
     uint32 Timeout;

@@ -839,6 +839,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			return EContentScheme::CookOnTheFly;
 		}
+		else if (BuildCookRun->IsUsingPreStagedBuild())
+		{
+			return EContentScheme::PreStagedBuild;
+		}
 		else if (BuildCookRun->GetPackagingMode() != ELauncherProfilePackagingModes::DoNotPackage)
 		{
 			if (BuildCookRun->IsCreatingReleaseVersion() || BuildCookRun->IsGeneratingPatch() || BuildCookRun->IsCreatingDLC())
@@ -879,9 +883,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bool bPackage = (ContentScheme == EContentScheme::DevelopmentPackage || ContentScheme == EContentScheme::SubmissionPackage);
 		bool bZenPakStreaming = (ContentScheme == EContentScheme::ZenPakStreaming);
 		bool bSubmissionPackage = (ContentScheme == EContentScheme::SubmissionPackage);
+		bool bPreStagedBuild = (ContentScheme == EContentScheme::PreStagedBuild);
+
 		// FIXME: may need to turn off Zen/Pak in UAT somehow if it's set in project defaults?
 
 		BuildCookRun->SetUseZenStreaming(bUseZenStreaming);
+		BuildCookRun->SetUsePreStagedBuild(bPreStagedBuild);
 		BuildCookRun->SetUseZenPakStreaming(bZenPakStreaming);
 		BuildCookRun->SetDeployWithUnrealPak(bPakFiles);
 		BuildCookRun->SetUseZenStore(bUseZen);
@@ -1389,6 +1396,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			case EContentScheme::SubmissionPackage:  return LOCTEXT("ContentSchemeSubPackage","Submission Package");
 			case EContentScheme::LooseFiles:         return LOCTEXT("ContentSchemeLooseFiles","Loose Files (legacy)");
 			case EContentScheme::CookOnTheFly:       return LOCTEXT("ContentSchemeCOTF","Cook On The Fly"); 
+			case EContentScheme::PreStagedBuild:     return LOCTEXT("ContentSchemePreStaged", "Use Current Staged Build");
 		}
 
 		checkNoEntry();
@@ -1407,6 +1415,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			case EContentScheme::SubmissionPackage:  return LOCTEXT("ContentSchemeTipSubPackage","Package cooked game content into a single package or patch for submission to a game store, where available");
 			case EContentScheme::LooseFiles:         return LOCTEXT("ContentSchemeTipLooseFiles","Store cooked game assets in individual files (legacy - recommend moving to Zen Streaming. This option will not work if the project is already configured with 'Use Zen Store')");
 			case EContentScheme::CookOnTheFly:       return LOCTEXT("ContentSchemeTipCOTF","Only cook game assets when the game requires them, and send them over the network (legacy - slow)");
+			case EContentScheme::PreStagedBuild:     return LOCTEXT("ContentSchemeTipPreStaged","Use the existing staged build as-is. Works best with the Build Sync extension or Build Storage Tool etc");
 		}
 
 		checkNoEntry();
@@ -1428,6 +1437,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			case ProjectLauncher::EContentScheme::SubmissionPackage:  return TEXT("SubmissionPackage");
 			case ProjectLauncher::EContentScheme::LooseFiles:         return TEXT("LooseFiles");
 			case ProjectLauncher::EContentScheme::CookOnTheFly:       return TEXT("CookOnTheFly");
+			case ProjectLauncher::EContentScheme::PreStagedBuild:     return TEXT("PreStagedBuild");
 			default: return TEXT("Unknown");
 		}
 	}
@@ -1469,6 +1479,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		else if (FCString::Stricmp(String, TEXT("CookOnTheFly")) == 0) 
 		{
 			OutContentScheme = ProjectLauncher::EContentScheme::CookOnTheFly;
+			return true;
+		}
+		else if (FCString::Stricmp(String, TEXT("PreStagedBuild")) == 0) 
+		{
+			OutContentScheme = ProjectLauncher::EContentScheme::PreStagedBuild;
 			return true;
 		}
 		else

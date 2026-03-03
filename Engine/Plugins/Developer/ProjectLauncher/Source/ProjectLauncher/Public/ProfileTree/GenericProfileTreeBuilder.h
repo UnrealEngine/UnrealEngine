@@ -164,6 +164,7 @@ namespace ProjectLauncher
 			FLaunchProfileTreeNode::FGetBool ForEnabledCooked;
 			FLaunchProfileTreeNode::FGetBool ForContent;
 			FLaunchProfileTreeNode::FGetBool ForCode;
+			FLaunchProfileTreeNode::FGetBool ForCodeBuild;
 			FLaunchProfileTreeNode::FGetBool ForDeployment;
 			FLaunchProfileTreeNode::FGetBool ForRun;
 			FLaunchProfileTreeNode::FGetBool ForSubmissionPackage;

@@ -697,6 +697,8 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 		UATCommand += AdditionalCommandLine;
 	}
 
+	bool bPreStaged = InBuildCookRun->IsUsingPreStagedBuild();
+
 
 	// map list
 	FString MapList;
@@ -733,7 +735,7 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 	bool bIsBuilding = InBuildCookRun->ShouldBuild();
 
 	// build
-	if (bIsBuilding)
+	if (bIsBuilding && !bPreStaged)
 	{
 		UATCommand += TEXT(" -build");
 
@@ -753,7 +755,7 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 	}
 
 	// snapshot import
-	if (InBuildCookRun->IsImportingZenSnapshot())
+	if (InBuildCookRun->IsImportingZenSnapshot() && !bPreStaged)
 	{
 		UATCommand += TEXT(" -snapshot");
 
@@ -767,79 +769,255 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 	}
 
 	// cook
-	switch(InBuildCookRun->GetCookMode())
+	if (!bPreStaged)
 	{
-	case ELauncherProfileCookModes::ByTheBook:
+		switch(InBuildCookRun->GetCookMode())
 		{
-			UATCommand += TEXT(" -cook");
-
-			UATCommand += MapList;
-			UATCommand += CultureList;
-
-			if (InBuildCookRun->IsCookingUnversioned())
+		case ELauncherProfileCookModes::ByTheBook:
 			{
-				UATCommand += TEXT(" -unversionedcookedcontent");
-			}
+				UATCommand += TEXT(" -cook");
 
-			if (InBuildCookRun->IsEncryptingIniFiles())
-			{
-				UATCommand += TEXT(" -encryptinifiles");
-			}
+				UATCommand += MapList;
+				UATCommand += CultureList;
 
-			TStringBuilder<64> InheritableCookOptions;
-			FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::CommandletContext, bOnlyInherited, InheritableCookOptions);
-			FString AdditionalOptions = InBuildCookRun->GetCookOptions();
-			if (!AdditionalOptions.IsEmpty() || (InheritableCookOptions.Len() > 0))
-			{
-				UATCommand += TEXT(" -additionalcookeroptions=\"");
-
-				// Escape any quotes in the argument list
-				UATCommand += AdditionalOptions.Replace(TEXT("\""), TEXT("\\\""));
-
-				if (InheritableCookOptions.Len() > 0)
+				if (InBuildCookRun->IsCookingUnversioned())
 				{
-					if (!AdditionalOptions.IsEmpty())
+					UATCommand += TEXT(" -unversionedcookedcontent");
+				}
+
+				if (InBuildCookRun->IsEncryptingIniFiles())
+				{
+					UATCommand += TEXT(" -encryptinifiles");
+				}
+
+				TStringBuilder<64> InheritableCookOptions;
+				FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::CommandletContext, bOnlyInherited, InheritableCookOptions);
+				FString AdditionalOptions = InBuildCookRun->GetCookOptions();
+				if (!AdditionalOptions.IsEmpty() || (InheritableCookOptions.Len() > 0))
+				{
+					UATCommand += TEXT(" -additionalcookeroptions=\"");
+
+					// Escape any quotes in the argument list
+					UATCommand += AdditionalOptions.Replace(TEXT("\""), TEXT("\\\""));
+
+					if (InheritableCookOptions.Len() > 0)
 					{
-						UATCommand += TEXT(" ");
+						if (!AdditionalOptions.IsEmpty())
+						{
+							UATCommand += TEXT(" ");
+						}
+						FString EscapedInheritableCookOptions(InheritableCookOptions);
+						EscapedInheritableCookOptions.ReplaceInline(TEXT("\""), TEXT("\\\""));
+						UATCommand += EscapedInheritableCookOptions;
 					}
-					FString EscapedInheritableCookOptions(InheritableCookOptions);
-					EscapedInheritableCookOptions.ReplaceInline(TEXT("\""), TEXT("\\\""));
-					UATCommand += EscapedInheritableCookOptions;
+
+					// If the additional options ends with a slash, make sure we don't escape the quote
+					if (UATCommand.EndsWith("\\"))
+					{
+						UATCommand += TEXT("\\");
+					}
+
+					UATCommand += TEXT("\"");
 				}
 
-				// If the additional options ends with a slash, make sure we don't escape the quote
-				if (UATCommand.EndsWith("\\"))
+				if (FParse::Param(FCommandLine::Get(), TEXT("fastcook")))
 				{
-					UATCommand += TEXT("\\");
+					// if our editor has nomcp then pass it through the launched game
+					UATCommand += TEXT(" -fastcook");
 				}
 
-				UATCommand += TEXT("\"");
-			}
+				if (InBuildCookRun->IsUsingZenStore())
+				{
+					UATCommand += TEXT(" -zenstore");
+				}
 
-			if (FParse::Param(FCommandLine::Get(), TEXT("fastcook")))
+				if (FDerivedDataCacheInterface* DDC = TryGetDerivedDataCache())
+				{
+					const TCHAR* GraphName = DDC->GetGraphName();
+					if (FCString::Strcmp(GraphName, DDC->GetDefaultGraphName()))
+					{
+						UATCommand += FString::Printf(TEXT(" -DDC=%s"), GraphName);
+					}
+				}
+
+				if (InBuildCookRun->IsPackingWithUnrealPak())
+				{
+					UATCommand += TEXT(" -pak");
+					UATCommand += TEXT(" -stage");
+					if (InBuildCookRun->IsUsingIoStore())
+					{
+						UATCommand += TEXT(" -iostore");
+					}
+					if (InBuildCookRun->IsCompressed())
+					{
+						UATCommand += TEXT(" -compressed");
+					}
+				}
+
+				if (InBuildCookRun->MakeBinaryConfig())
+				{
+					UATCommand += TEXT(" -makebinaryconfig");
+				}
+
+				if ( InBuildCookRun->IsCreatingReleaseVersion() )
+				{
+					UATCommand += TEXT(" -createreleaseversion=");
+					UATCommand += InBuildCookRun->GetCreateReleaseVersionName();
+				
+				}
+
+				if ( InBuildCookRun->IsCreatingDLC() )
+				{
+					UATCommand += TEXT(" -dlcname=");
+					UATCommand += InBuildCookRun->GetDLCName();
+				}
+
+				if ( InBuildCookRun->IsDLCIncludingEngineContent() )
+				{
+					UATCommand += TEXT(" -DLCIncludeEngineContent");
+				}
+
+				if ( InBuildCookRun->IsGeneratingPatch() )
+				{
+					UATCommand += TEXT(" -generatepatch");
+
+					if ( InBuildCookRun->ShouldAddPatchLevel() )
+					{
+						UATCommand += TEXT(" -addpatchlevel");
+					}
+				}
+
+				if ( InBuildCookRun->IsGeneratingPatch() || 
+					InBuildCookRun->IsCreatingReleaseVersion() || 
+					InBuildCookRun->IsCreatingDLC() )
+				{
+					if ( InBuildCookRun->GetBasedOnReleaseVersionName().IsEmpty() == false )
+					{
+						UATCommand += TEXT(" -basedonreleaseversion=");
+						UATCommand += InBuildCookRun->GetBasedOnReleaseVersionName();
+					}
+
+					if (InBuildCookRun->GetOriginalReleaseVersionName().IsEmpty() == false)
+					{
+						UATCommand += TEXT(" -originalreleaseversion=");
+						UATCommand += InBuildCookRun->GetOriginalReleaseVersionName();
+					}
+				}
+
+				if (InBuildCookRun->IsGeneratingChunks())
+				{
+					UATCommand += TEXT(" -manifests");
+				}
+
+				if (InBuildCookRun->IsGenerateHttpChunkData())
+				{
+					auto Cmd = FString::Printf(TEXT(" -createchunkinstall -chunkinstalldirectory=\"%s\" -chunkinstallversion=\"%s\""), *InBuildCookRun->GetHttpChunkDataDirectory(), *InBuildCookRun->GetHttpChunkDataReleaseName());
+					UATCommand += Cmd;
+				}
+			
+				// Creating a packed DLC requires staging
+				if (InBuildCookRun->GetPackagingMode() == ELauncherProfilePackagingModes::DoNotPackage && InBuildCookRun->IsCreatingDLC() && InBuildCookRun->IsPackingWithUnrealPak())
+				{
+					UATCommand += TEXT(" -stage");
+				}
+
+				FCommandDesc Desc;
+				FText Command = FText::Format(LOCTEXT("LauncherCookDesc", "Cook content for {0}"), FText::FromString(FString::Join(FinalPlatforms, TEXT("+") )));
+				Desc.Name = "Cook Task";
+				Desc.Desc = Command.ToString();
+				Desc.EndText = TEXT("********** COOK COMMAND COMPLETED **********");
+				OutCommands.Add(Desc);
+				if (CommandStart.Len() == 0)
+				{
+					CommandStart = TEXT("********** COOK COMMAND STARTED **********");
+				}
+			}
+			break;
+		case ELauncherProfileCookModes::OnTheFly:
 			{
-				// if our editor has nomcp then pass it through the launched game
-				UATCommand += TEXT(" -fastcook");
-			}
+				UATCommand += TEXT(" -cookonthefly");
+			
+				if (InBuildCookRun->IsUsingZenStore())
+				{
+					UATCommand += TEXT(" -zenstore");
+				}
 
+				TStringBuilder<64> InheritableCookOptions;
+				FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::CommandletContext, bOnlyInherited, InheritableCookOptions);
+
+				FString AdditionalOptions = InBuildCookRun->GetCookOptions();
+				if (!AdditionalOptions.IsEmpty() || (InheritableCookOptions.Len() > 0))
+				{
+					UATCommand += TEXT(" -additionalcookeroptions=\"");
+
+					// Escape any quotes in the argument list
+					UATCommand += AdditionalOptions.Replace(TEXT("\""), TEXT("\\\""));
+
+					if (InheritableCookOptions.Len() > 0)
+					{
+						if (!AdditionalOptions.IsEmpty())
+						{
+							UATCommand += TEXT(" ");
+						}
+						FString EscapedInheritableCookOptions(InheritableCookOptions);
+						EscapedInheritableCookOptions.ReplaceInline(TEXT("\""), TEXT("\\\""));
+						UATCommand += EscapedInheritableCookOptions;
+					}
+
+					// If the additional options ends with a slash, make sure we don't escape the quote
+					if (UATCommand.EndsWith("\\"))
+					{
+						UATCommand += TEXT("\\");
+					}
+
+					UATCommand += TEXT("\"");
+				}
+
+				if (FDerivedDataCacheInterface* DDC = GetDerivedDataCache())
+				{
+					UATCommand += FString::Printf(TEXT(" -ddc=%s"), DDC->GetGraphName());
+				}
+
+				//if UAT doesn't stick around as long as the process we are going to run, then we can't kill the COTF server when UAT goes down because the program
+				//will still need it.  If UAT DOES stick around with the process then we DO want the COTF server to die with UAT so the next time we launch we don't end up
+				//with two COTF servers.
+				if (bUATClosesAfterLaunch)
+				{
+					UATCommand += " -nokill";
+				}
+				UATCommand += MapList;
+
+				FCommandDesc Desc;
+				FText Command = LOCTEXT("LauncherCookOnTheFlyDesc", "Starting cook on the fly server");
+				Desc.Name = "Cook Server Task";
+				Desc.Desc = Command.ToString();
+				Desc.EndText = TEXT("********** COOK COMMAND COMPLETED **********");
+				OutCommands.Add(Desc);
+				if (CommandStart.Len() == 0)
+				{
+					CommandStart = TEXT("********** COOK COMMAND STARTED **********");
+				}
+			}
+			break;
+		case ELauncherProfileCookModes::OnTheFlyInEditor:
+			UATCommand += MapList;
+			UATCommand += " -skipcook -cookonthefly -CookInEditor";
 			if (InBuildCookRun->IsUsingZenStore())
 			{
 				UATCommand += TEXT(" -zenstore");
 			}
-
-			if (FDerivedDataCacheInterface* DDC = TryGetDerivedDataCache())
+			break;
+		case ELauncherProfileCookModes::ByTheBookInEditor:
+			UATCommand += MapList;
+			UATCommand += CultureList;
+			UATCommand += TEXT(" -skipcook -CookInEditor"); // don't cook anything the editor is doing it ;)
+			if (InBuildCookRun->IsUsingZenStore())
 			{
-				const TCHAR* GraphName = DDC->GetGraphName();
-				if (FCString::Strcmp(GraphName, DDC->GetDefaultGraphName()))
-				{
-					UATCommand += FString::Printf(TEXT(" -DDC=%s"), GraphName);
-				}
+				UATCommand += TEXT(" -zenstore");
 			}
-
 			if (InBuildCookRun->IsPackingWithUnrealPak())
 			{
 				UATCommand += TEXT(" -pak");
-				UATCommand += TEXT(" -stage");
 				if (InBuildCookRun->IsUsingIoStore())
 				{
 					UATCommand += TEXT(" -iostore");
@@ -849,220 +1027,47 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 					UATCommand += TEXT(" -compressed");
 				}
 			}
-
-			if (InBuildCookRun->MakeBinaryConfig())
+			break;
+		case ELauncherProfileCookModes::DoNotCook:
+			UATCommand += TEXT(" -skipcook");
+			if (InBuildCookRun->IsUsingZenPakStreaming())
 			{
-				UATCommand += TEXT(" -makebinaryconfig");
+				UATCommand += FString::Printf(TEXT(" -skippak -ZenWorkspaceSharePath=\\\"%s\\\" "), *InBuildCookRun->GetZenPakStreamingPath() );
 			}
-
-			if ( InBuildCookRun->IsCreatingReleaseVersion() )
+			else if (InBuildCookRun->IsImportingZenSnapshot() && InBuildCookRun->IsPackingWithUnrealPak())
 			{
-				UATCommand += TEXT(" -createreleaseversion=");
-				UATCommand += InBuildCookRun->GetCreateReleaseVersionName();
-				
-			}
-
-			if ( InBuildCookRun->IsCreatingDLC() )
-			{
-				UATCommand += TEXT(" -dlcname=");
-				UATCommand += InBuildCookRun->GetDLCName();
-			}
-
-			if ( InBuildCookRun->IsDLCIncludingEngineContent() )
-			{
-				UATCommand += TEXT(" -DLCIncludeEngineContent");
-			}
-
-			if ( InBuildCookRun->IsGeneratingPatch() )
-			{
-				UATCommand += TEXT(" -generatepatch");
-
-				if ( InBuildCookRun->ShouldAddPatchLevel() )
+				UATCommand += TEXT(" -pak");
+				if (InBuildCookRun->IsUsingIoStore())
 				{
-					UATCommand += TEXT(" -addpatchlevel");
+					UATCommand += TEXT(" -iostore");
+				}
+				if (InBuildCookRun->IsCompressed())
+				{
+					UATCommand += TEXT(" -compressed");
 				}
 			}
-
-			if ( InBuildCookRun->IsGeneratingPatch() || 
-				InBuildCookRun->IsCreatingReleaseVersion() || 
-				InBuildCookRun->IsCreatingDLC() )
-			{
-				if ( InBuildCookRun->GetBasedOnReleaseVersionName().IsEmpty() == false )
-				{
-					UATCommand += TEXT(" -basedonreleaseversion=");
-					UATCommand += InBuildCookRun->GetBasedOnReleaseVersionName();
-				}
-
-				if (InBuildCookRun->GetOriginalReleaseVersionName().IsEmpty() == false)
-				{
-					UATCommand += TEXT(" -originalreleaseversion=");
-					UATCommand += InBuildCookRun->GetOriginalReleaseVersionName();
-				}
-			}
-
-			if (InBuildCookRun->IsGeneratingChunks())
-			{
-				UATCommand += TEXT(" -manifests");
-			}
-
-			if (InBuildCookRun->IsGenerateHttpChunkData())
-			{
-				auto Cmd = FString::Printf(TEXT(" -createchunkinstall -chunkinstalldirectory=\"%s\" -chunkinstallversion=\"%s\""), *InBuildCookRun->GetHttpChunkDataDirectory(), *InBuildCookRun->GetHttpChunkDataReleaseName());
-				UATCommand += Cmd;
-			}
-			
-			// Creating a packed DLC requires staging
-			if (InBuildCookRun->GetPackagingMode() == ELauncherProfilePackagingModes::DoNotPackage && InBuildCookRun->IsCreatingDLC() && InBuildCookRun->IsPackingWithUnrealPak())
-			{
-				UATCommand += TEXT(" -stage");
-			}
-
-			FCommandDesc Desc;
-			FText Command = FText::Format(LOCTEXT("LauncherCookDesc", "Cook content for {0}"), FText::FromString(FString::Join(FinalPlatforms, TEXT("+") )));
-			Desc.Name = "Cook Task";
-			Desc.Desc = Command.ToString();
-			Desc.EndText = TEXT("********** COOK COMMAND COMPLETED **********");
-			OutCommands.Add(Desc);
-			if (CommandStart.Len() == 0)
-			{
-				CommandStart = TEXT("********** COOK COMMAND STARTED **********");
-			}
+			break;
 		}
-		break;
-	case ELauncherProfileCookModes::OnTheFly:
+
+		if ( InBuildCookRun->IsForDistribution() )
 		{
-			UATCommand += TEXT(" -cookonthefly");
-			
-			if (InBuildCookRun->IsUsingZenStore())
-			{
-				UATCommand += TEXT(" -zenstore");
-			}
-
-			TStringBuilder<64> InheritableCookOptions;
-			FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::CommandletContext, bOnlyInherited, InheritableCookOptions);
-
-			FString AdditionalOptions = InBuildCookRun->GetCookOptions();
-			if (!AdditionalOptions.IsEmpty() || (InheritableCookOptions.Len() > 0))
-			{
-				UATCommand += TEXT(" -additionalcookeroptions=\"");
-
-				// Escape any quotes in the argument list
-				UATCommand += AdditionalOptions.Replace(TEXT("\""), TEXT("\\\""));
-
-				if (InheritableCookOptions.Len() > 0)
-				{
-					if (!AdditionalOptions.IsEmpty())
-					{
-						UATCommand += TEXT(" ");
-					}
-					FString EscapedInheritableCookOptions(InheritableCookOptions);
-					EscapedInheritableCookOptions.ReplaceInline(TEXT("\""), TEXT("\\\""));
-					UATCommand += EscapedInheritableCookOptions;
-				}
-
-				// If the additional options ends with a slash, make sure we don't escape the quote
-				if (UATCommand.EndsWith("\\"))
-				{
-					UATCommand += TEXT("\\");
-				}
-
-				UATCommand += TEXT("\"");
-			}
-
-			if (FDerivedDataCacheInterface* DDC = GetDerivedDataCache())
-			{
-				UATCommand += FString::Printf(TEXT(" -ddc=%s"), DDC->GetGraphName());
-			}
-
-			//if UAT doesn't stick around as long as the process we are going to run, then we can't kill the COTF server when UAT goes down because the program
-			//will still need it.  If UAT DOES stick around with the process then we DO want the COTF server to die with UAT so the next time we launch we don't end up
-			//with two COTF servers.
-			if (bUATClosesAfterLaunch)
-			{
-				UATCommand += " -nokill";
-			}
-			UATCommand += MapList;
-
-			FCommandDesc Desc;
-			FText Command = LOCTEXT("LauncherCookOnTheFlyDesc", "Starting cook on the fly server");
-			Desc.Name = "Cook Server Task";
-			Desc.Desc = Command.ToString();
-			Desc.EndText = TEXT("********** COOK COMMAND COMPLETED **********");
-			OutCommands.Add(Desc);
-			if (CommandStart.Len() == 0)
-			{
-				CommandStart = TEXT("********** COOK COMMAND STARTED **********");
-			}
+			UATCommand += TEXT(" -distribution");
 		}
-		break;
-	case ELauncherProfileCookModes::OnTheFlyInEditor:
-		UATCommand += MapList;
-		UATCommand += " -skipcook -cookonthefly -CookInEditor";
-		if (InBuildCookRun->IsUsingZenStore())
+
+		if (InBuildCookRun->IsCookingIncrementally())
 		{
-			UATCommand += TEXT(" -zenstore");
+			UATCommand += TEXT(" -iterativecooking");
 		}
-		break;
-	case ELauncherProfileCookModes::ByTheBookInEditor:
-		UATCommand += MapList;
-		UATCommand += CultureList;
-		UATCommand += TEXT(" -skipcook -CookInEditor"); // don't cook anything the editor is doing it ;)
-		if (InBuildCookRun->IsUsingZenStore())
-		{
-			UATCommand += TEXT(" -zenstore");
-		}
-		if (InBuildCookRun->IsPackingWithUnrealPak())
-		{
-			UATCommand += TEXT(" -pak");
-			if (InBuildCookRun->IsUsingIoStore())
-			{
-				UATCommand += TEXT(" -iostore");
-			}
-			if (InBuildCookRun->IsCompressed())
-			{
-				UATCommand += TEXT(" -compressed");
-			}
-		}
-		break;
-	case ELauncherProfileCookModes::DoNotCook:
-		UATCommand += TEXT(" -skipcook");
-		if (InBuildCookRun->IsUsingZenPakStreaming())
-		{
-			UATCommand += FString::Printf(TEXT(" -skippak -ZenWorkspaceSharePath=\\\"%s\\\" "), *InBuildCookRun->GetZenPakStreamingPath() );
-		}
-		else if (InBuildCookRun->IsImportingZenSnapshot() && InBuildCookRun->IsPackingWithUnrealPak())
-		{
-			UATCommand += TEXT(" -pak");
-			if (InBuildCookRun->IsUsingIoStore())
-			{
-				UATCommand += TEXT(" -iostore");
-			}
-			if (InBuildCookRun->IsCompressed())
-			{
-				UATCommand += TEXT(" -compressed");
-			}
-		}
-		break;
-	}
 
-	if ( InBuildCookRun->IsForDistribution() )
-	{
-		UATCommand += TEXT(" -distribution");
-	}
+		if ( InBuildCookRun->IsIterateSharedCookedBuild() )
+		{
+			UATCommand += TEXT(" -iteratesharedcookedbuild=usesyncedbuild");
+		}
 
-	if (InBuildCookRun->IsCookingIncrementally())
-	{
-		UATCommand += TEXT(" -iterativecooking");
-	}
-
-	if ( InBuildCookRun->IsIterateSharedCookedBuild() )
-	{
-		UATCommand += TEXT(" -iteratesharedcookedbuild=usesyncedbuild");
-	}
-
-	if (InBuildCookRun->GetSkipCookingEditorContent())
-	{
-		UATCommand += TEXT(" -SkipCookingEditorContent");
+		if (InBuildCookRun->GetSkipCookingEditorContent())
+		{
+			UATCommand += TEXT(" -SkipCookingEditorContent");
+		}
 	}
 
 	FString StageAdditionalCommandLine;
@@ -1077,6 +1082,11 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 	}
 
 	// stage/package/deploy
+	if (bPreStaged)
+	{
+		UATCommand += TEXT(" -prestage");
+	}
+
 	if (InBuildCookRun->GetDeploymentMode() != ELauncherProfileDeploymentModes::DoNotDeploy)
 	{
 		switch (InBuildCookRun->GetDeploymentMode())
@@ -1600,6 +1610,7 @@ ILauncherProfileUATCommandPtr FLauncherWorker::MakeTemporaryUnifiedRunCommand(co
 	UnifiedRunCommand->SetLaunchMode(ELauncherProfileLaunchModes::DefaultRole);
 	UnifiedRunCommand->SetAdditionalUATCommandLine(TEXT(" -skipbuild -skipcook -skipstage -skipdeploy")); // @todo: check if any of these are implied by the items above
 
+	bool bFirstItem = true;
 	for ( const ILauncherProfileBuildCookRunRef& BuildCookRun : BuildCookRuns)
 	{
 		// unify platforms & targets
@@ -1668,7 +1679,22 @@ ILauncherProfileUATCommandPtr FLauncherWorker::MakeTemporaryUnifiedRunCommand(co
 			UnifiedRunCommand->GetDefaultLaunchRole()->SetInitialMap(BuildCookRun->GetDefaultLaunchRole()->GetInitialMap());
 		}
 
+		// get consensus on using a pre-staged build
+		if (bFirstItem && BuildCookRun->IsUsingPreStagedBuild())
+		{
+			UnifiedRunCommand->SetUsePreStagedBuild(true);
+		}
+		else if (!bFirstItem && BuildCookRun->IsUsingPreStagedBuild() != UnifiedRunCommand->IsUsingPreStagedBuild())
+		{
+			// @todo: surface this better
+			UE_LOG(LogLauncherProfile, Warning, TEXT("Cannot create unified build cook run because not all builds agree on whether to use a pre-staged build"));
+			return nullptr;
+		}
+
 		// ... @todo: any other properties that need unification? ...
+
+
+		bFirstItem = false;
 	}
 
 	return UnifiedRunCommand;

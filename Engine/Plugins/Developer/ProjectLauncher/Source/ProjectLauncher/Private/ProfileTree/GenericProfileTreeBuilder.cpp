@@ -80,22 +80,27 @@ namespace ProjectLauncher
 
 		ForCooked = [this]()
 		{
-			return (ContentScheme != EContentScheme::ZenPakStreaming && ContentScheme != EContentScheme::CookOnTheFly);
+			return (ContentScheme != EContentScheme::ZenPakStreaming && ContentScheme != EContentScheme::CookOnTheFly && ContentScheme != EContentScheme::PreStagedBuild);
 		};
 
 		ForEnabledCooked = [this]()
 		{
-			return (bShouldCook && ContentScheme != EContentScheme::ZenPakStreaming && ContentScheme != EContentScheme::CookOnTheFly);
+			return (bShouldCook && ContentScheme != EContentScheme::ZenPakStreaming && ContentScheme != EContentScheme::CookOnTheFly && ContentScheme != EContentScheme::PreStagedBuild);
 		};
 
 		ForContent = [this]()
 		{
-			return (ContentScheme != EContentScheme::ZenPakStreaming);
+			return (ContentScheme != EContentScheme::ZenPakStreaming && ContentScheme != EContentScheme::PreStagedBuild);
 		};
 
 		ForCode = [this]()
 		{
 			return GetBuild();
+		};
+
+		ForCodeBuild = [this]()
+		{
+			return (ContentScheme != EContentScheme::PreStagedBuild);
 		};
 
 		ForDeployment = [this]()
@@ -584,6 +589,7 @@ namespace ProjectLauncher
 				.GetValue = [this]()			{ return GetBuild(); },
 				.SetValue = [this](bool bValue)	{ SetBuild(bValue); },
 				.GetDefaultValue = [this]()		{ return GetBuild(Owner.DefaultBuildCookRun); },
+				.IsVisible = ForCodeBuild,
 			}
 		);
 	}
@@ -595,6 +601,7 @@ namespace ProjectLauncher
 				.GetValue = [this]()			{ return GetForceBuild(); },
 				.SetValue = [this](bool bValue)	{ SetForceBuild(bValue); },
 				.GetDefaultValue = [this]()		{ return GetForceBuild(Owner.DefaultBuildCookRun); },
+				.IsVisible = ForCodeBuild,
 				.IsEnabled = ForCode,
 			}
 		);

@@ -1153,6 +1153,20 @@ public:
 	virtual FString GetZenPakStreamingPath() const = 0;
 
 	/**
+	 * Set whether to use a pre-staged build
+	 * 
+	 * @param UsePreStagedBuild Whether use a pre-staged build
+	 */
+	virtual void SetUsePreStagedBuild( bool UsePreStagedBuild ) = 0;
+
+	/**
+	 * Checks whether a pre-staged build willbe used
+	 * 
+	 * @return true if using a pre-staged build, false otherwise
+	 */
+	virtual bool IsUsingPreStagedBuild() const = 0;
+
+	/**
 	 * Sets whether to make a binary config file during packaging
 	 * @param bMakeBinaryConfig Whether to make a binary config file during staging
 	 */
