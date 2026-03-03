@@ -1285,7 +1285,7 @@ FString FReferenceChainSearch::GetObjectFlags(const FGCObjectInfo& InObject)
 
 	if (InObject.HasAnyInternalFlags(FGCFlags::GetMaybeUnreachableFlagValue_ForGC()))
 	{
-		Flags += FString::Printf(TEXT("(MaybeUnreachable<%d>) "), FGCFlags::GetMaybeUnreachableFlagValue_ForGC());
+		Flags += FString::Printf(TEXT("(MaybeUnreachable<%d>) "), uint32{EnumToUnderlyingType(FGCFlags::GetMaybeUnreachableFlagValue_ForGC())});
 	}
 
 	if (InObject.HasAnyInternalFlags(EInternalObjectFlags::Unreachable))

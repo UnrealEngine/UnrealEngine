@@ -14,7 +14,7 @@
 #define UE_API COREUOBJECT_API
 
 class UObject;
-enum EObjectFlags;
+enum EObjectFlags : uint32;
 class FReferenceCollector;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FContentScopeCleanupSignature, bool);

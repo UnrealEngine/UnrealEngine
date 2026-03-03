@@ -3019,7 +3019,7 @@ uint32 GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType PayloadType)
 {
 	// Compute the largest payload size among all set bits
 	uint32 Result = 0;
-	checkf(IsRayTracingPayloadRegistered(PayloadType), TEXT("Payload type %u has not been registered"), PayloadType);
+	checkf(IsRayTracingPayloadRegistered(PayloadType), TEXT("Payload type %u has not been registered"), uint32{EnumToUnderlyingType(PayloadType)});
 	for (uint32 PayloadTypeInt = static_cast<uint32>(PayloadType); PayloadTypeInt;)
 	{
 		const int32 PayloadIndex = FPlatformMath::CountTrailingZeros(PayloadTypeInt);

@@ -342,7 +342,7 @@ FString GetBufferUsageFlagsName(EBufferUsageFlags BufferUsage)
 		case BUF_UniformBuffer:			return TEXT("BUF_UniformBuffer");
 		case BUF_ReservedResource:		return TEXT("BUF_ReservedResource");
 		}
-		ensureMsgf(false, TEXT("Unexpected buffer usage flag bit: %" UPTRINT_x_FMT), BufferUsage);
+		ensureMsgf(false, TEXT("Unexpected buffer usage flag bit: %x"), uint32{EnumToUnderlyingType(BufferUsage)});
 		return TEXT("BUF_Unknown");
 	});
 }
@@ -391,7 +391,7 @@ FString GetTextureCreateFlagsName(ETextureCreateFlags TextureCreateFlags)
 		case ETextureCreateFlags::ReservedResource:					return TEXT("ReservedResource");
 		case ETextureCreateFlags::ImmediateCommit:					return TEXT("ImmediateCommit");
 		}
-		ensureMsgf(false, TEXT("Unexpected texture creation flag bit: %" UINT64_x_FMT), TextureCreateFlags);
+		ensureMsgf(false, TEXT("Unexpected texture creation flag bit: %" UINT64_x_FMT), uint64{EnumToUnderlyingType(TextureCreateFlags)});
 		return TEXT("Unknown");
 	});
 }
@@ -760,7 +760,7 @@ const TCHAR* GetShaderCodeResourceBindingTypeName(EShaderCodeResourceBindingType
 	case EShaderCodeResourceBindingType::RasterizerOrderedTexture2D:		return TEXT("RasterizerOrderedTexture2D");
 	case EShaderCodeResourceBindingType::ResourceCollection:				return TEXT("ResourceCollection");
 	case EShaderCodeResourceBindingType::DescriptorRange:					return TEXT("DescriptorRange");
-	default:																checkf(false, TEXT("Missing EShaderCodeResourceBindingType %d"), BindingType);
+	default:																checkf(false, TEXT("Missing EShaderCodeResourceBindingType %d"), int32{EnumToUnderlyingType(BindingType)});
 	}
 	return TEXT("");
 }

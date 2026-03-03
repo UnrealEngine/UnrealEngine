@@ -44,7 +44,7 @@ FString AsFormattedString(const ERuntimeDiagnostic& Diagnostic, const FText& Mes
 			break;
 		default:
 			// Unreachable code
-			ensureMsgf(false, TEXT("Unsupported enum: %d!"), Info.Severity);
+			ensureMsgf(false, TEXT("Unsupported enum: %d!"), int32{EnumToUnderlyingType(Info.Severity)});
 			break;
 	}
 	Result.Appendf(TEXT(": %hs: %hs"), Info.Name, Info.Description);

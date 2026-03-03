@@ -578,7 +578,7 @@ COREUOBJECT_API const TCHAR* LexToString(EPropertyObjectReferenceType Type);
  * Flags describing an object instance
  * When modifying this enum, update the LexToString implementation! 
  */
-enum EObjectFlags
+enum EObjectFlags : uint32
 {
 	// Do not add new flags unless they truly belong here. There are alternatives.
 	// if you change any the bit of any of the RF_Load flags, then you will need legacy serialization
@@ -663,7 +663,7 @@ COREUOBJECT_API FString LexToString(EObjectFlags Flags);
  * This MUST be kept in sync with EInternalObjectFlags defined in
  * Engine\Source\Programs\Shared\EpicGames.Core\UnrealEngineTypes.cs
  */
-enum class EInternalObjectFlags : int32
+enum class EInternalObjectFlags : uint32
 {
 	None = 0,
 
@@ -701,7 +701,7 @@ enum class EInternalObjectFlags : int32
 	Unreachable = 1 << 28, ///< Object is not reachable on the object graph.
 	RefCounted UE_DEPRECATED(5.7, "Use GetRefCount() to determine if a refcount exists instead.") = 1 << 29, ///< Object currently has ref-counts associated with it.
 	RootSet = 1 << 30, ///< Object will not be garbage collected, even if unreferenced.
-	PendingConstruction = 1 << 31, ///< Object didn't have its class constructor called yet (only the UObjectBase one to initialize its most basic members)
+	PendingConstruction = 1u << 31, ///< Object didn't have its class constructor called yet (only the UObjectBase one to initialize its most basic members)
 
 	// !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 	// DO NOT ADD composite flags to EInternalObjectFlags. Debugger visualizations have trouble displaying composite flag values as text.

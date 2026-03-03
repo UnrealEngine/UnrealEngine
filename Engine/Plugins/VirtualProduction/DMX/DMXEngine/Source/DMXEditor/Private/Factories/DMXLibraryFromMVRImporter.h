@@ -12,7 +12,7 @@ class UDMXMVRGeneralSceneDescription;
 class UDMXLibraryFromMVRImportOptions;
 class FDMXZipper;
 
-enum EObjectFlags;
+enum EObjectFlags : uint32;
 
 
 /**

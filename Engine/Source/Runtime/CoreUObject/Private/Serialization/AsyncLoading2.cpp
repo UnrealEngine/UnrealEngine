@@ -387,13 +387,13 @@ static FAutoConsoleVariableRef CEnableScriptImportsDebugging(
 									, (Object ? *Object->GetFullName() : TEXT("null")) \
 									, Object \
 									, (Object ? *LexToString(Object->GetFlags()) : TEXT("None")) \
-									, (Object ? Object->GetInternalFlags() : EInternalObjectFlags::None))
+									, uint32{EnumToUnderlyingType(Object ? Object->GetInternalFlags() : EInternalObjectFlags::None)})
 
 #define ensureObject(Object, expr) ensureMsgf(expr, TEXT("Object='%s' (%p), Flags=%s, InternalFlags=0x%08X") \
 									, (Object ? *Object->GetFullName() : TEXT("null")) \
 									, Object \
 									, (Object ? *LexToString(Object->GetFlags()) : TEXT("None")) \
-									, (Object ? Object->GetInternalFlags() : EInternalObjectFlags::None))
+									, uint32{EnumToUnderlyingType(Object ? Object->GetInternalFlags() : EInternalObjectFlags::None)})
 
 static TSet<FPackageId> GAsyncLoading2_DebugPackageIds;
 static FString GAsyncLoading2_DebugPackageNamesString;
@@ -2551,8 +2551,8 @@ public:
 			ensureMsgf(!Object->HasAnyInternalFlags(EInternalObjectFlags::LoaderImport) || GUObjectArray.IsDisregardForGC(Object),
 					TEXT("FGlobalImportStore::VerifyPackageForRemoval: The loaded public export object '%s' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %s is probably still referenced by the loader."),
 					*Object->GetFullName(),
-					Object->GetFlags(),
-					Object->GetInternalFlags(),
+					uint32{EnumToUnderlyingType(Object->GetFlags())},
+					uint32{EnumToUnderlyingType(Object->GetInternalFlags())},
 					*FormatPackageId(PackageId));
 
 			bool bExists = 
@@ -11575,15 +11575,15 @@ static void VerifyObjectLoadFlagsWhenFinishedLoading()
 				TEXT("Object '%s' (ObjectFlags=%X, InternalObjectFlags=%x) should not have any load flags now")
 				TEXT(", or this check is incorrectly reached during active loading."),
 				*Obj->GetFullName(),
-				Flags,
-				InternalFlags);
+				uint32{EnumToUnderlyingType(Flags)},
+				uint32{EnumToUnderlyingType(InternalFlags)});
 
 			ensureMsgf(!bHasLoaderImportFlag || GUObjectArray.IsDisregardForGC(Obj),
 				TEXT("Object '%s' (ObjectFlags=%X, InternalObjectFlags=%x) should not have the LoaderImport flag now")
 				TEXT(", or this check is incorrectly reached during active loading."),
 				*Obj->GetFullName(),
-				Flags,
-				InternalFlags);
+				uint32{EnumToUnderlyingType(Flags)},
+				uint32{EnumToUnderlyingType(InternalFlags)});
 
 			if (bWasLoaded)
 			{
@@ -11593,15 +11593,15 @@ static void VerifyObjectLoadFlagsWhenFinishedLoading()
 					TEXT("Object '%s' (ObjectFlags=%x, InternalObjectFlags=%x) is a serialized object and should be completely loaded now")
 					TEXT(", or this check is incorrectly reached during active loading."),
 					*Obj->GetFullName(),
-					Flags,
-					InternalFlags);
+					uint32{EnumToUnderlyingType(Flags)},
+					uint32{EnumToUnderlyingType(InternalFlags)});
 
 				ensureMsgf(!bHasAnyAsyncFlags,
 					TEXT("Object '%s' (ObjectFlags=%x, InternalObjectFlags=%x) is a serialized object and should not have any async flags now")
 					TEXT(", or this check is incorrectly reached during active loading."),
 					*Obj->GetFullName(),
-					Flags,
-					InternalFlags);
+					uint32{EnumToUnderlyingType(Flags)},
+					uint32{EnumToUnderlyingType(InternalFlags)});
 			}
 		}
 	});

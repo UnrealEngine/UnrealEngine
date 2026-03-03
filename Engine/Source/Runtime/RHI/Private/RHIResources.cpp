@@ -154,7 +154,7 @@ const TCHAR* FRHIViewDesc::GetBufferTypeString(FRHIViewDesc::EBufferType BufferT
 	case FRHIViewDesc::EBufferType::Structured:				return TEXT("Structured");
 	case FRHIViewDesc::EBufferType::AccelerationStructure:	return TEXT("AccelerationStructure");
 	case FRHIViewDesc::EBufferType::Raw:					return TEXT("Raw");
-	default:												checkf(false, TEXT("Missing FRHIViewDesc::EBufferType %d"), BufferType);
+	default:												checkf(false, TEXT("Missing FRHIViewDesc::EBufferType %d"), int32{EnumToUnderlyingType(BufferType)});
 	}
 	return TEXT("");
 }
@@ -168,7 +168,7 @@ const TCHAR* FRHIViewDesc::GetTextureDimensionString(FRHIViewDesc::EDimension Di
 	case EDimension::Texture3D:				return TEXT("Texture3D");
 	case EDimension::TextureCube:			return TEXT("TextureCube");
 	case EDimension::TextureCubeArray:		return TEXT("TextureCubeArray");
-	default:								checkf(false, TEXT("Missing FRHIViewDesc::EDimension %d"), Dimension);
+	default:								checkf(false, TEXT("Missing FRHIViewDesc::EDimension %d"), int32{EnumToUnderlyingType(Dimension)});
 	}
 
 	return TEXT("");

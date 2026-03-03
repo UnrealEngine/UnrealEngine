@@ -243,7 +243,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 	{
 		check(CachedForceMaxTouchpadSensitivityMode != EForceMaxTouchpadSensitivityMode::NotCached);
 
-		UE_LOG(LogWindowsTouchpad, VeryVerbose, TEXT("GetForceMaxTouchpadSensitivityMode %i"), CachedForceMaxTouchpadSensitivityMode);
+		UE_LOG(LogWindowsTouchpad, VeryVerbose, TEXT("GetForceMaxTouchpadSensitivityMode %i"), int32{EnumToUnderlyingType(CachedForceMaxTouchpadSensitivityMode)});
 		return CachedForceMaxTouchpadSensitivityMode;
 	}
 

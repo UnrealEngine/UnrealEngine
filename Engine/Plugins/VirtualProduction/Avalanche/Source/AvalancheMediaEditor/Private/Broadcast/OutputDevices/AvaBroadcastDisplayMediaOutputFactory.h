@@ -9,7 +9,7 @@ class FFeedbackContext;
 class FName;
 class UClass;
 class UObject;
-enum EObjectFlags;
+enum EObjectFlags : uint32;
 
 /**
  * Implements a factory for UAvaBroadcastDisplayMediaOutput objects.

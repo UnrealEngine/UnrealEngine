@@ -475,7 +475,7 @@ namespace LowLevelTasks
 	template<typename TRunnable>
 	inline void FTask::Init(const TCHAR* InDebugName, ETaskPriority InPriority, TRunnable&& InRunnable, ETaskFlags Flags)
 	{
-		checkf(IsCompleted(), TEXT("State: %d"), PackedData.load(std::memory_order_relaxed).GetState());
+		checkf(IsCompleted(), TEXT("State: %d"), int32{EnumToUnderlyingType(PackedData.load(std::memory_order_relaxed).GetState())});
 		checkSlow(!Runnable.IsSet());
 		
 		//if the Runnable returns an FTask* than enable symetric switching
@@ -514,7 +514,7 @@ namespace LowLevelTasks
 
 	inline FTask::~FTask()
 	{
-		checkf(IsCompleted(), TEXT("State: %d"), PackedData.load(std::memory_order_relaxed).GetState());
+		checkf(IsCompleted(), TEXT("State: %d"), int32{EnumToUnderlyingType(PackedData.load(std::memory_order_relaxed).GetState())});
 	}
 
 	inline bool FTask::TryPrepareLaunch()

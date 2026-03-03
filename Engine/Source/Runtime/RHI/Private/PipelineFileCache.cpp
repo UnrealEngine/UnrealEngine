@@ -572,7 +572,7 @@ FString FPipelineCacheFileFormatPSO::GraphicsDescriptor::StateToString() const
 	Result += FString::Printf(TEXT("%d,%d,%lld,")
 		, MSAASamples
 		, uint32(DepthStencilFormat)
-		, DepthStencilFlags
+		, uint64{EnumToUnderlyingType(DepthStencilFlags)}
 	);
 	Result += FString::Printf(TEXT("%d,%d,%d,%d,%d,")
 		, uint32(DepthLoad)
@@ -589,7 +589,7 @@ FString FPipelineCacheFileFormatPSO::GraphicsDescriptor::StateToString() const
 	{
 		Result += FString::Printf(TEXT("%d,%lld,%d,%d,")
 			, uint32(RenderTargetFormats[Index])
-			, RenderTargetFlags[Index]
+			, uint64{EnumToUnderlyingType(RenderTargetFlags[Index])}
 			, 0/*Load*/
 			, 0/*Store*/
 		);
@@ -4404,7 +4404,7 @@ FString FPipelineCacheFileFormatPSO::FPipelineFileCacheRayTracingDesc::ToString(
 		, DeprecatedMaxPayloadSizeInBytes
 		, uint32(Frequency)
 		, ShaderBindingLayout.GetHash()
-		, ShaderBindingLayout.GetFlags()
+		, uint32{EnumToUnderlyingType(ShaderBindingLayout.GetFlags())}
 		, ShaderBindingLayout.GetNumUniformBufferEntries()
 	);
 

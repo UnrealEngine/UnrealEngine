@@ -1624,7 +1624,7 @@ void StoreObjectToDatabase(UObject* Object, FRemoteObjectId ObjectId)
 
 		// This ensure should never fire.  We shouldn't be able to store a non-locally-owned Object into the Database (that is the job of the Owning Server).  A scenario where I've seen this:
 		// We borrowed an Object that was Marked As Garbage and didn't return it to the Owning Server before a GC.
-		ensureMsgf(false, TEXT("%hs was about to store non-locally-owned Object %s (residence: %d) to Server %s's Database; making it remote instead"), __func__, *GetNameSafe(Object), Residence, *LocalServerId.ToString());
+		ensureMsgf(false, TEXT("%hs was about to store non-locally-owned Object %s (residence: %d) to Server %s's Database; making it remote instead"), __func__, *GetNameSafe(Object), int32{EnumToUnderlyingType(Residence)}, *LocalServerId.ToString());
 		SetResidence(Object, EResidence::Remote, OwnerServerId);
 		return;
 	}

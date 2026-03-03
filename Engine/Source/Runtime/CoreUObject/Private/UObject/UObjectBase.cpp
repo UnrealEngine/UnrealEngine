@@ -1244,14 +1244,14 @@ static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames)
 		ForEachObjectWithPackage(Package, [&Package, &ObjectsToRemoveStillLive](UObject* InObject) -> bool
 		{
 			UE_LOG(LogUObjectBase, Warning, TEXT("CheckLiveObjectsInModules: object %s in %s should have been removed (0x%0lX 0x%0lX)"),
-				*InObject->GetName(), *Package->GetName(), InObject->GetFlags(), InObject->GetInternalFlags());
+				*InObject->GetName(), *Package->GetName(), uint32{EnumToUnderlyingType(InObject->GetFlags())}, uint32{EnumToUnderlyingType(InObject->GetInternalFlags())});
 
 			if (InObject->IsA<UClass>())
 			{
 				ForEachObjectOfClass(Cast<UClass>(InObject), [InObject, &Package, &ObjectsToRemoveStillLive](UObject* InClassObject) -> bool
 				{
 					UE_LOG(LogUObjectBase, Warning, TEXT("CheckLiveObjectsInModules: instance %s in %s should have been removed (0x%0lX 0x%0lX)"),
-						*InClassObject->GetName(), *Package->GetName(), InClassObject->GetFlags(), InClassObject->GetInternalFlags());
+						*InClassObject->GetName(), *Package->GetName(), uint32{EnumToUnderlyingType(InClassObject->GetFlags())}, uint32{EnumToUnderlyingType(InClassObject->GetInternalFlags())});
 					ObjectsToRemoveStillLive.Add(InClassObject);
 
 					return true;

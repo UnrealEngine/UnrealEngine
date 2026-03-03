@@ -120,7 +120,7 @@ namespace Private {
 			return {};
 		}
 
-		UE_LOG(LogJsonConversion, Error, TEXT("UE::Json::Private::ConvertToRapidJsonValueInternal Unable to convert unknown default Json type %d"), SrcValue.Type);
+		UE_LOG(LogJsonConversion, Error, TEXT("UE::Json::Private::ConvertToRapidJsonValueInternal Unable to convert unknown default Json type %d"), int32{EnumToUnderlyingType(SrcValue.Type)});
 		return {};
 	}
 }

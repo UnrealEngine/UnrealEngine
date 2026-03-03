@@ -158,7 +158,7 @@ void FIOManagerBSDSocketSelectImpl::PollInternal(FTimespan WaitTime)
 				continue;
 			}
 
-			UE_LOG(LogEventLoop, VeryVerbose, TEXT("[FIOManagerBSDSocketSelectImpl::PollInternal] Request added: Socket: %p, Handle: %s, Flags: 0x%08X"), reinterpret_cast<void*>(NewRequest->Socket), *AddedHandle.ToString(), NewRequest->Flags);
+			UE_LOG(LogEventLoop, VeryVerbose, TEXT("[FIOManagerBSDSocketSelectImpl::PollInternal] Request added: Socket: %p, Handle: %s, Flags: 0x%08X"), reinterpret_cast<void*>(NewRequest->Socket), *AddedHandle.ToString(), uint32{EnumToUnderlyingType(NewRequest->Flags)});
 
 			SocketInternalHandleIndex.Add(AddedHandle, NewRequest->Socket);
 			SocketIndex.Add(NewRequest->Socket, AddedHandle);
@@ -208,7 +208,7 @@ void FIOManagerBSDSocketSelectImpl::PollInternal(FTimespan WaitTime)
 			if (SignaledFlags != EIOFlags::None)
 			{
 				// Signal event status.
-				UE_LOG(LogEventLoop, VeryVerbose, TEXT("[FIOManagerBSDSocketSelectImpl::PollInternal] Request signaled: Socket: %p, Handle: %s, Flags: 0x%08X"), reinterpret_cast<void*>(IORequest.Socket), *IORequestEntry.Key.ToString(), SignaledFlags);
+				UE_LOG(LogEventLoop, VeryVerbose, TEXT("[FIOManagerBSDSocketSelectImpl::PollInternal] Request signaled: Socket: %p, Handle: %s, Flags: 0x%08X"), reinterpret_cast<void*>(IORequest.Socket), *IORequestEntry.Key.ToString(), uint32{EnumToUnderlyingType(SignaledFlags)});
 				IORequest.Callback(IORequest.Socket, ESocketIoRequestStatus::Ok, SignaledFlags);
 			}
 		}
