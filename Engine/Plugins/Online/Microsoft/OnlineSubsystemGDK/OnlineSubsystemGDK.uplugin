@@ -11,6 +11,7 @@
 	"EnabledByDefault" : false,
 	"RequiresBuildPlatform": false,
 	"HasExplicitPlatforms": true,	
+	"ExplicitlyLoaded":  true,
 	"SupportedTargetPlatforms": ["Win64"],
 
 	"Modules": [

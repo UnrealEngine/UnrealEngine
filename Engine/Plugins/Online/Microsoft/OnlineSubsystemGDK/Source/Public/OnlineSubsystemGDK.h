@@ -376,6 +376,9 @@ private:
 	/** Stored delegate handle to remove the task later */
 	FDelegateHandle AppInitComplete;
 	FDelegateHandle UserLoginChanged;
+#ifdef UE_PLAYFAB_MATCHMAKING
+	FDelegateHandle OnOnlineSubsystemCreated;
+#endif
 
 	TOptional<XTaskQueueRegistrationToken> NetworkConnectivityHandle;
 	bool bShouldRestoreConnectivity = false;

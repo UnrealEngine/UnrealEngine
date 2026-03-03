@@ -25,6 +25,7 @@
 #include "OnlineSessionGDK.h"
 #include "OnlineSessionInterfaceMpsdGDK.h"
 #include "OnlinePresenceInterfaceGDK.h"
+#include "OnlineDelegates.h"
 #if WITH_ENGINE
 #include "OnlineSubsystemUtils.h"
 #include "OnlineVoiceInterfaceGDK.h"
@@ -424,6 +425,17 @@ bool FOnlineSubsystemGDK::Init()
 
 #if WITH_EDITOR
 		bIsInitialized = true;
+#endif
+
+#ifdef UE_PLAYFAB_MATCHMAKING
+		// once we have been registered, it is safe to load our dependent modules
+		OnOnlineSubsystemCreated = FOnlineSubsystemDelegates::OnOnlineSubsystemCreated.AddLambda([this](IOnlineSubsystem* NewSubsystem)
+		{
+			if (NewSubsystem == this)
+			{
+				FModuleManager::Get().LoadModule(TEXT("PlayFabParty"));
+			}
+		});
 #endif
 	}
 	else
@@ -851,6 +863,10 @@ bool FOnlineSubsystemGDK::Shutdown()
 
 		XblTaskQueue->CancelPendingTasksAndDestroyQueue();
 	}
+
+#ifdef UE_PLAYFAB_MATCHMAKING
+	FOnlineSubsystemDelegates::OnOnlineSubsystemCreated.Remove(OnOnlineSubsystemCreated);
+#endif
 
 	return true;
 }
