@@ -2,11 +2,14 @@
 
 #pragma once
 
-#if !defined(NO_UE_INCLUDES)
-#include <Trace/Trace.h>
-#include <Containers/StringView.h>
-#include <ProfilingDebugging/CpuProfilerTrace.h>
-#include <Templates/UnrealTemplate.h>
+#if __has_include(<Containers/StringView.h>)
+#	include <Trace/Trace.h>
+#	include <Containers/StringView.h>
+#	include <ProfilingDebugging/CpuProfilerTrace.h>
+#	include <Templates/UnrealTemplate.h>
+#else
+#	define UE_LANETRACE_ENABLED		2
+#	define IOSTOREHTTPCLIENT_API
 #endif
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -20,6 +23,12 @@
 #else
 #	define LANETRACE_OFF_IMPL(...)	{ return __VA_ARGS__ ; }
 #	define UE_API					inline
+#endif
+
+
+////////////////////////////////////////////////////////////////////////////////
+#if UE_LANETRACE_ENABLED == 2
+namespace trace {
 #endif
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -126,3 +135,12 @@ public:
 };
 
 #endif // UE_LANETRACE_ENABLED
+
+////////////////////////////////////////////////////////////////////////////////
+#if UE_LANETRACE_ENABLED == 2
+} // namespace trace
+#endif
+
+#if defined(TRACE_IMPLEMENT) && TRACE_IMPLEMENT
+#	include "lane_trace.inl"
+#endif
