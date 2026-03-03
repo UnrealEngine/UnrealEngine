@@ -66,6 +66,9 @@ public:
 	/** Swap Module (Project) */
 	TSharedPtr< FUICommandInfo > SwapModuleAcrossProject;
 
+	/** Toggles if the solve mode is reset to Forward Solve after compiling */
+	TSharedPtr< FUICommandInfo > ToggleCompileResetsSolveMode;
+
 	/**
 	 * Initialize commands
 	 */

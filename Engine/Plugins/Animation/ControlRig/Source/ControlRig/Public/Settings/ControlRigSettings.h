@@ -207,6 +207,10 @@ public:
 	UPROPERTY(config)
 	TArray<FName> ModularRigHierarchyHiddenColums = { "ModuleClass" };
 
+	/** When true the solve mode is reset to Forward Solve after compiling */
+	UPROPERTY(config)
+	bool bCompileResetsSolveMode = true;
+	
 private:
 	/**
 	 * Visibility flags for different types of connectors in the rig hierarchy.

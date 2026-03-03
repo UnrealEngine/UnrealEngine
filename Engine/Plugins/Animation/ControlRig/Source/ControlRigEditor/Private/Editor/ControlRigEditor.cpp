@@ -1748,7 +1748,12 @@ void FControlRigBaseEditor::CompileBaseImpl()
 		FControlRigBaseEditor& Editor;
 		const TArray<FName> RestoreEventQueue;
 	};
-	const FScopedRestoreEventQueue ScopedRestoreEventQueue(*this);
+	
+	TUniquePtr<const FScopedRestoreEventQueue> ScopedRestoreEventQueue;
+	if (!UControlRigEditorSettings::Get()->bCompileResetsSolveMode)
+	{
+		ScopedRestoreEventQueue = MakeUnique<FScopedRestoreEventQueue>(*this);
+	}
 
 	{
 		DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
@@ -3030,6 +3035,19 @@ bool FControlRigBaseEditor::IsSchematicViewportActive() const
 	return false;
 }
 
+void FControlRigBaseEditor::HandleToggleCompileResetsSolveMode()
+{
+	UControlRigEditorSettings* EditorSettings = GetMutableDefault<UControlRigEditorSettings>();
+	EditorSettings->bCompileResetsSolveMode = !EditorSettings->bCompileResetsSolveMode;
+
+	EditorSettings->SaveConfig();
+}
+
+bool FControlRigBaseEditor::IsToggleCompileResetsSolveModeActive() const
+{
+	return UControlRigEditorSettings::Get()->bCompileResetsSolveMode;
+}
+
 EVisibility FControlRigBaseEditor::GetSchematicOverlayVisibility() const
 {
 	if(!UControlRigEditorSettings::Get()->bShowSchematicViewInModularRig)
@@ -3638,6 +3656,10 @@ void FControlRigBaseEditor::GenerateEventQueueMenuContentImpl(FMenuBuilder& Menu
     MenuBuilder.BeginSection(TEXT("Validation"));
     MenuBuilder.AddMenuEntry(FControlRigEditorCommands::Get().BackwardsAndForwardsSolveEvent, TEXT("BackwardsAndForwards"), TAttribute<FText>(), TAttribute<FText>(), GetEventQueueIconImpl(BackwardsAndForwardsSolveEventQueue));
     MenuBuilder.EndSection();
+
+	MenuBuilder.BeginSection(TEXT("Settings"), LOCTEXT("EventQueueSettings", "Settings"));
+	MenuBuilder.AddMenuEntry(FControlRigEditorCommands::Get().ToggleCompileResetsSolveMode, TEXT("BackwardsAndForwards"), TAttribute<FText>(), TAttribute<FText>(), GetEventQueueIconImpl(BackwardsAndForwardsSolveEventQueue));
+	MenuBuilder.EndSection();
 
     if (const FControlRigAssetInterfacePtr RigBlueprint = GetRigVMAssetInterface()->GetObject())
     {
@@ -4420,6 +4442,12 @@ void FControlRigBaseEditor::BindCommandsImpl()
 		FControlRigEditorCommands::Get().SwapModuleAcrossProject,
 		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::SwapModuleAcrossProject),
 		FCanExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::IsRigModule));
+		
+	GetToolkitCommands()->MapAction(
+		FControlRigEditorCommands::Get().ToggleCompileResetsSolveMode,
+		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::HandleToggleCompileResetsSolveMode),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(SharedEditor, &FControlRigBaseEditor::IsToggleCompileResetsSolveModeActive));
 }
 
 void FControlRigBaseEditor::UnbindCommandsImpl()
@@ -4438,6 +4466,7 @@ void FControlRigBaseEditor::UnbindCommandsImpl()
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleSchematicViewportVisibility);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().SwapModuleWithinAsset);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().SwapModuleAcrossProject);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleCompileResetsSolveMode);
 }
 
 FMenuBuilder FControlRigBaseEditor::GenerateBulkEditMenuImpl()

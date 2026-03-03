@@ -393,6 +393,8 @@ protected:
 	void HandleToggleToolbarDrawAxesOnSelection();
 	void HandleToggleSchematicViewport();
 	bool IsSchematicViewportActive() const;
+	void HandleToggleCompileResetsSolveMode();
+	bool IsToggleCompileResetsSolveModeActive() const;
 	EVisibility GetSchematicOverlayVisibility() const;
 
 	bool IsRunningForwardSolve() const;
