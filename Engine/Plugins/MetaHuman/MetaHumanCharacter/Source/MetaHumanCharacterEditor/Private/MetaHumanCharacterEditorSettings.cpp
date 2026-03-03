@@ -183,4 +183,9 @@ const bool UMetaHumanCharacterEditorSettings::ShouldUseVirtualTextures() const
 	return bAllEnabledPlatformsSupportVTs && bUseVirtualTextures;
 }
 
+bool UMetaHumanCharacterEditorSettings::CustomLightPresetAssetsFilter(const FAssetData& AssetData)
+{
+	return AssetData.PackagePath.ToString().StartsWith(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments"));
+}
+
 #undef LOCTEXT_NAMESPACE

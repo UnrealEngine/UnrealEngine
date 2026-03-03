@@ -11,11 +11,18 @@ class SMetaHumanCharacterEditorTextComboBox : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, int32)
+	DECLARE_DELEGATE_OneParam(FOnSelectionChangedItem, FString)
 
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorTextComboBox) {}
 
+		/** Placeholder text when no option is selected. */
+		SLATE_ATTRIBUTE(FText, PlaceholderText)
+
 		/** Called when the selection of the Combo Box has changed. */
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
+
+		/** Called when the selection of the Combo Box has changed. */
+		SLATE_EVENT(FOnSelectionChangedItem, OnSelectionChangedItem)
 
 	SLATE_END_ARGS()
 
@@ -23,6 +30,10 @@ public:
 	void Construct(const typename SMetaHumanCharacterEditorTextComboBox::FArguments& InArgs, const TArray<TSharedPtr<FString>>& InComboBoxOptions, const TSharedPtr<FString>& InInitiallySelectedItem);
 
 	void SetSelectedItem(const int8 InIdx);
+
+	void SetOptions(const TArray<TSharedPtr<FString>>& InComboBoxOptions);
+
+	void ClearSelection() const;
 
 private:
 	
@@ -39,9 +50,15 @@ private:
 	/** The delegate to execute when the selection of the Combo Box has changed. */
 	FOnSelectionChanged OnSelectionChanged;
 
+	/** The delegate to execute when the selection of the Combo Box has changed. */
+	FOnSelectionChangedItem OnSelectionChangedItem;
+
 	/** The array of Combo Box options. */
 	TArray<TSharedPtr<FString>> ComboBoxOptions;
 
 	/** Reference to the Combo Box widget. */
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> ComboBox;
+
+	/** Placeholder text when no option is selected. */
+	TAttribute<FText> PlaceholderText;
 };

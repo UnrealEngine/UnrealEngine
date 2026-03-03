@@ -29,7 +29,7 @@ enum class EMetaHumanCharacterMigrationAction : uint8
 /**
  * Settings for the Modeling Tools Editor Mode plug-in.
  */
-UCLASS(config = EditorPerProjectUserSettings)
+UCLASS(BlueprintType, config = EditorPerProjectUserSettings)
 class METAHUMANCHARACTEREDITOR_API UMetaHumanCharacterEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
@@ -64,6 +64,9 @@ public:
 	FSimpleDelegate& GetOnPresetsDirectoriesChanged() { return OnPresetsDirectoriesChanged; }
 
 private:
+	UFUNCTION()
+	bool CustomLightPresetAssetsFilter(const FAssetData& AssetData);
+
 	/** The delegate executed when the presets directory paths have been changed */
 	FSimpleDelegate OnPresetsDirectoriesChanged;
 
@@ -122,6 +125,9 @@ public:
 	// Boost factor to apply when streaming textures in the MetaHumanCharacter asset editor. A higher boost value will stream higher resolution textures in the viewport
 	UPROPERTY(Config, EditAnywhere, Category = "Viewport", meta = (ClampMin = "1", ClampMax = "5"))
 	int32 TextureStreamingBoost = 5;
+
+	UPROPERTY(Config, BlueprintReadWrite, EditAnywhere, Category = "Viewport", meta = (GetAssetFilter="CustomLightPresetAssetsFilter"))
+	TMap<FString, TSoftObjectPtr<UWorld>> CustomLightPresets;
 
 	UPROPERTY(Config)
 	int32 CameraSpeed_DEPRECATED = 2;

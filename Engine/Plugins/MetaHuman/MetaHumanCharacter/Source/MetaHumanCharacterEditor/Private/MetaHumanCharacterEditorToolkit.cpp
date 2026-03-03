@@ -853,80 +853,51 @@ void FMetaHumanCharacterEditorToolkit::OnEnvironmentChanged()
 {
 	check(PreviewScene->GetWorld());
 	FMetaHumanCharacterViewportSettings CharacterViewportSettings = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit()->ViewportSettings;
-	FString NewStudioEnvironmentName = StaticEnum<EMetaHumanCharacterEnvironment>()->GetAuthoredNameStringByValue(static_cast<uint8>(CharacterViewportSettings.CharacterEnvironment));
-
-	if (CharacterViewportSettings.bUseCustomEnvironment && CharacterViewportSettings.CustomEnvironment.IsValid())
+	
+	FString NewStudioEnvironmentName;
+	if (CharacterViewportSettings.CharacterEnvironment == EMetaHumanCharacterEnvironment::Custom && !CharacterViewportSettings.CustomLightingEnvironment.IsNull())
 	{
-		bool bLoaded = false;
-		const FString OptionalOverrideName;
-		const bool bLoadAsTempPackage = true;
-		TSubclassOf<ULevelStreamingDynamic> OptionalStreamingClass;
-
-		bool bLevelAlreadyLoaded = false;
-
-		// Check if the level is already loaded in memory
-		for (ULevelStreaming* LevelStreaming : PreviewScene->GetWorld()->GetStreamingLevels())
-		{
-			const FSoftObjectPath StreamingLevelPath = LevelStreaming->GetWorldAsset().ToSoftObjectPath();
-			// Unload all levels including post process ones
-			LevelStreaming->SetShouldBeVisibleInEditor(false);
-
-			if (StreamingLevelPath.GetAssetName() == CharacterViewportSettings.CustomEnvironment.GetAssetName())
-			{
-				LevelStreaming->SetShouldBeVisibleInEditor(true);
-				bLevelAlreadyLoaded = true;
-			}
-		}
-
-		if (!bLevelAlreadyLoaded)
-		{
-			ULevelStreamingDynamic* StreamingLevel = ULevelStreamingDynamic::LoadLevelInstanceBySoftObjectPtr(PreviewScene->GetWorld(),
-				TSoftObjectPtr<UWorld>(CharacterViewportSettings.CustomEnvironment),
-				FTransform::Identity,
-				bLoaded,
-				OptionalOverrideName,
-				OptionalStreamingClass,
-				bLoadAsTempPackage);
-			check(bLoaded);
-			check(StreamingLevel);
-
-			if (StreamingLevel)
-			{
-				StreamingLevel->SetShouldBeVisibleInEditor(true);
-			}
-			else
-			{
-				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to add custom lighting scenario.");
-			}
-		}
-
-		PreviewScene->GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Full);
+		NewStudioEnvironmentName = CharacterViewportSettings.CustomLightingEnvironment.GetAssetName();
 	}
 	else
 	{
-		PostProcessLevels[0]->SetShouldBeVisibleInEditor(true);
-		PostProcessLevels[1]->SetShouldBeVisibleInEditor(CharacterViewportSettings.bTonemapperEnabled);
+		NewStudioEnvironmentName = StaticEnum<EMetaHumanCharacterEnvironment>()->GetAuthoredNameStringByValue(static_cast<uint8>(CharacterViewportSettings.CharacterEnvironment));
+	}
 
+	PostProcessLevels[0]->SetShouldBeVisibleInEditor(true);
+	PostProcessLevels[1]->SetShouldBeVisibleInEditor(CharacterViewportSettings.bTonemapperEnabled);
 
-		for (ULevelStreaming* LevelStreaming : PreviewScene->GetWorld()->GetStreamingLevels())
+	bool bLevelAlreadyLoaded = false;
+
+	for (ULevelStreaming* LevelStreaming : PreviewScene->GetWorld()->GetStreamingLevels())
+	{
+		// Skip post process levels
+		if (PostProcessLevels.Contains(LevelStreaming))
 		{
-			// Skip post process levels
-			if (PostProcessLevels.Contains(LevelStreaming))
-			{
-				continue;
-			}
+			continue;
+		}
 
-			const FSoftObjectPath StreamingLevelPath = LevelStreaming->GetWorldAsset().ToSoftObjectPath();
-			FString LightingScenarioName = StreamingLevelPath.GetAssetName();
+		const FSoftObjectPath StreamingLevelPath = LevelStreaming->GetWorldAsset().ToSoftObjectPath();
+		FString LightingScenarioName = StreamingLevelPath.GetAssetName();
 
-			if (NewStudioEnvironmentName == LightingScenarioName)
-			{
-				LevelStreaming->SetShouldBeVisibleInEditor(true);
-			}
-			else
-			{
-				LevelStreaming->SetShouldBeVisibleInEditor(false);
-			}
+		if (NewStudioEnvironmentName == LightingScenarioName)
+		{
+			LevelStreaming->SetShouldBeVisibleInEditor(true);
+			bLevelAlreadyLoaded = true;
+		}
+		else
+		{
+			LevelStreaming->SetShouldBeVisibleInEditor(false);
+		}
+	}
+
+	if (!bLevelAlreadyLoaded && CharacterViewportSettings.CharacterEnvironment == EMetaHumanCharacterEnvironment::Custom && !CharacterViewportSettings.CustomLightingEnvironment.IsNull())
+	{
+		ULevelStreaming* LoadedLightingScenario = LoadLevelInWorld(CharacterViewportSettings.CustomLightingEnvironment.ToSoftObjectPath());
+		if (IsValid(LoadedLightingScenario))
+		{
+			LoadedLightingScenario->GetLoadedLevel()->SetLightingScenario(true);
+			LoadedLightingScenario->SetShouldBeVisibleInEditor(true);
 		}
 	}
 

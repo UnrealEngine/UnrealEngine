@@ -20,6 +20,7 @@ enum class EMetaHumanCharacterEnvironment : uint8
 	Portrait,
 	RedLantern,
 	TextureBooth,
+	Custom,
 
 	Count UMETA(Hidden)
 };
@@ -98,6 +99,9 @@ public:
 	EMetaHumanCharacterEnvironment CharacterEnvironment = EMetaHumanCharacterEnvironment::Studio;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
+	TSoftObjectPtr<UWorld> CustomLightingEnvironment;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	FLinearColor BackgroundColor = FLinearColor::White;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport", meta = (UIMin = "-270", UIMax = "270", ClampMin = "-270", ClampMax = "270"))
@@ -105,12 +109,6 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	bool bTonemapperEnabled = true;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
-	bool bUseCustomEnvironment = false;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Viewport", meta=(AllowedClasses="/Script/Engine.Level"))
-    FSoftObjectPath CustomEnvironment;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	EMetaHumanCharacterLOD LevelOfDetail = EMetaHumanCharacterLOD::LOD0;

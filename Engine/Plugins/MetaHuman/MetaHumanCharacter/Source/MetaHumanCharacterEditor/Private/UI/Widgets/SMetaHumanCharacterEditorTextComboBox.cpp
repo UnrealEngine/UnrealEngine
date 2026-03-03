@@ -2,13 +2,14 @@
 
 #include "SMetaHumanCharacterEditorTextComboBox.h"
 
-void SMetaHumanCharacterEditorTextComboBox::Construct(const typename SMetaHumanCharacterEditorTextComboBox::FArguments& InArgs, const TArray<TSharedPtr<FString>>& InComboBoxOptions, const TSharedPtr<FString>& InInitiallySelectedItem)
+void SMetaHumanCharacterEditorTextComboBox::Construct(const SMetaHumanCharacterEditorTextComboBox::FArguments& InArgs, const TArray<TSharedPtr<FString>>& InComboBoxOptions, const TSharedPtr<FString>& InInitiallySelectedItem)
 {
 	OnSelectionChanged = InArgs._OnSelectionChanged;
+	OnSelectionChangedItem = InArgs._OnSelectionChangedItem;
+	PlaceholderText = InArgs._PlaceholderText;
 	ComboBoxOptions = InComboBoxOptions;
 
-	check(OnSelectionChanged.IsBound());
-	check(!ComboBoxOptions.IsEmpty());
+	check(OnSelectionChanged.IsBound() || OnSelectionChangedItem.IsBound());
 
 	ChildSlot
 		[
@@ -35,7 +36,25 @@ void SMetaHumanCharacterEditorTextComboBox::SetSelectedItem(const int8 InIdx)
 		{
 			ComboBox->SetSelectedItem(ComboBoxOptions[InIdx]);
 			OnSelectionChanged.ExecuteIfBound(InIdx);
+			OnSelectionChangedItem.ExecuteIfBound(*ComboBoxOptions[InIdx]);
 		}
+	}
+}
+
+void SMetaHumanCharacterEditorTextComboBox::SetOptions(const TArray<TSharedPtr<FString>>& InComboBoxOptions)
+{
+	ComboBoxOptions = InComboBoxOptions;
+	if (ComboBox.IsValid())
+	{
+		ComboBox->RefreshOptions();
+	}
+}
+
+void SMetaHumanCharacterEditorTextComboBox::ClearSelection() const
+{
+	if (ComboBox.IsValid())
+	{
+		ComboBox->ClearSelection();
 	}
 }
 
@@ -62,16 +81,17 @@ void SMetaHumanCharacterEditorTextComboBox::OnComboBoxSelectionChanged(TSharedPt
 			}
 		}
 		OnSelectionChanged.ExecuteIfBound(SelectedIdx);
+		OnSelectionChangedItem.ExecuteIfBound(*InItem);
 	}
 }
 
 FText SMetaHumanCharacterEditorTextComboBox::GetSelectedItemAsText() const
 {
 	const TSharedPtr<FString> SelectedItem = ComboBox.IsValid() ? ComboBox->GetSelectedItem() : nullptr;
-	if (SelectedItem.IsValid())
+	if (SelectedItem.IsValid() && !SelectedItem->IsEmpty())
 	{
 		return FText::FromString(*SelectedItem.Get());
 	}
 
-	return FText::GetEmpty();
+	return PlaceholderText.Get(FText::GetEmpty());
 }

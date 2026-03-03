@@ -3,6 +3,7 @@
 #pragma once 
 
 #include "MetaHumanCharacterEditorStyle.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Widgets/Views/STileView.h"
 
 struct FSlateBrush;
@@ -22,7 +23,11 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, uint8)
 
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorTileView<TEnum>) 
+		: _IsFocusable(true)
 		{}
+
+		/** True when the list view supports keyboard focus */
+		SLATE_ATTRIBUTE(bool, IsFocusable)
 
 		/** The initially selected item of the Tile View. */
 		SLATE_ATTRIBUTE(TEnum, InitiallySelectedItem)
@@ -79,6 +84,7 @@ public:
 				.OnGenerateTile(this, &SMetaHumanCharacterEditorTileView::OnGenerateTile)
 				.OnSelectionChanged(this, &SMetaHumanCharacterEditorTileView::OnTileSelectionChanged)
 				.IsEnabled(InArgs._IsEnabled)
+				.IsFocusable(InArgs._IsFocusable)
 			];
 
 		// Set the initial selection based on the current value of the property
@@ -123,6 +129,14 @@ public:
 	const TArray<TSharedPtr<TEnum>>& GetTileViewItems() const
 	{
 		return TileViewItems;
+	}
+
+	void ClearSelection()
+	{
+		if (TileView.IsValid())
+		{
+			TileView->ClearSelection();
+		}
 	}
 
 private:
