@@ -26,6 +26,7 @@ public:
 	virtual FUtf8StringView GetContentAsUtf8StringView() const override;
 	virtual FString GetHeader(const FString& HeaderName) const override;
 	virtual const TArray<uint8>& GetContent() const override;
+	virtual TArray<uint8> TakeContent() override;
 	virtual FString GetContentAsString() const override;
 
 protected:

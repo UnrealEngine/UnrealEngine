@@ -58,6 +58,25 @@ public:
 	using FHttpModule::HttpActivityTimeout;
 };
 
+namespace HttpTestUtils
+{
+	// checker.
+	static void CheckContent(int DataLength, int RepeatAt, const TArray<uint8>& Content)
+	{
+		CHECK(Content.Num() == DataLength);
+
+		bool bAllMatch = true;
+
+		// Make sure the data got read is in good state
+		for (int32 i = 0; i < Content.Num(); ++i)
+		{
+			bAllMatch &= (Content[i] == '0' + (i % RepeatAt));
+		}
+
+		CHECK(bAllMatch);
+	};
+};
+
 class FHttpTestLogLevelInitializer
 {
 public:
@@ -679,19 +698,14 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process request with gzip s
 		CHECK(bSucceeded);
 		REQUIRE(HttpResponse != nullptr);
 		CHECK(HttpResponse->GetResponseCode() == 200);
+		
+		// Using get response.
+		HttpTestUtils::CheckContent(DataLength, RepeatAt, HttpResponse->GetContent());
 
-		const TArray<uint8>& Content = HttpResponse->GetContent();
-		CHECK(Content.Num() == DataLength);
-
-		bool bAllMatch = true;
-
-		// Make sure the data got read is in good state
-		for (int32 i = 0; i < Content.Num(); ++i)
-		{
-			bAllMatch &= (Content[i] == '0' + (i % RepeatAt));
-		}
-
-		CHECK(bAllMatch);
+		// The most we can test is that it return the same thing, since
+		// implementations may not be able to actually do the move semantics. 
+		TArray<uint8> TakenContent = HttpResponse->TakeContent();
+		HttpTestUtils::CheckContent(DataLength, RepeatAt, TakenContent);
 	});
 	HttpRequest->ProcessRequest();
 }
@@ -840,18 +854,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Get large response content with
 		REQUIRE(HttpResponse != nullptr);
 		CHECK(HttpResponse->GetResponseCode() == 200);
 
-		const TArray<uint8>& Content = HttpResponse->GetContent();
-		CHECK(Content.Num() == DataLength);
-
-		bool bAllMatch = true;
-
-		// Make sure the data got read is in good state
-		for (int32 i = 0; i < Content.Num(); ++i)
-		{
-			bAllMatch &= (Content[i] == '0' + (i % RepeatAt));
-		}
-
-		CHECK(bAllMatch);
+		HttpTestUtils::CheckContent(DataLength, RepeatAt, HttpResponse->GetContent());
+		TArray<uint8> TakenContent = HttpResponse->TakeContent();
+		HttpTestUtils::CheckContent(DataLength, RepeatAt, TakenContent);
 	});
 	HttpRequest->ProcessRequest();
 }

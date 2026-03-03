@@ -100,6 +100,15 @@ const TArray<uint8>& FHttpResponseCommon::GetContent() const
 	return Payload;
 }
 
+TArray<uint8> FHttpResponseCommon::TakeContent()
+{
+	if (!bIsReady)
+	{
+		UE_LOG(LogHttp, Warning, TEXT("Payload is incomplete. Response still processing for %s"), *GetURL());
+	}
+	return MoveTemp(Payload);
+}
+
 FString FHttpResponseCommon::GetContentAsString() const
 {
 	// Content is NOT null-terminated; we need to specify lengths here

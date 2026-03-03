@@ -110,7 +110,13 @@ namespace EHttpResponseCodes
 class IHttpResponse : public IHttpBase
 {
 public:
-
+	/**
+	* Return the content with a MoveTemp if possible.
+	*
+	* @return - The content array
+	*/
+	virtual TArray<uint8> TakeContent() = 0;
+	
 	/**
 	 * Gets the response code returned by the requested server.
 	 * See EHttpResponseCodes for known response codes
