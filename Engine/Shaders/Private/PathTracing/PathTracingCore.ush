@@ -2,7 +2,6 @@
 
 #pragma once
 
-#define RANDSEQ_VERSION 1
 #define RANDSEQ_SFC_TEXTURE 1
 
 #define USE_PATH_TRACING_LIGHT_GRID	1
@@ -1642,9 +1641,10 @@ FPathState CreatePathState(int2 PixelIndex, int2 TextureIndex)
 #endif
 
 	// Initialize ray and payload
+	float4 Jitter = Output.RandSequence.Get4D();
 	float2 ViewportUV;
 	{
-		float2 AAJitter = Output.RandSequence.Get2D();
+		float2 AAJitter = Jitter.xy;
 #if 0
 		// Tent filter
 		float2 P = 2 * AAJitter - 0.99999994f;
@@ -1663,7 +1663,7 @@ FPathState CreatePathState(int2 PixelIndex, int2 TextureIndex)
 	if (CameraLensRadius.y > 0)
 	{
 	    // DOF enabled - apply simple thin-lens model
-		float2 LensSample = Output.RandSequence.Get2D();
+		float2 LensSample = Jitter.zw;
 		float3 ViewX = View.ViewToTranslatedWorld[0].xyz;
 		float3 ViewY = View.ViewToTranslatedWorld[1].xyz;
 		float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
@@ -1750,7 +1750,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 		if (LightPickingCdfSum > 0.0)
 		{
 			// at least one light is overlapping with our ray, so we have a chance to sample it
-			float3 RandSample = PathState.RandSequence.Get3D();
+			float2 RandSample = PathState.RandSequence.Get2D();
 			int LightSampleLightId = 0;
 			float LightPickPdf = 0.0;
 			SelectLight(RandSample.x * LightPickingCdfSum, NumLights, LightPickingCdf, LightSampleLightId, LightPickPdf);
