@@ -12,3 +12,13 @@ FArrayPropertyNetSerializerConfig::FArrayPropertyNetSerializerConfig()
 }
 
 FArrayPropertyNetSerializerConfig::~FArrayPropertyNetSerializerConfig() = default;
+
+FOptionalPropertyNetSerializerConfig::FOptionalPropertyNetSerializerConfig()
+: FNetSerializerConfig()
+{
+	// We have a generated descriptor, indicate that it must be destroyed
+	ConfigTraits = ENetSerializerConfigTraits::NeedDestruction;
+}
+
+FOptionalPropertyNetSerializerConfig::~FOptionalPropertyNetSerializerConfig() = default;
+

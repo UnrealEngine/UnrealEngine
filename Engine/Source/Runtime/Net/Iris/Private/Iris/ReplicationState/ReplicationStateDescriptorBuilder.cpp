@@ -260,6 +260,7 @@ private:
 		FSizeAndAlignment InternalSizeAndAlignment;					// Size and alignment of quantized member data
 		FSizeAndAlignment SerializerConfigSizeAndAlignment;			// Size and alignment for SerializerConfig
 		uint32 bUseSerializerDefaultConfig : 1;						// Whether the member can use the serializer's default config
+
 		uint32 bIsStruct : 1;
 		uint32 bIsDynamicArray : 1;
 		uint32 bHasCustomObjectReference : 1;
@@ -379,6 +380,7 @@ private:
 
 	TRefCountPtr<const FReplicationStateDescriptor> GetDescriptorForStructProperty(const FMemberProperty& MemberProperty, FReplicationStateDescriptorRegistry* DescriptorRegistry) const;
 	TRefCountPtr<const FReplicationStateDescriptor> GetDescriptorForArrayProperty(const FProperty* Property, FReplicationStateDescriptorRegistry* DescriptorRegistry) const;
+	TRefCountPtr<const FReplicationStateDescriptor> GetDescriptorForOptionalProperty(const FProperty* Property, FReplicationStateDescriptorRegistry* DescriptorRegistry) const;
 	TRefCountPtr<const FReplicationStateDescriptor> GetOrCreateDescriptorForFunction(const UFunction* Function, FReplicationStateDescriptorRegistry* DescriptorRegistry) const;
 	TRefCountPtr<const FReplicationStateDescriptor> CreateDescriptorForProperty(const FString& DescriptorName, const FProperty* Property, const FReplicationStateDescriptorBuilder::FParameters& Parameters) const;
 
@@ -562,6 +564,20 @@ TRefCountPtr<const FReplicationStateDescriptor> FPropertyReplicationStateDescrip
 	return CreateDescriptorForProperty(DescriptorName, InnerProperty, Params);
 }
 
+TRefCountPtr<const FReplicationStateDescriptor> FPropertyReplicationStateDescriptorBuilder::GetDescriptorForOptionalProperty(const FProperty* Property, FReplicationStateDescriptorRegistry* DescriptorRegistry) const
+{
+	FReplicationStateDescriptorBuilder::FParameters Params;
+	Params.DescriptorRegistry = DescriptorRegistry;
+
+	const FOptionalProperty* OptionalProperty = CastFieldChecked<FOptionalProperty>(Property);
+	const FProperty* ValueProperty = OptionalProperty->GetValueProperty();
+
+	FString DescriptorName;
+	GetPropertyPathName(OptionalProperty, DescriptorName);
+
+	return CreateDescriptorForProperty(DescriptorName, ValueProperty, Params);
+}
+
 TRefCountPtr<const FReplicationStateDescriptor> FPropertyReplicationStateDescriptorBuilder::GetOrCreateDescriptorForFunction(const UFunction* Function, FReplicationStateDescriptorRegistry* DescriptorRegistry) const
 {
 	FReplicationStateDescriptorBuilder::FParameters Params;
@@ -716,6 +732,35 @@ void FPropertyReplicationStateDescriptorBuilder::BuildMemberCache(FBuilderContex
 			CurrentCacheEntry->InternalSizeAndAlignment = { Serializer->QuantizedTypeSize, Serializer->QuantizedTypeAlignment };
 
 			CurrentCacheEntry->bIsDynamicArray = 1;
+		}
+		else if (IsOptionalPropertyNetSerializer(Serializer))
+		{
+			bSomeMembersAreProperties = true;
+
+			// Build descriptor for inner property
+			CurrentCacheEntry->Descriptor = GetDescriptorForOptionalProperty(Member.Property, DescriptorRegistry);
+
+			const FReplicationStateDescriptor* Descriptor = CurrentCacheEntry->Descriptor.GetReference();
+
+			// Propagate some traits. Doing this earlier would be quite expensive.
+			if (EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::HasObjectReference))
+			{
+				Member.Traits |= EMemberPropertyTraits::HasObjectReference;
+			}
+
+			if (EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::UseSerializerIsEqual))
+			{
+				Member.Traits |= EMemberPropertyTraits::UseSerializerIsEqual;
+			}
+
+			// We propagate this up so that a optional with a struct that is not fully replicated will also have this set
+			if (!EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::AllMembersAreReplicated))
+			{
+				bAllMembersAreReplicated = false;
+			}
+
+			CurrentCacheEntry->ExternalSizeAndAlignment = { (SIZE_T)Member.Property->GetElementSize(), (SIZE_T)Member.Property->GetMinAlignment() };
+			CurrentCacheEntry->InternalSizeAndAlignment = { Serializer->QuantizedTypeSize, Serializer->QuantizedTypeAlignment };
 		}
 		else if (Member.Property)
 		{
@@ -1473,6 +1518,13 @@ void FPropertyReplicationStateDescriptorBuilder::BuildMemberSerializerConfigs(ui
 				SerializerConfig->Property = TFieldPath<FArrayProperty>(const_cast<FArrayProperty*>(CastField<FArrayProperty>(Member.Property)));
 				SerializerConfig->StateDescriptor = MemberCacheEntry->Descriptor;
 				MemberSerializerDescriptor->SerializerConfig = SerializerConfig;
+			}
+			else if (IsOptionalPropertyNetSerializer(MemberCacheEntry->Serializer))
+			{
+				FOptionalPropertyNetSerializerConfig* SerializerConfig = new (SerializerConfigBuffer) FOptionalPropertyNetSerializerConfig();
+				SerializerConfig->StateDescriptor = MemberCacheEntry->Descriptor;
+				SerializerConfig->Property = TFieldPath<FOptionalProperty>(const_cast<FOptionalProperty*>(CastField<FOptionalProperty>(Member.Property)));
+				MemberSerializerDescriptor->SerializerConfig = SerializerConfig;				
 			}
 			else
 			{
