@@ -360,6 +360,8 @@ void FAppEntry::PreInit(IOSAppDelegate* AppDelegate, UIApplication* Application)
 
 static void MainThreadInit()
 {
+	FTaskTagScope::SetTagNone();
+	
 	// SwiftUI apps handle this differently
 #if !UE_USE_SWIFT_UI_MAIN
 	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
