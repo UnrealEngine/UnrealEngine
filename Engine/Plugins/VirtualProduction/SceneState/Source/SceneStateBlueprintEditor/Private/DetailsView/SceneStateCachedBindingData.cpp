@@ -337,20 +337,15 @@ void FSceneStateCachedBindingData::AddPropertyInfoOverride(const FProperty& InPr
 		{
 			TSharedRef<UE::PropertyBinding::FPropertyInfoOverride> PropertyInfoOverride = MakeShared<UE::PropertyBinding::FPropertyInfoOverride>();
 			PropertyInfoOverride->PinType = PinType;
-
-			FString TypeName;
-			if (UObject* SubCategoryObject = PinType.PinSubCategoryObject.Get())
-			{
-				TypeName = SubCategoryObject->GetName();
-			}
-			else
-			{
-				TypeName = PinType.PinCategory.ToString() + TEXT(" ") + PinType.PinSubCategory.ToString();
-			}
-
-			PropertyInfoOverride->TypeNameText = FText::FromString(TypeName);
+			PropertyInfoOverride->TypeNameText = UEdGraphSchema_K2::TypeToText(PinType);
 			OutPropertyInfoOverrides.Emplace(MoveTemp(PropertyInfoOverride));
 		}
+
+		TSharedRef<UE::PropertyBinding::FPropertyInfoOverride> PropertyInfoOverride = MakeShared<UE::PropertyBinding::FPropertyInfoOverride>();
+		PropertyInfoOverride->PinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+		PropertyInfoOverride->PinType.PinSubCategoryObject = StructProperty->Struct;
+		PropertyInfoOverride->TypeNameText = LOCTEXT("PromotePropertyReferenceDisplayName", "Promote as Reference");
+		OutPropertyInfoOverrides.Emplace(MoveTemp(PropertyInfoOverride));
 	}
 }
 

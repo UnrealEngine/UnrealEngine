@@ -98,13 +98,10 @@ void FBindingCompiler::Compile()
 	CompileReferences();
 }
 
-void FBindingCompiler::AddDataView(const FSceneStateBindingDataHandle& InDataHandle, FPropertyBindingDataView InDataView)
-{
-	TemplateDataViewMap.Add(InDataHandle, InDataView);
-}
-
 void FBindingCompiler::AddBindingDesc(FSceneStateBindingDesc&& InBindingDesc, FPropertyBindingDataView InDataView)
 {
+	TemplateDataViewMap.Add(InBindingDesc.DataHandle, InDataView);
+
 	// Record this binding in the valid binding map. This will be used to then remove all the invalid bindings from the collection
 	ValidBindingMap.Add(InBindingDesc.ID, InDataView);
 
@@ -205,7 +202,6 @@ void FBindingCompiler::AddTaskBindingDescs()
 			BindingDesc.Struct = TaskInstance.GetScriptStruct();
 			BindingDesc.DataHandle = FSceneStateBindingDataHandle(ESceneStateDataType::Task, TaskIndex);
 
-			AddDataView(BindingDesc.DataHandle, TaskInstance);
 			AddBindingDesc(MoveTemp(BindingDesc), TaskInstance);
 		}
 
@@ -229,7 +225,6 @@ void FBindingCompiler::AddTaskBindingDescs()
 				BindingDesc.Struct = InBindingDesc.DataView.GetStruct();
 				BindingDesc.DataHandle = FSceneStateBindingDataHandle(ESceneStateDataType::TaskExtension, TaskIndex, InBindingDesc.DataIndex);
 
-				This->AddDataView(BindingDesc.DataHandle, InBindingDesc.DataView);
 				This->AddBindingDesc(MoveTemp(BindingDesc), InBindingDesc.DataView);
 			});
 	}
