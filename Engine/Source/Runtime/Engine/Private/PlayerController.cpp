@@ -2752,6 +2752,10 @@ void APlayerController::ProcessPlayerInput(const float DeltaTime, const bool bGa
 {
 	static TArray<UInputComponent*> InputStack;
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	LastUsedInputStack.Reset();
+#endif
+	
 	// must be called non-recursively and on the game thread
 	check(IsInGameThread() && !InputStack.Num());
 
@@ -2767,6 +2771,15 @@ void APlayerController::ProcessPlayerInput(const float DeltaTime, const bool bGa
 		PlayerInput->ProcessInputStack(InputStack, DeltaTime, bGamePaused);
 	}
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	{
+		for (const UInputComponent* IC : InputStack)
+		{
+			LastUsedInputStack.Add(IC);
+		}
+	}
+#endif
+	
 	InputStack.Reset();
 }
 

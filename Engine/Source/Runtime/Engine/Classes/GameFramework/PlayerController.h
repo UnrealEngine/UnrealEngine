@@ -1682,6 +1682,13 @@ public:
 	/** Returns the list of netcondition groups we are part of. */
 	const TArray<FName>& GetNetConditionGroups() const { return NetConditionGroups; }
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	// The current input component stack which is built every frame in APlayerController::BuildInputStack.
+	// This is useful for building any external debug tools where you have access to the player controller
+	// It is not recommended to access this outside of debug tooling because this is re-built every frame.
+	TConstArrayView<TWeakObjectPtr<const UInputComponent>> Debug_GetMostRecentInputStack() const { return { LastUsedInputStack }; }
+#endif
+	
 private:
 	
 	/** List of netcondition groups we are currently a member of. */
@@ -1696,6 +1703,11 @@ protected:
 
 	/** Internal.  Current stack of InputComponents. */
 	TArray< TWeakObjectPtr<UInputComponent> > CurrentInputStack;
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	// Debug tracking of the most recent *complete* input stack.
+	TArray<TWeakObjectPtr<const UInputComponent>> LastUsedInputStack;
+#endif
 	
 	/** InputComponent we use when player is in Inactive state. */
 	UPROPERTY()
