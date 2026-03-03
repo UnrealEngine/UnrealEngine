@@ -12,9 +12,31 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NavMoverComponent)
 
 UNavMoverComponent::UNavMoverComponent()
+	: AvoidanceUID(0)
+	, AvoidanceWeight(0.5)
+	, AvoidanceConsiderationRadius(500)
 {
 	bWantsInitializeComponent = true;
 	bAutoActivate = true;
+	
+	AvoidanceGroup.bGroup0 = true;
+	GroupsToAvoid.Packed = 0xFFFFFFFF;
+	GroupsToIgnore.Packed = 0;
+}
+
+void UNavMoverComponent::SetAvoidanceGroupMask(const FNavAvoidanceMask& GroupMask)
+{
+	SetAvoidanceGroupMask(GroupMask.Packed);
+}
+
+void UNavMoverComponent::SetGroupsToAvoidMask(const FNavAvoidanceMask& GroupMask)
+{
+	SetGroupsToAvoidMask(GroupMask.Packed);
+}
+
+void UNavMoverComponent::SetGroupsToIgnoreMask(const FNavAvoidanceMask& GroupMask)
+{
+	SetGroupsToIgnoreMask(GroupMask.Packed);
 }
 
 void UNavMoverComponent::InitializeComponent()
@@ -319,4 +341,81 @@ FVector UNavMoverComponent::GetForwardVector() const
 FVector UNavMoverComponent::GetVelocityForNavMovement() const
 {
 	return MoverComponent.IsValid() ? MoverComponent->GetVelocity() : FVector::ZeroVector;
+}
+
+void UNavMoverComponent::SetRVOAvoidanceUID(int32 UID)
+{
+	AvoidanceUID = UID;
+}
+
+int32 UNavMoverComponent::GetRVOAvoidanceUID()
+{
+	return AvoidanceUID;
+}
+
+void UNavMoverComponent::SetRVOAvoidanceWeight(float Weight)
+{
+	AvoidanceWeight = Weight;
+}
+
+float UNavMoverComponent::GetRVOAvoidanceWeight()
+{
+	return AvoidanceWeight;
+}
+
+FVector UNavMoverComponent::GetRVOAvoidanceOrigin()
+{
+	return GetFeetLocation();
+}
+
+float UNavMoverComponent::GetRVOAvoidanceRadius()
+{
+	const UCapsuleComponent* CapsuleComp = Cast<UCapsuleComponent>(GetUpdatedObject());
+	return CapsuleComp ? CapsuleComp->GetScaledCapsuleRadius() : 0.0f;
+}
+
+float UNavMoverComponent::GetRVOAvoidanceConsiderationRadius()
+{
+	return AvoidanceConsiderationRadius;
+}
+
+float UNavMoverComponent::GetRVOAvoidanceHeight()
+{
+	const UCapsuleComponent* CapsuleComp = Cast<UCapsuleComponent>(GetUpdatedObject());
+	return CapsuleComp ? CapsuleComp->GetScaledCapsuleHalfHeight() : 0.0f;
+}
+
+FVector UNavMoverComponent::GetVelocityForRVOConsideration()
+{
+	return GetVelocityForNavMovement();
+}
+
+void UNavMoverComponent::SetAvoidanceGroupMask(int32 GroupFlags)
+{
+	AvoidanceGroup.SetFlagsDirectly(GroupFlags);
+}
+
+int32 UNavMoverComponent::GetAvoidanceGroupMask()
+{
+	return AvoidanceGroup.Packed;
+}
+
+void UNavMoverComponent::SetGroupsToAvoidMask(int32 GroupFlags)
+{
+	GroupsToAvoid.SetFlagsDirectly(GroupFlags);
+}
+
+int32 UNavMoverComponent::GetGroupsToAvoidMask()
+{
+	return GroupsToAvoid.Packed;
+}
+
+void UNavMoverComponent::SetGroupsToIgnoreMask(int32 GroupFlags)
+{
+	GroupsToIgnore.SetFlagsDirectly(GroupFlags);
+}
+
+int32 UNavMoverComponent::GetGroupsToIgnoreMask()
+{
+	return GroupsToIgnore.Packed;
 }
