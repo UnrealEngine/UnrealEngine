@@ -119,8 +119,8 @@ namespace UnrealBuildBase
 		}
 
 		/// <summary>
-		/// This function can be used to force the cache to be populated with files that not yet exists.
-		/// Useful when wanting to run things in parallel and one thread write files while the other use the list of files in the directory
+		/// This function can be used to force the cache to be populated with files that do not yet exist.
+		/// Useful when wanting to run things in parallel and one thread write files while the other uses the list of files in the directory.
 		/// </summary>
 		/// <param name="files"></param>
 		public void PrepopulateCache(List<string> files)

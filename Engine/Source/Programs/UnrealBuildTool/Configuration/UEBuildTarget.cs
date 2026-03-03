@@ -3021,8 +3021,10 @@ namespace UnrealBuildTool
 
 				if (makefile.UObjectModules.Count > 0)
 				{
+					// Because UHT execution runs alongside building the rest of the makefile, I suspect we need to pre-populate the cache
+					// for the makefile generation to correctly pick up source files.
 					UHTExecution.PrepopulateDirectoryCache(makefile.UObjectModules);
-					(Task? uhtRun, Task? uhtTimestamp) = UHTExecution.ExecuteHeaderToolIfNecessary(BuildConfiguration, descriptor.ProjectFile, makefile, context.TargetName!, Logger, false);
+					(Task? uhtRun, Task? uhtTimestamp) = UHTExecution.ExecuteHeaderToolIfNecessary(BuildConfiguration, descriptor.ProjectFile, makefile, context.TargetName!, Logger);
 					context.uhtRun = uhtRun;
 					context.uhtTimestamp = uhtTimestamp;
 				}
