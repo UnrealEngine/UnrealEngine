@@ -1462,6 +1462,18 @@ bool UEnhancedInputUserSettings::SetActiveKeyProfile(const FString& InProfileId)
 	return true;
 }
 
+bool UEnhancedInputUserSettings::SetKeyProfileToDefault()
+{
+	if (const UEnhancedPlayerMappableKeyProfile* DefaultProfile = GetDefaultKeyProfile())
+	{
+		return SetActiveKeyProfile(DefaultProfile->GetProfileIdString());	
+	}
+	else
+	{
+		return false;
+	}
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const FGameplayTag& UEnhancedInputUserSettings::GetCurrentKeyProfileIdentifier() const
 {
