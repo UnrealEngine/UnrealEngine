@@ -15,6 +15,8 @@
 #include "Roles/LiveLinkAnimationRole.h"
 #include "Roles/LiveLinkCameraRole.h"
 #include "Roles/LiveLinkCameraTypes.h"
+#include "Roles/LiveLinkCharacterRole.h"
+#include "Roles/LiveLinkCharacterTypes.h"
 #include "Roles/LiveLinkTransformRole.h"
 #include "Roles/LiveLinkTransformTypes.h"
 #include "UObject/UObjectGlobals.h"
@@ -278,7 +280,11 @@ void ULiveLinkBroadcastComponent::BroadcastStaticData() const
 
 	FLiveLinkStaticDataStruct StaticDataStruct;
 
-	if (Role->IsChildOf<ULiveLinkAnimationRole>())
+	if (Role->IsChildOf<ULiveLinkCharacterRole>())
+	{
+		StaticDataStruct = GetCharacterStaticData();
+	}
+	else if (Role->IsChildOf<ULiveLinkAnimationRole>())
 	{
 		StaticDataStruct = GetSkeletonStaticData();
 	}
@@ -313,6 +319,40 @@ FLiveLinkFrameDataStruct ULiveLinkBroadcastComponent::GetSkeletonFrameData() con
 	FLiveLinkAnimationFrameData& FrameData = *FrameDataStruct.Cast<FLiveLinkAnimationFrameData>();
 	FrameData.Transforms = GetBoneTransforms();
 	FrameData.PropertyValues = GetCurveValues();
+
+	return FrameDataStruct;
+}
+
+
+FLiveLinkStaticDataStruct ULiveLinkBroadcastComponent::GetCharacterStaticData() const
+{
+	FLiveLinkStaticDataStruct StaticDataStruct(FLiveLinkCharacterStaticData::StaticStruct());
+	FLiveLinkCharacterStaticData& StaticData = *StaticDataStruct.Cast<FLiveLinkCharacterStaticData>();
+
+	StaticData.BoneNames = GetSkeletalBoneNames();
+	StaticData.BoneParents = GetSkeletalBoneParents();
+	StaticData.PropertyNames = GetCurveNames();
+
+	StaticData.bIsLocationSupported = true;
+	StaticData.bIsRotationSupported = true;
+	StaticData.bIsScaleSupported = true;
+
+	return StaticDataStruct;
+}
+
+FLiveLinkFrameDataStruct ULiveLinkBroadcastComponent::GetCharacterFrameData() const
+{
+
+	FLiveLinkFrameDataStruct FrameDataStruct(FLiveLinkCharacterFrameData::StaticStruct());
+	FLiveLinkCharacterFrameData& FrameData = *FrameDataStruct.Cast<FLiveLinkCharacterFrameData>();
+
+	FrameData.Transforms = GetBoneTransforms();
+	FrameData.PropertyValues = GetCurveValues();
+
+	if (USceneComponent* SceneComponent = Cast<USceneComponent>(SourceMesh.GetComponent(GetOwner())))
+	{
+		FrameData.Transform = SceneComponent->GetComponentTransform();
+	}
 
 	return FrameDataStruct;
 }
@@ -408,7 +448,11 @@ void ULiveLinkBroadcastComponent::BroadcastFrameData() const
 
 	FLiveLinkFrameDataStruct FrameDataStruct;
 
-	if (Role->IsChildOf<ULiveLinkAnimationRole>())
+	if (Role->IsChildOf<ULiveLinkCharacterRole>())
+	{
+		FrameDataStruct = GetCharacterFrameData();
+	}
+	else if (Role->IsChildOf<ULiveLinkAnimationRole>())
 	{
 		FrameDataStruct = GetSkeletonFrameData();
 	}
