@@ -610,12 +610,7 @@ bool FWorldPartitionEditorModule::IsHLODInEditorAllowed(UWorld* InWorld, FText* 
 
 bool FWorldPartitionEditorModule::WriteHLODStats(const FWriteHLODStatsParams& Params) const
 {
-	UWorldPartitionHLODEditorSubsystem* HLODEditorSubsystem = Params.World->GetSubsystem<UWorldPartitionHLODEditorSubsystem>();
-	if (ensure(HLODEditorSubsystem))
-	{
-		return HLODEditorSubsystem->WriteHLODStats(Params);
-	}
-	return false;
+	return UWorldPartitionHLODEditorSubsystem::WriteHLODStats(Params);
 }
 
 void FWorldPartitionEditorModule::OnConvertMap()

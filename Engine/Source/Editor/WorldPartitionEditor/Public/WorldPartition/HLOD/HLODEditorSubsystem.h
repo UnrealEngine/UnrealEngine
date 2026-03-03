@@ -2,12 +2,13 @@
 
 #pragma once
 
-#include "Subsystems/WorldSubsystem.h"
+#include "EditorSubsystem.h"
+#include "Templates/PimplPtr.h"
+#include "Tickable.h"
+#include "UObject/ObjectKey.h"
+#include "Engine/World.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
 #include "WorldPartition/WorldPartitionActorLoaderInterface.h"
-#include "WorldPartition/WorldPartitionHandle.h"
-#include "Templates/PimplPtr.h"
-#include "UObject/ObjectKey.h"
 
 #include "HLODEditorSubsystem.generated.h"
 
@@ -16,6 +17,7 @@
 
 class AActor;
 class AWorldPartitionHLOD;
+class ILevelEditor;
 class UPrimitiveComponent;
 class UWorldPartition;
 class UWorldPartitionEditorSettings;
@@ -34,7 +36,7 @@ enum class EHLODSettingsVisibility : uint8
  * UWorldPartitionHLODEditorSubsystem
  */
 UCLASS(MinimalAPI)
-class UWorldPartitionHLODEditorSubsystem : public UTickableWorldSubsystem
+class UWorldPartitionHLODEditorSubsystem : public UEditorSubsystem, public FTickableGameObject
 {
 	GENERATED_BODY()
 
@@ -47,18 +49,14 @@ public:
 	UE_API virtual void Deinitialize() override;
 	//~ End USubsystem Interface.
 
-	//~ Begin UWorldSubsystem Interface.
-	UE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
-	//~ End UWorldSubsystem Interface.
-
 	//~ Begin FTickableGameObject Interface
-	virtual bool IsTickable() const override { return true; }
+	virtual bool IsTickable() const override;
 	virtual bool IsTickableInEditor() const override { return true; }
 	UE_API virtual void Tick(float DeltaTime) override;
 	UE_API virtual TStatId GetStatId() const override;
 	//~ End FTickableGameObject Interface
 
-	UE_API virtual bool WriteHLODStats(const IWorldPartitionEditorModule::FWriteHLODStatsParams& Params) const;
+	static UE_API bool WriteHLODStats(const IWorldPartitionEditorModule::FWriteHLODStatsParams& Params);
 
 	static UE_API void AddHLODSettingsFilter(EHLODSettingsVisibility InSettingsVisibility, TSoftObjectPtr<UStruct> InStruct, FName InPropertyName);
 
@@ -75,8 +73,8 @@ private:
 
 	UE_API void ForceHLODStateUpdate();
 
-	UE_API bool WriteHLODStats(const FString& InFilename) const;
-	UE_API bool WriteHLODInputStats(const FString& InFilename) const;
+	static UE_API bool WriteHLODStats(UWorld* InWorld, const FString& InFilename);
+	static UE_API bool WriteHLODInputStats(UWorld* InWorld, const FString& InFilename);
 	
 	UE_API void OnWorldPartitionEditorSettingsChanged(const FName& PropertyName, const UWorldPartitionEditorSettings& WorldPartitionEditorSettings);
 	UE_API void ApplyHLODSettingsFiltering();
@@ -85,6 +83,11 @@ private:
 
 	void OnHLODActorRegistered(AWorldPartitionHLOD* Actor);
 	void OnHLODActorUnregistered(AWorldPartitionHLOD* Actor);
+
+	void OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEditor);
+	void ExtendShowFlagsMenu();
+
+	void OnPostWorldInitialization(UWorld* InWorld, const UWorld::InitializationValues InIVS);
 
 private:
 	FDelegateHandle HLODActorEditorRegisteredHandle;
@@ -96,6 +99,7 @@ private:
 	bool bCachedShowHLODsOverLoadedRegions;
 	bool bForceHLODStateUpdate;
 	bool bForceHLODVisibilityUpdate;
+	bool bHLODSettingsFilteringActive;
 
 	TMap<TObjectKey<UWorldPartition>, TPimplPtr<FWorldPartitionHLODEditorData>> WorldPartitionsHLODEditorData;
 
