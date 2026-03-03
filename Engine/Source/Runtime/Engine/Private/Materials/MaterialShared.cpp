@@ -3214,6 +3214,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 		{
 			// Clear outdated compile errors as we're not calling Translate on this path
 			CompileErrors.Empty();
+			ErrorExpressions.Empty();
 		}
 #endif // WITH_EDITOR
 	}

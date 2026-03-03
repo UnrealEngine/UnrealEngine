@@ -4420,7 +4420,9 @@ int32 FHLSLMaterialTranslator::Error(const TCHAR* Text)
 		if (ExpressionToError)
 		{
 			ExpressionToError->LastErrorText = Text;
-			for (int32 i = 0; i < ErrorExpressions.Num(); i++)
+			ensure(ErrorExpressions.Num() == CompileErrors.Num());
+			const int32 NumErrors = FMath::Min(ErrorExpressions.Num(), CompileErrors.Num());
+			for (int32 i = 0; i < NumErrors; i++)
 			{
 				if(ErrorExpressions[i] == ExpressionToError && CompileErrors[i] == ErrorString)
 				{
