@@ -1074,6 +1074,9 @@ namespace HordeServer.Issues
 			return true;
 		}
 
+		internal Task<IIssue?> UpdateDerivedDataAsync(int issueId, CancellationToken cancellationToken)
+			=> UpdateIssueDerivedDataAsync(issueId, cancellationToken);
+
 		async Task<IIssue?> UpdateIssueDerivedDataAsync(int issueId, CancellationToken cancellationToken)
 		{
 			IIssue? issue = await _issueCollection.GetIssueAsync(issueId, cancellationToken);
