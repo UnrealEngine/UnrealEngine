@@ -107,10 +107,18 @@ void FStateTreeRunParallelStateTreeTask::TriggerTransitions(FStateTreeExecutionC
 		return;
 	}
 
-	const EStateTreeRunStatus LastTreeRunStatus = InstanceData.TreeInstanceData.GetStorage().GetExecutionState().TreeRunStatus;
-	ParallelTreeContext.TickTriggerTransitions();
+	const EStateTreeRunStatus LastTreeRunStatus = InstanceData.TreeInstanceData.GetExecutionState()->TreeRunStatus;
 
-	const EStateTreeRunStatus NewTreeRunStatus = InstanceData.TreeInstanceData.GetStorage().GetExecutionState().TreeRunStatus;
+	{
+		// The parent tree owning the event queue clears events at end of transition processing phase
+		// Parallel Trees process state selection, exiting/entering states inside parent tree's transition processing phase
+		// Events need to live till the parent tree's next transition processing phase so events sent during task's enter state can be sustained correctly
+		using namespace UE::StateTree::Event;
+		FEventsPendingForNextTransitionProcessingScope PendingEventsScope(&InstanceData.TreeInstanceData.GetMutableEventQueue());
+		ParallelTreeContext.TickTriggerTransitions();
+	}
+
+	const EStateTreeRunStatus NewTreeRunStatus = InstanceData.TreeInstanceData.GetExecutionState()->TreeRunStatus;
 	if (LastTreeRunStatus != NewTreeRunStatus)
 	{
 		ensure(NewTreeRunStatus != EStateTreeRunStatus::Running);

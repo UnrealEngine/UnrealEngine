@@ -10,6 +10,17 @@
 // FStateTreeSharedEvent
 //----------------------------------------------------------------//
 
+UE::StateTree::Event::FEventsPendingForNextTransitionProcessingScope::FEventsPendingForNextTransitionProcessingScope(TNotNull<FStateTreeEventQueue*> EventQueue): ScopedEventQueue(EventQueue)
+{
+	bSavedIsPendingForNextTransitionProcessingScope = ScopedEventQueue->bNewlyAddedEventsShouldBePendingForNextTransitionProcessing;
+	ScopedEventQueue->bNewlyAddedEventsShouldBePendingForNextTransitionProcessing = true;
+}
+
+UE::StateTree::Event::FEventsPendingForNextTransitionProcessingScope::~FEventsPendingForNextTransitionProcessingScope()
+{
+	ScopedEventQueue->bNewlyAddedEventsShouldBePendingForNextTransitionProcessing = bSavedIsPendingForNextTransitionProcessingScope;
+}
+
 void FStateTreeSharedEvent::AddStructReferencedObjects(FReferenceCollector& Collector)
 {
 	if (IsValid())
@@ -37,7 +48,12 @@ bool FStateTreeEventQueue::SendEvent(const UObject* Owner, const FGameplayTag& T
 		return false;
 	}
 
-	SharedEvents.Emplace(Tag, Payload, Origin);
+	FStateTreeSharedEvent& SharedEvent = SharedEvents.Emplace_GetRef(Tag, Payload, Origin);
+	if (bNewlyAddedEventsShouldBePendingForNextTransitionProcessing)
+	{
+		SharedEvent->bIsPendingForNextTransitionProcessing = true;
+	}
+
 	return true;
 }
 
@@ -48,4 +64,18 @@ bool FStateTreeEventQueue::ConsumeEvent(const FStateTreeSharedEvent& Event)
 		return Event == EventToRemove;
 	});
 	return Count > 0;
+}
+
+void FStateTreeEventQueue::ClearEventsForCurrentTransitionProcessingPhase()
+{
+	SharedEvents.RemoveAllSwap([](FStateTreeSharedEvent& Event)
+	{
+		if (!Event->bIsPendingForNextTransitionProcessing)
+		{
+			return true;
+		}
+
+		Event->bIsPendingForNextTransitionProcessing = false;
+		return false;
+	});
 }

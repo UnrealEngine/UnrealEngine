@@ -6017,7 +6017,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// All events have had the change to be reacted to, clear the event queue (if this instance owns it).
 	if (InstanceData.IsOwningEventQueue() && EventQueue)
 	{
-		EventQueue->Reset();
+		EventQueue->ClearEventsForCurrentTransitionProcessingPhase();
 	}
 
 	//

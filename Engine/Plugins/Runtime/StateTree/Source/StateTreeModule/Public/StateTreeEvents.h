@@ -9,6 +9,27 @@
 
 #define UE_API STATETREEMODULE_API
 
+struct FStateTreeEventQueue;
+
+namespace UE::StateTree::Event
+{
+	/**
+	* State Tree Events are cleared at end of each transition processing phase. (Inside TriggerTransitions()).
+	* When in scope, events sent will live through the current phase and cleared on the next transition processing phase.
+	* Used internally by TriggerTransitions and ParallelTree.
+	*/
+	struct FEventsPendingForNextTransitionProcessingScope
+	{
+		explicit FEventsPendingForNextTransitionProcessingScope(TNotNull<FStateTreeEventQueue*> EventQueue);
+
+		~FEventsPendingForNextTransitionProcessingScope();
+
+		TNotNull<FStateTreeEventQueue*> ScopedEventQueue;
+
+		uint8 bSavedIsPendingForNextTransitionProcessingScope : 1 = false;
+	};
+}
+
 /** Enum used for flow control during event iteration. */
 UENUM()
 enum class EStateTreeLoopEvents : uint8
@@ -66,6 +87,11 @@ struct FStateTreeEvent
 	/** Optional info to describe who sent the event. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default")
 	FName Origin;
+
+private:
+	uint8 bIsPendingForNextTransitionProcessing : 1 = false;
+
+	friend struct FStateTreeEventQueue;
 };
 
 /**
@@ -172,6 +198,7 @@ struct FStateTreeEventQueue
 		SharedEvents.Reset();
 	}
 
+
 	/** @return true if the queue has any events. */
 	bool HasEvents() const
 	{
@@ -194,6 +221,12 @@ struct FStateTreeEventQueue
 	 */
 	UE_API bool ConsumeEvent(const FStateTreeSharedEvent& Event);
 
+	/**
+	 * Clear all events in the queue that are not marked pending for next transition processing phase,
+	 * And unmarks events that are pending for next transition processing since we are advancing to the next.
+	 */
+	UE_API void ClearEventsForCurrentTransitionProcessingPhase();
+	
 	/**
 	 * Iterates over all events.
 	 * @param Function a lambda which takes const FStateTreeSharedEvent& Event, and returns EStateTreeLoopEvents.
@@ -221,8 +254,10 @@ protected:
 
 	UPROPERTY()
 	TArray<FStateTreeSharedEvent> SharedEvents;
+	
+	uint8 bNewlyAddedEventsShouldBePendingForNextTransitionProcessing : 1 = false;
 
-	friend struct FStateTreeInstanceData;
+	friend UE::StateTree::Event::FEventsPendingForNextTransitionProcessingScope;
 };
 
 #undef UE_API
