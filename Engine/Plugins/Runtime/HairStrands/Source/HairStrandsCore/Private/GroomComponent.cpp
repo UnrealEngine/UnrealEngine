@@ -1062,11 +1062,7 @@ public:
 
 		FPrimitiveSceneInfo* PrimSceneInfo = GetPrimitiveSceneInfo();
 		GetScene().GetPrimitiveUniformShaderParameters_RenderThread(PrimSceneInfo, bHasPrecomputedVolumetricLightmap, PreviousLocalToWorld, SingleCaptureIndex, bOutputVelocity);
-
-		if (GHairStrands_ForceVelocityOutput > 0)
-		{
-			bOutputVelocity = true;
-		}
+		bOutputVelocity |= AlwaysHasVelocity();
 
 		const bool bUseProxy = UseProxyLocalToWorld(Instance);
 
