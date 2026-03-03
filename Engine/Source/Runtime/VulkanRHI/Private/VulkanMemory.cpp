@@ -2758,7 +2758,11 @@ namespace VulkanRHI
 		{
 			MemFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
 
-			if (bHasUnifiedMemory)
+			if (EnumHasAnyFlags(AllocFlags, EVulkanAllocationFlags::Protected))
+			{
+				MemFlags |= VK_MEMORY_PROPERTY_PROTECTED_BIT;
+			}
+			else if (bHasUnifiedMemory)
 			{
 				MemFlags |= (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 			}

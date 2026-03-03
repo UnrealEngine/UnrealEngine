@@ -705,9 +705,10 @@ namespace VulkanRHI
 		Dedicated    = 0x0008,	  // Will not share a memory block with other resources
 		External     = 0x0010,    // To be used with VK_KHR_external_memory
 		Memoryless   = 0x0020,	  // Will use LAZILY_ALLOCATED
+		Protected    = 0x0040,	  // Will use PROTECTED
 
-		NoError      = 0x0040,    // OOM is not fatal, return an invalid allocation
-		AutoBind     = 0x0080,	  // Will automatically bind the allocation to the supplied VkBuffer/VkImage, avoids an extra lock to bind separately
+		NoError      = 0x0080,    // OOM is not fatal, return an invalid allocation
+		AutoBind     = 0x0100,	  // Will automatically bind the allocation to the supplied VkBuffer/VkImage, avoids an extra lock to bind separately
 	};
 	ENUM_CLASS_FLAGS(EVulkanAllocationFlags);
 
