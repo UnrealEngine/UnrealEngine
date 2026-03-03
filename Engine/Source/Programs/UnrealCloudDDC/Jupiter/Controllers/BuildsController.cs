@@ -2428,11 +2428,6 @@ namespace Jupiter.Controllers
 				}
 			}
 
-			if (!namespacesWithAccess.Any())
-			{
-				return new ForbidResult();
-			}
-
 			LogAuditEntry(HttpMethod.Get, nameof(GetNamespacesAsync), null, null, null, null);
 
 			return Ok(new GetNamespacesResponse(namespacesWithAccess.ToArray()));
@@ -2442,6 +2437,13 @@ namespace Jupiter.Controllers
 		[ProducesDefaultResponseType]
 		public async Task<IActionResult> GetBucketsAsync(NamespaceId ns)
 		{
+			ActionResult? nsAccessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.EnumerateBucket });
+
+			if (nsAccessResult != null)
+			{
+				return new ForbidResult();
+			}
+			
 			LogAuditEntry(HttpMethod.Get, nameof(GetBucketsAsync), ns, null, null, null);
 
 			BucketId[] potentialBuckets = await _refService.GetBucketsAsync(ns, HttpContext.RequestAborted).ToArrayAsync(HttpContext.RequestAborted);
@@ -2455,10 +2457,6 @@ namespace Jupiter.Controllers
 				{
 					verifiedBuckets.Add(bucket);
 				}
-			}
-			if (!verifiedBuckets.Any())
-			{
-				return new ForbidResult();
 			}
 
 			return Ok(new GetBucketsResponse(verifiedBuckets.ToArray()));
