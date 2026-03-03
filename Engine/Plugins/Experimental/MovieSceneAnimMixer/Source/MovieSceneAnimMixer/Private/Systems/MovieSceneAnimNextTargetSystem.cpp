@@ -120,7 +120,9 @@ namespace UE::MovieScene
 			State.SaveState(SkelMeshComp);
 			if (FPrimitiveSceneProxy* Proxy = SkelMeshComp->GetSceneProxy())
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				Proxy->SetCanSkipRedundantTransformUpdates(false);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			return State;
 		}
@@ -132,7 +134,9 @@ namespace UE::MovieScene
 			{
 				if (FPrimitiveSceneProxy* Proxy = SkelMeshComp->GetSceneProxy())
 				{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					Proxy->SetCanSkipRedundantTransformUpdates(true);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				InOutCachedValue.RestoreState();
 			}

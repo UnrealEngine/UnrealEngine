@@ -1606,7 +1606,9 @@ void FNaniteGeometryCollectionSceneProxy::UpdateInstanceSceneDataBuffers(const F
 
 	// set the prev by copying the last current
 	ProxyData.PrevInstanceToPrimitiveRelative = ProxyData.InstanceToPrimitiveRelative;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bCanSkipRedundantTransformUpdates = false; // should we compare the transform to better decide about this ? 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	ProxyData.InstanceToPrimitiveRelative.Reset(TransformCount);
 	ProxyData.InstanceLocalBounds.Reset(TransformCount);
@@ -1650,7 +1652,9 @@ void FNaniteGeometryCollectionSceneProxy::UpdateInstanceSceneDataBuffers(const F
 	if (ProxyData.PrevInstanceToPrimitiveRelative.Num() != ProxyData.InstanceToPrimitiveRelative.Num())
 	{
 		ProxyData.PrevInstanceToPrimitiveRelative = ProxyData.InstanceToPrimitiveRelative;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bCanSkipRedundantTransformUpdates = true;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	InstanceSceneDataBuffersImpl.EndWriteAccess(AccessTag);

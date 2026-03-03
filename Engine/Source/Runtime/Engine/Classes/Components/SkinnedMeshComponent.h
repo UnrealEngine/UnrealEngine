@@ -1674,6 +1674,7 @@ public:
 	/**
 	 * Toggles whether this skinned mesh component can issue duplicate transform updates
 	 */
+	UE_DEPRECATED(5.8, "Duplicate transform control will be removed.")
 	ENGINE_API void AllowDuplicateTransformUpdates(bool bAllow);
 
 	/** Access ComponentSpaceTransforms for reading */

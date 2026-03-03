@@ -617,17 +617,23 @@ public:
 	/**
 	* @return true if the proxy can skip redundant transform updates where applicable.
 	*/
+	UE_DEPRECATED(5.8, "Will be removed as it is not generally thread safe.")
 	bool CanSkipRedundantTransformUpdates() const
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return bCanSkipRedundantTransformUpdates;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
 	* Set whether the proxy can skip redundant transform updates where applicable.
 	*/
+	UE_DEPRECATED(5.8, "Will be removed as it is not generally thread safe.")
 	void SetCanSkipRedundantTransformUpdates(bool bCanSkip)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bCanSkipRedundantTransformUpdates = bCanSkip;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
@@ -1390,6 +1396,7 @@ protected:
 	uint8 bOpaqueOrMasked : 1;
 
 	/** Whether this component can skip redundant transform updates where applicable. */
+	UE_DEPRECATED(5.8, "Will be removed as it is not generally thread safe.")
 	uint8 bCanSkipRedundantTransformUpdates : 1;
 
 	/** Whether this proxy's mesh is unlikely to be constantly changing. */
@@ -1786,6 +1793,7 @@ private:
 	 */
 	ENGINE_API void SetTransform(FRHICommandListBase& RHICmdList, const FMatrix& InLocalToWorld, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds, FVector InActorPosition);
 
+	UE_DEPRECATED(5.8, "Will be removed as it is not generally thread safe.")
 	ENGINE_API bool WouldSetTransformBeRedundant_AnyThread(const FMatrix& InLocalToWorld, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds, const FVector& InActorPosition) const;
 
 	ENGINE_API void CreateUniformBuffer();

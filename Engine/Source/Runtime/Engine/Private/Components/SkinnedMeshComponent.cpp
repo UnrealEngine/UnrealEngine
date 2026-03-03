@@ -647,7 +647,9 @@ void USkinnedMeshComponent::AllowDuplicateTransformUpdates(bool bAllow)
 {
 	if (SceneProxy)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		SceneProxy->SetCanSkipRedundantTransformUpdates(!bAllow);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 

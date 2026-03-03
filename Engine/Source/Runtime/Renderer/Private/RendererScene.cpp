@@ -1522,14 +1522,16 @@ void FScene::BatchAddPrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives)
 
 static int32 GWarningOnRedundantTransformUpdate = 0;
 static FAutoConsoleVariableRef CVarWarningOnRedundantTransformUpdate(
+	FCVarDeprecationArgs{ TEXT("5.8") },
 	TEXT("r.WarningOnRedundantTransformUpdate"),
 	GWarningOnRedundantTransformUpdate,
 	TEXT("Produce a warning when UpdatePrimitiveTransform is called redundantly."),
 	ECVF_Default
 );
 
-static int32 GSkipRedundantTransformUpdate = 1;
+static int32 GSkipRedundantTransformUpdate = 0;
 static FAutoConsoleVariableRef CVarSkipRedundantTransformUpdate(
+	FCVarDeprecationArgs{ TEXT("5.8") },
 	TEXT("r.SkipRedundantTransformUpdate"),
 	GSkipRedundantTransformUpdate,
 	TEXT("Skip updates UpdatePrimitiveTransform is called redundantly, if the proxy allows it."),
@@ -1633,10 +1635,14 @@ void FScene::UpdatePrimitiveTransformInternal(T* Primitive)
 
 			bool bPerformUpdate = true;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const bool bAllowSkip = GSkipRedundantTransformUpdate && Primitive->GetSceneProxy()->CanSkipRedundantTransformUpdates();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (bAllowSkip || GWarningOnRedundantTransformUpdate)
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (Primitive->GetSceneProxy()->WouldSetTransformBeRedundant_AnyThread(
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					UpdateParams.LocalToWorld,
 					UpdateParams.WorldBounds,
 					UpdateParams.LocalBounds,

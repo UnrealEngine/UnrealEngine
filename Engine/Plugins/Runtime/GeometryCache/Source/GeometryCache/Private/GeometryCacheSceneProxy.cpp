@@ -111,8 +111,9 @@ FGeometryCacheSceneProxy::FGeometryCacheSceneProxy(UGeometryCacheComponent* Comp
 
 	EnableGPUSceneSupportFlags();
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bCanSkipRedundantTransformUpdates = false;
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// All tracks use the same array of materials since the MaterialIndex in FGeometryCacheMeshBatchInfo 
 	// is an index into the global material array UGeometryCache::Materials
 	TArray<UMaterialInterface*> Materials;

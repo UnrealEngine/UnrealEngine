@@ -277,7 +277,10 @@ FPrimitiveSceneProxyDesc::FPrimitiveSceneProxyDesc(const UPrimitiveComponent* In
 	InitializeFromPrimitiveComponent(InComponent);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+// NOTE: because of: bCanSkipRedundantTransformUpdates, remove when cleaned up
 FPrimitiveSceneProxy::FPrimitiveSceneProxy(FPrimitiveSceneProxy const&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 FPrimitiveSceneProxy::FPrimitiveSceneProxy(const UPrimitiveComponent* InComponent, FName InResourceName)
@@ -325,7 +328,9 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 ,	bSupportsParallelGDRTI(true)
 ,	bVisibleInLumenScene(false)
 ,	bOpaqueOrMasked(true)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 ,	bCanSkipRedundantTransformUpdates(true)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	bGoodCandidateForCachedShadowmap(true)
 ,	bNeedsUnbuiltPreviewLighting(!InProxyDesc.IsPrecomputedLightingValid())
 ,	bHasValidSettingsForStaticLighting(InProxyDesc.HasValidSettingsForStaticLighting())
