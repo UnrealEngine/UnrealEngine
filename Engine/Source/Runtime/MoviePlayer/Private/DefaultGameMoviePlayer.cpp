@@ -535,10 +535,13 @@ void FDefaultGameMoviePlayer::WaitForMovieToFinish(bool bAllowEngineTick)
 					ActiveMovieStreamer->TickPostEngine();
 				}
 
+				GFrameCounter++;
+
 				FDefaultGameMoviePlayer* InMoviePlayer = this;
 				ENQUEUE_RENDER_COMMAND(BeginLoadingMovieFrameAndTickMovieStreamer)(
-					[InMoviePlayer, DeltaTime](FRHICommandListImmediate& RHICmdList)
+					[InMoviePlayer, DeltaTime, CurrentFrameCounter = GFrameCounter](FRHICommandListImmediate& RHICmdList)
 					{
+						GFrameCounterRenderThread = CurrentFrameCounter;
 						GFrameNumberRenderThread++;
 						InMoviePlayer->TickStreamer(RHICmdList, DeltaTime);
 					}
