@@ -9,7 +9,9 @@
 #include "Online/OnlineServicesNull.h"
 #include "SocketSubsystem.h"
 
+#if WITH_APPLICATION_CORE
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#endif
 
 namespace UE::Online {
 // Copied from OSS Null
@@ -138,6 +140,7 @@ void FAuthNull::InitializeUsers()
 	FAuthNullConfig AuthNullConfig;
 	LoadConfig(AuthNullConfig);
 
+#if WITH_APPLICATION_CORE // for IPlatformInputDeviceMapper
 	// There is no "login" for Null - all local users are initialized as "logged in".
 	TArray<FPlatformUserId> Users;
 	IPlatformInputDeviceMapper::Get().GetAllActiveUsers(Users);
@@ -148,11 +151,14 @@ void FAuthNull::InitializeUsers()
 
 	// Setup hook to add new users when they become available.
 	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().AddRaw(this, &FAuthNull::OnInputDeviceConnectionChange);
+#endif
 }
 
 void FAuthNull::UninitializeUsers()
 {
+#if WITH_APPLICATION_CORE // for IPlatformInputDeviceMapper
 	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().RemoveAll(this);
+#endif
 }
 
 void FAuthNull::OnInputDeviceConnectionChange(EInputDeviceConnectionState NewConnectionState, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId)

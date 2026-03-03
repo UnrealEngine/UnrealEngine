@@ -20,10 +20,14 @@ public class OnlineServicesNull : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] { 
-				"ApplicationCore",
 				"OnlineBase",
 				"OnlineServicesCommonEngineUtils"
 			}
 		);
+
+		if (Target.bCompileAgainstApplicationCore)
+		{
+			PrivateDependencyModuleNames.Add("ApplicationCore");
+		}
 	}
 }

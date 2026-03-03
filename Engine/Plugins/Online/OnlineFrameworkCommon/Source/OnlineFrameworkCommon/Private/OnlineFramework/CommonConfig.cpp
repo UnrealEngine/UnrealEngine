@@ -2,8 +2,11 @@
 
 #include "OnlineFramework/CommonConfig.h"
 
+#if WITH_ENGINE
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#endif
+
 #include "Online/OnlineServices.h"
 #include "OnlineFramework/CommonModule.h"
 #include "Templates/SharedPointer.h"
