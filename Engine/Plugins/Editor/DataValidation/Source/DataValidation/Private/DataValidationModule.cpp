@@ -505,7 +505,7 @@ EDataValidationResult FDataValidationModule::OnValidateSourcePackageDuringCook(U
 	if (UEditorValidatorSubsystem* EditorValidationSubsystem = GEditor->GetEditorSubsystem<UEditorValidatorSubsystem>())
 	{
 		TArray<FAssetData> AssetList;
-		IAssetRegistry::GetChecked().GetAssetsByPackageName(Package->GetFName(), AssetList);
+		IAssetRegistry::GetChecked().GetAssetsByPackageName(Package->GetFName(), AssetList, /*bIncludeOnlyOnDiskAssets*/true);
 
 		{
 			FValidateAssetsSettings Settings;
