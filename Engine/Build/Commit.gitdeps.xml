@@ -118743,6 +118743,7 @@
     <File Name="Engine/Plugins/Runtime/WarpUtils/Content/LED/BP_LEDWall.uasset" Hash="6e5102e88366cfd530305163585779d050985afd" />
     <File Name="Engine/Plugins/Runtime/WarpUtils/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Runtime/WaveTable/Content/Editor/Slate/Icons/WaveTableBank.svg" Hash="15845972029770e372f15bd36edc9ee15029c8e6" />
+    <File Name="Engine/Plugins/Runtime/Windows/MSGameOSSSelector/Resources/Icon128.png" Hash="9c8d19e2da6ce5c78c58826b369f0c71cd0df40d" />
     <File Name="Engine/Plugins/Runtime/Windows/MSGameStore/Build/BatchTemplates/TemplateInstall._bat" Hash="35d4217e0739f655e3b3295e69abf25bfc863047" />
     <File Name="Engine/Plugins/Runtime/Windows/MSGameStore/Build/BatchTemplates/TemplateRun._bat" Hash="6e3520ff5f32ab38f4904371c078b4592b1e096c" />
     <File Name="Engine/Plugins/Runtime/Windows/MSGameStore/Build/BatchTemplates/TemplateUninstall._bat" Hash="53f44af070f32344e4fa71315eb54420d83f2c59" />
