@@ -8,6 +8,15 @@
 namespace UE::Text3D
 {
 
+namespace Private
+{
+
+TAutoConsoleVariable<bool> CVarHidePrimitivesWhileBuilding(TEXT("Text3D.Build.HidePrimitivesWhileBuilding")
+	, false
+	, TEXT("If true, primitives managed by Text3D components that are being built will be hidden until completion."));
+
+} // UE::Text3D::Private
+
 void FText3DSceneViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
 {
 	if (!InViewFamily.Scene)
@@ -22,6 +31,12 @@ void FText3DSceneViewExtension::SetupView(FSceneViewFamily& InViewFamily, FScene
 
 bool FText3DSceneViewExtension::IsActiveThisFrame_Internal(const FSceneViewExtensionContext& InContext) const
 {
+	const bool bEnabled = Private::CVarHidePrimitivesWhileBuilding.GetValueOnGameThread();
+	if (!bEnabled)
+	{
+		return false;
+	}
+
 	const IText3DBuildSystemInterface* const BuildSystem = Utilities::FindBuildSystem(InContext.GetWorld());
 	return BuildSystem && BuildSystem->IsPendingBuildCompletion();
 }

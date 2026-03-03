@@ -91,7 +91,20 @@ public:
 	void BlockingBuild();
 
 	/** Incrementally builds the component every call with a budget end and update phase */
-	EBuildResult IncrementalBuild(TOptional<uint64> InBudgetEnd, TOptional<UE::Text3D::EBuildPhase> InTempMaxUpdatePhase = {});
+	struct FIncrementalBuildParams
+	{
+		/** If set, the cycle that the build should stop when past it. If unset, no budget end (analogous to a blocking build) */
+		TOptional<uint64> BudgetEnd;
+		/** The maximum number of frames the build frame can starve. */
+		int32 MaxStarvedFrames = 0;
+		/** If set, temporary max build phase that is allowed by the incremental update. If unset, no limit. */
+		TOptional<UE::Text3D::EBuildPhase> TempMaxUpdatePhase;
+		/** Whether the frame time has been exceeded already. Any non-starving incremental build will be skipped */
+		bool bFrameTimeExceeded = false;
+		/** Whether the build time has been exceeded already. Updated by the incremental build calls when this happens. Any non-starving incremental build will be skipped */
+		mutable bool bBuildTimeExceeded = false;
+	};
+	void IncrementalBuild(const FIncrementalBuildParams& InParams);
 
 	/** Cancels the build */
 	void CancelBuild();
@@ -151,6 +164,9 @@ private:
 
 	/** Current extension being updated. Relevant only to certain phases */
 	int32 ExtensionIndex = INDEX_NONE;
+
+	/** Number of frames that the incremental build has not been able to execute */
+	int32 StarvedFrames = 0;
 
 	/** Renderer flags for the built */
 	EText3DRendererFlags Flags = EText3DRendererFlags::None;

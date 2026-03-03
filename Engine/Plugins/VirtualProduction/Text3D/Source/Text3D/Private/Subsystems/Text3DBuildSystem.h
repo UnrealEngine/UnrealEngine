@@ -79,9 +79,6 @@ private:
 	/** Accumulated cycles spent on blocking updates to determine if next tick an update should happen */
 	uint64 BudgetDeficit = 0;
 
-	/** Number of frames the incremental build has starved for */
-	int32 FramesStarved = 0;
-
 	/** Handle to the begin frame call to keep track how long this frame's been going for */
 	FDelegateHandle BeginFrameHandle;
 

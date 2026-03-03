@@ -47,13 +47,13 @@ bool FTextBuilder::PrepareFlags(EText3DRendererFlags InFlags)
 
 FString FTextBuilder::GetDebugString() const
 {
-	return FString::Printf(TEXT("Build Flags %0.2d | Phase %s | Component %s")
-		, static_cast<int32>(Flags)
+	return FString::Printf(TEXT("%s | %s | Flags %0.2d")
+		, Component ? *Component->GetReadableName() : TEXT("(none)")
 		, Private::GetPhaseString(Phase)
-		, *GetFullNameSafe(Component));
+		, static_cast<int32>(Flags));
 }
 
-bool FTextBuilder::	IsInProgress() const
+bool FTextBuilder::IsInProgress() const
 {
 	return Phase != EBuildPhase::NotStarted && !IsComplete();
 }
@@ -68,35 +68,56 @@ void FTextBuilder::BlockingBuild()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Text3D::BlockingBuild);
 
+	StarvedFrames = 0;
 	BudgetEnd.Reset();
 	TempPhaseLimit.Reset();
 	BuildInternal();
 }
 
-EBuildResult FTextBuilder::IncrementalBuild(TOptional<uint64> InBudgetEnd, TOptional<EBuildPhase> InTempMaxUpdatePhase)
+void FTextBuilder::IncrementalBuild(const FIncrementalBuildParams& InParams)
 {
 	if (IsComplete())
 	{
-		return EBuildResult::BuildCompleted;
+		return;
 	}
 
 	if (Flags == EText3DRendererFlags::None)
 	{
 		Finish();
-		return EBuildResult::BuildCompleted;
+		return;
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Text3D::IncrementalBuild);
-
-	BudgetEnd = InBudgetEnd;
-	TempPhaseLimit = InTempMaxUpdatePhase;
+	BudgetEnd = InParams.BudgetEnd;
+	TempPhaseLimit = InParams.TempMaxUpdatePhase;
 
 	if (!IsWithinPhaseLimit())
 	{
 		// No work needed if already past the phase limit
-		return EBuildResult::PhaseCompleted;
+		return;
 	}
-	return BuildInternal();
+
+	if (InParams.bFrameTimeExceeded || InParams.bBuildTimeExceeded)
+	{
+		if (StarvedFrames++ < InParams.MaxStarvedFrames)
+		{
+			UE_LOG(LogText3D, VeryVerbose, TEXT("\tIncremental Text3D build '%s' is out of budget. Continuing next frame")
+				, *GetDebugString());
+			return;
+		}
+
+		UE_LOG(LogText3D, VeryVerbose, TEXT("\tIncremental Text3D build '%s' is out of budget but has starved for more than %d frames. Forcing build...")
+			, *GetDebugString()
+			, InParams.MaxStarvedFrames);
+	}
+
+	StarvedFrames = 0;
+
+	const EBuildResult Result = BuildInternal();
+	if (Result == EBuildResult::OutOfBudget)
+	{
+		InParams.bBuildTimeExceeded = true;
+	}
 }
 
 void FTextBuilder::CancelBuild()
@@ -198,7 +219,7 @@ bool FTextBuilder::IsWithinBudget() const
 
 EBuildResult FTextBuilder::IterateExtensions(TFunctionRef<bool(FExtensionElement&)> InFunc)
 {
-	while (IsWithinBudget())
+	do
 	{
 		if (Extensions.IsValidIndex(ExtensionIndex))
 		{
@@ -213,6 +234,8 @@ EBuildResult FTextBuilder::IterateExtensions(TFunctionRef<bool(FExtensionElement
 			return EBuildResult::PhaseCompleted;
 		}
 	}
+	while (IsWithinBudget());
+
 	return EBuildResult::OutOfBudget;
 }
 
