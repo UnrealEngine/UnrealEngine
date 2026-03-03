@@ -976,7 +976,7 @@ protected:
 	void RemoveImportTask(int32 AsyncHelperUniqueId);
 
 private:
-	TStrongObjectPtr<UInterchangeAnalyticsHandlerBase> CreateAnalyticsHandler(const FString& ContentPath);
+	TStrongObjectPtr<UInterchangeAnalyticsHandlerBase> CreateAnalyticsHandler(const FString& ImportFilePath);
 
 private:
 
