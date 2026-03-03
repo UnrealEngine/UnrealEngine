@@ -22605,6 +22605,23 @@ bool URigVMController::EnsureLocalVariableValidity()
 	return bChanged;
 }
 
+FRigVMExternalVariable URigVMController::GetVariableByProperty(const FProperty* InExternalVariableProperty) const
+{
+	if (GetExternalVariablesDelegate.IsBound())
+	{
+		const TArray<FRigVMExternalVariable> Variables = GetExternalVariablesDelegate.Execute(GetGraph());
+		for (const FRigVMExternalVariable& Variable : Variables)
+		{
+			if (Variable.GetProperty() == InExternalVariableProperty)
+			{
+				return Variable;
+			}
+		}
+	}
+	
+	return FRigVMExternalVariable();
+}
+
 FRigVMExternalVariable URigVMController::GetVariableByName(const FName& InExternalVariableName, const bool bIncludeInputArguments) const
 {
 	TArray<FRigVMExternalVariable> Variables = GetAllVariables(bIncludeInputArguments);

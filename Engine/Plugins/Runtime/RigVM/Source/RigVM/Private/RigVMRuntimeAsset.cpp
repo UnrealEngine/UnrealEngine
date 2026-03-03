@@ -440,11 +440,30 @@ FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariab
 	FRigVMAssetVariablesChangeScope VariablesChangeScope(this, InVariableToCreate.GetName());
 	Modify();
 	
+	TSet<FString> VariableNames;
+	for (int32 i=0; i<Variables.Num(); i++)
+	{
+		const FProperty* Property = Variables.GetProperty(i);
+		if (Property->HasMetaData(FRigVMPropertyDescription::MD_DisplayName))
+		{
+			VariableNames.Add(Property->GetMetaData(FRigVMPropertyDescription::MD_DisplayName));
+		}
+	}
+	
+	FString VariableName = InVariableToCreate.GetName().ToString();
+	FRigVMPropertyDescription::SanitizeName(VariableName, true);
+	int32 Index=1;
+	while (VariableNames.Contains(VariableName))
+	{
+		VariableName = FString::Printf(TEXT("%s_%d"), *InVariableToCreate.GetName().ToString(), Index++);
+		FRigVMPropertyDescription::SanitizeName(VariableName, true);
+	}
+	
 	FString CPPType;
 	UObject* CPPTypeObject = nullptr;
 	RigVMTypeUtils::CPPTypeFromExternalVariable(InVariableToCreate, CPPType, &CPPTypeObject);
 
-	FRigVMPropertyDescription Description(InVariableToCreate.GetName(), CPPType, CPPTypeObject, InDefaultValue, true);
+	FRigVMPropertyDescription Description(*VariableName, CPPType, CPPTypeObject, InDefaultValue, true);
 	Description.PropertyFlags = CPF_Edit | CPF_BlueprintVisible | CPF_DisableEditOnInstance | CPF_Interp;
 	if (InVariableToCreate.IsPublic())
 	{
