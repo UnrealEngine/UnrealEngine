@@ -189,23 +189,23 @@ private:
 
 	void HandleResetTransform(bool bSelectionOnly);
 
-	/* Sets the transform of the control as offset, zeroes the initial and current transform */
+	/** Sets the transform of the control as offset, zeroes the initial and current transform */
 	void HandleZeroControls();
 	bool CanHandleZeroControls() const;
 
-	/* Sets the offset to the transform of the closest bone, zeroes the initial and current transform */
+	/** Sets the offset to the transform of the closest bone, zeroes the initial and current transform */
 	void HandleZeroControlsFromClosestBone();
 	bool CanHandleZeroControlsFromClosestBone() const;
 
-	/* Sets the current shape relative to the control's offset, zeroes the control's initial and current transform */
+	/** Sets the current shape relative to the control's offset, zeroes the control's initial and current transform */
 	void HandleZeroControlShape();
 	bool CanHandleZeroControlShape() const;
 
-	/* Set the current transform of selected bone, null or connector as its initial and current transform */
+	/** Set the current transform of selected bone, null or connector as its initial and current transform */
 	void HandleSetInitialTransformsAsCurrent();
 	bool CanHandleSetInitialTransformsAsCurrent() const;
 
-	void HandleFrameSelection();
+	void HandleFrameSelection(const bool bFrameInViewport);
 	void HandleControlBoneOrSpaceTransform();
 	void HandleUnparent();
 	bool FindClosestBone(const FVector& Point, FName& OutRigElementName, FTransform& OutGlobalTransform) const;

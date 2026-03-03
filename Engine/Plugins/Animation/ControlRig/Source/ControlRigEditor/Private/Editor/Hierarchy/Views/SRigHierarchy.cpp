@@ -355,9 +355,10 @@ void SRigHierarchy::BindCommands()
 		FExecuteAction::CreateSP(this, &SRigHierarchy::HandleSetInitialTransformsAsCurrent),
 		FCanExecuteAction::CreateSP(this, &SRigHierarchy::CanHandleSetInitialTransformsAsCurrent));
 
+	constexpr bool bFrameInViewport = true;
 	CommandList->MapAction(
 		Commands.FrameSelection,
-		FExecuteAction::CreateSP(this, &SRigHierarchy::HandleFrameSelection),
+		FExecuteAction::CreateSP(this, &SRigHierarchy::HandleFrameSelection, bFrameInViewport),
 		FCanExecuteAction::CreateSP(this, &SRigHierarchy::IsMultiSelected, true));
 
 	CommandList->MapAction(
@@ -853,7 +854,8 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 
 						if(GetDefault<UPersonaOptions>()->bExpandTreeOnSelection && bSelected)
 						{
-							HandleFrameSelection();
+							constexpr bool bFrameInViewport = false;
+							HandleFrameSelection(bFrameInViewport);
 						}
 
 						if (ControlRigEditor.IsValid() && !GIsTransacting)
@@ -1152,7 +1154,9 @@ void SRigHierarchy::OnNavigateToFirstConnectorWarning()
 								const FRigHierarchyRedirectorGuard RedirectorGuard(ControlRig);
 								HierarchyController->SetSelection({ConnectorKey}, false);
 							}
-							HandleFrameSelection();
+
+							constexpr bool bFrameInViewport = false;
+							HandleFrameSelection(bFrameInViewport);
 						}
 					}
 				}
@@ -4046,7 +4050,7 @@ bool SRigHierarchy::CanHandleSetInitialTransformsAsCurrent() const
 		});
 }
 
-void SRigHierarchy::HandleFrameSelection()
+void SRigHierarchy::HandleFrameSelection(const bool bFrameInViewport)
 {
 	TArray<TSharedPtr<FRigHierarchyTreeElement>> SelectedItems = TreeView->GetSelectedItems();
 	for (TSharedPtr<FRigHierarchyTreeElement> SelectedItem : SelectedItems)
@@ -4057,6 +4061,15 @@ void SRigHierarchy::HandleFrameSelection()
 	if (SelectedItems.Num() > 0)
 	{
 		TreeView->RequestScrollIntoView(SelectedItems.Last());
+
+		if (ControlRigEditor.IsValid() &&
+			bFrameInViewport)
+		{
+			if (FControlRigEditorEditMode* EditMode = ControlRigEditor.Pin()->GetEditMode())
+			{
+				EditMode->FrameSelection();
+			}
+		}
 	}
 }
 

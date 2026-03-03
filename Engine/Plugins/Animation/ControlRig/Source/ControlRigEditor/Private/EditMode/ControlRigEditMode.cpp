@@ -3353,44 +3353,46 @@ void FControlRigEditMode::ClearSelection()
 
 void FControlRigEditMode::FrameSelection()
 {
-	if(CurrentViewportClient)
+	if (IsInLevelEditor())
 	{
-		FSphere Sphere(EForceInit::ForceInit);
-		if(GetCameraTarget(Sphere))
+		TArray<AActor*> Actors;
+		for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
 		{
-			FBox Bounds(EForceInit::ForceInit);
-			Bounds += Sphere.Center;
-			Bounds += Sphere.Center + FVector::OneVector * Sphere.W;
-			Bounds += Sphere.Center - FVector::OneVector * Sphere.W;
-			CurrentViewportClient->FocusViewportOnBox(Bounds);
-			return;
-		}
-    }
-
-	TArray<AActor*> Actors;
-	for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
-	{
-		if (UControlRig* ControlRig = RuntimeRigPtr.Get())
-		{
-			TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
-			for (const FRigElementKey& SelectedKey : SelectedRigElements)
+			if (UControlRig* ControlRig = RuntimeRigPtr.Get())
 			{
-				if (SelectedKey.Type == ERigElementType::Control)
+				TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
+				for (const FRigElementKey& SelectedKey : SelectedRigElements)
 				{
-					AControlRigShapeActor* ShapeActor = GetControlShapeFromControlName(ControlRig,SelectedKey.Name);
-					if (ShapeActor)
+					if (SelectedKey.Type == ERigElementType::Control)
 					{
-						Actors.Add(ShapeActor);
+						AControlRigShapeActor* ShapeActor = GetControlShapeFromControlName(ControlRig, SelectedKey.Name);
+						if (ShapeActor)
+						{
+							Actors.Add(ShapeActor);
+						}
 					}
 				}
 			}
 		}
-	}
 
-	if (Actors.Num())
+		if (Actors.Num())
+		{
+			TArray<UPrimitiveComponent*> SelectedComponents;
+			GEditor->MoveViewportCamerasToActor(Actors, SelectedComponents, true);
+		}
+	}
+	else
 	{
-		TArray<UPrimitiveComponent*> SelectedComponents;
-		GEditor->MoveViewportCamerasToActor(Actors, SelectedComponents, true);
+		TArray<FRigElementKey> SelectedRigElements;
+		for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
+		{
+			if (UControlRig* ControlRig = RuntimeRigPtr.Get())
+			{
+				SelectedRigElements.Append(GetSelectedRigElements(ControlRig));
+			}
+		}
+
+		FrameItems(SelectedRigElements);
 	}
 }
 
