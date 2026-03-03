@@ -148,6 +148,9 @@ private:
 
 	// Resequencer for maintaining frame order per subject
 	void ResequenceAndPushFrame(const FLiveLinkSubjectKey& SubjectKey, FLiveLinkFrameDataStruct&& FrameData);
+	
+	// Cache Message Bus settings
+	void CacheMessageBusSourceSettings();
 
 private:
 
@@ -214,6 +217,9 @@ private:
 
 	FText SourceType;
 	FText SourceMachineName;
+
+	/** Weak pointer to the source settings, used to cache source settings values when they're modified. */
+	TWeakObjectPtr<class ULiveLinkMessageBusSourceSettings> SourceSettings;
 
 	// Time we last received anything 
 	double ConnectionLastActive;

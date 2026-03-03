@@ -35,6 +35,25 @@ public:
 	/** Maximum time in seconds to hold frames waiting for missing frames. */
 	UPROPERTY(config, EditAnywhere, Category = "Resequencing", meta = (EditCondition = "bEnableFrameResequencing", ClampMin = "0.01", ClampMax = "10.0"))
 	float ResequencerMaxWaitTimeSeconds = 0.1f;
+
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override
+	{
+		Super::PostEditChangeProperty(PropertyChangedEvent);
+
+		if (PropertyChangedEvent.Property &&
+				(PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(ULiveLinkMessageBusSourceSettings, bEnableFrameResequencing)
+				|| PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(ULiveLinkMessageBusSourceSettings, ResequencerMaxBufferSize)
+				|| PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(ULiveLinkMessageBusSourceSettings, ResequencerMaxWaitTimeSeconds)))
+		{
+			OnPropertyChangedDelegate.Broadcast();
+		}
+	}
+
+	/** Delegate triggered whenever a message bus source settings property is modified. */
+	FTSSimpleMulticastDelegate OnPropertyChangedDelegate;
+#endif
+
 };
 
 #undef UE_API

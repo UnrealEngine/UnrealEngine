@@ -134,17 +134,33 @@ FLiveLinkMessageBusSource::FLiveLinkMessageBusSource(const FText& InSourceType, 
 	, MachineTimeOffset(InMachineTimeOffset)
 	, bDiscovering(false)
 	, bInitialized(false )
-{}
+{
+}
 
 void FLiveLinkMessageBusSource::InitializeSettings(ULiveLinkSourceSettings* Settings)
 {
-	if (const ULiveLinkMessageBusSourceSettings* MessageBusSettings = Cast<ULiveLinkMessageBusSourceSettings>(Settings))
+	if (ULiveLinkMessageBusSourceSettings* MessageBusSettings = Cast<ULiveLinkMessageBusSourceSettings>(Settings))
+	{
+		SourceSettings = TWeakObjectPtr<ULiveLinkMessageBusSourceSettings>(MessageBusSettings);
+
+#if WITH_EDITOR
+		MessageBusSettings->OnPropertyChangedDelegate.AddRaw(this, &FLiveLinkMessageBusSource::CacheMessageBusSourceSettings);
+#endif
+
+		CacheMessageBusSourceSettings();
+	}
+}
+
+void FLiveLinkMessageBusSource::CacheMessageBusSourceSettings()
+{
+	if (const ULiveLinkMessageBusSourceSettings* MessageBusSettings = SourceSettings.Get())
 	{
 		bCachedEnableFrameResequencing.store(MessageBusSettings->bEnableFrameResequencing, std::memory_order_relaxed);
 		CachedResequencerMaxBufferSize.store(MessageBusSettings->ResequencerMaxBufferSize, std::memory_order_relaxed);
 		CachedResequencerMaxWaitTimeSeconds.store(MessageBusSettings->ResequencerMaxWaitTimeSeconds, std::memory_order_relaxed);
 	}
 }
+
 
 void FLiveLinkMessageBusSource::ReceiveClient(ILiveLinkClient* InClient, FGuid InSourceGuid)
 {
@@ -662,6 +678,13 @@ void FLiveLinkMessageBusSource::SendConnectMessage()
 
 bool FLiveLinkMessageBusSource::RequestSourceShutdown()
 {
+#if WITH_EDITOR
+	if (ULiveLinkMessageBusSourceSettings* MessageBusSettings = SourceSettings.Get())
+	{
+		MessageBusSettings->OnPropertyChangedDelegate.RemoveAll(this);
+	}
+#endif
+
 	if (!bInitialized)
 	{
 		return true;
