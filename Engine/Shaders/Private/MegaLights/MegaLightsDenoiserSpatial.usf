@@ -236,7 +236,7 @@ void DenoiserSpatialCS(
 					{
 						float2 NeighborOffsetInRect = Hammersley16(NeighborIndex, NumSamples, RandomSeed);
 						float2 NeighborOffset = UniformSampleDiskConcentric(NeighborOffsetInRect) * SpatialFilterKernelRadius;
-						int2 NeighborCoord = (int2)(ScreenCoord + NeighborOffset);
+						int2 NeighborCoord = (int2)(ScreenCoord + NeighborOffset + 0.5);
 
 						if (all(and(NeighborCoord >= View.ViewRectMinAndSize.xy, NeighborCoord < (View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))))
 						{

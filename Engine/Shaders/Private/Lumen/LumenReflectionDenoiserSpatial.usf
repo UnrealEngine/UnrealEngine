@@ -108,7 +108,7 @@ void LumenReflectionDenoiserSpatialCS(
 			{
 				float2 NeighborOffsetInRect = Hammersley16(NeighborIndex, NumSamples, RandomSeed);
 				float2 NeighborOffset = UniformSampleDiskConcentric(NeighborOffsetInRect) * KernelRadiusInPixels;
-				int2 NeighborCoord = (int2)(Coord.SvPosition + NeighborOffset);
+				int2 NeighborCoord = (int2)(Coord.SvPosition + NeighborOffset + 0.5);
 
 				if (all(and(NeighborCoord >= View.ViewRectMinAndSize.xy, NeighborCoord < (View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))))
 				{
