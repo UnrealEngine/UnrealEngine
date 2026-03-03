@@ -3140,9 +3140,8 @@ namespace VulkanRHI
 		return OutAllocation.IsValid();
 	}
 
-	bool FMemoryManager::AllocateDedicatedImageMemory(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, VkImage Image, const VkMemoryRequirements& MemoryReqs, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line)
+	bool FMemoryManager::AllocateDedicatedImageMemory(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, VkImage Image, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line)
 	{
-#if VULKAN_SUPPORTS_DEDICATED_ALLOCATION
 		SCOPED_NAMED_EVENT(FVulkanMemoryManager_AllocateDedicatedImageMemory, FColor::Cyan);
 		VkImageMemoryRequirementsInfo2KHR ImageMemoryReqs2;
 		ZeroVulkanStruct(ImageMemoryReqs2, VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2_KHR);
@@ -3156,8 +3155,9 @@ namespace VulkanRHI
 		MemoryReqs2.pNext = &DedMemoryReqs;
 
 		VulkanRHI::vkGetImageMemoryRequirements2(Device.GetHandle(), &ImageMemoryReqs2, &MemoryReqs2);
+		const VkMemoryRequirements& MemoryReqs = MemoryReqs2.memoryRequirements;
 
-		bool bUseDedicated = DedMemoryReqs.prefersDedicatedAllocation != VK_FALSE || DedMemoryReqs.requiresDedicatedAllocation != VK_FALSE;
+		const bool bUseDedicated = DedMemoryReqs.prefersDedicatedAllocation != VK_FALSE || DedMemoryReqs.requiresDedicatedAllocation != VK_FALSE;
 		if (bUseDedicated)
 		{
 			uint32 TypeIndex = 0;
@@ -3189,10 +3189,6 @@ namespace VulkanRHI
 		{
 			return AllocateImageMemory(OutAllocation, AllocationOwner, MemoryReqs, MemoryPropertyFlags, MetaType, bExternal, File, Line);
 		}
-#else
-		checkNoEntry();
-		return false;
-#endif
 	}
 
 
