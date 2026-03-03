@@ -157,6 +157,7 @@ static void EngineLoop(FModelInterface* ModelInterface)
 
 		if (IsEngineExitRequested())
 		{
+			FTelemetryService::Get()->Exit();
 			// Dispose here so SCCProvider has time to clean up
 			ModelInterface->Dispose();
 		}

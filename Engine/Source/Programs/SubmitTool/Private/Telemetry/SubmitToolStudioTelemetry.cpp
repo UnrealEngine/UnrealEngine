@@ -37,16 +37,33 @@ void FSubmitToolStudioTelemetry::BlockFlush(float InTimeout) const
 }
 void FSubmitToolStudioTelemetry::CustomEvent(const FString& InEventId, const TArray<FAnalyticsEventAttribute>& InAttribs) const
 {
-	FStudioTelemetry::Get().RecordEvent(InEventId, InAttribs);
+	if (!bExiting)
+	{
+		FStudioTelemetry::Get().RecordEvent(InEventId, InAttribs);
+	}
+}
+
+void FSubmitToolStudioTelemetry::Exit()
+{
+	bExiting = true;
+	FStudioTelemetry::Get().RecordEvent(
+		TEXT("SubmitTool.StandAlone.Exit"),
+		MakeAnalyticsEventAttributeArray(
+			TEXT("Version"), FAppVersion::GetVersion()
+		)
+	);
 }
 
 void FSubmitToolStudioTelemetry::SubmitSucceeded(TArray<FAnalyticsEventAttribute>&& InAttribs) const
 {
-	FStudioTelemetry::Get().RecordEvent(
-		TEXT("SubmitTool.StandAlone.Submit.Succeeded"),
-		AppendAnalyticsEventAttributeArray(
-			InAttribs,
-			TEXT("Version"), FAppVersion::GetVersion()
-		)
-	);
+	if (!bExiting)
+	{ 
+		FStudioTelemetry::Get().RecordEvent(
+			TEXT("SubmitTool.StandAlone.Submit.Succeeded"),
+			AppendAnalyticsEventAttributeArray(
+				InAttribs,
+				TEXT("Version"), FAppVersion::GetVersion()
+			)
+		);
+	}
 }
