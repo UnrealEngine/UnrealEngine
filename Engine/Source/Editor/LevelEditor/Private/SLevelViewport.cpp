@@ -709,6 +709,17 @@ void SLevelViewport::OnPerformanceSettingsChanged(UObject* Obj, FPropertyChanged
 	}
 }
 
+void SLevelViewport::OnToggleEditorShortcutsInPIE()
+{
+	ULevelEditorPlaySettings* const PlaySettings = GetMutableDefault<ULevelEditorPlaySettings>();
+	PlaySettings->EnableEditorShortcutsInPIE = !PlaySettings->EnableEditorShortcutsInPIE;
+}
+
+bool SLevelViewport::IsEditorShortcutsEnabledInPIE()
+{
+	return GetDefault<ULevelEditorPlaySettings>()->EnableEditorShortcutsInPIE;
+}
+
 FSceneViewport* SLevelViewport::GetGameSceneViewport() const
 {
 	return ActiveViewport.Get();
@@ -794,12 +805,18 @@ FReply SLevelViewport::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& 
 
 	FReply Reply = FReply::Unhandled();
 
+	bool bEnableEditorShortcuts = true;
+	if (ULevelEditorPlaySettings* const PlaySettings = GetMutableDefault<ULevelEditorPlaySettings>())
+	{
+		bEnableEditorShortcuts = PlaySettings->EnableEditorShortcutsInPIE;
+	}
+
 	if( HasPlayInEditorViewport() || LevelViewportClient->IsSimulateInEditorViewport() )
 	{
 		// Only process commands for pie when a play world is active
 		bool bHandled = FPlayWorldCommands::GlobalPlayWorldActions->ProcessCommandBindings( InKeyEvent );
 		
-		if (HasPlayInEditorViewport())
+		if (bEnableEditorShortcuts && HasPlayInEditorViewport())
 		{
 			bHandled = bHandled || PIECommands->ProcessCommandBindings(InKeyEvent);
 		}
@@ -1747,6 +1764,13 @@ void SLevelViewport::BindOptionCommands( FUICommandList& OutCommandList )
 		FExecuteAction::CreateSP( this, &SLevelViewport::ToggleViewportToolbarVisibility ),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP( this, &SLevelViewport::IsViewportToolbarVisible )
+		);
+
+	OutCommandList.MapAction(
+		ViewportActions.EnableEditorShortcutsInPIE,
+		FExecuteAction::CreateSP( this, &SLevelViewport::OnToggleEditorShortcutsInPIE ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( this, &SLevelViewport::IsEditorShortcutsEnabledInPIE )
 		);
 }
 

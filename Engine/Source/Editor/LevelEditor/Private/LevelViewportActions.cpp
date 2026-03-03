@@ -107,6 +107,8 @@ void FLevelViewportCommands::RegisterCommands()
 		FInputChord()
 	);
 
+	UI_COMMAND( EnableEditorShortcutsInPIE, "Enable editor keyboard shortcuts", "Enable editor keyboard shortcuts when PIE is active", EUserInterfaceActionType::ToggleButton, FInputChord() );
+
 	// Generate a command for each volume class
 	{
 		UI_COMMAND( ShowAllVolumes, "Show All Volumes", "Shows all volumes", EUserInterfaceActionType::Button, FInputChord() );

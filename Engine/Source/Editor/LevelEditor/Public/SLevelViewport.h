@@ -897,6 +897,12 @@ private:
 	/** Updates the real-time overrride applied to the viewport */
 	UE_API void OnPerformanceSettingsChanged(UObject* Obj, struct FPropertyChangedEvent& ChangeEvent);
 
+	/** Called when the user wants to enable or disable editor shortcuts when PIE is active. */
+	UE_API void OnToggleEditorShortcutsInPIE();
+
+	/** Called to determine when editor shortcuts in PIE is active. */
+	UE_API bool IsEditorShortcutsEnabledInPIE();
+
 private:
 	/** Tab which this viewport is located in */
 	TWeakPtr<class FLevelViewportLayout> ParentLayout;

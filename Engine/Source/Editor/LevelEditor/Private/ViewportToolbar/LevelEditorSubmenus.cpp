@@ -2567,6 +2567,11 @@ FToolMenuEntry CreatePIESettingsSubmenu()
 							BuildPIEVolumeControlCustomWidget(Context->LevelViewport),
 							LOCTEXT("PIEVolumeControlLabel", "Volume")
 						));
+						FToolMenuEntry EditorShortcutsEntry = FToolMenuEntry::InitMenuEntry(FLevelViewportCommands::Get().EnableEditorShortcutsInPIE,
+							TAttribute<FText>(), TAttribute<FText>(),
+							FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.BrowseViewportControls"));
+						EditorShortcutsEntry.SetShowInToolbarTopLevel(true);
+						SettingsSection.AddEntry(EditorShortcutsEntry);
 					}
 					
 					// Viewport advanced settings

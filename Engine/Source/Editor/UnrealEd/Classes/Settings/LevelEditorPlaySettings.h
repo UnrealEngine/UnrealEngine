@@ -291,6 +291,10 @@ public:
 	/** Whether to automatically solo audio in first PIE client. */
 	UPROPERTY(config, EditAnywhere, Category = PlayInEditor, meta = (ToolTip="Whether to automatically solo audio in first PIE client", EditCondition="EnableGameSound", DisplayName = "Solo Audio in First PIE Client"))
 	bool SoloAudioInFirstPIEClient;
+	
+	/** Whether to enable the editor's keyboard shortcuts in PIE. */
+	UPROPERTY(config, EditAnywhere, Category = PlayInEditor, meta = (ToolTip="Enable editor keyboard shortcuts when PIE is active", DisplayName = "Enable editor keyboard shortcuts"))
+	bool EnableEditorShortcutsInPIE;
 
 	/** Whether to play a sound when entering and exiting PIE */
 	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = PlayInEditor, meta = (DisplayName = "Enable PIE Enter and Exit Sounds"))

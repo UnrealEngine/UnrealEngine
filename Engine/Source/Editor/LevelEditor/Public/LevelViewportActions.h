@@ -162,6 +162,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	TSharedPtr< FUICommandInfo > FocusViewportToSelectedActors;
 
+	/** Enable editor shortcuts when PIE is active */
+	TSharedPtr< FUICommandInfo > EnableEditorShortcutsInPIE;
+
 	/**
 	 * Bookmarks                   
 	 */
