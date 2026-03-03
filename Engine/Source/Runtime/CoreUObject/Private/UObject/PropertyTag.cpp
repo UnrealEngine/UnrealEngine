@@ -467,7 +467,7 @@ void operator<<(FStructuredArchive::FSlot Slot, FPropertyTag& Tag)
 		}
 		if (Tag.HasPropertyGuid)
 		{
-			PropertyTagFlags = EPropertyTagFlags::HasPropertyGuid;
+			PropertyTagFlags |= EPropertyTagFlags::HasPropertyGuid;
 		}
 		if (PropertyTagExtensions != EPropertyTagExtension::NoExtension)
 		{
