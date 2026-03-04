@@ -1084,7 +1084,7 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 	// stage/package/deploy
 	if (bPreStaged)
 	{
-		UATCommand += TEXT(" -prestage");
+		UATCommand += TEXT(" -prestaged");
 	}
 
 	if (InBuildCookRun->GetDeploymentMode() != ELauncherProfileDeploymentModes::DoNotDeploy)
