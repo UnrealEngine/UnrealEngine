@@ -59,6 +59,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasDeferredHostOperations : 1;
 			uint64 HasEXTCalibratedTimestamps : 1;
 			uint64 HasEXTDescriptorBuffer : 1;
+			uint64 HasEXTDescriptorHeap : 1;
 			uint64 HasEXTDeviceFault : 1;
 			uint64 HasEXTMeshShader : 1;
 			uint64 HasEXTToolingInfo : 1;
@@ -165,6 +166,7 @@ struct FOptionalVulkanDeviceExtensionProperties
 	VkPhysicalDeviceMaintenance7PropertiesKHR PhysicalDeviceMaintenance7Properties;
 
 	VkPhysicalDeviceDescriptorBufferPropertiesEXT DescriptorBufferProps;
+	VkPhysicalDeviceDescriptorHeapPropertiesEXT DescriptorHeapProps;
 	VkPhysicalDeviceSubgroupSizeControlPropertiesEXT SubgroupSizeControlProperties;
 
 	VkPhysicalDeviceAccelerationStructurePropertiesKHR AccelerationStructureProps;

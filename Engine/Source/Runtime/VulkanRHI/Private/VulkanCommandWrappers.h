@@ -319,6 +319,13 @@ struct FWrapLayer
 	static void GetSwapchainTimeDomainPropertiesEXT(VkResult Result, VkDevice Device, VkSwapchainKHR Swapchain, VkSwapchainTimeDomainPropertiesEXT* SwapchainTimeDomainProperties, uint64_t* TimeDomainsCounter) VULKAN_LAYER_BODY
 	static void GetSwapchainTimingPropertiesEXT(VkResult Result, VkDevice Device, VkSwapchainKHR Swapchain, VkSwapchainTimingPropertiesEXT* SwapchainTimingProperties, uint64_t* SwapchainTimingPropertiesCounter) VULKAN_LAYER_BODY
 	static void SetSwapchainPresentTimingQueueSizeEXT(VkResult Result, VkDevice Device, VkSwapchainKHR Swapchain, uint32_t Size) VULKAN_LAYER_BODY
+
+	static void CmdBindResourceHeapEXT(VkResult Result, VkCommandBuffer CommandBuffer, const VkBindHeapInfoEXT* BindInfo) VULKAN_LAYER_BODY
+	static void CmdBindSamplerHeapEXT(VkResult Result, VkCommandBuffer CommandBuffer, const VkBindHeapInfoEXT* BindInfo) VULKAN_LAYER_BODY
+	static void CmdPushDataEXT(VkResult Result, VkCommandBuffer CommandBuffer, const VkPushDataInfoEXT* PushDataInfo) VULKAN_LAYER_BODY
+	static void GetPhysicalDeviceDescriptorSizeEXT(VkDeviceSize OutSize, VkPhysicalDevice PhysicalDevice, VkDescriptorType DescriptorType) VULKAN_LAYER_BODY
+	static void WriteResourceDescriptorsEXT(VkResult Result, VkDevice Device, uint32_t ResourceCount, const VkResourceDescriptorInfoEXT* Resources, const VkHostAddressRangeEXT* Descriptors) VULKAN_LAYER_BODY
+	static void WriteSamplerDescriptorsEXT(VkResult Result, VkDevice Device, uint32_t SamplerCount, const VkSamplerCreateInfo* Samplers, const VkHostAddressRangeEXT* Descriptors) VULKAN_LAYER_BODY
 };
 
 
@@ -2263,6 +2270,53 @@ namespace VulkanRHI
 		FWrapLayer::SetSwapchainPresentTimingQueueSizeEXT(Result, Device, Swapchain, Size);
 		return Result;
 	}
+
+	static FORCEINLINE_DEBUGGABLE void vkCmdBindResourceHeapEXT(VkCommandBuffer CommandBuffer, const VkBindHeapInfoEXT* BindInfo)
+	{
+		FWrapLayer::CmdBindResourceHeapEXT(VK_RESULT_MAX_ENUM, CommandBuffer, BindInfo);
+		VULKANAPINAMESPACE::vkCmdBindResourceHeapEXT(CommandBuffer, BindInfo);
+		FWrapLayer::CmdBindResourceHeapEXT(VK_SUCCESS, CommandBuffer, BindInfo);
+	}
+
+	static FORCEINLINE_DEBUGGABLE void vkCmdBindSamplerHeapEXT(VkCommandBuffer CommandBuffer, const VkBindHeapInfoEXT* BindInfo)
+	{
+		FWrapLayer::CmdBindSamplerHeapEXT(VK_RESULT_MAX_ENUM, CommandBuffer, BindInfo);
+		VULKANAPINAMESPACE::vkCmdBindSamplerHeapEXT(CommandBuffer, BindInfo);
+		FWrapLayer::CmdBindSamplerHeapEXT(VK_SUCCESS, CommandBuffer, BindInfo);
+	}
+
+	static FORCEINLINE_DEBUGGABLE void vkCmdPushDataEXT(VkCommandBuffer CommandBuffer, const VkPushDataInfoEXT* PushDataInfo)
+	{
+		FWrapLayer::CmdPushDataEXT(VK_RESULT_MAX_ENUM, CommandBuffer, PushDataInfo);
+		VULKANAPINAMESPACE::vkCmdPushDataEXT(CommandBuffer, PushDataInfo);
+		FWrapLayer::CmdPushDataEXT(VK_SUCCESS, CommandBuffer, PushDataInfo);
+	}
+
+	static FORCEINLINE_DEBUGGABLE VkDeviceSize vkGetPhysicalDeviceDescriptorSizeEXT(VkPhysicalDevice PhysicalDevice, VkDescriptorType DescriptorType)
+	{
+		FWrapLayer::GetPhysicalDeviceDescriptorSizeEXT(0, PhysicalDevice, DescriptorType);
+		const VkDeviceSize OutSize = VULKANAPINAMESPACE::vkGetPhysicalDeviceDescriptorSizeEXT(PhysicalDevice, DescriptorType);
+		FWrapLayer::GetPhysicalDeviceDescriptorSizeEXT(OutSize, PhysicalDevice, DescriptorType);
+		return OutSize;
+	}
+
+	static FORCEINLINE_DEBUGGABLE VkResult vkWriteResourceDescriptorsEXT(VkDevice Device, uint32_t ResourceCount, const VkResourceDescriptorInfoEXT* Resources, const VkHostAddressRangeEXT* Descriptors)
+	{
+		FWrapLayer::WriteResourceDescriptorsEXT(VK_RESULT_MAX_ENUM, Device, ResourceCount, Resources, Descriptors);
+		const VkResult Result = VULKANAPINAMESPACE::vkWriteResourceDescriptorsEXT(Device, ResourceCount, Resources, Descriptors);
+		FWrapLayer::WriteResourceDescriptorsEXT(Result, Device, ResourceCount, Resources, Descriptors);
+		return Result;
+	}
+
+	static FORCEINLINE_DEBUGGABLE VkResult vkWriteSamplerDescriptorsEXT(VkDevice Device, uint32_t SamplerCount, const VkSamplerCreateInfo* Samplers, const VkHostAddressRangeEXT* Descriptors)
+	{
+		FWrapLayer::WriteSamplerDescriptorsEXT(VK_RESULT_MAX_ENUM, Device, SamplerCount, Samplers, Descriptors);
+		const VkResult Result = VULKANAPINAMESPACE::vkWriteSamplerDescriptorsEXT(Device, SamplerCount, Samplers, Descriptors);
+		FWrapLayer::WriteSamplerDescriptorsEXT(Result, Device, SamplerCount, Samplers, Descriptors);
+		return Result;
+	}
+
+
 
 
 #if VULKAN_ENABLE_IMAGE_TRACKING_LAYER

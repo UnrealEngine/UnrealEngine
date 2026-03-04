@@ -292,7 +292,13 @@
 	EnumMacro(PFN_vkGetPastPresentationTimingEXT, vkGetPastPresentationTimingEXT) \
 	EnumMacro(PFN_vkGetSwapchainTimeDomainPropertiesEXT, vkGetSwapchainTimeDomainPropertiesEXT) \
 	EnumMacro(PFN_vkGetSwapchainTimingPropertiesEXT, vkGetSwapchainTimingPropertiesEXT) \
-	EnumMacro(PFN_vkSetSwapchainPresentTimingQueueSizeEXT, vkSetSwapchainPresentTimingQueueSizeEXT)
+	EnumMacro(PFN_vkSetSwapchainPresentTimingQueueSizeEXT, vkSetSwapchainPresentTimingQueueSizeEXT) \
+	EnumMacro(PFN_vkCmdBindResourceHeapEXT, vkCmdBindResourceHeapEXT) \
+	EnumMacro(PFN_vkCmdBindSamplerHeapEXT, vkCmdBindSamplerHeapEXT) \
+	EnumMacro(PFN_vkCmdPushDataEXT, vkCmdPushDataEXT) \
+	EnumMacro(PFN_vkGetPhysicalDeviceDescriptorSizeEXT, vkGetPhysicalDeviceDescriptorSizeEXT) \
+	EnumMacro(PFN_vkWriteResourceDescriptorsEXT, vkWriteResourceDescriptorsEXT) \
+	EnumMacro(PFN_vkWriteSamplerDescriptorsEXT, vkWriteSamplerDescriptorsEXT)
 
 
 
