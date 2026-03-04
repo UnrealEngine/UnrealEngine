@@ -126,8 +126,7 @@ bool FHttpConnectionResponseWriteContext::IsWriteBodyComplete() const
 
 TArray<uint8> FHttpConnectionResponseWriteContext::SerializeHeadersUtf8(HttpVersion::EHttpServerHttpVersion HttpVersion, EHttpServerResponseCodes ResponseCode, const TMap<FString, TArray<FString>>& HeadersMap)
 {
-	FString ResponseHeaderStr = FString::Printf(TEXT("%s %d\r\n"),  
-		*HttpVersion::ToString(HttpVersion), ResponseCode);
+	FString ResponseHeaderStr = FString::Printf(TEXT("%s %d\r\n"),  *HttpVersion::ToString(HttpVersion), static_cast<int16>(ResponseCode));
 
 	for (const auto& KeyValuePair : HeadersMap)
 	{
