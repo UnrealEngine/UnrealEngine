@@ -17,7 +17,7 @@ def run_cmd(cmd, dryrun = False):
         print("== Running command: ", end="")
     print("." + cmd[1:])
     if not dryrun:
-        ret = subprocess.run(cmd)
+        ret = subprocess.run(cmd, shell=True)
         if ret.returncode:
             return (False, ret.returncode)
     return (True, "")
