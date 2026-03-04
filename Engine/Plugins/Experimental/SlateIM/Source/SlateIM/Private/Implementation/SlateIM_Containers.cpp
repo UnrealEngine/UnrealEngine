@@ -665,8 +665,9 @@ namespace SlateIM
 		{
 			if (TSharedPtr<SImTableView> OwningTable = ParentRow->GetOwningTable())
 			{
-				bool bHasExpansionState = false;
-				bool bExpanded = false;
+				// If the default expanded state is true, we have a state because the default is unexpanded.
+				bool bHasExpansionState = bDefaultExpanded;
+				bool bExpanded = bDefaultExpanded;
 				TSharedPtr<ISlateIMContainer> GrandParent = ParentRow->GetParent();
 
 				if (GrandParent->IsA<FSlateIMTableBody>())
