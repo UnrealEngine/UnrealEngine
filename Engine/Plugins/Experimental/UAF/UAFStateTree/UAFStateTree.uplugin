@@ -32,6 +32,10 @@
 		{
 			"Name": "UAFAnimGraph",
 			"Enabled": true
+		},
+		{
+			"Name": "UAFAnimNode",
+			"Enabled": true
 		}
 	],
 	"Modules" :
