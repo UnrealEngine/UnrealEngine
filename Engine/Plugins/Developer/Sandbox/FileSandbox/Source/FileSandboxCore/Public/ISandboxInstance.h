@@ -59,7 +59,9 @@ public:
 	 * @see HotReloadPackages, PurgePackages
 	 */
 	UE_EXPERIMENTAL(5.8, "Reverting of single files does not yet work for all cases. See UE-368478.")
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	[[nodiscard]] virtual FRevertResult RevertSandbox(const FRevertArgs& InArgs = {}) = 0;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	
 	
 	/** Enumerates all files that have been changed (added, removed, or edited). */
