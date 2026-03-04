@@ -136,6 +136,9 @@ void DenoiserSpatialCS(
 
 		float3 CenterDiffuseLighting = DiffuseLightingTexture[ScreenCoord];
 		float3 CenterSpecularLighting = SpecularLightingTexture[ScreenCoord];
+
+		float4 AccumulatedSceneColor = 0.0f;
+
 		if (IsLightingValid(CenterDiffuseLighting))
 		{
 			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);
@@ -323,7 +326,7 @@ void DenoiserSpatialCS(
 				// Composite diffuse and specular into scene color
 				FLightAccumulator LightAccumulator = (FLightAccumulator)0;
 				LightAccumulator_AddSplit(LightAccumulator, DiffuseLighting, SpecularLighting, /*ScatterableLight*/ DiffuseLighting, /*CommonMultiplier*/ 1.0f, Material.bNeedsSeparateSubsurfaceLightAccumulation);
-				float4 AccumulatedSceneColor = LightAccumulator_GetResult(LightAccumulator);
+				AccumulatedSceneColor = LightAccumulator_GetResult(LightAccumulator);
 
 				if (DebugContext.bIsActive)
 				{
@@ -338,22 +341,16 @@ void DenoiserSpatialCS(
 					Print(DebugContext, AccumulatedSceneColor, FontValue, 8, 3);
 				}
 
-#if INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
-				// SceneColor texture for front layer translucency is not cleared so we can't accumulate here
-				RWSceneColor[ScreenCoord] = AccumulatedSceneColor;
-				
-#else // INPUT_TYPE != INPUT_TYPE_FRONTLAYERTRANSLUCENCY
+#if INPUT_TYPE != INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 				RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + AccumulatedSceneColor;
 #endif // INPUT_TYPE != INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 			}
-#if INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
-			else
-			{
-				// SceneColor texture for front layer translucency is not cleared so need to output 0 when there's no valid lighting
-				RWSceneColor[ScreenCoord] = 0.0f;
-			}
-#endif // INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 		}
+
+#if INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
+		// SceneColor texture for front layer translucency is not cleared so always need to write output in this pass
+		RWSceneColor[ScreenCoord] = AccumulatedSceneColor;
+#endif // INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 	}
 	#else
 		#error "Missing DenoiserSpatialCS definition for INPUT_TYPE."
