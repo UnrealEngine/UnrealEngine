@@ -610,6 +610,7 @@ bool IMetaHumanCharacterBuildExtender::IsUEFN() const { return false; }
 const TSoftClassPtr<UMetaHumanCollectionPipeline> IMetaHumanCharacterBuildExtender::GetOverwritePipeline(EMetaHumanDefaultPipelineType InPipelineType, EMetaHumanQualityLevel InQualityLevel) { return {}; }
 void IMetaHumanCharacterBuildExtender::SetCommonPath(const FString& InCommonFolderPath) {}
 TArray<UObject*>IMetaHumanCharacterBuildExtender:: GetRootObjects(const FMetaHumanCharacterEditorBuildParameters& BuildParameters) const { return {}; }
+void IMetaHumanCharacterBuildExtender::PostDuplicateDependencies(const FString& AssetBuildPath, TNotNull<UMetaHumanCharacterInstance*> CharacterInstance) {}
 
 void FMetaHumanCharacterEditorBuild::CollectUObjectReferencesFromStruct(const UStruct* StructType, const void* StructPtr, TArray<UObject*>& OutObjects)
 {
@@ -1527,6 +1528,15 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 					{
 						return true;
 					});
+
+				if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCharacterBuildExtender::FeatureName))
+				{
+					TArray<IMetaHumanCharacterBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterBuildExtender>(IMetaHumanCharacterBuildExtender::FeatureName);
+					for (IMetaHumanCharacterBuildExtender* Extender : Extenders)
+					{
+						Extender->PostDuplicateDependencies(AbsBuildPath, Instance);
+					}
+				}
 			}
 
 			Collection->GetEditorPipeline()->UpdateActorBlueprint(Instance, GeneratedBlueprint);
