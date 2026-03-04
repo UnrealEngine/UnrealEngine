@@ -114,7 +114,10 @@ namespace PV::PlantTraversalHelper
 			for (int32 ChildBranchNumber : BranchChildren)
 			{
 				const int32 ChildBranchIndex = BranchNumberAttribute.Find(ChildBranchNumber);
-				check(ChildBranchIndex != INDEX_NONE);
+				if (!ensure(ChildBranchIndex != INDEX_NONE))
+				{
+					continue;
+				}
 
 				if (BranchParentNumberAttribute[ChildBranchIndex] != BranchNumberAttribute[BranchIndex])
 				{
