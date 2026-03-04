@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "GameFramework/PlayerInput.h"
+#include "GameFramework/PlayerInputDebugging.h"
 #include "Engine/World.h"
 #include "Misc/App.h"
 #include "GlobalRenderResources.h"
@@ -187,6 +188,10 @@ void UPlayerInput::FlushPressedKeys()
 		// Flag each key as having been flushed this frame so that we can correctly evaluate it next time
 		KeyState.bWasJustFlushed = true;
 	}
+
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+	UE::Input::FPlayerInputDebugging::BroadcastPlayerInputFlushed(this);
+#endif
 }
 
 void UPlayerInput::FlushPressedActionBindingKeys(FName ActionName)
@@ -1552,6 +1557,17 @@ bool UPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const IC, co
 		{
 			FoundChords[ChordIndex].FoundIndex = NonAxisDelegates.Num();
 			NonAxisDelegates.Add(FoundChords[ChordIndex]);
+
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+			UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+				this,
+				{
+					.InputComponent = IC,
+					.ListeningObject = FoundChords[ChordIndex].ActionDelegate.GetUObject(),
+					.ActionName = FoundChords[ChordIndex].SourceAction ? FoundChords[ChordIndex].SourceAction->GetActionName().ToString() : TEXT("Unknown"),
+					.InputValue = FoundChords[ChordIndex].KeyEvent == IE_Pressed ? FVector(1.0,0.0,0.0) : FVector(0.0,1.0,0.0),
+				});
+#endif
 		}
 	}
 
@@ -1571,12 +1587,34 @@ bool UPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const IC, co
 					FVector* TouchedLocation = TouchEventLocations.Find(EventIndices[0]);
 					FDelegateDispatchDetails TouchInfo(EventIndices[0], NonAxisDelegates.Num(), TB.TouchDelegate, TouchedLocation != nullptr ? *TouchedLocation : FVector(-1.0f, -1.0f, 0.0f), (ETouchIndex::Type)TouchIndex);
 					NonAxisDelegates.Add(TouchInfo);
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+					UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+						this,
+						{
+							.InputComponent = IC,
+							.ListeningObject = TB.TouchDelegate.GetUObject(),
+							.ActionName = TouchInfo.SourceAction ? TouchInfo.SourceAction->GetActionName().ToString() : TEXT("Unknown"),
+							.InputValue = TouchInfo.TouchLocation,
+						});
+#endif
+					
 					for (int32 EventsIndex = 1; EventsIndex < EventIndices.Num(); ++EventsIndex)
 					{
 						TouchInfo.EventIndex = EventIndices[EventsIndex];
 						TouchedLocation = TouchEventLocations.Find(TouchInfo.EventIndex);
 						TouchInfo.TouchLocation = TouchedLocation != nullptr ? *TouchedLocation : FVector(-1.0f, -1.0f, 0.0f);
 						NonAxisDelegates.Add(TouchInfo);
+
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+						UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+							this,
+							{
+								.InputComponent = IC,
+								.ListeningObject = TB.TouchDelegate.GetUObject(),
+								.ActionName = TouchInfo.SourceAction ? TouchInfo.SourceAction->GetActionName().ToString() : TEXT("Unknown"),
+								.InputValue = TouchInfo.TouchLocation,
+							});
+#endif
 					}
 				}
 				if (TB.bConsumeInput)
@@ -1602,6 +1640,17 @@ bool UPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const IC, co
 				FDelegateDispatchDetails GestureInfo(EventIndices[0], NonAxisDelegates.Num(), GB.GestureDelegate, KeyState->Value.X);
 				NonAxisDelegates.Emplace(MoveTemp(GestureInfo));
 
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+				UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+					this,
+					{
+						.InputComponent = IC,
+						.ListeningObject = GB.GestureDelegate.GetUObject(),
+						.ActionName = GestureInfo.SourceAction ? GestureInfo.SourceAction->GetActionName().ToString() : TEXT("Unknown"),
+						.InputValue = GestureInfo.TouchLocation,
+					});
+#endif
+
 				if (GB.bConsumeInput)
 				{
 					KeysToConsume.AddUnique(GB.GestureKey);
@@ -1623,6 +1672,15 @@ bool UPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const IC, co
 		if ((bHadAnyKeys || !UE::Input::AxisEventsCanBeConsumed) && AB.AxisDelegate.IsBound())
 		{
 			AxisDelegates.Emplace(FAxisDelegateDetails(AB.AxisDelegate, AB.AxisValue));
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+			UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+				this,
+				{
+					.InputComponent = IC,
+					.ActionName = AB.AxisName.ToString(),
+					.InputValue = FVector(AB.AxisValue, 0.0, 0.0),
+				});
+#endif
 		}
 	}
 	for (FInputAxisKeyBinding& AxisKeyBinding : IC->AxisKeyBindings)
@@ -1651,6 +1709,16 @@ bool UPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const IC, co
 		if (AxisKeyBinding.AxisDelegate.IsBound())
 		{
 			AxisDelegates.Emplace(FAxisDelegateDetails(AxisKeyBinding.AxisDelegate, AxisKeyBinding.AxisValue));
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+			UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+				this,
+				{
+					.InputComponent = IC,
+					.ListeningObject = AxisKeyBinding.AxisDelegate.GetUObject(),
+					.ActionName = AxisKeyBinding.AxisKey.GetFName().ToString(),
+					.InputValue = FVector(AxisKeyBinding.AxisValue, 0.0, 0.0),
+				});
+#endif
 		}
 	}
 	for (FInputVectorAxisBinding& VectorAxisBinding : IC->VectorAxisBindings)
@@ -1675,6 +1743,16 @@ bool UPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const IC, co
 		if (VectorAxisBinding.AxisDelegate.IsBound())
 		{
 			VectorAxisDelegates.Emplace(FVectorAxisDelegateDetails(VectorAxisBinding.AxisDelegate, VectorAxisBinding.AxisValue));
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+			UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+				this,
+				{
+					.InputComponent = IC,
+					.ListeningObject = VectorAxisBinding.AxisDelegate.GetUObject(),
+					.ActionName = VectorAxisBinding.AxisKey.GetFName().ToString(),
+					.InputValue = VectorAxisBinding.AxisValue,
+				});
+#endif
 		}
 	}
 

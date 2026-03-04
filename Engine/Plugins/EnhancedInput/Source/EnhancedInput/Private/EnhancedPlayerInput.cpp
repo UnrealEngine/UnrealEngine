@@ -9,6 +9,7 @@
 #include "EnhancedInputModule.h"
 #include "EnhancedInputSubsystemInterface.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerInputDebugging.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "InputMappingContext.h"
@@ -826,7 +827,18 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 					else
 					{
 						Delegate->Execute(*ActionData);
-					}					
+					}
+
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+					UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+						this,
+						{
+							.InputComponent = InputComponent,
+							.ListeningObject = Delegate->GetUObject(),
+							.ActionName = GetPathNameSafe(ActionData->GetSourceAction()),
+							.InputValue = ActionData->GetValue().Get<FVector>(),
+						});
+#endif
 				}
 
 				// Keep track of any delegates which want to consume input away from other lower priority listeners

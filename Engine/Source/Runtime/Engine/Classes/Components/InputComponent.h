@@ -25,6 +25,27 @@ struct TInputUnifiedDelegate
 		return ((FuncDelegate.IsValid() && FuncDelegate->IsBound()) || (FuncDynDelegate.IsValid() && FuncDynDelegate->IsBound()));
 	}
 
+	/** Returns the UObject that this delegate is bound to. */
+	inline UObject* GetUObject() const
+	{
+		if (FuncDelegate.IsValid())
+		{
+			if (FuncDelegate->IsBound())
+			{
+				return FuncDelegate->GetUObject();
+			}
+		}
+		else if (FuncDynDelegate.IsValid())
+		{
+			if (FuncDynDelegate->IsBound())
+			{
+				return FuncDynDelegate->GetUObject();
+			}
+		}
+		
+		return nullptr;
+	}
+	
 	/** Returns if either the native or dynamic delegate is bound to an object */
 	inline bool IsBoundToObject(void const* Object) const
 	{
