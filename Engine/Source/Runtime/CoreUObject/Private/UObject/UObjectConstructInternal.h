@@ -81,7 +81,10 @@ void ConstructUClassNoInitHelper(
 				))
 				{
 					// Register the class's native functions.
-					RegisterNativeFunc();
+					if (RegisterNativeFunc)
+					{
+						RegisterNativeFunc();
+					}
 				}
 				return;
 			}
@@ -127,7 +130,10 @@ void ConstructUClassNoInitHelper(
 	);
 
 	// Register the class's native functions.
-	RegisterNativeFunc();
+	if (RegisterNativeFunc)
+	{
+		RegisterNativeFunc();
+	}
 }
 
 template<typename UEnumClass, typename EnumParams, typename PostNewFn>

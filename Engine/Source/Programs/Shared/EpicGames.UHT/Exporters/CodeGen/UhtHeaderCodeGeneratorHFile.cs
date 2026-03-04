@@ -1642,9 +1642,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			UhtCodeGenerator.ObjectInfo info = ObjectInfos[classObj.ObjectTypeIndex];
 
-			// Export the class's native function registration.
 			builder.Append("private: \\\r\n");
-			builder.Append("\tstatic void StaticRegisterNatives").Append(classObj.SourceName).Append("(); \\\r\n");
 			if (!classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.NoExport))
 			{
 				builder.Append($"\tfriend struct ::{info.RegisteredSingletonName}_Statics; \\\r\n");
@@ -1660,7 +1658,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 			}
 
-			builder.Append('\t').Append("static UClass* GetPrivateStaticClass(); \\\r\n");
 			builder.Append("\tfriend ").Append(classObj.Module.Api).Append("UClass* ::").Append(info.RegisteredSingletonName).Append("(ETypeConstructPhase); \\\r\n");
 
 			builder.Append("public: \\\r\n");
