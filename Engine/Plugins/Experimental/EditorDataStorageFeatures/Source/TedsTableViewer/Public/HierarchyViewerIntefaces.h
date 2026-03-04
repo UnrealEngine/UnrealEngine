@@ -65,7 +65,8 @@ namespace UE::Editor::DataStorage
 		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
 			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const override;
 		
-		UE_API void ForEachHierarchy(TFunctionRef<void(FHierarchyHandle)> VisitFn) const;
+		// Iterate over each contained hierarchy data. The callback can return false to terminate iteration early
+		UE_API void ForEachHierarchyData(TFunctionRef<bool(const TSharedRef<FHierarchyViewerData>&)> VisitFn) const;
 		
 	protected:
 		TArray<TSharedPtr<FHierarchyViewerData>> Hierarchies;

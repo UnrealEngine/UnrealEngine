@@ -44,7 +44,21 @@ namespace UE::Editor::Outliner
 	}
 
 	// @section FTedsOutlinerMultiHierarchyInterface
-	
+
+	void ITedsOutlinerHierarchyDataInterface::ForEachImmediateParent(const DataStorage::ICoreProvider& Storage, DataStorage::RowHandle InRow,
+		FParentIterationCallback Callback)
+	{
+		if (Callback.IsSet())
+		{
+			RowHandle ParentRow = GetParent(Storage, InRow);
+		
+			if (Storage.IsRowAvailable(ParentRow))
+			{
+				Callback(Storage, ParentRow);
+			}
+		}
+	}
+
 	FTedsOutlinerMultiHierarchyInterface::FTedsOutlinerMultiHierarchyInterface(TSharedRef<DataStorage::FHierarchyViewerMultiData> InHierarchyData)
 		: HierarchyData(InHierarchyData)
 	{
@@ -67,9 +81,9 @@ namespace UE::Editor::Outliner
 		const DataStorage::FQueryDescription& OutlinerQueryDescription, TWeakPtr<ISceneOutliner> Outliner, bool bUsingQueryConditionsSyntax)
 	{
 		// For each hierarchy we are displaying, get the parent change column (if present) and add a processor to detect changes to rows with the change column
-		HierarchyData->ForEachHierarchy([this, &Storage](FHierarchyHandle HierarchyHandle)
+		HierarchyData->ForEachHierarchyData([this, &Storage](const TSharedRef<FHierarchyViewerData>& HierarchyViewerData)
 		{
-			if (const UScriptStruct* ParentChangeTag = Storage.GetParentChangedColumnType(HierarchyHandle))
+			if (const UScriptStruct* ParentChangeTag = Storage.GetParentChangedColumnType(HierarchyViewerData->GetHierarchy()))
 			{
 				FString ProcessorName = TEXT("FTedsOutlinerMultiHierarchyInterface: Update Parent for ");
 				ParentChangeTag->GetFName().AppendString(ProcessorName);
@@ -95,6 +109,8 @@ namespace UE::Editor::Outliner
 				
 				HierarchyChangeQueries.Add(Storage.RegisterQuery(MoveTemp(UpdateParentQueryDescription)));
 			}
+
+			return true;
 		});
 	}
 
@@ -106,7 +122,26 @@ namespace UE::Editor::Outliner
 		}
 		HierarchyChangeQueries.Empty();
 	}
-	
+
+	void FTedsOutlinerMultiHierarchyInterface::ForEachImmediateParent(const DataStorage::ICoreProvider& Storage, DataStorage::RowHandle InRow,
+		FParentIterationCallback Callback)
+	{
+		if (Callback.IsSet())
+		{
+			HierarchyData->ForEachHierarchyData([InRow, Callback, &Storage](const TSharedRef<FHierarchyViewerData>& HierarchyViewerData) -> bool
+			{
+				RowHandle ParentRow = HierarchyViewerData->GetParent(Storage, InRow);
+				
+				if (Storage.IsRowAvailable(ParentRow))
+				{
+					return Callback(Storage, ParentRow);
+				}
+
+				return true;
+			});
+		}
+	}
+
 	// @section FTedsOutlinerHierarchyData
 	
 	FTedsOutlinerHierarchyData FTedsOutlinerHierarchyData::GetDefaultHierarchyData()

@@ -73,10 +73,6 @@ TSharedRef<SWidget> FTedsOutlinerTreeItem::GenerateLabelWidget(ISceneOutliner& O
 {
 	if (TSharedPtr TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
 	{
-		ICoreProvider* Storage = TedsOutlinerImplPin->GetStorage();
-		FHierarchyHandle Hierarchy = Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
-		Storage->SetParentRow(Hierarchy, RowHandle, TedsOutlinerImplPin->GetOutlinerRowHandle());
-
 		return TedsOutlinerImplPin->CreateLabelWidgetForItem(RowHandle, *this, InRow, CanInteract());
 	}
 	return SNullWidget::NullWidget;

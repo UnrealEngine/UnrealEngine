@@ -125,6 +125,7 @@ public:
 		DataStorage::IUiProvider& StorageUi,
 		const DataStorage::IUiProvider::FPurposeID& Purpose,
 		DataStorage::RowHandle TargetRow,
+		const DataStorage::RowHandle OutlinerWidgetRow,
 		ISceneOutlinerTreeItem& TreeItem,
 		const STableRow<FSceneOutlinerTreeItemPtr>& RowItem,
 		bool bInteractable = true);
@@ -289,6 +290,12 @@ protected:
 
 	// The executor used to update the query stack stack.
 	TUniquePtr<DataStorage::QueryStack::FExplicitUpdateExecutor> QueryStackExecutor;
+	
+	// A query stack node that keeps a sorted copy of the initial query results (i.e without any filters or search) for fast lookup
+	TSharedPtr<DataStorage::QueryStack::FRowHandleSortNode> InitialQueryResultsSortedNode;
+	
+	// The executor used to update the node storing a copy of the initial query results. This is updated on demand and not every tick
+	TUniquePtr<DataStorage::QueryStack::FExplicitUpdateExecutor> InitialQueryResultsSortedNodeExecutor;
 
 	// Query to get all selected rows, track selection added, track selection removed
 	DataStorage::QueryHandle SelectedRowsQuery = DataStorage::InvalidQueryHandle;

@@ -120,11 +120,17 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	void FHierarchyViewerMultiData::ForEachHierarchy(TFunctionRef<void(FHierarchyHandle)> VisitFn) const
+	void FHierarchyViewerMultiData::ForEachHierarchyData(TFunctionRef<bool(const TSharedRef<FHierarchyViewerData>&)> VisitFn) const
 	{
 		for (const TSharedPtr<FHierarchyViewerData>& Data : Hierarchies)
 		{
-			VisitFn(Data->GetHierarchy());
+			if (Data)
+			{
+				if (!VisitFn(Data.ToSharedRef()))
+				{
+					return;
+				}
+			}
 		}
 	}
 }

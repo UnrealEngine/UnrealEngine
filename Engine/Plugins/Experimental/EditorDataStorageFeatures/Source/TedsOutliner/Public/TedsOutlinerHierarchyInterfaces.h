@@ -33,6 +33,12 @@ namespace UE::Editor::Outliner
 		
 		// Unregister any queries required by this data interface
 		virtual void UnregisterQueries(DataStorage::ICoreProvider& Storage) = 0;
+		
+		using FParentIterationCallback = TFunction<bool(const DataStorage::ICoreProvider& Context, DataStorage::RowHandle Parent)>;
+		
+		// Iterate over the immediate parents of InRow. In the simple case this is just one parent, but if this is a complex hierarchy combining multiple
+		// individual ones there could be multiple immediate parents
+		virtual void ForEachImmediateParent(const DataStorage::ICoreProvider& Storage, DataStorage::RowHandle InRow, FParentIterationCallback Callback);
 	};
 	
 	// Hierarchy Data interface that can be used to combine multiple hierarchies into one view
@@ -52,6 +58,8 @@ namespace UE::Editor::Outliner
 			TWeakPtr<ISceneOutliner> Outliner, bool bUsingQueryConditionsSyntax) override;
 		
 		UE_API virtual void UnregisterQueries(DataStorage::ICoreProvider& Storage) override;
+		
+		UE_API virtual void ForEachImmediateParent(const DataStorage::ICoreProvider& Storage, DataStorage::RowHandle InRow, FParentIterationCallback Callback) override;
 		
 	protected:
 		TSharedRef<DataStorage::FHierarchyViewerMultiData> HierarchyData;

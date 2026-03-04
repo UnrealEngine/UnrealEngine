@@ -114,6 +114,7 @@ namespace LabelWidgetUtils
 		DataStorage::ICoreProvider& Storage,
 		DataStorage::IUiProvider& StorageUi,
 		const DataStorage::RowHandle TargetRow,
+		const DataStorage::RowHandle OutlinerWidgetRow,
 		ISceneOutlinerTreeItem& TreeItem,
 		const STableRow<FSceneOutlinerTreeItemPtr>& RowItem,
 		const bool bInteractable)
@@ -128,7 +129,7 @@ namespace LabelWidgetUtils
 		checkf(WidgetRow != InvalidRowHandle, TEXT("Expected valid row handle!"));
 
 		FHierarchyHandle Hierarchy = Storage.FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
-		Storage.SetParentRow(Hierarchy, WidgetRow, TargetRow);
+		Storage.SetParentRow(Hierarchy, WidgetRow, OutlinerWidgetRow);
 
 		if (FTypedElementRowReferenceColumn* RowReference = Storage.GetColumn<FTypedElementRowReferenceColumn>(WidgetRow))
 		{
@@ -465,6 +466,7 @@ TSharedRef<SWidget> FTedsOutlinerImpl::CreateLabelWidget(
 	DataStorage::IUiProvider& StorageUi,
 	const DataStorage::IUiProvider::FPurposeID& Purpose,
 	DataStorage::RowHandle TargetRow,
+	const DataStorage::RowHandle OutlinerWidgetRow,
 	ISceneOutlinerTreeItem& TreeItem,
 	const STableRow<FSceneOutlinerTreeItemPtr>& RowItem,
 	bool bInteractable)
@@ -475,7 +477,7 @@ TSharedRef<SWidget> FTedsOutlinerImpl::CreateLabelWidget(
 		return SNullWidget::NullWidget;
 	}
 
-	TSharedPtr<SWidget> Widget = LabelWidgetUtils::CreateLabelWidgetInternal(*WidgetConstructor, Storage, StorageUi, TargetRow, TreeItem, RowItem, bInteractable);
+	TSharedPtr<SWidget> Widget = LabelWidgetUtils::CreateLabelWidgetInternal(*WidgetConstructor, Storage, StorageUi, TargetRow, OutlinerWidgetRow, TreeItem, RowItem, bInteractable);
 	if (!Widget)
 	{
 		return SNullWidget::NullWidget;
@@ -491,7 +493,7 @@ TSharedRef<SWidget> FTedsOutlinerImpl::CreateLabelWidget(
 
 TSharedRef<SWidget>FTedsOutlinerImpl::CreateLabelWidgetForItem(DataStorage::RowHandle TargetRow, ISceneOutlinerTreeItem& TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& RowItem, bool bIsInteractable) const
 {
-	return CreateLabelWidget(*Storage, *StorageUi, LabelWidgetPurpose, TargetRow, TreeItem, RowItem, bIsInteractable);
+	return CreateLabelWidget(*Storage, *StorageUi, LabelWidgetPurpose, TargetRow, GetOutlinerRowHandle(), TreeItem, RowItem, bIsInteractable);
 }
 
 void FTedsOutlinerImpl::AddExternalQuery(const FName& QueryName, const QueryHandle& InQueryHandle)
@@ -809,17 +811,40 @@ DataStorage::RowHandle FTedsOutlinerImpl::GetParentRow(DataStorage::RowHandle In
 		return DataStorage::InvalidRowHandle;
 	}
 	
-	const DataStorage::RowHandle ParentRowHandle = HierarchyData->GetParent(*Storage, InRowHandle);
+	RowHandle ParentRowHandle = DataStorage::InvalidRowHandle;
+	DataStorage::FRowHandleArrayView Rows;
+
+	if (ShouldForceShowParentRows())
+	{
+		// We want to only include parents that match the initial query but not any additional filters. This essentially acts as 
+		// a way to force show parents even if they don't match the current filter but their child does
+	
+		// Update this on demand, if the results are already sorted no work is done
+		InitialQueryResultsSortedNodeExecutor->Update();
+	
+		Rows = InitialQueryResultsSortedNode->GetRows();
+	}
+	else
+	{
+		// If we aren't force showing parents, make sure the parent also matches the final query with all additional filters included
+		Rows = RowHandleSortNode->GetRows();
+	}
+	
+	// Iterate through each parent in case there are multiple hierarchies, so that we don't stop if the first parent doesn't match our condition and
+	// instead keep looking
+	HierarchyData->ForEachImmediateParent(*Storage, InRowHandle, [&ParentRowHandle, &Rows](const ICoreProvider& Storage, RowHandle ParentRow)
+		{
+			// The results are sorted by row handle so a binary search is done here
+			if (Rows.Contains(ParentRow))
+			{
+				ParentRowHandle = ParentRow;
+				return false; // We have found a valid parent, no need to continue iteration
+			}
+			
+			return true;
+		});
 	
 	if (!Storage->IsRowAvailable(ParentRowHandle))
-	{
-		return DataStorage::InvalidRowHandle;
-	}
-
-	// If the row doesn't exist in our query stack results, it doesn't match the query and should not be displayed
-	DataStorage::FRowHandleArrayView Rows(RowHandleSortNode->GetRows());
-
-	if (!Rows.Contains(ParentRowHandle))
 	{
 		return DataStorage::InvalidRowHandle;
 	}
@@ -865,6 +890,17 @@ void FTedsOutlinerImpl::RecompileQueries()
 
 	// Node to collect all rows matching the initial query (stored so OR filters can filter on the original query)
 	InitialRowCollectorNode = MakeShared<FRowQueryResultsNode>(*Storage, InitialQueryNode, SyncActions);
+	
+	// We store a copy of the collected rows into an array sorted by row handles for faster lookup
+	TSharedRef<FRowCopyNode> InitialCopyNode = MakeShared<FRowCopyNode>(InitialRowCollectorNode);
+	InitialQueryResultsSortedNode = MakeShared<FRowHandleSortNode>(InitialCopyNode);
+	
+	static int InstanceCounter = 0;
+	
+	// InstanceCounter is incremented later on
+	InitialQueryResultsSortedNodeExecutor = 
+		MakeUnique<QueryStack::FExplicitUpdateExecutor>(FName("TedsOutlinerInitialResults", InstanceCounter++), InitialQueryResultsSortedNode);
+
 
 	// Node to collect all rows matching the composite query
 	CombinedRowCollectorNode = MakeShared<FRowQueryResultsNode>(*Storage, CombinedQueryNode, SyncActions);
@@ -921,7 +957,6 @@ void FTedsOutlinerImpl::RecompileQueries()
 
 	// A custom node to store row handle -> sort index mapping.
 	RowSortMapNode = MakeShared<FRowMapNode>(RowPrimaryInversionNode);
-	static int InstanceCounter = 0;
 	QueryStackExecutor = MakeUnique<QueryStack::FExplicitUpdateExecutor>(FName("TedsOutliner", InstanceCounter++), RowSortMapNode);
 
 	// Our final query to collect rows to populate the Outliner - currently the same as the initial query the user provided
