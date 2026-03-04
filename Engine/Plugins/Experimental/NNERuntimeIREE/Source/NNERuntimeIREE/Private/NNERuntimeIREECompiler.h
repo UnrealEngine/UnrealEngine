@@ -8,6 +8,8 @@
 
 #include "NNERuntimeIREECompiler.generated.h"
 
+struct FNNERuntimeIREECpuCompilerSettings;
+
 USTRUCT()
 struct FNNERuntimeIREEArchitectureInfoCPU
 {
@@ -94,7 +96,7 @@ namespace UE::NNERuntimeIREE::CPU
 
 	public:
 		~FCompiler() {};
-		static TUniquePtr<FCompiler> Make(const FString& InTargetPlatformName);
+		static TUniquePtr<FCompiler> Make(const FString& InTargetPlatformName, const FNNERuntimeIREECpuCompilerSettings& CompilerSettings);
 
 	public:
 		const FMD5Hash& GetHash() const { return Hash; }

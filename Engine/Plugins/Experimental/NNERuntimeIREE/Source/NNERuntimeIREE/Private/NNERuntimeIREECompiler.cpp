@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NNERuntimeIREECompiler.h"
+#include "Logging/LogVerbosity.h"
+#include "Misc/CString.h"
+#include "Templates/UnrealTemplate.h"
 
 #ifdef WITH_NNE_RUNTIME_IREE
 #if WITH_EDITOR
@@ -17,6 +20,7 @@
 #include "Misc/Paths.h"
 #include "NNE.h"
 #include "NNERuntimeIREELog.h"
+#include "NNERuntimeIREESettings.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Templates/SharedPointer.h"
@@ -51,7 +55,7 @@ namespace UE::NNERuntimeIREE
 
 		}
 
-		TUniquePtr<FCompiler> FCompiler::Make(const FString& InTargetPlatformName)
+		TUniquePtr<FCompiler> FCompiler::Make(const FString& InTargetPlatformName, const FNNERuntimeIREECpuCompilerSettings& CompilerSettings)
 		{
 			SCOPED_NAMED_EVENT_TEXT("FCompiler::Make", FColor::Magenta);
 
@@ -163,16 +167,50 @@ namespace UE::NNERuntimeIREE
 								continue;
 							}
 
+							TArray<FBuildTarget> TmpBuildTargets = BuildConfig.BuildTargets;
+							FString SettingsToHash;
+							for (FBuildTarget& Target : TmpBuildTargets)
+							{
+								for (const FNNERuntimeIREECpuCompilerFlags& FlagSettings: CompilerSettings.CompilerFlags)
+								{
+									if (!FlagSettings.Platform.IsEmpty() && FlagSettings.Platform.Compare(InTargetPlatformName, ESearchCase::IgnoreCase) != 0)
+									{
+										continue;
+									}
+
+									if (!FlagSettings.Target.IsEmpty() && FlagSettings.Target.Compare(Target.Name, ESearchCase::IgnoreCase) != 0)
+									{
+										continue;
+									}
+
+									Target.CompilerArguments.AppendChar(' ');
+									Target.CompilerArguments.Append(FlagSettings.Flags);
+
+									UE_LOG(LogNNERuntimeIREE, Verbose, TEXT("Updated IREE compiler flags for %s on %s: %s"), *Target.Name, *InTargetPlatformName, *Target.CompilerArguments);
+
+									SettingsToHash.Append(FlagSettings.Platform)
+										.AppendChar('|')
+										.Append(FlagSettings.Target)
+										.AppendChar('|')
+										.Append(FlagSettings.Flags);
+
+									break;
+								}
+
+								SettingsToHash.AppendChar('\n');
+							}
+
 							ImporterCommand = TmpImporterCommand;
 							ImporterArguments = BuildConfig.ImporterArguments;
 							CompilerCommand = TmpCompilerCommand;
 							LinkerCommand = TmpLinkerCommand;
 							SharedLibExt = BuildConfig.SharedLibExt;
-							BuildTargets = BuildConfig.BuildTargets;
+							BuildTargets = MoveTemp(TmpBuildTargets);
 
 							FMD5 HashBuilder{};
 							bool bHashSuccess = true;
 							UE::IREEUtils::HashAppendString(HashBuilder, BuildConfigFileString);
+							UE::IREEUtils::HashAppendString(HashBuilder, SettingsToHash);
 							bHashSuccess &= UE::IREEUtils::HashAppendFileStat(HashBuilder, ImporterCommand);
 							bHashSuccess &= UE::IREEUtils::HashAppendFileStat(HashBuilder, CompilerCommand);
 							bHashSuccess &= UE::IREEUtils::HashAppendFileStat(HashBuilder, LinkerCommand);

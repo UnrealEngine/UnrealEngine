@@ -26,6 +26,7 @@
 #include "NNERuntimeIREELog.h"
 #include "NNERuntimeIREEModel.h"
 #include "NNERuntimeIREEModelData.h"
+#include "NNERuntimeIREESettings.h"
 #include "RHIGlobals.h"
 #include "RHIStrings.h"
 #include "Serialization/MemoryReader.h"
@@ -33,6 +34,12 @@
 
 namespace UE::NNERuntimeIREE::Private
 {
+	UNNERuntimeIREECpuSettings* CreateDefaultRuntimeSettingsCPU()
+	{
+		UNNERuntimeIREECpuSettings* Settings = NewObject<UNNERuntimeIREECpuSettings>();
+		return Settings;
+	}
+
 	FString GetTargetPlatformName(const ITargetPlatform* TargetPlatform)
 	{
 		return TargetPlatform ? TargetPlatform->IniPlatformName() : UGameplayStatics::GetPlatformName();
@@ -264,7 +271,14 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 
 	FString IREEModelDataFilePath = FPaths::Combine(IntermediateDirFullPath, FileIdString) + ".ireemodeldata";
 
-	TUniquePtr<UE::NNERuntimeIREE::CPU::FCompiler> Compiler = UE::NNERuntimeIREE::CPU::FCompiler::Make(TargetPlatformName);
+	UNNERuntimeIREECpuSettings* Settings = CreateDefaultRuntimeSettingsCPU();
+	if (UNNEModelData::DeserializeRuntimeSettings(AdditionalFileData, *Settings) != UNNEModelData::EDeserializeRuntimeSettings::Success)
+	{
+		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to deserialize runtime settings"));
+		return TSharedPtr<UE::NNE::FSharedModelData>();
+	}
+
+	TUniquePtr<UE::NNERuntimeIREE::CPU::FCompiler> Compiler = UE::NNERuntimeIREE::CPU::FCompiler::Make(TargetPlatformName, Settings->CompilerSettings);
 	if (!Compiler.IsValid())
 	{
 		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to create a compiler to compile for platform %s"), *TargetPlatformName);
@@ -376,6 +390,11 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 #else
 	return TSharedPtr<UE::NNE::FSharedModelData>();
 #endif // WITH_EDITOR
+}
+
+UObject* UNNERuntimeIREECpu::CreateDefaultRuntimeSettings() const
+{
+	return UE::NNERuntimeIREE::Private::CreateDefaultRuntimeSettingsCPU();
 }
 
 FString UNNERuntimeIREECpu::GetModelDataIdentifier(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const
