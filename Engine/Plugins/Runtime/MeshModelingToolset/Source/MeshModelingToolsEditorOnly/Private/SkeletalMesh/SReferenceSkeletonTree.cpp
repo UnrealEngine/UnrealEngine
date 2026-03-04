@@ -57,33 +57,38 @@ public:
 	/** Stores sparse item infos */
 	void StoreSparseItemInfos()
 	{
-		LastSparseItemInfos = STreeView<TSharedPtr<FBoneElement>>::SparseItemInfos;
+		CachedSparseItemInfos = STreeView<TSharedPtr<FBoneElement>>::SparseItemInfos;
 	}
 	
 	/** Restores sparse item infos from last known infos */
 	void RestoreSparseItemInfos(const TArray<TSharedPtr<FBoneElement>> TreeItems)
 	{
-		for (const auto& [TreeItem, SparseInfo] : LastSparseItemInfos)
-		{
-			const TSharedPtr<FBoneElement>* TreeItemPtr = TreeItems.FindByPredicate(
-				[&TreeItem](const TSharedPtr<FBoneElement>& OtherTreeItem)
-				{
-					return TreeItem->BoneName == OtherTreeItem->BoneName;
-				});
-		}
-		
-		for (auto It = LastSparseItemInfos.CreateIterator(); It; ++It)
+		for (auto It = STreeView<TSharedPtr<FBoneElement>>::SparseItemInfos.CreateIterator(); It; ++It)
 		{
 			if (!TreeItems.Contains(It->Key))
 			{
 				It.RemoveCurrent();
 			}
 		}
+		
+		for (auto It = CachedSparseItemInfos.CreateIterator(); It; ++It)
+		{
+			const TSharedPtr<FBoneElement>* TreeItemPtr = TreeItems.FindByPredicate(
+				[It](const TSharedPtr<FBoneElement>& TreeItem)
+				{
+					return It->Key->BoneName == TreeItem->BoneName;
+				});
+				
+			if (TreeItemPtr)
+			{
+				STreeView<TSharedPtr<FBoneElement>>::SparseItemInfos.Add(*TreeItemPtr, It->Value);
+			}
+		}
 	}
 	
 private:
 	/** Holds the last known sparse item infos */
-	STreeView<TSharedPtr<FBoneElement>>::TSparseItemMap LastSparseItemInfos;
+	STreeView<TSharedPtr<FBoneElement>>::TSparseItemMap CachedSparseItemInfos;
 };
 }
 

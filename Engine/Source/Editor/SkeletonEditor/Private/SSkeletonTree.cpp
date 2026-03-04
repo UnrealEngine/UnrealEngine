@@ -159,8 +159,14 @@ public:
 	
 	/** Restores sparse item infos from last known infos */
 	void RestoreSparseItemInfos(const TArray<TSharedPtr<ISkeletonTreeItem>> TreeItems)
-	{
-		STreeView<ItemType>::SparseItemInfos.Reset();
+	{		
+		for (auto It = STreeView<ItemType>::SparseItemInfos.CreateIterator(); It; ++It)
+		{
+			if (!TreeItems.Contains(It->Key))
+			{
+				It.RemoveCurrent();
+			}
+		}
 		
 		for (const auto& [TreeItem, SparseItemInfo] : CachedSparseItemInfos)
 		{
