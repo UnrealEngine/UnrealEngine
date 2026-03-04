@@ -69,6 +69,9 @@ void UUAFSharedVariablesEntry::Initialize(UUAFRigVMAssetEditorData* InEditorData
 	{
 		UUAFSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFSharedVariables_EditorData>(Asset.Get());
 		EditorData->ModifiedDelegate.AddUObject(this, &UUAFSharedVariablesEntry::HandleAssetModified);
+		
+		TWeakObjectPtr<UUAFRigVMAssetEditorData> WeakEditorData = EditorData;
+		EditorData->RecompileRequiredChangedEvent.AddUObject(this, &UUAFSharedVariablesEntry::HandleAssetRequiresCompilation, WeakEditorData);
 	}
 	else if (Struct)
 	{
@@ -217,6 +220,20 @@ void UUAFSharedVariablesEntry::HandleAssetModified(UUAFRigVMAssetEditorData* InE
 		break;
 	default:
 		break;
+	}
+}
+
+void UUAFSharedVariablesEntry::HandleAssetRequiresCompilation(TWeakObjectPtr<UUAFRigVMAssetEditorData> WeakEditorData) const
+{
+	if(UUAFRigVMAssetEditorData* EditorData = GetTypedOuter<UUAFRigVMAssetEditorData>())
+	{
+		if (UUAFRigVMAssetEditorData* SharedAssetEditorData = WeakEditorData.Get())
+		{
+			if (SharedAssetEditorData->bVMRecompilationRequired)
+			{
+				EditorData->SetVMRecompilationRequired(true);
+			}
+		}
 	}
 }
 

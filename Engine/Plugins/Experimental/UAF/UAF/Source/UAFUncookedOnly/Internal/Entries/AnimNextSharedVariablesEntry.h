@@ -101,6 +101,9 @@ class UUAFSharedVariablesEntry : public UUAFRigVMAssetEntry
 
 	// Recompiles this asset when the linked asset is modified
 	void HandleAssetModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject);
+	
+	// Marks this asset as requiring compilation when the linked asset is marked as such
+	void HandleAssetRequiresCompilation(TWeakObjectPtr<UUAFRigVMAssetEditorData> WeakEditorData) const;
 
 #if WITH_LIVE_CODING
 	// Recompiles this asset when live coding is run (potentially modifying the struct we reference)
