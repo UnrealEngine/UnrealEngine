@@ -224,13 +224,15 @@ void DenoiserSpatialCS(
 				float DiffuseLightingWeightSum = 1.0f;
 				float SpecularLightingWeightSum = 1.0f;
 
-				const uint NumSamples = lerp(SpatialFilterNumSamples, 2 * SpatialFilterNumSamples, DisocclusionFactor);
+				const uint NumSamples = lerp(SpatialFilterNumSamples, 2.0 * SpatialFilterNumSamples, DisocclusionFactor) + 0.5;
 
 				if (Material.bAllowSpatialFilter && SpatialFilterKernelRadius > 0.0f && (bFilterDiffuse || bFilterSpecular))
 				{
 					float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
 					float4 ScenePlane = float4(Material.WorldNormalForPositionBias, dot(TranslatedWorldPosition, Material.WorldNormalForPositionBias));
-					uint2 RandomSeed = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).xy;
+
+					// Use 2x2 random seed to improve coherency which is important for performance when filtering entire screen
+					uint2 RandomSeed = Rand3DPCG16(int3(ScreenCoord % 2, MegaLightsStateFrameIndex)).xy;
 
 					for (uint NeighborIndex = 0; NeighborIndex < NumSamples; ++NeighborIndex)
 					{

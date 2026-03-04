@@ -266,6 +266,13 @@ FAutoConsoleVariableRef CVarLumenReflectionBilateralFilterDepthWeightScale(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
 
+static TAutoConsoleVariable<int32> CVarLumenReflectionBilateralFilterMaxDisocclusionFrames(
+	TEXT("r.Lumen.Reflections.BilateralFilter.MaxDisocclusionFrames"),
+	2,
+	TEXT("Number of of history frames to boost spatial filtering in order to minimize noise after disocclusion."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 int32 GLumenReflectionsVisualizeTracingCoherency = 0;
 FAutoConsoleVariableRef GVarLumenReflectionsVisualizeTracingCoherency(
 	TEXT("r.Lumen.Reflections.VisualizeTracingCoherency"),
@@ -349,6 +356,11 @@ namespace LumenReflections
 	int32 GetMaxFramesAccumulated()
 	{
 		return FMath::Max(CVarLumenReflectionTemporalMaxFramesAccumulated.GetValueOnRenderThread(), 1);
+	}
+
+	int32 GetSpatialFilterMaxDisocclusionFrames()
+	{
+		return FMath::Clamp(CVarLumenReflectionBilateralFilterMaxDisocclusionFrames.GetValueOnRenderThread(), 0, GetMaxFramesAccumulated());
 	}
 
 	void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1139,6 +1151,7 @@ class FLumenReflectionDenoiserSpatialCS : public FGlobalShader
 		SHADER_PARAMETER(float, SpatialFilterKernelRadius)
 		SHADER_PARAMETER(uint32, SpatialFilterNumSamples)
 		SHADER_PARAMETER(float, TemporalMaxFramesAccumulated)
+		SHADER_PARAMETER(float, SpatialFilterMaxDisocclusionFrames)
 		SHADER_PARAMETER(uint32, bCompositeSceneColor)
 		SHADER_PARAMETER(uint32, ClosureIndex)
 		SHADER_PARAMETER(float, ReflectionsDenoiserOneOverTonemapRange)
@@ -1774,6 +1787,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			PassParameters->SpatialFilterKernelRadius = CVarLumenReflectionBilateralFilterKernelRadius.GetValueOnRenderThread();
 			PassParameters->SpatialFilterNumSamples = FMath::Clamp(GLumenReflectionBilateralFilterNumSamples, 0, 1024);
 			PassParameters->TemporalMaxFramesAccumulated = LumenReflections::GetMaxFramesAccumulated();
+			PassParameters->SpatialFilterMaxDisocclusionFrames = LumenReflections::GetSpatialFilterMaxDisocclusionFrames();
 			PassParameters->bCompositeSceneColor = 0;
 			PassParameters->ClosureIndex = ClosureIndex;
 			PassParameters->ReflectionsDenoiserOneOverTonemapRange = LumenReflections::GetDenoiserOneOverTonemapRange();
@@ -2320,6 +2334,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 			PassParameters->SpatialFilterKernelRadius = CVarLumenReflectionBilateralFilterKernelRadius.GetValueOnRenderThread();
 			PassParameters->SpatialFilterNumSamples = FMath::Clamp(GLumenReflectionBilateralFilterNumSamples, 0, 1024);
 			PassParameters->TemporalMaxFramesAccumulated = LumenReflections::GetMaxFramesAccumulated();
+			PassParameters->SpatialFilterMaxDisocclusionFrames = LumenReflections::GetSpatialFilterMaxDisocclusionFrames();
 			PassParameters->bCompositeSceneColor = bCompositeBackToSceneColor ? 1 : 0;
 			PassParameters->ClosureIndex = 0;
 			PassParameters->ReflectionsDenoiserOneOverTonemapRange = LumenReflections::GetDenoiserOneOverTonemapRange();

@@ -26,6 +26,7 @@ float SpatialFilterDepthWeightScale;
 float SpatialFilterKernelRadius;
 uint SpatialFilterNumSamples;
 float TemporalMaxFramesAccumulated;
+float SpatialFilterMaxDisocclusionFrames;
 uint bCompositeSceneColor;
 
 float3 TonemapLighting(float3 Lighting, float DisocclusionFactor)
@@ -79,30 +80,34 @@ void LumenReflectionDenoiserSpatialCS(
 		// Run relaxed spatial filter until we accumulate enough frames to rely on temporal variance
 		float NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[Coord.SvPositionFlatten]);
 		const uint MaxFramesAccumulated = GetMaxFramesAccumulated(TemporalMaxFramesAccumulated, Material.TopLayerRoughness);
-		if (MaxFramesAccumulated > 1)
+		if (MaxFramesAccumulated > 1 && SpatialFilterMaxDisocclusionFrames > 0.0)
 		{
-			//DisocclusionFactor = 1.0f - saturate((NumFramesAccumulated - 1.0f) / min(4.0f, MaxFramesAccumulated - 1.0f));
-			DisocclusionFactor = NumFramesAccumulated > 1 ? 0.0f : 1.0f;
+			// Boost spatial filter until we accumulate enough frames to be able to rely on temporal variance
+			DisocclusionFactor = 1.0 - saturate(NumFramesAccumulated / SpatialFilterMaxDisocclusionFrames);
 		}
 
 		float3 SpecularLightingSum = TonemapLighting(CenterSpecularLightingAndSecondMoment.xyz, DisocclusionFactor);
 		float SpecularLightingWeightSum = 1.0f;
 
 		float KernelRadiusInPixels = SpatialFilterKernelRadius * saturate(Material.TopLayerRoughness * 8.0f);
-		uint NumSamples = SpatialFilterNumSamples;
 
-		uint2 RandomSeed = Rand3DPCG16(int3(Coord.SvPosition, ReflectionsStateFrameIndexMod8)).xy;
+		// Boost spatial filter until we accumulate enough frames to be able to rely on temporal variance
+		uint NumSamples = lerp(SpatialFilterNumSamples, 2.0 * SpatialFilterNumSamples, DisocclusionFactor) + 0.5;
+
+		// Use 2x2 random seed to improve coherency which is important for performance when filtering entire screen
+		uint2 RandomSeed = Rand3DPCG16(int3(Coord.SvPosition % 2, ReflectionsStateFrameIndexMod8)).xy;
 
 		float2 ScreenUV = (Coord.SvPosition + 0.5f) * View.BufferSizeAndInvSize.zw;
 		float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.SceneDepth);
 		float4 ScenePlane = float4(Material.WorldNormal, dot(TranslatedWorldPosition, Material.WorldNormal));
 
-		bool bFilterSpecular = CenterSpecularStdDev / max(Luminance(CenterSpecularLightingAndSecondMoment.xyz), 0.1f) > 0.5f || DisocclusionFactor > 0.0f;
+		bool bFilterSpecular = CenterSpecularStdDev / max(Luminance(CenterSpecularLightingAndSecondMoment.xyz), 0.1f) > 0.5f || DisocclusionFactor > 0.01;
 
 		#if SPATIAL_FILTER
 		if (KernelRadiusInPixels > 1.0f && bFilterSpecular)
 		{
-			const float LobeHalfAngle = GetSpecularLobeHalfAngle(Material.TopLayerRoughness) * lerp(1.0f, 2.0f, DisocclusionFactor);
+			float LobeHalfAngle = GetSpecularLobeHalfAngle(Material.TopLayerRoughness) + 0.01;
+			LobeHalfAngle = lerp(LobeHalfAngle, 1.0, DisocclusionFactor);
 
 			for (uint NeighborIndex = 0; NeighborIndex < NumSamples; ++NeighborIndex)
 			{
@@ -124,15 +129,14 @@ void LumenReflectionDenoiserSpatialCS(
 
 					// Normal weight
 					float AngleBetweenNormals = acosFast(saturate(dot(ScenePlane.xyz, NeighborMaterial.WorldNormal)));
-					float NormalWeight = 1.0f - saturate(AngleBetweenNormals / (LobeHalfAngle + 0.01f));
+					float NormalWeight = 1.0f - saturate(AngleBetweenNormals / LobeHalfAngle);
 
 					float3 NeighborSpecularLighting = RGBToDenoiserSpace(SpecularLightingAndSecondMomentTexture[uint3(NeighborCoord, Coord.SvPositionFlatten.z)].xyz);
 					if (IsLightingValidForDenoiser(NeighborSpecularLighting))
 					{
 						float LuminanceDelta = abs(Luminance(CenterSpecularLightingAndSecondMoment.xyz) - Luminance(NeighborSpecularLighting));
-						float LuminanceWeight = exp2(-LuminanceDelta / max(CenterSpecularStdDev, 0.001f));
-
-						LuminanceWeight = lerp(LuminanceWeight, 1.0f, DisocclusionFactor);
+						float LuminanceWeight = exp2(-LuminanceDelta / max(CenterSpecularStdDev, 0.001));
+						LuminanceWeight = lerp(LuminanceWeight, 1.0, DisocclusionFactor);
 
 						const float SpecularNeighborWeight = DepthWeight * NormalWeight * LuminanceWeight;
 						SpecularLightingSum += TonemapLighting(NeighborSpecularLighting, DisocclusionFactor) * SpecularNeighborWeight;
