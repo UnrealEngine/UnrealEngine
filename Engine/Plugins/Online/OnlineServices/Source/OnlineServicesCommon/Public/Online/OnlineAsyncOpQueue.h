@@ -186,6 +186,15 @@ public:
 	{
 	}
 
+	~FOnlineAsyncOpQueueSerial()
+	{
+		if (InFlightOperation.IsValid())
+		{
+			ContinuationDelegateHandle.Unbind();
+			InFlightOperation.Reset();
+		}
+	}
+
 	virtual void TryStartOperations() override
 	{
 		if (!InFlightOperation.IsValid() || InFlightOperation->IsComplete())
