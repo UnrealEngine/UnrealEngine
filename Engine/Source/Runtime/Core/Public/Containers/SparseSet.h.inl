@@ -1133,6 +1133,33 @@ public:
 		}
 		return Result;
 	}
+	
+	/** @return the symmetric difference of two sets. (A not in B and B not in A where A is this and B is Other) */
+	[[nodiscard]] UE_TSPARSE_SET SymmetricDifference(const UE_TSPARSE_SET& OtherSet) const
+	{
+		UE_TSPARSE_SET Result;
+		Result.Reserve(Num() + OtherSet.Num()); // Worst case is no overlap
+
+		// Add elements from A that are not in B
+		for(TConstIterator SetIt(*this);SetIt;++SetIt)
+		{
+			if(!OtherSet.Contains(KeyFuncs::GetSetKey(*SetIt)))
+			{
+				Result.Add(*SetIt);
+			}
+		}
+
+		// Add elements from B that are not in A
+		for(TConstIterator SetIt(OtherSet);SetIt;++SetIt)
+		{
+			if(!this->Contains(KeyFuncs::GetSetKey(*SetIt)))
+			{
+				Result.Add(*SetIt);
+			}
+		}
+
+		return Result;
+	}
 
 	/**
 	 * Determine whether the specified set is entirely included within this set
