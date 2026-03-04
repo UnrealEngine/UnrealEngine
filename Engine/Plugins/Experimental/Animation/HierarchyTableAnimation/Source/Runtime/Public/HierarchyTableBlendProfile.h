@@ -128,20 +128,8 @@ public:
 	UE_API virtual EBlendProfileMode GetMode() const override;
 	UE_API virtual TObjectPtr<USkeleton> GetSkeleton() const override;
 
-	struct FMaskedAttributeWeight
-	{
-		UE::Anim::FAttributeId Attribute;
-		float Weight;
-
-		FMaskedAttributeWeight(const UE::Anim::FAttributeId InAttribute, const float InWeight)
-			: Attribute(InAttribute)
-			, Weight(InWeight)
-		{
-		}
-	};
-
 	UE_API const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& GetCurveBlendWeights() const;
-	UE_API const TArray<FMaskedAttributeWeight>& GetAttributeBlendWeights() const;
+	UE_API const TArray<FBlendProfileStandaloneCachedData::FMaskedAttributeWeight>& GetAttributeBlendWeights() const;
 
 	UE_API void ConstructBlendProfile(const TObjectPtr<UBlendProfile> OutBlendProfile) const;
 
@@ -154,7 +142,7 @@ private:
 
 	UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement> CurveBlendWeights;
 
-	TArray<FMaskedAttributeWeight> AttributeBlendWeights;
+	TArray<FBlendProfileStandaloneCachedData::FMaskedAttributeWeight> AttributeBlendWeights;
 
 	EBlendProfileMode Mode = EBlendProfileMode::WeightFactor;
 };

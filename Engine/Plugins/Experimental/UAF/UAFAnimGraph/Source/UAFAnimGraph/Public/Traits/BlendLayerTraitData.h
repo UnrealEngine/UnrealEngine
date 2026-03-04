@@ -8,7 +8,7 @@
 
 #include "BlendLayerTraitData.generated.h"
 
-class UHierarchyTable;
+class UUAFBlendMask;
 
 /** A trait that can blend a layer into an input. */
 USTRUCT(meta = (DisplayName = "Blend Layer", ShowTooltip=true))
@@ -26,11 +26,10 @@ struct FUAFBlendLayerTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = "Default")
 	float BlendWeight = 1.0f;
 
-	/** Blend profile that configures how fast to blend each bone. */
-	// TODO: Can't show list of blend profiles, we need to find a skeleton to perform the lookup with
+	/** Blend mask that configures what bones are included in the blend. */
 	UPROPERTY(EditAnywhere, Category = "Default", meta = (Inline))
-	TObjectPtr<UHierarchyTable> BlendProfile = nullptr;
-
+	TObjectPtr<UUAFBlendMask> BlendMask = nullptr;
+	
 	// Whether or not to blend in mesh space or local space
 	UPROPERTY(EditAnywhere, Category = "Default")
 	bool bBlendInMeshSpace = false;
@@ -41,6 +40,7 @@ struct FUAFBlendLayerTraitSharedData : public FAnimNextTraitSharedData
 
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 	GeneratorMacro(BlendWeight) \
+	GeneratorMacro(BlendMask) \
 	GeneratorMacro(bBlendInMeshSpace) \
 	GeneratorMacro(bAlwaysUpdateChildBlend) \
 

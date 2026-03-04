@@ -12,8 +12,9 @@
 #include "UAFLayerDefaultBlendProvider.generated.h"
 
 class UAnimNextController;
-class UHierarchyTable;
 class URigVMPin;
+class UUAFBlendMask;
+class UUAFBlendProfile;
 class UUAFLayer;
 class FUAFDefaultLayerBlendStructureDataProvider;
 
@@ -64,7 +65,7 @@ public:
 	// TODO: This should be a binding
 	// An optional blend mask to apply when blending this layers pose result with the previous layer result 
 	UPROPERTY(EditAnywhere, Category = "Layer")
-	TObjectPtr<UHierarchyTable> BlendMask = nullptr;
+	TObjectPtr<UUAFBlendMask> BlendMask = nullptr;
 	
 	// TODO: This should be a binding
 	// The custom blend curve to use when blending this layer in or out 
@@ -75,7 +76,7 @@ public:
 	// The blend profile to use to add more fine grain control over how certain bones should blend in or out 
 	// This can be used additionally to the blend mask that is used to apply this layer 
 	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings")
-	TObjectPtr<UHierarchyTable> TimeBasedBlendProfile = nullptr;
+	TObjectPtr<UUAFBlendProfile> BlendProfile = nullptr;
 	
 	// TODO: In the future we should be able to read this out of the blend mask 
 	// If a blend mask is applied, this is the named set for abstract hierarchies that mask relates to

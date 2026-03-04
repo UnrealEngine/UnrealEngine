@@ -12,6 +12,8 @@
 #include "TraitInterfaces/IGroupSynchronization.h"
 #include "MotionMatchingTraitData.generated.h"
 
+class UUAFBlendProfile;
+
 USTRUCT(meta = (DisplayName = "Motion Matching"))
 struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 {
@@ -99,6 +101,10 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FUAFWeakSystemReference MotionMatchingResultSystemReferenceAlt;
 
+	// Optional blend profile to use when new graph request is made
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
+	TObjectPtr<UUAFBlendProfile> BlendProfile;
+
 	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
 	TArray<FPoseSearchInteractionAvailability> Availabilities;
 
@@ -130,6 +136,7 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
 	FName WarpingTranslationCurveName;
 
+
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(Databases) \
@@ -153,6 +160,7 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 		GeneratorMacro(MotionMatchingResultSystemReference) \
 		GeneratorMacro(MotionMatchingResultVariableNameAlt) \
 		GeneratorMacro(MotionMatchingResultSystemReferenceAlt) \
+		GeneratorMacro(BlendProfile) \
 		GeneratorMacro(Availabilities) \
 		GeneratorMacro(bValidateResultAgainstAvailabilities) \
 		GeneratorMacro(bKeepInteractionAlive) \

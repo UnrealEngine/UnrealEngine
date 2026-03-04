@@ -13,6 +13,7 @@
 #include "AnimNextStateTreeGraphInstanceTask.generated.h"
 
 struct FAnimNextStateTreeTraitContext;
+class UUAFBlendProfile;
 
 USTRUCT()
 struct UAFSTATETREE_API FAnimNextGraphInstanceTaskInstanceData
@@ -61,6 +62,10 @@ struct UAFSTATETREE_API FAnimNextGraphInstanceTaskInstanceData
 	// Blend options for when the state is pushed
 	UPROPERTY(EditAnywhere, Category = Animation)
 	FAlphaBlendArgs BlendOptions;
+
+	// Optional blend profile to use when the state is pushed
+	UPROPERTY(EditAnywhere, Category = Animation)
+	TObjectPtr<UUAFBlendProfile> BlendProfile;
 
 	// Whether this task should continue to tick once state is entered
 	UPROPERTY(EditAnywhere, Category = Animation)

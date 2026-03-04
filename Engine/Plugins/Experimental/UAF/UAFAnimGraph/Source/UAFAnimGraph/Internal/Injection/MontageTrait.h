@@ -56,7 +56,7 @@ GENERATE_TRAIT_LATENT_PROPERTIES(FUAFMontageTraitSharedData, TRAIT_LATENT_PROPER
 
 namespace UE::UAF
 {
-	struct FMontageTrait : FBaseTrait, IUpdate, IEvaluate, IHierarchy, IUpdateTraversal, ITimeline, IGroupSynchronization
+	struct FMontageTrait : FBaseTrait, IUpdate, IEvaluate, IHierarchy, IUpdateTraversal, ITimeline, IGroupSynchronization, IGarbageCollection
 	{
 		DECLARE_ANIM_TRAIT(FMontageTrait, FBaseTrait)
 
@@ -128,6 +128,9 @@ namespace UE::UAF
 			/** Blend data for additive poses if blend profiles are used */
 			TArray<FBlendSampleData> AdditiveBlendDataForBlendProfiles;
 
+			/** The skeleton that owns each blend profile used, or nullptr if montage doesn't use a blend profile */
+			TArray<TObjectPtr<const USkeleton>> SkeletonDataForBlendProfiles;
+
 			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
 			void ResetData();
 		};
@@ -154,5 +157,8 @@ namespace UE::UAF
 		// IGroupSynchronization impl
 		virtual FSyncGroupParameters GetGroupParameters(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding) const override;
 		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime, bool bDispatchEvents) const override;
+
+		// IGarbageCollection impl
+		virtual void AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const override;
 	};
 }

@@ -33,16 +33,6 @@ namespace UE::UAF
 
 			bool bWasChildBaseRelevant = false;
 			bool bWasChildBlendRelevant = false;
-
-			bool bBoneMaskWeightsNeedEvaluating = true;
-			bool bCurveMaskWeightsNeedEvaluating = true;
-			bool bAttributeMaskWeightsNeedEvaluating = true;
-
-			TArray<float> BoneMaskWeights;
-
-			UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement> CurveMaskWeights;
-
-			TArray<FAnimNextBlendKeyframePerBoneWithScaleTask::FMaskedAttributeWeight> AttributeMaskWeights;
 		};
 
 

@@ -12,38 +12,7 @@
 #include "HierarchyTable.h"
 #include "MaskProfile/HierarchyTableTypeMask.h"
 #include "SkeletonHierarchyTableType.h"
-
-
-class FHierarchyTableBlendProfileProvider : public IInterpolationIndexProvider
-{
-public:
-	TObjectPtr<UHierarchyTable> HierarchyTable;
-
-	// IInterpolationIndexProvider
-	virtual TSharedPtr<FPerBoneInterpolationData> GetPerBoneInterpolationData(const USkeleton* Skeleton) const
-	{
-		return nullptr;
-	}
-
-	virtual int32 GetPerBoneInterpolationIndex(const FCompactPoseBoneIndex& InCompactPoseBoneIndex, const FBoneContainer& BoneContainer, const IInterpolationIndexProvider::FPerBoneInterpolationData* Data) const override
-	{
-		return 0;
-	}
-
-	virtual int32 GetPerBoneInterpolationIndex(const FSkeletonPoseBoneIndex InSkeletonBoneIndex, const USkeleton* TargetSkeleton, const IInterpolationIndexProvider::FPerBoneInterpolationData* Data) const override
-	{
-		if (HierarchyTable)
-		{
-			if (HierarchyTable->GetTableData().IsValidIndex(InSkeletonBoneIndex.GetInt()))
-			{
-				return InSkeletonBoneIndex.GetInt();
-			}
-		}
-		return INDEX_NONE;
-	}
-	// End IInterpolationIndexProvider
-};
-
+#include "UAF/BlendMask/UAFBlendMask.h"
 
 namespace UE::UAF
 {
@@ -64,20 +33,16 @@ namespace UE::UAF
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
-		TObjectPtr<UHierarchyTable> HierarchyTable = SharedData->BlendProfile;
+		const UUAFBlendMask* BlendMask = SharedData->GetBlendMask(Binding);
 
-		if (InstanceData->ChildBase.IsValid() && InstanceData->ChildBlend.IsValid() && HierarchyTable)
+		if (InstanceData->ChildBase.IsValid() && InstanceData->ChildBlend.IsValid() && BlendMask)
 		{
 			// We have two children, interpolate them
 
 			TTraitBinding<IContinuousBlend> ContinuousBlendTrait;
 			Binding.GetStackInterface(ContinuousBlendTrait);
 
-			TSharedPtr<FHierarchyTableBlendProfileProvider> InterpolationIndexProvider = MakeShared<FHierarchyTableBlendProfileProvider>();
-			InterpolationIndexProvider->HierarchyTable = HierarchyTable;
-
-			const FHierarchyTable_TableType_Skeleton& TableMetadata = HierarchyTable->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
-			const TObjectPtr<USkeleton> Skeleton = TableMetadata.Skeleton;
+			const USkeleton* Skeleton = BlendMask->GetSkeleton();
 
 			const float BlendWeight = ContinuousBlendTrait.GetBlendWeight(Context, 1);
 			const bool bBlendInMeshSpace = SharedData->GetbBlendInMeshSpace(Binding);
@@ -87,7 +52,7 @@ namespace UE::UAF
 				Context.AppendTask(FAnimNextConvertRotationsToMeshSpaceTask::Make(2));
 			}
 
-			Context.AppendTask(FAnimNextBlendKeyframePerBoneWithScaleTask::Make(InterpolationIndexProvider, Skeleton, InstanceData->BoneMaskWeights, InstanceData->CurveMaskWeights, InstanceData->AttributeMaskWeights, BlendWeight));
+			Context.AppendTask(FAnimNextBlendKeyframePerBoneWithScaleTask::Make(BlendMask, BlendWeight));
 			Context.AppendTask(FAnimNextNormalizeKeyframeRotationsTask());
 
 			if (bBlendInMeshSpace)
@@ -109,68 +74,7 @@ namespace UE::UAF
 		TTraitBinding<IContinuousBlend> ContinuousBlendTrait;
 		Binding.GetStackInterface(ContinuousBlendTrait);
 
-		TObjectPtr<UHierarchyTable> HierarchyTable = SharedData->BlendProfile;
-
-		if (InstanceData->bBoneMaskWeightsNeedEvaluating)
-		{
-			InstanceData->BoneMaskWeights.Empty();
-
-			if (HierarchyTable)
-			{
-				const int32 NumBlendEntries = SharedData->BlendProfile->GetTableData().Num();
-				InstanceData->BoneMaskWeights.SetNum(NumBlendEntries);
-
-				for (int32 Index = 0; Index < NumBlendEntries; ++Index)
-				{
-					InstanceData->BoneMaskWeights[Index] = HierarchyTable->GetTableEntry(Index)->GetValue<FHierarchyTable_ElementType_Mask>()->Value;
-				}
-			}
-
-			InstanceData->bBoneMaskWeightsNeedEvaluating = false;
-		}
-
-		if (InstanceData->bCurveMaskWeightsNeedEvaluating)
-		{
-			InstanceData->CurveMaskWeights.Empty();
-
-			if (HierarchyTable)
-			{
-				for (const FHierarchyTableEntryData& TableEntry : HierarchyTable->GetTableData())
-				{
-					if (TableEntry.GetMetadata<FHierarchyTable_TablePayloadType_Skeleton>().EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Curve)
-					{
-						const float EntryWeight = TableEntry.GetValue<FHierarchyTable_ElementType_Mask>()->Value;
-						InstanceData->CurveMaskWeights.Add<UE::Anim::FCurveElement>({ TableEntry.Identifier, EntryWeight });
-					}
-				}
-			}
-
-			InstanceData->bCurveMaskWeightsNeedEvaluating = false;
-		}
-
-		if (InstanceData->bAttributeMaskWeightsNeedEvaluating)
-		{
-			InstanceData->AttributeMaskWeights.Empty();
-
-			if (HierarchyTable)
-			{
-				for (const FHierarchyTableEntryData& TableEntry : HierarchyTable->GetTableData())
-				{
-					if (TableEntry.GetMetadata<FHierarchyTable_TablePayloadType_Skeleton>().EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Attribute)
-					{
-						const FHierarchyTableEntryData* ParentEntry = HierarchyTable->GetTableEntry(TableEntry.Parent);
-						check(ParentEntry && ParentEntry->GetMetadata<FHierarchyTable_TablePayloadType_Skeleton>().EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Bone);
-
-						UE::Anim::FAttributeId Attribute(TableEntry.Identifier, TableEntry.Parent, TEXT("bone"));
-
-						const float EntryWeight = TableEntry.GetValue<FHierarchyTable_ElementType_Mask>()->Value;
-						InstanceData->AttributeMaskWeights.Add(FAnimNextBlendKeyframePerBoneWithScaleTask::FMaskedAttributeWeight(Attribute, EntryWeight));
-					}
-				}
-			}
-
-			InstanceData->bAttributeMaskWeightsNeedEvaluating = false;
-		}
+		const UUAFBlendMask* BlendMask = SharedData->GetBlendMask(Binding);
 
 		if (!InstanceData->ChildBase.IsValid())
 		{
@@ -182,7 +86,7 @@ namespace UE::UAF
 		}
 		
 		const float ChildWeight = ContinuousBlendTrait.GetBlendWeight(Context, 1);
-		if ((FAnimWeight::IsRelevant(ChildWeight) || SharedData->GetbAlwaysUpdateChildBlend(Binding)) && SharedData->BlendProfile)
+		if ((FAnimWeight::IsRelevant(ChildWeight) || SharedData->GetbAlwaysUpdateChildBlend(Binding)) && BlendMask)
 		{
 			if (!InstanceData->ChildBlend.IsValid())
 			{
@@ -214,7 +118,7 @@ namespace UE::UAF
 			TraversalQueue.Push(InstanceData->ChildBase, TraitState.WithWeight(1.0f).AsNewlyRelevant(!InstanceData->bWasChildBaseRelevant));
 		}
 
-		if (InstanceData->ChildBlend.IsValid() && SharedData->BlendProfile)
+		if (InstanceData->ChildBlend.IsValid() && SharedData->GetBlendMask(Binding))
 		{
 			TraversalQueue.Push(InstanceData->ChildBlend, TraitState.WithWeight(BlendWeightBlend).AsNewlyRelevant(!InstanceData->bWasChildBlendRelevant));
 		}
@@ -241,7 +145,7 @@ namespace UE::UAF
 
 		const float BlendWeight = SharedData->GetBlendWeight(Binding);
 		float ClampedWeight = FMath::Clamp(BlendWeight, 0.0f, 1.0f);
-		if (!SharedData->BlendProfile)
+		if (!SharedData->GetBlendMask(Binding))
 		{
 			ClampedWeight = 0.0f;
 		}

@@ -14,6 +14,8 @@
 
 #define UE_API UAFANIMGRAPH_API
 
+class UUAFBlendProfile;
+
 namespace UE::UAF
 {
 	/**
@@ -54,7 +56,7 @@ namespace UE::UAF
 			FAlphaBlendArgs BlendArgs;
 
 			// Optional blend profile for this graph request
-			TSharedPtr<const IBlendProfileInterface> BlendProfile;
+			TObjectPtr<const UUAFBlendProfile> BlendProfile;
 
 			// The template graph to use for the new graph instance
 			TObjectPtr<const UUAFAnimGraph> AnimationGraph;

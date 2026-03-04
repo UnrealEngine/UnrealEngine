@@ -8,8 +8,10 @@
 #include "TraitCore/TraitStackBinding.h"
 #include "TraitInterfaces/IBlendStack.h"
 #include "TraitInterfaces/ITimeline.h"
+#include "UAF/BlendProfile/UAFBlendProfile.h"
+#include "Traits/BlendSmootherPerBoneTraitData.h"
 
-bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(UE::UAF::FGraphAssetHandleConstView InAsset, const FAlphaBlendArgs& InBlendArguments) const
+bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(UE::UAF::FGraphAssetHandleConstView InAsset, const FAlphaBlendArgs& InBlendArguments, const UUAFBlendProfile* InBlendProfile) const
 {
 	using namespace UE::UAF;
 
@@ -35,6 +37,7 @@ bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(UE::UAF::FGraphAsse
 	NewGraphRequest.FactoryObject = Objects.Num() > 0 ? Objects[0] : nullptr;
 	NewGraphRequest.AnimationGraph = AnimationGraph;
 	NewGraphRequest.FactoryParams = Params;
+	NewGraphRequest.BlendProfile = InBlendProfile;
 
 	BlendStackBinding.PushGraph(*Context, MoveTemp(NewGraphRequest));
 

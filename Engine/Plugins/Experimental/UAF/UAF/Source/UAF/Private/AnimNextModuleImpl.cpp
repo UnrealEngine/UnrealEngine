@@ -39,6 +39,8 @@
 #include "UAF/UAFAssetFactory.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 #include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/BlendMask/UAFBlendMask.h"
+#include "UAF/BlendProfile/UAFBlendProfile.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextModule"
 
@@ -63,12 +65,14 @@ namespace UE::UAF
 			{ UBlendSpace::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UBlendSpace1D::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UScriptStruct::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
-			{ UBlendProfile::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
+			{ UBlendProfile::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class }, // TODO: Remove
 			{ UCurveFloat::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UUAFComponent::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UUAFSystem::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UUAFRigVMAsset::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UHierarchyTable::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
+			{ UUAFBlendMask::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
+			{ UUAFBlendProfile::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UCharacterMovementComponent::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 		};
 

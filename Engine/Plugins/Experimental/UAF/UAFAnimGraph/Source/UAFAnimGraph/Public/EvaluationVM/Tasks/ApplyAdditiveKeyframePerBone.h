@@ -11,6 +11,7 @@
 
 struct FBlendSampleData;
 class IBlendProfileInterface;
+class UUAFBlendMask;
 
 /*
  * Apply Additive Keyframe Per Bone Task
@@ -41,25 +42,26 @@ struct FUAFApplyAdditiveKeyframePerBoneTask : public FAnimNextApplyAdditiveKeyfr
  * Apply Additive Keyframe Per Bone Task
  *
  * This pops the top two keyframes from the VM keyframe stack, 
- * it applies an additive keyframe with a weight per bone based on the given blend profile onto its base and pushes back the result onto the stack.
- * If no valid blend profile is provided it will revert back to a full pose additive application. 
+ * it applies an additive keyframe with a weight per bone based on the given blend mask onto its base and pushes back the result onto the stack.
+ * If no valid blend mask is provided it will revert back to a full pose additive application. 
  * 
  * The top pose should be the additive keyframe and the second to the top the base keyframe.
  * 
- * This task currently only supports hierarchy table based blend profiles.
+ * This task currently only supports skeleton-based blend masks.
  */
 USTRUCT()
-struct FUAFApplyAdditiveKeyframeWithBlendProfileTask : public FAnimNextApplyAdditiveKeyframeTask
+struct FUAFApplyAdditiveKeyframeWithBlendMaskTask : public FAnimNextApplyAdditiveKeyframeTask
 {
 	GENERATED_BODY()
 
-	DECLARE_ANIM_EVALUATION_TASK(FUAFApplyAdditiveKeyframeWithBlendProfileTask)
+	DECLARE_ANIM_EVALUATION_TASK(FUAFApplyAdditiveKeyframeWithBlendMaskTask)
 	
-	static UE_API FUAFApplyAdditiveKeyframeWithBlendProfileTask Make(const float InBlendWeight, const TSharedPtr<const IBlendProfileInterface>& InBlendProfileInterface);
+	static UE_API FUAFApplyAdditiveKeyframeWithBlendMaskTask Make(const float InBlendWeight, const UUAFBlendMask* InBlendMask);
 	
 	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 	
-	TSharedPtr<const IBlendProfileInterface> BlendProfileInterface = nullptr;
+	UPROPERTY()
+	TObjectPtr<const UUAFBlendMask> BlendMask = nullptr;
 };
 
 

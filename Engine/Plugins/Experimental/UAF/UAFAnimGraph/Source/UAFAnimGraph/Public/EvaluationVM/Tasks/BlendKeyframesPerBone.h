@@ -8,6 +8,7 @@
 #include "EvaluationVM/EvaluationTask.h"
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "Animation/AttributesContainer.h"
+#include "UAF/BlendMask/UAFBlendMask.h"
 
 #include "BlendKeyframesPerBone.generated.h"
 
@@ -37,8 +38,7 @@ struct FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask : public FAnimNextBle
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask)
 
-	static UE_API FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask Make(const IBlendProfileInterface* BlendProfile, const FBlendSampleData& BlendData, float ScaleFactor);
-	static UE_API FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask Make(const FBlendSampleData& BlendData, float ScaleFactor, bool bPerBoneDataUsesSkeletonIndex);
+	static UE_API FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask Make(const USkeleton* Skeleton, const FBlendSampleData& BlendData, float ScaleFactor);
 
 	// Task entry point
 	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
@@ -48,13 +48,8 @@ struct FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask : public FAnimNextBle
 	//UPROPERTY()
 	const FBlendSampleData* BlendData = nullptr;
 
-	// The blend profile to use
-	// An optional blend profile provides a blend weight per bone
-	const IBlendProfileInterface* BlendProfile = nullptr;
-
-	// True if the provided bone weight data uses the full skeleton bone set of the target skeleton for indexing instead of the current LOD's
-	// This is used to build the weight lookup map if no blend profile is used 
-	bool bPerBoneDataUsesSkeletonIndex = false;
+	// Optional skeleton to perform skeleton remapping with
+	const USkeleton* SourceSkeleton = nullptr;
 };
 
 /*
@@ -78,8 +73,7 @@ struct FAnimNextBlendAddKeyframePerBoneWithScaleTask : public FAnimNextBlendAddK
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendAddKeyframePerBoneWithScaleTask)
 
-	static UE_API FAnimNextBlendAddKeyframePerBoneWithScaleTask Make(const IBlendProfileInterface* BlendProfile, const FBlendSampleData& BlendDataA, const FBlendSampleData& BlendDataB, float ScaleFactor);
-	static UE_API FAnimNextBlendAddKeyframePerBoneWithScaleTask Make(const FBlendSampleData& BlendDataA, const FBlendSampleData& BlendDataB, float ScaleFactor, bool bPerBoneDataUsesSkeletonIndex);
+	static UE_API FAnimNextBlendAddKeyframePerBoneWithScaleTask Make(const USkeleton* Skeleton, const FBlendSampleData& BlendDataA, const FBlendSampleData& BlendDataB, float ScaleFactor);
 
 	// Task entry point
 	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
@@ -94,13 +88,8 @@ struct FAnimNextBlendAddKeyframePerBoneWithScaleTask : public FAnimNextBlendAddK
 	//UPROPERTY()
 	const FBlendSampleData* BlendDataB = nullptr;
 
-	// The blend profile to use
-	// An optional blend profile provides a blend weight per bone
-	const IBlendProfileInterface* BlendProfile = nullptr;
-
-	// True if the provided bone weight data uses the full skeleton bone set of the target skeleton for indexing instead of the current LOD's
-	// This is used to build the weight lookup map if no blend profile is used 
-	bool bPerBoneDataUsesSkeletonIndex = false;
+	// Optional skeleton to perform skeleton remapping with
+	const USkeleton* SourceSkeleton = nullptr;
 };
 
 
@@ -111,32 +100,24 @@ struct FAnimNextBlendKeyframePerBoneWithScaleTask : public FAnimNextBlendAddKeyf
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendKeyframePerBoneWithScaleTask)
 
-	struct FMaskedAttributeWeight
-	{
-		UE::Anim::FAttributeId Attribute;
-		float Weight;
+	static UE_API FAnimNextBlendKeyframePerBoneWithScaleTask Make(const UUAFBlendMask* InBlendMask, const float ScaleFactor);
 
-		FMaskedAttributeWeight(const UE::Anim::FAttributeId InAttribute, const float InWeight)
-			: Attribute(InAttribute)
-			, Weight(InWeight)
-		{
-		}
-	};
-
-	static UE_API FAnimNextBlendKeyframePerBoneWithScaleTask Make(TSharedPtr<IInterpolationIndexProvider> BlendProfile, const USkeleton* Skeleton, const TArray<float>& BoneMaskWeights, const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& CurveMaskWeights, const TArray<FMaskedAttributeWeight>& AttributeMaskWeights, float ScaleFactor);
+	// Curve Weights and Attribute Weights can be provided as empty views
+	static UE_API FAnimNextBlendKeyframePerBoneWithScaleTask Make(
+		const USkeleton* Skeleton,
+		const UUAFBlendMask::FSkeletonBoneWeightArray* InBoneWeights,
+		const UUAFBlendMask::FSkeletonCurveWeightArray* InCurveWeights,
+		const UUAFBlendMask::FSkeletonAttributeWeightArray* InAttributeWeights,
+		float ScaleFactor);
 
 	// Task entry point
 	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 private:
-	TArray<float> BoneMaskWeights;
-
-	UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement> CurveMaskWeights;
-
-	TArray<FMaskedAttributeWeight> AttributeMaskWeights;
-
-	TSharedPtr<IInterpolationIndexProvider> BlendProfile = nullptr;
-
+	const UUAFBlendMask::FSkeletonBoneWeightArray* BoneMaskWeights;
+	const UUAFBlendMask::FSkeletonCurveWeightArray* CurveMaskWeights;
+	const UUAFBlendMask::FSkeletonAttributeWeightArray* AttributeMaskWeights;
+	
 	const USkeleton* SourceSkeleton = nullptr;
 };
 

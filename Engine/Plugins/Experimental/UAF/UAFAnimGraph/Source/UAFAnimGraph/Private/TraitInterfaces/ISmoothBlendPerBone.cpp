@@ -21,7 +21,7 @@ namespace UE::UAF
 	}
 #endif // WITH_EDITOR
 
-	TSharedPtr<const IBlendProfileInterface> ISmoothBlendPerBone::GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const
+	const UUAFBlendProfile* ISmoothBlendPerBone::GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const
 	{
 		TTraitBinding<ISmoothBlendPerBone> SuperBinding;
 		if (Binding.GetStackInterfaceSuper(SuperBinding))

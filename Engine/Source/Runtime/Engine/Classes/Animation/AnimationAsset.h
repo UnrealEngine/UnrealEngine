@@ -202,6 +202,7 @@ struct FBlendSampleData
 	}
 
 	static void ENGINE_API NormalizeDataWeight(TArray<FBlendSampleData>& SampleDataList);
+	static void ENGINE_API NormalizeDataWeight(const TArrayView<FBlendSampleData*>& SampleDataList);
 };
 
 USTRUCT()

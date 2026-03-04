@@ -64,7 +64,10 @@ namespace UnrealBuildTool.Rules
 					"Projects",
 					"Persona",
 					"DeveloperSettings",
-					"AdvancedPreviewScene"
+					"AdvancedPreviewScene",
+					"HierarchyTableRuntime",
+					"HierarchyTableEditor",
+					"HierarchyTableAnimationRuntime",
 				}
 			);
 			

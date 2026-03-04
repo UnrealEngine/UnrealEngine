@@ -26,6 +26,7 @@ FUAFStyle::FUAFStyle()
 	SetTraitStyles();
 	SetAssetWizardStyles();
 	SetSetBindingStyles();
+	SetBlendProfileStyles();
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
@@ -114,6 +115,14 @@ void FUAFStyle::SetSetBindingStyles()
 	const FVector2D Icon16x16(16.0f, 16.0f);
 
 	Set("SetBindingEditorCommands.UnbindSelection", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Unlinked", Icon16x16));
+}
+
+void FUAFStyle::SetBlendProfileStyles()
+{
+	const FVector2D Icon16x16(16.0f, 16.0f);
+
+	Set("BlendProfiles.TimeProfile", new IMAGE_BRUSH_SVG("Starship/Common/Realtime", Icon16x16));
+	Set("BlendProfiles.WeightProfile", new FSlateVectorImageBrush(InResources("Icons/Weight_16.svg"),Icon16x16));
 }
 
 FUAFStyle& FUAFStyle::Get()

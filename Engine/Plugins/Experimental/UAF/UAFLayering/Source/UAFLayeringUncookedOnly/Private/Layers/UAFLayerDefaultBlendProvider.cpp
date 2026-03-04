@@ -5,10 +5,11 @@
 
 #include "AnimNextController.h"
 #include "AnimNextRigVMAssetEditorData.h"
-#include "HierarchyTable.h"
 #include "ISinglePropertyView.h"
 #include "UAFLayeringStyle.h"
 #include "UAFLayerStack.h"
+#include "UAF/BlendMask/UAFBlendMask.h"
+#include "UAF/BlendProfile/UAFBlendProfile.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
 #include "Layers/UAFLayer.h"
 #include "RigVMCore/RigVMStruct.h"
@@ -114,14 +115,14 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 	}
 	
 	FName BlendBaseTraitName = NAME_None;
-	const bool bUsesPerBoneData = BlendMask || TimeBasedBlendProfile;
+	const bool bUsesPerBoneData = BlendMask || BlendProfile;
 	if (BlendMode == EUAFLayerBlendMode::Additive)
 	{
 		if (bUsesPerBoneData)
 		{
 			UE::UAF::FApplyAdditivePerBoneTraitSharedData DefaultAdditiveTraitData;
 			DefaultAdditiveTraitData.Alpha = LayerWeight;
-			DefaultAdditiveTraitData.BlendProfile = BlendMask;
+			DefaultAdditiveTraitData.BlendMask = BlendMask;
 			
 			// Create trait 
 			BlendBaseTraitName = LayerCreationContext.GraphController->AddTraitStruct(BlendTraitStackNode, TInstancedStruct<UE::UAF::FApplyAdditivePerBoneTraitSharedData>::Make(DefaultAdditiveTraitData), INDEX_NONE, false, false);
@@ -150,7 +151,7 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 			// Setup default trait values 
 			FUAFBlendLayerTraitSharedData DefaultTraitData; 
 			DefaultTraitData.BlendWeight = LayerWeight;
-			DefaultTraitData.BlendProfile = BlendMask;
+			DefaultTraitData.BlendMask = BlendMask;
 			DefaultTraitData.bAlwaysUpdateChildBlend = GetAlwaysUpdateChildren();
 			
 			// Create trait 

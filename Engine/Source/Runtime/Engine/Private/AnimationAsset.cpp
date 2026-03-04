@@ -873,4 +873,73 @@ void FBlendSampleData::NormalizeDataWeight(TArray<FBlendSampleData>& SampleDataL
 	}
 }
 
+void FBlendSampleData::NormalizeDataWeight(const TArrayView<FBlendSampleData*>& SampleDataList)
+{
+	float TotalSum = 0.f;
+
+	check(SampleDataList.Num() > 0);
+	const int32 NumBones = SampleDataList[0]->PerBoneBlendData.Num();
+
+	FMemMark Mark(FMemStack::Get());
+	TArray<float, TMemStackAllocator<>> PerBoneTotalSums;
+	PerBoneTotalSums.AddZeroed(NumBones);
+
+	for (int32 PoseIndex = 0; PoseIndex < SampleDataList.Num(); PoseIndex++)
+	{
+		checkf(SampleDataList[PoseIndex]->PerBoneBlendData.Num() == NumBones, TEXT("Attempted to normalise a blend sample list, but the samples have differing numbers of bones."));
+
+		TotalSum += SampleDataList[PoseIndex]->TotalWeight;
+
+		if (SampleDataList[PoseIndex]->PerBoneBlendData.Num() > 0)
+		{
+			// now interpolate the per bone weights
+			for (int32 BoneIndex = 0; BoneIndex < NumBones; BoneIndex++)
+			{
+				PerBoneTotalSums[BoneIndex] += SampleDataList[PoseIndex]->PerBoneBlendData[BoneIndex];
+			}
+		}
+	}
+
+	// Re-normalize Pose weight
+	if (TotalSum > ZERO_ANIMWEIGHT_THRESH)
+	{
+		if (FMath::Abs<float>(TotalSum - 1.f) > ZERO_ANIMWEIGHT_THRESH)
+		{
+			for (int32 PoseIndex = 0; PoseIndex < SampleDataList.Num(); PoseIndex++)
+			{
+				SampleDataList[PoseIndex]->TotalWeight /= TotalSum;
+			}
+		}
+	}
+	else
+	{
+		for (int32 PoseIndex = 0; PoseIndex < SampleDataList.Num(); PoseIndex++)
+		{
+			SampleDataList[PoseIndex]->TotalWeight = 1.0f / SampleDataList.Num();
+		}
+	}
+
+	// Re-normalize per bone weights.
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; BoneIndex++)
+	{
+		if (PerBoneTotalSums[BoneIndex] > ZERO_ANIMWEIGHT_THRESH)
+		{
+			if (FMath::Abs<float>(PerBoneTotalSums[BoneIndex] - 1.f) > ZERO_ANIMWEIGHT_THRESH)
+			{
+				for (int32 PoseIndex = 0; PoseIndex < SampleDataList.Num(); PoseIndex++)
+				{
+					SampleDataList[PoseIndex]->PerBoneBlendData[BoneIndex] /= PerBoneTotalSums[BoneIndex];
+				}
+			}
+		}
+		else
+		{
+			for (int32 PoseIndex = 0; PoseIndex < SampleDataList.Num(); PoseIndex++)
+			{
+				SampleDataList[PoseIndex]->PerBoneBlendData[BoneIndex] = 1.0f / SampleDataList.Num();
+			}
+		}
+	}
+}
+
 #undef LOCTEXT_NAMESPACE // "AnimationAsset"

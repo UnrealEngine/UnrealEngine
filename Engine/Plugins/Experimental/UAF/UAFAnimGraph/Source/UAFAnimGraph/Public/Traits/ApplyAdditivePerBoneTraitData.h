@@ -7,7 +7,7 @@
 
 #include "ApplyAdditivePerBoneTraitData.generated.h"
 
-class UHierarchyTable;
+class UUAFBlendMask;
 
 namespace UE::UAF
 {
@@ -26,10 +26,9 @@ struct FApplyAdditivePerBoneTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY()
 	FAnimNextTraitHandle Additive;
 	
-	// TODO: To be changed over to UStandaloneBlendProfile
-	// HierarchyTable Mask asset
+	// Blend mask asset
 	UPROPERTY(EditAnywhere, Category = "Default")
-	TObjectPtr<UHierarchyTable> BlendProfile = nullptr;
+	TObjectPtr<UUAFBlendMask> BlendMask = nullptr;
 	
 	// How much to apply of the additive 
 	UPROPERTY(EditAnywhere, Category = "Default")
@@ -42,7 +41,7 @@ struct FApplyAdditivePerBoneTraitSharedData : public FAnimNextTraitSharedData
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 	GeneratorMacro(Alpha) \
-	GeneratorMacro(BlendProfile) \
+	GeneratorMacro(BlendMask) \
 	GeneratorMacro(bMeshSpaceBlend) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FApplyAdditivePerBoneTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)

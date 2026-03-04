@@ -34,6 +34,7 @@ namespace UE::UAF
 		GeneratorMacro(IUpdateTraversal) \
 		GeneratorMacro(ITimeline) \
 		GeneratorMacro(IGroupSynchronization) \
+		GeneratorMacro(IGarbageCollection) \
 
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FMontageTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
@@ -71,6 +72,7 @@ namespace UE::UAF
 		AdditiveEvalTaskDataForSlot.Reset();
 		BlendDataForBlendProfiles.Reset();
 		AdditiveBlendDataForBlendProfiles.Reset();
+		SkeletonDataForBlendProfiles.Reset();
 		bReturnPreUpdateState = true;
 		SyncCandidateIndex = INDEX_NONE;
 	}
@@ -173,7 +175,9 @@ namespace UE::UAF
 									SampleBlendData.PerBoneBlendData.AddZeroed(NumBones);
 
 									const UBlendProfile* BlendProfile = EvalData.ActiveBlendProfile;
-									for (int32 PerBoneIndex = 0; PerBoneIndex < SampleBlendData.PerBoneBlendData.Num(); ++PerBoneIndex)
+									InstanceData->SkeletonDataForBlendProfiles.Add(BlendProfile ? BlendProfile->GetSkeleton() : nullptr);
+
+;									for (int32 PerBoneIndex = 0; PerBoneIndex < SampleBlendData.PerBoneBlendData.Num(); ++PerBoneIndex)
 									{
 										// If we have a active blend profile we calculate the bone weight according to its settings
 										// Otherwise we fall back to use the pose weight as bone weight
@@ -292,6 +296,7 @@ namespace UE::UAF
 			// Add the pose weight to blend in the source with
 			if (InstanceData->bUsesBlendProfiles)
 			{
+				InstanceData->SkeletonDataForBlendProfiles.Add(nullptr);
 				FBlendSampleData& SourceSampleBlendData = InstanceData->BlendDataForBlendProfiles.AddDefaulted_GetRef();
 				SourceSampleBlendData.TotalWeight = InstanceData->SourceWeight;
 				SourceSampleBlendData.PerBoneBlendData.SetNumZeroed(NumBones);
@@ -399,13 +404,17 @@ namespace UE::UAF
 			if (InstanceData->BlendDataForBlendProfiles.Num() > 0)
 			{
 				const FBlendSampleData& SampleBlendData = InstanceData->BlendDataForBlendProfiles[0];
-				Context.AppendTask(FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask::Make(SampleBlendData, SampleBlendData.GetClampedWeight(), true));
+				const USkeleton* BlendProfileSkeleton = InstanceData->SkeletonDataForBlendProfiles[0];
+
+				Context.AppendTask(FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask::Make(BlendProfileSkeleton, SampleBlendData, SampleBlendData.GetClampedWeight()));
 
 				for (int32 BlendDataIndex = 1; BlendDataIndex < InstanceData->BlendDataForBlendProfiles.Num(); ++BlendDataIndex)
 				{
 					const FBlendSampleData& SampleBlendDataA = InstanceData->BlendDataForBlendProfiles[BlendDataIndex];
 					const FBlendSampleData& SampleBlendDataB = InstanceData->BlendDataForBlendProfiles[BlendDataIndex - 1];
-					Context.AppendTask(FAnimNextBlendAddKeyframePerBoneWithScaleTask::Make(SampleBlendDataA, SampleBlendDataB, SampleBlendDataA.GetClampedWeight(), true));
+					const USkeleton* BlendProfileSkeletonA = InstanceData->SkeletonDataForBlendProfiles[BlendDataIndex];
+
+					Context.AppendTask(FAnimNextBlendAddKeyframePerBoneWithScaleTask::Make(BlendProfileSkeletonA, SampleBlendDataA, SampleBlendDataB, SampleBlendDataA.GetClampedWeight()));
 				}
 
 				// Ensure that rotations are normalized after blending 
@@ -543,6 +552,14 @@ namespace UE::UAF
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		return InstanceData->SyncGroupParams;
+	}
+
+	void FMontageTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const
+	{
+		IGarbageCollection::AddReferencedObjects(Context, Binding, Collector);
+
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		Collector.AddReferencedObjects(InstanceData->SkeletonDataForBlendProfiles);
 	}
 }
 

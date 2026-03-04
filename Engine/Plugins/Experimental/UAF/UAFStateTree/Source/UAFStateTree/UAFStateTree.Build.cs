@@ -21,6 +21,8 @@ namespace UnrealBuildTool.Rules
 					"StateTreeModule",
 					"Engine",
 					"UAF",
+					"HierarchyTableRuntime",
+					"HierarchyTableAnimationRuntime",
 				}
 			);
 

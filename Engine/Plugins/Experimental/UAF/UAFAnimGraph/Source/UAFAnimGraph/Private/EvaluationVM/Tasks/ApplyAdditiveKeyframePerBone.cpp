@@ -2,19 +2,17 @@
 
 #include "EvaluationVM/Tasks/ApplyAdditiveKeyframePerBone.h"
 
-#include "HierarchyTable.h"
-#include "HierarchyTableBlendProfile.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
 #include "Animation/AnimationAsset.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 #include "Animation/AttributeTypes.h"
-#include "Animation/BlendProfile.h"
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "MaskProfile/HierarchyTableTypeMask.h"
 #include "UAF/ValueRuntime/Transformers/AdditiveSpace.h"
 #include "UAF/ValueRuntime/Transformers/BoneSpace.h"
+#include "UAF/BlendMask/UAFBlendMask.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ApplyAdditiveKeyframePerBone)
 
@@ -235,39 +233,30 @@ void FUAFApplyAdditiveKeyframePerBoneTask::Execute(UE::UAF::FEvaluationVM& VM) c
 	}
 }
 
-FUAFApplyAdditiveKeyframeWithBlendProfileTask FUAFApplyAdditiveKeyframeWithBlendProfileTask::Make(const float InBlendWeight, const TSharedPtr<const IBlendProfileInterface>& InBlendProfileInterface)
+FUAFApplyAdditiveKeyframeWithBlendMaskTask FUAFApplyAdditiveKeyframeWithBlendMaskTask::Make(const float InBlendWeight, const UUAFBlendMask* InBlendMask)
 {
-	FUAFApplyAdditiveKeyframeWithBlendProfileTask Task;
+	FUAFApplyAdditiveKeyframeWithBlendMaskTask Task;
 	Task.BlendWeight = InBlendWeight;
-	Task.BlendProfileInterface = InBlendProfileInterface;
+	Task.BlendMask = InBlendMask;
 	return Task;
 }
 
-void FUAFApplyAdditiveKeyframeWithBlendProfileTask::Execute(UE::UAF::FEvaluationVM& VM) const
+void FUAFApplyAdditiveKeyframeWithBlendMaskTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
 
-	if (!BlendProfileInterface.IsValid())
+	if (!BlendMask)
 	{
 		// If we do not have a valid blend profile - fall back to a full body additive
-		UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendProfileTask::Execute: No valid blend profile provided. Falling back to full body additive."));
+		UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendMaskTask::Execute: No valid blend profile provided. Falling back to full body additive."));
 		Super::Execute(VM);
 		return;
 	}
 	
-	// Currently this task only supports HierarchyTable based blend profiles
-	const TSharedPtr<const FHierarchyTableBlendProfile> HTBlendProfile = StaticCastSharedPtr<const FHierarchyTableBlendProfile>(BlendProfileInterface);
-	if (!HTBlendProfile.IsValid())
-	{
-		// If we do not have a valid blend profile - fall back to a full body additive
-		UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendProfileTask::Execute: This task currently only supports HierarchyTable based blend profiles. Falling back to full body additive."));
-		Super::Execute(VM);
-		return;
-	}
-	
-	const USkeleton* SourceSkeleton = BlendProfileInterface->GetSkeleton();
-	const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& CurveMaskWeights = HTBlendProfile->GetCurveBlendWeights(); 
-	const TArray<FHierarchyTableBlendProfile::FMaskedAttributeWeight>& AttributeMaskWeights = HTBlendProfile->GetAttributeBlendWeights();
+	const USkeleton* SourceSkeleton = BlendMask->GetSkeleton();
+	const UUAFBlendMask::FSkeletonBoneWeightArray& BoneMaskWeights = BlendMask->GetSkeletonBoneWeights(); 
+	const UUAFBlendMask::FSkeletonCurveWeightArray& CurveMaskWeights = BlendMask->GetSkeletonCurveWeights(); 
+	const UUAFBlendMask::FSkeletonAttributeWeightArray& AttributeMaskWeights = BlendMask->GetSkeletonAttributeWeights();
 	
 	if (VM.GetActiveNamedSet())
 	{
@@ -288,7 +277,7 @@ void FUAFApplyAdditiveKeyframeWithBlendProfileTask::Execute(UE::UAF::FEvaluation
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
-			UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendProfileTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead."));
+			UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendMaskTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead."));
 			return;
 		}
 
@@ -300,7 +289,7 @@ void FUAFApplyAdditiveKeyframeWithBlendProfileTask::Execute(UE::UAF::FEvaluation
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
-			UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendProfileTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead."));
+			UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendMaskTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead."));
 			return;
 		}
 		
@@ -327,7 +316,7 @@ void FUAFApplyAdditiveKeyframeWithBlendProfileTask::Execute(UE::UAF::FEvaluation
 				const FAttributeTypedSetPtr& BoneSet = BoneMap->GetTypedSet();
 				const int32 NumBonesInSet = BoneMap->Num();
 
-				check(BlendProfileInterface->GetNumBlendEntries() >= NumBonesInSet);
+				check(BlendMask->GetSkeletonBoneWeights().Num() >= NumBonesInSet);
 				
 				const USkeleton* TargetSkeleton = VM.GetActiveEvaluationContext().GetSkeleton();
 				const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, TargetSkeleton);
@@ -345,7 +334,7 @@ void FUAFApplyAdditiveKeyframeWithBlendProfileTask::Execute(UE::UAF::FEvaluation
 					}
 					;
 					
-					(*SetWeights)[SetIndex].Value = WeightIndex != INDEX_NONE ? BlendProfileInterface->GetBoneBlendScale(WeightIndex) : 0.0f;
+					(*SetWeights)[SetIndex].Value = WeightIndex != INDEX_NONE ? BoneMaskWeights[WeightIndex] : 0.0f;
 					(*SetWeights)[SetIndex].Value *= AdditiveWeight;
 				}
 			}
@@ -367,7 +356,7 @@ void FUAFApplyAdditiveKeyframeWithBlendProfileTask::Execute(UE::UAF::FEvaluation
 					});
 				
 				// Attributes
-				for (const FHierarchyTableBlendProfile::FMaskedAttributeWeight& AttributeWeight : AttributeMaskWeights)
+				for (const FBlendProfileStandaloneCachedData::FMaskedAttributeWeight& AttributeWeight : AttributeMaskWeights)
 				{
 					const FAttributeSetIndex SetIndex = FloatSet->FindIndex(AttributeWeight.Attribute.GetName());
 					if (SetIndex.IsValid())
@@ -382,7 +371,7 @@ void FUAFApplyAdditiveKeyframeWithBlendProfileTask::Execute(UE::UAF::FEvaluation
 				SetWeights->FillWithValue(FFloatAnimationAttribute{ 0.0f });
 
 				const FAttributeTypedSetPtr& TypedSet = It.GetMap()->GetTypedSet();
-				for (const FHierarchyTableBlendProfile::FMaskedAttributeWeight& AttributeWeight : AttributeMaskWeights)
+				for (const FBlendProfileStandaloneCachedData::FMaskedAttributeWeight& AttributeWeight : AttributeMaskWeights)
 				{
 					const FAttributeSetIndex SetIndex = TypedSet->FindIndex(AttributeWeight.Attribute.GetName());
 					if (SetIndex.IsValid())
@@ -431,7 +420,7 @@ void FUAFApplyAdditiveKeyframeWithBlendProfileTask::Execute(UE::UAF::FEvaluation
 			// We have a single input, discard it since it must be the additive pose, either way something went wrong
 			// Push the reference pose since we'll expect a non-additive pose
 			VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false)));
-			UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendProfileTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead."));
+			UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendMaskTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead."));
 			return;
 		}
 
@@ -439,7 +428,7 @@ void FUAFApplyAdditiveKeyframeWithBlendProfileTask::Execute(UE::UAF::FEvaluation
 		{
 			// Additive must be additive type, push reference pose if not the case
 			VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false)));
-			UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendProfileTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead."));
+			UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendMaskTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead."));
 			return;
 		}
 
@@ -452,7 +441,6 @@ void FUAFApplyAdditiveKeyframeWithBlendProfileTask::Execute(UE::UAF::FEvaluation
 		LODBoneIndexToWeightIndexMap.AddUninitialized(NumLODBones);
 		
 		const USkeleton* TargetSkeleton = BaseKeyframe->Pose.GetSkeletonAsset();
-		TSharedPtr<IInterpolationIndexProvider::FPerBoneInterpolationData> Data = HTBlendProfile->GetPerBoneInterpolationData(TargetSkeleton);
 		const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, TargetSkeleton);
 		if (SkeletonRemapping.IsValid())
 		{
@@ -461,7 +449,7 @@ void FUAFApplyAdditiveKeyframeWithBlendProfileTask::Execute(UE::UAF::FEvaluation
 				const FSkeletonPoseBoneIndex TargetSkeletonBoneIndex(LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex]);
 				const FSkeletonPoseBoneIndex SourceSkeletonBoneIndex(SkeletonRemapping.GetSourceSkeletonBoneIndex(TargetSkeletonBoneIndex.GetInt()));
 				
-				LODBoneIndexToWeightIndexMap[LODBoneIndex] = SourceSkeletonBoneIndex.IsValid() ? HTBlendProfile->GetPerBoneInterpolationIndex(SourceSkeletonBoneIndex, TargetSkeleton, Data.Get()) : INDEX_NONE;
+				LODBoneIndexToWeightIndexMap[LODBoneIndex] = SourceSkeletonBoneIndex.IsValid() ? SourceSkeletonBoneIndex.GetInt() : INDEX_NONE;
 			}
 		}
 		else
@@ -469,7 +457,7 @@ void FUAFApplyAdditiveKeyframeWithBlendProfileTask::Execute(UE::UAF::FEvaluation
 			for (int32 LODBoneIndex = 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
 			{
 				const FSkeletonPoseBoneIndex SkeletonBoneIndex(LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex]);
-				LODBoneIndexToWeightIndexMap[LODBoneIndex] = SkeletonBoneIndex.IsValid() ? HTBlendProfile->GetPerBoneInterpolationIndex(SkeletonBoneIndex, TargetSkeleton, Data.Get()) : INDEX_NONE;
+				LODBoneIndexToWeightIndexMap[LODBoneIndex] = SkeletonBoneIndex.IsValid() ? SkeletonBoneIndex.GetInt() : INDEX_NONE;
 			}
 		}
 		
@@ -477,24 +465,17 @@ void FUAFApplyAdditiveKeyframeWithBlendProfileTask::Execute(UE::UAF::FEvaluation
 		{
 			check(BaseKeyframe->Pose.GetNumBones() == AdditiveKeyframe->Pose.GetNumBones());
 			
-			TArray<float> BoneWeights;
-			BoneWeights.SetNum(BlendProfileInterface->GetNumBlendEntries());
-			for (int EntryIndex = 0; EntryIndex < BlendProfileInterface->GetNumBlendEntries(); EntryIndex++)
-			{
-				BoneWeights[EntryIndex] = BlendProfileInterface->GetBoneBlendScale(EntryIndex) * AdditiveWeight;
-			}
-			
 			const FTransformArrayView BaseTransformsView = BaseKeyframe->Pose.LocalTransforms.GetView();
 
 			if (AdditiveKeyframe->Pose.IsMeshSpaceAdditive())
 			{
 				BlendWithIdentityAndAccumulatePerBoneWeightMesh(
 					BaseTransformsView, AdditiveKeyframe->Pose.LocalTransforms.GetConstView(),
-					AdditiveKeyframe->Pose.GetLODBoneIndexToParentLODBoneIndexMap(), LODBoneIndexToWeightIndexMap, BoneWeights, AdditiveWeight);
+					AdditiveKeyframe->Pose.GetLODBoneIndexToParentLODBoneIndexMap(), LODBoneIndexToWeightIndexMap, BoneMaskWeights, AdditiveWeight);
 			}
 			else
 			{
-				BlendWithIdentityAndAccumulatePerBoneWeight(BaseTransformsView, AdditiveKeyframe->Pose.LocalTransforms.GetConstView(), LODBoneIndexToWeightIndexMap, BoneWeights, AdditiveWeight);
+				BlendWithIdentityAndAccumulatePerBoneWeight(BaseTransformsView, AdditiveKeyframe->Pose.LocalTransforms.GetConstView(), LODBoneIndexToWeightIndexMap, BoneMaskWeights, AdditiveWeight);
 			}
 
 			NormalizeRotations(BaseTransformsView);
@@ -541,7 +522,7 @@ void FUAFApplyAdditiveKeyframeWithBlendProfileTask::Execute(UE::UAF::FEvaluation
 			
 			// Build up override weight map for masked attributes 
 			TMap<UE::Anim::FAttributeId, float> AttributeMaskTotalWeights;
-			for (const FHierarchyTableBlendProfile::FMaskedAttributeWeight& AttributeWeight : AttributeMaskWeights)
+			for (const FBlendProfileStandaloneCachedData::FMaskedAttributeWeight& AttributeWeight : AttributeMaskWeights)
 			{
 				AttributeMaskTotalWeights.Emplace(AttributeWeight.Attribute, AttributeWeight.Weight * AdditiveWeight);
 			}

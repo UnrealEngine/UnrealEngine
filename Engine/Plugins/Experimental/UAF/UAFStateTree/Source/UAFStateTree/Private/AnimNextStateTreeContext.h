@@ -16,6 +16,7 @@ struct FStateTreeTrait;
 }
 
 class UUAFAnimGraph;
+class UUAFBlendProfile;
 struct FAlphaBlendArgs;
 struct FAnimNextFactoryParams;
 
@@ -34,7 +35,7 @@ struct FAnimNextStateTreeTraitContext
 		, Binding(&InBinding)
 	{}
 
-	bool PushAssetOntoBlendStack(UE::UAF::FGraphAssetHandleConstView InAsset, const FAlphaBlendArgs& InBlendArguments) const;
+	bool PushAssetOntoBlendStack(UE::UAF::FGraphAssetHandleConstView InAsset, const FAlphaBlendArgs& InBlendArguments, const UUAFBlendProfile* InBlendProfile) const;
 	float QueryPlaybackRatio() const;
 	float QueryTimeLeft() const;
 	float QueryDuration() const;

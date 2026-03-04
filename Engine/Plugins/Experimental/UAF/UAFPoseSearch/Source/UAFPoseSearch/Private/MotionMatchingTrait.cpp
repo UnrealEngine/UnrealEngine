@@ -57,6 +57,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(IUpdate) \
 		GeneratorMacro(IEvaluate) \
+		GeneratorMacro(IGarbageCollection) \
 
 	// Trait implementation boilerplate
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FMotionMatchingTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
@@ -387,6 +388,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						NewGraphRequest.BlendArgs = SharedData->BlendArguments;
 						NewGraphRequest.AnimationGraph = AnimationGraph;
 						NewGraphRequest.FactoryObject = AnimationAsset;
+						NewGraphRequest.BlendProfile = SharedData->BlendProfile;
+
 						BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));
 					}
 				}

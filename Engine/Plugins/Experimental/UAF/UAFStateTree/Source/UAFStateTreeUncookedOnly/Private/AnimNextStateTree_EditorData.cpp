@@ -32,6 +32,7 @@
 #include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Traits/BlendStackTrait.h"
 #include "Traits/BlendSmoother.h"
+#include "Traits/BlendSmootherPerBoneTraitData.h"
 
 TSubclassOf<UAssetUserData> UAnimNextStateTree_EditorData::GetAssetUserDataClass() const
 {
@@ -211,6 +212,14 @@ void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticGraphs(const FRig
 		if (SmootherTraitName == NAME_None)
 		{
 			InSettings.ReportError(TEXT("Failed to add Blend Smoother Core trait to node"));
+			return;
+		}
+					
+		const FName SmootherPerBoneTraitName = Controller->AddTraitStruct(TraitStackNode, TInstancedStruct<FAnimNextBlendSmootherPerBoneCoreTraitSharedData>::Make(), INDEX_NONE, false, false);
+
+		if (SmootherPerBoneTraitName == NAME_None)
+		{
+			InSettings.ReportError(TEXT("Failed to add Blend Smoother Per Bone Core trait to node"));
 			return;
 		}
 

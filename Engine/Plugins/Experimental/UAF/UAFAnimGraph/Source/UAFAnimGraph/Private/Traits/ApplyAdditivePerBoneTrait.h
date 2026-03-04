@@ -31,9 +31,6 @@ namespace UE::UAF
 
 			bool bWasBaseRelevant = false;
 			bool bWasAdditiveRelevant = false;
-			
-			TSharedPtr<const FHierarchyTableBlendProfile> HierarchyTableBlendProfile = nullptr;
-			TWeakObjectPtr<UHierarchyTable> CachedBlendProfile = nullptr;
 		};
 
 
