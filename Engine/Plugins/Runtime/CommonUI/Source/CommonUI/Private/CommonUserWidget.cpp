@@ -123,7 +123,7 @@ void UCommonUserWidget::RegisterScrollRecipient(const UWidget& AnalogScrollRecip
 {
 	if (!ScrollRecipients.Contains(&AnalogScrollRecipient))
 	{
-		ScrollRecipients.Add(&AnalogScrollRecipient);
+		ScrollRecipients.AddUnique(&AnalogScrollRecipient);
 		if (GetCachedWidget())
 		{
 			if (UCommonUIActionRouterBase* ActionRouter = UCommonUIActionRouterBase::Get(*this))

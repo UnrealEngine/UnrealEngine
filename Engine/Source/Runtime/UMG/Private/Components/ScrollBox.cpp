@@ -109,7 +109,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		.OnUserScrolled(BIND_UOBJECT_DELEGATE(FOnUserScrolled, SlateHandleUserScrolled))
 		.OnScrollBarVisibilityChanged(BIND_UOBJECT_DELEGATE(FOnScrollBarVisibilityChanged, SlateHandleScrollBarVisibilityChanged))
 		.OnFocusReceived(BIND_UOBJECT_DELEGATE(FOnScrollBoxFocusReceived, SlateHandleFocusReceived))
-		.OnFocusLost(BIND_UOBJECT_DELEGATE(FOnScrollBoxFocusLost, SlateHandleFocusLost));
+		.OnFocusLost(BIND_UOBJECT_DELEGATE(FOnScrollBoxFocusLost, SlateHandleFocusLost))
+		.OnFocusChanging(BIND_UOBJECT_DELEGATE(FOnScrollBoxFocusChanging, SlateHandleFocusChanging));
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	for ( UPanelSlot* PanelSlot : Slots )
 	{
@@ -652,6 +653,19 @@ void UScrollBox::SlateHandleFocusReceived()
 void UScrollBox::SlateHandleFocusLost()
 {
 	OnFocusLost.Broadcast();
+}
+
+UMG_API void UScrollBox::SlateHandleFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath)
+{
+	if (const SWidget* SlateWidget = this->GetCachedWidget().Get())
+	{
+		const bool bNewFocusIsInScrollBox = NewWidgetPath.ContainsWidget(SlateWidget);
+		const bool bOldFocusIsInScrollBox = PreviousFocusPath.ContainsWidget(SlateWidget);
+		if (!bNewFocusIsInScrollBox || !bOldFocusIsInScrollBox)
+		{
+			OnFocusUpdated.Broadcast(this, !bOldFocusIsInScrollBox);
+		}
+	}
 }
 
 #if WITH_EDITOR

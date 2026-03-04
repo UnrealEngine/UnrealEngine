@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Layout/WidgetPath.h"
 #include "UObject/ObjectMacros.h"
 #include "Styling/SlateTypes.h"
 #include "Widgets/SWidget.h"
@@ -13,6 +14,7 @@
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnScrollBoxFocusReceivedEvent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnScrollBoxFocusLostEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnScrollBoxFocusUpdatedEvent, const UWidget*, ScrollBox, const bool, bFocused);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnUserScrolledEvent, float, CurrentOffset);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnScrollBarVisibilityChangedEvent, ESlateVisibility , NewVisibility);
 
@@ -267,6 +269,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Scroll|Event")
 	FOnScrollBoxFocusLostEvent OnFocusLost;
 
+	/** Called when the focus of the scrollbox has changed */
+	UPROPERTY(BlueprintAssignable, Category = "Scroll|Event")
+	FOnScrollBoxFocusUpdatedEvent OnFocusUpdated;
+
 	/**
 	 * Updates the scroll offset of the scrollbox.
 	 * @param NewScrollOffset is in Slate Units.
@@ -355,6 +361,8 @@ protected:
 	UMG_API void SlateHandleFocusReceived();
 	
 	UMG_API void SlateHandleFocusLost();
+
+	UMG_API void SlateHandleFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath);
 
 	// Initialize IsFocusable in the constructor before the SWidget is constructed.
 	UMG_API void InitBackPadScrolling(bool InBackPadScrolling);

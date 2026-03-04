@@ -31,7 +31,7 @@ class SScrollPanel;
 
 DECLARE_DELEGATE(FOnScrollBoxFocusReceived);
 DECLARE_DELEGATE(FOnScrollBoxFocusLost);
-
+DECLARE_DELEGATE_TwoParams(FOnScrollBoxFocusChanging, const FWeakWidgetPath& /*PreviousFocusPath*/, const FWidgetPath& /*NewWidgetPath*/);
 
 /** Where to scroll the descendant to */
 UENUM(BlueprintType)
@@ -178,6 +178,7 @@ public:
 	    , _OnScrollBarVisibilityChanged()
 		, _OnFocusReceived()
 		, _OnFocusLost()
+		, _OnFocusChanging()
 		, _ConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible)
 		, _AllowContentToShrink(false)
 		{
@@ -248,6 +249,9 @@ public:
 		
 		/** If bIsFocusable is enabled, Called when the scrollbox focus is lost */
 		SLATE_EVENT(FOnScrollBoxFocusLost, OnFocusLost)
+
+		/** If bIsFocusable is enabled, Called when the scrollbox focus is changing */
+		SLATE_EVENT(FOnScrollBoxFocusChanging, OnFocusChanging)
 
 		SLATE_ARGUMENT(EConsumeMouseWheel, ConsumeMouseWheel);
 
@@ -558,6 +562,9 @@ protected:
 		
 	/** If bIsFocusable is enabled, Called when the scrollbox focus is lost */
 	FOnScrollBoxFocusLost OnScrollBoxFocusLost;
+
+	/** If bIsFocusable is enabled, Called when the scrollbox focus is changing */
+	FOnScrollBoxFocusChanging OnScrollBoxFocusChanging;
 
 	/** The scrolling and stacking orientation. */
 	EOrientation Orientation;

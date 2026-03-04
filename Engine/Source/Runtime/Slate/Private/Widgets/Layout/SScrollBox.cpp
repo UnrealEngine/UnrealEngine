@@ -278,6 +278,7 @@ void SScrollBox::Construct( const FArguments& InArgs )
 	ScrollWhenFocusChanges = InArgs._ScrollWhenFocusChanges;
 	OnScrollBoxFocusReceived = InArgs._OnFocusReceived;
 	OnScrollBoxFocusLost = InArgs._OnFocusLost;
+	OnScrollBoxFocusChanging = InArgs._OnFocusChanging;
 	bTouchPanningCapture = false;
 	bIsFocusable = false;
 	bVolatilityAlwaysInvalidatesPrepass = true;
@@ -1442,6 +1443,7 @@ void SScrollBox::OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const
 			ScrollDescendantIntoView(NewWidgetPath.GetLastWidget(), ScrollWhenFocusChanges == EScrollWhenFocusChanges::AnimatedScroll ? true : false, NavigationDestination, NavigationScrollPadding);
 		}
 	}
+	OnScrollBoxFocusChanging.ExecuteIfBound(PreviousFocusPath, NewWidgetPath);
 }
 
 TSharedPtr<SWidget> SScrollBox::GetKeyboardFocusableWidget(TSharedPtr<SWidget> InWidget)
