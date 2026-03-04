@@ -444,6 +444,22 @@ void FCommonOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutComm
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::CanModifyEntryExport)
 	);
+	
+	CommandList->MapAction(
+		FOutlinerCommands::Get().ExpandEntries,
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::SetExpansionOnSelectedEntries, true),
+		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanExpandEntries),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::CanExpandEntries)
+	);
+	
+	CommandList->MapAction(
+		FOutlinerCommands::Get().CollapseEntries,
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::SetExpansionOnSelectedEntries, false),
+		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanCollapseEntries),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::CanCollapseEntries)
+	);
 
 	RegisterToolMenus();
 }
@@ -667,7 +683,68 @@ bool FCommonOutlinerMode::CanModifyEntryExport() const
 
 	return false;
 }
-
+	
+	
+void FCommonOutlinerMode::SetExpansionOnSelectedEntries(bool bExpand) const
+{
+	if (SceneOutliner)
+	{
+		const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+		for (const TWeakPtr<ISceneOutlinerTreeItem>& Item :  Selection.SelectedItems)
+		{
+			if (const TSharedPtr<ISceneOutlinerTreeItem> ItemPtr = Item.Pin())
+			{
+				if (ItemPtr->IsA<FOutlinerCategoryItem>() || ItemPtr->IsA<FOutlinerAssetItem>())
+				{
+					SceneOutliner->SetItemExpansion(ItemPtr, bExpand);
+				}
+			}
+		}
+	}
+}
+	
+bool FCommonOutlinerMode::CanExpandEntries() const
+{
+	if (SceneOutliner)
+	{
+		const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+		for (const TWeakPtr<ISceneOutlinerTreeItem>& Item : Selection.SelectedItems)
+		{
+			if (const TSharedPtr<ISceneOutlinerTreeItem> ItemPtr = Item.Pin())
+			{
+				if ((ItemPtr->IsA<FOutlinerCategoryItem>() || ItemPtr->IsA<FOutlinerAssetItem>()) 
+					&& !SceneOutliner->IsItemExpanded(ItemPtr))
+				{
+					return true;
+				}
+			}
+		}
+	}
+	
+	return false;
+}
+	
+bool FCommonOutlinerMode::CanCollapseEntries() const
+{
+	if (SceneOutliner)
+	{
+		const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+		for (const TWeakPtr<ISceneOutlinerTreeItem>& Item : Selection.SelectedItems)
+		{
+			if (const TSharedPtr<ISceneOutlinerTreeItem> ItemPtr = Item.Pin())
+			{
+				if ((ItemPtr->IsA<FOutlinerCategoryItem>() || ItemPtr->IsA<FOutlinerAssetItem>()) 
+					&& SceneOutliner->IsItemExpanded(ItemPtr))
+				{
+					return true;
+				}
+			}
+		}
+	}
+	
+	return false;
+}
+	
 SCommonOutliner* FCommonOutlinerMode::GetOutliner() const
 {
 	return static_cast<SCommonOutliner*>(SceneOutliner);
@@ -770,6 +847,9 @@ void FCommonOutlinerMode::RegisterToolMenus()
 					EntriesSection.AddMenuEntryWithCommandList(FGenericCommands::Get().Copy, MenuContext->WeakCommandList.Pin());
 					EntriesSection.AddMenuEntryWithCommandList(FGenericCommands::Get().Cut, MenuContext->WeakCommandList.Pin());
 
+					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().ExpandEntries, MenuContext->WeakCommandList.Pin());
+					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().CollapseEntries, MenuContext->WeakCommandList.Pin());
+					
 					EntriesSection.AddSubMenu("FindReferencesMenu", LOCTEXT("FindReferencesMenuLabel", "Find References..."), LOCTEXT("FindReferencesMenuToolTip", "Find references to selected variables by different means."),
 						FNewToolMenuDelegate::CreateLambda(
 							[MenuContext](UToolMenu* InSubmenu)

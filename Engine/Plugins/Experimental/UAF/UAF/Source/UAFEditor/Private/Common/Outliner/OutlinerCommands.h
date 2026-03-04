@@ -26,6 +26,8 @@ public:
 	TSharedPtr<FUICommandInfo> MakeEntryPublic;
 	TSharedPtr<FUICommandInfo> MakeEntryPrivate;
 	TSharedPtr<FUICommandInfo> OpenInNewTab;
+	TSharedPtr<FUICommandInfo> ExpandEntries;
+	TSharedPtr<FUICommandInfo> CollapseEntries;
 };
 }
 

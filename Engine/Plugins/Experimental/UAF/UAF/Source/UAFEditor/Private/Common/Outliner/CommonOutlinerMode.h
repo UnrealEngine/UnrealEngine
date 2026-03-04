@@ -83,6 +83,11 @@ protected:
 
 	void SetEntryExportAccessSpecifiersOnSelection(EAnimNextExportAccessSpecifier AnimNextExportAccessSpecifier) const;
 	bool CanModifyEntryExport() const;
+	
+	void SetExpansionOnSelectedEntries(bool bExpand) const;
+	bool CanExpandEntries() const;
+	bool CanCollapseEntries() const;
+	
 protected:
 	typedef TFunction<TSharedPtr<FDragDropOperation>(const FSceneOutlinerTreeItemPtr&)> FDragDropOpConstructor;
 	TMap<FSceneOutlinerTreeItemType, FDragDropOpConstructor> ItemTypeToDragDropOpMap;
