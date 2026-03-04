@@ -179,20 +179,12 @@ struct FPropertyBagHierarchyPropertyViewModel : public FHierarchyItemViewModel
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override;
 	virtual void SyncViewModelsToDataInternal() override;
 	
-	/** Users can't manually delete the properties. They can still be deleted if their parent gets deleted and fails to reparent however.
+	/** Users can't manually delete the properties. They can still be deleted if their parent gets deleted however.
 	 *  We re-add the properties to the root in that case. */
 	virtual bool CanDeleteInternal() override { return false; }
 	
 protected:
 	virtual FString ToString() const override;
-};
-
-struct FPropertyBagHierarchyCategoryViewModel : public FHierarchyCategoryViewModel
-{
-	FPropertyBagHierarchyCategoryViewModel(UPropertyBagHierarchyCategory* InCategory, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel);
-	
-	/** We attempt to reparent our children on deletion if possible to preserve metadata. */
-	virtual bool ShouldReparentChildrenOnDelete() override { return true; }
 };
 
 /** The hierarchy view model for property bags. Defines core rules for how the hierarchy behaves. */
@@ -227,7 +219,7 @@ protected:
 	virtual TStatId GetStatId() const override;
 	
 	virtual UHierarchyRoot* GetHierarchyRoot() const override;
-	virtual void OnHierarchyEvent(const TInstancedStruct<FHierarchyEventPayload>& Payload) override;
+	virtual void OnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload) override;
 	virtual TSubclassOf<UHierarchyCategory> GetCategoryDataClass() const override;
 	virtual TSubclassOf<UHierarchySection> GetSectionDataClass() const override;
 	virtual TSharedPtr<FHierarchyElementViewModel> CreateCustomViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent) override;

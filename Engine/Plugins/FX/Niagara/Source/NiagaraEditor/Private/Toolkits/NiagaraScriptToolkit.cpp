@@ -212,7 +212,7 @@ void FNiagaraScriptToolkit::Initialize( const EToolkitMode::Type Mode, const TSh
 
 	ParametersHierarchyViewModel = NewObject<UNiagaraScriptParametersHierarchyViewModel>();
 	ParametersHierarchyViewModel->Initialize(ScriptViewModel.ToSharedRef());
-	ParametersHierarchyViewModel->GetOnHierarchyEventDelegate().AddSP(this, &FNiagaraScriptToolkit::OnHierarchyEvent);
+	ParametersHierarchyViewModel->GetOnHierarchyChangedDelegate().AddSP(this, &FNiagaraScriptToolkit::OnHierarchyChanged);
 	
 	ParameterPanelViewModel = MakeShareable(new FNiagaraScriptToolkitParameterPanelViewModel(ScriptViewModel));
 	ParameterDefinitionsPanelViewModel = MakeShareable(new FNiagaraScriptToolkitParameterDefinitionsPanelViewModel(ScriptViewModel));
@@ -496,7 +496,7 @@ void FNiagaraScriptToolkit::OnVMScriptCompiled(UNiagaraScript*, const FGuid&)
 	}
 }
 
-void FNiagaraScriptToolkit::OnHierarchyEvent(const TInstancedStruct<FHierarchyEventPayload>& Payload)
+void FNiagaraScriptToolkit::OnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload)
 {
 	ScriptViewModel->GetStandaloneScript().GetScriptData()->GetSource()->MarkNotSynchronized("Input Hierarchy Changed");
 }
@@ -554,26 +554,11 @@ TSharedRef<SDockTab> FNiagaraScriptToolkit::SpawnTabScriptParameters(const FSpaw
 			.SearchAdjacentWidget()
 			[
 				SNew(SButton)
-				.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>("RoundButton"))
 				.OnClicked(this, &FNiagaraScriptToolkit::SummonHierarchyEditor)
+				.ButtonStyle(FAppStyle::Get(), "RoundButton")
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					.Padding(4.f, 0.f)
-					[
-						SNew(SImage)
-						.Image(FAppStyle::GetBrush("Icons.EditHierarchy"))
-					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("EditHierarchy_ScriptInputs", "Edit Hierarchy"))
-					]
+					SNew(STextBlock)
+					.Text(LOCTEXT("EditHierarchy_ScriptInputs", "Edit Input Hierarchy"))
 				]
 			]
 		];
