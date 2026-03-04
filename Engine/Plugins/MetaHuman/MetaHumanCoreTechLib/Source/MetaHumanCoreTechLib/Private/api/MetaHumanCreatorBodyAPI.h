@@ -182,6 +182,7 @@ public:
 		bool bReloadSolveConfigurations = false;
 		bool bAlignTargetToCharacter = false;
 		
+		bool solveSymmetry = false;
 		bool solveForPose = true;
 		bool enforceAnatomicalPose = false;
 		

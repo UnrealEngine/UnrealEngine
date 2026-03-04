@@ -911,6 +911,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions options;
 	const FBodyConformSolveSettings& SolveSettings = ConformTargetParams.BodyConformSolveSettings;
 	options.solveForPose = SolveSettings.bSolvePose;
+	options.solveSymmetry = SolveSettings.bSymmetricalSolve;
 	options.enforceAnatomicalPose = SolveSettings.bEnforceAnatomicalPose;
 	options.icpGeometryWeight = SolveSettings.IcpGeometryWeight;
 	options.icpKeyPointWeight = SolveSettings.IcpKeyPointWeight;

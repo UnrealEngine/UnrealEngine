@@ -21,6 +21,9 @@ struct FBodyConformSolveSettings
 	bool bSolvePose = true;
 
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
+	bool bSymmetricalSolve = false;
+
+	UPROPERTY(EditAnywhere, Category = "Body Solve")
 	bool bEnforceAnatomicalPose = false;
 
 	UPROPERTY(EditAnywhere, Category = "Body Solve")

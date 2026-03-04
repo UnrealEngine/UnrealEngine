@@ -988,6 +988,7 @@ BodyShapeEditor::SolveConfiguration SolveOptionToBSESolveConfig(const MetaHumanC
     bseSolveConfiguration.epsilon2 = options.epsilon2;
     bseSolveConfiguration.enforceAnatomicalPose = options.enforceAnatomicalPose;
     bseSolveConfiguration.solveForPose = options.solveForPose;
+    bseSolveConfiguration.useSymmetry = options.solveSymmetry;
     bseSolveConfiguration.face.iterations = options.faceIterations;
     bseSolveConfiguration.face.modelRegularization = options.faceModelRegularization;
     bseSolveConfiguration.face.patchSmoothness = options.facePatchSmoothness;
