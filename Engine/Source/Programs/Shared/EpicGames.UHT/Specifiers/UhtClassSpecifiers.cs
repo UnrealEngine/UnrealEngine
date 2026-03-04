@@ -114,13 +114,6 @@ namespace EpicGames.UHT.Parsers
 		}
 
 		[UhtSpecifier(Extends = UhtTableNames.Class, ValueType = UhtSpecifierValueType.None)]
-		private static void PartialSpecifier(UhtSpecifierContext specifierContext)
-		{
-			UhtClass classObj = (UhtClass)specifierContext.Type;
-			classObj.AddClassFlags(EClassFlags.Partial);
-		}
-
-		[UhtSpecifier(Extends = UhtTableNames.Class, ValueType = UhtSpecifierValueType.None)]
 		private static void PerObjectConfigSpecifier(UhtSpecifierContext specifierContext)
 		{
 			UhtClass classObj = (UhtClass)specifierContext.Type;

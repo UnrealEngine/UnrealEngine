@@ -144,9 +144,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					.Select((int order, UhtObject obj) (p) => (p.Value, p.Key))
 					.OrderBy(p => p.order)
 					.Select(p => p.obj)];
-
-				List<UhtPartial> partials = Module.Packages.SelectMany(p => p.Children.OfType<UhtPartial>().Where(o => o.AlternateObject is null)).ToList();
-
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
 					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
@@ -157,11 +154,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					foreach ((UhtObject obj, int index) in Module.Linking!.LinkableObjects)
 					{
 						builder.Append(GetExternalDecl(obj, UhtSingletonType.ConstInit));
-					}
-
-					foreach (UhtPartial partial in partials)
-					{
-						builder.Append(GetExternalDecl(partial, UhtSingletonType.ConstInit));
 					}
 
 					builder.AppendLine($$"""
@@ -182,28 +174,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						};	
 
 						""");
-
-					if (partials.Count != 0)
-					{
-						builder.AppendLine($$"""
-							extern UE::CoreUObject::Private::FPartialClass* const Z_Partials_{{Module.ShortName}}[{{partials.Count}}] = 
-							{
-							""");
-						foreach (UhtPartial partial in partials)
-						{
-							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, partial.DefineScope);
-							builder.AppendLine($"\t{SingletonRef(this, partial, UhtSingletonType.ConstInit)}, ");
-							if (partial.DefineScope != UhtDefineScope.None)
-							{
-								macroBlockEmitter.SetElse(UhtDefineScope.None);
-								builder.AppendLine("\tnullptr, ");
-							}
-						}
-						builder.AppendLine($$"""
-							};	
-
-							""");
-					}
 
 					List<UhtModule> orderedLinkedModules = [.. Module.Linking!.ReferencedModules
 						.Select((int Index, UhtModule M) (p) => (p.Value, p.Key))
@@ -327,12 +297,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							.Structs = MakeConstArrayView({{ModuleLinkableObjects(Module)}}).Mid({{structsStart}}, {{structsEnd - structsStart}}),
 							.Enums = MakeConstArrayView({{ModuleLinkableObjects(Module)}}).Mid({{enumsStart}}, {{enumsEnd - enumsStart}}),
 							.Others = MakeConstArrayView({{ModuleLinkableObjects(Module)}}).RightChop({{othersStart}}),
+						} };
 						""");
-					if (partials.Count > 0)
-					{
-						builder.Append($"\t.Partials = MakeConstArrayView(Z_Partials_{Module.ShortName}),\r\n");
-					}
-					builder.AppendLine("} };");
 				}
 
 				// Verse registration

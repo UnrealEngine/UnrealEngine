@@ -760,13 +760,7 @@ namespace EpicGames.UHT.Types
 			switch (FunctionType)
 			{
 				case UhtFunctionType.Function:
-
-					// Get the outer class - either directly or from partial's Owner class
-					UhtClass? outerClass = Outer as UhtClass;
-					if (outerClass == null && Outer is UhtPartial partial)
-					{
-						outerClass = partial.OwnerClass;
-					}
+					UhtClass? outerClass = (UhtClass?)Outer;
 
 					if (FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintPure) && outerClass != null &&
 						outerClass.ClassFlags.HasAnyFlags(EClassFlags.Interface) &&
@@ -1200,12 +1194,7 @@ namespace EpicGames.UHT.Types
 				return;
 			}
 
-			// Get the outer class - either directly or from partial's Owner class
-			UhtClass? outerClass = Outer as UhtClass;
-			if (outerClass == null && Outer is UhtPartial partial)
-			{
-				outerClass = partial.OwnerClass;
-			}
+			UhtClass? outerClass = (UhtClass?)Outer;
 
 			if (policy.FunctionToolTipsRequired)
 			{

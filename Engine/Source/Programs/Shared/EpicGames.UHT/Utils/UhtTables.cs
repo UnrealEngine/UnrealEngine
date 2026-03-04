@@ -94,11 +94,6 @@ namespace EpicGames.UHT.Utils
 		/// Table for VModules
 		/// </summary>
 		public const string VModule = "VModule";
-
-		/// <summary>
-		/// Table for UPARTIAL
-		/// </summary>
-		public const string Partial = "Partial";
 	}
 
 	/// <summary>
@@ -394,7 +389,6 @@ namespace EpicGames.UHT.Utils
 			CreateTables(tables, UhtTableNames.Function, "Function", EUhtCreateTablesFlags.Specifiers | EUhtCreateTablesFlags.Keyword, UhtTableNames.Struct, false);
 			CreateTables(tables, UhtTableNames.ScriptStruct, "Struct", EUhtCreateTablesFlags.Specifiers | EUhtCreateTablesFlags.Keyword, UhtTableNames.Struct, false);
 			CreateTables(tables, UhtTableNames.VModule, "VModule", EUhtCreateTablesFlags.Specifiers | EUhtCreateTablesFlags.Keyword, UhtTableNames.Field, false);
-			CreateTables(tables, UhtTableNames.Partial, "Partial", EUhtCreateTablesFlags.Specifiers | EUhtCreateTablesFlags.Keyword, UhtTableNames.ScriptStruct, false);
 		}
 
 		/// <summary>

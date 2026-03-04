@@ -1890,10 +1890,6 @@ namespace EpicGames.UHT.Types
 				outerFunc(builder);
 				builder.Append(", ");
 			}
-			else if (property.Outer is UhtPartial partial)
-			{
-				builder.Append($"&{context.GetSingletonName(partial.OwnerClass, UhtSingletonType.ConstInit)}, ");
-			}
 			else if (property.Outer is UhtObject obj)
 			{
 				builder.Append($"&{context.GetSingletonName(obj, UhtSingletonType.ConstInit)}, ");

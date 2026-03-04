@@ -5,7 +5,6 @@
 #include "UObject/PropertyOptional.h"
 #include "UObject/UObjectBase.h"
 #include "UObject/UObjectGlobals.h"
-#include "UObject/UObjectPartials.h"
 
 #if UE_WITH_CONSTINIT_UOBJECT
 
@@ -354,29 +353,6 @@ void FCompiledInObjectRegistry::AddAndHashObjects()
 	SCOPED_BOOT_TIMING("FDeferredRegistry::AddAndHashPendingRegistrants");
 	FIterationMarker Stop = AdvanceConstruction(EConstructionStep::AddObjects);
 
-	{
-		TArray<UClass*> PartialClasses;
-		Iterate(Stop, 
-			[&](const FRegisterCompiledInObjects& Generated)
-			{
-				for (UE::CoreUObject::Private::FPartialClass* Partial : Generated.Objects.Partials)
-				{
-					UClass* PartialClass = Partial->Class;
-					if (!PartialClass->Partials)
-					{
-						PartialClasses.Add(PartialClass);
-					}
-					Partial->LinkToClass(*PartialClass);
-				}
-			}
-		);
-		Algo::Sort(PartialClasses, [](UClass* A, UClass* B) { return B->IsChildOf(A); });
-		for (UClass* PartialClass : PartialClasses)
-		{
-			UE::CoreUObject::Private::ConstructUClassPartials(*PartialClass);
-		}
-	}
-
 	// Fixup object pointers first - in order to hash a class we will need e.g. the super pointer
 	// This is only necessary for generated objects and not intrinsic ones
 #if !IS_MONOLITHIC
@@ -392,7 +368,6 @@ void FCompiledInObjectRegistry::AddAndHashObjects()
 			{
 				if (Class)
 				{ 
-					UE::CoreUObject::Private::ConstructUClassPartials(*Class);
 					Class->LinkCompiledInPointerFields(Linker);
 					for (UField* Field = Class->Children; Field; Field = Field->Next)
 					{
@@ -445,15 +420,10 @@ void FCompiledInObjectRegistry::AddAndHashObjects()
 				}
 			}
 		}
-	});
 
-	IterateObjects(Stop, [](UObject* Obj)
-	{
 		// TODO: General purpose interface function for initializing compiled in FNames
 		if (UClass* Class = Cast<UClass>(Obj))
 		{
-			UE::CoreUObject::Private::ConstructUClassPartials(*Class); // We need to call this again because there might be subclasses to partial classes that has no partials
-
 			Class->ClassConfigName = FName(Class->CompiledInClassConfigName);
 
 			// Create TArray of native functions from compiled-in data to maintain API
@@ -462,16 +432,6 @@ void FCompiledInObjectRegistry::AddAndHashObjects()
 			{
 				TConstArrayView<UE::CodeGen::FClassNativeFunction> CompiledInNativeFunctions = Class->CompiledInNativeFunctions;
 				new (&Class->NativeFunctionLookupTable) TArray<FNativeFunctionLookup>(CompiledInNativeFunctions);
-
-				// Partials have functions too that needs to be added to the NativeFunctionLookupTable
-				for (UE::CoreUObject::Private::FPartialClass* It = Class->Partials; It ; It = It->NextPartial)
-				{
-					for (UField* Child = It->FirstChild; Child != It->EndChild; Child = Child->Next)
-					{
-						UFunction* Func = (UFunction*)Child;
-						Class->AddNativeFunction(*Func->GetName(), Func->GetNativeFunc());
-					}
-				}
 			}
 		}
 		else if (USparseDelegateFunction* SparseDelegate = Cast<USparseDelegateFunction>(Obj))

@@ -270,7 +270,7 @@ public:
 	COREUOBJECT_API void Add(FMemberDeclaration Member);
 
 	// Append all but the last Stop/ARO member
-	COREUOBJECT_API void Append(FSchemaView SuperSchema, int32 OffsetForProperties = 0);
+	COREUOBJECT_API void Append(FSchemaView SuperSchema);
 
 	// Emit Stop or ARO and build a view that builder holds reference to. Returns same view if called multiple times.
 	COREUOBJECT_API FSchemaView Build(ObjectAROFn ARO = nullptr);

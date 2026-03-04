@@ -33,7 +33,6 @@
 #include "UObject/GarbageCollection.h"
 #include "UObject/GCScopeLock.h"
 #include "UObject/Class.h"
-#include "UObject/UObjectPartials.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/FastReferenceCollector.h"
 #include "UObject/ObjectInstancingGraph.h"
@@ -3467,13 +3466,6 @@ UObject* StaticAllocateObject
 	int32 TotalSize = InClass->GetPropertiesSize();
 	checkSlow(TotalSize);
 
-	int32 OffsetToObject = -InClass->GetPropertiesStartOffset(); // Start offset for properties can be negative so we want to move object forward in allocation
-
-	if (InClass->HasAnyClassFlags(CLASS_Partial))
-	{
-		InFlags |= RF_HasPartials;
-	}
-
 	int32 OldIndex = -1;
 	int32 OldSerialNumber = 0;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -3485,7 +3477,7 @@ UObject* StaticAllocateObject
 	if( Obj == nullptr )
 	{	
 		int32 Alignment	= FMath::Max( 4, InClass->GetMinAlignment() );
-		Obj = (UObject *)GUObjectAllocator.AllocateUObject(TotalSize, Alignment, GIsInitialLoad, OffsetToObject);
+		Obj = (UObject *)GUObjectAllocator.AllocateUObject(TotalSize,Alignment,GIsInitialLoad);
 	}
 	else
 	{
@@ -3676,7 +3668,7 @@ UObject* StaticAllocateObject
 
 		UE_AUTORTFM_OPEN_NO_VALIDATION
 		{
-			FMemory::Memzero((uint8 *)Obj - OffsetToObject, TotalSize);
+			FMemory::Memzero((void *)Obj, TotalSize);
 			new ((void *)Obj) UObjectBase(const_cast<UClass*>(InClass), InFlags|RF_NeedInitialization, InternalSetFlags, InOuter, InName, OldIndex, OldSerialNumber == 0 ? SerialNumber : OldSerialNumber, 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 				OldRemoteId.IsValid() ? OldRemoteId :
@@ -4140,8 +4132,6 @@ void FObjectInitializer::PostConstructInit()
 		}
 	}
 #endif
-
-	UE::CoreUObject::Private::ConstructPartials(*Class, Obj);
 
 	if (bShouldInitializePropsFromArchetype)
 	{
@@ -6097,7 +6087,7 @@ namespace UECodeGen_Private
 		return NewProp;
 	}
 
-	FProperty* ConstructFProperty(FFieldVariant Outer, const FPropertyParamsBase* const*& PropertyArray, int32& NumProperties)
+	void ConstructFProperty(FFieldVariant Outer, const FPropertyParamsBase* const*& PropertyArray, int32& NumProperties)
 	{
 		const FPropertyParamsBase* PropBase = *--PropertyArray;
 
@@ -6392,7 +6382,6 @@ namespace UECodeGen_Private
 		{
 			ConstructFProperty(NewProp, PropertyArray, NumProperties);
 		}
-		return NewProp;
 	}
 
 	void ConstructFProperties(UObject* Outer, const FPropertyParamsBase* const* PropertyArray, int32 NumProperties)

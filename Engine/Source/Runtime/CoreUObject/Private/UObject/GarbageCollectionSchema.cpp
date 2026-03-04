@@ -328,7 +328,7 @@ static void CopyDebugNames(const FName* In, TArrayView<FMemberDeclaration> Out)
 	}
 }
 
-void FSchemaBuilder::Append(FSchemaView SuperSchema, int32 OffsetForProperties)
+void FSchemaBuilder::Append(FSchemaView SuperSchema)
 {
 	if (SuperSchema.IsEmpty())
 	{
@@ -356,7 +356,7 @@ void FSchemaBuilder::Append(FSchemaView SuperSchema, int32 OffsetForProperties)
 			}
 			else
 			{
-				Members.Add({ FName(), OffsetForProperties + (JumpedWords + Member.WordOffset) * 8, Member.Type, ExtraWord});
+				Members.Add({ FName(), (JumpedWords + Member.WordOffset) * 8, Member.Type, ExtraWord});
 				TryAddSchemaReference(Members.Last());
 			}
 		}

@@ -38,7 +38,6 @@
 #include "UObject/LinkerSave.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/Interface.h"
-#include "UObject/UObjectPartials.h"
 #include "UObject/LinkerPlaceholderClass.h"
 #include "UObject/LinkerPlaceholderFunction.h"
 #include "UObject/PropertyOptional.h"
@@ -6409,7 +6408,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	PropertyLink = nullptr;
 	DestructorLink = nullptr;
 	CppClassStaticFunctions.Reset();
-	Partials = nullptr;
+
 	ScriptAndPropertyObjectReferences.Empty();
 	DeleteUnresolvedScriptProperties();
 

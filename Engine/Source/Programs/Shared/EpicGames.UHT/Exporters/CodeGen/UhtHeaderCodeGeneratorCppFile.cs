@@ -21,7 +21,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public UhtUsedDefineScopes<UhtScriptStruct> ScriptStructs { get; } = new();
 		public UhtUsedDefineScopes<UhtScriptStruct> RigVMStructs { get; } = new();
 		public UhtUsedDefineScopes<UhtClass> Classes { get; } = new();
-		public UhtUsedDefineScopes<UhtPartial> Partials { get; } = new();
 	}
 
 	internal sealed class UhtHeaderCodeGeneratorCppFile : UhtHeaderCodeGenerator
@@ -95,20 +94,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					includesToAdd.Add("UObject/VerseClassProperty.h");
 				}
 
-				// Collect unique partial class names from all partials in this file
-				Dictionary<string, UhtClass> partialClassNames = [];
-
 				foreach (UhtType type in HeaderFile.Children)
 				{
-					if (type is UhtPartial partial && partial.OwnerClass != null)
-					{
-						if (partialClassNames.Count == 0)
-						{
-							includesToAdd.Add("UObject/UObjectPartials.h");
-						}
-						partialClassNames.TryAdd(partial.OwnerClassName, partial.OwnerClass);
-					}
-
 					if (type is UhtStruct structObj)
 					{
 						// Functions
@@ -288,10 +275,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						UhtSingletonTypeFlag filter = UhtSingletonTypeFlag.Registered | UhtSingletonTypeFlag.Unregistered | UhtSingletonTypeFlag.ConstInit;
 						foreach (UhtObject obj in HeaderFile.References.InternalObjects.SortReferences(filter))
 						{
-							if (obj is UhtPartial)
-							{
-								continue;
-							}
 							builder.Append(GetExternalDecl(obj, UhtSingletonType.ConstInit).AsSpan().TrimStart());
 						}
 					}
@@ -367,13 +350,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								GetRegistrations(packageRegistrations, field).RigVMStructs.Add(scriptStruct);
 							}
 						}
-					}
-					else if (field is UhtPartial partial)
-					{
-						using UhtCodeBlockComment blockComment = new(builder, field);
-						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, partial.DefineScope);
-						AppendPartial(builder, partial);
-						GetRegistrations(packageRegistrations, field).Partials.Add(partial);
 					}
 					else if (field is UhtFunction function)
 					{
@@ -486,21 +462,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								combinedHash = IoHash.Combine(combinedHash, hash);
 							},
 							builder => builder.Append("\t};\r\n"));
-
-						builder.AppendInstances(registrations.Partials,
-							builder => builder.Append("\tstatic constexpr FPartialRegisterCompiledInInfo PartialInfo[] = {\r\n"),
-							(builder, partial) =>
-							{
-								IoHash hash = ObjectInfos[partial.ObjectTypeIndex].Hash;
-								builder.Append("\t\t{ ")
-									.Append($"[](ETypeConstructPhase) -> UE::CoreUObject::Private::FPartialClass* {{ return &{GetSingletonName(partial, UhtSingletonType.Registered)}_PartialParams; }},")
-									.Append($"TEXT(\"{partial.EngineName}\"), ")
-									.Append($"&Z_Registration_Info_Partial_{partial.SourceName}, ")
-									.Append($"CONSTRUCT_RELOAD_VERSION_INFO(FPartialReloadVersionInfo, sizeof({partial.FullyQualifiedSourceName}), {(uint)hash}U)")
-									.Append(" },\r\n");
-								combinedHash = IoHash.Combine(combinedHash, hash);
-							},
-							builder => builder.Append("\t};\r\n"));
 					}
 
 					builder.Append($"}}; // UHT_STATICS \r\n");
@@ -527,7 +488,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							.AppendArrayPtrAndCountLine(registrations.Classes, UhtNames.StaticsClassInfoId, 1, ",\r\n")
 							.AppendArrayPtrAndCountLine(registrations.ScriptStructs, UhtNames.StaticsScriptStructInfoId, 1, ",\r\n")
 							.AppendArrayPtrAndCountLine(registrations.Enumerations, UhtNames.StaticsEnumInfoId, 1, ",\r\n")
-							.AppendArrayPtrAndCountLine(registrations.Partials, UhtNames.StaticsPartialInfoId, 1, ",\r\n")
 							.Append("};\r\n");
 					}
 				}
@@ -1342,172 +1302,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-		private StringBuilder AppendPartial(StringBuilder builder, UhtPartial partial)
-		{
-			// Generate functions for this partial first
-			// Functions must be generated before the function pointer array
-			if (partial.OwnerClass != null)
-			{
-				foreach (UhtFunction function in partial.Functions)
-				{
-					AppendClassFunction(builder, partial.OwnerClass, function);
-				}
-			}
-
-			string registrationName = $"Z_Registration_Info_Partial_{partial.SourceName}";
-
-			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
-			{
-				builder.Append("static FPartialRegistrationInfo ").Append(registrationName).Append(";\r\n");
-			}
-
-			// Collect the properties
-			UhtPropertyMemberContextImpl context = new(this, partial);
-			UhtUsedDefineScopes<UhtProperty> properties = new(partial.Properties);
-
-			using UhtStaticsEmitter statics = new(builder, this, partial);// staticsName);
-
-			builder.Append($"struct UHT_STATICS\r\n");
-			builder.Append("{\r\n");
-
-			// Meta data
-			// No need adding this since the partial "disappears" in runtime so there is way to access the information here
-			builder.AppendConditionalMetaData(partial, UhtNames.TypeId, context, properties, 1);
-
-			// Declare properties
-			// ROBM: NOTE: This should already create property linked lists in the constinit case, but the head of the list is usually a field in a UStruct
-			AppendPropertiesDecl(builder, context, properties, 1);
-
-			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit) && partial.Functions.Any())
-			{
-				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-				builder.Append("\tstatic consteval UFunction* GetFirstFunction()\r\n");
-				builder.Append("\t{\r\n");
-				builder.AppendScopeLink(partial.FirstFunction, context, 2, "return ", ";\r\n");
-				builder.Append("\t}\r\n");
-			}
-
-			builder.Append("};\r\n\r\n");
-
-			// Define properties
-			AppendPropertiesDefs(builder, context, properties, 0);
-			builder.Append("\r\n");
-
-
-			// Wrappers
-			builder.Append($"static void Construct_{partial.SourceName}(void* Memory) {{ new(Memory) {partial.Namespace.FullSourceName}{partial.SourceName}(); }}\r\n");
-			builder.Append($"static void Destruct_{partial.SourceName}(void* Memory) {{ (({partial.Namespace.FullSourceName}{partial.SourceName}*)Memory)->~{partial.SourceName}(); }}\r\n");
-			if (partial.HasBeginDestroy)
-			{
-				// BeginDestroy wrapper (only if partial defines BeginDestroy method)
-				// For now, we'll always generate it and have it check for the method
-				builder.Append($"static void BeginDestroy_{partial.SourceName}(void* Memory) {{ (({partial.Namespace.FullSourceName}{partial.SourceName}*)Memory)->BeginDestroy(); }}\r\n");
-			}
-
-			// Define static PartialOffset member
-			builder.Append($"int32 {partial.Namespace.FullSourceName}{partial.SourceName}::PartialOffset;\r\n\r\n");
-
-			// Forward declare the partial class for partial function compilation
-			if (partial.OwnerClass != null && partial.Functions.Any())
-			{
-				builder.Append($"// Forward declaration for partial function compilation\r\n");
-				builder.Append($"class {partial.OwnerClass.Namespace.FullSourceName}{partial.OwnerClass.SourceName};\r\n\r\n");
-			}
-
-			// Generate function arrays for partial functions (after functions are generated)
-			if (!Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit) && partial.Functions.Any())
-			{
-				// Function constructor pointers (for creating UFunctions)
-				builder.Append($"// Function constructor pointers for {partial.SourceName}\r\n");
-				builder.Append($"static UFunction* (*PartialFunctionConstructors_{partial.SourceName}[])(ETypeConstructPhase) = {{\r\n");
-				foreach (UhtFunction function in partial.Functions)
-				{
-					builder.Append($"\t&{GetSingletonName(function, UhtSingletonType.Registered)},\r\n");
-				}
-				builder.Append("};\r\n\r\n");
-
-				// Native function bindings (for registering exec functions)
-				builder.Append($"// Native function bindings for {partial.SourceName}\r\n");
-				builder.Append($"static constexpr UE::CodeGen::FClassNativeFunction PartialNativeFunctions_{partial.SourceName}[] = {{\r\n");
-				foreach (UhtFunction function in partial.Functions)
-				{
-					builder.Append($"\t{{ .NameUTF8 = UTF8TEXT(\"{function.EngineName}\"), .Pointer = &{partial.SourceName}::{function.UnMarshalAndCallName} }},\r\n");
-				}
-				builder.Append("};\r\n\r\n");
-			}
-
-			// ROBM: There should be an if/else constinit case here, and the constinit case should just store the head of the linked list of properties etc
-			// See UClass/UStruct versions 
-			// There should be a global var like `Z_ConstInit_UPartial_{BaseName}_{PartialName}` here that can be linked in the package code generator 
-			builder.Append($"UE_CONSTINIT_UOBJECT_DECL UE::CoreUObject::Private::FPartialClass {GetSingletonName(partial, UhtSingletonType.Registered)}_PartialParams\r\n");
-			builder.Append("{\r\n");
-			builder.Append($"\t.Name = TEXT(\"{partial.SourceName}\"),\r\n");
-			//builder.Append($"\t.ClassName = TEXT(\"{partial.OwnerClassName}\"),\r\n");
-			builder.Append($"\t.Size = sizeof({partial.Namespace.FullSourceName}{partial.SourceName}),\r\n");
-			builder.Append($"\t.Alignment = alignof({partial.Namespace.FullSourceName}{partial.SourceName}),\r\n");
-
-			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
-			{
-				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-				builder.Append($"\t.Class = &{GetSingletonName(partial.OwnerClass, UhtSingletonType.ConstInit)},\r\n");
-
-				if (partial.Properties.Any())
-				{
-					builder.Append($"\t.FirstProperty = UHT_STATICS::GetFirstProperty(),\r\n");
-				}
-				if (partial.Functions.Any())
-				{
-					builder.Append($"\t.FirstChild = UHT_STATICS::GetFirstFunction(),\r\n");
-				}
-			}
-
-			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
-			{
-				using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-				builder.Append($"\t.Class = {GetSingletonName(partial.OwnerClass, UhtSingletonType.Registered)},\r\n");
-				if (partial.Properties.Any())
-				{
-					builder.Append($"\t.Properties = UHT_STATICS::PropPointers,\r\n");
-					builder.Append($"\t.NumProperties = UE_ARRAY_COUNT(UHT_STATICS::PropPointers),\r\n");
-				}
-				if (partial.Functions.Any())
-				{
-					builder.Append($"\t.FunctionConstructors = PartialFunctionConstructors_{partial.SourceName},\r\n");
-					builder.Append($"\t.NativeFunctions = PartialNativeFunctions_{partial.SourceName},\r\n");
-					builder.Append($"\t.NumFunctions = {partial.Functions.Count()},\r\n");
-				}
-			}
-
-			builder.Append($"\t.PartialOffsetPtr = &{partial.Namespace.FullSourceName}{partial.SourceName}::PartialOffset,\r\n");
-			builder.Append($"\t.Constructor = &Construct_{partial.SourceName},\r\n");
-			builder.Append($"\t.BeginDestroy = {(partial.HasBeginDestroy ? $"BeginDestroy_{partial.SourceName}" : "nullptr")},\r\n");
-			builder.Append($"\t.Destructor = &Destruct_{partial.SourceName},\r\n");
-			builder.Append($"\t.GetLifetimeReplicatedProps = nullptr, // TODO: Detect if method exists\r\n");
-			builder.Append("};\r\n");
-
-			return builder;
-		}
-
 		private StringBuilder AppendFunction(StringBuilder builder, UhtFunction function, bool isNoExport, bool isVerseNativeCallable)
 		{
 			string singletonName = GetSingletonName(function, UhtSingletonType.Registered);
 			string constinitName = GetSingletonName(function, UhtSingletonType.ConstInit);
 			bool paramsInStatic = isNoExport || !IsCallbackFunction(function);
 			bool isNet = function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetRequest | EFunctionFlags.NetResponse);
-
-			string fullSourceName = "";
-			string callName = "";
-
-			// Get the outer class - either directly or from the partial's partial class
-			if (function.Outer is UhtClass outerClass)
-			{
-				fullSourceName = outerClass.Namespace.FullSourceName;
-				callName = outerClass.NativeFunctionCallName;
-			}
-			else if (function.Outer is UhtPartial partial)
-			{
-				fullSourceName = partial.SourceName;
-			}
+			UhtClass? outerClass = function.Outer as UhtClass;
 
 			using UhtStaticsEmitter statics = new(builder, this, function);
 
@@ -1607,7 +1408,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								=> $"\t\t.NativeFunction = UHT_STATICS::GetCustomThunk_{function.SourceName}(),\r\n",
 							// Native without custom thunk
 							(EFunctionFlags.Native, EFunctionFlags.None, _)
-								=> $"\t\t.NativeFunction = &{fullSourceName}{callName}::exec{function.SourceName},\r\n",
+								=> $"\t\t.NativeFunction = &{outerClass!.Namespace.FullSourceName}{outerClass!.NativeFunctionCallName}::exec{function.SourceName},\r\n",
 							// Non-native function 
 							// Can't use cross-dll assignment in modular builds here 
 							(EFunctionFlags.None, _, _) => ".NativeFunction = UE_IF(IS_MONOLITHIC, &UObject::ProcessInternal, nullptr),\r\n",
@@ -1716,15 +1517,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			else if (function.Outer is UhtPackage package)
 			{
 				return GetSingletonName(package, UhtSingletonType.Registered);
-			}
-			else if (function.Outer is UhtPartial partial)
-			{
-				// Functions in partials should use the partial class as their outer
-				if (partial.OwnerClass != null)
-				{
-					return GetSingletonName(partial.OwnerClass, UhtSingletonType.Registered);
-				}
-				return "nullptr";
 			}
 			else
 			{
@@ -1966,21 +1758,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				if (isRpc)
 				{
-					if (function.Outer is UhtPartial partial)
-					{
-						builder.Append($"DEFINE_FUNCTION({partial.SourceName}::{function.UnMarshalAndCallName})\r\n");
-						builder.Append("{\r\n");
-						builder.Append($"\ttypedef {classObj.Namespace.FullSourceName}{classObj.SourceName} ThisClass;\r\n");
-						AppendFunctionThunk(builder, classObj, function);
-						builder.Append("}\r\n");
-					}
-					else
-					{
-						builder.Append($"DEFINE_FUNCTION({classObj.Namespace.FullSourceName}{classObj.NativeFunctionCallName}::{function.UnMarshalAndCallName})\r\n");
-						builder.Append("{\r\n");
-						AppendFunctionThunk(builder, classObj, function);
-						builder.Append("}\r\n");
-					}
+					builder.Append($"DEFINE_FUNCTION({classObj.Namespace.FullSourceName}{classObj.NativeFunctionCallName}::{function.UnMarshalAndCallName})\r\n");
+					builder.Append("{\r\n");
+					AppendFunctionThunk(builder, classObj, function);
+					builder.Append("}\r\n");
 				}
 			}
 			return builder;
@@ -3552,11 +3333,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append($"{classObj.SourceName}::{function.CppImplName}(").AppendFunctionThunkParameterNames(function).Append(");\r\n");
 				}
 			}
-			else if (function.Outer is UhtPartial partial)
-			{
-				// Function is in an partial - call through GetPartial<>()
-				builder.Append("P_THIS->GetPartial<").Append(partial.SourceName).Append(">().").Append(function.CppImplName).Append('(').AppendFunctionThunkParameterNames(function).Append(");\r\n");
-			}
 			else
 			{
 				builder.Append("P_THIS->").Append(function.CppImplName).Append('(').AppendFunctionThunkParameterNames(function).Append(");\r\n");
@@ -3654,7 +3430,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				_codeGenerator = codeGenerator;
 				_outerStruct = outerStruct;
-				string outerStructNamespaceName = _outerStruct is UhtScriptStruct scriptStruct ? scriptStruct.NamespaceExportName : (_outerStruct is UhtPartial partial ? partial.NamespaceExportName : _outerStruct.Namespace.FullSourceName);
+				string outerStructNamespaceName = _outerStruct is UhtScriptStruct scriptStruct ? scriptStruct.NamespaceExportName : _outerStruct.Namespace.FullSourceName;
 				string outerStructSourceName = _outerStruct.SourceName;
 				_outerIdentifier = new(outerStructNamespaceName, null, outerStructSourceName, null);
 			}
@@ -3716,13 +3492,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.AppendLine($"{Tabs(tabs + 1)}.Class = {SingletonRef(linker, uhtObject.EngineClass, UhtSingletonType.ConstInit)}, ");
 			}
-			UhtObject? outer = uhtObject.Outer as UhtObject;
-			if (outer is UhtPartial partial)
-			{
-				outer = partial.OwnerClass;
-			}
 			builder.AppendTabs(tabs + 1).Append($".NameUTF8 = UTF8TEXT(").AppendUTF8LiteralString(uhtObject.EngineName).Append("),\r\n");
-			builder.AppendTabs(tabs + 1).AppendLine($".Outer = {ConstInitSingletonRef(linker, outer)},");
+			builder.AppendTabs(tabs + 1).AppendLine($".Outer = {ConstInitSingletonRef(linker, uhtObject.Outer as UhtObject)},");
 			builder.AppendTabs(tabs).Append("},\r\n");
 			return builder;
 		}

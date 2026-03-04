@@ -41,18 +41,16 @@ public:
 	 * @param Size size of uobject to allocate
 	 * @param Alignment alignment of uobject to allocate
 	 * @param bAllowPermanent if true, allow allocation in the permanent object pool, if it fits
-	 * @param OffsetToObject offset of where the UObjectBase* starts. Should be a positive value to create memory in front of returned pointer
 	 * @return newly allocated UObjectBase (not really a UObjectBase yet, no constructor like thing has been called).
 	 */
-	COREUOBJECT_API UObjectBase* AllocateUObject(int32 Size, int32 Alignment, bool bAllowPermanent, int32 OffsetToObject = 0);
+	COREUOBJECT_API UObjectBase* AllocateUObject(int32 Size, int32 Alignment, bool bAllowPermanent);
 
 	/**
 	 * Returns a UObjectBase to the free store, unless it is in the permanent object pool
 	 *
 	 * @param Object object to free
-	 * @param OffsetToObject offset to Object in allocation. Should match the value sent into AllocateUObject
 	 */
-	COREUOBJECT_API void FreeUObject(UObjectBase *Object, int32 OffsetToObject = 0) const;
+	COREUOBJECT_API void FreeUObject(UObjectBase *Object) const;
 };
 
 /** Global UObjectBase allocator							*/

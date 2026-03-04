@@ -684,13 +684,12 @@ FORCEINLINE EOrigin GetSchemaOrigin(FSchemaView Schema, UObject* Instance)
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 template<class DispatcherType, typename ObjectType>
-AUTORTFM_INFER FORCEINLINE_DEBUGGABLE void VisitMembers(DispatcherType& Dispatcher, FSchemaView Schema, ObjectType* Instance, int32 OffsetToPropertiesStart)
+AUTORTFM_INFER FORCEINLINE_DEBUGGABLE void VisitMembers(DispatcherType& Dispatcher, FSchemaView Schema, ObjectType* Instance)
 {
 	check(!Schema.IsEmpty());
 
 	const EOrigin Origin = GetSchemaOrigin(Schema, Instance);
-	uint8* InstanceBegin = (uint8*)Instance + OffsetToPropertiesStart;
-	uint64* InstanceCursor = (uint64*)InstanceBegin;	// Advanced via Jump to reach far members
+	uint64* InstanceCursor = (uint64*)Instance;	// Advanced via Jump to reach far members
 	uint32 DebugIdx = 0;
 	for (const FMemberWord* WordIt = Schema.GetWords(); true; ++WordIt)
 	{
@@ -754,7 +753,7 @@ template<class DispatcherType>
 void VisitNestedStructMembers(DispatcherType& Dispatcher, FSchemaView Schema, uint8* Instance)
 {
 	static_assert(!DispatcherType::bBatching);
-	VisitMembers(Dispatcher, Schema, Instance, 0);
+	VisitMembers(Dispatcher, Schema, Instance);
 }
 
 } // namespace Private
@@ -1027,10 +1026,9 @@ private:
 
 			if (!Schema.IsEmpty())
 			{
-				int32 OffsetToProperty = Class->GetPropertiesStartOffset();
 				typename DispatcherType::SchemaStackScopeType SchemaStack(Dispatcher.Context, Schema);
 				Processor.BeginTimingObject(CurrentObject);
-				Private::VisitMembers(Dispatcher, Schema, CurrentObject, OffsetToProperty);
+				Private::VisitMembers(Dispatcher, Schema, CurrentObject);
 				Processor.UpdateDetailedStats(CurrentObject);
 			}
 		}
@@ -1047,7 +1045,7 @@ private:
 			FSchemaView Schema = VerseStruct->ReferenceSchema.Get();
 			check(!Schema.IsEmpty()); // Native structs with empty schemas should not be in the list to begin with
 			typename DispatcherType::SchemaStackScopeType SchemaStack(Dispatcher.Context, Schema);
-			Private::VisitMembers(Dispatcher, Schema, (uint8*)NativeStruct->GetStruct(), 0);
+			Private::VisitMembers(Dispatcher, Schema, (uint8*)NativeStruct->GetStruct());
 		}
 	}
 #endif
