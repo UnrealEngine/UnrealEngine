@@ -124,8 +124,9 @@ void FSceneViewport::ShowCursor( bool bVisible )
 	{
 		if( bIsSoftwareCursorVisible )
 		{
-			const int32 ClampedMouseX = FMath::Clamp<int32>(SoftwareCursorPosition.X / CachedGeometry.Scale, 0, SizeX);
-			const int32 ClampedMouseY = FMath::Clamp<int32>(SoftwareCursorPosition.Y / CachedGeometry.Scale, 0, SizeY);
+			const FVector2D ToViewportPixelScale = UE::Slate::Viewport::GetViewportLocalToPixelScale(CachedGeometry, FVector2D(SizeX, SizeY));
+			const int32 ClampedMouseX = FMath::Clamp<int32>(SoftwareCursorPosition.X * ToViewportPixelScale.X, 0, SizeX);
+			const int32 ClampedMouseY = FMath::Clamp<int32>(SoftwareCursorPosition.Y * ToViewportPixelScale.Y, 0, SizeY);
 
 			CurrentReplyState.SetMousePos( CachedGeometry.LocalToAbsolute( FVector2D(ClampedMouseX, ClampedMouseY) ).IntPoint() );
 		}
@@ -229,14 +230,17 @@ void FSceneViewport::UpdateCachedCursorPos( const FGeometry& InGeometry, const F
 	if (UserId == FSlateApplication::SlateAppPrimaryPlatformUser)
 	{
 		FVector2D LocalPixelMousePos = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
-		LocalPixelMousePos.X = FMath::Clamp(LocalPixelMousePos.X * CachedGeometry.Scale, (double)TNumericLimits<int32>::Min(), (double)TNumericLimits<int32>::Max());
-		LocalPixelMousePos.Y = FMath::Clamp(LocalPixelMousePos.Y * CachedGeometry.Scale, (double)TNumericLimits<int32>::Min(), (double)TNumericLimits<int32>::Max());
+
+		const FVector2D ToViewportPixelScale = UE::Slate::Viewport::GetViewportLocalToPixelScale(InGeometry, FVector2D(SizeX, SizeY));
+
+		LocalPixelMousePos.X = FMath::Clamp(LocalPixelMousePos.X * ToViewportPixelScale.X, (double)TNumericLimits<int32>::Min(), (double)TNumericLimits<int32>::Max());
+		LocalPixelMousePos.Y = FMath::Clamp(LocalPixelMousePos.Y * ToViewportPixelScale.Y, (double)TNumericLimits<int32>::Min(), (double)TNumericLimits<int32>::Max());
 		
 		const FIntPoint NewPos = LocalPixelMousePos.IntPoint();
 		const FIntPoint Delta = NewPos - CachedCursorPos;
 		
-		const int32 PixelWidth = FMath::RoundToInt32(FMath::Clamp(InGeometry.Size.X * CachedGeometry.Scale, (double)TNumericLimits<int32>::Min(), (double)TNumericLimits<int32>::Max()));
-		const int32 PixelHeight = FMath::RoundToInt32(FMath::Clamp(InGeometry.Size.Y * CachedGeometry.Scale, (double)TNumericLimits<int32>::Min(), (double)TNumericLimits<int32>::Max()));
+		const int32 PixelWidth = FMath::RoundToInt32(FMath::Clamp(InGeometry.Size.X * ToViewportPixelScale.X, (double)TNumericLimits<int32>::Min(), (double)TNumericLimits<int32>::Max()));
+		const int32 PixelHeight = FMath::RoundToInt32(FMath::Clamp(InGeometry.Size.Y * ToViewportPixelScale.Y, (double)TNumericLimits<int32>::Min(), (double)TNumericLimits<int32>::Max()));
 		
 		CachedCursorPos = NewPos;
 		
@@ -250,7 +254,7 @@ void FSceneViewport::UpdateCachedCursorPos( const FGeometry& InGeometry, const F
 			// When the mouse is outside the viewport or on the edge, rely on straight deltas.
 			// This distinction was made due to seeing duplicate OnMouseMove deltas being applied.
 			// If that problem can be ameliorated, the above branch should no longer be necessary.
-			const FIntPoint UnboundDelta = (InMouseEvent.GetCursorDelta() * InGeometry.Scale).IntPoint();
+			const FIntPoint UnboundDelta = (InMouseEvent.GetCursorDelta() * ToViewportPixelScale).IntPoint();
 			CachedUnboundedCursorPos += UnboundDelta;
 		}
 	}

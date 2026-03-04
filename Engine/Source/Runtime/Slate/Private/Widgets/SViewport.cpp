@@ -194,7 +194,8 @@ int32 SViewport::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 		}
 		const FVector2f CursorSize = Brush->ImageSize / AllottedGeometry.Scale;
 
-		FVector2f CursorPositionLocalSpace = UE::Slate::CastToVector2f(ViewportInterfacePin->GetSoftwareCursorPosition()) / AllottedGeometry.Scale;
+		const FVector2D ToViewportPixelScale = UE::Slate::Viewport::GetViewportLocalToPixelScale(AllottedGeometry, ViewportInterfacePin->GetSize());
+		FVector2f CursorPositionLocalSpace = UE::Slate::CastToVector2f(ViewportInterfacePin->GetSoftwareCursorPosition() / ToViewportPixelScale);
 
 		LayerId++;
 		FSlateDrawElement::MakeBox(
@@ -444,4 +445,17 @@ TOptional<FVirtualPointerPosition> SViewport::TranslateMouseCoordinateForCustomH
 FNavigationReply SViewport::OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent)
 {
 	return ViewportInterface.IsValid() ? ViewportInterface.Pin()->OnNavigation(MyGeometry, InNavigationEvent) : FNavigationReply::Stop();
+}
+
+FVector2D UE::Slate::Viewport::GetViewportLocalToPixelScale(const FGeometry& InGeometry, const FVector2D& InViewportSize)
+{
+	const FDeprecateVector2DResult SlateSize = InGeometry.GetAbsoluteSize();
+
+	// Check for invalid sizes, return identity scalar in such a case
+	if (SlateSize.IsNearlyZero() || InViewportSize.IsNearlyZero())
+	{
+		return FVector2D(1.0f, 1.0f);
+	}
+
+	return InGeometry.Scale * (InViewportSize / SlateSize);
 }
