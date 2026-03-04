@@ -141,6 +141,49 @@
 
 	<Option Name="TestListToIncludePlatforms" DefaultValue="" Description="Test list to include on platforms; expand macro AllowTestOnPlatforms to populate after including Inc/TestConfigs.xml"/>
 
+	<!-- Options used internally to define performance tests. Graphs including BATP may set these values through properties before including BATP.xml. -->
+	<Option Name="TargetPerfTestList" DefaultValue="" Description="TargetPerfTestList accumulates a list of encoded performance test description. These are decoded by the loop over tests in BuildAndTestProject."/>
+	<Option Name="PerfTestConfigList" DefaultValue="" Description="PerfTestConfigList encodes a list of PerfTestConfigs. The encoding must match the encoding used in for TestConfigs in Engine/Build/Graph/Tasks/Inc/TestConfigs.xml as the lists are combined for uniform processing in BuildAndTestProject"/>
+	<Option Name="EnablePerfTestConfigFiltering" DefaultValue="false" Description="If true, performance tests are only run for TestConfigs present in PerfTestConfigList. This should be set to true in the BuildGraph for projects which are manually specifying perf test configurations."/>
+	
+	<!-- Add a single test node - a single call to RunUnreal - to AllPlatformTestNodes. This is for internal BATP use during iteration over TestConfigs. -->
+	<Macro Name="AddTargetTest" Arguments="AddToAllPlatformTestNodes">
+		<Property Name="TestNameTitle" Value="$(TestName)"/>
+		<Expand Name="SanitizeTestNameTitle"/>
+		<!-- Run and report on the test-->
+		<Do If="'$(AutomationReportOutputDirectory)' != ''">
+			<Property Name="OutputFragmentPath" Value="$(TargetPlatform)$(VariationTitle)/$(TestConfiguration)/$(TestNameTitle)" />
+			<Property Name="OutputReportPath" Value="$(AutomationReportOutputDirectory)/$(OutputFragmentPath)" />
+			<Property Name="GauntletReportArgs" Value="-logdir=&quot;$(OutputReportPath)&quot; -artifactname=Gauntlet -ReportExportPath=&quot;$(OutputReportPath)&quot;" />
+			<Property Name="GauntletReportArgs" Value="$(GauntletReportArgs) -ReportURL=&quot;$(AutomationReportUrl)/$(OutputFragmentPath)/&quot;" If="'$(AutomationReportUrl)' != ''" />
+		</Do>
+		<Property Name="TestNodeName" Value="$(PreNodeName)$(TargetPlatform)$(VariationTitle) $(TestConfiguration)$(TestConfigTitle) $(TestNameTitle)" />
+		<Property Name="NodeAnnotations" Value=""/>
+		<Property Name="NodeAnnotations" Value="Workflow=$(AnnotationsTarget)" If="ContainsItem('$(AnnotationsPlatforms)', '$(TargetPlatform)', ';') and ContainsItem('$(AnnotationsTests)', '$(TestName)', ';')"/>
+
+		<Property Name="TestNameBeforeParentheses" Value="$(TestName)"/>
+		<Property Name="TestArgumentsWithinParentheses" Value=""/>
+		<Expand Name="SplitCombinedTestNameAndArgs"/>
+
+		<!-- Test 'Requires' should be the package game and the publish folder is used; however some tests may require the editor ie: UE.TargetAutomation -->
+		<Property Name="AdditionalTestPrerequisites" Value=""/>
+		<ForEach Name="ToMatchName" Values="$(RequiringEditorTargetTestList)" Separator="+">
+			<Do If="Contains('$(TestNameBeforeParentheses)', '$(ToMatchName)') And !ContainsItem('$(TestPrerequisites)', '$(PlatformEditorNodeName)', ';')">
+				<Property Name="AdditionalTestPrerequisites" Value="$(AdditionalTestPrerequisites);$(PlatformEditorNodeName)" />
+			</Do>
+		</ForEach>
+
+		<!-- 'Requires' should be the package game and the publish folder is used; however some tests may require the editor ie: UE.TargetAutomation -->
+		<Node Name="$(TestNodeName)" Requires="$(TestPrerequisites);$(AdditionalTestPrerequisites)" Annotations="$(NodeAnnotations)">
+			<Command Name="RunUnreal" Arguments="-project=$(TargetProject) -test=&quot;$(TestNameBeforeParentheses)&quot; -platform=$(TargetPlatform) -configuration=$(TestConfiguration) -target=$(TargetName) $(GauntletBuildArg) $(GauntletTestArgs) $(TestArgumentsWithinParentheses) $(GauntletReportArgs) $(TestConfigArgs)"/>
+		</Node>
+		<!-- Add it to our list -->
+
+		<Do If="$(AddToAllPlatformTestNodes) And !ContainsItem('$(TargetPlatformsToSkipTests)', '$(TargetPlatform)', '+') And (!Contains('$(TestListToIncludePlatforms)', '^$(TestNameBeforeParentheses)|') Or ContainsItem('$(TestListToIncludePlatforms)', '$(TestNameBeforeParentheses)|$(TargetPlatform)', '^'))">
+			<Property Name="AllPlatformTestNodes" Value="$(AllPlatformTestNodes);$(TestNodeName)"/>
+		</Do>
+	</Macro>
+	
 	<!-- Similar to below but they are specifically added before the other tests -->
 	<!-- -->
 	<Option Name="PreTargetTestsExtendFile" DefaultValue="" Description="For extend the AdditionalPreTestNodes Macro" />
@@ -1080,8 +1123,11 @@
 						<Property Name="GauntletBuildArg" Value="$(GauntletBuildArg) -destlocalinstalldir=&quot;$(LocalInstallDirectory)&quot;" If="!$(IsLocalPlatform) And $(WithDeviceReservation)"/>
 					</Do>
 
-					<!-- Test Configs -->
-					<ForEach Name="TestConfig" Values="$(TestConfigList)" Separator="^">
+					<!-- Loop over the combined test config lists -->
+					<Property Name="CombinedTestConfigList" Value="$(TestConfigList)" />
+					<Property Name="CombinedTestConfigList" Value="$(CombinedTestConfigList)^$(PerfTestConfigList)" If="'$(PerfTestConfigList)' != ''"/>
+
+					<ForEach Name="TestConfig" Values="$(CombinedTestConfigList)" Separator="^">
 						<Property Name="TestConfigTitle" Value=""/>
 						<Regex Input="$(TestConfig)" Pattern="(.*)\|(.*)\|(.*)\|(.*)\|(.*)\|(.*)" Capture="TestConfigName;TestConfigTargetPlatform;ConfigArtifactPostfix;ConfigAdditionalTestArguments;ConfigAdditionalAppArguments;ConfigAgentType"/>
 
@@ -1209,43 +1255,19 @@
 
 									<!-- Go through the list of tests -->
 									<ForEach Name="TestName" Values="$(TargetTestList)" Separator="+">
-										<Property Name="TestNameTitle" Value="$(TestName)"/>
-										<Expand Name="SanitizeTestNameTitle"/>
-										<!-- Run and report on the test-->
-										<Do If="'$(AutomationReportOutputDirectory)' != ''">
-											<Property Name="OutputFragmentPath" Value="$(TargetPlatform)$(VariationTitle)/$(TestConfiguration)/$(TestNameTitle)" />
-											<Property Name="OutputReportPath" Value="$(AutomationReportOutputDirectory)/$(OutputFragmentPath)" />
-											<Property Name="GauntletReportArgs" Value="-logdir=&quot;$(OutputReportPath)&quot; -artifactname=Gauntlet -ReportExportPath=&quot;$(OutputReportPath)&quot;" />
-											<Property Name="GauntletReportArgs" Value="$(GauntletReportArgs) -ReportURL=&quot;$(AutomationReportUrl)/$(OutputFragmentPath)/&quot;" If="'$(AutomationReportUrl)' != ''" />
-										</Do>
-										<Property Name="TestNodeName" Value="$(PreNodeName)$(TargetPlatform)$(VariationTitle) $(TestConfiguration)$(TestConfigTitle) $(TestNameTitle)" />
-										<Property Name="NodeAnnotations" Value=""/>
-										<Property Name="NodeAnnotations" Value="Workflow=$(AnnotationsTarget)" If="ContainsItem('$(AnnotationsPlatforms)', '$(TargetPlatform)', ';') and ContainsItem('$(AnnotationsTests)', '$(TestName)', ';')"/>
-
-										<Property Name="TestNameBeforeParentheses" Value="$(TestName)"/>
-										<Property Name="TestArgumentsWithinParentheses" Value=""/>
-										<Expand Name="SplitCombinedTestNameAndArgs"/>
-
-										<!-- Test 'Requires' should be the package game and the publish folder is used; however some tests may require the editor ie: UE.TargetAutomation -->
-										<Property Name="AdditionalTestPrerequisites" Value=""/>
-										<ForEach Name="ToMatchName" Values="$(RequiringEditorTargetTestList)" Separator="+">
-											<Do If="Contains('$(TestNameBeforeParentheses)', '$(ToMatchName)') And !ContainsItem('$(TestPrerequisites)', '$(PlatformEditorNodeName)', ';')">
-												<Property Name="AdditionalTestPrerequisites" Value="$(AdditionalTestPrerequisites);$(PlatformEditorNodeName)" />
-											</Do>
-										</ForEach>
-
-										<!-- 'Requires' should be the package game and the publish folder is used; however some tests may require the editor ie: UE.TargetAutomation -->
-										<Node Name="$(TestNodeName)" Requires="$(TestPrerequisites);$(AdditionalTestPrerequisites)" Annotations="$(NodeAnnotations)">
-											<Command Name="RunUnreal" Arguments="-project=$(TargetProject) -test=&quot;$(TestNameBeforeParentheses)&quot; -platform=$(TargetPlatform) -configuration=$(TestConfiguration) -target=$(TargetName) $(GauntletBuildArg) $(GauntletTestArgs) $(TestArgumentsWithinParentheses) $(GauntletReportArgs) $(TestConfigArgs)"/>
-										</Node>
-										<!-- Add it to our list -->
-										<Do If="!ContainsItem('$(TargetPlatformsToSkipTests)', '$(TargetPlatform)', '+') And (!Contains('$(TestListToIncludePlatforms)', '^$(TestNameBeforeParentheses)|') Or ContainsItem('$(TestListToIncludePlatforms)', '$(TestNameBeforeParentheses)|$(TargetPlatform)', '^'))">
-											<Property Name="AllPlatformTestNodes" Value="$(AllPlatformTestNodes);$(TestNodeName)"/>
-										</Do>
+										<Expand Name="AddTargetTest" AddToAllPlatformTestNodes="true"/>
 									</ForEach>
 
 									<!-- Expand the tests here -->
 									<Expand Name="AdditionalTestNodes"/>
+
+									<!-- Skip performance tests running on non-PerfTestConfigs when EnablePerfTestConfigFiltering is true to ensure consistent performance metrics. -->
+									<Property Name="IsPerfTestConfig" Value="false"/>
+									<Property Name="IsPerfTestConfig" Value="true" If="ContainsItem('$(PerfTestConfigList)', '$(TestConfig)', '^')"/>
+
+									<ForEach Name="TestName" Values="$(TargetPerfTestList)" Separator="+">
+										<Expand Name="AddTargetTest" AddToAllPlatformTestNodes="$(IsPerfTestConfig) Or !$(EnablePerfTestConfigFiltering)"/>
+									</ForEach>
 								</ForEach>
 							</Agent>
 						</Do>

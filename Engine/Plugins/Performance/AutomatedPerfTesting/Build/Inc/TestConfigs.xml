@@ -1,7 +1,14 @@
 <?xml version='1.0' ?>
 <BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph ../../../../../Build/Graph/Schema.xsd" >
 
-	<Include Script="../../../../../Build/Graph/Tasks/Inc/TestConfigs.xml" IgnoreDuplicateIncludes="true"/>
+	<!-- 
+	PerfTestConfigList encodes a list of PerfTestConfigs - the 'device specs' for performance testing.
+	
+	Add elements to this list by expanding AddPerfTestConfig. Note that the encoding must match the encoding used in 
+	for TestConfigs in Engine/Build/Graph/Tasks/Inc/TestConfigs.xml as the lists are combined for uniform processing in
+	BuildAndTestProject. 
+	-->	
+	<Property Name="PerfTestConfigList" Value=""/>
 
 	<!--
 	PerfTestConfigs enable creating a named test configuration and the parameters that define it.
@@ -24,7 +31,24 @@
 		<Property Name="_AppArguments" Value="$(AppArguments)"/>
 		<Property Name="_AppArguments" Value="$(_AppArguments) -deviceprofile=$(DeviceProfile)" If="'$(DeviceProfile)' != ''"/>
 		<StringOp Input="$(TestConfigName)" Method="Replace" Arguments=" ;_" Output="_ArtifactPostfix"/>
-		<Property Name="TestConfigList" Value="$(TestConfigList)^$(TestConfigName)|$(TestPlatform)|$(_ArtifactPostfix)|$(_AdditionalTestArguments)|$(_AppArguments)|$(AgentType)"/>
+		<Property Name="PerfTestConfigList" Value="$(PerfTestConfigList)^$(TestConfigName)|$(TestPlatform)|$(_ArtifactPostfix)|$(_AdditionalTestArguments)|$(_AppArguments)|$(AgentType)"/>
 	</Macro>
+
+	<!-- 
+	Enable filtering to ensure that performance tests only run on configurations added by AddPerfTestConfig.
+	
+	Set to true for projects using PerfTestConfigs to constrain performance tests to specific hardware configurations. 
+	When enabled, performance tests from TargetPerfTestList will only execute on configurations added via 
+	AddPerfTestConfig, preventing unconstrained runs that would pollute configuration-specific metric collections.
+
+	This is explicitly set - not auto-detected - because projects may use Options to guard use of AddPerfTestConfigs.
+	When filtering is enabled but all AddPerfTestConfig options are disabled (empty PerfTestConfigList), performance 
+	tests will be skipped rather than running on the default config. 
+
+	Leave false for projects that:
+	- Don't use performance testing
+	- Don't use PerfTestConfigs
+	-->
+	<Property Name="EnablePerfTestConfigFiltering" Value="false"/>
 
 </BuildGraph>

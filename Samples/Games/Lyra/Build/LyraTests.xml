@@ -114,6 +114,8 @@
 	<Include Script="../Platforms/*/Build/PerfTestConfigs.xml" />
 	<Include Script="../Restricted/*/Build/PerfTestConfigs.xml" />
 	
+	<Property Name="EnablePerfTestConfigFiltering" Value="true" />
+	
 	<!-- Configure specific AutomatedPerfTest runs -->
 	<Include Script="$(RootDir)/Engine/Plugins/Performance/AutomatedPerfTesting/Build/Inc/AutomatedPerfTestProjectSettings.xml" />
 	<Do If="'$(ReplayName)' == ''">
