@@ -2353,7 +2353,6 @@ public:
 													TConstArrayView<FIoHash> ChunkHashes, 
 													TStaticArray<bool, EOnDemandInstallCasType::Count>& bInOutLastAccessDirty) override;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage(EOnDemandInstallCasType CasType) override;
-	virtual bool								IsCasEnabled(EOnDemandInstallCasType CasType) const override;
 
 private:
 	void										RegisterConsoleCommands();
@@ -4282,12 +4281,6 @@ FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage(EOnDemandInstall
 		.ReferencedSize = ReferencedBytes,
 		.FragmentedChunksSize = FragmentedBytes,
 	};
-}
-
-bool FOnDemandInstallCache::IsCasEnabled(EOnDemandInstallCasType CasType) const
-{
-	const FCacheState* CacheState = GetCacheState(CasType);
-	return CacheState != nullptr;
 }
 
 FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks, int64 UtcAccessTicks, int64 UtcModificationTicks)

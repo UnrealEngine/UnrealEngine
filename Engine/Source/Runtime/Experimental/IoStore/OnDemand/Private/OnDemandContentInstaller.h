@@ -104,7 +104,6 @@ class FOnDemandContentInstaller
 			uint64										DownloadedChunkCount = 0;
 			uint64										LastProgressCycles = 0;
 			bool										bHttpRequestsIssued = false;
-			bool										bUsesMMapCas = false;
 			std::atomic_bool							bNotifyingProgressOnGameThread{false};
 		};
 
@@ -255,7 +254,6 @@ public:
 	void							ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const;
 
 private:
-	EOnDemandInstallCasType			GetCasType(EIoChunkType ChunkType) const;
 	bool							CanExecuteRequest(FRequest& Request) const;
 	void							TryExecuteNextRequest();
 	void							ExecuteRequest(FRequest& Request);
@@ -294,7 +292,6 @@ private:
 	// requests for the same iochunk but only one of them should be active with the remainder
 	// waiting on final callbacks after being cancelled. See FChunkDownloadRequest.
 	TMultiMap<FIoHash, FChunkDownloadRequest> PendingChunkDownloads;
-	const bool						bMMapCasEnabled{false};
 	std::atomic_bool				bShuttingDown{false};
 };
 
