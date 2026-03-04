@@ -1351,8 +1351,7 @@ DWORD Shared_GetModuleFileNameInner(const tchar* func, HMODULE hModule, const St
 		return nSize;
 	}
 
-	memcpy(lpFilename, moduleName.data, moduleName.count * 2);
-	lpFilename[moduleName.count] = 0;
+	memcpy(lpFilename, moduleName.data, (moduleName.count+1) * 2);
 	DEBUG_LOG_DETOURED(func, L"%llu  %u (%ls) -> %u", uintptr_t(hModule), nSize, lpFilename, moduleName.count);
 	SetLastError(ERROR_SUCCESS);
 	return moduleName.count;
@@ -1366,6 +1365,8 @@ DWORD Shared_GetModuleFileNameW(const tchar* func, HMODULE hModule, LPWSTR lpFil
 		if (g_virtualApplication.EndsWith(L".bat"))
 		{
 			DWORD res = True_GetModuleFileNameW(hModule, lpFilename, nSize);
+			if (res == nSize && nSize && g_isRunningWine && GetLastError() == ERROR_INSUFFICIENT_BUFFER) // Wine bug, not terminating
+				lpFilename[nSize-1] = 0;
 			DEBUG_LOG_TRUE(L"GetModuleFileNameW", L"%llu  %u (%ls) -> %u", uintptr_t(hModule), nSize, lpFilename, res);
 			return res;
 		}
@@ -1383,6 +1384,8 @@ DWORD Shared_GetModuleFileNameW(const tchar* func, HMODULE hModule, LPWSTR lpFil
 	if (!g_runningRemote && !IsVfsEnabled())
 	{
 		DWORD res = True_GetModuleFileNameW(hModule, lpFilename, nSize);
+		if (res == nSize && nSize && g_isRunningWine && GetLastError() == ERROR_INSUFFICIENT_BUFFER) // Wine bug, not terminating
+			lpFilename[nSize-1] = 0;
 		DEBUG_LOG_TRUE(L"GetModuleFileNameW", L"%llu  %u (%ls) -> %u", uintptr_t(hModule), nSize, lpFilename, res);
 		return res;
 	}
@@ -1390,6 +1393,8 @@ DWORD Shared_GetModuleFileNameW(const tchar* func, HMODULE hModule, LPWSTR lpFil
 	StringBuffer<512> moduleName;
 	{
 		DWORD res = True_GetModuleFileNameW(hModule, moduleName.data, moduleName.capacity);
+		if (res == nSize && nSize && g_isRunningWine && GetLastError() == ERROR_INSUFFICIENT_BUFFER) // Wine bug, not terminating
+			lpFilename[nSize-1] = 0;
 		DEBUG_LOG_TRUE(L"GetModuleFileNameW", L"(INTERNAL) %llu  %u (%ls) -> %u", uintptr_t(hModule), moduleName.capacity, moduleName.data, res);
 		if (res == 0)
 			return res;

@@ -30,7 +30,7 @@ namespace uba
 			if (!*coordinatorType)
 				return false;
 
-			StringBuffer<128> coordinatorBin(info.binariesDir);
+			StringBuffer<> coordinatorBin(info.binariesDir);
 			coordinatorBin.EnsureEndsWithSlash();
 
 			#if PLATFORM_WINDOWS
