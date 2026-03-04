@@ -57,6 +57,9 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::StopThread()
 
 uint32 FElectraProtronPlayer::FImpl::FDecoderThread::Run()
 {
+	double PreviousTime = FPlatformTime::Seconds();
+	const double kDefaultMinLoopSleepTime = 0.005;
+	MinLoopSleepTime = kDefaultMinLoopSleepTime;
 	while(!bTerminate)
 	{
 		// When handling to the target seek time we want to go as quickly as possible,
@@ -67,7 +70,14 @@ uint32 FElectraProtronPlayer::FImpl::FDecoderThread::Run()
 		}
 		else
 		{
-			WorkSignal.WaitTimeoutAndReset(1000 * 5);
+			double TimeNow = FPlatformTime::Seconds();
+			double ElapsedTime = TimeNow - PreviousTime;
+			if (ElapsedTime < MinLoopSleepTime)
+			{
+				FPlatformProcess::Sleep(MinLoopSleepTime - ElapsedTime);
+			}
+			PreviousTime = TimeNow;
+			MinLoopSleepTime = kDefaultMinLoopSleepTime;
 		}
 		if (bFlushPending)
 		{
@@ -535,12 +545,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 	{
 		return;
 	}
-	// If we are still hanging on to output we could not deliver we will not
-	// decode new data that will likewise not be able to deliver.
-	if (CurrentDecoderOutput.IsValid())
-	{
-		return;
-	}
+
 	// If the end of the stream has been reached we are done.
 	if (bReachedEnd)
 	{
@@ -845,7 +850,11 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 
 			// When sending the output we need to wait until there is room to receive it.
 			// If the output is not to be sent we can handle it quickly without waiting.
-			if (!bSendToOutput || Params.SampleQueueInterface->CanEnqueueVideoSample(RawPTS))
+			if (bSendToOutput)
+			{
+				Params.SampleQueueInterface->VideoSampleWillBeReady();
+			}
+			if (!bSendToOutput || (Params.SampleQueueInterface->CanEnqueueVideoSample(RawPTS) && Params.SampleQueueInterface->AreRequiredSamplesReady()))
 			{
 				// First perform any processing that needs to be done regardless of whether the output will be sent or not.
 
@@ -977,7 +986,12 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 
 			// When sending the output we need to wait until there is room to receive it.
 			// If the output is not to be sent we can handle it quickly without waiting.
-			if (!bSendToOutput || Params.SampleQueueInterface->CanEnqueueAudioSample())
+			if (bSendToOutput)
+			{
+				Params.SampleQueueInterface->AudioSampleWillBeReady();
+			}
+
+			if (!bSendToOutput || (Params.SampleQueueInterface->CanEnqueueAudioSample() && Params.SampleQueueInterface->AreRequiredSamplesReady()))
 			{
 				TSharedPtr<IElectraDecoderAudioOutput, ESPMode::ThreadSafe> AudioDecoderOutput = StaticCastSharedPtr<IElectraDecoderAudioOutput>(CurrentDecoderOutput);
 

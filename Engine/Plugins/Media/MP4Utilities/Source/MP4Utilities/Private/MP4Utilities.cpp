@@ -434,7 +434,7 @@ namespace MP4Utilities
 				}
 				else
 				{
-					UE_LOG(LogMP4Utilities, Log, TEXT("Skipping over box `%s` because it is not well known"), *GetPrintableBoxAtom(bi->Type));
+					UE_LOG(LogMP4Utilities, Verbose, TEXT("Skipping over box `%s` because it is not well known"), *GetPrintableBoxAtom(bi->Type));
 					NumRead = InDataReader->ReadData(nullptr, bi->Size-BoxInternalOffset, CurrentOffset+BoxInternalOffset, InCheckCancellationDelegate);
 				}
 			}

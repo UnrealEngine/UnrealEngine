@@ -62,6 +62,14 @@ void FElectraProtronPlayer::FImpl::HandleActiveTrackChanges()
 						auto tsb = TrackSampleBuffers[Track->TrackID];
 						if (tsb.IsValid())
 						{
+							if (InCodecType == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video))
+							{
+								CurrentSampleQueueInterface->SetVideoTrackEnabled(true);
+							}
+							else if (InCodecType == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio))
+							{
+								CurrentSampleQueueInterface->SetAudioTrackEnabled(true);
+							}
 							InDecoderThread.SetSampleBuffer(tsb, FGetSampleDlg::CreateRaw(&InLoaderThread, &FLoaderThread::GetSample));
 							TrackSelection.ActiveTrackIndex[InCodecType] = TrackSelection.SelectedTrackIndex[InCodecType];
 						}
@@ -70,6 +78,14 @@ void FElectraProtronPlayer::FImpl::HandleActiveTrackChanges()
 				else
 				{
 					// Deselect.
+					if (InCodecType == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video))
+					{
+						CurrentSampleQueueInterface->SetVideoTrackEnabled(false);
+					}
+					else if (InCodecType == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio))
+					{
+						CurrentSampleQueueInterface->SetAudioTrackEnabled(false);
+					}
 					InDecoderThread.DisconnectSampleBuffer();
 					TrackSelection.ActiveTrackIndex[InCodecType] = TrackSelection.SelectedTrackIndex[InCodecType];
 				}

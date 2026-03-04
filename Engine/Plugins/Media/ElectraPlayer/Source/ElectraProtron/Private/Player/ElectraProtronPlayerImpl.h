@@ -87,6 +87,38 @@ public:
 			FScopeLock lock(&TimestampLock);
 			NextExpectedTimestamp.Invalidate();
 			LastHandedOutTimestamp.Invalidate();
+			bVideoSampleWillBeReady = false;
+			bAudioSampleWillBeReady = false;
+		}
+
+		void SetVideoTrackEnabled(bool bInEnabled)
+		{
+			bIsVideoTrackEnabled = bInEnabled;
+		}
+		void SetAudioTrackEnabled(bool bInEnabled)
+		{
+			bIsAudioTrackEnabled = bInEnabled;
+		}
+		bool IsVideoTrackEnabled() const
+		{
+			return bIsVideoTrackEnabled;
+		}
+		bool IsAudioTrackEnabled() const
+		{
+			return bIsAudioTrackEnabled;
+		}
+		void VideoSampleWillBeReady()
+		{
+			bVideoSampleWillBeReady = true;
+		}
+		void AudioSampleWillBeReady()
+		{
+			bAudioSampleWillBeReady = true;
+		}
+		bool AreRequiredSamplesReady() const
+		{
+			return (!bIsVideoTrackEnabled || (bIsVideoTrackEnabled && bVideoSampleWillBeReady)) &&
+				   (!bIsAudioTrackEnabled || (bIsAudioTrackEnabled && bAudioSampleWillBeReady));
 		}
 
 		bool CanEnqueueVideoSample(FTimespan InPTS)
@@ -210,6 +242,10 @@ public:
 		TRange<FTimespan> PlaybackRange;
 		float PlaybackRate = 0.0f;
 		int32 NumVideoFramesToCache = 0;
+		bool bIsVideoTrackEnabled = false;
+		bool bIsAudioTrackEnabled = false;
+		bool bVideoSampleWillBeReady = false;
+		bool bAudioSampleWillBeReady = false;
 	};
 
 
@@ -652,6 +688,7 @@ private:
 		FMediaEvent WorkSignal;
 		bool bTerminate = false;
 		FString LastErrorMessage;
+		double MinLoopSleepTime = 0.0;
 
 		FOpenParam Params;
 		TSharedPtr<FSharedPlayParams, ESPMode::ThreadSafe> SharedPlayParams;
