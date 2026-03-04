@@ -6,18 +6,20 @@
 
 #include "Engine/Engine.h"
 #include "Engine/World.h"
-#include "LevelSequence.h"
 #include "ILevelSequenceEditorToolkit.h"
-#include "MovieScene.h"
+#include "LevelSequence.h"
 #include "Math/Range.h"
+#include "MovieScene.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneTimeHelpers.h"
-#include "HAL/FileManager.h"
-#include "Tracks/MovieSceneCameraCutTrack.h"
 #include "Sections/MovieSceneCameraCutSection.h"
+#include "TakeRecorderSource.h"
+#include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
+#include "Tracks/MovieSceneCameraCutTrack.h"
 #include "UObject/SavePackage.h"
 
 #include "Serialization/ArchiveReplaceOrClearExternalReferences.h"
+
 #define LOCTEXT_NAMESPACE "TakesUtils"
 
 namespace TakesUtils
@@ -47,14 +49,34 @@ public:
 	virtual FArchive& operator<<(UObject*& Obj) override
 	{
 		UObject* Original = Obj;
-		Super::operator<<(Obj);
-
+		// We don't want to clear references if we're dealing with a spawnable.
+		if (!IsObjectPossessable(Obj))
+		{
+			Super::operator<<(Obj);
+		}
 		if (Original && !Obj)
 		{
 			RemovedObjects.AddUnique(Original);
 		}
 		
 		return *this;
+	}
+	
+	/** Checks if the given object is considered possessable. */
+	bool IsObjectPossessable(UObject* Obj) const
+	{
+		if (const ULevelSequence* LevelSequence = Cast<ULevelSequence>(SearchObject))
+		{
+			if (const AActor* Actor = Cast<AActor>(Obj))
+			{
+				if (const UTakeRecorderSources* Sources = LevelSequence->FindMetaData<UTakeRecorderSources>())
+				{
+					return Sources->IsActorPossessable(Actor);
+				}
+			}
+		}
+		
+		return false;
 	}
 };
 
@@ -160,7 +182,7 @@ void CleanupExternalReferences(UObject* InObject)
 	CleanupExternalReferences(InObject, Package);
 }
 	
-void SaveAsset(UObject* InObject, bool bIsPossessable)
+void SaveAsset(UObject* InObject, bool bAlwaysKeepExternalReferences)
 {
 	if (!InObject)
 	{
@@ -180,7 +202,7 @@ void SaveAsset(UObject* InObject, bool bIsPossessable)
 
 	double StartTime = FPlatformTime::Seconds();
 
-	if (!bIsPossessable)
+	if (!bAlwaysKeepExternalReferences)
 	{
 		CleanupExternalReferences(InObject, Package);		
 	}
@@ -345,6 +367,19 @@ FGuid ResolveActorFromSequence(const AActor* InActor, const ULevelSequence* Curr
 	// There's no Possessable with the same name as the actor, so this actor hasn't been added
 	// to the sequence yet.
 	return FGuid();
+}
+
+bool IsSourcePossessable(const UTakeRecorderSource* InSource)
+{
+	check(InSource);
+	if (const IMovieSceneTrackRecorderHost* RecorderHost = InSource->AsTrackRecorderHost())
+	{
+		return RecorderHost->GetTrackRecorderSettings().bRecordToPossessable;
+	}
+	
+	const UTakeRecorderSources* Sources = InSource->GetTypedOuter<UTakeRecorderSources>();
+	check(Sources);
+	return Sources->GetSettings().bRecordToPossessable;
 }
 }
 

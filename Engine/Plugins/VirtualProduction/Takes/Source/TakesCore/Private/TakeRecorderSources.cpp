@@ -2,34 +2,29 @@
 
 #include "TakeRecorderSources.h"
 #include "AssetRegistry/AssetData.h"
-#include "TakeRecorderSource.h"
-#include "TakesCoreLog.h"
-#include "LevelSequence.h"
-#include "TakeMetaData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Modules/ModuleManager.h"
-#include "AssetRegistry/IAssetRegistry.h"
-#include "Misc/PackageName.h"
-#include "TakesUtils.h"
-#include "Tracks/MovieSceneSubTrack.h"
-#include "Sections/MovieSceneSubSection.h"
-#include "MovieScene.h"
-#include "MovieSceneFolder.h"
-#include "MovieSceneTimeHelpers.h"
-#include "ObjectTools.h"
-#include "Engine/TimecodeProvider.h"
-#include "Misc/App.h"
+#include "CanvasTypes.h"
 #include "Editor.h"
-#include "MetaData/MovieSceneShotMetaData.h"
-#include "NamingTokens/TakeRecorderNamingTokensContext.h"
-#include "UObject/Package.h"
-
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
-#include "CanvasTypes.h"
+#include "Engine/TimecodeProvider.h"
+#include "LevelSequence.h"
+#include "MetaData/MovieSceneShotMetaData.h"
+#include "Misc/App.h"
+#include "Modules/ModuleManager.h"
+#include "MovieScene.h"
+#include "MovieSceneFolder.h"
+#include "NamingTokens/TakeRecorderNamingTokensContext.h"
+#include "ObjectTools.h"
+#include "Sections/MovieSceneSubSection.h"
+#include "TakeMetaData.h"
+#include "TakeRecorderSource.h"
+#include "TakesCoreLog.h"
+#include "TakesUtils.h"
+#include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
+#include "Tracks/MovieSceneSubTrack.h"
 
-
-#define LOCTEXT_NAMESPACE "TakesUtils"
+#define LOCTEXT_NAMESPACE "TakeRecorderSources"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderSources)
 
@@ -130,6 +125,12 @@ ULevelSequence* UTakeRecorderSources::AddSourceForActorBinding(AActor* InActor, 
 	UTakeRecorderSource* NewSource = OnAddSourceForActorBinding().Execute(InActor, InLevelSequence);
 	if (ensure(NewSource))
 	{
+		if (const IMovieSceneTrackRecorderHost* AsTrackRecorderHost = NewSource->AsTrackRecorderHost())
+		{
+			const bool bIsPossessable = AsTrackRecorderHost->GetTrackRecorderSettings().bRecordToPossessable;
+			AddedActorPossessableBindings.Add(InActor, bIsPossessable);
+		}
+		
 		// Look for a subsequence if applicable.
 		if (TObjectPtr<ULevelSequence>* Subsequence = SourceSubSequenceMap.Find(NewSource))
 		{
@@ -139,6 +140,26 @@ ULevelSequence* UTakeRecorderSources::AddSourceForActorBinding(AActor* InActor, 
 
 	// Fallback to original sequence (probably root).
 	return InLevelSequence;
+}
+
+bool UTakeRecorderSources::IsActorPossessable(const AActor* InActor) const
+{
+	// Check bindings first -- we can't just check the sources, because reference bindings create temporary sources that may be
+	// cleared out by this point.
+	if (const bool *AddedBinding = AddedActorPossessableBindings.Find(InActor))
+	{
+		return *AddedBinding;
+	}
+	
+	for (const UTakeRecorderSource* Source : GetSources())
+	{
+		if (Source && Source->IsActorSourceForActor(InActor))
+		{
+			return TakesUtils::IsSourcePossessable(Source);
+		}
+	}
+				
+	return GetSettings().bRecordToPossessable;
 }
 
 void UTakeRecorderSources::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -166,6 +187,8 @@ void UTakeRecorderSources::PostEditChangeProperty(FPropertyChangedEvent& Propert
 void UTakeRecorderSources::StartPreRecordingRecursive(const TArray<UTakeRecorderSource*>& InSources, ULevelSequence* InRootSequence,
 	TArray<UTakeRecorderSource*>& NewSourcesOut, FManifestSerializer* InManifestSerializer)
 {
+	AddedActorPossessableBindings.Empty();
+	
 	TSet<FString> UsedTrackNames;
 	PreRecordingRecursive(InSources, InRootSequence, NewSourcesOut, InManifestSerializer, UsedTrackNames);
 	
@@ -629,7 +652,7 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 	}
 
 	TArray<UObject*> AssetsToCleanUp;
-	for (auto SourceSubSequence : SourceSubSequenceMap)
+	for (const TTuple<TObjectPtr<UTakeRecorderSource>, TObjectPtr<ULevelSequence>>& SourceSubSequence : SourceSubSequenceMap)
 	{
 		// Only save subsequences but not the root sequence, it is already saved in UTakeRecorder::StopInternal
 		const bool bIsValidSubSequence = SourceSubSequence.Value && SourceSubSequence.Value.Get() != InSequence;
@@ -641,7 +664,8 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 			}
 			else if (Settings.bSaveRecordedAssets)
 			{
-				TakesUtils::SaveAsset(SourceSubSequence.Value, Settings.bRecordToPossessable);
+				const bool bIsPossessable = TakesUtils::IsSourcePossessable(SourceSubSequence.Key);
+				TakesUtils::SaveAsset(SourceSubSequence.Value, bIsPossessable);
 			}
 		}
 	}

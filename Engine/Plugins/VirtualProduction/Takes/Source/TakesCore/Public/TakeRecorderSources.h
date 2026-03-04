@@ -163,6 +163,9 @@ public:
 	 */
 	UE_API ULevelSequence* AddSourceForActorBinding(AActor* InActor, ULevelSequence* InLevelSequence);
 	
+	/** Checks if a given actor is possessable given source configuration. */
+	UE_API bool IsActorPossessable(const AActor* InActor) const;
+	
 public:
 
 	/*
@@ -269,6 +272,9 @@ private:
 	/** List of sub-sections that we're recording into. Needed to ensure they're all the right size at the end without re-adjusting every sub-section in a sequence. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<class UMovieSceneSubSection>> ActiveSubSections;
+	
+	/** Bindings added for an actor mapped to whether it is possessable or not. Reset on PreRecord. */
+	TMap<TWeakObjectPtr<AActor>, bool> AddedActorPossessableBindings;
 
 	/** Are we currently in a recording pass and should be ticking our Sources? */
 	bool bIsRecording;

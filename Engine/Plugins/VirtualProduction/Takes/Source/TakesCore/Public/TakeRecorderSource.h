@@ -204,7 +204,7 @@ public:
 		FText Result = GetAddSourceDisplayTextImpl();
 		if (Result.IsEmpty())
 		{
-			ensureMsgf(false, TEXT("You must provide localized source name."));
+			ensureMsgf(IsTemplate(RF_ClassDefaultObject) /* This can be called on the CDO. */, TEXT("You must provide localized source name."));
 			return GetDisplayText();
 		}
 		return Result;
@@ -230,6 +230,12 @@ public:
 	 * Whether or the source can be referenced via take number
 	 */
 	virtual bool SupportsTakeNumber() const { return true; }
+	
+	/** If this source implements the IMovieSceneTrackRecorderHost interface. This is used to avoid RTTI. */
+	virtual const class IMovieSceneTrackRecorderHost* AsTrackRecorderHost() const { return nullptr; }
+	
+	/** If this source is an actor source for the given actor. Used for cross-module communication. */
+	virtual bool IsActorSourceForActor(const AActor* Actor) const { return false; }
 
 private:
 

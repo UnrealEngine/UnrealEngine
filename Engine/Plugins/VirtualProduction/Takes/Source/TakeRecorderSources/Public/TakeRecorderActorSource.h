@@ -155,7 +155,8 @@ public:
 	UE_API virtual FString GetSubsceneAssetName(ULevelSequence* InSequence) const override;
 	UE_API virtual void AddContentsToFolder(class UMovieSceneFolder* InFolder) override;
 	virtual FMovieSceneSequenceID GetSequenceID() const override { return TargetSequenceID; }
-
+	UE_API virtual const IMovieSceneTrackRecorderHost* AsTrackRecorderHost() const override;
+	UE_API virtual bool IsActorSourceForActor(const AActor* Actor) const override;
 	// ~UTakeRecorderSource Interface
 
 	/** Set the Target actor that we are going to record. Will reset the Recorded Property Map to defaults. */

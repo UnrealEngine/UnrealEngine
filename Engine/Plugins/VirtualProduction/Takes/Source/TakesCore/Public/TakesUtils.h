@@ -15,6 +15,7 @@
 #include "Misc/Paths.h"
 #include "PackageTools.h"
 
+class UTakeRecorderSource;
 class UWorld;
 class ULevelSequence;
 
@@ -32,7 +33,13 @@ namespace TakesUtils
 
 	TAKESCORE_API void CleanupExternalReferences(UObject* InObject);
 	
-	TAKESCORE_API void SaveAsset(UObject* InObject, bool bIsPossessable = true);
+	/** 
+	 * Save an object to disk. 
+	 * @param InObject The object to save.
+	 * @param bAlwaysKeepExternalReferences If we should always keep external references.
+	 * When false, we clear them. When false and the InObject is a Level Sequence, we perform fine-grained cleanup.
+	 */
+	TAKESCORE_API void SaveAsset(UObject* InObject, bool bAlwaysKeepExternalReferences = true);
 
 	TAKESCORE_API void CreateCameraCutTrack(ULevelSequence* LevelSequence, const FGuid& RecordedCameraGuid, const FMovieSceneSequenceID& SequenceID, const TRange<FFrameNumber>& InRange);
 
@@ -178,4 +185,7 @@ namespace TakesUtils
 	
 	/** Retrieve an actor guid for moviescene. */
 	TAKESCORE_API FGuid ResolveActorFromSequence(const AActor* InActor, const ULevelSequence* CurrentSequence);
+	
+	/** Checks if a source is considered possessable. */
+	TAKESCORE_API bool IsSourcePossessable(const UTakeRecorderSource* InSource);
 }

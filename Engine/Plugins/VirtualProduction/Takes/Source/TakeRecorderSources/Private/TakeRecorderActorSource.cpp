@@ -1834,6 +1834,21 @@ FTrackRecorderSettings UTakeRecorderActorSource::GetTrackRecorderSettings() cons
 	return TrackRecorderSettings;
 }
 
+const IMovieSceneTrackRecorderHost* UTakeRecorderActorSource::AsTrackRecorderHost() const
+{
+	return this;
+}
+
+bool UTakeRecorderActorSource::IsActorSourceForActor(const AActor* Actor) const
+{
+#if WITH_EDITOR
+	return Actor && Target.LoadSynchronous() && Actor->GetActorLabel() == Target->GetActorLabel();
+#else
+	// branch untested
+	return Actor == Target;
+#endif
+}
+
 void UTakeRecorderActorSource::SetSourceActor(TSoftObjectPtr<AActor> InTarget)
 {
 	Target = InTarget;
