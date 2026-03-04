@@ -873,7 +873,7 @@ namespace HordeServer.Storage
 	/// </summary>
 	public class StorageDashboardStatus
 	{
-		/// <summary>Master GC switch</summary>
+		/// <summary>Primary GC switch</summary>
 		public bool EnableGc { get; set; }
 
 		/// <summary>Verification mode (log-only, no deletes)</summary>
