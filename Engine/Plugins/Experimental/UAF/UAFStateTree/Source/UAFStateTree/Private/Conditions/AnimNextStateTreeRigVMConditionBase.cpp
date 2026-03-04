@@ -8,7 +8,7 @@
 #include "StateTreeExecutionContext.h"
 #include "StructUtils/PropertyBag.h"
 #include "TraitCore/ExecutionContext.h"
-#include "AnimNextStateTreeContext.h"
+#include "UAFStateTreeContext.h"
 #include "Script/UAFRigVMComponent.h"
 
 #if WITH_EDITOR
@@ -39,11 +39,15 @@ bool FAnimNextStateTreeRigVMConditionBase::TestCondition(FStateTreeExecutionCont
 {
 	if (FAnimNextStateTreeRigVMConditionInstanceData* InstanceData = Context.GetInstanceDataPtr<FAnimNextStateTreeRigVMConditionInstanceData>(*this))
 	{
-		FAnimNextStateTreeTraitContext& ExecContext = Context.GetExternalData(TraitContextHandle);
-		FAnimNextGraphInstance& GraphInstance = ExecContext.GetGraphInstance();
+		FUAFStateTreeContext& ExecContext = Context.GetExternalData(TraitContextHandle);
+		FUAFAssetInstance* GraphInstance = ExecContext.GetVariablesOwner();
+		if (!GraphInstance)
+		{
+			return false;
+		}
 
 		// Need const cast as VM execution isn't const.
-		if (UUAFRigVMAsset* RigVMInstance = const_cast<UUAFRigVMAsset*>(GraphInstance.GetAsset<UUAFRigVMAsset>()))
+		if (UUAFRigVMAsset* RigVMInstance = const_cast<UUAFRigVMAsset*>(GraphInstance->GetAsset<UUAFRigVMAsset>()))
 		{
 #if WITH_EDITOR
 			if (!InstanceData->FunctionHandle.IsValidForVM(RigVMInstance->GetRigVM()->GetVMHash()))
@@ -59,11 +63,11 @@ bool FAnimNextStateTreeRigVMConditionBase::TestCondition(FStateTreeExecutionCont
 				return false;
 			}
 
-			FUAFRigVMComponent& RigVMComponent = GraphInstance.GetComponent<FUAFRigVMComponent>();
+			FUAFRigVMComponent& RigVMComponent = GraphInstance->GetComponent<FUAFRigVMComponent>();
 			FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
 			FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
 
-			FAnimNextGraphContextData ContextData(GraphInstance, CallFunctionInfo.FunctionEvent, AnimNextContext.GetDeltaTime<float>());
+			FUAFAssetContextData ContextData(*GraphInstance, CallFunctionInfo.FunctionEvent, AnimNextContext.GetDeltaTime<float>());
 			UE::UAF::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
 
 			RigVMInstance->CallFunctionHandle(InstanceData->FunctionHandle, ExtendedExecuteContext, InstanceData->Parameters);

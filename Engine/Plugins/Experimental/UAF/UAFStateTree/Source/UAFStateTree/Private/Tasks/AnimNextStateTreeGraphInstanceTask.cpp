@@ -4,13 +4,15 @@
 
 #include "StateTreeLinker.h"
 #include "StateTreeExecutionContext.h"
-#include "AnimNextStateTreeContext.h"
+#include "UAFStateTreeContext.h"
 #include "Asset/UAFAnimGraphAssetData.h"
 #include "Factory/AnimGraphFactory.h"
 #include "Traits/BlendSpacePlayerTraitData.h"
 #include "Traits/SequencePlayerTraitData.h"
 #include "UAF/UAFAssetFactory.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTreeGraphInstanceTask"
 
@@ -172,7 +174,7 @@ bool FAnimNextStateTreeGraphInstanceTask::Link(FStateTreeLinker& Linker)
 
 EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
-	FAnimNextStateTreeTraitContext& ExecContext = Context.GetExternalData(TraitContextHandle);
+	FUAFStateTreeContext& ExecContext = Context.GetExternalData(TraitContextHandle);
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 
 	if (ExecContext.PushAssetOntoBlendStack(InstanceData.AssetData, InstanceData.BlendOptions, InstanceData.BlendProfile))
@@ -186,14 +188,18 @@ EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::EnterState(FStateTreeEx
 EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+
+	FUAFStateTreeContext& ExecContext = Context.GetExternalData(TraitContextHandle);
+
 	if (InstanceData.bContinueTicking)
 	{
-		FAnimNextStateTreeTraitContext& ExecContext = Context.GetExternalData(TraitContextHandle);
-
-		InstanceData.PlaybackRatio = ExecContext.QueryPlaybackRatio();
-		InstanceData.Duration = ExecContext.QueryDuration();
-		InstanceData.TimeLeft = ExecContext.QueryTimeLeft();
-		InstanceData.bIsLooping = ExecContext.QueryIsLooping();
+		FUAFStateTreeContext::FPlaybackInfo PlaybackInfo;
+		ExecContext.QueryPlaybackInfo(PlaybackInfo);
+		
+		InstanceData.PlaybackRatio = PlaybackInfo.PlaybackRatio;
+		InstanceData.Duration = PlaybackInfo.Duration;
+		InstanceData.TimeLeft = PlaybackInfo.TimeLeft;
+		InstanceData.bIsLooping = PlaybackInfo.bIsLooping;
 
 		// We can get a fallback timeline with duration of 0.0f during graph init / compile.
 		// Avoid finishing the task for this edge case

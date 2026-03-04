@@ -5,6 +5,7 @@
 #include "AnimNextStateTreeTypes.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include <limits>
+
 #include "AlphaBlend.h"
 #include "Factory/AnimNextFactoryParams.h"
 #include "StructUtils/PropertyBag.h"
@@ -12,7 +13,7 @@
 
 #include "AnimNextStateTreeGraphInstanceTask.generated.h"
 
-struct FAnimNextStateTreeTraitContext;
+struct FUAFStateTreeContext;
 class UUAFBlendProfile;
 
 USTRUCT()
@@ -131,5 +132,5 @@ protected:
 	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects, const FStateTreeDataView InstanceDataView) const override;
 #endif
 public:
-	TStateTreeExternalDataHandle<FAnimNextStateTreeTraitContext> TraitContextHandle;
+	TStateTreeExternalDataHandle<FUAFStateTreeContext> TraitContextHandle;
 };

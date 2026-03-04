@@ -5,7 +5,6 @@
 #if WITH_EDITOR
 
 #include "AnimNextFunctionHandle.h"
-#include "AnimNextStateTreeContext.h"
 #include "AnimNextStateTreeEditorOnlyTypes.h"
 #include "AnimNextRigVMAsset.h"
 #include "Graph/AnimNextGraphContextData.h"

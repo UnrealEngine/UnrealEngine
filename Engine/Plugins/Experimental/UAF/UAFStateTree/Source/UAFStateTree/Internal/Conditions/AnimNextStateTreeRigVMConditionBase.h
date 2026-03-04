@@ -19,7 +19,7 @@ class UStateTreeState;
 struct FAnimNextStateTreeProgrammaticFunctionHeaderParams;
 struct FStateTreeBindableStructDesc;
 struct FStateTreeExecutionContext;
-struct FAnimNextStateTreeTraitContext;
+struct FUAFStateTreeContext;
 struct FRigVMClient;
 
 #define UE_API UAFSTATETREE_API
@@ -105,7 +105,7 @@ public:
 	UE_API void PostSerialize(const FArchive& Ar);
 
 public:
-	TStateTreeExternalDataHandle<FAnimNextStateTreeTraitContext> TraitContextHandle;
+	TStateTreeExternalDataHandle<FUAFStateTreeContext> TraitContextHandle;
 };
 
 #if WITH_EDITORONLY_DATA

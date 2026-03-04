@@ -19,7 +19,7 @@ struct FAnimNextStateTreeProgrammaticFunctionHeaderParams;
 struct FStateTreeBindableStructDesc;
 struct FStateTreeExecutionContext;
 struct FRigVMClient;
-struct FAnimNextStateTreeTraitContext;
+struct FUAFStateTreeContext;
 
 #define UE_API UAFSTATETREE_API
 
@@ -120,7 +120,7 @@ public:
 
 public:
 
-	TStateTreeExternalDataHandle<FAnimNextStateTreeTraitContext> TraitContextHandle;
+	TStateTreeExternalDataHandle<FUAFStateTreeContext> TraitContextHandle;
 
 protected:
 

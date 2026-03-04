@@ -28,6 +28,8 @@
 #include "StateTreeAssetCompilationHandler.h"
 #include "StateTreeEditorModule.h"
 #include "UAFStateTreeEditorSchema.h"
+#include "UAFAnimNodeEditor/Public/UAFAnimNodeDataFactory.h"
+#include "AnimNode/UAFStateTreeNode.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTreeEditorModule"
 
@@ -344,6 +346,14 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 	FStateTreeEditorModule& StateTreeEditorModule = FStateTreeEditorModule::GetModule();
 	StateTreeEditorModule.RegisterEditorDataClass(UStateTreeAnimNextSchema::StaticClass(), UAnimNextStateTreeTreeEditorData::StaticClass());
 	StateTreeEditorModule.RegisterEditorSchemaClass(UStateTreeAnimNextSchema::StaticClass(), UUAFStateTreeEditorSchema::StaticClass());
+
+	StateTreeClassPath = FUAFAnimNodeDataFactory::RegisterAsset<FUAFStateTreeNodeData, UAnimNextStateTree>(
+	[](UAnimNextStateTree* StateTree)
+		{
+			FUAFStateTreeNodeData StateTreeNode;
+			StateTreeNode.SetStateTree(StateTree);
+			return StateTreeNode;
+		});
 }
 
 void FAnimNextStateTreeEditorModule::ShutdownModule()
@@ -369,6 +379,8 @@ void FAnimNextStateTreeEditorModule::ShutdownModule()
 			StateTreeEditorModule->UnregisterEditorSchemaClass(UStateTreeAnimNextSchema::StaticClass());
 		}
     }
+    
+    FUAFAnimNodeDataFactory::UnregisterAsset(StateTreeClassPath);
 }
 
 IMPLEMENT_MODULE(FAnimNextStateTreeEditorModule, UAFStateTreeEditor)
