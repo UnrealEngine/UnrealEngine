@@ -9,6 +9,8 @@ using EpicGames.Horde.Acls;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Serialization;
+using HordeServer.Acls;
+using HordeServer.Server;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -30,14 +32,22 @@ namespace HordeServer.Storage
 	{
 		readonly StorageService _storageService;
 		readonly IOptionsSnapshot<StorageConfig> _storageConfig;
+		readonly IOptions<StorageServerConfig> _staticStorageConfig;
+		readonly IAclService _aclService;
+		readonly GcMetricsCollection _gcMetrics;
+		readonly CollectionStatsService _collectionStats;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public StorageController(StorageService storageService, IOptionsSnapshot<StorageConfig> storageConfig)
+		public StorageController(StorageService storageService, IOptionsSnapshot<StorageConfig> storageConfig, IOptions<StorageServerConfig> staticStorageConfig, IAclService aclService, GcMetricsCollection gcMetrics, CollectionStatsService collectionStats)
 		{
 			_storageService = storageService;
 			_storageConfig = storageConfig;
+			_staticStorageConfig = staticStorageConfig;
+			_aclService = aclService;
+			_gcMetrics = gcMetrics;
+			_collectionStats = collectionStats;
 		}
 
 		bool Authorize(NamespaceId namespaceId, AclAction action)
@@ -666,6 +676,147 @@ namespace HordeServer.Storage
 		static string GetNodeLink(NamespaceId namespaceId, IBlobRef handle) => GetNodeLink(namespaceId, handle.GetLocator());
 
 		static string GetNodeLink(NamespaceId namespaceId, BlobLocator locator) => $"/api/v1/storage/{namespaceId}/nodes/{locator.BaseLocator}?{locator.Fragment}";
+
+		/// <summary>
+		/// Get consolidated storage dashboard data (admin-only)
+		/// </summary>
+		[HttpGet]
+		[Route("/api/v1/storage/dashboard")]
+		public async Task<ActionResult<GetStorageDashboardResponse>> GetDashboardAsync(
+			[FromQuery] DateTime? minTime,
+			[FromQuery] DateTime? maxTime,
+			[FromQuery] int trendCount = 500,
+			CancellationToken cancellationToken = default)
+		{
+			if (!_aclService.Authorize(AclScopeName.Root, AdminAclAction.AdminRead, User))
+			{
+				return Forbid(AdminAclAction.AdminRead);
+			}
+
+			trendCount = Math.Clamp(trendCount, 1, 2000);
+
+			DateTime effectiveMaxTime = maxTime ?? DateTime.UtcNow;
+			DateTime effectiveMinTime = minTime ?? effectiveMaxTime.AddHours(-24);
+
+			Task<(List<(NamespaceId Id, DateTime LastTime)> Namespaces, Dictionary<NamespaceId, long> QueueDepths)> gcStatusTask = _storageService.GetGcStatusAsync(cancellationToken);
+			Task<IReadOnlyList<GcMetricDocument>> gcMetricsTask = _gcMetrics.FindAsync(null, effectiveMinTime, effectiveMaxTime, trendCount, cancellationToken);
+			Task<IReadOnlyList<CollectionStatsDocument>> collStatsTask = _collectionStats.FindAsync(effectiveMinTime, effectiveMaxTime, trendCount, cancellationToken);
+
+			await Task.WhenAll(gcStatusTask, gcMetricsTask, collStatsTask);
+
+			StorageConfig config = _storageConfig.Value;
+			StorageServerConfig serverConfig = _staticStorageConfig.Value;
+
+			return new GetStorageDashboardResponse
+			{
+				Status = BuildStatusResponse(config, serverConfig, await gcStatusTask),
+				GcMetrics = BuildGcMetricsResponse(await gcMetricsTask),
+				CollectionStats = BuildCollectionStatsResponse(await collStatsTask)
+			};
+		}
+
+		StorageDashboardStatus BuildStatusResponse(StorageConfig config, StorageServerConfig serverConfig, (List<(NamespaceId Id, DateTime LastTime)> Namespaces, Dictionary<NamespaceId, long> QueueDepths) gcStatus)
+		{
+			Dictionary<NamespaceId, DateTime> lastGcTimes = gcStatus.Namespaces.ToDictionary(x => x.Id, x => x.LastTime);
+
+			StorageDashboardStatus status = new StorageDashboardStatus
+			{
+				EnableGc = config.EnableGc,
+				EnableGcVerification = config.EnableGcVerification,
+				GcWorkerCount = config.GcWorkerCount,
+				GcQueueLimit = config.GcQueueLimit,
+				EnableReliableGcEnqueue = config.EnableReliableGcEnqueue,
+				EnablePerNamespaceQueueIsolation = config.EnablePerNamespaceQueueIsolation,
+				GcBlobIngestionBatchSize = config.GcBlobIngestionBatchSize,
+				GcBatchSize = config.GcBatchSize,
+				BundleCacheDir = serverConfig.BundleCacheDir,
+				BundleCacheSize = serverConfig.BundleCacheSize
+			};
+
+			foreach (NamespaceConfig nsConfig in config.Namespaces)
+			{
+				long queueDepth = gcStatus.QueueDepths.GetValueOrDefault(nsConfig.Id);
+				status.Namespaces.Add(new StorageNamespaceStatus
+				{
+					Id = nsConfig.Id.ToString(),
+					Backend = nsConfig.Backend.ToString(),
+					Prefix = nsConfig.Prefix,
+					GcFrequencyHrs = nsConfig.GcFrequencyHrs,
+					GcDelayHrs = nsConfig.GcDelayHrs,
+					GcQueueDepth = queueDepth,
+					IsPaused = queueDepth >= config.GcQueueLimit,
+					LastGcTime = lastGcTimes.TryGetValue(nsConfig.Id, out DateTime lastTime) ? lastTime : null,
+					EnableAliases = nsConfig.EnableAliases
+				});
+			}
+
+			foreach (BackendConfig backendConfig in config.Backends)
+			{
+				status.Backends.Add(new StorageBackendInfo
+				{
+					Id = backendConfig.Id.ToString(),
+					Type = backendConfig.Type?.ToString() ?? "Unknown",
+					BucketName = backendConfig.AwsBucketName,
+					BucketPath = backendConfig.AwsBucketPath,
+					Region = backendConfig.AwsRegion,
+					ContainerName = backendConfig.AzureContainerName,
+					GcsBucketName = backendConfig.GcsBucketName,
+					GcsBucketPath = backendConfig.GcsBucketPath,
+					BaseDir = backendConfig.BaseDir,
+					SecondaryBackend = backendConfig.Secondary.IsEmpty ? null : backendConfig.Secondary.ToString()
+				});
+			}
+
+			return status;
+		}
+
+		static StorageDashboardGcMetrics BuildGcMetricsResponse(IReadOnlyList<GcMetricDocument> docs)
+		{
+			StorageDashboardGcMetrics response = new StorageDashboardGcMetrics();
+			foreach (GcMetricDocument doc in docs)
+			{
+				response.Entries.Add(new StorageGcMetricEntry
+				{
+					Time = doc.TimeUtc,
+					NamespaceId = doc.NamespaceId.ToString(),
+					BlobsDeleted = doc.BlobsDeleted,
+					BlobsChecked = doc.BlobsChecked,
+					BytesFreed = doc.BytesFreed,
+					BlobsIngested = doc.BlobsIngested,
+					QueueDepth = doc.QueueDepth,
+					SweepDurationMs = doc.SweepDurationMs,
+					WasPaused = doc.WasPaused,
+					EnqueueFailures = doc.EnqueueFailures,
+					ThrottleEvents = doc.ThrottleEvents,
+					RefsExpired = doc.RefsExpired
+				});
+			}
+			return response;
+		}
+
+		static StorageDashboardCollectionStats BuildCollectionStatsResponse(IReadOnlyList<CollectionStatsDocument> docs)
+		{
+			StorageDashboardCollectionStats response = new StorageDashboardCollectionStats();
+			foreach (CollectionStatsDocument doc in docs)
+			{
+				CollectionStatsSnapshotResponse snapshot = new CollectionStatsSnapshotResponse { Time = doc.TimeUtc };
+				foreach (CollectionStatEntry entry in doc.Collections)
+				{
+					snapshot.Collections.Add(new CollectionStatResponse
+					{
+						Name = entry.CollectionName,
+						DocumentCount = entry.DocumentCount,
+						DataSizeBytes = entry.DataSizeBytes,
+						IndexSizeBytes = entry.IndexSizeBytes,
+						StorageSizeBytes = entry.StorageSizeBytes,
+						AvgDocSizeBytes = entry.AvgDocSizeBytes,
+						FragmentationRatio = entry.FragmentationRatio
+					});
+				}
+				response.Entries.Add(snapshot);
+			}
+			return response;
+		}
 	}
 
 	/// <summary>
@@ -700,5 +851,230 @@ namespace HordeServer.Storage
 		/// </summary>
 		[FromForm(Name = "file")]
 		public IFormFile? File { get; set; }
+	}
+
+	/// <summary>
+	/// Consolidated storage dashboard response
+	/// </summary>
+	public class GetStorageDashboardResponse
+	{
+		/// <summary>Live status, config, namespaces, backends</summary>
+		public StorageDashboardStatus Status { get; set; } = new();
+
+		/// <summary>GC metric history</summary>
+		public StorageDashboardGcMetrics GcMetrics { get; set; } = new();
+
+		/// <summary>MongoDB collection stats history</summary>
+		public StorageDashboardCollectionStats CollectionStats { get; set; } = new();
+	}
+
+	/// <summary>
+	/// Live GC configuration and namespace status
+	/// </summary>
+	public class StorageDashboardStatus
+	{
+		/// <summary>Master GC switch</summary>
+		public bool EnableGc { get; set; }
+
+		/// <summary>Verification mode (log-only, no deletes)</summary>
+		public bool EnableGcVerification { get; set; }
+
+		/// <summary>Concurrent reachability check workers</summary>
+		public int GcWorkerCount { get; set; }
+
+		/// <summary>Max Redis queue entries before pausing ingestion</summary>
+		public long GcQueueLimit { get; set; }
+
+		/// <summary>Awaited Redis enqueue vs fire-and-forget</summary>
+		public bool EnableReliableGcEnqueue { get; set; }
+
+		/// <summary>Per-namespace queue limits vs global</summary>
+		public bool EnablePerNamespaceQueueIsolation { get; set; }
+
+		/// <summary>Blobs scanned per ingestion tick</summary>
+		public int GcBlobIngestionBatchSize { get; set; }
+
+		/// <summary>Blob IDs per $in reachability query</summary>
+		public int GcBatchSize { get; set; }
+
+		/// <summary>Local bundle cache directory</summary>
+		public string? BundleCacheDir { get; set; }
+
+		/// <summary>Max bundle cache size</summary>
+		public string BundleCacheSize { get; set; } = string.Empty;
+
+		/// <summary>Per-namespace status</summary>
+		public List<StorageNamespaceStatus> Namespaces { get; set; } = new();
+
+		/// <summary>Backend configurations</summary>
+		public List<StorageBackendInfo> Backends { get; set; } = new();
+	}
+
+	/// <summary>
+	/// Per-namespace status information
+	/// </summary>
+	public class StorageNamespaceStatus
+	{
+		/// <summary>Namespace ID</summary>
+		public string Id { get; set; } = string.Empty;
+
+		/// <summary>Backend ID</summary>
+		public string Backend { get; set; } = string.Empty;
+
+		/// <summary>Storage key prefix</summary>
+		public string Prefix { get; set; } = string.Empty;
+
+		/// <summary>Hours between GC sweeps</summary>
+		public double GcFrequencyHrs { get; set; }
+
+		/// <summary>Grace period before deleting orphaned blobs (hours)</summary>
+		public double GcDelayHrs { get; set; }
+
+		/// <summary>Current Redis GC queue depth</summary>
+		public long GcQueueDepth { get; set; }
+
+		/// <summary>Whether ingestion is paused (queue at limit)</summary>
+		public bool IsPaused { get; set; }
+
+		/// <summary>Time of last GC sweep</summary>
+		public DateTime? LastGcTime { get; set; }
+
+		/// <summary>Whether alias queries are enabled</summary>
+		public bool EnableAliases { get; set; }
+	}
+
+	/// <summary>
+	/// Storage backend configuration info
+	/// </summary>
+	public class StorageBackendInfo
+	{
+		/// <summary>Backend ID</summary>
+		public string Id { get; set; } = string.Empty;
+
+		/// <summary>Backend type (Aws, Azure, Gcs, FileSystem, Memory)</summary>
+		public string Type { get; set; } = string.Empty;
+
+		/// <summary>S3 bucket name</summary>
+		public string? BucketName { get; set; }
+
+		/// <summary>S3 bucket path</summary>
+		public string? BucketPath { get; set; }
+
+		/// <summary>AWS region</summary>
+		public string? Region { get; set; }
+
+		/// <summary>Azure container name</summary>
+		public string? ContainerName { get; set; }
+
+		/// <summary>GCS bucket name</summary>
+		public string? GcsBucketName { get; set; }
+
+		/// <summary>GCS bucket path</summary>
+		public string? GcsBucketPath { get; set; }
+
+		/// <summary>Filesystem base directory</summary>
+		public string? BaseDir { get; set; }
+
+		/// <summary>Secondary backend for migration</summary>
+		public string? SecondaryBackend { get; set; }
+	}
+
+	/// <summary>
+	/// GC metric entries container
+	/// </summary>
+	public class StorageDashboardGcMetrics
+	{
+		/// <summary>Metric entries</summary>
+		public List<StorageGcMetricEntry> Entries { get; set; } = new();
+	}
+
+	/// <summary>
+	/// Single GC metric entry (per-tick snapshot)
+	/// </summary>
+	public class StorageGcMetricEntry
+	{
+		/// <summary>Timestamp</summary>
+		public DateTime Time { get; set; }
+
+		/// <summary>Namespace ID</summary>
+		public string NamespaceId { get; set; } = string.Empty;
+
+		/// <summary>Blobs deleted in this tick</summary>
+		public long BlobsDeleted { get; set; }
+
+		/// <summary>Blobs checked for reachability</summary>
+		public long BlobsChecked { get; set; }
+
+		/// <summary>Bytes freed by deletion</summary>
+		public long BytesFreed { get; set; }
+
+		/// <summary>Blobs ingested into GC queue</summary>
+		public long BlobsIngested { get; set; }
+
+		/// <summary>Queue depth at recording time</summary>
+		public long QueueDepth { get; set; }
+
+		/// <summary>Sweep duration in milliseconds</summary>
+		public double SweepDurationMs { get; set; }
+
+		/// <summary>Whether namespace was paused</summary>
+		public bool WasPaused { get; set; }
+
+		/// <summary>Redis enqueue failures</summary>
+		public long EnqueueFailures { get; set; }
+
+		/// <summary>Queue backpressure events</summary>
+		public long ThrottleEvents { get; set; }
+
+		/// <summary>Refs expired and blobs queued for GC</summary>
+		public long RefsExpired { get; set; }
+	}
+
+	/// <summary>
+	/// Collection stats entries container
+	/// </summary>
+	public class StorageDashboardCollectionStats
+	{
+		/// <summary>Snapshot entries</summary>
+		public List<CollectionStatsSnapshotResponse> Entries { get; set; } = new();
+	}
+
+	/// <summary>
+	/// A single collection stats snapshot in time
+	/// </summary>
+	public class CollectionStatsSnapshotResponse
+	{
+		/// <summary>Snapshot timestamp</summary>
+		public DateTime Time { get; set; }
+
+		/// <summary>Per-collection stats</summary>
+		public List<CollectionStatResponse> Collections { get; set; } = new();
+	}
+
+	/// <summary>
+	/// Stats for a single MongoDB collection
+	/// </summary>
+	public class CollectionStatResponse
+	{
+		/// <summary>Collection name</summary>
+		public string Name { get; set; } = string.Empty;
+
+		/// <summary>Number of documents</summary>
+		public long DocumentCount { get; set; }
+
+		/// <summary>Data size in bytes</summary>
+		public long DataSizeBytes { get; set; }
+
+		/// <summary>Index size in bytes</summary>
+		public long IndexSizeBytes { get; set; }
+
+		/// <summary>Storage size in bytes</summary>
+		public long StorageSizeBytes { get; set; }
+
+		/// <summary>Average document size in bytes</summary>
+		public long AvgDocSizeBytes { get; set; }
+
+		/// <summary>Fragmentation ratio (storageSize / dataSize)</summary>
+		public double FragmentationRatio { get; set; }
 	}
 }

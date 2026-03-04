@@ -50,10 +50,14 @@ namespace HordeServer.Storage
 
 			services.AddSingleton<BundleCache>();
 			services.AddSingleton<StorageBackendCache>(CreateStorageBackendCache);
+			services.AddSingleton<GcMetricsCollection>();
+			services.AddSingleton<CollectionStatsService>();
 
 			if (_serverInfo.IsRunModeActive(RunMode.Worker) && !_serverInfo.ReadOnlyMode)
 			{
 				services.AddHostedService(provider => provider.GetRequiredService<StorageService>());
+				services.AddHostedService(provider => provider.GetRequiredService<GcMetricsCollection>());
+				services.AddHostedService(provider => provider.GetRequiredService<CollectionStatsService>());
 			}
 		}
 

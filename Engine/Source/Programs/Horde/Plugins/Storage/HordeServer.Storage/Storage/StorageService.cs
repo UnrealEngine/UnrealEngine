@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
@@ -36,43 +37,6 @@ namespace HordeServer.Storage
 	/// </summary>
 	public interface IStorageService : IStorageClient
 	{
-	}
-
-	/// <summary>
-	/// Stats across the storage system
-	/// </summary>
-	public interface IStorageStats
-	{
-		/// <summary>
-		/// Time that the stats apply to
-		/// </summary>
-		public DateTime Time { get; }
-
-		/// <summary>
-		/// Amount of time that it took to gather these stats
-		/// </summary>
-		public long ScanTimeSecs { get; }
-
-		/// <summary>
-		/// Per-namespace stats
-		/// </summary>
-		public IReadOnlyDictionary<NamespaceId, IStorageStatsForNamespace> Namespaces { get; }
-	}
-
-	/// <summary>
-	/// Stats for a particular namespace
-	/// </summary>
-	public interface IStorageStatsForNamespace
-	{
-		/// <summary>
-		/// Number of blobs
-		/// </summary>
-		long Count { get; }
-
-		/// <summary>
-		/// Total size of the namespace
-		/// </summary>
-		long Size { get; }
 	}
 
 	/// <summary>
@@ -444,44 +408,6 @@ namespace HordeServer.Storage
 			}
 		}
 
-		class Stats : IStorageStats
-		{
-			[BsonElement("tm")]
-			public DateTime Time { get; set; }
-
-			[BsonElement("st")]
-			public long ScanTimeSecs { get; set; }
-
-			[BsonElement("ns")]
-			public Dictionary<NamespaceId, StatsForNamespace> Namespaces { get; set; } = new Dictionary<NamespaceId, StatsForNamespace>();
-
-			IReadOnlyDictionary<NamespaceId, IStorageStatsForNamespace>? _cachedNamespaces;
-			IReadOnlyDictionary<NamespaceId, IStorageStatsForNamespace> IStorageStats.Namespaces
-				=> _cachedNamespaces ??= Namespaces.ToDictionary(x => x.Key, x => (IStorageStatsForNamespace)x.Value);
-		}
-
-		class StatsForNamespace : IStorageStatsForNamespace
-		{
-			[BsonElement("ct")]
-			public long Count { get; set; }
-
-			[BsonElement("sz")]
-			public long Size { get; set; }
-		}
-
-		[SingletonDocument("stats-state")]
-		class StatsState : SingletonBase
-		{
-			[BsonElement("st")]
-			public DateTime? StartTime { get; set; }
-
-			[BsonElement("blob")]
-			public ObjectId LastBlobId { get; set; }
-
-			[BsonElement("ns")]
-			public Dictionary<NamespaceId, StatsForNamespace> Namespaces { get; set; } = new Dictionary<NamespaceId, StatsForNamespace>();
-		}
-
 		[SingletonDocument("gc-state")]
 		class GcState : SingletonBase
 		{
@@ -542,15 +468,51 @@ namespace HordeServer.Storage
 		readonly Counter<long> _gcTickThrottleEventsCounter;
 		readonly Histogram<double> _gcReachabilityCheckDuration;
 
+		readonly ConcurrentDictionary<NamespaceId, GcCounters> _gcCounters = new();
+
+		internal class GcCounters
+		{
+			long _blobsDeleted;
+			long _blobsChecked;
+			long _bytesFreed;
+			long _sweepDurationUs;
+			long _blobsIngested;
+			long _enqueueFailures;
+			long _refsExpired;
+
+			public void AddSweep(long deleted, long checked_, long bytesFreed, double sweepMs)
+			{
+				Interlocked.Add(ref _blobsDeleted, deleted);
+				Interlocked.Add(ref _blobsChecked, checked_);
+				Interlocked.Add(ref _bytesFreed, bytesFreed);
+				Interlocked.Add(ref _sweepDurationUs, (long)(sweepMs * 1000.0));
+			}
+
+			public void AddIngested(long count) => Interlocked.Add(ref _blobsIngested, count);
+			public void AddEnqueueFailures(long count) => Interlocked.Add(ref _enqueueFailures, count);
+			public void AddRefsExpired(long count) => Interlocked.Add(ref _refsExpired, count);
+
+			public (long BlobsDeleted, long BlobsChecked, long BytesFreed, double SweepDurationMs, long BlobsIngested, long EnqueueFailures, long RefsExpired) ReadAndReset()
+			{
+				return (
+					Interlocked.Exchange(ref _blobsDeleted, 0),
+					Interlocked.Exchange(ref _blobsChecked, 0),
+					Interlocked.Exchange(ref _bytesFreed, 0),
+					Interlocked.Exchange(ref _sweepDurationUs, 0) / 1000.0,
+					Interlocked.Exchange(ref _blobsIngested, 0),
+					Interlocked.Exchange(ref _enqueueFailures, 0),
+					Interlocked.Exchange(ref _refsExpired, 0)
+				);
+			}
+		}
+
+		GcCounters GetOrAddCounters(NamespaceId ns) => _gcCounters.GetOrAdd(ns, _ => new GcCounters());
+
 		readonly IMongoCollection<BlobInfo> _blobCollection;
 		readonly IMongoCollection<RefInfo> _refCollection;
-		readonly IMongoCollection<Stats> _statsCollection;
 
 		readonly ITicker _blobTicker;
 		readonly ITicker _refTicker;
-
-		readonly SingletonDocument<StatsState> _statsState;
-		readonly ITicker _statsTicker;
 
 		readonly SingletonDocument<GcState> _gcState;
 		readonly ITicker _gcTicker;
@@ -615,15 +577,8 @@ namespace HordeServer.Storage
 			refIndexes.Add(keys => keys.Descending(x => x.ExpiresAtUtc), sparse: true);
 			_refCollection = mongoService.GetCollection<RefInfo>("Storage.Refs", refIndexes);
 
-			List<MongoIndex<Stats>> statsIndexes = new List<MongoIndex<Stats>>();
-			statsIndexes.Add(keys => keys.Ascending(x => x.Time));
-			_statsCollection = mongoService.GetCollection<Stats>("Storage.Stats");
-
 			_blobTicker = clock.AddSharedTicker("Storage:Blobs", TimeSpan.FromMinutes(5.0), TickBlobsAsync, _logger);
 			_refTicker = clock.AddSharedTicker("Storage:Refs", TimeSpan.FromMinutes(5.0), TickRefsAsync, _logger);
-
-			_statsState = new SingletonDocument<StatsState>(mongoService);
-			_statsTicker = clock.AddSharedTicker("Storage:Stats", TimeSpan.FromMinutes(10.0), TickStatsAsync, _logger);
 
 			_gcState = new SingletonDocument<GcState>(mongoService);
 			_gcTicker = clock.AddTicker("Storage:GC", TimeSpan.FromMinutes(5.0), TickGcAsync, logger);
@@ -644,7 +599,6 @@ namespace HordeServer.Storage
 		{
 			await _blobTicker.DisposeAsync();
 			await _refTicker.DisposeAsync();
-			await _statsTicker.DisposeAsync();
 			await _gcTicker.DisposeAsync();
 			await _lengthScanTicker.DisposeAsync();
 		}
@@ -677,7 +631,6 @@ namespace HordeServer.Storage
 		{
 			await _blobTicker.StartAsync();
 			await _refTicker.StartAsync();
-			await _statsTicker.StartAsync();
 			await _gcTicker.StartAsync();
 			await _lengthScanTicker.StartAsync();
 		}
@@ -686,7 +639,6 @@ namespace HordeServer.Storage
 		public async Task StopAsync(CancellationToken cancellationToken)
 		{
 			await _lengthScanTicker.StopAsync();
-			await _statsTicker.StopAsync();
 			await _gcTicker.StopAsync();
 			await _refTicker.StopAsync();
 			await _blobTicker.StopAsync();
@@ -976,6 +928,8 @@ namespace HordeServer.Storage
 			await DrainDeferredSetsAsync(gcState, storageConfig, cancellationToken);
 
 			long ingestedCount = 0;
+			Dictionary<NamespaceId, long> namespaceCounts = new Dictionary<NamespaceId, long>();
+			Dictionary<NamespaceId, long> namespaceEnqueueFailures = new Dictionary<NamespaceId, long>();
 
 			// Compute missing import info, by searching for blobs with an ObjectId timestamp after the last import compute cycle
 			ObjectId latestInfoId = ObjectId.GenerateNewId(ingestTimeUtc);
@@ -1052,6 +1006,7 @@ namespace HordeServer.Storage
 						{
 							_ = _redisService.GetDatabase().SortedSetAddAsync(GetGcCheckSet(blobInfo.NamespaceId), blobInfo.Id, score, flags: CommandFlags.FireAndForget);
 						}
+						namespaceCounts[blobInfo.NamespaceId] = namespaceCounts.GetValueOrDefault(blobInfo.NamespaceId) + 1;
 					}
 				}
 
@@ -1067,6 +1022,7 @@ namespace HordeServer.Storage
 						catch (Exception ex)
 						{
 							_gcEnqueueFailuresCounter.Add(1, new KeyValuePair<string, object?>("namespace", nsId.ToString()));
+							namespaceEnqueueFailures[nsId] = namespaceEnqueueFailures.GetValueOrDefault(nsId) + 1;
 							_logger.LogError(ex, "Failed to enqueue {Count} blobs for GC in namespace {NamespaceId}", entries.Count, nsId);
 							throw;
 						}
@@ -1080,6 +1036,13 @@ namespace HordeServer.Storage
 
 			_gcBlobsIngestedCounter.Add(ingestedCount);
 			_logger.LogInformation("Added {NumBlobs} blobs for GC (upper time: {Time})", ingestedCount, gcState.LastImportBlobInfoId.CreationTime);
+
+			foreach ((NamespaceId nsId, long count) in namespaceCounts)
+			{
+				GcCounters counters = GetOrAddCounters(nsId);
+				counters.AddIngested(count);
+				counters.AddEnqueueFailures(namespaceEnqueueFailures.GetValueOrDefault(nsId));
+			}
 		}
 
 		async Task DrainDeferredSetsAsync(GcState gcState, StorageConfig storageConfig, CancellationToken cancellationToken)
@@ -1318,6 +1281,7 @@ namespace HordeServer.Storage
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(StorageService)}.{nameof(TickRefsAsync)}");
 
 			GcState gcState = await _gcState.GetAsync(cancellationToken);
+			Dictionary<NamespaceId, long> namespaceRefCounts = new Dictionary<NamespaceId, long>();
 
 			FilterDefinition<RefInfo> queryFilter = Builders<RefInfo>.Filter.Exists(x => x.ExpiresAtUtc) & Builders<RefInfo>.Filter.Lt(x => x.ExpiresAtUtc, utcNow);
 			using (IAsyncCursor<RefInfo> cursor = await _refCollection.Find(queryFilter).ToCursorAsync(cancellationToken))
@@ -1334,6 +1298,7 @@ namespace HordeServer.Storage
 						requests.Add(new DeleteOneModel<RefInfo>(filter));
 						AddGcCheckRecord(refInfo.NamespaceId, refInfo.TargetBlobId, gcState.LastImportBlobInfoId);
 						AddRefToCache(refInfo.NamespaceId, refInfo.Name, default);
+						namespaceRefCounts[refInfo.NamespaceId] = namespaceRefCounts.GetValueOrDefault(refInfo.NamespaceId) + 1;
 					}
 
 					if (requests.Count > 0)
@@ -1341,6 +1306,11 @@ namespace HordeServer.Storage
 						await _refCollection.BulkWriteAsync(requests, cancellationToken: cancellationToken);
 					}
 				}
+			}
+
+			foreach ((NamespaceId nsId, long count) in namespaceRefCounts)
+			{
+				GetOrAddCounters(nsId).AddRefsExpired(count);
 			}
 		}
 
@@ -1441,106 +1411,6 @@ namespace HordeServer.Storage
 
 			_logger.LogDebug("Added ref {NamespaceId}:{Name} to {Target}", namespaceId, name, value);
 			AddRefToCache(namespaceId, name, newRefInfo);
-		}
-
-		#endregion
-
-		#region Stats
-
-		/// <summary>
-		/// Find stats for a range of time
-		/// </summary>
-		/// <param name="startTime">Start time for the search</param>
-		/// <param name="finishTime">Finish time for the search</param>
-		/// <param name="count">Number of elements to return</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns>Stats objects</returns>
-		public async Task<IReadOnlyList<IStorageStats>> FindStatsAsync(DateTime? startTime = null, DateTime? finishTime = null, int count = 10, CancellationToken cancellationToken = default)
-		{
-			List<FilterDefinition<Stats>> filters = new List<FilterDefinition<Stats>>();
-			if (startTime != null)
-			{
-				filters.Add(Builders<Stats>.Filter.Gte(x => x.Time, startTime.Value));
-			}
-			if (finishTime != null)
-			{
-				filters.Add(Builders<Stats>.Filter.Lte(x => x.Time, finishTime.Value));
-			}
-
-			FilterDefinition<Stats> filter = (filters.Count == 0)? FilterDefinition<Stats>.Empty : Builders<Stats>.Filter.And(filters);
-			return await _statsCollection.Find(filter).SortByDescending(x => x.Time).Limit(count).ToListAsync(cancellationToken);
-		}
-
-		internal async ValueTask TickStatsAsync(CancellationToken cancellationToken)
-		{
-			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(StorageService)}.{nameof(TickStatsAsync)}");
-
-			StatsState? statsState = null;
-			for (; ; )
-			{
-				// Make sure we have a current state
-				statsState ??= await _statsState.GetAsync(cancellationToken);
-
-				// Reset the start time
-				if (statsState.StartTime == null)
-				{
-					statsState.StartTime = _clock.UtcNow;
-					statsState.LastBlobId = ObjectId.Empty;
-				}
-
-				// If we're not meant to start yet, skip this iteration
-				if (_clock.UtcNow < statsState.StartTime)
-				{
-					_logger.LogDebug("Next stats update will begin at {StartTime}", statsState.StartTime);
-					break;
-				}
-
-				// Fetch up to the blob referenced by the start time
-				ObjectId latestInfoId = ObjectId.GenerateNewId(statsState.StartTime.Value);
-
-				// Fetch the next batch of blobs
-				List<BlobInfo> current = await _blobCollection.Find(x => x.Id > statsState.LastBlobId && x.Id < latestInfoId).SortBy(x => x.Id).Limit(500).ToListAsync(cancellationToken);
-				if (current.Count == 0)
-				{
-					_logger.LogInformation("Publishing storage stats for {Time}", statsState.StartTime.Value);
-
-					// Publish the current stats
-					Stats stats = new Stats();
-					stats.Time = statsState.StartTime.Value;
-					stats.ScanTimeSecs = (long)(_clock.UtcNow - stats.Time).TotalSeconds;
-					stats.Namespaces = statsState.Namespaces;
-					await _statsCollection.InsertOneAsync(stats, null, cancellationToken);
-
-					// Reset the current stats
-					DateTime nextStartTime = new DateTime(DateOnly.FromDateTime(statsState.StartTime.Value).AddDays(1), new TimeOnly());
-					statsState = new StatsState { StartTime = nextStartTime, Revision = statsState.Revision };
-					await _statsState.TryUpdateAsync(statsState, cancellationToken);
-					break;
-				}
-				statsState.LastBlobId = current[^1].Id;
-
-				// Add a check record for each new blob
-				_logger.LogDebug("Adding {NumBlobs} blobs for stats ({FirstId} to {LastId})", current.Count, current[0].Id, current[^1].Id);
-				foreach (BlobInfo blobInfo in current)
-				{
-					StatsForNamespace? namespaceStats;
-					if (!statsState.Namespaces.TryGetValue(blobInfo.NamespaceId, out namespaceStats))
-					{
-						namespaceStats = new StatsForNamespace();
-						statsState.Namespaces.Add(blobInfo.NamespaceId, namespaceStats);
-					}
-
-					namespaceStats.Count++;
-					namespaceStats.Size += blobInfo.Length;
-				}
-
-				// Update the last imported blob id
-				if (!await _statsState.TryUpdateAsync(statsState, cancellationToken))
-				{
-					_logger.LogInformation("Unable to update stats; resetting scan.");
-					statsState = null;
-				}
-			}
 		}
 
 		#endregion
@@ -1646,9 +1516,14 @@ namespace HordeServer.Storage
 		{
 			long _score;
 			int _numItemsRemoved;
+			long _bytesFreed;
+			int _numItemsChecked;
 
 			public int NumRemovedItems
 				=> _numItemsRemoved;
+
+			public long BytesFreed => Interlocked.Read(ref _bytesFreed);
+			public int NumItemsChecked => _numItemsChecked;
 
 			public GcSweepState(double score)
 				=> _score = BitConverter.DoubleToInt64Bits(score);
@@ -1656,8 +1531,14 @@ namespace HordeServer.Storage
 			public double GetNextScore()
 				=> BitConverter.Int64BitsToDouble(Interlocked.Increment(ref _score));
 
-			public void OnRemovedItem()
-				=> Interlocked.Increment(ref _numItemsRemoved);
+			public void OnRemovedItem(long length)
+			{
+				Interlocked.Increment(ref _numItemsRemoved);
+				Interlocked.Add(ref _bytesFreed, length);
+			}
+
+			public void OnCheckedItem()
+				=> Interlocked.Increment(ref _numItemsChecked);
 		}
 
 		async Task TickGcForNamespaceAsync(NamespaceInfo namespaceInfo, ObjectId lastImportBlobInfoId, DateTime utcNow, CancellationToken cancellationToken)
@@ -1711,6 +1592,8 @@ namespace HordeServer.Storage
 				// Update the GC timestamp
 				await _gcState.UpdateAsync(state => state.FindOrAddNamespace(namespaceInfo.Id).LastTime = utcNow, cancellationToken);
 				_logger.LogInformation("Finished garbage collection for namespace {NamespaceId} in {TimeSecs}s ({NumItems} removed)", namespaceInfo.Id, timer.Elapsed.TotalSeconds, sweepState.NumRemovedItems);
+
+				GetOrAddCounters(namespaceInfo.Id).AddSweep(sweepState.NumRemovedItems, sweepState.NumItemsChecked, sweepState.BytesFreed, timer.Elapsed.TotalMilliseconds);
 			}
 		}
 
@@ -1803,9 +1686,11 @@ namespace HordeServer.Storage
 					}
 
 					_gcBlobsDeletedCounter.Add(1, new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString()));
-					state.OnRemovedItem();
+					state.OnRemovedItem(info.Length);
 				}
 			}
+
+			state.OnCheckedItem();
 
 			double elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
 			_gcReachabilityCheckDuration.Record(elapsedMs, new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString()));
@@ -1851,6 +1736,47 @@ namespace HordeServer.Storage
 				double score = GetGcTimestamp();
 				_ = _redisService.GetDatabase().SortedSetAddAsync(GetGcCheckSet(namespaceId), id, score, flags: CommandFlags.FireAndForget);
 			}
+		}
+
+		/// <summary>
+		/// Reads and resets accumulated GC counters for all namespaces
+		/// </summary>
+		public Dictionary<NamespaceId, (long BlobsDeleted, long BlobsChecked, long BytesFreed, double SweepDurationMs, long BlobsIngested, long EnqueueFailures, long RefsExpired)> ReadAndResetGcCounters()
+		{
+			Dictionary<NamespaceId, (long, long, long, double, long, long, long)> result = new();
+			foreach ((NamespaceId ns, GcCounters counters) in _gcCounters)
+			{
+				(long BlobsDeleted, long BlobsChecked, long BytesFreed, double SweepDurationMs, long BlobsIngested, long EnqueueFailures, long RefsExpired) snapshot = counters.ReadAndReset();
+				if (snapshot.BlobsDeleted > 0 || snapshot.BlobsChecked > 0 || snapshot.BlobsIngested > 0 || snapshot.EnqueueFailures > 0 || snapshot.RefsExpired > 0)
+				{
+					result[ns] = snapshot;
+				}
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// Gets per-namespace GC status (last GC time, queue depth) for dashboard
+		/// </summary>
+		public async Task<(List<(NamespaceId Id, DateTime LastTime)> Namespaces, Dictionary<NamespaceId, long> QueueDepths)> GetGcStatusAsync(CancellationToken cancellationToken)
+		{
+			GcState gcState = await _gcState.GetAsync(cancellationToken);
+			StorageConfig storageConfig = _storageConfig.CurrentValue;
+
+			List<(NamespaceId Id, DateTime LastTime)> namespaces = new List<(NamespaceId, DateTime)>();
+			foreach (GcNamespaceState nsState in gcState.Namespaces)
+			{
+				namespaces.Add((nsState.Id, nsState.LastTime));
+			}
+
+			Dictionary<NamespaceId, long> queueDepths = new Dictionary<NamespaceId, long>();
+			foreach (NamespaceConfig nsConfig in storageConfig.Namespaces)
+			{
+				long depth = await _redisService.GetDatabase().SortedSetLengthAsync(GetGcCheckSet(nsConfig.Id)).WaitAsync(cancellationToken);
+				queueDepths[nsConfig.Id] = depth;
+			}
+
+			return (namespaces, queueDepths);
 		}
 
 		#endregion
