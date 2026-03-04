@@ -48,8 +48,11 @@ void UUAFRigVMAsset::Serialize(FArchive& Ar)
 	if (Ar.IsLoading())
 	{
 #if WITH_EDITORONLY_DATA
-		// External editor-side APIs assume that the editordata is also loaded with the asset
-		EditorData->ConditionalPreload();
+		if (EditorData)
+		{
+			// External editor-side APIs assume that the editordata is also loaded with the asset
+			EditorData->ConditionalPreload();
+		}
 #endif
 
 		ExtendedExecuteContext.InvalidateCachedMemory();
