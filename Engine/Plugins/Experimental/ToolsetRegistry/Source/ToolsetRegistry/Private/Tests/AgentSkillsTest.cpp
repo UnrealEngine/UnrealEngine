@@ -28,8 +28,9 @@
 BEGIN_DEFINE_SPEC(FAgentSkillSpec, "AI.ToolsetRegistry.AgentSkillSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	FString MountPoint;
-	FString PackagePath;
-	UBlueprint* SkillBlueprint;
+	FString SkillPath;
+	FString DefaultDescription = FString(TEXT("Testy test"));
+	FString DefaultInstructions = FString(TEXT("Do important testy things."));
 	UAgentSkill* AgentSkill;
 	UAgentSkill* PromptSkill;
 END_DEFINE_SPEC(FAgentSkillSpec)
@@ -41,23 +42,20 @@ void FAgentSkillSpec::Define()
 		MountPoint = "/Automation/";
 		FPackageName::RegisterMountPoint(*MountPoint, FPaths::AutomationTransientDir());
 
-		PackagePath = MountPoint + TEXT("TestSkill");
-		UPackage* Package = CreatePackage(*PackagePath);
-		SkillBlueprint = FKismetEditorUtilities::CreateBlueprint(
-			UAgentSkill::StaticClass(), Package, TEXT("TestSkill"), EBlueprintType::BPTYPE_Normal);
+		FAgentSkillDetails Details;
+		Details.Instructions = DefaultInstructions;
+		Details.Toolsets.Add(
+			UE::ToolsetRegistry::FBlueprintLibraryToolset::GetToolsetClassName(
+				UAgentSkillToolset::StaticClass()));
+		SkillPath = UAgentSkillToolset::CreateSkill(
+			MountPoint, FString(TEXT("Test")), DefaultDescription, Details);
 
-		AgentSkill = Cast<UAgentSkill>(SkillBlueprint->GeneratedClass->GetDefaultObject());
-		AgentSkill->Description = "Testy test";
-		AgentSkill->Toolsets.Add(UAgentSkillToolset::StaticClass());
-		AgentSkill->Instructions = "Do important testy things.";
-		Package->MarkPackageDirty();
+		UClass* AgentSkillClass = LoadObject<UClass>(nullptr, SkillPath);
+		AgentSkill = Cast<UAgentSkill>(AgentSkillClass->GetDefaultObject());
 
-		TArray<UPackage*> PackagesToSave;
-		PackagesToSave.Add(Package);
-		FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, false, false);
-
-		PromptSkill = Cast<UAgentSkill>(UAgentSkillCustomPrompt::StaticClass()->GetDefaultObject());
-		PromptSkill->Description = FString("CustomPrompt:");
+		PromptSkill = Cast<UAgentSkill>(
+			UAgentSkillCustomPrompt::StaticClass()->GetDefaultObject());
+		PromptSkill->Description = FString(TEXT("CustomPrompt:"));
 	});
 
 	AfterEach([this]()
@@ -65,12 +63,86 @@ void FAgentSkillSpec::Define()
 		PromptSkill->Description.Empty();
 		PromptSkill = nullptr;
 		AgentSkill = nullptr;
+		SkillPath.Empty();
 		GEngine->ForceGarbageCollection(true);
-		UEditorAssetLibrary::DeleteLoadedAssets({ SkillBlueprint });
-		SkillBlueprint = nullptr;
-		PackagePath.Empty();
+		UEditorAssetLibrary::DeleteAsset(FString::Printf(TEXT("%sTest"), *MountPoint));
 		FPackageName::UnRegisterMountPoint(*MountPoint, FPaths::AutomationTransientDir());
 		MountPoint.Empty();
+	});
+
+	It("Can create skills", [this]()
+	{
+		TestEqual(
+			"Created", AgentSkill->Description, DefaultDescription);
+		TestEqual(
+			"Created", AgentSkill->Instructions, DefaultInstructions);
+		TestEqual(
+			"Created", AgentSkill->Toolsets,
+			TArray<TSoftClassPtr<UToolsetDefinition>>({ UAgentSkillToolset::StaticClass() }));
+	});
+
+	It("Won't create when given bad folder paths", [this]()
+	{
+		FAgentSkillDetails Details;
+		TestEqual("BadPath", UAgentSkillToolset::CreateSkill(
+			FString(), FString(), FString(), Details), FString());
+	});
+
+	It("Won't create when given bad asset paths", [this]()
+	{
+		FAgentSkillDetails Details;
+		TestEqual("BadPath", UAgentSkillToolset::CreateSkill(
+			MountPoint, FString(), FString(), Details), FString());
+	});
+
+	It("Won't create when given non-existant folders", [this]()
+	{
+		FAgentSkillDetails Details;
+		TestEqual("BadPath", UAgentSkillToolset::CreateSkill(
+			FString(TEXT("/Bad/Path")), FString(TEXT("Bad")), FString(), Details), FString());
+	});
+
+	It("Can update skills", [this]()
+	{
+		FAgentSkillDetails Details;
+		Details.Instructions = FString(TEXT("Foo bar"));
+		UAgentSkillToolset::UpdateSkill(SkillPath, FString(TEXT("Bish bosh")), Details);
+		TestEqual(
+			"Created", AgentSkill->Description, FString(TEXT("Bish bosh")));
+		TestEqual(
+			"Created", AgentSkill->Instructions, FString(TEXT("Foo bar")));
+		TestEqual(
+			"Created", AgentSkill->Toolsets,
+			TArray<TSoftClassPtr<UToolsetDefinition>>({}));
+	});
+
+	It("Won't update when class does not exist", [this]()
+	{
+		FAgentSkillDetails Details;
+		TestFalse("BadPath", UAgentSkillToolset::UpdateSkill(
+			FString(TEXT("Does/Not/Exist_C")), FString(), Details));
+	});
+
+	It("Won't update when class is not a skill", [this]()
+	{
+		FAgentSkillDetails Details;
+		TestFalse("BadPath", UAgentSkillToolset::UpdateSkill(
+			FString(TEXT("/Script/Engine.StaticMeshActor")), FString(), Details));
+	});
+
+	It("Won't update when given bad tools", [this]()
+	{
+		FAgentSkillDetails Details;
+		Details.Toolsets.Add(FString(TEXT("Does/Not/Exist_C")));
+		TestFalse("BadPath", UAgentSkillToolset::UpdateSkill(
+			SkillPath, FString(), Details));
+		TestEqual(
+			"Created", AgentSkill->Description, DefaultDescription);
+		TestEqual(
+			"Created", AgentSkill->Instructions, DefaultInstructions);
+		TestEqual(
+			"Created", AgentSkill->Toolsets,
+			TArray<TSoftClassPtr<UToolsetDefinition>>({ UAgentSkillToolset::StaticClass() }));
 	});
 
 	It("List skill summaries", [this]()

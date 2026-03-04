@@ -48,7 +48,7 @@ namespace UE::ToolsetRegistry
 
 			~FToolCallScriptExceptionHandler() = default;
 
-			// Track script exceptions raised by UKismetSystemLibrary::RaiseScriptException or
+			// Track script exceptions raised by UKismetSystemLibrary::RaiseScriptError or
 			// FBlueprintCoreDelegates::ThrowScriptException via FBlueprintCoreDelegates::OnScriptException
 			// and copy into local storage.
 			void OnScriptException(

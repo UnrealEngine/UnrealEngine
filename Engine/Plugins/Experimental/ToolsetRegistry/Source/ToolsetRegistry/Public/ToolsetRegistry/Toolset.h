@@ -34,6 +34,9 @@ namespace UE::ToolsetRegistry
 
 		/// Returns the version of the toolset
 		virtual FString GetToolsetVersion() const = 0;
+
+		/// Returns the UClass that implements this toolset, if any.
+		virtual UClass* GetToolsetClass() const { return nullptr; }
 	};
 
 }

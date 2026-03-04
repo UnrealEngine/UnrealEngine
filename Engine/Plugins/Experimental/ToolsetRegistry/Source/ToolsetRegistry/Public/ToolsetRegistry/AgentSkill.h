@@ -17,7 +17,7 @@ struct FAgentSkillDetails
 {
 	GENERATED_USTRUCT_BODY()
 public:
-	/// The names of the toolsets the skill depends on.
+	/// The full names of the toolsets the skill depends on.
 	UPROPERTY(BlueprintReadWrite, Category = "AgentSkill")
 	TArray<FString> Toolsets;
 
@@ -56,6 +56,7 @@ protected:
 	FString Instructions;
 
 	friend class FAgentSkillSpec;
+	friend class UAgentSkillToolset;
 };
 
 
@@ -79,4 +80,29 @@ public:
 	 */	
 	UFUNCTION(BlueprintCallable, Category = "Agent Skill")
 	static TMap<FString, FAgentSkillDetails> GetSkills(const TArray<FString>& SkillPaths);
+
+	/**
+	 * Creates a new AgentSkill.
+	 * This should ONLY be called after getting explicit direction or permission from the user.
+	 * @param FolderPath The folder in which to create the skill. i.e. /Game/Skills/.
+	 * @param AssetName The name of the skill to create i.e. MySkill.
+	 * @param Description The brief description of the skill.
+	 * @param Details Detailed information about how to use the skill.
+	 * @return The path for the created Skill class. Empty if unsuccessful.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Agent Skill")
+	static FString CreateSkill(
+		const FString& FolderPath, const FString& AssetName, const FString& Description, const FAgentSkillDetails& Details);
+
+	/**
+	 * Updates an existing AgentSkill.
+	 * This should ONLY be called after getting explicit direction or permission from the user.
+	 * @param SkillPath The full path to the skill to modify i.e. /Game/Skills/MySkill.MySkill_C.
+	 * @param Description The brief description of the skill.
+	 * @param Details Detailed information about how to use the skill.
+	 * @return True if the skill was updated.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Agent Skill")
+	static bool UpdateSkill(
+		const FString& SkillPath, const FString& Description, const FAgentSkillDetails& Details);
 };

@@ -48,6 +48,9 @@ namespace UE::ToolsetRegistry
 			return FString("1.0");
 		}
 
+		// Returns the UClass that backs this toolset.
+		virtual UClass* GetToolsetClass() const override { return ToolsetClass.Get(); }
+
 		// Returns the description of the toolset from the class's metadata.
 		FString GetToolsetDescription() const
 		{

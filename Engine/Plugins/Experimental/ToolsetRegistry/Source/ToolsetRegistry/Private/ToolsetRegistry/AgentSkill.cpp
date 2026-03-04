@@ -2,12 +2,18 @@
 
 #include "ToolsetRegistry/AgentSkill.h"
 
-#include "AssetRegistry/AssetData.h"
+#include "AssetToolsModule.h"
+#include "Editor.h"
+#include "EditorAssetLibrary.h"
+#include "Factories/BlueprintFactory.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 #include "ToolsetRegistry/BlueprintLibraryToolset.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetLibrary.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AgentSkill)
 
@@ -57,4 +63,94 @@ TMap<FString, FAgentSkillDetails> UAgentSkillToolset::GetSkills(const TArray<FSt
 		}
 	}	
 	return Skills;
+}
+
+FString UAgentSkillToolset::CreateSkill(
+	const FString& FolderPath, const FString& AssetName, const FString& Description,
+	const FAgentSkillDetails& Details)
+{
+	if (AssetName.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString(TEXT("Cannot create a skill with no name.")));
+		return FString();
+	}
+
+	if (FolderPath.IsEmpty() || FolderPath[0] != '/')
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("%s is not a valid folder path."), *FolderPath));
+		return FString();
+	}
+	
+	UBlueprintFactory* BlueprintFactory = NewObject<UBlueprintFactory>();
+	BlueprintFactory->ParentClass = UAgentSkill::StaticClass();
+
+	IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
+	UBlueprint* SkillBlueprint = Cast<UBlueprint>(AssetTools.CreateAsset(
+		AssetName, FolderPath, UBlueprint::StaticClass(), BlueprintFactory));
+
+	if (!SkillBlueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("Unable to create AgentSkill Blueprint %s in %s."),
+				*AssetName, *FolderPath));
+		return FString();
+	}
+
+	UClass* AgentSkillClass = SkillBlueprint->GeneratedClass;
+	FString AgentClassPath = AgentSkillClass->GetPathName();
+	if (!UpdateSkill(AgentClassPath, Description, Details))
+	{
+		UEditorAssetLibrary::DeleteLoadedAssets({ SkillBlueprint });
+		// No need for an error as it will be populated by UpdateSkill.
+		return FString();
+	}
+
+	return AgentClassPath;
+}
+
+bool UAgentSkillToolset::UpdateSkill(
+	const FString& SkillPath, const FString& Description, const FAgentSkillDetails& Details)
+{
+	UClass* AgentSkillClass = LoadObject<UClass>(nullptr, SkillPath);
+	if (!AgentSkillClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("%s is not an AgentSkill asset."), *SkillPath));
+		return false;
+	}
+
+	UAgentSkill* AgentSkill = Cast<UAgentSkill>(AgentSkillClass->GetDefaultObject());
+	if (!AgentSkill)
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("%s is not an AgentSkill asset."), *SkillPath));
+		return false;
+	}
+
+	check(GEditor);
+	UToolsetRegistrySubsystem* ToolsetRegistrySubsystem =
+		GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>();
+	check(ToolsetRegistrySubsystem);
+	TArray<TSoftClassPtr<UToolsetDefinition>> ToolsetClasses;
+	for (const auto& ToolsetName : Details.Toolsets)
+	{
+		TSharedPtr<UE::ToolsetRegistry::FToolset> Toolset =
+			ToolsetRegistrySubsystem->ToolsetRegistry.Find(ToolsetName);
+		if (!Toolset || !Toolset->GetToolsetClass())
+		{
+			UKismetSystemLibrary::RaiseScriptError(
+				FString::Printf(TEXT("%s is not a valid toolset name."), *ToolsetName));
+			return false;
+		}
+		ToolsetClasses.Add(Toolset->GetToolsetClass());
+	}
+
+	AgentSkill->Description = Description;
+	AgentSkill->Instructions = Details.Instructions;
+	AgentSkill->Toolsets = ToolsetClasses;
+	AgentSkill->Modify();
+	AgentSkillClass->GetPackage()->MarkPackageDirty();
+	return true;
 }
