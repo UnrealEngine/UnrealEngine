@@ -7,8 +7,8 @@
 
 namespace UE::FileSandboxCore
 {
-/** Result of reverting a sandbox. */
-struct UE_EXPERIMENTAL(5.8, "Reverting of single files does not yet work for all cases. See UE-368478.") FRevertResult
+/** Result of discarding a sandbox. */
+struct FDiscardResult
 {
 	/**
 	 * The package names that should be hot reloaded.
