@@ -272,10 +272,10 @@ void FExrReader::CalculateTileOffsets
 	int64 CurrentPosition = 0;
 	for (int32 MipLevel = 0; MipLevel < NumMipLevels; MipLevel++)
 	{
-		int32 MipDiv = 1 << MipLevel;
+		int32 MipLevelDiv = 1 << MipLevel;
 
 		// Resolution of the texture in pixels for this mip level.
-		FIntPoint MipResolution = FullTextureResolution / MipDiv;
+		FIntPoint MipResolution = (FullTextureResolution / MipLevelDiv).ComponentMax(FIntPoint(1,1));
 
 		// Dimension of the texture in tiles including partial tiles
 		float TileResFractionX = float(MipResolution.X) / TileDimWithBorders.X;

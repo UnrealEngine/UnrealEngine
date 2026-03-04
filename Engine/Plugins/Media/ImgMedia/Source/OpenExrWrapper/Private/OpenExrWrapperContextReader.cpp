@@ -127,6 +127,14 @@ int64 FOpenExrHeaderReader::GetUncompressedSize() const
 	return (static_cast<int64>(Window.X) * static_cast<int64>(Window.Y) * static_cast<int64>(TexelSize));
 }
 
+int64 FOpenExrHeaderReader::GetUncompressedMipSize(int32 InMipLevel) const
+{
+	const int32 TexelSize = GetPixelSize();
+	const int32 MipLevelDiv = 1 << InMipLevel;
+	const FIntPoint MipWindow = (GetDataWindow() / MipLevelDiv).ComponentMax(FIntPoint(1,1));
+	return (static_cast<int64>(MipWindow.X) * static_cast<int64>(MipWindow.Y) * static_cast<int64>(TexelSize));
+}
+
 int32 FOpenExrHeaderReader::GetNumChannels() const
 {
 	const exr_attribute_t* Attribute = nullptr;
@@ -171,6 +179,17 @@ bool FOpenExrHeaderReader::ContainsMips() const
 		return TileMipMode == EXR_TILE_MIPMAP_LEVELS;
 	}
 	return false;
+}
+
+int32 FOpenExrHeaderReader::GetNumMipLevels() const
+{
+	int32_t NumLevelsX = 0, NumLevelsY = 0;
+	exr_result_t Result = exr_get_tile_levels(*((exr_context_t*)FileContext.Get()), 0, &NumLevelsX, &NumLevelsY);
+	if (Result == EXR_ERR_SUCCESS)
+	{
+		return FMath::Min(NumLevelsX, NumLevelsY);
+	}
+	return 1;
 }
 
 int32 FOpenExrHeaderReader::CalculateNumMipLevels(const FIntPoint& NumTiles) const

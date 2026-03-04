@@ -122,10 +122,14 @@ FExrImgMediaReader::EReadResult FExrImgMediaReaderGpu::ReadMip
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("ExrReaderGpu.ReadMip %d"), CurrentMipLevel));
 
 	// Next mip level.
-	int MipLevelDiv = 1 << CurrentMipLevel;
-	FIntPoint CurrentMipDim = ConverterParams.FullResolution / MipLevelDiv;
+	const int MipLevelDiv = 1 << CurrentMipLevel;
+	const FIntPoint CurrentMipDim = (ConverterParams.FullResolution / MipLevelDiv).ComponentMax(FIntPoint(1,1));
 	const FImgMediaFrameInfo& FrameInfo = ConverterParams.FrameInfo;
-	const SIZE_T BufferSize = GetBufferSize(CurrentMipDim, FrameInfo.NumChannels, FrameInfo.bHasTiles, FrameInfo.NumTiles / MipLevelDiv);
+	const FIntPoint CurrentNumTiles = FIntPoint(
+		FMath::Max(1, FMath::CeilToInt(static_cast<float>(FrameInfo.NumTiles.X) / MipLevelDiv)),
+		FMath::Max(1, FMath::CeilToInt(static_cast<float>(FrameInfo.NumTiles.Y) / MipLevelDiv)));
+
+	const SIZE_T BufferSize = GetBufferSize(CurrentMipDim, FrameInfo.NumChannels, FrameInfo.bHasTiles, CurrentNumTiles);
 	
 	FStructuredBufferPoolItemSharedPtr BufferData = SampleConverter->GetOrCreateMipLevelBuffer(
 		CurrentMipLevel,
@@ -337,7 +341,7 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 			}
 
 			const int32 MipLevelDiv = 1 << CurrentMipLevel;
-			FIntPoint CurrentMipDim = ConverterParams.FullResolution / MipLevelDiv;
+			const FIntPoint CurrentMipDim = (ConverterParams.FullResolution / MipLevelDiv).ComponentMax(FIntPoint(1,1));
 
 			TArray<FIntRect>& Viewports = ConverterParams.Viewports.Add(CurrentMipLevel);
 			for (const FIntRect& TileRegion : CurrentTileSelection.GetVisibleRegions())
@@ -579,7 +583,7 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 		for (int32 MipLevel = 0; MipLevel <= MipToUpscale; MipLevel++)
 		{
 			int MipLevelDiv = 1 << MipLevel;
-			FIntPoint Dim = ConverterParams.FullResolution / MipLevelDiv;
+			const FIntPoint Dim = (ConverterParams.FullResolution / MipLevelDiv).ComponentMax(FIntPoint(1,1));
 
 			{
 				RHI_BREADCRUMB_EVENT_STAT(RHICmdList, ExrImgMediaReaderGpu_MipUpscale, "ExrImgGpu.MipRender.MipUpscale");
@@ -593,7 +597,7 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 				FStructuredBufferPoolItemSharedPtr BufferDataToUpscale = MipBuffers[MipToUpscale];
 				TArray<FIntRect> FakeViewport;
 				FakeViewport.Add(FIntRect(FIntPoint(0, 0), Dim));
-				RenderMip(RHICmdList, RenderTargetTextureRHI, ConverterParams, MipToUpscale, MipLevel, BufferDataToUpscale, (ConverterParams.FullResolution / (1 << MipToUpscale)), Dim, FakeViewport);
+				RenderMip(RHICmdList, RenderTargetTextureRHI, ConverterParams, MipToUpscale, MipLevel, BufferDataToUpscale, (ConverterParams.FullResolution / (1 << MipToUpscale)).ComponentMax(FIntPoint(1,1)), Dim, FakeViewport);
 			}
 		}
 
@@ -609,7 +613,7 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 
 			FStructuredBufferPoolItemSharedPtr BufferData = MipBuffers[MipLevel];
 			int MipLevelDiv = 1 << MipLevel;
-			FIntPoint Dim = ConverterParams.FullResolution / MipLevelDiv;
+			const FIntPoint Dim = (ConverterParams.FullResolution / MipLevelDiv).ComponentMax(FIntPoint(1,1));
 
 			if (BufferData.IsValid())
 			{

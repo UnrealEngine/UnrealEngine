@@ -67,11 +67,11 @@ FExrImgMediaReader::EReadResult FExrImgMediaReader::ReadTiles
 	FExrReader ChunkReader;
 	int MipLevelDiv = 1 << CurrentMipLevel;
 
-	FIntPoint MipResolution = ConverterParams.FullResolution / MipLevelDiv;
+	const FIntPoint MipResolution = (ConverterParams.FullResolution / MipLevelDiv).ComponentMax(FIntPoint(1,1));
 
 	FIntPoint DimensionInTiles
-		( FMath::CeilToInt(float(MipResolution.X) / ConverterParams.TileDimWithBorders.X)
-		, FMath::CeilToInt(float(MipResolution.Y) / ConverterParams.TileDimWithBorders.Y));
+		( FMath::CeilToInt(static_cast<float>(MipResolution.X) / ConverterParams.TileDimWithBorders.X)
+		, FMath::CeilToInt(static_cast<float>(MipResolution.Y) / ConverterParams.TileDimWithBorders.Y));
 
 	TArray<int32> NumTilesPerLevel;
 	int32 NumMipLevels = ConverterParams.bMipsInSeparateFiles ? 1 : ConverterParams.NumMipLevels;
@@ -392,12 +392,12 @@ bool FExrImgMediaReader::GetInfo(const FString& FilePath, FImgMediaFrameInfo& Ou
 		, FMath::CeilToInt(float(OutInfo.Dim.Y) / (OutInfo.TileDimensions.Y + OutInfo.TileBorder * 2))};
 		if (HeaderReader.ContainsMips())
 		{
-			OutInfo.NumMipLevels = HeaderReader.CalculateNumMipLevels(OutInfo.NumTiles);
+			OutInfo.NumMipLevels = HeaderReader.GetNumMipLevels();
 
 			SIZE_T SizeMip0 = OutInfo.UncompressedSize;
 			for (int32 Level = 1; Level < OutInfo.NumMipLevels; Level++)
 			{
-				OutInfo.UncompressedSize += SizeMip0 >> (2 * Level);
+				OutInfo.UncompressedSize += HeaderReader.GetUncompressedMipSize(Level);
 			}
 		}
 	}

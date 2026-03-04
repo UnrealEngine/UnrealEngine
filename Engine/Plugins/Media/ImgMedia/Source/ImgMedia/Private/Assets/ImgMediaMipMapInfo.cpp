@@ -55,8 +55,8 @@ FImgMediaTileSelection FImgMediaTileSelection::CreateForTargetMipLevel(const FIn
 	}
 
 	const int MipLevelDiv = 1 << TargetMipLevel;
-	int32 NumTilesX = FMath::Max(1, FMath::CeilToInt(float(MipZeroResolution.X / MipLevelDiv) / TileSize.X));
-	int32 NumTilesY = FMath::Max(1, FMath::CeilToInt(float(MipZeroResolution.Y / MipLevelDiv) / TileSize.Y));
+	int32 NumTilesX = FMath::Max(1, FMath::CeilToInt(float(MipZeroResolution.X) / MipLevelDiv / TileSize.X));
+	int32 NumTilesY = FMath::Max(1, FMath::CeilToInt(float(MipZeroResolution.Y) / MipLevelDiv / TileSize.Y));
 
 	return FImgMediaTileSelection(NumTilesX, NumTilesY, bDefaultVisibility);
 }
@@ -458,8 +458,8 @@ namespace {
 
 				if (InSequenceInfo.IsTiled())
 				{
-					CurrentNumTiles.X = FMath::CeilToInt(float(InSequenceInfo.Dim.X / MipLevelDiv) / InSequenceInfo.TilingDescription.TileSize.X);
-					CurrentNumTiles.Y = FMath::CeilToInt(float(InSequenceInfo.Dim.Y / MipLevelDiv) / InSequenceInfo.TilingDescription.TileSize.Y);
+					CurrentNumTiles.X = FMath::CeilToInt(float(InSequenceInfo.Dim.X) / MipLevelDiv / InSequenceInfo.TilingDescription.TileSize.X);
+					CurrentNumTiles.Y = FMath::CeilToInt(float(InSequenceInfo.Dim.Y) / MipLevelDiv / InSequenceInfo.TilingDescription.TileSize.Y);
 				}
 
 				// Starting with tiles at the highest mip level

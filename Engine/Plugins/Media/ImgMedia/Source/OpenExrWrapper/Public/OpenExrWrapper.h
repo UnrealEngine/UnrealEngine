@@ -73,9 +73,11 @@ public:
 	UE_API FIntPoint GetDataWindow() const;
 	UE_API FFrameRate GetFrameRate(const FFrameRate& DefaultValue) const;
 	UE_API int64 GetUncompressedSize() const;
+	UE_API int64 GetUncompressedMipSize(int32 InMipLevel) const;
 	UE_API int32 GetNumChannels() const;
 	UE_API int32 GetPixelSize() const;
 	UE_API bool ContainsMips() const;
+	UE_API int32 GetNumMipLevels() const;
 	UE_API int32 CalculateNumMipLevels(const FIntPoint& NumTiles) const;
 
 	/** Determines if Gpu reader can be utilized. */

@@ -342,7 +342,7 @@ namespace UE::ImgMedia
 			}
 
 			const int32 MipLevelDiv = 1 << CurrentMipLevel;
-			FIntPoint CurrentMipDim = InConverterParams.FullResolution / MipLevelDiv;
+			FIntPoint CurrentMipDim = (InConverterParams.FullResolution / MipLevelDiv).ComponentMax(FIntPoint(1,1));
 			const FIntRect FullFrameViewport(FIntPoint::ZeroValue, CurrentMipDim);
 
 			// These are the coalesced visible regions for the current frame cumulative from past and current decode jobs.
