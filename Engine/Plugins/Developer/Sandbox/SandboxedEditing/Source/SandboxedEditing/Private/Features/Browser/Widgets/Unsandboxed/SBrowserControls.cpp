@@ -2,14 +2,19 @@
 
 #include "SBrowserControls.h"
 
+#include "ISettingsModule.h"
 #include "SandboxedEditingStyle.h"
 #include "Features/Browser/Commands/BrowserCommands.h"
 #include "Features/Browser/ViewModels/SandboxControlsViewModel.h"
 #include "Filters/CustomTextFilters.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Modules/ModuleManager.h"
 #include "Utils/WidgetUtils.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SSpacer.h"
 
 #define LOCTEXT_NAMESPACE "SBrowserControls"
 
@@ -21,7 +26,28 @@ void SBrowserControls::Construct(const FArguments& InArgs, const TSharedRef<FSan
 	
 	ChildSlot
 	[
-		BuildButtonBar(InArgs)
+		SNew(SHorizontalBox)
+
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			BuildButtonBar(InArgs)
+		]
+
+		+SHorizontalBox::Slot()
+		.FillWidth(1.f)
+		[
+			SNew(SSpacer)
+		]
+		
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(1.f)
+		[
+			CreateOpenSettingsButton()
+		]
 	];
 }
 

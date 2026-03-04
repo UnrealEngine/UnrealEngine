@@ -72,6 +72,15 @@ void SActiveSandboxToolbar::Construct(const FArguments& InArgs, const TSharedRef
 				TAttribute<FText>::CreateSP(this, &SActiveSandboxToolbar::GetLeaveButtonToolTipText)
 				)
 		]
+
+		// Go to settings
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(FMargin(1.0f))
+		[
+			CreateOpenSettingsButton()
+		]
 	];
 }
 

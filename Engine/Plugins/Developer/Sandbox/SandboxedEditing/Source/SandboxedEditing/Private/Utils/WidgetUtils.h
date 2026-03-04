@@ -71,4 +71,7 @@ TSharedRef<SWidget> MakeNegativeActionButton(
 	const FOnClicked& OnClicked, 
 	const TAttribute<EVisibility>& Visibility = EVisibility::Visible
 	);
+
+/** @return A gear button that opens the plugin settings for Sandboxed Editing. */
+TSharedRef<SWidget> CreateOpenSettingsButton();
 }

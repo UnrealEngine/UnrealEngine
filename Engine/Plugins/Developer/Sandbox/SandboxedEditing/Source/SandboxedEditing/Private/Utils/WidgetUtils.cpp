@@ -2,14 +2,16 @@
 
 #include "WidgetUtils.h"
 
+#include "Framework/Commands/UICommandInfo.h"
+#include "Framework/Commands/UICommandList.h"
+#include "Framework/SlateDelegates.h"
+#include "ISettingsModule.h"
+#include "Internationalization/Text.h"
+#include "Misc/Attribute.h"
+#include "Modules/ModuleManager.h"
 #include "SNegativeActionButton.h"
 #include "SPositiveActionButton.h"
 #include "SPrimaryButton.h"
-#include "Framework/SlateDelegates.h"
-#include "Framework/Commands/UICommandInfo.h"
-#include "Framework/Commands/UICommandList.h"
-#include "Internationalization/Text.h"
-#include "Misc/Attribute.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
 #include "Widgets/Images/SImage.h"
@@ -146,5 +148,22 @@ TSharedRef<SWidget> MakeNegativeActionButton(
 		.Visibility(Visibility)
 		.IsEnabled(EnabledAttribute)
 		.Icon(Icon);
+}
+
+TSharedRef<SWidget> CreateOpenSettingsButton()
+{
+	return SNew(SButton)
+		.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
+		.OnClicked_Lambda([]()
+		{
+			FModuleManager::GetModulePtr<ISettingsModule>("Settings")->ShowViewer("Project", "Plugins", "Sandbox"); 
+			return FReply::Handled();
+		})
+		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Fill)
+		[
+			SNew(SImage)
+			.Image(FAppStyle::GetBrush("Icons.Settings"))
+		];
 }
 }
