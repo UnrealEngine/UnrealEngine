@@ -207,7 +207,7 @@ void UPCGVolumeTool::UpdateVolumeFromBox()
 		Extent.Z += 2.0 * FMath::Abs(SnappedCenter.Z - BoxCenter.Z);
 	}
 
-	if (AVolume* WorkingVolume = ToolSettings ? ToolSettings->GetWorkingVolume(ToolSettings->DataInstance) : nullptr)
+	if (AVolume* WorkingVolume = ToolSettings ? ToolSettings->GetWorkingVolume(ToolSettings->DataInstance) : nullptr; WorkingVolume && WorkingVolume->GetBrushComponent())
 	{
 		// Move actor to bounds center
 		WorkingVolume->SetActorTransform(FTransform(BoxCenter));
