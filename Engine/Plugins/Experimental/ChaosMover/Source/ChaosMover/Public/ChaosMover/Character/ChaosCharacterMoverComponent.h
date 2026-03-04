@@ -32,6 +32,7 @@ public:
 	CHAOSMOVER_API virtual void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd) override;
 	CHAOSMOVER_API virtual void ProduceServerInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd);
 	CHAOSMOVER_API virtual void DoQueueNextMode(FName DesiredModeName, bool bShouldReenter=false) override;
+	CHAOSMOVER_API virtual FName GetNextMovementModeName() const override;
 
 	CHAOSMOVER_API virtual void Crouch() override;
 	CHAOSMOVER_API virtual void UnCrouch() override;

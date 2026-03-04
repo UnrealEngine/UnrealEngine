@@ -2458,6 +2458,22 @@ FName UMoverComponent::GetMovementModeName() const
 	return MoverSyncStateDoubleBuffer.GetReadable().MovementMode;
 }
 
+FName UMoverComponent::GetNextMovementModeName() const
+{
+	if (ModeFSM)
+	{
+		const FName QueuedModeName = ModeFSM->GetQueuedModeName();
+
+		if (QueuedModeName != NAME_None)
+		{
+			return QueuedModeName;
+		}
+	}
+
+	return GetMovementModeName();
+}
+
+
 const UBaseMovementMode* UMoverComponent::GetMovementMode() const
 {
 	return GetActiveModeInternal(UBaseMovementMode::StaticClass());

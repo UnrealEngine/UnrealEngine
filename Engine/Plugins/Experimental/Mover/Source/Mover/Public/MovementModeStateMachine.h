@@ -52,6 +52,7 @@ public:
 	UE_API void OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep);
 
 	FName GetCurrentModeName() const { return CurrentModeName; }
+	FName GetQueuedModeName() const;
 
 	UE_API const UBaseMovementMode* GetCurrentMode() const;
 

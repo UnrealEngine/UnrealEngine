@@ -69,6 +69,16 @@ void UChaosCharacterMoverComponent::DoQueueNextMode(FName DesiredModeName, bool 
 	QueuedModeTransitionName = DesiredModeName;
 }
 
+FName UChaosCharacterMoverComponent::GetNextMovementModeName() const
+{
+	if (QueuedModeTransitionName != NAME_None)
+	{
+		return QueuedModeTransitionName;
+	}
+
+	return GetMovementModeName();
+}
+
 void UChaosCharacterMoverComponent::ClearQueuedMode()
 {
 	QueuedModeTransitionName = NAME_None;

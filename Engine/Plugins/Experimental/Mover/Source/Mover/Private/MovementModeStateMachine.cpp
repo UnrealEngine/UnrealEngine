@@ -155,6 +155,10 @@ void UMovementModeStateMachine::QueueNextModeInternal(FName DesiredNextModeName,
 			UE_LOGF(LogMover, Warning, "Attempted to queue an unregistered movement mode: %ls on owner %ls", *DesiredNextModeName.ToString(), *GetNameSafe(GetOwnerActor()));
 		}
 	}
+	else
+	{
+		ClearQueuedMode();
+	}
 }
 
 
@@ -535,6 +539,16 @@ const UBaseMovementMode* UMovementModeStateMachine::GetCurrentMode() const
 	}
 
 	return nullptr;
+}
+
+FName UMovementModeStateMachine::GetQueuedModeName() const
+{
+	if (QueuedModeTransition)
+	{
+		return QueuedModeTransition->GetNextModeName();
+	}
+
+	return NAME_None;
 }
 
 const UBaseMovementMode* UMovementModeStateMachine::FindMovementMode(FName ModeName) const

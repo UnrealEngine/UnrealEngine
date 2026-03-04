@@ -490,7 +490,11 @@ public:	// Queries
 	// Get the current movement mode name
 	UFUNCTION(BlueprintPure, Category = Mover)
 	MOVER_API FName GetMovementModeName() const;
-	
+
+	// Gets the name of the next movement mode, if a change is queued. Returns the current mode name otherwise.
+	UFUNCTION(BlueprintPure, Category = Mover)
+	MOVER_API virtual FName GetNextMovementModeName() const;
+
 	// Get the current movement mode 
 	UFUNCTION(BlueprintPure, Category = Mover)
 	MOVER_API const UBaseMovementMode* GetMovementMode() const;
