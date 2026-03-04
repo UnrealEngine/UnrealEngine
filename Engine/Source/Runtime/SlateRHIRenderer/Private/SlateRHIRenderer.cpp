@@ -513,6 +513,10 @@ bool FSlateViewportInfo::IsDisplayFormatHDR() const
 void FSlateViewportInfo::ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFullscreen)
 {
 	check(IsThreadSafeForSlateRendering());
+	if (!IsInGameThread() || IsInSlateThread())
+	{
+		return;
+	}
 
 	ExtentToResizeTo = ClampExtent(ExtentToResizeTo);
 
