@@ -42,6 +42,7 @@ namespace UE::Editor::DataStorage
 		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const override;
 		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
 			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const override;
+		UE_API FHierarchyHandle GetHierarchy() const;
 
 	protected:
 		void RegisterQueries(ICoreProvider& Storage);
@@ -63,6 +64,8 @@ namespace UE::Editor::DataStorage
 		// Does a DFS of each hierarchy one-by-one. If a child is encountered multiple times in different hierarchies, it is only reported in the first instance
 		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
 			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const override;
+		
+		UE_API void ForEachHierarchy(TFunctionRef<void(FHierarchyHandle)> VisitFn) const;
 		
 	protected:
 		TArray<TSharedPtr<FHierarchyViewerData>> Hierarchies;

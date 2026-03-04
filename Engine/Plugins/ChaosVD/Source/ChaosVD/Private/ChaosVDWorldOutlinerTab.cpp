@@ -90,7 +90,7 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 			}
 		});
 		
-	Params.HierarchyData = FTedsOutlinerHierarchyData(FChaosVDTableRowParentColumn::StaticStruct(), RowHandleGetter, RowHandleSetter, ChildrenRowHandlesGetter);
+	Params.HierarchyData = MakeShared<FTedsOutlinerLegacyHierarchyInterface>(FTedsOutlinerHierarchyData(FChaosVDTableRowParentColumn::StaticStruct(), RowHandleGetter, RowHandleSetter, ChildrenRowHandlesGetter));
 	
 	if (TSharedPtr<FChaosVDScene> CvdScene = GetChaosVDScene().Pin())
 	{

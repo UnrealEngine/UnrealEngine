@@ -79,34 +79,7 @@ namespace QueryUtils
 		return true;
 	}
 
-	static bool HasItemParentChanged(DataStorage::IQueryContext& Context, DataStorage::RowHandle Row, DataStorage::RowHandle ParentRowHandle, SSceneOutliner& SceneOutliner)
-	{
-		const FSceneOutlinerTreeItemPtr Item = SceneOutliner.GetTreeItem(Row, true);
-
-		// If the item doesn't exist, it doesn't make sense to say its parent changed
-		if (!Item)
-		{
-			return false;
-		}
-										
-		const FSceneOutlinerTreeItemPtr ParentItem = Item->GetParent();
-
-		// If the item doesn't have a parent, but ParentRowHandle is valid: The item just got added a parent so we want to dirty it
-		if (!ParentItem)
-		{
-			return Context.IsRowAvailable(ParentRowHandle);
-		}
-										
-		const FTedsOutlinerTreeItem* TedsParentItem = ParentItem->CastTo<FTedsOutlinerTreeItem>();
-
-		if (TedsParentItem)
-		{
-			// return true if the row handle of the parent item doesn't match what we are given, i.e the parent has changed
-			return TedsParentItem->GetRowHandle() != ParentRowHandle;
-		}
-
-		return false;
-	};
+	
 }
 
 namespace LabelWidgetUtils
@@ -227,7 +200,7 @@ FTedsOutlinerParams::FTedsOutlinerParams(SSceneOutliner* InSceneOutliner)
 	, bShowRowHandleColumn(true)
 	, bForceShowParents(true)
 	, bUseDefaultObservers(true)
-	, HierarchyData(FTedsOutlinerHierarchyData::GetDefaultHierarchyData())
+	, HierarchyData(MakeShared<FTedsOutlinerLegacyHierarchyInterface>(FTedsOutlinerHierarchyData::GetDefaultHierarchyData()))
 	, SelectionSet(nullptr)
 {
 	CellWidgetPurpose =
@@ -366,6 +339,17 @@ void FTedsOutlinerImpl::CreateFilterQueries()
 
 void FTedsOutlinerImpl::Init()
 {
+	if (HierarchyData)
+	{
+		HierarchyData->OnHierarchyChangedEvent().AddSPLambda(this, [this](RowHandle TargetRow)
+		{
+			FSceneOutlinerHierarchyChangedData EventData;
+			EventData.Type = FSceneOutlinerHierarchyChangedData::Moved;
+			EventData.ItemIDs.Add(TargetRow);
+			HierarchyChangedEvent.Broadcast(EventData);
+		});
+	}
+	
 	RegisterTedsOutliner();
 	CreateFilterQueries();
 	RecompileQueries();
@@ -427,6 +411,11 @@ FTedsOutlinerImpl::~FTedsOutlinerImpl()
 {
 	if (Storage)
 	{
+		if (HierarchyData)
+		{
+			HierarchyData->UnregisterQueries(*Storage);
+		}
+		
 		Storage->RemoveRow(OutlinerRowHandle);
 		Storage->OnUpdateCompleted().RemoveAll(this);
 	}
@@ -762,7 +751,7 @@ void FTedsOutlinerImpl::CreateChildren(const FSceneOutlinerTreeItemPtr& Item, TA
 	 */
 
 	// If there's no hierarchy data, there is no need to create children
-	if (!HierarchyData.IsSet())
+	if (!HierarchyData)
 	{
 		return;
 	}
@@ -784,59 +773,21 @@ void FTedsOutlinerImpl::CreateChildren(const FSceneOutlinerTreeItemPtr& Item, TA
 		return;
 	}
 
-	TArray<RowHandle> ChildItems;
-
-	if (HierarchyData->GetChildren.IsBound())
+	FRowHandleArray ChildItems;
+	
+	HierarchyData->WalkDepthFirst(*Storage, ItemRowHandle, [ItemRowHandle, &ChildItems](const ICoreProvider& Context, RowHandle Owner, RowHandle Target)
 	{
-		void* ParentColumnData = Storage->GetColumnData(ItemRowHandle, HierarchyData->HierarchyColumn);
-		ChildItems = HierarchyData->GetChildren.Execute(ParentColumnData);
-	}
-	else
-	{
-		TArray<RowHandle> MatchedRowsWithParentColumn;
-
-		// Collect all entities that are owned by our entity
-		DirectQueryCallback ChildRowCollector = CreateDirectQueryCallbackBinding(
-		[&MatchedRowsWithParentColumn] (const IDirectQueryContext& Context, const RowHandle*)
+		if (Target != ItemRowHandle)
 		{
-			MatchedRowsWithParentColumn.Append(Context.GetRowHandles());
-		});
-
-		Storage->RunQuery(ChildRowHandleQuery, ChildRowCollector);
-
-		// Recursively get the children for each entity
-		TFunction<void(RowHandle)> GetChildrenRecursive = [&ChildItems, &MatchedRowsWithParentColumn, DataStorage = Storage, &GetChildrenRecursive, InHierarchyData = HierarchyData]
-		(RowHandle EntityRowHandle) -> void
-		{
-			for(RowHandle ChildEntityRowHandle : MatchedRowsWithParentColumn)
-			{
-				const void* ParentColumnData = DataStorage->GetColumnData(ChildEntityRowHandle, InHierarchyData.GetValue().HierarchyColumn);
-
-				if (ensureMsgf(ParentColumnData, TEXT("We should always the a parent column since we only grabbed rows with those ")))
-				{
-					// Get the parent row handle
-					const RowHandle ParentRowHandle = InHierarchyData.GetValue().GetParent.Execute(ParentColumnData);
-				
-					// Check if this entity is owned by the entity we are looking children for
-					if (ParentRowHandle == EntityRowHandle)
-					{
-						ChildItems.Add(ChildEntityRowHandle);
-
-						// Recursively look for children of this item
-						GetChildrenRecursive(ChildEntityRowHandle);
-					}
-				}
-			}
-		};
-
-		GetChildrenRecursive(ItemRowHandle);
-	}
+			ChildItems.Add(Target);
+		}
+	});
 	
 	// If the row doesn't exist in our query stack results, it doesn't match the query and should not be displayed
 	FRowHandleArrayView Rows(RowHandleSortNode->GetRows());
 
 	// Actually create the items for the child entities 
-	for (RowHandle ChildItemRowHandle : ChildItems)
+	for (RowHandle ChildItemRowHandle : ChildItems.GetRows())
 	{
 		if (!Rows.Contains(ChildItemRowHandle))
 		{
@@ -853,21 +804,12 @@ void FTedsOutlinerImpl::CreateChildren(const FSceneOutlinerTreeItemPtr& Item, TA
 DataStorage::RowHandle FTedsOutlinerImpl::GetParentRow(DataStorage::RowHandle InRowHandle)
 {
 	// No parent if there is no hierarchy data specified
-	if (!HierarchyData.IsSet())
+	if (!HierarchyData)
 	{
 		return DataStorage::InvalidRowHandle;
 	}
 	
-	// If this entity does not have a parent entity, return InvalidRowHandle
-	const void* ParentColumnData = Storage->GetColumnData(InRowHandle, HierarchyData.GetValue().HierarchyColumn);
-	
-	if (!ParentColumnData)
-	{
-		return DataStorage::InvalidRowHandle;
-	}
-
-	// If the parent is invalid for some reason, return InvalidRowHandle
-	const DataStorage::RowHandle ParentRowHandle = HierarchyData.GetValue().GetParent.Execute(ParentColumnData);
+	const DataStorage::RowHandle ParentRowHandle = HierarchyData->GetParent(*Storage, InRowHandle);
 	
 	if (!Storage->IsRowAvailable(ParentRowHandle))
 	{
@@ -989,77 +931,10 @@ void FTedsOutlinerImpl::RecompileQueries()
 	AppendExternalQueries(FinalQueryDescription);
 
 	// Queries to track parent info, only required if we have hierarchy data
-	if (HierarchyData.IsSet())
+	if (HierarchyData)
 	{
-		const UScriptStruct* ParentColumnType = HierarchyData.GetValue().HierarchyColumn;
-
-		// Query to get all rows that match our conditions with a parent column (i.e all child rows)
-		FQueryDescription ChildHandleQueryDescription;
-		
-		if (bUsingQueryConditionsSyntax)
-		{
-			ChildHandleQueryDescription = Select()
-				.Where(TColumn(ParentColumnType))
-				.Compile();
-		}
-		else
-		{
-			ChildHandleQueryDescription =
-				Select()
-				.Where()
-					.All(ParentColumnType)
-				.Compile();
-		}
-		
-		// Add the conditions from FinalQueryDescription to ensure we are tracking removal of the rows the user requested
-		MergeQueries(ChildHandleQueryDescription, FinalQueryDescription);
-
-		FQueryDescription UpdateParentQueryDescription =
-			Select(
-			TEXT("Update item parent"),
-			FProcessor(EQueryTickPhase::PostPhysics, Storage->GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-				.SetExecutionMode(EExecutionMode::GameThread),
-			[this, ParentColumnType](IQueryContext& Context, const RowHandle* Rows)
-			{
-				if (const char* ParentColumn = reinterpret_cast<const char*>(Context.GetColumn(ParentColumnType)))
-				{
-					int32 ColumnSize = ParentColumnType->GetCppStructOps() ? ParentColumnType->GetCppStructOps()->GetSize() : ParentColumnType->GetStructureSize();
-					const FTedsOutlinerColumn* TedsOutlinerColumns = Context.GetColumn<FTedsOutlinerColumn>();
-					uint32 RowCount = Context.GetRowCount();
-					
-					for(uint32 RowIndex = 0; RowIndex < RowCount; ++RowIndex, ParentColumn += ColumnSize)
-					{
-						RowHandle ParentRowHandle = HierarchyData.GetValue().GetParent.Execute(ParentColumn);
-								
-						if (QueryUtils::HasItemParentChanged(Context, Rows[RowIndex], ParentRowHandle, *SceneOutliner))
-						{
-							FSceneOutlinerHierarchyChangedData EventData;
-							EventData.Type = FSceneOutlinerHierarchyChangedData::Moved;
-							EventData.ItemIDs.Add(Rows[RowIndex]);
-							HierarchyChangedEvent.Broadcast(EventData);
-						}
-					}
-				}
-			})
-			.ReadOnly(ParentColumnType, EOptional::Yes)
-			.ReadOnly<FTedsOutlinerColumn>(EOptional::Yes)
-		.Compile();
-
-		if (bUsingQueryConditionsSyntax)
-		{
-			UpdateParentQueryDescription.Conditions.Emplace(TColumn<FTypedElementSyncBackToWorldTag>());
-		}
-		else
-		{
-			UpdateParentQueryDescription.ConditionTypes.Add(FQueryDescription::EOperatorType::SimpleAll);
-			UpdateParentQueryDescription.ConditionOperators.AddZeroed_GetRef().Type = FTypedElementSyncBackToWorldTag::StaticStruct();
-		}
-		
-		// Add the conditions from FinalQueryDescription to ensure we are the rows the user requested
-		MergeQueries(UpdateParentQueryDescription, FinalQueryDescription);
-		
-		ChildRowHandleQuery = Storage->RegisterQuery(MoveTemp(ChildHandleQueryDescription));
-		UpdateParentQuery = Storage->RegisterQuery(MoveTemp(UpdateParentQueryDescription));
+		HierarchyData->UnregisterQueries(*Storage);
+		HierarchyData->RegisterQueries(*Storage, FinalQueryDescription, StaticCastSharedRef<ISceneOutliner>(SceneOutliner->AsShared()), bUsingQueryConditionsSyntax);
 	}
 
 	if (SelectionSet)
@@ -1114,15 +989,11 @@ void FTedsOutlinerImpl::UnregisterQueries()
 	}
 	if (Storage)
 	{
-		Storage->UnregisterQuery(ChildRowHandleQuery);
-		Storage->UnregisterQuery(UpdateParentQuery);
 		Storage->UnregisterQuery(SelectedRowsQuery);
 		Storage->UnregisterQuery(SelectionAddedQuery);
 		Storage->UnregisterQuery(SelectionRemovedQuery);
 		Storage->UnregisterQuery(LabelUpdateQuery);
 		
-		ChildRowHandleQuery = DataStorage::InvalidQueryHandle;
-		UpdateParentQuery = DataStorage::InvalidQueryHandle;
 		SelectedRowsQuery = DataStorage::InvalidQueryHandle;
 		SelectionAddedQuery = DataStorage::InvalidQueryHandle;
 		SelectionRemovedQuery = DataStorage::InvalidQueryHandle;
@@ -1263,10 +1134,6 @@ ISceneOutlinerHierarchy::FHierarchyChangedEvent& FTedsOutlinerImpl::OnHierarchyC
 	return HierarchyChangedEvent;
 }
 
-const TOptional<FTedsOutlinerHierarchyData>& FTedsOutlinerImpl::GetHierarchyData()
-{
-	return HierarchyData;
-}
 } // namespace UE::Editor::Outliner
 
 #undef LOCTEXT_NAMESPACE

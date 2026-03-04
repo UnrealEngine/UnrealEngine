@@ -27,7 +27,6 @@
 #include "Modules/ModuleManager.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
-#include "Columns/ActorFolderColumns.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "TedsOutlinerModule"
@@ -174,8 +173,7 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 	const FQueryDescription OutlinerQueryDescription =
 		Select()
 		.Where()
-			.All<FTypedElementUObjectColumn>()
-			.Any<FFolderCompatibilityColumn, FTypedElementWorldColumn>()
+			.All<FTypedElementUObjectColumn, FTypedElementWorldColumn>()
 			.None<FHideRowFromUITag>()
 		.Compile();
 
@@ -188,6 +186,13 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 	FTedsOutlinerParams Params(nullptr);
 	Params.QueryDescription = OutlinerQueryDescription;
 	Params.ColumnDescription = GetLevelEditorTedsOutlinerColumnDescription();
+	
+	const TArray<FHierarchyHandle> Hierarchies{
+		Storage->FindHierarchyByName(TEXT("ActorEditorHierarchy")),
+		Storage->FindHierarchyByName(TEXT("ObjectComponent"))
+		};
+	
+	Params.HierarchyData = MakeShared<FTedsOutlinerMultiHierarchyInterface>(MakeShared<FHierarchyViewerMultiData>(*Storage, Hierarchies));
 	
 	Params.Filters.Add(MakeShared<FTedsOutlinerFilter>(AActor::StaticClass()));
 	Params.Filters.Add(MakeShared<FTedsSceneOutlinerWorldFilter>(TEXT("WorldFilter")));

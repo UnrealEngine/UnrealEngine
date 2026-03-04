@@ -26,6 +26,7 @@ public class TedsOutliner : ModuleRules
 					"SceneOutliner",
 					"Slate",
 					"SlateCore",
+					"TedsTableViewer",
 					"TypedElementFramework",
 					"TypedElementRuntime"
 				});

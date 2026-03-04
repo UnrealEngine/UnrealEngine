@@ -12,6 +12,7 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "TedsOutlinerFilter.h"
+#include "TedsOutlinerHierarchyInterfaces.h"
 
 #define UE_API TEDSOUTLINER_API
 
@@ -45,64 +46,6 @@ class SWidget;
 
 namespace UE::Editor::Outliner
 {
-// Struct storing information on how hierarchies are handled in the TEDS Outliner
-struct FTedsOutlinerHierarchyData
-{
-	/** A delegate used to get the parent row handle for a given row */
-	DECLARE_DELEGATE_RetVal_OneParam(DataStorage::RowHandle, FGetParentRowHandle, const void* /* InColumnData */);
-
-	/** A delegate used to get the children row handles for a given row */
-	DECLARE_DELEGATE_RetVal_OneParam(TArrayView<DataStorage::RowHandle>, FGetChildrenRowsHandles, void* /* InColumnData */);
-	
-	/** A delegate used to set the parent row handle for a given row */
-	DECLARE_DELEGATE_TwoParams(FSetParentRowHandle, void* /* InColumnData */, DataStorage::RowHandle /* InParentRowHandle */);
-
-	FTedsOutlinerHierarchyData(const UScriptStruct* InHierarchyColumn, const FGetParentRowHandle& InGetParent, const FSetParentRowHandle& InSetParent, const FGetChildrenRowsHandles& InGetChildren)
-		: HierarchyColumn(InHierarchyColumn)
-		, GetParent(InGetParent)
-		, GetChildren(InGetChildren)
-		, SetParent(InSetParent)
-	{
-	
-	}
-
-	// The column that contains the parent row handle for rows
-	const UScriptStruct* HierarchyColumn;
-
-	// Function to get parent row handle
-	FGetParentRowHandle GetParent;
-
-	// Function to get the children row handle
-	FGetChildrenRowsHandles GetChildren;
-
-	// Function to set the parent row handle
-	FSetParentRowHandle SetParent;
-	
-	// Get the default hierarchy data for the TEDS Outliner that uses FTableRowParentColumn to get the parent
-	static FTedsOutlinerHierarchyData GetDefaultHierarchyData()
-	{
-		const FGetParentRowHandle RowHandleGetter = FGetParentRowHandle::CreateLambda([](const void* InColumnData)
-			{
-				if(const FTableRowParentColumn* ParentColumn = static_cast<const FTableRowParentColumn *>(InColumnData))
-				{
-					return ParentColumn->Parent;
-				}
-
-				return DataStorage::InvalidRowHandle;
-			});
-
-		const FSetParentRowHandle RowHandleSetter = FSetParentRowHandle::CreateLambda([](void* InColumnData,
-			DataStorage::RowHandle InRowHandle)
-			{
-				if(FTableRowParentColumn* ParentColumn = static_cast<FTableRowParentColumn *>(InColumnData))
-				{
-					ParentColumn->Parent = InRowHandle;
-				}
-			});
-		
-		return FTedsOutlinerHierarchyData(FTableRowParentColumn::StaticStruct(), RowHandleGetter, RowHandleSetter, FGetChildrenRowsHandles());
-	}
-};
 	
 struct FTedsOutlinerColumnDescription
 {
@@ -153,7 +96,7 @@ struct FTedsOutlinerParams
 
 	// If specified, this is how the TEDS Outliner will handle hierarchies. If not specified - there will be no hierarchies shown as a
 	// parent-child relation in the tree view
-	TOptional<FTedsOutlinerHierarchyData> HierarchyData;
+	TSharedPtr<ITedsOutlinerHierarchyDataInterface> HierarchyData;
 
 	// The selection set to use for this Outliner, nullptr = don't propagate tree selection through TypedElementSelectionInterface
 	UTypedElementSelectionSet* SelectionSet;
@@ -218,9 +161,6 @@ public:
 	// Helper function to create a label widget for a given row
 	UE_API TSharedRef<SWidget> CreateLabelWidgetForItem(DataStorage::RowHandle TargetRow, ISceneOutlinerTreeItem& TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& RowItem, bool bIsInteractable = true) const;
 
-	// Get the hierarchy data associated with this table viewer
-	UE_API const TOptional<FTedsOutlinerHierarchyData>& GetHierarchyData();
-	
 	// Add an external query description to the Outliner
 	UE_API void AddExternalQuery(const FName& QueryName, const QueryHandle& InQueryHandle);
 	UE_API void RemoveExternalQuery(const FName& QueryName);
@@ -319,7 +259,7 @@ protected:
 	TArray<TSharedPtr<DataStorage::QueryStack::FRowFilterNode>> ClassFilterNodes;
 
 	// Optional Hierarchy Data
-	TOptional<FTedsOutlinerHierarchyData> HierarchyData;
+	TSharedPtr<ITedsOutlinerHierarchyDataInterface> HierarchyData;
 	// The query stack node responsible for collecting all rows that match the initial query on FullRefresh()
 	TSharedPtr<DataStorage::QueryStack::FRowQueryResultsNode> InitialRowCollectorNode;
 	// The query stack node responsible for collecting all rows that match the composite query on FullRefresh()
@@ -349,12 +289,6 @@ protected:
 
 	// The executor used to update the query stack stack.
 	TUniquePtr<DataStorage::QueryStack::FExplicitUpdateExecutor> QueryStackExecutor;
-
-	// Query to get all child rows
-	DataStorage::QueryHandle ChildRowHandleQuery = DataStorage::InvalidQueryHandle;
-
-	// Query to track when a row's parent gets changed
-	DataStorage::QueryHandle UpdateParentQuery = DataStorage::InvalidQueryHandle;
 
 	// Query to get all selected rows, track selection added, track selection removed
 	DataStorage::QueryHandle SelectedRowsQuery = DataStorage::InvalidQueryHandle;

@@ -32,6 +32,11 @@ namespace UE::Editor::DataStorage
 		Storage.WalkDepthFirst(HierarchyHandle, InRow, VisitFn, TraversalOrder);
 	}
 
+	FHierarchyHandle FHierarchyViewerData::GetHierarchy() const
+	{
+		return HierarchyHandle;
+	}
+
 	void FHierarchyViewerData::RegisterQueries(ICoreProvider& Storage)
 	{
 		using namespace UE::Editor::DataStorage::Queries;
@@ -112,6 +117,14 @@ namespace UE::Editor::DataStorage
 					Visited.Add(Target);
 				}
 			}, TraversalOrder);
+		}
+	}
+
+	void FHierarchyViewerMultiData::ForEachHierarchy(TFunctionRef<void(FHierarchyHandle)> VisitFn) const
+	{
+		for (const TSharedPtr<FHierarchyViewerData>& Data : Hierarchies)
+		{
+			VisitFn(Data->GetHierarchy());
 		}
 	}
 }
