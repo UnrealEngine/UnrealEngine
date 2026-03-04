@@ -2044,7 +2044,7 @@ void PathTracingSpatialTemporalDenoising(FRDGBuilder& GraphBuilder,
 
 			if (IsSourceTargetDimensionMatch)
 			{
-				UE_LOG(LogPathTracingDenoising, Log, TEXT("Using temporal denoising for frame %i"), SpatialTemporalDenoisingContext.FrameIndex);
+				UE_LOGF(LogPathTracingDenoising, Log, "Using temporal denoising for frame %d", SpatialTemporalDenoisingContext.FrameIndex);
 
 				if (TemporalDenoiserType == ETemporalDenoiserType::BUILTIN_TEMPORAL_DENOISER)
 				{

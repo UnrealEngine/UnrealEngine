@@ -124,10 +124,10 @@ struct OIDNState
 		if (!PixelsFilter || CurrentSettings != Settings || CurrentSize != Size)
 		{
 #if WITH_EDITOR
-			UE_LOG(LogOpenImageDenoise, Log, TEXT("Updating filter configuration for (%d x %d) with denoise_alpha=%s, denoise_aux=%s, use_aux=%s)"), Size.X, Size.Y,
-				   Settings.DenoiseAlpha ? TEXT("on") : TEXT("off"),
-				   Settings.DenoiseAux   ? TEXT("on") : TEXT("off"),
-				   Settings.UseAux       ? TEXT("on") : TEXT("off"));
+			UE_LOGF(LogOpenImageDenoise, Log, "Updating filter configuration for (%d x %d) with denoise_alpha=%s, denoise_aux=%s, use_aux=%s)", Size.X, Size.Y,
+				   Settings.DenoiseAlpha ? "on" : "off",
+				   Settings.DenoiseAux   ? "on" : "off",
+				   Settings.UseAux       ? "on" : "off");
 #endif
 			CurrentSettings = Settings;
 			CurrentSize = Size;
@@ -261,13 +261,13 @@ static void Denoise(OIDNState& DenoiserState, FRHICommandListImmediate& RHICmdLi
 	const char* errorMessage;
 	if (DenoiserState.OIDNDevice.getError(errorMessage) != oidn::Error::None)
 	{
-		UE_LOG(LogOpenImageDenoise, Warning, TEXT("Denoiser failed: %hs"), errorMessage);
+		UE_LOGF(LogOpenImageDenoise, Warning, "Denoiser failed: %s", errorMessage);
 		return;
 	}
 
 	FilterExecuteTime += FPlatformTime::Cycles64();
 	const double FilterExecuteTimeMS = 1000.0 * FPlatformTime::ToSeconds64(FilterExecuteTime);
-	UE_LOG(LogOpenImageDenoise, Log, TEXT("Denoised %d x %d pixels in %.2f ms"), Size.X, Size.Y, FilterExecuteTimeMS);
+	UE_LOGF(LogOpenImageDenoise, Log, "Denoised %d x %d pixels in %.2f ms", Size.X, Size.Y, FilterExecuteTimeMS);
 #endif
 }
 
@@ -306,7 +306,7 @@ public:
 void FOpenImageDenoiseModule::StartupModule()
 {
 #if WITH_EDITOR
-	UE_LOG(LogOpenImageDenoise, Log, TEXT("OIDN starting up (built with OIDN %hs)"), OIDN_VERSION_STRING);
+	UE_LOGF(LogOpenImageDenoise, Log, "OIDN starting up (built with OIDN %s", OIDN_VERSION_STRING);
 #endif
 
 	RegisterSpatialDenoiser(MakeUnique<FOIDNDenoiser>(),TEXT("OIDN"));
@@ -315,7 +315,7 @@ void FOpenImageDenoiseModule::StartupModule()
 void FOpenImageDenoiseModule::ShutdownModule()
 {
 #if WITH_EDITOR
-	UE_LOG(LogOpenImageDenoise, Log, TEXT("OIDN shutting down"));
+	UE_LOGF(LogOpenImageDenoise, Log, "OIDN shutting down");
 #endif
 
 	// Release scratch memory and destroy the OIDN device and filters

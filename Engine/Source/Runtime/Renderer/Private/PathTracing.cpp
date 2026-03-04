@@ -3828,7 +3828,7 @@ void PreparePathTracingRTPSO()
 				FRayTracingPipelineState* PipelineState = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(RHICmdList, Initializer, ERayTracingPipelineCacheFlags::NonBlocking);
 				NumValidPermutations++;
 			}
-			UE_LOG(LogRenderer, Log, TEXT("Requested compilation of Path Tracing RTPSOs (%d permutations)."), NumValidPermutations);
+			UE_LOGF(LogRenderer, Log, "Requested compilation of Path Tracing RTPSOs (%d permutations).", NumValidPermutations);
 		}
 	);
 }
