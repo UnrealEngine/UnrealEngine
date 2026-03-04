@@ -33,11 +33,6 @@ public class MSGameStoreCustomDeploymentHandler : CustomDeploymentHandler
 		{
 			throw new AutomationException("GDK is not installed");
 		}
-
-		if (GDKEdition < 251000 && Params.NoBootstrapExe && SC.StageTargets.Any(X => !X.Receipt.Architectures.SingleArchitecture.bIsX64))
-		{
-			throw new AutomationException("October 2025 GDK or higher is required to use the GDK with ARM64 unless you use the bootstrapper (omit -NoBootstrapExe)");
-		}
 	}
 
 	public override bool SupportsPlatform(UnrealTargetPlatform Platform)
@@ -220,10 +215,8 @@ public class MSGameStoreCustomDeploymentHandler : CustomDeploymentHandler
 		}
 
 		// find the AUMID associated with the given ClientApp
-		TargetReceipt Receipt = SC.StageTargets.First(X => X.Receipt.Launch!.GetFileName() == Path.GetFileName(ClientApp)).Receipt;
-		UnrealTargetConfiguration Configuration = Receipt.Configuration;
-		UnrealArch? Architecture = Params.NoBootstrapExe ? Receipt.Architectures.SingleArchitecture : null;
-		string AUMIDName = GDKGameConfigGenerator.GetAUMIDFromProject(Platform.PlatformType, Logger, Params.RawProjectPath.Directory, Configuration, Architecture, Params.ShortProjectName, SC.CustomConfig);
+		UnrealTargetConfiguration Configuration = SC.StageTargets.First(X => X.Receipt.Launch!.GetFileName() == Path.GetFileName(ClientApp)).Receipt.Configuration;
+		string AUMIDName = GDKGameConfigGenerator.GetAUMIDFromProject(Platform.PlatformType, Logger, Params.RawProjectPath.Directory, Configuration, Params.ShortProjectName, SC.CustomConfig);
 		string PackageFamilyName = AUMIDName.Substring(0, AUMIDName.IndexOf('!'));
 
 		// see if the application has been deployed (either a staged or packaged build - it doesn't matter at this stage)
@@ -265,8 +258,8 @@ public class MSGameStoreCustomDeploymentHandler : CustomDeploymentHandler
 
 				// create a placeholder MicrosoftGame.config
 				Logger.LogInformation("Game has not been staged or deployed. Creating placeholder MicrosoftGame.config in {BaseLaunchDir}", BaseLaunchDir);
-				List<AppXManifestExecutable> Executables = [ new( Configuration, Path.GetFileName(ClientApp)! ) ];
-				GDKGameConfigGenerator.Create(SC.StageTargetPlatform.PlatformType, Logger, DirectoryReference.FromString(BaseLaunchDir), SC.ShortProjectName, Params.RawProjectPath, Executables, CustomConfig: SC.CustomConfig);
+				Dictionary<UnrealTargetConfiguration, string> ExecutablePairs = new() { { Configuration, Path.GetFileName(ClientApp)! } };
+				GDKGameConfigGenerator.Create(SC.StageTargetPlatform.PlatformType, Logger, DirectoryReference.FromString(BaseLaunchDir), SC.ShortProjectName, Params.RawProjectPath, ExecutablePairs, CustomConfig: SC.CustomConfig);
 			}
 		}
 

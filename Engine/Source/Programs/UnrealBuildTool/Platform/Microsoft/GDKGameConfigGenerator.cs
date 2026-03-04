@@ -50,14 +50,14 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Create a manifest for the given platform and return the list of modified files
 		/// </summary>
-		public static List<string>? Create(UnrealTargetPlatform Platform, ILogger Logger, DirectoryReference InOutputPath, string? InTargetName, FileReference? InProjectFile, IEnumerable<AppXManifestExecutable> InExecutables, bool bDeleteIntermediates = false, FileReference? DLCFile = null, string CustomConfig = "", bool NoBootstrapExe = true)
+		public static List<string>? Create(UnrealTargetPlatform Platform, ILogger Logger, DirectoryReference InOutputPath, string? InTargetName, FileReference? InProjectFile, Dictionary<UnrealTargetConfiguration, string> InExecutablePairs, bool bDeleteIntermediates = false, FileReference? DLCFile = null, string CustomConfig = "", bool NoBootstrapExe = true)
 		{
 			GDKGameConfigGenerator Generator = GDKGameConfigGeneratorFactory.CreateGenerator(Platform, Logger);
 			Generator.DLCFile = DLCFile;
 			Generator.CustomConfig = CustomConfig;
 			Generator.NoBootstrapExe = NoBootstrapExe;
 
-			List<string>? ModifiedFiles = Generator.CreateManifest("MicrosoftGame.config", InOutputPath, InTargetName, InProjectFile, InExecutables);
+			List<string>? ModifiedFiles = Generator.CreateManifest("MicrosoftGame.config", InOutputPath, InTargetName, InProjectFile, InExecutablePairs);
 
 			return ModifiedFiles;
 		}
@@ -65,7 +65,7 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Get the Game element
 		/// </summary>
-		protected virtual XElement GetGame(IEnumerable<AppXManifestExecutable> InExecutables, out string IdentityName)
+		protected virtual XElement GetGame(Dictionary<UnrealTargetConfiguration, string> InExecutablePairs, out string IdentityName)
 		{
 			int ManifestVersion = GetManifestVersion();
 
@@ -79,8 +79,8 @@ namespace UnrealBuildTool.GDK
 			if (!IsDLC)
 			{
 				Game.Add(
-					GetExecutableList(InExecutables),
-					GetProtocolList(InExecutables)
+					GetExecutableList(InExecutablePairs),
+					GetProtocolList(InExecutablePairs)
 				);
 
 				string? TitleId = GetConfigString("TitleId", null, null);
@@ -134,27 +134,27 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Get the executable list element
 		/// </summary>
-		protected XElement GetExecutableList(IEnumerable<AppXManifestExecutable> InExecutables)
+		protected XElement GetExecutableList(Dictionary<UnrealTargetConfiguration, string> InExecutablePairs)
 		{
 			XElement ExecutableList = new(XName.Get("ExecutableList"));
 
-			if (!InExecutables.Any())
+			if (InExecutablePairs.Count < 1)
 			{
 				return ExecutableList;
 			}
 
 			// Need exactly one exe not marked as dev only in manifest.  Most optimized exe gets non-dev.  Dependent on UnrealTargetConfiguration being ordered by optimization level.
-			UnrealTargetConfiguration MaxTargetConfiguration = InExecutables.MaxBy( X => X.Configuration ).Configuration;
-			foreach (AppXManifestExecutable Executable in InExecutables)
+			UnrealTargetConfiguration MaxTargetConfiguration = InExecutablePairs.Keys.Max();
+			foreach (KeyValuePair<UnrealTargetConfiguration, string> ExecutablePair in InExecutablePairs)
 			{
-				XElement ExecutableElement = GetExecutable(Executable, Executable.Configuration != MaxTargetConfiguration);
-				ExecutableList.Add(ExecutableElement);
+				XElement Executable = GetExecutable(ExecutablePair.Key, ExecutablePair.Value, ExecutablePair.Key != MaxTargetConfiguration);
+				ExecutableList.Add(Executable);
 			}
 
 			return ExecutableList;
 		}
 
-		private string GetAppId(UnrealTargetConfiguration InTargetConfig, UnrealArch? InArchitecture)
+		private string GetAppId(UnrealTargetConfiguration InTargetConfig)
 		{
 			bool bIsDevBuild = (InTargetConfig != UnrealTargetConfiguration.Shipping);
 			bool bSkipAppIdSuffixForShippingConfig = GetConfigBool("bSkipAppIdSuffixForShippingConfig", null, false);
@@ -162,10 +162,6 @@ namespace UnrealBuildTool.GDK
 
 			string? PackageBaseName = ValidateProjectBaseName(ReadIniString("ProjectName", IniSection_GeneralProjectSettings, "UEGame"));
 			string AppId = "App" + PackageBaseName + (bIncludeConfigSuffix ? InTargetConfig.ToString() : String.Empty);
-			if (InArchitecture != null && !InArchitecture!.Value.bIsX64)
-			{
-				AppId += "ARM64";
-			}
 
 			return AppId;
 		}
@@ -173,70 +169,56 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Get the executable element for the given configuration
 		/// </summary>
-		protected XElement GetExecutable(AppXManifestExecutable Executable, bool IsDevOnly)
+		protected XElement GetExecutable(UnrealTargetConfiguration InTargetConfig, string InExecutablePath, bool IsDevOnly)
 		{
-			bool bIsDevBuild = (Executable.Configuration != UnrealTargetConfiguration.Shipping);
+			bool bIsDevBuild = (InTargetConfig != UnrealTargetConfiguration.Shipping);
 
 			string RelativeExePath;
-			if (Path.IsPathRooted(Executable.ExecutablePath))
+			if (Path.IsPathRooted(InExecutablePath))
 			{
-				RelativeExePath = Utils.MakePathRelativeTo(Executable.ExecutablePath, Path.Combine(Executable.ExecutablePath, "../../../.."));
+				RelativeExePath = Utils.MakePathRelativeTo(InExecutablePath, Path.Combine(InExecutablePath, "../../../.."));
 			}
 			else
 			{
-				RelativeExePath = Executable.ExecutablePath;
+				RelativeExePath = InExecutablePath;
 			}
 
-			string AppId = GetAppId(Executable.Configuration, Executable.Architecture);
+			string AppId = GetAppId(InTargetConfig);
 
-			XElement ExecutableElement = new(XName.Get("Executable"),
+			XElement Executable = new(XName.Get("Executable"),
 				new XAttribute("Name", RelativeExePath),
 				new XAttribute("Id", AppId));
 
 			string DisplayNameDefault = ReadIniString(IniSection_GeneralProjectSettings, "ProjectName", GetDefaultDisplayName());
-			string ResourceEntrySuffix = (Executable.Architecture != null && Executable.Architecture != UnrealArch.X64) ? Executable.Architecture!.Value.ToString() : "";
 			if (bIsDevBuild)
 			{
-				string ExecutableInfo = Executable.Configuration.ToString();
-				if (Executable.Architecture != null && Executable.Architecture != UnrealArch.X64)
-				{
-					ExecutableInfo += " " + Executable.Architecture.ToString();
-				}
-
-				string DisplayNameSuffix = " (" + ExecutableInfo + ")";
-				string ResourceEntryName = "ExeDisplayName" + Executable.Configuration.ToString() + ResourceEntrySuffix;
-				string DisplayNameResource = AppXResources!.AddResourceString(ResourceEntryName, "ApplicationDisplayName", DisplayNameDefault, DisplayNameSuffix);
-				ExecutableElement.Add(new XAttribute("OverrideDisplayName", DisplayNameResource));
+				string DisplayNameSuffix = " (" + InTargetConfig.ToString() + ")";
+				string DisplayNameResource = AppXResources!.AddResourceString("ExeDisplayName" + InTargetConfig.ToString(), "ApplicationDisplayName", DisplayNameDefault, DisplayNameSuffix);
+				Executable.Add(new XAttribute("OverrideDisplayName", DisplayNameResource));
 			}
 			else
 			{
-				string ResourceEntryName = "AppDisplayName" + ResourceEntrySuffix;
-				string DisplayNameResource = AppXResources!.AddResourceString(ResourceEntryName, "ApplicationDisplayName", DisplayNameDefault);
-				ExecutableElement.Add(new XAttribute("OverrideDisplayName", DisplayNameResource));
+				string DisplayNameResource = AppXResources!.AddResourceString("AppDisplayName", "ApplicationDisplayName", DisplayNameDefault);
+				Executable.Add(new XAttribute("OverrideDisplayName", DisplayNameResource));
 			}
 
 			if (TargetDeviceFamily != null)
 			{
-				ExecutableElement.Add(new XAttribute("TargetDeviceFamily", TargetDeviceFamily));
-			}
-
-			if (Executable.Architecture != null)
-			{
-				ExecutableElement.Add(new XAttribute("Architecture", Executable.Architecture!.Value.bIsX64 ? "x64" : "ARM64"));
+				Executable.Add(new XAttribute("TargetDeviceFamily", TargetDeviceFamily));
 			}
 
 			if (IsDevOnly)
 			{
-				ExecutableElement.Add(new XAttribute("IsDevOnly", "true"));
+				Executable.Add(new XAttribute("IsDevOnly", "true"));
 			}
 
-			return ExecutableElement;
+			return Executable;
 		}
 
 		/// <summary>
 		/// Get the protocol list element
 		/// </summary>
-		protected XElement? GetProtocolList(IEnumerable<AppXManifestExecutable> InExecutables)
+		protected XElement? GetProtocolList(Dictionary<UnrealTargetConfiguration, string> InExecutablePairs)
 		{
 			XElement? ProtocolList = null;
 
@@ -244,12 +226,11 @@ namespace UnrealBuildTool.GDK
 			if (GDKEdition >= 230300)
 			{
 				// if there's multiple executables in the build, need to specify which one to associate with the protocol. it must use back-slashes
-				// documentation for newer GDKs indicate that this element is optional and it will use the default executable in ExecutableList if it is not specified
 				string? DefaultExecutable = null;
-				if (InExecutables.Count() > 1 && GDKEdition < 251000)
+				if (InExecutablePairs.Count > 1)
 				{
-					AppXManifestExecutable MaxExecutable = InExecutables.MaxBy( X => X.Configuration ); // select the most optimized exe
-					DefaultExecutable = MaxExecutable.ExecutablePath.Replace('/', '\\');
+					UnrealTargetConfiguration MaxTargetConfiguration = InExecutablePairs.Keys.Max(); // select the most optimized exe
+					DefaultExecutable = InExecutablePairs[MaxTargetConfiguration].Replace('/', '\\');
 				}
 
 				List<string> ProtocolNames = new();
@@ -631,19 +612,19 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Return the entire manifest element
 		/// </summary>
-		protected override XElement GetManifest(IEnumerable<AppXManifestExecutable> InExecutables, out string IdentityName)
+		protected override XElement GetManifest(Dictionary<UnrealTargetConfiguration, string> InExecutablePairs, out string IdentityName)
 		{
-			return GetGame(InExecutables, out IdentityName);
+			return GetGame(InExecutablePairs, out IdentityName);
 		}
 
 		/// <summary>
 		/// 
 		/// </summary>
-		protected override void ProcessManifest(IEnumerable<AppXManifestExecutable> InExecutables, string ManifestName, string ManifestTargetPath, string ManifestIntermediatePath)
+		protected override void ProcessManifest(Dictionary<UnrealTargetConfiguration, string> InExecutablePairs, string ManifestName, string ManifestTargetPath, string ManifestIntermediatePath)
 		{
 			AddResourcesForPackaging();
 
-			base.ProcessManifest(InExecutables, ManifestName, ManifestTargetPath, ManifestIntermediatePath);
+			base.ProcessManifest(InExecutablePairs, ManifestName, ManifestTargetPath, ManifestIntermediatePath);
 		}
 
 		/// <summary>
@@ -784,14 +765,14 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Returns the AUMID for the given project and configuration
 		/// </summary>
-		public static string GetAUMIDFromProject(UnrealTargetPlatform InPlatform, ILogger Logger, DirectoryReference InProjectDir, UnrealTargetConfiguration InTargetConfig, UnrealArch? InArchitecture, string? InTargetName, string InCustomConfig)
+		public static string GetAUMIDFromProject(UnrealTargetPlatform InPlatform, ILogger Logger, DirectoryReference InProjectDir, UnrealTargetConfiguration InTargetConfig, string? InTargetName, string InCustomConfig)
 		{
 			GDKGameConfigGenerator ManifestGenerator = GDKGameConfigGeneratorFactory.CreateGenerator(InPlatform, Logger);
 			ManifestGenerator.CustomConfig = InCustomConfig;
 
 			ManifestGenerator.GetManifestElementsForProject(InProjectDir, InTargetName, out string Name, out _, out _, out _, out string Publisher);
 
-			string AppId = ManifestGenerator.GetAppId(InTargetConfig, InArchitecture);
+			string AppId = ManifestGenerator.GetAppId(InTargetConfig);
 
 			return $"{Name}_{GDKGameConfigInfo.EncodePublisherNameForPackageName(Publisher)}!{AppId}";
 		}
@@ -847,9 +828,6 @@ namespace UnrealBuildTool.GDK
 		[CommandLine("-Configuration", Required = false)]
 		UnrealTargetConfiguration? Configuration = null;
 
-		[CommandLine("-Architecture", Required = false)]
-		UnrealArch? Architecture = null;
-
 		[CommandLine("-Project", Required = false)]
 		FileReference? ProjectFile = null;
 
@@ -872,17 +850,17 @@ namespace UnrealBuildTool.GDK
 			Arguments.ApplyTo(this);
 			Arguments.CheckAllArgumentsUsed();
 
-			List<AppXManifestExecutable> Executables;
-			if (Executable == null || Configuration == null)
+			Dictionary<UnrealTargetConfiguration, string> ExecutablePairs;
+			if (Executable == null && Configuration == null)
 			{
-				Executables = [];
+				ExecutablePairs = [];
 			}
 			else
 			{
-				Executables = [ new (Configuration!.Value, Executable!, Architecture ) ];
+				ExecutablePairs = new() { { (UnrealTargetConfiguration)Configuration!, (string)Executable! } };
 			}
 
-			GDKGameConfigGenerator.Create((UnrealTargetPlatform)Platform!, Logger, OutputDirectory!, TargetName, ProjectFile, Executables, CustomConfig: CustomConfig);
+			GDKGameConfigGenerator.Create((UnrealTargetPlatform)Platform!, Logger, OutputDirectory!, TargetName, ProjectFile, ExecutablePairs, CustomConfig: CustomConfig);
 
 			return Task.FromResult(0);
 		}
@@ -890,7 +868,7 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Helper function to create an action that will run this ToolMode
 		/// </summary>
-		public static Action CreateAction(TargetMakefileBuilder MakefileBuilder, UnrealTargetPlatform Platform, DirectoryReference OutputDirectory, string TargetName, FileReference? ProjectFile, UnrealTargetConfiguration? Configuration = null, string? ExecutableFileName = null, UnrealArch? Architecture = null, string CustomConfig = "")
+		public static Action CreateAction(TargetMakefileBuilder MakefileBuilder, UnrealTargetPlatform Platform, DirectoryReference OutputDirectory, string TargetName, FileReference? ProjectFile, UnrealTargetConfiguration? Configuration = null, string? ExecutableFileName = null, string CustomConfig = "")
 		{
 			Action GenAction = MakefileBuilder.CreateAction(ActionType.PostBuildStep);
 			GenAction.CommandPath = Unreal.DotnetPath;
@@ -904,11 +882,6 @@ namespace UnrealBuildTool.GDK
 			if (Configuration != null && ExecutableFileName != null)
 			{
 				GenAction.CommandArguments += $" -Executable =\"{ExecutableFileName}\" -Configuration={Configuration}";
-			}
-
-			if (Architecture != null)
-			{
-				GenAction.CommandArguments += $" -Architecture={Architecture}";
 			}
 
 			if (!String.IsNullOrEmpty(CustomConfig))

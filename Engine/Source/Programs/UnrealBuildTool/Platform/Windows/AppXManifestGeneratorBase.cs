@@ -14,29 +14,6 @@ using UnrealBuildBase;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// Information about an executable in an AppX manifest file
-	/// </summary>
-	public struct AppXManifestExecutable
-	{
-		/// Constructor
-		public AppXManifestExecutable(UnrealTargetConfiguration InConfiguration, string InExecutablePath, UnrealArch? InArchitecture = null)
-		{
-			Configuration = InConfiguration;
-			ExecutablePath = InExecutablePath;
-			Architecture = InArchitecture;
-		}
-
-		/// The build configuration
-		public readonly UnrealTargetConfiguration Configuration;
-
-		/// The path to the executable - relative or absolute
-		public readonly string ExecutablePath;
-
-		/// The executable architecture (optional)
-		public readonly UnrealArch? Architecture;
-	};
-
-	/// <summary>
 	/// Base class for VC appx manifest generation
 	/// </summary>
 	public abstract class AppXManifestGeneratorBase
@@ -484,12 +461,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Return the entire manifest element
 		/// </summary>
-		protected abstract XElement GetManifest(IEnumerable<AppXManifestExecutable> InExecutables, out string IdentityName);
+		protected abstract XElement GetManifest(Dictionary<UnrealTargetConfiguration, string> InExecutablePairs, out string IdentityName);
 
 		/// <summary>
 		/// Perform any platform-specific processing on the manifest before it is saved
 		/// </summary>
-		protected virtual void ProcessManifest(IEnumerable<AppXManifestExecutable> InExecutables, string ManifestName, string ManifestTargetPath, string ManifestIntermediatePath)
+		protected virtual void ProcessManifest(Dictionary<UnrealTargetConfiguration, string> InExecutablePairs, string ManifestName, string ManifestTargetPath, string ManifestIntermediatePath)
 		{
 		}
 
@@ -503,7 +480,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Create a manifest and return the list of modified files
 		/// </summary>
-		public List<string>? CreateManifest(string InManifestName, DirectoryReference OutputDirectory, string? InTargetName, FileReference? InProjectFile, IEnumerable<AppXManifestExecutable> InExecutables)
+		public List<string>? CreateManifest(string InManifestName, DirectoryReference OutputDirectory, string? InTargetName, FileReference? InProjectFile, Dictionary<UnrealTargetConfiguration, string> InExecutablePairs)
 		{
 			FileUtils.CreateDirectoryTree(OutputDirectory);
 
@@ -570,14 +547,14 @@ namespace UnrealBuildTool
 
 			// Create the manifest document
 			string? IdentityName = null;
-			XDocument ManifestXmlDocument = new XDocument(GetManifest(InExecutables, out IdentityName));
+			XDocument ManifestXmlDocument = new XDocument(GetManifest(InExecutablePairs, out IdentityName));
 
 			// Export manifest to the intermediate directory and add it to the manifest resources files for copying
 			FileReference ManifestIntermediateFile = FileReference.Combine(IntermediateDirectory, InManifestName);
 			FileReference ManifestTargetFile = FileReference.Combine(OutputDirectory, InManifestName);
 			ManifestXmlDocument.Save(ManifestIntermediateFile.FullName);
 			AppXResources.AddFileReference(ManifestIntermediateFile, InManifestName);
-			ProcessManifest(InExecutables, InManifestName, ManifestTargetFile.FullName, ManifestIntermediateFile.FullName);
+			ProcessManifest(InExecutablePairs, InManifestName, ManifestTargetFile.FullName, ManifestIntermediateFile.FullName);
 
 			// Generate the package resource index and copy all resource files to the output
 			FileReference ManifestTargetPath = FileReference.Combine(OutputDirectory, InManifestName);

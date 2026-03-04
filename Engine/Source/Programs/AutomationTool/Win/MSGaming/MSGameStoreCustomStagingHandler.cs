@@ -65,12 +65,6 @@ public class MSGameStoreCustomStagingHandler : CustomStagingHandler
 			return false;
 		}
 
-		// sanity check
-		if (GDKEdition < 251000 && Params.NoBootstrapExe && SC.StageTargets.Any(X => X.Receipt != null && !X.Receipt.Architectures.SingleArchitecture.bIsX64))
-		{
-			throw new AutomationException("October 2025 GDK or higher is required to use the GDK with ARM64 unless you use the bootstrapper (omit -NoBootstrapExe)");
-		}
-
 		return true;
 	}
 
@@ -248,10 +242,8 @@ public class MSGameStoreCustomStagingHandler : CustomStagingHandler
 				VerifyWindowsEnvironment();
 
 				// find the AUMID associated with the given ClientApp
-				TargetReceipt Receipt = SC.StageTargets.First(X => X.Receipt.Launch!.GetFileName() == Path.GetFileName(ClientApp)).Receipt;
-				UnrealTargetConfiguration Configuration = Receipt.Configuration;
-				UnrealArch? Architecture = Params.NoBootstrapExe ? Receipt.Architectures.SingleArchitecture : null;
-				string AUMIDName = GDKGameConfigGenerator.GetAUMIDFromProject(SC.StageTargetPlatform.PlatformType, CommandUtils.Logger, Params.RawProjectPath.Directory, Configuration, Architecture, Params.ShortProjectName, SC.CustomConfig);
+				UnrealTargetConfiguration Configuration = SC.StageTargets.First(X => X.Receipt.Launch!.GetFileName() == Path.GetFileName(ClientApp)).Receipt.Configuration;
+				string AUMIDName = GDKGameConfigGenerator.GetAUMIDFromProject(SC.StageTargetPlatform.PlatformType, CommandUtils.Logger, Params.RawProjectPath.Directory, Configuration, Params.ShortProjectName, SC.CustomConfig);
 				string PackageFamilyName = AUMIDName.Substring(0, AUMIDName.IndexOf('!'));
 
 				// see if the application has been deployed (either a staged or packaged build - it doesn't matter at this stage)

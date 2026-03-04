@@ -20,8 +20,8 @@ namespace AutomationUtils.GDK
 			DirectoryReference ManifestTargetDirectory = DirectoryReference.Combine(SC.ProjectRoot, "Saved", SC.StageTargetPlatform.PlatformType.ToString(), "Manifest");
 			InternalUtils.SafeDeleteDirectory(ManifestTargetDirectory.FullName);
 
-			List<AppXManifestExecutable> Executables = GetGameConfigExecutables(Params, SC, GameConfigPurpose.ForStaging, IniSection_TargetSettings);
-			GDKGameConfigGenerator.Create(SC.StageTargetPlatform.PlatformType, Logger, ManifestTargetDirectory, SC.ShortProjectName, Params.RawProjectPath, Executables, DLCFile: Params.DLCFile, CustomConfig: SC.CustomConfig, NoBootstrapExe: Params.NoBootstrapExe);
+			Dictionary<UnrealTargetConfiguration, string> ExecutablePairs = GetGameConfigExecutables(Params, SC, GameConfigPurpose.ForStaging, IniSection_TargetSettings);
+			GDKGameConfigGenerator.Create(SC.StageTargetPlatform.PlatformType, Logger, ManifestTargetDirectory, SC.ShortProjectName, Params.RawProjectPath, ExecutablePairs, DLCFile: Params.DLCFile, CustomConfig: SC.CustomConfig, NoBootstrapExe: Params.NoBootstrapExe);
 
 			if (Params.ApplyIoStoreOnDemand)
 			{
@@ -36,7 +36,7 @@ namespace AutomationUtils.GDK
 			ForStaging,
 			ForPackaging,
 		}
-		public static List<AppXManifestExecutable> GetGameConfigExecutables(ProjectParams Params, DeploymentContext SC, GameConfigPurpose Purpose, string IniSection_TargetSettings, UnrealTargetConfiguration? OnlyConfig = null)
+		public static Dictionary<UnrealTargetConfiguration, string> GetGameConfigExecutables(ProjectParams Params, DeploymentContext SC, GameConfigPurpose Purpose, string IniSection_TargetSettings, UnrealTargetConfiguration? OnlyConfig = null)
 		{
 			bool bForStaging = (Purpose == GameConfigPurpose.ForStaging);
 
@@ -47,14 +47,17 @@ namespace AutomationUtils.GDK
 				throw new AutomationException($"Could not find receipt for config {OnlyConfig!.Value} in currently stage targets - has the game been built & staged for this configuration?");
 			}
 
-			// special case for the Windows bootstrapper - this is in the game root and will run the most appropriate x64/arm64 executable automatically
-			// there is one bootstrapper per configuration (per build target)
+			Dictionary<UnrealTargetConfiguration, string> ExecutablePairs = FilteredStageTargets  // note: only takes the first staged file per configuration at the moment
+				.GroupBy( X => X.Receipt.Configuration )
+				.ToDictionary(X => X.Key, X => SC.GetStagedFileLocation(X.First().Receipt.Launch!).ToString());
+
 			if (!Params.NoBootstrapExe && SC.StageTargetPlatform.PlatformType.IsInGroup(UnrealPlatformGroup.Windows))
 			{
+				// bootstrap naming logic from WinPlatform.Automation.cs -> GetFilesToDeployOrStage
 				Dictionary<UnrealTargetConfiguration, List<string>> PerConfigExecutables = GetPerConfigBootstrapExecutables(Params, SC);
 					
 				bool bAllExist = PerConfigExecutables.Any();
-				List<AppXManifestExecutable> BootstrapExecutables = [];
+				Dictionary<UnrealTargetConfiguration, string> BootstrapExecutablePairs = [];
 				foreach (KeyValuePair<UnrealTargetConfiguration, List<string>> ConfigExecutables in PerConfigExecutables)
 				{
 					if (OnlyConfig != null && OnlyConfig!.Value != ConfigExecutables.Key)
@@ -62,9 +65,10 @@ namespace AutomationUtils.GDK
 						continue;
 					}
 
-					foreach (string Executable in ConfigExecutables.Value)
+					if (ConfigExecutables.Value.Any())
 					{
-						BootstrapExecutables.Add( new(ConfigExecutables.Key, Executable));
+						string Executable = ConfigExecutables.Value.First();
+						BootstrapExecutablePairs.Add( ConfigExecutables.Key, Executable );
 
 						bAllExist &= bForStaging ? SC.FilesToStage.NonUFSSystemFiles.ContainsKey(new StagedFileReference(Executable)) : FileReference.Exists(FileReference.Combine(SC.StageDirectory, Executable));
 					}
@@ -73,30 +77,24 @@ namespace AutomationUtils.GDK
 				// only use the bootstrap executables if they exist (to allow for development iteration scenarios). Bootstrap must exist for distribution
 				if (Params.Distribution || bAllExist)
 				{
-					return BootstrapExecutables;
+					ExecutablePairs = BootstrapExecutablePairs;
 				}
 			}
-
-
-			// build the list of executables, applying config remapping as necessary
-			List<AppXManifestExecutable> Executables = [];
-			ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(SC.RawProjectPath), SC.StageTargetPlatform.PlatformType, SC.CustomConfig);
-			foreach ( StageTarget Target in FilteredStageTargets)
+			else if (Params.NoBootstrapExe)
 			{
-				UnrealTargetConfiguration Config = Target.Receipt.Configuration;
-				UnrealArch Arch = Target.Receipt.Architectures.SingleArchitecture;
-				string Executable = SC.GetStagedFileLocation(Target.Receipt.Launch!).ToString();
+				ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(SC.RawProjectPath), SC.StageTargetPlatform.PlatformType, SC.CustomConfig);
 
-				string ConfigEntry = $"OverrideLaunchExe_{Config}_{Arch}";
-				if (EngineIni.GetString(IniSection_TargetSettings, ConfigEntry, out string OverrideExectuablePath) && !string.IsNullOrEmpty(OverrideExectuablePath))
+				foreach (UnrealTargetConfiguration Config in ExecutablePairs.Keys)
 				{
-					Executable = OverrideExectuablePath;
+					string ConfigEntry = $"OverrideLaunchExe_{Config}_x64";
+					if (EngineIni.GetString(IniSection_TargetSettings, ConfigEntry, out string OverrideExectuablePath) && !string.IsNullOrEmpty(OverrideExectuablePath))
+					{
+						ExecutablePairs[Config] = OverrideExectuablePath;
+					}
 				}
-
-				Executables.Add( new(Config, Executable, Arch));
 			}
 
-			return Executables;
+			return ExecutablePairs;
 		}
 
 		public static Dictionary<UnrealTargetConfiguration, List<string>> GetPerConfigBootstrapExecutables(ProjectParams Params, DeploymentContext SC)
