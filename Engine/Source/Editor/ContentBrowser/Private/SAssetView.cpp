@@ -78,7 +78,7 @@
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
-
+#include "Widgets/Text/SMultiLineEditableText.h"
 #include "ISourceControlModule.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 
@@ -1528,13 +1528,14 @@ void SAssetView::Construct( const FArguments& InArgs )
 				SNew(SScrollBox)
 				.Visibility( this, &SAssetView::IsAssetShowWarningTextVisible )
 				+SScrollBox::Slot()
+				.Padding(8.f)
 				[
-					// A warning to display when there are no assets to show
-					SNew( STextBlock )
-					.Justification( ETextJustify::Center )
-					.Text( this, &SAssetView::GetAssetShowWarningText )
-					.Visibility( this, &SAssetView::IsAssetShowWarningTextVisible )
-					.AutoWrapText( true )
+					// A warning to display when there are no assets to show, allow text copy
+					SNew(SMultiLineEditableText)
+					.IsReadOnly(true)
+					.Justification(ETextJustify::Left)
+					.Text(this, &SAssetView::GetAssetShowWarningText)
+					.AutoWrapText(true)
 				]
 			]
 
@@ -6348,7 +6349,7 @@ void SAssetView::SetSortParameters(
 
 EVisibility SAssetView::IsAssetShowWarningTextVisible() const
 {
-	return (FilteredAssetItems.Num() > 0 || bQuickFrontendListRefreshRequested) ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
+	return (FilteredAssetItems.Num() > 0 || bQuickFrontendListRefreshRequested) ? EVisibility::Collapsed : EVisibility::Visible;
 }
 
 FText SAssetView::GetAssetShowWarningText() const
