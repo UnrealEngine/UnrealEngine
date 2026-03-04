@@ -415,6 +415,7 @@ FOnDemandContentInstaller::FRequest::FInstall::FInstall(
 FOnDemandContentInstaller::FOnDemandContentInstaller(FOnDemandIoStore& InIoStore)
 	: IoStore(InIoStore)
 	, InstallerPipe(TEXT("IoStoreOnDemandInstallerPipe"))
+	, bMMapCasEnabled(InIoStore.InstallCache->IsCasEnabled(EOnDemandInstallCasType::MMap))
 {
 }
 
@@ -638,6 +639,16 @@ void FOnDemandContentInstaller::ReportAnalytics(TArray<FAnalyticsEventAttribute>
 	FOnDemandContentInstallerStats::ReportAnalytics(OutAnalyticsArray);
 }
 
+EOnDemandInstallCasType FOnDemandContentInstaller::GetCasType(EIoChunkType ChunkType) const
+{
+	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::General;
+	if (bMMapCasEnabled && ChunkType == EIoChunkType::MemoryMappedBulkData)
+	{
+		CasType = EOnDemandInstallCasType::MMap;
+	}
+	return CasType;
+}
+
 bool FOnDemandContentInstaller::CanExecuteRequest(FRequest& Request) const
 {
 	bool bExecute = false;
@@ -727,11 +738,18 @@ void FOnDemandContentInstaller::TryExecuteNextRequest()
 
 					if (bExecuteFlush)
 					{
-						// TODO: IadMultiCAS: content installer needs to determine which chunks go to which CAS
-						FResult Result = IoStore.InstallCache->Flush(EOnDemandInstallCasType::General);
-						if (Result.HasError())
+						for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
 						{
-							UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to flush pending chunks, Reason %s"), *LexToString(Result.GetError()));
+							if (!IoStore.InstallCache->IsCasEnabled(CasType))
+							{
+								continue;
+							}
+
+							FResult Result = IoStore.InstallCache->Flush(CasType);
+							if (Result.HasError())
+							{
+								UE_LOGF(LogIoStoreOnDemand, Error, "Failed to flush pending chunks from %ls, Reason %ls", LexToString(CasType), *LexToString(Result.GetError()));
+							}
 						}
 					}
 				},
@@ -1046,7 +1064,8 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 	PinCachedChunks(InstallRequest, [&Request, &TotalContentSize, &TotalInstallSize](const int32 ContainerIndex, const int32 EntryIndex, const bool bCached)
 	{
 		FRequest::FInstall& InstallRequest = Request.AsInstall();
-		const FOnDemandChunkEntry& Entry = InstallRequest.ResolvedChunks[ContainerIndex].Container->ChunkEntries[EntryIndex];
+		const FSharedOnDemandContainer& Container = InstallRequest.ResolvedChunks[ContainerIndex].Container;
+		const FOnDemandChunkEntry& Entry = Container->ChunkEntries[EntryIndex];
 		TotalContentSize += Entry.GetDiskSize();
 
 		if (bCached)
@@ -1083,28 +1102,34 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 	if (CVars::EnableConcurentInstallRequests() == false)
 	{
 		// Make sure we have enough space in the cache
-		uint64 BytesToInstall = 0;
+		TStaticArray<uint64, EOnDemandInstallCasType::Count> BytesToInstall(EInPlace::InPlace, 0);
 		{
 			TSet<FIoHash> ChunksToInstall;
 			ChunksToInstall.Reserve(InstallRequest.HttpRequestHandles.Num());
 			for (FChunkHttpRequestHandle& HttpRequest : InstallRequest.HttpRequestHandles)
 			{
-				FSharedOnDemandContainer& Container = InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
+				const FSharedOnDemandContainer& Container = InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
 				const FOnDemandChunkEntry& ChunkEntry = Container->ChunkEntries[HttpRequest.EntryIndex];
 
 				bool bAlreadyInSet = false;
 				ChunksToInstall.Add(ChunkEntry.Hash, &bAlreadyInSet);
 				if (!bAlreadyInSet)
 				{
-					BytesToInstall += ChunkEntry.GetDiskSize();
+					const FIoChunkId& ChunkId = Container->ChunkIds[HttpRequest.EntryIndex];
+					BytesToInstall[GetCasType(ChunkId.GetChunkType())] += ChunkEntry.GetDiskSize();
 				}
 			}
 		}
 
-		// TODO: IadMultiCAS: content installer needs to determine which chunks go to which CAS
-		if (Request.Result = IoStore.InstallCache->Purge(EOnDemandInstallCasType::General, BytesToInstall); Request.Result.HasError())
+		for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
 		{
-			return CompleteInstallRequest(Request);
+			if (BytesToInstall[CasType] > 0)
+			{
+				if (Request.Result = IoStore.InstallCache->Purge(CasType, BytesToInstall[CasType]); Request.Result.HasError())
+				{
+					return CompleteInstallRequest(Request);
+				}
+			}
 		}
 	}
 
@@ -1342,8 +1367,18 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 		{
 			TRACE_COUNTER_INCREMENT(OnDemandContentInstaller_HttpRequestsSuccess);
 
-			// TODO: IadMultiCAS: content installer needs to determine which chunks go to which CAS
-			TResult<bool> PutResult = IoStore.InstallCache->PutChunk(EOnDemandInstallCasType::General, MoveTemp(Chunk), ChunkHash);
+			// Peek the first request waiting on the chunk to determine CasType
+			EOnDemandInstallCasType CasType = EOnDemandInstallCasType::General;
+			{
+				const FChunkHttpRequestHandle& HttpRequest = *ChunkRequest.ChunkRequestHttpHandles.PeekHead();
+				const FRequest& Request = *HttpRequest.OwnerRequest;
+				const FRequest::FInstall& InstallRequest = Request.AsInstall();
+				const FSharedOnDemandContainer& Container = InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
+				const FIoChunkId& ChunkId = Container->ChunkIds[HttpRequest.EntryIndex];
+				CasType = GetCasType(ChunkId.GetChunkType());
+			}
+
+			TResult<bool> PutResult = IoStore.InstallCache->PutChunk(CasType, MoveTemp(Chunk), ChunkHash);
 			if (PutResult.HasError())
 			{
 				Result = MakeError(PutResult.StealError());
@@ -1371,17 +1406,21 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 
 						const FRequest& Request = *ChunkHttpRequestHandle->OwnerRequest;
 						const FRequest::FInstall& InstallRequest = Request.AsInstall();
-						const FSharedOnDemandContainer& Container = InstallRequest.ResolvedChunks[ChunkHttpRequestHandle->ContainerIndex].Container;
-						const FOnDemandChunkEntry& ChunkEntry = Container->ChunkEntries[ChunkHttpRequestHandle->EntryIndex];
+						const FSharedOnDemandContainer& Container = InstallRequest.ResolvedChunks[ChunkHttpRequestHandle->ContainerIndex].Container;						
+						const FIoChunkId& ChunkId = Container->ChunkIds[ChunkHttpRequestHandle->EntryIndex];
 
-						PendingDownloadSize += ChunkEntry.GetDiskSize();
+						const EOnDemandInstallCasType PendingCasType = GetCasType(ChunkId.GetChunkType());
+						if (PendingCasType == CasType)
+						{
+							const FOnDemandChunkEntry& ChunkEntry = Container->ChunkEntries[ChunkHttpRequestHandle->EntryIndex];
+							PendingDownloadSize += ChunkEntry.GetDiskSize();
+						}
 					}
 
-					// TODO: IadMultiCAS: content installer needs to determine which chunks go to which CAS
-					Result = IoStore.InstallCache->Purge(EOnDemandInstallCasType::General, PendingDownloadSize);
+					Result = IoStore.InstallCache->Purge(CasType, PendingDownloadSize);
 					if (Result.HasValue())
 					{
-						PutResult = IoStore.InstallCache->PutChunk(EOnDemandInstallCasType::General, MoveTemp(Chunk), ChunkHash);
+						PutResult = IoStore.InstallCache->PutChunk(CasType, MoveTemp(Chunk), ChunkHash);
 						if (PutResult.HasError())
 						{
 							Result = MakeError(PutResult.StealError());
@@ -1501,9 +1540,17 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 			TEXT("OK"));
 	}
 
+	InstallRequest.bUsesMMapCas = InstallRequest.bUsesMMapCas || GetCasType(ChunkId.GetChunkType()) == EOnDemandInstallCasType::MMap;
 	const bool bCompleted = ++InstallRequest.DownloadedChunkCount >= InstallRequest.HttpRequestHandles.Num();
 	if (bCompleted)
 	{
+		// Cannot read from pending buffer for MMap chunks, must flush to disk
+		if (Request.IsOk() && InstallRequest.bUsesMMapCas)
+		{
+			// TODO: this could be a partial flush if pending chunks was sorted by request
+			Request.Result = IoStore.InstallCache->Flush(EOnDemandInstallCasType::MMap);
+		}
+
 		CompleteInstallRequest(Request);
 	}
 	else
