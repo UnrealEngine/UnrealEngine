@@ -487,10 +487,6 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 			// Add handle to list of objects pending EndReplication indicate that it should be destroyed during next update
 			// We need to do this to cover the case where the torn off object not yet has been added to the scope.
 			AddPendingEndReplication(Handle, InternalReplicationIndex, EndReplicationFlags);
-
-			// Detach instance as we must assume that we should not access the object after this call.
-			ObjectData.bPendingEndReplication = 1U;
-			InternalDetachInstanceFromNetRefHandle(InternalReplicationIndex);
 		}
 		else 
 		{
@@ -906,6 +902,10 @@ void UReplicationBridge::InternalTearOff(FNetRefHandle Handle)
 	// Mark object as being torn-off and that we should no longer propagate state changes
 	ObjectData.bTearOff = 1U;
 	ObjectData.bShouldPropagateChangedStates = 0U;
+
+	// Detach instance as we must assume that we should not access the object after this call.
+	ObjectData.bPendingEndReplication = 1U;
+	InternalDetachInstanceFromNetRefHandle(InternalObjectIndex);
 }
 
 bool UReplicationBridge::IsReplicatedHandle(FNetRefHandle Handle) const
