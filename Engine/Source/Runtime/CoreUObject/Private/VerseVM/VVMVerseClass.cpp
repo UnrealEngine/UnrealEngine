@@ -181,11 +181,9 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	}
 
 #if WITH_VERSE_BPVM
-	// Only do this for classes we're loading from disk/file -- in-memory generated ones
-	// do this in Verse::FUObjectGenerator
-	if (Ar.IsLoading())
+	if (!IsUHTNative())
 	{
-		// Connect native function thunks of loaded classes
+		// Connect native function thunks
 		for (const FNativeFunctionLookup& NativeFunctionLookup : NativeFunctionLookupTable)
 		{
 			UFunction* Function = FindFunctionByName(NativeFunctionLookup.Name);
@@ -1899,18 +1897,6 @@ void UVerseClass::BindVerseFunction(const char* DecoratedFunctionName, FNativeFu
 {
 	FString UEName = Verse::Names::VerseFuncToUEName(FString(DecoratedFunctionName));
 	FName UEFName = FName(UEName);
-
-	// If this class has yet to be loaded, or was just loaded, deal with it later in UVerseClass::Link
-	if (!HasAnyFlags(RF_NeedLoad | RF_WasLoaded))
-	{
-		// Not a loaded class, bind immediately
-		UFunction* UeFunction = FindFunctionByName(UEFName);
-		if (ensureAlwaysMsgf(UeFunction, TEXT("Missing generated function: `%s.%s`"), *GetName(), *UEName))
-		{
-			UeFunction->SetNativeFunc(NativeThunkPtr);
-			UeFunction->FunctionFlags |= FUNC_Native;
-		}
-	}
 
 	// Register this native call in the NativeFunctionLookupTable
 	FNativeFunctionLookup* FuncMapping = NativeFunctionLookupTable.FindByPredicate([UEFName](const FNativeFunctionLookup& NativeFunctionLookup) {
