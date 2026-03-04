@@ -341,6 +341,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 	FRDGTextureRef NumFramesAccumulated = nullptr;
 	FRDGTextureRef VisualizeTemporalFilterTexture = nullptr;
 	FRDGTextureRef VisualizeSpatialFilterTexture = nullptr;
+	FRDGTextureRef SceneColorBeforeDenoising = nullptr;
 
 	const bool bVisualize = MegaLights::ShouldAddVisualizePostProcessingPass(View);
 
@@ -461,6 +462,9 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 				GroupCount);
 		}
 	}
+	
+	// Copy SceneColor before it's overwritten by Spatial Filtering (only when MegaFilters is enabled)
+	SceneColorBeforeDenoising = AddMegaFiltersTextureCopy(GraphBuilder, View, OutputColorTarget, UE::Renderer::Private::EMegaFiltersPassType::MegaLights, TEXT("MegaLights.SceneColorBeforeDenoising"));
 
 	// Spatial filter
 	{
@@ -518,11 +522,11 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 			MegaFiltersInputs.OutputViewRects.Add(View.ViewRect);
 			MegaFiltersInputs.Variables.Emplace(TInPlaceType<float>(), View.PreExposure);
 
-			MegaFiltersInputs.Textures.Add(OutputColorTarget);
-			MegaFiltersInputs.Textures.Add(DiffuseLighting);
-			MegaFiltersInputs.Textures.Add(SpecularLighting);
-			MegaFiltersInputs.Textures.Add(LightingMoments);
-			MegaFiltersInputs.Textures.Add(ShadingConfidence);
+			MegaFiltersInputs.Textures.Add(OutputColorTarget); // 0
+			MegaFiltersInputs.Textures.Add(ResolvedDiffuseLighting);  // 1
+			MegaFiltersInputs.Textures.Add(ResolvedSpecularLighting); // 2
+			MegaFiltersInputs.Textures.Add(HistoryScreenParameters.EncodedHistoryScreenCoordTexture);  // 3
+			MegaFiltersInputs.Textures.Add(SceneColorBeforeDenoising);  // 4
 		}
 
 		// Output is written to OutputColorTarget directly, so no postprocessing for output.

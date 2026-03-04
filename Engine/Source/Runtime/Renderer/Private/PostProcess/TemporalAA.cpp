@@ -1134,6 +1134,20 @@ UE::Renderer::Private::IMegaFilters::FOutputs AddMegaFiltersPass(FRDGBuilder& Gr
 	return MegaFilterOutputs;
 }
 
+FRDGTextureRef AddMegaFiltersTextureCopy(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SourceTexture, UE::Renderer::Private::EMegaFiltersPassType PassType, const TCHAR* TextureName)
+{
+    const UE::Renderer::Private::IMegaFilters* MegaFiltersToUse = View.Family->GetMegaFiltersInterface();
+
+    if (MegaFiltersToUse && SourceTexture)
+    {
+        FRDGTextureRef Copy = GraphBuilder.CreateTexture(SourceTexture->Desc, TextureName);
+        AddCopyTexturePass(GraphBuilder, SourceTexture, Copy);
+        return Copy;
+    }
+
+    return nullptr;
+}
+
 EMainTAAPassConfig GetMainTAAPassConfig(const FViewInfo& View)
 {
 	if (!IsPostProcessingEnabled(View) && !View.bSceneCaptureMainViewJitter)

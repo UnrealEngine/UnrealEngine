@@ -319,3 +319,9 @@ UE::Renderer::Private::IMegaFilters::FOutputs AddMegaFiltersPass(
 	const TCHAR* Name,
 	const UE::Renderer::Private::IMegaFilters::FInputs& Inputs);
 
+FRDGTextureRef AddMegaFiltersTextureCopy(
+    FRDGBuilder& GraphBuilder,
+    const FViewInfo& View,
+    FRDGTextureRef SourceTexture,
+    UE::Renderer::Private::EMegaFiltersPassType PassType,
+    const TCHAR* TextureName);
