@@ -624,10 +624,33 @@ TSharedRef<SWidget> SPackagesDialog::GenerateWidgetForItemAndColumn( TSharedPtr<
 	else if (ColumnID == SPackagesDialogDefs::ColumnID_AssetLabel)
 	{
 		const FString& AssetDisplayName = Item->GetAssetDisplayName();
+		const FSlateIcon& AssetIcon = Item->GetAssetIcon();
+		FText TypeName;
+		FColor TypeColor;
+		Item->GetTypeNameAndColor(TypeName, TypeColor);
 
 		ItemContentWidget = SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
 			.Padding(RowPadding)
+			[
+				SNew(SBox)
+				.MaxAspectRatio(1.f)
+				.HeightOverride(16.f)
+				.WidthOverride(16.f)
+				[
+					SNew(SImage)
+					.ToolTipText(TypeName)
+					.ColorAndOpacity(TypeColor)
+					.Image(AssetIcon.GetIcon())
+					.IsEnabled(!Item->IsDisabled())
+				]
+			]
+			+SHorizontalBox::Slot()
+			.Padding(RowPadding)
+			.FillWidth(1.f)
 			[
 				SNew(STextBlock)
 				.Text(FText::FromString(AssetDisplayName))
@@ -667,10 +690,7 @@ TSharedRef<SWidget> SPackagesDialog::GenerateWidgetForItemAndColumn( TSharedPtr<
 	}
 	else if (ColumnID == SPackagesDialogDefs::ColumnID_TypeLabel)
 	{
-		// Extract the type and color for the package
-		FColor PackageColor;
-		FText PackageType;
-		Item->GetTypeNameAndColor(PackageType, PackageColor);
+		const FText PackageType = Item->GetTypeName();
 
 		ItemContentWidget = SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
@@ -680,7 +700,6 @@ TSharedRef<SWidget> SPackagesDialog::GenerateWidgetForItemAndColumn( TSharedPtr<
 				.Text(PackageType)
 				.ToolTipText(PackageType)
 				.IsEnabled(!Item->IsDisabled())
-				.ColorAndOpacity(PackageColor)
 			];
 	}
 	else if (ColumnID == SPackagesDialogDefs::ColumnID_CheckedOutByLabel)
