@@ -1374,10 +1374,12 @@ struct FTargetFileVisitor : IPlatformFile::FDirectoryStatVisitor
 				UE_LOG(LogDesktopPlatform, Log, TEXT("Found target file %s newer than cache"), InFileNameOrDirectory);
 				bCacheInvalid = true;
 			}
+			// Any target file found on disk not in the TargetInfo.json is assumed to not be 
+			// relevant for the current build since anything new on disk hasn't been built at all. 
 			if (RemainingTargetNames.Remove(TargetName) != 1)
 			{
-				UE_LOG(LogDesktopPlatform, Log, TEXT("Found target file %s not present in cache"), InFileNameOrDirectory);
-				bCacheInvalid = true;
+				UE_LOG(LogDesktopPlatform, Log, TEXT("Found target file %s not present in cache. Ignoring."), InFileNameOrDirectory);
+				return true;
 			}
 			
 			return !bCacheInvalid;
