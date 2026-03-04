@@ -66,6 +66,11 @@ public:
 	HTTP_API virtual void SetPriority(EHttpRequestPriority InPriority) override;
 	HTTP_API virtual EHttpRequestPriority GetPriority() const override;
 
+	HTTP_API virtual void ClearInCaseOfRetry();
+
+	HTTP_API void SetStatus(EHttpRequestStatus::Type InCompletionStatus);
+	HTTP_API void SetFailureReason(EHttpFailureReason InFailureReason);
+
 protected:
 	/**
 	 * Check if this request is valid or allowed, before actually process the request
@@ -75,10 +80,6 @@ protected:
 	HTTP_API void PopulateUserAgentHeader();
 	virtual bool SetupRequest() = 0;
 	HTTP_API bool PreCheck() const;
-	HTTP_API virtual void ClearInCaseOfRetry();
-
-	HTTP_API void SetStatus(EHttpRequestStatus::Type InCompletionStatus);
-	HTTP_API void SetFailureReason(EHttpFailureReason InFailureReason);
 
 	/**
 	 * Finish the request when it's not in http manager

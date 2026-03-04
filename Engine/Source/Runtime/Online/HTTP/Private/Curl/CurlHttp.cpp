@@ -1101,6 +1101,7 @@ void FCurlHttpRequest::ClearInCaseOfRetry()
 	LastReportedBytesRead = 0;
 	TotalBytesRead = 0;
 	bAnyHttpActivity = false;
+	bCurlRequestCompleted = false;
 
 	// Clear the info cache log so we don't output messages from previous requests when reusing/retrying a request
 	{

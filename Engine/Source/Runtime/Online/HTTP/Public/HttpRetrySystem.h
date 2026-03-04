@@ -181,6 +181,7 @@ namespace FHttpRetrySystem
 		TWeakPtr<FManager> RetryManager;
 		/** Save the last response before the retry */
 		FHttpResponsePtr LastResponse;
+		EHttpFailureReason LastFailureReason = EHttpFailureReason::None;
 		bool bLastSucceeded = false;
 
 		/** Exponential backoff curve */
@@ -231,7 +232,6 @@ protected:
 	{
 		FHttpRetryRequestEntry(TSharedRef<FRequest, ESPMode::ThreadSafe>& InRequest);
 
-		bool bShouldCancel;
 		uint32 CurrentRetryCount;
 		uint32 CurrentRetryCountForConnectionError;
 		double RequestStartTimeAbsoluteSeconds;
