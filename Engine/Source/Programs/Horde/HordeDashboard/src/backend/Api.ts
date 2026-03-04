@@ -5551,3 +5551,100 @@ export type DeepLinkResponse = {
 	/// The deep link url
 	url?: string;
 }
+
+// #region -- Storage Dashboard --
+
+/** Consolidated storage dashboard response */
+export type GetStorageDashboardResponse = {
+	status: StorageDashboardStatus;
+	gcMetrics: StorageDashboardGcMetrics;
+	collectionStats: StorageDashboardCollectionStats;
+}
+
+/** Live GC configuration and namespace status */
+export type StorageDashboardStatus = {
+	enableGc: boolean;
+	enableGcVerification: boolean;
+	gcWorkerCount: number;
+	gcQueueLimit: number;
+	enableReliableGcEnqueue: boolean;
+	enablePerNamespaceQueueIsolation: boolean;
+	gcBlobIngestionBatchSize: number;
+	gcBatchSize: number;
+	bundleCacheDir: string;
+	bundleCacheSize: string;
+	namespaces: StorageNamespaceStatus[];
+	backends: StorageBackendInfo[];
+}
+
+/** Per-namespace status */
+export type StorageNamespaceStatus = {
+	id: string;
+	backend: string;
+	prefix: string;
+	gcFrequencyHrs: number;
+	gcDelayHrs: number;
+	gcQueueDepth: number;
+	isPaused: boolean;
+	lastGcTime?: string;
+	enableAliases: boolean;
+}
+
+/** Storage backend configuration */
+export type StorageBackendInfo = {
+	id: string;
+	type: string;
+	bucketName?: string;
+	bucketPath?: string;
+	region?: string;
+	containerName?: string;
+	gcsBucketName?: string;
+	gcsBucketPath?: string;
+	baseDir?: string;
+	secondaryBackend?: string;
+}
+
+/** GC metric entries container */
+export type StorageDashboardGcMetrics = {
+	entries: StorageGcMetricEntry[];
+}
+
+/** Single GC metric entry (per-tick snapshot) */
+export type StorageGcMetricEntry = {
+	time: string;
+	namespaceId: string;
+	blobsDeleted: number;
+	blobsChecked: number;
+	bytesFreed: number;
+	blobsIngested: number;
+	queueDepth: number;
+	sweepDurationMs: number;
+	wasPaused: boolean;
+	enqueueFailures: number;
+	throttleEvents: number;
+	refsExpired: number;
+}
+
+/** MongoDB collection stats container */
+export type StorageDashboardCollectionStats = {
+	entries: CollectionStatsSnapshot[];
+}
+
+/** A single collection stats snapshot in time */
+export type CollectionStatsSnapshot = {
+	time: string;
+	collections: CollectionStat[];
+}
+
+/** Stats for a single MongoDB collection */
+export type CollectionStat = {
+	name: string;
+	documentCount: number;
+	dataSizeBytes: number;
+	indexSizeBytes: number;
+	storageSizeBytes: number;
+	avgDocSizeBytes: number;
+	fragmentationRatio: number;
+}
+
+// #endregion -- Storage Dashboard --

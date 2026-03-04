@@ -594,6 +594,14 @@ export const TopNav: React.FC<{ suppressServer?: boolean }> = observer(({ suppre
          }
       }
 
+      if (dashboard.hordeAdmin) {
+         resourceItems.push({
+            key: "admin_storage",
+            text: "Storage",
+            link: `/storage`
+         });
+      }
+
 
       if (features?.showAccounts) {
          resourceItems.push({
