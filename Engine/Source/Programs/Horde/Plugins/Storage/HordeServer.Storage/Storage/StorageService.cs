@@ -3,6 +3,7 @@
 using System.Buffers;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Linq.Expressions;
 using System.Threading.Channels;
 using EpicGames.Core;
@@ -535,6 +536,12 @@ namespace HordeServer.Storage
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 
+		readonly Counter<long> _gcBlobsDeletedCounter;
+		readonly Counter<long> _gcBlobsIngestedCounter;
+		readonly Counter<long> _gcEnqueueFailuresCounter;
+		readonly Counter<long> _gcTickThrottleEventsCounter;
+		readonly Histogram<double> _gcReachabilityCheckDuration;
+
 		readonly IMongoCollection<BlobInfo> _blobCollection;
 		readonly IMongoCollection<RefInfo> _refCollection;
 		readonly IMongoCollection<Stats> _statsCollection;
@@ -578,7 +585,7 @@ namespace HordeServer.Storage
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public StorageService(IMongoService mongoService, IRedisService redisService, IClock clock, BundleCache bundleCache, IMemoryCache memoryCache, IObjectStoreFactory objectStoreFactory, IOptionsMonitor<StorageConfig> storageConfig, IOptions<StorageServerConfig> staticStorageConfig, Tracer tracer, ILogger<StorageService> logger)
+		public StorageService(IMongoService mongoService, IRedisService redisService, IClock clock, BundleCache bundleCache, IMemoryCache memoryCache, IObjectStoreFactory objectStoreFactory, IOptionsMonitor<StorageConfig> storageConfig, IOptions<StorageServerConfig> staticStorageConfig, Tracer tracer, Meter meter, ILogger<StorageService> logger)
 		{
 			_redisService = redisService;
 			_clock = clock;
@@ -589,6 +596,12 @@ namespace HordeServer.Storage
 			_staticStorageConfig = staticStorageConfig;
 			_tracer = tracer;
 			_logger = logger;
+
+			_gcBlobsDeletedCounter = meter.CreateCounter<long>("horde.gc.blobs.deleted");
+			_gcBlobsIngestedCounter = meter.CreateCounter<long>("horde.gc.blobs.ingested");
+			_gcEnqueueFailuresCounter = meter.CreateCounter<long>("horde.gc.enqueue.failures");
+			_gcTickThrottleEventsCounter = meter.CreateCounter<long>("horde.gc.tick.throttle.events");
+			_gcReachabilityCheckDuration = meter.CreateHistogram<double>("horde.gc.reachability.check.duration", unit: "ms");
 
 			List<MongoIndex<BlobInfo>> blobIndexes = new List<MongoIndex<BlobInfo>>();
 			blobIndexes.Add(keys => keys.Ascending(x => x.Imports));
@@ -950,12 +963,17 @@ namespace HordeServer.Storage
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(StorageService)}.{nameof(TickBlobsAsync)}");
 
+			StorageConfig storageConfig = _storageConfig.CurrentValue;
 			GcState gcState = await _gcState.GetAsync(cancellationToken);
 
 			DateTime ingestTimeUtc = _clock.UtcNow - TimeSpan.FromHours(12.0);
 
 			// Get the current state of the storage system
-			State state = CreateState(_storageConfig.CurrentValue);
+			State state = CreateState(storageConfig);
+
+			// Drain deferred re-scan sets from previous ticks (always, regardless of isolation flag).
+			// This ensures deferred blobs are not stranded if the flag is toggled off.
+			await DrainDeferredSetsAsync(gcState, storageConfig, cancellationToken);
 
 			long ingestedCount = 0;
 
@@ -971,55 +989,140 @@ namespace HordeServer.Storage
 				}
 
 				// Fetch the next batch of blobs
-				List<BlobInfo> current = await _blobCollection.Find(x => x.Id > gcState.LastImportBlobInfoId && x.Id < latestInfoId).SortBy(x => x.Id).Limit(500).ToListAsync(cancellationToken);
+				List<BlobInfo> current = await _blobCollection.Find(x => x.Id > gcState.LastImportBlobInfoId && x.Id < latestInfoId).SortBy(x => x.Id).Limit(storageConfig.GcBlobIngestionBatchSize).ToListAsync(cancellationToken);
 				if (current.Count == 0)
 				{
 					break;
 				}
 
-				// Wait until there's some space in the queue
-				int delaySecs = 1;
-				while (await ShouldPauseBlobTickAsync(current, cancellationToken))
+				// Check which namespaces have backed-up GC queues
+				HashSet<NamespaceId>? pausedNamespaces = await GetPausedNamespacesAsync(storageConfig, current, cancellationToken);
+
+				// DEFAULT PATH (isolation disabled): preserve current behavior exactly.
+				// If ANY namespace is backed up, pause the entire scan.
+				if (!storageConfig.EnablePerNamespaceQueueIsolation)
 				{
-					await Task.Delay(TimeSpan.FromSeconds(delaySecs), cancellationToken);
-					delaySecs = Math.Min(delaySecs * 2, 128);
+					if (pausedNamespaces != null)
+					{
+						int delaySecs = 1;
+						while (pausedNamespaces != null)
+						{
+							await Task.Delay(TimeSpan.FromSeconds(delaySecs), cancellationToken);
+							delaySecs = Math.Min(delaySecs * 2, 128);
+							pausedNamespaces = await GetPausedNamespacesAsync(storageConfig, current, cancellationToken);
+						}
+					}
 				}
 
-				// Add a check record for each new blob
+				// Add check records for each new blob (with optional per-namespace isolation)
 				_logger.LogDebug("Adding {NumBlobs} blobs for GC consideration ({FirstId} to {LastId})", current.Count, current[0].Id, current[^1].Id);
+
+				// Collect entries for batched Redis write when reliable enqueue is enabled
+				Dictionary<NamespaceId, List<SortedSetEntry<ObjectId>>>? batchEntries = storageConfig.EnableReliableGcEnqueue
+					? new Dictionary<NamespaceId, List<SortedSetEntry<ObjectId>>>()
+					: null;
+
+				double score = GetGcTimestamp();
 				foreach (BlobInfo blobInfo in current)
 				{
 					if (blobInfo.Shadow)
 					{
-						_logger.LogWarning("Referenced blob {NamespaceId} {Path} was never uploaded.", blobInfo.NamespaceId, blobInfo.Path); 
+						_logger.LogWarning("Referenced blob {NamespaceId} {Path} was never uploaded.", blobInfo.NamespaceId, blobInfo.Path);
 					}
-					AddGcCheckRecord(blobInfo.NamespaceId, blobInfo.Id, latestInfoId);
+
+					// Per-namespace isolation: defer blobs from backed-up namespaces
+					if (storageConfig.EnablePerNamespaceQueueIsolation && pausedNamespaces != null && pausedNamespaces.Contains(blobInfo.NamespaceId))
+					{
+						await _redisService.GetDatabase().SetAddAsync(GetDeferredScanSet(blobInfo.NamespaceId), blobInfo.Id.ToByteArray());
+						continue;
+					}
+
+					if (blobInfo.Id < latestInfoId)
+					{
+						if (batchEntries != null)
+						{
+							if (!batchEntries.TryGetValue(blobInfo.NamespaceId, out List<SortedSetEntry<ObjectId>>? entries))
+							{
+								entries = new List<SortedSetEntry<ObjectId>>();
+								batchEntries[blobInfo.NamespaceId] = entries;
+							}
+							entries.Add(new SortedSetEntry<ObjectId>(blobInfo.Id, score));
+						}
+						else
+						{
+							_ = _redisService.GetDatabase().SortedSetAddAsync(GetGcCheckSet(blobInfo.NamespaceId), blobInfo.Id, score, flags: CommandFlags.FireAndForget);
+						}
+					}
+				}
+
+				// Flush batched entries (reliable enqueue path)
+				if (batchEntries != null)
+				{
+					foreach ((NamespaceId nsId, List<SortedSetEntry<ObjectId>> entries) in batchEntries)
+					{
+						try
+						{
+							await _redisService.GetDatabase().SortedSetAddAsync(GetGcCheckSet(nsId), entries.ToArray());
+						}
+						catch (Exception ex)
+						{
+							_gcEnqueueFailuresCounter.Add(1, new KeyValuePair<string, object?>("namespace", nsId.ToString()));
+							_logger.LogError(ex, "Failed to enqueue {Count} blobs for GC in namespace {NamespaceId}", entries.Count, nsId);
+							throw;
+						}
+					}
 				}
 
 				// Update the last imported blob id
-				gcState = await _gcState.UpdateAsync(state => state.LastImportBlobInfoId = current[^1].Id, cancellationToken);
+				gcState = await _gcState.UpdateAsync(s => s.LastImportBlobInfoId = current[^1].Id, cancellationToken);
 				ingestedCount += current.Count;
 			}
 
+			_gcBlobsIngestedCounter.Add(ingestedCount);
 			_logger.LogInformation("Added {NumBlobs} blobs for GC (upper time: {Time})", ingestedCount, gcState.LastImportBlobInfoId.CreationTime);
 		}
 
-		async Task<bool> ShouldPauseBlobTickAsync(IEnumerable<BlobInfo> blobs, CancellationToken cancellationToken)
+		async Task DrainDeferredSetsAsync(GcState gcState, StorageConfig storageConfig, CancellationToken cancellationToken)
 		{
-			const long MaxLength = 50000;
+			double score = GetGcTimestamp();
 
-			bool shouldPause = false;
+			foreach (GcNamespaceState nsState in gcState.Namespaces)
+			{
+				// Check if this namespace is still backed up
+				long length = await _redisService.GetDatabase().SortedSetLengthAsync(GetGcCheckSet(nsState.Id)).WaitAsync(cancellationToken);
+				if (length > storageConfig.GcQueueLimit)
+				{
+					continue; // Still backed up — leave for next tick
+				}
+
+				RedisKey deferredKey = GetDeferredScanSet(nsState.Id);
+				RedisValue[] deferred = await _redisService.GetDatabase().SetPopAsync(deferredKey, count: 500);
+				if (deferred.Length > 0)
+				{
+					_logger.LogInformation("Draining {Count} deferred blobs for namespace {NamespaceId}", deferred.Length, nsState.Id);
+					SortedSetEntry<ObjectId>[] entries = deferred
+						.Select(v => new SortedSetEntry<ObjectId>(new ObjectId((byte[])v!), score))
+						.ToArray();
+					await _redisService.GetDatabase().SortedSetAddAsync(GetGcCheckSet(nsState.Id), entries);
+				}
+			}
+		}
+
+		async Task<HashSet<NamespaceId>?> GetPausedNamespacesAsync(StorageConfig storageConfig, IEnumerable<BlobInfo> blobs, CancellationToken cancellationToken)
+		{
+			HashSet<NamespaceId>? pausedNamespaces = null;
 			foreach (NamespaceId namespaceId in blobs.Select(x => x.NamespaceId).Distinct())
 			{
 				long length = await _redisService.GetDatabase().SortedSetLengthAsync(GetGcCheckSet(namespaceId)).WaitAsync(cancellationToken);
-				if (length > MaxLength)
+				if (length > storageConfig.GcQueueLimit)
 				{
 					_logger.LogInformation("Length of GC queue for namespace {NamespaceId} is {Count}. Pausing addition of new items.", namespaceId, length);
-					shouldPause = true;
+					_gcTickThrottleEventsCounter.Add(1, new KeyValuePair<string, object?>("namespace", namespaceId.ToString()));
+					pausedNamespaces ??= new HashSet<NamespaceId>();
+					pausedNamespaces.Add(namespaceId);
 				}
 			}
-
-			return shouldPause;
+			return pausedNamespaces;
 		}
 
 		#endregion
@@ -1452,6 +1555,8 @@ namespace HordeServer.Storage
 
 		static RedisSortedSetKey<ObjectId> GetGcCheckSet(NamespaceId namespaceId) => new RedisSortedSetKey<ObjectId>(GetRedisKey(namespaceId, "check"));
 
+		static RedisKey GetDeferredScanSet(NamespaceId namespaceId) => GetRedisKey(namespaceId, "gc-deferred");
+
 		/// <summary>
 		/// Find the next namespace to run GC on
 		/// </summary>
@@ -1600,7 +1705,7 @@ namespace HordeServer.Storage
 
 				await using AsyncPipeline pipeline = new AsyncPipeline(cancellationSource.Token);
 				_ = pipeline.AddTask(ctx => FindBlobsForReachabilityCheckAsync(namespaceInfo, channel.Writer, queueChangeEvent, ctx));
-				pipeline.AddTasks(8, channel.Reader, (entry, ctx) => CheckReachabilityAsync(namespaceInfo, entry, lastImportBlobInfoId, sweepState, storageConfig, queueChangeEvent, ctx));
+				pipeline.AddTasks(storageConfig.GcWorkerCount, channel.Reader, (entry, ctx) => CheckReachabilityAsync(namespaceInfo, entry, lastImportBlobInfoId, sweepState, storageConfig, queueChangeEvent, ctx));
 				await pipeline.WaitForCompletionAsync();
 
 				// Update the GC timestamp
@@ -1667,6 +1772,7 @@ namespace HordeServer.Storage
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(StorageService)}.{nameof(TickGcForNamespaceAsync)}");
 			span.SetAttribute("BlobId", blobInfoId.ToString());
 
+			long startTimestamp = Stopwatch.GetTimestamp();
 			RedisSortedSetKey<ObjectId> checkSet = GetGcCheckSet(namespaceInfo.Id);
 			if (!await IsBlobReferencedAsync(blobInfoId, cancellationToken))
 			{
@@ -1696,9 +1802,13 @@ namespace HordeServer.Storage
 						await namespaceInfo.Store.DeleteAsync(objectKey, cancellationToken);
 					}
 
+					_gcBlobsDeletedCounter.Add(1, new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString()));
 					state.OnRemovedItem();
 				}
 			}
+
+			double elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
+			_gcReachabilityCheckDuration.Record(elapsedMs, new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString()));
 
 			// Remove the item from the check set iff the score is the same
 			for (; ; )

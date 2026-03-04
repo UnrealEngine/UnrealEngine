@@ -210,6 +210,11 @@ namespace HordeServer.Streams
 		public JobOptions JobOptions { get; set; } = new JobOptions();
 
 		/// <summary>
+		/// Storage retention options for this stream
+		/// </summary>
+		public RetentionOptions RetentionOptions { get; set; } = new RetentionOptions();
+
+		/// <summary>
 		/// Telemetry store for Horde data for this stream
 		/// </summary>
 		public TelemetryStoreId TelemetryStoreId { get; set; }
@@ -340,6 +345,7 @@ namespace HordeServer.Streams
 			Acl.LegacyScopeNames = projectConfig.Acl.LegacyScopeNames?.Select(x => x.Append($"s:{Id}")).ToArray();
 
 			JobOptions.MergeDefaults(projectConfig.JobOptions);
+			RetentionOptions.MergeDefaults(projectConfig.RetentionOptions);
 
 			if (TelemetryStoreId.IsEmpty)
 			{

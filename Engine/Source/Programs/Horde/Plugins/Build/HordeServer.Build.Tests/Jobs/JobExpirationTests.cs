@@ -23,18 +23,27 @@ namespace HordeServer.Tests.Jobs
 	[TestClass]
 	public class JobExpirationTests : BuildTestSetup
 	{
-		async Task<IJob> CreateJobAsync()
+		readonly ProjectId _projectId = new ProjectId("ue5");
+		readonly StreamId _streamId = new StreamId("ue5-main");
+		readonly TemplateId _templateId = new TemplateId("template1");
+
+		async Task<IJob> CreateJobAsync(StreamConfig? streamConfig = null, ProjectConfig? projectConfig = null)
 		{
-			ProjectId projectId = new ProjectId("ue5");
-			StreamId streamId = new StreamId("ue5-main");
-			TemplateId templateId = new TemplateId("template1");
+			streamConfig ??= new StreamConfig { Id = _streamId };
+			if (streamConfig.JobOptions.ExpireAfterDays == null)
+			{
+				streamConfig.JobOptions.ExpireAfterDays = 2;
+			}
+			if (streamConfig.Templates.Count == 0)
+			{
+				streamConfig.Templates.Add(new TemplateRefConfig { Id = _templateId, Name = "Test Template" });
+			}
 
-			StreamConfig streamConfig = new StreamConfig { Id = streamId };
-			streamConfig.JobOptions.ExpireAfterDays = 2;
-			streamConfig.Templates.Add(new TemplateRefConfig { Id = templateId, Name = "Test Template" });
-
-			ProjectConfig projectConfig = new ProjectConfig { Id = projectId };
-			projectConfig.Streams.Add(streamConfig);
+			projectConfig ??= new ProjectConfig { Id = _projectId };
+			if (!projectConfig.Streams.Contains(streamConfig))
+			{
+				projectConfig.Streams.Add(streamConfig);
+			}
 
 			BuildConfig buildConfig = new BuildConfig();
 			buildConfig.Projects.Add(projectConfig);
@@ -51,7 +60,7 @@ namespace HordeServer.Tests.Jobs
 
 			IGraph graph = await GraphCollection.AddAsync(template);
 
-			return await JobService.CreateJobAsync(null, streamConfig, templateId, template.Hash, graph, "Hello", CommitIdWithOrder.FromPerforceChange(1234), CommitIdWithOrder.FromPerforceChange(1233), options);
+			return await JobService.CreateJobAsync(null, streamConfig, _templateId, template.Hash, graph, "Hello", CommitIdWithOrder.FromPerforceChange(1234), CommitIdWithOrder.FromPerforceChange(1233), options);
 		}
 
 		[TestMethod]
@@ -73,6 +82,105 @@ namespace HordeServer.Tests.Jobs
 
 			newJob = await JobCollection.GetAsync(job.Id);
 			Assert.IsNull(newJob);
+		}
+
+		[TestMethod]
+		public async Task EnableJobExpirationFalseBlocksDeletionAsync()
+		{
+			await ServiceProvider.GetRequiredService<JobExpirationService>().StartAsync(default);
+
+			StreamConfig streamConfig = new StreamConfig { Id = _streamId };
+			streamConfig.RetentionOptions.EnableJobExpiration = false;
+
+			IJob job = await CreateJobAsync(streamConfig);
+
+			// Advance well past expiry — job must survive because the safety valve is set
+			await Clock.AdvanceAsync(TimeSpan.FromDays(10.0));
+
+			IJob? surviving = await JobCollection.GetAsync(job.Id);
+			Assert.IsNotNull(surviving, "Job should not be deleted when EnableJobExpiration == false");
+		}
+
+		[TestMethod]
+		public async Task MaxJobDeletionsPerTickThrottlesDeletionAsync()
+		{
+			JobExpirationService svc = ServiceProvider.GetRequiredService<JobExpirationService>();
+			await svc.StartAsync(default);
+
+			StreamConfig streamConfig = new StreamConfig { Id = _streamId };
+			streamConfig.RetentionOptions.MaxJobDeletionsPerTick = 3;
+
+			ProjectConfig projectConfig = new ProjectConfig { Id = _projectId };
+
+			// Create 5 jobs (all will expire at once)
+			List<IJob> jobs = new List<IJob>();
+			for (int i = 0; i < 5; i++)
+			{
+				projectConfig.Streams.Clear();
+				jobs.Add(await CreateJobAsync(streamConfig, projectConfig));
+			}
+
+			// Advance past expiry — only 3 should be deleted in the first tick
+			await Clock.AdvanceAsync(TimeSpan.FromDays(3.0));
+
+			int remaining = 0;
+			foreach (IJob job in jobs)
+			{
+				if (await JobCollection.GetAsync(job.Id) != null)
+				{
+					remaining++;
+				}
+			}
+
+			Assert.IsTrue(remaining >= 2, $"Expected at least 2 jobs to survive throttle, but only {remaining} remained");
+		}
+
+		[TestMethod]
+		public async Task MaxJobDeletionsPerTickZeroMeansUnlimitedAsync()
+		{
+			JobExpirationService svc = ServiceProvider.GetRequiredService<JobExpirationService>();
+			await svc.StartAsync(default);
+
+			StreamConfig streamConfig = new StreamConfig { Id = _streamId };
+			streamConfig.RetentionOptions.MaxJobDeletionsPerTick = 0;
+
+			ProjectConfig projectConfig = new ProjectConfig { Id = _projectId };
+
+			// Create 5 jobs
+			List<IJob> jobs = new List<IJob>();
+			for (int i = 0; i < 5; i++)
+			{
+				projectConfig.Streams.Clear();
+				jobs.Add(await CreateJobAsync(streamConfig, projectConfig));
+			}
+
+			// Advance past expiry — all should be deleted (0 = unlimited)
+			await Clock.AdvanceAsync(TimeSpan.FromDays(3.0));
+
+			foreach (IJob job in jobs)
+			{
+				Assert.IsNull(await JobCollection.GetAsync(job.Id), $"Job {job.Id} should have been deleted when MaxJobDeletionsPerTick == 0");
+			}
+		}
+
+		[TestMethod]
+		public async Task RetentionOptionsCascadeFromProjectToStreamAsync()
+		{
+			await ServiceProvider.GetRequiredService<JobExpirationService>().StartAsync(default);
+
+			// Set safety valve at project level — stream inherits it
+			ProjectConfig projectConfig = new ProjectConfig { Id = _projectId };
+			projectConfig.RetentionOptions.EnableJobExpiration = false;
+
+			StreamConfig streamConfig = new StreamConfig { Id = _streamId };
+			// Stream does NOT set EnableJobExpiration — should inherit false from project
+
+			IJob job = await CreateJobAsync(streamConfig, projectConfig);
+
+			await Clock.AdvanceAsync(TimeSpan.FromDays(10.0));
+
+			IJob? surviving = await JobCollection.GetAsync(job.Id);
+			Assert.IsNotNull(surviving, "Job should survive — stream should inherit EnableJobExpiration=false from project");
 		}
 
 		[TestMethod]

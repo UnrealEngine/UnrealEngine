@@ -91,6 +91,11 @@ namespace HordeServer.Projects
 		public JobOptions JobOptions { get; set; } = new JobOptions();
 
 		/// <summary>
+		/// Default storage retention options for all streams in this project
+		/// </summary>
+		public RetentionOptions RetentionOptions { get; set; } = new RetentionOptions();
+
+		/// <summary>
 		/// Default workspace types for streams
 		/// These are added to the list of each stream's workspace types.
 		/// </summary>

@@ -58,9 +58,20 @@ namespace HordeServer.Jobs
 			BuildConfig buildConfig = _buildConfig.CurrentValue;
 			foreach (StreamConfig streamConfig in buildConfig.Streams)
 			{
+				// Check if job expiration is explicitly disabled for this stream
+				if (streamConfig.RetentionOptions.EnableJobExpiration == false)
+				{
+					continue;
+				}
+
 				int expireAfterDays = streamConfig.JobOptions.ExpireAfterDays ?? 0;
 				if (expireAfterDays != 0)
 				{
+					int maxDeletions = streamConfig.RetentionOptions.MaxJobDeletionsPerTick ?? 1000;
+					int deletionCount = 0; // Counts all attempts (including failures) to prevent runaway loops on undeletable jobs
+					int consecutiveFailures = 0;
+					bool reachedLimit = false;
+
 					DateTimeOffset maxCreateTime = new DateTimeOffset(currentTime) - TimeSpan.FromDays(expireAfterDays);
 					for (; ; )
 					{
@@ -72,11 +83,37 @@ namespace HordeServer.Jobs
 
 						foreach (IJob job in jobs)
 						{
+							if (maxDeletions > 0 && deletionCount >= maxDeletions)
+							{
+								_logger.LogInformation(
+									"Reached max deletions per tick ({Max}) for stream {StreamId}",
+									maxDeletions, streamConfig.Id);
+								reachedLimit = true;
+								break;
+							}
+
 							if (await job.TryDeleteAsync(cancellationToken))
 							{
 								int age = (int)(currentTime - job.CreateTimeUtc).TotalDays;
 								_logger.LogDebug("Deleted job {JobId} ({NumDays}d >= {ExpireDays}d)", job.Id, age, expireAfterDays);
+								consecutiveFailures = 0;
 							}
+							else
+							{
+								consecutiveFailures++;
+								if (consecutiveFailures >= 100)
+								{
+									_logger.LogWarning("Aborting expiration for stream {StreamId}: {Count} consecutive delete failures", streamConfig.Id, consecutiveFailures);
+									reachedLimit = true;
+									break;
+								}
+							}
+							deletionCount++;
+						}
+
+						if (reachedLimit)
+						{
+							break;
 						}
 					}
 				}
