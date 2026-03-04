@@ -88,7 +88,7 @@ namespace UE::Core::CompactHashTable
 	}
 
 	/* Calculate the size of the hash table from the number of elements in the set */
-	[[nodiscard]] inline constexpr size_t GetHashCount(uint32 NumElements)
+	[[nodiscard]] inline constexpr uint32 GetHashCount(uint32 NumElements)
 	{
 		if (!NumElements)
 		{
