@@ -442,7 +442,7 @@ FText SSourceControlControls::GetSourceControlCheckInStatusToolTipText()
 	}
 	if (HasSourceControlChangesToCheckIn())
 	{
-		return FText::Format(LOCTEXT("CheckInButtonChangesTooltipText", "Check-in {0} change(s) to this project."), GetNumLocalChanges());
+		return FText::Format(LOCTEXT("CheckInButtonChangesTooltipText", "Check in {0} change(s) to this project."), GetNumLocalChanges());
 	}
 
 	return LOCTEXT("CheckInButtonNoChangesTooltipText", "No changes to check in for this project.");
