@@ -4122,10 +4122,11 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 	UE::Tasks::FTask StreamingTask = StreamRequest.Stream();
 	Prerequisites.Add(StreamingTask);
 
-	return UE::Tasks::Launch(TEXT("CaptureContext"), [Context]() {}, // Keep a reference to make sure allocated memory is always alive. TODO Probably not necessary since AdditionalAssetsAsyncLoaded already captrues Context.
+	return UE::Tasks::Launch(TEXT("CaptureContext"), [Context]() {}, // Keep a reference to make sure allocated memory is always alive. TODO Probably not necessary since AdditionalAssetsAsyncLoaded already captures Context.
 	Prerequisites,
 	UE::Tasks::ETaskPriority::Inherit);
 }
+
 
 FCustomizableObjectInstanceDescriptor& UCustomizableInstancePrivate::GetDescriptor() const
 {
@@ -4301,7 +4302,8 @@ UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const i
 	{
 		if (Context->bUseCaches)
 		{
-			Texture = TextureCache.Get(TextureCacheKey);
+			const TWeakObjectPtr<UTexture2D> WeakTexture = TextureCache.Get(TextureCacheKey);
+			Texture = WeakTexture.Get();
 			check(Texture);
 		}
 	}

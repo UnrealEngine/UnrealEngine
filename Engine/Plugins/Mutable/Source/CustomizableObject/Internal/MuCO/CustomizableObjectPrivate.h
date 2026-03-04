@@ -171,8 +171,8 @@ public:
 
 	UE::FMutex Lock;
 	
-	UTexture2D* Get(const FId& Key);
-	
+	TWeakObjectPtr<UTexture2D> Get(const FId& Key);
+
 	void Add(const FId& Key, UTexture2D* Value);
 
 	void Remove(const UTexture2D& Value);

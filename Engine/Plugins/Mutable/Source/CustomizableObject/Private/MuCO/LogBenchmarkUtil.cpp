@@ -59,7 +59,7 @@ TSharedPtr<FArchive> CreateFile()
 	const FString HeaderRow = TEXT(
 		"ID_CO;ID_COI;ID_UpdateType;ID_Descriptor;ID_UpdateResult;"											// Basic identifying data
 		"Context_LevelBegunPlay;TriangleCount;"															// The context of the update
-		"Time_Queue;Time_Update;Time_TaskGetMesh;Time_TaskLockCache;"										// Time and memory data ...
+		"Time_Queue;Time_Update;Time_TaskGetMesh;"														// Time and memory data ...
 		"Time_TaskGetImages;Time_TaskConvertResources;Time_TaskCallbacks;Memory_Update;Memory_Update_Real;"
 		"Time_TaskUpdateImage;Memory_TaskUpdateImage;Memory_TaskUpdateImage_Real");
 
@@ -246,7 +246,6 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 	UpdateData.QueueTime = Context->QueueTime * 1000;
 	UpdateData.UpdateTime = Context->UpdateTime * 1000;
 	UpdateData.TaskGetMeshesTime = Context->TaskGetMeshesTime * 1000;
-	UpdateData.TaskLockCacheTime = Context->TaskLockCacheTime * 1000;
 	UpdateData.TaskGetImagesTime = Context->TaskGetImagesTime * 1000;
 	UpdateData.TaskConvertResourcesTime = Context->TaskConvertResourcesTime * 1000;
 	UpdateData.TaskCallbacksTime = Context->TaskCallbacksTime * 1000;
@@ -254,7 +253,7 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 	UpdateData.UpdateRealPeakMemory = (Context->UpdateEndRealPeakBytes / 1024.0) / 1024.0;
 	
 	// todo: Find a better way of handling the construction of this string so we know the symmetry with the header row will not get lost when adding new elements
-	const FString UpdateString = FString::Printf(TEXT("%s;%s;%s;%s;%s;%s;%u;%f;%f;%f;%f;%f;%f;%f;%f;%f"),
+	const FString UpdateString = FString::Printf(TEXT("%s;%s;%s;%s;%s;%s;%u;%f;%f;%f;%f;%f;%f;%f;%f"),
 		*UpdateData.CustomizableObjectPathName,
 		*UpdateData.CustomizableObjectInstancePathName,
 		*UpdateData.UpdateType,
@@ -265,7 +264,6 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 		UpdateData.QueueTime,
 		UpdateData.UpdateTime,
 		UpdateData.TaskGetMeshesTime,
-		UpdateData.TaskLockCacheTime,
 		UpdateData.TaskGetImagesTime,
 		UpdateData.TaskConvertResourcesTime,
 		UpdateData.TaskCallbacksTime,
@@ -304,7 +302,7 @@ void FLogBenchmarkUtil::FinishUpdateImage(const FString& CustomizableObjectPathN
 	
 
 	// todo: Find a better way of handling the construction of this string so we know the symmetry with the header row will not get lost when adding new elements
-	const FString UpdateString = FString::Printf(TEXT("%s;%s;%s;%s;;%s;;;;;;;;;;;%f;%f;%f"),
+	const FString UpdateString = FString::Printf(TEXT("%s;%s;%s;%s;;%s;;;;;;;;;;%f;%f;%f"),
 		*MipsUpdateData.CustomizableObjectPathName,
 		*MipsUpdateData.CustomizableObjectInstancePathName,
 		*MipsUpdateData.UpdateType,

@@ -87,7 +87,6 @@ struct FInstanceUpdateStats
 	double QueueTime = 0.0;
 	double UpdateTime = 0.0;
 	double TaskGetMeshesTime = 0.0;
-	double TaskLockCacheTime = 0.0;
 
 	double TaskGetImagesTime = 0.0;
 	double TaskConvertResourcesTime = 0.0;
@@ -117,7 +116,6 @@ struct FInstanceUpdateStatistics
 	FStatistic QueueTime;
 	FStatistic UpdateTime;
 	FStatistic TaskGetMeshTime;
-	FStatistic TaskLockCacheTime;
 	FStatistic TaskGetImagesTime;
 	FStatistic TaskConvertResourcesTime;
 	FStatistic TaskCallbacksTime;

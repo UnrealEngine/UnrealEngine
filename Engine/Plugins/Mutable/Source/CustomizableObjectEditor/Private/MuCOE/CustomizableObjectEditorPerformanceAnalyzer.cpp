@@ -41,7 +41,6 @@ namespace InstanceUpdatesMainDataColumns
 	static const FName QueueTimeColumnID (TEXT("QueueTime"));
 	static const FName UpdateTimeColumnID (TEXT("UpdateTime"));
 	static const FName GetMeshTimeColumnID (TEXT("GetMeshTime"));
-	static const FName LockCacheTimeColumnID (TEXT("LockCacheTime"));
 	static const FName GetImagesTimeColumnID (TEXT("GetImagesTime"));
 	static const FName ConvertResourcesTimeColumnID (TEXT("ConvertResourcesTime"));
 	static const FName CallbacksTimeColumnID (TEXT("CallbacksTime"));
@@ -180,12 +179,6 @@ TSharedRef<SWidget> SInstanceUpdateDataRow::GenerateWidgetForColumn(const FName&
 		return SNew(STextBlock)
 			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.TaskGetMeshesTime)))
 			.ColorAndOpacity(TextColor(InstanceUpdateElement->UpdateStats.TaskGetMeshesTime, InstanceUpdateStatistics->TaskGetMeshTime));
-	}
-	else if (InColumnName == InstanceUpdatesMainDataColumns::LockCacheTimeColumnID)
-	{
-		return SNew(STextBlock)
-			.Text(FText::FromString(FString::Printf(TEXT("%.4f"),InstanceUpdateElement->UpdateStats.TaskLockCacheTime)))
-			.ColorAndOpacity(TextColor(InstanceUpdateElement->UpdateStats.TaskLockCacheTime, InstanceUpdateStatistics->TaskLockCacheTime));
 	}
 	else if (InColumnName == InstanceUpdatesMainDataColumns::GetImagesTimeColumnID)
 	{
@@ -396,14 +389,6 @@ void SCustomizableObjectEditorPerformanceAnalyzer::Construct(const FArguments& I
 				.DefaultTooltip( FText(LOCTEXT("GetMeshTimeColumnToolTip", "Initial generation - Mesh generation time")))
 				.OnSort(this, &SCustomizableObjectEditorPerformanceAnalyzer::OnInstanceUpdateListViewSort)
 				.SortMode(this, &SCustomizableObjectEditorPerformanceAnalyzer::GetColumnSortMode, InstanceUpdatesMainDataColumns::GetMeshTimeColumnID)
-				.HAlignCell(EHorizontalAlignment::HAlign_Right)
-				.FillWidth(1)
-
-				+ SHeaderRow::Column(InstanceUpdatesMainDataColumns::LockCacheTimeColumnID)
-				.DefaultLabel(FText(LOCTEXT("LockCacheTimeColumnLabel", "LockCache (ms)")))
-				.DefaultTooltip( FText(LOCTEXT("LockCacheTimeColumnToolTip", "Initial generation - Time spent protecting used UObjects from GC")))
-				.OnSort(this, &SCustomizableObjectEditorPerformanceAnalyzer::OnInstanceUpdateListViewSort)
-				.SortMode(this, &SCustomizableObjectEditorPerformanceAnalyzer::GetColumnSortMode, InstanceUpdatesMainDataColumns::LockCacheTimeColumnID)
 				.HAlignCell(EHorizontalAlignment::HAlign_Right)
 				.FillWidth(1)
 
@@ -792,21 +777,6 @@ void SCustomizableObjectEditorPerformanceAnalyzer::OnInstanceUpdateListViewSort(
 			return ElementA.IsValid();
 		});
 	}
-	else if (ColumnId == InstanceUpdatesMainDataColumns::LockCacheTimeColumnID)
-	{
-		InstanceUpdateElements.StableSort([&](const TSharedPtr<FInstanceUpdateDataElement>& ElementA, const TSharedPtr<FInstanceUpdateDataElement>& ElementB)
-		{
-			if (ElementA.IsValid() && ElementB.IsValid())
-			{
-				const double ValA = ElementA->UpdateStats.TaskLockCacheTime;
-				const double ValB =  ElementB->UpdateStats.TaskLockCacheTime;
-
-				return NewSortMode == EColumnSortMode::Ascending ? ValA < ValB : ValA > ValB;
-			}
-
-			return ElementA.IsValid();
-		});
-	}
 	else if (ColumnId == InstanceUpdatesMainDataColumns::GetImagesTimeColumnID)
 	{
 		InstanceUpdateElements.StableSort([&](const TSharedPtr<FInstanceUpdateDataElement>& ElementA, const TSharedPtr<FInstanceUpdateDataElement>& ElementB)
@@ -1009,7 +979,6 @@ void SCustomizableObjectEditorPerformanceAnalyzer::ComputeStatistics()
 	Compute(InstanceUpdateStatistics->QueueTime, [&](int32 Index){	return InstanceUpdateElements[Index]->UpdateStats.QueueTime; });
 	Compute(InstanceUpdateStatistics->UpdateTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.UpdateTime; });
 	Compute(InstanceUpdateStatistics->TaskGetMeshTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskGetMeshesTime; });
-	Compute(InstanceUpdateStatistics->TaskLockCacheTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskLockCacheTime; });
 	Compute(InstanceUpdateStatistics->TaskGetImagesTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskGetImagesTime; });
 	Compute(InstanceUpdateStatistics->TaskConvertResourcesTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskConvertResourcesTime; });
 	Compute(InstanceUpdateStatistics->TaskCallbacksTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskCallbacksTime; });

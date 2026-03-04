@@ -1877,12 +1877,12 @@ void FSkeletonCache::Clear()
 }
 
 
-UTexture2D* FTextureCache::Get(const FId& Key)
+TWeakObjectPtr<UTexture2D> FTextureCache::Get(const FId& Key)
 {
 	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
-	
-	const TWeakObjectPtr<UTexture2D>* Result = GeneratedTextures.Find(Key);
-	return Result ? Result->Get() : nullptr;
+
+	TWeakObjectPtr<UTexture2D>* FoundTexture = GeneratedTextures.Find(Key);
+	return FoundTexture ? *FoundTexture : TWeakObjectPtr<UTexture2D>();
 }
 
 

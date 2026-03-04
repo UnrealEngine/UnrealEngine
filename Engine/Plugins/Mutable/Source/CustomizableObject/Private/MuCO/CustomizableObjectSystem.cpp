@@ -2091,25 +2091,16 @@ namespace impl
 				// Access the CO TextureCache and try to grab the texture from there if found.
 				if (OperationData->bUseCaches)
 				{
-					TStrongObjectPtr<const UTexture> StrongCachedTexture = nullptr;
-					
 					FTextureCache& TextureCache = OperationData->Object->GetPrivate()->TextureCache;
 					const FTextureCache::FId TextureCacheKey = FTextureCache::FId(Image->ImageID, OperationData->MipsToSkip, OperationData->bBake);
-					if (const UTexture2D* CachedTexture = TextureCache.Get(TextureCacheKey))
-					{
-						FGCScopeTryGuard Guard;
-						if (Guard.LockSucceeded())
-						{
-							StrongCachedTexture = TStrongObjectPtr(CachedTexture);
-						}
-					}
-					
-					if (StrongCachedTexture)
+					const TWeakObjectPtr<UTexture2D> CachedWeakTexture = TextureCache.Get(TextureCacheKey);
+						
+					bool bWasPinSuccessful = false;
+					TStrongObjectPtr<const UTexture> CachedTexture = CachedWeakTexture.TryPin(bWasPinSuccessful);
+					if (CachedTexture.IsValid())
 					{
 						UE_LOG(LogMutable, VeryVerbose, TEXT("Texture resource with id [%s] is cached."), *Image->ImageID.ToString());
-						
-						OperationData->Objects.Add(StrongCachedTexture);
-						
+						OperationData->Objects.Add(CachedTexture);
 						continue;
 					}
 				}
@@ -2321,6 +2312,42 @@ namespace impl
 		{
 			UCustomizableInstancePrivate* CustomizableInstancePrivateData = CustomizableObjectInstance->GetPrivate();
 
+			// Prepare the component data
+			//-------------------------------------------------------------
+			{
+				UCustomizableObject* Object = OperationData->Object.Get();
+				check(Object);
+		
+				const UModelResources& ModelResources = Object->GetPrivate()->GetModelResourcesChecked();
+				
+				const int32 NumComponents = OperationData->MutableInstance->GetComponentCount();
+				CustomizableInstancePrivateData->ComponentsData.SetNum(NumComponents);
+
+				TArray<FName> ComponentNames;
+				ComponentNames.Reserve(NumComponents);
+
+				for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ++ComponentIndex)
+				{
+					const UE::Mutable::Private::FComponentId ComponentId = OperationData->MutableInstance->GetComponentId(ComponentIndex);
+					const FName& ComponentName = ModelResources.ComponentNamesPerObjectComponent[ComponentId];
+
+					if (ComponentNames.Contains(ComponentName)) // Components with the same name. Abort.
+					{
+						UE_LOG(LogMutable, Error, TEXT("Update error. Trying to generate multiple components with the same name: %s"),
+							*ComponentName.ToString());
+						
+						OperationData->UpdateResult = EUpdateResult::Error;
+						FinishUpdateGlobal(OperationData);
+						return;
+					}
+
+					ComponentNames.Add(ComponentName);
+
+					CustomizableInstancePrivateData->ComponentsData[ComponentIndex].ComponentId = ComponentId;
+					CustomizableInstancePrivateData->ComponentsData[ComponentIndex].ComponentName = ComponentName;
+				}
+			}
+			
 			// Convert Step
 			//-------------------------------------------------------------
 
@@ -2395,119 +2422,6 @@ namespace impl
 				Task_Game_Callbacks(OperationData);
 			},
 			false);
-	}
-
-
-	/** Lock Cached Resources. */
-	void Task_Game_LockCache(const TSharedRef<FUpdateContextPrivate>& OperationData)
-	{
-		MUTABLE_CPUPROFILER_SCOPE(Task_Game_LockCache)
-		FMutableScopeTimer Timer(OperationData->TaskLockCacheTime);
-
-		check(IsInGameThread());
-
-		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
-		if (!IsValid(System))
-		{
-			OperationData->UpdateResult = EUpdateResult::Error;
-			FinishUpdateGlobal(OperationData);
-			return;
-		}
-		
-		UCustomizableObjectSystemPrivate* SystemPrivate = System->GetPrivate();
-
-		UCustomizableObject* CustomizableObject = OperationData->Object.Get(); 
-		if (!IsValid(CustomizableObject))
-		{
-			OperationData->UpdateResult = EUpdateResult::Error;
-			FinishUpdateGlobal(OperationData);
-			return;
-		}
-		
-		UCustomizableObjectInstance* ObjectInstance = OperationData->Instance.Get();
-		if (!IsValid(ObjectInstance))
-		{
-			OperationData->UpdateResult = EUpdateResult::Error;
-			FinishUpdateGlobal(OperationData);
-			return;
-		}
-
-		UCustomizableInstancePrivate* ObjectInstancePrivateData = ObjectInstance->GetPrivate();
-
-		// Any external texture that may be needed for this update will be requested from Mutable Core's GetImage
-		// which will safely access the GlobalExternalImages map, and then just get the cached image or issue a disk read
-
-		const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
-
-		const int32 NumComponents = OperationData->MutableInstance->GetComponentCount();
-		ObjectInstancePrivateData->ComponentsData.SetNum(NumComponents);
-		
-		TArray<FName> ComponentNames;
-		ComponentNames.Reserve(NumComponents);
-
-		for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ++ComponentIndex)
-		{
-			const UE::Mutable::Private::FComponentId ComponentId = OperationData->MutableInstance->GetComponentId(ComponentIndex);
-			const FName& ComponentName = ModelResources.ComponentNamesPerObjectComponent[ComponentId];
-			
-			if (ComponentNames.Contains(ComponentName)) // Components with the same name. Abort.
-			{
-				UE_LOG(LogMutable, Error, TEXT("Update error. Trying to generate multiple components with the same name: %s"), *ComponentName.ToString());
-
-				OperationData->UpdateResult = EUpdateResult::Error;
-				FinishUpdateGlobal(OperationData);
-				return;
-			}
-			
-			ComponentNames.Add(ComponentName);
-			
-			ObjectInstancePrivateData->ComponentsData[ComponentIndex].ComponentId = ComponentId;
-			ObjectInstancePrivateData->ComponentsData[ComponentIndex].ComponentName = ComponentName;
-		}
-		
-		UE::Tasks::FTask Mutable_GetImageDescriptors_Task = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
-		TEXT("Task_Mutable_GetImageDescriptors"),
-		[OperationData]()
-		{
-			Task_Mutable_GetImageDescriptors(OperationData);
-		});
-		
-		UE::Tasks::FTask Mutable_GetImagesTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
-		TEXT("Task_Mutable_GetImages"),
-		[OperationData]()
-		{
-			Task_Mutable_GetImages(OperationData);
-		},
-		{ Mutable_GetImageDescriptors_Task });
-
-		UE::Tasks::FTask Mutable_PrepareTextures = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
-		TEXT("Task_Mutable_PrepareTextures"),
-		[OperationData]()
-		{
-			Task_Mutable_PrepareTextures(OperationData);
-		},
-		{ Mutable_GetImagesTask });
-		
-		// Next Task: Load Unreal Assets
-		//-------------------------------------------------------------
-		UE::Tasks::FTask Game_LoadUnrealAssets = LoadAdditionalAssetsAndData(OperationData);
-		if (!Game_LoadUnrealAssets.IsValid())
-		{
-			OperationData->UpdateResult = EUpdateResult::Error;
-			FinishUpdateGlobal(OperationData);
-			return;
-		}
-
-		// Next-next Task: Convert Resources
-		//-------------------------------------------------------------
-		SystemPrivate->MutableTaskGraph.AddGameThreadTask(
-			TEXT("Task_Game_ConvertResources"),
-			[OperationData](float RemainingTime)
-			{
-				Task_Game_ConvertResources(OperationData);
-			},
-			false,
-			{ Game_LoadUnrealAssets, Mutable_PrepareTextures });
 	}
 	
 	
@@ -2827,6 +2741,7 @@ namespace impl
 		}
 #endif
 		
+		
 		UE::Tasks::FTask Mutable_GetMeshTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
 		TEXT("Task_Mutable_GetMeshes"),
 		[Operation]()
@@ -2865,16 +2780,46 @@ namespace impl
 		{
 			Task_Mutable_UpdateParameterRelevancy(Operation);
 		},
-		{ Mutable_PrepareSkeletonDataTask });
+		{Mutable_PrepareSkeletonDataTask});
+		
+		UE::Tasks::FTask Mutable_GetImageDescriptors_Task = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		TEXT("Task_Mutable_GetImageDescriptors"),
+		[Operation]()
+		{
+			Task_Mutable_GetImageDescriptors(Operation);
+		},
+		{Mutable_UpdateParameterRelevancy});	
 
+		UE::Tasks::FTask Mutable_GetImagesTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		TEXT("Task_Mutable_GetImages"),
+		[Operation]()
+		{
+			Task_Mutable_GetImages(Operation);
+		},
+		{Mutable_GetImageDescriptors_Task});
+
+		UE::Tasks::FTask Mutable_PrepareTextures = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		TEXT("Task_Mutable_PrepareTextures"),
+		[Operation]()
+		{
+			Task_Mutable_PrepareTextures(Operation);
+		},
+		{Mutable_GetImagesTask});
+
+		// Next Task: Load Unreal Assets
+		//-------------------------------------------------------------
+		UE::Tasks::FTask Game_LoadUnrealAssets = LoadAdditionalAssetsAndData(Operation);
+
+		// Next-next Task: Convert Resources
+		//-------------------------------------------------------------
 		SystemPrivate->MutableTaskGraph.AddGameThreadTask(
-		TEXT("Task_Game_LockCache"),
+		TEXT("Task_Game_ConvertResources"),
 		[Operation](float RemainingTime)
 		{
-			impl::Task_Game_LockCache(Operation);
+			Task_Game_ConvertResources(Operation);
 		},
 		false,
-		{ Mutable_UpdateParameterRelevancy });
+		{Game_LoadUnrealAssets, Mutable_PrepareTextures});
 	}
 } // namespace impl
 
