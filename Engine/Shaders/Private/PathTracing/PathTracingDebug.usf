@@ -79,10 +79,11 @@ float3 TraceShadowRay(FRayDesc Ray, float PathRoughness, float PreviousPathRough
 		Ray.TMin = POSITIVE_INFINITY;
 		Ray.TMax = POSITIVE_INFINITY;
 	}
-	const uint InstanceInclusionMask = PATHTRACER_MASK_SHADOW | (length2(Ray.Origin) < Pow2(PATH_TRACING_SKIP_HAIR_DISTANCE) ? PATHTRACER_MASK_HAIR_SHADOW : 0);
+	const uint RayFlags = RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER | GetPathTracingHairRayFlags(Ray.Origin);
+	const uint InstanceInclusionMask = PATHTRACER_MASK_SHADOW;
 	TraceRay(
 		TLAS,
-		RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
+		RayFlags,
 		InstanceInclusionMask,
 		RAY_TRACING_SHADER_SLOT_SHADOW,
 		RAY_TRACING_NUM_SHADER_SLOTS,
@@ -261,6 +262,36 @@ struct FPathState
 		return FirstScatterType == PATHTRACER_SCATTER_DIFFUSE || FirstScatterType == PATHTRACER_SCATTER_SPECULAR;
 	}
 
+    uint GetInstanceInclusionMaskOpaque()
+    {
+        uint FirstScatterType = GetFirstScatterType();
+        if (FirstScatterType == PATHTRACER_SCATTER_CAMERA ||
+            FirstScatterType == PATHTRACER_SCATTER_REFRACT)
+        {
+            return PATHTRACER_MASK_CAMERA_OPAQUE;
+        }
+        if (FirstScatterType == PATHTRACER_SCATTER_SPECULAR)
+        {
+            return PATHTRACER_MASK_REFLECTION_OPAQUE;
+        }
+        return PATHTRACER_MASK_INDIRECT_OPAQUE;
+    }
+
+    uint GetInstanceInclusionMaskTranslucent()
+    {
+        uint FirstScatterType = GetFirstScatterType();
+        if (FirstScatterType == PATHTRACER_SCATTER_CAMERA ||
+            FirstScatterType == PATHTRACER_SCATTER_REFRACT)
+        {
+            return PATHTRACER_MASK_CAMERA_TRANSLUCENT;
+        }
+        if (FirstScatterType == PATHTRACER_SCATTER_SPECULAR)
+        {
+            return PATHTRACER_MASK_REFLECTION_TRANSLUCENT;
+        }
+        return PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
+    }
+
 	bool UpdateScatterType(uint ScatterType)
 	{
 		// Keep track of the first non-refractive scatter type, and leave it "locked" beyond this
@@ -387,17 +418,12 @@ float3 AnisoDebugColor(float InAniso)
 FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bounce)
 {
 #if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
-	const uint RayFlags = RAY_FLAG_CULL_BACK_FACING_TRIANGLES;
+	const uint RayFlags = RAY_FLAG_CULL_BACK_FACING_TRIANGLES | GetPathTracingHairRayFlags(PathState.Ray.Origin);
 #else
-	const uint RayFlags = 0;
+	const uint RayFlags = GetPathTracingHairRayFlags(PathState.Ray.Origin);
 #endif
 	const uint MissShaderIndex = 0;
-	const bool bUseCameraRayType = !PathState.HasMadeContributionScatter();
-	uint InstanceInclusionMask = bUseCameraRayType ? PATHTRACER_MASK_CAMERA : PATHTRACER_MASK_INDIRECT;
-	if (length2(PathState.Ray.Origin) < Pow2(PATH_TRACING_SKIP_HAIR_DISTANCE))
-	{
-		InstanceInclusionMask |= bUseCameraRayType ? PATHTRACER_MASK_HAIR_CAMERA : PATHTRACER_MASK_HAIR_INDIRECT;
-	}
+    const uint InstanceInclusionMaskOpaque = PathState.GetInstanceInclusionMaskOpaque();
 	const float2 RandSample = PathState.RandSequence.Get2D();
 
 	FRISContext HitSample = InitRISContext(RandSample.x);
@@ -417,7 +443,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		NvTraceRayHitObject(
 			TLAS,
 			RayFlags,
-			InstanceInclusionMask,
+			InstanceInclusionMaskOpaque,
 			RAY_TRACING_SHADER_SLOT_MATERIAL,
 			RAY_TRACING_NUM_SHADER_SLOTS,
 			MissShaderIndex,
@@ -433,7 +459,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 	TraceRay(
 		TLAS,
 		RayFlags,
-		InstanceInclusionMask,
+		InstanceInclusionMaskOpaque,
 		RAY_TRACING_SHADER_SLOT_MATERIAL,
 		RAY_TRACING_NUM_SHADER_SLOTS,
 		MissShaderIndex,
@@ -447,8 +473,6 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		// Now that we know where the opaque hit is, trace the remaining portion of the ray prior to this
 		PathState.Ray.TMax = asfloat(asuint(OpaquePackedPayload.HitT) - 1);
 	}
-
-	InstanceInclusionMask = bUseCameraRayType ? PATHTRACER_MASK_CAMERA_TRANSLUCENT : PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
 
 	for (;;)
 	{
@@ -466,13 +490,14 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			PackedPayload.SetSceneDepth(dot(TranslatedWorldPos, ViewZ));
 		}
 
+        const uint InstanceInclusionMaskTranslucent = PathState.GetInstanceInclusionMaskTranslucent();
 #if PATH_TRACER_USE_SER 
 		{
 			NvHitObject Hit;
 			NvTraceRayHitObject(
 				TLAS,
 				RayFlags,
-				InstanceInclusionMask,
+				InstanceInclusionMaskTranslucent,
 				RAY_TRACING_SHADER_SLOT_MATERIAL,
 				RAY_TRACING_NUM_SHADER_SLOTS,
 				MissShaderIndex,
@@ -489,7 +514,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		TraceRay(
 			TLAS,
 			RayFlags,
-			InstanceInclusionMask,
+			InstanceInclusionMaskTranslucent,
 			RAY_TRACING_SHADER_SLOT_MATERIAL,
 			RAY_TRACING_NUM_SHADER_SLOTS,
 			MissShaderIndex,
@@ -938,7 +963,6 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 	FPathTracingResult Result = (FPathTracingResult) 0;
 	const uint RayFlags = DebugMode == PATH_TRACER_DEBUG_VIZ_HITKIND ? 0 : RAY_FLAG_CULL_BACK_FACING_TRIANGLES;
 	const uint MissShaderIndex = 0;
-	uint InstanceInclusionMask = PATHTRACER_MASK_CAMERA | PATHTRACER_MASK_HAIR_CAMERA;
 	int TransparentHitCount = 0;
 
 	const float RandSample = RandomSequenceCreate(uint3(LaunchIndex, View.StateFrameIndex), 0, 1).Get1D();
@@ -955,7 +979,7 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 	TraceRay(
 		TLAS,
 		RayFlags,
-		InstanceInclusionMask,
+		PATHTRACER_MASK_CAMERA_OPAQUE,
 		RAY_TRACING_SHADER_SLOT_MATERIAL,
 		RAY_TRACING_NUM_SHADER_SLOTS,
 		MissShaderIndex,
@@ -1001,9 +1025,6 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 		return Result;
 	}
 
-
-	InstanceInclusionMask = PATHTRACER_MASK_CAMERA_TRANSLUCENT;
-
 	for (;;)
 	{
 #if PATH_TRACER_INCLUDE_TRANSLUCENT
@@ -1024,7 +1045,7 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 		TraceRay(
 			TLAS,
 			RayFlags,
-			InstanceInclusionMask,
+			PATHTRACER_MASK_CAMERA_TRANSLUCENT,
 			RAY_TRACING_SHADER_SLOT_MATERIAL,
 			RAY_TRACING_NUM_SHADER_SLOTS,
 			MissShaderIndex,

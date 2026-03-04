@@ -8,9 +8,9 @@ RWBuffer<float> RWStartingMediumData;
 
 RAY_TRACING_ENTRY_RAYGEN(PathTracingInitExtinctionCoefficientRG)
 {
-	const uint RayFlags = 0;
+    const uint RayFlags = RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES;
 	const uint MissShaderIndex = 0;
-	const uint InstanceInclusionMask = PATHTRACER_MASK_CAMERA | PATHTRACER_MASK_CAMERA_TRANSLUCENT; // Ignore hair strands, only trace what camera rays can see
+	const uint InstanceInclusionMask = PATHTRACER_MASK_CAMERA_OPAQUE | PATHTRACER_MASK_CAMERA_TRANSLUCENT; // Only trace what camera rays can see
 
 	FRayDesc UpRay;
 	UpRay.Origin = PrimaryView.TranslatedWorldCameraOrigin;

@@ -27,17 +27,17 @@
 #define PATHTRACER_FLAG_CAST_CLOUD_SHADOW_MASK              (1 << 11)
 #define PATHTRACER_FLAG_HAS_RECT_TEXTURE_MASK				(1 << 12)
 
-#define PATHTRACER_MASK_CAMERA								0x01			// opaque and alpha tested meshes and particles as a whole (primary ray) excluding hairs
-#define PATHTRACER_MASK_HAIR_CAMERA							0x02			// For primary ray tracing against hair
-#define PATHTRACER_MASK_SHADOW								0x04			// Whether the geometry is visible for shadow rays
-#define PATHTRACER_MASK_HAIR_SHADOW							0x08			// Whether hair is visible for shadow rays
-#define PATHTRACER_MASK_INDIRECT							0x10			// opaque and alpha tested meshes and particles as a whole (indirect ray) excluding hairs
-#define PATHTRACER_MASK_HAIR_INDIRECT						0x20			// For indirect ray tracing against hair
-#define PATHTRACER_MASK_CAMERA_TRANSLUCENT					0x40			
-#define PATHTRACER_MASK_INDIRECT_TRANSLUCENT				0x80			
+#define PATHTRACER_MASK_CAMERA_OPAQUE                       0x01            // Visible to Camera and BlendMode=Opaque+Masked 
+#define PATHTRACER_MASK_CAMERA_TRANSLUCENT                  0x02            // Visible to Camera and BlendMode=Translucent+others (all blend modes outside of opaque and masked)
+#define PATHTRACER_MASK_SHADOW                              0x04            // Casts shadows: all blend modes
+#define PATHTRACER_MASK_INDIRECT_OPAQUE                     0x08            // Affects Indirect and BlendMode=Opaque+Masked 
+#define PATHTRACER_MASK_INDIRECT_TRANSLUCENT                0x10            // Affects Indirect and BlendMode=Translucent+others
+#define PATHTRACER_MASK_REFLECTION_OPAQUE                   0x20            // Visible in Reflections and BlendMode=Opaque+Masked
+#define PATHTRACER_MASK_REFLECTION_TRANSLUCENT              0x40			// Visible in Reflections and BlendMode=Translucent+others
+#define PATHTRACER_MASK_SSS_RANDOM_WALK                     0x80            // Visible to SSS random walks
 
-#define PATHTRACER_MASK_IGNORE								0x00			// used when mapping general tracing mask to path tracing mask
-#define PATHTRACER_MASK_ALL									0xFF
+#define PATHTRACER_MASK_IGNORE                              0x00            // used when mapping general tracing mask to path tracing mask
+#define PATHTRACER_MASK_ALL                                 0xFF
 
 // Constants for light contribution types (AOV decomposition of the image)
 // Leaving all constants enabled creates the beauty image, but turning off some bits allows

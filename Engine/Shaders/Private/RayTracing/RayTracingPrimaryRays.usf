@@ -299,7 +299,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 			ApplyPositionBias(ReflectionRay, Payload.WorldNormal, MaxNormalBias);
 
 			const uint ReflectionRayFlags = RAY_FLAG_CULL_BACK_FACING_TRIANGLES | (ForceOpaqueRays ? RAY_FLAG_FORCE_OPAQUE : 0);
-			const uint ReflectionInstanceInclusionMask = (RAY_TRACING_MASK_OPAQUE | RAY_TRACING_MASK_TRANSLUCENT | RAY_TRACING_MASK_HAIR_STRANDS);
+			const uint ReflectionInstanceInclusionMask = (RAY_TRACING_MASK_OPAQUE_REFLECTION | RAY_TRACING_MASK_TRANSLUCENT | RAY_TRACING_MASK_HAIR_STRANDS);
 			const bool bReflectionRayTraceSkyLightContribution = false;
 			const bool bReflectionDecoupleSampleGeneration = true;
 			const bool bReflectionEnableSkyLightContribution = bSkyLightAffectReflection;

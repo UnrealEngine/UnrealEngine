@@ -59,6 +59,11 @@
 // In ordinary scenes, the most likely occurance of this problem is when combining hair and volumetric atmosphere as rays from several Km can travel back towards the hair and cause long delays or even TDRs
 #define PATH_TRACING_SKIP_HAIR_DISTANCE      1e6
 
+uint GetPathTracingHairRayFlags(float3 RayOrigin)
+{
+    return length2(RayOrigin) < Pow2(PATH_TRACING_SKIP_HAIR_DISTANCE) ? 0 : RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES;
+}
+
 #define SUBSTRATE_PATH_TRACING_SPECULAR_PROFILE	(SUBSTRATE_ENABLED && PLATFORM_ENABLES_SUBSTRATE_SPECULAR_PROFILE)
 #define SUBSTRATE_PATH_TRACING_GLINTS 			(SUBSTRATE_ENABLED && PLATFORM_ENABLES_SUBSTRATE_GLINTS)
 

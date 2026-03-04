@@ -26,18 +26,17 @@ enum class ERayTracingInstanceMaskType : uint8
 	TranslucentShadow,
 	ThinShadow,
 
-	// Mask types for reflection rays
-	OpaqueVisibleInReflections,
-
 	// Geometry specific ray types
 	HairStrands,
 
 	// Special purpose ray types
 	FirstPersonWorldSpaceRepresentation,
 
-	// path tracing specific mask type
+	// Ray types according to illumination type
 	VisibleInPrimaryRay,
-	VisibleInIndirectRay
+	VisibleInIndirectRay,
+	VisibleInReflectionRay,
+
 };
 
 } // anonymous namespace
@@ -49,7 +48,7 @@ static uint8 ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType MaskType,
 		switch (MaskType)
 		{
 		case ERayTracingInstanceMaskType::Opaque:
-			return RAY_TRACING_MASK_OPAQUE;
+			return RAY_TRACING_MASK_OPAQUE | RAY_TRACING_MASK_OPAQUE_REFLECTION;
 		case ERayTracingInstanceMaskType::Translucent:
 			return RAY_TRACING_MASK_TRANSLUCENT;
 		case ERayTracingInstanceMaskType::OpaqueShadow:
@@ -58,8 +57,6 @@ static uint8 ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType MaskType,
 			return RAY_TRACING_MASK_TRANSLUCENT_SHADOW;
 		case ERayTracingInstanceMaskType::ThinShadow:
 			return RAY_TRACING_MASK_THIN_SHADOW;
-		case ERayTracingInstanceMaskType::OpaqueVisibleInReflections:
-			return RAY_TRACING_MASK_OPAQUE_REFLECTION;
 		case ERayTracingInstanceMaskType::HairStrands:
 			return RAY_TRACING_MASK_HAIR_STRANDS | RAY_TRACING_MASK_THIN_SHADOW;
 		case ERayTracingInstanceMaskType::FirstPersonWorldSpaceRepresentation:
@@ -68,6 +65,8 @@ static uint8 ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType MaskType,
 			return 0; // There is no distinct notion of primary ray visibility for ray tracing
 		case ERayTracingInstanceMaskType::VisibleInIndirectRay:
 			return RAY_TRACING_MASK_OPAQUE | RAY_TRACING_MASK_TRANSLUCENT | RAY_TRACING_MASK_HAIR_STRANDS;
+		case ERayTracingInstanceMaskType::VisibleInReflectionRay:
+			return RAY_TRACING_MASK_OPAQUE_REFLECTION;
 		default:
 			break;
 		}
@@ -78,25 +77,23 @@ static uint8 ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType MaskType,
 		switch (MaskType)
 		{
 		case ERayTracingInstanceMaskType::Opaque:
-			return PATHTRACER_MASK_CAMERA | PATHTRACER_MASK_INDIRECT;
+			return PATHTRACER_MASK_CAMERA_OPAQUE | PATHTRACER_MASK_INDIRECT_OPAQUE | PATHTRACER_MASK_REFLECTION_OPAQUE | PATHTRACER_MASK_SSS_RANDOM_WALK;
 		case ERayTracingInstanceMaskType::Translucent:
-			return PATHTRACER_MASK_CAMERA_TRANSLUCENT | PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
+			return PATHTRACER_MASK_CAMERA_TRANSLUCENT | PATHTRACER_MASK_INDIRECT_TRANSLUCENT | PATHTRACER_MASK_REFLECTION_TRANSLUCENT | PATHTRACER_MASK_SSS_RANDOM_WALK;
 		case ERayTracingInstanceMaskType::OpaqueShadow:
-			return PATHTRACER_MASK_SHADOW;
 		case ERayTracingInstanceMaskType::TranslucentShadow:
-			return PATHTRACER_MASK_SHADOW;
 		case ERayTracingInstanceMaskType::ThinShadow:
-			return PATHTRACER_MASK_HAIR_SHADOW;
-		case ERayTracingInstanceMaskType::OpaqueVisibleInReflections:
-			return PATHTRACER_MASK_IGNORE;
+			return PATHTRACER_MASK_SHADOW;
 		case ERayTracingInstanceMaskType::FirstPersonWorldSpaceRepresentation:
 			return PATHTRACER_MASK_IGNORE;
 		case ERayTracingInstanceMaskType::HairStrands:
-			return PATHTRACER_MASK_HAIR_CAMERA | PATHTRACER_MASK_HAIR_SHADOW | PATHTRACER_MASK_HAIR_INDIRECT;
+			return PATHTRACER_MASK_CAMERA_OPAQUE | PATHTRACER_MASK_INDIRECT_OPAQUE | PATHTRACER_MASK_REFLECTION_OPAQUE | PATHTRACER_MASK_SHADOW;
 		case ERayTracingInstanceMaskType::VisibleInPrimaryRay:
-			return PATHTRACER_MASK_CAMERA | PATHTRACER_MASK_HAIR_CAMERA | PATHTRACER_MASK_CAMERA_TRANSLUCENT;
+			return PATHTRACER_MASK_CAMERA_OPAQUE | PATHTRACER_MASK_CAMERA_TRANSLUCENT;
 		case ERayTracingInstanceMaskType::VisibleInIndirectRay:
-			return PATHTRACER_MASK_INDIRECT | PATHTRACER_MASK_HAIR_INDIRECT | PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
+			return PATHTRACER_MASK_INDIRECT_OPAQUE | PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
+		case ERayTracingInstanceMaskType::VisibleInReflectionRay:
+			return PATHTRACER_MASK_REFLECTION_OPAQUE | PATHTRACER_MASK_REFLECTION_TRANSLUCENT;
 		default:
 			break;
 		}
@@ -132,9 +129,51 @@ struct FSceneProxyRayTracingMaskInfo
 	bool bVisibleToCamera = false;
 	bool bVisibleToShadow = false;
 	bool bVisibleToIndirect = false;
-	bool bVisibleInReflections = false;
+	bool bVisibleToReflections = false;
 	bool bIsFirstPersonWorldSpaceRepresentation = false;
 	ERayTracingType RayTracingType = ERayTracingType::RayTracing;
+
+    void UpdateMask(uint8* Mask) const
+    {
+        if (!bVisibleToCamera)
+        {
+            // If the object is not visible to camera, remove all direct visibility bits.
+            *Mask &= ~ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::VisibleInPrimaryRay, RayTracingType);
+        }
+
+        if (!bVisibleToIndirect)
+        {
+            // If the object does not affect indirect lighting, remove all indirect bits.
+            *Mask &= ~ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::VisibleInIndirectRay, RayTracingType);
+        }
+
+        if (!bVisibleToReflections)
+        {
+            // If the object does not affect reflections, remove all reflection bits.
+            *Mask &= ~ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::VisibleInReflectionRay, RayTracingType);
+        }
+
+        if (!bVisibleToShadow)
+        {
+            // Not casting shadows, remove any set shadow flags
+            *Mask &= ~(
+                ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::OpaqueShadow, RayTracingType) |
+                ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::TranslucentShadow, RayTracingType) |
+                ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::ThinShadow, RayTracingType)
+            );
+        }
+
+        if (bIsFirstPersonWorldSpaceRepresentation)
+        {
+            const uint8 OpaqueMaskType = 
+                ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::Opaque, RayTracingType) |
+                ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::OpaqueShadow, RayTracingType);
+            const bool bIsOpaque = (*Mask & OpaqueMaskType) != 0;
+            // Tag world space representations of first person meshes so rays originating from first person meshes can skip them.
+            // We currently only support opaque world space representations of first person objects, so set the mask to 0 otherwise.
+            *Mask = bIsOpaque ? ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::FirstPersonWorldSpaceRepresentation, RayTracingType) : 0;
+        }
+    }
 };
 
 } // anonymous namespace
@@ -166,23 +205,10 @@ static FSceneProxyRayTracingMaskInfo GetSceneProxyRayTracingMaskInfo(const FPrim
 		MaskInfo.bVisibleToIndirect = PrimitiveSceneProxy.AffectsIndirectLightingWhileHidden();
 	}
 
-	MaskInfo.bVisibleInReflections = MaskInfo.bVisibleToIndirect && PrimitiveSceneProxy.IsVisibleInReflections();
+	MaskInfo.bVisibleToReflections = MaskInfo.bVisibleToIndirect && PrimitiveSceneProxy.IsVisibleInReflections();
 	MaskInfo.bIsFirstPersonWorldSpaceRepresentation = PrimitiveSceneProxy.IsFirstPersonWorldSpaceRepresentation();
 
 	return MaskInfo;
-}
-
-static uint8 ApplyFirstPersonRayTracingInstanceMaskFlag(uint8 Mask, ERayTracingType RayTracingType, bool bIsFirstPersonWorldSpaceRepresentation)
-{
-	if (bIsFirstPersonWorldSpaceRepresentation)
-	{
-		const bool bIsOpaque = (Mask & (ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::Opaque, RayTracingType) | ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::OpaqueShadow, RayTracingType))) != 0;
-
-		// Tag world space representations of first person meshes so rays originating from first person meshes can skip them.
-		// We currently only support opaque world space representations of first person objects, so set the mask to 0 otherwise.
-		Mask = bIsOpaque ? ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::FirstPersonWorldSpaceRepresentation, RayTracingType) : 0;
-	}
-	return Mask;
 }
 
 FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(const FRayTracingInstance& Instance, const FPrimitiveSceneProxy& PrimitiveSceneProxy)
@@ -223,6 +249,7 @@ FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(const FRayTracingIns
 			bAllSegmentsReverseCulling &= MeshBatch.ReverseCulling;
 		}
 	}
+    MaskInfo.bVisibleToShadow = bAnySegmentsCastShadow;
 
 	// Run AHS for alpha masked and meshes with only some sections casting shadows, which require per mesh section filtering in AHS
 	Result.bForceOpaque = bAllSegmentsOpaque && (bAllSegmentsCastShadow || !bAnySegmentsCastShadow);
@@ -246,34 +273,7 @@ FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(const FRayTracingIns
 		Result.bAllSegmentsTranslucent = false;
 	}
 
-	if (!MaskInfo.bVisibleToCamera)
-	{
-		// If the object is not visible to camera, remove all direct visibility bits.
-		Result.Mask &= ~ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::VisibleInPrimaryRay, RayTracingType);
-	}
-
-	if (!MaskInfo.bVisibleToIndirect)
-	{
-		// If the object does not affect indirect lighting, remove all indirect bits.
-		Result.Mask &= ~ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::VisibleInIndirectRay, RayTracingType);
-	}
-
-	if (!bAnySegmentsCastShadow)
-	{
-		// Not casting shadows, remove any set shadow flags
-		Result.Mask &= ~(
-			ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::OpaqueShadow, RayTracingType) |
-			ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::TranslucentShadow, RayTracingType) |
-			ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::ThinShadow, RayTracingType)
-		);
-	}
-
-	if (MaskInfo.bVisibleInReflections && (Result.Mask & ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::Opaque, RayTracingType)))
-	{
-		Result.Mask |= ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::OpaqueVisibleInReflections, RayTracingType);
-	}
-
-	Result.Mask = ApplyFirstPersonRayTracingInstanceMaskFlag(Result.Mask, RayTracingType, MaskInfo.bIsFirstPersonWorldSpaceRepresentation);
+    MaskInfo.UpdateMask(&Result.Mask);
 
 	return Result;
 }
@@ -308,41 +308,11 @@ void SetupRayTracingMeshCommandMaskAndStatus(FRayTracingMeshCommand& MeshCommand
 	MeshCommand.bNaniteRayTracing = (Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback) && PrimitiveSceneProxy->IsNaniteMesh();
 
 	FSceneProxyRayTracingMaskInfo MaskInfo = GetSceneProxyRayTracingMaskInfo(*PrimitiveSceneProxy);
+    MaskInfo.RayTracingType = RayTracingType;
+    MaskInfo.bVisibleToShadow &= MeshCommand.bCastRayTracedShadows;
 
-	MeshCommand.InstanceMask = ApplyFirstPersonRayTracingInstanceMaskFlag(MeshCommand.InstanceMask, RayTracingType, MaskInfo.bIsFirstPersonWorldSpaceRepresentation);
-
-	// TODO: This should be done once all mesh commands for a mesh are combined (similar to BuildRayTracingInstanceMaskAndFlags above)
-	// TODO: Why is this logic not applied in the ray tracing case?
-	if (RayTracingType == ERayTracingType::PathTracing ||
-		RayTracingType == ERayTracingType::LightMapTracing)
-	{
-	
-		if (!MaskInfo.bVisibleToCamera)
-		{
-			// If the object is not visible to camera, remove all direct visibility bits.
-			MeshCommand.InstanceMask &= ~ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::VisibleInPrimaryRay, RayTracingType);
-		}
-
-		if (!MaskInfo.bVisibleToIndirect)
-		{
-			// If the object does not affect indirect lighting, remove all indirect bits.
-			MeshCommand.InstanceMask &= ~ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::VisibleInIndirectRay, RayTracingType);
-		}
-
-		if (!MaskInfo.bVisibleToShadow || !MeshCommand.bCastRayTracedShadows)
-		{
-			// Not casting shadows, remove any set shadow flags
-			MeshCommand.InstanceMask &= ~(
-				ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::OpaqueShadow, RayTracingType) |
-				ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::TranslucentShadow, RayTracingType) |
-				ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::ThinShadow, RayTracingType));
-		}
-	}
-
-	if (MaskInfo.bVisibleInReflections && (MeshCommand.InstanceMask & ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::Opaque, RayTracingType)))
-	{
-		MeshCommand.InstanceMask |= ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::OpaqueVisibleInReflections, RayTracingType);
-	}
+    // TODO: Should this be done once all mesh commands for a mesh are combined? (similar to BuildRayTracingInstanceMaskAndFlags above)
+    MaskInfo.UpdateMask(&MeshCommand.InstanceMask);
 }
 
 #endif
