@@ -4962,7 +4962,7 @@ public:
 
 	virtual void NotifyScriptVersePackage(Verse::VPackage* Package) override;
 
-	void NotifyCompiledVersePackage(Verse::VPackage* VersePackage, UPackage* Package);
+	void NotifyCompiledVersePackage(Verse::VPackage* Package);
 
 	virtual void NotifyRegistrationComplete() override;
 
@@ -5791,7 +5791,9 @@ public:
 static Verse::TLazyInitialized<FAsyncLoadingVerseRoot> AsyncLoadingVerseRoot;
 #endif
 
-COREUOBJECT_API TDelegate<void(Verse::VPackage*, UPackage*)> NotifyCompiledVersePackageDelegate;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+COREUOBJECT_API TDelegate<void(Verse::VPackage*)> NotifyCompiledVersePackageDelegate;
+#endif
 
 /**
  * Updates FUObjectThreadContext with the current package when processing it.
@@ -11112,9 +11114,9 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FHeap::Initialize();
 	AsyncLoadingVerseRoot->SetAsyncLoadingThread(this);
-#endif
 
 	NotifyCompiledVersePackageDelegate.BindRaw(this, &FAsyncLoadingThread2::NotifyCompiledVersePackage);
+#endif
 
 	// if we are on an uncooked platform query the editor streaming settings
 	const TCHAR* SectionName = FPlatformProperties::RequiresCookedData() ? TEXT("/Script/Engine.StreamingSettings") : TEXT("/Script/Engine.EditorStreamingSettings");
@@ -11176,9 +11178,9 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 
 FAsyncLoadingThread2::~FAsyncLoadingThread2()
 {
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	NotifyCompiledVersePackageDelegate.Unbind();
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	AsyncLoadingVerseRoot->SetAsyncLoadingThread(nullptr);
 #endif
 
@@ -11892,10 +11894,13 @@ void FAsyncLoadingThread2::NotifyScriptVersePackage(Verse::VPackage* Package)
 #endif
 }
 
-void FAsyncLoadingThread2::NotifyCompiledVersePackage(Verse::VPackage* VersePackage, UPackage* Package)
+void FAsyncLoadingThread2::NotifyCompiledVersePackage(Verse::VPackage* VersePackage)
 {
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	check(IsInGameThread() && !IsMultithreaded());
 
+	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+	UPackage* Package = VersePackage->GetOrCreateUPackage(Context);
 	FName PackageName = Package->GetFName();
 	FPackageId PackageId = FPackageId::FromName(PackageName);
 
@@ -11954,7 +11959,6 @@ void FAsyncLoadingThread2::NotifyCompiledVersePackage(Verse::VPackage* VersePack
 	{
 		GlobalImportStore.StoreGlobalObject(PackageId, ExportMap[Index].PublicExportHash, Exports[Index]);
 	}
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	for (int32 Index = 0; Index < VersePackage->NumDefinitions(); Index++)
 	{
 		if (Verse::VCell* Cell = VersePackage->GetDefinition(Index).DynamicCast<Verse::VCell>())
@@ -11964,8 +11968,8 @@ void FAsyncLoadingThread2::NotifyCompiledVersePackage(Verse::VPackage* VersePack
 			GlobalImportStore.StoreGlobalCell(PackageId, ExportHash, Cell);
 		}
 	}
-#endif
 	GlobalImportStore.ReleasePackageRef(PackageId);
+#endif
 }
 
 void FAsyncLoadingThread2::NotifyRegistrationComplete()
