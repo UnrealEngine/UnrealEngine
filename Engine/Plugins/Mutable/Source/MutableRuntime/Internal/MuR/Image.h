@@ -395,7 +395,10 @@ namespace UE::Mutable::Private
 		}
 		else
 		{
-			Result = Source->Clone();
+			if (Source)
+			{
+				Result = Source->Clone();
+			}
 		}
 
 		Source = nullptr;
@@ -413,7 +416,10 @@ namespace UE::Mutable::Private
 		}
 		else
 		{
-			Result = Source->Clone();
+			if (Source)
+			{
+				Result = Source->Clone();
+			}
 		}
 
 		Source = nullptr;
