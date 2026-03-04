@@ -8,6 +8,8 @@
 #include "Editor/TransBuffer.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantFileLockManager.h"
@@ -40,6 +42,12 @@ namespace UE::AIAssistant
 		CreateWebApi(MoveTemp(WebApiFactory)),
 		DevOptionsRawJson(InDevOptionsRawJson)
 	{
+		TSharedPtr<FJsonObject> DevOptions;
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(DevOptionsRawJson);
+		if (FJsonSerializer::Deserialize(Reader, DevOptions) && DevOptions.IsValid())
+		{
+			DevOptions->TryGetBoolField(TEXT("EnableUndoBuffer"), bEnableUndoBuffer);
+		}
 	}
 
 	void FWebApplication::CreateConversation()
@@ -343,27 +351,38 @@ namespace UE::AIAssistant
 				MakeError(ErrorMessage)).GetFuture();
 		}
 
-		TObjectPtr<UTransBuffer> TransactionBuffer =
-			FTransactionBufferManager::GetOrCreateTransactionBuffer(ConversationId);
-		FTransactionBufferManager::SetOverrideBuffer(TransactionBuffer.Get());
-
-		GEditor->BeginTransaction(FText::FromString(TEXT("Tool Transaction")));
+		// Only use the undo buffer if explicitly enabled via dev_options.
+		TObjectPtr<UTransBuffer> TransactionBuffer;
+		if (bEnableUndoBuffer)
+		{
+			TransactionBuffer =
+				FTransactionBufferManager::GetOrCreateTransactionBuffer(ConversationId);
+			FTransactionBufferManager::SetOverrideBuffer(TransactionBuffer.Get());
+			GEditor->BeginTransaction(FText::FromString(TEXT("Tool Transaction")));
+		}
 
 		// Execute the tool and add the response to the conversation when the tool call completes.
 		return ToolsetRegistry.ExecuteTool(Name, ToolCall.ArgumentsRawJson).Next(
-			[WeakThis = SharedThis(this).ToWeakPtr(), ConversationId, TransactionBuffer,
-			 Name, ToolCallId](
+			[WeakThis = SharedThis(this).ToWeakPtr(), ConversationId, Name, ToolCallId, 
+			 TransactionBuffer](
 				const TValueOrError<FString, FString>& ToolResult) -> TValueOrError<void, FString>
 			{
-				// Always restore the global transaction buffer, even if the application is shutting down.
-				GEditor->EndTransaction();
-				FTransactionBufferManager::RestoreGlobalBuffer();
+				if (TransactionBuffer)
+				{
+					// Always restore the global transaction buffer, even if the application is
+					// shutting down.
+					GEditor->EndTransaction();
+					FTransactionBufferManager::RestoreGlobalBuffer();
+				}
 
 				auto This = WeakThis.Pin();
 				if (!This) return MakeError(WebApplicationShutDownMessage);
 
-				This->UpdatePendingFileList(
-					This->BuildPendingFileListOptions(ConversationId, TransactionBuffer));
+				if (TransactionBuffer)
+				{
+					This->UpdatePendingFileList(
+						This->BuildPendingFileListOptions(ConversationId, TransactionBuffer));
+				}
 
 				This->AddUserMessageToConversation(
 					CreateToolResponseMessage(Name, *ToolCallId, ToolResult));

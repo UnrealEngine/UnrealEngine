@@ -167,6 +167,8 @@ namespace UE::AIAssistant
 		const TFunction<TSharedPtr<FWebApi>()> CreateWebApi;
 		// Raw JSON string for dev options passed to the agent environment.
 		FString DevOptionsRawJson;
+		// Whether tool calls should be wrapped in undo transactions (from dev_options).
+		bool bEnableUndoBuffer = false;
 		UE::FMutex InitializationMutex;
 		// Subscription to a cvar that controls the mode of the assistant.
 		TOptional<FUefnModeSubscription> UefnModeSubscription;

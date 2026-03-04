@@ -316,8 +316,10 @@ namespace UE::AIAssistant
 		FSpyWebApplicationWithTracker Tracker;
 		TSharedPtr<FSpyWebApplication> WebApplication;
 
-		explicit FInitializedSpyWebApplication(FAutomationTestBase& TestBase)
-			: Registry(MakeShared<UE::ToolsetRegistry::FToolsetRegistry>()), Tracker(TestBase)
+		explicit FInitializedSpyWebApplication(
+				FAutomationTestBase& TestBase, const FString& DevOptionsRawJson = FString())
+			: Registry(MakeShared<UE::ToolsetRegistry::FToolsetRegistry>()),
+			  Tracker(TestBase, DevOptionsRawJson)
 		{
 			Tracker.WebApplication->SetRegistry(Registry);
 			WebApplication = Tracker.WebApplication;
@@ -1624,7 +1626,8 @@ namespace UE::AIAssistant
 	{
 		It(TEXT("should set override before tool execution and restore after"), [this]
 		{
-			FInitializedSpyWebApplication Setup(*this);
+			FInitializedSpyWebApplication Setup(
+				*this, TEXT(R"json({"EnableUndoBuffer":true})json"));
 			if (!Setup.EnsureInitialized()) return;
 
 			const FString ConversationId = TEXT("txn_buffer_test_conversation");
