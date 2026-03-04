@@ -50,11 +50,11 @@ void FSourceControlCheckInPromptModule::ShutdownModule()
 
 void FSourceControlCheckInPromptModule::ShowModal(const FText& InMessage)
 {
-	FText Title = LOCTEXT("CheckInModal_Title", "Check-in Changes");
+	FText Title = LOCTEXT("CheckInModal_Title", "Check In Changes");
 
 	FSuppressableWarningDialog::FSetupInfo Info(InMessage, Title, "CheckInModal_Warning");
-	Info.ConfirmText = LOCTEXT("CheckInModal_Yes", "Check-in Changes");
-	Info.CancelText = LOCTEXT("CheckInModal_No", "Skip Check-in");
+	Info.ConfirmText = LOCTEXT("CheckInModal_Yes", "Check In Changes");
+	Info.CancelText = LOCTEXT("CheckInModal_No", "Skip Check-In");
 	Info.CheckBoxText = FText::GetEmpty(); // Not suppressable!
 	Info.Image = const_cast<FSlateBrush*>(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.HasLocalChanges"));
 

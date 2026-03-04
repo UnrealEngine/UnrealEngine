@@ -244,7 +244,7 @@ void FSourceControlCommands::CheckOutModifiedFiles_Clicked()
 
 bool FSourceControlCommands::RevertAllModifiedFiles_CanExecute()
 {
-	// If CHECK-IN CHANGES button is active, the REVERT ALL option should be active.
+	// If CHECK IN CHANGES button is active, the REVERT ALL option should be active.
 
 	if (FUnsavedAssetsTrackerModule::Get().GetUnsavedAssetNum() > 0)
 	{

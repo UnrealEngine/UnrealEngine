@@ -298,7 +298,7 @@ FText SSourceControlControls::GetSourceControlSyncStatusToolTipText()
 	}
 	if (GetNumConflictsUpcoming() > 0)
 	{
-		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipTextConflictUpcoming", "Some of your local changes conflict with later revisions on the project. Sync Latest or Check-in Changes to review and address these issues.");
+		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipTextConflictUpcoming", "Some of your local changes conflict with later revisions on the project. Sync Latest or Check In Changes to review and address these issues.");
 	}
 	if (HasSourceControlChangesToSync())
 	{
@@ -424,7 +424,7 @@ FText SSourceControlControls::GetSourceControlCheckInStatusText()
 {
 	if (HasSourceControlChangesToCheckIn())
 	{
-		return LOCTEXT("CheckInButtonChangesText", "Check-in Changes");
+		return LOCTEXT("CheckInButtonChangesText", "Check In Changes");
 	}
 
 	return LOCTEXT("CheckInButtonNoChangesText", "No Changes");
@@ -438,7 +438,7 @@ FText SSourceControlControls::GetSourceControlCheckInStatusToolTipText()
 	}
 	if (GetNumConflictsUpcoming() > 0)
 	{
-		return LOCTEXT("CheckInButtonChangesTooltipTextConflictUpcoming", "Some of your local changes conflict with later revisions on the project. Sync Latest or Check-in Changes to review and address these issues.");
+		return LOCTEXT("CheckInButtonChangesTooltipTextConflictUpcoming", "Some of your local changes conflict with later revisions on the project. Sync Latest or Check In Changes to review and address these issues.");
 	}
 	if (HasSourceControlChangesToCheckIn())
 	{
