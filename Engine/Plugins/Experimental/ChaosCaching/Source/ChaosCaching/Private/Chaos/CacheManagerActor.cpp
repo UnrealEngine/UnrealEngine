@@ -254,9 +254,9 @@ void AChaosCacheManager::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 
 void AChaosCacheManager::Destroyed()
 {
-	ClearObservedComponents(/*bDestroyCOmponents*/false);
-
 	Super::Destroyed();
+
+	ClearObservedComponents(/*bDestroyCOmponents*/false);
 }
 
 void AChaosCacheManager::OnObservedComponentDestroyed(const FObservedComponent& ObservedComponent)
