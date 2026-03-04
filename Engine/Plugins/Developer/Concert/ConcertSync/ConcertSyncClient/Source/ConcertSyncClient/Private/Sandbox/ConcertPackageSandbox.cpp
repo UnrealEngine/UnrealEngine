@@ -15,7 +15,7 @@
 #include "Types/Manager/LoadSandboxByNameArgs.h"
 #include "Types/Manager/NewSandboxArgs.h"
 #include "Types/Manager/SandboxCreationResult.h"
-#include "Types/Sandbox/DiscardResult.h"
+#include "Types/Sandbox/RevertResult.h"
 
 namespace UE::ConcertSyncClient
 {
@@ -130,7 +130,7 @@ void FConcertPackageSandbox::DiscardSandbox(TArray<FName>& PackagesPendingHotRel
 	ISandboxManager& SandboxManager = IFileSandboxCoreModule::Get().GetSandboxManager();
 	if (ISandboxInstance* Sandbox = SandboxManager.GetActiveSandboxInstance())
 	{
-		const FDiscardResult DiscardResult = Sandbox->DiscardSandbox();
+		const FRevertResult DiscardResult = Sandbox->RevertSandbox();
 		PackagesPendingHotReload.Append(DiscardResult.PackagesPendingHotReload);
 		PackagesPendingPurge.Append(DiscardResult.PackagesPendingPurge);
 	}

@@ -4,8 +4,8 @@
 
 #include "Misc/DateTime.h"
 #include "Types/EBreakBehavior.h"
-#include "Types/Sandbox/DiscardArgs.h"
-#include "Types/Sandbox/DiscardResult.h"
+#include "Types/Sandbox/RevertArgs.h"
+#include "Types/Sandbox/RevertResult.h"
 #include "Types/Sandbox/PersistArgs.h"
 #include "Utils/PackageSandboxUtils.h"
 
@@ -19,9 +19,16 @@ bool ISandboxInstance::PersistAll()
 	return Result.PersistStatus == EPersistStatus::Success;
 }
 
-void ISandboxInstance::DiscardAll()
+void ISandboxInstance::RevertAll()
 {
-	const FDiscardResult Result = DiscardSandbox(FDiscardArgs());
+	const FRevertResult Result = RevertSandbox(FRevertArgs());
+	HotReloadPackages(Result.PackagesPendingHotReload);
+	PurgePackages(Result.PackagesPendingPurge);
+}
+
+void ISandboxInstance::RevertSpecified(const TConstArrayView<FString>& InFiles)
+{
+	const FRevertResult Result = RevertSandbox(FRevertArgs(InFiles));
 	HotReloadPackages(Result.PackagesPendingHotReload);
 	PurgePackages(Result.PackagesPendingPurge);
 }

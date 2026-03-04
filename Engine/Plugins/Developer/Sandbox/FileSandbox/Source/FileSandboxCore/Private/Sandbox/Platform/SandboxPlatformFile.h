@@ -20,7 +20,6 @@ namespace UE::FileSandboxCore
 class IPersistFeedback;
 enum class EFileChangeAction : uint8;
 enum class ESandboxFileChange : uint8;
-struct FDiscardSandboxArgs;
 struct FFileChange;
 struct FPersistArgs;
 struct FPersistResult;
@@ -91,13 +90,44 @@ public:
 		);
 
 	/** 
-	 *	Discard the sandbox state
-	 *	This will trigger directory watcher notifications for files that are restored.
-	 *	This will also gather packages that need to be hot reloaded or purge from memory
+	 * Brings all files back to the state they had before the sandbox:
+	 * - notifies the asset registry of the file change
+	 * - unloads any FLinker instances that may depend on it
+	 * - you'll have to manually hot-reload and purge packages.
+	 * This function is useful if the user is leaving the sandbox so when the sandbox is reloaded removed, added & edited files are retained.
+	 * 
+	 * @see RevertSandbox: The difference to RevertSandbox is that added and edited files remain in the sandbox-internal file system, 
+	 * e.g. Intermediate/Sandboxes. This means the next time this sandbox is reloaded, the changes can be discovered.
+	 * 
+	 * @param OutPackagesPendingHotReload Packages that need to be hot reloaded.
+	 * @param OutPackagesPendingPurge Packages that need to be purged.
+	 * @param InProcessFileChangeCallback Invoked on non-sandbox paths, and with the file action that reverts the sandbox action. 
+	 *	E.g. a file removed in sandbox would be EFileChangeAction::Added.
 	 */
-	void DiscardSandbox(
-		TArray<FName>& OutPackagesPendingHotReload,
-		TArray<FName>& OutPackagesPendingPurge,
+	void DiscardAll(
+		TArray<FName>& OutPackagesPendingHotReload, TArray<FName>& OutPackagesPendingPurge,
+		TFunctionRef<void(const FFileChange&)> InProcessFileChangeCallback = [](const FFileChange&){}
+		);
+	
+	/** 
+	 * Brings all files back to the state they had before the sandbox:
+	 * - notifies the asset registry of the file change
+	 * - unloads any FLinker instances that may depend on it
+	 * - you'll have to manually hot-reload and purge packages.
+	 * This function is useful if the user remains in the sandbox and wants to undo a file action.
+	 * 
+	 * @see DiscardAll: The difference to DiscardAll is that added and edited files are removed from the sandbox-internal file system, 
+	 * e.g. Intermediate/Sandboxes. This means the next time this sandbox is reloaded, the changes will NOT be discovered.
+	 * 
+	 * @param InFilesToRevert Absolute or relative non-sandbox paths. If empty, discard all changes.
+	 * @param OutPackagesPendingHotReload Packages that need to be hot reloaded.
+	 * @param OutPackagesPendingPurge Packages that need to be purged.
+	 * @param InProcessFileChangeCallback Invoked on non-sandbox paths, and with the file action that reverts the sandbox action. 
+	 *	E.g. a file removed in sandbox would be EFileChangeAction::Added.
+	 */
+	void RevertSandbox(
+		TConstArrayView<FString> InFilesToRevert,
+		TArray<FName>& OutPackagesPendingHotReload, TArray<FName>& OutPackagesPendingPurge,
 		TFunctionRef<void(const FFileChange&)> InProcessFileChangeCallback = [](const FFileChange&){}
 		);
 	
@@ -114,6 +144,32 @@ private:
 		FString Path;
 		FFileStatData StatData;
 	};
+
+	/**
+	 * Brings all files back to the state they had before the sandbox:
+	 * - notifies the asset registry of the file change
+	 * - unloads any FLinker instances that may depend on it
+	 * - you'll have to manually hot-reload and purge packages.
+	 * 
+	 * @param OutPackagesPendingHotReload Packages that need to be hot reloaded.
+	 * @param OutPackagesPendingPurge Packages that need to be purged.
+	 * @param InProcessRemoved Invoked on non-sandbox paths, and with the file action that reverts the sandbox action. 
+	 * @param InProcessAddedOrEdited Invoked with the file action that reverts the sandbox action. 
+	 * @param InFilesToDiscard Absolute or relative non-sandbox paths to discard. If empty, discard all files.
+	 */
+	void DiscardSandboxInternal(
+		TArray<FName>& OutPackagesPendingHotReload, TArray<FName>& OutPackagesPendingPurge,
+		TFunctionRef<void(const FFileChange&)> InProcessRemoved = [](const FFileChange&){},
+		TFunctionRef<void(const FSandboxedPlatformFilePath& Path, EFileChangeAction Action)> InProcessAddedOrEdited = [](const FSandboxedPlatformFilePath&, EFileChangeAction){},
+		TConstArrayView<FString> InFilesToDiscard = {}
+		);
+	
+	/** Utility for discarding files marked as removed. */
+	void DiscardRemoved(
+		TConstArrayView<FString> InFilesToDiscard,
+		TArray<FName>& OutPackagesPendingPurge,
+		TFunctionRef<void(const FString&)> InProcessRemoved = [](const FString&){}
+		);
 	
 	/** Callback when a new content path is mounted */
 	void OnContentPathMounted(const FString& InAssetPath, const FString& InFilesystemPath);

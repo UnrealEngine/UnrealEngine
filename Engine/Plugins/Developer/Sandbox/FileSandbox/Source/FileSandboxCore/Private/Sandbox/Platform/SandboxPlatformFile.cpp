@@ -750,56 +750,43 @@ bool FSandboxPlatformFile::PersistSandbox(
 	return bFullOperationSuccess;
 }
 
-void FSandboxPlatformFile::DiscardSandbox(
-	TArray<FName>& OutPackagesPendingHotReload, 
-	TArray<FName>& OutPackagesPendingPurge,
+void FSandboxPlatformFile::DiscardAll(
+	TArray<FName>& OutPackagesPendingHotReload, TArray<FName>& OutPackagesPendingPurge,
 	TFunctionRef<void(const FFileChange&)> InProcessFileChangeCallback
 	)
 {
-	// We need to disable the sandbox while we do this
-	TGuardValue<TAtomic<bool>, bool> DisableSandboxGuard(bSandboxEnabled, false);
-	
-#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
-	TArray<FFileChangeData> FileChanges;
-#endif
-	const auto HandleFileChange = [&](const FFileChange& Change)
-	{
-#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
-		FileChanges.Emplace(Change.ToDirectoryWatcherChange());
-#endif
-		InProcessFileChangeCallback(Change);
-	};
-
-	// Add any files that were deleted by the sandbox but exist in the non-sandbox directory
-	{
-		FScopeLock DeletedSandboxPathsLock(&DeletedSandboxPathsCS);
-		DiscardRemovedPaths(DeletedSandboxPaths, *LowerLevel, OutPackagesPendingPurge, HandleFileChange);
-		DeletedSandboxPaths.Reset();
-	}
-
-	{
-		FScopeLock SandboxMountPointsLock(&SandboxMountPointsCS);
-		DiscardAddedAndModifiedPaths(SandboxMountPoints, *LowerLevel, OutPackagesPendingHotReload, OutPackagesPendingPurge, HandleFileChange);
-	}
-
-#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
-	// Notify that the sandboxed directories have been restored to their original state
-	if (FDirectoryWatcherModule* DirectoryWatcherModule = GetDirectoryWatcherModuleIfLoaded())
-	{
-		if (FileChanges.Num() > 0)
+	DiscardSandboxInternal(
+		OutPackagesPendingHotReload, OutPackagesPendingPurge, 
+		InProcessFileChangeCallback, 
+		[&InProcessFileChangeCallback](const FSandboxedPlatformFilePath& Path, EFileChangeAction Action)
 		{
-			DirectoryWatcherModule->RegisterExternalChanges(FileChanges);
+			InProcessFileChangeCallback(FFileChange(Path.GetNonSandboxPath(), Action));
+		});
+}
 
-			// Force a sync of the Asset Registry immediately to process the
-			// file changes. This ensures that the Asset Registry is brought
-			// up to date especially after file/package deletes, since
-			// otherwise it may not get updated before packages are hot
-			// reloaded and stale entries could still be present in the
-			// registry.
-			SynchronizeAssetRegistry();
+void FSandboxPlatformFile::RevertSandbox(
+	TConstArrayView<FString> InFilesToRevert, 
+	TArray<FName>& OutPackagesPendingHotReload, TArray<FName>& OutPackagesPendingPurge, 
+	TFunctionRef<void(const FFileChange&)> InProcessFileChangeCallback
+	)
+{
+	// Additionally, also delete from the sandbox internal file system, so the change is not rediscovered when reloading the sandbox.
+	const auto HandleRevertAddedOrEditedFile =[this, &InProcessFileChangeCallback](const FSandboxedPlatformFilePath& Path, EFileChangeAction Action)
+	{
+		const FString& SandboxPath = Path.GetSandboxPath();
+		if (ensure(LowerLevel->FileExists(*SandboxPath)))
+		{
+			LowerLevel->DeleteFile(*SandboxPath);
 		}
-	}
-#endif
+			
+		InProcessFileChangeCallback(FFileChange(Path.GetNonSandboxPath(), Action));
+	};
+	
+	DiscardSandboxInternal(
+		OutPackagesPendingHotReload, OutPackagesPendingPurge, 
+		InProcessFileChangeCallback, HandleRevertAddedOrEditedFile,
+		InFilesToRevert
+		);
 }
 
 bool FSandboxPlatformFile::DeletedPackageExistsInNonSandbox(FString InFilename) const
@@ -808,6 +795,108 @@ bool FSandboxPlatformFile::DeletedPackageExistsInNonSandbox(FString InFilename) 
 	return ResolvedPath.HasSandboxPath()
 		&& IsPathDeleted(ResolvedPath)
 		&& LowerLevel->FileExists(*ResolvedPath.GetNonSandboxPath());
+}
+
+void FSandboxPlatformFile::DiscardSandboxInternal(
+	TArray<FName>& OutPackagesPendingHotReload, TArray<FName>& OutPackagesPendingPurge, 
+	TFunctionRef<void(const FFileChange&)> InProcessRemoved,
+	TFunctionRef<void(const FSandboxedPlatformFilePath& Path, EFileChangeAction Action)> InProcessAddedOrEdited,
+	TConstArrayView<FString> InFilesToDiscard
+	)
+{
+	// We need to disable the sandbox while we do this
+	const TGuardValue<TAtomic<bool>, bool> DisableSandboxGuard(bSandboxEnabled, false);
+
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
+	TArray<FFileChangeData> FileChanges;
+	const auto EmplaceFileChange = [&FileChanges](const FFileChange& Change)
+	{
+		FileChanges.Emplace(Change.ToDirectoryWatcherChange());
+	};
+#else 
+	const auto EmplaceFileChange = [](const FFileChange& Change) {};
+#endif
+
+	// Add any files that were deleted by the sandbox but exist in the non-sandbox directory
+	DiscardRemoved(InFilesToDiscard, OutPackagesPendingPurge, [&](const FString& NonSandboxPath)
+	{
+		const FFileChange Change(NonSandboxPath, EFileChangeAction::Added);
+		EmplaceFileChange(Change);
+		InProcessRemoved(Change);
+	});
+
+	{
+		const FScopeLock SandboxMountPointsLock(&SandboxMountPointsCS);
+		DiscardAddedAndModifiedPaths(
+			InFilesToDiscard, SandboxMountPoints, *LowerLevel, OutPackagesPendingHotReload, OutPackagesPendingPurge, 
+			[&](const FSandboxedPlatformFilePath& Path, EFileChangeAction Action)
+			{
+				EmplaceFileChange(FFileChange(Path.GetNonSandboxPath(), Action));
+				InProcessAddedOrEdited(Path, Action);
+			});
+	}
+
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
+	// Notify that the sandboxed directories have been restored to their original state
+	FDirectoryWatcherModule* DirectoryWatcherModule = GetDirectoryWatcherModuleIfLoaded();
+	if (DirectoryWatcherModule && FileChanges.Num() > 0)
+	{
+		DirectoryWatcherModule->RegisterExternalChanges(FileChanges);
+
+		// Force a sync of the Asset Registry immediately to process the
+		// file changes. This ensures that the Asset Registry is brought
+		// up to date especially after file/package deletes, since
+		// otherwise it may not get updated before packages are hot
+		// reloaded and stale entries could still be present in the
+		// registry.
+		SynchronizeAssetRegistry();
+	}
+#endif
+}
+
+void FSandboxPlatformFile::DiscardRemoved(
+	TConstArrayView<FString> InFilesToDiscard, 
+	TArray<FName>& OutPackagesPendingPurge, 
+	TFunctionRef<void(const FString&)> InProcessRemoved
+	)
+{
+	const FScopeLock DeletedSandboxPathsLock(&DeletedSandboxPathsCS);
+	const auto DiscardSingle = [&OutPackagesPendingPurge, &InProcessRemoved](const FString& NonSandboxPath)
+	{
+		// If this file maps to a package then we need to flush its linker so that we can remove the file from the sandbox
+		FName PackageName;
+		FlushPackageFile(NonSandboxPath, &PackageName);
+    
+		if (!PackageName.IsNone())
+		{
+			OutPackagesPendingPurge.Add(PackageName);
+		}
+    
+		InProcessRemoved(NonSandboxPath);
+	};
+	
+	const bool bClearAll = InFilesToDiscard.IsEmpty();
+	if (bClearAll)
+	{
+		for (const FString& NonSandboxPath : DeletedSandboxPaths)
+		{
+			DiscardSingle(NonSandboxPath);
+		}
+		DeletedSandboxPaths.Empty();
+	}
+	else
+	{
+		for (const FString& NonSandboxPath : InFilesToDiscard)
+		{
+			const FString AbsPath = FPaths::ConvertRelativePathToFull(NonSandboxPath);
+			const bool bIsMarkedRemoved = DeletedSandboxPaths.Contains(AbsPath);
+			if (bIsMarkedRemoved)
+			{
+				DiscardSingle(AbsPath);
+				DeletedSandboxPaths.Remove(AbsPath);
+			}
+		}
+	}
 }
 
 void FSandboxPlatformFile::OnContentPathMounted(const FString& InAssetPath, const FString& InFilesystemPath)

@@ -317,7 +317,7 @@ void FSandboxSystemModel::DiscardAllChanges() const
 	
 	if (CanDiscardAllChanges() && ensure(Instance))
 	{
-		Instance->DiscardAll();
+		Instance->RevertAll();
 	}
 }
 

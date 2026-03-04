@@ -15,54 +15,56 @@
 
 namespace UE::FileSandboxCore
 {
-void DiscardRemovedPaths(
-	const TSet<FSandboxPath>& InDeletedSandboxPaths, IPlatformFile& InLowerLevel, 
-	TArray<FName>& OutPackagesPendingPurge,
-	TFunctionRef<void(const FFileChange&)> InProcessFileChangeCallback
-	)
+namespace DiscardDetail
 {
-	AnalyzeFilesMarkedRemoved(InLowerLevel, InDeletedSandboxPaths,	
-		[&OutPackagesPendingPurge, &InProcessFileChangeCallback](const FNonSandboxPath& NonSandboxPath)
-		{
-			// If this file maps to a package then we need to flush its linker so that we can remove the file from the sandbox
-			FName PackageName;
-			FlushPackageFile(NonSandboxPath, &PackageName);
-				
-			if (!PackageName.IsNone())
-			{
-				OutPackagesPendingPurge.Add(PackageName);
-			}
-		
-			InProcessFileChangeCallback(FFileChange{ NonSandboxPath, EFileChangeAction::Added });
-			return EBreakBehavior::Continue;
-		});
+static bool ShouldDiscardFile(TConstArrayView<FString> InFilesToDiscard, const FString& InFile)
+{
+	return InFilesToDiscard.IsEmpty() || InFilesToDiscard.ContainsByPredicate([&InFile](const FString& InDiscardableFile)
+	{
+		return FPaths::IsSamePath(InDiscardableFile, InFile);
+	});
+}
+static bool ShouldDiscardFile(TConstArrayView<FString> InFilesToDiscard, const FSandboxedPlatformFilePath& InFile)
+{
+	return ShouldDiscardFile(InFilesToDiscard, InFile.GetNonSandboxPath());
+}
 }
 
 void DiscardAddedAndModifiedPaths(
+	TConstArrayView<FString> InFilesToDiscard, 
 	TConstArrayView<FSandboxMountPoint> InMountPoints, IPlatformFile& InLowerLevel, 
-	TArray<FName>& OutPackagesPendingHotReload,
-	TArray<FName>& OutPackagesPendingPurge,
-	TFunctionRef<void(const FFileChange&)> InProcessFileChangeCallback
+	TArray<FName>& OutPackagesPendingHotReload, TArray<FName>& OutPackagesPendingPurge,
+	TFunctionRef<void(const FSandboxedPlatformFilePath& Path, EFileChangeAction Action)> InProcessFileChangeCallback
 	)
 {
 	const auto HandleEditedFile = [&](const FSandboxedPlatformFilePath& InPath)
 	{
+		if (!DiscardDetail::ShouldDiscardFile(InFilesToDiscard, InPath))
+		{
+			return EBreakBehavior::Continue;
+		}
+			
 		// If this file maps to a package then we need to flush its linker so that we can remove the file from the sandbox
 		FName PackageName;
 		FlushPackageFile(InPath.GetNonSandboxPath(), &PackageName, false);
 			
 		if (!PackageName.IsNone())
 		{
-			OutPackagesPendingHotReload.Add(PackageName);
 			OutPackagesPendingPurge.Remove(PackageName);
+			OutPackagesPendingHotReload.Add(PackageName);
 		}
 				
-		InProcessFileChangeCallback(FFileChange{ InPath.GetNonSandboxPath(), EFileChangeAction::Modified });
+		InProcessFileChangeCallback(InPath, EFileChangeAction::Modified);
 		return EBreakBehavior::Continue;
 	};
 	
 	const auto HandleAddedFile = [&](const FSandboxedPlatformFilePath& InPath)
 	{
+		if (!DiscardDetail::ShouldDiscardFile(InFilesToDiscard, InPath))
+		{
+			return EBreakBehavior::Continue;
+		}
+			
 		// If this file maps to a package then we need to flush its linker so that we can remove the file from the sandbox
 		FName PackageName;
 		FlushPackageFile(InPath.GetNonSandboxPath(), &PackageName, false);
@@ -73,7 +75,7 @@ void DiscardAddedAndModifiedPaths(
 			OutPackagesPendingHotReload.Remove(PackageName);
 		}
 				
-		InProcessFileChangeCallback(FFileChange{ InPath.GetNonSandboxPath(), EFileChangeAction::Removed });
+		InProcessFileChangeCallback(InPath, EFileChangeAction::Removed);
 		return EBreakBehavior::Continue;
 	};
 	
