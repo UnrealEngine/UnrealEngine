@@ -54,16 +54,16 @@ public:
 	void Construct(const FArguments& InArgs, const TSharedRef<class SDockTab>& InParentTab);
 
 	virtual ~SAIAssistantWebBrowser();
-	
+
 	/** Loads a URL.
 	 * @param Url Url to load.
 	 * @param Mode Where to open the URL.
 	 */
 	void LoadUrl(const FString& Url, UE::AIAssistant::EOpenBrowserMode Mode) const;
-	
+
 	/**
 	 * JavaScript string to immediately execute in the web browser.
-	 * @param JavaScript 
+	 * @param JavaScript
 	 */
 	virtual void ExecuteJavaScript(const FString& JavaScript) override;
 
@@ -77,7 +77,7 @@ public:
 
 
 	// High level conversation API.
-	
+
 	// Asynchronously create a new conversation.
 	void CreateConversation();
 
@@ -86,7 +86,15 @@ public:
 	// enqueue the specified message.
 	void AddUserMessageToConversation(
 		const FString& VisiblePrompt, const FString& HiddenContext = FString());
-	
+
+protected:
+	// Create the WebApplication for this browser. Override to provide a custom
+	// WebApplication subclass (e.g. for testing).
+	virtual TSharedPtr<UE::AIAssistant::FWebApplication> CreateWebApplication(
+		UE::AIAssistant::IWebJavaScriptExecutor& Executor,
+		UE::AIAssistant::IWebJavaScriptDelegateBinder& Binder,
+		FSimpleMulticastDelegate& OnPreExit);
+
 private:
 	// Initialize this object to its initial state.
 	// This is used on construction and when reloading the page after the system has gone offline.
@@ -105,13 +113,13 @@ private:
 
 	// Get the current connection state.
 	SAIAssistantWebConnectionWidget::EConnectionState GetConnectionState() const;
-	
+
 	// Widgets.
 	TSharedPtr<SWebBrowser> WebBrowserWidget;
 	TSharedPtr<SAIAssistantWebConnectionWidget> WebConnectionWidget;
 	// Switches between web browser and connection widgets.
 	TSharedPtr<SWidgetSwitcher> WebBrowserOrWebConnectionSwitcherWidget;
-	
+
 	// Configuration.
 	TSharedPtr<UE::AIAssistant::FCurrentConfig> CurrentConfig;
 
