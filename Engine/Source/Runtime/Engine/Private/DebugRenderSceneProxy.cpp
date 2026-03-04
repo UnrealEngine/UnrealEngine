@@ -466,7 +466,7 @@ FMaterialRenderProxy* FDebugRenderSceneProxy::FMaterialCache::operator[](FLinear
 
 void FDebugRenderSceneProxy::FDebugLine::Draw(FPrimitiveDrawInterface* PDI) const
 {
-	PDI->DrawLine(Start, End, Color, SDPG_World, Thickness, 0, Thickness > 0);
+	PDI->DrawLine(Start, End, Color, PriorityGroup, Thickness, 0, Thickness > 0);
 }
 
 void FDebugRenderSceneProxy::FWireStar::Draw(FPrimitiveDrawInterface* PDI) const

@@ -29,7 +29,7 @@ namespace UE::Dataflow
 	{
 		using namespace UE::Geometry;
 
-		DataflowRenderingInterface.SetWorldPriority();
+		DataflowRenderingInterface.SetForegroundPriority();
 		DataflowRenderingInterface.SetColor(FLinearColor::Green);
 		for (int32 ClusterIdx = 0; ClusterIdx < ToDrawSkel.ClusterNeighbors.Num(); ++ClusterIdx)
 		{

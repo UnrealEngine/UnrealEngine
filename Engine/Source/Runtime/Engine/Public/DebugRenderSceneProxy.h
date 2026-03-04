@@ -144,17 +144,19 @@ public:
 	/** Struct to hold info about lines to render. */
 	struct FDebugLine
 	{
-		FDebugLine(const FVector &InStart, const FVector &InEnd, const FColor &InColor, const float InThickness = 0.f) 
+		FDebugLine(const FVector &InStart, const FVector &InEnd, const FColor &InColor, const float InThickness = 0.f, ESceneDepthPriorityGroup InPriorityGroup = ESceneDepthPriorityGroup::SDPG_World)
 			: Start(InStart)
 			, End(InEnd)
 			, Color(InColor)
-			, Thickness(InThickness) 
+			, Thickness(InThickness)
+			, PriorityGroup(InPriorityGroup)
 		{}
 
 		FVector Start;
 		FVector End;
 		FColor Color;
 		float Thickness;
+		ESceneDepthPriorityGroup PriorityGroup;
 
 		ENGINE_API void Draw(FPrimitiveDrawInterface* PDI) const;
 	};

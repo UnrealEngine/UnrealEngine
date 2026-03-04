@@ -135,7 +135,7 @@ void FDataflowDebugDraw::DrawPoint(const FVector& Position)
 
 void FDataflowDebugDraw::DrawLine(const FVector& Start, const FVector& End) const
 {
-	DebugRenderSceneProxy->Lines.Add(FDebugRenderSceneProxy::FDebugLine(Start, End, ColorWithTranslucency.ToFColor(true), LineWidth));
+	DebugRenderSceneProxy->Lines.Add(FDebugRenderSceneProxy::FDebugLine(Start, End, ColorWithTranslucency.ToFColor(true), LineWidth, PriorityGroup));
 }
 
 void FDataflowDebugDraw::DrawMesh(const IDebugDrawMesh& Mesh) const
