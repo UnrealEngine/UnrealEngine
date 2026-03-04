@@ -79,6 +79,7 @@ protected:
 	friend UE::UAF::Tests::FSystemReference_Creation;
 	friend FUAFAssetInstance;
 	friend class UUAFTestBlueprintLibrary;
+	friend struct FAnimNextModuleInstance;
 
 	UE_API UUAFRigVMAsset(const FObjectInitializer& ObjectInitializer);
 

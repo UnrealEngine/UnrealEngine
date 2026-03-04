@@ -91,6 +91,14 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 		{
 			return;
 		}
+
+		for (const UUAFRigVMAsset* StaticallyReferencedAsset : System->ReferencedVariableAssets)
+		{
+			if (!StaticallyReferencedAsset || StaticallyReferencedAsset->CompilationState == EAnimNextRigVMAssetState::CompiledWithErrors)
+			{
+				return;
+			}
+		}
 #endif
 	}
 	else
