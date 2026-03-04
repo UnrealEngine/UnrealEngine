@@ -482,7 +482,7 @@ export class MetaSelectorContext {
         const testStatus = MetaSelectorContext.getTestStatus(this._handler, this.test);
         group.metadata.forEach((status, metaItem) => {
             if (status?.errorFingerprint) {
-                let startDate = errorsCaught.get(status.errorFingerprint) ?? status.session?.start ?? new Date();
+                let startDate = status.session?.start ?? new Date();
                 const metaStatus = testStatus?.getPhaseSessions(group.phase.key, metaItem.meta);
                 let consecutivePasses = 0;
                 metaStatus?.some(s => {
@@ -496,7 +496,7 @@ export class MetaSelectorContext {
                     consecutivePasses = 0;
                     return false;
                 });
-                errorsCaught.set(status.errorFingerprint, startDate);
+                errorsCaught.set(metaItem.meta.id, startDate);
             }
         });
         return errorsCaught;
