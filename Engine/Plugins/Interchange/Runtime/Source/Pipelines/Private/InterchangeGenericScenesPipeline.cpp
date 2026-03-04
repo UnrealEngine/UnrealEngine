@@ -446,26 +446,52 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 		return;
 	}
 
-	const UInterchangeBaseNode* TranslatedAssetNode = nullptr;
-	bool bRootJointNode = false;
-	FString SkeletalMeshFactoryNodeUid;
-
 	FString SkeletonFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SceneNode->GetUniqueID());
 	const UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = Cast<UInterchangeSkeletonFactoryNode>(BaseNodeContainer->GetFactoryNode(SkeletonFactoryNodeUid));
+
+	bool bRootJointNode = false;
+
+	//If this SceneNode has a SkeletonFactoryNode associated with it, then we need to create a Skeletal actors
 	if (SkeletonFactoryNode)
 	{
-		if (SkeletonFactoryNode->GetCustomSkeletalMeshFactoryNodeUid(SkeletalMeshFactoryNodeUid))
+		//Create one Skeletal actor for each SkeletalMeshFactoryNode referenced by this SkeletonFactoryNode.
+		const int32 Count = SkeletonFactoryNode->GetCustomSkeletalMeshFactoryNodeCount();
+		for (int32 Index = 0; Index < Count; ++Index)
 		{
-			if (const UInterchangeFactoryBaseNode* SkeletalMeshFactoryNode = BaseNodeContainer->GetFactoryNode(SkeletalMeshFactoryNodeUid))
-			{
-				TArray<FString> NodeUids;
-				SkeletalMeshFactoryNode->GetTargetNodeUids(NodeUids);
+			FString SkeletalMeshFactoryNodeUid;
+			SkeletonFactoryNode->GetCustomSkeletalMeshFactoryNodeUidAtIndex(Index, SkeletalMeshFactoryNodeUid);
 
-				if (NodeUids.Num() > 0)
-				{
-					TranslatedAssetNode = BaseNodeContainer->GetNode(NodeUids[0]);
-					bRootJointNode = true;
-				}
+			CreateActorFactoryNode(GlobalOffsetTransform, SceneNode, SkeletalMeshFactoryNodeUid);
+			bRootJointNode = true;
+		}
+	}
+
+	if (!bRootJointNode)
+	{
+		CreateActorFactoryNode(GlobalOffsetTransform, SceneNode, {});
+	}
+}
+
+void UInterchangeGenericLevelPipeline::CreateActorFactoryNode(const FTransform& GlobalOffsetTransform, const UInterchangeSceneNode* SceneNode, const FString& SkeletalMeshFactoryNodeUid)
+{	
+	const UInterchangeBaseNode* TranslatedAssetNode = nullptr;
+	bool bRootJointNode = false;
+
+	FString ActorName = SceneNode->GetDisplayLabel();
+
+	if (!SkeletalMeshFactoryNodeUid.IsEmpty())
+	{
+		if (const UInterchangeFactoryBaseNode* SkeletalMeshFactoryNode = BaseNodeContainer->GetFactoryNode(SkeletalMeshFactoryNodeUid))
+		{
+			ActorName = SkeletalMeshFactoryNode->GetDisplayLabel();
+
+			TArray<FString> NodeUids;
+			SkeletalMeshFactoryNode->GetTargetNodeUids(NodeUids);
+
+			if (NodeUids.Num() > 0)
+			{
+				TranslatedAssetNode = BaseNodeContainer->GetNode(NodeUids[0]);
+				bRootJointNode = true;
 			}
 		}
 	}
@@ -483,7 +509,7 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 			bool bIsSkinnedMesh = MeshNode->IsSkinnedMesh();
 			
 			// Skinned mesh are added when the bRootJointNode is true.
-			// In this case we dont want to add an empty staticmesh actor.
+			// In this case we don't want to add an empty static mesh actor.
 			if (bIsSkinnedMesh)
 			{
 				return;
@@ -548,7 +574,17 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 	SceneNode->GetTags(Tags);
 	ActorFactoryNode->AddTags(Tags);
 
-	FString NodeUid = SceneNode->GetUniqueID() + (bRootJointNode ? TEXT("_SkeletonNode") : TEXT(""));
+	FString NodeUid;
+
+	if (bRootJointNode)
+	{
+		NodeUid = SkeletalMeshFactoryNodeUid + TEXT("_SkeletonNode");
+	}
+	else
+	{
+		NodeUid = SceneNode->GetUniqueID();
+	}
+
 	const FString ActorFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(NodeUid);
 	FString ParentFactoryNodeUid;
 	if (!SceneNode->GetParentUid().IsEmpty())
@@ -560,7 +596,7 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 			ParentFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ParentNodeUid);
 		}
 	}
-	BaseNodeContainer->SetupNode(ActorFactoryNode, ActorFactoryNodeUid, SceneNode->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData, ParentFactoryNodeUid);
+	BaseNodeContainer->SetupNode(ActorFactoryNode, ActorFactoryNodeUid, ActorName, EInterchangeNodeContainerType::FactoryData, ParentFactoryNodeUid);
 #if WITH_EDITORONLY_DATA
 	//The level must be create before any actor asset since all actors will be created in the specified level
 	if (LevelFactoryNode)
@@ -594,8 +630,6 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 	}
 
 	//TODO move this code to the factory, a stack over pipeline can change the global offset transform which will affect this value.
-	//We prioritize Local (Relative) Transforms due to issues introduced by 0 scales with Global Transforms.
-	//In case the LocalTransform is not available we fallback onto GlobalTransforms
 	FTransform LocalTransform;
 	if (SceneNode->GetCustomLocalTransform(LocalTransform))
 	{
@@ -611,27 +645,6 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 		}
 
 		ActorFactoryNode->SetCustomLocalTransform(LocalTransform);
-	}
-	else
-	{
-		FTransform GlobalTransform;
-		if (SceneNode->GetCustomGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, GlobalTransform))
-		{
-			if (bRootJointNode)
-			{
-				GlobalTransform = FTransform::Identity;
-				//LocalTransform of RootjointNode is already baked into the Skeletal and animation.
-				//due to that we acquire the Parent SceneNode and get its GlobalTransform:
-				if (!SceneNode->GetParentUid().IsEmpty())
-				{
-					if (const UInterchangeSceneNode* ParentSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(SceneNode->GetParentUid())))
-					{
-						ParentSceneNode->GetCustomGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, GlobalTransform);
-					}
-				}
-			}
-			ActorFactoryNode->SetCustomGlobalTransform(GlobalTransform);
-		}
 	}
 
 	bool bCustomVisibility;
@@ -659,7 +672,7 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 
 	if (TranslatedAssetNode)
 	{
-		SetUpFactoryNode(ActorFactoryNode, SceneNode, TranslatedAssetNode);
+		SetUpFactoryNode(ActorFactoryNode, SceneNode, TranslatedAssetNode, bRootJointNode);
 	}
 
 	SetUpComponents(ActorFactoryNode, SceneNode);
@@ -800,7 +813,7 @@ void UInterchangeGenericLevelPipeline::CreateComponentFactoryNode(const UInterch
 }
 
 
-void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode, const UInterchangeBaseNode* TranslatedAssetNode) const
+void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode, const UInterchangeBaseNode* TranslatedAssetNode, bool bIsRootJoint /* false */) const
 {
 	if (!ensure(BaseNodeContainer && ActorFactoryNode && SceneNode && TranslatedAssetNode))
 	{
@@ -811,16 +824,8 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 	{
 		TArray<FString> TargetNodeUids;
 		ActorFactoryNode->GetTargetNodeUids(TargetNodeUids);
-		bool bSkeletal = false;
-		if (TargetNodeUids.Num() > 0)
-		{
-			if (const UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = Cast<UInterchangeSkeletalMeshFactoryNode>(BaseNodeContainer->GetFactoryNode(TargetNodeUids[0])))
-			{
-				bSkeletal = true;
-			}
-		}
 
-		if (bSkeletal)
+		if (bIsRootJoint)
 		{
 			ActorFactoryNode->SetCustomActorClassName(ASkeletalMeshActor::StaticClass()->GetPathName());
 			ActorFactoryNode->SetCustomMobility(EComponentMobility::Movable);
@@ -844,14 +849,14 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 			}
 
 			MeshActorFactoryNode->AddFactoryDependencyUid(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedAssetNode->GetUniqueID()));
-			if (!bSkeletal)
-			{
-				MeshActorFactoryNode->SetCustomInstancedAssetFactoryNodeUid(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedAssetNode->GetUniqueID()));
-			}
-			else
+			if (bIsRootJoint)
 			{
 				// Directly points to the SkeletalMeshActorFactory that holds reference to SkeletalMesh Asset in the CustomReferencedObject.
 				MeshActorFactoryNode->SetCustomInstancedAssetFactoryNodeUid(TargetNodeUids[0]);
+			}
+			else
+			{
+				MeshActorFactoryNode->SetCustomInstancedAssetFactoryNodeUid(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedAssetNode->GetUniqueID()));
 			}
 
 			FTransform GeometricTransform;

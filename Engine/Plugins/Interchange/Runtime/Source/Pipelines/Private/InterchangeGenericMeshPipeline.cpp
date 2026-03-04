@@ -300,6 +300,7 @@ bool UInterchangeGenericMeshPipeline::IsPropertyChangeNeedRefresh(const FPropert
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bImportSkeletalMeshes),
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bCreatePhysicsAsset),
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, CombineStaticMeshesBehavior),
+		GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, CombineSkeletalMeshesBehavior),
 	};
 	
 	if (NeedRefreshProperties.Contains(PropertyChangedEvent.GetPropertyName()))

@@ -31,11 +31,21 @@ class UInterchangeMeshLODContainerNode;
 UENUM(BlueprintType)
 enum class EInterchangeCombineStaticMeshesBehavior : uint8
 {
-	All UMETA(DisplayName="Combine All", Tooltip="Combine all the meshes into a single static mesh"),
+	All UMETA(DisplayName="Combine All", Tooltip="Combine all the meshes into a single Static Mesh"),
 	
 	VisibleOnly UMETA(DisplayName = "Combine Visible Meshes Only", Tooltip="Skip adding the hidden meshes to the combined Static Mesh"),
 
-	DoNotCombine UMETA(DisplayName = "Do Not Combine Static Meshes", Tooltip = "All Static Meshes will be imported as individual assets")
+	DoNotCombine UMETA(DisplayName = "Do Not Combine Static Meshes", Tooltip = "All meshes will be imported as individual Static Mesh assets")
+};
+
+UENUM(BlueprintType)
+enum class EInterchangeCombineSkeletalMeshesBehavior : uint8
+{
+	BySkeleton UMETA(DisplayName="Combine All That Use Same Skeleton", Tooltip="Combine all the meshes that use a specific Skeleton as a single Skeletal Mesh"),
+	
+	BySkeletonVisibleOnly UMETA(DisplayName = "Combine All Visible That Use Same Skeleton", Tooltip="Combine all visible meshes that use a specific Skeleton as a single Skeletal Mesh"),
+
+	DoNotCombine UMETA(DisplayName = "Do Not Combine Skeletal Meshes", Tooltip = "All meshes will be imported as individual Skeletal Mesh assets")
 };
 
 /* Hide drop down will make sure the class is not showing in the class picker */
@@ -201,24 +211,9 @@ public:
 	UPROPERTY()
 	EInterchangeSkeletalMeshContentType LastSkeletalMeshImportContentType;
 
-	UE_DEPRECATED(5.5, "bCombineSkeletalMeshes is no longer used")
-	UFUNCTION(BlueprintGetter, meta = (DeprecatedFunction, DeprecationMessage = "bCombineSkeletalMeshes is no longer used"))
-	bool GetCombineSkeletalMeshes() const
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return bCombineSkeletalMeshes_DEPRECATED;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	UE_DEPRECATED(5.5, "bCombineSkeletalMeshes is no longer used")
-	UFUNCTION(BlueprintSetter, meta = (DeprecatedFunction, DeprecationMessage = "bCombineSkeletalMeshes is no longer used"))
-	void SetCombineSkeletalMeshes(bool InbCombineSkeletalMeshes) {}
-
-	/** If enabled, all skinned mesh nodes that belong to the same skeleton root joint are combined into a single skeletal mesh. */
-	UE_DEPRECATED(5.5, "Please do not access this member. It will be remove in the next version.")
-	UPROPERTY(BlueprintReadWrite, BlueprintGetter = GetCombineSkeletalMeshes, BlueprintSetter = SetCombineSkeletalMeshes, Category = "Skeletal Meshes")
-	bool bCombineSkeletalMeshes_DEPRECATED = true;
-
+	/** Specifies the behavior for combining skeletal meshes into a single skeletal mesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta=(DisplayName = "Combine Skeletal Meshes"))
+	EInterchangeCombineSkeletalMeshesBehavior CombineSkeletalMeshesBehavior = EInterchangeCombineSkeletalMeshesBehavior::BySkeleton;
 
 	/** If enabled, imports all morph target shapes found in the source. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes")

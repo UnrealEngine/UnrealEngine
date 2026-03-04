@@ -63,6 +63,7 @@ UObject* FFabGenericImporter::GetImportOptions(const FString& SourceFile, UObjec
 						GenericAssetsPipeline->MeshPipeline->bImportStaticMeshes                  = true;
 						GenericAssetsPipeline->MeshPipeline->bImportSkeletalMeshes                = true;
 						GenericAssetsPipeline->MeshPipeline->CombineStaticMeshesBehavior          = EInterchangeCombineStaticMeshesBehavior::All;
+						GenericAssetsPipeline->MeshPipeline->CombineSkeletalMeshesBehavior        = EInterchangeCombineSkeletalMeshesBehavior::BySkeleton;
 						GenericAssetsPipeline->MeshPipeline->SkeletalMeshImportContentType        = EInterchangeSkeletalMeshContentType::All;
 						GenericAssetsPipeline->MeshPipeline->bGenerateLightmapUVs                 = true;
 						GenericAssetsPipeline->MeshPipeline->bBuildNanite                         = false;

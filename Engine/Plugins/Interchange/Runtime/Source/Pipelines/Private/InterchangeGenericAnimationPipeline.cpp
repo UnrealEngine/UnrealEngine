@@ -636,7 +636,6 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 	const bool bAddCurveMetadataToSkeleton = CommonSkeletalMeshesAndAnimationsProperties->bAddCurveMetadataToSkeleton;
 
 	const UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = nullptr;
-	const UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = nullptr;
 
 	const FString SkeletonFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SkeletonNodeUid);
 	SkeletonFactoryNode = Cast<const UInterchangeSkeletonFactoryNode>(BaseNodeContainer->GetFactoryNode(SkeletonFactoryNodeUid));
@@ -700,13 +699,6 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 	{
 		// It can happen if we force static mesh import, in that case no skeleton will be create
 		return;
-	}
-
-	FString SkeletalMeshFactoryNodeUid;
-
-	if (SkeletonFactoryNode->GetCustomSkeletalMeshFactoryNodeUid(SkeletalMeshFactoryNodeUid))
-	{
-		SkeletalMeshFactoryNode = Cast<const UInterchangeSkeletalMeshFactoryNode>(BaseNodeContainer->GetFactoryNode(SkeletalMeshFactoryNodeUid));
 	}
 
 	double SampleRate = 30.;
@@ -829,10 +821,6 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 	{
 		AnimSequenceFactoryNode->SetCustomSkeletonFactoryNodeUid(SkeletonFactoryNode->GetUniqueID());
 	}
-	if (SkeletalMeshFactoryNode)
-	{
-		AnimSequenceFactoryNode->AddFactoryDependencyUid(SkeletalMeshFactoryNode->GetUniqueID());
-	}
 
 	AnimSequenceFactoryNode->SetCustomImportBoneTracks(bImportBoneTracks);
 	AnimSequenceFactoryNode->SetCustomImportBoneTracksSampleRate(SampleRate);
@@ -856,13 +844,15 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 		AnimSequenceFactoryNode->SetAnimatedMaterialCurveSuffixe(MaterialSuffixe);
 	}
 
-	//USkeleton cannot be created without a valid skeletal mesh
+	//Animation sequence cannot be created without a valid skeleton
 	FString SkeletonUid;
 	if(SkeletonFactoryNode)
 	{
 		SkeletonUid = SkeletonFactoryNode->GetUniqueID();
 		AnimSequenceFactoryNode->AddFactoryDependencyUid(SkeletonUid);
 	}
+
+
 
 	FString RootJointUid;
 	if (SkeletonFactoryNode && SkeletonFactoryNode->GetCustomRootJointUid(RootJointUid))
@@ -933,6 +923,8 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 	}
 
 	//Iterate dependencies
+	//Skeletal Meshes factories are responsible to populate USkeletons using MergeAllBonesToBoneTree.
+	//For this reason, Animation sequence has a dependency on all the Skeletal Meshes using that Skeleton.
 	{
 		TArray<FString> SkeletalMeshNodeUids;
 		BaseNodeContainer->GetNodes(UInterchangeSkeletalMeshFactoryNode::StaticClass(), SkeletalMeshNodeUids);

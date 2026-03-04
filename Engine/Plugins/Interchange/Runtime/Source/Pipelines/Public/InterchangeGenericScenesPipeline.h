@@ -117,7 +117,7 @@ protected:
 	/**
 	 * Use to set up the given factory node's attributes after its initialization.
 	 */
-	UE_API virtual void SetUpFactoryNode(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode, const UInterchangeBaseNode* TranslatedAssetNode) const;
+	UE_API virtual void SetUpFactoryNode(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode, const UInterchangeBaseNode* TranslatedAssetNode, bool bIsRootJoint = false) const;
 
 	UE_API virtual void PopulateSceneNodesPreImport(TArray<UInterchangeSceneNode*>& SceneNodes,
 		TArray<UInterchangeSceneComponentNode*>& SceneComponentNodes) const;
@@ -163,6 +163,9 @@ protected:
 	TSet<FString> Cached_ActiveJointUids;
 
 	FPreviewScene* PreviewScene = nullptr;
+
+private:
+	void CreateActorFactoryNode(const FTransform& GlobalOffsetTransform, const UInterchangeSceneNode* SceneNode, const FString& SkeletalMeshFactoryNodeUid);
 };
 
 

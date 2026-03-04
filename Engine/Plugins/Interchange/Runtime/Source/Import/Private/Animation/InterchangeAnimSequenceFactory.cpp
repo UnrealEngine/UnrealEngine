@@ -14,7 +14,6 @@
 #include "InterchangeMeshNode.h"
 #include "InterchangeJointNode.h"
 #include "InterchangeSkeletonFactoryNode.h"
-#include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeSourceData.h"
 #include "InterchangeTranslatorBase.h"
 #include "Nodes/InterchangeBaseNode.h"
@@ -1537,7 +1536,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 
 	if (!bIsReImport)
 	{
-		/** Apply all AnimSequenceFactoryNode custom attributes to the skeletal mesh asset */
+		/** Apply all AnimSequenceFactoryNode custom attributes to the anim sequence asset */
 		AnimSequenceFactoryNode->ApplyAllCustomAttributeToObject(AnimSequence);
 	}
 	else
