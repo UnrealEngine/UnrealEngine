@@ -15,6 +15,10 @@
 #include "IO/IoDispatcher.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CoreDelegates.h"
+// USE_MMAPPED_SHADERARCHIVE is defined in Misc/CoreDelegates.h
+#if USE_MMAPPED_SHADERARCHIVE
+#include "Async/MappedFileHandle.h"
+#endif
 #include "Misc/MemoryReadStream.h"
 #include "Misc/SecureHash.h"
 #include "RHI.h"
@@ -905,14 +909,33 @@ public:
 
 private:
 	static constexpr uint32 CurrentVersion = 1;
-
-	struct FShaderGroupPreloadEntry
+	
+	struct FShaderGroupData
 	{
-		FGraphEventRef PreloadEvent;
 		FIoRequest IoRequest;
 #if USE_MMAPPED_SHADERARCHIVE
 		TIoStatusOr<FIoMappedRegion> MappedRegionStatus;
 #endif
+		
+		~FShaderGroupData()
+		{
+			IoRequest.Cancel();
+#if USE_MMAPPED_SHADERARCHIVE
+			if (MappedRegionStatus.IsOk())
+			{
+				FIoMappedRegion MappedRegion = MappedRegionStatus.ConsumeValueOrDie();
+				delete MappedRegion.MappedFileRegion;
+				delete MappedRegion.MappedFileHandle;
+			}
+#endif
+		}
+	};
+
+	struct FShaderGroupPreloadEntry
+	{
+		FGraphEventRef PreloadEvent;
+		TSharedPtr<FShaderGroupData> ShaderGroupData;
+
 		uint32 FramePreloadStarted = ~0u;
 		uint32 NumRefs : 31;
 		uint32 bNeverToBePreloaded : 1;
@@ -922,7 +945,8 @@ private:
 #endif
 
 		FShaderGroupPreloadEntry()
-			: NumRefs(0)
+			: ShaderGroupData(MakeShared<FShaderGroupData>())
+			, NumRefs(0)
 			, bNeverToBePreloaded(0)
 		{
 		}
