@@ -1725,7 +1725,7 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 			{
 				FSimpleButtonState Result;
 				Result.bDown = A.bDown && B.bDown;
-				Result.bPressed = A.bPressed || B.bPressed;
+				Result.bPressed = Result.bDown && (A.bPressed || B.bPressed);
 				return Result;
 			}
 		};
