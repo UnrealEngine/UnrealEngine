@@ -74,6 +74,7 @@ public:
 	TSharedPtr<STakeRecorderCockpit> GetCockpitWidget() const { return CockpitWidget; }
 
 	void ClearPendingTake();
+	void ResetToPendingTake();
 
 	TOptional<ETakeRecorderPanelMode> GetMode() const;
 

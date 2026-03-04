@@ -76,6 +76,7 @@
 #include "NamingTokens.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "NamingTokensSpecifiers.h"
+#include "STakeRecorderPanel.h"
 #include "TakeRecorderNamingTokensData.h"
 #include "Timecode/HitchProtectionFrameRateModel.h"
 #include "Widgets/Layout/SScaleBox.h"
@@ -1069,6 +1070,11 @@ FReply STakeRecorderCockpit::NewRecordingFromThis()
 	{
 		TSharedRef<STakeRecorderTabContent> TabContent = StaticCastSharedRef<STakeRecorderTabContent>(DockTab->GetContent());
 		TabContent->SetupForRecording(Sequence);
+		if (const TSharedPtr<STakeRecorderPanel> TakeRecorderPanel = TabContent->GetTakeRecorderPanel().Pin())
+		{
+			// Go through panel rather than subsystem so sequencer remains open if necessary.
+			TakeRecorderPanel->ResetToPendingTake();
+		}
 	}
 
 	return FReply::Handled();

@@ -64,6 +64,8 @@ public:
 	void ClearPendingTake();
 
 	bool CanStartRecording(FText& ErrorText) const;
+	
+	const TWeakPtr<STakeRecorderPanel>& GetTakeRecorderPanel() const { return WeakPanel; }
 
 private:
 

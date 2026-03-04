@@ -531,6 +531,12 @@ void STakeRecorderPanel::ClearPendingTake()
 	TakeRecorderSubsystem->ClearPendingTake();
 }
 
+void STakeRecorderPanel::ResetToPendingTake()
+{
+	TakeRecorderSubsystem->ResetToPendingTake();
+	RefreshPanel();
+}
+
 TOptional<ETakeRecorderPanelMode> STakeRecorderPanel::GetMode() const
 {
 	if (TakeRecorderSubsystem->GetSuppliedLevelSequence())
@@ -726,9 +732,7 @@ void STakeRecorderPanel::OnSaveAsPreset()
 
 FReply STakeRecorderPanel::OnBackToPendingTake()
 {
-	TakeRecorderSubsystem->ResetToPendingTake();
-	RefreshPanel();
-
+	ResetToPendingTake();
 	return FReply::Handled();
 }
 
