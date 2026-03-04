@@ -366,7 +366,7 @@ public:
 	UE_API void OpenSpacePickerWidget();
 
 	/** Reset Transforms to Default(which may not be zero if initial values are present*/
-	UE_API void ZeroTransforms(bool bSelectionOnly, bool bIncludeChannels = true);
+	UE_API void ZeroTransforms(bool bSelectionOnly, bool bIncludeChannels = true, UControlRig* InControlRig = nullptr);
 
 	/** Invert Input Pose, this will set layered controls rigs to default pose, for non-layered same as ZeroTransforms*/
 	UE_API void InvertInputPose(bool bSelectionOnly, bool bIncludeChannels = true);

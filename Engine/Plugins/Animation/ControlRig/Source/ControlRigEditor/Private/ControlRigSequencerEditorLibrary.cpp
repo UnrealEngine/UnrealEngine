@@ -4337,7 +4337,7 @@ bool UControlRigSequencerEditorLibrary::SetControlRigLayeredMode(UMovieSceneCont
 	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
 	if (ControlRigEditMode)
 	{
-		ControlRigEditMode->ZeroTransforms(false);
+		ControlRigEditMode->ZeroTransforms(false, true, ControlRig);
 	}
 
 	for (UMovieSceneSection* Section : InTrack->GetAllSections())

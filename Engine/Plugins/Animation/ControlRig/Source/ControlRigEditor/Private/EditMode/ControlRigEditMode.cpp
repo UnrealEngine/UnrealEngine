@@ -3182,10 +3182,10 @@ void FControlRigEditMode::BindCommands()
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ToggleControlsAsOverlay));
 	CommandBindings->MapAction(
 		Commands.ZeroTransforms,
-		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ZeroTransforms, true, false));
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ZeroTransforms, true, false, (UControlRig*) nullptr));
 	CommandBindings->MapAction(
 		Commands.ZeroAllTransforms,
-		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ZeroTransforms, false, false));
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ZeroTransforms, false, false, (UControlRig*) nullptr));
 	CommandBindings->MapAction(
 		Commands.InvertTransforms,
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::InvertInputPose, true, false));
@@ -3851,10 +3851,18 @@ TArray<FRigElementKey> FControlRigEditMode::GetRigElementsForSettingTransforms(U
 	return RigElements;
 }
 
-void FControlRigEditMode::ZeroTransforms(bool bSelectionOnly, bool bIncludeChannels)
+void FControlRigEditMode::ZeroTransforms(bool bSelectionOnly, bool bIncludeChannels, UControlRig* InControlRig)
 {
 	// Gather up the control rigs for the selected controls
-	TArray<UControlRig*> ControlRigs = GetControlRigsBasedOnSelection(bSelectionOnly);
+	TArray<UControlRig*> ControlRigs;
+	if (InControlRig)
+	{
+		ControlRigs = {InControlRig};
+	}
+	else
+	{
+		ControlRigs = GetControlRigsBasedOnSelection(bSelectionOnly);
+	}
 	
 	if (ControlRigs.Num() == 0)
 	{
@@ -3965,13 +3973,13 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 		}
 
 		//@helge not sure what to do if the non-default parent
-		if (FControlRigAssetInterfacePtr Blueprint = ControlRig->GetClass()->ClassGeneratedBy)
+		FControlRigAssetStrongReference AssetReference = ControlRig->GetAssetReference();
+		if (FControlRigAssetInterfacePtr Asset = AssetReference.GetEditorAsset())
 		{
-			Blueprint->GetHierarchy()->SetLocalTransform(ElementToReset, InitialLocalTransform);
-		}
-		else if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = ControlRig->GetGeneratedByAsset().GetObject())
-		{
-			RuntimeAsset->GetHierarchy()->SetLocalTransform(ElementToReset, InitialLocalTransform);
+			if (Asset->GetDebuggedControlRig() == ControlRig)
+			{
+				Asset->GetHierarchy()->SetLocalTransform(ElementToReset, InitialLocalTransform);
+			}
 		}
 	}
 
