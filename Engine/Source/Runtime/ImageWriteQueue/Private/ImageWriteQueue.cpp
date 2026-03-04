@@ -285,7 +285,7 @@ void FImageWriteQueue::RecreateThreadPool()
 			bOwnedThreadPool = false;
 			ThreadPool = GIOThreadPool;
 		}
-		else if (GThreadPool && GThreadPool->GetNumThreads() >= MaxConcurrency)
+		else if (GThreadPool)
 		{
 			// Use a simple wrapper to limit concurrency and reuse threads we already have
 			bOwnedThreadPool = true;
