@@ -31,6 +31,7 @@
 FDynamicRHI* GDynamicRHI = NULL;
 RHIGetGPUUsageType RHIGetGPUUsage = nullptr;
 bool bDriverDenylistMessageShown = false;
+bool GDynamicRHIIgnoredSM5Preference = false;
 
 static int32 GWarnOfBadDrivers = true;
 static FAutoConsoleVariableRef CVarWarnOfBadDrivers(
@@ -353,6 +354,7 @@ void RHIInit(bool bHasEditorToken)
 				FGenericCrashContext::SetEngineData(TEXT("RHI.InternalDriverVersion"), GRHIAdapterInternalDriverVersion);
 				FGenericCrashContext::SetEngineData(TEXT("RHI.DriverDate"), GRHIAdapterDriverDate);
 				FGenericCrashContext::SetEngineData(TEXT("RHI.FeatureLevel"), FeatureLevelString);
+				FGenericCrashContext::SetEngineData(TEXT("RHI.IgnoredSM5Preference"), GDynamicRHIIgnoredSM5Preference ? TEXT("True") : TEXT("False"));
 				FGenericCrashContext::SetEngineData(TEXT("RHI.GPUVendor"), RHIVendorIdToString());
 				FGenericCrashContext::SetEngineData(TEXT("RHI.DeviceId"), FString::Printf(TEXT("%04X"), GRHIDeviceId));
 			}
