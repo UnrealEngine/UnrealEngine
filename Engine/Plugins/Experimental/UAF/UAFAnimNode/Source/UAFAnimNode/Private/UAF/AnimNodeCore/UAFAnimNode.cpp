@@ -19,6 +19,27 @@ namespace UE::UAF
 		}
 	}
 
+	void FUAFAnimNode::Reset()
+	{
+		checkf(Parent == nullptr, TEXT("Attempting to reset a node that has a parent."));
+
+		// Detach our children and reset everything
+		for (const FUAFAnimNodePtr& Child : Children)
+		{
+			if (Child)
+			{
+				Child->Parent = nullptr;
+			}
+		}
+		Children.Reset();
+
+		PreAnimOp = nullptr;
+		PostAnimOp = nullptr;
+		TotalWeight = 0.0f;
+		bIsBlendingOut = false;
+		bIsNewlyRelevant = true;
+	}
+
 	int32 FUAFAnimNode::AddChild(FUAFAnimNodePtr&& Child)
 	{
 		checkf(!Child || !Children.Contains(Child), TEXT("Attempting to add a duplicate child entry."));

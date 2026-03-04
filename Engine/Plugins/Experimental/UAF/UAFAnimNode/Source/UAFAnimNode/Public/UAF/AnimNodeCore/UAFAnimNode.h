@@ -32,6 +32,11 @@ namespace UE::UAF
 		FUAFAnimNode() = delete;
 		FUAFAnimNode(FUAFAnimGraphUpdateContext& UpdateContext);
 
+		// Resets this node to its initial state
+		// This must be called when a node is re-used
+		// Cannot be called if the node is attached to a parent
+		UE_API void Reset();
+
 		// Returns the child at the specified index
 		const FUAFAnimNodePtr& GetChildAt(int32 ChildIndex) const;
 
@@ -60,10 +65,9 @@ namespace UE::UAF
 		void SetIsBlendingOut(bool bIsBlendingOut);
 
 		// Returns whether or not we are newly relevant
+		// A node is newly relevant the first time it updates
+		// If you wish to re-use a node after it has fully blended out, you must first reset it
 		bool IsNewlyRelevant() const;
-
-		// Sets whether or not we are newly relevant
-		void SetIsNewlyRelevant(bool bIsNewlyRelevant);
 
 		// Returns the AnimOp to perform before our children evaluate theirs
 		const TSharedPtr<FAnimNextEvaluationTask>& GetPreAnimOp() const;
@@ -261,11 +265,6 @@ namespace UE::UAF
 	inline bool FUAFAnimNode::IsNewlyRelevant() const
 	{
 		return bIsNewlyRelevant;
-	}
-
-	inline void FUAFAnimNode::SetIsNewlyRelevant(bool bInIsNewlyRelevant)
-	{
-		bIsNewlyRelevant = bInIsNewlyRelevant;
 	}
 
 	inline const TSharedPtr<FAnimNextEvaluationTask>& FUAFAnimNode::GetPreAnimOp() const

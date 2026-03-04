@@ -172,9 +172,8 @@ namespace UE::UAF
 						Child->SetTotalWeight(CurrentNode->GetTotalWeight());
 					}
 
-					// Always inherit whether we are blending out or newly relevant
+					// Always inherit whether we are blending out
 					Child->SetIsBlendingOut(CurrentNode->IsBlendingOut());
-					Child->SetIsNewlyRelevant(CurrentNode->IsNewlyRelevant());
 
 					NodesPendingUpdateStackTop = ChildEntry;
 				}
@@ -209,7 +208,7 @@ namespace UE::UAF
 #endif
 
 				// Now that we have been visited, we are no longer newly relevant
-				CurrentNode->SetIsNewlyRelevant(false);
+				CurrentNode->bIsNewlyRelevant = false;
 
 				// Now that we are done processing this entry, we can pop it
 				NodesPendingUpdateStackTop = Entry->PrevStackEntry;
@@ -224,7 +223,7 @@ namespace UE::UAF
 		}
 
 		// Now that the root has updated, it is no longer newly relevant
-		RootNode.SetIsNewlyRelevant(false);
+		RootNode.bIsNewlyRelevant = false;
 
 		return EvaluationProgram;
 	}
