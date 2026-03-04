@@ -239,19 +239,20 @@ bool UActorDescContainerInstance::ShouldRegisterDelegates() const
 	// No World Partition means we are a ChildContainerInstance created for StreamingGeneration and need to listen to some events for updates
 	const UWorldPartition* WorldPartition = GetOuterWorldPartition();
 	const UWorld* OwningWorld = WorldPartition ? WorldPartition->GetWorld() : nullptr;
-
-	return !OwningWorld || !OwningWorld->IsGameWorld();
+	return (!OwningWorld || !OwningWorld->IsGameWorld()) && !IsRunningCookCommandlet();
 }
 
 void UActorDescContainerInstance::RegisterDelegates()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorDescContainerInstance::RegisterDelegates);
+
 	check(Container);
 
 	// Only listen to Object replaced events on ContainerInstance that have a direct World Partition outer (Loaded Container Instances: Main World or Loaded Level Instances)
 	if (GetOuterWorldPartition())
 	{
-		FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UActorDescContainerInstance::OnObjectsReplaced);
-		FEditorDelegates::OnEditorActorReplaced.AddUObject(this, &UActorDescContainerInstance::OnEditorActorReplaced);
+		Container->OnObjectsReplacedEvent.AddUObject(this, &UActorDescContainerInstance::OnObjectsReplaced);
+		Container->OnEditorActorReplacedEvent.AddUObject(this, &UActorDescContainerInstance::OnEditorActorReplaced);
 	}
 
 	// Only listen to this event if we have registered Child Container Instances
@@ -277,10 +278,11 @@ void UActorDescContainerInstance::RegisterDelegates()
 
 void UActorDescContainerInstance::UnregisterDelegates()
 {
-	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
-	FEditorDelegates::OnEditorActorReplaced.RemoveAll(this);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorDescContainerInstance::UnregisterDelegates);
 
 	check(Container);
+	Container->OnObjectsReplacedEvent.RemoveAll(this);
+	Container->OnEditorActorReplacedEvent.RemoveAll(this);
 	Container->OnActorDescAddedEvent.RemoveAll(this);
 	Container->OnActorDescRemovedEvent.RemoveAll(this);
 	Container->OnActorDescPreUpdateEvent.RemoveAll(this);

@@ -570,6 +570,11 @@ void UActorDescContainer::OnObjectPreSave(UObject* Object, FObjectPreSaveContext
 	}
 }
 
+void UActorDescContainer::OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewObjectMap)
+{
+	OnObjectsReplacedEvent.Broadcast(InOldToNewObjectMap);
+}
+
 void UActorDescContainer::OnPackageDeleted(UPackage* Package)
 {
 	if (const AActor* Actor = AActor::FindActorInPackage(Package))
@@ -595,6 +600,11 @@ void UActorDescContainer::OnPackageDeleted(UPackage* Package)
 			}
 		}
 	}
+}
+
+void UActorDescContainer::OnEditorActorReplaced(AActor* InOldActor, AActor* InNewActor)
+{
+	OnEditorActorReplacedEvent.Broadcast(InOldActor, InNewActor);
 }
 
 void UActorDescContainer::OnClassDescriptorUpdated(const FWorldPartitionActorDesc* InClassDesc)
@@ -671,8 +681,12 @@ bool UActorDescContainer::ShouldRegisterDelegates() const
 
 void UActorDescContainer::RegisterEditorDelegates()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorDescContainer::RegisterEditorDelegates);
+
 	FCoreUObjectDelegates::OnObjectPreSave.AddUObject(this, &UActorDescContainer::OnObjectPreSave);
+	FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UActorDescContainer::OnObjectsReplaced);
 	FEditorDelegates::OnPackageDeleted.AddUObject(this, &UActorDescContainer::OnPackageDeleted);
+	FEditorDelegates::OnEditorActorReplaced.AddUObject(this, &UActorDescContainer::OnEditorActorReplaced);
 
 	FWorldPartitionClassDescRegistry& ClassDescRegistry = FWorldPartitionClassDescRegistry::Get();
 	ClassDescRegistry.OnClassDescriptorUpdated().AddUObject(this, &UActorDescContainer::OnClassDescriptorUpdated);
@@ -682,7 +696,13 @@ void UActorDescContainer::RegisterEditorDelegates()
 
 void UActorDescContainer::UnregisterEditorDelegates()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorDescContainer::UnregisterEditorDelegates);
+
 	FCoreUObjectDelegates::OnObjectPreSave.RemoveAll(this);
+	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
+	FEditorDelegates::OnPackageDeleted.RemoveAll(this);
+	FEditorDelegates::OnEditorActorReplaced.RemoveAll(this);
+
 	FEditorDelegates::OnPackageDeleted.RemoveAll(this);
 
 	FWorldPartitionClassDescRegistry& ClassDescRegistry = FWorldPartitionClassDescRegistry::Get();

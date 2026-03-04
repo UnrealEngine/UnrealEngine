@@ -57,7 +57,9 @@ public:
 	bool IsInitialized() const { return bContainerInitialized; }
 
 	ENGINE_API void OnObjectPreSave(UObject* Object, FObjectPreSaveContext SaveContext);
+	ENGINE_API void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewObjectMap);
 	ENGINE_API void OnPackageDeleted(UPackage* Package);
+	ENGINE_API void OnEditorActorReplaced(AActor* InOldActor, AActor* InNewActor);
 	ENGINE_API void OnClassDescriptorUpdated(const FWorldPartitionActorDesc* InClassDesc);
 
 	virtual FString GetContainerName() const { return ContainerPackageName.ToString(); }
@@ -95,6 +97,15 @@ public:
 	DECLARE_EVENT_OneParam(UActorDescContainer, FActorDescUpdatedEvent, FWorldPartitionActorDesc*);
 	FActorDescUpdatedEvent OnActorDescUpdatedEvent;
 
+	// On objects replaced event, for container instances
+	using FOnObjectsReplacedEventType = const TMap<UObject*, UObject*>&;
+	DECLARE_EVENT_OneParam(UActorDescContainer, FOnObjectsReplacedEvent, FOnObjectsReplacedEventType);
+	FOnObjectsReplacedEvent OnObjectsReplacedEvent;
+
+	// On editor object replaced event, for container instances
+	DECLARE_EVENT_TwoParams(UActorDescContainer, FOnEditorActorReplaced, AActor*, AActor*);
+	FOnEditorActorReplaced OnEditorActorReplacedEvent;
+
 	DECLARE_MULTICAST_DELEGATE_OneParam(FActorDescContainerInitializeDelegate, UActorDescContainer*);
 	static ENGINE_API FActorDescContainerInitializeDelegate OnActorDescContainerInitialized;
 	
@@ -124,35 +135,6 @@ public:
 	FGuid ContentBundleGuid;
 
 	TArray<FAssetData> InvalidActors;
-
-	//~ Begin Deprecation
-	UE_DEPRECATED(5.4, "UActorDescContainer::Update is deprecated.")
-	void Update() {}
-
-	UE_DEPRECATED(5.4, "Use UActorDescContainerInstance::GetInstancingContext instead")
-	const FLinkerInstancingContext* GetInstancingContext() const { return nullptr; }
-	
-	UE_DEPRECATED(5.4, "Use UActorDescContainerInstance::GetInstanceTransform instead")
-	FTransform GetInstanceTransform() const { return FTransform::Identity; }
-
-	UE_DEPRECATED(5.4, "Use UActorDescContainerInstance::LoadAllActors instead")
-	void LoadAllActors(TArray<FWorldPartitionReference>& OutReferences) {}
-
-	UE_DEPRECATED(5.4, "Use UActorDescContainerInstance::OnObjectsReplaced instead")
-	void OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewObjectMap) {}
-
-	UE_DEPRECATED(5.4, "UActorDescContainer::IsTemplateContainer is deprecated")
-	bool IsTemplateContainer() const { return true;}
-
-	UE_DEPRECATED(5.4, "UActorDescContainer::IsMainWorldPartitionContainer is deprecated")
-	bool IsMainPartitionContainer() const { return false; }
-	
-	UE_DEPRECATED(5.4, "Use UActorDescContainerInstance::GetWorldPartition instead")
-	UWorldPartition* GetWorldPartition() const { return nullptr; }
-
-	UE_DEPRECATED(5.4, "Use version without UWorld parameter")
-	void RegisterActorDescriptor(FWorldPartitionActorDesc* ActorDesc, UWorld* InWorldContext) {}
-	//~ End Deprecation
 
 	void ForEachChildActorDesc(const FGuid& InActorGuid, TFunctionRef<void(const FGuid&)> InFunc);
 
