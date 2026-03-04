@@ -103,13 +103,14 @@ namespace UnrealGameSyncCmd.Commands
 				bool enabled;
 
 				string scope = "(Default)";
-				if (globalCategories.TryGetValue(syncCategory.UniqueId, out enabled))
-				{
-					scope = "(Global)";
-				}
-				else if (workspaceCategories.TryGetValue(syncCategory.UniqueId, out enabled))
+
+				if (workspaceCategories.TryGetValue(syncCategory.UniqueId, out enabled))
 				{
 					scope = "(Workspace)";
+				}
+				else if (globalCategories.TryGetValue(syncCategory.UniqueId, out enabled))
+				{
+					scope = "(Global)";
 				}
 				else
 				{

@@ -23,6 +23,9 @@ namespace UnrealGameSyncCmd.Commands
 		[CommandLine("-Unset")]
 		public bool Unset { get; set; } = false;
 
+		[CommandLine("-SetCompileLocally")]
+		public bool SetCompileLocally { get; set; } = false;
+
 		[CommandLine("-ArchiveType")]
 		public string ArchiveType { get; set; } = String.Empty;
 
@@ -110,6 +113,13 @@ namespace UnrealGameSyncCmd.Commands
 					context.UserProjectSettings!.Save(logger);
 				}
 			}
+			else if(options.SetCompileLocally)
+			{
+				ResetArchiveSettings(logger, context.UserProjectSettings!);
+				context.UserProjectSettings!.ArchivesDeactivated = false;
+				context.UserProjectSettings!.Save(logger);
+				logger.LogInformation("Archive override set to compile locally.");
+			}
 			else if (options.Unset)
 			{
 				ResetArchiveSettings(logger, context.UserProjectSettings!);
@@ -123,6 +133,7 @@ namespace UnrealGameSyncCmd.Commands
 				archiveSettings.Enabled = false;
 			}
 
+			userSettings.ArchivesDeactivated = false;
 			userSettings.Save(logger);
 		}
 

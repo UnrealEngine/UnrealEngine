@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 using EpicGames.Core;
@@ -100,9 +101,23 @@ namespace UnrealGameSyncCmd.Commands
 			string branchPath = options.BranchPath ?? String.Empty;
 			string projectPath = await ProjectUtils.FindProjectPathAsync(perforce, clientName, branchPath, options.ProjectName);
 
+			PerforceSettings psettings = new PerforceSettings(PerforceSettings.Default);
+			psettings.ClientName = clientName;
+			psettings.PreferNativeClient = true;
+			if (!String.IsNullOrEmpty(options.ServerAndPort))
+			{
+				psettings.ServerAndPort = options.ServerAndPort;
+			}
+			if (!String.IsNullOrEmpty(options.UserName))
+			{
+				psettings.UserName = options.UserName;
+			}
+
+			using IPerforceConnection clientPerforce = await PerforceConnection.CreateAsync(psettings, logger);
+
 			// get the client path to the project file
-			List<WhereRecord> records = await perforce.WhereAsync($"//{client.Name}{projectPath}").Where(x => !x.Unmap).ToListAsync();
-			if(records.Count == 0)
+			List<WhereRecord> records = await clientPerforce.WhereAsync($"//{client.Name}{projectPath}").Where(x => !x.Unmap).ToListAsync();
+			if (records.Count == 0)
 			{
 				throw new UserErrorException("Unable to find project file for {ClientName} at {ProjectPath}", client.Name, projectPath);
 			}
@@ -110,9 +125,11 @@ namespace UnrealGameSyncCmd.Commands
 			// Create the settings object
 			UserWorkspaceSettings settings = new UserWorkspaceSettings();
 			settings.RootDir = clientDir;
-			settings.Init(perforce.Settings.ServerAndPort, perforce.Settings.UserName, clientName, branchPath, projectPath, records[0].Path);
+			settings.Init(clientPerforce.Settings.ServerAndPort, clientPerforce.Settings.UserName, clientName, branchPath, projectPath, records[0].Path);
 			options.ApplyTo(settings);
 			settings.Save(logger);
+
+			await ApplySettingsFromConfig(logger, clientPerforce, settings);
 
 			if (globalSettings != null)
 			{
@@ -180,8 +197,22 @@ namespace UnrealGameSyncCmd.Commands
 			string branchPath = options.BranchPath ?? String.Empty;
 			string projectPath = await ProjectUtils.FindProjectPathAsync(perforce, clientName, branchPath, projectName);
 
+			PerforceSettings psettings = new PerforceSettings(PerforceSettings.Default);
+			psettings.ClientName = clientName;
+			psettings.PreferNativeClient = true;
+			if (!String.IsNullOrEmpty(options.ServerAndPort))
+			{
+				psettings.ServerAndPort = options.ServerAndPort;
+			}
+			if (!String.IsNullOrEmpty(options.UserName))
+			{
+				psettings.UserName = options.UserName;
+			}
+
+			using IPerforceConnection clientPerforce = await PerforceConnection.CreateAsync(psettings, logger);
+
 			// get the client path to the project file
-			List<WhereRecord> records = await perforce.WhereAsync($"//{client.Name}{projectPath}").Where(x => !x.Unmap).ToListAsync();
+			List<WhereRecord> records = await clientPerforce.WhereAsync($"//{client.Name}{projectPath}").Where(x => !x.Unmap).ToListAsync();
 			if (records.Count == 0)
 			{
 				throw new UserErrorException("Unable to find project file for {ClientName} at {ProjectPath}", client.Name, projectPath);
@@ -190,9 +221,11 @@ namespace UnrealGameSyncCmd.Commands
 			// Create the settings object
 			UserWorkspaceSettings settings = new UserWorkspaceSettings();
 			settings.RootDir = clientDir;
-			settings.Init(perforce.Settings.ServerAndPort, perforce.Settings.UserName, clientName, branchPath, projectPath, records[0].Path);
+			settings.Init(clientPerforce.Settings.ServerAndPort, clientPerforce.Settings.UserName, clientName, branchPath, projectPath, records[0].Path);
 			options.ApplyTo(settings);
 			settings.Save(logger);
+
+			await ApplySettingsFromConfig(logger, clientPerforce, settings);
 
 			if (globalSettings != null)
 			{
@@ -238,6 +271,44 @@ namespace UnrealGameSyncCmd.Commands
 			}
 
 			return matchingClients;
+		}
+
+		private static async Task ApplySettingsFromConfig(ILogger logger, IPerforceConnection clientPerforce, UserWorkspaceSettings settings)
+		{
+			// Ensure the sync base content setting is correct for UEFN projects. This is required to ensure the correct files are synced for UEFN projects, and to avoid syncing unnecessary files for non-UEFN projects.
+			ProjectInfo projectInfo = await ProjectInfo.CreateAsync(clientPerforce, settings, CancellationToken.None);
+			ConfigFile projectConfig = await ConfigUtils.ReadProjectConfigFileAsync(clientPerforce, projectInfo, logger, CancellationToken.None);
+
+			if (settings.ClientProjectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase) && ConfigUtils.GetForceSyncBaseContent(projectConfig, projectInfo.ProjectIdentifier, out bool forceSyncBaseContent))
+			{
+				if (forceSyncBaseContent && settings.SyncBaseContent == false)
+				{
+					settings.SyncBaseContent = forceSyncBaseContent;
+					settings.Save(logger);
+				}
+			}
+
+			// ensure the default preset is selected if required. This is required to ensure the correct files are synced for UEFN projects, and to avoid syncing unnecessary files for non-UEFN projects.
+			bool forceDefaultPreset = false;
+			if (ConfigUtils.GetForceDefaultPreset(projectConfig, projectInfo.ProjectIdentifier, out bool configForceDefaultPreset))
+			{
+				forceDefaultPreset = configForceDefaultPreset;
+			}
+
+			string defaultPreset = String.Empty;
+			if (ConfigUtils.GetDefaultPreset(projectConfig, projectInfo.ProjectIdentifier, out string configDefaultPreset))
+			{
+				defaultPreset = configDefaultPreset;
+			}
+
+			if (forceDefaultPreset && !String.IsNullOrWhiteSpace(defaultPreset))
+			{
+				if (ConfigUtils.IsPresetAvailable(projectConfig, projectInfo.ProjectIdentifier, defaultPreset))
+				{
+					settings.Preset = defaultPreset;
+					settings.Save(logger);
+				}
+			}
 		}
 	}
 }

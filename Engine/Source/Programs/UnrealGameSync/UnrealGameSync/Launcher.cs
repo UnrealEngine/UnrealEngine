@@ -44,6 +44,25 @@ namespace UnrealGameSync
 
 			// Also check we're not running under the 
 			DirectoryReference applicationFolder = new DirectoryReference(GetSyncFolder());
+
+			// add application folder to the path
+			try
+			{
+				string? path = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User);
+				if (String.IsNullOrWhiteSpace(path))
+				{
+					Environment.SetEnvironmentVariable("Path", applicationFolder.FullName, EnvironmentVariableTarget.User);
+				}
+				else if (!path.Contains(applicationFolder.FullName, StringComparison.OrdinalIgnoreCase))
+				{
+					Environment.SetEnvironmentVariable("Path", path + $";{applicationFolder.FullName}", EnvironmentVariableTarget.User);
+				}
+			}
+			catch (Exception)
+			{
+				// Ignore failures to modify the path
+			}
+
 			if (new FileReference(Assembly.GetExecutingAssembly().Location).IsUnderDirectory(applicationFolder))
 			{
 				return LauncherResult.Continue;

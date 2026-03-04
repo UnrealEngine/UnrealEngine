@@ -1067,7 +1067,7 @@ namespace UnrealGameSync
 					arguments = $"{arguments} {scriptArgs}";
 				}
 
-				int exitCode = await Utility.ExecuteProcessAsync(
+					int exitCode = await Utility.ExecuteProcessAsync(
 					interpreter,
 					localRootPath.FullName,
 					arguments,
@@ -1082,11 +1082,11 @@ namespace UnrealGameSync
 					{
 						foreach (string line in capturedLines)
 						{
-							logger.LogInformation("Script '{Script}' output: {Line}", localPath, line);
+							logger.LogDebug("Script '{Script}' output: {Line}", localPath, line);
 						}
 
 						configFile.Parse(capturedLines.ToArray(), projectIdentifier);
-						logger.LogInformation("Injected config from script {Script} ({LineCount} lines)", relativePath, capturedLines.Count);
+						logger.LogDebug("Injected config from script {Script} ({LineCount} lines)", relativePath, capturedLines.Count);
 					}
 					catch (Exception ex)
 					{
