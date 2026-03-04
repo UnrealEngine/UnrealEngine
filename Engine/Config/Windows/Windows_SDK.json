@@ -26,8 +26,10 @@
 	],
 
 	"//02.1": "Version number is the MSVC family, which is the version in the Visual Studio folder",
-	"//02.2": "14.44.35207-14.44.99999 = VS2022 17.14.x",
+	"//02.2": "14.50.35717-14.50.99999 = VS2026 18.0",
+	"//02.3": "14.44.35207-14.44.99999 = VS2022 17.14",
 	"PreferredVisualCppVersions": [
+		"14.50.35717-14.50.99999",
 		"14.44.35207-14.44.99999"
 	],
 
@@ -48,14 +50,12 @@
 	],
 	"MinimumIntelOneApiVersion": "2025.3.0",
 
-	"//04.1": "Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64 -- Only LTSC versions of MSVC should be suggested",
-	"//04.2": "Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL -- Match version of MSVC",
+	"//04.1": "Microsoft.VisualStudio.Component.VC.14.50.18.0.x86.x64 -- Only LTSC versions of MSVC should be suggested",
+	"//04.2": "Microsoft.VisualStudio.Component.VC.14.50.18.0.ATL -- Match version of MSVC",
 	"VisualStudioSuggestedComponents": [
 		"Microsoft.Net.Component.4.6.2.TargetingPack",
-		"Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64",
-		"Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL",
-		"Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64",
-		"Microsoft.VisualStudio.Component.VC.14.38.17.8.ATL",
+		"Microsoft.VisualStudio.Component.VC.14.50.18.0.x86.x64",
+		"Microsoft.VisualStudio.Component.VC.14.50.18.0.ATL",
 		"Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
 		"Microsoft.VisualStudio.Component.Windows11SDK.22621",
 		"Microsoft.VisualStudio.Component.VC.Llvm.Clang",

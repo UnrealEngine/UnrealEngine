@@ -37,7 +37,7 @@ struct VersionInfo
 
 // This minimum should match the version installed by
 // Engine/Extras/Redist/en-us/vc_redist.x64.exe
-inline constexpr VersionInfo MinRedistVersion = { 14, 44, 35211, 0 };
+inline constexpr VersionInfo MinRedistVersion = { 14, 50, 35719, 0 };
 
 inline constexpr VersionInfo MinGameInputRedistVersion = { 3, 1, 26100, 6879 };
 

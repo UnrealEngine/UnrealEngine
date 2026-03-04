@@ -624,7 +624,7 @@ namespace UnrealBuildTool
 				case WindowsCompiler.VisualStudio2022:
 					return "Visual Studio 2022";
 				case WindowsCompiler.VisualStudio2026:
-					return "Visual Studio 2026";
+					return "Visual Studio";
 				default:
 					return Compiler.ToString();
 			}
@@ -1036,10 +1036,10 @@ namespace UnrealBuildTool
 							Logger.LogDebug("Found {VisualStudio} installation: {BaseDir} (Product={ProductId}, Version={Version})", Compiler, BaseDir, ProductId, Version);
 						}
 
-						Installations = [.. Installations.OrderBy(x => x.Compiler)
-						.ThenBy(x => x.bCommunity)
-						.ThenBy(x => x.ReleaseChannel)
-						.ThenByDescending(x => x.Version)
+						Installations = [.. Installations.OrderByDescending(x => x.Compiler)
+							.ThenBy(x => x.bCommunity)
+							.ThenBy(x => x.ReleaseChannel)
+							.ThenByDescending(x => x.Version)
 						];
 					}
 					catch (Exception Ex)
