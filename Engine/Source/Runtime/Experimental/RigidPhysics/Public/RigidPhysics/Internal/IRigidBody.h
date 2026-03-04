@@ -8,8 +8,8 @@
 #include "Math/Bounds.h"
 #include "Math/Transform.h"
 #include "RigidPhysics/RigidBodyHandle.h"
-#include "RigidPhysics/RigidCollider.h"
 #include "RigidPhysics/RigidLog.h"
+#include "RigidPhysics/RigidShapeInstance.h"
 #include "RigidPhysics/RigidTyped.h"
 
 namespace UE::Physics

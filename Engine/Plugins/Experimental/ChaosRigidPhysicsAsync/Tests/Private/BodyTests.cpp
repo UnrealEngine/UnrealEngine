@@ -8,10 +8,10 @@
 #include "ChaosRigidPhysicsAsync/RigidSceneAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidSceneSettingsAsync.h"
 #include "RigidPhysics/RigidBody.h"
-#include "RigidPhysics/RigidCollider.h"
 #include "RigidPhysics/RigidContext.h"
 #include "RigidPhysics/RigidModifier.h"
 #include "RigidPhysics/RigidScene.h"
+#include "RigidPhysics/RigidShapeInstance.h"
 
 #include "RigidTestUtils.h"
 
@@ -36,13 +36,13 @@ namespace Chaos::LowLevelTest
 		{
 			TRigidBodyPtr<FRigidContextGameRW> Body1Ptr = Context->CreateBody(FRigidDebugName("Body1"), ERigidMovementType::Static);
 			REQUIRE(Body1Ptr);
-			Body1Ptr->AddShape(MakeBoxShape(FVector3f(1000, 1000, 100)));
+			Body1Ptr->CreateShape(MakeBoxShape(FVector3f(1000, 1000, 100)));
 			Body1Ptr->InitTransform(FTransform(FVector(0, 0, -50)));
 			Body1Ptr->Activate();
 
 			TRigidBodyPtr<FRigidContextGameRW> Body2Ptr = Context->CreateBody(FRigidDebugName("Body2"), ERigidMovementType::Dynamic);
 			REQUIRE(Body2Ptr);
-			Body2Ptr->AddShape(MakeBoxShape(FVector3f(100, 100, 100)));
+			Body2Ptr->CreateShape(MakeBoxShape(FVector3f(100, 100, 100)));
 			Body2Ptr->SetIsSleeping(false);
 			Body2Ptr->SetMass(1000);
 			Body2Ptr->SetInertia(FVector3d(MakeSolidBoxInertia(1000, FVector3f(100, 100, 100))));

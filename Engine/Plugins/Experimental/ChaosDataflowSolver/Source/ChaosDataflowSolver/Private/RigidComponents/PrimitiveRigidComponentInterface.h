@@ -74,7 +74,7 @@ class PrimitiveRigidComponentInterface
 
 						for (int32 ShapeIndex = 0; ShapeIndex < NumShapes; ++ShapeIndex)
 						{
-							BodyPtr->AddShape(Shapes[ShapeIndex].Release());
+							BodyPtr->CreateShape(MoveTemp(Shapes[ShapeIndex])); 
 						}
 
 						Transform.SetScale3D(FVector(1.0f, 1.0f, 1.0f));

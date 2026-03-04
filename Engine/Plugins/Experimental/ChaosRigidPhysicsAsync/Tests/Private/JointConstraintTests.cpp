@@ -8,9 +8,9 @@
 
 #include "ChaosRigidPhysicsAsyncTest.h"
 #include "RigidPhysics/RigidBody.h"
-#include "RigidPhysics/RigidCollider.h"
 #include "RigidPhysics/RigidContext.h"
 #include "RigidPhysics/RigidScene.h"
+#include "RigidPhysics/RigidShapeInstance.h"
 #include "RigidPhysics/JointConstraint6DOF.h"
 #include "RigidTestFixture.h"
 #include "RigidTestUtils.h"
@@ -28,7 +28,7 @@ namespace Chaos::LowLevelTest
 		{
 			TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName(DebugName), MovementType);
 			REQUIRE(BodyPtr);
-			BodyPtr->AddShape(MakeBoxShape(FVector3f(100, 100, 100)));
+			BodyPtr->CreateShape(MakeBoxShape(FVector3f(100, 100, 100)));
 			BodyPtr->InitTransform(FTransform(Location));
 			if (MovementType == ERigidMovementType::Dynamic)
 			{

@@ -9,9 +9,9 @@
 #include "Math/Transform.h"
 #include "RigidPhysics/Internal/IRigidBody.h"
 #include "RigidPhysics/RigidBodyHandle.h"
-#include "RigidPhysics/RigidCollider.h"
 #include "RigidPhysics/RigidObjectId.h"
 #include "RigidPhysics/RigidObjectPtr.h"
+#include "RigidPhysics/RigidShapeInstance.h"
 
 namespace UE::Physics
 {
@@ -113,9 +113,16 @@ namespace UE::Physics
 			return BodyRaw->GetShape(InShapeIndex);
 		}
 
-		void AddShape(const FConstRigidShapeInstancePtr& InShape)
+		void CreateShape(const FConstRigidShapeInstancePtr& InShape)
 		{
 			BodyRaw->AddShape(InShape);
+		}
+
+		UE_RIGIDPHYSICS_LEGACY_API FConstRigidShapeInstancePtr CreateShape(TUniquePtr<Chaos::FPerShapeData>&& InShapeData)
+		{
+			FConstRigidShapeInstancePtr Ptr(InShapeData.Release());
+			CreateShape(Ptr);
+			return Ptr;
 		}
 
 		void InitTransform(const FTransform3d& InTransform)

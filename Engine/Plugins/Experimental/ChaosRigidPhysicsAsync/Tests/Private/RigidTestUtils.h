@@ -7,8 +7,8 @@
 #include "Chaos/ImplicitFwd.h"
 #include "Math/Bounds.h"
 #include "Math/Transform.h"
-#include "RigidPhysics/RigidCollider.h"
 #include "RigidPhysics/RigidLog.h"
+#include "RigidPhysics/RigidShapeInstance.h"
 
 class UPhysicalMaterial;
 

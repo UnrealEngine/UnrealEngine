@@ -12,8 +12,8 @@
 #include "ChaosRigidPhysicsAsync/RigidSceneAsync.h"
 
 #include "RigidPhysics/RigidBody.h"
-#include "RigidPhysics/RigidCollider.h"
 #include "RigidPhysics/RigidContext.h"
+#include "RigidPhysics/RigidShapeInstance.h"
 #include "TestSceneModifier.h"
 #include "RigidTestUtils.h"
 

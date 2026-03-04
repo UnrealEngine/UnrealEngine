@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "RigidPhysics/RigidCollider.h"
+#include "RigidPhysics/RigidShapeInstance.h"
 #include "Physics/Experimental/ChaosInterfaceUtils.h"
 #include "RigidPhysics/RigidLog.h"
 

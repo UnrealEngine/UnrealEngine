@@ -16,6 +16,8 @@
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_RIGIDPHYSICS_LEGACY_API UE_INTERNAL /*UE_DEPRECATED(5.8, "TODO")*/
+
 #if DO_CHECK
 
 // Enable checks in the Rigid accessors. This can add significant overhead.

@@ -69,7 +69,7 @@ class InstancedRigidComponentInterface
 		
 							for (int32 ShapeIndex = 0; ShapeIndex < NumShapes; ShapeIndex++)
 							{
-								BodyPtr->AddShape(Shapes[ShapeIndex].Release());
+								BodyPtr->CreateShape(MoveTemp(Shapes[ShapeIndex]));
 							}
 
 							BodyPtr->InitTransform(Transform);

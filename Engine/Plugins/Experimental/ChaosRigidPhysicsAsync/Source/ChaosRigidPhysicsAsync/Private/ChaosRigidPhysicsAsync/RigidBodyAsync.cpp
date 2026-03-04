@@ -4,7 +4,7 @@
 #include "ChaosRigidPhysicsAsync/RigidSceneAsync.h"
 #include "Chaos/ShapeInstance.h"
 #include "RigidPhysics/RigidBody.h"
-#include "RigidPhysics/RigidCollider.h"
+#include "RigidPhysics/RigidShapeInstance.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 

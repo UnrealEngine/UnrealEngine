@@ -10,10 +10,10 @@
 #include "Framework/Threading.h"
 #include "HAL/Thread.h"
 #include "RigidPhysics/RigidBody.h"
-#include "RigidPhysics/RigidCollider.h"
 #include "RigidPhysics/RigidContext.h"
 #include "RigidPhysics/RigidModifier.h"
 #include "RigidPhysics/RigidScene.h"
+#include "RigidPhysics/RigidShapeInstance.h"
 #include "TestSceneModifier.h"
 
 #include "RigidTestUtils.h"
@@ -144,8 +144,8 @@ namespace Chaos::LowLevelTest
 				CHECK(DynamicBodyHandle.Pin(Context)->GetTypeId() == FRigidBodyAsyncGT::GetStaticTypeId());
 
 				// Add Collision
-				StaticBodyHandle.Pin(Context)->AddShape(MakeBoxShape(FVector3f(100, 100, 100)));
-				DynamicBodyHandle.Pin(Context)->AddShape(MakeBoxShape(FVector3f(100, 100, 100)));
+				StaticBodyHandle.Pin(Context)->CreateShape(MakeBoxShape(FVector3f(100, 100, 100)));
+				DynamicBodyHandle.Pin(Context)->CreateShape(MakeBoxShape(FVector3f(100, 100, 100)));
 
 				// Activate Bodies
 				StaticBodyHandle.Pin(Context)->Activate();
@@ -211,7 +211,7 @@ namespace Chaos::LowLevelTest
 				CHECK(BodyHandleDupe.Pin(Context).Get() == BodyHandle.Pin(Context).Get());
 
 				// Add Collision
-				BodyHandle.Pin(Context)->AddShape(MakeBoxShape(FVector3f(100, 100, 100)));
+				BodyHandle.Pin(Context)->CreateShape(MakeBoxShape(FVector3f(100, 100, 100)));
 
 				Context->Tick(Dt);
 
@@ -341,12 +341,12 @@ namespace Chaos::LowLevelTest
 			Context->RegisterModifier(&SceneModifier);
 
 			TRigidBodyPtr<FRigidContextGameRW> BodyPtr1 = Context->CreateBody(FRigidDebugName::Make(TEXT("Body1")), ERigidMovementType::Dynamic);
-			BodyPtr1->AddShape(MakeBoxShape(FVector3f(100, 100, 100)));
+			BodyPtr1->CreateShape(MakeBoxShape(FVector3f(100, 100, 100)));
 			BodyPtr1->Activate();
 			BodyHandle1 = BodyPtr1;
 
 			TRigidBodyPtr<FRigidContextGameRW> BodyPtr2 = Context->CreateBody(FRigidDebugName::Make(TEXT("Body2")), ERigidMovementType::Dynamic);
-			BodyPtr2->AddShape(MakeBoxShape(FVector3f(100, 100, 100)));
+			BodyPtr2->CreateShape(MakeBoxShape(FVector3f(100, 100, 100)));
 			BodyPtr2->Activate();
 			BodyHandle2 = BodyPtr2;
 
@@ -401,7 +401,7 @@ namespace Chaos::LowLevelTest
 		{
 			if (TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName("Body2"), ERigidMovementType::Dynamic))
 			{
-				BodyPtr->AddShape(MakeBoxShape(FVector3f(100, 100, 100)));
+				BodyPtr->CreateShape(MakeBoxShape(FVector3f(100, 100, 100)));
 				BodyPtr->SetIsSleeping(false);
 				BodyPtr->SetMass(1000);
 				BodyPtr->SetInertia(FVector3d(MakeSolidBoxInertia(1000, FVector3f(100, 100, 100))));
