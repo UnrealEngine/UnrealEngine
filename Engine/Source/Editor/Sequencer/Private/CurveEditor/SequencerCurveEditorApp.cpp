@@ -91,19 +91,17 @@ FSequencerCurveEditorApp::FSequencerCurveEditorApp(const TSharedRef<FSequencer>&
 	: CurveEditor(CurveEditorDetail::MakeCurveEditor(InSequencer, InTimeSliderArgs))
 	, LinkedFilteringViewModel(CurveEditorDetail::MakeFilteringModel(InSequencer, InTimeSliderArgs, CurveEditor))
 	, CommandBinder(InSequencer, CurveEditor, LinkedFilteringViewModel)
-	, SelectionSyncer(InSequencer, CurveEditor, LinkedFilteringViewModel)
+	, SelectionSyncLogic(InSequencer, CurveEditor, LinkedFilteringViewModel)
 	, WidgetOwner(
 		InSequencer, CurveEditor, 
 		MakeShared<FSequencerCurveEditorTimeSliderController>(InTimeSliderArgs, InSequencer, CurveEditor), 
-		LinkedFilteringViewModel, SelectionSyncer
+		LinkedFilteringViewModel, SelectionSyncLogic.GetSequencerToCurveEditorSyncer()
 		)
 {
-	SelectionSyncer.OnRequestSyncCurveEditorUI().AddLambda([this]
+	SelectionSyncLogic.OnRequestRefreshCurveEditorUI().AddLambda([this]
 	{
 		WidgetOwner.SyncSelection();
 	});
-	
-	SelectionSyncer.UpdateCurveEditor();
 }
 
 FSequencerCurveEditorApp* FSequencerCurveEditorApp::Get(const ISequencer& InSequencer)

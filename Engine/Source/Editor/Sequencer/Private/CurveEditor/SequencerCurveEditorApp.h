@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Integration/CurveEditorCommandBinder.h"
-#include "Integration/CurveModelSyncer.h"
+#include "Integration/Selection/SelectionSyncRootLogic.h"
 #include "MVVM/Views/CurveEditor/CurveEditorWidgetOwner.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
@@ -57,11 +57,11 @@ public:
 	TSharedPtr<SCurveEditorTree> GetCurveEditorTreeView() const { return WidgetOwner.GetTreeView(); }
 
 	/** Synchronize curve editor selection with sequencer outliner selection on the next update. */
-	void RequestSyncSelection() { SelectionSyncer.RequestSyncSelection(); }
+	void RequestSyncSelection() { SelectionSyncLogic.RequestSyncSelection(); }
 	/** Keeps the curve editor items up-to-date with the sequencer outliner by adding/removing  entries as needed. */
-	void UpdateCurveEditor() { SelectionSyncer.UpdateCurveEditor(); }
+	void UpdateCurveEditor() { SelectionSyncLogic.UpdateCurveEditor(); }
 	/** Clears the curve editor of all contents. */
-	void ResetCurveEditor() { SelectionSyncer.ResetCurveEditor(); }
+	void ResetCurveEditor() { SelectionSyncLogic.ResetCurveEditor(); }
 	
 private:
 	
@@ -77,8 +77,8 @@ private:
 	/** Allows users to use issue some Sequencer commands when the Curve Editor is UI is focused. */
 	FCurveCommandBinder CommandBinder;
 	
-	/** Handles that Curve Editor has the same selection as that of Sequencer. */
-	FCurveModelSyncer SelectionSyncer;
+	/** Instantiates and mediates between all subfeatures to do with syncing selection between Sequencer's Outliner and Curve Editor. */
+	FSelectionSyncRootLogic SelectionSyncLogic;
 	
 	/** Manages lifecycle of views exposed in Sequencer. */
 	FCurveEditorWidgetOwner WidgetOwner;

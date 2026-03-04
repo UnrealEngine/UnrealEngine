@@ -3,10 +3,12 @@
 #include "SelectionSyncUtils.h"
 
 #include "CurveEditor.h"
+#include "CurveEditor/Integration/Selection/CurveModelSyncer.h"
 #include "MVVM/Extensions/ICurveEditorTreeItemExtension.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModelPtr.h"
+#include "Misc/ScopeExit.h"
 #include "Templates/SharedPointer.h"
 #include "Tree/SCurveEditorTree.h"
 
@@ -32,7 +34,7 @@ static void GetAllChildrenRecursively(
 }
 } // namespace SyncDetail
 
-void SyncSelection(
+void ApplySequencerToCurveEditorSelection(
 	const TSharedPtr<FSequencerSelection>& InSelection, 
 	const TSharedRef<FCurveEditor>& InCurveEditorModel, 
 	const TSharedRef<SCurveEditorTree>& InCurveEditorTreeView
@@ -41,6 +43,7 @@ void SyncSelection(
 	//we now sync to the first non-channel in the tree hierarchy, this is needed for hosted channels with control rigs
 	//we need to sort the hierarchy each time since the curve id's being used previously were not consistent in order of viewing/creation, persistent now for undo/redo
 	InCurveEditorModel->SuspendBroadcast();
+	ON_SCOPE_EXIT{ InCurveEditorModel->ResumeBroadcast(); };
 	InCurveEditorTreeView->ClearSelection();
 
 	//map of tree items id's to their actually sort order, need to use this since tree items ids are not in order anymore
@@ -121,7 +124,74 @@ void SyncSelection(
 	{
 		InCurveEditorTreeView->RequestScrollIntoView(FirstCurveEditorTreeItemID);
 	}
+}
 
-	InCurveEditorModel->ResumeBroadcast();
+namespace SyncDetail
+{
+static void SetParentsExpanded(const FCurveEditorTree& InTree, const FCurveEditorTreeItemID& InItem, SCurveEditorTree& InTreeView, bool bInExpanded)
+{
+	for (const FCurveEditorTreeItem* Item = InTree.FindItem(InItem); Item; Item = InTree.FindItem(Item->GetParentID()))
+	{
+		InTreeView.SetItemExpansion(Item->GetID(), bInExpanded);
+	}
+}
+}
+
+void ExpandSelectedCurveEditorItems(FCurveEditorTree& InTree, SCurveEditorTree& InTreeView)
+{
+	for (const TPair<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState>& Pair : InTree.GetSelection())
+	{
+		if (Pair.Value != ECurveEditorTreeSelectionState::None)
+		{
+			SyncDetail::SetParentsExpanded(InTree, Pair.Key, InTreeView, true);
+		}
+	}
+}
+
+namespace SyncDetail
+{
+static void SetParentsExpanded(const TViewModelPtr<IOutlinerExtension>& InNode, const bool bInExpanded)
+{
+	for (const TViewModelPtr<IOutlinerExtension>& ParentNode : InNode.AsModel()->GetAncestorsOfType<IOutlinerExtension>())
+	{
+		if (ParentNode->IsExpanded() != bInExpanded)
+		{
+			ParentNode->SetExpansion(bInExpanded);
+		}
+	}
+}
+}
+
+void ApplyCurveEditorToSequencer(FSequencerSelection& InSelection, const FCurveEditorTree& InTree, const FCurveModelSyncer& InCurveModelSyncer)
+{
+	FOutlinerSelection NewOutlinerSelection;
+	const TMap<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState>& CurveSelection = InTree.GetSelection();
+	for (const TPair<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState>& Pair : CurveSelection)
+	{
+		if (Pair.Value != ECurveEditorTreeSelectionState::Explicit)
+		{
+			continue;
+		}
+		
+		const TSharedPtr<FViewModel> ViewModel = InCurveModelSyncer.FindViewModelById(Pair.Key).Pin();
+		const TViewModelPtr<IOutlinerExtension> OutlinerNode = ViewModel ? CastViewModel<IOutlinerExtension>(ViewModel.ToSharedRef()) : nullptr;
+		if (OutlinerNode)
+		{
+			NewOutlinerSelection.Select(OutlinerNode);
+		}
+	}
+	
+	InSelection.Outliner.ReplaceWith(MoveTemp(NewOutlinerSelection));
+}
+
+void ExpandSelectedSequencerItems(const FSequencerSelection& InSelection)
+{
+	for (const TWeakViewModelPtr<IOutlinerExtension>& WeakOutlinerNode : InSelection.Outliner.GetSelected())
+	{
+		if (const TViewModelPtr<IOutlinerExtension> OutlinerNode = WeakOutlinerNode.Pin())
+		{
+			SyncDetail::SetParentsExpanded(OutlinerNode, true);
+		}
+	}
 }
 } // namespace UE::Sequencer

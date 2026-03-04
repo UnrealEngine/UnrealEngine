@@ -2,6 +2,7 @@
 
 #include "SOldCurveTreeContent.h"
 
+#include "CurveEditor.h"
 #include "CurveEditorSettings.h"
 #include "LevelSequence.h"
 #include "SelectionSyncUtils.h"
@@ -76,9 +77,10 @@ void SOldCurveTreeContent::SyncSelection()
 {
 	if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
 	{
-		Sequencer::SyncSelection(
+		ApplySequencerToCurveEditorSelection(
 			Sequencer->GetViewModel()->GetSelection(), CurveEditor.ToSharedRef(), CurveEditorTreeView.ToSharedRef()
 			);
+		ExpandSelectedCurveEditorItems(*CurveEditor->GetTree(), *CurveEditorTreeView);
 	}
 }
 

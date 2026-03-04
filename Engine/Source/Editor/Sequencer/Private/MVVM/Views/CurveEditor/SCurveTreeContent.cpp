@@ -4,7 +4,6 @@
 
 #include "Components/VerticalBox.h"
 #include "CurveEditor.h"
-#include "CurveEditor/Integration/CurveModelSyncer.h"
 #include "Filters/Widgets/SSequencerSearchBox.h"
 #include "Misc/TransportControlsHelper.h"
 #include "SCurveEditorSearchAndFilterRow.h"
@@ -12,6 +11,7 @@
 #include "STemporarilyFocusedSpinBox.h"
 #include "SelectionSyncUtils.h"
 #include "Sequencer.h"
+#include "CurveEditor/Integration/Selection/CurveModelSyncer.h"
 #include "Styling/AppStyle.h"
 #include "Tree/SCurveEditorTree.h"
 #include "Widgets/Layout/SBorder.h"
@@ -66,9 +66,10 @@ void SCurveTreeContent::SyncSelection() const
 {
 	if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
 	{
-		Sequencer::SyncSelection(
+		Sequencer::ApplySequencerToCurveEditorSelection(
 			Sequencer->GetViewModel()->GetSelection(), CurveEditor.ToSharedRef(), CurveEditorTreeView.ToSharedRef()
 			);
+		ExpandSelectedCurveEditorItems(*CurveEditor->GetTree(), *CurveEditorTreeView.ToSharedRef());
 	}
 }
 

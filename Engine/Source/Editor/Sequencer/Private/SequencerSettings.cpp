@@ -40,6 +40,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	bLinkCurveEditorTimeRange = false;
 	bLinkFiltersWithCurveEditor = false;
 	bSynchronizeCurveEditorSelection = true;
+	bSynchronizeOutlinerSelectionToCurveEditor = true;
 	bIsolateCurveEditorToSelection = true;
 	bCurveEditorVisible = false;
 	LoopMode = ESequencerLoopMode::SLM_NoLoop;
@@ -585,6 +586,15 @@ void USequencerSettings::SyncCurveEditorSelection(bool bInSynchronizeCurveEditor
 	if (bSynchronizeCurveEditorSelection != bInSynchronizeCurveEditorSelection)
 	{
 		bSynchronizeCurveEditorSelection = bInSynchronizeCurveEditorSelection;
+		SaveConfig();
+	}
+}
+
+void USequencerSettings::SyncOutlinerSelectionToCurveEditor(bool bInValue)
+{
+	if (bSynchronizeOutlinerSelectionToCurveEditor != bInValue)
+	{
+		bSynchronizeOutlinerSelectionToCurveEditor = bInValue;
 		SaveConfig();
 	}
 }

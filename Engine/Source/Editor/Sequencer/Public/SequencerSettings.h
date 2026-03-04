@@ -296,10 +296,15 @@ public:
 	/** Sets whether or not to link sequence filters with the curve editor tree */
 	UE_API void SetLinkFiltersWithCurveEditor(bool bInLinkFiltersWithCurveEditor);
 
-	/** Return true if we are to synchronize the curve editor and sequencer trees */
+	/** Return true whether changing the sequencer tree selection will also select the relevant nodes in the curve editor tree if possible */
 	bool ShouldSyncCurveEditorSelection() const { return bSynchronizeCurveEditorSelection; }
-	/** Assign whether we are to synchronize the curve editor and sequencer trees */
+	/** Assign whether changing the sequencer tree selection will also select the relevant nodes in the curve editor tree if possible */
 	UE_API void SyncCurveEditorSelection(bool bInSynchronizeCurveEditorSelection);
+	
+	/** Return true whether changing the curve editor tree selection will also select the relevant nodes in the outliner tree.*/
+	bool ShouldSyncOutlinerSelectionToCurveEditor() const { return bSynchronizeOutlinerSelectionToCurveEditor; }
+	/** Assign whether changing the curve editor tree selection will also select the relevant nodes in the outliner tree. */
+	UE_API void SyncOutlinerSelectionToCurveEditor(bool bInValue);
 
 	/** Return true if we should filter the curve editor tree to only nodes that are relevant to the current sequencer selection */
 	bool ShouldIsolateToCurveEditorSelection() const { return bIsolateCurveEditorToSelection; }
@@ -738,13 +743,17 @@ protected:
 	bool bLinkFiltersWithCurveEditor;
 
 	/** When enabled, changing the sequencer tree selection will also select the relevant nodes in the curve editor tree if possible. */
-	UPROPERTY( config, EditAnywhere, Category=CurveEditor )
+	UPROPERTY(config, EditAnywhere, Category=CurveEditor, meta = (DisplayName = "Synchronize Curve Editor Selection to Outliner"))
 	bool bSynchronizeCurveEditorSelection;
 
+	/** When enabled, changing the curve editor tree selection will also select the relevant nodes in the outliner tree. */
+	UPROPERTY(config, EditAnywhere, Category=CurveEditor)
+	bool bSynchronizeOutlinerSelectionToCurveEditor; 
+	
 	/** When enabled, changing the sequencer tree selection will isolate (auto-filter) the selected nodes in the curve editor. */
 	UPROPERTY(config, EditAnywhere, Category=CurveEditor)
 	bool bIsolateCurveEditorToSelection;
-
+	
 	/** Whether the curve editor is visible */
 	UPROPERTY(config, EditAnywhere, Category=CurveEditor)
 	bool bCurveEditorVisible;

@@ -2908,10 +2908,7 @@ void FSequencer::RecreateCurveEditor()
 	if (ensure(CurveEditorIntegration))
 	{
 		CurveEditorIntegration->ResetCurveEditor();
-		if (GetSequencerSettings()->ShouldSyncCurveEditorSelection())
-		{
-			CurveEditorIntegration->RequestSyncSelection();
-		}
+		CurveEditorIntegration->RequestSyncSelection();
 	}
 }
 

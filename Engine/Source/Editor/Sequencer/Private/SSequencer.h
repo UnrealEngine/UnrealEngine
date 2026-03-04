@@ -756,9 +756,6 @@ private:
 	/** Section area widget for pinned tracks*/
 	TSharedPtr<UE::Sequencer::STrackAreaView> PinnedTrackArea;
 
-	/** Curve editor filter that shows only the selected nodes */
-	TSharedPtr<UE::Sequencer::FSequencerSelectionCurveFilter> SequencerSelectionCurveEditorFilter;
-
 	/** The breadcrumb trail widget for this sequencer */
 	TSharedPtr<SBreadcrumbTrail<FSequencerBreadcrumb>> BreadcrumbTrail;
 

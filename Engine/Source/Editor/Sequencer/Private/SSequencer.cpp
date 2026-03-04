@@ -1381,54 +1381,6 @@ void SSequencer::HandleKeySelectionChanged()
 
 void SSequencer::HandleOutlinerNodeSelectionChanged()
 {
-	using namespace UE::Sequencer;
-
-	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	FViewModelPtr RootModel = Sequencer->GetViewModel();
-	FCurveEditorExtension* CurveEditorExtension = RootModel->CastDynamic<FCurveEditorExtension>();
-	if (!CurveEditorExtension)
-	{
-		return;
-	}
-
-	TSharedPtr<FCurveEditor> CurveEditor = CurveEditorExtension->GetCurveEditor();
-	if (CurveEditor)
-	{
-		const USequencerSettings* SequencerSettings = GetSequencerSettings();
-		// If we're isolating to the selection and there is one, add the filter
-		if (SequencerSettings->ShouldIsolateToCurveEditorSelection() && Sequencer->GetViewModel()->GetSelection()->Outliner.Num() != 0)
-		{
-			if (!SequencerSelectionCurveEditorFilter)
-			{
-				SequencerSelectionCurveEditorFilter = MakeShared<FSequencerSelectionCurveFilter>();
-			}
-
-			SequencerSelectionCurveEditorFilter->Update(Sequencer->GetViewModel()->GetSelection(), SequencerSettings->GetAutoExpandNodesOnSelection());
-
-			CurveEditor->GetTree()->AddFilter(SequencerSelectionCurveEditorFilter);
-		}
-		// If we're not isolating to the selection (or there is no selection) remove the filter
-		else if (SequencerSelectionCurveEditorFilter)
-		{
-			CurveEditor->GetTree()->RemoveFilter(SequencerSelectionCurveEditorFilter);
-			SequencerSelectionCurveEditorFilter = nullptr;
-		}
-
-		if (GetSequencerSettings()->ShouldSyncCurveEditorSelection())
-		{
-			// We schedule a selection synchronization for the next update. This synchronization must happen
-			// after all filters have been applied, because the items we want to select in the curve editor
-			// might be currently filtered out, but will be visible when filters are re-evaluated. This is
-			// why curve editor integration runs in FSequencerNodeTree after filtering.
-			CurveEditorExtension->RequestSyncSelection();
-		}
-	}
-
 	if (NodeGroupManager.IsValid())
 	{
 		NodeGroupManager->SelectItemsSelectedInSequencer();

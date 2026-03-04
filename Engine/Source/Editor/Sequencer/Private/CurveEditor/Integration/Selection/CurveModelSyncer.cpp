@@ -9,6 +9,7 @@
 #include "MVVM/SharedViewModelData.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
+#include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
 #include "MVVM/Views/CurveEditor/CurveEditorWidgetOwner.h"
 #include "Tree/CurveEditorTree.h"
@@ -28,6 +29,7 @@ FCurveModelSyncer::FCurveModelSyncer(
 	HierarchyChanged.AddRaw(this, &FCurveModelSyncer::OnHierarchyChanged);
 	
 	InSequencer->GetNodeTree()->OnUpdated().AddRaw(this, &FCurveModelSyncer::OnNodeTreeUpdated);
+	InSequencer->GetViewModel()->GetSelection()->Outliner.OnChanged.AddRaw(this, &FCurveModelSyncer::OnOutlinerSelectionChanged);
 }
 
 FCurveModelSyncer::~FCurveModelSyncer()
@@ -38,6 +40,7 @@ FCurveModelSyncer::~FCurveModelSyncer()
 		OwnerModel->GetSharedData()->UnsubscribeFromHierarchyChanged(OwnerModel, this);
 	
 		Sequencer->GetNodeTree()->OnUpdated().RemoveAll(this);
+		Sequencer->GetViewModel()->GetSelection()->Outliner.OnChanged.RemoveAll(this);
 	}
 	
 	// Prevent crash on shutdown. RequestSyncSelection sets a timer that keeps a FScopedTransaction. 
@@ -49,7 +52,7 @@ static bool bSyncSelectionRequested = false;
 void FCurveModelSyncer::RequestSyncSelection()
 {
 	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	if (bSyncSelectionRequested || !Sequencer)
+	if (bSyncSelectionRequested || !Sequencer || SelectionSyncSuspension.IsSuspended())
 	{
 		return;
 	}
@@ -132,7 +135,7 @@ FCurveEditorTreeItemID FCurveModelSyncer::FindIdByViewModel(const TWeakPtr<FView
 void FCurveModelSyncer::UpdateCurveEditor()
 {
 	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	if (!Sequencer)
+	if (!Sequencer || SelectionSyncSuspension.IsSuspended())
 	{
 		return;
 	}
@@ -268,6 +271,20 @@ FCurveEditorTreeItemID FCurveModelSyncer::AddToCurveEditor(
 	InViewModel->OnAddedToCurveEditor(NewItem->GetID(), InCurveEditor);
 
 	return NewItem->GetID();
+}
+
+void FCurveModelSyncer::OnOutlinerSelectionChanged()
+{
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	USequencerSettings* Settings = Sequencer ? Sequencer->GetSequencerSettings() : nullptr;
+	if (Settings && Settings->ShouldSyncCurveEditorSelection())
+	{
+		// We schedule a selection synchronization for the next update. This synchronization must happen
+		// after all filters have been applied, because the items we want to select in the curve editor
+		// might be currently filtered out, but will be visible when filters are re-evaluated. This is
+		// why curve editor integration runs in FSequencerNodeTree after filtering.
+		RequestSyncSelection();
+	}
 }
 
 void FCurveModelSyncer::CleanUpPendingSyncSelection()
