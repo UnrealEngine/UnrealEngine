@@ -926,21 +926,23 @@ void UShallowWaterRiverComponent::Bake()
 
 	BakedSim = NewObject<UBakedShallowWaterSimulationComponent>(this, NAME_None, RF_Public);
 	
-	TObjectPtr<UShallowWaterSimulationData16> BakedSimulationData = NewObject<UShallowWaterSimulationData16>(BakedSim, NAME_None, RF_Public);	
+	TObjectPtr<UShallowWaterSimulationDataSparse> BakedSimulationData = NewObject<UShallowWaterSimulationDataSparse>(BakedSim, NAME_None, RF_Public);	
 	BakedSim->BakedSimulationData = BakedSimulationData;
 
-	BakedSimulationData->ArrayValues.SetNum(TmpShallowWaterSimArrayValues.Num() * 4);
-	FMemory::Memcpy(BakedSimulationData->ArrayValues.GetData(), 
-					TmpShallowWaterSimArrayValues.GetData(), TmpShallowWaterSimArrayValues.Num() * sizeof(FFloat16Color));
+	BakedSimulationData->Build(TmpShallowWaterSimArrayValues, FIntVector2(BakedWaterSurfaceRT->SizeX, BakedWaterSurfaceRT->SizeY));
+	
+	if (BakedSimulationData->GetTotalNumCells() > 0)
+	{
+		UE_LOG(LogShallowWater, Log, TEXT("Baked Shallow Water Simulation: Sparseness: %f"), ((float) BakedSimulationData->GetNumAllocatedCells()) / BakedSimulationData->GetTotalNumCells());
+	}
+	UE_LOG(LogShallowWater, Log, TEXT("Baked Shallow Water Simulation: CPU Memory Usage: %d"), BakedSimulationData->GetMemoryInBytes());
 
-	BakedSimulationData->NumCells = FIntVector2(BakedWaterSurfaceRT->SizeX, BakedWaterSurfaceRT->SizeY);
 	BakedSimulationData->Position = SystemPos;
 	BakedSimulationData->Size = WorldGridSize;
 	BakedSimulationData->BakedTexture = BakedWaterSurfaceTexture;
 
-
 	BakedSim->WaterBodies = AllWaterBodies;	
-		
+			
 	// compute the maximum water height for each convex in each water body simulated by this river
 	// we use this to modify the collision geometry so it fully encompasses the baked water sim
 	TMap<FKConvexElem*, float> ConvexToMaxHeight;
