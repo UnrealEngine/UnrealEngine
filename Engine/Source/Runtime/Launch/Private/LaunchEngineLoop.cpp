@@ -5688,6 +5688,9 @@ void FEngineLoop::Tick()
 			SCOPED_NAMED_EVENT(FEngineLoop_UpdateTimeAndHandleMaxTickRate, SystemColor);
 			GEngine->UpdateTimeAndHandleMaxTickRate();
 			GEngine->SetSimulationLatencyMarkerStart(CurrentFrameCounter);
+#if WITH_ENGINE && CSV_PROFILER
+			FCsvProfiler::Get()->UpdateFrameTime();
+#endif
 		}
 
 		// beginning of RHI frame

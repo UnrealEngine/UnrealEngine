@@ -147,6 +147,14 @@ TAutoConsoleVariable<int32> CVarCsvTargetFrameRateOverride(
 	ECVF_Default
 );
 
+TAutoConsoleVariable<bool> CVarCsvUseLegacyFrameTime(
+	TEXT("csv.UseLegacyFrameTime"),
+	false,
+	TEXT("If true uses the delta between EndFrame() calls to compute the frame time.")
+	TEXT("If false, computes the frame time after the idle at the start of the frame (when using a frame rate limit)."),
+	ECVF_Default
+);
+
 #if UE_BUILD_SHIPPING
 TAutoConsoleVariable<int32> CVarCsvShippingContinuousWrites(
 	TEXT("csv.Shipping.ContinuousWrites"),
@@ -4143,11 +4151,15 @@ void FCsvProfiler::EndFrame()
 			}
 		}
 
-		// Record the frametime (measured since the last EndFrame)
-		uint64 CurrentTimeStamp = FPlatformTime::Cycles64();
-		uint64 ElapsedCycles = CurrentTimeStamp - LastEndFrameTimestamp;
-		float ElapsedMs = (float)FPlatformTime::ToMilliseconds64(ElapsedCycles);
-		CSV_CUSTOM_STAT_MINIMAL_GLOBAL(FrameTime, ElapsedMs, ECsvCustomStatOp::Set);
+		const uint64 CurrentTimeStamp = FPlatformTime::Cycles64();
+
+		if (CVarCsvUseLegacyFrameTime->GetBool())
+		{
+			// Record the frametime (measured since the last EndFrame)
+			uint64 ElapsedCycles = CurrentTimeStamp - LastEndFrameTimestamp;
+			double ElapsedMs = FPlatformTime::ToMilliseconds64(ElapsedCycles);
+			CSV_CUSTOM_STAT_MINIMAL_GLOBAL(FrameTime, ElapsedMs, ECsvCustomStatOp::Set);
+		}
 
 		FPlatformMemoryStats MemoryStats = PlatformMemoryHelpers::GetFrameMemoryStats();
 
@@ -4180,6 +4192,8 @@ void FCsvProfiler::EndFrame()
 			ProcessStatData();
 		}
 
+		// Note: we use the end frame timestamp even when CVarCsvUseLegacyFrameTime is false as 
+		// this timestamp is the csv frame boundary and not necessarily the logical frame boundary.
 		LastEndFrameTimestamp = CurrentTimeStamp;
 		CaptureFrameNumber++;
 	}
@@ -4342,6 +4356,30 @@ void FCsvProfiler::BeginFrameEOP()
 	if (GCsvProfilerIsCapturing)
 	{
 		GFrameBoundaries.AddBeginFrameTimestamp(ECsvTimeline::EndOfPipe);
+	}
+}
+
+void FCsvProfiler::UpdateFrameTime()
+{
+	if (!CVarCsvUseLegacyFrameTime->GetBool())
+	{
+		// This is called right after UpdateTimeAndHandleMaxTickRate() in the engine loop which is the point at which
+		// we've finished waiting when a frame rate limit is enabled. Computing the frame time here means it does not 
+		// align with the csv frame boundary, but it does align with the logical frame boundary.
+		// This avoids noise in the frame time stat introduced by the wait at the start of the frame as it cannot possibly
+		// predict how long this frame will be and is instead based on the time of previous frames. Therefore this wait 
+		// period and any time before it logically belong to the prior frame. Using this period for the frame time results
+		// in almost 0 noise in the frame time calculation when a frame rate limit is enabled, and no difference to computing
+		// it at the end of the frame when running uncapped or with vsync enabled (besides the phase shift).
+
+		static double LastTimestamp = 0.0;
+		const double CurrentTimestamp = FPlatformTime::Seconds();
+		if (LastTimestamp > 0.0)
+		{
+			double FrameTimeMs = (CurrentTimestamp - LastTimestamp) * 1000.0;
+			CSV_CUSTOM_STAT_MINIMAL_GLOBAL(FrameTime, FrameTimeMs, ECsvCustomStatOp::Set);
+		}
+		LastTimestamp = CurrentTimestamp;
 	}
 }
 

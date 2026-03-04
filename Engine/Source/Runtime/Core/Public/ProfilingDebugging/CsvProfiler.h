@@ -537,6 +537,9 @@ public:
 
 	CORE_API void BeginFrameEOP();
 
+	/** Called from the engine tick at the point where we should compute the current frame time. */
+	CORE_API void UpdateFrameTime();
+
 	CORE_API void SetDeviceProfileName(FString InDeviceProfileName);
 
 	FString GetOutputFilename() const { return OutputFilename; }
