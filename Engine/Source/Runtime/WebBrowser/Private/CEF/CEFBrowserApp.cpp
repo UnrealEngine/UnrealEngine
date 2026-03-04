@@ -69,7 +69,15 @@ void FCEFBrowserApp::OnBeforeCommandLineProcessing(const CefString& ProcessType,
 
 	CommandLine->AppendSwitch("enable-begin-frame-scheduling");
 	CommandLine->AppendSwitch("disable-pinch"); // the web pages we have don't expect zoom to work right now so disable touchpad pinch zoom
-	CommandLine->AppendSwitch("disable-gpu-shader-disk-cache"); // Don't create a "GPUCache" directory when cache-path is unspecified.
+
+	// These settings reduce the amount of (unused) data downloaded by Chromium under cache_path
+	CommandLine->AppendSwitch("disable-background-networking");
+	CommandLine->AppendSwitch("disable-component-update");
+	CommandLine->AppendSwitch("disable-domain-reliability");
+	CommandLine->AppendSwitch("disable-extensions");
+	CommandLine->AppendSwitch("disable-gpu-shader-disk-cache");
+	CommandLine->AppendSwitch("disable-sync");
+
 #if PLATFORM_MAC
 	CommandLine->AppendSwitch("use-mock-keychain"); // Disable the toolchain prompt on macOS.
 #endif

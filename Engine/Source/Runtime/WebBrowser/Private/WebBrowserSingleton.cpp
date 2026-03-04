@@ -355,6 +355,9 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 		CefString(&Settings.user_agent_product) = TCHAR_TO_WCHAR(*UserAgentApplication);
 
 #if CEF3_DEFAULT_CACHE
+		// First clean up existing cache folders which contain outdated or problematic data
+		ClearOldCacheFolders(ApplicationCacheDir(), TEXT("webcache"));
+
 		// Enable on disk cache
 		const FString CachePathBase(FPaths::Combine(ApplicationCacheDir(), TEXT("webcache")));
 		FString CachePath = FPaths::ConvertRelativePathToFull(GenerateWebCacheFolderName(CachePathBase));
@@ -1093,45 +1096,32 @@ void FWebBrowserSingleton::ClearOldCacheFolders(const FString &CachePathRoot, co
 {
 #if WITH_CEF3
 	// only CEF3 currently has version dependant cache folders that may need cleanup
-	struct FDirectoryVisitor : public IPlatformFile::FDirectoryVisitor
-	{
-		const FString CachePrefix;
-		const FString CurrentCachePath;
-
-		FDirectoryVisitor(const FString &InCachePrefix, const FString &InCurrentCachePath)
-			: CachePrefix(InCachePrefix),
-			CurrentCachePath(InCurrentCachePath)
+	TArray<FString> CacheFoldersToDelete;
+	IPlatformFile::GetPlatformPhysical().IterateDirectory(*CachePathRoot,
+		[&CachePrefix, &CacheFoldersToDelete] (const TCHAR* FilenameOrDirectory, bool bIsDirectory)
 		{
-		}
-
-		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
-		{
-			static const FString CachePrefixSearch = "/" + CachePrefix;
 			if (bIsDirectory)
 			{
 				FString DirName(FilenameOrDirectory);
-				if (DirName.Contains(CachePrefixSearch) && DirName.Equals(CurrentCachePath)==false)
+				if (FPaths::GetPathLeaf(DirName).StartsWith(CachePrefix))
 				{
-					UE_LOG(LogWebBrowser, Log, TEXT("Old Cache folder found=%s, deleting"), *DirName);
-					// BUGBUG - enable this deletion once we are happy with the new CEF version rollout
-					// Also consider adding code to preserve the previous versions folder for a while?
-					/*Async<void>(EAsyncExecution::ThreadPool, [DirName]()
-						{
-							IPlatformFile::GetPlatformPhysical().DeleteDirectoryRecursively(*DirName);
-						});*/
-
+					// Clear out cache dirs that contain unwanted folders and files automatically downloaded by Chromium's component updater but not used by UE
+					// "Crowd Deny" is one such folder, it contains files with lists of inappropriate domains (only created by CEF 128 before the component updater was disabled)
+					if (FPaths::DirectoryExists(FPaths::Combine(DirName, TEXT("Crowd Deny"))))
+					{
+						CacheFoldersToDelete.Add(DirName);
+					}
 				}
 			}
-			
 			return true;
 		}
-	};
+	);
 
-	// Enumerate the contents of the current directory
-	FDirectoryVisitor Visitor(CachePrefix, GenerateWebCacheFolderName(FPaths::Combine(CachePathRoot, CachePrefix)));
-	IPlatformFile::GetPlatformPhysical().IterateDirectory(*CachePathRoot, Visitor);
-
-
+	for (const FString& CacheFolder: CacheFoldersToDelete)
+	{
+		UE_LOG(LogWebBrowser, Log, TEXT("Deleting outdated webcache folder %s"), *CacheFolder);
+		IPlatformFile::GetPlatformPhysical().DeleteDirectoryRecursively(*CacheFolder);
+	}
 #endif
 }
 
