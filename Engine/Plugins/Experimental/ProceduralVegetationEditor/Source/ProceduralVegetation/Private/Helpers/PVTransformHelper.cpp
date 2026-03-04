@@ -38,7 +38,7 @@ void PV::Transform::TransformPoint(
 			Attributes.OptionalBranchFoliageIDs,
 			Attributes.OptionalFoliageLengthFromRoot,
 			BranchIndex,
-			PointIndex
+			Attributes.OptionalBranchPoints[BranchIndex].Find(PointIndex)
 		)
 		: TArray<int32>();
 
