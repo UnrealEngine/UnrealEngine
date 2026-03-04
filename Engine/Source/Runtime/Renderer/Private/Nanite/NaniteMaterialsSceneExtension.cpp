@@ -764,7 +764,7 @@ void FMaterialsSceneExtension::FUpdater::PostCacheNaniteMaterialBins(
 			if (Data.MeshPassMask & MeshPassBit)
 			{
 				uint32 SectionIndex = 0;
-				uint64 UninitializedSlots = (1ull << uint64(NumMaterials)) - 1ull;
+				uint64 UninitializedSlots = NumMaterials >= 64 ? ~0ull : (1ull << uint64(NumMaterials)) - 1ull;
 				for (auto& MaterialSlot : PassMaterialSlots)
 				{
 					const uint64 MaterialIndex = MaterialSections[SectionIndex].MaterialIndex;
