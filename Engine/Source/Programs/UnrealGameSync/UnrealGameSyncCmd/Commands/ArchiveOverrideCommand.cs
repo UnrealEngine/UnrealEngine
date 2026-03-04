@@ -116,7 +116,7 @@ namespace UnrealGameSyncCmd.Commands
 			else if(options.SetCompileLocally)
 			{
 				ResetArchiveSettings(logger, context.UserProjectSettings!);
-				context.UserProjectSettings!.ArchivesDeactivated = false;
+				context.UserProjectSettings!.ArchivesDeactivated = true;
 				context.UserProjectSettings!.Save(logger);
 				logger.LogInformation("Archive override set to compile locally.");
 			}
