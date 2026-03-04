@@ -246,7 +246,7 @@ export class TestHistoryGraph {
             if (items.length > 1) {
                 desc += renderToString(SessionListSelector(items, index, '(mouse wheel to select)'));
             }
-            if (!!cmeta || items.length > 1) desc += `#${items.length > 1? index + 1 : ''} ${cmeta} <br/>`;
+            if (!!cmeta || items.length > 1) desc += (items.length > 1? `::${(index + 1)} ` : '') + `${cmeta} <br/>`;
             desc += `Commit ${item.commitId} <br/>`;
             desc += `Duration ${msecToElapsed(item.duration * 1000, true, true)} <br/>`;
             desc += `${date} <br/>`;

@@ -309,7 +309,7 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
         }
     ]
  
-    return <Stack className={hordeClasses.raised} style={{ cursor: "pointer", height: "fit-content", backgroundColor: dashboard.darktheme ? "#242729" : modeColors.background, padding: 12, width: 332 }} onClick={() => expandCard(!expanded)}>
+    return <Stack className={hordeClasses.raised} style={{ cursor: "pointer", height: "fit-content", backgroundColor: dashboard.darktheme ? "#242729" : modeColors.background, padding: 12, width: 335 }} onClick={() => expandCard(!expanded)}>
             <Stack horizontal verticalAlign="center" >
                 <Stack className="horde-no-darktheme" style={{ paddingTop: 1, paddingRight: 4 }}>
                     <FontIcon style={{ fontSize: 13 }} iconName={expanded ? "ChevronDown" : "ChevronRight"} />
@@ -318,13 +318,20 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
                     <Text style={{maxWidth: 240, fontWeight: 600, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}  title={`${test.name} - ${commonMetaString}`}>{test.name}{maskMetaString && <span style={{fontSize: 11}}> - {maskMetaString}</span>}</Text>
                 </Stack>
         
-                <Stack grow />
+                <Stack grow />        
         
                 <Stack horizontalAlign="end">
-                    <DefaultButton style={{ minWidth: 52, fontSize: 10, padding: 0, height: 18 }} onClick={(ev) => {
+                    <DefaultButton style={{ minWidth: 25, fontSize: 10, padding: 1, height: 20 }} title="Grid Phase view" onClick={(ev) => {
+                        ev.stopPropagation();
+                        handler.setSearchParam('grid', test.id);
+                    }}><FontIcon style={{ fontSize: 15 }} iconName="TimelineMatrixView"/></DefaultButton>
+                </Stack>
+
+                <Stack horizontalAlign="end">
+                    <DefaultButton style={{ minWidth: 25, fontSize: 10, padding: 1, height: 20 }} title="History view" onClick={(ev) => {
                         ev.stopPropagation();
                         onHistoryClick(test, onDetailsClick);
-                    }}>History</DefaultButton>
+                    }}><FontIcon style={{ fontSize: 15 }} iconName="Timeline"/></DefaultButton>
                 </Stack>
             </Stack>
             <Stack style={{ paddingTop: 4 }}>

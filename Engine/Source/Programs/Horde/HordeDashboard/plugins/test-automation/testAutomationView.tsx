@@ -17,6 +17,7 @@ import { JobStepTestDataItem } from "./api";
 import { TestDataV2 } from "./testDataV2Fetcher";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { TestAutomationHealth } from "./testAutomationHealth";
+import { TestPhasesGridView } from "./testAutomationPhaseGridView";
 
 const handler = new TestDataHandler();
 
@@ -456,6 +457,7 @@ export const TestAutomationView: React.FC = () => {
     const [initialized, setInitialized] = useState(false);
 
     const testDataId = searchParams.get('session');
+    const testId = searchParams.get('grid');
     const jobId = searchParams.get('job');
     const stepId = searchParams.get('step');
 
@@ -486,13 +488,21 @@ export const TestAutomationView: React.FC = () => {
                         <JobStepTestsSelectionModal jobId={jobId} stepId={stepId} />
                     }
                     {initialized && !!testDataId &&
-                        <TestPhasesView testDataId={testDataId!} handler={handler}
+                        <TestPhasesView testDataId={testDataId} handler={handler}
                             onDismiss={() => {
                                 handler.removeSearchParam('session');
                                 handler.removeSearchParam('phase');
                             }} />
                     }
-                    {initialized && !testDataId && !!handler.availableStreams.length &&
+                    {initialized && !!handler.stream && !!testId && !testDataId &&
+                        <TestPhasesGridView testId={testId} handler={handler}
+                            onDismiss={() => {
+                                handler.removeSearchParam('grid');
+                                handler.removeSearchParam('metagrid');
+                                handler.removeSearchParam('gridfilter');
+                            }} />
+                    }
+                    {initialized && !testDataId && !testId  && !!handler.availableStreams.length &&
                         <Stack horizontal grow>
                             <TestAutomationSidebarLeft/>
                             <Stack style={{ width: 'calc(100vw - 350px)', height: 'calc(100vh - 162px)', overflow: 'auto' }} grow>

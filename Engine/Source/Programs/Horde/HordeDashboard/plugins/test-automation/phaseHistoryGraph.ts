@@ -1,19 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import * as d3 from "d3";
-import { TestDataHandler, TestNameRef, MetadataRef, PhaseSessionResult, TestMetaStatus } from './testData';
-import dashboard, { StatusColor } from 'horde/backend/Dashboard';
+import { TestDataHandler, TestNameRef, MetadataRef, PhaseSessionResult, TestMetaStatus, consecutivePassesThreshold } from './testData';
+import dashboard from 'horde/backend/Dashboard';
 import { getHumanTime, getShortNiceTime } from 'horde/base/utilities/timeUtils';
 import { getHordeStyling } from 'horde/styles/Styles';
-import { TestOutcome } from "./api";
-import { getPhaseSessionStatusColor, getStatusColors, SessionListSelector } from "./testAutomationCommon";
+import { getPhaseSessionStatusColor,  SessionListSelector } from "./testAutomationCommon";
 import { renderToString } from "react-dom/server";
 
 // Handle bad "@types/d3" types, fix if addressed upstream
 const _d3 = d3 as any;
 
 type SelectionType = d3.Selection<SVGGElement, unknown, null, undefined>;
-type DivSelectionType = d3.Selection<HTMLDivElement, unknown, null, undefined>;
+type DivSelectionType = d3.Selection<HTMLDivElement, unknown, HTMLElement, undefined>;
+type FingerprintSeries = { 
+    fingerprint: string,
+    color: string,
+    count: number,
+    start: number,
+    end: number,
+    y: number
+};
+
+const minimumBandLength = 60 * 60 * 2; // 2 hours
+const minimumBandCount = 2;
 
 export class PhaseHistoryGraph {
 
@@ -34,7 +44,7 @@ export class PhaseHistoryGraph {
         this.sessions = this.status.sessions.get(meta)?.getPhaseSessions(this.phase) ?? [];
     }
 
-    render(container: HTMLDivElement, meta: MetadataRef, selectedPhaseSessionId?: string, withoutHeader?: boolean) {
+    render(container: HTMLDivElement, meta: MetadataRef, selectedPhaseSessionId?: string, withoutHeader?: boolean, reverse?: boolean) {
 
         const { modeColors } = getHordeStyling();
 
@@ -59,11 +69,48 @@ export class PhaseHistoryGraph {
         const yPadding = 1;
         const height = withoutHeader? 20 : Math.ceil((yDomain.size + yPadding) * 13) + this.margin.top + this.margin.bottom;
 
-        const xRange = [this.margin.left, width - this.margin.right];
+        const xRange = reverse? [width - this.margin.right, this.margin.left] : [this.margin.left, width - this.margin.right];
         const yRange = [this.margin.top, height - this.margin.bottom];
 
         const xScale = _d3.scaleTime(xDomain, xRange);
         const yScale = _d3.scalePoint(yDomain, yRange).round(true).padding(yPadding);
+
+        // group sessions into consecutive runs of the same error fingerprint
+        const fingerprintSeries: FingerprintSeries[] = [];
+        let currentSeries: FingerprintSeries | undefined = undefined;
+        let lastFingerprint: string | undefined = undefined;
+        let consecutivePasses = 0;
+
+        sessions.forEach((session, idx) => {
+            const fingerprint = session.errorFingerprint;
+            const x = X[idx];
+            const y = Y[idx];
+
+            if (!fingerprint) {
+                consecutivePasses++;
+                if (consecutivePasses > consecutivePassesThreshold) {
+                    // reset current series if we had more than consecutivePassesThreshold
+                    currentSeries = undefined;
+                    lastFingerprint = undefined;
+                }
+                return;
+            }
+
+            if (fingerprint !== lastFingerprint && (!currentSeries || currentSeries.end !== x)) {
+                // New series started
+                currentSeries = { fingerprint, color: getPhaseSessionStatusColor(session), count: 0, start: x, end: x, y: y };
+                fingerprintSeries.push(currentSeries);
+            }
+            currentSeries!.count++;
+            consecutivePasses = 0;
+            if (x < currentSeries!.start) {
+                currentSeries!.start = x;
+            }
+            lastFingerprint = fingerprint;
+        });
+
+        const bandHeight = 4
+        const bandOpacities = [ 0.34, 0.64 ];
 
         const svg = d3.select(container)
             .append("svg")
@@ -92,7 +139,7 @@ export class PhaseHistoryGraph {
 
                 const rticks: number[] = [];
                 for (let i = 0; i < nticks.length; i = i + n) {
-                rticks.push(nticks[i]);
+                    rticks.push(nticks[i]);
                 }
 
                 rticks.unshift(first);
@@ -116,6 +163,47 @@ export class PhaseHistoryGraph {
         }
 
         svg.append("g").call(xAxis)
+
+        // add group for bands below all marks
+        svg.append("g")
+            .attr("class", "error-bands")
+            .selectAll()
+            .data(fingerprintSeries.filter(band => band.count >= minimumBandCount && (band.end - band.start >= minimumBandLength)))
+            .enter()
+            .append("g")
+            .each((band, i, nodes) => {
+                const bandNode = d3.select(nodes[i]);
+                const bandOpacity = bandOpacities[i % bandOpacities.length];
+                const xStart = Math.min(xScale(band.start), xScale(band.end));
+                const xEnd = Math.max(xScale(band.start), xScale(band.end));
+                const bandWidth = (xEnd - xStart) + 8;
+                bandNode
+                    .attr("transform", `translate(${xStart - 4.5},${yScale(band.y)! + 16 - bandHeight/2})`);
+                bandNode.append("rect")
+                    .attr("width", bandWidth)
+                    .attr("height", bandHeight)
+                    .attr("fill", band.color)
+                    .attr("opacity", bandOpacity)
+                    .attr("stroke", "none");
+                bandNode.append("line")
+                    .attr("x1", 1)
+                    .attr("x2", 1)
+                    .attr("y1", bandHeight)
+                    .attr("y2", bandHeight*3)
+                    .attr("stroke", band.color)
+                    .attr("stroke-width", 2)
+                    .attr("stroke-opacity", bandOpacity);
+                bandNode.append("text")
+                    .attr("text-anchor", "start")
+                    .style("alignment-baseline", "left")
+                    .style("font-family", "Horde Open Sans Regular")
+                    .style("font-size", 9)
+                    .style("font-weight", 800)
+                    .attr("y", 18)
+                    .attr("x", 3)
+                    .attr("fill", band.color)
+                    .text(`#${band.fingerprint.substring(0,2)}`);
+            });
 
         const g = svg.append("g")
             .selectAll()
@@ -151,18 +239,23 @@ export class PhaseHistoryGraph {
             SessionCircle(circle.node() as any, items, items[index].id, 5, !!this.phaseSessionId && items.some(i => i.id === this.phaseSessionId));
         }
 
-        const tooltip = this.tooltip = d3.select(container)
-            .append("div")
-            .attr("id", "tooltip")
-            .style("display", "none")
-            .style("background-color", modeColors.background)
-            .style("border", "solid")
-            .style("border-width", "1px")
-            .style("border-radius", "3px")
-            .style("border-color", dashboard.darktheme ? "#413F3D" : "#2D3F5F")
-            .style("padding", "6px")
-            .style("position", "absolute")
-            .style("pointer-events", "none");
+        // Attempt to select an existing div with id 'tooltip' from the body, or create one if it doesn't exist
+        let tooltip: DivSelectionType = d3.select("body").select("div#tooltip");
+        if (tooltip.empty()) {
+            tooltip = d3.select("body")
+                .append("div")
+                .attr("id", "tooltip")
+                .style("display", "none")
+                .style("background-color", modeColors.background)
+                .style("border", "solid")
+                .style("border-width", "1px")
+                .style("border-radius", "3px")
+                .style("border-color", dashboard.darktheme ? "#413F3D" : "#2D3F5F")
+                .style("padding", "6px")
+                .style("position", "absolute")
+                .style("pointer-events", "none");
+        }
+        this.tooltip = tooltip;
 
         const closestData = (x: number, y: number): PhaseSessionResult[] | undefined => {
 
@@ -202,11 +295,15 @@ export class PhaseHistoryGraph {
             if (items.length > 1) {
                 desc += renderToString(SessionListSelector(items, index, '(mouse wheel to select)'));
             }
-            desc += `#${items.length > 1? index + 1 : ''} ${closest.outcome} <br/>`;
+            desc += `${closest.outcome}${items.length > 1? `::${index + 1}` : ''}`
+            if (!!closest.errorFingerprint) {
+                desc += ` #${closest.errorFingerprint}`;
+            }
+            desc += `<br/>`;
             desc += `on Commit ${closest.commitId} <br/>`;
             desc += `${date} <br/>`;
 
-            return desc;
+            return `<span style="color: ${modeColors.text};">${desc}</span>`;
         }
 
         const handleMouseMove = (event: any) => {
@@ -236,8 +333,13 @@ export class PhaseHistoryGraph {
                 const tx = xScale(timeStamp);
                 const ty = yScale(metaIndex)!;
                 const desc = getInfoSession(closestItems, index);
-
-                this.updateTooltip(tx, ty, desc);
+                // Compute the bounding rectangle of the container to get its absolute position
+                const containerRect = container.getBoundingClientRect();
+                const offsetX = containerRect.left + window.scrollX;
+                const offsetY = containerRect.top + window.scrollY;
+                const absTx = tx + offsetX;
+                const absTy = ty + offsetY;
+                this.updateTooltip(absTx, absTy, desc, closestItems.length > 1);
             }
 
         }
@@ -247,6 +349,7 @@ export class PhaseHistoryGraph {
             if (this.tooltipItem) {
                 svg.selectAll(".circleScale").attr("transform", `scale(1)`);
                 tooltip.style("display", "none");
+                tooltip.classed("tooltip-block-scroll", false);
                 let index = this.tooltipItem.items.length > 1? this.tooltipItem.items.findIndex(item => item.id === this.phaseSessionId) : 0;
                 if (index < 0) index = 0;
                 reDrawCircles(this.tooltipItem.items, index);
@@ -264,6 +367,7 @@ export class PhaseHistoryGraph {
                 const closestItems = closestData(mouseX, mouseY);
                 if (closestItems && this.onClickCallback) {
                     this.onClickCallback(closestItems[this.tooltipItem.index]);
+                    handleMouseLeave(undefined);
                 }
             }
 
@@ -285,7 +389,7 @@ export class PhaseHistoryGraph {
 
                     reDrawCircles(this.tooltipItem.items, this.tooltipItem.index);
                     const desc = getInfoSession(this.tooltipItem.items, this.tooltipItem.index);
-                    this.updateTooltip(undefined, undefined, desc);
+                    this.updateTooltip(undefined, undefined, desc, true);
                 }
             }
             
@@ -298,7 +402,7 @@ export class PhaseHistoryGraph {
 
     }
 
-    updateTooltip(x?: number, y?: number, html?: string) {
+    updateTooltip(x?: number, y?: number, html?: string, blockWheel?: boolean) {
         if (!this.tooltip) {
             return;
         }
@@ -311,6 +415,7 @@ export class PhaseHistoryGraph {
 
         this.tooltip
             .style("display", "block")
+            .classed("tooltip-block-scroll", blockWheel ?? false)
             .html(html ?? "")
             .style("position", `absolute`)
             .style("width", `max-content`)
@@ -358,7 +463,7 @@ const SessionCircle = (container: SVGGElement, sessions: PhaseSessionResult[], s
 
     if (selected) {
         g.append("circle")
-            .attr("stroke", dashboard.darktheme ? "#c1c4c9" : "#3d4654 ")
+            .attr("stroke", dashboard.darktheme ? "#c1c4c9af" : "#3d4654af")
             .attr("fill", "transparent")
             .attr("stroke-width", 2)
             .attr("r", radius + 3);

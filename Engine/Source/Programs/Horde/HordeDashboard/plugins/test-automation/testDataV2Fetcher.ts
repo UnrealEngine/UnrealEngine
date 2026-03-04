@@ -12,6 +12,7 @@ class TestPhaseStatusV2 extends TestPhaseStatus {
         super(phase.key, phase.name ?? "<undefinied>", new Date(phase.dateTime), phase.timeElapseSec, devices, phase.outcome, parent)
         this._eventStreamPath = phase.eventStreamPath;
         this.hasWarning = phase.hasWarning;
+        this.errorFingerprint = phase.errorFingerprint;
     }
 
     async fetchEventStream(): Promise<EventEntry[] | undefined> {
@@ -132,25 +133,36 @@ export class TestDataV2 implements TestVersionFetcher {
         return await getJobStepTestDataV2(jobId, stepId)
     }
 
-    async fetchPhaseSessions(streamRef: TestStreamRef, status: TestMetaStatus, phaseKey: string, weeks: number): Promise<boolean> {
+    async fetchPhaseSessions(streamRef: TestStreamRef, status: TestMetaStatus, phaseKeys: string[], weeks: number): Promise<boolean> {
 
         const streamId = streamRef.id;
         const tags: Map<string, TestTagRef> = new Map(streamRef.tags.filter((t) => t.version >= this.version).map((t) => [t.id, t]));
         const meta: Map<string, MetadataRef> = new Map(streamRef.meta.filter((m) => m.version >= this.version).map((m) => [m.id, m]));
 
-        if (!status.test.phases) {
-            const responses = await getTestPhasesV2([status.test.id]);
-            status.test.phases = new Map(responses.map(i => i.phases.map(p => this.createPhaseRef(p))).flat().map(p => [p.key, p]));
-        }
+        await this.fetchTestPhases(status, phaseKeys);        
         
-        const phaseRef = status.test.phases.get(phaseKey);
-        if (phaseRef) {
+        // Get phase refs for all requested phase keys and create a map from phase ID to phaseRef
+        const phaseIdToPhaseRefMap = new Map<string, TestPhaseRef>();
+        
+        phaseKeys.forEach(phaseKey => {
+            const phaseRef = status.test.phases?.get(phaseKey);
+            if (phaseRef) {
+                phaseIdToPhaseRefMap.set(phaseRef.id, phaseRef);
+            }
+        });
+
+        if (phaseIdToPhaseRefMap.size > 0) {
             const minQueryDate = new Date(new Date().valueOf() - (minuteInWeek * weeks * 60000));
             const maxQueryDate = new Date();
     
-            const responses = await getTestPhaseSessionsV2([streamId], [phaseRef.id], minQueryDate.toISOString(), maxQueryDate.toISOString());
+            const phaseIds = Array.from(phaseIdToPhaseRefMap.keys());
+            const responses = await getTestPhaseSessionsV2([streamId], phaseIds, minQueryDate.toISOString(), maxQueryDate.toISOString());
             responses.forEach((session) => {
                 if (session.streamId !== streamId) {
+                    return;
+                }
+                const phaseRef = phaseIdToPhaseRefMap.get(session.phaseRef);
+                if (!phaseRef) {
                     return;
                 }
                 const phaseSession = this.createPhaseSession(session);
@@ -160,7 +172,7 @@ export class TestDataV2 implements TestVersionFetcher {
                 }
                 const metadataRef = meta.get(phaseSession.metadataId);
                 if (!!metadataRef) {
-                    status.addPhaseSession(metadataRef, phaseKey, phaseSession);
+                    status.addPhaseSession(metadataRef, phaseRef.key, phaseSession);
                 }
             });
 
@@ -169,6 +181,25 @@ export class TestDataV2 implements TestVersionFetcher {
 
         return false;
 
+    }
+
+    async fetchTestPhases(status: TestMetaStatus, phaseKeys?: string[]) {
+        const missingPhaseKeys = phaseKeys?.filter(p => !status.test.phases?.get(p));
+        if (!phaseKeys || missingPhaseKeys!.length > 0) {
+            const responses = await getTestPhasesV2([status.test.id]); /** TODO: filter by phaseKeys seems to be not working */
+            if (!status.test.phases) {
+                status.test.phases = new Map();
+            }
+            responses.forEach((test) => {
+                if (test.testId !== status.test.id) {
+                    return;
+                }
+                test.phases.forEach((phase) => {
+                    const phaseRef = this.createPhaseRef(phase);
+                    status.test.phases!.set(phaseRef.key, phaseRef);
+                });
+            });
+        }
     }
 
     async fetchTestRecipes(testRef: TestNameRef, recipeIds: string[]) {

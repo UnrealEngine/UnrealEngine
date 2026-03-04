@@ -3,12 +3,11 @@
 import { Checkbox, DefaultButton, DirectionalHint, FontIcon, HoverCard, HoverCardType, Image, IPlainCardProps, Link, mergeStyles, mergeStyleSets, Spinner, SpinnerSize, Stack, Text } from "@fluentui/react";
 import { Artifacts, EmbeddedHTML, EventEntry, EventLevel, ImageCompare, LogPropertyType, URLLink } from "./testEventsModel";
 import { TestPhaseOutcome } from "./api";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { ArtifactFactory, DeviceRef, TestPhaseStatus } from "./testData";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils";
 import { DashboardPreference } from "horde/backend/Api";
-import { isBright } from "horde/base/utilities/colors";
 import { PhaseArtifactsModal, styles, getStatusColors } from "./testAutomationCommon";
 
 let eventStyles: any = undefined;
@@ -19,6 +18,7 @@ export const getEventStyling = () => {
     const errorColorPref = dashboard.getPreference(DashboardPreference.ColorError);
     const warningColorPref = dashboard.getPreference(DashboardPreference.ColorWarning);
     const highlight = dashboard.darktheme ? "brightness(1.2)" : "brightness(0.9)";
+    const strongHighlight = dashboard.darktheme ? "brightness(1.8)" : "brightness(0.8)";
 
     const eventClass = mergeStyles({
         fontSize: "12px",
@@ -66,6 +66,7 @@ export const getEventStyling = () => {
             }
         },
         failureButton: {
+            minWidth: 16,
             backgroundColor: errorColorPref ? errorColorPref : dashboard.darktheme ? "#9D1410" : "#EC4C47",
             borderStyle: "hidden",
             color: "#FFFFFF",
@@ -103,6 +104,9 @@ export const getEventStyling = () => {
                 }
             }
         },
+        highlighted: {
+            filter: strongHighlight
+        }
     });
 
     return eventStyles;

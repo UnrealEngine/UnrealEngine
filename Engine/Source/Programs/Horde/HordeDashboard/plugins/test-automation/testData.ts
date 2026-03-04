@@ -7,9 +7,11 @@ import { projectStore } from 'horde/backend/ProjectStore';
 import backend from 'horde/backend';
 import { GetArtifactResponse } from 'horde/backend/Api';
 import { EventEntry } from './testEventsModel';
+import { IPhaseFilter } from './testAutomationCommon';
 
-const defaultQueryWeeks = 2;
+export const defaultQueryWeeks = 2;
 const filterRefreshMS = 200;
+export const consecutivePassesThreshold = 4;
 
 type StreamId = string;
 type TestId = string;
@@ -37,7 +39,10 @@ export interface TestVersionFetcher {
     fetchTestData(testDataId: TestDataId): Promise<TestSessionDetails | undefined>;
 
     /// fetch test phase sessions and populate test status phase session
-    fetchPhaseSessions(streamRef: TestStreamRef, status: TestMetaStatus, phaseKey: string, weeks: number): Promise<boolean>;
+    fetchPhaseSessions(streamRef: TestStreamRef, status: TestMetaStatus, phaseKeys: string[], weeks: number): Promise<boolean>;
+
+    /// fetch test phases and populate test status phase
+    fetchTestPhases(status: TestMetaStatus, phaseKeys?: string[]): Promise<void>;
 
     /// fetch test data information from job and step id
     fetchJobStepTestData(jobId: string, stepId: string): Promise<JobStepTestDataItem[] | undefined>;
@@ -173,7 +178,13 @@ export class TestSessionStatus {
 
     sortSessions() {
         /// sort session history by commit order descending
-        this.history.sort((a, b) => b.commitOrder - a.commitOrder);
+        this.history.sort((a, b) => {
+            if (b.commitOrder !== a.commitOrder) {
+                return b.commitOrder - a.commitOrder;
+            }
+            // if commitOrder is equal, sort by date descending
+            return b.start.getTime() - a.start.getTime();
+        });
     }
 
     addPhaseSession(phaseKey: PhaseKey, session: PhaseSessionResult) {
@@ -191,8 +202,14 @@ export class TestSessionStatus {
     }
 
     sortPhaseSessions(phaseId: string) {
-        /// sort phase session history by commit order descending
-        this.phaseHistories.get(phaseId)?.sort((a, b) => b.commitOrder - a.commitOrder);
+        /// sort phase session history by commit order descending, then by date descending
+        this.phaseHistories.get(phaseId)?.sort((a, b) => {
+            if (b.commitOrder !== a.commitOrder) {
+                return b.commitOrder - a.commitOrder;
+            }
+            // if commitOrder is equal, sort by date descending
+            return b.start.getTime() - a.start.getTime();
+        });
     }
 
     includeTags(tags: TestTagRef[]): boolean {
@@ -298,7 +315,7 @@ export class DeviceRef {
     metadata: Metadata;
 }
 
-export abstract class TestPhaseStatus {
+export abstract class TestPhaseStatus implements IPhaseFilter {
     constructor (key: string, name: string, start: Date, duration: number, devices: DeviceRef[], outcome: TestPhaseOutcome, sessionDetails: TestSessionDetails) {
         this.key = key;
         this._name = name;
@@ -368,6 +385,7 @@ export abstract class TestPhaseStatus {
     componentRef?: any;
     hasWarning?: boolean;
     tags?: string[];
+    errorFingerprint?: string;
 
     private _name: string;
     private _start: Date;
@@ -586,7 +604,7 @@ export class MetadataRef {
     orderedKeys: string[];
     orderedValues: string[];
 
-    private static keysOrderPriority = ["Project", "BuildTarget", "Platform"]; // Should those be set from a config?
+    private static keysOrderPriority = ["Project", "Platform", "BuildTarget"]; // Should those be set from a config?
     private static valuesToIgnore = new Set(["default", "Default"]);
 
     static identifyCommonKeys(items: MetadataRef[]): string[] {
@@ -970,7 +988,7 @@ export class TestDataFilterSearchParams {
     }
 
     private encodeValue(items: string | string[]): string {
-        if (typeof items === "string") {
+        if (!Array.isArray(items)) {
             return items;
         }
 
@@ -1108,24 +1126,24 @@ export class TestDataHandler {
         }
     }
 
-    private checkSearchCallback(previous: string) {
+    private checkSearchCallback(previous: string): boolean {
         if (previous != this.search.toString()) {
             this.setCheckSearchUpdated();
+            return true;
         }
+        return false;
     }
 
-    setSearchParam(key: string, value: string, replace?: boolean) {
+    setSearchParam(key: string, value: string | string[], replace?: boolean) {
         const previous = this.search.toString();
         this.search.set(key, null, value);
-        replace && this.queueHistoryReplace();
-        this.checkSearchCallback(previous);
+        this.checkSearchCallback(previous) && replace && this.queueHistoryReplace();
     }
 
     removeSearchParam(key: string, replace?: boolean) {
         const previous = this.search.toString();
         this.search.delete(key);
-        replace && this.queueHistoryReplace();
-        this.checkSearchCallback(previous);
+        this.checkSearchCallback(previous) && replace && this.queueHistoryReplace();
     }
 
     getSearchParam(key: string): string | string[] | null | undefined {
@@ -1675,23 +1693,37 @@ export class TestDataHandler {
         }
     }
 
-    async queryPhase(phase: TestPhaseStatus, streamId: StreamId, isSubQuery: boolean = false) {
+    async queryPhaseSessions(phases: TestPhaseStatus[], streamId: StreamId, isSubQuery: boolean = false) {
 
-        const phaseKey = phase.key;
-        const test = phase.test!;
+        if (phases.length === 0) {
+            return;
+        }
+
+        const test = phases[0].test!;
+        if (!phases.every(phase => phase.test === test)) {
+            console.error('Phase sessions query is not for the same test');
+            return;
+        }
+
         const testStatus = this.testStatus.get(streamId)?.tests.get(test);
+        const phaseKeys = Array.from(new Set(phases.map(phase => phase.key)));
 
-        const associatePhaseSession = () => {
-            if (!phase.session && testStatus) {
-                /// associate the corresponding phase session with the phase status
-                phase.associateSession(testStatus.getPhaseSessions(phaseKey));
-                /// associate the corresponding phase reference
-                phase.phaseRef = test.phases?.get(phaseKey);
+        const associatePhaseSessions = () => {
+            if (testStatus) {
+                phases.forEach(phase => {
+                    if (!phase.session) {
+                        /// associate the corresponding phase session with the phase status
+                        phase.associateSession(testStatus.getPhaseSessions(phase.key, phase.testMetadata));
+                        /// associate the corresponding phase reference
+                        phase.phaseRef = test.phases?.get(phase.key);
+                    }
+                });
             }
         }
 
-        if (!testStatus || testStatus.hasPhaseSession(phaseKey)) {
-            associatePhaseSession();
+        // Check if all phases already have sessions
+        if (!testStatus || phaseKeys.every(phaseKey => testStatus.hasPhaseSession(phaseKey))) {
+            associatePhaseSessions();
             isSubQuery? this.setSubPhaseQueryLoading(false): this.setPhaseQueryLoading(false);
             return;
         }
@@ -1710,7 +1742,7 @@ export class TestDataHandler {
             if (fetcherVersion.version === test.version) {
                 console.debug(`Fetching from version ${fetcherVersion.version} test phase sessions`);
                 try {
-                    await fetcherVersion.fetchPhaseSessions(testStreamRef, testStatus, phaseKey, queryWeeks);
+                    await fetcherVersion.fetchPhaseSessions(testStreamRef, testStatus, phaseKeys, queryWeeks);
                 } catch (reason) {
                     /** ignore failure as getting the related phase sessions is optional to display content */
                     console.debug(`Failed to fetch from version ${fetcherVersion.version}: ${reason}`);
@@ -1719,14 +1751,40 @@ export class TestDataHandler {
             }
         }
 
-        /// sort phase session history by commit order descending
-        testStatus.sortPhaseSessions(phaseKey);
+        /// sort phase session history by commit order descending for all phases
+        phaseKeys.forEach(phaseKey => {
+            testStatus.sortPhaseSessions(phaseKey);
+        });
 
-        associatePhaseSession();
+        associatePhaseSessions();
 
         if (this.loaded) {
             isSubQuery? this.setSubPhaseQueryLoading(false): this.setPhaseQueryLoading(false);
         }
+    }
+
+    async queryTestPhases(test: TestMetaStatus, phaseKeys?: string[]) {
+
+        if (!!phaseKeys && phaseKeys.every(phaseKey => test.test.phases?.get(phaseKey))) {
+            this.setPhaseQueryLoading(false);
+            return;
+        }
+
+        this.setPhaseQueryLoading(true);
+
+        for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+            /// fetch only from the matching version
+            console.debug(`Fetching from version ${fetcherVersion.version} test phases`);
+            try {
+                await fetcherVersion.fetchTestPhases(test, phaseKeys);
+                break;
+            } catch (reason) {
+                /** ignore failed attempt to try with next version */
+                console.debug(`Failed to fetch phases from version ${fetcherVersion.version}: ${reason}`);
+            }
+        }
+
+        this.setPhaseQueryLoading(false)
     }
 
     async queryRecipes(test: TestNameRef, recipeIds: TestRecipeId[]) {

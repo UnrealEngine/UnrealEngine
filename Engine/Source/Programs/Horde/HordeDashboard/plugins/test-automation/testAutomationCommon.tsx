@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { mergeStyles, mergeStyleSets, Text, ComboBox, IComboBoxOption, SelectableOptionMenuItemType, IContextualMenuProps, IContextualMenuItem, IconButton, IContextualMenuListProps, Stack, Checkbox, FontIcon, Modal, DefaultButton, ScrollablePane, SelectionZone, DetailsList, Selection, DetailsListLayoutMode, SelectionMode, IColumn, PrimaryButton, Label, TextField, MessageBar, MessageBarType } from "@fluentui/react";
+import { mergeStyles, mergeStyleSets, Text, ComboBox, IComboBoxOption, SelectableOptionMenuItemType, IContextualMenuProps, IContextualMenuItem, IconButton, IContextualMenuListProps, Stack, Checkbox, FontIcon, Modal, DefaultButton, ScrollablePane, SelectionZone, DetailsList, Selection, DetailsListLayoutMode, SelectionMode, IColumn, PrimaryButton, Label, TextField, MessageBar, MessageBarType, ContextualMenuItemType } from "@fluentui/react";
 import { MetadataRef, PhaseSessionResult, TestDataHandler, TestNameRef, TestPhaseStatus, TestSessionDetails, TestSessionResult } from "./testData";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
@@ -375,6 +375,36 @@ export const PhasesStatusPie = (phases: TestPhaseStatus[], radius: number): JSX.
     return StatusPie(stack, radius);
 }
 
+export const PhaseValues = (phases: TestPhaseStatus[], style?: any): JSX.Element => {
+    let phasesFailedCount = 0;
+    let phasesUnspecifiedCount = 0;
+    let phasesSkippedCount = 0
+    phases.forEach(p => {
+        switch (p.outcome) {
+            case TestPhaseOutcome.Skipped:
+                ++phasesSkippedCount;
+                break;
+            case TestPhaseOutcome.Failed:
+                ++phasesFailedCount;
+                break;
+            case TestPhaseOutcome.Interrupted:
+            case TestPhaseOutcome.Unknown:
+            case TestPhaseOutcome.NotRun:
+                ++phasesUnspecifiedCount;
+                break;
+        }
+    });
+
+    const statusColors = getStatusColors();
+    const border = `1px solid ${dashboard.darktheme ? "#ffffff3f" : "#0000003f"}`;
+    const background = dashboard.darktheme ? "#ffffff0f" : "#0000000f";
+    return <Stack horizontal style={style} tokens={{childrenGap: 3}}>
+                <Text style={{color: statusColors.get(StatusColor.Unspecified), whiteSpace: 'nowrap', border: border, borderRadius: '5px', padding: '0px 4px', background: background}} title={statusTexts.get(TestOutcome.Unspecified)}>{statusTexts.get(TestOutcome.Unspecified)?.at(0)}: {phasesUnspecifiedCount}</Text>
+                <Text style={{color: statusColors.get(StatusColor.Failure), whiteSpace: 'nowrap', border: border, borderRadius: '5px', padding: '0px 4px', background: background}} title={statusTexts.get(TestOutcome.Failure)}>{statusTexts.get(TestOutcome.Failure)?.at(0)}: {phasesFailedCount}</Text>
+                <Text style={{color: statusColors.get(StatusColor.Skipped), whiteSpace: 'nowrap', border: border, borderRadius: '5px', padding: '0px 4px', background: background}} title={statusTexts.get(TestOutcome.Skipped)}>{statusTexts.get(TestOutcome.Skipped)?.at(0)}: {phasesSkippedCount}</Text>
+            </Stack>
+}
+
 export const SessionValues = (session: TestSessionResult, style?: any): JSX.Element => {
     const statusColors = getStatusColors();
     return <Text style={style}>
@@ -426,7 +456,7 @@ export const getSessionColor = (item: TestSessionResult | PhaseSessionResult) =>
     }
 }
 
-export const PhaseHistoryGraphWidget: React.FC<{test: TestNameRef, phaseKey: string, meta: MetadataRef, streamId: string, sessionId?: string, handler: TestDataHandler, onClick: PhaseSessionCallback, withoutHeader?: boolean}> = ({ test, phaseKey, meta, streamId, sessionId, handler, onClick, withoutHeader }) => {
+export const PhaseHistoryGraphWidget: React.FC<{test: TestNameRef, phaseKey: string, meta: MetadataRef, streamId: string, sessionId?: string, handler: TestDataHandler, onClick: PhaseSessionCallback, withoutHeader?: boolean, reverse?: boolean}> = memo(({ test, phaseKey, meta, streamId, sessionId, handler, onClick, withoutHeader, reverse }) => {
     const [container, setContainer] = useState<HTMLDivElement | null>(null);
     const [state, setState] = useState<{ graph?: PhaseHistoryGraph }>({});
 
@@ -438,7 +468,7 @@ export const PhaseHistoryGraphWidget: React.FC<{test: TestNameRef, phaseKey: str
     useEffect(() => {
         // refresh on meta or sessionId update
         try {
-            container && state.graph?.render(container, meta, sessionId, withoutHeader);
+            container && state.graph?.render(container, meta, sessionId, withoutHeader, reverse);
         } catch (err) {
             console.error(err);
         }
@@ -450,8 +480,8 @@ export const PhaseHistoryGraphWidget: React.FC<{test: TestNameRef, phaseKey: str
 
     const graph_container_id = `test_history_graph_container_${test!.id}_${meta.id}_${phaseKey}_${streamId}`;
 
-    return <div id={graph_container_id} style={{ userSelect: "none", position: "relative" }} ref={(ref: HTMLDivElement) => setContainer(ref)}/>
-}
+    return <div id={graph_container_id} className="phase-history" style={{ userSelect: "none", position: "relative" }} ref={(ref: HTMLDivElement) => setContainer(ref)}/>
+});
 
 export const getStreamOptions = (streams: string[], onClick: (stream: string) => void, selected?: string): IContextualMenuProps => {
     const projectItems: Map<string, Map<string, IContextualMenuItem[]>> = new Map();
@@ -560,6 +590,10 @@ export const getPhaseOutcomeOptions = (): ICheckListOption[] => {
     ]
 }
 
+export interface IPhaseFilter {
+    isMatch(names: string[], outcomes?: Set<TestPhaseOutcome>, tags?: string[]): boolean;
+}
+
 class PhaseFiltersContext {
     constructor() {
         this._outcomeOptions = getPhaseOutcomeOptions();
@@ -571,7 +605,7 @@ class PhaseFiltersContext {
         return this._outcomeOptions
     }
 
-    filterTestPhases(testId: string, phases: TestPhaseStatus[]) {
+    filterTestPhases(testId: string, phases: IPhaseFilter[]) {
         const outcomes = this.getFilteredOutcomes();
         const names = this.getFilteredNames(testId);
         const tags = this.getFilteredTags(testId);
@@ -637,6 +671,23 @@ class PhaseFiltersContext {
 }
 export const phaseFiltersContext = new PhaseFiltersContext();
 
+class UserNavData {
+    constructor() {
+        this._userNavData = new Map();
+    }
+
+    getData(key: string) {
+        return this._userNavData.get(key);
+    }
+
+    setData(key: string, data: any) {
+        this._userNavData.set(key, data);
+    }
+
+    private _userNavData: Map<string, any>;
+}
+export const userNavData = new UserNavData();
+
 export const CheckListOption: React.FC<{options: ICheckListOption[], onChange: (items: ICheckListOption[]) => void}> = ({options, onChange}) => {
     const [items, setItems] = useState<ICheckListOption[]>([]);
     const [update, setUpdate] = useState<number>(0);
@@ -692,6 +743,69 @@ export const CheckListOption: React.FC<{options: ICheckListOption[], onChange: (
     }
 
     const iconName : string = isFiltering? "ReportWarning" : "PageListFilter";
+    const iconColor : string = isFiltering? styles.highlightFilter.backgroundColor : "";
+
+    return  <IconButton
+                iconProps={{iconName: iconName}}
+                menuProps={fitlerOptions}
+                style={{
+                    fontSize:16, height: 28,
+                    border: '1px solid', borderColor: dashboard.darktheme ? "#4D4C4B" : "#6D6C6B", borderRadius: 4,
+                    backgroundColor: dashboard.darktheme ? "rgba(255, 255, 255, 0.1)" : "",
+                    color: dashboard.darktheme ? 'white' : 'grey'
+                }}
+                styles={{icon: {color: iconColor}}}
+            />
+}
+
+export const CheckListOptionSmall: React.FC<{options: ICheckListOption[], onChange: (items: ICheckListOption[]) => void, onDismissed?: () => void}> = ({options, onChange, onDismissed}) => {
+    const [update, setUpdate] = useState<number>(0);
+
+    const isFiltering : boolean = useMemo(() => options.filter(i => i.itemType !== ContextualMenuItemType.Header).some(i => i.checked), [options, update]);
+
+    const fitlerOptions: IContextualMenuProps = {
+        items: options,
+        onMenuDismissed: onDismissed,
+        onRenderMenuList: (props: IContextualMenuListProps) =>
+                <Stack tokens={{childrenGap: 6}} style={{margin: '3px 2px'}}>
+                    <DefaultButton
+                        iconProps={{ iconName: "MultiSelect" }}
+                        text="Clear All"
+                        disabled={!isFiltering}
+                        onClick={() => {
+                            options.forEach(i => i.checked = false);
+                            setUpdate(update + 1);
+                            onChange(options);
+                        }}
+                        style={{ fontSize: 12, borderRadius: 6, height: 22, width: 120, paddingLeft: 5 }}
+                    />
+                    {props.items.map(item => {
+                        return (item.itemType === ContextualMenuItemType.Header ?
+                                    <Text key={item.key} style={{color: styles.highlightFilter.backgroundColor}}>{item.text}</Text>
+                                    : <Checkbox
+                                        key={item.key}
+                                        label={item.text}
+                                        checked={item.checked}
+                                        onChange={
+                                            (ev, checked) => {
+                                                item.checked = checked;
+                                                setUpdate(update + 1);
+                                                onChange(options);
+                                            }
+                                        }
+                                        onRenderLabel={(props) => {
+                                            return <Stack verticalAlign="center" tokens={{childrenGap: 2}} style={{background: item.color ? `${item.color}60` : undefined}}>
+                                                        <Text style={{padding: '0 4px'}}>{props?.label}</Text>
+                                                        <Stack style={{ height: 3, backgroundColor: item.color }}></Stack>
+                                                    </Stack>
+                                        }}
+                                    />)
+                        }
+                    )}
+                </Stack>
+    }
+
+    const iconName : string = isFiltering? "Filter" : "FilterSettings";
     const iconColor : string = isFiltering? styles.highlightFilter.backgroundColor : "";
 
     return  <IconButton
@@ -894,9 +1008,9 @@ export class DomainNameColors {
         return this._colorWheel.domain();
     }
 
-    get(name?: string) {
+    get(name?: string, opacity?: string) {
         if (!name) return;
-        return this._colorWheel(name) as string;
+        return this._colorWheel(name) as string + (opacity ? opacity : "");
     }
 
     private _colorRange = dashboard.darktheme ? [...d3.schemeDark2, ...d3.schemeCategory10] : [...d3.schemeSet2,...d3.schemeTableau10];
@@ -1046,18 +1160,61 @@ export const UserPickerModal: React.FC<{ defaultUser?: GetUserResponse, onSelect
 };
 
 export const SessionListSelector = (items: TestSessionResult[] | PhaseSessionResult[], index: number, text?: string): JSX.Element => {
-    const selectedColor = dashboard.darktheme ? "white" : "black";
+    const selectedFilter = dashboard.darktheme ? "brightness(1.5)" : "brightness(0.5)";
     const backColor = dashboard.darktheme ? "#2D2B29" : "#EDEBE9";
     const textColor = dashboard.darktheme ? "#979797ff" : "#707070ff";
 
     return <Stack>
                 <Stack style={{height: 3, backgroundColor: backColor}} grow horizontal tokens={{childrenGap: items.length < 20? 1: 0}}>
                     { items.map( (item, i) => {
-                            const itemColor = index === i? selectedColor : getSessionColor(item);
-                            return <Stack key={`s-${i}`} grow verticalFill style={{backgroundColor: itemColor}}></Stack>
+                            const itemFilter = index === i? selectedFilter : undefined;
+                            return <Stack key={`s-${i}`} grow verticalFill style={{backgroundColor: getSessionColor(item), filter: itemFilter}}></Stack>
                         } )
                     }
                 </Stack>
                 {!!text && <Text style={{color: textColor}} variant="xSmall">&ensp;{text}</Text>}
             </Stack>
+}
+
+export class CircularList<T> {
+    constructor(items: T[]) {
+        this._items = items;
+        this._cursor = -1;
+    }
+
+    setCursor(item: T | undefined): number {
+        if (item === undefined) {
+            this._cursor = -1;
+        } else if (this.selected !== item) {
+            this._cursor = this._items.findIndex(i => i === item);
+        }
+
+        return this._cursor;
+    }
+
+    get selected(): T | undefined {
+        if (this._cursor === -1) return;
+        return this._items[this._cursor];
+    }
+
+    next(): T {
+        if (++this._cursor === this._items.length) this._cursor = 0;
+        return this._items[this._cursor];
+    }
+
+    back(): T {
+        if (--this._cursor < 0) this._cursor = this._items.length - 1;
+        return this._items[this._cursor];
+    }
+
+    get cursor() {
+        return this._cursor;
+    }
+
+    get length() {
+        return this._items.length;
+    }
+
+    private _cursor: number;
+    private _items: T[];
 }

@@ -10,7 +10,7 @@ import { ChangeButton } from "horde/components/ChangeButton";
 import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils";
 import { getHordeTheme } from "horde/styles/theme";
 import { GetArtifactResponse } from "horde/backend/Api";
-import { CheckListOption, getPhaseSessionStatusColor, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, styles, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
+import { CheckListOption, CircularList, getPhaseSessionStatusColor, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, styles, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
 import { JobArtifactsModal } from "horde/components/artifacts/ArtifactsModal";
 import { getJobParams, JobContext } from "./phaseCompare";
@@ -21,10 +21,11 @@ import { EventEntry } from "./testEventsModel";
 const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseKey: string, streamId?: string, sessionId?: string, handler: TestDataHandler, onClickCompare: () => void }> = memo(({test, meta, phaseKey, streamId, sessionId, handler, onClickCompare}) => {
 
     const metaStatus = !!meta && !!streamId? handler.getStatusStream(streamId)?.tests.get(test)?.sessions.get(meta) : undefined;
+    const isFromGridView = !!handler.getSearchParam('grid');
    
     return <Stack style={{ paddingLeft: 3 }} horizontal verticalAlign="end" disableShrink>
                 <Stack style={{ marginLeft: 30, marginBottom: 18, width: 10, cursor: "default" }} title="History">
-                    <FontIcon style={{ fontSize: 15 }} iconName={"History"} />
+                    <FontIcon style={{ fontSize: 15 }} iconName="Timeline" />
                 </Stack>
                 {(!metaStatus || !sessionId) && <Text style={{ marginLeft: 10,marginBottom: 21}}>No history available for this phase</Text>}
                 {!!metaStatus && !!sessionId && <PhaseHistoryGraphWidget
@@ -34,6 +35,7 @@ const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseK
                     phaseKey={phaseKey}
                     meta={meta!}
                     handler={handler}
+                    reverse={isFromGridView}
                     onClick={(session) => {
                         const testSession = metaStatus?.history.find(s => s.id === session.sessionId);
                         !!testSession?.testDataId && handler.setSearchParam('session', testSession.testDataId);
@@ -57,7 +59,7 @@ const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: (
     useEffect(() => {
         // query phase data
         setSessionId(undefined);
-        handler.queryPhase(phase, phase.testSession?.streamId ?? handler.stream!).then(() => {
+        handler.queryPhaseSessions([phase], phase.testSession?.streamId ?? handler.stream!).then(() => {
             setComparison(comparisonContext.isEnable);
             setSessionId(phase.session?.id ?? "");
             if (!phase.session) {
@@ -277,49 +279,6 @@ const PhaseFilter: React.FC<{phases: TestPhaseStatus[], selected?: string[], onC
             />
 }
 
-class CircularList<T> {
-    constructor(items: T[]) {
-        this._items = items;
-        this._cursor = -1;
-    }
-
-    setCursor(item: T | undefined): number {
-        if (item === undefined) {
-            this._cursor = -1;
-        } else {
-            this._cursor = this._items.findIndex(i => i === item);
-        }
-
-        return this._cursor;
-    }
-
-    get selected(): T | undefined {
-        if (this._cursor === -1) return;
-        return this._items[this._cursor];
-    }
-
-    next(): T {
-        if (++this._cursor === this._items.length) this._cursor = 0;
-        return this._items[this._cursor];
-    }
-
-    back(): T {
-        if (--this._cursor < 0) this._cursor = this._items.length - 1;
-        return this._items[this._cursor];
-    }
-
-    get cursor() {
-        return this._cursor;
-    }
-
-    get length() {
-        return this._items.length;
-    }
-
-    private _cursor: number;
-    private _items: T[];
-}
-
 export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHandler, onDismiss: () => void }> = observer(({ testDataId, handler, onDismiss }) => {
     const [sessionDetails, setSessionDetails] = useState<TestSessionDetails | undefined>(undefined);
     const [filteredPhases, setFilteredPhases] = useState<TestPhaseStatus[]>([]);
@@ -380,7 +339,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                 }
                 setSessionDetails(fetchedSessionDetails);
                 const testId = fetchedSessionDetails.test?.id ?? testDataId;
-                updateFilter(phaseFiltersContext.filterTestPhases(testId, fetchedSessionDetails.phases));
+                updateFilter(phaseFiltersContext.filterTestPhases(testId, fetchedSessionDetails.phases) as TestPhaseStatus[]);
                 jobContext.current = getJobParams(fetchedSessionDetails, handler);
             }
         });
@@ -402,8 +361,8 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
     }, [focusPhase]);
 
     selectedPhase.current = useMemo(() => {
-        return filteredPhases.find((phase) => phase.key === phaseKey);
-    }, [handler.searchUpdated, filteredPhases]);
+        return sessionDetails?.phases.find((phase) => phase.key === phaseKey);
+    }, [handler.searchUpdated, sessionDetails]);
 
     useEffect(() => {
         if (phaseKey !== failureCursor.current?.selected) {
@@ -588,7 +547,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                     <CheckListOption
                                         options={phaseFiltersContext.outcomeOptions}
                                         onChange={() => {
-                                            updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases));
+                                            updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases) as TestPhaseStatus[]);
                                         }}
                                     />
                                 </TooltipHost>
@@ -601,7 +560,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                         selected={[...phaseFiltersContext.getFilteredNames(testId), ...phaseFiltersContext.getFilteredTags(testId)?.map(t => `#${t}`) ?? []]}
                                         onChange={(items => {
                                             phaseFiltersContext.setFilteredNames(testId, items);
-                                            updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases));
+                                            updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases) as TestPhaseStatus[]);
                                         })}/>
                                 </TooltipHost>
                             </Stack>
