@@ -16,6 +16,7 @@
 #define VULKAN_SIGNAL_UNIMPLEMENTED()				checkf(false, TEXT("Unimplemented vulkan functionality: %s"), StringCast<TCHAR>(__FUNCTION__).Get())
 #define VULKAN_SUPPORTS_SCALAR_BLOCK_LAYOUT			1
 #define VULKAN_SUPPORTS_RAY_TRACING_POSITION_FETCH	1
+#define VULKAN_SUPPORTS_FULLSCREEN_EXCLUSIVE		1
 
 #define UE_VK_API_VERSION							VK_API_VERSION_1_1
 
