@@ -38,10 +38,18 @@ public:
 	UPROPERTY(Config)
 	bool bShowTimecodeInViewportToolbar = true;
 
+	/** Whether to show the timecode entry in the main editor toolbar */
+	UPROPERTY(Config)
+	bool bShowTimecodeInEditorToolbar = true;
+	
 	/** Whether to show the genlock entry in the viewport toolbar */
 	UPROPERTY(Config)
 	bool bShowGenlockInViewportToolbar = true;
 
+	/** Whether to show the genlock entry in the main editor toolbar */
+	UPROPERTY(Config)
+	bool bShowGenlockInEditorToolbar = true;
+	
 	/** Whether to show the Channels menu in the viewports */
 	UPROPERTY(Config)
 	bool bShowChannelsInViewportToolbar = true;

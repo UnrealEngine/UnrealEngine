@@ -337,6 +337,11 @@ TSharedRef<SDockTab> FMediaProfileEditor::SpawnTab_Timecode(const FSpawnTabArgs&
 		];
 }
 
+void FMediaProfileEditor::OpenTab(FName InTabId)
+{
+	TabManager->TryInvokeTab(InTabId);
+}
+
 void FMediaProfileEditor::ExtendToolbar()
 {
 	TSharedPtr<FExtender> ToolbarExtender = MakeShared<FExtender>();
@@ -347,7 +352,38 @@ void FMediaProfileEditor::ExtendToolbar()
 		GetToolkitCommands(),
 		FToolBarExtensionDelegate::CreateLambda([this](FToolBarBuilder& ToolbarBuilder)
 		{
-			ToolbarBuilder.AddWidget(SAssignNew(TimecodeToolbarEntry, SMediaFrameworkTimecodeGenlockHeader));
+			ToolbarBuilder.AddWidget(
+				SAssignNew(TimecodeToolbarEntry, SMediaFrameworkTimecodeGenlockHeader)
+				.Visibility_Lambda([]()
+				{
+					if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+					{
+						return (UserSettings->bShowTimecodeInEditorToolbar || UserSettings->bShowGenlockInEditorToolbar) ? EVisibility::Visible : EVisibility::Collapsed;
+					}
+
+					return EVisibility::Visible;
+				})
+				.ShowTimecode_Lambda([]()
+				{
+					if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+					{
+						return UserSettings->bShowTimecodeInEditorToolbar;
+					}
+
+					return true;
+				})
+				.ShowGenlock_Lambda([]()
+				{
+					if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+					{
+						return UserSettings->bShowGenlockInEditorToolbar;
+					}
+
+					return true;
+				})
+				.IsButton(true)
+				.OnOpenTimecodeTab(this, &FMediaProfileEditor::OpenTab, TimecodeTabId)
+			);
 		})
 	);
 

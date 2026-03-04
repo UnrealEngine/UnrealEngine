@@ -12,7 +12,15 @@ class UMediaProfile;
 class SMediaFrameworkTimecodeGenlockHeader : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SMediaFrameworkTimecodeGenlockHeader) { }
+	SLATE_BEGIN_ARGS(SMediaFrameworkTimecodeGenlockHeader)
+		: _IsButton(false)
+		, _ShowTimecode(true)
+		, _ShowGenlock(true)
+	{ }
+		SLATE_ARGUMENT(bool, IsButton)
+		SLATE_ATTRIBUTE(bool, ShowTimecode)
+		SLATE_ATTRIBUTE(bool, ShowGenlock)
+		SLATE_EVENT(FSimpleDelegate, OnOpenTimecodeTab)
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
@@ -30,4 +38,20 @@ private:
 
 	/** Gets the text to display for the genlock */
 	FText GetGenlockText() const;
+
+	/** Raised when the toolbar button is clicked */
+	FReply OnButtonClicked();
+
+	/** Gets whether certain elements of the toolbar entry should be visible */
+	EVisibility GetElementVisibility(bool bTimecode, bool bGenlock) const;
+	
+private:
+	/** Gets whether the timecode should be shown */
+	TAttribute<bool> ShowTimecodeAttr;
+
+	/** Gets whether the genlock should be shown */
+	TAttribute<bool> ShowGenlockAttr;
+	
+	/** Raised when the header is requesting the TC/Genlock tab be opened/focused */
+	FSimpleDelegate OnOpenTimecodeTab;
 };

@@ -9,6 +9,7 @@
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfile.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -16,9 +17,11 @@
 
 void SMediaFrameworkTimecodeGenlockHeader::Construct(const FArguments& InArgs)
 {
-	ChildSlot
-	[
-		SNew(SHorizontalBox)
+	ShowTimecodeAttr = InArgs._ShowTimecode;
+	ShowGenlockAttr = InArgs._ShowGenlock;
+	OnOpenTimecodeTab = InArgs._OnOpenTimecodeTab;
+
+	TSharedRef<SWidget> ButtonContent = SNew(SHorizontalBox)
 		.ToolTipText(this, &SMediaFrameworkTimecodeGenlockHeader::GetTooltipText)
 
 		+SHorizontalBox::Slot()
@@ -30,6 +33,7 @@ void SMediaFrameworkTimecodeGenlockHeader::Construct(const FArguments& InArgs)
 			SNew(STextBlock)
 			.Text(this, &SMediaFrameworkTimecodeGenlockHeader::GetTimecodeText)
 			.Font(FCoreStyle::GetDefaultFontStyle("Bold", 10))
+			.Visibility(this, &SMediaFrameworkTimecodeGenlockHeader::GetElementVisibility, true, false)
 		]
 		
 		+SHorizontalBox::Slot()
@@ -38,6 +42,7 @@ void SMediaFrameworkTimecodeGenlockHeader::Construct(const FArguments& InArgs)
 			SNew(SSeparator)
 			.Orientation(EOrientation::Orient_Vertical)
 			.Thickness(2)
+			.Visibility(this, &SMediaFrameworkTimecodeGenlockHeader::GetElementVisibility, true, true)
 		]
 
 		+SHorizontalBox::Slot()
@@ -49,6 +54,7 @@ void SMediaFrameworkTimecodeGenlockHeader::Construct(const FArguments& InArgs)
 			SNew(SImage)
 			.Image(this, &SMediaFrameworkTimecodeGenlockHeader::GetGenlockIcon)
 			.DesiredSizeOverride(FVector2D(20, 20))
+			.Visibility(this, &SMediaFrameworkTimecodeGenlockHeader::GetElementVisibility, false, true)
 		]
 		
 		+SHorizontalBox::Slot()
@@ -60,7 +66,24 @@ void SMediaFrameworkTimecodeGenlockHeader::Construct(const FArguments& InArgs)
 			SNew(STextBlock)
 			.Text(this, &SMediaFrameworkTimecodeGenlockHeader::GetGenlockText)
 			.Font(FCoreStyle::GetDefaultFontStyle("Bold", 10))
-		]
+			.Visibility(this, &SMediaFrameworkTimecodeGenlockHeader::GetElementVisibility, false, true)
+		];
+
+	TSharedRef<SWidget> ChildContent = ButtonContent;
+	if (InArgs._IsButton)
+	{
+		ChildContent = SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+			.ContentPadding(0.0f)
+			.OnClicked(this, &SMediaFrameworkTimecodeGenlockHeader::OnButtonClicked)
+			[
+				ButtonContent
+			];
+	}
+	
+	ChildSlot
+	[
+		ChildContent
 	];
 }
 
@@ -135,6 +158,33 @@ FText SMediaFrameworkTimecodeGenlockHeader::GetGenlockText() const
 	}
  
 	return FText::FromString(CustomTimeStep->GetDisplayName());
+}
+
+FReply SMediaFrameworkTimecodeGenlockHeader::OnButtonClicked()
+{
+	OnOpenTimecodeTab.ExecuteIfBound();
+	return FReply::Handled();
+}
+
+EVisibility SMediaFrameworkTimecodeGenlockHeader::GetElementVisibility(bool bTimecode, bool bGenlock) const
+{
+	const bool bShowTimecode = ShowTimecodeAttr.Get(true);
+	const bool bShowGenlock = ShowGenlockAttr.Get(true);
+	
+	if (bTimecode && bGenlock)
+	{
+		return (bShowTimecode && bShowGenlock) ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+	if (bTimecode)
+	{
+		return bShowTimecode ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+	if (bGenlock)
+	{
+		return bShowGenlock ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+	
+	return EVisibility::Collapsed;
 }
 
 #undef LOCTEXT_NAMESPACE

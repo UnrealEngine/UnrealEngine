@@ -77,6 +77,9 @@ private:
 	TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& InArgs);
 	TSharedRef<SDockTab> SpawnTab_Timecode(const FSpawnTabArgs& InArgs);
 
+	/** Raised when something has requested that a tab be manually opened/focused */
+	void OpenTab(FName InTabId);
+	
 	void ExtendToolbar();
 
 	/** Refreshes the selected media items, reopening media sources and outputs */

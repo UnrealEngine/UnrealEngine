@@ -2,15 +2,19 @@
 
 #include "SMediaFrameworkTimecodeGenlockPanel.h"
 
+#include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
 #include "IDetailCustomization.h"
 #include "SMediaFrameworkTimecodeGenlockHeader.h"
+#include "AssetEditor/MediaProfileEditorUserSettings.h"
 #include "Engine/EngineCustomTimeStep.h"
 #include "Engine/TimecodeProvider.h"
 #include "Misc/Timecode.h"
 #include "Modules/ModuleManager.h"
 #include "Profile/MediaProfile.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -23,6 +27,66 @@ class FMediaProfileTimecodeGenlockDetailsCustomization : public IDetailCustomiza
 	{
 		DetailBuilder.HideCategory(TEXT("Inputs"));
 		DetailBuilder.HideCategory(TEXT("Outputs"));
+
+		IDetailCategoryBuilder& TimecodeCategory = DetailBuilder.EditCategory(TEXT("Timecode Provider"));
+
+		TimecodeCategory.AddCustomRow(LOCTEXT("ShowTimecodeFilterString", "Show Timecode"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("ShowTimecodeLabel", "Show Timecode in Toolbar"))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+		.ValueContent()
+		[
+			SNew(SCheckBox)
+			.IsChecked_Lambda([]()
+			{
+				if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+				{
+					return UserSettings->bShowTimecodeInEditorToolbar ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				}
+
+				return ECheckBoxState::Checked;
+			})
+			.OnCheckStateChanged_Lambda([](ECheckBoxState CheckBoxState)
+			{
+				if (UMediaProfileEditorUserSettings* UserSettings = GetMutableDefault<UMediaProfileEditorUserSettings>())
+				{
+					UserSettings->bShowTimecodeInEditorToolbar = CheckBoxState == ECheckBoxState::Checked;
+				}
+			})
+		];
+
+		IDetailCategoryBuilder& GenlockCategory = DetailBuilder.EditCategory(TEXT("Genlock"));
+
+		GenlockCategory.AddCustomRow(LOCTEXT("ShowGenlockFilterString", "Show Genlock"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("ShowGenlockLabel", "Show Genlock in Toolbar"))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+		.ValueContent()
+		[
+			SNew(SCheckBox)
+			.IsChecked_Lambda([]()
+			{
+				if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+				{
+					return UserSettings->bShowGenlockInEditorToolbar ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				}
+
+				return ECheckBoxState::Checked;
+			})
+			.OnCheckStateChanged_Lambda([](ECheckBoxState CheckBoxState)
+			{
+				if (UMediaProfileEditorUserSettings* UserSettings = GetMutableDefault<UMediaProfileEditorUserSettings>())
+				{
+					UserSettings->bShowGenlockInEditorToolbar = CheckBoxState == ECheckBoxState::Checked;
+				}
+			})
+		];
 	}
 };
 
