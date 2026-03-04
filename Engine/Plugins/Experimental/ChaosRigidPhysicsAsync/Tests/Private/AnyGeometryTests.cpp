@@ -1,0 +1,129 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Chaos/LowLevelTest/ChaosTestHarness.h"
+#include "Chaos/LowLevelTest/ChaosTestScene.h"
+#include "ChaosRigidPhysicsAsyncTest.h"
+
+#include "RigidPhysics/Geometry/AnyGeometry.h"
+
+#if UE_RIGIDPHYSICS_API_ENABLED
+
+namespace Chaos::LowLevelTest
+{
+	using FSphereGeometry = UE::Physics::FSphereGeometry;
+	using FBoxGeometry = UE::Physics::FBoxGeometry;
+	using FAnyGeometry = UE::Physics::FAnyGeometry;
+
+	template <typename ExpectedGeometryType, typename ActualGeometryType>
+	void CheckGeometry(const ExpectedGeometryType& ExpectedGeometry, const ActualGeometryType& ActualGeometry)
+	{
+		constexpr bool bIsExpectedType = std::is_same_v<ExpectedGeometryType, ActualGeometryType>;
+		CHECK(bIsExpectedType);
+		if constexpr (bIsExpectedType)
+		{
+			CHECK(ExpectedGeometry == ActualGeometry);
+		}
+	}
+
+	TEST_CASE("AnyGeometry: None", "[Chaos][API][Geometry][unit]")
+	{
+		// Defaults to the first shape type, which is a default constructed sphere.
+		FAnyGeometry AnyGeometry;
+		REQUIRE(AnyGeometry.IsA<FSphereGeometry>());
+		CHECK(AnyGeometry.Get<FSphereGeometry>() == FSphereGeometry());
+	}
+
+	TEST_CASE("AnyGeometry: Box", "[Chaos][API][Geometry][unit]")
+	{
+		FBoxGeometry Box0(FVector3f(1, 2, 3));
+		FBoxGeometry Box1(FVector3f(2, 3, 4));
+		FSphereGeometry Sphere0(1);
+
+		SECTION("IsA")
+		{
+			FAnyGeometry AnyGeometry(Box0);
+			CHECK(AnyGeometry.IsA<FBoxGeometry>());
+			CHECK(!AnyGeometry.IsA<FSphereGeometry>());
+		}
+		SECTION("TryGet/Get")
+		{
+			FAnyGeometry AnyGeometry(Box0);
+			REQUIRE(AnyGeometry.TryGet<FBoxGeometry>() != nullptr);
+			CHECK(*AnyGeometry.TryGet<FBoxGeometry>() == Box0);
+			CHECK(AnyGeometry.Get<FBoxGeometry>() == Box0);
+			CHECK(AnyGeometry.TryGet<FSphereGeometry>() == nullptr);
+		}
+		SECTION("Visit")
+		{
+			FAnyGeometry AnyGeometry(Box0);
+			AnyGeometry.Visit([&Box0]<typename GeometryType>(const GeometryType& Geometry) { CheckGeometry(Box0, Geometry); });
+		}
+		SECTION("Comparison")
+		{
+			FAnyGeometry AnyGeometry(Box0);
+			CHECK(AnyGeometry == Box0);
+			CHECK(AnyGeometry != Box1);
+			CHECK(AnyGeometry != Sphere0);
+		}
+		SECTION("Assignment")
+		{
+			FAnyGeometry AnyGeometry(Sphere0);
+			AnyGeometry = Box0;
+			CHECK(AnyGeometry != Sphere0);
+			CHECK(AnyGeometry == Box0);
+			CHECK(AnyGeometry != Box1);
+			AnyGeometry = Box1;
+			CHECK(AnyGeometry != Sphere0);
+			CHECK(AnyGeometry != Box0);
+			CHECK(AnyGeometry == Box1);
+		}
+	}
+
+	TEST_CASE("AnyGeometry: Sphere", "[Chaos][API][Geometry][unit]")
+	{
+		FBoxGeometry Box0(FVector3f(1, 2, 3));
+		FSphereGeometry Sphere0(1);
+		FSphereGeometry Sphere1(2);
+
+		SECTION("IsA")
+		{
+			FAnyGeometry AnyGeometry(Sphere0);
+			CHECK(AnyGeometry.IsA<FSphereGeometry>());
+			CHECK(!AnyGeometry.IsA<FBoxGeometry>());
+		}
+		SECTION("TryGet/Get")
+		{
+			FAnyGeometry AnyGeometry(Sphere0);
+			REQUIRE(AnyGeometry.TryGet<FSphereGeometry>() != nullptr);
+			CHECK(*AnyGeometry.TryGet<FSphereGeometry>() == Sphere0);
+			CHECK(AnyGeometry.Get<FSphereGeometry>() == Sphere0);
+			CHECK(AnyGeometry.TryGet<FBoxGeometry>() == nullptr);
+		}
+		SECTION("Visit")
+		{
+			FAnyGeometry AnyGeometry(Sphere0);
+			AnyGeometry.Visit([&Sphere0]<typename GeometryType>(const GeometryType& Geometry) { CheckGeometry(Sphere0, Geometry); });
+		}
+		SECTION("Comparison")
+		{
+			FAnyGeometry AnyGeometry(Sphere0);
+			CHECK(AnyGeometry == Sphere0);
+			CHECK(AnyGeometry != Sphere1);
+			CHECK(AnyGeometry != Box0);
+		}
+		SECTION("Assignment")
+		{
+			FAnyGeometry AnyGeometry(Box0);
+			AnyGeometry = Sphere0;
+			CHECK(AnyGeometry != Box0);
+			CHECK(AnyGeometry == Sphere0);
+			CHECK(AnyGeometry != Sphere1);
+			AnyGeometry = Sphere1;
+			CHECK(AnyGeometry != Box0);
+			CHECK(AnyGeometry != Sphere0);
+			CHECK(AnyGeometry == Sphere1);
+		}
+	}
+} // namespace Chaos::LowLevelTest
+
+#endif // UE_RIGIDPHYSICS_API_ENABLED

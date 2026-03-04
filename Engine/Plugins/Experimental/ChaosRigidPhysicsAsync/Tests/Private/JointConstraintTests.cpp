@@ -20,6 +20,7 @@ namespace Chaos::LowLevelTest
 	using namespace Chaos;
 	using namespace Chaos::Rigids::Async;
 	using namespace UE::Physics;
+	using EJointMotionType = UE::Physics::EJointMotionType;
 	
 	struct FJointFixture : public FRigidTestFixture
 	{
