@@ -50,11 +50,6 @@ bool UInterchangeBaseNodeContainer::RemoveFactoryNode(const FString& NodeUniqueI
 	if (UInterchangeFactoryBaseNode* OldNode = GetFactoryNode(NodeUniqueID))
 	{
 		Nodes.Remove(NodeUniqueID);
-
-		OldNode->ClearFlags(RF_Standalone);
-		OldNode->ClearInternalFlags(EInternalObjectFlags::Async);
-		OldNode->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
-
 		return true;
 	}
 
