@@ -748,7 +748,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns the delimiter used to separate paths in the PATH environment variable for the platform we are executing on.
 		/// </summary>
-		[Obsolete("Replace with System.IO.Path.PathSeparator")]
+		[Obsolete("Deprecated in UE5.8. Replace with System.IO.Path.PathSeparator")]
 		public static string GetPathVarDelimiter()
 		{
 			return Path.PathSeparator.ToString();

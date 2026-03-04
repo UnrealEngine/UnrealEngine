@@ -124,8 +124,7 @@ namespace UnrealBuildTool
 		public List<TargetIntellisenseInfo.CompileSettings?> Settings { get; set; } = new();
 	}
 
-	// TODO: Deprecate 
-	[Obsolete]
+	[Obsolete("Deprecated in UE5.8.")]
 	[ToolMode("Server", ToolModeOptions.BuildPlatforms | ToolModeOptions.XmlConfig | ToolModeOptions.UseStartupTraceListener)]
 	class ServerMode : ToolMode
 	{

@@ -31,13 +31,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Obsolete C++14 standard. No longer allowed, code will not compile with this version.
 		/// </summary>
-		[Obsolete("C++14 is no longer allowed, code will not compile with this version")]
+		[Obsolete("Deprecated in UE5.8. C++14 is no longer allowed, code will not compile with this version")]
 		Cpp14,
 
 		/// <summary>
 		/// Obsolete C++17 standard. No longer allowed, code will not compile with this version.
 		/// </summary>
-		[Obsolete("C++17 is no longer allowed, code will not compile with this version")]
+		[Obsolete("Deprecated in UE5.8. C++17 is no longer allowed, code will not compile with this version")]
 		Cpp17,
 
 		/// <summary>

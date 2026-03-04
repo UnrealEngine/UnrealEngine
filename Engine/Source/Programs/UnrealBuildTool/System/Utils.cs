@@ -950,7 +950,7 @@ namespace UnrealBuildTool
 		/// NOTE: This function may return null. Some accounts (eg. the SYSTEM account on Windows) do not have a personal folder, and Jenkins
 		/// runs using this account by default.
 		/// </summary>
-		[Obsolete("Replace with Unreal.UserSettingDirectory")]
+		[Obsolete("Deprecated in UE5.8. Replace with Unreal.UserSettingDirectory")]
 		public static DirectoryReference? GetUserSettingDirectory() => Unreal.UserSettingDirectory;
 
 		enum LOGICAL_PROCESSOR_RELATIONSHIP

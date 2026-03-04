@@ -1237,7 +1237,7 @@ namespace UnrealBuildTool
 		[CommandLine("-XmlConfigCache=")]
 		public FileReference? XmlConfigCache = null;
 
-		[Obsolete("Modern Xcode is now the only option")] 
+		[Obsolete("Deprecated in UE5.8. Modern Xcode is now the only option")] 
 		[CommandLine("-ModernXcode")]
 		public bool bModernXcode = true;
 

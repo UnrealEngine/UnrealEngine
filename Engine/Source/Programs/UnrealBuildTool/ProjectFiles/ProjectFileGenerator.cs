@@ -2721,7 +2721,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		[Obsolete("Replace with 3 paramater version of AddTargetForIntellisense")]
+		[Obsolete("Deprecated in UE5.8. Replace with 3 paramater version of AddTargetForIntellisense")]
 		protected virtual void AddTargetForIntellisense(UEBuildTarget Target, ILogger Logger)
 		{
 			AddTargetForIntellisense(Target, [], Logger);

@@ -35,7 +35,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// OIDC id for the login to use
 		/// </summary>
-		[Obsolete("The OidcProvider option is no longer used")]
+		[Obsolete("Deprecated in UE5.8. The OidcProvider option is no longer used")]
 		[XmlConfigFile(Category = "Horde", Name = "OidcProvider")]
 		[CommandLine("-UBAHordeOidc=")]
 		public string? HordeOidcProvider { get; set; }

@@ -506,7 +506,7 @@ namespace UnrealBuildTool
 		/// Enable building with the Win10 SDK instead of the older Win8.1 SDK 
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bUseWindowsSDK10")]
-		[Obsolete("Set MainVersion in Windows_SDK.json")]
+		[Obsolete("Deprecated in UE5.8. Set MainVersion in Windows_SDK.json")]
 		public bool bUseWindowsSDK10 = false;
 
 		/// <summary>

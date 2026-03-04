@@ -17,9 +17,9 @@ namespace UnrealBuildTool
 	{
 #pragma warning disable CA1823 // unused private fields - This will be removed in a future version
 #pragma warning disable IDE0052 //  unused private member - This will be removed in a future version
-		[Obsolete("Modern Xcode is now the only option")]
+		[Obsolete("Deprecated in UE5.8. Modern Xcode is now the only option")]
 		private static readonly bool bForceModernXcode = Environment.CommandLine.Contains("-modernxcode", StringComparison.OrdinalIgnoreCase);
-		[Obsolete("Legacy Xcode is no longer supported")]
+		[Obsolete("Deprecated in UE5.8. Legacy Xcode is no longer supported")]
 		private static readonly bool bForceLegacyXcode = Environment.CommandLine.Contains("-legacy xcode", StringComparison.OrdinalIgnoreCase);
 #pragma warning restore IDE0052
 #pragma warning restore CA1823
@@ -42,7 +42,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="ProjectFile"></param>
 		/// <returns></returns>
-		[Obsolete("Use !CreatingAppOnWindows")]
+		[Obsolete("Deprecated in UE5.8. Use !CreatingAppOnWindows")]
 		public static bool UseModernXcode(FileReference? ProjectFile)
 		{
 			return !CreatingAppOnWindows(ProjectFile);

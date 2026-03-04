@@ -551,7 +551,7 @@ namespace UnrealBuildTool
 			public HashSet<UnrealTargetPlatform> SupportedPlatforms
 			{
 				get;
-				[Obsolete("Modify the existing collection")]
+				[Obsolete("Deprecated in UE5.8. Modify the existing collection")]
 				set;
 			} = [UnrealTargetPlatform.Win64];
 
@@ -561,7 +561,7 @@ namespace UnrealBuildTool
 			public Dictionary<UnrealTargetPlatform, string> PlatformTags
 			{
 				get;
-				[Obsolete("Modify the existing collection")]
+				[Obsolete("Deprecated in UE5.8. Modify the existing collection")]
 				set;
 			} = [];
 
@@ -571,7 +571,7 @@ namespace UnrealBuildTool
 			public Dictionary<UnrealTargetPlatform, string> PlatformGauntletArgs
 			{
 				get;
-				[Obsolete("Modify the existing collection")]
+				[Obsolete("Deprecated in UE5.8. Modify the existing collection")]
 				set;
 			} = [];
 
@@ -581,7 +581,7 @@ namespace UnrealBuildTool
 			public Dictionary<UnrealTargetPlatform, string> PlatformCompilationExtraArgs
 			{
 				get;
-				[Obsolete("Modify the existing collection")]
+				[Obsolete("Deprecated in UE5.8. Modify the existing collection")]
 				set;
 			} = [];
 
@@ -591,7 +591,7 @@ namespace UnrealBuildTool
 			public List<UnrealTargetPlatform> PlatformsRunUnsupported
 			{
 				get;
-				[Obsolete("Modify the existing collection")]
+				[Obsolete("Deprecated in UE5.8. Modify the existing collection")]
 				set;
 			} = [UnrealTargetPlatform.Android, UnrealTargetPlatform.IOS, UnrealTargetPlatform.TVOS, UnrealTargetPlatform.VisionOS];
 
@@ -601,7 +601,7 @@ namespace UnrealBuildTool
 			public Dictionary<UnrealTargetPlatform, bool> PlatformRunContainerized
 			{
 				get;
-				[Obsolete("Modify the existing collection")]
+				[Obsolete("Deprecated in UE5.8. Modify the existing collection")]
 				set;
 			} = [];
 #pragma warning restore CA2227
