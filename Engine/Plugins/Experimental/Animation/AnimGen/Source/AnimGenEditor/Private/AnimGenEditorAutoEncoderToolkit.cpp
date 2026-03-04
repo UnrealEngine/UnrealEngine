@@ -51,6 +51,7 @@
 #include "Editor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "AssetTypeCategories.h"
+#include "PipInstallHelpers.h"
 
 #include "Animation/Skeleton.h"
 #include "Animation/AnimSequence.h"
@@ -93,15 +94,25 @@ TConstArrayView<FAssetCategoryPath> UAnimGenEditorAutoEncoderAssetDefinition::Ge
 
 EAssetCommandResult UAnimGenEditorAutoEncoderAssetDefinition::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
-	for (UAnimGenAutoEncoder* Asset : OpenArgs.LoadObjects<UAnimGenAutoEncoder>())
-	{
-		TSharedRef<UE::AnimGen::Editor::FAutoEncoderToolkit> NewEditor(new UE::AnimGen::Editor::FAutoEncoderToolkit());
-		NewEditor->InitAssetEditor(OpenArgs.GetToolkitMode(), OpenArgs.ToolkitHost, Asset);
-	}
+	FPythonScriptInitHelper::InitPythonAndPipInstall(FSimpleDelegate::CreateLambda([
+		OpenArgs = FAssetOpenArgs(OpenArgs),
+		// Taking a copy of OpenArgs.Assets as it's a TArrayView and this callback outlives the view
+		OpenAssetsData = TArray<FAssetData>(OpenArgs.Assets)]()
+		{
+			FAssetArgs WrappedArgs(OpenAssetsData);
+			for (UAnimGenAutoEncoder* Asset : WrappedArgs.LoadObjects<UAnimGenAutoEncoder>())
+			{
+				TSharedRef<UE::AnimGen::Editor::FAutoEncoderToolkit> NewEditor(new UE::AnimGen::Editor::FAutoEncoderToolkit());
+				NewEditor->InitAssetEditor(OpenArgs.GetToolkitMode(), OpenArgs.ToolkitHost, Asset);
+			}
+		}),
+		FSimpleDelegate::CreateLambda([]()
+			{
+				UE_LOG(LogAnimGen, Warning, TEXT("AnimGen AutoEncoder toolkit may not function properly without Python enabled"));
+			}));
 
 	return EAssetCommandResult::Handled;
 }
-
 
 UAnimGenAutoEncoderEditorFactory::UAnimGenAutoEncoderEditorFactory()
 {

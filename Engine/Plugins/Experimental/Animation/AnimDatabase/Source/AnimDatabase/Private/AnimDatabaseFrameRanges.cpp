@@ -13,6 +13,11 @@
 #include "Animation/AnimNotifies/AnimNotify.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 
+#if WITH_EDITOR
+#include "Misc/PackageName.h"
+#include "HAL/FileManager.h"
+#endif
+
 #include "LearningRandom.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimDatabaseFrameRanges)
@@ -2062,7 +2067,11 @@ void UAnimDatabaseFrameRangesLibrary::FrameRangesStatistics(FAnimDatabaseFrameRa
 	OutStatistics.MaximumRangeDuration = FrameRanges.FrameRangeSet->GetTotalRangeNum() > 0 ? -UE_MAX_FLT : 0.0f;
 
 	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
-	const float DeltaTime = 1.0f / Database->GetFrameRate().AsDecimal();
+	const float DeltaTime = 1.0f / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER);
+
+#if WITH_EDITOR
+	IFileManager& FileManager = IFileManager::Get();
+#endif
 
 	TSet<const UAnimSequence*> ProcessedSequences;
 	ProcessedSequences.Reserve(EntryNum);
@@ -2075,13 +2084,20 @@ void UAnimDatabaseFrameRangesLibrary::FrameRangesStatistics(FAnimDatabaseFrameRa
 		const UAnimSequence* Sequence = Database->GetAnimSequence(SequenceIdx);
 		const float TotalSequenceDuration = Database->GetSequenceDuration(SequenceIdx);
 
-		int32 UncompressedSize = 0, CompressedSize = 0;
+		int32 UncompressedSize = 0, CompressedSize = 0, DiskSize = 0;
 		if (Sequence && !ProcessedSequences.Contains(Sequence))
 		{
 #if WITH_EDITOR
+			FString PackageFilename;
+			if (FPackageName::DoesPackageExist(Sequence->GetOutermost() ? Sequence->GetOutermost()->GetName() : TEXT(""), &PackageFilename))
+			{
+				DiskSize = FileManager.FileSize(*PackageFilename) / 1000;
+			}
+
 			UncompressedSize = Sequence->GetUncompressedRawSize() / 1000;
 #endif
 			CompressedSize = Sequence->GetApproxCompressedSize() / 1000;
+				
 			ProcessedSequences.Add(Sequence);
 		}
 
@@ -2095,8 +2111,9 @@ void UAnimDatabaseFrameRangesLibrary::FrameRangesStatistics(FAnimDatabaseFrameRa
 			OutStatistics.MinimumRangeDuration = FMath::Min(OutStatistics.MinimumRangeDuration, RangeDuration);
 			OutStatistics.MaximumRangeDuration = FMath::Max(OutStatistics.MaximumRangeDuration, RangeDuration);
 
-			OutStatistics.UncompressedSize += UncompressedSize * (RangeDuration / TotalSequenceDuration);
-			OutStatistics.CompressedSize += CompressedSize * (RangeDuration / TotalSequenceDuration);
+			OutStatistics.DiskSize += DiskSize * (RangeDuration / FMath::Max(TotalSequenceDuration, UE_SMALL_NUMBER));
+			OutStatistics.UncompressedSize += UncompressedSize * (RangeDuration / FMath::Max(TotalSequenceDuration, UE_SMALL_NUMBER));
+			OutStatistics.CompressedSize += CompressedSize * (RangeDuration / FMath::Max(TotalSequenceDuration, UE_SMALL_NUMBER));
 			OutStatistics.TotalFrameNum += RangeFrameNum;
 			OutStatistics.TotalRangeNum++;
 		}

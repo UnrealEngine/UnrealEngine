@@ -999,6 +999,10 @@ public:
 	static UE_API void DatabaseSetLocalBoneTransforms(UAnimDatabase* Database, const TArray<FName>& BoneNames, const TArray<FAnimDatabaseFrameAttribute>& TransformFrameAttributes, const bool bShouldTransact = false);
 	static UE_API void DatabaseSetLocalBoneTransformsFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> BoneNames, const TArrayView<const FAnimDatabaseFrameAttribute> TransformFrameAttributes, const bool bShouldTransact = false);
 
+	/** Strips unused bone tracks from the data to reduce the file size on disk */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseStripUnusedBoneTracks(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const bool bShouldTransact = false);
+
 	/** Uses the provided function to modify the database pose data */
 	static UE_API void DatabaseModifyPoseData(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TFunctionRef<void(const UE::AnimDatabase::FPoseDataView& InOutPoseData)> Function, const bool bShouldTransact = false);
 
@@ -1026,6 +1030,22 @@ private:
 #endif
 };
 
+/** Function for stripping unused bone-tracks from the AnimSequence to reduce the file size on desk  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Strip Unused Bone Tracks"))
+class UAnimDatabaseFunction_StripUnusedBoneTracks : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+public:
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
 
 /** Function for exporting the given ranges as BVH  */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Export to BVH"))

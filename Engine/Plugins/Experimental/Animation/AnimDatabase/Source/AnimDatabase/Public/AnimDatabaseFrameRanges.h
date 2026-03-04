@@ -268,6 +268,10 @@ struct FAnimDatabaseFrameRangesStatistics
 {
 	GENERATED_BODY()
 
+	/** Approximate size of the animation data in the ranges on disk in kilobytes. Will only count mirrored data once. */
+	UPROPERTY(VisibleAnywhere, Category = "Statistics", meta = (Units = "Kilobytes"))
+	float DiskSize = 0.0f;
+
 	/** Approximate size of the uncompressed animation data in the ranges in kilobytes. Will only count mirrored data once. */
 	UPROPERTY(VisibleAnywhere, Category = "Statistics", meta = (Units = "Kilobytes"))
 	float UncompressedSize = 0.0f;

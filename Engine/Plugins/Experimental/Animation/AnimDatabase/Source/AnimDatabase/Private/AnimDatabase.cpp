@@ -6358,6 +6358,74 @@ void UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews(UAnimDat
 	UE::AnimDatabase::Private::CloseControllers(Controllers, bShouldTransact);
 }
 
+void UAnimDatabaseLibrary::DatabaseStripUnusedBoneTracks(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const bool bShouldTransact)
+{
+	const FAnimDatabaseFrameRanges FilteredFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, FrameRanges);
+
+	// Sample pose data
+
+	const int32 TotalFrameNum = FilteredFrameRanges.FrameRangeSet->GetTotalFrameNum();
+	const int32 BoneNum = Database->GetBoneNum();
+
+	UE::AnimDatabase::FPoseData PoseData;
+	PoseData.Resize(TotalFrameNum, BoneNum);
+
+	Database->WaitForCompressionOnAnimSequencesFromArrayView(FilteredFrameRanges.FrameRangeSet->GetEntrySequences());
+
+	UE::Learning::FrameRangeSet::ParallelForEachRange(*FilteredFrameRanges.FrameRangeSet, [&FilteredFrameRanges, &PoseData, &Database](
+		const int32 TotalRangeIdx,
+		const int32 EntryIdx,
+		const int32 RangeIdx) {
+
+			TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseModifyPoseData::SampleAndModify);
+
+			const int32 FrameOffset = FilteredFrameRanges.FrameRangeSet->GetEntryRangeOffset(EntryIdx, RangeIdx);
+			const int32 FrameNum = FilteredFrameRanges.FrameRangeSet->GetEntryRangeLength(EntryIdx, RangeIdx);
+			const int32 SequenceIdx = FilteredFrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+			const int32 StartFrame = FilteredFrameRanges.FrameRangeSet->GetEntryRangeStart(EntryIdx, RangeIdx);
+
+			Database->GetPoseData(PoseData.Slice(FrameOffset, FrameNum), SequenceIdx, StartFrame);
+		});
+
+	const FReferenceSkeleton ReferenceSkeleton = Database->Skeleton->GetReferenceSkeleton();
+	check(ReferenceSkeleton.GetRefBonePose().Num() == BoneNum);
+
+	TArray<int32> UsedBones;
+	UE::AnimDatabase::PoseData::ComputeUsedBones(
+		UsedBones,
+		PoseData.LocalBoneData.ConstView(),
+		ReferenceSkeleton.GetRefBonePose());
+
+	const int32 EntryNum = FilteredFrameRanges.FrameRangeSet->GetEntryNum();
+
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = FilteredFrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+
+		if (UAnimSequence* AnimSequence = Database->Entries[SequenceIdx])
+		{
+			TScriptInterface<IAnimationDataController> Controller = AnimSequence->GetDataModel()->GetController();
+			Controller->OpenBracket(LOCTEXT("StrippingKeysScript", "Stripping Unused Keys"), bShouldTransact);
+
+			for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+			{
+				if (!UsedBones.Contains(BoneIdx))
+				{
+					const FName BoneName = ReferenceSkeleton.GetBoneName(BoneIdx);
+					check(BoneName != NAME_None);
+
+					if (Controller->GetModel()->IsValidBoneTrackName(BoneName))
+					{
+						Controller->RemoveBoneTrack(BoneName, bShouldTransact);
+					}
+				}
+			}
+
+			Controller->CloseBracket();
+		}
+	}
+}
+
 void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TFunctionRef<void(const UE::AnimDatabase::FPoseDataView& InOutPoseData)> Function, const bool bShouldTransact)
 {
 	const FAnimDatabaseFrameRanges FilteredFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, FrameRanges);
@@ -6398,7 +6466,7 @@ void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const
 
 	UE::AnimDatabase::Private::OpenControllers(
 		Controllers, SequenceControllerIndices, Database, FilteredFrameRanges,
-		LOCTEXT("MakeLoopedScript", "Making Ranges Looped"), bShouldTransact);
+		LOCTEXT("ModifyPoseDataScript", "Modifying Pose Data"), bShouldTransact);
 
 	TLearningArray<1, int32> TagRangeSequenceIndices;
 	TagRangeSequenceIndices.SetNumUninitialized({ TotalRangeNum });
@@ -6417,12 +6485,18 @@ void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const
 		const int32 FrameNum = FilteredFrameRanges.FrameRangeSet->GetAllRangeLengths()[RangeIdx];
 		const int32 StartFrame = FilteredFrameRanges.FrameRangeSet->GetAllRangeStarts()[RangeIdx];
 
+		TArray<int32> UsedBones;
+		UE::AnimDatabase::PoseData::ComputeUsedBones(
+			UsedBones, 
+			PoseData.LocalBoneData.ConstSlice(FrameOffset, FrameNum), 
+			Database->Skeleton->GetReferenceSkeleton().GetRefBonePose());
+
 		SetAnimSequencePoseData(
 			Database->GetAnimSequence(RangeSequenceIdx),
 			Controller,
 			StartFrame,
 			PoseData.ConstSlice(FrameOffset, FrameNum),
-			UE::Learning::FIndexSet(0, BoneNum),
+			UsedBones,
 			bShouldTransact);
 	}
 
@@ -6561,6 +6635,11 @@ void UAnimDatabaseLibrary::DatabaseRemoveFootGroundPenetration(UAnimDatabase* Da
 				ContactSettings);
 
 		}, bShouldTransact);
+}
+
+void UAnimDatabaseFunction_StripUnusedBoneTracks::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
+{
+	UAnimDatabaseLibrary::DatabaseStripUnusedBoneTracks(InDatabase, InFrameRanges, bShouldTransact);
 }
 
 void UAnimDatabaseFunction_ExportBVH::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)

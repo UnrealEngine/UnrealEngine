@@ -48,6 +48,7 @@
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "AssetTypeCategories.h"
+#include "PipInstallHelpers.h"
 
 #include "Animation/Skeleton.h"
 #include "Animation/AnimSequence.h"
@@ -91,11 +92,22 @@ TConstArrayView<FAssetCategoryPath> UAnimGenEditorControllerAssetDefinition::Get
 
 EAssetCommandResult UAnimGenEditorControllerAssetDefinition::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
-	for (UAnimGenController* Asset : OpenArgs.LoadObjects<UAnimGenController>())
-	{
-		TSharedRef<UE::AnimGen::Editor::FControllerToolkit> NewEditor(new UE::AnimGen::Editor::FControllerToolkit());
-		NewEditor->InitAssetEditor(OpenArgs.GetToolkitMode(), OpenArgs.ToolkitHost, Asset);
-	}
+	FPythonScriptInitHelper::InitPythonAndPipInstall(FSimpleDelegate::CreateLambda([
+		OpenArgs = FAssetOpenArgs(OpenArgs),
+		// Taking a copy of OpenArgs.Assets as it's a TArrayView and this callback outlives the view
+		OpenAssetsData = TArray<FAssetData>(OpenArgs.Assets)]()
+		{
+			FAssetArgs WrappedArgs(OpenAssetsData);
+			for (UAnimGenController* Asset : WrappedArgs.LoadObjects<UAnimGenController>())
+			{
+				TSharedRef<UE::AnimGen::Editor::FControllerToolkit> NewEditor(new UE::AnimGen::Editor::FControllerToolkit());
+				NewEditor->InitAssetEditor(OpenArgs.GetToolkitMode(), OpenArgs.ToolkitHost, Asset);
+			}
+		}),
+		FSimpleDelegate::CreateLambda([]()
+			{
+				UE_LOG(LogAnimGen, Warning, TEXT("AnimGen Controller toolkit may not function properly without Python enabled"));
+			}));
 
 	return EAssetCommandResult::Handled;
 }

@@ -70,6 +70,7 @@ public class AnimGenEditor : ModuleRules
 				"NNERuntimeBasicCpu",
 				"Blutility",
 				"DrawDebugLibrary",
+				"PythonScriptPlugin",
 			}
 			);
 		
