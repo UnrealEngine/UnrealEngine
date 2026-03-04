@@ -25,6 +25,7 @@ public class EditorTRSGizmoSettings : ModuleRules
                 "PropertyEditor",
                 "Slate",
                 "SlateCore",
+                "ToolWidgets",
                 "UnrealEd",
                 "WorkspaceMenuStructure", 
             }

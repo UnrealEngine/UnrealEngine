@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "EditorTRSGizmoPresets.h"
+#include "EditorTRSSettings.h"
 #include "IDetailCustomization.h"
 #include "Misc/Attribute.h"
 
@@ -21,7 +23,23 @@ public:
 private:
 	bool IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> InPropertyHandle, const TFunction<const void*()>& InGetDefaultValueFunc);
 	void OnResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle, const TFunction<const void*()>& InGetDefaultValueFunc);
-	
+
+	/** Generate the preset combobox widget. */
+	TSharedRef<SWidget> GeneratePresetComboBoxContent();
+
+	/** Returns the current display name for the active preset (or "Custom"). */
+	FText GetActivePresetDisplayName() const;
+
+	/** Applies a preset by name after user confirmation. */
+	void RequestApplyPreset(FName InPresetName);
+
+	/** Apply the given preset values to the settings objects. */
+	static void ApplyPreset(const FTransformGizmoPreset& InPreset);
+
+	/** Calls SaveConfig on the common Settings objects. */
+	static void SaveConfigs();
+
 private:
 	TAttribute<bool> IsUsingExperimentalGizmosAttribute;
+	TWeakPtr<IDetailLayoutBuilder> WeakDetailBuilder;
 };

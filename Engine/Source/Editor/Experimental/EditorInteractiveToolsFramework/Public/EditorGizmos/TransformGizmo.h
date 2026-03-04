@@ -191,11 +191,11 @@ struct FGizmosParameters
 
 	/** Whether to allow persistent handle selection. If disabled, implicit indirect modification will also be disabled. Explicit (ctrl+mouse) will still work.  */
 	UPROPERTY(EditAnywhere, Category = "Experimental")
-	bool bPersistHandleSelection = true;
+	bool bPersistHandleSelection = false;
 
 	/** When enabled, drag duplication will work on both translation and rotation (currently Level Editor only). */
 	UPROPERTY(EditAnywhere, Category=GizmoInteraction)
-	bool bDragDuplicateOnRotation = false;
+	bool bDragDuplicateOnRotation = true;
 
 	/** 
 	 * When enabled, translate and scale nudging will be done based on camera view angle (nudge to the right will try to match what's "right" on the screen). 

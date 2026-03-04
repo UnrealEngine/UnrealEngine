@@ -249,7 +249,7 @@ struct FTransformGizmoInteraction
 
 	/** Whether to allow handle selection to persist and reference for indirect operations. */ 
 	UPROPERTY()
-	bool bPersistHandleSelection = true;
+	bool bPersistHandleSelection = false;
 
 	/** Stores additional coordinate systems enabled for this gizmo. By default, all are available. */
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (Bitmask, BitmaskEnum = "/Script/EditorFramework.ECoordSystem"))

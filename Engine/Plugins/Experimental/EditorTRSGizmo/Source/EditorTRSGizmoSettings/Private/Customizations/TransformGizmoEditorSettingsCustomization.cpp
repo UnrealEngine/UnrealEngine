@@ -5,7 +5,9 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "Dialog/SCustomDialog.h"
 #include "EditorTRSCustomizationUtils.h"
+#include "EditorTRSGizmoPresets.h"
 #include "EditorTRSSettings.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailGroup.h"
@@ -21,6 +23,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/SCoordinateSystemMask.h"
 #include "Widgets/Text/STextBlock.h"
@@ -123,6 +126,8 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 {
 	using namespace TransformGizmoEditorSettingsCustomizationLocals;
 
+	WeakDetailBuilder = InDetailBuilder;
+
 	UEditorTRSEditorSettings* EditorTRSEditorSettings = GetMutableDefault<UEditorTRSEditorSettings>();
 	if (!ensure(EditorTRSEditorSettings))
 	{
@@ -176,12 +181,143 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 		InDetailBuilder->HideCategory("Transform Gizmo");
 		InDetailBuilder->HideCategory("Experimental");
 	}
+	
+	IDetailCategoryBuilder& GizmoPresetCategory = InDetailBuilder->EditCategory("Gizmo Preset", LOCTEXT("GizmoPresetCategoryName", "Gizmo Preset"));
+	{
+		GizmoPresetCategory.SetSortOrder(-1);
+
+		// Preset Combobox
+		{
+			const FText PresetDisplayName = LOCTEXT("PresetDisplayName", "Preset");
+			GizmoPresetCategory
+			.AddCustomRow(PresetDisplayName)
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(PresetDisplayName)
+				.ToolTipText(LOCTEXT("PresetTooltip", "Select a predefined configuration preset to quickly apply a set of gizmo style and interaction settings."))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			[
+				GeneratePresetComboBoxContent()
+			];
+		}
+	}
+
+	IDetailCategoryBuilder& GizmoInteractionCategory = InDetailBuilder->EditCategory(
+		"GizmoInteraction",
+		LOCTEXT("GizmoInteractionCategoryName", "Gizmo Interaction"));
+	{
+		GizmoInteractionCategory.SetSortOrder(0);
+
+		const TSharedPtr<IPropertyHandle> GizmoParametersPropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, GizmosParameters));
+
+		TSharedPtr<IPropertyHandle> InteractionPropertyHandle = InDetailBuilder->AddObjectPropertyData({ EditorTRSSettings }, GET_MEMBER_NAME_CHECKED(UEditorTRSSettings, Interaction));
+
+		// Additional Coordinate Systems
+		{
+			const TSharedPtr<IPropertyHandle> EnableExplicitPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bEnableExplicit));
+			const TSharedPtr<IPropertyHandle> AdditionalCoordinateSystemsPropertyHandle = InteractionPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoInteraction, AdditionalCoordinateSystems));
+
+			const FText AdditionalCoordinateSystemsDisplayName = LOCTEXT("AdditionalCoordinateSystemsDisplayName", "Additional Coordinate Systems");
+			GizmoInteractionCategory
+			.AddCustomRow(AdditionalCoordinateSystemsDisplayName)
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(AdditionalCoordinateSystemsDisplayName)
+				.ToolTipText(LOCTEXT("AdditionalCoordinateSystems_Tooltip", "Select which additional coordinate systems are available for the transform gizmo. World and Local are always enabled."))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			[
+				// @todo: remove use of GizmoParameters after EditorTRS -> EditorITF
+				SNew(SCoordinateSystemBitmask)
+				.ValuesToHide({
+					ECoordSystem::COORD_World, 
+					ECoordSystem::COORD_Local
+				})
+				.Value_Lambda([EnableExplicitPropertyHandle]() -> TOptional<int32>
+				{
+					int32 AdditionalCoordinateSystems = INDEX_NONE; // All enabled (all bits on)
+					if (!EnableExplicitPropertyHandle.IsValid())
+					{
+						return TOptional<int32>();
+					}
+
+					bool bIsExplicitEnabled = false;
+					if (EnableExplicitPropertyHandle->GetValue(bIsExplicitEnabled) == FPropertyAccess::Success)
+					{
+						if (bIsExplicitEnabled)
+						{
+							AdditionalCoordinateSystems |= (1 << COORD_Explicit);
+						}
+						else
+						{
+							AdditionalCoordinateSystems &= ~(1 << COORD_Explicit);
+						}
+
+						return AdditionalCoordinateSystems;
+					}
+
+					return TOptional<int32>();
+				})
+				.OnSetValue_Lambda([AdditionalCoordinateSystemsPropertyHandle, EnableExplicitPropertyHandle](int32 InNewValue)
+				{
+					if (AdditionalCoordinateSystemsPropertyHandle.IsValid())
+					{
+						AdditionalCoordinateSystemsPropertyHandle->SetValue(InNewValue);
+						
+						bool bIsExplicitEnabled = (InNewValue & (1 << COORD_Explicit)) != 0;
+						if (EnableExplicitPropertyHandle.IsValid())
+						{
+							EnableExplicitPropertyHandle->SetValue(bIsExplicitEnabled);	
+						}
+					}
+				})
+			];
+		}
+
+		const TSharedPtr<IPropertyHandle> IndirectScaleIsUniformPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bUniformIndirectScale));
+		GizmoInteractionCategory.AddProperty(IndirectScaleIsUniformPropertyHandle);
+
+		const TSharedPtr<IPropertyHandle> PersistHandleSelectionPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bPersistHandleSelection));
+		GizmoInteractionCategory.AddProperty(PersistHandleSelectionPropertyHandle)
+		.OverrideResetToDefault(MakeResetToDefault([]()
+		{
+			static FTransformGizmoInteraction DefaultInteraction;
+			return &DefaultInteraction.bPersistHandleSelection;
+		}));
+
+		const TSharedPtr<IPropertyHandle> SequentialIndirectAxesButtonsPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bSequentialIndirectAxesButtons));
+		GizmoInteractionCategory.AddProperty(SequentialIndirectAxesButtonsPropertyHandle);
+		
+		const TSharedPtr<IPropertyHandle> AdditiveIndirectAxesPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bAdditiveIndirectAxes));
+		GizmoInteractionCategory.AddProperty(AdditiveIndirectAxesPropertyHandle);
+
+		const TSharedPtr<IPropertyHandle> DefaultRotateModePropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, RotateMode));
+		GizmoInteractionCategory.AddProperty(DefaultRotateModePropertyHandle);
+
+		const TSharedPtr<IPropertyHandle> ScaleTypePropertyHandle =
+			InteractionPropertyHandle
+			->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoInteraction, ScaleInteraction))
+			->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmoElementScaleInteraction, ScaleType));
+		GizmoInteractionCategory.AddProperty(ScaleTypePropertyHandle)
+		.EditCondition(IsUsingExperimentalGizmosAttribute, { })
+		.OverrideResetToDefault(MakeResetToDefault([]()
+		{
+			static FTransformGizmoInteraction DefaultInteraction;
+			static EGizmoTransformScaleType DefaultScaleType = DefaultInteraction.ScaleInteraction.GetScaleType();
+			return &DefaultScaleType;
+		}));
+	}
 
 	IDetailCategoryBuilder& GizmoAppearanceCategory = InDetailBuilder->EditCategory(
 		"GizmoAppearance",
 		LOCTEXT("GizmoAppearanceCategoryName", "Gizmo Appearance"));
 	{
-		GizmoAppearanceCategory.SetSortOrder(0);
+		GizmoAppearanceCategory.SetSortOrder(1);
 
 		const TSharedPtr<IPropertyHandle> StylePropertyHandle = InDetailBuilder->AddObjectPropertyData({ EditorTRSSettings }, GET_MEMBER_NAME_CHECKED(UEditorTRSSettings, Style));
 
@@ -384,115 +520,7 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 			.ToolTip(MakeToolTipTextWithDefaultValue(OcclusionBrightnessPropertyHandle, FText::AsNumber(DefaultEditorStyleSettings->OccludedBrightness)));
 		}
 	}
-
-	IDetailCategoryBuilder& GizmoInteractionCategory = InDetailBuilder->EditCategory(
-		"GizmoInteraction",
-		LOCTEXT("GizmoInteractionCategoryName", "Gizmo Interaction"));
-	{
-		GizmoInteractionCategory.SetSortOrder(1);
-
-		const TSharedPtr<IPropertyHandle> GizmoParametersPropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, GizmosParameters));
-
-		TSharedPtr<IPropertyHandle> InteractionPropertyHandle = InDetailBuilder->AddObjectPropertyData({ EditorTRSSettings }, GET_MEMBER_NAME_CHECKED(UEditorTRSSettings, Interaction));
-
-		// Additional Coordinate Systems
-		{
-			const TSharedPtr<IPropertyHandle> EnableExplicitPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bEnableExplicit));
-			const TSharedPtr<IPropertyHandle> AdditionalCoordinateSystemsPropertyHandle = InteractionPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoInteraction, AdditionalCoordinateSystems));
-
-			const FText AdditionalCoordinateSystemsDisplayName = LOCTEXT("AdditionalCoordinateSystemsDisplayName", "Additional Coordinate Systems");
-			GizmoInteractionCategory
-			.AddCustomRow(AdditionalCoordinateSystemsDisplayName)
-			.NameContent()
-			[
-				SNew(STextBlock)
-				.Text(AdditionalCoordinateSystemsDisplayName)
-				.ToolTipText(LOCTEXT("AdditionalCoordinateSystems_Tooltip", "Select which additional coordinate systems are available for the transform gizmo. World and Local are always enabled."))
-				.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.ValueContent()
-			[
-				// @todo: remove use of GizmoParameters after EditorTRS -> EditorITF
-				SNew(SCoordinateSystemBitmask)
-				.ValuesToHide({
-					ECoordSystem::COORD_World, 
-					ECoordSystem::COORD_Local
-				})
-				.Value_Lambda([EnableExplicitPropertyHandle]() -> TOptional<int32>
-				{
-					int32 AdditionalCoordinateSystems = INDEX_NONE; // All enabled (all bits on)
-					if (!EnableExplicitPropertyHandle.IsValid())
-					{
-						return TOptional<int32>();
-					}
-
-					bool bIsExplicitEnabled = false;
-					if (EnableExplicitPropertyHandle->GetValue(bIsExplicitEnabled) == FPropertyAccess::Success)
-					{
-						if (bIsExplicitEnabled)
-						{
-							AdditionalCoordinateSystems |= (1 << COORD_Explicit);
-						}
-						else
-						{
-							AdditionalCoordinateSystems &= ~(1 << COORD_Explicit);
-						}
-
-						return AdditionalCoordinateSystems;
-					}
-
-					return TOptional<int32>();
-				})
-				.OnSetValue_Lambda([AdditionalCoordinateSystemsPropertyHandle, EnableExplicitPropertyHandle](int32 InNewValue)
-				{
-					if (AdditionalCoordinateSystemsPropertyHandle.IsValid())
-					{
-						AdditionalCoordinateSystemsPropertyHandle->SetValue(InNewValue);
-						
-						bool bIsExplicitEnabled = (InNewValue & (1 << COORD_Explicit)) != 0;
-						if (EnableExplicitPropertyHandle.IsValid())
-						{
-							EnableExplicitPropertyHandle->SetValue(bIsExplicitEnabled);	
-						}
-					}
-				})
-			];
-		}
-
-		const TSharedPtr<IPropertyHandle> IndirectScaleIsUniformPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bUniformIndirectScale));
-		GizmoInteractionCategory.AddProperty(IndirectScaleIsUniformPropertyHandle);
-
-		const TSharedPtr<IPropertyHandle> PersistHandleSelectionPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bPersistHandleSelection));
-		GizmoInteractionCategory.AddProperty(PersistHandleSelectionPropertyHandle)
-		.OverrideResetToDefault(MakeResetToDefault([]()
-		{
-			static FTransformGizmoInteraction DefaultInteraction;
-			return &DefaultInteraction.bPersistHandleSelection;
-		}));
-
-		const TSharedPtr<IPropertyHandle> SequentialIndirectAxesButtonsPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bSequentialIndirectAxesButtons));
-		GizmoInteractionCategory.AddProperty(SequentialIndirectAxesButtonsPropertyHandle);
-		
-		const TSharedPtr<IPropertyHandle> AdditiveIndirectAxesPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bAdditiveIndirectAxes));
-		GizmoInteractionCategory.AddProperty(AdditiveIndirectAxesPropertyHandle);
-
-		const TSharedPtr<IPropertyHandle> DefaultRotateModePropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, RotateMode));
-		GizmoInteractionCategory.AddProperty(DefaultRotateModePropertyHandle);
-
-		const TSharedPtr<IPropertyHandle> ScaleTypePropertyHandle =
-			InteractionPropertyHandle
-			->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoInteraction, ScaleInteraction))
-			->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmoElementScaleInteraction, ScaleType));
-		GizmoInteractionCategory.AddProperty(ScaleTypePropertyHandle)
-		.EditCondition(IsUsingExperimentalGizmosAttribute, { })
-		.OverrideResetToDefault(MakeResetToDefault([]()
-		{
-			static FTransformGizmoInteraction DefaultInteraction;
-			static EGizmoTransformScaleType DefaultScaleType = DefaultInteraction.ScaleInteraction.GetScaleType();
-			return &DefaultScaleType;
-		}));
-	}
-
+	
 	IDetailCategoryBuilder& LegacyGizmoCategory = InDetailBuilder->EditCategory(
 		"LegacyGizmo",
 		LOCTEXT("LegacyGizmoCategoryName", "Legacy Gizmo"));
@@ -561,6 +589,122 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(IDetailLayoutB
 	// Not used, but must be implemented
 }
 
+FText FTransformGizmoEditorSettingsCustomization::GetActivePresetDisplayName() const
+{
+	const FText CustomText = LOCTEXT("PresetCustom", "Custom");
+
+	UE::Editor::InteractiveToolsFramework::FTransformGizmoPresetAccessor PresetAccessor;
+	for (const FTransformGizmoPreset& Preset : FTransformGizmoPreset::GetBuiltInPresets())
+	{
+		if (PresetAccessor.CurrentSettingsMatchPreset(Preset))
+		{
+			return Preset.DisplayName;
+		}
+	}
+
+	return CustomText;
+}
+
+void FTransformGizmoEditorSettingsCustomization::ApplyPreset(const FTransformGizmoPreset& InPreset)
+{
+	UEditorTRSSettings* EditorTRSSettings = GetMutableDefault<UEditorTRSSettings>();
+	if (!EditorTRSSettings)
+	{
+		return;
+	}
+
+	UE::Editor::InteractiveToolsFramework::FTransformGizmoPresetAccessor PresetAccessor;
+	PresetAccessor.ApplyPreset(InPreset);
+
+	// Save configs
+	SaveConfigs();
+}
+
+void FTransformGizmoEditorSettingsCustomization::SaveConfigs()
+{
+	GetMutableDefault<UTransformGizmoEditorSettings>()->SaveConfig();
+	GetMutableDefault<UEditorTRSSettings>()->SaveConfig();
+	GetMutableDefault<UEditorTRSEditorSettings>()->SaveConfig();
+}
+
+void FTransformGizmoEditorSettingsCustomization::RequestApplyPreset(FName InPresetName)
+{
+	const FTransformGizmoPreset* Preset = FTransformGizmoPreset::FindPresetByName(InPresetName);
+	if (!Preset)
+	{
+		return;
+	}
+
+	const FText Title = FText::Format(
+		LOCTEXT("ApplyPresetDialogTitle", "Apply \"{0}\" Preset"),
+		Preset->DisplayName);
+	const FText Description = Preset->BuildDescription();
+
+	TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+		.Title(Title)
+		.Content()
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(16.0f)
+			[
+				SNew(STextBlock)
+				.Text(Description)
+				.AutoWrapText(true)
+			]
+		]
+		.Buttons({
+			SCustomDialog::FButton(LOCTEXT("ApplyPresetOK", "Apply"), FSimpleDelegate(), SCustomDialog::EButtonRole::Confirm),
+			SCustomDialog::FButton(LOCTEXT("ApplyPresetCancel", "Cancel"), FSimpleDelegate(), SCustomDialog::EButtonRole::Cancel)
+		});
+
+	const int32 ButtonPressed = Dialog->ShowModal();
+	if (ButtonPressed == 0) // Apply
+	{
+		ApplyPreset(*Preset);
+	}
+}
+
+TSharedRef<SWidget> FTransformGizmoEditorSettingsCustomization::GeneratePresetComboBoxContent()
+{
+	return SNew(SComboButton)
+		.OnGetMenuContent_Lambda([WeakThis = AsWeak()]() -> TSharedRef<SWidget>
+		{
+			constexpr bool bCloseWindowAfterMenuSelection = true;
+			FMenuBuilder MenuBuilder(bCloseWindowAfterMenuSelection, nullptr);
+
+			if (const TSharedPtr<FTransformGizmoEditorSettingsCustomization> StrongThis = StaticCastSharedPtr<FTransformGizmoEditorSettingsCustomization>(WeakThis.Pin()))
+			{
+				for (const FTransformGizmoPreset& Preset : FTransformGizmoPreset::GetBuiltInPresets())
+				{
+					FName PresetName = Preset.Name;
+					MenuBuilder.AddMenuEntry(
+						Preset.DisplayName,
+						FText::GetEmpty(),
+						FSlateIcon(),
+						FUIAction(FExecuteAction::CreateSP(StrongThis.ToSharedRef(), &FTransformGizmoEditorSettingsCustomization::RequestApplyPreset, PresetName)));
+				}
+			}
+
+			return MenuBuilder.MakeWidget();
+		})
+		.ButtonContent()
+		[
+			SNew(STextBlock)
+			.Text_Lambda([WeakThis = AsWeak()]() -> FText
+			{
+				if (const TSharedPtr<FTransformGizmoEditorSettingsCustomization> StrongThis = StaticCastSharedPtr<FTransformGizmoEditorSettingsCustomization>(WeakThis.Pin()))
+				{
+					return StrongThis->GetActivePresetDisplayName();
+				}
+
+				return FText::GetEmpty();
+			})
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		];
+}
+
 bool FTransformGizmoEditorSettingsCustomization::IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> InPropertyHandle, const TFunction<const void*()>& InGetDefaultValueFunc)
 {
 	using namespace  UE::Editor::GizmoSettings::Private;
@@ -626,9 +770,7 @@ void FTransformGizmoEditorSettingsCustomization::OnResetToDefault(TSharedPtr<IPr
 	Property->CopyCompleteValue(ValuePtr, DefaultValuePtr);
 	InPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 
-	GetMutableDefault<UTransformGizmoEditorSettings>()->SaveConfig();
-	GetMutableDefault<UEditorTRSSettings>()->SaveConfig();
-	GetMutableDefault<UEditorTRSEditorSettings>()->SaveConfig();
+	SaveConfigs();
 }
 
 #undef LOCTEXT_NAMESPACE
