@@ -6,6 +6,7 @@
 #include "AssetDefinitionDefault.h"
 #include "IDetailCustomization.h"
 #include "Widgets/Views/SListView.h"
+#include "Factories/Factory.h"
 
 #include "AnimDatabaseEditorToolkit.generated.h"
 
@@ -29,6 +30,26 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override final;
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override final;
 	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override final;
+};
+
+/** Asset factory for the Animation Database class */
+UCLASS(MinimalAPI, hidecategories = Object)
+class UAnimDatabaseEditorFactory : public UFactory
+{
+	GENERATED_BODY()
+
+public:
+	UAnimDatabaseEditorFactory();
+
+	// UFactory overrides.
+	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	virtual FText GetDisplayName() const override;
+	virtual uint32 GetMenuCategories() const override;
+	virtual FText GetToolTip() const override;
+	virtual FString GetDefaultNewAssetName() const override;
+	virtual bool ConfigureProperties() override;
+	virtual bool ShouldShowInNewMenu() const override;
+	// ~END UFactory overrides.
 };
 
 namespace UE::AnimDatabase::Editor

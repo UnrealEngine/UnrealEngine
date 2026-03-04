@@ -50,6 +50,7 @@
 #include "AdvancedPreviewSceneModule.h"
 #include "Editor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "AssetTypeCategories.h"
 
 #include "Animation/Skeleton.h"
 #include "Animation/AnimSequence.h"
@@ -71,7 +72,7 @@
 
 FText UAnimGenEditorAutoEncoderAssetDefinition::GetAssetDisplayName() const
 {
-	return LOCTEXT("AnimGenEditorAutoEncoderAssetDefinitionName", "Animation Auto-Encoder");
+	return LOCTEXT("AnimGenEditorAutoEncoderAssetDefinitionName", "Auto-Encoder");
 }
 
 FLinearColor UAnimGenEditorAutoEncoderAssetDefinition::GetAssetColor() const
@@ -99,6 +100,55 @@ EAssetCommandResult UAnimGenEditorAutoEncoderAssetDefinition::OpenAssets(const F
 	}
 
 	return EAssetCommandResult::Handled;
+}
+
+
+UAnimGenAutoEncoderEditorFactory::UAnimGenAutoEncoderEditorFactory()
+{
+	bCreateNew = true;
+	bEditAfterNew = true;
+	SupportedClass = UAnimGenAutoEncoder::StaticClass();
+}
+
+UObject* UAnimGenAutoEncoderEditorFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
+{
+	return NewObject<UAnimGenAutoEncoder>(InParent, Name, Flags | RF_Transactional);
+}
+
+bool UAnimGenAutoEncoderEditorFactory::ShouldShowInNewMenu() const
+{
+	return true;
+}
+
+bool UAnimGenAutoEncoderEditorFactory::ConfigureProperties()
+{
+	return true;
+}
+
+FText UAnimGenAutoEncoderEditorFactory::GetDisplayName() const
+{
+	return LOCTEXT("AnimGenAutoEncoderEditorAsset_DisplayName", "Auto-Encoder");
+}
+
+uint32 UAnimGenAutoEncoderEditorFactory::GetMenuCategories() const
+{
+	return EAssetTypeCategories::Animation;
+}
+
+FText UAnimGenAutoEncoderEditorFactory::GetToolTip() const
+{
+	return LOCTEXT("AnimGenAutoEncoderEditorAsset_Tooltip", "Asset for training a model which creates a compressed encoding of animation data suitable for machine learning tasks.");
+}
+
+FString UAnimGenAutoEncoderEditorFactory::GetDefaultNewAssetName() const
+{
+	return FString(TEXT("AGAE_NewAnimGenAutoEncoder"));
+}
+
+const TArray<FText>& UAnimGenAutoEncoderEditorFactory::GetMenuCategorySubMenus() const
+{
+	static TArray<FText> SubMenus{ LOCTEXT("SubMenuAnimGen", "AnimGen") };
+	return SubMenus;
 }
 
 namespace UE::AnimGen::Editor

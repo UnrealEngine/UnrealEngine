@@ -71,6 +71,48 @@ EAssetCommandResult UAnimDatabaseEditorAssetDefinition::OpenAssets(const FAssetO
 	return EAssetCommandResult::Handled;
 }
 
+UAnimDatabaseEditorFactory::UAnimDatabaseEditorFactory()
+{
+	bCreateNew = true;
+	bEditAfterNew = true;
+	SupportedClass = UAnimDatabase::StaticClass();
+}
+
+UObject* UAnimDatabaseEditorFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
+{
+	return NewObject<UAnimDatabase>(InParent, Name, Flags | RF_Transactional);
+}
+
+bool UAnimDatabaseEditorFactory::ShouldShowInNewMenu() const
+{
+	return true;
+}
+
+bool UAnimDatabaseEditorFactory::ConfigureProperties()
+{
+	return true;
+}
+
+FText UAnimDatabaseEditorFactory::GetDisplayName() const
+{
+	return LOCTEXT("AnimDatabaseEditorAsset_DisplayName", "Animation Database");
+}
+
+uint32 UAnimDatabaseEditorFactory::GetMenuCategories() const
+{
+	return EAssetTypeCategories::Animation;
+}
+
+FText UAnimDatabaseEditorFactory::GetToolTip() const
+{
+	return LOCTEXT("AnimDatabaseEditorAsset_Tooltip", "Asset for organization and processing large databases of animation.");
+}
+
+FString UAnimDatabaseEditorFactory::GetDefaultNewAssetName() const
+{
+	return FString(TEXT("ADB_NewAnimDatabase"));
+}
+
 namespace UE::AnimDatabase::Editor
 {
 	TSharedRef<IDetailCustomization> FQueryDetails::MakeInstance()

@@ -47,6 +47,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "AssetTypeCategories.h"
 
 #include "Animation/Skeleton.h"
 #include "Animation/AnimSequence.h"
@@ -69,7 +70,7 @@
 
 FText UAnimGenEditorControllerAssetDefinition::GetAssetDisplayName() const
 {
-	return LOCTEXT("AnimGenEditorControllerAssetDefinitionName", "Animation Controller");
+	return LOCTEXT("AnimGenEditorControllerAssetDefinitionName", "Controller");
 }
 
 FLinearColor UAnimGenEditorControllerAssetDefinition::GetAssetColor() const
@@ -97,6 +98,54 @@ EAssetCommandResult UAnimGenEditorControllerAssetDefinition::OpenAssets(const FA
 	}
 
 	return EAssetCommandResult::Handled;
+}
+
+UAnimGenControllerEditorFactory::UAnimGenControllerEditorFactory()
+{
+	bCreateNew = true;
+	bEditAfterNew = true;
+	SupportedClass = UAnimGenController::StaticClass();
+}
+
+UObject* UAnimGenControllerEditorFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
+{
+	return NewObject<UAnimGenController>(InParent, Name, Flags | RF_Transactional);
+}
+
+bool UAnimGenControllerEditorFactory::ShouldShowInNewMenu() const
+{
+	return true;
+}
+
+bool UAnimGenControllerEditorFactory::ConfigureProperties()
+{
+	return true;
+}
+
+FText UAnimGenControllerEditorFactory::GetDisplayName() const
+{
+	return LOCTEXT("AnimGenControllerEditorAsset_DisplayName", "Controller");
+}
+
+uint32 UAnimGenControllerEditorFactory::GetMenuCategories() const
+{
+	return EAssetTypeCategories::Animation;
+}
+
+FText UAnimGenControllerEditorFactory::GetToolTip() const
+{
+	return LOCTEXT("AnimGenAControllerEditorAsset_Tooltip", "Asset for training a model which can create animation following a provided behavior.");
+}
+
+FString UAnimGenControllerEditorFactory::GetDefaultNewAssetName() const
+{
+	return FString(TEXT("AGC_NewAnimGenController"));
+}
+
+const TArray<FText>& UAnimGenControllerEditorFactory::GetMenuCategorySubMenus() const
+{
+	static TArray<FText> SubMenus{ LOCTEXT("SubMenuAnimGen", "AnimGen") };
+	return SubMenus;
 }
 
 namespace UE::AnimGen::Editor
