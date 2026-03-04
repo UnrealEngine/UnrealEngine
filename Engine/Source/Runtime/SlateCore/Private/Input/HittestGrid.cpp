@@ -1217,7 +1217,7 @@ constexpr FLinearColor GetUserColorFromIndex(int32 Index)
 	case 3:
 		return FLinearColor::Yellow;
 	default:
-		return FLinearColor::White;
+		return FLinearColor::Transparent;
 	}
 };
 
@@ -1252,7 +1252,7 @@ void FHittestGrid::DisplayGrid(int32 InLayer, const FGeometry& AllottedGeometry,
 					CachedWidget->GetPaintSpaceGeometry().ToPaintGeometry(),
 					Brush,
 					ESlateDrawEffect::None,
-					GetUserColorFromIndex(CurWidgetData.UserIndex)
+					GetUserColorFromIndex(CurWidgetData.UserIndex).CopyWithNewOpacity(.005f)
 				);
 			}
 		}
