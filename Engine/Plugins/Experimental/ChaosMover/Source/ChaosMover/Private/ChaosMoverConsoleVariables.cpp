@@ -41,7 +41,11 @@ namespace UE::ChaosMover
 
 		int32 InstantMovementEffectIDHistorySize = 30;
 		FAutoConsoleVariableRef CVarChaosMoverInstantMovementEffectIDHistorySize(TEXT("ChaosMover.Networking.InstantMovementEffectIDHistorySize"),
-			InstantMovementEffectIDHistorySize, TEXT("Number of past frames for which we keep the last seen instant movement effect IDs, to avoid duplicate processing of events when input is repeated\n"));
+			InstantMovementEffectIDHistorySize, TEXT("Number of past frames for which we keep the last seen instant movement effect IDs, to avoid duplicate processing when input is repeated\n"));
+
+		int32 LayeredMoveIDHistorySize = 30;
+		FAutoConsoleVariableRef CVarChaosMoverLayeredMoveIDHistorySize(TEXT("ChaosMover.Networking.LayeredMoveIDHistorySize"),
+			LayeredMoveIDHistorySize, TEXT("Number of past frames for which we keep the last seen layered move IDs, to avoid duplicate processing when input is repeated\n"));
 
 		int32 FrameDifferenceLeniencyForEventTimeComparison = 1;
 		FAutoConsoleVariableRef CVarChaosMoverFrameDifferenceLeniencyForEventTimeComparison(TEXT("ChaosMover.Networking.FrameDifferenceLeniencyForEventTimeComparison"),

@@ -10,6 +10,7 @@
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/WaterMovementUtils.h"
 #include "MoverSimulationTypes.h"
+#include "LayeredMove.h"
 #include "StructUtils/InstancedStruct.h"
 
 #include "ChaosMoverSimulationTypes.generated.h"
@@ -395,14 +396,11 @@ struct FStanceModifiedEventData : public FMoverSimulationEventData
 	EStanceMode NewStance = EStanceMode::Invalid;
 };
 
-// Version of a FScheduledInstantMovementEffect with Issuance Server Frame
+// Version of a FScheduledInstantMovementEffect bShouldRollBack flag
 USTRUCT()
 struct FChaosScheduledInstantMovementEffect
 {
 	GENERATED_BODY()
-
-	UPROPERTY(VisibleAnywhere, Category = "Mover")
-	int32 IssuanceServerFrame = INDEX_NONE;
 
 	// Whether this effect should rollback or not
 	// We do not net serialize this value since any effect received from the network should always be rolled back
@@ -441,13 +439,11 @@ struct FChaosNetInstantMovementEffect
 
 	FScheduledInstantMovementEffect AsScheduledInstantMovementEffect() const
 	{
-		return FScheduledInstantMovementEffect(ExecutionServerFrame, /* ExecutionDateSeconds = */ 0.0, /* bIsAsyncMode = */ true, TSharedPtr<FInstantMovementEffect>(Effect.Get().Clone()));
+		return FScheduledInstantMovementEffect(
+			FMoverSchedulingInfo(FMoverTime(IssuanceServerFrame, /* TimeMs = */ 0.0), FMoverTime(ExecutionServerFrame, /* TimeMs = */ 0.0), /* bIsFixedDt = */ true),
+			TSharedPtr<FInstantMovementEffect>(ensure(Effect.IsValid()) ? Effect.Get().Clone() : nullptr));
 	}
 
-	// Eventually we want this to be a UPROPERTY so it can be displayed automatically in CVD
-	// However this causes a crash when CVD tries to load this property in SerializeTaggedProperty because
-	// it relies on the serialization of the struct class as a UObject, which is not supported by the type of archives used
-	// to send and receive Mover debug data to CVD
 	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
 	TInstancedStruct<FInstantMovementEffect> Effect;
 };
@@ -460,7 +456,7 @@ struct FChaosNetInstantMovementEffectsQueue : public FMoverDataStructBase
 	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
 	TArray<FChaosNetInstantMovementEffect> Effects;
 
-	void Add(const FScheduledInstantMovementEffect& Effect, int32 IssuanceServerFrame, uint8 UniqueID);
+	void Add(const FScheduledInstantMovementEffect& Effect, bool bShouldRollBack, uint8 UniqueID);
 
 	// This function is used for debugging (sending to CVD)
 	FChaosNetInstantMovementEffectsQueue& operator=(const TArray<FChaosScheduledInstantMovementEffect>& ScheduledInstantEffects);
@@ -474,6 +470,79 @@ struct FChaosNetInstantMovementEffectsQueue : public FMoverDataStructBase
 	virtual void Merge(const FMoverDataStructBase& From) override;
 	virtual void Decay(float DecayAmount) override;
 };
+
+// Version of a FScheduledLayeredMove with bShouldRollBack flag
+USTRUCT()
+struct FChaosScheduledLayeredMove
+{
+	GENERATED_BODY()
+
+	// Whether this move should rollback or not
+	// We do not net serialize this value since any move received from the network should always be rolled back
+	// Only moves issued locally by the game thread should NOT roll back since resimulation does not run 
+	// game thread logic again and will fail to generate them again
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	bool bShouldRollBack = true;
+
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	FScheduledLayeredMove ScheduledLayeredMove;
+};
+
+USTRUCT()
+struct FChaosNetLayeredMove
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	int32 IssuanceServerFrame = INDEX_NONE;
+
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	int32 ExecutionServerFrame = INDEX_NONE;
+
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	uint8 UniqueID = 0xFF;
+
+	// Whether this move should roll back or not
+	// We do not net serialize this value since any move received from the network should always be rolled back
+	// Only moves that were issued locally by the game thread should NOT roll back since resimulation does not run 
+	// game thread logic again and will fail to generate them again
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	bool bShouldRollBack = true;
+
+	FScheduledLayeredMove AsScheduledLayeredMove() const
+	{
+		return FScheduledLayeredMove(
+			FMoverSchedulingInfo(FMoverTime(IssuanceServerFrame, /* TimeMs = */ 0.0), FMoverTime(ExecutionServerFrame, /* TimeMs = */ 0.0), /* bIsFixedDt = */ true),
+			TSharedPtr<FLayeredMoveBase>(ensure(Move.IsValid()) ? Move.Get().Clone() : nullptr));
+	}
+
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	TInstancedStruct<FLayeredMoveBase> Move;
+};
+
+USTRUCT()
+struct FChaosNetLayeredMovesQueue : public FMoverDataStructBase
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	TArray<FChaosNetLayeredMove> Moves;
+
+	void Add(const FScheduledLayeredMove& InScheduledLayeredMove, bool bShouldRollBack, uint8 UniqueID);
+
+	// This function is used for debugging (sending to CVD)
+	FChaosNetLayeredMovesQueue& operator=(const TArray<FChaosScheduledLayeredMove>& LayeredMovesQueue);
+
+	virtual FMoverDataStructBase* Clone() const override;
+	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+	virtual UScriptStruct* GetScriptStruct() const override;
+	virtual void ToString(FAnsiStringBuilderBase& Out) const override;
+	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	virtual void Merge(const FMoverDataStructBase& From) override;
+	virtual void Decay(float DecayAmount) override;
+};
+
 
 // This instant movement effect is ChaosMover only and executes AsyncFunction on the issuing end point only
 // Being local only, this instant movement effect does not serialize anything, doesn't override NetSerialize

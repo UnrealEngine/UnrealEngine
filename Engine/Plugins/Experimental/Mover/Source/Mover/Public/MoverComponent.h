@@ -280,6 +280,37 @@ public:
 
 	// Queue a layered move to start during the next simulation frame
 	MOVER_API void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
+
+	/**
+  	 * Advance Usage. This will only become relevant to Mover in general when Layered Moves are automatically networked (pending, only Chaos Mover networks them by default)
+	 * Queue a scheduled move to take place after delay (tunable in the NetworkPhysicsSettingsComponent)
+	 * ensuring it gets executed on the same frame on all networked end points. @see UNetworkPhysicsSettingsComponent, @see FNetworkPhysicsSettings
+	 * Examples:
+	 * 1. For an Autonomous Proxy Actor: An autonomous proxy might want to schedule a move that can be dodged by other players, for instance and air stomp, so that it starts executing on the same frame for sim proxies
+	 *    giving them a fair chance to dodge it. The server might also need to schedule 
+	 * 2. For an actor moved on the Server authoritatively. Since the server runs behind clients, if it wants to avoid corrections it needs to schedule execution of moves in the future so they get
+	 *    executed on the same frame on all end points. For instance, a platform changing direction as a result of some unpredictable event (such as colliding with a player character) 
+	 *    should be scheduled if we want to guarantee correction-free physical interactions with that platform
+	 * 
+	 * Pros: Everybody executes on the same frame (or at roughly the same time in variable dt), less correction, no surprises.
+     * Cons: Delay in execution, needs to be masked with anticipation anim. Significant lag (several frames).
+	 * 
+	 * Default to using QueueLayeredMove instead, except for advanced use cases where it is important the move get executed on the same frame on all end points.
+	 * 
+	 * @param Move			The layered move to queue, which must be a FLayeredMoveBase sub - type.
+	 */
+	MOVER_API void ScheduleLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
+
+	// Get the queued layered moves. This is mostly for internal use, general users should abstain from calling it.
+	MOVER_API const TArray<FScheduledLayeredMove>& GetQueuedLayeredMoves() const;
+	// Clears the queued layered moves. This is mostly for internal use, general users should abstain from calling it.
+	MOVER_API void ClearQueuedLayeredMoves();
+
+protected:
+	// Queue a scheduled layered move. Thread safe, can be used outside the game thread.
+	void QueueScheduledLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove);
+
+public:
 	
 	/**
  	 * Queue a Movement Modifier to start during the next simulation frame. This will clone whatever move you pass in, so you'll need to fully set it up before queuing.
@@ -292,7 +323,7 @@ public:
 
 	// Queue a Movement Modifier to start during the next simulation frame.
 	MOVER_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
-	
+
 	/**
 	 * Cancel any active or queued Modifiers with the handle passed in.
 	 */
@@ -335,8 +366,10 @@ public:
 	 */ 
 	MOVER_API void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect);
 	/** 
+	 * Advance Usage. This will only become relevant to Mover in general when Instant Movement Effects are automatically networked (pending, only Chaos Mover networks them by default)
 	 * Queue a scheduled Instant Movement Effect to take place after delay (tunable in the NetworkPhysicsSettingsComponent)
-	 * ensuring it gets executed on the same frame on all networked end points. @see UNetworkPhysicsSettingsComponent, @see FNetworkPhysicsSettings, @see EventSchedulingMinDelaySeconds
+	 * ensuring it gets executed on the same frame on all networked end points. @see UNetworkPhysicsSettingsComponent, @see FNetworkPhysicsSettings
+	 * Default to using QueueInstantMovementEffect instead, except for advanced use cases where it is important the effect get executed on the same frame on all end points.
 	 * @param InstantMovementEffect			The effect to queue, which must be a FInstantMovementEffect sub - type.
 	 */
 	MOVER_API void ScheduleInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect);
@@ -350,7 +383,7 @@ public:
 
 protected:
 	// Queue a scheduled instant movement effect. Thread safe, can be used outside the game thread.
-	void QueueInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect);
+	void QueueScheduledInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect);
 
 public:	
 	// Queue a movement mode change to occur during the next simulation frame. If bShouldReenter is true, then a mode change will occur even if already in that mode.
@@ -829,8 +862,11 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Mover|Constraints")
 	FPlanarConstraint PlanarConstraint;
 
-	/** Effects queued to be applied to the simulation at a given frame. If the frame happens to be in the past, the effect will be applied at the earliest occasion */
+	/** Effects queued to be applied to the simulation at a given frame/time. If the frame happens to be in the past, the effect will be applied at the earliest occasion */
 	TArray<FScheduledInstantMovementEffect> QueuedInstantMovementEffects;
+
+	/** Layered moves queued to be applied to the simulation at a given frame/time. If the frame happens to be in the past, the move will be applied at the earliest occasion */
+	TArray<FScheduledLayeredMove> QueuedLayeredMoves;
 
 public:
 
@@ -912,10 +948,6 @@ protected:
 	/** If enabled, this actor will be moved to follow a base actor that it's standing on. Typically disabled for physics-based movement, which handles based movement internally. */
 	UPROPERTY(EditDefaultsOnly, Category = "Mover")
 	bool bSupportsKinematicBasedMovement = true;
-
-	// Delay added to scheduled instant movement effects
-	// This value is cached from the settings found in the network settings component
-	float EventSchedulingMinDelaySeconds = 0.3f;
 
 	FMoverAuxStateContext CachedLastAuxState;
 

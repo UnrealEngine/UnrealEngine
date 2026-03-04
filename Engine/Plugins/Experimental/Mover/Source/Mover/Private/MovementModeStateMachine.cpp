@@ -200,6 +200,12 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 	QueueInstantMovementEffects(ScheduledInstantMovementEffects);
 	MoverComp->ClearQueuedInstantMovementEffects();
 
+	// Copy queued layered moves from the mover component to the state machine
+	// After this, the state machine works on its own queue, into which it can enqueue layered moves while stepping
+	const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves = MoverComp->GetQueuedLayeredMoves();
+	QueueLayeredMoves(ScheduledLayeredMoves);
+	MoverComp->ClearQueuedLayeredMoves();
+
 	if (!QueuedModeTransition->IsSet())
 	{
 		QueueNextMode(WorkingSubstepStartData.SyncState.MovementMode);
@@ -234,7 +240,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 		FlushTagCancellationsToSyncState(WorkingSubstepStartData.SyncState);
 
 		// Transfer any queued moves into the starting state. They'll be started during the move generation.
-		FlushQueuedMovesToGroup(WorkingSubstepStartData.SyncState.LayeredMoves);
+		FlushQueuedMovesToGroup(TimeStep, WorkingSubstepStartData.SyncState.LayeredMoves);
 		OutputState.SyncState.LayeredMoves = WorkingSubstepStartData.SyncState.LayeredMoves;
 		
 		ActivateQueuedMoves(WorkingSubstepStartData.SyncState.LayeredMoveInstances);
@@ -509,20 +515,14 @@ void UMovementModeStateMachine::OnSimulationRollback(const FMoverSyncState* Sync
 		SetModeImmediatelyInternal(SyncState->MovementMode, /*bShouldReenter*/ false, /*bIsFromRollback*/ true);
 	}
 
-	{
-		UE::TRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);
-		QueuedLayeredMoves.Empty();
-	}
+	RollBackQueuedLayeredMoves(NewBaseTimeStep);
 
 	{
 		UE::TRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);
 		QueuedLayeredMoveInstances.Empty();
 	}
 	
-	{
-		UE::TRWScopeLock QueueLock(InstantEffectsQueueLock, SLT_Write);
-		QueuedInstantEffects.Empty();
-	}
+	RollBackQueuedInstantMovementEffects(NewBaseTimeStep);
 
 	{
 		UE::TRWScopeLock QueueLock(ModifiersQueueLock, SLT_Write);
@@ -530,6 +530,43 @@ void UMovementModeStateMachine::OnSimulationRollback(const FMoverSyncState* Sync
 	}
 }
 
+void UMovementModeStateMachine::RollBackQueuedInstantMovementEffects(const FMoverTimeStep& NewBaseTimeStep)
+{
+	UE::TRWScopeLock QueueLock(InstantEffectsQueueLock, SLT_Write);
+
+	for (int EffectIndex = 0; EffectIndex < QueuedInstantEffects.Num();)
+	{
+		const FScheduledInstantMovementEffect& QueuedEffect = QueuedInstantEffects[EffectIndex];
+		// We roll back all effects which were issued on or after NewBaseTimeStep
+		if (QueuedEffect.SchedulingInfo.ShouldRollBackAtTimeStep(NewBaseTimeStep))
+		{
+			QueuedInstantEffects.RemoveAt(EffectIndex);
+		}
+		else
+		{
+			EffectIndex++;
+		}
+	}
+}
+
+void UMovementModeStateMachine::RollBackQueuedLayeredMoves(const FMoverTimeStep& NewBaseTimeStep)
+{
+	UE::TRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);
+	
+	for (int MoveIndex = 0; MoveIndex < QueuedLayeredMoves.Num();)
+	{
+		const FScheduledLayeredMove& QueuedMove = QueuedLayeredMoves[MoveIndex];
+		// We roll back all moves which were issued on or after NewBaseTimeStep
+		if (QueuedMove.SchedulingInfo.ShouldRollBackAtTimeStep(NewBaseTimeStep))
+		{
+			QueuedLayeredMoves.RemoveAt(MoveIndex);
+		}
+		else
+		{
+			MoveIndex++;
+		}
+	}
+}
 
 const UBaseMovementMode* UMovementModeStateMachine::GetCurrentMode() const
 {
@@ -561,24 +598,6 @@ const UBaseMovementMode* UMovementModeStateMachine::FindMovementMode(FName ModeN
 	return nullptr;
 }
 
-void UMovementModeStateMachine::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move)
-{
-	UE::TRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);
-	QueuedLayeredMoves.Add(Move);
-}
-
-void UMovementModeStateMachine::QueueInstantMovementEffect_Internal(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect)
-{
-	ensure(!IsInGameThread());
-	QueueInstantMovementEffect(ScheduledInstantMovementEffect);
-}
-
-void UMovementModeStateMachine::QueueActiveLayeredMove(const TSharedPtr<FLayeredMoveInstance>& LayeredMove)
-{
-	UE::TRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);
-	QueuedLayeredMoveInstances.Add(LayeredMove);
-}
-
 void UMovementModeStateMachine::QueueInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect)
 {
 	UE::TRWScopeLock QueueLock(InstantEffectsQueueLock, SLT_Write);
@@ -592,6 +611,39 @@ void UMovementModeStateMachine::QueueInstantMovementEffects(const TArray<FSchedu
 	{
 		QueuedInstantEffects.Add(ScheduledInstantMovementEffect);
 	}
+}
+
+void UMovementModeStateMachine::QueueInstantMovementEffect_Internal(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect)
+{
+	ensure(!IsInGameThread());
+	QueueInstantMovementEffect(ScheduledInstantMovementEffect);
+}
+
+void UMovementModeStateMachine::QueueLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove)
+{
+	UE::TRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);
+	QueuedLayeredMoves.Add(ScheduledLayeredMove);
+}
+
+void UMovementModeStateMachine::QueueLayeredMoves(const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves)
+{
+	UE::TRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);
+	for (const FScheduledLayeredMove& ScheduledLayeredMove : ScheduledLayeredMoves)
+	{
+		QueuedLayeredMoves.Add(ScheduledLayeredMove);
+	}
+}
+
+void UMovementModeStateMachine::QueueLayeredMove_Internal(const FScheduledLayeredMove& ScheduledLayeredMove)
+{
+	ensure(!IsInGameThread());
+	QueueLayeredMove(ScheduledLayeredMove);
+}
+
+void UMovementModeStateMachine::QueueActiveLayeredMove(const TSharedPtr<FLayeredMoveInstance>& LayeredMove)
+{
+	UE::TRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);
+	QueuedLayeredMoveInstances.Add(LayeredMove);
 }
 
 FMovementModifierHandle UMovementModeStateMachine::QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier)
@@ -677,9 +729,9 @@ void UMovementModeStateMachine::CancelFeaturesWithTag(FGameplayTag TagToCancel, 
 
 	{
 		UE::TRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);
-		QueuedLayeredMoves.RemoveAll([TagToCancel, bRequireExactMatch](const TSharedPtr<FLayeredMoveBase>& LayeredMove)
+		QueuedLayeredMoves.RemoveAll([TagToCancel, bRequireExactMatch](const FScheduledLayeredMove& LayeredMove)
 			{
-				return (LayeredMove.IsValid() && LayeredMove->HasGameplayTag(TagToCancel, bRequireExactMatch));
+				return (LayeredMove.Move.IsValid() && LayeredMove.Move->HasGameplayTag(TagToCancel, bRequireExactMatch));
 			});
 	}
 
@@ -693,12 +745,11 @@ void UMovementModeStateMachine::CancelFeaturesWithTag(FGameplayTag TagToCancel, 
 
 	// TODO: also support cancellation of queued instant effects if they end up supporting gameplay tags
 
-	// Request cancelation of any matching ACTIVE movement features during the next simulation tick
+	// Request cancellation of any matching ACTIVE movement features during the next simulation tick
 	{
 		UE::TRWScopeLock QueueLock(ModifierCancelQueueLock, SLT_Write);
 		TagCancellationRequests.Add(TPair<FGameplayTag, bool>(TagToCancel, bRequireExactMatch));
 	}
-
 }
 
 bool UMovementModeStateMachine::HasFeaturesWithTag(FGameplayTag TagToMatch, bool bRequireExactMatch) const
@@ -718,9 +769,9 @@ bool UMovementModeStateMachine::HasFeaturesWithTag(FGameplayTag TagToMatch, bool
 	if (!bResult)
 	{
 		UE::TRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_ReadOnly);
-		const TSharedPtr<FLayeredMoveBase>* FindResult = QueuedLayeredMoves.FindByPredicate([TagToMatch, bRequireExactMatch](const TSharedPtr<FLayeredMoveBase>& LayeredMove)
+		const FScheduledLayeredMove* FindResult = QueuedLayeredMoves.FindByPredicate([TagToMatch, bRequireExactMatch](const FScheduledLayeredMove& LayeredMove)
 			{
-				return (LayeredMove.IsValid() && LayeredMove->HasGameplayTag(TagToMatch, bRequireExactMatch));
+				return (LayeredMove.Move.IsValid() && LayeredMove.Move->HasGameplayTag(TagToMatch, bRequireExactMatch));
 			});
 		bResult = FindResult != nullptr;
 	}
@@ -797,18 +848,35 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 	}
 }
 
-void UMovementModeStateMachine::FlushQueuedMovesToGroup(FLayeredMoveGroup& Group)
+void UMovementModeStateMachine::FlushQueuedMovesToGroup(const FMoverTimeStep& TimeStep, FLayeredMoveGroup& Group)
 {
 	UE::TRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);
 
-	if (!QueuedLayeredMoves.IsEmpty())
+	for (int MoveIndex = 0; MoveIndex < QueuedLayeredMoves.Num(); )
 	{
-		for (TSharedPtr<FLayeredMoveBase>& QueuedMove : QueuedLayeredMoves)
+		const FScheduledLayeredMove& QueuedMove = QueuedLayeredMoves[MoveIndex];
+		bool bShouldFlushMove = false;
+		if (QueuedMove.SchedulingInfo.bIsFixedDt)
 		{
-			Group.QueueLayeredMove(QueuedMove);
+			bShouldFlushMove = QueuedMove.SchedulingInfo.ShouldExecuteAtFrame(TimeStep.ServerFrame);
 		}
-		
-		QueuedLayeredMoves.Empty();
+		else
+		{
+			UWorld* World = GetWorld();
+			AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
+			double ServerTimeMs = GameState ? (GameState->GetServerWorldTimeSeconds() * 1000.0) : 0.0;
+			bShouldFlushMove = QueuedMove.SchedulingInfo.ShouldExecuteAtTimeMs(ServerTimeMs);
+		}
+		if (bShouldFlushMove)
+		{
+			// First enqueue, then remove, to make sure any shared pointer ref doesn't go to 0 and accidentally delete underlying objects. Don't ask me how I know.
+			Group.QueueLayeredMove(QueuedMove.Move);
+			QueuedLayeredMoves.RemoveAt(MoveIndex);
+		}
+		else
+		{
+			MoveIndex++;
+		}
 	}
 }
 
@@ -937,19 +1005,19 @@ bool UMovementModeStateMachine::ApplyInstantEffects(FApplyMovementEffectParams& 
 	for (int EffectIndex = 0; EffectIndex < QueuedInstantEffects.Num(); )
 	{
 		const FScheduledInstantMovementEffect& QueuedEffect = QueuedInstantEffects[EffectIndex];
-		bool bshouldApplyEffect = false;
-		if (QueuedEffect.bIsFixedDt)
+		bool bShouldApplyEffect = false;
+		if (QueuedEffect.SchedulingInfo.bIsFixedDt)
 		{
-			bshouldApplyEffect = QueuedEffect.ShouldExecuteAtFrame(ApplyEffectParams.TimeStep->ServerFrame);
+			bShouldApplyEffect = QueuedEffect.SchedulingInfo.ShouldExecuteAtFrame(ApplyEffectParams.TimeStep->ServerFrame);
 		}
 		else
 		{
 			UWorld* World = GetWorld();
 			AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
-			double ServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : 0.0;
-			bshouldApplyEffect = QueuedEffect.ShouldExecuteAtTime(ServerTime);
+			double ServerTimeMs = GameState ? (GameState->GetServerWorldTimeSeconds() * 1000.0) : 0.0;
+			bShouldApplyEffect = QueuedEffect.SchedulingInfo.ShouldExecuteAtTimeMs(ServerTimeMs);
 		}
-		if (bshouldApplyEffect)
+		if (bShouldApplyEffect)
 		{
 			bInstantMovementEffectApplied |= QueuedEffect.Effect->ApplyMovementEffect(ApplyEffectParams, OutputState);
 			QueuedInstantEffects.RemoveAt(EffectIndex);
@@ -974,7 +1042,7 @@ void UMovementModeStateMachine::ProcessEvents(const TArray<TSharedPtr<FMoverSimu
 		{
 			ProcessSimulationEvent(*EventData);
 
-#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
+#if !UE_BUILD_SHIPPING
 			ensureMsgf(IsInGameThread(), TEXT("Dispatching an event to the mover component from outside the game thread, this is not thread safe"));
 #endif
 			MoverComp->DispatchSimulationEvent(*EventData);

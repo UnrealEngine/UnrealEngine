@@ -15,6 +15,7 @@ namespace UE::ChaosMover
 		CHAOSMOVER_API extern bool bSkipGenerateMoveIfOverridden;
 		CHAOSMOVER_API extern bool bDisableResimDuplicateEventChecking;
 		CHAOSMOVER_API extern int32 InstantMovementEffectIDHistorySize;
+		CHAOSMOVER_API extern int32 LayeredMoveIDHistorySize;
 		CHAOSMOVER_API extern int32 FrameDifferenceLeniencyForEventTimeComparison;
 		CHAOSMOVER_API extern float FallingCheckRelativeSpeedLimit;
 
