@@ -26,10 +26,9 @@
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonWriter.h"
 #include "Templates/UnrealTemplate.h"
+#include <vector>
 
-THIRD_PARTY_INCLUDES_START
-#include <grdk.h>
-THIRD_PARTY_INCLUDES_END
+
 
 using FJsonWriter = TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>>;
 using FJsonWriterFactory = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>;
@@ -61,9 +60,13 @@ FPlayFabPartyManager::~FPlayFabPartyManager()
 {
 	UnbindSystemDelegates();
 
+#if _GRDK_EDITION >= 251000 && !WITH_LEGACY_GDK_FOLDER_STRUCTURE
+	if (bIsPlayFabPartyInit || bIsPlayFabPartyXboxInit || bIsPlayFabCoreInit)
+#else
 	if (bIsPlayFabPartyInit || bIsPlayFabPartyXboxInit)
+#endif
 	{
-		ShutdownPlayFabParty();
+		ShutdownPlayFabParty(true);
 	}
 }
 
@@ -136,7 +139,11 @@ TOptional<FString> FPlayFabPartyManager::GetAppId()
 
 bool FPlayFabPartyManager::IsInitialized() const
 {
-	return bIsPlayFabPartyInit && bIsPlayFabPartyXboxInit;
+#if _GRDK_EDITION >= 251000 && !WITH_LEGACY_GDK_FOLDER_STRUCTURE
+	return bIsPlayFabCoreInit && bIsPlayFabPartyInit && bIsPlayFabPartyXboxInit;
+#else
+	return bIsPlayFabPartyInit && bIsPlayFabPartyXboxInit; 
+#endif
 }
 
 bool FPlayFabPartyManager::IsReady() const
@@ -302,13 +309,33 @@ PartyString FPlayFabPartyManager::GetEntityTokenForXuid(const uint64 Xuid)
 	return nullptr;
 }
 
+#if _GRDK_EDITION >= 251000 && !WITH_LEGACY_GDK_FOLDER_STRUCTURE
+PFEntityHandle FPlayFabPartyManager::GetEntityHandleForXuid(const uint64 Xuid)
+{
+	if (PFEntityHandle* EntityHandle = XboxUserIdToPlayFabEntityHandleMap.Find(Xuid))
+	{
+		return *EntityHandle;
+	}
+
+	return nullptr;
+}
+#endif
+
 
 FPlayFabPartyManager::FPlayFabPartyManager(FPlayFabPartySocketSubsystem& InSocketSubsystem, const FString& InAppId)
 	: SocketSubsystem(InSocketSubsystem)
 	, AppId(InAppId)
 {
 	GConfig->GetDouble(TEXT("PlayFab"), TEXT("LoginFailureDelaySeconds"), LoginFailureDelaySeconds, GEngineIni);
+	if (!GConfig->GetString(TEXT("PlayFab"), TEXT("PlayFabURL"), PlayFabURL, GEngineIni))
+	{
+		auto ConvertedAppId = StringCast<ANSICHAR>(*AppId);
+		PlayFabURL = FString::Printf(TEXT("https://%hs.playfabapi.com"), ConvertedAppId.Get());
+	}
+	
+#if _GRDK_EDITION < 251000 || WITH_LEGACY_GDK_FOLDER_STRUCTURE // Token refresh is handled automatically after 251000
 	GConfig->GetDouble(TEXT("PlayFab"), TEXT("LoginRefreshDelaySeconds"), LoginRefreshDelaySeconds, GEngineIni);
+#endif
 }
 
 void FPlayFabPartyManager::UpdatePlayFabPartyStatus()
@@ -334,78 +361,357 @@ void FPlayFabPartyManager::UpdatePlayFabPartyStatus()
 void FPlayFabPartyManager::InitPlayFabParty()
 {
 	GDK_SCOPE_NOT_TIME_SENSITIVE(); // (startup only) PartyManager & PartyXblManager Initialize call many functions which are not safe to call on time-sensitive threads
-
 	UE_LOG(LogPlayFabParty, Log, TEXT("Initializing PlayFabParty"));
 
 	check(!bIsPlayFabPartyInit);
 	check(!bIsPlayFabPartyXboxInit);
 
-	auto ConvertedAppId = StringCast<ANSICHAR>(*AppId);
+	// This is needed in order to pass task context to the queue, it can't be captured by the lambda since only non-capturing lambdas can implicitly convert to a raw function pointer.
+	TWeakPtr<FPlayFabPartyManager>* WeakThisPtr = new TWeakPtr<FPlayFabPartyManager>();
+	*WeakThisPtr = this->AsWeak();
 
-#if _GRDK_EDITION < 251000 || WITH_LEGACY_GDK_FOLDER_STRUCTURE
-	const PartyError InitializePlayFabErrorCode = Party::PartyManager::GetSingleton().Initialize(ConvertedAppId.Get());
+	HRESULT InitPFPartySubmitTaskResult = XTaskQueueSubmitCallback(
+		FGDKAsyncTaskQueue::GetGenericSerialQueue(),
+		XTaskQueuePort::Work,
+		WeakThisPtr,
+		[](void* context, bool cancel)
+		{
+
+			TWeakPtr<FPlayFabPartyManager>* WeakPFPartyManagerPtr = static_cast<TWeakPtr<FPlayFabPartyManager>*>(context);
+			TSharedPtr<FPlayFabPartyManager> SharedPFPartyManagerPtr = WeakPFPartyManagerPtr->Pin();
+			if (!SharedPFPartyManagerPtr.IsValid())
+			{
+				delete WeakPFPartyManagerPtr;
+				UE_LOG(LogPlayFabParty, Error, TEXT("[InitPlayFabParty PFInitialize] PlayFabManager was destroyed before the async block was executed"));
+				return;
+			}
+
+			if (SharedPFPartyManagerPtr->IsInitialized())
+			{
+				delete WeakPFPartyManagerPtr;
+				UE_LOG(LogPlayFabParty, Log, TEXT("[InitPlayFabParty PFInitialize] PlayFabManager was already initialized"));
+				return;
+			}
+
+			auto ConvertedAppId = StringCast<ANSICHAR>(*SharedPFPartyManagerPtr->AppId);
+			
+#if _GRDK_EDITION >= 251000 && !WITH_LEGACY_GDK_FOLDER_STRUCTURE
+
+			HRESULT PFCoreInitResult = PFInitialize(nullptr);
+			if (FAILED(PFCoreInitResult))
+			{
+				delete WeakPFPartyManagerPtr;
+				UE_LOG(LogPlayFabParty, Error, TEXT("Failed to initialize PlayFabCore. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreInitResult, *GetPlayFabPartyErrorMessage(PFCoreInitResult));
+				return;
+			}
+
+			PFServiceConfigHandle LocalServiceConfigHandle = { nullptr };
+			HRESULT PFCoreConfigHandleResult = PFServiceConfigCreateHandle(TCHAR_TO_ANSI(*SharedPFPartyManagerPtr->PlayFabURL), ConvertedAppId.Get(), &LocalServiceConfigHandle);
+			if (FAILED(PFCoreConfigHandleResult))
+			{
+				UE_LOG(LogPlayFabParty, Error, TEXT("Failed to initialize PlayFabCore config handle. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreConfigHandleResult, *GetPlayFabPartyErrorMessage(PFCoreConfigHandleResult));
+
+				SharedPFPartyManagerPtr->bIsPlayFabCoreInit = false;
+			}
+			else
+			{
+				SharedPFPartyManagerPtr->PFCoreServiceHandle.store(LocalServiceConfigHandle);
+				SharedPFPartyManagerPtr->bIsPlayFabCoreInit = true;
+			}
+
+			const Party::PartyInitializationConfiguration PartyInitConfig =
+			{
+				.titleId = ConvertedAppId.Get(),
+			};
+
+			const PartyError InitializePlayFabErrorCode = Party::PartyManager::GetSingleton().Initialize(&PartyInitConfig);
 #else
-	const Party::PartyInitializationConfiguration PartyInitConfig = 
-	{
-		.titleId = ConvertedAppId.Get(),
-	};
-	const PartyError InitializePlayFabErrorCode = Party::PartyManager::GetSingleton().Initialize(&PartyInitConfig);
+
+			const PartyError InitializePlayFabErrorCode = Party::PartyManager::GetSingleton().Initialize(ConvertedAppId.Get());
 #endif
-	if (PARTY_FAILED(InitializePlayFabErrorCode))
+
+			
+			if (PARTY_FAILED(InitializePlayFabErrorCode))
+			{
+				UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to initialize PlayFabParty. ErrorCode=[%u] Error=[%s]"), InitializePlayFabErrorCode, *GetPlayFabPartyErrorMessage(InitializePlayFabErrorCode));
+				// We don't try to try again because config is probably invalid if this fails
+				SharedPFPartyManagerPtr->bIsPlayFabPartyInit = false;
+			}
+			else
+			{
+				SharedPFPartyManagerPtr->bIsPlayFabPartyInit = true;
+			}
+
+			const PartyError InitializePlayFabXboxErrorCode = Party::PartyXblManager::GetSingleton().Initialize(ConvertedAppId.Get());
+			if (PARTY_FAILED(InitializePlayFabXboxErrorCode))
+			{
+				UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to initialize PlayFabParty Xbox. ErrorCode=[%u] Error=[%s]"), InitializePlayFabXboxErrorCode, *GetPlayFabPartyErrorMessage(InitializePlayFabXboxErrorCode));
+				// We don't try to try again because config is probably invalid if this fails
+				SharedPFPartyManagerPtr->bIsPlayFabPartyXboxInit = false;
+			}
+			else
+			{
+				SharedPFPartyManagerPtr->bIsPlayFabPartyXboxInit = true;
+			}
+
+			HRESULT InitPFPartySubmitTaskResult = XTaskQueueSubmitCallback(
+				FGDKAsyncTaskQueue::GetGenericSerialQueue(),
+				XTaskQueuePort::Completion,
+				WeakPFPartyManagerPtr,
+				[](void* context, bool cancel)
+					{
+
+					TWeakPtr<FPlayFabPartyManager>* WeakPFPartyManagerPtr = static_cast<TWeakPtr<FPlayFabPartyManager>*>(context);
+					TSharedPtr<FPlayFabPartyManager> SharedPFPartyManagerPtr = WeakPFPartyManagerPtr->Pin();
+						if (!SharedPFPartyManagerPtr.IsValid())
+						{
+							delete WeakPFPartyManagerPtr;
+							UE_LOG(LogPlayFabParty, Error, TEXT("[InitPlayFabParty PFInitialize 2] PlayFabManager was destroyed before the async block was executed"));
+							return;
+						}
+
+#if _GRDK_EDITION >= 251000 && !WITH_LEGACY_GDK_FOLDER_STRUCTURE
+						if (!SharedPFPartyManagerPtr->bIsPlayFabPartyInit 
+							|| !SharedPFPartyManagerPtr->bIsPlayFabPartyXboxInit 
+							|| !SharedPFPartyManagerPtr->bIsPlayFabCoreInit)
+#else
+						if (!SharedPFPartyManagerPtr->bIsPlayFabPartyInit 
+							|| !SharedPFPartyManagerPtr->bIsPlayFabPartyXboxInit)
+#endif
+
+						{
+							delete WeakPFPartyManagerPtr;
+							SharedPFPartyManagerPtr->ShutdownPlayFabParty();
+							return;
+						}
+
+						SharedPFPartyManagerPtr->TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(SharedPFPartyManagerPtr.Get(), &FPlayFabPartyManager::Tick), 0.0f);
+						delete WeakPFPartyManagerPtr;
+					});
+
+			if (!SUCCEEDED(InitPFPartySubmitTaskResult))
+			{
+				delete WeakPFPartyManagerPtr;
+				UE_LOG(LogPlayFabParty, Error, TEXT("PlayFabParty failed to upload Init task to process queue 2. ErrorCode=[%0.8x] ErrorMessage=[%s]"), InitPFPartySubmitTaskResult, *GetPlayFabPartyErrorMessage(InitPFPartySubmitTaskResult));
+			}
+		});
+
+	if (!SUCCEEDED(InitPFPartySubmitTaskResult))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to initialize PlayFabParty. ErrorCode=[%u] Error=[%s]"), InitializePlayFabErrorCode, *GetPlayFabPartyErrorMessage(InitializePlayFabErrorCode));
-		// We don't try to try again because config is probably invalid if this fails
-		return;
+		delete WeakThisPtr;
+		UE_LOG(LogPlayFabParty, Error, TEXT("PlayFabParty failed to upload Init task to process queue. ErrorCode=[%0.8x] ErrorMessage=[%s]"), InitPFPartySubmitTaskResult, *GetPlayFabPartyErrorMessage(InitPFPartySubmitTaskResult));
+		
 	}
-	bIsPlayFabPartyInit = true;
-
-	const PartyError InitializePlayFabXboxErrorCode = Party::PartyXblManager::GetSingleton().Initialize(ConvertedAppId.Get());
-	if (PARTY_FAILED(InitializePlayFabXboxErrorCode))
-	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to initialize PlayFabParty Xbox. ErrorCode=[%u] Error=[%s]"), InitializePlayFabXboxErrorCode, *GetPlayFabPartyErrorMessage(InitializePlayFabXboxErrorCode));
-		// We don't try to try again because config is probably invalid if this fails
-
-		ShutdownPlayFabParty();
-		return;
-	}
-	bIsPlayFabPartyXboxInit = true;
-
-	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FPlayFabPartyManager::Tick), 0.0f);
 }
 
-void FPlayFabPartyManager::ShutdownPlayFabParty()
+#if _GRDK_EDITION >= 251000 && !WITH_LEGACY_GDK_FOLDER_STRUCTURE
+void FPlayFabPartyManager::ShutdownPlayFabCore(bool bForceRunSync)
 {
-	UE_LOG(LogPlayFabParty, Log, TEXT("Shutting down PlayFabParty"));
-	check(bIsPlayFabPartyInit || bIsPlayFabPartyXboxInit);
-
-	Logout();
-
-	if (bIsPlayFabPartyInit)
+	if (!ensureMsgf(bIsPlayFabCoreInit, TEXT("PlayFabCore wasn't initialized")) )
 	{
-		GDK_SCOPE_NOT_TIME_SENSITIVE(); // (shutdown only) PartyManager cleanup calls many functions which are not safe to call on time-sensitive threads
-
-		// Cleanup PlayFabParty
-		const PartyError CleanupErrorCode = Party::PartyManager::GetSingleton().Cleanup();
-		if (PARTY_FAILED(CleanupErrorCode))
-		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to cleanup PlayFabParty. ErrorCode=[%u] Error=[%s]"), CleanupErrorCode, *GetPlayFabPartyErrorMessage(CleanupErrorCode));
-			// Still unbind and pretend we shutdown successfully if we fail
-		}
-		bIsPlayFabPartyInit = false;
+		return;
 	}
 
-	if (bIsPlayFabPartyXboxInit)
+	GDK_SCOPE_NOT_TIME_SENSITIVE(); // (shutdown only) PFUninitializeAsync cleanup calls many functions which are not safe to call on time-sensitive threads
+	for (TTuple<uint64, PFEntityHandle>& IdToHandle : XboxUserIdToPlayFabEntityHandleMap)
 	{
-		GDK_SCOPE_NOT_TIME_SENSITIVE(); // (shutdown only) PartyXblManager cleanup calls many functions which are not safe to call on time-sensitive threads
-
-		// Cleanup PlayFabParty Xbox
-		const PartyError CleanupXboxErrorCode = Party::PartyXblManager::GetSingleton().Cleanup();
-		if (PARTY_FAILED(CleanupXboxErrorCode))
+		if (IdToHandle.Value)
 		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to cleanup PlayFabParty Xbox. ErrorCode=[%u] Error=[%s]"), CleanupXboxErrorCode, *GetPlayFabPartyErrorMessage(CleanupXboxErrorCode));
-			// Still unbind and pretend we shutdown successfully if we fail
+			PFEntityCloseHandle(IdToHandle.Value);
+			IdToHandle.Value = nullptr;
 		}
-		bIsPlayFabPartyXboxInit = false;
+		else
+		{
+			UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to cleanup PlayFabCore EntityHandle, invalid handle"));
+		}
+	}
+	XboxUserIdToPlayFabEntityHandleMap.Empty();
+
+	UE_LOG(LogPlayFabParty, Log, TEXT("Shutting down PlayFabCore"));
+	if (PFCoreServiceHandle)
+	{
+		PFServiceConfigCloseHandle(PFCoreServiceHandle);
+		PFCoreServiceHandle = nullptr;
+		UE_LOG(LogPlayFabParty, Log, TEXT("PlayFabCore service config handle cleaned"));
+	}
+	else
+	{
+		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to cleanup PlayFabCore service config, handle was null"));
+	}
+
+	
+
+	if (bForceRunSync)
+	{
+		XAsyncBlock PFCoreShutdownAsyncBlock{};
+
+		HRESULT PFCoreShutdownResult = PFUninitializeAsync(&PFCoreShutdownAsyncBlock);
+		if (!SUCCEEDED(PFCoreShutdownResult))
+		{
+			UE_LOG(LogPlayFabParty, Error, TEXT("PlayFabCore uninitialization sync call failed. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreShutdownResult, *GetPlayFabPartyErrorMessage(PFCoreShutdownResult));
+			return;
+		}
+
+		PFCoreShutdownResult = XAsyncGetStatus(&PFCoreShutdownAsyncBlock, true);
+		if (SUCCEEDED(PFCoreShutdownResult))
+		{
+			UE_LOG(LogPlayFabParty, Log, TEXT("PlayFabCore uninitialized successfully"));
+		}
+		else
+		{
+			UE_LOG(LogPlayFabParty, Error, TEXT("PlayFabCore uninitialization failed. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreShutdownResult, *GetPlayFabPartyErrorMessage(PFCoreShutdownResult));
+		}
+
+		return;
+	}
+
+	HRESULT PFCoreShutdownResult = AsyncGDKTask(
+		[weakThis = this->AsWeak()](XAsyncBlock* PFCoreShutdownAsyncBlock) -> HRESULT
+		{
+			if (TSharedPtr<FPlayFabPartyManager> PFPartyManagerPtr = weakThis.Pin())
+			{
+				HRESULT PFCoreShutdownResult = PFUninitializeAsync(PFCoreShutdownAsyncBlock);
+				if (!SUCCEEDED(PFCoreShutdownResult))
+				{
+					UE_LOG(LogPlayFabParty, Warning, TEXT("[ShutdownPlayFabCore StartGDKTask] PlayFabCore uninitialization async call failed. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreShutdownResult, *GetPlayFabPartyErrorMessage(PFCoreShutdownResult));
+				}
+
+				return PFCoreShutdownResult;
+			}
+
+			UE_LOG(LogPlayFabParty, Warning, TEXT("[ShutdownPlayFabCore StartGDKTask] PlayFabManager was destroyed before the async block was executed"));
+			return E_ABORT;
+		},
+		[weakThis = this->AsWeak()](XAsyncBlock* PFCoreLoginAsyncBlock)
+		{
+			TSharedPtr<FPlayFabPartyManager> PFPartyManagerPtr = weakThis.Pin();
+			if (!PFPartyManagerPtr)
+			{
+				UE_LOG(LogPlayFabParty, Warning, TEXT("[ShutdownPlayFabCore GDKTaskCallback] PlayFabManager was destroyed before the async block was executed"));
+				return;
+			}
+
+			UE_LOG(LogPlayFabParty, Log, TEXT("PlayFabCore uninitialized successfully"));
+		}
+	, FGDKAsyncTaskQueue::GetGenericSerialQueue());
+
+	if (!SUCCEEDED(PFCoreShutdownResult))
+	{
+		UE_LOG(LogPlayFabParty, Warning, TEXT("PlayFabCore uninitialization async call failed. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreShutdownResult, *GetPlayFabPartyErrorMessage(PFCoreShutdownResult));
+	}
+
+}
+#endif
+
+void FPlayFabPartyManager::CleanupPlayFabPartySingleton()
+{
+	GDK_SCOPE_NOT_TIME_SENSITIVE(); // (shutdown only) PartyManager cleanup calls many functions which are not safe to call on time-sensitive threads
+
+	// Cleanup PlayFabParty
+	PartyError CleanupErrorCode = Party::PartyManager::GetSingleton().Cleanup();
+	if (PARTY_FAILED(CleanupErrorCode))
+	{
+		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to cleanup PlayFabParty. ErrorCode=[%u] Error=[%s]"), CleanupErrorCode, *GetPlayFabPartyErrorMessage(CleanupErrorCode));
+		// Still unbind and pretend we shutdown successfully if we fail
+	}
+
+	UE_LOG(LogPlayFabParty, Log, TEXT("PlayFabParty successfully cleanup."));
+}
+
+void FPlayFabPartyManager::CleanupPlayFabPartyXboxSingleton()
+{
+	GDK_SCOPE_NOT_TIME_SENSITIVE(); // (shutdown only) PartyXblManager cleanup calls many functions which are not safe to call on time-sensitive threads
+
+	// Cleanup PlayFabParty Xbox
+	const PartyError CleanupXboxErrorCode = Party::PartyXblManager::GetSingleton().Cleanup();
+	if (PARTY_FAILED(CleanupXboxErrorCode))
+	{
+		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to cleanup PlayFabParty Xbox. ErrorCode=[%u] Error=[%s]"), CleanupXboxErrorCode, *GetPlayFabPartyErrorMessage(CleanupXboxErrorCode));
+		// Still unbind and pretend we shutdown successfully if we fail
+	}
+
+	UE_LOG(LogPlayFabParty, Log, TEXT("PlayFabParty Xbox successfully cleanup."));
+}
+
+void FPlayFabPartyManager::ShutdownPlayFabParty(bool bForceRunSync)
+{
+	UE_LOG(LogPlayFabParty, Log, TEXT("Shutting down PlayFabParty"));
+
+	if (bForceRunSync)
+	{
+#if _GRDK_EDITION >= 251000 && !WITH_LEGACY_GDK_FOLDER_STRUCTURE
+		check(bIsPlayFabPartyInit || bIsPlayFabPartyXboxInit || bIsPlayFabCoreInit);
+		ShutdownPlayFabCore(bForceRunSync);
+		bIsPlayFabCoreInit = false;
+#else
+		check(bIsPlayFabPartyInit || bIsPlayFabPartyXboxInit);
+#endif
+
+		Logout();
+
+		if (bIsPlayFabPartyInit)
+		{
+			CleanupPlayFabPartySingleton();
+			bIsPlayFabPartyInit = false;
+		}
+
+		if (bIsPlayFabPartyXboxInit)
+		{
+			CleanupPlayFabPartyXboxSingleton();
+			bIsPlayFabPartyXboxInit = false;
+		}
+	}
+	else
+	{
+
+#if _GRDK_EDITION >= 251000 && !WITH_LEGACY_GDK_FOLDER_STRUCTURE
+		check(bIsPlayFabPartyInit || bIsPlayFabPartyXboxInit || bIsPlayFabCoreInit);
+		ShutdownPlayFabCore(bForceRunSync);
+		bIsPlayFabCoreInit = false;
+#else
+		check(bIsPlayFabPartyInit || bIsPlayFabPartyXboxInit);
+#endif
+
+		Logout();
+
+		if (bIsPlayFabPartyInit)
+		{
+			HRESULT ShutdownPFPartySubmitTaskResult = XTaskQueueSubmitCallback(
+				FGDKAsyncTaskQueue::GetGenericSerialQueue(),
+				XTaskQueuePort::Work,
+				nullptr,
+				[](void* context, bool cancel)
+				{
+					CleanupPlayFabPartySingleton();
+				});
+
+			bIsPlayFabPartyInit = false; // We notify that PlayFabParty is not init even before the callback completed to prevent usage during shutdown, we pretend that is shutdown even if the internal task fails.
+
+			if (!SUCCEEDED(ShutdownPFPartySubmitTaskResult))
+			{
+				UE_LOG(LogPlayFabParty, Error, TEXT("PlayFabParty failed to upload Shutdown task to process queue. ErrorCode=[%0.8x] ErrorMessage=[%s]"), ShutdownPFPartySubmitTaskResult, *GetPlayFabPartyErrorMessage(ShutdownPFPartySubmitTaskResult));
+			}
+		}
+
+		if (bIsPlayFabPartyXboxInit)
+		{
+
+			HRESULT ShutdownPFPartyXboxSubmitTaskResult = XTaskQueueSubmitCallback(
+				FGDKAsyncTaskQueue::GetGenericSerialQueue(),
+				XTaskQueuePort::Work,
+				nullptr,
+				[](void* context, bool cancel)
+				{
+					CleanupPlayFabPartyXboxSingleton();
+				});
+
+			bIsPlayFabPartyXboxInit = false; // We notify that PlayFabPartyXbox is not init even before the callback completed to prevent usage during shutdown, we pretend that is shutdown even if the internal task fails.
+
+			if (!SUCCEEDED(ShutdownPFPartyXboxSubmitTaskResult))
+			{
+				UE_LOG(LogPlayFabParty, Warning, TEXT("PlayFabPartyXbox failed to upload Shutdown task to process queue. ErrorCode=[%0.8x] ErrorMessage=[%s]"), ShutdownPFPartyXboxSubmitTaskResult, *GetPlayFabPartyErrorMessage(ShutdownPFPartyXboxSubmitTaskResult));
+			}
+		}
 	}
 
 	if (TickHandle.IsValid())
@@ -416,6 +722,7 @@ void FPlayFabPartyManager::ShutdownPlayFabParty()
 	}
 
 	QOSData.Reset();
+	
 }
 
 void FPlayFabPartyManager::CheckLoginStatus()
@@ -430,6 +737,9 @@ void FPlayFabPartyManager::CheckLoginStatus()
 
 	if (LocalUserLoginState == EPlayFabPartyLoginState::LoggedIn)
 	{
+
+// Token refresh is handled automatically after 251000
+#if _GRDK_EDITION < 251000 || WITH_LEGACY_GDK_FOLDER_STRUCTURE
 		// Make sure we actually need to refresh our login
 		if (CurrentTimeSeconds < NextLoginRefreshTimeSeconds)
 		{
@@ -442,6 +752,7 @@ void FPlayFabPartyManager::CheckLoginStatus()
 
 		// Refresh our login credentials
 		RefreshLogin();
+#endif
 	}
 	else
 	{
@@ -533,7 +844,9 @@ void FPlayFabPartyManager::Logout()
 
 	LocalUserXuid = 0;
 	LocalUserLoginState = EPlayFabPartyLoginState::NeedLogin;
+#if _GRDK_EDITION < 251000 || WITH_LEGACY_GDK_FOLDER_STRUCTURE // Token refresh is handled automatically after 251000
 	NextLoginRefreshTimeSeconds = 0.0;
+#endif
 }
 
 void FPlayFabPartyManager::HandleAppSuspended()
@@ -1057,6 +1370,132 @@ void FPlayFabPartyManager::HandleXboxCreateLocalChatUserCompleted(const Party::P
 	}
 }
 
+#if _GRDK_EDITION < 251000 || WITH_LEGACY_GDK_FOLDER_STRUCTURE
+void FPlayFabPartyManager::HandleLocalPlayerCreationWithEntityToken(const Party::PartyXblLoginToPlayFabCompletedStateChange* const StateChange)
+{
+	if (LocalUserLoginState == EPlayFabPartyLoginState::LoggedIn && PartyLocalUser)
+	{
+		// Token refresh
+		const PartyError UpdateTokenError = PartyLocalUser->UpdateEntityToken(StateChange->titlePlayerEntityToken);
+		if (PARTY_FAILED(UpdateTokenError))
+		{
+			UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to update our PlayFabParty local user token. ErrorCode=[%u] Error=[%s]"), UpdateTokenError, *GetPlayFabPartyErrorMessage(UpdateTokenError));
+		}
+		else
+		{
+			UE_LOG(LogPlayFabParty, Log, TEXT("Successfully refreshed login token for %") UINT64_FMT, LocalUserXuid);
+		}
+	}
+	else if (LocalUserLoginState == EPlayFabPartyLoginState::InProgress)
+	{
+		// New Login
+		UE_LOG(LogPlayFabParty, Log, TEXT("Successfully logged into PlayFabParty for %") UINT64_FMT, LocalUserXuid);
+
+		const PartyError CreateLocalUserError = Party::PartyManager::GetSingleton().CreateLocalUser(StateChange->entityId, StateChange->titlePlayerEntityToken, &PartyLocalUser);
+		if (PARTY_FAILED(CreateLocalUserError))
+		{
+			UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to create our PlayFabParty local user. ErrorCode=[%u] Error=[%s]"), CreateLocalUserError, *GetPlayFabPartyErrorMessage(CreateLocalUserError));
+
+			NextLoginTimeSeconds = FPlatformTime::Seconds() + LoginFailureDelaySeconds;
+			Logout();
+			return;
+		}
+
+		NextLoginRefreshTimeSeconds = FPlatformTime::Seconds() + LoginRefreshDelaySeconds;
+		LocalUserLoginState = EPlayFabPartyLoginState::LoggedIn;
+	}
+}
+#endif
+
+#if _GRDK_EDITION >= 251000 && !WITH_LEGACY_GDK_FOLDER_STRUCTURE
+void FPlayFabPartyManager::HandleLocalPlayerCreationWithEntityHandle()
+{
+	if (LocalUserLoginState == EPlayFabPartyLoginState::InProgress)
+	{
+		// New Login
+		UE_LOG(LogPlayFabParty, Log, TEXT("Successfully logged into PlayFabParty for %") UINT64_FMT, LocalUserXuid);
+
+		HRESULT CreateLocalUserResult = AsyncGDKTask(
+			[weakThis = this->AsWeak()](XAsyncBlock* PFCoreLoginAsyncBlock) -> HRESULT
+			{
+				if (TSharedPtr<FPlayFabPartyManager> PFPartyManagerPtr = weakThis.Pin())
+				{
+					FGDKUserHandle UserHandle = IGDKRuntimeModule::Get().GetUserHandleByXUserId(PFPartyManagerPtr->LocalUserXuid);
+					PFAuthenticationLoginWithXUserRequest LoginRequest{};
+					LoginRequest.createAccount = true;
+					LoginRequest.user = UserHandle;
+					HRESULT Result = PFAuthenticationLoginWithXUserAsync(PFPartyManagerPtr->PFCoreServiceHandle, &LoginRequest, PFCoreLoginAsyncBlock);
+
+					return Result;
+				}
+
+				UE_LOG(LogPlayFabParty, Warning, TEXT("[PlayFabCoreCreateLocalUser StartGDKTask] PlayFabManager was destroyed before the async block was executed"));
+				return E_ABORT;
+			},
+			[weakThis = this->AsWeak()](XAsyncBlock* PFCoreLoginAsyncBlock)
+			{
+				TSharedPtr<FPlayFabPartyManager> PFPartyManagerPtr = weakThis.Pin();
+				if (!PFPartyManagerPtr)
+				{
+					UE_LOG(LogPlayFabParty, Warning, TEXT("[PlayFabCoreCreateLocalUser GDKTaskCallback] PlayFabManager was destroyed before the async block was executed"));
+					return;
+				}
+
+				if (PFPartyManagerPtr->LocalUserLoginState !=  EPlayFabPartyLoginState::InProgress)
+				{
+					UE_LOG(LogPlayFabParty, Log, TEXT("[PlayFabCoreCreateLocalUser GDKTaskCallback] Current user was logged out before login operation completed"));
+					return;
+				}
+
+				std::vector<char> LoginResultBuffer;
+				PFAuthenticationLoginResult const* LoginResult;
+				size_t BufferSize;
+				HRESULT PFCoreLoginResult = PFAuthenticationLoginWithXUserGetResultSize(PFCoreLoginAsyncBlock, &BufferSize);
+				if (FAILED(PFCoreLoginResult))
+				{
+					UE_LOG(LogPlayFabParty, Warning, TEXT("PlayFabCore failed to get login result size. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreLoginResult, *GetPlayFabPartyErrorMessage(PFCoreLoginResult));
+					PFPartyManagerPtr->NextLoginTimeSeconds = FPlatformTime::Seconds() + PFPartyManagerPtr->LoginFailureDelaySeconds;
+					PFPartyManagerPtr->Logout();
+					return;
+				}
+
+				LoginResultBuffer.resize(BufferSize);
+				PFEntityHandle EntityHandle{ nullptr };
+				PFCoreLoginResult = PFAuthenticationLoginWithXUserGetResult(PFCoreLoginAsyncBlock, &EntityHandle, LoginResultBuffer.size(), LoginResultBuffer.data(), &LoginResult, nullptr);
+				if (FAILED(PFCoreLoginResult))
+				{
+					UE_LOG(LogPlayFabParty, Warning, TEXT("PlayFabCore failed to get login result data. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreLoginResult, *GetPlayFabPartyErrorMessage(PFCoreLoginResult));
+					PFPartyManagerPtr->NextLoginTimeSeconds = FPlatformTime::Seconds() + PFPartyManagerPtr->LoginFailureDelaySeconds;
+					PFPartyManagerPtr->Logout();
+					return;
+				}
+
+				const PartyError CreateLocalUserError = Party::PartyManager::GetSingleton().CreateLocalUser(EntityHandle, &PFPartyManagerPtr->PartyLocalUser);
+				if (PARTY_FAILED(CreateLocalUserError))
+				{
+					UE_LOG(LogPlayFabParty, Warning, TEXT("PlayFabCore failed to create local user. ErrorCode=[%0.8x] ErrorMessage=[%s]"), CreateLocalUserError, *GetPlayFabPartyErrorMessage(CreateLocalUserError));
+					PFPartyManagerPtr->NextLoginTimeSeconds = FPlatformTime::Seconds() + PFPartyManagerPtr->LoginFailureDelaySeconds;
+					PFPartyManagerPtr->Logout();
+					return;
+				}
+
+				UE_LOG(LogPlayFabParty, Log, TEXT("PlayFabCore login operation SUCCEEDED for XBOX user. PlayerID -> %s"), *FString(LoginResult->playFabId));
+
+				PFPartyManagerPtr->XboxUserIdToPlayFabEntityHandleMap.Add(PFPartyManagerPtr->LocalUserXuid, EntityHandle);
+				PFPartyManagerPtr->LocalUserLoginState = EPlayFabPartyLoginState::LoggedIn;
+			}
+		, FGDKAsyncTaskQueue::GetGenericSerialQueue());
+
+		if (FAILED(CreateLocalUserResult))
+		{
+			UE_LOG(LogPlayFabParty, Warning, TEXT("PlayFabCore failed to start login process for user. ErrorCode=[%0.8x] ErrorMessage=[%s]"), CreateLocalUserResult, *GetPlayFabPartyErrorMessage(CreateLocalUserResult));
+			NextLoginTimeSeconds = FPlatformTime::Seconds() + LoginFailureDelaySeconds;
+			Logout();
+		}
+	}
+}
+#endif
+
 void FPlayFabPartyManager::HandleLoginToPlayFabCompleted(const Party::PartyXblLoginToPlayFabCompletedStateChange* const StateChange)
 {
 	UE_LOG(LogPlayFabParty, Verbose, TEXT("Received PlayFabParty Xbox LoginToPlayFabCompleted(%u) event"), StateChange->stateChangeType);
@@ -1076,44 +1515,14 @@ void FPlayFabPartyManager::HandleLoginToPlayFabCompleted(const Party::PartyXblLo
 		XboxUserIdToPlayFabEntityIdMap.Emplace(LocalUserXuid, StateChange->entityId);
 	}
 
-	XboxUserIdToPlayFabEntityTokenMap.Emplace(LocalUserXuid, StateChange->titlePlayerEntityToken);
-
-	if (LocalUserLoginState == EPlayFabPartyLoginState::LoggedIn && PartyLocalUser)
-	{
-		UE_LOG(LogPlayFabParty, Log, TEXT("Successfully refreshed login token for %") UINT64_FMT, LocalUserXuid);
-
-		// Token refresh
-		const PartyError UpdateTokenError = PartyLocalUser->UpdateEntityToken(StateChange->titlePlayerEntityToken);
-		if (PARTY_FAILED(UpdateTokenError))
-		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to update our PlayFabParty local user token. ErrorCode=[%u] Error=[%s]"), UpdateTokenError, *GetPlayFabPartyErrorMessage(UpdateTokenError));
-		}
-	}
-	else if (LocalUserLoginState == EPlayFabPartyLoginState::InProgress)
-	{
-		// New Login
-		UE_LOG(LogPlayFabParty, Log, TEXT("Successfully logged into PlayFabParty for %") UINT64_FMT, LocalUserXuid);
+	// In GDK >= 251000 this EntityToken is the same one as the one retrieved using EntityHandle after creating a local user. We are good storing this one even before getting an EntityHandle.
+	XboxUserIdToPlayFabEntityTokenMap.Emplace(LocalUserXuid, StateChange->titlePlayerEntityToken); 
 
 #if _GRDK_EDITION < 251000 || WITH_LEGACY_GDK_FOLDER_STRUCTURE
-		const PartyError CreateLocalUserError = Party::PartyManager::GetSingleton().CreateLocalUser(StateChange->entityId, StateChange->titlePlayerEntityToken, &PartyLocalUser);
+	HandleLocalPlayerCreationWithEntityToken(StateChange);
 #else
-		// NOT IMPLEMENTED. @fixme: #jira UE-315672
-		// entitly handle should be obtained via PFAuthenticationGetEntityWithSecretKeyAsync, PFAuthenticationLoginWithXboxAsync or PFAuthenticationLoginWithXUserAsync		 
-		checkNoEntry();
-		const PartyError CreateLocalUserError = Party::PartyManager::GetSingleton().CreateLocalUser(PFEntityHandle(), &PartyLocalUser);
+	HandleLocalPlayerCreationWithEntityHandle();
 #endif
-		if (PARTY_FAILED(CreateLocalUserError))
-		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to create our PlayFabParty local user. ErrorCode=[%u] Error=[%s]"), CreateLocalUserError, *GetPlayFabPartyErrorMessage(CreateLocalUserError));
-
-			NextLoginTimeSeconds = FPlatformTime::Seconds() + LoginFailureDelaySeconds;
-			Logout();
-			return;
-		}
-
-		NextLoginRefreshTimeSeconds = FPlatformTime::Seconds() + LoginRefreshDelaySeconds;
-		LocalUserLoginState = EPlayFabPartyLoginState::LoggedIn;
-	}
 }
 
 void FPlayFabPartyManager::HandleGetEntityIdsFromXboxLiveUserIdsCompleted(const Party::PartyXblGetEntityIdsFromXboxLiveUserIdsCompletedStateChange* const StateChange)

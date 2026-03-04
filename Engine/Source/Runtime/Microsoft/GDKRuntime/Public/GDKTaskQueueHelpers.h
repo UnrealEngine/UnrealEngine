@@ -65,6 +65,7 @@ public:
 
 	// access to common task queues
 	static UE_API XTaskQueueHandle GetGenericQueue();			// completion callbacks happen on the game thread
+	static UE_API XTaskQueueHandle GetGenericSerialQueue();		// completion callbacks happen on the game thread and are guaranteed to execute before the next work task starts in a bg thread, ensuring Work -> Callback order
 	static UE_API XTaskQueueHandle GetBackgroundTaskQueue();	// completion callbacks happen on a background thread
 
 	// internal use - startup & shutdown the queue system

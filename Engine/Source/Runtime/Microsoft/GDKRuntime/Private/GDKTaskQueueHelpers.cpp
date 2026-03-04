@@ -8,6 +8,7 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformMisc.h"
 #include "Containers/Ticker.h"
+#include "Tasks/Pipe.h"
 #include "Templates/UniquePtr.h"
 
 FGDKAsyncBlock::FGDKAsyncBlock(void* InUserData, FGDKAsyncBlockDelegate InDelegate, XTaskQueueHandle TaskQueue)
@@ -94,8 +95,44 @@ private:
 	FTSTicker::FDelegateHandle TickHandle;
 };
 
+class FThreadPoolSerialTaskQueue : public FGDKAsyncTaskQueue
+{
+public:
+	FThreadPoolSerialTaskQueue()
+		: FGDKAsyncTaskQueue(XTaskQueueDispatchMode::Manual, XTaskQueueDispatchMode::Manual)
+	{
+		// set up to dispatch completions once a frame on game thread
+		TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float)
+			{
+				// Try to launch one completion task per frame as done in FThreadPoolSerialTaskQueue, if the game thread queue is empty we launch a work task in the thread pool.
+				if (!XTaskQueueDispatch(Queue, XTaskQueuePort::Completion, 0)) 
+				{
+					if (!WorkTasksPipe.HasWork())
+					{
+						WorkTasksPipe.Launch(
+							TEXT("GDK Dispatch queue bg task"),
+							[this]
+							{
+								XTaskQueueDispatch(Queue, XTaskQueuePort::Work, 0);
+							},
+							UE::Tasks::ETaskPriority::Normal
+						);
+					}
+				}
 
+				return true;
+			}));
+	}
 
+	~FThreadPoolSerialTaskQueue()
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	}
+
+private:
+	FTSTicker::FDelegateHandle TickHandle;
+	UE::Tasks::FPipe WorkTasksPipe{TEXT("GDK Serial Task Queue")};
+};
 
 class FBackgroundTaskQueue : public FGDKAsyncTaskQueue
 {
@@ -112,6 +149,7 @@ public:
 
 static bool bIsTornDown = false;
 static TUniquePtr<FThreadPoolTaskQueue> GThreadPoolTaskQueue;
+static TUniquePtr<FThreadPoolSerialTaskQueue> GThreadPoolSerialTaskQueue;
 static TUniquePtr<FBackgroundTaskQueue> GBackgroundTaskQueue;
 
 void FGDKAsyncTaskQueue::PlatformInit()
@@ -128,6 +166,7 @@ void FGDKAsyncTaskQueue::PlatformTeardown()
 
 	// destroy our task queues
 	GThreadPoolTaskQueue.Reset();
+	GThreadPoolSerialTaskQueue.Reset();
 	GBackgroundTaskQueue.Reset();
 
 	// close the system task queue and prevent anyone from using it
@@ -151,6 +190,18 @@ XTaskQueueHandle FGDKAsyncTaskQueue::GetGenericQueue()
 	}
 
 	return GThreadPoolTaskQueue->GetQueue();
+}
+
+XTaskQueueHandle FGDKAsyncTaskQueue::GetGenericSerialQueue()
+{
+	check(!bIsTornDown);
+
+	if (!GThreadPoolSerialTaskQueue.IsValid())
+	{
+		GThreadPoolSerialTaskQueue = MakeUnique<FThreadPoolSerialTaskQueue>();
+	}
+
+	return GThreadPoolSerialTaskQueue->GetQueue();
 }
 
 XTaskQueueHandle FGDKAsyncTaskQueue::GetBackgroundTaskQueue()

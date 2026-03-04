@@ -7,9 +7,13 @@
 #include "PlayFabParty.h"
 #include "Containers/Ticker.h"
 
+THIRD_PARTY_INCLUDES_START
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
+#include <grdk.h>
 #include <XTaskQueue.h>
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
+THIRD_PARTY_INCLUDES_END
+
 
 namespace Party
 {
@@ -78,6 +82,7 @@ private:
 
 };
 
+
 /** Class to manage the status of PlayFabParty and handle its events */
 class FPlayFabPartyManager
 	: public TSharedFromThis<FPlayFabPartyManager, ESPMode::ThreadSafe>
@@ -124,6 +129,11 @@ public:
 	/** Get the cached Entity ID for the provided Xuid if any! */
 	PartyString GetEntityTokenForXuid(const uint64 Xuid);
 
+#if _GRDK_EDITION >= 251000 && !WITH_LEGACY_GDK_FOLDER_STRUCTURE
+	/** Get the cached Entity Handle for the provided Xuid if any! */
+	PFEntityHandle GetEntityHandleForXuid(const uint64 Xuid);
+#endif
+
 	/** Get PlayFab socket of listen server */
 	TSharedPtr<FSocket> GetPlayFabSocketListenServer() const { return PlayFabSocketListenServer; }
 	/** Save PlayFab socket of listen server so to prevent recreating */
@@ -140,8 +150,17 @@ protected:
 
 	/** Attempt to initialize PlayFabParty */
 	void InitPlayFabParty();
+
+#if _GRDK_EDITION >= 251000 && !WITH_LEGACY_GDK_FOLDER_STRUCTURE
+	/** Shutdown PlayFabCore */
+	void ShutdownPlayFabCore(bool bForceRunSync = false);
+#endif
+	/** Shutdown PlayFabParty manager singleton */
+	static void CleanupPlayFabPartySingleton();
+	/** Shutdown PlayFabParty Xbox manager singleton */
+	static void CleanupPlayFabPartyXboxSingleton();
 	/** Shutdown PlayFabParty */
-	void ShutdownPlayFabParty();
+	void ShutdownPlayFabParty(bool bForceRunSync = false);
 
 	/** Check if we should login or refresh our auth right now */
 	void CheckLoginStatus();
@@ -185,19 +204,34 @@ protected:
 	void HandleGetEntityIdsFromXboxLiveUserIdsCompleted(const Party::PartyXblGetEntityIdsFromXboxLiveUserIdsCompletedStateChange* const StateChange);
 
 protected:
+#if _GRDK_EDITION < 251000 || WITH_LEGACY_GDK_FOLDER_STRUCTURE
+	void HandleLocalPlayerCreationWithEntityToken(const Party::PartyXblLoginToPlayFabCompletedStateChange* const);
+#else
+	void HandleLocalPlayerCreationWithEntityHandle();
+#endif
+		
 	/** Reference to the socket subsystem that created us */
 	FPlayFabPartySocketSubsystem& SocketSubsystem;
 	/** The AppId for this application from PlayFab's website */
 	FString AppId;
+	/** The URL for this application PlayFab's website */
+	FString PlayFabURL;
 	/** The delay in seconds after a login completes (success or failure) before another login may occur */
 	double LoginFailureDelaySeconds = 15.0;
+
+#if _GRDK_EDITION < 251000 || WITH_LEGACY_GDK_FOLDER_STRUCTURE
 	/** The delay in seconds after a successful login complete before we should login again to get a new token */
 	double LoginRefreshDelaySeconds = 7200.0;
+#endif
 
+#if _GRDK_EDITION >= 251000 && !WITH_LEGACY_GDK_FOLDER_STRUCTURE
+	/** Is PlayFabCore currently initialized? */
+	std::atomic<bool> bIsPlayFabCoreInit = false;
+#endif
 	/** Is PlayFabParty currently initialized? */
-	bool bIsPlayFabPartyInit = false;
+	std::atomic<bool> bIsPlayFabPartyInit = false;
 	/** Is PlayFabParty Xbox currently initialized? */
-	bool bIsPlayFabPartyXboxInit = false;
+	std::atomic<bool> bIsPlayFabPartyXboxInit = false;
 
 	/** Is the app currently suspended? */
 	bool bIsAppSuspending = false;
@@ -207,6 +241,11 @@ protected:
 	/** The flag to indicate if the game is connected playfab network. Since it's async operation, we can't create another socket to connect to playfab network, while previous socket hasn't finished leaving playfab network yet */
 	bool bIsNetworkConnected = false;
 
+#if _GRDK_EDITION >= 251000 && !WITH_LEGACY_GDK_FOLDER_STRUCTURE
+	/** Handle to manage PlayFabCore lifecycle */
+	std::atomic<PFServiceConfigHandle> PFCoreServiceHandle {};
+#endif
+	
 	/** Handle to our QOS Data binding */
 	FDelegateHandle QOSDataRequestedHandle;
 
@@ -225,8 +264,11 @@ protected:
 	EPlayFabPartyLoginState LocalUserLoginState = EPlayFabPartyLoginState::NeedLogin;
 	/** The next time we can possibly try logging in again (throttle protection for login requests) */
 	double NextLoginTimeSeconds = 0.0;
+
+#if _GRDK_EDITION < 251000 || WITH_LEGACY_GDK_FOLDER_STRUCTURE // Token refresh is handled automatically after 251000
 	/** The next time we should refresh our login credentials (to ensure they do not expire while in use) */
 	double NextLoginRefreshTimeSeconds = 0.0;
+#endif
 
 	/** Our local xbox chat user */
 	Party::PartyXblLocalChatUser* PartyXboxLocalChatUser = nullptr;
@@ -247,5 +289,10 @@ protected:
 
 	/** Map of Xbox XUIDs to PlayFab Entity Tokens */
 	TMap<uint64, TUniqueObj<FPlayFabPartyEntityToken>> XboxUserIdToPlayFabEntityTokenMap;
+
+#if _GRDK_EDITION >= 251000 && !WITH_LEGACY_GDK_FOLDER_STRUCTURE
+	/** Map of Xbox XUIDs to PlayFab Entity Handles */
+	TMap<uint64, PFEntityHandle> XboxUserIdToPlayFabEntityHandleMap;
+#endif
 };
 #endif // WITH_PLAYFAB_PARTY
