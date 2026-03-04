@@ -63,6 +63,8 @@ public:
 	/** Gets a reference to the OnPresetsDirectoriesChanged delegate */
 	FSimpleDelegate& GetOnPresetsDirectoriesChanged() { return OnPresetsDirectoriesChanged; }
 
+	static FString MakeUniqueKey(const FString& InDesiredKey, TFunctionRef<bool(const FString&)> KeyExists);
+
 private:
 	UFUNCTION()
 	bool CustomLightPresetAssetsFilter(const FAssetData& AssetData);

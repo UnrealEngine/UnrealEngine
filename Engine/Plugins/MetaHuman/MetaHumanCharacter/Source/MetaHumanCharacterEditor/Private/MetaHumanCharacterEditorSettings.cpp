@@ -136,6 +136,28 @@ void UMetaHumanCharacterEditorSettings::PostEditChangeProperty(struct FPropertyC
 			bUseVirtualTextures = bPreEditChangeUseVirtualTextures;
 		}
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CustomLightPresets)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CustomLightPresets))
+	{
+		TMap<FString, TSoftObjectPtr<UWorld>> UpdatedCustomLightPresets;
+		for (TTuple<FString, TSoftObjectPtr<UWorld>>& CustomLightPreset : CustomLightPresets)
+		{
+			if (!CustomLightPreset.Value.IsNull() && CustomLightPreset.Key.TrimStartAndEnd().IsEmpty())
+			{
+				const FString UniqueKey = MakeUniqueKey(CustomLightPreset.Value.GetAssetName(), [this, &UpdatedCustomLightPresets](const FString& Key)
+				{
+					return CustomLightPresets.Contains(Key) || UpdatedCustomLightPresets.Contains(Key);
+				});
+				UpdatedCustomLightPresets.Add(UniqueKey, MoveTemp(CustomLightPreset.Value));
+			}
+			else
+			{
+				UpdatedCustomLightPresets.Add(CustomLightPreset.Key, MoveTemp(CustomLightPreset.Value));
+			}
+		}
+
+		CustomLightPresets = MoveTemp(UpdatedCustomLightPresets);
+	}
 }
 
 void UMetaHumanCharacterEditorSettings::PostTransacted(const FTransactionObjectEvent& InTransactionEvent)
@@ -181,6 +203,24 @@ const bool UMetaHumanCharacterEditorSettings::ShouldUseVirtualTextures() const
 	const bool bAllEnabledPlatformsSupportVTs = Algo::AllOf(TargetPlatforms, UTexture::IsVirtualTexturingEnabled);
 
 	return bAllEnabledPlatformsSupportVTs && bUseVirtualTextures;
+}
+
+FString UMetaHumanCharacterEditorSettings::MakeUniqueKey(const FString& InDesiredKey, TFunctionRef<bool(const FString&)> KeyExists)
+{
+	if (!KeyExists(InDesiredKey))
+	{
+		return InDesiredKey;
+	}
+
+	int32 Suffix = 1;
+	FString UniqueKey;
+	do
+	{
+		UniqueKey = FString::Printf(TEXT("%s_%d"), *InDesiredKey, Suffix++);
+	}
+	while (KeyExists(UniqueKey));
+
+	return UniqueKey;
 }
 
 bool UMetaHumanCharacterEditorSettings::CustomLightPresetAssetsFilter(const FAssetData& AssetData)

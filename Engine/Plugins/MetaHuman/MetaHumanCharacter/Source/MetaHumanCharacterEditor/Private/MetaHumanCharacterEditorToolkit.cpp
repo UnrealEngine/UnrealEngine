@@ -42,6 +42,7 @@
 #include "MetaHumanCharacterEditorViewportClient.h"
 #include "MetaHumanCharacterEnvironmentLightRig.h"
 #include "MetaHumanCharacterInstance.h"
+#include "MetaHumanCharacterPaletteEditorModule.h"
 #include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
@@ -69,6 +70,7 @@
 #include "Widgets/Colors/SColorPicker.h"
 #include "GroomComponent.h"
 #include "Dialogs/Dialogs.h"
+#include "UObject/Linker.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -280,6 +282,8 @@ void FMetaHumanCharacterEditorToolkit::OnClose()
 	// Close any color picker opened during an edit session
 	DestroyColorPicker();
 
+	UnloadCustomLightingEnvironment(CurrentlySelectedLightingEnvironment);
+
 	// Remove all of the streaming levels
 	PreviewScene->GetWorld()->ClearStreamingLevels();
 
@@ -435,6 +439,10 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 
 	LoadPostProcessScenariosInWorld(BaseEnvironment, TonemapperEnvironement);
 	LoadLightingScenariosInWorld(LightingScenarioPaths);
+
+	ResidentLevelPaths.Append(LightingScenarioPaths);
+	ResidentLevelPaths.Add(BaseEnvironment);
+	ResidentLevelPaths.Add(TonemapperEnvironement);
 }
 
 void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
@@ -864,15 +872,17 @@ void FMetaHumanCharacterEditorToolkit::OnEnvironmentChanged()
 		NewStudioEnvironmentName = StaticEnum<EMetaHumanCharacterEnvironment>()->GetAuthoredNameStringByValue(static_cast<uint8>(CharacterViewportSettings.CharacterEnvironment));
 	}
 
-	PostProcessLevels[0]->SetShouldBeVisibleInEditor(true);
+	PostProcessLevels[0]->SetShouldBeVisibleInEditor(CharacterViewportSettings.CharacterEnvironment != EMetaHumanCharacterEnvironment::Custom);
 	PostProcessLevels[1]->SetShouldBeVisibleInEditor(CharacterViewportSettings.bTonemapperEnabled);
+
+	UnloadCustomLightingEnvironment(CurrentlySelectedLightingEnvironment);
 
 	bool bLevelAlreadyLoaded = false;
 
 	for (ULevelStreaming* LevelStreaming : PreviewScene->GetWorld()->GetStreamingLevels())
 	{
-		// Skip post process levels
-		if (PostProcessLevels.Contains(LevelStreaming))
+		// Skip post process levels or LevelStreaming requested for unload and removal (in case of custom lighting environment being unloaded)
+		if (PostProcessLevels.Contains(LevelStreaming) || LevelStreaming->GetIsRequestingUnloadAndRemoval())
 		{
 			continue;
 		}
@@ -893,12 +903,7 @@ void FMetaHumanCharacterEditorToolkit::OnEnvironmentChanged()
 
 	if (!bLevelAlreadyLoaded && CharacterViewportSettings.CharacterEnvironment == EMetaHumanCharacterEnvironment::Custom && !CharacterViewportSettings.CustomLightingEnvironment.IsNull())
 	{
-		ULevelStreaming* LoadedLightingScenario = LoadLevelInWorld(CharacterViewportSettings.CustomLightingEnvironment.ToSoftObjectPath());
-		if (IsValid(LoadedLightingScenario))
-		{
-			LoadedLightingScenario->GetLoadedLevel()->SetLightingScenario(true);
-			LoadedLightingScenario->SetShouldBeVisibleInEditor(true);
-		}
+		CurrentlySelectedLightingEnvironment = LoadCustomLightingEnvironment(CharacterViewportSettings.CustomLightingEnvironment.ToSoftObjectPath());
 	}
 
 	PreviewScene->GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Full);
@@ -1660,7 +1665,6 @@ void FMetaHumanCharacterEditorToolkit::LoadLightingScenariosInWorld(const TArray
 	for(const FSoftObjectPath& LightingScenarioPath: LevelPaths)
 	{
 		ULevelStreaming* LoadedLightingScenario = LoadLevelInWorld(LightingScenarioPath);
-		LoadedLightingScenario->GetLoadedLevel()->SetLightingScenario(true);
 	}
 
 	OnEnvironmentChanged();
@@ -1673,13 +1677,93 @@ void FMetaHumanCharacterEditorToolkit::LoadPostProcessScenariosInWorld(const FSo
 	// Order of adding here is important!
 	ULevelStreaming* BaseLevel = LoadLevelInWorld(BaseLevelPath);
 	BaseLevel->SetShouldBeVisibleInEditor(true);
-	BaseLevel->GetLoadedLevel()->SetLightingScenario(false);
 	PostProcessLevels.Add(BaseLevel);
 	
 	ULevelStreaming* TonemapperLevel = LoadLevelInWorld(TonemapperLevelPath);
 	TonemapperLevel->SetShouldBeVisibleInEditor(bIsTonemapperEnabled);
-	TonemapperLevel->GetLoadedLevel()->SetLightingScenario(false);
 	PostProcessLevels.Add(TonemapperLevel);
+}
+
+FLoadedLightingEnvironment FMetaHumanCharacterEditorToolkit::LoadCustomLightingEnvironment(const FSoftObjectPath& EnvironmentPath)
+{
+	FLoadedLightingEnvironment LightingEnvironment;
+
+	ULevelStreaming* MainLevel = LoadLevelInWorld(EnvironmentPath);
+	if (!IsValid(MainLevel))
+	{
+		FFormatNamedArguments FormatArguments;
+		FormatArguments.Add(TEXT("EnvPackage"), FText::FromString(FPackageName::ObjectPathToPackageName(EnvironmentPath.ToString())));
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(FText::Format(LOCTEXT("FailedToCreateStreamingLevel", "Failed to create streaming level of ({EnvPackage})"), FormatArguments));
+		FMessageLog(UE::MetaHuman::MessageLogName).Open();
+		return LightingEnvironment;
+	}
+	LightingEnvironment.StreamingLevels.Add(MainLevel);
+
+	UWorld* OuterWorld = MainLevel->GetWorldAsset().LoadSynchronous();
+	if (IsValid(OuterWorld))
+	{
+		for (const ULevelStreaming* SubLevelStreaming : OuterWorld->GetStreamingLevels())
+		{
+			if (!IsValid(SubLevelStreaming))
+			{
+				continue;
+			}
+
+			const FSoftObjectPath SubLevelPath = SubLevelStreaming->GetWorldAsset().ToSoftObjectPath();
+			if (ResidentLevelPaths.Contains(SubLevelPath))
+			{
+				for (ULevelStreaming* ExistingLevel: PreviewScene->GetWorld()->GetStreamingLevels())
+				{
+					if (ExistingLevel->PackageNameToLoad == *FPackageName::ObjectPathToPackageName(SubLevelPath.ToString()))
+					{
+						ExistingLevel->SetShouldBeVisibleInEditor(true);
+						break;
+					}
+				}
+			}
+			else
+			{
+				ULevelStreaming* SubLevel = LoadLevelInWorld(SubLevelPath);
+				if (IsValid(SubLevel))
+				{
+					LightingEnvironment.StreamingLevels.Add(SubLevel);
+				}
+				else
+				{
+					FFormatNamedArguments FormatArguments;
+					FormatArguments.Add(TEXT("SubLevelPackage"), FText::FromString(FPackageName::ObjectPathToPackageName(SubLevelPath.ToString())));
+					FMessageLog(UE::MetaHuman::MessageLogName).Error(FText::Format(LOCTEXT("FailedToCreateStreamingLevel", "Failed to create sub streaming level of ({SubLevelPackage})"), FormatArguments));
+					FMessageLog(UE::MetaHuman::MessageLogName).Open();
+				}
+			}
+		}
+
+		ResetLoaders(OuterWorld->GetPackage());
+	}
+
+	for (TWeakObjectPtr<ULevelStreaming>& Level: LightingEnvironment.StreamingLevels)
+	{
+		if (Level.IsValid())
+		{
+			Level->SetShouldBeVisibleInEditor(true);
+		}
+	}
+
+	return LightingEnvironment;
+}
+
+void FMetaHumanCharacterEditorToolkit::UnloadCustomLightingEnvironment(FLoadedLightingEnvironment& InLoadedLightingEnvironment)
+{
+	for (TWeakObjectPtr<ULevelStreaming>& Level : InLoadedLightingEnvironment.StreamingLevels)
+	{
+		if (Level.IsValid())
+		{
+			Level->SetShouldBeLoaded(false);
+			Level->SetShouldBeVisibleInEditor(false);
+			Level->SetIsRequestingUnloadAndRemoval(true);
+		}
+	}
+	InLoadedLightingEnvironment.StreamingLevels.Empty();
 }
 
 void FMetaHumanCharacterEditorToolkit::RefreshPreview()

@@ -42,8 +42,11 @@ void GetCustomLightPresetComboBoxOptions(TArray<TSharedPtr<FString>>& OutCustomL
 	const UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetDefault<UMetaHumanCharacterEditorSettings>();
 	for (const TTuple<FString, TSoftObjectPtr<UWorld>>& CustomLightPreset: MetaHumanEditorSettings->CustomLightPresets)
 	{
-		// TODO: Only Add Key if Value point to a valid UObject
-		OutCustomLightPresetComboBoxOptions.Add(MakeShared<FString>(CustomLightPreset.Key));
+		// A deleted preset can still be in memory and IsNull would return false, hence the extra asset registry check
+		if (!CustomLightPreset.Value.IsNull() && IAssetRegistry::Get()->GetAssetByObjectPath(CustomLightPreset.Value.ToSoftObjectPath()).IsValid())
+		{
+			OutCustomLightPresetComboBoxOptions.Add(MakeShared<FString>(CustomLightPreset.Key));
+		}
 	}
 }
 
@@ -191,15 +194,28 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 							{
 								UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
 								check(MetaHumanCharacter);
-								const FString CurrentStudioEnvName = StaticEnum<EMetaHumanCharacterEnvironment>()->GetAuthoredNameStringByValue(
-									static_cast<uint8>(MetaHumanCharacter->ViewportSettings.CharacterEnvironment));
+								FString CurrentLightingEnvObjectPath;
+								FString CurrentLightingEnvName;
+								FString Suffix = TEXT("");
+								// If CharacterEnvironment is Custom, CustomLightingEnvironment would be valid
+								if (MetaHumanCharacter->ViewportSettings.CharacterEnvironment == EMetaHumanCharacterEnvironment::Custom)
+								{
+									CurrentLightingEnvName = MetaHumanCharacter->ViewportSettings.CustomLightingEnvironment.GetAssetName();
+									CurrentLightingEnvObjectPath = MetaHumanCharacter->ViewportSettings.CustomLightingEnvironment.ToSoftObjectPath().ToString();
+								}
+								else
+								{
+									Suffix = TEXT("_Custom");
+									CurrentLightingEnvName = StaticEnum<EMetaHumanCharacterEnvironment>()->GetAuthoredNameStringByValue(static_cast<uint8>(MetaHumanCharacter->ViewportSettings.CharacterEnvironment));
+									CurrentLightingEnvObjectPath = FString::Format(TEXT("/{0}/LightingEnvironments/{1}.{1}"), { UE_PLUGIN_NAME, CurrentLightingEnvName });
+								}
 
 								IAssetTools& AssetTools = IAssetTools::Get();
 								FString OutPackageName;
 								FString OutAssetName;
 								AssetTools.CreateUniqueAssetName(
-									FPackageName::GetLongPackagePath(MetaHumanCharacter->GetPackage()->GetPathName()) / CurrentStudioEnvName,
-									TEXT("_Custom"), OutPackageName, OutAssetName);
+									FPackageName::GetLongPackagePath(MetaHumanCharacter->GetPackage()->GetPathName()) / CurrentLightingEnvName,
+									Suffix, OutPackageName, OutAssetName);
 
 								FSaveAssetDialogConfig SaveAssetDialogConfig;
 								SaveAssetDialogConfig.DefaultPath = FPackageName::GetLongPackagePath(OutPackageName);
@@ -214,12 +230,11 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 									const FString SaveAssetName = FPackageName::ObjectPathToPathWithinPackage(AssetPathAndName);
 									const FString SaveAssetDir = FPackageName::GetLongPackagePath(AssetPathAndName);
 
-									const FString CurrentStudioEnvObjectPath = FString::Format(TEXT("/{0}/LightingEnvironments/{1}.{1}"), { UE_PLUGIN_NAME, CurrentStudioEnvName });
-									UObject* SourceAsset = LoadObject<UWorld>(nullptr, *CurrentStudioEnvObjectPath);
+									UObject* SourceAsset = LoadObject<UWorld>(nullptr, *CurrentLightingEnvObjectPath);
 									if (!IsValid(SourceAsset))
 									{
 										FFormatNamedArguments FormatArguments;
-										FormatArguments.Add(TEXT("LevelPackage"), FText::FromString(FPackageName::ObjectPathToPackageName(CurrentStudioEnvObjectPath)));
+										FormatArguments.Add(TEXT("LevelPackage"), FText::FromString(FPackageName::ObjectPathToPackageName(CurrentLightingEnvObjectPath)));
 										FMessageLog(UE::MetaHuman::MessageLogName).Error(FText::Format(LOCTEXT("FailedToLoadLevel", "Failed to load level ({LevelPackage}) to duplicate Custom Light Preset from"), FormatArguments));
 										FMessageLog(UE::MetaHuman::MessageLogName).Open();
 										return FReply::Handled();
@@ -233,14 +248,19 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 									else
 									{
 										FFormatNamedArguments FormatArguments;
-										FormatArguments.Add(TEXT("LevelPackage"), FText::FromString(FPackageName::ObjectPathToPackageName(CurrentStudioEnvObjectPath)));
+										FormatArguments.Add(TEXT("LevelPackage"), FText::FromString(FPackageName::ObjectPathToPackageName(CurrentLightingEnvObjectPath)));
 										FMessageLog(UE::MetaHuman::MessageLogName).Error(FText::Format(LOCTEXT("FailedToDuplicateLevel", "Failed to duplicate level ({LevelPackage}) to create Custom Light Preset"), FormatArguments));
 										FMessageLog(UE::MetaHuman::MessageLogName).Open();
 										return FReply::Handled();
 									}
 
 									UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
-									MetaHumanEditorSettings->CustomLightPresets.Add(DuplicatedAsset->GetName(), CastChecked<UWorld>(DuplicatedAsset));
+									// Same map name in different dirs can exist which can cause a key to not be unique. MakeUniqueKeyForCustomLightPresets ensures that does not happen.
+									const FString UniqueKey = UMetaHumanCharacterEditorSettings::MakeUniqueKey(DuplicatedAsset->GetName(), [MetaHumanEditorSettings](const FString& Key)
+									{
+										return MetaHumanEditorSettings->CustomLightPresets.Contains(Key);
+									});
+									MetaHumanEditorSettings->CustomLightPresets.Add(UniqueKey, CastChecked<UWorld>(DuplicatedAsset));
 									MetaHumanEditorSettings->SaveConfig();
 
 									if (const TSharedPtr<SMetaHumanCharacterEditorTextComboBox> CustomLightPresetComboBox = CustomLightPresetComboBoxHolder->Pin())
