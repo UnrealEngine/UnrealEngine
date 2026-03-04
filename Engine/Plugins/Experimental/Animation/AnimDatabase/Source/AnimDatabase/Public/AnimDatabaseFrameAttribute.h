@@ -1643,11 +1643,11 @@ public:
 public:
 
 	/** Converts a FrameAttribute object to a string. */
-	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (BlueprintAutocast, CompactNodeTitle = "->", AutoCreateRefTerm = "FrameAttribute"))
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (BlueprintAutocast, CompactNodeTitle = "->", AutoCreateRefTerm = "FrameAttribute", Keywords="Print,Log,Display,Name"))
 	static UE_API FString FrameAttributeToString(const FAnimDatabaseFrameAttribute& FrameAttribute);
 
 	/** Converts a FrameAttribute object to a string object in full. */
-	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta= (Keywords = "Print,Log,Display,Name"))
 	static UE_API FString FrameAttributeToStringFormat(const UAnimDatabase* Database, const FAnimDatabaseFrameAttribute& FrameAttribute, const int32 Cutoff = 11);
 
 

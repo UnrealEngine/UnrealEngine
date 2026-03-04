@@ -195,11 +195,11 @@ public:
 	static UE_API FAnimDatabaseFrames FramesDifferenceFromArrayView(const TArrayView<const FAnimDatabaseFrames> Frames);
 
 	/** Converts a Frames object to a string. */
-	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (BlueprintAutocast, CompactNodeTitle = "->", AutoCreateRefTerm = "Frames"))
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (BlueprintAutocast, CompactNodeTitle = "->", AutoCreateRefTerm = "Frames", Keywords = "Print,Log,Display,Name"))
 	static UE_API FString FramesToString(const FAnimDatabaseFrames& Frames);
 
 	/** Converts a Frames object to a string object in full. */
-	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (Keywords = "Print,Log,Display,Name"))
 	static UE_API FString FramesToStringFormat(const UAnimDatabase* Database, const FAnimDatabaseFrames& Frames, const int32 Cutoff = 11);
 };
 
@@ -617,11 +617,11 @@ public:
 public:
 
 	/** Converts a FrameRanges object to a string. */
-	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (BlueprintAutocast, CompactNodeTitle = "->", AutoCreateRefTerm = "FrameRanges"))
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (BlueprintAutocast, CompactNodeTitle = "->", AutoCreateRefTerm = "FrameRanges", Keywords = "Print,Log,Display,Name"))
 	static UE_API FString FrameRangesToString(const FAnimDatabaseFrameRanges& FrameRanges);
 
 	/** Converts a FrameRanges object to a string object in full. */
-	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta=(Keywords = "Print,Log,Display,Name"))
 	static UE_API FString FrameRangesToStringFormat(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 Cutoff = 11);
 
 public:

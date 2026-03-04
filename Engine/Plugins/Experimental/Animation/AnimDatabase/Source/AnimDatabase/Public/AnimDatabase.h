@@ -493,7 +493,7 @@ DECLARE_MULTICAST_DELEGATE(FAnimDatabaseOnSkeletonChanged);
  * The number of "Sequences" in this database (as returned by GetSequenceNum()) will be two times the number of entries in "Entries" when the mirror
  * data table is present and valid, otherwise it will be the same as the number of entries.
  */
-UCLASS(Blueprintable)
+UCLASS(MinimalAPI, BlueprintType, Category = "Animation", meta = (DisplayName = "Animation Database"))
 class UAnimDatabase : public UDataAsset
 {
 	GENERATED_BODY()
@@ -535,7 +535,9 @@ public:
 
 	/** Callback to fire when the skeleton is changed */
 	FAnimDatabaseOnSkeletonChanged OnSkeletonChanged;
+#endif
 
+#if WITH_EDITOR
 	/** We use this to ensure that entries added have a matching skeleton */
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& Event) override;
 #endif
@@ -941,6 +943,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath))
 	static UE_API void DatabaseExportAsBVH(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FDirectoryPath& Path, const bool bAddRootAxesChangeRotation = true, const EAnimDatabaseRotationOrder RotationOrder = EAnimDatabaseRotationOrder::XYZ);
 
+	/** Imports all the BVH files from the given ImportPath directory into the AssetPath directory and adds them to the database */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath))
+	static UE_API void DatabaseImportFromBVH(UAnimDatabase* Database, const FDirectoryPath& ImportPath, const FDirectoryPath& AssetPath, const bool bRemoveRootAxesChangeRotation = true, const bool bAddToDatabase = true, const bool bIgnoreMirrored = false);
+
 	/** Exports the given frame ranges in the database as AnimSequences into the provided path */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath))
 	static UE_API void DatabaseExportAsAnimSequences(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FDirectoryPath& Path, const FString& AssetNameFormatString, const bool bExportMirrored, const bool bShouldTransact = false);
@@ -1008,6 +1014,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
 	static UE_API void DatabaseSetToReferencePose(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const bool bApplyToRoot, const TArray<int32>& IgnoreBoneIndices, const bool bShouldTransact = false);
 
+	/** Removes foot ground penetration in the database */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseRemoveFootGroundPenetration(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName LeftToeBone, const FName RightToeBone, const float ToeBoneLength, const float PelvisHeightAdjustment = -1.0f, const FVector LeftKneeSideVector = FVector(0.0f, 0.0f, +1.0f), const FVector RightKneeSideVector = FVector(0.0f, 0.0f, +1.0f), const FVector LeftToeForwardVector = FVector(-1.0f, 0.0f, 0.0f), const FVector RightToeForwardVector = FVector(-1.0f, 0.0f, 0.0f), const bool bShouldTransact = false);
 
 private:
 
@@ -1037,6 +1046,43 @@ public:
 	/** Rotation order to use for conversion to euler angles. */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	EAnimDatabaseRotationOrder RotationOrder = EAnimDatabaseRotationOrder::XYZ;
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Function for importing from BVH  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Import from BVH"))
+class UAnimDatabaseFunction_ImportBVH : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Directory to import BVH files from. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (RelativePath))
+	FDirectoryPath ImportDirectory;
+
+	/** Directory to write AnimSequences to. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (RelativePath))
+	FDirectoryPath AssetDirectory;
+
+	/** If to remove the appropriate root rotation to account for the axes switch. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bRemoveRootAxesChangeRotation = true;
+
+	/** Ignores BVH files with the _mirrored suffix */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bIgnoreMirrored = false;
+
+	/** If to add the imported assets to the database. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bAddToDatabase = true;
 
 #if WITH_EDITOR
 
@@ -1667,11 +1713,64 @@ public:
 
 	/** Rotation to apply to the head bone */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "deg"))
-	float HeadRotation = 16.0f;
+	float HeadRotation = 18.0f;
 
 	/** Local axis to apply rotation on */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FVector LocalAxis = FVector(0.0, 0.0, 1.0);
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Function to remove foot ground penetration */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Remove Foot Ground Penetration"))
+class UAnimDatabaseFunction_RemoveFootGroundPenetration : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Name of the left toe bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName LeftToeBone = TEXT("ball_l");
+
+	/** Name of the right toe bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName RightToeBone = TEXT("ball_r");
+
+	/** Length of the toe joint */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta=(ForceUnits="cm"))
+	float ToeBoneLength = 7.0f;
+
+	/** Side Vector of the Left Knee */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector LeftKneeSideVector = FVector(0.0f, 0.0f, +1.0f);
+
+	/** Side Vector of the Right Knee */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector RightKneeSideVector = FVector(0.0f, 0.0f, +1.0f);
+
+	/** Forward Vector of the Left Toe */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector LeftToeForwardVector = FVector(-1.0f, 0.0f, 0.0f);
+
+	/** Forward Vector of the Right Toe */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector RightToeForwardVector = FVector(-1.0f, 0.0f, 0.0f);
+
+	/** Adjustment to apply to the pelvis height */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
+	float PelvisHeightAdjustment = -1.0f;
 
 #endif
 
@@ -1921,6 +2020,86 @@ public:
 #endif
 };
 
+
+/** Debug Draw class for multiple other debug drawers */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Multi"))
+class UAnimDatabaseDebugDraw_Multi : public UAnimDatabaseDebugDraw
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Widget Radius */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TArray<TObjectPtr<UAnimDatabaseDebugDraw>> Drawers;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	virtual void InitializeDrawDebug_Implementation(const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) override;
+
+	virtual void DrawDebug_Implementation(
+		const FDebugDrawer& Drawer,
+		const FAnimDatabasePoseState& InPoseState,
+		const UAnimDatabase* InDatabase,
+		const FAnimDatabaseFrameRanges& InFrameRanges,
+		const FTransform& RangeViewportTransform,
+		const int32 SequenceIdx,
+		const float SequenceTime,
+		const int32 RangeStart,
+		const int32 RangeLength,
+		const FLinearColor& IdentifierColor) override;
+
+#endif
+};
+
+/** Debug Draw class for drawing root orientation */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Root Orientation"))
+class UAnimDatabaseDebugDraw_RootOrientation : public UAnimDatabaseDebugDraw
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Vertical Offset from Floor */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm"))
+	float FloorOffset = 1.0f;
+
+	/** Widget Radius */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm"))
+	float Radius = 50.0f;
+
+	/** Local root forward direction */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector ForwardVector = FVector::RightVector;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	virtual void DrawDebug_Implementation(
+		const FDebugDrawer& Drawer,
+		const FAnimDatabasePoseState& InPoseState,
+		const UAnimDatabase* InDatabase,
+		const FAnimDatabaseFrameRanges& InFrameRanges,
+		const FTransform& RangeViewportTransform,
+		const int32 SequenceIdx,
+		const float SequenceTime,
+		const int32 RangeStart,
+		const int32 RangeLength,
+		const FLinearColor& IdentifierColor) override;
+
+#endif
+};
 
 /** Debug Draw class for drawing root velocities */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Root Velocity"))

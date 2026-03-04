@@ -12,11 +12,7 @@
 void FAnimDatabaseEditorModule::StartupModule()
 {
 	// Register Ed Mode used to interact with the preview scene
-	FEditorModeRegistry::Get().RegisterMode<UE::AnimDatabase::Editor::FDatabaseMode>(UE::AnimDatabase::Editor::FDatabaseMode::EditorModeId,
-		LOCTEXT("AnimDatabaseEditorModeName", "AnimDatabase"),
-		FSlateIcon(),
-		false,
-		9000);
+	FEditorModeRegistry::Get().RegisterMode<UE::AnimDatabase::Editor::FDatabaseMode>(UE::AnimDatabase::Editor::FDatabaseMode::EditorModeId, LOCTEXT("AnimDatabaseEditorModeName", "AnimDatabase"));
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.RegisterCustomClassLayout("AnimDatabaseQuery", FOnGetDetailCustomizationInstance::CreateStatic(&UE::AnimDatabase::Editor::FQueryDetails::MakeInstance));

@@ -56,7 +56,7 @@ TSoftClassPtr<UObject> UAnimDatabaseEditorAssetDefinition::GetAssetClass() const
 
 TConstArrayView<FAssetCategoryPath> UAnimDatabaseEditorAssetDefinition::GetAssetCategories() const
 {
-	static const auto Categories = { EAssetCategoryPaths::Animation };
+	static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Animation) };
 	return Categories;
 }
 

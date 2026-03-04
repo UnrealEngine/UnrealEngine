@@ -51,6 +51,7 @@ namespace UE::AnimDatabase
 	{
 		UE_API int32 GetFrameNum() const;
 
+		UE_API FPoseRootDataConstView ConstView() const;
 		UE_API FPoseRootDataView Slice(const int32 FrameStart, const int32 FrameNum) const;
 
 		TLearningArrayView<1, FVector> RootLocations;
@@ -895,7 +896,23 @@ namespace UE::AnimDatabase
 				const TArrayView<const int32> AnkleBoneIndices,
 				const TArrayView<const int32> ToeBoneIndices,
 				const TArrayView<const FVector3f> KneeSideVectors,
+				const TArrayView<const FVector3f> ToeForwardVectors,
 				const float DeltaTime,
+				const FContactPinningSettings& Settings = FContactPinningSettings());
+
+			/** Removes Foot-Ground penetration without pinning the feet */
+			UE_API void RemoveFootGroundPenetration(
+				const FPoseGlobalBoneDataView& InOutPoseGlobalBoneData,
+				const FPoseLocalBoneDataView& InOutPoseLocalBoneData,
+				const FPoseRootDataConstView& InPoseRootData,
+				const TArrayView<const int32> InBoneParents,
+				const TArrayView<const int32> PelvisBoneIndices,
+				const TArrayView<const int32> HipBoneIndices,
+				const TArrayView<const int32> KneeBoneIndices,
+				const TArrayView<const int32> AnkleBoneIndices,
+				const TArrayView<const int32> ToeBoneIndices,
+				const TArrayView<const FVector3f> KneeSideVectors,
+				const TArrayView<const FVector3f> ToeForwardVectors,
 				const FContactPinningSettings& Settings = FContactPinningSettings());
 		}
 	}

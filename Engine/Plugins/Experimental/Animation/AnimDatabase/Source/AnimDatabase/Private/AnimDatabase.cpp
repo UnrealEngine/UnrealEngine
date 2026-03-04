@@ -70,6 +70,28 @@ DEFINE_LOG_CATEGORY(LogAnimDatabase);
 
 namespace UE::AnimDatabase::Private
 {
+	void LocationOrderFromStrings(TArray<int32>& LocationOrder, const FString& A, const FString& B, const FString& C)
+	{
+		if      (A == TEXT("Xposition") && B == TEXT("Yposition") && C == TEXT("Zposition")) { LocationOrder = { 0, 1, 2 }; return; }
+		else if (A == TEXT("Xposition") && B == TEXT("Zposition") && C == TEXT("Yposition")) { LocationOrder = { 0, 2, 1 }; return; }
+		else if (A == TEXT("Yposition") && B == TEXT("Xposition") && C == TEXT("Zposition")) { LocationOrder = { 1, 0, 2 }; return; }
+		else if (A == TEXT("Yposition") && B == TEXT("Zposition") && C == TEXT("Xposition")) { LocationOrder = { 1, 2, 0 }; return; }
+		else if (A == TEXT("Zposition") && B == TEXT("Xposition") && C == TEXT("Yposition")) { LocationOrder = { 2, 0, 1 }; return; }
+		else if (A == TEXT("Zposition") && B == TEXT("Yposition") && C == TEXT("Xposition")) { LocationOrder = { 2, 1, 0 }; return; }
+		else { LocationOrder = { 0, 1, 2 }; return; }
+	}
+
+	EAnimDatabaseRotationOrder RotationOrderFromStrings(const FString& A, const FString& B, const FString& C)
+	{
+		if      (A == TEXT("Xrotation") && B == TEXT("Yrotation") && C == TEXT("Zrotation")) { return EAnimDatabaseRotationOrder::XYZ; }
+		else if (A == TEXT("Xrotation") && B == TEXT("Zrotation") && C == TEXT("Yrotation")) { return EAnimDatabaseRotationOrder::XZY; }
+		else if (A == TEXT("Yrotation") && B == TEXT("Xrotation") && C == TEXT("Zrotation")) { return EAnimDatabaseRotationOrder::YXZ; }
+		else if (A == TEXT("Yrotation") && B == TEXT("Zrotation") && C == TEXT("Xrotation")) { return EAnimDatabaseRotationOrder::YZX; }
+		else if (A == TEXT("Zrotation") && B == TEXT("Xrotation") && C == TEXT("Yrotation")) { return EAnimDatabaseRotationOrder::ZXY; }
+		else if (A == TEXT("Zrotation") && B == TEXT("Yrotation") && C == TEXT("Xrotation")) { return EAnimDatabaseRotationOrder::ZYX; }
+		else { return EAnimDatabaseRotationOrder::XYZ; }
+	}
+
 	FVector3f RotationOrderAxis(const EAnimDatabaseRotationOrder RotationOrder, const uint8 OrderIndex)
 	{
 		check(OrderIndex >= 0 && OrderIndex < 3);
@@ -2023,7 +2045,7 @@ namespace UE::AnimDatabase::Private
 
 		OutBoneOrder.Add(BoneIndex);
 
-		InOut += FString::Printf(TEXT("%sJOINT %s\n"), *InOutIndentation, *BoneNames[BoneIndex].ToString());
+		InOut += FString::Printf(TEXT("%sJOINT %s\n"), *InOutIndentation, *BoneNames[BoneIndex].ToString().Replace(TEXT(" "), TEXT("_")));
 		InOut += FString::Printf(TEXT("%s{\n"), *InOutIndentation);
 		InOutIndentation += TEXT("\t");
 
@@ -2152,7 +2174,7 @@ namespace UE::AnimDatabase::Private
 		InOutIndentation = TEXT("");
 
 		InOut += TEXT("HIERARCHY\n");
-		InOut += FString::Printf(TEXT("ROOT %s\n"), *BoneNames[0].ToString());
+		InOut += FString::Printf(TEXT("ROOT %s\n"), *BoneNames[0].ToString().Replace(TEXT(" "), TEXT("_")));
 		InOut += FString::Printf(TEXT("%s{\n"), *InOutIndentation);
 		InOutIndentation += TEXT("\t");
 
@@ -4995,22 +5017,31 @@ void UAnimDatabaseLibrary::DatabaseExportAsBVH(UAnimDatabase* Database, const FA
 		RefBoneRotations,
 		RotationOrder);
 
-	UE::AnimDatabase::FPoseData PoseData;
-	UE::AnimDatabase::FPoseGlobalBoneData GlobalPoseData;
+	UE::Learning::FrameRangeSet::ParallelForEachRange(*FrameRanges.FrameRangeSet, [
+		&FrameRanges,
+		Database,
+		&BoneNames,
+		&BoneParents,
+		&BoneOrder,
+		bAddRootAxesChangeRotation,
+		RotationOrder,
+		&Path,
+		&BVHHeader](
+			const int32 TotalRangeIdx, 
+			const int32 EntryIdx, 
+			const int32 RangeIdx) {
 
-	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+			const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+			const int32 RangeNum = FrameRanges.FrameRangeSet->GetEntryRangeNum(EntryIdx);
 
-	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
-	{
-		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
-		const int32 RangeNum = FrameRanges.FrameRangeSet->GetEntryRangeNum(EntryIdx);
-
-		if (UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
-		{
-			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+			if (UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
 			{
 				const int32 FrameStart = FrameRanges.FrameRangeSet->GetEntryRangeStart(EntryIdx, RangeIdx);
 				const int32 FrameNum = FrameRanges.FrameRangeSet->GetEntryRangeLength(EntryIdx, RangeIdx);
+				const int32 BoneNum = Database->GetBoneNum();
+
+				UE::AnimDatabase::FPoseData PoseData;
+				UE::AnimDatabase::FPoseGlobalBoneData GlobalPoseData;
 
 				PoseData.Resize(FrameNum, BoneNum, {});
 				Database->GetPoseData(PoseData.View(), SequenceIdx, FrameStart, {});
@@ -5093,6 +5124,432 @@ void UAnimDatabaseLibrary::DatabaseExportAsBVH(UAnimDatabase* Database, const FA
 					UE_LOGFMT(LogAnimDatabase, Error, "DatabaseExportAsBVH: Failed to save to file {Filename}.", *FilePath);
 				}
 			}
+		});
+}
+
+void UAnimDatabaseLibrary::DatabaseImportFromBVH(UAnimDatabase* Database, const FDirectoryPath& ImportPath, const FDirectoryPath& AssetPath, const bool bRemoveRootAxesChangeRotation, const bool bAddToDatabase, const bool bIgnoreMirrored)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportFromBVH: Database is null.");
+		return;
+	}
+
+	if (ImportPath.Path.IsEmpty())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportFromBVH: ImportPath is empty.");
+		return;
+	}
+
+	if (AssetPath.Path.IsEmpty())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportFromBVH: AssetPath is empty.");
+		return;
+	}
+
+	if (!FPaths::DirectoryExists(ImportPath.Path))
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportFromBVH: Directory {Directory} doesn't exist.", ImportPath.Path);
+		return;
+	}
+
+	if (!FPaths::DirectoryExists(AssetPath.Path))
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportFromBVH: Directory {Directory} doesn't exist.", AssetPath.Path);
+		return;
+	}
+
+
+	IFileManager& FileManager = IFileManager::Get();
+
+	TArray<FString> FoundFiles;
+	FileManager.FindFiles(FoundFiles, *(ImportPath.Path + TEXT("/*.bvh")), true, false);
+
+	FScopedSlowTask SlowTask(FoundFiles.Num(), LOCTEXT("ImportingFromBVH", "Importing From BVH"));
+	SlowTask.MakeDialog(true);
+
+	for (const FString& File : FoundFiles)
+	{
+		SlowTask.EnterProgressFrame();
+		if (SlowTask.ShouldCancel()) { break; }
+
+		if (bIgnoreMirrored && File.EndsWith(TEXT("_mirrored.bvh"))) { continue; }
+
+		FString BVHContents;
+		if (FFileHelper::LoadFileToString(BVHContents, *(ImportPath.Path + TEXT("/") + File)))
+		{
+			int32 ActiveIdx = INDEX_NONE;
+			bool bEndSite = false;
+			int32 FrameNum = 0;
+			int32 FrameIdx = 0;
+			float FrameTime = 0.0f;
+			int32 ChannelNum = 0;
+			EAnimDatabaseRotationOrder RotationOrder = EAnimDatabaseRotationOrder::XYZ;
+			TArray<int32> LocationOrder = { 0, 1, 2 };
+
+			TArray<FString> BoneNames;
+			TArray<int32> BoneParents;
+			TArray<FQuat4f> BoneOrients;
+			TArray<FVector3f> BoneOffsets;
+			TLearningArray<2, FVector3f> BoneLocations;
+			TLearningArray<2, FQuat4f> BoneRotations;
+
+			TArray<FString> Lines;
+			BVHContents.ParseIntoArrayLines(Lines);
+			for (const FString& Line : Lines)
+			{
+				if (Line.Contains(TEXT("HIERARCHY"))) { continue; }
+				if (Line.Contains(TEXT("MOTION"))) { continue; }
+
+				if (Line.Contains(TEXT("ROOT")) || Line.Contains(TEXT("JOINT")))
+				{
+					TArray<FString> Parts;
+					Line.ParseIntoArray(Parts, TEXT(" "), true);
+					BoneNames.Add(ensure(Parts.Num() == 2) ? Parts[1] : TEXT(""));
+					BoneOrients.Add(FQuat4f::Identity);
+					BoneOffsets.Add(FVector3f::ZeroVector);
+					BoneParents.Add(ActiveIdx);
+					ActiveIdx = BoneParents.Num() - 1;
+					continue;
+				}
+
+				if (Line.Contains(TEXT("{"))) { continue; }
+
+				if (Line.Contains(TEXT("}")))
+				{
+					if (bEndSite)
+					{
+						bEndSite = false;
+					}
+					else
+					{
+						ActiveIdx = ActiveIdx == INDEX_NONE ? INDEX_NONE : BoneParents[ActiveIdx];
+					}
+					continue;
+				}
+
+				if (Line.Contains(TEXT("OFFSET")))
+				{
+					TArray<FString> Parts;
+					Line.ParseIntoArray(Parts, TEXT(" "), true);
+
+					if (!bEndSite && ActiveIdx != INDEX_NONE)
+					{
+						BoneOffsets[ActiveIdx] = ensure(Parts.Num() == 4) ? 
+							FVector3f(
+								FCString::Atof(*Parts[1]),
+								FCString::Atof(*Parts[2]),
+								FCString::Atof(*Parts[3])) : FVector3f::ZeroVector;
+					}
+					continue;
+				}
+
+				if (Line.Contains(TEXT("CHANNELS")))
+				{
+					TArray<FString> Parts;
+					Line.ParseIntoArray(Parts, TEXT(" "), true);
+					
+					if (ensure(Parts.Num() > 1))
+					{
+						ChannelNum = FCString::Atoi(*Parts[1]);
+					}
+
+					if (Parts.Num() == 2 + 3)
+					{
+						RotationOrder = UE::AnimDatabase::Private::RotationOrderFromStrings(Parts[2], Parts[3], Parts[4]);
+					}
+					else if (Parts.Num() == 2 + 6)
+					{
+						UE::AnimDatabase::Private::LocationOrderFromStrings(LocationOrder, Parts[2], Parts[3], Parts[4]);
+						RotationOrder = UE::AnimDatabase::Private::RotationOrderFromStrings(Parts[5], Parts[6], Parts[7]);
+					}
+					continue;
+				}
+
+				if (Line.Contains(TEXT("End Site")))
+				{
+					bEndSite = true;
+					continue;
+				}
+
+				if (Line.Contains(TEXT("Frames: ")))
+				{
+					TArray<FString> Parts;
+					Line.ParseIntoArray(Parts, TEXT(" "), true);
+					FrameNum = ensure(Parts.Num() == 2) ? FCString::Atoi(*Parts[1]) : 0;
+					BoneLocations.SetNumUninitialized({ FrameNum, BoneNames.Num() });
+					BoneRotations.SetNumUninitialized({ FrameNum, BoneNames.Num() });
+					for (int32 FillFrameIdx = 0; FillFrameIdx < FrameNum; FillFrameIdx++)
+					{
+						UE::Learning::Array::Copy(BoneLocations[FillFrameIdx], TLearningArrayView<1, const FVector3f>(BoneOffsets));
+						UE::Learning::Array::Copy(BoneRotations[FillFrameIdx], TLearningArrayView<1, const FQuat4f>(BoneOrients));
+					}
+					continue;
+				}
+
+				if (Line.Contains(TEXT("Frame Time: ")))
+				{
+					TArray<FString> Parts;
+					Line.ParseIntoArray(Parts, TEXT(" "), true);
+					FrameTime = ensure(Parts.Num() == 3) ? FCString::Atof(*Parts[2]) : 0;
+					continue;
+				}
+
+				const int32 BoneNum = BoneNames.Num();
+
+				TArray<FString> Parts;
+				Line.ParseIntoArray(Parts, TEXT(" "), true);
+
+				if (ChannelNum == 3)
+				{
+					if (ensure(Parts.Num() == ChannelNum * BoneNum + ChannelNum && FrameIdx < FrameNum))
+					{
+						BoneLocations[FrameIdx][0] = FVector3f(
+							FCString::Atof(*Parts[0]),
+							FCString::Atof(*Parts[1]), 
+							FCString::Atof(*Parts[2]));
+
+						for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+						{
+							BoneRotations[FrameIdx][BoneIdx] = UE::AnimDatabase::Private::QuatFromEuler(FVector3f(
+								FMath::DegreesToRadians(FCString::Atof(*Parts[3 + BoneIdx * 3 + 0])),
+								FMath::DegreesToRadians(FCString::Atof(*Parts[3 + BoneIdx * 3 + 1])),
+								FMath::DegreesToRadians(FCString::Atof(*Parts[3 + BoneIdx * 3 + 2]))), RotationOrder);
+						}
+					}
+
+					FrameIdx++;
+					continue;
+				}
+				
+				if (ChannelNum == 6)
+				{
+					if (ensure(Parts.Num() == ChannelNum * BoneNum && FrameIdx < FrameNum))
+					{
+						for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+						{
+							BoneLocations[FrameIdx][BoneIdx] = FVector3f(
+								FCString::Atof(*Parts[BoneIdx * 6 + LocationOrder[0]]),
+								FCString::Atof(*Parts[BoneIdx * 6 + LocationOrder[1]]),
+								FCString::Atof(*Parts[BoneIdx * 6 + LocationOrder[2]]));
+
+							BoneRotations[FrameIdx][BoneIdx] = UE::AnimDatabase::Private::QuatFromEuler(FVector3f(
+								FMath::DegreesToRadians(FCString::Atof(*Parts[BoneIdx * 6 + 3])),
+								FMath::DegreesToRadians(FCString::Atof(*Parts[BoneIdx * 6 + 4])),
+								FMath::DegreesToRadians(FCString::Atof(*Parts[BoneIdx * 6 + 5]))), RotationOrder);
+						}
+					}
+
+					FrameIdx++;
+					continue;
+				}
+
+				// Didn't parse line correctly...
+				ensure(false);
+			}
+
+			if (!ensure(FrameIdx == FrameNum && FrameNum > 0)) { continue; }
+
+			const int32 BVHBoneNum = BoneNames.Num();
+
+			if (bRemoveRootAxesChangeRotation && BVHBoneNum > 0)
+			{
+				for (int32 LocalFrameIdx = 0; LocalFrameIdx < FrameNum; LocalFrameIdx++)
+				{
+					const FQuat4f Adjustment = FQuat4f::MakeFromRotationVector(FVector3f(+UE_HALF_PI, 0.0f, 0.0f));
+					BoneRotations[LocalFrameIdx][0] = Adjustment * BoneRotations[LocalFrameIdx][0];
+					BoneLocations[LocalFrameIdx][0] = Adjustment.RotateVector(BoneLocations[LocalFrameIdx][0]);
+				}
+			}
+
+			const int32 DatabaseBoneNum = Database->GetBoneNum();
+
+			UE::AnimDatabase::FPoseData PoseData;
+			PoseData.Resize(FrameNum, DatabaseBoneNum);
+			UE::AnimDatabase::PoseData::Reset(PoseData.View(), Database->GetSkeleton()->GetReferenceSkeleton().GetRefBonePose());
+
+			TLearningArray<2, FVector3f> GlobalBoneLocations = BoneLocations;
+			TLearningArray<2, FQuat4f> GlobalBoneRotations = BoneRotations;
+			for (int32 LocalFrameIdx = 0; LocalFrameIdx < FrameNum; LocalFrameIdx++)
+			{
+				for (int32 BoneIdx = 0; BoneIdx < BVHBoneNum; BoneIdx++)
+				{
+					const int32 ParentIdx = BoneParents[BoneIdx];
+					check(ParentIdx < BoneIdx);
+					if (ParentIdx != INDEX_NONE)
+					{
+						GlobalBoneLocations[LocalFrameIdx][BoneIdx] = GlobalBoneRotations[LocalFrameIdx][ParentIdx].RotateVector(GlobalBoneLocations[LocalFrameIdx][BoneIdx]) + GlobalBoneLocations[LocalFrameIdx][ParentIdx];
+						GlobalBoneRotations[LocalFrameIdx][BoneIdx] = GlobalBoneRotations[LocalFrameIdx][ParentIdx] * GlobalBoneRotations[LocalFrameIdx][BoneIdx];
+					}
+				}
+			}
+
+			for (int32 LocalFrameIdx = 0; LocalFrameIdx < FrameNum; LocalFrameIdx++)
+			{
+				for (int32 BoneIdx = 0; BoneIdx < BVHBoneNum; BoneIdx++)
+				{
+					const int32 DatabaseBoneIdx = Database->FindBoneIndex(FName(BoneNames[BoneIdx]));
+					if (DatabaseBoneIdx == INDEX_NONE) { continue; }
+
+					const FQuat4f BoneRotation = GlobalBoneRotations[LocalFrameIdx][BoneIdx];
+					const FVector3f BoneLocation = GlobalBoneLocations[LocalFrameIdx][BoneIdx];
+
+					FMatrix44f BoneTransform = FTransform3f(GlobalBoneRotations[LocalFrameIdx][BoneIdx], GlobalBoneLocations[LocalFrameIdx][BoneIdx]).ToMatrixNoScale();
+					for (int32 Idx = 0; Idx < 4; Idx++) { Swap(BoneTransform.M[1][Idx], BoneTransform.M[2][Idx]); }
+
+					for (int32 Idx = 0; Idx < 3; Idx++)
+					{
+						const float Y = BoneTransform.M[1][Idx];
+						const float Z = BoneTransform.M[2][Idx];
+						BoneTransform.M[2][Idx] = +Y;
+						BoneTransform.M[1][Idx] = -Z;
+					}
+
+					FMatrix44f ParentTransform = FMatrix44f::Identity;
+					if (BoneParents[BoneIdx] != INDEX_NONE)
+					{
+						FVector3f ParentLocation = GlobalBoneLocations[LocalFrameIdx][BoneParents[BoneIdx]];
+						FQuat4f ParentRotation = GlobalBoneRotations[LocalFrameIdx][BoneParents[BoneIdx]];
+						ParentTransform = FTransform3f(ParentRotation, ParentLocation).ToMatrixNoScale();
+					}
+
+					for (int32 Idx = 0; Idx < 4; Idx++) { Swap(ParentTransform.M[1][Idx], ParentTransform.M[2][Idx]); }
+
+					for (int32 Idx = 0; Idx < 3; Idx++)
+					{
+						const float Y = ParentTransform.M[1][Idx];
+						const float Z = ParentTransform.M[2][Idx];
+						ParentTransform.M[2][Idx] = +Y;
+						ParentTransform.M[1][Idx] = -Z;
+					}
+
+					const FMatrix44f LocalTransform = BoneTransform * ParentTransform.Inverse();
+					const FQuat4f LocalRotation = UE::AnimDatabase::Math::MakeQuatFromMatrixRightHanded(LocalTransform).GetNormalized();
+					const FVector3f LocalLocation = FVector3f(LocalTransform.M[3][0], LocalTransform.M[3][1], LocalTransform.M[3][2]);
+
+					if (BoneIdx == 0)
+					{
+						PoseData.RootData.RootLocations[LocalFrameIdx] = (FVector)LocalLocation;
+						PoseData.RootData.RootRotations[LocalFrameIdx] = LocalRotation;
+					}
+					else
+					{
+						PoseData.LocalBoneData.BoneLocations[LocalFrameIdx][DatabaseBoneIdx] = LocalLocation;
+						PoseData.LocalBoneData.BoneRotations[LocalFrameIdx][DatabaseBoneIdx] = LocalRotation;
+					}
+				}
+			}
+
+
+			TArray<int32> UsedBones;
+			UE::AnimDatabase::PoseData::ComputeUsedBones(UsedBones, PoseData.LocalBoneData.ConstView(), Database->Skeleton->GetReferenceSkeleton().GetRefBonePose());
+
+			// Create Asset
+
+			FString AssetName = File;
+			AssetName.RemoveFromEnd(TEXT(".bvh"));
+
+			FString PathPackageName;
+			if (!FPackageName::TryConvertFilenameToLongPackageName(AssetPath.Path, PathPackageName))
+			{
+				UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportFromBVH: Unable to convert path '{Path}' to package name.", AssetPath.Path);
+				continue;
+			}
+
+			const FString PackageName = PathPackageName + TEXT("/") + AssetName;
+
+			UPackage* Package = CreatePackage(*PackageName);
+			if (!Package)
+			{
+				UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportFromBVH: Unable to create package '{PackageName}'.", PackageName);
+				continue;
+			}
+			Package->FullyLoad();
+
+			// Find or Create Anim Sequence
+
+			UAnimSequence* NewAnimSequence = FindObject<UAnimSequence>(nullptr, PackageName + TEXT(".") + AssetName);
+			if (!NewAnimSequence)
+			{
+				NewAnimSequence = NewObject<UAnimSequence>(Package, FName(*AssetName), RF_Public | RF_Standalone);
+			}
+
+			if (!NewAnimSequence)
+			{
+				UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportFromBVH: Unable to create new AnimSequence.");
+				continue;
+			}
+
+			// Setup Sequence
+
+			const FFrameRate AnimFrameRate = FFrameRate(FMath::RoundToInt(1.0f / FMath::Max(FrameTime, UE_SMALL_NUMBER)), 1);
+			if (AnimFrameRate != Database->GetFrameRate())
+			{
+				UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseImportFromBVH: Animation FrameRate ({0}/{1}) does not match database ({2}/{0}).", 
+					AnimFrameRate.Numerator, AnimFrameRate.Denominator, Database->GetFrameRate().Numerator, Database->GetFrameRate().Denominator);
+			}
+
+			const bool bShouldTransact = false;
+
+			NewAnimSequence->ResetAnimation();
+			NewAnimSequence->SetSkeleton(Database->Skeleton);
+			NewAnimSequence->bForceRootLock = true;
+			NewAnimSequence->bEnableRootMotion = true;
+
+			TScriptInterface<IAnimationDataController> Controller = NewAnimSequence->GetDataModel()->GetController();
+			Controller->OpenBracket(LOCTEXT("CreateAnimSequence", "Creating Animation Sequence"), bShouldTransact);
+			Controller->InitializeModel();
+			Controller->SetFrameRate(AnimFrameRate, bShouldTransact);
+			Controller->SetNumberOfFrames(FrameNum - 1, bShouldTransact);
+
+			// Key initial bone data to reference pose
+
+			TArray<FVector> AssetBonePositions;
+			TArray<FQuat> AssetBoneRotations;
+			TArray<FVector> AssetBoneScales;
+			AssetBonePositions.SetNumUninitialized(FrameNum);
+			AssetBoneRotations.SetNumUninitialized(FrameNum);
+			AssetBoneScales.SetNumUninitialized(FrameNum);
+
+			const FReferenceSkeleton ReferenceSkeleton = Database->GetSkeleton()->GetReferenceSkeleton();
+
+			for (int32 LocalBoneIdx : UsedBones)
+			{
+				const FTransform RefTransform = ReferenceSkeleton.GetRefBonePose()[LocalBoneIdx];
+				const FName BoneName = ReferenceSkeleton.GetBoneName(LocalBoneIdx);
+				check(BoneName != NAME_None);
+
+				if (!Controller->GetModel()->IsValidBoneTrackName(BoneName))
+				{
+					Controller->AddBoneCurve(BoneName, bShouldTransact);
+				}
+
+				UE::Learning::Array::Set<1, FVector>(AssetBonePositions, RefTransform.GetLocation());
+				UE::Learning::Array::Set<1, FQuat>(AssetBoneRotations, RefTransform.GetRotation());
+				UE::Learning::Array::Set<1, FVector>(AssetBoneScales, RefTransform.GetScale3D());
+
+				Controller->SetBoneTrackKeys(BoneName, AssetBonePositions, AssetBoneRotations, AssetBoneScales, bShouldTransact);
+			}
+
+			// Set it to the actual animation data
+
+			SetAnimSequencePoseData(NewAnimSequence, Controller, 0, PoseData.ConstView(), UsedBones, bShouldTransact);
+
+			Controller->NotifyPopulated();
+			Controller->CloseBracket(bShouldTransact);
+
+			NewAnimSequence->RefreshCacheData();
+
+			// Inform the asset registry about the creation.
+			Package->MarkPackageDirty();
+			FAssetRegistryModule::AssetCreated(NewAnimSequence);
+
+			// Add to Database
+			if (bAddToDatabase)
+			{
+				Database->Entries.AddUnique(NewAnimSequence);
+				Database->Modify();
+			}
 		}
 	}
 }
@@ -5122,6 +5579,9 @@ void UAnimDatabaseLibrary::DatabaseExportAsAnimSequences(UAnimDatabase* Database
 	UE::AnimDatabase::FPoseData PoseData;
 	UE::AnimDatabase::FPoseGlobalBoneData GlobalPoseData;
 
+	FScopedSlowTask SlowTask(FrameRanges.FrameRangeSet->GetTotalRangeNum(), LOCTEXT("ExportingToAnimSequences", "Exporting to Anim Sequences"));
+	SlowTask.MakeDialog(true);
+
 	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
 
 	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
@@ -5135,6 +5595,9 @@ void UAnimDatabaseLibrary::DatabaseExportAsAnimSequences(UAnimDatabase* Database
 		{
 			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
 			{
+				SlowTask.EnterProgressFrame();
+				if (SlowTask.ShouldCancel()) { return; }
+
 				const int32 FrameStart = FrameRanges.FrameRangeSet->GetEntryRangeStart(EntryIdx, RangeIdx);
 				const int32 FrameNum = FrameRanges.FrameRangeSet->GetEntryRangeLength(EntryIdx, RangeIdx);
 
@@ -6009,11 +6472,110 @@ void UAnimDatabaseLibrary::DatabaseSetToReferencePose(UAnimDatabase* Database, c
 		}, bShouldTransact);
 }
 
+void UAnimDatabaseLibrary::DatabaseRemoveFootGroundPenetration(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName LeftToeBone, const FName RightToeBone, const float ToeBoneLength, const float PelvisHeightAdjustment, const FVector LeftKneeSideVector, const FVector RightKneeSideVector, const FVector LeftToeForwardVector, const FVector RightToeForwardVector, const bool bShouldTransact)
+{
+	if (!Database || !Database->GetSkeleton()) { return; }
+
+	const int32 LeftToeBoneIndex = Database->FindBoneIndex(LeftToeBone);
+	const int32 LeftHeelBoneIndex = Database->GetBoneParent(LeftToeBoneIndex);
+	const int32 LeftKneeBoneIndex = Database->GetBoneParent(LeftHeelBoneIndex);
+	const int32 LeftHipBoneIndex = Database->GetBoneParent(LeftKneeBoneIndex);
+	const int32 LeftPelvisBoneIndex = Database->GetBoneParent(LeftHipBoneIndex);
+
+	const int32 RightToeBoneIndex = Database->FindBoneIndex(RightToeBone);
+	const int32 RightHeelBoneIndex = Database->GetBoneParent(RightToeBoneIndex);
+	const int32 RightKneeBoneIndex = Database->GetBoneParent(RightHeelBoneIndex);
+	const int32 RightHipBoneIndex = Database->GetBoneParent(RightKneeBoneIndex);
+	const int32 RightPelvisBoneIndex = Database->GetBoneParent(RightHipBoneIndex);
+
+	if (LeftToeBoneIndex == INDEX_NONE || RightToeBoneIndex == INDEX_NONE ||
+		LeftHeelBoneIndex == INDEX_NONE || RightHeelBoneIndex == INDEX_NONE ||
+		LeftKneeBoneIndex == INDEX_NONE || RightKneeBoneIndex == INDEX_NONE ||
+		LeftHipBoneIndex == INDEX_NONE || RightHipBoneIndex == INDEX_NONE ||
+		LeftPelvisBoneIndex == INDEX_NONE || RightPelvisBoneIndex == INDEX_NONE)
+	{
+		return; 
+	}
+
+	UE::AnimDatabase::PoseData::ContactPinning::FContactPinningSettings ContactSettings;
+	ContactSettings.ContactHeight = Database->GetSkeleton()->GetReferenceSkeleton().GetBoneAbsoluteTransform(LeftToeBoneIndex).GetLocation().Z;
+	ContactSettings.MinToeHeight = Database->GetSkeleton()->GetReferenceSkeleton().GetBoneAbsoluteTransform(LeftToeBoneIndex).GetLocation().Z;
+	ContactSettings.MinAnkleHeight = Database->GetSkeleton()->GetReferenceSkeleton().GetBoneAbsoluteTransform(LeftHeelBoneIndex).GetLocation().Z;
+	ContactSettings.ToeLength = ToeBoneLength;
+	ContactSettings.HyperExtensionLimit = 0.0f;
+
+	TLearningArray<1, int32> BoneParents;
+	BoneParents.SetNumUninitialized({ Database->GetBoneNum() });
+	Database->GetBoneParentsToArrayView(BoneParents);
+
+	DatabaseModifyPoseData(Database, FrameRanges, [
+		Database, 
+		PelvisHeightAdjustment,
+		LeftPelvisBoneIndex,
+		RightPelvisBoneIndex,
+		LeftHipBoneIndex,
+		RightHipBoneIndex,
+		LeftKneeBoneIndex,
+		RightKneeBoneIndex,
+		LeftHeelBoneIndex,
+		RightHeelBoneIndex,
+		LeftToeBoneIndex,
+		RightToeBoneIndex,
+		LeftKneeSideVector,
+		RightKneeSideVector,
+		LeftToeForwardVector,
+		RightToeForwardVector,
+		&BoneParents,
+		&ContactSettings
+	](const UE::AnimDatabase::FPoseDataView& InOutPoseData)
+		{
+			const int32 FrameNum = InOutPoseData.GetFrameNum();
+			const int32 BoneNum = InOutPoseData.GetBoneNum();
+
+			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+			{
+				InOutPoseData.LocalBoneData.BoneLocations[FrameIdx][LeftPelvisBoneIndex] += FVector3f(0.0f, 0.0f, PelvisHeightAdjustment);
+			}
+		
+			UE::AnimDatabase::FPoseGlobalBoneData GlobalData;
+			GlobalData.Resize(FrameNum, BoneNum);
+
+			UE::AnimDatabase::PoseData::ForwardKinematics(
+				GlobalData.View(), 
+				InOutPoseData.LocalBoneData.ConstView(), 
+				InOutPoseData.RootData.ConstView(),
+				BoneParents);
+
+			UE::AnimDatabase::PoseData::ContactPinning::RemoveFootGroundPenetration(
+				GlobalData.View(),
+				InOutPoseData.LocalBoneData,
+				InOutPoseData.RootData.ConstView(),
+				BoneParents,
+				{ LeftPelvisBoneIndex, RightPelvisBoneIndex },
+				{ LeftHipBoneIndex, RightHipBoneIndex },
+				{ LeftKneeBoneIndex, RightKneeBoneIndex },
+				{ LeftHeelBoneIndex, RightHeelBoneIndex },
+				{ LeftToeBoneIndex, RightToeBoneIndex },
+				{ (FVector3f)(LeftKneeSideVector), (FVector3f)RightKneeSideVector },
+				{ (FVector3f)(LeftToeForwardVector), (FVector3f)RightToeForwardVector },
+				ContactSettings);
+
+		}, bShouldTransact);
+}
+
 void UAnimDatabaseFunction_ExportBVH::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
 {
 	if (!ExportDirectory.Path.IsEmpty())
 	{
 		UAnimDatabaseLibrary::DatabaseExportAsBVH(InDatabase, InFrameRanges, ExportDirectory, bAddRootAxesChangeRotation, RotationOrder);
+	}
+}
+
+void UAnimDatabaseFunction_ImportBVH::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
+{
+	if (!ImportDirectory.Path.IsEmpty() && !AssetDirectory.Path.IsEmpty())
+	{
+		UAnimDatabaseLibrary::DatabaseImportFromBVH(InDatabase, ImportDirectory, AssetDirectory, bRemoveRootAxesChangeRotation, bAddToDatabase, bIgnoreMirrored);
 	}
 }
 
@@ -6290,6 +6852,11 @@ void UAnimDatabaseFunction_AdjustNeckRotation::Run_Implementation(UAnimDatabase*
 		bShouldTransact);
 }
 
+void UAnimDatabaseFunction_RemoveFootGroundPenetration::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
+{
+	UAnimDatabaseLibrary::DatabaseRemoveFootGroundPenetration(InDatabase, InFrameRanges, LeftToeBone, RightToeBone, ToeBoneLength, PelvisHeightAdjustment, LeftKneeSideVector, RightKneeSideVector, LeftToeForwardVector, RightToeForwardVector, bShouldTransact);
+}
+
 void UAnimDatabaseFunction_Statistics::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
 {
 	UAnimDatabaseFrameRangesLibrary::FrameRangesStatistics(Statistics, InDatabase, InFrameRanges);
@@ -6399,6 +6966,67 @@ void UAnimDatabaseDebugDraw_ContactCurves::DrawDebug_Implementation(
 			FRotator(0.0f, -90.0f, 0.0f),
 			UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(IdentifierColor));
 	}
+}
+
+void UAnimDatabaseDebugDraw_Multi::InitializeDrawDebug_Implementation(const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges)
+{
+	for (TObjectPtr<UAnimDatabaseDebugDraw>& DrawerObject : Drawers)
+	{
+		if (DrawerObject) { DrawerObject->InitializeDrawDebug(InDatabase, InFrameRanges); }
+	}
+}
+
+void UAnimDatabaseDebugDraw_Multi::DrawDebug_Implementation(
+	const FDebugDrawer& Drawer,
+	const FAnimDatabasePoseState& InPoseState,
+	const UAnimDatabase* InDatabase,
+	const FAnimDatabaseFrameRanges& InFrameRanges,
+	const FTransform& RangeViewportTransform,
+	const int32 SequenceIdx,
+	const float SequenceTime,
+	const int32 RangeStart,
+	const int32 RangeLength,
+	const FLinearColor& IdentifierColor)
+{
+	for (TObjectPtr<UAnimDatabaseDebugDraw>& DrawerObject : Drawers)
+	{
+		if (DrawerObject)
+		{
+			DrawerObject->DrawDebug(
+				Drawer,
+				InPoseState,
+				InDatabase, 
+				InFrameRanges,
+				RangeViewportTransform,
+				SequenceIdx,
+				SequenceTime,
+				RangeStart,
+				RangeLength,
+				IdentifierColor);
+		}
+	}
+}
+
+void UAnimDatabaseDebugDraw_RootOrientation::DrawDebug_Implementation(
+	const FDebugDrawer& Drawer,
+	const FAnimDatabasePoseState& InPoseState,
+	const UAnimDatabase* InDatabase,
+	const FAnimDatabaseFrameRanges& InFrameRanges,
+	const FTransform& RangeViewportTransform,
+	const int32 SequenceIdx,
+	const float SequenceTime,
+	const int32 RangeStart,
+	const int32 RangeLength,
+	const FLinearColor& IdentifierColor)
+{
+	UDrawDebugLibrary::DrawDebugMoverOrientation(
+		Drawer,
+		UAnimDatabasePoseStateLibrary::PoseStateRootLocation(InPoseState) + FVector(0.0, 0.0, FloorOffset),
+		UAnimDatabasePoseStateLibrary::PoseStateRootRotation(InPoseState),
+		UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(IdentifierColor, 1.0f),
+		true,
+		ForwardVector,
+		Radius);
 }
 
 void UAnimDatabaseDebugDraw_RootVelocity::InitializeDrawDebug_Implementation(const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges)

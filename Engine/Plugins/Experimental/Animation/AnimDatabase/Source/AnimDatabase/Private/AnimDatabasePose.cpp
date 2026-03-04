@@ -49,6 +49,18 @@ namespace UE::AnimDatabase
 		return ConstView().Slice(FrameStart, FrameNum);
 	}
 
+	FPoseRootDataConstView FPoseRootDataView::ConstView() const
+	{
+		FPoseRootDataConstView View;
+		View.RootLocations = RootLocations;
+		View.RootRotations = RootRotations;
+		View.RootScales = RootScales;
+		View.RootLinearVelocities = RootLinearVelocities;
+		View.RootAngularVelocities = RootAngularVelocities;
+		View.RootScalarVelocities = RootScalarVelocities;
+		return View;
+	}
+
 	FPoseRootDataView FPoseRootDataView::Slice(const int32 FrameStart, const int32 FrameNum) const
 	{
 		FPoseRootDataView View;
@@ -3591,6 +3603,7 @@ namespace UE::AnimDatabase
 				const TArrayView<const int32> AnkleBoneIndices,
 				const TArrayView<const int32> ToeBoneIndices,
 				const TArrayView<const FVector3f> KneeSideVectors,
+				const TArrayView<const FVector3f> ToeForwardVectors,
 				const float DeltaTime,
 				const FContactPinningSettings& Settings)
 			{
@@ -3605,6 +3618,7 @@ namespace UE::AnimDatabase
 				check(InOutContactState.GetBoneNum() == AnkleBoneIndices.Num());
 				check(InOutContactState.GetBoneNum() == ToeBoneIndices.Num());
 				check(InOutContactState.GetBoneNum() == KneeSideVectors.Num());
+				check(InOutContactState.GetBoneNum() == ToeForwardVectors.Num());
 
 				const int32 FrameNum = InOutContactState.GetFrameNum();
 				const int32 BoneNum = InOutContactState.GetBoneNum();
@@ -3745,7 +3759,133 @@ namespace UE::AnimDatabase
 					for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
 					{
 						const FVector ToeEndCurr =
-							(FVector)InOutPoseGlobalBoneData.BoneRotations[FrameIdx][ToeBoneIndices[BoneIdx]].RotateVector(FVector3f(-Settings.ToeLength, 0.0f, 0.0f)) +
+							(FVector)InOutPoseGlobalBoneData.BoneRotations[FrameIdx][ToeBoneIndices[BoneIdx]].RotateVector(Settings.ToeLength * ToeForwardVectors[BoneIdx]) +
+							InOutPoseGlobalBoneData.BoneLocations[FrameIdx][ToeBoneIndices[BoneIdx]];
+
+						FVector ToeEndTarg = ToeEndCurr;
+						ToeEndTarg.Z = FMath::Max(ToeEndTarg.Z, Settings.MinToeHeight);
+
+						ContactLookAtIK(
+							InOutPoseLocalBoneData.BoneRotations[FrameIdx][ToeBoneIndices[BoneIdx]],
+							InOutPoseGlobalBoneData.BoneRotations[FrameIdx][AnkleBoneIndices[BoneIdx]],
+							InOutPoseGlobalBoneData.BoneRotations[FrameIdx][ToeBoneIndices[BoneIdx]],
+							InOutPoseGlobalBoneData.BoneLocations[FrameIdx][ToeBoneIndices[BoneIdx]],
+							ToeEndCurr,
+							ToeEndTarg);
+					}
+				}
+			}
+
+			void RemoveFootGroundPenetration(
+				const FPoseGlobalBoneDataView& InOutPoseGlobalBoneData,
+				const FPoseLocalBoneDataView& InOutPoseLocalBoneData,
+				const FPoseRootDataConstView& InPoseRootData,
+				const TArrayView<const int32> InBoneParents,
+				const TArrayView<const int32> PelvisBoneIndices,
+				const TArrayView<const int32> HipBoneIndices,
+				const TArrayView<const int32> KneeBoneIndices,
+				const TArrayView<const int32> AnkleBoneIndices,
+				const TArrayView<const int32> ToeBoneIndices,
+				const TArrayView<const FVector3f> KneeSideVectors,
+				const TArrayView<const FVector3f> ToeForwardVectors,
+				const FContactPinningSettings& Settings)
+			{
+				check(InOutPoseGlobalBoneData.GetFrameNum() == InOutPoseLocalBoneData.GetFrameNum());
+				check(InOutPoseGlobalBoneData.GetFrameNum() == InPoseRootData.GetFrameNum());
+				check(PelvisBoneIndices.Num() == HipBoneIndices.Num());
+				check(PelvisBoneIndices.Num() == KneeBoneIndices.Num());
+				check(PelvisBoneIndices.Num() == AnkleBoneIndices.Num());
+				check(PelvisBoneIndices.Num() == ToeBoneIndices.Num());
+				check(PelvisBoneIndices.Num() == KneeSideVectors.Num());
+				check(PelvisBoneIndices.Num() == ToeForwardVectors.Num());
+
+				const int32 FrameNum = InOutPoseGlobalBoneData.GetFrameNum();
+				const int32 BoneNum = PelvisBoneIndices.Num();
+
+				TArray<int32, TInlineAllocator<32>> RequiredBones;
+				TArray<int32, TInlineAllocator<32>> Lhs;
+				TArray<int32, TInlineAllocator<32>> Rhs;
+				for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+				{
+					Lhs = RequiredBones;
+					Rhs.SetNumUninitialized(Math::BoneAscendantsInclusiveNum(ToeBoneIndices[BoneIdx], InBoneParents));
+					Math::BoneAscendantsInclusive(Rhs, ToeBoneIndices[BoneIdx], InBoneParents);
+					RequiredBones.SetNumUninitialized(Math::BoneUnionNum(Lhs, Rhs));
+					Math::BoneUnion(RequiredBones, Lhs, Rhs);
+				}
+
+				PoseData::ForwardKinematicsPartial(
+					InOutPoseGlobalBoneData,
+					InOutPoseLocalBoneData.ConstView(),
+					InPoseRootData,
+					InBoneParents,
+					UE::Learning::FIndexSet(0, InBoneParents.Num()),
+					RequiredBones);
+
+				for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+				{
+					for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+					{
+						FVector ToePosition = InOutPoseGlobalBoneData.BoneLocations[FrameIdx][ToeBoneIndices[BoneIdx]];
+						ToePosition.Z = FMath::Max(ToePosition.Z, Settings.MinToeHeight);
+
+						FVector AnklePosition = ToePosition + (InOutPoseGlobalBoneData.BoneLocations[FrameIdx][AnkleBoneIndices[BoneIdx]] - InOutPoseGlobalBoneData.BoneLocations[FrameIdx][ToeBoneIndices[BoneIdx]]);
+						AnklePosition.Z = FMath::Max(AnklePosition.Z, Settings.MinAnkleHeight);
+
+						ContactTwoBoneIK(
+							InOutPoseLocalBoneData.BoneRotations[FrameIdx][HipBoneIndices[BoneIdx]],
+							InOutPoseLocalBoneData.BoneRotations[FrameIdx][KneeBoneIndices[BoneIdx]],
+							InOutPoseGlobalBoneData.BoneLocations[FrameIdx][HipBoneIndices[BoneIdx]],
+							InOutPoseGlobalBoneData.BoneLocations[FrameIdx][KneeBoneIndices[BoneIdx]],
+							InOutPoseGlobalBoneData.BoneLocations[FrameIdx][AnkleBoneIndices[BoneIdx]],
+							AnklePosition,
+							InOutPoseGlobalBoneData.BoneRotations[FrameIdx][KneeBoneIndices[BoneIdx]].RotateVector(KneeSideVectors[BoneIdx]),
+							InOutPoseGlobalBoneData.BoneRotations[FrameIdx][HipBoneIndices[BoneIdx]],
+							InOutPoseGlobalBoneData.BoneRotations[FrameIdx][KneeBoneIndices[BoneIdx]],
+							InOutPoseGlobalBoneData.BoneRotations[FrameIdx][PelvisBoneIndices[BoneIdx]],
+							Settings.HyperExtensionLimit);
+					}
+				}
+
+				PoseData::ForwardKinematicsPartial(
+					InOutPoseGlobalBoneData,
+					InOutPoseLocalBoneData.ConstView(),
+					InPoseRootData,
+					InBoneParents,
+					UE::Learning::FIndexSet(0, InBoneParents.Num()),
+					RequiredBones);
+
+				for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+				{
+					for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+					{
+						FVector ToePosition = InOutPoseGlobalBoneData.BoneLocations[FrameIdx][ToeBoneIndices[BoneIdx]];
+						ToePosition.Z = FMath::Max(ToePosition.Z, Settings.MinToeHeight);
+
+						ContactLookAtIK(
+							InOutPoseLocalBoneData.BoneRotations[FrameIdx][AnkleBoneIndices[BoneIdx]],
+							InOutPoseGlobalBoneData.BoneRotations[FrameIdx][KneeBoneIndices[BoneIdx]],
+							InOutPoseGlobalBoneData.BoneRotations[FrameIdx][AnkleBoneIndices[BoneIdx]],
+							InOutPoseGlobalBoneData.BoneLocations[FrameIdx][AnkleBoneIndices[BoneIdx]],
+							InOutPoseGlobalBoneData.BoneLocations[FrameIdx][ToeBoneIndices[BoneIdx]],
+							ToePosition);
+					}
+				}
+
+				PoseData::ForwardKinematicsPartial(
+					InOutPoseGlobalBoneData,
+					InOutPoseLocalBoneData.ConstView(),
+					InPoseRootData,
+					InBoneParents,
+					UE::Learning::FIndexSet(0, InBoneParents.Num()),
+					RequiredBones);
+
+				for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+				{
+					for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+					{
+						const FVector ToeEndCurr =
+							(FVector)InOutPoseGlobalBoneData.BoneRotations[FrameIdx][ToeBoneIndices[BoneIdx]].RotateVector(Settings.ToeLength * ToeForwardVectors[BoneIdx]) +
 							InOutPoseGlobalBoneData.BoneLocations[FrameIdx][ToeBoneIndices[BoneIdx]];
 
 						FVector ToeEndTarg = ToeEndCurr;

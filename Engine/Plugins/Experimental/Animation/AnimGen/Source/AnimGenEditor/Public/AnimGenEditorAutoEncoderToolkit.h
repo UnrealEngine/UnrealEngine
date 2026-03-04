@@ -1,0 +1,138 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "TickableEditorObject.h"
+#include "Toolkits/AssetEditorToolkit.h"
+#include "Misc/NotifyHook.h"
+#include "Styling/AppStyle.h"
+#include "AssetDefinitionDefault.h"
+#include "IDetailCustomization.h"
+#include "Widgets/Views/SListView.h"
+
+#include "AnimGenEditorAutoEncoderToolkit.generated.h"
+
+class IDetailsView;
+class UAnimGenAutoEncoder;
+
+UCLASS()
+class UAnimGenEditorAutoEncoderAssetDefinition : public UAssetDefinitionDefault
+{
+	GENERATED_BODY()
+
+public:
+
+	virtual FText GetAssetDisplayName() const override final;
+	virtual FLinearColor GetAssetColor() const override final;
+	virtual TSoftClassPtr<UObject> GetAssetClass() const override final;
+	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override final;
+	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override final;
+};
+
+namespace UE::AnimDatabase::Editor
+{
+	class FPreviewScene;
+	class FViewportClient;
+	struct FTimelineModel;
+	struct FTimelineTracksModel;
+	struct FQueryEntry;
+}
+
+namespace UE::AnimGen::Editor
+{
+	struct FAutoEncoderTrainingModel;
+
+	/** Details customization used to render the appropriate UI for the UAnimGenAutoEncoderTrainingSettings object */
+	class FAutoEncoderTrainingSettingsDetails : public IDetailCustomization
+	{
+	public:
+
+		static TSharedRef<IDetailCustomization> MakeInstance();
+
+		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+
+		/** Callback to generate a single row of the list of ranges */
+		TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<AnimDatabase::Editor::FQueryEntry> Item, const TSharedRef<STableViewBase>& OwnerTable);
+
+		/** Callback for when the selection changes */
+		void OnSelectionChanged(TSharedPtr<AnimDatabase::Editor::FQueryEntry> SelectedItem, ESelectInfo::Type SelectInfo);
+
+	private:
+
+		/** Keep track of the selected items so we can see when they change */
+		TArray<TSharedPtr<AnimDatabase::Editor::FQueryEntry>> SelectedItems;
+
+		/** ListView for all the FQueryEntry items in the query */
+		TSharedPtr<SListView<TSharedPtr<AnimDatabase::Editor::FQueryEntry>>> ListView;
+	};
+
+	/** Details customization for the auto encoder */
+	class FAutoEncoderDetails : public IDetailCustomization
+	{
+	public:
+
+		static TSharedRef<IDetailCustomization> MakeInstance();
+
+		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+	};
+
+	class FAutoEncoderToolkit : public FAssetEditorToolkit, public FTickableEditorObject
+	{
+	public:
+
+		void InitAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UAnimGenAutoEncoder* InAutoEncoder);
+
+		virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
+		virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
+		virtual FName GetToolkitFName() const override;
+		virtual FText GetBaseToolkitName() const override;
+		virtual FText GetToolkitName() const override;
+		virtual FLinearColor GetWorldCentricTabColorScale() const override;
+		virtual FString GetWorldCentricTabPrefix() const override;
+
+		/** Reconstruct the timeline widget. This can be used for when new ranges are selected. */
+		void ReconstructTimelineWidget();
+
+		/** Begin FTickableEditorObject interface */
+		virtual void Tick(float DeltaTime) override;
+		virtual TStatId GetStatId() const override;
+		/** End FTickableEditorObject interface */
+
+		/** We keep a pointer to the autoencoder asset. We assume this will out-live the editor toolkit. */
+		UAnimGenAutoEncoder* AutoEncoder = nullptr;
+
+		/** Model for the timeline Widget */
+		TSharedPtr<AnimDatabase::Editor::FTimelineModel> TimelineModel;
+
+		/** Model for the tracks Widget */
+		TSharedPtr<AnimDatabase::Editor::FTimelineTracksModel> TracksModel;
+
+		/** AutoEncoder Training model */
+		TSharedPtr<FAutoEncoderTrainingModel> TrainingModel;
+
+		/** Preview Scene for the viewport Widget */
+		TSharedPtr<AnimDatabase::Editor::FPreviewScene> PreviewScene;
+
+		/** Viewport Tab Widget */
+		TSharedPtr<SWidget> ViewportWidget;
+
+		/** Asset details Tab Widget */
+		TSharedPtr<IDetailsView> EditingAssetWidget;
+
+		/** Preview Settings Tab Widget */
+		TSharedPtr<SWidget> PreviewSettingsWidget;
+
+		/** Viewport Settings Tab Widget */
+		TSharedPtr<IDetailsView> ViewportSettingsWidget;
+
+		/* Timeline Tab Widget */
+		TSharedPtr<SWidget> TimelineWidget;
+
+		/** Training Settings Tab Widget */
+		TSharedPtr<IDetailsView> TrainingSettingsWidget;
+
+		/* Training Widget */
+		TSharedPtr<SWidget> TrainingWidget;
+	};
+
+}

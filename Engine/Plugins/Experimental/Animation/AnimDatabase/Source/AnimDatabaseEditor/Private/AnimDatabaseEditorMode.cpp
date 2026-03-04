@@ -177,7 +177,10 @@ namespace UE::AnimDatabase::Editor
 			RangeTrajectoryLocations.SetNum(QueryRangeNum);
 			RangeTrajectoryRotations.SetNum(QueryRangeNum);
 
-			Database->WaitForCompressionOnAnimSequencesFromArrayView(Database->Query->QueryRanges.FrameRangeSet->GetEntrySequences());
+			if (Database->Query->QueryRanges.IsValid())
+			{
+				Database->WaitForCompressionOnAnimSequencesFromArrayView(Database->Query->QueryRanges.FrameRangeSet->GetEntrySequences());
+			}
 
 			ParallelFor(QueryRangeNum, [this, Database](int32 RangeIdx)
 				{
