@@ -159,6 +159,12 @@ private:
 class FDetailCategoryImpl : public IDetailCategoryBuilder, public FDetailTreeNode, public TSharedFromThis<FDetailCategoryImpl>
 {
 public:
+
+	static FString DetailCategories;
+	static FString TransientPerViewDetailCategories;
+	static FString PersistentPerViewDetailCategories;
+
+public:
 	FDetailCategoryImpl(FName InCategoryName, TSharedRef<FDetailLayoutBuilderImpl> InDetailLayout);
 	~FDetailCategoryImpl();
 
@@ -351,6 +357,12 @@ public:
 
 private:
 	virtual void OnItemExpansionChanged(bool bIsExpanded, bool bShouldSaveState) override;
+
+	/** Return string key for the given struct in config .ini for this details view's categories */
+	const FString& GetDetailCategoriesExpansionSection() const;
+
+	/** Return string key for the given struct in config .ini for this details view */
+	FString GetCategoryPathConfigKey(const FString& InPath) const;
 
 	/**
 	 * Generates children for all layouts.

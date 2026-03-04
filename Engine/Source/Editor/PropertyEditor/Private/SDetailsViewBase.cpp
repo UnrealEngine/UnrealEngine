@@ -4,6 +4,7 @@
 
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
+#include "Containers/StringFwd.h"
 #include "Engine/Engine.h"
 #include "GameFramework/Actor.h"
 #include "Misc/ConfigCacheIni.h"
@@ -24,6 +25,40 @@
 #include "ScopedTransaction.h"
 #include "SDetailNameArea.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
+
+static FString DetailPropertyExpansion = TEXT("DetailPropertyExpansion");
+static FString TransientPerViewDetailPropertyExpansion = TEXT("TransientPerViewDetailPropertyExpansion");
+static FString PersistentPerViewDetailPropertyExpansion = TEXT("PersistentPerViewDetailPropertyExpansion");
+
+static FString DetailCustomWidgetExpansion = TEXT("DetailCustomWidgetExpansion");
+static FString TransientPerViewDetailCustomWidgetExpansion = TEXT("TransientPerViewDetailCustomWidgetExpansion");
+static FString PersistentPerViewDetailCustomWidgetExpansion = TEXT("PersistentPerViewDetailCustomWidgetExpansion");
+
+void SDetailsViewBase::ResetTransientPerViewDetailExpansion()
+{
+	GConfig->RemoveSectionFromBranch(*TransientPerViewDetailPropertyExpansion, *GEditorPerProjectIni);
+	GConfig->RemoveSectionFromBranch(*TransientPerViewDetailCustomWidgetExpansion, *GEditorPerProjectIni);
+	GConfig->RemoveSectionFromBranch(*FDetailCategoryImpl::TransientPerViewDetailCategories, *GEditorPerProjectIni);
+}
+
+void SDetailsViewBase::ResetPersistentPerViewDetailExpansion()
+{
+	GConfig->RemoveSectionFromBranch(*PersistentPerViewDetailPropertyExpansion, *GEditorPerProjectIni);
+	GConfig->RemoveSectionFromBranch(*PersistentPerViewDetailCustomWidgetExpansion, *GEditorPerProjectIni);
+	GConfig->RemoveSectionFromBranch(*FDetailCategoryImpl::PersistentPerViewDetailCategories, *GEditorPerProjectIni);
+}
+
+static FAutoConsoleCommand ResetTransientPerViewDetailExpansionCommand(
+	TEXT("PropertyEditor.ResetTransientPerViewDetailExpansion"),
+	TEXT("Removes all transient per view detail expansions. These or automatically purged without read on editor startup to avoid incremental file bloat."),
+	FConsoleCommandDelegate::CreateStatic(&SDetailsViewBase::ResetTransientPerViewDetailExpansion)
+);
+
+static FAutoConsoleCommand ResetPersistentPerViewDetailExpansionCommand(
+	TEXT("PropertyEditor.ResetPersistentPerViewDetailExpansion"),
+	TEXT("Removes all persistent per view detail expansions."),
+	FConsoleCommandDelegate::CreateStatic(&SDetailsViewBase::ResetPersistentPerViewDetailExpansion)
+);
 
 SDetailsViewBase::SDetailsViewBase() :
 	  NumVisibleTopLevelObjectNodes(0)
@@ -704,7 +739,7 @@ void SDetailsViewBase::GetExpansionState(UStruct* BaseStruct, FStringPrefixTree&
 	TArray<FString> DetailPropertyExpansionStrings;
 	for (UStruct* Struct = BaseStruct; Struct && ((BaseStruct == Struct) || (Struct != AActor::StaticClass())); Struct = Struct->GetSuperStruct())
 	{
-		GConfig->GetSingleLineArray(TEXT("DetailPropertyExpansion"), *Struct->GetName(), DetailPropertyExpansionStrings, GEditorPerProjectIni);
+		GConfig->GetSingleLineArray(*GetDetailPropertyExpansionSection(), *GetStructExpansionConfigKey(BaseStruct), DetailPropertyExpansionStrings, GEditorPerProjectIni);
 	}
 
 	OutPrefixTree.InsertAll(DetailPropertyExpansionStrings);
@@ -933,6 +968,16 @@ void SDetailsViewBase::SaveCustomExpansionState(const FString& NodePath, bool bI
 bool SDetailsViewBase::GetCustomSavedExpansionState(const FString& NodePath) const
 {
 	return ExpandedDetailNodes.Contains(NodePath);
+}
+
+FName SDetailsViewBase::GetViewIdentifier() const
+{
+	return DetailsViewArgs.ViewIdentifier;
+}
+
+FDetailsViewArgs::EExpansionPersistenceMethod SDetailsViewBase::GetExpansionPersistenceMethod() const
+{
+	return DetailsViewArgs.ExpansionPersistenceMethod;
 }
 
 bool SDetailsViewBase::IsPropertyVisible( const FPropertyAndParent& PropertyAndParent ) const
@@ -1564,6 +1609,52 @@ static void SetExpandedItems(TSharedPtr<FPropertyNode> InPropertyNode, const FSt
 	}
 }
 
+const FString& SDetailsViewBase::GetDetailPropertyExpansionSection() const
+{
+	if (DetailsViewArgs.ExpansionPersistenceMethod == FDetailsViewArgs::EExpansionPersistenceMethod::TransientPerViewIdentifier)
+	{
+		return TransientPerViewDetailPropertyExpansion;
+	}
+	else if (DetailsViewArgs.ExpansionPersistenceMethod == FDetailsViewArgs::EExpansionPersistenceMethod::PersistentPerViewIdentifier)
+	{
+		return PersistentPerViewDetailPropertyExpansion;
+	}
+
+	return DetailPropertyExpansion;
+}
+
+const FString& SDetailsViewBase::GetDetailCustomWidgetExpansionSection() const
+{
+	if (DetailsViewArgs.ExpansionPersistenceMethod == FDetailsViewArgs::EExpansionPersistenceMethod::TransientPerViewIdentifier)
+	{
+		return TransientPerViewDetailCustomWidgetExpansion;
+	}
+	else if (DetailsViewArgs.ExpansionPersistenceMethod == FDetailsViewArgs::EExpansionPersistenceMethod::PersistentPerViewIdentifier)
+	{
+		return PersistentPerViewDetailCustomWidgetExpansion;
+	}
+
+	return DetailCustomWidgetExpansion;
+}
+
+FString SDetailsViewBase::GetStructExpansionConfigKey(UStruct* InStruct) const
+{
+	if (DetailsViewArgs.ExpansionPersistenceMethod == FDetailsViewArgs::EExpansionPersistenceMethod::TransientPerViewIdentifier
+		|| DetailsViewArgs.ExpansionPersistenceMethod == FDetailsViewArgs::EExpansionPersistenceMethod::PersistentPerViewIdentifier)
+	{
+		if (ensure(!DetailsViewArgs.ViewIdentifier.IsNone()))
+		{
+			TStringBuilder<128> ViewIdentifierString;
+			ViewIdentifierString.Append(DetailsViewArgs.ViewIdentifier.ToString());
+			ViewIdentifierString.Append(".");
+			ViewIdentifierString.Append(InStruct->GetName());
+			return ViewIdentifierString.ToString();
+		}
+	}
+
+	return InStruct->GetName();
+}
+
 void SDetailsViewBase::SavePreSearchExpandedItems()
 {
 	PreSearchExpandedItems.Clear();
@@ -1717,13 +1808,13 @@ void SDetailsViewBase::SaveExpandedItems(TSharedRef<FPropertyNode> StartNode)
 			if (!bShouldSave)
 			{
 				TArray<FString> DummyExpandedPropertyItems;
-				GConfig->GetSingleLineArray(TEXT("DetailPropertyExpansion"), *Struct->GetName(), DummyExpandedPropertyItems, GEditorPerProjectIni);
+				GConfig->GetSingleLineArray(*GetDetailPropertyExpansionSection(), *GetStructExpansionConfigKey(Struct), DummyExpandedPropertyItems, GEditorPerProjectIni);
 				bShouldSave = DummyExpandedPropertyItems.Num() > 0;
 			}
 
 			if (bShouldSave)
 			{
-				GConfig->SetSingleLineArray(TEXT("DetailPropertyExpansion"), *Struct->GetName(), ExpandedPropertyItems, GEditorPerProjectIni);
+				GConfig->SetSingleLineArray(*GetDetailPropertyExpansionSection(), *GetStructExpansionConfigKey(Struct), ExpandedPropertyItems, GEditorPerProjectIni);
 			}
 		}
 	}
@@ -1742,13 +1833,13 @@ void SDetailsViewBase::SaveExpandedItems(TSharedRef<FPropertyNode> StartNode)
 		if (!bShouldSave)
 		{
 			FString DummyExpandedCustomItemsString;
-			GConfig->GetString(TEXT("DetailCustomWidgetExpansion"), *BestBaseStruct->GetName(), DummyExpandedCustomItemsString, GEditorPerProjectIni);
+			GConfig->GetString(*GetDetailCustomWidgetExpansionSection(), *GetStructExpansionConfigKey(BestBaseStruct), DummyExpandedCustomItemsString, GEditorPerProjectIni);
 			bShouldSave = !DummyExpandedCustomItemsString.IsEmpty();
 		}
 
 		if (bShouldSave)
 		{
-			GConfig->SetString(TEXT("DetailCustomWidgetExpansion"), *BestBaseStruct->GetName(), *ExpandedCustomItemsBuilder, GEditorPerProjectIni);
+			GConfig->SetString(*GetDetailCustomWidgetExpansionSection(), *GetStructExpansionConfigKey(BestBaseStruct), *ExpandedCustomItemsBuilder, GEditorPerProjectIni);
 		}
 	}
 }
@@ -1809,23 +1900,15 @@ void SDetailsViewBase::RestoreExpandedItems(TSharedRef<FPropertyNode> StartNode,
 	}
 	else
 	{
-		//while a valid class, and we're either the same as the base class (for multiple actors being selected and base class is AActor) OR we're not down to AActor yet)
-		TArray<FString> DetailPropertyExpansionStrings;
-		for (UStruct* Struct = BestBaseStruct; Struct && ((BestBaseStruct == Struct) || (Struct != AActor::StaticClass())); Struct = Struct->GetSuperStruct())
-		{
-			GConfig->GetSingleLineArray(TEXT("DetailPropertyExpansion"), *Struct->GetName(), DetailPropertyExpansionStrings, GEditorPerProjectIni);
-		}
-
 		FStringPrefixTree PrefixTree;
-		PrefixTree.InsertAll(DetailPropertyExpansionStrings);
-
+		GetExpansionState(BestBaseStruct, PrefixTree);
 		SetExpandedItems(StartNode, PrefixTree, false);
 	}
 
 	if (BestBaseStruct)
 	{
 		FString ExpandedCustomItems;
-		GConfig->GetString(TEXT("DetailCustomWidgetExpansion"), *BestBaseStruct->GetName(), ExpandedCustomItems, GEditorPerProjectIni);
+		GConfig->GetString(*GetDetailCustomWidgetExpansionSection(), *GetStructExpansionConfigKey(BestBaseStruct), ExpandedCustomItems, GEditorPerProjectIni);
 
 		TArray<FString> ExpandedCustomItemsArray;
 		ExpandedCustomItems.ParseIntoArray(ExpandedCustomItemsArray, TEXT(","), true);

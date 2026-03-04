@@ -23,6 +23,7 @@
 #include "PropertyEditorToolkit.h"
 #include "PropertyRowGenerator.h"
 #include "SDetailsView.h"
+#include "SDetailsViewBase.h"
 #include "SPropertyTreeViewImpl.h"
 #include "SSingleProperty.h"
 #include "SStructureDetailsView.h"
@@ -104,6 +105,8 @@ void FPropertyEditorModule::StartupModule()
 	FDetailsViewStyle::InitializeDetailsViewStyles();
 
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FPropertyEditorModule::RegisterMenus));
+
+	FCoreDelegates::GetOnPostEngineInit().Add(FSimpleMulticastDelegate::FDelegate::CreateStatic(SDetailsViewBase::ResetTransientPerViewDetailExpansion));
 }
 
 void FPropertyEditorModule::ShutdownModule()

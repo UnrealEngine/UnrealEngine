@@ -48,6 +48,14 @@ typedef STreeView< TSharedRef<FDetailTreeNode> > SDetailTree;
 class SDetailsViewBase : public IDetailsViewPrivate
 {
 public:
+
+	/** Global method to remove saved transient detail expansions */
+	static void ResetTransientPerViewDetailExpansion();
+
+	/** Global method to remove saved persistent detail expansions */
+	static void ResetPersistentPerViewDetailExpansion();
+
+public:
 	SDetailsViewBase();
 	virtual ~SDetailsViewBase();
 
@@ -140,6 +148,8 @@ public:
 	void SetNodeExpansionState(TSharedRef<FDetailTreeNode> InTreeNode, bool bExpand, bool bRecursive) override;
 	void SaveCustomExpansionState(const FString& NodePath, bool bIsExpanded) override;
 	bool GetCustomSavedExpansionState(const FString& NodePath) const override;
+	virtual FName GetViewIdentifier() const override;
+	virtual FDetailsViewArgs::EExpansionPersistenceMethod GetExpansionPersistenceMethod() const override;
 	virtual void NotifyFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent) override;
 	void RefreshTree() override;
 	virtual void RequestForceRefresh() override;
@@ -292,6 +302,15 @@ protected:
         /** The time at which this FAnimatingNodeCollection was created, useful for resuming animation on widget reconstruction. */
         double CreationTime = 0.0f;
 	};
+
+	/** Return string key for the given struct in config .ini for this details view's properties */
+	const FString& GetDetailPropertyExpansionSection() const;
+
+	/** Return string key for the given struct in config .ini for this details view's custom widgets */
+	const FString& GetDetailCustomWidgetExpansionSection() const;
+
+	/** Return string key for the given struct in config .ini for this details view */
+	FString GetStructExpansionConfigKey(UStruct* InStruct) const;
 
 	/** Called when a node collection animation completes */
 	void HandleNodeAnimationComplete(FAnimatingNodeCollection* InAnimatedNode);

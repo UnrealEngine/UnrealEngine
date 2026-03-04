@@ -44,6 +44,20 @@ struct FDetailsViewArgs
 		ComponentsAndActorsUseNameArea = 1<<2 | ActorsUseNameArea,
 	};
 
+	/** Enum to set expansion persistence. Used to support saving expansion per details view. */
+	enum class EExpansionPersistenceMethod : uint8
+	{
+		/** Expansion will use default persistence (Global shared per struct type) */
+		Default = 0,
+		/** 
+		 * Expansion will be stored transiently per details view identifier and persist in a single editor session.
+		 * The Expansion will be written to EditorPerProjectUserSettings.ini, but will be cleared without read on editor startup.
+		 */
+		TransientPerViewIdentifier = 1,
+		/** Expansion will be stored per details view identifier and persist on disk. */
+		PersistentPerViewIdentifier = 2,
+	};
+
 	/** Controls how CPF_DisableEditOnInstance nodes will be treated */
 	EEditDefaultsOnlyNodeVisibility DefaultsOnlyVisibility;
 	/** The command list from the host of the details view, allowing child widgets to bind actions with a bound chord */
@@ -66,6 +80,8 @@ struct FDetailsViewArgs
 	TSharedPtr<FExtender> OptionsExtender;
 	/** Identifier for this details view; NAME_None if this view is anonymous */
 	FName ViewIdentifier;
+	/** Persistence method for expansion in this details view */
+	EExpansionPersistenceMethod ExpansionPersistenceMethod;
 	/** Notify hook to call when properties are changed */
 	FNotifyHook* NotifyHook;
 	/** Settings for displaying the name area (@see ENameAreaSettings) */
@@ -143,6 +159,7 @@ public:
 		, ScrollbarAlignment(HAlign_Right)
 	    , DetailsNameWidgetOverrideCustomization(nullptr)
 		, ViewIdentifier(NAME_None)
+		, ExpansionPersistenceMethod(EExpansionPersistenceMethod::Default)
 		, NotifyHook(nullptr)
 		, NameAreaSettings(ActorsUseNameArea)
 		, ColumnWidth(.6f)

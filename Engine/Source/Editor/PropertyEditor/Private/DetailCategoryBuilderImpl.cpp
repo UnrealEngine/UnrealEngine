@@ -19,7 +19,11 @@
 #include "SDetailCategoryTableRow.h"
 #include "StructurePropertyNode.h"
 #include "Styling/StyleColors.h"
- 
+
+FString FDetailCategoryImpl::DetailCategories = TEXT("DetailCategories");
+FString FDetailCategoryImpl::TransientPerViewDetailCategories = TEXT("TransientPerViewDetailCategories");
+FString FDetailCategoryImpl::PersistentPerViewDetailCategories = TEXT("PersistentPerViewDetailCategories");
+
 static void AddLayoutToList(const FDetailLayoutCustomization& Layout, TArray<FDetailLayoutCustomization>& List)
 {
 	if (Layout.bCustom)
@@ -1017,11 +1021,51 @@ void FDetailCategoryImpl::OnItemExpansionChanged(bool bIsExpanded, bool bShouldS
 {
 	if (bRestoreExpansionState && bShouldSaveState)
 	{
+		
 		// Save the collapsed state of this section
-		GConfig->SetBool(TEXT("DetailCategories"), *CategoryPathName, bIsExpanded, GEditorPerProjectIni);
+		GConfig->SetBool(*GetDetailCategoriesExpansionSection(), *GetCategoryPathConfigKey(CategoryPathName), bIsExpanded, GEditorPerProjectIni);
 	}
 
 	OnExpansionChangedDelegate.ExecuteIfBound(bIsExpanded);
+}
+
+const FString& FDetailCategoryImpl::GetDetailCategoriesExpansionSection() const
+{
+	if (const TSharedPtr<IDetailsViewPrivate> DetailsView = GetDetailsViewSharedPtr())
+	{
+		if (DetailsView->GetExpansionPersistenceMethod() == FDetailsViewArgs::EExpansionPersistenceMethod::TransientPerViewIdentifier)
+		{
+			return TransientPerViewDetailCategories;
+		}
+		else if (DetailsView->GetExpansionPersistenceMethod() == FDetailsViewArgs::EExpansionPersistenceMethod::PersistentPerViewIdentifier)
+		{
+			return PersistentPerViewDetailCategories;
+		}
+	}
+
+	return DetailCategories;
+}
+
+FString FDetailCategoryImpl::GetCategoryPathConfigKey(const FString& InPath) const
+{
+	if (const TSharedPtr<IDetailsViewPrivate> DetailsView = GetDetailsViewSharedPtr())
+	{
+		if (DetailsView->GetExpansionPersistenceMethod() == FDetailsViewArgs::EExpansionPersistenceMethod::TransientPerViewIdentifier
+			|| DetailsView->GetExpansionPersistenceMethod() == FDetailsViewArgs::EExpansionPersistenceMethod::PersistentPerViewIdentifier)
+		{
+			if (ensure(!DetailsView->GetViewIdentifier().IsNone()))
+			{
+				TStringBuilder<128> ViewIdentifierString;
+				ViewIdentifierString.Append(DetailsView->GetViewIdentifier().ToString());
+				ViewIdentifierString.Append(".");
+				ViewIdentifierString.Append(InPath);
+				return ViewIdentifierString.ToString();
+			}
+		}
+
+	}
+
+	return InPath;
 }
 
 bool FDetailCategoryImpl::ShouldBeExpanded() const
@@ -1035,7 +1079,7 @@ bool FDetailCategoryImpl::ShouldBeExpanded() const
 		// Collapse by default if there are no simple child nodes
 		bool bShouldBeExpanded = !ContainsOnlyAdvanced() && !bShouldBeInitiallyCollapsed;
 		// Save the collapsed state of this section
-		GConfig->GetBool(TEXT("DetailCategories"), *CategoryPathName, bShouldBeExpanded, GEditorPerProjectIni);
+		GConfig->GetBool(*GetDetailCategoriesExpansionSection(), *GetCategoryPathConfigKey(CategoryPathName), bShouldBeExpanded, GEditorPerProjectIni);
 		return bShouldBeExpanded;
 	}
 	else
