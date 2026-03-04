@@ -48,7 +48,7 @@ namespace UE::UAF::LayeringEditor
 
 	bool ULayerStackLayerItemDetails::IsExpandedByDefault() const
 	{
-		return false;
+		return true;
 	}
 
 	FString ULayerStackLayerItemDetails::GetDisplayString(const FWorkspaceOutlinerItemExport& Export) const
