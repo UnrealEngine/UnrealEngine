@@ -5330,7 +5330,9 @@ private:
     {
         if (_Context._Scope->GetKind() == CScope::EKind::Function)
         {
-            for (const CTypeVariable* TypeVariable : static_cast<const CFunction*>(_Context._Scope)->GetDefinitionsOfKind<CTypeVariable>())
+            CFunction* Function = static_cast<CFunction*>(_Context._Scope);
+            Function->_bIsParametricTypeScope = true;
+            for (const CTypeVariable* TypeVariable : Function->GetDefinitionsOfKind<CTypeVariable>())
             {
                 // @see AnalyzeParam(TSRef<CExprDefinition>, SParamsInfo&)
                 Class->_TypeVariableSubstitutions.Emplace(TypeVariable, TypeVariable, TypeVariable);
@@ -7197,7 +7199,9 @@ private:
     {
         if (_Context._Scope->GetKind() == CScope::EKind::Function)
         {
-            for (const CTypeVariable* TypeVariable : static_cast<const CFunction*>(_Context._Scope)->GetDefinitionsOfKind<CTypeVariable>())
+            CFunction* Function = static_cast<CFunction*>(_Context._Scope);
+            Function->_bIsParametricTypeScope = true;
+            for (const CTypeVariable* TypeVariable : Function->GetDefinitionsOfKind<CTypeVariable>())
             {
                 // @see AnalyzeParam(TSRef<CExprDefinition>, SParamsInfo&)
                 Interface->_TypeVariableSubstitutions.Emplace(TypeVariable, TypeVariable, TypeVariable);

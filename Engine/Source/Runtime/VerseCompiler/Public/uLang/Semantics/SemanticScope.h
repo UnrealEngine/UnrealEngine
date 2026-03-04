@@ -197,6 +197,8 @@ public:
     // This differs from IsAuthoredByEpic by allowing packages with Scope=InternalUser to access epic-internal definitions.
     UE_API bool CanAccessEpicInternal() const;
 
+    bool _bIsParametricTypeScope = false;
+
     mutable uint64_t _NextUniqueSymbolId = 0;
 protected:
     friend class CSemanticAnalyzerImpl;

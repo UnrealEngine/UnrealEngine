@@ -3894,6 +3894,7 @@ class AUTORTFM_DISABLE FInterpreter
 		VValue ScopeValue = GetOperand(Op.Scope);
 		REQUIRE_CONCRETE(ScopeValue);
 		VScope& Scope = ScopeValue.StaticCast<VScope>();
+		checkSlow(Op.Index < Scope.NumCaptures);
 		DEF(Op.Dest, Scope.Captures[Op.Index].Get());
 		return {FOpResult::Return};
 	}
