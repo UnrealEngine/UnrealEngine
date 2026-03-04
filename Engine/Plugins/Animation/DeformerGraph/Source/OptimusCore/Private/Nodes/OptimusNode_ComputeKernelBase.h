@@ -35,7 +35,6 @@ public:
 	/** Implement this to return additional source code that the kernel requires. */
 	virtual TArray<TObjectPtr<UComputeSource>> GetAdditionalSources() const { return {}; }
 	
-#if WITH_EDITOR
 	// IOptimusComputeKernelProvider
 	FOptimus_ComputeKernelResult CreateComputeKernel(
 		UObject* InKernelSourceOuter,
@@ -46,7 +45,6 @@ public:
 		FOptimus_InterfaceBindingMap& OutInputDataBindings,
 		FOptimus_InterfaceBindingMap& OutOutputDataBindings
 	) const override;
-#endif
 
 	FOptimusExecutionDomain GetExecutionDomain() const override PURE_VIRTUAL(UOptimusNode_ComputeKernelBase::GetExecutionDomain, return {}; );
 	const UOptimusNodePin* GetPrimaryGroupPin() const override PURE_VIRTUAL(UOptimusNode_ComputeKernelBase::GetPrimaryGroupPin, return {}; );  
@@ -98,7 +96,6 @@ protected:
 	static FString GetReadFunctionName(const FString& InBindingName);
 	static const TCHAR* GetNumThreadsReservedName();
 	
-#if WITH_EDITOR
 private:
 	TOptional<FText> BindKernelDataInterfaceForComputeKernel(
 		const UOptimusComponentSourceBinding* InKernelPrimaryComponentSourceBinding,
@@ -132,6 +129,6 @@ private:
 		FOptimus_InterfaceBindingMap& OutOutputDataBindings,
 		bool& bOutIsUnifiedDispatch
 		) const;
-#endif // WITH_EDITOR
+
 };
 

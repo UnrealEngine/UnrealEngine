@@ -54,7 +54,6 @@ static void CopyValueType(FShaderValueTypeHandle InValueType,  FShaderParamTypeD
 	OutParamDef.ResetTypeDeclaration();
 }
 
-#if WITH_EDITOR
 FOptimus_ComputeKernelResult UOptimusNode_ComputeKernelBase::CreateComputeKernel(
 	UObject *InKernelSourceOuter,
 	const FOptimusPinTraversalContext& InTraversalContext,
@@ -263,7 +262,7 @@ FOptimus_ComputeKernelResult UOptimusNode_ComputeKernelBase::CreateComputeKernel
 	
 	return FOptimus_ComputeKernelResult(TInPlaceType<UOptimusKernelSource*>(), KernelSource);
 }
-#endif // WITH_EDITOR
+
 
 TOptional<FText> UOptimusNode_ComputeKernelBase::ValidateForCompile(const FOptimusPinTraversalContext& InContext) const
 {
@@ -392,7 +391,7 @@ const TCHAR* UOptimusNode_ComputeKernelBase::GetNumThreadsReservedName()
 	return NumThreadsReservedName;
 }
 
-#if WITH_EDITOR
+
 TOptional<FText> UOptimusNode_ComputeKernelBase::ProcessInputPinForComputeKernel(
 	bool bSupportUnifiedDispatchOnly,
 	const FOptimusPinTraversalContext& InTraversalContext,
@@ -817,6 +816,5 @@ TOptional<FText> UOptimusNode_ComputeKernelBase::BindKernelDataInterfaceForCompu
 
 	return {};
 }
-#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

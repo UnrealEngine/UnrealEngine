@@ -1494,7 +1494,7 @@ static void CollectNodes(
 	}	
 }
 
-#if WITH_EDITOR
+
 bool UOptimusDeformer::Compile()
 {
 	if (!GetUpdateGraph())
@@ -1605,7 +1605,6 @@ bool UOptimusDeformer::Compile()
 	
 	return true;
 }
-#endif // WITH_EDITOR
 
 TArray<UOptimusNode*> UOptimusDeformer::GetAllNodesOfClass(UClass* InNodeClass) const
 {
@@ -1719,7 +1718,6 @@ struct FOptimusInstancedPin
 	}
 };
 
-#if WITH_EDITOR
 FOptimusNodeGraphCompilationResult UOptimusDeformer::CompileNodeGraphToComputeGraphs(
 	const UOptimusNodeGraph* InNodeGraph,
 	TFunction<void(EOptimusDiagnosticLevel, FText, const UObject*)> InErrorReporter
@@ -3210,7 +3208,6 @@ FOptimusNodeGraphCompilationResult UOptimusDeformer::CompileNodeGraphToComputeGr
 
 	return Result;
 }
-#endif // WITH_EDITOR
 
 void UOptimusDeformer::OnDataTypeChanged(FName InTypeName)
 {
@@ -3507,7 +3504,6 @@ void UOptimusDeformer::PostLoad()
 		}
 	}
 
-#if WITH_EDITOR
 	FOptimusObjectVersion::Type ObjectVersion = static_cast<FOptimusObjectVersion::Type>(GetLinkerCustomVersion(FOptimusObjectVersion::GUID));
 	if (ObjectVersion < FOptimusObjectVersion::ReparentResourcesAndVariables)
 	{
@@ -3624,7 +3620,6 @@ void UOptimusDeformer::PostLoad()
 			Compile();
 		}
 	}
-#endif // WITH_EDITOR
 }
 
 
