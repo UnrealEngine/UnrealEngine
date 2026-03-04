@@ -101,6 +101,13 @@ namespace UE::UAF
 						TraversalQueue.Push(GraphInstance->GetGraphRootPtr(), TraitState);
 					}
 				}
+				else if (const FTraitPtr* TraitPtr = Impl->GetInlineGraph())
+				{
+					if (TraitPtr->IsValid())
+					{
+						TraversalQueue.Push(*TraitPtr, TraitState);
+					}
+				}
 			}
 		});
 	}
@@ -117,6 +124,13 @@ namespace UE::UAF
 				{
 					TSharedPtr<FAnimNextGraphInstance> GraphInstance = GraphReference->GetOrAllocate(Context, Binding);
 					if (GraphInstance.IsValid() && GraphInstance->GetGraphRootPtr().IsValid())
+					{
+						NumChildren = 1;
+					}
+				}
+				else if (const FTraitPtr* TraitPtr = Impl->GetInlineGraph())
+				{
+					if (TraitPtr->IsValid())
 					{
 						NumChildren = 1;
 					}
@@ -140,6 +154,13 @@ namespace UE::UAF
 					if (GraphInstance.IsValid() && GraphInstance->GetGraphRootPtr().IsValid())
 					{
 						Children.Add(GraphInstance->GetGraphRootPtr());
+					}
+				}
+				else if (const FTraitPtr* TraitPtr = Impl->GetInlineGraph())
+				{
+					if (TraitPtr->IsValid())
+					{
+						Children.Add(*TraitPtr);
 					}
 				}
 			}

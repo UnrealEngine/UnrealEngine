@@ -19,7 +19,7 @@ struct FUAFValueBundle;
 
 namespace UE::UAF
 {
-struct FValueBundleImpl_SystemOutput;
+struct FVirtualValueBundle_SystemOutput;
 class ISystemOutputAdapter;
 }
 
@@ -103,7 +103,7 @@ private:
 	friend FRigUnit_UAFWriteSystemOutput;
 	friend UMeshEntityComponentImpl_Skinned;
 	friend FEntitySkeletalAnimationModule;
-	friend UE::UAF::FValueBundleImpl_SystemOutput;
+	friend UE::UAF::FVirtualValueBundle_SystemOutput;
 	friend UUAFComponent;
 	friend UE::UAF::Tests::FUAFSystemTests;
 

@@ -2,7 +2,7 @@
 
 #include "Graph/RigUnit_UAFRunAsset.h"
 
-#include "InputPoseImpl_ValueBundle.h"
+#include "VirtualValueBundle_ValueBundle.h"
 #include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "Module/AnimNextModuleInstance.h"
@@ -161,5 +161,5 @@ FRigUnit_UAFRunAsset_Execute()
 	}
 
 	// Move our output pose into the result
-	Result.SetAs<FValueBundleImpl_ValueBundle>(MoveTemp(GraphPose));
+	Result.SetAs<FVirtualValueBundle_ValueBundle>(MoveTemp(GraphPose));
 }

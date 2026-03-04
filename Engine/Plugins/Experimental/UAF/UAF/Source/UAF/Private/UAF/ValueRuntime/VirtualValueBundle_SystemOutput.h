@@ -12,9 +12,9 @@
 namespace UE::UAF
 {
 
-struct FValueBundleImpl_SystemOutput : public IVirtualValueBundle
+struct FVirtualValueBundle_SystemOutput : public IVirtualValueBundle
 {
-	explicit FValueBundleImpl_SystemOutput(const FUAFWeakSystemReference& InSystemReference)
+	explicit FVirtualValueBundle_SystemOutput(const FUAFWeakSystemReference& InSystemReference)
 		: SystemReference(InSystemReference)
 	{}
 
@@ -22,7 +22,6 @@ private:
 	// IVirtualValueBundle interface
 	virtual const FAnimNextGraphLODPose* GetLODPose() const override;
 	virtual const FValueBundleHeap* GetValueBundle() const override;
-	virtual const FWeakAnimGraphReference* GetAnimGraphReference() const override { return nullptr; }
 
 	// Read the output value bundle of the system
 	void ReadSystemOutput() const;

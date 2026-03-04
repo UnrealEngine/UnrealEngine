@@ -3,32 +3,15 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Containers/Array.h"
-#include "Misc/MemStack.h"
 
 #define UE_API UAF_API
 
-struct FAnimNextGraphInstance;
-struct FRigUnit_ReadInputPose;
 struct FAnimNextGraphLODPose;
 
 namespace UE::UAF
 {
 class FValueBundleHeap;
-struct FInputValueTrait;
-struct FEvaluateTraversalContext;
-struct FUpdateTraversalContext;
-template<class TraitInterfaceType>
-struct TTraitBinding;
-struct IEvaluate;
-struct IUpdate;
-struct IUpdateTraversal;
-struct IHierarchy;
-struct FWeakTraitPtr;
-using FChildrenArray = TArray<FWeakTraitPtr, TInlineAllocator<8, TMemStackAllocator<>>>;;
-struct FTraitUpdateState;
-struct FUpdateTraversalQueue;
-struct FExecutionContext;
+struct FTraitPtr;
 struct FWeakAnimGraphReference;
 }
 
@@ -46,13 +29,16 @@ public:
 	virtual ~IVirtualValueBundle() = default;
 
 	// Get the LOD pose this bundle represents
-	virtual const FAnimNextGraphLODPose* GetLODPose() const = 0;
+	virtual const FAnimNextGraphLODPose* GetLODPose() const { return nullptr; }
 
 	// Get a value bundle - valid if this bundle is a concrete value
-	virtual const FValueBundleHeap* GetValueBundle() const = 0;
+	virtual const FValueBundleHeap* GetValueBundle() const { return nullptr; }
 
 	// Get an anim graph reference that represents a 'virtual' value bundle - i.e. the result of evaluating the graph in-line
-	virtual const FWeakAnimGraphReference* GetAnimGraphReference() const = 0;
+	virtual const FWeakAnimGraphReference* GetAnimGraphReference() const { return nullptr; }
+	
+	// Get an inline child ptr that represents a 'virtual' value bundle - i.e. the result of evaluating the graph fragment in-line
+	virtual const FTraitPtr* GetInlineGraph() const { return nullptr; }
 };
 
 }

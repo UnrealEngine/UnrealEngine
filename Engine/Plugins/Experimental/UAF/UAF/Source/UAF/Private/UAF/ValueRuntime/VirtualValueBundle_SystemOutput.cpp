@@ -1,20 +1,20 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ValueBundleImpl_SystemOutput.h"
+#include "VirtualValueBundle_SystemOutput.h"
 
 #include "Graph/UAFSystemOutputComponent.h"
 
 namespace UE::UAF
 {
 
-const FAnimNextGraphLODPose* FValueBundleImpl_SystemOutput::GetLODPose() const
+const FAnimNextGraphLODPose* FVirtualValueBundle_SystemOutput::GetLODPose() const
 {
 	ReadSystemOutput();
 
 	return &CachedPose;
 }
 
-const FValueBundleHeap* FValueBundleImpl_SystemOutput::GetValueBundle() const
+const FValueBundleHeap* FVirtualValueBundle_SystemOutput::GetValueBundle() const
 {
 	ReadSystemOutput();
 
@@ -22,7 +22,7 @@ const FValueBundleHeap* FValueBundleImpl_SystemOutput::GetValueBundle() const
 	return &CachedValueBundle;
 }
 
-void FValueBundleImpl_SystemOutput::ReadSystemOutput() const
+void FVirtualValueBundle_SystemOutput::ReadSystemOutput() const
 {
 	// TODO: Implement this for value runtime
 	auto PoseReader = [this](uint32 InSerialNumber, const FAnimNextGraphLODPose& InPose, const FAnimNextGraphReferencePose& InRefPose)

@@ -15,7 +15,7 @@
 #include "Module/UAFWeakSystemReference.h"
 #include "UAF/UAFAssetFactory.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
-#include "UAF/ValueRuntime/ValueBundleImpl_SystemOutput.h"
+#include "UAF/ValueRuntime/VirtualValueBundle_SystemOutput.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextComponent)
 
@@ -630,7 +630,7 @@ void UUAFComponent::SetupInputOutput()
 				{
 					if (!InContext.AccessVariable<FUAFValueBundle>(InputBinding.Variable, [Component](FUAFValueBundle& InValueBundle)
 					{
-						InValueBundle.SetAs<UE::UAF::FValueBundleImpl_SystemOutput>(FUAFWeakSystemReference(Component->SystemReference));
+						InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_SystemOutput>(FUAFWeakSystemReference(Component->SystemReference));
 					}))
 					{
 						UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot bind input pose variable: '{0}'", InputBinding.Variable.GetName());

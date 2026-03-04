@@ -10,20 +10,18 @@
 namespace UE::UAF
 {
 
-struct FValueBundleImpl_ExternalGraph : public IVirtualValueBundle
+struct FVirtualValueBundle_ExternalGraph : public IVirtualValueBundle
 {
-	explicit FValueBundleImpl_ExternalGraph(const FWeakAnimGraphReference& InGraphReference)
+	explicit FVirtualValueBundle_ExternalGraph(const FWeakAnimGraphReference& InGraphReference)
 		: WeakGraphReference(InGraphReference)
 	{}
 
-	explicit FValueBundleImpl_ExternalGraph(const FAnimGraphReference& InGraphReference)
+	explicit FVirtualValueBundle_ExternalGraph(const FAnimGraphReference& InGraphReference)
 		: WeakGraphReference(InGraphReference)
 	{}
 
 private:
 	// IVirtualValueBundle interface
-	UE_API virtual const FAnimNextGraphLODPose* GetLODPose() const override;
-	UE_API virtual const FValueBundleHeap* GetValueBundle() const override;
 	UE_API virtual const FWeakAnimGraphReference* GetAnimGraphReference() const override;
 
 	FWeakAnimGraphReference WeakGraphReference;
