@@ -68,7 +68,7 @@ public:
 	/// Get the JSON representation of the Value. If the associated tool call is not complete or an
 	/// error occurred, this returns an empty string.
 	UFUNCTION(BlueprintCallable, Category = "ToolsetRegistry")
-	FString GetValueAsJsonString() const;
+	UE_API FString GetValueAsJsonString() const;
 
 	/// Get the JSON representation of the Value. If the associated tool call is not complete or an
 	/// error occurred, this returns an empty (null) shared pointer.
@@ -81,7 +81,7 @@ public:
 	/// @note This is thread safe, the Error property will always be updated and OnCompleted
 	/// will be signaled on the main thread.
 	UFUNCTION(BlueprintCallable, Category = "ToolsetRegistry")
-	bool SetError(const FString& InError);
+	UE_API bool SetError(const FString& InError);
 
 	/// Broadcast to subscribers of the OnCompleted delegate if the result is already complete.
 	///
@@ -95,7 +95,7 @@ public:
 	/// @remark Ideally we would override subscription methods for the OnCompleted delegate
 	/// and notify subscribers there but unfortunately that isn't possible.
 	UFUNCTION(BlueprintCallable, Category = "ToolsetRegistry")
-	bool BroadcastOnCompletedIfComplete();
+	UE_API bool BroadcastOnCompletedIfComplete();
 
 protected:
 	/// Broadcast that the result is complete if it hasn't already been completed.
