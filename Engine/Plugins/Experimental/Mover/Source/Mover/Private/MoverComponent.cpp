@@ -29,7 +29,6 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "MotionWarpingComponent.h"
 #include "ChaosVisualDebugger/MoverCVDRuntimeTrace.h"
-#include "MoverSchedulingUtils.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -327,6 +326,12 @@ void UMoverComponent::BeginPlay()
 	if (!MovementMixer)
 	{
 		MovementMixer = NewObject<UMovementMixer>(this, TEXT("Default Movement Mixer"));
+	}
+
+	// Initialize the fixed delay for event scheduling
+	if (BackendLiaisonComp)
+	{
+		EventSchedulingMinDelaySeconds = BackendLiaisonComp->GetEventSchedulingMinDelaySeconds();
 	}
 }
 
@@ -1665,65 +1670,13 @@ DEFINE_FUNCTION(UMoverComponent::execK2_QueueLayeredMove)
 	P_NATIVE_END;
 }
 
-void UMoverComponent::ScheduleLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMove)
-{
-	ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::ScheduleLayeredMove should only be called from the game thread. Inspect code for incorrect calls."));
-	FMoverTimeStep TimeStep;
-	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::ScheduleLayeredMove was unexpectedly called with a null backend liaison component. The move will be ignored.")))
-	{
-		if (ensure(LayeredMove.IsValid()))
-		{
-			TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
-			TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
-			// TimeStep.StepMs is not used by UE::Mover::MakeScheduledMove so we don't set it here
-			QueueScheduledLayeredMove(UE::Mover::MakeScheduledMove(BackendLiaisonComp, TimeStep, LayeredMove));
-		}
-	}
-}
 
 void UMoverComponent::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMove)
-{
-	ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::QueueLayeredMove(TSharedPtr<FLayeredMoveBase>) should only be called from the game thread. Inspect code for incorrect calls."));
-	FMoverTimeStep TimeStep;
-	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::QueueLayeredMove was unexpectedly called with a null backend liaison component. The move will be ignored.")))
+{	
+	if (ModeFSM)
 	{
-		if (ensure(LayeredMove.IsValid()))
-		{
-			TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
-			TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
-			// TimeStep.StepMs is not used by UE::Mover::ScheduleMove so we don't set it here
-			QueueScheduledLayeredMove(UE::Mover::MakeScheduledMoveForNextFrame(BackendLiaisonComp, TimeStep, LayeredMove));
-		}
+		ModeFSM->QueueLayeredMove(LayeredMove);
 	}
-}
-
-void UMoverComponent::QueueScheduledLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove)
-{
-	// TODO Move QueueScheduledLayeredMove to UMoverSimulation and implement differently in sync or async mode
-	if (IsInGameThread())
-	{
-		QueuedLayeredMoves.Add(ScheduledLayeredMove);
-	}
-	else if (ensure(ModeFSM))
-	{
-		ModeFSM->QueueLayeredMove_Internal(ScheduledLayeredMove);
-	}
-
-#if !UE_BUILD_SHIPPING
-	ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
-	UE_LOGF(LogMover, Verbose, "(%ls) UMoverComponent::QueueScheduledLayeredMove: %ls thread queueing a layered move scheduled at [%ls]: %ls.",
-		*ToString(NetMode), IsInGameThread() ? TEXT("Game") : TEXT("Physics"), *ScheduledLayeredMove.SchedulingInfo.ToString(), ScheduledLayeredMove.Move.IsValid() ? *ScheduledLayeredMove.Move->ToSimpleString() : TEXT("INVALID MOVE"));
-#endif // !UE_BUILD_SHIPPING
-}
-
-const TArray<FScheduledLayeredMove>& UMoverComponent::GetQueuedLayeredMoves() const
-{
-	return QueuedLayeredMoves;
-}
-
-void UMoverComponent::ClearQueuedLayeredMoves()
-{
-	QueuedLayeredMoves.Empty();
 }
 
 FMovementModifierHandle UMoverComponent::K2_QueueMovementModifier(const int32& MoveAsRawData)
@@ -1858,57 +1811,53 @@ void UMoverComponent::ScheduleInstantMovementEffect(TSharedPtr<FInstantMovementE
 	FMoverTimeStep TimeStep;
 	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::ScheduleInstantMovementEffect was unexpectedly called with a null backend liaison component. The instant movement effect will be ignored.")))
 	{
-		if (ensure(InstantMovementEffect.IsValid()))
-		{
-			TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
-			TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
-			// TimeStep.StepMs is not used by UE::Mover::MakeScheduledEffect so we don't set it here
-			QueueScheduledInstantMovementEffect(UE::Mover::MakeScheduledEffect(BackendLiaisonComp, TimeStep, InstantMovementEffect));
-		}
+		TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
+		TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
+		// TimeStep.StepMs is not used by FScheduledInstantMovementEffect::ScheduleEffect
+		QueueInstantMovementEffect(FScheduledInstantMovementEffect::ScheduleEffect(GetWorld(), TimeStep, InstantMovementEffect, /* SchedulingDelaySeconds = */ EventSchedulingMinDelaySeconds));
 	}
 }
 
 void UMoverComponent::QueueInstantMovementEffect_Internal(const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
 {
-	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::QueueInstantMovementEffect_Internal was unexpectedly called with a null backend liaison component. The instant movement effect will be ignored.")))
-	{
-		QueueScheduledInstantMovementEffect(UE::Mover::MakeScheduledEffect(BackendLiaisonComp, TimeStep, InstantMovementEffect));
-	}
+	QueueInstantMovementEffect(FScheduledInstantMovementEffect::ScheduleEffect(GetWorld(), TimeStep, InstantMovementEffect, /* SchedulingDelaySeconds = */ 0.0f));
 }
 
 void UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
 {
 	ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect>) should only be called from the game thread. Inspect code for incorrect calls."));
 	FMoverTimeStep TimeStep;
-	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::QueueInstantMovementEffect was unexpectedly called with a null backend liaison component. The instant movement effect will be ignored.")))
+	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::ScheduleInstantMovementEffect was unexpectedly called with a null backend liaison component. The instant movement effect will be ignored.")))
 	{
-		if (ensure(InstantMovementEffect.IsValid()))
-		{
-			TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
-			TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
-			// TimeStep.StepMs is not used by UE::Mover::MakeScheduledEffect so we don't set it here
-			QueueScheduledInstantMovementEffect(UE::Mover::MakeScheduledEffectForNextFrame(BackendLiaisonComp, TimeStep, InstantMovementEffect));
-		}
+		TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
+		TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
+		// TimeStep.StepMs is not used by FScheduledInstantMovementEffect::ScheduleEffect
+		QueueInstantMovementEffect(FScheduledInstantMovementEffect::ScheduleEffect(GetWorld(), TimeStep, InstantMovementEffect, /* SchedulingDelaySeconds = */ 0.0f));
 	}
 }
 
-void UMoverComponent::QueueScheduledInstantMovementEffect(const FScheduledInstantMovementEffect& InstantMovementEffect)
+void UMoverComponent::QueueInstantMovementEffect(const FScheduledInstantMovementEffect& InstantMovementEffect)
 {
-	// TODO Move QueueScheduledInstantMovementEffect to UMoverSimulation and implement differently in sync or async mode
+	if (!ModeFSM)
+	{
+		return;
+	}
+
+	// TODO Move QueueInstantMovementEffect to UMoverSimulation and implement differently in sync or async mode
 	if (IsInGameThread())
 	{
 		QueuedInstantMovementEffects.Add(InstantMovementEffect);
 	}
-	else if (ensure(ModeFSM))
+	else
 	{
 		ModeFSM->QueueInstantMovementEffect_Internal(InstantMovementEffect);
 	}	
 
-#if !UE_BUILD_SHIPPING
+#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 	ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
-	UE_LOGF(LogMover, Verbose, "(%ls) UMoverComponent::QueueScheduledInstantMovementEffect: %ls thread queueing an instant movement effect scheduled at [%ls]: %ls.",
-		*ToString(NetMode), IsInGameThread() ? TEXT("Game") : TEXT("Physics"), *InstantMovementEffect.SchedulingInfo.ToString(), InstantMovementEffect.Effect.IsValid() ? *InstantMovementEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
-#endif // !UE_BUILD_SHIPPING
+	UE_LOGF(LogMover, Verbose, "(%ls) UMoverComponent::QueueInstantMovementEffect: Game Thread queueing an instant movement effect scheduled for frame %d: %ls.",
+		*ToString(NetMode), InstantMovementEffect.ExecutionServerFrame, InstantMovementEffect.Effect.IsValid() ? *InstantMovementEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
+#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 }
 
 const TArray<FScheduledInstantMovementEffect>& UMoverComponent::GetQueuedInstantMovementEffects() const

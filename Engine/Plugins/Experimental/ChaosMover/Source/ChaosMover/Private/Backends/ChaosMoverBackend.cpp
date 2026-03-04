@@ -425,7 +425,7 @@ int32 UChaosMoverBackendComponent::GetCurrentSimFrame()
 	// Note: this is implicitly an _External function
 	if (UWorld* World = GetWorld())
 	{
-		return UE::NetworkPhysicsUtils::GetUpcomingServerFrame_External(World);
+		UE::NetworkPhysicsUtils::GetUpcomingServerFrame_External(World);
 	}
 	return 0;
 }
@@ -447,27 +447,7 @@ float UChaosMoverBackendComponent::GetEventSchedulingMinDelaySeconds() const
 	return EventSchedulingMinDelaySeconds;
 }
 
-FMoverTime UChaosMoverBackendComponent::GetScheduledNetworkTime(const FMoverTime& Time) const
-{
-	UWorld* World = GetWorld();
-	FPhysScene* Scene = World ? World->GetPhysicsScene() : nullptr;
-	if (Chaos::FPhysicsSolver* Solver = Scene ? Scene->GetSolver() : nullptr)
-	{
-		const double DeltaTime = Solver->GetAsyncDeltaTime();
-		const int32 DelayFrames = (DeltaTime > UE_SMALL_NUMBER) ? FMath::CeilToInt32(GetEventSchedulingMinDelaySeconds() / DeltaTime) : 0;
-		const int32 ScheduledFrame = Time.FrameCount + DelayFrames;
-
-		return FMoverTime(ScheduledFrame, ScheduledFrame * DeltaTime * 1000);
-	}
-	return IMoverBackendLiaisonInterface::GetScheduledNetworkTime(Time);
-}
-
 bool UChaosMoverBackendComponent::IsAsync() const
-{
-	return true;
-}
-
-bool UChaosMoverBackendComponent::IsFixedDt() const
 {
 	return true;
 }
@@ -523,9 +503,30 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 	}
 
 	UMoverComponent& MoverComp = GetMoverComponent();
+	// Add all queued instant effects to the input so it can be networked
+	const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects = MoverComp.GetQueuedInstantMovementEffects();
+	if (!ScheduledInstantMovementEffects.IsEmpty())
+	{
+		if (bIsGeneratingInputsLocally)
+		{
+			// Input generating simulations inject instant movement effects from the Game Thread into the simulation input collection
+			// It will be used directly by the state machine (same as when it is received from the network or overwritten during resim),
+			// and will also be networked via NetInputCmd
+			InjectInstantMovementEffectsIntoInput(TimeStep, InputData);
+		}
+		else
+		{
+			// Transfer queued instant movement effects to the simulation
+			// Instant effects should still be consumed by a non input generating actor on a server if it is not controlled remotely (this is an approximation of "no other instance is input producing")
+			InjectInstantMovementEffectsIntoSim(TimeStep);
+		}
+		// We clear queued instant movement effects systematically to avoid accumulation, even if they ended up being discarded
+		MoverComp.ClearQueuedInstantMovementEffects();
+	}
 
 	// Add default simulation input data
 	FChaosMoverSimulationDefaultInputs& SimInputs = Simulation->GetLocalSimInput_Mutable().FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
+
 	SimInputs.Gravity = MoverComp.GetGravityAcceleration();
 	SimInputs.UpDir = MoverComp.GetUpDirection();
 	SimInputs.bIsGeneratingInputsLocally = bIsGeneratingInputsLocally;
@@ -535,38 +536,29 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 	SimInputs.World = GetWorld();
 	SimInputs.AsyncNetworkPhysicsComponent = NetworkPhysicsComponent ? NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal() : nullptr;
 
-	if (USceneComponent* UpdatedComponent = MoverComp.GetUpdatedComponent())
+	if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(MoverComp.GetUpdatedComponent()))
 	{
-		if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(UpdatedComponent))
-		{
-			SimInputs.CollisionQueryParams = FCollisionQueryParams(SCENE_QUERY_STAT(ChaosMoverQuery), false, PrimComp->GetOwner());
-			SimInputs.CollisionQueryParams.bTraceIntoSubComponents = false;
-			SimInputs.CollisionResponseParams = FCollisionResponseParams(ECR_Overlap);
-			SimInputs.CollisionResponseParams.CollisionResponse.SetResponse(ECC_WorldStatic, ECR_Block);
-			SimInputs.CollisionResponseParams.CollisionResponse.SetResponse(ECC_WorldDynamic, ECR_Block);
-			SimInputs.CollisionResponseParams.CollisionResponse.SetResponse(ECC_Vehicle, ECR_Block);
-			SimInputs.CollisionResponseParams.CollisionResponse.SetResponse(ECC_Destructible, ECR_Block);
-			SimInputs.CollisionResponseParams.CollisionResponse.SetResponse(ECC_PhysicsBody, ECR_Block);
-			PrimComp->InitSweepCollisionParams(SimInputs.CollisionQueryParams, SimInputs.CollisionResponseParams);
+		SimInputs.CollisionQueryParams = FCollisionQueryParams(SCENE_QUERY_STAT(ChaosMoverQuery), false, PrimComp->GetOwner());
+		SimInputs.CollisionQueryParams.bTraceIntoSubComponents = false;
+		SimInputs.CollisionResponseParams = FCollisionResponseParams(ECR_Overlap);
+		SimInputs.CollisionResponseParams.CollisionResponse.SetResponse(ECC_WorldStatic, ECR_Block);
+		SimInputs.CollisionResponseParams.CollisionResponse.SetResponse(ECC_WorldDynamic, ECR_Block);
+		SimInputs.CollisionResponseParams.CollisionResponse.SetResponse(ECC_Vehicle, ECR_Block);
+		SimInputs.CollisionResponseParams.CollisionResponse.SetResponse(ECC_Destructible, ECR_Block);
+		SimInputs.CollisionResponseParams.CollisionResponse.SetResponse(ECC_PhysicsBody, ECR_Block);
+		PrimComp->InitSweepCollisionParams(SimInputs.CollisionQueryParams, SimInputs.CollisionResponseParams);
 
-			SimInputs.CollisionChannel = PrimComp->GetCollisionObjectType();
-			PrimComp->CalcBoundingCylinder(SimInputs.PawnCollisionRadius, SimInputs.PawnCollisionHalfHeight);
-		}
-		if (IPhysicsComponent* PhysComp = Cast<IPhysicsComponent>(UpdatedComponent))
-		{
-			SimInputs.PhysicsObject = PhysComp->GetPhysicsObjectById(0); // Get the root physics object
-		}
-		if (const APhysicsVolume* CurPhysVolume = UpdatedComponent->GetPhysicsVolume())
-		{
-			SimInputs.PhysicsObjectGravity = CurPhysVolume->GetGravityZ();
-		}
+		SimInputs.CollisionChannel = PrimComp->GetCollisionObjectType();
+		PrimComp->CalcBoundingCylinder(SimInputs.PawnCollisionRadius, SimInputs.PawnCollisionHalfHeight);
 	}
-
-	// TODO: Generalize this to sim commands so we can support this mechanism for IMEs, layered moves, modifiers, in one single queue. Also each command could be networked or not (the local ones don't get marshalled via input)
-	// and scheduled or not
-	// This needs to happen after local sim inputs because some of the logic reads from local sim inputs
-	InjectInstantMovementEffectsIntoSim(InputData);
-	InjectLayeredMovesIntoSim(InputData);
+	if (IPhysicsComponent* PhysComp = Cast<IPhysicsComponent>(MoverComp.GetUpdatedComponent()))
+	{
+		SimInputs.PhysicsObject = PhysComp->GetPhysicsObjectById(0); // Get the root physics object
+	}
+	if (const APhysicsVolume* CurPhysVolume = MoverComp.GetUpdatedComponent()->GetPhysicsVolume())
+	{
+		SimInputs.PhysicsObjectGravity = CurPhysVolume->GetGravityZ();
+	}
 
 	if (MoverComp.OnPreSimulationTick.IsBound())
 	{
@@ -590,158 +582,49 @@ void UChaosMoverBackendComponent::GenerateServerInput(const FMoverTimeStep& Time
 	}
 }
 
-void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData)
-{
-	const bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
-
-	UMoverComponent& MoverComp = GetMoverComponent();
-
-	// Add all queued instant effects to the input so it can be networked
-	const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects = MoverComp.GetQueuedInstantMovementEffects();
-	if (!ScheduledInstantMovementEffects.IsEmpty())
-	{
-		if (bIsGeneratingInputsLocally)
-		{
-			// Input generating simulations inject instant movement effects from the Game Thread into the simulation input collection
-			// It will be used directly by the state machine (same as when it is received from the network or overwritten during resim),
-			// and will also be networked via NetInputCmd
-			InjectInstantMovementEffectsIntoInput(OutInputData);
-		}
-		else
-		{
-			// Transfer queued instant movement effects to the simulation
-			// Instant effects should still be consumed by a non input generating actor on a server if it is not controlled remotely (this is an approximation of "no other instance is input producing")
-			InjectInstantMovementEffectsIntoLocalSimInput();
-		}
-		// We clear queued instant movement effects systematically to avoid accumulation, even if they ended up being discarded
-		MoverComp.ClearQueuedInstantMovementEffects();
-	}
-}
-
-void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData)
+void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData)
 {
 	UMoverComponent& MoverComp = GetMoverComponent();
 	// Add all queued instant effects to the input so it can be networked
 	const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects = MoverComp.GetQueuedInstantMovementEffects();
-	FChaosNetInstantMovementEffectsQueue& NetInstantMovementEffectsQueue = OutInputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
-	ConvertToSerializable(ScheduledInstantMovementEffects, NetInstantMovementEffectsQueue);
-}
-
-void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoLocalSimInput()
-{
-	UMoverComponent& MoverComp = GetMoverComponent();
-	FMoverDataCollection& LocalSimInput = Simulation->GetLocalSimInput_Mutable();
-	FChaosMoverSimulationDefaultInputs& SimInputs = LocalSimInput.FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
-	ENetMode NetMode = SimInputs.OwningActor ? SimInputs.OwningActor->GetNetMode() : NM_MAX;
-	if (NetMode == NM_DedicatedServer || (NetMode == NM_ListenServer && !SimInputs.bIsRemotelyControlled))
+	FChaosNetInstantMovementEffectsQueue& InstantMovementEffectsQueue = InputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
+	InstantMovementEffectsQueue.Effects.Empty();
+	for (const FScheduledInstantMovementEffect& ScheduledEffect : MoverComp.GetQueuedInstantMovementEffects())
 	{
-		const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects = MoverComp.GetQueuedInstantMovementEffects();
-		FChaosNetInstantMovementEffectsQueue& NetInstantMovementEffectsQueue = LocalSimInput.FindOrAddMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
-		ConvertToSerializable(ScheduledInstantMovementEffects, NetInstantMovementEffectsQueue);
-	}
-}
+		uint8 UniqueID = NextInstantMovementEffectUniqueID++;
+		if (UniqueID == 0xFF)
+		{
+			UniqueID = 0;
+			NextInstantMovementEffectUniqueID = 1;
+		}
 
-void UChaosMoverBackendComponent::ConvertToSerializable(const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects, FChaosNetInstantMovementEffectsQueue& OutNetInstantMovementEffectsQueue)
-{
-	OutNetInstantMovementEffectsQueue.Effects.Empty();
-	for (const FScheduledInstantMovementEffect& ScheduledEffect : ScheduledInstantMovementEffects)
-	{
-		uint8 UniqueID = GetNextUniqueSimCommandID();
+		InstantMovementEffectsQueue.Add(ScheduledEffect, TimeStep.ServerFrame, UniqueID);
 
-		// All effects issued by the Game Thread can't roll back since the GT will not be resimmed and will not have a chance to reissue them
-		OutNetInstantMovementEffectsQueue.Add(ScheduledEffect, /*bShouldRollBack = */false, UniqueID);
-
-#if !UE_BUILD_SHIPPING
+#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 		ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
-		UE_LOGF(LogChaosMover, Verbose, "(%ls) UChaosMoverBackendComponent: Transferring Instant Effect Scheduled [%ls] (Assigning Net ID %d) from the mover component to the async simulation: %ls.",
-			*ToString(NetMode), *ScheduledEffect.SchedulingInfo.ToString(), UniqueID, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
-#endif // !UE_BUILD_SHIPPING
+		UE_LOG(LogChaosMover, Verbose, TEXT("(%s) UChaosMoverBackendComponent::InjectInstantMovementEffects: Transferring Instant Effect Scheduled for frame %d at frame %d (Assigning Net ID %d) from the mover component to the async simulation: %s."),
+			*ToString(NetMode), ScheduledEffect.ExecutionServerFrame, TimeStep.ServerFrame, UniqueID, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
+#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 	}
 	// The effects queue is cleared in ProduceInputData
 }
 
-void UChaosMoverBackendComponent::InjectLayeredMovesIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData)
-{
-	const bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
-
-	UMoverComponent& MoverComp = GetMoverComponent();
-
-	const TArray<FScheduledLayeredMove>& QueuedLayeredMoves = MoverComp.GetQueuedLayeredMoves();
-	if (!QueuedLayeredMoves.IsEmpty())
-	{
-		if (bIsGeneratingInputsLocally)
-		{
-			// Input generating simulations inject moves from the Game Thread into the simulation input collection
-			// It will be used directly by the state machine (same as when it is received from the network or overwritten during resim),
-			// and will also be networked via NetInputCmd
-			InjectLayeredMovesIntoInput(OutInputData);
-		}
-		else
-		{
-			// Transfer queued moves to the simulation
-			// Moves should still be consumed by a non input generating actor on a server if it is not controlled remotely (this is an approximation of "no other instance is input producing")
-			InjectLayeredMovesIntoLocalSimInput();
-		}
-		// We clear queued moves systematically to avoid accumulation, even if they ended up being discarded
-		MoverComp.ClearQueuedLayeredMoves();
-	}
-}
-
-// Transfers queued layered moves from the mover component to the (networked) simulation input.
-// This is used in the input producing case.
-void UChaosMoverBackendComponent::InjectLayeredMovesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData)
+void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoSim(const FMoverTimeStep& TimeStep)
 {
 	UMoverComponent& MoverComp = GetMoverComponent();
-	// Add all queued moves to the input so it can be networked
-	const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves = MoverComp.GetQueuedLayeredMoves();
-	FChaosNetLayeredMovesQueue& NetLayeredMovesQueue = OutInputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FChaosNetLayeredMovesQueue>();
-	ConvertToSerializable(ScheduledLayeredMoves, NetLayeredMovesQueue);
-}
-
-// Transfers queued layered moves from the mover component to the simulation directly, bypassing the networked input.
-// This is used in the non input producing case.
-void UChaosMoverBackendComponent::InjectLayeredMovesIntoLocalSimInput()
-{
-	UMoverComponent& MoverComp = GetMoverComponent();
-	FMoverDataCollection& LocalSimInput = Simulation->GetLocalSimInput_Mutable();
-	FChaosMoverSimulationDefaultInputs& SimInputs = LocalSimInput.FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
+	FChaosMoverSimulationDefaultInputs& SimInputs = Simulation->GetLocalSimInput_Mutable().FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
 	ENetMode NetMode = SimInputs.OwningActor ? SimInputs.OwningActor->GetNetMode() : NM_MAX;
 	if (NetMode == NM_DedicatedServer || (NetMode == NM_ListenServer && !SimInputs.bIsRemotelyControlled))
 	{
-		const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves = MoverComp.GetQueuedLayeredMoves();
-		FChaosNetLayeredMovesQueue& NetLayeredMovesQueue = LocalSimInput.FindOrAddMutableDataByType<FChaosNetLayeredMovesQueue>();
-		ConvertToSerializable(ScheduledLayeredMoves, NetLayeredMovesQueue);
+		for (const FScheduledInstantMovementEffect& ScheduledEffect : MoverComp.GetQueuedInstantMovementEffects())
+		{
+			Simulation->QueueInstantMovementEffect(ScheduledEffect, /*bShouldRollBack =*/ false); // Resims do not rerun gameplay logic so we should not roll back effects issued by the game thread
+
+			UE_LOG(LogChaosMover, Verbose, TEXT("(%s) ProduceInputData: Async simulation received an Instant Movement Effect from the Mover Component, scheduled for frame %d at frame %d: %s"),
+				*ToString(NetMode), ScheduledEffect.ExecutionServerFrame, TimeStep.ServerFrame, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
+		}
 	}
-}
-
-uint8 UChaosMoverBackendComponent::GetNextUniqueSimCommandID()
-{
-	uint8 UniqueID = NextUniqueSimCommandID++;
-	if (UniqueID == 0xFF)
-	{
-		UniqueID = 0;
-		NextUniqueSimCommandID = 1;
-	}
-	return UniqueID;
-}
-
-void UChaosMoverBackendComponent::ConvertToSerializable(const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves, FChaosNetLayeredMovesQueue& OutNetLayeredMovesQueue)
-{
-	OutNetLayeredMovesQueue.Moves.Empty();
-	for (const FScheduledLayeredMove& ScheduledMove : ScheduledLayeredMoves)
-	{
-		uint8 UniqueID = GetNextUniqueSimCommandID();
-
-		// All moves issued by the Game Thread can't roll back since the GT will not be resimmed and will not have a chance to reissue them
-		OutNetLayeredMovesQueue.Add(ScheduledMove, /*bShouldRollBack = */false, UniqueID);
-
-#if !UE_BUILD_SHIPPING
-		ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
-		UE_LOGF(LogChaosMover, Verbose, "(%ls) UChaosMoverBackendComponent: Transferring move scheduled [%ls] (Assigning Net ID %d) from the mover component to the async simulation: %ls.",
-			*ToString(NetMode), *ScheduledMove.SchedulingInfo.ToString(), UniqueID, ScheduledMove.Move.IsValid() ? *ScheduledMove.Move->ToSimpleString() : TEXT("INVALID MOVE"));
-#endif // !UE_BUILD_SHIPPING
-	}
-	// The moves queue is cleared in ProduceInputData
+	// The effects queue is cleared in ProduceInputData
 }
 
 void UChaosMoverBackendComponent::ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData)

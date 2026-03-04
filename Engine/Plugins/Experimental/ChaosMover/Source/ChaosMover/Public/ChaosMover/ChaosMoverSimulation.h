@@ -52,15 +52,6 @@ public:
 	// Queue a scheduled instant movement effect
 	CHAOSMOVER_API void QueueInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect, bool bShouldRollBack = true);
 
-	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "LayeredMoveAsRawData", AllowAbstract = "false", DisplayName = "Queue Layered Move"))
-	void K2_QueueLayeredMove(UPARAM(DisplayName = "Layered Move") const int32& LayeredMoveAsRawData);
-	DECLARE_FUNCTION(execK2_QueueLayeredMove);
-
-	// Queue a Layered Move to take place at the end of this frame or start of the next subtick - whichever happens first
-	CHAOSMOVER_API void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMove, bool bShouldRollBack = true);
-	// Queue a scheduled layered move
-	CHAOSMOVER_API void QueueLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove, bool bShouldRollBack = true);
-
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "MoveAsRawData", AllowAbstract = "false", DisplayName = "Queue Movement Modifier"))
 	CHAOSMOVER_API FMovementModifierHandle K2_QueueMovementModifier(UPARAM(DisplayName = "Movement Modifier") const int32& MoveAsRawData);
 	DECLARE_FUNCTION(execK2_QueueMovementModifier);

@@ -39,10 +39,8 @@ public:
 
 	// IMoverBackendLiaisonInterface
 	CHAOSMOVER_API virtual bool IsAsync() const override;
-	CHAOSMOVER_API virtual bool IsFixedDt() const override;
 	CHAOSMOVER_API virtual bool ShouldResim() const override;
 	CHAOSMOVER_API virtual float GetEventSchedulingMinDelaySeconds() const override;
-	CHAOSMOVER_API virtual FMoverTime GetScheduledNetworkTime(const FMoverTime& Time) const override;
 	CHAOSMOVER_API virtual double GetCurrentSimTimeMs();
 	CHAOSMOVER_API virtual int32 GetCurrentSimFrame();
 
@@ -109,37 +107,16 @@ protected:
 	bool bWantsDestroySim = false;
 	bool bWantsCreateSim = true;
 
-	// Transfers queued instant movement effects from the mover component to the simulation (via networked input or local sim input).
-	void InjectInstantMovementEffectsIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData);
-
-	// Transfers queued instant movement effects from the mover component to the (networked) simulation input.
+	// Transfers queued instant movement effects from the mover component to the simulation input.
 	// This is used in the input producing case.
-	void InjectInstantMovementEffectsIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData);
+	void InjectInstantMovementEffectsIntoInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData);
 	
-	// Transfers queued instant movement effects from the mover component to the simulation directly, bypassing the networked input.
+	// Transfers queued instant movement effects from the mover component to the simulation directly, bypassing the input.
 	// This is used in the non input producing case.
-	void InjectInstantMovementEffectsIntoLocalSimInput();
-
-	// Transfers queued layered moves from the mover component to the simulation (via networked input or local sim input).
-	void InjectLayeredMovesIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData);
-
-	// Transfers queued layered moves from the mover component to the (networked) simulation input.
-	// This is used in the input producing case.
-	void InjectLayeredMovesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData);
-
-	// Transfers queued layered moves from the mover component to the simulation directly, bypassing the networked input.
-	// This is used in the non input producing case.
-	void InjectLayeredMovesIntoLocalSimInput();
+	void InjectInstantMovementEffectsIntoSim(const FMoverTimeStep& TimeStep);
 
 private:
-
-	void ConvertToSerializable(const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects, FChaosNetInstantMovementEffectsQueue& OutNetInstantMovementEffectsQueue);
-	void ConvertToSerializable(const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves, FChaosNetLayeredMovesQueue& OutNetLayeredMovesQueue);
-
-	// Returns the next unique ID used to prevent multiple application of the same sim command
-	uint8 GetNextUniqueSimCommandID();
-
-	// Unique ID counter for sim commands.
-	// Unique IDs need to be generated because input can be repeated and we need to prevent multiple application of a given command only queued once.
-	uint8 NextUniqueSimCommandID = 0xFF;
+	// Unique ID counter for instant movement effects.
+	// Unique IDs need to be generated because input can be repeated and we need to prevent multiple application of a given effect only queued once.
+	uint8 NextInstantMovementEffectUniqueID = 0xFF;
 };

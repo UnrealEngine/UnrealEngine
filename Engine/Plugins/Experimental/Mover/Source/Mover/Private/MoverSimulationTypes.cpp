@@ -33,6 +33,53 @@ UScriptStruct* FMoverSimulationEventData::GetScriptStruct() const
 	return FMoverSimulationEventData::StaticStruct();
 }
 
+FScheduledInstantMovementEffect FScheduledInstantMovementEffect::ScheduleEffect(UWorld* World, const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect, float SchedulingDelaySeconds)
+{
+	FPhysScene* Scene = World ? World->GetPhysicsScene() : nullptr;
+	Chaos::FPhysicsSolver* Solver = Scene ? Scene->GetSolver() : nullptr;
+	bool bIsFixedDt = Solver ? Solver->IsUsingFixedDt() : false;
+	if (bIsFixedDt)
+	{
+		int32 ServerFrame = TimeStep.ServerFrame;
+		if (SchedulingDelaySeconds != 0.0f)
+		{
+			const double DeltaTime = Solver->GetAsyncDeltaTime();
+			const int32 DelayFrames = (DeltaTime > UE_SMALL_NUMBER) ? FMath::CeilToInt32(SchedulingDelaySeconds / DeltaTime) : 0;
+			ServerFrame += DelayFrames;
+		}
+		return FScheduledInstantMovementEffect(/* ExecutionServerFrame = */ ServerFrame, /* ExecutionServerTime = */ 0.0, /* bIsFixedDt = */ true, InstantMovementEffect);
+	}
+	else
+	{
+		AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
+		double ServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : 0.0;
+		ServerTime += SchedulingDelaySeconds;
+		
+		return FScheduledInstantMovementEffect(/* ExecutionServerFrame = */ INDEX_NONE, /* ExecutionServerTime = */ ServerTime, /* bIsFixedDt = */ false, InstantMovementEffect);
+	}
+}
+
+FScheduledInstantMovementEffect FScheduledInstantMovementEffect::ScheduleEffectForNextFrame(UWorld* World, const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
+{
+	FPhysScene* Scene = World ? World->GetPhysicsScene() : nullptr;
+	Chaos::FPhysicsSolver* Solver = Scene ? Scene->GetSolver() : nullptr;
+	bool bIsFixedDt = Solver ? Solver->IsUsingFixedDt() : false;
+	if (bIsFixedDt)
+	{
+		int32 ServerFrame = TimeStep.ServerFrame + 1;
+
+		return FScheduledInstantMovementEffect(/* ExecutionServerFrame = */ ServerFrame, /* ExecutionServerTime = */ 0.0, /* bIsFixedDt = */ true, InstantMovementEffect);
+	}
+	else
+	{
+		AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
+		double ServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : 0.0;
+		ServerTime += UE_KINDA_SMALL_NUMBER;
+
+		return FScheduledInstantMovementEffect(/* ExecutionServerFrame = */ INDEX_NONE, /* ExecutionServerTime = */ ServerTime, /* bIsFixedDt = */ false, InstantMovementEffect);
+	}
+}
+
 namespace UE::Mover
 {
 	void FSimulationOutputData::Reset()

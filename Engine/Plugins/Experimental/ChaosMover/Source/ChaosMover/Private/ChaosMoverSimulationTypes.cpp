@@ -186,16 +186,15 @@ void FChaosWaterResultData::Decay(float DecayAmount)
 {
 }
 
-void FChaosNetInstantMovementEffectsQueue::Add(const FScheduledInstantMovementEffect& InScheduledEffect, bool bShouldRollBack, uint8 UniqueID)
+void FChaosNetInstantMovementEffectsQueue::Add(const FScheduledInstantMovementEffect& InScheduledEffect, int32 IssuanceServerFrame, uint8 UniqueID)
 {
 	TCheckedObjPtr<FInstantMovementEffect> InstantMovementEffect = InScheduledEffect.Effect.Get();
-	if (ensure(InstantMovementEffect.IsValid() && InstantMovementEffect->GetScriptStruct()))
+	if (ensure(InstantMovementEffect.IsValid()))
 	{
 		FChaosNetInstantMovementEffect& AddedInstancedEffect = Effects.AddDefaulted_GetRef();
-		AddedInstancedEffect.ExecutionServerFrame = InScheduledEffect.SchedulingInfo.ServerExecutionTime.FrameCount;
-		AddedInstancedEffect.IssuanceServerFrame = InScheduledEffect.SchedulingInfo.ServerIssuanceTime.FrameCount;
+		AddedInstancedEffect.ExecutionServerFrame = InScheduledEffect.ExecutionServerFrame;
+		AddedInstancedEffect.IssuanceServerFrame = IssuanceServerFrame;	
 		AddedInstancedEffect.UniqueID = UniqueID;
-		AddedInstancedEffect.bShouldRollBack = bShouldRollBack;
 		AddedInstancedEffect.Effect.InitializeAsScriptStruct(InstantMovementEffect->GetScriptStruct(), (const uint8*)InScheduledEffect.Effect.Get());
 	}
 }
@@ -205,7 +204,7 @@ FChaosNetInstantMovementEffectsQueue& FChaosNetInstantMovementEffectsQueue::oper
 	Effects.Empty(/*Slack =*/ ScheduledInstantEffects.Num());
 	for (const FChaosScheduledInstantMovementEffect& ScheduledInstantEffect : ScheduledInstantEffects)
 	{
-		Add(ScheduledInstantEffect.ScheduledEffect, ScheduledInstantEffect.bShouldRollBack, 0xFF/* This is used for debugging, unique ID doesn't apply */);
+		Add(ScheduledInstantEffect.ScheduledEffect, ScheduledInstantEffect.IssuanceServerFrame, 0xFF/* This is used for debugging, unique ID doesn't apply */);
 	}
 	return *this;
 }
@@ -217,8 +216,7 @@ bool FChaosNetInstantMovementEffectsQueue::NetSerialize(FArchive& Ar, UPackageMa
 	uint8 NumEffectsToSerialize;
 	if (Ar.IsSaving())
 	{
-		ensureMsgf(Effects.Num() <= 255, TEXT("More than 255 effects to serialize, some effects will be dropped"));
-		NumEffectsToSerialize = FMath::Min(Effects.Num(), 255);
+		NumEffectsToSerialize = Effects.Num();
 	}
 	Ar << NumEffectsToSerialize;
 
@@ -263,25 +261,10 @@ bool FChaosNetInstantMovementEffectsQueue::NetSerialize(FArchive& Ar, UPackageMa
 				if (Ar.IsLoading())
 				{
 					ScheduledEffect.Effect.InitializeAsScriptStruct(ScriptStruct.Get());
-					ScheduledEffect.bShouldRollBack = true; // Networked effects should always roll back, only game thread issued ones don't
-					// In the loading case it's only now that Effect can be set to a valid initialized struct
-					if (ensure(ScheduledEffect.Effect.IsValid()))
-					{
-						Effect = &ScheduledEffect.Effect.GetMutable();
-					}
 				}
 
-				if (ensure(Effect))
-				{
-					Effect->NetSerialize(Ar);
-				}
-				else
-				{
-					UE_LOG(LogMover, Error, TEXT("FInstantMovementEffectsQueue::NetSerialize: Failed to serialize effect"));
-					Ar.SetError();
-					bOutSuccess = false;
-					return false;
-				}
+				FInstantMovementEffect& InstantMovementEffect = ScheduledEffect.Effect.GetMutable();
+				InstantMovementEffect.NetSerialize(Ar);
 			}
 			else
 			{
@@ -315,10 +298,7 @@ void FChaosNetInstantMovementEffectsQueue::ToString(FAnsiStringBuilderBase& Out)
 	for (int32 EffectIndex = 0; EffectIndex < Effects.Num(); ++EffectIndex)
 	{
 		const FChaosNetInstantMovementEffect& ScheduledEffect = Effects[EffectIndex];
-		Out.Appendf("Effect Index %d: ServerFrame %d, %s",
-			EffectIndex,
-			ScheduledEffect.ExecutionServerFrame,
-			ScheduledEffect.Effect.IsValid() ? TCHAR_TO_ANSI(*ScheduledEffect.Effect.Get().ToSimpleString()) : "INVALID INSTANCED STRUCT EFFECT");
+		Out.Appendf("Effect Index %d: ServerFrame %d, %s", EffectIndex, ScheduledEffect.ExecutionServerFrame, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect.Get().ToSimpleString() : TEXT("INVALID INSTANCED STRUCT EFFECT") );
 		Out.AppendChar('\n');
 	}
 	Out.Appendf("--------------------------------------------------------------------------------\n");
@@ -390,216 +370,6 @@ void FChaosNetInstantMovementEffectsQueue::Merge(const FMoverDataStructBase& Fro
 }
 
 void FChaosNetInstantMovementEffectsQueue::Decay(float DecayAmount)
-{
-
-}
-
-void FChaosNetLayeredMovesQueue::Add(const FScheduledLayeredMove& InScheduledLayeredMove, bool bShouldRollBack, uint8 UniqueID)
-{
-	TCheckedObjPtr<FLayeredMoveBase> LayeredMove = InScheduledLayeredMove.Move.Get();
-	if (ensure(LayeredMove.IsValid() && LayeredMove->GetScriptStruct()))
-	{
-		FChaosNetLayeredMove& AddedInstancedEffect = Moves.AddDefaulted_GetRef();
-		AddedInstancedEffect.ExecutionServerFrame = InScheduledLayeredMove.SchedulingInfo.ServerExecutionTime.FrameCount;
-		AddedInstancedEffect.IssuanceServerFrame = InScheduledLayeredMove.SchedulingInfo.ServerIssuanceTime.FrameCount;
-		AddedInstancedEffect.UniqueID = UniqueID;
-		AddedInstancedEffect.bShouldRollBack = bShouldRollBack;
-		AddedInstancedEffect.Move.InitializeAsScriptStruct(LayeredMove->GetScriptStruct(), (const uint8*)InScheduledLayeredMove.Move.Get());
-	}
-}
-
-// This function is used for debugging (sending to CVD)
-FChaosNetLayeredMovesQueue& FChaosNetLayeredMovesQueue::operator=(const TArray<FChaosScheduledLayeredMove>& ScheduledMoves)
-{
-	Moves.Empty(/*Slack =*/ ScheduledMoves.Num());
-	for (const FChaosScheduledLayeredMove& ScheduledMove : ScheduledMoves)
-	{
-		Add(ScheduledMove.ScheduledLayeredMove, ScheduledMove.bShouldRollBack, 0xFF/* This is used for debugging, unique ID doesn't apply */);
-	}
-	return *this;
-}
-
-FMoverDataStructBase* FChaosNetLayeredMovesQueue::Clone() const
-{
-	FChaosNetLayeredMovesQueue* CopyPtr = new FChaosNetLayeredMovesQueue(*this);
-	return CopyPtr;
-}
-
-bool FChaosNetLayeredMovesQueue::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
-{
-	bOutSuccess = true;
-
-	uint8 NumMovesToSerialize;
-	if (Ar.IsSaving())
-	{
-		ensureMsgf(Moves.Num() <= 255, TEXT("More than 255 moves to serialize, some moves will be dropped"));
-		NumMovesToSerialize = FMath::Min(Moves.Num(), 255);
-	}
-	Ar << NumMovesToSerialize;
-
-	if (Ar.IsLoading())
-	{
-		Moves.SetNumZeroed(NumMovesToSerialize);
-	}
-
-	for (int32 MoveIndex = 0; MoveIndex < NumMovesToSerialize && !Ar.IsError(); ++MoveIndex)
-	{
-		FChaosNetLayeredMove& ScheduledMove = Moves[MoveIndex];
-		FLayeredMoveBase* Move = ScheduledMove.Move.IsValid() ? &ScheduledMove.Move.GetMutable() : nullptr;
-		TCheckedObjPtr<UScriptStruct> ScriptStruct = Ar.IsLoading() ? FLayeredMoveBase::StaticStruct() : (Move ? Move->GetScriptStruct() : nullptr);
-
-		Ar << ScriptStruct;
-
-		if (ScriptStruct.IsValid())
-		{
-			// Restrict replication to derived classes of FLayeredMoveBase for security reasons:
-			// If FLayeredMovesQueue is replicated through a Server RPC, we need to prevent clients from sending us
-			// arbitrary ScriptStructs due to the allocation/reliance on GetCppStructOps below which could trigger a server crash
-			// for invalid structs. All provided sources are direct children of FLayeredMoveBase and we never expect to have deep hierarchies
-			// so this should not be too costly
-			bool bIsDerivedFromBase = false;
-			UStruct* CurrentSuperStruct = ScriptStruct->GetSuperStruct();
-			while (CurrentSuperStruct)
-			{
-				if (CurrentSuperStruct == FLayeredMoveBase::StaticStruct())
-				{
-					bIsDerivedFromBase = true;
-					break;
-				}
-				CurrentSuperStruct = CurrentSuperStruct->GetSuperStruct();
-			}
-
-			if (bIsDerivedFromBase)
-			{
-				Ar << ScheduledMove.ExecutionServerFrame;
-				Ar << ScheduledMove.IssuanceServerFrame;
-				Ar << ScheduledMove.UniqueID;
-
-				if (Ar.IsLoading())
-				{
-					ScheduledMove.Move.InitializeAsScriptStruct(ScriptStruct.Get());
-					ScheduledMove.bShouldRollBack = true; // Networked moves should always roll back, only game thread issued ones don't
-					// In the loading case it's only now that Move can be set to a valid initialized struct
-					if (ensure(ScheduledMove.Move.IsValid()))
-					{
-						Move = &ScheduledMove.Move.GetMutable();
-					}
-				}
-
-				if (ensure(Move))
-				{
-					Move->NetSerialize(Ar);
-				}
-				else
-				{
-					UE_LOG(LogMover, Error, TEXT("FChaosNetLayeredMovesQueue::NetSerialize: Failed to serialize move"));
-					Ar.SetError();
-					bOutSuccess = false;
-					return false;
-				}
-			}
-			else
-			{
-				UE_LOG(LogMover, Error, TEXT("FChaosNetLayeredMovesQueue::NetSerialize: ScriptStruct not derived from FLayeredMoveBase attempted to serialize."));
-				Ar.SetError();
-				bOutSuccess = false;
-				return false;
-			}
-		}
-		else if (ScriptStruct.IsError())
-		{
-			UE_LOG(LogMover, Error, TEXT("FChaosNetLayeredMovesQueue::NetSerialize: Invalid ScriptStruct serialized."));
-			Ar.SetError();
-			bOutSuccess = false;
-			return false;
-		}
-	}
-
-	return true;
-}
-
-UScriptStruct* FChaosNetLayeredMovesQueue::GetScriptStruct() const
-{
-	return StaticStruct();
-}
-
-void FChaosNetLayeredMovesQueue::ToString(FAnsiStringBuilderBase& Out) const
-{
-	Out.Appendf("Layered Moves Queue -------------------------------------------------\n");
-	for (int32 MoveIndex = 0; MoveIndex < Moves.Num(); ++MoveIndex)
-	{
-		const FChaosNetLayeredMove& ScheduledMove = Moves[MoveIndex];
-		Out.Appendf("Move Index %d: ServerFrame %d, %s",
-			MoveIndex,
-			ScheduledMove.ExecutionServerFrame,
-			ScheduledMove.Move.IsValid() ? TCHAR_TO_ANSI(*ScheduledMove.Move.Get().ToSimpleString()) : "INVALID INSTANCED STRUCT MOVE");
-		Out.AppendChar('\n');
-	}
-	Out.Appendf("--------------------------------------------------------------------------------\n");
-}
-
-bool FChaosNetLayeredMovesQueue::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
-{
-	const FChaosNetLayeredMovesQueue& TypedAuthority = static_cast<const FChaosNetLayeredMovesQueue&>(AuthorityState);
-	if (Moves.Num() != TypedAuthority.Moves.Num())
-	{
-		return true;
-	}
-
-	for (int MoveIndex = 0; MoveIndex < Moves.Num(); ++MoveIndex)
-	{
-		const FChaosNetLayeredMove& ScheduledMove = Moves[MoveIndex];
-		const FChaosNetLayeredMove& AuthorityScheduledMove = TypedAuthority.Moves[MoveIndex];
-
-		if (ScheduledMove.ExecutionServerFrame != AuthorityScheduledMove.ExecutionServerFrame)
-		{
-			return true;
-		}
-
-		if (ScheduledMove.Move.IsValid() != AuthorityScheduledMove.Move.IsValid())
-		{
-			return true;
-		}
-
-		if (ScheduledMove.Move.IsValid())
-		{
-			if (ScheduledMove.Move.GetScriptStruct() != AuthorityScheduledMove.Move.GetScriptStruct())
-			{
-				return true;
-			}
-
-			// This allows us to skip implementing operator== for all moves
-			FArchiveCrc32 Crc1;
-			(const_cast<FChaosNetLayeredMove&>(ScheduledMove)).Move.GetMutable().NetSerialize(Crc1);
-			FArchiveCrc32 Crc2;
-			(const_cast<FChaosNetLayeredMove&>(AuthorityScheduledMove)).Move.GetMutable().NetSerialize(Crc2);
-			bool bAreEqual = (Crc1.GetCrc() == Crc2.GetCrc());
-			if (!bAreEqual)
-			{
-				return true;
-			}
-		}
-	}
-
-	return false;
-}
-
-void FChaosNetLayeredMovesQueue::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
-{
-	const FChaosNetLayeredMovesQueue& TypedFrom = static_cast<const FChaosNetLayeredMovesQueue&>(From);
-	const FChaosNetLayeredMovesQueue& TypedTo = static_cast<const FChaosNetLayeredMovesQueue&>(To);
-
-	Moves = (Pct < 0.5f) ? TypedFrom.Moves : TypedTo.Moves;
-
-}
-
-void FChaosNetLayeredMovesQueue::Merge(const FMoverDataStructBase& From)
-{
-	const FChaosNetLayeredMovesQueue& TypedFrom = static_cast<const FChaosNetLayeredMovesQueue&>(From);
-	Moves.Append(TypedFrom.Moves);
-}
-
-void FChaosNetLayeredMovesQueue::Decay(float DecayAmount)
 {
 
 }

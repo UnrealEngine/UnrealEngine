@@ -69,80 +69,7 @@ struct FMovementModeTickEndState
 	// Affirms that no state changes were made during this simulation tick. Can help optimizations if modes set this during sim tick.
 	UPROPERTY(BlueprintReadWrite, Category=Mover)
 	bool bEndedWithNoChanges = false;
-};
 
-USTRUCT()
-struct FMoverSchedulingInfo
-{
-	GENERATED_BODY()
-
-	bool ShouldExecuteAtTimeStep(const FMoverTimeStep& TimeStep) const
-	{
-		return bIsFixedDt ? ShouldExecuteAtFrame(TimeStep.ServerFrame) : ShouldExecuteAtTimeMs(TimeStep.BaseSimTimeMs);
-	}
-
-	bool ShouldExecuteAtTime(const FMoverTime& ServerTime) const
-	{
-		return bIsFixedDt ? ShouldExecuteAtFrame(ServerTime.FrameCount) : ShouldExecuteAtTimeMs(ServerTime.TimeMs);
-	}
-
-	bool ShouldExecuteAtFrame(int32 CurrentServerFrame) const
-	{
-		ensureMsgf(bIsFixedDt, TEXT("In variable delta time mode, use ShouldExecuteAtTimeMs"));
-		return (ensure(ServerExecutionTime.FrameCount != INDEX_NONE) && CurrentServerFrame >= ServerExecutionTime.FrameCount);
-	}
-
-	bool ShouldExecuteAtTimeMs(double CurrentServerTimeMs) const
-	{
-		ensureMsgf(!bIsFixedDt, TEXT("In fixed delta time mode, use ShouldExecuteAtFrame"));
-		return (CurrentServerTimeMs >= ServerExecutionTime.TimeMs);
-	}
-
-	bool ShouldRollBackAtTimeStep(const FMoverTimeStep& NewTimeStep) const
-	{
-		return bIsFixedDt ? ShouldRollBackAtFrame(NewTimeStep.ServerFrame) : ShouldRollBackAtTimeMs(NewTimeStep.BaseSimTimeMs);
-	}
-
-	bool ShouldRollBackAtFrame(int32 NewServerFrame) const
-	{
-		ensureMsgf(bIsFixedDt, TEXT("In variable delta time mode, use ShouldRollBackAtTimeMs"));
-		return (ensure(NewServerFrame != INDEX_NONE) && ServerIssuanceTime.FrameCount >= NewServerFrame);
-	}
-
-	bool ShouldRollBackAtTimeMs(double NewServerTimeMs) const
-	{
-		ensureMsgf(!bIsFixedDt, TEXT("In fixed delta time mode, use ShouldRollBackAtFrame"));
-		return (ServerIssuanceTime.TimeMs >= NewServerTimeMs);
-	}
-
-	FString ToString() const
-	{
-		return FString::Printf(TEXT("Issuance: %s | Execution: %s | bIsFixedDt = %d "), *ServerIssuanceTime.ToString(), *ServerExecutionTime.ToString(), bIsFixedDt ? 1 : 0);
-	}
-
-	// Server time at which this scheduled event was issued
-	// bIsFixedDt TRUE: 
-	//	   - ServerIssuanceTime.FrameCount will be valid and set to the backend's GetCurrentSimFrame, i.e. that of the server frame count of the first async step that will be processing this.
-	//     - ServerIssuanceTime.TimeMs MAY be set to ServerIssuanceTime.TimeMs * AsyncFixedDt * 1000, is only here for reference, and it NOT an interpolated time
-	// bIsFixedDt FALSE:
-	//     - ServerIssuanceTime.FrameCount will be invalid, do not use
-	//     - ServerIssuanceTime.TimeMs will be set to the backend's GetCurrentSimTimeMs
-	UPROPERTY(VisibleAnywhere, Category = "Mover")
-	FMoverTime ServerIssuanceTime;
-
-	// Server time at which this scheduled event should take effect
-	// bIsFixedDt TRUE: 
-	//	   - ServerExecutionTime.FrameCount will be valid and set relative to the backend's GetCurrentSimFrame, i.e. that of the server frame count of the first async step that will be processing this.
-	//     - ServerExecutionTime.TimeMs MAY be set to ServerExecutionTime.FrameCount * AsyncFixedDt * 1000, is only here for reference, and it NOT an interpolated time
-	// bIsFixedDt FALSE:
-	//     - ServerExecutionTime.FrameCount will be invalid, do not use
-	//     - ServerExecutionTime.TimeMs will be set relative to the backend's GetCurrentSimTimeMs
-	UPROPERTY(VisibleAnywhere, Category = "Mover")
-	FMoverTime ServerExecutionTime;
-
-	// Whether this time was set in the context of a fixed or variable time advance scheme. This should correspond to the backend's IsFixedDt()
-	UPROPERTY(VisibleAnywhere, Category = "Mover")
-	bool bIsFixedDt = true;
 };
 
 USTRUCT()
@@ -150,29 +77,73 @@ struct FScheduledInstantMovementEffect
 {
 	GENERATED_BODY()
 
-	void ToString(FAnsiStringBuilderBase& Out) const
+	/** Turns a FInstantMovementEffect into a scheduled one (FScheduledInstantMovementEffect)
+	*	The effect can be scheduled to apply immediately, or scheduled to apply with a delay
+	*   This function should not be called on the game thread
+	*   @param World The world, used to retrieve the current server frame in async mode, or the sim time otherwise
+	*   @param TimeStep the time step of the current or upcoming tick
+	*   @param InstantMovementEffect the effect to schedule
+	*   @param SchedulingDelaySeconds Scheduling delay to ensure it applies on all end points on the same frame (this is only perfectly accurate when simulation dt is fixed)
+	*/
+	MOVER_API static FScheduledInstantMovementEffect ScheduleEffect(UWorld* World, const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect, float SchedulingDelaySeconds = 0.0f);
+	// Same as above but schedules the effect to run on the next frame. This is best used for fixed tick mode, it will add a small SchedulingDelaySeconds in the variable tick case
+	MOVER_API static FScheduledInstantMovementEffect ScheduleEffectForNextFrame(UWorld* World, const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect);
+
+	bool ShouldExecuteAtFrame(int32 CurrentServerFrame) const
 	{
-		Out.Appendf("Scheduling = %s | Effect = %s", TCHAR_TO_ANSI(*SchedulingInfo.ToString()), Effect.IsValid() ? TCHAR_TO_ANSI(*Effect->ToSimpleString()) : "Invalid");
+		ensureMsgf(bIsFixedDt, TEXT("In variable delta time mode, use the version of ShouldExecute that takes a floating point time"));
+		return (CurrentServerFrame >= ExecutionServerFrame);
 	}
 
-	FMoverSchedulingInfo SchedulingInfo;
+	bool ShouldExecuteAtTime(double CurrentServerTime) const
+	{
+		ensureMsgf(!bIsFixedDt, TEXT("In fixed delta time mode, use the version of ShouldExecute that takes a frame number"));
+		return (CurrentServerTime >= ExecutionServerTimeSeconds);
+	}
+
+	void NetSerialize(const FNetSerializeParams& P)
+	{
+		P.Ar.SerializeBits(&bIsFixedDt, 1);
+		if (bIsFixedDt)
+		{
+			P.Ar << ExecutionServerFrame;
+		}
+		else
+		{
+			P.Ar << ExecutionServerTimeSeconds;
+		}
+		
+		Effect->NetSerialize(P.Ar);
+	}
+
+	void ToString(FAnsiStringBuilderBase& Out) const
+	{
+		if (bIsFixedDt)
+		{
+			Out.Appendf("ExecutionServerFrame: %d", ExecutionServerFrame);
+		}
+		else
+		{
+			Out.Appendf("ExecutionDateSeconds: %f", ExecutionServerTimeSeconds);
+		}
+
+		Out.Appendf(" | Effect = % s", *(Effect.IsValid() ? Effect->ToSimpleString() : "Invalid"));
+	}
+
+	// Server frame at which this instant movement effect should be applied
+	// Only valid if bIsFixedDt is true, i.e. in fixed time step mode
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	int32 ExecutionServerFrame = INDEX_NONE;
+
+	// Server Time (in seconds) after which this instant movement effect should be applied
+	// Only valid if bIsFixedDt is false, i.e. in variable time step mode
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	double ExecutionServerTimeSeconds = 0.0;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	bool bIsFixedDt = true;
 
 	TSharedPtr<FInstantMovementEffect> Effect;
-};
-
-USTRUCT()
-struct FScheduledLayeredMove
-{
-	GENERATED_BODY()
-
-	void ToString(FAnsiStringBuilderBase& Out) const
-	{
-		Out.Appendf("Scheduling = %s | Move = %s", TCHAR_TO_ANSI(*SchedulingInfo.ToString()), Move.IsValid() ? TCHAR_TO_ANSI(*Move->ToSimpleString()) : "Invalid");
-	}
-
-	FMoverSchedulingInfo SchedulingInfo;
-
-	TSharedPtr<FLayeredMoveBase> Move;
 };
 
 /**
