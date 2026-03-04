@@ -129,6 +129,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				outerName = classObj.EngineName;
 			}
+			else if (outer is UhtPartial partial)
+			{
+				// For functions in partials, use the extended class name for parameter struct naming
+				outerName = partial.OwnerClass != null ? partial.OwnerClass.EngineName : partial.EngineName;
+			}
 			else if (outer is UhtPackage packageObj)
 			{
 				string packageName = packageObj.EngineName;
@@ -669,6 +674,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				UhtClass classObj => classObj.GeneratedBodyLineNumber,
 				UhtScriptStruct scriptStruct => scriptStruct.MacroDeclaredLineNumber,
+				UhtPartial partial => partial.MacroDeclaredLineNumber,
 				UhtFunction function => function.MacroLineNumber,
 				_ => throw new UhtException(type, "Can not use given type to create a macro"),
 			};

@@ -132,6 +132,8 @@ struct FUObjectSerializeContext;
 template <typename FuncType> class TFunctionRef;
 enum class EPropertyObjectReferenceType : uint32;
 
+namespace UE::CoreUObject::Private { void ConstructUClassPartials(UClass&); }
+
 COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogClass, Log, All);
 COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogScriptSerialization, Log, All);
 
@@ -3889,7 +3891,12 @@ protected:
 
 	/** TRUE if instances of this class contain non-serialized references that require construction on load via instancing. */
 	bool bNeedsPostLoadSubobjectInstancing = false;
-	
+
+private:
+	/** When using partials they are allocated in front of UObject, and then this value will be negative. Note that PropertiesSize includes the negative part too */
+	int32 PropertiesStartOffset = 0;
+
+	friend void UE::CoreUObject::Private::ConstructUClassPartials(UClass&);
 public:
 
 	/** Class flags; See EClassFlags for more information */
@@ -4113,6 +4120,9 @@ public:
 #endif // UE_WITH_CONSTINIT_UOBJECT
 	};
 
+	/** Linked list of partials extending this class */
+	UE::CoreUObject::Private::FPartialClass* Partials = nullptr;
+
 public:
 	// Constructors
 	COREUOBJECT_API UClass(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
@@ -4303,6 +4313,12 @@ public:
 	UE_INTERNAL COREUOBJECT_API virtual void ResetPropertyValueFlags(EPropertyValueFlags Flags, void* Data) const override;
 	UE_INTERNAL COREUOBJECT_API virtual void SerializePropertyValueFlags(EPropertyValueFlags Flags, void* Data, FStructuredArchiveRecord Record, FArchiveFieldName Name) const override;
 #endif // WITH_EDITORONLY_DATA
+
+	/** Offset from UObject pointer to where properties start. This method will return a negative value if partials are present */
+	UE_FORCEINLINE_HINT int32 GetPropertiesStartOffset() const
+	{
+		return PropertiesStartOffset;
+	}
 
 	/**
 	 * Returns class path name as a package + class FName pair

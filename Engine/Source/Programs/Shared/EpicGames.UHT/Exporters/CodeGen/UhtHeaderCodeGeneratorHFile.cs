@@ -181,6 +181,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							AppendScriptStruct(builder, scriptStruct);
 						}
 					}
+					else if (field is UhtPartial partial)
+					{
+						using UhtCodeBlockComment blockComment = new(builder, field);
+						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, partial.DefineScope);
+						Appendpartial(builder, partial);
+					}
 					else if (field is UhtFunction function)
 					{
 					}
@@ -727,6 +733,31 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, scriptStruct, UhtCodeGeneratorInjectionLocation.Header);
 			}
+			return builder;
+		}
+
+		private StringBuilder Appendpartial(StringBuilder builder, UhtPartial partial)
+		{
+			using (UhtMacroCreator macro = new(builder, this, partial, GeneratedBodyMacroSuffix))
+			{
+				builder.Append('\t').Append(Module.Api).Append("static int32 PartialOffset; \\\r\n");
+				builder.Append('\t').Append(partial.OwnerClassName).Append("& GetOwner() {");
+				builder.Append(" return *reinterpret_cast<").Append(partial.OwnerClassName).Append("*>((uint8*)this - PartialOffset); } \\\r\n");
+				builder.Append("\tconst ").Append(partial.OwnerClassName).Append("& GetOwner() const {");
+				builder.Append(" return *reinterpret_cast<const ").Append(partial.OwnerClassName).Append("*>((const uint8*)this - PartialOffset); } \\\r\n");
+				if (partial.Functions.Any())
+				{
+					builder.Append("\t \\\r\n");
+					foreach (UhtFunction function in partial.Functions)
+					{
+						if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Native))
+						{
+							builder.Append("\tDECLARE_FUNCTION(").Append(function.UnMarshalAndCallName).Append("); \\\r\n");
+						}
+					}
+				}
+			}
+
 			return builder;
 		}
 
@@ -1682,6 +1713,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("\tDECLARE_WITHIN(").Append(classObj.ClassWithin.SourceName).Append(") \\\r\n");
 				}
 			}
+
+			// Only generate GetPartial<>() if parent is not partial (i.e., this is the first partial class in the hierarchy)
+			if (classObj.ClassFlags.HasFlag(EClassFlags.Partial) && !classObj.SuperClass!.ClassFlags.HasFlag(EClassFlags.Partial))
+			{
+				builder.Append("\ttemplate<typename T> T& GetPartial() { return *reinterpret_cast<T*>((uint8*)this + T::PartialOffset); } \\\r\n");
+				builder.Append("\ttemplate<typename T> const T& GetPartial() const { return *reinterpret_cast<const T*>((const uint8*)this + T::PartialOffset); } \\\r\n");
+			}
+
 			return builder;
 		}
 
@@ -1701,6 +1740,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Optional))
 			{
 				builder.Append(" | CLASS_Optional");
+			}
+			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Partial))
+			{
+				builder.Append(" | CLASS_Partial");
 			}
 			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.DefaultConfig))
 			{

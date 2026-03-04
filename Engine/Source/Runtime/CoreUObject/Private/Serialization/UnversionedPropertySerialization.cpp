@@ -37,9 +37,27 @@ struct FDefaultStruct
 {
 	const uint8* Data;
 #if CACHE_UNVERSIONED_PROPERTY_SCHEMA
-	uint32 StructSize;
+	int32 StructStart;
+	int32 StructEnd;
 
-	FDefaultStruct(const uint8* InData, const UStruct* InStruct) : Data(InData), StructSize(InData ? InStruct->GetPropertiesSize() : 0)  {}
+	FDefaultStruct(const uint8* InData, const UStruct* InStruct)
+		: Data(InData)
+	{
+		StructStart = 0;
+		StructEnd = 0;
+		if (InData)
+		{
+			if (const UClass* StructAsClass = Cast<const UClass>(InStruct))
+			{
+				StructStart = StructAsClass->GetPropertiesStartOffset();
+				StructEnd = InStruct->GetPropertiesSize() + StructStart;
+			}
+			else
+			{
+				StructEnd = InStruct->GetPropertiesSize();
+			}
+		}
+	}
 #else
 	const UStruct* Struct;
 
@@ -97,7 +115,7 @@ public:
 	const void* GetDefaultValue(FDefaultStruct Defaults) const
 	{
 #if CACHE_UNVERSIONED_PROPERTY_SCHEMA
-		return Offset < Defaults.StructSize ? Defaults.Data + Offset : nullptr;
+		return Offset >= Defaults.StructStart && Offset < Defaults.StructEnd ? Defaults.Data + Offset : nullptr;
 #else
 		return Property->ContainerPtrToValuePtrForDefaults<uint8>(Defaults.Struct, Defaults.Data);
 #endif
@@ -323,7 +341,7 @@ private:
 
 	FProperty* Property;
 #if CACHE_UNVERSIONED_PROPERTY_SCHEMA
-	uint32 Offset;
+	int32 Offset;
 	bool bSerializeAsInteger;
 	bool bIsOptional : 1;
 #if WITH_EDITORONLY_DATA

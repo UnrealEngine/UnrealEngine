@@ -246,6 +246,8 @@ void ConstructUClassHelper(UClass*& OutClass, const ClassParams& Params, PostNew
 
 	ConstructFProperties(NewClass, Params.PropertyArray, Params.NumProperties);
 
+	UE::CoreUObject::Private::ConstructUClassPartials(*NewClass);
+
 	if (Params.ClassConfigNameUTF8)
 	{
 		NewClass->ClassConfigName = FName(UTF8_TO_TCHAR(Params.ClassConfigNameUTF8));

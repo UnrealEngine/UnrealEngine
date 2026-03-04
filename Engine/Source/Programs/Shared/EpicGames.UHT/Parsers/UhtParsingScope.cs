@@ -73,7 +73,7 @@ namespace EpicGames.UHT.Parsers
 				UhtParsingScope? currentScope = this;
 				while (currentScope != null)
 				{
-					if (currentScope.ScopeType is UhtClass)
+					if (currentScope.ScopeType is UhtClass or UhtPartial)
 					{
 						return currentScope;
 					}
@@ -623,7 +623,7 @@ namespace EpicGames.UHT.Parsers
 			_compilerDirective = _scope.HeaderParser.GetCurrentCompositeCompilerDirective();
 			_function = null;
 			_flushed = false;
-			if (_scope.ScopeType is UhtClass)
+			if (_scope.ScopeType is UhtClass or UhtPartial)
 			{
 				_scope.TokenReader.EnableRecording();
 				_scope.TokenReader.RecordToken(ref initialToken);
@@ -641,7 +641,7 @@ namespace EpicGames.UHT.Parsers
 			_compilerDirective = _scope.HeaderParser.GetCurrentCompositeCompilerDirective();
 			_function = function;
 			_flushed = false;
-			if (_scope.ScopeType is UhtClass)
+			if (_scope.ScopeType is UhtClass or UhtPartial)
 			{
 				_scope.TokenReader.EnableRecording();
 			}
@@ -658,7 +658,7 @@ namespace EpicGames.UHT.Parsers
 		/// <summary>
 		/// Stop the recording
 		/// </summary>
-		/// <returns>True if the recorded content was added to a class</returns>
+		/// <returns>True if the recorded content was added to a class or partial</returns>
 		public bool Stop()
 		{
 			if (!_flushed)
@@ -667,6 +667,12 @@ namespace EpicGames.UHT.Parsers
 				if (_scope.ScopeType is UhtClass classObj)
 				{
 					classObj.AddDeclaration(_compilerDirective, _scope.TokenReader.RecordedTokens, _function);
+					_scope.TokenReader.DisableRecording();
+					return true;
+				}
+				else if (_scope.ScopeType is UhtPartial partialObj)
+				{
+					partialObj.AddDeclaration(_compilerDirective, _scope.TokenReader.RecordedTokens, _function);
 					_scope.TokenReader.DisableRecording();
 					return true;
 				}

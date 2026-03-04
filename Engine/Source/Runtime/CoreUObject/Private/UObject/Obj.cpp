@@ -28,6 +28,7 @@
 #include "Serialization/ArchiveUObject.h"
 #include "UObject/GarbageCollectionHistory.h"
 #include "UObject/Class.h"
+#include "UObject/UObjectPartials.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/Package.h"
@@ -1108,6 +1109,8 @@ void UObject::BeginDestroy()
 			*GetName()
 			);
 	}
+
+	UE::CoreUObject::Private::BeginDestroyPartials(*GetClass(), this);
 
 	// Remove from linker's export table.
 	SetLinker( NULL, INDEX_NONE );

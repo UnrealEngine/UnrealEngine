@@ -32,6 +32,11 @@ inline bool operator != (const FPackageReloadVersionInfo& lhs, const FPackageRel
 	return lhs.BodyHash != rhs.BodyHash || lhs.DeclarationsHash != rhs.DeclarationsHash;
 }
 
+inline bool operator != (const FPartialReloadVersionInfo& lhs, const FPartialReloadVersionInfo& rhs)
+{
+	return lhs.Size != rhs.Size || lhs.Hash != rhs.Hash;
+}
+
 void ReloadProcessObject(UScriptStruct* Object, const TCHAR* RenamePrefix);
 void ReloadProcessObject(UEnum* Object, const TCHAR* RenamePrefix);
 void ReloadProcessObject(UClass* Object, const TCHAR* RenamePrefix);
@@ -364,5 +369,6 @@ using FClassDeferredRegistry = TDeferredRegistry<FClassRegistrationInfo>;
 using FEnumDeferredRegistry = TDeferredRegistry<FEnumRegistrationInfo>;
 using FStructDeferredRegistry = TDeferredRegistry<FStructRegistrationInfo>;
 using FPackageDeferredRegistry = TDeferredRegistry<FPackageRegistrationInfo>;
+using FPartialDeferredRegistry = TDeferredRegistry<FPartialRegistrationInfo>;
 
 #endif // !UE_WITH_CONSTINIT_UOBJECT

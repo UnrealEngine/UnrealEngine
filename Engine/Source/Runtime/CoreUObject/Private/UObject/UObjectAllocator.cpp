@@ -31,7 +31,7 @@ void FUObjectAllocator::DisablePersistentAllocator()
  * @return newly allocated UObjectBase (not really a UObjectBase yet, no constructor-like thing has been called).
  */
 UE_AUTORTFM_ALWAYS_OPEN
-UObjectBase* FUObjectAllocator::AllocateUObject(int32 Size, int32 Alignment, bool bAllowPermanent)
+UObjectBase* FUObjectAllocator::AllocateUObject(int32 Size, int32 Alignment, bool bAllowPermanent, int32 OffsetToObject)
 {
 	void* Result = nullptr;
 
@@ -46,7 +46,7 @@ UObjectBase* FUObjectAllocator::AllocateUObject(int32 Size, int32 Alignment, boo
 		Result = FMemory::Malloc(Size, Alignment);
 	}
 
-	return (UObjectBase*)Result;
+	return (UObjectBase*)(((uint8*)Result) + OffsetToObject);
 }
 
 /**
@@ -54,13 +54,13 @@ UObjectBase* FUObjectAllocator::AllocateUObject(int32 Size, int32 Alignment, boo
  *
  * @param Object object to free
  */
-void FUObjectAllocator::FreeUObject(UObjectBase *Object) const
+void FUObjectAllocator::FreeUObject(UObjectBase *Object, int32 OffsetToObject) const
 {
 	check(Object);
 	// Only free memory if it was allocated directly from allocator and not from permanent object pool.
 	if (FPermanentObjectPoolExtents().Contains(Object) == false)
 	{
-		FMemory::Free(Object);
+		FMemory::Free(((uint8*)Object) - OffsetToObject);
 	}
 	// We only destroy objects residing in permanent object pool during the exit purge.
 	else

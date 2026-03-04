@@ -221,8 +221,8 @@ enum EClassFlags
 	CLASS_ProjectUserConfig	  = 0x00000040u,
 	/** Class is a native class - native interfaces will have CLASS_Native set, but not RF_MarkAsNative */
 	CLASS_Native			  = 0x00000080u,
-
-	// CLASS_Unused			  = 0x00000100u,
+	/** Class can contain partials */
+	CLASS_Partial			  = 0x00000100u,
 
 	/** Do not allow users to create in the editor. */
 	CLASS_NotPlaceable        = 0x00000200u,
@@ -601,7 +601,7 @@ enum EObjectFlags : uint32
 	// The group of flags tracks the stages of the lifetime of a uobject
 	RF_NeedInitialization		=0x00000200,	///< This object has not completed its initialization process. Cleared when ~FObjectInitializer completes
 	RF_NeedLoad					=0x00000400,	///< During load, indicates object needs loading.
-	RF_KeepForCooker UE_DEPRECATED(5.6, "This flag is now obsolete as the functionality is unnecessary.")			=0x00000800,	///< Keep this object during garbage collection because it's still being used by the cooker
+	RF_HasPartials				=0x00000800,	///< Set if object has partials (this means memory allocation is offsetted since partials are in front of object ptr)
 	RF_GeneratePublicHash		=0x00000800,	///< During cooking, generate a public hash for this object even is not marked RF_Public.
 	RF_NeedPostLoad				=0x00001000,	///< Object needs to be postloaded.
 	RF_NeedPostLoadSubobjects	=0x00002000,	///< During load, indicates that the object still needs to instance subobjects and fixup serialized component references
@@ -786,6 +786,7 @@ struct FReferencerInformationList
 #define UPROPERTY(...)
 #define UFUNCTION(...)
 #define USTRUCT(...)
+#define UPARTIAL(...)
 #define UMETA(...)
 #define UPARAM(...)
 #define UENUM(...)
