@@ -3468,10 +3468,10 @@ namespace Nanite
 	TGlobalResource<FRayTracingManager> GRayTracingManager;
 } // namespace Nanite
 
-FAutoConsoleVariableShadow CVarNaniteRayTracingCutError(TEXT("r.RayTracing.Nanite.CutError"), TEXT("r.RayTracing.Nanite.MinCutError"));
-FAutoConsoleVariableShadow CVarNaniteRayTracingStreaming(TEXT("r.RayTracing.Nanite.Streaming"), TEXT("r.RayTracing.Nanite.DriveStreaming"));
-FAutoConsoleVariableShadow CVarNaniteRayTracingStreamingLodBias(TEXT("r.RayTracing.Nanite.Streaming.LODBias"), TEXT("r.RayTracing.Nanite.LODBias"));
-FAutoConsoleVariableShadow CVarNaniteRayTracingStreamingOffscreenLodBias(TEXT("r.RayTracing.Nanite.Streaming.Offscreen.LODBias"), TEXT("r.RayTracing.Nanite.Offscreen.LODBias"));
-FAutoConsoleVariableShadow CVarNaniteRayTracingStreamingOffscreenMinCutError(TEXT("r.RayTracing.Nanite.Streaming.Offscreen.MinCutError"), TEXT("r.RayTracing.Nanite.Offscreen.MinCutError"));
+FAutoConsoleVariableDeprecated CVarNaniteRayTracingCutError(TEXT("r.RayTracing.Nanite.CutError"), TEXT("r.RayTracing.Nanite.MinCutError"), TEXT("5.8"));
+FAutoConsoleVariableDeprecated CVarNaniteRayTracingStreaming(TEXT("r.RayTracing.Nanite.Streaming"), TEXT("r.RayTracing.Nanite.DriveStreaming"), TEXT("5.8"));
+FAutoConsoleVariableDeprecated CVarNaniteRayTracingStreamingLodBias(TEXT("r.RayTracing.Nanite.Streaming.LODBias"), TEXT("r.RayTracing.Nanite.LODBias"), TEXT("5.8"));
+FAutoConsoleVariableDeprecated CVarNaniteRayTracingStreamingOffscreenLodBias(TEXT("r.RayTracing.Nanite.Streaming.Offscreen.LODBias"), TEXT("r.RayTracing.Nanite.Offscreen.LODBias"), TEXT("5.8"));
+FAutoConsoleVariableDeprecated CVarNaniteRayTracingStreamingOffscreenMinCutError(TEXT("r.RayTracing.Nanite.Streaming.Offscreen.MinCutError"), TEXT("r.RayTracing.Nanite.Offscreen.MinCutError"), TEXT("5.8"));
 
 #endif // RHI_RAYTRACING
