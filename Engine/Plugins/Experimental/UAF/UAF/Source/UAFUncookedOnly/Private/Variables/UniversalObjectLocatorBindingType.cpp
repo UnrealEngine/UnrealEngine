@@ -775,7 +775,7 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 					continue;
 				}
 
-				if (!InArgs.Controller->ResolveWildCardPin(ValuePin->GetPinPath(), FRigVMRegistry::Get().GetTypeIndex(*Input->CPPType, Input->CPPTypeObject)))
+				if (!InArgs.Controller->ResolveWildCardPin(ValuePin->GetPinPath(), FRigVMRegistry::Get().GetTypeIndex(*Input->CPPType, Input->CPPTypeObject), false))
 				{
 					InSettings.ReportError(TEXT("Could not resolve wildcard pin to function's return type"));
 					continue;
@@ -833,7 +833,7 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 					continue;
 				}
 
-				if (!InArgs.Controller->ResolveWildCardPin(ValuePin->GetPinPath(), FRigVMRegistry::Get().GetTypeIndex(*Input->CPPType, Input->CPPTypeObject)))
+				if (!InArgs.Controller->ResolveWildCardPin(ValuePin->GetPinPath(), FRigVMRegistry::Get().GetTypeIndex(*Input->CPPType, Input->CPPTypeObject), false))
 				{
 					InSettings.ReportError(TEXT("Could not resolve wildcard pin to function's return type"));
 					continue;
@@ -891,7 +891,7 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 					continue;
 				}
 
-				if (!InArgs.Controller->ResolveWildCardPin(ValuePin->GetPinPath(), FRigVMRegistry::Get().GetTypeIndex(*Input->CPPType, Input->CPPTypeObject)))
+				if (!InArgs.Controller->ResolveWildCardPin(ValuePin->GetPinPath(), FRigVMRegistry::Get().GetTypeIndex(*Input->CPPType, Input->CPPTypeObject), false))
 				{
 					InSettings.ReportError(TEXT("Could not resolve wildcard pin to function's return type"));
 					continue;
