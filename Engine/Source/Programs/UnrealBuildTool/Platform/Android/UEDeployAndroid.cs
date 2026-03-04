@@ -111,6 +111,13 @@ namespace UnrealBuildTool
 		[CommandLine("-OnlyGradleGeneration", Value = "true")]
 		public bool bOnlyGradleGeneration = false;
 
+		/// <summary>
+		/// Won't generate or use OBBs if set
+		/// </summary>
+		[CommandLine("-NoObbs", Value = "true")]
+		public bool bNoObbs = false;
+		bool IAndroidDeploy.bNoObbs => bNoObbs;
+
 		public UEDeployAndroid(FileReference? InProjectFile, bool InForcePackageData, ILogger InLogger)
 			: base(InLogger)
 		{
@@ -2014,6 +2021,7 @@ LD_HWASAN=1 exec $cmd";
 			CurrentSettings.AppendLine(String.Format("bEnableBundle={0}", bEnableBundle));
 			CurrentSettings.AppendLine(String.Format("bDontBundleLibrariesInAPK={0}", bDontBundleLibrariesInAPK));
 			CurrentSettings.AppendLine(String.Format("bUsesZenStreaming={0}", bUsesZenStreaming));
+			CurrentSettings.AppendLine(String.Format("bNoObbs={0}", bNoObbs));
 
 			// all AndroidRuntimeSettings ini settings in here
 			ConfigHierarchy Ini = GetConfigCacheIni(ConfigHierarchyType.Engine);
@@ -2186,7 +2194,7 @@ LD_HWASAN=1 exec $cmd";
 				InputFiles.AddRange(SettingsFiles);
 
 				// rebuild if .pak files exist for OBB in APK case
-				if (bPackageDataInsideApk)
+				if (!bNoObbs && bPackageDataInsideApk)
 				{
 					string PAKFileLocation = ProjectDirectory + "/Saved/StagedBuilds/Android" + CookFlavor + "/" + ProjectName + "/Content/Paks";
 					if (Directory.Exists(PAKFileLocation))
@@ -3375,7 +3383,12 @@ LD_HWASAN=1 exec $cmd";
 
 		private bool RequiresOBB(bool bDisallowPackageInAPK, string OBBLocation)
 		{
-			if (bDisallowPackageInAPK)
+			if (bNoObbs)
+			{
+				Logger.LogInformation("OBBs have been disabled.");
+				return false;
+			}
+			else if (bDisallowPackageInAPK)
 			{
 				Logger.LogInformation("APK contains data.");
 				return false;
@@ -4348,7 +4361,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 
 			// cache if we want data in the Apk
 			bool bPackageDataInsideApk = !bDisallowPackagingDataInApk && GetPackageDataInsideApk();
-			bool bDisableVerifyOBBOnStartUp = DisableVerifyOBBOnStartUp();
+			bool bDisableVerifyOBBOnStartUp = bNoObbs || DisableVerifyOBBOnStartUp();
 			bool bUseExternalFilesDir = UseExternalFilesDir(bDisallowExternalFilesDir);
 
 			// Generate Java files
@@ -4370,15 +4383,15 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			// Generate the OBB and Shim files here
 			string ObbFileLocation = ProjectDirectory + "/Saved/StagedBuilds/Android" + CookFlavor + ".obb";
 			string PatchFileLocation = ProjectDirectory + "/Saved/StagedBuilds/Android" + CookFlavor + ".patch.obb";
-			List<string> RequiredOBBFiles = new List<string> { ObbFileLocation };
-			if (File.Exists(PatchFileLocation))
+			List<string> RequiredOBBFiles = bNoObbs ? [] : [ObbFileLocation];
+			if (!bNoObbs && File.Exists(PatchFileLocation))
 			{
 				RequiredOBBFiles.Add(PatchFileLocation);
 			}
 
 			// Generate the OBBData.java file if out of date (can skip rewriting it if packaging inside Apk in some cases)
 			// Note: this may be replaced per architecture later if store version is different
-			WriteJavaOBBDataFile(UnrealOBBDataFileName, PackageName, RequiredOBBFiles, CookFlavor, bPackageDataInsideApk, Architectures.Architectures[0]);
+			WriteJavaOBBDataFile(UnrealOBBDataFileName, PackageName, RequiredOBBFiles, CookFlavor, !bNoObbs && bPackageDataInsideApk, Architectures.Architectures[0]);
 
 			// Make sure any existing proguard file in project is NOT used (back it up)
 			string ProjectBuildProguardFile = Path.Combine(GameBuildFilesPath, "proguard-project.txt");
@@ -4888,28 +4901,31 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				string UnrealBuildGradlePath = Path.Combine(UnrealBuildPath, "gradle");
 
 				bool bInApkAssetChange = false;
-				// If we are packaging for Amazon then we need to copy the  file to the correct location
-				Logger.LogInformation("bPackageDataInsideApk = {PackageDataInsideApk}", bPackageDataInsideApk);
-				if (bPackageDataInsideApk)
+				if (!bNoObbs)
 				{
-					Logger.LogInformation("Obb location {ObbFileLocation}", ObbFileLocation);
-					string ObbFileDestination = UnrealBuildPath + "/assets";
-					Logger.LogInformation("Obb destination location {ObbFileDestination}", ObbFileDestination);
-					if (File.Exists(ObbFileLocation))
+					// If we are packaging for Amazon then we need to copy the  file to the correct location
+					Logger.LogInformation("bPackageDataInsideApk = {PackageDataInsideApk}", bPackageDataInsideApk);
+					if (bPackageDataInsideApk)
 					{
-						Directory.CreateDirectory(UnrealBuildPath);
-						Directory.CreateDirectory(ObbFileDestination);
-						Logger.LogInformation("Obb file exists...");
-						string DestFileName = Path.Combine(ObbFileDestination, "main.obb.png"); // Need a rename to turn off compression
-						string SrcFileName = ObbFileLocation;
-						bInApkAssetChange = CopyIfDifferent(SrcFileName, DestFileName, true, false);
+						Logger.LogInformation("Obb location {ObbFileLocation}", ObbFileLocation);
+						string ObbFileDestination = UnrealBuildPath + "/assets";
+						Logger.LogInformation("Obb destination location {ObbFileDestination}", ObbFileDestination);
+						if (File.Exists(ObbFileLocation))
+						{
+							Directory.CreateDirectory(UnrealBuildPath);
+							Directory.CreateDirectory(ObbFileDestination);
+							Logger.LogInformation("Obb file exists...");
+							string DestFileName = Path.Combine(ObbFileDestination, "main.obb.png"); // Need a rename to turn off compression
+							string SrcFileName = ObbFileLocation;
+							bInApkAssetChange = CopyIfDifferent(SrcFileName, DestFileName, true, false);
+						}
 					}
-				}
-				else // try to remove the file it we aren't packaging inside the APK
-				{
-					string ObbFileDestination = UnrealBuildPath + "/assets";
-					string DestFileName = Path.Combine(ObbFileDestination, "main.obb.png");
-					bInApkAssetChange = SafeDeleteFile(DestFileName);
+					else // try to remove the file it we aren't packaging inside the APK
+					{
+						string ObbFileDestination = UnrealBuildPath + "/assets";
+						string DestFileName = Path.Combine(ObbFileDestination, "main.obb.png");
+						bInApkAssetChange = SafeDeleteFile(DestFileName);
+					}
 				}
 
 				if (bInApkAssetChange)
@@ -4963,6 +4979,12 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				CopyFileDirectory(GameBuildFilesPath_NR, UnrealBuildPath, Replacements, ExcludeFolders);
 				CopyFileDirectory(GameBuildFilesPath_LA, UnrealBuildPath, Replacements, ExcludeFolders);
 
+				if (bNoObbs || !bPackageDataInsideApk)
+				{
+					// Try to remove main.obb.png file if we don't want OBBs
+					SafeDeleteFile(Path.Combine(UnrealBuildPath, "assets", "main.obb.png"));
+				}
+				
 				// Parse Gradle filters (may have been replaced by above copies)
 				ParseFilterFile(Path.Combine(UnrealBuildPath, "GradleFilter.txt"));
 

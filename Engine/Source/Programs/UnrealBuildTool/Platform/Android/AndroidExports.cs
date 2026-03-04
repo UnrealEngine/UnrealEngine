@@ -42,6 +42,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
+		bool bNoObbs { get; }
+		
+		/// <summary>
+		/// 
+		/// </summary>
 		/// <returns></returns>
 		bool GetPackageDataInsideApk();
 

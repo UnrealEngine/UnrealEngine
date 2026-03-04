@@ -1194,202 +1194,205 @@ public class AndroidPlatform : Platform
 		string LocalObbName = SC.StageDirectory.FullName+".obb";
 		string LocalPatchName = SC.StageDirectory.FullName + ".patch.obb";
 		string LocalOverflowNameTemplate = SC.StageDirectory.FullName + ".overflow{0}.obb";
-
-		FileFilter ObbFileFilter = new FileFilter(FileFilterType.Include);
-		ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), UnrealTargetPlatform.Android);
-		List<string> ObbFilters;
-		EngineIni.GetArray("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "ObbFilters", out ObbFilters);
-		if (ObbFilters != null)
+		
+		if (!Deploy.bNoObbs)
 		{
-			ObbFileFilter.AddRules(ObbFilters);
-		}
-		// Filter out dynamic libraries from obb
-		ObbFileFilter.Exclude("*.so");
-
-		List<FileReference> FilesForObb = new List<FileReference>();
-		// Add staged Engine files
-		{
-			string EngineStageDirectoryPath = Path.Combine(SC.StageDirectory.FullName, "Engine");
-			FilesForObb.AddRange(ObbFileFilter.ApplyToDirectory(new DirectoryReference(EngineStageDirectoryPath), true));
-		}
-		// Add staged project files
-		{
-			string ProjectStageDirectoryPath = Path.Combine(SC.StageDirectory.FullName, SC.ShortProjectName);
-			FilesForObb.AddRange(ObbFileFilter.ApplyToDirectory(new DirectoryReference(ProjectStageDirectoryPath), true));
-		}
-
-		bool OBBNeedsUpdate = false;
-
-		if (File.Exists(LocalObbName))
-		{ 
-			System.DateTime OBBTimeStamp = File.GetLastWriteTimeUtc(LocalObbName);
-			foreach (FileReference FileToObb in FilesForObb)
+			FileFilter ObbFileFilter = new FileFilter(FileFilterType.Include);
+			ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), UnrealTargetPlatform.Android);
+			List<string> ObbFilters;
+			EngineIni.GetArray("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "ObbFilters", out ObbFilters);
+			if (ObbFilters != null)
 			{
-				System.DateTime FileTimeStamp = File.GetLastWriteTimeUtc(FileToObb.FullName);
-				if (FileTimeStamp > OBBTimeStamp)
+				ObbFileFilter.AddRules(ObbFilters);
+			}
+			// Filter out dynamic libraries from obb
+			ObbFileFilter.Exclude("*.so");
+
+			List<FileReference> FilesForObb = new List<FileReference>();
+			// Add staged Engine files
+			{
+				string EngineStageDirectoryPath = Path.Combine(SC.StageDirectory.FullName, "Engine");
+				FilesForObb.AddRange(ObbFileFilter.ApplyToDirectory(new DirectoryReference(EngineStageDirectoryPath), true));
+			}
+			// Add staged project files
+			{
+				string ProjectStageDirectoryPath = Path.Combine(SC.StageDirectory.FullName, SC.ShortProjectName);
+				FilesForObb.AddRange(ObbFileFilter.ApplyToDirectory(new DirectoryReference(ProjectStageDirectoryPath), true));
+			}
+
+			bool OBBNeedsUpdate = false;
+
+			if (File.Exists(LocalObbName))
+			{ 
+				System.DateTime OBBTimeStamp = File.GetLastWriteTimeUtc(LocalObbName);
+				foreach (FileReference FileToObb in FilesForObb)
 				{
-					OBBNeedsUpdate = true;
-					break;
+					System.DateTime FileTimeStamp = File.GetLastWriteTimeUtc(FileToObb.FullName);
+					if (FileTimeStamp > OBBTimeStamp)
+					{
+						OBBNeedsUpdate = true;
+						break;
+					}
 				}
 			}
-		}
-		else
-		{
-			OBBNeedsUpdate = true;
-		}
-		Int64 OBBSizeAllowed = GetMaxOBBSizeAllowed(SC);
-		string LimitString = (OBBSizeAllowed < NormalOBBSizeAllowed) ? "1 GiB" : ((OBBSizeAllowed < MaxOBBSizeAllowed) ? "2 GiB" : "4 GiB");
-
-		if (!OBBNeedsUpdate)
-		{
-			Logger.LogInformation("{Text}", "OBB is up to date: " + LocalObbName);
-		}
-		else
-		{
-			// Always delete the target OBB file if it exists
-			if (File.Exists(LocalObbName))
+			else
 			{
-				File.Delete(LocalObbName);
+				OBBNeedsUpdate = true;
 			}
+			Int64 OBBSizeAllowed = GetMaxOBBSizeAllowed(SC);
+			string LimitString = (OBBSizeAllowed < NormalOBBSizeAllowed) ? "1 GiB" : ((OBBSizeAllowed < MaxOBBSizeAllowed) ? "2 GiB" : "4 GiB");
 
-			// Always delete the target patch OBB file if it exists
-			if (File.Exists(LocalPatchName))
+			if (!OBBNeedsUpdate)
 			{
-				File.Delete(LocalPatchName);
+				Logger.LogInformation("{Text}", "OBB is up to date: " + LocalObbName);
 			}
-
-			// Always delete all target overflow OBB files if they exists
-			int OverflowIndex = 1;
-			while (File.Exists(string.Format(LocalOverflowNameTemplate, OverflowIndex)))
+			else
 			{
-				File.Delete(string.Format(LocalOverflowNameTemplate, OverflowIndex));
-				// move to next overflow
-				OverflowIndex++;
-			}
-
-			List<FileReference> FilesToObb = FilesForObb;
-			List<FileReference> FilesToPatch = new List<FileReference>();
-			List<OverflowFileInfo> OverflowInfos = new List<OverflowFileInfo>();
-
-			if (AllowPatchOBBFile(SC))
-			{
-				int AllowOverflowOBBLimit = AllowOverflowOBBFiles(SC);
-
-				FilesToObb = new List<FileReference>();
-
-				// Collect the filesize and place into Obb or Patch list
-				Int64 StagingDirLength = SC.StageDirectory.FullName.Length;
-				Int64 MinimumObbSize = 22 + 10;		// EOCD with comment (store version)
-				Int64 MainObbSize = MinimumObbSize;
-				Int64 PatchObbSize = MinimumObbSize;
-
-				foreach (FileReference FileRef in FilesForObb)
+				// Always delete the target OBB file if it exists
+				if (File.Exists(LocalObbName))
 				{
-					FileInfo LocalFileInfo = new FileInfo(FileRef.FullName);
-					Int64 LocalFileLength = LocalFileInfo.Length;
-					Int64 FilenameLength = FileRef.FullName.Length - StagingDirLength - 1;
+					File.Delete(LocalObbName);
+				}
 
-					Int64 LocalOverhead = (30 + FilenameLength + 36);       // local file descriptor
-					Int64 GlobalOverhead = (46 + FilenameLength + 36);      // central directory cost
-					Int64 FileRequirements = LocalFileLength + LocalOverhead + GlobalOverhead;
+				// Always delete the target patch OBB file if it exists
+				if (File.Exists(LocalPatchName))
+				{
+					File.Delete(LocalPatchName);
+				}
 
-					if (MainObbSize + FileRequirements < OBBSizeAllowed)
+				// Always delete all target overflow OBB files if they exists
+				int OverflowIndex = 1;
+				while (File.Exists(string.Format(LocalOverflowNameTemplate, OverflowIndex)))
+				{
+					File.Delete(string.Format(LocalOverflowNameTemplate, OverflowIndex));
+					// move to next overflow
+					OverflowIndex++;
+				}
+
+				List<FileReference> FilesToObb = FilesForObb;
+				List<FileReference> FilesToPatch = new List<FileReference>();
+				List<OverflowFileInfo> OverflowInfos = new List<OverflowFileInfo>();
+
+				if (AllowPatchOBBFile(SC))
+				{
+					int AllowOverflowOBBLimit = AllowOverflowOBBFiles(SC);
+
+					FilesToObb = new List<FileReference>();
+
+					// Collect the filesize and place into Obb or Patch list
+					Int64 StagingDirLength = SC.StageDirectory.FullName.Length;
+					Int64 MinimumObbSize = 22 + 10;		// EOCD with comment (store version)
+					Int64 MainObbSize = MinimumObbSize;
+					Int64 PatchObbSize = MinimumObbSize;
+
+					foreach (FileReference FileRef in FilesForObb)
 					{
-						FilesToObb.Add(FileRef);
-						MainObbSize += FileRequirements;
-					}
-					else if (PatchObbSize + FileRequirements < OBBSizeAllowed)
-					{
-						FilesToPatch.Add(FileRef);
-						PatchObbSize += FileRequirements;
-					}
-					else if (AllowOverflowOBBLimit > 0)
-					{
-						// find an overflow we can fit this file
-						bool bFoundOverflow = false;				
-						foreach (OverflowFileInfo OverflowRef in OverflowInfos)
+						FileInfo LocalFileInfo = new FileInfo(FileRef.FullName);
+						Int64 LocalFileLength = LocalFileInfo.Length;
+						Int64 FilenameLength = FileRef.FullName.Length - StagingDirLength - 1;
+
+						Int64 LocalOverhead = (30 + FilenameLength + 36);       // local file descriptor
+						Int64 GlobalOverhead = (46 + FilenameLength + 36);      // central directory cost
+						Int64 FileRequirements = LocalFileLength + LocalOverhead + GlobalOverhead;
+
+						if (MainObbSize + FileRequirements < OBBSizeAllowed)
 						{
-							if (OverflowRef.OverflowObbSize + FileRequirements < OBBSizeAllowed)
-							{
-								OverflowRef.FilesForOverflow.Add(FileRef);
-								OverflowRef.OverflowObbSize += FileRequirements;
-								bFoundOverflow = true;
-							}
+							FilesToObb.Add(FileRef);
+							MainObbSize += FileRequirements;
 						}
-
-						if (!bFoundOverflow)
+						else if (PatchObbSize + FileRequirements < OBBSizeAllowed)
 						{
-							if (AllowOverflowOBBLimit >= OverflowInfos.Count)
+							FilesToPatch.Add(FileRef);
+							PatchObbSize += FileRequirements;
+						}
+						else if (AllowOverflowOBBLimit > 0)
+						{
+							// find an overflow we can fit this file
+							bool bFoundOverflow = false;				
+							foreach (OverflowFileInfo OverflowRef in OverflowInfos)
 							{
-								// create a new overflow obb
-								if (MinimumObbSize + FileRequirements < OBBSizeAllowed)
+								if (OverflowRef.OverflowObbSize + FileRequirements < OBBSizeAllowed)
 								{
-									List<FileReference> NewObb = new List<FileReference>();
-									NewObb.Add(FileRef);
-									OverflowInfos.Add(new OverflowFileInfo(NewObb, MinimumObbSize + FileRequirements));
+									OverflowRef.FilesForOverflow.Add(FileRef);
+									OverflowRef.OverflowObbSize += FileRequirements;
+									bFoundOverflow = true;
+								}
+							}
+
+							if (!bFoundOverflow)
+							{
+								if (AllowOverflowOBBLimit >= OverflowInfos.Count)
+								{
+									// create a new overflow obb
+									if (MinimumObbSize + FileRequirements < OBBSizeAllowed)
+									{
+										List<FileReference> NewObb = new List<FileReference>();
+										NewObb.Add(FileRef);
+										OverflowInfos.Add(new OverflowFileInfo(NewObb, MinimumObbSize + FileRequirements));
+									}
+									else
+									{
+										Logger.LogInformation("{Text}", "Failed to add " + FileRef.FullName + " to a new overflow as it is bigger than the allowed OBB size ");
+										throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not add {1} ({0} bytes) to an OBB as OBBs are limited to {2} bytes.", FileRequirements, FileRef.FullName, OBBSizeAllowed);
+									}
 								}
 								else
 								{
-									Logger.LogInformation("{Text}", "Failed to add " + FileRef.FullName + " to a new overflow as it is bigger than the allowed OBB size ");
-									throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not add {1} ({0} bytes) to an OBB as OBBs are limited to {2} bytes.", FileRequirements, FileRef.FullName, OBBSizeAllowed);
+									Logger.LogInformation("{Text}", "Failed to add required overflow OBB: " + LocalObbName);
+									throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Overflow OBBs limited to a count of {0}. Contents are to big to fit.", OverflowInfos.Count);
 								}
 							}
-							else
-							{
-								Logger.LogInformation("{Text}", "Failed to add required overflow OBB: " + LocalObbName);
-								throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Overflow OBBs limited to a count of {0}. Contents are to big to fit.", OverflowInfos.Count);
-							}
+						}
+						else
+						{
+							// no room in either file and no overflows allowed
+							Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalObbName);
+							throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit and no overflows are permitted)", LocalObbName, LimitString);
 						}
 					}
-					else
+				}
+
+				// Now create the main OBB as a ZIP archive.
+				if (!CreateOBBFile(SC, LocalObbName, FilesToObb))
+				{
+					Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalObbName);
+					throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit)", LocalObbName, LimitString);
+				}
+
+				// Now create the patch OBB as a ZIP archive if required.
+				if (FilesToPatch.Count() > 0)
+				{
+					if (!CreateOBBFile(SC, LocalPatchName, FilesToPatch))
 					{
-						// no room in either file and no overflows allowed
-						Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalObbName);
-						throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit and no overflows are permitted)", LocalObbName, LimitString);
+						Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalPatchName);
+						throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit)", LocalPatchName, LimitString);
 					}
 				}
-			}
 
-			// Now create the main OBB as a ZIP archive.
-			if (!CreateOBBFile(SC, LocalObbName, FilesToObb))
-			{
-				Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalObbName);
-				throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit)", LocalObbName, LimitString);
-			}
-
-			// Now create the patch OBB as a ZIP archive if required.
-			if (FilesToPatch.Count() > 0)
-			{
-				if (!CreateOBBFile(SC, LocalPatchName, FilesToPatch))
+				OverflowIndex = 1;
+				foreach (OverflowFileInfo OverflowRef in OverflowInfos)
 				{
-					Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalPatchName);
-					throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit)", LocalPatchName, LimitString);
-				}
-			}
-
-			OverflowIndex = 1;
-			foreach (OverflowFileInfo OverflowRef in OverflowInfos)
-			{
-				if (OverflowRef.FilesForOverflow.Count() > 0)
-				{
-					string LocalOverflowName = string.Format(LocalOverflowNameTemplate, OverflowIndex);
-					if (!CreateOBBFile(SC, LocalOverflowName, OverflowRef.FilesForOverflow))
+					if (OverflowRef.FilesForOverflow.Count() > 0)
 					{
-						Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalOverflowName);
-						throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit)", LocalOverflowName, LimitString);
+						string LocalOverflowName = string.Format(LocalOverflowNameTemplate, OverflowIndex);
+						if (!CreateOBBFile(SC, LocalOverflowName, OverflowRef.FilesForOverflow))
+						{
+							Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalOverflowName);
+							throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit)", LocalOverflowName, LimitString);
+						}
 					}
+					OverflowIndex++;
 				}
-				OverflowIndex++;
 			}
-		}
 
-		// make sure the OBB is <= 2GiB (or 4GiB if large OBB enabled)
-		FileInfo OBBFileInfo = new FileInfo(LocalObbName);
-		Int64 ObbFileLength = OBBFileInfo.Length;
-		if (ObbFileLength > OBBSizeAllowed)
-		{
-			Logger.LogInformation("{Text}", "OBB exceeds " + LimitString + " limit: " + ObbFileLength + " bytes");
-			throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. OBB {0} exceeds {1} limit)", LocalObbName, LimitString);
+			// make sure the OBB is <= 2GiB (or 4GiB if large OBB enabled)
+			FileInfo OBBFileInfo = new FileInfo(LocalObbName);
+			Int64 ObbFileLength = OBBFileInfo.Length;
+			if (ObbFileLength > OBBSizeAllowed)
+			{
+				Logger.LogInformation("{Text}", "OBB exceeds " + LimitString + " limit: " + ObbFileLength + " bytes");
+				throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. OBB {0} exceeds {1} limit)", LocalObbName, LimitString);
+			}
 		}
 
 		// collect plugin extra data paths from target receipts
@@ -1461,7 +1464,7 @@ public class AndroidPlatform : Platform
 
 			List<OverflowBatchInstallInfo> OverflowInfos = new List<OverflowBatchInstallInfo>();
 			
-			if (!bPackageDataInsideApk)
+			if (!Deploy.bNoObbs && !bPackageDataInsideApk)
 			{
 				DeviceObbName = GetDeviceObbName(ApkName, SC);
 				ObbName = GetFinalObbName(ApkName, SC);
@@ -1534,7 +1537,7 @@ public class AndroidPlatform : Platform
 				string BatchName = GetFinalBatchName(ApkName, SC, false, EBatchType.Install, Target);
 				List<string> InstallBatchLines = GenerateInstallBatchFile(bPackageDataInsideApk, PackageName, ApkName, Params, ObbName, DeviceObbName, false, PatchName, DevicePatchName, false, OverflowInfos,
 					bIsPC, Params.Distribution, TargetSDKVersion > 22, bDisablePerfHarden, bUseAFS, bUseAFSProject, AFSToken, Target);
-				if (bHaveAPK)
+				if (!Deploy.bNoObbs && bHaveAPK)
 				{
 					// make a batch file that can be used to install the .apk and .obb files
 					File.WriteAllText(BatchName, string.Join(LineEnding, InstallBatchLines) + LineEnding);
@@ -1567,7 +1570,7 @@ public class AndroidPlatform : Platform
 
 				if (!OperatingSystem.IsWindows())
 				{
-					if (bHaveAPK)
+					if (!Deploy.bNoObbs && bHaveAPK)
 					{
 						CommandUtils.FixUnixFilePermissions(BatchName);
 					}
@@ -2060,7 +2063,8 @@ public class AndroidPlatform : Platform
 		UnrealTargetConfiguration TargetConfiguration = SC.StageTargetConfigurations[0];
 		UnrealArchitectures Architectures = GetDeploymentArchitectures(Params, SC);
 		bool bMakeSeparateApks = UnrealBuildTool.AndroidExports.ShouldMakeSeparateApks();
-		bool bPackageDataInsideApk = UnrealBuildTool.AndroidExports.CreateDeploymentHandler(Params.RawProjectPath, Params.ForcePackageData).GetPackageDataInsideApk();
+		IAndroidDeploy Deploy = UnrealBuildTool.AndroidExports.CreateDeploymentHandler(Params.RawProjectPath, Params.ForcePackageData);
+		bool bPackageDataInsideApk = Deploy.GetPackageDataInsideApk();
 		bool bBundleEnabled = GetEnableBundle(SC);
 
 		bool bAFSEnablePlugin;
@@ -2173,7 +2177,7 @@ public class AndroidPlatform : Platform
 				SC.ArchiveFiles(Path.GetDirectoryName(ApkName), Path.GetFileName(ApkName));
 			}
 
-			if (!bPackageDataInsideApk && !FileExists(ObbName))
+			if (!Deploy.bNoObbs && !bPackageDataInsideApk && !FileExists(ObbName))
 			{
                 throw new AutomationException(ExitCode.Error_ObbNotFound, "ARCHIVE FAILED - {0} was not found", ObbName);
 			}
@@ -2199,7 +2203,7 @@ public class AndroidPlatform : Platform
 				}
 			}
 
-			if (!bPackageDataInsideApk)
+			if (!Deploy.bNoObbs && !bPackageDataInsideApk)
 			{
 				// only add if not already in archive list
 				if (!AddedObbFiles.Contains(ObbName))
