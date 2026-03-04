@@ -374,9 +374,10 @@ void FAnimNextGraphInstance::FGCHandler::AddReferencedObjects(FReferenceCollecto
 
 		if (Context.GetStack(TraitPtr, TraitStack))
 		{
-			check(TraitStack.GetInterface(GCTrait));
-
-			GCTrait.AddReferencedObjects(Context, Collector);
+			if(ensure(TraitStack.GetInterface(GCTrait)))
+			{
+				GCTrait.AddReferencedObjects(Context, Collector);
+			}
 		}
 	}
 }
