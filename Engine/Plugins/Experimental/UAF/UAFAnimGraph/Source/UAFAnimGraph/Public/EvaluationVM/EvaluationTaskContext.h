@@ -41,7 +41,7 @@ namespace UE::UAF
 		[[nodiscard]] UE_API bool SetNamedSet(FName SetName);
 
 		// Returns the default attribute values for the current named set (or nullptr if we aren't valid)
-		[[nodiscard]] UE_API const FAttributeCollectionPtr& GetDefaultAttributeValues() const;
+		[[nodiscard]] UE_API const FValueBundlePtr& GetDefaultAttributeValues() const;
 
 	private:
 		// The set binding we are evaluating with
@@ -57,7 +57,7 @@ namespace UE::UAF
 		FAttributeNamedSetPtr NamedSet;
 
 		// Default values as specified by the current set binding and named set
-		FAttributeCollectionPtr DefaultAttributeValues;
+		FValueBundlePtr DefaultAttributeValues;
 	};
 }
 

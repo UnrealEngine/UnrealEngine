@@ -61,7 +61,7 @@ namespace UE::UAF
 		return FAttributeNamedSetPtr(DesiredLOD, true);
 	}
 
-	FAttributeCollectionPtr FAttributeNamedSet::GetDefaultAttributeValues() const
+	FValueBundlePtr FAttributeNamedSet::GetDefaultAttributeValues() const
 	{
 		return Owner->GetDefaultAttributeValues(Name);
 	}

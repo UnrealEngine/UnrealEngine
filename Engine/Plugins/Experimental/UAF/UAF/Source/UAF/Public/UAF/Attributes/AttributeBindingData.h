@@ -14,7 +14,7 @@ class UAbstractSkeletonSetBinding;
 
 namespace UE::UAF
 {
-	using FAttributeCollectionPtr = TSharedPtr<class FValueBundle, ESPMode::ThreadSafe>;
+	using FValueBundlePtr = TSharedPtr<class FValueBundle, ESPMode::ThreadSafe>;
 	using FAttributeBindingDataPtr = TRefCountPtr<const class FAttributeBindingData>;
 
 	// Our baked abstract skeleton binding data
@@ -92,7 +92,7 @@ namespace UE::UAF
 		[[nodiscard]] UE_API FAttributeBindingIndex FindBindingIndex(FName AttributeName, UScriptStruct* AttributeType) const;
 
 		// Returns a collection of the default attribute values for the specified named set
-		[[nodiscard]] UE_API FAttributeCollectionPtr GetDefaultAttributeValues(FName SetName) const;
+		[[nodiscard]] UE_API FValueBundlePtr GetDefaultAttributeValues(FName SetName) const;
 
 		// UE::Private::FQueryableRefCountedObject API
 		UE_API uint32 Release() const;
@@ -123,7 +123,7 @@ namespace UE::UAF
 		TMap<UScriptStruct*, TArray<FName>> AttributeNamesByType;
 
 		// Default attribute values for each named set
-		TMap<FName, FAttributeCollectionPtr> DefaultAttributeValuesByName;
+		TMap<FName, FValueBundlePtr> DefaultAttributeValuesByName;
 
 		// The source binding asset used to create this binding data
 		TWeakObjectPtr<const UAbstractSkeletonSetBinding> BindingAsset;

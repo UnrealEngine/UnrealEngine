@@ -123,7 +123,7 @@ namespace UE::UAF
 		using FValueBundle::operator=;
 	};
 
-	using FAttributeCollectionPtr = TSharedPtr<FValueBundle, ESPMode::ThreadSafe>;
+	using FValueBundlePtr = TSharedPtr<FValueBundle, ESPMode::ThreadSafe>;
 }
 
 /*

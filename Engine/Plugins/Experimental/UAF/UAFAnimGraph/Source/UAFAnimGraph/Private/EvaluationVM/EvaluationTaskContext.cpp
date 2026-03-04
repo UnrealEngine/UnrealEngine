@@ -54,7 +54,7 @@ namespace UE::UAF
 		return false;
 	}
 
-	const FAttributeCollectionPtr& FEvaluationTaskContext::GetDefaultAttributeValues() const
+	const FValueBundlePtr& FEvaluationTaskContext::GetDefaultAttributeValues() const
 	{
 		return DefaultAttributeValues;
 	}

@@ -293,7 +293,7 @@ namespace Private
 				// It also doesn't make sense if the animation is additive, the reference root transform isn't in additive space
 				// and we have nothing to subtract it from, we should probably use the additive identity
 				const FAttributeNamedSetPtr& NamedSet = OutBoneTransforms.GetTypedSet()->GetNamedSet();
-				const FAttributeCollectionPtr ReferenceValues = NamedSet->GetDefaultAttributeValues();
+				const FValueBundlePtr& ReferenceValues = NamedSet->GetDefaultAttributeValues();
 				const TBoundValueMap<FBoneTransformAnimationAttribute>* ReferenceBoneTransforms = ReferenceValues->GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(OutBoneTransforms.GetMappingKey());
 				check(ReferenceBoneTransforms != nullptr && !ReferenceBoneTransforms->IsEmpty());
 

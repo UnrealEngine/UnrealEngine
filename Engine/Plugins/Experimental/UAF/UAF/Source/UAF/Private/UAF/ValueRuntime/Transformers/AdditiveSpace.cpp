@@ -485,7 +485,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the reference pose
 				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
-				const FAttributeCollectionPtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
@@ -582,7 +582,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the user authored default values
 				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
-				const FAttributeCollectionPtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
@@ -666,7 +666,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the reference pose
 				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
-				const FAttributeCollectionPtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
@@ -824,7 +824,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the user authored default values
 				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
-				const FAttributeCollectionPtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
