@@ -182,7 +182,8 @@ void UTypedElementUObjectPackagePathFactory::RegisterTryAddPackageRef(UE::Editor
 			{
 				FString Path;
 				Target->GetPathName(nullptr, Path);
-				if (FString PackageFilename; FPackageName::TryConvertLongPackageNameToFilename(Path, PackageFilename))
+				FString Extension = Target->ContainsMap() ? TEXT(".umap") : TEXT(".uasset");
+				if (FString PackageFilename; FPackageName::TryConvertLongPackageNameToFilename(Path, PackageFilename, Extension))
 				{
 					FPaths::NormalizeFilename(PackageFilename);
 					FString FullPackageFilename = FPaths::ConvertRelativePathToFull(PackageFilename);

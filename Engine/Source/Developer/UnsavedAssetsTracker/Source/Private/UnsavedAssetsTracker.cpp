@@ -488,10 +488,11 @@ void FUnsavedAssetsTracker::UpdateTedsPackage(const FString& PackagePathname, co
 	{
 		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
-			if (FString FullPackagePath; FPackageName::TryConvertLongPackageNameToFilename(PackagePathname, FullPackagePath))
+			if (FString PackagePath; FPackageName::DoesPackageExist(PackagePathname, &PackagePath))
 			{
-				FullPackagePath = FPaths::ConvertRelativePathToFull(FullPackagePath);
-				if (const RowHandle PackageRow = Storage->LookupMappedRow(UE::Editor::RevisionControl::MappingDomain, FMapKey(FullPackagePath)); Storage->IsRowAvailable(PackageRow))
+				FPaths::NormalizeFilename(PackagePath);
+				FString FullPackageFilename = FPaths::ConvertRelativePathToFull(PackagePath);
+				if (const RowHandle PackageRow = Storage->LookupMappedRow(UE::Editor::RevisionControl::MappingDomain, FMapKey(FullPackageFilename)); Storage->IsRowAvailable(PackageRow))
 				{
 					TArray<RowHandle> ChildrenRowHandles; // Rows that remain in the package, but need to sync IsDirty
 					TArray<RowHandle> RemapChildrenRowHandles; // Rows that are no longer in the package and need to be resynced in the processor
@@ -556,10 +557,11 @@ void FUnsavedAssetsTracker::RemoveTedsPackage(const FString& PackagePathname)
 	{
 		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
-			if (FString FullPackagePath; FPackageName::TryConvertLongPackageNameToFilename(PackagePathname, FullPackagePath))
+			if (FString PackagePath; FPackageName::DoesPackageExist(PackagePathname, &PackagePath))
 			{
-				FullPackagePath = FPaths::ConvertRelativePathToFull(FullPackagePath);
-				if (const RowHandle PackageRow = Storage->LookupMappedRow(UE::Editor::RevisionControl::MappingDomain, FMapKey(FullPackagePath)); Storage->IsRowAvailable(PackageRow))
+				FPaths::NormalizeFilename(PackagePath);
+				FString FullPackageFilename = FPaths::ConvertRelativePathToFull(PackagePath);
+				if (const RowHandle PackageRow = Storage->LookupMappedRow(UE::Editor::RevisionControl::MappingDomain, FMapKey(FullPackageFilename)); Storage->IsRowAvailable(PackageRow))
 				{
 					TArray<RowHandle> ChildRowHandles;
 					auto GetChildRows = [&ChildRowHandles](const ICoreProvider&, RowHandle, RowHandle TargetRow)
