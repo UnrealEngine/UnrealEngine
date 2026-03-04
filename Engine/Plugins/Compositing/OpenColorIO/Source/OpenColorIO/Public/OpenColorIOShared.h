@@ -17,15 +17,6 @@
 #include "StaticParameterSet.h"
 #include "Templates/RefCounting.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
-#include "Misc/Optional.h"
-#include "ShaderCompiler.h"
-#include "OpenColorIOShaderCompilationManager.h"
-#include "RHI.h"
-#endif
-
 /** Enum used to indicate whether the working color space should be used as a source or destination. */
 enum class EOpenColorIOWorkingColorSpaceTransform : uint8
 {

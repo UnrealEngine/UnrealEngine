@@ -8,10 +8,6 @@
 #include "Templates/SubclassOf.h"
 #include "Misc/CoreStats.h"
 #include "UObject/SoftObjectPath.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "GameFramework/Actor.h"
-#include "AI/Navigation/NavDataGatheringMode.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "NavigationDirtyArea.h"
 #endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5

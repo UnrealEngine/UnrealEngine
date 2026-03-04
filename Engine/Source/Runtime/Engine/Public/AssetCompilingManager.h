@@ -5,11 +5,6 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectMacros.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#include "Interfaces/Interface_AsyncCompilation.h"
-#include "IAssetCompilingManager.h"
-#endif
 #include "AssetCompilingManager.generated.h"
 
 class FQueuedThreadPool;

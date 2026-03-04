@@ -2,14 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#include "NavFilters/NavigationQueryFilter.h"
-#include "AI/NavigationSystemConfig.h"
-#include "AI/Navigation/NavLinkDefinition.h"
-#include "Math/GenericOctreePublic.h"
-#include "AI/NavigationModifier.h"
-#endif
 #include "AI/Navigation/NavigationTypes.h"
 #include "AI/Navigation/NavAgentSelector.h"
 #include "UObject/WeakInterfacePtr.h"

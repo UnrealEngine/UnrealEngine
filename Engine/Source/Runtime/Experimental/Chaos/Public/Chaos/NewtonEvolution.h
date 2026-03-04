@@ -8,9 +8,6 @@
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/NewtonElasticFEM.h"
 #include "Chaos/NewtonCorotatedCache.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Chaos/KinematicGeometryParticles.h"
-#endif
 #include "Chaos/SoftsSolverCollisionParticles.h"
 #include "Chaos/VelocityField.h"
 

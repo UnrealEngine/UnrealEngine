@@ -6,14 +6,7 @@
 #include "Stats/Stats.h"
 #include "UObject/ObjectMacros.h"
 #include "Templates/SubclassOf.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "NavFilters/NavigationQueryFilter.h"
-#include "AI/Navigation/NavigationTypes.h"
-#endif
 #include "NavigationSystemTypes.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "GameFramework/Actor.h"
-#endif
 #include "AITypes.generated.h"
 
 class AActor;

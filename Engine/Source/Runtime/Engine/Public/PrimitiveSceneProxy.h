@@ -16,9 +16,6 @@
 #include "Engine/Scene.h"
 #include "UniformBuffer.h"
 #include "PrimitiveUniformShaderParameters.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "InstanceUniformShaderParameters.h"
-#endif
 #include "DrawDebugHelpers.h"
 #include "Math/CapsuleShape.h"
 #include "SceneDefinitions.h"

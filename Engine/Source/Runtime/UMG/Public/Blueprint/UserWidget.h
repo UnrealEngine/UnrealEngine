@@ -2,9 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
 #include "Blueprint/UMGSequencePlayMode.h"
 #include "Blueprint/WidgetChild.h"
 #include "UObject/ObjectMacros.h"

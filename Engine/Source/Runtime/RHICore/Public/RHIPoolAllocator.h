@@ -313,9 +313,3 @@ protected:
 	// Max pre-allocated pool
 	int16 OverFlowPoolsCount	= 1;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "RHI.h"
-#include "RHIResources.h"
-#endif

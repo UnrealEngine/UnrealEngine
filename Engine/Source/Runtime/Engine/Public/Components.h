@@ -7,9 +7,6 @@
 #include "Containers/StridedView.h"
 #include "MeshUVChannelInfo.h"
 #include "VertexStreamComponent.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "NaniteDefinitions.h"
-#endif
 
 /*=============================================================================
 	Components.h: Forward declarations of object components of actors

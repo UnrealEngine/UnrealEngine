@@ -143,7 +143,3 @@ private:
 	// Offset from start of heap we belong to
 	const uint32 HeapOffset;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "RHIDefinitions.h"
-#endif

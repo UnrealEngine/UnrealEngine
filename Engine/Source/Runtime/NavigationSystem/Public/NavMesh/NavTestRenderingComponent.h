@@ -5,12 +5,6 @@
 #include "Debug/DebugDrawComponent.h"
 #include "AI/Navigation/NavigationTypes.h" // NavNodeRef
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "PrimitiveViewRelevance.h"
-#include "DynamicMeshBuilder.h"
-#include "DebugRenderSceneProxy.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-
 #include "NavTestRenderingComponent.generated.h"
 
 #if UE_ENABLE_DEBUG_DRAWING
