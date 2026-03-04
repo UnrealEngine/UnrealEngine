@@ -286,7 +286,11 @@ struct FPCGMetadataAttributeDesc
 	UPROPERTY()
 	TObjectPtr<const UObject> KeyTypeObject = nullptr;
 	
+	PCG_API bool IsSameType(const FPCGMetadataAttributeDesc& Other) const;
+
+	/** Same type and same name */
 	PCG_API bool operator==(const FPCGMetadataAttributeDesc& Other) const;
+
 	PCG_API friend int32 GetTypeHash(const FPCGMetadataAttributeDesc& Desc);
 	
 	UE_DEPRECATED(all, "Should not be used anymore as some information is lost in the process.")

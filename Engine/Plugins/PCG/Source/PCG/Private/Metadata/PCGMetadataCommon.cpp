@@ -12,14 +12,18 @@ namespace PCGMetadataDomainID
 	const FPCGMetadataDomainID Invalid{EPCGMetadataDomainFlag::Invalid, -1, TEXT("Invalid")};
 }
 
-bool FPCGMetadataAttributeDesc::operator==(const FPCGMetadataAttributeDesc& Other) const
+bool FPCGMetadataAttributeDesc::IsSameType(const FPCGMetadataAttributeDesc& Other) const
 {
-	return Name == Other.Name &&
-		ValueType == Other.ValueType &&
+	return ValueType == Other.ValueType &&
 		ContainerTypes == Other.ContainerTypes &&
 		ValueTypeObject == Other.ValueTypeObject &&
 		KeyType == Other.KeyType &&
 		KeyTypeObject == Other.KeyTypeObject;
+}
+
+bool FPCGMetadataAttributeDesc::operator==(const FPCGMetadataAttributeDesc& Other) const
+{
+	return Name == Other.Name && IsSameType(Other);
 }
 
 int16 FPCGMetadataAttributeDesc::AsLegacyTypeId() const

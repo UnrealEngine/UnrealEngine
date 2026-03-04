@@ -166,13 +166,17 @@ void FPCGMetadataDomain::Serialize(FArchive& InArchive)
 			InArchive << AttributeTypeId;
 
 			FPCGMetadataAttributeBase* SerializedAttribute = PCGMetadataAttribute::AllocateEmptyAttributeFromType(static_cast<int16>(AttributeTypeId));
-			if (ensure(SerializedAttribute))
+			if (!SerializedAttribute)
 			{
-				SerializedAttribute->Name = AttributeName;
-				SerializedAttribute->Serialize(this, InArchive);
-				Attributes.Add(AttributeName, SerializedAttribute);
-				MaxAttributeId = FMath::Max(SerializedAttribute->AttributeId, MaxAttributeId);
+				SerializedAttribute = new FPCGMetadataAttributeGeneric();
 			}
+
+			check(SerializedAttribute);
+
+			SerializedAttribute->Name = AttributeName;
+			SerializedAttribute->Serialize(this, InArchive);
+			Attributes.Add(AttributeName, SerializedAttribute);
+			MaxAttributeId = FMath::Max(SerializedAttribute->AttributeId, MaxAttributeId);
 		}
 	}
 	else
@@ -227,11 +231,11 @@ FPCGMetadataAttributeGeneric* FPCGMetadataDomain::CreateGenericAttribute(const F
 	if (!ParentAttribute || (ParentAttribute->GetTypeId() != TypeId || !ParentAttribute->IsGeneric()))
 	{
 		// Can't parent if the types do not match, or is not generic
-		NewAttribute = new FPCGMetadataAttributeGeneric(Desc, this, AttributeName, bAllowsInterpolation);
+		NewAttribute = new FPCGMetadataAttributeGeneric(Desc, this, bAllowsInterpolation);
 	}
 	else
 	{
-		NewAttribute = new FPCGMetadataAttributeGeneric(static_cast<const FPCGMetadataAttributeGeneric*>(ParentAttribute), this, AttributeName, bAllowsInterpolation);
+		NewAttribute = new FPCGMetadataAttributeGeneric(static_cast<const FPCGMetadataAttributeGeneric*>(ParentAttribute), this, bAllowsInterpolation, AttributeName);
 	}
 	
 	{

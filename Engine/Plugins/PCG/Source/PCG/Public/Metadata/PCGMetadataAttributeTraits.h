@@ -144,7 +144,7 @@ namespace PCG
 		 *   - TSet<T> if T is a supported type. Does not support nested containers for now.
 		 *   - TMap<T, U> if T and U are supported types. Does not support nested containers for now.
 		 */
-		template<typename T> requires (TModels_V<CStaticStructProvider, T>)
+		template<typename T> requires (TModels_V<CStaticStructProvider, T> && !std::is_base_of_v<FSoftObjectPath, T>)
 		FPCGMetadataAttributeDesc MakeAttributeDesc(FName AttributeName)
 		{
 			return FPCGMetadataAttributeDesc{
@@ -199,7 +199,7 @@ namespace PCG
 		
 		//////////////////////////////
 		
-		template<typename T> requires (TModels_V<CStaticStructProvider, T>)
+		template<typename T> requires (TModels_V<CStaticStructProvider, T>  && !std::is_base_of_v<FSoftObjectPath, T>)
 		bool IsSameType(const EPCGMetadataTypes InType, const UObject* InTypeObject)
 		{
 			return InType == EPCGMetadataTypes::Struct &&
@@ -215,7 +215,7 @@ namespace PCG
 		
 		//////////////////////////////
 
-		template<typename T> requires (TModels_V<CStaticStructProvider, T> || TIsUEnumClass<T>::Value == true)
+		template<typename T> requires ((TModels_V<CStaticStructProvider, T>  && !std::is_base_of_v<FSoftObjectPath, T>) || TIsUEnumClass<T>::Value == true)
 		bool IsEquivalentDesc(const FPCGMetadataAttributeDesc& Desc)
 		{
 			return Desc.ContainerTypes.IsEmpty() 
@@ -474,6 +474,15 @@ namespace PCG
 			}
 
 			return ConstructibleTypes[FirstType][SecondType];
+		}
+		
+		// Convenience function for accessor operation, to know if a Get will succeed with AllowBroadcast and AllowConstructible
+		// where the SecondType is the target type, and FirstType is the accessor type.
+		// ie. Accessor is an int, Accessor->Get<float>(...). First type is int, second type is float.
+		template <typename FirstType, typename SecondType>
+		constexpr inline bool IsBroadcastableOrConstructible()
+		{
+			return IsBroadcastable<FirstType, SecondType>() || std::is_constructible_v<SecondType, FirstType>;
 		}
 
 		// Convenience function for accessor operation, to know if a Get will succeed with AllowBroadcast and AllowConstructible

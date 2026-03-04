@@ -96,8 +96,9 @@ public:
 		}
 		else
 		{
+			check(StartIndex != INDEX_NONE);
 			//TRACE_CPUPROFILER_EVENT_SCOPE(FPCGAttributeAccessor::SetRangeImpl::SetValues);
-			static_cast<UnderlyingAccessor&>(*this).SetValues_TryLockless(EntryKeys, InValues, Start);
+			static_cast<UnderlyingAccessor&>(*this).SetValues_TryLockless(EntryKeys, InValues, StartIndex + Start);
 		}
 
 		return true;
@@ -169,10 +170,10 @@ public:
 
 		if (bPreallocateValues && ensure(!bWasPrepared))
 		{
-			const int32 StartIndex = static_cast<UnderlyingAccessor&>(*this).PreallocateValues(EntryKeysView, /*bLockless=*/false);
+			const int32 TempStartIndex = static_cast<UnderlyingAccessor&>(*this).PreallocateValues(EntryKeysView, /*bLockless=*/false);
 			if (OutStartIndex)
 			{
-				*OutStartIndex = StartIndex;
+				*OutStartIndex = TempStartIndex;
 			}
 		}
 
@@ -187,13 +188,14 @@ public:
 		}
 
 		static_cast<UnderlyingAccessor&>(*this).PrepareAttribute(Count);
-		bWasPrepared = Prepare(Keys, Count, bCanReuseEntryKeys, /*Index=*/0, /*bPreallocateValues=*/true);
+		bWasPrepared = Prepare(Keys, Count, bCanReuseEntryKeys, /*Index=*/0, /*bPreallocateValues=*/true, /*OutEntryKeys=*/nullptr, &StartIndex);
 	}
 
 protected:
 	FPCGMetadataAttributeBase* Attribute = nullptr;
 	FPCGMetadataDomain* MetadataDomain = nullptr;
 	bool bWasPrepared = false;
+	int32 StartIndex = INDEX_NONE;
 };
 
 template <typename T>

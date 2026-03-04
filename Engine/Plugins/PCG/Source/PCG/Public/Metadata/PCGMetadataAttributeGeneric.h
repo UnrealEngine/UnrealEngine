@@ -33,6 +33,12 @@ namespace PCG::Private
 		|| TIsTArrayView_V<Container>
 		|| TIsStaticArray<Container>::value;
 
+	template <typename LhsType, typename RhsType>
+	concept CIsComparable = requires(const LhsType& Lhs, const RhsType& Rhs)
+	{
+		{ Lhs == Rhs } -> UE::CSameAs<bool>;
+	};
+
 	/** Magic number for AddValues to know if we need to write to the DefaultValue or not. */
 	constexpr int32 ExistingIndexForDefaultValue = -2;
 }
@@ -85,12 +91,8 @@ private:
 class FPCGMetadataAttributeGeneric : public FPCGMetadataAttributeBase
 {
 public:
-	// New attribute with no parent
-	PCG_API FPCGMetadataAttributeGeneric(const FPCGMetadataAttributeDesc& InAttributeDesc, FPCGMetadataDomain* InMetadata, FName InName, bool bInAllowsInterpolation);
+	PCG_API ~FPCGMetadataAttributeGeneric();
 
-	// New attribute with an existing parent
-	PCG_API FPCGMetadataAttributeGeneric(TNotNull<const FPCGMetadataAttributeGeneric*> InParent, FPCGMetadataDomain* InMetadata, FName InName, bool bInAllowsInterpolation);
-	
 	PCG_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 	virtual bool IsGeneric() const override { return true; }
@@ -109,8 +111,16 @@ public:
 
 	const FPCGMetadataAttributeDesc& GetAttributeDesc() const { return CachedDesc; }
 
+	template <typename T>
+	bool IsOfType() const
+	{
+		return PCG::Private::IsEquivalentDesc<T>(CachedDesc);
+	}
+
 	PCG_API virtual PCGMetadataValueKey GetValueKeyOffsetForChild() const override;
-	
+
+	PCG_API virtual void Serialize(FPCGMetadataDomain* InMetadata, FArchive& InArchive) override;
+
 	/**
 	 * GetValues section
 	 * Templated code to support all container types.
@@ -127,7 +137,12 @@ public:
 	template <typename T> requires (!std::is_pointer_v<T>)
 	void GetValues(TArrayView<const PCGMetadataValueKey> ValueKeys, TArrayView<T> OutValues) const
 	{
-		if (!PCG::Private::IsEquivalentDesc<T>(CachedDesc))
+		if (ValueKeys.IsEmpty())
+		{
+			return;
+		}
+
+		if (!IsOfType<T>())
 		{
 			// @todo_pcg Better logging
 			UE_LOG(LogPCG, Error, TEXT("Type mismatch on GetValues"));
@@ -145,7 +160,12 @@ public:
 	template <typename T>
 	void GetValues(TArrayView<const PCGMetadataValueKey> ValueKeys, TArrayView<const T*> OutValues) const
 	{
-		if (!PCG::Private::IsEquivalentDesc<T>(CachedDesc))
+		if (ValueKeys.IsEmpty())
+		{
+			return;
+		}
+
+		if (!IsOfType<T>())
 		{
 			// @todo_pcg Better logging
 			UE_LOG(LogPCG, Error, TEXT("Type mismatch on GetValues"));
@@ -170,7 +190,12 @@ public:
 	template <typename T> 
 	void GetValues(TArrayView<const PCGMetadataValueKey> ValueKeys, TArrayView<TConstArrayView<T>> OutValues) const
 	{
-		if (!PCG::Private::IsEquivalentDesc<TArray<T>>(CachedDesc))
+		if (ValueKeys.IsEmpty())
+		{
+			return;
+		}
+
+		if (!IsOfType<TArray<T>>())
 		{
 			// @todo_pcg Better logging
 			UE_LOG(LogPCG, Error, TEXT("Type mismatch on GetValues"));
@@ -195,7 +220,12 @@ public:
 	template <typename T> 
 	void GetValues(TArrayView<const PCGMetadataValueKey> ValueKeys, TArrayView<PCG::TScriptSetWrapper<T>> OutValues) const
 	{
-		if (!PCG::Private::IsEquivalentDesc<TSet<T>>(CachedDesc))
+		if (ValueKeys.IsEmpty())
+		{
+			return;
+		}
+
+		if (!IsOfType<TSet<T>>())
 		{
 			// @todo_pcg Better logging
 			UE_LOG(LogPCG, Error, TEXT("Type mismatch on GetValues"));
@@ -220,7 +250,12 @@ public:
 	template <typename KeyType, typename ValueType> 
 	void GetValues(TArrayView<const PCGMetadataValueKey> ValueKeys, TArrayView<PCG::TScriptMapWrapper<KeyType, ValueType>> OutValues) const
 	{
-		if (!PCG::Private::IsEquivalentDesc<TMap<KeyType, ValueType>>(CachedDesc))
+		if (ValueKeys.IsEmpty())
+		{
+			return;
+		}
+
+		if (!IsOfType<TMap<KeyType, ValueType>>())
 		{
 			// @todo_pcg Better logging
 			UE_LOG(LogPCG, Error, TEXT("Type mismatch on GetValues"));
@@ -256,7 +291,7 @@ public:
 	template <typename T>
 	void GetValuesFromItemKeys(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, TArrayView<T> OutValues) const
 	{
-		if (!ensure(EntryKeys.Num() == OutValues.Num()))
+		if (EntryKeys.IsEmpty() || !ensure(EntryKeys.Num() == OutValues.Num()))
 		{
 			return;
 		}
@@ -282,7 +317,7 @@ public:
 		if (TOptional<FScriptArrayHelper> Helper = MakeArrayHelper(); Helper.IsSet())
 		{
 			check(DefaultValue.IsValid());
-			AddValues(MakeArrayView(&Value, 1), /*ExistingIndex=*/PCG::Private::ExistingIndexForDefaultValue, /*Count=*/1);
+			AddValues(MakeArrayView(&Value, 1), /*ExistingIndex=*/PCG::Private::ExistingIndexForDefaultValue);
 		}
 	}
 
@@ -356,14 +391,29 @@ public:
 	PCG_API const void* GetReadAddressFromEntryKey_Unsafe(const PCGMetadataEntryKey InEntryKey) const;
 
 protected:
+	/** Attributes can't be created individually, they need to be created through a Metadata Domain. */
+	friend FPCGMetadataDomain;
+
+	// New attribute with no parent, name is contained in the InAttributeDesc.
+	PCG_API FPCGMetadataAttributeGeneric(const FPCGMetadataAttributeDesc& InAttributeDesc, FPCGMetadataDomain* InMetadata, bool bInAllowsInterpolation);
+
+	// New attribute with an existing parent, can override the name.
+	PCG_API FPCGMetadataAttributeGeneric(TNotNull<const FPCGMetadataAttributeGeneric*> InParent, FPCGMetadataDomain* InMetadata, bool bInAllowsInterpolation, TOptional<FName> InName = {});
+
+	// For deprecation purposes of the typed attributes
+	PCG_API FPCGMetadataAttributeGeneric(const FPCGMetadataAttributeDesc& InAttributeDesc, const FPCGMetadataAttributeGeneric* InParent, FPCGMetadataDomain* InMetadata, bool bInAllowsInterpolation);
+
+	// For deserialization purposes
+	FPCGMetadataAttributeGeneric() = default;
+
 	// Allocate the values (without initialization if it can) and return the first index of that new memory space.
 	// Return INDEX_NONE if it didn't work.
-	int32 AllocateValues_Unsafe(int32 Count);
+	PCG_API int32 AllocateValues_Unsafe(int32 Count);
 
 	// Used to make an array helper of the local FScriptArray.
 	// Optional, since the attribute can be ill-formed, so the user should always check if it is set before
 	// using it.
-	TOptional<FScriptArrayHelper> MakeArrayHelper() const;
+	PCG_API TOptional<FScriptArrayHelper> MakeArrayHelper() const;
 	
 	/**
 	 * GetValues implementation section
@@ -450,7 +500,12 @@ protected:
 	template <typename T>
 	TArray<PCGMetadataValueKey> AddValues(TArrayView<const T> InValues, int32 ExistingIndex = INDEX_NONE, bool bLockless = false)
 	{
-		if (!PCG::Private::IsEquivalentDesc<T>(CachedDesc))
+		if (InValues.IsEmpty())
+		{
+			return {};
+		}
+
+		if (!IsOfType<T>())
 		{
 			// @todo_pcg Better logging
 			UE_LOG(LogPCG, Error, TEXT("Type mismatch on AddValues"));
@@ -459,7 +514,7 @@ protected:
 
 		// For compressed data, we need to analyze which values actually need to be added. If existing index is not none, ignore it.
 		// Need the concept for Equals, since `AddUnique` require the operator '==` to be defined.
-		if constexpr (UE::Core::Private::CWithConstUEOpEquals<T, T>)
+		if constexpr (PCG::Private::CIsComparable<T, T>)
 		{
 			if (UnderlyingProperty->bCompressData && ExistingIndex == INDEX_NONE)
 			{
@@ -489,8 +544,13 @@ protected:
 	template <typename ArrayContainer> requires (PCG::Private::CIsArrayLike<ArrayContainer>)
 	TArray<PCGMetadataValueKey> AddValues(TConstArrayView<ArrayContainer> InValues, int32 ExistingIndex = INDEX_NONE, bool bLockless = false)
 	{
+		if (InValues.IsEmpty())
+		{
+			return {};
+		}
+
 		using T = typename ArrayContainer::ElementType;
-		if (!PCG::Private::IsEquivalentDesc<TArray<T>>(CachedDesc))
+		if (!IsOfType<TArray<T>>())
 		{
 			// @todo_pcg Better logging
 			UE_LOG(LogPCG, Error, TEXT("Type mismatch on AddValues"));
@@ -509,7 +569,12 @@ protected:
 	template <typename T, typename ...Extra>
 	TArray<PCGMetadataValueKey> AddValues(TConstArrayView<TSet<T, Extra...>> InValues, int32 ExistingIndex = INDEX_NONE, bool bLockless = false)
 	{
-		if (!PCG::Private::IsEquivalentDesc<TSet<T>>(CachedDesc))
+		if (InValues.IsEmpty())
+		{
+			return {};
+		}
+
+		if (!IsOfType<TSet<T>>())
 		{
 			// @todo_pcg Better logging
 			UE_LOG(LogPCG, Error, TEXT("Type mismatch on AddValues"));
@@ -534,7 +599,12 @@ protected:
 	template <typename KeyType, typename ValueType, typename ...Extra>
 	TArray<PCGMetadataValueKey> AddValues(TConstArrayView<TMap<KeyType, ValueType, Extra...>> InValues, int32 ExistingIndex = INDEX_NONE, bool bLockless = false)
 	{
-		if (!PCG::Private::IsEquivalentDesc<TMap<KeyType, ValueType>>(CachedDesc))
+		if (InValues.IsEmpty())
+		{
+			return {};
+		}
+
+		if (!IsOfType<TMap<KeyType, ValueType>>())
 		{
 			// @todo_pcg Better logging
 			UE_LOG(LogPCG, Error, TEXT("Type mismatch on AddValues"));
@@ -554,47 +624,69 @@ protected:
 	}
 	
 	// Internal implementation that will do the dispatch using the typed erased variant.
-	TArray<PCGMetadataValueKey> AddValues_Internal(FInValues InValues, int32 Count, int32 ExistingIndex = INDEX_NONE, bool bLockless = false);
+	PCG_API TArray<PCGMetadataValueKey> AddValues_Internal(FInValues InValues, int32 Count, int32 ExistingIndex = INDEX_NONE, bool bLockless = false);
 
 	// Internal implementation for compressed data
-	TArray<PCGMetadataValueKey> AddCompressedValues(FInValuesByValue InUniqueValues, TArray<PCGMetadataValueKey>& FoundValueKeys);
+	PCG_API TArray<PCGMetadataValueKey> AddCompressedValues(FInValuesByValue InUniqueValues, TArray<PCGMetadataValueKey>& FoundValueKeys);
 
 	/** 
 	 * Find all the value keys associated to InValues for compressed data. Return true if all the values were found.
 	 */
-	bool FindValues(TArray<PCGMetadataValueKey>& OutValueKeys, const FInValuesByValue& InValues);
+	PCG_API bool FindValues(TArray<PCGMetadataValueKey>& OutValueKeys, const FInValuesByValue& InValues) const;
+
+	/** 
+	 * Find all the value keys associated to InValues for compressed data. Return true if all the values were found. Preallocated version.
+	 */
+	PCG_API bool FindValues(TArrayView<PCGMetadataValueKey> OutValueKeys, const FInValuesByValue& InValues) const;
+
+	template <typename T>
+	void InitForDeprecation(TConstArrayView<T> InValues, const T& InDefaultValue)
+	{
+		CachedDesc.Name = Name;
+
+		if (TOptional<FScriptArrayHelper> Helper = MakeArrayHelper(); ensure(Helper))
+		{
+			Helper->EmptyValues(InValues.Num());
+			SetDefaultValue<T>(InDefaultValue);
+
+			if (!InValues.IsEmpty())
+			{
+				AddValues<T>(InValues);
+			}
+			
+			ValueKeyOffset = GetParent() ? GetParent()->GetValueKeyOffsetForChild() : 0;
+		}
+	}
+
+	using FCopyFunctor = TFunction<void(void* /*DestData*/, const void* /*SrcData*/, const int32 /*Count*/)>;
+	PCG_API void CopyInternal(FPCGMetadataAttributeGeneric* NewAttribute, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true, FCopyFunctor CopyFunctor = {}) const;
 
 private:
 	void Init();
 	
-	void GetValues_Internal(const TArrayView<const PCGMetadataValueKey> ValueKeys, FOutValues OutValues, TBitArray<>& UnretrievedValues) const;
-	void FindValuesInternal(const FInValuesByValue& InValues, TArray<PCGMetadataValueKey>& ValueKeys, int& ValueKeysSet, bool bIsRoot) const;
+	PCG_API void GetValues_Internal(const TArrayView<const PCGMetadataValueKey> ValueKeys, FOutValues OutValues, TBitArray<>& UnretrievedValues) const;
+	void FindValuesInternal(const FInValuesByValue& InValues, TArrayView<PCGMetadataValueKey> ValueKeys, int& ValueKeysSet, bool bIsRoot) const;
 
 public:
-	virtual void Flatten() override;
-	virtual void FlattenAndCompress(const TArrayView<const PCGMetadataEntryKey>& InEntryKeysToKeep) override;
-	virtual void Reset() override;
-	virtual FPCGMetadataAttributeBase* Copy(FName NewName, FPCGMetadataDomain* InMetadata, bool bKeepParent, bool bCopyEntries = true,
-		bool bCopyValues = true) const override;
+	PCG_API virtual void Flatten() override;
+	PCG_API virtual void FlattenAndCompress(const TArrayView<const PCGMetadataEntryKey>& InEntryKeysToKeep) override;
+	PCG_API virtual void Reset() override;
+	PCG_API virtual FPCGMetadataAttributeBase* Copy(FName NewName, FPCGMetadataDomain* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const override;
 
 	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataDomain")
-	virtual FPCGMetadataAttributeBase* Copy(FName NewName, UPCGMetadata* InMetadata, bool bKeepParent, bool bCopyEntries = true,
-		bool bCopyValues = true) const override;
+	PCG_API virtual FPCGMetadataAttributeBase* Copy(FName NewName, UPCGMetadata* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const override;
 
-	virtual FPCGMetadataAttributeBase* CopyToAnotherType(int16 Type) const override;
-	virtual void SetValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InEntryKey) override;
-	virtual void SetZeroValue(PCGMetadataEntryKey ItemKey) override;
-	virtual void AccumulateValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA,
-		float Weight) override;
-	virtual void SetWeightedValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute,
-		const TArrayView<const TPair<PCGMetadataEntryKey, float>>& InWeightedKeys) override;
-	virtual void SetValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA,
-		const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB, EPCGMetadataOp Op) override;
-	virtual bool IsEqualToDefaultValue(PCGMetadataValueKey ValueKey) const override;
-	virtual void SetDefaultValueToFirstEntry() override;
-	virtual bool UsesValueKeys() const override;
-	virtual bool AreValuesEqualForEntryKeys(PCGMetadataEntryKey EntryKey1, PCGMetadataEntryKey EntryKey2) const override;
-	virtual bool AreValuesEqual(PCGMetadataValueKey ValueKey1, PCGMetadataValueKey ValueKey2) const override;
+	PCG_API virtual FPCGMetadataAttributeBase* CopyToAnotherType(int16 Type) const override;
+	PCG_API virtual void SetValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InEntryKey) override;
+	PCG_API virtual void SetZeroValue(PCGMetadataEntryKey ItemKey) override;
+	PCG_API virtual void AccumulateValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, float Weight) override;
+	PCG_API virtual void SetWeightedValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, const TArrayView<const TPair<PCGMetadataEntryKey, float>>& InWeightedKeys) override;
+	PCG_API virtual void SetValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB, EPCGMetadataOp Op) override;
+	PCG_API virtual bool IsEqualToDefaultValue(PCGMetadataValueKey ValueKey) const override;
+	PCG_API virtual void SetDefaultValueToFirstEntry() override;
+	PCG_API virtual bool UsesValueKeys() const override;
+	PCG_API virtual bool AreValuesEqualForEntryKeys(PCGMetadataEntryKey EntryKey1, PCGMetadataEntryKey EntryKey2) const override;
+	PCG_API virtual bool AreValuesEqual(PCGMetadataValueKey ValueKey1, PCGMetadataValueKey ValueKey2) const override;
 
 private:
 	FPCGMetadataAttributeDesc CachedDesc;

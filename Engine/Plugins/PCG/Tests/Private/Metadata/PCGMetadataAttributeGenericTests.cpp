@@ -45,6 +45,8 @@ namespace PCGAttributeGenericTests
 	};
 	
 	static const FName AttributeName = "Attr";
+	static const FName AttributeName2 = "Attr2";
+	static const FName AttributeName3 = "Attr3";
 	
 	/** Getter to create a tester for different types. */
 	TypedAttributeTester<float> FloatTester()
@@ -847,27 +849,56 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 	TPCGValueRange<int64> PointArrayDataMetadataEntryRange = PointArrayData->GetMetadataEntryValueRange(/*bAllocate=*/false);
 
 	FPCGMetadataDomain* Domain = PointArrayData->MutableMetadata()->GetDefaultMetadataDomain();
+
+	// Have base values for SoftPath and SoftClass
+	const FString BasePathFormat = TEXT("/PCGTests/Item_{0}.Item_{0}");
+	TStaticArray<const UClass*, 10> UClassesPool =
+	{
+		UPCGData::StaticClass(),
+		UPCGParamData::StaticClass(),
+		UPCGBasePointData::StaticClass(),
+		UPCGPointData::StaticClass(),
+		UPCGPointArrayData::StaticClass(),
+		UObject::StaticClass(),
+		UClass::StaticClass(),
+		UPCGSettings::StaticClass(),
+		UPCGSettingsInterface::StaticClass(),
+		UPCGSettingsInstance::StaticClass(),
+	};
 	
 	// Initialize the default value to a value we will add later on.
 	FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<FString>(PCGAttributeGenericTests::AttributeName, TEXT("Value: 0"));
+	FPCGMetadataAttributeGeneric* GenericAttributePath = Domain->CreateGenericAttribute<FSoftObjectPath>(PCGAttributeGenericTests::AttributeName2, FSoftObjectPath(FString::Format(*BasePathFormat, { 0 })));
+	FPCGMetadataAttributeGeneric* GenericAttributeClass = Domain->CreateGenericAttribute<FSoftClassPath>(PCGAttributeGenericTests::AttributeName3, UClassesPool[0]);
 	REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
+	REQUIRE_NOT_EQUAL(GenericAttributePath, nullptr);
+	REQUIRE_NOT_EQUAL(GenericAttributeClass, nullptr);
 	
 	// First set half the points with different values
 	TStaticArray<FString, NumPoints> Values{};
+	TStaticArray<FSoftObjectPath, NumPoints> PathValues{};
+	TStaticArray<FSoftClassPath, NumPoints> ClassValues{};
 	TStaticArray<PCGMetadataEntryKey, NumPoints/2> EntryKeys{};
-	
+
+
 	for (int32 i = 0; i < NumPoints/2; ++i)
 	{
 		Domain->InitializeOnSet(PointArrayDataMetadataEntryRange[i]);
 		EntryKeys[i] = PointArrayDataMetadataEntryRange[i];
-		Values[i] = FString::Printf(TEXT("Value: %d"), i % 10);
+		Values[i] = FString::Printf(TEXT("Value: %d"), i % 5);
+		PathValues[i] = FSoftObjectPath(FString::Format(*BasePathFormat, { i % 5 }));
+		ClassValues[i] = UClassesPool[i % 5];
 	}
 	
 	// Set the values
 	GenericAttribute->SetValues<FString>(EntryKeys, MakeArrayView(Values.GetData(), NumPoints / 2));
+	GenericAttributePath->SetValues<FSoftObjectPath>(EntryKeys, MakeArrayView(PathValues.GetData(), NumPoints / 2));
+	GenericAttributeClass->SetValues<FSoftClassPath>(EntryKeys, MakeArrayView(ClassValues.GetData(), NumPoints / 2));
 	
-	// Verify that we have only 9 Value keys (the tenth one is the default value).
-	REQUIRE_EQUAL(GenericAttribute->GetValueKeyOffsetForChild(), 9);
+	// Verify that we have only 4 Value keys (the fifth one is the default value).
+	REQUIRE_EQUAL(GenericAttribute->GetValueKeyOffsetForChild(), 4);
+	REQUIRE_EQUAL(GenericAttributePath->GetValueKeyOffsetForChild(), 4);
+	REQUIRE_EQUAL(GenericAttributeClass->GetValueKeyOffsetForChild(), 4);
 	
 	// Then add a mix of existing strings and new strings, to test that we only add what does not exist
 	for (int32 i = NumPoints/2; i < NumPoints; ++i)
@@ -875,27 +906,42 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 		const int32 EntryKeyIndex = i - (NumPoints/2);
 		Domain->InitializeOnSet(PointArrayDataMetadataEntryRange[i]);
 		EntryKeys[EntryKeyIndex] = PointArrayDataMetadataEntryRange[i];
-		if (EntryKeyIndex < 10)
+		if (EntryKeyIndex < 5)
 		{
-			Values[i] = FString::Printf(TEXT("Value: %d"), EntryKeyIndex % 10);
+			Values[i] = FString::Printf(TEXT("Value: %d"), EntryKeyIndex % 5);
+			PathValues[i] = FSoftObjectPath(FString::Format(*BasePathFormat, { i % 5 }));
+			ClassValues[i] = UClassesPool[i % 5];
 		}
 		else
 		{
-			Values[i] = FString::Printf(TEXT("New Value: %d"), EntryKeyIndex % 10);
+			Values[i] = FString::Printf(TEXT("New Value: %d"), EntryKeyIndex % 5);
+			PathValues[i] = FSoftObjectPath(FString::Format(*BasePathFormat, { 5 + i % 5 }));
+			ClassValues[i] = UClassesPool[5 + i % 5];
 		}
 	}
 	
 	// Set the values
 	GenericAttribute->SetValues<FString>(EntryKeys, MakeArrayView(Values.GetData() + (NumPoints / 2), NumPoints / 2));
+	GenericAttributePath->SetValues<FSoftObjectPath>(EntryKeys, MakeArrayView(PathValues.GetData() + (NumPoints / 2), NumPoints / 2));
+	GenericAttributeClass->SetValues<FSoftClassPath>(EntryKeys, MakeArrayView(ClassValues.GetData() + (NumPoints / 2), NumPoints / 2));
 	
-	// Verify that we have only 19 Value keys (the twentieth one is the default value)
-	REQUIRE_EQUAL(GenericAttribute->GetValueKeyOffsetForChild(), 19);
+	// Verify that we have only 9 Value keys (the tenth one is the default value)
+	REQUIRE_EQUAL(GenericAttribute->GetValueKeyOffsetForChild(), 9);
+	REQUIRE_EQUAL(GenericAttributePath->GetValueKeyOffsetForChild(), 9);
+	REQUIRE_EQUAL(GenericAttributeClass->GetValueKeyOffsetForChild(), 9);
 	
 	// Verify that all the values can be retrieved.
 	TStaticArray<const FString*, NumPoints> ReadValues{};
+	TStaticArray<const FSoftObjectPath*, NumPoints> ReadValuesPath{};
+	TStaticArray<const FSoftClassPath*, NumPoints> ReadValuesClass{};
+
 	GenericAttribute->GetValuesFromItemKeys<const FString*>(PCGValueRangeHelpers::MakeConstValueRange(PointArrayDataMetadataEntryRange), ReadValues);
+	GenericAttributePath->GetValuesFromItemKeys<const FSoftObjectPath*>(PCGValueRangeHelpers::MakeConstValueRange(PointArrayDataMetadataEntryRange), ReadValuesPath);
+	GenericAttributeClass->GetValuesFromItemKeys<const FSoftClassPath*>(PCGValueRangeHelpers::MakeConstValueRange(PointArrayDataMetadataEntryRange), ReadValuesClass);
 	
 	CHECK_THAT(Values, Catch::Matchers::RangeEquals(ReadValues, [](const FString& a, const FString* b){ return a == *b; } ));
+	CHECK_THAT(PathValues, Catch::Matchers::RangeEquals(ReadValuesPath, [](const FSoftObjectPath& a, const FSoftObjectPath* b){ return a == *b; } ));
+	CHECK_THAT(ClassValues, Catch::Matchers::RangeEquals(ReadValuesClass, [](const FSoftClassPath& a, const FSoftClassPath* b){ return a == *b; } ));
 }
 
 TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric::MultiThreadedWrite", "[PCG][AttributeGeneric]")
@@ -1133,5 +1179,211 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 		{
 			Tester(PCGAttributeGenericTests::EnumTester(), /*bLockless=*/true);
 		}
+	}
+}
+
+/**
+ * Test that SetValue(ItemKey, this, EntryKey) works correctly when the source attribute is the same
+ * as the destination. This exercises the fix where SrcPtr obtained from GetReadAddressFromEntryKey_Unsafe
+ * could become dangling after AddValue() triggers a reallocation of the internal Values buffer.
+ * We use enough self-copies to force multiple reallocations of the underlying FScriptArray.
+ */
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric::SetValueSelfReference", "[PCG][AttributeGeneric]")
+{
+	auto Tester = [this]<typename T, typename ReadType>(PCGAttributeGenericTests::TypedAttributeTester<T, ReadType> AttributeTester)
+	{
+		constexpr int32 NumInitialEntries = 10;
+		// Enough self-copies to trigger multiple reallocations of the underlying FScriptArray.
+		constexpr int32 NumFullSelfCopies = 20;
+
+		UPCGParamData* ParamData = CreateData<UPCGParamData>();
+		FPCGMetadataDomain* Domain = ParamData->MutableMetadata()->GetDefaultMetadataDomain();
+
+		FRandomStream RandomStream(42);
+
+		FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<T>(PCGAttributeGenericTests::AttributeName, AttributeTester.DefaultValue);
+		REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
+
+		// Populate initial entries with random values.
+		TStaticArray<T, NumInitialEntries> InitialValues{};
+		TStaticArray<PCGMetadataEntryKey, NumInitialEntries * (NumFullSelfCopies + 1)> AllEntryKeys;
+
+		for (int32 i = 0; i < NumInitialEntries; ++i)
+		{
+			AllEntryKeys[i] = Domain->AddEntry();
+			AttributeTester.GenerateRandom(RandomStream, InitialValues[i]);
+		}
+
+		GenericAttribute->SetValues<T>(MakeArrayView(AllEntryKeys.GetData(), NumInitialEntries), InitialValues);
+		REQUIRE_EQUAL(GenericAttribute->GetNumberOfEntries(), NumInitialEntries);
+
+		// Copying into itself
+		for (int32 i = 0; i < NumInitialEntries * NumFullSelfCopies; ++i)
+		{
+			AllEntryKeys[NumInitialEntries + i] = Domain->AddEntry();
+			GenericAttribute->SetValue(AllEntryKeys[NumInitialEntries + i], GenericAttribute, AllEntryKeys[i % NumInitialEntries]);
+		}
+		
+		REQUIRE_EQUAL(GenericAttribute->GetNumberOfEntries(), NumInitialEntries * (NumFullSelfCopies + 1));
+		TStaticArray<ReadType, NumInitialEntries> ReadValues{};
+		for (int32 i = 0; i < NumFullSelfCopies + 1; ++i)
+		{
+			const int32 StartIndex = i * NumInitialEntries;
+			
+			GenericAttribute->GetValuesFromItemKeys<ReadType>(MakeArrayView(AllEntryKeys.GetData() + StartIndex, NumInitialEntries), ReadValues);
+			CHECK_THAT(InitialValues, Catch::Matchers::RangeEquals(ReadValues, [&AttributeTester](const auto& a, const auto& b){ return AttributeTester.Verify(a, b); } ));
+		}
+	};
+
+	SECTION("Double (POD type)")
+	{
+		Tester(PCGAttributeGenericTests::DoubleTester());
+	}
+
+	SECTION("String (non-POD, compressed)")
+	{
+		Tester(PCGAttributeGenericTests::StringTester());
+	}
+
+	SECTION("Vector")
+	{
+		Tester(PCGAttributeGenericTests::VectorTester_Basic());
+	}
+
+	SECTION("FPCGPoint (Struct)")
+	{
+		Tester(PCGAttributeGenericTests::FPCGPointTester());
+	}
+}
+
+/**
+ * Test that reading continuous values on GetValues is working as intended, even with parenting.
+ */
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric::GetValuesContinuous", "[PCG][AttributeGeneric]")
+{
+	auto Tester = [this]<typename T, typename ReadType>(PCGAttributeGenericTests::TypedAttributeTester<T, ReadType> AttributeTester)
+	{
+		// Preparing the data
+		constexpr int32 NumPoints = 100;
+		UPCGPointArrayData* PointArrayData = CreateData<UPCGPointArrayData>();
+
+		PointArrayData->SetNumPoints(NumPoints);
+
+		PointArrayData->AllocateProperties(EPCGPointNativeProperties::MetadataEntry);
+		TPCGValueRange<int64> PointArrayDataMetadataEntryRange = PointArrayData->GetMetadataEntryValueRange(/*bAllocate=*/false);
+
+		FPCGMetadataDomain* Domain = PointArrayData->MutableMetadata()->GetDefaultMetadataDomain();
+
+		FRandomStream RandomStream(42);
+
+		FPCGMetadataAttributeGeneric* GenericAttribute = nullptr;
+
+		GenericAttribute = Domain->CreateGenericAttribute<T>(PCGAttributeGenericTests::AttributeName, AttributeTester.DefaultValue);
+		REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
+
+		TStaticArray<T, NumPoints> Values{};
+		TStaticArray<ReadType, NumPoints> ReadValues;
+
+		for (int32 i = 0; i < NumPoints; ++i)
+		{
+			PointArrayDataMetadataEntryRange[i] = Domain->AddEntry(PointArrayDataMetadataEntryRange[i]);
+			AttributeTester.GenerateRandom(RandomStream, Values[i]);
+		}
+
+		GenericAttribute->SetValues<T>(PointArrayDataMetadataEntryRange, Values);
+		REQUIRE_EQUAL(GenericAttribute->GetNumberOfEntries(), Values.Num());
+
+		SECTION("Read back and verify values")
+		{
+			GenericAttribute->GetValuesFromItemKeys<ReadType>(PCGValueRangeHelpers::MakeConstValueRange(PointArrayDataMetadataEntryRange), ReadValues);
+			CHECK_THAT(Values, Catch::Matchers::RangeEquals(ReadValues, [&AttributeTester](const auto& a, const auto& b) { return AttributeTester.Verify(a, b); }));
+		}
+
+		SECTION("Parenting with more points")
+		{
+			UPCGPointArrayData* ChildPointArrayData = CreateData<UPCGPointArrayData>();
+			ChildPointArrayData->InitializeFromDataWithParams(FPCGInitializeFromDataParams{ PointArrayData });
+
+			FPCGMetadataDomain* ChildDomain = ChildPointArrayData->MutableMetadata()->GetDefaultMetadataDomain();
+
+			ChildPointArrayData->SetNumPoints(2 * NumPoints);
+
+			TPCGValueRange<int64> ChildPointArrayDataMetadataEntryRange = ChildPointArrayData->GetMetadataEntryValueRange(/*bAllocate=*/false);
+
+			FPCGMetadataAttributeGeneric* ChildGenericAttribute = ChildDomain->GetMutableGenericAttribute(PCGAttributeGenericTests::AttributeName);
+			REQUIRE_NOT_EQUAL(ChildGenericAttribute, nullptr);
+
+			// Add more values
+			TStaticArray<T, NumPoints> ChildValues{};
+			TStaticArray<PCGMetadataEntryKey, NumPoints> ChildEntryKeys{};
+			for (int32 i = 0; i < NumPoints; ++i)
+			{
+				ChildEntryKeys[i] = ChildDomain->AddEntry();
+				ChildPointArrayDataMetadataEntryRange[i + NumPoints] = ChildEntryKeys[i];
+				AttributeTester.GenerateRandom(RandomStream, ChildValues[i]);
+			}
+
+			ChildGenericAttribute->SetValues<T>(ChildEntryKeys, ChildValues);
+			REQUIRE_EQUAL(ChildGenericAttribute->GetNumberOfEntries(), NumPoints);
+			REQUIRE_EQUAL(ChildGenericAttribute->GetNumberOfEntriesWithParents(), 2 * NumPoints);
+
+			SECTION("Read back and verify values")
+			{
+				TStaticArray<ReadType, 2*NumPoints> ChildReadValues;
+				ChildGenericAttribute->GetValuesFromItemKeys<ReadType>(PCGValueRangeHelpers::MakeConstValueRange(ChildPointArrayDataMetadataEntryRange), ChildReadValues);
+				CHECK_THAT(Values, Catch::Matchers::RangeEquals(MakeArrayView(ChildReadValues.GetData(), NumPoints), [&AttributeTester](const auto& a, const auto& b) { return AttributeTester.Verify(a, b); }));
+				CHECK_THAT(ChildValues, Catch::Matchers::RangeEquals(MakeArrayView(ChildReadValues.GetData() + NumPoints, NumPoints), [&AttributeTester](const auto& a, const auto& b) { return AttributeTester.Verify(a, b); }));
+			}
+		}
+	};
+
+	SECTION("Float Attribute")
+	{
+		Tester(PCGAttributeGenericTests::FloatTester());
+	}
+
+	SECTION("Double Attribute")
+	{
+		Tester(PCGAttributeGenericTests::DoubleTester());
+	}
+
+	SECTION("As Basic Type")
+	{
+		Tester(PCGAttributeGenericTests::VectorTester_Basic());
+	}
+
+	SECTION("String Attribute")
+	{
+		Tester(PCGAttributeGenericTests::StringTester());
+	}
+
+	SECTION("FPCGPoint Attribute")
+	{
+		Tester(PCGAttributeGenericTests::FPCGPointTester());
+	}
+
+	SECTION("Array of Double Attribute")
+	{
+		Tester(PCGAttributeGenericTests::ArrayDoubleTester());
+	}
+
+	SECTION("Array of FPCGPoint Attribute")
+	{
+		Tester(PCGAttributeGenericTests::ArrayFPCGPointTester());
+	}
+
+	SECTION("Set of Double Attribute")
+	{
+		Tester(PCGAttributeGenericTests::SetDoubleTester());
+	}
+
+	SECTION("Map of String -> Double Attribute")
+	{
+		Tester(PCGAttributeGenericTests::MapStringDoubleTester());
+	}
+
+	SECTION("Enum attribute")
+	{
+		Tester(PCGAttributeGenericTests::EnumTester());
 	}
 }
