@@ -783,6 +783,7 @@ void FD3D11DynamicRHIModule::FindAdapter()
 	GRHIVendorId = ChosenAdapter.DXGIAdapterDesc.VendorId;
 	GRHIDeviceId = ChosenAdapter.DXGIAdapterDesc.DeviceId;
 	GRHIDeviceRevision = ChosenAdapter.DXGIAdapterDesc.Revision;
+	GRHIGlobals.GpuInfo.DedicatedVideoMemory = ChosenAdapter.DXGIAdapterDesc.DedicatedVideoMemory;
 	GRHIDeviceIsIntegrated = ChosenAdapter.bUMA;
 	GRHIDeviceIsUMASeparateVA = ChosenAdapter.bUMA;
 

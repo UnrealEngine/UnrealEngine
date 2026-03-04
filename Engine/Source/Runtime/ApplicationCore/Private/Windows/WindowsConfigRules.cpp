@@ -38,6 +38,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Windows/WindowsD3D.h"
 
 #pragma comment(lib, "wininet.lib")
 #pragma comment(lib, "bcrypt.lib")
@@ -344,6 +345,12 @@ void FWindowsConfigRules::SetStandardPredefinedVars()
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_TotalPhysicalGB"), TotalPhysicalGB);
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_TotalVirtualGB"), TotalVirtualGB);
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_IsHandheld"), FWindowsPlatformMisc::IsDeviceGamingHandheld() ? TEXT("1") : TEXT("0"));
+
+	const FWindowsGPUInfo GPUInfo = FWindowsD3D::GetExpectedGPUInfo();
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_ExpectedGPUVendorId"), FString::Printf(TEXT("%u"), GPUInfo.VendorId));
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_ExpectedGPUDeviceId"), FString::Printf(TEXT("%u"), GPUInfo.DeviceId));
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_ExpectedDedicatedVideoMemoryMB"), FString::Printf(TEXT("%f"), static_cast<double>(GPUInfo.DedicatedVideoMemory) / 1048576.));
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_ExpectedGPUAdapterName"), GPUInfo.AdapterName.IsEmpty() ? FPlatformMisc::GetPrimaryGPUBrand() : GPUInfo.AdapterName);
 }
 
 void FWindowsConfigRules::SetRHIPredefinedVars(const FString& DynamicRHIModuleName, const FString& RequestedFeatureLevel)
@@ -356,8 +363,9 @@ void FWindowsConfigRules::SetRHIPredefinedVars(const FString& DynamicRHIModuleNa
 
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_DynamicRHIModuleName"), DynamicRHIModuleName);
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_DynamicRHIFeatureLevel"), RequestedFeatureLevel);
-	PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIDeviceId"), FString::FromInt(GRHIDeviceId));
-	PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIVendorId"), FString::FromInt(GRHIVendorId));
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIDeviceId"), FString::Printf(TEXT("%u"), GRHIDeviceId));
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIVendorId"), FString::Printf(TEXT("%u"), GRHIVendorId));
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_RHIDedicatedVideoMemoryMB"), FString::Printf(TEXT("%f"), static_cast<double>(GRHIGlobals.GpuInfo.DedicatedVideoMemory) / 1048576.));
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIAdapterName"), GRHIAdapterName);
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIAdapterUserDriverVersion"), GPUDriverInfo.UserDriverVersion);
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIAdapterInternalDriverVersion"), GPUDriverInfo.InternalDriverVersion);

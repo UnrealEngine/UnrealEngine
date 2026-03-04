@@ -138,6 +138,9 @@ struct FRHIGlobals
 
 		// Vendor-specific generation number of the GPU. 0 if unknown.
 		uint32 AdapterGeneration = 0;
+
+		// Amount of VRAM (currently implemented for D3D11/D3D12).
+		uint64 DedicatedVideoMemory = 0;
 	} GpuInfo;
 
 	// true if the RHI supports Pixel Shader UAV

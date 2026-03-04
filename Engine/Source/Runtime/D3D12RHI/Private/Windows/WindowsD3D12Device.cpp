@@ -1003,6 +1003,7 @@ void FD3D12DynamicRHIModule::FindAdapter()
 		GRHIAdapterName = AdapterDesc.Description;
 		GRHIDeviceId = AdapterDesc.DeviceId;
 		GRHIDeviceRevision = AdapterDesc.Revision;
+		GRHIGlobals.GpuInfo.DedicatedVideoMemory = AdapterDesc.DedicatedVideoMemory;
 	}
 	else
 	{
