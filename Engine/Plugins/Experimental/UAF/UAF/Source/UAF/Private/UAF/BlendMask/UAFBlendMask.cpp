@@ -235,6 +235,8 @@ void UUAFBlendMask::SetSkeleton(TObjectPtr<USkeleton> InSkeleton)
 	}
 }
 
+#endif // WITH_EDITOR
+
 const UUAFBlendMask::FSkeletonBoneWeightArray& UUAFBlendMask::GetSkeletonBoneWeights() const
 {
 	return CachedBlendProfileData.GetBoneBlendWeights();
@@ -250,4 +252,3 @@ const UUAFBlendMask::FSkeletonAttributeWeightArray& UUAFBlendMask::GetSkeletonAt
 	return CachedBlendProfileData.GetAttributeBlendWeights();
 }
 
-#endif // WITH_EDITOR

@@ -256,6 +256,8 @@ void UUAFBlendProfile::SetSkeleton(TObjectPtr<USkeleton> InSkeleton)
 	}
 }
 
+#endif // WITH_EDITOR
+
 const UUAFBlendProfile::FSkeletonBoneWeightArray& UUAFBlendProfile::GetSkeletonBoneWeights() const
 {
 	return CachedBlendProfileData.GetBoneBlendWeights();
@@ -271,4 +273,3 @@ const UUAFBlendProfile::FSkeletonAttributeWeightArray& UUAFBlendProfile::GetSkel
 	return CachedBlendProfileData.GetAttributeBlendWeights();
 }
 
-#endif // WITH_EDITOR
