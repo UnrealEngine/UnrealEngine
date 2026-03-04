@@ -106,10 +106,18 @@ public:
 	bool bSpectralLateralChromaticAberration = true;
 
 	/**
-	 * Primary spherical aberration coefficient W040 (in cm).
-	 * Based on Seidel model: dZ = -(4 / (n' * NA^2)) * W040 * rho^2
+	 * Primary spherical aberration coefficient (Seidel W040) in cm.
+	 * Positive values cause marginal rays to focus closer than paraxial rays.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spherical Aberration", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "100.0"))
-	float W040 = 0.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Monochromatic Aberrations", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "100.0"))
+	float SphericalAberration = 0.0f;
+
+	/**
+	 * Coma aberration strength (Seidel W131).
+	 * Off-axis points develop comet-like tails pointing away from the optical axis.
+	 * The effect increases with distance from the image center.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Monochromatic Aberrations", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.0"))
+	float ComaAberration = 0.0f;
 
 };

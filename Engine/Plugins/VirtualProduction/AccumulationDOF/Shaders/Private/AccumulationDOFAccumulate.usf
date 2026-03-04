@@ -75,6 +75,9 @@ float AntiAliasingWeight;
 float2 SubpixelOffset;
 float2 TexelSize;
 
+// Coma aberration strength (Seidel W131)
+float ComaStrength;
+
 // Bokeh shape constants (matching DiaphragmDOF.h EBokehShape)
 #define BOKEH_SHAPE_CIRCLE          0
 #define BOKEH_SHAPE_STRAIGHT_BLADES 1
@@ -357,6 +360,48 @@ float ComputeBarrelOcclusion(float2 BokehCenterUV, float2 ApertureOffsetCm, floa
 }
 
 
+// Compute coma aberration UV shift (Seidel W131)
+//
+// @param ScreenUV  Screen UV [0,1] of the pixel
+// @param NormPupil Normalized aperture position [-1,1]
+//
+// @return UV offset to apply when sampling
+//
+float2 ComputeComaShift(float2 ScreenUV, float2 NormPupil)
+{
+	if (ComaStrength <= 0.0 || FocalLengthCm <= 0.0 || ApertureRadiusCm <= 0.0001)
+	{
+		return float2(0.0, 0.0);
+	}
+
+	// UV to sensor space
+	float2 ScreenNDC = ScreenUV * 2.0 - 1.0;
+	ScreenNDC.y *= -1.0;
+	float2 FieldPosCm = ScreenNDC * SensorHalfSizeCm;
+	float FieldHeightCm = length(FieldPosCm);
+	float FieldNorm = FieldHeightCm / max(length(SensorHalfSizeCm), 0.0001);
+
+	if (FieldNorm < 0.0001)
+	{
+		return float2(0.0, 0.0);
+	}
+
+	// Decompose pupil into tangential and sagittal components
+	float2 FieldDir = FieldPosCm / FieldHeightCm;
+	float2 SagDir = float2(-FieldDir.y, FieldDir.x);
+	float PupilT = dot(NormPupil, FieldDir);
+	float PupilS = dot(NormPupil, SagDir);
+
+	// Seidel W131 ray aberration
+	float ShiftT = FieldNorm * (PupilS * PupilS + 3.0 * PupilT * PupilT);
+	float ShiftS = FieldNorm * 2.0 * PupilS * PupilT;
+	float2 ShiftDir = ShiftT * FieldDir + ShiftS * SagDir;
+
+	// Convert to UV offset
+	return float2(-ShiftDir.x, ShiftDir.y) * ComaStrength / (2.0 * SensorHalfSizeCm);
+}
+
+
 void MainVS(
 	in  uint   VertexId    : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
@@ -376,12 +421,13 @@ void MainPS(
 {
 	float4 PrevAccum = PrevAccumTexture.Sample(PrevAccumSampler, UV);
 
-	// Bilinear subpixel splatting
-	float2 GatherOffset = (SubpixelOffset - 0.5) * TexelSize;
-	float4 Sample = SampleTexture.Sample(SampleSampler, UV + GatherOffset);
-
 	// Map aperture offset to normalized disk coordinates [-1, 1]
 	float2 NormDisk = ApertureOffsetCm / max(ApertureRadiusCm, 0.0001);
+
+	// Bilinear subpixel splatting + coma aberration UV shift
+	float2 GatherOffset = (SubpixelOffset - 0.5) * TexelSize;
+	float2 ComaOffset = ComputeComaShift(UV, NormDisk);
+	float4 Sample = SampleTexture.Sample(SampleSampler, UV + GatherOffset + ComaOffset);
 
 	// Apply Petzval field curvature distortion based on screen position
 	float2 DistortedDisk = ApplyPetzvalDistortion(UV, NormDisk);

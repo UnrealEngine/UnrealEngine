@@ -86,6 +86,9 @@ class FAccumulationDOFAccumulatePS : public FGlobalShader
 		SHADER_PARAMETER(FVector2f, SubpixelOffset)
 		SHADER_PARAMETER(FVector2f, TexelSize)
 
+		// Coma aberration strength (Seidel W131), normalized.
+		SHADER_PARAMETER(float, ComaStrength)
+
 		RENDER_TARGET_BINDING_SLOTS()
 
 	END_SHADER_PARAMETER_STRUCT()
@@ -226,6 +229,9 @@ struct FAccumulateSampleParams
 
 	/** Texel size (1/width, 1/height) for UV offset calculation */
 	FVector2f TexelSize = FVector2f(0.0f, 0.0f);
+
+	/** Coma aberration strength (Seidel W131), normalized */
+	float ComaStrength = 0.0f;
 };
 
 /**

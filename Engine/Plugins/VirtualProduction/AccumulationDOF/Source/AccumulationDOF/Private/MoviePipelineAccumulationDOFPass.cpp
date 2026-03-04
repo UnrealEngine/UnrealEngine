@@ -615,7 +615,8 @@ AccumulationDOF::FApertureSamplerConfig UMoviePipelineAccumulationDOFPass::Build
 		Config.AxialChromaticAberrationIntensity   = CachedDOFComponent->AxialChromaticAberrationIntensity;
 		Config.AxialChromaticAberrationNumBands    = CachedDOFComponent->AxialChromaticAberrationNumBands;
 		Config.bSpectralLateralChromaticAberration = CachedDOFComponent->bSpectralLateralChromaticAberration;
-		Config.W040                                = CachedDOFComponent->W040;
+		Config.SphericalAberration                 = CachedDOFComponent->SphericalAberration;
+		Config.ComaAberration                      = CachedDOFComponent->ComaAberration;
 		Config.BokehTexture                        = CachedDOFComponent->BokehTexture;
 		Config.bEnableBokehTexture                 = CachedDOFComponent->bEnableBokehTexture;
 		Config.WeightChannel                       = CachedDOFComponent->WeightChannel;

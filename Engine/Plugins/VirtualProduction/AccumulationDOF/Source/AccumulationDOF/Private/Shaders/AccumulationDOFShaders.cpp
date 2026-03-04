@@ -108,6 +108,7 @@ void AccumulateSample(
 	PassParameters->AntiAliasingWeight             = Params.AntiAliasingWeight;
 	PassParameters->SubpixelOffset                 = Params.SubpixelOffset;
 	PassParameters->TexelSize                      = Params.TexelSize;
+	PassParameters->ComaStrength                   = Params.ComaStrength;
 	PassParameters->RenderTargets[0]               = FRenderTargetBinding(OutputRDG, ERenderTargetLoadAction::ENoAction);
 
 	FIntPoint OutputSize(OutputTexture->GetSizeX(), OutputTexture->GetSizeY());

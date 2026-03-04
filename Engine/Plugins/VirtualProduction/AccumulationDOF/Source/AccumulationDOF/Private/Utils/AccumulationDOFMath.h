@@ -63,17 +63,17 @@ namespace AccumulationDOFMath
 	 * @param ApertureOffsetCm - 2D offset on the aperture (in cm)
 	 * @param ApertureRadiusCm - Physical aperture radius (in cm)
 	 * @param FocalLengthCm    - Focal length (in cm)
-	 * @param W040Cm           - Primary spherical aberration coefficient W040 (in cm)
-	 * 
+	 * @param SphericalAberrationCm - Primary spherical aberration coefficient (Seidel W040) in cm
+	 *
 	 * @return Additive shift to apply to focus distance
 	 */
 	FORCEINLINE float ComputeSphericalAberrationShift(
 		const FVector2f& ApertureOffsetCm,
 		float ApertureRadiusCm,
 		float FocalLengthCm,
-		float W040Cm)
+		float SphericalAberrationCm)
 	{
-		if (W040Cm <= 0.0f || ApertureRadiusCm <= KINDA_SMALL_NUMBER || FocalLengthCm <= KINDA_SMALL_NUMBER)
+		if (FMath::IsNearlyZero(SphericalAberrationCm) || ApertureRadiusCm <= KINDA_SMALL_NUMBER || FocalLengthCm <= KINDA_SMALL_NUMBER)
 		{
 			return 0.0f;
 		}
@@ -92,7 +92,7 @@ namespace AccumulationDOFMath
 
 		// dZ = -(4 / (n' * NA^2)) * W040 * rho^2
 		// Positive W040 -> negative shift (marginal rays focus closer than paraxial)
-		const float DeltaZCm = -(4.0f / (n_image * NASquared)) * W040Cm * RhoSquared;
+		const float DeltaZCm = -(4.0f / (n_image * NASquared)) * SphericalAberrationCm * RhoSquared;
 
 		return DeltaZCm;
 	}

@@ -98,11 +98,14 @@ struct FApertureSamplerConfig
 	bool bSpectralLateralChromaticAberration = true;
 
 	//
-	// Spherical Aberration
+	// Monochromatic Aberrations
 	//
 
-	/** Primary spherical aberration coefficient W040 (in cm). */
-	float W040 = 0.0f;
+	/** Primary spherical aberration coefficient (Seidel W040) in cm. */
+	float SphericalAberration = 0.0f;
+
+	/** Coma aberration strength (Seidel W131). Normalized and scaled by 0.1 before passing to shader. */
+	float ComaAberration = 0.0f;
 
 	//
 	// Bokeh Settings

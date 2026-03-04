@@ -837,10 +837,10 @@ FApertureSampleParams UApertureSampler::ComputeSampleParams(int32 SampleIndex, f
 	float FocusDistanceCm = (FocusDistanceOverride >= 0.0f) ? FocusDistanceOverride : CineCam->CurrentFocusDistance;
 
 	// Apply spherical aberration if enabled
-	if (Config.W040 > UE_KINDA_SMALL_NUMBER)
+	if (Config.SphericalAberration > UE_KINDA_SMALL_NUMBER)
 	{
 		const float DeltaZCm = AccumulationDOFMath::ComputeSphericalAberrationShift(
-			ApertureOffsetCm, ApertureRadiusCm, FocalLengthCm, Config.W040
+			ApertureOffsetCm, ApertureRadiusCm, FocalLengthCm, Config.SphericalAberration
 		);
 		FocusDistanceCm += DeltaZCm;
 		FocusDistanceCm = FMath::Max(FocusDistanceCm, 1.0f);
@@ -942,10 +942,10 @@ bool UApertureSampler::ComputeProjectionMatrix(
 	float FocusDistanceCm = (FocusDistanceOverride >= 0.0f) ? FocusDistanceOverride : CineCam->CurrentFocusDistance;
 
 	// Apply spherical aberration
-	if (Config.W040 > UE_KINDA_SMALL_NUMBER)
+	if (Config.SphericalAberration > UE_KINDA_SMALL_NUMBER)
 	{
 		const float DeltaZCm = AccumulationDOFMath::ComputeSphericalAberrationShift(
-			ApertureOffsetCm, ApertureRadiusCm, FocalLengthCm, Config.W040
+			ApertureOffsetCm, ApertureRadiusCm, FocalLengthCm, Config.SphericalAberration
 		);
 		FocusDistanceCm += DeltaZCm;
 		FocusDistanceCm = FMath::Max(FocusDistanceCm, 1.0f);
@@ -989,6 +989,20 @@ bool UApertureSampler::ComputeProjectionMatrix(
 	// Compute sensor corners
 	FVector LocalSensorCorners[4];
 	AccumulationDOFMath::ComputeSensorCorners(EffectiveSensorWidthCm, SensorHeightCm, FocalLengthCm, LocalSensorCorners);
+
+	// Apply filmback sensor offset
+
+	const float SensorOffsetXCm = AccumulationDOFMath::MmToCm(CineCam->Filmback.SensorHorizontalOffset);
+	const float SensorOffsetYCm = AccumulationDOFMath::MmToCm(CineCam->Filmback.SensorVerticalOffset);
+
+	if (FMath::Abs(SensorOffsetXCm) > UE_KINDA_SMALL_NUMBER || FMath::Abs(SensorOffsetYCm) > UE_KINDA_SMALL_NUMBER)
+	{
+		for (int32 CornerIdx = 0; CornerIdx < 4; ++CornerIdx)
+		{
+			LocalSensorCorners[CornerIdx].X += SensorOffsetXCm;
+			LocalSensorCorners[CornerIdx].Y += SensorOffsetYCm;
+		}
+	}
 
 	// Compute focus plane corners in view space
 	FVector FocusCorners_ViewSpace[4];
@@ -1140,6 +1154,7 @@ void UApertureSampler::AccumulateSampleInternal(
 	AccumParams.FocalLengthCm = CamParams.FocalLengthCm;
 	AccumParams.FocusDistanceCm = CamParams.FocusDistanceCm;
 	AccumParams.SensorHalfSizeCm = FVector2f(CamParams.SensorWidthCm * 0.5f, CamParams.SensorHeightCm * 0.5f);
+	AccumParams.ComaStrength = Config.ComaAberration * 0.1f;
 
 	AccumParams.bBokehEnabled = bBokehEnabled;
 	AccumParams.BokehWeightChannel = static_cast<int32>(Config.WeightChannel);

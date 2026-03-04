@@ -426,7 +426,8 @@ void FAccumulationDOFViewportExtension::TickAmortizedRendering()
 			Config.AxialChromaticAberrationIntensity   = DOFComp->AxialChromaticAberrationIntensity;
 			Config.AxialChromaticAberrationNumBands    = DOFComp->AxialChromaticAberrationNumBands;
 			Config.bSpectralLateralChromaticAberration = DOFComp->bSpectralLateralChromaticAberration;
-			Config.W040                                = DOFComp->W040;
+			Config.SphericalAberration                 = DOFComp->SphericalAberration;
+			Config.ComaAberration                      = DOFComp->ComaAberration;
 			Config.BokehTexture                        = DOFComp->BokehTexture;
 			Config.bEnableBokehTexture                 = DOFComp->bEnableBokehTexture;
 			Config.WeightChannel                       = DOFComp->WeightChannel;
@@ -675,7 +676,8 @@ void FAccumulationDOFViewportExtension::CaptureOneshot()
 		Config.AxialChromaticAberrationIntensity   = DOFComp->AxialChromaticAberrationIntensity;
 		Config.AxialChromaticAberrationNumBands    = DOFComp->AxialChromaticAberrationNumBands;
 		Config.bSpectralLateralChromaticAberration = DOFComp->bSpectralLateralChromaticAberration;
-		Config.W040                                = DOFComp->W040;
+		Config.SphericalAberration                 = DOFComp->SphericalAberration;
+		Config.ComaAberration                      = DOFComp->ComaAberration;
 		Config.BokehTexture                        = DOFComp->BokehTexture;
 		Config.bEnableBokehTexture                 = DOFComp->bEnableBokehTexture;
 		Config.WeightChannel                       = DOFComp->WeightChannel;
