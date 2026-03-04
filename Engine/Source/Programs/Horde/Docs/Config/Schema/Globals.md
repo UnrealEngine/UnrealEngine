@@ -55,27 +55,15 @@ Name | Description
 
 Name | Description
 ---- | -----------
+`build` | [BuildConfig](#buildconfig)<br>Configuration for the build plugin
+`compute` | [ComputeConfig](#computeconfig)<br>Configuration for the compute plugin
 `analytics` | [AnalyticsConfig](#analyticsconfig)<br>Configuration for the analytics plugin
 `exampleplugin` | [ExamplePluginConfig](#examplepluginconfig)<br>Configuration for the exampleplugin plugin
-`build` | [BuildConfig](#buildconfig)<br>Configuration for the build plugin
-`secrets` | [SecretsConfig](#secretsconfig)<br>Configuration for the secrets plugin
 `experimental` | [ExperimentalConfig](#experimentalconfig)<br>Configuration for the experimental plugin
-`compute` | [ComputeConfig](#computeconfig)<br>Configuration for the compute plugin
-`tools` | [ToolsConfig](#toolsconfig)<br>Configuration for the tools plugin
-`symbols` | [SymbolsConfig](#symbolsconfig)<br>Configuration for the symbols plugin
 `storage` | [StorageConfig](#storageconfig)<br>Configuration for the storage plugin
-
-## AnalyticsConfig
-
-Name | Description
----- | -----------
-`stores` | [TelemetryStoreConfig](Telemetry.md)`[]`<br>
-
-## ExamplePluginConfig
-
-Name | Description
----- | -----------
-`greetingMessage` | `string`<br>
+`symbols` | [SymbolsConfig](#symbolsconfig)<br>Configuration for the symbols plugin
+`secrets` | [SecretsConfig](#secretsconfig)<br>Configuration for the secrets plugin
+`tools` | [ToolsConfig](#toolsconfig)<br>Configuration for the tools plugin
 
 ## BuildConfig
 
@@ -106,6 +94,7 @@ Name | Description
 `issueFingerprintFallbackMaxAgeDays` | `integer`<br>
 `issueFingerprintFallbackExcludedTypes` | `string[]`<br>
 `enableExpandedIgnorePatterns` | `boolean`<br>
+`lowContextFingerprintTypes` | `string[]`<br>
 
 ## PerforceCluster
 
@@ -225,78 +214,6 @@ Name | Description
 `actions` | `string[]`<br>
 `excludeActions` | `string[]`<br>
 `extends` | `string[]`<br>
-
-## SecretsConfig
-
-Name | Description
----- | -----------
-`secrets` | [SecretConfig](#secretconfig)`[]`<br>
-`providerConfigs` | [SecretProviderConfig](#secretproviderconfig)`[]`<br>
-
-## SecretConfig
-
-Name | Description
----- | -----------
-`id` | `string`<br>
-`data` | `string` `->` `string`<br>
-`sources` | [ExternalSecretConfig](#externalsecretconfig)`[]`<br>
-`acl` | [AclConfig](#aclconfig)<br>
-
-## ExternalSecretConfig
-
-Name | Description
----- | -----------
-`providerConfig` | `string`<br>
-`provider` | `string`<br>
-`format` | [ExternalSecretFormat](#externalsecretformat-enum)<br>
-`key` | `string`<br>
-`path` | `string`<br>
-
-## ExternalSecretFormat (Enum)
-
-Name | Description
----- | -----------
-`Text` | 
-`Json` | 
-
-## SecretProviderConfig
-
-Name | Description
----- | -----------
-`name` | `string`<br>
-`provider` | `string`<br>
-`hcpVault` | [HcpVaultConfig](#hcpvaultconfig)<br>
-`azureKeyVault` | [AzureKeyVaultConfig](#azurekeyvaultconfig)<br>
-
-## HcpVaultConfig
-
-Name | Description
----- | -----------
-`preSharedKey` | `string`<br>
-`endPoint` | `string`<br>
-`awsArnRole` | `string`<br>
-`awsIamServerId` | `string`<br>
-`role` | `string`<br>
-`credentials` | [HcpVaultCredentialsType](#hcpvaultcredentialstype-enum)<br>
-
-## HcpVaultCredentialsType (Enum)
-
-Name | Description
----- | -----------
-`PreSharedKey` | 
-`AwsAuth` | 
-
-## AzureKeyVaultConfig
-
-Name | Description
----- | -----------
-`vaultUri` | `string`<br>
-
-## ExperimentalConfig
-
-Name | Description
----- | -----------
-`notifications` | [NotificationConfig](Notification.md)`[]`<br>
 
 ## ComputeConfig
 
@@ -465,44 +382,23 @@ Name | Description
 `description` | `string`<br>
 `computeId` | `string`<br>
 
-## ToolsConfig
+## AnalyticsConfig
 
 Name | Description
 ---- | -----------
-`tools` | [ToolConfig](#toolconfig)`[]`<br>
+`stores` | [TelemetryStoreConfig](Telemetry.md)`[]`<br>
 
-## ToolConfig
-
-Name | Description
----- | -----------
-`id` | `string`<br>
-`name` | `string`<br>
-`description` | `string`<br>
-`category` | `string`<br>
-`group` | `string`<br>
-`platforms` | `string[]`<br>
-`public` | `boolean`<br>
-`showInUgs` | `boolean`<br>
-`showInDashboard` | `boolean`<br>
-`showInToolbox` | `boolean`<br>
-`metadata` | `string` `->` `string`<br>
-`namespaceId` | `string`<br>
-`acl` | [AclConfig](#aclconfig)<br>
-
-## SymbolsConfig
+## ExamplePluginConfig
 
 Name | Description
 ---- | -----------
-`stores` | [SymbolStoreConfig](#symbolstoreconfig)`[]`<br>
+`greetingMessage` | `string`<br>
 
-## SymbolStoreConfig
+## ExperimentalConfig
 
 Name | Description
 ---- | -----------
-`id` | `string`<br>
-`namespaceId` | `string`<br>
-`public` | `boolean`<br>
-`acl` | [AclConfig](#aclconfig)<br>
+`notifications` | [NotificationConfig](Notification.md)`[]`<br>
 
 ## StorageConfig
 
@@ -564,4 +460,109 @@ Name | Description
 `gcFrequencyHrs` | `number`<br>
 `gcDelayHrs` | `number`<br>
 `enableAliases` | `boolean`<br>
+`acl` | [AclConfig](#aclconfig)<br>
+
+## SymbolsConfig
+
+Name | Description
+---- | -----------
+`stores` | [SymbolStoreConfig](#symbolstoreconfig)`[]`<br>
+
+## SymbolStoreConfig
+
+Name | Description
+---- | -----------
+`id` | `string`<br>
+`namespaceId` | `string`<br>
+`public` | `boolean`<br>
+`acl` | [AclConfig](#aclconfig)<br>
+
+## SecretsConfig
+
+Name | Description
+---- | -----------
+`secrets` | [SecretConfig](#secretconfig)`[]`<br>
+`providerConfigs` | [SecretProviderConfig](#secretproviderconfig)`[]`<br>
+
+## SecretConfig
+
+Name | Description
+---- | -----------
+`id` | `string`<br>
+`data` | `string` `->` `string`<br>
+`sources` | [ExternalSecretConfig](#externalsecretconfig)`[]`<br>
+`acl` | [AclConfig](#aclconfig)<br>
+
+## ExternalSecretConfig
+
+Name | Description
+---- | -----------
+`providerConfig` | `string`<br>
+`provider` | `string`<br>
+`format` | [ExternalSecretFormat](#externalsecretformat-enum)<br>
+`key` | `string`<br>
+`path` | `string`<br>
+
+## ExternalSecretFormat (Enum)
+
+Name | Description
+---- | -----------
+`Text` | 
+`Json` | 
+
+## SecretProviderConfig
+
+Name | Description
+---- | -----------
+`name` | `string`<br>
+`provider` | `string`<br>
+`hcpVault` | [HcpVaultConfig](#hcpvaultconfig)<br>
+`azureKeyVault` | [AzureKeyVaultConfig](#azurekeyvaultconfig)<br>
+
+## HcpVaultConfig
+
+Name | Description
+---- | -----------
+`preSharedKey` | `string`<br>
+`endPoint` | `string`<br>
+`awsArnRole` | `string`<br>
+`awsIamServerId` | `string`<br>
+`role` | `string`<br>
+`credentials` | [HcpVaultCredentialsType](#hcpvaultcredentialstype-enum)<br>
+
+## HcpVaultCredentialsType (Enum)
+
+Name | Description
+---- | -----------
+`PreSharedKey` | 
+`AwsAuth` | 
+
+## AzureKeyVaultConfig
+
+Name | Description
+---- | -----------
+`vaultUri` | `string`<br>
+
+## ToolsConfig
+
+Name | Description
+---- | -----------
+`tools` | [ToolConfig](#toolconfig)`[]`<br>
+
+## ToolConfig
+
+Name | Description
+---- | -----------
+`id` | `string`<br>
+`name` | `string`<br>
+`description` | `string`<br>
+`category` | `string`<br>
+`group` | `string`<br>
+`platforms` | `string[]`<br>
+`public` | `boolean`<br>
+`showInUgs` | `boolean`<br>
+`showInDashboard` | `boolean`<br>
+`showInToolbox` | `boolean`<br>
+`metadata` | `string` `->` `string`<br>
+`namespaceId` | `string`<br>
 `acl` | [AclConfig](#aclconfig)<br>
