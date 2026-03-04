@@ -386,7 +386,7 @@ namespace MedialAxis
 		int32 MaxSpheres = 10;
 		// Do not split a cluster if its max error is below this threshold
 		double MinClusterErrorToSplit = .1;
-		// Weight for the position error term. Relative to plane error term, which has weight 1.
+		// Weight for the position error term. Relative to plane error term, so normal and position error weights sum to 1. Should be in the (0,1] range.
 		double PosErrorWt = .2;
 		// Whether to test medial skeleton edges for intersection w/ the input surface, and try to refine where these intersections are found
 		bool bSplitClustersIfEdgesIntersectSurface = true;

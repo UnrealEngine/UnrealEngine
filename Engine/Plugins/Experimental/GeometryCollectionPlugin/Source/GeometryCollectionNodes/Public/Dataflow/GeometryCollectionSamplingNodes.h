@@ -385,8 +385,8 @@ private:
 	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DataflowInput, ClampMin = 1, UIMax = 100))
 	float ErrorScaleNearEdgeSurfaceIntersection = 10.f;
 
-	// Weight for the position error term. Relative to plane error term, which has weight 1.
-	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DataflowInput, UIMin = .1, ClampMin = .001, UIMax = 2))
+	// Weight for the position error term. Relative to plane error term, so normal and position error weights sum to 1. Should be in the (0,1] range.
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DisplayName = "Position Error Weight", DataflowInput, UIMin = .1, ClampMin = .001, ClampMax = 1))
 	float PosErrorWt = .2f;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
