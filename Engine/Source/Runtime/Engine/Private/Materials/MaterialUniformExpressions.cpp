@@ -1110,19 +1110,32 @@ uint32 FUniformExpressionSet::AddDefaultParameterValue(const UE::Shader::FValue&
 	return Offset;
 }
 
-void FUniformExpressionSet::AddNumericParameterEvaluation(uint32 ParameterIndex, uint32 BufferOffset)
+void FUniformExpressionSet::AddNumericParameterEvaluation(uint32 ParameterIndex, uint32 BufferOffset, uint32 ComponentCount)
 {
 	check(ParameterIndex <= UINT16_MAX);
 	check(BufferOffset <= UINT16_MAX);
+	check(ComponentCount <= 4);
 	UniformParameterEvaluations.Add({
 		.ParameterIndex = (uint16)ParameterIndex,
-		.BufferOffset = (uint16)BufferOffset
+		.BufferOffset = (uint16)BufferOffset,
+		.ComponentCount = (uint16)ComponentCount
 	});
 }
 
-uint32 FUniformExpressionSet::GetNumericParameterEvaluationOffset(uint32 ParameterIndex) const
+void FUniformExpressionSet::FixupNumericParameterEvaluations(TConstArrayView<uint16> Remap, TConstArrayView<uint8> UniformComponentCounts)
 {
-	return UniformParameterEvaluations[ParameterIndex].BufferOffset;
+	for (FMaterialUniformParameterEvaluation& Evaluation : UniformParameterEvaluations)
+	{
+		// Override component count if provided
+		uint16 ComponentCount = UniformComponentCounts.Num() ? UniformComponentCounts[Evaluation.BufferOffset] : 0;
+		if (ComponentCount)
+		{
+			Evaluation.ComponentCount = ComponentCount;
+		}
+
+		// Then remap BufferOffset
+		Evaluation.BufferOffset = Remap[Evaluation.BufferOffset];
+	}
 }
 
 uint32 FUniformExpressionSet::AllocateFromUniformBuffer(uint32 NumOfFloat4s)
@@ -1529,7 +1542,10 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 				ParameterShaderValue = GetDefaultParameterValue(Parameter.ParameterType, Parameter.DefaultValueOffset);
 			}
 
-			// Copy the value to the target position
+			// Copy the value to the target position, after modifying the type and value to the desired component count.
+			ParameterShaderValue.Type.ValueType = MakeValueType(ParameterShaderValue.Type.ValueType, Evaluation.ComponentCount);
+			ParameterShaderValue.Component.SetNum(Evaluation.ComponentCount);
+
 			CopyValueToUniformBuffer(ParameterShaderValue, (float*)BufferCursor, Evaluation.BufferOffset);
 		}
 
@@ -1538,7 +1554,7 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 		if (UniformPreshaderData.bPreshader2)
 		{
 			// Preshader2 executes a single bytecode stream to write all outputs to the buffer.  UniformPreshaderBufferSize is a count of float4.
-			FPreshaderDataContext Preshader2Context(UniformPreshaderData, TArrayView<float>(PreshaderBuffer, UniformPreshaderBufferSize*4));
+			FPreshaderDataContext Preshader2Context(UniformPreshaderData, TArrayView<float>(PreshaderBuffer, (UniformPreshaderBufferSize + UniformPreshaderData.Preshader2TemporarySize)*4));
 			UE::Preshader2::Evaluate(Preshader2Context, &MaterialRenderContext);
 		}
 		else

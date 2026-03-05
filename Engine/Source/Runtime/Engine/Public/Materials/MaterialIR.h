@@ -121,7 +121,7 @@ struct FValue
 	FType Type;
 
 	// Used to discern the concrete C++ type of this value (e.g. Subscript)
-	EValueKind Kind : 8;
+	TEnumAsByte<EValueKind> Kind;
 
 	// Set of fundamental flags true for this value.
 	EValueFlags Flags;
@@ -130,6 +130,13 @@ struct FValue
 	// set but some upstream dependency leading to this value and not this value directly.
 	// See `EGraphProperties` for more information.
 	EGraphProperties GraphProperties;
+
+	// Offset where this value will be written in the Preshader buffer plus one, with zero
+	// indicating the value is not a Preshader.  During value analyze, before PreshaderFixup has
+	// been called, stores a unique "register" index.  PreshaderFixup translates these registers
+	// to offsets once locations in the output buffer have all been computed, taking into
+	// account lifetimes and aliasing of the registers.
+	int32 Analysis_PreshaderOffset;
 
 	// Returns whether this value has been analyzed for specified stage.
 	bool IsAnalyzed(EStage State) const;
@@ -368,6 +375,12 @@ struct FPrimitiveUniform : TValue<VK_PrimitiveUniform>
 
 	// Index of this uniform in the uniform expression set generated during analysis.
 	int16 Analysis_UniformIndex;
+
+	// Mask of which components of this uniform parameter are actually used.
+	int32 Analysis_ComponentMask;
+
+	// Number of components of this uniform parameter that are actually used.  Asserts if Analysis_ComponentMask hasn't been initialized.
+	int32 Analysis_NumComponents() const;
 };
 
 // It represents a texture uniform value.
@@ -746,6 +759,10 @@ int GetOperatorArity(EOperator Op);
 // Returns the string representation of the given operator.
 const TCHAR* LexToString(EOperator Op);
 
+// Translates the given MIR operator to a Preshader2 opcode, and specifies whether it is commutative.
+// Returns EPreshader2Opcode::Invalid if no corresponding opcode.
+EPreshader2Opcode ToPreshader2Opcode(EOperator Op, bool& bOutIsCommutative);
+
 // A mathematical operator instruction.
 //
 // This instruction identifies a built-in operation on one, two or three argument values.
@@ -1087,9 +1104,6 @@ struct FPreshaderParameter : TInstruction<VK_PreshaderParameter, 1>
 
 	// Payload data that depends on the opcode.
 	FPreshaderParameterPayload Payload;
-
-	// Offset into the preshader buffer of the material resource.
-	uint32 Analysis_PreshaderOffset;
 };
 
 

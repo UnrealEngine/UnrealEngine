@@ -96,7 +96,8 @@ class FPreshaderData
 public:
 	friend inline bool operator==(const FPreshaderData& Lhs, const FPreshaderData& Rhs)
 	{
-		return Lhs.bPreshader2 == Rhs.bPreshader2 && Lhs.Names == Rhs.Names && Lhs.Data == Rhs.Data;
+		return Lhs.bPreshader2 == Rhs.bPreshader2 && Lhs.bPreFixup == Rhs.bPreFixup && Lhs.Preshader2TemporarySize == Rhs.Preshader2TemporarySize &&
+			Lhs.Names == Rhs.Names && Lhs.Data == Rhs.Data;
 	}
 
 	friend inline bool operator!=(const FPreshaderData& Lhs, const FPreshaderData& Rhs)
@@ -138,6 +139,8 @@ public:
 	inline FPreshaderData& WriteOpcode(EPreshaderOpcode Op) { ensure(Op != EPreshaderOpcode::Nop && bPreshader2 == false); return Write<uint8>((uint8)Op); }
 
 	LAYOUT_FIELD_INITIALIZED(bool, bPreshader2, false);
+	LAYOUT_FIELD_INITIALIZED(bool, bPreFixup, false);
+	LAYOUT_FIELD_INITIALIZED(uint16, Preshader2TemporarySize, 0);		// Number of extra temporary float4s required for Preshader2 evaluation
 	LAYOUT_FIELD(TMemoryImageArray<FScriptName>, Names);
 	LAYOUT_FIELD(TMemoryImageArray<uint8>, Data);
 };

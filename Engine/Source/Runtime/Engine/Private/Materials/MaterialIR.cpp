@@ -831,6 +831,56 @@ const TCHAR* LexToString(EOperator Op)
 	return TEXT("???");
 }
 
+EPreshader2Opcode ToPreshader2Opcode(EOperator Op, bool& bOutIsCommutative)
+{
+	bOutIsCommutative = false;
+
+	switch (Op)
+	{
+	case UO_Abs: return EPreshader2Opcode::Abs;
+	case UO_ACos: return EPreshader2Opcode::ACos;
+	case UO_ACosFast: return EPreshader2Opcode::ACos;
+	case UO_ASin: return EPreshader2Opcode::ASin;
+	case UO_ASinFast: return EPreshader2Opcode::ASin;
+	case UO_ATan: return EPreshader2Opcode::ATan;
+	case UO_ATanFast: return EPreshader2Opcode::ATan;
+	case UO_Ceil: return EPreshader2Opcode::Ceil;
+	case UO_Cos: return EPreshader2Opcode::Cos;
+	case UO_Exponential: return EPreshader2Opcode::Exponential;
+	case UO_Exponential2: return EPreshader2Opcode::Exponential2;
+	case UO_Floor: return EPreshader2Opcode::Floor;
+	case UO_Frac: return EPreshader2Opcode::Frac;
+	case UO_Length: return EPreshader2Opcode::Length;
+	case UO_Logarithm: return EPreshader2Opcode::Logarithm;
+	case UO_Logarithm10: return EPreshader2Opcode::Logarithm10;
+	case UO_Logarithm2: return EPreshader2Opcode::Logarithm2;
+	case UO_Negate: return EPreshader2Opcode::Negate;
+	case UO_Reciprocal: return EPreshader2Opcode::Reciprocal;
+	case UO_Round: return EPreshader2Opcode::Round;
+	case UO_Saturate: return EPreshader2Opcode::Saturate;
+	case UO_Sign: return EPreshader2Opcode::Sign;
+	case UO_Sin: return EPreshader2Opcode::Sin;
+	case UO_Sqrt: return EPreshader2Opcode::Sqrt;
+	case UO_Tan: return EPreshader2Opcode::Tan;
+	case UO_Truncate: return EPreshader2Opcode::Truncate;
+
+	case BO_Add: bOutIsCommutative = true; return EPreshader2Opcode::Add;
+	case BO_ATan2: return EPreshader2Opcode::ATan2;
+	case BO_ATan2Fast: return EPreshader2Opcode::ATan2;
+	case BO_Cross: return EPreshader2Opcode::Cross;
+	case BO_Divide: return EPreshader2Opcode::Divide;
+	case BO_Dot: bOutIsCommutative = true; return EPreshader2Opcode::Dot;
+	case BO_Fmod: return EPreshader2Opcode::Fmod;
+	case BO_Max: bOutIsCommutative = true; return EPreshader2Opcode::Max;
+	case BO_Min: bOutIsCommutative = true; return EPreshader2Opcode::Min;
+	case BO_Modulo: return EPreshader2Opcode::Fmod;
+	case BO_Multiply: bOutIsCommutative = true; return EPreshader2Opcode::Multiply;
+	case BO_Subtract: return EPreshader2Opcode::Subtract;
+	}
+
+	return EPreshader2Opcode::Invalid;
+}
+
 const TCHAR* LexToString(ETextureReadMode Mode)
 {
 	switch (Mode)
@@ -864,6 +914,13 @@ bool FFunction::Equals(const FFunction* Other) const
 		&& NumInputAndOutputParams == Other->NumInputAndOutputParams
 		&& NumParameters == Other->NumParameters
 		&& FMemory::Memcmp(Parameters, Other->Parameters, NumParameters * sizeof(FFunctionParameter)) == 0;
+}
+
+int32 FPrimitiveUniform::Analysis_NumComponents() const
+{
+	check(Analysis_ComponentMask);
+
+	return 32 - FMath::CountLeadingZeros(Analysis_ComponentMask);
 }
 
 } // namespace MIR

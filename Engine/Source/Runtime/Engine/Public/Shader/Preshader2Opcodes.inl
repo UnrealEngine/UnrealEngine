@@ -53,8 +53,9 @@ PRESHADER2_BINARY_OP_CUSTOM(Cross)
 PRESHADER2_BINARY_OP_CUSTOM(Dot)
 
 // Ops that don't fall under unary or binary categories
-PRESHADER2_OP(Move)			// Opcode(1), MoveCount+Type+FirstMoveSize+SecondMoveSize(1), ResultOffset+ThirdMoveSize(2), SourceOffset(2*N)
-PRESHADER2_OP(Constant)		// Opcode(1), ResultOffset(2), Dimension+Type(1), Data(N)
+PRESHADER2_OP(Move)				// Opcode(1), MoveCount+Type+FirstMoveSize+SecondMoveSize(1), ResultOffset+ThirdMoveSize(2), SourceOffset(2*N)
+PRESHADER2_OP(MoveForFixup)		// Opcode(1), MoveCount+Type(1), ResultOffset(2), ComponentStart(1), SourceRegister(2*N), SourceComponent(1*N)
+PRESHADER2_OP(Constant)			// Opcode(1), ResultOffset(2), Dimension+Type(1), Data(N)
 
 // Texture inputs
 PRESHADER2_OP(RuntimeVirtualTextureUniform)

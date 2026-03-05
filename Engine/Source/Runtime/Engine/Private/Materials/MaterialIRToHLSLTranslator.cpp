@@ -328,6 +328,22 @@ struct FEntryPointCodeGen
 				continue;
 			}
 
+			// @jason.hoerner This works but it isn't ideal. We should instead omit linking instruction
+			// in the Step_LinkInstructions (skip them) that do not satisfy this condition. Only instructions that truly need
+			// evaluation in the various stages should be linked so that here we never skip any.
+
+			// PreshaderTemp values don't need to be lowered to HLSL, since they are only used by other preshaders, and can
+			// just be skipped.  TrivialTailSwizzle values are an exception, and should be lowered, even if also marked as
+			// PreshaderTemp.  TrivialTailSwizzle indicates this value is used by HLSL, but isn't a full fledged PreshaderOut
+			// written to an explicit buffer location, and is instead cobbled together with HLSL swizzles from an underlying
+			// value that will have been marked as PreshaderOut.  PreshaderOut values never need to be emitted, since those
+			// just become uniform buffer fetches.
+			if ((Instr->HasSubgraphProperties(MIR::EGraphProperties::PreshaderTemp) && !Instr->HasSubgraphProperties(MIR::EGraphProperties::TrivialTailSwizzle))
+				|| Instr->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut))
+			{
+				continue;
+			}
+
 			// If this isn't a set material output instruction but last one was, add a newline for better readability.
 			const MIR::FSetMaterialOutput* SetMaterialOutput = MIR::As<MIR::FSetMaterialOutput>(Instr);
 			if (!SetMaterialOutput && bLastInstructionWasSetMaterialOutput)
@@ -380,6 +396,13 @@ struct FEntryPointCodeGen
 	
 	ENoOp LowerValue(const MIR::FValue* Value)
 	{
+		// @jason.hoerner this is okay as this is simply emitting the instruction that reads the preshader result.  
+		if (Value->Analysis_PreshaderOffset && Value->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut))
+		{
+			EmitPreshaderBufferRead(Value);
+			return NoOp;
+		}
+
 		// Instruction results may be shared among other dependent instructions.
 		if (const MIR::FInstruction* Instr = MIR::AsInstruction(Value))
 		{
@@ -402,7 +425,6 @@ struct FEntryPointCodeGen
 			case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(Value)); break;
 			case MIR::VK_Builtin: LowerBuiltin(static_cast<const MIR::FBuiltin*>(Value)); break;
 			case MIR::VK_MaterialParameterCollection: LowerMaterialParameterCollection(static_cast<const MIR::FMaterialParameterCollection*>(Value)); break;
-			case MIR::VK_PrimitiveUniform: LowerPrimitiveUniform(static_cast<const MIR::FPrimitiveUniform*>(Value)); break;
 			case MIR::VK_TextureUniform: LowerTextureUniform(static_cast<const MIR::FTextureUniform*>(Value)); break;
 			case MIR::VK_VirtualTextureUniform: LowerVirtualTextureUniform(static_cast<const MIR::FVirtualTextureUniform*>(Value)); break;
 			case MIR::VK_GetVertexInterpolator: LowerGetVertexInterpolator(static_cast<const MIR::FGetVertexInterpolator*>(Value)); break;
@@ -414,6 +436,12 @@ struct FEntryPointCodeGen
 
 	ENoOp LowerInstruction(const MIR::FInstruction* Instr)
 	{
+		if (Instr->Analysis_PreshaderOffset && Instr->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut))
+		{
+			EmitPreshaderBufferRead(Instr);
+			return NoOp;
+		}
+
 		switch (Instr->Kind)
 		{
 			case MIR::VK_Nop: LowerNop(static_cast<const MIR::FNop*>(Instr)); break;
@@ -432,7 +460,6 @@ struct FEntryPointCodeGen
 			case MIR::VK_SetVertexInterpolator: LowerSetVertexInterpolator(static_cast<const MIR::FSetVertexInterpolator*>(Instr)); break;
 			case MIR::VK_Call: LowerCall(static_cast<const MIR::FCall*>(Instr)); break;
 			case MIR::VK_CallParameterOutput: LowerCallOutput(static_cast<const MIR::FCallParameterOutput*>(Instr)); break;
-			case MIR::VK_PreshaderParameter: LowerPreshaderParameter(static_cast<const MIR::FPreshaderParameter*>(Instr)); break;
 			case MIR::VK_SubstrateDefaultSlab: LowerSubstrateDefaultSlab(static_cast<const MIR::FSubstrateDefaultSlab*>(Instr)); break;
 			case MIR::VK_SubstrateSlab: LowerSubstrateSlab(static_cast<const MIR::FSubstrateSlab*>(Instr)); break;
 			case MIR::VK_SubstrateShadingModels: LowerSubstrateShadingModel(static_cast<const MIR::FSubstrateShadingModels*>(Instr)); break;
@@ -556,13 +583,6 @@ struct FEntryPointCodeGen
 		ExternArg->ToHLSL(ExternPrinter);
 	}
 
-	void LowerPrimitiveUniform(const MIR::FPrimitiveUniform* PrimitiveUniform)
-	{
-		// Get the global float4 component index (e.g. if this is 13, it refer to PreshaderBuffer[3].y)
-		const uint32 GlobalComponentOffset = Module->GetCompilationOutput().UniformExpressionSet.GetNumericParameterEvaluationOffset(PrimitiveUniform->Analysis_UniformIndex);
-		EmitPreshaderBufferRead(PrimitiveUniform->Type.GetPrimitive(), GlobalComponentOffset);
-	}
-	
 	void LowerTextureUniform(const MIR::FTextureUniform* TextureUniform)
 	{
 		Printer << TEXTVIEW("Material.") << LowerTextureMaterialType(TextureUniform->Texture->GetMaterialType(), true) << TEXTVIEW("_") << TextureUniform->Analysis_UniformIndex;
@@ -573,16 +593,67 @@ struct FEntryPointCodeGen
 		Printer << TEXTVIEW("Material.") << LowerTextureMaterialType(MCT_TextureVirtual, true) << TEXTVIEW("_") << VirtualTextureUniform->Analysis_UniformIndex;
 	}
 
-	void EmitPreshaderBufferReadDoubleVector(const MIR::FPrimitive& PrimitiveType, uint32 GlobalComponentOffset)
+	void EmitPreshaderBufferReadDoubleVector(uint32 GlobalComponentOffset, int32 SourceComponents, int32 UsedComponents)
 	{
-		const int32 NumComponents = PrimitiveType.NumComponents();
+		// Must be a multiple of 2 if a single component, and multiple of 4 if more than one component.
+		check(!(GlobalComponentOffset & (SourceComponents == 1 ? 0x1 : 0x3)));
+		check(UsedComponents <= SourceComponents);
 
-		// Index of the float4 slot.  LWC parameters always have four elements, so there won't be an offset.
+		// Index of the float4 slot.
 		const uint32 BufferSlotIndex = GlobalComponentOffset / 4;
 
-		Printer << TEXTVIEW("DFToWS(MakeDFVector") << NumComponents;
-		Printer << TEXTVIEW("(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("]") << GVector4SwizzleSubset[NumComponents - 1];
-		Printer << TEXTVIEW(", Material.PreshaderBuffer[") << BufferSlotIndex + 1 << TEXTVIEW("]") << GVector4SwizzleSubset[NumComponents - 1] << TEXTVIEW("))");
+		if (UsedComponents == 1)
+		{
+			Printer << TEXTVIEW("DFToWS(MakeDFScalar");
+		}
+		else
+		{
+			Printer << TEXTVIEW("DFToWS(MakeDFVector") << UsedComponents;
+		}
+
+		static const TCHAR* Components = TEXT("xyzw");
+		static const TCHAR* ComponentSubsets[4] = { TEXT("x"), TEXT("xy"), TEXT("xyz"), TEXT("xyzw") };
+
+		switch (SourceComponents)
+		{
+		case 1:
+			// Emit two individual components
+			Printer << TEXTVIEW("(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].") << Components[GlobalComponentOffset % 4];
+			Printer << TEXTVIEW(", Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].") << Components[GlobalComponentOffset % 4 + 1] << TEXTVIEW("))");
+			break;
+		case 2:
+			// Emit XY and ZW, or just X and Z
+			Printer << TEXTVIEW("(Material.PreshaderBuffer[") << BufferSlotIndex << (UsedComponents == 2 ? TEXTVIEW("].xy") : TEXTVIEW("].x"));
+			Printer << TEXTVIEW(", Material.PreshaderBuffer[") << BufferSlotIndex << (UsedComponents == 2 ? TEXTVIEW("].zw))") : TEXTVIEW("].z))"));
+			break;
+		case 3:
+			if (UsedComponents == 3)
+			{
+				// Emit XYZ and float3(W, XY)
+				Printer << TEXTVIEW("(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].xyz");
+				Printer << TEXTVIEW(", float3(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].w");
+				Printer << TEXTVIEW(", Material.PreshaderBuffer[") << BufferSlotIndex + 1 << TEXTVIEW("].xy)))");
+			}
+			else if (UsedComponents == 2)
+			{
+				// Emit XY and float2(W, X)
+				Printer << TEXTVIEW("(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].xy");
+				Printer << TEXTVIEW(", float2(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].w");
+				Printer << TEXTVIEW(", Material.PreshaderBuffer[") << BufferSlotIndex + 1 << TEXTVIEW("].x)))");
+			}
+			else
+			{
+				// Emit X and W
+				Printer << TEXTVIEW("(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].x");
+				Printer << TEXTVIEW(", Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].w))");
+			}
+			break;
+		case 4:
+			// Emit used components
+			Printer << TEXTVIEW("(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].") << ComponentSubsets[UsedComponents - 1];
+			Printer << TEXTVIEW(", Material.PreshaderBuffer[") << BufferSlotIndex + 1 << TEXTVIEW("].") << ComponentSubsets[UsedComponents - 1] << TEXTVIEW("))");
+			break;
+		}
 	}
 
 	void EmitPreshaderBufferReadFloatVector(const MIR::FPrimitive& PrimitiveType, uint32 GlobalComponentOffset)
@@ -620,29 +691,33 @@ struct FEntryPointCodeGen
 		}
 	}
 
-	void EmitPreshaderBufferRead(const MIR::FPrimitive& PrimitiveType, uint32 GlobalComponentOffset)
+	void EmitPreshaderBufferRead(const MIR::FValue* Value)
 	{
+		check(Value->Analysis_PreshaderOffset);
+
+		uint32 GlobalComponentOffset = Value->Analysis_PreshaderOffset - 1;
+		MIR::FPrimitive PrimitiveType = Value->Type.GetPrimitive();
+
 		check(PrimitiveType.IsScalar() || PrimitiveType.IsRowVector()); // no matrices yet
 
 		// LWC parameters are handled differently, they have their own dedicated function.
 		if (PrimitiveType.IsDouble())
 		{
-			EmitPreshaderBufferReadDoubleVector(PrimitiveType, GlobalComponentOffset);
+			// For double uniform parameters, we need to get the analysis component count, because it affects the stride
+			// between the high and low portion in the DF format.  We can be lazier for float vectors below, because
+			// there's no stride to worry about, and it doesn't matter how many components were in the original vector.
+			int32 NumComponents = PrimitiveType.NumComponents();
+			if (const MIR::FPrimitiveUniform* PrimitiveUniform = Value->As<MIR::FPrimitiveUniform>())
+			{
+				NumComponents = PrimitiveUniform->Analysis_NumComponents();
+			}
+
+			EmitPreshaderBufferReadDoubleVector(GlobalComponentOffset, NumComponents, NumComponents);
 		}
 		else
 		{
 			EmitPreshaderBufferReadFloatVector(PrimitiveType, GlobalComponentOffset);
 		}
-	}
-
-	ENoOp LowerPreshaderParameter(const MIR::FPreshaderParameter* PreshaderParameter)
-	{
-		// Get the global float4 component index (e.g. if this is 13, it refer to PreshaderBuffer[3].y)
-		const uint32 GlobalComponentOffset = PreshaderParameter->Analysis_PreshaderOffset;
-
-		EmitPreshaderBufferRead(PreshaderParameter->Type.GetPrimitive(), GlobalComponentOffset);
-
-		return NoOp;
 	}
 
 	bool HasMatchingScalarComponentCastChain(MIR::FValue* FirstComponent, MIR::FValue* CurrentComponent, int32 Index, int32 NumComponents)
@@ -763,12 +838,10 @@ struct FEntryPointCodeGen
 				check(NumComponents >= 2 && NumComponents <= 4);
 				check(ArgAsPrimitiveUniform->Type.IsDouble());
 
-				const FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
+				// Get the global float4 component index (e.g. if this is 13, it refer to PreshaderBuffer[3].y)
+				const uint32 GlobalComponentOffset = ArgAsPrimitiveUniform->Analysis_PreshaderOffset - 1;
 
-				// Get the global float4 component index (e.g. if this is 13, it refers to PreshaderBuffer[3].y)
-				const uint32 GlobalComponentOffset = UniformExpressionSet.GetNumericParameterEvaluationOffset(ArgAsPrimitiveUniform->Analysis_UniformIndex);
-
-				EmitPreshaderBufferReadDoubleVector(ArgAsPrimitiveUniform->Type.GetPrimitive(), GlobalComponentOffset);
+				EmitPreshaderBufferReadDoubleVector(GlobalComponentOffset, ArgAsPrimitiveUniform->Analysis_NumComponents(), NumComponents);
 			}
 			else
 			{

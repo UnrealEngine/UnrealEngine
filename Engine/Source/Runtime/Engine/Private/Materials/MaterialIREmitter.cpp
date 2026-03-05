@@ -31,6 +31,13 @@ static TAutoConsoleVariable<bool> CVarMaterialIRDebugBreakOnPoison(
 	TEXT("Whether the material translator break in the debugger when hitting a poison value in the IR.\n"),
 	ECVF_Default);
 
+static bool GAllowPreshaderOperators = true;
+static FAutoConsoleVariableRef CVarAllowPreshaderOperators(
+	TEXT("r.Material.Translator.AllowPreshaderOperators"),
+	GAllowPreshaderOperators,
+	TEXT("Chicken switch to disable preshader operator support, in case of stability issues."),
+	ECVF_Default);
+
 namespace MIR
 {
 
@@ -170,6 +177,10 @@ static FComposite* MakeCompositePrototype(FEmitter& Emitter, FType Type, int Num
 	FMemory::Memzero(Value, SizeInBytes);
 	Value->Kind = VK_Composite;
 	Value->Type = Type;
+	if (Type.IsPrimitive() && !Type.IsDouble())
+	{
+		Value->SetSubgraphProperties(EGraphProperties::Uniform);
+	}
 
 	return Value;
 }
@@ -1021,6 +1032,7 @@ FValueRef FEmitter::ConstantFloat(TFloat InX)
 {
 	FConstant Scalar = MakePrototype<FConstant>(FType::MakeScalar(EScalarKind::Float));
 	Scalar.Float = InX;
+	Scalar.SetSubgraphProperties(EGraphProperties::Uniform);
 	return EmitPrototype(*this, Scalar);
 }
 
@@ -1138,6 +1150,7 @@ FValueRef FEmitter::NamedPrimitiveUniform(FName Name, FValueRef DefaultConstant)
 	Proto.Name = FScriptName{ Name };
 	Proto.DefaultConstant = DefaultConstant; 
 	Proto.Analysis_UniformIndex = -1;
+	Proto.SetSubgraphProperties(EGraphProperties::HasParameter | EGraphProperties::Uniform);
 
 	return EmitPrototype(*this, Proto);
 }
@@ -1159,6 +1172,10 @@ FValueRef FEmitter::TextureUniform(FName Name, UTexture* Texture, EMaterialSampl
 	Proto.Texture = Texture;
 	Proto.SamplerType = SamplerType;
 	Proto.Analysis_UniformIndex = INDEX_NONE;
+	
+	// This needs to flagged as Uniform, because it may be referenced as a child of FPreshaderParameter, which we want to be Uniform.
+	// Uniform status on a graph node requires all children of the node to also be Uniformn.
+	Proto.SetSubgraphProperties(EGraphProperties::Uniform);
 	
 	return EmitPrototype(*this, Proto);
 }
@@ -1208,6 +1225,10 @@ FValueRef FEmitter::VirtualTextureUniform(FName Name, URuntimeVirtualTexture* Vi
 	Proto.VTPageTableIndex = VTPageTableIndex;
 	Proto.Analysis_UniformIndex = INDEX_NONE;
 
+	// This needs to flagged as Uniform, because it may be referenced as a child of FPreshaderParameter, which we want to be Uniform.
+	// Uniform status on a graph node requires all children of the node to also be Uniformn.
+	Proto.SetSubgraphProperties(EGraphProperties::Uniform);
+
 	return EmitPrototype(*this, Proto);
 }
 
@@ -1233,6 +1254,7 @@ FValueRef FEmitter::PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FVa
 	Prototype.Opcode = Opcode;
 	Prototype.TextureIndex = MaterialInterface->GetDefaultTextureIdx(SourceParameterTexture);
 	Prototype.Payload = MoveTemp(Payload);
+	Prototype.SetSubgraphProperties(EGraphProperties::HasParameter | EGraphProperties::Uniform);
 
 	return EmitPrototype(*this, Prototype);
 }
@@ -1693,7 +1715,7 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 				}
 			case UO_Frac:
 			{
-				return FGenericPlatformMath::Fractional(A);
+				return FGenericPlatformMath::Frac(A);
 			}
 			case UO_Logarithm:
 			case UO_Logarithm2:
@@ -2140,27 +2162,48 @@ enum EOperatorResult
 	OR_MatrixMultiplyResult,				// The result type of the matrix multiplication of first two arguments
 };
 
+enum EOperatorUniform
+{
+	OU_False = 0,							// Operator does not support uniform evaluation
+	OU_True = 1,							// Operator does support uniform evaluation
+};
+
 // The signature of an operator consisting of its parameter and return type information.
 struct FOperatorSignature
 {
 	EOperatorParameterFlags ParameterFlags[3] = { OPF_Unknown, OPF_Unknown, OPF_Unknown };
 	EOperatorResult 		Result = OR_Unknown;
+	EOperatorUniform		Uniform = OU_False;
 };
 
 // Returns the signature of an operator.
 static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 {
+	// For reference, these Preshader2 ops are not supported in MIR:
+	//		Fractional, Normalize
+	//		NOTE:  Fractional is slightly different than Frac, in that it returns signed fractions for negative numbers.
+	// 
+	// And these MIR ops are not supported in Preshader2:
+	//		UO_Rsqrt, TO_Clamp == good candidates to add support for, used in existing preshaders.  Clamp would be min plus max ops.
+	//		BO_Distance, BO_Pow, BO_Step
+	//		Bitwise ops, hyperbolics, logical ops, number categorizers, comparisons, ternary ops
+	//
+	// Cast is supported by Preshader2, but not implemented yet.
+	//
+
 	static const FOperatorSignature* Signatures = [] ()
 	{
 		const FOperatorSignature UnaryFloat = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat }, OR_FirstArgumentType };
-		const FOperatorSignature UnaryFloatOrDouble = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentTypeAllowDouble };
-		const FOperatorSignature UnaryFloatLWCDemote = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentType };
+		const FOperatorSignature UnaryFloatUniform = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
+		const FOperatorSignature UnaryFloatOrDouble = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentTypeAllowDouble, OU_True };
+		const FOperatorSignature UnaryFloatLWCDemote = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentType, OU_True };
 		const FOperatorSignature UnaryFloatToBoolean = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat }, OR_BooleanWithFirstArgumentDimensions };
 		const FOperatorSignature BinaryArithmetic = { { OPF_CastToCommonArithmeticType, OPF_CastToCommonArithmeticType }, OR_FirstArgumentType };
-		const FOperatorSignature BinaryArithmeticAllowDouble = { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble }, OR_FirstArgumentTypeAllowDouble };
+		const FOperatorSignature BinaryArithmeticAllowDouble = { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble }, OR_FirstArgumentTypeAllowDouble, OU_True };
 		const FOperatorSignature BinaryArithmeticLWCDemote = { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble }, OR_FirstArgumentType };
 		const FOperatorSignature BinaryInteger = { { OPF_CheckIsInteger | OPF_CastToCommonArithmeticType, OPF_CheckIsInteger | OPF_CastToCommonArithmeticType }, OR_FirstArgumentType };
 		const FOperatorSignature BinaryFloat = { { OPF_CastToCommonFloatType, OPF_CastToCommonFloatType }, OR_FirstArgumentType };
+		const FOperatorSignature BinaryFloatUniform = { { OPF_CastToCommonFloatType, OPF_CastToCommonFloatType }, OR_FirstArgumentType, OU_True };
 		const FOperatorSignature BinaryArithmeticComparisonAllowDouble = { { OPF_CastToCommonArithmeticType | OPF_AllowDouble, OPF_CastToCommonArithmeticType | OPF_AllowDouble }, OR_BooleanWithFirstArgumentDimensions };
 		const FOperatorSignature BinaryLogical = { { OPF_CheckIsBoolean | OPF_CastToCommonType, OPF_CheckIsBoolean | OPF_CastToCommonType }, OR_FirstArgumentType };
 		const FOperatorSignature TernaryArithmeticDouble = { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble }, OR_FirstArgumentTypeAllowDouble };
@@ -2170,40 +2213,40 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 
 		/* unary operators */
 		S[UO_BitwiseNot] 				= { { OPF_CheckIsInteger }, OR_FirstArgumentType };
-		S[UO_Negate] 					= { { OPF_CheckIsArithmetic | OPF_AllowDouble }, OR_FirstArgumentTypeAllowDouble };
+		S[UO_Negate] 					= { { OPF_CheckIsArithmetic | OPF_AllowDouble }, OR_FirstArgumentTypeAllowDouble, OU_True };
 		S[UO_Not] 						= { { OPF_CheckIsBoolean }, OR_FirstArgumentType };
 
 		S[UO_Abs] 						= UnaryFloatOrDouble;
 		S[UO_ACos] 						= UnaryFloatLWCDemote;
-		S[UO_ACosFast]					= UnaryFloat;
+		S[UO_ACosFast]					= UnaryFloatUniform;
 		S[UO_ACosh] 					= { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat | OPF_CheckIsOneOrGreaterFloatConst }, OR_FirstArgumentType };
 		S[UO_ASin] 						= UnaryFloatLWCDemote;
-		S[UO_ASinFast]					= UnaryFloat;
+		S[UO_ASinFast]					= UnaryFloatUniform;
 		S[UO_ASinh] 					= UnaryFloat;
 		S[UO_ATan] 						= UnaryFloatLWCDemote;
-		S[UO_ATanFast]					= UnaryFloat;
+		S[UO_ATanFast]					= UnaryFloatUniform;
 		S[UO_ATanh] 					= { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat | OPF_CheckIsBetweenMinusOneAndPlusOneFloatConst }, OR_FirstArgumentType };
 		S[UO_Ceil] 						= UnaryFloatOrDouble;
 		S[UO_Cos] 						= UnaryFloatLWCDemote;
-		S[UO_Exponential]				= UnaryFloat;
-		S[UO_Exponential2]				= UnaryFloat;
+		S[UO_Exponential]				= UnaryFloatUniform;
+		S[UO_Exponential2]				= UnaryFloatUniform;
 		S[UO_Floor] 					= UnaryFloatOrDouble;
 		S[UO_Frac]						= UnaryFloatLWCDemote;
 		S[UO_IsFinite]					= UnaryFloatToBoolean;
 		S[UO_IsInf]						= UnaryFloatToBoolean;
 		S[UO_IsNan]						= UnaryFloatToBoolean;
-		S[UO_Length]					= { { OPF_CheckIsArithmetic | OPF_CheckIsNotMatrix | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentTypeToScalarLWC };
-		S[UO_Logarithm] 				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType };
-		S[UO_Logarithm10]				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType };
-		S[UO_Logarithm2] 				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType };
+		S[UO_Length]					= { { OPF_CheckIsArithmetic | OPF_CheckIsNotMatrix | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentTypeToScalarLWC, OU_True };
+		S[UO_Logarithm] 				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
+		S[UO_Logarithm10]				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
+		S[UO_Logarithm2] 				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
 		S[UO_LWCTile]					= { };		// UNUSED
-		S[UO_Reciprocal]				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType };
+		S[UO_Reciprocal]				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
 		S[UO_Round] 					= UnaryFloatOrDouble;
 		S[UO_Rsqrt]						= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType };
 		S[UO_Saturate]					= UnaryFloatLWCDemote;
 		S[UO_Sign]						= UnaryFloatLWCDemote;
 		S[UO_Sin] 						= UnaryFloatLWCDemote;
-		S[UO_Sqrt]						= { { OPF_CheckIsArithmetic | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentType };
+		S[UO_Sqrt]						= { { OPF_CheckIsArithmetic | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentType, OU_True };
 		S[UO_Tan] 						= UnaryFloatLWCDemote;
 		S[UO_Tanh] 						= UnaryFloat;
 		S[UO_Truncate]					= UnaryFloatOrDouble;
@@ -2231,12 +2274,12 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[BO_BitShiftRight]				= BinaryInteger;
 
 
-		S[BO_ATan2]						= BinaryFloat;
-		S[BO_ATan2Fast]					= BinaryFloat;
-		S[BO_Cross] 					= { { OPF_CheckIsArithmetic | OPF_CheckIsVector3, OPF_CastToFirstArgumentType }, OR_FirstArgumentType };
+		S[BO_ATan2]						= BinaryFloatUniform;
+		S[BO_ATan2Fast]					= BinaryFloatUniform;
+		S[BO_Cross] 					= { { OPF_CheckIsArithmetic | OPF_CheckIsVector3, OPF_CastToFirstArgumentType }, OR_FirstArgumentType, OU_True };
 		S[BO_Distance]					= { { OPF_CastToCommonFloatType | OPF_AllowDouble, OPF_CastToCommonFloatType | OPF_AllowDouble }, OR_FirstArgumentTypeToScalarLWC };
-		S[BO_Dot] 						= { { OPF_CheckIsArithmetic | OPF_CheckIsNotMatrix | OPF_AllowDouble, OPF_CastToFirstArgumentType | OPF_AllowDouble }, OR_FirstArgumentTypeToScalarLWC };
-		S[BO_Fmod] 						= { { OPF_CastToCommonFloatType | OPF_AllowDouble, OPF_CastToCommonFloatType }, OR_FirstArgumentType };		// First input can be LWC, but second and output are always demoted
+		S[BO_Dot] 						= { { OPF_CheckIsArithmetic | OPF_CheckIsNotMatrix | OPF_AllowDouble, OPF_CastToFirstArgumentType | OPF_AllowDouble }, OR_FirstArgumentTypeToScalarLWC, OU_True };
+		S[BO_Fmod] 						= { { OPF_CastToCommonFloatType | OPF_AllowDouble, OPF_CastToCommonFloatType }, OR_FirstArgumentType, OU_True };		// First input can be LWC, but second and output are always demoted
 
 		S[BO_Max] 						= BinaryArithmeticAllowDouble;
 		S[BO_Min] 						= BinaryArithmeticAllowDouble;
@@ -2562,6 +2605,19 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 	UE_MIR_UNREACHABLE();
 }
 
+// Conditionally mark the given operator as uniform if it's supported in preshaders.
+static void MarkUniformIfSupportedPreshaderOperator(FOperator& Proto)
+{
+	// Only allow operators on float types now -- need to implement casting logic for other types to work, but it's low priority,
+	// given that 99.9% of preshaders use purely float math.  There is currently no user facing integer parameter type, and math
+	// on doubles is rarely uniform, because interesting double typed values (such as camera, world, or object position) are all
+	// non-uniform.
+	if (GAllowPreshaderOperators && GetOperatorSignature(Proto.Op)->Uniform && Proto.AArg->Type.IsFloat() && (!Proto.BArg || Proto.BArg->Type.IsFloat()))
+	{
+		Proto.SetSubgraphProperties(EGraphProperties::Uniform);
+	}
+}
+
 // Returns whether the operator supports componentwise application. In other words, if the following is true:
 // 	op(v, w) == [op(v_0, w_0), ..., op(v_n, w_n)]
 static bool IsComponentwiseOperator(EOperator Op)
@@ -2659,6 +2715,9 @@ static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FVa
 				Proto.AArg = Emitter.Subscript(A, i);
 				Proto.BArg = B ? Emitter.Subscript(B, i).Value : nullptr;
 				Proto.CArg = C ? Emitter.Subscript(C, i).Value : nullptr;
+
+				MarkUniformIfSupportedPreshaderOperator(Proto);
+
 				ResultComponents[i] = EmitPrototype(Emitter, Proto);
 			}
 		}
@@ -2844,6 +2903,8 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 		Proto.BArg = B;
 		Proto.CArg = C;
 
+		MarkUniformIfSupportedPreshaderOperator(Proto);
+
 		Result = EmitPrototype(*this, Proto);
 	}
 
@@ -2978,6 +3039,17 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 	FSubscript Prototype = MakePrototype<FSubscript>(SubscriptType);
 	Prototype.Arg = Value;
 	Prototype.Index = Index;
+
+	// Don't allow preshader code to be generated for subscripts of double types.  These must be accessed from the original
+	// full source vector, and subscripted on the GPU, since the data format is Structure of Arrays.  High and low components
+	// of values are not interleaved, and thus there's no way to encode an offset to a specific component without the full
+	// context of the size of vector it came from, which adds major complexity.  We currently don't support Preshader math
+	// on doubles anyway, so this works fine, but if we do want to support it, we will need to change the new translator to
+	// use AoS, so subsets or components of a vector can be trivially addressed.
+	if (!Value->Type.IsDouble())
+	{
+		Prototype.SetSubgraphProperties(EGraphProperties::Uniform);
+	}
 
 	return Value.To(EmitPrototype(*this, Prototype));
 }
@@ -3186,6 +3258,7 @@ static FValueRef CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType Targe
 			// Otherwise emit a cast instruction of the subscript value to the target type.
 			FScalar Prototype = MakePrototype<FScalar>(TargetType);
 			Prototype.Arg = Value;
+			// Prototype.SetSubgraphProperties(EGraphProperties::Uniform);		// TODO:  Add preshader cast support
 			return EmitPrototype(Emitter, Prototype);
 		}
 	}

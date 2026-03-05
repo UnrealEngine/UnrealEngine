@@ -8,6 +8,7 @@
 
 #include "Materials/MaterialParameters.h"
 #include "Shader/Preshader.h"
+#include "UObject/NameTypes.h"
 
 namespace UE::Shader
 {
@@ -76,6 +77,14 @@ enum class EPreshader2Type : uint8
 namespace UE::Preshader2
 {
 
+struct FPrintParameterInfo
+{
+	FScriptName Name;
+	uint16 Offset;
+	uint16 ComponentCount;
+	bool bDouble;
+};
+
 // Preshader2 uses buffer offsets specified in 4-byte words.  Operations on Double types must use even aligned word offsets, so the 8-byte type ends up aligned.
 
 // "DestType" only applies to the Cast op.  Reuse option uses the result offset of the previous instruction for both ResultOffset and AOffset, but some opcodes
@@ -86,20 +95,36 @@ void EmitUnaryOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op
 void EmitBinaryOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, uint16 AOffset, uint16 BOffset, bool bAScalar, bool bBScalar, bool bReuse = false);
 
 // Similar to above, but second argument is a constant inlined into the bytecode.  Note that "custom" binary opcodes (ones in the numeric range BinaryCustom to BinaryLast)
-// don't work with this function.  Currently this includes Cross and Dot opcodes.
-void EmitBinaryConstOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, uint16 AOffset, void* BData, bool bAScalar, bool bBScalar, bool bReuse = false);
+// don't work with this function.  Currently this includes Cross and Dot opcodes.  Returns size of the constant data that was emitted.
+int32 EmitBinaryConstOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, uint16 AOffset, const void* BData, bool bAScalar, bool bBScalar, bool bReuse = false);
 
 // Loads an inlined constant to the given ResultOffset.
-void EmitConstantOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, void* Data);
+void EmitConstantOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, const void* Data);
 
-// SourceOffsets contains the offsets of individual components to be moved.  If any are adjacent, the moves can be combined.
+// SourceOffsets contains the offsets of individual components to be moved.  If any are adjacent, the moves can be combined.  EmitMoveOpForFixup
+// below must be used instead if PreshaderData.bPreFixup is true.
 void EmitMoveOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Type Type, uint16 ResultOffset, TConstArrayView<uint16> SourceOffsets);
 
+// When using FixupAndCompress (where unique "registers" are defined for intermediates, and later remapped to offsets), a different version of the move op must be
+// emitted, as register indices by themselves don't allow for selection of which components in those registers are being moved.  A separate array of component
+// indices is provided, and it is stored in a less compressed format than the normal move op.  Requires PreshaderData.bPreFixup to be true.
+void EmitMoveOpForFixup(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Type Type, uint16 ResultRegister, uint8 ResultComponent, TConstArrayView<uint16> Registers, TConstArrayView<uint8> Components);
+
 // Emit texture related opcode (TexelSize, TextureSize, etc).
-void EmitTextureOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, uint16 ResultOffset, const FHashedMaterialParameterInfo& HashedSourceParameterInfo, int32 TextureIndex, int32 UniformIndex = INDEX_NONE);
+void EmitTextureOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, const FHashedMaterialParameterInfo& HashedSourceParameterInfo, int32 TextureIndex, int32 UniformIndex = INDEX_NONE);
+
+// Fix up offsets and compress opcodes.  Useful for initially emitting opcodes with unique "registers" per intermediate, then once register lifetimes and usages
+// are known (after analyzing the whole tree), go back and remap registers and compress opcodes where in-place or reused destination execution is possible.  When
+// using this function, in-place and reuse variations of opcodes are not supported!  These won't be possible if each intermediate is unique.  PreshaderOut should
+// be a different empty buffer than PreshaderIn.
+void FixupAndCompress(UE::Shader::FPreshaderData& PreshaderOut, const UE::Shader::FPreshaderData& PreshaderIn, TConstArrayView<uint16> Remap);
 
 // Evaluate opcodes.  FMaterialRenderContext is required if any texture ops are used (TexelSize, TextureSize, etc).
 void Evaluate(UE::Shader::FPreshaderDataContext& DataContext, const FMaterialRenderContext* MaterialContext = nullptr);
+
+// Each Preshader instruction is printed on its own line to the output array.  ParameterMap is an optional list of parameter offsets and sizes to improve readability.
+// 
+void Print(const UE::Shader::FPreshaderData& Preshader, TConstArrayView<FPrintParameterInfo> ParameterInfos, TArray<FString>& OutInstructions);
 
 // Unit test of system.
 void UnitTest();

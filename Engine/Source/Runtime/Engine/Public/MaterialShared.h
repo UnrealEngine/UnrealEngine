@@ -83,6 +83,7 @@ struct FMaterialShaders;
 struct FMaterialCachedExpressionData;
 class FShaderCompileJobStatus;
 class FShaderMapLayout;
+namespace MIR { struct FDebugDumpIRState; }
 #if WITH_EDITOR
 class FMaterialKeyGeneratorContext;
 #endif
@@ -469,16 +470,20 @@ public:
 };
 
 /**
-* Represents the evaluation of a material parameter directly to a byte offset in the preshader uniform buffer.
+* Represents the evaluation of a material parameter directly to a word offset in the preshader uniform buffer.
 * A UniformParameterEvaluation avoids the overhead of executing an entire preshader when all it does is 
-* evaluate a parameter with a single instruction.
+* evaluate a parameter with a single instruction, and is also used to efficiently preload parameters.
+* 
+* Note that during material translation, BufferOffset may contain a unique "register" index, which is later
+* fixed up to the buffer offset by a call to FixupNumericParameterEvaluations.
 */
 class FMaterialUniformParameterEvaluation
 {
 	DECLARE_TYPE_LAYOUT(FMaterialUniformParameterEvaluation, NonVirtual);
 public:
 	LAYOUT_FIELD(uint16, ParameterIndex);	/** Index of the parameter for UniformExpressionSet::GetNumericParameter() */
-	LAYOUT_FIELD(uint16, BufferOffset); 	/** Offset in the preshader uniform buffer (in bytes) where result will be written */
+	LAYOUT_FIELD(uint16, BufferOffset); 	/** Offset in words where result will be written. */
+	LAYOUT_FIELD(uint16, ComponentCount); 	/** Number of components to write */
 };
 
 class FMaterialUniformPreshaderHeader
@@ -755,15 +760,22 @@ public:
 	
 	/// Adds a new direct parameter evaluation for parameter with specified index (returned by FindOrAddNumericParameter)
 	/// BufferOffset is the location in the uniform buffer in which to evaluate the parameter (in multiple of float components).
-	void AddNumericParameterEvaluation(uint32 ParameterIndex, uint32 BufferOffset);
+	void AddNumericParameterEvaluation(uint32 ParameterIndex, uint32 BufferOffset, uint32 ComponentCount);
 	
-	/// Returns the offset of specified parameter given with AddNumericParameterEvaluation.
-	uint32 GetNumericParameterEvaluationOffset(uint32 ParameterIndex) const;
-	
+	// Fixes up numeric parameter evaluation indices to offsets in the output buffer, using the given remapping table.
+	// Also, optionally fixes up component counts.
+	void FixupNumericParameterEvaluations(TConstArrayView<uint16> Remap, TConstArrayView<uint8> UniformComponentCount);
+
 	/// Allocates the specified number of float4s in the uniform buffer and returns the index
 	/// of the first newly allocated float4 in the buffer.
 	/// Note: multiply returned value by sizeof(float4) to know the byte offset in the buffer.
 	uint32 AllocateFromUniformBuffer(uint32 NumOfFloat4s);
+
+	// Returns size of uniform preshader buffer in float4s.
+	uint32 GetUniformBufferSize() const { return UniformPreshaderBufferSize; }
+
+	// Returns size of temporary preshader buffer in float4s.  Temporary space should be added to the CPU side uniform buffer.
+	uint32 GetTemporaryBufferSize() const { return UniformPreshaderData.Preshader2TemporarySize; }
 	
 	TConstArrayView<FMaterialCacheTagStack> GetMaterialCacheTagStacks() const { return MaterialCacheTagStacks; }
 	
@@ -822,7 +834,7 @@ protected:
 	friend class FMaterialVirtualTextureStack;
 	friend class FDebugUniformExpressionSet;
 	friend struct FMaterialIRValueAnalyzer;
-
+	friend struct MIR::FDebugDumpIRState;
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformParameterEvaluation>, UniformParameterEvaluations);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformPreshaderHeader>, UniformPreshaders);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialNumericParameterInfo>, UniformNumericParameters);

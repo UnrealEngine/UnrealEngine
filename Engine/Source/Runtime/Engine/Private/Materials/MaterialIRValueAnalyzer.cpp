@@ -163,64 +163,6 @@ static void Branch_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FBranch* Bra
 	MIR::ZeroArray(Branch->FalseBlock);
 }
 
-// Returns the next available offset into the preshader buffer for a float vector with the specified number of components (1-4).
-static uint32 NextGlobalComponentOffset(FMaterialIRValueAnalyzer& Analyzer, const MIR::FPrimitive& PrimitiveType)
-{
-	const uint32 NumComponents = PrimitiveType.NumComponents();
-	const bool bAreComponentsDouble = PrimitiveType.IsDouble();
-
-	// Following code calculates GlobalComponentOffset.
-	// GlobalComponentOffset is the i-th component in the array of float4s that make the uniform buffer.
-	// For example a GlobalComponentOffset of 13 references PreshaderBuffer[3].y.
-	// First, try to find an available sequence of free components in any previous allocation, in
-	// order to reduce the number of allocations and thus preshader buffer memory footprint.
-	// If the parameter type is too large and we can't find space for it in previous allocations,
-	// allocate a new uniform buffer slot (a float4, 16 bytes) and put any unused component
-	// in the appropriate freelist.
-
-	uint32 GlobalComponentOffset = UINT32_MAX;
-	check(NumComponents <= 4); // Only vectors supported for now
-
-	uint32 UsedNumComponents;
-
-	for (UsedNumComponents = NumComponents; UsedNumComponents < 4; ++UsedNumComponents)
-	{
-		auto& FreeOffsetsForCurrentNumComponents = Analyzer.FreeOffsetsPerNumComponents[UsedNumComponents - 1];
-
-		// If there are no available slots at this nubmer of components, try with a larger one
-		if (FreeOffsetsForCurrentNumComponents.IsEmpty())
-		{
-			continue;
-		}
-
-		// There is space for this number `NumComponents` in a a chunk with `i` free components
-		GlobalComponentOffset = FreeOffsetsForCurrentNumComponents.Last();
-		FreeOffsetsForCurrentNumComponents.Pop();
-
-		break;
-	}
-
-	// If UsedNumComponents is 4, it means we looked for all possible components sizes (1, 2 and 3) and
-	// could not find a chunk that would fit this parameter. Allocate a new chunk.
-	if (UsedNumComponents >= 4)
-	{
-		FUniformExpressionSet& UniformExpressionSet = Analyzer.CompilationOutput->UniformExpressionSet;
-		check(UsedNumComponents == 4);
-		const uint32 NumOfFloat4s = bAreComponentsDouble ? 2 : 1;
-		GlobalComponentOffset = UniformExpressionSet.AllocateFromUniformBuffer(NumOfFloat4s) * 4;
-	}
-
-	// Finally, check whether in the used slot there's any slack left, and if so, record it in the appropriate free-list.
-	int32 NumComponentsLeft = UsedNumComponents - NumComponents;
-	if (NumComponentsLeft > 0)
-	{
-		int32 LeftOverOffset = GlobalComponentOffset + NumComponents;
-		Analyzer.FreeOffsetsPerNumComponents[NumComponentsLeft - 1].Push(LeftOverOffset);
-	}
-
-	return GlobalComponentOffset;
-}
-
 static const MIR::FConstant* GetConstantComponent(const MIR::FValue* Constant, int32 Index)
 {
 	if (const MIR::FConstant* Scalar = MIR::As<MIR::FConstant>(Constant))
@@ -303,31 +245,11 @@ static void PrimitiveUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FP
 	PrimitiveUniform->Analysis_UniformIndex = UniformExpressionSet.FindOrAddNumericParameter(MaterialParameterType, { FName(PrimitiveUniform->Name) }, DefaultValueOffset);
 
 	// Allocate the space for the parameter on the uniform buffer.
-	const uint32 GlobalComponentOffset = NextGlobalComponentOffset(Analyzer, PrimitiveType);
+	int32 PreshaderIndex = Analyzer.Preshader.AddValueInfo(PrimitiveUniform);
 	 
-	// Add the parameter evaluation to the uniform data
-	UniformExpressionSet.AddNumericParameterEvaluation(PrimitiveUniform->Analysis_UniformIndex, GlobalComponentOffset);
-	 
-	// If an insights instance is provided, add information about this parameter to it.
-	if (Analyzer.Insights)
-	{
-		// Push information about this parameter allocation to the insights.
-		FMaterialInsights::FUniformParameterAllocationInsight ParamInsight;
-		ParamInsight.BufferSlotIndex = GlobalComponentOffset / 4;
-		ParamInsight.BufferSlotOffset = GlobalComponentOffset % 4;
-		ParamInsight.ComponentsCount = PrimitiveType.NumComponents();
-		ParamInsight.ParameterName = FName(PrimitiveUniform->Name);
-	 
-		switch (PrimitiveType.ScalarKind)
-		{
-			case MIR::EScalarKind::Integer:    ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_Int; break;
-			case MIR::EScalarKind::Float:  ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_Float; break;
-			case MIR::EScalarKind::Double: ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_LWC; break;
-			default: UE_MIR_UNREACHABLE();
-		}
-	 
-		Analyzer.Insights->UniformParameterAllocationInsights.Push(ParamInsight);
-	}
+	// Add the parameter evaluation to the uniform data.  Note that we don't know the used component count until the entire
+	// tree has been processed, so the final component count is filled in during fixup.
+	UniformExpressionSet.AddNumericParameterEvaluation(PrimitiveUniform->Analysis_UniformIndex, PreshaderIndex, MaterialParameterType == EMaterialParameterType::Scalar ? 1 : 4);
 }
 
 static int32 RegisterTextureUniform(FMaterialIRValueAnalyzer& Analyzer, FName Name, UObject* TextureObject, EMaterialValueType TextureValueType, int32 VTLayerIndex)
@@ -385,15 +307,23 @@ static void PreshaderParameter_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::
 	// Only int, float and LWC parameters supported for now
 	check(PrimitiveType.IsInteger() || PrimitiveType.IsAnyFloat());
 
-	const uint32 GlobalComponentOffset = NextGlobalComponentOffset(Analyzer, PrimitiveType);
+	// Get Preshader2 type, and if it's an RVT double parameter, convert its type as LWC.  These are never read by
+	// other non-uniforms, and so are directly stored as LWC by the op.
+	EPreshader2Type Preshader2Type = FMaterialIRPreshader::ToPreshader2Type(PrimitiveType.ScalarKind);
 
-	UE::Shader::FPreshaderData& PreshaderData = Analyzer.GetPreshaderData();
+	if (Parameter->Opcode == EPreshader2Opcode::RuntimeVirtualTextureUniform && Preshader2Type == EPreshader2Type::Double)
+	{
+		Preshader2Type = EPreshader2Type::LWC;
+	}
+
+	int32 PreshaderIndex = Analyzer.Preshader.AddValueInfo(Parameter);
+
 	const FHashedMaterialParameterInfo HashedSourceParameterInfo{ SourceParameterName, EMaterialParameterAssociation::GlobalParameter, INDEX_NONE };
 
 	// UniformIndex argument only applies for RuntimeVirtualTextureUniform, but it's harmless to pass it in regardless.
-	UE::Preshader2::EmitTextureOp(PreshaderData, Parameter->Opcode, (uint16)GlobalComponentOffset, HashedSourceParameterInfo, Parameter->TextureIndex, Parameter->Payload.UniformIndex);
-
-	Parameter->Analysis_PreshaderOffset = GlobalComponentOffset;
+	UE::Preshader2::EmitTextureOp(Analyzer.Preshader.Data, Parameter->Opcode,
+		Preshader2Type, (uint8)PrimitiveType.NumComponents(), (uint16)PreshaderIndex,
+		HashedSourceParameterInfo, Parameter->TextureIndex, Parameter->Payload.UniformIndex);
 }
 
 static void SetMaterialOutput_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FSetMaterialOutput* SetMaterialOutput)
@@ -471,15 +401,14 @@ void FMaterialIRValueAnalyzer::Setup(UMaterialInterface* InMaterialInterface, FM
 	Insights = InInsights;
 	CompilationOutput = InCompilationOutput;
 	UniformPrimitiveDefaultValueOffsets = {};
-	FreeOffsetsPerNumComponents[0] = {};
-	FreeOffsetsPerNumComponents[1] = {};
-	FreeOffsetsPerNumComponents[2] = {};
 	EnvironmentDefines = {};
 	VTStacks = {};
 }
 
 void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 {
+	AnalyzeUses(Value);
+
 	#define EXPAND_CASE(ValueType) \
 		case MIR::VK_##ValueType: \
 		{ \
@@ -505,6 +434,14 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 	}
 
 	#undef EXPAND_CASE
+
+	// After analyzing the value, check if this is a preshader value (Uniform with a Parameter in its subtree),
+	// and if so, emit preshader code for it.  Note that the emitter only sets Uniform for operators that are
+	// supported, so we don't have to worry about hitting this code for unsupported operators.
+	if (Value->HasSubgraphProperties(MIR::EGraphProperties::Uniform | MIR::EGraphProperties::HasParameter))
+	{
+		Preshader.EmitValue(Value);
+	}
 }
 
 void FMaterialIRValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage Stage)
@@ -527,5 +464,194 @@ void FMaterialIRValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage St
 
 	#undef EXPAND_CASE
 }
-	
+
+static void RecurseMarkPreshaderTemp(MIR::FValue* Value)
+{
+	for (MIR::FValue* Use : Value->GetUses())
+	{
+		// Check if this value has already been marked as preshader (either Out or Temp).
+		// If so, we can also assume its children have already been marked.
+		if (Use &&
+			!Use->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut) &&
+			!Use->HasSubgraphProperties(MIR::EGraphProperties::PreshaderTemp) &&
+			Use->HasSubgraphProperties(MIR::EGraphProperties::HasParameter))
+		{
+			Use->SetSubgraphProperties(MIR::EGraphProperties::PreshaderTemp);
+
+			RecurseMarkPreshaderTemp(Use);
+		}
+	}
+}
+
+void FMaterialIRValueAnalyzer::MarkPreshaderOut(MIR::FValue* Value)
+{
+	// Check if this is the first time we're marking the value as a preshader output.
+	if (Value->HasSubgraphProperties(MIR::EGraphProperties::Uniform | MIR::EGraphProperties::HasParameter) && !Value->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut))
+	{
+		// Both Uniform and HasParameter are set, mark it as PreshaderOut, and its children as PreshaderTemp if not already marked.
+		Value->SetSubgraphProperties(MIR::EGraphProperties::PreshaderOut);
+		Value->GraphProperties &= ~MIR::EGraphProperties::PreshaderTemp;
+
+		// If this is an alias, mark the underlying value as PreshaderOut as well.  This may waste some space in the output buffer
+		// if there is a mix of used and unused components, but this is assumed to be rare, and we want to err on the side of avoiding
+		// the need to generate extra move opcodes, to save CPU perf.
+		if (Value->Analysis_PreshaderOffset)
+		{
+			MIR::FValue* Alias = Preshader.ValueInfos[Value->Analysis_PreshaderOffset].Alias;
+			if (Alias)
+			{
+				Alias->SetSubgraphProperties(MIR::EGraphProperties::PreshaderOut);
+				Alias->GraphProperties &= ~MIR::EGraphProperties::PreshaderTemp;
+			}
+		}
+
+		RecurseMarkPreshaderTemp(Value);
+
+		// Composite is emitted here, as their emission is deferred, assuming composites will often be folded into operators or
+		// dead stripped by the trivial tail swizzle optimization, unless there is a case where the final result actually needs
+		// to be available on the GPU (the case we are encountering here).
+		if (!Value->Analysis_PreshaderOffset)
+		{
+			if (MIR::FComposite* Composite = Value->As<MIR::FComposite>())
+			{
+				Preshader.EmitComposite(Composite);
+			}
+			else
+			{
+				// All other preshader compatible child expressions should already have been processed.
+				UE_MIR_UNREACHABLE();
+			}
+		}
+	}
+}
+
+void FMaterialIRValueAnalyzer::AnalyzeUses(MIR::FValue* Value)
+{
+	for (MIR::FValue* Use : Value->GetUses())
+	{
+		if (!Use)
+		{
+			continue;
+		}
+
+		// Updated used component mask of uniform values.  Can't be done in UniformParameter_Analyze, because it needs
+		// access to the parent Value to fetch its subscript index.
+		if (MIR::FPrimitiveUniform* UniformParameter = Use->As<MIR::FPrimitiveUniform>())
+		{
+			if (UniformParameter->Type.IsScalar())
+			{
+				UniformParameter->Analysis_ComponentMask |= (1 << 0);
+			}
+			else if (UniformParameter->Type.IsVector())
+			{
+				if (Value->IsA(MIR::VK_Subscript))
+				{
+					UniformParameter->Analysis_ComponentMask |= 1 << FMath::Clamp(Value->As<MIR::FSubscript>()->Index, 0, 3);
+				}
+				else
+				{
+					UniformParameter->Analysis_ComponentMask |= 0xf;
+				}
+			}
+		}
+
+		// If this graph node is not Uniform, attempt to mark any of its children as PreshaderOut where necessary.
+		if (!(Value->GraphProperties & MIR::EGraphProperties::Uniform))
+		{
+			// Trivial Tail Swizzle optimization -- if this use is a swizzle (Composite of Subscripts all pointing to the same
+			// vector input value, or all identical values), we want to mark that underlying value as "PreshaderOut" rather than
+			// this one.  This prevents trivial tail swizzles from generating extra CPU preshader opcodes, given that swizzle on
+			// load is free.  For example, this is a common pattern that occurs when 3 components of a vector param are fetched:
+			//
+			//     _0 = Composite( Subscript(Param,0), Subscript(Param,1), Subscript(Param,2) );
+			//
+			// We're trying to avoid this generating an ".xyz" swizzle on the CPU.  For this example, the swizzle has the same
+			// order of components, but this optimization also applies if the components are reordered.  We want to apply this
+			// optimization here, to simplify downstream logic, which may involve multiple passes over the tree.  We can also
+			// accept constants as any of the parameters, as swizzling in a constant is also free.
+			bool bTrivialTailSwizzle = false;
+
+			if (Use->IsA(MIR::VK_Composite) && Use->Type.IsVector() && Use->GetUses().Num() > 0)
+			{
+				TConstArrayView<MIR::FValue*> Components = Use->As<MIR::FComposite>()->GetComponents();
+				MIR::FSubscript* FirstSubscript = nullptr;
+				MIR::FValue* FirstValue = nullptr;
+
+				// Assume it's trivial until we find a case where it's not.
+				bTrivialTailSwizzle = true;
+
+				for (int32 ComponentIndex = 0; ComponentIndex < Components.Num(); ComponentIndex++)
+				{
+					// Constants can just be ignored
+					if (Components[ComponentIndex]->IsA(MIR::VK_Constant))
+					{
+						continue;
+					}
+
+					if (Components[ComponentIndex]->IsA(MIR::VK_Subscript))
+					{
+						// If there's a mix of (non-constant) values and subscripts, it's not compatible with trivial tail swizzle!
+						if (FirstValue)
+						{
+							bTrivialTailSwizzle = false;
+							break;
+						}
+
+						MIR::FSubscript* CurrentSubscript = Components[ComponentIndex]->As<MIR::FSubscript>();
+						if (!FirstSubscript)
+						{
+							FirstSubscript = CurrentSubscript;
+						}
+						else if (FirstSubscript->Arg != CurrentSubscript->Arg)
+						{
+							bTrivialTailSwizzle = false;
+							break;
+						}
+					}
+					else
+					{
+						// If there's a mix of (non-constant) values and subscripts, it's not compatible with trivial tail swizzle!
+						if (FirstSubscript)
+						{
+							bTrivialTailSwizzle = false;
+							break;
+						}
+
+						if (!FirstValue)
+						{
+							FirstValue = Components[ComponentIndex];
+						}
+						else if (FirstValue != Components[ComponentIndex])
+						{
+							bTrivialTailSwizzle = false;
+							break;
+						}
+					}
+				}
+
+				if (bTrivialTailSwizzle)
+				{
+					if (FirstSubscript)
+					{
+						// Subscripts are always aliases of the underlying arg, so we need to mark that as used by non-uniform.
+						MarkPreshaderOut(FirstSubscript->Arg);
+					}
+					else if (FirstValue)
+					{
+						MarkPreshaderOut(FirstValue);
+					}
+
+					Use->SetSubgraphProperties(MIR::EGraphProperties::TrivialTailSwizzle);
+				}
+			}
+
+			// Trivial tail swizzles are handled above.
+			if (!bTrivialTailSwizzle)
+			{
+				MarkPreshaderOut(Use);
+			}
+		}
+	}
+}
+
 #endif // #if WITH_EDITOR
