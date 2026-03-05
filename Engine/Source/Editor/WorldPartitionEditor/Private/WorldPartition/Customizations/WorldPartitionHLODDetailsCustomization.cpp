@@ -208,7 +208,7 @@ bool FWorldPartitionHLODDetailsCustomization::CanExportHLODAssets(const AWorldPa
 	}
 
 	bool bHasPrivateStaticMesh = false;
-	ForEachObjectWithPackage(HLODActor->GetPackage(), [&bHasPrivateStaticMesh](UObject* InObject)
+	ForEachObjectWithPackage(HLODActor->GetHLODResourcesPackage(), [&bHasPrivateStaticMesh](UObject* InObject)
 	{
 		bHasPrivateStaticMesh = InObject->IsA<UStaticMesh>();
 		return !bHasPrivateStaticMesh; // Continue until we find a static mesh

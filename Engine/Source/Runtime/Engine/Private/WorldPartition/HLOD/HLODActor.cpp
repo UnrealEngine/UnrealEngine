@@ -858,10 +858,10 @@ TArray<UObject*> AWorldPartitionHLOD::ExportHLODAssets(const FExportHLODAssetsPa
 	TArray<UObject*> ExportedAssets;
 	OutErrorMessage = TEXT("");
 		
-	auto ShouldExportAsset = [ActorPackage = GetPackage()](const UObject* InAsset)
+	auto ShouldExportAsset = [ResourcesPackage = GetHLODResourcesPackage()](const UObject* InAsset)
 	{
 		// Skip null entries and assets that are not in the HLOD package (no need for export)
-		return InAsset && InAsset->IsInPackage(ActorPackage);
+		return InAsset && InAsset->IsInPackage(ResourcesPackage);
 	};
 
 	// Unbuilt HLODs will have no static mesh components, we can ignore them
