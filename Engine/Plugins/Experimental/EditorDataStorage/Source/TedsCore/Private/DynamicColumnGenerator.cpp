@@ -9,6 +9,7 @@
 #include "Kismet2/ReloadUtilities.h"
 #include "Queries/TypedElementExtendedQueryStore.h"
 #include "UObject/MetaData.h"
+#include "MassEntityManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicColumnGenerator)
 
@@ -189,8 +190,9 @@ namespace UE::Editor::DataStorage
 		return false;
 	}
 
-	FValueTagManager::FValueTagManager(FDynamicColumnGenerator& InColumnGenerator)
-		: ColumnGenerator(InColumnGenerator)
+	FValueTagManager::FValueTagManager(FMassEntityManager& InEntityManager, FDynamicColumnGenerator& InColumnGenerator)
+		: EntityManager(InEntityManager)
+		, ColumnGenerator(InColumnGenerator)
 	{
 	}
 	
@@ -199,30 +201,15 @@ namespace UE::Editor::DataStorage
 		TPair<FValueTag, FName> Pair(InTag, InValue);
 	
 		UE_MT_SCOPED_WRITE_ACCESS(AccessDetector);
-	
-		// Common path
+		
+		const UScriptStruct* ColumnType = GenerateColumnType(InTag);
+		const FTedsValueTagColumn Overlay
 		{
-			if (FConstSharedStruct* TagStruct = ValueTagLookup.Find(Pair))
-			{
-				return *TagStruct;
-			}
-		}
-	
-		// 
-		{
-			const UScriptStruct* ColumnType = GenerateColumnType(InTag);
-	
-			const FTedsValueTagColumn Overlay
-			{
-				.Value = InValue
-			};
-	
-			FConstSharedStruct SharedStruct = FConstSharedStruct::Make(ColumnType, reinterpret_cast<const uint8*>(&Overlay));
-			
-			ValueTagLookup.Emplace(Pair, SharedStruct);
-	
-			return SharedStruct;
-		}
+			.Value = InValue
+		};
+		
+		const FConstSharedStruct& SharedStruct = EntityManager.GetOrCreateConstSharedFragment(*ColumnType, reinterpret_cast<const uint8*>(&Overlay));
+		return SharedStruct;
 	}
 	
 	const UScriptStruct* FValueTagManager::GenerateColumnType(const FValueTag& Tag)
