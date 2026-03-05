@@ -80,6 +80,8 @@ public:
 };
 
 CORE_API FString LexToString(const FPackageId& PackageId);
+CORE_API void LexFromString(FPackageId& Out, FStringView String);
+CORE_API void LexFromString(FPackageId& Out, const TCHAR* String);
 
 template <typename CharType>
 TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Builder, const FPackageId& PackageId)
