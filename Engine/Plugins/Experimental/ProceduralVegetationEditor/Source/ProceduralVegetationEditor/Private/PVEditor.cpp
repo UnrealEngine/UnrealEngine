@@ -499,23 +499,21 @@ void FPVEditor::ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode)
 
 void FPVEditor::OnLockNodeSelection()
 {
-	UPCGEditorGraphNodeBase* const SelectedNode = GetFirstSelectedEdNode();
-	UPVBaseSettings* SelectedNodeSettings = GetNodeSettings(SelectedNode->GetPCGNode());
-
 	if (UPVBaseSettings* NodeBeingInspectedSettings = GetNodeSettings(GetNodeBeingInspected()))
 	{
 		NodeBeingInspectedSettings->bLockInspection = !NodeBeingInspectedSettings->bLockInspection;
 	}
 
-	if (!SelectedNode || !SelectedNodeSettings)
+	if (UPCGEditorGraphNodeBase* const SelectedNode = GetFirstSelectedEdNode())
 	{
-		return;
-	}
-
-	if (NodeBeingInspected != SelectedNode)
-	{
-		SelectedNodeSettings->bLockInspection = true;
-		ChangeNodeInspection(SelectedNode);
+		if (UPVBaseSettings* SelectedNodeSettings = GetNodeSettings(SelectedNode->GetPCGNode()))
+		{
+			if (NodeBeingInspected != SelectedNode)
+			{
+				SelectedNodeSettings->bLockInspection = true;
+				ChangeNodeInspection(SelectedNode);
+			}
+		}
 	}
 
 	UpdateStats();
