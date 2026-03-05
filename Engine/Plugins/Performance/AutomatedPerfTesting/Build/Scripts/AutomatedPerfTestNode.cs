@@ -1028,10 +1028,15 @@ namespace AutomatedPerfTest
 			if (Config.DoBuildZenStreaming)
 			{
 				Config.TestID = "APTZen";
+				UnrealTargetPlatform ClientPlatform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
 
 				if (Config.DoLocalZenTest)
                 {
-                    Config.ZenStoreHost = UnrealHelpers.GetHostIpAddress();
+					// Skip Android, empty ZenStoreHost auto-resolves to localhost, allowing AndroidPortForwarder plugin tunnels via adb reverse.
+					if(ClientPlatform != UnrealTargetPlatform.Android)
+					{
+						Config.ZenStoreHost = UnrealHelpers.GetHostIpAddress();	
+					}					
                 }
 
 				// Add Zen Streaming params to Client command.
