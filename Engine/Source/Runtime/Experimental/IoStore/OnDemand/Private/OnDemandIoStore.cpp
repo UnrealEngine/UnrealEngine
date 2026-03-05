@@ -354,7 +354,11 @@ FIoStatus FOnDemandIoStore::Initialize()
 
 
 	FIoStatus InstallCacheStatus = InitializeInstallCache();
-	if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::PendingFork)
+	if (InstallCacheStatus.IsOk())
+	{
+		Installer = MakeUnique<FOnDemandContentInstaller>(*this);
+	}
+	else if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::PendingFork)
 	{
 		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Deferring initialization of install cache until post server fork"))
 		OnServerPostForkHandle = FCoreDelegates::OnPostFork.AddLambda(
@@ -362,7 +366,11 @@ FIoStatus FOnDemandIoStore::Initialize()
 			{
 				if (ProcessRole == EForkProcessRole::Child)
 				{
-					if (FIoStatus Status = InitializeInstallCache(); !Status.IsOk())
+					if (FIoStatus Status = InitializeInstallCache(); Status.IsOk())
+					{
+						Installer = MakeUnique<FOnDemandContentInstaller>(*this);
+					}
+					else
 					{
 						if (Status.GetErrorCode() == EIoErrorCode::Disabled)
 						{
@@ -423,8 +431,6 @@ FIoStatus FOnDemandIoStore::Initialize()
 		FIoDispatcher::Get().Mount(HttpIoBackend.ToSharedRef(), HttpBackendPriority);
 		FHttpIoDispatcher::OnHostGroupRegistered().AddRaw(this, &FOnDemandIoStore::OnHostGroupRegistered);
 	}
-
-	Installer = MakeUnique<FOnDemandContentInstaller>(*this);
 
 	return InstallCacheStatus;
 }
