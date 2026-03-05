@@ -761,6 +761,11 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 	// if no rows passed output fallback result
 	if (!bAnyRowSucceeded)
 	{
+		TRACE_CHOOSER_EVALUATION(Chooser, Context, ChooserColumn_SpecialIndex_Fallback);
+#if WITH_EDITOR
+		Chooser->SetDebugSelectedRow(ChooserColumn_SpecialIndex_Fallback);
+#endif
+		
 		if (Chooser->FallbackResult.IsValid())
 		{
 			const FObjectChooserBase& SelectedResult = Chooser->FallbackResult.Get<FObjectChooserBase>();
@@ -783,10 +788,7 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 			if (Status == FObjectChooserBase::EIteratorStatus::Stop)
 			{
 				DeinitializeScratchAreas();
-				TRACE_CHOOSER_EVALUATION(Chooser, Context, ChooserColumn_SpecialIndex_Fallback);
-#if WITH_EDITOR
-				Chooser->SetDebugSelectedRow(ChooserColumn_SpecialIndex_Fallback);
-#endif
+
 				return FObjectChooserBase::EIteratorStatus::Stop;
 			}
 		}
