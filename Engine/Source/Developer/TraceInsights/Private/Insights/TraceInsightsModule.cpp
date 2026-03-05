@@ -20,6 +20,7 @@
 
 // TraceServices
 #include "TraceServices/ITraceServicesModule.h"
+#include "TraceServices/Model/AnalysisSession.h"
 
 // TraceInsightsCore
 #include "InsightsCore/ITraceInsightsCoreModule.h"
@@ -34,6 +35,7 @@
 #include "Insights/Log.h"
 #include "Insights/MemoryProfiler/MemoryProfilerManager.h"
 #include "Insights/NetworkingProfiler/NetworkingProfilerManager.h"
+#include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 #include "Insights/TaskGraphProfiler/TaskGraphProfilerManager.h"
 #include "Insights/Tests/InsightsTestRunner.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
@@ -79,6 +81,7 @@ void FTraceInsightsModule::StartupModule()
 	RegisterComponent(UE::Insights::TaskGraphProfiler::FTaskGraphProfilerManager::CreateInstance());
 	RegisterComponent(UE::Insights::ContextSwitches::FContextSwitchesProfilerManager::CreateInstance());
 	RegisterComponent(UE::Insights::CookProfiler::FCookProfilerManager::CreateInstance());
+	RegisterComponent(UE::Insights::ObjectProfiler::FObjectProfilerManager::CreateInstance());
 	RegisterComponent(Insights::FTableImportTool::CreateInstance());
 
 #if !WITH_EDITOR

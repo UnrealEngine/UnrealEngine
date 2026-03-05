@@ -1,0 +1,55 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "UObject/NameTypes.h"
+
+// TraceInsightsCore
+#include "InsightsCore/Table/ViewModels/Table.h"
+
+namespace UE::Insights::ObjectProfiler
+{
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Column identifiers
+struct FObjectTableColumns
+{
+	static const FName ObjectCountColumnId;
+	static const FName ObjectNameColumnId;
+	static const FName ObjectIdColumnId;
+	static const FName ClassNameColumnId;
+	static const FName ClassIdColumnId;
+	static const FName OuterNameColumnId;
+	static const FName OuterIdColumnId;
+	static const FName PackageNameColumnId;
+	static const FName PackageIdColumnId;
+	static const FName ObjectFlagsColumnId;
+	static const FName ObjectPathColumnId;
+	static const FName VersePathColumnId;
+	static const FName StructureSizeColumnId;
+	static const FName SystemMemorySizeColumnId;
+	static const FName VideoMemorySizeColumnId;
+	static const FName EstimatedSizeColumnId;
+	static const FName ImpactColumnId;
+	static const FName ReferencesColumnId;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FObjectTable : public FTable
+{
+public:
+	FObjectTable();
+	virtual ~FObjectTable();
+
+	virtual void Reset();
+
+private:
+	void AddDefaultColumns();
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+} // namespace UE::Insights::ObjectProfiler

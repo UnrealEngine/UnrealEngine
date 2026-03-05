@@ -1,0 +1,110 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+
+// TraceInsights
+#include "Insights/Table/Widgets/SSessionTableTreeView.h"
+
+namespace UE::Insights::ObjectProfiler
+{
+
+class FObjectNode;
+class FObjectTable;
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+/**
+ * A custom widget used to display the list of objects from a UObject Snapshot.
+ */
+class SObjectTableTreeView : public SSessionTableTreeView
+{
+public:
+	/** Default constructor. */
+	SObjectTableTreeView();
+
+	/** Virtual destructor. */
+	virtual ~SObjectTableTreeView();
+
+	SLATE_BEGIN_ARGS(SObjectTableTreeView) {}
+	SLATE_END_ARGS()
+
+	/**
+	 * Construct this widget
+	 * @param InArgs - The declaration data for this widget
+	 */
+	void Construct(const FArguments& InArgs);
+
+	virtual void ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBox) override;
+	virtual void ConstructFooterArea(TSharedRef<SVerticalBox> InHostBox) override;
+	virtual TSharedPtr<SWidget> ConstructFilterToolbar() override;
+	virtual TSharedPtr<SWidget> ConstructToolbar() override;
+	virtual TSharedPtr<SWidget> ConstructFooter() override;
+
+	virtual void Reset();
+
+	/**
+	 * Ticks this widget.  Override in derived classes, but always call the parent implementation.
+	 *
+	 * @param  AllottedGeometry The space allotted for this widget
+	 * @param  InCurrentTime  Current absolute real time
+	 * @param  InDeltaTime  Real time passed since last tick
+	 */
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+	/**
+	 * Rebuilds the tree (if necessary).
+	 * @param bResync - If true, it forces a resync
+	 */
+	virtual void RebuildTree(bool bResync);
+
+protected:
+	virtual void InternalCreateGroupings() override;
+
+	virtual void ExtendMenu(TSharedRef<FExtender> Extender) override;
+	void ExtendMenuBeforeMisc(FMenuBuilder& MenuBuilder);
+	void ExtendMenuAfterMisc(FMenuBuilder& MenuBuilder);
+
+	virtual bool HasCustomNodeFilter() const override;
+	virtual bool FilterNodeCustom(const FTableTreeNode& InNode) const override;
+
+	virtual void TreeView_OnMouseButtonDoubleClick(FTableTreeNodePtr NodePtr) override;
+	virtual void TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo) override;
+
+private:
+	void UpdateSelectionStatsText();
+	FText GetNumSelectedObjectsText() const { return NumSelectedObjectsText; }
+	FText GetSelectedObjectsText() const { return  SelectedObjectsText; }
+	FText GetSelectionStructSizeText() const { return SelectionStructSizeText; }
+	FText GetSelectionSystemMemSizeText() const { return  SelectionSystemMemSizeText; }
+	FText GetSelectionVideoMemSizeText() const { return  SelectionVideoMemSizeText; }
+
+	void InitAvailableViewPresets();
+
+	TSharedPtr<FObjectNode> GetObjectNode(uint32 ObjectId);
+	void SelectObjectNode(uint32 ObjectId);
+
+private:
+	uint32 CurrentSnapshotId = uint32(-1);
+	uint32 PendingSnapshotId = 0;
+
+	TArray<TSharedPtr<FObjectNode>> ObjectNodes;
+
+	//////////////////////////////////////////////////
+	// Filters
+
+	bool bHideObjectsWithZeroStructureSize = false;
+	bool bHideObjectsWithZeroMemorySize = false;
+
+	//////////////////////////////////////////////////
+
+	FText NumSelectedObjectsText;
+	FText SelectedObjectsText;
+	FText SelectionStructSizeText;
+	FText SelectionSystemMemSizeText;
+	FText SelectionVideoMemSizeText;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+} // namespace UE::Insights::ObjectProfiler

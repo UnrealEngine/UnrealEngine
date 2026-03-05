@@ -91,10 +91,13 @@ void FInsightsStyle::FStyle::SyncParentStyles()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#define EDITOR_IMAGE_BRUSH(RelativePath, ...) IMAGE_BRUSH("../../../Editor/Slate/" RelativePath, __VA_ARGS__)
-#define EDITOR_IMAGE_BRUSH_SVG(RelativePath, ...) IMAGE_BRUSH_SVG("../../../Editor/Slate/" RelativePath, __VA_ARGS__)
-#define EDITOR_BOX_BRUSH(RelativePath, ...) BOX_BRUSH("../../../Editor/Slate/" RelativePath, __VA_ARGS__)
-#define EDITOR_BORDER_BRUSH(RelativePath, ...) BORDER_BRUSH("../../../Editor/Slate/" RelativePath, __VA_ARGS__)
+#define EDITOR_IMAGE_BRUSH(RelativePath, ...)      IMAGE_BRUSH      ("../../../Editor/Slate/" RelativePath, __VA_ARGS__)
+#define EDITOR_IMAGE_BRUSH_SVG(RelativePath, ...)  IMAGE_BRUSH_SVG  ("../../../Editor/Slate/" RelativePath, __VA_ARGS__)
+#define EDITOR_BOX_BRUSH(RelativePath, ...)        BOX_BRUSH        ("../../../Editor/Slate/" RelativePath, __VA_ARGS__)
+#define EDITOR_BOX_BRUSH_SVG(RelativePath, ...)    BOX_BRUSH_SVG    ("../../../Editor/Slate/" RelativePath, __VA_ARGS__)
+#define EDITOR_BORDER_BRUSH(RelativePath, ...)     BORDER_BRUSH     ("../../../Editor/Slate/" RelativePath, __VA_ARGS__)
+#define EDITOR_BORDER_BRUSH_SVG(RelativePath, ...) BORDER_BRUSH_SVG ("../../../Editor/Slate/" RelativePath, __VA_ARGS__)
+
 #define TODO_IMAGE_BRUSH(...) EDITOR_IMAGE_BRUSH_SVG("Starship/Common/StaticMesh", __VA_ARGS__)
 
 void FInsightsStyle::FStyle::Initialize()
@@ -153,7 +156,9 @@ void FInsightsStyle::FStyle::Initialize()
 
 	Set("Icons.TasksView", new IMAGE_BRUSH_SVG("Tasks", Icon16x16));
 	Set("Icons.PackagesView", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon16x16));
-	
+
+	Set("Icons.ObjectsView", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon16x16));
+
 	Set("Icons.PanelMenu.Toolbar", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Menu", Icon20x20));
 
 	//////////////////////////////////////////////////
@@ -231,6 +236,8 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.TagSet.Systems", new IMAGE_BRUSH_SVG("MemTagSet_Systems", Icon16x16));
 	Set("Icons.TagSet.Assets", new IMAGE_BRUSH_SVG("MemTagSet_Assets", Icon16x16));
 	Set("Icons.TagSet.AssetClasses", new IMAGE_BRUSH_SVG("MemTagSet_AssetClasses", Icon16x16));
+	Set("Icons.TagSet.UObjectClasses", new IMAGE_BRUSH_SVG("MemTagSet_AssetClasses", Icon16x16));
+	Set("Icons.TagSet.CodeOrContent", new IMAGE_BRUSH_SVG("MemTagSet_AssetClasses", Icon16x16));
 
 	Set("Icons.BudgetSettings", new IMAGE_BRUSH_SVG("BudgetSettings", Icon16x16));
 	Set("Icons.TimeMarkerSettings", new IMAGE_BRUSH_SVG("TimeMarkerSettings", Icon16x16));
@@ -292,7 +299,13 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.SystemMemTag.TreeItem", new IMAGE_BRUSH_SVG("MemTag_System_12", Icon12x12));
 	Set("Icons.AssetMemTag.TreeItem", new IMAGE_BRUSH_SVG("MemTag_Asset_12", Icon12x12));
 	Set("Icons.ClassMemTag.TreeItem", new IMAGE_BRUSH_SVG("MemTag_Class_12", Icon12x12));
+
 	Set("Icons.UObject.TreeItem", new IMAGE_BRUSH_SVG("UObject_12", Icon12x12));
+	Set("Icons.UField.TreeItem", new IMAGE_BRUSH_SVG("UField_12", Icon12x12)); // UField -> UObject
+	Set("Icons.UStruct.TreeItem", new IMAGE_BRUSH_SVG("UStruct_12", Icon12x12)); // UStruct -> UField
+	Set("Icons.UClass.TreeItem", new IMAGE_BRUSH_SVG("UClass_12", Icon12x12)); // UClass -> UStruct
+	Set("Icons.UPackage.TreeItem", new IMAGE_BRUSH_SVG("UPackage_12", Icon12x12)); // UPackage -> UObject
+	Set("Icons.AActor.TreeItem", new IMAGE_BRUSH_SVG("AActor_12", Icon12x12)); // AActor -> UObject
 
 	Set("Icons.HasGraph.TreeItem", new IMAGE_BRUSH_SVG("RoundedBullet", Icon12x12));
 
