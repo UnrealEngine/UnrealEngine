@@ -1162,7 +1162,7 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 	
 		FTelemetryService::Get()->SubmitSucceeded(MakeAnalyticsEventAttributeArray(
 			TEXT("Stream"), SourceControlService->GetCurrentStreamName(),
-			TEXT("SubmittedCL"), SubmittedCLString
+			TEXT("SubmittedCL"), ((SubmittedCLString == nullptr) ? FString() : *SubmittedCLString)
 		));
 
 		// We've submitted, or tried to submit and failed so we only let the user close the app
