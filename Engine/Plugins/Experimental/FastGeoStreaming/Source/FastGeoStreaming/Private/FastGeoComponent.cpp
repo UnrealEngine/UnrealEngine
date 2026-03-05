@@ -71,19 +71,22 @@ UFastGeoContainer* FFastGeoComponent::GetOwnerContainer() const
 
 UWorld* FFastGeoComponent::GetWorld() const
 {
-	check(GetOwnerContainer());
-	check(GetOwnerContainer()->GetLevel());
-
-	return GetOwnerContainer()->GetLevel()->OwningWorld;
+	return GetOwnerContainer()->GetWorld();
 }
 
 FSceneInterface* FFastGeoComponent::GetScene() const
 {
-	if (UWorld* World = GetWorld())
-	{
-		return World->Scene;
-	}
-	return nullptr;
+	return GetOwnerContainer()->GetScene();
+}
+
+FPhysScene* FFastGeoComponent::GetPhysicsScene() const
+{
+	return GetOwnerContainer()->GetPhysicsScene();
+}
+
+float FFastGeoComponent::GetWorldTimeSeconds() const
+{
+	return GetOwnerContainer()->GetWorldTimeSeconds();
 }
 
 FLinearColor FFastGeoComponent::GetDebugColor() const

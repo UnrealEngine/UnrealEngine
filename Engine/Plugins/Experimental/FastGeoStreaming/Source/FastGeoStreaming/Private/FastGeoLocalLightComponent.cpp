@@ -42,6 +42,15 @@ void FFastGeoLocalLightComponent::InitializeFromComponent(UActorComponent* Compo
 }
 #endif
 
+void FFastGeoLocalLightComponent::ForEachMaterial(TFunctionRef<void(UMaterialInterface*, bool bIsNaniteOverride)> Func) const
+{
+	const FLocalLightSceneProxyDesc& SceneProxyDesc = GetLocalLightSceneProxyDesc();
+	if (SceneProxyDesc.LightFunctionMaterial)
+	{
+		Func(SceneProxyDesc.LightFunctionMaterial, false);
+	}
+}
+
 void FFastGeoLocalLightComponent::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);

@@ -18,8 +18,33 @@ FAutoConsoleVariableRef FFastGeoStreamingModule::CVarIsEnabled(
 	TEXT("Set to false to disable FastGeo (used in PIE and at cook time)."),
 	ECVF_Default | ECVF_ReadOnly);
 
+#if !WITH_EDITOR
+bool FFastGeoStreamingModule::bAllowAsyncRenderWork = true;
+FAutoConsoleVariableRef FFastGeoStreamingModule::CVarAllowAsyncRenderWork(
+	TEXT("FastGeo.AllowAsyncRenderWork"),
+	FFastGeoStreamingModule::bAllowAsyncRenderWork,
+	TEXT("Allow FastGeo to perform render state creation/destruction and PSO precaching asynchronously. Cooked builds only."),
+	ECVF_ReadOnly);
+#endif
+
+bool FFastGeoStreamingModule::IsAsyncRenderWorkAllowed()
+{
+#if WITH_EDITOR
+	return false;
+#else
+	return bAllowAsyncRenderWork;
+#endif
+}
+
 void FFastGeoStreamingModule::StartupModule()
 {
+#if !WITH_EDITOR
+	if (IConsoleVariable* SSAMCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("s.StreamableAssets.UseSimpleStreamableAssetManager")))
+	{
+		ensureMsgf(SSAMCVar->GetBool(), TEXT("FSimpleStreamableAssetManager must be enabled for FastGeo. Set s.StreamableAssets.UseSimpleStreamableAssetManager=1"));
+	}
+#endif
+
 	IPrimitiveComponent::AddImplementer(TComponentInterfaceImplementation<IPrimitiveComponent>(UFastGeoContainer::StaticClass(),  [](UObject* Obj)
 	{
 		return CastChecked<UFastGeoContainer>(Obj)->GetPrimitiveComponents();

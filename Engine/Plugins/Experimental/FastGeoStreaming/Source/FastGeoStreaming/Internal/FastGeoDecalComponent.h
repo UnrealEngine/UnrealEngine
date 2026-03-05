@@ -21,6 +21,7 @@ public:
 	virtual ~FFastGeoDecalComponent() = default;
 
 	//~ Begin FFastGeoComponent interface
+	virtual void ForEachMaterial(TFunctionRef<void(UMaterialInterface*, bool bIsNaniteOverride)> Func) const override;
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void ApplyWorldTransform(const FTransform& InTransform) override;
 	virtual bool ShouldComponentAddToRenderScene() const override;

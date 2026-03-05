@@ -18,6 +18,7 @@ public:
 	virtual void ShutdownModule() override;
 
 	FASTGEOSTREAMING_API static bool IsFastGeoEnabled();
+	FASTGEOSTREAMING_API static bool IsAsyncRenderWorkAllowed();
 
 private:
 	void OnWorldPreSendAllEndOfFrameUpdates(UWorld* InWorld);
@@ -27,4 +28,9 @@ private:
 
 	static bool bIsFastGeoEnabled;
 	static FAutoConsoleVariableRef CVarIsEnabled;
+
+#if !WITH_EDITOR
+	static bool bAllowAsyncRenderWork;
+	static FAutoConsoleVariableRef CVarAllowAsyncRenderWork;
+#endif
 };

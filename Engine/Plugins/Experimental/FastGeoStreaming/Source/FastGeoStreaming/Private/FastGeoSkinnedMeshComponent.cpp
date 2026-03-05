@@ -204,6 +204,37 @@ void FFastGeoSkinnedMeshComponentBase::DestroyRenderState(FFastGeoDestroyRenderS
 	Super::DestroyRenderState(Context);
 }
 
+void FFastGeoSkinnedMeshComponentBase::ForEachMaterial(TFunctionRef<void(UMaterialInterface*, bool bIsNaniteOverride)> Func) const
+{
+	auto AddMaterial = [&Func](UMaterialInterface* Mat)
+	{
+		Func(Mat, false);
+		if (UMaterialInterface* NaniteOverride = Mat->GetNaniteOverride())
+		{
+			Func(NaniteOverride, true);
+		}
+	};
+
+	for (const TObjectPtr<UMaterialInterface>& Mat : OverrideMaterials)
+	{
+		if (Mat)
+		{
+			AddMaterial(Mat);
+		}
+	}
+
+	if (USkinnedAsset* Asset = GetSkinnedAsset())
+	{
+		for (const FSkeletalMaterial& SlotMat : Asset->GetMaterials())
+		{
+			if (SlotMat.MaterialInterface)
+			{
+				AddMaterial(SlotMat.MaterialInterface);
+			}
+		}
+	}
+}
+
 UMaterialInterface* FFastGeoSkinnedMeshComponentBase::GetMaterial(int32 MaterialIndex) const
 {
 	return FSkinnedMeshComponentHelper::GetMaterial(*this, MaterialIndex);

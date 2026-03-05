@@ -578,6 +578,12 @@ bool UMaterialInterface::IsUsingWorldPositionOffset_Concurrent(ERHIFeatureLevel:
 
 bool UMaterialInterface::IsUsingWorldPositionOffset_Concurrent(EShaderPlatform InShaderPlatform) const
 {
+#if !WITH_EDITOR
+	if (const FCachedMaterialRelevance* Cached = CachedMaterialRelevance.TryGet())
+	{
+		return Cached->Relevance.bUsesWorldPositionOffset;
+	}
+#endif
 	if (const UMaterial* Material = GetMaterial_Concurrent())
 	{
 		const FMaterialResource* MaterialResource = GetMaterialResource(InShaderPlatform);
@@ -595,6 +601,12 @@ bool UMaterialInterface::IsUsingWorldPositionOffset_Concurrent(EShaderPlatform I
 
 bool UMaterialInterface::IsUsingMotionVectorWorldOffset_Concurrent(EShaderPlatform InShaderPlatform) const
 {
+#if !WITH_EDITOR
+	if (const FCachedMaterialRelevance* Cached = CachedMaterialRelevance.TryGet())
+	{
+		return Cached->bUsesMotionVectorWorldOffset;
+	}
+#endif
 	if (const UMaterial* Material = GetMaterial_Concurrent())
 	{
 		const FMaterialResource* MaterialResource = GetMaterialResource(InShaderPlatform);
@@ -612,6 +624,12 @@ bool UMaterialInterface::IsUsingMotionVectorWorldOffset_Concurrent(EShaderPlatfo
 
 bool UMaterialInterface::IsUsingTemporalResponsiveness_Concurrent(EShaderPlatform InShaderPlatform) const
 {
+#if !WITH_EDITOR
+	if (const FCachedMaterialRelevance* Cached = CachedMaterialRelevance.TryGet())
+	{
+		return Cached->bUsesTemporalResponsiveness;
+	}
+#endif
 	if (const UMaterial* Material = GetMaterial_Concurrent())
 	{
 		const FMaterialResource* MaterialResource = GetMaterialResource(InShaderPlatform);
@@ -714,7 +732,7 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 	MaterialRelevance.bTranslucencyModulate = bMaterialSeparateModulation;
 	MaterialRelevance.bPostMotionBlurTranslucency = (TranslucencyPass == MTP_AfterMotionBlur);
 	MaterialRelevance.bNormalTranslucency = bIsTranslucent && (TranslucencyPass == MTP_BeforeDOF);
-	MaterialRelevance.bDisableDepthTest = bIsTranslucent && Material->bDisableDepthTest;		
+	MaterialRelevance.bDisableDepthTest = bIsTranslucent && Material->bDisableDepthTest;
 	MaterialRelevance.bUsesSceneColorCopy = bIsTranslucent && MaterialResource->RequiresSceneColorCopy_GameThread();
 	MaterialRelevance.bOutputsTranslucentVelocity = MaterialResource->IsTranslucencyWritingVelocity();
 	MaterialRelevance.bUsesGlobalDistanceField = MaterialResource->UsesGlobalDistanceField_GameThread();
@@ -773,6 +791,12 @@ FMaterialRelevance UMaterialInterface::GetRelevance(ERHIFeatureLevel::Type InFea
 
 FMaterialRelevance UMaterialInterface::GetRelevance(EShaderPlatform InShaderPlatform) const
 {
+#if !WITH_EDITOR
+	if (const FCachedMaterialRelevance* Cached = CachedMaterialRelevance.TryGet())
+	{
+		return Cached->Relevance;
+	}
+#endif
 	// Find the interface's concrete material.
 	const UMaterial* Material = GetMaterial();
 	return GetRelevance_Internal(Material, InShaderPlatform);
@@ -786,10 +810,31 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Concurrent(ERHIFeatureLevel:
 
 FMaterialRelevance UMaterialInterface::GetRelevance_Concurrent(EShaderPlatform InShaderPlatform) const
 {
+#if !WITH_EDITOR
+	if (const FCachedMaterialRelevance* Cached = CachedMaterialRelevance.TryGet())
+	{
+		return Cached->Relevance;
+	}
+#endif
 	// Find the interface's concrete material.
 	const UMaterial* Material = GetMaterial_Concurrent();
 	return GetRelevance_Internal(Material, InShaderPlatform);
 }
+
+#if !WITH_EDITOR
+void UMaterialInterface::WarmRelevanceCache(EShaderPlatform InShaderPlatform)
+{
+	if (!CachedMaterialRelevance.TryGet())
+	{
+		check(IsInGameThread());
+		FCachedMaterialRelevance Cache;
+		Cache.Relevance = GetRelevance_Concurrent(InShaderPlatform);
+		Cache.bUsesMotionVectorWorldOffset = IsUsingMotionVectorWorldOffset_Concurrent(InShaderPlatform);
+		Cache.bUsesTemporalResponsiveness = IsUsingTemporalResponsiveness_Concurrent(InShaderPlatform);
+		CachedMaterialRelevance.Set(Cache);
+	}
+}
+#endif // !WITH_EDITOR
 
 int32 UMaterialInterface::GetWidth() const
 {

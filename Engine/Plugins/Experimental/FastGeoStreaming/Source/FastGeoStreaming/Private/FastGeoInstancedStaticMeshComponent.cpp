@@ -271,7 +271,7 @@ void FFastGeoInstancedStaticMeshComponent::OnAsyncCreatePhysicsState()
 
 	check(InstanceBodies.Num() == 0);
 
-	FPhysScene* PhysScene = GetWorld()->GetPhysicsScene();
+	FPhysScene* PhysScene = GetPhysicsScene();
 	if (!PhysScene)
 	{
 		return;
@@ -397,7 +397,7 @@ void FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies()
 
 	if (UBodySetup* BodySetup = GetBodySetup())
 	{
-		FPhysScene* PhysScene = GetWorld()->GetPhysicsScene();
+		FPhysScene* PhysScene = GetPhysicsScene();
 
 		if (!BodyInstance.GetOverrideWalkableSlopeOnInstance())
 		{
@@ -447,7 +447,7 @@ void FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies()
 			BodyInstanceOwner.Initialize(this);
 
 			// Initialize body instances
-			FBodyInstance::InitStaticBodies(MoveTemp(InstanceBodiesSanitized), MoveTemp(Transforms), BodySetup, SurrogateComponent, GetWorld()->GetPhysicsScene(), &BodyInstanceOwner);
+			FBodyInstance::InitStaticBodies(MoveTemp(InstanceBodiesSanitized), MoveTemp(Transforms), BodySetup, SurrogateComponent, GetPhysicsScene(), &BodyInstanceOwner);
 
 			// Assign BodyInstanceOwner
 			TArray<Chaos::FPhysicsObject*> PhysicsObjects = GetAllPhysicsObjects(InstanceBodies);

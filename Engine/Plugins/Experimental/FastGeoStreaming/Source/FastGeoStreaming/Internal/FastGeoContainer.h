@@ -6,10 +6,12 @@
 #include "Physics/Experimental/AsyncPhysicsStateProcessorInterface.h"
 #include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
 #include "PhysicsEngine/BodyInstance.h"
+#include "PhysicsInterfaceDeclaresCore.h"
 #include "AI/Navigation/NavigationElement.h"
 #include "FastGeoComponentCluster.h"
 #include "FastGeoHLOD.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/SoftObjectPtr.h"
 
 #if WITH_EDITOR
 #include "UObject/ObjectSaveContext.h"
@@ -23,10 +25,70 @@ class URuntimeVirtualTexture;
 class UStaticMesh;
 class UMaterialInterface;
 class UNavigationSystemBase;
+class UFastGeoWorldSubsystem;
 class FFastGeoComponent;
 class FFastGeoComponentCluster;
 class FChaosUserDefinedEntity;
 class AFastGeoSurrogateActor;
+
+/**
+ * Cached world/scene/subsystem/physics pointers.
+ * Populated on GT before workers run.
+ * Workers read from this instead of performing lookups not safe from generic workers
+ * (e.g., subsystem collection access, world time reads, physics scene access).
+ * Reset on unregister. Re-populated on re-register.
+ * Lifetime: World/Scene/Subsystem all outlive the container's registered state.
+ */
+struct FFastGeoAsyncContext
+{
+	void Initialize(UFastGeoContainer& Container);
+	void Reset() { *this = {}; }
+	bool IsInitialized() const { return bInitialized; }
+
+	UWorld* GetWorld() const { check(bInitialized); return World; }
+	FSceneInterface* GetScene() const { check(bInitialized); return Scene; }
+	FPhysScene* GetPhysicsScene() const { check(bInitialized); return PhysicsScene; }
+	UFastGeoWorldSubsystem* GetWorldSubsystem() const { check(bInitialized); return WorldSubsystem; }
+	float GetTimeSeconds() const { check(bInitialized); return TimeSeconds; }
+	void UpdateTimeSeconds(float InTime) { check(bInitialized); TimeSeconds = InTime; }
+
+private:
+	bool bInitialized = false;
+	UWorld* World = nullptr;
+	FSceneInterface* Scene = nullptr;
+	FPhysScene* PhysicsScene = nullptr;
+	UFastGeoWorldSubsystem* WorldSubsystem = nullptr;
+	float TimeSeconds = 0.0f;
+};
+
+/**
+ * Calls ConditionalPostLoad on all materials referenced by the container.
+ * Ensures RF_NeedPostLoad is cleared before workers access materials.
+ * Permanent - never reset. RF_NeedPostLoad is cleared once.
+ */
+struct FFastGeoMaterialPostLoadInit
+{
+	void Initialize(UFastGeoContainer& Container);
+	bool IsInitialized() const { return bInitialized; }
+
+private:
+	bool bInitialized = false;
+};
+
+/**
+ * Warms UMaterialInterface::CachedRelevance for all materials + default material.
+ * Workers use the cached relevance instead of reading GameThreadShaderMap.
+ * Permanent - never reset. Cache persists on UMaterialInterface.
+ * Applies to async mode only.
+ */
+struct FFastGeoMaterialRelevanceInit
+{
+	void Initialize(UFastGeoContainer& Container);
+	bool IsInitialized() const { return bInitialized; }
+
+private:
+	bool bInitialized = false;
+};
 
 struct FFastGeoComponentClusterPendingState
 {
@@ -170,15 +232,17 @@ public:
 
 	void InitializeDynamicProperties(bool bInitForPlay = false);
 
-	void OnPrecachePSOsBegin_GameThread() {}
-	void OnPrecachePSOsEnd_GameThread() {}
-	void OnCreateRenderStateBegin_GameThread();
-	void OnDestroyRenderStateBegin_GameThread();
-	void OnCreateRenderStateEnd_GameThread();
-	void OnDestroyRenderStateEnd_GameThread();
+	void OnPrecachePSOsBegin_GameThread();
 	void OnPrecachePSOs_Concurrent();
+	void OnPrecachePSOsEnd_GameThread() {}
+
+	void OnCreateRenderStateBegin_GameThread();
 	void OnCreateRenderState_Concurrent();
+	void OnCreateRenderStateEnd_GameThread();
+	
+	void OnDestroyRenderStateBegin_GameThread();
 	void OnDestroyRenderState_Concurrent();
+	void OnDestroyRenderStateEnd_GameThread();
 
 	void OnCreatePhysicsStateBegin_GameThread();
 	void OnDestroyPhysicsStateBegin_GameThread();
@@ -230,6 +294,18 @@ protected:
 	FFastGeoComponentClusterPendingState PendingDestroy;
 
 private:
+
+	UFastGeoWorldSubsystem* GetWorldSubsystem() const;
+	FSceneInterface* GetScene() const;
+	FPhysScene* GetPhysicsScene() const;
+	float GetWorldTimeSeconds() const;
+
+	void InitializePrerequisites();
+	void ForEachMaterialAsset(TFunctionRef<void(UMaterialInterface*)> Func);
+	void BuildMaterialAssets();
+#if !WITH_EDITOR
+	void CacheMaterialAssets();
+#endif
 
 	void StartCreatePhysicsStateWork();
 	void StartDestroyPhysicsStateWork();
@@ -361,12 +437,28 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UObject>> Assets;
 
+	// Pre-computed unique material lists, built at cook time in PreSave.
+	// Base materials (OverrideMaterials, mesh slots, decal, light function) are hard refs
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInterface>> MaterialAssetHardRefs;
+
+	// Nanite override materials are soft refs - may be stripped on non-Nanite platforms
+	// (FMaterialOverrideNanite::Serialize can null them during cook).
+	// Resolved in CacheMaterialAssets when loading (Serialize) cooked container.
+	UPROPERTY()
+	TArray<TSoftObjectPtr<UMaterialInterface>> MaterialAssetNaniteOverrideSoftRefs;
+
 	UPROPERTY()
 	TObjectPtr<AFastGeoSurrogateActor> SurrogateActor;
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	bool bPrecachedPSOs = false;
+	bool bProcessedPSOPrecaching = false;
 #endif
+
+	// Resolved material cache (transient).
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInterface>> CachedMaterialAssets;
+	bool bMaterialAssetsCached = false;
 
 	// Transient data
 	TArray<IPrimitiveComponent*> PrimitiveComponents;
@@ -377,12 +469,22 @@ private:
 	bool bIsBeingAsyncDestroyed = false;
 	int32 RegistrationEpoch = 0;
 
+	// Prerequisites: must be initialized on GT before starting render/physics work.
+	// Workers read from AsyncContext instead of performing lookups not safe from generic workers.
+	FFastGeoAsyncContext AsyncContext;
+	FFastGeoMaterialPostLoadInit MaterialPostLoadInit;
+	FFastGeoMaterialRelevanceInit MaterialRelevanceInit;
+
 	FRenderCommandFence DestroyFence;
 
 	FOnUnregistered OnUnregistered;
 
+	friend class UFastGeoWorldSubsystem;
 	friend class UFastGeoWorldPartitionRuntimeCellTransformer;
 	friend class FFastGeoGatherFastGeoContainerAssetRefsArchive;
+	friend class FFastGeoComponent;
 	friend struct FFastGeoRegisteredComponent;
-	friend class UFastGeoWorldSubsystem;
+	friend struct FFastGeoAsyncContext;
+	friend struct FFastGeoMaterialPostLoadInit;
+	friend struct FFastGeoMaterialRelevanceInit;
 };

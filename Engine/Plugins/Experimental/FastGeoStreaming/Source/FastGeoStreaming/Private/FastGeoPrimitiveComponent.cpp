@@ -431,7 +431,7 @@ void FFastGeoPrimitiveComponent::OnAsyncCreatePhysicsState()
 			check(!SurrogateComponent || FFastGeoSurrogateBodyInstanceIndex::IsEncoded(BodyInstance.InstanceBodyIndex));
 
 			// Initialize the body instance
-			BodyInstance.InitBody(BodySetup, BodyTransform, SurrogateComponent, GetWorld()->GetPhysicsScene(), FInitBodySpawnParams(IsStaticPhysics(), /*bPhysicsTypeDeterminesSimulation*/false), &BodyInstanceOwner);
+			BodyInstance.InitBody(BodySetup, BodyTransform, SurrogateComponent, GetPhysicsScene(), FInitBodySpawnParams(IsStaticPhysics(), /*bPhysicsTypeDeterminesSimulation*/false), &BodyInstanceOwner);
 
 			// Assign BodyInstanceOwner
 			if (Chaos::FSingleParticlePhysicsProxy* ProxyHandle = BodyInstance.GetPhysicsActor())

@@ -418,6 +418,54 @@ protected:
 	UPROPERTY(Transient)
 	TOptional<FMaterialCachedTexturesSamplingInfo> CachedTexturesSamplingInfo;
 
+#if !WITH_EDITOR
+	/**
+	 * Cached material relevance for async worker-thread access (cooked builds only).
+	 * Populated on GameThread via WarmRelevanceCache(). Generic workers read from cache
+	 * instead of going through GetRelevance_Internal -> _GameThread() methods
+	 * which read GameThreadShaderMap which is not safe from generic workers.
+	 *
+	 * bUsesMotionVectorWorldOffset and bUsesTemporalResponsiveness are not part of
+	 * FMaterialRelevance because it is exactly 64 bits with no room for additional fields.
+	 */
+	struct FCachedMaterialRelevance
+	{
+		FMaterialRelevance Relevance;
+		uint8 bUsesMotionVectorWorldOffset : 1 = 0;
+		uint8 bUsesTemporalResponsiveness : 1 = 0;
+	};
+
+	/**
+	 * Thread-safe write-once wrapper. 
+	 * GameThread writes via Set(), workers read via TryGet(). 
+	 */
+	struct FAtomicCachedMaterialRelevance
+	{
+		void Set(const FCachedMaterialRelevance& InValue)
+		{
+			Value = InValue;
+			bReady.store(true, std::memory_order_release);
+		}
+
+		// Cached relevance is not keyed by shader platform. In cooked builds the shader platform
+		// is fixed at startup and cannot change at runtime, so this is safe.
+		const FCachedMaterialRelevance* TryGet() const
+		{
+			if (bReady.load(std::memory_order_acquire))
+			{
+				return &Value;
+			}
+			return nullptr;
+		}
+
+	private:
+		FCachedMaterialRelevance Value;
+		std::atomic<bool> bReady{false};
+	};
+
+	FAtomicCachedMaterialRelevance CachedMaterialRelevance;
+#endif
+
 private:
 	/** Feature levels to force to compile. */
 	uint32 FeatureLevelsToForceCompile;
@@ -878,6 +926,15 @@ public:
 	UE_DEPRECATED(5.7, "Please use GetRelevance_Concurrent with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	ENGINE_API FMaterialRelevance GetRelevance_Concurrent(ERHIFeatureLevel::Type InFeatureLevel) const;
 	ENGINE_API FMaterialRelevance GetRelevance_Concurrent(EShaderPlatform ShaderPlatform) const;
+
+#if !WITH_EDITOR
+	/**
+	 * Pre-warm the cached relevance on GT. No-op if already cached.
+	 * Generic workers (e.g., FastGeo async mode) use the cached value via GetRelevance_Concurrent
+	 * to avoid reading GameThreadShaderMap which is not safe from generic workers.
+	 */
+	void WarmRelevanceCache(EShaderPlatform InShaderPlatform);
+#endif
 
 	/** @return The material's relevance bUsesWorldPositionOffset, from concurrent render thread updates. */
 	UE_DEPRECATED(5.7, "Please use IsUsingWorldPositionOffset_Concurrent with EShaderPlatform argument and not ERHIFeatureLevel::Type")

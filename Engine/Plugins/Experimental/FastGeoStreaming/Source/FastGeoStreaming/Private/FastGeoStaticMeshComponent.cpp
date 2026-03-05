@@ -192,6 +192,37 @@ UMaterialInterface* FFastGeoStaticMeshComponentBase::GetNaniteAuditMaterial(int3
 	return GetMaterial(MaterialIndex, true);
 }
 
+void FFastGeoStaticMeshComponentBase::ForEachMaterial(TFunctionRef<void(UMaterialInterface*, bool bIsNaniteOverride)> Func) const
+{
+	auto AddMaterial = [&Func](UMaterialInterface* Mat)
+	{
+		Func(Mat, false);
+		if (UMaterialInterface* NaniteOverride = Mat->GetNaniteOverride())
+		{
+			Func(NaniteOverride, true);
+		}
+	};
+
+	for (const TObjectPtr<UMaterialInterface>& Mat : OverrideMaterials)
+	{
+		if (Mat)
+		{
+			AddMaterial(Mat);
+		}
+	}
+
+	if (UStaticMesh* Mesh = GetStaticMesh())
+	{
+		for (const FStaticMaterial& SlotMat : Mesh->GetStaticMaterials())
+		{
+			if (SlotMat.MaterialInterface)
+			{
+				AddMaterial(SlotMat.MaterialInterface);
+			}
+		}
+	}
+}
+
 bool FFastGeoStaticMeshComponentBase::UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const
 {
 	return Nanite::FNaniteResourcesHelper::UseNaniteOverrideMaterials(*this, bDoingMaterialAudit);

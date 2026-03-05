@@ -8,6 +8,7 @@
 #include "IFastGeoElement.h"
 #include "FastGeoElementType.h"
 #include "Physics/Experimental/AsyncPhysicsStateProcessorInterface.h"
+#include "PhysicsInterfaceDeclaresCore.h"
 #include "Components/ComponentInterfaces.h"
 #include "Components/SceneComponent.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -49,20 +50,37 @@ public:
 #if WITH_EDITOR
 	virtual void InitializeFromComponent(UActorComponent* Component);
 #endif
+	virtual void Serialize(FArchive& Ar);
+	virtual void InitializeDynamicProperties() {}
+	virtual void ApplyWorldTransform(const FTransform& InTransform);
+	UWorld* GetWorld() const;
+	FSceneInterface* GetScene() const;
+	FPhysScene* GetPhysicsScene() const;
+	float GetWorldTimeSeconds() const;
+	UFastGeoContainer* GetOwnerContainer() const;
+	FFastGeoComponentCluster* GetOwnerComponentCluster() const;
 	int32 GetComponentIndex() const { return ComponentIndex; }
+	FLinearColor GetDebugColor() const;
+
+	// Enumerates all materials this component references, including Nanite overrides.
+	// bIsNaniteOverride is true for materials obtained via GetNaniteOverride().
+	virtual void ForEachMaterial(TFunctionRef<void(UMaterialInterface*, bool bIsNaniteOverride)> Func) const {}
+
+	// Render interface
+	virtual void UpdateVisibility() {}
+	virtual bool ShouldComponentAddToRenderScene() const;
+	virtual void CreateRenderState(FRegisterComponentContext* Context) {}
+	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context) {}
 	void MarkRenderStateDirty(bool bEvenIfNotCreated);
 	bool IsRenderStateDirty() const;
 	bool IsRenderStateDelayed() const;
 	bool IsRenderStateCreated() const;
-	virtual UBodySetup* GetBodySetup() const { return nullptr; }
+
+	// Physics interface
 	virtual bool IsCollisionEnabled() const { return false; }
-	virtual void Serialize(FArchive& Ar);
-	virtual void InitializeDynamicProperties() {}
-	virtual void ApplyWorldTransform(const FTransform& InTransform);
-	virtual bool ShouldComponentAddToRenderScene() const;
-	virtual void CreateRenderState(FRegisterComponentContext* Context) {}
-	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context) {}
-	virtual void UpdateVisibility() {}
+	virtual UBodySetup* GetBodySetup() const { return nullptr; }
+
+	// Async physics state creation/destruction
 	virtual void OnAsyncCreatePhysicsStateBegin_GameThread() {}
 	virtual void OnAsyncCreatePhysicsState();
 	virtual void OnAsyncCreatePhysicsStateEnd_GameThread();
@@ -72,17 +90,12 @@ public:
 	virtual void GetBodyInstances(TArray<FBodyInstance*>& OutBodyInstances) {}
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	// PSO Precaching interface
 	virtual bool ShouldPrecachePSOs() const;
 	virtual void PrecachePSOs_Concurrent() {}
 	virtual FPSOPrecacheComponentData& GetPSOPrecacheComponentData() = 0;
 	virtual const FPSOPrecacheComponentData& GetPSOPrecacheComponentData() const = 0;
 #endif
-
-	FFastGeoComponentCluster* GetOwnerComponentCluster() const;
-	UFastGeoContainer* GetOwnerContainer() const;
-	UWorld* GetWorld() const;
-	FSceneInterface* GetScene() const;
-	FLinearColor GetDebugColor() const;
 
 protected:
 	// Persistent Data
@@ -96,6 +109,7 @@ protected:
 	TUniquePtr<FRWLock> Lock;
 
 #ifdef FASTGEO_DEBUG_PHYSICS
+	// Physics state
 	enum EPhysicsStateCreation
 	{
 		NotCreated,
@@ -107,6 +121,7 @@ protected:
 	EPhysicsStateCreation PhysicsStateCreation = EPhysicsStateCreation::NotCreated;
 #endif
 
+	// Render state
 	enum class EProxyCreationState : uint8
 	{
 		None, // Constructed/Initialized
@@ -121,6 +136,5 @@ protected:
 private:
 	void SetOwnerComponentCluster(FFastGeoComponentCluster* InOwner);
 	friend class FFastGeoComponentCluster;
-
 	friend FArchive& operator<<(FArchive& Ar, FFastGeoComponent& Component);
 };

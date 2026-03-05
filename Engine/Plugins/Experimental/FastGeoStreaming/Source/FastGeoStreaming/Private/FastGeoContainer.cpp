@@ -5,6 +5,7 @@
 #include "FastGeoHLOD.h"
 #include "FastGeoComponent.h"
 #include "FastGeoStreamingModule.h"
+#include "FastGeoSkinnedMeshComponent.h"
 #include "FastGeoSurrogateActor.h"
 #include "FastGeoSurrogateComponent.h"
 #include "FastGeoWorldSubsystem.h"
@@ -12,11 +13,14 @@
 #include "FastGeoLog.h"
 #include "AI/Navigation/NavigationElement.h"
 #include "Async/ParallelFor.h"
+#include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureLightProfile.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/Timeout.h"
 #include "NavigationSystem.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -26,21 +30,15 @@
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "PSOPrecache.h"
+#include "PSOPrecacheSettings.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
+#include "SceneInterface.h"
 #include "Templates/Invoke.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartition.h"
-#include "Engine/Engine.h"
 
 namespace FastGeo::Private
 {
-	// Async mode is disabled by default until issues are fixed
-	static bool GFastGeoAllowAsyncRenderWork = false;
-	static FAutoConsoleVariableRef CVarFastGeoAllowAsyncRenderWork(
-		TEXT("FastGeo.AllowAsyncRenderWork"),
-		GFastGeoAllowAsyncRenderWork,
-		TEXT("Allow FastGeo to perform render state creation/destruction and PSO precaching asynchronously."),
-		ECVF_ReadOnly);
-
 	static int32 GAsyncRenderStateTaskParallelWorkerCount = 1;
 	static FAutoConsoleVariableRef CVarAsyncRenderStateTaskParallelWorkerCount(
 		TEXT("FastGeo.AsyncRenderStateTask.ParallelWorkerCount"),
@@ -290,17 +288,18 @@ void UFastGeoContainer::StartRegisterTransition()
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	// Prepare PendingCreate.PSOPrecachingState
 	PendingCreate.PrecachePSOState.Reset();
-	if (!FastGeo::Private::GFastGeoAllowAsyncRenderWork && !bPrecachedPSOs)
+	if (!FFastGeoStreamingModule::IsAsyncRenderWorkAllowed() && !bProcessedPSOPrecaching)
 	{
 		if (IsComponentPSOPrecachingEnabled())
 		{
 			PendingCreate.PrecachePSOState.ComponentsToProcess = PendingCreate.RenderState.ComponentsToProcess;
 			PendingCreate.PrecachePSOState.NumToProcess = PendingCreate.PrecachePSOState.ComponentsToProcess.Num();
 		}
-		bPrecachedPSOs = (PendingCreate.PrecachePSOState.ComponentsToProcess.Num() == 0);
+		bProcessedPSOPrecaching = (PendingCreate.PrecachePSOState.ComponentsToProcess.Num() == 0);
 	}
 #endif
 
+	InitializePrerequisites();
 	StartCreateRenderStateWork();
 	StartCreatePhysicsStateWork();
 
@@ -369,6 +368,8 @@ void UFastGeoContainer::OnUnregisterCompleted()
 	check(RegistrationState == ERegistrationState::Unregistering);
 	RegistrationState = ERegistrationState::Unregistered;
 
+	AsyncContext.Reset();
+
 	OnUnregistered.Broadcast();
 
 	ApplyRegistrationTargetState();
@@ -426,7 +427,7 @@ void UFastGeoContainer::DestroyTransient(UFastGeoContainer* InFastGeo)
 
 	InFastGeo->bIsBeingAsyncDestroyed = true;
 
-	UFastGeoWorldSubsystem* WorldSubsystem = InFastGeo->GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+	UFastGeoWorldSubsystem* WorldSubsystem = InFastGeo->GetWorldSubsystem();
 	WorldSubsystem->PushAsyncDestroyContainer(InFastGeo);
 }
 
@@ -559,23 +560,23 @@ namespace FastGeo::Private
 bool UFastGeoContainer::TickPrecachePSO_Sync(const UE::FTimeout& Timeout)
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	if (!bPrecachedPSOs)
+	if (!bProcessedPSOPrecaching)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::TickPrecachePSO_Sync);
-		check(!FastGeo::Private::GFastGeoAllowAsyncRenderWork);
+		check(!FFastGeoStreamingModule::IsAsyncRenderWorkAllowed());
 
-		bPrecachedPSOs = FastGeo::Private::AdvanceRenderStateBudgeted(PendingCreate.PrecachePSOState, Timeout, [](FFastGeoComponent* Component)
+		bProcessedPSOPrecaching = FastGeo::Private::AdvanceRenderStateBudgeted(PendingCreate.PrecachePSOState, Timeout, [](FFastGeoComponent* Component)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::PrecachePSOs);
 			Component->PrecachePSOs_Concurrent();
 		});
 
-		if (bPrecachedPSOs)
+		if (bProcessedPSOPrecaching)
 		{
 			PendingCreate.PrecachePSOState.Reset();
 		}
 	}
-	return bPrecachedPSOs;
+	return bProcessedPSOPrecaching;
 #endif
 	return true;
 }
@@ -584,7 +585,7 @@ bool UFastGeoContainer::TickCreateRenderState_Sync(const UE::FTimeout& Timeout)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::TickCreateRenderState_Sync);
 	check(IsInGameThread());
-	check(!FastGeo::Private::GFastGeoAllowAsyncRenderWork);
+	check(!FFastGeoStreamingModule::IsAsyncRenderWorkAllowed());
 
 	if (PendingCreate.RenderState.ComponentsToProcess.Num() > 0 && PendingCreate.RenderState.NumToProcess == 0)
 	{
@@ -616,7 +617,7 @@ bool UFastGeoContainer::TickDestroyRenderState_Sync(const UE::FTimeout& Timeout)
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::TickDestroyRenderState_Sync);
 	check(IsInGameThread());
-	check(!FastGeo::Private::GFastGeoAllowAsyncRenderWork);
+	check(!FFastGeoStreamingModule::IsAsyncRenderWorkAllowed());
 
 	FFastGeoComponentClusterPendingState::FRenderState& State = PendingDestroy.RenderState;
 	if (State.ComponentsToProcess.Num() > 0 && State.NumToProcess == 0)
@@ -659,7 +660,7 @@ void UFastGeoContainer::StartCreatePhysicsStateWork()
 {
 	if (const bool bHasPhysicsWork = !CollisionComponents.IsEmpty())
 	{
-		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorldSubsystem();
 		WorldSubsystem->PushAsyncCreatePhysicsStateJobs(this);
 	}
 }
@@ -668,14 +669,14 @@ void UFastGeoContainer::StartDestroyPhysicsStateWork()
 {
 	if (const bool bHasPhysicsWork = !CollisionComponents.IsEmpty())
 	{
-		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorldSubsystem();
 		WorldSubsystem->PushAsyncDestroyPhysicsStateJobs(this);
 	}
 }
 
 void UFastGeoContainer::TickPhysicsWork(bool bWaitForCompletion)
 {
-	if (FPhysScene* PhysScene = GetWorld()->GetPhysicsScene())
+	if (FPhysScene* PhysScene = GetPhysicsScene())
 	{
 		PhysScene->ProcessAsyncPhysicsStateJobs(bWaitForCompletion);
 	}
@@ -684,13 +685,12 @@ void UFastGeoContainer::TickPhysicsWork(bool bWaitForCompletion)
 void UFastGeoContainer::StartPrecachePSOWork()
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	if (FastGeo::Private::GFastGeoAllowAsyncRenderWork && !bPrecachedPSOs)
+	if (FFastGeoStreamingModule::IsAsyncRenderWorkAllowed() && !bProcessedPSOPrecaching)
 	{
-		bPrecachedPSOs = true;
-
+		bProcessedPSOPrecaching = true;
 		if (IsComponentPSOPrecachingEnabled())
 		{
-			UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+			UFastGeoWorldSubsystem* WorldSubsystem = GetWorldSubsystem();
 			WorldSubsystem->PushAsyncPrecachePSOsJob(this);
 		}
 	}
@@ -699,26 +699,26 @@ void UFastGeoContainer::StartPrecachePSOWork()
 
 void UFastGeoContainer::StartCreateRenderStateWork()
 {
-	if (FastGeo::Private::GFastGeoAllowAsyncRenderWork && !IsCreateRenderStateCompleted())
+	if (FFastGeoStreamingModule::IsAsyncRenderWorkAllowed() && !IsCreateRenderStateCompleted())
 	{
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 		// PSO precaching should have been started by UFastGeoWorldSubsystem::OnLevelStreamingStateChanged
-		if (!ensure(bPrecachedPSOs))
+		if (!ensure(bProcessedPSOPrecaching))
 		{
 			StartPrecachePSOWork();
-			check(bPrecachedPSOs);
+			check(bProcessedPSOPrecaching);
 		}
 #endif
-		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorldSubsystem();
 		WorldSubsystem->PushAsyncCreateRenderStateJob(this);
 	}
 }
 
 void UFastGeoContainer::StartDestroyRenderStateWork()
 {
-	if (FastGeo::Private::GFastGeoAllowAsyncRenderWork && !IsDestroyRenderStateCompleted())
+	if (FFastGeoStreamingModule::IsAsyncRenderWorkAllowed() && !IsDestroyRenderStateCompleted())
 	{
-		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorldSubsystem();
 		WorldSubsystem->PushAsyncDestroyRenderStateJob(this);
 	}
 }
@@ -726,7 +726,7 @@ void UFastGeoContainer::StartDestroyRenderStateWork()
 bool UFastGeoContainer::IsPrecachePSOCompleted() const
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	return bPrecachedPSOs && PendingCreate.PrecachePSOState.IsCompleted();
+	return bProcessedPSOPrecaching && PendingCreate.PrecachePSOState.IsCompleted();
 #else
 	return true;
 #endif
@@ -744,9 +744,9 @@ bool UFastGeoContainer::IsDestroyRenderStateCompleted() const
 
 void UFastGeoContainer::TickRenderWork(bool bWaitForCompletion)
 {
-	if (FastGeo::Private::GFastGeoAllowAsyncRenderWork)
+	if (FFastGeoStreamingModule::IsAsyncRenderWorkAllowed())
 	{
-		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorldSubsystem();
 		WorldSubsystem->ProcessAsyncRenderStateJobs(bWaitForCompletion);
 	}
 	else
@@ -757,7 +757,7 @@ void UFastGeoContainer::TickRenderWork(bool bWaitForCompletion)
 
 void UFastGeoContainer::TickRenderWork_Sync(bool bWaitForCompletion)
 {
-	if (FastGeo::Private::GFastGeoAllowAsyncRenderWork)
+	if (FFastGeoStreamingModule::IsAsyncRenderWorkAllowed())
 	{
 		return;
 	}
@@ -874,8 +874,62 @@ ULevel* UFastGeoContainer::GetLevel() const
 
 UWorld* UFastGeoContainer::GetWorld() const
 {
+	if (AsyncContext.IsInitialized())
+	{
+		return AsyncContext.GetWorld();
+	}
+	// Fallback when AsyncContext is not initialized (subsystem/time lookups are not safe from workers)
+	check(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelGameThread());
 	ULevel* Level = GetLevel();
 	return Level ? Level->GetWorld() : nullptr;
+}
+
+UFastGeoWorldSubsystem* UFastGeoContainer::GetWorldSubsystem() const
+{
+	if (AsyncContext.IsInitialized())
+	{
+		return AsyncContext.GetWorldSubsystem();
+	}
+	if (UWorld* World = GetWorld())
+	{
+		return World->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+	}
+	return nullptr;
+}
+
+FSceneInterface* UFastGeoContainer::GetScene() const
+{
+	if (AsyncContext.IsInitialized())
+	{
+		return AsyncContext.GetScene();
+	}
+	if (UWorld* World = GetWorld())
+	{
+		return World->Scene;
+	}
+	return nullptr;
+}
+
+FPhysScene* UFastGeoContainer::GetPhysicsScene() const
+{
+	if (AsyncContext.IsInitialized())
+	{
+		return AsyncContext.GetPhysicsScene();
+	}
+	if (UWorld* World = GetWorld())
+	{
+		return World->GetPhysicsScene();
+	}
+	return nullptr;
+}
+
+float UFastGeoContainer::GetWorldTimeSeconds() const
+{
+	if (AsyncContext.IsInitialized())
+	{
+		return AsyncContext.GetTimeSeconds();
+	}
+	return GetWorld()->GetTimeSeconds();
 }
 
 void UFastGeoContainer::OnNavigationInitDone(const UNavigationSystemBase& InNavigationSystem)
@@ -959,9 +1013,12 @@ void UFastGeoContainer::OnCreateRenderStateBegin_GameThread()
 	check(PendingCreate.RenderState.NumToProcess == 0);
 	check(PendingCreate.RenderState.TotalNumProcessed != PendingCreate.RenderState.ComponentsToProcess.Num());
 
-	PendingCreate.bIsInBlockingWait = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>()->IsWaitingForCompletion();
-
+	PendingCreate.bIsInBlockingWait = GetWorldSubsystem()->IsWaitingForCompletion();
 	PendingCreate.RenderState.NumToProcess = PendingCreate.RenderState.ComponentsToProcess.Num() - PendingCreate.RenderState.TotalNumProcessed;
+
+	// Refresh cached time (see FFastGeoDecalComponent::CreateRenderState)
+	AsyncContext.UpdateTimeSeconds(GetWorld()->GetTimeSeconds());
+
 }
 
 void UFastGeoContainer::OnDestroyRenderStateBegin_GameThread()
@@ -969,7 +1026,7 @@ void UFastGeoContainer::OnDestroyRenderStateBegin_GameThread()
 	check(PendingDestroy.RenderState.NumToProcess == 0);
 	check(PendingDestroy.RenderState.TotalNumProcessed != PendingDestroy.RenderState.ComponentsToProcess.Num());
 
-	PendingDestroy.bIsInBlockingWait = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>()->IsWaitingForCompletion();
+	PendingDestroy.bIsInBlockingWait = GetWorldSubsystem()->IsWaitingForCompletion();
 
 	// TODO_FASTGEO: Evaluate if we need throttling of the async destruction task
 	PendingDestroy.RenderState.NumToProcess = PendingDestroy.RenderState.ComponentsToProcess.Num();
@@ -977,7 +1034,7 @@ void UFastGeoContainer::OnDestroyRenderStateBegin_GameThread()
 
 void UFastGeoContainer::OnCreateRenderState_Concurrent()
 {
-	check(FastGeo::Private::GFastGeoAllowAsyncRenderWork);
+	check(FFastGeoStreamingModule::IsAsyncRenderWorkAllowed());
 
 	static constexpr int32 MinNumElementsToProcessPerThread = 8;
 	const int32 NumComponentsToProcess = PendingCreate.RenderState.NumToProcess;
@@ -989,7 +1046,7 @@ void UFastGeoContainer::OnCreateRenderState_Concurrent()
 	int32 AvailableComponentsBudget;
 	int32 TimeEpoch;
 
-	UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+	UFastGeoWorldSubsystem* WorldSubsystem = GetWorldSubsystem();
 	WorldSubsystem->RequestAsyncRenderStateTasksBudget_Concurrent(AvailableTimeBudgetMS, AvailableComponentsBudget, TimeEpoch);
 	
 	const int32 ComponentsBudget = FMath::Min(NumComponentsToProcess, AvailableComponentsBudget);
@@ -1056,7 +1113,7 @@ void UFastGeoContainer::OnDestroyRenderState_Concurrent()
 
 void UFastGeoContainer::OnCreateRenderStateEnd_GameThread()
 {
-	if (FastGeo::Private::GFastGeoAllowAsyncRenderWork)
+	if (FFastGeoStreamingModule::IsAsyncRenderWorkAllowed())
 	{
 		check(PendingCreate.RenderState.NumToProcess != 0);
 		check(PendingCreate.RenderState.TotalNumProcessed != PendingCreate.RenderState.ComponentsToProcess.Num());
@@ -1069,7 +1126,7 @@ void UFastGeoContainer::OnCreateRenderStateEnd_GameThread()
 
 	if (!IsCreateRenderStateCompleted())
 	{
-		check(FastGeo::Private::GFastGeoAllowAsyncRenderWork);
+		check(FFastGeoStreamingModule::IsAsyncRenderWorkAllowed());
 		StartCreateRenderStateWork();
 	}
 	else
@@ -1084,7 +1141,7 @@ void UFastGeoContainer::OnCreateRenderStateEnd_GameThread()
 
 void UFastGeoContainer::OnDestroyRenderStateEnd_GameThread()
 {
-	if (FastGeo::Private::GFastGeoAllowAsyncRenderWork)
+	if (FFastGeoStreamingModule::IsAsyncRenderWorkAllowed())
 	{
 		check(PendingDestroy.RenderState.NumToProcess != 0);
 		check(PendingDestroy.RenderState.TotalNumProcessed != PendingDestroy.RenderState.ComponentsToProcess.Num());
@@ -1097,7 +1154,7 @@ void UFastGeoContainer::OnDestroyRenderStateEnd_GameThread()
 
 	if (!IsDestroyRenderStateCompleted())
 	{
-		check(FastGeo::Private::GFastGeoAllowAsyncRenderWork);
+		check(FFastGeoStreamingModule::IsAsyncRenderWorkAllowed());
 		StartDestroyRenderStateWork();
 	}
 	else
@@ -1158,6 +1215,52 @@ void UFastGeoContainer::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	{
 		ComponentCluster.PreSave(ObjectSaveContext);
 	});
+
+	// Collect base materials and Nanite overrides into separate sets.
+	// Base materials go to hard refs. 
+	// Nanite overrides go to soft refs (may be stripped on non-Nanite platforms via FMaterialOverrideNanite::Serialize).
+	if (ObjectSaveContext.IsCooking())
+	{
+		TSet<UMaterialInterface*> BaseSet;
+		TSet<UMaterialInterface*> NaniteOverrideSet;
+
+		ForEachComponentCluster([&BaseSet, &NaniteOverrideSet](const FFastGeoComponentCluster& Cluster)
+		{
+			Cluster.ForEachComponent<FFastGeoComponent>([&BaseSet, &NaniteOverrideSet](const FFastGeoComponent& Comp)
+			{
+				Comp.ForEachMaterial([&BaseSet, &NaniteOverrideSet](UMaterialInterface* Mat, bool bIsNaniteOverride)
+				{
+					if (bIsNaniteOverride)
+					{
+						NaniteOverrideSet.Add(Mat);
+					}
+					else
+					{
+						BaseSet.Add(Mat);
+					}
+				});
+			});
+		});
+
+		// If a Nanite override is also used directly as a base material, keep it in hard refs only
+		NaniteOverrideSet = NaniteOverrideSet.Difference(BaseSet);
+
+		MaterialAssetHardRefs.Reset(BaseSet.Num());
+		for (UMaterialInterface* Mat : BaseSet)
+		{
+			MaterialAssetHardRefs.Add(Mat);
+		}
+
+		MaterialAssetNaniteOverrideSoftRefs.Reset(NaniteOverrideSet.Num());
+		for (UMaterialInterface* Mat : NaniteOverrideSet)
+		{
+			MaterialAssetNaniteOverrideSoftRefs.Emplace(Mat);
+		}
+
+		// Clear transient cache (will be rebuilt at load time)
+		CachedMaterialAssets.Reset();
+		bMaterialAssetsCached = false;
+	}
 }
 #endif
 
@@ -1255,6 +1358,11 @@ void UFastGeoContainer::Serialize(FArchive& Ar)
 	{
 		// Once loaded, initialize component clusters & components dynamic properties
 		InitializeDynamicProperties(true);
+
+		// Resolve pre-computed material hard/soft refs into one single cached array.
+		// All material packages are loaded (hard-referenced via Assets).
+		// Stripped materials like Nanite overrides on non-Nanite platform will be skipped.
+		CacheMaterialAssets();
 	}
 #endif
 }
@@ -1265,11 +1373,23 @@ void UFastGeoContainer::SerializeComponentClusters(FArchive& Ar)
 	Ar << HLODs;
 }
 
+void UFastGeoContainer::OnPrecachePSOsBegin_GameThread()
+{
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnPrecachePSOsBegin_GameThread);
+	check(FFastGeoStreamingModule::IsAsyncRenderWorkAllowed());
+	check(IsComponentPSOPrecachingEnabled());
+	
+	// PSO precaching can run before StartRegisterTransition, so initialize all prerequisites now.
+	InitializePrerequisites();
+#endif
+}
+
 void UFastGeoContainer::OnPrecachePSOs_Concurrent()
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnPrecachePSOs_Concurrent);
-
+	check(FFastGeoStreamingModule::IsAsyncRenderWorkAllowed());
 	check(IsComponentPSOPrecachingEnabled());
 
 	ForEachComponentCluster([](FFastGeoComponentCluster& ComponentCluster)
@@ -1287,6 +1407,172 @@ void UFastGeoContainer::PrecachePSOs()
 	// This function is currently only starting precaching when running in async mode
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::PrecachePSOs_GameThread);
 	StartPrecachePSOWork();
+}
+
+void UFastGeoContainer::ForEachMaterialAsset(TFunctionRef<void(UMaterialInterface*)> Func)
+{
+	// Cooked builds: already resolved from soft refs in Serialize (ALT).
+	// PIE / Transient FastGeoContainer: build from component walk on first call (runs once on GT).
+	if (!bMaterialAssetsCached)
+	{
+		BuildMaterialAssets();
+	}
+
+	for (UMaterialInterface* Mat : CachedMaterialAssets)
+	{
+		Func(Mat);
+	}
+}
+
+void UFastGeoContainer::BuildMaterialAssets()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::BuildMaterialAssets);
+
+	TSet<UMaterialInterface*> UniqueSet;
+
+	ForEachComponentCluster([&UniqueSet](const FFastGeoComponentCluster& Cluster)
+	{
+		Cluster.ForEachComponent<FFastGeoComponent>([&UniqueSet](const FFastGeoComponent& Comp)
+		{
+			Comp.ForEachMaterial([&UniqueSet](UMaterialInterface* Mat, bool /*bIsNaniteOverride*/)
+			{
+				UniqueSet.Add(Mat);
+			});
+		});
+	});
+
+	CachedMaterialAssets = UniqueSet.Array();
+	bMaterialAssetsCached = true;
+}
+
+#if !WITH_EDITOR
+void UFastGeoContainer::CacheMaterialAssets()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::CacheMaterialAssets);
+
+	CachedMaterialAssets = MaterialAssetHardRefs;
+	CachedMaterialAssets.Reserve(CachedMaterialAssets.Num() + MaterialAssetNaniteOverrideSoftRefs.Num());
+
+	// Resolve Nanite overrides, stripped materials (e.g. Nanite override on non-Nanite platform) resolve to null and are skipped
+	for (const TSoftObjectPtr<UMaterialInterface>& SoftRef : MaterialAssetNaniteOverrideSoftRefs)
+	{
+		if (UMaterialInterface* Mat = SoftRef.Get())
+		{
+			CachedMaterialAssets.Add(Mat);
+		}
+	}
+
+	bMaterialAssetsCached = true;
+}
+#endif
+
+/**
+ * Cache world/scene/physics/subsystem pointers for worker-thread access.
+ * Workers read cached pointers instead of performing lookups not safe from
+ * generic workers (e.g., subsystem collection access, world time reads).
+ */
+void FFastGeoAsyncContext::Initialize(UFastGeoContainer& Container)
+{
+	if (bInitialized)
+	{
+		return;
+	}
+
+	check(IsInGameThread());
+
+	World = Container.GetWorld();
+	check(World);
+	Scene = World->Scene;
+	check(Scene);
+	PhysicsScene = World->GetPhysicsScene();
+	check(PhysicsScene);
+	WorldSubsystem = World->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+	TimeSeconds = World->GetTimeSeconds();
+	bInitialized = true;
+}
+
+/**
+ * Pre-call ConditionalPostLoad on all materials referenced by this container.
+ * This is necessary because we don't want any of these function to call
+ * ConditionalPostLoad on materials from worker threads:
+ *     - UMaterialInstance::PrecachePSOs
+ *     - FStaticMeshComponentHelper::GetMaterial
+ *     - FStaticMeshComponentHelper::GetUsedRayTracingOnlyMaterials
+ * 
+ * Note that once the preemptive ConditionalPostLoad is removed from these functions,
+ * this prerequisite step can be removed.
+ */
+void FFastGeoMaterialPostLoadInit::Initialize(UFastGeoContainer& Container)
+{
+	if (bInitialized)
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoMaterialPostLoadInit::Initialize);
+	check(IsInGameThread());
+
+	Container.ForEachMaterialAsset([](UMaterialInterface* Mat)
+	{
+		if (Mat->HasAnyFlags(RF_NeedPostLoad))
+		{
+			Mat->ConditionalPostLoad();
+		}
+	});
+
+	bInitialized = true;
+}
+
+/**
+ * Warm all materials relevance cache because so that FastGeo 
+ * workers call to functions below will the thread safe:
+ *     - FMeshComponentHelper::GetMaterialRelevance
+ *     - FNaniteResourcesHelper::AuditMaterials
+ *     - FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl
+ */
+void FFastGeoMaterialRelevanceInit::Initialize(UFastGeoContainer& Container)
+{
+#if !WITH_EDITOR
+	if (bInitialized || !FFastGeoStreamingModule::IsAsyncRenderWorkAllowed())
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoMaterialRelevanceInit::Initialize);
+	check(IsInGameThread());
+
+	const EShaderPlatform Platform = Container.GetWorld()->Scene->GetShaderPlatform();
+
+	Container.ForEachMaterialAsset([Platform](UMaterialInterface* Mat)
+	{
+		Mat->WarmRelevanceCache(Platform);
+	});
+
+	// Also pre-warm default material on the GameThread (UMaterial::GetDefaultMaterial lazy init has check(IsInGameThread())).
+	if (UMaterialInterface* DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface))
+	{
+		DefaultMaterial->WarmRelevanceCache(Platform);
+	}
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	// Also pre-warm PSO fallback material
+	if (UMaterialInterface* PSOFallbackMaterial = UPSOPrecacheSettingsManager::GetFallbackMaterial())
+	{
+		PSOFallbackMaterial->WarmRelevanceCache(Platform);
+	}
+#endif
+
+	bInitialized = true;
+#endif
+}
+
+void UFastGeoContainer::InitializePrerequisites()
+{
+	check(IsInGameThread());
+
+	AsyncContext.Initialize(*this);
+	MaterialPostLoadInit.Initialize(*this);
+	MaterialRelevanceInit.Initialize(*this);
 }
 
 void UFastGeoContainer::InitializeDynamicProperties(bool bInitForPlay)
@@ -1337,7 +1623,7 @@ void UFastGeoContainer::OnCreatePhysicsStateBegin_GameThread()
 
 		UWorld* World = GetWorld();
 		check(World);
-		FPhysScene* PhysScene = World->GetPhysicsScene();
+		FPhysScene* PhysScene = GetPhysicsScene();
 		check(PhysScene);
 		PhysScene->PushAsyncCreatePhysicsStateJob(this);
 	}
@@ -1356,7 +1642,7 @@ void UFastGeoContainer::OnDestroyPhysicsStateBegin_GameThread()
 
 		UWorld* World = GetWorld();
 		check(World);
-		FPhysScene* PhysScene = World->GetPhysicsScene();
+		FPhysScene* PhysScene = GetPhysicsScene();
 		check(PhysScene);
 		verify(PhysScene->PushAsyncDestroyPhysicsStateJob(this));
 	}

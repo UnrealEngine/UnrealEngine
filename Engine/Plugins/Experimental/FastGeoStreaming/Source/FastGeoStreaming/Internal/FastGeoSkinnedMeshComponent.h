@@ -30,8 +30,9 @@ public:
 	virtual void InitializeFromComponent(UActorComponent* Component) override;
 #endif
 	//~ End FFastGeoComponent interface
-	
+
 	//~ Begin FFastGeoPrimitiveComponent interface
+	virtual void ForEachMaterial(TFunctionRef<void(UMaterialInterface*, bool bIsNaniteOverride)> Func) const override;
 	virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
 	virtual int32 GetNumMaterials() const override;
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;

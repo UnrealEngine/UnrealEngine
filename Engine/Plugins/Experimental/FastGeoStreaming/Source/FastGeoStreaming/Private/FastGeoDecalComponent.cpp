@@ -45,6 +45,14 @@ void FFastGeoDecalComponent::InitializeFromComponent(UActorComponent* Component)
 }
 #endif
 
+void FFastGeoDecalComponent::ForEachMaterial(TFunctionRef<void(UMaterialInterface*, bool bIsNaniteOverride)> Func) const
+{
+	if (SceneProxyDesc.DecalMaterial)
+	{
+		Func(SceneProxyDesc.DecalMaterial, false);
+	}
+}
+
 void FFastGeoDecalComponent::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
@@ -117,7 +125,7 @@ void FFastGeoDecalComponent::CreateRenderState(FRegisterComponentContext* Contex
 	SceneProxy = CreateSceneProxy(Error);
 	if (SceneProxy)
 	{
-		const float SpawnTime = GetWorld()->GetTimeSeconds();
+		const float SpawnTime = GetWorldTimeSeconds();
 		TArray<FDeferredDecalUpdateParams> DecalsToAdd;
 		DecalsToAdd.Add(
 		{

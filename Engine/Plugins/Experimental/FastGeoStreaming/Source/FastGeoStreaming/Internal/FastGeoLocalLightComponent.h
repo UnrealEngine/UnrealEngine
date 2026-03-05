@@ -20,6 +20,7 @@ public:
 	virtual ~FFastGeoLocalLightComponent() = default;
 
 	//~ Begin FFastGeoComponent interface
+	virtual void ForEachMaterial(TFunctionRef<void(UMaterialInterface*, bool bIsNaniteOverride)> Func) const override;
 	virtual void Serialize(FArchive& Ar) override;
 	virtual bool ShouldComponentAddToRenderScene() const override;
 	virtual void CreateRenderState(FRegisterComponentContext* Context) override;
