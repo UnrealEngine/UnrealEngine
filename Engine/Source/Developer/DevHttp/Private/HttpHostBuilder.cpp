@@ -209,7 +209,7 @@ bool FHttpHostBuilder::BenchmarkHostList(TConstArrayView<FString> InHostCandidat
 {
 	const double StartTime = FPlatformTime::Seconds();
 
-	constexpr uint32 MaxTotalConnections = 8;
+	const uint32 MaxTotalConnections = InHostCandidates.Num();
 	FHttpConnectionPoolParams ConnectionPoolParams;
 	ConnectionPoolParams.MaxConnections = MaxTotalConnections;
 	ConnectionPoolParams.MinConnections = MaxTotalConnections;
