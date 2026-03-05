@@ -270,12 +270,10 @@ void CompactStateBufferCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 [numthreads(1, 1, 1)]
 void BuildIndirectDrawArgsCS()
 {
-	uint SymbolCount = min(ShaderPrintData.MaxSymbolCount, SymbolsBuffer[SHADER_PRINT_COUNTER_OFFSET_SYMBOL]);
-
-	RWIndirectDrawArgsBuffer[0] = 6;
-	RWIndirectDrawArgsBuffer[1] = SymbolCount * 2; // Main glyph + drop shadow
-	RWIndirectDrawArgsBuffer[2] = 0;
-	RWIndirectDrawArgsBuffer[3] = 0;
+	const uint SymbolCount = min(ShaderPrintData.MaxSymbolCount, SymbolsBuffer[SHADER_PRINT_COUNTER_OFFSET_SYMBOL]);
+	const uint IndexCount = 6;
+	const uint InstanceCount = SymbolCount * 2; // Main glyph + drop shadow;
+	WriteIndirectIndexedDrawArgs(RWIndirectDrawArgsBuffer, 0, IndexCount, InstanceCount);
 }
 
 

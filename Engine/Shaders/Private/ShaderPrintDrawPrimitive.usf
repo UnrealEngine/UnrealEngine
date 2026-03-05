@@ -126,11 +126,8 @@ void ShaderDrawDebugCopyCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	const uint Index    = bLine ? SHADER_PRINT_COUNTER_OFFSET_LINE : SHADER_PRINT_COUNTER_OFFSET_TRIANGLE;
 	const uint MaxCount = bLine ? ShaderPrintData.MaxLineCount : ShaderPrintData.MaxTriangleCount;
 
-	const uint IndirectArgInstanceCount = min(MaxCount, ElementBuffer[Index]);
-
-	RWIndirectArgs[0] = bLine ? 2 : 3; // Line or Triangle primitive
-	RWIndirectArgs[1] = IndirectArgInstanceCount;
-	RWIndirectArgs[2] = 0;
-	RWIndirectArgs[3] = 0;
+	const uint IndexCount = bLine ? 2 : 3; // Line or Triangle primitive
+	const uint InstanceCount = min(MaxCount, ElementBuffer[Index]);
+	WriteIndirectIndexedDrawArgs(RWIndirectArgs, 0, IndexCount, InstanceCount);
 }
 #endif

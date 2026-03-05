@@ -609,7 +609,6 @@ namespace ShaderPrint
 			SHADER_PARAMETER(FMatrix44f, TranslatedWorldToClip)
 			SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ShaderDrawDebugPrimitive)
-			RDG_BUFFER_ACCESS(IndirectBuffer, ERHIAccess::IndirectArgs)
 		END_SHADER_PARAMETER_STRUCT()
 
 		class FPrimitiveType : SHADER_PERMUTATION_INT("PERMUTATION_PRIMITIVE_TYPE", 2);
@@ -675,6 +674,7 @@ namespace ShaderPrint
 	BEGIN_SHADER_PARAMETER_STRUCT(FShaderDrawVSPSParameters , )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FShaderDrawDebugVS::FParameters, VS)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FShaderDrawDebugPS::FParameters, PS)
+		RDG_BUFFER_ACCESS(IndirectBuffer, ERHIAccess::IndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
 
 
@@ -1086,7 +1086,7 @@ namespace ShaderPrint
 	{
 		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 
-		FRDGBufferRef IndirectBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndirectParameters>(1), TEXT("ShaderDraw.IndirectBuffer"), ERDGBufferFlags::None);
+		FRDGBufferRef IndirectBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndexedIndirectParameters>(1), TEXT("ShaderDraw.IndirectBuffer"), ERDGBufferFlags::None);
 		{
 			FShaderDrawDebugCopyCS::FParameters* Parameters = GraphBuilder.AllocParameters<FShaderDrawDebugCopyCS::FParameters>();
 			Parameters->ElementBuffer = ShaderPrintPrimitiveBufferSRV;
@@ -1128,13 +1128,13 @@ namespace ShaderPrint
 		PassParameters->PS.bCheckerboardEnabled = bLines ? 1u : 0u;
 		PassParameters->PS.bDrawOccludedLines = CVarDrawOccludedLines.GetValueOnRenderThread() != 0 ? 1 : 0;
 		PassParameters->VS.ShaderDrawDebugPrimitive = ShaderPrintPrimitiveBufferSRV;
-		PassParameters->VS.IndirectBuffer = IndirectBuffer;
 		PassParameters->VS.Common = ShaderPrintData.UniformBuffer;
+		PassParameters->IndirectBuffer = IndirectBuffer;
 
 		ValidateShaderParameters(PixelShader, PassParameters->PS);
-		ClearUnusedGraphResources(PixelShader, &PassParameters->PS, { IndirectBuffer });
+		ClearUnusedGraphResources(PixelShader, &PassParameters->PS);
 		ValidateShaderParameters(VertexShader, PassParameters->VS);
-		ClearUnusedGraphResources(VertexShader, &PassParameters->VS, { IndirectBuffer });
+		ClearUnusedGraphResources(VertexShader, &PassParameters->VS);
 
 		const FIntRect Viewport = UnscaledViewRect;
 		GraphBuilder.AddPass(
@@ -1144,7 +1144,7 @@ namespace ShaderPrint
 			[VertexShader, PixelShader, PassParameters, IndirectBuffer, Viewport, bLines](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				// Marks the indirect draw parameter as used by the pass, given it's not used directly by any of the shaders.
-				PassParameters->VS.IndirectBuffer->MarkResourceAsUsed();
+				PassParameters->IndirectBuffer->MarkResourceAsUsed();
 
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -1162,7 +1162,7 @@ namespace ShaderPrint
 				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
 
 				// Marks the indirect draw parameter as used by the pass, given it's not used directly by any of the shaders.
-				FRHIBuffer* IndirectBufferRHI = PassParameters->VS.IndirectBuffer->GetIndirectRHICallBuffer();
+				FRHIBuffer* IndirectBufferRHI = PassParameters->IndirectBuffer->GetIndirectRHICallBuffer();
 				check(IndirectBufferRHI != nullptr);
 				RHICmdList.DrawIndexedPrimitiveIndirect(bLines ? GLineIndexBuffer.IndexBufferRHI : GTriangleIndexBuffer.IndexBufferRHI, IndirectBufferRHI, 0);
 			});
