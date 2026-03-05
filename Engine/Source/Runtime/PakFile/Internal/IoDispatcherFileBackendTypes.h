@@ -52,11 +52,7 @@ private:
 struct FFileIoStoreContainerFile
 {
 	FFileIoStoreContainerFile() = default;
-	FFileIoStoreContainerFile(FFileIoStoreContainerFile&&) = default;
-	FFileIoStoreContainerFile(const FFileIoStoreContainerFile&) = delete;
-
-	FFileIoStoreContainerFile& operator=(FFileIoStoreContainerFile&&) = default;
-	FFileIoStoreContainerFile& operator=(const FFileIoStoreContainerFile&) = delete;
+	UE_NONCOPYABLE(FFileIoStoreContainerFile);
 
 	uint64 PartitionSize = 0;
 	uint64 CompressionBlockSize = 0;
@@ -69,12 +65,28 @@ struct FFileIoStoreContainerFile
 	TConstArrayView<FSHAHash> BlockSignatureTable;
 	TArray<FFileIoStoreContainerFilePartition> Partitions;
 	uint32 ContainerInstanceId = 0;
+	std::atomic_int32_t RefCount{0};
 
 	void GetPartitionAndOffset(uint64 TocOffset, FFileIoStoreContainerFilePartition*& OutPartition, uint64& OutOffset)
 	{
 		int32 PartitionIndex = int32(TocOffset / PartitionSize);
 		OutPartition = &Partitions[PartitionIndex];
 		OutOffset = TocOffset % PartitionSize;
+	}
+
+	void Empty()
+	{
+		PartitionSize = 0;
+		CompressionBlockSize = 0;
+		CompressionMethods.Empty();
+		CompressionBlocks = TConstArrayView<FIoStoreTocCompressedBlockEntry>();
+		FilePath.Empty();
+		EncryptionKeyGuid = FGuid();
+		EncryptionKey = FAES::FAESKey();
+		ContainerFlags = EIoContainerFlags::None;
+		BlockSignatureTable = TConstArrayView<FSHAHash>();
+		Partitions.Empty();
+		ContainerInstanceId = 0;
 	}
 };
 
