@@ -234,15 +234,10 @@ public:
 	virtual bool IsFilterBarVisible() const override;
 	virtual void ToggleFilterBarVisibility() override;
 
-	virtual bool IsFilterBarLayout(const EFilterBarLayout InLayout) const override;
-	virtual void SetToVerticalLayout() override;
-	virtual void SetToHorizontalLayout() override;
-	virtual void ToggleFilterBarLayout() override;
-
 	bool IsFilterSupported(const TSharedRef<FSequencerTrackFilter>& InFilter) const;
 	bool IsFilterSupported(const FString& InFilterName) const;
 
-	virtual FOnFilterBarStateChanged& OnStateChanged() override { return StateChangedEvent; }
+	virtual FOnVisibilityChanged& OnVisibilityChanged() override { return VisibilityChangedEvent; }
 	virtual FSimpleMulticastDelegate& OnRequestUpdate() override { return RequestUpdateEvent; }
 	virtual FSimpleMulticastDelegate& OnTextFilterTextChanged() override { return OnTextFilterTextChangedEvent; }
 	virtual FMuteStateChangedDelegate& OnMuteFiltersChanged() override { return OnMuteFiltersChangedEvent; }
@@ -302,7 +297,7 @@ protected:
 	FSequencerFilterData FilterData;
 
 	FSequencerFiltersChanged FiltersChangedEvent;
-	FOnFilterBarStateChanged StateChangedEvent;
+	FOnVisibilityChanged VisibilityChangedEvent;
 	FSimpleMulticastDelegate RequestUpdateEvent;
 	FSimpleMulticastDelegate OnTextFilterTextChangedEvent;
 	FMuteStateChangedDelegate OnMuteFiltersChangedEvent;

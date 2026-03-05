@@ -19,9 +19,6 @@ public:
 	SLATE_BEGIN_ARGS(SFilterBarSwitcher) {}
 		/** View-model determines the ELinkedFilterMode driving the displayed content. */
 		SLATE_ARGUMENT(TSharedPtr<FLinkedFilterViewModel>, LinkedFilterViewModel)
-
-		/** The layout that determines how the filters are laid out */
-		SLATE_ARGUMENT(EFilterBarLayout, FilterBarLayout)
 	SLATE_END_ARGS()
 	
 	void Construct(const FArguments& InArgs);

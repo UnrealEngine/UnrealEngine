@@ -39,8 +39,6 @@ void SSequencerFilterBar::Construct(const FArguments& InArgs, const TSharedRef<F
 {
 	WeakFilterBar = InFilterBar;
 
-	FilterBarLayout = InArgs._FilterBarLayout;
-	bCanChangeOrientation = InArgs._CanChangeOrientation;
 	FilterPillStyle = InArgs._FilterPillStyle;
 
 	ContextMenu = MakeShared<FSequencerFilterBarContextMenu>();
@@ -51,32 +49,15 @@ void SSequencerFilterBar::Construct(const FArguments& InArgs, const TSharedRef<F
 
 	ChildSlot
 	[
-		SAssignNew(FilterBoxWidget, SWidgetSwitcher)
-		.WidgetIndex_Lambda([this]()
-			{
-				return (FilterBarLayout == EFilterBarLayout::Horizontal) ? 0 : 1;
-			})
-		+ SWidgetSwitcher::Slot()
-		.Padding(FMargin(0.f, 2.f, 0.f, 0.f))
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			[
-				HorizontalContainerWidget.ToSharedRef()
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				HorizontalContainerWidget->CreateWrapButton()
-			]
+			HorizontalContainerWidget.ToSharedRef()
 		]
-		+ SWidgetSwitcher::Slot()
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
 		[
-			SAssignNew(VerticalContainerWidget, SScrollBox)
-			.Visibility_Lambda([this]()
-				{
-				   return HasAnyFilterWidgets() ? EVisibility::Visible : EVisibility::Collapsed;
-				})
+			HorizontalContainerWidget->CreateWrapButton()
 		]
 	];
 	
@@ -117,29 +98,6 @@ TSharedPtr<FSequencerFilterBar> SSequencerFilterBar::GetFilterBar() const
 	return WeakFilterBar.Pin();
 }
 
-EFilterBarLayout SSequencerFilterBar::GetLayout() const
-{
-	return FilterBarLayout;
-}
-
-void SSequencerFilterBar::SetLayout(const EFilterBarLayout InFilterBarLayout)
-{
-	if (!bCanChangeOrientation)
-	{
-		return;
-	}
-
-	FilterBarLayout = InFilterBarLayout;
-
-	HorizontalContainerWidget->ClearChildren();
-	VerticalContainerWidget->ClearChildren();
-
-	for (const TPair<TSharedRef<FSequencerTrackFilter>, TSharedRef<SSequencerFilter>>& FilterPair : FilterWidgets)
-	{
-		AddWidgetToLayout(FilterPair.Value);
-	}
-}
-
 bool SSequencerFilterBar::HasAnyFilterWidgets() const
 {
 	return FilterWidgets.Num() > 0;
@@ -147,48 +105,17 @@ bool SSequencerFilterBar::HasAnyFilterWidgets() const
 
 void SSequencerFilterBar::AddWidgetToLayout(const TSharedRef<SWidget>& InWidget)
 {
-	FMargin SlotPadding = FMargin(1); // default editor-wide is FMargin(4, 2) for vertical only
-
-	if (FilterBarLayout == EFilterBarLayout::Horizontal)
-	{
-		switch (FilterPillStyle)
-		{
-		case EFilterPillStyle::Basic:
-			SlotPadding = FMargin(1); // default editor-wide is 2
-			break;
-		case EFilterPillStyle::Default:
-		default:
-			SlotPadding = FMargin(1); // default editor-wide is 3
-		}
-
-		HorizontalContainerWidget->AddSlot()
-			.AutoWidth()
-			.Padding(SlotPadding)
-			[
-				InWidget
-			];
-	}
-	else
-	{
-		VerticalContainerWidget->AddSlot()
-			.AutoSize()
-			.Padding(SlotPadding)
-			[
-				InWidget
-			];
-	}
+	HorizontalContainerWidget->AddSlot()
+		.AutoWidth()
+		.Padding(1)
+		[
+			InWidget
+		];
 }
 
 void SSequencerFilterBar::RemoveWidgetFromLayout(const TSharedRef<SWidget>& InWidget)
 {
-	if (FilterBarLayout == EFilterBarLayout::Horizontal)
-	{
-		HorizontalContainerWidget->RemoveSlot(InWidget);
-	}
-	else
-	{
-		VerticalContainerWidget->RemoveSlot(InWidget);
-	}
+	HorizontalContainerWidget->RemoveSlot(InWidget);
 }
 
 void SSequencerFilterBar::CreateAndAddFilterWidget(const TSharedRef<FSequencerTrackFilter>& InFilter)
@@ -430,15 +357,7 @@ void SSequencerFilterBar::OnFiltersChanged(const ESequencerFilterChange InChange
 void SSequencerFilterBar::OnMuteStateChanged(bool bNewIsMuted)
 {
 	const bool bIsEnabled = !bNewIsMuted;
-	if (HorizontalContainerWidget.IsValid())
-	{
-		HorizontalContainerWidget->SetEnabled(bIsEnabled);
-	}
-
-	if (VerticalContainerWidget.IsValid())
-	{
-		VerticalContainerWidget->SetEnabled(bIsEnabled);
-	}
+	HorizontalContainerWidget->SetEnabled(bIsEnabled);
 }
 
 void SSequencerFilterBar::CreateFilterWidgetsFromConfig()

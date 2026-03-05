@@ -591,7 +591,9 @@ public:
 	UE_API bool IsFilterBarVisible() const;
 	UE_API void SetFilterBarVisible(const bool bInVisible);
 
+	UE_DEPRECATED(5.8, "Sequencer now only uses horizontal layout")
 	UE_API EFilterBarLayout GetFilterBarLayout() const;
+	UE_DEPRECATED(5.8, "Sequencer now only uses horizontal layout")
 	UE_API void SetFilterBarLayout(const EFilterBarLayout InLayout);
 
 	UE_API float GetLastFilterBarSizeCoefficient() const;
@@ -970,8 +972,9 @@ protected:
 	bool bFilterBarVisible;
 
 	/** Last saved layout orientation of the filter bar to restore after closed */
-	UPROPERTY(config, EditAnywhere, Category = Filtering)
-	EFilterBarLayout LastFilterBarLayout;
+	UE_DEPRECATED(5.8, "Sequencer now only uses horizontal layout")
+	UPROPERTY(config)
+	EFilterBarLayout LastFilterBarLayout_DEPRECATED;
 
 	/** Last saved size of the filter bar to restore after closed */
 	UPROPERTY(config)

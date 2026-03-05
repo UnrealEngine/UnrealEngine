@@ -210,16 +210,6 @@ void FSequencerFilterBar::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &FSequencerFilterBar::IsFilterBarVisible));
 
-	CommandList->MapAction(TrackFilterCommands.SetToVerticalLayout,
-		FExecuteAction::CreateSP(this, &FSequencerFilterBar::SetToVerticalLayout),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FSequencerFilterBar::IsFilterBarLayout, EFilterBarLayout::Vertical));
-
-	CommandList->MapAction(TrackFilterCommands.SetToHorizontalLayout,
-		FExecuteAction::CreateSP(this, &FSequencerFilterBar::SetToHorizontalLayout),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FSequencerFilterBar::IsFilterBarLayout, EFilterBarLayout::Horizontal));
-
 	CommandList->MapAction(TrackFilterCommands.ResetFilters,
 		FExecuteAction::CreateSP(this, &FSequencerFilterBar::ResetFilters),
 		FCanExecuteAction::CreateSP(this, &FSequencerFilterBar::CanResetFilters));
@@ -1659,57 +1649,8 @@ void FSequencerFilterBar::ToggleFilterBarVisibility()
 	}
 
 	const bool bNewVisibility = !Settings->IsFilterBarVisible();
-
 	Settings->SetFilterBarVisible(bNewVisibility);
-
-	StateChangedEvent.Broadcast(bNewVisibility, Settings->GetFilterBarLayout());
-}
-
-bool FSequencerFilterBar::IsFilterBarLayout(const EFilterBarLayout InLayout) const
-{
-	if (const USequencerSettings* const Settings = Sequencer.GetSequencerSettings())
-	{
-		return (Settings->GetFilterBarLayout() == InLayout);
-	}
-	return false;
-}
-
-void FSequencerFilterBar::SetToVerticalLayout()
-{
-	USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
-	if (!Settings)
-	{
-		return;
-	}
-
-	Settings->SetFilterBarLayout(EFilterBarLayout::Vertical);
-
-	StateChangedEvent.Broadcast(IsFilterBarVisible(), Settings->GetFilterBarLayout());
-}
-
-void FSequencerFilterBar::SetToHorizontalLayout()
-{
-	USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
-	if (!Settings)
-	{
-		return;
-	}
-
-	Settings->SetFilterBarLayout(EFilterBarLayout::Horizontal);
-
-	StateChangedEvent.Broadcast(IsFilterBarVisible(), Settings->GetFilterBarLayout());
-}
-
-void FSequencerFilterBar::ToggleFilterBarLayout()
-{
-	if (IsFilterBarLayout(EFilterBarLayout::Horizontal))
-	{
-		SetToVerticalLayout();
-	}
-	else if (IsFilterBarLayout(EFilterBarLayout::Vertical))
-	{
-		SetToHorizontalLayout();
-	}
+	VisibilityChangedEvent.Broadcast(bNewVisibility);
 }
 
 bool FSequencerFilterBar::IsFilterSupported(const TSharedRef<FSequencerTrackFilter>& InFilter) const

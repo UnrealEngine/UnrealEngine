@@ -698,18 +698,10 @@ void FNavigationToolFilterBar::ActivateAllEnabledFilters(const bool bInActivate,
 		}
 	}
 
-	if (bInActivate)
+	// Broadcast state change if any filter is active, or all filters are being deactivated.
+	if (!bInActivate || HasAnyFilterActive(false, false, true, true, true))
 	{
-		// Broadcast state change if any filter is active
-		if (HasAnyFilterActive(false, false, true, true, true))
-		{
-			BroadcastStateChanged();
-		}
-	}
-	else
-	{
-		// Broadcast state change if all filters are being deactivated
-		BroadcastStateChanged();
+		ActivationStateChangedEvent.Broadcast();
 	}
 }
 
@@ -1471,10 +1463,8 @@ void FNavigationToolFilterBar::ToggleFilterBarVisibility()
 	}
 
 	const bool bNewVisibility = !ToolSettings->IsFilterBarVisible();
-
 	ToolSettings->SetFilterBarVisible(bNewVisibility);
-
-	StateChangedEvent.Broadcast(bNewVisibility, ToolSettings->GetFilterBarLayout());
+	VisibilityChangedEvent.Broadcast(bNewVisibility);
 }
 
 bool FNavigationToolFilterBar::IsFilterBarLayout(const EFilterBarLayout InLayout) const
@@ -1495,8 +1485,7 @@ void FNavigationToolFilterBar::SetToVerticalLayout()
 	}
 
 	ToolSettings->SetFilterBarLayout(EFilterBarLayout::Vertical);
-
-	StateChangedEvent.Broadcast(IsFilterBarVisible(), ToolSettings->GetFilterBarLayout());
+	LayoutChangedEvent.Broadcast(ToolSettings->GetFilterBarLayout());
 }
 
 void FNavigationToolFilterBar::SetToHorizontalLayout()
@@ -1508,8 +1497,7 @@ void FNavigationToolFilterBar::SetToHorizontalLayout()
 	}
 
 	ToolSettings->SetFilterBarLayout(EFilterBarLayout::Horizontal);
-
-	StateChangedEvent.Broadcast(IsFilterBarVisible(), ToolSettings->GetFilterBarLayout());
+	LayoutChangedEvent.Broadcast(ToolSettings->GetFilterBarLayout());
 }
 
 void FNavigationToolFilterBar::ToggleFilterBarLayout()
@@ -1737,13 +1725,6 @@ void FNavigationToolFilterBar::OnSearchTextSaved(const FText& InFilterText)
 	FCustomTextFilterData CustomTextFilterData;
 	CustomTextFilterData.FilterString = InFilterText;
 	CreateWindow_AddCustomTextFilter(CustomTextFilterData);
-}
-
-void FNavigationToolFilterBar::BroadcastStateChanged()
-{
-	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
-	const EFilterBarLayout Layout = ToolSettings ? ToolSettings->GetFilterBarLayout() : EFilterBarLayout::Horizontal;
-	StateChangedEvent.Broadcast(IsFilterBarVisible(), Layout);
 }
 
 void FNavigationToolFilterBar::BroadcastFiltersChanged(const TSharedRef<FNavigationToolFilter>& InFilter, const ENavigationToolFilterChange InChangeType)

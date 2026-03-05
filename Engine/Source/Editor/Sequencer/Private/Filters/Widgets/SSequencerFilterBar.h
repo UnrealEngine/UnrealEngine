@@ -20,17 +20,9 @@ class SSequencerFilterBar : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SSequencerFilterBar)
-		: _FilterBarLayout(EFilterBarLayout::Vertical)
-		, _CanChangeOrientation(true)
-		, _FilterPillStyle(EFilterPillStyle::Default)
+		: _FilterPillStyle(EFilterPillStyle::Default)
 		, _UseSectionsForCategories(true)
 	{}
-		/** The layout that determines how the filters are laid out */
-		SLATE_ARGUMENT(EFilterBarLayout, FilterBarLayout)
-
-		/** If true, allow dynamically changing the orientation and saving in the config */
-		SLATE_ARGUMENT(bool, CanChangeOrientation)
-
 		/** Determines how each individual filter pill looks like */
 		SLATE_ARGUMENT(EFilterPillStyle, FilterPillStyle)
 
@@ -49,9 +41,6 @@ public:
 	//~ End SWidget
 
 	TSharedPtr<FSequencerFilterBar> GetFilterBar() const;
-
-	EFilterBarLayout GetLayout() const;
-	void SetLayout(const EFilterBarLayout InFilterBarLayout);
 
 	bool HasAnyFilterWidgets() const;
 
@@ -94,12 +83,8 @@ protected:
 
 	TWeakPtr<FSequencerFilterBar> WeakFilterBar;
 
-	TSharedPtr<SWidgetSwitcher> FilterBoxWidget;
 	TSharedPtr<SFilterBarClippingHorizontalBox> HorizontalContainerWidget;
-	TSharedPtr<SScrollBox> VerticalContainerWidget;
 
-	EFilterBarLayout FilterBarLayout = EFilterBarLayout::Vertical;
-	bool bCanChangeOrientation = true;
 	EFilterPillStyle FilterPillStyle = EFilterPillStyle::Default;
 
 	TMap<TSharedRef<FSequencerTrackFilter>, TSharedRef<SSequencerFilter>> FilterWidgets;

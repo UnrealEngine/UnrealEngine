@@ -29,6 +29,14 @@ struct FSequencerFilterBarConfig
 
 public:
 	/** Common Filters */
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FSequencerFilterBarConfig() = default;
+	FSequencerFilterBarConfig(const FSequencerFilterBarConfig&) = default;
+	FSequencerFilterBarConfig(FSequencerFilterBarConfig&& Other) = default;
+	FSequencerFilterBarConfig& operator=(const FSequencerFilterBarConfig& Other) = default;
+	FSequencerFilterBarConfig& operator=(FSequencerFilterBarConfig&& Other) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	SEQUENCER_API bool IsFilterEnabled(const FString& InFilterName) const;
 	SEQUENCER_API bool SetFilterEnabled(const FString& InFilterName, const bool bInActive);
@@ -47,8 +55,9 @@ public:
 	SEQUENCER_API bool RemoveCustomTextFilter(const FString& InFilterName);
 
 	/** Filter Bar Layout */
-
+	UE_DEPRECATED(5.8, "Sequencer now uses horizontal filter layout.")
 	SEQUENCER_API EFilterBarLayout GetFilterBarLayout() const;
+	UE_DEPRECATED(5.8, "Sequencer now uses horizontal filter layout.")
 	SEQUENCER_API void SetFilterBarLayout(const EFilterBarLayout InLayout);
 
 protected:
@@ -61,6 +70,7 @@ protected:
 	TArray<FCustomTextFilterData> CustomTextFilters;
 
 	/** The layout style for the filter bar widget */
+	UE_DEPRECATED(5.8, "Sequencer now uses horizontal filter layout.")
 	UPROPERTY()
-	EFilterBarLayout FilterBarLayout = EFilterBarLayout::Vertical;
+	EFilterBarLayout FilterBarLayout_DEPRECATED = EFilterBarLayout::Vertical;
 };

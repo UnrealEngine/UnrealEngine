@@ -73,14 +73,17 @@ void FNavigationToolView::Init(const TSharedRef<FNavigationTool>& InTool, const 
 	FilterBar = MakeShared<FNavigationToolFilterBar>(*InTool);
 	FilterBar->Init();
 	FilterBar->BindCommands(GetBaseCommandList());
-	FilterBar->OnStateChanged().AddSPLambda(this,
-		[this](const bool bInIsVisible, const EFilterBarLayout InNewLayout)
+	
+	const auto IssueRebuild = [this]
+	{
+		if (const TSharedPtr<SNavigationToolView> ToolWidget = StaticCastSharedPtr<SNavigationToolView>(GetToolWidget()))
 		{
-			if (const TSharedPtr<SNavigationToolView> ToolWidget = StaticCastSharedPtr<SNavigationToolView>(GetToolWidget()))
-			{
-				ToolWidget->RebuildWidget();
-			}
-		});
+			ToolWidget->RebuildWidget();
+		}
+	};
+	FilterBar->OnVisibilityChanged().AddSPLambda(this, [IssueRebuild](auto){ IssueRebuild(); });
+	FilterBar->OnLayoutChanged().AddSPLambda(this, [IssueRebuild](auto){ IssueRebuild(); });
+	FilterBar->OnActivationStateChanged().AddSPLambda(this, [IssueRebuild]{ IssueRebuild(); });
 
 	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
 	{

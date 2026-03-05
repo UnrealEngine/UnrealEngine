@@ -187,7 +187,6 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 
 	SequencerPtr = InSequencer;
 	bIsActiveTimerRegistered = false;
-	bUserIsSelecting = false;
 	CachedClampRange = TRange<double>::Empty();
 	CachedViewRange = TRange<double>::Empty();
 	PendingFocus = FPendingWidgetFocus::MakeNoTextEdit();
@@ -365,7 +364,7 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 	// TODO UE-363287
 	if (const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar())
 	{
-		FilterBar->OnStateChanged().AddSP(this, &SSequencer::OnFilterBarStateChanged);
+		FilterBar->OnVisibilityChanged().AddSP(this, &SSequencer::OnFilterBarVisibilityChanged);
 		FilterBar->OnFiltersChanged().AddSP(this, &SSequencer::OnTrackFiltersChanged);
 	}
 
@@ -635,49 +634,8 @@ void SSequencer::RebuildFilterBarContent()
 
 TSharedRef<SWidget> SSequencer::ConstructFilterBarContent()
 {
-	using namespace UE::Sequencer;
-	
 	RebuildSearchAndFilterRow();
-	
-	if (!IsFilterBarVisible() || GetFilterBarLayout() == EFilterBarLayout::Horizontal)
-	{
-		return OutlinerAndTrackAreaContent.ToSharedRef();
-	}
-
-	const TSharedRef<SFilterBarSwitcher> FilterBarWidgetRef = FilterBarWidget.ToSharedRef();
-
-	return SNew(SSplitter)
-		.Orientation(Orient_Horizontal)
-		.OnSplitterFinishedResizing_Lambda([this]()
-			{
-				GetSequencerSettings()->SaveConfig();
-			})
-
-		+ SSplitter::Slot()
-		.Value(TAttribute<float>::CreateLambda([this]()
-			{
-				const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar();
-				if (FilterBar.IsValid()
-					&& (FilterBar->HasEnabledFilter() || FilterBar->HasEnabledCustomTextFilters()))
-				{
-					return GetSequencerSettings()->GetLastFilterBarSizeCoefficient();
-				}
-				return 0.f;
-			}))
-		.OnSlotResized_Lambda([this](const float InNewCoefficient)
-			{
-				GetSequencerSettings()->SetLastFilterBarSizeCoefficient(InNewCoefficient, false);
-			})
-		[
-			SFilterBarClippingHorizontalBox::WrapVerticalListWithHeading(
-				FilterBarWidgetRef, FPointerEventHandler::CreateSP(FilterBarWidgetRef, &SFilterBarSwitcher::OnMouseButtonUp)
-				)
-		]
-		+ SSplitter::Slot()
-		.Value(0.94f)
-		[
-			OutlinerAndTrackAreaContent.ToSharedRef()
-		];
+	return OutlinerAndTrackAreaContent.ToSharedRef();
 }
 
 TSharedRef<SSplitter> SSequencer::ConstructOutlinerAndTrackArea(const FArguments& InArgs, const FTimeSliderArgs& InTimeSliderArgs)
@@ -4117,28 +4075,7 @@ void SSequencer::ToggleFilterBarVisibility()
 	RebuildFilterBarContent();
 }
 
-EFilterBarLayout SSequencer::GetFilterBarLayout() const
-{
-	USequencerSettings* const SequencerSettings = GetSequencerSettings();
-	if (ensure(SequencerSettings))
-	{
-		return SequencerSettings->GetFilterBarLayout();
-	}
-	return EFilterBarLayout::Vertical;
-}
-
-void SSequencer::SetFilterBarLayout(const EFilterBarLayout InLayout)
-{
-	USequencerSettings* const SequencerSettings = GetSequencerSettings();
-	if (ensure(SequencerSettings))
-	{
-		SequencerSettings->SetFilterBarLayout(InLayout);
-	}
-
-	RebuildFilterBarContent();
-}
-
-void SSequencer::OnFilterBarStateChanged(const bool bInIsVisible, const EFilterBarLayout InNewLayout)
+void SSequencer::OnFilterBarVisibilityChanged(const bool bInIsVisible)
 {
 	RebuildFilterBarContent();
 }
@@ -4176,11 +4113,10 @@ void SSequencer::RebuildSearchAndFilterRow()
 	const TSharedPtr<FSequencer> SequencerPin = SequencerPtr.Pin();
 	check(SequencerPin);
 	FilterBarWidget = SNew(SFilterBarSwitcher)
-		.FilterBarLayout(GetFilterBarLayout())
 		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerTrackFilters")))
 		.LinkedFilterViewModel(SequencerPin->GetViewModelImpl()->GetLinkedFilterViewModelImpl());
 
-	if (IsFilterBarVisible() && GetFilterBarLayout() == EFilterBarLayout::Horizontal)
+	if (IsFilterBarVisible())
 	{
 		SearchAndFilterRow->AddSlot()
 			.AutoHeight()

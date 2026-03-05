@@ -53,7 +53,6 @@ static FCurveEditorWidgets MakePresenterWidgets(
 		[
 			SNew(SFilterBarSwitcher)
 			.LinkedFilterViewModel(InFilteringViewModel)
-			.FilterBarLayout(EFilterBarLayout::Horizontal)
 		];
 	
 	const TSharedRef<SWidgetSwitcher> Content = 

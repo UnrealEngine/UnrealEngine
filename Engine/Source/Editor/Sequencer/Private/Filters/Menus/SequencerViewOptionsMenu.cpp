@@ -144,55 +144,8 @@ void FSequencerViewOptionsMenu::PopulateFilterOptionsSection(UToolMenu& InMenu)
 		),
 		EUserInterfaceActionType::ToggleButton);
 
-	OptionsSection.AddSubMenu(TEXT("FilterBarOptions")
-		, LOCTEXT("FilterBarOptionsSubMenu", "Filter Bar Options")
-		, LOCTEXT("FilterBarOptionsSubMenuTooltip", "Filter Bar Options")
-		, FNewToolMenuDelegate::CreateSP(this, &FSequencerViewOptionsMenu::CreateFilterBarOptionsSection));
-}
-
-void FSequencerViewOptionsMenu::CreateFilterBarOptionsSection(UToolMenu* const InMenu)
-{
-	if (!InMenu)
-	{
-		return;
-	}
-
 	const FSequencerTrackFilterCommands& TrackFilterCommands = FSequencerTrackFilterCommands::Get();
-
-	FToolMenuSection& FilterBarVisibilitySection = InMenu->FindOrAddSection(TEXT("FilterBarVisibility")
-		, LOCTEXT("FilterBarVisibilityHeading", "Filter Bar"));
-
-	FilterBarVisibilitySection.AddMenuEntry(TrackFilterCommands.ToggleFilterBarVisibility);
-
-	FToolMenuSection& FilterBarLayoutSection = InMenu->FindOrAddSection(TEXT("FilterBarLayout")
-		, LOCTEXT("FilterBarLayoutHeading", "Filter Bar Layout"));
-
-	FilterBarLayoutSection.AddMenuEntry(TrackFilterCommands.SetToVerticalLayout);
-	FilterBarLayoutSection.AddMenuEntry(TrackFilterCommands.SetToHorizontalLayout);
-}
-
-bool FSequencerViewOptionsMenu::IsFilterLayout(const EFilterBarLayout InLayout) const
-{
-	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	if (!Sequencer.IsValid())
-	{
-		return false;
-	}
-
-	const TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer->GetSequencerWidget());
-	return InLayout == SequencerWidget->GetFilterBarLayout();
-}
-
-void FSequencerViewOptionsMenu::SetFilterLayout(const EFilterBarLayout InLayout)
-{
-	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	const TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer->GetSequencerWidget());
-	SequencerWidget->SetFilterBarLayout(InLayout);
+	OptionsSection.AddMenuEntry(TrackFilterCommands.ToggleFilterBarVisibility);
 }
 
 bool FSequencerViewOptionsMenu::IsIncludePinnedInFilter() const

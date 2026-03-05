@@ -120,23 +120,13 @@ void SNavigationToolView::Construct(const FArguments& InArgs, const TSharedRef<F
 
 	if (const TSharedPtr<FNavigationToolFilterBar> FilterBar = InToolView->GetFilterBar())
 	{
-		FilterBar->OnStateChanged().AddSP(this, &SNavigationToolView::OnFilterBarStateChanged);
+		FilterBar->OnActivationStateChanged().AddSP(this, &SNavigationToolView::OnFilterActivationChanged);
+		FilterBar->OnVisibilityChanged().AddSP(this, &SNavigationToolView::OnFilterVisibilityChanged);
+		FilterBar->OnLayoutChanged().AddSP(this, &SNavigationToolView::OnFilterLayoutChanged);
 		FilterBar->OnFiltersChanged().AddSP(this, &SNavigationToolView::OnFiltersChanged);
 	}
 
 	RebuildWidget(true);
-}
-
-SNavigationToolView::~SNavigationToolView()
-{
-	if (const TSharedPtr<FNavigationToolView> ToolView = WeakToolView.Pin())
-	{
-		if (const TSharedPtr<FNavigationToolFilterBar> FilterBar = ToolView->GetFilterBar())
-		{
-			FilterBar->OnStateChanged().RemoveAll(this);
-			FilterBar->OnFiltersChanged().RemoveAll(this);
-		}
-	}
 }
 
 void SNavigationToolView::RebuildWidget(const bool bInReconstructColumns)
@@ -644,13 +634,23 @@ void SNavigationToolView::SetFilterBarLayout(const EFilterBarLayout InLayout)
 	RebuildWidget();
 }
 
-void SNavigationToolView::OnFilterBarStateChanged(const bool InIsVisible, const EFilterBarLayout InNewLayout)
+void SNavigationToolView::OnFilterActivationChanged()
+{
+	RebuildWidget();
+}
+
+void SNavigationToolView::OnFilterVisibilityChanged(bool bInIsVisible)
+{
+	RebuildWidget();
+}
+
+void SNavigationToolView::OnFilterLayoutChanged(EFilterBarLayout InLayout)
 {
 	RebuildWidget();
 }
 
 void SNavigationToolView::OnFiltersChanged(const ENavigationToolFilterChange InChangeType
-	, const TSharedRef<FNavigationToolFilter>& InFilter)
+                                           , const TSharedRef<FNavigationToolFilter>& InFilter)
 {
 	RebuildWidget();
 }

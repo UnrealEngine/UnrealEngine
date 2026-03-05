@@ -32,8 +32,6 @@ public:
 
 	void Construct(const FArguments& InArgs, const TSharedRef<FNavigationToolView>& InToolView);
 
-	virtual ~SNavigationToolView() override;
-
 	TSharedPtr<SNavigationToolTreeView> GetTreeView() const { return TreeView; }
 
 	/** Rebuilds the entire widget. Needs to be called when the filter bar layout changes. */
@@ -88,9 +86,10 @@ protected:
 
 	void RebuildSearchAndFilterRow();
 
-	void OnFilterBarStateChanged(const bool InIsVisible, const EFilterBarLayout InNewLayout);
-	void OnFiltersChanged(const ENavigationToolFilterChange InChangeType
-		, const TSharedRef<FNavigationToolFilter>& InFilter);
+	void OnFilterActivationChanged();
+	void OnFilterVisibilityChanged(bool bInIsVisible);
+	void OnFilterLayoutChanged(EFilterBarLayout InLayout);
+	void OnFiltersChanged(const ENavigationToolFilterChange InChangeType, const TSharedRef<FNavigationToolFilter>& InFilter);
 
 	TSharedPtr<FNavigationToolFilterBar> GetFilterBar() const;
 

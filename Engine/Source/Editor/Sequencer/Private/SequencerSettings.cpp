@@ -1301,16 +1301,20 @@ void USequencerSettings::SetFilterBarVisible(const bool bInVisible)
 	SaveConfig();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 EFilterBarLayout USequencerSettings::GetFilterBarLayout() const
 {
-	return LastFilterBarLayout;
+	return LastFilterBarLayout_DEPRECATED;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void USequencerSettings::SetFilterBarLayout(const EFilterBarLayout InLayout)
 {
-	LastFilterBarLayout = InLayout;
+	LastFilterBarLayout_DEPRECATED = InLayout;
 	SaveConfig();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 float USequencerSettings::GetLastFilterBarSizeCoefficient() const
 {

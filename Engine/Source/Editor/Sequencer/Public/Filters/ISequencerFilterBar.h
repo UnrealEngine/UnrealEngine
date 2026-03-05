@@ -19,7 +19,10 @@ struct FSequencerFilterSuggestion;
 class ISequencerFilterBar : public TSharedFromThis<ISequencerFilterBar>
 {
 public:
+	
+	// This type is deprecated. However, DECLARE_EVENT_TwoParams does not support UE_DEPRECATED macro in Linux.
 	DECLARE_EVENT_TwoParams(ISequencerFilterBar, FOnFilterBarStateChanged, const bool /*InIsVisible*/, const EFilterBarLayout /*InNewLayout*/);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVisibilityChanged, bool /*bIsVisible*/)
 	DECLARE_MULTICAST_DELEGATE_OneParam(FMuteStateChangedDelegate, bool /* bNewIsMuted */);
 	
 	virtual ~ISequencerFilterBar() = default;
@@ -87,7 +90,13 @@ public:
 	virtual void CreateNewTextFilter() = 0;
 
 	/** Event called when the visibility or layout state has changed */
-	virtual FOnFilterBarStateChanged& OnStateChanged() = 0;
+	UE_DEPRECATED(5.8, "Use OnVisibilityChanged instead")
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	virtual FOnFilterBarStateChanged& OnStateChanged() { return OnFilterBarStateChanged_DEPRECATED; }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	/** Event called when the visibility has changed. */
+	virtual FOnVisibilityChanged& OnVisibilityChanged() = 0;
 
 	/** Event called to request that the subscribe update its view since the filters state has changed */
 	virtual FSimpleMulticastDelegate& OnRequestUpdate() = 0;
@@ -103,10 +112,14 @@ public:
 	virtual bool IsFilterBarVisible() const = 0;
 	virtual void ToggleFilterBarVisibility() = 0;
 
-	virtual bool IsFilterBarLayout(const EFilterBarLayout InLayout) const = 0;
-	virtual void SetToVerticalLayout() = 0;
-	virtual void SetToHorizontalLayout() = 0;
-	virtual void ToggleFilterBarLayout() = 0;
+	UE_DEPRECATED(5.8, "This function was removed")
+	virtual bool IsFilterBarLayout(const EFilterBarLayout InLayout) const { return false; }
+	UE_DEPRECATED(5.8, "This function was removed")
+	virtual void SetToVerticalLayout() {}
+	UE_DEPRECATED(5.8, "This function was removed")
+	virtual void SetToHorizontalLayout() {}
+	UE_DEPRECATED(5.8, "This function was removed")
+	virtual void ToggleFilterBarLayout() {}
 
 	/** @return True if a common filter, specified by InFilterName, passes its filter. Used to support default text
 	 * expressions for common filters without needing to create an actual text expression class for each common filter. */
@@ -141,6 +154,12 @@ public:
 protected:
 	/** Internal implementation to bypass template limitations in virtual functions */
 	virtual void GetCommonFiltersImpl(TArray<TSharedPtr<void>>& OutTypeErasedFilters) const = 0;
+	
+private:
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FOnFilterBarStateChanged OnFilterBarStateChanged_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 #include "Filters/ISequencerFilterBar.inl"

@@ -20,13 +20,11 @@ void SFilterBarSwitcher::Construct(const FArguments& InArgs)
 		.LinkedContent()
 		[
 			SNew(SSequencerFilterBar, LinkedFilterViewModel->GetLinkedFilterBarImpl())
-			.FilterBarLayout(InArgs._FilterBarLayout)
 			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerTrackFilters")))
 		]
 		.InstancedContent()
 		[
 			SNew(SSequencerFilterBar, LinkedFilterViewModel->GetInstancedFilterBarImpl())
-			.FilterBarLayout(InArgs._FilterBarLayout)
 			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerTrackFilters")))
 		]
 	];

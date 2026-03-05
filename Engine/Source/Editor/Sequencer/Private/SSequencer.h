@@ -688,9 +688,6 @@ public:
 	bool IsFilterBarVisible() const;
 	void ToggleFilterBarVisibility();
 
-	EFilterBarLayout GetFilterBarLayout() const;
-	void SetFilterBarLayout(const EFilterBarLayout InLayout);
-
 	bool IsTransportControlsPoppedOut() const;
 	void SetTransportControlsPoppedOut(const bool bInPoppedOut);
 	void ToggleTransportControlsPoppedOut();
@@ -708,7 +705,7 @@ private:
 
 	void OnSidebarStateChanged(const FSidebarState& InNewState);
 
-	void OnFilterBarStateChanged(const bool bInIsVisible, const EFilterBarLayout InNewLayout);
+	void OnFilterBarVisibilityChanged(bool bInIsVisible);
 
 	void OnTrackFiltersChanged(const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter);
 
@@ -801,13 +798,8 @@ private:
 	/** List of registered outliner columns with their visibility states */
 	TArray<FSequencerOutlinerColumnVisibility> OutlinerColumnVisibilities;
 
-	TSharedPtr<class SSequencerSplitterOverlay> TreeViewSplitter;
-
 	/** Whether the active timer is currently registered */
 	bool bIsActiveTimerRegistered;
-
-	/** Whether the user is selecting. Ignore selection changes from the level when the user is selecting. */
-	bool bUserIsSelecting;
 
 	/** Default initialized in the view params to a lambda that gives us the standard speeds */
 	ISequencer::FOnGetPlaybackSpeeds OnGetPlaybackSpeeds;
@@ -901,10 +893,9 @@ private:
 
 	TSharedPtr<FSequencerSelectionDrawer> SelectionDetailsDrawer;
 
-	/** Displays the filter pills. Placed at different UI locations depending on the layout mode. */
+	/** Displays the filter pills. */
 	TSharedPtr<UE::Sequencer::SFilterBarSwitcher> FilterBarWidget;
-	
-	/** Contains the filters widgets plus optionally the filter bar when in horizontal layout mode. */
+	/** Contains the filters widgets plus the filter bar. */
 	TSharedPtr<SVerticalBox> SearchAndFilterRow;
 	/** The widgets displayed above the tree view. */
 	TSharedPtr<UE::Sequencer::SSequencerSearchAndFilterRow> FilterRow;
