@@ -64,7 +64,7 @@ private:
 	
 	/** Common entries for FileActionWidget. */
 	TUniquePtr<FFileStateCommandBindings> FileStateCommandBindings;
-	
+
 	/** @return The context menu for FileActionWidget. */
 	TSharedPtr<SWidget> MakeFileChangeContextMenu();
 
@@ -75,6 +75,11 @@ private:
 	void HandlePersistSelected() const;
 	/** @return Whether the persist dialogue can be created at this time */
 	bool CanPersistSelected() const;
+	
+	/** Handles command for reverting current selection. */
+	void RevertSelection() const;
+	/** Whether there is a selection, and it can be reverted. */
+	bool CanRevertSelection() const;
 };
 }
 

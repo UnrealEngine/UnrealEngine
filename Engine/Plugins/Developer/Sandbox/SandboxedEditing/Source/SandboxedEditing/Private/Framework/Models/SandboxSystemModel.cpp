@@ -309,20 +309,20 @@ void FSandboxSystemModel::EnumerateFileChanges(
 	SandboxManager.EnumerateFileChanges(InSandbox, InCallback);
 }
 
-void FSandboxSystemModel::DiscardAllChanges() const
+void FSandboxSystemModel::RevertAllChanges() const
 {
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
 	ISandboxManager& SandboxManager = Module.GetSandboxManager();
 	ISandboxInstance* Instance = SandboxManager.GetActiveSandboxInstance();
 	
-	if (CanDiscardAllChanges() && ensure(Instance))
+	if (CanRevertAllChanges() && ensure(Instance))
 	{
 		Instance->RevertAll();
 	}
 }
 
-bool FSandboxSystemModel::CanDiscardAllChanges() const
+bool FSandboxSystemModel::CanRevertAllChanges() const
 {
 	return HasActiveSandbox();
 }
@@ -492,6 +492,32 @@ FString GetBaseSandboxDirectory()
 {
 	// For now we use the global default directory but this could change in the future, e.g. by settings.
 	return FileSandboxCore::GetBaseSandboxDirectory();
+}
+
+bool HasActiveSandbox()
+{
+	using namespace FileSandboxCore;
+	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
+	ISandboxInstance* Instance = Module.GetSandboxManager().GetActiveSandboxInstance();
+	return Instance != nullptr;
+}
+
+void RevertSpecifiedChanges(TConstArrayView<FString> InFiles)
+{
+	using namespace FileSandboxCore;
+	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
+	ISandboxManager& SandboxManager = Module.GetSandboxManager();
+	ISandboxInstance* Instance = SandboxManager.GetActiveSandboxInstance();
+	
+	if (CanRevertSpecifiedChanges(InFiles) && ensure(Instance))
+	{
+		Instance->RevertSpecified(InFiles);
+	}
+}
+
+bool CanRevertSpecifiedChanges(TConstArrayView<FString> InFiles)
+{
+	return HasActiveSandbox() && !InFiles.IsEmpty();
 }
 }
 }

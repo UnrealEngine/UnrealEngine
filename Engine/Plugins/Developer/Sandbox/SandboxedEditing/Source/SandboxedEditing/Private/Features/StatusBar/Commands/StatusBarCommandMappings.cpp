@@ -39,7 +39,7 @@ FStatusBarCommandMappings::FStatusBarCommandMappings(const TSharedRef<FSandboxSy
 	CommandList->MapAction(
 		Commands.DiscardAll,
 		FExecuteAction::CreateRaw(this, &FStatusBarCommandMappings::HandleDiscardAll),
-		FCanExecuteAction::CreateSP(InSandboxViewModel, &FSandboxSystemModel::CanDiscardAllChanges)
+		FCanExecuteAction::CreateSP(InSandboxViewModel, &FSandboxSystemModel::CanRevertAllChanges)
 	);
 }
 
@@ -66,6 +66,6 @@ void FStatusBarCommandMappings::HandlePersistAll()
 
 void FStatusBarCommandMappings::HandleDiscardAll()
 {
-	SandboxViewModel->DiscardAllChanges();
+	SandboxViewModel->RevertAllChanges();
 }
 }

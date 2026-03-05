@@ -89,10 +89,10 @@ public:
 		TFunctionRef<FileSandboxCore::EBreakBehavior(const FileSandboxCore::FSandboxedFileChangeInfo& InChange)> InCallback
 		);
 
-	/** Discards all changes */
-	void DiscardAllChanges() const;
-	/** @return Whether all changes can be discarded */
-	bool CanDiscardAllChanges() const; 
+	/** Reverts all changes */
+	void RevertAllChanges() const;
+	/** @return Whether all changes can be reverted */
+	bool CanRevertAllChanges() const; 
 
 	/** @return Path to the root directory of the active sandbox. Empty if none is active. */
 	FString GetActiveSandboxPath() const;
@@ -168,5 +168,13 @@ TOptional<FString> GetSandboxName(const FString& InSandboxDirectory);
 
 /** @return The base directory in which sandboxes are placed. */
 FString GetBaseSandboxDirectory();
+
+/** @return Whether there is an active sandbox */
+bool HasActiveSandbox();
+
+/** Reverts the changes of the specified files. */
+void RevertSpecifiedChanges(TConstArrayView<FString> InFiles);
+/** @return Whether the specified files can be reverted. */
+bool CanRevertSpecifiedChanges(TConstArrayView<FString> InFiles);
 }
 }
