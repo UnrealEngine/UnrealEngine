@@ -81,7 +81,6 @@ enum class ELumenSurfaceCacheLayer : uint8
 {
 	Depth,
 	Albedo,
-	Opacity,
 	Normal,
 	Emissive,
 
@@ -103,7 +102,6 @@ const FLumenSurfaceLayerConfig& GetSurfaceLayerConfig(ELumenSurfaceCacheLayer La
 	{
 		{ TEXT("Depth"),		PF_G16,				PF_Unknown,	PF_Unknown,				FVector(1.0f, 0.0f, 0.0f) },
 		{ TEXT("Albedo"),		PF_R8G8B8A8,		PF_BC7,		PF_R32G32B32A32_UINT,	FVector(0.0f, 0.0f, 0.0f) },
-		{ TEXT("Opacity"),		PF_G8,				PF_Unknown,	PF_Unknown,				FVector(1.0f, 0.0f, 0.0f) }, // #lumen_todo: Fix BC4 compression and re-enable
 		{ TEXT("Normal"),		PF_R8G8,			PF_BC5,		PF_R32G32B32A32_UINT,	FVector(0.0f, 0.0f, 0.0f) },
 		{ TEXT("Emissive"),		PF_FloatR11G11B10,	PF_BC6H,	PF_R32G32B32A32_UINT,	FVector(0.0f, 0.0f, 0.0f) }
 	};	
@@ -240,7 +238,6 @@ void FLumenSceneData::AllocateCardAtlases(FRDGBuilder& GraphBuilder, FLumenScene
 	const FIntPoint PageAtlasSize = GetPhysicalAtlasSize();
 
 	FrameTemporaries.AlbedoAtlas = CreateCardAtlas(GraphBuilder, PageAtlasSize, PhysicalAtlasCompression, ELumenSurfaceCacheLayer::Albedo, TEXT("Lumen.SceneAlbedo"));
-	FrameTemporaries.OpacityAtlas = CreateCardAtlas(GraphBuilder, PageAtlasSize, PhysicalAtlasCompression, ELumenSurfaceCacheLayer::Opacity, TEXT("Lumen.SceneOpacity"));
 	FrameTemporaries.DepthAtlas = CreateCardAtlas(GraphBuilder, PageAtlasSize, PhysicalAtlasCompression, ELumenSurfaceCacheLayer::Depth, TEXT("Lumen.SceneDepth"));
 	FrameTemporaries.NormalAtlas = CreateCardAtlas(GraphBuilder, PageAtlasSize, PhysicalAtlasCompression, ELumenSurfaceCacheLayer::Normal, TEXT("Lumen.SceneNormal"));
 	FrameTemporaries.EmissiveAtlas = CreateCardAtlas(GraphBuilder, PageAtlasSize, PhysicalAtlasCompression, ELumenSurfaceCacheLayer::Emissive, TEXT("Lumen.SceneEmissive"));
@@ -577,7 +574,6 @@ void FDeferredShadingSceneRenderer::UpdateLumenSurfaceCacheAtlas(
 	{
 		{ FrameTemporaries.DepthAtlas,		ELumenSurfaceCacheLayer::Depth },
 		{ FrameTemporaries.AlbedoAtlas,		ELumenSurfaceCacheLayer::Albedo },
-		{ FrameTemporaries.OpacityAtlas,	ELumenSurfaceCacheLayer::Opacity },
 		{ FrameTemporaries.NormalAtlas,		ELumenSurfaceCacheLayer::Normal },
 		{ FrameTemporaries.EmissiveAtlas,	ELumenSurfaceCacheLayer::Emissive },
 	};
@@ -895,7 +891,6 @@ void FDeferredShadingSceneRenderer::ClearLumenSurfaceCacheAtlas(
 	{
 		{ FrameTemporaries.DepthAtlas,		ELumenSurfaceCacheLayer::Depth },
 		{ FrameTemporaries.AlbedoAtlas,		ELumenSurfaceCacheLayer::Albedo },
-		{ FrameTemporaries.OpacityAtlas,	ELumenSurfaceCacheLayer::Opacity },
 		{ FrameTemporaries.NormalAtlas,		ELumenSurfaceCacheLayer::Normal },
 		{ FrameTemporaries.EmissiveAtlas,	ELumenSurfaceCacheLayer::Emissive },
 	};

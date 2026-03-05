@@ -119,7 +119,6 @@ void GetLumenCardTracingParameters(
 		TracingParameters.TileShadowDownsampleFactorAtlasForResampling = GraphBuilder.CreateSRV(DummyBuffer, PF_R32G32B32A32_UINT);
 	}
 	TracingParameters.AlbedoAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.AlbedoAtlas);
-	TracingParameters.OpacityAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.OpacityAtlas);
 	TracingParameters.NormalAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.NormalAtlas);
 	TracingParameters.EmissiveAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.EmissiveAtlas);
 	TracingParameters.DepthAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.DepthAtlas);

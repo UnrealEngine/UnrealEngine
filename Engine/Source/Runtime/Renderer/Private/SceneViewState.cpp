@@ -309,7 +309,6 @@ uint64 FLumenSceneData::GetGPUSizeBytes(bool bLogSizes) const
 		GetBufferGPUSizeBytes(CardPageLastUsedBuffer, bLogSizes) +
 		GetBufferGPUSizeBytes(CardPageHighResLastUsedBuffer, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(AlbedoAtlas, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(OpacityAtlas, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(NormalAtlas, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(EmissiveAtlas, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(DepthAtlas, bLogSizes) +

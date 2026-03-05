@@ -146,7 +146,6 @@ class FLumenCardCombineLightingCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER(float, DiffuseColorBoost)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AlbedoAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OpacityAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EmissiveAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DirectLightingAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, IndirectLightingAtlas)
@@ -185,7 +184,6 @@ void Lumen::CombineLumenSceneLighting(
 	PassParameters->LumenCardScene = FrameTemporaries.LumenCardSceneUniformBuffer;
 	PassParameters->DiffuseColorBoost = 1.0f / FMath::Max(View.FinalPostProcessSettings.LumenDiffuseColorBoost, 1.0f);
 	PassParameters->AlbedoAtlas = FrameTemporaries.AlbedoAtlas;
-	PassParameters->OpacityAtlas = FrameTemporaries.OpacityAtlas;
 	PassParameters->EmissiveAtlas = FrameTemporaries.EmissiveAtlas;
 	PassParameters->DirectLightingAtlas = FrameTemporaries.DirectLightingAtlas;
 	PassParameters->IndirectLightingAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);

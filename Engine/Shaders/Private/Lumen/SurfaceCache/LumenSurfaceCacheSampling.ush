@@ -10,7 +10,6 @@ Texture2D IndirectLightingAtlas;
 Texture2D FinalLightingAtlas;
 
 Texture2D AlbedoAtlas;
-Texture2D OpacityAtlas;
 Texture2D NormalAtlas;
 Texture2D EmissiveAtlas;
 Texture2D DepthAtlas;
@@ -32,20 +31,19 @@ float OneOverCachedLightingPreExposure;
 	#define VISUALIZE_MODE_ALBEDO 8
 	#define VISUALIZE_MODE_NORMALS 9
 	#define VISUALIZE_MODE_EMISSIVE 10
-	#define VISUALIZE_MODE_OPACITY 11
-	#define VISUALIZE_MODE_CARD_WEIGHTS 12
-	#define VISUALIZE_MODE_DIRECT_LIGHTING 13
-	#define VISUALIZE_MODE_INDIRECT_LIGHTING 14
-	#define VISUALIZE_MODE_LOCAL_POSITION 15
-	#define VISUALIZE_MODE_VELOCITY 16
-	#define VISUALIZE_MODE_DIRECT_LIGHTING_UPDATES 17
-	#define VISUALIZE_MODE_INDIRECT_LIGHTING_UPDATES 18
-	#define VISUALIZE_MODE_LAST_USED_PAGE 19
-	#define VISUALIZE_MODE_LAST_USED_PAGE_HIGH_RES 20
-	#define VISUALIZE_MODE_TILE_SHADOW_DOWNSAMPLE_FACTOR 21
-	#define VISUALIZE_MODE_CARD_SHARING_ID 22
-	#define VISUALIZE_MODE_SCREENPROBEGATHER_FAST_UPDATE_MODE_AMOUNT 23
-	#define VISUALIZE_MODE_SCREENPROBEGATHER_NUM_FRAMES_ACCUMULATED 24
+	#define VISUALIZE_MODE_CARD_WEIGHTS 11
+	#define VISUALIZE_MODE_DIRECT_LIGHTING 12
+	#define VISUALIZE_MODE_INDIRECT_LIGHTING 13
+	#define VISUALIZE_MODE_LOCAL_POSITION 14
+	#define VISUALIZE_MODE_VELOCITY 15
+	#define VISUALIZE_MODE_DIRECT_LIGHTING_UPDATES 16
+	#define VISUALIZE_MODE_INDIRECT_LIGHTING_UPDATES 17
+	#define VISUALIZE_MODE_LAST_USED_PAGE 18
+	#define VISUALIZE_MODE_LAST_USED_PAGE_HIGH_RES 19
+	#define VISUALIZE_MODE_TILE_SHADOW_DOWNSAMPLE_FACTOR 20
+	#define VISUALIZE_MODE_CARD_SHARING_ID 21
+	#define VISUALIZE_MODE_SCREENPROBEGATHER_FAST_UPDATE_MODE_AMOUNT 22
+	#define VISUALIZE_MODE_SCREENPROBEGATHER_NUM_FRAMES_ACCUMULATED 23
 
 	uint VisualizeMode;
 	Buffer<uint> MeshCardsIndexToCardSharingIdBuffer;
@@ -196,7 +194,6 @@ struct FCardSampleAccumulator
 	float MaxSampleWeight;
 
 	// Accumulated
-	float OpacitySum;
 	float3 DirectLightingSum;
 	float3 IndirectLightingSum;
 	float3 FinalLightingSum;
@@ -206,7 +203,6 @@ struct FCardSampleAccumulator
 void InitCardSampleAccumulator(inout FCardSampleAccumulator CardSampleAccumulator)
 {
 	CardSampleAccumulator.MaxSampleWeight = 0.0f;
-	CardSampleAccumulator.OpacitySum = 0.0f;
 	CardSampleAccumulator.DirectLightingSum = 0.0f;
 	CardSampleAccumulator.IndirectLightingSum = 0.0f;
 	CardSampleAccumulator.FinalLightingSum = 0.0f;
@@ -308,7 +304,6 @@ void SampleLumenCard(
 							float TexelWeightSum = dot(TexelWeights, 1.0f);
 							TexelWeights /= TexelWeightSum;
 
-							float Opacity = SampleSurfaceCacheAtlas(OpacityAtlas, CardSample.PhysicalAtlasUV, TexelWeights).x;
 							float3 DirectLighting = SampleSurfaceCacheAtlas(DirectLightingAtlas, CardSample.PhysicalAtlasUV, TexelWeights) * OneOverCachedLightingPreExposure;
 							float3 IndirectLighting = SampleSurfaceCacheAtlas(IndirectLightingAtlas, CardSample.IndirectLightingPhysicalAtlasUV, TexelWeights) * OneOverCachedLightingPreExposure;
 							float3 FinalLighting = SampleSurfaceCacheAtlas(FinalLightingAtlas, CardSample.PhysicalAtlasUV, TexelWeights) * OneOverCachedLightingPreExposure;
@@ -339,11 +334,6 @@ void SampleLumenCard(
 								{
 									float3 Emissive = SampleSurfaceCacheAtlas(EmissiveAtlas, CardSample.PhysicalAtlasUV, TexelWeights) * OneOverCachedLightingPreExposure;
 									FinalLighting = Emissive;
-								}
-								else if (VisualizeMode == VISUALIZE_MODE_OPACITY)
-								{
-									FinalLighting = Opacity * View.OneOverPreExposure;
-									Opacity = 1.0f;
 								}
 								else if (VisualizeMode == VISUALIZE_MODE_CARD_WEIGHTS)
 								{
@@ -412,7 +402,6 @@ void SampleLumenCard(
 							}
 							#endif
 
-							CardSampleAccumulator.OpacitySum += Opacity * CardSampleWeight;
 							CardSampleAccumulator.DirectLightingSum += DirectLighting * CardSampleWeight;
 							CardSampleAccumulator.IndirectLightingSum += IndirectLighting * CardSampleWeight;
 							CardSampleAccumulator.FinalLightingSum += FinalLighting * CardSampleWeight;
@@ -556,7 +545,6 @@ struct FSurfaceCacheSample
 	float3 Radiance;
 	float3 DirectLighting;
 	float3 IndirectLighting;
-	float Opacity;
 	bool bValid;
 	bool bHeightfield;
 };
@@ -567,7 +555,6 @@ FSurfaceCacheSample InitSurfaceCacheSample()
 	SurfaceCacheSample.Radiance = 0.0f;
 	SurfaceCacheSample.DirectLighting = 0.0f;
 	SurfaceCacheSample.IndirectLighting = 0.0f;
-	SurfaceCacheSample.Opacity = 0.0f;
 	SurfaceCacheSample.bValid = false;
 	SurfaceCacheSample.bHeightfield = false;
 	return SurfaceCacheSample;
@@ -584,7 +571,6 @@ FSurfaceCacheSample EvaluateRayHitFromCardSampleAccumulator(
 
 	if (CardSampleAccumulator.SampleWeightSum > 0.0f)
 	{
-		SurfaceCacheSample.Opacity = CardSampleAccumulator.OpacitySum / CardSampleAccumulator.SampleWeightSum;
 		SurfaceCacheSample.bValid = true;
 		SurfaceCacheSample.Radiance = CardSampleAccumulator.FinalLightingSum / CardSampleAccumulator.SampleWeightSum;
 		SurfaceCacheSample.DirectLighting = CardSampleAccumulator.DirectLightingSum / CardSampleAccumulator.SampleWeightSum;
@@ -622,7 +608,7 @@ FSurfaceCacheSample EvaluateRayHitFromCardSampleAccumulator(
 	// Debug visualization
 	#if ENABLE_VISUALIZE_MODE == 1
 	{
-		if ((VisualizeMode == VISUALIZE_MODE_SURFACE_CACHE || VisualizeMode == VISUALIZE_MODE_OPACITY)
+		if ((VisualizeMode == VISUALIZE_MODE_SURFACE_CACHE)
 			&& CardSampleAccumulator.SampleWeightSum <= 0.0f)
 		{
 			SurfaceCacheSample.Radiance = (CardSampleAccumulator.bValidMeshCardsIndex ? float3(1, 0, 1) : float3(1, 1, 0)) * View.OneOverPreExposure;
@@ -631,7 +617,6 @@ FSurfaceCacheSample EvaluateRayHitFromCardSampleAccumulator(
 		if (VisualizeMode == VISUALIZE_MODE_GEOMETRY_NORMALS)
 		{
 			SurfaceCacheSample.Radiance = (HitWorldNormal * 0.5f + 0.5f) * View.OneOverPreExposure;
-			SurfaceCacheSample.Opacity = 1.0f;
 			SurfaceCacheSample.bValid = true;
 		}
 	}

@@ -36,8 +36,7 @@ void LumenVisualizationFinalize(
 		FinalColor = LinearToSrgbBranchless(FinalColor);
 	}
 	else if (VisualizeMode == VISUALIZE_MODE_NORMALS
-			|| VisualizeMode == VISUALIZE_MODE_GEOMETRY_NORMALS
-			|| VisualizeMode == VISUALIZE_MODE_OPACITY)
+			|| VisualizeMode == VISUALIZE_MODE_GEOMETRY_NORMALS)
 	{
 		// Don't apply SRGB or tonemapping to material attribute visualizations
 	}

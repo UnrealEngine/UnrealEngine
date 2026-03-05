@@ -1474,7 +1474,6 @@ void FLumenSceneData::ReleaseAtlas()
 	PhysicalAtlasSize = 0;
 
 	AlbedoAtlas.SafeRelease();
-	OpacityAtlas.SafeRelease();
 	NormalAtlas.SafeRelease();
 	EmissiveAtlas.SafeRelease();
 	DepthAtlas.SafeRelease();
@@ -1990,13 +1989,12 @@ void FLumenSceneData::UpdateGPUMask(FRDGBuilder& GraphBuilder, const FLumenScene
 			}
 
 			// Make array of resources from FLumenSceneFrameTemporaries, since it's on the stack, and can't be passed to the Pass
-			TArray<FRDGTextureRef, TFixedAllocator<9>> FrameTemporaryTextures;
+			TArray<FRDGTextureRef, TFixedAllocator<10>> FrameTemporaryTextures;
 
 			#define ADD_LUMEN_FRAME_TEMPORARY(NAME) \
 				if (FrameTemporaries.NAME) FrameTemporaryTextures.Add(FrameTemporaries.NAME)
 
 			ADD_LUMEN_FRAME_TEMPORARY(AlbedoAtlas);
-			ADD_LUMEN_FRAME_TEMPORARY(OpacityAtlas);
 			ADD_LUMEN_FRAME_TEMPORARY(NormalAtlas);
 			ADD_LUMEN_FRAME_TEMPORARY(EmissiveAtlas);
 			ADD_LUMEN_FRAME_TEMPORARY(DepthAtlas);
@@ -2034,7 +2032,6 @@ void FLumenSceneData::UpdateGPUMask(FRDGBuilder& GraphBuilder, const FLumenScene
 						TRANSFER_LUMEN_RESOURCE(CardPageHighResLastUsedBuffer);
 
 						TRANSFER_LUMEN_RESOURCE(AlbedoAtlas);
-						TRANSFER_LUMEN_RESOURCE(OpacityAtlas);
 						TRANSFER_LUMEN_RESOURCE(NormalAtlas);
 						TRANSFER_LUMEN_RESOURCE(EmissiveAtlas);
 						TRANSFER_LUMEN_RESOURCE(DepthAtlas);

@@ -365,7 +365,6 @@ class FLumenSceneShadeLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(float, DiffuseColorBoost)
 		SHADER_PARAMETER(uint32, NumSamplesPerPixel1d)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AlbedoAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OpacityAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EmissiveAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, IndirectLightingAtlas)
 		SHADER_PARAMETER_SAMPLER(SamplerState, BilinearClampedSampler)
@@ -465,7 +464,6 @@ class FLumenSceneDenoiserTemporalCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileData)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AlbedoAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OpacityAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EmissiveAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ResolvedDirectLightingAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, IndirectLightingAtlas)
@@ -633,7 +631,6 @@ static void ComputeStochasticLighting(
 		PassParameters->DiffuseColorBoost = 1.0f / FMath::Max(View.FinalPostProcessSettings.LumenDiffuseColorBoost, 1.0f);
 		PassParameters->NumSamplesPerPixel1d = CommonParameters.NumSamplesPerPixel1d;
 		PassParameters->AlbedoAtlas = FrameTemporaries.AlbedoAtlas;
-		PassParameters->OpacityAtlas = FrameTemporaries.OpacityAtlas;
 		PassParameters->EmissiveAtlas = FrameTemporaries.EmissiveAtlas;
 		PassParameters->IndirectLightingAtlas = FrameTemporaries.IndirectLightingAtlas;
 		PassParameters->BilinearClampedSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -994,7 +991,6 @@ static void ComputeStochasticLighting(
 			PassParameters->DiffuseColorBoost = 1.0f / FMath::Max(View.FinalPostProcessSettings.LumenDiffuseColorBoost, 1.0f);
 			PassParameters->NumSamplesPerPixel1d = CommonParameters.NumSamplesPerPixel1d;
 			PassParameters->AlbedoAtlas = FrameTemporaries.AlbedoAtlas;
-			PassParameters->OpacityAtlas = FrameTemporaries.OpacityAtlas;
 			PassParameters->EmissiveAtlas = FrameTemporaries.EmissiveAtlas;
 			PassParameters->IndirectLightingAtlas = FrameTemporaries.IndirectLightingAtlas;
 			PassParameters->BilinearClampedSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -1054,7 +1050,6 @@ static void ComputeStochasticLighting(
 			const FIntPoint IndirectLightingAtlasSize = LumenSceneData.GetRadiosityAtlasSize();
 			PassParameters->IndirectLightingAtlasHalfTexelSize = FVector2f(0.5f / IndirectLightingAtlasSize.X, 0.5f / IndirectLightingAtlasSize.Y);
 			PassParameters->AlbedoAtlas = FrameTemporaries.AlbedoAtlas;
-			PassParameters->OpacityAtlas = FrameTemporaries.OpacityAtlas;
 			PassParameters->EmissiveAtlas = FrameTemporaries.EmissiveAtlas;
 			PassParameters->IndirectLightingAtlas = FrameTemporaries.IndirectLightingAtlas;
 			PassParameters->BilinearClampedSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();

@@ -80,11 +80,6 @@ float3 CalcPrevTranslatedWorldPositionFromGPUSceneInstanceIndex(float3 Translate
 	#define AVOID_SELF_INTERSECTIONS_MODE AVOID_SELF_INTERSECTIONS_MODE_DISABLED
 #endif
 
-// Whether to retrace ray if surface cache sample returns a transparent surface
-#ifndef SURFACE_CACHE_ALPHA_MASKING
-	#define SURFACE_CACHE_ALPHA_MASKING 0
-#endif
-
 #ifndef ENABLE_TRACING_FEEDBACK
 	#define ENABLE_TRACING_FEEDBACK 0
 #endif
@@ -456,7 +451,7 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 	RayFlags |= Context.bMeshSectionVisibilityTest ? 0 : RAY_FLAG_FORCE_OPAQUE;
 
 	// Alpha masking is done through a re-trace so need to sample surface cache if alpha masking is enabled
-	if (Context.bIsShadowRay && !Context.bForceClosestHitShader && !SURFACE_CACHE_ALPHA_MASKING)
+	if (Context.bIsShadowRay && !Context.bForceClosestHitShader)
 	{
 		RayFlags |= RAY_FLAG_SKIP_CLOSEST_HIT_SHADER;
 	}
@@ -710,7 +705,6 @@ FSurfaceCacheSample SampleLumenMinimalRayHit(
 		else
 		{
 			SurfaceCacheSample.Radiance = 0.0f;
-			SurfaceCacheSample.Opacity = 1.0f;
 			SurfaceCacheSample.bValid = false;
 		}
 	}
@@ -1239,26 +1233,10 @@ FRayTracedLightingResult TraceSurfaceCacheRay(
 	#endif
 
 	FSurfaceCacheSample SurfaceCacheSample = InitSurfaceCacheSample();
-	if (MinimalRayResult.bHit && MinimalRayResult.bCompleted && !(Context.bIsShadowRay && !SURFACE_CACHE_ALPHA_MASKING))
+	if (MinimalRayResult.bHit && MinimalRayResult.bCompleted && !Context.bIsShadowRay)
 	{
 		SurfaceCacheSample = SampleLumenMinimalRayHit(Ray, Context, MinimalRayResult);
 	}
-
-#if !RECURSIVE_REFRACTION_TRACES && SURFACE_CACHE_ALPHA_MASKING
-	// If we trace for translucent, then we want to consider all the surfaces and not do any Opacity based masking.
-	// If we trace only for opaque, we do a single re-trace when hit masked part of surface cache
-	if (MinimalRayResult.bHit && MinimalRayResult.bCompleted && SurfaceCacheSample.bValid && SurfaceCacheSample.Opacity < 0.5f)
-	{
-		Ray.TMin = MinimalRayResult.HitT + 0.01f;
-		MinimalRayResult = TraceLumenMinimalRay(TLAS, Ray, Context);
-
-		SurfaceCacheSample = InitSurfaceCacheSample();
-		if (MinimalRayResult.bHit && MinimalRayResult.bCompleted)
-		{
-			SurfaceCacheSample = SampleLumenMinimalRayHit(Ray, Context, MinimalRayResult);
-		}
-	}
-#endif
 
 	return CreateRayTracedLightingResult(Ray, Context, MinimalRayResult, SurfaceCacheSample);
 }

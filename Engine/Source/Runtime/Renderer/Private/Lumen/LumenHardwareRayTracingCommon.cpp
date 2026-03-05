@@ -150,13 +150,6 @@ static TAutoConsoleVariable<int32> CVarLumenRadiosityHardwareRayTracingAvoidSelf
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenHardwareRayTracingSurfaceCacheAlphaMasking(
-	TEXT("r.Lumen.HardwareRayTracing.SurfaceCacheAlphaMasking"),
-	0,
-	TEXT("Whether to support alpha masking based on the surface cache alpha channel. Disabled by default, as it slows down ray tracing performance."),
-	ECVF_RenderThreadSafe | ECVF_Scalability
-);
-
 static TAutoConsoleVariable<int32> CVarLumenHardwareRayTracingMeshSectionVisibilityTest(
 	TEXT("r.Lumen.HardwareRayTracing.MeshSectionVisibilityTest"),
 	1,
@@ -215,11 +208,6 @@ LumenHardwareRayTracing::EAvoidSelfIntersectionsMode LumenHardwareRayTracing::Ge
 	{
 		return (LumenHardwareRayTracing::EAvoidSelfIntersectionsMode)FMath::Clamp(Mode, 0, (uint32)LumenHardwareRayTracing::EAvoidSelfIntersectionsMode::MAX - 1);
 	}
-}
-
-bool LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking()
-{
-	return CVarLumenHardwareRayTracingSurfaceCacheAlphaMasking.GetValueOnAnyThread() != 0;
 }
 
 bool Lumen::IsUsingRayTracingLightingGrid(const FSceneViewFamily& ViewFamily, const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod)

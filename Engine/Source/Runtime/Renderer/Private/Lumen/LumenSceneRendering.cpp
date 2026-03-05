@@ -1744,7 +1744,6 @@ class FLumenCardResamplePS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceAlbedoAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceOpacityAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceNormalAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceEmissiveAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceDepthAtlas)
@@ -1850,7 +1849,6 @@ void ResampleLumenCards(
 		PassParameters->PS.View = View.ViewUniformBuffer;
 		PassParameters->PS.LumenCardScene = FrameTemporaries.LumenCardSceneUniformBuffer;
 		PassParameters->PS.SourceAlbedoAtlas = FrameTemporaries.AlbedoAtlas;
-		PassParameters->PS.SourceOpacityAtlas = FrameTemporaries.OpacityAtlas;
 		PassParameters->PS.SourceNormalAtlas = FrameTemporaries.NormalAtlas;
 		PassParameters->PS.SourceEmissiveAtlas = FrameTemporaries.EmissiveAtlas;
 		PassParameters->PS.SourceDepthAtlas = FrameTemporaries.DepthAtlas;
@@ -1980,7 +1978,6 @@ void FLumenSceneData::FillFrameTemporaries(FRDGBuilder& GraphBuilder, FLumenScen
 	};
 
 	FillTexture(FrameTemporaries.AlbedoAtlas, AlbedoAtlas);
-	FillTexture(FrameTemporaries.OpacityAtlas, OpacityAtlas);
 	FillTexture(FrameTemporaries.NormalAtlas, NormalAtlas);
 	FillTexture(FrameTemporaries.EmissiveAtlas, EmissiveAtlas);
 	FillTexture(FrameTemporaries.DepthAtlas, DepthAtlas);
@@ -2313,14 +2310,13 @@ void UpdateLumenCardSceneUniformBuffer(
 	if (FrameTemporaries.AlbedoAtlas)
 	{
 		UniformParameters->AlbedoAtlas = FrameTemporaries.AlbedoAtlas;
-		UniformParameters->OpacityAtlas = FrameTemporaries.OpacityAtlas;
 		UniformParameters->NormalAtlas = FrameTemporaries.NormalAtlas;
 		UniformParameters->EmissiveAtlas = FrameTemporaries.EmissiveAtlas;
 		UniformParameters->DepthAtlas = FrameTemporaries.DepthAtlas;
 	}
 	else
 	{
-		UniformParameters->AlbedoAtlas = UniformParameters->OpacityAtlas = UniformParameters->NormalAtlas = UniformParameters->EmissiveAtlas = UniformParameters->DepthAtlas = GSystemTextures.GetBlackDummy(GraphBuilder);
+		UniformParameters->AlbedoAtlas = UniformParameters->NormalAtlas = UniformParameters->EmissiveAtlas = UniformParameters->DepthAtlas = GSystemTextures.GetBlackDummy(GraphBuilder);
 	}
 
 	FrameTemporaries.LumenCardSceneUniformBuffer = GraphBuilder.CreateUniformBuffer(UniformParameters);

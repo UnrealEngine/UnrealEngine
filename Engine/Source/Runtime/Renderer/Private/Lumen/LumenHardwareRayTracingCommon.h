@@ -41,7 +41,6 @@ namespace LumenHardwareRayTracing
 	bool IsInlineSupported();
 	bool IsRayGenSupported();
 	float GetFarFieldBias();
-	bool UseSurfaceCacheAlphaMasking();	
 	EAvoidSelfIntersectionsMode GetAvoidSelfIntersectionsMode();
 
 	// Hit Lighting

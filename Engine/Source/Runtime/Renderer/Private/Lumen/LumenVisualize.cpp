@@ -37,20 +37,19 @@ FAutoConsoleVariableRef CVarLumenVisualize(
 	TEXT("8 - Albedo\n")
 	TEXT("9 - Normals\n")
 	TEXT("10 - Emissive\n")
-	TEXT("11 - Opacity (disable alpha masking)\n")
-	TEXT("12 - Card weights\n")
-	TEXT("13 - Direct lighting\n")
-	TEXT("14 - Indirect lighting\n")
-	TEXT("15 - Local Position (hardware ray-tracing only)\n")
-	TEXT("16 - Velocity (hardware ray-tracing only)\n")
-	TEXT("17 - Direct lighting updates\n")
-	TEXT("18 - Indirect lighting updates\n")
-	TEXT("19 - Last used pages\n")
-	TEXT("20 - Last used high res pages\n")
-	TEXT("21 - Card tile shadow downsample factor\n")
-	TEXT("22 - Card sharing ID\n")
-	TEXT("23 - ScreenProbeGather fast update mode amount\n")
-	TEXT("24 - ScreenProbeGather number of frames accumulated"),
+	TEXT("11 - Card weights\n")
+	TEXT("12 - Direct lighting\n")
+	TEXT("13 - Indirect lighting\n")
+	TEXT("14 - Local Position (hardware ray-tracing only)\n")
+	TEXT("15 - Velocity (hardware ray-tracing only)\n")
+	TEXT("16 - Direct lighting updates\n")
+	TEXT("17 - Indirect lighting updates\n")
+	TEXT("18 - Last used pages\n")
+	TEXT("19 - Last used high res pages\n")
+	TEXT("20 - Card tile shadow downsample factor\n")
+	TEXT("21 - Card sharing ID\n")
+	TEXT("22 - ScreenProbeGather fast update mode amount\n")
+	TEXT("23 - ScreenProbeGather number of frames accumulated"),
 	ECVF_RenderThreadSafe
 );
 
