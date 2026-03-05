@@ -1001,4 +1001,24 @@ namespace uba
 				return true;
 			});
 	}
+
+	bool WriteFileMap(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, void* extraData)
+	{
+		StringBuffer<MaxPath> fileR;
+		if (!CreateTextFile(fileR, logger, workingDir, TC("File.h"), "Foo"))
+			return false;
+
+		//auto runProcess2 = [&](ProcessStartInfo& pi) { return session.RunProcess(pi, true, true); };
+		return RunTestApp(logger, workingDir, runProcess, TC("-writeFileMap"));
+	}
+
+	bool TestFileMapWrite(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		return RunLocal(logger, testRootDir, WriteFileMap);
+	}
+
+	bool TestFileMapWriteRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		return RunRemote(logger, testRootDir, WriteFileMap);
+	}
 }

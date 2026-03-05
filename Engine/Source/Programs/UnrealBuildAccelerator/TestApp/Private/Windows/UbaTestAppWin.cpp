@@ -448,6 +448,20 @@ int wmain(int argc, wchar_t* argv[])
 		if (memcmp(data, L"Bar", 6) != 0)
 			return -1;
 	}
+	else if (wcscmp(argv[1], L"-writeFileMap") == 0)
+	{
+		wchar_t buf[32];
+		if (ReadTestFile(buf, 1, L"File.h") == -1)
+			return -1;
+		buf[0] = 'M';
+		if (WriteTestFile(buf, 1, L"File.h") == -1)
+			return -1;
+		buf[0] = 0;
+		if (ReadTestFile(buf, 1, L"File.h") == -1)
+			return -1;
+		if (buf[0] != 'M')
+			return -1;
+	}
 	else
 	{
 		if (!detoursHandle)

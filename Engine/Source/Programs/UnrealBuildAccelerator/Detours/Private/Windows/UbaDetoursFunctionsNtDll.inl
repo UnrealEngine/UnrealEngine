@@ -1112,9 +1112,17 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		if (isWrite)
 		{
 			bool lastWasWrite = IsContentWrite(info.lastDesiredAccess, 0);
-			UBA_ASSERT(!info.isFileMap);
 			bool shouldReport = !lastWasWrite || info.deleted || isDeleteOnClose;
 			shouldReport = shouldReport && !keepInMemory;
+
+			if (info.isFileMap)
+			{
+				info.fileMapMem = nullptr;
+				info.fileMapMemSize = 0;
+				info.isFileMap = false;
+				shouldReport = true;
+			}
+
 			if (shouldReport)
 			{
 				u64 size = InvalidValue;

@@ -88,6 +88,8 @@ namespace uba
 		UBA_TEST(TestRemoteRegisterVirtualFile) \
 		UBA_TEST(TestRemoteProcessSpecialCase1) \
 		UBA_TEST(TestSessionSpecialCopy) \
+		UBA_TEST(TestFileMapWrite) \
+		UBA_TEST(TestFileMapWriteRemote) \
 
 
 #define UBA_LINUX_TESTS \

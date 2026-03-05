@@ -3234,7 +3234,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 				u64 firstPart = endOfApplication - originalCmd.data;
 				memcpy(finalCommandLine, originalCmd.data, firstPart*sizeof(tchar));
 				finalCommandLine[firstPart] = ' ';
-				memcpy(finalCommandLine + firstPart + 1, endOfApplication, (originalCmd.count - firstPart)*sizeof(tchar));
+				memcpy(finalCommandLine + firstPart + 1, endOfApplication, (originalCmd.count - firstPart + 1)*sizeof(tchar));
 			}
 		}
 		else if (const tchar* firstSpace = TStrchr(originalCmd.data, ' '))
@@ -3532,6 +3532,30 @@ BOOL Detoured_TerminateProcess(HANDLE hProcess, UINT uExitCode)
 	}
 
 	return True_TerminateProcess(hProcess, uExitCode);
+}
+
+BOOL Detoured_AssignProcessToJobObject(HANDLE hJob, HANDLE hProcess)
+{
+	{
+		//SuppressDetourScope _;
+		//MessageBoxW(GetConsoleWindow(), L"DFWQFWEFE", TC("Assert"), MB_ABORTRETRYIGNORE);
+	}
+
+	HANDLE trueHandle = hProcess;
+	if (isDetouredHandle(hProcess))
+		trueHandle = asDetouredHandle(hProcess).trueHandle;
+	BOOL res = True_AssignProcessToJobObject(hJob, trueHandle);
+	DEBUG_LOG_DETOURED(L"AssignProcessToJobObject", L"%llu -> %ls", uintptr_t(trueHandle), ToString(res));
+	return res;
+}
+
+BOOL Detoured_RegisterWaitForSingleObject(PHANDLE phNewWaitObject, HANDLE hObject, WAITORTIMERCALLBACK Callback, PVOID Context, ULONG dwMilliseconds, ULONG dwFlags)
+{
+	HANDLE trueHandle = hObject;
+	if (isDetouredHandle(hObject))
+		trueHandle = asDetouredHandle(hObject).trueHandle;
+
+	return True_RegisterWaitForSingleObject(phNewWaitObject, trueHandle, Callback, Context, dwMilliseconds, dwFlags);
 }
 
 BOOL Detoured_GetExitCodeProcess(HANDLE hProcess, LPDWORD lpExitCode)
