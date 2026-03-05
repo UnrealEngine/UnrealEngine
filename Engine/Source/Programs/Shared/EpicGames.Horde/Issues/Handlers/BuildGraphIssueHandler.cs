@@ -41,7 +41,7 @@ namespace EpicGames.Horde.Issues.Handlers
 					issue.Events.Add(issueEvent);
 					issue.Keys.AddSourceFiles(issueEvent);
 					_issues.Add(issue);
-					issueEvent.AuditLogger?.LogDebug("BuildGraph issue added by event: '{Event}'", issueEvent.Render());
+					issueEvent.AuditLogger?.LogDebug("BuildGraph issue added for event: '{Event}'", issueEvent.Render());
 
 					return true;
 				}
