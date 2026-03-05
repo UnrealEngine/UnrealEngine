@@ -2709,17 +2709,20 @@ void FNiagaraEditorModule::OnAssetRegistryLoadComplete()
 	AssetRegistry.OnFilesLoaded().Remove(AssetRegistryOnLoadCompleteHandle);
 
 	check(AssetRegistry.IsLoadingAssets() == false);
-
-	IAssetTools& AssetTools = IAssetTools::Get();
-
-	//Ensure All Data Channel Assets are loaded and available for use in editor.
-	TArray<FAssetData> AllDataChannels;
-	AssetRegistry.GetAssetsByClass(UNiagaraDataChannelAsset::StaticClass()->GetClassPathName(), AllDataChannels);
-	for (const FAssetData& DataChannelAsset : AllDataChannels)
+	// NDC is only for when running in the Editor with UI
+	if (!IsRunningCookCommandlet())
 	{
-		if (AssetTools.IsAssetVisible(DataChannelAsset, true))
+		IAssetTools& AssetTools = IAssetTools::Get();
+
+		//Ensure All Data Channel Assets are loaded and available for use in editor.
+		TArray<FAssetData> AllDataChannels;
+		AssetRegistry.GetAssetsByClass(UNiagaraDataChannelAsset::StaticClass()->GetClassPathName(), AllDataChannels);
+		for (const FAssetData& DataChannelAsset : AllDataChannels)
 		{
-			DataChannelAsset.GetAsset();
+			if (AssetTools.IsAssetVisible(DataChannelAsset, true))
+			{
+				DataChannelAsset.GetAsset();
+			}
 		}
 	}
 }
