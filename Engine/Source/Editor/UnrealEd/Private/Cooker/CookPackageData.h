@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CookTypes.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
@@ -10,6 +9,8 @@
 #include "Containers/SortedMap.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
+#include "Cooker/CookTypes.h"
+#include "Cooker/FifoSet.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformMath.h"
@@ -1013,6 +1014,8 @@ struct FPendingCookedPlatformDataCancelManager
 	void Release(FPendingCookedPlatformData& Data);
 };
 
+using FPackageDataSortedSet = TFifoSet<FPackageData*>;
+
 /**
  * The container class for PackageData pointers that are InProgress in a CookOnTheFlyServer. These containers
  * most frequently do queue push/pop operations, but also commonly need to support iteration.
@@ -1133,8 +1136,8 @@ public:
 	TRingBuffer<FDiscoveryQueueElement>& GetDiscoveryQueue();
 	TRingBuffer<FPackageData*>& GetBuildDependencyDiscoveryQueue();
 	TRingBuffer<TUniquePtr<FRequestCluster>>& GetRequestClusters();
-	FPackageDataSet& GetReadyRequestsUrgent();
-	FPackageDataSet& GetReadyRequestsNormal();
+	FPackageDataSortedSet& GetReadyRequestsUrgent();
+	FPackageDataSortedSet& GetReadyRequestsNormal();
 	/**
 	 * Add an FPackageData by name that will be notified when all packages that were present in the DiscoveryQueue
 	 * before the fence was created have been assigned or demoted to idle.
@@ -1149,8 +1152,8 @@ private:
 	TRingBuffer<FPackageData*> BuildDependencyDiscoveryQueue;
 	TRingBuffer<TUniquePtr<FRequestCluster>> RequestClusters; // Not trivially relocatable, so must be TUniquePtr
 	TSet<FName> RequestFencePackageListeners;
-	FPackageDataSet UrgentRequests;
-	FPackageDataSet NormalRequests;
+	FPackageDataSortedSet UrgentRequests;
+	FPackageDataSortedSet NormalRequests;
 };
 
 /** A wrapper around a TRefCountPtr<FPackagePreloader> that defines operator< for FPackagePreloaderPriorityQueue. */
@@ -2025,16 +2028,15 @@ inline TRingBuffer<TUniquePtr<FRequestCluster>>& FRequestQueue::GetRequestCluste
 	return RequestClusters;
 }
 
-inline FPackageDataSet& FRequestQueue::GetReadyRequestsUrgent()
+inline FPackageDataSortedSet& FRequestQueue::GetReadyRequestsUrgent()
 {
 	return UrgentRequests;
 }
 
-inline FPackageDataSet& FRequestQueue::GetReadyRequestsNormal()
+inline FPackageDataSortedSet& FRequestQueue::GetReadyRequestsNormal()
 {
 	return NormalRequests;
 }
-
 
 inline FPackageDataMonitor& FPackageDatas::GetMonitor()
 {

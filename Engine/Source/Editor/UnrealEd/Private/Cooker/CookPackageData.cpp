@@ -3202,16 +3202,14 @@ uint32 FRequestQueue::ReadyRequestsNum() const
 
 FPackageData* FRequestQueue::PopReadyRequest()
 {
-	if (auto Iterator = UrgentRequests.CreateIterator(); Iterator)
+	FPackageData* PackageData = UrgentRequests.Pop();
+	if (PackageData)
 	{
-		FPackageData* PackageData = *Iterator;
-		Iterator.RemoveCurrent();
 		return PackageData;
 	}
-	if (auto Iterator = NormalRequests.CreateIterator(); Iterator)
+	PackageData = NormalRequests.Pop();
+	if (PackageData)
 	{
-		FPackageData* PackageData = *Iterator;
-		Iterator.RemoveCurrent();
 		return PackageData;
 	}
 	return nullptr;
