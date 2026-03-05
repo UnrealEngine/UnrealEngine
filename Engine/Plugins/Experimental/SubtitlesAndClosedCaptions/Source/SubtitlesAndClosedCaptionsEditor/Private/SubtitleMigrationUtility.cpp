@@ -4,6 +4,7 @@
 
 #include "EditorUtilityLibrary.h"
 #include "Engine/Engine.h"
+#include "Logging/StructuredLog.h"
 #include "Sound/SoundWave.h"
 #include "SubtitlesAndClosedCaptionsModule.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
@@ -86,12 +87,12 @@ void USubtitleMigrationUtility::RemoveLegacySubtitles()
 				}
 				else
 				{
-					UE_LOG(LogSubtitlesAndClosedCaptions, Warning, TEXT("Can't remove legacy subtitles: migrate them to the new system first with Convert Legacy Subtitles."));
+					UE_LOGFMT(LogSubtitlesAndClosedCaptions, Warning, "Can't remove legacy subtitles: migrate them to the new system first with Convert Legacy Subtitles.");
 				}
 			}
 			else
 			{
-				UE_LOG(LogSubtitlesAndClosedCaptions, Warning, TEXT("Remove Legacy Subtitles can only be used on SoundWave assets."));
+				UE_LOGFMT(LogSubtitlesAndClosedCaptions, Warning, "Remove Legacy Subtitles can only be used on SoundWave assets.");
 			}
 		}
 
@@ -148,7 +149,7 @@ void USubtitleMigrationUtility::ConvertLegacySubtitles()
 			}
 			else
 			{
-				UE_LOG(LogSubtitlesAndClosedCaptions, Warning, TEXT("Convert Legacy Subtitles can only be used on SoundWave assets."));
+				UE_LOGFMT(LogSubtitlesAndClosedCaptions, Warning, "Convert Legacy Subtitles can only be used on SoundWave assets.");
 			}
 		}
 

@@ -3,6 +3,7 @@
 #include "SubtitleWidget.h"
 #include "Components/Border.h"
 #include "Components/TextBlock.h"
+#include "Logging/StructuredLog.h"
 #include "SubtitlesAndClosedCaptionsModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitleWidget)
@@ -26,7 +27,7 @@ void USubtitleWidget::StartDisplayingSubtitle(const FSubtitleAssetData& Subtitle
 	{
 	default:
 	{
-		UE_LOG(LogSubtitlesAndClosedCaptions, Warning, TEXT("An unrecognized subtitle type was queued for display. Using the standard Subtitle text block as a fallback."));
+		UE_LOGFMT(LogSubtitlesAndClosedCaptions, Warning, "An unrecognized subtitle type was queued for display. Using the standard Subtitle text block as a fallback.");
 		// Fallthrough, no break.
 	}
 

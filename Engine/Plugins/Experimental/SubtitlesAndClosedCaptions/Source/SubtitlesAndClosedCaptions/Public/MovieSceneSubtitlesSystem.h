@@ -71,10 +71,8 @@ struct FEvaluateSubtitles
 			/* TODO: enable for ClangEditor Win64
 			const FString LastStatusString = Enum->GetNameStringByIndex(LastStatus);
 			const FString StatusString = Enum->GetNameStringByIndex(Status);
-			UE_LOG(LogSubtitlesAndClosedCaptions, Verbose, TEXT("LastStatus: %s, Status: %s, HasJumped: %u"),
-				*LastStatusString,
-				*StatusString,
-				!!Context.HasJumped());
+			UE_LOGFMT(LogSubtitlesAndClosedCaptions, Verbose, "LastStatus: {LastStatus}, Status: {CurStatus}, HasJumped: {Jumped}",
+				LastStatusString, StatusString, Context.HasJumped());
 			*/
 		}
 #endif // !NO_LOGGING
