@@ -903,9 +903,16 @@ namespace uba
 		auto findIt = m_localStorageFiles.find(localKey);
 		if (findIt != m_localStorageFiles.end())
 		{
-			if (out)
-				*out = &findIt->second.casEntry;
-			return true;
+			LocalFile& localFile = findIt->second;
+			if (localFile.casEntry.exists && localFile.casEntry.verified)
+			{
+				if (out)
+				{
+					++localFile.casEntry.refCount; // For good measure
+					*out = &localFile.casEntry;
+				}
+				return true;
+			}
 		}
 		lock.Leave();
 		return StorageImpl::HasCasFile(casKey, out);
@@ -955,7 +962,9 @@ namespace uba
 		{
 			localFile.casEntry.memoryHandle = m_sharedMemory.DuplicateHandle(memoryHandle, TC(""));
 			localFile.casEntry.size = fileSize;
+			localFile.casEntry.verified = true;
 			localFile.casEntry.exists = true;
+			localFile.casEntry.refCount = 1;
 		}
 
 		if (!isPersistentMapping && !localFile.casEntry.memoryHandle.IsValid() && localFile.fileName.empty())
@@ -963,6 +972,7 @@ namespace uba
 			localFile.casEntry.size = fileSize;
 			localFile.casEntry.verified = true;
 			localFile.casEntry.exists = true;
+			localFile.casEntry.refCount = 1;
 			localFile.fileName = fileName;
 		}
 
@@ -1103,6 +1113,7 @@ namespace uba
 						localFile.casEntry.size = e.size;
 						localFile.casEntry.verified = true;
 						localFile.casEntry.exists = true;
+						localFile.casEntry.refCount = 1;
 						localFile.fileName = fullPath.data;
 					}
 					return;
@@ -1135,6 +1146,7 @@ namespace uba
 							localFile.casEntry.size = s;
 							localFile.casEntry.verified = true;
 							localFile.casEntry.exists = true;
+							localFile.casEntry.refCount = 1;
 							localFile.fileName = filePath;
 						}
 

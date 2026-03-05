@@ -234,15 +234,14 @@ namespace uba
 		m_writer.Log(type, str, strLen, prefix, prefixLen);
 	}
 
-	class ConsoleLogWriter : public LogWriter
+	class ConsoleLogWriter final : public LogWriter
 	{
 	public:
 		ConsoleLogWriter();
 		virtual void BeginScope() override;
 		virtual void EndScope() override;
 		virtual void Log(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix = nullptr, u32 prefixLen = 0) override;
-	private:
-		void LogNoLock(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen);
+		void LogNoLock(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen, bool addEndOfLine);
 		Futex m_lock;
 #if PLATFORM_WINDOWS
 		HANDLE m_stdout = 0;
@@ -295,16 +294,16 @@ namespace uba
 	void ConsoleLogWriter::Log(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen)
 	{
 		if (t_consoleLogScopeCount)
-			return LogNoLock(type, str, strLen, prefix, prefixLen);
+			return LogNoLock(type, str, strLen, prefix, prefixLen, true);
 		SCOPED_FUTEX(m_lock, lock);
-		LogNoLock(type, str, strLen, prefix, prefixLen);
+		LogNoLock(type, str, strLen, prefix, prefixLen, true);
 #if PLATFORM_WINDOWS
 		if (!m_stdout)
 #endif
 			fflush(stdout);
 	}
 
-	void ConsoleLogWriter::LogNoLock(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen)
+	void ConsoleLogWriter::LogNoLock(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen, bool addEndOfLine)
 	{
 #if PLATFORM_WINDOWS
 		if (!m_stdout)
@@ -339,7 +338,8 @@ namespace uba
 				WriteConsoleW(m_stdout, str, strLen, NULL, NULL);
 				break;
 			}
-			WriteConsoleW(m_stdout, TC("\r\n"), 2, NULL, NULL);
+			if (addEndOfLine)
+				WriteConsoleW(m_stdout, TC("\r\n"), 2, NULL, NULL);
 		}
 #else
 		if (prefixLen)
@@ -348,8 +348,15 @@ namespace uba
 			TFputs(TC(" - "), stdout);
 		}
 		TFputs(str, stdout);
-		TFputs(TC("\n"), stdout);
+		if (addEndOfLine)
+			TFputs(TC("\n"), stdout);
 #endif
+	}
+
+	void LogToConsoleNoLineFeed(LogEntryType type, const tchar* str, u32 strLen)
+	{
+		g_consoleLogWriter.BeginScope();
+		g_consoleLogWriter.EndScope();
 	}
 
 	LastErrorToText::LastErrorToText(u32 lastError)

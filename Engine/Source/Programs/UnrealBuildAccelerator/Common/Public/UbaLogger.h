@@ -161,5 +161,7 @@ namespace uba
 	#define LOG_STALL_SCOPE(logger, timeSeconds, messageFormat)
 	#endif
 
+	void LogToConsoleNoLineFeed(LogEntryType type, const tchar* str, u32 strLen);
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

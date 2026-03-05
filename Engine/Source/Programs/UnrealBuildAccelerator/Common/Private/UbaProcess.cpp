@@ -1326,6 +1326,11 @@ namespace uba
 		reader.ReadString(currentDir);
 		if (currentDir.IsEmpty())
 			currentDir.Append(m_startInfo.workingDir);
+		else if (!IsAbsolutePath(currentDir.data))
+		{
+			TString temp(currentDir.ToString());
+			FixPath(temp.c_str(), m_startInfo.workingDir, m_startInfo.workingDirStr.size(), currentDir.Clear());
+		}
 		bool startSuspended = reader.ReadBool();
 		bool isChild = reader.ReadBool();
 

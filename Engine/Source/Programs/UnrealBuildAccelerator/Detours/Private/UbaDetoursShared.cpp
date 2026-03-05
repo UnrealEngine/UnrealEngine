@@ -20,7 +20,7 @@ namespace uba
 	VARIABLE_MEM(StringBuffer<512>, g_virtualWorkingDir);
 	VARIABLE_MEM(StringBuffer<256>, g_exeDir);
 	VARIABLE_MEM(StringBuffer<128>, g_systemRoot);
-	VARIABLE_MEM(StringBuffer<128>, g_systemTemp);
+	VARIABLE_MEM(StringBuffer<256>, g_systemTemp);
 	VARIABLE_MEM(MemoryBlock, g_memoryBlock);
 	VARIABLE_MEM(DirectoryTable, g_directoryTable);
 	VARIABLE_MEM(MappedFileTable, g_mappedFileTable);

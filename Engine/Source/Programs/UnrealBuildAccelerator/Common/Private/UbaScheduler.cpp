@@ -1548,10 +1548,10 @@ namespace uba
 
 	void Scheduler::FinishProcess(const ProcessHandle& handle)
 	{
-		if (m_processFinished)
-			m_processFinished(handle);
 		++m_finishedProcesses;
 		m_session.UpdateProgress(m_totalProcesses, m_finishedProcesses, m_errorCount);
+		if (m_processFinished)
+			m_processFinished(handle);
 	}
 
 

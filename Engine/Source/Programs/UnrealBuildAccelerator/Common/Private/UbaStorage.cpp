@@ -2495,7 +2495,7 @@ namespace uba
 
 			CasEntry& casEntry = *casEntryPtr;
 			CasEntryReadLock casEntryLock(casEntry);
-			UBA_ASSERT(casEntry.verified);
+			UBA_ASSERTF(casEntry.verified, TC("CasEntry %s not verified for copy to %s"), CasKeyString(actualKey).str, destination);
 			UBA_ASSERT(casEntry.exists);
 			--casEntry.refCount; // Decrease after HasCasFile increase it
 

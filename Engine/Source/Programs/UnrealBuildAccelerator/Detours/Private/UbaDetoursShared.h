@@ -58,7 +58,7 @@ namespace uba
 	extern StringBuffer<256>& g_logName;
 
 	extern StringBuffer<512>& g_virtualWorkingDir;
-	extern StringBuffer<128>& g_systemTemp;
+	extern StringBuffer<256>& g_systemTemp;
 	extern StringBuffer<128>& g_systemRoot;
 
 	extern ProcessStats& g_stats;
