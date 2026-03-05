@@ -250,7 +250,6 @@ namespace UnrealBuildTool
 			IEnumerable<VisualStudioInstallation> Installations = MicrosoftPlatformSDK.FindVisualStudioInstallations(Logger);
 
 			Version? version = Installations
-				.Where(x => x.Compiler == WindowsCompiler.VisualStudio2022)
 				.SelectMany(x => x.Packages.Where(x => x.Key.StartsWith("Component.GoogleAndroid", StringComparison.Ordinal)).Select(x => x.Value.Version))
 				.Max();
 
