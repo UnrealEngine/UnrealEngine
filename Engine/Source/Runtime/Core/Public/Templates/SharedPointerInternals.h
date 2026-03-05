@@ -33,6 +33,9 @@ namespace SharedPointerInternals
 	// Forward declarations
 	template< ESPMode Mode > class FWeakReferencer;
 
+	template <class SharedReferencerType, class ObjectType>
+	void EnableSharedFromThis(SharedReferencerType& InSharedReferencer, ObjectType const* InObject);
+
 	/** Dummy structures used internally as template arguments for typecasts */
 	struct FStaticCastTag {};
 	struct FConstCastTag {};
@@ -538,7 +541,7 @@ namespace SharedPointerInternals
 			: ReferenceController( nullptr )
 		{ }
 
-		/** Constructor that counts a single reference to the specified object */
+		/** Constructor that references the specified controller, without incrementing the shared count */
 		inline explicit FSharedReferencer( TReferenceControllerBase<Mode>* InReferenceController )
 			: ReferenceController( InReferenceController )
 		{ }
@@ -697,6 +700,9 @@ namespace SharedPointerInternals
  		// Expose access to ReferenceController to FWeakReferencer
 		template< ESPMode OtherMode > friend class FWeakReferencer;
 
+		template <class SharedReferencerType, class OtherType>
+		friend void EnableSharedFromThis(SharedReferencerType& InSharedReferencer, OtherType const* InObject);
+
 	private:
 
 		/** Pointer to the reference controller for the object a shared reference/pointer is referencing */
@@ -717,6 +723,12 @@ namespace SharedPointerInternals
 		UE_FORCEINLINE_HINT FWeakReferencer()
 			: ReferenceController( nullptr )
 		{ }
+
+		/** Constructor that references the specified controller, without incrementing the weak count */
+		explicit FWeakReferencer(TReferenceControllerBase<Mode>* InReferenceController)
+			: ReferenceController{InReferenceController}
+		{
+		}
 
 		/** Construct a weak referencer object from another weak referencer */
 		inline FWeakReferencer( FWeakReferencer const& InWeakRefCountPointer )
@@ -857,9 +869,9 @@ constexpr bool IsDerivedFromSharedFromThis()
 
 namespace SharedPointerInternals
 {
-	/** Templated helper function (const) that creates a shared pointer from an object instance */
-	template< class SharedPtrType, class ObjectType >
-	inline void EnableSharedFromThis( SharedPtrType* InSharedPtrOrRef, ObjectType const* InObject )
+	/** Templated helper function (const) that creates a shared reference or pointer from an object instance */
+	template <class SharedReferencerType, class ObjectType>
+	void EnableSharedFromThis(SharedReferencerType& InSharedReferencer, ObjectType const* InObject)
 	{
 		///////////////////////////////////////////////////////////////////////////////////////////////
 		// If you get an 'ambiguous call' compile error in this function, it means you have multiple //
@@ -868,9 +880,9 @@ namespace SharedPointerInternals
 
 		if constexpr (IsDerivedFromSharedFromThis<ObjectType>())
 		{
-			if( InObject != nullptr )
+			if (InObject)
 			{
-				InObject->UpdateWeakReferenceInternal( InSharedPtrOrRef, const_cast< ObjectType* >( InObject ) );
+				InObject->UpdateWeakReferenceInternal(InSharedReferencer.ReferenceController);
 			}
 		}
 	}
