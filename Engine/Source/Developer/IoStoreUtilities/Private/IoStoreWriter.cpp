@@ -491,7 +491,8 @@ public:
 
 	TSharedPtr<IIoStoreWriter> CreateContainer(const TCHAR* InContainerPathAndBaseFileName, const FIoContainerSettings& InContainerSettings);
 
-	void Flush();
+	void FinalizeLayout();
+	void FinalizeWrites();
 
 	FIoStoreWriterContext::FProgress GetProgress() const
 	{
@@ -654,9 +655,14 @@ TSharedPtr<IIoStoreWriter> FIoStoreWriterContext::CreateContainer(const TCHAR* I
 	return Impl->CreateContainer(InContainerPath, InContainerSettings);
 }
 
-void FIoStoreWriterContext::Flush()
+void FIoStoreWriterContext::FinalizeLayout()
 {
-	Impl->Flush();
+	Impl->FinalizeLayout();
+}
+
+void FIoStoreWriterContext::FinalizeWrites()
+{
+	Impl->FinalizeWrites();
 }
 
 FIoStoreWriterContext::FProgress FIoStoreWriterContext::GetProgress() const
@@ -3529,9 +3535,9 @@ TSharedPtr<IIoStoreWriter> FIoStoreWriterContextImpl::CreateContainer(const TCHA
 	return IoStoreWriter;
 }
 
-void FIoStoreWriterContextImpl::Flush()
+void FIoStoreWriterContextImpl::FinalizeLayout()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FIoStoreWriterContext::Flush);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FIoStoreWriterContext::FinalizeLayout);
 	TArray<FIoStoreWriteQueueEntry*> AllEntries;
 	for (TSharedPtr<FIoStoreWriter> IoStoreWriter : IoStoreWriters)
 	{
@@ -3552,8 +3558,12 @@ void FIoStoreWriterContextImpl::Flush()
 			IoStoreWriter->FinalizeLayout();
 		}
 	}
-	// Update list of all entries after having the finilized layouts of each container
-	AllEntries.Reset();
+}
+
+void FIoStoreWriterContextImpl::FinalizeWrites()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FIoStoreWriterContext::FinalizeWrites);
+	TArray<FIoStoreWriteQueueEntry*> AllEntries;
 	for (TSharedPtr<FIoStoreWriter> IoStoreWriter : IoStoreWriters)
 	{
 		AllEntries.Append(IoStoreWriter->Entries);
@@ -3616,7 +3626,7 @@ UE::DerivedData::FCacheKey FIoStoreWriterContextImpl::MakeDDCKey(FIoStoreWriteQu
 	CacheKeySuffix << IoStoreDDCVersion;
 	CacheKeySuffix << Entry->ChunkHash;
 	CacheKeySuffix.Append(FCompression::GetCompressorDDCSuffix(Entry->CompressionMethod));
-	CacheKeySuffix.Appendf(TEXT("%llu_%d_%d_%d"),
+	CacheKeySuffix.Appendf(TEXT("%llu_%llu_%d_%d"),
 		WriterSettings.CompressionBlockSize,
 		CompressionBufferSize,
 		WriterSettings.CompressionMinBytesSaved,

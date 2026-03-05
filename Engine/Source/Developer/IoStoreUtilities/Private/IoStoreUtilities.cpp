@@ -2557,6 +2557,13 @@ public:
 		RetirerThread.Wait();
 	}
 
+	void DisableMemoryThrottling()
+	{
+		MaxSourceBufferMemory = 0;
+		UE_LOG(LogIoStore, Display, TEXT("Disabled WriteRequestManager memory throttling, MaxConcurrentSourceReads=%d (%d cores)"),
+			MaxConcurrentSourceReads, FPlatformMisc::NumberOfCoresIncludingHyperthreads());
+	}
+
 	IIoStoreWriteRequest* Read(const FContainerTargetFile& InTargetFile)
 	{
 		if (InTargetFile.SourceBuffer.IsSet())
@@ -2890,12 +2897,15 @@ private:
 			SourceReadCompletedEvent->Wait();
 		}
 
-		uint64 LocalUsedBufferMemory = UsedBufferMemory.Load();
-		while (LocalUsedBufferMemory > 0 && LocalUsedBufferMemory + SourceBufferSize > MaxSourceBufferMemory)
+		if (MaxSourceBufferMemory)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(WaitForBufferMemory);
-			MemoryAvailableEvent->Wait();
-			LocalUsedBufferMemory = UsedBufferMemory.Load();
+			uint64 LocalUsedBufferMemory = UsedBufferMemory.Load();
+			while (LocalUsedBufferMemory > 0 && LocalUsedBufferMemory + SourceBufferSize > MaxSourceBufferMemory)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(WaitForBufferMemory);
+				MemoryAvailableEvent->Wait();
+				LocalUsedBufferMemory = UsedBufferMemory.Load();
+			}
 		}
 
 		UsedBufferMemory.AddExchange(SourceBufferSize);
@@ -4896,20 +4906,25 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 		GlobalIoStoreWriter->Append(CreateIoChunkId(0, 0, EIoChunkType::ScriptObjects), ScriptObjectsBuffer, WriteOptions);
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Serializing container(s)..."));
-	{
-		IOSTORE_CPU_SCOPE(Serializing);
+	// Finalize the layout and disable memory throttling for source reads before IoStoreWriterContext->FinalizeWrites that 
+	// has its own memory throttling logic.
+	IoStoreWriterContext->FinalizeLayout();
+	WriteRequestManager.DisableMemoryThrottling();
 
-		TFuture<void> FlushTask = Async(EAsyncExecution::Thread, [&IoStoreWriterContext]()
+	UE_LOG(LogIoStore, Display, TEXT("Writing container(s)..."));
+	{
+		IOSTORE_CPU_SCOPE(WritingContainers);
+
+		TFuture<void> FinalizeTask = Async(EAsyncExecution::Thread, [&IoStoreWriterContext]()
 		{
-			IoStoreWriterContext->Flush();
+			IoStoreWriterContext->FinalizeWrites();
 		});
 
 		bool bPrintProgress = true;
 		while (bPrintProgress)
 		{
-			FlushTask.WaitFor(FTimespan::FromSeconds(2.0));
-			bPrintProgress = !FlushTask.IsReady();
+			FinalizeTask.WaitFor(FTimespan::FromSeconds(2.0));
+			bPrintProgress = !FinalizeTask.IsReady();
 
 			TStringBuilder<1024> ProgressStringBuilder;
 
@@ -5584,7 +5599,8 @@ int32 CreateContentPatch(const FIoStoreArguments& Arguments, const FIoStoreWrite
 		});
 	}
 
-	IoStoreWriterContext->Flush();
+	IoStoreWriterContext->FinalizeLayout();
+	IoStoreWriterContext->FinalizeWrites();
 	TArray<FIoStoreWriterResult> Results;
 	for (TSharedPtr<IIoStoreWriter> IoStoreWriter : IoStoreWriters)
 	{

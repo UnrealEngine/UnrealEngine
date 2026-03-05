@@ -109,7 +109,8 @@ public:
 
 	[[nodiscard]] FIoStatus Initialize(const FIoStoreWriterSettings& InWriterSettings);
 	TSharedPtr<class IIoStoreWriter> CreateContainer(const TCHAR* InContainerPath, const FIoContainerSettings& InContainerSettings);
-	void Flush();
+	void FinalizeLayout();
+	void FinalizeWrites();
 	FProgress GetProgress() const;
 	uint32 GetErrors() const;
 	void SaveContainerMeta(const FString& FilePath);
