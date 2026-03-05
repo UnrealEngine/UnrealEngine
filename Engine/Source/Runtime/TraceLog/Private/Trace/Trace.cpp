@@ -27,8 +27,8 @@ void	Writer_Update();
 bool	Writer_SendTo(const ANSICHAR*, uint32, uint32);
 bool	Writer_WriteTo(const ANSICHAR*, uint32);
 bool	Writer_RelayTo(UPTRINT, IoWriteFunc, IoCloseFunc, uint16);
-bool	Writer_WriteSnapshotTo(const ANSICHAR*);
-bool	Writer_SendSnapshotTo(const ANSICHAR*, uint32);
+bool	Writer_WriteSnapshotTo(const ANSICHAR*, uint32);
+bool	Writer_SendSnapshotTo(const ANSICHAR*, uint32, uint32);
 bool	Writer_IsTracing();
 bool	Writer_IsTracingTo(uint32 (&OutSessionGuid)[4], uint32 (&OutTraceGuid)[4]);
 bool	Writer_Stop();
@@ -163,19 +163,19 @@ bool RelayTo(UPTRINT InHandle, IoWriteFunc WriteFunc, IoCloseFunc CloseFunc, uin
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool WriteSnapshotTo(const TCHAR* InPath)
+bool WriteSnapshotTo(const TCHAR* InPath, uint32 MaxTailSize)
 {
 	char Path[512];
 	ToAnsiCheap(Path, InPath);
-	return Private::Writer_WriteSnapshotTo(Path);
+	return Private::Writer_WriteSnapshotTo(Path, MaxTailSize);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool SendSnapshotTo(const TCHAR* InHost, uint32 InPort)
+bool SendSnapshotTo(const TCHAR* InHost, uint32 InPort, uint32 MaxTailSize)
 {
 	char Host[512];
 	ToAnsiCheap(Host, InHost);
-	return Private::Writer_SendSnapshotTo(Host, InPort);
+	return Private::Writer_SendSnapshotTo(Host, InPort, MaxTailSize);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

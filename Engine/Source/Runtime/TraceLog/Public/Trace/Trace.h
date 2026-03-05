@@ -350,15 +350,17 @@ UE_TRACE_API bool	RelayTo(UPTRINT InHandle, IoWriteFunc WriteFunc, IoCloseFunc C
 /**
  * Immediately write contents of tail buffers and important events to a new or existing file.
  * @param Path Target path
+ * @param MaxTailSize Maximum size of tail buffer to write. Zero indicates no limit.
  */
-UE_TRACE_API bool	WriteSnapshotTo(const TCHAR* Path) UE_TRACE_IMPL(false);
+UE_TRACE_API bool	WriteSnapshotTo(const TCHAR* Path, uint32 MaxTailSize = 0) UE_TRACE_IMPL(false);
 
 /**
  * Immediately write contents of tail buffers and important events to a remote host.
  * @param Host Target hostname or ip
  * @param Port Target port
+ * @param MaxTailSize Maximum size of tail buffer to write. Zero indicates no limit.
  */
-UE_TRACE_API bool	SendSnapshotTo(const TCHAR* Host, uint32 Port) UE_TRACE_IMPL(false);
+UE_TRACE_API bool	SendSnapshotTo(const TCHAR* Host, uint32 Port, uint32 MaxTailSize = 0) UE_TRACE_IMPL(false);
 
 /**
  * Checks if TraceLog currently has an output. Note that trace events can still be recorded

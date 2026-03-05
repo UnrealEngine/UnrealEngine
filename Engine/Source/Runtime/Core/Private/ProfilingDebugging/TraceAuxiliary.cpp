@@ -175,8 +175,8 @@ public:
 	void StartWorkerThread();
 	void StartEndFrameUpdate();
 	void RegisterEndFrameCallbacks();
-	bool WriteSnapshot(const TCHAR* InFilePath, const FTraceAuxiliary::FLogCategoryAlias& LogCategory);
-	bool SendSnapshot(const TCHAR* InHost, uint32 InPort, const FTraceAuxiliary::FLogCategoryAlias& LogCategory);
+	bool WriteSnapshot(const TCHAR* InFilePath, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, uint32 MaxSize);
+	bool SendSnapshot(const TCHAR* InHost, uint32 InPort, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, uint32 MaxSize);
 	void AddCommandlineChannels(const TCHAR* ChannelList);
 	void ResetCommandlineChannels();
 	void UpdateStats();
@@ -1183,7 +1183,7 @@ bool FTraceAuxiliaryImpl::WriteToFile(const TCHAR* Path, const FTraceAuxiliary::
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool FTraceAuxiliaryImpl::WriteSnapshot(const TCHAR* InFilePath, const FTraceAuxiliary::FLogCategoryAlias& LogCategory)
+bool FTraceAuxiliaryImpl::WriteSnapshot(const TCHAR* InFilePath, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, uint32 MaxTailSize)
 {
 	double StartTime = FPlatformTime::Seconds();
 
@@ -1195,7 +1195,7 @@ bool FTraceAuxiliaryImpl::WriteSnapshot(const TCHAR* InFilePath, const FTraceAux
 
 	UE_LOG_REF(LogCategory, Log, TEXT("Writing trace snapshot to '%s'..."), *NativePath);
 
-	const bool bResult = UE::Trace::WriteSnapshotTo(*NativePath);
+	const bool bResult = UE::Trace::WriteSnapshotTo(*NativePath, MaxTailSize);
 
 	if (bResult)
 	{
@@ -1212,7 +1212,7 @@ bool FTraceAuxiliaryImpl::WriteSnapshot(const TCHAR* InFilePath, const FTraceAux
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool FTraceAuxiliaryImpl::SendSnapshot(const TCHAR* InHost, uint32 InPort, const FTraceAuxiliary::FLogCategoryAlias& LogCategory)
+bool FTraceAuxiliaryImpl::SendSnapshot(const TCHAR* InHost, uint32 InPort, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, uint32 MaxTailSize)
 {
 	double StartTime = FPlatformTime::Seconds();
 
@@ -1224,7 +1224,7 @@ bool FTraceAuxiliaryImpl::SendSnapshot(const TCHAR* InHost, uint32 InPort, const
 
 	UE_LOG_REF(LogCategory, Log, TEXT("Sending trace snapshot to '%s'..."), InHost);
 
-	const bool bResult = UE::Trace::SendSnapshotTo(InHost, InPort);
+	const bool bResult = UE::Trace::SendSnapshotTo(InHost, InPort, MaxTailSize);
 
 	if (bResult)
 	{
@@ -1693,7 +1693,7 @@ static void TraceAuxiliarySnapshotFile(const TArray<FString>& Args)
 		return;
 	}
 
-	GTraceAuxiliary.WriteSnapshot(FilePath, LogConsoleResponse);
+	GTraceAuxiliary.WriteSnapshot(FilePath, LogConsoleResponse, 0);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1716,7 +1716,7 @@ static void TraceAuxiliarySnapshotSend(const TArray<FString>& Args)
 		return;
 	}
 
-	GTraceAuxiliary.SendSnapshot(Host, Port, LogConsoleResponse);
+	GTraceAuxiliary.SendSnapshot(Host, Port, LogConsoleResponse, 0);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2128,22 +2128,22 @@ bool FTraceAuxiliary::Resume()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool FTraceAuxiliary::WriteSnapshot(const TCHAR* InFilePath)
+bool FTraceAuxiliary::WriteSnapshot(const TCHAR* InFilePath, uint32 MaxTailSize)
 {
 #if UE_TRACE_MINIMAL_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_WriteSnapshot);
-	return GTraceAuxiliary.WriteSnapshot(InFilePath, LogTrace);
+	return GTraceAuxiliary.WriteSnapshot(InFilePath, LogTrace, MaxTailSize);
 #else
 	return true;
 #endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool FTraceAuxiliary::SendSnapshot(const TCHAR* Host, uint32 Port)
+bool FTraceAuxiliary::SendSnapshot(const TCHAR* Host, uint32 Port, uint32 MaxTailSize)
 {
 #if UE_TRACE_MINIMAL_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_SendSnapshot);
-	return GTraceAuxiliary.SendSnapshot(Host, Port, LogTrace);
+	return GTraceAuxiliary.SendSnapshot(Host, Port, LogTrace, MaxTailSize);
 #else
 	return true;
 #endif

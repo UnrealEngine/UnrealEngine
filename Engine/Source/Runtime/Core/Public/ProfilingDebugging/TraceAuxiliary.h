@@ -247,14 +247,19 @@ public:
 	/**
 	 * Write tailing memory state to a utrace file.
 	 * @param FilePath Path to the file to write the snapshot to. If it is null or empty a file path will be generated.
+	 * @param MaxTailSize Maximum size of tail buffer to write. Zero means no limit. Total file size may be larger due to important events and
+	 * overhead.
 	 */
-	static CORE_API bool WriteSnapshot(const TCHAR* FilePath);
+	static CORE_API bool WriteSnapshot(const TCHAR* FilePath, uint32 MaxTailSize = 0);
 
 	/**
 	 * Write tailing memory state to a trace server.
-	 * @param FilePath Path to the file to write the snapshot to. If it is null or empty a file path will be generated.
+	 * @param Host Host to send snapshot to
+	 * @param Port Port to connect to host on. Zero means default port is used 
+	 * @param MaxTailSize Maximum size of tail buffer to write. Zero means no limit. Total stream size may be larger due to important events and
+	 * overhead.
 	 */
-	static CORE_API bool SendSnapshot(const TCHAR* Host = nullptr, uint32 Port = 0);
+	static CORE_API bool SendSnapshot(const TCHAR* Host = nullptr, uint32 Port = 0, uint32 MaxTailSize = 0);
 
 	/**
 	 * Initialize Trace systems.

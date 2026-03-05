@@ -53,7 +53,7 @@ public:
 	FRange			GetBackPackets() const;
 	FRange			GetFrontPackets() const;
 	template <typename CallbackType>
-	void			IterateRanges(CallbackType&& Callback);
+	void			IterateRanges(CallbackType&& Callback, uint32 MaxSize);
 	template <typename PacketType>
 	PacketType*		Append(uint32 InSize);
 	template <typename PacketType>
@@ -127,19 +127,37 @@ FPacketRing::FRange FPacketRing::GetFrontPackets() const
 
 ////////////////////////////////////////////////////////////////////////////////
 template <typename CallbackType>
-void FPacketRing::IterateRanges(CallbackType&& Callback)
+void FPacketRing::IterateRanges(CallbackType&& Callback, uint32 MaxSize)
 {
 	FPacketRing::FRange Ranges[] = { GetBackPackets(), GetFrontPackets() };
 
-	// Send out the ranges.
+	int32 BytesToSkip = 0;
+	if (MaxSize != 0 && MaxSize < INT32_MAX)
+	{
+		const uint32 TotalSize = Ranges[0].Size + Ranges[1].Size;
+		const uint32 TotalBytesToSkip = MaxSize > TotalSize ? 0 : TotalSize - MaxSize;
+		BytesToSkip = TotalBytesToSkip;
+	}
+
 	for (const auto& Range : Ranges)
 	{
 		if (Range.Size == 0)
 		{
 			continue;
 		}
+		uint32 RangeSkipped = 0;
+		uint8* RangeOffset = (uint8*) Range.Data;
+		while (BytesToSkip > 0 && RangeOffset < ((uint8*)Range.Data + Range.Size))
+		{
+			// We need to skip over entire packages
+			FTidPacketBase* Packet = (FTidPacketBase*) RangeOffset;
+			BytesToSkip -= Packet->PacketSize;
+			RangeSkipped += Packet->PacketSize;
+			RangeOffset = RangeOffset + Packet->PacketSize;
+		} 
 
-		Callback(Range);
+		FPacketRing::FRange RangeView = {RangeOffset, Range.Size - RangeSkipped};
+		Callback(RangeView);
 	}
 }
 
@@ -295,7 +313,7 @@ void Writer_TailAppend(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void Writer_TailOnConnect()
+void Writer_TailOnConnect(uint32 MaxBytes /*= 0*/)
 {
 	FProfilerScope _(__func__);
 	
@@ -308,7 +326,7 @@ void Writer_TailOnConnect()
 	GPacketRing.IterateRanges([] (const FPacketRing::FRange& Range)
 	{
 		Writer_SendDataRaw(Range.Data, Range.Size);
-	});
+	}, MaxBytes);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

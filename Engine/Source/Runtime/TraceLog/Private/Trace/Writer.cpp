@@ -44,7 +44,7 @@ void			Writer_SetUpdateCallback(OnUpdateFunc* Callback);
 void			Writer_SendData(uint32, uint8* __restrict, uint32);
 void			Writer_InitializeTail(int32);
 void			Writer_ShutdownTail();
-void			Writer_TailOnConnect();
+void			Writer_TailOnConnect(uint32 MaxSize = 0);
 void			Writer_InitializeSharedBuffers();
 void			Writer_ShutdownSharedBuffers();
 void			Writer_UpdateSharedBuffers();
@@ -1405,6 +1405,7 @@ struct FSnapshotTarget
 {
 	enum EType { FileTarget, HostTarget };
 	EType Type;
+	uint32 MaxTailSize;
 	union
 	{
 		 struct
@@ -1512,7 +1513,7 @@ bool Writer_WriteSnapshot(const FSnapshotTarget& Target)
 		Writer_CallbackOnConnect();
 
 		// Finally write the events in the tail buffer
-		Writer_TailOnConnect();
+		Writer_TailOnConnect(Target.MaxTailSize);
 
 		// Send sync packets to help parsers digest any out-of-order events
 		GSyncPacketCountdown = GNumSyncPackets;
@@ -1528,19 +1529,21 @@ bool Writer_WriteSnapshot(const FSnapshotTarget& Target)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool Writer_WriteSnapshotTo(const ANSICHAR* Path)
+bool Writer_WriteSnapshotTo(const ANSICHAR* Path, uint32 MaxTailSize)
 {
 	FSnapshotTarget Target;
 	Target.Type = FSnapshotTarget::EType::FileTarget;
+	Target.MaxTailSize = MaxTailSize;
 	Target.File.Path = Path;
 	return Writer_WriteSnapshot(Target);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool Writer_SendSnapshotTo(const ANSICHAR* Host, uint32 Port)
+bool Writer_SendSnapshotTo(const ANSICHAR* Host, uint32 Port, uint32 MaxTailSize)
 {
 	FSnapshotTarget Target;
 	Target.Type = FSnapshotTarget::EType::HostTarget;
+	Target.MaxTailSize = MaxTailSize;
 	Target.Host.Host = Host;
 	Target.Host.Port = Port;
 	return Writer_WriteSnapshot(Target);
