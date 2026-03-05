@@ -121,9 +121,12 @@ namespace PerfSummaries
 			totalHitchTime -= (hitchCount * hitchThreshold);
 			outData.HitchTimePercent = (float)(totalHitchTime / totalFrametime) * 100.0f;
 
-			if (!bIgnoreSlowFrameTimePercent && recommendedFps > 0 && TotalSeconds > 0.0f)
+			if (!bIgnoreSlowFrameTimePercent && recommendedFps > 0 && fps > 0 && TotalSeconds > 0.0f)
 			{
-				float frameTimeTargetMs = (1.0f / (float)recommendedFps) * 1000.0f;
+				// If the user is targeting a lower fps than we recommend then use that as the baseline instead.
+				// Otherwise we'll incorrectly compute a high SFP due to the frame rate being limited to a lower value.
+				float minTargetFps = (float)Math.Min(recommendedFps, fps);
+				float frameTimeTargetMs = (1.0f / minTargetFps) * 1000.0f;
 				// We allow for some tolerance in determining what is a slow frame to account for natural noise in timings.
 				float frameTimeThreshold = frameTimeTargetMs + slowFrameTimeBuffer;
 
