@@ -3,6 +3,7 @@
 #include "UbaLogger.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaFileAccessor.h"
+#include "UbaParkingLot.h"
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 #include "UbaThread.h"
@@ -44,8 +45,13 @@ namespace uba
 
 	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context, u32 skipCallstackCount)
 	{
+		#if UBA_USE_PARKINGLOT
+		static ParkingLot::WordMutex assertMutex;
+		SCOPED_CRITICAL_SECTION(assertMutex, scopedLock);
+		#else
 		static ReaderWriterLock& assertLock = *new ReaderWriterLock(); // Leak to prevent asan annoyances during shutdown when asserts happen
 		SCOPED_WRITE_LOCK(assertLock, lock);
+		#endif
 
 		static u8* writerMem = new u8[4096];
 		BinaryWriter writer(writerMem, 0, 4096);

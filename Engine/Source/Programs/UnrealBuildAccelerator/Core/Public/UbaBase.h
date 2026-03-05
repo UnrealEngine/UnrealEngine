@@ -33,15 +33,29 @@ namespace uba
 	#define PERCENT_HS "%s"
 	#endif
 
+	#if (defined(_M_IX86) || defined(__i386__) || defined(_M_X64) || defined(__amd64__) || defined(__x86_64__)) && !defined(_M_ARM64EC)
+	#define PLATFORM_CPU_X86_FAMILY	1
+	#else
+	#define PLATFORM_CPU_X86_FAMILY	0
+	#endif
+
+	#if (defined(__arm__) || defined(_M_ARM) || defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC))
+	#define PLATFORM_CPU_ARM_FAMILY	1
+	#else
+	#define PLATFORM_CPU_ARM_FAMILY	0
+	#endif
+
 	#if PLATFORM_WINDOWS && defined(_M_ARM64) // For now we only care about windows arm..
 	inline constexpr bool IsArmBinary = true;
 	#else
 	inline constexpr bool IsArmBinary = false;
 	#endif
 
-#if PLATFORM_WINDOWS && defined(UBA_BUILD)
+	#if PLATFORM_WINDOWS && defined(UBA_BUILD)
 	#pragma warning(disable:4100) // This is needed because of single header compiles where AdditionalCompilerArguments is not included
 	#endif
+
+	inline constexpr u32 CacheLineSize = 64;
 }
 
 #if !defined(UBA_API)
@@ -52,4 +66,12 @@ namespace uba
 	#else
 		#define UBA_API 
 	#endif
+#endif
+
+#if defined(_MSC_VER)
+	#define UBA_LIFETIMEBOUND [[msvc::lifetimebound]]
+#elif defined(__clang__)
+	#define UBA_LIFETIMEBOUND [[clang::lifetimebound]]
+#else
+	#define UBA_LIFETIMEBOUND
 #endif

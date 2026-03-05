@@ -50,6 +50,10 @@
 	#define ANALYSIS_NORETURN // __attribute__((analyzer_noreturn))
 #endif
 
+#if PLATFORM_CPU_X86_FAMILY
+	#include <immintrin.h>
+#endif
+
 #define UBA_EXPERIMENTAL 0
 
 #if UBA_DEBUG && defined(_MSC_VER)
@@ -99,7 +103,24 @@ namespace uba
 	bool IsRunningDarling();
 	bool IsRunningArm();
 	bool IsEscapePressed();
+
 	void Sleep(u32 milliseconds);
+
+	inline void YieldInSpinWait()
+	{
+	#if PLATFORM_CPU_X86_FAMILY
+		_mm_pause();
+	#elif PLATFORM_CPU_ARM_FAMILY
+		#if !defined(__clang__)
+		__yield();
+		#else
+		__builtin_arm_yield();
+		#endif
+	#else
+		#error YieldInSpinWait() is not implemented on this architecture.
+	#endif
+	}
+
 	u32 GetUserDefaultUILanguage();
 	u32 GetLastError();
 	void SetLastError(u32 error);
