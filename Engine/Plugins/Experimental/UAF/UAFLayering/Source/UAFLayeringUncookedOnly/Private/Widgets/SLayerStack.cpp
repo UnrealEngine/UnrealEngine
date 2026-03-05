@@ -102,7 +102,7 @@ void SLayerStack::Construct(const FArguments& InArgs)
 								{
 									if (AllowedClasses.Contains(AssetData.GetClass()))
 									{
-										EditorData->CreateDefaultAssetBasedLayer(AssetData);
+										EditorData->AddDefaultAssetBasedLayer(AssetData);
 									}
 								}
 							})
@@ -121,7 +121,7 @@ void SLayerStack::Construct(const FArguments& InArgs)
 								.VAlign(VAlign_Center)
 								.OnReleased_Lambda([EditorData]()
 									{
-										EditorData->CreateDefaultAssetBasedLayer(FAssetData());
+										EditorData->AddDefaultAssetBasedLayer(FAssetData());
 									})
 								.Content()
 								[
@@ -273,7 +273,7 @@ TSharedRef<ITableRow> SLayerStack::GenerateLayerRow(TWeakObjectPtr<UUAFLayer> It
 					UUAFLayerStack_EditorData* EditorData = UAF::UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(LayerStack.Get());
 					if (EditorData)
 					{
-						int32 TargetIndex = EditorData->GetIndexForMoveableLayer(TargetItem.Get());
+						int32 TargetIndex = EditorData->GetIndexForLayer(TargetItem.Get(), EBaseLayerInclusion::Exclude);
 						if (DropZone == EItemDropZone::BelowItem)
 						{
 							TargetIndex += 1;
@@ -392,12 +392,12 @@ TSharedPtr<SWidget> SLayerStack::OnConstructContextMenu() const
 			}
 		
 			MenuBuilder.AddMenuEntry(
-				LOCTEXT("DeleteLayerLabel", "Delete Layer"),
-				LOCTEXT("DeleteLayerTooltip", "Deletes the selected layer."),
+				LOCTEXT("DeleteLayerLabel", "Remove Layer"),
+				LOCTEXT("DeleteLayerTooltip", "Removes the selected layer."),
 				FSlateIcon(),
 				FUIAction(FExecuteAction::CreateLambda([EditorData, SelectedLayer]()
 					{
-						EditorData->DeleteLayer(SelectedLayer);
+						EditorData->RemoveLayer(SelectedLayer);
 					})),
 				NAME_None,
 				EUserInterfaceActionType::Button);

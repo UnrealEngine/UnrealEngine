@@ -138,14 +138,9 @@ void UUAFLayer::RenameLayer(const FName NewName)
 
 bool UUAFLayer::IsLayerNameValid(const FName NewName) const
 {
-	if (NewName == LayerName)
-	{
-		return true;
-	}
-	
 	if (const UUAFLayerStack_EditorData* EditorData = Cast<UUAFLayerStack_EditorData>(GetOuter()))
 	{
-		return EditorData->IsLayerNameValid(NewName);
+		return EditorData->IsLayerNameValid(this, NewName);
 	}
 	
 	return false;

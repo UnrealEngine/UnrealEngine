@@ -70,7 +70,7 @@ protected:
 
 	// The name of this layer. It has to be unique within one layer stack asset. 
 	UPROPERTY(EditAnywhere, Category = "Layer")
-	FName LayerName;
+	FName LayerName = NAME_None;
 	
 	UPROPERTY(EditAnywhere, Category = "Layer", meta = (ExcludeBaseStruct))
 	TInstancedStruct<FUAFLayerContentProviderBase> LayerContentProvider;

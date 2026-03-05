@@ -114,13 +114,43 @@ void UUAFLayerStack_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCo
 	}
 }
 
-void UUAFLayerStack_EditorData::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UUAFLayerStack_EditorData::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
-	Super::PostEditChangeProperty(PropertyChangedEvent);
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetName() == GET_MEMBER_NAME_STRING_CHECKED(UUAFLayerStack_EditorData, Layers))
+	static const FString LayerPropertyString = GET_MEMBER_NAME_STRING_CHECKED(UUAFLayerStack_EditorData, Layers);
+	if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetName() == LayerPropertyString)
 	{
+		// Check if a new layer got added manually e.g. via the details panel 
+		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
+		{
+			if (PropertyChangedEvent.PropertyChain.GetTail())
+			{
+				if (const FProperty* const Property = PropertyChangedEvent.PropertyChain.GetTail()->GetValue())
+				{
+					if (Property->GetName() == LayerPropertyString)
+					{
+						const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(LayerPropertyString);
+						if (Layers.IsValidIndex(ChangedIndex))
+						{
+							OnLayerAdded(Layers[ChangedIndex]);
+							return;
+						}
+					}
+				}
+			}
+		}
+		
 		NotifyLayerLayoutChanged();
+	}
+}
+
+void UUAFLayerStack_EditorData::OnLayerAdded(const TObjectPtr<UUAFLayer> NewLayer)
+{
+	if (NewLayer)
+	{
+		NewLayer->RenameLayer(GetUniqueNameForLayer(NewLayer));
+		BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
 	}
 }
 
@@ -138,7 +168,7 @@ TArray<TObjectPtr<UUAFLayer>> UUAFLayerStack_EditorData::GetAllLayers() const
 	return MoveTemp(AllLayers);
 }
 
-void UUAFLayerStack_EditorData::MoveLayerUp(UUAFLayer* LayerToMove)
+void UUAFLayerStack_EditorData::MoveLayerUp(const TObjectPtr<UUAFLayer> LayerToMove)
 {
 	const int32 SourceLayerIndex = Layers.Find(LayerToMove);
 	if (SourceLayerIndex == INDEX_NONE)
@@ -155,7 +185,7 @@ void UUAFLayerStack_EditorData::MoveLayerUp(UUAFLayer* LayerToMove)
 
 	if (SourceLayerIndex == 0)
 	{
-		// can not move this layer up and it is already the uppermost layer after the base layer
+		// can not move this layer up, and it is already the uppermost layer after the base layer
 		return;
 	}
 
@@ -168,7 +198,7 @@ void UUAFLayerStack_EditorData::MoveLayerUp(UUAFLayer* LayerToMove)
 	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
 }
 
-void UUAFLayerStack_EditorData::MoveLayerDown(UUAFLayer* LayerToMove)
+void UUAFLayerStack_EditorData::MoveLayerDown(const TObjectPtr<UUAFLayer> LayerToMove)
 {
 	const int32 SourceLayerIndex = Layers.Find(LayerToMove);
 	if (SourceLayerIndex == INDEX_NONE)
@@ -198,7 +228,7 @@ void UUAFLayerStack_EditorData::MoveLayerDown(UUAFLayer* LayerToMove)
 	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
 }
 
-void UUAFLayerStack_EditorData::DeleteLayer(UUAFLayer* LayerToDelete)
+void UUAFLayerStack_EditorData::RemoveLayer(const TObjectPtr<UUAFLayer> LayerToDelete)
 {
 	if (LayerToDelete)
 	{
@@ -217,8 +247,13 @@ void UUAFLayerStack_EditorData::DeleteLayer(UUAFLayer* LayerToDelete)
 	}
 }
 
-void UUAFLayerStack_EditorData::SetLayerState(UUAFLayer* Layer, EUAFLayerState LayerState)
+void UUAFLayerStack_EditorData::SetLayerState(const TObjectPtr<UUAFLayer> Layer, EUAFLayerState LayerState)
 {
+	if (!Layer)
+	{
+		return;
+	}
+	
 	const FScopedTransaction Transaction(LOCTEXT("SetLayerStateAction", "Set Layer State"));
 	Modify();
 	
@@ -226,7 +261,7 @@ void UUAFLayerStack_EditorData::SetLayerState(UUAFLayer* Layer, EUAFLayerState L
 	BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged, this);
 }
 
-void UUAFLayerStack_EditorData::SelectLayer(UUAFLayer* Layer) const
+void UUAFLayerStack_EditorData::SelectLayer(const TObjectPtr<UUAFLayer> Layer) const
 {
 	OnLayerSelectionChanged.Broadcast(Layer);
 }
@@ -236,34 +271,56 @@ void UUAFLayerStack_EditorData::ClearSelectedLayer() const
 	OnLayerSelectionChanged.Broadcast(nullptr);
 }
 
-int32 UUAFLayerStack_EditorData::GetIndexForLayer(UUAFLayer* Layer) const 
+int32 UUAFLayerStack_EditorData::GetIndexForLayer(const TObjectPtr<UUAFLayer> InLayer, const UE::UAF::Layering::EBaseLayerInclusion IncludeBaseLayer) const 
 {
-	return GetAllLayers().Find(Layer);
+	switch (IncludeBaseLayer)
+	{
+	case UE::UAF::Layering::EBaseLayerInclusion::Include:
+	{
+		if (InLayer == BaseLayer)
+		{
+			return 0;
+		}
+
+		const int32 LayerIndex = Layers.Find(InLayer);
+		return LayerIndex == INDEX_NONE ? INDEX_NONE : LayerIndex + 1; 
+	}
+	case UE::UAF::Layering::EBaseLayerInclusion::Exclude:
+		return Layers.Find(InLayer);
+	default:
+		// Unhandled case
+		return INDEX_NONE;
+	}
 }
 
-int32 UUAFLayerStack_EditorData::GetIndexForMoveableLayer(UUAFLayer* Layer) const 
+
+int32 UUAFLayerStack_EditorData::GetNumLayers(const UE::UAF::Layering::EBaseLayerInclusion IncludeBaseLayer) const
 {
-	return Layers.Find(Layer);
+	switch (IncludeBaseLayer)
+	{
+	case UE::UAF::Layering::EBaseLayerInclusion::Include:
+		return GetAllLayers().Num();
+	case UE::UAF::Layering::EBaseLayerInclusion::Exclude:
+		return Layers.Num();
+	default:
+		// Unhandled case
+		return INDEX_NONE;
+	}
 }
 
-int32 UUAFLayerStack_EditorData::GetNumLayers() const
+bool UUAFLayerStack_EditorData::IsBaseLayer(const TObjectPtr<UUAFLayer> InLayer) const
 {
-	return GetAllLayers().Num();
-}
-
-bool UUAFLayerStack_EditorData::IsBaseLayer(UUAFLayer* Layer) const
-{
-	const int32 LayerIndex = GetIndexForLayer(Layer);
+	const int32 LayerIndex = GetIndexForLayer(InLayer);
 	return LayerIndex == 0;
 }
 
-bool UUAFLayerStack_EditorData::IsLastLayer(UUAFLayer* Layer) const
+bool UUAFLayerStack_EditorData::IsLastLayer(const TObjectPtr<UUAFLayer> InLayer) const
 {
-	const int32 LayerIndex = GetIndexForLayer(Layer);
+	const int32 LayerIndex = GetIndexForLayer(InLayer);
 	return LayerIndex == GetAllLayers().Num() - 1;
 }
 
-bool UUAFLayerStack_EditorData::IsLayerNameValid(const FName NewLayerName) const
+bool UUAFLayerStack_EditorData::IsLayerNameValid(const TObjectPtr<const UUAFLayer> InLayer, const FName NewLayerName) const
 {
 	// Empty layer names are not allowed 
 	if (NewLayerName == NAME_None)
@@ -271,10 +328,16 @@ bool UUAFLayerStack_EditorData::IsLayerNameValid(const FName NewLayerName) const
 		return false;
 	}
 	
+	// If renaming a specific layer, it is allowed to keep the current name 
+	if (InLayer && InLayer->GetLayerName() == NewLayerName)
+	{
+		return true;
+	}
+	
 	// Layer names need to be unique within the layer stack 
 	for (const UUAFLayer* Layer : GetAllLayers())
 	{
-		if (!Layer)
+		if (!Layer || Layer == InLayer)
 		{
 			continue;
 		}
@@ -287,12 +350,45 @@ bool UUAFLayerStack_EditorData::IsLayerNameValid(const FName NewLayerName) const
 	return true;
 }
 
-void UUAFLayerStack_EditorData::MoveLayerToIndex(UUAFLayer* LayerToMove, int32 NewLayerIndex)
+FName UUAFLayerStack_EditorData::GetUniqueNameForLayer(const TObjectPtr<UUAFLayer> InLayer) const
+{
+	if (!InLayer)
+	{
+		return NAME_None;
+	}
+	
+	// Check if the current name is already unique 
+	if (IsLayerNameValid(InLayer, InLayer->GetLayerName()))
+	{
+		return InLayer->GetLayerName();
+	}
+	
+	// Otherwise try and name the layer based on its index in the layer stack
+	int32 LayerIndex = GetIndexForLayer(InLayer);
+	if (LayerIndex == INDEX_NONE)
+	{
+		// If the given layer isn't in the layer stack yet, use the next index
+		LayerIndex = GetAllLayers().Num();
+	}
+	
+	static const FText LayerPrefix = LOCTEXT("LayerNamePrefix", "Layer");
+	FName NewLayerName = FName(FString::Printf(TEXT("%s%d"), *LayerPrefix.ToString(), LayerIndex));
+	int32 IterationIndex = 0;
+	while (!IsLayerNameValid(InLayer, NewLayerName))
+	{
+		NewLayerName = FName(FString::Printf(TEXT("%s%d_%d"), *LayerPrefix.ToString(), LayerIndex, IterationIndex));
+		++IterationIndex;
+	}
+	
+	return NewLayerName;
+}
+
+void UUAFLayerStack_EditorData::MoveLayerToIndex(const TObjectPtr<UUAFLayer> LayerToMove, int32 NewLayerIndex)
 {
 	if (LayerToMove && !Layers.IsEmpty())
 	{
 		NewLayerIndex = FMath::Clamp(NewLayerIndex, 0, Layers.Num() - 1);
-		int32 OriginalLayerIndex = GetIndexForMoveableLayer(LayerToMove);
+		int32 OriginalLayerIndex = GetIndexForLayer(LayerToMove, UE::UAF::Layering::EBaseLayerInclusion::Exclude);
 		if (OriginalLayerIndex == NewLayerIndex || OriginalLayerIndex == INDEX_NONE)
 		{
 			return;
@@ -326,7 +422,7 @@ void UUAFLayerStack_EditorData::MoveLayerToIndex(UUAFLayer* LayerToMove, int32 N
 	}
 }
 
-UUAFLayer* UUAFLayerStack_EditorData::CreateDefaultAssetBasedLayer(const FAssetData& InAsset)
+TObjectPtr<UUAFLayer> UUAFLayerStack_EditorData::AddDefaultAssetBasedLayer(const FAssetData& InAsset)
 {
 	const FScopedTransaction Transaction(LOCTEXT("AddLayerAction", "Add Layer"));
 	Modify();
@@ -334,14 +430,14 @@ UUAFLayer* UUAFLayerStack_EditorData::CreateDefaultAssetBasedLayer(const FAssetD
 	UUAFLayer* NewLayer = NewObject<UUAFLayer>(this);
 	if (!NewLayer)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("UUAFLayerStack_EditorData::CreateDefaultAssetBasedLayer: Failed to create a new layer!"));
+		UE_LOG(LogAnimation, Error, TEXT("UUAFLayerStack_EditorData::AddDefaultAssetBasedLayer: Failed to create a new layer!"));
 		return nullptr;
 	}
 	
 	const int32 NewLayerIndex = Layers.Add(NewLayer);
 	if (NewLayerIndex == INDEX_NONE)
 	{
-		UE_LOG(LogAnimation, Error, TEXT(" UUAFLayerStack_EditorData::CreateDefaultAssetBasedLayer: Failed to add new layer to layer array"));
+		UE_LOG(LogAnimation, Error, TEXT(" UUAFLayerStack_EditorData::AddDefaultAssetBasedLayer: Failed to add new layer to layer array"));
 		return nullptr;
 	}
 	
@@ -351,7 +447,7 @@ UUAFLayer* UUAFLayerStack_EditorData::CreateDefaultAssetBasedLayer(const FAssetD
 	NewLayer->SetLayerContentProvider(TInstancedStruct<FUAFLayerAssetProvider>::Make(NewContentProvider));
 	NewLayer->SetLayerBlendProvider(TInstancedStruct<FUAFDefaultBlendProvider>::Make());
 	
-	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
+	OnLayerAdded(NewLayer);
 	
 	return NewLayer;
 }
@@ -372,6 +468,7 @@ void UUAFLayerStack_EditorData::Initialize(bool bRecompileVM)
 	if (BaseLayer == nullptr)
 	{
 		BaseLayer = NewObject<UUAFBaseLayer>(this);
+		OnLayerAdded(BaseLayer);
 	}
 }
 
