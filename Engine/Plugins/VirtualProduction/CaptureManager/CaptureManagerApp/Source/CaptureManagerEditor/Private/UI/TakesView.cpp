@@ -579,13 +579,6 @@ void FTakesView::CreateTakesView()
 	TSharedRef<UE::CaptureManager::FIngestPipelineManager> IngestPipelineManager = Controller->GetIngestPipelineManager();
 	TSharedRef<UE::CaptureManager::FIngestJobSettingsManager> IngestJobSettingsManager = Controller->GetIngestJobSettingsManager();
 
-	ILiveLinkDeviceModule& Module = ILiveLinkDeviceModule::Get();
-	Module.OnSelectionChanged().AddLambda([this](ULiveLinkDevice* InSelectedDevice)
-		{
-			SelectedItem = InSelectedDevice;
-			RefreshTakesViewDelegate.ExecuteIfBound(true);
-		});
-
 	TUniquePtr<FGetCurrentSelectionDelegate> GetCurrentSelectionDelegate = MakeUnique<FGetCurrentSelectionDelegate>();
 
 	FAssetPickerConfig TakesPickerConfig;
@@ -833,6 +826,12 @@ void FTakesView::CaptureDeviceRemoved(ULiveLinkDevice* InDevice)
 			CaptureDeviceTakesMap.Remove(Device->GetDeviceId());
 			RefreshTakesViewDelegate.ExecuteIfBound(true);
 		});
+}
+
+void FTakesView::DeviceSelectionChanged(ULiveLinkDevice* InDevice)
+{
+	SelectedItem = InDevice;
+	RefreshTakesViewDelegate.ExecuteIfBound(true);
 }
 
 TArray<TUniqueObjectPtr<UTakeVirtualAsset>> FTakesView::MakeTakeObjects(FGuid InCaptureDeviceId, TOptional<TArray<UE::CaptureManager::FTakeId>> InTakeIds)

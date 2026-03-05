@@ -14,6 +14,7 @@
 #include "Settings/CaptureManagerSettings.h"
 
 #include "Engine/Engine.h"
+#include "ILiveLinkDeviceModule.h"
 #include "Ingest/LiveLinkDeviceCapability_Ingest.h"
 #include "LiveLinkDeviceCapability_Connection.h"
 
@@ -66,6 +67,10 @@ FCaptureManagerPanelController::FCaptureManagerPanelController(FPrivateToken InP
 
 FCaptureManagerPanelController::~FCaptureManagerPanelController()
 {
+	if (FModuleManager::Get().IsModuleLoaded("LiveLinkDevice"))
+	{
+		ILiveLinkDeviceModule::Get().OnSelectionChanged().Remove(DeviceSelectionChangedHandle);
+	}
 	IngestJobDetailsView->OnFinishedChangingProperties().Remove(FinishedChangingPropertiesHandle);
 
 	IngestJobProcessorWidget->OnJobsAdded().Unbind();
@@ -83,6 +88,8 @@ void FCaptureManagerPanelController::CreateViews()
 	CreateIngestManagementViews();
 
 	TakesView = MakeShared<FTakesView>(AsShared());
+
+	DeviceSelectionChangedHandle = ILiveLinkDeviceModule::Get().OnSelectionChanged().AddSP(this, &FCaptureManagerPanelController::OnDeviceSelectionChanged);
 }
 
 void FCaptureManagerPanelController::CreateIngestManagementViews()
@@ -199,6 +206,11 @@ TArray<TObjectPtr<ULiveLinkDevice>> FCaptureManagerPanelController::GetCaptureDe
 TSharedRef<FUpdateTakeListManager> FCaptureManagerPanelController::GetUpdateTakeListManager() const
 {
 	return UpdateTakeListManager.ToSharedRef();
+}
+
+void FCaptureManagerPanelController::OnDeviceSelectionChanged(ULiveLinkDevice* InDevice)
+{
+	TakesView->DeviceSelectionChanged(InDevice);
 }
 
 void FCaptureManagerPanelController::OnDeviceAdded(FGuid InDeviceId, ULiveLinkDevice* InDevice)

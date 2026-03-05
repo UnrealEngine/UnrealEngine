@@ -18,6 +18,7 @@ public class CaptureManagerEditor : ModuleRules
 		{
 			"InputCore",
 			"LiveLinkDevice",
+			"LiveLinkEditor",
 			"LiveLinkCapabilities",
 			"LiveLinkHub",
 			"Slate",

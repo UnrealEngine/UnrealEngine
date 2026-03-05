@@ -61,6 +61,7 @@ public:
 
 private:
 
+	void OnDeviceSelectionChanged(ULiveLinkDevice* InDevice);
 	void OnDeviceAdded(FGuid InDeviceId, ULiveLinkDevice* InDevice);
 	void OnDeviceRemoved(FGuid InDeviceId, ULiveLinkDevice* InDevice);
 	void OnReachableEvent(ELiveLinkDeviceConnectionStatus InStatus, FGuid InDeviceId);
@@ -86,6 +87,7 @@ private:
 	TSharedPtr<UE::CaptureManager::SIngestJobProcessor> IngestJobProcessorWidget;
 	TSharedPtr<IDetailsView> IngestJobDetailsView;
 	FDelegateHandle FinishedChangingPropertiesHandle;
+	FDelegateHandle DeviceSelectionChangedHandle;
 
 	TSharedPtr<FUpdateTakeListManager> UpdateTakeListManager;
 };

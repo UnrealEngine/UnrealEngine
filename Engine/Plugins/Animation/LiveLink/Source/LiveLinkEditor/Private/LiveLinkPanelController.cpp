@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "Features/IModularFeatures.h"
 #include "IDetailsView.h"
+#include "ILiveLinkDeviceModule.h"
 #include "LiveLinkClient.h"
 #include "LiveLinkClientCommands.h"
 #include "LiveLinkClientPanelViews.h"
@@ -103,11 +104,11 @@ void FLiveLinkPanelController::OnSubjectSelectionChangedHandler(FLiveLinkSubject
 	DevicesDetailsView->SetObject(nullptr);
 	SubjectsDetailsView->SetSubjectKey(FLiveLinkSubjectKey());
 
+	// Resolve the selected device (nullptr if deselected or non-device selected)
+	ULiveLinkDevice* SelectedDevice = nullptr;
+
 	if (SubjectEntry.IsValid())
 	{
-		// Find the corresponding Source entry
-		FGuid SourceGuid = SubjectEntry->SubjectKey.Source;
-
 		if (SubjectEntry->IsSource())
 		{
 			SourcesDetailsView->SetObject(SubjectEntry->GetSettings());
@@ -121,11 +122,14 @@ void FLiveLinkPanelController::OnSubjectSelectionChangedHandler(FLiveLinkSubject
 			if (TStrongObjectPtr<ULiveLinkDevice> Device = SubjectEntry->WeakDevice.Pin())
 			{
 				DevicesDetailsView->SetObject(Device->GetDeviceSettings());
+				SelectedDevice = Device.Get();
 			}
 		}
 
 		SubjectSelectionChangedDelegate.Broadcast(SubjectEntry->SubjectKey);
 	}
+
+	ILiveLinkDeviceModule::Get().OnSelectionChanged().Broadcast(SelectedDevice);
 }
 
 void FLiveLinkPanelController::OnFinishedChangingDeviceProperties(const FPropertyChangedEvent& InPropertyChangedEvent)

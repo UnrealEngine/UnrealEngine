@@ -18,7 +18,6 @@
 
 
 class FCommunicationManager;
-
 class SCaptureManagerMainTabView;
 class SDockTab;
 
@@ -41,6 +40,6 @@ private:
 
 private:
 	TSharedRef<UE::CaptureManager::FUnrealEndpointManager> UnrealEndpointManager;
-	TSharedPtr<class FCaptureManagerPanelController> PanelController;
+	TSharedPtr<class FCaptureManagerPanelController> CaptureManagerPanelController;
 };
 

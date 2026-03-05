@@ -18,9 +18,6 @@ class SWidget;
 class FLiveLinkDeviceModule : public ILiveLinkDeviceModule
 {
 public:
-	static const FName DevicesTabName;
-	static const FName DeviceDetailsTabName;
-
 	//~ Begin IModuleInterface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
@@ -33,15 +30,8 @@ public:
 	//~ End ILiveLinkDeviceModule interface
 
 private:
-	TSharedRef<SWidget> OnGenerateAddDeviceMenu();
-	TSharedRef<SDockTab> OnSpawnDevicesTab(const FSpawnTabArgs& InSpawnTabArgs);
-	TSharedRef<SDockTab> OnSpawnDeviceDetailsTab(const FSpawnTabArgs& InSpawnTabArgs);
-
-private:
 	void DeviceSelectionChanged(ULiveLinkDevice* InSelectedDevice);
 
-	bool bIsLiveLinkHubApp = false;
-	TSharedPtr<SLiveLinkDeviceTable> DeviceTable;
 	TSharedPtr<IDetailsView> DetailsView;
 	TWeakObjectPtr<ULiveLinkDevice> WeakSelectedDevice;
 
