@@ -1855,6 +1855,32 @@ void UPCGGraph::RemoveExtraEditorNode(const UObject* InNode)
 	ExtraEditorNodes.Remove(const_cast<UObject*>(InNode));
 }
 
+void UPCGGraph::EnableInspection(const FPCGStack& InInspectedStack)
+{
+	PCG::TUniqueScopeLock WriteLock(InspectionStateLock);
+	bIsInspecting = true;
+	InspectedStack = InInspectedStack;
+}
+
+void UPCGGraph::DisableInspection()
+{
+	PCG::TUniqueScopeLock WriteLock(InspectionStateLock);
+	bIsInspecting = false;
+	InspectedStack = FPCGStack();
+}
+
+FPCGStack UPCGGraph::GetInspectedStack() const
+{
+	PCG::TSharedScopeLock ReadLock(InspectionStateLock);
+	return InspectedStack;
+}
+
+bool UPCGGraph::IsSameInspectedStack(const FPCGStack& InOtherStack) const
+{
+	PCG::TSharedScopeLock ReadLock(InspectionStateLock);
+	return bIsInspecting && InspectedStack == InOtherStack;
+}
+
 bool UPCGGraph::PrimeGraphCompilationCache()
 {
 	UPCGSubsystem* Subsystem = UPCGSubsystem::GetActiveEditorInstance();

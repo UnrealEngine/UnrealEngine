@@ -621,7 +621,7 @@ bool FPCGContext::IsExecutingGraphInspected() const
 	const FPCGStack* StackPtr = GetStack();
 	const UPCGGraph* Graph = StackPtr ? StackPtr->GetGraphForCurrentFrame() : nullptr;
 
-	return Graph && Graph->IsInspecting() && Graph->GetInspectedStack() == *StackPtr;
+	return Graph && Graph->IsSameInspectedStack(*StackPtr);
 }
 
 AActor* FPCGContext::GetDebugDisplayActor() const

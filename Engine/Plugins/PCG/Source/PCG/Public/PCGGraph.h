@@ -539,10 +539,13 @@ public:
 	UE_API void RemoveExtraEditorNode(const UObject* InNode);
 
 	bool IsInspecting() const { return bIsInspecting; }
-	void EnableInspection(const FPCGStack& InInspectedStack) { bIsInspecting = true; InspectedStack = InInspectedStack; }
-	void DisableInspection() { bIsInspecting = false; InspectedStack = FPCGStack(); }
+	UE_API void EnableInspection(const FPCGStack& InInspectedStack);
+	UE_API void DisableInspection();
 	bool DebugFlagAppliesToIndividualComponents() const { return bDebugFlagAppliesToIndividualComponents; }
-	const FPCGStack& GetInspectedStack() const { return InspectedStack; }
+	UE_API bool IsSameInspectedStack(const FPCGStack& InOtherStack) const;
+
+	UE_DEPRECATED(5.8, "Compare using the IsSameInspectedStack method.")
+	UE_API FPCGStack GetInspectedStack() const;
 	
 	/** Instruct the graph compiler to cache the relevant permutations of this graph. */
 	UE_API bool PrimeGraphCompilationCache();
@@ -778,6 +781,7 @@ private:
 	bool bUserPausedNotificationsInGraphEditor = false;
 	bool bIsInspecting = false;
 	FPCGStack InspectedStack;
+	mutable PCG::FSharedLock InspectionStateLock;
 #endif // WITH_EDITOR
 
 	// Deprecated section

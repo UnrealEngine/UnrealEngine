@@ -54,7 +54,7 @@ static TAutoConsoleVariable<bool> CVarPCGEnablePointArrayDataToPointDataConversi
 
 #if WITH_EDITOR
 #define PCG_ELEMENT_EXECUTION_BREAKPOINT() \
-	if (Context && Context->IsExecutingGraphInspected() && Context->GetInputSettingsInterface() && Context->GetInputSettingsInterface()->bBreakDebugger) \
+	if (Context && Context->GetInputSettingsInterface() && Context->GetInputSettingsInterface()->bBreakDebugger && Context->IsExecutingGraphInspected()) \
 	{ \
 		UE_DEBUG_BREAK(); \
 	}
