@@ -100,6 +100,11 @@ void UKeyInputBehavior::ForceEndCapture(const FInputCaptureData& Data)
 	}
 }
 
+bool UKeyInputBehavior::WantsForceEndCapture()
+{
+	return bAlwaysUpdateModifiers;
+}
+
 bool UKeyInputBehavior::IsKeyPressed(FKey InKey) const
 {
 	const int32 KeyIndex = TargetKeys.Find(InKey);
