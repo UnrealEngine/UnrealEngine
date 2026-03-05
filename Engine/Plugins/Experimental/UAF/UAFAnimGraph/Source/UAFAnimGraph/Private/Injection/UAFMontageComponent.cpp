@@ -127,6 +127,25 @@ bool FUAFMontageComponent::IsSlotActive(FName SlotNodeName) const
 	return false;
 }
 
+float FUAFMontageComponent::GetSlotLocalWeight(FName SlotNodeName) const
+{
+	if (SlotNodeName != NAME_None)
+	{
+		float MontageLocalWeight = 0.0f;
+		for (const FUAFMontageEvalData& EvalData : MontageEvalData)
+		{
+			const UAnimMontage* const Montage = EvalData.GetMontage();
+			if (Montage && Montage->IsValidSlot(SlotNodeName))
+			{
+				const float MontageWeight = EvalData.GetBlendInfo().GetBlendedValue();
+				MontageLocalWeight += MontageWeight;
+			}
+		}
+		return FMath::Clamp(MontageLocalWeight, 0.0f, 1.0f);
+	}
+	return 0.0f;
+}
+
 TObjectPtr<const UAnimMontage> FUAFMontageComponent::GetActiveMontageForSlot(FName SlotNodeName) const
 {
 	if (SlotNodeName != NAME_None)
@@ -277,4 +296,21 @@ FRigUnit_IsSlotActive_Execute()
 	}
 }
 
+FRigUnit_GetSlotLocalWeight_Execute()
+{
+	LocalWeight = 0.0f;
+	if (SlotNodeName == NAME_None)
+	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("[%s] is not a valid slot name."), *SlotNodeName.ToString());
+		return;
+	}
+	
+	FUAFAssetInstance& Instance = ExecuteContext.GetContextData<FUAFAssetContextData>().GetInstance();
+	FAnimNextModuleInstance* RootInstance = Instance.GetRootInstance();
+	const FUAFMontageComponent* MontageComponent = RootInstance ? RootInstance->TryGetComponent<FUAFMontageComponent>() : nullptr;
+	if (MontageComponent)
+	{
+		LocalWeight = MontageComponent->GetSlotLocalWeight(SlotNodeName);
+	}
+}
 
