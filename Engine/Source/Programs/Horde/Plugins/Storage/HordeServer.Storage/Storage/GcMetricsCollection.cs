@@ -18,16 +18,59 @@ namespace HordeServer.Storage
 	/// </summary>
 	public record GcMetricEntry
 	{
+		/// <summary>
+		/// Namespace for this GC metric
+		/// </summary>
 		public NamespaceId NamespaceId { get; init; }
+
+		/// <summary>
+		/// Number of blobs deleted during this sweep
+		/// </summary>
 		public long BlobsDeleted { get; init; }
+
+		/// <summary>
+		/// Number of blobs checked during this sweep
+		/// </summary>
 		public long BlobsChecked { get; init; }
+
+		/// <summary>
+		/// Total bytes freed during this sweep
+		/// </summary>
 		public long BytesFreed { get; init; }
+
+		/// <summary>
+		/// Duration of the sweep in milliseconds
+		/// </summary>
 		public double SweepDurationMs { get; init; }
+
+		/// <summary>
+		/// Whether GC was paused due to queue pressure
+		/// </summary>
 		public bool WasPaused { get; init; }
+
+		/// <summary>
+		/// Current depth of the GC queue
+		/// </summary>
 		public long QueueDepth { get; init; }
+
+		/// <summary>
+		/// Number of blobs ingested since last tick
+		/// </summary>
 		public long BlobsIngested { get; init; }
+
+		/// <summary>
+		/// Number of enqueue failures since last tick
+		/// </summary>
 		public long EnqueueFailures { get; init; }
+
+		/// <summary>
+		/// Number of throttle events since last tick
+		/// </summary>
 		public long ThrottleEvents { get; init; }
+
+		/// <summary>
+		/// Number of refs that expired since last tick
+		/// </summary>
 		public long RefsExpired { get; init; }
 	}
 
@@ -36,41 +79,80 @@ namespace HordeServer.Storage
 	/// </summary>
 	public class GcMetricDocument
 	{
+		/// <summary>
+		/// Unique identifier for this document
+		/// </summary>
 		public ObjectId Id { get; set; }
 
+		/// <summary>
+		/// Time this metric was recorded
+		/// </summary>
 		[BsonElement("tm")]
 		public DateTime TimeUtc { get; set; }
 
+		/// <summary>
+		/// Namespace for this GC metric
+		/// </summary>
 		[BsonElement("ns")]
 		public NamespaceId NamespaceId { get; set; }
 
+		/// <summary>
+		/// Number of blobs deleted
+		/// </summary>
 		[BsonElement("del")]
 		public long BlobsDeleted { get; set; }
 
+		/// <summary>
+		/// Number of blobs checked
+		/// </summary>
 		[BsonElement("chk")]
 		public long BlobsChecked { get; set; }
 
+		/// <summary>
+		/// Total bytes freed
+		/// </summary>
 		[BsonElement("freed")]
 		public long BytesFreed { get; set; }
 
+		/// <summary>
+		/// Duration of the sweep in milliseconds
+		/// </summary>
 		[BsonElement("sweep_ms")]
 		public double SweepDurationMs { get; set; }
 
+		/// <summary>
+		/// Whether GC was paused due to queue pressure
+		/// </summary>
 		[BsonElement("paused")]
 		public bool WasPaused { get; set; }
 
+		/// <summary>
+		/// Current depth of the GC queue
+		/// </summary>
 		[BsonElement("qdepth")]
 		public long QueueDepth { get; set; }
 
+		/// <summary>
+		/// Number of blobs ingested
+		/// </summary>
 		[BsonElement("ing")]
 		public long BlobsIngested { get; set; }
 
+		/// <summary>
+		/// Number of enqueue failures
+		/// </summary>
 		[BsonElement("enq_fail")]
 		public long EnqueueFailures { get; set; }
 
+		/// <summary>
+		/// Number of throttle events
+		/// </summary>
 		[BsonElement("throttle")]
 		public long ThrottleEvents { get; set; }
 
+		/// <summary>
+		/// Number of refs that expired
+		/// </summary>
 		[BsonElement("refs_exp")]
 		public long RefsExpired { get; set; }
 	}
@@ -95,6 +177,9 @@ namespace HordeServer.Storage
 		readonly IClock _clock;
 		readonly ILogger _logger;
 
+		/// <summary>
+		/// Constructor
+		/// </summary>
 		public GcMetricsCollection(StorageService storageService, IMongoService mongoService, IOptionsMonitor<StorageConfig> storageConfig, IClock clock, ILogger<GcMetricsCollection> logger)
 		{
 			_storageService = storageService;

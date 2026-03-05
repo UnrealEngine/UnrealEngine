@@ -715,7 +715,7 @@ namespace HordeServer.Storage
 			};
 		}
 
-		StorageDashboardStatus BuildStatusResponse(StorageConfig config, StorageServerConfig serverConfig, (List<(NamespaceId Id, DateTime LastTime)> Namespaces, Dictionary<NamespaceId, long> QueueDepths) gcStatus)
+		static StorageDashboardStatus BuildStatusResponse(StorageConfig config, StorageServerConfig serverConfig, (List<(NamespaceId Id, DateTime LastTime)> Namespaces, Dictionary<NamespaceId, long> QueueDepths) gcStatus)
 		{
 			Dictionary<NamespaceId, DateTime> lastGcTimes = gcStatus.Namespaces.ToDictionary(x => x.Id, x => x.LastTime);
 

@@ -2,7 +2,6 @@
 
 using EpicGames.Core;
 using HordeServer.Server;
-using HordeServer.Utilities;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
@@ -16,24 +15,45 @@ namespace HordeServer.Storage
 	/// </summary>
 	public class CollectionStatEntry
 	{
+		/// <summary>
+		/// Name of the MongoDB collection
+		/// </summary>
 		[BsonElement("name")]
 		public string CollectionName { get; set; } = string.Empty;
 
+		/// <summary>
+		/// Number of documents in the collection
+		/// </summary>
 		[BsonElement("cnt")]
 		public long DocumentCount { get; set; }
 
+		/// <summary>
+		/// Total data size in bytes
+		/// </summary>
 		[BsonElement("dsz")]
 		public long DataSizeBytes { get; set; }
 
+		/// <summary>
+		/// Total index size in bytes
+		/// </summary>
 		[BsonElement("isz")]
 		public long IndexSizeBytes { get; set; }
 
+		/// <summary>
+		/// Total storage size in bytes
+		/// </summary>
 		[BsonElement("ssz")]
 		public long StorageSizeBytes { get; set; }
 
+		/// <summary>
+		/// Average document size in bytes
+		/// </summary>
 		[BsonElement("asz")]
 		public long AvgDocSizeBytes { get; set; }
 
+		/// <summary>
+		/// Ratio of storage size to data size indicating fragmentation
+		/// </summary>
 		[BsonElement("frag")]
 		public double FragmentationRatio { get; set; }
 	}
@@ -43,11 +63,20 @@ namespace HordeServer.Storage
 	/// </summary>
 	public class CollectionStatsDocument
 	{
+		/// <summary>
+		/// Unique identifier for this document
+		/// </summary>
 		public ObjectId Id { get; set; }
 
+		/// <summary>
+		/// Time this snapshot was captured
+		/// </summary>
 		[BsonElement("tm")]
 		public DateTime TimeUtc { get; set; }
 
+		/// <summary>
+		/// Stats for each monitored collection
+		/// </summary>
 		[BsonElement("cols")]
 		public List<CollectionStatEntry> Collections { get; set; } = new();
 	}
@@ -81,6 +110,9 @@ namespace HordeServer.Storage
 		readonly ITicker _cleanupTicker;
 #pragma warning restore CA2213
 
+		/// <summary>
+		/// Constructor
+		/// </summary>
 		public CollectionStatsService(IMongoService mongoService, IClock clock, ILogger<CollectionStatsService> logger)
 		{
 			_mongoService = mongoService;

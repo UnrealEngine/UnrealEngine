@@ -1057,7 +1057,9 @@ namespace HordeServer.Notifications.Sinks
 			NoSuspects = 32,
 		}
 
+#pragma warning disable CA1505
 		async Task CreateOrUpdateWorkflowThreadAsync(string triageChannel, IIssue issue, IIssueSpan span, IReadOnlyList<IIssueSpan> spans, WorkflowConfig workflow, CancellationToken cancellationToken)
+#pragma warning restore CA1505
 		{
 			Uri issueUrl = GetIssueUrl(issue, span.FirstFailure);
 
