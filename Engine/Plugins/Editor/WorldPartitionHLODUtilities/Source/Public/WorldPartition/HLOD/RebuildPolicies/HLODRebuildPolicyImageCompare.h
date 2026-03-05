@@ -136,5 +136,5 @@ protected:
 	float MaximumLocalError = 1.00f;
 
 	UPROPERTY(Config)
-	float MaximumGlobalError = 0.05f;
+	float MaximumGlobalError = 0.015f;
 };
