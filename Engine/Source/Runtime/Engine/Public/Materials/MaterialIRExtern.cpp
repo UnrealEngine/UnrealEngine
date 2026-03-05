@@ -77,8 +77,17 @@ void FExternFromMaterialDecl::Analyze(FExternAnalysisContext& Context)
 	// Validate this external code can be used for the current material domain. Empty list implies no  restriction on material domains.
 	if (!Declaration->Domains.IsEmpty() && Declaration->Domains.Find(Context.MaterialInterface->GetMaterial()->MaterialDomain) == INDEX_NONE)
 	{
-		FName AssetPathName = Context.MaterialInterface->GetOutermost()->GetFName();
-		Context.Module->AddError(nullptr, MaterialExpressionUtils::FormatUnsupportedMaterialDomainError(*Declaration, AssetPathName));
+		FString ErrorMessage;
+		ErrorMessage.Appendf(TEXT("External code '%s' (asset: %s) is only available in the following material domains: "), *Declaration->Name.ToString(), *Context.MaterialInterface->GetOutermost()->GetFName().ToString());
+		for (int32 i = 0; i < Declaration->Domains.Num(); ++i)
+		{
+			if (i > 0)
+			{
+				ErrorMessage.Append(TEXT(", "));
+			}
+			ErrorMessage.Append(MaterialDomainString(Declaration->Domains[i]));
+		}
+		Context.Module->AddError(nullptr, MoveTemp(ErrorMessage));
 	}
 
 	// Cast from material feature level enum to RHI feature level enum
@@ -207,16 +216,16 @@ static MIR::FType ToType(EExternSimpleType Id)
 {
 	switch (Id)
 	{
-		case EExternSimpleType::Bool1:			return MIR::FType::MakePrimitive(EScalarKind::Bool, 1, 1);
-		case EExternSimpleType::Bool2:			return MIR::FType::MakePrimitive(EScalarKind::Bool, 1, 2);
-		case EExternSimpleType::Bool3:			return MIR::FType::MakePrimitive(EScalarKind::Bool, 1, 3);
-		case EExternSimpleType::Bool4:			return MIR::FType::MakePrimitive(EScalarKind::Bool, 1, 4);
-		case EExternSimpleType::Int1:			return MIR::FType::MakePrimitive(EScalarKind::Int, 1, 1);
-		case EExternSimpleType::Int2:			return MIR::FType::MakePrimitive(EScalarKind::Int, 1, 2);
-		case EExternSimpleType::Int3:			return MIR::FType::MakePrimitive(EScalarKind::Int, 1, 3);
-		case EExternSimpleType::Int4:			return MIR::FType::MakePrimitive(EScalarKind::Int, 1, 4);
-		case EExternSimpleType::Int3x3:			return MIR::FType::MakePrimitive(EScalarKind::Int, 3, 3);
-		case EExternSimpleType::Int4x4:			return MIR::FType::MakePrimitive(EScalarKind::Int, 4, 4);
+		case EExternSimpleType::Bool1:			return MIR::FType::MakePrimitive(EScalarKind::Boolean, 1, 1);
+		case EExternSimpleType::Bool2:			return MIR::FType::MakePrimitive(EScalarKind::Boolean, 1, 2);
+		case EExternSimpleType::Bool3:			return MIR::FType::MakePrimitive(EScalarKind::Boolean, 1, 3);
+		case EExternSimpleType::Bool4:			return MIR::FType::MakePrimitive(EScalarKind::Boolean, 1, 4);
+		case EExternSimpleType::Int1:			return MIR::FType::MakePrimitive(EScalarKind::Integer, 1, 1);
+		case EExternSimpleType::Int2:			return MIR::FType::MakePrimitive(EScalarKind::Integer, 1, 2);
+		case EExternSimpleType::Int3:			return MIR::FType::MakePrimitive(EScalarKind::Integer, 1, 3);
+		case EExternSimpleType::Int4:			return MIR::FType::MakePrimitive(EScalarKind::Integer, 1, 4);
+		case EExternSimpleType::Int3x3:			return MIR::FType::MakePrimitive(EScalarKind::Integer, 3, 3);
+		case EExternSimpleType::Int4x4:			return MIR::FType::MakePrimitive(EScalarKind::Integer, 4, 4);
 		case EExternSimpleType::Float1:			return MIR::FType::MakePrimitive(EScalarKind::Float, 1, 1);
 		case EExternSimpleType::Float2:			return MIR::FType::MakePrimitive(EScalarKind::Float, 1, 2);
 		case EExternSimpleType::Float3:			return MIR::FType::MakePrimitive(EScalarKind::Float, 1, 3);

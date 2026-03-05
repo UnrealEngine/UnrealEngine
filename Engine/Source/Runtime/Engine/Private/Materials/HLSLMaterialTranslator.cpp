@@ -544,6 +544,20 @@ static inline const TCHAR * GetFloatZeroVector(uint32 NumComponents)
 	}
 }
 
+static FString FormatUnsupportedMaterialDomainError(const FMaterialExternalCodeDeclaration& InExternalCode, const FName& AssetPathName)
+{
+	TStringBuilder<1024> SupportedMaterialDomainsString;
+	for (EMaterialDomain Domain : InExternalCode.Domains)
+	{
+		if (SupportedMaterialDomainsString.Len() > 0)
+		{
+			SupportedMaterialDomainsString.Append(TEXT(", "));
+		}
+		SupportedMaterialDomainsString.Append(*MaterialDomainString(Domain));
+	}
+	return FString::Printf(TEXT("External code '%s' (asset: %s) is only available in the following material domains: %s"), *InExternalCode.Name.ToString(), *AssetPathName.ToString(), *SupportedMaterialDomainsString);
+}
+
 void FHLSLMaterialTranslator::AppendVersion(FShaderKeyGenerator& KeyGen, EShaderPlatform Platform)
 {
 	static const FGuid DDCVersion = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().MaterialTranslationDDCVersion);
@@ -3576,7 +3590,7 @@ int32 FHLSLMaterialTranslator::AddExternalCodeChunk(const FMaterialExternalCodeD
 		checkf(Material != nullptr, TEXT("Missing material while emitting external HLSL code '%s'"), *InExternalCode.Name.ToString());
 		if (InExternalCode.Domains.Find(Material->GetMaterialDomain()) == INDEX_NONE)
 		{
-			return Error(*MaterialExpressionUtils::FormatUnsupportedMaterialDomainError(InExternalCode, Material->GetAssetPath()));
+			return Error(*FormatUnsupportedMaterialDomainError(InExternalCode, Material->GetAssetPath()));
 		}
 	}
 

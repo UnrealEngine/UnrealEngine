@@ -517,6 +517,13 @@ struct FExternPrinterHLSL
 	}
 
 	FExternPrinterHLSL& operator<<(const TCHAR* String);
+
+	template <typename... Types>
+	FExternPrinterHLSL& Appendf(UE::Core::TCheckedFormatString<TCHAR, Types...> Fmt, Types... Args)
+	{
+		Buffer.Appendf(Fmt, Args...);
+		return *this;
+	}
 };
 
 } // namespace MIR

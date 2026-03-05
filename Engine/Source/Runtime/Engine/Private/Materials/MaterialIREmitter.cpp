@@ -2,6 +2,7 @@
 
 #include "Materials/MaterialIREmitter.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRModuleBuilder.h"
 #include "Materials/MaterialIRInternal.h"
@@ -495,15 +496,15 @@ FType FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggr
 
 	switch (Aggregate->Attributes[AttributeIndex].Type)
 	{
-		case EMaterialAggregateAttributeType::Bool1: return FType::MakeVector(EScalarKind::Bool, 1);
-		case EMaterialAggregateAttributeType::Bool2: return FType::MakeVector(EScalarKind::Bool, 2);
-		case EMaterialAggregateAttributeType::Bool3: return FType::MakeVector(EScalarKind::Bool, 3);
-		case EMaterialAggregateAttributeType::Bool4: return FType::MakeVector(EScalarKind::Bool, 4);
+		case EMaterialAggregateAttributeType::Bool1: return FType::MakeVector(EScalarKind::Boolean, 1);
+		case EMaterialAggregateAttributeType::Bool2: return FType::MakeVector(EScalarKind::Boolean, 2);
+		case EMaterialAggregateAttributeType::Bool3: return FType::MakeVector(EScalarKind::Boolean, 3);
+		case EMaterialAggregateAttributeType::Bool4: return FType::MakeVector(EScalarKind::Boolean, 4);
 		case EMaterialAggregateAttributeType::ShadingModel: return FType::MakeIntScalar();
-		case EMaterialAggregateAttributeType::UInt1: return FType::MakeVector(EScalarKind::Int, 1);
-		case EMaterialAggregateAttributeType::UInt2: return FType::MakeVector(EScalarKind::Int, 2);
-		case EMaterialAggregateAttributeType::UInt3: return FType::MakeVector(EScalarKind::Int, 3);
-		case EMaterialAggregateAttributeType::UInt4: return FType::MakeVector(EScalarKind::Int, 4);
+		case EMaterialAggregateAttributeType::UInt1: return FType::MakeVector(EScalarKind::Integer, 1);
+		case EMaterialAggregateAttributeType::UInt2: return FType::MakeVector(EScalarKind::Integer, 2);
+		case EMaterialAggregateAttributeType::UInt3: return FType::MakeVector(EScalarKind::Integer, 3);
+		case EMaterialAggregateAttributeType::UInt4: return FType::MakeVector(EScalarKind::Integer, 4);
 		case EMaterialAggregateAttributeType::Float1: return FType::MakeVector(EScalarKind::Float, 1);
 		case EMaterialAggregateAttributeType::Float2: return FType::MakeVector(EScalarKind::Float, 2);
 		case EMaterialAggregateAttributeType::Float3: return FType::MakeVector(EScalarKind::Float, 3);
@@ -914,8 +915,8 @@ FValueRef FEmitter::ConstantZero(EScalarKind Kind)
 {
 	switch (Kind)
 	{
-		case EScalarKind::Bool: return ConstantFalse();
-		case EScalarKind::Int: return ConstantInt(0);
+		case EScalarKind::Boolean: return ConstantFalse();
+		case EScalarKind::Integer: return ConstantInt(0);
 		case EScalarKind::Float: return ConstantFloat(0.0f);
 		case EScalarKind::Double: return ConstantDouble(0.0);
 		default: UE_MIR_UNREACHABLE();
@@ -926,8 +927,8 @@ FValueRef FEmitter::ConstantOne(EScalarKind Kind)
 {
 	switch (Kind)
 	{
-		case EScalarKind::Bool: return ConstantTrue();
-		case EScalarKind::Int: return ConstantInt(1);
+		case EScalarKind::Boolean: return ConstantTrue();
+		case EScalarKind::Integer: return ConstantInt(1);
 		case EScalarKind::Float: return ConstantFloat(1.0f);
 		case EScalarKind::Double: return ConstantDouble(1.0);
 		default: UE_MIR_UNREACHABLE();
@@ -938,8 +939,8 @@ FValueRef FEmitter::ConstantScalar(EScalarKind Kind, TDouble Value)
 {
 	switch (Kind)
 	{
-		case EScalarKind::Bool: return ConstantBool(Value != 0.0f);
-		case EScalarKind::Int: return ConstantInt(TInteger(Value));
+		case EScalarKind::Boolean: return ConstantBool(Value != 0.0f);
+		case EScalarKind::Integer: return ConstantInt(TInteger(Value));
 		case EScalarKind::Float: return ConstantFloat(TFloat(Value));
 		case EScalarKind::Double: return ConstantDouble(Value);
 		default: UE_MIR_UNREACHABLE();
@@ -987,7 +988,7 @@ FValueRef FEmitter::ConstantBool4(bool InX, bool InY, bool InZ, bool InW)
 
 FValueRef FEmitter::ConstantInt(TInteger InX)
 {
-	FConstant Scalar = MakePrototype<FConstant>(FType::MakeScalar(EScalarKind::Int));
+	FConstant Scalar = MakePrototype<FConstant>(FType::MakeScalar(EScalarKind::Integer));
 	Scalar.Integer = InX;
 	return EmitPrototype(*this, Scalar);
 }
@@ -1054,6 +1055,30 @@ FValueRef FEmitter::ConstantDouble(TDouble InX)
 	return EmitPrototype(*this, Scalar);
 }
 
+FValueRef FEmitter::ConstantDouble2(UE::Math::TVector2<TDouble> InValue)
+{
+	FValueRef X = ConstantDouble(InValue.X);
+	FValueRef Y = ConstantDouble(InValue.Y);
+	return Vector2(X, Y);
+}
+
+FValueRef FEmitter::ConstantDouble3(UE::Math::TVector<TDouble> InValue)
+{
+	FValueRef X = ConstantDouble(InValue.X);
+	FValueRef Y = ConstantDouble(InValue.Y);
+	FValueRef Z = ConstantDouble(InValue.Z);
+	return Vector3(X, Y, Z);
+}
+
+FValueRef FEmitter::ConstantDouble4(UE::Math::TVector4<TDouble> InValue)
+{
+	FValueRef X = ConstantDouble(InValue.X);
+	FValueRef Y = ConstantDouble(InValue.Y);
+	FValueRef Z = ConstantDouble(InValue.Z);
+	FValueRef W = ConstantDouble(InValue.W);
+	return Vector4(X, Y, Z, W);
+}
+
 /*--------------------- Other non-instruction values emission ---------------------*/
 
 FValueRef FEmitter::Poison()
@@ -1088,20 +1113,53 @@ FValueRef FEmitter::MaterialParameterCollection(UMaterialParameterCollection* Co
 	return EmitPrototype(*this, Prototype);
 }
 
-FValueRef FEmitter::TextureObject(UTexture* Texture, EMaterialSamplerType SamplerType)
+FValueRef FEmitter::NamedPrimitiveUniform(FName Name, FValueRef DefaultConstant)
+{
+	if (!DefaultConstant->Type.AsPrimitive())
+	{
+		Error(TEXT("Default value must have primitive type."));
+		return Poison();
+	}
+
+	FPrimitive Primitive = DefaultConstant->Type.GetPrimitive();
+	if (Primitive.IsMatrix())
+	{
+		Error(TEXT("Matrix primitive uniforms are unsupported."));
+		return Poison();
+	}
+
+	if (!DefaultConstant->IsConstant())
+	{
+		Error(TEXT("Default value is expected to be constant."));
+		return Poison();
+	}
+
+	FPrimitiveUniform Proto = MakePrototype<FPrimitiveUniform>(DefaultConstant->Type);
+	Proto.Name = FScriptName{ Name };
+	Proto.DefaultConstant = DefaultConstant; 
+	Proto.Analysis_UniformIndex = -1;
+
+	return EmitPrototype(*this, Proto);
+}
+
+FValueRef FEmitter::TextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType)
 {
 	check(Texture);
+
+	// @massimo.tristano move this to ExpressionsIR.cpp
 	FString SamplerTypeError;
-	if (!UMaterialExpressionTextureBase::VerifySamplerType(GetShaderPlatform(), GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
+	if (!MaterialExpressionUtils::VerifySamplerType(GetShaderPlatform(), GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
 	{
 		Errorf(TEXT("%s"), *SamplerTypeError);
 		return Poison();
 	}
 
-	FTextureObject Proto = MakePrototype<FTextureObject>(FType::MakeTexture());
+	FTextureUniform Proto = MakePrototype<FTextureUniform>(FType::MakeTexture());
+	Proto.Name = FScriptName{ Name };
 	Proto.Texture = Texture;
 	Proto.SamplerType = SamplerType;
-	Proto.Analysis_UniformParameterIndex = INDEX_NONE;
+	Proto.Analysis_UniformIndex = INDEX_NONE;
+	
 	return EmitPrototype(*this, Proto);
 }
 
@@ -1137,200 +1195,20 @@ static EMaterialSamplerType DemoteSamplerTypeFromVTtoST(EMaterialSamplerType InS
 	return InSamplerType;
 }
 
-static bool IsVirtualTexture(FValueRef Texture)
+FValueRef FEmitter::VirtualTextureUniform(FName Name, URuntimeVirtualTexture* VirtualTexture, int32 VTLayerIndex, int32 VTPageTableIndex)
 {
-	if (FUniformParameter* UniformParameter = Texture->As<FUniformParameter>())
-	{
-		return IsVirtualSamplerType(UniformParameter->SamplerType);
-	}
-	if (FTextureObject* TextureObject = Texture->As<FTextureObject>())
-	{
-		return (TextureObject->Texture->GetMaterialType() & MCT_TextureVirtual) != 0;
-	}
-	if (Texture->IsA(VK_RuntimeVirtualTextureObject))
-	{
-		return true;
-	}
-	return false;
-}
+	check(VirtualTexture);
+	check(VTLayerIndex >= INT16_MIN && VTLayerIndex <= INT16_MAX);
+	check(VTPageTableIndex >= 0 && VTPageTableIndex <= UINT16_MAX);
 
-// Returns this value's texture sampler type if it has one (SAMPLERTYPE_MAX otherwise).
-static EMaterialSamplerType GetValueMaterialSamplerType(FValueRef Value)
-{
-	if (MIR::FTextureObject* TextureObject = MIR::As<MIR::FTextureObject>(Value))
-	{
-		return TextureObject->SamplerType;
-	}
-	if (MIR::FRuntimeVirtualTextureObject* RVTextureObject = MIR::As<MIR::FRuntimeVirtualTextureObject>(Value))
-	{
-		return RVTextureObject->SamplerType;
-	}
-	if (MIR::FUniformParameter* UniformParameter = MIR::As<MIR::FUniformParameter>(Value))
-	{
-		return UniformParameter->SamplerType;
-	}
-	return SAMPLERTYPE_MAX;
-}
+	FVirtualTextureUniform Proto = MakePrototype<FVirtualTextureUniform>(FType::MakeRuntimeVirtualTexture());
+	Proto.Name = FScriptName{ Name };
+	Proto.VirtualTexture = VirtualTexture;
+	Proto.VTLayerIndex = VTLayerIndex;
+	Proto.VTPageTableIndex = VTPageTableIndex;
+	Proto.Analysis_UniformIndex = INDEX_NONE;
 
-static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef InTexture, EMaterialSamplerType InSamplerType)
-{
-	// Can't sample with virtual texturing if input texture is not a virtual texture
-	if (InSamplerType == SAMPLERTYPE_MAX)
-	{
-		InSamplerType = GetValueMaterialSamplerType(InTexture);
-	}
-	return IsVirtualTexture(InTexture) ? PromoteSamplerTypeFromSTtoVT(InSamplerType) : DemoteSamplerTypeFromVTtoST(InSamplerType);
-}
-
-static FValueRef VTPageTableLoadFromSamplerSource(
-	FEmitter& Em, FValueRef Texture, const FTextureSampleAttributes& BaseAttributes, FValueRef TexCoord,
-	FValueRef TexCoordDdx = {}, FValueRef TexCoordDdy = {}, ETextureMipValueMode MipValueMode = TMVM_None, FValueRef MipValue = {})
-{
-	// Cast input texture to UTexture. If it's a URuntimeVirtualTexture, we accept the cast to be null when passed to GetTextureAddressForSamplerSource().
-	TextureAddress StaticAddressX = TA_Wrap;
-	TextureAddress StaticAddressY = TA_Wrap;
-	TextureAddress StaticAddressZ = TA_Wrap;
-	UE::MaterialTranslatorUtils::GetTextureAddressForSamplerSource(Cast<UTexture>(Texture->GetTextureObject()), BaseAttributes.SamplerSourceMode, StaticAddressX, StaticAddressY, StaticAddressZ);
-
-	return Em.VTPageTableLoad(Texture, StaticAddressX, StaticAddressY, TexCoord, TexCoordDdx, TexCoordDdy, BaseAttributes.bEnableFeedback, BaseAttributes.bIsAdaptive, MipValueMode, MipValue);
-}
-
-FValueRef FEmitter::RuntimeVirtualTextureObject(URuntimeVirtualTexture* RVTexture, EMaterialSamplerType SamplerType, int32 VTLayerIndex, int32 VTPageTableIndex)
-{
-	check(RVTexture);
-	check(IsVirtualSamplerType(SamplerType));
-
-	FRuntimeVirtualTextureObject Prototype = MakePrototype<FRuntimeVirtualTextureObject>(FType::MakeRuntimeVirtualTexture());
-	Prototype.RVTexture = RVTexture;
-	Prototype.SamplerType = PromoteSamplerTypeFromSTtoVT(SamplerType);
-	Prototype.VTLayerIndex = VTLayerIndex;
-	Prototype.VTPageTableIndex = VTPageTableIndex;
-	Prototype.Analysis_UniformParameterIndex = INDEX_NONE;
-	return EmitPrototype(*this, Prototype);
-}
-
-FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, EMaterialSamplerType SamplerType, int32 VTLayerIndex, int32 VTPageTableIndex)
-{
-	// Helper local function that register a parameter (info and metadata) to the module, and returns some uint32 ID.
-	auto RegisterParameter = [] (FMaterialIRModule* InModule, FMaterialParameterInfo InInfo, const FMaterialParameterMetadata& InMetadata) -> uint32
-	{
-		uint32 Id;
-		if (MIR::Find(InModule->ParameterInfoToId, InInfo, Id))
-		{
-			check(InModule->ParameterIdToData[Id].Get<FMaterialParameterMetadata>().Value == InMetadata.Value);
-			return Id;
-		}
-
-		Id = InModule->ParameterIdToData.Num();
-		InModule->ParameterInfoToId.Add(InInfo, Id);
-		InModule->ParameterIdToData.Push({ InInfo, InMetadata });
-		return Id;
-	};
-
-	auto MakeUniformParameter = [this, &RegisterParameter](
-		FType Type, FMaterialParameterInfo InInfo, const FMaterialParameterMetadata& InMetadata,
-		EMaterialSamplerType InSamplerType = SAMPLERTYPE_Color, int32 VTLayerIndex = INDEX_NONE, int32 VTPageTableIndex = INDEX_NONE) -> FValueRef
-	{
-		FUniformParameter Prototype = MakePrototype<FUniformParameter>(MoveTemp(Type));
-		Prototype.ParameterIdInModule = RegisterParameter(Module, MoveTemp(InInfo), InMetadata);
-		Prototype.SamplerType = InSamplerType;
-		Prototype.VTLayerIndex = VTLayerIndex;
-		Prototype.VTPageTableIndex = VTPageTableIndex;
-		Prototype.Analysis_UniformParameterIndex = INDEX_NONE;
-		
-		return EmitPrototype(*this, Prototype);
-	};
-
-	FMaterialParameterInfo Info{ Name };
-
-	switch (Metadata.Value.Type)
-	{
-		case EMaterialParameterType::Scalar:
-		{
-			if (Metadata.PrimitiveDataIndex != INDEX_NONE)
-			{
-				return CustomPrimitiveData(Metadata.PrimitiveDataIndex);
-			}
-			return MakeUniformParameter(FType::MakeFloatScalar(), Info, Metadata);
-		}
-
-		case EMaterialParameterType::Vector:
-		case EMaterialParameterType::DoubleVector:
-		{
-			if (Metadata.PrimitiveDataIndex != INDEX_NONE)
-			{
-				FValue* X = CustomPrimitiveData(Metadata.PrimitiveDataIndex + 0);
-				FValue* Y = CustomPrimitiveData(Metadata.PrimitiveDataIndex + 1);
-				FValue* Z = CustomPrimitiveData(Metadata.PrimitiveDataIndex + 2);
-				FValue* W = CustomPrimitiveData(Metadata.PrimitiveDataIndex + 3);
-				return Vector4(X, Y, Z, W);
-			}
-
-			const EScalarKind ScalarKind = Metadata.Value.Type == EMaterialParameterType::Vector ? EScalarKind::Float : EScalarKind::Double;
-			return MakeUniformParameter(FType::MakeVector(ScalarKind, 4), Info, Metadata);
-		}
-
-		case EMaterialParameterType::Texture:
-		case EMaterialParameterType::Font:
-		{
-			return MakeUniformParameter(FType::MakeTexture(), Info, Metadata, SamplerType);
-		}
-
-		case EMaterialParameterType::RuntimeVirtualTexture:
-		{
-			return MakeUniformParameter(FType::MakeRuntimeVirtualTexture(), Info, Metadata, PromoteSamplerTypeFromSTtoVT(SamplerType), VTLayerIndex, VTPageTableIndex);
-		}
-
-		case EMaterialParameterType::StaticSwitch:
-		{
-			// Apply eventual parameter override
-			for (const FStaticSwitchParameter& Param : StaticParameterSet->GetRuntime().StaticSwitchParameters)
-			{
-				if (Param.IsOverride() && Param.ParameterInfo.Name == Name)
-				{
-					Metadata.Value.Bool[0] = Param.Value;
-					break;
-				}
-			}
-			return ConstantBool(Metadata.Value.Bool[0]);
-		}
-
-		case EMaterialParameterType::StaticComponentMask:
-		{
-			// Apply eventual parameter override
-			for (const FStaticComponentMaskParameter& Param : StaticParameterSet->EditorOnly.StaticComponentMaskParameters)
-			{
-				if (Param.IsOverride() && Param.ParameterInfo.Name == Name)
-				{
-					Metadata.Value.Bool[0] = Param.R;
-					Metadata.Value.Bool[1] = Param.G;
-					Metadata.Value.Bool[2] = Param.B;
-					Metadata.Value.Bool[3] = Param.A;
-					break;
-				}
-			}
-
-			return ConstantBool4(Metadata.Value.Bool[0], Metadata.Value.Bool[1], Metadata.Value.Bool[2], Metadata.Value.Bool[3]);
-		}
-
-		default:
-			UE_MIR_TODO();
-	}
-}
-
-UObject* FEmitter::GetTextureFromValue(MIR::FValueRef Texture)
-{
-	if (!Texture)
-	{
-		return nullptr;
-	}
-	// Handle case for uniform parameters here because their metadata is stored in the IR module, which the emitter has access to.
-	if (FUniformParameter* UniformParameter = Texture->As<FUniformParameter>())
-	{
-		const FMaterialParameterMetadata& ParameterMetadata = Module->GetParameterMetadata(UniformParameter->ParameterIdInModule);
-		return ParameterMetadata.Value.AsTextureObject();
-	}
-	return Texture->GetTextureObject();
+	return EmitPrototype(*this, Proto);
 }
 
 // For now, only a small subset of opcodes are supported: TextureSize, TexelSize, and RuntimeVirtualTextureUniform.
@@ -1343,7 +1221,7 @@ FValueRef FEmitter::PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FVa
 		TEXT("Preshader opcode (0x%X) not supported for parameters in new material translator"), (int32)Opcode
 	);
 
-	UObject* SourceParameterTexture = GetTextureFromValue(SourceParameter);
+	UObject* SourceParameterTexture = SourceParameter->GetTextureObject();
 	if (!SourceParameterTexture)
 	{
 		Error(TEXT("Missing default texture from source parameter"));
@@ -1355,6 +1233,7 @@ FValueRef FEmitter::PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FVa
 	Prototype.Opcode = Opcode;
 	Prototype.TextureIndex = MaterialInterface->GetDefaultTextureIdx(SourceParameterTexture);
 	Prototype.Payload = MoveTemp(Payload);
+
 	return EmitPrototype(*this, Prototype);
 }
 
@@ -2168,7 +2047,7 @@ static FValueRef TryFoldOperatorScalar(FEmitter& Emitter, EOperator Op, FValueRe
 		bool Result;
 		switch (PrimitiveType->ScalarKind)
 		{
-			case EScalarKind::Int:
+			case EScalarKind::Integer:
 				Result = FoldComparisonOperatorScalar<TInteger>(Op, AConstant->Integer, BConstant->Integer);
 				break;
 
@@ -2189,13 +2068,13 @@ static FValueRef TryFoldOperatorScalar(FEmitter& Emitter, EOperator Op, FValueRe
 	{
 		switch (PrimitiveType->ScalarKind)
 		{
-			case EScalarKind::Bool:
+			case EScalarKind::Boolean:
 			{
 				bool Result = FoldScalarOperator<TInteger>(Emitter, Op, AConstant->Boolean, BConstant ? BConstant->Boolean : 0, 0) & 0x1;
 				return Emitter.ConstantBool(Result);
 			}
 
-			case EScalarKind::Int:
+			case EScalarKind::Integer:
 			{
 				TInteger Result = FoldScalarOperator<TInteger>(Emitter, Op, AConstant->Integer, BConstant ? BConstant->Integer : 0, CConstant ? CConstant->Integer : 0);
 				return Emitter.ConstantInt(Result);
@@ -2555,7 +2434,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 		int32 MaxNumComponents = FMath::Max3(FirstArgumentType.GetPrimitive().NumComponents(), BPrimitiveType.NumComponents(), CPrimitiveType.NumComponents());
 
 		// Cast the first argument (the boolean condition) to a bool vector of the maximum number of components.
-		Arguments[0] = Emitter.Cast(Arguments[0], FType::MakeVector(EScalarKind::Bool, MaxNumComponents));
+		Arguments[0] = Emitter.Cast(Arguments[0], FType::MakeVector(EScalarKind::Boolean, MaxNumComponents));
 
 		// Compute the common type between the second and third argument types with a number of components equal to the max of all three.
 		FType CommonTypeBetweenSecondAndThirdArguments = Emitter.TryGetCommonType(
@@ -2584,7 +2463,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 			}
 		}
 
-		EScalarKind ArgumentsCommonScalarKind = EScalarKind::Bool;
+		EScalarKind ArgumentsCommonScalarKind = EScalarKind::Boolean;
 		if (bRequiresArgumentsCommonScalarKind)
 		{
 			for (int32 i = 0; Arguments[i]; ++i)
@@ -2640,7 +2519,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 			return Arguments[0]->Type;
 
 		case OR_BooleanWithFirstArgumentDimensions:
-			return FType::MakePrimitive(EScalarKind::Bool, FirstArgumentPrimitiveType.NumRows, FirstArgumentPrimitiveType.NumColumns);
+			return FType::MakePrimitive(EScalarKind::Boolean, FirstArgumentPrimitiveType.NumRows, FirstArgumentPrimitiveType.NumColumns);
 
  		case OR_FirstArgumentTypeToScalarLWC:
 			return FirstArgumentPrimitiveType.ToScalar();
@@ -3222,22 +3101,22 @@ static FValue* CastConstant(FEmitter& Emitter, FConstant* Constant, EScalarKind 
 
 	switch (ConstantScalarKind)
 	{
-		case EScalarKind::Bool:
+		case EScalarKind::Boolean:
 		{
 			switch (TargetKind)
 			{
-				case EScalarKind::Int: return Emitter.ConstantInt(Constant->Boolean ? 1 : 0);
+				case EScalarKind::Integer: return Emitter.ConstantInt(Constant->Boolean ? 1 : 0);
 				case EScalarKind::Float: return Emitter.ConstantFloat(Constant->Boolean ? 1.0f : 0.0f);
 				case EScalarKind::Double: return Emitter.ConstantDouble(Constant->Boolean ? 1.0 : 0.0);
 				default: UE_MIR_UNREACHABLE();
 			}
 		}
 
-		case EScalarKind::Int:
+		case EScalarKind::Integer:
 		{
 			switch (TargetKind)
 			{
-				case EScalarKind::Bool: return Emitter.ConstantBool(Constant->Integer != 0);
+				case EScalarKind::Boolean: return Emitter.ConstantBool(Constant->Integer != 0);
 				case EScalarKind::Float: return Emitter.ConstantFloat((TFloat)Constant->Integer);
 				case EScalarKind::Double: return Emitter.ConstantDouble(Constant->Integer);
 				default: UE_MIR_UNREACHABLE();
@@ -3248,8 +3127,8 @@ static FValue* CastConstant(FEmitter& Emitter, FConstant* Constant, EScalarKind 
 		{
 			switch (TargetKind)
 			{
-				case EScalarKind::Bool: return Emitter.ConstantBool(Constant->Float != 0.0f);
-				case EScalarKind::Int: return Emitter.ConstantInt((int32)Constant->Float);
+				case EScalarKind::Boolean: return Emitter.ConstantBool(Constant->Float != 0.0f);
+				case EScalarKind::Integer: return Emitter.ConstantInt((int32)Constant->Float);
 				case EScalarKind::Double: return Emitter.ConstantDouble(Constant->Float);
 				default: UE_MIR_UNREACHABLE();
 			}
@@ -3259,8 +3138,8 @@ static FValue* CastConstant(FEmitter& Emitter, FConstant* Constant, EScalarKind 
 		{
 			switch (TargetKind)
 			{
-				case EScalarKind::Bool: return Emitter.ConstantBool(Constant->Double != 0.0);
-				case EScalarKind::Int: return Emitter.ConstantInt((int32)Constant->Double);
+				case EScalarKind::Boolean: return Emitter.ConstantBool(Constant->Double != 0.0);
+				case EScalarKind::Integer: return Emitter.ConstantInt((int32)Constant->Double);
 				case EScalarKind::Float: return Emitter.ConstantFloat((float)Constant->Double);
 				default: UE_MIR_UNREACHABLE();
 			}
@@ -3452,12 +3331,12 @@ FValueRef FEmitter::CastToScalarKind(FValueRef Value, EScalarKind ToScalarKind)
 
 FValueRef FEmitter::CastToBoolKind(FValueRef Value)
 {
-	return CastToScalarKind(Value, EScalarKind::Bool);
+	return CastToScalarKind(Value, EScalarKind::Boolean);
 }
 
 FValueRef FEmitter::CastToIntKind(FValueRef Value)
 {
-	return CastToScalarKind(Value, EScalarKind::Int);
+	return CastToScalarKind(Value, EScalarKind::Integer);
 }
 
 FValueRef FEmitter::CastToFloatKind(FValueRef Value)
@@ -3467,12 +3346,12 @@ FValueRef FEmitter::CastToFloatKind(FValueRef Value)
 
 FValueRef FEmitter::CastToBool(FValueRef Value, int NumColumns)
 {
-	return Cast(Value, FType::MakeVector(EScalarKind::Bool, NumColumns));
+	return Cast(Value, FType::MakeVector(EScalarKind::Boolean, NumColumns));
 }
 
 FValueRef FEmitter::CastToInt(FValueRef Value, int NumColumns)
 {
-	return Cast(Value, FType::MakeVector(EScalarKind::Int, NumColumns));
+	return Cast(Value, FType::MakeVector(EScalarKind::Integer, NumColumns));
 }
 
 FValueRef FEmitter::CastToFloat(FValueRef Value, int NumColumns)
@@ -3513,10 +3392,79 @@ FValueRef FEmitter::Nop(FValueRef Arg)
 	return EmitPrototype(*this, Prototype);
 }
 
+static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMaterialSamplerType InSamplerType)
+{
+	// Can't sample with virtual texturing if input texture is not a virtual texture
+	if (InSamplerType == SAMPLERTYPE_MAX)
+	{
+		if (MIR::FTextureUniform* TextureUniform = MIR::As<MIR::FTextureUniform>(TextureValue))
+		{
+			InSamplerType = TextureUniform->SamplerType;
+		}
+		else if (MIR::As<MIR::FVirtualTextureUniform>(TextureValue))
+		{
+			InSamplerType = SAMPLERTYPE_VirtualMasks;
+		}
+	}
+	return As<FVirtualTextureUniform>(TextureValue) ? PromoteSamplerTypeFromSTtoVT(InSamplerType) : DemoteSamplerTypeFromVTtoST(InSamplerType);
+}
+
+static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Texture, const FTextureSampleAttributes& BaseAttributes, FValueRef TexCoord,
+	FValueRef TexCoordDdx = {}, FValueRef TexCoordDdy = {}, ETextureMipValueMode MipValueMode = TMVM_None, FValueRef MipValue = {})
+{
+	// Cast input texture to UTexture. If it's a URuntimeVirtualTexture, we accept the cast to be null when passed to GetTextureAddressForSamplerSource().
+	TextureAddress StaticAddressX = TA_Wrap;
+	TextureAddress StaticAddressY = TA_Wrap;
+	TextureAddress StaticAddressZ = TA_Wrap;
+	UE::MaterialTranslatorUtils::GetTextureAddressForSamplerSource(Cast<UTexture>(Texture->GetTextureObject()), BaseAttributes.SamplerSourceMode, StaticAddressX, StaticAddressY, StaticAddressZ);
+
+	// Emits the virtual texture page load instruction. VT stack and layer indices are initializes during IR analysis
+	FVTPageTableRead Prototype = MakePrototype<FVTPageTableRead>(FType::MakeVTPageTableResult());
+	Prototype.VirtualTextureUniform = Texture;
+	Prototype.TexCoord = TexCoord;
+	Prototype.TexCoordDdx = TexCoordDdx;
+	Prototype.TexCoordDdy = TexCoordDdy;
+	Prototype.MipValue = MipValue;
+	Prototype.AddressU = StaticAddressX;
+	Prototype.AddressV = StaticAddressY;
+	Prototype.MipValueMode = MipValueMode;
+	Prototype.bEnableFeedback = BaseAttributes.bEnableFeedback;
+	Prototype.bIsAdaptive = BaseAttributes.bIsAdaptive;
+
+	return EmitPrototype(Em, Prototype);
+}
+
+// Cast the given texture coordinate to the type necessary for sampling given texture.
+static void CastTexCoord(FEmitter& Em, FValueRef Texture, FValueRef& TexCoord)
+{
+	if (IsAnyNotValid(Texture, TexCoord))
+	{
+		return;
+	}
+
+	// @massimo.tristano Instead of looking inside Texture's object, add various FTypes to match all texture types (right now we have a single "Texture" to capture them all).
+	if (const UTexture* TextureObject = Cast<UTexture>(Texture->GetTextureObject()))
+	{
+		EMaterialValueType MaterialValueType = TextureObject->GetMaterialType();
+		if (MaterialValueType == MCT_TextureCube || MaterialValueType == MCT_Texture2DArray || MaterialValueType == MCT_VolumeTexture)
+		{
+			// These texture types require a float3 texture coordinate
+			TexCoord = Em.CastToFloat(TexCoord, 3);
+			return;
+		}
+	}
+
+	// By default, cast TexCoord to a float2
+	TexCoord = Em.CastToFloat(TexCoord, 2);
+}
+
 FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextureReadMode GatherMode, const FTextureSampleAttributes& BaseAttributes)
 {
 	check(GatherMode >= ETextureReadMode::GatherRed && GatherMode <= ETextureReadMode::GatherAlpha);
 
+	// Cast the texture coordinate to the type necessary for sampling given texture.
+	CastTexCoord(*this, Texture, TexCoord);
+	
 	if (IsAnyNotValid(Texture, TexCoord))
 	{
 		return Poison();
@@ -3525,7 +3473,7 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
 
 	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
-	Prototype.TextureObject = Texture;
+	Prototype.TextureUniform = Texture;
 	Prototype.TexCoord = TexCoord;
 	Prototype.Mode = GatherMode;
 	Prototype.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
@@ -3541,6 +3489,9 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 
 FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
+	// Cast the texture coordinate to the type necessary for sampling given texture.
+	CastTexCoord(*this, Texture, TexCoord);
+	
 	if (IsAnyNotValid(Texture, TexCoord))
 	{
 		return Poison();
@@ -3549,7 +3500,7 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
 
 	FTextureRead PrototypePixel = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
-	PrototypePixel.TextureObject = Texture;
+	PrototypePixel.TextureUniform = Texture;
 	PrototypePixel.TexCoord = TexCoord;
 	PrototypePixel.Mode = ETextureReadMode::MipAuto;
 	PrototypePixel.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
@@ -3577,9 +3528,9 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 
 	if (IsVirtualSamplerType(SamplerType))
 	{
-		PrototypePixel.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypePixel.TexCoord);
+		PrototypePixel.VTPageTable   = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypePixel.TexCoord);
 		PrototypeCompute.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeCompute.TexCoord, PrototypeCompute.TexCoordDdx, PrototypeCompute.TexCoordDdy);
-		PrototypeVertex.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeVertex.TexCoord);
+		PrototypeVertex.VTPageTable  = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeVertex.TexCoord);
 	}
 
 	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypePixel.Type);
@@ -3592,7 +3543,10 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 
 FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
-	if (IsAnyNotValid(Texture, TexCoord, MipLevel))
+	// Cast the texture coordinate to the type necessary for sampling given texture.
+	CastTexCoord(*this, Texture, TexCoord);
+	
+	if (IsAnyNotValid(Texture, TexCoord))
 	{
 		return Poison();
 	}
@@ -3600,7 +3554,7 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
 
 	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
-	Prototype.TextureObject = Texture;
+	Prototype.TextureUniform = Texture;
 	Prototype.TexCoord = TexCoord;
 	Prototype.MipValue = MipLevel;
 	Prototype.Mode = ETextureReadMode::MipLevel;
@@ -3622,7 +3576,10 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 
 FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
-	if (IsAnyNotValid(Texture, TexCoord, MipBias))
+	// Cast the texture coordinate to the type necessary for sampling given texture.
+	CastTexCoord(*this, Texture, TexCoord);
+	
+	if (IsAnyNotValid(Texture, TexCoord))
 	{
 		return Poison();
 	}
@@ -3635,7 +3592,7 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
 
 	FTextureRead PrototypePixel = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
-	PrototypePixel.TextureObject = Texture;
+	PrototypePixel.TextureUniform = Texture;
 	PrototypePixel.TexCoord = TexCoord;
 	PrototypePixel.MipValue = MipBias;
 	PrototypePixel.Mode = ETextureReadMode::MipBias;
@@ -3660,7 +3617,7 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 
 	if (IsVirtualSamplerType(SamplerType))
 	{
-		PrototypePixel.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypePixel.TexCoord, {}, {}, TMVM_MipBias, PrototypePixel.MipValue);
+		PrototypePixel.VTPageTable   = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypePixel.TexCoord, {}, {}, TMVM_MipBias, PrototypePixel.MipValue);
 		PrototypeCompute.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeCompute.TexCoord, PrototypeCompute.TexCoordDdx, PrototypeCompute.TexCoordDdy, TMVM_MipBias, PrototypeCompute.MipValue);
 	}
 
@@ -3674,7 +3631,10 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 
 FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
-	if (IsAnyNotValid(Texture, TexCoord, TexCoordDdx, TexCoordDdy))
+	// Cast the texture coordinate to the type necessary for sampling given texture.
+	CastTexCoord(*this, Texture, TexCoord);
+	
+	if (IsAnyNotValid(Texture, TexCoord))
 	{
 		return Poison();
 	}
@@ -3682,7 +3642,7 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
 
 	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
-	Prototype.TextureObject = Texture;
+	Prototype.TextureUniform = Texture;
 	Prototype.TexCoord = TexCoord;
 	Prototype.TexCoordDdx = TexCoordDdx;
 	Prototype.TexCoordDdy = TexCoordDdy;
@@ -3702,25 +3662,6 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 		Prototype.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, Prototype.TexCoord, Prototype.TexCoordDdx, Prototype.TexCoordDdy, TMVM_Derivative);
 	}
 
-	return EmitPrototype(*this, Prototype);
-}
-
-FValueRef FEmitter::VTPageTableLoad(
-	FValueRef Texture, TextureAddress AddressU, TextureAddress AddressV, FValueRef TexCoord,
-	FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bEnableFeedback, bool bIsAdaptive, ETextureMipValueMode MipValueMode, FValueRef MipValue)
-{
-	// VT stack and layer indices are initializes during IR analysis
-	FVTPageTableRead Prototype = MakePrototype<FVTPageTableRead>(FType::MakeVTPageTableResult());
-	Prototype.TextureObject = Texture;
-	Prototype.TexCoord = TexCoord;
-	Prototype.TexCoordDdx = TexCoordDdx;
-	Prototype.TexCoordDdy = TexCoordDdy;
-	Prototype.MipValue = MipValue;
-	Prototype.AddressU = AddressU;
-	Prototype.AddressV = AddressV;
-	Prototype.MipValueMode = MipValueMode;
-	Prototype.bEnableFeedback = bEnableFeedback;
-	Prototype.bIsAdaptive = bIsAdaptive;
 	return EmitPrototype(*this, Prototype);
 }
 
@@ -4141,7 +4082,7 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 
 		// Finally, these values are uniform (constant) or their differential is not provided, thus their value is always zero.
 		case VK_Constant:
-		case VK_UniformParameter:
+		case VK_PrimitiveUniform:
 		case VK_PreshaderParameter:
 		case VK_ExternDifferential:
 			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);

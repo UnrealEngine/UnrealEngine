@@ -24,9 +24,9 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_Builtin: return TEXT("Builtin");
 		case VK_MaterialParameterCollection: return TEXT("MaterialParameterCollection");
 		case VK_ShadingModel: return TEXT("ShadingModel");
-		case VK_TextureObject: return TEXT("TextureObject");
-		case VK_RuntimeVirtualTextureObject: return TEXT("RuntimeVirtualTextureObject");
-		case VK_UniformParameter: return TEXT("UniformParameter");
+		case VK_PrimitiveUniform: return TEXT("PrimitiveUniform");
+		case VK_TextureUniform: return TEXT("TextureUniform");
+		case VK_VirtualTextureUniform: return TEXT("VirtualTextureUniform");
 		case VK_GetVertexInterpolator: return TEXT("GetVertexInterpolator");
 		case VK_Nop: return TEXT("Nop");
 		case VK_Composite: return TEXT("Composite");
@@ -103,9 +103,9 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_Builtin: return sizeof(FBuiltin);
 		case VK_MaterialParameterCollection: return sizeof(FMaterialParameterCollection);
 		case VK_ShadingModel: return sizeof(FShadingModel);
-		case VK_TextureObject: return sizeof(FTextureObject);
-		case VK_RuntimeVirtualTextureObject: return sizeof(FRuntimeVirtualTextureObject);
-		case VK_UniformParameter: return sizeof(FUniformParameter);
+		case VK_PrimitiveUniform: return sizeof(FPrimitiveUniform);
+		case VK_TextureUniform: return sizeof(FTextureUniform);
+		case VK_VirtualTextureUniform: return sizeof(FVirtualTextureUniform);
 		case VK_GetVertexInterpolator: return sizeof(FGetVertexInterpolator);
 		case VK_Nop: return sizeof(FNop);
 		case VK_Composite: return sizeof(FComposite) + sizeof(FValue*) * static_cast<const FComposite*>(this)->GetComponents().Num();
@@ -197,13 +197,13 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		case VK_TextureRead:
 		{
 			auto This = static_cast<const FTextureRead*>(this);
-			return { &This->TextureObject, FTextureRead::NumStaticUses };
+			return { &This->TextureUniform, FTextureRead::NumStaticUses };
 		}
 
 		case VK_VTPageTableRead:
 		{
 			auto This = static_cast<const FVTPageTableRead*>(this);
-			return { &This->TextureObject, FVTPageTableRead::NumStaticUses };
+			return { &This->VirtualTextureUniform, FVTPageTableRead::NumStaticUses };
 		}
 
 		case VK_Extern:
@@ -455,6 +455,19 @@ bool FValue::AreAllNearlyOne() const
 	return false;
 }
 
+bool FValue::IsConstant() const
+{
+	if (As<FConstant>())
+	{
+		return true;
+	}
+	if (const FComposite* AsComposite = As<FComposite>())
+	{
+		return AsComposite->AreComponentsConstant();
+	}
+	return false;
+}
+
 bool FValue::Equals(const FValue* Other) const
 {
 	if (this == Other)
@@ -481,8 +494,8 @@ bool FValue::EqualsConstant(float TestValue) const
 	{
 		switch (ValueConstant->Type.GetPrimitive().ScalarKind)
 		{
-			case MIR::EScalarKind::Bool:	return ValueConstant->Boolean == !!TestValue;
-			case MIR::EScalarKind::Int:		return ValueConstant->Integer == (TInteger)TestValue;
+			case MIR::EScalarKind::Boolean:	return ValueConstant->Boolean == !!TestValue;
+			case MIR::EScalarKind::Integer:	return ValueConstant->Integer == (TInteger)TestValue;
 			case MIR::EScalarKind::Float:	return ValueConstant->Float == TestValue;
 			case MIR::EScalarKind::Double:	return ValueConstant->Double == TestValue;
 			default: UE_MIR_UNREACHABLE();
@@ -519,30 +532,30 @@ bool FValue::EqualsConstant(FVector4f TestValue) const
 
 UObject* FValue::GetTextureObject() const
 {
-	if (const FTextureObject* TextureObject = As<FTextureObject>())
+	if (const FTextureUniform* TextureObject = As<FTextureUniform>())
 	{
 		return TextureObject->Texture;
 	}
-	if (const FRuntimeVirtualTextureObject* RVTextureObject = As<FRuntimeVirtualTextureObject>())
+	if (const FVirtualTextureUniform* RVTextureObject = As<FVirtualTextureUniform>())
 	{
-		return RVTextureObject->RVTexture;
+		return RVTextureObject->VirtualTexture;
 	}
 	return nullptr;
 }
 
-int32 FValue::GetUniformParameterIndex() const
+int32 FValue::GetUniformIndex() const
 {
-	if (const MIR::FTextureObject* TextureObject = As<MIR::FTextureObject>())
+	if (const MIR::FPrimitiveUniform* Uniform = As<MIR::FPrimitiveUniform>())
 	{
-		return TextureObject->Analysis_UniformParameterIndex;
+		return Uniform->Analysis_UniformIndex;
 	}
-	if (const MIR::FRuntimeVirtualTextureObject* RVTextureObject = As<MIR::FRuntimeVirtualTextureObject>())
+	if (const MIR::FTextureUniform* Uniform = As<MIR::FTextureUniform>())
 	{
-		return RVTextureObject->Analysis_UniformParameterIndex;
+		return Uniform->Analysis_UniformIndex;
 	}
-	if (const MIR::FUniformParameter* UniformParameter = As<MIR::FUniformParameter>())
+	if (const MIR::FVirtualTextureUniform* Uniform = As<MIR::FVirtualTextureUniform>())
 	{
-		return UniformParameter->Analysis_UniformParameterIndex;
+		return Uniform->Analysis_UniformIndex;
 	}
 	return INDEX_NONE;
 }

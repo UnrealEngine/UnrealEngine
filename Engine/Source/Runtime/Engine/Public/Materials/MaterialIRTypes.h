@@ -35,10 +35,10 @@ const TCHAR* TypeKindToString(ETypeKind Kind);
 // Note: These are listed in precision order. Converting one to the other is then simply performed taking the max EScalarKind.
 enum class EScalarKind : uint8
 {
-	Bool,	// Boolean type (true/false).
-	Int,	// 32-bit signed integer type.
-	Float,	// 32-bit floating-point type.
-	Double,	// Large World Coordinates type.
+	Boolean,	// Boolean type (true/false).
+	Integer,	// 32-bit signed integer type.
+	Float,		// 32-bit floating-point type.
+	Double,		// Large World Coordinates type.
 };
 
 // Returns the larger scalar kind between A and B.
@@ -87,13 +87,13 @@ struct FPrimitive
 	bool IsMatrix() const { return NumRows > 1 && NumColumns > 1; }
 	
 	// Returns whether this is a boolean primitive type (of any dimension).
-	bool IsBoolean() const { return ScalarKind == EScalarKind::Bool; }
+	bool IsBoolean() const { return ScalarKind == EScalarKind::Boolean; }
 	
 	// Returns whether this is a single boolean scalar.
 	bool IsBoolScalar() const { return IsBoolean() && IsScalar(); }
 
 	// Returns whether this is an integer primitive type (of any dimension).
-	bool IsInteger() const { return ScalarKind == EScalarKind::Int; }
+	bool IsInteger() const { return ScalarKind == EScalarKind::Integer; }
 	
 	// Returns whether this is a float primitive type (of any dimension).
 	bool IsFloat() const { return ScalarKind == EScalarKind::Float; }
@@ -144,10 +144,10 @@ struct FType
 	static FType MakeScalar(EScalarKind InScalarKind) { return MakePrimitive(InScalarKind, 1, 1); }
 
 	// Returns a scalar type representing a boolean value.
-	static FType MakeBoolScalar() { return MakeScalar(EScalarKind::Bool); }
+	static FType MakeBoolScalar() { return MakeScalar(EScalarKind::Boolean); }
 
 	// Returns a scalar type representing a integer value.
-	static FType MakeIntScalar() { return MakeScalar(EScalarKind::Int); }
+	static FType MakeIntScalar() { return MakeScalar(EScalarKind::Integer); }
 
 	// Returns a scalar type representing a single precision floating point value.
 	static FType MakeFloatScalar() { return MakeScalar(EScalarKind::Float); }
@@ -159,10 +159,10 @@ struct FType
 	static FType MakeVector(EScalarKind InScalarKind, int NumColumns) { return MakePrimitive(InScalarKind, 1, NumColumns); }
 
 	// Returns a row-major vector type of boolean values with the specified number of columns.
-	static FType MakeBoolVector(int NumColumns) { return MakeVector(EScalarKind::Bool, NumColumns); }
+	static FType MakeBoolVector(int NumColumns) { return MakeVector(EScalarKind::Boolean, NumColumns); }
 
 	// Returns a row-major vector type of integer values with the specified number of columns.
-	static FType MakeIntVector(int NumColumns) { return MakeVector(EScalarKind::Int, NumColumns); }
+	static FType MakeIntVector(int NumColumns) { return MakeVector(EScalarKind::Integer, NumColumns); }
 
 	// Returns a row-major vector type of single precision floating point values with the specified number of columns.
 	static FType MakeFloatVector(int NumColumns) { return MakeVector(EScalarKind::Float, NumColumns); }
@@ -171,7 +171,7 @@ struct FType
 	static FType MakeDoubleVector(int NumColumns) { return MakeVector(EScalarKind::Double, NumColumns); }
 	
 	// Creates an integer primitive type with given dimensions.
-	static FType MakeInt(int NumRows, int NumColumns) { return MakePrimitive(EScalarKind::Int, NumRows, NumColumns); }
+	static FType MakeInt(int NumRows, int NumColumns) { return MakePrimitive(EScalarKind::Integer, NumRows, NumColumns); }
 
 	// Creates a single precision float primitive type with given dimensions.
 	static FType MakeFloat(int NumRows, int NumColumns) { return MakePrimitive(EScalarKind::Float, NumRows, NumColumns); }

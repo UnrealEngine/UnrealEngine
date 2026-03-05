@@ -27,7 +27,7 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 
 bool ScalarKindIsArithmetic(EScalarKind Kind)
 {
-	return Kind != EScalarKind::Bool;
+	return Kind != EScalarKind::Boolean;
 }
 
 bool ScalarKindIsAnyFloat(EScalarKind Kind)
@@ -39,8 +39,8 @@ const TCHAR* ScalarKindToString(EScalarKind Kind)
 {
 	switch (Kind)
 	{
-		case EScalarKind::Bool: return TEXT("bool");
-		case EScalarKind::Int: return TEXT("int");
+		case EScalarKind::Boolean: return TEXT("bool");
+		case EScalarKind::Integer: return TEXT("int");
 		case EScalarKind::Float: return TEXT("MaterialFloat");
 		case EScalarKind::Double: return TEXT("FLWCScalar");
 		default: UE_MIR_UNREACHABLE();
@@ -217,8 +217,8 @@ FString FType::GetSpelling() const
 		FString Spelling;
 		switch (Primitive.ScalarKind)
 		{
-			case EScalarKind::Bool:Spelling.Append(TEXT("bool")); break;
-			case EScalarKind::Int: Spelling.Append(TEXT("int")); break;
+			case EScalarKind::Boolean:Spelling.Append(TEXT("bool")); break;
+			case EScalarKind::Integer: Spelling.Append(TEXT("int")); break;
 			case EScalarKind::Float: Spelling.Append(TEXT("float")); break;
 			case EScalarKind::Double:
 				if (Primitive.IsScalar())
@@ -309,8 +309,8 @@ UE::Shader::EValueType FType::ToValueType() const
 
 			switch (Primitive.ScalarKind)
 			{
-				case EScalarKind::Bool: return (EValueType)((int)EValueType::Bool1 + Primitive.NumColumns - 1);
-				case EScalarKind::Int: 	return (EValueType)((int)EValueType::Int1 + Primitive.NumColumns - 1);
+				case EScalarKind::Boolean: return (EValueType)((int)EValueType::Bool1 + Primitive.NumColumns - 1);
+				case EScalarKind::Integer: 	return (EValueType)((int)EValueType::Int1 + Primitive.NumColumns - 1);
 				case EScalarKind::Float: return (EValueType)((int)EValueType::Float1 + Primitive.NumColumns - 1);
 				case EScalarKind::Double:	return (EValueType)((int)EValueType::Double1 + Primitive.NumColumns - 1);
 				default: UE_MIR_UNREACHABLE();

@@ -6,7 +6,7 @@
 #include "Engine/Texture2D.h"
 #include "HeightfieldMinMaxTexture.h"
 #include "MaterialCompiler.h"
-#include "Materials/MaterialExpressionTextureBase.h"
+#include "Materials/MaterialExpressionUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HeightfieldMinMaxTextureMaterialExpression)
 
@@ -39,7 +39,7 @@ void UMaterialExpressionHeightfieldMinMaxTexture::PostEditChangeProperty(FProper
 	{
 		if (MinMaxTexture != nullptr && MinMaxTexture->Texture != nullptr)
 		{
-			SamplerType = UMaterialExpressionTextureBase::GetSamplerTypeForTexture(MinMaxTexture->Texture);
+			SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(MinMaxTexture->Texture);
 
 			FEditorSupportDelegates::ForcePropertyWindowRebuild.Broadcast(this);
 		}

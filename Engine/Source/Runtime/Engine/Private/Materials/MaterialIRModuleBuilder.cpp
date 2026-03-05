@@ -792,14 +792,13 @@ struct FMaterialIRModuleBuilderImpl
 
 			// The value being set to this material output is now valid.
 			check(PropertyValue);
-
+			 
 			// Add support for lerp to selection color for PC development builds.
 			if (Property == MP_EmissiveColor &&
 				Builder->MaterialInterface->GetMaterial()->MaterialDomain != MD_Volume &&
 				UE::MaterialTranslatorUtils::IsDevelopmentFeatureEnabled(NAME_SelectionColor, Module->GetShaderPlatform(), Builder->MaterialInterface->GetMaterial()))
 			{
-				FMaterialParameterMetadata ParameterMetadata{ FMaterialParameterValue(FLinearColor::Transparent) };
-				MIR::FValue* SelectionColor = Emitter.Parameter(NAME_SelectionColor, ParameterMetadata);
+				MIR::FValue* SelectionColor = Emitter.NamedPrimitiveUniform(NAME_SelectionColor, Emitter.ConstantFloat4(UE::Math::TVector4<float>{ 0.f, 0.f, 0.f, 0.f }));
 				PropertyValue = Emitter.Lerp(PropertyValue, Emitter.Swizzle(SelectionColor, MIR::FSwizzleMask::XYZ()), Emitter.Subscript(SelectionColor, 3));
 			}
 

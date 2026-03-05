@@ -67,7 +67,7 @@ struct FMaterialIRValueAnalyzer
 	FMaterialCompilationOutput* CompilationOutput{};
 		
 	// Maps default values to their default-value offset, as used in UniformExpressionSet (e.g. UniformExpressionSet.AddDefaultParameterValue() and UniformExpressionSet.FindOrAddNumericParameter()).
-	TMap<UE::Shader::FValue, uint32> UniformDefaultValueOffsets{};
+	TMap<UE::Shader::FValue, uint32> UniformPrimitiveDefaultValueOffsets{};
 		
 	// Stores free uniform buffer offsets for 1, 2, and 3 leftover components to optimize float4 packing
 	TArray<uint32, TInlineAllocator<8>> FreeOffsetsPerNumComponents[3];

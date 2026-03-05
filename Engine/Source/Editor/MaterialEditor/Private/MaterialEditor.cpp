@@ -164,6 +164,7 @@
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionSubstrate.h"
+#include "Materials/MaterialExpressionUtils.h"
 
 #include "MaterialStats.h"
 #include "MaterialEditorTabs.h"
@@ -8034,7 +8035,7 @@ void FMaterialEditor::FixupMismatchedSamplerExpressions()
 		if (UMaterialExpressionTextureBase* TextureBase = Cast<UMaterialExpressionTextureBase>(MaterialExpression))
 		{
 			FString SamplerTypeError;
-			if (!UMaterialExpressionTextureBase::VerifySamplerType(GEditor->PreviewPlatform.GetShaderPlatform(), nullptr, TextureBase->Texture, TextureBase->SamplerType, SamplerTypeError))
+			if (!MaterialExpressionUtils::VerifySamplerType(GEditor->PreviewPlatform.GetShaderPlatform(), nullptr, TextureBase->Texture, TextureBase->SamplerType, SamplerTypeError))
 			{
 				ExpressionsToFix.Add(TextureBase);
 			}

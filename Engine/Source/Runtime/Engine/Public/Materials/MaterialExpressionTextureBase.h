@@ -62,32 +62,13 @@ public:
 	 */
 	ENGINE_API void AutoSetSampleType();
 
-	/**
-	 * Returns the default sampler type for the specified texture.
-	 * @param Texture - The texture for which the default sampler type will be returned.
-	 * @returns the default sampler type for the specified texture.
-	 */
-	static ENGINE_API EMaterialSamplerType GetSamplerTypeForTexture( const UTexture* Texture, bool ForceNoVT = false );
+	UE_DEPRECATED(5.8, "Use MaterialExpressionUtils::GetSamplerTypeForTexture instead.")
+	static ENGINE_API EMaterialSamplerType GetSamplerTypeForTexture(const UTexture* Texture, bool ForceNoVT = false);
 
-	static ENGINE_API bool VerifySamplerType(
-		const FString& TexturePathName,
-		EMaterialSamplerType CorrectSamplerType,
-		bool bSRGB,
-		EMaterialSamplerType SamplerType,
-		FString& OutErrorMessage);
+	UE_DEPRECATED(5.8, "Use MaterialExpressionUtils::VerifySamplerType instead.")
+	static ENGINE_API bool VerifySamplerType(const FString& TexturePathName, EMaterialSamplerType CorrectSamplerType, bool bSRGB, EMaterialSamplerType SamplerType, FString& OutErrorMessage);
 
-	/**
-	 * Verify that the texture and sampler type. Generates a compiler waring if
-	 * they do not.
-	 * @param Texture - The texture to verify. A nullptr texture is considered valid!
-	 * @param SamplerType - The sampler type to verify.
-	 * @param OutErrorMessage - If 'false' is returned, will contain a message describing the error
-	 */
-	static ENGINE_API bool VerifySamplerType(
-		EShaderPlatform ShaderPlatform,
-		const ITargetPlatform* TargetPlatform,
-		const UTexture* Texture,
-		EMaterialSamplerType SamplerType,
-		FString& OutErrorMessage);
+	UE_DEPRECATED(5.8, "Use MaterialExpressionUtils::VerifySamplerType instead.")
+	static ENGINE_API bool VerifySamplerType(EShaderPlatform ShaderPlatform,const ITargetPlatform* TargetPlatform,const UTexture* Texture,EMaterialSamplerType SamplerType,FString& OutErrorMessage);
 #endif // WITH_EDITOR
 };

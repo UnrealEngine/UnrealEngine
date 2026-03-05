@@ -71,6 +71,7 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
+#include "Materials/MaterialExpressionUtils.h"
 #include "generator/MaterialExpressionConnection.h"
 
 namespace Generator
@@ -1627,7 +1628,7 @@ namespace Generator
 		if (Texture)
 		{
 			Expression->Texture = Texture;
-			Expression->SamplerType = UMaterialExpressionTextureBase::GetSamplerTypeForTexture(Texture);
+			Expression->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Texture);
 		}
 
 		return Expression;

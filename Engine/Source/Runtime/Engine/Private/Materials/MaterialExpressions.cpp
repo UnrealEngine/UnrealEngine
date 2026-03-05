@@ -36,6 +36,7 @@
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialInstanceSupport.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialExpressionUtils.h"
 #include "Engine/TextureCube.h"
 #include "Engine/Texture2DArray.h"
 #include "Engine/TextureCubeArray.h"
@@ -2539,45 +2540,15 @@ void UMaterialExpressionTextureBase::AutoSetSampleType()
 {
 	if (Texture)
 	{
-		SamplerType = GetSamplerTypeForTexture(Texture);
+		SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Texture);
 	}
 }
 
 EMaterialSamplerType UMaterialExpressionTextureBase::GetSamplerTypeForTexture(const UTexture* Texture, bool ForceNoVT)
 {
-	if (Texture)
-	{
-		if (Texture->GetMaterialType() == MCT_TextureExternal)
-		{
-			return SAMPLERTYPE_External;
-		}
-		else if (Texture->LODGroup == TEXTUREGROUP_8BitData || Texture->LODGroup == TEXTUREGROUP_16BitData)
-		{
-			return SAMPLERTYPE_Data;
-		}
-			
-		const bool bVirtual = ForceNoVT ? false : Texture->GetMaterialType() == MCT_TextureVirtual;
-
-		switch (Texture->CompressionSettings)
-		{
-			case TC_Normalmap:
-				return bVirtual ? SAMPLERTYPE_VirtualNormal : SAMPLERTYPE_Normal;
-			case TC_Grayscale:
-				return Texture->SRGB	? (bVirtual ?  SAMPLERTYPE_VirtualGrayscale : SAMPLERTYPE_Grayscale)
-										: (bVirtual ? SAMPLERTYPE_VirtualLinearGrayscale : SAMPLERTYPE_LinearGrayscale);
-			case TC_Alpha:
-				return bVirtual ?  SAMPLERTYPE_VirtualAlpha : SAMPLERTYPE_Alpha;
-			case TC_Masks:
-				return bVirtual ?  SAMPLERTYPE_VirtualMasks : SAMPLERTYPE_Masks;
-			case TC_DistanceFieldFont:
-				return SAMPLERTYPE_DistanceFieldFont;
-			default:
-				return Texture->SRGB	? (bVirtual ? SAMPLERTYPE_VirtualColor : SAMPLERTYPE_Color) 
-										: (bVirtual ? SAMPLERTYPE_VirtualLinearColor : SAMPLERTYPE_LinearColor);
-		}
-	}
-	return SAMPLERTYPE_Color;
+	return MaterialExpressionUtils::GetSamplerTypeForTexture(Texture, ForceNoVT);
 }
+
 #endif // WITH_EDITOR
 
 UObject* UMaterialExpressionTextureBase::GetReferencedTexture() const
@@ -2775,65 +2746,14 @@ FName UMaterialExpressionTextureSample::GetInputName(int32 InputIndex) const
 }
 #undef IF_INPUT_RETURN
 
-bool UMaterialExpressionTextureBase::VerifySamplerType(
-	const FString& TexturePathName,
-	EMaterialSamplerType CorrectSamplerType,
-	bool bSRGB,
-	EMaterialSamplerType SamplerType,
-	FString& OutErrorMessage)
+bool UMaterialExpressionTextureBase::VerifySamplerType(const FString& TexturePathName, EMaterialSamplerType CorrectSamplerType, bool bSRGB, EMaterialSamplerType SamplerType, FString& OutErrorMessage)
 {
-	if (SamplerType != CorrectSamplerType)
-	{
-		UEnum* SamplerTypeEnum = UMaterialInterface::GetSamplerTypeEnum();
-		check(SamplerTypeEnum);
-
-		const FString SamplerTypeDisplayName = SamplerTypeEnum->GetDisplayNameTextByValue(SamplerType).ToString();
-		const FString TextureTypeDisplayName = SamplerTypeEnum->GetDisplayNameTextByValue(CorrectSamplerType).ToString();
-
-		OutErrorMessage = FString::Printf(TEXT("Sampler type is %s, should be %s for %s"),
-			*SamplerTypeDisplayName,
-			*TextureTypeDisplayName,
-			*TexturePathName);
-
-		return false;
-	}
-
-	if ((SamplerType == SAMPLERTYPE_Normal || SamplerType == SAMPLERTYPE_Masks) && bSRGB)
-	{
-		UEnum* SamplerTypeEnum = UMaterialInterface::GetSamplerTypeEnum();
-		check(SamplerTypeEnum);
-
-		const FString SamplerTypeDisplayName = SamplerTypeEnum->GetDisplayNameTextByValue(SamplerType).ToString();
-
-		OutErrorMessage = FString::Printf(TEXT("To use '%s' as sampler type, SRGB must be disabled for %s"),
-			*SamplerTypeDisplayName,
-			*TexturePathName);
-
-		return false;
-	}
-
-	return true;
+	return MaterialExpressionUtils::VerifySamplerType(TexturePathName, CorrectSamplerType, bSRGB, SamplerType, OutErrorMessage);
 }
 
-bool UMaterialExpressionTextureBase::VerifySamplerType(
-	EShaderPlatform ShaderPlatform,
-	const ITargetPlatform* TargetPlatform,
-	const UTexture* Texture,
-	EMaterialSamplerType SamplerType,
-	FString& OutErrorMessage)
+bool UMaterialExpressionTextureBase::VerifySamplerType(EShaderPlatform ShaderPlatform, const ITargetPlatform* TargetPlatform, const UTexture* Texture, EMaterialSamplerType SamplerType, FString& OutErrorMessage)
 {
-	if ( Texture )
-	{
-		EMaterialSamplerType CorrectSamplerType = UMaterialExpressionTextureBase::GetSamplerTypeForTexture( Texture );
-		bool bIsVirtualTextured = IsVirtualSamplerType(SamplerType);
-		if (bIsVirtualTextured && !UseVirtualTexturing(ShaderPlatform))
-		{
-			SamplerType = UMaterialExpressionTextureBase::GetSamplerTypeForTexture(Texture, !bIsVirtualTextured);
-		}
-		
-		return VerifySamplerType(Texture->GetPathName(), CorrectSamplerType, Texture->SRGB, SamplerType, OutErrorMessage);
-	}
-	return true;
+	return MaterialExpressionUtils::VerifySamplerType(ShaderPlatform, TargetPlatform, Texture, SamplerType, OutErrorMessage);
 }
 
 int32 UMaterialExpressionTextureSample::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
@@ -2963,7 +2883,7 @@ int32 UMaterialExpressionTextureSample::Compile(class FMaterialCompiler* Compile
 		}
 
 		FString SamplerTypeError;
-		if (EffectiveTexture && VerifySamplerType(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform(), EffectiveTexture, EffectiveSamplerType, SamplerTypeError))
+		if (EffectiveTexture && MaterialExpressionUtils::VerifySamplerType(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform(), EffectiveTexture, EffectiveSamplerType, SamplerTypeError))
 		{
 			if (TOptional<int32> MissingError = CheckForMissingUVWInput(TextureCodeIndex))
 			{
@@ -4083,7 +4003,7 @@ int32 UMaterialExpressionTextureSampleParameter::Compile(class FMaterialCompiler
 	}
 
 	FString SamplerTypeError;
-	if (!VerifySamplerType(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
+	if (!MaterialExpressionUtils::VerifySamplerType(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
 	{
 		return Compiler->Errorf(TEXT("%s"), *SamplerTypeError);
 	}
@@ -4300,7 +4220,7 @@ int32 UMaterialExpressionTextureObject::CompilePreview(class FMaterialCompiler* 
 		return CompilerError(Compiler, TEXT("Requires valid texture"));
 	}
 
-	return CompileTextureSample(Compiler, Texture, Compiler->TextureCoordinate(0, false, false), UMaterialExpressionTextureBase::GetSamplerTypeForTexture( Texture ));
+	return CompileTextureSample(Compiler, Texture, Compiler->TextureCoordinate(0, false, false), MaterialExpressionUtils::GetSamplerTypeForTexture( Texture ));
 }
 
 EMaterialValueType UMaterialExpressionTextureObject::GetOutputValueType(int32 OutputIndex)
@@ -4749,7 +4669,7 @@ int32 UMaterialExpressionTextureSampleParameterSubUV::Compile(class FMaterialCom
 	}
 
 	FString SamplerTypeError;
-	if (!VerifySamplerType(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
+	if (! MaterialExpressionUtils::VerifySamplerType(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
 	{
 		return Compiler->Errorf(TEXT("%s"), *SamplerTypeError);
 	}
@@ -10329,7 +10249,7 @@ int32 UMaterialExpressionParticleSubUV::Compile(class FMaterialCompiler* Compile
 	if (TextureToCompile)
 	{
 		FString SamplerTypeError;
-		if (!VerifySamplerType(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform(), TextureToCompile, SamplerTypeToUse, SamplerTypeError))
+		if (!MaterialExpressionUtils::VerifySamplerType(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform(), TextureToCompile, SamplerTypeToUse, SamplerTypeError))
 		{
 			return Compiler->Errorf(TEXT("%s"), *SamplerTypeError);
 		}
@@ -12089,7 +12009,7 @@ TTuple<bool, UTexture*, EMaterialSamplerType, FString> UMaterialExpressionFontSa
 	}
 
 	FString SamplerTypeError;
-	if (!UMaterialExpressionTextureBase::VerifySamplerType(ShaderPlatform, TargetPlatform, Texture, ExpectedSamplerType, SamplerTypeError))
+	if (!MaterialExpressionUtils::VerifySamplerType(ShaderPlatform, TargetPlatform, Texture, ExpectedSamplerType, SamplerTypeError))
 	{
 		return { false, nullptr, SAMPLERTYPE_MAX, SamplerTypeError };
 	}
@@ -19620,7 +19540,7 @@ int32 UMaterialExpressionAntialiasedTextureMask::Compile(class FMaterialCompiler
 	}
 
 	FString SamplerTypeError;
-	if (!VerifySamplerType(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
+	if (! MaterialExpressionUtils::VerifySamplerType(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
 	{
 		return Compiler->Errorf(TEXT("%s"), *SamplerTypeError);
 	}

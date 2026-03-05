@@ -217,8 +217,8 @@ static FPrinter& operator<<(FPrinter& Printer, const MIR::FType& Type)
 		{
 			switch (PrimitiveType->ScalarKind)
 			{
-				case MIR::EScalarKind::Bool:  Printer << TEXTVIEW("bool"); break;
-				case MIR::EScalarKind::Int:   Printer << TEXTVIEW("int"); break;
+				case MIR::EScalarKind::Boolean:  Printer << TEXTVIEW("bool"); break;
+				case MIR::EScalarKind::Integer:   Printer << TEXTVIEW("int"); break;
 				case MIR::EScalarKind::Float: Printer << TEXTVIEW("MaterialFloat"); break;
 			}
 
@@ -402,9 +402,9 @@ struct FEntryPointCodeGen
 			case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(Value)); break;
 			case MIR::VK_Builtin: LowerBuiltin(static_cast<const MIR::FBuiltin*>(Value)); break;
 			case MIR::VK_MaterialParameterCollection: LowerMaterialParameterCollection(static_cast<const MIR::FMaterialParameterCollection*>(Value)); break;
-			case MIR::VK_TextureObject: LowerTextureObject(static_cast<const MIR::FTextureObject*>(Value)); break;
-			case MIR::VK_RuntimeVirtualTextureObject: LowerRuntimeVirtualTextureObject(static_cast<const MIR::FRuntimeVirtualTextureObject*>(Value)); break;
-			case MIR::VK_UniformParameter: LowerUniformParameter(static_cast<const MIR::FUniformParameter*>(Value)); break;
+			case MIR::VK_PrimitiveUniform: LowerPrimitiveUniform(static_cast<const MIR::FPrimitiveUniform*>(Value)); break;
+			case MIR::VK_TextureUniform: LowerTextureUniform(static_cast<const MIR::FTextureUniform*>(Value)); break;
+			case MIR::VK_VirtualTextureUniform: LowerVirtualTextureUniform(static_cast<const MIR::FVirtualTextureUniform*>(Value)); break;
 			case MIR::VK_GetVertexInterpolator: LowerGetVertexInterpolator(static_cast<const MIR::FGetVertexInterpolator*>(Value)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
@@ -455,11 +455,11 @@ struct FEntryPointCodeGen
 
 		switch (Primitive->ScalarKind)
 		{
-			case MIR::EScalarKind::Bool:
+			case MIR::EScalarKind::Boolean:
 				Printer << (Constant->Boolean ? TEXTVIEW("true") : TEXTVIEW("false"));
 				break;
 				
-			case MIR::EScalarKind::Int:
+			case MIR::EScalarKind::Integer:
 				Printer.Buffer.Appendf(TEXT("%lld"), Constant->Integer);
 				break;
 			
@@ -556,28 +556,21 @@ struct FEntryPointCodeGen
 		ExternArg->ToHLSL(ExternPrinter);
 	}
 
-	void LowerTextureObject(const MIR::FTextureObject* TextureObject)
+	void LowerPrimitiveUniform(const MIR::FPrimitiveUniform* PrimitiveUniform)
 	{
-		LowerTextureReference(TextureObject->Texture->GetMaterialType(), TextureObject->Analysis_UniformParameterIndex);
+		// Get the global float4 component index (e.g. if this is 13, it refer to PreshaderBuffer[3].y)
+		const uint32 GlobalComponentOffset = Module->GetCompilationOutput().UniformExpressionSet.GetNumericParameterEvaluationOffset(PrimitiveUniform->Analysis_UniformIndex);
+		EmitPreshaderBufferRead(PrimitiveUniform->Type.GetPrimitive(), GlobalComponentOffset);
+	}
+	
+	void LowerTextureUniform(const MIR::FTextureUniform* TextureUniform)
+	{
+		Printer << TEXTVIEW("Material.") << LowerTextureMaterialType(TextureUniform->Texture->GetMaterialType(), true) << TEXTVIEW("_") << TextureUniform->Analysis_UniformIndex;
 	}
 
-	void LowerRuntimeVirtualTextureObject(const MIR::FRuntimeVirtualTextureObject* RVTextureObject)
+	void LowerVirtualTextureUniform(const MIR::FVirtualTextureUniform* VirtualTextureUniform)
 	{
-		LowerTextureReference(MCT_TextureVirtual, RVTextureObject->Analysis_UniformParameterIndex);
-	}
-
-	void LowerUniformParameter(const MIR::FUniformParameter* UniformParameter)
-	{
-		if (UniformParameter->Type.IsTexture() || UniformParameter->Type.IsRuntimeVirtualTexture())
-		{
-			UObject* TextureObject = GetTextureFromUniformParameter(UniformParameter);
-			check(TextureObject);
-			LowerTextureReference(MIR::Internal::GetTextureMaterialValueType(TextureObject), UniformParameter->Analysis_UniformParameterIndex);
-		}
-		else
-		{
-			LowerPrimitiveUniformParameter(UniformParameter);
-		}
+		Printer << TEXTVIEW("Material.") << LowerTextureMaterialType(MCT_TextureVirtual, true) << TEXTVIEW("_") << VirtualTextureUniform->Analysis_UniformIndex;
 	}
 
 	void EmitPreshaderBufferReadDoubleVector(const MIR::FPrimitive& PrimitiveType, uint32 GlobalComponentOffset)
@@ -642,17 +635,6 @@ struct FEntryPointCodeGen
 		}
 	}
 
-	ENoOp LowerPrimitiveUniformParameter(const MIR::FUniformParameter* UniformParameter)
-	{
-		// Get the global float4 component index (e.g. if this is 13, it refer to PreshaderBuffer[3].y)
-		const FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
-		const uint32 GlobalComponentOffset = UniformExpressionSet.GetNumericParameterEvaluationOffset(UniformParameter->Analysis_UniformParameterIndex);
-
-		EmitPreshaderBufferRead(UniformParameter->Type.GetPrimitive(), GlobalComponentOffset);
-
-		return NoOp;
-	}
-
 	ENoOp LowerPreshaderParameter(const MIR::FPreshaderParameter* PreshaderParameter)
 	{
 		// Get the global float4 component index (e.g. if this is 13, it refer to PreshaderBuffer[3].y)
@@ -660,22 +642,6 @@ struct FEntryPointCodeGen
 
 		EmitPreshaderBufferRead(PreshaderParameter->Type.GetPrimitive(), GlobalComponentOffset);
 
-		return NoOp;
-	}
-
-	// Variation of LowerPrimitiveUniformParameter specific to LWC, to support fetching a subset of an LWC vector.
-	ENoOp LowerPrimitiveUniformParameterLWC(const MIR::FUniformParameter* UniformParameter, int32 NumComponents)
-	{
-		check(NumComponents >= 2 && NumComponents <= 4);
-		check(UniformParameter->Type.IsDouble());
-
-		const FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
-
-		// Get the global float4 component index (e.g. if this is 13, it refer to PreshaderBuffer[3].y)
-		const uint32 GlobalComponentOffset = UniformExpressionSet.GetNumericParameterEvaluationOffset(UniformParameter->Analysis_UniformParameterIndex);
-
-		EmitPreshaderBufferReadDoubleVector(UniformParameter->Type.GetPrimitive(), GlobalComponentOffset);
-	
 		return NoOp;
 	}
 
@@ -701,7 +667,7 @@ struct FEntryPointCodeGen
 				if (ArgPrimitiveType.NumColumns >= NumComponents)
 				{
 					// Allow swizzle for non-LWC values or uniform parameters (the latter having a special case for LWC)
-					return !ArgPrimitiveType.IsDouble() || FirstComponentAsSubscript->Arg->As<MIR::FUniformParameter>();
+					return !ArgPrimitiveType.IsDouble() || FirstComponentAsSubscript->Arg->As<MIR::FPrimitiveUniform>();
 				}
 			}
 		}
@@ -776,7 +742,7 @@ struct FEntryPointCodeGen
 				{
 					// Cast from bool requires a select between 1 and 0
 					MIR::FType VectorType = MIR::FType::MakeVector(PrimitiveType.ScalarKind, NumComponents);
-					Printer << TEXTVIEW("select()") << LowerVectorCastChain(Arg, NumComponents) << TEXTVIEW(", (") << VectorType << TEXTVIEW(")1, (") << VectorType << TEXTVIEW(")0)");
+					Printer << TEXTVIEW("select(") << LowerVectorCastChain(Arg, NumComponents) << TEXTVIEW(", (") << VectorType << TEXTVIEW(")1, (") << VectorType << TEXTVIEW(")0)");
 				}
 				else
 				{
@@ -790,10 +756,19 @@ struct FEntryPointCodeGen
 		{
 			// Finally reached the inner subscript, print its vector argument
 			const MIR::FValue* Arg = FirstComponentAsSubscript->Arg;
-			if (Arg->Type.IsVector() && Arg->Type.IsDouble() && Arg->As<MIR::FUniformParameter>())
+			const MIR::FPrimitiveUniform* ArgAsPrimitiveUniform = Arg->As<MIR::FPrimitiveUniform>();
+			if (Arg->Type.IsVector() && Arg->Type.IsDouble() && ArgAsPrimitiveUniform)
 			{
 				// LWC types support special case swizzling logic for uniform parameters on initial fetch. See HasMatchingScalarComponentCastChain above.
-				LowerPrimitiveUniformParameterLWC(static_cast<const MIR::FUniformParameter*>(Arg), NumComponents);
+				check(NumComponents >= 2 && NumComponents <= 4);
+				check(ArgAsPrimitiveUniform->Type.IsDouble());
+
+				const FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
+
+				// Get the global float4 component index (e.g. if this is 13, it refers to PreshaderBuffer[3].y)
+				const uint32 GlobalComponentOffset = UniformExpressionSet.GetNumericParameterEvaluationOffset(ArgAsPrimitiveUniform->Analysis_UniformIndex);
+
+				EmitPreshaderBufferReadDoubleVector(ArgAsPrimitiveUniform->Type.GetPrimitive(), GlobalComponentOffset);
 			}
 			else
 			{
@@ -1259,7 +1234,7 @@ struct FEntryPointCodeGen
 			if (ArgVectorType->IsDouble())
 			{
 				FStringView LwcComponentsStr[] = { TEXTVIEW("WSGetX("), TEXTVIEW("WSGetY("), TEXTVIEW("WSGetZ("), TEXTVIEW("WSGetW(") };
-				check(Subscript->Index <= ArgVectorType->NumComponents());
+				check(Subscript->Index < ArgVectorType->NumComponents() && Subscript->Index < 4);
 
 				Printer << LwcComponentsStr[Subscript->Index] << LowerValue(Subscript->Arg) << TEXTVIEW(")");
 			}
@@ -1268,7 +1243,7 @@ struct FEntryPointCodeGen
 				LowerValue(Subscript->Arg);
 				
 				FStringView ComponentsStr[] = { TEXTVIEW(".x"), TEXTVIEW(".y"), TEXTVIEW(".z"), TEXTVIEW(".w") };
-				check(Subscript->Index <= ArgVectorType->NumComponents());
+				check(Subscript->Index < ArgVectorType->NumComponents() && Subscript->Index < 4);
 
 				Printer << ComponentsStr[Subscript->Index];
 			}
@@ -1360,7 +1335,7 @@ struct FEntryPointCodeGen
 		}
 	}
 
-	ENoOp LowerTextureMaterialType(EMaterialValueType TextureType, bool bForResourceDeclarations = false)
+	ENoOp LowerTextureMaterialType(EMaterialValueType TextureType, bool bForResourceDeclarations)
 	{
 		switch (TextureType)
 		{
@@ -1376,32 +1351,12 @@ struct FEntryPointCodeGen
 		return NoOp;
 	}
 
-	void LowerTextureType(const MIR::FTextureObject* TextureObject)
-	{
-		check(TextureObject->Texture);
-		LowerTextureMaterialType(TextureObject->Texture->GetMaterialType());
-	}
-
-	UObject* GetTextureFromUniformParameter(const MIR::FUniformParameter* UniformParameter) const
-	{
-		const FMaterialParameterValue& TextureParameter = Module->GetParameterMetadata(UniformParameter->ParameterIdInModule).Value;
-		return TextureParameter.AsTextureObject();
-	}
-
-	void LowerTextureParameterType(const MIR::FUniformParameter* UniformParameter)
-	{
-		UObject* Texture = GetTextureFromUniformParameter(UniformParameter);
-		check(Texture);
-		LowerTextureMaterialType(MIR::Internal::GetTextureMaterialValueType(Texture));
-	}
-
 	void LowerStandardTextureRead(const MIR::FTextureRead* TextureRead)
 	{
-		switch (TextureRead->TextureObject->Kind)
+		switch (TextureRead->TextureUniform->Kind)
 		{
-			case MIR::EValueKind::VK_TextureObject: LowerTextureType(TextureRead->TextureObject->As<MIR::FTextureObject>()); break;
-			case MIR::EValueKind::VK_RuntimeVirtualTextureObject: LowerTextureMaterialType(MCT_TextureVirtual); break;
-			case MIR::EValueKind::VK_UniformParameter: LowerTextureParameterType(TextureRead->TextureObject->As<MIR::FUniformParameter>()); break;
+			case MIR::EValueKind::VK_TextureUniform: 		LowerTextureMaterialType(TextureRead->TextureUniform->As<MIR::FTextureUniform>()->Texture->GetMaterialType(), false); break;
+			case MIR::EValueKind::VK_VirtualTextureUniform: LowerTextureMaterialType(MCT_TextureVirtual, false); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 
@@ -1419,8 +1374,8 @@ struct FEntryPointCodeGen
 		}
 
 		Printer << BeginArgs
-				<< ListSeparator << LowerValue(TextureRead->TextureObject)
-				<< ListSeparator << LowerTextureSamplerReference(TextureRead->TextureObject, TextureRead->SamplerSourceMode)
+				<< ListSeparator << LowerValue(TextureRead->TextureUniform)
+				<< ListSeparator << LowerTextureSamplerReference(TextureRead->TextureUniform, TextureRead->SamplerSourceMode)
 				<< ListSeparator << LowerValue(TextureRead->TexCoord);
 
 		switch (TextureRead->Mode)
@@ -1439,7 +1394,7 @@ struct FEntryPointCodeGen
 		checkf(TextureRead->VTPageTable, TEXT("Missing page table for virtual texture read instruction"));
 		const MIR::FVTPageTableRead* VTPageTableResult = TextureRead->VTPageTable->As<MIR::FVTPageTableRead>();
 
-		const int32 VirtualTextureIndex = TextureRead->TextureObject->GetUniformParameterIndex();
+		const int32 VirtualTextureIndex = TextureRead->TextureUniform->GetUniformIndex();
 		check(VirtualTextureIndex >= 0);
 
 		// Sampling function
@@ -1448,7 +1403,7 @@ struct FEntryPointCodeGen
 		// 'Texture name/sampler', 'PageTableResult', 'LayerIndex', 'PackedUniform'
 		Printer
 			<< BeginArgs
-			<< ListSeparator << LowerValue(TextureRead->TextureObject)
+			<< ListSeparator << LowerValue(TextureRead->TextureUniform)
 			<< ListSeparator;
 		
 		// Sampling function argument list
@@ -1481,8 +1436,8 @@ struct FEntryPointCodeGen
 		}
 
 		checkf(
-			TextureRead->TextureObject->Type.IsTexture() ||
-			TextureRead->TextureObject->Type.IsRuntimeVirtualTexture(),
+			TextureRead->TextureUniform->Type.IsTexture() ||
+			TextureRead->TextureUniform->Type.IsRuntimeVirtualTexture(),
 			TEXT("Invalid texture object type")
 		);
 
@@ -1672,13 +1627,6 @@ struct FEntryPointCodeGen
 		return NoOp;
 	}
 
-	ENoOp LowerTextureReference(EMaterialValueType TextureType, int32 TextureParameterIndex)
-	{
-		checkf(TextureParameterIndex != INDEX_NONE, TEXT("Texture uniform parameter not assigned! A texture is used for sampling but hasn't been properly registered during IR analysis."));
-		Printer << TEXTVIEW("Material.") << LowerTextureMaterialType(TextureType, true) << TEXTVIEW("_") << TextureParameterIndex;
-		return NoOp;
-	}
-	
 	void LowerStageSwitch(const MIR::FStageSwitch* StageSwitch)
 	{
 		LowerValue(StageSwitch->Args[CurrentStage]);

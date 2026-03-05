@@ -11,9 +11,6 @@ namespace MIR::Internal {
 // Returns the material value tpye of the specified UTexture or URuntimeVirtualTexture.
 EMaterialValueType GetTextureMaterialValueType(const UObject* TextureObject);
 
-// Maps texture EMaterialValueType values to EMaterialTextureParameterType.
-EMaterialTextureParameterType TextureMaterialValueTypeToParameterType(EMaterialValueType Type);
-
 // @massimo.tristano expose an internal "Context" struct between the builder and the emitter, and move these methods
 // to the context itself
 // Returns the value flowing into given expression input (previously set through `BindValueToExpressionInput`).

@@ -58,7 +58,6 @@ class UMaterialExpressionParameter : public UMaterialExpression
 		return true;
 	}
 
-	virtual void Build(MIR::FEmitter& Emitter) override;
 #endif
 	virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const
 	{

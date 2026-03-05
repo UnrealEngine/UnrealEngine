@@ -10,7 +10,7 @@
 #include "Async/Async.h"
 #include "UVEditorUXSettings.h"
 #include "UDIMUtilities.h"
-#include "Materials/MaterialExpressionTextureBase.h"
+#include "Materials/MaterialExpressionUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UVEditorBackgroundPreview)
 
@@ -101,7 +101,7 @@ void UUVEditorBackgroundPreview::UpdateBackground()
 					BackgroundMaterial = UMaterialInstanceDynamic::Create(VirtualTextureMaterial, this);
 				}
 
-				EMaterialSamplerType SamplerRequiredForTexture = UMaterialExpressionTextureBase::GetSamplerTypeForTexture(Settings->SourceTexture.Get());
+				EMaterialSamplerType SamplerRequiredForTexture = MaterialExpressionUtils::GetSamplerTypeForTexture(Settings->SourceTexture.Get());
 
 				switch (SamplerRequiredForTexture)
 				{

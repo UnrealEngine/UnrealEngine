@@ -63,6 +63,7 @@
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialExpressionUtils.h"
 
 #include "Math/UnrealMathUtility.h"
 #include "Misc/FileHelper.h"
@@ -1145,7 +1146,7 @@ UMaterialExpression* FDatasmithMaterialExpressions::AddTextureExpression(UTextur
 
 		ConnectToSlot(ToBeConnected, UnrealMaterial, Slot, UV.OutputChannel);
 
-		TextureExpression->SamplerType = UMaterialExpressionTextureBase::GetSamplerTypeForTexture( Texture );
+		TextureExpression->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture( Texture );
 	}
 
 	return ToBeConnected;
@@ -2801,7 +2802,7 @@ UMaterialExpression* FDatasmithMaterialExpressions::CreateTextureExpression( IDa
 	{
 		TextureExpression->Group = DatasmithTextureExpression.GetGroupName();
 		TextureExpression->Texture = Texture;
-		TextureExpression->SamplerType = UMaterialExpressionTextureBase::GetSamplerTypeForTexture( Texture );
+		TextureExpression->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture( Texture );
 	}
 
 	return TextureExpression;

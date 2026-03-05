@@ -117,8 +117,8 @@ struct FDebugDumpIRUseGraphState
 		{
 			switch (Constant->Type.GetPrimitive().ScalarKind)
 			{
-				case EScalarKind::Bool:  Out.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
-				case EScalarKind::Int:	 Out.Appendf(TEXT("%lld"), Constant->Integer); break;
+				case EScalarKind::Boolean:  Out.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
+				case EScalarKind::Integer:	 Out.Appendf(TEXT("%lld"), Constant->Integer); break;
 				case EScalarKind::Float: Out.Appendf(TEXT("%f"), Constant->Float); break;
 				case EScalarKind::Double:   Out.Appendf(TEXT("%f"), Constant->Double); break;
 				default: UE_MIR_UNREACHABLE();
@@ -225,7 +225,7 @@ struct FDebugDumpIRState
 	uint32 InstrIdCounter{};
 
 	// Array of encountered parameters. Used later on to generate the a recap of all referenced parameters.
-	TArray<TPair<uint32, const FValue*>> ReferencedParameters{};
+	TArray<TPair<uint32, const FValue*>> ReferencedUniforms{};
 	
 	// Array of encountered user HLSL functions.
 	TArray<const MIR::FFunctionHLSL*> ReferencedFunctionHLSLs{};
@@ -410,16 +410,20 @@ struct FDebugDumpIRState
 		{
 			Out.Appendf(TEXT("[ExternalInput \"%s\"]"), LexToString(Value->As<FBuiltin>()->Id));
 		}
-		else if (const FTextureObject* TextureObject = Value->As<FTextureObject>())
+		else if (const FPrimitiveUniform* PrimitiveUniform = Value->As<FPrimitiveUniform>())
 		{
-			Out.Appendf(TEXT("[TextureObject #%d SamplerType=\"%s\"]"), TextureObject->Analysis_UniformParameterIndex, *StaticEnum<EMaterialSamplerType>()->GetDisplayNameTextByValue(TextureObject->SamplerType).ToString());
-			ReferencedParameters.AddUnique({ TextureObject->Analysis_UniformParameterIndex, TextureObject });
+			Out.Appendf(TEXT("[UniformIndex #%d]"), PrimitiveUniform->Analysis_UniformIndex);
+			ReferencedUniforms.AddUnique({ PrimitiveUniform->Analysis_UniformIndex, PrimitiveUniform });
 		}
-		else if (const FUniformParameter* UniformParameter = Value->As<FUniformParameter>())
+		else if (const FTextureUniform* TextureUniform = Value->As<FTextureUniform>())
 		{
-			FName ParameterName = Module->GetParameterInfo(UniformParameter->ParameterIdInModule).Name;
-			Out.Appendf(TEXT("[Parameter #%d \"%s\"]"), UniformParameter->Analysis_UniformParameterIndex, *ParameterName.ToString());
-			ReferencedParameters.AddUnique({ UniformParameter->Analysis_UniformParameterIndex, UniformParameter });
+			Out.Appendf(TEXT("[UniformIndex #%d SamplerType=\"%s\"]"), TextureUniform->Analysis_UniformIndex, *StaticEnum<EMaterialSamplerType>()->GetDisplayNameTextByValue(TextureUniform->SamplerType).ToString());
+			ReferencedUniforms.AddUnique({ TextureUniform->Analysis_UniformIndex, TextureUniform });
+		}
+		else if (const FVirtualTextureUniform* VirtualTextureUniform = Value->As<FVirtualTextureUniform>())
+		{
+			Out.Appendf(TEXT("[UniformIndex #%d]"), VirtualTextureUniform->Analysis_UniformIndex);
+			ReferencedUniforms.AddUnique({ VirtualTextureUniform->Analysis_UniformIndex, VirtualTextureUniform });
 		}
 		else
 		{
@@ -458,36 +462,32 @@ struct FDebugDumpIRState
 	// Prints the parameter recap section.
 	void DumpReferencedParameters()
 	{
-		if (ReferencedParameters.IsEmpty())
+		if (ReferencedUniforms.IsEmpty())
 		{
 			return;
 		}
 
 		// Dump the list of referenced parameters.
-		ReferencedParameters.Sort([](const auto& Param1, const auto& Param2)
+		ReferencedUniforms.Sort([](const auto& Param1, const auto& Param2)
 		{
 			return Param1.Key < Param2.Key;
 		});
 
 		Out.Append(TEXT("\n; Referenced material parameters\n"));
-		for (const auto& ParamPair : ReferencedParameters)
+		for (const auto& ParamPair : ReferencedUniforms)
 		{
 			const FValue* Value = ParamPair.Value;
-			if (const FUniformParameter* Param = Value->As<FUniformParameter>())
+			if (const FPrimitiveUniform* PrimitiveUniform = Value->As<FPrimitiveUniform>())
 			{
-				FName ParameterName = Module->GetParameterInfo(Param->ParameterIdInModule).Name;
-				EMaterialParameterType ParameterType = Module->GetParameterMetadata(Param->ParameterIdInModule).Value.Type;
-				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"),
-					Param->Analysis_UniformParameterIndex,
-					*ParameterName.ToString(),
-					*MaterialParameterTypeToString(ParameterType));
+				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"), PrimitiveUniform->Analysis_UniformIndex, *PrimitiveUniform->Name.ToString(), *PrimitiveUniform->Type.GetSpelling());
 			}
-			else if (const FTextureObject* TextureObject = Value->As<FTextureObject>())
+			else if (const FTextureUniform* TextureUniform = Value->As<FTextureUniform>())
 			{
-				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"),
-					TextureObject->Analysis_UniformParameterIndex,
-					*TextureObject->Texture->GetName(),
-					TEXT("Texture"));
+				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"), TextureUniform->Analysis_UniformIndex, *TextureUniform->Name.ToString(), TEXT("Texture"));
+			}
+			else if (const FVirtualTextureUniform* VirtualTextureUniform = Value->As<FVirtualTextureUniform>())
+			{
+				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"), VirtualTextureUniform->Analysis_UniformIndex, *VirtualTextureUniform->Name.ToString(), TEXT("VirtualTexture"));
 			}
 		}
 	}

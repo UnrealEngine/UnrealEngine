@@ -28,19 +28,6 @@ EMaterialValueType GetTextureMaterialValueType(const UObject* TextureObject)
 	return MCT_Unknown;
 }
 
-EMaterialTextureParameterType TextureMaterialValueTypeToParameterType(EMaterialValueType Type)
-{
-	switch (Type)
-	{
-		case MCT_Texture2D: return EMaterialTextureParameterType::Standard2D;
-		case MCT_Texture2DArray: return EMaterialTextureParameterType::Array2D;
-		case MCT_TextureCube: return EMaterialTextureParameterType::Cube;
-		case MCT_TextureCubeArray: return EMaterialTextureParameterType::ArrayCube;
-		case MCT_VolumeTexture: return EMaterialTextureParameterType::Volume;
-		case MCT_TextureVirtual: return EMaterialTextureParameterType::Virtual;
-		default: UE_MIR_UNREACHABLE();
-	}
-}
 
 } // namespace MIR::Internal
 
