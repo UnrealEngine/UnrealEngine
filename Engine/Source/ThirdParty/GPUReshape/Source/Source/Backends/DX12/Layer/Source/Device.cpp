@@ -25,10 +25,10 @@
 // 
 
 #include <Backends/DX12/Device.h>
+#include <Backends/DX12/DeviceStateVote.h>
+#include <Backends/DX12/DeviceProperties.h>
 #include <Backends/DX12/Resource.h>
-#include <Backends/DX12/Fence.h>
-#include <Backends/DX12/RootSignature.h>
-#include <Backends/DX12/Pipeline.h>
+#include <Backends/DX12/Resource/VirtualAddressMappingTable.h>
 #include <Backends/DX12/CommandList.h>
 #include <Backends/DX12/Detour.Gen.h>
 #include <Backends/DX12/Table.Gen.h>
@@ -73,12 +73,13 @@
 #include <Message/IMessageStorage.h>
 
 // Common
-#ifndef NDEBUG
+#if USE_TRACKED_ALLOCATOR
 #include <Common/Allocator/TrackedAllocator.h>
-#endif // NDEBUG
+#endif // USE_TRACKED_ALLOCATOR
 #include <Common/IComponentTemplate.h>
 #include <Common/GlobalUID.h>
 #include <Common/IntervalActionThread.h>
+#include <Common/CrashHandler.h>
 #include <Common/FileSystem.h>
 
 // Detour
@@ -92,9 +93,9 @@
 #include <fstream>
 
 // Debugging allocator
-#ifndef NDEBUG
+#ifndef USE_TRACKED_ALLOCATOR
 TrackedAllocator trackedAllocator;
-#endif // NDEBUG
+#endif // USE_TRACKED_ALLOCATOR
 
 /// Known GUIDs
 static const GUID D3D12ExperimentalShadingModelGUID = GlobalUID::FromString("{76f5573e-f13a-40f5-b297-81ce9e18933f}").AsPlatformGUID();
@@ -136,11 +137,11 @@ static void CreateEventRemappingTable(DeviceState* state) {
 
     // Pool feature count
     uint32_t dataCount;
-    state->shaderDataHost->Enumerate(&dataCount, nullptr, ShaderDataType::Event);
+    state->shaderDataHost->EnumerateShader(&dataCount, nullptr, ShaderDataType::Event);
 
     // Pool features
     data.resize(dataCount);
-    state->shaderDataHost->Enumerate(&dataCount, data.data(), ShaderDataType::Event);
+    state->shaderDataHost->EnumerateShader(&dataCount, data.data(), ShaderDataType::Event);
 
     // Current offset
     uint32_t offset = 0;
@@ -206,12 +207,17 @@ HRESULT WINAPI D3D12CreateDeviceGPUOpen(
     const D3D12GPUOpenSDKRuntime& sdk,
     const D3D12_DEVICE_GPUOPEN_GPU_RESHAPE_INFO* info
 ) {
+    // Add crash handler for debugging
+#ifndef NDEBUG
+    SetDebugCrashHandler();
+#endif // NDEBUG
+    
     // Set allocators
-#if !defined(NDEBUG)
+#if USE_TRACKED_ALLOCATOR
     Allocators allocators = trackedAllocator.GetAllocators();
-#else // !defined(NDEBUG)
+#else // USE_TRACKED_ALLOCATOR
     Allocators allocators = {};
-#endif // !defined(NDEBUG)
+#endif // USE_TRACKED_ALLOCATOR
 
     // Create state
     auto *state = new (allocators, kAllocStateDevice) DeviceState(allocators.Tag(kAllocStateDevice));
@@ -273,6 +279,12 @@ HRESULT WINAPI D3D12CreateDeviceGPUOpen(
 
         // Try to get the vendor
         state->vendor = GetVendor(dxgiAdapter);
+
+        // Register the state
+        state->registry.AddNew<DeviceProperties>(state);
+
+        // Register the state voter
+        state->registry.AddNew<DeviceStateVote>(state);
         
         // Set stride bounds
         state->cpuHeapTable.SetStrideBound(state->object);
@@ -373,6 +385,9 @@ HRESULT WINAPI D3D12CreateDeviceGPUOpen(
         // Install the streamer
         state->exportStreamer = state->registry.AddNew<ShaderExportStreamer>(state);
         ENSURE(state->exportStreamer->Install(), "Failed to install shader export streamer");
+        
+        // Create vaddr mapping table
+        state->virtualAddressMappingTable = state->registry.AddNew<VirtualAddressMappingTable>(state, state->deviceAllocator);
 
         // Create all internal programs
         state->programs = CreatePrograms(allocators, state->object);
@@ -608,11 +623,11 @@ HRESULT WINAPI D3D12CreateDeviceGPUOpen(
 
 DX12_C_LINKAGE HRESULT WINAPI HookD3D12GetInterface(REFCLSID rclsid, REFIID riid, void** ppvDebug) {
     // Set allocators
-#if !defined(NDEBUG)
+#if USE_TRACKED_ALLOCATOR
     Allocators allocators = trackedAllocator.GetAllocators();
-#else // !defined(NDEBUG)
+#else // USE_TRACKED_ALLOCATOR
     Allocators allocators = {};
-#endif // !defined(NDEBUG)
+#endif // USE_TRACKED_ALLOCATOR
     
     // Pass down callchain
     void* handle{nullptr};
@@ -893,6 +908,11 @@ void BridgeDeviceSyncPoint(DeviceState *device, CommandQueueState* queueState) {
     } else {
         device->exportStreamer->Process();
     }
+    
+    // Invoke feature tables
+    for (const FeatureHookTable& table : device->featureHookTables) {
+        table.syncPoint.TryInvoke();
+    }
 
     // Commit bridge
     device->bridge->Commit();
@@ -906,7 +926,7 @@ void BridgeDeviceSyncPoint(DeviceState *device, CommandQueueState* queueState) {
     }
 
     // Debugging helper
-#ifndef NDEBUG
+#if USE_TRACKED_ALLOCATOR
     if (false) {
         // Format
         std::stringstream stream;
@@ -915,5 +935,5 @@ void BridgeDeviceSyncPoint(DeviceState *device, CommandQueueState* queueState) {
         // Dump to console
         OutputDebugStringA(stream.str().c_str());
     }
-#endif // NDEBUG
+#endif // USE_TRACKED_ALLOCATOR
 }

@@ -42,6 +42,7 @@
 #include <Backend/Environment.h>
 #include <Backend/EventDataStack.h>
 #include <Backend/Device/VendorType.h>
+#include <Backend/Device/DeviceCapabilityTable.h>
 
 // Bridge
 #include <Bridge/Log/LogBuffer.h>
@@ -75,6 +76,7 @@ class ShaderSGUIDHost;
 class QueueSegmentAllocator;
 class DeviceAllocator;
 class ShaderProgramHost;
+class VirtualAddressMappingTable;
 class Scheduler;
 
 struct __declspec(uuid("548FDFD6-37E2-461C-A599-11DA5290F06E")) DeviceState {
@@ -147,6 +149,9 @@ struct __declspec(uuid("548FDFD6-37E2-461C-A599-11DA5290F06E")) DeviceState {
     /// Sorted virtual address table
     ResourceVirtualAddressTable virtualAddressTable;
 
+    /// Device virtual address mapping table
+    ComRef<VirtualAddressMappingTable> virtualAddressMappingTable;
+    
     /// Physical identifier map
     PhysicalResourceIdentifierMap physicalResourceIdentifierMap;
 
@@ -174,11 +179,18 @@ struct __declspec(uuid("548FDFD6-37E2-461C-A599-11DA5290F06E")) DeviceState {
     /// Pre-populated proxies
     ID3D12GraphicsCommandListFeatureProxies commandListProxies;
 
+    /// A rolling execution counter, wrap arounds are expected
+    /// TOOD[dbg]: Let's avoid polluting the shared state
+    std::atomic<uint32_t> rollingUIDs{0};
+
     /// Shared logging buffer
     LogBuffer logBuffer;
 
     /// Optional environment, ignored if creation parameters supply a registry
     Backend::Environment environment;
+    
+    /// Shared capabilities
+    DeviceCapabilityTable capabilityTable;
 
     /// Current SDK
     D3D12GPUOpenSDKRuntime sdk;

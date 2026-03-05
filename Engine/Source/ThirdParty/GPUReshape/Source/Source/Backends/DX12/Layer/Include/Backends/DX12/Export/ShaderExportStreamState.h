@@ -40,20 +40,20 @@
 // Backend
 #include <Backend/CommandContextHandle.h>
 #include <Backend/CommandContext.h>
+#include <Backend/IL/Execution/ExecutionInfo.h>
 
 // Common
-#include <Common/Containers/BucketPoolAllocator.h>
 #include <Common/Containers/LinearBlockAllocator.h>
 
 // Std
 #include <vector>
-#include <Backends/DX12/Resource/DescriptorDataSegment.h>
 
 // Forward declarations
 struct RootSignatureState;
 struct ShaderExportSegmentInfo;
 struct ShaderExportStreamStateRaytracingCache;
 struct ShaderExportStreamStateBarrierTracking;
+struct VirtualAddressMappingTablePersistentVersion;
 struct IncrementalFence;
 class ShaderExportFixedTwoSidedDescriptorAllocator;
 struct FenceState;
@@ -203,6 +203,32 @@ struct ShaderExportStreamStateBackendMessages {
     bool pendingInitialization = true;
 };
 
+struct ShaderExportStreamViewportState {
+    /// Currently set viewport
+    D3D12_VIEWPORT state{};
+
+    /// Assigned uid
+    uint32_t rollingUID{0};
+};
+
+struct ShaderExportStreamMarkerEntryState {
+    /// Is this hierarhical?
+    bool hierarchical = false;
+
+    /// CRC32 hash
+    uint32_t hash32{0};
+};
+
+struct ShaderExportStreamMarkerState {
+    /// All markers
+    TrivialStackVector<ShaderExportStreamMarkerEntryState, kMaxExecutionInfoMarkerCount> stack;
+};
+
+struct ShaderExportStreamPersistentState {
+    /// All host descriptor handles
+    TrivialStackVector<D3D12_CPU_DESCRIPTOR_HANDLE, 4u> vamtVersionDescriptorHandles;
+};
+
 /// Single stream state
 struct ShaderExportStreamState {
     ShaderExportStreamState(const Allocators& allocators) : segmentDescriptors(allocators), referencedHeaps(allocators) {
@@ -231,14 +257,20 @@ struct ShaderExportStreamState {
     /// Graphics render pass
     ShaderExportRenderPassState renderPass;
 
+    /// Currently set viewport
+    ShaderExportStreamViewportState viewport;
+
+    /// Currently set markers
+    ShaderExportStreamMarkerState markers;
+    
     /// Currently bound pipeline
     const PipelineState* pipeline{nullptr};
 
     /// Currently instrumented pipeline
     IUnknown* pipelineObject{nullptr};
 
-    /// Is the current pipeline instrumented?
-    bool isInstrumented{false};
+    /// Current pipeline instrument, null if not instrumented
+    PipelineInstrument* pipelineInstrument{nullptr};
 
     /// All segment descriptors, lifetime bound to deferred segment
     Vector<ShaderExportSegmentDescriptorEntry> segmentDescriptors;
@@ -270,6 +302,9 @@ struct ShaderExportStreamState {
 
     /// All backend messages
     ShaderExportStreamStateBackendMessages backendMessages;
+    
+    /// All persistent state
+    ShaderExportStreamPersistentState persistentState;
 
     /// Top level context handle
     CommandContextHandle commandContextHandle{kInvalidCommandContextHandle};
@@ -328,6 +363,9 @@ struct ShaderExportStreamSegment {
 
     /// Synchronization fence (optional)
     IncrementalFence* fence{nullptr};
+    
+    /// Persistent versions
+    VirtualAddressMappingTablePersistentVersion* vamtPersistentVersion{nullptr};
 
     /// Segmentation point during submission
     VersionSegmentationPoint versionSegPoint{};

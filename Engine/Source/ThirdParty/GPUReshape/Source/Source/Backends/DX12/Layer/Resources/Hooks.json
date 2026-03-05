@@ -218,6 +218,7 @@
         "CopyBufferRegion",
         "CopyTextureRegion",
         "ResourceBarrier",
+        "RSSetViewports",
         "Barrier",
         "BeginRenderPass",
         "EndRenderPass",
@@ -228,6 +229,9 @@
         "CopyTiles",
         "DispatchMesh",
         "DispatchRays",
+        "SetMarker",
+        "BeginEvent",
+        "EndEvent",
         "GetDevice",
         "GetType"
       ],
@@ -249,7 +253,11 @@
         "DiscardResource",
         "BeginRenderPass",
         "EndRenderPass",
-        "OMSetRenderTargets"
+        "OMSetRenderTargets",
+        "ExecuteIndirect"
+      ],
+      "manual-proxies": [
+        "ExecuteIndirect"
       ]
     },
     "ID3D12StateObject": {

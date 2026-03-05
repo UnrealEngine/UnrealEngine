@@ -38,6 +38,7 @@
 #include <Backends/Vulkan/Export/ShaderExportFreeDescriptorAllocator.h>
 
 // Backend
+#include <Backend/IL/Execution/ExecutionInfo.h>
 #include <Backend/CommandContextHandle.h>
 #include <Backend/CommandContext.h>
 
@@ -93,8 +94,8 @@ struct ShaderExportPipelineBindState {
     /// Currently bound vk object
     VkPipeline pipelineObject{VK_NULL_HANDLE};
 
-    /// Is the current pipeline instrumented?
-    bool isInstrumented{false};
+    /// Current pipeline instrument, null if not instrumented
+    PipelineInstrument* pipelineInstrument{nullptr};
 
     /// The descriptor info, may not be mapped
     ShaderExportSegmentDescriptorAllocation currentSegment{};
@@ -113,6 +114,19 @@ struct ShaderExportRenderPassState {
 
     /// Are we inside a render pass? Also serves as validation for the deep copy
     bool insideRenderPass{false};
+
+    /// Assigned uid
+    uint32_t rollingUID{0};
+};
+
+struct ShaderExportStreamMarkerEntryState {
+    /// CRC32 hash
+    uint32_t hash32{0};
+};
+
+struct ShaderExportStreamMarkerState {
+    /// All markers
+    TrivialStackVector<ShaderExportStreamMarkerEntryState, kMaxExecutionInfoMarkerCount> stack;
 };
 
 #ifndef NDEBUG
@@ -141,6 +155,9 @@ struct ShaderExportStreamState {
 
     /// Graphics render pass
     ShaderExportRenderPassState renderPass;
+
+    /// Currently set markers
+    ShaderExportStreamMarkerState markers;
 
     /// All segment descriptors, lifetime bound to deferred segment
     std::vector<ShaderExportSegmentDescriptorAllocation> segmentDescriptors;

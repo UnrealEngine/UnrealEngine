@@ -37,6 +37,8 @@
 #include <Backends/DX12/Compiler/DXCompileJob.h>
 #include <Backends/DX12/Resource/VirtualResourceMapping.h>
 #include <Backends/DX12/Resource/DescriptorData.h>
+#include <Backends/DX12/Resource/DescriptorDataControl.h>
+#include <Backends/DX12/Compiler/DXBC/DXBCPhysicalBlockTable.h>
 
 // Backend
 #include <Backend/IL/TypeCommon.h>
@@ -48,6 +50,7 @@
 #include <Backend/IL/Type.h>
 #include <Backend/IL/ResourceTokenType.h>
 #include <Backend/IL/TypeSize.h>
+#include <Backend/IL/Execution/ExecutionInfo.h>
 
 // Common
 #include <Common/Sink.h>
@@ -157,14 +160,6 @@ void DXILPhysicalBlockFunction::ParseFunction(struct LLVMBlock *block) {
 
         // Setup reader
         DXILValueReader reader(table, record);
-
-        // Provide traceback
-        if (basicBlock != nullptr) {
-            sourceTraceback[recordIdx] = DXCodeOffsetTraceback {
-                .basicBlockID = basicBlock->GetID(),
-                .instructionIndex = basicBlock->GetCount()
-            };
-        }
         
         // Get the current id anchor
         //   LLVM id references are encoded relative to the current record
@@ -176,6 +171,16 @@ void DXILPhysicalBlockFunction::ParseFunction(struct LLVMBlock *block) {
         // Create mapping if present
         if (HasResult(record)) {
             result = table.idMap.AllocMappedID(DXILIDType::Instruction);
+        }
+
+        // Provide traceback
+        if (basicBlock != nullptr) {
+            sourceTraceback[recordIdx] = DXCodeOffsetTraceback {
+                .functionID = fn->GetID(),
+                .basicBlockID = basicBlock->GetID(),
+                .instructionID = result,
+                .instructionIndex = basicBlock->GetCount()
+            };
         }
 
         // Handle instruction
@@ -1665,25 +1670,27 @@ bool DXILPhysicalBlockFunction::TryParseIntrinsic(IL::BasicBlock *basicBlock, ui
         case DXILOpcodes::CreateHandleForLib: {
             uint32_t handleId = reader.GetMappedRelative(anchor);
 
-            // Expecting load
-            auto loadInstr = IL::InstructionRef<>(program.GetIdentifierMap().Get(handleId))->Cast<IL::LoadInstruction>();
-            ASSERT(loadInstr, "Expected source load for CreateHandleForLib");
-
-            // May be addressing into the array
-            IL::ID loadId = loadInstr->address;
-            if (auto instr = IL::InstructionRef<>(program.GetIdentifierMap().Get(loadId))) {
-                if (auto gepInstr = instr->Cast<IL::AddressChainInstruction>()) {
-                    loadId = gepInstr->composite;
-                }
-            }
+            auto handleInstr = IL::InstructionRef<>(program.GetIdentifierMap().Get(handleId));
+            ASSERT(handleInstr, "Expected source for CreateHandleForLib");
             
-            // Expecting load on variable
-            const Backend::IL::Variable *variable = program.GetVariableList().GetVariable(loadId);
-            ASSERT(variable, "Expected variable address for CreateHandleForLib source load");
+            // From load?
+            if (handleInstr->Is<IL::LoadInstruction>()) {
+                // May be addressing into the array
+                IL::ID loadId = handleInstr->Cast<IL::LoadInstruction>()->address;
+                if (auto instr = IL::InstructionRef<>(program.GetIdentifierMap().Get(loadId))) {
+                    if (auto gepInstr = instr->Cast<IL::AddressChainInstruction>()) {
+                        loadId = gepInstr->composite;
+                    }
+                }
+            
+                // Expecting load on variable
+                const Backend::IL::Variable *variable = program.GetVariableList().GetVariable(loadId);
+                ASSERT(variable, "Expected variable address for CreateHandleForLib source load");
 
-            // Set as pointee type
-            const DXILMetadataHandleEntry *mdHandle = table.metadata.GetHandleFromVariable(variable);
-            ilTypeMap.SetType(result, mdHandle->type);
+                // Set as pointee type
+                const DXILMetadataHandleEntry *mdHandle = table.metadata.GetHandleFromVariable(variable);
+                ilTypeMap.SetType(result, mdHandle->type);
+            }
 
             // TODO[rt]: Handle divergence in libs
             // IL::MetadataMap& metadata = program.GetMetadataMap();
@@ -1866,7 +1873,7 @@ bool DXILPhysicalBlockFunction::TryParseIntrinsic(IL::BasicBlock *basicBlock, ui
             instr.buffer = resource;
             instr.index = coordinate;
             instr.offset = offset;
-            instr.mask = IL::ComponentMaskSet(mask);
+            instr.mask = IL::ComponentMaskSet(static_cast<uint8_t>(mask));
             instr.alignment = static_cast<uint32_t>(alignment);
             basicBlock->Append(instr);
             return true;
@@ -2347,7 +2354,7 @@ void DXILPhysicalBlockFunction::ResolveSemanticInstructions() {
                 _instr->buffer = resource;
                 _instr->index = coordinate;
                 _instr->value = svoxValue;
-                _instr->mask = IL::ComponentMaskSet(mask);
+                _instr->mask = IL::ComponentMaskSet(static_cast<uint8_t>(mask));
                 _instr->offset = offset;
                 break;
             }
@@ -2398,7 +2405,7 @@ void DXILPhysicalBlockFunction::ResolveSemanticInstructions() {
                 _instr->index = coordinate;
                 _instr->value = svoxValue;
                 _instr->offset = offset;
-                _instr->mask = IL::ComponentMaskSet(mask);
+                _instr->mask = IL::ComponentMaskSet(static_cast<uint8_t>(mask));
                 _instr->alignment = static_cast<uint32_t>(alignment);
                 break;
             }
@@ -2620,7 +2627,7 @@ void DXILPhysicalBlockFunction::ResolveSemanticInstructions() {
                 _instr->texture = resource;
                 _instr->index = svoxCoordinate;
                 _instr->texel = svoxValue;
-                _instr->mask = IL::ComponentMaskSet(mask);
+                _instr->mask = IL::ComponentMaskSet(static_cast<uint8_t>(mask));
                 break;
             }
         }
@@ -3970,6 +3977,9 @@ void DXILPhysicalBlockFunction::CompileFunction(const DXCompileJob& job, struct 
                                 ops[0] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().UInt(static_cast<uint32_t>(DXILOpcodes::ThreadId))->id);
                                 ops[1] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().UInt(i)->id);
                                 block->AddRecord(CompileIntrinsicCall(threadIds[i], intrinsic, 2, ops));
+
+                                // Set type for svox
+                                program.GetTypeMap().SetType(threadIds[0], program.GetTypeMap().FindTypeOrAdd(Backend::IL::IntType{}));
                             }
 
                             // Create svox
@@ -3983,6 +3993,73 @@ void DXILPhysicalBlockFunction::CompileFunction(const DXCompileJob& job, struct 
                             uint64_t ops[1];
                             ops[0] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().UInt(static_cast<uint32_t>(DXILOpcodes::FlattenedThreadIdInGroup))->id);
                             block->AddRecord(CompileIntrinsicCall(instr->result, intrinsic, 1, ops));
+                            break;
+                        }
+                        case Backend::IL::KernelValue::PixelPosition: {
+                            const DXILFunctionDeclaration *intrinsic = table.intrinsics.GetIntrinsic(Intrinsics::DxOpLoadInputF32);
+
+                            // Get the input index
+                            ASSERT(table.container, "Pixel position requires DXBC container");
+                            uint32_t signatureIndex = table.metadata.GetOrCompileInput(
+                                "SV_Position",
+                                DXILSemantic::Position,
+                                DXILSignatureElementComponentType::Float32,
+                                IL::ComponentMask::Red | IL::ComponentMask::Green,
+                                DXILSignatureElementPrecision::Default
+                            );
+                           
+                            // Get each dimension
+                            IL::ID pixelPositions[2];
+                            for (uint32_t i = 0; i < 2; i++) {
+                                pixelPositions[i] = program.GetIdentifierMap().AllocID();
+                                
+                                // Get the pixel position
+                                uint64_t ops[5];
+                                ops[0] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().UInt(static_cast<uint32_t>(DXILOpcodes::LoadInput_))->id);
+                                ops[1] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().UInt(signatureIndex)->id);
+                                ops[2] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().UInt(0)->id);
+                                ops[3] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().UInt(i, 8)->id);
+                                ops[4] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().FindConstantOrAdd(
+                                    program.GetTypeMap().FindTypeOrAdd(Backend::IL::IntType{.bitWidth=32, .signedness=true}),
+                                    Backend::IL::UndefConstant{}
+                                )->id);
+                                block->AddRecord(CompileIntrinsicCall(pixelPositions[i], intrinsic, 5, ops));
+
+                                // Set type for svox
+                                program.GetTypeMap().SetType(pixelPositions[0], program.GetTypeMap().FindTypeOrAdd(Backend::IL::FPType{
+                                    .bitWidth = 32
+                                }));
+                            }
+                            
+                            // Create svox
+                            table.idRemapper.SetUserRedirect(instr->result, AllocateSVOSequential(2, pixelPositions[0], pixelPositions[1]));
+                            break;
+                        }
+                        case Backend::IL::KernelValue::VertexID: {
+                            const DXILFunctionDeclaration *intrinsic = table.intrinsics.GetIntrinsic(Intrinsics::DxOpLoadInputI32);
+
+                            // Get the input index
+                            ASSERT(table.container, "Vertex ID requires DXBC container");
+                            uint32_t signatureIndex = table.metadata.GetOrCompileInput(
+                                "SV_VertexID",
+                                DXILSemantic::VertexID,
+                                DXILSignatureElementComponentType::UInt32,
+                                IL::ComponentMask::Red,
+                                DXILSignatureElementPrecision::Default
+                            );
+                           
+                            // Get the vertex id
+                            uint64_t ops[5];
+                            ops[0] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().UInt(static_cast<uint32_t>(DXILOpcodes::LoadInput_))->id);
+                            ops[1] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().UInt(signatureIndex)->id);
+                            ops[2] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().UInt(0)->id);
+                            ops[3] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().UInt(0, 8)->id);
+                            ops[4] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().FindConstantOrAdd(
+                                program.GetTypeMap().FindTypeOrAdd(Backend::IL::IntType{.bitWidth=32, .signedness=true}),
+                                Backend::IL::UndefConstant{}
+                            )->id);
+                            
+                            block->AddRecord(CompileIntrinsicCall(instr->result, intrinsic, 5, ops));
                             break;
                         }
                     }
@@ -4228,14 +4305,11 @@ void DXILPhysicalBlockFunction::CompileFunction(const DXCompileJob& job, struct 
                 case IL::OpCode::Switch: {
                     auto _instr = instr->As<IL::SwitchInstruction>();
 
-                    // TODO: New switch statements
-                    uint64_t type = record.ops ? record.ops[0] : 0;
-
                     // Prepare record
                     record.id = static_cast<uint32_t>(LLVMFunctionRecord::InstSwitch);
                     record.opCount = 3 + 2 * _instr->cases.count;
                     record.ops = table.recordAllocator.AllocateArray<uint64_t>(record.opCount);
-                    record.ops[0] = type;
+                    record.ops[0] = table.type.typeMap.GetType(program.GetTypeMap().GetType(_instr->value));
                     record.ops[1] = table.idRemapper.EncodeRedirectedUserOperand(_instr->value);
                     record.ops[2] = branchMappings.at(_instr->_default);
 
@@ -4454,6 +4528,11 @@ void DXILPhysicalBlockFunction::CompileFunction(const DXCompileJob& job, struct 
 
                 case IL::OpCode::ResourceToken: {
                     CompileResourceTokenInstruction(job, block, source, instr->As<IL::ResourceTokenInstruction>());
+                    break;
+                }
+
+                case IL::OpCode::ExecutionInfo: {
+                    CompileExecutionInfoInstruction(job, block, source, instr->As<IL::ExecutionInfoInstruction>());
                     break;
                 }
 
@@ -5998,6 +6077,7 @@ void DXILPhysicalBlockFunction::CreateHandles(const DXCompileJob &job, struct LL
     CreateEventHandle(job, block);
     CreateConstantHandle(job, block);
     CreateShaderDataHandle(job, block);
+    CreateShaderBindingDataHandle(job, block);
 }
 
 void DXILPhysicalBlockFunction::CreatePRMTHandle(const DXCompileJob &job, struct LLVMBlock *block) {
@@ -6307,6 +6387,44 @@ void DXILPhysicalBlockFunction::CreateShaderDataHandle(const DXCompileJob &job, 
     }
 }
 
+void DXILPhysicalBlockFunction::CreateShaderBindingDataHandle(const DXCompileJob &job, struct LLVMBlock *block) {
+    IL::ShaderDataMap& shaderDataMap = table.program.GetShaderDataMap();
+
+    // Current offset
+    uint32_t registerOffset = 0;
+
+    // Per-class offsets
+    uint32_t bindingHandleOffsets[static_cast<uint32_t>(DXILShaderResourceClass::Count)]{};
+
+    // Create a handle per resource
+    for (const ShaderDataInfo& info : shaderDataMap) {
+        if (!(info.type & ShaderDataType::BindingMask)) {
+            continue;
+        }
+
+        // Get variable
+        const Backend::IL::Variable* variable = shaderDataMap.Get(info.id);
+
+        // Get the target class
+        DXILShaderResourceClass targetClass = info.bufferBinding.isWritable ? DXILShaderResourceClass::UAVs : DXILShaderResourceClass::SRVs;
+
+        // Offsets are always allocated in-class
+        uint32_t inClassOffset = bindingHandleOffsets[static_cast<uint32_t>(targetClass)]++;
+
+        // Create handle
+        CreateUniversalHandle(
+            block,
+            variable->id,
+            targetClass,
+            table.bindingInfo.bindings.shaderDataBindingHandleIds[static_cast<uint32_t>(targetClass)] + inClassOffset,
+            table.bindingInfo.bindingInfo.bindings.shaderBindingResourceBaseRegister + registerOffset
+        );
+
+        // Next
+        registerOffset++;
+    }
+}
+
 DXILPhysicalBlockFunction::HandleMetadata DXILPhysicalBlockFunction::GetResourceHandleRecord(const Vector<LLVMRecord> &source, IL::ID resource) {
     // Get resource instruction
     IL::InstructionRef<> resourceInstr = program.GetIdentifierMap().Get(resource);
@@ -6585,9 +6703,8 @@ DXILPhysicalBlockFunction::DynamicRootSignatureUserMapping DXILPhysicalBlockFunc
         return out;
     }
 
-    // Failed
-    ASSERT(false, "Failed to associate register space to physical space");
-    return out;
+    // Failed to find any
+    return {};
 }
 
 bool DXILPhysicalBlockFunction::TryGetResourceUserMappingFromPhysicalSpace(LLVMBlock* block, RootSignaturePhysicalMapping* physicalMapping, RootParameterVisibility rootVisibility, RootSignatureUserClassType classType, const HandleMetadata& metadata, DynamicRootSignatureUserMapping& out) {
@@ -6651,7 +6768,6 @@ bool DXILPhysicalBlockFunction::TryGetResourceUserMappingFromPhysicalSpace(LLVMB
 
 void DXILPhysicalBlockFunction::CompileResourceTokenInstruction(const DXCompileJob& job, LLVMBlock* block, const Vector<LLVMRecord>& source, const IL::ResourceTokenInstruction* _instr) {
     DynamicRootSignatureUserMapping userMapping = GetResourceUserMapping(job, block, source, _instr->resource);
-    ASSERT(userMapping.source || userMapping.dynamicOffset != IL::InvalidID, "Fallback user mappings not supported yet");
 
     // Total number of metadata dwords
     static constexpr uint32_t kMetadataDWordCount = static_cast<uint32_t>(Backend::IL::ResourceTokenMetadataField::Count);
@@ -6662,6 +6778,38 @@ void DXILPhysicalBlockFunction::CompileResourceTokenInstruction(const DXCompileJ
 
     // All dwords
     TrivialStackVector<uint32_t, kMetadataDWordCount> metadataMap;
+    
+    // May fail if the root signature doesn't match
+    if (!userMapping.source && userMapping.dynamicOffset == IL::InvalidID) {
+        // Assign packed token as unbound
+        metadataMap.Add(program.GetConstants().FindConstantOrAdd(
+            program.GetTypeMap().FindTypeOrAdd(Backend::IL::IntType{.bitWidth=32, .signedness=true}),
+            Backend::IL::IntConstant{.value = VirtualResourceMapping {
+                ResourceToken {
+                    .puid = IL::kResourceTokenPUIDInvalidTableNotBound,
+                }
+            }.token.packedToken}
+        )->id);
+
+        // Just zero out the rest
+        for (uint32_t i = 1; i < kMetadataDWordCount; i++) {
+            metadataMap.Add(program.GetConstants().UInt(0)->id);
+        }
+
+        // Allocate the struct
+        table.idRemapper.SetUserRedirect(_instr->result, AllocateSVOStructSequential(tokenMetadataStruct, metadataMap.Data(), kMetadataDWordCount));
+        return;
+    }
+
+    // General data offset
+    uint32_t controlDataDWord = UINT32_MAX;
+    if (userMapping.physicalMapping == job.instrumentationKey.physicalMapping) {
+        // Follows a control structure
+        controlDataDWord = DescriptorDataHeaderDWordCount + userMapping.source->dwordOffset;
+    } else if (userMapping.source) {
+        // No control structure
+        controlDataDWord = userMapping.source->dwordOffset;
+    }
     
     // Static samplers are valid by default, however have no "real" data
     if (userMapping.source && userMapping.source->isStaticSampler) {
@@ -6696,7 +6844,7 @@ void DXILPhysicalBlockFunction::CompileResourceTokenInstruction(const DXCompileJ
     if (userMapping.source)
     {
         // The row offset of the root parameter
-        const uint32_t rowOffset = userMapping.source->dwordOffset / 4u;
+        const uint32_t rowOffset = controlDataDWord / 4u;
 
         // Number of rows needed, if part of an indirection, just one element
         uint32_t rowCount = 1u;
@@ -6705,7 +6853,7 @@ void DXILPhysicalBlockFunction::CompileResourceTokenInstruction(const DXCompileJ
         if (userMapping.source->isRootResourceParameter) {
             // Determine the number of rows needed
             // Since the base dword offset may not be 0 for a given row, account for the intra row offset too
-            const uint32_t texelOffset = userMapping.source->dwordOffset % 4u;
+            const uint32_t texelOffset = controlDataDWord % 4u;
             rowCount = (kMetadataDWordCount + texelOffset + 3) / 4;
         }
 
@@ -6765,7 +6913,7 @@ void DXILPhysicalBlockFunction::CompileResourceTokenInstruction(const DXCompileJ
         ASSERT(userMapping.dynamicOffset == IL::InvalidID, "Dynamic offset on inline root parameter");
 
         // Offset within the row
-        uint32_t dwordOffset = userMapping.source->dwordOffset % 4u;
+        uint32_t dwordOffset = controlDataDWord % 4u;
 
         // Extract respective value (uint4)
         for (uint32_t i = 0; i < kMetadataDWordCount; i++) {
@@ -6877,7 +7025,7 @@ void DXILPhysicalBlockFunction::CompileResourceTokenInstruction(const DXCompileJ
                 recordExtract.opCount = 2;
                 recordExtract.ops = table.recordAllocator.AllocateArray<uint64_t>(2);
                 recordExtract.ops[0] = DXILIDRemapper::EncodeUserOperand(legacyRows[0]);
-                recordExtract.ops[1] = userMapping.source->dwordOffset % 4u;
+                recordExtract.ops[1] = controlDataDWord % 4u;
                 block->AddRecord(recordExtract);
             }
         
@@ -7086,6 +7234,133 @@ void DXILPhysicalBlockFunction::CompileResourceTokenInstruction(const DXCompileJ
 
     // Allocate struct
     table.idRemapper.SetUserRedirect(_instr->result, AllocateSVOStructSequential(tokenMetadataStruct, metadataMap.Data(), kMetadataDWordCount));
+}
+
+void DXILPhysicalBlockFunction::CompileExecutionInfoInstruction(const DXCompileJob &job, LLVMBlock *block, const Vector<LLVMRecord> &vector, const IL::ExecutionInfoInstruction *_instr) {
+    // TODO[dbg]: Constants are horrible!
+    IL::ID executionControlDWordOffset = LoadDataControlDWord(job, block, 0);
+    
+    // All cbuffer rows, not all components may be used
+    constexpr uint32_t kRowCount = (kExecutionInfoDWordCount + 3) / 4;
+    TrivialStackVector<uint32_t, kRowCount> legacyRows;
+
+    // Load all rows
+    for (uint32_t i = 0; i < kRowCount; i++) {
+        // Allocate
+        uint32_t rowOffset = program.GetIdentifierMap().AllocID();
+        uint32_t legacyLoad = program.GetIdentifierMap().AllocID();
+
+        // ExecutionRowOffset + i
+        {
+            LLVMRecord addRecord;
+            addRecord.SetUser(true, ~0u, rowOffset);
+            addRecord.id = static_cast<uint32_t>(LLVMFunctionRecord::InstBinOp);
+            addRecord.opCount = 3u;
+            addRecord.ops = table.recordAllocator.AllocateArray<uint64_t>(3);
+            addRecord.ops[0] = table.idRemapper.EncodeRedirectedUserOperand(executionControlDWordOffset);
+            addRecord.ops[1] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().UInt(i)->id);
+            addRecord.ops[2] = static_cast<uint64_t>(LLVMBinOp::Add);
+            block->AddRecord(addRecord);
+        }
+        
+        // Get intrinsic
+        const DXILFunctionDeclaration *intrinsic = table.intrinsics.GetIntrinsic(Intrinsics::DxOpCBufferLoadLegacyI32);
+
+        /*
+          *  ; overloads: SM5.1: f32|i32|f64,  future SM: possibly deprecated
+          *    %dx.types.CBufRet.f32 = type { float, float, float, float }
+          *    declare %dx.types.CBufRet.f32 @dx.op.cbufferLoadLegacy.f32(
+          *       i32,                  ; opcode
+          *       %dx.types.Handle,     ; resource handle
+          *       i32)                  ; 0-based row index (row = 16-byte DXBC register)
+          */
+
+        uint64_t ops[3];
+
+        ops[0] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().FindConstantOrAdd(
+            program.GetTypeMap().FindTypeOrAdd(Backend::IL::IntType{.bitWidth=32, .signedness=true}),
+            Backend::IL::IntConstant{.value = static_cast<uint32_t>(DXILOpcodes::CBufferLoadLegacy)}
+        )->id);
+
+        ops[1] = table.idRemapper.EncodeRedirectedUserOperand(descriptorHandle);
+        ops[2] = table.idRemapper.EncodeRedirectedUserOperand(rowOffset);
+
+        // Invoke
+        block->AddRecord(CompileIntrinsicCall(legacyLoad, intrinsic, 3, ops));
+        legacyRows.Add(legacyLoad);
+    }
+    
+    // Use shared representation
+    auto infoStruct = program.GetTypeMap().GetExecutionInfo();
+    table.type.typeMap.GetType(infoStruct);
+
+    // All dwords
+    TrivialStackVector<uint32_t, kExecutionInfoDWordCount> dwords;
+
+    // Extract respective value (uint4)
+    for (uint32_t i = 0; i < kExecutionInfoDWordCount; i++) {
+        uint32_t fieldId = program.GetIdentifierMap().AllocID();
+        
+        LLVMRecord recordExtract(LLVMFunctionRecord::InstExtractVal);
+        recordExtract.SetUser(true, ~0u, fieldId);
+        recordExtract.opCount = 2;
+        recordExtract.ops = table.recordAllocator.AllocateArray<uint64_t>(2);
+        recordExtract.ops[0] = DXILIDRemapper::EncodeUserOperand(legacyRows[i / 4]);
+        recordExtract.ops[1] = i % 4u;
+        block->AddRecord(recordExtract);
+        dwords.Add(fieldId);
+    }
+    
+    // Allocate struct
+    table.idRemapper.SetUserRedirect(_instr->result, AllocateSVOStructSequential(infoStruct, dwords.Data(), kExecutionInfoDWordCount));
+}
+
+IL::ID DXILPhysicalBlockFunction::LoadDataControlDWord(const DXCompileJob &job, LLVMBlock *block, uint32_t DWordIndex) {
+    IL::ID load = program.GetIdentifierMap().AllocID();
+    IL::ID fieldId = program.GetIdentifierMap().AllocID();
+    
+    /*
+      *  ; overloads: SM5.1: f32|i32|f64,  future SM: possibly deprecated
+      *    %dx.types.CBufRet.f32 = type { float, float, float, float }
+      *    declare %dx.types.CBufRet.f32 @dx.op.cbufferLoadLegacy.f32(
+      *       i32,                  ; opcode
+      *       %dx.types.Handle,     ; resource handle
+      *       i32)                  ; 0-based row index (row = 16-byte DXBC register)
+      */
+
+    uint64_t ops[3];
+
+    ops[0] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().FindConstantOrAdd(
+        program.GetTypeMap().FindTypeOrAdd(Backend::IL::IntType{.bitWidth=32, .signedness=true}),
+        Backend::IL::IntConstant{.value = static_cast<uint32_t>(DXILOpcodes::CBufferLoadLegacy)}
+    )->id);
+
+    ops[1] = table.idRemapper.EncodeRedirectedUserOperand(descriptorHandle);
+
+    ops[2] = table.idRemapper.EncodeRedirectedUserOperand(program.GetConstants().FindConstantOrAdd(
+        program.GetTypeMap().FindTypeOrAdd(Backend::IL::IntType{.bitWidth=32, .signedness=true}),
+        Backend::IL::IntConstant{.value = static_cast<int64_t>(DWordIndex / 4)}
+    )->id);
+
+    // Extract the dword row
+    block->AddRecord(CompileIntrinsicCall(
+        load,
+        table.intrinsics.GetIntrinsic(Intrinsics::DxOpCBufferLoadLegacyI32),
+        3,
+        ops
+    ));
+
+    // Extract the dword column
+    LLVMRecord recordExtract(LLVMFunctionRecord::InstExtractVal);
+    recordExtract.SetUser(true, ~0u, fieldId);
+    recordExtract.opCount = 2;
+    recordExtract.ops = table.recordAllocator.AllocateArray<uint64_t>(2);
+    recordExtract.ops[0] = DXILIDRemapper::EncodeUserOperand(load);
+    recordExtract.ops[1] = DWordIndex % 4u;
+    block->AddRecord(recordExtract);
+
+    // OK
+    return fieldId;
 }
 
 void DXILPhysicalBlockFunction::CompileExportInstruction(LLVMBlock *block, const IL::ExportInstruction *_instr) {

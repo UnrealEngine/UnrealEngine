@@ -30,10 +30,8 @@
 #include "DXILPhysicalBlockScan.h"
 #include <Backends/DX12/Compiler/IDXDebugModule.h>
 
-// Common
-#include <Common/Containers/LinearBlockAllocator.h>
-
 // Std
+#include <unordered_map>
 #include <string>
 
 // Forward declarations
@@ -51,6 +49,8 @@ struct DXILDebugModule final : public IDXDebugModule {
 
     ///Overrides
     DXSourceAssociation GetSourceAssociation(const IL::Function* function, uint32_t codeOffset) override;
+    std::span<DXInstructionAssociation> GetInstructionAssociations(uint16_t fileUID, uint32_t line) override;
+    DXDwarfInfo GetDwarfInfo(Backend::IL::TypeMap& typeMap, const IL::Function* function, uint32_t codeOffset) override;
     std::string_view GetLine(uint32_t fileUID, uint32_t line) override;
     std::string_view GetFilename() override;
     std::string_view GetSourceFilename(uint32_t fileUID) override;
@@ -75,6 +75,10 @@ private:
     /// \param block source block
     void ParseMetadata(LLVMBlock* block);
 
+    /// Parse the symbol table
+    /// @param child source block
+    void ParseSymTab(LLVMBlock * child);
+    
     /// Parse a named metadata node
     /// \param block source block
     /// \param record source record
@@ -84,7 +88,13 @@ private:
     /// Parse operand contents
     /// \param block source block
     /// \param fileMdId file id
-    void ParseContents(LLVMBlock* block, uint32_t fileMdId);
+    void ParseContentsRecord(LLVMBlock* block, uint32_t fileMdId);
+    
+    /// Parse operand contents
+    /// \param filename base filename
+    /// \param contents combined contents
+    template<typename T>
+    void ParseContentsAdapter(const T& filename, const T& contents);
 
     /// Parse a function
     /// \param block source block
@@ -93,6 +103,9 @@ private:
     /// Remap all line scopes for unresolved metadata
     void RemapLineScopes();
 
+    /// Create all reverse associations
+    void CreateReverseAssociations();
+    
     /// Get the linear file index
     /// \param scopeMdId scope id
     uint32_t GetLinearFileUID(uint32_t scopeMdId);
@@ -101,6 +114,12 @@ private:
     /// Create source fragments from the optional source block
     void CreateFragmentsFromSourceBlock();
 
+private:
+    /// Get a value cstring mapping, may incur an allocation
+    /// \param id value id
+    /// \return nullptr if not found
+    const char* GetValueAllocation(uint32_t id);
+    
 private:
     /// Scanner
     DXILPhysicalBlockScan scan;
@@ -162,21 +181,92 @@ private:
         DXSourceAssociation sourceAssociation;
     };
 
+    struct InstructionDwarfValue {
+        /// Type of this value
+        LLVMDwarfOpKind kind;
+
+        /// Owning value id
+        uint32_t codeOffset;
+
+        /// Payload
+        union {
+            struct {
+                uint32_t bitStart;
+                uint32_t bitLength;
+            } bitWise;
+        };
+    };
+
+    struct InstructionDwarfVariable {
+        /// Name of the written variable
+        const char* name {nullptr};
+
+        /// Variable being assigned
+        uint32_t variableMdId{0};
+
+        /// Metadata type id
+        uint32_t typeMdId{0};
+
+        /// All values assigned to this instruction
+        std::vector<InstructionDwarfValue*> values;
+    };
+
+    struct InstructionDwarfInfo {
+        /// All variables assigned to this instruction
+        std::vector<InstructionDwarfVariable> variables;
+    };
+
     struct FunctionMetadata {
         /// All instruction data, used for cross referencing
         std::vector<InstructionMetadata> instructionMetadata;
+
+        /// Code offset to dwarf info
+        std::unordered_map<uint32_t, InstructionDwarfInfo> instructionDwarfInfos;
+    };
+
+    struct InstructionAssociationSet {
+        /// All instructions that are associated to this location
+        std::vector<DXInstructionAssociation> set;
     };
 
     /// All function metadata, ordered by link index
     Vector<FunctionMetadata> functionMetadata;
 
+    /// Reverse instruction associations
+    std::unordered_map<uint64_t, InstructionAssociationSet> instructionAssociations;
+
+    /// Unresolved debug values
+    Vector<InstructionDwarfValue*> unresolvedDwarfValues;
+
+private:
+    /// Parse a special debug call
+    void ParseDebugCall(FunctionMetadata& functionMd, const LLVMRecord &record, uint32_t anchor, uint32_t functionValueIndex);
+
+    /// Parse a special debug value call
+    void ParseDebugValueCall(FunctionMetadata& functionMd, const LLVMRecord &record, uint32_t anchor);
+
+    /// Resolve a forward dwarf value
+    uint32_t ResolveDwarfValue(uint32_t thinIndex);
+    
+private:
+    /// Symtab values
+    Vector<LLVMRecordStringView> valueStrings;
+
+    /// String values, allocated on demand
+    Vector<char*> valueAllocations;
+    
 private:
     struct Metadata {
         /// Underlying MD
         LLVMMetadataRecord type{};
 
+        /// Owning record
+        const LLVMRecord *record{nullptr};
+
         /// Payload data
         union {
+            uint32_t value;
+            
             struct {
                 uint32_t linearFileUID;
             } file;
@@ -200,11 +290,115 @@ private:
             struct {
                 uint32_t fileMdId;
             } compileUnit;
+
+            struct {
+                LLVMDwarfOpKind op;
+                uint32_t nameMdId;
+                uint32_t mdTypeId;
+            } localVar;
+
+            struct {
+                LLVMDwarfOpKind op;
+                union {
+                    struct {
+                        uint32_t bitStart;
+                        uint32_t bitLength;
+                    } bitPiece;
+                };
+            } expression;
+
+            struct {
+                LLVMDwarfTag tag;
+                union {
+                    struct {
+                        uint32_t nameMdId;
+                        uint32_t baseTypeMdId;
+                    } _typedef;
+
+                    struct {
+                        uint32_t nameMdId;
+                        uint32_t baseTypeMdId;
+                        uint32_t size;
+                        uint32_t align;
+                        uint32_t offset;
+                    } member;
+                    
+                    struct {
+                        uint32_t baseTypeMdId;
+                    } _const;
+                };
+            } derivedType;
+
+            struct {
+                LLVMDwarfTag tag;
+                union {
+                    struct {
+                        uint32_t nameMdId;
+                        uint32_t size;
+                        uint32_t align;
+                        uint32_t elementsMdId;
+                        uint32_t templateParamsMdId;
+                    } _class;
+                    
+                    struct {
+                        uint32_t nameMdId;
+                        uint32_t size;
+                        uint32_t align;
+                        uint32_t elementsMdId;
+                    } structureType;
+                    
+                    struct {
+                        uint32_t nameMdId;
+                        uint32_t size;
+                        uint32_t align;
+                        uint32_t elementsMdId;
+                    } arrayType;
+                };
+            } compositeType;
+
+            struct {
+                uint32_t nameMdId;
+                uint32_t typeMdId;
+            } templateType;
+
+            struct {
+                uint32_t nameMdId;
+                uint32_t typeMdId;
+                uint32_t valueMdId;
+            } templateValue;
+
+            struct {
+                uint32_t nameMdId;
+                uint32_t size;
+                uint32_t align;
+                LLVMDwarfTypeEncoding encoding;
+            } basicType;
         };
     };
 
     /// All metadata
-    Vector<Metadata> metadata;
+    Vector<Metadata> thinMetadata;
+
+private:
+    /// Get the backend type from a dward type
+    /// @param id dwarf id
+    /// @return type
+    const Backend::IL::Type* GetTypeFromDwarf(Backend::IL::TypeMap& typeMap, uint32_t id);
+
+    /// Get the class backend type from a dward type
+    /// @param typeMd class md
+    /// @return type
+    const Backend::IL::Type* GetClassTypeFromDwarf(Backend::IL::TypeMap& typeMap, const Metadata& typeMd);
+
+    /// Get the struct backend type from a dward type
+    /// @param typeMd class md
+    /// @return type
+    const Backend::IL::Type* GetStructureTypeFromDwarf(Backend::IL::TypeMap& typeMap, const Metadata& typeMd);
+    
+    /// Get the basic backend type from a dward type
+    /// @param typeMd basic md
+    /// @return type
+    const Backend::IL::Type* GetBasicTypeFromDwarf(Backend::IL::TypeMap& typeMap, const Metadata& typeMd);
 
 private:
     /// Lightweight type definition
@@ -218,8 +412,9 @@ private:
         /// Payload data
         union {
             struct {
-                uint32_t parameterCount : 16;
-                uint32_t isVoidReturn   : 1;
+                uint32_t* parameterTypes;
+                uint32_t  parameterCount : 16;
+                uint32_t  isVoidReturn   : 1;
             } function;
         };
     };
@@ -227,7 +422,9 @@ private:
     /// Value validation kind
     enum class ThinValueKind {
         None,
-        Function
+        Function,
+        Parameter,
+        Instruction
     };
 
     /// Lightweight value definition
@@ -238,6 +435,12 @@ private:
         /// Optional type
         uint32_t thinType{~0u};
 
+        /// Offset of the declaring record
+        uint32_t recordOffset{0};
+
+        /// Literal value if relevant
+        uint64_t literal{0};
+
         /// Is this value non-semantic? Meaning, stripped from the canonical module?
         bool bIsNonSemantic{false};
     };
@@ -247,6 +450,9 @@ private:
 
     /// All values
     Vector<ThinValue> thinValues;
+
+    /// Allocator for misc data
+    LinearBlockAllocator<256> blockAllocator;
 
 private:
     struct ThinFunction {
