@@ -64,7 +64,7 @@ namespace EpicGames.LogMatchers
 						{
 							break;
 						}
-						if (line.Contains("[Callstack]"))
+						if (line.Contains("[Callstack]", System.StringComparison.Ordinal))
 						{
 							callstackOffset = i;
 							break;
