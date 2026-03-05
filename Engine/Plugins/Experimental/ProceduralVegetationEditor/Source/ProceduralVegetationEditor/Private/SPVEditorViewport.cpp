@@ -114,7 +114,7 @@ SPVEditorViewport::~SPVEditorViewport()
 
 void SPVEditorViewport::Construct(const FArguments& InArgs)
 {
-	SPCGEditorViewport::Construct(SPCGEditorViewport::FArguments());
+	SPCGEditorViewport::Construct(SPCGEditorViewport::FArguments().ModeTools(InArgs._ModeTools));
 
 	UPCGEditorSettings* PCGEditorSettings = GetMutableDefault<UPCGEditorSettings>();
 
@@ -904,6 +904,13 @@ void SPVEditorViewport::OnNodeInspectionChanged(UPVBaseSettings* InSettings)
 	{
 		bFocusOnNextUpdate = true;
 	}
+}
+
+void SPVEditorViewport::ClearNodeInspection()
+{
+	SupportedRenderTypes = {};
+	CurrentVisualizationMode = EPVVisualizationMode::Default;
+	InspectedNodeSettings = nullptr;
 }
 
 void SPVEditorViewport::SetOverlayText(const FText& CurrentlyLockedNodeName)

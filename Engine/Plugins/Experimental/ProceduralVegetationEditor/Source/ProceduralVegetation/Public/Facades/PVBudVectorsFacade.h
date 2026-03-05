@@ -8,9 +8,14 @@
 namespace PV::Facades
 {
 	constexpr int BudDirectionsApical = 0;
+	constexpr int BudDirectionsAxillary = 1;
 	constexpr int BudDirectionsLightOptimalIndex = 2;
 	constexpr int BudDirectionsLightSubOptimal = 3;
+	constexpr int BudDirectionsGuideCurve = 4;
+	constexpr int BudDirectionsUpVector = 5;
+	
 	constexpr int BudLightDetectedAvailableIndex = 0;
+	
 	/**
 	 * FBudVectorsFacade is used to access and manipulate the BudVectors data from Point Group with in the ProceduralVegetation's FManagedArrayCollection
 	 * BudVectors represent different growth related vectors in plant data and are associated with each point. 

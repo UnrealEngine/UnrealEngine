@@ -62,6 +62,12 @@ public:
 class SPVEditorViewport : public SPCGEditorViewport
 {
 public:
+	SLATE_BEGIN_ARGS(SPVEditorViewport)
+			: _ModeTools(nullptr)
+	{}
+		SLATE_ARGUMENT(FEditorModeTools*, ModeTools)
+	SLATE_END_ARGS()
+
 	SPVEditorViewport();
 	virtual ~SPVEditorViewport() override;
 
@@ -70,6 +76,7 @@ public:
 	FToolMenuEntry CreateVisualizationModeToolbarMenu();
 
 	void OnNodeInspectionChanged(UPVBaseSettings* InSettings);
+	void ClearNodeInspection();
 
 	void SetOverlayText(const FText& CurrentlyLockedNodeName = FText::GetEmpty());
 	void PopulateStatsOverlayText(const TArrayView<FText> TextItems);
@@ -121,7 +128,7 @@ private:
 	void OnVisualizationModeChanged(EPVVisualizationMode InMode);
 
 	bool bFocusOnNextUpdate = true;
-
+	
 protected:
 	virtual void OnSetupScene() override;
 	virtual void OnResetScene() override;

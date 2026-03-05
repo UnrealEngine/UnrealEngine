@@ -9,19 +9,6 @@
 
 #include "Implementations/PVObjectInteraction.h"
 
-#if WITH_EDITOR
-TMap<UObject*, FTransform> UPVObjectInteractionSettings::GetViewportObjects() const
-{
-	TMap<UObject*, FTransform> ViewportObjects;
-	for (auto& Item : ObjectInteractionSettings.Colliders)
-	{
-		ViewportObjects.Add(Item.Mesh.Get(), Item.Transform);
-	}
-
-	return ViewportObjects;
-}
-#endif
-
 FPCGDataTypeIdentifier UPVObjectInteractionSettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()};

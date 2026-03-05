@@ -66,8 +66,6 @@ public:
 	{
 		return TArray{EPVRenderType::PointData};
 	}
-
-	virtual TMap<UObject*, FTransform> GetViewportObjects() const override;
 #endif
 
 protected:

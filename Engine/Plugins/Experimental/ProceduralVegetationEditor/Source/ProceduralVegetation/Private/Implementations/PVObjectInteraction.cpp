@@ -258,10 +258,12 @@ void FPVObjectInteraction::ObjectInteraction(const FManagedArrayCollection& InCo
 									);
 								}
 							}
-							for (FVector3f& BudDirection : BudDirections[SiblingPoint])
-							{
-								BudDirection = Rotation.RotateVector(BudDirection);
-							}
+							
+							TArray<FVector3f>& BudDirection = BudDirections[SiblingPoint];
+							BudDirection[PV::Facades::BudDirectionsApical] = Rotation.RotateVector(BudDirection[PV::Facades::BudDirectionsApical]);
+							BudDirection[PV::Facades::BudDirectionsAxillary] = Rotation.RotateVector(BudDirection[PV::Facades::BudDirectionsAxillary]);
+							BudDirection[PV::Facades::BudDirectionsGuideCurve] = Rotation.RotateVector(BudDirection[PV::Facades::BudDirectionsGuideCurve]);
+							BudDirection[PV::Facades::BudDirectionsUpVector] = Rotation.RotateVector(BudDirection[PV::Facades::BudDirectionsUpVector]);
 						}
 
 						PreviousSiblingPosition = PointPositions[SiblingPoint];
@@ -308,10 +310,12 @@ void FPVObjectInteraction::ObjectInteraction(const FManagedArrayCollection& InCo
 							}
 						}
 					}
-					for (FVector3f& BudDirection : BudDirections[NextPointIndex])
-					{
-						BudDirection = Rotation.RotateVector(BudDirection);
-					}
+
+					TArray<FVector3f>& BudDirection = BudDirections[NextPointIndex];
+					BudDirection[PV::Facades::BudDirectionsApical] = Rotation.RotateVector(BudDirection[PV::Facades::BudDirectionsApical]);
+					BudDirection[PV::Facades::BudDirectionsAxillary] = Rotation.RotateVector(BudDirection[PV::Facades::BudDirectionsAxillary]);
+					BudDirection[PV::Facades::BudDirectionsGuideCurve] = Rotation.RotateVector(BudDirection[PV::Facades::BudDirectionsGuideCurve]);
+					BudDirection[PV::Facades::BudDirectionsUpVector] = Rotation.RotateVector(BudDirection[PV::Facades::BudDirectionsUpVector]);
 
 					const TArray<int32> BranchChildren = BranchFacade.GetImmediateChildren(BranchIndex);
 					for (int32 ChildBranch : BranchChildren)
@@ -337,6 +341,11 @@ void FPVObjectInteraction::ObjectInteraction(const FManagedArrayCollection& InCo
 						{
 							PointsToRemove[BranchPoints[SiblingPointIndex]] = true;
 						}
+						if (BranchPointIndex <= 1)
+						{
+							PointsToRemove[BranchPoints[0]] = true;
+							BranchesToRemove[BranchIndex] = true;
+						}
 						for (const int32 FoliageEntryId : FoliageFacade.GetFoliageEntryIdsForBranch(BranchIndex))
 						{
 							const float FoliageLFR = FoliageFacade.GetLengthFromRoot(FoliageEntryId);
@@ -347,13 +356,13 @@ void FPVObjectInteraction::ObjectInteraction(const FManagedArrayCollection& InCo
 						}
 
 						const float Ratio = static_cast<float>(BranchPointIndex) / static_cast<float>(BranchPoints.Num());
-						
+
 						// Rescale the branches based on the cut point
 						for (int32 Index = 0; Index <= BranchPointIndex; ++Index)
 						{
 							PointFacade.SetPointScale(BranchPoints[Index], PointFacade.GetPointScale(BranchPoints[Index]) * Ratio);
 						}
-						
+
 						for (int32 ChildBranch : BranchFacade.GetChildren(BranchIndex))
 						{
 							if (const int32 ChildBranchIndex = BranchFacade.GetBranchNumbers().Find(ChildBranch); ChildBranchIndex != INDEX_NONE)

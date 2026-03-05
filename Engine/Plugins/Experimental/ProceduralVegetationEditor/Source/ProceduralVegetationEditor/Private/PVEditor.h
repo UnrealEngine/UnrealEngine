@@ -67,6 +67,9 @@ protected:
 	static TSharedRef<SCollectionSpreadSheetWidget> CreateCollectionSpreadSheetWidget();
 
 private:
+	UPVEditorMode* GetEditorMode() const;
+	UPVEditorMode* GetEditorModeChecked() const;
+
 	FPCGStack GetStackFromPin(const UPCGPin* InPin) const;
 
 	const UPVData* GetDataFromPin(const UPCGPin* InPin);

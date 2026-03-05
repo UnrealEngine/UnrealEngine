@@ -46,6 +46,9 @@
 
 #include "Subsystems/PCGEngineSubsystem.h"
 
+#include "Tools/EdModeInteractiveToolsContext.h"
+#include "Tools/PVEditorMode.h"
+
 #include "Widgets/SPVExportSelectionDialog.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -381,7 +384,12 @@ TSharedRef<SPCGEditorViewport> FPVEditor::CreateViewportWidget()
 	TSharedPtr<SPVEditorViewport> ViewportWidget = nullptr;
 	if (EditorViewport == nullptr)
 	{
-		EditorViewport = ViewportWidget = SNew(SPVEditorViewport);
+		FAssetEditorModeManager* ModeManager = static_cast<FAssetEditorModeManager*>(&GetEditorModeManager());
+		EditorViewport = ViewportWidget = SNew(SPVEditorViewport).ModeTools(ModeManager);
+
+		ModeManager->SetPreviewScene(ViewportWidget->GetAdvancedPreviewScene());
+		ModeManager->SetSupportsViewportITF(true);
+		ModeManager->ActivateMode(UPVEditorMode::EM_PVEditorModeId);
 	}
 	else
 	{
@@ -394,6 +402,16 @@ TSharedRef<SPCGEditorViewport> FPVEditor::CreateViewportWidget()
 TSharedRef<SCollectionSpreadSheetWidget> FPVEditor::CreateCollectionSpreadSheetWidget()
 {
 	return SNew(SCollectionSpreadSheetWidget);
+}
+
+UPVEditorMode* FPVEditor::GetEditorMode() const
+{
+	return Cast<UPVEditorMode>(EditorModeManager->GetActiveScriptableMode(UPVEditorMode::EM_PVEditorModeId));
+}
+
+UPVEditorMode* FPVEditor::GetEditorModeChecked() const
+{
+	return CastChecked<UPVEditorMode>(EditorModeManager->GetActiveScriptableMode(UPVEditorMode::EM_PVEditorModeId));
 }
 
 FPCGStack FPVEditor::GetStackFromPin(const UPCGPin* InPin) const
@@ -439,6 +457,19 @@ void FPVEditor::OnNodeInspected(const FPCGStack& InPCGStack)
 {
 	UpdateInspectedCollection();
 	UpdateStats();
+
+	if (NodeBeingInspected)
+	{
+		if (UPVEditorMode* const EditorMode = GetEditorMode())
+		{
+			FPVToolsRegistry& ToolRegistry = EditorMode->GetToolRegistry();
+			const UPVData* const NodeData = GetDataFromPin(GetInPinFromNode(GetNodeBeingInspected()));
+			if (!ToolRegistry.StartToolForNode(GetNodeSettings(GetNodeBeingInspected()), NodeData))
+			{
+				ToolRegistry.ShutdownCurrentTool(EToolShutdownType::Accept);
+			}
+		}
+	}
 }
 
 void FPVEditor::ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode)
@@ -447,16 +478,23 @@ void FPVEditor::ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode)
 	{
 		return;
 	}
-	
+
 	if (UPVBaseSettings* Settings = GetNodeSettings(InNode->GetPCGNode()))
 	{
 		if (EditorViewport.IsValid())
 		{
 			EditorViewport->OnNodeInspectionChanged(Settings);
 		}
-
-		SetNodeBeingInspected(InNode);
 	}
+	else
+	{
+		if (EditorViewport.IsValid())
+		{
+			EditorViewport->ClearNodeInspection();
+		}
+	}
+
+	SetNodeBeingInspected(InNode);
 }
 
 void FPVEditor::OnLockNodeSelection()
@@ -467,6 +505,11 @@ void FPVEditor::OnLockNodeSelection()
 	if (UPVBaseSettings* NodeBeingInspectedSettings = GetNodeSettings(GetNodeBeingInspected()))
 	{
 		NodeBeingInspectedSettings->bLockInspection = !NodeBeingInspectedSettings->bLockInspection;
+	}
+
+	if (!SelectedNode || !SelectedNodeSettings)
+	{
+		return;
 	}
 
 	if (NodeBeingInspected != SelectedNode)
@@ -575,11 +618,6 @@ void FPVEditor::UpdateCollectionSpreadSheet()
 			}
 		}
 
-		// TODO: Check if there is a way to select default output
-		// if (GetOutPinFromNode(NodeBeingInspected))
-		// {
-		// 	CollectionSpreadSheetWidget->GetCollectionTable()->SetSelectedOutput(PCGPinConstants::DefaultOutputLabel);
-		// }
 
 		CollectionSpreadSheetWidget->RefreshWidget();
 	}
