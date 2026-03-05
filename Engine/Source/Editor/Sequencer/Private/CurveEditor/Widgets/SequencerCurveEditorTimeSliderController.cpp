@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Widgets/CurveEditor/SequencerCurveEditorTimeSliderController.h"
+
+#include "SequencerCurveEditorTimeSliderController.h"
+
 #include "CurveEditor.h"
 #include "Sequencer.h"
 #include "SequencerSettings.h"

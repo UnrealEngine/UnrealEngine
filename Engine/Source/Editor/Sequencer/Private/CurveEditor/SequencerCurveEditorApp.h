@@ -2,9 +2,9 @@
 
 #pragma once
 
+#include "CurveEditor/Views/CurveEditorWidgetOwner.h"
 #include "Integration/CurveEditorCommandBinder.h"
 #include "Integration/Selection/SelectionSyncRootLogic.h"
-#include "MVVM/Views/CurveEditor/CurveEditorWidgetOwner.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 

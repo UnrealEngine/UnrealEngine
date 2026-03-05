@@ -3,19 +3,13 @@
 #include "MVVM/CurveEditorIntegrationExtension.h"
 
 #include "CurveEditor.h"
-#include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
+#include "CurveEditor/SequencerCurveEditorApp.h"
 #include "MVVM/CurveEditorExtension.h"
-#include "MVVM/Extensions/ICurveEditorTreeItemExtension.h"
-#include "MVVM/SharedViewModelData.h"
-#include "MVVM/TrackModelStorageExtension.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/SequenceModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/ViewModel.h"
-#include "MVVM/ViewModels/ViewModelIterators.h"
 #include "SequencerSettings.h"
-#include "CurveEditor/SequencerCurveEditorApp.h"
-#include "Views/CurveEditor/CurveEditorWidgetOwner.h"
 
 namespace UE
 {

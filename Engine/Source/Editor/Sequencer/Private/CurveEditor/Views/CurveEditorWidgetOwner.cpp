@@ -2,6 +2,9 @@
 
 #include "CurveEditorWidgetOwner.h"
 
+#include "CurveEditor/Widgets/SSequencerCurveEditor.h"
+#include "CurveEditor/Widgets/Tree/SCurveTreeContent.h"
+#include "CurveEditor/Widgets/Tree/SOldCurveTreeContent.h"
 #include "Filters/SCurveEditorFilterPanel.h"
 #include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
 #include "Filters/Widgets/Linking/SFilterBarSwitcher.h"
@@ -12,11 +15,8 @@
 #include "SCurveEditorPanel.h"
 #include "SCurveEditorToolProperties.h"
 #include "SCurveKeyDetailPanel.h"
-#include "SCurveTreeContent.h"
-#include "SOldCurveTreeContent.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
-#include "Widgets/CurveEditor/SSequencerCurveEditor.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Docking/SDockTab.h"
 

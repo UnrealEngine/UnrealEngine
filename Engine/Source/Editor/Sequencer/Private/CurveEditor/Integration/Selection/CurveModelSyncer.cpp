@@ -3,15 +3,15 @@
 #include "CurveModelSyncer.h"
 
 #include "CurveEditor.h"
-#include "Sequencer.h"
+#include "CurveEditor/Views/CurveEditorWidgetOwner.h"
 #include "Filters/ViewModels/Linking/ILinkedFilterViewModel.h"
-#include "Modification/Utils/ScopedSelectionChange.h"
-#include "MVVM/SharedViewModelData.h"
-#include "MVVM/ViewModelPtr.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/Selection/Selection.h"
+#include "MVVM/SharedViewModelData.h"
+#include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
-#include "MVVM/Views/CurveEditor/CurveEditorWidgetOwner.h"
+#include "Modification/Utils/ScopedSelectionChange.h"
+#include "Sequencer.h"
 #include "Tree/CurveEditorTree.h"
 
 namespace UE::Sequencer

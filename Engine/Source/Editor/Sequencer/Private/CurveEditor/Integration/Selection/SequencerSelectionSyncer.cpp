@@ -3,11 +3,11 @@
 #include "SequencerSelectionSyncer.h"
 
 #include "CurveEditor.h"
-#include "Sequencer.h"
+#include "CurveEditor/Views/SelectionSyncUtils.h"
 #include "MVVM/Selection/Selection.h"
-#include "MVVM/Views/CurveEditor/SelectionSyncUtils.h"
-#include "Misc/ScopeExit.h"
 #include "MVVM/Views/SOutlinerView.h"
+#include "Misc/ScopeExit.h"
+#include "Sequencer.h"
 
 namespace UE::Sequencer
 {

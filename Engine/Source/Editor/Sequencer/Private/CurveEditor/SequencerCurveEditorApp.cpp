@@ -7,14 +7,14 @@
 #include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
 #include "Filters/ViewModels/Linking/MakeLinkedFilterViewModelArgs.h"
 #include "ICurveEditorModule.h"
+#include "MVVM/CurveEditorExtension.h"
 #include "MVVM/ViewModels/SequencerEditorViewModelImpl.h"
 #include "Specializations/SequencerCurveEditor.h"
 #include "Specializations/SequencerCurveEditorBounds.h"
 #include "Specializations/SequencerCurveEditorToolbarExtender.h"
 #include "Specializations/SequencerCurveModelUtils.h"
 #include "TimeSliderArgs.h"
-#include "MVVM/CurveEditorExtension.h"
-#include "Widgets/CurveEditor/SequencerCurveEditorTimeSliderController.h"
+#include "Widgets/SequencerCurveEditorTimeSliderController.h"
 
 namespace UE::Sequencer
 {
