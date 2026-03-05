@@ -15,7 +15,6 @@
 #include "Dataflow/DataflowSNodeFactories.h"
 #include "Dataflow/DebugDrawText3dVisualization.h"
 #include "Dataflow/MeshStatsConstructionVisualization.h"
-#include "Dataflow/MeshConstructionVisualization.h"
 #include "Dataflow/ScalarVertexPropertyGroupCustomization.h"
 #include "Dataflow/DataflowAnyTypeCustomization.h"
 #include "Dataflow/DataflowToolRegistry.h"

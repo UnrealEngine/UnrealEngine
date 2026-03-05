@@ -178,32 +178,6 @@ void FDataflowConstructionScene::TickDataflowScene(const float DeltaSeconds)
 	}
 }
 
-void FDataflowConstructionScene::FDebugMesh::Reset()
-{
-	VertexMap.Reset();
-	FaceMap.Reset();
-}
-
-void FDataflowConstructionScene::FDebugMesh::Build(const TArray<TObjectPtr<UDynamicMeshComponent>>& InDynamicMeshComponents)
-{
-	ResultMesh.Clear();
-	ResultMesh.EnableAttributes();
-
-	for (const UDynamicMeshComponent* const DynamicMeshComponent : InDynamicMeshComponents)
-	{
-		if (const UE::Geometry::FDynamicMesh3* const Mesh = DynamicMeshComponent->GetMesh())
-		{
-			ResultMesh.AppendWithOffsets(*Mesh);
-		}
-	}
-
-	// Disable it for now
-	// TODO: Optimize this
-#if 0
-	Spatial = UE::Geometry::FDynamicMeshAABBTree3(&ResultMesh, true);
-#endif
-}
-
 void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 {
 	using namespace UE::Geometry;//FDynamicMesh3
@@ -248,9 +222,6 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 				}
 			}
 		}
-	
-		// Build a single mesh out of all the components
-		DebugMesh.Build(GetDynamicMeshComponents());
 	}
 
 	UpdateFloorVisibility();
@@ -566,37 +537,6 @@ void FDataflowConstructionScene::SelectNodeComponents(const UDataflowEdNode* EdN
 	}
 }
 
-void FDataflowConstructionScene::UpdateDebugMesh(const GeometryCollection::Facades::FRenderingFacade& RenderingFacade)
-{
-	DebugMesh.Reset();
-
-	int32 VertexIndex = 0;
-	int32 FaceIndex = 0;
-
-	const int32 NumGeometry = RenderingFacade.NumGeometry();
-	for (int32 MeshIndex = 0; MeshIndex < NumGeometry; ++MeshIndex)
-	{
-		// Accumulate in a unified debug mesh for visualization
-		// todo(dataflow) : we should get rid of this eventually as this is costly to build and maintain
-		const TManagedArray<int32>& VertexStart = RenderingFacade.GetVertexStart();
-		const TManagedArray<int32>& VertexCount = RenderingFacade.GetVertexCount();
-		for (int32 Idx = 0; Idx < VertexCount[MeshIndex]; ++Idx)
-		{
-			DebugMesh.VertexMap.Add(VertexIndex, VertexStart[MeshIndex] + Idx);
-			VertexIndex++;
-		}
-
-		const TManagedArray<int32>& FaceStart = RenderingFacade.GetIndicesStart();
-		const TManagedArray<int32>& FaceCount = RenderingFacade.GetIndicesCount();
-		for (int32 Idx = 0; Idx < FaceCount[MeshIndex]; ++Idx)
-		{
-			DebugMesh.FaceMap.Add(FaceIndex, FaceStart[MeshIndex] + Idx);
-			FaceIndex++;
-		}
-	}
-}
-
-
 TArray<UMaterialInterface*> FDataflowConstructionScene::GetMaterialsFromRenderingFacade(const GeometryCollection::Facades::FRenderingFacade& RenderingFacade, int32 MeshIndex)
 {
 	TArray<UMaterialInterface*> Materials;
@@ -730,7 +670,6 @@ void FDataflowConstructionScene::UpdateComponentsFromNode(const UDataflowEdNode*
 
 					ProgressNotification.AddProgress(GeometryProgress);
 				}
-				UpdateDebugMesh(RenderingFacade);
 			}
 			else // New method where rendering callbacks generate primitive components directly by output types
 			{

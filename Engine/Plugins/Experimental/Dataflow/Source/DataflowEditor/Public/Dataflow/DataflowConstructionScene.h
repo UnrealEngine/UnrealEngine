@@ -40,17 +40,6 @@ class FDataflowConstructionScene : public FDataflowPreviewSceneBase
 	/*(const void* ObjectPointer, const int32 ObjectIndex)*/
 	typedef TPair<TObjectPtr<const UDataflowEdNode>, int32> FDataflowRenderKey;
 
-	struct FDebugMesh
-	{
-		UE::Geometry::FDynamicMesh3 ResultMesh;
-		UE::Geometry::FDynamicMeshAABBTree3 Spatial;
-		TMap<int32, int32> VertexMap;
-		TMap<int32, int32> FaceMap;
-
-		void Reset();
-		void Build(const TArray<TObjectPtr<UDynamicMeshComponent>>& InDynamicMeshComponents);
-	};
-
 public:
 
 	inline static FName DebugMeshComponentTag = TEXT("MeshDebugComponent");
@@ -91,8 +80,6 @@ public:
 	/** select only the components that are relates to a specific node */
 	UE_API void SelectNodeComponents(const UDataflowEdNode* EdNode);
 
-	FDebugMesh DebugMesh;
-
 	/** Get the render settings for matching the selected nodes */
 	UE_API TArray<UDataflowRenderableTypeSettings*> GetRenderableTypeSettings() const;
 
@@ -131,8 +118,6 @@ private:
 
 	/** Remove the scene component from selection and destroy it */
 	UE_API void RemoveSceneComponent(USelection* SelectedComponents, UPrimitiveComponent* PrimitiveComponent);
-
-	void UpdateDebugMesh(const GeometryCollection::Facades::FRenderingFacade& RenderingFacade);
 
 	/** update floor visibility based on the view type */
 	void UpdateFloorVisibility();
