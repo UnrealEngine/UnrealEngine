@@ -663,6 +663,16 @@ namespace EpicGames.Core
 					if (JsonLogEvent.TryParse(data, out jsonEvent))
 					{
 						ProcessData(true);
+
+						if (Regex.IsMatch(line, @"\\u003c-- Suspend Log Parsing --\\u003e", RegexOptions.IgnoreCase))
+						{
+							_matchingEnabled--;
+						}
+						else if (Regex.IsMatch(line, @"\\u003c-- Resume Log Parsing --\\u003e", RegexOptions.IgnoreCase))
+						{
+							_matchingEnabled++;
+						}
+
 						if (!TryIgnoreStructuredEvent(jsonEvent))
 						{
 							_logger.Log(jsonEvent.Level, jsonEvent.EventId, jsonEvent, null, JsonLogEvent.Format);
