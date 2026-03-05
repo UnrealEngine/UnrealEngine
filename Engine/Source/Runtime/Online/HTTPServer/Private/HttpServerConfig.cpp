@@ -4,9 +4,17 @@
 #include "CoreMinimal.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "HAL/IConsoleManager.h"
 
 DEFINE_LOG_CATEGORY(LogHttpServerConfig)
 
+TAutoConsoleVariable<bool> CVarHttpServerDefaultReuseAddressAndPortEnabled(
+	TEXT("HTTPServer.DefaultReuseAddressAndPortEnabled"),
+	false,
+	TEXT("When enabled, http server will reuse address and port without raising error")
+);
+
+// TODO: static FString will cause mem leaks warnings in Insights, try to use macro or member ptr in http server module instead
 namespace FHttpServerConfigCache
 {
 	static FDelegateHandle ConfigSectionChangedHandle;
@@ -53,7 +61,10 @@ const FHttpServerListenerConfig FHttpServerConfig::GetListenerConfig(uint32 Port
 		GConfig->GetInt(*IniSectionNameHTTPServerListeners, TEXT("DefaultBufferSize"), CacheListenerConfig.BufferSize, GEngineIni);
 		GConfig->GetInt(*IniSectionNameHTTPServerListeners, TEXT("DefaultConnectionsBacklogSize"), CacheListenerConfig.ConnectionsBacklogSize, GEngineIni);
 		GConfig->GetInt(*IniSectionNameHTTPServerListeners, TEXT("DefaultMaxConnectionsAcceptPerFrame"), CacheListenerConfig.MaxConnectionsAcceptPerFrame, GEngineIni);
-		GConfig->GetBool(*IniSectionNameHTTPServerListeners, TEXT("DefaultReuseAddressAndPort"), CacheListenerConfig.bReuseAddressAndPort, GEngineIni);
+		if (!GConfig->GetBool(*IniSectionNameHTTPServerListeners, TEXT("DefaultReuseAddressAndPort"), CacheListenerConfig.bReuseAddressAndPort, GEngineIni))
+		{
+			CacheListenerConfig.bReuseAddressAndPort = CVarHttpServerDefaultReuseAddressAndPortEnabled.GetValueOnAnyThread();
+		}
 
 		GConfig->GetArray(*IniSectionNameHTTPServerListeners, TEXT("ListenerOverrides"), CacheListenerConfigs, GEngineIni);
 

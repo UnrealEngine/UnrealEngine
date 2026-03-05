@@ -16,6 +16,7 @@
 #include "HttpServerModule.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/QueuedThreadPool.h"
 #include "Misc/ScopeExit.h"
 #include "TestHarness.h"
@@ -3242,11 +3243,17 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Scheme besides http and https c
 	HttpRequest->ProcessRequest();
 }
 
+extern TAutoConsoleVariable<bool> CVarHttpServerDefaultReuseAddressAndPortEnabled;
+
 class FLocalHttpServerFixture : public FWaitUntilCompleteHttpFixture
 {
 public:
 	FLocalHttpServerFixture()
 	{
+		// It could fail to bind the same port between test cases, when previous test is still cleaning up on OS layer
+		// So make sure it can reuse the same address and port
+		CVarHttpServerDefaultReuseAddressAndPortEnabled->Set(true);
+
 		HttpServerModule = new FHttpServerModule();
 		HttpServerModule->StartupModule();
 
@@ -3297,7 +3304,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server can serve large fil
 
 	// Start client request
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
-	HttpRequest->SetURL(TEXT("http://localhost:9000/large_file"));
+	HttpRequest->SetURL(FString::Format(TEXT("http://localhost:{0}/large_file"), {LocalHttpServerPort}));
 	HttpRequest->SetVerb(TEXT("GET"));
 	HttpRequest->OnProcessRequestComplete().BindLambda([FileSize](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
 		CHECK(bSucceeded);
@@ -3330,7 +3337,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server can handle post req
 
 	// Start client request
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
-	HttpRequest->SetURL(TEXT("http://localhost:9000/post_path"));
+	HttpRequest->SetURL(FString::Format(TEXT("http://localhost:{0}/post_path"), {LocalHttpServerPort}));
 	HttpRequest->SetVerb(FHttpConstants::VERB_POST);
 	HttpRequest->SetContent(DataChunk);
 	HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
