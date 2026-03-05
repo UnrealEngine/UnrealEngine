@@ -199,6 +199,17 @@ private:
 	// @return see EPropertyBagResult
 	UE_API EPropertyBagResult WriteVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const;
 
+	// Access a variable's value for read only.
+	// This performs non-recursive locks on the system instance to ensure that concurrent access is respected, so care must be taken calling this from
+	// animation worker tasks as deadlocks can occur.
+	// Type must match strictly, no conversions are performed.
+	// Can be called on any thread.
+	// @param	InVariable			The variable to get the value of
+	// @param	InType				The type of the variable
+	// @param	InFunction			Function that will be called if no errors occur
+	// @return see EPropertyBagResult
+	UE_API EPropertyBagResult ReadVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const;
+	
 	// Access the supplied system component for reading.
 	// Can be called on any thread.
 	// @param	InFunction			Function that will be called to access the struct

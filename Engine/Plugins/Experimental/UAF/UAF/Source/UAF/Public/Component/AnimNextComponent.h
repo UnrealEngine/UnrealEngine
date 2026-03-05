@@ -94,20 +94,30 @@ class UUAFComponent : public UActorComponent, public UE::UAF::ISystemOutputAdapt
 	virtual void SignalOutputWritten(const UE::UAF::FModuleTaskContext& InContext) override;
 	
 public:
-	// Sets a module variable's value.
+	// Sets a system variable's value.
+	// Note that variables are double-buffered so writing and reading the same variable won't return the new value unless UAF is updated in between.
 	// @param    Name     The name of the variable to set
 	// @param    Value    The value to set the variable to
 	UE_DEPRECATED(5.6, "This function is no longer used, please use SetVariableReference (for Blueprint) or SetVariable that takes a FAnimNextVariableReference")
 	UFUNCTION(BlueprintCallable, Category = "UAF", DisplayName = "Set Variable", CustomThunk, meta = (CustomStructureParam = Value, UnsafeDuringActorConstruction, DeprecatedFunction, DeprecationMessage = "This function has been deprecated, please use Set Variable that takes a variable reference instead"))
 	UAF_API void BlueprintSetVariable(FName Name, int32 Value);
 
-	// Sets a module variable's value.
-	// @param    Name     The variable to set
+	// Sets a system variable's value.
+	// Note that variables are double-buffered so writing and reading the same variable won't return the new value unless UAF is updated in between.
+	// @param    Variable The variable to set
 	// @param    Value    The value to set the variable to
 	UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "UAF", DisplayName = "Set Variable", CustomThunk, meta = (CustomStructureParam = Value, AutoCreateRefTerm = "Variable, Value", UnsafeDuringActorConstruction))
 	UAF_API void BlueprintSetVariableReference(const FAnimNextVariableReference& Variable, const int32& Value);
 
+	// Gets a system variable's value.
+	// Note that variables are double-buffered so writing and reading the same variable won't return the new value unless UAF is updated in between.
+	// @param    Variable The variable to get
+	// @param    Value    The return value of the variable
+	UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "UAF", DisplayName = "Get Variable", CustomThunk, meta = (CustomStructureParam = Value, AutoCreateRefTerm = "Variable, Value", UnsafeDuringActorConstruction))
+	UAF_API void BlueprintGetVariableReference(const FAnimNextVariableReference& Variable, int32& Value);
+	
 	// Set a variable.
+	// Note that variables are double-buffered so writing and reading the same variable won't return the new value unless UAF is updated in between.
 	// @param    InVariable         The variable to set
 	// @param    InValue            The value to set the variable to
 	// @return true if the variable was set correctly
@@ -115,6 +125,17 @@ public:
 	bool SetVariable(const FAnimNextVariableReference& InVariable, const ValueType& InValue)
 	{
 		return SetVariableInternal(InVariable, FAnimNextParamType::GetType<ValueType>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&InValue), sizeof(ValueType))) == EPropertyBagResult::Success;
+	}
+
+	// Get a variable.
+	// Note that variables are double-buffered so writing and reading the same variable won't return the new value unless UAF is updated in between.
+	// @param    InVariable         The variable to get
+	// @param    OutValue           The return value of the variable
+	// @return true if the variable was gotten correctly
+	template <typename ValueType>
+	bool GetVariable(const FAnimNextVariableReference& InVariable, ValueType& OutValue)
+	{
+		return GetVariableInternal(InVariable, FAnimNextParamType::GetType<ValueType>(), TArrayView<uint8>(reinterpret_cast<uint8*>(&OutValue), sizeof(ValueType))) == EPropertyBagResult::Success;
 	}
 
 	// Accesses a variable for writing.
@@ -246,12 +267,19 @@ private:
 
 	DECLARE_FUNCTION(execBlueprintSetVariable);
 	DECLARE_FUNCTION(execBlueprintSetVariableReference);
+	DECLARE_FUNCTION(execBlueprintGetVariableReference);
 
 	// Sets the value of the specified variable
 	UAF_API EPropertyBagResult SetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue);
 
+	// Gets the value of the specified variable, expects OutNewValue to be correctly sized
+	UAF_API EPropertyBagResult GetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutNewValue);
+	
 	// Accesses value of the specified variable for writing
 	UAF_API EPropertyBagResult WriteVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
+
+	// Accesses value of the specified variable for reading
+	UAF_API EPropertyBagResult ReadVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction);
 
 	// Determine what skeletal mesh component to write to
 	USkeletalMeshComponent* DetermineSkeletalMeshComponent() const;

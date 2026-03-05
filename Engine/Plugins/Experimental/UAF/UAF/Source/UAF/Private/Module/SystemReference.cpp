@@ -458,7 +458,7 @@ EPropertyBagResult FSystemReference::SetVariable(const FAnimNextVariableReferenc
 	}
 	return EPropertyBagResult::PropertyNotFound;
 }
-
+		
 EPropertyBagResult FSystemReference::WriteVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const
 {
 	using namespace UE::UAF;
@@ -469,6 +469,15 @@ EPropertyBagResult FSystemReference::WriteVariable(const FAnimNextVariableRefere
 	return EPropertyBagResult::PropertyNotFound;
 }
 
+EPropertyBagResult FSystemReference::ReadVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const
+{
+	if (IsValid())
+	{
+		return Ptr->ReadVariableFromExternal(InVariable, InType, InFunction);
+	}
+	return EPropertyBagResult::PropertyNotFound;
+}
+	
 void FSystemReference::RunEvent(FName InEventName, float InDeltaTime) const
 {
 	using namespace UE::UAF;

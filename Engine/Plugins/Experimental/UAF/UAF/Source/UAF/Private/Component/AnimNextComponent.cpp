@@ -232,6 +232,11 @@ void UUAFComponent::BlueprintSetVariableReference(const FAnimNextVariableReferen
 	checkNoEntry();
 }
 
+void UUAFComponent::BlueprintGetVariableReference(const FAnimNextVariableReference& Variable, int32& Value)
+{
+	checkNoEntry();
+}
+
 DEFINE_FUNCTION(UUAFComponent::execBlueprintSetVariableReference)
 {
 	using namespace UE::UAF;
@@ -328,14 +333,152 @@ DEFINE_FUNCTION(UUAFComponent::execBlueprintSetVariableReference)
 	}
 }
 
+DEFINE_FUNCTION(UUAFComponent::execBlueprintGetVariableReference)
+{
+	using namespace UE::UAF;
+
+	P_GET_STRUCT_REF(FAnimNextVariableReference, Variable);
+
+	const FProperty* VariableProperty = Variable.ResolveProperty();
+	if (VariableProperty == nullptr)
+	{
+		P_FINISH;
+
+		FBlueprintExceptionInfo ExceptionInfo(
+			EBlueprintExceptionType::AbortExecution,
+			FText::Format(NSLOCTEXT("UAFComponent", "UAFComponent_GetVariablePropertyError", "Failed to resolve the property {0} of variable reference"), FText::FromName(Variable.GetName()))
+		);
+
+		FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+		return;
+	}
+	
+	if (Variable.GetName() == NAME_None || Variable.GetObject() == nullptr)
+	{
+		P_FINISH;
+
+		FBlueprintExceptionInfo ExceptionInfo(
+			EBlueprintExceptionType::NonFatalError,
+			NSLOCTEXT("UAFComponent", "UAFComponent_GetVariableInvalidWarning", "Invalid variable supplied to Get Variable")
+		);
+
+		FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+		return;
+	}
+
+	// Read wildcard Value input.
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.MostRecentPropertyContainer = nullptr;
+	Stack.StepCompiledIn<FProperty>(nullptr);
+
+	const FProperty* TargetProperty = Stack.MostRecentProperty;
+	void* TargetPtr = Stack.MostRecentPropertyAddress;
+
+	P_FINISH;
+	
+	if (!TargetProperty || !TargetPtr)
+	{
+		FBlueprintExceptionInfo ExceptionInfo(
+			EBlueprintExceptionType::AbortExecution,
+			NSLOCTEXT("UAFComponent", "UAFComponent_GetVariableInvalidValueWarning", "Failed to resolve the value for Get Variable")
+		);
+		
+		FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+		return;
+	}
+
+	if (!TargetProperty->SameType(VariableProperty))
+	{
+		FBlueprintExceptionInfo ExceptionInfo(
+			EBlueprintExceptionType::AbortExecution,
+			NSLOCTEXT("UAFComponent", "UAFComponent_GetVariablePropertyTypeMismatchWarning", "Pin property type does not match variable property type")
+		);
+		
+		FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+		return;
+	}
+
+	EPropertyBagResult Result = EPropertyBagResult::Success;
+	
+	P_NATIVE_BEGIN;
+	{
+		FAnimNextParamType Type = FAnimNextParamType::FromProperty(VariableProperty);
+
+		Result = P_THIS->ReadVariableInternal(Variable, Type, [TargetProperty, TargetPtr](TConstArrayView<uint8> VariableValue)
+			{
+				check(TargetProperty->GetElementSize() == VariableValue.Num());
+				TargetProperty->CopyCompleteValue(TargetPtr, VariableValue.GetData());
+			});
+	}
+	P_NATIVE_END;
+
+	switch (Result)
+	{
+	case EPropertyBagResult::Success:
+		{
+			break;
+		}
+	case EPropertyBagResult::TypeMismatch:
+		{
+			FBlueprintExceptionInfo ExceptionInfo(
+				EBlueprintExceptionType::NonFatalError,
+				FText::Format(NSLOCTEXT("UAFComponent", "UAFComponent_GetVariableTypeMismatch", "Incompatible type supplied for variable '{0}'"), FText::FromName(Variable.GetName()))
+			);
+
+			FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+			break;
+		}
+	case EPropertyBagResult::PropertyNotFound:
+		{
+			FBlueprintExceptionInfo ExceptionInfo(
+				EBlueprintExceptionType::NonFatalError,
+				FText::Format(NSLOCTEXT("UAFComponent", "UAFComponent_GetVariableNotFoundWarning", "Unknown variable name '{0}' supplied to Get Variable"), FText::FromName(Variable.GetName()))
+			);
+
+			FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+			break;
+		}
+	case EPropertyBagResult::OutOfBounds:
+	case EPropertyBagResult::DuplicatedValue:
+		{
+			FBlueprintExceptionInfo ExceptionInfo(
+				EBlueprintExceptionType::NonFatalError,
+				FText::Format(NSLOCTEXT("UAFComponent", "UAFComponent_GetVariableUnknownWarning", "Unexpected internal error when calling Get Variable for '{0}'"), FText::FromName(Variable.GetName()))
+			);
+
+			FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+			break;
+		}
+	}
+}
+
 EPropertyBagResult UUAFComponent::SetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
 {
 	return SystemReference.SetVariable(InVariable, InType, InNewValue);
 }
 
+EPropertyBagResult UUAFComponent::GetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutNewValue)
+{
+	const FProperty* Property = InVariable.ResolveProperty();
+	if (Property)
+	{
+		return SystemReference.ReadVariable(InVariable, InType, [&](TConstArrayView<uint8> VariableValue)
+		{
+			check(OutNewValue.Num() == VariableValue.Num());
+			Property->CopyCompleteValue(OutNewValue.GetData(), VariableValue.GetData());
+		});
+	}
+	return EPropertyBagResult::PropertyNotFound;
+}
+
 EPropertyBagResult UUAFComponent::WriteVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
 {
 	return SystemReference.WriteVariable(InVariable, InType, InFunction);
+}
+
+EPropertyBagResult UUAFComponent::ReadVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
+{
+	return SystemReference.ReadVariable(InVariable, InType, InFunction);
 }
 
 void UUAFComponent::Activate(bool bReset)
