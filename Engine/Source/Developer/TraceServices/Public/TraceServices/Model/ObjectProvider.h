@@ -1,0 +1,164 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+
+#include "Templates/Function.h"
+#include "UObject/NameTypes.h"
+
+// TraceServices
+#include "TraceServices/Model/AnalysisSession.h"
+
+namespace TraceServices
+{
+
+struct FObjectInfo
+{
+	uint32 Id = uint32(-1);
+	uint32 ClassId = uint32(-1);
+	uint32 OuterId = uint32(-1);
+	uint32 PackageId = uint32(-1);
+	const TCHAR* Name = nullptr;
+	const TCHAR* VersePath = nullptr;
+	uint32 Flags = 0;
+	int32 StructureSize = 0;
+	uint64 SystemMemoryBytes = 0;
+	uint64 VideoMemoryBytes = 0;
+	uint64 _Reserved = 0;
+};
+
+struct FObjectReferenceInfo
+{
+	uint32 ReferencerId = 0;
+	uint32 ObjectId = 0;
+};
+
+class IObjectSnapshot
+{
+public:
+	virtual ~IObjectSnapshot() = default;
+	virtual uint32 GetId() const = 0;
+	virtual double GetStartTime() const = 0;
+	virtual double GetEndTime() const = 0;
+	virtual const FObjectInfo* GetObject(uint32 Id) const = 0;
+	virtual uint32 GetNumObjects() const = 0;
+	virtual uint32 GetNumReferences() const = 0;
+	virtual TConstArrayView<FObjectInfo> GetObjectsArray() const = 0;
+	virtual TConstArrayView<FObjectReferenceInfo> GetReferencesArray() const = 0;
+	virtual void SaveAs(const TCHAR* CsvFileName) const = 0;
+};
+
+class IObjectEditableSnapshot : public IObjectSnapshot
+{
+public:
+	virtual ~IObjectEditableSnapshot() = default;
+};
+
+class IObjectProvider : public IProvider
+{
+public:
+	virtual ~IObjectProvider() = default;
+
+	virtual void BeginRead() const = 0;
+	virtual void EndRead() const = 0;
+	virtual void ReadAccessCheck() const = 0;
+
+	/**
+	 * Enumerates the available objects.
+	 * The enumeration stops if the callback returns false.
+	*/
+	virtual void EnumerateObjects(uint32 SnapshotId, TFunctionRef<bool(const FObjectInfo&)> Callback) const = 0;
+
+	/**
+	 * Gets the object with the specified Id.
+	 * The resulting pointer is valid only under the current read lock.
+	 */
+	virtual const FObjectInfo* GetObject(uint32 SnapshotId, uint32 ObjectId) const = 0;
+
+	/**
+	 * Finds the object with the specified name.
+	 * The resulting pointer is valid only under the current read lock.
+	 */
+	virtual const FObjectInfo* FindObject(uint32 SnapshotId, FStringView Name) const = 0;
+
+	/**
+	 * Gets the number of available snapshots.
+	 */
+	virtual uint32 GetNumSnapshots() const = 0;
+
+	/**
+	 * Enumerates the available snapshots.
+	 * The enumeration stops if the callback returns false.
+	 */
+	virtual void EnumerateSnapshots(TFunctionRef<bool(const IObjectSnapshot&)> Callback) const = 0;
+
+	/**
+	 * Gets the snapshot with the specified Id.
+	 * The resulting pointer is valid only under the current read lock.
+	 */
+	virtual const IObjectSnapshot* GetSnapshot(uint32 SnapshotId) const = 0;
+
+	/**
+	 * Finds the last snapshot with StartTime <= provided Time.
+	 * The resulting pointer is valid only under the current read lock.
+	 */
+	virtual const IObjectSnapshot* GetLowerBoundSnapshot(double Time) const = 0;
+};
+
+class IEditableObjectProvider : public IEditableProvider
+{
+public:
+	virtual ~IEditableObjectProvider() = default;
+
+	/**
+	 * Gets the current snapshot.
+	 * The resulting pointer is valid only under the current edit lock.
+	 */
+	virtual IObjectEditableSnapshot* GetCurrentSnapshot() = 0;
+
+	/**
+	 * Begins a new snapshot.
+	 * The resulting pointer is valid only under the current edit lock.
+	 */
+	virtual IObjectEditableSnapshot* BeginSnapshot(double Time) = 0;
+
+	/**
+	 * Ends the current snapshot.
+	 * The resulting pointer is valid only under the current edit lock.
+	 */
+	virtual IObjectEditableSnapshot* EndSnapshot(double Time) = 0;
+
+	/**
+	 * Adds an object declaration, to the current snapshot.
+	 * It is only valid to call this between BeginSnapshot() and EndSnapshot() calls.
+	 * The resulting pointer is valid only under the current edit lock.
+	 */
+	virtual FObjectInfo* AddObject(
+		uint32 ObjectId,
+		uint32 ClassId,
+		uint32 OuterId,
+		uint32 PackageId,
+		const TCHAR* PersistentName,
+		const TCHAR* PersistentVersePath,
+		uint32 Flags) = 0;
+
+	/**
+	 * Adds a dependency between objects, to the current snapshot.
+	 * It is only valid to call this between BeginSnapshot() and EndSnapshot() calls.
+	 * The resulting pointer is valid only under the current edit lock.
+	 */
+	virtual FObjectReferenceInfo* AddObjectReference(uint32 ReferencerId, uint32 ObjectId) = 0;
+
+	/**
+	 * Gets the read provider.
+	 * @returns The read only provider or nullptr if not available.
+	 */
+	virtual const IObjectProvider* GetReadProvider() const { return nullptr; }
+};
+
+TRACESERVICES_API FName GetObjectProviderName();
+TRACESERVICES_API const IObjectProvider* ReadObjectProvider(const IAnalysisSession& Session);
+TRACESERVICES_API IEditableObjectProvider* EditObjectProvider(IAnalysisSession& Session);
+
+} // namespace TraceServices

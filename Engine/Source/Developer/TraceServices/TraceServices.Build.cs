@@ -12,6 +12,7 @@ public class TraceServices : ModuleRules
 			new string[] {
 				"Cbor",
 				"Core",
+				"CoreUObject",
 				"SymsLib",
 				"TraceAnalysis",
 			}
