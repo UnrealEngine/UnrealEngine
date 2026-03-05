@@ -10,6 +10,7 @@
 #define UE_API METAHUMANPIPELINE_API
 
 class UDNAAsset;
+class IDNAReader;
 class IMetaHumanFaceTrackerInterface;
 class IDepthGeneratorInterface;
 class IOpticalFlowInterface;
@@ -31,7 +32,9 @@ public:
 	FString DNAFile;
 	TArray<uint8> BrowJSONData;
 	TArray<uint8> PCARigMemoryBuffer;
+	UE_DEPRECATED(5.8, "Use DNAReader instead, DNAAsset has been deprecated.")
 	TWeakObjectPtr<UDNAAsset> DNAAsset;
+	TSharedPtr<IDNAReader> DNAReader;
 	TArray<FCameraCalibration> Calibrations;
 	FString Camera;
 	TArray<uint8> PredictiveWithoutTeethSolver; // use for the global teeth solve

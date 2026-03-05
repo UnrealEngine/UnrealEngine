@@ -22,22 +22,32 @@ bool FFaceTrackerPostProcessingFilterNode::Start(const TSharedPtr<FPipelineData>
 	if (!Filter->Init(TemplateData, ConfigData))
 	{
 		InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
-		InPipelineData->SetErrorNodeMessage("Failed to load initialise the post processing filter");
+		InPipelineData->SetErrorNodeMessage("Failed to load initialize the post processing filter");
 		return false;
 	}
 
 	bool bLoadedDNA = false;
 
-	if (!DNAAsset.IsExplicitlyNull())
+	if (DNAReader.IsValid())
 	{
-		if (DNAAsset.IsValid())
-		{
-			bLoadedDNA = Filter->LoadDNA(DNAAsset.Get(), bSolveForTweakers ? HierarchicalDefinitionsData : DefinitionsData);
-		}
+		bLoadedDNA = Filter->LoadDNA(DNAReader, bSolveForTweakers ? HierarchicalDefinitionsData : DefinitionsData);
+	}
+	else if (!DNAFile.IsEmpty())
+	{
+		bLoadedDNA = Filter->LoadDNA(DNAFile, bSolveForTweakers ? HierarchicalDefinitionsData : DefinitionsData);
 	}
 	else
 	{
-		bLoadedDNA = Filter->LoadDNA(DNAFile, bSolveForTweakers ? HierarchicalDefinitionsData : DefinitionsData);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// fallback
+		if (!DNAAsset.IsExplicitlyNull())
+		{
+			if (DNAAsset.IsValid())
+			{
+				bLoadedDNA = Filter->LoadDNA(DNAAsset.Get(), bSolveForTweakers ? HierarchicalDefinitionsData : DefinitionsData);
+			}
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	if (!bLoadedDNA)

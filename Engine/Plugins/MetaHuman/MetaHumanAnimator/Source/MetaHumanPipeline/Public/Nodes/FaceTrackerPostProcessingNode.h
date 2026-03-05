@@ -32,7 +32,9 @@ public:
 	FString DefinitionsData;
 	FString HierarchicalDefinitionsData;
 	FString DNAFile;
+	UE_DEPRECATED(5.8, "Use DNAReader instead, DNAAsset has been deprecated.")
 	TWeakObjectPtr<UDNAAsset> DNAAsset;
+	TSharedPtr<IDNAReader> DNAReader;
 	TArray<FCameraCalibration> Calibrations;
 	FString Camera;
 	TArray<uint8> PredictiveWithoutTeethSolver; // use for the global teeth solve

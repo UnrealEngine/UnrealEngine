@@ -49,16 +49,26 @@ bool FFaceTrackerStereoNode::Start(const TSharedPtr<FPipelineData>& InPipelineDa
 
 	bool bLoadedDNA = false;
 
-	if (!DNAAsset.IsExplicitlyNull())
+	if(DNAReader.IsValid())
 	{
-		if (DNAAsset.IsValid())
-		{
-			bLoadedDNA = Tracker->LoadDNA(DNAAsset.Get());
-		}
+		bLoadedDNA = Tracker->LoadDNA(DNAReader);
+	}
+	else if(!DNAFile.IsEmpty())
+	{
+		bLoadedDNA = Tracker->LoadDNA(DNAFile);
 	}
 	else
 	{
-		bLoadedDNA = Tracker->LoadDNA(DNAFile);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// fallback
+		if (!DNAAsset.IsExplicitlyNull())
+		{
+			if (DNAAsset.IsValid())
+			{
+				bLoadedDNA = Tracker->LoadDNA(DNAAsset.Get());
+			}
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	if (!bLoadedDNA)
@@ -206,16 +216,26 @@ bool FFaceTrackerIPhoneNode::Start(const TSharedPtr<FPipelineData>& InPipelineDa
 
 	bool bLoadedDNA = false;
 
-	if (!DNAAsset.IsExplicitlyNull())
+	if (DNAReader.IsValid())
 	{
-		if (DNAAsset.IsValid())
-		{
-			bLoadedDNA = Tracker->LoadDNA(DNAAsset.Get());
-		}
+		bLoadedDNA = Tracker->LoadDNA(DNAReader);
+	}
+	else if (!DNAFile.IsEmpty())
+	{
+		bLoadedDNA = Tracker->LoadDNA(DNAFile);
 	}
 	else
 	{
-		bLoadedDNA = Tracker->LoadDNA(DNAFile);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// fallback
+		if (!DNAAsset.IsExplicitlyNull())
+		{
+			if (DNAAsset.IsValid())
+			{
+				bLoadedDNA = Tracker->LoadDNA(DNAAsset.Get());
+			}
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	if (!bLoadedDNA)

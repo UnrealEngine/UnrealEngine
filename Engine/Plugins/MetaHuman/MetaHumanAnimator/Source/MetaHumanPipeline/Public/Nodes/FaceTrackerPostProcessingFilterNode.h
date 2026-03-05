@@ -29,7 +29,9 @@ public:
 	FString DefinitionsData;
 	FString HierarchicalDefinitionsData;
 	FString DNAFile;
+	UE_DEPRECATED(5.8, "Use DNAReader instead, DNAAsset has been deprecated in favor of DNA Reader.")
 	TWeakObjectPtr<UDNAAsset> DNAAsset;
+	TSharedPtr<IDNAReader> DNAReader;
 	TArray<FFrameAnimationData> FrameData;
 	FString DebuggingFolder;
 	bool bSolveForTweakers = false;

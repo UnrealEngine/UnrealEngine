@@ -417,7 +417,17 @@ namespace Wrappers
 
 	bool FMetaHumanConformer::CheckPcaModelFromDnaRigConfig(const FString& InConfigurationJson, UDNAAsset* InDNAAsset)
 	{
-		TArray<uint8> DNA = DNAToBuffer(InDNAAsset);
+		if (!InDNAAsset)
+		{
+			return false;
+		}
+
+		return CheckPcaModelFromDnaRigConfig(InConfigurationJson, InDNAAsset->GetDNAReader());
+	}
+
+	bool FMetaHumanConformer::CheckPcaModelFromDnaRigConfig(const FString& InConfigurationJson, TSharedPtr<IDNAReader> InDNAReader)
+	{
+		TArray<uint8> DNA = DNAToBuffer(InDNAReader);
 
 		pma::ScopedPtr<dna::MemoryStream> InStream = pma::makeScoped<dna::MemoryStream>();
 		InStream->write((const char*)DNA.GetData(), (DNA.Num() * sizeof(uint8)) / sizeof(char));
@@ -681,16 +691,28 @@ namespace Wrappers
 
 	TArray<uint8> FMetaHumanConformer::DNAToBuffer(UDNAAsset* InDNAAsset)
 	{
+		if (!InDNAAsset)
+		{
+			return TArray<uint8>();
+		}
+
+		return DNAToBuffer(InDNAAsset->GetDNAReader());
+	}
+
+	TArray<uint8> FMetaHumanConformer::DNAToBuffer(TSharedPtr<IDNAReader> InDNAReader)
+	{
 		TArray<uint8> Buffer;
 
-		dna::FReader Reader(InDNAAsset);
+		if (!InDNAReader)
+		{
+			return Buffer;
+		}
 
+		// Use the reader directly
 		pma::ScopedPtr<dna::MemoryStream> Stream = pma::makeScoped<trio::MemoryStream>();
 		pma::ScopedPtr<dna::BinaryStreamWriter> Writer = pma::makeScoped<dna::BinaryStreamWriter>(Stream.get());
 
-		// Need to call the base class setFrom() since it works the same as in pre 5.2 versions
-		// The BinaryStreamWriter::setFrom() is a simple copy which does not work for our custom FReader
-		Writer->dna::Writer::setFrom(&Reader);
+		Writer->setFrom(InDNAReader->Unwrap());
 		Writer->write();
 
 		Buffer.SetNumUninitialized((Stream->size() * sizeof(char)) / sizeof(uint8));

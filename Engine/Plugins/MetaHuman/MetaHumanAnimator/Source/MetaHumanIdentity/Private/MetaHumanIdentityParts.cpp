@@ -829,10 +829,10 @@ bool UMetaHumanIdentityFace::CheckRigCompatible() const
 bool UMetaHumanIdentityFace::CheckRigCompatible(FString& OutCompatibilityMsg) const
 {
 	if (RigComponent != nullptr && RigComponent->GetSkeletalMeshAsset() != nullptr)
-	{
-		if (UDNAAsset* SkelMeshDnaAsset = USkelMeshDNAUtils::GetMeshDNA(RigComponent->GetSkeletalMeshAsset()))
+	{	
+		if(TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(RigComponent->GetSkeletalMeshAsset()))
 		{
-			return CheckDNACompatible(SkelMeshDnaAsset->GetDNAReader().Get(), OutCompatibilityMsg);
+			return CheckDNACompatible(DNAReader.Get(), OutCompatibilityMsg);
 		}
 	}
 
@@ -1480,9 +1480,9 @@ void UMetaHumanIdentityFace::ApplyDNAToRigComponent(TSharedPtr<class IDNAReader>
 		DNAToSkelMeshMap->MapMorphTargets(InDNAReader.Get());
 
 		// Set the DNA in skeletal mesh AssetUserData
-		UDNAAsset* DNAAsset = NewObject<UDNAAsset>(RigComponent->GetSkeletalMeshAsset());
-		DNAAsset->SetDNAReader(InDNAReader);
-		RigComponent->GetSkeletalMeshAsset()->AddAssetUserData(DNAAsset);
+		FInterchangeDnaModule::GetModule().CreateAndAttachDNAToSkeletalMesh(
+			RigComponent->GetSkeletalMeshAsset(),
+			InDNAReader);
 
 		UpdateJoints(RigComponent->GetSkeletalMeshAsset(), InDNAReader.Get(), DNAToSkelMeshMap);
 		USkelMeshDNAUtils::UpdateBaseMesh(RigComponent->GetSkeletalMeshAsset(), InDNAReader.Get(), DNAToSkelMeshMap, ELodUpdateOption::All);
@@ -1564,9 +1564,9 @@ bool UMetaHumanIdentityFace::GetPredictiveSolversTaskConfig(FPredictiveSolversTa
 	FString ConfigurationJson = DefaultSolver->FaceAnimationSolver->GetSolverConfigData(CaptureData);
 	FString TemplateDescriptionJson = DefaultSolver->FaceAnimationSolver->GetSolverTemplateData(CaptureData);
 
-	TWeakObjectPtr<UDNAAsset> DNAAsset = USkelMeshDNAUtils::GetMeshDNA(RigComponent->GetSkeletalMeshAsset());
+	TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(RigComponent->GetSkeletalMeshAsset());
 
-	if (DNAAsset.IsExplicitlyNull() || !DNAAsset.IsValid())
+	if (!DNAReader.IsValid())
 	{
 		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Face Skeletal Mesh doesn't have DNA asset attached."));
 		return false;
@@ -1575,7 +1575,7 @@ bool UMetaHumanIdentityFace::GetPredictiveSolversTaskConfig(FPredictiveSolversTa
 	OutConfig = {};
 	OutConfig.TemplateDescriptionJson = TemplateDescriptionJson;
 	OutConfig.ConfigurationJson = ConfigurationJson;
-	OutConfig.DNAAsset = DNAAsset;
+	OutConfig.DNAReader = DNAReader;
 	OutConfig.PredictiveSolverTrainingData = DefaultSolver->PredictiveSolver->GetPredictiveTrainingData();
 	OutConfig.PredictiveSolverGlobalTeethTrainingData = DefaultSolver->PredictiveSolver->GetPredictiveGlobalTeethTrainingData();
 	OutConfig.bTrainPreviewSolvers = CVarTrainPreviewSolvers.GetValueOnAnyThread();
@@ -2015,10 +2015,10 @@ EIdentityErrorCode UMetaHumanIdentityFace::InitializeRig()
 
 		SetBrowsBuffer(BrowsBuffer);
 
-		UDNAAsset* DNAAsset = USkelMeshDNAUtils::GetMeshDNA(RigComponent->GetSkeletalMeshAsset());
-		if (DNAAsset)
+		TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(RigComponent->GetSkeletalMeshAsset());
+		if (DNAReader)
 		{
-			SetDNABuffer(UE::Wrappers::FMetaHumanConformer::DNAToBuffer(DNAAsset));
+			SetDNABuffer(UE::Wrappers::FMetaHumanConformer::DNAToBuffer(DNAReader));
 
 			RigSkeletalMesh->MarkPackageDirty();
 			RigSkeletalMesh->PostEditChange();

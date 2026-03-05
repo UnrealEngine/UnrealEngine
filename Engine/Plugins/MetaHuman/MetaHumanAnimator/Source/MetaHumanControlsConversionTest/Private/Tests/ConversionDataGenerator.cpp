@@ -2,7 +2,7 @@
 
 #include "ConversionDataGenerator.h"
 #include "MetaHumanConfig.h"
-#include "DNAAsset.h"
+#include "DNA.h"
 #include "DNAUtils.h"
 #include "DNAReader.h"
 #include "MetaHumanCommonDataUtils.h"
@@ -17,7 +17,7 @@
 static dna::Reader* GetDnaReader()
 {
 	const FString PathToDNA = FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath();
-	TObjectPtr<UDNAAsset> DNAAsset = GetDNAAssetFromFile(PathToDNA, GetTransientPackage());
+	TObjectPtr<UDNA> DNAAsset = ReadDNAAssetFromFile(PathToDNA, GetTransientPackage());
 	
 	dna::Reader* Reader = DNAAsset->GetDNAReader()->Unwrap();
 	return Reader;

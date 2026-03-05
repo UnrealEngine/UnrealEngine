@@ -853,7 +853,17 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 	return EStartPipelineErrorType::None;
 }
 
-static void WriteRigDNA(TWeakObjectPtr<UDNAAsset> InDNAAsset, const FString & InDebuggingFolder)
+static void WriteRigDNA(TSharedPtr<IDNAReader> InDNAReader, const FString & InDebuggingFolder)
+{
+	if (InDNAReader.IsValid())
+	{
+		const FString PathToDNAFile = InDebuggingFolder / FString(TEXT("tracking_rig.dna"));
+		WriteDNAToFile(InDNAReader.Get(), EDNADataLayer::All, PathToDNAFile);
+	}
+}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+// Pending removal, DNA Asset is deprecated, the function will be here for next 2 releases for fallback reasons
+static void WriteRigDNA(TWeakObjectPtr<UDNAAsset> InDNAAsset, const FString& InDebuggingFolder)
 {
 	if (InDNAAsset.Get())
 	{
@@ -863,7 +873,7 @@ static void WriteRigDNA(TWeakObjectPtr<UDNAAsset> InDNAAsset, const FString & In
 		WriteDNAToFile(DNAReader.Get(), EDNADataLayer::All, PathToDNAFile);
 	}
 }
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void UMetaHumanPerformance::StartPipelineStage()
 {
 	Pipelines.Add(MakeShared<UE::MetaHuman::Pipeline::FPipeline>());
@@ -1160,7 +1170,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (Face->RigComponent)
 			{
-				Solver->DNAAsset = USkelMeshDNAUtils::GetMeshDNA(Face->RigComponent->GetSkeletalMeshAsset());
+				TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(Face->RigComponent->GetSkeletalMeshAsset());
+				if (DNAReader.IsValid())
+				{
+					Solver->DNAReader = DNAReader;
+				}
+				else
+				{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					// fallback
+					Solver->DNAAsset = USkelMeshDNAUtils::GetMeshDNA(Face->RigComponent->GetSkeletalMeshAsset());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				}
 				Solver->BrowJSONData = Face->GetBrowsBuffer();
 				Solver->PCARigMemoryBuffer = Face->GetPCARig();
 
@@ -1204,7 +1225,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			// save the rig DNA file
-			WriteRigDNA(Solver->DNAAsset, *Solver->DebuggingFolder);
+			if (Solver->DNAReader.IsValid())
+			{
+				WriteRigDNA(Solver->DNAReader, *Solver->DebuggingFolder);
+			}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			else if (Solver->DNAAsset.IsValid())
+			{
+				// fallback
+				WriteRigDNA(Solver->DNAAsset, *Solver->DebuggingFolder);
+			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		}
 
 		if (!bSkipDiagnostics)
@@ -1265,7 +1297,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (Face->RigComponent)
 			{
-				PostProcessing->DNAAsset = USkelMeshDNAUtils::GetMeshDNA(Face->RigComponent->GetSkeletalMeshAsset());
+				TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(Face->RigComponent->GetSkeletalMeshAsset());
+				if (DNAReader.IsValid())
+				{
+					PostProcessing->DNAReader = DNAReader;
+				}
+				else
+				{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					// fallback
+					PostProcessing->DNAAsset = USkelMeshDNAUtils::GetMeshDNA(Face->RigComponent->GetSkeletalMeshAsset());
+				}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 				PostProcessing->PredictiveWithoutTeethSolver = Face->GetPredictiveWithoutTeethSolver();
 
 				for (int32 Frame = PipelineFrameRanges[PipelineFrameRangesIndex].StartFrame; Frame < PipelineFrameRanges[PipelineFrameRangesIndex].EndFrame; ++Frame)
@@ -1285,7 +1329,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (CVarEnableExportTrackingDataSolverPass2.GetValueOnAnyThread())
 		{
 			// save the rig DNA file
-			WriteRigDNA(PostProcessing->DNAAsset, *PostProcessing->DebuggingFolder);
+			if (PostProcessing->DNAReader.IsValid())
+			{
+				WriteRigDNA(PostProcessing->DNAReader, *PostProcessing->DebuggingFolder);
+			}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			else if (PostProcessing->DNAAsset.IsValid())
+			{
+				// fallback
+				WriteRigDNA(PostProcessing->DNAAsset, *PostProcessing->DebuggingFolder);
+			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		AnimationResultsPinName = PostProcessing->Name + ".Animation Out";
@@ -1316,7 +1370,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (Face->RigComponent)
 			{
-				PostProcessingFilter->DNAAsset = USkelMeshDNAUtils::GetMeshDNA(Face->RigComponent->GetSkeletalMeshAsset());
+				
+				TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(Face->RigComponent->GetSkeletalMeshAsset());
+				if (DNAReader.IsValid())
+				{
+					PostProcessingFilter->DNAReader = DNAReader;
+				}
+				else
+				{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					// fallback
+					PostProcessingFilter->DNAAsset = USkelMeshDNAUtils::GetMeshDNA(Face->RigComponent->GetSkeletalMeshAsset());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				}
 
 				for (int32 Frame = PipelineFrameRanges[PipelineFrameRangesIndex].StartFrame; Frame < PipelineFrameRanges[PipelineFrameRangesIndex].EndFrame; ++Frame)
 				{

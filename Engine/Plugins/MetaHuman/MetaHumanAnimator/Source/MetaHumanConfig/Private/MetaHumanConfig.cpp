@@ -8,7 +8,7 @@
 #endif
 
 #include "DNAUtils.h"
-#include "DNAAsset.h"
+#include "DNA.h"
 #include "Engine/SkeletalMesh.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
@@ -225,7 +225,7 @@ bool UMetaHumanConfig::VerifySolverConfig(const FString& InSolverTemplateDataJso
 	}
 
 	const FString PathToDNA = FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath();
-	TObjectPtr<UDNAAsset> ArchetypeDnaAsset = GetDNAAssetFromFile(PathToDNA, GetTransientPackage());
+	TObjectPtr<UDNA> ArchetypeDnaAsset = ReadDNAAssetFromFile(PathToDNA, GetTransientPackage());
 	
 	if (!ArchetypeDnaAsset)
 	{
@@ -235,7 +235,7 @@ bool UMetaHumanConfig::VerifySolverConfig(const FString& InSolverTemplateDataJso
 
 #if WITH_EDITOR
 	// check the PCA from DNA data; note this functionality is only available with editor
-	if (!UE::Wrappers::FMetaHumanConformer::CheckPcaModelFromDnaRigConfig(InSolverPCAFromDNADataJson, ArchetypeDnaAsset))
+	if (!UE::Wrappers::FMetaHumanConformer::CheckPcaModelFromDnaRigConfig(InSolverPCAFromDNADataJson, ArchetypeDnaAsset->GetDNAReader()))
 	{
 		OutErrorString = TEXT("PCA model from DNA rig config contains invalid data.");
 		return false;
@@ -252,14 +252,14 @@ bool UMetaHumanConfig::VerifySolverConfig(const FString& InSolverTemplateDataJso
 
 #if WITH_EDITOR
 	// check the solver definitions; note this functionality is only available with editor
-	if (!FaceTrackerPostProcessing->LoadDNA(ArchetypeDnaAsset, InSolverDefinitionsDataJson))
+	if (!FaceTrackerPostProcessing->LoadDNA(ArchetypeDnaAsset->GetDNAReader(), InSolverDefinitionsDataJson))
 	{
 		OutErrorString = TEXT("face tracking solver definitions contains invalid data.");
 		return false;
 	}
 
 	// check the solver definitions; note this functionality is only available with editor
-	if (!FaceTrackerPostProcessing->LoadDNA(ArchetypeDnaAsset, InSolverHierarchicalDefinitionsDataJson))
+	if (!FaceTrackerPostProcessing->LoadDNA(ArchetypeDnaAsset->GetDNAReader(), InSolverHierarchicalDefinitionsDataJson))
 	{
 		OutErrorString = TEXT("face tracking hierarchical solver definitions contains invalid data.");
 		return false;

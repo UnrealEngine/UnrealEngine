@@ -6,9 +6,10 @@
 #include "UObject/LinkerLoad.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "EditorFramework/AssetImportData.h"
-#include "DNAAsset.h"
 #include "Engine/SkeletalMesh.h"
 #include "Editor/AssetGuideline.h"
+#include "DNA.h"
+#include "SkelMeshDNAUtils.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -110,7 +111,7 @@ bool FMetaHumanCoreTest::RunTest(const FString& InTestCommand)
 					}
 				}
 
-				if (UDNAAsset* DNAAsset = SkeletalMesh->GetAssetUserData<UDNAAsset>())
+				if (UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(SkeletalMesh))
 				{
 					if (UAssetImportData* AssetImportData = DNAAsset->AssetImportData)
 					{
