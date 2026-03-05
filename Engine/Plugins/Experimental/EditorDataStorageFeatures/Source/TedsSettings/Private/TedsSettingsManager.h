@@ -6,6 +6,8 @@
 #include "Templates/SharedPointer.h"
 
 class ISettingsCategory;
+class ISettingsModule;
+class UDeveloperSettings;
 
 class FTedsSettingsManager final : public TSharedFromThis<FTedsSettingsManager>
 {
@@ -39,12 +41,18 @@ private:
 	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void UnregisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 
-	void RegisterActiveSettings();
-	void UnregisterActiveSettings();
+	void AddSettings();
+	void RemoveSettings();
 
-	void RegisterSettingsContainer(const FName& ContainerName);
+	void AddSettingsContainer(const FName& ContainerName);
 
 	void UpdateSettingsCategory(TSharedPtr<ISettingsCategory> SettingsCategory, UE::Editor::DataStorage::RowHandle ContainerRow, const bool bQueryExistingRows = true);
+
+	void OnModulesChanged(FName ModuleName, EModuleChangeReason ChangeReason);
+
+	void RegisterSettings(ISettingsModule& SettingsModule, UDeveloperSettings* Settings);
+	void RegisterSettingsForModule(FName ModuleName);
+	void UnregisterSettingsForModule(FName ModuleName);
 
 	bool bIsInitialized;
 	UE::Editor::DataStorage::QueryHandle SelectAllSettingsQuery;
@@ -52,4 +60,5 @@ private:
 	UE::Editor::DataStorage::TableHandle SettingsCategoryTable;
 	UE::Editor::DataStorage::TableHandle SettingsPropertyTable;
 	UE::Editor::DataStorage::FHierarchyHandle SettingsHierarchy;
+	TMap<FName, UE::Editor::DataStorage::QueryHandle> SelectAllSettingsInModuleQueryMap;
 };
