@@ -530,14 +530,13 @@
             <param name="Ephemeral"> Whether the agent is ephemeral </param>
             <param name="RequestConform"> Request a conform be performed using the current agent set </param>
             <param name="RequestFullConform"> Request that a full conform be performed, removing all intermediate files </param>
-            <param name="RequestConformSkipWhenAvailableFreeDiskSpace"> Request that a conform can be skipped when the machine already has the available free disk space needed </param>
             <param name="RequestRestart"> Request the machine be restarted </param>
             <param name="RequestShutdown"> Request the machine be shut down </param>
             <param name="RequestForceRestart"> Request the machine be restarted without waiting for leases to complete </param>
             <param name="Pools"> Pools for this agent </param>
             <param name="Comment"> New comment </param>
         </member>
-        <member name="M:EpicGames.Horde.Agents.UpdateAgentRequest.#ctor(System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Collections.Generic.List{System.String},System.String)">
+        <member name="M:EpicGames.Horde.Agents.UpdateAgentRequest.#ctor(System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Collections.Generic.List{System.String},System.String)">
             <summary>
             Parameters to update an agent
             </summary>
@@ -545,7 +544,6 @@
             <param name="Ephemeral"> Whether the agent is ephemeral </param>
             <param name="RequestConform"> Request a conform be performed using the current agent set </param>
             <param name="RequestFullConform"> Request that a full conform be performed, removing all intermediate files </param>
-            <param name="RequestConformSkipWhenAvailableFreeDiskSpace"> Request that a conform can be skipped when the machine already has the available free disk space needed </param>
             <param name="RequestRestart"> Request the machine be restarted </param>
             <param name="RequestShutdown"> Request the machine be shut down </param>
             <param name="RequestForceRestart"> Request the machine be restarted without waiting for leases to complete </param>
@@ -563,9 +561,6 @@
         </member>
         <member name="P:EpicGames.Horde.Agents.UpdateAgentRequest.RequestFullConform">
             <summary> Request that a full conform be performed, removing all intermediate files </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Agents.UpdateAgentRequest.RequestConformSkipWhenAvailableFreeDiskSpace">
-            <summary> Request that a conform can be skipped when the machine already has the available free disk space needed </summary>
         </member>
         <member name="P:EpicGames.Horde.Agents.UpdateAgentRequest.RequestRestart">
             <summary> Request the machine be restarted </summary>
@@ -732,7 +727,6 @@
             <param name="Deleted">Whether this agent has expired</param>
             <param name="PendingConform">Whether a conform job is pending</param>
             <param name="PendingFullConform">Whether a full conform job is pending</param>
-            <param name="PendingConformSkipWhenDiskFreeSpaceIsAvailable">Whether a conform can be skipped when the agent already has the available disk free space needed</param>
             <param name="PendingRestart">Whether a restart is pending</param>
             <param name="PendingShutdown">Whether a shutdown is pending</param>
             <param name="LastShutdownReason">The reason for the last shutdown</param>
@@ -750,7 +744,7 @@
             <param name="Workspaces">Current workspaces synced on the agent</param>
             <param name="Comment">Comment for this agent</param>
         </member>
-        <member name="M:EpicGames.Horde.Agents.GetAgentResponse.#ctor(EpicGames.Horde.Agents.AgentId,System.String,System.Boolean,EpicGames.Horde.Agents.AgentStatus,System.Nullable{System.Double},System.Nullable{EpicGames.Horde.Agents.Sessions.SessionId},System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.String,System.DateTime,System.Nullable{System.Int32},System.Nullable{System.DateTime},System.String,System.Collections.Generic.List{System.String},System.Collections.Generic.Dictionary{System.String,System.Int32},System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.Collections.Generic.List{System.String},System.Object,System.Collections.Generic.List{EpicGames.Horde.Agents.GetAgentLeaseResponse},System.Collections.Generic.List{EpicGames.Horde.Agents.GetAgentWorkspaceResponse},System.String)">
+        <member name="M:EpicGames.Horde.Agents.GetAgentResponse.#ctor(EpicGames.Horde.Agents.AgentId,System.String,System.Boolean,EpicGames.Horde.Agents.AgentStatus,System.Nullable{System.Double},System.Nullable{EpicGames.Horde.Agents.Sessions.SessionId},System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.String,System.DateTime,System.Nullable{System.Int32},System.Nullable{System.DateTime},System.String,System.Collections.Generic.List{System.String},System.Collections.Generic.Dictionary{System.String,System.Int32},System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.Collections.Generic.List{System.String},System.Object,System.Collections.Generic.List{EpicGames.Horde.Agents.GetAgentLeaseResponse},System.Collections.Generic.List{EpicGames.Horde.Agents.GetAgentWorkspaceResponse},System.String)">
             <summary>
             Information about an agent
             </summary>
@@ -765,7 +759,6 @@
             <param name="Deleted">Whether this agent has expired</param>
             <param name="PendingConform">Whether a conform job is pending</param>
             <param name="PendingFullConform">Whether a full conform job is pending</param>
-            <param name="PendingConformSkipWhenDiskFreeSpaceIsAvailable">Whether a conform can be skipped when the agent already has the available disk free space needed</param>
             <param name="PendingRestart">Whether a restart is pending</param>
             <param name="PendingShutdown">Whether a shutdown is pending</param>
             <param name="LastShutdownReason">The reason for the last shutdown</param>
@@ -815,9 +808,6 @@
         </member>
         <member name="P:EpicGames.Horde.Agents.GetAgentResponse.PendingFullConform">
             <summary>Whether a full conform job is pending</summary>
-        </member>
-        <member name="P:EpicGames.Horde.Agents.GetAgentResponse.PendingConformSkipWhenDiskFreeSpaceIsAvailable">
-            <summary>Whether a conform can be skipped when the agent already has the available disk free space needed</summary>
         </member>
         <member name="P:EpicGames.Horde.Agents.GetAgentResponse.PendingRestart">
             <summary>Whether a restart is pending</summary>
@@ -1786,6 +1776,18 @@
         <member name="T:EpicGames.Horde.Storage.Backends.HttpStorageBackend">
             <summary>
             Storage backend which communicates with the Horde server over HTTP for content
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Storage.Backends.HttpStorageBackend.ResponseOwningStream">
+            <summary>
+            Wraps a stream and owns the <see cref="T:System.Net.Http.HttpResponseMessage"/>, disposing it when the stream is disposed.
+            This ensures the underlying TCP connection is returned to the pool promptly.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Backends.HttpStorageBackend.ResponseOwningStream.#ctor(System.Net.Http.HttpResponseMessage,System.IO.Stream)">
+            <summary>
+            Wraps a stream and owns the <see cref="T:System.Net.Http.HttpResponseMessage"/>, disposing it when the stream is disposed.
+            This ensures the underlying TCP connection is returned to the pool promptly.
             </summary>
         </member>
         <member name="P:EpicGames.Horde.Storage.Backends.HttpStorageBackend.SupportsRedirects">
@@ -25461,6 +25463,51 @@
             Error severity
             </summary>
         </member>
+        <member name="T:EpicGames.Horde.Logs.GetBatchLogEventsRequest">
+            <summary>
+            Request to get events for multiple logs at once
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Logs.GetBatchLogEventsRequest.LogIds">
+            <summary>
+            Log ids to fetch events for
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Logs.GetBatchLogEventsRequest.Count">
+            <summary>
+            Maximum number of events to return per log. If null, returns all events.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Logs.GetBatchLogEventsRequest.Severity">
+            <summary>
+            Severity filter. If specified, only events matching this severity are returned.
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Logs.BatchLogEventsEntry">
+            <summary>
+            Events for a single log within a batch response
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Logs.BatchLogEventsEntry.Total">
+            <summary>
+            Total number of matching events in this log (before count limit)
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Logs.BatchLogEventsEntry.Events">
+            <summary>
+            The returned events (may be truncated by count)
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Logs.GetBatchLogEventsResponse">
+            <summary>
+            Response containing events grouped by log id
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Logs.GetBatchLogEventsResponse.LogEvents">
+            <summary>
+            Events grouped by log id
+            </summary>
+        </member>
         <member name="T:EpicGames.Horde.Logs.GetLogEventResponse">
             <summary>
             Information about an uploaded event
@@ -26386,7 +26433,7 @@
             Class to handle uploading log data to the server in the background
             </summary>
         </member>
-        <member name="M:EpicGames.Horde.Logs.ServerLogger.#ctor(EpicGames.Horde.IHordeClient,EpicGames.Horde.Logs.LogId,Microsoft.Extensions.Logging.LogLevel,Microsoft.Extensions.Logging.ILogger)">
+        <member name="M:EpicGames.Horde.Logs.ServerLogger.#ctor(EpicGames.Horde.IHordeClient,EpicGames.Horde.Logs.LogId,Microsoft.Extensions.Logging.LogLevel,Microsoft.Extensions.Logging.ILogger,System.Nullable{System.TimeSpan})">
             <summary>
             Constructor
             </summary>
@@ -26394,6 +26441,7 @@
             <param name="logId">The log id to write to</param>
             <param name="minimumLevel">Minimum level for output</param>
             <param name="internalLogger">Logger for systemic messages</param>
+            <param name="flushInterval">Interval for time-based persistent flush (default 30s)</param>
         </member>
         <member name="M:EpicGames.Horde.Logs.ServerLogger.Log``1(Microsoft.Extensions.Logging.LogLevel,Microsoft.Extensions.Logging.EventId,``0,System.Exception,System.Func{``0,System.Exception,System.String})">
             <inheritdoc/>
@@ -26421,11 +26469,23 @@
             </summary>
             <returns>Async task</returns>
         </member>
-        <member name="M:EpicGames.Horde.Logs.ServerLogger.WriteEventsAsync(System.Collections.Generic.List{Horde.Common.Rpc.RpcCreateLogEventRequest},System.Threading.CancellationToken)">
-            <inheritdoc/>
+        <member name="M:EpicGames.Horde.Logs.ServerLogger.ReadEventsIntoBatchAsync(EpicGames.Horde.Logs.ServerLogPacketBuilder,System.Collections.Generic.List{Horde.Common.Rpc.RpcCreateLogEventRequest},System.Int32)">
+            <summary>
+            Reads events from the data channel into a packet builder, with a 2-second timeout.
+            Returns the updated next line index.
+            </summary>
         </member>
-        <member name="M:EpicGames.Horde.Logs.ServerLogger.WriteOutputAsync(System.ReadOnlyMemory{System.Byte},System.Boolean,System.Threading.CancellationToken)">
-            <inheritdoc/>
+        <member name="M:EpicGames.Horde.Logs.ServerLogger.ClassifyAndAddEvent(EpicGames.Core.JsonLogEvent,System.Int32,System.Int32,System.Collections.Generic.List{Horde.Common.Rpc.RpcCreateLogEventRequest})">
+            <summary>
+            Classifies a log event and adds it to the event list if it is a warning or error
+            (up to the configured maximum for each severity).
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Logs.ServerLogger.WaitForDataWithPeriodicFlushAsync(System.Int64)">
+            <summary>
+            Waits for new data on the channel, periodically flushing buffered output while idle.
+            Returns true if more data is available, or false if the channel has been closed.
+            </summary>
         </member>
         <member name="T:EpicGames.Horde.Logs.ServerLogPacketBuilder">
             <summary>

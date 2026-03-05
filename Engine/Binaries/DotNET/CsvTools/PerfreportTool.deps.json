@@ -12,7 +12,6 @@
           "CsvToSvgLib": "1.0.0",
           "EpicGames.Analytics.PerformanceTrends": "1.0.0",
           "EpicGames.Horde": "1.0.0",
-          "System.Data.DataSetExtensions": "4.5.0",
           "System.Drawing.Common": "8.0.24"
         },
         "runtime": {
@@ -527,9 +526,6 @@
         }
       },
       "SQLitePCLRaw.core/2.1.6": {
-        "dependencies": {
-          "System.Memory": "4.6.3"
-        },
         "runtime": {
           "lib/netstandard2.0/SQLitePCLRaw.core.dll": {
             "assemblyVersion": "2.1.6.2060",
@@ -652,7 +648,6 @@
           }
         }
       },
-      "System.Data.DataSetExtensions/4.5.0": {},
       "System.Drawing.Common/8.0.24": {
         "dependencies": {
           "Microsoft.Win32.SystemEvents": "8.0.0"
@@ -688,8 +683,6 @@
           }
         }
       },
-      "System.Memory/4.6.3": {},
-      "System.Text.Json/8.0.6": {},
       "ZstdSharp.Port/0.8.6": {
         "runtime": {
           "lib/net8.0/ZstdSharp.dll": {
@@ -699,24 +692,20 @@
         }
       },
       "CsvStats/1.0.0": {
-        "dependencies": {
-          "System.Data.DataSetExtensions": "4.5.0"
-        },
         "runtime": {
           "CsvStats.dll": {
-            "assemblyVersion": "1.0.0",
+            "assemblyVersion": "5.8.0.0",
             "fileVersion": "5.8.0.0"
           }
         }
       },
       "CsvToSvgLib/1.0.0": {
         "dependencies": {
-          "CsvStats": "1.0.0",
-          "System.Data.DataSetExtensions": "4.5.0"
+          "CsvStats": "1.0.0"
         },
         "runtime": {
           "CsvToSvgLib.dll": {
-            "assemblyVersion": "1.0.0",
+            "assemblyVersion": "5.8.0.0",
             "fileVersion": "5.8.0.0"
           }
         }
@@ -728,7 +717,7 @@
         },
         "runtime": {
           "EpicGames.Analytics.PerformanceTrends.dll": {
-            "assemblyVersion": "1.0.0",
+            "assemblyVersion": "5.8.0.0",
             "fileVersion": "5.8.0.0"
           }
         }
@@ -736,7 +725,7 @@
       "EpicGames.Analytics.Telemetry/1.0.0": {
         "runtime": {
           "EpicGames.Analytics.Telemetry.dll": {
-            "assemblyVersion": "1.0.0",
+            "assemblyVersion": "5.8.0.0",
             "fileVersion": "5.8.0.0"
           }
         }
@@ -748,12 +737,11 @@
           "Microsoft.Extensions.Http.Polly": "8.0.20",
           "Microsoft.Extensions.Logging.Console": "8.0.1",
           "Microsoft.Extensions.ObjectPool": "8.0.20",
-          "OpenTracing": "0.12.1",
-          "System.Text.Json": "8.0.6"
+          "OpenTracing": "0.12.1"
         },
         "runtime": {
           "EpicGames.Core.dll": {
-            "assemblyVersion": "1.0.0",
+            "assemblyVersion": "5.8.0.0",
             "fileVersion": "5.8.0.0"
           }
         }
@@ -779,7 +767,7 @@
         },
         "runtime": {
           "EpicGames.Horde.dll": {
-            "assemblyVersion": "1.0.0",
+            "assemblyVersion": "5.8.0.0",
             "fileVersion": "5.8.0.0"
           }
         }
@@ -787,12 +775,11 @@
       "EpicGames.IoHash/1.0.0": {
         "dependencies": {
           "Blake3": "1.1.0",
-          "EpicGames.Core": "1.0.0",
-          "System.Memory": "4.6.3"
+          "EpicGames.Core": "1.0.0"
         },
         "runtime": {
           "EpicGames.IoHash.dll": {
-            "assemblyVersion": "1.0.0",
+            "assemblyVersion": "5.8.0.0",
             "fileVersion": "5.8.0.0"
           }
         }
@@ -803,12 +790,11 @@
           "IdentityModel.OidcClient": "6.0.0",
           "Microsoft.Extensions.Configuration.Binder": "8.0.2",
           "Microsoft.Extensions.Configuration.Json": "8.0.1",
-          "Microsoft.Extensions.Options": "8.0.2",
-          "System.Text.Json": "8.0.6"
+          "Microsoft.Extensions.Options": "8.0.2"
         },
         "runtime": {
           "EpicGames.OIDC.dll": {
-            "assemblyVersion": "1.0.0",
+            "assemblyVersion": "5.8.0.0",
             "fileVersion": "5.8.0.0"
           }
         }
@@ -816,7 +802,7 @@
       "EpicGames.Oodle/1.0.0": {
         "runtime": {
           "EpicGames.Oodle.dll": {
-            "assemblyVersion": "1.0.0",
+            "assemblyVersion": "5.8.0.0",
             "fileVersion": "5.8.0.0"
           }
         }
@@ -829,7 +815,7 @@
         },
         "runtime": {
           "EpicGames.Serialization.dll": {
-            "assemblyVersion": "1.0.0",
+            "assemblyVersion": "5.8.0.0",
             "fileVersion": "5.8.0.0"
           }
         }
@@ -1157,13 +1143,6 @@
       "path": "sqlitepclraw.provider.e_sqlite3/2.1.6",
       "hashPath": "sqlitepclraw.provider.e_sqlite3.2.1.6.nupkg.sha512"
     },
-    "System.Data.DataSetExtensions/4.5.0": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-221clPs1445HkTBZPL+K9sDBdJRB8UN8rgjO3ztB0CQ26z//fmJXtlsr6whGatscsKGBrhJl5bwJuKSA8mwFOw==",
-      "path": "system.data.datasetextensions/4.5.0",
-      "hashPath": "system.data.datasetextensions.4.5.0.nupkg.sha512"
-    },
     "System.Drawing.Common/8.0.24": {
       "type": "package",
       "serviceable": true,
@@ -1191,20 +1170,6 @@
       "sha512": "sha512-hSHiq2m1ky7zUQgTp+/2h1K3lABIQ+GltRixoclHPg/Sc1vnfeS6g/Uy5moOVZKrZJdQiFPFZd6OobBp3tZcFg==",
       "path": "system.linq.async/6.0.3",
       "hashPath": "system.linq.async.6.0.3.nupkg.sha512"
-    },
-    "System.Memory/4.6.3": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-qdcDOgnFZY40+Q9876JUHnlHu7bosOHX8XISRoH94fwk6hgaeQGSgfZd8srWRZNt5bV9ZW2TljcegDNxsf+96A==",
-      "path": "system.memory/4.6.3",
-      "hashPath": "system.memory.4.6.3.nupkg.sha512"
-    },
-    "System.Text.Json/8.0.6": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-BvSpVBsVN9b+Y+wONbvJOHd1HjXQf33+XiC28ZMOwRsYb42mz3Q8YHnpTSwpwJLqYCMqM+0UUVC3V+pi25XfkQ==",
-      "path": "system.text.json/8.0.6",
-      "hashPath": "system.text.json.8.0.6.nupkg.sha512"
     },
     "ZstdSharp.Port/0.8.6": {
       "type": "package",

@@ -9,7 +9,6 @@
       "RegressionsReport/1.0.0": {
         "dependencies": {
           "CsvStats": "1.0.0",
-          "System.Data.DataSetExtensions": "4.5.0",
           "System.Drawing.Common": "8.0.24"
         },
         "runtime": {
@@ -32,7 +31,6 @@
           }
         }
       },
-      "System.Data.DataSetExtensions/4.5.0": {},
       "System.Drawing.Common/8.0.24": {
         "dependencies": {
           "Microsoft.Win32.SystemEvents": "8.0.0"
@@ -45,12 +43,9 @@
         }
       },
       "CsvStats/1.0.0": {
-        "dependencies": {
-          "System.Data.DataSetExtensions": "4.5.0"
-        },
         "runtime": {
           "CsvStats.dll": {
-            "assemblyVersion": "1.0.0",
+            "assemblyVersion": "5.8.0.0",
             "fileVersion": "5.8.0.0"
           }
         }
@@ -69,13 +64,6 @@
       "sha512": "sha512-9opKRyOKMCi2xJ7Bj7kxtZ1r9vbzosMvRrdEhVhDz8j8MoBGgB+WmC94yH839NPH+BclAjtQ/pyagvi/8gDLkw==",
       "path": "microsoft.win32.systemevents/8.0.0",
       "hashPath": "microsoft.win32.systemevents.8.0.0.nupkg.sha512"
-    },
-    "System.Data.DataSetExtensions/4.5.0": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-221clPs1445HkTBZPL+K9sDBdJRB8UN8rgjO3ztB0CQ26z//fmJXtlsr6whGatscsKGBrhJl5bwJuKSA8mwFOw==",
-      "path": "system.data.datasetextensions/4.5.0",
-      "hashPath": "system.data.datasetextensions.4.5.0.nupkg.sha512"
     },
     "System.Drawing.Common/8.0.24": {
       "type": "package",
