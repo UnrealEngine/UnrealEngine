@@ -5,7 +5,6 @@
 #if WITH_TESTS
 
 #include "CoreTypes.h"
-#include "Containers/StaticArray.h"
 #include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
 #include "Math/Vector.h"
@@ -144,18 +143,5 @@ TEST_CASE_NAMED(FTOptionalTest_Intrusive, "System::Core::TOptional::Intrusive", 
 	}
 	CHECK_MESSAGE("Unset optional is not destroyed", FIntrusiveDestructible::DestructorCount == 0);
 }
-
-// Test that trivial copyability is transitive
-static_assert(std::is_trivially_copyable_v<TOptional<bool>>                      == std::is_trivially_copyable_v<bool>);
-static_assert(std::is_trivially_copyable_v<TOptional<int32>>                     == std::is_trivially_copyable_v<int32>);
-static_assert(std::is_trivially_copyable_v<TOptional<double>>                    == std::is_trivially_copyable_v<double>);
-static_assert(std::is_trivially_copyable_v<TOptional<FName>>                     == std::is_trivially_copyable_v<FName>);
-static_assert(std::is_trivially_copyable_v<TOptional<FString*>>                  == std::is_trivially_copyable_v<FString*>);
-static_assert(std::is_trivially_copyable_v<TOptional<TSharedPtr<int32>>>         == std::is_trivially_copyable_v<TSharedPtr<int32>>);
-static_assert(std::is_trivially_copyable_v<TOptional<FString>>                   == std::is_trivially_copyable_v<FString>);
-static_assert(std::is_trivially_copyable_v<TOptional<FVector>>                   == std::is_trivially_copyable_v<FVector>);
-static_assert(std::is_trivially_copyable_v<TOptional<TArray<int32>>>             == std::is_trivially_copyable_v<TArray<int32>>);
-static_assert(std::is_trivially_copyable_v<TOptional<TStaticArray<int32, 20>>>   == std::is_trivially_copyable_v<TStaticArray<int32, 20>>);
-static_assert(std::is_trivially_copyable_v<TOptional<TStaticArray<FString, 20>>> == std::is_trivially_copyable_v<TStaticArray<FString, 20>>);
 
 #endif // WITH_TESTS

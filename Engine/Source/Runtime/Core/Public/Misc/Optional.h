@@ -235,7 +235,7 @@ public:
 #endif
 
 	/** Copy/Move construction */
-	[[nodiscard]] TOptional(const TOptional& Other) requires (!std::is_trivially_copy_constructible_v<OptionalType>)
+	[[nodiscard]] TOptional(const TOptional& Other)
 		: TOptional()
 	{
 		bool bLocalIsSet = Other.IsSet();
@@ -249,7 +249,7 @@ public:
 		}
 		// Default constructor initialized unset intrusive optional if necessary
 	}
-	[[nodiscard]] TOptional(TOptional&& Other) requires (!std::is_trivially_move_constructible_v<OptionalType>)
+	[[nodiscard]] TOptional(TOptional&& Other)
 		: TOptional()
 	{
 		bool bLocalIsSet = Other.IsSet();
@@ -264,7 +264,7 @@ public:
 		// Default constructor initialized unset intrusive optional if necessary
 	}
 
-	TOptional& operator=(const TOptional& Other) requires (!std::is_trivially_copy_assignable_v<OptionalType>)
+	TOptional& operator=(const TOptional& Other)
 	{
 		if (&Other != this)
 		{
@@ -279,7 +279,7 @@ public:
 		}
 		return *this;
 	}
-	TOptional& operator=(TOptional&& Other) requires (!std::is_trivially_move_assignable_v<OptionalType>)
+	TOptional& operator=(TOptional&& Other)
 	{
 		if (&Other != this)
 		{
@@ -294,11 +294,6 @@ public:
 		}
 		return *this;
 	}
-
-	[[nodiscard]] TOptional(const TOptional& Other) requires (std::is_trivially_copy_constructible_v<OptionalType>) = default;
-	[[nodiscard]] TOptional(TOptional&& Other) requires (std::is_trivially_move_constructible_v<OptionalType>) = default;
-	TOptional& operator=(const TOptional& Other) requires (std::is_trivially_copy_assignable_v<OptionalType>) = default;
-	TOptional& operator=(TOptional&& Other) requires (std::is_trivially_move_assignable_v<OptionalType>) = default;
 
 	TOptional& operator=(const OptionalType& InValue)
 	{
