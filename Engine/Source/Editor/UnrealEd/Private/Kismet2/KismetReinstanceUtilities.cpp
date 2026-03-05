@@ -2402,8 +2402,8 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(const FReinstancingState&
 	for (const auto& Pair : OrderedListOfObjectToCopy)	
 	{
 		UEditorEngine::CopyPropertiesForUnrelatedObjects(Pair.Key, Pair.Value, Options);
+		FOverridableManager::Get().RestoreOverrideState(Pair.Key, Pair.Value);
 	}
-	FOverridableManager::Get().RestoreOverrideState(OldObject, NewUObject);
 
 	UWorld* RegisteredWorld = nullptr;
 	bool bWasRegistered = false;
