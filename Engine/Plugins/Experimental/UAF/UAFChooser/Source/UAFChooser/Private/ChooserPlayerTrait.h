@@ -14,13 +14,14 @@
 #include "Chooser.h"
 #include "TraitInterfaces/IBlendStack.h"
 #include "ChooserPlayerTraitData.h"
+#include "TraitInterfaces/IGarbageCollection.h"
 
 namespace UE::UAF
 {
 /**
  * this trait will Evaluate a Chooser, and play an animation graph constructed from whatever asset the chooser returns 
  */
-struct FChooserPlayerTrait : FAdditiveTrait, IUpdate
+struct FChooserPlayerTrait : FAdditiveTrait, IUpdate, IGarbageCollection
 {
 	DECLARE_ANIM_TRAIT(FChooserPlayerTrait, FAdditiveTrait)
 
@@ -44,6 +45,8 @@ struct FChooserPlayerTrait : FAdditiveTrait, IUpdate
 	virtual void OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
 	virtual void PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
 
+	// IGarbageCollection impl
+	virtual void AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const override;
 };
 	
 } // namespace UE::UAF

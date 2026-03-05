@@ -30,6 +30,7 @@ public:
 		static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =
 		{
 			{ UChooserTable::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
+			{ UUAFAnimChooserTable::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 		};
 
 		FRigVMRegistry::Get().RegisterObjectTypes(AllowedObjectTypes);

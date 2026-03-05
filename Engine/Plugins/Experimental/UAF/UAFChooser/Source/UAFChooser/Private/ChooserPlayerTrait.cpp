@@ -21,6 +21,7 @@ namespace UE::UAF
 
 	#define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(IUpdate) \
+		GeneratorMacro(IGarbageCollection) 
 
 	// Trait required interfaces implementation boilerplate
     #define TRAIT_REQUIRED_INTERFACE_ENUMERATOR(GeneratorMacroRequired) \
@@ -211,5 +212,13 @@ namespace UE::UAF
 		}
 	}
 
-
+	void FChooserPlayerTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const
+	{
+		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+		check(SharedData);
+		if (TObjectPtr<const UObject> Chooser = SharedData->GetChooser(Binding))
+		{
+			Collector.AddReferencedObject(Chooser);
+		}
+	}
 } // namespace UE::UAF
