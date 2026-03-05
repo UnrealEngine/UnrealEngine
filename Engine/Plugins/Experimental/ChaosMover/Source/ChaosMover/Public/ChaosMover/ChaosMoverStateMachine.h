@@ -55,7 +55,7 @@ namespace UE::ChaosMover
 		CHAOSMOVER_API const TWeakObjectPtr<UBaseMovementMode> FindMovementMode(FName ModeName) const;
 		CHAOSMOVER_API TWeakObjectPtr<UBaseMovementMode> FindMovementMode_Mutable(FName ModeName);
 
-		CHAOSMOVER_API void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
+		CHAOSMOVER_API void QueueLayeredMove(const FChaosScheduledLayeredMove& ScheduledMove);
 
 		CHAOSMOVER_API void QueueInstantMovementEffect(const FChaosScheduledInstantMovementEffect& ScheduledEffect);
 
@@ -73,7 +73,8 @@ namespace UE::ChaosMover
 		void SetOwnerActorLocalNetRole(ENetRole InOwnerActorLocalNetRole);
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
-		void CaptureUnprocessedInstantMovementEffectsForCVD();
+		// Capture any simulation commands (instant movement effects, layered moves, etc.) that have not yet been processed to be sent to CVD
+		void CaptureUnprocessedSimCommandsForCVD();
 		void OnEndTraceMoverData();
 #endif
 
@@ -96,10 +97,10 @@ namespace UE::ChaosMover
 		FName DefaultModeName = NAME_None;
 		FName CurrentModeName = NAME_None;
 
-		/** Moves that are queued to be added to the simulation at the start of the next sim subtick */
-		TArray<TSharedPtr<FLayeredMoveBase>> QueuedLayeredMoves;
+		/** Moves that are queued to be executed when their scheduled time comes (earliest is at the start of the next sim subtick) */
+		TArray<FChaosScheduledLayeredMove> QueuedLayeredMoves;
 
-		/** Effects that are queued to be applied to the simulation at the start of the next sim subtick or at the end of this tick */
+		/** Effects that are queued to be applied when their schduled time comes (earliest at the start of the next sim subtick or at the end of the ongoing tick if queued mid tick) */
 		TArray<FChaosScheduledInstantMovementEffect> QueuedInstantEffects;
 
 		/** Modifiers that are queued to be added to the simulation at the start of the next sim subtick. */
@@ -117,12 +118,15 @@ namespace UE::ChaosMover
 	private:
 		void ConstructDefaultModes();
 		void AdvanceToNextMode(const FMoverTimeStep& TimeStep);
-		void FlushQueuedMovesToGroup(FLayeredMoveGroup& Group);
+		void FlushQueuedMovesToGroup(const FMoverTimeStep& TimeStep, FLayeredMoveGroup& Group);
 		void FlushQueuedModifiersToGroup(FMovementModifierGroup& ModifierGroup);
 		void FlushModifierCancellationsToGroup(FMovementModifierGroup& ActiveModifierGroup);
 		bool HasAnyInstantEffectsQueued(const FMoverTimeStep& TimeStep) const;
 		bool ApplyInstantEffects(const FMoverTickStartData& SubstepStartData, const FMoverTimeStep& SubTimeStep, FMoverSyncState& OutputState);
 		void ReceiveInstantMovementEffects(const FMoverTimeStep& TimeStep, const FChaosNetInstantMovementEffectsQueue* InstantMovementEffectsQueue);
+		void ReceiveLayeredMoves(const FMoverTimeStep& TimeStep, const FChaosNetLayeredMovesQueue* LayeredMovesQueue);
+		void RollBackQueuedInstantMovementEffects(int32 NewServerFrame);
+		void RollBackQueuedLayeredMoves(int32 NewServerFrame);
 	
 		FMoverTimeStep InternalSimTime;
 
@@ -137,14 +141,16 @@ namespace UE::ChaosMover
 		};
 
 		FIDHistory InstantMovementEffectsIDHistory;
+		FIDHistory LayeredMovesIDHistory;
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
-		// If true, queued instant movement effects will be added to DebugSimData
-		// It is false from the last time we traced movement data to the time we call CaptureUnprocessedInstantMovementEffectsForCVD in FMoverStateMachine::OnSimulationTick
-		// which allows us to trace any unprocessed effects, including scheduled ones, that exist on that frame
+		// If true, queued simulation commands (instant movement effects. layered moves, etc.) will be added to DebugSimData
+		// It is false from the last time we traced movement data to the time we call CaptureUnprocessedSimCommandsForCVD in FMoverStateMachine::OnSimulationTick
+		// which allows us to trace any unprocessed sim commands, including scheduled ones, that exist on that frame
 		// It is true after that point until we trace, so that we can capture the ones queued after that, for instance those queued by movement modes
-		bool bCaptureInstantMovementEffectsForCVD = false;
+		bool bCaptureSimCommandsForCVD = false;
 		void TraceInstantMovementEffect(const FChaosScheduledInstantMovementEffect& ScheduledEffect);
+		void TraceLayeredMove(const FChaosScheduledLayeredMove& ScheduledMove);
 #endif
 	};
 }

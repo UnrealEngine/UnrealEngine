@@ -96,7 +96,7 @@ struct FMoverEventContext
 
 	// Server frame that this event occurred
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
-	int32 ServerFrame = -1;
+	int32 ServerFrame = INDEX_NONE;
 
 	// Did this event occur while resimulating a past sim frame?
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -105,6 +105,29 @@ struct FMoverEventContext
 	// Did this event occur during the instant that the simulation rolled back to an earlier state? Note this is different than during resim. See also @bIsDuringResimulation
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	uint8 bIsCausedByRollback : 1 = 0;
+};
+
+// A time that can be a frame count or a floating point value.
+// When time advances in fixed time steps a frame count will be provided to allow for exact time arithmetic
+// A floating point time will also be provided in milliseconds
+// When time advances in variable time steps, the frame count will be INDEX_NONE (-1) and only the floating point time will be valid
+USTRUCT(BlueprintType)
+struct FMoverTime
+{
+	GENERATED_BODY()
+
+	FString ToString() const
+	{
+		return (FrameCount != INDEX_NONE) ? FString::Printf(TEXT("FrameCount = %d, TimeMs = %.3f"), FrameCount, TimeMs) : FString::Printf(TEXT("TimeMs = %.3f"), TimeMs);
+	}
+	
+	// Number of fixed time steps that have occurred since time 0. Only valid when time advances in fixed time steps.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Mover)
+	int32 FrameCount=INDEX_NONE;
+
+	// Time in milliseconds. In fixed time steps this should always be equal to FrameCount * Duration of a Fixed Time Step
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Mover)
+	double TimeMs=-1.0;
 };
 
 
@@ -116,7 +139,7 @@ struct FMoverTimeStep
 
 	// The server simulation frame this timestep is associated with. This is the frame that's being worked on now.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Mover)
-	int32 ServerFrame=-1;
+	int32 ServerFrame=INDEX_NONE;
 
 	// Starting simulation time (in server simulation timespace)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Mover)

@@ -8,6 +8,7 @@
 #include "MovementMode.h"
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "InstantMovementEffect.h"
+#include "MoverSimulationTypes.h"
 #include "MovementModeStateMachine.generated.h"
 
 #define UE_API MOVER_API
@@ -58,8 +59,6 @@ public:
 
 	UE_API const UBaseMovementMode* FindMovementMode(FName ModeName) const;
 
-	UE_API void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
-	
 	UE_API void QueueActiveLayeredMove(const TSharedPtr<FLayeredMoveInstance>& LayeredMove);
 
  	UE_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
@@ -74,9 +73,16 @@ public:
 
 	// This function is meant to be used only in async mode on the physics thread, not on the game thread
 	void QueueInstantMovementEffect_Internal(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect);
+
+	// This function is meant to be used only in async mode on the physics thread, not on the game thread
+	void QueueLayeredMove_Internal(const FScheduledLayeredMove& ScheduledLayeredMove);
+
 protected:
 	UE_API void QueueInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect);
 	UE_API void QueueInstantMovementEffects(const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects);
+
+	UE_API void QueueLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove);
+	UE_API void QueueLayeredMoves(const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves);
 
 	void ProcessEvents(const TArray<TSharedPtr<FMoverSimulationEventData>>& InEvents);
 	UE_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData);
@@ -102,13 +108,13 @@ protected:
 	// Represents the current sim time that's passed, and the next frame number that's next to be simulated.
 	FMoverTimeStep CurrentBaseTimeStep;
 
-	/** Moves that are queued to be added to the simulation at the start of the next sim subtick. Access covered by lock. */
-	TArray<TSharedPtr<FLayeredMoveBase>> QueuedLayeredMoves;
+	/** Moves that are queued to be added to the simulation when their scheduled time has come (earliest is at the start of the next sim subtick). Access covered by lock. */
+	TArray<FScheduledLayeredMove> QueuedLayeredMoves;
 
 	/** Moves that are queued to be added to the simulation at the start of the next sim subtick. Access covered by lock. */
  	TArray<TSharedPtr<FLayeredMoveInstance>> QueuedLayeredMoveInstances;
  	
- 	/** Effects that are queued to be applied to the simulation at the start of the next sim subtick or at the end of this tick.  Access covered by lock. */
+ 	/** Effects that are queued to be applied to the simulation when their scheduled time has come (earliest is at the start of the next sim subtick, or at the end of this tick).  Access covered by lock. */
  	TArray<FScheduledInstantMovementEffect> QueuedInstantEffects;
 
  	/** Modifiers that are queued to be added to the simulation at the start of the next sim subtick. Access covered by lock. */
@@ -134,13 +140,15 @@ private:
 
 	UE_API void ConstructDefaultModes();
 	UE_API void AdvanceToNextMode();
-	UE_API void FlushQueuedMovesToGroup(FLayeredMoveGroup& Group);
+	UE_API void FlushQueuedMovesToGroup(const FMoverTimeStep& TimeStep, FLayeredMoveGroup& Group);
 	// Flushes queued ActiveLayeredMoves to FLayeredMoveInstanceGroup for this frame
  	UE_API void ActivateQueuedMoves(FLayeredMoveInstanceGroup& Group);
  	UE_API void FlushQueuedModifiersToGroup(FMovementModifierGroup& ModifierGroup);
  	UE_API void FlushModifierCancellationsToGroup(FMovementModifierGroup& ActiveModifierGroup);
 	UE_API void FlushTagCancellationsToSyncState(FMoverSyncState& SyncState);
  	UE_API void RollbackModifiers(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState);
+	UE_API void RollBackQueuedInstantMovementEffects(const FMoverTimeStep& NewBaseTimeStep);
+	UE_API void RollBackQueuedLayeredMoves(const FMoverTimeStep& NewBaseTimeStep);
 	UE_API bool HasAnyInstantEffectsQueued() const;
  	UE_API bool ApplyInstantEffects(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState);
 	UE_API AActor* GetOwnerActor() const;

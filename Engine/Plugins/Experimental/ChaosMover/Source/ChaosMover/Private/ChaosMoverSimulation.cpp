@@ -1243,12 +1243,67 @@ void UChaosMoverSimulation::QueueInstantMovementEffect(TSharedPtr<FInstantMoveme
 {
 	// We always use a server frame to schedule, never a time. This is because ChaosMover is always in async mode
     // (if we're not, UChaosMoverBackendComponent::InitializeComponent should have warned us to fix that)
-	QueueInstantMovementEffect(FScheduledInstantMovementEffect{ InternalServerFrame, /* ExecutionDateSeconds = */ 0.0, /* bIsAsyncMode = */ true, InstantMovementEffect }, bShouldRollBack);
+	QueueInstantMovementEffect(FScheduledInstantMovementEffect{
+									FMoverSchedulingInfo{
+										/* ServerIssuanceTime  = */ FMoverTime{InternalServerFrame, 0.0},
+										/* ServerExecutionTime = */ FMoverTime{InternalServerFrame, 0.0},
+										/* bIsFixedDt          = */ true},
+									InstantMovementEffect },
+								bShouldRollBack);
 }
 
 void UChaosMoverSimulation::QueueInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect, bool bShouldRollBack)
 {
-	StateMachine.QueueInstantMovementEffect(FChaosScheduledInstantMovementEffect{ InternalServerFrame, bShouldRollBack, ScheduledInstantMovementEffect });
+	StateMachine.QueueInstantMovementEffect(FChaosScheduledInstantMovementEffect{ bShouldRollBack, ScheduledInstantMovementEffect });
+}
+
+void UChaosMoverSimulation::K2_QueueLayeredMove(const int32& MoveAsRawData)
+{
+	// This will never be called, the exec version below will be hit instead
+	checkNoEntry();
+}
+
+DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueLayeredMove)
+{
+	Stack.StepCompiledIn<FStructProperty>(nullptr);
+	void* MovePtr = Stack.MostRecentPropertyAddress;
+	FStructProperty* StructProp = CastField<FStructProperty>(Stack.MostRecentProperty);
+
+	P_FINISH;
+
+	P_NATIVE_BEGIN;
+
+	const bool bHasValidStructProp = StructProp && StructProp->Struct && StructProp->Struct->IsChildOf(FLayeredMoveBase::StaticStruct());
+
+	if (ensureMsgf((bHasValidStructProp && MovePtr), TEXT("An invalid type (%s) was sent to a QueueLayeredMove node. A struct derived from FLayeredMoveBase is required. No Move will be queued."),
+		StructProp ? *GetNameSafe(StructProp->Struct) : *Stack.MostRecentProperty->GetClass()->GetName()))
+	{
+		// Could we steal this instead of cloning? (move semantics)
+		FLayeredMoveBase* MoveAsBasePtr = reinterpret_cast<FLayeredMoveBase*>(MovePtr);
+		FLayeredMoveBase* ClonedMove = MoveAsBasePtr->Clone();
+
+		P_THIS->QueueLayeredMove(TSharedPtr<FLayeredMoveBase>(ClonedMove), /*bShouldRollBack =*/ true); // Physics Thread moves can be rolled back because we expect resim to rerun all Physics Thread logic
+	}
+
+	P_NATIVE_END;
+}
+
+void UChaosMoverSimulation::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMove, bool bShouldRollBack)
+{
+	// We always use a server frame to schedule, never a time. This is because ChaosMover is always in async mode
+	// (if we're not, UChaosMoverBackendComponent::InitializeComponent should have warned us to fix that)
+	QueueLayeredMove(FScheduledLayeredMove{
+						FMoverSchedulingInfo{
+							/* ServerIssuanceTime  = */ FMoverTime{InternalServerFrame, 0.0},
+							/* ServerExecutionTime = */ FMoverTime{InternalServerFrame, 0.0},
+							/* bIsFixedDt          = */ true},
+						LayeredMove },
+					 bShouldRollBack);
+}
+
+void UChaosMoverSimulation::QueueLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove, bool bShouldRollBack)
+{
+	StateMachine.QueueLayeredMove(FChaosScheduledLayeredMove{ bShouldRollBack, ScheduledLayeredMove });
 }
 
 DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueMovementModifier)
@@ -1353,30 +1408,30 @@ void UChaosMoverSimulation::AttemptTeleport(const FMoverTimeStep& TimeStep, cons
 
 		AddEvent(MakeShared<FTeleportSucceededEventData>(TimeStep, FromTransform.GetLocation(), FromTransform.GetRotation(), ToLocation, ToRotation));
 
-#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
+#if !UE_BUILD_SHIPPING
 		const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>();
 		if (SimInputs && SimInputs->OwningActor)
 		{
-			UE_LOG(LogChaosMover, Log, TEXT("%s: Actor %s teleported to %s, %s, teleport frame = %d)"),
-			*ToString(SimInputs->OwningActor->GetNetMode()), *GetNameSafe(SimInputs->OwningActor),
-			*ToLocation.ToString(), *FRotator(ToRotation).ToString(), TimeStep.ServerFrame);
+			UE_LOGF(LogChaosMover, Log, "%ls: Actor %ls teleported to %ls, %ls, teleport frame = %d)",
+				*ToString(SimInputs->OwningActor->GetNetMode()), *GetNameSafe(SimInputs->OwningActor),
+				*ToLocation.ToString(), *FRotator(ToRotation).ToString(), TimeStep.ServerFrame);
 		}
-#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
+#endif // !UE_BUILD_SHIPPING
 	}
 	else
 	{
 		ETeleportFailureReason FailureReason = ETeleportFailureReason::Reason_NotAvailable;
 		AddEvent(MakeShared<FTeleportFailedEventData>(TimeStep, FromTransform.GetLocation(), FromTransform.GetRotation(), ToLocation, ToRotation, FailureReason));
 
-#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
+#if !UE_BUILD_SHIPPING
 		const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>();
 		if (SimInputs && SimInputs->OwningActor)
 		{
-			UE_LOG(LogChaosMover, Log, TEXT("%s: Actor %s could NOT teleport to %s, %s, teleport frame = %d. Reason = %s"),
-			*GetNameSafe(SimInputs->OwningActor), *ToString(SimInputs->OwningActor->GetNetMode()),
-			*ToLocation.ToString(), *FRotator(ToRotation).ToString(), TimeStep.ServerFrame,
-			*StaticEnum<ETeleportFailureReason>()->GetNameStringByValue(static_cast<int64>(FailureReason)));
+			UE_LOGF(LogChaosMover, Log, "%ls: Actor %ls could NOT teleport to %ls, %ls, teleport frame = %d. Reason = %ls",
+				*ToString(SimInputs->OwningActor->GetNetMode()), *GetNameSafe(SimInputs->OwningActor),
+				*ToLocation.ToString(), *FRotator(ToRotation).ToString(), TimeStep.ServerFrame,
+				*StaticEnum<ETeleportFailureReason>()->GetNameStringByValue(static_cast<int64>(FailureReason)));
 		}
-#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
+#endif // !UE_BUILD_SHIPPING
 	}
 }
