@@ -406,7 +406,7 @@ namespace UnrealBuildTool
 									}
 									if (!DowngradeAvailable)
 									{
-										Logger.LogInformation("Generated solution cannot be downgraded as no prior Visual Studio version is not installed. Please install the prior version of Visual Studio if {SupportedPlatform} SDK support is required.", SupportedPlatform);
+										Logger.LogInformation("Generated solution cannot be downgraded as no prior Visual Studio version is installed. Please install the prior version of Visual Studio if {SupportedPlatform} SDK support is required.", SupportedPlatform);
 									}
 									else
 									{
