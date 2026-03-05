@@ -10,11 +10,7 @@
 
 #include "WeightMapNode.generated.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
-#endif
 
 /** Which mesh to update with the node's weight map */
 UENUM()

@@ -2,13 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Stats/Stats.h"
-#include "AI/Navigation/NavigationTypes.h"
-#include "AI/NavigationModifier.h"
-#include "AI/Navigation/NavRelevantInterface.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-
 #include "Math/GenericOctreePublic.h"
 #include "NavigationSystemTypes.h"
 #include "EngineStats.h"

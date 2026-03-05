@@ -11,11 +11,7 @@
 
 #include "GeometryCollectionTransferVertexAttributeNode.generated.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
-#endif
 
 UENUM(BlueprintType)
 enum class EDataflowTransferVertexAttributeNodeFalloff : uint8

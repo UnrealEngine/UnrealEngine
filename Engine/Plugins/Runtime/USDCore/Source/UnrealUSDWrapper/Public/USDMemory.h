@@ -178,10 +178,7 @@ public:
 										   // hopefully this is a good enough proxy)
 #ifndef DISABLE_USDMEMORY_WARNING	// This is not normally defined anywhere, but can be defined by the user to disable this check and allow
 									// compilation anyway
-#if !UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5	  // Ignore the warning when this is defined, because then we'll still be getting transitive
-												  // USDMemory.h includes from other USD files
 COMPILE_WARNING("You should only include USDMemory.h when necessary. In order to use the allocators from USDMemory.h, make sure that your module uses 'IMPLEMENT_MODULE_USD' on your main module .cpp file, and that 'PrivateDefinitions.Add(\"SUPPRESS_PER_MODULE_INLINE_FILE\");' is added to your module's .Build.cs file. For more info, refer to the official USDImporter documentation, or the documentation comments at the start of USDMemory.h, as well as on the end of UnrealUSDWrapper.Build.cs. You can also disable this compile-time check by defining DISABLE_USDMEMORY_WARNING before including USDMemory.h.")
-#endif
 #endif
 #endif
 #endif

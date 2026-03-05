@@ -131,7 +131,3 @@ struct FCreateProxyMeshActorOptions : public FJoinStaticMeshActorsOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	FMeshProxySettings MeshProxySettings;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Engine/MeshMerging.h"
-#endif

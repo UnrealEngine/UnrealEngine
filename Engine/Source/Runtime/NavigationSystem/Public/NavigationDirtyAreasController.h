@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "AI/Navigation/NavigationTypes.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
+
 #include "Containers/Array.h"
 #include "HAL/Platform.h"
 #include "Logging/LogMacros.h"

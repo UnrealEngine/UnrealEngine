@@ -529,7 +529,3 @@
 #include "Particles/ParticleSystem.h"
 #include "Particles/Emitter.h"
 #include "TimerManager.h"
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Templates/IsTriviallyDestructible.h"
-#endif

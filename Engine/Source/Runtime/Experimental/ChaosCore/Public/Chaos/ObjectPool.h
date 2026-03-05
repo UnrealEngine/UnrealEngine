@@ -591,7 +591,3 @@ namespace Chaos
 		FObjectPool* Pool;
 	};
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Templates/IsTriviallyDestructible.h"
-#endif

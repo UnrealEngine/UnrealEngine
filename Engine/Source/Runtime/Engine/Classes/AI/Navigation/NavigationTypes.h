@@ -8,9 +8,6 @@
 #include "Templates/SubclassOf.h"
 #include "Misc/CoreStats.h"
 #include "UObject/SoftObjectPath.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "NavigationDirtyArea.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "NavigationTypes.generated.h"
 
 #define INVALID_NAVQUERYID uint32(0)

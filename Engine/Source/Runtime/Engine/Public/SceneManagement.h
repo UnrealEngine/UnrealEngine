@@ -1957,13 +1957,3 @@ extern ENGINE_API FSharedSamplerState* Clamp_WorldGroupSettings;
 
 /** Initializes the shared sampler states. */
 extern ENGINE_API void InitializeSharedSamplerStates();
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "MeshPaintVisualize.h"
-#include "Rendering/SkyAtmosphereCommonData.h"
-#include "SceneProxies/SkyAtmosphereSceneProxy.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
-#include "SceneProxies/WindSourceSceneProxy.h"
-#include "SceneProxies/DeferredDecalProxy.h"
-#include "SceneProxies/ReflectionCaptureProxy.h"
-#endif

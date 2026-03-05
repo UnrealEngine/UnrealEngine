@@ -433,12 +433,3 @@ private:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Instanced, Category = UserData)
 	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "CoreMinimal.h"
-#include "Engine/SkeletalMesh.h"
-#include "PhysicsEngine/BodySetup.h"
-#include "PhysicsEngine/PhysicalAnimationComponent.h"
-#include "PhysicsEngine/SkeletalBodySetup.h"
-#endif

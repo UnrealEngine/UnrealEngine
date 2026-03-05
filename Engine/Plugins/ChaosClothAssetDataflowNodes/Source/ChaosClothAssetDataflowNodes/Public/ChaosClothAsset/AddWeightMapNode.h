@@ -7,11 +7,7 @@
 #include "ChaosClothAsset/ConnectableValue.h"
 #include "AddWeightMapNode.generated.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
-#endif
 
 UENUM()
 enum class EChaosClothAssetWeightMapTransferType : uint8

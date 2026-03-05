@@ -2,11 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "UObject/ObjectMacros.h"
-#include "AI/Navigation/NavigationTypes.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-
 #include "AI/NavigationModifier.h"
 #include "NavigationDirtyArea.h"
 

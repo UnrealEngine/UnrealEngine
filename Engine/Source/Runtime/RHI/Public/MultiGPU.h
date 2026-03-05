@@ -299,7 +299,3 @@ public:
 		return FRHIGPUMask::FIterator(0);
 	}
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Containers/ContainerAllocationPolicies.h"
-#endif

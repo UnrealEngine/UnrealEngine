@@ -13,9 +13,6 @@
 #define UE_API CHAOSCLOTHASSETEDITORTOOLS_API
 
 class UDataflowContextObject;
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-class UClothEditorContextObject;
-#endif
 
 namespace UE::Dataflow
 {

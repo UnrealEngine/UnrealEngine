@@ -6,18 +6,8 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
-#include "Templates/SubclassOf.h"
-#include "Animation/AnimSequence.h"
-#endif
 #include "Engine/DeveloperSettings.h"
 #include "CustomAttributes.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "MirrorDataTable.h"
-#include "StructUtils/UserDefinedStruct.h"
-#endif
 #include "AnimationSettings.generated.h"
 
 class UUserDefinedStruct;

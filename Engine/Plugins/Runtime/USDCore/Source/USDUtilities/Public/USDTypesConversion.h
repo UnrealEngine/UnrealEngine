@@ -4,9 +4,6 @@
 
 #if USE_USD_SDK
 #include "UnrealUSDWrapper.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "USDMemory.h"
-#endif	  // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "USDStageOptions.h"
 
 #include <string>

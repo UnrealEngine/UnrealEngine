@@ -5,7 +5,6 @@
 #include "ClassIconFinder.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "Entries/AnimNextEventGraphEntry.h"
-#include "InstancedStruct.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
 #include "ISceneOutlinerTreeItem.h"
 #include "RigVMModel/RigVMGraph.h"

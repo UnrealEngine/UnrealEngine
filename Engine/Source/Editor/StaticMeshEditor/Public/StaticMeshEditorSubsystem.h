@@ -638,7 +638,3 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Dataprep")
 	STATICMESHEDITOR_API bool CreateProxyMeshActor(const TArray<class AStaticMeshActor*>& ActorsToMerge, const FCreateProxyMeshActorOptions& MergeOptions, class AStaticMeshActor*& OutMergedActor);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Engine/MeshMerging.h"
-#endif

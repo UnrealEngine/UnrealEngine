@@ -329,7 +329,3 @@ private:
 
 } // namespace MovieScene
 } // namespace UE
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Templates/IsTriviallyDestructible.h"
-#endif

@@ -1088,12 +1088,3 @@ private: //DEPRECATED
 	uint8 bEnableLargeWorlds_DEPRECATED:1;
 #endif
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Engine/MeshMerging.h"
-
-#include "MeshMerge/MeshProxySettings.h"
-#include "MeshMerge/MeshMergingSettings.h"
-#include "MeshMerge/MeshApproximationSettings.h"
-#endif

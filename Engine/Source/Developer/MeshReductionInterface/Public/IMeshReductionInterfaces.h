@@ -154,8 +154,3 @@ public:
 		return TEXT("MeshReduction");
 	}
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Engine/MeshMerging.h"
-#endif

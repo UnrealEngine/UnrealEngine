@@ -648,7 +648,3 @@
 #include "Commandlets/GatherTextCommandletBase.h"
 #include "Dialogs/Dialogs.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Engine/MeshMerging.h"
-#include "Templates/IsTriviallyDestructible.h"
-#endif

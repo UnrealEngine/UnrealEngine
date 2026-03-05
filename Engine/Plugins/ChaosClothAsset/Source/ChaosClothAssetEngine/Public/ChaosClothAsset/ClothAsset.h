@@ -10,11 +10,8 @@
 
 #define UE_API CHAOSCLOTHASSETENGINE_API
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
-#endif
+
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 class UAnimationAsset;
 class USkeletalMesh;

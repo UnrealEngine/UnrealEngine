@@ -3448,8 +3448,3 @@ bool UPrimitiveComponent::GetOverlapsWithActor_Template(const AActor* Actor, TAr
 
 	return InitialCount != OutOverlaps.Num();
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "InputCoreTypes.h"
-#include "PSOPrecache.h"
-#endif
