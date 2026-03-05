@@ -96,9 +96,11 @@ namespace HordeServer
 			// Though most fleet managers are created on a per-pool basis
 			services.AddSingleton<IFleetManager>(ctx => ctx.GetRequiredService<IFleetManagerFactory>().CreateFleetManager(FleetManagerType.Default));
 
-			// Run the tunnel service for all run modes
-			services.AddSingleton<TunnelService>();
-			services.AddHostedService<TunnelService>(sp => sp.GetRequiredService<TunnelService>());
+			if (_staticComputeConfig.ComputeTunnelPort != 0)
+			{
+				services.AddSingleton<TunnelService>();
+				services.AddHostedService<TunnelService>(sp => sp.GetRequiredService<TunnelService>());
+			}
 
 			// Runs the agent relay service for all run modes to notify long-polling requests
 			services.AddSingleton<AgentRelayService>();
