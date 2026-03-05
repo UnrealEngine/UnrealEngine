@@ -1074,6 +1074,7 @@ FReply STakeRecorderCockpit::NewRecordingFromThis()
 		{
 			// Go through panel rather than subsystem so sequencer remains open if necessary.
 			TakeRecorderPanel->ResetToPendingTake();
+			TakeRecorderSubsystem->IncrementTakeNumber();
 		}
 	}
 

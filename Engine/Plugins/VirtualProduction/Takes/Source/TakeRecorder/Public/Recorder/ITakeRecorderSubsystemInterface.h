@@ -55,6 +55,7 @@ public:
 	virtual void SetTakeNumber(int32 InNewTakeNumber, bool bEmitChanged = true) = 0;
 	virtual int32 GetNextTakeNumber(const FString& InSlate) const = 0;
 	virtual void GetNumberOfTakes(const FString& InSlate, int32& OutMaxTake, int32& OutNumTakes) const = 0;
+	virtual void IncrementTakeNumber() = 0;
 	virtual TArray<FAssetData> GetSlates(FName InPackagePath = NAME_None) const = 0;
 	virtual void SetSlateName(const FString& InSlateName, bool bEmitChanged = true) = 0;
 	virtual bool MarkFrame() = 0;

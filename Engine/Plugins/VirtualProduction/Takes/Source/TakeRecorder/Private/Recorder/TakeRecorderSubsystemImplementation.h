@@ -62,6 +62,7 @@ public:
 	virtual void SetTakeNumber(int32 InNewTakeNumber, bool bEmitChanged = true) override;
 	virtual int32 GetNextTakeNumber(const FString& InSlate) const override;
 	virtual void GetNumberOfTakes(const FString& InSlate, int32& OutMaxTake, int32& OutNumTakes) const override;
+	virtual void IncrementTakeNumber() override;
 	virtual TArray<FAssetData> GetSlates(FName InPackagePath = NAME_None) const override;
 	virtual void SetSlateName(const FString& InSlateName, bool bEmitChanged = true) override;
 	virtual bool MarkFrame() override;
@@ -104,9 +105,6 @@ private:
 
 	/** Sets the frame rate. */
 	void SetFrameRateImpl(const FFrameRate& InFrameRate, bool bFromTimecode);
-
-	/** Calculate and apply the next take number. */
-	void IncrementTakeNumber();
 
 	void OnAssetRegistryFilesLoaded();
 	void OnRecordingInitialized(UTakeRecorder* Recorder);

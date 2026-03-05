@@ -189,6 +189,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
 	UE_API virtual void GetNumberOfTakes(const FString& InSlate, int32& OutMaxTake, int32& OutNumTakes) const override;
 
+	/** Calculate and apply the next take number. */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
+	UE_API virtual void IncrementTakeNumber() override;
+	
 	/**
 	 * Retrieve all slates.
 	 * @param InPackagePath [Optional] Scope the search to a specific folder, recursively.

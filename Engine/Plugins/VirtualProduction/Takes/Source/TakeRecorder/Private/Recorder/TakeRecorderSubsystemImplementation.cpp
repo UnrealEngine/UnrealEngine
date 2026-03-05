@@ -586,6 +586,33 @@ void UTakeRecorderSubsystemImplementation::GetNumberOfTakes(const FString& InSla
 	OutNumTakes = Takes.Num();
 }
 
+void UTakeRecorderSubsystemImplementation::IncrementTakeNumber()
+{
+	if (TransientTakeMetaData)
+	{
+		// Increment the transient take meta data if necessary
+		int32 NextTakeNumber = GetNextTakeNumber(TransientTakeMetaData->GetSlate());
+
+		if (TransientTakeMetaData->GetTakeNumber() != NextTakeNumber)
+		{
+			TransientTakeMetaData->SetTakeNumber(NextTakeNumber);
+		}
+	}
+	
+	// Update the preset take number at the end of recording
+	
+	if (const ULevelSequence* LevelSequence = TransientPreset ? TransientPreset->GetLevelSequence() : nullptr)
+	{
+		if (UTakeMetaData* MetaData = LevelSequence->FindMetaData<UTakeMetaData>())
+		{
+			const int32 NextTakeNumber = GetNextTakeNumber(MetaData->GetSlate());
+			MetaData->SetTakeNumber(NextTakeNumber);
+		}
+	}
+
+	bAutoApplyTakeNumber = true;
+}
+
 TArray<FAssetData> UTakeRecorderSubsystemImplementation::GetSlates(FName InPackagePath) const
 {
 	const IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get();
@@ -925,33 +952,6 @@ void UTakeRecorderSubsystemImplementation::SetFrameRateImpl(const FFrameRate& In
 	{
 		MovieScene->SetDisplayRate(InFrameRate);
 	}
-}
-
-void UTakeRecorderSubsystemImplementation::IncrementTakeNumber()
-{
-	if (TransientTakeMetaData)
-	{
-		// Increment the transient take meta data if necessary
-		int32 NextTakeNumber = GetNextTakeNumber(TransientTakeMetaData->GetSlate());
-
-		if (TransientTakeMetaData->GetTakeNumber() != NextTakeNumber)
-		{
-			TransientTakeMetaData->SetTakeNumber(NextTakeNumber);
-		}
-	}
-	
-	// Update the preset take number at the end of recording
-	
-	if (const ULevelSequence* LevelSequence = TransientPreset ? TransientPreset->GetLevelSequence() : nullptr)
-	{
-		if (UTakeMetaData* MetaData = LevelSequence->FindMetaData<UTakeMetaData>())
-		{
-			const int32 NextTakeNumber = GetNextTakeNumber(MetaData->GetSlate());
-			MetaData->SetTakeNumber(NextTakeNumber);
-		}
-	}
-
-	bAutoApplyTakeNumber = true;
 }
 
 void UTakeRecorderSubsystemImplementation::OnAssetRegistryFilesLoaded()

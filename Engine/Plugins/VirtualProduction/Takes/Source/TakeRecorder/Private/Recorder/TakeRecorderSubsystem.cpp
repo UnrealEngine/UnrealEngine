@@ -155,6 +155,11 @@ void UTakeRecorderSubsystem::GetNumberOfTakes(const FString& InSlate, int32& Out
 	Implementation->GetNumberOfTakes(InSlate, OutMaxTake, OutNumTakes);
 }
 
+void UTakeRecorderSubsystem::IncrementTakeNumber()
+{
+	Implementation->IncrementTakeNumber();
+}
+
 TArray<FAssetData> UTakeRecorderSubsystem::GetSlates(FName InPackagePath) const
 {
 	return Implementation->GetSlates(InPackagePath);
