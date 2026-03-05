@@ -493,7 +493,6 @@ public:
 	static int32 EnableMutableProgressiveMipStreaming;
 	static int32 EnableMutableLiveUpdate;
 	static int32 EnableMutableAnimInfoDebugging;
-	static int32 EnableSkipGenerateResidentMips;
 	static int32 MutableMeshesLODBias;
 	static int32 MaxTextureSizeToGenerate;
 	static bool bGenerateInstancesWithinRange;

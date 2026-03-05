@@ -85,7 +85,7 @@ static FAutoConsoleVariableRef CVarWorkingMemoryKB(
 
 TAutoConsoleVariable<bool> CVarClearWorkingMemoryOnUpdateEnd(
 	TEXT("mutable.ClearWorkingMemoryOnUpdateEnd"),
-	false,
+	true,
 	TEXT("Clear the working memory and cache after every Mutable operation."),
 	ECVF_Scalability);
 
