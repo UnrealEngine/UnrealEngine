@@ -8,7 +8,7 @@
 thread_local int32 FRDGAllocator::NumAccessesTLS = 0;
 #endif
 
-uint32 FRDGAllocator::AllocatorTLSSlot = FPlatformTLS::AllocTlsSlot();
+thread_local FRDGAllocator* FRDGAllocator::AllocatorTLS = nullptr;
 
 FRDGAllocator::FRDGAllocator()
 #if !RDG_USE_MALLOC
@@ -50,9 +50,8 @@ FRDGAllocator::~FRDGAllocator()
 
 FRDGAllocator& FRDGAllocator::GetTLS()
 {
-	void* Allocator = FPlatformTLS::GetTlsValue(AllocatorTLSSlot);
-	checkf(Allocator, TEXT("Attempted to access RDG allocator outside of FRDGAllocatorScope"));
-	return *(FRDGAllocator*)Allocator;
+	checkf(AllocatorTLS, TEXT("Attempted to access RDG allocator outside of FRDGAllocatorScope"));
+	return *AllocatorTLS;
 }
 
 #if RDG_ALLOCATOR_DEBUG
@@ -97,14 +96,14 @@ void FRDGAllocator::ReleaseAll()
 }
 
 FRDGAllocatorScope::FRDGAllocatorScope(FRDGAllocator& Allocator)
-	: AllocatorToRestore(FPlatformTLS::GetTlsValue(FRDGAllocator::AllocatorTLSSlot))
+	: AllocatorToRestore(FRDGAllocator::AllocatorTLS)
 {
-	FPlatformTLS::SetTlsValue(FRDGAllocator::AllocatorTLSSlot, &Allocator);
+	FRDGAllocator::AllocatorTLS = &Allocator;
 }
 
 FRDGAllocatorScope::~FRDGAllocatorScope()
 {
-	FPlatformTLS::SetTlsValue(FRDGAllocator::AllocatorTLSSlot, AllocatorToRestore);
+	FRDGAllocator::AllocatorTLS = AllocatorToRestore;
 }
 
 FORCENOINLINE void UE::RenderCore::Private::OnInvalidRDGAllocatorNum(int32 NewNum, SIZE_T NumBytesPerElement)

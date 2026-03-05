@@ -139,7 +139,7 @@ private:
 #endif
 
 	friend class FRDGAllocatorScope;
-	static uint32 AllocatorTLSSlot;
+	static thread_local FRDGAllocator* AllocatorTLS;
 };
 
 class FRDGAllocatorScope
@@ -149,7 +149,7 @@ public:
 	RENDERCORE_API ~FRDGAllocatorScope();
 
 private:
-	void* AllocatorToRestore;
+	FRDGAllocator* AllocatorToRestore;
 };
 
 #define RDG_FRIEND_ALLOCATOR_FRIEND(Type) friend class FRDGAllocator::TObject<Type>
