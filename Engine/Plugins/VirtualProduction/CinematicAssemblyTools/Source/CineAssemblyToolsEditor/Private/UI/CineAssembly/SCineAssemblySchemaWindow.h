@@ -9,7 +9,6 @@
 #include "ISequencer.h"
 #include "SNamingTokensEditableTextBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
-#include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STreeView.h"
 
 struct FPropertyAndParent;
@@ -35,14 +34,6 @@ struct FSchemaAssetParameters
 	FSoftObjectPath Template;
 };
 
-/** Row widget for the asset list view */
-class SSchemaAssetTableRow : public STableRow<TSharedPtr<FSchemaAssetParameters>>
-{
-public:
-	/** Editable text widget stored in this row to easily trigger edit mode */
-	TSharedPtr<SNamingTokensEditableTextBox> TextBlock;
-};
-
 /** Drag and Drop operation to handle dragging schema assets and folders  */
 class FSchemaAssetDragDrop : public FDragDropOperation
 {
@@ -62,7 +53,7 @@ public:
 	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
 	// End FDragDropOperation overrides
 
-	/** The source item being dragged. This could be null if the thing being dragged is from the Asset List (not the tree) */
+	/** The source item being dragged. */
 	TSharedPtr<ISchemaContentHierarchyTreeItem> SourceTreeItem;
 
 	/** The name of the item being displayed, used by the decorator and to name the new tree item that will get made when dropped */
@@ -155,18 +146,6 @@ private:
 	/** Adds a new folder item to the content tree view */
 	FReply OnAddFolderClicked();
 
-	/** Generates a row in the asset list view */
-	TSharedRef<ITableRow> OnGenerateAssetRow(TSharedPtr<FSchemaAssetParameters> InItem, const TSharedRef<STableViewBase>& OwnerTable);
-
-	/** Callback when the asset list view rebuilds itself, used to make the textbox in the most recently added row editable */
-	void OnAssetListRebuilt();
-
-	/** Create the context menu when the asset list view is right-clicked */
-	TSharedPtr<SWidget> MakeAssetListContextMenu();
-
-	/** Handles key presses on the asset list */
-	FReply OnAssetListKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
-
 	/** Generates the row widget for an entry in the tree view */
 	TSharedRef<ITableRow> OnGenerateTreeRow(TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable);
 
@@ -209,9 +188,6 @@ private:
 	/** Modifies the path of the input folder item and all of its children (recursively) with the input new path */
 	void SetChildrenPathRecursive(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem, const FString& NewPath);
 
-	/** Finds the row for the input item and puts its textblock into edit mode */
-	void EnterEditMode(TSharedPtr<FSchemaAssetParameters> ItemToRename);
-
 	/** Renames the tree item, and updates the paths of all of its children */
 	void OnTreeItemTextCommitted(const FText& InText, ETextCommit::Type InCommitType, TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem);
 
@@ -227,9 +203,6 @@ private:
 	/** Validate the text entered by the user to ensure it will be a valid folder name */
 	bool ValidateFolderName(const FText& InText, FText& OutErrorMessage, TSharedPtr<FSchemaContentHierarchyFolder> FolderItem) const;
 
-	/** Remove the input item from the asset list */
-	void DeleteAssetItem(TSharedPtr<FSchemaAssetParameters> InItem);
-
 	/** Remove the input item and its children from the tree view */
 	void DeleteTreeItem(TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem);
 
@@ -238,9 +211,6 @@ private:
 
 	/** Removes a folder and all of its children from the tree view */
 	void DeleteFolderItem(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem);
-
-	/** Begins a drag and drop event to drag an item out of the asset list view */
-	FReply OnAssetRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	/** Begins a drag and drop event to drag an item out of the content tree view */
 	FReply OnTreeRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
@@ -283,9 +253,6 @@ private:
 	/** Switcher that controls which menu tab is currently visible */
 	TSharedPtr<SWidgetSwitcher> MenuTabSwitcher;
 
-	/** Switcher that controls which tab widget in the Asset Tab is currently visible */
-	TSharedPtr<SWidgetSwitcher> AssetTabSwitcher;
-
 	/** Transient object used only by this UI to configure the properties of the new asset that will get created by the factory */
 	TStrongObjectPtr<UCineAssemblySchema> SchemaToConfigure = nullptr;
 
@@ -294,12 +261,6 @@ private:
 
 	/** The root path where the configured schema will be created */
 	FString CreateAssetPath;
-
-	/** List items sources for the asset list view */
-	TArray<TSharedPtr<FSchemaAssetParameters>> AssetListItems;
-
-	/** List view of assets that will be associate with the schema */
-	TSharedPtr<SListView<TSharedPtr<FSchemaAssetParameters>>> AssetListView;
 
 	/** Items source for the tree view */
 	TArray<TSharedPtr<ISchemaContentHierarchyTreeItem>> TreeItems;
