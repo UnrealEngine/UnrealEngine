@@ -359,8 +359,8 @@ namespace ProgramCacheInternals
 				}
 
 				const bool bFreeAddress = 
-					(  bIsLockedAddress  & EnumHasAnyFlags(ClearFlags, FProgramCache::EClearFlags::Locked)) | 
-					((!bIsLockedAddress) & EnumHasAnyFlags(ClearFlags, FProgramCache::EClearFlags::Unlocked));
+					(  bIsLockedAddress  && EnumHasAnyFlags(ClearFlags, FProgramCache::EClearFlags::Locked)) || 
+					((!bIsLockedAddress) && EnumHasAnyFlags(ClearFlags, FProgramCache::EClearFlags::Unlocked));
 
 				if (bFreeAddress)
 				{
