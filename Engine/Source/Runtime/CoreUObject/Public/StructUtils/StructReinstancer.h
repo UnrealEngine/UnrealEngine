@@ -46,9 +46,9 @@ namespace UE::StructUtils
 		UE_API void ReinstanceObjects();
 
 		/** Serializing the UObject owners to gather the modified properties. */
-		bool IsSerializingForReinstanciation() const
+		bool IsSerializingForReinstantiation() const
 		{
-			return bSerializingForReinstanciation;
+			return bSerializingForReinstantiation;
 		}
 
 		/** Is the struct added to the FStructReinstancer. */
@@ -91,10 +91,10 @@ namespace UE::StructUtils
 			return Found ? Found->New.Get() : nullptr;
 		}
 
-		/** The current collected UObject contains at least one UScriptStruct that is being reinstanciated. */
-		void MarkAsRequiresReinstanciation()
+		/** The current collected UObject contains at least one UScriptStruct that is being reinstantiated. */
+		void MarkAsRequiresReinstantiation()
 		{
-			bRequiresReinstanciation = true;
+			bRequiresReinstantiation = true;
 		}
 	private:
 		struct FStruct
@@ -103,7 +103,7 @@ namespace UE::StructUtils
 			TObjectPtr<const UScriptStruct> Duplicated;
 			TObjectPtr<const UScriptStruct> New;
 		};
-		struct FSavedDataForReinstanciation
+		struct FSavedDataForReinstantiation
 		{
 			FObjectKey Object;
 			FObjectKey ClassGeneratedBy;
@@ -114,9 +114,9 @@ namespace UE::StructUtils
 			TArray<uint8> Buffer;
 		};
 		TArray<FStruct> StructuresToReinstantiate;
-		TArray<FSavedDataForReinstanciation> ObjectsToReinstanciate;
-		bool bRequiresReinstanciation = false;
-		bool bSerializingForReinstanciation = false;
+		TArray<FSavedDataForReinstantiation> ObjectsToReinstantiate;
+		bool bRequiresReinstantiation = false;
+		bool bSerializingForReinstantiation = false;
 	};
 
 	struct UE_INTERNAL FStructReinstancerScope final : FNoncopyable

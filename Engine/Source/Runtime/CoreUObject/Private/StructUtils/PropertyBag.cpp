@@ -3213,7 +3213,7 @@ bool FInstancedPropertyBag::Identical(const FInstancedPropertyBag* Other, const 
 #if WITH_EDITOR
 	// Struct can't be identical when re-instancing. The struct has to serialize to get the new values.
 	UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance();
-	if (Other && Reinstancer && Reinstancer->IsSerializingForReinstanciation())
+	if (Other && Reinstancer && Reinstancer->IsSerializingForReinstantiation())
 	{
 		if (const UPropertyBag* BagStruct = GetPropertyBagStruct())
 		{
@@ -3291,7 +3291,7 @@ bool FInstancedPropertyBag::Serialize(FArchive& Ar)
 					if (Reinstancer && PropDesc.ValueType == EPropertyBagPropertyType::Struct)
 					{
 						if (const UScriptStruct* ValueStruct = Cast<const UScriptStruct>(PropDesc.ValueTypeObject);
-							ValueStruct && Reinstancer->IsSerializingForReinstanciation())
+							ValueStruct && Reinstancer->IsSerializingForReinstantiation())
 						{
 							if (const UScriptStruct* CompiledStruct = Reinstancer->GetCompiledReinstantingStruct(ValueStruct))
 							{
@@ -3308,7 +3308,7 @@ bool FInstancedPropertyBag::Serialize(FArchive& Ar)
 					if (Reinstancer && PropDesc.KeyType == EPropertyBagPropertyType::Struct)
 					{
 						if (const UScriptStruct* ValueStruct = Cast<const UScriptStruct>(PropDesc.KeyTypeObject);
-							ValueStruct && Reinstancer->IsSerializingForReinstanciation())
+							ValueStruct && Reinstancer->IsSerializingForReinstantiation())
 						{
 							if (const UScriptStruct* CompiledStruct = Reinstancer->GetCompiledReinstantingStruct(ValueStruct))
 							{
@@ -3371,7 +3371,7 @@ bool FInstancedPropertyBag::Serialize(FArchive& Ar)
 			// Destroy the memory. Making sure we are not using the memory with an invalid struct.
 			if (UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance())
 			{
-				if (Ar.IsSaving() && Reinstancer->IsSerializingForReinstanciation())
+				if (Ar.IsSaving() && Reinstancer->IsSerializingForReinstantiation())
 				{
 					for (const FPropertyBagPropertyDesc& Desc : PropertyDescs)
 					{
@@ -3419,12 +3419,12 @@ void FInstancedPropertyBag::AddStructReferencedObjects(FReferenceCollector& Coll
 	{
 		if (UPropertyBag* BagStruct = Cast<UPropertyBag>(const_cast<UScriptStruct*>(Value.GetScriptStruct())))
 		{
-			auto MarkAsRequiresReinstanciation = [Reinstancer](TObjectPtr<const UObject>& TypeObject)
+			auto MarkAsRequiresReinstantiation = [Reinstancer](TObjectPtr<const UObject>& TypeObject)
 				{
 					const UScriptStruct* Struct = Cast<const UScriptStruct>(TypeObject);
 					if (Struct && Reinstancer->IsReinstanting(Struct))
 					{
-						Reinstancer->MarkAsRequiresReinstanciation();
+						Reinstancer->MarkAsRequiresReinstantiation();
 						// It is not necessary to change the struct to a duplicated one, but it helps with tracking mistakes and prevents memory stomps.
 						if (const UScriptStruct* Duplicated = Reinstancer->GetDuplicatedReinstantingStruct(Struct))
 						{
@@ -3437,11 +3437,11 @@ void FInstancedPropertyBag::AddStructReferencedObjects(FReferenceCollector& Coll
 			{
 				if (Desc.ValueType == EPropertyBagPropertyType::Struct)
 				{
-					MarkAsRequiresReinstanciation(Desc.ValueTypeObject);
+					MarkAsRequiresReinstantiation(Desc.ValueTypeObject);
 				}
 				if (Desc.KeyType == EPropertyBagPropertyType::Struct)
 				{
-					MarkAsRequiresReinstanciation(Desc.KeyTypeObject);
+					MarkAsRequiresReinstantiation(Desc.KeyTypeObject);
 				}
 			}
 		}

@@ -66,7 +66,7 @@ void FStructReinstancer::CollectObjects()
 			// Empty
 		}
 	};
-	struct FDataForReinstanciation
+	struct FDataForReinstantiation
 	{
 		TNotNull<UObject*> Object;
 		UObject* ClassGeneratedBy = nullptr;
@@ -78,11 +78,11 @@ void FStructReinstancer::CollectObjects()
 
 	FVisitorReferenceCollector Collector;
 
-	// bRequiresReinstanciation will be set (in AddStructReferencedObjects) when the struct is reached.
-	check(bSerializingForReinstanciation == false);
-	bRequiresReinstanciation = false;
+	// bRequiresReinstantiation will be set (in AddStructReferencedObjects) when the struct is reached.
+	check(bSerializingForReinstantiation == false);
+	bRequiresReinstantiation = false;
 
-	TArray<FDataForReinstanciation> ReinstanciationDatas;
+	TArray<FDataForReinstantiation> ReinstantiationDatas;
 
 	// Handle regular UObjects
 	for (TObjectIterator<UObject> ObjectIt; ObjectIt; ++ObjectIt)
@@ -92,10 +92,10 @@ void FStructReinstancer::CollectObjects()
 		Object->CallAddReferencedObjects(Collector);
 		Collector.AddPropertyReferencesWithStructARO(Object->GetClass(), Object);
 
-		if (bRequiresReinstanciation)
+		if (bRequiresReinstantiation)
 		{
-			ReinstanciationDatas.Emplace(Object, Object->GetClass()->ClassGeneratedBy.Get(), Object->GetClass(), (void*)Object, Object->GetClass(), (const void*)Object->GetClass()->GetDefaultObject());
-			bRequiresReinstanciation = false;
+			ReinstantiationDatas.Emplace(Object, Object->GetClass()->ClassGeneratedBy.Get(), Object->GetClass(), (void*)Object, Object->GetClass(), (const void*)Object->GetClass()->GetDefaultObject());
+			bRequiresReinstantiation = false;
 		}
 	}
 
@@ -110,13 +110,13 @@ void FStructReinstancer::CollectObjects()
 			UScriptStruct* SparseDataStruct = Class->GetSparseClassDataStruct();
 			Collector.AddPropertyReferencesWithStructARO(SparseDataStruct, SparseData);
 
-			if (bRequiresReinstanciation)
+			if (bRequiresReinstantiation)
 			{
 				UClass* SuperClass = Class->GetSuperClass();
 				const UScriptStruct* SuperSCDType = SuperClass ? SuperClass->GetSparseClassDataStruct() : nullptr;
 				const void* SuperSCD = SuperClass ? SuperClass->GetSparseClassData(EGetSparseClassDataMethod::ReturnIfNull) : nullptr;
-				ReinstanciationDatas.Emplace(Class, Class->ClassGeneratedBy.Get(), SparseDataStruct, SparseData, SuperSCDType, (const void*)SuperSCD);
-				bRequiresReinstanciation = false;
+				ReinstantiationDatas.Emplace(Class, Class->ClassGeneratedBy.Get(), SparseDataStruct, SparseData, SuperSCDType, (const void*)SuperSCD);
+				bRequiresReinstantiation = false;
 			}
 		}
 
@@ -125,45 +125,45 @@ void FStructReinstancer::CollectObjects()
 		{
 			Collector.AddPropertyReferencesWithStructARO(Class, CDO);
 
-			if (bRequiresReinstanciation)
+			if (bRequiresReinstantiation)
 			{
 				const UClass* SuperClass = Class->GetSuperClass();
 				const void* SuperData = SuperClass ? SuperClass->GetDefaultObject() : nullptr;
-				ReinstanciationDatas.Emplace(CDO, Class->ClassGeneratedBy.Get(), Class, (void*)CDO, SuperClass, (const void*)SuperData);
-				bRequiresReinstanciation = false;
+				ReinstantiationDatas.Emplace(CDO, Class->ClassGeneratedBy.Get(), Class, (void*)CDO, SuperClass, (const void*)SuperData);
+				bRequiresReinstantiation = false;
 			}
 		}
 	}
 
-	ensure(bRequiresReinstanciation == false);
+	ensure(bRequiresReinstantiation == false);
 
-	ObjectsToReinstanciate.Reset();
-	ObjectsToReinstanciate.Reserve(ReinstanciationDatas.Num());
-	for (FDataForReinstanciation& ReinstanciationData : ReinstanciationDatas)
+	ObjectsToReinstantiate.Reset();
+	ObjectsToReinstantiate.Reserve(ReinstantiationDatas.Num());
+	for (FDataForReinstantiation& ReinstantiationData : ReinstantiationDatas)
 	{
-		bSerializingForReinstanciation = true;
+		bSerializingForReinstantiation = true;
 
-		UE_LOGFMT(LogClass, Verbose, "Serialize object {Name}", ReinstanciationData.Object->GetFullName());
+		UE_LOGFMT(LogClass, Verbose, "Serialize object {Name}", ReinstantiationData.Object->GetFullName());
 
 		TArray<uint8> Buffer;
 		FObjectWriter Writer(Buffer);
-		ReinstanciationData.Struct->SerializeTaggedProperties(
+		ReinstantiationData.Struct->SerializeTaggedProperties(
 			Writer,
-			(uint8*)((void*)ReinstanciationData.Data),
-			ReinstanciationData.SuperStruct,
-			(uint8*)ReinstanciationData.SuperData,
-			ReinstanciationData.Object
+			(uint8*)((void*)ReinstantiationData.Data),
+			ReinstantiationData.SuperStruct,
+			(uint8*)ReinstantiationData.SuperData,
+			ReinstantiationData.Object
 		);
 
-		bSerializingForReinstanciation = false;
+		bSerializingForReinstantiation = false;
 
-		ObjectsToReinstanciate.Emplace(
-			FObjectKey(ReinstanciationData.Object),
-			FObjectKey(ReinstanciationData.ClassGeneratedBy),
-			TObjectKey<UStruct>(ReinstanciationData.Struct),
-			ReinstanciationData.Data,
-			TObjectKey<const UStruct>(ReinstanciationData.SuperStruct),
-			ReinstanciationData.SuperData,
+		ObjectsToReinstantiate.Emplace(
+			FObjectKey(ReinstantiationData.Object),
+			FObjectKey(ReinstantiationData.ClassGeneratedBy),
+			TObjectKey<UStruct>(ReinstantiationData.Struct),
+			ReinstantiationData.Data,
+			TObjectKey<const UStruct>(ReinstantiationData.SuperStruct),
+			ReinstantiationData.SuperData,
 			MoveTemp(Buffer)
 		);
 	}
@@ -180,10 +180,10 @@ void FStructReinstancer::ReinstanceObjects()
 	};
 
 	TArray<FSortedSavedData> SortedDatas;
-	SortedDatas.Reserve(ObjectsToReinstanciate.Num());
-	for (int32 Index = 0; Index < ObjectsToReinstanciate.Num(); ++Index)
+	SortedDatas.Reserve(ObjectsToReinstantiate.Num());
+	for (int32 Index = 0; Index < ObjectsToReinstantiate.Num(); ++Index)
 	{
-		if (UObject* SavedObject = ObjectsToReinstanciate[Index].Object.ResolveObjectPtr())
+		if (UObject* SavedObject = ObjectsToReinstantiate[Index].Object.ResolveObjectPtr())
 		{
 			SortedDatas.Emplace(SavedObject, SavedObject->GetArchetype(), Index);
 		}
@@ -195,7 +195,7 @@ void FStructReinstancer::ReinstanceObjects()
 		});
 	for (FSortedSavedData& SortedData : SortedDatas)
 	{
-		const FSavedDataForReinstanciation& SavedData = ObjectsToReinstanciate[SortedData.SavedDataIndex];
+		const FSavedDataForReinstantiation& SavedData = ObjectsToReinstantiate[SortedData.SavedDataIndex];
 		UObject* SavedObject = SortedData.Object;
 		UStruct* SavedStruct = SavedData.Struct.ResolveObjectPtr();
 		if (ensure(SavedStruct))
@@ -212,7 +212,7 @@ void FStructReinstancer::ReinstanceObjects()
 			const UStruct* SavedSuperStruct = SavedData.SuperStruct.ResolveObjectPtr();
 			const void* SavedSuperObjectData = SavedSuperStruct ? SavedData.SuperObjectData : nullptr;
 
-			bSerializingForReinstanciation = true;
+			bSerializingForReinstantiation = true;
 
 			UE_LOGFMT(LogClass, Verbose, "Reinstance object {Name}", SavedObject->GetFullName());
 
@@ -223,7 +223,7 @@ void FStructReinstancer::ReinstanceObjects()
 				SavedSuperStruct,
 				(const uint8*)SavedSuperObjectData);
 
-			bSerializingForReinstanciation = false;
+			bSerializingForReinstantiation = false;
 		}
 	}
 }

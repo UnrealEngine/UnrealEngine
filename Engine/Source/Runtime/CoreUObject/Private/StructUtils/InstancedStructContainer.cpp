@@ -384,7 +384,7 @@ void FInstancedStructContainer::AddStructReferencedObjects(FReferenceCollector& 
 			TObjectPtr<const UScriptStruct>& ScriptStruct = GetItem(Index).ScriptStruct;
 			if (ScriptStruct && Reinstancer->IsReinstanting(ScriptStruct))
 			{
-				Reinstancer->MarkAsRequiresReinstanciation();
+				Reinstancer->MarkAsRequiresReinstantiation();
 				// It is not necessary to change the struct to a duplicated one, but it helps with tracking mistakes and prevents memory stomps.
 				if (const UScriptStruct* Duplicated = Reinstancer->GetDuplicatedReinstantingStruct(ScriptStruct))
 				{
@@ -452,7 +452,7 @@ bool FInstancedStructContainer::Identical(const FInstancedStructContainer* Other
 #if WITH_EDITOR
 			// Struct can't be identical when re-instancing. The struct has to serialize to get the new values.
 			if (Reinstancer
-				&& Reinstancer->IsSerializingForReinstanciation()
+				&& Reinstancer->IsSerializingForReinstantiation()
 				&& Reinstancer->IsReinstanting(Item.ScriptStruct))
 			{
 				bResult = false;
@@ -581,9 +581,9 @@ bool FInstancedStructContainer::Serialize(FArchive& Ar, UStruct* DefaultsStruct,
 				if (SerializedScriptStruct)
 				{
 #if WITH_EDITOR
-					// During reinstanciation, the serialized struct can be the the duplicated struct.
+					// During reinstantiation, the serialized struct can be the the duplicated struct.
 					//Replace it with the new version.
-					if (Reinstancer && Reinstancer->IsSerializingForReinstanciation())
+					if (Reinstancer && Reinstancer->IsSerializingForReinstantiation())
 					{
 						if (const UScriptStruct* CompiledStruct = Reinstancer->GetCompiledReinstantingStruct(SerializedScriptStruct))
 						{

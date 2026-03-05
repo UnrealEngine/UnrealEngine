@@ -1224,7 +1224,7 @@ void UTransBuffer::OnObjectsReinstanced(const TMap<UObject*, UObject*>& OldToNew
 		return;
 	}
 
-	// Reinstanciation coming from the loading thread only concerns objects still being loaded and
+	// Reinstantiation coming from the loading thread only concerns objects still being loaded and
 	// shouldn't be referenced in any way by an existing transaction.
 	if (IsInActualLoadingThread())
 	{
