@@ -56,12 +56,12 @@ Name | Description
 Name | Description
 ---- | -----------
 `build` | [BuildConfig](#buildconfig)<br>Configuration for the build plugin
-`compute` | [ComputeConfig](#computeconfig)<br>Configuration for the compute plugin
 `analytics` | [AnalyticsConfig](#analyticsconfig)<br>Configuration for the analytics plugin
+`compute` | [ComputeConfig](#computeconfig)<br>Configuration for the compute plugin
 `exampleplugin` | [ExamplePluginConfig](#examplepluginconfig)<br>Configuration for the exampleplugin plugin
-`experimental` | [ExperimentalConfig](#experimentalconfig)<br>Configuration for the experimental plugin
 `storage` | [StorageConfig](#storageconfig)<br>Configuration for the storage plugin
 `symbols` | [SymbolsConfig](#symbolsconfig)<br>Configuration for the symbols plugin
+`experimental` | [ExperimentalConfig](#experimentalconfig)<br>Configuration for the experimental plugin
 `secrets` | [SecretsConfig](#secretsconfig)<br>Configuration for the secrets plugin
 `tools` | [ToolsConfig](#toolsconfig)<br>Configuration for the tools plugin
 
@@ -214,6 +214,12 @@ Name | Description
 `actions` | `string[]`<br>
 `excludeActions` | `string[]`<br>
 `extends` | `string[]`<br>
+
+## AnalyticsConfig
+
+Name | Description
+---- | -----------
+`stores` | [TelemetryStoreConfig](Telemetry.md)`[]`<br>
 
 ## ComputeConfig
 
@@ -382,23 +388,11 @@ Name | Description
 `description` | `string`<br>
 `computeId` | `string`<br>
 
-## AnalyticsConfig
-
-Name | Description
----- | -----------
-`stores` | [TelemetryStoreConfig](Telemetry.md)`[]`<br>
-
 ## ExamplePluginConfig
 
 Name | Description
 ---- | -----------
 `greetingMessage` | `string`<br>
-
-## ExperimentalConfig
-
-Name | Description
----- | -----------
-`notifications` | [NotificationConfig](Notification.md)`[]`<br>
 
 ## StorageConfig
 
@@ -406,6 +400,12 @@ Name | Description
 ---- | -----------
 `enableGc` | `boolean`<br>
 `enableGcVerification` | `boolean`<br>
+`gcWorkerCount` | `integer`<br>
+`gcQueueLimit` | `integer`<br>
+`enableReliableGcEnqueue` | `boolean`<br>
+`enablePerNamespaceQueueIsolation` | `boolean`<br>
+`gcBlobIngestionBatchSize` | `integer`<br>
+`gcBatchSize` | `integer`<br>
 `backends` | [BackendConfig](#backendconfig)`[]`<br>
 `namespaces` | [NamespaceConfig](#namespaceconfig)`[]`<br>
 
@@ -476,6 +476,12 @@ Name | Description
 `namespaceId` | `string`<br>
 `public` | `boolean`<br>
 `acl` | [AclConfig](#aclconfig)<br>
+
+## ExperimentalConfig
+
+Name | Description
+---- | -----------
+`notifications` | [NotificationConfig](Notification.md)`[]`<br>
 
 ## SecretsConfig
 

@@ -15,6 +15,7 @@ Name | Description
 `pools` | [PoolConfig](#poolconfig)`[]`<br>
 `categories` | [ProjectCategoryConfig](#projectcategoryconfig)`[]`<br>
 `jobOptions` | [JobOptions](#joboptions)<br>
+`retentionOptions` | [RetentionOptions](#retentionoptions)<br>
 `workspaceTypes` | `string` `->` [WorkspaceConfig](#workspaceconfig)<br>
 `ignorePatternFiles` | `string[]`<br>
 `telemetryStoreId` | `string`<br>
@@ -167,6 +168,14 @@ Name | Description
 `imageUrl` | `string`<br>Image URL to container, such as "quay.io/podman/hello"
 `containerEngineExecutable` | `string`<br>Container engine executable (docker or with full path like /usr/bin/podman)
 `extraArguments` | `string`<br>Additional arguments to pass to container engine
+
+## RetentionOptions
+
+Name | Description
+---- | -----------
+`enableJobExpiration` | `boolean`<br>
+`enableArtifactExpiration` | `boolean`<br>
+`maxJobDeletionsPerTick` | `integer`<br>
 
 ## WorkspaceConfig
 

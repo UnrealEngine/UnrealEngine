@@ -126,12 +126,12 @@ Name | Description
 Name | Description
 ---- | -----------
 `build` | [BuildServerConfig](#buildserverconfig)<br>Configuration for the build plugin
-`compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
 `analytics` | [AnalyticsServerConfig](#analyticsserverconfig)<br>Configuration for the analytics plugin
+`compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
 `exampleplugin` | [ExamplePluginServerConfig](#examplepluginserverconfig)<br>Configuration for the exampleplugin plugin
-`experimental` | [ExperimentalServerConfig](#experimentalserverconfig)<br>Configuration for the experimental plugin
 `storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
 `symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
+`experimental` | [ExperimentalServerConfig](#experimentalserverconfig)<br>Configuration for the experimental plugin
 `secrets` | [SecretsServerConfig](#secretsserverconfig)<br>Configuration for the secrets plugin
 `tools` | [ToolsServerConfig](#toolsserverconfig)<br>Configuration for the tools plugin
 
@@ -271,6 +271,35 @@ Name | Description
 `maxChildCount` | `integer`<br>Maximum number of children in each node
 `sliceThreshold` | `integer`<br>Threshold hash value for splitting interior nodes
 
+## AnalyticsServerConfig
+
+Name | Description
+---- | -----------
+`sinks` | [TelemetrySinkConfig](#telemetrysinkconfig)<br>
+`enabled` | `boolean`<br>
+
+## TelemetrySinkConfig
+
+Name | Description
+---- | -----------
+`epic` | [EpicTelemetryConfig](#epictelemetryconfig)<br>
+`mongo` | [MongoTelemetryConfig](#mongotelemetryconfig)<br>
+
+## EpicTelemetryConfig
+
+Name | Description
+---- | -----------
+`url` | `string`<br>
+`appId` | `string`<br>
+`enabled` | `boolean`<br>
+
+## MongoTelemetryConfig
+
+Name | Description
+---- | -----------
+`retainDays` | `number`<br>
+`enabled` | `boolean`<br>
+
 ## ComputeServerConfig
 
 Name | Description
@@ -313,42 +342,7 @@ Name | Description
 `ComputeQueueAwsMetric` | 
 `LeaseUtilizationAwsMetric` | 
 
-## AnalyticsServerConfig
-
-Name | Description
----- | -----------
-`sinks` | [TelemetrySinkConfig](#telemetrysinkconfig)<br>
-`enabled` | `boolean`<br>
-
-## TelemetrySinkConfig
-
-Name | Description
----- | -----------
-`epic` | [EpicTelemetryConfig](#epictelemetryconfig)<br>
-`mongo` | [MongoTelemetryConfig](#mongotelemetryconfig)<br>
-
-## EpicTelemetryConfig
-
-Name | Description
----- | -----------
-`url` | `string`<br>
-`appId` | `string`<br>
-`enabled` | `boolean`<br>
-
-## MongoTelemetryConfig
-
-Name | Description
----- | -----------
-`retainDays` | `number`<br>
-`enabled` | `boolean`<br>
-
 ## ExamplePluginServerConfig
-
-Name | Description
----- | -----------
-`enabled` | `boolean`<br>
-
-## ExperimentalServerConfig
 
 Name | Description
 ---- | -----------
@@ -406,6 +400,12 @@ Name | Description
 `AssumeRoleWebIdentity` | 
 
 ## PluginServerConfig
+
+Name | Description
+---- | -----------
+`enabled` | `boolean`<br>
+
+## ExperimentalServerConfig
 
 Name | Description
 ---- | -----------

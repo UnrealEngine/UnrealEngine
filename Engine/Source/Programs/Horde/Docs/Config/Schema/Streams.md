@@ -21,6 +21,7 @@ Name | Description
 `notificationChannelFilter` | `string`<br>
 `triageChannel` | `string`<br>
 `jobOptions` | [JobOptions](#joboptions)<br>
+`retentionOptions` | [RetentionOptions](#retentionoptions)<br>
 `telemetryStoreId` | `string`<br>
 `autoSdkView` | `string[]`<br>
 `defaultPreflightTemplate` | `string`<br>
@@ -78,6 +79,14 @@ Name | Description
 `imageUrl` | `string`<br>Image URL to container, such as "quay.io/podman/hello"
 `containerEngineExecutable` | `string`<br>Container engine executable (docker or with full path like /usr/bin/podman)
 `extraArguments` | `string`<br>Additional arguments to pass to container engine
+
+## RetentionOptions
+
+Name | Description
+---- | -----------
+`enableJobExpiration` | `boolean`<br>
+`enableArtifactExpiration` | `boolean`<br>
+`maxJobDeletionsPerTick` | `integer`<br>
 
 ## DefaultPreflightConfig
 
