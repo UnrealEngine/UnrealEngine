@@ -15,7 +15,6 @@
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SequenceModel.h"
 #include "MVVM/ViewModels/SectionModel.h"
-#include "MVVM/ViewModels/SectionOutlinerModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/ViewModels/TrackModelLayoutBuilder.h"
@@ -27,13 +26,14 @@
 namespace UE::Sequencer
 {
 UE_SEQUENCER_DEFINE_CASTABLE(FDecorationOutlinerModel);
-UE_SEQUENCER_DEFINE_CASTABLE(FDecorationCategoryModel);
 
-FDecorationOutlinerModel::FDecorationOutlinerModel(UMovieSceneTrack* InParentTrack, UMovieSceneDecorationContainerObject* InDecorationContainer)
+FDecorationOutlinerModel::FDecorationOutlinerModel(UMovieSceneTrack* InParentTrack, UMovieSceneDecorationContainerObject* InDecorationContainer, UObject* InDecoration)
 	: WeakParentTrack(InParentTrack)
 	, WeakDecorationContainer(InDecorationContainer)
+	, WeakDecoration(InDecoration)
 {
 	RegisterChildList(&DecoratorList);
+	RegisterChildList(&SectionModelList);
 }
 
 FDecorationOutlinerModel::~FDecorationOutlinerModel()
@@ -42,43 +42,27 @@ FDecorationOutlinerModel::~FDecorationOutlinerModel()
 
 bool FDecorationOutlinerModel::NeedsReconstruct() const
 {
-	UMovieSceneDecorationContainerObject* Container = WeakDecorationContainer.Get();
-	if (!Container)
+	UObject* Decoration = WeakDecoration.Get();
+	if (!Decoration)
 	{
 		return false;
 	}
 
-	TArrayView<const TObjectPtr<UObject>> CurrentDecorations = Container->GetDecorations();
-	if (CurrentDecorations.Num() != LastConstructedDecorations.Num())
+	if (IMovieSceneChannelDecoration* ChannelDecoration = Cast<IMovieSceneChannelDecoration>(Decoration))
 	{
-		return true;
-	}
-
-	for (int32 Index = 0; Index < CurrentDecorations.Num(); ++Index)
-	{
-		if (CurrentDecorations[Index] != LastConstructedDecorations[Index].Get())
+		if (ChannelDecoration->ConsumeDecorationChannelProxyDirty())
 		{
 			return true;
 		}
 	}
 
-	// Check if any channel decoration flagged its proxy as dirty
-	for (const TObjectPtr<UObject>& Decoration : CurrentDecorations)
-	{
-		if (IMovieSceneChannelDecoration* ChannelDecoration = Cast<IMovieSceneChannelDecoration>(Decoration.Get()))
-		{
-			if (ChannelDecoration->ConsumeDecorationChannelProxyDirty())
-			{
-				return true;
-			}
-		}
-	}
 	return false;
 }
 
 void FDecorationOutlinerModel::OnConstruct()
 {
-	if (!WeakParentTrack.IsValid() || !WeakDecorationContainer.IsValid())
+	UObject* Decoration = WeakDecoration.Get();
+	if (!WeakParentTrack.IsValid() || !WeakDecorationContainer.IsValid() || !Decoration)
 	{
 		return;
 	}
@@ -91,7 +75,6 @@ void FDecorationOutlinerModel::OnConstruct()
 		return;
 	}
 
-	// Get ISequencer pointer from the ancestor view model.
 	TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
 	if (!SequenceModel)
 	{
@@ -109,7 +92,7 @@ void FDecorationOutlinerModel::OnConstruct()
 	{
 		return;
 	}
-	
+
 	TrackEditor = Sequencer->GetTrackEditor(WeakParentTrack.Get());
 	FViewModelChildren OutlinerChildren = GetTopLevelChannels();
 
@@ -118,9 +101,6 @@ void FDecorationOutlinerModel::OnConstruct()
 	FViewModelChildren RecycledChildren = RecycledModels.GetChildren();
 
 	// Remove old channel models from their parent section models before destroying proxies.
-	// Channel models are added to section models for ancestor lookup (see later in this function),
-	// and section models are reused across OnConstruct() calls. Without this cleanup, old channels
-	// with stale handles (pointing to destroyed proxies) would persist alongside new channels.
 	for (const TWeakViewModelPtr<FChannelModel>& WeakChannel : TrackedChannelModels)
 	{
 		if (TViewModelPtr<FChannelModel> OldChannel = WeakChannel.Pin())
@@ -130,210 +110,143 @@ void FDecorationOutlinerModel::OnConstruct()
 	}
 	TrackedChannelModels.Empty();
 
-	// Clear old channel proxies before rebuilding
-	ChannelDecorationProxies.Reset();
+	// Clear old channel proxy before rebuilding
+	ChannelDecorationProxy.Reset();
 
-	TSharedPtr<FViewModel> OutlinerTail;
-	for (TObjectPtr<UObject> Decoration : WeakDecorationContainer->GetDecorations())
+	// Clear section model list
+	FViewModelChildren SectionChildren = GetChildrenForList(&SectionModelList);
+	SectionChildren.Empty();
+
+	// Handle section-provider decorations: host sections directly in this model's track
+	// area without creating intermediate FSectionOutlinerModel wrappers.
+	if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
 	{
-		// For decorations that have sections, create and add models for those sections.
-		if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
+		ISequencerDecorationEditor* DecorationEditor = ISequencerDecorationEditor::FindDecorationEditor(Decoration->GetClass());
+		if (!DecorationEditor)
 		{
-			// Find the decoration editor for this decoration class
-			// Decorations are generic and can go on any track, so we can't use the parent track's
-			// track editor to create section interfaces. Instead, decoration editors are registered
-			// via modular features for each decoration type that provides sections.
-			ISequencerDecorationEditor* DecorationEditor = ISequencerDecorationEditor::FindDecorationEditor(Decoration->GetClass());
-			if (!DecorationEditor)
+			UE_LOG(LogSequencer, Warning, TEXT("No decoration editor registered for decoration class %s. Sections will not be displayed."), *Decoration->GetClass()->GetName());
+			return;
+		}
+
+		// Create layout builder once — calling RefreshLayout per section accumulates
+		// channels from all sections, matching how FTrackModel handles multi-section tracks.
+		FTrackModelLayoutBuilder LayoutBuilder(AsShared());
+
+		for (UMovieSceneSection* Section : SectionProvider->GetSections())
+		{
+			if (!Section)
 			{
-				UE_LOG(LogSequencer, Warning, TEXT("No decoration editor registered for decoration class %s. Sections will not be displayed."), *Decoration->GetClass()->GetName());
 				continue;
 			}
-
-			for (UMovieSceneSection* Section : SectionProvider->GetSections())
+			const TSharedPtr<ISequencerSection> SectionInterface = DecorationEditor->MakeSectionInterface(*Section, *WeakParentTrack.Get(), WeakParentTrack.Get()->FindObjectBindingGuid());
+			if (!SectionInterface)
 			{
-				if (!Section)
-				{
-					continue;
-				}
-				const TSharedPtr<ISequencerSection> SectionInterface = DecorationEditor->MakeSectionInterface(*Section, *WeakParentTrack.Get(), WeakParentTrack.Get()->FindObjectBindingGuid());
-				if (!SectionInterface)
-				{
-					continue;
-				}
-				const TSharedPtr<FSectionModel> SectionModel = SectionModelStorage->CreateModelForSection(Section, SectionInterface.ToSharedRef());
+				continue;
+			}
+			const TSharedPtr<FSectionModel> SectionModel = SectionModelStorage->CreateModelForSection(Section, SectionInterface.ToSharedRef());
 
-				TSharedPtr<FSectionOutlinerModel> SectionOutlinerModel;
-				// Search in RecycledChildren (where we moved existing models) rather than OutlinerChildren (which is now empty)
-				for (TSharedPtr<FSectionOutlinerModel> ExistingOutliner : RecycledChildren.IterateSubList<FSectionOutlinerModel>())
-				{
-					if (ExistingOutliner && ExistingOutliner->GetSection() == Section)
-					{
-						SectionOutlinerModel = ExistingOutliner;
-						break;
-					}
-				}
+			// Add section model to the track area list (renders the section in the track area)
+			SectionChildren.AddChild(SectionModel);
+			SectionModel->SetLinkedOutlinerItem(CastViewModel<IOutlinerExtension>(AsShared()));
 
-				if (!SectionOutlinerModel)
-				{
-					SectionOutlinerModel = MakeShared<FSectionOutlinerModel>(Section, SectionModel);
-				}
+			LayoutBuilder.RefreshLayout(SectionModel);
+		}
+	}
+	// Handle channel decorations
+	else if (IMovieSceneChannelDecoration* ChannelDecoration = Cast<IMovieSceneChannelDecoration>(Decoration))
+	{
+		if (!TrackEditor)
+		{
+			return;
+		}
 
-				OutlinerChildren.InsertChild(SectionOutlinerModel, OutlinerTail);
-				OutlinerTail = SectionOutlinerModel;
+		UMovieSceneSection* ParentSection = Cast<UMovieSceneSection>(WeakDecorationContainer.Get());
+		if (!ParentSection)
+		{
+			return;
+		}
 
-				SectionOutlinerModel->OnConstruct();
-				SectionOutlinerModel->GetTrackAreaChildren().AddChild(SectionModel);
-				SectionModel->SetLinkedOutlinerItem(SectionOutlinerModel);
+		TSharedRef<ISequencerSection> NewSectionInterface = TrackEditor->MakeSectionInterface(*ParentSection, *WeakParentTrack.Get(), WeakParentTrack.Get()->FindObjectBindingGuid());
+		const TSharedPtr<FSectionModel> SectionModel = SectionModelStorage->CreateModelForSection(ParentSection, NewSectionInterface);
 
-				FTrackModelLayoutBuilder LayoutBuilder(SectionOutlinerModel);
-				LayoutBuilder.RefreshLayout(SectionModel);
+		TSharedPtr<ISequencerSection> SectionInterface = SectionModel->GetSectionInterface();
 
-				// Refresh decorations after layout builder completes - the layout builder
-				// recycles the outliner child list, so decorations must be added after.
-				SectionOutlinerModel->RefreshDecorations();
+		// Get channels from the decoration
+		FMovieSceneChannelProxyData ChannelProxyData;
+		ChannelDecoration->PopulateChannelProxy(ChannelProxyData);
+
+		// Build channel proxy and store it to keep channel handles valid
+		ChannelDecorationProxy = MakeShared<FMovieSceneChannelProxy>(MoveTemp(ChannelProxyData));
+		FMovieSceneChannelProxy& ChannelProxy = *ChannelDecorationProxy;
+
+		// Collect all channels with their metadata for sorting
+		struct FChannelSortData
+		{
+			FMovieSceneChannelHandle Handle;
+			const FMovieSceneChannelMetaData* MetaData;
+		};
+		TArray<FChannelSortData> SortedChannels;
+
+		for (const FMovieSceneChannelEntry& Entry : ChannelProxy.GetAllEntries())
+		{
+			TArrayView<const FMovieSceneChannelMetaData> AllMetaData = Entry.GetMetaData();
+
+			for (int32 ChannelIndex = 0; ChannelIndex < AllMetaData.Num(); ++ChannelIndex)
+			{
+				FChannelSortData SortData;
+				SortData.Handle = ChannelProxy.MakeHandle(Entry.GetChannelTypeName(), ChannelIndex);
+				SortData.MetaData = &AllMetaData[ChannelIndex];
+				SortedChannels.Add(SortData);
 			}
 		}
-		// For decorations that add channels to existing sections
-		else if (IMovieSceneChannelDecoration* ChannelDecoration = Cast<IMovieSceneChannelDecoration>(Decoration))
+
+		// Sort by SortOrder
+		SortedChannels.Sort([](const FChannelSortData& A, const FChannelSortData& B)
 		{
-			if (!TrackEditor)
+			return A.MetaData->SortOrder < B.MetaData->SortOrder;
+		});
+
+		// Add channels directly under this decoration model
+		TSharedPtr<FViewModel> ChannelTail;
+		for (const FChannelSortData& ChannelData : SortedChannels)
+		{
+			const FMovieSceneChannelMetaData& MetaData = *ChannelData.MetaData;
+			FMovieSceneChannelHandle ChannelHandle = ChannelData.Handle;
+
+			FName ChannelName = MetaData.Name;
+			TSharedPtr<FChannelGroupOutlinerModel> ChannelGroupModel;
+			for (TSharedPtr<FChannelGroupOutlinerModel> ExistingGroup : OutlinerChildren.IterateSubList<FChannelGroupOutlinerModel>())
 			{
-				continue;
-			}
-
-			// Check if the decoration container is a section (for section-level decorations)
-			UMovieSceneSection* ParentSection = Cast<UMovieSceneSection>(WeakDecorationContainer.Get());
-			if (!ParentSection)
-			{
-				continue;
-			}
-
-			// Get or create the section model for the parent section
-			// We need to use the section interface from the section model (which is kept alive by the model)
-			// rather than creating a temporary one that would be destroyed when this function returns
-			TSharedRef<ISequencerSection> NewSectionInterface = TrackEditor->MakeSectionInterface(*ParentSection, *WeakParentTrack.Get(), WeakParentTrack.Get()->FindObjectBindingGuid());
-			const TSharedPtr<FSectionModel> SectionModel = SectionModelStorage->CreateModelForSection(ParentSection, NewSectionInterface);
-
-			// Use the section interface from the section model - this ensures it stays alive
-			// (CreateModelForSection may have returned an existing model with its own interface)
-			TSharedPtr<ISequencerSection> SectionInterface = SectionModel->GetSectionInterface();
-
-			// Get channels from the decoration
-			FMovieSceneChannelProxyData ChannelProxyData;
-			ChannelDecoration->PopulateChannelProxy(ChannelProxyData);
-
-			// Build channel proxy and store it to keep channel handles valid
-			TSharedPtr<FMovieSceneChannelProxy> ChannelProxyPtr = MakeShared<FMovieSceneChannelProxy>(MoveTemp(ChannelProxyData));
-			ChannelDecorationProxies.Add(ChannelProxyPtr);
-			FMovieSceneChannelProxy& ChannelProxy = *ChannelProxyPtr;
-
-			// Get the display name from the decoration class
-			FText DecorationDisplayName = Decoration->GetClass()->GetDisplayNameText();
-
-			// Create a category group for this decoration's channels
-			FName CategoryName(*Decoration->GetClass()->GetName());
-			TSharedPtr<FDecorationCategoryModel> CategoryOutlinerModel;
-			// Search in RecycledChildren (where we moved existing models) rather than OutlinerChildren (which is now empty)
-			for (TSharedPtr<FDecorationCategoryModel> ExistingCategory : RecycledChildren.IterateSubList<FDecorationCategoryModel>())
-			{
-				if (ExistingCategory && ExistingCategory->GetCategoryName() == CategoryName)
+				if (ExistingGroup && ExistingGroup->GetChannelName() == ChannelName)
 				{
-					CategoryOutlinerModel = ExistingCategory;
+					ChannelGroupModel = ExistingGroup;
 					break;
 				}
 			}
 
-			if (!CategoryOutlinerModel)
+			if (!ChannelGroupModel)
 			{
-				CategoryOutlinerModel = MakeShared<FDecorationCategoryModel>(CategoryName, DecorationDisplayName, Decoration);
+				ChannelGroupModel = MakeShared<FChannelGroupOutlinerModel>(ChannelName, MetaData.DisplayText, MetaData.GetTooltipTextDelegate);
+			}
+			else
+			{
+				// Clear old channels when reusing an existing group to avoid stale handles
+				ChannelGroupModel->OnRecycle();
 			}
 
-			OutlinerChildren.InsertChild(CategoryOutlinerModel, OutlinerTail);
-			OutlinerTail = CategoryOutlinerModel;
+			OutlinerChildren.InsertChild(ChannelGroupModel, ChannelTail);
+			ChannelTail = ChannelGroupModel;
 
-			// Collect all channels with their metadata for sorting
-			struct FChannelSortData
-			{
-				FMovieSceneChannelHandle Handle;
-				const FMovieSceneChannelMetaData* MetaData;
-			};
-			TArray<FChannelSortData> SortedChannels;
+			TSharedPtr<FChannelModel> ChannelModel = MakeShared<FChannelModel>(ChannelName, SectionInterface, ChannelHandle);
+			ChannelGroupModel->AddChannel(ChannelModel);
+			ChannelModel->SetLinkedOutlinerItem(ChannelGroupModel.ToSharedRef());
+			ChannelModel->Initialize(SectionInterface, ChannelHandle);
 
-			for (const FMovieSceneChannelEntry& Entry : ChannelProxy.GetAllEntries())
-			{
-				TArrayView<const FMovieSceneChannelMetaData> AllMetaData = Entry.GetMetaData();
+			// Add channel model as child of section model so FindAncestorOfType<FSectionModel>() works
+			SectionModel->GetChildList(FTrackModel::GetTopLevelChannelType()).AddChild(ChannelModel);
 
-				for (int32 ChannelIndex = 0; ChannelIndex < AllMetaData.Num(); ++ChannelIndex)
-				{
-					FChannelSortData SortData;
-					SortData.Handle = ChannelProxy.MakeHandle(Entry.GetChannelTypeName(), ChannelIndex);
-					SortData.MetaData = &AllMetaData[ChannelIndex];
-					SortedChannels.Add(SortData);
-				}
-			}
-
-			// Sort by SortOrder
-			SortedChannels.Sort([](const FChannelSortData& A, const FChannelSortData& B)
-			{
-				return A.MetaData->SortOrder < B.MetaData->SortOrder;
-			});
-
-			// Add channels from the decoration to the category in sorted order
-			FViewModelChildren CategoryChildren = CategoryOutlinerModel->GetChildList(EViewModelListType::Outliner);
-			TSharedPtr<FViewModel> ChannelTail;
-			for (const FChannelSortData& ChannelData : SortedChannels)
-			{
-				const FMovieSceneChannelMetaData& MetaData = *ChannelData.MetaData;
-				FMovieSceneChannelHandle ChannelHandle = ChannelData.Handle;
-
-				// Create channel group outliner model
-				FName ChannelName = MetaData.Name;
-				TSharedPtr<FChannelGroupOutlinerModel> ChannelGroupModel;
-				for (TSharedPtr<FChannelGroupOutlinerModel> ExistingGroup : CategoryChildren.IterateSubList<FChannelGroupOutlinerModel>())
-				{
-					if (ExistingGroup && ExistingGroup->GetChannelName() == ChannelName)
-					{
-						ChannelGroupModel = ExistingGroup;
-						break;
-					}
-				}
-
-				if (!ChannelGroupModel)
-				{
-					ChannelGroupModel = MakeShared<FChannelGroupOutlinerModel>(ChannelName, MetaData.DisplayText, MetaData.GetTooltipTextDelegate);
-				}
-				else
-				{
-					// Clear old channels when reusing an existing group to avoid stale handles
-					// from a previous proxy that has been destroyed
-					ChannelGroupModel->OnRecycle();
-				}
-
-				CategoryChildren.InsertChild(ChannelGroupModel, ChannelTail);
-				ChannelTail = ChannelGroupModel;
-
-				// Create channel model
-				TSharedPtr<FChannelModel> ChannelModel = MakeShared<FChannelModel>(ChannelName, SectionInterface, ChannelHandle);
-				ChannelGroupModel->AddChannel(ChannelModel);
-				ChannelModel->SetLinkedOutlinerItem(ChannelGroupModel.ToSharedRef());
-				ChannelModel->Initialize(SectionInterface, ChannelHandle);
-
-				// Add channel model as child of section model so FindAncestorOfType<FSectionModel>() works
-				// This is required for ArrangeVirtualTrackLaneView() to get the section range for key drawing
-				SectionModel->GetChildList(FTrackModel::GetTopLevelChannelType()).AddChild(ChannelModel);
-
-				// Track this channel so we can remove it from section model during cleanup
-				TrackedChannelModels.Add(ChannelModel);
-			}
+			TrackedChannelModels.Add(ChannelModel);
 		}
-	}
-
-	// Store the decoration state so NeedsReconstruct() can detect changes
-	LastConstructedDecorations.Reset();
-	for (const TObjectPtr<UObject>& Decoration : WeakDecorationContainer->GetDecorations())
-	{
-		LastConstructedDecorations.Add(Decoration);
 	}
 }
 
@@ -347,24 +260,20 @@ void FDecorationOutlinerModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 	{
 		return;
 	}
-	
+
 	const TSharedPtr<FSequencer> Sequencer = EditorViewModel->GetSequencerImpl();
 	if (!Sequencer.IsValid())
 	{
 		return;
 	}
-	
-	if (WeakDecorationContainer.IsValid())
+
+	UObject* Decoration = WeakDecoration.Get();
+	if (Decoration && Decoration->Implements<UMovieSceneSectionProviderDecoration>())
 	{
-		for (TObjectPtr<UObject> Decoration : WeakDecorationContainer->GetDecorations())
-		{
-			if (Decoration && Decoration->Implements<UMovieSceneSectionProviderDecoration>())
-			{
-				const TArray<TWeakObjectPtr<>> TrackAreaModels = SequencerHelpers::GetSectionObjectsFromTrackAreaModels(GetTrackAreaModelList());
-				SequencerHelpers::BuildEditSectionMenu(Sequencer, TrackAreaModels, MenuBuilder, true);
-			}
-		}
+		const TArray<TWeakObjectPtr<>> TrackAreaModels = SequencerHelpers::GetSectionObjectsFromTrackAreaModels(GetTrackAreaModelList());
+		SequencerHelpers::BuildEditSectionMenu(Sequencer, TrackAreaModels, MenuBuilder, true);
 	}
+
 	FOutlinerItemModel::BuildContextMenu(MenuBuilder);
 }
 
@@ -380,7 +289,7 @@ FOutlinerSizing FDecorationOutlinerModel::GetOutlinerSizing() const
 {
 	const FViewDensityInfo Density = GetEditor()->GetViewDensity();
 	float Height = Density.UniformHeight.Get(SequencerLayoutConstants::SectionAreaDefaultHeight);
-	for (const TSharedPtr<FSectionModel> Section : DecoratorList.Iterate<FSectionModel>())
+	for (const TSharedPtr<FSectionModel> Section : SectionModelList.Iterate<FSectionModel>())
 	{
 		Height = Section->GetSectionInterface()->GetSectionHeight(Density);
 		break;
@@ -401,7 +310,16 @@ TSharedPtr<SWidget> FDecorationOutlinerModel::CreateOutlinerViewForColumn(const 
 
 FText FDecorationOutlinerModel::GetLabel() const
 {
-	return LOCTEXT("ModifiersLabel", "Modifiers");
+	if (UObject* Decoration = WeakDecoration.Get())
+	{
+		return Decoration->GetClass()->GetDisplayNameText();
+	}
+	return FText::GetEmpty();
+}
+
+FViewModelChildren FDecorationOutlinerModel::GetSectionModels()
+{
+	return GetChildrenForList(&SectionModelList);
 }
 
 FViewModelChildren FDecorationOutlinerModel::GetTopLevelChannels()
@@ -422,7 +340,7 @@ FTrackAreaParameters FDecorationOutlinerModel::GetTrackAreaParameters() const
 
 FViewModelVariantIterator FDecorationOutlinerModel::GetTrackAreaModelList() const
 {
-	return &DecoratorList;
+	return &SectionModelList;
 }
 
 FViewModelVariantIterator FDecorationOutlinerModel::GetTopLevelChildTrackAreaModels() const
@@ -436,16 +354,16 @@ FViewModelVariantIterator FDecorationOutlinerModel::GetTopLevelChildTrackAreaMod
 
 bool FDecorationOutlinerModel::CanDelete(FText* OutErrorMessage) const
 {
-	// This outliner only exists if there are decorations to display, so assume that this outliner can always be deleted if it exists.
-	return true;
+	return WeakDecoration.IsValid() && WeakDecorationContainer.IsValid();
 }
 
 void FDecorationOutlinerModel::Delete()
 {
 	UMovieSceneDecorationContainerObject* DecorationContainer = WeakDecorationContainer.Get();
 	UMovieSceneTrack* ParentTrack = WeakParentTrack.Get();
+	UObject* Decoration = WeakDecoration.Get();
 
-	if (!DecorationContainer || !ParentTrack)
+	if (!DecorationContainer || !ParentTrack || !Decoration)
 	{
 		return;
 	}
@@ -453,20 +371,7 @@ void FDecorationOutlinerModel::Delete()
 	ParentTrack->Modify();
 	DecorationContainer->Modify();
 
-	TArray<UClass*> DecorationsToRemove;
-
-	for (const UObject* Decoration : DecorationContainer->GetDecorations())
-	{
-		if (Decoration)
-		{
-			DecorationsToRemove.Add(Decoration->GetClass());
-		}
-	}
-
-	for (UClass* DecorationClass : DecorationsToRemove)
-	{
-		DecorationContainer->RemoveDecoration(DecorationClass);
-	}
+	DecorationContainer->RemoveDecoration(Decoration->GetClass());
 }
 
 /*-----------------------------------------------------------------------------
@@ -477,8 +382,8 @@ ELockableLockState FDecorationOutlinerModel::GetLockState() const
 {
 	int32 NumSections = 0;
 	int32 NumLockedSections = 0;
-	
-	for (const TViewModelPtr<FSectionModel>& Section : DecoratorList.Iterate<FSectionModel>())
+
+	for (const TViewModelPtr<FSectionModel>& Section : SectionModelList.Iterate<FSectionModel>())
 	{
 		++NumSections;
 
@@ -499,7 +404,7 @@ ELockableLockState FDecorationOutlinerModel::GetLockState() const
 
 void FDecorationOutlinerModel::SetIsLocked(bool bIsLocked)
 {
-	for (const TViewModelPtr<FSectionModel>& Section : DecoratorList.Iterate<FSectionModel>())
+	for (const TViewModelPtr<FSectionModel>& Section : SectionModelList.Iterate<FSectionModel>())
 	{
 		UMovieSceneSection* SectionObject = Section->GetSection();
 		if (SectionObject && SectionObject->IsLocked() != bIsLocked)
@@ -511,74 +416,9 @@ void FDecorationOutlinerModel::SetIsLocked(bool bIsLocked)
 }
 
 
-TArray<UObject*> FDecorationOutlinerModel::GetDecorations() const
+UObject* FDecorationOutlinerModel::GetDecoration() const
 {
-	TArray<UObject*> Result;
-
-	if (UMovieSceneDecorationContainerObject* Container = WeakDecorationContainer.Get())
-	{
-		for (const TObjectPtr<UObject>& Decoration : Container->GetDecorations())
-		{
-			if (Decoration)
-			{
-				Result.Add(Decoration.Get());
-			}
-		}
-	}
-
-	return Result;
-}
-
-void FDecorationOutlinerModel::DeleteDecoration(UClass* DecorationClass)
-{
-	UMovieSceneDecorationContainerObject* DecorationContainer = WeakDecorationContainer.Get();
-	UMovieSceneTrack* ParentTrack = WeakParentTrack.Get();
-
-	if (!DecorationContainer || !ParentTrack || !DecorationClass)
-	{
-		return;
-	}
-
-	ParentTrack->Modify();
-	DecorationContainer->Modify();
-
-	DecorationContainer->RemoveDecoration(DecorationClass);
-}
-
-/*------------------------------------------------------------------------------------
-	FDecorationCategoryModel
- -----------------------------------------------------------------------------------*/
-
-FDecorationCategoryModel::FDecorationCategoryModel(FName InCategoryName, const FText& InDisplayText, UObject* InDecoration)
-	: FCategoryGroupModel(InCategoryName, InDisplayText, FGetMovieSceneTooltipText())
-	, WeakDecoration(InDecoration)
-{
-}
-
-bool FDecorationCategoryModel::CanDelete(FText* OutErrorMessage) const
-{
-	// Can delete if we have a valid decoration and parent decoration model
-	if (!WeakDecoration.IsValid())
-	{
-		return false;
-	}
-
-	TSharedPtr<FDecorationOutlinerModel> DecorationModel = FindAncestorOfType<FDecorationOutlinerModel>();
-	return DecorationModel.IsValid();
-}
-
-void FDecorationCategoryModel::Delete()
-{
-	if (!WeakDecoration.IsValid())
-	{
-		return;
-	}
-
-	TSharedPtr<FDecorationOutlinerModel> DecorationModel = FindAncestorOfType<FDecorationOutlinerModel>();
-	if (DecorationModel)
-	{
-		DecorationModel->DeleteDecoration(WeakDecoration->GetClass());
-	}
+	return WeakDecoration.Get();
 }
 
 }

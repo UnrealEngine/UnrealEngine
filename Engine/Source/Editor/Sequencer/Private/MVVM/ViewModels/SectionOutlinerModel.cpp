@@ -89,10 +89,6 @@ void FSectionOutlinerModel::OnConstruct()
 		Section->EventHandlers.Link(SectionEventHandler, this);
 	}
 
-	// Mark decorations for refresh. Don't call RefreshDecorations() here because
-	// callers typically run layout builders after OnConstruct, which recycle the
-	// outliner child list. RefreshDecorations must be called after layout completes.
-	bDecorationsNeedRefresh = true;
 }
 
 FViewModelChildren FSectionOutlinerModel::GetTrackAreaChildren()
@@ -718,24 +714,16 @@ void FSectionOutlinerModel::SetIsSoloed(bool bIsSoloed)
 
 void FSectionOutlinerModel::OnDecorationAdded(UObject*)
 {
-	bDecorationsNeedRefresh = true;
 	RefreshDecorations();
 }
 
 void FSectionOutlinerModel::OnDecorationRemoved(UObject*)
 {
-	bDecorationsNeedRefresh = true;
 	RefreshDecorations();
 }
 
 void FSectionOutlinerModel::RefreshDecorations()
 {
-	if (!bDecorationsNeedRefresh)
-	{
-		return;
-	}
-	bDecorationsNeedRefresh = false;
-
 	UMovieSceneSection* Section = WeakSection.Get();
 	if (!Section)
 	{
@@ -761,7 +749,7 @@ void FSectionOutlinerModel::RefreshDecorations()
 	}
 
 	FViewModelChildren OutlinerChildren = GetChildList(EViewModelListType::Outliner);
-	DecorationModelStorage->SyncDecorationModel(Section, Track, OutlinerChildren);
+	DecorationModelStorage->SyncDecorationModels(Section, Track, OutlinerChildren);
 }
 
 } // namespace Sequencer

@@ -313,7 +313,7 @@ void FTrackModel::ForceUpdate()
 	// Handle track-level decorations
 	if (DecorationModelStorage)
 	{
-		DecorationModelStorage->SyncDecorationModel(Track, Track, OutlinerChildren);
+		DecorationModelStorage->SyncDecorationModels(Track, Track, OutlinerChildren);
 	}
 
 	PreviousLayoutNumRows = NumRows;

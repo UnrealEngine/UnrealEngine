@@ -5,11 +5,10 @@
 #include "OutlinerItemModel.h"
 #include "MVVM/Extensions/IDeletableExtension.h"
 #include "MVVM/Extensions/ILockableExtension.h"
+#include "MVVM/Extensions/ISectionOwnerExtension.h"
 #include "MVVM/Extensions/ITopLevelChannelHolderExtension.h"
 #include "MVVM/Extensions/ITrackAreaExtension.h"
-#include "MVVM/ViewModels/CategoryModel.h"
 
-class UMovieSceneTrackRowDecoration;
 struct FMovieSceneChannelProxy;
 
 #define UE_API SEQUENCER_API
@@ -17,8 +16,15 @@ struct FMovieSceneChannelProxy;
 namespace UE::Sequencer
 {
 
+// Outliner model for a single decoration on a track or section.
+// One instance is created per visible decoration (IMovieSceneChannelDecoration or
+// IMovieSceneSectionProviderDecoration). For section-provider decorations, section
+// models are hosted directly in the track area and channel items appear as outliner
+// children. For channel decorations, FChannelGroupOutlinerModel instances are direct
+// outliner children.
 class FDecorationOutlinerModel
 	: public FOutlinerItemModel
+	, public ISectionOwnerExtension
 	, public ITrackAreaExtension
 	, public ILockableExtension
 	, public IDeletableExtension
@@ -27,12 +33,13 @@ class FDecorationOutlinerModel
 public:
 	UE_SEQUENCER_DECLARE_CASTABLE_API(SEQUENCER_API, FDecorationOutlinerModel
 		, FOutlinerItemModel
+		, ISectionOwnerExtension
 		, ITrackAreaExtension
 		, ILockableExtension
 		, IDeletableExtension
 		, ITopLevelChannelHolderExtension);
 
-	UE_API explicit FDecorationOutlinerModel(UMovieSceneTrack* InParentTrack, UMovieSceneDecorationContainerObject* InDecorationContainer);
+	UE_API explicit FDecorationOutlinerModel(UMovieSceneTrack* InParentTrack, UMovieSceneDecorationContainerObject* InDecorationContainer, UObject* InDecoration);
 	UE_API virtual ~FDecorationOutlinerModel() override;
 
 	/* FViewModel Interface */
@@ -46,6 +53,9 @@ public:
 	UE_API virtual FOutlinerSizing GetOutlinerSizing() const override;
 	UE_API virtual TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
 	UE_API virtual FText GetLabel() const override;
+
+	/* ISectionOwnerExtension */
+	UE_API virtual FViewModelChildren GetSectionModels() override;
 
 	/* ITopLevelChannelHolderExtension */
 	UE_API virtual FViewModelChildren GetTopLevelChannels() override;
@@ -65,58 +75,35 @@ public:
 
 	UE_API TWeakObjectPtr<UMovieSceneDecorationContainerObject> GetDecorationContainer() const { return WeakDecorationContainer; }
 
-	// Get all decoration objects from this model's container. Used for sidebar property display.
-	UE_API TArray<UObject*> GetDecorations() const;
+	// Get the decoration object this model represents. Used for sidebar property display.
+	UE_API UObject* GetDecoration() const;
 
-	// Delete a specific decoration by class. Called by FDecorationCategoryModel when its row is deleted.
-	UE_API void DeleteDecoration(UClass* DecorationClass);
-
-	// Returns true if the container's decorations have changed since the last OnConstruct.
+	// Returns true if the decoration's state has changed since the last OnConstruct.
 	UE_API bool NeedsReconstruct() const;
 
 private:
 
+	// Outliner children: channel groups for both section-provider and channel decorations.
 	FViewModelListHead DecoratorList{EViewModelListType::Outliner};
+
+	// Section models for section-provider decorations. Used for the track area display.
+	FViewModelListHead SectionModelList{EViewModelListType::TrackArea};
 
 	TWeakObjectPtr<UMovieSceneTrack> WeakParentTrack;
 
 	TWeakObjectPtr<UMovieSceneDecorationContainerObject> WeakDecorationContainer;
 
+	// The specific decoration this model represents.
+	TWeakObjectPtr<UObject> WeakDecoration;
+
 	TSharedPtr<ISequencerTrackEditor> TrackEditor;
 
-	// Channel proxies for IMovieSceneChannelDecoration decorations. Stored to keep channel handles valid.
-	TArray<TSharedPtr<FMovieSceneChannelProxy>> ChannelDecorationProxies;
+	// Channel proxy for IMovieSceneChannelDecoration. Stored to keep channel handles valid.
+	TSharedPtr<FMovieSceneChannelProxy> ChannelDecorationProxy;
 
 	// Tracks channel models added to section models so they can be removed during cleanup.
 	TArray<TWeakViewModelPtr<FChannelModel>> TrackedChannelModels;
 
-	// Decoration objects present when OnConstruct last ran. Used to detect when rebuild is needed.
-	TArray<TWeakObjectPtr<UObject>> LastConstructedDecorations;
-
-};
-
-/**
- * Specialized category model for decoration channels that supports deletion of the specific decoration.
- * Used instead of FCategoryGroupModel when displaying channels from IMovieSceneChannelDecoration.
- */
-class FDecorationCategoryModel
-	: public FCategoryGroupModel
-{
-public:
-	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FDecorationCategoryModel, FCategoryGroupModel);
-
-	UE_API explicit FDecorationCategoryModel(FName InCategoryName, const FText& InDisplayText, UObject* InDecoration);
-
-	/* IDeletableExtension - override to delete just this decoration */
-	UE_API virtual bool CanDelete(FText* OutErrorMessage) const override;
-	UE_API virtual void Delete() override;
-
-	/** Get the decoration object this category represents */
-	UE_API UObject* GetDecoration() const { return WeakDecoration.Get(); }
-
-private:
-	/** The decoration object this category represents */
-	TWeakObjectPtr<UObject> WeakDecoration;
 };
 
 #undef UE_API

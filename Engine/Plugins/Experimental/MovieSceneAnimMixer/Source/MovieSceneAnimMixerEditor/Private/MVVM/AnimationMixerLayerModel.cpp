@@ -227,7 +227,7 @@ void FAnimationMixerLayerModel::RefreshLayout(bool bChildrenNeedLayout)
 			TArray<UMovieSceneSection*> AllSections = ChildTrack->GetAllSections();
 			// Query saved expansion state directly - we can't use IsExpanded() here because
 			// it checks for children, but we're in the process of building them
-			bool bCreateOutliners = GetSavedExpansionState() && AllSections.Num() > 1;
+			bool bCreateOutliners = GetSavedExpansionState();
 
 			// Only recycle top level channels if children need layout
 			if (bChildrenNeedLayout)
@@ -302,7 +302,7 @@ void FAnimationMixerLayerModel::RefreshLayout(bool bChildrenNeedLayout)
 
 			// Query saved expansion state directly - we can't use IsExpanded() here because
 			// it checks for children, but we're in the process of building them
-			bool bCreateOutliners = GetSavedExpansionState() && (LayerSections.Num() > 1 || SequencerHelpers::HasOutlinerVisibleDecorations(Layer));
+			bool bCreateOutliners = GetSavedExpansionState();
 
 			// Only recycle top level channels if children need layout
 			if (bChildrenNeedLayout)
@@ -329,17 +329,11 @@ void FAnimationMixerLayerModel::RefreshLayout(bool bChildrenNeedLayout)
 
 			PreviousLayoutNumSections = LayerSections.Num();
 
-			// Handle layer and section decorations
+			// Handle layer decorations. Section decorations are handled by
+			// RefreshDecorations() on each section outliner (called from LayoutSections).
 			if (FDecorationModelStorageExtension* DecorationModelStorage = SequenceModel->CastDynamic<FDecorationModelStorageExtension>())
 			{
-				DecorationModelStorage->SyncDecorationModel(Layer, ParentTrack, OutlinerChildren);
-
-				// Section decorations for single-section case (when section outliners aren't created).
-				// Multi-section case: SyncDecorationModel's section outliner iteration handles stale cleanup.
-				if (LayerSections.Num() == 1)
-				{
-					DecorationModelStorage->SyncDecorationModel(LayerSections[0], ParentTrack, OutlinerChildren);
-				}
+				DecorationModelStorage->SyncDecorationModels(Layer, ParentTrack, OutlinerChildren);
 			}
 		}
 	}

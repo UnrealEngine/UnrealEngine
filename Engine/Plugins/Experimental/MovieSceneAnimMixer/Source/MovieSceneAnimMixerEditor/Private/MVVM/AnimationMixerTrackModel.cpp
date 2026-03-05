@@ -16,10 +16,8 @@
 #include "MVVM/Extensions/ITrackAreaExtension.h"
 #include "MVVM/Extensions/ITrackExtension.h"
 #include "MVVM/Extensions/IRecyclableExtension.h"
-#include "MVVM/Extensions/IObjectBindingExtension.h"
 #include "MVVM/TrackModelStorageExtension.h"
 #include "MVVM/TrackRowModelStorageExtension.h"
-#include "MVVM/SectionModelStorageExtension.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
 #include "MVVM/SharedViewModelData.h"
 #include "MVVM/ViewModels/ViewModelHierarchy.h"
@@ -66,134 +64,61 @@ void FAnimationMixerTrackModel::ForceUpdate()
 
 	const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& Layers = MixerTrack->GetLayers();
 
-	// Collapse logic: If there's only one layer, show its contents directly without the layer wrapper
-	if (Layers.Num() == 1)
+	// Always create layer models for all layers
+	TSharedPtr<FAnimationMixerLayerModel> LastLayerModel;
+
+	for (UMovieSceneAnimationMixerLayer* Layer : Layers)
 	{
-		UMovieSceneAnimationMixerLayer* Layer = Layers[0];
 		if (!Layer)
 		{
-			return;
+			continue;
 		}
 
-		if (Layer->HasChildTrack() || Layer->IsEmpty())
+		// Find existing layer model or create new one
+		TSharedPtr<FAnimationMixerLayerModel> LayerModel;
+
+		// Try to find existing model in recycled children
+		for (TViewModelPtr<FAnimationMixerLayerModel> ExistingModel : RecycledOutliner.GetChildren().IterateSubList<FAnimationMixerLayerModel>().ToArray())
 		{
-			// Child track case - use a layer model since it needs the ITrackExtension interface
-			TSharedPtr<FAnimationMixerLayerModel> LayerModel = MakeShared<FAnimationMixerLayerModel>(MixerTrack, Layer, Layer->GetChildTrack());
+			if (ExistingModel && ExistingModel->GetLayer() == Layer)
+			{
+				LayerModel = ExistingModel;
+				break;
+			}
+		}
 
-			// Add to outliner so it can find ancestors
-			OutlinerChildren.AddChild(LayerModel);
+		// Create new layer model if not found
+		bool bNeedsLayout = false;
+		if (!LayerModel)
+		{
+			if (Layer->HasChildTrack())
+			{
+				LayerModel = MakeShared<FAnimationMixerLayerModel>(MixerTrack, Layer, Layer->GetChildTrack());
+			}
+			else
+			{
+				LayerModel = MakeShared<FAnimationMixerLayerModel>(MixerTrack, Layer);
+			}
+			bNeedsLayout = true;
+		}
 
-			// Initialize and refresh layout
+		// Add to outliner
+		OutlinerChildren.InsertChild(LayerModel, LastLayerModel);
+		LastLayerModel = LayerModel;
+
+		// Initialize and refresh layout
+		if (bNeedsLayout)
+		{
 			LayerModel->OnConstruct();
-			LayerModel->RefreshLayout(true);
 		}
-		else
-		{
-			// For single layer, create section models directly without layer wrapper
-			// This follows the same pattern as FTrackModel for single-row tracks
-
-			FSectionModelStorageExtension* SectionModelStorage = SequenceModel->CastDynamic<FSectionModelStorageExtension>();
-			FDecorationModelStorageExtension* DecorationModelStorage = SequenceModel->CastDynamic<FDecorationModelStorageExtension>();
-			TSharedPtr<ISequencerTrackEditor> TrackEditorPtr = GetTrackEditor();
-			if (SectionModelStorage && TrackEditorPtr)
-			{
-				FGuid ObjectBinding;
-				if (TSharedPtr<IObjectBindingExtension> ObjectBindingExtension = FindAncestorOfType<IObjectBindingExtension>())
-				{
-					ObjectBinding = ObjectBindingExtension->GetObjectGuid();
-				}
-
-				TArray<UMovieSceneSection*> LayerSections = Layer->GetSections();
-				bool bCreateOutliners = LayerSections.Num() > 1;
-				bool bChildrenNeedLayout = true;
-
-				FViewModelChildren SectionChildren = GetSectionModels();
-
-				AnimationMixerHelpers::LayoutSections(
-					LayerSections,
-					MixerTrack,
-					AsShared(),
-					OutlinerChildren,
-					SectionChildren,
-					SectionModelStorage,
-					TrackEditorPtr,
-					ObjectBinding,
-					bCreateOutliners,
-					bChildrenNeedLayout);
-
-				// Handle layer and section decorations
-				if (DecorationModelStorage)
-				{
-					DecorationModelStorage->SyncDecorationModel(Layer, MixerTrack, OutlinerChildren);
-
-					// Section decorations for single-section case (when section outliners aren't created).
-					// Multi-section case: SyncDecorationModel's section outliner iteration handles stale cleanup.
-					if (!bCreateOutliners && LayerSections.Num() == 1)
-					{
-						DecorationModelStorage->SyncDecorationModel(LayerSections[0], MixerTrack, OutlinerChildren);
-					}
-				}
-			}
-		}
-	}
-	// Multiple layers: Show layer hierarchy
-	else if (Layers.Num() > 1)
-	{
-		TSharedPtr<FAnimationMixerLayerModel> LastLayerModel;
-
-		for (UMovieSceneAnimationMixerLayer* Layer : Layers)
-		{
-			if (!Layer)
-			{
-				continue;
-			}
-
-			// Find existing layer model or create new one
-			TSharedPtr<FAnimationMixerLayerModel> LayerModel;
-
-			// Try to find existing model in recycled children
-			for (TViewModelPtr<FAnimationMixerLayerModel> ExistingModel : RecycledOutliner.GetChildren().IterateSubList<FAnimationMixerLayerModel>().ToArray())
-			{
-				if (ExistingModel && ExistingModel->GetLayer() == Layer)
-				{
-					LayerModel = ExistingModel;
-					break;
-				}
-			}
-
-			// Create new layer model if not found
-			bool bNeedsLayout = false;
-			if (!LayerModel)
-			{
-				if (Layer->HasChildTrack())
-				{
-					LayerModel = MakeShared<FAnimationMixerLayerModel>(MixerTrack, Layer, Layer->GetChildTrack());
-				}
-				else
-				{
-					LayerModel = MakeShared<FAnimationMixerLayerModel>(MixerTrack, Layer);
-				}
-				bNeedsLayout = true;
-			}
-
-			// Add to outliner
-			OutlinerChildren.InsertChild(LayerModel, LastLayerModel);
-			LastLayerModel = LayerModel;
-
-			// Initialize and refresh layout
-			if (bNeedsLayout)
-			{
-				LayerModel->OnConstruct();
-			}
-			LayerModel->RefreshLayout(bNeedsLayout);
-		}
+		LayerModel->RefreshLayout(bNeedsLayout);
 	}
 
 	// Handle track-level decorations
 	FDecorationModelStorageExtension* DecorationModelStorage = SequenceModel->CastDynamic<FDecorationModelStorageExtension>();
 	if (DecorationModelStorage)
 	{
-		DecorationModelStorage->SyncDecorationModel(MixerTrack, MixerTrack, OutlinerChildren);
+		DecorationModelStorage->SyncDecorationModels(MixerTrack, MixerTrack, OutlinerChildren);
 	}
 }
 
@@ -410,35 +335,6 @@ TOptional<FAnimMixerDropPreview> FAnimationMixerTrackModel::ComputeDropPreview(c
 	// Check if ctrl key is held - allows insertion between layers
 	const bool bCtrlHeld = FSlateApplication::Get().GetModifierKeys().IsControlDown();
 	const int32 LastLayerIndex = Layers.Num() - 1;
-
-	// Handle single-layer collapsed view
-	if (Layers.Num() == 1 && bIsInDrag)
-	{
-		FVirtualGeometry TrackGeometry;
-		if (IGeometryExtension* GeometryExt = const_cast<FAnimationMixerTrackModel*>(this)->CastThis<IGeometryExtension>())
-		{
-			TrackGeometry = GeometryExt->GetVirtualGeometry();
-		}
-
-		float TrackTop = TrackGeometry.Top;
-		float TrackBottom = TrackGeometry.NestedBottom;
-
-		if (Context.VirtualMousePos.Y < TrackTop || Context.LocalMousePos.Y <= 0)
-		{
-			// Above track - always allowed (new layer at top)
-			return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::AboveLayer, 0, TrackTop, TrackBottom };
-		}
-		else if (Context.VirtualMousePos.Y > TrackBottom)
-		{
-			// Below track - always allowed (new layer at bottom)
-			return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::BelowLayer, 0, TrackTop, TrackBottom };
-		}
-		else
-		{
-			// Within track - drop onto layer 0
-			return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::OntoLayer, 0, TrackTop, TrackBottom, DraggedSectionRange };
-		}
-	}
 
 	// Iterate through layer models to find hover target
 	int32 LastRowIndex = -1;

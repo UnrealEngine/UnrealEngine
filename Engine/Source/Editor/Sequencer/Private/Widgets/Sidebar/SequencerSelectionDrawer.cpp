@@ -424,21 +424,10 @@ void FSequencerSelectionDrawer::BuildOutlinerDetails(const TSharedRef<FSequencer
         {
         	ChannelGroups.Add(ChannelGroupOutlinerModel);
         }
-		// Handle decoration container (the "Modifiers" row) - check before FSectionOutlinerModel
+		// Handle per-decoration outliner row - check before FSectionOutlinerModel
 		else if (const TViewModelPtr<FDecorationOutlinerModel> DecorationOutlinerModel = OutlinerItem.ImplicitCast())
 		{
-			// Get decorations directly from the model
-			// Section-providing decorations will have their sections displayed under the decoration header
-			// by BuildEditDecorationMenu, so we don't collect sections separately here
-			for (UObject* Decoration : DecorationOutlinerModel->GetDecorations())
-			{
-				WeakDecorationObjects.AddUnique(Decoration);
-			}
-		}
-		// Handle individual decoration category (e.g., "Root Motion Settings")
-		else if (const TViewModelPtr<FDecorationCategoryModel> DecorationCategoryModel = OutlinerItem.ImplicitCast())
-		{
-			if (UObject* Decoration = DecorationCategoryModel->GetDecoration())
+			if (UObject* Decoration = DecorationOutlinerModel->GetDecoration())
 			{
 				WeakDecorationObjects.AddUnique(Decoration);
 			}

@@ -220,32 +220,29 @@ void LayoutSections(
 
 		TArray<TSharedPtr<FViewModel>> SectionRoots;
 
-		// For multiple sections with outliner creation enabled, create section outliner models
-		// For single section or outliner creation disabled, add sections directly
-		const int32 NumSections = SectionModels.Num();
-		if (bCreateSectionOutliners && NumSections > 1)
+		// When outliner creation is enabled, create section outliner models for each section.
+		// Otherwise add sections directly to the track area.
+		if (bCreateSectionOutliners)
 		{
-			// Multiple sections: Create section outliner models
 			SectionRoots = CreateSectionOutliners(SectionModels, OutlinerChildren, RecycledModels.GetChildren(), Owner);
 		}
 		else
 		{
-			// Single section or no outliners: Add directly to section children
 			SectionRoots = AddSectionsDirectly(SectionModels, SectionChildren, Owner);
 		}
 
 		// Run layout builder on each section
 		RunLayoutBuilders(SectionModels, SectionRoots);
+	}
 
-		// Refresh decorations on section outliners after layout builders complete.
-		// Layout builders recycle the outliner child list, so decorations must be
-		// added after that process finishes.
-		for (TSharedPtr<FSectionOutlinerModel> SectionOutliner : OutlinerChildren.IterateSubList<FSectionOutlinerModel>())
+	// Refresh decorations on section outliners. This runs outside the rebuild block
+	// so that decoration state changes (e.g. channel proxy dirty) are detected even
+	// when the layout itself didn't change.
+	for (TSharedPtr<FSectionOutlinerModel> SectionOutliner : OutlinerChildren.IterateSubList<FSectionOutlinerModel>())
+	{
+		if (SectionOutliner)
 		{
-			if (SectionOutliner)
-			{
-				SectionOutliner->RefreshDecorations();
-			}
+			SectionOutliner->RefreshDecorations();
 		}
 	}
 }

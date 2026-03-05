@@ -21,7 +21,7 @@ namespace Sequencer
 class FDecorationOutlinerModel;
 struct FViewModelChildren;
 
-// Central storage for decoration outliner models, keyed by decoration container.
+// Central storage for decoration outliner models, keyed by individual decoration objects.
 // Registered on FSequenceModel's shared data, following FSectionModelStorageExtension pattern.
 class FDecorationModelStorageExtension
 	: public IDynamicExtension
@@ -32,24 +32,22 @@ public:
 
 	UE_API FDecorationModelStorageExtension();
 
-	// Finds an existing model for the container, or creates a new one.
-	// ParentTrack is passed through to FDecorationOutlinerModel's constructor.
-	// bOutNewlyCreated is set to true if a new model was created, false if an existing one was found.
+	// Finds an existing model for the decoration, or creates a new one.
 	UE_API TSharedPtr<FDecorationOutlinerModel> FindOrCreateModel(
+		UObject* Decoration,
 		UMovieSceneDecorationContainerObject* Container,
 		UMovieSceneTrack* ParentTrack,
 		bool& bOutNewlyCreated);
 
-	// Finds an existing model for the container, returns nullptr if not found.
+	// Finds an existing model for the decoration, returns nullptr if not found.
 	UE_API TSharedPtr<FDecorationOutlinerModel> FindModel(
-		const UMovieSceneDecorationContainerObject* Container) const;
+		const UObject* Decoration) const;
 
-	// Ensures the decoration model for the given container is present in OutlinerChildren
-	// if the container has visible decorations, or removed if it doesn't. Handles all
-	// lifecycle: creation, re-adoption from recycled, NeedsReconstruct checks, and stale
-	// model removal. Callers don't need to check HasOutlinerVisibleDecorations - this
-	// method handles that internally. Returns the model if one was added, or nullptr.
-	UE_API TSharedPtr<FDecorationOutlinerModel> SyncDecorationModel(
+	// Ensures decoration models for the given container are present in OutlinerChildren.
+	// Creates one FDecorationOutlinerModel per visible decoration on the container.
+	// Handles creation, re-adoption from recycled, NeedsReconstruct checks, and stale
+	// model removal. Also cleans up stale decoration models on child section outliners.
+	UE_API void SyncDecorationModels(
 		UMovieSceneDecorationContainerObject* Container,
 		UMovieSceneTrack* ParentTrack,
 		FViewModelChildren& OutlinerChildren);
@@ -58,7 +56,7 @@ public:
 
 private:
 
-	TMap<FObjectKey, TWeakPtr<FDecorationOutlinerModel>> ContainerToModel;
+	TMap<FObjectKey, TWeakPtr<FDecorationOutlinerModel>> DecorationToModel;
 };
 
 } // namespace Sequencer
