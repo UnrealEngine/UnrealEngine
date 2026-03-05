@@ -49,7 +49,7 @@ struct FGrid3DCollectionRWInstanceData_GameThread
 	FGrid3DCollectionRWInstanceData_GameThread* OtherInstanceData = nullptr;
 
 	int32 FindAttributeIndexByName(const FName& InName, int32 NumChannels);
-	bool UpdateTargetTexture(ENiagaraGpuBufferFormat BufferFormat);
+	bool UpdateTargetTexture(ENiagaraGpuBufferFormat BufferFormat, UObject* Owner);
 };
 
 struct FGrid3DCollectionRWInstanceData_RenderThread

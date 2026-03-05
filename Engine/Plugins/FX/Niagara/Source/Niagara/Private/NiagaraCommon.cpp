@@ -1290,7 +1290,7 @@ FString FNiagaraUtilities::SystemInstanceIDToString(FNiagaraSystemInstanceID ID)
 	return FString(Buffer);
 }
 
-TOptional<EPixelFormat> FNiagaraUtilities::BufferFormatToPixelFormat(ENiagaraGpuBufferFormat NiagaraFormat, EPixelFormatCapabilities RequiredCapabilities, int NumberOfChannels)
+TOptional<EPixelFormat> FNiagaraUtilities::BufferFormatToPixelFormat(ENiagaraGpuBufferFormat NiagaraFormat, EPixelFormatCapabilities RequiredCapabilities, int NumberOfChannels, UObject* RequesterForDebugging)
 {
 	if (!ensure(NumberOfChannels >= 1 && NumberOfChannels <= 4))
 	{
@@ -1347,11 +1347,11 @@ TOptional<EPixelFormat> FNiagaraUtilities::BufferFormatToPixelFormat(ENiagaraGpu
 		}
 	};
 
-	UE_LOG(LogNiagara, Error, TEXT("Could not find a valid EPixelFormat for NiagaraFormat(%d) Channels(%d) Caps(%08x)"), int(NiagaraFormat), NumberOfChannels, int(RequiredCapabilities));
+	UE_LOG(LogNiagara, Error, TEXT("Could not find a valid EPixelFormat for NiagaraFormat(%s) Channels(%d) Caps(%08x) for (%s)"), *StaticEnum<ENiagaraGpuBufferFormat>()->GetNameStringByValue(int64(NiagaraFormat)), NumberOfChannels, int(RequiredCapabilities), *GetFullNameSafe(RequesterForDebugging));
 	return TOptional<EPixelFormat>();
 }
 
-TOptional<ETextureRenderTargetFormat> FNiagaraUtilities::BufferFormatToRenderTargetFormat(ENiagaraGpuBufferFormat NiagaraFormat, EPixelFormatCapabilities RequiredCapabilities)
+TOptional<ETextureRenderTargetFormat> FNiagaraUtilities::BufferFormatToRenderTargetFormat(ENiagaraGpuBufferFormat NiagaraFormat, EPixelFormatCapabilities RequiredCapabilities, UObject* RequesterForDebugging)
 {
 	switch (NiagaraFormat)
 	{
@@ -1377,19 +1377,19 @@ TOptional<ETextureRenderTargetFormat> FNiagaraUtilities::BufferFormatToRenderTar
 			// Intentional fall through to failure
 
 		default:
-			UE_LOG(LogNiagara, Error, TEXT("Could not find a valid ETextureRenderTargetFormat for NiagaraFormat(%d) Caps(%08x)"), int(NiagaraFormat), int(RequiredCapabilities));
+			UE_LOG(LogNiagara, Error, TEXT("Could not find a valid ETextureRenderTargetFormat for NiagaraFormat(%s) Caps(%08x) for (%s)"), *StaticEnum<ENiagaraGpuBufferFormat>()->GetNameStringByValue(int64(NiagaraFormat)), int(RequiredCapabilities), *GetFullNameSafe(RequesterForDebugging));
 			return TOptional<ETextureRenderTargetFormat>();
 	}
 }
 
-EPixelFormat FNiagaraUtilities::BufferFormatToPixelFormat(ENiagaraGpuBufferFormat NiagaraFormat)
+TOptional<EPixelFormat> FNiagaraUtilities::BufferFormatToPixelFormat(ENiagaraGpuBufferFormat NiagaraFormat, EPixelFormatCapabilities RequiredCapabilities, int NumberOfChannels)
 {
-	return BufferFormatToPixelFormat(NiagaraFormat, EPixelFormatCapabilities::TypedUAVLoad | EPixelFormatCapabilities::TypedUAVStore).Get(EPixelFormat::PF_R32_FLOAT);
+	return BufferFormatToPixelFormat(NiagaraFormat, RequiredCapabilities, NumberOfChannels, nullptr);
 }
 
-ETextureRenderTargetFormat FNiagaraUtilities::BufferFormatToRenderTargetFormat(ENiagaraGpuBufferFormat NiagaraFormat)
+TOptional<ETextureRenderTargetFormat> FNiagaraUtilities::BufferFormatToRenderTargetFormat(ENiagaraGpuBufferFormat NiagaraFormat, EPixelFormatCapabilities RequiredCapabilities)
 {
-	return BufferFormatToRenderTargetFormat(NiagaraFormat, EPixelFormatCapabilities::TypedUAVLoad | EPixelFormatCapabilities::TypedUAVStore).Get(ETextureRenderTargetFormat::RTF_R32f);
+	return BufferFormatToRenderTargetFormat(NiagaraFormat, RequiredCapabilities, nullptr);
 }
 
 FString FNiagaraUtilities::SanitizeNameForObjectsAndPackages(const FString& InName)

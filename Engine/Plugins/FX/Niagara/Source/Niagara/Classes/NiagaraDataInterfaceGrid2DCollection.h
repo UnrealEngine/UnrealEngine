@@ -47,7 +47,7 @@ struct FGrid2DCollectionRWInstanceData_GameThread
 
 	int32 FindAttributeIndexByName(const FName& InName, int32 NumChannels);
 
-	bool UpdateTargetTexture(ENiagaraGpuBufferFormat BufferFormat);
+	bool UpdateTargetTexture(ENiagaraGpuBufferFormat BufferFormat, UObject* Owner);
 };
 
 struct FGrid2DCollectionRWInstanceData_RenderThread
