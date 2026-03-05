@@ -73,6 +73,312 @@
 
 #define LOCTEXT_NAMESPACE "USkinWeightsPaintTool"
 
+namespace UE::MeshModelingToolsEditorOnly::SelectionUtils
+{
+	/** Returns the geometry type that corresponds to a selection mode */
+	UE::Geometry::EGeometryElementType GetGeometryElementTypeFromSelectionMode(const EComponentSelectionMode SelectionMode)
+	{
+		using namespace UE::Geometry;
+		if (SelectionMode == EComponentSelectionMode::Vertices)
+		{
+			return EGeometryElementType::Vertex;
+		}
+		else if (SelectionMode == EComponentSelectionMode::Edges)
+		{
+			return EGeometryElementType::Edge;
+		}
+		else if (SelectionMode == EComponentSelectionMode::Faces)
+		{
+			return EGeometryElementType::Face;
+		}
+		else
+		{
+			ensureMsgf(0, TEXT("Unhandled selection mode"));
+			return EGeometryElementType::Vertex;
+		}
+	}
+
+	/** Util to convert selection from one selection mode to another */
+	struct FWeightToolScopedConvertSelection
+		: FNoncopyable
+	{
+		FWeightToolScopedConvertSelection(
+			USkinWeightsPaintTool& WeightTool,
+			const UE::Geometry::FDynamicMesh3& Mesh,
+			const EComponentSelectionMode TargetSelectionMode)
+		{
+			using namespace UE::Geometry;
+
+			UToolMeshSelector* MeshSelector = WeightTool.GetMainMeshSelector();
+			SelectionMechanic = MeshSelector ? MeshSelector->GetSelectionMechanic() : nullptr;
+			const USkinWeightsPaintToolProperties* ToolProperties = WeightTool.GetWeightToolProperties();
+
+			if (ensure(ToolProperties && SelectionMechanic))
+			{
+				const EComponentSelectionMode SourceSelectionMode = ToolProperties->ComponentSelectionMode;
+				if (SourceSelectionMode == TargetSelectionMode)
+				{
+					bPerformConversion = false;
+					return;
+				}
+
+				FGeometrySelection SourceSelection;
+				SourceSelection.TopologyType = EGeometryTopologyType::Triangle;
+				SourceSelection.ElementType = GetGeometryElementTypeFromSelectionMode(SourceSelectionMode);
+				
+				SelectionMechanic->GetSelection_AsTriangleTopology(SourceSelection);
+				
+				const auto VerticesToEdges = [&Mesh](const FGeometrySelection& InVertexSelection)
+					{
+						FGeometrySelection Result;						
+						Result.ElementType = EGeometryElementType::Edge;
+						Result.TopologyType = EGeometryTopologyType::Triangle;
+
+						for (const int EdgeID : Mesh.EdgeIndicesItr())
+						{
+							const FDynamicMesh3::FEdge Edge = Mesh.GetEdge(EdgeID);
+							if (InVertexSelection.Selection.Contains(Edge.Vert.A) &&
+								InVertexSelection.Selection.Contains(Edge.Vert.B))
+							{
+								const FMeshTriEdgeID TriEdgeID = Mesh.GetTriEdgeIDFromEdgeID(EdgeID);
+								Result.Selection.Add(TriEdgeID.Encoded());
+							}
+						}
+						
+						return Result;
+					};
+					
+				const auto VerticesToFaces = [&Mesh](const FGeometrySelection& InVertexSelection)
+					{
+						FGeometrySelection Result;
+						Result.ElementType = EGeometryElementType::Face;
+						Result.TopologyType = EGeometryTopologyType::Triangle;
+
+						for (const int32& TriangleID : Mesh.TriangleIndicesItr())
+						{
+							const FIndex3i Triangle = Mesh.GetTriangle(TriangleID);
+							if (InVertexSelection.Selection.Contains(Triangle.A) &&
+								InVertexSelection.Selection.Contains(Triangle.B) &&
+								InVertexSelection.Selection.Contains(Triangle.C))
+							{
+								Result.Selection.Add(TriangleID);
+							}
+						}
+						
+						return Result;
+					};
+									
+				const auto EdgesToVertices = [this, &Mesh](const FGeometrySelection& InVertexSelection)
+					{
+						FGeometrySelection Result;
+						Result.ElementType = EGeometryElementType::Vertex;
+						Result.TopologyType = EGeometryTopologyType::Triangle;
+
+						for (const uint64 EdgeID : InVertexSelection.Selection)
+						{
+							const FMeshTriEdgeID TriEdgeID(EdgeID);	
+							const int TriEdge = Mesh.GetTriEdge(TriEdgeID.TriangleID, TriEdgeID.TriEdgeIndex);
+							const FDynamicMesh3::FEdge Edge = Mesh.GetEdge(TriEdge);
+							
+							Result.Selection.Add(Edge.Vert.A);
+							Result.Selection.Add(Edge.Vert.B);
+						}
+						
+						return Result;
+					};
+					
+				const auto FacesToVertices = [this, &Mesh](const FGeometrySelection& InVertexSelection)
+					{
+						FGeometrySelection Result;
+						Result.ElementType = EGeometryElementType::Vertex;
+						Result.TopologyType = EGeometryTopologyType::Triangle;
+
+						for (const uint64 TriangleID : InVertexSelection.Selection)
+						{
+							const FIndex3i Triangle = Mesh.GetTriangle(TriangleID);
+							Result.Selection.Add(Triangle.A);
+							Result.Selection.Add(Triangle.B);
+							Result.Selection.Add(Triangle.C);
+						}
+						
+						return Result;
+					};
+				
+				if (SourceSelectionMode == EComponentSelectionMode::Vertices &&
+					TargetSelectionMode == EComponentSelectionMode::Edges)
+				{	
+					TargetSelection = VerticesToEdges(SourceSelection);
+				}
+				else if (
+					SourceSelectionMode == EComponentSelectionMode::Vertices &&
+					TargetSelectionMode == EComponentSelectionMode::Faces)
+				{	
+					TargetSelection = VerticesToFaces(SourceSelection);
+				}
+				else if (
+					SourceSelectionMode == EComponentSelectionMode::Edges &&
+					TargetSelectionMode == EComponentSelectionMode::Vertices)
+				{	
+					TargetSelection = EdgesToVertices(SourceSelection);
+				}
+				else if (
+					SourceSelectionMode == EComponentSelectionMode::Edges &&
+					TargetSelectionMode == EComponentSelectionMode::Faces)
+				{
+					TargetSelection = EdgesToVertices(SourceSelection);
+					TargetSelection = VerticesToFaces(TargetSelection);
+				}
+				else if (
+					SourceSelectionMode == EComponentSelectionMode::Faces &&
+					TargetSelectionMode == EComponentSelectionMode::Vertices)
+				{	
+					TargetSelection = FacesToVertices(SourceSelection);
+				}
+				else if (
+					SourceSelectionMode == EComponentSelectionMode::Faces &&
+					TargetSelectionMode == EComponentSelectionMode::Edges)
+				{
+					TargetSelection = FacesToVertices(SourceSelection);
+					TargetSelection = VerticesToEdges(TargetSelection);
+				}
+				else
+				{
+					ensureMsgf(0, TEXT("Unhandled selection mode"));
+				}
+				
+				SelectionMechanic->ClearSelection();
+			}
+		}
+		
+		~FWeightToolScopedConvertSelection()
+		{
+			if (bPerformConversion &&
+				SelectionMechanic)
+			{					
+				// Restore selection
+				constexpr bool bBroadcastSelectionChanged = true;
+				SelectionMechanic->SetSelection_AsTriangleTopology(TargetSelection, bBroadcastSelectionChanged);
+			}
+		}
+		
+	private:
+		bool bPerformConversion = true;
+		
+		UE::Geometry::FGeometrySelection TargetSelection;
+
+		UPolygonSelectionMechanic* SelectionMechanic = nullptr;
+	};
+	
+	/** Modes for the scoped retain selection util */
+	enum class EWeightToolScopedRetainSelectionDirection : uint8
+	{
+		RestoreInPartialMesh,
+		RestoreInFullMesh
+	};
+
+	/** Util to retain the selection when isolating or unisolating the selection */
+	struct FWeightToolScopedRetainSelection
+		: FNoncopyable
+	{
+		FWeightToolScopedRetainSelection(
+			USkinWeightsPaintTool& WeightTool,
+			const UE::Geometry::FDynamicSubmesh3& Mesh,
+			const EWeightToolScopedRetainSelectionDirection Direction)
+		{
+			using namespace UE::Geometry;
+
+			UToolMeshSelector* MeshSelector = WeightTool.GetMainMeshSelector();
+			SelectionMechanic = MeshSelector ? MeshSelector->GetSelectionMechanic() : nullptr;
+			const USkinWeightsPaintToolProperties* ToolProperties = WeightTool.GetWeightToolProperties();
+
+			if (ensure(ToolProperties && SelectionMechanic))
+			{
+				const EComponentSelectionMode SelectionMode = ToolProperties->ComponentSelectionMode;
+				const EGeometryElementType ElementType = GetGeometryElementTypeFromSelectionMode(SelectionMode);
+
+				UE::Geometry::FGeometrySelection OldSelection;
+
+				OldSelection.TopologyType = EGeometryTopologyType::Triangle;
+				NewSelection.TopologyType = EGeometryTopologyType::Triangle;
+
+				OldSelection.ElementType = ElementType;
+				NewSelection.ElementType = ElementType;
+
+				SelectionMechanic->GetSelection_AsTriangleTopology(OldSelection);
+
+				if (SelectionMode == EComponentSelectionMode::Vertices)
+				{
+					Algo::Transform(OldSelection.Selection, NewSelection.Selection,
+						[&Mesh, Direction](const uint64 ElementID)
+						{
+							if (Direction == EWeightToolScopedRetainSelectionDirection::RestoreInFullMesh)
+							{
+								return Mesh.MapVertexToBaseMesh(ElementID);
+							}
+							else
+							{
+								return Mesh.MapVertexToSubmesh(ElementID);
+							}
+						});
+				}
+				else if (SelectionMode == EComponentSelectionMode::Edges)
+				{
+					for (const uint64 EdgeID : OldSelection.Selection)
+					{
+						if (Direction == EWeightToolScopedRetainSelectionDirection::RestoreInFullMesh)
+						{
+							UE::Geometry::FMeshTriEdgeID TriEdgeID(EdgeID);							
+							TriEdgeID.TriangleID = Mesh.MapTriangleToBaseMesh(TriEdgeID.TriangleID);
+
+							NewSelection.Selection.Add(TriEdgeID.Encoded());
+						}
+						else
+						{
+							UE::Geometry::FMeshTriEdgeID TriEdgeID(EdgeID);
+							TriEdgeID.TriangleID = Mesh.MapTriangleToSubmesh(TriEdgeID.TriangleID);
+
+							NewSelection.Selection.Add(TriEdgeID.Encoded());
+						}
+					}
+				}
+				else if (SelectionMode == EComponentSelectionMode::Faces)
+				{
+					Algo::Transform(OldSelection.Selection, NewSelection.Selection,
+						[&Mesh, Direction](const uint64 Index)
+						{
+							if (Direction == EWeightToolScopedRetainSelectionDirection::RestoreInFullMesh)
+							{
+								return Mesh.MapTriangleToBaseMesh(Index);
+							}
+							else
+							{
+								return Mesh.MapTriangleToSubmesh(Index);
+							}
+						});
+				}
+				else
+				{
+					ensureMsgf(0, TEXT("Unhandled selection mode"));
+				}
+			}
+		}
+
+		~FWeightToolScopedRetainSelection()
+		{
+			if (SelectionMechanic)
+			{					
+				// Restore selection
+				SelectionMechanic->SetSelection_AsTriangleTopology(NewSelection);
+			}
+		}
+
+	private:
+		UE::Geometry::FGeometrySelection NewSelection;
+
+		UPolygonSelectionMechanic* SelectionMechanic = nullptr;
+	};
+}
+
 using namespace SkinPaintTool;
 
 static void ShowEditorMessage(ELogVerbosity::Type InMessageType, const FText& InMessage)
@@ -2327,6 +2633,40 @@ void USkinWeightsPaintTool::UpdateCurrentlyEditedMesh(const FDynamicMesh3& InDyn
 
 void USkinWeightsPaintToolProperties::SetComponentMode(EComponentSelectionMode InComponentMode)
 {
+	// DEPRECATED 5.8
+	constexpr bool bConvertSelection = false;
+	SetComponentSelectionMode(InComponentMode, bConvertSelection);
+}
+
+void USkinWeightsPaintToolProperties::SetComponentSelectionMode(const EComponentSelectionMode InComponentMode, const bool bInConvertSelection)
+{
+	using namespace UE::MeshModelingToolsEditorOnly::SelectionUtils;
+	
+	if (!WeightTool)
+	{
+		return;
+	}
+
+	TSharedPtr<FWeightToolScopedConvertSelection> ConvertSelection;
+	if (bInConvertSelection)
+	{
+		const UPreviewMesh* PreviewMesh = WeightTool->GetPreviewMesh();
+		const FDynamicMesh3* DynamicMesh = PreviewMesh ? PreviewMesh->GetMesh() : nullptr;
+		if (DynamicMesh)
+		{
+			ConvertSelection = MakeShared<FWeightToolScopedConvertSelection>(*WeightTool, *DynamicMesh, InComponentMode);
+		}
+	}
+	else
+	{
+		UToolMeshSelector* MeshSelector = WeightTool->GetMainMeshSelector();
+		UPolygonSelectionMechanic* SelectionMechanic = MeshSelector ? MeshSelector->GetSelectionMechanic() : nullptr;
+		if (SelectionMechanic)
+		{	
+			SelectionMechanic->ClearSelection();
+		}
+	}
+
 	ComponentSelectionMode = InComponentMode;
 	
 	WeightTool->UpdateSelectorState();
@@ -4630,140 +4970,9 @@ void UWeightToolSelectionIsolator::SetTrianglesToIsolate(const TArray<int32>& Tr
 	bIsolatedMeshNeedsUpdated = true;
 }
 
-namespace UE::MeshModelingToolsEditorOnly
-{
-	enum class EWeightToolScopedRetainSelectionDirection : uint8
-	{
-		RestoreInPartialMesh,
-		RestoreInFullMesh
-	};
-
-	/** Util to retain the selection when isolating or unisolating the selection */
-	struct FWeightToolScopedRetainSelection
-		: FNoncopyable
-	{
-		FWeightToolScopedRetainSelection(
-			USkinWeightsPaintTool& InWeightTool,
-			const UE::Geometry::FDynamicSubmesh3& Mesh,
-			const EWeightToolScopedRetainSelectionDirection Direction)
-		{
-			using namespace UE::Geometry;
-
-			UToolMeshSelector* MeshSelector = InWeightTool.GetMainMeshSelector();
-			SelectionMechanic = MeshSelector ? MeshSelector->GetSelectionMechanic() : nullptr;
-			const USkinWeightsPaintToolProperties* ToolProperties = InWeightTool.GetWeightToolProperties();
-
-			if (ensure(ToolProperties && SelectionMechanic))
-			{
-				const EComponentSelectionMode SelectionMode = ToolProperties->ComponentSelectionMode;
-
-				const EGeometryElementType ElementType = [SelectionMode]()
-					{
-						if (SelectionMode == EComponentSelectionMode::Vertices)
-						{
-							return EGeometryElementType::Vertex;
-						}
-						else if (SelectionMode == EComponentSelectionMode::Edges)
-						{
-							return EGeometryElementType::Edge;
-						}
-						else if (SelectionMode == EComponentSelectionMode::Faces)
-						{
-							return EGeometryElementType::Face;
-						}
-						else
-						{
-							ensureMsgf(0, TEXT("Unhandled selection mode"));
-							return EGeometryElementType::Vertex;
-						}
-					}();
-
-				UE::Geometry::FGeometrySelection OldSelection;
-
-				OldSelection.TopologyType = EGeometryTopologyType::Triangle;
-				NewSelection.TopologyType = EGeometryTopologyType::Triangle;
-
-				OldSelection.ElementType = ElementType;
-				NewSelection.ElementType = ElementType;
-
-				SelectionMechanic->GetSelection_AsTriangleTopology(OldSelection);
-
-				if (SelectionMode == EComponentSelectionMode::Vertices)
-				{
-					Algo::Transform(OldSelection.Selection, NewSelection.Selection,
-						[&Mesh, Direction](const int32 ElementID)
-						{
-							if (Direction == EWeightToolScopedRetainSelectionDirection::RestoreInFullMesh)
-							{
-								return Mesh.MapVertexToBaseMesh(ElementID);
-							}
-							else
-							{
-								return Mesh.MapVertexToSubmesh(ElementID);
-							}
-						});
-				}
-				else if (SelectionMode == EComponentSelectionMode::Edges)
-				{
-					for (const int32 EdgeID : OldSelection.Selection)
-					{
-						if (Direction == EWeightToolScopedRetainSelectionDirection::RestoreInFullMesh)
-						{
-							UE::Geometry::FMeshTriEdgeID TriEdgeID(EdgeID);							
-							TriEdgeID.TriangleID = Mesh.MapTriangleToBaseMesh(TriEdgeID.TriangleID);
-
-							NewSelection.Selection.Add(TriEdgeID.Encoded());
-						}
-						else
-						{
-							UE::Geometry::FMeshTriEdgeID TriEdgeID(EdgeID);
-							TriEdgeID.TriangleID = Mesh.MapTriangleToSubmesh(TriEdgeID.TriangleID);
-
-							NewSelection.Selection.Add(TriEdgeID.Encoded());
-						}
-					}
-				}
-				else if (SelectionMode == EComponentSelectionMode::Faces)
-				{
-					Algo::Transform(OldSelection.Selection, NewSelection.Selection,
-						[&Mesh, Direction](const int32 Index)
-						{
-							if (Direction == EWeightToolScopedRetainSelectionDirection::RestoreInFullMesh)
-							{
-								return Mesh.MapTriangleToBaseMesh(Index);
-							}
-							else
-							{
-								return Mesh.MapTriangleToSubmesh(Index);
-							}
-						});
-				}
-				else
-				{
-					ensureMsgf(0, TEXT("Unhandled selection mode"));
-				}
-			}
-		}
-
-		~FWeightToolScopedRetainSelection()
-		{
-			if (SelectionMechanic)
-			{					
-				// Restore selection
-				SelectionMechanic->SetSelection_AsTriangleTopology(NewSelection);
-			}
-		}
-
-	private:
-		UE::Geometry::FGeometrySelection NewSelection;
-
-		UPolygonSelectionMechanic* SelectionMechanic = nullptr;
-	};
-}
-
 void UWeightToolSelectionIsolator::RestoreFullMesh()
 {
-	using namespace UE::MeshModelingToolsEditorOnly;
+	using namespace UE::MeshModelingToolsEditorOnly::SelectionUtils;
 
 	if (!IsSelectionIsolated())
 	{
@@ -4822,7 +5031,7 @@ const FDynamicMesh3& UWeightToolSelectionIsolator::GetPartialMesh() const
 
 void UWeightToolSelectionIsolator::CreatePartialMesh()
 {
-	using namespace UE::MeshModelingToolsEditorOnly;
+	using namespace UE::MeshModelingToolsEditorOnly::SelectionUtils;
 
 	UPolygonSelectionMechanic* SelectionMechanic = WeightTool->GetMainMeshSelector()->GetSelectionMechanic();
 	if (!ensure(SelectionMechanic))

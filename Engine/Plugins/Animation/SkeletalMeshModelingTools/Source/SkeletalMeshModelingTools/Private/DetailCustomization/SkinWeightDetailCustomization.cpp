@@ -382,7 +382,8 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 		{
 			if (ToolSettings.IsValid())
 			{
-				ToolSettings->SetComponentMode(Mode);
+				const bool bConvertSelection = FSlateApplication::Get().GetModifierKeys().IsControlDown();
+				ToolSettings->SetComponentSelectionMode(Mode, bConvertSelection);
 			}
 		}),
 		FCanExecuteAction::CreateLambda([this]()
@@ -403,17 +404,17 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 	AddToggleButtonForBool(
 		EComponentSelectionMode::Vertices,
 		LOCTEXT("VerticesLabel", "Vertices"),
-		LOCTEXT("VerticesTooltip", "Select mesh vertices."),
+		LOCTEXT("VerticesTooltip", "Select mesh vertices. Ctrl-clicking converts the current selection to vertices."),
 		"PolyEd.SelectCorners");
 	AddToggleButtonForBool(
 		EComponentSelectionMode::Edges,
 		LOCTEXT("EdgesLabel", "Edges"),
-		LOCTEXT("EdgesTooltip", "Select mesh edges."),
+		LOCTEXT("EdgesTooltip", "Select mesh edges. Ctrl-clicking converts the current selection to edges."),
 		"PolyEd.SelectEdges");
 	AddToggleButtonForBool(
 		EComponentSelectionMode::Faces,
 		LOCTEXT("FacesLabel", "Faces"),
-		LOCTEXT("FacesTooltip", "Select mesh faces."),
+		LOCTEXT("FacesTooltip", "Select mesh faces. Ctrl-clicking converts the current selection to faces."),
 		"PolyEd.SelectFaces");
 
 	ToolbarBuilder.EndBlockGroup();
@@ -429,18 +430,20 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 		[
 			SNew(SHorizontalBox)
 
-			// ISOLATE SELECTION
 			+SHorizontalBox::Slot()
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			.Padding(2.0f, WeightEditVerticalPadding)
 			[
 				SNew(SHorizontalBox)
+				
+				// Selection Modes
 				+SHorizontalBox::Slot()
 				[
 					ToolbarBuilder.MakeWidget()
 				]
 
+				// Isolate selection
 				+SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)

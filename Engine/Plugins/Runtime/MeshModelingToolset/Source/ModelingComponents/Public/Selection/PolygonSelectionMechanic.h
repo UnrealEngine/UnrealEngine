@@ -100,12 +100,12 @@ public:
 	/**
 	 * Initialize the Active Selection based on the provided PolyGroup-topology FGeometrySelection
 	 */
-	UE_API void SetSelection_AsGroupTopology(const UE::Geometry::FGeometrySelection& Selection);
+	UE_API void SetSelection_AsGroupTopology(const UE::Geometry::FGeometrySelection& Selection, const bool bBroadcastSelectionChanged = false);
 
 	/**
 	 * Initialize the Active Selection based on the provided Triangle-topology FGeometrySelection
 	 */
-	UE_API void SetSelection_AsTriangleTopology(const UE::Geometry::FGeometrySelection& Selection);
+	UE_API void SetSelection_AsTriangleTopology(const UE::Geometry::FGeometrySelection& Selection, const bool bBroadcastSelectionChanged = false);
 
 
 private:

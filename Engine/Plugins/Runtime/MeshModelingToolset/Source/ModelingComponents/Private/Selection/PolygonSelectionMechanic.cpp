@@ -187,12 +187,20 @@ void UPolygonSelectionMechanic::GetSelection_AsTriangleTopology(UE::Geometry::FG
 }
 
 
-void UPolygonSelectionMechanic::SetSelection_AsGroupTopology(const UE::Geometry::FGeometrySelection& Selection)
+void UPolygonSelectionMechanic::SetSelection_AsGroupTopology(const UE::Geometry::FGeometrySelection& Selection, const bool bBroadcastSelectionChanged)
 {
 	if (Selection.TopologyType != EGeometryTopologyType::Polygroup)
 	{
 		return;
 	}
+	
+	TOptional<FGroupTopologySelection> PreviousSelection;
+	if (bBroadcastSelectionChanged)
+	{
+		// Only remember the previous selection when broadcasting the change
+		PreviousSelection = PersistentSelection;
+	}
+	
 	PersistentSelection.Clear();
 
 	if (Selection.ElementType == EGeometryElementType::Vertex)
@@ -231,14 +239,30 @@ void UPolygonSelectionMechanic::SetSelection_AsGroupTopology(const UE::Geometry:
 			}
 		}
 	}
+	
+	if (bBroadcastSelectionChanged &&
+		ensure(PreviousSelection.IsSet()) &&
+		PersistentSelection != PreviousSelection.GetValue())
+	{
+		SelectionTimestamp++;
+		OnSelectionChanged.Broadcast();
+	}
 }
 
-void UPolygonSelectionMechanic::SetSelection_AsTriangleTopology(const UE::Geometry::FGeometrySelection& Selection)
+void UPolygonSelectionMechanic::SetSelection_AsTriangleTopology(const UE::Geometry::FGeometrySelection& Selection, const bool bBroadcastSelectionChanged)
 {
 	if (Selection.TopologyType != EGeometryTopologyType::Triangle)
 	{
 		return;
 	}
+
+	TOptional<FGroupTopologySelection> PreviousSelection;
+	if (bBroadcastSelectionChanged)
+	{
+		// Only remember the previous selection when broadcasting the change
+		PreviousSelection = PersistentSelection;
+	}
+
 	PersistentSelection.Clear();
 	
 	if (Selection.ElementType == EGeometryElementType::Vertex)
@@ -276,6 +300,14 @@ void UPolygonSelectionMechanic::SetSelection_AsTriangleTopology(const UE::Geomet
 				PersistentSelection.SelectedGroupIDs.Add(GroupID);
 			}
 		}
+	}
+	
+	if (bBroadcastSelectionChanged &&
+		ensure(PreviousSelection.IsSet()) &&
+		PersistentSelection != PreviousSelection.GetValue())
+	{
+		SelectionTimestamp++;
+		OnSelectionChanged.Broadcast();
 	}
 }
 

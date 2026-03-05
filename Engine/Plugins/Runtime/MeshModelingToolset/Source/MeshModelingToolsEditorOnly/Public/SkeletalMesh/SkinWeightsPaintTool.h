@@ -466,7 +466,17 @@ public:
 	// pointer back to paint tool
 	TObjectPtr<USkinWeightsPaintTool> WeightTool;
 
+	UE_DEPRECATED(5.8, "Instead use SetComponentSelectionMode")
 	UE_API void SetComponentMode(EComponentSelectionMode InComponentMode);
+	
+	/** 
+	 * Sets the component selection mode 
+	 * 
+	 * @param InComponentMode		The component selection mode to set
+	 * @param bInConvertSelection	When set to true, converts the current selection to the new mode
+	 */
+	UE_API void SetComponentSelectionMode(const EComponentSelectionMode InComponentMode, const bool bInConvertSelection);
+	
 	UE_API void SetFalloffMode(EWeightBrushFalloffMode InFalloffMode);
 	UE_API void SetColorMode(EWeightColorMode InColorMode);
 	UE_API void SetBrushMode(EWeightEditOperation InBrushMode);
