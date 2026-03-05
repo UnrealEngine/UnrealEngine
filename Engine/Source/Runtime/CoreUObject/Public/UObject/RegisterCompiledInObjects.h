@@ -15,6 +15,7 @@ class UClass;
 class UDelegateFunction;
 class UObject;
 class UPackage;
+namespace UE::CoreUObject::Private { struct FPartialClass; }
 
 // Utility struct for passing many arrays with designated initializer for clarity 
 struct FCompiledInObjects
@@ -42,6 +43,8 @@ struct FCompiledInObjects
 	// Other types of objects (e.g. UDelegateFunction) which can be initialized by casting after
 	// classes are propery initialized.
 	TConstArrayView<UObject*> Others;
+	
+	TConstArrayView<UE::CoreUObject::Private::FPartialClass*> Partials;
 
 	inline TConstArrayView<UClass*> GetClasses() const
 	{

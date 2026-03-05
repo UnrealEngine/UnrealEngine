@@ -28,6 +28,7 @@
 #include "Serialization/ArchiveUObject.h"
 #include "UObject/GarbageCollectionHistory.h"
 #include "UObject/Class.h"
+#include "UObject/UObjectPartials.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/Package.h"
@@ -1109,6 +1110,8 @@ void UObject::BeginDestroy()
 			);
 	}
 
+	UE::CoreUObject::Private::BeginDestroyPartials(*GetClass(), this);
+
 	// Remove from linker's export table.
 	SetLinker( NULL, INDEX_NONE );
 
@@ -1142,6 +1145,13 @@ void UObject::FinishDestroy()
 	check( GetLinkerIndex()	== INDEX_NONE );
 
 	DestroyNonNativeProperties();
+
+	UClass* Class = GetClass();
+	if (Class->GetPropertiesStartOffset())
+	{
+		UE::CoreUObject::Private::DestructPartials(*Class, this);
+	}
+
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	DebugFinishDestroyed.RemoveSingle(this);

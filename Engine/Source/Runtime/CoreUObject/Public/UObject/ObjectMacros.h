@@ -221,8 +221,8 @@ enum EClassFlags
 	CLASS_ProjectUserConfig	  = 0x00000040u,
 	/** Class is a native class - native interfaces will have CLASS_Native set, but not RF_MarkAsNative */
 	CLASS_Native			  = 0x00000080u,
-
-	// CLASS_Unused			  = 0x00000100u,
+	/** Class can contain partials */
+	CLASS_Partial			  = 0x00000100u,
 
 	/** Do not allow users to create in the editor. */
 	CLASS_NotPlaceable        = 0x00000200u,
@@ -786,6 +786,7 @@ struct FReferencerInformationList
 #define UPROPERTY(...)
 #define UFUNCTION(...)
 #define USTRUCT(...)
+#define UPARTIAL(...)
 #define UMETA(...)
 #define UPARAM(...)
 #define UENUM(...)

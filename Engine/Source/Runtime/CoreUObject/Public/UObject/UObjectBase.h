@@ -32,7 +32,7 @@ class UScriptStruct;
 namespace UE::CoreUObject::Private
 {
 	struct FObjectHandleUtils;
-
+	struct FPartialClass;
 	class FCompiledInObjectLinker;
 }
 
@@ -472,6 +472,7 @@ private:
 	friend class FCompiledInObjectRegistry;
 	friend void AddToClassMap(class FUObjectHashTables& ThreadHash, UObjectBase* Object);
 	friend void RemoveFromClassMap(class FUObjectHashTables& ThreadHash, UObjectBase* Object);
+	friend class FObjectPurge;
 
 #if UE_WITH_CONSTINIT_UOBJECT
 	void AddConstInitObject();
@@ -582,6 +583,25 @@ struct FStructRegisterCompiledInInfo
 	FStructReloadVersionInfo VersionInfo;
 };
 
+
+struct FPartialReloadVersionInfo
+{
+#if WITH_RELOAD
+	SIZE_T Size = 0;
+	uint32 Hash = 0;
+#endif
+};
+
+using FPartialRegistrationInfo = TRegistrationInfo<UE::CoreUObject::Private::FPartialClass, FPartialReloadVersionInfo>;
+
+struct FPartialRegisterCompiledInInfo
+{
+	UE::CoreUObject::Private::FPartialClass* (*OuterRegister)(ETypeConstructPhase);
+	const TCHAR* Name;
+	FPartialRegistrationInfo* Info;
+	FPartialReloadVersionInfo VersionInfo;
+};
+
 /**
  * Adds a struct registration and version information. The InInfo parameter must be static.
  */
@@ -652,7 +672,7 @@ COREUOBJECT_API void RegisterCompiledInInfo(UPackage* (*InOuterRegister)(ETypeCo
 /**
  * Register compiled in information for multiple classes, structures, and enumerations
  */
-COREUOBJECT_API void RegisterCompiledInInfo(const TCHAR* PackageName, const FClassRegisterCompiledInInfo* ClassInfo, size_t NumClassInfo, const FStructRegisterCompiledInInfo* StructInfo, size_t NumStructInfo, const FEnumRegisterCompiledInInfo* EnumInfo, size_t NumEnumInfo);
+COREUOBJECT_API void RegisterCompiledInInfo(const TCHAR *PackageName, const FClassRegisterCompiledInInfo *ClassInfo, size_t NumClassInfo, const FStructRegisterCompiledInInfo *StructInfo, size_t NumStructInfo, const FEnumRegisterCompiledInInfo *EnumInfo, size_t NumEnumInfo, const FPartialRegisterCompiledInInfo *PartialsInfo, size_t NumPartialsInfo);
 
 #endif // !UE_WITH_CONSTINIT_UOBJECT
 

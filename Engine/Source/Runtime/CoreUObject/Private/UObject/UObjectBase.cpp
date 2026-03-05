@@ -20,6 +20,7 @@
 #include "UObject/DeferredRegistry.h"
 #include "UObject/ObjectHandlePrivate.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/UObjectPartials.h"
 #include "UObject/UObjectStats.h"
 #include "UObject/UObjectPrivate.h"
 #include "UObject/Package.h"
@@ -783,7 +784,7 @@ void RegisterCompiledInInfo(UPackage* (*InOuterRegister)(ETypeConstructPhase), c
 }
 
 // Multiple registrations
-void RegisterCompiledInInfo(const TCHAR* PackageName, const FClassRegisterCompiledInInfo* ClassInfo, size_t NumClassInfo, const FStructRegisterCompiledInInfo* StructInfo, size_t NumStructInfo, const FEnumRegisterCompiledInInfo* EnumInfo, size_t NumEnumInfo)
+void RegisterCompiledInInfo(const TCHAR* PackageName, const FClassRegisterCompiledInInfo* ClassInfo, size_t NumClassInfo, const FStructRegisterCompiledInInfo* StructInfo, size_t NumStructInfo, const FEnumRegisterCompiledInInfo* EnumInfo, size_t NumEnumInfo, const FPartialRegisterCompiledInInfo *PartialsInfo, size_t NumPartialsInfo)
 {
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_UObjectBase);
@@ -808,6 +809,12 @@ void RegisterCompiledInInfo(const TCHAR* PackageName, const FClassRegisterCompil
 	{
 		const FEnumRegisterCompiledInInfo& Info = EnumInfo[Index];
 		RegisterCompiledInInfo(Info.OuterRegister, PackageName, Info.Name, *Info.Info, Info.VersionInfo);
+	}
+
+	for (size_t Index = 0; Index < NumPartialsInfo; ++Index)
+	{
+		const FPartialRegisterCompiledInInfo& Info = PartialsInfo[Index];
+		FPartialDeferredRegistry::Get().AddRegistration(Info.OuterRegister, PackageName, Info.Name, *Info.Info, Info.VersionInfo);
 	}
 }
 
@@ -1090,6 +1097,7 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 	FClassDeferredRegistry& ClassRegistry = FClassDeferredRegistry::Get();
 	FStructDeferredRegistry& StructRegistry = FStructDeferredRegistry::Get();
 	FEnumDeferredRegistry& EnumRegistry = FEnumDeferredRegistry::Get();
+	FPartialDeferredRegistry& PartialRegistry = FPartialDeferredRegistry::Get();
 
 	PackageRegistry.ProcessChangedObjects(true);
 	StructRegistry.ProcessChangedObjects();
@@ -1102,7 +1110,8 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 	while (GFirstPendingRegistrant ||
 		ClassRegistry.HasPendingRegistrations() ||
 		StructRegistry.HasPendingRegistrations() ||
-		EnumRegistry.HasPendingRegistrations())
+		EnumRegistry.HasPendingRegistrations() ||
+		PartialRegistry.HasPendingRegistrations())
 	{
 		if (bNewUObjects)
 		{
@@ -1114,6 +1123,16 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 		}
 
 		bNewUObjects = true;
+
+		// Initializing partials first since they need to be linked to class before outer construction
+		for (const FPartialDeferredRegistry::FRegistrant& Registrant : PartialRegistry.GetRegistrations())
+		{
+			UE::CoreUObject::Private::FPartialClass* Params = Registrant.RegisterFn(ETypeConstructPhase::Outer);
+			Params->LinkToClass(*Params->Class(ETypeConstructPhase::Inner));
+		}
+		PartialRegistry.EmptyRegistrations();
+
+
 		UObjectProcessRegistrants();
 		UObjectLoadAllCompiledInStructs();
 

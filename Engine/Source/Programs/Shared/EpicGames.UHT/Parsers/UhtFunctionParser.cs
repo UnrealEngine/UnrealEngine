@@ -109,6 +109,7 @@ namespace EpicGames.UHT.Parsers
 		[UhtKeyword(Extends = UhtTableNames.Interface)]
 		[UhtKeyword(Extends = UhtTableNames.NativeInterface)]
 		[UhtKeyword(Extends = UhtTableNames.VModule)]
+		[UhtKeyword(Extends = UhtTableNames.Partial)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtParseResult UFUNCTIONKeyword(UhtParsingScope topScope, UhtParsingScope actionScope, ref UhtToken token)
@@ -313,7 +314,22 @@ namespace EpicGames.UHT.Parsers
 			{
 				using UhtParsingScope topScope = new(parentScope, function, parentScope.Session.GetKeywordTable(UhtTableNames.Function), UhtAccessSpecifier.Public);
 				UhtParsingScope outerClassScope = topScope.CurrentClassScope;
-				UhtClass outerClass = (UhtClass)outerClassScope.ScopeType;
+
+				// Get the outer class - either directly or from partial's owner class
+				UhtClass? outerClass = outerClassScope.ScopeType as UhtClass;
+				UhtPartial? outerPartial = null;
+				if (outerClass == null && outerClassScope.ScopeType is UhtPartial partial)
+				{
+					outerPartial = partial;
+					outerClass = partial.OwnerClass;
+				}
+
+				// If we're not in a class or partial, that's an error
+				if (outerClass == null && outerPartial == null)
+				{
+					throw new UhtException(function, "UFUNCTIONs must be declared in a class or partial");
+				}
+
 				string scopeName = "function";
 
 				{
@@ -324,7 +340,8 @@ namespace EpicGames.UHT.Parsers
 					UhtSpecifierParser specifierParser = UhtSpecifierParser.GetThreadInstance(specifierContext, scopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Function));
 					specifierParser.ParseSpecifiers();
 
-					if (!outerClass.ClassFlags.HasAnyFlags(EClassFlags.Native))
+					// Only check native class flag if we have a resolved outer class (not an partial during parsing)
+					if (outerClass != null && !outerClass.ClassFlags.HasAnyFlags(EClassFlags.Native))
 					{
 						throw new UhtException(function, "Should only be here for native classes!");
 					}

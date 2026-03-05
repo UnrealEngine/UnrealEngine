@@ -26,6 +26,7 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/UObjectPartials.h"
 #include "UObject/UnrealType.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/GCObject.h"
@@ -920,7 +921,16 @@ public:
 					UnreachableObject.Object = Object;
 				}
 
+				// We need to get OffsetToAllocation while we have a valid class pointer
+				// Since InternalIndex is not used after FreeUObjectIndex we can temporarily use it to store the offset to allocation
+				// This is a temporary solution until we can free up a RF_HasPartials flag. Then we will use the flag to decide if there are partials
+				// .. and in that case we look in the memory in front of the Object to get the offset (which we write after we have destroyed the partials)
+				int32 OffsetToAllocation = Object->GetClass()->GetPropertiesStartOffset();
+
 				GUObjectArray.FreeUObjectIndex(Object);
+
+				// Temporary usage (also, OffsetToAllocation is negative which will crash if InternalIndex happens to be used by mistake after this which is good)
+				Object->InternalIndex = OffsetToAllocation;
 
 				++ProcessedObjectsCount;
 				++ObjCurrentFreeIndexObjectIndex;
@@ -950,8 +960,11 @@ public:
 				if (Object)
 #endif // UE_WITH_CONSTINIT_UOBJECT
 				{
+					int32 OffsetToObject = -Object->InternalIndex; // OffsetToObject == -OffsetToAllocation
+					Object->InternalIndex = INDEX_NONE;
+
 					Object->~UObject();
-					GUObjectAllocator.FreeUObject(Object);
+					GUObjectAllocator.FreeUObject(Object, OffsetToObject);
 					UnreachableObject.Object = nullptr;
 				}
 
@@ -3947,7 +3960,7 @@ void TFastReferenceCollector<ProcessorType, CollectorType>::ProcessStructs(Dispa
 				typename DispatcherType::SchemaStackScopeType SchemaStack(Dispatcher.Context, AoS.Schema);
 				do
 				{
-					Private::VisitMembers(Dispatcher, AoS.Schema, StructIt); 
+					Private::VisitMembers(Dispatcher, AoS.Schema, StructIt, 0); 
 					StructIt += AoS.Stride;
 				}
 				while (StructIt != StructEnd);
@@ -6999,13 +7012,16 @@ void UClass::AssembleReferenceTokenStreamInternal(bool bForce)
 			ClassFlags &= ~CLASS_TokenStreamAssembled;
 		}
 
+		// We need to make sure all offsets to properties are positive because of schema format.
+		int32 StartOffset = -GetPropertiesStartOffset();
+
 		FSchemaBuilder Schema(/* don't store sizeof(class) to enable super class schema reuse */ 0);
 		FSchemaView SuperSchema;
 		if (UClass* SuperClass = GetSuperClass())
 		{
 			SuperClass->AssembleReferenceTokenStreamInternal();	
 			SuperSchema = SuperClass->ReferenceSchema.Get();
-			Schema.Append(SuperSchema);
+			Schema.Append(SuperSchema, StartOffset - (-SuperClass->GetPropertiesStartOffset()));
 		}
 		const int32 NumSuperMembers = Schema.NumMembers();
 
@@ -7018,13 +7034,13 @@ void UClass::AssembleReferenceTokenStreamInternal(bool bForce)
 			{
 				FProperty* Property = *It;
 				FPropertyStackScope PropertyScope(DebugPath, Property);
-				Property->EmitReferenceInfo(Schema, 0, EncounteredStructProps, DebugPath);
+				Property->EmitReferenceInfo(Schema, StartOffset, EncounteredStructProps, DebugPath);
 			}
 		}
 		
 		if (ClassFlags & CLASS_Intrinsic)
 		{
-			Schema.Append(UE::GC::GetIntrinsicSchema(this));
+			Schema.Append(UE::GC::GetIntrinsicSchema(this), 0);
 		}
 		
 		// Make sure all Blueprint properties are marked as non-native

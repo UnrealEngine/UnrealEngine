@@ -109,6 +109,8 @@ namespace EpicGames.UHT.Utils
 		public static readonly UhtCppIdentifier StaticsRigVMStructsId = RigVMStructsId.MakeStatics();
 		public static readonly UhtCppIdentifier VerseFuncsId = new("VerseFuncs");
 		public static readonly UhtCppIdentifier StaticsVerseFuncsId = VerseFuncsId.MakeStatics();
+		public static readonly UhtCppIdentifier PartialInfoId = new("PartialInfo");
+		public static readonly UhtCppIdentifier StaticsPartialInfoId = PartialInfoId.MakeStatics();
 
 		// Helper methods to generate cpp identifiers
 		public static UhtCppIdentifier GetPropertyIdentifier(UhtProperty? property)
