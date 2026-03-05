@@ -78,7 +78,10 @@ void FRigPhysicsSimulation::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolver
 				TEXT("Control rig %s - Adding object %s"), *OwnerName.ToString(),
 				*WorldObject.ActorHandle->GetName().ToString());
 
-			WorldObject.ActorHandle->SetWorldTransform(SimSpaceTM);
+			// We need to call InitWorldTransform (not just SetWorldTransform) here, to ensure the
+			// velocities are set to zero (though they should be after creation anyway), and that
+			// the object has its bounds set.
+			WorldObject.ActorHandle->InitWorldTransform(SimSpaceTM);
 			// If the object is found in the next overlap, then its update counter will be updated.
 			// However, in case it's not, we set it here too to make sure that it expires. 
 			WorldObject.LastSeenUpdateCounter = UpdateCounter;

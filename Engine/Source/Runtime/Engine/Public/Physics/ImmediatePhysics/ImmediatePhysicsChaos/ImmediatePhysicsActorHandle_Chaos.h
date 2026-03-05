@@ -66,7 +66,10 @@ namespace ImmediatePhysics_Chaos
 		 */
 		ENGINE_API void SetHasCollision(bool bHasCollision);
 
-		/** Sets the world transform, zeroes velocity, etc.*/
+		/**
+		 * Sets the world transform, zeroes velocity, etc. This also initialises the bounds, which may be
+		 * important since otherwise they would only get updated if the object actually moves.
+		 */
 		ENGINE_API void InitWorldTransform(const FTransform& WorldTM);
 
 		/** Sets the world transform, maintains velocity etc.*/
