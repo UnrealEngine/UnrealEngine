@@ -1,0 +1,117 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MeshPartitionWPActorPropertiesTransformer.h"
+
+#include "MeshPartitionDependencyInterface.h"
+#include "MeshPartitionEditorModule.h"
+#include "WorldPartition/DataLayer/DataLayerAsset.h"
+#include "WorldPartition/DataLayer/DataLayerManager.h"
+#include "WorldPartition/DataLayer/DataLayerInstance.h"
+#include "WorldPartition/HLOD/HLODLayer.h"
+
+namespace UE::MeshPartition
+{
+
+namespace MeshPartitionWPActorPropertiesTransformerLocals
+{
+} // namespace MeshPartitionWPActorPropertiesTransformerLocals
+
+bool FWPActorPropertiesTransformer::Execute(MeshPartition::FTransformerContext& InTransformerContext) const
+{
+	UE::Tasks::FTask Dummy;
+
+	UE::Tasks::FTask SetActorPropertiesTask = UE::Tasks::Launch(TEXT("FWPActorPropertiesTransformer::SetActorProperties"), [this,
+		&InTransformerContext]() mutable
+		{
+			SetActorProperties(InTransformerContext);
+		},
+		UE::Tasks::Prerequisites(Dummy),
+		UE::Tasks::ETaskPriority::Normal,
+		UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+
+	SetActorPropertiesTask.Wait();
+
+	return true;
+}
+
+void FWPActorPropertiesTransformer::GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const
+{
+	InDependencies += RuntimeGrid;
+
+	for (const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset : DataLayerAssets)
+	{
+		if (DataLayerAsset.IsNull())
+		{
+			continue;
+		}
+
+		InDependencies += DataLayerAsset.GetLongPackageName();
+	}
+	
+	if (!HLODLayer.IsNull())
+	{
+		InDependencies += HLODLayer.GetLongPackageName();
+	}
+
+	InDependencies += bIncludeActorInHLOD;
+}
+
+void FWPActorPropertiesTransformer::SetActorProperties(const MeshPartition::FTransformerContext& InTransformerContext) const
+{
+	TSet<AActor*> Sections;
+
+	if (InTransformerContext.bWasCancelled)
+	{
+		return;
+	}
+	
+	for (const MeshPartition::FTransformerUnit& TransformerUnit : InTransformerContext.TransformerUnits)
+	{
+		if (TransformerUnit.Section == nullptr)
+		{
+			continue;
+		}
+	
+		Sections.Emplace(TransformerUnit.Section);
+	}
+	
+	for (AActor* Section : Sections)
+	{
+		Section->SetRuntimeGrid(RuntimeGrid);
+
+		UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(Section);
+		
+		if (DataLayerManager != nullptr)
+		{
+			for (const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset : DataLayerAssets)
+			{
+				if (DataLayerAsset.IsNull())
+				{
+					continue;
+				}
+		
+				DataLayerAsset.LoadSynchronous();
+				const UDataLayerInstance* DataLayerInstance = DataLayerManager->GetDataLayerInstanceFromAsset(DataLayerAsset.Get());
+		
+				if (DataLayerInstance == nullptr)
+				{
+					UE_LOG(LogMegaMeshEditor, Warning, TEXT("Cannot retrieve UDataLayerInstance from data layer asset %s."), *DataLayerAsset.ToString());
+					continue;
+				}
+		
+				DataLayerInstance->AddActor(Section);
+			}
+		}
+		
+		if (!HLODLayer.IsNull())
+		{
+			HLODLayer.LoadSynchronous();
+		}
+			
+		Section->SetHLODLayer(HLODLayer.Get());
+
+		Section->bEnableAutoLODGeneration = bIncludeActorInHLOD;
+	}
+}
+
+} // namespace UE::MeshPartition

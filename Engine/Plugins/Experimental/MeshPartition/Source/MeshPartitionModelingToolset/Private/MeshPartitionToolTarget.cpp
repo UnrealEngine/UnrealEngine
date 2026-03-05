@@ -1,0 +1,241 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+
+#include "MeshPartitionToolTarget.h"
+
+#include "DynamicMeshEditor.h"
+#include "MeshPartitionComponent.h"
+#include "ModelingToolTargetUtil.h"
+#include "Modifiers/MeshPartitionMeshProvider.h"
+#include "MeshPartitionEditorComponent.h"
+#include "MeshPartitionEditorModule.h"
+#include "MeshPartitionModifierComponent.h"
+#include "MeshPartitionPreviewSection.h"
+#include "Modifiers/MeshPartitionMeshProvider.h"
+#include "Components/DynamicMeshComponent.h"
+#include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMesh/MeshTransforms.h"
+#include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
+
+using namespace UE::Geometry;
+
+namespace
+{
+	const static FName SectionIDOverlayAttributeName = TEXT("SectionID");
+}
+
+namespace UE::MeshPartition
+{
+void UMeshPartitionToolTarget::Initialize(UMeshPartitionEditorComponent* InEditorComponent)
+{
+	InitializeComponent(InEditorComponent);
+
+	InEditorComponent->ForAllCurrentModifiers([this](MeshPartition::UModifierComponent* InModifier)
+	{
+		if (InModifier && InModifier->IsBase())
+		{
+			if (UMeshProviderModifier* MeshProvider = Cast<UMeshProviderModifier>(InModifier))
+			{
+				MeshModifiers.Add(MeshProvider);
+			}
+		}
+		return true; // continue iterating
+	});
+
+	bIsMeshModifiersInitialized = true;
+}
+
+FDynamicMesh3 UMeshPartitionToolTarget::GetDynamicMesh()
+{
+	return BuildMergedMesh();
+}
+
+void UMeshPartitionToolTarget::CommitDynamicMesh(const FDynamicMesh3& InCombinedMesh, const FDynamicMeshCommitInfo& InCommitInfo)
+{
+	SplitMeshesToSections(InCombinedMesh);
+}
+
+int32 UMeshPartitionToolTarget::GetNumMaterials() const
+{
+	// #todo_megamesh [roey]
+	return 0;
+}
+
+UMaterialInterface* UMeshPartitionToolTarget::GetMaterial(int32 InMaterialIndex) const
+{
+	// #todo_megamesh [roey]
+	return nullptr;
+}
+
+void UMeshPartitionToolTarget::GetMaterialSet(FComponentMaterialSet& OutMaterialSet, bool bInPreferAssetMaterials) const
+{
+	// #todo_megamesh [roey]
+}
+
+bool UMeshPartitionToolTarget::CommitMaterialSetUpdate(const FComponentMaterialSet& InMaterialSet, bool bInApplyToAsset)
+{
+	// #todo_megamesh [roey]
+	return true;
+}
+
+UBodySetup* UMeshPartitionToolTarget::GetBodySetup() const
+{
+	// #todo_megamesh [roey]
+	return nullptr;
+}
+
+IInterface_CollisionDataProvider* UMeshPartitionToolTarget::GetComplexCollisionProvider() const
+{
+	// #todo_megamesh [roey]
+	return nullptr;
+}
+
+void UMeshPartitionToolTarget::SetOwnerVisibility(bool bInVisible) const
+{
+	check(bIsMeshModifiersInitialized);
+	for (MeshPartition::UModifierComponent* Modifier : MeshModifiers)
+	{
+		if (MeshPartition::APreviewSection* PreviewSection = Modifier->GetPreviewSection())
+		{
+			PreviewSection->SetIsTemporarilyHiddenInEditor(!bInVisible);
+		}
+	}
+}
+
+FDynamicMesh3 UMeshPartitionToolTarget::BuildMergedMesh()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::UMeshPartitionToolTarget::BuildMergedMesh);
+
+	FDynamicMesh3 AccumulatedMesh;
+	{
+		TDynamicMeshScalarTriangleAttribute<int32>* SectionIDOverlay = new TDynamicMeshScalarTriangleAttribute<int32>(&AccumulatedMesh);
+		AccumulatedMesh.EnableAttributes();
+		AccumulatedMesh.Attributes()->AttachAttribute(SectionIDOverlayAttributeName, SectionIDOverlay);
+		SectionIDOverlay->Initialize(INDEX_NONE);
+	}
+	
+	const FTransform3d TargetToWorld = Component->GetComponentToWorld();
+
+	check(bIsMeshModifiersInitialized);
+	
+	for (int32 SectionIndex = 0; SectionIndex < MeshModifiers.Num(); ++SectionIndex)
+	{
+		const FDynamicMesh3* ModifierMesh = MeshModifiers[SectionIndex]->GetMesh();
+
+		if (ModifierMesh == nullptr)
+		{
+			continue;
+		}
+		
+		FDynamicMesh3 SectionMesh(*ModifierMesh);
+		TDynamicMeshScalarTriangleAttribute<int32>* SectionIDOverlay = new TDynamicMeshScalarTriangleAttribute<int32>(&SectionMesh);
+		SectionMesh.Attributes()->AttachAttribute(SectionIDOverlayAttributeName, SectionIDOverlay);
+		SectionIDOverlay->Initialize(SectionIndex);
+		
+		const FTransform3d SectionToWorld = MeshModifiers[SectionIndex]->GetComponentTransform();
+		// Premultiply the transforms so we only call ApplyTransform a single time
+		const FTransform3d SectionToTarget = TargetToWorld.Inverse() * SectionToWorld;
+		MeshTransforms::ApplyTransform(SectionMesh, SectionToTarget, true);
+
+		AccumulatedMesh.AppendWithOffsets(SectionMesh);
+	}
+
+	FMergeCoincidentMeshEdges Merger(&AccumulatedMesh);
+	Merger.MergeVertexTolerance = 0.0001; // #todo_megamesh [roey]: Expose as param?
+	Merger.MergeSearchTolerance = 2 * Merger.MergeVertexTolerance;
+	Merger.OnlyUniquePairs = false;
+	Merger.bWeldAttrsOnMergedEdges = true;
+	// #todo_megamesh [roey]: Set anything on Merger.SplitAttributeWelder?; 
+
+	ensure(Merger.Apply());
+
+	return AccumulatedMesh;
+}
+
+void UMeshPartitionToolTarget::SplitMeshesToSections(const FDynamicMesh3& InCombinedMesh)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::UMeshPartitionToolTarget::SplitMeshesToSections);
+
+	const TDynamicMeshScalarTriangleAttribute<int32>* SectionIDs = static_cast<const TDynamicMeshScalarTriangleAttribute<int32>*>(InCombinedMesh.Attributes()->GetAttachedAttribute(SectionIDOverlayAttributeName));
+
+	check(Component.IsValid());
+
+	TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
+	TArray<int32> SplitIdxToSectionIdx, SectionIdxToSplitIdx;
+	constexpr int32 bDeleteID = INDEX_NONE;
+	constexpr bool bSplitSingleMesh = true;
+	const bool bWasSplit = FDynamicMeshEditor::SplitMesh(&InCombinedMesh, SplitMeshes, bSplitSingleMesh, [SectionIDs](int TID)
+	{
+		const int SectionID = SectionIDs->GetValue(TID);
+		check(SectionID != INDEX_NONE);
+		return SectionID;
+	}, bDeleteID, &SplitIdxToSectionIdx);
+
+	check(bWasSplit);
+	// build reverse map
+	SectionIdxToSplitIdx.Init(INDEX_NONE, MeshModifiers.Num());
+	for (int32 SplitIdx = 0; SplitIdx < SplitIdxToSectionIdx.Num(); ++SplitIdx)
+	{
+		int32 SectionIdx = SplitIdxToSectionIdx[SplitIdx];
+		if (ensure(SectionIdxToSplitIdx.IsValidIndex(SectionIdx)))
+		{
+			SectionIdxToSplitIdx[SectionIdx] = SplitIdx;
+		}
+	}
+
+
+	check(bIsMeshModifiersInitialized);
+
+	// Accumulate the new bounds of all the sections so we can trigger a single OnModifierChanged once all sections are updated
+	TArray<FBox> AccumulatedBounds;
+	for (int32 SectionIndex = 0; SectionIndex < MeshModifiers.Num(); ++SectionIndex)
+	{
+		int32 SplitIdx = SectionIdxToSplitIdx[SectionIndex];
+		if (SplitIdx == INDEX_NONE)
+		{
+			// Section had no triangles in result; delete it
+			UE::ToolTarget::SafeDeleteActor(MeshModifiers[SectionIndex]->GetOwner());
+			MeshModifiers[SectionIndex] = nullptr;
+			continue;
+		}
+		else
+		{
+			FDynamicMesh3& SectionMesh = *SplitMeshes[SplitIdx];
+
+			const FTransform3d SectionToWorld = MeshModifiers[SectionIndex]->GetComponentTransform();
+			MeshTransforms::ApplyTransformInverse(SectionMesh, SectionToWorld, true);
+			MeshModifiers[SectionIndex]->SetIgnoreChanged(true);
+			MeshModifiers[SectionIndex]->SetMesh(MoveTemp(SectionMesh), /*bEmitChange*/ true);
+			MeshModifiers[SectionIndex]->SetIgnoreChanged(false);
+		}
+
+		AccumulatedBounds.Append(MeshModifiers[SectionIndex]->ComputeBounds());
+	}
+
+	// Trigger an update on the megamesh for all changed sections
+	check(Component.IsValid());
+	UMeshPartitionEditorComponent* MegaMeshEditorComponent = CastChecked<UMeshPartitionEditorComponent>(Component.Get());
+	MegaMeshEditorComponent->OnBoundsChanged(AccumulatedBounds, UE::MeshPartition::EChangeType::StateChange);
+}
+
+// -------------------------------------------------------------------------------------------------------------------------
+
+bool UMeshPartitionToolTargetFactory::CanBuildTarget(UObject* InSourceObject, const FToolTargetTypeRequirements& InRequirements) const
+{
+	const UMeshPartitionComponent* Component = Cast<UMeshPartitionComponent>(InSourceObject);
+	return Component 
+		&& IsValidChecked(Component)
+		&& !Component->IsUnreachable() 
+		&& Component->IsValidLowLevel() 
+		&& InRequirements.AreSatisfiedBy(MeshPartition::UMeshPartitionToolTarget::StaticClass());
+}
+
+UToolTarget* UMeshPartitionToolTargetFactory::BuildTarget(UObject* InSourceObject, const FToolTargetTypeRequirements& InRequirements)
+{
+	MeshPartition::UMeshPartitionToolTarget* Target = NewObject<MeshPartition::UMeshPartitionToolTarget>();
+	Target->Initialize(Cast<UMeshPartitionEditorComponent>(InSourceObject));
+	checkSlow(Target->IsValid() && InRequirements.AreSatisfiedBy(Target));
+
+	return Target;
+}
+} // namespace UE::MeshPartition

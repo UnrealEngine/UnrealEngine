@@ -1,0 +1,63 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+#include "GameFramework/Actor.h"
+
+#include "MeshPartition.generated.h"
+
+#define UE_API MESHPARTITION_API
+
+namespace UE::MeshPartition
+{
+class UMeshPartitionComponent;
+class UMeshPartitionDefinition;
+
+/**
+* Actor class defining globally a MegaMesh.
+* This actor contain handles to manipulate a MegaMesh in the editor (translate/rotate/scale).
+* It is also the target of external modifiers to express which MegaMesh they are targeting.
+*/
+UCLASS(MinimalAPI, NotPlaceable)
+class AMeshPartition : public AActor
+{
+	GENERATED_BODY()
+	
+public:	
+	UE_API AMeshPartition();
+
+	// UObject Implementation
+#if WITH_EDITOR
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostActorCreated() override;
+#endif // WITH_EDITOR	
+	// End UObject Implementation
+	
+	// AActor Implementation
+	UE_API virtual void PostRegisterAllComponents() override;
+	UE_API virtual void PostUnregisterAllComponents() override;
+	// End AActor Implementation
+
+	UMeshPartitionComponent* GetMeshPartitionComponent() const { return MegaMeshComponent; }
+	UE_API void SetMeshPartitionComponent(UMeshPartitionComponent* InMeshPartitionComponent);
+
+	UFUNCTION(BlueprintCallable, Category = "Mesh Partition")
+	UMeshPartitionDefinition* GetMeshPartitionDefinition() const { return MegaMeshDefinition;	}
+	UE_API void SetMeshPartitionDefinition(UMeshPartitionDefinition* InMeshPartitionDefinition);
+
+private:
+	void InitializeDefinition();
+	
+private:
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition", meta=(DisplayName="Mesh Partition Component"))
+	TObjectPtr<UMeshPartitionComponent> MegaMeshComponent;
+
+	UPROPERTY(EditAnywhere, Category = "MeshPartition", meta=(DisplayName="Mesh Partition Definition"))
+	TObjectPtr<UMeshPartitionDefinition> MegaMeshDefinition;
+};
+} // namespace UE::MeshPartition
+
+#undef UE_API

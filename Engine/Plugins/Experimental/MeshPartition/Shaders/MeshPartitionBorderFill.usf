@@ -1,0 +1,55 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+
+uint2 Resolution;
+
+Texture2D<uint> Mask;
+
+RWTexture2D<float4> RWSectionTexture;
+
+[numthreads(8, 8, 1)]
+void MainCS(uint2 DTid : SV_DispatchThreadID)
+{
+	if (any(DTid >= Resolution) || Mask[DTid])
+	{
+		return;
+	}
+
+	// Naive filling, assume all mask candidates are valid
+	
+	const int BoxSearchExtent         = 4;
+	const int MaxCandidateDistanceSqr = Square(BoxSearchExtent);
+
+	const uint2 SearchMinOffset = max(int2(DTid) - BoxSearchExtent, 0);
+	const uint2 SearchMaxOffset = min(int2(DTid) + BoxSearchExtent, int2(Resolution - 1));
+
+	int    CandidateDistanceSqr = MaxCandidateDistanceSqr;
+	float4 CandidateTexel       = 0.0f;
+
+	for (uint CoordY = SearchMinOffset.y; CoordY <= SearchMaxOffset.y; CoordY++)
+	{
+		for (uint CoordX = SearchMinOffset.x; CoordX <= SearchMaxOffset.x; CoordX++)
+		{
+			int DistanceSqr = Square(int(CoordX) - int(DTid.x)) + Square(int(CoordY) - int(DTid.y));
+			if (DistanceSqr >= CandidateDistanceSqr)
+			{
+				continue;
+			}
+			
+			uint2 Offset = uint2(CoordX, CoordY);
+			if (!Mask[Offset])
+			{
+				continue;
+			}
+
+			CandidateDistanceSqr = DistanceSqr;
+			CandidateTexel       = RWSectionTexture[Offset];
+		}
+	}
+
+	if (CandidateDistanceSqr != MaxCandidateDistanceSqr)
+	{
+		RWSectionTexture[DTid] = CandidateTexel;
+	}
+}

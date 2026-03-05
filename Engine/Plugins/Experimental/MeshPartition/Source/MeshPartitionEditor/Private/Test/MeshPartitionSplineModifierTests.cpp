@@ -1,0 +1,895 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if WITH_EDITOR
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "CQTest.h"
+#include "Editor.h"
+#include "MeshPartition.h"
+#include "MeshPartitionPreviewSection.h"
+#include "Components/SplineComponent.h"
+#include "Modifiers/MeshPartitionSplineModifier.h"
+#include "Test/MeshPartitionTestUtils.h"
+#include "Tests/AutomationCommon.h"
+#include "Tests/AutomationEditorCommon.h"
+#include "ScopedTransaction.h"
+
+
+using namespace UE::MeshPartition;
+
+/**
+ * Tests for MeshPartition Spline Modifier
+ */
+TEST_CLASS_WITH_FLAGS(SplineModifierTests, "MeshPartition.Modifier.Splines", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+{
+	// Test environment and core objects
+	TUniquePtr<FScopedEditorWorld> ScopedEditorWorld;
+	// CVars
+	TSharedPtr<FScopedTestEnvironment> TestEnvironment;
+
+	UWorld* World = nullptr;
+	AActor* SplineActor = nullptr;
+	USplineComponent* SplineComponent = nullptr;
+	AMeshPartition* MeshPartition = nullptr;
+	UMeshPartitionEditorComponent* MeshPartitionEditorComponent = nullptr;
+	USplineModifier* SplineModifier = nullptr;
+
+	// Test Configuration
+	const FString LevelPath = TEXT("/MeshPartition/UnitTests/MeshPartitionUnitTests");
+	const FString ReferencePath = TEXT("/MeshPartition/UnitTests/SplineModifierTests");
+	const int32 MeshWidth = 1000;
+	const int32 MeshHeight = 1000;
+	const int32 MeshWidthVertexCount = 500;
+	const int32 MeshHeightVertexCount = 500;
+
+	/*
+	 * Defines the types of spline transform tests
+	 */
+	enum class SplineTransformTestType
+	{
+		Translation,
+		Rotation,
+		Scale
+	};
+
+	/*
+	 * Specifies the priority values for priority update tests.
+	 */
+	const FName PriorityLayer = "TestType2";
+	const double SubPriority = 2.0;
+
+
+	/*
+	 * Specifies the falloff bounds multiplier for the relevant test.
+	 */
+	const float FalloffBoundsMultiplier = 1.0f;
+
+	/* 
+	 * Specifies the Z axis value to be set for projection bounds test.
+	 */
+	const float ZAxisBoundsValue = 1000.0f;
+
+	BEFORE_EACH()
+	{
+		// Configure minimal editor world
+		FWorldInitializationValues InitializationValues;
+		InitializationValues.RequiresHitProxies(false);
+		InitializationValues.ShouldSimulatePhysics(false);
+		InitializationValues.EnableTraceCollision(false);
+		InitializationValues.CreateNavigation(false);
+		InitializationValues.CreateAISystem(false);
+		InitializationValues.AllowAudioPlayback(false);
+		InitializationValues.CreatePhysicsScene(true);
+		InitializationValues.CreateWorldPartition(true);
+
+#if AUTOMATED_TESTING_EXECUTE_IN_EDITOR_WORLD
+		World = GEditor->GetEditorWorldContext().World();
+#else
+		// Spawn world
+		ScopedEditorWorld = FAutomationEditorCommonUtils::CreateScopedEditorWorld(LevelPath, InitializationValues);
+		ASSERT_THAT(IsNotNull(ScopedEditorWorld.Get(), TEXT("Failed to create scoped editor world")));
+
+		World = ScopedEditorWorld->GetWorld();
+#endif
+		ASSERT_THAT(IsNotNull(World, TEXT("Failed to create valid test world")));
+
+		// Need to disable DDC read/write, so that generated preview sections aren't written to DDC
+		TestEnvironment = FScopedTestEnvironment::Get();
+		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
+		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));					
+		
+		// Create MeshPartition
+		MeshPartition = TestUtils::CreateTestMesh(World, MeshWidth, MeshHeight, MeshWidthVertexCount, MeshHeightVertexCount);
+		ASSERT_THAT(IsNotNull(MeshPartition, TEXT("Failed to create MeshPartition")));
+
+		MeshPartitionEditorComponent = Cast<UMeshPartitionEditorComponent>(MeshPartition->GetMeshPartitionComponent());
+		ASSERT_THAT(IsNotNull(MeshPartitionEditorComponent, TEXT("Failed to get MeshPartitionEditorComponent")));
+
+		// Create spline actor and component
+		SplineActor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity);
+		ASSERT_THAT(IsNotNull(SplineActor, TEXT("Failed to create a spline actor")));
+
+		SplineComponent = NewObject<USplineComponent>(SplineActor, USplineComponent::StaticClass());
+		ASSERT_THAT(IsNotNull(SplineComponent, TEXT("Failed to create spline component")));
+
+		// Configure spline component
+		SplineActor->AddInstanceComponent(SplineComponent);
+		SplineActor->SetRootComponent(SplineComponent);
+		SplineComponent->RegisterComponent();
+
+		// Setup spline points, create a simple 3-point spline
+		SplineComponent->ClearSplinePoints();
+		SplineComponent->AddSplinePoint(FVector(0.0f, 0.0f, 0.0f), ESplineCoordinateSpace::World);
+		SplineComponent->AddSplinePoint(FVector(100.0f, 0.0f, 0.0f), ESplineCoordinateSpace::World);
+		SplineComponent->AddSplinePoint(FVector(200.0f, 0.0f, 0.0f), ESplineCoordinateSpace::World);
+		SplineComponent->UpdateSpline();
+
+		// Create and configure spline modifier
+		SplineModifier = NewObject<USplineModifier>(SplineActor, USplineModifier::StaticClass(), NAME_None, RF_Transactional);
+		ASSERT_THAT(IsNotNull(SplineModifier, TEXT("Failed to create spline modifier")));
+
+		SplineModifier->SetWorldLocation(FVector::ZeroVector);
+		SplineModifier->SetPriority(1.0);
+		SplineModifier->SetAffectedMeshPartition(MeshPartition);
+		SplineActor->AddInstanceComponent(SplineModifier);
+
+		SplineModifier->AttachToComponent(SplineComponent, FAttachmentTransformRules::KeepWorldTransform);
+		SplineModifier->SetSplineComponent(SplineComponent, true);
+		SplineModifier->RegisterComponent();
+
+		// Notify MeshPartition of modifier assignment
+		MeshPartitionEditorComponent->OnModifierAssigned();
+	}
+
+	// QMetry: UE - TC - 20603
+	TEST_METHOD(Verify_Adding_A_Spline_Modifier_To_The_Existing_Mesh_Terrain)
+	{
+		TestCommandBuilder
+			.Then(TEXT("Verify that spline modifier has been attached to the existing mesh partition"), [this]()
+				{
+					ASSERT_THAT(IsTrue(SplineModifier->GetAffectedMeshPartition() == MeshPartition, TEXT("Mesh partition does not contain specified modifier")));
+				});
+	}
+
+	// QMetry: UE - TC - 20607	
+	TEST_METHOD(Verify_Manually_Updating_Spline_Data_Translation_GroundTruth)
+	{
+		ManualUpdateSplineDataTest(SplineTransformTestType::Translation);
+	}
+
+	// QMetry: UE - TC - 20607	
+	TEST_METHOD(Verify_Manually_Updating_Spline_Data_Rotation_GroundTruth)
+	{
+		ManualUpdateSplineDataTest(SplineTransformTestType::Rotation);
+	}
+
+	// QMetry: UE - TC - 20607	
+	TEST_METHOD(Verify_Manually_Updating_Spline_Data_Scale_GroundTruth)
+	{
+		ManualUpdateSplineDataTest(SplineTransformTestType::Scale);
+	}
+
+	// QMetry: UE - TC - 20618	
+	TEST_METHOD(Verify_Specifying_A_Priority_Layer_For_Spline_Modifier)
+	{
+		SpecifyPriorityLayerTest(PriorityLayer);
+	}
+
+	// QMetry: UE - TC - 20619	
+	TEST_METHOD(Verify_Specifying_Sub_Priority_For_The_Spline_Modifier)
+	{
+		SpecifySubPriorityTest(SubPriority);
+	}
+
+	// QMetry: UE - TC - 20617	
+	TEST_METHOD(Verify_Extending_Spline_Falloff_Bounds)
+	{
+		UpdateFalloutBoundsTest(FalloffBoundsMultiplier);
+	}
+
+	// QMetry: UE - TC - 20615	
+	TEST_METHOD(Verify_Adjusting_Spline_Modifier_Projection_Bounds_By_Z_Axis)
+	{
+		AdjustProjectionBoundsByZAxisTest(ZAxisBoundsValue);
+	}
+
+	// QMetry: UE - TC - 20605	
+	TEST_METHOD(Verify_Using_Relative_Projection_Direction_For_Mesh_Projection_Translation_GroundTruth)
+	{
+		RelativeProjectionDirectionTest(SplineTransformTestType::Translation);
+	}
+
+	// QMetry: UE - TC - 20605	
+	TEST_METHOD(Verify_Using_Relative_Projection_Direction_For_Mesh_Projection_Rotation_GroundTruth)
+	{
+		RelativeProjectionDirectionTest(SplineTransformTestType::Rotation);
+	}
+
+	// QMetry: UE - TC - 20605	
+	TEST_METHOD(Verify_Using_Relative_Projection_Direction_For_Mesh_Projection_Scale_GroundTruth)
+	{
+		RelativeProjectionDirectionTest(SplineTransformTestType::Scale);
+	}
+
+	// QMetry: UE - TC - 20614
+	TEST_METHOD(Verify_Using_Nearest_Spline_Frame_For_Displacement)
+	{
+		TestCommandBuilder
+			.Until(TEXT("Wait for initial modifier processing to complete"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Enable Displace Nearest Frame and modify spline rotations"), [this]()
+				{
+					// Pre-Setup: Set rotations at spline points for validation
+					SplineComponent->Modify();
+					SplineComponent->SetRotationAtSplinePoint(0, FRotator(0.0f, 0.0f, 0.0f), ESplineCoordinateSpace::World);
+					SplineComponent->SetRotationAtSplinePoint(1, FRotator(45.0f, 0.0f, 0.0f), ESplineCoordinateSpace::World);
+					SplineComponent->SetRotationAtSplinePoint(2, FRotator(90.0f, 0.0f, 0.0f), ESplineCoordinateSpace::World);
+					SplineComponent->UpdateSpline();
+				})
+			.Until(TEXT("Wait for modifier to finish processing rebuild"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Enable Displace Nearest Frame and modify spline rotations"), [this]()
+				{
+					//Enable Displace Nearest Frame
+					const FScopedTransaction Transaction(FText::FromString(TEXT("Set Displace Nearest Frame to true")));
+					SplineModifier->Modify();
+
+					SplineModifier->SetUseNearestSplineFrameForDisplacement(true);
+					SplineModifier->UpdateSplineData();
+				})
+			.Until(TEXT("Wait for modifier to finish processing rebuild"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate generated mesh against ground truth"), [this]()
+				{
+					const FString TestName = TEXT("Verify_Using_Nearest_Spline_Frame_For_Displacement_Updated");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Test Undo function on the feature"), [this]()
+				{
+					GEditor->UndoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Undo function: Displace Nearest Frame should be set to false"), [this]()
+				{
+					const FString TestName = TEXT("Verify_Using_Nearest_Spline_Frame_For_Displacement_Initial");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Test Redo function on the feature"), [this]()
+				{
+					GEditor->RedoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Redo function: Displace Nearest Frame should be set to true"), [this]()
+				{
+					const FString TestName = TEXT("Verify_Using_Nearest_Spline_Frame_For_Displacement_Updated");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Set spline Closed Loop value to true"), [this]()
+				{
+					const FScopedTransaction Transaction(FText::FromString(TEXT("Set spline Closed Loop value to true")));
+					SplineComponent->Modify();
+
+					SplineComponent->SetClosedLoop(true);
+					SplineComponent->UpdateSpline();
+				})
+			.Until(TEXT("Wait for modifier to finish processing rebuild"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate Displace Nearest Frame is ignored when spline is closed loop"), [this]()
+				{
+					const FString TestName = TEXT("Verify_Display_Nearest_Frame_Ignored_When_Closed_Loop");
+					CompareToReferenceAsset(TestName);
+				});
+	}
+
+	// QMetry: UE - TC - 20600
+	TEST_METHOD(Verify_Specifying_A_Falloff_Distance_For_The_Spline_Modifier)
+	{
+		TestCommandBuilder
+			.Until(TEXT("Wait for initial modifier processing to complete"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Increase Falloff Distance value"), [this]()
+				{
+					const FScopedTransaction Transaction(FText::FromString(TEXT("Modify Falloff Distance")));
+					SplineModifier->Modify();
+
+					SplineModifier->SetFalloffDistance(SplineModifier->GetFalloffDistance() + 100.0f);
+					SplineModifier->UpdateSplineData();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate generated mesh against ground truth"), [this]()
+				{
+					const FString TestName = TEXT("Verify_Specifying_A_Falloff_Distance_For_The_Spline_Modifier_Updated");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Test Undo function on the feature"), [this]()
+				{
+					GEditor->UndoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Undo function: Falloff Distance should be set to initial value of 500.0f"), [this]()
+				{
+					const FString TestName = TEXT("Verify_Specifying_A_Falloff_Distance_For_The_Spline_Modifier_Initial");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Test Redo function on the feature"), [this]()
+				{
+					GEditor->RedoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Redo function: Falloff Distance should be set to updated value of 600.0f"), [this]()
+				{
+					const FString TestName = TEXT("Verify_Specifying_A_Falloff_Distance_For_The_Spline_Modifier_Updated");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Decrease Falloff Distance value to initial value"), [this]()
+				{
+					SplineModifier->SetFalloffDistance(SplineModifier->GetFalloffDistance() - 100.0f);
+					SplineModifier->UpdateSplineData();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate generated mesh against ground truth"), [this]()
+				{
+					const FString TestName = TEXT("Verify_Specifying_A_Falloff_Distance_For_The_Spline_Modifier_Initial");
+					CompareToReferenceAsset(TestName);
+				});
+	}
+
+	// QMetry: UE - TC - 20623
+	TEST_METHOD(Verify_Adjusting_Error_Tolerance_For_The_Spline_Modifier_Interior)
+	{
+		TestCommandBuilder
+			.Until(TEXT("Wait for initial modifier processing to complete"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Increase Spline Polygon Error Tolerance value to 100.0f"), [this]()
+				{
+					const FScopedTransaction Transaction(FText::FromString(TEXT("Increase Spline Polygon Error Tolerance value")));
+					SplineModifier->Modify();
+
+					SplineModifier->SetSplinePolygonErrorTolerance(100.0f);
+					SplineModifier->UpdateSplineData();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the increased Spline Polygon Error Tolerance value on the spline modifier"), [this]()
+				{
+					const FString TestName = TEXT("Verify_Adjusting_Error_Tolerance_For_The_Spline_Modifier_Interior_Updated");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Test Undo function on the feature"), [this]()
+				{
+					GEditor->UndoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Undo function: Spline Polygon Error Tolerance value should be reverted back to the initial value"), [this]()
+				{
+					const FString TestName = TEXT("Verify_Adjusting_Error_Tolerance_For_The_Spline_Modifier_Interior_Initial");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Test Redo function on the feature"), [this]()
+				{
+					GEditor->RedoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Redo function: Spline Polygon Error Tolerance value should be updated to the increased value"), [this]()
+				{
+					const FString TestName = TEXT("Verify_Adjusting_Error_Tolerance_For_The_Spline_Modifier_Interior_Updated");
+					CompareToReferenceAsset(TestName);
+				});
+	}
+
+	// QMetry: UE - TC - 20624	
+	TEST_METHOD(Verify_Adjusting_Tri_Count_For_The_Spline_Modifier_Interior)
+	{
+		const double SharedOriginalNumTriTarget = SplineModifier->GetMeshedInteriorNumTriTarget();
+		const double SharedTargetNumTriTarget = SharedOriginalNumTriTarget + 500.0;
+
+		TestCommandBuilder
+			.Until(TEXT("Wait for initial modifier processing to complete"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Increase Num Tri Target value"), [this, SharedTargetNumTriTarget]()
+				{
+					const FScopedTransaction Transaction(FText::FromString(TEXT("Increase Num Tri Target value")));
+					SplineModifier->Modify();
+
+					SplineModifier->SetMeshedInteriorNumTriTarget(SharedTargetNumTriTarget);
+					SplineModifier->UpdateSplineData();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Verify that the Num Tri Target value have been updated, and validate generated mesh against ground truth"), [this, SharedTargetNumTriTarget]()
+				{
+					ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(SplineModifier->GetMeshedInteriorNumTriTarget(), SharedTargetNumTriTarget), TEXT("Updated Num Tri Target value does not match the target value")));
+					const FString TestName = TEXT("Verify_Adjusting_Tri_Count_For_The_Spline_Modifier_Interior_Updated");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Test Undo function on the feature"), [this]()
+				{
+					GEditor->UndoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Undo function: Num Tri Target value should be reverted back to the initial value, and the geometry should be reverted"), [this, SharedOriginalNumTriTarget]()
+				{
+					ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(SplineModifier->GetMeshedInteriorNumTriTarget(), SharedOriginalNumTriTarget), TEXT("Undo did not revert the Num Tri Target value to the original value")));
+					const FString TestName = TEXT("Verify_Adjusting_Tri_Count_For_The_Spline_Modifier_Interior_Initial");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Test Redo function on the feature"), [this]()
+				{
+					GEditor->RedoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Redo function: Num Tri Target value should be updated to the increased value, and the geometry should be updated"), [this, SharedTargetNumTriTarget]()
+				{
+					ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(SplineModifier->GetMeshedInteriorNumTriTarget(), SharedTargetNumTriTarget), TEXT("Redo did not update the Num Tri Target value to the updated value")));
+					const FString TestName = TEXT("Verify_Adjusting_Tri_Count_For_The_Spline_Modifier_Interior_Updated");
+					CompareToReferenceAsset(TestName);
+				});
+	}
+
+	AFTER_EACH()
+	{
+		ScopedEditorWorld.Reset();
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	}
+
+	private:
+	void ManualUpdateSplineDataTest(SplineTransformTestType Type)
+	{
+		TSharedPtr<FString> TransformTestName = MakeShared<FString>();
+
+		TestCommandBuilder
+			.Until(TEXT("Wait for initial modifier processing to complete"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Modify spline point and update"), [this, Type, TransformTestName]()
+				{
+					const int32 NumPoints = SplineComponent->GetNumberOfSplinePoints();
+					ASSERT_THAT(IsTrue(NumPoints > 0, TEXT("No spline points available")));
+
+					const int32 LastPointIndex = NumPoints - 1;
+					const FVector CurrentLocation = SplineComponent->GetLocationAtSplinePoint(
+						LastPointIndex,
+						ESplineCoordinateSpace::World
+					);
+
+					switch (Type)
+					{
+					case SplineTransformTestType::Translation:
+						{
+							const FVector SplinePointOffset = FVector(0.0f, 0.0f, 50.0f);
+							SplineComponent->SetLocationAtSplinePoint(
+								LastPointIndex,
+								CurrentLocation + SplinePointOffset,
+								ESplineCoordinateSpace::World
+							);
+
+							*TransformTestName = TEXT("Manually_Updating_Spline_Data_Translation_GroundTruth");
+							break;
+						}
+					case SplineTransformTestType::Rotation:
+						{
+							const FRotator SplinePointRotator = FRotator(90.0f, 0.0f, 0.0f);
+							SplineComponent->SetRotationAtSplinePoint(
+								LastPointIndex,
+								SplinePointRotator,
+								ESplineCoordinateSpace::World
+							);
+
+							*TransformTestName = TEXT("Manually_Updating_Spline_Data_Rotation_GroundTruth");
+							break;
+						}
+					case SplineTransformTestType::Scale:
+						{
+							const FVector Offset = FVector(0.0f, 0.0f, 50.0f);
+							SplineComponent->SetLocationAtSplinePoint(
+								LastPointIndex,
+								CurrentLocation + Offset,
+								ESplineCoordinateSpace::World
+							);
+							const FVector NewScale = FVector(1.0f, 1.0f, 2.0f);
+							SplineComponent->SetScaleAtSplinePoint(
+								LastPointIndex,
+								NewScale,
+								ESplineCoordinateSpace::World
+							);
+
+							*TransformTestName = TEXT("Manually_Updating_Spline_Data_Scale_GroundTruth");
+							break;
+						}
+
+					default: ASSERT_FAIL(TEXT("SplineTestType is not set"));
+					}
+
+					SplineComponent->UpdateSpline();
+					SplineModifier->UpdateSplineData();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate generated mesh against ground truth"), [this, TransformTestName]()
+				{
+					CompareToReferenceAsset(*TransformTestName);
+				});
+	}
+
+	void SpecifyPriorityLayerTest(FName ExpectedPriorityLayer)
+	{
+		const FName SharedOriginalPriorityLayer = SplineModifier->GetType();
+		const FName SharedExpectedPriorityLayer = ExpectedPriorityLayer;
+
+		TestCommandBuilder
+			.Until(TEXT("Wait for initial modifier processing to complete"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Set a new priority layer"), [this, SharedExpectedPriorityLayer]()
+				{
+					const FScopedTransaction Transaction(FText::FromString(TEXT("Modify Priority")));
+					SplineModifier->Modify();
+					SplineModifier->SetType(SharedExpectedPriorityLayer);
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the updated priority on the modifier"), [this, SharedExpectedPriorityLayer]()
+				{
+					ASSERT_THAT(IsTrue(SplineModifier->GetType() == SharedExpectedPriorityLayer, TEXT("Updated Priority Layer value does not match the expected text")));
+				})
+			.Then(TEXT("Test Undo function on the feature"), [this]()
+				{
+					GEditor->UndoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Undo function on the priority layer"), [this, SharedOriginalPriorityLayer]()
+				{
+					ASSERT_THAT(IsTrue(SplineModifier->GetType() == SharedOriginalPriorityLayer, TEXT("Undo did not revert the priority layer value")));
+				})
+			.Then(TEXT("Test Redo function on the feature"), [this]()
+				{
+					GEditor->RedoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Redo function on the priority layer value"), [this, SharedExpectedPriorityLayer]()
+				{
+					ASSERT_THAT(IsTrue(SplineModifier->GetType() == SharedExpectedPriorityLayer , TEXT("Redo did not update the priority layer value")));
+				});
+	}
+
+	void SpecifySubPriorityTest(double TargetSubPriority)
+	{
+		const double SharedOriginalSubPriority = SplineModifier->GetPriority();
+		const double SharedTargetSubPriority = TargetSubPriority;
+
+		TestCommandBuilder
+			.Until(TEXT("Wait for initial modifier processing to complete"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Modify modifier sub priority"), [this, SharedOriginalSubPriority, SharedTargetSubPriority]()
+				{
+					ASSERT_THAT(IsFalse(FMath::IsNearlyEqual(SharedOriginalSubPriority, SharedTargetSubPriority), TEXT("Target sub priority value must differ from the current sub priority for this test to be meaningful")));
+
+					const FScopedTransaction Transaction(FText::FromString(TEXT("Modify Sub Priority")));
+					SplineModifier->Modify();
+					SplineModifier->SetPriority(SharedTargetSubPriority);
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the updated sub priority on the modifier"), [this, SharedTargetSubPriority]()
+				{
+					ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(SplineModifier->GetPriority(), SharedTargetSubPriority), TEXT("Updated Sub priority does not match the target value")));
+				})
+			.Then(TEXT("Test Undo function on the feature"), [this]()
+				{
+					GEditor->UndoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Undo function on the sub priority value"), [this, SharedOriginalSubPriority]()
+				{
+					ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(SplineModifier->GetPriority(), SharedOriginalSubPriority), TEXT("Undo did not revert the Sub priority to the original value")));
+				})
+			.Then(TEXT("Test Redo function on the feature"), [this]()
+				{
+					GEditor->RedoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Redo function on the sub priority value"), [this, SharedTargetSubPriority]()
+				{
+					ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(SplineModifier->GetPriority(), SharedTargetSubPriority), TEXT("Redo did not update the Sub priority to the updated value")));
+				});
+	}
+
+	void UpdateFalloutBoundsTest(float TargetFalloffBoundsMultiplier)
+	{
+		TSharedPtr<float> ActualTargetFalloffBoundsMultiplier = MakeShared<float>(TargetFalloffBoundsMultiplier);
+
+		TestCommandBuilder
+			.Until(TEXT("Wait for initial modifier processing to complete"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Modify modifier fallout bounds"), [this, ActualTargetFalloffBoundsMultiplier]()
+				{
+					FProperty* FalloffBoundsMultiplierProp = SplineModifier->GetClass()->FindPropertyByName(TEXT("FalloffBoundsMultiplier"));
+					ASSERT_THAT(IsNotNull(FalloffBoundsMultiplierProp, TEXT("Update Phase: Failed to find property FalloffBoundsMultiplier inside the modifier")));
+
+					float* FalloffBoundsMultiplierPtr = FalloffBoundsMultiplierProp->ContainerPtrToValuePtr<float>(SplineModifier);
+					ASSERT_THAT(IsNotNull(FalloffBoundsMultiplierPtr, TEXT("Update Phase: Failed to find the value of FalloffBoundsMultiplier inside the modifier")));
+
+					if (FMath::IsNearlyEqual(*FalloffBoundsMultiplierPtr, *ActualTargetFalloffBoundsMultiplier))
+					{
+						*ActualTargetFalloffBoundsMultiplier = *ActualTargetFalloffBoundsMultiplier + 1.0f;
+					}
+
+					*FalloffBoundsMultiplierPtr = *ActualTargetFalloffBoundsMultiplier;
+
+					FPropertyChangedEvent PropertyChangedEvent(FalloffBoundsMultiplierProp);
+					SplineModifier->PostEditChangeProperty(PropertyChangedEvent);
+
+					SplineModifier->UpdateSplineData();
+				})
+			.Until(TEXT("Wait for modifier to finish participating in rebuild"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the updated multiplier value on the modifier"), [this, ActualTargetFalloffBoundsMultiplier]()
+				{
+					FProperty* FalloffBoundsMultiplierProp = SplineModifier->GetClass()->FindPropertyByName(TEXT("FalloffBoundsMultiplier"));
+					ASSERT_THAT(IsNotNull(FalloffBoundsMultiplierProp, TEXT("Validation Phase: Failed to find property FalloffBoundsMultiplier inside the modifier")));
+
+					float* VerifyTarget = FalloffBoundsMultiplierProp->ContainerPtrToValuePtr<float>(SplineModifier);
+					ASSERT_THAT(IsNotNull(VerifyTarget, TEXT("Validation Phase: Failed to find the value of FalloffBoundsMultiplier inside the modifier")));
+
+					ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(*VerifyTarget, *ActualTargetFalloffBoundsMultiplier), TEXT("Updated FalloffBoundsMultiplier does not match the target value")));
+				});
+	}
+
+	void AdjustProjectionBoundsByZAxisTest(float TargetZValue)
+	{
+		const float SharedOriginalZValue = SplineModifier->GetMaxZDistance();
+		const float SharedTargetZValue = TargetZValue;
+
+		TestCommandBuilder
+			.Until(TEXT("Wait for initial modifier processing to complete"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Move modifier along Z axis out of bounds "), [this, SharedTargetZValue]()
+				{
+					// Move the spline modifier Z location far above the mesh terrain
+					SplineModifier->SetWorldLocation(FVector(0.0f, 0.0f, SharedTargetZValue));
+
+					SplineModifier->UpdateSplineData();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})	
+			.Then(TEXT("Validate generated mesh against ground truth"), [this]()
+				{
+					const FString TestName = TEXT("Verify_Adjusting_Projection_Bounds_Out_Of_Bounds");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Expand Max Z Distance to set the modifier within bounds"), [this, SharedTargetZValue]()
+				{
+					const FScopedTransaction Transaction(FText::FromString(TEXT("Increase Max Z Distance to include within bounds")));
+					SplineModifier->Modify();
+
+					SplineModifier->SetMaxZDistance(SharedTargetZValue);
+					SplineModifier->UpdateSplineData();
+				})
+			.Until(TEXT("Wait for modifier to finish processing rebuild"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Verify that the Maz Z Distance have been updated, and validate generated mesh against ground truth"), [this, SharedTargetZValue]()
+				{
+					ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(SplineModifier->GetMaxZDistance(), SharedTargetZValue), TEXT("Updated Maz Z Distance does not match the target value")));
+					const FString TestName = TEXT("Verify_Adjusting_Projection_Bounds_Expand_Bounds");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Test Undo function on the feature"), [this]()
+				{
+					GEditor->UndoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Undo function: Max Z Distance value should be reverted"), [this, SharedOriginalZValue]()
+				{
+					ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(SplineModifier->GetMaxZDistance(), SharedOriginalZValue), TEXT("Undo did not revert the Maz Z Distance value to the original value")));
+				})
+			.Then(TEXT("Test Redo function on the feature"), [this]()
+				{
+					GEditor->RedoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Redo function: Max Z Distance value should be updated to be within bounds"), [this, SharedTargetZValue]()
+				{
+					ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(SplineModifier->GetMaxZDistance(), SharedTargetZValue), TEXT("Redo did not update the Maz Z Distance value to the updated value")));
+				});
+	}
+
+	void RelativeProjectionDirectionTest(SplineTransformTestType Type)
+	{
+		TSharedPtr<FString> TransformTestName = MakeShared<FString>();
+
+		TestCommandBuilder
+			.Until(TEXT("Wait for initial modifier processing to complete"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Modify spline point and update"), [this, Type, TransformTestName]()
+				{
+					const FScopedTransaction Transaction(FText::FromString(TEXT("Modify spline transform")));
+					SplineComponent->Modify();
+
+					const FTransform CurrentTransform = SplineComponent->GetComponentTransform();
+
+					switch (Type)
+					{
+					case SplineTransformTestType::Translation:
+					{
+						FTransform NewTransform = CurrentTransform;
+						NewTransform.SetLocation(CurrentTransform.GetLocation() + FVector(0.0, 0.0, 50.0f));
+						SplineComponent->SetWorldTransform(NewTransform);
+
+						*TransformTestName = TEXT("Verify_Relative_Projection_Direction_Translation");
+						break;
+					}
+					case SplineTransformTestType::Rotation:
+					{
+						FTransform NewTransform = CurrentTransform;
+						const FRotator NewRotator = CurrentTransform.GetRotation().Rotator() + FRotator(90.0f, 0.0f, 0.0f);
+						NewTransform.SetRotation(NewRotator.Quaternion());
+						SplineComponent->SetWorldTransform(NewTransform);
+
+						*TransformTestName = TEXT("Verify_Relative_Projection_Direction_Rotation");
+						break;
+					}
+					case SplineTransformTestType::Scale:
+					{
+						FTransform NewTransform = CurrentTransform;
+						NewTransform.SetLocation(CurrentTransform.GetLocation() + FVector(0.0, 0.0, 50.0f));
+						NewTransform.SetScale3D(FVector(1.0f, 1.0f, 2.0f));
+						SplineComponent->SetWorldTransform(NewTransform);
+
+						*TransformTestName = TEXT("Verify_Relative_Projection_Direction_Scale");
+						break;
+					}
+
+					default: ASSERT_FAIL(TEXT("SplineTestType is not set"));
+					}
+
+					SplineComponent->UpdateSpline();
+					SplineModifier->UpdateSplineData();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate generated mesh against ground truth"), [this, TransformTestName]()
+				{
+					const FString TestName = *TransformTestName + TEXT("_Updated");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Test Undo function on the feature"), [this]()
+				{
+					GEditor->UndoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate generated mesh against ground truth"), [this, TransformTestName]()
+				{
+					const FString TestName = *TransformTestName + TEXT("_Initial");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Test Redo function on the feature"), [this]()
+				{
+					GEditor->RedoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate generated mesh against ground truth"), [this, TransformTestName]()
+				{
+					const FString TestName = *TransformTestName + TEXT("_Updated");
+					CompareToReferenceAsset(TestName);
+				});
+	}
+
+	void CompareToReferenceAsset(const FString& TestName)
+	{
+		const FString ReferencePackagePath = ReferencePath / TestName;
+		const FString ReferenceAssetPath = ReferencePackagePath + "." + TestName;
+
+		if (TestUtils::ShouldUpdateReferenceAssets())
+		{
+			[[maybe_unused]] const bool bSuccess =
+				TestUtils::CreateOrUpdateReference(MeshPartitionEditorComponent, ReferencePackagePath, { TestName }, TestName);
+		}
+
+		FString ErrorMessage;
+		bool bValid = TestUtils::ValidatePreviewMeshAgainstGroundTruth(
+			MeshPartitionEditorComponent,
+			{ ReferenceAssetPath },
+			ErrorMessage);
+
+		ASSERT_THAT(IsTrue(bValid, *ErrorMessage));
+	}
+};
+
+#endif
+#endif

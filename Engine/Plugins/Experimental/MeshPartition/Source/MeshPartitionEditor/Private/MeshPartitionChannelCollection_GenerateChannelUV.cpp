@@ -1,0 +1,959 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MeshPartitionChannelCollection.h"
+
+#include <atomic>
+
+#include "Tasks/Task.h"
+#include "Async/ParallelFor.h"
+
+#include "MeshPartitionEditorComponent.h"
+#include "MeshPartitionModifierComponent.h"
+#include "MeshPartitionModifierDescriptors.h"
+#include "MeshPartitionModifierTaskGraph.h"
+#include "MeshPartitionDefinition.h"
+#include "MeshPartitionEditorModule.h"
+
+
+#include "DynamicMesh/DynamicMeshTriangleAttribute.h"
+#include "Parameterization/DynamicMeshUVEditor.h"
+#include "MeshQueries.h"
+
+#include "Util/SizedDisjointSet.h"
+
+#include "UObject/ConstructorHelpers.h"
+
+#include "UObject/Object.h"
+#include "VectorUtil.h"
+
+using namespace UE::Geometry;
+using namespace UE::Math;
+
+namespace UE::MeshPartition
+{
+namespace MegaMeshChannelCollectionLocals
+{
+	namespace Packer
+	{
+		TArray<FVector2f> EvalRectanglesAndDomainSize(FVector2f& OutInitialDomainSize, const TArray<FBox2f>& InRectangles)
+		{
+			TArray<FVector2f> RectangleSizes;
+			RectangleSizes.Init(FVector2f(0), InRectangles.Num());
+
+			for (int32 i = 0; i < InRectangles.Num(); ++i)
+			{
+				RectangleSizes[i] = InRectangles[i].GetSize();
+				OutInitialDomainSize = FVector2f::Max(OutInitialDomainSize, RectangleSizes[i]);
+			}
+
+			return RectangleSizes;
+		}
+
+		TArray<int32> SortRectangles(const TArray<FVector2f>& InRectangleSizes)
+		{
+			TArray<int32> RectangleIndices;
+			RectangleIndices.Init(0, InRectangleSizes.Num());
+			for (int32 i = 0; i < InRectangleSizes.Num(); ++i)
+			{
+				RectangleIndices[i] = i;
+			}
+
+			RectangleIndices.Sort([InRectangleSizes](const int32& RectA, const int32& RectB)
+				{
+					const FVector2f& RSA = InRectangleSizes[RectA];
+					const FVector2f& RSB = InRectangleSizes[RectB];
+					float A = RSA.X * RSA.Y;
+					float B = RSB.X * RSB.Y;
+					return A > B; // Order from largest to smallest area
+				});
+
+			return RectangleIndices;
+		}
+
+		int32 FindBestFreeRectangle(const FVector2f& InRectSize, float InMargin, TArray<FBox2f>& InOutFreeRectangles)
+		{
+			// Adjust rect with Margin
+			FVector2f NewRectSize = InRectSize + 2.0f * InMargin;
+
+			int32 BestFreeRectIdx = INDEX_NONE;
+			float BestFit = std::numeric_limits<float>::infinity();
+
+			for (int32 i = 0; i < InOutFreeRectangles.Num(); ++i)
+			{
+				FBox2f& FR = InOutFreeRectangles[i];
+				FVector2f FRSize = FR.GetSize();
+
+				if ((NewRectSize.X <= FRSize.X) && (NewRectSize.Y <= FRSize.Y))
+				{
+					// evaluate how fit is the tested rect within the candidate free rect
+					float Fit = (NewRectSize.X * NewRectSize.Y) - (FRSize.X * FRSize.Y);
+					if (Fit < BestFit)
+					{
+						BestFit = Fit;
+						BestFreeRectIdx = i;
+					}
+				}
+			}
+
+			return BestFreeRectIdx;
+		}
+
+		TArray<FBox2f> SplitFreeRect(const FVector2f& InRectSize, float InMargin, const FBox2f& InFreeRect)
+		{
+			// Adjust rect with Margin
+			FVector2f NewRectSize = InRectSize + 2.0f * InMargin;
+
+			// Split the occupied free rect
+			FVector2f RemainingSize = InFreeRect.GetSize() - NewRectSize;
+
+			FVector2f H(InFreeRect.Min.X + NewRectSize.X, InFreeRect.Min.Y);
+			FVector2f V(InFreeRect.Min.X, InFreeRect.Min.Y + NewRectSize.Y);
+
+			FVector2f HM(H.X, InFreeRect.Max.Y);
+			FVector2f VM(InFreeRect.Max.X, V.Y);
+
+			bool XSpace = (RemainingSize.X > InMargin);
+			bool YSpace = (RemainingSize.Y > InMargin);
+
+			TArray<FBox2f> RemainingRects;
+			if (XSpace && YSpace)
+			{
+				if (RemainingSize.X < RemainingSize.Y)
+				{
+					RemainingRects.Add(FBox2f(V, InFreeRect.Max));
+					RemainingRects.Add(FBox2f(H, VM));
+				}
+				else
+				{
+					RemainingRects.Add(FBox2f(H, InFreeRect.Max));
+					RemainingRects.Add(FBox2f(V, HM));
+				}
+			}
+			else
+			{
+				if (XSpace)
+				{
+					RemainingRects.Add(FBox2f(H, InFreeRect.Max));
+				}
+				if (YSpace)
+				{
+					RemainingRects.Add(FBox2f(V, InFreeRect.Max));
+				}
+			}
+
+			return RemainingRects;
+		}
+
+		FBox2f PlaceFreeRectAndSplit(const FVector2f& InRectSize, float InMargin, int32 BestFitRectIdx, TArray<FBox2f>& InOutFreeRectangles)
+		{
+			FBox2f& FreeRect = InOutFreeRectangles[BestFitRectIdx];
+
+			// Assign new location of placed rect
+			FBox2f NewRect(FreeRect.Min + InMargin, FreeRect.Min + InMargin + InRectSize);
+
+			TArray<FBox2f> RemainingRects = SplitFreeRect(InRectSize, InMargin, FreeRect);
+
+			InOutFreeRectangles.RemoveAt(BestFitRectIdx);
+			InOutFreeRectangles.Append(RemainingRects);
+
+			return NewRect;
+		}
+
+		bool Atlas_MaxRects(TArray<FBox2f>& OutDestRectangles, TArray<FBox2f>& OutFreeRects, const FVector2f& InDomainSize, const TArray<int32>& InSrcRectanglesIndices, const TArray<FVector2f>& InSrcRectangleSizes, float InMargin)
+		{
+			TArray<FBox2f> FreeRectangles = { FBox2f(FVector2f(0), InDomainSize) };
+
+			for (int32 RectIdx : InSrcRectanglesIndices)
+			{
+				const FVector2f& RectSize = InSrcRectangleSizes[RectIdx];
+				int32 BestFreeRectIdx = FindBestFreeRectangle(RectSize, InMargin, FreeRectangles);
+				if (BestFreeRectIdx != INDEX_NONE)
+				{
+					OutDestRectangles[RectIdx] = PlaceFreeRectAndSplit(RectSize, InMargin, BestFreeRectIdx, FreeRectangles);
+				}
+				else
+				{
+					return false;
+				}
+			}
+
+			OutFreeRects = FreeRectangles;
+			return true;
+		}
+
+		TArray<FBox2f> CreateAtlas(const TArray<FBox2f>& InSrcRectangles, float InMargin, TArray<FBox2f>& OutFreeRects)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CreateUVLayout_Packer_CreateAtlas);
+
+			if (!ensure(InSrcRectangles.Num() >= 1))
+			{
+				return {};
+			}
+
+			if (InSrcRectangles.Num() == 1)
+			{
+				float OneMinus2Margins = 1.f - 2.f * InMargin;
+				FBox2f Rect = InSrcRectangles[0];
+				FVector2f RectSize = Rect.GetSize();
+				Rect.Min = FVector2f(InMargin);
+				if (RectSize.X > RectSize.Y)
+				{
+					Rect.Max = FVector2f(InMargin + OneMinus2Margins, InMargin + OneMinus2Margins * RectSize.Y / RectSize.X);
+
+					if (Rect.Max.Y < OneMinus2Margins)
+						OutFreeRects.Add(FBox2f(FVector2f(0, Rect.Max.Y + InMargin), FVector2f(1.0f)));
+				}
+				else
+				{
+					Rect.Max = FVector2f(InMargin + OneMinus2Margins * RectSize.X / RectSize.Y, InMargin + OneMinus2Margins);
+					if (Rect.Max.X < OneMinus2Margins)
+						OutFreeRects.Add(FBox2f(FVector2f(Rect.Max.X + InMargin, 0.0f), FVector2f(1.0f)));
+				}
+				return { Rect };
+			}
+			else
+			{
+				// Sort the Rectangles by diminishing area and eval a initial domain size encompassing the largest rect
+				FVector2f DomainSize(0);
+				TArray<FVector2f> SrcRectanglesSizes = EvalRectanglesAndDomainSize(DomainSize, InSrcRectangles);
+				TArray<int32> SrcRectanglesIndices = SortRectangles(SrcRectanglesSizes);
+
+				// Allocate result placed rectangles
+				TArray<FBox2f> PlacedRectangles;
+				PlacedRectangles.Init(FBox2f(EForceInit::ForceInit), InSrcRectangles.Num());
+
+				// After first domain size Evaluation, the margin needs to grow proportionally
+				float MarginSize = InMargin * DomainSize.GetAbsMax();
+				float IterationDomainGrowth = 1.1f;
+				while (!Atlas_MaxRects(PlacedRectangles, OutFreeRects, DomainSize, SrcRectanglesIndices, SrcRectanglesSizes, MarginSize))
+				{
+					DomainSize *= IterationDomainGrowth;
+					MarginSize = InMargin * DomainSize.GetAbsMax();
+				}
+
+				// Fit the domain size as tight as we can around the found arrengement and run the placement algo one more time
+				FVector2f  FitDomainBox(0);
+				for (const FBox2f& Rect : PlacedRectangles)
+				{
+					FitDomainBox = FVector2f::Max(FitDomainBox, Rect.Max);
+				}
+				MarginSize = InMargin * FitDomainBox.GetAbsMax();
+				DomainSize = FVector2f(FitDomainBox.GetMax() + 2.0f * MarginSize);
+				Atlas_MaxRects(PlacedRectangles, OutFreeRects, DomainSize, SrcRectanglesIndices, SrcRectanglesSizes, MarginSize);
+
+				// Got results
+				// Rescale the placed Rectangles
+				FVector2f InvDomainSize(1.0f / DomainSize.X, 1.0f / DomainSize.Y);
+				for (auto& R : PlacedRectangles)
+				{
+					R.Min *= InvDomainSize;
+					R.Max *= InvDomainSize;
+				}
+				for (auto& R : OutFreeRects)
+				{
+					R.Min *= InvDomainSize;
+					R.Max *= InvDomainSize;
+				}
+
+				// Move is required here because NRVO is not guaranteed here.
+				return MoveTemp(PlacedRectangles);
+			}
+		}
+	} // End namespace Packer
+
+	void CreateUVLayout_PerformThroughDynamicMesh(FMeshData& InSectionMesh, TConstArrayView<int32> TriangleIDs, TFunctionRef<void(Geometry::FDynamicMesh3&)> UVLayoutFunc, int32 AssignBaseIndex)
+	{
+		// Copy the triangles that need new UV unwrap to a dynamic mesh so we can use geometry processing algorithms
+		TArray<int32> SectionVIDToMeshVID;
+		SectionVIDToMeshVID.Init(INDEX_NONE, InSectionMesh.MaxVertexID());
+		TArray<int32> MeshVIDToSectionVID;
+		FDynamicMesh3 Mesh;
+		for (int32 TID : TriangleIDs)
+		{
+			const FIndex3i SectionTri = InSectionMesh.GetTriangle(TID);
+			FIndex3i ExtractTri;
+			for (int32 SubIdx = 0; SubIdx < 3; ++SubIdx)
+			{
+				const int32 SectionVID = SectionTri[SubIdx];
+				int32& MeshVID = SectionVIDToMeshVID[SectionVID];
+				if (MeshVID == INDEX_NONE)
+				{
+					MeshVID = Mesh.AppendVertex(InSectionMesh.GetVertex(SectionVID));
+					// Mesh vertices must be 1:1 w/ the MeshVIDToSectionVID array
+					const int32 AddedIndex = MeshVIDToSectionVID.Add(SectionVID);
+					checkSlow(AddedIndex == MeshVID);
+				}
+				ExtractTri[SubIdx] = MeshVID;
+			}
+			Mesh.AppendTriangle(ExtractTri);
+		}
+
+		// Copy per-vertex data separately, so we can add it back as needed
+		TArray<FVector3f> MeshNormals;
+		TArray<float> MeshWeights;
+		TArray<FName> WeightLayerNames = InSectionMesh.GetWeightLayerNames();
+		MeshNormals.SetNumUninitialized(MeshVIDToSectionVID.Num());
+		MeshWeights.SetNumUninitialized(WeightLayerNames.Num() * MeshVIDToSectionVID.Num());
+		for (int32 MeshVID = 0; MeshVID < MeshVIDToSectionVID.Num(); ++MeshVID)
+		{
+			int32 SectionVID = MeshVIDToSectionVID[MeshVID];
+			MeshNormals[MeshVID] = InSectionMesh.GetVertexNormal(SectionVID);
+			int32 MeshWeightBase = MeshVID * WeightLayerNames.Num();
+			for (int32 WeightIdx = 0; WeightIdx < WeightLayerNames.Num(); ++WeightIdx)
+			{
+				MeshWeights[MeshWeightBase + WeightIdx] = InSectionMesh.GetWeightLayerValue(WeightLayerNames[WeightIdx], SectionVID);
+			}
+		}
+
+		// Do the UV unwrap
+		Mesh.EnableAttributes();
+		Mesh.Attributes()->SetNumUVLayers(1);
+		FDynamicMeshUVOverlay& Overlay = *Mesh.Attributes()->GetUVLayer(0);
+		UVLayoutFunc(Mesh);
+		// UVLayoutFunc must not change the underlying mesh topology, just the UVs
+		if (!ensure(Mesh.MaxVertexID() == MeshNormals.Num() && Mesh.IsCompact()))
+		{
+			// If the mesh isn't 1:1 w/ the source data, no way to transfer the UVs back
+			return;
+		}
+
+		// Delete all the triangles that we will unwrap, so we can re-add them below with new UV topology
+		for (int32 TID : TriangleIDs)
+		{
+			InSectionMesh.RemoveTriangle(TID, true);
+		}
+
+		// Transfer the new UV overlay elements back to the section mesh, and apply the normals/weights from their source vertices
+		TArray<int32> MeshElToNewVertex;
+		MeshElToNewVertex.Init(INDEX_NONE, Overlay.MaxElementID());
+		for (int32 ElID : Overlay.ElementIndicesItr())
+		{
+			int32 ParentVID = Overlay.GetParentVertex(ElID);
+			int32 NewSectionVID = InSectionMesh.AppendVertex(Mesh.GetVertex(ParentVID));
+			MeshElToNewVertex[ElID] = NewSectionVID;
+			InSectionMesh.SetVertexUV(NewSectionVID, Overlay.GetElement(ElID));
+			InSectionMesh.SetVertexNormal(NewSectionVID, MeshNormals[ParentVID]);
+			int32 WeightIndexBase = ParentVID * WeightLayerNames.Num();
+			for (int32 WeightIdx = 0; WeightIdx < WeightLayerNames.Num(); ++WeightIdx)
+			{
+				InSectionMesh.SetWeightLayerValue(WeightLayerNames[WeightIdx], NewSectionVID, MeshWeights[WeightIndexBase + WeightIdx]);
+			}
+		}
+		// Add the unwrapped triangles back to the InSectionMesh
+		for (int32 TID : Mesh.TriangleIndicesItr())
+		{
+			FIndex3i ElTri = Overlay.GetTriangle(TID);
+			FIndex3i NewTri;
+			if (!ensure(ElTri.A != INDEX_NONE))
+			{
+				// We should not have unset triangles in the overlay? Implies unwrap failed.
+				continue;
+			}
+			for (int32 SubIdx = 0; SubIdx < 3; ++SubIdx)
+			{
+				NewTri[SubIdx] = MeshElToNewVertex[ElTri[SubIdx]];
+			}
+			int32 NewTID = InSectionMesh.AppendTriangle(NewTri);
+			InSectionMesh.SetBaseID(NewTID, AssignBaseIndex);
+		}
+	}
+
+	void CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(FMeshData& InOutSectionMesh, TArray<TArray<int32>>& OutIslandTriangles)
+	{
+		// Before packing UVs, compute from-scratch UV layouts if needed
+		{
+			// Search for triangles without valid assigned bases
+			TArray<int32> ToUnwrapTIDs;
+			for (int32 TriangleID : InOutSectionMesh.TriangleIndicesItr())
+			{
+				const int32 BaseIdx = InOutSectionMesh.GetBaseID(TriangleID);
+				// Unwrap all
+				ToUnwrapTIDs.Add(TriangleID);
+			}
+
+			// If we found any un-assigned triangles, create new UV layout
+			if (!ToUnwrapTIDs.IsEmpty())
+			{
+				// For unassigned bases, use last base w/ a null base path. Create it if it's not already there.
+				int32 UseBaseIndex = 0;
+
+				CreateUVLayout_PerformThroughDynamicMesh(InOutSectionMesh, ToUnwrapTIDs,
+					[](Geometry::FDynamicMesh3& Mesh)
+					{
+						{
+							// Create temp array of all triangle IDs, for use by UV layout methods below
+							TArray<int32> AllMeshTIDs;
+							AllMeshTIDs.Reserve(Mesh.TriangleCount());
+							for (int32 MeshTID : Mesh.TriangleIndicesItr())
+							{
+								AllMeshTIDs.Add(MeshTID);
+							}
+
+							// Quick initial UV layout method, TODO: revisit algorithm choice and scale
+							Geometry::FDynamicMeshUVEditor UVEditor(&Mesh, 0, true);
+							UVEditor.SetTriangleUVsFromBoxProjection(AllMeshTIDs, [](const FVector3d& V) { return V; }, Geometry::FFrame3d(), FVector3d(100, 100, 100));
+							UVEditor.QuickPack();
+							UVEditor.ScaleUVAreaTo3DArea(AllMeshTIDs, true, .00001);
+						}
+					},
+					UseBaseIndex
+				);
+
+			}
+		}
+
+		TArray<TArray<int32>> IslandTriangles = { {} };
+		IslandTriangles[0].Reserve(InOutSectionMesh.MaxTriangleID());
+		for (int32 TriangleId : InOutSectionMesh.TriangleIndicesItr())
+		{
+			IslandTriangles[0].Add(TriangleId);
+		}
+
+		OutIslandTriangles = MoveTemp(IslandTriangles);
+	}
+
+	void CreateUVLayout_SetTriangleUVsFromBoxProjection(FMeshData& InOutSectionMesh, TArray<TArray<int32>>& OutIslandTriangles)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::CreateUVLayout_SetTriangleUVsFromBoxProjection);
+
+
+		FMeshData* Mesh = &InOutSectionMesh;
+		FFrame3d BoxFrame;
+		FVector3d BoxDimensions(100, 100, 100);
+		TMap<int32, int32> BaseIDMap;
+
+		int32 NumTriangles = InOutSectionMesh.MaxTriangleID();
+		if (!NumTriangles) return;
+
+		int32 NumVertices = InOutSectionMesh.MaxVertexID();
+		if (!NumVertices) return;
+
+		for (int32 tid : InOutSectionMesh.TriangleIndicesItr())
+		{
+			int32 BaseID = InOutSectionMesh.GetBaseID(tid);
+			if (!BaseIDMap.Contains(BaseID))
+			{
+				BaseIDMap.Add(BaseID, BaseIDMap.Num());
+			}
+		}
+
+		const int Minor1s[3] = { 1, 0, 0 };
+		const int Minor2s[3] = { 2, 2, 1 };
+		const int Minor1Flip[3] = { -1, 1, 1 };
+		const int Minor2Flip[3] = { -1, -1, 1 };
+
+		auto GetTriNormal = [&](int32 tid) -> FVector3d
+			{
+				FVector3d A, B, C;
+				Mesh->GetTriVertices(tid, A, B, C);
+				return VectorUtil::Normal(A, B, C);
+			};
+
+		double ScaleY = (FMathd::Abs(BoxDimensions.Y) > FMathf::ZeroTolerance) ? (1.0 / BoxDimensions.Y) : 1.0;
+		double ScaleX = (FMathd::Abs(BoxDimensions.X) > FMathf::ZeroTolerance) ? (1.0 / BoxDimensions.X) : 1.0;
+		double ScaleZ = (FMathd::Abs(BoxDimensions.Z) > FMathf::ZeroTolerance) ? (1.0 / BoxDimensions.Z) : 1.0;
+		FVector3d Scale(ScaleX, ScaleY, ScaleZ);
+
+		auto GetMappedMeshBaseID = [&Mesh, &BaseIDMap](int32 tid) {
+			int32 ID = Mesh->GetBaseID(tid);
+			return BaseIDMap[ID];
+		};
+
+		TArray<std::atomic<int32>> IslandIdBins;
+		IslandIdBins.SetNumZeroed(6 * BaseIDMap.Num());
+
+		// compute assignments to the available planes based on face normals
+		TArray<FVector3d> TriNormals;
+		TArray<FIndex2i> TriangleBoxPlaneAssignments;
+		TriNormals.SetNum(NumTriangles);
+		TriangleBoxPlaneAssignments.SetNum(NumTriangles);
+		TArray<int32> IndexMap;
+		IndexMap.SetNum(Mesh->MaxTriangleID());
+		ParallelFor(NumTriangles, [&](int32 i)
+		{
+			if (!Mesh->IsTriangle(i))
+			{
+				return;
+			}
+			int32 tid = i;
+			TriNormals[i] = GetTriNormal(tid);
+			FVector3d ScaledNormal = BoxFrame.ToFrameVector(TriNormals[i]);
+			ScaledNormal *= Scale;
+			FVector3d NAbs(FMathd::Abs(ScaledNormal.X), FMathd::Abs(ScaledNormal.Y), FMathd::Abs(ScaledNormal.Z));
+			int MajorAxis = NAbs[0] > NAbs[1] ? (NAbs[0] > NAbs[2] ? 0 : 2) : (NAbs[1] > NAbs[2] ? 1 : 2);
+			double MajorAxisSign = FMathd::Sign(ScaledNormal[MajorAxis]);
+			int32 Bucket = (MajorAxisSign > 0) ? (MajorAxis + 3) : MajorAxis;
+			int32 MappedBaseID = GetMappedMeshBaseID(tid);
+			int BucketID = MappedBaseID * 6 + Bucket;
+			TriangleBoxPlaneAssignments[i] = FIndex2i(MajorAxis, BucketID);
+			IndexMap[tid] = i;
+
+			IslandIdBins[BucketID].fetch_add(1, std::memory_order_relaxed);
+		});
+
+		// Maybe later...
+		//	// Optimize face assignments. Small regions are grouped with larger neighbour regions.
+		//	//if (MinIslandTriCount > 1)
+		//	//{
+		//	//	FMeshConnectedComponents Components(Mesh);
+		//	//	Components.FindConnectedTriangles(Triangles, [&](int32 t1, int32 t2) { return TriangleBoxPlaneAssignments[IndexMap[t1]] == TriangleBoxPlaneAssignments[IndexMap[t2]]; });
+		//	//	FMeshRegionGraph RegionGraph;
+		//	//	RegionGraph.BuildFromComponents(*Mesh, Components, [&](int32 ComponentIdx) { int32 tid = Components[ComponentIdx].Indices[0]; return TriangleBoxPlaneAssignments[IndexMap[tid]].A; });
+		//	//	// todo: similarity measure should probably take normals into account
+		//	//	bool bMerged = RegionGraph.MergeSmallRegions(MinIslandTriCount - 1,
+		//	//		[&](int32 A, int32 B) { return RegionGraph.GetRegionTriCount(A) > RegionGraph.GetRegionTriCount(B); });
+		//	//	bool bSwapped = RegionGraph.OptimizeBorders();
+		//	//	if (bMerged || bSwapped)
+		//	//	{
+		//	//		int32 N = RegionGraph.MaxRegionIndex();
+		//	//		for (int32 k = 0; k < N; ++k)
+		//	//		{
+		//	//			if (RegionGraph.IsRegion(k))
+		//	//			{
+		//	//				int32 MajorAxis = RegionGraph.GetExternalID(k);
+		//	//				const TArray<int32>& Tris = RegionGraph.GetRegionTris(k);
+		//	//				for (int32 tid : Tris)
+		//	//				{
+		//	//					int32 i = IndexMap[tid];
+		//	//					FVector3d ScaledNormal = BoxFrame.ToFrameVector(TriNormals[i]) * Scale;
+		//	//					double MajorAxisSign = FMathd::Sign(ScaledNormal[MajorAxis]);
+		//	//					int Bucket = (MajorAxisSign > 0) ? (MajorAxis + 3) : MajorAxis;
+		//	//					TriangleBoxPlaneAssignments[i] = FIndex2i(MajorAxis, Bucket);
+		//	//				}
+		//	//			}
+		//	//		}
+		//	//	}
+		//	//}
+
+		TArray<TArray<int32>> IslandTriangles;
+
+		TArray<int32> BaseIDAndBucketToIslandID;
+		BaseIDAndBucketToIslandID.Init(INDEX_NONE, IslandIdBins.Num());
+		int32 NumIslandIDs = 0;
+		for (int32 i = 0; i < BaseIDAndBucketToIslandID.Num(); ++i)
+		{
+			int32 NumTrianglesInIsland = IslandIdBins[i].load();
+			if (NumTrianglesInIsland > 0)
+			{
+				BaseIDAndBucketToIslandID[i] = NumIslandIDs;
+				IslandTriangles.AddDefaulted();
+				IslandTriangles[NumIslandIDs].Reserve(NumTrianglesInIsland);
+				NumIslandIDs++;
+			}
+		}
+
+		auto ProjAxis = [](const FVector3d& P, int Axis1, int Axis2, float Axis1Scale, float Axis2Scale)
+			{
+				return FVector2f(float(P[Axis1]) * Axis1Scale, float(P[Axis2]) * Axis2Scale);
+			};
+
+		TMap<FIndex2i, int32> BaseToOverlayVIDMap;
+
+		struct NewTriangleElement
+		{
+			FIndex3i Triangle;
+			int32 TID;
+			int32 IslandID;
+		};
+		TArray<NewTriangleElement> NewUVTriangles;
+		TArray<int32> NewUVBases;
+		TArray<FVector2f> NewUVs;
+
+		TArray<TArray<int32, TInlineAllocator<2>>> BaseToUVElements;
+		BaseToUVElements.SetNumZeroed(NumVertices);
+
+		for (int32 tid : Mesh->TriangleIndicesItr())
+		{
+			FIndex3i BaseTri = Mesh->GetTriangle(tid);
+			FIndex2i TriBoxInfo = TriangleBoxPlaneAssignments[tid];
+			FVector3d N = BoxFrame.ToFrameVector(TriNormals[tid]);
+
+			int MajorAxis = TriBoxInfo.A;
+			int MajorAxisSign = (N[MajorAxis] > 0.0) ? 1 : ((N[MajorAxis] < 0.0) ? -1 : 0);
+
+			FMathd::Sign(N[MajorAxis]);
+			int Minor1 = Minor1s[MajorAxis];
+			int Minor2 = Minor2s[MajorAxis];
+
+			int BucketID = TriBoxInfo.B;
+			int32 IslandID = BaseIDAndBucketToIslandID[BucketID];
+
+			FIndex3i ElemTri;
+			bool bIsNewElemTriangle = false;
+			for (int32 j = 0; j < 3; ++j)
+			{
+				int32 BaseVertex = BaseTri[j];
+				FIndex2i ElementKey(BaseVertex, BucketID);
+				const int32* FoundElementID = BaseToOverlayVIDMap.Find(ElementKey);
+				if (FoundElementID == nullptr)
+				{
+					FVector3d Pos = Mesh->GetVertex(BaseVertex);
+					FVector3d TransformPos = (Pos);
+					FVector3d BoxPos = BoxFrame.ToFramePoint(TransformPos);
+					BoxPos *= Scale;
+
+					FVector2f UV = ProjAxis(BoxPos, Minor1, Minor2, float(MajorAxisSign * Minor1Flip[MajorAxis]), (float)Minor2Flip[MajorAxis]);
+
+					// by default the uv element is the same as the base vertex...
+					int32 NewElementID = BaseVertex;
+					auto& FoundBaseUVIndices = BaseToUVElements[BaseVertex];
+					if (FoundBaseUVIndices.IsEmpty())
+					{
+						FoundBaseUVIndices.Add(BaseVertex);
+						Mesh->SetVertexUV(BaseVertex, UV);
+						ElemTri[j] = BaseVertex;
+					}
+					// ... unless the base index has already been used for a different UV value, this needs to be a new uv element
+					else
+					{ 
+						bIsNewElemTriangle = true;
+						NewElementID = NewUVs.Num();
+						NewUVs.Add(UV);
+						NewUVBases.Add(BaseVertex);
+						NewElementID = -(NewElementID + 1); // encode new element id as negative in new triangle to differentiate from existing indices
+						ElemTri[j] = NewElementID;
+						FoundBaseUVIndices.Add(NewElementID);
+					}
+
+					BaseToOverlayVIDMap.Add(ElementKey, NewElementID);
+				}
+				else
+				{
+					ElemTri[j] = *FoundElementID;
+					if (ElemTri[j] < 0)
+					{
+						bIsNewElemTriangle = true;
+					}
+				}
+			}
+
+			if (bIsNewElemTriangle)
+			{
+				NewUVTriangles.Add({ ElemTri, tid, IslandID });
+			}
+			else
+			{
+				// overwrite base id of the triangle with island id
+				Mesh->SetBaseID(tid, IslandID);
+				IslandTriangles[IslandID].Add(tid);
+			}
+		}
+
+		//// Above process can introduce bowties, so we split any bowties on new element IDs
+		//// SplitBowtiesOnUVElements(NewUVIndices, true);
+
+		if (!NewUVTriangles.IsEmpty())
+		{
+			// Need to allocate new vertices for the incoming splitted vertices
+			Mesh->ReserveAdditionalVertices(NewUVs.Num());
+
+			// Allocate the new vertices as duplicate of their base one, duplicate the vertex values EXCEPT for the UV
+			for (int32 i = 0; i < NewUVBases.Num(); ++i)
+			{
+				int32 BaseId = NewUVBases[i];
+
+				auto BaseVertex = Mesh->GetVertex(BaseId);
+				int32 NewId = Mesh->AppendVertex(BaseVertex);
+
+				Mesh->SetVertexNormal(NewId, Mesh->GetVertexNormal(BaseId));
+				for (const auto& Name : Mesh->GetWeightLayerNames())
+				{
+					Mesh->SetWeightLayerValue(Name, NewId, Mesh->GetWeightLayerValue(Name, BaseId));
+				}
+				Mesh->SetVertexUV(NewId, NewUVs[i]);
+
+				NewUVBases[i] = NewId; // overwrite the NewUV base id with the new base id
+			}
+
+			//Now update triangles which connect new vertices
+			for (auto& TriElem : NewUVTriangles)
+			{	
+				FIndex3i NewTriangle;
+				for (int32 j = 0; j < 3; ++j)
+				{
+					int32 ElemId = TriElem.Triangle[j];
+					if (ElemId < 0)
+					{
+						ElemId = -(ElemId + 1);
+						ElemId = NewUVBases[ElemId];
+					}
+					NewTriangle[j] = ElemId;
+				}
+
+				// remove source triangle, and add the new one
+				Mesh->RemoveTriangle(TriElem.TID, false);
+				int32 NewTriId = Mesh->AppendTriangle(NewTriangle);
+
+				Mesh->SetBaseID(NewTriId, TriElem.IslandID);
+				IslandTriangles[TriElem.IslandID].Add(NewTriId); // new triangle will reuse the new tid
+			}
+		}
+		// the full new uv overlay has been created, now let's transfer the information to the mesh
+
+		// Mesh triangles have been bucketed in separate islands based on the projection plane
+		// the source Base ID of the triangles was also used to sort faces
+		// No vertex is reused among island because a vertex holds only one UV.
+
+		// The algorithm above results in potential overlapping faces projected in the same bucket.
+		// We must separate these overlapping faces in separate "sub-islands" that will be packed at different locations in the final uv domain.
+
+		// IslandVertexSets is a disjoint set mapping vertices to their root vertex defining a group of connected triangles
+		UE::Geometry::FSizedDisjointSet GroupedVertexSets(Mesh->MaxVertexID());
+
+		// ASSUMING these overlapping faces are part of disconnected sub-islands,
+		// we traverse the faces of the bucketed island and identify the group of connected faces creating disconnected sub-islands
+		for (const TArray<int32>& TriangleIndices : IslandTriangles)
+		{
+			for (int32 tid : TriangleIndices)
+			{
+				UE::Geometry::FIndex3i Triangle = Mesh->GetTriangle(tid);
+				// Union vertices  B and C of this tri to vertex A, so that tri-connected bases/vertices will be in the same set
+				GroupedVertexSets.Union(Triangle.B, Triangle.A);
+				GroupedVertexSets.Union(Triangle.C, Triangle.A);
+			}
+		}
+
+		// Collect all the unique seeds aka islands discovered
+		TArray<int32> TriangleGroupIndexMap;
+		int32 NumTriangleGroups = GroupedVertexSets.CompactedGroupIndexToGroupID(nullptr, &TriangleGroupIndexMap, 3);
+
+		// THe disjointed island Triangles that will be returned
+		TArray<TArray<int32>> DisjointedIslandTriangles;
+		DisjointedIslandTriangles.SetNumZeroed(NumTriangleGroups);
+
+		// Traverse mesh once again per triangles
+		// and bin in their final triangle lists
+		for (const TArray<int32>& TriangleIndices : IslandTriangles)
+		{
+			for (int32 tid : TriangleIndices)
+			{
+				UE::Geometry::FIndex3i Triangle = Mesh->GetTriangle(tid);
+				int32 SeedId = GroupedVertexSets.Find(Triangle.A);
+				checkSlow(SeedId == GroupedVertexSets.Find(Triangle.B));
+				checkSlow(SeedId == GroupedVertexSets.Find(Triangle.C));
+
+				int32 GroupId = TriangleGroupIndexMap[SeedId];
+				DisjointedIslandTriangles[GroupId].Add(tid);
+
+				// Record the group id as the base id in the mesh for consistency
+				Mesh->SetBaseID(tid, GroupId);
+			}
+		}
+
+		// And done
+		OutIslandTriangles = MoveTemp(DisjointedIslandTriangles);
+	}
+
+	void CreateUVLayout_EvaluateUVDomainDimensions(double& OutUVDomainSize, int32& OutImageResolution, const FMeshData& InSectionMesh, float InTexelSize, int32 InMaxResolution)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CreateUVLayout_EvaluateUVDomainDimensions);
+
+		// Measure the true 3d area of the mesh and the corresponding uv area
+		double Section_Area3D = 0;
+		double Section_AreaUV = 0;
+		for (int32 TriangleId : InSectionMesh.TriangleIndicesItr())
+		{
+			Geometry::FIndex3i Triangle = InSectionMesh.GetTriangle(TriangleId);
+
+			// Compute the triangle area and add up to the base's area
+			FVector3d P0 = InSectionMesh.GetVertex(Triangle.A);
+			FVector3d P1 = InSectionMesh.GetVertex(Triangle.B);
+			FVector3d P2 = InSectionMesh.GetVertex(Triangle.C);
+			double TriangleArea3D = 0.5 * FVector3d::CrossProduct((P1 - P0), (P2 - P0)).Length();
+			Section_Area3D += TriangleArea3D;
+
+			// Compute the UV triangle area and add up to the base's area
+			FVector2f UV0 = InSectionMesh.GetVertexUV(Triangle.A);
+			FVector2f UV1 = InSectionMesh.GetVertexUV(Triangle.B);
+			FVector2f UV2 = InSectionMesh.GetVertexUV(Triangle.C);
+			double TriangleAreaUV = 0.5 * FMath::Abs(FVector2f::CrossProduct((UV1 - UV0), (UV2 - UV0)));
+			Section_AreaUV += TriangleAreaUV;
+		}
+
+		// Project the 3d area corresponding to a fully filled uv domain
+		// ignore the gutter area
+		double ProjectedSectionDomainArea3D = (Section_AreaUV <= 0 ? 0.0 : Section_Area3D / Section_AreaUV);
+
+		// And estimate the size of that "fully filled" 3d square
+		double SectionSize = FMath::Sqrt(ProjectedSectionDomainArea3D);
+
+		// From the required Texel size (in 3d unit) evaluate the ideal image resolution
+		double TexelSize_Unit = InTexelSize; // Size of one texel in position unit [u] assigned from definition
+		double IdealImageResolution = SectionSize / TexelSize_Unit; // Concrete image size per uv space unit [texel/uv]
+
+		// True image resolution needs to be a power of 2, pick the nearest size up
+		int32 ImageResolution = FMath::RoundUpToPowerOfTwo((int32)FMath::Floor(IdealImageResolution));
+		ImageResolution = FMath::Min(InMaxResolution, ImageResolution);
+
+		OutUVDomainSize = SectionSize;
+		OutImageResolution = ImageResolution;
+	}
+
+
+	void CreateUVLayout_PackIslandsNormalizeUVDomain(FMeshData& InOutSectionMesh, const TArray<TArray<int32>>& InIslandTriangles, int32 InTextureResolution )
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CreateUVLayout_PackIslandsNormalizeUVDomain);
+	
+		int32 NumVertices = InOutSectionMesh.MaxVertexID();
+
+		// Each vertex belongs to one island which should match all the tringle's BaseID referencing it
+		TArray<int32> VertexIslandIDs;
+		VertexIslandIDs.Init(INDEX_NONE, NumVertices);
+
+
+		// Starting from the island triangles
+		TArray<FBox2f> IslandUVBoxes;
+		IslandUVBoxes.SetNumZeroed(InIslandTriangles.Num());
+
+		for (int32 IslandID = 0; IslandID < InIslandTriangles.Num(); ++IslandID)
+		{
+			const TArray<int32> Triangles = InIslandTriangles[IslandID];
+			FBox2f IslandUVBox;
+			IslandUVBox.Init();
+
+			for (int32 tid : Triangles)
+			{
+				FIndex3i Triangle = InOutSectionMesh.GetTriangle(tid);
+
+				int32 TriangleBaseID = InOutSectionMesh.GetBaseID(tid);
+				check(TriangleBaseID == IslandID);
+
+				for (int32 j = 0; j < 3; ++j)
+				{
+					int32& VIID = VertexIslandIDs[Triangle[j]];
+					if (VIID != IslandID)
+					{
+						if (VIID == INDEX_NONE)
+						{
+							VIID = IslandID;
+						}
+						else
+						{
+							// This means the vertex is referenced by more than one island. and that is not a suported case with our mesh.
+							// this should be resolved higher up in the algorithm
+							// which will propably create artifacts
+							ensure(VIID == IslandID); // TODO : Fix this case
+						}
+					}
+
+					FVector2f UV = InOutSectionMesh.GetVertexUV(Triangle[j]);
+					IslandUVBox += UV;
+				}
+			}
+
+			IslandUVBoxes[IslandID] = IslandUVBox;
+		}
+
+		// then run the atlas algortihm
+		// Find the new UV domain for the section
+		float IslandMargin = 4.0 / (float) InTextureResolution;
+		TArray<FBox2f> FreeRects;
+		TArray<FBox2f> SectionIslandUVDomains = MegaMeshChannelCollectionLocals::Packer::CreateAtlas(IslandUVBoxes, IslandMargin, FreeRects);
+
+		// Reassign the UV at their final position in the island placed rect somewhere in the normalized uv domain
+		ParallelFor(NumVertices, [&](int VertexId)
+		{
+			if (!InOutSectionMesh.IsVertex(VertexId))
+			{
+				return;
+			}
+
+			int32 IslandID = VertexIslandIDs[VertexId];
+
+			if (IslandID == INDEX_NONE)
+			{
+				// This means that we got a vertex that wasn't a part of a triangle, e.g. if a modifier
+				//  appended disconnected vertices. If we disallow/ensure against this, it should be done
+				//  further upstream.
+				return;
+			}
+
+			FVector2f UV = InOutSectionMesh.GetVertexUV(VertexId);
+
+			const FBox2f& SrcBox = IslandUVBoxes[IslandID];
+			const FBox2f& DstBox = SectionIslandUVDomains[IslandID];
+
+			FVector2f NUV = (UV - SrcBox.Min) / SrcBox.GetSize();
+
+			FVector2f AUV = NUV * DstBox.GetSize() + DstBox.Min;
+
+			UV = AUV;
+
+			InOutSectionMesh.SetVertexUV(VertexId, AUV);
+		});
+	}
+} //Namespace MegaMeshChannelCollectionLocals
+
+void FChannelTextureRenderer::CreateSectionUVLayout(FMeshData& InOutSectionMesh, const FChannelCollectionUVLayoutOptions& GenerationOptions)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout);
+
+	// Unwrap is currently default-disabled until it can be moved to a background thread
+	const bool bPerformUnwrapThroughDynamicMeshTools = GenerationOptions.UVLayoutMethod == EChannelCollectionUVLayoutMethod::ReferenceBoxProject;
+	TArray<TArray<int32>> IslandTriangles;
+
+	if (bPerformUnwrapThroughDynamicMeshTools)
+	{
+		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(InOutSectionMesh, IslandTriangles);
+	}
+	else
+	{
+		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsFromBoxProjection(InOutSectionMesh, IslandTriangles);
+	}
+
+	double OutUVDomainSize = 0;
+	int32 OutImageResolution = 0;
+	MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(OutUVDomainSize, OutImageResolution, InOutSectionMesh, GenerationOptions.TexelSize, GenerationOptions.MaxTextureResolution);
+
+
+	MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(InOutSectionMesh, IslandTriangles, GenerationOptions.MaxTextureResolution);
+	// UVs have been assigned and normalized to section mesh
+}
+
+void FChannelTextureRenderer::GenerateSectionMeshUVs(const FMeshData& InSectionMesh, FChannelTextureRenderer::FSection& InSection, float InTexelSize)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChannelTextureRenderer::GenerateSectionMeshUVs);
+
+	// Texcoords have been generated in the processing step
+
+	// Grab the section indices
+	TArray<int32> SectionIndices;
+	SectionIndices.Reserve(InSectionMesh.TriangleCount() * 3);
+	for (int32 TriangleId : InSectionMesh.TriangleIndicesItr())
+	{
+		Geometry::FIndex3i Triangle = InSectionMesh.GetTriangle(TriangleId);
+		SectionIndices.Append({ Triangle.A, Triangle.B, Triangle.C });
+	}
+
+	// Collect the section UVs from the section mesh
+	int32 NumVertices = InSectionMesh.MaxVertexID();
+	TArray<FVector2f> SectionUVs;
+	SectionUVs.SetNumZeroed(NumVertices);
+	ParallelFor(NumVertices, [&](int VertexId)
+		{
+			if (!InSectionMesh.IsVertex(VertexId))
+			{
+				return;
+			}
+			SectionUVs[VertexId] = InSectionMesh.GetVertexUV(VertexId);
+		});
+
+
+	double OutUVDomainSize = 0;
+	int32 OutImageResolution = 0;
+	MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(OutUVDomainSize, OutImageResolution, InSectionMesh, InTexelSize, DefaultMaxImageResolution);
+
+	FBox2f UVDomain({ 0,0 }, { 1,1 });
+	InSection.Islands_Bases = { {0} };
+	InSection.Islands_UVBox = { UVDomain };
+	InSection.SectionIslands_UVBox = { UVDomain };
+	InSection.Bases_UVBox = { UVDomain };
+
+	InSection.UVmesh.BaseIndicesRanges = { { 0, SectionIndices.Num() } };
+	InSection.UVmesh.Indices = MoveTemp(SectionIndices);
+	InSection.UVmesh.UVs = MoveTemp(SectionUVs);
+
+	InSection.RasterResolution = FUint32Vector2((uint32)OutImageResolution);
+	InSection.TexcoordMetrics = FVector2f(OutUVDomainSize);
+}
+} // namespace UE::MeshPartition

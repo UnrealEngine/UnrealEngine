@@ -1,0 +1,122 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Widgets/SCompoundWidget.h"
+
+class UInteractiveTool;
+
+namespace UE::MeshTerrain
+{
+	/** Types of Property displays */
+	enum class EQuickPropertyDisplay : uint8
+	{
+		/** A Quick Property's display should only include the widget itself (SSpinbox, SButton, etc.) */
+		WidgetOnly = 0,
+		/** A Quick Property's display should include both the widget itself (SSpinbox, SButton, etc.) and the property's label */
+		WidgetAndLabel = 1,
+	};
+
+	/** Types of boolean displays */
+	enum class EBoolPropertyDisplay : uint8
+	{
+		/** A button containing either the property label, or an icon (when a customization is registered) */
+		Button = 0,
+		/** Represented as a standard checkbox */
+		CheckBox = 1
+	};
+
+	/** A struct to track properties and the widgets which represent them */
+	struct FPropertyWidget
+	{
+		FPropertyWidget(const FText& InPropertyName, const TSharedRef<SWidget>& InWidgetRepresentation);;
+
+		FText PropertyName;
+		TSharedRef<SWidget> WidgetRepresentation;
+	};
+
+	/** FModelingQuickPropertyCustomizations */
+	class FModelingQuickPropertyCustomizations
+	{
+		public:
+			FModelingQuickPropertyCustomizations() { };
+
+			// return a map containing all the Modeling Quick Property registered customizations
+			TMap<UClass*, TFunction<bool(FProperty*, UObject*, TArray<FPropertyWidget>&, UInteractiveTool*, EQuickPropertyDisplay)>> GetCustomizations() { return Customizations; }
+
+			// return a map containing all the Modeling Quick Property registered boolean customizations
+			TMap<FName, TAttribute<const FSlateBrush*>> GetBoolCustomizations() { return BoolCustomizations; }
+
+			// register a customization function to a tool
+			void RegisterQuickPropertyCustomization(UClass* ToolClass, const TFunction<bool(FProperty*, UObject*, TArray<FPropertyWidget>&, UInteractiveTool*, EQuickPropertyDisplay)>& ToolCustomizationFunc)
+			{
+				// ensure the provided customization func is not null before registering
+				if (ToolCustomizationFunc)
+				{
+					Customizations.Add(ToolClass, ToolCustomizationFunc);
+				}
+			}
+
+			// register a slate brush override to a boolean property
+			void RegisterQuickPropertyBooleanCustomization(const FName BoolPropName, const TAttribute<const FSlateBrush*>& IconOverride)
+			{
+				BoolCustomizations.Add(BoolPropName, IconOverride);
+			}
+
+		private: 
+			// maps tool class to its customization function
+			TMap<UClass*, TFunction<bool(FProperty*, UObject*, TArray<FPropertyWidget>&, UInteractiveTool*, EQuickPropertyDisplay DisplayType)>> Customizations;
+
+			// maps boolean property names to their intended slate brush overrides
+			TMap<FName, TAttribute<const FSlateBrush*>> BoolCustomizations;
+	};
+	
+	/* Widget Collection */
+	
+	void CollectTaggedWidgetsRecursive(
+		FProperty* Property,
+		UObject* PropListOwner,
+		const TCHAR* Tag,
+		UInteractiveTool* ActiveTool,
+		TMap<int, TArray<FPropertyWidget>>& PriorityToWidgets,
+		const TFunction<void(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& Widgets)>& HandlePropsFunc,
+		TMap<UClass*, TFunction<bool(FProperty*, UObject*, TArray<FPropertyWidget>&, UInteractiveTool*, EQuickPropertyDisplay)>> Customizations,
+		const EQuickPropertyDisplay CustomizationDisplayType = EQuickPropertyDisplay::WidgetAndLabel);
+
+	/* Standard Widget Creation */
+	
+	void AddSliderWidget(FFloatProperty* FloatProperty, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
+		const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel);
+	void AddEnumWidget(FEnumProperty* EnumProperty, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
+		const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel);
+	void AddBoolWidget(FBoolProperty* BoolProperty, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd, TMap<FName, TAttribute<const FSlateBrush*>> BoolCustomizations,
+		const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetOnly, const EBoolPropertyDisplay BoolDisplayType = EBoolPropertyDisplay::Button);
+
+	TSharedRef<SWidget> CreateQuickEditPropertyRow(const FPropertyWidget& PropertyWidget);
+	
+	/* Widget Customizations */
+	
+	// appends a Widget representing the Falloff property to the provided Array
+	bool CreateFalloffWidget(FProperty* FalloffProperty, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
+		UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetOnly);
+
+	// appends a Widget representing the BrushSize property to the provided Array - including world/adaptive size toggle
+	bool CreateBrushSizeToggleWidget(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
+		UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel);
+
+	// appends a Widget representing the Alpha property to the provided Array
+	bool CreateAlphaWidget(FProperty* AlphaProperty, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
+		UInteractiveTool* Tool, EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel);
+
+	// appends a Widget representing the Strength property to the provided Array
+	bool CreateStrengthWidget(FProperty* StrengthProperty, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
+		UInteractiveTool* Tool, EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel);
+	
+	// appends a Widget representing the BrushSize property to the provided Array - only including slider and pressure sensitivity toggle
+	bool CreateBrushSizeWidget(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
+		UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel);
+
+	// appends a Widget representing the BrushRadius property to the provided Array - only including slider
+	bool CreateBrushRadiusWidget(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
+		UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel);
+}

@@ -1,0 +1,144 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Engine/CollisionProfile.h"
+#include "MeshPartitionEditorModule.h"
+#include "MeshPartitionMeshData.h"
+
+class AActor;
+struct FStaticMeshSourceModel;
+class IAssetRegistry;
+class UClass;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
+class UStaticMesh;
+
+namespace UE::MeshPartition
+{
+	struct FCommonBuildVariant;
+	struct FCompiledSectionBuildInfo;
+	struct FCompiledSectionDescriptor;
+	struct FModifierGroup;
+}
+namespace UE::MeshPartition::EditorUtils
+{
+
+	/*
+	 * Get the MegaMesh-specific version key of the specified class
+	 * (NOTE: We use positive MegaMeshClassVersion numbers to indicate deterministic cache keys.)
+	 */
+	MESHPARTITIONEDITOR_API int32 GetMegaMeshClassVersionFromClass(const UClass* InClass);
+
+	/**
+	 * Compute the combined PackageHash for a set of packages
+	 * @param AssetRegistry the asset registry used to query each package's file hash.  You should call AssetRegistry.WaitForCompletion() prior to calling this function.
+	 * @param PackageNames the set of Packages to compute the hash of. Assumed to already be in a deterministic sorted order.
+	 * @param OutPackageChecksums if non-null, a package checksum is appended for each input Package
+	 */
+	FGuid ComputePackageHash(IAssetRegistry& AssetRegistry, TArrayView<const FName> PackageNames, TArray<uint32>* OutPackageChecksums = nullptr);
+
+	/**
+	 * Compute the combined ClassHash for a set of classes (hash of their MegaMeshClassVersion metadata)
+	 * This is used to detect when a modifier implementation has changed.
+	 * @param Classes the set of classes to compute the hash of.
+	 * @param OutClassChecksums if non-null, a class checksum is appended to the array for each input Class
+	 */
+	FGuid ComputeClassHash(TArrayView<const UClass*> Classes, TArray<uint32>* OutClassChecksums = nullptr);
+
+	/* Check if the package and class hashes recorded on a compiled section are up to date
+	*/
+	bool PackageHashIsUpToDate(const MeshPartition::FCompiledSectionBuildInfo& BuildInfo, IAssetRegistry& AssetRegistry);
+	bool ClassHashIsUpToDate(const MeshPartition::FCompiledSectionBuildInfo& BuildInfo);
+
+	/**
+	 * Determine if there is a pre-existing compiled section that has the same PackageHash (and ClassHash) and can be re-used as the build result.
+	 * This does not require loading the modifiers, as we can check the asset registry to determine if the packages have changed, which gives us much faster early out.
+	 * This requires all modifiers to implement GatherDependencies() to produce a valid Package hash.
+	 *
+	 * @param CompiledSectionDescriptorsToSearch the set of compiled section descriptors to search for a match
+	 * @param BuildInfo the build info we are looking to find a compiled section for
+	 * @return the matching compiled section descriptor, if found, or null otherwise
+	 */
+	const FCompiledSectionDescriptor* FindMatchingCompiledSectionFromPackageHashes(
+		TArrayView<const FCompiledSectionDescriptor> CompiledSectionDescriptorsToSearch,
+		const MeshPartition::FCompiledSectionBuildInfo& BuildInfo,
+		IAssetRegistry& AssetRegistry);
+
+	/**
+	 * Determine if there is a pre-existing compiled section that has the same ModifierHash and can be re-used as the build result.
+	 * @param Task the modifier group we're building
+	 * @return a valid ActorDescGuid for a compiled section we can re-use, or an invalid FGuid if no reuse is possible
+	 */
+	FGuid FindMatchingCompiledSectionFromModifierHash(
+		TArrayView<const FCompiledSectionDescriptor> CompiledSectionDescriptorsToSearch,
+		const MeshPartition::FCompiledSectionBuildInfo& BuildInfo);
+
+	/**
+	 * Check if a set of objects are unloaded, and if not, log the GC refs that are keeping them from being garbage collected
+	 * @param a list of weak object pointers to actors that should have been unloaded in a call to GarbageCollect
+	 * @return true if the objects were unloaded, false if any are still in memory
+	 */
+	bool ValidateObjectsAreUnloaded(TConstArrayView<TWeakObjectPtr<AActor>> InActorsToValidate);
+
+	/**
+	 * Creates a static mesh UObject.
+	 * @param InOuter The outer UObject to use when creating the UStaticMesh.
+	 * @param InStaticMeshName The name to use as a base to generate a unique name.
+	 * @return The created UStaticMesh.
+	 */
+	UStaticMesh* CreateStaticMesh(UObject* InOuter, const FName InStaticMeshName);
+
+	/**
+	 * Builds a FStaticMeshSourceModel from the provided built MegaMesh Mesh.
+	 * @param OutSourceModel The result of the conversion.
+	 * @param InBuiltMesh The Mesh to use as source.
+	 * @param bInRecomputeNormals Should normals be recomputed while building the static mesh
+	 * @param bInRecomputeTangents Should tangents be recomputed while building the static mesh
+	 */
+	void BuildSourceModel(FStaticMeshSourceModel& OutSourceModel, const FMeshData& InBuiltMesh, bool bInRecomputeNormals = false, bool bInRecomputeTangents = true);
+
+	/** Struct used to pass settings to FinalizeStaticMesh. */
+	struct FFinalizeStaticMeshParams
+	{
+		UStaticMesh* StaticMesh = nullptr;
+		UMaterialInterface* Material = nullptr;
+		FCollisionProfileName CollisionProfile = UCollisionProfile::BlockAll_ProfileName;
+		int32 NumLODs = 0;
+		bool bCanEverAffectNavigation = false;
+		bool bUseNanite = true;
+		bool bSetupSections = true;
+	};
+
+	/** Finalizes the build of the provided static mesh given the settings contained in the passed struct. */
+	void FinalizeStaticMesh(const FFinalizeStaticMeshParams& InParams);
+
+	/** Removes any PIE path mangling from an FSoftObjectPath, if any is present, returning the non-PIE / original path. 
+	  * Do not use across multiple PIE contexts without Resetting(), as the mapping is cached and may change
+	  */
+	struct FPIEPathFixer
+	{
+	private:
+		TMap<FName, FName> PIEToNonPIEPackageName;
+	public:
+		void Reset();
+		void FixInPlace(FSoftObjectPath& InOutPath);
+	};
+
+	/**
+	 * Get the current preview platform, if any (null if no preview is set)
+	 * @param OutPreviewPlatformName The name of the preview platform, only valid if ITargetPlatform is returned
+	 */
+	MESHPARTITIONEDITOR_API ITargetPlatform* GetPreviewPlatform(FName& OutPreviewPlatformName);
+
+	/**
+	 * Return the set of current target platforms.  When cooking, this will be the set of active target platforms.
+	 * When preview mode is active, it will be the preview platform (as best we can determine).
+	 * Otherwise it will be the current platform.
+	 */
+	MESHPARTITIONEDITOR_API TArray<ITargetPlatform*> GetTargetPlatforms();
+
+	/** Creates or reuses a dynamic material instance. */
+	MESHPARTITIONEDITOR_API UMaterialInstanceDynamic* GetOrCreateMaterialInstance(UMaterialInstanceDynamic* InMID, const UMaterialInterface* InBaseMegaMeshMaterial, UObject* InOuter, const FName& InName, EObjectFlags InAdditionalObjectFlags);
+
+} // namespace UE::MeshPartition::EditorUtils

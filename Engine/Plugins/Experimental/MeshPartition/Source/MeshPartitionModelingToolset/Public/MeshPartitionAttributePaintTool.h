@@ -1,0 +1,67 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MeshAttributePaintTool.h"
+#include "MeshPartitionChannel.h" // MeshPartition::FChannelName
+#include "Modifiers/MeshPartitionProjectSculptLayersModifier.h" // FSculptLayerModifierWeightAttributeEntry
+
+#include "MeshPartitionAttributePaintTool.generated.h"
+
+
+namespace UE::MeshPartition
+{
+class UAttributePaintTool;
+
+UCLASS(MinimalAPI)
+class UAttributePaintToolAddChannelProperties : public UInteractiveToolPropertySet
+{
+	GENERATED_BODY()
+public:
+	void Initialize(MeshPartition::UAttributePaintTool* ParentTool);
+
+	UPROPERTY(EditAnywhere, Category = "Mega Mesh Channels", Meta = (GetOptions = "GetChannelOptions"))
+	MeshPartition::FChannelName WeightChannelName;
+
+	UFUNCTION(CallInEditor, Category = "Mega Mesh Channels")
+	void AddChannel();
+
+private:
+	UFUNCTION()
+	TArray<FName> GetChannelOptions() const;
+
+	TWeakObjectPtr<MeshPartition::UAttributePaintTool> ParentTool;
+};
+
+UCLASS(MinimalAPI)
+class UAttributePaintTool : public UMeshAttributePaintTool
+{
+	GENERATED_BODY()
+public:
+	virtual void Setup() override;
+
+	// UDynamicMeshBrushTool
+	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+
+private:
+	UPROPERTY()
+	TObjectPtr<MeshPartition::UAttributePaintToolAddChannelProperties> AddChannelProperties = nullptr;
+
+	// Used by MeshPartition::UAttributePaintToolAddChannelProperties
+	void AddChannel(FName NewChannel);
+	TArray<FName> GetChannelOptions();
+
+	bool bFilteredAttributeSourceInitialized = false;
+
+	friend class UAttributePaintToolAddChannelProperties;
+};
+
+UCLASS(MinimalAPI)
+class UAttributePaintToolBuilder : public UMeshAttributePaintToolBuilder
+{
+	GENERATED_BODY()
+
+public:
+	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+};
+} // namespace UE::MeshPartition

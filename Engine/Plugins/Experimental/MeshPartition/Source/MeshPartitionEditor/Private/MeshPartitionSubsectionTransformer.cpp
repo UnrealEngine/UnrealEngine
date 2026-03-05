@@ -1,0 +1,60 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MeshPartitionSubsectionTransformer.h"
+
+#include "MeshPartitionDependencyInterface.h"
+#include "MeshPartitionMeshBuilder.h"
+
+namespace UE::MeshPartition
+{
+
+namespace MeshPartitionSubsectionTransformerLocals
+{
+	void AddSubSections(const MeshPartition::FTransformerUnit& InTransformerUnit, AActor* InSection, const uint32 InSubSectionSize, TArray<MeshPartition::FTransformerUnit>& OutResults)
+	{
+		const MeshPartition::FMeshData& MeshData = *InTransformerUnit.MeshData;
+
+		if (InSubSectionSize == 0)
+		{
+			return;
+		}
+		
+		TArray<MeshPartition::FMeshData> SubSections = UE::MeshPartition::BuildHelpers::BuildSections(MeshData, InSubSectionSize);
+
+		OutResults.Reserve(OutResults.Num() + SubSections.Num());  
+
+		for (MeshPartition::FMeshData& SubSection : SubSections)
+		{
+			MeshPartition::FTransformerUnit& NewEntry = OutResults.Emplace_GetRef();
+			NewEntry.Section = InSection;
+			NewEntry.MeshData = MakeShared<const MeshPartition::FMeshData>(MoveTemp(SubSection));
+			NewEntry.bShouldRecomputeNormals = InTransformerUnit.bShouldRecomputeNormals;
+			NewEntry.bShouldRecomputeTangents = InTransformerUnit.bShouldRecomputeTangents;
+		}
+	}
+	
+} // namespace MeshPartitionSubsectionTransformerLocals
+
+bool FSubsectionTransformer::Execute(MeshPartition::FTransformerContext& InTransformerContext) const
+{
+	TArray<MeshPartition::FTransformerUnit> Results;
+
+	for (const MeshPartition::FTransformerUnit& TransformerUnit : InTransformerContext.TransformerUnits)
+	{
+		MeshPartitionSubsectionTransformerLocals::AddSubSections(TransformerUnit, TransformerUnit.Section, SubSectionSize, Results);
+	}
+
+	if (!Results.IsEmpty())
+	{
+		InTransformerContext.TransformerUnits = MoveTemp(Results);
+	}
+
+	return true;
+}
+
+void FSubsectionTransformer::GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const
+{
+	InDependencies += SubSectionSize;
+}
+
+} // namespace UE::MeshPartition
