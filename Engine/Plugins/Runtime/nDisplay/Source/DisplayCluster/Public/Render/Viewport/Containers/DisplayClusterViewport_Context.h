@@ -7,6 +7,7 @@
 #include "ShowFlags.h"
 
 #include "Render/Viewport/Containers/DisplayClusterViewport_Enums.h"
+#include "Render/Viewport/Containers/DisplayClusterViewport_EyeAdaptation.h"
 
 /**
  * Viewport context with cahched data and states
@@ -149,6 +150,9 @@ public:
 	// GPU index for this context render target
 	int32 GPUIndex = INDEX_NONE;
 
+	// Inner rectangle inside RenderTargetRect
+	FIntRect OverscanInnerRenderTargetRect;
+
 	// Location and size on a render target texture
 	FIntRect RenderTargetRect;
 
@@ -184,6 +188,12 @@ public:
 
 		// Engine flags used to render this context
 		FEngineShowFlags EngineShowFlags;
+
+		// EyeAdaptation data
+		FDisplayClusterViewport_EyeAdaptationData EyeAdaptationData;
+
+		// The value from FSceneViewFamily::FrameNumber
+		uint32 FrameNumber = 0;
 	};
 
 	// This data updated only on rendering thread

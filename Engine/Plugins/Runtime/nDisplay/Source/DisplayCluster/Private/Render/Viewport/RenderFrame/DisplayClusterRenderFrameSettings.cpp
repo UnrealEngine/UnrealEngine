@@ -164,6 +164,24 @@ bool FDisplayClusterRenderFrameSettings::IsPreviewRendering() const
 	return false;
 }
 
+/** Returns true if this DCRA is using cluster rendering. */
+bool FDisplayClusterRenderFrameSettings::IsClusterRendering() const
+{
+	switch (RenderMode)
+	{
+	case EDisplayClusterRenderFrameMode::Mono:
+	case EDisplayClusterRenderFrameMode::Stereo:
+	case EDisplayClusterRenderFrameMode::SideBySide:
+	case EDisplayClusterRenderFrameMode::TopBottom:
+		return true;
+
+	default:
+		break;
+	}
+
+	return false;
+}
+
 bool FDisplayClusterRenderFrameSettings::IsTechvisEnabled() const
 {
 	// Don't use Techvis to render ProxyHit

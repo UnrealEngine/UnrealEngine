@@ -8,7 +8,6 @@
 
 #include "Render/Viewport/DisplayClusterViewport.h"
 #include "Render/Viewport/DisplayClusterViewportManager.h"
-#include "Render/Viewport/DisplayClusterViewportStrings.h"
 #include "Render/Viewport/DisplayClusterViewportHelpers.h"
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration.h"
 
@@ -70,45 +69,6 @@ FIntRect FDisplayClusterViewportConfigurationHelpers_Tile::GetDestRect(const FDi
 	return FIntRect(DestPos, DestPos + DestSize);
 }
 
-FString FDisplayClusterViewportConfigurationHelpers_Tile::GetUniqueViewportNameForTile(const FString& InViewportId, const FIntPoint& TilePos)
-{
-	check(!InViewportId.IsEmpty());
-
-	return FString::Printf(TEXT("%s_%s_%d_%d"), *InViewportId, DisplayClusterViewportStrings::tile::prefix, TilePos.X, TilePos.Y);
-}
-
-bool FDisplayClusterViewportConfigurationHelpers_Tile::CreateProjectionPolicyForTileViewport(FDisplayClusterViewport& InSourceViewport, const FIntPoint& TilePos, TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& OutProjPolicy)
-{
-	FDisplayClusterConfigurationProjection CameraProjectionPolicyConfig;
-
-	// Projection policy with type 'link' has support for tile rendering
-	CameraProjectionPolicyConfig.Type = DisplayClusterProjectionStrings::projection::Link;
-
-	// Create projection policy for viewport
-	OutProjPolicy = FDisplayClusterViewportManager::CreateProjectionPolicy(GetUniqueViewportNameForTile(InSourceViewport.GetId(), TilePos), &CameraProjectionPolicyConfig);
-
-	if (!OutProjPolicy.IsValid())
-	{
-		UE_LOG(LogDisplayClusterViewport, Error, TEXT("Tile Viewport '%s': projection policy for tile [%d-%d] not created for node '%s'."), *InSourceViewport.GetId(), TilePos.X, TilePos.Y, *InSourceViewport.GetClusterNodeId());
-
-		return false;
-	}
-
-	return true;
-}
-
-FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_Tile::FindTileViewport(FDisplayClusterViewport& InSourceViewport, const FIntPoint& TilePos)
-{
-	if (FDisplayClusterViewportManager* ViewportManager = InSourceViewport.Configuration->GetViewportManagerImpl())
-	{
-		TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> Viewport = ViewportManager->ImplFindViewport(GetUniqueViewportNameForTile(InSourceViewport.GetId(), TilePos));
-
-		return Viewport.Get();
-	}
-
-	return nullptr;
-}
-
 FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_Tile::GetOrCreateTileViewport(FDisplayClusterViewport& InSourceViewport, const FIntPoint& InTilePos)
 {
 	// Note: At this point, the viewports should already be configured.
@@ -120,20 +80,18 @@ FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_Tile::GetOr
 	}
 
 	const FIntPoint& InTileSize = SourceRenderSettings.TileSettings.GetSize();
+	const EDisplayClusterViewportFlags TileViewportUsage = InSourceViewport.ViewportFlags | EDisplayClusterViewportFlags::TileViewport; // Combine flags on top;
+	const FString& TileViewportBaseId = InSourceViewport.ViewportBaseId;
 
-	FDisplayClusterViewport* TileViewport = FindTileViewport(InSourceViewport, InTilePos);
-	if (TileViewport == nullptr)
+	FDisplayClusterViewport* TileViewport = InSourceViewport.Configuration->FindViewport(
+		TileViewportBaseId, TileViewportUsage, &InTilePos);
+	if (!TileViewport)
 	{
-		if (FDisplayClusterViewportManager* ViewportManager = InSourceViewport.Configuration->GetViewportManagerImpl())
-		{
-			// Create new camera viewport
-			TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> TileProjectionPolicy;
-			if (CreateProjectionPolicyForTileViewport(InSourceViewport, InTilePos, TileProjectionPolicy))
-			{
-				// Create viewport for new projection policy
-				TileViewport = ViewportManager->ImplCreateViewport(GetUniqueViewportNameForTile(InSourceViewport.GetId(), InTilePos), TileProjectionPolicy).Get();
-			}
-		}
+		TileViewport = InSourceViewport.Configuration->CreateViewport(
+			TileViewportBaseId,
+			InSourceViewport.Configuration->CreateProjectionPolicy_TileViewport(TileViewportBaseId, TileViewportUsage, InTilePos),
+			TileViewportUsage,
+			&InTilePos);
 	}
 
 	// Update tile viewport settings from the source viewport

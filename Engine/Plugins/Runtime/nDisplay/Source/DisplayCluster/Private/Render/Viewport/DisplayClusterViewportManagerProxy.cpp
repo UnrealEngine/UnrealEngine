@@ -12,25 +12,29 @@
 #include "IDisplayCluster.h"
 #include "IDisplayClusterCallbacks.h"
 #include "Render/IDisplayClusterRenderManager.h"
-#include "Render/Viewport/DisplayClusterViewportManager.h"
+
+#include "Render/Features/AutoExposure/DisplayClusterAutoExposure.h"
+
 #include "Render/Projection/IDisplayClusterProjectionPolicyFactory.h"
 #include "Render/Projection/IDisplayClusterProjectionPolicy.h"
+
+#include "Render/Viewport/DisplayClusterViewportManager.h"
+#include "Render/Viewport/DisplayClusterViewportManagerViewExtension.h"
+#include "Render/Viewport/DisplayClusterViewportProxy.h"
+
+#include "Render/Viewport/Containers/DisplayClusterViewportProxyData.h"
 
 #include "Render/Viewport/LightCard/DisplayClusterViewportLightCardManager.h"
 #include "Render/Viewport/LightCard/DisplayClusterViewportLightCardManagerProxy.h"
 
-#include "Render/Viewport/DisplayClusterViewportProxy.h"
-#include "Render/Viewport/DisplayClusterViewportManagerViewExtension.h"
+#include "Render/Viewport/Postprocess/DisplayClusterViewportPostProcessManager.h"
 
 #include "Render/Viewport/RenderTarget/DisplayClusterRenderTargetManager.h"
 #include "Render/Viewport/RenderTarget/DisplayClusterRenderTargetResource.h"
-#include "Render/Viewport/Postprocess/DisplayClusterViewportPostProcessManager.h"
-#include "Render/Viewport/Containers/DisplayClusterViewportProxyData.h"
 #include "Render/Viewport/DisplayClusterViewportStereoscopicPass.h"
 
 #include "Misc/DisplayClusterLog.h"
 
-#include "Render/Viewport/DisplayClusterViewportStrings.h"
 #include "RHIContext.h"
 
 // Enable/Disable ClearTexture for Frame RTT
@@ -52,6 +56,7 @@ FDisplayClusterViewportManagerProxy::FDisplayClusterViewportManagerProxy(const F
 	, RenderTargetManager(InViewportManager.RenderTargetManager)
 	, PostProcessManager(InViewportManager.PostProcessManager)
 	, LightCardManagerProxy(InViewportManager.LightCardManager->LightCardManagerProxy)
+	, AutoExposure(InViewportManager.AutoExposure)
 	, ViewportManagerViewExtension(InViewportManager.GetViewportManagerViewExtension())
 { }
 
@@ -201,6 +206,10 @@ void FDisplayClusterViewportManagerProxy::ImplRenderFrame_GameThread(FViewport* 
 
 		// Handle render setup
 		ViewportManagerProxy->PostProcessManager->HandleRenderFrameSetup_RenderThread(RHICmdList, ViewportManagerProxy);
+
+		// Collects AutoExposure (Eye Adaptation) data from the viewports
+		ViewportManagerProxy->AutoExposure->GatherMeterViewportsAutoExposureDataAndSync_RenderThread(
+			ViewportManagerProxy->ImplGetCurrentRenderFrameViewportProxies_RenderThread());
 	});
 
 	ENQUEUE_RENDER_COMMAND(DisplayClusterRenderFrame_CrossGPUTransfer)(
@@ -699,13 +708,13 @@ bool FDisplayClusterViewportManagerProxy::ResolveFrameTargetToBackBuffer_RenderT
 	return false;
 }
 
-void FDisplayClusterViewportManagerProxy::ReleaseTextures_RenderThread()
+void FDisplayClusterViewportManagerProxy::ReleaseAllResources_RenderThread()
 {
 	for (const TSharedPtr<FDisplayClusterViewportProxy, ESPMode::ThreadSafe>& ViewportProxyIt : ImplGetEntireClusterViewportProxies_RenderThread())
 	{
 		if (ViewportProxyIt.IsValid())
 		{
-			ViewportProxyIt->ReleaseTextures_RenderThread();
+			ViewportProxyIt->ReleaseAllResources_RenderThread();
 		}
 	}
 }

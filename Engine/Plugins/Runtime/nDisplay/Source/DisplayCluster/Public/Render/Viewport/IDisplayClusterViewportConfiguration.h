@@ -136,6 +136,9 @@ public:
 	/** Returns true if preview rendering mode is used. */
 	virtual bool IsPreviewRendering() const = 0;
 
+	/** Returns true if this DCRA is using cluster rendering. */
+	virtual bool IsClusterRendering() const = 0;
+
 	/** Returns true, if Techvis is used. */
 	virtual bool IsTechvisEnabled() const = 0;
 

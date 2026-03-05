@@ -22,18 +22,49 @@
 #include "Render/Viewport/Containers/DisplayClusterViewportProxyData.h"
 #include "Render/Viewport/Resource/DisplayClusterViewportResource.h"
 
+#include "ScreenPass.h"
+#include "SceneTextures.h"
+#include "PostProcess/PostProcessMaterialInputs.h"
+
+namespace UE::DisplayCluster::ViewportProxy
+{
+	/**
+	 * Collects the current eye adaptation data from the given scene view.
+	 * 
+	 * @param InSceneView  The scene view to query.
+	 * @return A populated FDisplayClusterViewport_EyeAdaptationData struct with the latest auto-exposure data.
+	 */
+	static inline FDisplayClusterViewport_EyeAdaptationData GetEyeAdaptationData(const FSceneView& InSceneView)
+	{
+		// Get eye adaptation data from the FSceneView.
+		FDisplayClusterViewport_EyeAdaptationData OutEyeAdaptationData;
+		if (InSceneView.HasEyeAdaptationViewState())
+		{
+			OutEyeAdaptationData.LastAverageSceneLuminance = InSceneView.GetLastAverageSceneLuminance();
+		}
+
+		return OutEyeAdaptationData;
+	}
+};
 
 ///////////////////////////////////////////////////////////////////////////////////////
 IDisplayClusterShaders& FDisplayClusterViewportProxy::GetShadersAPI()
-	{
-		static IDisplayClusterShaders& ShadersAPISingleton = IDisplayClusterShaders::Get();
+{
+	static IDisplayClusterShaders& ShadersAPISingleton = IDisplayClusterShaders::Get();
 
-		return ShadersAPISingleton;
-	}
+	return ShadersAPISingleton;
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////
-FDisplayClusterViewportProxy::FDisplayClusterViewportProxy(const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration, const FString& InViewportId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy)
+FDisplayClusterViewportProxy::FDisplayClusterViewportProxy(
+	const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration,
+	const FString& InViewportBaseId,
+	const EDisplayClusterViewportFlags InViewportFlags,
+	const FString& InViewportId,
+	const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy)
 	: ConfigurationProxy(InConfiguration->Proxy)
+	, ViewportBaseId(InViewportBaseId)
+	, ViewportFlags(InViewportFlags)
 	, ViewportId(InViewportId)
 	, ClusterNodeId(InConfiguration->GetClusterNodeId())
 	, ProjectionPolicy(InProjectionPolicy)
@@ -42,8 +73,7 @@ FDisplayClusterViewportProxy::FDisplayClusterViewportProxy(const TSharedRef<FDis
 }
 
 FDisplayClusterViewportProxy::~FDisplayClusterViewportProxy()
-{
-}
+{ }
 
 void FDisplayClusterViewportProxy::UpdateViewportProxyData_RenderThread(const FDisplayClusterViewportProxyData& InViewportProxyData)
 {
@@ -378,20 +408,21 @@ void FDisplayClusterViewportProxy::OnPostRenderViewFamily_RenderThread(FRDGBuild
 {
 	const uint32 InContextNum = InProxyContext.ContextNum;
 
-#if WITH_MGPU
-	// Get the GPUIndex used to render this viewport
 	if (Contexts.IsValidIndex(InContextNum))
 	{
-
+		FDisplayClusterViewport_Context::FRenderThreadData& RenderThreadData = Contexts[InContextNum].RenderThreadData;
+#if WITH_MGPU
+		// Get the GPUIndex used to render this viewport
 		const uint32 GPUIndex = InSceneView.GPUMask.GetFirstIndex();
-		Contexts[InContextNum].RenderThreadData.GPUIndex = (GPUIndex < GNumExplicitGPUsForRendering) ? GPUIndex : -1;
-	}
+		RenderThreadData.GPUIndex = (GPUIndex < GNumExplicitGPUsForRendering) ? GPUIndex : -1;
 #endif
 
-	if (Contexts.IsValidIndex(InContextNum))
-	{
-		Contexts[InContextNum].RenderThreadData.EngineDisplayGamma = InSceneView.Family->RenderTarget->GetDisplayGamma();
-		Contexts[InContextNum].RenderThreadData.EngineShowFlags = InSceneView.Family->EngineShowFlags;
+		RenderThreadData.EngineDisplayGamma = InSceneView.Family->RenderTarget->GetDisplayGamma();
+		RenderThreadData.EngineShowFlags = InSceneView.Family->EngineShowFlags;
+		RenderThreadData.FrameNumber = InSceneView.Family->FrameNumber;
+
+		// Collect EyeAdaptation data from FSceneView.
+		RenderThreadData.EyeAdaptationData = UE::DisplayCluster::ViewportProxy::GetEyeAdaptationData(InSceneView);
 	}
 
 	// Allow the GUI controller to process output textures before PostRenderViewFamily is broadcasted. A dedicated
@@ -454,9 +485,13 @@ void FDisplayClusterViewportProxy::OnPostRenderViewFamily_RenderThread(FRDGBuild
 	}
 }
 
-void FDisplayClusterViewportProxy::ReleaseTextures_RenderThread()
+void FDisplayClusterViewportProxy::ReleaseAllResources_RenderThread()
 {
+	// Release textures
 	Resources.ReleaseAllResources();
+
+	// Release references to the ViewState data
+	ViewStates.Reset();
 }
 
 FDisplayClusterColorEncoding FDisplayClusterViewportProxy::GetResourceColorEncoding_RenderThread(const EDisplayClusterViewportResourceType InResourceType) const

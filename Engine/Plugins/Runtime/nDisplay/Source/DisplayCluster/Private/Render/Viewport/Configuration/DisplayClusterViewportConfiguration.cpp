@@ -13,8 +13,11 @@
 #include "DisplayClusterViewportConfigurationHelpers_RenderFrameSettings.h"
 
 #include "DisplayClusterConfigurationStrings.h"
+#include "DisplayClusterProjectionStrings.h"
 
 #include "DisplayClusterRootActor.h"
+
+#include "Render/Features/AutoExposure/DisplayClusterAutoExposure.h"
 
 #include "Render/Viewport/DisplayClusterViewport.h"
 #include "Render/Viewport/DisplayClusterViewportManager.h"
@@ -396,7 +399,7 @@ void FDisplayClusterViewportConfiguration::ReleaseConfiguration()
 	if (FDisplayClusterViewportManager* ViewportManager = GetViewportManagerImpl())
 	{
 		ViewportManager->HandleEndScene();
-		ViewportManager->ReleaseTextures();
+		ViewportManager->ReleaseAllResources();
 	}
 
 	RenderFrameSettings = FDisplayClusterRenderFrameSettings();
@@ -473,6 +476,12 @@ bool FDisplayClusterViewportConfiguration::ImplUpdateConfiguration(EDisplayClust
 
 	FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::PostUpdateRenderFrameConfiguration(*this);
 
+	// Apply Auto Exposure new settings
+	if (const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = GetStageSettings())
+	{
+		ViewportManager->AutoExposure->ApplyAutoExposureSettings(StageSettings->AutoExposureSettings);
+	}
+
 	return true;
 }
 
@@ -485,4 +494,204 @@ void FDisplayClusterViewportConfiguration::ImplUpdateConfigurationVisibility()
 	{
 		SceneRootActor->GetHiddenInGamePrimitives(RootActorHidePrimitivesList);
 	}
+}
+
+FString FDisplayClusterViewportConfiguration::BuildViewportName(
+	const FString& InViewportBaseId,
+	const EDisplayClusterViewportFlags InViewportFlags,
+	const FIntPoint* InOptTilePos)
+{
+	// Regular viewport use same name
+	FString UniqueName = InViewportBaseId;
+
+	// Build unique ICVFX name
+	if (EnumHasAnyFlags(InViewportFlags, EDisplayClusterViewportFlags::ICVFX_AnyRole))
+	{
+		if (EnumHasAllFlags(InViewportFlags, EDisplayClusterViewportFlags::ICVFX_InnerFrustum))
+		{
+			UniqueName = FString::Printf(TEXT("%s_icvfx_%s_incamera"), *RenderFrameSettings.CurrentNode.Id, *InViewportBaseId);
+		}
+		else if (EnumHasAllFlags(InViewportFlags, EDisplayClusterViewportFlags::ICVFX_ChromaKey))
+		{
+			UniqueName = FString::Printf(TEXT("%s_icvfx_%s_chromakey"), *RenderFrameSettings.CurrentNode.Id, *InViewportBaseId);
+		}
+		else if (EnumHasAnyFlags(InViewportFlags, EDisplayClusterViewportFlags::ICVFX_LightCard))
+		{
+			if (EnumHasAllFlags(InViewportFlags, EDisplayClusterViewportFlags::ICVFX_LightCard | EDisplayClusterViewportFlags::ICVFX_Modifier_RenderUnderInnerFrustum))
+			{
+				UniqueName = FString::Printf(TEXT("%s_icvfx_%s_lightcard_under"), *RenderFrameSettings.CurrentNode.Id, *InViewportBaseId);
+
+			}
+			else if (EnumHasAllFlags(InViewportFlags, EDisplayClusterViewportFlags::ICVFX_LightCard | EDisplayClusterViewportFlags::ICVFX_Modifier_RenderOverInnerFrustum))
+			{
+				UniqueName = FString::Printf(TEXT("%s_icvfx_%s_lightcard_over"), *RenderFrameSettings.CurrentNode.Id, *InViewportBaseId);
+			}
+			else
+			{
+				check(false); // Invalid EDisplayClusterViewportFlags flags combination: ICVFX_LightCard requires ICVFX_Modifier_RenderUnderInnerFrustum or ICVFX_Modifier_RenderOverInnerFrustum.
+
+				UniqueName = FString::Printf(TEXT("%s_icvfx_%s_lightcard_invalid"), *RenderFrameSettings.CurrentNode.Id, *InViewportBaseId);
+			}
+		}
+		else if (EnumHasAnyFlags(InViewportFlags, EDisplayClusterViewportFlags::ICVFX_UVLightCard))
+		{
+			if (EnumHasAllFlags(InViewportFlags, EDisplayClusterViewportFlags::ICVFX_UVLightCard | EDisplayClusterViewportFlags::ICVFX_Modifier_RenderUnderInnerFrustum))
+			{
+				UniqueName = FString::Printf(TEXT("%s_icvfx_%s_uvlightcard_under"), *RenderFrameSettings.CurrentNode.Id, *InViewportBaseId);
+			}
+			else if (EnumHasAllFlags(InViewportFlags, EDisplayClusterViewportFlags::ICVFX_UVLightCard | EDisplayClusterViewportFlags::ICVFX_Modifier_RenderOverInnerFrustum))
+			{
+				UniqueName = FString::Printf(TEXT("%s_icvfx_%s_uvlightcard_over"), *RenderFrameSettings.CurrentNode.Id, *InViewportBaseId);
+			}
+			else
+			{
+				check(false); // Invalid EDisplayClusterViewportFlags flags combination: ICVFX_UVLightCard requires ICVFX_Modifier_RenderUnderInnerFrustum or ICVFX_Modifier_RenderOverInnerFrustum.
+
+				UniqueName = FString::Printf(TEXT("%s_icvfx_%s_uvlightcard_invalid"), *RenderFrameSettings.CurrentNode.Id, *InViewportBaseId);
+			}
+		}
+		else
+		{
+			check(false); // Invalid EDisplayClusterViewportFlags flags combination: Undefined viewport type - one of LC/CK/InCamera is expected.
+
+			UniqueName = FString::Printf(TEXT("%s_icvfx_%s_invalid"), *RenderFrameSettings.CurrentNode.Id, *InViewportBaseId);
+		}
+	}
+
+	// Build the tile viewport's final unique name
+	if (EnumHasAnyFlags(InViewportFlags, EDisplayClusterViewportFlags::TileViewport))
+	{
+		if (!InOptTilePos)
+		{
+			check(false); // Invalid args combination: when using EDisplayClusterViewportFlags::TileViewport, InOptTilePos must not be nullptr.
+
+			return FString::Printf(TEXT("%s_tile_invalid"), *UniqueName);
+		}
+		else
+		{
+			return FString::Printf(TEXT("%s_tile_%d_%d"), *UniqueName, InOptTilePos->X, InOptTilePos->Y);
+		}
+	}
+
+	return UniqueName;
+}
+
+TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> FDisplayClusterViewportConfiguration::CreateProjectionPolicy_ICVFXViewport(
+	const FString& InViewportBaseId,
+	const EDisplayClusterViewportFlags InViewportFlags)
+{
+	if (!EnumHasAnyFlags(InViewportFlags, EDisplayClusterViewportFlags::ICVFX_AnyRole)
+		|| EnumHasAnyFlags(InViewportFlags, EDisplayClusterViewportFlags::TileViewport))
+	{
+		// Create only projection policy only for ICVFX viewports
+		return nullptr;
+	}
+
+	const FString& ClusterNodeId = GetClusterNodeId();
+	if (ClusterNodeId.IsEmpty())
+	{
+		// The node name is requried
+		return nullptr;
+	}
+
+	FDisplayClusterConfigurationProjection ProjectionPolicyConfig;
+
+	// Only InCamera viewports use the 'camera' projection policy.
+	// All other viewport types inherit/copy the projection policy data (use type 'link') from their parent viewport.
+	ProjectionPolicyConfig.Type = EnumHasAnyFlags(InViewportFlags, EDisplayClusterViewportFlags::ICVFX_InnerFrustum)
+		? DisplayClusterProjectionStrings::projection::Camera
+		: DisplayClusterProjectionStrings::projection::Link;
+
+	const FString ProjectionPolicyId = BuildViewportName(InViewportBaseId, InViewportFlags);
+
+	// Create new projection policy for the ICVFX viewport
+	const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& NewProjectionPolicy =
+		FDisplayClusterViewportManager::CreateProjectionPolicy(ProjectionPolicyId, &ProjectionPolicyConfig);
+
+	if (!NewProjectionPolicy.IsValid())
+	{
+		UE_LOG(LogDisplayClusterViewport, Error, TEXT("Can't create ICVFX projection policy '%s' for node '%s'."), *ProjectionPolicyId, *ClusterNodeId);
+
+		return nullptr;
+	}
+
+	return NewProjectionPolicy;
+}
+
+TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> FDisplayClusterViewportConfiguration::CreateProjectionPolicy_TileViewport(
+	const FString& InViewportBaseId,
+	const EDisplayClusterViewportFlags InViewportFlags,
+	const FIntPoint& InTilePos)
+{
+	if (!EnumHasAnyFlags(InViewportFlags, EDisplayClusterViewportFlags::TileViewport))
+	{
+		// Create projection policy only for Tile viewports
+		return nullptr;
+	}
+
+	const FString& ClusterNodeId = GetClusterNodeId();
+	if (ClusterNodeId.IsEmpty())
+	{
+		// The node name is requried
+		return nullptr;
+	}
+
+	FDisplayClusterConfigurationProjection ProjectionPolicyConfig;
+
+	// tile viewports always use prj policy with type "link"
+	ProjectionPolicyConfig.Type = DisplayClusterProjectionStrings::projection::Link;
+
+	const FString ProjectionPolicyId = BuildViewportName(InViewportBaseId, InViewportFlags, &InTilePos);
+
+	// Create new projection policy for the tile viewport
+	const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& NewProjectionPolicy =
+		FDisplayClusterViewportManager::CreateProjectionPolicy(ProjectionPolicyId, &ProjectionPolicyConfig);
+
+	if (!NewProjectionPolicy.IsValid())
+	{
+		UE_LOG(LogDisplayClusterViewport, Error, TEXT("Can't create Tile viewport projection policy '%s' for node '%s'."), *ProjectionPolicyId, *ClusterNodeId);
+
+		return nullptr;
+	}
+
+	return NewProjectionPolicy;
+}
+
+FDisplayClusterViewport* FDisplayClusterViewportConfiguration::CreateViewport(
+	const FString& InViewportBaseId,
+	const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy,
+	const EDisplayClusterViewportFlags InViewportFlags,
+	const FIntPoint* InOptTilePos)
+{
+	if (!InProjectionPolicy.IsValid())
+	{
+		return nullptr;
+	}
+
+	if (FDisplayClusterViewportManager* ViewportManager = GetViewportManagerImpl())
+	{
+		// Create new viewport
+		return ViewportManager->ImplCreateViewport(InViewportBaseId, InProjectionPolicy, InViewportFlags, InOptTilePos).Get();
+	}
+
+	return nullptr;
+}
+
+FDisplayClusterViewport* FDisplayClusterViewportConfiguration::FindViewport(
+	const FString& InViewportBaseId,
+	const EDisplayClusterViewportFlags InViewportFlags,
+	const FIntPoint* InOptTilePos) const
+{
+	if (InViewportBaseId.IsEmpty())
+	{
+		// The base ID of the viewport is mandatory.
+		return nullptr;
+	}
+
+	if (FDisplayClusterViewportManager* ViewportManager = GetViewportManagerImpl())
+	{
+		return ViewportManager->ImplFindViewport(InViewportBaseId, InViewportFlags, InOptTilePos).Get();
+	}
+
+	return nullptr;
 }

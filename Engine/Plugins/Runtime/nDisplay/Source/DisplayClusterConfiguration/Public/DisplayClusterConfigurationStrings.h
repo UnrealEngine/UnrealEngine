@@ -29,6 +29,7 @@ namespace DisplayClusterConfigurationStrings
 		static constexpr const TCHAR* ChromaKeyCategory            = TEXT("Chromakey");
 		static constexpr const TCHAR* LightcardCategory            = TEXT("Light Cards");
 		static constexpr const TCHAR* OCIOCategory                 = TEXT("OCIO");
+		static constexpr const TCHAR* ExposureCategory             = TEXT("Exposure");
 		static constexpr const TCHAR* MediaCategory                = TEXT("Media");
 		static constexpr const TCHAR* TileCategory                 = TEXT("Tile Rendering");
 		static constexpr const TCHAR* OverrideCategory             = TEXT("Texture Replacement");

@@ -12,6 +12,7 @@
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration.h"
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationProxy.h"
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationHelpers_Tile.h"
+#include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationHelpers_ICVFX.h"
 
 #include "Render/Viewport/LightCard/DisplayClusterViewportLightCardManager.h"
 
@@ -28,7 +29,9 @@
 #include "Render/Viewport/Preview/DisplayClusterViewportPreview.h"
 
 #include "Render/DisplayDevice/Components/DisplayClusterDisplayDeviceBaseComponent.h"
-#include "Render/Upscaler/DisplayClusterUpscaler.h"
+
+#include "Render/Features/AutoExposure/DisplayClusterAutoExposure.h"
+#include "Render/Features/DisplayClusterUpscaler.h"
 
 #include "EngineUtils.h"
 #include "OpenColorIORendering.h"
@@ -67,17 +70,41 @@ namespace UE::DisplayCluster::Viewport
 ///////////////////////////////////////////////////////////////////////////////////////
 //          FDisplayClusterViewport
 ///////////////////////////////////////////////////////////////////////////////////////
-FDisplayClusterViewport::FDisplayClusterViewport(const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration, const FString& InViewportId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy)
+FDisplayClusterViewport::FDisplayClusterViewport(
+	const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration,
+	const FString& InViewportBaseId,
+	const EDisplayClusterViewportFlags InViewportFlags,
+	const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy,
+	const FIntPoint* InOptTilePos)
 	: Configuration(InConfiguration)
-	, ViewportPreview(MakeShared< FDisplayClusterViewportPreview, ESPMode::ThreadSafe>(InConfiguration, InViewportId))
-	, ViewportProxy(MakeShared<FDisplayClusterViewportProxy, ESPMode::ThreadSafe>(InConfiguration, InViewportId, InProjectionPolicy))
-	, ViewportId(InViewportId)
+	, ViewportBaseId(InViewportBaseId)
+	, ViewportFlags(InViewportFlags)
+	, ViewportId(InConfiguration->BuildViewportName(InViewportBaseId, InViewportFlags, InOptTilePos))
 	, ClusterNodeId(InConfiguration->GetClusterNodeId())
+	, ViewportProxy(MakeShared<FDisplayClusterViewportProxy, ESPMode::ThreadSafe>(
+		InConfiguration, ViewportBaseId, InViewportFlags, ViewportId, InProjectionPolicy))
+	, ViewportPreview(MakeShared< FDisplayClusterViewportPreview, ESPMode::ThreadSafe>(InConfiguration, ViewportId))
 	, UninitializedProjectionPolicy(InProjectionPolicy)
 {
 	check(!ClusterNodeId.IsEmpty());
-	check(!ViewportId.IsEmpty());
+	check(!ViewportBaseId.IsEmpty());
 	check(UninitializedProjectionPolicy.IsValid());
+
+	// Initialize ICVFX viewport
+	if (EnumHasAnyFlags(InViewportFlags, EDisplayClusterViewportFlags::ICVFX_AnyRole))
+	{
+		// ICVFX viewports are not directly visible on the final frame texture (back buffer).
+		// They are composed using ICVFX shaders.
+		RenderSettings.bVisible = false;
+
+		// All ICVFX viewports should have a flag to manage it properly
+		// Mark as internal resource
+		EnumAddFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::InternalResource);
+
+		// Backward-compatibility bridge: derive legacy EDisplayClusterViewportRuntimeICVFXFlags
+		// from the new EDisplayClusterViewportFlags until the legacy runtime enum is removed.
+		FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateLegacyRuntimeICVFXFlagsFromViewportFlags(*this);
+	}
 
 	if (FDisplayClusterViewportManagerProxy* ViewportManagerProxy = Configuration->Proxy->GetViewportManagerProxyImpl())
 	{
@@ -272,9 +299,17 @@ void FDisplayClusterViewport::Initialize()
 	ViewportPreview->Initialize(*this);
 }
 
-void FDisplayClusterViewport::ReleaseTextures()
+void FDisplayClusterViewport::ReleaseAllResources()
 {
+	// Release viewport-owned render resources (textures, RTT).
 	Resources.ReleaseAllResources();
+
+	// Release material/view-state references on the game thread.
+	CleanupViewState();
+
+	// Drop game-thread view state references held by this viewport.
+	// The viewport proxy keeps its own copy of these references.
+	ViewStates.Reset();
 }
 
 void FDisplayClusterViewport::OnHandleStartScene()
@@ -387,6 +422,12 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 
 	// Handle depth of field parameters
 	CameraDepthOfField.SetupSceneView(InOutView);
+
+	// Handle AutoExposure for this viewport
+	if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
+	{
+		ViewportManager->AutoExposure->ConfigureAutoExposureForSceneView(*this, ContextNum, InOutView);
+	}
 
 	// Handle DisplayDevice
 	if (UDisplayClusterDisplayDeviceBaseComponent* InDisplayDeviceComponent = GetDisplayDeviceComponent(Configuration->GetPreviewSettings().DisplayDeviceRootActorType))
@@ -754,6 +795,15 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 		Context.RenderTargetRect = RenderTargetRect;
 		Context.TileDestRect = TileDestRect;
 		Context.ContextSize = ContextSize;
+
+		if (OverscanRuntimeSettings.bIsEnabled)
+		{
+			Context.OverscanInnerRenderTargetRect = OverscanRuntimeSettings.OverscanPixels.GetInnerRect(RenderTargetRect);
+		}
+		else
+		{
+			Context.OverscanInnerRenderTargetRect = RenderTargetRect;
+		}
 
 		// r.ScreenPercentage
 		switch (RenderSettings.CaptureMode)

@@ -5,6 +5,8 @@
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationProxy.h"
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameSettings.h"
 
+#include "Render/Viewport/Containers/DisplayClusterViewport_InternalEnums.h"
+
 #include "SceneTypes.h"
 #include "Misc/DisplayClusterObjectRef.h"
 #include "Templates/SharedPointer.h"
@@ -12,6 +14,8 @@
 class FDisplayClusterViewportConfigurationProxy;
 class FDisplayClusterViewportManager;
 class FDisplayClusterViewportManagerProxy;
+class FDisplayClusterViewport; 
+class IDisplayClusterProjectionPolicy;
 class ADisplayClusterRootActor;
 class UDisplayClusterConfigurationData;
 struct FDisplayClusterConfigurationRenderFrame;
@@ -90,6 +94,11 @@ public:
 		return RenderFrameSettings.IsPreviewRendering();
 	}
 
+	virtual bool IsClusterRendering() const override
+	{
+		return RenderFrameSettings.IsClusterRendering();
+	}
+
 	virtual bool IsTechvisEnabled() const override
 	{
 		return RenderFrameSettings.IsTechvisEnabled();
@@ -104,6 +113,82 @@ public:
 
 	virtual const float GetWorldToMeters() const override;
 	// ~~END IDisplayClusterViewportConfiguration
+
+public:
+	/**
+	* Builds a viewport name that is unique within the cluster.
+	*
+	* The name is composed from the current cluster node ID(from this configuration),
+	* the base viewport ID, the viewport usage type, and optionally a tile position
+	* to disambiguate tiled viewports.
+	*
+	* @param InViewportBaseId Base viewport identifier.
+	* @param InViewportFlags  Usage flags of the viewport (e.g. InCamera/LightCard/Tile, etc.).
+	* @param InOptTilePos     Optional parameter for tile viewport position
+	*
+	* @return A viewport name string unique within the cluster.
+	*/
+	FString BuildViewportName(
+		const FString& InViewportBaseId,
+		const EDisplayClusterViewportFlags InViewportFlags,
+		const FIntPoint* InOptTilePos = nullptr);
+
+	/**
+	* Creates a projection policy instance with type "link" or "camera" for ICVFX viewport.
+	*
+	* @param InViewportBaseId The base viewport identifier (before ICVFX unique naming).
+	* @param InViewportFlags  Usage flags of the viewport (e.g. InCamera/LightCard/Tile, etc.).
+	*
+	* @return A thread-safe shared pointer to the created projection policy.
+	*/
+	TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> CreateProjectionPolicy_ICVFXViewport(
+		const FString& InViewportBaseId,
+		const EDisplayClusterViewportFlags InViewportFlags);
+
+	/**
+	* Creates a projection policy instance with type "link" for Tile viewport.
+	*
+	* @param InViewportBaseId The base viewport identifier (before ICVFX unique naming).
+	* @param InViewportFlags  Usage flags of the viewport (e.g. InCamera/LightCard/Tile, etc.).
+	* @param InTilePos        Tile viewport position
+	*
+	* @return A thread-safe shared pointer to the created projection policy.
+	*/
+	TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> CreateProjectionPolicy_TileViewport(
+		const FString& InViewportBaseId,
+		const EDisplayClusterViewportFlags InViewportFlags,
+		const FIntPoint& InTilePos);
+
+	/**
+	*Creates and initializes a new nDisplay viewport.
+	*
+	* @param InViewportBaseId   The base viewport identifier (before ICVFX unique naming).
+	* @param InProjectionPolicy Projection policy assigned to the viewport
+	* @param InViewportFlags    Usage flags of the viewport (e.g. InCamera/LightCard/Tile, etc.).
+	* @param InOptTilePos       Optional parameter for tile viewport position
+	*
+	* @return A raw pointer to the created FDisplayClusterViewport or nullptr in case of failure.
+	*/
+	FDisplayClusterViewport* CreateViewport(
+		const FString& InViewportBaseId,
+		const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy,
+		const EDisplayClusterViewportFlags InViewportFlags,
+		const FIntPoint* InOptTilePos = nullptr);
+
+	/**
+	* Finds a viewport instance by identifier and usage type.
+	*
+	* @param InViewportBaseId The base viewport identifier (before ICVFX unique naming).
+	* @param InViewportFlags  Usage flags of the viewport (e.g. InCamera/LightCard/Tile, etc.).
+	* @param InOptTilePos     Optional parameter for tile viewport position
+	*
+	* @return A pointer to the matching FDisplayClusterViewport,
+	*         or nullptr if no viewport matches the given criteria.
+	*/
+	FDisplayClusterViewport* FindViewport(
+		const FString& InViewportBaseId,
+		const EDisplayClusterViewportFlags InViewportFlags = EDisplayClusterViewportFlags::None,
+		const FIntPoint* InOptTilePos = nullptr) const;
 
 public:
 	/** Get a pointer to the DC ViewportManager if it still exists. */

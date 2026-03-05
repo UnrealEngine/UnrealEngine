@@ -43,7 +43,7 @@ public:
 	* @param InViewport         - (in) the viewport who ask for this setup
 	* @param InUpscalerSettings - (in) the settings to apply for view
 	* @param InViewFamily       - (in) ViewFamily that own this view.
-	* @param InOutViews         - (in, out) The views that will be configured. 
+	* @param InOutView          - (in, out) The view that will be configured. 
 	*/
 	static void SetupSceneView(
 		const FDisplayClusterViewport& InViewport,

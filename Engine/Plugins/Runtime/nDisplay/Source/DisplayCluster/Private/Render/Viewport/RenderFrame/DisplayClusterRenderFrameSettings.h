@@ -108,6 +108,9 @@ public:
 	/** Current frame is preview. */
 	bool IsPreviewRendering() const;
 
+	/** Returns true if this DCRA is using cluster rendering. */
+	bool IsClusterRendering() const;
+
 	/** Returns true, if Techvis is used. */
 	bool IsTechvisEnabled() const;
 

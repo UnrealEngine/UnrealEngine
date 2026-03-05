@@ -50,7 +50,23 @@ class FDisplayClusterViewportProxy
 	, public TSharedFromThis<FDisplayClusterViewportProxy, ESPMode::ThreadSafe>
 {
 public:
-	FDisplayClusterViewportProxy(const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration, const FString& InViewportId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy);
+	/**
+	* Creates a viewport proxy instance.
+	* 
+	* @param InConfiguration    Viewport configuration object (thread-safe).
+	* @param InViewportBaseId   The base viewport identifier (before ICVFX unique naming).
+	* @param InViewportFlags    Usage type of the viewport (e.g. InCamera, Chromakey, LightCard).
+	* @param InViewportId       A viewport name string unique within the cluster.
+	* @param InProjectionPolicy Projection policy assigned to the viewport
+	*                           (defines how the scene is projected/rendered).
+	*/
+	FDisplayClusterViewportProxy(
+		const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration,
+		const FString& InViewportBaseId,
+		const EDisplayClusterViewportFlags InViewportFlags,
+		const FString& InViewportId,
+		const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy);
+
 	virtual ~FDisplayClusterViewportProxy();
 
 public:
@@ -68,6 +84,16 @@ public:
 	virtual const IDisplayClusterViewportConfigurationProxy& GetConfigurationProxy() const override
 	{
 		return *ConfigurationProxy;
+	}
+
+	virtual EDisplayClusterViewportFlags GetViewportFlags() const override
+	{
+		return ViewportFlags;
+	}
+
+	virtual FString GetBaseId() const override
+	{
+		return ViewportBaseId;
 	}
 
 	virtual FString GetId() const override
@@ -251,8 +277,8 @@ public:
 	 */
 	void PostResolveViewport_RenderThread(FRHICommandListImmediate& RHICmdList) const;
 
-	/** Release all textures. */
-	void ReleaseTextures_RenderThread();
+	/** Release all resources on the rendering thread. */
+	void ReleaseAllResources_RenderThread();
 
 	inline bool FindContext_RenderThread(const int32 ViewIndex, uint32* OutContextNum)
 	{
@@ -332,7 +358,15 @@ public:
 	// Configuration for proxy
 	const TSharedRef<FDisplayClusterViewportConfigurationProxy, ESPMode::ThreadSafe> ConfigurationProxy;
 
-	/** Unique viewport name. */
+	// Base viewport identifier. 
+	// May not be unique across ICVFX viewports (multiple viewports can share the same base ID).
+	const FString ViewportBaseId;
+
+	// Usage type of the viewport (e.g. InCamera, Chromakey, LightCard).
+	const EDisplayClusterViewportFlags ViewportFlags;
+
+	// Final unique viewport identifier. 
+	// Guaranteed to be unique across the entire cluster (includes node ID and usage type if needed).
 	const FString ViewportId;
 
 	/** Cluster node name. */

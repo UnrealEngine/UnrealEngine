@@ -12,6 +12,7 @@
 
 #include "CineCameraActor.h"
 
+#include "DisplayClusterConfigurationTypes_AutoExposure.h"
 #include "DisplayClusterConfigurationTypes_Upscaler.h"
 #include "DisplayClusterConfigurationTypes_Media.h"
 #include "DisplayClusterConfigurationTypes_PostRender.h"
@@ -948,7 +949,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Viewports, meta = (DisplayName = "Default Upscaler Settings"))
 	FDisplayClusterConfigurationUpscalerSettings OuterViewportUpscalerSettings;
 
-
 	// Hide list for all icvfx viewports (outer, inner, cameras, etc)
 	// (This allow to hide all actors from layers for icvfx render logic)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Viewports, meta = (DisplayName = "Content Hidden from Entire Cluster", ToolTip = "Content specified here will not appear anywhere in the nDisplay cluster", Substitutions = "LayersTooltip = Layers hidden from the entire nDisplay cluster, ActorsTooltip = Actors hidden from the entire nDisplay cluster"))
@@ -973,6 +973,10 @@ public:
 	/** OpenColorIO configuration for the Outer viewports. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OCIO", meta = (DisplayName = "Outer Viewports OCIO"))
 	FDisplayClusterConfigurationICVFX_ViewportOCIO ViewportOCIO;
+
+	/** Entire cluster Auto Exposure settings. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Exposure", meta = (DisplayName = "Auto Exposure Settings"))
+	FDisplayClusterConfiguration_AutoExposureSettings AutoExposureSettings;
 
 	/** Global chromakey settings that all ICVFX camera components can opt to use */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chromakey")

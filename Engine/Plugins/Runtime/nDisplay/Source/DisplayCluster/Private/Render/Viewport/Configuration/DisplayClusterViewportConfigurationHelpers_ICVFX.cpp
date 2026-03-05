@@ -11,7 +11,6 @@
 
 #include "Render/Viewport/DisplayClusterViewport.h"
 #include "Render/Viewport/DisplayClusterViewportManager.h"
-#include "Render/Viewport/DisplayClusterViewportStrings.h"
 #include "Render/Viewport/DisplayClusterViewportHelpers.h"
 
 #include "DisplayClusterRootActor.h"
@@ -46,54 +45,68 @@
 #include "TextureResource.h"
 
 ////////////////////////////////////////////////////////////////////////////////
-namespace UE::DisplayCluster::Viewport::ConfigurationHelpers_ICVFX
-{
-	// Return unique ICVFX name
-	static FString ImplGetNameICVFX(const FString& InClusterNodeId, const FString& InViewportId, const FString& InResourceId, const FString& InResourceSuffixId)
-	{
-		check(!InClusterNodeId.IsEmpty());
-		check(!InViewportId.IsEmpty());
-		check(!InResourceId.IsEmpty());
-
-		return FString::Printf(TEXT("%s_%s_%s_%s%s"), *InClusterNodeId, DisplayClusterViewportStrings::icvfx::prefix, *InViewportId, *InResourceId, *InResourceSuffixId);
-	}
-};
-using namespace UE::DisplayCluster::Viewport::ConfigurationHelpers_ICVFX;
-
-////////////////////////////////////////////////////////////////////////////////
 // FDisplayClusterViewportConfigurationHelpers_ICVFX
 ////////////////////////////////////////////////////////////////////////////////
-bool FDisplayClusterViewportConfigurationHelpers_ICVFX::CreateProjectionPolicyICVFX(FDisplayClusterViewportConfiguration& InConfiguration, const FString& InViewportId, const FString& InResourceId, const FString& InResourceSuffixId, bool bIsCameraProjection, TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& OutProjPolicy)
+void FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateLegacyRuntimeICVFXFlagsFromViewportFlags(FDisplayClusterViewport& InOutViewport)
 {
-	const FString& ClusterNodeId = InConfiguration.GetClusterNodeId();
-	if (ClusterNodeId.IsEmpty())
+	// TODO: Deprecate and remove the duplicate flags from EDisplayClusterViewportRuntimeICVFXFlags.
+	// They have been moved to EDisplayClusterViewportFlags.
+
+	// Temporary bridge: mirror legacy ICVFX flags from EDisplayClusterViewportFlags into
+	// EDisplayClusterViewportRuntimeICVFXFlags until the old flags are removed.
+	FDisplayClusterViewport_RenderSettingsICVFX& RenderSettingsICVFX = InOutViewport.GetRenderSettingsICVFXImpl();
+	if (EnumHasAnyFlags(InOutViewport.ViewportFlags, EDisplayClusterViewportFlags::ICVFX_InnerFrustum))
 	{
-		return false;
+		// Add viewport ICVFX usage as Incamera
+		EnumAddFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::InCamera);
 	}
-
-	FDisplayClusterConfigurationProjection CameraProjectionPolicyConfig;
-	CameraProjectionPolicyConfig.Type = bIsCameraProjection ? DisplayClusterProjectionStrings::projection::Camera : DisplayClusterProjectionStrings::projection::Link;
-
-	// Create projection policy for viewport
-	OutProjPolicy = FDisplayClusterViewportManager::CreateProjectionPolicy(ImplGetNameICVFX(ClusterNodeId, InViewportId, InResourceId, InResourceSuffixId), &CameraProjectionPolicyConfig);
-
-	if (!OutProjPolicy.IsValid())
+	else if (EnumHasAnyFlags(InOutViewport.ViewportFlags, EDisplayClusterViewportFlags::ICVFX_ChromaKey))
 	{
-		UE_LOG(LogDisplayClusterViewport, Error, TEXT("ICVFX Viewport '%s': projection policy for resource '%s%s' not created for node '%s'."), *InViewportId, *InResourceId, *InResourceSuffixId,*ClusterNodeId);
-		return false;
+		// Add viewport ICVFX usage as Chromakey
+		EnumAddFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Chromakey);
 	}
+	else if (EnumHasAnyFlags(InOutViewport.ViewportFlags, EDisplayClusterViewportFlags::ICVFX_LightCard))
+	{
+		// Add viewport ICVFX usage as Lightcard
+		EnumAddFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Lightcard);
 
-	return true;
-}
+		// Add LC viewport position flag
+		if (EnumHasAnyFlags(InOutViewport.ViewportFlags, EDisplayClusterViewportFlags::ICVFX_Modifier_RenderOverInnerFrustum))
+		{
+			EnumAddFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::OverInFrustum);
+		}
+		else if (EnumHasAnyFlags(InOutViewport.ViewportFlags, EDisplayClusterViewportFlags::ICVFX_Modifier_RenderUnderInnerFrustum))
+		{
+			EnumAddFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::UnderInFrustum);
+		}
+		else
+		{
+			check(false); // invalid flag settings
+		}
+	}
+	else if (EnumHasAnyFlags(InOutViewport.ViewportFlags, EDisplayClusterViewportFlags::ICVFX_UVLightCard))
+	{
+		// Add viewport ICVFX usage as UVLightcard
+		EnumAddFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::UVLightcard);
 
-FString FDisplayClusterViewportConfigurationHelpers_ICVFX::BuildCameraViewportId(const FString& InClusterNodeId, const FString& InCameraName)
-{
-	return ImplGetNameICVFX(
-		InClusterNodeId,
-		InCameraName,
-		DisplayClusterViewportStrings::icvfx::camera,
-		DisplayClusterViewportStrings::icvfx::suffix::none
-	);
+		// Add LC viewport position flag
+		if (EnumHasAnyFlags(InOutViewport.ViewportFlags, EDisplayClusterViewportFlags::ICVFX_Modifier_RenderOverInnerFrustum))
+		{
+			EnumAddFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::OverInFrustum);
+		}
+		else if (EnumHasAnyFlags(InOutViewport.ViewportFlags, EDisplayClusterViewportFlags::ICVFX_Modifier_RenderUnderInnerFrustum))
+		{
+			EnumAddFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::UnderInFrustum);
+		}
+		else
+		{
+			check(false); // invalid flag settings
+		}
+	}
+	else
+	{
+		check(false); // invalid flag settings
+	}
 }
 
 bool FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraProjectionSettingsICVFX(FDisplayClusterViewportConfiguration& InConfiguration, UDisplayClusterICVFXCameraComponent& InCameraComponent, const FDisplayClusterConfigurationICVFX_CameraSettings& InCameraSettings, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy)
@@ -119,70 +132,30 @@ bool FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraProjectionSe
 	return DisplayClusterProjectionAPI.CameraPolicySetCamera(InProjectionPolicy, &InCameraComponent, PolicyCameraSettings);
 }
 
-bool FDisplayClusterViewportConfigurationHelpers_ICVFX::CreateProjectionPolicyCameraICVFX(FDisplayClusterViewportConfiguration& InConfiguration, UDisplayClusterICVFXCameraComponent& InCameraComponent, const FDisplayClusterConfigurationICVFX_CameraSettings& InCameraSettings, TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& OutProjPolicy)
+TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> FDisplayClusterViewportConfigurationHelpers_ICVFX::CreateProjectionPolicyCameraICVFX(FDisplayClusterViewportConfiguration& InConfiguration, UDisplayClusterICVFXCameraComponent& InCameraComponent, const FDisplayClusterConfigurationICVFX_CameraSettings& InCameraSettings)
 {
-	return CreateProjectionPolicyICVFX(InConfiguration, InCameraComponent.GetCameraUniqueId(), DisplayClusterViewportStrings::icvfx::camera, DisplayClusterViewportStrings::icvfx::suffix::none, true, OutProjPolicy)
-		&& UpdateCameraProjectionSettingsICVFX(InConfiguration, InCameraComponent, InCameraSettings, OutProjPolicy);
-}
+	TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> OutProjPolicy =
+		InConfiguration.CreateProjectionPolicy_ICVFXViewport(InCameraComponent.GetCameraUniqueId(), EDisplayClusterViewportFlags::ICVFX_InnerFrustum);
 
-FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_ICVFX::FindViewportICVFX(FDisplayClusterViewportConfiguration& InConfiguration, const FString& InViewportId, const FString& InResourceId, const FString& InResourceSuffixId)
-{
-	if (FDisplayClusterViewportManager* ViewportManager = InConfiguration.GetViewportManagerImpl())
+	if (OutProjPolicy.IsValid() && UpdateCameraProjectionSettingsICVFX(InConfiguration, InCameraComponent, InCameraSettings, OutProjPolicy))
 	{
-		TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> Viewport = ViewportManager->ImplFindViewport(ImplGetNameICVFX(InConfiguration.GetClusterNodeId(), InViewportId, InResourceId, InResourceSuffixId));
-
-		return Viewport.Get();
+		return OutProjPolicy;
 	}
 
 	return nullptr;
-}
-
-FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_ICVFX::CreateViewportICVFX(FDisplayClusterViewportConfiguration& InConfiguration, const FString& InViewportId, const FString& InResourceId, const FString& InResourceSuffixId, TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy)
-{
-	check(InProjectionPolicy.IsValid());
-
-	if (FDisplayClusterViewportManager* ViewportManager = InConfiguration.GetViewportManagerImpl())
-	{
-		// Create viewport for new projection policy
-		TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> NewViewport = ViewportManager->ImplCreateViewport(ImplGetNameICVFX(InConfiguration.GetClusterNodeId(), InViewportId, InResourceId, InResourceSuffixId), InProjectionPolicy);
-		if (NewViewport.IsValid())
-		{
-			// Gain direct access to internal resources of the NewViewport:
-			FDisplayClusterViewport_RenderSettings&           InOutRenderSettings = NewViewport->GetRenderSettingsImpl();
-			FDisplayClusterViewport_RenderSettingsICVFX& InOutRenderSettingsICVFX = NewViewport->GetRenderSettingsICVFXImpl();
-
-			// Mark as internal resource
-			EnumAddFlags(InOutRenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::InternalResource);
-
-			// Dont show ICVFX composing viewports on frame target
-			InOutRenderSettings.bVisible = false;
-
-			return NewViewport.Get();
-		}
-	}
-
-	return nullptr;
-}
-
-FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_ICVFX::FindCameraViewport(FDisplayClusterViewportConfiguration& InConfiguration, UDisplayClusterICVFXCameraComponent& InCameraComponent)
-{
-	return FindViewportICVFX(InConfiguration, InCameraComponent.GetCameraUniqueId(), DisplayClusterViewportStrings::icvfx::camera, DisplayClusterViewportStrings::icvfx::suffix::none);
 }
 
 FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_ICVFX::GetOrCreateCameraViewport(FDisplayClusterViewportConfiguration& InConfiguration, UDisplayClusterICVFXCameraComponent& InCameraComponent, const FDisplayClusterConfigurationICVFX_CameraSettings& InCameraSettings)
 {
-	FDisplayClusterViewport* CameraViewport = FindCameraViewport(InConfiguration, InCameraComponent);
-	if (CameraViewport == nullptr)
+	FDisplayClusterViewport* CameraViewport = InConfiguration.FindViewport(InCameraComponent.GetCameraUniqueId(), EDisplayClusterViewportFlags::ICVFX_InnerFrustum);
+	if (!CameraViewport)
 	{
-		// Create new camera viewport
-		TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> CameraProjectionPolicy;
-		if (!CreateProjectionPolicyCameraICVFX(InConfiguration, InCameraComponent, InCameraSettings, CameraProjectionPolicy))
-		{
-			return nullptr;
-		}
-
-		CameraViewport = CreateViewportICVFX(InConfiguration, InCameraComponent.GetCameraUniqueId(), DisplayClusterViewportStrings::icvfx::camera, DisplayClusterViewportStrings::icvfx::suffix::none, CameraProjectionPolicy);
-		if (CameraViewport == nullptr)
+		// Create viewport instance
+		CameraViewport = InConfiguration.CreateViewport(
+			InCameraComponent.GetCameraUniqueId(),
+			CreateProjectionPolicyCameraICVFX(InConfiguration, InCameraComponent, InCameraSettings),
+			EDisplayClusterViewportFlags::ICVFX_InnerFrustum);
+		if(!CameraViewport)
 		{
 			return nullptr;
 		}
@@ -197,8 +170,6 @@ FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_ICVFX::GetO
 	// Mark viewport as used
 	EnumRemoveFlags(InOutRenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Unused);
 
-	// Add viewport ICVFX usage as Incamera
-	EnumAddFlags(InOutRenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::InCamera);
 
 	return CameraViewport;
 }
@@ -259,24 +230,24 @@ TArray<TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>> FDisplayCluster
 {
 	TArray<TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>> OutViewports;
 
-	// Search for rendered camera viewport on other cluster nodes
-	const EDisplayClusterViewportRuntimeICVFXFlags InRuntimeFlagsMask = bGetChromakey ? EDisplayClusterViewportRuntimeICVFXFlags::Chromakey : EDisplayClusterViewportRuntimeICVFXFlags::InCamera;
-	const FString ViewportTypeId = bGetChromakey ? DisplayClusterViewportStrings::icvfx::chromakey : DisplayClusterViewportStrings::icvfx::camera;
+	// Filter viewports by usage flags
+	const EDisplayClusterViewportFlags ExpectedViewportFlags = bGetChromakey
+		? EDisplayClusterViewportFlags::ICVFX_ChromaKey
+		: EDisplayClusterViewportFlags::ICVFX_InnerFrustum;
 
 	if (FDisplayClusterViewportManager* ViewportManager = InConfiguration.GetViewportManagerImpl())
 	{
 		for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : ViewportManager->ImplGetEntireClusterViewports())
 		{
 			if (ViewportIt.IsValid()
-				&& EnumHasAnyFlags(ViewportIt->GetRenderSettingsICVFX().RuntimeFlags, InRuntimeFlagsMask)
+				&& EnumHasAnyFlags(ViewportIt->ViewportFlags, ExpectedViewportFlags)
 				&& ( ViewportIt->GetViewportResources(EDisplayClusterViewportResource::InputShaderResources).Num() > 0
 					&& ViewportIt->GetViewportResources(EDisplayClusterViewportResource::InputShaderResources)[0] != nullptr
 					&& ViewportIt->GetContexts().Num() > 0)
 				&& (!ViewportIt->GetRenderSettings().IsViewportOverridden()))
 			{
-				// this is incamera viewport. Check by name
-				const FString RequiredViewportId = ImplGetNameICVFX(ViewportIt->GetClusterNodeId(), InICVFXCameraId, ViewportTypeId, DisplayClusterViewportStrings::icvfx::suffix::none);
-				if (RequiredViewportId.Equals(ViewportIt->GetId()))
+				// This is InCamera based viewport. Check by the base name.
+				if (ViewportIt->ViewportBaseId == InICVFXCameraId)
 				{
 					OutViewports.Add(ViewportIt);
 				}
@@ -360,18 +331,13 @@ bool FDisplayClusterViewportConfigurationHelpers_ICVFX::PreviewReuseChromakeyVie
 FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_ICVFX::GetOrCreateChromakeyViewport(FDisplayClusterViewportConfiguration& InConfiguration, UDisplayClusterICVFXCameraComponent& InCameraComponent, const FDisplayClusterConfigurationICVFX_CameraSettings& InCameraSettings)
 {
 	const FString InICVFXCameraId = InCameraComponent.GetCameraUniqueId();
-	FDisplayClusterViewport* ChromakeyViewport = FindViewportICVFX(InConfiguration, InICVFXCameraId, DisplayClusterViewportStrings::icvfx::chromakey, DisplayClusterViewportStrings::icvfx::suffix::none);
-
-	// Create new chromakey viewport
+	FDisplayClusterViewport* ChromakeyViewport = InConfiguration.FindViewport(InICVFXCameraId, EDisplayClusterViewportFlags::ICVFX_ChromaKey);
 	if (ChromakeyViewport == nullptr)
 	{
-		TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> ChromakeyProjectionPolicy;
-		if (!CreateProjectionPolicyICVFX(InConfiguration, InICVFXCameraId, DisplayClusterViewportStrings::icvfx::chromakey, DisplayClusterViewportStrings::icvfx::suffix::none, false, ChromakeyProjectionPolicy))
-		{
-			return nullptr;
-		}
-
-		ChromakeyViewport = CreateViewportICVFX(InConfiguration, InICVFXCameraId, DisplayClusterViewportStrings::icvfx::chromakey, DisplayClusterViewportStrings::icvfx::suffix::none, ChromakeyProjectionPolicy);
+		ChromakeyViewport = InConfiguration.CreateViewport(
+			InICVFXCameraId,
+			InConfiguration.CreateProjectionPolicy_ICVFXViewport(InICVFXCameraId, EDisplayClusterViewportFlags::ICVFX_ChromaKey),
+			EDisplayClusterViewportFlags::ICVFX_ChromaKey);
 		if (ChromakeyViewport == nullptr)
 		{
 			return nullptr;
@@ -387,28 +353,24 @@ FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_ICVFX::GetO
 	// Mark viewport as used
 	EnumRemoveFlags(InOutRenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Unused);
 
-	// Add viewport ICVFX usage as Chromakey
-	EnumAddFlags(InOutRenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Chromakey);
-
 	return ChromakeyViewport;
 }
 
 FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_ICVFX::GetOrCreateLightcardViewport(FDisplayClusterViewport& BaseViewport, const bool bOverInFrustum)
 {
 	// Create new lightcard viewport
-	const FString ResourceId = DisplayClusterViewportStrings::icvfx::lightcard;
-	const FString ResourceSuffixId = bOverInFrustum ? DisplayClusterViewportStrings::icvfx::suffix::over : DisplayClusterViewportStrings::icvfx::suffix::under;
+	const EDisplayClusterViewportFlags ViewportFlags= bOverInFrustum
+		? EDisplayClusterViewportFlags::ICVFX_LightCard | EDisplayClusterViewportFlags::ICVFX_Modifier_RenderOverInnerFrustum
+		: EDisplayClusterViewportFlags::ICVFX_LightCard | EDisplayClusterViewportFlags::ICVFX_Modifier_RenderUnderInnerFrustum;
 
-	FDisplayClusterViewport* LightcardViewport = FindViewportICVFX(*BaseViewport.Configuration, BaseViewport.GetId(), ResourceId, ResourceSuffixId);
+	FDisplayClusterViewport* LightcardViewport = BaseViewport.Configuration->FindViewport(BaseViewport.GetId(), ViewportFlags);
 	if (LightcardViewport == nullptr)
 	{
-		TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> LightcardProjectionPolicy;
-		if (!CreateProjectionPolicyICVFX(*BaseViewport.Configuration, BaseViewport.GetId(), ResourceId, ResourceSuffixId, false, LightcardProjectionPolicy))
-		{
-			return nullptr;
-		}
+		LightcardViewport = BaseViewport.Configuration->CreateViewport(
+			BaseViewport.GetId(),
+			BaseViewport.Configuration->CreateProjectionPolicy_ICVFXViewport(BaseViewport.GetId(), ViewportFlags),
+			ViewportFlags);
 
-		LightcardViewport = CreateViewportICVFX(*BaseViewport.Configuration, BaseViewport.GetId(), ResourceId, ResourceSuffixId, LightcardProjectionPolicy);
 		if (LightcardViewport == nullptr)
 		{
 			return nullptr;
@@ -427,31 +389,24 @@ FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_ICVFX::GetO
 	// Mark viewport as used
 	EnumRemoveFlags(InOutRenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Unused);
 
-	// Add viewport ICVFX usage as Lightcard
-	EnumAddFlags(InOutRenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Lightcard);
-
-	// Add LC viewport position flag
-	EnumAddFlags(InOutRenderSettingsICVFX.RuntimeFlags, bOverInFrustum ? EDisplayClusterViewportRuntimeICVFXFlags::OverInFrustum : EDisplayClusterViewportRuntimeICVFXFlags::UnderInFrustum);
-
 	return LightcardViewport;
 }
 
 FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_ICVFX::GetOrCreateUVLightcardViewport(FDisplayClusterViewport& BaseViewport, const bool bOverInFrustum)
 {
-	// Create new lightcard viewport
-	const FString ResourceId = DisplayClusterViewportStrings::icvfx::uv_lightcard;
-	const FString ResourceSuffixId = bOverInFrustum ? DisplayClusterViewportStrings::icvfx::suffix::over : DisplayClusterViewportStrings::icvfx::suffix::under;
+	// Create new UV lightcard viewport
+	const EDisplayClusterViewportFlags ViewportFlags = bOverInFrustum
+		? EDisplayClusterViewportFlags::ICVFX_UVLightCard | EDisplayClusterViewportFlags::ICVFX_Modifier_RenderOverInnerFrustum
+		: EDisplayClusterViewportFlags::ICVFX_UVLightCard | EDisplayClusterViewportFlags::ICVFX_Modifier_RenderUnderInnerFrustum;
 
-	FDisplayClusterViewport* UVLightcardViewport = FindViewportICVFX(*BaseViewport.Configuration, BaseViewport.GetId(), ResourceId, ResourceSuffixId);
+	FDisplayClusterViewport* UVLightcardViewport = BaseViewport.Configuration->FindViewport(BaseViewport.GetId(), ViewportFlags);
 	if (UVLightcardViewport == nullptr)
 	{
-		TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> UVLightcardProjectionPolicy;
-		if (!CreateProjectionPolicyICVFX(*BaseViewport.Configuration, BaseViewport.GetId(), ResourceId, ResourceSuffixId, false, UVLightcardProjectionPolicy))
-		{
-			return nullptr;
-		}
-
-		UVLightcardViewport = CreateViewportICVFX(*BaseViewport.Configuration, BaseViewport.GetId(), ResourceId, ResourceSuffixId, UVLightcardProjectionPolicy);
+		UVLightcardViewport = BaseViewport.Configuration->CreateViewport(
+			BaseViewport.GetId(),
+			BaseViewport.Configuration->CreateProjectionPolicy_ICVFXViewport(BaseViewport.GetId(), ViewportFlags),
+			ViewportFlags);
+		
 		if (UVLightcardViewport == nullptr)
 		{
 			return nullptr;
@@ -466,12 +421,6 @@ FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_ICVFX::GetO
 
 	// Mark viewport as used
 	EnumRemoveFlags(InOutRenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Unused);
-
-	// Add viewport ICVFX usage as Lightcard
-	EnumAddFlags(InOutRenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::UVLightcard);
-
-	// Add LC viewport position flag
-	EnumAddFlags(InOutRenderSettingsICVFX.RuntimeFlags, bOverInFrustum ? EDisplayClusterViewportRuntimeICVFXFlags::OverInFrustum : EDisplayClusterViewportRuntimeICVFXFlags::UnderInFrustum);
 
 	return UVLightcardViewport;
 }

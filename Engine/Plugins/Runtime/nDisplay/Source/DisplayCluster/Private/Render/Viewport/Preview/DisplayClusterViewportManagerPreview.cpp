@@ -46,6 +46,12 @@ FString FDisplayClusterViewportManagerPreview::GetClusterNodeId() const
 			{
 				NodeIndex = 0;
 
+				// When rendering of all nodes in the cluster is complete, notify parent.
+				if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
+				{
+					ViewportManager->OnEntireClusterPreviewRendered();
+				}
+
 				// When rendering of all nodes in the cluster is complete, generate events for subscribers
 				OnEntireClusterPreviewGenerated.ExecuteIfBound();
 			}

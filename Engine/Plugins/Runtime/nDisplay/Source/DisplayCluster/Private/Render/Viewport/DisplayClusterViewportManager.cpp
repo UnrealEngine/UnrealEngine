@@ -29,8 +29,8 @@
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationProxy.h"
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration_Viewport.h"
 
-#include "Render/Viewport/DisplayClusterViewportStrings.h"
-#include "Render/Upscaler/DisplayClusterUpscaler.h"
+#include "Render/Features/AutoExposure/DisplayClusterAutoExposure.h"
+#include "Render/Features/DisplayClusterUpscaler.h"
 
 #include "IDisplayClusterWarpBlend.h"
 
@@ -240,6 +240,7 @@ FDisplayClusterViewportManager::FDisplayClusterViewportManager()
 	, PostProcessManager(MakeShared<FDisplayClusterViewportPostProcessManager, ESPMode::ThreadSafe>(Configuration))
 	, LightCardManager(MakeShared<FDisplayClusterViewportLightCardManager, ESPMode::ThreadSafe>(Configuration))
 	, RenderFrameManager(MakeShared<FDisplayClusterRenderFrameManager>(Configuration))
+	, AutoExposure(MakeShared<FDisplayClusterAutoExposure>(Configuration))
 {
 	// Always reset RTT when root actor re-created
 	ResetSceneRenderTargetSize();
@@ -267,7 +268,7 @@ void FDisplayClusterViewportManager::Release()
 	HandleEndScene();
 
 	// Frees GPU memory as fast as possible.
-	ReleaseTextures();
+	ReleaseAllResources();
 
 	// This is a flag to check in the destructor that Release() has been called before.
 	bReleaseFunctionCalledBeforeDestructor = true;
@@ -314,28 +315,31 @@ FDisplayClusterViewportManager::~FDisplayClusterViewportManager()
 	}
 }
 
-void FDisplayClusterViewportManager::ReleaseTextures()
+void FDisplayClusterViewportManager::ReleaseAllResources()
 {
 	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : ImplGetEntireClusterViewports())
 	{
 		if (ViewportIt.IsValid())
 		{
-			ViewportIt->ReleaseTextures();
+			ViewportIt->ReleaseAllResources();
 		}
 	}
 
 	if (ViewportManagerProxy.IsValid())
 	{
 		// Remove viewport manager proxy on render_thread
-		ENQUEUE_RENDER_COMMAND(DisplayClusterViewportManagerProxy_ReleaseTextures)(
+		ENQUEUE_RENDER_COMMAND(DisplayClusterViewportManagerProxy_ReleaseAllResources)(
 			[ViewportManagerProxy = ViewportManagerProxy](FRHICommandListImmediate& RHICmdList)
 			{
-				ViewportManagerProxy->ReleaseTextures_RenderThread();
+				ViewportManagerProxy->ReleaseAllResources_RenderThread();
 			});
 	}
 
 	// Release RTT manager caches
 	RenderTargetManager->Release();
+
+	// Release AutoExposure inner data
+	AutoExposure->Release();
 }
 
 IDisplayClusterViewportManagerPreview& FDisplayClusterViewportManager::GetViewportManagerPreview()
@@ -759,6 +763,9 @@ void FDisplayClusterViewportManager::InitializeNewFrame()
 
 	// Send updated postprocess data to rendering thread
 	PostProcessManager->FinalizeNewFrame();
+
+	// Update AutoExposure data.
+	AutoExposure->SyncAndComputeAutoExposure();
 }
 
 void FDisplayClusterViewportManager::FinalizeNewFrame()
@@ -775,6 +782,12 @@ void FDisplayClusterViewportManager::FinalizeNewFrame()
 			Viewport->FinalizeNewFrame();
 		}
 	}
+}
+
+void FDisplayClusterViewportManager::OnEntireClusterPreviewRendered()
+{
+	// Forward the "entire cluster preview rendered" event so AutoExposure can refresh its data.
+	AutoExposure->OnEntireClusterPreviewRendered();
 }
 
 FSceneViewFamily::ConstructionValues FDisplayClusterViewportManager::CreateViewFamilyConstructionValues(
@@ -913,31 +926,31 @@ void FDisplayClusterViewportManager::RenderFrame(FViewport* InViewport)
 	ViewportManagerProxy->ImplRenderFrame_GameThread(InViewport);
 }
 
-FDisplayClusterViewport* FDisplayClusterViewportManager::CreateViewport(const FString& InViewportId, const class UDisplayClusterConfigurationViewport& ConfigurationViewport)
+FDisplayClusterViewport* FDisplayClusterViewportManager::CreateViewport(const FString& InViewportBaseId, const class UDisplayClusterConfigurationViewport& ConfigurationViewport)
 {
 	check(IsInGameThread());
 
 	// Check viewport ID
-	if (InViewportId.IsEmpty())
+	if (InViewportBaseId.IsEmpty())
 	{
 		UE_LOG(LogDisplayClusterViewport, Warning, TEXT("Wrong viewport ID"));
 		return nullptr;
 	}
 
 	// ID must be unique
-	if (FindViewport(InViewportId) != nullptr)
+	if (FindViewport(InViewportBaseId) != nullptr)
 	{
-		UE_LOG(LogDisplayClusterViewport, Warning, TEXT("Viewport '%s' already exists"), *InViewportId);
+		UE_LOG(LogDisplayClusterViewport, Warning, TEXT("Viewport '%s' already exists"), *InViewportBaseId);
 
 		return nullptr;
 	}
 
 	// Create projection policy for viewport
-	const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> NewProjectionPolicy = CreateProjectionPolicy(InViewportId, &ConfigurationViewport.ProjectionPolicy);
+	const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> NewProjectionPolicy = CreateProjectionPolicy(InViewportBaseId, &ConfigurationViewport.ProjectionPolicy);
 	if (NewProjectionPolicy.IsValid())
 	{
 		// Create viewport for new projection policy
-		TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> NewViewport = ImplCreateViewport(InViewportId, NewProjectionPolicy);
+		TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> NewViewport = ImplCreateViewport(InViewportBaseId, NewProjectionPolicy);
 		if (NewViewport.IsValid())
 		{
 			FDisplayClusterViewportConfiguration_Viewport::UpdateViewportConfiguration(*NewViewport , ConfigurationViewport);
@@ -946,7 +959,7 @@ FDisplayClusterViewport* FDisplayClusterViewportManager::CreateViewport(const FS
 		}
 	}
 
-	UE_LOG(LogDisplayClusterViewport, Error, TEXT("Viewports '%s' not created."), *InViewportId);
+	UE_LOG(LogDisplayClusterViewport, Error, TEXT("Viewports '%s' not created."), *InViewportBaseId);
 
 	return nullptr;
 }
@@ -957,12 +970,19 @@ IDisplayClusterViewport* FDisplayClusterViewportManager::FindViewport(const FStr
 	return ExistViewport.IsValid() ? ExistViewport.Get() : nullptr;
 }
 
-TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> FDisplayClusterViewportManager::ImplFindViewport(const FString& ViewportId) const
+TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> FDisplayClusterViewportManager::ImplFindViewport(
+	const FString& InViewportBaseId,
+	const EDisplayClusterViewportFlags InViewportFlags,
+	const FIntPoint* InOptTilePos) const
 {
 	check(IsInGameThread());
 
+	// Generate unique viewport name
+	const FString ViewportId = Configuration->BuildViewportName(InViewportBaseId, InViewportFlags, InOptTilePos);
+
 	// Ok, we have a request for a particular viewport. Let's find it.
-	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> const* DesiredViewport = ImplGetEntireClusterViewports().FindByPredicate([ViewportId](const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ItemViewport)
+	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> const* DesiredViewport = ImplGetEntireClusterViewports().FindByPredicate(
+		[ViewportId](const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ItemViewport)
 	{
 		return ItemViewport.IsValid() && ViewportId.Equals(ItemViewport->ViewportId, ESearchCase::IgnoreCase);
 	});
@@ -970,18 +990,18 @@ TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> FDisplayClusterViewport
 	return (DesiredViewport && DesiredViewport->IsValid()) ? *DesiredViewport : nullptr;
 }
 
-FDisplayClusterViewport* FDisplayClusterViewportManager::CreateViewport(const FString& ViewportId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy)
+FDisplayClusterViewport* FDisplayClusterViewportManager::CreateViewport(const FString& InViewportBaseId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy)
 {
 	check(IsInGameThread());
 
-	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> ExistViewport = ImplFindViewport(ViewportId);
+	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> ExistViewport = ImplFindViewport(InViewportBaseId);
 	if (ExistViewport.IsValid())
 	{
 		//add error log: Viewport with name '%s' already exist
 		return nullptr;
 	}
 
-	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> NewViewport = ImplCreateViewport(ViewportId, InProjectionPolicy);
+	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> NewViewport = ImplCreateViewport(InViewportBaseId, InProjectionPolicy);
 
 	return NewViewport.IsValid() ? NewViewport.Get() : nullptr;
 }
@@ -1001,13 +1021,18 @@ bool FDisplayClusterViewportManager::DeleteViewport(const FString& ViewportId)
 	return false;
 }
 
-TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> FDisplayClusterViewportManager::ImplCreateViewport(const FString& ViewportId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy)
+TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> FDisplayClusterViewportManager::ImplCreateViewport(
+	const FString& InViewportBaseId,
+	const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy,
+	const EDisplayClusterViewportFlags InViewportFlags,
+	const FIntPoint* InOptTilePos)
 {
 	check(IsInGameThread());
 	check(InProjectionPolicy.IsValid());
 
 	// Create a new viewport for cluster node used for rendering
-	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> NewViewport = MakeShared<FDisplayClusterViewport>(Configuration, ViewportId, InProjectionPolicy);
+	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> NewViewport = MakeShared<FDisplayClusterViewport>(
+		Configuration, InViewportBaseId, InViewportFlags, InProjectionPolicy, InOptTilePos);
 	if (NewViewport.IsValid())
 	{
 		NewViewport->Initialize();
@@ -1015,7 +1040,7 @@ TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> FDisplayClusterViewport
 		// Add viewport on gamethread
 		EntireClusterViewports.Add(NewViewport);
 		
-		// Raises the stale flag, marking the current frame’s viewport list as needing an update.
+		// Raises the stale flag, marking the current frame's viewport list as needing an update.
 		Configuration->MarkCurrentRenderFrameViewportsOutOfDate();
 
 		if (Configuration->IsSceneOpened())
@@ -1043,7 +1068,7 @@ void FDisplayClusterViewportManager::ImplDeleteViewport(const TSharedPtr<FDispla
 		EntireClusterViewports.RemoveAt(ViewportIndex);
 	}
 
-	// Raises the stale flag, marking the current frame’s viewport list as needing an update.
+	// Raises the stale flag, marking the current frame's viewport list as needing an update.
 	Configuration->MarkCurrentRenderFrameViewportsOutOfDate();
 
 	// Reset RTT size after viewport delete
@@ -1077,7 +1102,7 @@ TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> FDisplayCluster
 	check(InConfigurationProjectionPolicy != nullptr);
 
 	// Generate unique projection policy id from viewport name
-	const FString ProjectionPolicyId = FString::Printf(TEXT("%s_%s"), DisplayClusterViewportStrings::prefix::projection, *InViewportId);
+	const FString ProjectionPolicyId = FString::Printf(TEXT("prj_%s"), *InViewportId);
 
 	IDisplayClusterRenderManager* const DCRenderManager = IDisplayCluster::Get().GetRenderMgr();
 	check(DCRenderManager);

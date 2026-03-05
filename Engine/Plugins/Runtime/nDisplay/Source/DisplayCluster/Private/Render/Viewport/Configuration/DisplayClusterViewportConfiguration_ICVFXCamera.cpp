@@ -19,7 +19,6 @@
 
 #include "Render/Viewport/DisplayClusterViewport.h"
 #include "Render/Viewport/DisplayClusterViewportManager.h"
-#include "Render/Viewport/DisplayClusterViewportStrings.h"
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameSettings.h"
 #include "Render/Viewport/LightCard/DisplayClusterViewportLightCardManager.h"
 
@@ -170,8 +169,9 @@ void FDisplayClusterViewportConfiguration_ICVFXCamera::Update()
 bool FDisplayClusterViewportConfiguration_ICVFXCamera::Initialize()
 {
 	// Create new camera projection policy for camera viewport
-	TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> CameraProjectionPolicy;
-	if (!FDisplayClusterViewportConfigurationHelpers_ICVFX::CreateProjectionPolicyCameraICVFX(Configuration, CameraComponent, GetCameraSettings(), CameraProjectionPolicy))
+	TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> CameraProjectionPolicy =
+		FDisplayClusterViewportConfigurationHelpers_ICVFX::CreateProjectionPolicyCameraICVFX(Configuration, CameraComponent, GetCameraSettings());
+	if (!CameraProjectionPolicy.IsValid())
 	{
 		return false;
 	}

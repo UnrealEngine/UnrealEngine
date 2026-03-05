@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Render/Upscaler/DisplayClusterUpscaler.h"
+#include "Render/Features/DisplayClusterUpscaler.h"
 #include "Render/Viewport/DisplayClusterViewport.h"
 #include "DisplayClusterSceneViewExtensions.h"
 
@@ -13,7 +13,7 @@
 
 using namespace UE::VirtualProduction;
 
-namespace UE::DisplayCluster::Upscaler
+namespace UE::DisplayClusterRender::Features::Upscaler
 {
 	int32 GDisplayClusterRenderUpscaling_HideDisabledMethods = 1;
 	static FAutoConsoleVariableRef CVarDisplayClusterRenderUpscaling_HideDisabledMethods(
@@ -97,17 +97,17 @@ namespace UE::DisplayCluster::Upscaler
 		if (CVarCustomSecondaryScreenPercentage)
 		{
 			const float CustomSecondaryScreenPercentage = CVarCustomSecondaryScreenPercentage->GetFloat();
-		if (CustomSecondaryScreenPercentage > 0.0)
-		{
-			// Override secondary resolution fraction with CVar.
-			return FMath::Min(CustomSecondaryScreenPercentage / 100.0f, 1.0f);
-		}
+			if (CustomSecondaryScreenPercentage > 0.0)
+			{
+				// Override secondary resolution fraction with CVar.
+				return FMath::Min(CustomSecondaryScreenPercentage / 100.0f, 1.0f);
+			}
 		}
 
 #if WITH_EDITOR
 			// Automatically compute secondary resolution fraction from DPI.
 			// When in high res screenshot do not modify screen percentage based on dpi scale
-			if (GIsEditor && !GIsHighResScreenshot)
+			if (GIsEditor && !GIsHighResScreenshot && InDPIScale > 0.0)
 			{
 				static IConsoleVariable* CVarEditorViewportHighDPIPtr = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Editor.Viewport.HighDPI"));
 				if (CVarEditorViewportHighDPIPtr && CVarEditorViewportHighDPIPtr->GetInt() == 0)
@@ -143,7 +143,7 @@ namespace UE::DisplayCluster::Upscaler
 		EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InFeatureLevel);
 		if ((InFeatureLevel >= ERHIFeatureLevel::SM5 && !IsForwardShadingEnabled(ShaderPlatform)))
 		{
-			// MSAA requires deferred renderer
+			// MSAA requires forward shading renderer
 			return false;
 		}
 	
@@ -307,7 +307,7 @@ void FDisplayClusterUpscaler::SetupSceneView(
 	const FSceneViewFamily& InViewFamily,
 	FSceneView& InOutView)
 {
-	using namespace UE::DisplayCluster::Upscaler;
+	using namespace UE::DisplayClusterRender::Features::Upscaler;
 
 	// Get AntiAliasingMethod that can be used.
 	const EDisplayClusterUpscalerAntiAliasingMethod SuitableAntiAliasingMethod = GetSuitableAntiAliasingMethod(InViewport, InUpscalerSettings, InViewFamily, InOutView);
@@ -363,7 +363,7 @@ FName FDisplayClusterUpscaler::PostConfigureViewFamily(
 	FSceneViewFamilyContext& InOutViewFamily,
 	const TArray<FSceneView*>& InOutViews)
 {
-	using namespace UE::DisplayCluster::Upscaler;
+	using namespace UE::DisplayClusterRender::Features::Upscaler;
 
 	// One view per viewfamily
 	check(InOutViewFamily.Views.Num() == 1);
@@ -427,6 +427,12 @@ FName FDisplayClusterUpscaler::PostConfigureViewFamily(
 
 			return UpscalerName;
 		}
+	}
+
+	// Validating that InOutViews is non-empty.
+	if (InOutViews.IsEmpty() || InOutViews[0] == nullptr)
+	{
+		return NAME_None;
 	}
 
 	// Get the upscaler settings from the first SceneView.
@@ -504,7 +510,7 @@ FName FDisplayClusterUpscaler::PostConfigureViewFamily(
 
 void FDisplayClusterUpscaler::InitializeNewFrame()
 {
-	using namespace UE::DisplayCluster::Upscaler;
+	using namespace UE::DisplayClusterRender::Features::Upscaler;
 
 	// Store the upscaler name with function GUID
 	static TMap<FName, FGuid> SceneViewExtensionIsActiveFunctorsMap;

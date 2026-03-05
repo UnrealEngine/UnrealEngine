@@ -39,7 +39,20 @@ public:
 	virtual TSharedRef<class FDisplayClusterViewport, ESPMode::ThreadSafe> ToSharedRef() = 0;
 	virtual TSharedRef<const class FDisplayClusterViewport, ESPMode::ThreadSafe> ToSharedRef() const = 0;
 
+	/** Returns the usage flags of the viewport. */
+	virtual EDisplayClusterViewportFlags GetViewportFlags() const = 0;
+
+	/** Returns the base viewport identifier (not guaranteed to be unique across ICVFX viewports).
+	* Note: For ICVFX viewports returns:
+	*       - The name of the ICVFX camera for InCamera/Chromakey.
+	*       - The name of the Outer viewport for Lightcards.
+	*/
+	virtual FString GetBaseId() const = 0;
+
+	/** Returns the unique viewport identifier, guaranteed to be unique across the entire cluster. */
 	virtual FString GetId() const = 0;
+
+	/** Returns the identifier of the cluster node that owns this viewport. */
 	virtual FString GetClusterNodeId() const = 0;
 
 	/** Get viewport manager configuration interface. */

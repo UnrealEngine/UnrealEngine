@@ -24,7 +24,6 @@
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationHelpers_Visibility.h"
 #include "Render/Viewport/DisplayClusterViewport.h"
 #include "Render/Viewport/DisplayClusterViewportManager.h"
-#include "Render/Viewport/DisplayClusterViewportStrings.h"
 #include "Render/Viewport/LightCard/DisplayClusterViewportLightCardManager.h"
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameSettings.h"
 
@@ -170,15 +169,13 @@ void FDisplayClusterViewportConfiguration_ICVFX::Update()
 
 				if (!ViewportCfg->ICVFX.EnforcedCameraOrder.IsEmpty())
 				{
-					const FString& ClusterNodeId = Configuration.GetClusterNodeId();
-
 					// Build full viewport IDs from camera names using helper
 					for (const FString& CameraName : ViewportCfg->ICVFX.EnforcedCameraOrder)
 					{
 						if (!CameraName.IsEmpty())
 						{
-							const FString ViewportId = FDisplayClusterViewportConfigurationHelpers_ICVFX::BuildCameraViewportId(ClusterNodeId, CameraName);
-							InOutRenderSettingsICVFX.ICVFX.EnforcedCameraOrder.Add(ViewportId);
+							const FString InCameraViewportId = Configuration.BuildViewportName(CameraName, EDisplayClusterViewportFlags::ICVFX_InnerFrustum);
+							InOutRenderSettingsICVFX.ICVFX.EnforcedCameraOrder.Add(InCameraViewportId);
 						}
 					}
 				}
