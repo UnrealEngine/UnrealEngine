@@ -453,7 +453,7 @@ namespace AutomationTool.Tasks
 				}
 
 				// 502 and 504 are the old exit codes for retries the new exit codes for retries that also work on mac and linux are 69, 92 and 93 see zen cli documentation of exit codes for more details
-				bool isGatewayError = exitCode is 502 or 504 or 69 or 92 or 93;
+				bool isGatewayError = exitCode is 502 or 504 or 69 or 92 or 93 or 84;
 				int waitDuration = isGatewayError ? waitDurationWebSeconds[attempt] : 0;
 				bool willRetry = attempt < (attemptLimit - 1);
 				Logger.LogWarning("Attempt {AttemptNum} of exporting the oplog failed, {Action}...", attempt + 1, willRetry ? $"retrying after {waitDuration}s" : "abandoning");

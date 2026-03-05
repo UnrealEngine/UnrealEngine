@@ -582,7 +582,7 @@ namespace EpicGames.ProjectStore
 
 					ZenExitCodes zenExitCode = AsZenExitCodeValue(exitCode);
 					// retry on zen exit codes that indicate transient issues
-					if (zenExitCode is ZenExitCodes.HttpServiceUnavailable or ZenExitCodes.HttpBadGateway or ZenExitCodes.HttpGatewayTimeout)
+					if (zenExitCode is ZenExitCodes.HttpServiceUnavailable or ZenExitCodes.HttpBadGateway or ZenExitCodes.HttpGatewayTimeout or ZenExitCodes.HttpTimeout)
 					{
 						if (retryAttempt + 1 == maxRetryAttempts)
 						{

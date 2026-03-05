@@ -549,7 +549,7 @@ namespace AutomationTool.Tasks
 					// kHttpBadGateway          = 92,	// BadGateway(502)
 					// kHttpGatewayTimeout      = 93,	// GatewayTimeout(504)
 
-					if (exitCode is 502 or 504 or 69 or 92 or 93)
+					if (exitCode is 502 or 504 or 69 or 92 or 93 or 84)
 					{
 						// zen returns http status code as exit codes if it had an issue
 						Logger.LogInformation("Http Status code {ExitCode} returned from zen. Waiting {WaitDuration}s before trying.", exitCode, waitDuration);
