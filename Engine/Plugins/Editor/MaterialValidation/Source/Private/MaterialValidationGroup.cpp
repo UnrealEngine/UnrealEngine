@@ -146,3 +146,20 @@ void UMaterialValidationGroup::UpdatePermutations()
 {
 	UMaterialValidationLibrary::UpdateMaterialPermutationsInGroup(this);
 }
+
+/** Return a hash built for a material or material instance which will match for all instances that generate the same shader permutations. */
+uint32 MaterialValidation::BuildPermutationHash(FStaticPermutationProperties const& InStaticProperties, TConstArrayView<uint32> InStaticSwitchValues, TConstArrayView<uint32> InComponentMaskValues, uint32 InMaterialLayerHash)
+{
+	uint32 Hash = GetTypeHash(InStaticProperties);
+	for (uint32 Value : InStaticSwitchValues)
+	{
+		Hash = HashCombineFast(Hash, GetTypeHash(Value));
+	}
+	for (uint32 Value : InComponentMaskValues)
+	{
+		Hash = HashCombineFast(Hash, GetTypeHash(Value));
+	}
+	Hash = HashCombineFast(Hash, InMaterialLayerHash);
+	return Hash;
+}
+

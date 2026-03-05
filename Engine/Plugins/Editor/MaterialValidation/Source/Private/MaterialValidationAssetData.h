@@ -136,3 +136,13 @@ struct FMaterialValidationAssetData_MaterialInstance
 	UPROPERTY()
 	uint32 PermutationHash = 0;
 };
+
+namespace MaterialValidation
+{
+	uint32 BuildPermutationHash(
+		FStaticPermutationProperties const& InStaticProperties,
+		TConstArrayView<uint32> InStaticSwitchValues,
+		TConstArrayView<uint32> InComponentMaskValues,
+		uint32 InMaterialLayerHash
+	);
+}

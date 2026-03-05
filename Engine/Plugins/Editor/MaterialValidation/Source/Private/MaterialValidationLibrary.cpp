@@ -138,22 +138,6 @@ static uint32 BuildLayerHash(UMaterialInterface const& InMaterial)
 	return 0;
 }
 
-/** Return a hash built for a material or material instance which will match for all instances that generate the same shader permutations. */
-static uint32 BuildPermutationHash(FStaticPermutationProperties const& InStaticProperties, TConstArrayView<uint32> InStaticSwitchValues, TConstArrayView<uint32> InComponentMaskValues, uint32 InMaterialLayerHash)
-{
-	uint32 Hash = GetTypeHash(InStaticProperties);
-	for (uint32 Value : InStaticSwitchValues)
-	{
-		Hash = HashCombineFast(Hash, GetTypeHash(Value));
-	} 
-	for (uint32 Value : InComponentMaskValues)
-	{
-		Hash = HashCombineFast(Hash, GetTypeHash(Value));
-	}
-	Hash = HashCombineFast(Hash, InMaterialLayerHash);
-	return Hash;
-}
-
 /** Extract AssetData from a UMaterial object. */
 static void GetAssetData(
 	UMaterial const& InMaterial, 
@@ -211,7 +195,7 @@ static void GetAssetData(
 	OutAssetData.MaterialLayerHash = BuildLayerHash(InMaterial);
 	
 	OutAssetData.StaticPropertyLayoutHash = InPermutationData.StaticPropertyLayoutHash;
-	OutAssetData.PermutationHash = BuildPermutationHash(OutAssetData.StaticProperties, OutAssetData.StaticSwitchValues, OutAssetData.ComponentMaskValues, OutAssetData.MaterialLayerHash);
+	OutAssetData.PermutationHash = MaterialValidation::BuildPermutationHash(OutAssetData.StaticProperties, OutAssetData.StaticSwitchValues, OutAssetData.ComponentMaskValues, OutAssetData.MaterialLayerHash);
 }
 
 /** Extract AssetData from a UMaterialInstance object. */
@@ -302,7 +286,7 @@ static void GetAssetData(
 
 	OutAssetData.MaterialLayerHash = BuildLayerHash(InMaterialInstance);
 	
-	OutAssetData.PermutationHash = BuildPermutationHash(StaticProperties, StaticSwitchValues, ComponentMaskValues, OutAssetData.MaterialLayerHash);
+	OutAssetData.PermutationHash = MaterialValidation::BuildPermutationHash(StaticProperties, StaticSwitchValues, ComponentMaskValues, OutAssetData.MaterialLayerHash);
 }
 
 /** Build hash for a material instance which will match for all instances that generate the same shader permutations. */
@@ -1262,7 +1246,7 @@ int32 UMaterialValidationLibrary::GetModifiedShaderCount(UMaterialValidationGrou
 		Child.MaterialLayerHash = AssetData.MaterialLayerHash;
 
 		// Build the permutation hash and if this is a new permutation then add its shader count.
-		Child.PermutationHash = MaterialValidationLibrary::BuildPermutationHash(Child.StaticProperties, Child.StaticSwitchOverrideValues, Child.ComponentMaskOverrideValues, Child.MaterialLayerHash);
+		Child.PermutationHash = MaterialValidation::BuildPermutationHash(Child.StaticProperties, Child.StaticSwitchOverrideValues, Child.ComponentMaskOverrideValues, Child.MaterialLayerHash);
 		if (!PermutationHashes.Contains(Child.PermutationHash))
 		{
 			// If we don't have the material instance loaded then create a transient version.
@@ -1430,7 +1414,7 @@ void UMaterialValidationLibrary::GetMaterialHierarchyInfo(UMaterialValidationGro
 		MaterialValidationLibrary::ApplyBitMaskOverrides(Parent.ComponentMaskOverrideValues, AssetData.ComponentMaskOverrideMask, AssetData.ComponentMaskOverrideValues, Child.ComponentMaskOverrideValues, Child.ComponentMaskOverrideMask);
 		MaterialValidationLibrary::ApplyBasePropertyOverrides(Parent.StaticProperties, AssetData.StaticPropertyOverrideFlags, AssetData.StaticProperties, Child.StaticProperties, Child.StaticPropertyOverrideFlags);
 		Child.MaterialLayerHash = AssetData.MaterialLayerHash;
-		Child.PermutationHash = MaterialValidationLibrary::BuildPermutationHash(Child.StaticProperties, Child.StaticSwitchOverrideValues, Child.ComponentMaskOverrideValues, Child.MaterialLayerHash);
+		Child.PermutationHash = MaterialValidation::BuildPermutationHash(Child.StaticProperties, Child.StaticSwitchOverrideValues, Child.ComponentMaskOverrideValues, Child.MaterialLayerHash);
 
 		OutInfo.MaterialPaths.Add(MaterialValidationLibrary::ConvertStringPathToSoftObjectPath(PackagePath));
 		OutInfo.MaterialAssetDatas.Add(Child);
