@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Templates/SharedPointer.h"
+#include "Misc/Paths.h"
 #include "SCFile.generated.h"
 
 UENUM()
@@ -22,7 +23,10 @@ public:
 	: Filename(InFilename)
 	, DepotPath(InDepotPath)
 	, State(InState)
-	{ }
+	{ 
+		FPaths::NormalizeFilename(Filename);
+		FPaths::NormalizeFilename(DepotPath);
+	}
 	~FSCFile() {}
 
 	const FString& GetFilename() const { return Filename; }
