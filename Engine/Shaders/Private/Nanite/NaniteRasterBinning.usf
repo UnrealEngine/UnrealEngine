@@ -757,8 +757,8 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 					BRANCH
 					if (CurrentRangeEnd > 0)
 					{
-						const uint RasterGroupN = OutRasterBinMeta[RasterBinN].GroupIndex;
-						ExportRasterGroup(RasterGroupN, RasterBinN, CurrentBinMaterialFlags, VisibleClusterIndex, CurrentRangeStart, CurrentRangeEnd, CurrentBatchCount, CurrentBatchInfoOffset, Cluster, false, bSoftware, DepthBucket);
+						const uint CurrentRangeGroup = OutRasterBinMeta[CurrentRangeBin].GroupIndex;
+						ExportRasterGroup(CurrentRangeGroup, CurrentRangeBin, CurrentBinMaterialFlags, VisibleClusterIndex, CurrentRangeStart, CurrentRangeEnd, CurrentBatchCount, CurrentBatchInfoOffset, Cluster, false, bSoftware, DepthBucket);
 					}
 
 					CurrentRangeBin   = RasterBinN;
