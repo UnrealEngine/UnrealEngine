@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Types/GatheredFileChanges.h"
-#include "Types/Sandbox/DiscardArgs.h"
+#include "Types/Sandbox/RevertArgs.h"
 #include "Types/Sandbox/PersistResult.h"
 #include "Types/ArgsFwds.h"
 #include "Types/SandboxedFileChangeInfo.h"
@@ -16,7 +16,7 @@ namespace UE::FileSandboxCore
 {
 enum class EFileChangeGatherFlags : uint8;
 enum class EBreakBehavior : uint8;
-struct FDiscardResult;
+struct FRevertResult;
 struct FPersistArgs;
 struct FPersistedFileInfo;
 
@@ -43,19 +43,25 @@ public:
 	 */
 	virtual FPersistResult PersistSandbox(const FPersistArgs& InArgs) = 0;
 
-
 	
-	/** Discard the sandbox state reverting all files to the state they had before the sandbox. */
-	UE_API void DiscardAll();
+	/** Reverts all files to the state they had before the sandbox. */
+	UE_API FRevertResult RevertAll();
+	
+	/** Reverts the files you specify to the state they had before the sandbox. */
+	UE_EXPERIMENTAL(5.8, "Reverting of single files does not yet work for all cases. See UE-368478.")
+	UE_API FRevertResult RevertSpecified(const TConstArrayView<FString>& InFiles);
 	
 	/**
-	 * More advanced version of DiscardAll that gives you control when packages are hot-reloaded and purged.
-	 * This will also gather packages that need to be hot reloaded or purge from memory.
-	 * 
-	 * @param InArgs Input for the discard operation
-	 * @return Information about the discard operation; you must handle hot-reloading and purging yourself.
+	 * More advanced version that gives you full control: specifically when packages are hot-reloaded and purged.
+	 * This gathers the packages that you must hot-reload or purge from memory.
+	 * @param InArgs Input for the revert operation
+	 * @return Information about the revert operation; you must handle hot-reloading and purging yourself.
+	 * @see HotReloadPackages, PurgePackages
 	 */
-	[[nodiscard]] virtual FDiscardResult DiscardSandbox(const FDiscardArgs& InArgs = {}) = 0;
+	UE_EXPERIMENTAL(5.8, "Reverting of single files does not yet work for all cases. See UE-368478.")
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	[[nodiscard]] virtual FRevertResult RevertSandbox(const FRevertArgs& InArgs = {}) = 0;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	
 	
 	/** Enumerates all files that have been changed (added, removed, or edited). */

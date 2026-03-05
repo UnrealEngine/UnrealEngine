@@ -11,16 +11,17 @@
 #include "ISandboxInstance.h"
 #include "ISandboxManager.h"
 #include "ISandboxRepository.h"
-#include "SandboxTagging.h"
 #include "Interface/ISandboxLock.h"
 #include "Misc/Paths.h"
+#include "SandboxTagging.h"
 #include "Templates/Function.h"
 #include "Types/EBreakBehavior.h"
-#include "Types/SandboxMetaInfo.h"
 #include "Types/Manager/DeleteSandboxByDirectoryArgs.h"
 #include "Types/Manager/DeleteSandboxResult.h"
 #include "Types/Manager/LoadSandboxByDirectoryArgs.h"
 #include "Types/Manager/NewSandboxArgs.h"
+#include "Types/Sandbox/RevertResult.h"
+#include "Types/SandboxMetaInfo.h"
 #include "Utils/PackageSandboxUtils.h"
 
 #define LOCTEXT_NAMESPACE "FSandboxSystemModel"
@@ -317,7 +318,7 @@ void FSandboxSystemModel::DiscardAllChanges() const
 	
 	if (CanDiscardAllChanges() && ensure(Instance))
 	{
-		Instance->DiscardAll();
+		Instance->RevertAll();
 	}
 }
 

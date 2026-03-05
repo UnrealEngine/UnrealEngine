@@ -34,14 +34,16 @@ public:
 		);
 	virtual ~FSandboxInstance() override;
 
-	using ISandboxInstance::DiscardSandbox;
+	using ISandboxInstance::RevertSandbox;
 
 	const FFileSandboxCore_ManifestData& GetManifestContent() const { return ManifestContent; }
 	IPlatformFile& GetLowerLevelPlatformFile() const { return *PlatformFile->GetLowerLevel(); }
 	
 	//~ Begin ISandboxInstance Interface
 	virtual FPersistResult PersistSandbox(const FPersistArgs& InArgs) override;
-	virtual FDiscardResult DiscardSandbox(const FDiscardArgs& InArgs) override;
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	virtual FRevertResult RevertSandbox(const FRevertArgs& InArgs) override;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	virtual void EnumerateFileChanges(TFunctionRef<FProcessFileChangeSignature> InProcess, EFileEnumerationFlags InFlags) const override;
 	virtual TOptional<FDateTime> GetSandboxedFileTimestamp(const FString& InFilePath) const override;
 	virtual bool DeletedPackageExistsInNonSandbox(const FString& InFilename) const override;

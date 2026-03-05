@@ -9,7 +9,7 @@
 #include "Persist/LogPersistFeedback.h"
 #include "Platform/SandboxPlatformFile.h"
 #include "Types/Manager/SandboxInitArgs.h"
-#include "Types/Sandbox/DiscardResult.h"
+#include "Types/Sandbox/RevertResult.h"
 #include "Types/SandboxFileChange.h"
 #include "UObject/Package.h"
 #include "Utils/AssetUtils.h"
@@ -22,13 +22,32 @@ namespace UE::FileSandboxCore
 {
 namespace Private
 {
-static void TrackRevertedFileChangeInManifest(FFileSandboxCore_ManifestData& OutManifestData, const FFileChange& InChange)
+/**
+ * Applies file actions resulting from reverting files to the manifest file.
+ * E.g. EFileChangeAction::Added implies that a sandboxed remove operation was reverted (so add it to the manifest).
+ */
+static void AddDiscardedFileChangeInManifest(FFileSandboxCore_ManifestData& OutManifestData, const FFileChange& InChange)
 {
 	switch (InChange.Action)
 	{
 	case EFileChangeAction::Added: OutManifestData.DeletedFiles.Add(InChange.Filename); break;
 	case EFileChangeAction::Modified: OutManifestData.ModifiedFiles.Add(InChange.Filename); break;
 	case EFileChangeAction::Removed: OutManifestData.AddedFiles.Add(InChange.Filename); break;
+	default: break;
+	}
+}
+
+/**
+ * Applies file actions resulting from reverting files to the manifest file. 
+ * E.g. EFileChangeAction::Added implies that a sandboxed remove operation was reverted (so removed it from the manifest).
+ */
+static void RemoveRevertedFileChangeFromManifest(FFileSandboxCore_ManifestData& OutManifestData, const FFileChange& InChange)
+{
+	switch (InChange.Action)
+	{
+	case EFileChangeAction::Added: OutManifestData.DeletedFiles.Remove(InChange.Filename); break;
+	case EFileChangeAction::Modified: OutManifestData.ModifiedFiles.Remove(InChange.Filename); break;
+	case EFileChangeAction::Removed: OutManifestData.AddedFiles.Remove(InChange.Filename); break;
 	default: break;
 	}
 }
@@ -48,7 +67,6 @@ static void TrackFileChangeInManifest(FFileSandboxCore_ManifestData& OutManifest
 	default: break;
 	}
 }
-
 
 /** 
  * Adds packages with in-memory changes. 
@@ -109,9 +127,9 @@ FSandboxInstance::~FSandboxInstance()
 	
 	ManifestContent.Empty();
 	TArray<FName> PackagesPendingHotReload, PackagesPendingPurge;
-	PlatformFile->DiscardSandbox(PackagesPendingHotReload, PackagesPendingPurge, [this](const FFileChange& Change)
+	PlatformFile->DiscardAll(PackagesPendingHotReload, PackagesPendingPurge, [this](const FFileChange& Change)
 	{
-		Private::TrackRevertedFileChangeInManifest(ManifestContent, Change); 
+		Private::AddDiscardedFileChangeInManifest(ManifestContent, Change); 
 	});
 	PlatformFile.Reset();
 
@@ -174,12 +192,14 @@ FPersistResult FSandboxInstance::PersistSandbox(const FPersistArgs& InArgs)
 	};
 }
 
-FDiscardResult FSandboxInstance::DiscardSandbox(const FDiscardArgs& InArgs)
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+FRevertResult FSandboxInstance::RevertSandbox(const FRevertArgs& InArgs)
 {
-	FDiscardResult Result;
-	PlatformFile->DiscardSandbox(Result.PackagesPendingHotReload, Result.PackagesPendingPurge);
-	
-	ManifestContent.Empty();
+	FRevertResult Result;
+	PlatformFile->RevertSandbox(
+		InArgs.FilesToRevert, Result.PackagesPendingHotReload, Result.PackagesPendingPurge, 
+		[this](const FFileChange& Change) { Private::RemoveRevertedFileChangeFromManifest(ManifestContent, Change);}
+		);
 	SaveManifest();
 	
 	// Discarding has removed all file states, so inform anyone that cares about it.
@@ -191,6 +211,7 @@ FDiscardResult FSandboxInstance::DiscardSandbox(const FDiscardArgs& InArgs)
 	}
 	return Result;
 }
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 void FSandboxInstance::EnumerateFileChanges(TFunctionRef<FProcessFileChangeSignature> InProcess, EFileEnumerationFlags InFlags) const
 {
