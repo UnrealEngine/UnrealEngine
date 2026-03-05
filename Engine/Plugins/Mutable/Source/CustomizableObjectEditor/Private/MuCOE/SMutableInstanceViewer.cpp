@@ -320,7 +320,7 @@ void SMutableInstanceViewer::SetInstance(const TSharedRef<UE::Mutable::Private::
 					{
 						check(InLiveInstance->ExternalResourceProvider)
 						
-						UE::Mutable::Private::OP::ADDRESS MeshRootAddress = MeshId.GetKey()->Address;
+						UE::Mutable::Private::FOperation::ADDRESS MeshRootAddress = MeshId.GetKey()->Address;
 						UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = System.BuildMesh(
 								InLiveInstance,
 								MeshRootAddress, 

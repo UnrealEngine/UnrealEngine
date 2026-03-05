@@ -79,14 +79,14 @@ namespace UE::Mutable::Private
 	void ASTOpImagePlainColor::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImagePlainColorArgs Args;
+			FOperation::ImagePlainColorArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Color)
 			{
-				Args.Color = Color->linkedAddress;
+				Args.Color = Color->LinkedAddress;
 			}
 
 			Args.Format = Format;
@@ -94,8 +94,9 @@ namespace UE::Mutable::Private
 			Args.Size[1] = Size[1];
 			Args.LODs = LODs;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

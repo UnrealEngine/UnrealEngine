@@ -91,12 +91,12 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	void ASTOpImageMultiLayer::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImageMultiLayer::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageMultiLayerArgs Args;
+			FOperation::ImageMultiLayerArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.blendType = (uint8)blendType;
@@ -104,18 +104,31 @@ namespace UE::Mutable::Private
 			Args.BlendAlphaSourceChannel = BlendAlphaSourceChannel;
 			Args.bUseMaskFromBlended = bUseMaskFromBlended;
 
-			if (base) Args.base = base->linkedAddress;
-			if (blend) Args.blended = blend->linkedAddress;
-			if (mask) Args.mask = mask->linkedAddress;
-			if (range.rangeSize)
+			if (base) 
 			{
-				LinkRange(program, range, Args.rangeSize, Args.rangeId);
+				Args.base = base->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			if (blend) 
+			{
+				Args.blended = blend->LinkedAddress;
+			}
+
+			if (mask) 
+			{
+				Args.mask = mask->LinkedAddress;
+			}
+
+			if (range.rangeSize)
+			{
+				LinkRange(Program, range, Args.rangeSize, Args.rangeId);
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 

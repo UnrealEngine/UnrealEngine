@@ -88,13 +88,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	void ASTOpImageLayerColor::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImageLayerColor::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageLayerColourArgs Args;
+			FOperation::ImageLayerColourArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.blendType = (uint8)blendType;
@@ -103,14 +102,26 @@ namespace UE::Mutable::Private
 			Args.flags = Flags;
 
 			check(base);
-			if (base) Args.base = base->linkedAddress;
-			if (color) Args.colour = color->linkedAddress;
-			if (mask) Args.mask = mask->linkedAddress;
+			if (base)
+			{
+				Args.base = base->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			if (color) 
+			{
+				Args.colour = color->LinkedAddress;
+			}
+
+			if (mask) 
+			{
+				Args.mask = mask->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 
@@ -181,7 +192,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOp> at;
 
 		// Plain masks optimization
-		if (mask.child() && !(Flags & OP::ImageLayerArgs::F_USE_MASK_FROM_BLENDED) )
+		if (mask.child() && !(Flags & FOperation::ImageLayerArgs::F_USE_MASK_FROM_BLENDED) )
 		{
 			FVector4f colour;
 			if (mask.child()->IsImagePlainConstant(colour))
@@ -230,7 +241,7 @@ namespace UE::Mutable::Private
 
 				if (!bRGBUnchanged)
 				{
-					if (Flags & OP::ImageLayerArgs::FLAGS::F_BASE_RGB_FROM_ALPHA)
+					if (Flags & FOperation::ImageLayerArgs::FLAGS::F_BASE_RGB_FROM_ALPHA)
 					{
 						switch (blendType)
 						{
@@ -309,7 +320,7 @@ namespace UE::Mutable::Private
 				if (bAreAllSameAlpha)
 				{
 					Ptr<ASTOpImageLayerColor> NewOp = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(this);
-					NewOp->Flags |= OP::ImageLayerArgs::FLAGS::F_BASE_RGB_FROM_ALPHA;
+					NewOp->Flags |= FOperation::ImageLayerArgs::FLAGS::F_BASE_RGB_FROM_ALPHA;
 					NewOp->base = Source;
 					at = NewOp;
 				}
@@ -340,17 +351,17 @@ namespace UE::Mutable::Private
 //            {
 //                bModified = true;
 
-//                OP op = program.m_code[baseAt];
+//                OP op = Program.m_code[baseAt];
 
-//                OP aOp = program.m_code[at];
-//                aOp.Args.ImageLayerColour.base = program.m_code[baseAt].Args.Conditional.yes;
-//                op.args.Conditional.yes = program.AddOp( aOp );
+//                OP aOp = Program.m_code[at];
+//                aOp.Args.ImageLayerColour.base = Program.m_code[baseAt].Args.Conditional.yes;
+//                op.args.Conditional.yes = Program.AddOp( aOp );
 
-//                OP bOp = program.m_code[at];
-//                bOp.Args.ImageLayerColour.base = program.m_code[baseAt].Args.Conditional.no;
-//                op.args.Conditional.no = program.AddOp( bOp );
+//                OP bOp = Program.m_code[at];
+//                bOp.Args.ImageLayerColour.base = Program.m_code[baseAt].Args.Conditional.no;
+//                op.args.Conditional.no = Program.AddOp( bOp );
 
-//                at = program.AddOp( op );
+//                at = Program.AddOp( op );
 //                break;
 //            }
 

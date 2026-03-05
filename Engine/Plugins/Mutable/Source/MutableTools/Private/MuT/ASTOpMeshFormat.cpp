@@ -85,27 +85,35 @@ void ASTOpMeshFormat::ForEachChild(const TFunctionRef<void(ASTChild&)> f )
 }
 
 
-void ASTOpMeshFormat::Link( FProgram& program, FLinkerOptions* )
+void ASTOpMeshFormat::Link( FProgram& Program, FLinkerOptions* )
 {
     // Already linked?
-    if (!linkedAddress)
+    if (!LinkedAddress)
     {
-        OP::MeshFormatArgs Args;
+        FOperation::MeshFormatArgs Args;
 		FMemory::Memzero(Args);
 
 		Args.Flags = Flags;
 		if (bOptimizeBuffers)
 		{
-			Args.Flags = Args.Flags | OP::MeshFormatArgs::OptimizeBuffers;
+			Args.Flags = Args.Flags | FOperation::MeshFormatArgs::OptimizeBuffers;
 		}
 
-		if (Source) Args.source = Source->linkedAddress;
-		if (Format) Args.format = Format->linkedAddress;
+		if (Source) 
+		{
+			Args.source = Source->LinkedAddress;
+		}
 
-        linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-        program.OpAddress.Add((uint32)program.ByteCode.Num());
-        AppendCode(program.ByteCode,EOpType::ME_FORMAT);
-        AppendCode(program.ByteCode,Args);
+		if (Format) 
+		{
+			Args.format = Format->LinkedAddress;
+		}
+
+        ++Program.NumOps;
+        LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+        
+        AppendCode(Program.ByteCode, GetOpType());
+        AppendCode(Program.ByteCode, Args);
     }
 
 }
@@ -313,7 +321,7 @@ UE::Mutable::Private::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const UE::Mutable::Pr
 		NewFormatConstant->SetValue(TargetFormat);
 		NewFormatConstant->SourceDataDescriptor = at->GetSourceDataDescriptor();
 	
-        NewFormat->Flags = NewFormat->Flags | OP::MeshFormatArgs::OptimizeBuffers;
+        NewFormat->Flags = NewFormat->Flags | FOperation::MeshFormatArgs::OptimizeBuffers;
 
         // TODO: Optimize, in case no skinning data is found in the format mesh a generic buffer that can represent
         // all possible skinning formats is added. This is not optimal, we may want to add a flag to the format op

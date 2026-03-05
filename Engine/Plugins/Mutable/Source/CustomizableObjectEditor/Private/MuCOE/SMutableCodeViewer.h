@@ -73,7 +73,7 @@ public:
 	 * @return A pointer to the FImage generated. May be null if the operation does not evaluate to an FImage
 	 * @note This method is experimental and should not be used as example
 	 */
-	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>  BuildImage(UE::Mutable::Private::OP::ADDRESS TargetOpAddress) const;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>  BuildImage(UE::Mutable::Private::FOperation::ADDRESS TargetOpAddress) const;
 	
 private:
 	TStrongObjectPtr<UCustomizableObject> Object;
@@ -89,7 +89,7 @@ private:
 	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> ReferencedMeshes;
 
 	/** Selected model operation for preview. */
-	UE::Mutable::Private::OP::ADDRESS SelectedOperationAddress = 0;
+	UE::Mutable::Private::FOperation::ADDRESS SelectedOperationAddress = 0;
 
 	/** Mutable parameters used in the preview. */
 	TSharedPtr<UE::Mutable::Private::FParameters> PreviewParameters;
@@ -160,8 +160,8 @@ private:
 	*/
 	struct FItemCacheKey
 	{
-		UE::Mutable::Private::OP::ADDRESS Parent=0;
-		UE::Mutable::Private::OP::ADDRESS Child=0;
+		UE::Mutable::Private::FOperation::ADDRESS Parent=0;
+		UE::Mutable::Private::FOperation::ADDRESS Child=0;
 		uint32 ChildIndexInParent=0;
 
 		friend FORCEINLINE bool operator == (const FItemCacheKey& A, const FItemCacheKey& B)
@@ -188,13 +188,13 @@ private:
 	TMap< FItemCacheKey, TSharedPtr<FMutableCodeTreeElement>> ItemCache;
 
 	/** Main tree item for each op. An op can be represented with multiple tree nodes if it is reachable from different paths. */
-	TMap< UE::Mutable::Private::OP::ADDRESS, TSharedPtr<FMutableCodeTreeElement>> MainItemPerOp;
+	TMap< UE::Mutable::Private::FOperation::ADDRESS, TSharedPtr<FMutableCodeTreeElement>> MainItemPerOp;
 
 	/** List with all the elements related to nodes displayed on the tree. */
 	TArray<TSharedPtr<FMutableCodeTreeElement>> TreeElements;
 
 	/** Array with all the elements that have been manually expanded by the user */
-	TMap< UE::Mutable::Private::OP::ADDRESS, TSharedPtr<FMutableCodeTreeElement>> ExpandedElements;
+	TMap< UE::Mutable::Private::FOperation::ADDRESS, TSharedPtr<FMutableCodeTreeElement>> ExpandedElements;
 
 	/** Before any UI operation generate all the elements that may be navigable over the tree. No children of duplicated 
 	 * addresses will be generated.
@@ -202,11 +202,11 @@ private:
 	void GenerateAllTreeElements();
 
 	/** Support GenerateAllTreeElements by generating the elements recursively */
-	void GenerateElementRecursive( const int32& InStateIndex, UE::Mutable::Private::OP::ADDRESS InParentAddress, const UE::Mutable::Private::FProgram& InProgram);
+	void GenerateElementRecursive( const int32& InStateIndex, UE::Mutable::Private::FOperation::ADDRESS InParentAddress, const UE::Mutable::Private::FProgram& InProgram);
 
 	
 	/** The addresses of the root operations. Cached when this object gets loaded on the Construct method of this slate */
-	TArray<UE::Mutable::Private::OP::ADDRESS> RootNodeAddresses;
+	TArray<UE::Mutable::Private::FOperation::ADDRESS> RootNodeAddresses;
 	
 	/** Utility method that provides you with the addresses of the root nodes of the program */
 	void CacheRootNodeAddresses();
@@ -215,7 +215,7 @@ private:
 	bool bIsElementHighlighted = false;
 
 	/** Operation that is currently being highlighted */
-	UE::Mutable::Private::OP::ADDRESS HighlightedOperation{};
+	UE::Mutable::Private::FOperation::ADDRESS HighlightedOperation{};
 
 	/*
 	 * Operations computational cost reference collections
@@ -400,7 +400,7 @@ private:
 	struct FElementsSearchCache
 	{
 		/** Set of addresses that have already been searched for relevant data */
-		TSet<UE::Mutable::Private::OP::ADDRESS> ProcessedAddresses;
+		TSet<UE::Mutable::Private::FOperation::ADDRESS> ProcessedAddresses;
 
 		/** Collection of elements that have been found during the search. They may be related by OP_Type or used constant resource*/
 		TArray<TSharedPtr<FMutableCodeTreeElement>> FoundElements;
@@ -417,7 +417,7 @@ private:
 		 * start of the search operation.
 		 * @param InRootNodeAddresses The addresses of the root operations of the operations tree
 		 */
-		void SetupRootBatch(const TArray<UE::Mutable::Private::OP::ADDRESS>& InRootNodeAddresses)
+		void SetupRootBatch(const TArray<UE::Mutable::Private::FOperation::ADDRESS>& InRootNodeAddresses)
 		{
 			check (InRootNodeAddresses.Num());
 			// This method should only be called once when no data is present on this cache
@@ -449,7 +449,7 @@ private:
 		* @param InItemCache Cache with all the elements of the tree. Here is where we search for the element based on
 		* the OpAddress and the parent and ChildIndexInParent provided thanks to IndexAsChildOfInputAddress
 		*/
-		void AddToFoundElements(const UE::Mutable::Private::OP::ADDRESS OpAddress,const int32 IndexAsChildOfInputAddress,
+		void AddToFoundElements(const UE::Mutable::Private::FOperation::ADDRESS OpAddress,const int32 IndexAsChildOfInputAddress,
 		                        const TMap<FItemCacheKey, TSharedPtr<FMutableCodeTreeElement>>& InItemCache)
 		{
 			FItemCacheKey Key;
@@ -480,7 +480,7 @@ private:
 		 * @note It will not add the children of any provided ParentAddress for the next batch if the parent address provided
 		 * has already been processed and therefore whose children have already been searched or prepared for searching.
 		 */
-		void CacheChildrenOfAddressIfNotProcessed(UE::Mutable::Private::OP::ADDRESS InParentAddress,
+		void CacheChildrenOfAddressIfNotProcessed(UE::Mutable::Private::FOperation::ADDRESS InParentAddress,
 		                                          const UE::Mutable::Private::FProgram& InProgram,
 		                                          TArray<FItemCacheKey>& OutFoundChildrenData)
 		{
@@ -491,7 +491,7 @@ private:
 	
 				// Generic case for unnamed children traversal.
 				uint32 ChildIndex = 0;
-				UE::Mutable::Private::ForEachReference(InProgram, InParentAddress, [this, &InParentAddress, &ChildIndex,&OutFoundChildrenData]( UE::Mutable::Private::OP::ADDRESS ChildAddress)
+				UE::Mutable::Private::ForEachReference(InProgram, InParentAddress, [this, &InParentAddress, &ChildIndex,&OutFoundChildrenData]( UE::Mutable::Private::FOperation::ADDRESS ChildAddress)
 				{
 					// If the parent does have a child then process it
 					// Ignoring child address 0 since those can not have children
@@ -581,7 +581,7 @@ private:
 	 * @return True if the operation at OperationAddress does make use of the provided constant resource. False otherwise
 	 */
 	bool IsConstantResourceUsedByOperation(const int32 IndexOnConstantsArray,
-	                                       const UE::Mutable::Private::EDataType ConstantDataType, const UE::Mutable::Private::OP::ADDRESS OperationAddress,
+	                                       const UE::Mutable::Private::EDataType ConstantDataType, const UE::Mutable::Private::FOperation::ADDRESS OperationAddress,
 	                                       const UE::Mutable::Private::FProgram& InProgram) const;
 	
 
@@ -710,10 +710,10 @@ private:
 	struct FProcessedOperationsBuffer
 	{
 		/** Array with the operation addresses of all original (not duplicates) expanded operations. */
-		TArray<UE::Mutable::Private::OP::ADDRESS> ExpandedOriginalOperations;
+		TArray<UE::Mutable::Private::FOperation::ADDRESS> ExpandedOriginalOperations;
 
 		/** Array with the operation addresses of all duplicated expanded operations. */
-		TArray<UE::Mutable::Private::OP::ADDRESS> ExpandedDuplicatedOperations;
+		TArray<UE::Mutable::Private::FOperation::ADDRESS> ExpandedDuplicatedOperations;
 	};
 	
 	/** 
@@ -863,7 +863,7 @@ public:
 class FMutableCodeTreeElement : public TSharedFromThis<FMutableCodeTreeElement>
 {
 public:
-	FMutableCodeTreeElement(int32 InIndexOnTree, const int32& InMutableStateIndex, const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& InModel, UE::Mutable::Private::OP::ADDRESS InOperation, const FString& InCaption, const FSlateColor InLabelColor, const TSharedPtr<FMutableCodeTreeElement>* InDuplicatedOf = nullptr);
+	FMutableCodeTreeElement(int32 InIndexOnTree, const int32& InMutableStateIndex, const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& InModel, UE::Mutable::Private::FOperation::ADDRESS InOperation, const FString& InCaption, const FSlateColor InLabelColor, const TSharedPtr<FMutableCodeTreeElement>* InDuplicatedOf = nullptr);
 	
 	void SetElementCurrentState(const int32& InStateIndex);
 
@@ -877,7 +877,7 @@ public:
 	TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> MutableModel;
 	
 	/** Mutable Graph Node represented in this tree row. */
-	UE::Mutable::Private::OP::ADDRESS MutableOperation;
+	UE::Mutable::Private::FOperation::ADDRESS MutableOperation;
 
 	/** If this tree element is a duplicated of another op, this is the op. */
 	TSharedPtr<FMutableCodeTreeElement> DuplicatedOf;

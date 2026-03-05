@@ -67,16 +67,24 @@ namespace UE::Mutable::Private
 	void ASTOpBoolOr::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::BoolBinaryArgs Args;
+			FOperation::BoolBinaryArgs Args;
 			FMemory::Memzero(Args);
 
-			if (A) Args.A = A->linkedAddress;
-			if (B) Args.B = B->linkedAddress;
+			if (A) 
+			{
+				Args.A = A->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			if (B) 
+			{
+				Args.B = B->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

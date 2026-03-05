@@ -81,23 +81,25 @@ namespace UE::Mutable::Private
 	void ASTOpMaterialBreak::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
-			AppendCode(Program.ByteCode, Type);
 
-			OP::MaterialBreakArgs Args;
+			FOperation::MaterialBreakArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Material)
 			{
-				Args.Material = Material->linkedAddress;
+				Args.Material = Material->LinkedAddress;
 			}
 
 			Args.ParameterName = Program.AddConstant(ParameterKey.ParameterName);
 			Args.LayerIndex = ParameterKey.LayerIndex;
 
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
 	}

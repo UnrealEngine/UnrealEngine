@@ -75,31 +75,32 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpImageNormalComposite::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImageNormalComposite::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageNormalCompositeArgs Args;
+			FOperation::ImageNormalCompositeArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Base)
 			{
-				Args.base = Base->linkedAddress;
+				Args.base = Base->LinkedAddress;
 			}
 
 			if (Normal)
 			{
-				Args.normal = Normal->linkedAddress;
+				Args.normal = Normal->LinkedAddress;
 			}
 
 			Args.power = Power;
 			Args.mode = Mode;
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::IM_NORMALCOMPOSITE);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 
 	}

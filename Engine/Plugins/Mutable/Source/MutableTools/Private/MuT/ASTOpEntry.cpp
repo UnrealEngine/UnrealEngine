@@ -66,11 +66,11 @@ namespace UE::Mutable::Private
 
 	void ASTOpEntry::Link(FProgram& Program, FLinkerOptions*)
 	{
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
 			if (A)
 			{
-				linkedAddress = A->linkedAddress;
+				LinkedAddress = A->LinkedAddress;
 			}
 		}
 	}

@@ -86,12 +86,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpImageLayer::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImageLayer::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageLayerArgs Args;
+			FOperation::ImageLayerArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.blendType = (uint8)blendType;
@@ -99,14 +99,26 @@ namespace UE::Mutable::Private
 			Args.BlendAlphaSourceChannel = BlendAlphaSourceChannel;
 			Args.flags = Flags;
 
-			if (base) Args.base = base->linkedAddress;
-			if (blend) Args.blended = blend->linkedAddress;
-			if (mask) Args.mask = mask->linkedAddress;
+			if (base) 
+			{
+				Args.base = base->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			if (blend) 
+			{
+				Args.blended = blend->LinkedAddress;
+			}
+
+			if (mask)
+			{
+				Args.mask = mask->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 
@@ -371,7 +383,7 @@ namespace UE::Mutable::Private
 					// we can do something good here
 					Ptr<ASTOpImageLayer> NewLayer = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
 					NewLayer->mask = nullptr;
-					NewLayer->Flags |= OP::ImageLayerArgs::F_USE_MASK_FROM_BLENDED;
+					NewLayer->Flags |= FOperation::ImageLayerArgs::F_USE_MASK_FROM_BLENDED;
 					at = NewLayer;
 				}
 			}
@@ -432,7 +444,7 @@ namespace UE::Mutable::Private
 					if (ensure(SourceImageDesc.m_format == EImageFormat::RGBA_UByte))
 					{
 						Ptr<ASTOpImageLayer> nop = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
-						nop->Flags = Flags | OP::ImageLayerArgs::FLAGS::F_BLENDED_RGB_FROM_ALPHA;
+						nop->Flags = Flags | FOperation::ImageLayerArgs::FLAGS::F_BLENDED_RGB_FROM_ALPHA;
 						nop->blend = TypedBlend->Sources[0].child();
 						at = nop;
 					}

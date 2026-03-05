@@ -98,9 +98,9 @@ namespace UE::Mutable::Private
 		check(type != EOpType::NONE);
 		
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::InstanceAddArgs Args;
+			FOperation::InstanceAddArgs Args;
 			FMemory::Memzero(Args);
 			Args.id = id;
 			Args.ExternalId = ExternalId;
@@ -108,12 +108,12 @@ namespace UE::Mutable::Private
 
 			if (instance)
 			{
-				Args.instance = instance->linkedAddress;
+				Args.instance = instance->LinkedAddress;
 			}
 				
 			if (value)
 			{
-				Args.value = value->linkedAddress;
+				Args.value = value->LinkedAddress;
 
 				if (type == EOpType::IN_ADDMESH)
 				{
@@ -142,18 +142,19 @@ namespace UE::Mutable::Private
 
 					if (It != INDEX_NONE)
 					{
-						Program.RelevantParameterList.Add(value->linkedAddress, It);
+						Program.RelevantParameterList.Add(value->LinkedAddress, It);
 					}
 					else
 					{
-						Program.RelevantParameterList.Add(value->linkedAddress, Program.ParameterLists.Num());
+						Program.RelevantParameterList.Add(value->LinkedAddress, Program.ParameterLists.Num());
 						Program.ParameterLists.Add(MatchingParameterIndices);
 					}
 				}
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(type, Program.ByteCode.Num());
+
 			AppendCode(Program.ByteCode, type);
 			AppendCode(Program.ByteCode, Args);
 		}
@@ -180,7 +181,7 @@ namespace UE::Mutable::Private
 			{
 
 			// We want to move the conditional up the op graph because this way the mesh root operation
-			// can easily match other mesh root operations in the program. This is important because this operation
+			// can easily match other mesh root operations in the Program. This is important because this operation
 			// address is used for caching, and avoiding duplicate mesh work with multi-components.
 			case EOpType::ME_CONDITIONAL:
 			{

@@ -89,11 +89,11 @@ namespace UE::Mutable::Private
 
     //!
     template<typename DATA>
-    inline void AppendCode(TArray<uint8>& Code, const DATA& Data )
+    inline void AppendCode(TArray<uint8>& ByteCode, const DATA& Data)
     {
-        int32 Pos = Code.Num();
-        Code.SetNum( Pos+sizeof(DATA), EAllowShrinking::No);
-		FMemory::Memcpy (&Code[Pos], &Data, sizeof(DATA));
+        int32 Pos = ByteCode.Num();
+        ByteCode.SetNum(Pos + sizeof(DATA), EAllowShrinking::No);
+		FMemory::Memcpy(&ByteCode[Pos], &Data, sizeof(DATA));
     }
 
 	//!
@@ -167,7 +167,7 @@ namespace UE::Mutable::Private
             FString Name;
 
             /** First instruction of the full build of an instance in this state */
-            OP::ADDRESS Root = 0;
+            FOperation::ADDRESS Root = 0;
 
             /** 
 			 * List of parameters index (to FProgram::Parameters) of the runtime parameters of
@@ -176,7 +176,7 @@ namespace UE::Mutable::Private
 			TArray<int> m_runtimeParameters;
 
             /** List of instructions that need to be cached to efficiently update this state */
-			TArray<OP::ADDRESS> m_updateCache;
+			TArray<FOperation::ADDRESS> m_updateCache;
 
             /** 
 			 * List of root instructions for the dynamic resources that depend on the runtime
@@ -184,7 +184,7 @@ namespace UE::Mutable::Private
              * The mask has a bit on for every runtime parameter in the m_runtimeParameters array.
 			 * The uint64 is linked to MUTABLE_MAX_RUNTIME_PARAMETERS_PER_STATE
 			 */
-			TArray< TPair<OP::ADDRESS,uint64> > m_dynamicResources;
+			TArray< TPair<FOperation::ADDRESS,uint64> > m_dynamicResources;
 
             /** */
             void Serialise(FOutputArchive& Arch) const;
@@ -195,17 +195,17 @@ namespace UE::Mutable::Private
             /** Returns the mask of parameters (from the runtime parameter list of this state) including the parameters that 
 			* are relevant for the dynamic resource at the given address.
 			*/
-            uint64 IsDynamic(OP::ADDRESS At) const;
+            uint64 IsDynamic(FOperation::ADDRESS At) const;
 
             /** */
-            bool IsUpdateCache(OP::ADDRESS at) const;
+            bool IsUpdateCache(FOperation::ADDRESS at) const;
 
             /** */ 
-            void AddUpdateCache(OP::ADDRESS At);
+            void AddUpdateCache(FOperation::ADDRESS At);
         };
 
-        /** Location in the ByteCode of the beginning of each operation */
-		TArray<uint32> OpAddress;
+		int32 NumOps = 0;
+		TArray<FOperation::ADDRESS> OperationDebugData;
 
         /** Byte-coded representation of the program, using variable-sized op data. */
 		TArray<uint8> ByteCode;
@@ -286,7 +286,7 @@ namespace UE::Mutable::Private
 		TArray<TArray<uint16>> ParameterLists;
 
     	/** Relevant parameters for the given instruction. */
-	   	TMap<OP::ADDRESS, int32> RelevantParameterList;
+	   	TMap<FOperation::ADDRESS, int32> RelevantParameterList;
 
 
 		/** Constant Material Data */
@@ -337,64 +337,64 @@ namespace UE::Mutable::Private
     	UE_API int32 GetConstantImageRomId(int32 ConstantImageIndex, int32 LODIndex) const;
 
 #if WITH_EDITOR
-        UE_API OP::CONSTANT_EXTENSIONDATA_INDEX AddConstant(const TManagedPtr<const FExtensionData>& Data);
+        UE_API FOperation::CONSTANT_EXTENSIONDATA_INDEX AddConstant(const TManagedPtr<const FExtensionData>& Data);
     	
-        UE_API OP::ADDRESS AddConstant(const TManagedPtr<const FLayout>& Layout);
+        UE_API FOperation::ADDRESS AddConstant(const TManagedPtr<const FLayout>& Layout);
     	
-        UE_API OP::ADDRESS AddConstant(const TManagedPtr<const FSkeleton>& Skeleton);
+        UE_API FOperation::ADDRESS AddConstant(const TManagedPtr<const FSkeleton>& Skeleton);
     	
-        UE_API OP::ADDRESS AddConstant(const TManagedPtr<const FPhysicsBody>& PhysicsBody);
+        UE_API FOperation::ADDRESS AddConstant(const TManagedPtr<const FPhysicsBody>& PhysicsBody);
 
         UE_API uint32 AddConstant(const FMeshSocket& Socket);
 
-        UE_API OP::CONSTANT_LIST_UINT32_INDEX AddConstant(const TArray<FMeshSocket>& Sockets);
+        UE_API FOperation::CONSTANT_LIST_UINT32_INDEX AddConstant(const TArray<FMeshSocket>& Sockets);
     	
-        UE_API OP::CONSTANT_STRING_INDEX AddConstant(const FString& Str);
+        UE_API FOperation::CONSTANT_STRING_INDEX AddConstant(const FString& Str);
     	
-        UE_API OP::ADDRESS AddConstant(const TArray<uint32>& UInt32List);
+        UE_API FOperation::ADDRESS AddConstant(const TArray<uint32>& UInt32List);
     	
-        UE_API  OP::ADDRESS AddConstant(const TArray<uint64>& UInt64List);
+        UE_API  FOperation::ADDRESS AddConstant(const TArray<uint64>& UInt64List);
     	
-        UE_API OP::ADDRESS AddConstant(const TArray<FString>& StringList);
+        UE_API FOperation::ADDRESS AddConstant(const TArray<FString>& StringList);
 
 		UE_API uint32 AddConstant(const FName& InName);
 
-		UE_API OP::ADDRESS AddConstant(const TArray<FName>& NameList);
+		UE_API FOperation::ADDRESS AddConstant(const TArray<FName>& NameList);
 
-        UE_API OP::CONSTANT_MATRIX_INDEX AddConstant(const FMatrix44f& Constant);
+        UE_API FOperation::CONSTANT_MATRIX_INDEX AddConstant(const FMatrix44f& Constant);
     	
-        UE_API OP::CONSTANT_SHAPE_INDEX AddConstant(const FShape& Constant);
+        UE_API FOperation::CONSTANT_SHAPE_INDEX AddConstant(const FShape& Constant);
     	
-        UE_API OP::ADDRESS AddConstant(const FProjector& Constant);
+        UE_API FOperation::ADDRESS AddConstant(const FProjector& Constant);
     	
-        UE_API OP::ADDRESS AddConstant(const FRichCurve& Constant);
+        UE_API FOperation::ADDRESS AddConstant(const FRichCurve& Constant);
     	
-        UE_API OP::ADDRESS AddConstant(const TManagedPtr<const FMaterial>& Material);
+        UE_API FOperation::ADDRESS AddConstant(const TManagedPtr<const FMaterial>& Material);
 #endif //WITH_EDITOR
     	
-        UE_API EOpType GetOpType(OP::ADDRESS At) const;
+        UE_API EOpType GetOpType(FOperation::ADDRESS At) const;
     	
         template<typename ARGS>
-		ARGS GetOpArgs(OP::ADDRESS at) const
+		ARGS GetOpArgs(FOperation::ADDRESS Address) const
 		{
-			ARGS result;
-			uint64 byteCodeAddress = OpAddress[at];
-			byteCodeAddress += sizeof(EOpType);
-			FMemory::Memcpy(&result, &ByteCode[byteCodeAddress], sizeof(ARGS));
-			return result;
+			ARGS Result;
+			
+			uint32 ArgsByteCodeOffset = GetAddressByteCodeOffset(Address) + sizeof(EOpType);
+			FMemory::Memcpy(&Result, &ByteCode[ArgsByteCodeOffset], sizeof(ARGS));
+			
+			return Result;
 		}
 
 		template<typename ARGS>
-		void SetOpArgs(OP::ADDRESS At, const ARGS& Args)
+		void SetOpArgs(FOperation::ADDRESS Address, const ARGS& Args)
 		{
-			uint64 byteCodeAddress = OpAddress[At];
-			byteCodeAddress += sizeof(EOpType);
-			FMemory::Memcpy(&ByteCode[byteCodeAddress], &Args, sizeof(ARGS));
+			uint32 ArgsByteCodeOffset = GetAddressByteCodeOffset(Address) + sizeof(EOpType);
+			FMemory::Memcpy(&ByteCode[ArgsByteCodeOffset], &Args, sizeof(ARGS));
 		}
 
-        UE_API const uint8* GetOpArgsPointer(OP::ADDRESS At) const;
+        UE_API const uint8* GetOpArgsPointer(FOperation::ADDRESS Address) const;
     	
-        uint8* GetOpArgsPointer(OP::ADDRESS At);
+        uint8* GetOpArgsPointer(FOperation::ADDRESS Address);
     };
 
 	

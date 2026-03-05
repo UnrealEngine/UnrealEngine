@@ -154,12 +154,14 @@ namespace UE::Mutable::Private
 
 		InstanceData->UpdateLogger->LogUpdateMessage(TEXT("Creating Mutable instance"), ELogVerbosity::Verbose);
     	
-    	WorkingMemoryManager.LiveInstances.Add(InstanceData.ToWeakPtr());
-    	WorkingMemoryManager.LiveInstances.RemoveAllSwap([](const TWeakPtr<FLiveInstance>& Instance)
 		{
-    		return !Instance.IsValid();
-		});
-    	
+			TScopeLock<FMutex> LockGuard(WorkingMemoryManager.LiveInstancesMutex);
+			WorkingMemoryManager.LiveInstances.Add(InstanceData.ToWeakPtr());
+			WorkingMemoryManager.LiveInstances.RemoveAllSwap([](const TWeakPtr<FLiveInstance>& Instance)
+			{
+				return !Instance.IsValid();
+			});
+		}
 		return InstanceData;
 	}
 
@@ -186,8 +188,6 @@ namespace UE::Mutable::Private
     	InstanceData->SkeletalMeshIdRegistry = MakeShared<FSkeletalMeshIdRegistry>();
     	InstanceData->UpdateLogger = MakeShared<FLiveInstanceLogger>();
 
-    	InstanceData->Cache->Init(InModel->GetProgram().OpAddress.Num());
-    	
     	return InstanceData;
     }
 
@@ -244,28 +244,34 @@ namespace UE::Mutable::Private
 
     	// Program cache setup
     	{
-			// Remove all unlocked data (data from the state used to Prepare the cache)
-			LiveInstance->Cache->ClearLayer0();
-			
+			FProgramCache::EClearFlags ClearFlags = FProgramCache::EClearFlags::Unlocked;
 			if (bClearCacheLayer1)
 			{
-				// Remove all locked data (data from other states)
-				LiveInstance->Cache->ClearLayer1();
+				EnumAddFlags(ClearFlags, FProgramCache::EClearFlags::Locked);
 			}
-			
+
+			LiveInstance->Cache->Clear(ClearFlags);
+
 			// Prepare instance cache
-			LiveInstance->Cache->Prepare(Program, LiveInstance->State);
+			if (Program.States.IsValidIndex(LiveInstanceState))
+			{
+				const FProgram::FState& State = Program.States[LiveInstanceState];
+				for (uint32 Address : State.m_updateCache)
+				{
+					LiveInstance->Cache->LockAddress(FCacheAddress(Address, 0, 0));
+				}
+			}
     	}
 
     	
     	TManagedPtr<const FInstance> Result;
 		{
-			const OP::ADDRESS RootAt = Program.States[LiveInstanceState].Root;
+			const FOperation::ADDRESS RootAt = Program.States[LiveInstanceState].Root;
 			
 			RunCode(LiveInstance, RootAt, InLodMask);
 			if (!bUnrecoverableError)
 			{
-				Result = LiveInstance->Cache->GetInstance(FCacheAddress(RootAt, 0, 0));
+				Result = LiveInstance->Cache->LoadInstance(FCacheAddress(RootAt, 0, 0));
 			}
 
 			// Debug check to see if we managed the op-hit-counts correctly
@@ -297,7 +303,7 @@ namespace UE::Mutable::Private
 			return BlackImage();
     	}
 
-		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
+		FOperation::ADDRESS RootAddress = ImageId.GetKey()->Address;
 		TManagedPtr<const FImage> Result = BuildImage(LiveInstance, RootAddress, MipsToSkip);
 
 		if (!Result)
@@ -325,7 +331,7 @@ namespace UE::Mutable::Private
 			UE::Tasks::EExtendedTaskPriority::Inline);
     	}
 
-    	OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
+    	FOperation::ADDRESS RootAddress = ImageId.GetKey()->Address;
     	
     	EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
     	if (GetOpDataType(OpType) != EDataType::Image)
@@ -370,10 +376,12 @@ namespace UE::Mutable::Private
 		{
 			TManagedPtr<const FImage> Result;
 
-			System->bUnrecoverableError = Context->Runner->bUnrecoverableError;
-			if (!Context->Runner->bUnrecoverableError)
+			FCacheAddress RootCacheAddress = FCacheAddress(RootAddress, 0, MipsToSkip);
+			bool bAborted = LiveInstance->Cache->IsAborted(RootCacheAddress);
+			
+			if (!bAborted)
 			{
-				Result = Context->Runner->LoadImage(FCacheAddress(RootAddress, 0, MipsToSkip));
+				Result = LiveInstance->Cache->LoadImage(RootCacheAddress);
 			}
 
 			if (!Result)
@@ -381,6 +389,7 @@ namespace UE::Mutable::Private
 				Result = MakeManaged<FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
 			}
 			
+			System->bUnrecoverableError = bAborted;
 			return Result;
 		},
 		UE::Tasks::Prerequisites(RunnerTask),
@@ -410,7 +419,7 @@ namespace UE::Mutable::Private
 		
 		FExtendedImageDesc Result;
 
-		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
+		FOperation::ADDRESS RootAddress = ImageId.GetKey()->Address;
 
 		const UE::Mutable::Private::FModel* Model = LiveInstance->Model.Get();
 		const UE::Mutable::Private::FProgram& Program = Model->GetProgram();
@@ -419,7 +428,7 @@ namespace UE::Mutable::Private
 		int32 VarValue = CVarClearImageDescCache.GetValueOnAnyThread();
 		if (VarValue != 0)
 		{
-			LiveInstance->Cache->ClearDescCache();
+			LiveInstance->Cache->Clear(FProgramCache::EClearFlags::ImageDesc);
 		}
 
 		UE::Mutable::Private::EOpType OpType = Program.GetOpType(RootAddress);
@@ -466,7 +475,7 @@ namespace UE::Mutable::Private
 			UE::Tasks::EExtendedTaskPriority::Inline);
 		}
 		
-		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
+		FOperation::ADDRESS RootAddress = ImageId.GetKey()->Address;
 		
 		EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Image)
@@ -487,19 +496,19 @@ namespace UE::Mutable::Private
 		};
 		TSharedRef<FContext> Context = MakeShared<FContext>();
 		
+		int8 ExecutionOptions = 0;
 		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetImageDesc"),
-		[Context, System = this, LiveInstance, RootAddress]()
+		[Context, System = this, LiveInstance, RootAddress, ExecutionOptions]()
 		{
 				
 			// TODO: It should be possible to reuse this data if cleared in the correct places only, together with HeapImageDesc.
 			int32 VarValue = CVarClearImageDescCache.GetValueOnAnyThread();
 			if (VarValue != 0)
 			{
-				LiveInstance->Cache->ClearDescCache();
+				LiveInstance->Cache->Clear(FProgramCache::EClearFlags::ImageDesc);
 			}
 
 			// GetImageDesc may call normal execution paths where meshes are computed.
-			int8 ExecutionOptions = 0;
 			Context->Runner = CodeRunner::Create(
 			LiveInstance,
 				System->Settings,
@@ -518,9 +527,9 @@ namespace UE::Mutable::Private
 		UE::Tasks::ETaskPriority::Inherit);
 		
 		return UE::Tasks::Launch(TEXT("FSystem::GetImageDescResultTask"),
-		[Context, System = this, RootAddress, LiveInstance]() -> FExtendedImageDesc
+		[Context, System = this, RootAddress, LiveInstance, ExecutionOptions]() -> FExtendedImageDesc
 		{
-			FExtendedImageDesc Result = Context->Runner->GetImageDescResult(RootAddress);
+			FExtendedImageDesc Result = Context->Runner->LoadImageDesc(FCacheAddress(RootAddress, 0, ExecutionOptions, FScheduledOp::EType::ImageDesc));
 
 			return Result;
 		},
@@ -541,7 +550,7 @@ namespace UE::Mutable::Private
 			return MakeManaged<FMesh>();
 		}
 
-		OP::ADDRESS RootAddress = MeshId.GetKey()->Address;
+		FOperation::ADDRESS RootAddress = MeshId.GetKey()->Address;
 		TManagedPtr<const FMesh> Result = BuildMesh(
 			LiveInstance,
 			RootAddress,
@@ -574,7 +583,7 @@ namespace UE::Mutable::Private
 			UE::Tasks::EExtendedTaskPriority::Inline);
 		}
 
-		OP::ADDRESS RootAddress = MeshId.GetKey()->Address;
+		FOperation::ADDRESS RootAddress = MeshId.GetKey()->Address;
 
 		EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Mesh)
@@ -620,13 +629,17 @@ namespace UE::Mutable::Private
 		[Context, System = this, RootAddress, MeshContentFilter, LiveInstance]() -> TManagedPtr<const FMesh>
 		{
 			TManagedPtr<const FMesh> Result;
+	
+			FCacheAddress RootCacheAddress = FCacheAddress(RootAddress, 0, static_cast<uint8>(MeshContentFilter));
 
-			System->bUnrecoverableError = Context->Runner->bUnrecoverableError;
-			if (!Context->Runner->bUnrecoverableError)
+			bool bAborted = LiveInstance->Cache->IsAborted(RootCacheAddress);
+			if (!bAborted)
 			{
-				Result = Context->Runner->LoadMesh(FCacheAddress(RootAddress, 0, static_cast<uint8>(MeshContentFilter)));
+				check(LiveInstance->Cache->IsSet(RootCacheAddress));
+				Result = LiveInstance->Cache->LoadMesh(RootCacheAddress);
 			}
 			
+			System->bUnrecoverableError = bAborted;
 			return Result;
 		},
 		UE::Tasks::Prerequisites(RunnerTask),
@@ -652,7 +665,7 @@ namespace UE::Mutable::Private
 			UE::Tasks::EExtendedTaskPriority::Inline);
 		}
 
-		OP::ADDRESS RootAddress = SkeletalMeshId.GetKey()->Address;
+		FOperation::ADDRESS RootAddress = SkeletalMeshId.GetKey()->Address;
 		
 		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::SkeletalMesh)
@@ -698,12 +711,16 @@ namespace UE::Mutable::Private
 		{
 			TManagedPtr<const FSkeletalMesh> Result;
 
-			System->bUnrecoverableError = Context->Runner->bUnrecoverableError;
-			if (!Context->Runner->bUnrecoverableError)
+			FCacheAddress RootCacheAddress = FCacheAddress(RootAddress, 0, static_cast<uint8>(SkeletalMeshContentFilter));
+
+			bool bAborted = LiveInstance->Cache->IsAborted(RootCacheAddress);
+			if (!bAborted)
 			{
-				Result = Context->Runner->LoadSkeletalMesh(FCacheAddress(RootAddress, 0, static_cast<uint8>(SkeletalMeshContentFilter)));
+				check(LiveInstance->Cache->IsSet(RootCacheAddress));
+				Result = LiveInstance->Cache->LoadSkeletalMesh(RootCacheAddress);
 			}
 			
+			System->bUnrecoverableError = bAborted;
 			return Result;
 		},
 		UE::Tasks::Prerequisites(RunnerTask),
@@ -729,7 +746,7 @@ namespace UE::Mutable::Private
 			UE::Tasks::EExtendedTaskPriority::Inline);
 		}
 		
-		OP::ADDRESS RootAddress = MaterialId.GetKey()->Address;
+		FOperation::ADDRESS RootAddress = MaterialId.GetKey()->Address;
 	
 		EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Material)
@@ -775,12 +792,15 @@ namespace UE::Mutable::Private
 		{
 			TManagedPtr<const FMaterial> Result;
 
-			System->bUnrecoverableError = Context->Runner->bUnrecoverableError;
-			if (!Context->Runner->bUnrecoverableError)
+			FCacheAddress RootCacheAddress = FCacheAddress(RootAddress, 0, 0);
+
+			bool bAborted = LiveInstance->Cache->IsAborted(RootCacheAddress);
+			if (!bAborted)
 			{
-				Result = Context->Runner->LoadMaterial(FCacheAddress(RootAddress, 0, 0));
+				Result = Context->Runner->LoadMaterial(RootCacheAddress);
 			}
 			
+			System->bUnrecoverableError = bAborted;
 			return Result;
 		},
 		UE::Tasks::Prerequisites(RunnerTask),
@@ -789,7 +809,7 @@ namespace UE::Mutable::Private
 	}
 	
 
-	void FSystem::EndUpdate(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearRoms)
+	void FSystem::EndUpdate(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearRoms, bool bFreeCache)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(EndUpdate);
@@ -802,8 +822,15 @@ namespace UE::Mutable::Private
 
 		// We need to clear the layer 0 cache, because it contains data that is only valid for the current 
 		// parameter values (unless it is data marked as state cache)
-		LiveInstance->Cache->ClearLayer0();
 		
+		FProgramCache::EClearFlags ClearFlags = FProgramCache::EClearFlags::Unlocked;
+		if (bFreeCache)
+		{
+			EnumAddFlags(ClearFlags, FProgramCache::EClearFlags::Locked | FProgramCache::EClearFlags::FreeMemory); 
+		}
+		LiveInstance->Cache->Clear(ClearFlags);
+	
+
 		// Reduce the cache until it fits the limit.
 		// Not providing a cache at this point as there is no need of keeping the cache active anymore
 		WorkingMemoryManager.EnsureBudgetBelow(0, nullptr);
@@ -829,12 +856,12 @@ namespace UE::Mutable::Private
 				UniqueDiscreteCoveredCodeVisitor<>(InSystem, InLiveInstance, FSystem::AllLODs),
 		    	RelevantParameters(OutRelevantParameters)
         {
-			const OP::ADDRESS At = InLiveInstance->Model->GetProgram().States[0].Root;
+			const FOperation::ADDRESS At = InLiveInstance->Model->GetProgram().States[0].Root;
 
             Run(At);
         }
 
-        bool Visit(OP::ADDRESS At, const FProgram& Program) override
+        bool Visit(FOperation::ADDRESS At, const FProgram& Program) override
         {
             switch (Program.GetOpType(At))
             {
@@ -849,8 +876,8 @@ namespace UE::Mutable::Private
 			case EOpType::MI_PARAMETER:
 			case EOpType::IS_PARAMETER:
             {
-				OP::ParameterArgs args = Program.GetOpArgs<OP::ParameterArgs>(At);
-				OP::ADDRESS ParamIndex = args.variable;
+				FOperation::ParameterArgs args = Program.GetOpArgs<FOperation::ParameterArgs>(At);
+				FOperation::ADDRESS ParamIndex = args.variable;
                 RelevantParameters.Add(ParamIndex);
                 break;
             }
@@ -910,7 +937,7 @@ namespace UE::Mutable::Private
 
 	void FSystem::RunCode(
 		const TSharedRef<FLiveInstance>& InLiveInstance,
-		OP::ADDRESS InCodeRoot,
+		FOperation::ADDRESS InCodeRoot,
 		uint32 InLODs,
 		uint8 ExecutionOptions)
 	{
@@ -927,54 +954,64 @@ namespace UE::Mutable::Private
 		
 		constexpr bool bForceInlineExecution = true;
 		Runner->StartRun(bForceInlineExecution);
-		
-		bUnrecoverableError = Runner->bUnrecoverableError;
+	
+		FCacheAddress CacheAddress = FCacheAddress(InCodeRoot, 0, ExecutionOptions);
+		bool bAborted = InLiveInstance->Cache->IsAborted(CacheAddress);
+
+		// In case of aborted the value will not be read, decrease root address hit count
+		// to balance the ophit added at runner creation.
+		if (bAborted)
+		{
+			InLiveInstance->Cache->UpdateHitCount(CacheAddress, -1);
+		}
+
+		bUnrecoverableError = bAborted;
 	}
 	
 	
-	bool FSystem::BuildBool(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
+	bool FSystem::BuildBool(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
     {
     	RunCode(InLiveInstance, InAddress);
 	
     	bool bResult = false;
     	if (!bUnrecoverableError)
     	{
-    		bResult = InLiveInstance->Cache->GetBool(FCacheAddress(InAddress, 0, 0));
+    		bResult = InLiveInstance->Cache->LoadBool(FCacheAddress(InAddress, 0, 0));
     	}
 	
     	return bResult;    
     }
 	
 	
-	int32 FSystem::BuildInt(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
+	int32 FSystem::BuildInt(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
 	{
 		RunCode(InLiveInstance, InAddress);
 
 		int32 Result = 0;
 		if (!bUnrecoverableError)
 		{
-			Result = InLiveInstance->Cache->GetInt(FCacheAddress(InAddress, 0, 0));
+			Result = InLiveInstance->Cache->LoadInt(FCacheAddress(InAddress, 0, 0));
 		}
 
 		return Result;
 	}
 
 	
-	float FSystem::BuildScalar(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
+	float FSystem::BuildScalar(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
 	{
     	RunCode(InLiveInstance, InAddress);
 
     	float Result = 0.0f;		
     	if (!bUnrecoverableError)
     	{
-    		Result = InLiveInstance->Cache->GetScalar(FCacheAddress(InAddress, 0, 0));
+    		Result = InLiveInstance->Cache->LoadScalar(FCacheAddress(InAddress, 0, 0));
     	}
 
     	return Result;
 	}
 
 
-	FVector4f FSystem::BuildColor(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
+	FVector4f FSystem::BuildColor(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
 	{
 		FVector4f Result(0,0,0,1);
     	
@@ -984,7 +1021,7 @@ namespace UE::Mutable::Private
 			RunCode(InLiveInstance, InAddress);
 			if (!bUnrecoverableError)
 			{
-				Result = InLiveInstance->Cache->GetColor(FCacheAddress(InAddress, 0, 0));
+				Result = InLiveInstance->Cache->LoadColor(FCacheAddress(InAddress, 0, 0));
 			}
 		}
 
@@ -992,21 +1029,21 @@ namespace UE::Mutable::Private
 	}
 
 	
-	FProjector FSystem::BuildProjector(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
+	FProjector FSystem::BuildProjector(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
 	{
     	RunCode(InLiveInstance, InAddress);
 
 		FProjector Result;
 		if (!bUnrecoverableError)
 		{
-			Result = InLiveInstance->Cache->GetProjector(FCacheAddress(InAddress, 0, 0));
+			Result = InLiveInstance->Cache->LoadProjector(FCacheAddress(InAddress, 0, 0));
 		}
 
 		return Result;
 	}
 
 
-	TManagedPtr<const FImage> FSystem::BuildImage(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress, int32 MipsToSkip)
+	TManagedPtr<const FImage> FSystem::BuildImage(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress, int32 MipsToSkip)
 	{
 		TManagedPtr<const FImage> Result;
     	
@@ -1016,7 +1053,7 @@ namespace UE::Mutable::Private
 			RunCode(InLiveInstance, InAddress, FSystem::AllLODs, uint8(MipsToSkip));
 			if (!bUnrecoverableError)
 			{
-				Result = InLiveInstance->Cache->GetImage(FCacheAddress(InAddress, 0, MipsToSkip));
+				Result = InLiveInstance->Cache->LoadImage(FCacheAddress(InAddress, 0, MipsToSkip));
 			}			
 		}
 
@@ -1024,7 +1061,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	TManagedPtr<const FMesh> FSystem::BuildMesh(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InRootAddress, EMeshContentFlags MeshContentFilter)
+	TManagedPtr<const FMesh> FSystem::BuildMesh(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InRootAddress, EMeshContentFlags MeshContentFilter)
 	{
 		TManagedPtr<const FMesh> Result;
     	
@@ -1035,7 +1072,7 @@ namespace UE::Mutable::Private
 			RunCode(InLiveInstance, InRootAddress, FSystem::AllLODs, ExecutionOptions);
 			if (!bUnrecoverableError)
 			{
-				Result = InLiveInstance->Cache->GetMesh(FCacheAddress(InRootAddress, 0, ExecutionOptions));
+				Result = InLiveInstance->Cache->LoadMesh(FCacheAddress(InRootAddress, 0, ExecutionOptions));
 			}
 		}
 
@@ -1043,7 +1080,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	TManagedPtr<const FInstance> FSystem::BuildInstance(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
+	TManagedPtr<const FInstance> FSystem::BuildInstance(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
 	{
 		TManagedPtr<const FInstance> Result;
     	
@@ -1053,7 +1090,7 @@ namespace UE::Mutable::Private
 			RunCode(InLiveInstance, InAddress);
 			if (!bUnrecoverableError)
 			{
-				Result = InLiveInstance->Cache->GetInstance(FCacheAddress(InAddress, 0, 0));
+				Result = InLiveInstance->Cache->LoadInstance(FCacheAddress(InAddress, 0, 0));
 			}
 		}
 
@@ -1061,7 +1098,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	TManagedPtr<const FLayout> FSystem::BuildLayout(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
+	TManagedPtr<const FLayout> FSystem::BuildLayout(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
 	{
 		TManagedPtr<const FLayout> Result;
     	
@@ -1073,7 +1110,7 @@ namespace UE::Mutable::Private
 				RunCode(InLiveInstance, InAddress);
 				if (!bUnrecoverableError)
 				{
-					Result = InLiveInstance->Cache->GetLayout(FCacheAddress(InAddress, 0, 0));
+					Result = InLiveInstance->Cache->LoadLayout(FCacheAddress(InAddress, 0, 0));
 				}
 			}
 		}
@@ -1082,7 +1119,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	TManagedPtr<const String> FSystem::BuildString(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
+	TManagedPtr<const String> FSystem::BuildString(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
 	{
 		TManagedPtr<const String> Result;
     	
@@ -1094,7 +1131,7 @@ namespace UE::Mutable::Private
 				RunCode(InLiveInstance, InAddress);
 				if (!bUnrecoverableError)
 				{
-					Result = InLiveInstance->Cache->GetString(FCacheAddress(InAddress, 0, 0));
+					Result = InLiveInstance->Cache->LoadString(FCacheAddress(InAddress, 0, 0));
 				}
 			}
 		}
@@ -1120,7 +1157,7 @@ namespace UE::Mutable::Private
 	int32 FWorkingMemoryManager::GetRomBytes() const
     {
     	int32 Result = 0;
-
+		TScopeLock<FMutex> LockGuard(LiveInstancesMutex);
     	for (const TWeakPtr<FLiveInstance>& WeakInstance : LiveInstances)
     	{
     		TSharedPtr<FLiveInstance> Instance = WeakInstance.Pin();
@@ -1181,35 +1218,7 @@ namespace UE::Mutable::Private
 		TRACE_COUNTER_SET(MutableRuntime_MemTotal,    TotalBytes);
 		TRACE_COUNTER_SET(MutableRuntime_MemBudget,   BudgetBytes);
 #endif
-	}
-
-
-	void FProgramCache::Prepare(const FProgram& InProgram, int32 InState)
-	{
-    	MUTABLE_CPUPROFILER_SCOPE(PrepareCache);
-			
-    	const int32 OpCount = InProgram.OpAddress.Num();
-    	Init(OpCount);
-
-    	// Clear cache flags of existing data
-    	CodeContainer<FProgramCache::FOpExecutionData>::iterator It = OpExecutionData.begin();
-    	for (; It.IsValid(); ++It)
-    	{
-    		(*It).OpHitCount = 0; // This should already be 0, but just in case.
-    		(*It).IsCacheLocked = false;
-    	}
-
-    	// Mark the resources that have to be cached to update the instance in this state
-    	if (InState >= 0 && InState< InProgram.States.Num())
-    	{
-    		const FProgram::FState& State = InProgram.States[InState];
-    		for (uint32 Address : State.m_updateCache)
-    		{
-    			SetForceCached(Address);
-    		}
-    	}
-	}
-	
+	}	
 
 	int64 FWorkingMemoryManager::GetCurrentMemoryBytes() const
 	{
@@ -1257,6 +1266,7 @@ namespace UE::Mutable::Private
 		// Try to free loaded roms
 		if (!bFinished)
 		{
+			TScopeLock<FMutex> LockGuard(LiveInstancesMutex);
 			for (TWeakPtr<FLiveInstance>& WeakLiveInstance : LiveInstances)
 			{
 				TSharedPtr<FLiveInstance> LiveInstance = WeakLiveInstance.Pin();
@@ -1292,67 +1302,15 @@ namespace UE::Mutable::Private
 
 		auto TryRemoveFromCache = [&bFinished, &TotalBytes, Budget = BudgetBytes](FProgramCache& Cache)
 		{
-			int64 ImageRemovedBytes = 0;
-
-			for (const TManagedWeakPtr<const FImage>& ImageResult : Cache.ImageResults)
-			{
-				TManagedPtr<const FImage> StrongImagePtr = ImageResult.Pin();
-				if (!StrongImagePtr)
-				{
-					continue;
-				}
-
-				int32 ImageDataSize = StrongImagePtr->GetDataSize();
-				if (StrongImagePtr.TryDeleteObject())
-				{
-					ImageRemovedBytes += ImageDataSize;
-				}
-
-				bFinished = TotalBytes - ImageRemovedBytes <= Budget;
-
-				if (bFinished)
-				{
-					break;
-				}
-			}
-
-			TotalBytes -= ImageRemovedBytes;
-			if (bFinished)
-			{
-				return;
-			}
-
-			int64 MeshRemovedBytes = 0;
-			for (const TManagedWeakPtr<const FMesh>& MeshResult : Cache.MeshResults)
-			{
-				TManagedPtr<const FMesh> StrongMeshPtr = MeshResult.Pin();
-				if (!StrongMeshPtr)
-				{
-					continue;
-				}
-
-				int32 MeshDataSize = StrongMeshPtr->GetDataSize();
-				if (StrongMeshPtr.TryDeleteObject())
-				{
-					MeshRemovedBytes += MeshDataSize;
-				}
-
-				bFinished = TotalBytes - MeshRemovedBytes <= Budget;
-
-				if (bFinished)
-				{
-					break;
-				}
-			}
-
-			TotalBytes -= MeshRemovedBytes;
+			TotalBytes -= Cache.TryFreeWeakMemory(TotalBytes - Budget);
+			bFinished = TotalBytes <= Budget;
 		};
 
 		// Try to free cache 1 memory
 		if (!bFinished)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_FreeCached);	
-			// From other live instances first
+			TScopeLock<FMutex> LockGuard(LiveInstancesMutex);
 			for (const TWeakPtr<FLiveInstance>& WeakInstance : LiveInstances)
 			{
 				TSharedPtr<FLiveInstance> Instance = WeakInstance.Pin();
@@ -1428,7 +1386,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void GetResourceKey(const FModel& Model, const FParameters& Params, uint32 ParamListIndex, OP::ADDRESS RootAt, TMemoryTrackedArray<uint8>& ParameterValuesBlob)
+	void GetResourceKey(const FModel& Model, const FParameters& Params, uint32 ParamListIndex, FOperation::ADDRESS RootAt, TMemoryTrackedArray<uint8>& ParameterValuesBlob)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GetResourceKey);
     	
@@ -1727,7 +1685,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	FMeshId FSystem::GetMeshId(const TSharedPtr<FMeshIdRegistry>& Registry, const FModel& Model, const FParameters& Params, OP::ADDRESS RootAt)
+	FMeshId FSystem::GetMeshId(const TSharedPtr<FMeshIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
     {
     	check(Registry)
     	
@@ -1742,7 +1700,7 @@ namespace UE::Mutable::Private
     }
 	
     	
-	FImageId FSystem::GetImageId(const TSharedPtr<FImageIdRegistry>& Registry, const FModel& Model, const FParameters& Params, OP::ADDRESS RootAt)
+	FImageId FSystem::GetImageId(const TSharedPtr<FImageIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
     {
     	check(Registry)
     
@@ -1757,7 +1715,7 @@ namespace UE::Mutable::Private
     }
 
 	
-	FMaterialId FSystem::GetMaterialId(const TSharedPtr<FMaterialIdRegistry>& Registry, const FModel& Model, const FParameters& Params, OP::ADDRESS RootAt)
+	FMaterialId FSystem::GetMaterialId(const TSharedPtr<FMaterialIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
     {
     	check(Registry)
     
@@ -1772,7 +1730,7 @@ namespace UE::Mutable::Private
     }
 
 	
-	FSkeletalMeshId FSystem::GetSkeletalMeshId(const TSharedPtr<FSkeletalMeshIdRegistry>& Registry, const FModel& Model, const FParameters& Params, OP::ADDRESS RootAt)
+	FSkeletalMeshId FSystem::GetSkeletalMeshId(const TSharedPtr<FSkeletalMeshIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
 	{
 		check(Registry)
 	

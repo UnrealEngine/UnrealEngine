@@ -21,393 +21,626 @@ namespace UE::Mutable::Private
 {
 	enum class EImageFormat : uint8;
 
-    //!
-    enum class EOpType : uint16
+    /** 
+     * Operation type enum. 
+     * All operations gerenrating a specific type **MUST** be contiguous and be between 
+     * its TYPE_RANGE_BEGIN and TYPE_RANGE_END
+     */
+    enum class EOpType : uint8
     {
         /** No operation. */
         NONE,
 
         //-----------------------------------------------------------------------------------------
-        // Generic operations
-        //-----------------------------------------------------------------------------------------
-
-        //! Constant value
-        BO_CONSTANT,
-        NU_CONSTANT,
-        SC_CONSTANT,
-        CO_CONSTANT,
-        IM_CONSTANT,
-        ME_CONSTANT,
-        LA_CONSTANT,
-        PR_CONSTANT,
-        ST_CONSTANT,
-		ED_CONSTANT,
-    	MA_CONSTANT,
-		MI_CONSTANT,
-
-        //! User parameter
-        BO_PARAMETER,
-        NU_PARAMETER,
-        SC_PARAMETER,
-        CO_PARAMETER,
-        PR_PARAMETER,
-		IM_PARAMETER,
-		SK_PARAMETER,
-		ST_PARAMETER,
-    	MA_PARAMETER,
-    	MI_PARAMETER,
-    	IS_PARAMETER,
-
-		//! A referenced, but opaque engine resource
-		IM_REFERENCE,
-		ME_REFERENCE,
-
-        //! Select one value or the other depending on a boolean input
-        NU_CONDITIONAL,
-        SC_CONDITIONAL,
-        CO_CONDITIONAL,
-        IM_CONDITIONAL,
-        ME_CONDITIONAL,
-        LA_CONDITIONAL,
-        IN_CONDITIONAL,
-		ED_CONDITIONAL,
-		MI_CONDITIONAL,
-
-        //! Select one of several values depending on an int input
-        NU_SWITCH,
-        SC_SWITCH,
-        CO_SWITCH,
-        IM_SWITCH,
-        ME_SWITCH,
-        LA_SWITCH,
-        IN_SWITCH,
-		ED_SWITCH,
-		MI_SWITCH,
-
-		//-----------------------------------------------------------------------------------------
-	   // Material operations
-	   //-----------------------------------------------------------------------------------------
-
-		//! Selects a parameter value from a Material
-		SC_MATERIAL_BREAK,
-		CO_MATERIAL_BREAK,
-		IM_MATERIAL_BREAK,
-
-		//! Converts a texture of a material parameter into a texture parameter to process it at runtime.
-		IM_PARAMETER_FROM_MATERIAL,
-
-    	//! Modifies the parameter values of a material
-		MI_MODIFY,
-
-        //-----------------------------------------------------------------------------------------
         // Boolean operations
         //-----------------------------------------------------------------------------------------
+        
+        /** Boolean constant */
+        BO_CONSTANT,
+        
+        BO_RANGE_BEGIN = BO_CONSTANT,
 
-        //! Compare an integerexpression with an integer constant
+        /** Boolean parameter */
+        BO_PARAMETER,
+
+        /** Compare an integerexpression with an integer constant */
         BO_EQUAL_INT_CONST,
 
-        //! Logical and
+        /** Logical and */
         BO_AND,
 
-        //! Logical or
+        /** Logical or */
         BO_OR,
 
-        //! Left as an exercise to the reader to find out what this op does.
+        /** Logical not */
         BO_NOT,
+        
+
+        //-----------------------------------------------------------------------------------------
+        // Number operations
+        //-----------------------------------------------------------------------------------------
+        
+        /** Constant value */
+        NU_CONSTANT,
+        
+        BO_RANGE_END   = NU_CONSTANT,
+        NU_RANGE_BEGIN = BO_RANGE_END,
+        
+        /** User parameter */
+        NU_PARAMETER,
+
+        /** Select one value or the other depending on a boolean input */
+        NU_CONDITIONAL,
+        
+        /** Select one of several values depending on an int input */
+        NU_SWITCH,
+       
 
         //-----------------------------------------------------------------------------------------
         // Scalar operations
         //-----------------------------------------------------------------------------------------
+         
+        /** Constant value */
+        SC_CONSTANT,
+        
+        NU_RANGE_END   = SC_CONSTANT,
+        SC_RANGE_BEGIN = NU_RANGE_END,
 
-        //! Apply an arithmetic operation to two scalars
+        /** User parameter */
+        SC_PARAMETER,
+        
+        /** Select one value or the other depending on a boolean input */
+        SC_CONDITIONAL,
+        
+        /** Select one of several values depending on an int input */
+        SC_SWITCH,
+        
+        SC_MATERIAL_BREAK,
+        
+        /** Apply an arithmetic operation to two scalars */
         SC_ARITHMETIC,
 
-        //! Get a scalar value from a curve
+        /** Get a scalar value from a curve */
         SC_CURVE,
-
-    	//! External operation
+		
+    	/** External operation */
 		SC_EXTERNAL,
 
+        
         //-----------------------------------------------------------------------------------------
         // Colour operations. Colours are sometimes used as generic vectors.
         //-----------------------------------------------------------------------------------------
+        
+        /** Constant value */
+        CO_CONSTANT,
 
-        //! Sample an image to get its colour.
+        SC_RANGE_END   = CO_CONSTANT,
+        CO_RANGE_BEGIN = SC_RANGE_END,
+
+        /** User parameter */
+        CO_PARAMETER,
+        
+        /** Select one value or the other depending on a boolean input */
+        CO_CONDITIONAL,
+        
+        /** Select one of several values depending on an int input */
+        CO_SWITCH,
+        
+        CO_MATERIAL_BREAK,
+        
+        /** Sample an image to get its color */
         CO_SAMPLEIMAGE,
 
-        //! Make a color by shuffling channels from other colours.
+        /** Make a color by shuffling channels from other color */
         CO_SWIZZLE,
 
-        //! Compose a vector from 4 scalars
+        /** Compose a vector from 4 scalars */
         CO_FROMSCALARS,
 
-        //! Apply component-wise arithmetic operations to two colours
+        /** Apply component-wise arithmetic operations to two colours */
         CO_ARITHMETIC,
 
-		//! Apply a Linear to sRGB color transformation on a given color vector.
+		/** Apply a Linear to sRGB color transformation on a given color vector */
 		CO_LINEARTOSRGB,
-
-    	//! External operation
+		
+    	/** External operation */
 		CO_EXTERNAL,
-    	
+
+        //-----------------------------------------------------------------------------------------
+        // String operations
+        //-----------------------------------------------------------------------------------------
+
+        /** Constant value */
+        ST_CONSTANT,
+        
+        CO_RANGE_END   = ST_CONSTANT,
+        ST_RANGE_BEGIN = CO_RANGE_END,
+        
+		ST_PARAMETER,
+      
+
+        //-----------------------------------------------------------------------------------------
+        // Projector operations
+        //-----------------------------------------------------------------------------------------
+        
+        /** Constant value */
+        PR_CONSTANT, 
+
+        ST_RANGE_END   = PR_CONSTANT,
+        PR_RANGE_BEGIN = ST_RANGE_END,
+        
+		PR_PARAMETER,
+
+
         //-----------------------------------------------------------------------------------------
         // Image operations
         //-----------------------------------------------------------------------------------------
 
-        //! Combine an image on top of another one using a specific effect (Blend, SoftLight, 
-		//! Hardlight, Burn...). And optionally a mask.
+        IM_CONSTANT,
+        
+        PR_RANGE_END   = IM_CONSTANT,
+        IM_RANGE_BEGIN = PR_RANGE_END,
+        
+        /** User parameter */
+		IM_PARAMETER,
+        
+		/** A referenced, but opaque engine image */
+		IM_REFERENCE,
+        
+        /** Select one value or the other depending on a boolean input */
+        IM_CONDITIONAL,
+
+        IM_SWITCH,
+        
+        IM_MATERIAL_BREAK,
+
+		/** Converts a texture of a material parameter into a texture parameter to process it at runtime. */
+		IM_PARAMETER_FROM_MATERIAL,
+        
+        /** Combine an image on top of another one using a specific effect (Blend, SoftLight,
+	    Hardlight, Burn...). And optionally a mask. */
         IM_LAYER,
 
-        //! Apply a colour on top of an image using a specific effect (Blend, SoftLight, 
-		//! Hardlight, Burn...), optionally using a mask.
+        /** Apply a colour on top of an image using a specific effect (Blend, SoftLight,
+		Hardlight, Burn...), optionally using a mask. */
         IM_LAYERCOLOUR,        
 
-        //! Convert between pixel formats
+        /** Convert between pixel formats */
         IM_PIXELFORMAT,
 
-        //! Generate mipmaps up to a provided level
+        /** Generate mipmaps up to a provided level */
         IM_MIPMAP,
 
-        //! Resize the image to a constant size
+        /** Resize the image to a constant size */
         IM_RESIZE,
 
-        //! Resize the image to the size of another image
+        /** Resize the image to the size of another image */
         IM_RESIZELIKE,
 
-        //! Resize the image by a relative factor
+        /** Resize the image by a relative factor */
         IM_RESIZEREL,
 
-        //! Create an empty image to hold a particular layout.
+        /** Create an empty image to hold a particular layout. */
         IM_BLANKLAYOUT,
 
-        //! Copy an image into a rect of another one.
+        /** Copy an image into a rect of another one. */
         IM_COMPOSE,
 
-		//! Copy blocks from an image into a another one.
+		/** Copy blocks from an image into a another one. */
 		IM_MULTICOMPOSE,
 
-        //! Interpolate between 2 images taken from a row of targets (2 consecutive targets).
+        /** Interpolate between 2 images taken from a row of targets (2 consecutive targets). */
         IM_INTERPOLATE,
 
-        //! Change the saturation of the image.
+        /** Change the saturation of the image. */
         IM_SATURATE,
 
-        //! Generate a one-channel image with the luminance of the source image.
+        /** Generate a one-channel image with the luminance of the source image. */
         IM_LUMINANCE,
 
-        //! Recombine the channels of several images into one.
+        /** Recombine the channels of several images into one. */
         IM_SWIZZLE,
 
-        //! Convert the source image colours using a "palette" image sampled with the source
-        //! grey-level.
+        /** Convert the source image colours using a "palette" image sampled with the source */
+        /** grey-level. */
         IM_COLOURMAP,
 
-        //! Generate a black and white image from an image and a threshold.
+        /** Generate a black and white image from an image and a threshold. */
         IM_BINARISE,
 
-        //! Generate a plain colour image
+        /** Generate a plain colour image */
         IM_PLAINCOLOUR,
 
-        //! Cut a rect from an image
+        /** Cut a rect from an image */
         IM_CROP,
 
-        //! Replace a subrect of an image with another one
+        /** Replace a subrect of an image with another one */
         IM_PATCH,
 
-        //! Render a mesh texture layout into a mask
+        /** Render a mesh texture layout into a mask */
         IM_RASTERMESH,
 
-        //! Create an image displacement encoding the grow operation for a mask
+        /** Create an image displacement encoding the grow operation for a mask */
         IM_MAKEGROWMAP,
 
-        //! Apply an image displacement on another image.
+        /** Apply an image displacement on another image. */
         IM_DISPLACE,
 
-        //! Repeately apply
+        /** Repeately apply */
         IM_MULTILAYER,
 
-        //! Inverts the colors of an image
+        /** Inverts the colors of an image */
         IM_INVERT,
 
-        //! Modifiy roughness channel of an image based on normal variance.
+        /** Modifiy roughness channel of an image based on normal variance. */
         IM_NORMALCOMPOSITE,
 
-		//! Apply linear transform to Image content. Resulting samples outside the original image are tiled.
+		/** Apply linear transform to Image content. Resulting samples outside the original image are tiled. */
 		IM_TRANSFORM,
 
         /** Convert an FIamge in Passthrough Parameter mode to an FImage with data. */
     	IM_PARAMETER_CONVERT,
-
-    	//! External operation
+			
+        /** External operation */
 		IM_EXTERNAL,
-    	
+    
         //-----------------------------------------------------------------------------------------
         // Mesh operations
         //-----------------------------------------------------------------------------------------
 
-        //! Apply a layout to a mesh texture coordinates channel
+        /** Constant value */
+        ME_CONSTANT,
+       
+        IM_RANGE_END   = ME_CONSTANT,
+        ME_RANGE_BEGIN = IM_RANGE_END, 
+
+        /** User parameter */
+        ME_PARAMETER,
+
+		ME_REFERENCE,
+        
+        /** Select one value or the other depending on a boolean input */
+        ME_CONDITIONAL,
+        
+        /** Select one of several values depending on an int input */
+        ME_SWITCH,
+        
+        /** Apply a layout to a mesh texture coordinates channel */
         ME_APPLYLAYOUT,
 
 		/** */
 		ME_PREPARELAYOUT,
 
-        //! Compare two meshes and extract a morph from the first to the second
-        //! The meshes must have the same topology, etc.
+        /** Compare two meshes and extract a morph from the first to the second
+        The meshes must have the same topology, etc. */
         ME_DIFFERENCE,
 
-        //! Apply a one morphs on a base. 
+        /** Apply a one morphs on a base.  */
         ME_MORPH,
 
-        //! Merge a mesh to a mesh
+        /** Merge a mesh to a mesh */
         ME_MERGE,
 
-        //! Create a new mask mesh selecting all the faces of a source that are inside a given
-        //! clip mesh.
+        /** Create a new mask mesh selecting all the faces of a source that are inside a given
+        clip mesh. */
         ME_MASKCLIPMESH,
 
-        /** Create a new mask mesh selecting the faces of a source that have UVs inside the region marked in an image mask. */
+        /** Create a new mask mesh selecting the faces of a source that have UVs inside the 
+        region marked in an image mask. */
 		ME_MASKCLIPUVMASK,
 
-        //! Create a new mask mesh selecting all the faces of a source that match another mesh.
+        /** Create a new mask mesh selecting all the faces of a source that match another mesh. */
         ME_MASKDIFF,
 
-        //! Remove all the geometry selected by a mask.
+        /** Remove all the geometry selected by a mask. */
         ME_REMOVEMASK,
 
-        //! Change the mesh format to match the format of another one.
+        /** Change the mesh format to match the format of another one. */
         ME_FORMAT,
 
-        //! Extract a fragment of a mesh containing specific layout blocks.
+        /** Extract a fragment of a mesh containing specific layout blocks. */
         ME_EXTRACTLAYOUTBLOCK,
 
-        //! Apply a transform in a 4x4 matrix to the geometry channels of the mesh
+        /** Apply a transform in a 4x4 matrix to the geometry channels of the mesh */
         ME_TRANSFORM,
 
-        //! Clip the mesh with a plane and morph it when it is near until it becomes an ellipse on
-        //! the plane.
+        /** Clip the mesh with a plane and morph it when it is near until it becomes an ellipse on the plane. */
         ME_CLIPMORPHPLANE,
 
-        //! Clip the mesh with another mesh.
+        /** Clip the mesh with another mesh. */
         ME_CLIPWITHMESH,
 
-        //! Project a mesh using a projector and clipping the irrelevant faces
+        /** Project a mesh using a projector and clipping the irrelevant faces */
         ME_PROJECT,
 
-        //! Deform a skinned mesh applying a skeletal pose
+        /** Deform a skinned mesh applying a skeletal pose */
         ME_APPLYPOSE,
 
-		//! Calculate the binding of a mesh on a shape
+		/** Calculate the binding of a mesh on a shape */
 		ME_BINDSHAPE,
 
-		//! Apply a shape on a (previously bound) mesh
+		/** Apply a shape on a (previously bound) mesh */
 		ME_APPLYSHAPE,
 
-		//! Clip Deform using bind data.
+		/** Clip Deform using bind data. */
 		ME_CLIPDEFORM,
 	
-        //! Mesh morph with Skeleton Reshape based on the morphed mesh.
+        /** Mesh morph with Skeleton Reshape based on the morphed mesh. */
         ME_MORPHRESHAPE,
 
-		//! Optimize skinning before adding a mesh to the component
+		/** Optimize skinning before adding a mesh to the component */
 		ME_OPTIMIZESKINNING,
 
-		//! Add a metadata to a mesh
+		/** Add a metadata to a mesh */
 		ME_ADDMETADATA,
 
-    	//! Transform with a 4x4 matrix the geometry channels of a mesh that are bounded by another mesh
+    	/** Transform with a 4x4 matrix the geometry channels of a mesh that are bounded by another mesh */
     	ME_TRANSFORMWITHMESH,
 
-		//! Transform with a 4x4 matrix the geometry channels of a mesh that are skinned to a bone or hierarchy
+		/** Transform with a 4x4 matrix the geometry channels of a mesh that are skinned to a bone or hierarchy */
 		ME_TRANSFORMWITHBONE,
 
-    	//! External operation
+    	/** External operation */
     	ME_EXTERNAL,
 
         /** Select a Mesh Section from a Skeletal Mesh. */
     	ME_SKELETALMESH_BREAK,
 
         //-----------------------------------------------------------------------------------------
+        // SkeletalMesh operations
+        //-----------------------------------------------------------------------------------------
+        
+
+        /** User parameter */
+		SK_PARAMETER,
+        
+        ME_RANGE_END   = SK_PARAMETER,
+        SK_RANGE_BEGIN = ME_RANGE_END,
+
+
+        //-----------------------------------------------------------------------------------------
         // Instance operations
         //-----------------------------------------------------------------------------------------
 
-        //! Add a mesh to an instance
+        /** Select one value or the other depending on a boolean input */
+        IN_CONDITIONAL,
+
+        SK_RANGE_END   = IN_CONDITIONAL,
+        IN_RANGE_BEGIN = SK_RANGE_END,
+        
+        /** Select one of several values depending on an int input */
+        IN_SWITCH,
+        
+        /** Add a mesh to an instance */
         IN_ADDMESH,
 
-        //! Add a string to an instance
+        /** Add a string to an instance */
         IN_ADDSTRING,
 
-        //! Add a surface to an instance component
+        /** Add a surface to an instance component */
         IN_ADDSURFACE,
 
-        //! Add a component to an instance LOD
+        /** Add a component to an instance LOD */
         IN_ADDCOMPONENT,
 
-        //! Add all LODs to an instance. This operation can only appear once in a model.
+        /** Add all LODs to an instance. This operation can only appear once in a model. */
         IN_ADDLOD,
 
-    	//! Add a Skeletal Mesh to an instance.
+    	/** Add a Skeletal Mesh to an instance. */
 		IN_ADDSKELETALMESH,
 
-		//! Add extension data to an instance
+		/** Add extension data to an instance */
 		IN_ADDEXTENSIONDATA,
 
-		//! Add overlay material to an instance
+		/** Add overlay material to an instance */
 		IN_ADDOVERLAYMATERIAL,
 
-		//! Add override material to an instance
+		/** Add override material to an instance */
 		IN_ADDOVERRIDEMATERIAL,
 
-		//! Add a material to an instance
+		/** Add a material to an instance */
 		IN_ADDMATERIAL,
+
 
         //-----------------------------------------------------------------------------------------
         // Layout operations
         //-----------------------------------------------------------------------------------------
 
-        //! Pack all the layout blocks from the source in the grid without overlapping
+        /** Constant value */
+        LA_CONSTANT,
+
+        IN_RANGE_END   = LA_CONSTANT,
+        LA_RANGE_BEGIN = IN_RANGE_END,
+        
+        /** Select one value or the other depending on a boolean input */
+        LA_CONDITIONAL,
+        
+        /** Select one of several values depending on an int input */
+        LA_SWITCH,
+        
+        /** Pack all the layout blocks from the source in the grid without overlapping */
         LA_PACK,
 
-        //! Merge two layouts
+        /** Merge two layouts */
         LA_MERGE,
 
-        //! Remove all layout blocks not used by any vertex of the mesh.
-        //! This operation is for the new way of managing layout blocks.
+        /** 
+         * Remove all layout blocks not used by any vertex of the mesh. 
+         * This operation is for the new way of managing layout blocks. 
+         */
         LA_REMOVEBLOCKS,
 
-		//! Extract a layout from a mesh
+		/** Extract a layout from a mesh */
 		LA_FROMMESH,
 
     	//-----------------------------------------------------------------------------------------
 	    // Material operations
 	    //-----------------------------------------------------------------------------------------
 
-    	//! External operation
+        /** Constant value */
+		MI_CONSTANT,
+
+        LA_RANGE_END   = MI_CONSTANT,
+        MI_RANGE_BEGIN = LA_RANGE_END,
+
+        /** User parameter */
+    	MI_PARAMETER,
+        
+        /** Select one value or the other depending on a boolean input */
+		MI_CONDITIONAL,
+        
+        /** Select one of several values depending on an int input */
+		MI_SWITCH,
+    	
+        /** Get a material from a given skeletal mesh */
+		MI_SKELETALMESH_BREAK,
+
+        /** Get a material from a given skeletal mesh slot */
+    	MI_FROM_SKELETALMESH_SLOT,
+
+        /** Modifies the parameter values of a material */
+		MI_MODIFY,
+
+        /** External operation */
 		MI_EXTERNAL,
 
-    	// Get a material from a given skeletal mesh
-		MI_SKELETALMESH_BREAK,
     	
     	//-----------------------------------------------------------------------------------------
+	    // Matrix operations
+	    //-----------------------------------------------------------------------------------------
+
+        /** User parameter */
+    	MA_CONSTANT,
+
+        MI_RANGE_END   = MA_CONSTANT,
+        MA_RANGE_BEGIN = MI_RANGE_END,
+
+        /** User parameter */
+    	MA_PARAMETER,
+   
+    	//-----------------------------------------------------------------------------------------
+	    // ExtensionData operations
+	    //-----------------------------------------------------------------------------------------
+
+		ED_CONSTANT,
+
+	    MA_RANGE_END   = ED_CONSTANT,
+        ED_RANGE_BEGIN = MA_RANGE_END,
+
+        /** Select one value or the other depending on a boolean input */
+		ED_CONDITIONAL,
+        
+        /** Select one of several values depending on an int input */
+        ED_SWITCH,
+
+        //-----------------------------------------------------------------------------------------
 		// FInstancedStruct operations
 		//-----------------------------------------------------------------------------------------
 
-		//! External operation
+        /** User parameter */
+    	IS_PARAMETER,
+
+        ED_RANGE_END   = IS_PARAMETER,
+        IS_RANGE_BEGIN = ED_RANGE_END,
+
+        /** External operation */
 		IS_EXTERNAL,
-    	
+    
+        IS_RANGE_END,
+
         //-----------------------------------------------------------------------------------------
         // Utility values
         //-----------------------------------------------------------------------------------------
 
-        //!
-        COUNT
+        /** */
+        COUNT = IS_RANGE_END, 
     };
-	
-	
+
 	inline uint32 GetTypeHash(const EOpType& OpType)
 	{
 		return static_cast<uint32>(OpType);
 	}
 
+	/** Types of data handled by the Mutable runtime. */
+	enum class EDataType : uint8
+	{
+		None = 0,
+		Bool,
+		Int,
+		Scalar,
+		Color,
+		Image,
+		Layout,
+		Mesh,
+		Instance,
+		Projector,
+		String,
+		ExtensionData,
+		Matrix,
+		Material,
+		InstancedStruct,
+		SkeletalMesh,
+
+		// Supporting data types : Never returned as an actual data type for any operation.
+		Shape,
+		Curve,
+		Skeleton,
+		PhysicsAsset,
+
+		Count
+	};
+
+    /** Computes the data type of a given op type */
+    FORCEINLINE EDataType GetOpDataType(EOpType OpType)
+    { 
+        uint8 OpBo = static_cast<uint8>(((OpType >= EOpType::BO_RANGE_BEGIN) & (OpType < EOpType::BO_RANGE_END)) 
+                ? EDataType::Bool : EDataType::None); 
+                                                                                                                            
+        uint8 OpNu = static_cast<uint8>(((OpType >= EOpType::NU_RANGE_BEGIN) & (OpType < EOpType::NU_RANGE_END)) 
+                ? EDataType::Int : EDataType::None); 
+        
+        uint8 OpSc = static_cast<uint8>(((OpType >= EOpType::SC_RANGE_BEGIN) & (OpType < EOpType::SC_RANGE_END)) 
+                ? EDataType::Scalar : EDataType::None);
+                                                                                                                            
+        uint8 OpCo = static_cast<uint8>(((OpType >= EOpType::CO_RANGE_BEGIN) & (OpType < EOpType::CO_RANGE_END)) 
+                ? EDataType::Color : EDataType::None);
+                                                                                                                            
+        uint8 OpLa = static_cast<uint8>(((OpType >= EOpType::LA_RANGE_BEGIN) & (OpType < EOpType::LA_RANGE_END)) 
+                ? EDataType::Layout : EDataType::None);
+        
+        uint8 OpIm = static_cast<uint8>(((OpType >= EOpType::IM_RANGE_BEGIN) & (OpType < EOpType::IM_RANGE_END)) 
+                ? EDataType::Image : EDataType::None);
+                                                                                                                            
+        uint8 OpMe = static_cast<uint8>(((OpType >= EOpType::ME_RANGE_BEGIN) & (OpType < EOpType::ME_RANGE_END)) 
+                ? EDataType::Mesh : EDataType::None);
+
+        uint8 OpIn = static_cast<uint8>(((OpType >= EOpType::IN_RANGE_BEGIN) & (OpType < EOpType::IN_RANGE_END)) 
+                ? EDataType::Instance : EDataType::None);
+
+        uint8 OpPr = static_cast<uint8>(((OpType >= EOpType::PR_RANGE_BEGIN) & (OpType < EOpType::PR_RANGE_END)) 
+                ? EDataType::Projector : EDataType::None);
+
+        uint8 OpSt = static_cast<uint8>(((OpType >= EOpType::ST_RANGE_BEGIN) & (OpType < EOpType::ST_RANGE_END)) 
+                ? EDataType::String : EDataType::None);
+
+        uint8 OpEd = static_cast<uint8>(((OpType >= EOpType::ED_RANGE_BEGIN) & (OpType < EOpType::ED_RANGE_END)) 
+                ? EDataType::ExtensionData : EDataType::None);
+
+        uint8 OpMa = static_cast<uint8>(((OpType >= EOpType::MA_RANGE_BEGIN) & (OpType < EOpType::MA_RANGE_END)) 
+                ? EDataType::Matrix : EDataType::None);
+        
+        uint8 OpMi = static_cast<uint8>(((OpType >= EOpType::MI_RANGE_BEGIN) & (OpType < EOpType::MI_RANGE_END)) 
+                ? EDataType::Material : EDataType::None);
+
+        uint8 OpIs = static_cast<uint8>(((OpType >= EOpType::IS_RANGE_BEGIN) & (OpType < EOpType::IS_RANGE_END)) 
+                ? EDataType::InstancedStruct : EDataType::None);
+
+        uint8 OpSk = static_cast<uint8>(((OpType >= EOpType::SK_RANGE_BEGIN) & (OpType < EOpType::SK_RANGE_END)) 
+                ? EDataType::SkeletalMesh : EDataType::None);
+
+        return static_cast<EDataType>(
+                OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk);
+    }
 
 	enum class EMeshBindShapeFlags : uint32
 	{
@@ -438,11 +671,11 @@ namespace UE::Mutable::Private
 
 	static_assert(sizeof(FMeshBindColorChannelUsages) == sizeof(uint32));
 
-
     /** */
-    template<typename ADDRESS_TYPE>
-    struct TOperation
+    struct FOperation
     {
+        using ADDRESS_TYPE = uint32;
+
         typedef ADDRESS_TYPE ADDRESS;
         typedef ADDRESS_TYPE PARAMETER;
         typedef ADDRESS_TYPE CONSTANT_LIST_PASSTHROUGH_ID;
@@ -452,6 +685,9 @@ namespace UE::Mutable::Private
     	typedef ADDRESS_TYPE CONSTANT_NAME_ID;
     	typedef ADDRESS_TYPE CONSTANT_STRING_INDEX;
 		typedef ADDRESS_TYPE CONSTANT_LIST_UINT32_INDEX;
+
+        static constexpr uint32 AddressByteCodeOffsetBits = 26;
+        static constexpr uint32 MaxAddressByteCodeOffset = (1 << AddressByteCodeOffsetBits) - 1;
 
         /** Arguments for every operation type. */
         struct BoolConstantArgs
@@ -1279,61 +1515,37 @@ namespace UE::Mutable::Private
     };
 
 
-    typedef TOperation<uint32> OP;
+    ENUM_CLASS_FLAGS(FOperation::MeshAddMetadataArgs::EnumFlags);
 
-    ENUM_CLASS_FLAGS(OP::MeshAddMetadataArgs::EnumFlags);
+	static_assert(sizeof(FOperation::FSwitchCaseDescriptor) == sizeof(uint32));
 
-	static_assert(sizeof(OP::FSwitchCaseDescriptor) == sizeof(uint32));
-
-
-	//! Types of data handled by the Mutable runtime.
-	enum class EDataType : uint8
-	{
-		None,
-		Bool,
-		Int,
-		Scalar,
-		Color,
-		Image,
-		Layout,
-		Mesh,
-		Instance,
-		Projector,
-		String,
-		ExtensionData,
-		Matrix,
-		Material,
-		InstancedStruct,
-		SkeletalMesh,
-
-		// Supporting data types : Never returned as an actual data type for any operation.
-		Shape,
-		Curve,
-		Skeleton,
-		PhysicsAsset,
-
-		Count
-	};
-
-
-	// Generic data about a Mutable operation that is needed at runtime.
-    struct FOpDesc
+    FORCEINLINE FOperation::ADDRESS MakeProgramAddress(EOpType OpType, uint32 ByteCodeOffset)
     {
-		//! Type of data generated by the instruction
-		EDataType type;
-    };
+        check(ByteCodeOffset <= FOperation::MaxAddressByteCodeOffset);
+        static_assert(1 << (32 - FOperation::AddressByteCodeOffsetBits) > (int32)EDataType::Count);
 
-	MUTABLERUNTIME_API extern const FOpDesc& GetOpDesc( EOpType type );
+        return 
+            (uint32(GetOpDataType(OpType)) << FOperation::AddressByteCodeOffsetBits) | 
+            (ByteCodeOffset & FOperation::MaxAddressByteCodeOffset);
+    } 
 
+   // FORCEINLINE EOpType GetAddressOpType(FOperation::ADDRESS At)
+   // {
+   //     return static_cast<EOpType>(At >> FOperation::AddressByteCodeOffsetBits);
+   // }
 
-    //!
-    inline static EDataType GetOpDataType( EOpType type )
+    FORCEINLINE EDataType GetAddressDataType(FOperation::ADDRESS At)
     {
-		return GetOpDesc(type).type;
+        return static_cast<EDataType>(At >> FOperation::AddressByteCodeOffsetBits);
+    }
+
+    FORCEINLINE uint32 GetAddressByteCodeOffset(FOperation::ADDRESS At)
+    {
+        return At & FOperation::MaxAddressByteCodeOffset;
     }
 
     //! Utility function to apply a function to all operation references to other operations.
-	MUTABLERUNTIME_API extern void ForEachReference( const struct FProgram& program, OP::ADDRESS at, const TFunctionRef<void(OP::ADDRESS)> );
+	MUTABLERUNTIME_API extern void ForEachReference( const struct FProgram& Program, FOperation::ADDRESS At, const TFunctionRef<void(FOperation::ADDRESS)> );
 
 	//!
 	inline EOpType GetSwitchForType( EDataType d )

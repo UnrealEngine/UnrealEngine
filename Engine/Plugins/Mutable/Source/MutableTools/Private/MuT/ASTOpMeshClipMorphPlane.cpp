@@ -86,12 +86,15 @@ namespace UE::Mutable::Private
 	void ASTOpMeshClipMorphPlane::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshClipMorphPlaneArgs Args;
+			FOperation::MeshClipMorphPlaneArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Source) Args.Source = Source->linkedAddress;
+			if (Source) 
+			{
+				Args.Source = Source->LinkedAddress;
+			}
 
 			Args.MorphShape = Program.AddConstant(MorphShape);
 
@@ -111,8 +114,9 @@ namespace UE::Mutable::Private
 			Args.Factor = Factor;
 			Args.MaxBoneRadius = VertexSelectionBoneMaxRadius;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

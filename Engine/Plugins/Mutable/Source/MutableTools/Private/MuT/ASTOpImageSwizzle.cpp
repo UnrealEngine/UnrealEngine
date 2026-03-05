@@ -104,25 +104,30 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpImageSwizzle::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImageSwizzle::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageSwizzleArgs Args;
+			FOperation::ImageSwizzleArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.format = Format;
 			for (int32 i = 0; i < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++i)
 			{
-				if (Sources[i]) Args.sources[i] = Sources[i]->linkedAddress;
+				if (Sources[i])
+				{
+					Args.sources[i] = Sources[i]->LinkedAddress;
+				}
+
 				Args.sourceChannels[i] = SourceChannels[i];
 			}			
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 
@@ -386,7 +391,7 @@ namespace UE::Mutable::Private
 						)
 					{
 						// Additional optimization is possible here.
-						NewLayer->Flags |= OP::ImageLayerArgs::FLAGS::F_USE_MASK_FROM_BLENDED;
+						NewLayer->Flags |= FOperation::ImageLayerArgs::FLAGS::F_USE_MASK_FROM_BLENDED;
 						NewLayer->mask = nullptr;
 					}
 
@@ -642,10 +647,10 @@ namespace UE::Mutable::Private
 			//			const ASTOpFixed* Typed = static_cast<const ASTOpFixed*>(Sources[c].child().get());
 			//			check(Typed);
 			//			// Compare all Args but the source image
-			//			OP::ImageResizeArgs ArgCopy = FirstResize->op.args.ImageResize;
+			//			FOperation::ImageResizeArgs ArgCopy = FirstResize->op.args.ImageResize;
 			//			ArgCopy.source = Typed->op.args.ImageResize.source;
 
-			//			if (FMemory::Memcmp(&ArgCopy, &Typed->op.args.ImageResize, sizeof(OP::ImageResizeArgs)) != 0)
+			//			if (FMemory::Memcmp(&ArgCopy, &Typed->op.args.ImageResize, sizeof(FOperation::ImageResizeArgs)) != 0)
 			//			{
 			//				bAreAllResizesCompatible = false;
 			//				break;
@@ -927,7 +932,7 @@ namespace UE::Mutable::Private
 			// For now just check the case that we are observing in the working data: 
 			// A is in the blended of a multiply, and we take its alpha channel
 			// \TODO: Implement the other cases when we find instances of them.
-			if ( OldLayer->Flags==OP::ImageLayerArgs::FLAGS::F_BLENDED_RGB_FROM_ALPHA
+			if ( OldLayer->Flags==FOperation::ImageLayerArgs::FLAGS::F_BLENDED_RGB_FROM_ALPHA
 				&&
 				bOldLayerBlendIsCompatibleWithSwizzleRGBs
 				&& 

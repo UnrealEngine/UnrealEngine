@@ -65,28 +65,29 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpMeshMorphReshape::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshMorphReshape::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshMorphReshapeArgs Args;
+			FOperation::MeshMorphReshapeArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Morph)
 			{
-				Args.Morph = Morph->linkedAddress;
+				Args.Morph = Morph->LinkedAddress;
 			}
 
 			if (Reshape)
 			{
-				Args.Reshape = Reshape->linkedAddress;
+				Args.Reshape = Reshape->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_MORPHRESHAPE);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 
 	}

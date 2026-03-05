@@ -87,12 +87,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpMeshApplyShape::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshApplyShape::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshApplyShapeArgs Args;
+			FOperation::MeshApplyShapeArgs Args;
 			FMemory::Memzero(Args);
 
 			constexpr EMeshBindShapeFlags NoFlags = EMeshBindShapeFlags::None;
@@ -105,13 +105,14 @@ namespace UE::Mutable::Private
 
 			Args.flags = static_cast<uint32>(BindFlags);
 
-			Args.mesh = Mesh ? Mesh->linkedAddress : 0;
-			Args.shape = Shape ? Shape->linkedAddress : 0;
+			Args.mesh = Mesh ? Mesh->LinkedAddress : 0;
+			Args.shape = Shape ? Shape->LinkedAddress : 0;
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_APPLYSHAPE);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 
 	}

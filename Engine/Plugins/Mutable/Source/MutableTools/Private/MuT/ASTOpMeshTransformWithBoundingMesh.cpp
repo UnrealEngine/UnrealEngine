@@ -55,28 +55,31 @@ void UE::Mutable::Private::ASTOpMeshTransformWithBoundingMesh::ForEachChild(cons
 	f(matrix);
 }
 
-void UE::Mutable::Private::ASTOpMeshTransformWithBoundingMesh::Link(FProgram& program, FLinkerOptions* Options)
+void UE::Mutable::Private::ASTOpMeshTransformWithBoundingMesh::Link(FProgram& Program, FLinkerOptions* Options)
 {
-	if (!linkedAddress)
+	if (!LinkedAddress)
 	{
-		OP::MeshTransformWithinMeshArgs Args;
+		FOperation::MeshTransformWithinMeshArgs Args;
 		FMemory::Memzero(Args);
+
 		if (source)
 		{
-			Args.sourceMesh = source->linkedAddress;
+			Args.sourceMesh = source->LinkedAddress;
 		}
 		if (boundingMesh)
 		{
-			Args.boundingMesh = boundingMesh->linkedAddress;
+			Args.boundingMesh = boundingMesh->LinkedAddress;
 		}
 		if (matrix)
 		{
-			Args.matrix = matrix->linkedAddress;
+			Args.matrix = matrix->LinkedAddress;
 		}
-		linkedAddress = static_cast<OP::ADDRESS>(program.OpAddress.Num());
-		program.OpAddress.Add(program.ByteCode.Num());
-		AppendCode(program.ByteCode, EOpType::ME_TRANSFORMWITHMESH);
-		AppendCode(program.ByteCode, Args);
+	
+		++Program.NumOps;
+		LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+		AppendCode(Program.ByteCode, GetOpType());
+		AppendCode(Program.ByteCode, Args);
 	}
 }
 

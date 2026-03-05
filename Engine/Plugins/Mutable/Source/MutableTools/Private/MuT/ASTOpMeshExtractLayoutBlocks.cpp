@@ -81,23 +81,24 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpMeshExtractLayoutBlocks::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshExtractLayoutBlocks::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());	
+			
+			AppendCode(Program.ByteCode, GetOpType());
 
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_EXTRACTLAYOUTBLOCK);
-			OP::ADDRESS sourceAt = Source ? Source->linkedAddress : 0;
-			AppendCode(program.ByteCode, sourceAt);
-			AppendCode(program.ByteCode, (uint16)LayoutIndex);
-			AppendCode(program.ByteCode, (uint16)Blocks.Num());
+			FOperation::ADDRESS sourceAt = Source ? Source->LinkedAddress : 0;
+			AppendCode(Program.ByteCode, sourceAt);
+			AppendCode(Program.ByteCode, (uint16)LayoutIndex);
+			AppendCode(Program.ByteCode, (uint16)Blocks.Num());
 
 			for (uint64 Id : Blocks)
 			{
-				AppendCode(program.ByteCode, Id);
+				AppendCode(Program.ByteCode, Id);
 			}
 		}
 	}

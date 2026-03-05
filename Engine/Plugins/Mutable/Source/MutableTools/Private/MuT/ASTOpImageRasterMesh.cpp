@@ -134,12 +134,12 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	void ASTOpImageRasterMesh::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImageRasterMesh::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageRasterMeshArgs Args;
+			FOperation::ImageRasterMeshArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.BlockId = BlockId;
@@ -157,16 +157,36 @@ namespace UE::Mutable::Private
 			Args.SamplingMethod = static_cast<uint8>(SamplingMethod);
 			Args.MinFilterMethod = static_cast<uint8>(MinFilterMethod);
 
-			if (mesh) Args.mesh = mesh->linkedAddress;
-			if (image) Args.image = image->linkedAddress;
-			if (angleFadeProperties) Args.angleFadeProperties = angleFadeProperties->linkedAddress;
-			if (mask) Args.mask = mask->linkedAddress;
-			if (projector) Args.projector = projector->linkedAddress;
+			if (mesh) 
+			{
+				Args.mesh = mesh->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			if (image) 
+			{
+				Args.image = image->LinkedAddress;
+			}
+
+			if (angleFadeProperties) 
+			{
+				Args.angleFadeProperties = angleFadeProperties->LinkedAddress;
+			}
+
+			if (mask) 
+			{
+				Args.mask = mask->LinkedAddress;
+			}
+
+			if (projector) 
+			{
+				Args.projector = projector->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 

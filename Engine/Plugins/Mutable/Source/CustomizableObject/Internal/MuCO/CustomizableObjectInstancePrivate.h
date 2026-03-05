@@ -125,7 +125,7 @@ struct FAnimBpGeneratedPhysicsAssets
 struct FMaterialReuseCacheKey
 {
 	TStrongObjectPtr<UMaterialInterface> MaterialTemplate;
-	UE::Mutable::Private::OP::ADDRESS Root;
+	UE::Mutable::Private::FOperation::ADDRESS Root;
 
 	bool operator==(const FMaterialReuseCacheKey&) const = default;
 };
@@ -136,7 +136,7 @@ uint32 GetTypeHash(const FMaterialReuseCacheKey& Key);
 
 struct FTextureReuseCacheKey
 {
-	UE::Mutable::Private::OP::ADDRESS Root;
+	UE::Mutable::Private::FOperation::ADDRESS Root;
 
 	bool operator==(const FTextureReuseCacheKey&) const = default;
 };

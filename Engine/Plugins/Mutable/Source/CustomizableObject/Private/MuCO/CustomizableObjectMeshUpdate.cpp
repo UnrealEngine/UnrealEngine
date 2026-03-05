@@ -17,6 +17,7 @@ CustomizableObjectMeshUpdate.cpp: Helpers to stream in CustomizableObject skelet
 
 #include "MuR/Model.h"
 #include "MuR/MeshBufferSet.h"
+#include "MuR/ProgramCache.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "Streaming/RenderAssetUpdate.inl"
@@ -148,33 +149,10 @@ namespace impl
 		
 		// End update
 		const bool bClearRoms = UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd();
-		OperationData->System->EndUpdate(OperationData->LiveInstance, bClearRoms);
+		const bool bFreeCache = !CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread();
+		OperationData->System->EndUpdate(OperationData->LiveInstance, bClearRoms, bFreeCache);
 
-		// Stream data (morphs, clothing...).
-		UE::Tasks::TTask StreamDataTask = UE::Tasks::Launch(TEXT("StreamData"),
-		[OperationData]()
-		{
-			FMutableStreamRequest StreamRequest(OperationData->ModelStreamableBulkData);
-
-			// Stream data.
-			UE::Tasks::AddNested(StreamRequest.Stream());
-		},
-		UE::Tasks::ETaskPriority::Inherit);
-
-		// Stream Data should be executed as a child task for this one
-		UE::Tasks::AddNested(StreamDataTask);
-		
-		// Go to next step.
-		UE::Tasks::TTask<void> OnUpdateMeshFinishedTask = UE::Tasks::Launch(TEXT("OnUpdateMeshFinished"),
-		[StreamingTask]()
-		{
-			StreamingTask->OnUpdateMeshFinished();
-		},
-		StreamDataTask,
-		UE::Tasks::ETaskPriority::Inherit,
-		UE::Tasks::EExtendedTaskPriority::Inline);
-		
-		UE::Tasks::AddNested(OnUpdateMeshFinishedTask);
+		StreamingTask->OnUpdateMeshFinished();
 		
 		TRACE_END_REGION(UE_MUTABLE_UPDATE_MESH_REGION);
 	}
@@ -240,7 +218,7 @@ namespace impl
 		// Prevent the usage of the already cached elements by fully clearing the cache.
 		if (!CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread())
 		{
-			LiveInstance->Cache->Clear();
+			LiveInstance->Cache->Clear(UE::Mutable::Private::FProgramCache::EClearFlags::Full);
 		}
 		
 		// Main instance generation step
@@ -339,7 +317,7 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 
 		if (!MutableMesh)
 		{
-			check(false);
+			//check(false);
 			Abort();
 			return;
 		}

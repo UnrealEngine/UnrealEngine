@@ -1480,9 +1480,11 @@ namespace UE::Mutable::Private
                 cop->SetValue(FormatMeshResult);
 
                 Ptr<ASTOpMeshFormat> FormatOp = new ASTOpMeshFormat();
-				FormatOp->Flags = OP::MeshFormatArgs::Vertex
-                        | OP::MeshFormatArgs::Index
-                        | OP::MeshFormatArgs::ResetBufferIndices;
+				FormatOp->Flags = 
+					FOperation::MeshFormatArgs::Vertex | 
+					FOperation::MeshFormatArgs::Index  | 
+					FOperation::MeshFormatArgs::ResetBufferIndices;
+
 				FormatOp->Format = cop;
 				FormatOp->Source = CurrentMeshToProjectOp;
 				CurrentMeshToProjectOp = FormatOp;
@@ -1490,7 +1492,7 @@ namespace UE::Mutable::Private
             else
             {
                 // Extract the mesh layout block
-                if ( GeneratedLayoutBlockId!= FLayoutBlock::InvalidBlockId)
+                if (GeneratedLayoutBlockId!= FLayoutBlock::InvalidBlockId)
                 {
                     Ptr<ASTOpMeshExtractLayoutBlocks> eop = new ASTOpMeshExtractLayoutBlocks();
                     eop->Source = CurrentMeshToProjectOp;
@@ -1512,9 +1514,9 @@ namespace UE::Mutable::Private
                 cop->SetValue(FormatMeshResult);
 
                 Ptr<ASTOpMeshFormat> FormatOp = new ASTOpMeshFormat();
-				FormatOp->Flags = OP::MeshFormatArgs::Vertex
-					| OP::MeshFormatArgs::Index
-					| OP::MeshFormatArgs::ResetBufferIndices;
+				FormatOp->Flags = FOperation::MeshFormatArgs::Vertex
+					| FOperation::MeshFormatArgs::Index
+					| FOperation::MeshFormatArgs::ResetBufferIndices;
 				FormatOp->Format = cop;
 				FormatOp->Source = CurrentMeshToProjectOp;
 				CurrentMeshToProjectOp = FormatOp;

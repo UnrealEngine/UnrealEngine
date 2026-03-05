@@ -69,16 +69,24 @@ namespace UE::Mutable::Private
 	void ASTOpMeshProject::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshProjectArgs Args;
+			FOperation::MeshProjectArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Mesh) Args.Mesh = Mesh->linkedAddress;
-			if (Projector) Args.Projector = Projector->linkedAddress;
+			if (Mesh) 
+			{
+				Args.Mesh = Mesh->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			if (Projector)
+			{
+				Args.Projector = Projector->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

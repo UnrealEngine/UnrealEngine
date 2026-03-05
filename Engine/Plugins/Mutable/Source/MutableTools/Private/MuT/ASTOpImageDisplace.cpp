@@ -80,22 +80,23 @@ namespace UE::Mutable::Private
 	void ASTOpImageDisplace::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageDisplaceArgs Args;
+			FOperation::ImageDisplaceArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Source)
 			{
-				Args.Source = Source->linkedAddress;
+				Args.Source = Source->LinkedAddress;
 			}
 			if (DisplacementMap)
 			{
-				Args.DisplacementMap = DisplacementMap->linkedAddress;
+				Args.DisplacementMap = DisplacementMap->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

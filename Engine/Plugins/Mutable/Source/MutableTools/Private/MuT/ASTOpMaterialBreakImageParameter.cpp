@@ -71,22 +71,22 @@ namespace UE::Mutable::Private
 	void ASTOpImageFromMaterialParameter::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
 			int32 LinkedParameterIndex = Program.Parameters.Find(MaterialParameter);
 			check(LinkedParameterIndex != INDEX_NONE); // check ASTOpParameter.cpp if this happens
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
-			AppendCode(Program.ByteCode, GetOpType());
-
-			OP::MaterialBreakImageParameterArgs Args;
+			FOperation::MaterialBreakImageParameterArgs Args;
 			FMemory::Memzero(Args);
 
-			Args.MaterialParameter = OP::ADDRESS(LinkedParameterIndex);
+			Args.MaterialParameter = FOperation::ADDRESS(LinkedParameterIndex);
 			Args.ParameterName = Program.AddConstant(ParameterKey.ParameterName);
 			Args.LayerIndex = ParameterKey.LayerIndex;
 
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
 	}

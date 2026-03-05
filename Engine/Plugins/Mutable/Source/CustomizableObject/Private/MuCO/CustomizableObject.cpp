@@ -3048,7 +3048,6 @@ void UCustomizableObjectPrivate::LogMemory()
 	{
 		const UE::Mutable::Private::FProgram& Program = MuModel->GetProgram();
 		int32 ByteCode = Program.ByteCode.GetAllocatedSize();
-		int32 OpAddress = Program.OpAddress.GetAllocatedSize();
 		int32 Roms = Program.Roms.GetAllocatedSize();
 		int32 ConstantImages = Program.ConstantImages.GetAllocatedSize();
 		int32 ConstantImageLODIndices = Program.ConstantImageLODIndices.GetAllocatedSize();
@@ -3114,7 +3113,7 @@ void UCustomizableObjectPrivate::LogMemory()
 			}
 		}
 
-		int32 ModelTotal = ByteCode + OpAddress + Roms 
+		int32 ModelTotal = ByteCode + Roms 
 			+ ImageTotal + MeshesTotal 
 			+ StringsTotal + ConstantNames
 			+ SkeletonsTotal + PhysicsTotal
@@ -3158,7 +3157,6 @@ void UCustomizableObjectPrivate::LogMemory()
 		UE_LOG(LogMutable, Log, TEXT("  ModelResources     : %8d"), ModeleResData);
 		UE_LOG(LogMutable, Log, TEXT("  Model              : %8d"), ModelTotal);
 		UE_LOG(LogMutable, Log, TEXT("    ByteCode         : %8d"), ByteCode);
-		UE_LOG(LogMutable, Log, TEXT("    OpAddress        : %8d"), OpAddress);
 		UE_LOG(LogMutable, Log, TEXT("    Roms             : %8d"), Roms);
 		UE_LOG(LogMutable, Log, TEXT("    Strings          : %8d"), StringsTotal);
 		UE_LOG(LogMutable, Log, TEXT("    Names			   : %8d"), ConstantNames);

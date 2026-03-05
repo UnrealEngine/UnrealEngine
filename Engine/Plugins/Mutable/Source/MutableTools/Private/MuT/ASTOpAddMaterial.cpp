@@ -11,17 +11,14 @@ namespace UE::Mutable::Private
 {
 
 
-//-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
-	ASTOpAddMaterial::ASTOpAddMaterial()
+ASTOpAddMaterial::ASTOpAddMaterial()
 	: Instance(this)
 	, Material(this)
 {
 }
 
 
-	ASTOpAddMaterial::~ASTOpAddMaterial()
+ASTOpAddMaterial::~ASTOpAddMaterial()
 {
 	// Explicit call needed to avoid recursive destruction
 	ASTOp::RemoveChildren();
@@ -71,22 +68,22 @@ void ASTOpAddMaterial::Link(FProgram& Program, FLinkerOptions*)
 	check(Type != EOpType::NONE);
 
 	// Already linked?
-	if (linkedAddress)
+	if (LinkedAddress)
 	{
 		return;
 	}
 
-	OP::InstanceAddMaterialArgs Args;
+	FOperation::InstanceAddMaterialArgs Args;
 	FMemory::Memzero(Args);
 
 	if (Instance)
 	{
-		Args.Instance = Instance->linkedAddress;
+		Args.Instance = Instance->LinkedAddress;
 	}
 
 	if (Material)
 	{
-		Args.Material = Material->linkedAddress;
+		Args.Material = Material->LinkedAddress;
 		
 		// Find out relevant parameters. \todo: this may be optimised by reusing partial
 		// values in a LINK_CONTEXT or similar
@@ -113,18 +110,19 @@ void ASTOpAddMaterial::Link(FProgram& Program, FLinkerOptions*)
 
 		if (It != INDEX_NONE)
 		{
-			Program.RelevantParameterList.Add(Material->linkedAddress, It);
+			Program.RelevantParameterList.Add(Material->LinkedAddress, It);
 		}
 		else
 		{
-			Program.RelevantParameterList.Add(Material->linkedAddress, Program.ParameterLists.Num());
+			Program.RelevantParameterList.Add(Material->LinkedAddress, Program.ParameterLists.Num());
 			Program.ParameterLists.Add(Params);
 		}
 	}
 
-	linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-	Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
-	AppendCode(Program.ByteCode, Type);
+	++Program.NumOps;
+	LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+	AppendCode(Program.ByteCode, GetOpType());
 	AppendCode(Program.ByteCode, Args);
 }
 

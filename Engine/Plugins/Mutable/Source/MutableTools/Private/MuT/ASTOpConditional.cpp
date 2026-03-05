@@ -107,23 +107,34 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	void ASTOpConditional::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpConditional::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ConditionalArgs Args;
+			FOperation::ConditionalArgs Args;
 			FMemory::Memzero(Args);
 
-			if (condition) Args.condition = condition->linkedAddress;
-			if (yes) Args.yes = yes->linkedAddress;
-			if (no) Args.no = no->linkedAddress;
+			if (condition) 
+			{
+				Args.condition = condition->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, type);
-			AppendCode(program.ByteCode, Args);
+			if (yes) 
+			{
+				Args.yes = yes->LinkedAddress;
+			}
+
+			if (no) 
+			{
+				Args.no = no->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());	
+
+			AppendCode(Program.ByteCode, type);
+			AppendCode(Program.ByteCode, Args);
 
 		}
 	}

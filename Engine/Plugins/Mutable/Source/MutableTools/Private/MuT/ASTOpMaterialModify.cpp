@@ -108,28 +108,29 @@ namespace UE::Mutable::Private
 	void ASTOpMaterialModify::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
-			AppendCode(Program.ByteCode, GetOpType());
-
-			OP::MaterialModifyArgs Args;
+			FOperation::MaterialModifyArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Material)
 			{
-				Args.Material = Material->linkedAddress;
+				Args.Material = Material->LinkedAddress;
 			}
 
 			Args.NumParameters = ParametersToModify.Num();
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 
 			//Store parameters info directly into the bytecode
 			for (const TPair<FParameterKey, ASTChild>& Parameter : ParametersToModify)
 			{
 				//Parameter Name
-				AppendCode(Program.ByteCode,Program.AddConstant(Parameter.Key.ParameterName));
+				AppendCode(Program.ByteCode, Program.AddConstant(Parameter.Key.ParameterName));
 				
 				// Layer Index
 				AppendCode(Program.ByteCode, Parameter.Key.LayerIndex);
@@ -137,7 +138,7 @@ namespace UE::Mutable::Private
 				// Check if exists a child operation
 				if (Parameter.Value)
 				{
-					AppendCode(Program.ByteCode, Parameter.Value->linkedAddress);
+					AppendCode(Program.ByteCode, Parameter.Value->LinkedAddress);
 
 					// Only images need this step
 					if (GetOpDataType(Parameter.Value.Child->GetOpType()) == EDataType::Image)
@@ -173,11 +174,11 @@ namespace UE::Mutable::Private
 
 						if (it != INDEX_NONE)
 						{
-							Program.RelevantParameterList.Add(Parameter.Value->linkedAddress, it);
+							Program.RelevantParameterList.Add(Parameter.Value->LinkedAddress, it);
 						}
 						else
 						{
-							Program.RelevantParameterList.Add(Parameter.Value->linkedAddress, Program.ParameterLists.Num());
+							Program.RelevantParameterList.Add(Parameter.Value->LinkedAddress, Program.ParameterLists.Num());
 							Program.ParameterLists.Add(params);
 						}
 					}

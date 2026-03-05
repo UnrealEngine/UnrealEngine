@@ -377,13 +377,13 @@ namespace UE::Mutable::Private
 
 		switch (Node->Operation)
 		{
-		case NodeScalarArithmeticOperation::AO_ADD: op->Operation = OP::ArithmeticArgs::ADD; break;
-		case NodeScalarArithmeticOperation::AO_SUBTRACT: op->Operation = OP::ArithmeticArgs::SUBTRACT; break;
-		case NodeScalarArithmeticOperation::AO_MULTIPLY: op->Operation = OP::ArithmeticArgs::MULTIPLY; break;
-		case NodeScalarArithmeticOperation::AO_DIVIDE: op->Operation = OP::ArithmeticArgs::DIVIDE; break;
+		case NodeScalarArithmeticOperation::AO_ADD: op->Operation = FOperation::ArithmeticArgs::ADD; break;
+		case NodeScalarArithmeticOperation::AO_SUBTRACT: op->Operation = FOperation::ArithmeticArgs::SUBTRACT; break;
+		case NodeScalarArithmeticOperation::AO_MULTIPLY: op->Operation = FOperation::ArithmeticArgs::MULTIPLY; break;
+		case NodeScalarArithmeticOperation::AO_DIVIDE: op->Operation = FOperation::ArithmeticArgs::DIVIDE; break;
 		default:
 			checkf(false, TEXT("Unknown arithmetic operation."));
-			op->Operation = OP::ArithmeticArgs::NONE;
+			op->Operation = FOperation::ArithmeticArgs::NONE;
 			break;
 		}
 

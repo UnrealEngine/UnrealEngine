@@ -80,22 +80,23 @@ namespace UE::Mutable::Private
 	void ASTOpImageBinarize::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageBinariseArgs Args;
+			FOperation::ImageBinariseArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Base)
 			{
-				Args.Base = Base->linkedAddress;
+				Args.Base = Base->LinkedAddress;
 			}
 			if (Threshold)
 			{
-				Args.Threshold = Threshold->linkedAddress;
+				Args.Threshold = Threshold->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

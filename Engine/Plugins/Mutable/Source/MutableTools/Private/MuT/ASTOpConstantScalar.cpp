@@ -53,14 +53,15 @@ namespace UE::Mutable::Private
 
 	void ASTOpConstantScalar::Link(FProgram& Program, FLinkerOptions*)
 	{
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ScalarConstantArgs Args;
+			FOperation::ScalarConstantArgs Args;
 			FMemory::Memzero(Args);
 			Args.Value = Value;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

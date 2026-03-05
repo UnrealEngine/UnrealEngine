@@ -466,7 +466,6 @@ namespace UE::Mutable::Private
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
 	void CodeGenerator::GenerateColor_Arithmetic(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColourArithmeticOperation>& Typed)
 	{
 		const NodeColourArithmeticOperation& node = *Typed;
@@ -475,13 +474,13 @@ namespace UE::Mutable::Private
 
 		switch (node.Operation)
 		{
-		case NodeColourArithmeticOperation::EOperation::Add: op->Operation = OP::ArithmeticArgs::ADD; break;
-		case NodeColourArithmeticOperation::EOperation::Subtract: op->Operation = OP::ArithmeticArgs::SUBTRACT; break;
-		case NodeColourArithmeticOperation::EOperation::Multiply: op->Operation = OP::ArithmeticArgs::MULTIPLY; break;
-		case NodeColourArithmeticOperation::EOperation::Divide: op->Operation = OP::ArithmeticArgs::DIVIDE; break;
+		case NodeColourArithmeticOperation::EOperation::Add: op->Operation = FOperation::ArithmeticArgs::ADD; break;
+		case NodeColourArithmeticOperation::EOperation::Subtract: op->Operation = FOperation::ArithmeticArgs::SUBTRACT; break;
+		case NodeColourArithmeticOperation::EOperation::Multiply: op->Operation = FOperation::ArithmeticArgs::MULTIPLY; break;
+		case NodeColourArithmeticOperation::EOperation::Divide: op->Operation = FOperation::ArithmeticArgs::DIVIDE; break;
 		default:
 			checkf(false, TEXT("Unknown arithmetic operation."));
-			op->Operation = OP::ArithmeticArgs::NONE;
+			op->Operation = FOperation::ArithmeticArgs::NONE;
 			break;
 		}
 

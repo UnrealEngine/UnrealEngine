@@ -96,24 +96,41 @@ void ASTOpImageCompose::ForEachChild(const TFunctionRef<void(ASTChild&)> f )
 
 
 //-------------------------------------------------------------------------------------------------
-void ASTOpImageCompose::Link( FProgram& program, FLinkerOptions*)
+void ASTOpImageCompose::Link( FProgram& Program, FLinkerOptions*)
 {
     // Already linked?
-    if (!linkedAddress)
+    if (!LinkedAddress)
     {
-        OP::ImageComposeArgs Args;
+        FOperation::ImageComposeArgs Args;
 		FMemory::Memzero(Args);
 
-		if (Layout) Args.layout = Layout->linkedAddress;
-		if (Base) Args.base = Base->linkedAddress;
-		if (BlockImage) Args.blockImage = BlockImage->linkedAddress;
-		if (Mask) Args.mask = Mask->linkedAddress;
+		if (Layout) 
+		{
+			Args.layout = Layout->LinkedAddress;
+		}
+
+		if (Base) 
+		{
+			Args.base = Base->LinkedAddress;
+		}
+
+		if (BlockImage) 
+		{
+			Args.blockImage = BlockImage->LinkedAddress;
+		}
+
+		if (Mask) 
+		{
+			Args.mask = Mask->LinkedAddress;
+		}
+
         Args.BlockId = BlockId;
 
-        linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-        program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-        AppendCode(program.ByteCode,EOpType::IM_COMPOSE);
-        AppendCode(program.ByteCode,Args);
+        ++Program.NumOps;
+        LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+        
+        AppendCode(Program.ByteCode, GetOpType());
+        AppendCode(Program.ByteCode,Args);
     }
 
 }

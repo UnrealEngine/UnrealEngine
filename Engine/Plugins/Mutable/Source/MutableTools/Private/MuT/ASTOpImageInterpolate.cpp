@@ -96,27 +96,32 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpImageInterpolate::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImageInterpolate::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageInterpolateArgs Args;
+			FOperation::ImageInterpolateArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Factor)
 			{
-				Args.Factor = Factor->linkedAddress;
+				Args.Factor = Factor->LinkedAddress;
 			}
+
 			for (int32 i = 0; i < MUTABLE_OP_MAX_INTERPOLATE_COUNT; ++i)
 			{
-				if (Targets[i]) Args.Targets[i] = Targets[i]->linkedAddress;
+				if (Targets[i]) 
+				{
+					Args.Targets[i] = Targets[i]->LinkedAddress;
+				}
 			}			
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 

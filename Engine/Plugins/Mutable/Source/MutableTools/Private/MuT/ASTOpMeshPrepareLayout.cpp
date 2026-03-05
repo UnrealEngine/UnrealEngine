@@ -78,21 +78,30 @@ namespace UE::Mutable::Private
 	void ASTOpMeshPrepareLayout::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshPrepareLayoutArgs Args;
+			FOperation::MeshPrepareLayoutArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Mesh) Args.Mesh = Mesh->linkedAddress;
-			if (Layout) Args.Layout = Layout->linkedAddress;
+			if (Mesh) 
+			{
+				Args.Mesh = Mesh->LinkedAddress;
+			}
+
+			if (Layout)
+			{
+				Args.Layout = Layout->LinkedAddress;
+			}
+
 			Args.LayoutChannel = LayoutChannel;
 			Args.bUseAbsoluteBlockIds = bUseAbsoluteBlockIds;
 			Args.bNormalizeUVs = bNormalizeUVs;
 			Args.bClampUVIslands = bClampUVIslands;
 			Args.bEnsureAllVerticesHaveLayoutBlock = bEnsureAllVerticesHaveLayoutBlock;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

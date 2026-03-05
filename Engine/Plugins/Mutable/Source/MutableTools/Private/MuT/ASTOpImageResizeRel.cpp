@@ -87,20 +87,22 @@ namespace UE::Mutable::Private
 	void ASTOpImageResizeRel::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageResizeRelArgs Args;
+			FOperation::ImageResizeRelArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Source)
 			{
-				Args.Source = Source->linkedAddress;
+				Args.Source = Source->LinkedAddress;
 			}
+
 			Args.Factor[0] = Factor[0];
 			Args.Factor[1] = Factor[1];
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

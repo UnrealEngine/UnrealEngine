@@ -60,24 +60,25 @@ namespace UE::Mutable::Private
 	void ASTOpMaterialSkeletalMeshBreak::Link(FProgram& Program, FLinkerOptions* LinkerOptions)
 	{
 		// Already linked?
-		if (linkedAddress)
+		if (LinkedAddress)
 		{
 			return;
 		}
 		
-		OP::MaterialSkeletalMeshBreakArgs Args;
+		FOperation::MaterialSkeletalMeshBreakArgs Args;
 		FMemory::Memzero(Args);
 
 		Args.SlotNameStringIndex = Program.AddConstant(SlotName.ToString());
 		
 		if (SkeletalMesh)
 		{
-			Args.SkeletalMesh = SkeletalMesh->linkedAddress;
+			Args.SkeletalMesh = SkeletalMesh->LinkedAddress;
 		}
 
-		linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-		Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
-		AppendCode(Program.ByteCode, this->GetOpType());
+		++Program.NumOps;
+		LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+		
+		AppendCode(Program.ByteCode, GetOpType());
 		AppendCode(Program.ByteCode, Args);
 	}
 }

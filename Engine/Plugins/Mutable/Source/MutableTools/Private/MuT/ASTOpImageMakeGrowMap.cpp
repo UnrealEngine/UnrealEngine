@@ -72,22 +72,25 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpImageMakeGrowMap::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImageMakeGrowMap::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageMakeGrowMapArgs Args;
+			FOperation::ImageMakeGrowMapArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.border = Border;
-			if (Mask) Args.mask = Mask->linkedAddress;
+			if (Mask) 
+			{
+				Args.mask = Mask->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 

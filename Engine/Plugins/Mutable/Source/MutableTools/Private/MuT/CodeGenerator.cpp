@@ -434,7 +434,7 @@ namespace UE::Mutable::Private
 
 			// When we patch from edit nodes, we want to apply it to all the channels.
 			// \todo: since we can choose the patch function, maybe we want to be able to select this as well.
-			LayerOp->Flags = Patch.bPatchApplyToAlpha ? OP::ImageLayerArgs::F_APPLY_TO_ALPHA : 0;
+			LayerOp->Flags = Patch.bPatchApplyToAlpha ? FOperation::ImageLayerArgs::F_APPLY_TO_ALPHA : 0;
 
 			NodeImage* ImageNode = Patch.PatchImage.get();
 			Ptr<ASTOp> BlendOp;

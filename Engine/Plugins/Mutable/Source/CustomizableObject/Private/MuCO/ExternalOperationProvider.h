@@ -23,13 +23,13 @@ namespace UE::Mutable::Private
 		}
 
 		// IExternalOperationProvider interface
-		virtual const FInstancedStruct& Get(OP::ADDRESS Address) const override;
+		virtual const FInstancedStruct& Get(FOperation::ADDRESS Address) const override;
 		
 		// Own interface
 		FExternalOperationProvider(UModelResources& InModelResources);
 	
 	private:
-		TMap<OP::ADDRESS, FInstancedStruct> ExternalOperations;
+		TMap<FOperation::ADDRESS, FInstancedStruct> ExternalOperations;
 	};
 }
 

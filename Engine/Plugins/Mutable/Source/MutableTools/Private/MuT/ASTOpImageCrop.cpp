@@ -78,14 +78,14 @@ namespace UE::Mutable::Private
 	void ASTOpImageCrop::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageCropArgs Args;
+			FOperation::ImageCropArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Source)
 			{
-				Args.source = Source->linkedAddress;
+				Args.source = Source->LinkedAddress;
 			}
 
 			Args.minX = Min[0];
@@ -93,8 +93,9 @@ namespace UE::Mutable::Private
 			Args.sizeX = Size[0];
 			Args.sizeY = Size[1];
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

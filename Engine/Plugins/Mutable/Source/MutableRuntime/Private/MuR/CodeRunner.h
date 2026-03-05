@@ -17,6 +17,7 @@
 #include "Concepts/SameAs.h"
 
 
+
 namespace  UE::Mutable::Private
 {
 	class FModel;
@@ -35,7 +36,7 @@ namespace  UE::Mutable::Private
 				const FSettings& InSettings, 
 				FSystem& InSystem, 
 				EExecutionStrategy,
-				OP::ADDRESS At,
+				FOperation::ADDRESS At,
 				uint32 LodMask,
 				uint8 ExecutionOptions,
 				bool bForceLazy,
@@ -49,7 +50,7 @@ namespace  UE::Mutable::Private
 			const FSettings& InSettings, 
 			FSystem& InSystem, 
 			EExecutionStrategy,
-			OP::ADDRESS At,
+			FOperation::ADDRESS At,
 			uint32 LodMask,
 			uint8 ExecutionOptions,
 			bool bForceLazy,
@@ -58,6 +59,7 @@ namespace  UE::Mutable::Private
     protected:
 		struct FProfileContext
 		{
+			FMutex Mutex;
 			uint32 NumRunOps = 0;
 			uint32 RunOpsPerType[int32(EOpType::COUNT)] = {};
 		};
@@ -106,6 +108,11 @@ namespace  UE::Mutable::Private
 					uint8 bSplitInMultipleIterations : 1;
 				} MultiCompose;
 
+				struct
+				{
+					FOperation::ADDRESS ImageAddress;
+				} MaterialBreak;
+
 			};
 
 			TManagedPtr<const FResource> Resource;
@@ -139,7 +146,9 @@ namespace  UE::Mutable::Private
     	void RunCode_Material(const FScheduledOp&);
 
     	void RunCodeImageDesc(const FScheduledOp&);
-    
+   
+		void LaunchWaitForOthersTask(Tasks::FTaskEvent Event, uint64 ReentryCounter = 0);
+
 	public:
 		struct FExternalResourceId
 		{
@@ -173,17 +182,16 @@ namespace  UE::Mutable::Private
     protected:
 		
 		/** Image descriptor intermediate results. */
-		TMap<OP::ADDRESS, FExtendedImageDesc> ImageDescResults;
+		TMap<FOperation::ADDRESS, FExtendedImageDesc> ImageDescResults;
 		TArray<int32> ImageDescConstantImages; 
 
 		void Run(TUniquePtr<FProfileContext>&& ProfileContext, bool bForceInlineExecution);
-		void AbortRun();
 	public:
 
 		void StartRun(bool bForceInlineExecution);
 
 		/** */
-		const FExtendedImageDesc& GetImageDescResult(OP::ADDRESS ResultAddres);
+		FExtendedImageDesc GetImageDescResult(FOperation::ADDRESS ResultAddres);
 
 		//!
 		FProgramCache& GetMemory();
@@ -295,14 +303,12 @@ namespace  UE::Mutable::Private
 			if constexpr (NumDeps == 0)
 			{
 				OpenTasks.Add(Op);
-				ScheduledStagePerOp[Op] = Op.Stage + 1;
 			}
 			else
 			{
 				FScheduledOp DepsStorage[NumDeps] = {InDeps...};
 
 				ClosedTasks.Add(FTask(Op, TConstArrayView<FScheduledOp>(DepsStorage, NumDeps)));
-				ScheduledStagePerOp[Op] = Op.Stage + 1;
 				AddChildren(DepsStorage);
 			}
 			
@@ -313,12 +319,10 @@ namespace  UE::Mutable::Private
 			if (!InDeps.Num())
 			{
 				OpenTasks.Add(Op);
-				ScheduledStagePerOp[Op] = Op.Stage + 1;
 			}
 			else
 			{
 				ClosedTasks.Emplace(Op, InDeps);
-				ScheduledStagePerOp[Op] = Op.Stage + 1;
 				AddChildren(InDeps);
 			}
 		}
@@ -328,11 +332,12 @@ namespace  UE::Mutable::Private
 		{
 			return sizeof(CodeRunner) 
 				+ HeapData.GetAllocatedSize() + ImageDescResults.GetAllocatedSize()
-				+ ClosedTasks.GetAllocatedSize() + OpenTasks.GetAllocatedSize() + ScheduledStagePerOp.GetAllocatedSize()
+				+ ClosedTasks.GetAllocatedSize() + OpenTasks.GetAllocatedSize()
 				// this contains smart pointers, approximate size like this:
 				+ IssuedTasks.Max() * ( sizeof(FIssuedTask) + 16);
 		}
 
+		FString PrintDependencyGraph();
 	protected:
 
 		/** Strategy to choose the order of execution of operations. */
@@ -342,175 +347,177 @@ namespace  UE::Mutable::Private
 		bool bForceSerialTaskExecution = false;
 
 		/** List of pending operations that we don't know if they cannot be run yet because of dependencies. */
-		TArray< FTask > ClosedTasks;
+		TArray<FTask> ClosedTasks;
 
 		/** List of tasks that can be run because they don't have any unmet dependency. */
-		TArray< FScheduledOp > OpenTasks;
-
-		/** For every op, up to what stage it has been scheduled to run. */
-		CodeContainer<uint8> ScheduledStagePerOp;
+		TArray<FScheduledOp> OpenTasks;
 
 		/** List of tasks that are ready to run concurrently. */
-		TArray< TSharedPtr<FIssuedTask> > IssuedTasksOnHold;
+		TArray<TSharedPtr<FIssuedTask>> IssuedTasksOnHold;
 
 		/** List of tasks that have been set to run concurrently and their completion is unknown. */
-		TArray< TSharedPtr<FIssuedTask> > IssuedTasks;
+		TArray<TSharedPtr<FIssuedTask>> IssuedTasks;
 
 	public:
 
+		inline FExtendedImageDesc LoadImageDesc(const FCacheAddress& From)
+		{
+			return LiveInstance->Cache->LoadImageDesc(From);
+		}
+
 		inline bool LoadBool(const FCacheAddress& From) const
 		{
-			return LiveInstance->Cache->GetBool(From);
+			return LiveInstance->Cache->LoadBool(From);
 		}
 
 		inline float LoadInt(const FCacheAddress& From) const
 		{
-			return LiveInstance->Cache->GetInt(From);
+			return LiveInstance->Cache->LoadInt(From);
 		}
 
 		inline float LoadScalar(const FCacheAddress& From) const
 		{
-			return LiveInstance->Cache->GetScalar(From);
+			return LiveInstance->Cache->LoadScalar(From);
 		}
 
 		inline FVector4f LoadColor(const FCacheAddress& From) const
 		{
-			return LiveInstance->Cache->GetColor(From);
+			return LiveInstance->Cache->LoadColor(From);
 		}
 
     	inline FMatrix44f LoadMatrix(const FCacheAddress& From) const
 	    {
-			return LiveInstance->Cache->GetMatrix(From);
+			return LiveInstance->Cache->LoadMatrix(From);
 		}
 
 		inline TManagedPtr<const FMaterial> LoadMaterial(const FCacheAddress& From) const
 		{
-			return LiveInstance->Cache->GetMaterial(From);
+			return LiveInstance->Cache->LoadMaterial(From);
 		}
 
 		inline TManagedPtr<const String> LoadString(const FCacheAddress& From) const
 		{
-			return LiveInstance->Cache->GetString(From);
+			return LiveInstance->Cache->LoadString(From);
 		}
 
 		inline FProjector LoadProjector(const FCacheAddress& From) const
 		{
-			return LiveInstance->Cache->GetProjector(From);
+			return LiveInstance->Cache->LoadProjector(From);
 		}
 
 		inline TManagedPtr<const FMesh> LoadMesh(const FCacheAddress& From) const
 		{
-			return LiveInstance->Cache->GetMesh(From);
+			return LiveInstance->Cache->LoadMesh(From);
 		}
 
     	inline TManagedPtr<const FSkeletalMesh> LoadSkeletalMesh(const FCacheAddress& From) const
 	    {
-			return LiveInstance->Cache->GetSkeletalMesh(From);
+			return LiveInstance->Cache->LoadSkeletalMesh(From);
 		}
     	
 		inline TManagedPtr<const FImage> LoadImage(const FCacheAddress& From) const
 		{
-			return LiveInstance->Cache->GetImage(From);
+			return LiveInstance->Cache->LoadImage(From);
 		}
 
 		inline TManagedPtr<const FLayout> LoadLayout(const FCacheAddress& From) const
 		{
-			return LiveInstance->Cache->GetLayout(From);
+			return LiveInstance->Cache->LoadLayout(From);
 		}
 
 		inline TManagedPtr<const FInstance> LoadInstance(const FCacheAddress& From) const
 		{
-			return LiveInstance->Cache->GetInstance(From);
+			return LiveInstance->Cache->LoadInstance(From);
 		}
 
 		inline TManagedPtr<const FExtensionData> LoadExtensionData(const FCacheAddress& From) const
 		{
-			return LiveInstance->Cache->GetExtensionData(From);
+			return LiveInstance->Cache->LoadExtensionData(From);
 		}
     	
     	inline TManagedPtr<const FInstancedStruct> LoadInstancedStruct(const FCacheAddress& From) const
 	    {
-			return LiveInstance->Cache->GetInstancedStruct(From);
+			return LiveInstance->Cache->LoadInstancedStruct(From);
 		}
 
-		inline void StoreValidDesc(const FCacheAddress& To)
+		inline void StoreImageDesc(const FCacheAddress& To, const FExtendedImageDesc& ImageDesc)
 		{
-			LiveInstance->Cache->SetValidDesc(To);
+			LiveInstance->Cache->StoreImageDesc(To, ImageDesc);
 		}
 
 		inline void StoreBool(const FCacheAddress& To, bool Value)
 		{
-			LiveInstance->Cache->SetBool(To, Value);
+			LiveInstance->Cache->StoreBool(To, Value);
 		}
 
 		inline void StoreInt(const FCacheAddress& To, int32 Value)
 		{
-			LiveInstance->Cache->SetInt(To, Value);
+			LiveInstance->Cache->StoreInt(To, Value);
 		}
 
 		inline void StoreScalar(const FCacheAddress& To, float Value)
 		{
-			LiveInstance->Cache->SetScalar(To, Value);
+			LiveInstance->Cache->StoreScalar(To, Value);
 		}
 
 		inline void StoreString(const FCacheAddress& To, TManagedPtr<const String> Value)
 		{
-			LiveInstance->Cache->SetString(To, Value);
+			LiveInstance->Cache->StoreString(To, Value);
 		}
 
 		inline void StoreColor(const FCacheAddress& To, const FVector4f& Value)
 		{
-			LiveInstance->Cache->SetColour(To, Value);
+			LiveInstance->Cache->StoreColor(To, Value);
 		}
 
     	inline void StoreMatrix(const FCacheAddress& To, const FMatrix44f& Value)
 		{
-			LiveInstance->Cache->SetMatrix(To, Value);
+			LiveInstance->Cache->StoreMatrix(To, Value);
 		}
 
 		inline void StoreMaterial(const FCacheAddress& To, TManagedPtr<const FMaterial> Value)
 		{
-			LiveInstance->Cache->SetMaterial(To, Value);
+			LiveInstance->Cache->StoreMaterial(To, Value);
 		}
     	
 		inline void StoreProjector(const FCacheAddress& To, const FProjector& Value)
 		{
-			LiveInstance->Cache->SetProjector(To, Value);
+			LiveInstance->Cache->StoreProjector(To, Value);
 		}
 
 		inline void StoreMesh(const FCacheAddress& To, const TManagedPtr<const FMesh>& Resource)
 		{
-			LiveInstance->Cache->SetMesh(To, Resource);
+			LiveInstance->Cache->StoreMesh(To, Resource);
 		}
 
     	inline void StoreSkeletalMesh(const FCacheAddress& To, TManagedPtr<const FSkeletalMesh> Resource)
 		{
-			LiveInstance->Cache->SetSkeletalMesh(To, Resource);
+			LiveInstance->Cache->StoreSkeletalMesh(To, Resource);
 		}
     	
 		inline void StoreImage(const FCacheAddress& To, const TManagedPtr<const FImage>& Resource)
 		{
-			LiveInstance->Cache->SetImage(To, Resource);
+			LiveInstance->Cache->StoreImage(To, Resource);
 		}
 
 		inline void StoreLayout(const FCacheAddress& To, const TManagedPtr<const FLayout>& Resource)
 		{
-			LiveInstance->Cache->SetLayout(To, Resource);
+			LiveInstance->Cache->StoreLayout(To, Resource);
 		}
 
 		inline void StoreInstance(const FCacheAddress& To, const TManagedPtr<const FInstance>& Resource)
 		{
-			LiveInstance->Cache->SetInstance(To, Resource);
+			LiveInstance->Cache->StoreInstance(To, Resource);
 		}
 
 		inline void StoreExtensionData(const FCacheAddress& To, const TManagedPtr<const FExtensionData>& Resource)
 		{
-			LiveInstance->Cache->SetExtensionData(To, Resource.ToStrongRef());
+			LiveInstance->Cache->StoreExtensionData(To, Resource.ToStrongRef());
 		}
 
 		inline void StoreInstancedStruct(const FCacheAddress& To, const TManagedPtr<const FInstancedStruct>& Resource)
 		{
-			LiveInstance->Cache->SetInstancedStruct(To, Resource.ToStrongRef());
+			LiveInstance->Cache->StoreInstancedStruct(To, Resource.ToStrongRef());
 		}
     	
 		inline TManagedPtr<FImage> CreateImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType Init)

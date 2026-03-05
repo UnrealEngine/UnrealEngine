@@ -49,19 +49,19 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpConstantProjector::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpConstantProjector::Link(FProgram& Program, FLinkerOptions*)
 	{
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ResourceConstantArgs Args;
+			FOperation::ResourceConstantArgs Args;
 			FMemory::Memzero(Args);
-			Args.value = program.AddConstant(value);
+			Args.value = Program.AddConstant(value);
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::PR_CONSTANT);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 

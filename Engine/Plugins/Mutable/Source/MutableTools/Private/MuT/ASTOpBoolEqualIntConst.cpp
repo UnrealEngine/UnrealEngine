@@ -65,20 +65,21 @@ namespace UE::Mutable::Private
 	void ASTOpBoolEqualIntConst::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::BoolEqualScalarConstArgs Args;
+			FOperation::BoolEqualScalarConstArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.Constant = Constant;
 
 			if (Value)
 			{
-				Args.Value = Value->linkedAddress;
+				Args.Value = Value->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

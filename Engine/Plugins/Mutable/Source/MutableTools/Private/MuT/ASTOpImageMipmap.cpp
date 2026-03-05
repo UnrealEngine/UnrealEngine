@@ -86,12 +86,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpImageMipmap::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImageMipmap::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageMipmapArgs Args;
+			FOperation::ImageMipmapArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.levels = Levels;
@@ -99,13 +99,17 @@ namespace UE::Mutable::Private
 			Args.onlyTail = bOnlyTail;
 			Args.AddressMode = AddressMode;
 			Args.FilterType = FilterType;
-			if (Source) Args.source = Source->linkedAddress;
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			if (Source)
+			{
+				Args.source = Source->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 

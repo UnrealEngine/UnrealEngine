@@ -77,23 +77,29 @@ namespace UE::Mutable::Private
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	void ASTOpMeshMaskClipMesh::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshMaskClipMesh::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshMaskClipMeshArgs Args;
+			FOperation::MeshMaskClipMeshArgs Args;
 			FMemory::Memzero(Args);
 
-			if (source) Args.source = source->linkedAddress;
-			if (clip) Args.clip = clip->linkedAddress;
+			if (source) 
+			{
+				Args.source = source->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_MASKCLIPMESH);
-			AppendCode(program.ByteCode, Args);
+			if (clip) 
+			{
+				Args.clip = clip->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 

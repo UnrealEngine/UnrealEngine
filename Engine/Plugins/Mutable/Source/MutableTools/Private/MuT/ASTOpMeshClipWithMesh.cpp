@@ -70,24 +70,26 @@ namespace UE::Mutable::Private
 	void ASTOpMeshClipWithMesh::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshClipWithMeshArgs Args;
+			FOperation::MeshClipWithMeshArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Source)
 			{
-				Args.Source = Source->linkedAddress;
+				Args.Source = Source->LinkedAddress;
 			}
+
 			if (ClipMesh)
 			{
-				Args.ClipMesh = ClipMesh->linkedAddress;
+				Args.ClipMesh = ClipMesh->LinkedAddress;
 			}
 
 			Args.FaceCullStrategy = FaceCullStrategy;
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
 			
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

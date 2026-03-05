@@ -77,7 +77,7 @@ namespace UE::Mutable::Private
 
 	namespace
 	{
- 		/** Adds a constant mesh data to a program and returns its constant index. */
+ 		/** Adds a constant mesh data to a Program and returns its constant index. */
 		int32 AddConstantMesh(FProgram& Program, const TManagedPtr<const FMesh>& MeshData, FLinkerOptions& Options)
 		{
 			auto AddMeshToProgram = [&Options, &Program](const TManagedPtr<FMesh>& Mesh)
@@ -291,7 +291,7 @@ namespace UE::Mutable::Private
 			return Program.ConstantMeshes.Add(MeshContentRange);
 		}   
 
-		/** Adds a constant image data to a program and returns its constant index. */
+		/** Adds a constant image data to a Program and returns its constant index. */
 		uint32 AddConstantImage(FProgram& Program, const TManagedPtr<const FImage>& Image, FLinkerOptions& Options)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(AddConstantImage);
@@ -432,126 +432,129 @@ namespace UE::Mutable::Private
 		}
 	}
 
-	//-------------------------------------------------------------------------------------------------
 	void ASTOpConstantResource::Link(FProgram& Program, FLinkerOptions* Options)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ASTOpConstantResource_Link);
 
-		if (!linkedAddress && !bLinkedAndNull)
+		if (!LinkedAddress && !bLinkedAndNull)
 		{
 			switch (Type)
 			{
 			case EOpType::ME_CONSTANT:
+			{
+				FOperation::MeshConstantArgs Args;
+				FMemory::Memzero(Args);
+
+				TManagedPtr<const FMesh> MeshValue = StaticCastManagedPtr<const FMesh>(Value);
+				check(MeshValue);
+
+				Args.Skeleton = -1;
+				if (TManagedPtr<const FSkeleton> MeshSkeleton = MeshValue->GetSkeleton())
 				{
-					OP::MeshConstantArgs Args;
-					FMemory::Memzero(Args);
-
-					TManagedPtr<const FMesh> MeshValue = StaticCastManagedPtr<const FMesh>(Value);
-					check(MeshValue);
-
-					Args.Skeleton = -1;
-					if (TManagedPtr<const FSkeleton> MeshSkeleton = MeshValue->GetSkeleton())
-					{
-						Args.Skeleton = Program.AddConstant(MeshSkeleton);
-						//MeshValue->Skeleton = nullptr;
-					}
-
-					check(!MeshValue->PassthroughObject);
-					
-					Args.Value = AddConstantMesh(Program, MeshValue, *Options);
-					Args.ClothID = MeshValue->ClothSections.Num() ? MeshValue->ClothSections[0].ClothingAsset.GetId() : PASSTHROUGH_ID_INVALID;
-
-					int32 DataDescIndex = Options->AdditionalData.SourceMeshPerConstant.Add(SourceDataDescriptor);
-					check(DataDescIndex == Args.Value);
-
-					linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-					Program.OpAddress.Add((uint32)Program.ByteCode.Num());
-					AppendCode(Program.ByteCode, Type);
-					AppendCode(Program.ByteCode, Args);
-
-					break;
+					Args.Skeleton = Program.AddConstant(MeshSkeleton);
+					//MeshValue->Skeleton = nullptr;
 				}
+
+				check(!MeshValue->PassthroughObject);
+				
+				Args.Value = AddConstantMesh(Program, MeshValue, *Options);
+				Args.ClothID = MeshValue->ClothSections.Num() ? MeshValue->ClothSections[0].ClothingAsset.GetId() : PASSTHROUGH_ID_INVALID;
+
+				int32 DataDescIndex = Options->AdditionalData.SourceMeshPerConstant.Add(SourceDataDescriptor);
+				check(DataDescIndex == Args.Value);
+
+				++Program.NumOps;
+				LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+				
+				AppendCode(Program.ByteCode, Type);
+				AppendCode(Program.ByteCode, Args);
+
+				break;
+			}
 
 			case EOpType::IM_CONSTANT:
+			{
+				FOperation::ResourceConstantArgs Args;
+				FMemory::Memzero(Args);
+				
+				TManagedPtr<const FImage> pTyped = StaticCastManagedPtr<const FImage>(Value);
+				check(pTyped);
+
+				if (pTyped->GetSizeX() * pTyped->GetSizeY() == 0)
 				{
-					OP::ResourceConstantArgs Args;
-					FMemory::Memzero(Args);
-					
-					TManagedPtr<const FImage> pTyped = StaticCastManagedPtr<const FImage>(Value);
-					check(pTyped);
-
-					if (pTyped->GetSizeX() * pTyped->GetSizeY() == 0)
-					{
-						// It's an empty or degenerated image, return a null operation.
-						// Null op
-						linkedAddress = 0;
-						bLinkedAndNull = true;
-					}
-					else
-					{
-						check(!pTyped->PassthroughObject);
-
-						Args.value = AddConstantImage( Program, pTyped, *Options);
-						
-						int32 DataDescIndex = Options->AdditionalData.SourceImagePerConstant.Add(SourceDataDescriptor);
-						check(DataDescIndex == Args.value);
-						
-						linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-						Program.OpAddress.Add((uint32)Program.ByteCode.Num());
-						AppendCode(Program.ByteCode, Type);
-						AppendCode(Program.ByteCode, Args);
-					}
-
-					break;
+					// It's an empty or degenerated image, return a null operation.
+					// Null op
+					LinkedAddress = 0;
+					bLinkedAndNull = true;
 				}
+				else
+				{
+					check(!pTyped->PassthroughObject);
+
+					Args.value = AddConstantImage( Program, pTyped, *Options);
+					
+					int32 DataDescIndex = Options->AdditionalData.SourceImagePerConstant.Add(SourceDataDescriptor);
+					check(DataDescIndex == Args.value);
+					
+					++Program.NumOps;
+					LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+					
+					AppendCode(Program.ByteCode, Type);
+					AppendCode(Program.ByteCode, Args);
+				}
+
+				break;
+			}
 				
 			case EOpType::LA_CONSTANT:
-				{
-					OP::ResourceConstantArgs Args;
-					FMemory::Memzero(Args);
-					
-					TManagedPtr<const FLayout> pTyped = StaticCastManagedPtr<const FLayout>(Value);
-					check(pTyped);
-					Args.value = Program.AddConstant(pTyped);
+			{
+				FOperation::ResourceConstantArgs Args;
+				FMemory::Memzero(Args);
+				
+				TManagedPtr<const FLayout> pTyped = StaticCastManagedPtr<const FLayout>(Value);
+				check(pTyped);
+				Args.value = Program.AddConstant(pTyped);
 
-					linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-					Program.OpAddress.Add((uint32)Program.ByteCode.Num());
-					AppendCode(Program.ByteCode, Type);
-					AppendCode(Program.ByteCode, Args);
-					
-					break;
-				}
+				++Program.NumOps;
+				LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+				
+				AppendCode(Program.ByteCode, Type);
+				AppendCode(Program.ByteCode, Args);
+				
+				break;
+			}
 
 			case EOpType::MI_CONSTANT:
+			{
+				FOperation::MaterialConstantArgs Args;
+				FMemory::Memzero(Args);
+
+				TManagedPtr<FMaterial> MaterialValue = StaticCastManagedPtr<const FMaterial>(Value)->Clone();
+				check(MaterialValue);
+
+				// Store linked child images into the material constant
+				for (const TPair<FParameterKey, ASTChild>& ImageOperation : ImageOperations)
 				{
-					OP::MaterialConstantArgs Args;
-					FMemory::Memzero(Args);
+					TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> NewImage;
+					NewImage.Set<FOperation::ADDRESS>(ImageOperation.Value->LinkedAddress);
 
-					TManagedPtr<FMaterial> MaterialValue = StaticCastManagedPtr<const FMaterial>(Value)->Clone();
-					check(MaterialValue);
+					FMaterial::FImageParameterData ImageParameterData;
+					ImageParameterData.ImageParameter = NewImage;
 
-					// Store linked child images into the material constant
-					for (const TPair<FParameterKey, ASTChild>& ImageOperation : ImageOperations)
-					{
-						TVariant<OP::ADDRESS, TManagedPtr<const FImage>> NewImage;
-						NewImage.Set<OP::ADDRESS>(ImageOperation.Value->linkedAddress);
-
-						FMaterial::FImageParameterData ImageParameterData;
-						ImageParameterData.ImageParameter = NewImage;
-
-						MaterialValue->ImageParameters.Add(ImageOperation.Key, ImageParameterData);
-					}
-
-					Args.ID = MaterialValue->PassthroughObject.Reset(); // Not serialized but compared. Set to invalid to avoid duplicating it.
-					Args.Value = Program.AddConstant(MaterialValue);
-					
-					linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-					Program.OpAddress.Add((uint32)Program.ByteCode.Num());
-					AppendCode(Program.ByteCode, Type);
-					AppendCode(Program.ByteCode, Args);
-					
-					break;
+					MaterialValue->ImageParameters.Add(ImageOperation.Key, ImageParameterData);
 				}
+
+				Args.ID = MaterialValue->PassthroughObject.Reset(); // Not serialized but compared. Set to invalid to avoid duplicating it.
+				Args.Value = Program.AddConstant(MaterialValue);
+				
+				++Program.NumOps;
+				LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+				
+				AppendCode(Program.ByteCode, GetOpType());
+				AppendCode(Program.ByteCode, Args);
+				
+				break;
+			}
 			default:
 				unimplemented();
 			}
@@ -561,8 +564,6 @@ namespace UE::Mutable::Private
 		}
 	}
 
-
-	//-------------------------------------------------------------------------------------------------
 	FImageDesc ASTOpConstantResource::GetImageDesc(bool, class FGetImageDescContext* Context) const
 	{
 		FImageDesc Result;

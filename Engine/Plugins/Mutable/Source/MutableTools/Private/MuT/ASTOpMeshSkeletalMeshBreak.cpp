@@ -85,23 +85,24 @@ namespace UE::Mutable::Private
 
 	void ASTOpMeshSkeletalMeshBreak::Link(FProgram& Program, FLinkerOptions*)
 	{
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			linkedAddress = static_cast<OP::ADDRESS>(Program.OpAddress.Num());
-			Program.OpAddress.Add(static_cast<uint32>(Program.ByteCode.Num()));
-			AppendCode(Program.ByteCode, Type);
 
-			OP::MeshSkeletalMeshBreakArgs Args;
+			FOperation::MeshSkeletalMeshBreakArgs Args;
 			FMemory::Memzero(Args);
 
-			check(SkeletalMeshParameter->linkedAddress);
-			Args.SkeletalMeshParameter = SkeletalMeshParameter->linkedAddress;
+			check(SkeletalMeshParameter->LinkedAddress);
+			Args.SkeletalMeshParameter = SkeletalMeshParameter->LinkedAddress;
 
 			Args.LOD = LODIndex;
 			Args.Section = SectionIndex;
 			Args.Flags = ConversionFlags;
 			Args.MeshID = MeshID;
 
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(Type, Program.ByteCode.Num());
+
+			AppendCode(Program.ByteCode, Type);
 			AppendCode(Program.ByteCode, Args);
 		}
 	}

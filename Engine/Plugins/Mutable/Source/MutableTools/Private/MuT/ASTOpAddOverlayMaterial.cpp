@@ -76,22 +76,22 @@ namespace UE::Mutable::Private
 	void ASTOpAddOverlayMaterial::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (linkedAddress)
+		if (LinkedAddress)
 		{
 			return;
 		}
 
-		OP::InstanceAddOverlayMaterialArgs Args;
+		FOperation::InstanceAddOverlayMaterialArgs Args;
 		FMemory::Memzero(Args);
 
 		if (Instance)
 		{
-			Args.Instance = Instance->linkedAddress;
+			Args.Instance = Instance->LinkedAddress;
 		}
 
 		if (Material)
 		{
-			Args.Material = Material->linkedAddress;
+			Args.Material = Material->LinkedAddress;
 			
 			// Find out relevant parameters. \todo: this may be optimised by reusing partial
 			// values in a LINK_CONTEXT or similar
@@ -118,15 +118,16 @@ namespace UE::Mutable::Private
 
 			if (It != INDEX_NONE)
 			{
-				Program.RelevantParameterList.Add(Material->linkedAddress, It);
+				Program.RelevantParameterList.Add(Material->LinkedAddress, It);
 			}
 			else
 			{
-				Program.RelevantParameterList.Add(Material->linkedAddress, Program.ParameterLists.Num());
+				Program.RelevantParameterList.Add(Material->LinkedAddress, Program.ParameterLists.Num());
 				Program.ParameterLists.Add(Params);
 			}
 		}
 		
+
 		if (SlotName.IsNone())
 		{
 			// Mark the SlotName as not relevant so the operation result does not get limited to only one slot
@@ -137,9 +138,10 @@ namespace UE::Mutable::Private
 			// Having no slotName here is valid but that would make the whole component get an overlay material and not the material slot
 			Args.SlotName = Program.AddConstant(SlotName);
 		}
+
+		++Program.NumOps;
+		LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
 		
-		linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-		Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
 		AppendCode(Program.ByteCode, GetOpType());
 		AppendCode(Program.ByteCode, Args);
 	}

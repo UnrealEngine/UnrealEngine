@@ -67,16 +67,24 @@ namespace UE::Mutable::Private
 	void ASTOpMeshApplyPose::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshApplyPoseArgs Args;
+			FOperation::MeshApplyPoseArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Base) Args.base = Base->linkedAddress;
-			if (Pose) Args.pose = Pose->linkedAddress;
+			if (Base) 
+			{
+				Args.base = Base->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			if (Pose) 
+			{
+				Args.pose = Pose->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

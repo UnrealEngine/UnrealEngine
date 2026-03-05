@@ -1824,7 +1824,7 @@ namespace impl
 				Material->ImageCount = Material->Material->ImageParameters.Num();
 				for (TTuple<UE::Mutable::Private::FParameterKey, UE::Mutable::Private::FMaterial::FImageParameterData> ImageParameter : Material->Material->ImageParameters)
 				{
-					const UE::Mutable::Private::OP::ADDRESS Address = ImageParameter.Value.ImageParameter.Get<UE::Mutable::Private::OP::ADDRESS>();
+					const UE::Mutable::Private::FOperation::ADDRESS Address = ImageParameter.Value.ImageParameter.Get<UE::Mutable::Private::FOperation::ADDRESS>();
 					
 					TSharedRef<FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images.Add_GetRef(MakeShared<FInstanceUpdateData::FImage>());
 					Image->ParameterName = ImageParameter.Key.ParameterName;
@@ -1872,7 +1872,7 @@ namespace impl
 		// Prevent the usage of the already cached elements by fully clearing the cache.
 		if (!CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread())
 		{
-			OperationData->LiveInstance->Cache->Clear();
+			OperationData->LiveInstance->Cache->Clear(UE::Mutable::Private::FProgramCache::EClearFlags::Full);
 		}
 		
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = OperationData->MutableSystem->BeginUpdate_MutableThread(
@@ -2225,7 +2225,8 @@ namespace impl
 		check(MutableSystem);
 
 		const bool bClearRoms = UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd();
-		MutableSystem->EndUpdate(LiveInstance, bClearRoms);
+		const bool bFreeCache = !CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread();
+		MutableSystem->EndUpdate(LiveInstance, bClearRoms, bFreeCache);
 		
 		MutableSystem->SetImagePixelConversionOverride(nullptr);
 

@@ -13,7 +13,7 @@ namespace UE::Mutable::Private
 	public:
 		virtual ~IExternalOperationProvider() = default;
 		
-		virtual const FInstancedStruct& Get(OP::ADDRESS Address) const = 0;
+		virtual const FInstancedStruct& Get(FOperation::ADDRESS Address) const = 0;
 	};
 }
 

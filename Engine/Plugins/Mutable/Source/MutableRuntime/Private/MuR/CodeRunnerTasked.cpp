@@ -53,12 +53,16 @@ static TAutoConsoleVariable<bool> CVarCodeRunnerForceInline(
 	TEXT("If true, force all Code Runners to be inline (do not split them into tasks)."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<float> CVarRomLoadFailureRate(
+	TEXT("mutable.RomLoadFailureRate"),
+	0.0f,
+	TEXT("Rate of induced failures for rom load testing."),
+	ECVF_Default);
 
 DECLARE_CYCLE_STAT(TEXT("MutableCoreTask"), STAT_MutableCoreTask, STATGROUP_Game);
 
 namespace UE::Mutable::Private
 {
-
 	TRACE_DECLARE_INT_COUNTER(MutableRuntime_OpenTask, TEXT("MutableRuntime/OpenTask"));
 	TRACE_DECLARE_INT_COUNTER(MutableRuntime_ClosedTasks, TEXT("MutableRuntime/ClosedTasks"));
 	TRACE_DECLARE_INT_COUNTER(MutableRuntime_IssuedTasks, TEXT("MutableRuntime/IssuedTasks"));
@@ -68,33 +72,16 @@ namespace UE::Mutable::Private
 	{
 		for (const FScheduledOp& Dep : Deps)
 		{
-			FCacheAddress At(Dep);
-	
-			// We need to increase hit count unconditionally for Full execution. 
-			if (Dep.Type == FScheduledOp::EType::Full)
-			{
-				LiveInstance->Cache->IncreaseHitCount(At);
-			}
+			bool bRequiresScheduling = GetMemory().AcquireCachedResultForScheduling(FCacheAddress(Dep));
 
-			if (!Dep.At)
+			if (bRequiresScheduling)
 			{
-				continue;
-			}
-
-			bool bSuccess = GetMemory().AquireCachedResult(At);
-
-			if (!bSuccess)
-			{
-				if (ScheduledStagePerOp.get(At) <= Dep.Stage)
-				{
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
-					FScheduledOp& AddedOp = OpenTasks.Add_GetRef(Dep);
-					AddedOp.StackDepth = FPlatformStackWalk::CaptureStackBackTrace(&AddedOp.ScheduleCallstack[0], FScheduledOp::CallstackMaxDepth);
+				FScheduledOp& AddedOp = OpenTasks.Add_GetRef(Dep);
+				AddedOp.StackDepth = FPlatformStackWalk::CaptureStackBackTrace(&AddedOp.ScheduleCallstack[0], FScheduledOp::CallstackMaxDepth);
 #else
-					OpenTasks.Add(Dep);
+				OpenTasks.Add(Dep);
 #endif
-					ScheduledStagePerOp[At] = Dep.Stage + 1;
-				}
 			}
 		}
 	}
@@ -133,10 +120,9 @@ namespace UE::Mutable::Private
 
 
 	void CodeRunner::LaunchIssuedTask( const TSharedPtr<FIssuedTask>& TaskToIssue, bool& bOutFailed )
-	{
-		bool bFailed = false;
-		bool bHasWork = TaskToIssue->Prepare(this, bFailed);
-		if (bFailed)
+	{	
+		bool bHasWork = TaskToIssue->Prepare(this, bOutFailed);
+		if (bOutFailed)
 		{
 			bUnrecoverableError = true;
 			return;
@@ -181,9 +167,40 @@ namespace UE::Mutable::Private
 		Run(MoveTemp(ProfileContext), bForceInlineExecution);
 	}
 
-	void CodeRunner::AbortRun()
+	void CodeRunner::LaunchWaitForOthersTask(Tasks::FTaskEvent RunnerRestartEvent, uint64 ReentryCounter)
 	{
-		bUnrecoverableError = true;
+		UE::Tasks::Launch(TEXT("CheckIfRunnerCanRunTask"),
+		[Runner = AsShared(), RunnerRestartEvent, ReentryCounter]() mutable
+		{
+			if (ReentryCounter > 128)
+			{
+				UE_LOGF(LogMutableCore, Warning, "LaunchWaitForOtherTask ReentryCounter is higher than exepcetd [%llu].", ReentryCounter);
+			}
+
+			int32 Index = Runner->ClosedTasks.Num() - 1;
+			for (; Index >= 0; --Index)
+			{
+				FProgramCache::EAcquireSetResult Result = Runner->GetMemory().TryAcquireCachedResultSet(Runner->ClosedTasks[Index].Deps);
+
+				if (Result != FProgramCache::EAcquireSetResult::Failure)
+				{
+					break;
+				}
+			}
+		
+			// If the loop exited early then we have work to do, trigger the event that will restart the runner.
+			// Otherwise, relaunch this task registering a new wait event.
+			if (Index >= 0)
+			{
+				RunnerRestartEvent.Trigger();
+			}
+			else
+			{
+				Runner->LaunchWaitForOthersTask(RunnerRestartEvent, ReentryCounter + 1);
+			}
+		},
+		UE::Tasks::Prerequisites(GetMemory().RegisterWaitEvent(TEXT("LaunchWaitForOthersTask"))),
+		UE::Tasks::ETaskPriority::Inherit);
 	}
 
     void CodeRunner::Run(TUniquePtr<FProfileContext>&& ProfileContext, bool bForceInlineExecution)
@@ -226,26 +243,12 @@ namespace UE::Mutable::Private
 				{
 					const FScheduledOp& item = IssuedTasks[Index]->Op;
 					bSuccess = IssuedTasks[Index]->Complete(this);
-
-					if (ScheduledStagePerOp[item] == item.Stage + 1)
-					{
-						// We completed everything that was requested, clear it otherwise if needed
-						// again it is not going to be rebuilt.
-						// \TODO: track rebuilds.
-						ScheduledStagePerOp[item] = 0;
-					}
-
 					IssuedTasks.RemoveAt(Index, EAllowShrinking::No); // with swap? changes order of execution.
 				}
 				else
 				{
 					++Index;
 				}
-			}
-
-			if (!bSuccess)
-			{
-				return AbortRun();
 			}
 
 			while (!OpenTasks.IsEmpty())
@@ -270,15 +273,9 @@ namespace UE::Mutable::Private
 
 				}
 
-				// Special processing in case it is an ImageDesc operation
-				if (Item.Type == FScheduledOp::EType::ImageDesc)
-				{
-					RunCodeImageDesc(Item);
-					continue;
-				}
-
 				FCacheAddress CachedAddress(Item);
-				if (GetMemory().AquireCachedResult(CachedAddress))
+				
+				if (GetMemory().TryAcquireCachedResult(CachedAddress))
 				{
 					continue;
 				}
@@ -293,7 +290,7 @@ namespace UE::Mutable::Private
 						LaunchIssuedTask(IssuedTask, bFailed);
 						if (bFailed)
 						{
-							return AbortRun();
+							GetMemory().SetAborted(FCacheAddress(IssuedTask->Op));
 						}
 					}
 					else
@@ -304,22 +301,24 @@ namespace UE::Mutable::Private
 				else
 				{
 					// Run immediately
-					RunCode(Item, LODMask);
-					if (bUnrecoverableError)
+					if (Item.Type == FScheduledOp::EType::Full)
 					{
-						return;
+						RunCode(Item, LODMask);
 					}
-
-					if (ScheduledStagePerOp[Item] == Item.Stage + 1)
+					else if (Item.Type == FScheduledOp::EType::ImageDesc)
 					{
-						// We completed everything that was requested, clear it. Otherwise if needed again it is not going to be rebuilt.
-						// \TODO: track operations that are run more than once?.
-						ScheduledStagePerOp[Item] = 0;
+						RunCodeImageDesc(Item);
+					}
+					else
+					{
+						unimplemented();
 					}
 				}
 
 				if (ProfileContext)
 				{
+					TScopeLock<FMutex> LockGuard(ProfileContext->Mutex);
+
 					++ProfileContext->NumRunOps;
 					++ProfileContext->RunOpsPerType[int32(LiveInstance->Model->GetProgram().GetOpType(Item.At))];
 				}
@@ -336,51 +335,62 @@ namespace UE::Mutable::Private
 				LaunchIssuedTask(TaskToIssue, bFailed);
 				if (bFailed)
 				{
-					return AbortRun();
+					GetMemory().SetAborted(FCacheAddress(TaskToIssue->Op));
 				}
 			}
 
 			// Look for a closed task with dependencies satisfied and move them to the open task list.
 			bool bSomeWasReady = false;
 			
-			for (int32 Index = 0; Index < ClosedTasks.Num();)
+			for (int32 Index = ClosedTasks.Num() - 1; Index >= 0; --Index)
 			{
-				if (GetMemory().TryAquireCachedResultSet(ClosedTasks[Index].Deps))
+				FProgramCache::EAcquireSetResult Result = GetMemory().TryAcquireCachedResultSet(ClosedTasks[Index].Deps);
+
+				if (Result == FProgramCache::EAcquireSetResult::Success)
 				{
 					OpenTasks.Push(ClosedTasks[Index].Op);
-					ClosedTasks.RemoveAt(Index, EAllowShrinking::No); // with swap? would change order of execution.
-					bSomeWasReady = true;
 				}
-				else
+				
+				if (Result == FProgramCache::EAcquireSetResult::Abort)
 				{
-					++Index;
+					GetMemory().SetAborted(ClosedTasks[Index].Op);
+					
+					// The parent task is aborted, make sure the 
+					for (const FCacheAddress& Dep : ClosedTasks[Index].Deps)
+					{
+						GetMemory().UpdateHitCount(Dep, -1);
+					}
 				}
+
+				if (Result != FProgramCache::EAcquireSetResult::Failure)
+				{
+					ClosedTasks.RemoveAtSwap(Index, EAllowShrinking::No);
+				}
+
+				bSomeWasReady |= Result != FProgramCache::EAcquireSetResult::Failure;
 			}
 
 			UpdateTraces();
 
 			// Debug: Did we dead-lock?
-			bool bDeadLock = !(OpenTasks.Num() || IssuedTasks.Num() || !ClosedTasks.Num() || bSomeWasReady);
-			if (bDeadLock)
+			bool bWaitingForOtherRunners = !(OpenTasks.Num() || IssuedTasks.Num() || !ClosedTasks.Num() || bSomeWasReady);
+			if (bWaitingForOtherRunners)
 			{
-				// Log the task graph
-				for (int32 Index = 0; Index < ClosedTasks.Num(); ++Index)
-				{	
-					FString TaskDesc = FString::Printf(TEXT("Closed task %d-%d-%d depends on : "), ClosedTasks[Index].Op.At, ClosedTasks[Index].Op.ExecutionIndex, ClosedTasks[Index].Op.Stage );
-					for (const FCacheAddress& Dep : ClosedTasks[Index].Deps)
-					{
-						if (Dep.At && !GetMemory().IsValid(Dep))
-						{
-							TaskDesc += FString::Printf(TEXT("%d-%d, "), Dep.At, Dep.ExecutionIndex);
-						}
-					}
+				GetMemory().TriggerWaitEvents();
 
-					UE_LOG(LogMutableCore, Log, TEXT("%s"), *TaskDesc);
-				}
-				check(false);
+				UE::Tasks::FTaskEvent WaitForOtherScheduleEvent(TEXT("WaitForOtherRunnersReScheduleEvent"));
+				LaunchWaitForOthersTask(WaitForOtherScheduleEvent);
 
-				// This should never happen but if it does, abort the code execution.
-				return AbortRun();
+				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CoderRunnerFromWaitForOtherRunners"),
+				[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
+				{
+					constexpr bool bForceInlineExecution = false;
+					Runner->Run(MoveTemp(ProfileContext), bForceInlineExecution);
+				},
+				UE::Tasks::Prerequisites(WaitForOtherScheduleEvent),
+				UE::Tasks::ETaskPriority::Inherit));
+
+				return;
 			}
 
 			// If at this point there is no open op and we haven't finished, we need to wait for an issued op to complete.
@@ -398,6 +408,8 @@ namespace UE::Mutable::Private
 							IssuedTasksCompletionEvents.Add(IssuedTask->Event);
 						}
 					}
+
+					GetMemory().TriggerWaitEvents();
 
 					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CodeRunnerFromIssuedTasksTask"),
 						[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
@@ -429,6 +441,8 @@ namespace UE::Mutable::Private
 			{
 				if (FTimespan::FromSeconds(FPlatformTime::Seconds()) > TimeOut)
 				{
+					GetMemory().TriggerWaitEvents();
+
 					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CodeRunnerFromTimeoutTask"),
 						[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
 						{
@@ -442,6 +456,8 @@ namespace UE::Mutable::Private
 			}
 		}
 
+		GetMemory().TriggerWaitEvents();
+		
 		if (ProfileContext)
 		{
 			UE_LOG(LogMutableCore, Log, TEXT("Mutable Heap Bytes: %d"), HeapData.Num()* HeapData.GetTypeSize());
@@ -477,9 +493,9 @@ namespace UE::Mutable::Private
 
 	
 	/** */
-	const FExtendedImageDesc& CodeRunner::GetImageDescResult(OP::ADDRESS ResultAddress)
+	FExtendedImageDesc CodeRunner::GetImageDescResult(FOperation::ADDRESS ResultAddress)
 	{
-		FExtendedImageDesc& Result = ImageDescResults.FindChecked(ResultAddress);
+		FExtendedImageDesc Result = LiveInstance->Cache->LoadImageDesc(FCacheAddress(ResultAddress, 0, 0, FScheduledOp::EType::ImageDesc));
 		Result.ConstantImagesNeededToGenerate = ImageDescConstantImages;
 
 		return Result;
@@ -491,7 +507,7 @@ namespace UE::Mutable::Private
 	class FImageLayerTask : public CodeRunner::FIssuedTask
 	{
 	public:
-		FImageLayerTask(const FScheduledOp& InOp, const OP::ImageLayerArgs& InArgs)
+		FImageLayerTask(const FScheduledOp& InOp, const FOperation::ImageLayerArgs& InArgs)
 			: FIssuedTask(InOp), Args(InArgs)
 		{}
 
@@ -502,7 +518,7 @@ namespace UE::Mutable::Private
 
 	private:
 		int32 ImageCompressionQuality = 0;
-		OP::ImageLayerArgs Args;
+		FOperation::ImageLayerArgs Args;
 		TManagedPtr<const FImage> Blended;
 		TManagedPtr<const FImage> Mask;
 		TManagedPtr<FImage> Result;
@@ -563,7 +579,7 @@ namespace UE::Mutable::Private
 			Base = Formatted;
 		}
 
-		bool bMustHaveSameFormat = !(Args.flags & (OP::ImageLayerArgs::F_BASE_RGB_FROM_ALPHA | OP::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA));
+		bool bMustHaveSameFormat = !(Args.flags & (FOperation::ImageLayerArgs::F_BASE_RGB_FROM_ALPHA | FOperation::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA));
 		if (Blended && InitialFormat != Blended->GetFormat() && bMustHaveSameFormat)
 		{
 			TManagedPtr<FImage> Formatted = Runner->CreateImage(Blended->GetSizeX(), Blended->GetSizeY(), Blended->GetLODCount(), Base->GetFormat(), EInitializationType::NotInitialized);
@@ -633,10 +649,10 @@ namespace UE::Mutable::Private
 		
 		if (EBlendType(Args.blendType) != EBlendType::BT_NORMAL_COMBINE)
 		{
-			bool bApplyColorBlendToAlpha       = (Args.flags & OP::ImageLayerArgs::F_APPLY_TO_ALPHA        ) != 0;
-			bool bUseBaseSourceFromBaseAlpha   = (Args.flags & OP::ImageLayerArgs::F_BASE_RGB_FROM_ALPHA   ) != 0;
-			bool bUseBlendSourceFromBlendAlpha = (Args.flags & OP::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA) != 0;
-			bool bUseMaskFromBlendAlpha        = (Args.flags & OP::ImageLayerArgs::F_USE_MASK_FROM_BLENDED ) != 0;
+			bool bApplyColorBlendToAlpha       = (Args.flags & FOperation::ImageLayerArgs::F_APPLY_TO_ALPHA        ) != 0;
+			bool bUseBaseSourceFromBaseAlpha   = (Args.flags & FOperation::ImageLayerArgs::F_BASE_RGB_FROM_ALPHA   ) != 0;
+			bool bUseBlendSourceFromBlendAlpha = (Args.flags & FOperation::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA) != 0;
+			bool bUseMaskFromBlendAlpha        = (Args.flags & FOperation::ImageLayerArgs::F_USE_MASK_FROM_BLENDED ) != 0;
 
 			FBlendFuncType* ColorBlendFunc = SelectBlendFunc(EBlendType(Args.blendType));
 			FBlendFuncType* AlphaBlendFunc = nullptr; //ColorBlendFunc;
@@ -710,7 +726,7 @@ namespace UE::Mutable::Private
 	class FImageLayerColourTask : public CodeRunner::FIssuedTask
 	{
 	public:
-		FImageLayerColourTask(const FScheduledOp& InOp, const OP::ImageLayerColourArgs& InArgs)
+		FImageLayerColourTask(const FScheduledOp& InOp, const FOperation::ImageLayerColourArgs& InArgs)
 			: FIssuedTask(InOp), Args(InArgs)
 		{}
 
@@ -721,7 +737,7 @@ namespace UE::Mutable::Private
 
 	private:
 		int32 ImageCompressionQuality = 0;
-		OP::ImageLayerColourArgs Args;
+		FOperation::ImageLayerColourArgs Args;
 		FVector4f Color;
 		TManagedPtr<const FImage> Mask;
 		TManagedPtr<FImage> Result;
@@ -818,18 +834,20 @@ namespace UE::Mutable::Private
 	{
 		// This runs in a worker thread
 		MUTABLE_CPUPROFILER_SCOPE(FImageLayerColourTask);
+		// This runs in a worker thread.
+		bool bOnlyOneMip = false;
 
 		const int32 LODBegin = 0;
-		const int32 LODEnd   = Result->GetLODCount();
+		const int32 LODEnd = Result->GetLODCount();
 
 		if (EBlendType(Args.blendType) != EBlendType::BT_NORMAL_COMBINE)
 		{
 			FBlendFuncType* ColorBlendFunc = SelectBlendFunc(EBlendType(Args.blendType));
 			FBlendFuncType* AlphaBlendFunc = ColorBlendFunc;
 			
-			bool bApplyColorBlendToAlpha       = (Args.flags & OP::ImageLayerArgs::F_APPLY_TO_ALPHA        ) != 0;
-			bool bUseBaseSourceFromBaseAlpha   = (Args.flags & OP::ImageLayerArgs::F_BASE_RGB_FROM_ALPHA   ) != 0;
-			bool bUseBlendSourceFromBlendAlpha = (Args.flags & OP::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA) != 0;
+			bool bApplyColorBlendToAlpha       = (Args.flags & FOperation::ImageLayerArgs::F_APPLY_TO_ALPHA        ) != 0;
+			bool bUseBaseSourceFromBaseAlpha   = (Args.flags & FOperation::ImageLayerArgs::F_BASE_RGB_FROM_ALPHA   ) != 0;
+			bool bUseBlendSourceFromBlendAlpha = (Args.flags & FOperation::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA) != 0;
 			bool bUseMaskFromBlendAlpha = false; 
 
 			if (!bApplyColorBlendToAlpha)
@@ -850,10 +868,11 @@ namespace UE::Mutable::Private
 		else
 		{
 			ImageLayerCombineConstant(
-					Result.Get(), Result.Get(), Mask.Get(), Color,
-					OpImageLayerCombineOps::NormalCombine, 
-					LODBegin, LODEnd);
+				Result.Get(), Result.Get(), Mask.Get(), Color,
+				OpImageLayerCombineOps::NormalCombine,
+				LODBegin, LODEnd);
 		}
+
 		// Reset relevancy map.
 		Result->Flags &= ~FImage::EImageFlags::IF_HAS_RELEVANCY_MAP;
 	}
@@ -881,7 +900,7 @@ namespace UE::Mutable::Private
 	class FImagePixelFormatTask : public CodeRunner::FIssuedTask
 	{
 	public:
-		FImagePixelFormatTask(const FScheduledOp& InOp, const OP::ImagePixelFormatArgs& InArgs)
+		FImagePixelFormatTask(const FScheduledOp& InOp, const FOperation::ImagePixelFormatArgs& InArgs)
 			: FIssuedTask(InOp), Args(InArgs)
 		{}
 
@@ -892,7 +911,7 @@ namespace UE::Mutable::Private
 
 	private:
 		int ImageCompressionQuality = 0;
-		OP::ImagePixelFormatArgs Args;
+		FOperation::ImagePixelFormatArgs Args;
 		EImageFormat TargetFormat = EImageFormat::None;
 		TManagedPtr<const FImage> Base;
 		TManagedPtr<FImage> Result;
@@ -980,7 +999,7 @@ namespace UE::Mutable::Private
 	class FImageMipmapTask : public CodeRunner::FIssuedTask
 	{
 	public:
-		FImageMipmapTask(const FScheduledOp& InOp, const OP::ImageMipmapArgs& InArgs)
+		FImageMipmapTask(const FScheduledOp& InOp, const FOperation::ImageMipmapArgs& InArgs)
 			:FIssuedTask(InOp), Args(InArgs)
 		{}
 
@@ -992,7 +1011,7 @@ namespace UE::Mutable::Private
 	private:
 		int32 ImageCompressionQuality = 0;
 		int32 StartLevel = -1;
-		OP::ImageMipmapArgs Args;
+		FOperation::ImageMipmapArgs Args;
 		TManagedPtr<const FImage> Base;
 		TManagedPtr<FImage> Result;
 		FImageOperator::FScratchImageMipmap Scratch;
@@ -1101,7 +1120,7 @@ namespace UE::Mutable::Private
 	class FImageSwizzleTask : public CodeRunner::FIssuedTask
 	{
 	public:
-		FImageSwizzleTask(const FScheduledOp& InOp, const OP::ImageSwizzleArgs& InArgs)
+		FImageSwizzleTask(const FScheduledOp& InOp, const FOperation::ImageSwizzleArgs& InArgs)
 			: FIssuedTask(InOp), Args(InArgs)
 		{}
 
@@ -1111,7 +1130,7 @@ namespace UE::Mutable::Private
 		virtual bool Complete(CodeRunner*) override;
 
 	private:
-		OP::ImageSwizzleArgs Args;
+		FOperation::ImageSwizzleArgs Args;
 		TManagedPtr<const FImage> Sources[MUTABLE_OP_MAX_SWIZZLE_CHANNELS];
 		TManagedPtr<FImage> Result;
 	};
@@ -1245,7 +1264,7 @@ namespace UE::Mutable::Private
 	class FImageSaturateTask : public CodeRunner::FIssuedTask
 	{
 	public:
-		FImageSaturateTask(const FScheduledOp&, const OP::ImageSaturateArgs&);
+		FImageSaturateTask(const FScheduledOp&, const FOperation::ImageSaturateArgs&);
 
 		// FIssuedTask interface
 		virtual bool Prepare(CodeRunner*, bool& bOutFailed) override;
@@ -1253,14 +1272,14 @@ namespace UE::Mutable::Private
 		virtual bool Complete(CodeRunner*) override;
 
 	private:
-		const OP::ImageSaturateArgs Args;
+		const FOperation::ImageSaturateArgs Args;
 		TManagedPtr<FImage> Result;
 		float Factor;
 	};
 
 
 	//---------------------------------------------------------------------------------------------
-	FImageSaturateTask::FImageSaturateTask(const FScheduledOp& InOp, const OP::ImageSaturateArgs& InArgs)
+	FImageSaturateTask::FImageSaturateTask(const FScheduledOp& InOp, const FOperation::ImageSaturateArgs& InArgs)
 		: FIssuedTask(InOp)
 		, Args(InArgs)
 	{
@@ -1325,7 +1344,7 @@ namespace UE::Mutable::Private
 	class FImageResizeTask : public CodeRunner::FIssuedTask
 	{
 	public:
-		FImageResizeTask(const FScheduledOp& InOp, const OP::ImageResizeArgs& InArgs)
+		FImageResizeTask(const FScheduledOp& InOp, const FOperation::ImageResizeArgs& InArgs)
 			: FIssuedTask(InOp), Args(InArgs)
 		{}
 
@@ -1336,7 +1355,7 @@ namespace UE::Mutable::Private
 
 	private:
 		int32 ImageCompressionQuality = 0;
-		OP::ImageResizeArgs Args;
+		FOperation::ImageResizeArgs Args;
 		TManagedPtr<const FImage> Base;
 		TManagedPtr<FImage> Result;
 		FImageOperator::FImagePixelFormatFunc ImagePixelFormatFunc;
@@ -1442,7 +1461,7 @@ namespace UE::Mutable::Private
 	class FImageResizeRelTask : public CodeRunner::FIssuedTask
 	{
 	public:
-		FImageResizeRelTask(const FScheduledOp& InOp, const OP::ImageResizeRelArgs& InArgs)
+		FImageResizeRelTask(const FScheduledOp& InOp, const FOperation::ImageResizeRelArgs& InArgs)
 			: FIssuedTask(InOp), Args(InArgs)
 		{}
 
@@ -1452,7 +1471,7 @@ namespace UE::Mutable::Private
 		virtual bool Complete(CodeRunner*) override;
 
 	private:
-		OP::ImageResizeRelArgs Args;
+		FOperation::ImageResizeRelArgs Args;
 		int32 ImageCompressionQuality=0;
 		TManagedPtr<const FImage> Base;
 		TManagedPtr<FImage> Result;
@@ -1553,7 +1572,7 @@ namespace UE::Mutable::Private
 	class FImageInvertTask : public CodeRunner::FIssuedTask
 	{
 	public:
-		FImageInvertTask(const FScheduledOp& InOp, const OP::ImageInvertArgs& InArgs)
+		FImageInvertTask(const FScheduledOp& InOp, const FOperation::ImageInvertArgs& InArgs)
 			: FIssuedTask(InOp), Args(InArgs)
 		{}
 
@@ -1564,7 +1583,7 @@ namespace UE::Mutable::Private
 
 	private:
 		TManagedPtr<FImage> Result;
-		OP::ImageInvertArgs Args;
+		FOperation::ImageInvertArgs Args;
 	};
 
 
@@ -1614,7 +1633,7 @@ namespace UE::Mutable::Private
 	class FImageComposeTask : public CodeRunner::FIssuedTask
 	{
 	public:
-		FImageComposeTask(const FScheduledOp& InOp, const OP::ImageComposeArgs& InArgs, const TManagedPtr<const FLayout>& InLayout)
+		FImageComposeTask(const FScheduledOp& InOp, const FOperation::ImageComposeArgs& InArgs, const TManagedPtr<const FLayout>& InLayout)
 			: FIssuedTask(InOp), Args(InArgs), Layout(InLayout)
 		{}
 
@@ -1625,7 +1644,7 @@ namespace UE::Mutable::Private
 
 	private:
 		int32 ImageCompressionQuality = 0;
-		OP::ImageComposeArgs Args;
+		FOperation::ImageComposeArgs Args;
 		TManagedPtr<const FLayout> Layout;
 		TManagedPtr<const FImage> Block;
 		TManagedPtr<const FImage> Mask;
@@ -1793,6 +1812,21 @@ namespace UE::Mutable::Private
 			return false;
 		}
 
+#if 1 // Enable load failure test.
+		{
+			float RomLoadFailureRate = CVarRomLoadFailureRate.GetValueOnAnyThread();	
+
+			if (!FMath::IsNearlyZero(RomLoadFailureRate))
+			{
+				if (FMath::FRand() < RomLoadFailureRate)
+				{
+					UE_LOG(LogMutableCore, Warning, TEXT("Mesh rom was forced to faile with CVar."));
+					bOutFailed = true;
+					return false;
+				}
+			}
+		}
+#endif
 		bOutFailed = false;
 
 		const FProgram& LocalProgram = Runner->Program;
@@ -1877,7 +1911,7 @@ namespace UE::Mutable::Private
 		// This runs in the Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FLoadMeshRomTask_Complete);
 		
-		OP::MeshConstantArgs Args = Runner->Program.GetOpArgs<OP::MeshConstantArgs>(Op.At);
+		FOperation::MeshConstantArgs Args = Runner->Program.GetOpArgs<FOperation::MeshConstantArgs>(Op.At);
 		
 		const TPassthroughObjectPtr<UClothingAssetCommon> ClothAsset = Runner->FindPassthrough<UClothingAssetCommon>(Args.ClothID);
 
@@ -1916,6 +1950,24 @@ namespace UE::Mutable::Private
 
 		// This runs in the mutable Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FLoadImageRomsTask_Prepare);
+
+
+#if 1 // Enable load failure test.
+		{
+			float RomLoadFailureRate = CVarRomLoadFailureRate.GetValueOnAnyThread();	
+
+			if (!FMath::IsNearlyZero(RomLoadFailureRate))
+			{
+				if (FMath::FRand() < RomLoadFailureRate)
+				{
+					UE_LOG(LogMutableCore, Warning, TEXT("Image rom was forced to fail with CVar."));
+					bOutFailed = true;
+					return false;
+				}
+			}
+		}
+#endif
+
 		bOutFailed = false;
 
 		const FProgram& LocalProgram = Runner->Program;
@@ -1960,7 +2012,7 @@ namespace UE::Mutable::Private
 	//---------------------------------------------------------------------------------------------
 	bool CodeRunner::FLoadImageRomsTask::Complete(CodeRunner* Runner)
 	{
-		OP::ResourceConstantArgs Args = Runner->Model.GetProgram().GetOpArgs<OP::ResourceConstantArgs>(Op.At);
+		FOperation::ResourceConstantArgs Args = Runner->Model.GetProgram().GetOpArgs<FOperation::ResourceConstantArgs>(Op.At);
 
 		const int32 MipsToSkip = Op.ExecutionOptions;
 		TManagedPtr<const FImage> Source;
@@ -2136,6 +2188,11 @@ namespace UE::Mutable::Private
 	//---------------------------------------------------------------------------------------------
 	TSharedPtr<CodeRunner::FIssuedTask> CodeRunner::IssueOp(FScheduledOp Item)
 	{
+		if (Item.Type != FScheduledOp::EType::Full)
+		{
+			return nullptr;
+		}
+
 		TSharedPtr<FIssuedTask> Issued;
 		
 		EOpType type = Program.GetOpType(Item.At);
@@ -2144,7 +2201,7 @@ namespace UE::Mutable::Private
 		{
 		case EOpType::ME_CONSTANT:
 		{
-			OP::MeshConstantArgs Args = Program.GetOpArgs<OP::MeshConstantArgs>(Item.At);
+			FOperation::MeshConstantArgs Args = Program.GetOpArgs<FOperation::MeshConstantArgs>(Item.At);
 		
 			const FMeshContentRange MeshContentRange = Program.ConstantMeshes[Args.Value];
 			const EMeshContentFlags ContentFilterFlags = static_cast<EMeshContentFlags>(Item.ExecutionOptions);
@@ -2156,7 +2213,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_CONSTANT:
 		{
-			OP::ResourceConstantArgs args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
+			FOperation::ResourceConstantArgs args = Program.GetOpArgs<FOperation::ResourceConstantArgs>(Item.At);
 			int32 MipsToSkip = Item.ExecutionOptions;
 			int32 ImageIndex = args.value;
 			int32 ReallySkip = FMath::Min(MipsToSkip, Program.ConstantImages[ImageIndex].LODCount - 1);
@@ -2206,7 +2263,7 @@ namespace UE::Mutable::Private
 		{
 			if (Item.Stage == 1)
 			{
-				OP::ImageParameterConvertArgs Args = Program.GetOpArgs<OP::ImageParameterConvertArgs>(Item.At);
+				FOperation::ImageParameterConvertArgs Args = Program.GetOpArgs<FOperation::ImageParameterConvertArgs>(Item.At);
 			
 				TManagedPtr<const FImage> Image = LoadImage(FCacheAddress(Args.ImageParameter, Item));
 
@@ -2222,7 +2279,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_PARAMETER_FROM_MATERIAL:
 		{
-			const OP::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<OP::MaterialBreakImageParameterArgs>(Item.At);
+			const FOperation::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<FOperation::MaterialBreakImageParameterArgs>(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.MaterialParameter);
 
 			// Get material parameter from the array of parameters
@@ -2257,7 +2314,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_REFERENCE:
 		{
-			OP::ResourceReferenceArgs Args = Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
+			FOperation::ResourceReferenceArgs Args = Program.GetOpArgs<FOperation::ResourceReferenceArgs>(Item.At);
 
 			// We only convert references to images if indicated in the operation.
 			if (Args.ForceLoad)
@@ -2278,7 +2335,7 @@ namespace UE::Mutable::Private
 		{
 			if (Item.Stage == 1)
 			{
-				OP::MeshSkeletalMeshBreakArgs Args = Program.GetOpArgs<OP::MeshSkeletalMeshBreakArgs>(Item.At);
+				FOperation::MeshSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::MeshSkeletalMeshBreakArgs>(Item.At);
 
 				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMeshParameter, Item));
 
@@ -2297,7 +2354,7 @@ namespace UE::Mutable::Private
 		{
 			if (Item.Stage == 1)
 			{
-				OP::ImagePixelFormatArgs Args = Program.GetOpArgs<OP::ImagePixelFormatArgs>(Item.At);
+				FOperation::ImagePixelFormatArgs Args = Program.GetOpArgs<FOperation::ImagePixelFormatArgs>(Item.At);
 				Issued = MakeShared<FImagePixelFormatTask>(Item, Args);
 			}
 			break;
@@ -2307,7 +2364,7 @@ namespace UE::Mutable::Private
 		{
 			if (Item.Stage == 1)
 			{
-				OP::ImageLayerColourArgs Args = Program.GetOpArgs<OP::ImageLayerColourArgs>(Item.At);
+				FOperation::ImageLayerColourArgs Args = Program.GetOpArgs<FOperation::ImageLayerColourArgs>(Item.At);
 				Issued = MakeShared<FImageLayerColourTask>(Item, Args);
 			}
 			break;
@@ -2320,7 +2377,7 @@ namespace UE::Mutable::Private
 				(ExecutionStrategy != EExecutionStrategy::MinimizeMemory && Item.Stage == 1)
 				)
 			{
-				OP::ImageLayerArgs Args = Program.GetOpArgs<OP::ImageLayerArgs>(Item.At);
+				FOperation::ImageLayerArgs Args = Program.GetOpArgs<FOperation::ImageLayerArgs>(Item.At);
 				Issued = MakeShared<FImageLayerTask>(Item, Args);
 			}
 			break;
@@ -2330,7 +2387,7 @@ namespace UE::Mutable::Private
 		{
 			if (Item.Stage == 1)
 			{
-				OP::ImageMipmapArgs Args = Program.GetOpArgs<OP::ImageMipmapArgs>(Item.At);
+				FOperation::ImageMipmapArgs Args = Program.GetOpArgs<FOperation::ImageMipmapArgs>(Item.At);
 				Issued = MakeShared<FImageMipmapTask>(Item, Args);
 			}
 			break;
@@ -2340,7 +2397,7 @@ namespace UE::Mutable::Private
 		{
 			if (Item.Stage == 1)
 			{
-				OP::ImageSwizzleArgs Args = Program.GetOpArgs<OP::ImageSwizzleArgs>(Item.At);
+				FOperation::ImageSwizzleArgs Args = Program.GetOpArgs<FOperation::ImageSwizzleArgs>(Item.At);
 				Issued = MakeShared<FImageSwizzleTask>(Item, Args);
 			}
 			break;
@@ -2350,7 +2407,7 @@ namespace UE::Mutable::Private
 		{
 			if (Item.Stage == 1)
 			{
-				OP::ImageSaturateArgs Args = Program.GetOpArgs<OP::ImageSaturateArgs>(Item.At);
+				FOperation::ImageSaturateArgs Args = Program.GetOpArgs<FOperation::ImageSaturateArgs>(Item.At);
 				Issued = MakeShared<FImageSaturateTask>(Item, Args);
 			}
 			break;
@@ -2360,7 +2417,7 @@ namespace UE::Mutable::Private
 		{
 			if (Item.Stage == 1)
 			{
-				OP::ImageInvertArgs Args = Program.GetOpArgs<OP::ImageInvertArgs>(Item.At);
+				FOperation::ImageInvertArgs Args = Program.GetOpArgs<FOperation::ImageInvertArgs>(Item.At);
 				Issued = MakeShared<FImageInvertTask>(Item, Args);
 			}
 			break;
@@ -2370,7 +2427,7 @@ namespace UE::Mutable::Private
 		{
 			if (Item.Stage == 1)
 			{
-				OP::ImageResizeArgs Args = Program.GetOpArgs<OP::ImageResizeArgs>(Item.At);
+				FOperation::ImageResizeArgs Args = Program.GetOpArgs<FOperation::ImageResizeArgs>(Item.At);
 				Issued = MakeShared<FImageResizeTask>(Item, Args);
 			}
 			break;
@@ -2380,7 +2437,7 @@ namespace UE::Mutable::Private
 		{
 			if (Item.Stage == 1)
 			{
-				OP::ImageResizeRelArgs Args = Program.GetOpArgs<OP::ImageResizeRelArgs>(Item.At);
+				FOperation::ImageResizeRelArgs Args = Program.GetOpArgs<FOperation::ImageResizeRelArgs>(Item.At);
 				Issued = MakeShared<FImageResizeRelTask>(Item, Args);
 			}
 			break;
@@ -2391,7 +2448,7 @@ namespace UE::Mutable::Private
 			if ((ExecutionStrategy == EExecutionStrategy::MinimizeMemory && Item.Stage == 3) ||
 				(ExecutionStrategy != EExecutionStrategy::MinimizeMemory && Item.Stage == 2))
 			{
-				OP::ImageComposeArgs Args = Program.GetOpArgs<OP::ImageComposeArgs>(Item.At);
+				FOperation::ImageComposeArgs Args = Program.GetOpArgs<FOperation::ImageComposeArgs>(Item.At);
 				TManagedPtr<const FLayout> ComposeLayout = StaticCastManagedPtr<const FLayout>( HeapData[Item.CustomState].Resource);
 				Issued = MakeShared<FImageComposeTask>(Item, Args, ComposeLayout);
 			}

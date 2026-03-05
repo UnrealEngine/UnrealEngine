@@ -10,6 +10,7 @@
 #include "MuCO/UnrealMutableImageProvider.h"
 #include "MuR/Model.h"
 #include "MuR/Operations.h"
+#include "MuR/ProgramCache.h"
 #include "TextureResource.h"
 
 #include "Containers/Ticker.h"
@@ -143,7 +144,7 @@ namespace Impl
 			// Prevent the usage of the already cached elements by fully clearing the cache.
 			if (!CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread())
 			{
-				LiveInstance->Cache->Clear();
+				LiveInstance->Cache->Clear(UE::Mutable::Private::FProgramCache::EClearFlags::Full);
 			}
 
 			Instance = System->BeginUpdate_MutableThread(LiveInstance, LODMask, false);
@@ -201,7 +202,8 @@ namespace Impl
 					{
 						MUTABLE_CPUPROFILER_SCOPE(EndUpdate);
 						const bool bClearRoms = UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd();
-						System->EndUpdate(OperationData->UpdateContext->LiveInstance, bClearRoms);
+						const bool bFreeCache = !CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread();
+						System->EndUpdate(OperationData->UpdateContext->LiveInstance, bClearRoms, bFreeCache);
 					}
 
 					if (FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())

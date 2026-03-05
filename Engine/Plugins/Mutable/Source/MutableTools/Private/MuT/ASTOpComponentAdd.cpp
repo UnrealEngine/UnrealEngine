@@ -77,24 +77,25 @@ namespace UE::Mutable::Private
 	void ASTOpComponentAdd::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::InstanceAddComponentArgs Args;
+			FOperation::InstanceAddComponentArgs Args;
 			FMemory::Memzero(Args);
 			Args.ExternalId = ExternalId;
 
 			if (Instance)
 			{
-				Args.Instance = Instance->linkedAddress;
+				Args.Instance = Instance->LinkedAddress;
 			}
 				
 			if (Value)
 			{
-				Args.Value = Value->linkedAddress;
+				Args.Value = Value->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

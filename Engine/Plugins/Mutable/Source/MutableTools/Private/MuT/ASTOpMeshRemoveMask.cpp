@@ -92,29 +92,29 @@ namespace UE::Mutable::Private
 
 
 	//---------------------------------------------------------------------------------------------
-	void ASTOpMeshRemoveMask::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshRemoveMask::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
 
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_REMOVEMASK);
+			AppendCode(Program.ByteCode, GetOpType());
 
-			OP::ADDRESS sourceAt = source ? source->linkedAddress : 0;
-			AppendCode(program.ByteCode, sourceAt);
+			FOperation::ADDRESS sourceAt = source ? source->LinkedAddress : 0;
+			AppendCode(Program.ByteCode, sourceAt);
 
-			AppendCode(program.ByteCode, FaceCullStrategy);
+			AppendCode(Program.ByteCode, FaceCullStrategy);
 
-			AppendCode(program.ByteCode, (uint16)removes.Num());
+			AppendCode(Program.ByteCode, (uint16)removes.Num());
 			for (const TPair<ASTChild, ASTChild>& b : removes)
 			{
-				OP::ADDRESS condition = b.Key ? b.Key->linkedAddress : 0;
-				AppendCode(program.ByteCode, condition);
+				FOperation::ADDRESS condition = b.Key ? b.Key->LinkedAddress : 0;
+				AppendCode(Program.ByteCode, condition);
 
-				OP::ADDRESS remove = b.Value ? b.Value->linkedAddress : 0;
-				AppendCode(program.ByteCode, remove);
+				FOperation::ADDRESS remove = b.Value ? b.Value->LinkedAddress : 0;
+				AppendCode(Program.ByteCode, remove);
 			}
 		}
 	}

@@ -181,15 +181,16 @@ namespace UE::Mutable::Private
 	void ASTOpSwitch::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
-
-			OP::ADDRESS VarAddress = Variable ? Variable->linkedAddress : 0;
-			OP::ADDRESS DefAddress = Default ? Default->linkedAddress : 0;
-
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, Type);
+
+			FOperation::ADDRESS VarAddress = Variable ? Variable->LinkedAddress : 0;
+			FOperation::ADDRESS DefAddress = Default ? Default->LinkedAddress : 0;
+
 			AppendCode(Program.ByteCode, VarAddress);
 			AppendCode(Program.ByteCode, DefAddress);
 
@@ -218,21 +219,21 @@ namespace UE::Mutable::Private
 
 			if (!bUseRanges)
 			{
-				OP::FSwitchCaseDescriptor CaseDesc;
+				FOperation::FSwitchCaseDescriptor CaseDesc;
 				CaseDesc.Count = Cases.Num();
 				CaseDesc.bUseRanges = false;
 				AppendCode(Program.ByteCode, CaseDesc);
 
 				for (const FCase& Case : Cases)
 				{
-					OP::ADDRESS CaseBranchAddress = Case.Branch ? Case.Branch->linkedAddress : 0;
+					FOperation::ADDRESS CaseBranchAddress = Case.Branch ? Case.Branch->LinkedAddress : 0;
 					AppendCode(Program.ByteCode, Case.Condition);
 					AppendCode(Program.ByteCode, CaseBranchAddress);
 				}
 			}
 			else
 			{
-				OP::FSwitchCaseDescriptor CaseDesc;
+				FOperation::FSwitchCaseDescriptor CaseDesc;
 				CaseDesc.Count = Cases.Num() - CasesInRange;
 				CaseDesc.bUseRanges = true;
 
@@ -258,7 +259,7 @@ namespace UE::Mutable::Private
 					}
 
 					const FCase& FirstCase = Cases[RangeStart];
-					OP::ADDRESS CaseBranchAddress = FirstCase.Branch ? FirstCase.Branch->linkedAddress : 0;
+					FOperation::ADDRESS CaseBranchAddress = FirstCase.Branch ? FirstCase.Branch->LinkedAddress : 0;
 					AppendCode(Program.ByteCode, FirstCase.Condition);
 					AppendCode(Program.ByteCode, RangeSize);
 					AppendCode(Program.ByteCode, CaseBranchAddress);

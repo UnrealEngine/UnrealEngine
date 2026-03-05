@@ -82,14 +82,14 @@ namespace UE::Mutable::Private
 	void ASTOpImageBlankLayout::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageBlankLayoutArgs Args;
+			FOperation::ImageBlankLayoutArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Layout)
 			{
-				Args.Layout = Layout->linkedAddress;
+				Args.Layout = Layout->LinkedAddress;
 			}
 
 			Args.BlockSize[0] = BlockSize[0];
@@ -98,8 +98,9 @@ namespace UE::Mutable::Private
 			Args.GenerateMipmaps = GenerateMipmaps;
 			Args.MipmapCount = MipmapCount;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

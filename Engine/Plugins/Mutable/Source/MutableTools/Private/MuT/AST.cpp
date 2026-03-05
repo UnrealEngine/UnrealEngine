@@ -243,15 +243,24 @@ UE::Mutable::Private::Ptr<ASTOp> ASTOp::DeepClone( const Ptr<ASTOp>& root )
 
 
 //-------------------------------------------------------------------------------------------------
-OP::ADDRESS ASTOp::FullLink( Ptr<ASTOp>& Root, FProgram& Program, FLinkerOptions* Options )
+FOperation::ADDRESS ASTOp::FullLink( Ptr<ASTOp>& Root, FProgram& Program, FLinkerOptions* Options )
 {
     MUTABLE_CPUPROFILER_SCOPE(AST_FullLink);
 
-    Traverse_BottomUp_Unique( Root,
-                              [&](Ptr<ASTOp> n){ n->Link(Program, Options); },
-                              [&](Ptr<const ASTOp> n){ return n->linkedAddress==0; });
+    auto Link = [&Program, Options](const Ptr<ASTOp>& Node)
+    {
+        Node->Link(Program, Options);
+		check(!(GetAddressDataType(Node->LinkedAddress) == EDataType::None) || Node->LinkedAddress == 0);
+    };
 
-	OP::ADDRESS Result = Root->linkedAddress;
+    auto Accept = [](const Ptr<const ASTOp>& Node)
+    {
+        return Node->LinkedAddress == 0;
+    };
+
+    Traverse_BottomUp_Unique(Root, Link, Accept); 
+
+	FOperation::ADDRESS Result = Root->LinkedAddress;
 
 	// This signals the caller that the Root pointer shouldn't be used anymore.
 	Root = nullptr;
@@ -927,39 +936,37 @@ ASTOp::EClosedMeshTest ASTOp::IsClosedMesh(TMap<const ASTOp*, EClosedMeshTest>* 
 }
 
 
-void ASTOp::LinkRange(FProgram& program,
-	const FRangeData& range,
-	OP::ADDRESS& rangeSize,
-	uint16& rangeId)
+void ASTOp::LinkRange(FProgram& Program, const FRangeData& Range, FOperation::ADDRESS& RangeSize, uint16& RangeId)
 {
-	if (range.rangeSize)
+	if (Range.rangeSize)
 	{
-		if (range.rangeSize->linkedRange < 0)
+		if (Range.rangeSize->linkedRange < 0)
 		{
-			check(program.Ranges.Num() < 255);
-			range.rangeSize->linkedRange = int8(program.Ranges.Num());
-			FRangeDesc rangeData;
-			rangeData.Name = range.rangeName;
-			rangeData.UID = range.rangeUID;
+			check(Program.Ranges.Num() < 255);
+			Range.rangeSize->linkedRange = int8(Program.Ranges.Num());
+			FRangeDesc RangeData;
+			RangeData.Name = Range.rangeName;
+			RangeData.UID = Range.rangeUID;
 
 			// Try to see if a parameter directly controls de size of the range. This is used
 			// to store hint data for instance generation in tools or randomizers that want to
 			// support multilayer, but it is not critical otherwise.
 			int32 EstimatedSizeParameter = -1;
-			if ( range.rangeSize->GetOpType() == EOpType::SC_PARAMETER
-				||
-				range.rangeSize->GetOpType() == EOpType::NU_PARAMETER )
+			if (Range.rangeSize->GetOpType() == EOpType::SC_PARAMETER ||
+				Range.rangeSize->GetOpType() == EOpType::NU_PARAMETER )
 			{
-				const ASTOpParameter* ParamOp = static_cast<const ASTOpParameter*>(range.rangeSize.child().get());
+				const ASTOpParameter* ParamOp = static_cast<const ASTOpParameter*>(Range.rangeSize.child().get());
 
 				EstimatedSizeParameter = ParamOp->LinkedParameterIndex;
 			}
-			rangeData.DimensionParameter = EstimatedSizeParameter;
 
-			program.Ranges.Add(rangeData);
+			RangeData.DimensionParameter = EstimatedSizeParameter;
+
+			Program.Ranges.Add(RangeData);
 		}
-		rangeSize = range.rangeSize->linkedAddress;
-		rangeId = uint16(range.rangeSize->linkedRange);
+
+		RangeSize = Range.rangeSize->LinkedAddress;
+		RangeId = uint16(Range.rangeSize->linkedRange);
 	}
 }
 

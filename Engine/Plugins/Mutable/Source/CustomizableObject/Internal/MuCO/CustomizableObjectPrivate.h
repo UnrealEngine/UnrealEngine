@@ -1428,7 +1428,7 @@ enum class ECustomizableObjectVersions : int32
 	BackoutGenerateBulkFileWithDataLimit,
 
 	ClothCore,
-	
+
 	ConvertBoneIdsToBoneNames,
 	
 	AddLayerIndexToMatParamTextures,
@@ -1442,7 +1442,7 @@ enum class ECustomizableObjectVersions : int32
 	ChangedLayerIndexDataType,
 
 	MutableSkeletonToPassthroughObject,
-	
+
 	UseCompressedMorphsForAllMorphData,
 
 	TestMoveSocketsToCore,
@@ -1450,7 +1450,9 @@ enum class ECustomizableObjectVersions : int32
 	RemoveMorphTarget,
 	
 	AssetUserDataPassthroughObject2,
-	
+
+	NewProgramAddressFormat,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

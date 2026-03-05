@@ -96,24 +96,29 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpColorSwizzle::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpColorSwizzle::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ColourSwizzleArgs Args;
+			FOperation::ColourSwizzleArgs Args;
 			FMemory::Memzero(Args);
 
 			for (int32 i = 0; i < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++i)
 			{
-				if (Sources[i]) Args.sources[i] = Sources[i]->linkedAddress;
+				if (Sources[i]) 
+				{
+					Args.sources[i] = Sources[i]->LinkedAddress;
+				}
+
 				Args.sourceChannels[i] = SourceChannels[i];
 			}			
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());	
+
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 

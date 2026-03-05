@@ -66,30 +66,31 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpMeshClipDeform::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshClipDeform::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshClipDeformArgs Args;
+			FOperation::MeshClipDeformArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.FaceCullStrategy = FaceCullStrategy;
 
 			if (Mesh)
 			{
-				Args.mesh = Mesh->linkedAddress;
+				Args.mesh = Mesh->LinkedAddress;
 			}
 
 			if (ClipShape)
 			{
-				Args.clipShape = ClipShape->linkedAddress;
+				Args.clipShape = ClipShape->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_CLIPDEFORM);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 
 	}

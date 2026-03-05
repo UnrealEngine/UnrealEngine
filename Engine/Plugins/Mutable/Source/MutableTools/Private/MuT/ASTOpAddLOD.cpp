@@ -70,21 +70,20 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpAddLOD::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpAddLOD::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::IN_ADDLOD);
+			check(Program.ByteCode.Num() < FOperation::MaxAddressByteCodeOffset);
+			LinkedAddress = MakeProgramAddress(GetOpType(), (FOperation::ADDRESS)Program.ByteCode.Num());
 
 			// Calculate LODCount mimicking previous behaviour.
 			// It may be better to leave null LODs if they are null in the AST.
 			uint8 LODCount = 0;
 			for (const ASTChild& LOD : lods)
 			{
-				OP::ADDRESS LODAddress = 0;
+				FOperation::ADDRESS LODAddress = 0;
 				if (LOD)
 				{
 					++LODCount;
@@ -96,14 +95,19 @@ namespace UE::Mutable::Private
 				}
 			}
 
-			AppendCode(program.ByteCode, LODCount);
+			++Program.NumOps;
+			AppendCode(Program.ByteCode, GetOpType()); 
+			AppendCode(Program.ByteCode, LODCount);
+
 			for (const ASTChild& LOD : lods)
 			{
-				OP::ADDRESS LODAddress = 0;
+				FOperation::ADDRESS LODAddress = 0;
 				if (LOD)
 				{
-					LODAddress = LOD->linkedAddress;
-					AppendCode(program.ByteCode, LODAddress);
+					LODAddress = LOD->LinkedAddress;
+
+					AppendCode(Program.ByteCode, LODAddress);
+					
 					if (LODCount == 255)
 					{
 						break;
@@ -111,7 +115,6 @@ namespace UE::Mutable::Private
 				}
 			}
 		}
-
 	}
 
 }

@@ -90,7 +90,7 @@ public:
 		// OP ADDRESS
 		if (InColumnName == MutableMaterialParameterColumns::ParameterImageAddressID)
 		{
-			if (const UE::Mutable::Private::OP::ADDRESS* ImageAddress = RowItem->Value.ImageParameter.TryGet<UE::Mutable::Private::OP::ADDRESS>())
+			if (const UE::Mutable::Private::FOperation::ADDRESS* ImageAddress = RowItem->Value.ImageParameter.TryGet<UE::Mutable::Private::FOperation::ADDRESS>())
 			{
 				return 
 					SNew(STextBlock)
@@ -108,7 +108,7 @@ public:
 		{
 			if (TSharedPtr<SMutableCodeViewer> PinnedCodeViewer = MutableCodeViewer.Pin())
 			{
-				if (const UE::Mutable::Private::OP::ADDRESS* ImageAddress = RowItem->Value.ImageParameter.TryGet<UE::Mutable::Private::OP::ADDRESS>())
+				if (const UE::Mutable::Private::FOperation::ADDRESS* ImageAddress = RowItem->Value.ImageParameter.TryGet<UE::Mutable::Private::FOperation::ADDRESS>())
 				{
 					UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> GeneratedImage = PinnedCodeViewer->BuildImage(*ImageAddress);
 					return 

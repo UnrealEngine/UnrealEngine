@@ -85,23 +85,26 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpImagePixelFormat::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImagePixelFormat::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImagePixelFormatArgs Args;
+			FOperation::ImagePixelFormatArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.format = Format;
 			Args.formatIfAlpha = FormatIfAlpha;
-			if (Source) Args.source = Source->linkedAddress;
+			if (Source) 
+			{
+				Args.source = Source->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::IM_PIXELFORMAT);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 
 	}

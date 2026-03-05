@@ -74,18 +74,31 @@ namespace UE::Mutable::Private
 	void ASTOpColorSampleImage::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ColourSampleImageArgs Args;
+			FOperation::ColourSampleImageArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Image) Args.Image = Image->linkedAddress;
-			if (X) Args.X = X->linkedAddress;
-			if (Y) Args.Y = Y->linkedAddress;
+			if (Image) 
+			{
+				Args.Image = Image->LinkedAddress;
+			}
+
+			if (X) 
+			{
+				Args.X = X->LinkedAddress;
+			}
+
+			if (Y) 
+			{
+				Args.Y = Y->LinkedAddress;
+			}
+
 			Args.Filter = Filter;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

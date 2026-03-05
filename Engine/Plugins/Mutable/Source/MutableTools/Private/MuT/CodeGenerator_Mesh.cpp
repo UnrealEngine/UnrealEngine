@@ -1004,19 +1004,19 @@ namespace UE::Mutable::Private
 
 				if (Node->VertexBuffers.GetBufferCount())
 				{
-					op->Flags |= OP::MeshFormatArgs::Vertex;
+					op->Flags |= FOperation::MeshFormatArgs::Vertex;
 					FormatMesh->VertexBuffers = Node->VertexBuffers;
 				}
 
 				if (Node->IndexBuffers.GetBufferCount())
 				{
-					op->Flags |= OP::MeshFormatArgs::Index;
+					op->Flags |= FOperation::MeshFormatArgs::Index;
 					FormatMesh->IndexBuffers = Node->IndexBuffers;
 				}
 
 				if (Node->bOptimizeBuffers)
 				{
-					op->Flags |= OP::MeshFormatArgs::OptimizeBuffers;
+					op->Flags |= FOperation::MeshFormatArgs::OptimizeBuffers;
 				}
 
 				Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();

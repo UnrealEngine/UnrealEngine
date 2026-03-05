@@ -76,22 +76,22 @@ namespace UE::Mutable::Private
 	void ASTOpAddOverrideMaterial::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (linkedAddress)
+		if (LinkedAddress)
 		{
 			return;
 		}
 
-		OP::InstanceAddOverrideMaterialArgs Args;
+		FOperation::InstanceAddOverrideMaterialArgs Args;
 		FMemory::Memzero(Args);
 
 		if (Instance)
 		{
-			Args.Instance = Instance->linkedAddress;
+			Args.Instance = Instance->LinkedAddress;
 		}
 
 		if (Material)
 		{
-			Args.Material = Material->linkedAddress;
+			Args.Material = Material->LinkedAddress;
 			
 			// Find out relevant parameters. \todo: this may be optimised by reusing partial
 			// values in a LINK_CONTEXT or similar
@@ -118,19 +118,20 @@ namespace UE::Mutable::Private
 
 			if (It != INDEX_NONE)
 			{
-				Program.RelevantParameterList.Add(Material->linkedAddress, It);
+				Program.RelevantParameterList.Add(Material->LinkedAddress, It);
 			}
 			else
 			{
-				Program.RelevantParameterList.Add(Material->linkedAddress, Program.ParameterLists.Num());
+				Program.RelevantParameterList.Add(Material->LinkedAddress, Program.ParameterLists.Num());
 				Program.ParameterLists.Add(Params);
 			}
 		}
 		
 		Args.SlotName = Program.AddConstant(SlotName.ToString());
 
-		linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-		Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
+		++Program.NumOps;
+		LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 		AppendCode(Program.ByteCode, GetOpType());
 		AppendCode(Program.ByteCode, Args);
 	}

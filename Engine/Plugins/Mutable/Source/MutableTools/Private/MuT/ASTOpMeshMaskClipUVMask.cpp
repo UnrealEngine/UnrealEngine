@@ -90,25 +90,41 @@ namespace UE::Mutable::Private
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	void ASTOpMeshMaskClipUVMask::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshMaskClipUVMask::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshMaskClipUVMaskArgs Args;
+			FOperation::MeshMaskClipUVMaskArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Source) Args.Source = Source->linkedAddress;
-			if (UVSource) Args.UVSource = UVSource->linkedAddress;
-			if (MaskImage) Args.MaskImage = MaskImage->linkedAddress;
-			if (MaskLayout) Args.MaskLayout = MaskLayout->linkedAddress;
+			if (Source) 
+			{
+				Args.Source = Source->LinkedAddress;
+			}
+
+			if (UVSource) 
+			{
+				Args.UVSource = UVSource->LinkedAddress;
+			}
+
+			if (MaskImage) 
+			{
+				Args.MaskImage = MaskImage->LinkedAddress;
+			}
+
+			if (MaskLayout) 
+			{
+				Args.MaskLayout = MaskLayout->LinkedAddress;
+			}
+
 			Args.LayoutIndex = LayoutIndex;
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_MASKCLIPUVMASK);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 

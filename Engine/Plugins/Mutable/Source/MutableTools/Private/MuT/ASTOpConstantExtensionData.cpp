@@ -47,15 +47,16 @@ uint32 ASTOpConstantExtensionData::Hash() const
 //-------------------------------------------------------------------------------------------------
 void ASTOpConstantExtensionData::Link(FProgram& Program, FLinkerOptions* Options)
 {
-	if (!linkedAddress)
+	if (!LinkedAddress)
 	{
-		OP::ExternalDataConstantArgs Args;
+		FOperation::ExternalDataConstantArgs Args;
 		FMemory::Memzero(Args);
 
 		Args.ExternalObjectId = ExtensionDataId;
 
-		linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-		Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
+		++Program.NumOps;
+		LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 		AppendCode(Program.ByteCode, GetOpType());
 		AppendCode(Program.ByteCode, Args);
 	}

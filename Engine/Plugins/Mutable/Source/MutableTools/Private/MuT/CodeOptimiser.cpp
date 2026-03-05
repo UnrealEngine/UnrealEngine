@@ -187,7 +187,7 @@ namespace UE::Mutable::Private
 			LinkerOptions.bSeparateImageMips = false;
 
 			TSharedPtr<FModel> Model = MakeShared<FModel>();
-			OP::ADDRESS at = ASTOp::FullLink(SourceCloned, Model->GetProgram(), &LinkerOptions);
+			FOperation::ADDRESS at = ASTOp::FullLink(SourceCloned, Model->GetProgram(), &LinkerOptions);
 
 			FProgram::FState state;
 			state.Root = at;

@@ -66,7 +66,7 @@ namespace UE::Mutable::Private
         }
 
         //! For manual recursion that changes the state for a specific path.
-        void RecurseWithState(OP::ADDRESS Address, const STATE& NewState)
+        void RecurseWithState(FOperation::ADDRESS Address, const STATE& NewState)
         {
 			int32 StateIndex = States.Find(NewState);
             if (StateIndex==INDEX_NONE)
@@ -77,7 +77,7 @@ namespace UE::Mutable::Private
         }
 
         //! For manual recursion that doesn't change the state for a specific path.
-        void RecurseWithCurrentState(OP::ADDRESS Address)
+        void RecurseWithCurrentState(FOperation::ADDRESS Address)
         {
             Pending.Emplace( Address, CurrentState );
         }
@@ -93,22 +93,21 @@ namespace UE::Mutable::Private
         }
 
 
-        void Traverse( OP::ADDRESS Root, const FProgram& Program )
+        void Traverse(FOperation::ADDRESS Root, const FProgram& Program )
         {
-            Pending.Reserve( Program.OpAddress.Num() );
-
+            Pending.Reserve(Program.NumOps);
             // Visit the given root
             Pending.Emplace(Root, 0);
-            Recurse( Program );
+            Recurse(Program);
          }
 
-        void FullTraverse( const FProgram& Program )
+        void FullTraverse(const FProgram& Program)
         {
             // Visit all the state roots
-            for ( int32 StateIndex=0; StateIndex<Program.States.Num(); ++StateIndex)
+            for (int32 StateIndex = 0; StateIndex<Program.States.Num(); ++StateIndex)
             {
-                Pending.Add(FPending(Program.States[StateIndex].Root,0) );
-                Recurse( Program );
+                Pending.Add(FPending(Program.States[StateIndex].Root, 0));
+                Recurse(Program);
             }
         }
 
@@ -118,7 +117,7 @@ namespace UE::Mutable::Private
         /** Do the actual work by overriding this in the derived classes.
          * Return true if the traverse has to continue with the children of the given address.
 		 */
-        virtual bool Visit(OP::ADDRESS, const FProgram&) = 0;
+        virtual bool Visit(FOperation::ADDRESS, const FProgram&) = 0;
 
         //! Operations to be processed
         struct FPending
@@ -129,13 +128,13 @@ namespace UE::Mutable::Private
 				StateIndex = 0;
 			}
 
-			FPending(OP::ADDRESS InAddress, int32 InStateIndex)
+			FPending(FOperation::ADDRESS InAddress, int32 InStateIndex)
 			{
 				Address = InAddress;
 				StateIndex = InStateIndex;
 			}
 			
-			OP::ADDRESS Address=0;
+			FOperation::ADDRESS Address=0;
             int32 StateIndex=0;
         };
 		TArray<FPending> Pending;
@@ -152,34 +151,34 @@ namespace UE::Mutable::Private
 
         //! Array of states visited for each operation.
         //! Empty array means operation not visited at all.
-		TArray<TArray<int32>> Visited;
+		TMap<FOperation::ADDRESS, TArray<int32>> Visited;
 
         //! Process all the pending operations and visit all children if necessary
         void Recurse(const FProgram& Program)
         {
 			Visited.Empty();
-			Visited.SetNum(Program.OpAddress.Num());
+			Visited.Reserve(Program.NumOps);
 
             while ( Pending.Num() )
             {
-                OP::ADDRESS Address = Pending.Last().Address;
+                FOperation::ADDRESS Address = Pending.Last().Address;
                 CurrentState = Pending.Last().StateIndex;
                 Pending.Pop();
 
                 bool bRecurse = false;
 
-                bool bVisitedInThisState = Visited[Address].Contains(CurrentState);
+                bool bVisitedInThisState = Visited.FindOrAdd(Address).Contains(CurrentState);
                 if (!bVisitedInThisState)
                 {
                     Visited[Address].Add(CurrentState);
 
                     // Visit may change current state
-                    bRecurse = Visit(Address, Program );
+                    bRecurse = Visit(Address, Program);
                 }
 
                 if (bRecurse)
                 {
-                    ForEachReference( Program, Address, [&](OP::ADDRESS Ref)
+                    ForEachReference( Program, Address, [&](FOperation::ADDRESS Ref)
                     {
                         if (Ref)
                         {
@@ -234,7 +233,7 @@ namespace UE::Mutable::Private
             PARENT::SetDefaultState( STATE() );
         }
 
-        void Run( OP::ADDRESS at  )
+        void Run( FOperation::ADDRESS at  )
         {
             PARENT::SetDefaultState( STATE() );
 
@@ -243,7 +242,7 @@ namespace UE::Mutable::Private
 
     protected:
 
-        virtual bool Visit(OP::ADDRESS Address, const FProgram& Program)
+        virtual bool Visit(FOperation::ADDRESS Address, const FProgram& Program)
         {
             bool bRecurse = true;
 
@@ -260,7 +259,7 @@ namespace UE::Mutable::Private
             case EOpType::IN_CONDITIONAL:
 			case EOpType::ED_CONDITIONAL:
             {
-				OP::ConditionalArgs Args = Program.GetOpArgs<OP::ConditionalArgs>(Address);
+				FOperation::ConditionalArgs Args = Program.GetOpArgs<FOperation::ConditionalArgs>(Address);
 
                 bRecurse = false;
 
@@ -298,25 +297,25 @@ namespace UE::Mutable::Private
 
 				const uint8* Data = Program.GetOpArgsPointer(Address);
 				
-				OP::ADDRESS VarAddress;
-				FMemory::Memcpy(&VarAddress, Data, sizeof(OP::ADDRESS));
-				Data += sizeof(OP::ADDRESS);
+				FOperation::ADDRESS VarAddress;
+				FMemory::Memcpy(&VarAddress, Data, sizeof(FOperation::ADDRESS));
+				Data += sizeof(FOperation::ADDRESS);
 
                 if (VarAddress)
                 {
-					OP::ADDRESS DefAddress;
-					FMemory::Memcpy(&DefAddress, Data, sizeof(OP::ADDRESS));
-					Data += sizeof(OP::ADDRESS);
+					FOperation::ADDRESS DefAddress;
+					FMemory::Memcpy(&DefAddress, Data, sizeof(FOperation::ADDRESS));
+					Data += sizeof(FOperation::ADDRESS);
 
-					OP::FSwitchCaseDescriptor CaseDesc;
-					FMemory::Memcpy(&CaseDesc, Data, sizeof(OP::FSwitchCaseDescriptor));
-					Data += sizeof(OP::FSwitchCaseDescriptor);
+					FOperation::FSwitchCaseDescriptor CaseDesc;
+					FMemory::Memcpy(&CaseDesc, Data, sizeof(FOperation::FSwitchCaseDescriptor));
+					Data += sizeof(FOperation::FSwitchCaseDescriptor);
 
                     PARENT::RecurseWithCurrentState( VarAddress );
 
                     int32 Var = System->BuildInt(LiveInstance, VarAddress );
 
-					OP::ADDRESS ValueAt = DefAddress;
+					FOperation::ADDRESS ValueAt = DefAddress;
 
 					if (!CaseDesc.bUseRanges)
 					{
@@ -326,9 +325,9 @@ namespace UE::Mutable::Private
 							FMemory::Memcpy(&Condition, Data, sizeof(int32));
 							Data += sizeof(int32);
 
-							OP::ADDRESS CaseAt;
-							FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
-							Data += sizeof(OP::ADDRESS);
+							FOperation::ADDRESS CaseAt;
+							FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
+							Data += sizeof(FOperation::ADDRESS);
 
 							if (CaseAt && Var == (int32)Condition)
 							{
@@ -349,9 +348,9 @@ namespace UE::Mutable::Private
 							FMemory::Memcpy(&RangeSize, Data, sizeof(uint32));
 							Data += sizeof(uint32);
 
-							OP::ADDRESS CaseAt;
-							FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
-							Data += sizeof(OP::ADDRESS);
+							FOperation::ADDRESS CaseAt;
+							FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
+							Data += sizeof(FOperation::ADDRESS);
 
 							if (CaseAt && Var >= ConditionStart && Var < int32(ConditionStart + RangeSize))
 							{
@@ -381,9 +380,9 @@ namespace UE::Mutable::Private
                 STATE NewState = PARENT::GetCurrentState();
                 for (int8 LODIndex=0; LODIndex < LODCount;++LODIndex)
                 {
-					OP::ADDRESS LODAddress;
-					FMemory::Memcpy(&LODAddress, Data, sizeof(OP::ADDRESS));
-					Data += sizeof(OP::ADDRESS);
+					FOperation::ADDRESS LODAddress;
+					FMemory::Memcpy(&LODAddress, Data, sizeof(FOperation::ADDRESS));
+					Data += sizeof(FOperation::ADDRESS);
 					
 					if (LODAddress)
                     {
@@ -400,7 +399,7 @@ namespace UE::Mutable::Private
 
             case EOpType::IN_ADDMESH:
             {
-				OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Address);
+				FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>(Address);
 
                 bRecurse = false;
 
@@ -409,7 +408,7 @@ namespace UE::Mutable::Private
                 STATE NewState = PARENT::GetCurrentState();
                 NewState.m_underResourceCount=1;
 
-                OP::ADDRESS MeshAddress = Args.value;
+                FOperation::ADDRESS MeshAddress = Args.value;
                 if (MeshAddress)
                 {
                     PARENT::RecurseWithState(MeshAddress, NewState);
@@ -419,14 +418,14 @@ namespace UE::Mutable::Private
 
 			case EOpType::IN_ADDMATERIAL:
 			{
-				OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Address);
+				FOperation::InstanceAddMaterialArgs Args = Program.GetOpArgs<FOperation::InstanceAddMaterialArgs>(Address);
 				bRecurse = false;
 				const uint8* Data = Program.GetOpArgsPointer(Address);
 
 				PARENT::RecurseWithCurrentState(Args.Instance);
 				STATE NewState = PARENT::GetCurrentState();
 				NewState.m_underResourceCount = 1;
-				OP::ADDRESS MaterialAddress = Args.Material;
+				FOperation::ADDRESS MaterialAddress = Args.Material;
 				
 				if (MaterialAddress)
 				{

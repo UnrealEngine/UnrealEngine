@@ -80,22 +80,24 @@ namespace UE::Mutable::Private
 	void ASTOpImageResizeLike::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageResizeLikeArgs Args;
+			FOperation::ImageResizeLikeArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Source)
 			{
-				Args.Source = Source->linkedAddress;
-			}
-			if (SizeSource)
-			{
-				Args.SizeSource = SizeSource->linkedAddress;
+				Args.Source = Source->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			if (SizeSource)
+			{
+				Args.SizeSource = SizeSource->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
@@ -209,7 +211,7 @@ namespace UE::Mutable::Private
 		{
 			// TODO
 			// Skip intermediate ops until the layout
-//                    if ( program.m_code[sizeSourceAt].type != EOpType::IM_BLANKLAYOUT )
+//                    if ( Program.m_code[sizeSourceAt].type != EOpType::IM_BLANKLAYOUT )
 //                    {
 //                        m_modified = true;
 
@@ -220,9 +222,9 @@ namespace UE::Mutable::Private
 //                        blackLayoutOp.args.ImageBlankLayout.blockSize[1] = sizeSourceSize->factor[1];
 //                        blackLayoutOp.args.ImageBlankLayout.format = L_UByte;
 
-//                        OP opResize = program.m_code[at];
-//                        opResize.args.ImageResizeLike.sizeSource = program.AddOp( blackLayoutOp );
-//                        Result = program.AddOp( opResize );
+//                        OP opResize = Program.m_code[at];
+//                        opResize.args.ImageResizeLike.sizeSource = Program.AddOp( blackLayoutOp );
+//                        Result = Program.AddOp( opResize );
 //                    }
 		}
 

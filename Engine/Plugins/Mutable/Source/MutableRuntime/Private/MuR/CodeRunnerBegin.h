@@ -18,7 +18,7 @@ namespace UE::Mutable::Private
 
 	struct FScheduledOpInline
 	{
-		explicit FScheduledOpInline(OP::ADDRESS InAt = 0, const uint16 InStage = 0, const uint16 InExecutionIndex = 0, bool bInEvaluate = true) :
+		explicit FScheduledOpInline(FOperation::ADDRESS InAt = 0, const uint16 InStage = 0, const uint16 InExecutionIndex = 0, bool bInEvaluate = true) :
 			At(InAt),
 			Stage(InStage),
 			bEvaluate(bInEvaluate),
@@ -26,14 +26,14 @@ namespace UE::Mutable::Private
 		{
 		}
 
-		explicit FScheduledOpInline(OP::ADDRESS InAt, const FScheduledOpInline& InOpTemplate) :
+		explicit FScheduledOpInline(FOperation::ADDRESS InAt, const FScheduledOpInline& InOpTemplate) :
 			At(InAt),
 			bEvaluate(InOpTemplate.bEvaluate),
 			ExecutionIndex(InOpTemplate.ExecutionIndex)
 		{
 		}
 		
-		explicit FScheduledOpInline(OP::ADDRESS InAt, const FScheduledOpInline& InOpTemplate, bool bInEvaluate) :
+		explicit FScheduledOpInline(FOperation::ADDRESS InAt, const FScheduledOpInline& InOpTemplate, bool bInEvaluate) :
 			At(InAt),
 			bEvaluate(bInEvaluate),
 			ExecutionIndex(InOpTemplate.ExecutionIndex)
@@ -50,11 +50,11 @@ namespace UE::Mutable::Private
 
 		bool operator==(const FScheduledOpInline& Other) const;
 
-		OP::ADDRESS At = 0;
+		FOperation::ADDRESS At = 0;
 		uint8 Stage = 0;
 		uint8 bEvaluate = 0;
 		uint16 ExecutionIndex = 0;
-		OP::ADDRESS CustomState = 0;
+		FOperation::ADDRESS CustomState = 0;
 	};
 
 
@@ -63,7 +63,7 @@ namespace UE::Mutable::Private
 
 	struct FCacheAddressInline
 	{
-		FCacheAddressInline(const OP::ADDRESS& InAt)
+		FCacheAddressInline(const FOperation::ADDRESS& InAt)
 		{
 			At = InAt;
 		}
@@ -74,7 +74,7 @@ namespace UE::Mutable::Private
 			ExecutionIndex = Item.ExecutionIndex;
 		}
 		
-		OP::ADDRESS At = 0;
+		FOperation::ADDRESS At = 0;
 		uint16 ExecutionIndex = 0;
 
 		bool operator==(const FCacheAddressInline&) const = default;
@@ -94,7 +94,7 @@ namespace UE::Mutable::Private
 		void Add(const FCacheAddressInline& Item);
 
 	private:
-		TBitArray<> Index0;
+		//TBitArray<> Index0;
 		TSet<FCacheAddressInline> IndexOther;
 	};
 	

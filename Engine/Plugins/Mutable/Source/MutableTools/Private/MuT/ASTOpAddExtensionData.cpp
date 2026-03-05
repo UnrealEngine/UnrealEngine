@@ -68,28 +68,29 @@ void ASTOpAddExtensionData::ForEachChild(const TFunctionRef<void(ASTChild&)> F)
 void ASTOpAddExtensionData::Link(FProgram& Program, FLinkerOptions*)
 {
 	// Already linked?
-	if (linkedAddress)
+	if (LinkedAddress)
 	{
 		return;
 	}
 
-	OP::InstanceAddExtensionDataArgs Args;
+	FOperation::InstanceAddExtensionDataArgs Args;
 	FMemory::Memzero(Args);
 
-	if (!Instance || !Instance->linkedAddress)
+	if (!Instance || !Instance->LinkedAddress)
 	{
 		// Can happen if there's no reference skeletal mesh in the first component
 		return;
 	}
 
-	Args.Instance = Instance->linkedAddress;
+	Args.Instance = Instance->LinkedAddress;
 
-	check(ExtensionData->linkedAddress);
-	Args.ExtensionData = ExtensionData->linkedAddress;
+	check(ExtensionData->LinkedAddress);
+	Args.ExtensionData = ExtensionData->LinkedAddress;
 
-	linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-	Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
-	AppendCode(Program.ByteCode, EOpType::IN_ADDEXTENSIONDATA);
+	++Program.NumOps;
+	LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+	AppendCode(Program.ByteCode, GetOpType());
 	AppendCode(Program.ByteCode, Args);
 }
 

@@ -1654,7 +1654,7 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 
 		ModelResources->ExternalOperations = MoveTemp(CompileTask->ExternalOperations);
 
-		for (TPair<UE::Mutable::Private::OP::ADDRESS, FInstancedStruct> ExternalOperation : ModelResources->ExternalOperations)
+		for (TPair<UE::Mutable::Private::FOperation::ADDRESS, FInstancedStruct> ExternalOperation : ModelResources->ExternalOperations)
 		{
 			const uint32 Version = ExternalOperation.Value.GetPtr<UE::Mutable::FExternalOperation>()->GetVersion();
 			ModelResources->ExternalOperationVersions.Add(ExternalOperation.Value.GetScriptStruct(), Version);

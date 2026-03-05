@@ -69,7 +69,7 @@ public:
 
 	TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model;
 
-	TMap<UE::Mutable::Private::OP::ADDRESS, FInstancedStruct> ExternalOperations;
+	TMap<UE::Mutable::Private::FOperation::ADDRESS, FInstancedStruct> ExternalOperations;
 	
 	FCompilationOptions Options;
 

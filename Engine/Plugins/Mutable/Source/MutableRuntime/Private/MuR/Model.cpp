@@ -39,7 +39,6 @@ namespace UE::Mutable::Private
 		// Add the null instruction at address 0.
 		// TODO: Will do it in the linker
 		AppendCode( ByteCode, EOpType::NONE );
-		OpAddress.Add(0);
 	}
 
 
@@ -63,7 +62,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 FProgram::FState::IsDynamic(OP::ADDRESS At) const
+	uint64 FProgram::FState::IsDynamic(FOperation::ADDRESS At) const
 	{
 		uint64 Result = 0;
 
@@ -80,7 +79,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool FProgram::FState::IsUpdateCache(OP::ADDRESS At) const
+	bool FProgram::FState::IsUpdateCache(FOperation::ADDRESS At) const
 	{
 		bool Result = false;
 
@@ -96,7 +95,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void FProgram::FState::AddUpdateCache(OP::ADDRESS At)
+	void FProgram::FState::AddUpdateCache(FOperation::ADDRESS At)
 	{
 		if (!IsUpdateCache(At))
 		{
@@ -107,7 +106,6 @@ namespace UE::Mutable::Private
 
 	void FProgram::Serialise(FOutputArchive& Arch) const
 	{
-		Arch << OpAddress;
 		Arch << ByteCode;
 		Arch << States;
 		Arch << Roms;
@@ -139,7 +137,6 @@ namespace UE::Mutable::Private
 
 	void FProgram::Unserialise(FInputArchive& Arch)
 	{
-		Arch >> OpAddress;
 		Arch >> ByteCode;
 		Arch >> States;
 		Arch >> Roms;
@@ -224,24 +221,24 @@ namespace UE::Mutable::Private
     }
 	
 #if WITH_EDITOR
-    OP::ADDRESS FProgram::AddConstant(const TManagedPtr<const FLayout>& Layout)
+    FOperation::ADDRESS FProgram::AddConstant(const TManagedPtr<const FLayout>& Layout)
     {
 	    // Ensure unique
 	    for (int32 Index = 0; Index < ConstantLayouts.Num(); ++Index)
 	    {
 		    if (ConstantLayouts[Index] == Layout)
 		    {
-			    return (OP::ADDRESS)Index;
+			    return (FOperation::ADDRESS)Index;
 		    }
 	    }
 
-	    OP::ADDRESS Index = OP::ADDRESS(ConstantLayouts.Num());
+	    FOperation::ADDRESS Index = FOperation::ADDRESS(ConstantLayouts.Num());
 	    ConstantLayouts.Add(Layout);
 	    return Index;
     }
 
 
-	OP::ADDRESS FProgram::AddConstant(const TManagedPtr<const FSkeleton>& InSkeleton)
+	FOperation::ADDRESS FProgram::AddConstant(const TManagedPtr<const FSkeleton>& InSkeleton)
 	{
 		// Ensure unique
 		for (int32 i = 0; i < ConstantSkeletons.Num(); ++i)
@@ -251,7 +248,7 @@ namespace UE::Mutable::Private
 				*ConstantSkeletons[i] == *InSkeleton // Does not compare BoneIds
 				)
 			{
-				return (OP::ADDRESS)i;
+				return (FOperation::ADDRESS)i;
 			}
 		}
 
@@ -269,22 +266,22 @@ namespace UE::Mutable::Private
 			BoneIds[Index] = AddConstant(BoneNames[Index]);
 		}
 
-		return OP::ADDRESS(ConstantSkeletons.Add(Skeleton));
+		return FOperation::ADDRESS(ConstantSkeletons.Add(Skeleton));
 	}
 
 
-    OP::ADDRESS FProgram::AddConstant(const TManagedPtr<const FPhysicsBody>& PhysicsBody)
+    FOperation::ADDRESS FProgram::AddConstant(const TManagedPtr<const FPhysicsBody>& PhysicsBody)
     {
 	    // Ensure unique
 	    for (int32 Index = 0; Index < ConstantPhysicsBodies.Num(); ++Index)
 	    {
 		    if (ConstantPhysicsBodies[Index] == PhysicsBody || *ConstantPhysicsBodies[Index] == *PhysicsBody )
 		    {
-			    return (OP::ADDRESS)Index;
+			    return (FOperation::ADDRESS)Index;
 		    }
 	    }
 
-	    OP::ADDRESS index = OP::ADDRESS(ConstantPhysicsBodies.Num());
+	    FOperation::ADDRESS index = FOperation::ADDRESS(ConstantPhysicsBodies.Num());
 	    ConstantPhysicsBodies.Add(PhysicsBody);
 	    return index;
     }
@@ -330,7 +327,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	OP::CONSTANT_LIST_UINT32_INDEX FProgram::AddConstant(const TArray<FMeshSocket>& Sockets)
+	FOperation::CONSTANT_LIST_UINT32_INDEX FProgram::AddConstant(const TArray<FMeshSocket>& Sockets)
 	{
 		TArray<uint32> SocketIds;
 		SocketIds.Reset(Sockets.Num());
@@ -344,9 +341,9 @@ namespace UE::Mutable::Private
 		return AddConstant(SocketIds);
 	}
 
-    OP::CONSTANT_STRING_INDEX FProgram::AddConstant(const FString& Str)
+    FOperation::CONSTANT_STRING_INDEX FProgram::AddConstant(const FString& Str)
     {     
-	    return (OP::CONSTANT_STRING_INDEX)ConstantStrings.AddUnique(Str);
+	    return (FOperation::CONSTANT_STRING_INDEX)ConstantStrings.AddUnique(Str);
     }
 
 
@@ -367,7 +364,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	OP::ADDRESS FProgram::AddConstant(const TArray<FName>& NameList)
+	FOperation::ADDRESS FProgram::AddConstant(const TArray<FName>& NameList)
 	{
 		const int32 NumNames = NameList.Num();
 
@@ -379,23 +376,23 @@ namespace UE::Mutable::Private
 			NameAddrs[NameIndex] = AddConstant(NameList[NameIndex]);
 		}
 
-		return (OP::ADDRESS)AddConstant(NameAddrs);
+		return (FOperation::ADDRESS)AddConstant(NameAddrs);
 	}
 
 
-    OP::ADDRESS FProgram::AddConstant(const TArray<uint32>& UInt32List)
+    FOperation::ADDRESS FProgram::AddConstant(const TArray<uint32>& UInt32List)
     {
-	    return (OP::ADDRESS)ConstantUInt32Lists.AddUnique(UInt32List);
+	    return (FOperation::ADDRESS)ConstantUInt32Lists.AddUnique(UInt32List);
     }
 
 
-    OP::ADDRESS FProgram::AddConstant(const TArray<uint64>& UInt64List)
+    FOperation::ADDRESS FProgram::AddConstant(const TArray<uint64>& UInt64List)
     {
-	    return (OP::ADDRESS)ConstantUInt64Lists.AddUnique(UInt64List);
+	    return (FOperation::ADDRESS)ConstantUInt64Lists.AddUnique(UInt64List);
     }
 
 
-    OP::ADDRESS FProgram::AddConstant(const TArray<FString>& StringList)
+    FOperation::ADDRESS FProgram::AddConstant(const TArray<FString>& StringList)
     {
 	    const int32 NumStrings = StringList.Num();
 
@@ -407,115 +404,117 @@ namespace UE::Mutable::Private
 		    StringAddrs[StringIndex] = AddConstant(StringList[StringIndex]);
 	    }
 
-	    return (OP::ADDRESS)AddConstant(StringAddrs);
+	    return (FOperation::ADDRESS)AddConstant(StringAddrs);
     }
 
 
-    OP::CONSTANT_MATRIX_INDEX FProgram::AddConstant(const FMatrix44f& Constant)
+    FOperation::CONSTANT_MATRIX_INDEX FProgram::AddConstant(const FMatrix44f& Constant)
     {
 	    // Ensure unique
 	    for (int32 i = 0; i < ConstantMatrices.Num(); ++i)
 	    {
 		    if (ConstantMatrices[i] == Constant)
 		    {
-			    return (OP::CONSTANT_MATRIX_INDEX)i;
+			    return (FOperation::CONSTANT_MATRIX_INDEX)i;
 		    }
 	    }
 
-	    OP::CONSTANT_MATRIX_INDEX Index = OP::CONSTANT_MATRIX_INDEX(ConstantMatrices.Num());
+	    FOperation::CONSTANT_MATRIX_INDEX Index = FOperation::CONSTANT_MATRIX_INDEX(ConstantMatrices.Num());
 	    ConstantMatrices.Add(Constant);
 	    return Index;
     }
 
 
-    OP::CONSTANT_SHAPE_INDEX FProgram::AddConstant(const FShape& Constant)
+    FOperation::CONSTANT_SHAPE_INDEX FProgram::AddConstant(const FShape& Constant)
     {
 	    // Ensure unique
 	    for (int32 Index = 0; Index<ConstantShapes.Num(); ++Index)
 	    {
 		    if (ConstantShapes[Index] == Constant)
 		    {
-			    return (OP::CONSTANT_SHAPE_INDEX)Index;
+			    return (FOperation::CONSTANT_SHAPE_INDEX)Index;
 		    }
 	    }
 
-	    OP::CONSTANT_SHAPE_INDEX Index = OP::CONSTANT_SHAPE_INDEX(ConstantShapes.Num());
+	    FOperation::CONSTANT_SHAPE_INDEX Index = FOperation::CONSTANT_SHAPE_INDEX(ConstantShapes.Num());
 	    ConstantShapes.Add(Constant);
 	    return Index;
     }
 
 
-    OP::ADDRESS FProgram::AddConstant(const FProjector& Constant)
+    FOperation::ADDRESS FProgram::AddConstant(const FProjector& Constant)
     {
 	    // Ensure unique
 	    for (int32 Index = 0; Index < ConstantProjectors.Num(); ++Index)
 	    {
 		    if (ConstantProjectors[Index] == Constant)
 		    {
-			    return (OP::ADDRESS)Index;
+			    return (FOperation::ADDRESS)Index;
 		    }
 	    }
 
-	    OP::ADDRESS Index = OP::ADDRESS(ConstantProjectors.Num());
+	    FOperation::ADDRESS Index = FOperation::ADDRESS(ConstantProjectors.Num());
 	    ConstantProjectors.Add(Constant);
 	    return Index;
     }
 
 
-    OP::ADDRESS FProgram::AddConstant(const FRichCurve& Constant)
+    FOperation::ADDRESS FProgram::AddConstant(const FRichCurve& Constant)
     {
-	    OP::ADDRESS Index = OP::ADDRESS(ConstantCurves.AddUnique(Constant ));
+	    FOperation::ADDRESS Index = FOperation::ADDRESS(ConstantCurves.AddUnique(Constant ));
 	    return Index;
     }
 
 
-    OP::ADDRESS FProgram::AddConstant(const TManagedPtr<const FMaterial>& Material)
+    FOperation::ADDRESS FProgram::AddConstant(const TManagedPtr<const FMaterial>& Material)
     {
 	    for (int32 Index=0; Index<ConstantMaterials.Num(); ++Index)
 	    {
 		    if (ConstantMaterials[Index] == Material || *ConstantMaterials[Index] == *Material)
 		    {
-			    return static_cast<OP::ADDRESS>(Index);
+			    return static_cast<FOperation::ADDRESS>(Index);
 		    }
 	    }
 
-	    OP::ADDRESS Index = static_cast<OP::ADDRESS>(ConstantMaterials.Num());
+	    FOperation::ADDRESS Index = static_cast<FOperation::ADDRESS>(ConstantMaterials.Num());
 	    ConstantMaterials.Add(Material);
 	    return Index;
     }
 #endif // WITH_EDITOR
 	
 
-    EOpType FProgram::GetOpType(OP::ADDRESS At) const
+    EOpType FProgram::GetOpType(FOperation::ADDRESS Address) const
     {
-	    if (At >= OP::ADDRESS(OpAddress.Num()))
-	    {
-		    return EOpType::NONE;
-	    }
-		
-	    EOpType Result;
-	    uint64 byteCodeAddress = OpAddress[At];
-	    FMemory::Memcpy(&Result, &ByteCode[byteCodeAddress], sizeof(EOpType));
-	    check(Result < EOpType::COUNT);
-	    return Result;
+		uint32 ByteCodeOffset = GetAddressByteCodeOffset(Address);
+
+		if ((ByteCodeOffset >= (uint32)ByteCode.Num()) | 
+			(ByteCodeOffset >= FOperation::MaxAddressByteCodeOffset)) 
+		{
+			return EOpType::NONE;
+		}
+
+		EOpType Result;
+		FMemory::Memcpy(&Result, &ByteCode[ByteCodeOffset], sizeof(EOpType));
+
+		check(Result < EOpType::COUNT);
+
+		return Result;
     }
 
 
-    const uint8* FProgram::GetOpArgsPointer(OP::ADDRESS At) const
+    const uint8* FProgram::GetOpArgsPointer(FOperation::ADDRESS Address) const
     {
-	    uint64 byteCodeAddress = OpAddress[At];
-	    byteCodeAddress += sizeof(EOpType);
-	    const uint8* pData = (const uint8*)&ByteCode[byteCodeAddress];
-	    return pData;
+	    uint32 ByteCodeOffset = GetAddressByteCodeOffset(Address) + sizeof(EOpType);
+	    const uint8* DataPtr = (const uint8*)&ByteCode[ByteCodeOffset];
+	    return DataPtr;
     }
 
 
-    uint8* FProgram::GetOpArgsPointer(OP::ADDRESS At)
+    uint8* FProgram::GetOpArgsPointer(FOperation::ADDRESS Address)
     {
-	    uint64 byteCodeAddress = OpAddress[At];
-	    byteCodeAddress += sizeof(EOpType);
-	    uint8* pData = (uint8*)&ByteCode[byteCodeAddress];
-	    return pData;
+	    uint32 ByteCodeOffset = GetAddressByteCodeOffset(Address) + sizeof(EOpType);
+	    uint8* DataPtr = &ByteCode[ByteCodeOffset];
+	    return DataPtr;
     }
 
 	

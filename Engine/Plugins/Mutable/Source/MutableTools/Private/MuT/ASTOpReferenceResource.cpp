@@ -53,20 +53,21 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	void ASTOpReferenceResource::Link(FProgram& program, FLinkerOptions* Options)
+	void ASTOpReferenceResource::Link(FProgram& Program, FLinkerOptions* Options)
 	{
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ResourceReferenceArgs Args;
+			FOperation::ResourceReferenceArgs Args;
 			FMemory::Memzero(Args);
 			Args.ID = ID;
 			Args.ForceLoad = bForceLoad ? 1 : 0;
 			Args.ImageDesc = ImageDesc;
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, Type);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(Type, Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, Type);
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 

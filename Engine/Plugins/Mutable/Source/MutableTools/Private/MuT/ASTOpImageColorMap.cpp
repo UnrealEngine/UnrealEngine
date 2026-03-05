@@ -85,26 +85,27 @@ namespace UE::Mutable::Private
 	void ASTOpImageColorMap::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageColourMapArgs Args;
+			FOperation::ImageColourMapArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Base)
 			{
-				Args.Base = Base->linkedAddress;
+				Args.Base = Base->LinkedAddress;
 			}
 			if (Mask)
 			{
-				Args.Mask = Mask->linkedAddress;
+				Args.Mask = Mask->LinkedAddress;
 			}
 			if (Map)
 			{
-				Args.Map = Map->linkedAddress;
+				Args.Map = Map->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

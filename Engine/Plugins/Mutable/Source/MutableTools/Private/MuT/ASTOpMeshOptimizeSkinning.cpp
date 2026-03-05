@@ -67,19 +67,20 @@ namespace UE::Mutable::Private
 	void ASTOpMeshOptimizeSkinning::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshOptimizeSkinningArgs Args;
+			FOperation::MeshOptimizeSkinningArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Source)
 			{
-				Args.source = Source->linkedAddress;
+				Args.source = Source->LinkedAddress;
 			}
 
-			linkedAddress = OP::ADDRESS(Program.OpAddress.Num());
-			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
-			AppendCode(Program.ByteCode, EOpType::ME_OPTIMIZESKINNING);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
 	}
@@ -102,11 +103,6 @@ namespace UE::Mutable::Private
 	}
 
 
-
-
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
 	UE::Mutable::Private::Ptr<ASTOp> Sink_MeshOptimizeSkinningAST::Apply(const ASTOpMeshOptimizeSkinning* InRoot)
 	{
 		Root = InRoot;

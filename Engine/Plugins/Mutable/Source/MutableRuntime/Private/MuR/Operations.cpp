@@ -10,175 +10,10 @@
 
 namespace UE::Mutable::Private
 {
-    MUTABLE_IMPLEMENT_POD_SERIALISABLE(OP);
-    MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(OP);
+    MUTABLE_IMPLEMENT_POD_SERIALISABLE(FOperation);
+    MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FOperation);
 
-    // clang-format off
-    static const FOpDesc SOperationRuntimeDescs[] =
-	{ 
-		// DataType				
-        { EDataType::None,			},	// NONE
-
-		{ EDataType::Bool,			},	// BO_CONSTANT
-		{ EDataType::Int,			},	// NU_CONSTANT
-		{ EDataType::Scalar,			},	// SC_CONSTANT
-		{ EDataType::Color,			},	// CO_CONSTANT
-		{ EDataType::Image,			},	// IM_CONSTANT
-		{ EDataType::Mesh,			},	// ME_CONSTANT
-		{ EDataType::Layout,			},	// LA_CONSTANT
-		{ EDataType::Projector,		},	// PR_CONSTANT
-		{ EDataType::String,			},	// ST_CONSTANT
-		{ EDataType::ExtensionData,	},	// ED_CONSTANT
-		{ EDataType::Matrix,			},	// MA_CONSTANT
-		{ EDataType::Material,		},	// MI_CONSTANT
-
-		{ EDataType::Bool,			},	// BO_PARAMETER
-		{ EDataType::Int,			},	// NU_PARAMETER
-		{ EDataType::Scalar,			},	// SC_PARAMETER
-		{ EDataType::Color,			},	// CO_PARAMETER
-		{ EDataType::Projector,		},	// PR_PARAMETER
-		{ EDataType::Image,			},	// IM_PARAMETER
-		{ EDataType::SkeletalMesh,	},	// SK_PARAMETER
-		{ EDataType::String,			},	// ST_PARAMETER
-		{ EDataType::Matrix,			},	// MA_PARAMETER
-		{ EDataType::Material,		},	// MI_PARAMETER
-		{ EDataType::InstancedStruct,},	// MI_PARAMETER
-
-		{ EDataType::Image,			},	// IM_REFERENCE
-		{ EDataType::Mesh,			},	// ME_REFERENCE
-
-		{ EDataType::Int,			},	// NU_CONDITIONAL
-		{ EDataType::Scalar,			},	// SC_CONDITIONAL
-		{ EDataType::Color,			},	// CO_CONDITIONAL
-		{ EDataType::Image,			},	// IM_CONDITIONAL
-		{ EDataType::Mesh,			},	// ME_CONDITIONAL
-		{ EDataType::Layout,			},	// LA_CONDITIONAL
-		{ EDataType::Instance,		},	// IN_CONDITIONAL
-		{ EDataType::ExtensionData,	},	// ED_CONDITIONAL
-		{ EDataType::Material,		},	// MI_CONDITIONAL
-
-		{ EDataType::Int,			},	// NU_SWITCH
-		{ EDataType::Scalar,			},	// SC_SWITCH
-		{ EDataType::Color,			},	// CO_SWITCH
-		{ EDataType::Image,			},	// IM_SWITCH
-		{ EDataType::Mesh,			},	// ME_SWITCH
-		{ EDataType::Layout,			},	// LA_SWITCH
-		{ EDataType::Instance,		},	// IN_SWITCH
-		{ EDataType::ExtensionData,	},	// ED_SWITCH
-		{ EDataType::Material,		},	// MI_SWITCH
-
-		{ EDataType::Scalar,			},	// SC_MATERIAL_BREAK
-		{ EDataType::Color,			},	// CO_MATERIAL_BREAK
-		{ EDataType::Image,			},	// IM_MATERIAL_BREAK
-		{ EDataType::Image,			},	// IM_PARAMETER_FROM_MATERIAL
-		{ EDataType::Material,		},	// MI_MODIFY
-
-		{ EDataType::Bool,			},	// BO_EQUAL_SC_CONST
-		{ EDataType::Bool,			},	// BO_AND
-		{ EDataType::Bool,			},	// BO_OR
-		{ EDataType::Bool,			},	// BO_NOT
-
-		{ EDataType::Scalar,			},	// SC_ARITHMETIC
-		{ EDataType::Scalar,			},	// SC_CURVE
-		{ EDataType::Scalar,			},	// SC_EXTERNAL
-
-		{ EDataType::Color,			},	// CO_SAMPLEIMAGE
-		{ EDataType::Color,			},	// CO_SWIZZLE
-		{ EDataType::Color,			},	// CO_FROMSCALARS
-		{ EDataType::Color,			},	// CO_ARITHMETIC
-		{ EDataType::Color,			},	// CO_LINEARTOSRGB
-		{ EDataType::Color,			},	// CO_EXTERNAL
-
-		{ EDataType::Image,			},	// IM_LAYER
-		{ EDataType::Image,			},	// IM_LAYERCOLOUR
-		{ EDataType::Image,			},	// IM_PIXELFORMAT
-		{ EDataType::Image,			},	// IM_MIPMAP
-		{ EDataType::Image,			},	// IM_RESIZE
-		{ EDataType::Image,			},	// IM_RESIZELIKE
-		{ EDataType::Image,			},	// IM_RESIZEREL
-		{ EDataType::Image,			},	// IM_BLANKLAYOUT
-		{ EDataType::Image,			},	// IM_COMPOSE
-		{ EDataType::Image,			},	// IM_MULTICOMPOSE
-		{ EDataType::Image,			},	// IM_INTERPOLATE
-		{ EDataType::Image,			},	// IM_SATURATE
-		{ EDataType::Image,			},	// IM_LUMINANCE
-		{ EDataType::Image,			},	// IM_SWIZZLE
-		{ EDataType::Image,			},	// IM_COLOURMAP
-		{ EDataType::Image,			},	// IM_BINARISE
-		{ EDataType::Image,			},	// IM_PLAINCOLOUR
-		{ EDataType::Image,			},	// IM_CROP
-		{ EDataType::Image,			},	// IM_PATCH
-		{ EDataType::Image,			},	// IM_RASTERMESH
-		{ EDataType::Image,			},	// IM_MAKEGROWMAP
-		{ EDataType::Image,			},	// IM_DISPLACE
-		{ EDataType::Image,			},	// IM_MULTILAYER
-		{ EDataType::Image,			},	// IM_INVERT
-		{ EDataType::Image,			},	// IM_NORMALCOMPOSITE
-		{ EDataType::Image,			},	// IM_TRANSFORM
-		{ EDataType::Image,			},	// IM_PARAMETER_CONVERT
-		{ EDataType::Image,			},	// IM_EXTERNAL
-
-		{ EDataType::Mesh,			},	// ME_APPLYLAYOUT
-		{ EDataType::Mesh,			},	// ME_PREPARELAYOUT
-		{ EDataType::Mesh,			},	// ME_DIFFERENCE
-		{ EDataType::Mesh,			},	// ME_MORPH
-		{ EDataType::Mesh,			},	// ME_MERGE
-		{ EDataType::Mesh,			},	// ME_MASKCLIPMESH
-		{ EDataType::Mesh,			},	// ME_MASKCLIPUVMASK
-		{ EDataType::Mesh,			},	// ME_MASKDIFF
-		{ EDataType::Mesh,			},	// ME_REMOVEMASK
-		{ EDataType::Mesh,			},	// ME_FORMAT
-		{ EDataType::Mesh,			},	// ME_EXTRACTLAYOUTBLOCK
-		{ EDataType::Mesh,			},	// ME_TRANSFORM
-		{ EDataType::Mesh,			},	// ME_CLIPMORPHPLANE
-		{ EDataType::Mesh,			},	// ME_CLIPWITHMESH
-		{ EDataType::Mesh,			},	// ME_PROJECT
-		{ EDataType::Mesh,			},	// ME_APPLYPOSE
-		{ EDataType::Mesh,			},	// ME_BINDSHAPE
-		{ EDataType::Mesh,			},	// ME_APPLYSHAPE
-		{ EDataType::Mesh,			},	// ME_CLIPDEFORM
-		{ EDataType::Mesh,			},	// ME_MORPHRESHAPE
-		{ EDataType::Mesh,			},	// ME_OPTIMIZESKINNING
-		{ EDataType::Mesh,			},	// ME_ADDMETADATA
-		{ EDataType::Mesh,			},	// ME_TRANSFORMWITHMESH
-		{ EDataType::Mesh,			},	// ME_TRANSFORMWITHBONE
-		{ EDataType::Mesh,			},	// ME_EXTERNAL
-		{ EDataType::Mesh,			},	// ME_SKELETALMESH_BREAK
-
-		{ EDataType::Instance,		},	// IN_ADDMESH
-		{ EDataType::Instance,		},	// IN_ADDSTRING
-		{ EDataType::Instance,		},	// IN_ADDSURFACE
-		{ EDataType::Instance,		},	// IN_ADDCOMPONENT
-		{ EDataType::Instance,		},	// IN_ADDLOD
-		{ EDataType::Instance,		},	// IN_ADDSKELETALMESH
-		{ EDataType::Instance,		},	// IN_ADDEXTENSIONDATA
-		{ EDataType::Instance,		},	// IN_ADDOVERLAYMATERIAL
-		{ EDataType::Instance,		},	// IN_ADDOVERRIDEMATERIAL
-		{ EDataType::Instance,		},	// IN_ADDMATERIAL
-
-		{ EDataType::Layout,			},	// LA_PACK
-		{ EDataType::Layout,			},	// LA_MERGE
-		{ EDataType::Layout,			},	// LA_REMOVEBLOCKS
-		{ EDataType::Layout,			},	// LA_FROMMESH
-
-		{ EDataType::Material,		},	// MI_EXTERNAL
-		{ EDataType::Material,		},	// MI_SKELETALMESH_BREAK
-
-    	{ EDataType::InstancedStruct,},	// IS_EXTERNAL
-	};
-
-    // clang-format on
-
-    static_assert(UE_ARRAY_COUNT(SOperationRuntimeDescs) == int32(EOpType::COUNT), "OperationDescMismatch");
-
-	const FOpDesc& GetOpDesc( EOpType type )
-	{
-        return SOperationRuntimeDescs[ (int32)type ];
-	}
-
-
-    //---------------------------------------------------------------------------------------------
-    void ForEachReference( const FProgram& program, OP::ADDRESS at, const TFunctionRef<void(OP::ADDRESS)> f )
+    void ForEachReference( const FProgram& program, FOperation::ADDRESS at, const TFunctionRef<void(FOperation::ADDRESS)> f )
     {
         EOpType type = program.GetOpType(at);
         switch ( type )
@@ -213,7 +48,7 @@ namespace UE::Mutable::Private
 
         case EOpType::SC_CURVE:
         {
-			OP::ScalarCurveArgs args = program.GetOpArgs<OP::ScalarCurveArgs>(at);
+			FOperation::ScalarCurveArgs args = program.GetOpArgs<FOperation::ScalarCurveArgs>(at);
             f(args.time );
             break;
         }
@@ -228,7 +63,7 @@ namespace UE::Mutable::Private
 		case EOpType::ED_CONDITIONAL:
 		case EOpType::MI_CONDITIONAL:
         {
-			OP::ConditionalArgs args = program.GetOpArgs<OP::ConditionalArgs>(at);
+			FOperation::ConditionalArgs args = program.GetOpArgs<FOperation::ConditionalArgs>(at);
             f(args.condition );
             f(args.yes );
             f(args.no );
@@ -247,17 +82,17 @@ namespace UE::Mutable::Private
         {
 			const uint8* Data = program.GetOpArgsPointer(at);
 			
-			OP::ADDRESS VarAddress;
-			FMemory::Memcpy(&VarAddress, Data, sizeof(OP::ADDRESS));
-			Data += sizeof(OP::ADDRESS);
+			FOperation::ADDRESS VarAddress;
+			FMemory::Memcpy(&VarAddress, Data, sizeof(FOperation::ADDRESS));
+			Data += sizeof(FOperation::ADDRESS);
 
-			OP::ADDRESS DefAddress;
-			FMemory::Memcpy(&DefAddress, Data, sizeof(OP::ADDRESS));
-			Data += sizeof(OP::ADDRESS);
+			FOperation::ADDRESS DefAddress;
+			FMemory::Memcpy(&DefAddress, Data, sizeof(FOperation::ADDRESS));
+			Data += sizeof(FOperation::ADDRESS);
 
-			OP::FSwitchCaseDescriptor CaseDesc;
-			FMemory::Memcpy(&CaseDesc, Data, sizeof(OP::FSwitchCaseDescriptor));
-			Data += sizeof(OP::FSwitchCaseDescriptor);
+			FOperation::FSwitchCaseDescriptor CaseDesc;
+			FMemory::Memcpy(&CaseDesc, Data, sizeof(FOperation::FSwitchCaseDescriptor));
+			Data += sizeof(FOperation::FSwitchCaseDescriptor);
 
 			f(VarAddress);
 			f(DefAddress);
@@ -270,9 +105,9 @@ namespace UE::Mutable::Private
 					//FMemory::Memcpy( &Condition, data, sizeof(int32));
 					Data += sizeof(int32);
 
-					OP::ADDRESS CaseAt;
-					FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
-					Data += sizeof(OP::ADDRESS);
+					FOperation::ADDRESS CaseAt;
+					FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
+					Data += sizeof(FOperation::ADDRESS);
 
 					f(CaseAt);
 				}
@@ -289,9 +124,9 @@ namespace UE::Mutable::Private
 					//FMemory::Memcpy( &RangeSize, data, sizeof(uint32));
 					Data += sizeof(int32);
 
-					OP::ADDRESS CaseAt;
-					FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
-					Data += sizeof(OP::ADDRESS);
+					FOperation::ADDRESS CaseAt;
+					FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
+					Data += sizeof(FOperation::ADDRESS);
 
 					f(CaseAt);
 				}
@@ -304,19 +139,19 @@ namespace UE::Mutable::Private
 		case EOpType::CO_MATERIAL_BREAK:
 		case EOpType::IM_MATERIAL_BREAK:
 		{
-			OP::MaterialBreakArgs Args = program.GetOpArgs<OP::MaterialBreakArgs>(at);
+			FOperation::MaterialBreakArgs Args = program.GetOpArgs<FOperation::MaterialBreakArgs>(at);
 			f(Args.Material);
 			break;
 		}
 		
 		case EOpType::MI_MODIFY:
 		{
-			OP::MaterialModifyArgs Args = program.GetOpArgs<OP::MaterialModifyArgs>(at);
+			FOperation::MaterialModifyArgs Args = program.GetOpArgs<FOperation::MaterialModifyArgs>(at);
 			int32 ParameterCount = Args.NumParameters;
 
 			//Dynamic data can't be stored into arg structures
 			const uint8* Data = program.GetOpArgsPointer(at);
-			Data += sizeof(OP::MaterialModifyArgs);
+			Data += sizeof(FOperation::MaterialModifyArgs);
 
 			// First, the material
 			f(Args.Material);
@@ -324,18 +159,18 @@ namespace UE::Mutable::Private
 			// Store parameter names and schedule the parameter operations
 			for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
 			{
-				OP::ADDRESS NewName;
-				FMemory::Memcpy(&NewName, Data, sizeof(OP::ADDRESS));
-				Data += sizeof(OP::ADDRESS);
+				FOperation::ADDRESS NewName;
+				FMemory::Memcpy(&NewName, Data, sizeof(FOperation::ADDRESS));
+				Data += sizeof(FOperation::ADDRESS);
 
 				int8 LayerIndex;
 				FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
 				Data += sizeof(int8);
 
-				OP::ADDRESS NewParameterOperation;
-				FMemory::Memcpy(&NewParameterOperation, Data, sizeof(OP::ADDRESS));
+				FOperation::ADDRESS NewParameterOperation;
+				FMemory::Memcpy(&NewParameterOperation, Data, sizeof(FOperation::ADDRESS));
 				f(NewParameterOperation);
-				Data += sizeof(OP::ADDRESS);
+				Data += sizeof(FOperation::ADDRESS);
 
 				// Evaluate non lazy branches here
 				if (GetOpDataType(program.GetOpType(NewParameterOperation)) == EDataType::Image)
@@ -351,7 +186,7 @@ namespace UE::Mutable::Private
         //-------------------------------------------------------------------------------------
         case EOpType::BO_EQUAL_INT_CONST:
         {
-			OP::BoolEqualScalarConstArgs args = program.GetOpArgs<OP::BoolEqualScalarConstArgs>(at);
+			FOperation::BoolEqualScalarConstArgs args = program.GetOpArgs<FOperation::BoolEqualScalarConstArgs>(at);
             f(args.Value );
             break;
         }
@@ -359,7 +194,7 @@ namespace UE::Mutable::Private
         case EOpType::BO_AND:
         case EOpType::BO_OR:
         {
-			OP::BoolBinaryArgs args = program.GetOpArgs<OP::BoolBinaryArgs>(at);
+			FOperation::BoolBinaryArgs args = program.GetOpArgs<FOperation::BoolBinaryArgs>(at);
             f(args.A );
             f(args.B );
             break;
@@ -367,14 +202,14 @@ namespace UE::Mutable::Private
 
         case EOpType::BO_NOT:
         {
-			OP::BoolNotArgs args = program.GetOpArgs<OP::BoolNotArgs>(at);
+			FOperation::BoolNotArgs args = program.GetOpArgs<FOperation::BoolNotArgs>(at);
             f(args.A );
             break;
         }
 
         case EOpType::SC_ARITHMETIC:
         {
-			OP::ArithmeticArgs args = program.GetOpArgs<OP::ArithmeticArgs>(at);
+			FOperation::ArithmeticArgs args = program.GetOpArgs<FOperation::ArithmeticArgs>(at);
             f(args.A );
             f(args.B );
             break;
@@ -382,7 +217,7 @@ namespace UE::Mutable::Private
 
         case EOpType::CO_SAMPLEIMAGE:
         {
-			OP::ColourSampleImageArgs args = program.GetOpArgs<OP::ColourSampleImageArgs>(at);
+			FOperation::ColourSampleImageArgs args = program.GetOpArgs<FOperation::ColourSampleImageArgs>(at);
             f(args.Image );
             f(args.X );
             f(args.Y );
@@ -391,7 +226,7 @@ namespace UE::Mutable::Private
 
         case EOpType::CO_SWIZZLE:
         {
-			OP::ColourSwizzleArgs args = program.GetOpArgs<OP::ColourSwizzleArgs>(at);
+			FOperation::ColourSwizzleArgs args = program.GetOpArgs<FOperation::ColourSwizzleArgs>(at);
             for (int t=0;t<MUTABLE_OP_MAX_SWIZZLE_CHANNELS;++t)
             {
                 f(args.sources[t] );
@@ -401,7 +236,7 @@ namespace UE::Mutable::Private
 
         case EOpType::CO_FROMSCALARS:
         {
-			OP::ColourFromScalarsArgs args = program.GetOpArgs<OP::ColourFromScalarsArgs>(at);
+			FOperation::ColourFromScalarsArgs args = program.GetOpArgs<FOperation::ColourFromScalarsArgs>(at);
 			for (int32 t = 0; t < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++t)
 			{
 				f(args.V[t]);
@@ -411,7 +246,7 @@ namespace UE::Mutable::Private
 
         case EOpType::CO_ARITHMETIC:
         {
-			OP::ArithmeticArgs args = program.GetOpArgs<OP::ArithmeticArgs>(at);
+			FOperation::ArithmeticArgs args = program.GetOpArgs<FOperation::ArithmeticArgs>(at);
             f(args.A);
             f(args.B);
             break;
@@ -419,7 +254,7 @@ namespace UE::Mutable::Private
 		
 		case EOpType::CO_LINEARTOSRGB:
         {
-			OP::ColorArgs Args = program.GetOpArgs<OP::ColorArgs>(at);
+			FOperation::ColorArgs Args = program.GetOpArgs<FOperation::ColorArgs>(at);
             f(Args.Color);
             break;
         }
@@ -427,7 +262,7 @@ namespace UE::Mutable::Private
         //-------------------------------------------------------------------------------------
         case EOpType::IM_LAYER:
         {
-			OP::ImageLayerArgs args = program.GetOpArgs<OP::ImageLayerArgs>(at);
+			FOperation::ImageLayerArgs args = program.GetOpArgs<FOperation::ImageLayerArgs>(at);
             f(args.base );
         	f(args.mask );
             f(args.blended );
@@ -436,7 +271,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_LAYERCOLOUR:
         {
-			OP::ImageLayerColourArgs args = program.GetOpArgs<OP::ImageLayerColourArgs>(at);
+			FOperation::ImageLayerColourArgs args = program.GetOpArgs<FOperation::ImageLayerColourArgs>(at);
             f(args.base );
         	f(args.mask );
             f(args.colour );
@@ -445,7 +280,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_MULTILAYER:
         {
-			OP::ImageMultiLayerArgs args = program.GetOpArgs<OP::ImageMultiLayerArgs>(at);
+			FOperation::ImageMultiLayerArgs args = program.GetOpArgs<FOperation::ImageMultiLayerArgs>(at);
             f(args.rangeSize );
             f(args.base );
             f(args.mask );
@@ -455,7 +290,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_NORMALCOMPOSITE:
 		{
-			OP::ImageNormalCompositeArgs args = program.GetOpArgs<OP::ImageNormalCompositeArgs>(at);
+			FOperation::ImageNormalCompositeArgs args = program.GetOpArgs<FOperation::ImageNormalCompositeArgs>(at);
 			f(args.base);
 			f(args.normal);
 
@@ -464,28 +299,28 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_PIXELFORMAT:
         {
-			OP::ImagePixelFormatArgs args = program.GetOpArgs<OP::ImagePixelFormatArgs>(at);
+			FOperation::ImagePixelFormatArgs args = program.GetOpArgs<FOperation::ImagePixelFormatArgs>(at);
             f(args.source );
             break;
         }
 
         case EOpType::IM_MIPMAP:
         {
-			OP::ImageMipmapArgs args = program.GetOpArgs<OP::ImageMipmapArgs>(at);
+			FOperation::ImageMipmapArgs args = program.GetOpArgs<FOperation::ImageMipmapArgs>(at);
             f(args.source );
             break;
         }
 
         case EOpType::IM_RESIZE:
         {
-			OP::ImageResizeArgs Args = program.GetOpArgs<OP::ImageResizeArgs>(at);
+			FOperation::ImageResizeArgs Args = program.GetOpArgs<FOperation::ImageResizeArgs>(at);
             f(Args.Source );
             break;
         }
 
         case EOpType::IM_RESIZELIKE:
         {
-			OP::ImageResizeLikeArgs Args = program.GetOpArgs<OP::ImageResizeLikeArgs>(at);
+			FOperation::ImageResizeLikeArgs Args = program.GetOpArgs<FOperation::ImageResizeLikeArgs>(at);
             f(Args.Source );
             f(Args.SizeSource );
             break;
@@ -493,21 +328,21 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_RESIZEREL:
         {
-			OP::ImageResizeRelArgs Args = program.GetOpArgs<OP::ImageResizeRelArgs>(at);
+			FOperation::ImageResizeRelArgs Args = program.GetOpArgs<FOperation::ImageResizeRelArgs>(at);
             f(Args.Source );
             break;
         }
 
         case EOpType::IM_BLANKLAYOUT:
         {
-			OP::ImageBlankLayoutArgs Args = program.GetOpArgs<OP::ImageBlankLayoutArgs>(at);
+			FOperation::ImageBlankLayoutArgs Args = program.GetOpArgs<FOperation::ImageBlankLayoutArgs>(at);
             f(Args.Layout );
             break;
         }
 
         case EOpType::IM_COMPOSE:
         {
-			OP::ImageComposeArgs args = program.GetOpArgs<OP::ImageComposeArgs>(at);
+			FOperation::ImageComposeArgs args = program.GetOpArgs<FOperation::ImageComposeArgs>(at);
             f(args.layout );
             f(args.base );
             f(args.blockImage );
@@ -517,7 +352,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_MULTICOMPOSE:
 		{
-			OP::ImageMultiComposeArgs args = program.GetOpArgs<OP::ImageMultiComposeArgs>(at);
+			FOperation::ImageMultiComposeArgs args = program.GetOpArgs<FOperation::ImageMultiComposeArgs>(at);
 			f(args.Layout);
 			f(args.Base);
 			f(args.SourceLayout);
@@ -527,7 +362,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_INTERPOLATE:
         {
-			OP::ImageInterpolateArgs Args = program.GetOpArgs<OP::ImageInterpolateArgs>(at);
+			FOperation::ImageInterpolateArgs Args = program.GetOpArgs<FOperation::ImageInterpolateArgs>(at);
             f(Args.Factor );
 
             for (int32 TargetIndex=0; TargetIndex <MUTABLE_OP_MAX_INTERPOLATE_COUNT;++TargetIndex)
@@ -539,7 +374,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_SWIZZLE:
         {
-			OP::ImageSwizzleArgs args = program.GetOpArgs<OP::ImageSwizzleArgs>(at);
+			FOperation::ImageSwizzleArgs args = program.GetOpArgs<FOperation::ImageSwizzleArgs>(at);
             for (int t=0;t<MUTABLE_OP_MAX_SWIZZLE_CHANNELS;++t)
             {
                 f(args.sources[t] );
@@ -549,7 +384,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_SATURATE:
         {
-			OP::ImageSaturateArgs Args = program.GetOpArgs<OP::ImageSaturateArgs>(at);
+			FOperation::ImageSaturateArgs Args = program.GetOpArgs<FOperation::ImageSaturateArgs>(at);
             f(Args.Base );
             f(Args.Factor );
             break;
@@ -557,14 +392,14 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_LUMINANCE:
         {
-			OP::ImageLuminanceArgs Args = program.GetOpArgs<OP::ImageLuminanceArgs>(at);
+			FOperation::ImageLuminanceArgs Args = program.GetOpArgs<FOperation::ImageLuminanceArgs>(at);
             f(Args.Base );
             break;
         }
 
         case EOpType::IM_COLOURMAP:
         {
-			OP::ImageColourMapArgs Args = program.GetOpArgs<OP::ImageColourMapArgs>(at);
+			FOperation::ImageColourMapArgs Args = program.GetOpArgs<FOperation::ImageColourMapArgs>(at);
             f(Args.Base );
             f(Args.Mask );
             f(Args.Map );
@@ -573,7 +408,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_BINARISE:
         {
-			OP::ImageBinariseArgs Args = program.GetOpArgs<OP::ImageBinariseArgs>(at);
+			FOperation::ImageBinariseArgs Args = program.GetOpArgs<FOperation::ImageBinariseArgs>(at);
             f(Args.Base );
             f(Args.Threshold );
             break;
@@ -581,21 +416,21 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_PLAINCOLOUR:
         {
-			OP::ImagePlainColorArgs args = program.GetOpArgs<OP::ImagePlainColorArgs>(at);
+			FOperation::ImagePlainColorArgs args = program.GetOpArgs<FOperation::ImagePlainColorArgs>(at);
             f(args.Color );
             break;
         }
 
         case EOpType::IM_CROP:
         {
-			OP::ImageCropArgs args = program.GetOpArgs<OP::ImageCropArgs>(at);
+			FOperation::ImageCropArgs args = program.GetOpArgs<FOperation::ImageCropArgs>(at);
             f(args.source );
             break;
         }
 
         case EOpType::IM_PATCH:
         {
-			OP::ImagePatchArgs args = program.GetOpArgs<OP::ImagePatchArgs>(at);
+			FOperation::ImagePatchArgs args = program.GetOpArgs<FOperation::ImagePatchArgs>(at);
             f(args.base );
             f(args.patch );
             break;
@@ -603,7 +438,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_RASTERMESH:
         {
-			OP::ImageRasterMeshArgs args = program.GetOpArgs<OP::ImageRasterMeshArgs>(at);
+			FOperation::ImageRasterMeshArgs args = program.GetOpArgs<FOperation::ImageRasterMeshArgs>(at);
             f(args.mesh );
             f(args.image );
             f(args.mask );
@@ -614,14 +449,14 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_MAKEGROWMAP:
         {
-			OP::ImageMakeGrowMapArgs args = program.GetOpArgs<OP::ImageMakeGrowMapArgs>(at);
+			FOperation::ImageMakeGrowMapArgs args = program.GetOpArgs<FOperation::ImageMakeGrowMapArgs>(at);
             f(args.mask );
             break;
         }
 
         case EOpType::IM_DISPLACE:
         {
-			OP::ImageDisplaceArgs Args = program.GetOpArgs<OP::ImageDisplaceArgs>(at);
+			FOperation::ImageDisplaceArgs Args = program.GetOpArgs<FOperation::ImageDisplaceArgs>(at);
             f(Args.Source );
             f(Args.DisplacementMap );
             break;
@@ -629,14 +464,14 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_INVERT:
 		{
-			OP::ImageInvertArgs args = program.GetOpArgs<OP::ImageInvertArgs>(at);
+			FOperation::ImageInvertArgs args = program.GetOpArgs<FOperation::ImageInvertArgs>(at);
 			f(args.Base);
 			break;
 		}
 
 		case EOpType::IM_TRANSFORM:
 		{
-			OP::ImageTransformArgs Args = program.GetOpArgs<OP::ImageTransformArgs>(at);
+			FOperation::ImageTransformArgs Args = program.GetOpArgs<FOperation::ImageTransformArgs>(at);
 			f(Args.Base);
 			f(Args.OffsetX);
 			f(Args.OffsetY);
@@ -648,7 +483,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_PARAMETER_CONVERT:
         {
-        	OP::ImageParameterConvertArgs Args = program.GetOpArgs<OP::ImageParameterConvertArgs>(at);
+        	FOperation::ImageParameterConvertArgs Args = program.GetOpArgs<FOperation::ImageParameterConvertArgs>(at);
         	f(Args.ImageParameter);
         	break;
         }
@@ -656,7 +491,7 @@ namespace UE::Mutable::Private
         //-------------------------------------------------------------------------------------
         case EOpType::ME_APPLYLAYOUT:
         {
-			OP::MeshApplyLayoutArgs args = program.GetOpArgs<OP::MeshApplyLayoutArgs>(at);
+			FOperation::MeshApplyLayoutArgs args = program.GetOpArgs<FOperation::MeshApplyLayoutArgs>(at);
             f(args.Layout );
             f(args.Mesh );
             break;
@@ -664,7 +499,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_PREPARELAYOUT:
 		{
-			OP::MeshPrepareLayoutArgs Args = program.GetOpArgs<OP::MeshPrepareLayoutArgs>(at);
+			FOperation::MeshPrepareLayoutArgs Args = program.GetOpArgs<FOperation::MeshPrepareLayoutArgs>(at);
 			f(Args.Layout);
 			f(Args.Mesh);
 			break;
@@ -674,19 +509,19 @@ namespace UE::Mutable::Private
         {
 			const uint8_t* data = program.GetOpArgsPointer(at);
 
-			OP::ADDRESS BaseAt = 0;
-			FMemory::Memcpy(&BaseAt, data, sizeof(OP::ADDRESS)); data += sizeof(OP::ADDRESS);
+			FOperation::ADDRESS BaseAt = 0;
+			FMemory::Memcpy(&BaseAt, data, sizeof(FOperation::ADDRESS)); data += sizeof(FOperation::ADDRESS);
 			f(BaseAt);
 
-			OP::ADDRESS TargetAt = 0;
-			FMemory::Memcpy(&TargetAt, data, sizeof(OP::ADDRESS)); data += sizeof(OP::ADDRESS);
+			FOperation::ADDRESS TargetAt = 0;
+			FMemory::Memcpy(&TargetAt, data, sizeof(FOperation::ADDRESS)); data += sizeof(FOperation::ADDRESS);
 			f(TargetAt);
 			break;
         }
 
         case EOpType::ME_MORPH:
         {
-			OP::MeshMorphArgs Args = program.GetOpArgs<OP::MeshMorphArgs>(at);
+			FOperation::MeshMorphArgs Args = program.GetOpArgs<FOperation::MeshMorphArgs>(at);
 
 			f(Args.Factor);
 			f(Args.Base);
@@ -696,7 +531,7 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_MERGE:
         {
-			OP::MeshMergeArgs args = program.GetOpArgs<OP::MeshMergeArgs>(at);
+			FOperation::MeshMergeArgs args = program.GetOpArgs<FOperation::MeshMergeArgs>(at);
             f(args.Base );
             f(args.Added );
             break;
@@ -704,7 +539,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_MASKCLIPMESH:
 		{
-			OP::MeshMaskClipMeshArgs args = program.GetOpArgs<OP::MeshMaskClipMeshArgs>(at);
+			FOperation::MeshMaskClipMeshArgs args = program.GetOpArgs<FOperation::MeshMaskClipMeshArgs>(at);
 			f(args.source);
 			f(args.clip);
 			break;
@@ -712,7 +547,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_MASKCLIPUVMASK:
 		{
-			OP::MeshMaskClipUVMaskArgs Args = program.GetOpArgs<OP::MeshMaskClipUVMaskArgs>(at);
+			FOperation::MeshMaskClipUVMaskArgs Args = program.GetOpArgs<FOperation::MeshMaskClipUVMaskArgs>(at);
 			f(Args.Source);
 			f(Args.UVSource);
 			f(Args.MaskImage);
@@ -722,7 +557,7 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_MASKDIFF:
         {
-			OP::MeshMaskDiffArgs args = program.GetOpArgs<OP::MeshMaskDiffArgs>(at);
+			FOperation::MeshMaskDiffArgs args = program.GetOpArgs<FOperation::MeshMaskDiffArgs>(at);
             f(args.Source );
             f(args.Fragment );
             break;
@@ -731,8 +566,8 @@ namespace UE::Mutable::Private
         case EOpType::ME_REMOVEMASK:
         {
             const uint8* data = program.GetOpArgsPointer(at);
-            UE::Mutable::Private::OP::ADDRESS source;
-            FMemory::Memcpy( &source, data, sizeof(OP::ADDRESS) ); data+=sizeof(OP::ADDRESS);
+            UE::Mutable::Private::FOperation::ADDRESS source;
+            FMemory::Memcpy( &source, data, sizeof(FOperation::ADDRESS) ); data+=sizeof(FOperation::ADDRESS);
             f(source);
 
 			EFaceCullStrategy FaceCullStrategy;
@@ -743,12 +578,12 @@ namespace UE::Mutable::Private
 			FMemory::Memcpy( &removes, data, sizeof(uint16) ); data+=sizeof(uint16);
             for (uint16 r=0; r<removes; ++r)
             {
-                UE::Mutable::Private::OP::ADDRESS condition;
-				FMemory::Memcpy( &condition, data, sizeof(OP::ADDRESS) ); data+=sizeof(OP::ADDRESS);
+                UE::Mutable::Private::FOperation::ADDRESS condition;
+				FMemory::Memcpy( &condition, data, sizeof(FOperation::ADDRESS) ); data+=sizeof(FOperation::ADDRESS);
                 f(condition);
 
-                UE::Mutable::Private::OP::ADDRESS mask;
-				FMemory::Memcpy( &mask, data, sizeof(OP::ADDRESS) ); data+=sizeof(OP::ADDRESS);
+                UE::Mutable::Private::FOperation::ADDRESS mask;
+				FMemory::Memcpy( &mask, data, sizeof(FOperation::ADDRESS) ); data+=sizeof(FOperation::ADDRESS);
                 f(mask);
             }
             break;
@@ -756,14 +591,14 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_ADDMETADATA:
 		{
-			OP::MeshAddMetadataArgs Args = program.GetOpArgs<OP::MeshAddMetadataArgs>(at);
+			FOperation::MeshAddMetadataArgs Args = program.GetOpArgs<FOperation::MeshAddMetadataArgs>(at);
 			f(Args.Source);
 			break;
 		}
 
         case EOpType::ME_FORMAT:
         {
-			OP::MeshFormatArgs args = program.GetOpArgs<OP::MeshFormatArgs>(at);
+			FOperation::MeshFormatArgs args = program.GetOpArgs<FOperation::MeshFormatArgs>(at);
             f(args.source );
             f(args.format );
             break;
@@ -771,7 +606,7 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_TRANSFORM:
         {
-			OP::MeshTransformArgs args = program.GetOpArgs<OP::MeshTransformArgs>(at);
+			FOperation::MeshTransformArgs args = program.GetOpArgs<FOperation::MeshTransformArgs>(at);
             f(args.source );
             break;
         }
@@ -779,22 +614,22 @@ namespace UE::Mutable::Private
         case EOpType::ME_EXTRACTLAYOUTBLOCK:
         {
             const uint8_t* data = program.GetOpArgsPointer(at);
-            UE::Mutable::Private::OP::ADDRESS source;
-			FMemory::Memcpy( &source, data, sizeof(OP::ADDRESS) );
+            UE::Mutable::Private::FOperation::ADDRESS source;
+			FMemory::Memcpy( &source, data, sizeof(FOperation::ADDRESS) );
             f(source);
             break;
         }
 
         case EOpType::ME_CLIPMORPHPLANE:
         {
-			OP::MeshClipMorphPlaneArgs args = program.GetOpArgs<OP::MeshClipMorphPlaneArgs>(at);
+			FOperation::MeshClipMorphPlaneArgs args = program.GetOpArgs<FOperation::MeshClipMorphPlaneArgs>(at);
             f(args.Source);
             break;
         }
 
         case EOpType::ME_CLIPWITHMESH :
         {
-			OP::MeshClipWithMeshArgs Args = program.GetOpArgs<OP::MeshClipWithMeshArgs>(at);
+			FOperation::MeshClipWithMeshArgs Args = program.GetOpArgs<FOperation::MeshClipWithMeshArgs>(at);
             f(Args.Source);
             f(Args.ClipMesh);
             break;
@@ -802,7 +637,7 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_CLIPDEFORM:
         {
-			OP::MeshClipDeformArgs args = program.GetOpArgs<OP::MeshClipDeformArgs>(at);
+			FOperation::MeshClipDeformArgs args = program.GetOpArgs<FOperation::MeshClipDeformArgs>(at);
             f(args.mesh);
             f(args.clipShape);
             break;
@@ -810,7 +645,7 @@ namespace UE::Mutable::Private
        
 		case EOpType::ME_MORPHRESHAPE:
 		{
-			OP::MeshMorphReshapeArgs Args = program.GetOpArgs<OP::MeshMorphReshapeArgs>(at);
+			FOperation::MeshMorphReshapeArgs Args = program.GetOpArgs<FOperation::MeshMorphReshapeArgs>(at);
 			f(Args.Morph);
 			f(Args.Reshape);
 
@@ -819,7 +654,7 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_PROJECT :
         {
-			OP::MeshProjectArgs Args = program.GetOpArgs<OP::MeshProjectArgs>(at);
+			FOperation::MeshProjectArgs Args = program.GetOpArgs<FOperation::MeshProjectArgs>(at);
             f(Args.Mesh);
             f(Args.Projector);
             break;
@@ -827,7 +662,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_APPLYPOSE:
 		{
-			OP::MeshApplyPoseArgs Args = program.GetOpArgs<OP::MeshApplyPoseArgs>(at);
+			FOperation::MeshApplyPoseArgs Args = program.GetOpArgs<FOperation::MeshApplyPoseArgs>(at);
 			f(Args.base);
 			f(Args.pose);
 			break;
@@ -835,7 +670,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_BINDSHAPE:
 		{
-			OP::MeshBindShapeArgs args = program.GetOpArgs<OP::MeshBindShapeArgs>(at);
+			FOperation::MeshBindShapeArgs args = program.GetOpArgs<FOperation::MeshBindShapeArgs>(at);
 			f(args.mesh);
 			f(args.shape);
 			break;
@@ -843,7 +678,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_APPLYSHAPE:
 		{
-			OP::MeshApplyShapeArgs args = program.GetOpArgs<OP::MeshApplyShapeArgs>(at);
+			FOperation::MeshApplyShapeArgs args = program.GetOpArgs<FOperation::MeshApplyShapeArgs>(at);
 			f(args.mesh);
 			f(args.shape);
 			break;
@@ -851,14 +686,14 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_OPTIMIZESKINNING:
 		{
-			OP::MeshOptimizeSkinningArgs args = program.GetOpArgs<OP::MeshOptimizeSkinningArgs>(at);
+			FOperation::MeshOptimizeSkinningArgs args = program.GetOpArgs<FOperation::MeshOptimizeSkinningArgs>(at);
 			f(args.source);
 			break;
 		}
 
         case EOpType::ME_TRANSFORMWITHMESH :
         {
-        	OP::MeshTransformWithinMeshArgs args = program.GetOpArgs<OP::MeshTransformWithinMeshArgs>(at);
+        	FOperation::MeshTransformWithinMeshArgs args = program.GetOpArgs<FOperation::MeshTransformWithinMeshArgs>(at);
         	f(args.sourceMesh);
         	f(args.boundingMesh);
         	f(args.matrix);
@@ -867,7 +702,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_TRANSFORMWITHBONE:
 		{
-			OP::MeshTransformWithBoneArgs args = program.GetOpArgs<OP::MeshTransformWithBoneArgs>(at);
+			FOperation::MeshTransformWithBoneArgs args = program.GetOpArgs<FOperation::MeshTransformWithBoneArgs>(at);
 			f(args.SourceMesh);
 			f(args.Matrix);
 			break;
@@ -875,7 +710,7 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_SKELETALMESH_BREAK:
         {
-        	OP::MeshSkeletalMeshBreakArgs args = program.GetOpArgs<OP::MeshSkeletalMeshBreakArgs>(at);
+        	FOperation::MeshSkeletalMeshBreakArgs args = program.GetOpArgs<FOperation::MeshSkeletalMeshBreakArgs>(at);
         	f(args.SkeletalMeshParameter);
         	break;
         }
@@ -885,7 +720,7 @@ namespace UE::Mutable::Private
         case EOpType::IN_ADDSTRING:
         case EOpType::IN_ADDSURFACE:
         {
-			OP::InstanceAddArgs args = program.GetOpArgs<OP::InstanceAddArgs>(at);
+			FOperation::InstanceAddArgs args = program.GetOpArgs<FOperation::InstanceAddArgs>(at);
             f(args.instance );
             f(args.value );
             break;
@@ -893,7 +728,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IN_ADDCOMPONENT:
         {
-        	OP::InstanceAddComponentArgs args = program.GetOpArgs<OP::InstanceAddComponentArgs>(at);
+        	FOperation::InstanceAddComponentArgs args = program.GetOpArgs<FOperation::InstanceAddComponentArgs>(at);
         	f(args.Instance );
         	f(args.Value );
         	break;
@@ -909,9 +744,9 @@ namespace UE::Mutable::Private
 
 			for (int8 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
 			{
-				OP::ADDRESS LODAddress;
-				FMemory::Memcpy(&LODAddress, Data, sizeof(OP::ADDRESS));
-				Data += sizeof(OP::ADDRESS);
+				FOperation::ADDRESS LODAddress;
+				FMemory::Memcpy(&LODAddress, Data, sizeof(FOperation::ADDRESS));
+				Data += sizeof(FOperation::ADDRESS);
 
 				f(LODAddress);
             }
@@ -920,7 +755,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::IN_ADDEXTENSIONDATA:
 		{
-			const OP::InstanceAddExtensionDataArgs Args = program.GetOpArgs<OP::InstanceAddExtensionDataArgs>(at);
+			const FOperation::InstanceAddExtensionDataArgs Args = program.GetOpArgs<FOperation::InstanceAddExtensionDataArgs>(at);
 
 			f(Args.Instance);
 			f(Args.ExtensionData);
@@ -930,7 +765,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::IN_ADDOVERRIDEMATERIAL:
 		{
-        		const OP::InstanceAddOverrideMaterialArgs Args = program.GetOpArgs<OP::InstanceAddOverrideMaterialArgs>(at);
+        		const FOperation::InstanceAddOverrideMaterialArgs Args = program.GetOpArgs<FOperation::InstanceAddOverrideMaterialArgs>(at);
 
         		f(Args.Instance);
         		f(Args.Material);
@@ -940,7 +775,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::IN_ADDOVERLAYMATERIAL:
         {
-        	const OP::InstanceAddOverlayMaterialArgs Args = program.GetOpArgs<OP::InstanceAddOverlayMaterialArgs>(at);
+        	const FOperation::InstanceAddOverlayMaterialArgs Args = program.GetOpArgs<FOperation::InstanceAddOverlayMaterialArgs>(at);
 
         	f(Args.Instance);
         	f(Args.Material);
@@ -950,7 +785,7 @@ namespace UE::Mutable::Private
         	
 		case EOpType::IN_ADDMATERIAL:
 		{
-			const OP::InstanceAddMaterialArgs Args = program.GetOpArgs<OP::InstanceAddMaterialArgs>(at);
+			const FOperation::InstanceAddMaterialArgs Args = program.GetOpArgs<FOperation::InstanceAddMaterialArgs>(at);
 
 			f(Args.Instance);
 			f(Args.Material);
@@ -960,7 +795,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IN_ADDSKELETALMESH:
         {
-        	const OP::InstanceAddArgs Args = program.GetOpArgs<OP::InstanceAddArgs>(at);
+        	const FOperation::InstanceAddArgs Args = program.GetOpArgs<FOperation::InstanceAddArgs>(at);
 
         	f(Args.instance);
         	f(Args.value);
@@ -971,14 +806,14 @@ namespace UE::Mutable::Private
         //-------------------------------------------------------------------------------------
         case EOpType::LA_PACK:
         {
-			OP::LayoutPackArgs args = program.GetOpArgs<OP::LayoutPackArgs>(at);
+			FOperation::LayoutPackArgs args = program.GetOpArgs<FOperation::LayoutPackArgs>(at);
             f(args.Source );
             break;
         }
 
         case EOpType::LA_MERGE:
         {
-			OP::LayoutMergeArgs args = program.GetOpArgs<OP::LayoutMergeArgs>(at);
+			FOperation::LayoutMergeArgs args = program.GetOpArgs<FOperation::LayoutMergeArgs>(at);
             f(args.Base );
             f(args.Added );
             break;
@@ -986,7 +821,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::LA_REMOVEBLOCKS:
 		{
-			OP::LayoutRemoveBlocksArgs args = program.GetOpArgs<OP::LayoutRemoveBlocksArgs>(at);
+			FOperation::LayoutRemoveBlocksArgs args = program.GetOpArgs<FOperation::LayoutRemoveBlocksArgs>(at);
 			f(args.Source);
 			f(args.ReferenceLayout);
 			break;
@@ -994,7 +829,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::LA_FROMMESH:
 		{
-			OP::LayoutFromMeshArgs args = program.GetOpArgs<OP::LayoutFromMeshArgs>(at);
+			FOperation::LayoutFromMeshArgs args = program.GetOpArgs<FOperation::LayoutFromMeshArgs>(at);
 			f(args.Mesh);
 			break;
 		}
@@ -1008,14 +843,14 @@ namespace UE::Mutable::Private
         {
         	const uint8* Data = program.GetOpArgsPointer(at);
 
-        	OP::ExternalArgs Args = program.GetOpArgs<OP::ExternalArgs>(at);
-        	Data += sizeof(OP::ExternalArgs);
+        	FOperation::ExternalArgs Args = program.GetOpArgs<FOperation::ExternalArgs>(at);
+        	Data += sizeof(FOperation::ExternalArgs);
         		
         	for (int32 Index = 0; Index < Args.NumOperants; ++Index)
         	{
-        		OP::ADDRESS OperantAt;
-        		FMemory::Memcpy(&OperantAt, Data, sizeof(OP::ADDRESS));
-        		Data += sizeof(OP::ADDRESS);
+        		FOperation::ADDRESS OperantAt;
+        		FMemory::Memcpy(&OperantAt, Data, sizeof(FOperation::ADDRESS));
+        		Data += sizeof(FOperation::ADDRESS);
 
         		f(OperantAt);
         	}
@@ -1025,7 +860,7 @@ namespace UE::Mutable::Private
 
         case EOpType::MI_SKELETALMESH_BREAK:
         {
-        	const OP::MaterialSkeletalMeshBreakArgs Args = program.GetOpArgs<OP::MaterialSkeletalMeshBreakArgs>(at);
+        	const FOperation::MaterialSkeletalMeshBreakArgs Args = program.GetOpArgs<FOperation::MaterialSkeletalMeshBreakArgs>(at);
         	f(Args.SkeletalMesh);
         	break;
         }

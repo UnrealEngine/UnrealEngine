@@ -297,7 +297,7 @@ namespace UE::Mutable::Private
 
 		FAdditionalData AdditionalData;
 
-		TMap<OP::ADDRESS, FInstancedStruct>* ExternalOperations = nullptr;
+		TMap<FOperation::ADDRESS, FInstancedStruct>* ExternalOperations = nullptr;
 	};
 
 
@@ -629,7 +629,7 @@ namespace UE::Mutable::Private
 		/** Convert the operation graph at Root into code in the given program.
 		* Potentially destroys the data in this operation, so it shouldn't be used after calling Link.
 		*/
-		static OP::ADDRESS FullLink( Ptr<ASTOp>& Root, FProgram&, FLinkerOptions* );
+		static FOperation::ADDRESS FullLink( Ptr<ASTOp>& Root, FProgram&, FLinkerOptions* );
 
     private:
 
@@ -692,7 +692,7 @@ namespace UE::Mutable::Private
         //!
 		static void LinkRange(FProgram& program,
 			const FRangeData& range,
-			OP::ADDRESS& rangeSize,
+			FOperation::ADDRESS& rangeSize,
 			uint16& rangeId);
 
     public:
@@ -808,7 +808,7 @@ namespace UE::Mutable::Private
         );
 
         //!
-        OP::ADDRESS linkedAddress = 0;
+        FOperation::ADDRESS LinkedAddress = 0;
 
         //! Generic traverse control counter. It should always be left to 0 after any process for all
         //! nodes in the hierarchy.

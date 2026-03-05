@@ -19,7 +19,7 @@ namespace UE::Mutable::Private
 		Params(InLiveInstance->Parameters),
 		Program(InLiveInstance->Model->GetProgram()),
 		LodMask(InLodMask),
-		Executed(InLiveInstance->Model->GetProgram().OpAddress.Num()),
+		Executed(InLiveInstance->Model->GetProgram().NumOps),
 		ProgramCache(InLiveInstance->Cache),
 		MeshIdRegistry(InLiveInstance->MeshIdRegistry),
 		ImageIdRegistry(InLiveInstance->ImageIdRegistry),
@@ -55,33 +55,20 @@ namespace UE::Mutable::Private
 
 	FOpSet::FOpSet(int32 NumElements)
 	{
-		Index0.SetNum(NumElements, false);
+		//Index0.SetNum(NumElements, false);
+		IndexOther.Reserve(NumElements / 16);
 	}
 
 
 	bool FOpSet::Contains(const FCacheAddressInline& Item)
 	{
-		if (Item.ExecutionIndex == 0)
-		{
-			return Index0[Item.At];
-		}
-		else
-		{
-			return IndexOther.Contains(Item);
-		}
+		return IndexOther.Contains(Item);
 	}
 
 
 	void FOpSet::Add(const FCacheAddressInline& Item)
 	{
-		if (Item.ExecutionIndex == 0)
-		{
-			Index0[Item.At] = true;
-		}
-		else
-		{
-			IndexOther.Add(Item);
-		}
+		IndexOther.Add(Item);
 	}
 	
 	
@@ -99,7 +86,7 @@ namespace UE::Mutable::Private
 
 	void CodeRunnerBegin::PushOp(const FScheduledOpInline& Item)
 	{
-		check(Item.At < static_cast<uint32>(Program.OpAddress.Num()));
+		check(GetAddressByteCodeOffset(Item.At) < FOperation::ADDRESS(Program.ByteCode.Num()));
 
 		if (!Item.At)
 		{
@@ -474,7 +461,7 @@ namespace UE::Mutable::Private
 			case EOpType::MI_CONDITIONAL:
 			case EOpType::NU_CONDITIONAL:
 				{
-					OP::ConditionalArgs Args = Program.GetOpArgs<OP::ConditionalArgs>(Item.At);
+					FOperation::ConditionalArgs Args = Program.GetOpArgs<FOperation::ConditionalArgs>(Item.At);
 
 					switch(Item.Stage)
 					{
@@ -490,7 +477,7 @@ namespace UE::Mutable::Private
 						{
 							const bool Value = LoadBool(Args.condition);
 
-							OP::ADDRESS ResultAt = Value ? Args.yes : Args.no;
+							FOperation::ADDRESS ResultAt = Value ? Args.yes : Args.no;
 
 							// Schedule the end of this instruction if necessary
 							FScheduledOpInline NextStage(Item, 2);
@@ -571,17 +558,17 @@ namespace UE::Mutable::Private
 				{
 					const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
-					OP::ADDRESS VarAddress;
-					FMemory::Memcpy(&VarAddress, Data, sizeof(OP::ADDRESS));
-					Data += sizeof(OP::ADDRESS);
+					FOperation::ADDRESS VarAddress;
+					FMemory::Memcpy(&VarAddress, Data, sizeof(FOperation::ADDRESS));
+					Data += sizeof(FOperation::ADDRESS);
 
-					OP::ADDRESS DefAddress;
-					FMemory::Memcpy(&DefAddress, Data, sizeof(OP::ADDRESS));
-					Data += sizeof(OP::ADDRESS);
+					FOperation::ADDRESS DefAddress;
+					FMemory::Memcpy(&DefAddress, Data, sizeof(FOperation::ADDRESS));
+					Data += sizeof(FOperation::ADDRESS);
 
-					OP::FSwitchCaseDescriptor CaseDesc;
-					FMemory::Memcpy(&CaseDesc, Data, sizeof(OP::FSwitchCaseDescriptor));
-					Data += sizeof(OP::FSwitchCaseDescriptor);
+					FOperation::FSwitchCaseDescriptor CaseDesc;
+					FMemory::Memcpy(&CaseDesc, Data, sizeof(FOperation::FSwitchCaseDescriptor));
+					Data += sizeof(FOperation::FSwitchCaseDescriptor);
 
 					switch (Item.Stage)
 					{
@@ -648,7 +635,7 @@ namespace UE::Mutable::Private
 							// Get the variable result
 							int32 Var = LoadInt(VarAddress);
 
-							OP::ADDRESS ValueAt = DefAddress;
+							FOperation::ADDRESS ValueAt = DefAddress;
 
 							if (!CaseDesc.bUseRanges)
 							{
@@ -658,9 +645,9 @@ namespace UE::Mutable::Private
 									FMemory::Memcpy(&Condition, Data, sizeof(int32));
 									Data += sizeof(int32);
 
-									OP::ADDRESS CaseAt;
-									FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
-									Data += sizeof(OP::ADDRESS);
+									FOperation::ADDRESS CaseAt;
+									FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
+									Data += sizeof(FOperation::ADDRESS);
 
 									if (CaseAt && Var == (int32)Condition)
 									{
@@ -681,9 +668,9 @@ namespace UE::Mutable::Private
 									FMemory::Memcpy(&RangeSize, Data, sizeof(uint32));
 									Data += sizeof(uint32);
 
-									OP::ADDRESS CaseAt;
-									FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
-									Data += sizeof(OP::ADDRESS);
+									FOperation::ADDRESS CaseAt;
+									FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
+									Data += sizeof(FOperation::ADDRESS);
 
 									if (CaseAt && Var >= ConditionStart && Var < int32(ConditionStart + RangeSize))
 									{
@@ -764,7 +751,7 @@ namespace UE::Mutable::Private
 				{
 					check(Item.bEvaluate);
 
-					OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
+					FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>(Item.At);
 					switch (Item.Stage)
 					{
 					case 0:
@@ -797,7 +784,7 @@ namespace UE::Mutable::Private
 							if (Args.value)
 							{
 								FMeshId MeshId = FSystem::GetMeshId(MeshIdRegistry, *Model.Get(), *Params.Get(), Args.value);
-								OP::ADDRESS NameAd = Args.name;
+								FOperation::ADDRESS NameAd = Args.name;
 								check(NameAd < (uint32)Program.ConstantStrings.Num());
 								const FString& Name = Program.ConstantStrings[NameAd];
 								Instance->SetMesh(0, 0, MeshId, FName(Name));
@@ -818,7 +805,7 @@ namespace UE::Mutable::Private
 				{
 					check(Item.bEvaluate);
 
-					OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Item.At);
+					FOperation::InstanceAddMaterialArgs Args = Program.GetOpArgs<FOperation::InstanceAddMaterialArgs>(Item.At);
 					switch (Item.Stage)
 					{
 					case 0:
@@ -872,7 +859,7 @@ namespace UE::Mutable::Private
 				{
 					check(Item.bEvaluate);
 
-					OP::InstanceAddOverlayMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddOverlayMaterialArgs>(Item.At);
+					FOperation::InstanceAddOverlayMaterialArgs Args = Program.GetOpArgs<FOperation::InstanceAddOverlayMaterialArgs>(Item.At);
 					switch (Item.Stage)
 					{
 					case 0:
@@ -933,7 +920,7 @@ namespace UE::Mutable::Private
 
 			case EOpType::IN_ADDOVERRIDEMATERIAL:
 				{
-					OP::InstanceAddOverrideMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddOverrideMaterialArgs>(Item.At);
+					FOperation::InstanceAddOverrideMaterialArgs Args = Program.GetOpArgs<FOperation::InstanceAddOverrideMaterialArgs>(Item.At);
 					switch (Item.Stage)
 					{
 					case 0:
@@ -988,7 +975,7 @@ namespace UE::Mutable::Private
 				{
 					check(Item.bEvaluate);
 
-					OP::InstanceAddComponentArgs Args = Program.GetOpArgs<OP::InstanceAddComponentArgs>(Item.At);
+					FOperation::InstanceAddComponentArgs Args = Program.GetOpArgs<FOperation::InstanceAddComponentArgs>(Item.At);
 					switch (Item.Stage)
 					{
 					case 0:
@@ -1048,7 +1035,7 @@ namespace UE::Mutable::Private
 				{
 					check(Item.bEvaluate);
 
-					OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>( Item.At );
+					FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>( Item.At );
 					switch (Item.Stage)
 					{
 					case 0:
@@ -1093,7 +1080,7 @@ namespace UE::Mutable::Private
 				{
 					check(Item.bEvaluate);
 
-					OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
+					FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>(Item.At);
 		            switch (Item.Stage)
 		            {
 		            case 0:
@@ -1143,7 +1130,7 @@ namespace UE::Mutable::Private
 	                    }
 
 	                    // Name
-	                    OP::ADDRESS nameAd = Args.name;
+	                    FOperation::ADDRESS nameAd = Args.name;
 	                    check( nameAd < (uint32)Program.ConstantStrings.Num() );
 	                    const FString& Name = Program.ConstantStrings[ nameAd ];
 	                    Instance->SetSurfaceName( 0, 0, SurfaceIndex, FName(Name) );
@@ -1181,9 +1168,9 @@ namespace UE::Mutable::Private
 
 		                for (uint8 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
 		                {
-							OP::ADDRESS LODAddress;
-							FMemory::Memcpy(&LODAddress, Data, sizeof(OP::ADDRESS));
-							Data += sizeof(OP::ADDRESS);
+							FOperation::ADDRESS LODAddress;
+							FMemory::Memcpy(&LODAddress, Data, sizeof(FOperation::ADDRESS));
+							Data += sizeof(FOperation::ADDRESS);
 
 		                    if (LODAddress)
 		                    {
@@ -1207,9 +1194,9 @@ namespace UE::Mutable::Private
 
 		                for (uint8 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
 		                {
-							OP::ADDRESS LODAddress;
-							FMemory::Memcpy(&LODAddress, Data, sizeof(OP::ADDRESS));
-							Data += sizeof(OP::ADDRESS);
+							FOperation::ADDRESS LODAddress;
+							FMemory::Memcpy(&LODAddress, Data, sizeof(FOperation::ADDRESS));
+							Data += sizeof(FOperation::ADDRESS);
 							
 							if (LODAddress)
 		                    {						
@@ -1247,7 +1234,7 @@ namespace UE::Mutable::Private
 				{
 					check(Item.bEvaluate);
 
-					OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
+					FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>(Item.At);
 					switch (Item.Stage)
 					{
 					case 0:
@@ -1298,7 +1285,7 @@ namespace UE::Mutable::Private
 				{
 					check(Item.bEvaluate);
 
-					OP::InstanceAddExtensionDataArgs Args = Program.GetOpArgs<OP::InstanceAddExtensionDataArgs>(Item.At);
+					FOperation::InstanceAddExtensionDataArgs Args = Program.GetOpArgs<FOperation::InstanceAddExtensionDataArgs>(Item.At);
 
 					switch (Item.Stage)
 					{
@@ -1344,7 +1331,7 @@ namespace UE::Mutable::Private
 				{
 					if (Item.bEvaluate)
 					{
-						OP::BoolConstantArgs Args = Program.GetOpArgs<OP::BoolConstantArgs>(Item.At);
+						FOperation::BoolConstantArgs Args = Program.GetOpArgs<FOperation::BoolConstantArgs>(Item.At);
 
 						StoreBool(Item, Args.bValue);
 					}
@@ -1358,7 +1345,7 @@ namespace UE::Mutable::Private
 
 			case EOpType::BO_PARAMETER:
 				{
-					OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+					FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
 
 					if (Item.bEvaluate)
 					{
@@ -1381,7 +1368,7 @@ namespace UE::Mutable::Private
 
 			case EOpType::BO_AND:
 				{
-					OP::BoolBinaryArgs Args = Program.GetOpArgs<OP::BoolBinaryArgs>(Item.At);
+					FOperation::BoolBinaryArgs Args = Program.GetOpArgs<FOperation::BoolBinaryArgs>(Item.At);
 
 					if (Item.bEvaluate)
 					{
@@ -1423,7 +1410,7 @@ namespace UE::Mutable::Private
 
 			case EOpType::BO_OR:
 				{
-					OP::BoolBinaryArgs Args = Program.GetOpArgs<OP::BoolBinaryArgs>(Item.At);
+					FOperation::BoolBinaryArgs Args = Program.GetOpArgs<FOperation::BoolBinaryArgs>(Item.At);
 
 					if (Item.bEvaluate)
 					{
@@ -1465,7 +1452,7 @@ namespace UE::Mutable::Private
 
 			case EOpType::BO_NOT:
 				{
-					OP::BoolNotArgs Args = Program.GetOpArgs<OP::BoolNotArgs>(Item.At);
+					FOperation::BoolNotArgs Args = Program.GetOpArgs<FOperation::BoolNotArgs>(Item.At);
 
 					if (Item.bEvaluate)
 					{
@@ -1504,7 +1491,7 @@ namespace UE::Mutable::Private
 
 			case EOpType::BO_EQUAL_INT_CONST:
 				{
-					OP::BoolEqualScalarConstArgs Args = Program.GetOpArgs<OP::BoolEqualScalarConstArgs>(Item.At);
+					FOperation::BoolEqualScalarConstArgs Args = Program.GetOpArgs<FOperation::BoolEqualScalarConstArgs>(Item.At);
 
 					if (Item.bEvaluate)
 					{
@@ -1545,7 +1532,7 @@ namespace UE::Mutable::Private
 				{
 					if (Item.bEvaluate)
 					{
-						OP::ScalarConstantArgs Args = Program.GetOpArgs<OP::ScalarConstantArgs>(Item.At);
+						FOperation::ScalarConstantArgs Args = Program.GetOpArgs<FOperation::ScalarConstantArgs>(Item.At);
 						
 						StoreFloat(Item, Args.Value);
 					}
@@ -1560,7 +1547,7 @@ namespace UE::Mutable::Private
 				
 			case EOpType::SC_PARAMETER:
 				{
-					OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+					FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
 
 					if (Item.bEvaluate)
 					{
@@ -1583,7 +1570,7 @@ namespace UE::Mutable::Private
 				
 			case EOpType::SC_ARITHMETIC:
 				{
-					OP::ArithmeticArgs Args = Program.GetOpArgs<OP::ArithmeticArgs>(Item.At);
+					FOperation::ArithmeticArgs Args = Program.GetOpArgs<FOperation::ArithmeticArgs>(Item.At);
 
 					if (Item.bEvaluate)
 					{
@@ -1606,19 +1593,19 @@ namespace UE::Mutable::Private
 								float Result = 1.0f;
 								switch (Args.Operation)
 								{
-								case OP::ArithmeticArgs::ADD:
+								case FOperation::ArithmeticArgs::ADD:
 									Result = ValueA + ValueB;
 									break;
 
-								case OP::ArithmeticArgs::MULTIPLY:
+								case FOperation::ArithmeticArgs::MULTIPLY:
 									Result = ValueA * ValueB;
 									break;
 
-								case OP::ArithmeticArgs::SUBTRACT:
+								case FOperation::ArithmeticArgs::SUBTRACT:
 									Result = ValueA - ValueB;
 									break;
 
-								case OP::ArithmeticArgs::DIVIDE:
+								case FOperation::ArithmeticArgs::DIVIDE:
 									Result = ValueA / ValueB;
 									break;
 
@@ -1646,7 +1633,7 @@ namespace UE::Mutable::Private
 			
 			case EOpType::SC_CURVE:
 				{
-					OP::ScalarCurveArgs Args = Program.GetOpArgs<OP::ScalarCurveArgs>(Item.At);
+					FOperation::ScalarCurveArgs Args = Program.GetOpArgs<FOperation::ScalarCurveArgs>(Item.At);
 
 					if (Item.bEvaluate)
 					{
@@ -1688,7 +1675,7 @@ namespace UE::Mutable::Private
 				{
 					check(Item.bEvaluate);
 
-					OP::ExternalDataConstantArgs Args = Program.GetOpArgs<OP::ExternalDataConstantArgs>(Item.At);
+					FOperation::ExternalDataConstantArgs Args = Program.GetOpArgs<FOperation::ExternalDataConstantArgs>(Item.At);
 					PassthroughObjectLoader->Add<UObject>(Args.ExternalObjectId);
 
 					break;
@@ -1698,7 +1685,7 @@ namespace UE::Mutable::Private
 				{
 					if (Item.bEvaluate)
 					{
-						OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
+						FOperation::ResourceConstantArgs Args = Program.GetOpArgs<FOperation::ResourceConstantArgs>(Item.At);
 				
 						check(Args.value < static_cast<uint32>(Model->GetProgram().ConstantStrings.Num()));
 
@@ -1718,7 +1705,7 @@ namespace UE::Mutable::Private
 
 			case EOpType::ST_PARAMETER:
 				{
-					OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+					FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
 
 					if (Item.bEvaluate)
 					{
@@ -1747,7 +1734,7 @@ namespace UE::Mutable::Private
 				{
 					if (Item.bEvaluate)
 					{
-						OP::IntConstantArgs Args = Program.GetOpArgs<OP::IntConstantArgs>(Item.At);
+						FOperation::IntConstantArgs Args = Program.GetOpArgs<FOperation::IntConstantArgs>(Item.At);
 
 						const int32 Value = Args.Value;
 					
@@ -1763,7 +1750,7 @@ namespace UE::Mutable::Private
 
 			case EOpType::NU_PARAMETER:
 				{
-					OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+					FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
 
 					if (Item.bEvaluate)
 					{
@@ -1783,7 +1770,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::ArithmeticArgs Args = Program.GetOpArgs<OP::ArithmeticArgs>(Item.At);
+					FOperation::ArithmeticArgs Args = Program.GetOpArgs<FOperation::ArithmeticArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.A, Item));
 					PushOp(FScheduledOpInline(Args.B, Item));
 
@@ -1803,7 +1790,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::ColourSampleImageArgs Args = Program.GetOpArgs<OP::ColourSampleImageArgs>(Item.At);
+					FOperation::ColourSampleImageArgs Args = Program.GetOpArgs<FOperation::ColourSampleImageArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Image, Item));
 
 					StoreNone(Item);
@@ -1814,7 +1801,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::ColourSwizzleArgs Args = Program.GetOpArgs<OP::ColourSwizzleArgs>(Item.At);
+					FOperation::ColourSwizzleArgs Args = Program.GetOpArgs<FOperation::ColourSwizzleArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.sources[0], Item));
 					PushOp(FScheduledOpInline(Args.sources[1], Item));
 					PushOp(FScheduledOpInline(Args.sources[2], Item));
@@ -1828,7 +1815,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshConstantArgs Args = Program.GetOpArgs<OP::MeshConstantArgs>(Item.At);
+					FOperation::MeshConstantArgs Args = Program.GetOpArgs<FOperation::MeshConstantArgs>(Item.At);
 					PassthroughObjectLoader->Add<UMaterialInterface>(Args.ClothID);
 					
 					StoreNone(Item);
@@ -1839,7 +1826,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshApplyLayoutArgs Args = Program.GetOpArgs<OP::MeshApplyLayoutArgs>(Item.At);
+					FOperation::MeshApplyLayoutArgs Args = Program.GetOpArgs<FOperation::MeshApplyLayoutArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Mesh, Item));
 					//PushOp(FScheduledOpInline(Args.Layout, Item));
 
@@ -1852,7 +1839,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshPrepareLayoutArgs Args = Program.GetOpArgs<OP::MeshPrepareLayoutArgs>(Item.At);
+					FOperation::MeshPrepareLayoutArgs Args = Program.GetOpArgs<FOperation::MeshPrepareLayoutArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Mesh, Item));
 					//PushOp(FScheduledOpInline(Args.Layout, Item));
 
@@ -1866,13 +1853,13 @@ namespace UE::Mutable::Private
 
 					const uint8* data = Program.GetOpArgsPointer(Item.At);
 
-					OP::ADDRESS BaseAt = 0;
-					FMemory::Memcpy(&BaseAt, data, sizeof(OP::ADDRESS)); 
-					data += sizeof(OP::ADDRESS);
+					FOperation::ADDRESS BaseAt = 0;
+					FMemory::Memcpy(&BaseAt, data, sizeof(FOperation::ADDRESS)); 
+					data += sizeof(FOperation::ADDRESS);
 
-					OP::ADDRESS TargetAt = 0;
-					FMemory::Memcpy(&TargetAt, data, sizeof(OP::ADDRESS)); 
-					data += sizeof(OP::ADDRESS);
+					FOperation::ADDRESS TargetAt = 0;
+					FMemory::Memcpy(&TargetAt, data, sizeof(FOperation::ADDRESS)); 
+					data += sizeof(FOperation::ADDRESS);
 
 					PushOp(FScheduledOpInline(BaseAt, Item));
 					PushOp(FScheduledOpInline(TargetAt, Item));
@@ -1885,7 +1872,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshMorphArgs Args = Program.GetOpArgs<OP::MeshMorphArgs>(Item.At);
+					FOperation::MeshMorphArgs Args = Program.GetOpArgs<FOperation::MeshMorphArgs>(Item.At);
 
 					//PushOp(FScheduledOpInline(Args.Factor, Item));
 					PushOp(FScheduledOpInline(Args.Base, Item));
@@ -1898,7 +1885,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshMergeArgs Args = Program.GetOpArgs<OP::MeshMergeArgs>(Item.At);
+					FOperation::MeshMergeArgs Args = Program.GetOpArgs<FOperation::MeshMergeArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Base, Item));
 					PushOp(FScheduledOpInline(Args.Added, Item));
 
@@ -1910,7 +1897,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshMaskClipMeshArgs Args = Program.GetOpArgs<OP::MeshMaskClipMeshArgs>(Item.At);
+					FOperation::MeshMaskClipMeshArgs Args = Program.GetOpArgs<FOperation::MeshMaskClipMeshArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.source, Item));
 					PushOp(FScheduledOpInline(Args.clip, Item));
 
@@ -1922,7 +1909,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshMaskClipUVMaskArgs Args = Program.GetOpArgs<OP::MeshMaskClipUVMaskArgs>(Item.At);
+					FOperation::MeshMaskClipUVMaskArgs Args = Program.GetOpArgs<FOperation::MeshMaskClipUVMaskArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Source, Item));
 					PushOp(FScheduledOpInline(Args.UVSource, Item));
 					PushOp(FScheduledOpInline(Args.MaskImage, Item));
@@ -1936,7 +1923,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshMaskDiffArgs Args = Program.GetOpArgs<OP::MeshMaskDiffArgs>(Item.At);
+					FOperation::MeshMaskDiffArgs Args = Program.GetOpArgs<FOperation::MeshMaskDiffArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Source, Item));
 					PushOp(FScheduledOpInline(Args.Fragment, Item));
 
@@ -1948,7 +1935,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshFormatArgs Args = Program.GetOpArgs<OP::MeshFormatArgs>(Item.At);
+					FOperation::MeshFormatArgs Args = Program.GetOpArgs<FOperation::MeshFormatArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.source, Item));
 					PushOp(FScheduledOpInline(Args.format, Item));
 
@@ -1962,9 +1949,9 @@ namespace UE::Mutable::Private
 
 					const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
-					OP::ADDRESS Source;
-					FMemory::Memcpy( &Source, Data, sizeof(OP::ADDRESS) );
-					Data += sizeof(OP::ADDRESS);
+					FOperation::ADDRESS Source;
+					FMemory::Memcpy( &Source, Data, sizeof(FOperation::ADDRESS) );
+					Data += sizeof(FOperation::ADDRESS);
 					
 					PushOp(FScheduledOpInline(Source, Item));
 
@@ -1976,7 +1963,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshTransformArgs Args = Program.GetOpArgs<OP::MeshTransformArgs>(Item.At);
+					FOperation::MeshTransformArgs Args = Program.GetOpArgs<FOperation::MeshTransformArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.source, Item));
 					//PushOp(FScheduledOpInline(Args.matrix, Item));
 
@@ -1988,7 +1975,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshClipMorphPlaneArgs Args = Program.GetOpArgs<OP::MeshClipMorphPlaneArgs>(Item.At);
+					FOperation::MeshClipMorphPlaneArgs Args = Program.GetOpArgs<FOperation::MeshClipMorphPlaneArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Source, Item));
 
 					StoreNone(Item);
@@ -1999,7 +1986,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshClipWithMeshArgs Args = Program.GetOpArgs<OP::MeshClipWithMeshArgs>(Item.At);
+					FOperation::MeshClipWithMeshArgs Args = Program.GetOpArgs<FOperation::MeshClipWithMeshArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Source, Item));
 					PushOp(FScheduledOpInline(Args.ClipMesh, Item));
 
@@ -2011,7 +1998,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshClipDeformArgs Args = Program.GetOpArgs<OP::MeshClipDeformArgs>(Item.At);
+					FOperation::MeshClipDeformArgs Args = Program.GetOpArgs<FOperation::MeshClipDeformArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.mesh, Item));
 					PushOp(FScheduledOpInline(Args.clipShape, Item));
 
@@ -2023,7 +2010,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshApplyPoseArgs Args = Program.GetOpArgs<OP::MeshApplyPoseArgs>(Item.At);
+					FOperation::MeshApplyPoseArgs Args = Program.GetOpArgs<FOperation::MeshApplyPoseArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.base, Item));
 					PushOp(FScheduledOpInline(Args.pose, Item));
 
@@ -2035,7 +2022,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshBindShapeArgs Args = Program.GetOpArgs<OP::MeshBindShapeArgs>(Item.At);
+					FOperation::MeshBindShapeArgs Args = Program.GetOpArgs<FOperation::MeshBindShapeArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.mesh, Item));
 					PushOp(FScheduledOpInline(Args.shape, Item));
 
@@ -2047,7 +2034,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshApplyShapeArgs Args = Program.GetOpArgs<OP::MeshApplyShapeArgs>(Item.At);
+					FOperation::MeshApplyShapeArgs Args = Program.GetOpArgs<FOperation::MeshApplyShapeArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.mesh, Item));
 					PushOp(FScheduledOpInline(Args.shape, Item));
 
@@ -2059,7 +2046,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshMorphReshapeArgs Args = Program.GetOpArgs<OP::MeshMorphReshapeArgs>(Item.At);
+					FOperation::MeshMorphReshapeArgs Args = Program.GetOpArgs<FOperation::MeshMorphReshapeArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Morph, Item));
 					PushOp(FScheduledOpInline(Args.Reshape, Item));
 
@@ -2073,9 +2060,9 @@ namespace UE::Mutable::Private
 
 					const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
-					OP::ADDRESS Source;
-					FMemory::Memcpy(&Source,Data,sizeof(OP::ADDRESS)); 
-					Data += sizeof(OP::ADDRESS);
+					FOperation::ADDRESS Source;
+					FMemory::Memcpy(&Source,Data,sizeof(FOperation::ADDRESS)); 
+					Data += sizeof(FOperation::ADDRESS);
 
 					PushOp(FScheduledOpInline(Source, Item));
 
@@ -2095,18 +2082,18 @@ namespace UE::Mutable::Private
 
 							for (uint16 Index = 0; Index < NumRemoves; ++Index)
 							{
-								OP::ADDRESS Condition;
-								FMemory::Memcpy(&Condition, Data, sizeof(OP::ADDRESS)); 
-								Data += sizeof(OP::ADDRESS);
+								FOperation::ADDRESS Condition;
+								FMemory::Memcpy(&Condition, Data, sizeof(FOperation::ADDRESS)); 
+								Data += sizeof(FOperation::ADDRESS);
 
 								if (Condition)
 								{
 									PushOp(FScheduledOpInline(Condition, Item, true));								
 								}
 
-								OP::ADDRESS Mask;
-								FMemory::Memcpy(&Mask, Data,sizeof(OP::ADDRESS)); 
-								Data += sizeof(OP::ADDRESS);
+								FOperation::ADDRESS Mask;
+								FMemory::Memcpy(&Mask, Data,sizeof(FOperation::ADDRESS)); 
+								Data += sizeof(FOperation::ADDRESS);
 							}
 
 							break;
@@ -2116,13 +2103,13 @@ namespace UE::Mutable::Private
 						{
 							for (uint16 Index = 0; Index < NumRemoves; ++Index)
 							{
-								OP::ADDRESS Condition;
-								FMemory::Memcpy(&Condition,Data,sizeof(OP::ADDRESS)); 
-								Data += sizeof(OP::ADDRESS);
+								FOperation::ADDRESS Condition;
+								FMemory::Memcpy(&Condition,Data,sizeof(FOperation::ADDRESS)); 
+								Data += sizeof(FOperation::ADDRESS);
 								
-								OP::ADDRESS Mask;
-								FMemory::Memcpy(&Mask,Data,sizeof(OP::ADDRESS)); 
-								Data += sizeof(OP::ADDRESS);
+								FOperation::ADDRESS Mask;
+								FMemory::Memcpy(&Mask,Data,sizeof(FOperation::ADDRESS)); 
+								Data += sizeof(FOperation::ADDRESS);
 
 								bool bValue = true;
 								if (Condition)
@@ -2151,14 +2138,14 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					const OP::MeshAddMetadataArgs OpArgs = Program.GetOpArgs<OP::MeshAddMetadataArgs>(Item.At);
+					const FOperation::MeshAddMetadataArgs OpArgs = Program.GetOpArgs<FOperation::MeshAddMetadataArgs>(Item.At);
 					PushOp(FScheduledOpInline(OpArgs.Source, Item));
 
 					if (OpArgs.SkeletonId != PASSTHROUGH_ID_INVALID)
 					{
 						PassthroughObjectLoader->Add<USkeleton>(OpArgs.SkeletonId);
 					}
-					using OpEnumFlags = OP::MeshAddMetadataArgs::EnumFlags;
+					using OpEnumFlags = FOperation::MeshAddMetadataArgs::EnumFlags;
 
 					if (OpArgs.PhysicsAssetId != PASSTHROUGH_ID_INVALID)
 					{
@@ -2215,7 +2202,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					OP::MeshProjectArgs Args = Program.GetOpArgs<OP::MeshProjectArgs>(Item.At);
+					FOperation::MeshProjectArgs Args = Program.GetOpArgs<FOperation::MeshProjectArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Mesh, Item));
 					PushOp(FScheduledOpInline(Args.Projector, Item));
 
@@ -2227,7 +2214,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::MeshOptimizeSkinningArgs Args = Program.GetOpArgs<OP::MeshOptimizeSkinningArgs>(Item.At);
+					FOperation::MeshOptimizeSkinningArgs Args = Program.GetOpArgs<FOperation::MeshOptimizeSkinningArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.source, Item));
 
 					StoreNone(Item);
@@ -2238,7 +2225,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::MeshTransformWithinMeshArgs Args = Program.GetOpArgs<OP::MeshTransformWithinMeshArgs>(Item.At);
+					FOperation::MeshTransformWithinMeshArgs Args = Program.GetOpArgs<FOperation::MeshTransformWithinMeshArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.sourceMesh, Item));
 					PushOp(FScheduledOpInline(Args.boundingMesh, Item));
 					//PushOp(FScheduledOpInline(Args.matrix, Item));
@@ -2251,7 +2238,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::MeshTransformWithBoneArgs Args = Program.GetOpArgs<OP::MeshTransformWithBoneArgs>(Item.At);
+					FOperation::MeshTransformWithBoneArgs Args = Program.GetOpArgs<FOperation::MeshTransformWithBoneArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.SourceMesh, Item));
 					//PushOp(FScheduledOpInline(Args.Matrix, Item));
 
@@ -2263,7 +2250,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::MeshSkeletalMeshBreakArgs Args = Program.GetOpArgs<OP::MeshSkeletalMeshBreakArgs>(Item.At);
+					FOperation::MeshSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::MeshSkeletalMeshBreakArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.SkeletalMeshParameter, Item));
 
 					StoreNone(Item);
@@ -2275,7 +2262,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ResourceReferenceArgs Args = Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
+					FOperation::ResourceReferenceArgs Args = Program.GetOpArgs<FOperation::ResourceReferenceArgs>(Item.At);
 
 					if (!Args.ForceLoad) // Not a passthrough. Only happens with None optimization.
 					{
@@ -2290,7 +2277,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageLayerColourArgs Args = Program.GetOpArgs<OP::ImageLayerColourArgs>(Item.At);
+					FOperation::ImageLayerColourArgs Args = Program.GetOpArgs<FOperation::ImageLayerColourArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.base, Item));
 					PushOp(FScheduledOpInline(Args.mask, Item));
 					//PushOp(FScheduledOpInline(Args.colour, Item));
@@ -2303,7 +2290,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageLayerArgs Args = Program.GetOpArgs<OP::ImageLayerArgs>(Item.At);	
+					FOperation::ImageLayerArgs Args = Program.GetOpArgs<FOperation::ImageLayerArgs>(Item.At);	
 					PushOp(FScheduledOpInline(Args.base, Item));
 					PushOp(FScheduledOpInline(Args.mask, Item));
 					PushOp(FScheduledOpInline(Args.blended, Item));
@@ -2316,7 +2303,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageMultiLayerArgs Args = Program.GetOpArgs<OP::ImageMultiLayerArgs>(Item.At);
+					FOperation::ImageMultiLayerArgs Args = Program.GetOpArgs<FOperation::ImageMultiLayerArgs>(Item.At);
 
 					switch (Item.Stage)
 					{
@@ -2347,11 +2334,9 @@ namespace UE::Mutable::Private
 
 							for (int32 IterationIndex = 0; IterationIndex < NumIterations; ++IterationIndex)
 							{
-								ExecutionIndex Index = ProgramCache->GetRangeIndex(Item.ExecutionIndex);
-								Index.SetFromModelRangeIndex(Args.rangeId, IterationIndex);
-
 								FScheduledOpInline ItemCopy = Item;
-								ItemCopy.ExecutionIndex = ProgramCache->GetRangeIndexIndex(Index);
+								ItemCopy.ExecutionIndex = ProgramCache->GetOrAddModifiedExecutionIndex(
+										Item.ExecutionIndex, Args.rangeId, IterationIndex);
 
 								PushOp(FScheduledOpInline(Args.mask, Item));
 								PushOp(FScheduledOpInline(Args.blended, Item));
@@ -2372,7 +2357,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageNormalCompositeArgs Args = Program.GetOpArgs<OP::ImageNormalCompositeArgs>(Item.At);
+					FOperation::ImageNormalCompositeArgs Args = Program.GetOpArgs<FOperation::ImageNormalCompositeArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.base, Item));
 					PushOp(FScheduledOpInline(Args.normal, Item));
 
@@ -2384,7 +2369,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImagePixelFormatArgs Args = Program.GetOpArgs<OP::ImagePixelFormatArgs>(Item.At);
+					FOperation::ImagePixelFormatArgs Args = Program.GetOpArgs<FOperation::ImagePixelFormatArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.source, Item));
 
 					StoreNone(Item);
@@ -2395,7 +2380,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageMipmapArgs Args = Program.GetOpArgs<OP::ImageMipmapArgs>(Item.At);
+					FOperation::ImageMipmapArgs Args = Program.GetOpArgs<FOperation::ImageMipmapArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.source, Item));
 
 					StoreNone(Item);
@@ -2406,7 +2391,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageResizeArgs Args = Program.GetOpArgs<OP::ImageResizeArgs>(Item.At);
+					FOperation::ImageResizeArgs Args = Program.GetOpArgs<FOperation::ImageResizeArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Source, Item));
 
 					StoreNone(Item);
@@ -2417,7 +2402,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageResizeLikeArgs Args = Program.GetOpArgs<OP::ImageResizeLikeArgs>(Item.At);
+					FOperation::ImageResizeLikeArgs Args = Program.GetOpArgs<FOperation::ImageResizeLikeArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Source, Item));
 					PushOp(FScheduledOpInline(Args.SizeSource, Item));
 
@@ -2429,7 +2414,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageResizeRelArgs Args = Program.GetOpArgs<OP::ImageResizeRelArgs>(Item.At);
+					FOperation::ImageResizeRelArgs Args = Program.GetOpArgs<FOperation::ImageResizeRelArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Source, Item));
 
 					StoreNone(Item);
@@ -2440,7 +2425,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageBlankLayoutArgs Args = Program.GetOpArgs<OP::ImageBlankLayoutArgs>(Item.At);
+					FOperation::ImageBlankLayoutArgs Args = Program.GetOpArgs<FOperation::ImageBlankLayoutArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Layout, Item));
 
 					StoreNone(Item);
@@ -2451,7 +2436,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageComposeArgs Args = Program.GetOpArgs<OP::ImageComposeArgs>(Item.At);
+					FOperation::ImageComposeArgs Args = Program.GetOpArgs<FOperation::ImageComposeArgs>(Item.At);
 					//PushOp(FScheduledOpInline(Args.layout, Item));
 					PushOp(FScheduledOpInline(Args.base, Item));
 					PushOp(FScheduledOpInline(Args.blockImage, Item)); 
@@ -2463,7 +2448,7 @@ namespace UE::Mutable::Private
 
 			case EOpType::IM_MULTICOMPOSE:
 			{
-				OP::ImageMultiComposeArgs Args = Program.GetOpArgs<OP::ImageMultiComposeArgs>(Item.At);
+				FOperation::ImageMultiComposeArgs Args = Program.GetOpArgs<FOperation::ImageMultiComposeArgs>(Item.At);
 				PushOp(FScheduledOpInline(Args.Base, Item));
 				PushOp(FScheduledOpInline(Args.SourceImage, Item));
 
@@ -2475,7 +2460,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageInterpolateArgs Args = Program.GetOpArgs<OP::ImageInterpolateArgs>(Item.At);
+					FOperation::ImageInterpolateArgs Args = Program.GetOpArgs<FOperation::ImageInterpolateArgs>(Item.At);
 
 					//PushOp(FScheduledOpInline(Args.Factor, Item));
 					
@@ -2497,7 +2482,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageSaturateArgs Args = Program.GetOpArgs<OP::ImageSaturateArgs>(Item.At);
+					FOperation::ImageSaturateArgs Args = Program.GetOpArgs<FOperation::ImageSaturateArgs>(Item.At);
 					//PushOp(FScheduledOpInline(Args.Factor, Item, false));
 					PushOp(FScheduledOpInline(Args.Base, Item));
 
@@ -2509,7 +2494,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageLuminanceArgs Args = Program.GetOpArgs<OP::ImageLuminanceArgs>(Item.At);
+					FOperation::ImageLuminanceArgs Args = Program.GetOpArgs<FOperation::ImageLuminanceArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Base, Item));
 
 					StoreNone(Item);
@@ -2520,9 +2505,9 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageSwizzleArgs Args = Program.GetOpArgs<OP::ImageSwizzleArgs>(Item.At);
+					FOperation::ImageSwizzleArgs Args = Program.GetOpArgs<FOperation::ImageSwizzleArgs>(Item.At);
 				
-					TArray<OP::ADDRESS, TFixedAllocator<4>> ValidArgs;
+					TArray<FOperation::ADDRESS, TFixedAllocator<4>> ValidArgs;
 					for (int32 SourceIndex = 0; SourceIndex < 4; ++SourceIndex)
 					{
 						if (Args.sources[SourceIndex])
@@ -2539,7 +2524,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageColourMapArgs Args = Program.GetOpArgs<OP::ImageColourMapArgs>(Item.At);
+					FOperation::ImageColourMapArgs Args = Program.GetOpArgs<FOperation::ImageColourMapArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Base, Item));
 					//PushOp(FScheduledOpInline(Args.Mask, Item));
 					//PushOp(FScheduledOpInline(Args.Map, Item));
@@ -2552,7 +2537,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageBinariseArgs Args = Program.GetOpArgs<OP::ImageBinariseArgs>(Item.At);
+					FOperation::ImageBinariseArgs Args = Program.GetOpArgs<FOperation::ImageBinariseArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Base, Item));
 					//PushOp(FScheduledOpInline(Args.Threshold, Item));
 
@@ -2564,7 +2549,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageInvertArgs Args = Program.GetOpArgs<OP::ImageInvertArgs>(Item.At);
+					FOperation::ImageInvertArgs Args = Program.GetOpArgs<FOperation::ImageInvertArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Base, Item));
 
 					StoreNone(Item);
@@ -2583,7 +2568,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageCropArgs Args = Program.GetOpArgs<OP::ImageCropArgs>(Item.At);
+					FOperation::ImageCropArgs Args = Program.GetOpArgs<FOperation::ImageCropArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.source, Item));
 
 					StoreNone(Item);
@@ -2594,7 +2579,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImagePatchArgs Args = Program.GetOpArgs<OP::ImagePatchArgs>(Item.At);
+					FOperation::ImagePatchArgs Args = Program.GetOpArgs<FOperation::ImagePatchArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.base, Item));
 					PushOp(FScheduledOpInline(Args.patch, Item));
 
@@ -2606,7 +2591,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageRasterMeshArgs Args = Program.GetOpArgs<OP::ImageRasterMeshArgs>(Item.At);
+					FOperation::ImageRasterMeshArgs Args = Program.GetOpArgs<FOperation::ImageRasterMeshArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.mesh, Item));
 					//PushOp(FScheduledOpInline(Args.image, Item));
 					//PushOp(FScheduledOpInline(Args.angleFadeProperties, Item));
@@ -2621,7 +2606,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageMakeGrowMapArgs Args = Program.GetOpArgs<OP::ImageMakeGrowMapArgs>(Item.At);
+					FOperation::ImageMakeGrowMapArgs Args = Program.GetOpArgs<FOperation::ImageMakeGrowMapArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.mask, Item));
 
 					StoreNone(Item);
@@ -2632,7 +2617,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageDisplaceArgs Args = Program.GetOpArgs<OP::ImageDisplaceArgs>(Item.At);
+					FOperation::ImageDisplaceArgs Args = Program.GetOpArgs<FOperation::ImageDisplaceArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Source, Item));
 					//PushOp(FScheduledOpInline(Args.DisplacementMap, Item));
 
@@ -2644,7 +2629,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageTransformArgs Args = Program.GetOpArgs<OP::ImageTransformArgs>(Item.At);
+					FOperation::ImageTransformArgs Args = Program.GetOpArgs<FOperation::ImageTransformArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Base, Item));
 					//PushOp(FScheduledOpInline(Args.OffsetX, Item));
 					//PushOp(FScheduledOpInline(Args.OffsetY, Item));
@@ -2660,7 +2645,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::ImageParameterConvertArgs Args = Program.GetOpArgs<OP::ImageParameterConvertArgs>(Item.At);
+					FOperation::ImageParameterConvertArgs Args = Program.GetOpArgs<FOperation::ImageParameterConvertArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.ImageParameter, Item));
 
 					StoreNone(Item);
@@ -2671,7 +2656,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::LayoutMergeArgs Args = Program.GetOpArgs<OP::LayoutMergeArgs>(Item.At);
+					FOperation::LayoutMergeArgs Args = Program.GetOpArgs<FOperation::LayoutMergeArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Base, Item));
 					PushOp(FScheduledOpInline(Args.Added, Item));
 
@@ -2683,7 +2668,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::LayoutPackArgs Args = Program.GetOpArgs<OP::LayoutPackArgs>(Item.At);
+					FOperation::LayoutPackArgs Args = Program.GetOpArgs<FOperation::LayoutPackArgs>(Item.At);
 					PushOp(FScheduledOpInline( Args.Source, Item));
 
 					StoreNone(Item);
@@ -2694,7 +2679,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::LayoutFromMeshArgs Args = Program.GetOpArgs<OP::LayoutFromMeshArgs>(Item.At);
+					FOperation::LayoutFromMeshArgs Args = Program.GetOpArgs<FOperation::LayoutFromMeshArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Mesh, Item));
 
 					StoreNone(Item);
@@ -2705,7 +2690,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::LayoutRemoveBlocksArgs Args = Program.GetOpArgs<OP::LayoutRemoveBlocksArgs>(Item.At);
+					FOperation::LayoutRemoveBlocksArgs Args = Program.GetOpArgs<FOperation::LayoutRemoveBlocksArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Source, Item));
 					PushOp(FScheduledOpInline(Args.ReferenceLayout, Item));
 
@@ -2725,7 +2710,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 					
-					OP::MaterialConstantArgs Args = Program.GetOpArgs<OP::MaterialConstantArgs>(Item.At);
+					FOperation::MaterialConstantArgs Args = Program.GetOpArgs<FOperation::MaterialConstantArgs>(Item.At);
 					PassthroughObjectLoader->Add<UMaterialInterface>(Args.ID);
 
 					TManagedPtr<const FMaterial> Material = Program.ConstantMaterials[Args.Value];
@@ -2739,7 +2724,7 @@ namespace UE::Mutable::Private
 			case EOpType::IM_MATERIAL_BREAK:
 			case EOpType::CO_MATERIAL_BREAK:
 				{
-					OP::MaterialBreakArgs Args = Program.GetOpArgs<OP::MaterialBreakArgs>(Item.At);
+					FOperation::MaterialBreakArgs Args = Program.GetOpArgs<FOperation::MaterialBreakArgs>(Item.At);
 
 					switch (Item.Stage)
 					{
@@ -2769,11 +2754,11 @@ namespace UE::Mutable::Private
 
 									if (ImageParameterData)
 									{
-										const TVariant<OP::ADDRESS, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
+										const TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
 
-										if (ImageParameter.IsType<OP::ADDRESS>())
+										if (ImageParameter.IsType<FOperation::ADDRESS>())
 										{
-											PushOp(FScheduledOpInline(ImageParameter.Get<OP::ADDRESS>(), Item));
+											PushOp(FScheduledOpInline(ImageParameter.Get<FOperation::ADDRESS>(), Item));
 										}
 									}
 
@@ -2810,8 +2795,8 @@ namespace UE::Mutable::Private
 					
 					const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
-					OP::ExternalArgs Args = Program.GetOpArgs<OP::ExternalArgs>(Item.At);
-					Data += sizeof(OP::ExternalArgs);
+					FOperation::ExternalArgs Args = Program.GetOpArgs<FOperation::ExternalArgs>(Item.At);
+					Data += sizeof(FOperation::ExternalArgs);
 
 					const FInstancedStruct& OperationInstancedStruct = Program.ExternalOperationProvider->Get(Item.At);
 					if (!OperationInstancedStruct.IsValid()) // Plugin not loaded
@@ -2837,9 +2822,9 @@ namespace UE::Mutable::Private
 
 							for (int32 Index = 0; Index < Args.NumOperants; ++Index)
 							{
-								OP::ADDRESS OperantAt;
-								FMemory::Memcpy(&OperantAt, Data, sizeof(OP::ADDRESS));
-								Data += sizeof(OP::ADDRESS);
+								FOperation::ADDRESS OperantAt;
+								FMemory::Memcpy(&OperantAt, Data, sizeof(FOperation::ADDRESS));
+								Data += sizeof(FOperation::ADDRESS);
 
 								PushOp(FScheduledOpInline(OperantAt, Item));
 							}
@@ -2851,9 +2836,9 @@ namespace UE::Mutable::Private
 						{
 							for (int32 Index = 0; Index < Args.NumOperants; ++Index)
 							{
-								OP::ADDRESS OperantAt;
-								FMemory::Memcpy(&OperantAt, Data, sizeof(OP::ADDRESS));
-								Data += sizeof(OP::ADDRESS);
+								FOperation::ADDRESS OperantAt;
+								FMemory::Memcpy(&OperantAt, Data, sizeof(FOperation::ADDRESS));
+								Data += sizeof(FOperation::ADDRESS);
 
 								const EOpType InputOpType = Program.GetOpType(OperantAt);
 								const EDataType InputDataType = GetOpDataType(InputOpType);
@@ -2889,7 +2874,7 @@ namespace UE::Mutable::Private
 
 			case EOpType::MI_SKELETALMESH_BREAK:
 				{
-					const OP::MaterialSkeletalMeshBreakArgs Args = Program.GetOpArgs<OP::MaterialSkeletalMeshBreakArgs>(Item.At);
+					const FOperation::MaterialSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::MaterialSkeletalMeshBreakArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
 					
 					StoreMaterial(Item, MakeManaged<const FMaterial>());
@@ -2899,7 +2884,7 @@ namespace UE::Mutable::Private
 			
 			case EOpType::MI_MODIFY:
 			{
-				OP::MaterialModifyArgs Args = Program.GetOpArgs<OP::MaterialModifyArgs>(Item.At);
+				FOperation::MaterialModifyArgs Args = Program.GetOpArgs<FOperation::MaterialModifyArgs>(Item.At);
 				int32 ParameterCount = Args.NumParameters;
 
 				switch (Item.Stage)
@@ -2911,7 +2896,7 @@ namespace UE::Mutable::Private
 
 						//Dynamic data can't be stored into arg structures
 						const uint8* Data = Program.GetOpArgsPointer(Item.At);
-						Data += sizeof(OP::MaterialModifyArgs);
+						Data += sizeof(FOperation::MaterialModifyArgs);
 
 						// First, Schedule the material
 						PushOp(FScheduledOpInline(Args.Material, Item));
@@ -2919,17 +2904,17 @@ namespace UE::Mutable::Private
 						// Store parameter names and schedule the parameter operations
 						for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
 						{
-							OP::ADDRESS NewName;
-							FMemory::Memcpy(&NewName, Data, sizeof(OP::ADDRESS));
-							Data += sizeof(OP::ADDRESS);
+							FOperation::ADDRESS NewName;
+							FMemory::Memcpy(&NewName, Data, sizeof(FOperation::ADDRESS));
+							Data += sizeof(FOperation::ADDRESS);
 
 							int8 LayerIndex;
 							FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
 							Data += sizeof(int8);
 
-							OP::ADDRESS NewParameterOperation;
-							FMemory::Memcpy(&NewParameterOperation, Data, sizeof(OP::ADDRESS));
-							Data += sizeof(OP::ADDRESS);
+							FOperation::ADDRESS NewParameterOperation;
+							FMemory::Memcpy(&NewParameterOperation, Data, sizeof(FOperation::ADDRESS));
+							Data += sizeof(FOperation::ADDRESS);
 
 							// Skip 0 addresses since do not need to load anything
 							if (NewParameterOperation == 0)
@@ -2955,7 +2940,7 @@ namespace UE::Mutable::Private
 						const uint8* Data = Program.GetOpArgsPointer(Item.At);
 						
 						//Material
-						Data += sizeof(OP::MaterialModifyArgs);
+						Data += sizeof(FOperation::MaterialModifyArgs);
 
 						// Pop Material Value
 						TManagedPtr<const FMaterial> Material = LoadMaterial(Args.Material);
@@ -2963,17 +2948,17 @@ namespace UE::Mutable::Private
 						// Store parameter names and schedule the parameter operations
 						for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
 						{
-							OP::ADDRESS NewName;
-							FMemory::Memcpy(&NewName, Data, sizeof(OP::ADDRESS));
-							Data += sizeof(OP::ADDRESS);
+							FOperation::ADDRESS NewName;
+							FMemory::Memcpy(&NewName, Data, sizeof(FOperation::ADDRESS));
+							Data += sizeof(FOperation::ADDRESS);
 
 							int8 LayerIndex;
 							FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
 							Data += sizeof(int8);
 
-							OP::ADDRESS ParameterOperation;
-							FMemory::Memcpy(&ParameterOperation, Data, sizeof(OP::ADDRESS));
-							Data += sizeof(OP::ADDRESS);
+							FOperation::ADDRESS ParameterOperation;
+							FMemory::Memcpy(&ParameterOperation, Data, sizeof(FOperation::ADDRESS));
+							Data += sizeof(FOperation::ADDRESS);
 
 							// Skip 0 addresses since do not need to load anything
 							if (ParameterOperation == 0)

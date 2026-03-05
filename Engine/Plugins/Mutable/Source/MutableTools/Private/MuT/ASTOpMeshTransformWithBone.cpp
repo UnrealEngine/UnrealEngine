@@ -60,26 +60,27 @@ void UE::Mutable::Private::ASTOpMeshTransformWithBone::ForEachChild(const TFunct
 
 void UE::Mutable::Private::ASTOpMeshTransformWithBone::Link(FProgram& Program, FLinkerOptions* Options)
 {
-	if (!linkedAddress)
+	if (!LinkedAddress)
 	{
-		OP::MeshTransformWithBoneArgs Args;
+		FOperation::MeshTransformWithBoneArgs Args;
 		FMemory::Memzero(Args);
 		if (SourceMesh)
 		{
-			Args.SourceMesh = SourceMesh->linkedAddress;
+			Args.SourceMesh = SourceMesh->LinkedAddress;
 		}
 
 		if (Matrix)
 		{
-			Args.Matrix = Matrix->linkedAddress;
+			Args.Matrix = Matrix->LinkedAddress;
 		}
 
 		Args.BoneId = Program.AddConstant(BoneName);
 		Args.ThresholdFactor = ThresholdFactor;
 
-		linkedAddress = static_cast<OP::ADDRESS>(Program.OpAddress.Num());
-		Program.OpAddress.Add(Program.ByteCode.Num());
-		AppendCode(Program.ByteCode, EOpType::ME_TRANSFORMWITHBONE);
+		++Program.NumOps;
+		LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+		
+		AppendCode(Program.ByteCode, GetOpType());
 		AppendCode(Program.ByteCode, Args);
 	}
 }

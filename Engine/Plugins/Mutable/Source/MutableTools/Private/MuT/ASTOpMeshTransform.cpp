@@ -62,23 +62,26 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpMeshTransform::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshTransform::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshTransformArgs Args;
+			FOperation::MeshTransformArgs Args;
 			FMemory::Memzero(Args);
 
-			if (source) Args.source = source->linkedAddress;
+			if (source) 
+			{
+				Args.source = source->LinkedAddress;
+			}
 
-			Args.matrix = program.AddConstant(matrix);
+			Args.matrix = Program.AddConstant(matrix);
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_TRANSFORM);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 
 	}

@@ -71,26 +71,33 @@ namespace UE::Mutable::Private
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	void ASTOpImagePatch::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImagePatch::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImagePatchArgs Args;
+			FOperation::ImagePatchArgs Args;
 			FMemory::Memzero(Args);
 
-			if (base) Args.base = base->linkedAddress;
-			if (patch) Args.patch = patch->linkedAddress;
+			if (base)
+			{
+				Args.base = base->LinkedAddress;
+			}
+
+			if (patch) 
+			{
+				Args.patch = patch->LinkedAddress;
+			}
+
 			Args.minX = location[0];
 			Args.minY = location[1];
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::IM_PATCH);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
-
 	}
 
 

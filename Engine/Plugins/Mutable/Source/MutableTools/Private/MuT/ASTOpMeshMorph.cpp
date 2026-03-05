@@ -75,18 +75,17 @@ namespace UE::Mutable::Private
 	void ASTOpMeshMorph::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshMorphArgs Args;
+			FOperation::MeshMorphArgs Args;
 			FMemory::Memzero(Args);
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
 
 			Args.Name = Program.AddConstant(Name.ToString());
-			Args.Base = Base ? Base->linkedAddress : 0;
-			Args.Factor = Factor ? Factor->linkedAddress : 0;
+			Args.Base = Base ? Base->LinkedAddress : 0;
+			Args.Factor = Factor ? Factor->LinkedAddress : 0;
 
-			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 			

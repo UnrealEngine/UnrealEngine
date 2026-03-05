@@ -69,17 +69,26 @@ namespace UE::Mutable::Private
 	void ASTOpMeshMerge::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshMergeArgs Args;
+			FOperation::MeshMergeArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Base) Args.Base = Base->linkedAddress;
-			if (Added) Args.Added = Added->linkedAddress;
+			if (Base) 
+			{
+				Args.Base = Base->LinkedAddress;
+			}
+
+			if (Added) 
+			{
+				Args.Added = Added->LinkedAddress;
+			}
+
 			Args.NewSurfaceID = NewSurfaceID;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

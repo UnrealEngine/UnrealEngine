@@ -69,18 +69,18 @@ namespace UE::Mutable::Private
 
 	void ASTOpImageParameterConvert::Link(FProgram& Program, FLinkerOptions*)
 	{
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			linkedAddress = static_cast<OP::ADDRESS>(Program.OpAddress.Num());
-			Program.OpAddress.Add(static_cast<uint32>(Program.ByteCode.Num()));
-			AppendCode(Program.ByteCode, Type);
-
-			OP::ImageParameterConvertArgs Args;
+			FOperation::ImageParameterConvertArgs Args;
 			FMemory::Memzero(Args);
 
-			check(ImageParameter->linkedAddress);
-			Args.ImageParameter = ImageParameter->linkedAddress;
+			check(ImageParameter->LinkedAddress);
+			Args.ImageParameter = ImageParameter->LinkedAddress;
 		
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
 	}

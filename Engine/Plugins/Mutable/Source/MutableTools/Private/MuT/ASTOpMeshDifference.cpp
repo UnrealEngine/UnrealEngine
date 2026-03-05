@@ -77,30 +77,28 @@ namespace UE::Mutable::Private
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	void ASTOpMeshDifference::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshDifference::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			AppendCode(Program.ByteCode, GetOpType());
 
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_DIFFERENCE);
+			FOperation::ADDRESS BaseAt = Base ? Base->LinkedAddress : 0;
+			AppendCode(Program.ByteCode, BaseAt);
 
-			OP::ADDRESS BaseAt = Base ? Base->linkedAddress : 0;
-			AppendCode(program.ByteCode, BaseAt);
+			FOperation::ADDRESS TargetAt = Target ? Target->LinkedAddress : 0;
+			AppendCode(Program.ByteCode, TargetAt);
 
-			OP::ADDRESS TargetAt = Target ? Target->linkedAddress : 0;
-			AppendCode(program.ByteCode, TargetAt);
+			AppendCode(Program.ByteCode, (uint8)bIgnoreTextureCoords);
 
-			AppendCode(program.ByteCode, (uint8)bIgnoreTextureCoords);
-
-			AppendCode(program.ByteCode, (uint8)Channels.Num());
+			AppendCode(Program.ByteCode, (uint8)Channels.Num());
 			for (const FChannel& b : Channels)
 			{
-				AppendCode(program.ByteCode, b.Semantic);
-				AppendCode(program.ByteCode, b.SemanticIndex);
+				AppendCode(Program.ByteCode, b.Semantic);
+				AppendCode(Program.ByteCode, b.SemanticIndex);
 			}
 		}
 	}

@@ -81,27 +81,28 @@ namespace UE::Mutable::Private
 
 	void ASTOpExternal::Link(FProgram& Program, FLinkerOptions* Options)
 	{
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ExternalArgs Args;
+			FOperation::ExternalArgs Args;
 			FMemory::Memzero(Args);
 			Args.NumOperants = Inputs.Num();
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
-			
 			check(Type != EOpType::NONE);
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(Type, Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, Type);
 			AppendCode(Program.ByteCode, Args);
 
 			for (const ASTChild& Input : Inputs)
 			{
-				AppendCode(Program.ByteCode, Input->linkedAddress);
+				AppendCode(Program.ByteCode, Input->LinkedAddress);
 			}
 
 			if (Options->ExternalOperations)
 			{
-				Options->ExternalOperations->Add(linkedAddress, OperationInstancedStruct);
+				Options->ExternalOperations->Add(LinkedAddress, OperationInstancedStruct);
 			}
 		}
 	}

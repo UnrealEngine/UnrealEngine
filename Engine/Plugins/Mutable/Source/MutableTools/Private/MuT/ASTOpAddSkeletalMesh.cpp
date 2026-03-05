@@ -63,22 +63,22 @@ namespace UE::Mutable::Private
 
 	void ASTOpAddSkeletalMesh::Link(FProgram& Program, FLinkerOptions*)
 	{
-		if (linkedAddress)
+		if (LinkedAddress)
 		{
 			return;
 		}
 
-		OP::InstanceAddArgs Args;
+		FOperation::InstanceAddArgs Args;
 		FMemory::Memzero(Args);
 
 		if (Instance)
 		{
-			Args.instance = Instance->linkedAddress;
+			Args.instance = Instance->LinkedAddress;
 		}
 
 		if (SkeletalMesh)
 		{
-			Args.value = SkeletalMesh->linkedAddress;
+			Args.value = SkeletalMesh->LinkedAddress;
 
 			SubtreeRelevantParametersVisitorAST Visitor;
 			Visitor.Run(SkeletalMesh.child());
@@ -103,17 +103,18 @@ namespace UE::Mutable::Private
 
 			if (It != INDEX_NONE)
 			{
-				Program.RelevantParameterList.Add(SkeletalMesh->linkedAddress, It);
+				Program.RelevantParameterList.Add(SkeletalMesh->LinkedAddress, It);
 			}
 			else
 			{
-				Program.RelevantParameterList.Add(SkeletalMesh->linkedAddress, Program.ParameterLists.Num());
+				Program.RelevantParameterList.Add(SkeletalMesh->LinkedAddress, Program.ParameterLists.Num());
 				Program.ParameterLists.Add(Params);
 			}
 		}
 		
-		linkedAddress = static_cast<OP::ADDRESS>(Program.OpAddress.Num());
-		Program.OpAddress.Add(static_cast<uint32_t>(Program.ByteCode.Num()));
+		++Program.NumOps;
+		LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 		AppendCode(Program.ByteCode, GetOpType());
 		AppendCode(Program.ByteCode, Args);
 	}

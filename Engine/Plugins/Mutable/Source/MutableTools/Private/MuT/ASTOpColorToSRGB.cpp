@@ -61,18 +61,19 @@ namespace UE::Mutable::Private
 	void ASTOpColorToSRGB::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ColorArgs Args;
+			FOperation::ColorArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Color)
 			{
-				Args.Color = Color->linkedAddress;
+				Args.Color = Color->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());	
+
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

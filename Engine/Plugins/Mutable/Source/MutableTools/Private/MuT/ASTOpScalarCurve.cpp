@@ -61,20 +61,21 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpScalarCurve::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpScalarCurve::Link(FProgram& Program, FLinkerOptions*)
 	{
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ScalarCurveArgs Args;
+			FOperation::ScalarCurveArgs Args;
 			FMemory::Memzero(Args);
-			Args.time = time ? time->linkedAddress : 0;
-			Args.curve = program.AddConstant(Curve);
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::SC_CURVE);
-			AppendCode(program.ByteCode, Args);
+			Args.time = time ? time->LinkedAddress : 0;
+			Args.curve = Program.AddConstant(Curve);
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 
 	}

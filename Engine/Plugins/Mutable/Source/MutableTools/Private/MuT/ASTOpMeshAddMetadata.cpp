@@ -85,16 +85,14 @@ namespace UE::Mutable::Private
 	void ASTOpMeshAddMetadata::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
-		{
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-	
-			OP::MeshAddMetadataArgs Args;
+		if (!LinkedAddress)
+		{	
+			FOperation::MeshAddMetadataArgs Args;
 			FMemory::Memzero(Args);
 		
-			Args.Source = Source ? Source->linkedAddress : 0;
+			Args.Source = Source ? Source->LinkedAddress : 0;
 			
-			using OpEnumFlags = OP::MeshAddMetadataArgs::EnumFlags;
+			using OpEnumFlags = FOperation::MeshAddMetadataArgs::EnumFlags;
 
 			Args.Flags = OpEnumFlags::None;
 			
@@ -205,8 +203,10 @@ namespace UE::Mutable::Private
 				}
 			}
 
-			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
-			AppendCode(Program.ByteCode, EOpType::ME_ADDMETADATA);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
 	}

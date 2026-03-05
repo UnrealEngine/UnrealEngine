@@ -12,7 +12,7 @@ namespace UE::Mutable::Private
 	// Mesh
 	struct FGeneratedMeshKey
 	{
-		OP::ADDRESS Address = 0;
+		FOperation::ADDRESS Address = 0;
 		
 		TMemoryTrackedArray<uint8> ParameterValuesBlob;
 		
@@ -34,7 +34,7 @@ namespace UE::Mutable::Private
 	// Image
 	struct FGeneratedImageKey
 	{
-		OP::ADDRESS Address = 0;
+		FOperation::ADDRESS Address = 0;
 
 		TMemoryTrackedArray<uint8> ParameterValuesBlob;
 
@@ -56,7 +56,7 @@ namespace UE::Mutable::Private
 	// Material
 	struct FGeneratedMaterialKey
 	{
-		OP::ADDRESS Address = 0;
+		FOperation::ADDRESS Address = 0;
 
 		TMemoryTrackedArray<uint8> ParameterValuesBlob;
 
@@ -79,7 +79,7 @@ namespace UE::Mutable::Private
 	// SkeletalMesh
 	struct FGeneratedSkeletalMeshKey
 	{
-		OP::ADDRESS Address = 0;
+		FOperation::ADDRESS Address = 0;
 
 		TMemoryTrackedArray<uint8> ParameterValuesBlob;
 

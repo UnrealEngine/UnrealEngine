@@ -127,12 +127,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpMeshBindShape::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshBindShape::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshBindShapeArgs Args;
+			FOperation::MeshBindShapeArgs Args;
 			FMemory::Memzero(Args);
 
 			constexpr EMeshBindShapeFlags NoFlags = EMeshBindShapeFlags::None;
@@ -171,29 +171,30 @@ namespace UE::Mutable::Private
 
 			if (Mesh)
 			{
-				Args.mesh = Mesh->linkedAddress;
+				Args.mesh = Mesh->LinkedAddress;
 			}
 
 			if (Shape)
 			{
-				Args.shape = Shape->linkedAddress;
+				Args.shape = Shape->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_BINDSHAPE);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 
-			AppendCode(program.ByteCode, (int32)BonesToDeform.Num());
+			AppendCode(Program.ByteCode, (int32)BonesToDeform.Num());
 			for (FName Bone : BonesToDeform)
 			{
-				AppendCode(program.ByteCode, program.AddConstant(Bone));
+				AppendCode(Program.ByteCode, Program.AddConstant(Bone));
 			}
 
-			AppendCode(program.ByteCode, (int32)PhysicsToDeform.Num());
+			AppendCode(Program.ByteCode, (int32)PhysicsToDeform.Num());
 			for (FName PhysicsBone : PhysicsToDeform)
 			{
-				AppendCode(program.ByteCode, program.AddConstant(PhysicsBone));
+				AppendCode(Program.ByteCode, Program.AddConstant(PhysicsBone));
 			}
 		}
 	}

@@ -18,7 +18,7 @@ namespace UE::Mutable::Private
 
 		inline FScheduledOp() = default;
 
-		inline FScheduledOp(OP::ADDRESS InAt, const FScheduledOp& InOpTemplate, uint8 InStage = 0, uint32 InCustomState = 0)
+		inline FScheduledOp(FOperation::ADDRESS InAt, const FScheduledOp& InOpTemplate, uint8 InStage = 0, uint32 InCustomState = 0)
 			: At(InAt)
 			, CustomState(InCustomState)
 			, ExecutionIndex(InOpTemplate.ExecutionIndex)
@@ -29,7 +29,7 @@ namespace UE::Mutable::Private
 			check(InStage <= MaxNumStages);
 		}
 
-		static inline FScheduledOp FromOpAndOptions(OP::ADDRESS InAt, const FScheduledOp& InOpTemplate, uint8 InExecutionOptions)
+		static inline FScheduledOp FromOpAndOptions(FOperation::ADDRESS InAt, const FScheduledOp& InOpTemplate, uint8 InExecutionOptions)
 		{
 			FScheduledOp Result;
 
@@ -44,7 +44,7 @@ namespace UE::Mutable::Private
 		}
 
 		//! Address of the operation
-		OP::ADDRESS At = 0;
+		FOperation::ADDRESS At = 0;
 
 		//! Additional custom state data that the operation can store. This is usually used to pass information
 		//! between execution stages of an operation.
@@ -89,45 +89,4 @@ namespace UE::Mutable::Private
 	{
 		return HashCombineFast(::GetTypeHash(Op.At), HashCombineFast((uint32)Op.Stage), (uint32)Op.ExecutionIndex);
 	}
-
-	/** A cache address is the operation plus the context of execution(iteration indices, etc...). */
-	struct FCacheAddress
-	{
-		/** The meaning of all these fields is the same than the FScheduledOp struct. */
-		OP::ADDRESS At = 0;
-		uint16 ExecutionIndex = 0;
-		uint8 ExecutionOptions = 0;
-		FScheduledOp::EType Type = FScheduledOp::EType::Full;
-
-		FCacheAddress() 
-		{
-		}
-
-		FCacheAddress(OP::ADDRESS InAt, uint16 InExecutionIndex, uint8 InExecutionOptions, FScheduledOp::EType InType = FScheduledOp::EType::Full)
-			: At(InAt), ExecutionIndex(InExecutionIndex), ExecutionOptions(InExecutionOptions), Type(InType)
-		{
-		}
-
-		FCacheAddress(OP::ADDRESS InAt, const FScheduledOp& Item)
-			: At(InAt), ExecutionIndex(Item.ExecutionIndex), ExecutionOptions(Item.ExecutionOptions), Type(Item.Type)
-		{
-		}
-		
-		FCacheAddress(const FScheduledOp& Item)
-			: At(Item.At), ExecutionIndex(Item.ExecutionIndex), ExecutionOptions(Item.ExecutionOptions), Type(Item.Type)
-		{
-		}
-	};
-
-	inline uint32 GetTypeHash(const FCacheAddress& Address)
-	{
-		uint32 Hash = Address.At;
-
-		Hash = HashCombineFast(Hash, static_cast<uint32>(Address.ExecutionIndex));
-		Hash = HashCombineFast(Hash, static_cast<uint32>(Address.ExecutionOptions));
-		Hash = HashCombineFast(Hash, static_cast<uint32>(Address.Type));
-
-		return Hash;
-	}
-
 } // namespace UE::Mutable::Private

@@ -93,24 +93,24 @@ namespace UE::Mutable::Private
 	void ASTOpParameter::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-
 			LinkedParameterIndex = Program.Parameters.Find(Parameter);
 
 			// If this fails, it means an ASTOpParameter was created at code generation time, but not registered into the
 			// parameters map in the CodeGenerator_FirstPass.
 			check(LinkedParameterIndex != INDEX_NONE);
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(Type, Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, Type);
 		
 			if (Type == EOpType::MI_PARAMETER)
 			{
-				OP::MaterialParameterArgs Args;
+				FOperation::MaterialParameterArgs Args;
 				FMemory::Memzero(Args);
-				Args.Variable = (OP::ADDRESS)LinkedParameterIndex;
+				Args.Variable = (FOperation::ADDRESS)LinkedParameterIndex;
 				
 				// Images
 				TArray<FName> ImageParameterNames;
@@ -118,7 +118,7 @@ namespace UE::Mutable::Private
 				for (const TPair<FParameterKey, ASTChild>& Element : ImageOperations)
 				{
 					ImageParameterNames.Add(Element.Key.ParameterName);
-					ImageParameterOperations.Add(Element.Value->linkedAddress);
+					ImageParameterOperations.Add(Element.Value->LinkedAddress);
 		 		}
 
 				Args.ImageParameterNames = Program.AddConstant(ImageParameterNames);
@@ -127,7 +127,7 @@ namespace UE::Mutable::Private
 				// Ranges
 				for (const FRangeData& d : Ranges)
 				{
-					OP::ADDRESS sizeAt = 0;
+					FOperation::ADDRESS sizeAt = 0;
 					uint16 rangeId = 0;
 					LinkRange(Program, d, sizeAt, rangeId);
 					Program.Parameters[LinkedParameterIndex].Ranges.Add(rangeId);
@@ -143,13 +143,13 @@ namespace UE::Mutable::Private
 
 			else
 			{
-				OP::ParameterArgs Args;
+				FOperation::ParameterArgs Args;
 				FMemory::Memzero(Args);
-				Args.variable = (OP::ADDRESS)LinkedParameterIndex;
+				Args.variable = (FOperation::ADDRESS)LinkedParameterIndex;
 
 				for (const FRangeData& d : Ranges)
 				{
-					OP::ADDRESS sizeAt = 0;
+					FOperation::ADDRESS sizeAt = 0;
 					uint16 rangeId = 0;
 					LinkRange(Program, d, sizeAt, rangeId);
 					Program.Parameters[LinkedParameterIndex].Ranges.Add(rangeId);

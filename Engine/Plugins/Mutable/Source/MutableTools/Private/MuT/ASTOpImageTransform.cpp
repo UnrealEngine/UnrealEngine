@@ -114,17 +114,17 @@ namespace UE::Mutable::Private
 	void ASTOpImageTransform::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageTransformArgs Args;
+			FOperation::ImageTransformArgs Args;
 			FMemory::Memzero(Args);
 
-			Args.Base     = Base     ? Base->linkedAddress     : 0;
-			Args.OffsetX  = OffsetX  ? OffsetX->linkedAddress  : 0;
-			Args.OffsetY  = OffsetY  ? OffsetY->linkedAddress  : 0;
-			Args.ScaleX   = ScaleX   ? ScaleX->linkedAddress   : 0;
-			Args.ScaleY   = ScaleY   ? ScaleY->linkedAddress   : 0;
-			Args.Rotation = Rotation ? Rotation->linkedAddress : 0;
+			Args.Base     = Base     ? Base->LinkedAddress     : 0;
+			Args.OffsetX  = OffsetX  ? OffsetX->LinkedAddress  : 0;
+			Args.OffsetY  = OffsetY  ? OffsetY->LinkedAddress  : 0;
+			Args.ScaleX   = ScaleX   ? ScaleX->LinkedAddress   : 0;
+			Args.ScaleY   = ScaleY   ? ScaleY->LinkedAddress   : 0;
+			Args.Rotation = Rotation ? Rotation->LinkedAddress : 0;
 			Args.AddressMode = static_cast<uint32>(AddressMode);
 			Args.bKeepAspectRatio = bKeepAspectRatio;
 			Args.SizeX = SizeX;
@@ -132,9 +132,10 @@ namespace UE::Mutable::Private
 			Args.SourceSizeX = SourceSizeX;
 			Args.SourceSizeY = SourceSizeY;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
-			AppendCode(Program.ByteCode, EOpType::IM_TRANSFORM);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
 	}

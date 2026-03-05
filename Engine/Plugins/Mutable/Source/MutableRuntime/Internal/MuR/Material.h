@@ -71,7 +71,7 @@ namespace UE::Mutable::Private
 
 		struct FImageParameterData 
 		{
-			TVariant<OP::ADDRESS, TManagedPtr<const FImage>> ImageParameter;
+			TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> ImageParameter;
 			int32 ImagePropertyIndex;
 
 			inline void Serialise(FOutputArchive& arch) const;

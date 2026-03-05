@@ -100,29 +100,29 @@ void ASTOpImageMultiCompose::ForEachChild(const TFunctionRef<void(ASTChild&)> Fu
 void ASTOpImageMultiCompose::Link( FProgram& Program, FLinkerOptions*)
 {
     // Already linked?
-    if (!linkedAddress)
+    if (!LinkedAddress)
     {
-        OP::ImageMultiComposeArgs Args;
+        FOperation::ImageMultiComposeArgs Args;
 		FMemory::Memzero(Args);
 
 		if (Layout) 
 		{
-			Args.Layout = Layout->linkedAddress;
+			Args.Layout = Layout->LinkedAddress;
 		}
 
 		if (Base) 
 		{
-			Args.Base = Base->linkedAddress;
+			Args.Base = Base->LinkedAddress;
 		}
 
 		if (SourceLayout) 
 		{
-			Args.SourceLayout = SourceLayout->linkedAddress;
+			Args.SourceLayout = SourceLayout->LinkedAddress;
 		}
 
 		if (SourceImage) 
 		{
-			Args.SourceImage = SourceImage->linkedAddress;
+			Args.SourceImage = SourceImage->LinkedAddress;
 		}
 
 		Args.LayoutBlockSizeInPixelsX = LayoutBlockSizeInPixelsX;
@@ -131,11 +131,12 @@ void ASTOpImageMultiCompose::Link( FProgram& Program, FLinkerOptions*)
 		Args.SourceSizeX = SourceSizeX;
 		Args.SourceSizeY = SourceSizeY;
 
-        linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-		Program.OpAddress.Add((uint32)Program.ByteCode.Num());
-        AppendCode(Program.ByteCode,EOpType::IM_MULTICOMPOSE);
-        AppendCode(Program.ByteCode, Args);
-    }
+		++Program.NumOps;
+		LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+		
+		AppendCode(Program.ByteCode, GetOpType());
+		AppendCode(Program.ByteCode, Args);
+	}
 
 }
 

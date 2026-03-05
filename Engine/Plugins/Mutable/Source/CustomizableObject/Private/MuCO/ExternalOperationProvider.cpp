@@ -15,7 +15,7 @@ namespace UE::Mutable::Private
 
 	void FExternalOperationProvider::AddReferencedObjects(FReferenceCollector& Collector)
 	{
-		for (TPair<OP::ADDRESS, FInstancedStruct>& Pair : ExternalOperations)
+		for (TPair<FOperation::ADDRESS, FInstancedStruct>& Pair : ExternalOperations)
 		{
 			if (const UScriptStruct* ScriptStruct = Pair.Value.GetScriptStruct())
 			{
@@ -25,7 +25,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	const FInstancedStruct& FExternalOperationProvider::Get(OP::ADDRESS Address) const
+	const FInstancedStruct& FExternalOperationProvider::Get(FOperation::ADDRESS Address) const
 	{
 		return ExternalOperations[Address];
 	}

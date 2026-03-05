@@ -23,7 +23,6 @@ namespace UE::Mutable::Private
 {
 
 
-	//-------------------------------------------------------------------------------------------------
 	ASTOpLayoutMerge::ASTOpLayoutMerge()
 		: Base(this)
 		, Added(this)
@@ -76,23 +75,30 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpLayoutMerge::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpLayoutMerge::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::LayoutMergeArgs Args;
+			FOperation::LayoutMergeArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Base) Args.Base = Base->linkedAddress;
-			if (Added) Args.Added = Added->linkedAddress;
+			if (Base) 
+			{
+				Args.Base = Base->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			if (Added) 
+			{
+				Args.Added = Added->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
-
 	}
 
 
