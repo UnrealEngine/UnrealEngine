@@ -2,6 +2,10 @@
 
 #include "Graph/PCGSourceDataContainer.h"
 
+#include "Serialization/Archive.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSourceDataContainer)
 
 #define LOCTEXT_NAMESPACE "PCGSourceDataContainer"
@@ -35,6 +39,71 @@ FPCGSourceDataContainer& FPCGSourceDataContainer::operator=(FPCGSourceDataContai
 		Other.bAutoDirty.Store(false);
 	}
 	return *this;
+}
+
+bool FPCGSourceDataContainer::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	Ar << DirtyGeneration;
+
+	int32 NumEntries = DataStorage.Num();
+	Ar << NumEntries;
+
+	// Load container
+	if (Ar.IsLoading())
+	{
+		if (!ensure(NumEntries >= 0))
+		{
+			return false;
+		}
+
+		DataStorage.Empty(NumEntries);
+
+		for (int32 Index = 0; Index < NumEntries; ++Index)
+		{
+			FPCGSourceDataStorageKey Key;
+
+			Ar << Key.Label;
+			Ar << Key.Hash;
+
+			// @todo_pcg: Write a custom helper 'SerializeSharedStruct' in a future pass to avoid the copy overhead.
+			FInstancedStruct InstancedValue;
+			InstancedValue.Serialize(Ar);
+
+			if (Ar.IsError())
+			{
+				DataStorage.Empty();
+				return false;
+			}
+
+			if (InstancedValue.IsValid())
+			{
+				FPCGSourceDataStorageValue Value;
+				Value.Data = FSharedStruct::Make(InstancedValue.GetScriptStruct(), InstancedValue.GetMemory());
+				DataStorage.Add(Key, MoveTemp(Value));
+			}
+		}
+	}
+	// Save container
+	else if (Ar.IsSaving())
+	{
+		for (TPair<FPCGSourceDataStorageKey, FPCGSourceDataStorageValue>& Pair : DataStorage)
+		{
+			FPCGSourceDataStorageKey& Key = Pair.Key;
+			FPCGSourceDataStorageValue& Value = Pair.Value;
+
+			Ar << Key.Label;
+			Ar << Key.Hash;
+
+			// @todo_pcg: Much like loading above, could be replaced with a custom serializer for the FSharedStruct.
+			FInstancedStruct InstancedValue;
+			InstancedValue.InitializeAs(Value.Data.GetScriptStruct(), Value.Data.GetMemory());
+			InstancedValue.Serialize(Ar);
+		}
+	}
+
+	return true;
 }
 
 FPCGSourceDataContainer& FPCGSourceDataContainer::operator=(const FPCGSourceDataContainer& Other)

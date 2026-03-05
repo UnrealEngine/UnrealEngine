@@ -71,6 +71,9 @@ struct FPCGSourceDataContainer
 	PCG_API FPCGSourceDataContainer& operator=(const FPCGSourceDataContainer& Other);
 	PCG_API FPCGSourceDataContainer& operator=(FPCGSourceDataContainer&& Other);
 
+	/** Custom serialization for the container. Serializes type-erased FSharedStruct payloads via FInstancedStruct. */
+	bool Serialize(FArchive& Ar);
+
 #if WITH_EDITOR
 	/** Store data of type T within the storage container. */
 	template <CPCGSourceDataCompatibleType T>
@@ -122,11 +125,20 @@ private:
 #endif // WITH_EDITOR
 };
 
+template<>
+struct TStructOpsTypeTraits<FPCGSourceDataContainer> : public TStructOpsTypeTraitsBase2<FPCGSourceDataContainer>
+{
+	enum
+	{
+		WithSerializer = true
+	};
+};
+
 template <CPCGSourceDataCompatibleType T>
 FConstSharedStruct FPCGSourceDataStorageValue::GetAs() const
 {
 #if WITH_EDITOR
-	if (!ensure(Data.GetPtr<T>() || !Data.IsValid()))
+	if (!(Data.GetPtr<T>() || !Data.IsValid()))
 	{
 		const FString RequestedType = T::StaticStruct()->GetName();
 		const FString StoredType = Data.GetScriptStruct()->GetName();
@@ -141,7 +153,7 @@ template <CPCGSourceDataCompatibleType T>
 FSharedStruct FPCGSourceDataStorageValue::GetAsMutable()
 {
 #if WITH_EDITOR
-	if (!ensure(Data.GetPtr<T>() || !Data.IsValid()))
+	if (!(Data.GetPtr<T>() || !Data.IsValid()))
 	{
 		const FString RequestedType = T::StaticStruct()->GetName();
 		const FString StoredType = Data.GetScriptStruct()->GetName();
