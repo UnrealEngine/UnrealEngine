@@ -265,6 +265,10 @@ class MULTISERVERREPLICATION_API UProxyBackendChildNetConnection : public UChild
 public:
 
 	virtual void HandleClientPlayer(APlayerController* PC, UNetConnection* NetConnection);
+	
+protected:
+
+	virtual void RemoveLocalPlayer(UGameInstance* GameInstance, ULocalPlayer* LocalPlayer) override;
 };
 
 /** 

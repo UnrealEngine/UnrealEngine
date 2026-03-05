@@ -1539,6 +1539,11 @@ void UChildConnection::CleanUp()
 	Driver = NULL;
 }
 
+void UChildConnection::RemoveLocalPlayer(UGameInstance* GameInstance, ULocalPlayer* LocalPlayer)
+{
+	GameInstance->RemoveLocalPlayer(LocalPlayer);
+}
+
 void UChildConnection::CloseAndRemoveChild(UE::Net::ECloseChildFlags Flags)
 {
 	UE_LOG(LogNet, Log, TEXT("[%s:%s] Closing child connection %s."), *GetNameSafe(GetDriver()), *GetNameSafe(Parent), *GetName());
@@ -1576,7 +1581,7 @@ void UChildConnection::CloseAndRemoveChild(UE::Net::ECloseChildFlags Flags)
 					{
 						UE_LOG(LogNet, Log, TEXT("[%s:%s] Remove local player %s."), *GetNameSafe(GetDriver()), *GetNameSafe(Parent), *GetNameSafe(LocalPlayer));
 
-						GameInstance->RemoveLocalPlayer(LocalPlayer);
+						RemoveLocalPlayer(GameInstance, LocalPlayer);
 					}
 				}
 			}

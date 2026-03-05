@@ -326,7 +326,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 		const FPlatformUserId DummyClientId = FPlatformUserId::CreateFromInternalId(ProxyNetDriver->GetNextGameServerClientId());
 		ULocalPlayer* DummyPlayer = NewObject<ULocalPlayer>(GEngine, GEngine->LocalPlayerClass);
 		DummyPlayer->SetConnectionIdentifier(ParentClientHandshakeId);
-		ProxyNetDriver->GetWorld()->GetGameInstance()->AddLocalPlayer(DummyPlayer, DummyClientId);
+		ProxyNetDriver->GetWorld()->GetGameInstance()->UGameInstance::AddLocalPlayer(DummyPlayer, DummyClientId);
 
 		FURL URL = GameServerConnectionState->GameServerURL;
 		
@@ -369,7 +369,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 		const FPlatformUserId GameServerClientId = FPlatformUserId::CreateFromInternalId(ProxyNetDriver->GetNextGameServerClientId());
 		ULocalPlayer* NewPlayer = NewObject<ULocalPlayer>(GEngine, GEngine->LocalPlayerClass);
 		NewPlayer->SetConnectionIdentifier(ChildClientHandshakeId);
-		ProxyNetDriver->GetWorld()->GetGameInstance()->AddLocalPlayer(NewPlayer, GameServerClientId);
+		ProxyNetDriver->GetWorld()->GetGameInstance()->UGameInstance::AddLocalPlayer(NewPlayer, GameServerClientId);
 
 		// The new player will use the same unique identifier as the incoming proxy connection so that it will be propogated up to 
 		// the game servers through UNetConnection::PlayerId. This way each game server's incoming connection will have a PlayerId 
@@ -472,6 +472,11 @@ void UProxyBackendNetConnection::HandleClientPlayer(APlayerController* NewPlayer
 		UFunction* Function = ANoPawnPlayerController::StaticClass()->FindFunctionByName(TEXT("ServerEnableReplicationToConnection"));
 		GameServerConnection->Driver->ProcessRemoteFunction(Cast<ANoPawnPlayerController>(NewPlayerController), Function, &bEnableReplication, nullptr, nullptr);
 	}
+}
+
+void UProxyBackendChildNetConnection::RemoveLocalPlayer(UGameInstance* GameInstance, ULocalPlayer* LocalPlayer)
+{
+	GameInstance->UGameInstance::RemoveLocalPlayer(LocalPlayer);
 }
 
 void UProxyBackendChildNetConnection::HandleClientPlayer(APlayerController* NewPlayerController, UNetConnection* GameServerConnection)

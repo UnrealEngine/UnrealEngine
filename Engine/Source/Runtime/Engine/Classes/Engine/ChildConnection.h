@@ -110,4 +110,7 @@ public:
 
 private:
 	void AssignConnectionHandle();
+
+protected:
+	virtual void RemoveLocalPlayer(UGameInstance* GameInstance, ULocalPlayer* LocalPlayer);
 };
