@@ -65,10 +65,12 @@
 #include "MuCO/CustomizableObjectInstanceAssetUserData.h"
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuCOE/Nodes/CONodeRemoveMesh.h"
+#include "MuCOE/Nodes/CONodeTransformInMesh.h"
 #include "MuT/NodeMeshClipWithMesh.h"
 #include "MuT/NodeMeshExternal.h"
 #include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshTransform.h"
+#include "MuT/NodeMeshTransformInMesh.h"
 #include "MuT/NodeMeshTransformWithBone.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -3124,7 +3126,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		}
 		else
 		{
-			const FText ErrorMsg = LOCTEXT("Base mesh missing", "The clip mesh with mesh node requires an input base mesh.");
+			const FText ErrorMsg = LOCTEXT("ClipMeshWithMesh_Base_Mesh_missing", "The Clip Mesh with Mesh node requires an input base mesh.");
 			GenerationContext.Log(ErrorMsg, ClipMeshWithMeshNode, EMessageSeverity::Error);
 		}
 		
@@ -3159,7 +3161,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		}
 		else
 		{
-			const FText ErrorMsg = LOCTEXT("Clipping mesh missing", "The clip mesh with mesh node requires an input clip mesh.");
+			const FText ErrorMsg = LOCTEXT("ClipMeshWithMesh_Clipping_Mesh_missing", "The Clip Mesh with Mesh node requires an input clipping mesh.");
 			GenerationContext.Log(ErrorMsg, ClipMeshWithMeshNode, EMessageSeverity::Error);
 		}
 		
@@ -3178,6 +3180,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		{
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> BaseMeshCoreNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, FMutableSourceMeshData(), false, true);
 			RemoveNode->Source = BaseMeshCoreNode;
+		}
+		else
+		{
+			const FText ErrorMsg = LOCTEXT("RemoveMesh_Remove_Mesh_missing", "The Remove Mesh node requires an input base mesh.");
+			GenerationContext.Log(ErrorMsg, RemoveMeshNode, EMessageSeverity::Error);
 		}
 		
 		// Remove Mesh
@@ -3199,6 +3206,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			
 			GenerationContext.MeshGenerationFlags.Pop();
 		}
+		else
+		{
+			const FText ErrorMsg = LOCTEXT("RemoveMesh_Remove_Mesh_missing", "The Remove Mesh node requires an input remove mesh.");
+			GenerationContext.Log(ErrorMsg, RemoveMeshNode, EMessageSeverity::Error);
+		}
 		
 		Result = RemoveNode;
 	}
@@ -3211,18 +3223,93 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		TransformNode->BoneName = *TransformWithBoneNode->BoneName;
 		TransformNode->ThresholdFactor = TransformWithBoneNode->ThresholdFactor;
 
-		const UEdGraphPin* SourceMeshPin = TransformWithBoneNode->BaseMeshPin.Get();
-		check(SourceMeshPin);
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SourceMeshPin))
+		const UEdGraphPin* BaseMeshPin = TransformWithBoneNode->BaseMeshPin.Get();
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*BaseMeshPin))
 		{
 			TransformNode->Source = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
 		}
+		else
+		{
+			const FText ErrorMsg = LOCTEXT("TransformWithBone_Base_Mesh_missing", "The Transform With Bone node requires an input base mesh.");
+			GenerationContext.Log(ErrorMsg, TransformWithBoneNode, EMessageSeverity::Error);
+		}
 		
 		const UEdGraphPin* TransformPin = TransformWithBoneNode->TransformPin.Get();
-		check(TransformPin);
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TransformPin))
 		{
 			TransformNode->MatrixNode = GenerateMutableSourceTransform(ConnectedPin, GenerationContext);
+		}
+		else
+		{
+			const FText ErrorMsg = LOCTEXT("TransformWithBone_Transform_missing", "The Transform With Bone node requires an input transform.");
+			GenerationContext.Log(ErrorMsg, TransformWithBoneNode, EMessageSeverity::Error);
+		}
+	}
+	
+	
+	else if (const UCONodeTransformInMesh* TransformInMeshNode = Cast<UCONodeTransformInMesh>(Node))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshTransformInMesh> TransformNode = new UE::Mutable::Private::NodeMeshTransformInMesh();
+		Result = TransformNode;
+
+		// Input mesh
+		const UEdGraphPin* BaseMeshPin = TransformInMeshNode->BaseMeshPin.Get();
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*BaseMeshPin))
+		{
+			TransformNode->SourceMesh = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
+		}
+		else
+		{
+			const FText ErrorMsg = LOCTEXT("TransformInMesh_Base_Mesh_missing", "The Transform In mesh node requires an input base mesh.");
+			GenerationContext.Log(ErrorMsg, TransformInMeshNode, EMessageSeverity::Error);
+		}
+		
+		// transform to apply to the source mesh
+		const UEdGraphPin* TransformPin = TransformInMeshNode->TransformMeshPin.Get();
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TransformPin))
+		{
+			TransformNode->MatrixNode = GenerateMutableSourceTransform(ConnectedPin, GenerationContext);
+		}
+		else
+		{
+			const FText ErrorMsg = LOCTEXT("TransformInMesh_Transform_missing", "The Transform In mesh node requires an input transform.");
+			GenerationContext.Log(ErrorMsg, TransformInMeshNode, EMessageSeverity::Error);
+		}
+		
+		// Bounding Mesh
+		const UEdGraphPin* BoundingMeshPin = TransformInMeshNode->BoundingMeshPin.Get();
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*BoundingMeshPin))
+		{
+			constexpr EMutableMeshConversionFlags BoundingMeshFlags =
+				EMutableMeshConversionFlags::IgnoreSkinning |
+				EMutableMeshConversionFlags::IgnorePhysics |
+				EMutableMeshConversionFlags::IgnoreMorphs |
+				EMutableMeshConversionFlags::IgnoreTexCoords |
+				EMutableMeshConversionFlags::IgnoreAUD |
+				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				
+			GenerationContext.MeshGenerationFlags.Push(BoundingMeshFlags);
+			{
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> BoundingMesh = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, FMutableSourceMeshData(), false, true);
+				
+				// Apply the transform defined within the node to the bounding mesh
+				if (const FMatrix Matrix = TransformInMeshNode->BoundingMeshTransform.ToMatrixWithScale(); Matrix != FMatrix::Identity)
+				{
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshTransform> TransformMesh = new UE::Mutable::Private::NodeMeshTransform();
+					TransformMesh->Source = BoundingMesh;
+
+					TransformMesh->Transform = FMatrix44f(Matrix);
+					BoundingMesh = TransformMesh;
+				}
+				
+				TransformNode->BoundingMesh = BoundingMesh;
+			}
+			GenerationContext.MeshGenerationFlags.Pop();
+		}
+		else
+		{
+			const FText ErrorMsg = LOCTEXT("TransformInMesh_Bounding_Mesh_missing", "The Transform In mesh node requires an input Bounding Mesh.");
+			GenerationContext.Log(ErrorMsg, TransformInMeshNode, EMessageSeverity::Error);
 		}
 	}
 	

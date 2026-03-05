@@ -62,6 +62,7 @@
 #include "MuCOE/CompileRequest.h"
 #include "MuCOE/CustomizableObjectInstanceFactory.h"
 #include "MessageLogModule.h"
+#include "Nodes/CONodeTransformInMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectEditor)
 
@@ -943,6 +944,11 @@ void FCustomizableObjectEditor::ShowGizmoClipMesh(UCustomizableObjectNode& Node,
 
 		Viewport->ShowGizmoClipMesh(Node, Transform, *ClipMesh, LODIndex, SectionIndex, MaterialSlotIndex);
 	}
+	else
+	{
+		// If the mesh to set is not valid ensure the viewport shows no mesh.
+		Viewport->HideGizmoClipMesh();
+	}
 }
 
 
@@ -963,6 +969,7 @@ void FCustomizableObjectEditor::HideGizmoClipMesh()
 		const UObject* Node = *NodeIt;
 		if (Node->IsA<UCustomizableObjectNodeModifierClipWithMesh>() ||
 			Node->IsA<UCustomizableObjectNodeModifierTransformInMesh>() ||
+			Node->IsA<UCONodeTransformInMesh>() ||
 			Node->IsA<UCONodeClipMeshWithMesh>())
 		{
 			GraphEditor->ClearSelectionSet();
@@ -1640,6 +1647,13 @@ void FCustomizableObjectEditor::OnSelectedGraphNodesChanged(const FGraphPanelSel
 			if (const UEdGraphPin* Pin = NodeModifierTransformInMesh->BoundingMeshPin.Get())
 			{
 				ShowGizmoClipMesh(*NodeModifierTransformInMesh, &NodeModifierTransformInMesh->BoundingMeshTransform, *Pin);
+			}
+		}
+		else if (UCONodeTransformInMesh* NodeTransformInMesh = Cast<UCONodeTransformInMesh>(Objects[0]))
+		{
+			if (const UEdGraphPin* Pin = NodeTransformInMesh->BoundingMeshPin.Get())
+			{
+				ShowGizmoClipMesh(*NodeTransformInMesh, &NodeTransformInMesh->BoundingMeshTransform, *Pin);
 			}
 		}
 		else if (UCustomizableObjectNodeProjectorConstant* NodeProjectorConstant = Cast<UCustomizableObjectNodeProjectorConstant>(Objects[0]))

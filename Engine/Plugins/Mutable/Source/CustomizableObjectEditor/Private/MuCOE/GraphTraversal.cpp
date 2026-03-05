@@ -32,6 +32,7 @@
 #include "Nodes/CONodeClipMeshWithMesh.h"
 #include "Nodes/CONodeRemoveMesh.h"
 #include "Nodes/CONodeTransformWithBone.h"
+#include "Nodes/CONodeTransformInMesh.h"
 #include "UObject/UObjectIterator.h"
 
 
@@ -785,6 +786,14 @@ const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLo
 	else if (const UCONodeTransformWithBone* NodeTransformWithBone = Cast<UCONodeTransformWithBone>(Node))
 	{
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*NodeTransformWithBone->BaseMeshPin.Get()))
+		{
+			return FindMeshBaseSource(*ConnectedPin, bOnlyLookForStaticMesh, MacroContext);
+		}
+	}
+	
+	else if (const UCONodeTransformInMesh* NodeTransformWithMesh = Cast<UCONodeTransformInMesh>(Node))
+	{
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*NodeTransformWithMesh->BaseMeshPin.Get()))
 		{
 			return FindMeshBaseSource(*ConnectedPin, bOnlyLookForStaticMesh, MacroContext);
 		}

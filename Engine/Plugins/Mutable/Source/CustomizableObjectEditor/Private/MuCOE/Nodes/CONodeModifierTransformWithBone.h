@@ -27,6 +27,7 @@ public:
 
 	// UCustomizableObjectNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual bool IsExperimental() const override {return true;};
 
 	// UCustomizableObjectNodeModifierBase interface
 	virtual UEdGraphPin* GetOutputPin() const override;

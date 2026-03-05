@@ -55,6 +55,7 @@
 #include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshTable.h"
 #include "MuT/NodeMeshTransform.h"
+#include "MuT/NodeMeshTransformInMesh.h"
 #include "MuT/NodeMeshTransformWithBone.h"
 #include "MuT/NodeModifierMeshClipDeform.h"
 #include "MuT/NodeModifierMeshClipMorphPlane.h"
@@ -108,6 +109,7 @@ static const char* MutableNodeNames[] =
 	"MeshClipWithMesh",
 	"MeshRemoveMesh",
 	"MeshTransformWithBone",
+	"MeshTransformInMesh",
 	"MeshApplyPose",
 	"MeshVariation",
 	"MeshReshape",
@@ -939,7 +941,6 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	else if (ParentNodeType == UE::Mutable::Private::NodeMeshTransformWithBone::GetStaticType())
 	{
 		const UE::Mutable::Private::NodeMeshTransformWithBone* NodeMeshTransformWithBone = StaticCast<UE::Mutable::Private::NodeMeshTransformWithBone*>(ParentNode);
-		
 		AddChildFunc(NodeMeshTransformWithBone->Source.get(), TEXT("SOURCE"));
 		AddChildFunc( NodeMeshTransformWithBone->MatrixNode.get(), TEXT("TRANSFORM"));
 	}
@@ -948,6 +949,14 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	{
 		const UE::Mutable::Private::NodeMeshTransform* NodeMeshTransform = StaticCast<UE::Mutable::Private::NodeMeshTransform*>(ParentNode);
 		AddChildFunc(NodeMeshTransform->Source.get(), TEXT("SOURCE"));
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeMeshTransformInMesh::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeMeshTransformInMesh* NodeMeshTransformInMesh = StaticCast<UE::Mutable::Private::NodeMeshTransformInMesh*>(ParentNode);
+		AddChildFunc(NodeMeshTransformInMesh->SourceMesh.get(), TEXT("SOURCE"));
+		AddChildFunc(NodeMeshTransformInMesh->BoundingMesh.get(), TEXT("BOUNDS"));
+		AddChildFunc(NodeMeshTransformInMesh->MatrixNode.get(), TEXT("TRANSFORM"));
 	}
 	
 	else

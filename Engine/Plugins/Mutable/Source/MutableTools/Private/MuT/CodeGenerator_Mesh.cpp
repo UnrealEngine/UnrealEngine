@@ -7,6 +7,7 @@
 #include "ASTOpMeshRemoveMask.h"
 #include "ASTOpMeshSkeletalMeshBreak.h"
 #include "ASTOpMeshTransformWithBone.h"
+#include "ASTOpMeshTransformWithBoundingMesh.h"
 #include "Containers/Array.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/Layout.h"
@@ -60,6 +61,7 @@
 #include "MuT/NodeMeshTransform.h"
 #include "MuT/NodeMeshVariation.h"
 #include "MuT/NodeMeshSkeletalMeshBreak.h"
+#include "MuT/NodeMeshTransformInMesh.h"
 #include "MuT/NodeMeshTransformWithBone.h"
 #include "MuT/Table.h"
 #include "MuT/TablePrivate.h"
@@ -102,6 +104,7 @@ namespace UE::Mutable::Private
 		case Node::EType::MeshClipWithMesh: Result = GenerateMesh_ClipWithMesh(StaticOptions, InOptions, static_cast<const NodeMeshClipWithMesh*>(Node)); break;
 		case Node::EType::MeshRemoveMesh: Result = GenerateMesh_RemoveMesh(StaticOptions, InOptions, static_cast<const NodeMeshRemoveMesh*>(Node)); break;
 		case Node::EType::MeshTransformWithBone: Result = GenerateMesh_TransformWithBone(StaticOptions, InOptions, static_cast<const NodeMeshTransformWithBone*>(Node)); break;
+		case Node::EType::MeshTransformInMesh: Result = GenerateMesh_TransformInMesh(StaticOptions, InOptions, static_cast<const NodeMeshTransformInMesh*>(Node)); break;
 		case Node::EType::MeshApplyPose: Result = GenerateMesh_ApplyPose(StaticOptions, InOptions, static_cast<const NodeMeshApplyPose*>(Node)); break;
 		case Node::EType::MeshVariation: Result = GenerateMesh_Variation(StaticOptions, InOptions, static_cast<const NodeMeshVariation*>(Node)); break;
 		case Node::EType::MeshTable: Result = GenerateMesh_Table(StaticOptions, InOptions, static_cast<const NodeMeshTable*>(Node)); break;
@@ -1216,33 +1219,32 @@ namespace UE::Mutable::Private
 	
 	FMeshTask CodeGenerator::GenerateMesh_TransformWithBone(const FMeshGenerationStaticOptions& InStaticOptions, FMeshOptionsTask InOptions, const NodeMeshTransformWithBone* InNode)
 	{
-		const NodeMeshTransformWithBone* TransformWithBoneNode = static_cast<const NodeMeshTransformWithBone*>(InNode);
-		const void* MessageContext = TransformWithBoneNode->GetMessageContext();
+		const void* MessageContext = InNode->GetMessageContext();
 		
-		if (!TransformWithBoneNode->Source)
+		if (!InNode->Source)
 		{
 			// This argument is required
 			ErrorLog->Add("Mesh Transform with Bone source node is not set.", ELMT_ERROR, MessageContext);
 			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
 		}
 		
-		if (!TransformWithBoneNode->MatrixNode)
+		// Generate the source mesh
+		FMeshTask MeshGenerationTask = GenerateMesh(InStaticOptions, InOptions, InNode->Source);
+		
+		if (!InNode->MatrixNode)
 		{
 			// This argument is required
 			ErrorLog->Add("Mesh Transform with Bone transform matrix node is not set.", ELMT_ERROR, MessageContext);
-			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+			return MeshGenerationTask;
 		}
-		
-		// Generate the source mesh
-		FMeshTask MeshGenerationTask = GenerateMesh(InStaticOptions, InOptions, TransformWithBoneNode->Source);
 		
 		// Transform matrix.
 		FMatrixGenerationResult ChildResult;
-		GenerateMatrix(ChildResult, InStaticOptions, TransformWithBoneNode->MatrixNode);
+		GenerateMatrix(ChildResult, InStaticOptions, InNode->MatrixNode);
 		Ptr<ASTOp> MatrixOp = ChildResult.op;
 		
 		return UE::Tasks::Launch(TEXT("MutableMeshTransformWithBone"),
-			[MeshGenerationTask, MatrixOp, BoneName = TransformWithBoneNode->BoneName, ThresholdFactor = TransformWithBoneNode->ThresholdFactor]() mutable
+			[MeshGenerationTask, MatrixOp, BoneName = InNode->BoneName, ThresholdFactor = InNode->ThresholdFactor]() mutable
 			{
 				FMeshGenerationResult SourceMeshGenerationResults = MeshGenerationTask.GetResult();
 
@@ -1257,6 +1259,73 @@ namespace UE::Mutable::Private
 				return SourceMeshGenerationResults;
 			},
 			UE::Tasks::Prerequisites(MeshGenerationTask)
+		);
+	}
+
+	
+	FMeshTask CodeGenerator::GenerateMesh_TransformInMesh(const FMeshGenerationStaticOptions& InStaticOptions, const FMeshOptionsTask InOptions, const NodeMeshTransformInMesh* InNode)
+	{
+		const void* MessageContext = InNode->GetMessageContext();
+		
+		if (!InNode->SourceMesh)
+		{
+			ErrorLog->Add("Mesh Transform In Mesh source node is not set.", ELMT_ERROR, MessageContext);
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+		}
+		
+		// Generate the source mesh
+		FMeshTask SourceMeshTask = GenerateMesh(InStaticOptions, InOptions, InNode->SourceMesh);
+		
+		if (!InNode->MatrixNode)
+		{
+			ErrorLog->Add("Mesh Transform In Mesh transform matrix node is not set.", ELMT_ERROR, MessageContext);
+			return SourceMeshTask;
+		}
+		
+		// Transform matrix.
+		FMatrixGenerationResult ChildResult;
+		GenerateMatrix(ChildResult, InStaticOptions, InNode->MatrixNode);
+		Ptr<ASTOp> MatrixOp = ChildResult.op;
+		
+		if (!InNode->BoundingMesh)
+		{
+			ErrorLog->Add("Mesh Transform In Mesh bounding mesh node is not set.", ELMT_ERROR, MessageContext);
+			return SourceMeshTask;
+		}
+		
+		// Bounding mesh
+		FMeshGenerationStaticOptions BoundingMeshStaticOptions(InStaticOptions);
+		BoundingMeshStaticOptions.ActiveTags.Empty();
+		FMeshGenerationDynamicOptions BoundingMeshDynamicOptions;
+		BoundingMeshDynamicOptions.bLayouts = false;
+		FMeshTask BoundingMeshTask = GenerateMesh(BoundingMeshStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(BoundingMeshDynamicOptions), InNode->BoundingMesh);
+		
+		return UE::Tasks::Launch(TEXT("MutableMeshTransformWithBoundingMeshModifier"),
+			[BoundingMeshTask, SourceMeshTask, MatrixOp, ErrorLog = ErrorLog, MessageContext]() mutable
+			{
+				FMeshGenerationResult BoundingResults = BoundingMeshTask.GetResult();
+				FMeshGenerationResult SourceMeshResults = SourceMeshTask.GetResult();
+
+				Ptr<ASTOpMeshTransformWithBoundingMesh> TransformOp = new ASTOpMeshTransformWithBoundingMesh();
+				TransformOp->source = SourceMeshResults.MeshOp;
+				TransformOp->matrix = MatrixOp;
+				TransformOp->boundingMesh = BoundingResults.MeshOp;
+
+				if (TransformOp->boundingMesh)
+				{
+					ASTOp::EClosedMeshTest IsClosed = TransformOp->boundingMesh->IsClosedMesh();
+					if (IsClosed == ASTOp::EClosedMeshTest::No)
+					{
+						ErrorLog->Add("Bounding mesh used is not closed.", ELMT_WARNING, MessageContext);
+					}
+				}
+
+				FMeshGenerationResult Result = SourceMeshResults;
+				Result.MeshOp = TransformOp;
+						
+				return Result;
+			},
+			UE::Tasks::Prerequisites(SourceMeshTask, BoundingMeshTask)
 		);
 	}
 

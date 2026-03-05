@@ -2397,68 +2397,71 @@ namespace UE::Mutable::Private
 				const NodeModifierMeshTransformInMesh* TypedTransformNode = static_cast<const NodeModifierMeshTransformInMesh*>(Modifier.Node);
 
 				// If a matrix node is not connected, the op won't do anything, so let's not create it at all.
-				if (TypedTransformNode->MatrixNode)
+				if (!TypedTransformNode->MatrixNode)
 				{
-					if (!TypedTransformNode->MatrixNode || !TypedTransformNode->BoundingMesh)
-					{
-						ErrorLog->Add("Bounding mesh or matrix have not been generated", ELMT_ERROR, ErrorContext);
-						continue;
-					}
-
-					// Transform matrix.
-					Ptr<ASTOp> MatrixOp;
-					FMatrixGenerationResult ChildResult;
-					GenerateMatrix(ChildResult, StaticOptions, TypedTransformNode->MatrixNode);
-					MatrixOp = ChildResult.op;
-
-					// Bounding mesh
-					FMeshGenerationStaticOptions ClipStaticOptions(StaticOptions);
-					ClipStaticOptions.ActiveTags.Empty();
-					ClipStaticOptions.ModifiersToIgnore.AddUnique(Modifier);
-					FMeshGenerationDynamicOptions BoundingMeshDynamicOptions;
-					BoundingMeshDynamicOptions.bLayouts = false;
-					FMeshTask BoundingMeshTask = GenerateMesh(ClipStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(BoundingMeshDynamicOptions), TypedTransformNode->BoundingMesh);
-
-					LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshTransformWithBoundingMeshModifier"),
-						[BoundingMeshTask, LastMeshTask, Modifier, MatrixOp, ErrorLog = ErrorLog, ErrorContext]() mutable
-						{
-							FMeshGenerationResult BoundingResults = BoundingMeshTask.GetResult();
-							FMeshGenerationResult LastMeshResults = LastMeshTask.GetResult();
-
-							Ptr<ASTOpMeshTransformWithBoundingMesh> TransformOp = new ASTOpMeshTransformWithBoundingMesh();
-							TransformOp->source = LastMeshResults.MeshOp;
-							TransformOp->matrix = MatrixOp;
-							TransformOp->boundingMesh = BoundingResults.MeshOp;
-
-							if (TransformOp->boundingMesh)
-							{
-								ASTOp::EClosedMeshTest IsClosed = TransformOp->boundingMesh->IsClosedMesh();
-								if (IsClosed == ASTOp::EClosedMeshTest::No)
-								{
-									ErrorLog->Add("Mesh used for clipping is not closed.", ELMT_WARNING, ErrorContext);
-								}
-							}
-
-							// Condition to apply the transform op
-							if (Modifier.FinalCondition)
-							{
-								Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
-								ConditionalOp->type = EOpType::ME_CONDITIONAL;
-								ConditionalOp->no = LastMeshResults.MeshOp;
-								ConditionalOp->yes = TransformOp;
-								ConditionalOp->condition = Modifier.FinalCondition;
-								LastMeshResults.MeshOp = ConditionalOp;
-							}
-							else
-							{
-								LastMeshResults.MeshOp = TransformOp;
-							}
-
-							return LastMeshResults;
-						},
-						UE::Tasks::Prerequisites(BoundingMeshTask, LastMeshTask)
-					);
+					ErrorLog->Add("Matrix has not been generated", ELMT_ERROR, ErrorContext);
+					continue;
 				}
+				else if (!TypedTransformNode->BoundingMesh)
+				{
+					ErrorLog->Add("Bounding mesh has not been generated", ELMT_ERROR, ErrorContext);
+					continue;
+				}
+				
+				// Transform matrix.
+				Ptr<ASTOp> MatrixOp;
+				FMatrixGenerationResult ChildResult;
+				GenerateMatrix(ChildResult, StaticOptions, TypedTransformNode->MatrixNode);
+				MatrixOp = ChildResult.op;
+
+				// Bounding mesh
+				FMeshGenerationStaticOptions BoundingMeshStaticOptions(StaticOptions);
+				BoundingMeshStaticOptions.ActiveTags.Empty();
+				BoundingMeshStaticOptions.ModifiersToIgnore.AddUnique(Modifier);
+				FMeshGenerationDynamicOptions BoundingMeshDynamicOptions;
+				BoundingMeshDynamicOptions.bLayouts = false;
+				FMeshTask BoundingMeshTask = GenerateMesh(BoundingMeshStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(BoundingMeshDynamicOptions), TypedTransformNode->BoundingMesh);
+
+				LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshTransformWithBoundingMeshModifier"),
+					[BoundingMeshTask, LastMeshTask, Modifier, MatrixOp, ErrorLog = ErrorLog, ErrorContext]() mutable
+					{
+						FMeshGenerationResult BoundingResults = BoundingMeshTask.GetResult();
+						FMeshGenerationResult LastMeshResults = LastMeshTask.GetResult();
+
+						Ptr<ASTOpMeshTransformWithBoundingMesh> TransformOp = new ASTOpMeshTransformWithBoundingMesh();
+						TransformOp->source = LastMeshResults.MeshOp;
+						TransformOp->matrix = MatrixOp;
+						TransformOp->boundingMesh = BoundingResults.MeshOp;
+
+						if (TransformOp->boundingMesh)
+						{
+							ASTOp::EClosedMeshTest IsClosed = TransformOp->boundingMesh->IsClosedMesh();
+							if (IsClosed == ASTOp::EClosedMeshTest::No)
+							{
+								ErrorLog->Add("Mesh used for the mesh transformation is not closed.", ELMT_WARNING, ErrorContext);
+							}
+						}
+
+						// Condition to apply the transform op
+						if (Modifier.FinalCondition)
+						{
+							Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+							ConditionalOp->type = EOpType::ME_CONDITIONAL;
+							ConditionalOp->no = LastMeshResults.MeshOp;
+							ConditionalOp->yes = TransformOp;
+							ConditionalOp->condition = Modifier.FinalCondition;
+							LastMeshResults.MeshOp = ConditionalOp;
+						}
+						else
+						{
+							LastMeshResults.MeshOp = TransformOp;
+						}
+
+						return LastMeshResults;
+					},
+					UE::Tasks::Prerequisites(BoundingMeshTask, LastMeshTask)
+				);
+
 			}
 			else if (Modifier.Node->GetType() == NodeModifierMeshTransformWithBone::GetStaticType())
 			{

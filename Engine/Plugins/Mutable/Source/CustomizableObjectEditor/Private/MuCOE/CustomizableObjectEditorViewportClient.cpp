@@ -45,6 +45,7 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/LoadUtils.h"
 #include "Nodes/CONodeClipMeshWithMesh.h"
+#include "Nodes/CONodeTransformInMesh.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
@@ -158,8 +159,8 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 		ClipMeshMaterial = TStrongObjectPtr<UMaterial>(UMaterial::GetDefaultMaterial(MD_Surface));
 	}
 	
-	const float FOVMin = 5.f;
-	const float FOVMax = 170.f;
+	constexpr float FOVMin = 5.f;
+	constexpr float FOVMax = 170.f;
 	ViewFOV = FMath::Clamp<float>(53.43f, FOVMin, FOVMax);
 
 	SetRealtime(true);
@@ -173,7 +174,7 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 	
 	StateChangeShowGeometryDataFlag = false;
 
-	// Register delegate to update the show flags when the post processing is turned on or off
+	// Register delegate to update the show flags when the post-processing is turned on or off
 	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddRaw(this, &FCustomizableObjectEditorViewportClient::OnAssetViewerSettingsChanged);
 	// Set correct flags according to current profile settings
 	SetAdvancedShowFlagsForScene(UAssetViewerSettings::Get()->Profiles[GetMutableDefault<UEditorPerProjectUserSettings>()->AssetViewerProfileIndex].bPostProcessingEnabled);
@@ -232,7 +233,7 @@ void FCustomizableObjectEditorViewportClient::Draw(const FSceneView* View, FPrim
 				// Draw outer light cone
 				DrawWireSphereCappedCone(PDI, TransformNoScale, SpotLightComp->AttenuationRadius, SpotLightComp->OuterConeAngle, 32, 8, 10, FColor(200, 255, 255), SDPG_World);
 
-				// Draw inner light cone (if non zero)
+				// Draw inner light cone (if non-zero)
 				if (SpotLightComp->InnerConeAngle > UE_KINDA_SMALL_NUMBER)
 				{
 					DrawWireSphereCappedCone(PDI, TransformNoScale, SpotLightComp->AttenuationRadius, SpotLightComp->InnerConeAngle, 32, 8, 10, FColor(150, 200, 255), SDPG_World);
@@ -647,6 +648,10 @@ void FCustomizableObjectEditorViewportClient::ShowGizmoClipMesh(UCustomizableObj
 	{
 		TransformExternallyChangedDelegateHandle = NodeClipMeshWithMesh->TransformChangedDelegate.AddSP(this, &FCustomizableObjectEditorViewportClient::UpdateGizmoClipMeshTransform);
 	}
+	else if (UCONodeTransformInMesh* NodeTransformInMesh = Cast<UCONodeTransformInMesh>(ClipMeshNode.Get()))
+	{
+		TransformExternallyChangedDelegateHandle = NodeTransformInMesh->TransformChangedDelegate.AddSP(this, &FCustomizableObjectEditorViewportClient::UpdateGizmoClipMeshTransform);
+	}
 	else
 	{
 		unimplemented();
@@ -712,6 +717,10 @@ void FCustomizableObjectEditorViewportClient::HideGizmoClipMesh()
 			else if (UCONodeClipMeshWithMesh* NodeClipMeshWithMesh = Cast<UCONodeClipMeshWithMesh>(ClipMeshNode.Get()))
 			{
 				NodeClipMeshWithMesh->TransformChangedDelegate.Remove(TransformExternallyChangedDelegateHandle);
+			}
+			else if (UCONodeTransformInMesh* NodeTransformInMesh = Cast<UCONodeTransformInMesh>(ClipMeshNode.Get()))
+			{
+				NodeTransformInMesh->TransformChangedDelegate.Remove(TransformExternallyChangedDelegateHandle);
 			}
 			else
 			{
