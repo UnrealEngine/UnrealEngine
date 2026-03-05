@@ -5,7 +5,7 @@
 #include "PCGContext.h"
 
 #include "Data/PCGSpatialData.h"
-
+#include "Engine/EngineTypes.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 
 #include "PVData.generated.h"
@@ -104,6 +104,9 @@ struct FPVVisualizationSettings
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
 	float GizmoScale = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings)
+	TEnumAsByte<ESceneDepthPriorityGroup> DepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World;
 	
 	FName GetGroupToFilter() const
 	{

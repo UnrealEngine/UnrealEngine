@@ -3,6 +3,7 @@
 #include "PVImporter_StaticMesh.h"
 
 #include "Helpers/PVImportHelpers.h"
+#include "Helpers/PVDynamicMeshHelpers.h"
 #include "Utils/PVDynamicMeshVertexAttribute.h"
 
 #include "Engine/StaticMesh.h"
@@ -12,36 +13,23 @@
 #include "ConversionUtils/SceneComponentToDynamicMesh.h"
 #include "Selections/MeshConnectedComponents.h"
 
-using FBooleanVertexAttribute = PV::DynamicMeshHelper::FBooleanVertexAttribute;
-using FIntVertexAttribute = PV::DynamicMeshHelper::FIntVertexAttribute;
-using FFloatVertexAttribute = PV::DynamicMeshHelper::FFloatVertexAttribute;
+namespace PV::StaticMeshImport
+{
+using FBooleanVertexAttribute = PV::ImportHelper::FBooleanVertexAttribute;
+using FIntVertexAttribute = PV::ImportHelper::FIntVertexAttribute;
+using FFloatVertexAttribute = PV::ImportHelper::FFloatVertexAttribute;
+
+using FIndex2i = UE::Geometry::FIndex2i;
+using FIndex3i = UE::Geometry::FIndex3i;
+using FDynamicMesh3 = UE::Geometry::FDynamicMesh3;
+using FAxisAlignedBox3d = UE::Geometry::FAxisAlignedBox3d;
+using FDynamicMeshAABBTree3 = UE::Geometry::FDynamicMeshAABBTree3;
+using FMeshConnectedComponents = UE::Geometry::FMeshConnectedComponents;
+using FDynamicMeshQueries3 = UE::Geometry::TMeshQueries<FDynamicMesh3>;
+using FDistPoint3Triangle3d = UE::Geometry::FDistPoint3Triangle3d;
 
 const static PV::TDynamicMeshVertexAttributeDefinition<bool> FillerVertexAttributeDefinition(TEXT("FillerVertex"));
 const static PV::TDynamicMeshVertexAttributeDefinition<int32> FuseToAttributeDefinition(TEXT("FuseTo"));
-
-static void AddBranchCurvesToCollection(FManagedArrayCollection& InCollection, const TArray<TArray<int32>>& BranchCurves, const TFunction<FVector3f(int32)>& GetVertexPosFunc)
-{
-	const static FName BranchCurveGroupName = TEXT("BranchCurves");
-	const static FName CurveAttributeName = TEXT("Curve");
-
-	if (!InCollection.HasGroup(BranchCurveGroupName))
-	{
-		InCollection.AddGroup(BranchCurveGroupName);
-	}
-
-	InCollection.AddElements(BranchCurves.Num(), BranchCurveGroupName);
-
-	TManagedArray<TArray<FVector3f>>& CurveAttribute = InCollection.AddAttribute<TArray<FVector3f>>(CurveAttributeName, BranchCurveGroupName);
-	for (int32 i = 0; i < BranchCurves.Num(); ++i)
-	{
-		const TArray<int32>& BranchCurve = BranchCurves[i];
-		CurveAttribute[i].Reserve(BranchCurve.Num());
-		for (int32 VertexIndex : BranchCurve)
-		{
-			CurveAttribute[i].Add(GetVertexPosFunc(VertexIndex));
-		}
-	}
-}
 
 static FVector GenerateFillerVertex(const FVector& Pos1, const FVector& Pos2)
 {
@@ -49,7 +37,7 @@ static FVector GenerateFillerVertex(const FVector& Pos1, const FVector& Pos2)
 	return ((Pos1 + Pos2) * 0.5)  + (Pos1 - Pos2).GetSafeNormal().Cross(FVector::ForwardVector).Cross(FVector::UpVector)/* * 0.01*/;
 }
 
-static void RemoveUnusedVertices(UE::Geometry::FDynamicMesh3& DynamicMesh)
+static void RemoveUnusedVertices(FDynamicMesh3& DynamicMesh)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(OrphanRemoval);
 
@@ -57,7 +45,7 @@ static void RemoveUnusedVertices(UE::Geometry::FDynamicMesh3& DynamicMesh)
 	DynamicMesh.CompactInPlace();
 }
 
-static bool FilterTrianglesUsingMaterials(UE::Geometry::FDynamicMesh3& DynamicMesh, const UStaticMesh* StaticMesh, const TArray<FName>& MaterialsToKeep)
+static bool FilterTrianglesUsingMaterials(FDynamicMesh3& DynamicMesh, const UStaticMesh* StaticMesh, const TArray<FName>& MaterialsToKeep)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(KeepMaterial);
 
@@ -100,7 +88,7 @@ static bool FilterTrianglesUsingMaterials(UE::Geometry::FDynamicMesh3& DynamicMe
 	return true;
 }
 
-static void ComputeNormals(UE::Geometry::FDynamicMesh3& DynamicMesh)
+static void ComputeNormals(FDynamicMesh3& DynamicMesh)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeNormals);
 
@@ -128,7 +116,7 @@ static void ComputeNormals(UE::Geometry::FDynamicMesh3& DynamicMesh)
 }
 
 static void ComputeVerticesCenterAndRadius_Internal_V1(
-	UE::Geometry::FDynamicMesh3& DynamicMesh, 
+	FDynamicMesh3& DynamicMesh, 
 	const TArray<int32>& TriangleIds,
 	FFloatVertexAttribute& VertexScaleAttribute
 )
@@ -142,7 +130,7 @@ static void ComputeVerticesCenterAndRadius_Internal_V1(
 	
 	const TArray<int32> ComponentVertexIndices = PV::DynamicMeshHelper::GetUniqueVertexIndices(DynamicMesh, TriangleIds);
 
-	UE::Geometry::FDynamicMeshAABBTree3 DynamicMeshAABBTree(&DynamicMesh, false);
+	FDynamicMeshAABBTree3 DynamicMeshAABBTree(&DynamicMesh, false);
 	DynamicMeshAABBTree.Build(TriangleIds);
 
 	const static auto ComputeRadius = [](const FVector& Point, const FVector& Normal, const FVector& QueryPosition)->double
@@ -204,7 +192,7 @@ static void ComputeVerticesCenterAndRadius_Internal_V1(
 			continue;
 		}
 
-		const UE::Geometry::FDistPoint3Triangle3d Query = UE::Geometry::TMeshQueries<UE::Geometry::FDynamicMesh3>::TriangleDistance(DynamicMesh, NearTriID, SphereCenter);
+		const FDistPoint3Triangle3d Query = FDynamicMeshQueries3::TriangleDistance(DynamicMesh, NearTriID, SphereCenter);
 		const FVector& ClosestTrianglePoint = Query.ClosestTrianglePoint;
 		const FVector ClosestTrianglePointNormal = DynamicMesh.GetTriBaryNormal(NearTriID, Query.TriangleBaryCoords[0], Query.TriangleBaryCoords[1], Query.TriangleBaryCoords[2]);
 
@@ -228,7 +216,7 @@ static void ComputeVerticesCenterAndRadius_Internal_V1(
 }
 
 static void ComputeVerticesCenterAndRadius_Internal_V2(
-	UE::Geometry::FDynamicMesh3& DynamicMesh, 
+	FDynamicMesh3& DynamicMesh, 
 	const TArray<int32>& TriangleIds,
 	FFloatVertexAttribute& VertexScaleAttribute
 )
@@ -254,7 +242,7 @@ static void ComputeVerticesCenterAndRadius_Internal_V2(
 
 	const TArray<int32> ComponentVertexIndices = PV::DynamicMeshHelper::GetUniqueVertexIndices(DynamicMesh, TriangleIds);
 
-	UE::Geometry::FDynamicMeshAABBTree3 DynamicMeshAABBTree(&DynamicMesh, false);
+	FDynamicMeshAABBTree3 DynamicMeshAABBTree(&DynamicMesh, false);
 	DynamicMeshAABBTree.Build(TriangleIds);
 
 	TArray<FVector> NewVertexPositions;
@@ -279,7 +267,7 @@ static void ComputeVerticesCenterAndRadius_Internal_V2(
 		double HitTriangleDistance = 0;
 		int HitTriangleID = INDEX_NONE;
 		FVector3d HitBaryCoords = FVector3d::Zero();
-		UE::Geometry::FDynamicMeshAABBTree3::FQueryOptions QueryOptions;
+		FDynamicMeshAABBTree3::FQueryOptions QueryOptions;
 		QueryOptions.TriangleFilterF = [&](int32 TriangleID) { return !ThisVertexTriangleIDs.Contains(TriangleID); }; // Make sure to ignore triangles which includes this vertex, otherise we will instantly get a hit on ourselves
 		DynamicMeshAABBTree.FindNearestHitTriangle(Ray, HitTriangleDistance, HitTriangleID, HitBaryCoords, QueryOptions);
 
@@ -398,7 +386,7 @@ static TAutoConsoleVariable<int32> ComputeVerticesCenterVersion(
 );
 
 static void ComputeVerticesCenterAndRadius_Internal(
-	UE::Geometry::FDynamicMesh3& DynamicMesh, 
+	FDynamicMesh3& DynamicMesh, 
 	const TArray<int32>& TriangleIds,
 	FFloatVertexAttribute& VertexScaleAttribute
 )
@@ -416,13 +404,13 @@ static void ComputeVerticesCenterAndRadius_Internal(
 	}
 }
 
-static void ComputeVerticesCenterAndRadius(UE::Geometry::FDynamicMesh3& DynamicMesh, FFloatVertexAttribute& VertexScaleAttribute)
+static void ComputeVerticesCenterAndRadius(FDynamicMesh3& DynamicMesh, FFloatVertexAttribute& VertexScaleAttribute)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeVerticesCenterAndRadius);
 
 	// We execute this per component (detached mesh) as that often correlates to individual branches which significantly improves
 	// the results as we won't accidentally find an opposing vertex in a different branch from the one we're currently operating on. 
-	UE::Geometry::FMeshConnectedComponents ConnectedComponents(&DynamicMesh);
+	FMeshConnectedComponents ConnectedComponents(&DynamicMesh);
 	ConnectedComponents.FindConnectedTriangles(); 
 
 	ParallelFor(ConnectedComponents.Num(), [&](int32 Index)
@@ -432,7 +420,7 @@ static void ComputeVerticesCenterAndRadius(UE::Geometry::FDynamicMesh3& DynamicM
 }
 
 static void ExtractReductionCloud_Internal(
-	const UE::Geometry::FDynamicMesh3& DynamicMesh, 
+	const FDynamicMesh3& DynamicMesh, 
 	const TArray<int32>& TriangleIds, 
 	float SearchRadiusInflate,
 	const FFloatVertexAttribute& VertexScaleAttribute,
@@ -441,7 +429,7 @@ static void ExtractReductionCloud_Internal(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ExtractReductionCloud_Internal);
 		
-	UE::Geometry::FDynamicMeshAABBTree3 DynamicMeshAABBTree(&DynamicMesh, false);
+	FDynamicMeshAABBTree3 DynamicMeshAABBTree(&DynamicMesh, false);
 	DynamicMeshAABBTree.Build(TriangleIds);
 
 	TArray<int32> VertexIndices = PV::DynamicMeshHelper::GetUniqueVertexIndices(DynamicMesh, TriangleIds);
@@ -523,7 +511,7 @@ static void ExtractReductionCloud_Internal(
 }
 	
 static void FuseVerticesUsingFuseAttribute(
-	UE::Geometry::FDynamicMesh3& DynamicMesh,
+	FDynamicMesh3& DynamicMesh,
 	const FIntVertexAttribute& FuseToAttribute,
 	FBooleanVertexAttribute& FillerVertexAttribute
 )
@@ -540,7 +528,7 @@ static void FuseVerticesUsingFuseAttribute(
 	for (int32 i = 0; i < TriangleIndices.Num(); i++)
 	{
 		const int32 TriangleIndex = TriangleIndices[i];
-		const UE::Geometry::FIndex3i VertexIndices = DynamicMesh.GetTriangle(TriangleIndex);
+		const FIndex3i VertexIndices = DynamicMesh.GetTriangle(TriangleIndex);
 
 		TArray<int32, TInlineAllocator<3>> NewTriangleIndices;
 		for (int32 j = 0; j < 3; j++) 
@@ -578,7 +566,7 @@ static void FuseVerticesUsingFuseAttribute(
 }
 
 static void CollapseBranchesToLine(
-	UE::Geometry::FDynamicMesh3& DynamicMesh,
+	FDynamicMesh3& DynamicMesh,
 	const FFloatVertexAttribute& VertexScaleAttribute,
 	FIntVertexAttribute& FuseToAttribute,
 	FBooleanVertexAttribute& FillerVertexAttribute
@@ -586,7 +574,7 @@ static void CollapseBranchesToLine(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CollapseBranchesToLine);
 
-	UE::Geometry::FMeshConnectedComponents ConnectedComponents(&DynamicMesh);
+	FMeshConnectedComponents ConnectedComponents(&DynamicMesh);
 	ConnectedComponents.FindConnectedTriangles();
 
 	ParallelFor(ConnectedComponents.Num(), [&](int32 Index)
@@ -598,7 +586,7 @@ static void CollapseBranchesToLine(
 }
 
 static void FindEndPoints(
-	const UE::Geometry::FDynamicMesh3& DynamicMesh,
+	const FDynamicMesh3& DynamicMesh,
 	FBooleanVertexAttribute& EndPointAttribute,
 	const FBooleanVertexAttribute& FillerVertexAttribute
 )
@@ -626,7 +614,7 @@ static void FindEndPoints(
 
 		for (int32 EdgeID : DynamicMesh.VtxEdgesItr(VertexIndex))
 		{
-			const UE::Geometry::FIndex2i VertexIDs = DynamicMesh.GetEdgeV(EdgeID);
+			const FIndex2i VertexIDs = DynamicMesh.GetEdgeV(EdgeID);
 			const int32 OtherVertexID = VertexIDs.A == VertexIndex ? VertexIDs.B : VertexIDs.A;
 
 			if (FillerVertexAttribute.GetValue(OtherVertexID))
@@ -791,7 +779,7 @@ static void ConnectBranchesToParent(
 }
 
 static void FindRootPoints(
-	const UE::Geometry::FDynamicMesh3& DynamicMesh,
+	const FDynamicMesh3& DynamicMesh,
 	FBooleanVertexAttribute& RootPointAttribute,
 	FBooleanVertexAttribute& EndPointAttribute
 )
@@ -801,7 +789,7 @@ static void FindRootPoints(
 	// This function currently just finds all the end points that are close to the bottom of the plant bounding box and converts them to root points.
 	// This could result in issues if a plant has multiple points touching the floor. 
 
-	const UE::Geometry::FAxisAlignedBox3d BoxBounds = DynamicMesh.GetBounds();
+	const FAxisAlignedBox3d BoxBounds = DynamicMesh.GetBounds();
 
 	for (int32 VertexIndex : EndPointAttribute.FindAllNonZero())
 	{
@@ -817,11 +805,13 @@ static void FindRootPoints(
 	}
 }
 
-PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromStaticMesh(const FPVImportStaticMeshParams& InParams, FManagedArrayCollection& OutCollection)
+}
+
+PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromStaticMesh(const FPVImportStaticMeshParams& InParams, FPVImportStaticMeshOutput& Output)
 {
-	using namespace PV::DynamicMeshHelper;
+	using namespace PV::ImportHelper;
 	
-	TRACE_CPUPROFILER_EVENT_SCOPE(PV::StaticMeshImport::ImportGrowthDataFromStaticMesh);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ImportGrowthDataFromStaticMesh);
 	
 	if (!InParams.StaticMeshAsset)
 	{
@@ -852,26 +842,23 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 
 	if (InParams.DebugState == EPVImportStaticMeshDebugState::InitialMesh)
 	{
-		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		return EImportResult::Success;
+		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
+		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
 	}
 	
 	if (!FilterTrianglesUsingMaterials(DynamicMesh, InParams.StaticMeshAsset, InParams.MaterialsToKeep))
 	{
 		return EImportResult::InvalidMaterialFilter;
 	}
-	
-	if (InParams.DebugState == EPVImportStaticMeshDebugState::KeepMaterial)
-	{
-		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		return EImportResult::Success;
-	}
+
+	const FVector VisualizationOffset = FVector(0, DynamicMesh.GetBounds().Extents().Y * 2, 0);
+	AddDynamicMeshToCollection(DynamicMesh, Output.VisualizationCollection, FTransform(VisualizationOffset));
 
 	ComputeNormals(DynamicMesh);
 	if (InParams.DebugState == EPVImportStaticMeshDebugState::ComputeNormals)
 	{
-		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		return EImportResult::Success;
+		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
+		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
 	}
 
 	ComputeVerticesCenterAndRadius(
@@ -880,9 +867,9 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 	);
 	if (InParams.DebugState == EPVImportStaticMeshDebugState::ComputeVerticesCenterAndRadius)
 	{
-		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		VertexScaleAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
-		return EImportResult::Success;
+		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
+		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
+		VertexScaleAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
 	}
 
 	CollapseBranchesToLine(
@@ -893,10 +880,10 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 	);
 	if (InParams.DebugState == EPVImportStaticMeshDebugState::CollapseBranchesToLine)
 	{
-		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		FuseToAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
-		VertexScaleAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
-		return EImportResult::Success;
+		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
+		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
+		FuseToAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		VertexScaleAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
 	}
 
 	FindEndPoints(
@@ -906,9 +893,9 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 	);
 	if (InParams.DebugState == EPVImportStaticMeshDebugState::FindEndPoints)
 	{
-		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
-		return EImportResult::Success;
+		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
+		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
+		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
 	}
 
 	ConnectBranchesToParent(
@@ -919,9 +906,9 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 	);
 	if (InParams.DebugState == EPVImportStaticMeshDebugState::ConnectBranchesToParent)
 	{
-		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
-		return EImportResult::Success;
+		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
+		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
+		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
 	}
 
 	FindRootPoints(
@@ -931,10 +918,10 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 	);
 	if (InParams.DebugState == EPVImportStaticMeshDebugState::FindRootPoints)
 	{
-		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		RootPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
-		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
-		return EImportResult::Success;
+		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
+		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
+		RootPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
 	}
 
 	auto& FillerVertexAttribute = FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh);
@@ -961,21 +948,35 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 
 	if (InParams.DebugState == EPVImportStaticMeshDebugState::ComputeBranchHierarchies)
 	{
-		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		AddBranchHierarchiesToCollection(BranchHierarchyDescriptions, OutCollection);
-		RootPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
-		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
-		VertexScaleAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
-		LengthFromRootAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
-		NextBranchPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
-
-		return EImportResult::Success;
+		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
+		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
+		AddBranchHierarchiesToCollection(BranchHierarchyDescriptions, DebugCollection);
+		RootPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		VertexScaleAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		LengthFromRootAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		NextBranchPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
 	}
 
-	if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(OutCollection, BranchHierarchyDescriptions))
+	if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(Output.GrowthDataCollection, BranchHierarchyDescriptions))
 	{
 		return EImportResult::FailedToGenerateGrowthData;
 	}
 
+	// Build visualization output
+	{
+		AddDynamicMeshVerticesToCollection(
+			DynamicMesh,
+			EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			VisualizationOffset,
+			Output.VisualizationCollection,
+			PVImportNames::TipVisualizationGroup,
+			PVImportNames::TipVisualizationAttribute
+		);
+
+		AddBranchHierarchiesToCollection(BranchHierarchyDescriptions, Output.VisualizationCollection, VisualizationOffset);
+	}
+
 	return EImportResult::Success;
 }
+

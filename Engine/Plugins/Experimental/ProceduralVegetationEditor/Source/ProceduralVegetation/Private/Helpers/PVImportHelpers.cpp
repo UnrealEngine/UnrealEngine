@@ -1,17 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Helpers/PVImportHelpers.h"
 
-#include "ProceduralVegetationPreset.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
 #include "GeometryCollectionToDynamicMesh.h"
 #include "GeometryCollection/GeometryCollection.h"
 
 #include "Helpers/PVAttributesHelper.h"
+#include "Helpers/PVDynamicMeshHelpers.h"
 
 #include "Engine/StaticMesh.h"
 
-namespace PV::DynamicMeshHelper
+namespace PV::ImportHelper
 {
 	static void ComputeLengthFromRoot(
 		const UE::Geometry::FDynamicMesh3& DynamicMesh,
@@ -46,7 +46,7 @@ namespace PV::DynamicMeshHelper
 			const float PrevLengthFromRoot = LengthFromRootAttribute.GetValue(VertexID);
 			const FVector PrevVertexPosition = DynamicMesh.GetVertex(VertexID);
 
-			const TArray<int32> Neighbours = GetVertexNeighbours(DynamicMesh, VertexID);
+			const TArray<int32> Neighbours = PV::DynamicMeshHelper::GetVertexNeighbours(DynamicMesh, VertexID);
 			for (int32 NeighbourVertexID : Neighbours)
 			{
 				if (!EndPointsAttribute.GetValue(NeighbourVertexID) // Ingore vertex filter for end points as that means we've reached the end of the branch
@@ -306,8 +306,6 @@ namespace PV::DynamicMeshHelper
 		}
 	}
 
-	
-
 	const static TSet<FName> GeometryGroups = {
 		FGeometryCollection::VerticesGroup,
 		FGeometryCollection::FacesGroup,
@@ -379,115 +377,139 @@ namespace PV::DynamicMeshHelper
 	}
 }
 
-const PV::TDynamicMeshVertexAttributeDefinition<float> PV::DynamicMeshHelper::VertexScaleAttributeDefinition(TEXT("VertexScale"));
-const PV::TDynamicMeshVertexAttributeDefinition<bool> PV::DynamicMeshHelper::EndPointAttributeDefinition(TEXT("EndPoint"));
-const PV::TDynamicMeshVertexAttributeDefinition<bool> PV::DynamicMeshHelper::RootPointAttributeDefinition(TEXT("RootPoint"));
-const PV::TDynamicMeshVertexAttributeDefinition<float> PV::DynamicMeshHelper::LengthFromRootAttributeDefinition(TEXT("LengthFromRoot"));
-const PV::TDynamicMeshVertexAttributeDefinition<int32> PV::DynamicMeshHelper::NextBranchPointAttributeDefinition(TEXT("NextBranchPoint"));
+const PV::TDynamicMeshVertexAttributeDefinition<float> PV::ImportHelper::VertexScaleAttributeDefinition(TEXT("VertexScale"));
+const PV::TDynamicMeshVertexAttributeDefinition<bool> PV::ImportHelper::EndPointAttributeDefinition(TEXT("EndPoint"));
+const PV::TDynamicMeshVertexAttributeDefinition<bool> PV::ImportHelper::RootPointAttributeDefinition(TEXT("RootPoint"));
+const PV::TDynamicMeshVertexAttributeDefinition<float> PV::ImportHelper::LengthFromRootAttributeDefinition(TEXT("LengthFromRoot"));
+const PV::TDynamicMeshVertexAttributeDefinition<int32> PV::ImportHelper::NextBranchPointAttributeDefinition(TEXT("NextBranchPoint"));
 
-void PV::DynamicMeshHelper::AddDynamicMeshToCollection(const UE::Geometry::FDynamicMesh3& DynamicMesh, FManagedArrayCollection& InOutCollection, const FTransform& Offset)
+void PV::ImportHelper::AddDynamicMeshToCollection(
+	const UE::Geometry::FDynamicMesh3& DynamicMesh, 
+	FManagedArrayCollection& InOutCollection, 
+	const FTransform& Offset
+)
 {
 	FGeometryCollection MeshGeomCollection;
 
 	UE::Geometry::FGeometryCollectionToDynamicMeshes::FToCollectionOptions Options2;
-	UE::Geometry::FGeometryCollectionToDynamicMeshes::AppendMeshToCollection(MeshGeomCollection, DynamicMesh, Offset, Options2);
+	UE::Geometry::FGeometryCollectionToDynamicMeshes::AppendMeshToCollection(MeshGeomCollection, DynamicMesh, Offset.Inverse(), Options2);
 
 	AppendGeometryFromManagedArrayCollection(MeshGeomCollection, InOutCollection);
 	SetManagedArrayCollectionGeometry(MeshGeomCollection, InOutCollection);
 }
 
-void PV::DynamicMeshHelper::AddBranchHierarchiesToCollection(const TArray<FPVBranchHierarchyDescription>& BranchHierarchyDescriptions, FManagedArrayCollection& OutCollection)
+void PV::ImportHelper::AddDynamicMeshVerticesToCollection(
+	const UE::Geometry::FDynamicMesh3& DynamicMesh,
+	const FBooleanVertexAttribute& Filter,
+	const FVector& VertexOffset,
+	FManagedArrayCollection& InOutCollection,
+	const FName TargetGroupName,
+	const FName TargetAttributeName
+)
 {
-	const static FName CurveAttributeName = TEXT("Curve");
-	const static FName BranchCurvesGroupName = TEXT("BranchCurves");
-	OutCollection.AddGroup(BranchCurvesGroupName);
+	const TArray<int32> VertexIndices = Filter.FindAllNonZero();
+
+	if (!ensure(!InOutCollection.HasAttribute(TargetAttributeName, TargetGroupName)))
+	{
+		return;
+	}
+
+	if (!InOutCollection.HasGroup(TargetGroupName))
+	{
+		InOutCollection.AddGroup(TargetGroupName);
+	}
+	
+	InOutCollection.AddElements(VertexIndices.Num(), TargetGroupName);
+
+	auto& Attribute = InOutCollection.AddAttribute<FVector3f>(TargetAttributeName, TargetGroupName);
+	for (int32 i = 0; i < VertexIndices.Num(); ++i)
+	{
+		Attribute[i] = FVector3f(DynamicMesh.GetVertex(VertexIndices[i]) + VertexOffset);
+	}
+}
+
+void PV::ImportHelper::AddBranchHierarchiesToCollection(
+	const TArray<FPVBranchHierarchyDescription>& BranchHierarchyDescriptions,
+	FManagedArrayCollection& InOutCollection,
+	const FVector& Offset,
+	const FName TargetAttributeName,
+	const FName TargetGroupName
+)
+{
+	InOutCollection.AddGroup(TargetGroupName);
 	int32 AttributeIndex = 0;
 	for (const FPVBranchHierarchyDescription& BranchHierarchy : BranchHierarchyDescriptions)
 	{
-		OutCollection.AddElements(BranchHierarchy.Branches.Num(), BranchCurvesGroupName);
+		InOutCollection.AddElements(BranchHierarchy.Branches.Num(), TargetGroupName);
 
-		TManagedArray<TArray<FVector3f>>& CurveAttribute = *OutCollection.FindOrAddAttributeTyped<TArray<FVector3f>>(CurveAttributeName, BranchCurvesGroupName);
+		TManagedArray<TArray<FVector3f>>& Attribute = *InOutCollection.FindOrAddAttributeTyped<TArray<FVector3f>>(TargetAttributeName, TargetGroupName);
 		for (int32 i = 0; i < BranchHierarchy.Branches.Num(); ++i)
 		{
 			const FPVBranchDescription& Branch = BranchHierarchy.Branches[i];
-			CurveAttribute[AttributeIndex].Reserve(Branch.PointIndices.Num());
+			Attribute[AttributeIndex].Reserve(Branch.PointIndices.Num());
 			for (int32 VertexIndex : Branch.PointIndices)
 			{
-				CurveAttribute[AttributeIndex].Add(BranchHierarchy.Points[VertexIndex]);
+				Attribute[AttributeIndex].Add(BranchHierarchy.Points[VertexIndex] + FVector3f(Offset));
 			}
 			AttributeIndex++;
 		}
 	}
 }
 
-TArray<int32> PV::DynamicMeshHelper::GetUniqueVertexIndices(const UE::Geometry::FDynamicMesh3& DynamicMesh, const TArray<int32>& TriangleIds)
+void PV::ImportHelper::AddLabelsToCollection(const TArray<FLabel>& Labels, FManagedArrayCollection& InOutCollection)
 {
-	TSet<int32> UniqueVertexIndices;
-	UniqueVertexIndices.Reserve(TriangleIds.Num() * 3);
-	for (int32 tid : TriangleIds)
+	if (!InOutCollection.HasGroup(PVImportNames::LabelsGroup))
 	{
-		const UE::Geometry::FIndex3i VertexIndices = DynamicMesh.GetTriangle(tid);
-		UniqueVertexIndices.Add(VertexIndices[0]);
-		UniqueVertexIndices.Add(VertexIndices[1]);
-		UniqueVertexIndices.Add(VertexIndices[2]);
+		InOutCollection.AddGroup(PVImportNames::LabelsGroup);
 	}
 
-	return UniqueVertexIndices.Array();
-}
-
-TArray<int32> PV::DynamicMeshHelper::GetVertexNeighbours(const UE::Geometry::FDynamicMesh3& DynamicMesh, int32 VertexID)
-{
-	TArray<int32> OutNeighbours;
-	OutNeighbours.Reserve(DynamicMesh.GetVtxEdgeCount(VertexID));
-	for (int32 EdgeID : DynamicMesh.VtxEdgesItr(VertexID))
+	if (!InOutCollection.HasAttribute(PVImportNames::LabelTextAttribute, PVImportNames::LabelsGroup))
 	{
-		const UE::Geometry::FIndex2i VertexIDs = DynamicMesh.GetEdgeV(EdgeID);
-		const int32 OtherVertexID = VertexIDs.A == VertexID ? VertexIDs.B : VertexIDs.A;
-		OutNeighbours.Add(OtherVertexID);
-	}
-	return OutNeighbours;
-}
-
-TArray<int32> PV::DynamicMeshHelper::FindVerticesInRadius(const UE::Geometry::FDynamicMeshAABBTree3& DynamicMeshAABBTree, const FVector& Pos, float Radius)
-{
-	TArray<int32> OutVertexIndices;
-
-	const UE::Geometry::FDynamicMesh3* DynamicMesh = DynamicMeshAABBTree.GetMesh();
-	if (DynamicMesh == nullptr)
-	{
-		return OutVertexIndices;
+		InOutCollection.AddAttribute<FString>(PVImportNames::LabelTextAttribute, PVImportNames::LabelsGroup);
 	}
 
-	OutVertexIndices.Reserve(DynamicMesh->VertexCount());
-
-	const double RadiusSqr = Radius * Radius;
-
-	UE::Geometry::FDynamicMeshAABBTree3::FTreeTraversal TreeTraversal;
-
-	TreeTraversal.NextBoxF = [&](const UE::Geometry::FAxisAlignedBox3d& Box, int32 Depth)->bool
+	if (!InOutCollection.HasAttribute(PVImportNames::LabelPositionAttribute, PVImportNames::LabelsGroup))
 	{
-		return Box.DistanceSquared(Pos) <= RadiusSqr;
-	};
+		InOutCollection.AddAttribute<FVector3f>(PVImportNames::LabelPositionAttribute, PVImportNames::LabelsGroup);
+	}
 
-	TreeTraversal.NextTriangleF = [&](int32 TID)
+	if (!InOutCollection.HasAttribute(PVImportNames::LabelScaleAttribute, PVImportNames::LabelsGroup))
 	{
-		const UE::Geometry::FIndex3i Triangle = DynamicMesh->GetTriangle(TID);
-		for (int32 j = 0; j < 3; ++j)
-		{
-			const double VertexDistSqr = (DynamicMesh->GetVertex(Triangle[j]) - Pos).SizeSquared();
-			if (VertexDistSqr <= RadiusSqr)
-			{
-				OutVertexIndices.AddUnique(Triangle[j]);
-			}
-		}
-	};
+		InOutCollection.AddAttribute<float>(PVImportNames::LabelScaleAttribute, PVImportNames::LabelsGroup);
+	}
 
-	DynamicMeshAABBTree.DoTraversal(TreeTraversal);
+	if (!ensure(InOutCollection.GetAttributeType(PVImportNames::LabelTextAttribute, PVImportNames::LabelsGroup) == FManagedArrayCollection::EArrayType::FStringType))
+	{
+		return;
+	}
 
-	return OutVertexIndices;
+	if (!ensure(InOutCollection.GetAttributeType(PVImportNames::LabelPositionAttribute, PVImportNames::LabelsGroup) == FManagedArrayCollection::EArrayType::FVectorType))
+	{
+		return;
+	}
+
+	if (!ensure(InOutCollection.GetAttributeType(PVImportNames::LabelScaleAttribute, PVImportNames::LabelsGroup) == FManagedArrayCollection::EArrayType::FFloatType))
+	{
+		return;
+	}
+
+	const int32 StartIndex = InOutCollection.NumElements(PVImportNames::LabelsGroup);
+
+	InOutCollection.AddElements(Labels.Num(), PVImportNames::LabelsGroup);
+
+	TManagedArray<FString>& LabelTextAttribute = *InOutCollection.FindAttribute<FString>(PVImportNames::LabelTextAttribute, PVImportNames::LabelsGroup);
+	TManagedArray<FVector3f>& LabelPositionAttribute = *InOutCollection.FindAttribute<FVector3f>(PVImportNames::LabelPositionAttribute, PVImportNames::LabelsGroup);
+	TManagedArray<float>& LabelScaleAttribute = *InOutCollection.FindAttribute<float>(PVImportNames::LabelScaleAttribute, PVImportNames::LabelsGroup);
+
+	for (int32 i = 0; i < Labels.Num(); ++i)
+	{
+		LabelPositionAttribute[StartIndex + i] = Labels[i].Position;
+		LabelTextAttribute[StartIndex + i] = Labels[i].Text;
+		LabelScaleAttribute[StartIndex + i] = Labels[i].Scale;
+	}
 }
 
-void PV::DynamicMeshHelper::ComputeDynamicMeshBranchHierarchies(
+void PV::ImportHelper::ComputeDynamicMeshBranchHierarchies(
 	const UE::Geometry::FDynamicMesh3& DynamicMesh,
 	const FBooleanVertexAttribute& RootPointsAttribute,
 	const FBooleanVertexAttribute& EndPointsAttribute,
@@ -524,7 +546,7 @@ void PV::DynamicMeshHelper::ComputeDynamicMeshBranchHierarchies(
 	);
 }
 
-void PV::DynamicMeshHelper::ConvertDynamicMeshBranchHierarchiesToBranchDescription(
+void PV::ImportHelper::ConvertDynamicMeshBranchHierarchiesToBranchDescription(
 	const UE::Geometry::FDynamicMesh3& DynamicMesh,
 	const FFloatVertexAttribute& VertexScaleAttribute,
 	const FBooleanVertexAttribute& EndPointAttribute,
@@ -909,7 +931,10 @@ void PV::ImportHelper::ConnectDisconnectedBranches(FPVBranchHierarchyDescription
 			continue;
 		}
 
-		check(Branch.PointIndices.Num() > 1);
+		if (!ensure(Branch.PointIndices.Num() > 1))
+		{
+			continue;
+		}
 		
 		const FPVBranchDescription& ParentBranch = InOutBranchHierarchy.Branches[Branch.ParentBranchIndex];
 		

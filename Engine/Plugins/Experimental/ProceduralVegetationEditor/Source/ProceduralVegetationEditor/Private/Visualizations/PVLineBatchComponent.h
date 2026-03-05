@@ -73,18 +73,13 @@ public:
 
 	void InitBounds();
 	
-	void AddLine(const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor = FLinearColor::White,
-				const ESceneDepthPriorityGroup InDepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World,
-				const EPointDrawSettings InPointDrawSettings = EPointDrawSettings::None);
+	void AddLine(const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor, const ESceneDepthPriorityGroup InDepthPriorityGroup, const EPointDrawSettings InPointDrawSettings = EPointDrawSettings::None);
 
-	void AddSphere(const FVector& InPos, float Radius, const FLinearColor& InColor = FLinearColor::White,
-		const ESceneDepthPriorityGroup InDepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World);
+	void AddSphere(const FVector& InPos, float Radius, const FLinearColor& InColor, const ESceneDepthPriorityGroup InDepthPriorityGroup);
 
-	void AddPoint(const FVector& PointLocation, float PointSize, const FLinearColor& InColor = FLinearColor::White,
-		const ESceneDepthPriorityGroup InDepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World);
+	void AddPoint(const FVector& PointLocation, float PointSize, const FLinearColor& InColor, const ESceneDepthPriorityGroup InDepthPriorityGroup);
 
-	void AddPoints(const TArray<TTuple<FVector, float, FLinearColor>>& InPoints,
-		const ESceneDepthPriorityGroup InDepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World);
+	void AddPoints(const TArray<FPVPointInfo>& InPoints);
 
 	void Flush();
 	

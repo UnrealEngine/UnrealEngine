@@ -2,27 +2,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-
-#include "Utils/PVAttributes.h"
+#include "PVImportCommon.h"
 #include "Utils/PVDynamicMeshVertexAttribute.h"
-
-namespace PV::Facades
-{
-	class FPointFacade;
-	class FBranchFacade;
-	class FPlantFacade;
-};
+#include "Utils/PVAttributes.h"
 
 struct FManagedArrayCollection;
-class UProceduralVegetationPreset;
-class UPackage;
-
-namespace PV
-{
-	template<typename T> class TDynamicMeshVertexAttributeDefinition;
-	template<typename AttribValueType> class TDynamicMeshVertexAttributeExt;
-	template<typename AttribValueType> class TVertexAttributeView;
-}
 
 namespace UE::Geometry
 {
@@ -65,7 +49,7 @@ struct FPVBranchHierarchyDescription
 	EValidateHierarchyResult ValidateHierarchy() const;
 };
 
-namespace PV::DynamicMeshHelper
+namespace PV::ImportHelper
 {
 	using FBooleanVertexAttribute = TDynamicMeshVertexAttributeExt<bool>;
 	using FIntVertexAttribute     = TDynamicMeshVertexAttributeExt<int32>;
@@ -77,16 +61,37 @@ namespace PV::DynamicMeshHelper
 	extern const PV::TDynamicMeshVertexAttributeDefinition<float> LengthFromRootAttributeDefinition;
 	extern const PV::TDynamicMeshVertexAttributeDefinition<int32> NextBranchPointAttributeDefinition;
 
-	void AddDynamicMeshToCollection(const UE::Geometry::FDynamicMesh3& DynamicMesh, FManagedArrayCollection& InOutCollection, const FTransform& Offset = FTransform::Identity);
+	void AddDynamicMeshToCollection(
+		const UE::Geometry::FDynamicMesh3& DynamicMesh, 
+		FManagedArrayCollection& InOutCollection, 
+		const FTransform& Offset = FTransform::Identity
+	);
+
+	void AddDynamicMeshVerticesToCollection(
+		const UE::Geometry::FDynamicMesh3& DynamicMesh,
+		const FBooleanVertexAttribute& Filter,
+		const FVector& VertexOffset,
+		FManagedArrayCollection& InOutCollection,
+		const FName TargetGroupName,
+		const FName TargetAttributeName
+	);
 	
-	void AddBranchHierarchiesToCollection(const TArray<FPVBranchHierarchyDescription>& BranchHierarchyDescriptions, FManagedArrayCollection& OutCollection);
+	void AddBranchHierarchiesToCollection(
+		const TArray<FPVBranchHierarchyDescription>& BranchHierarchyDescriptions,
+		FManagedArrayCollection& InOutCollection,
+		const FVector& Offset = FVector::ZeroVector,
+		const FName TargetAttributeName = PVImportNames::BranchHierarchyAttribute,
+		const FName TargetGroupName = PVImportNames::BranchHierarchyGroup
+	);
 
-	TArray<int32> GetUniqueVertexIndices(const UE::Geometry::FDynamicMesh3& DynamicMesh, const TArray<int32>& TriangleIds);
+	struct FLabel
+	{
+		FVector3f Position;
+		FString Text;
+		float Scale;
+	};
+	void AddLabelsToCollection(const TArray<FLabel>& Labels, FManagedArrayCollection& InOutCollection);
 
-	TArray<int32> GetVertexNeighbours(const UE::Geometry::FDynamicMesh3& DynamicMesh, int32 VertexID);
-
-	TArray<int32> FindVerticesInRadius(const UE::Geometry::FDynamicMeshAABBTree3& DynamicMeshAABBTree, const FVector& Pos, float Radius);
-	
 	struct FMeshBranchHierarchy
 	{
 		struct FBranch
@@ -116,10 +121,7 @@ namespace PV::DynamicMeshHelper
 		const TArray<FMeshBranchHierarchy>& InMeshBranchHierarchies,
 		TArray<FPVBranchHierarchyDescription>& OutBranchHierarchyDescriptions
 	);
-}
 
-namespace PV::ImportHelper
-{
 	// Creates a collection containing all attributes (of the supplied size) required for creating PV growth data.
 	void CreateEmptyGrowthData(
 		FManagedArrayCollection& OutCollection,

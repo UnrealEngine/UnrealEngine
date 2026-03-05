@@ -184,13 +184,15 @@ void UPVLineBatchComponent::AddPoint(const FVector& PointLocation, float InPoint
 	MarkRenderStateDirty();
 }
 
-void UPVLineBatchComponent::AddPoints(const TArray<TTuple<FVector, float, FLinearColor>>& InPoints, const ESceneDepthPriorityGroup InDepthPriorityGroup)
+void UPVLineBatchComponent::AddPoints(const TArray<FPVPointInfo>& InPoints)
 {
-	for (const auto& [Position, Scale, Color] : InPoints)
+	Points.Reserve(Points.Num() + InPoints.Num());
+	for (const FPVPointInfo& Point : InPoints)
 	{
-		Points.Emplace(Position, Scale, Color, InDepthPriorityGroup);
-		BBox += Position;
+		Points.Add(Point);
+		BBox += Point.PointLocation;
 	}
+
 	MarkRenderStateDirty();
 }
 

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Implementations/PVImporter_Texture2D.h"
+#include "PVImportCommon.h"
 #include "Helpers/PVImportHelpers.h"
+#include "Helpers/PVDynamicMeshHelpers.h"
 #include "Utils/PVDynamicMeshVertexAttribute.h"
 
 #include "IntVectorTypes.h"
@@ -25,10 +27,10 @@
 
 namespace Internal
 {
-	using FBooleanVertexAttribute = PV::DynamicMeshHelper::FBooleanVertexAttribute;
-	using FFloatVertexAttribute = PV::DynamicMeshHelper::FFloatVertexAttribute; 
+	using FBooleanVertexAttribute = PV::ImportHelper::FBooleanVertexAttribute;
+	using FFloatVertexAttribute = PV::ImportHelper::FFloatVertexAttribute; 
+	
 	using FIndex2i = UE::Geometry::FIndex2i;
-
 	using FIndex3i = UE::Geometry::FIndex3i;
 	using FVector2i = UE::Geometry::FVector2i;
 	using FMeshConnectedComponents = UE::Geometry::FMeshConnectedComponents;
@@ -37,18 +39,6 @@ namespace Internal
 	using FDynamicMeshQueries3 = UE::Geometry::TMeshQueries<FDynamicMesh3>;
 	using FPolygon2f = UE::Geometry::FPolygon2f;
 	using FDelaunay2 = UE::Geometry::FDelaunay2;
-
-	const static FName PixelsDebugGroupName = TEXT("PixelDebug");
-	const static FName PixelPositionsAttributeName = TEXT("Position");
-	const static FName PixelValueAttributeName = TEXT("Value");
-	const static FName PerimeterCurveGroupName = TEXT("PerimeterCurves");
-	const static FName PerimeterCurveAttributeName = TEXT("PerimeterCurve");
-	const static FName InputRootPointsGroupName = TEXT("InputRootPoints");
-	const static FName InputRootPointsAttributeName = TEXT("Point");
-	const static FName LabelsGroupName = TEXT("Labels");
-	const static FName LabelPositionAttributeName = TEXT("Position");
-	const static FName LabelScaleAttributeName = TEXT("Scale");
-	const static FName LabelTextAttributeName = TEXT("Text");
 
 	const static PV::TDynamicMeshVertexAttributeDefinition<bool> PerimeterAttributeDefinition(TEXT("Perimeter"));
 	
@@ -69,69 +59,16 @@ namespace Internal
 	{
 		return UE::Math::TVector<Vector3dType>(0, Vec2D.X * Scale, (1.0 - Vec2D.Y) * Scale);
 	}
-
-	static void AddLabelsToCollection(FManagedArrayCollection& InOutCollection, const TArray<TTuple<FVector3f, FString, float>>& Labels)
-	{
-		if (!InOutCollection.HasGroup(LabelsGroupName))
-		{
-			InOutCollection.AddGroup(LabelsGroupName);
-		}
-
-		if (!InOutCollection.HasAttribute(LabelTextAttributeName, LabelsGroupName))
-		{
-			InOutCollection.AddAttribute<FString>(LabelTextAttributeName, LabelsGroupName);
-		}
-
-		if (!InOutCollection.HasAttribute(LabelPositionAttributeName, LabelsGroupName))
-		{
-			InOutCollection.AddAttribute<FVector3f>(LabelPositionAttributeName, LabelsGroupName);
-		}
-
-		if (!InOutCollection.HasAttribute(LabelScaleAttributeName, LabelsGroupName))
-		{
-			InOutCollection.AddAttribute<float>(LabelScaleAttributeName, LabelsGroupName);
-		}
-
-		if (!ensure(InOutCollection.GetAttributeType(LabelTextAttributeName, LabelsGroupName) == FManagedArrayCollection::EArrayType::FStringType))
-		{
-			return;
-		}
-
-		if (!ensure(InOutCollection.GetAttributeType(LabelPositionAttributeName, LabelsGroupName) == FManagedArrayCollection::EArrayType::FVectorType))
-		{
-			return;
-		}
-
-		if (!ensure(InOutCollection.GetAttributeType(LabelScaleAttributeName, LabelsGroupName) == FManagedArrayCollection::EArrayType::FFloatType))
-		{
-			return;
-		}
-
-		const int32 StartIndex = InOutCollection.NumElements(LabelsGroupName);
-
-		InOutCollection.AddElements(Labels.Num(), LabelsGroupName);
-
-		TManagedArray<FString>& LabelTextAttribute = *InOutCollection.FindAttribute<FString>(LabelTextAttributeName, LabelsGroupName);
-		TManagedArray<FVector3f>& LabelPositionAttribute = *InOutCollection.FindAttribute<FVector3f>(LabelPositionAttributeName, LabelsGroupName);
-		TManagedArray<float>& LabelScaleAttribute = *InOutCollection.FindAttribute<float>(LabelScaleAttributeName, LabelsGroupName);
-
-		for (int32 i = 0; i < Labels.Num(); ++i)
-		{
-			LabelPositionAttribute[StartIndex + i] = Labels[i].Get<FVector3f>();
-			LabelTextAttribute[StartIndex + i] = Labels[i].Get<FString>();
-			LabelScaleAttribute[StartIndex + i] = Labels[i].Get<float>();
-		}
-	}
-
+	
 	static void AddPlantSettingsToCollection(FManagedArrayCollection& InOutCollection, const TArray<FPVImportTexture2DPlantSettings>& InPlantSettings, float Scale, const FVector& Offset = FVector::ZeroVector)
 	{
-		InOutCollection.AddGroup(InputRootPointsGroupName);
-		InOutCollection.AddElements(InPlantSettings.Num(), InputRootPointsGroupName);
+		InOutCollection.AddGroup(PVImportNames::UserRootPositionsGroup);
+		InOutCollection.AddElements(InPlantSettings.Num(), PVImportNames::UserRootPositionsGroup);
 		
-		TArray<TTuple<FVector3f, FString, float>> Labels;
+		TArray<PV::ImportHelper::FLabel> Labels;
 		Labels.Reserve(InPlantSettings.Num());
 
-		auto& InputRootPointAttribute = InOutCollection.AddAttribute<FVector3f>(InputRootPointsAttributeName, InputRootPointsGroupName);
+		auto& InputRootPointAttribute = InOutCollection.AddAttribute<FVector3f>(PVImportNames::UserRootPositionsAttribute, PVImportNames::UserRootPositionsGroup);
 		for (int32 i = 0; i < InPlantSettings.Num(); ++i)
 		{
 			const FVector3f PointPosition = ToVector3(InPlantSettings[i].RootPosition, Scale) + FVector3f(Offset);
@@ -139,17 +76,17 @@ namespace Internal
 			Labels.Emplace(PointPosition, FString::Printf(TEXT("%d"), i), 1.f);
 		}
 
-		AddLabelsToCollection(InOutCollection, Labels);
+		PV::ImportHelper::AddLabelsToCollection(Labels, InOutCollection);
 	}
 	
 	static void AddDebugPixelValuesToCollection(FManagedArrayCollection& InOutCollection, const TArray<bool>& ImageData, const FVector2i& ImageSize, float Scale)
 	{
 		check(ImageData.Num() == ImageSize.X * ImageSize.Y);
 		
-		InOutCollection.AddGroup(PixelsDebugGroupName);
-		InOutCollection.AddElements(ImageData.Num(), PixelsDebugGroupName);
-		auto& PixelPositionsAttribute = InOutCollection.AddAttribute<FVector3f>(PixelPositionsAttributeName, PixelsDebugGroupName);
-		auto& PixelValueAttribute = InOutCollection.AddAttribute<bool>(PixelValueAttributeName, PixelsDebugGroupName);
+		InOutCollection.AddGroup(PVImportNames::PixelsDebugGroup);
+		InOutCollection.AddElements(ImageData.Num(), PVImportNames::PixelsDebugGroup);
+		auto& PixelPositionsAttribute = InOutCollection.AddAttribute<FVector3f>(PVImportNames::PixelPositionsAttribute, PVImportNames::PixelsDebugGroup);
+		auto& PixelValueAttribute = InOutCollection.AddAttribute<bool>(PVImportNames::PixelValueAttribute, PVImportNames::PixelsDebugGroup);
 
 		for (int32 x = 0; x < ImageSize.X; x++)
 		{
@@ -172,10 +109,10 @@ namespace Internal
 		const FVector& Offset = FVector::ZeroVector
 	)
 	{
-		InOutCollection.AddGroup(PerimeterCurveGroupName);
-		InOutCollection.AddElements(InPerimeterCurves.Num(), PerimeterCurveGroupName);
+		InOutCollection.AddGroup(PVImportNames::PerimeterCurveGroup);
+		InOutCollection.AddElements(InPerimeterCurves.Num(), PVImportNames::PerimeterCurveGroup);
     	
-		auto& PerimeterCurveAttribute = InOutCollection.AddAttribute<TArray<FVector3f>>(PerimeterCurveAttributeName, PerimeterCurveGroupName);
+		auto& PerimeterCurveAttribute = InOutCollection.AddAttribute<TArray<FVector3f>>(PVImportNames::PerimeterCurveAttribute, PVImportNames::PerimeterCurveGroup);
 		for (int32 i = 0; i < InPerimeterCurves.Num(); i++)
 		{
 			const TArray<FVector2f>& Curve = InPerimeterCurves[i].GetVertices();
@@ -183,27 +120,6 @@ namespace Internal
 			{
 				PerimeterCurveAttribute[i].Add(ToVector3(CurvePos, Scale) + FVector3f(Offset));
 			}
-		}
-	}
-
-	static void AddDynamicMeshVerticesToCollection(
-		FManagedArrayCollection& InOutCollection, 
-		const FName GroupName,
-		const FName AttributeName,
-		const UE::Geometry::FDynamicMesh3& DynamicMesh, 
-		const FBooleanVertexAttribute& Filter,
-		const FVector& Offset
-	)
-	{
-		const TArray<int32> VertexIndices = Filter.FindAllNonZero();
-		
-		InOutCollection.AddGroup(GroupName);
-		InOutCollection.AddElements(VertexIndices.Num(), GroupName);
-
-		auto& Attribute = InOutCollection.AddAttribute<FVector3f>(AttributeName, GroupName);
-		for (int32 i = 0; i < VertexIndices.Num(); ++i)
-		{
-			Attribute[i] = FVector3f(DynamicMesh.GetVertex(VertexIndices[i]) + Offset);
 		}
 	}
 
@@ -262,7 +178,7 @@ namespace Internal
 	{
 		using namespace PV::PlantTraversalHelper;
 
-		TArray<TTuple<FVector3f, FString, float>> Labels;
+		TArray<PV::ImportHelper::FLabel> Labels;
 		Labels.Reserve(PlantNumberToPlantIndices.Num());
 
 		struct FPlantOffsetInfo
@@ -312,7 +228,7 @@ namespace Internal
 			Offset.Y += PlantsOffsetInfo[i].Bounds.Min.Y;
 		}
 
-		AddLabelsToCollection(InCollection, Labels);
+		PV::ImportHelper::AddLabelsToCollection(Labels, InCollection);
 	}
 
 	static bool SampleImage(UTexture2D& InTexture2D, FVector2i& InOutSampleSize, TArray<bool>& OutBlackAndWhiteImageData, bool bInvertImage, float WhiteLevel)
@@ -667,8 +583,6 @@ namespace Internal
 		*       |   |     |  |
 		*/
 
-		using namespace PV::DynamicMeshHelper;
-
 		const static auto ComputeAngleDeg = [](
 			const UE::Geometry::FDynamicMesh3& Mesh,
 			const TArray<int32>& PerimeterVertices, 
@@ -954,7 +868,7 @@ namespace Internal
 
 	static void MapPlantIndicesToBranchHierarchies(
 		const TArray<FPlantMesh>& PlantMapping,
-		const TArray<PV::DynamicMeshHelper::FMeshBranchHierarchy>& DynamicMeshBranchHierarchies,
+		const TArray<PV::ImportHelper::FMeshBranchHierarchy>& DynamicMeshBranchHierarchies,
 		TArray<int32>& OutBranchHierarchiesToPlantIndices
 	)
 	{
@@ -1025,7 +939,7 @@ namespace Internal
 
 PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, const UMaterialInterface* TextureVisualizationMaterial, FPVImportTexture2DOutput& Output)
 {
-	using namespace PV::DynamicMeshHelper;
+	using namespace PV::ImportHelper;
 	using namespace Internal;
 	
 	if (!InParams.Texture2DAsset)
@@ -1105,12 +1019,12 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 
 	// Add end points visualization before applying root points as that transforms the DynamicMesh
 	AddDynamicMeshVerticesToCollection(
-		Output.VisualizationCollection,
-		TEXT("EndPoints"), 
-		TEXT("Vertex"), 
 		DynamicMesh, 
 		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh), 
-		VisualizationOffset
+		VisualizationOffset,
+		Output.VisualizationCollection,
+		PVImportNames::TipVisualizationGroup,
+		PVImportNames::TipVisualizationAttribute
 	);
 
 	TArray<FPlantMesh> PlantMapping;

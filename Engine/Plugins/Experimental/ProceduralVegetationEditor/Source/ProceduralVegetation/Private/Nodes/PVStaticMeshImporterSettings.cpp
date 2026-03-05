@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVStaticMeshImporterSettings.h"
+#include "PVImportCommon.h"
 #include "Implementations/PVImporter_StaticMesh.h"
 #include "PCGContext.h"
 #include "ProceduralVegetationModule.h"
@@ -66,15 +67,61 @@ bool FPVStaticMeshImporterElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 	
-	FManagedArrayCollection Collection;
-	const auto Result = PV::StaticMeshImport::ImportGrowthDataFromStaticMesh(Settings->Params, Collection);
+	FPVImportStaticMeshOutput Output;
+	const auto Result = PV::StaticMeshImport::ImportGrowthDataFromStaticMesh(Settings->Params, Output);
 	if (Result != PV::StaticMeshImport::EImportResult::Success)
 	{
-		return false;
+		return Result == PV::StaticMeshImport::EImportResult::MeshNotReady ? false : true;
 	}
 
 	UPVGrowthData* OutVariantData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
-	OutVariantData->Initialize(MoveTemp(Collection));
+
+	if (Output.DebugCollection.IsSet())
+	{
+		OutVariantData->Initialize(MoveTemp(Output.DebugCollection.GetValue()));
+	}
+	else
+	{
+		OutVariantData->Initialize(MoveTemp(Output.GrowthDataCollection));
+	}
+
+#if WITH_EDITOR
+	const TArray<FPVVisualizationSettings> VisualizationSettings = Invoke([&]()
+	{
+		TArray<FPVVisualizationSettings> OutVisualizationSettings;
+
+		if (Settings->Params.bShowFoundTips)
+		{
+			FPVVisualizationSettings& TipVisualization = OutVisualizationSettings.AddDefaulted_GetRef();
+			TipVisualization.DebugType = EPVDebugType::Custom;
+			TipVisualization.bShowAnchorPoints = false;
+			TipVisualization.bDrawPointAsMesh = false;
+			TipVisualization.bUsePivotAsPosition = false;
+			TipVisualization.AttributeToFilter = PVImportNames::TipVisualizationAttribute;
+			TipVisualization.CustomGroupToFilter = PVImportNames::TipVisualizationGroup;
+			TipVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Point;
+			TipVisualization.Color = FColor::Red;
+			TipVisualization.GizmoScale = 6.5f;
+		}
+
+		if (Settings->Params.bShowFoundBranchCurves)
+		{
+			FPVVisualizationSettings& BranchHierarchyVisualization = OutVisualizationSettings.AddDefaulted_GetRef();
+			BranchHierarchyVisualization.DebugType = EPVDebugType::Custom;
+			BranchHierarchyVisualization.bShowAnchorPoints = false;
+			BranchHierarchyVisualization.bDrawPointAsMesh = false;
+			BranchHierarchyVisualization.AttributeToFilter = PVImportNames::BranchHierarchyAttribute;
+			BranchHierarchyVisualization.CustomGroupToFilter = PVImportNames::BranchHierarchyGroup;
+			BranchHierarchyVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Curve;
+			BranchHierarchyVisualization.Color = FColor::White;
+			BranchHierarchyVisualization.DepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_Foreground;
+		}
+
+		return OutVisualizationSettings;
+	});
+
+	OutVariantData->AddVisualizationCollection(Output.VisualizationCollection, VisualizationSettings);
+#endif
 
 	FPCGTaggedData& CollectionOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
 	CollectionOutput.Data = OutVariantData;

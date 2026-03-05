@@ -521,7 +521,7 @@ void FPVDebugVisualizationBase::DrawAttributes(FVisualizerDrawContext& InContext
 					const FVector EndPos = StartPos + DirectionVector * BaseDirectionStrength * VisualizationSettings.GizmoScale;
 
 					const FColor LineColor = FLinearColor::LerpUsingHSV(DrawColor.ReinterpretAsLinear(), FLinearColor::Black, j / (float)AttributeAsVector[i].Num()).ToFColor(true);
-					DrawAsLine(LineBatchComponent, StartPos, EndPos, LineColor);
+					DrawAsLine(LineBatchComponent, StartPos, EndPos, LineColor, VisualizationSettings.DepthPriorityGroup);
 
 					if (AttributeAsVector[i].Num() > 1)
 					{
@@ -589,7 +589,7 @@ void FPVDebugVisualizationBase::DrawAttributes(FVisualizerDrawContext& InContext
 				GetPivot(Collection, i, OutPos, OutScale);
 
 				const FColor DrawColor = VisualizationSettings.bRandomizeColors ? FColor::MakeRandomColor() : VisualizationSettings.Color;
-				DrawAsSphere(LineBatchComponent, FVector(OutPos), AttributeAsScalar[i] * VisualizationSettings.GizmoScale * OutScale, DrawColor);
+				DrawAsSphere(LineBatchComponent, FVector(OutPos), AttributeAsScalar[i] * VisualizationSettings.GizmoScale * OutScale, DrawColor, VisualizationSettings.DepthPriorityGroup);
 			}
 			break;
 		}
@@ -612,7 +612,7 @@ void FPVDebugVisualizationBase::DrawAttributes(FVisualizerDrawContext& InContext
 				{
 					const FVector StartPos = AttributeAsVector[i][j];
 					const FVector EndPos = AttributeAsVector[i][j + 1];
-					DrawAsLine(LineBatchComponent, StartPos, EndPos, DrawColor);
+					DrawAsLine(LineBatchComponent, StartPos, EndPos, DrawColor, VisualizationSettings.DepthPriorityGroup);
 				}
 			}
 			break;
@@ -658,7 +658,7 @@ void FPVDebugVisualizationBase::DrawAttributes(FVisualizerDrawContext& InContext
 		}
 		else
 		{
-			DrawAsPoints(GetOrCreateLineComponent(InContext.SceneSetupParams), PointsToDraw);
+			DrawAsPoints(GetOrCreateLineComponent(InContext.SceneSetupParams), PointsToDraw, VisualizationSettings.DepthPriorityGroup);
 		}
 
 		PointsToDraw.Reset();
@@ -688,23 +688,30 @@ void FPVDebugVisualizationBase::DrawAsText(FPCGSceneSetupParams& InOutParams, co
 	InOutParams.Scene->AddComponent(Component, FTransform(FVector(Pos.X + TextOffset.X, Pos.Y + TextOffset.Y, Pos.Z + TextOffset.Z)));
 }
 
-void FPVDebugVisualizationBase::DrawAsLine(UPVLineBatchComponent* LineBatchComponent, const FVector& InStartPos, const FVector& InEndPos,
-	const FLinearColor& InColor)
+void FPVDebugVisualizationBase::DrawAsLine(UPVLineBatchComponent* LineBatchComponent, const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor, ESceneDepthPriorityGroup InDepthPriorityGroup)
 {
 	check(LineBatchComponent);
-	LineBatchComponent->AddLine(InStartPos, InEndPos, InColor);
+	LineBatchComponent->AddLine(InStartPos, InEndPos, InColor, InDepthPriorityGroup);
 }
 
-void FPVDebugVisualizationBase::DrawAsSphere(UPVLineBatchComponent* LineBatchComponent, const FVector& InPos, float Radius, const FLinearColor& InColor)
+void FPVDebugVisualizationBase::DrawAsSphere(UPVLineBatchComponent* LineBatchComponent, const FVector& InPos, float Radius, const FLinearColor& InColor, ESceneDepthPriorityGroup InDepthPriorityGroup)
 {
 	check(LineBatchComponent);
-	LineBatchComponent->AddSphere(InPos, Radius, InColor);
+	LineBatchComponent->AddSphere(InPos, Radius, InColor, InDepthPriorityGroup);
 }
 
-void FPVDebugVisualizationBase::DrawAsPoints(UPVLineBatchComponent* LineBatchComponent, const TArray<TTuple<FVector, float, FLinearColor>>& InPoints)
+void FPVDebugVisualizationBase::DrawAsPoints(UPVLineBatchComponent* LineBatchComponent, const TArray<FPoint>& InPoints, ESceneDepthPriorityGroup InDepthPriorityGroup)
 {
 	check(LineBatchComponent);
-	LineBatchComponent->AddPoints(InPoints, SDPG_Foreground);
+	TArray<FPVPointInfo> PointsToDraw;
+	PointsToDraw.Reserve(InPoints.Num());
+
+	for (const FPoint& Point : InPoints)
+	{
+		PointsToDraw.Emplace(Point.Position, Point.Scale, Point.Color, InDepthPriorityGroup);
+	}
+
+	LineBatchComponent->AddPoints(PointsToDraw);
 }
 
 void FPVDebugVisualizationBase::DrawAsMeshPoints(UInstancedStaticMeshComponent* InstancedStaticMeshComponent, const TArray<FTransform>& InTransforms, const FLinearColor& InColor)
@@ -718,8 +725,7 @@ void FPVDebugVisualizationBase::DrawAsMeshPoints(UInstancedStaticMeshComponent* 
 	InstancedStaticMeshComponent->AddInstances(InTransforms, false);
 }
 
-void FPVDebugVisualizationBase::DrawAsMeshPoints(UInstancedStaticMeshComponent* InstancedStaticMeshComponent,
-	TArray<TTuple<FVector, float, FLinearColor>> InPoints)
+void FPVDebugVisualizationBase::DrawAsMeshPoints(UInstancedStaticMeshComponent* InstancedStaticMeshComponent, const TArray<FPoint>& InPoints)
 {
 	check(InstancedStaticMeshComponent != nullptr);
 	for (const auto& [Position, Size, Color] : InPoints)

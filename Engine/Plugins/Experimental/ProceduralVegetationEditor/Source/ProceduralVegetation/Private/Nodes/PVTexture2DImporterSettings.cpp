@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVTexture2DImporterSettings.h"
-
+#include "PVImportCommon.h"
 #include "ProceduralVegetationModule.h"
 #include "DataTypes/PVGrowthData.h"
 #include "ProceduralVegetationPreset.h"
@@ -32,21 +32,21 @@ UPVTexture2DImporterSettings::UPVTexture2DImporterSettings()
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> TextureVisualizationMaterialRef(TEXT("/Script/Engine.Material'/Engine/Engine_MI_Shaders/M_Shader_SimpleTranslucent.M_Shader_SimpleTranslucent'"));
 	TextureVisualizationMaterial = TextureVisualizationMaterialRef.Object;
 
-	FPVVisualizationSettings& BranchCurvesVisualization = DebugVisualizationSettings.VisualizationSettings.AddDefaulted_GetRef();
-	BranchCurvesVisualization.DebugType = EPVDebugType::Custom;
-	BranchCurvesVisualization.bShowAnchorPoints = false;
-	BranchCurvesVisualization.bDrawPointAsMesh = false;
-	BranchCurvesVisualization.AttributeToFilter = TEXT("Curve");
-	BranchCurvesVisualization.CustomGroupToFilter = TEXT("BranchCurves");
-	BranchCurvesVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Curve;
+	FPVVisualizationSettings& BranchHierarchyVisualization = DebugVisualizationSettings.VisualizationSettings.AddDefaulted_GetRef();
+	BranchHierarchyVisualization.DebugType = EPVDebugType::Custom;
+	BranchHierarchyVisualization.bShowAnchorPoints = false;
+	BranchHierarchyVisualization.bDrawPointAsMesh = false;
+	BranchHierarchyVisualization.AttributeToFilter = PVImportNames::BranchHierarchyAttribute;
+	BranchHierarchyVisualization.CustomGroupToFilter = PVImportNames::BranchHierarchyGroup;
+	BranchHierarchyVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Curve;
 
 	FPVVisualizationSettings& PixelSamplingVisualization = DebugVisualizationSettings.VisualizationSettings.AddDefaulted_GetRef();
 	PixelSamplingVisualization.DebugType = EPVDebugType::Custom;
 	PixelSamplingVisualization.bShowAnchorPoints = false;
 	PixelSamplingVisualization.bDrawPointAsMesh = false;
 	PixelSamplingVisualization.bUsePivotAsPosition = true;
-	PixelSamplingVisualization.AttributeToFilter = TEXT("Value");
-	PixelSamplingVisualization.CustomGroupToFilter = TEXT("PixelDebug");
+	PixelSamplingVisualization.AttributeToFilter = PVImportNames::PixelValueAttribute;
+	PixelSamplingVisualization.CustomGroupToFilter = PVImportNames::PixelsDebugGroup;
 	PixelSamplingVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Point;
 	PixelSamplingVisualization.Color = FColor(0, 0, 255);
 	PixelSamplingVisualization.GizmoScale = 3.000000;
@@ -123,38 +123,38 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 		FPVVisualizationSettings& PerimeterCurveVisualization = OutVisualizationSettings.AddDefaulted_GetRef();
 		PerimeterCurveVisualization.DebugType = EPVDebugType::Custom;
 		PerimeterCurveVisualization.bShowAnchorPoints = false;
-		PerimeterCurveVisualization.AttributeToFilter = TEXT("PerimeterCurve");
-		PerimeterCurveVisualization.CustomGroupToFilter = TEXT("PerimeterCurves");
+		PerimeterCurveVisualization.AttributeToFilter = PVImportNames::PerimeterCurveAttribute;
+		PerimeterCurveVisualization.CustomGroupToFilter = PVImportNames::PerimeterCurveGroup;
 		PerimeterCurveVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Curve;
 
-		FPVVisualizationSettings& EndPointVisualization = OutVisualizationSettings.AddDefaulted_GetRef();
-		EndPointVisualization.DebugType = EPVDebugType::Custom;
-		EndPointVisualization.bShowAnchorPoints = false;
-		EndPointVisualization.bDrawPointAsMesh = false;
-		EndPointVisualization.bUsePivotAsPosition = false;
-		EndPointVisualization.AttributeToFilter = TEXT("Vertex");
-		EndPointVisualization.CustomGroupToFilter = TEXT("EndPoints");
-		EndPointVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Point;
-		EndPointVisualization.Color = FColor::Red;
-		EndPointVisualization.GizmoScale = 6.5f;
+		FPVVisualizationSettings& TipVisualization = OutVisualizationSettings.AddDefaulted_GetRef();
+		TipVisualization.DebugType = EPVDebugType::Custom;
+		TipVisualization.bShowAnchorPoints = false;
+		TipVisualization.bDrawPointAsMesh = false;
+		TipVisualization.bUsePivotAsPosition = false;
+		TipVisualization.AttributeToFilter = PVImportNames::TipVisualizationAttribute;
+		TipVisualization.CustomGroupToFilter = PVImportNames::TipVisualizationGroup;
+		TipVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Point;
+		TipVisualization.Color = FColor::Red;
+		TipVisualization.GizmoScale = 6.5f;
 
-		FPVVisualizationSettings& RootPointsVisualization = OutVisualizationSettings.AddDefaulted_GetRef();
-		RootPointsVisualization.DebugType = EPVDebugType::Custom;
-		RootPointsVisualization.bShowAnchorPoints = false;
-		RootPointsVisualization.bDrawPointAsMesh = false;
-		RootPointsVisualization.AttributeToFilter = TEXT("Point");
-		RootPointsVisualization.CustomGroupToFilter = TEXT("InputRootPoints");
-		RootPointsVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Point;
-		RootPointsVisualization.Color = FColor::Blue;
-		RootPointsVisualization.GizmoScale = 10;
+		FPVVisualizationSettings& UserRootPositionsVisualization = OutVisualizationSettings.AddDefaulted_GetRef();
+		UserRootPositionsVisualization.DebugType = EPVDebugType::Custom;
+		UserRootPositionsVisualization.bShowAnchorPoints = false;
+		UserRootPositionsVisualization.bDrawPointAsMesh = false;
+		UserRootPositionsVisualization.AttributeToFilter = PVImportNames::UserRootPositionsGroup;
+		UserRootPositionsVisualization.CustomGroupToFilter = PVImportNames::UserRootPositionsAttribute;
+		UserRootPositionsVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Point;
+		UserRootPositionsVisualization.Color = FColor::Blue;
+		UserRootPositionsVisualization.GizmoScale = 10;
 
 		FPVVisualizationSettings& LabelVisualization = OutVisualizationSettings.AddDefaulted_GetRef();
 		LabelVisualization.DebugType = EPVDebugType::Custom;
 		LabelVisualization.bShowAnchorPoints = false;
-		LabelVisualization.CustomGroupToFilter = TEXT("Labels");
-		LabelVisualization.AttributeToFilter = TEXT("Text");
-		LabelVisualization.CustomPivotPositionAttributeName = TEXT("Position");
-		LabelVisualization.CustomPivotScaleAttributeName = TEXT("Scale");
+		LabelVisualization.CustomGroupToFilter = PVImportNames::LabelsGroup;
+		LabelVisualization.AttributeToFilter = PVImportNames::LabelTextAttribute;
+		LabelVisualization.CustomPivotPositionAttributeName = PVImportNames::LabelPositionAttribute;
+		LabelVisualization.CustomPivotScaleAttributeName = PVImportNames::LabelScaleAttribute;
 		LabelVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Text;
 		LabelVisualization.Color = FColor::Black;
 		LabelVisualization.TextScale = 10.f;

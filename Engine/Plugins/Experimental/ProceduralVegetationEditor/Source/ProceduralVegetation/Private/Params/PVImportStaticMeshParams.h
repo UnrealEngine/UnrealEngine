@@ -2,7 +2,7 @@
 #pragma once
 
 #include "Engine/EngineTypes.h"
-
+#include "GeometryCollection/ManagedArrayCollection.h"
 #include "PVImportStaticMeshParams.generated.h"
 
 class UStaticMesh;
@@ -12,7 +12,6 @@ enum class EPVImportStaticMeshDebugState : uint8
 {
 	None,
 	InitialMesh,
-	KeepMaterial,
 	ComputeNormals,
 	ComputeVerticesCenterAndRadius,
 	CollapseBranchesToLine,
@@ -34,6 +33,19 @@ struct FPVImportStaticMeshParams
 	UPROPERTY(EditAnywhere, Category = "Asset")
 	TArray<FName> MaterialsToKeep;
 
-	UPROPERTY(EditAnywhere, Category = "Asset")
+	UPROPERTY(EditAnywhere, Category = "Visualization")
+	bool bShowFoundTips = true;
+
+	UPROPERTY(EditAnywhere, Category = "Visualization")
+	bool bShowFoundBranchCurves = true;
+
+	UPROPERTY(EditAnywhere, Category = "Debug State")
 	EPVImportStaticMeshDebugState DebugState = EPVImportStaticMeshDebugState::None;
+};
+
+struct FPVImportStaticMeshOutput
+{
+	TOptional<FManagedArrayCollection> DebugCollection;
+	FManagedArrayCollection VisualizationCollection;
+	FManagedArrayCollection GrowthDataCollection;
 };
