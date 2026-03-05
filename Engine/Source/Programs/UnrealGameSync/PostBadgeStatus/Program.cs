@@ -16,13 +16,13 @@ namespace WriteBadgeStatus
 		{
 			// Parse all the parameters
 			List<string> Arguments = new List<string>(Args);
-			string Name = ParseParam(Arguments, "Name");
-			string Change = ParseParam(Arguments, "Change");
-			string Project = ParseParam(Arguments, "Project");
-			string RestUrl = ParseParam(Arguments, "RestUrl");
-			string Status = ParseParam(Arguments, "Status");
-			string Url = ParseParam(Arguments, "Url");
-			string Metadata = ParseParam(Arguments, "Metadata");
+			string? Name = ParseParam(Arguments, "Name");
+			string? Change = ParseParam(Arguments, "Change");
+			string? Project = ParseParam(Arguments, "Project");
+			string? RestUrl = ParseParam(Arguments, "RestUrl");
+			string? Status = ParseParam(Arguments, "Status");
+			string? Url = ParseParam(Arguments, "Url");
+			string? Metadata = ParseParam(Arguments, "Metadata");
 
 			// Check we've got all the arguments we need (and no more)
 			if (Arguments.Count > 0 || Name == null || Change == null || Project == null || RestUrl == null || Status == null || Url == null)
@@ -78,7 +78,7 @@ namespace WriteBadgeStatus
 			}
 		}
 
-		static string ParseParam(List<string> Arguments, string ParamName)
+		static string? ParseParam(List<string> Arguments, string ParamName)
 		{
 			string ParamPrefix = String.Format("-{0}=", ParamName);
 			for (int Idx = 0; Idx < Arguments.Count; Idx++)
@@ -105,11 +105,11 @@ namespace WriteBadgeStatus
 			}
 
 			public int ChangeNumber;
-			public string BuildType;
+			public required string BuildType;
 			public BuildDataResult Result;
-			public string Url;
-			public string Project;
-			public string ArchivePath;
+			public required string Url;
+			public required string Project;
+			public required string ArchivePath;
 			public JsonElement? Metadata;
 
 			public bool IsSuccess => Result == BuildDataResult.Success || Result == BuildDataResult.Warning;
@@ -117,7 +117,7 @@ namespace WriteBadgeStatus
 			public bool IsFailure => Result == BuildDataResult.Failure;
 		}
 
-		static int SendRequest(string URI, string Resource, string Method, string RequestBody = null, params string[] QueryParams)
+		static int SendRequest(string URI, string Resource, string Method, string? RequestBody = null, params string[] QueryParams)
 		{
 			// set up the query string
 			StringBuilder TargetURI = new StringBuilder(String.Format("{0}/api/{1}", URI, Resource));
@@ -153,7 +153,7 @@ namespace WriteBadgeStatus
 			{
 				using (HttpWebResponse Response = (HttpWebResponse)Request.GetResponse())
 				{
-					string ResponseContent = null;
+					string? ResponseContent = null;
 					using (StreamReader ResponseReader = new System.IO.StreamReader(Response.GetResponseStream(), Encoding.UTF8))
 					{
 						ResponseContent = ResponseReader.ReadToEnd();
@@ -170,7 +170,7 @@ namespace WriteBadgeStatus
 				}
 				else
 				{
-					throw new Exception(String.Format("Request returned message: {0}", ex.InnerException.Message));
+					throw new Exception(String.Format("Request returned message: {0}", ex.InnerException?.Message ?? ex.Message));
 				}
 			}
 			catch (Exception ex)
