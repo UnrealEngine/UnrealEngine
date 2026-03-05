@@ -132,7 +132,7 @@ struct NETWORKPREDICTIONEXTRAS_API FCharacterMotionSyncState
 
 	void ToString(FAnsiStringBuilderBase& Out) const
 	{
-		Out.Appendf("MovementMode: %d\n", MovementMode);
+		Out.Appendf("MovementMode: %u\n", uint32{EnumToUnderlyingType(MovementMode)});
 		Out.Appendf("Loc: X=%.2f Y=%.2f Z=%.2f\n", Location.X, Location.Y, Location.Z);
 		Out.Appendf("Vel: X=%.2f Y=%.2f Z=%.2f\n", Velocity.X, Velocity.Y, Velocity.Z);
 		Out.Appendf("Rot: P=%.2f Y=%.2f R=%.2f\n", Rotation.Pitch, Rotation.Yaw, Rotation.Roll);

@@ -60,8 +60,8 @@ FString FWorldPartitionStreamingSource::ToString() const
 	const TCHAR* VelocityUnitStr = FUnitConversion::GetUnitDisplayString(VelocityUnitEnum);
 
 	StringBuilder.Appendf(
-		TEXT("Priority: %d | %s | %s | %s | Pos: X=%lld,Y=%lld,Z=%lld | Rot: %s | Vel: %d %s"),
-		Priority,
+		TEXT("Priority: %u | %s | %s | %s | Pos: X=%lld,Y=%lld,Z=%lld | Rot: %s | Vel: %d %s"),
+		uint32{EnumToUnderlyingType(Priority)},
 		bRemote ? TEXT("Remote") : TEXT("Local"),
 		GetStreamingSourceTargetStateName(TargetState),
 		bBlockOnSlowLoading ? TEXT("Blocking") : TEXT("NonBlocking"),

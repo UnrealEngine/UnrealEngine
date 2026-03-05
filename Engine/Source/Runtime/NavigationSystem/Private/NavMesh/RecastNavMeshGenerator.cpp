@@ -6903,7 +6903,7 @@ void FRecastNavMeshGenerator::SortPendingBuildTiles()
 				const FVector::FReal TileSizeInWorldUnits = Config.GetTileSizeUU();
 				const FBox TileBox = FRecastTileGenerator::CalculateTileBounds(Element.Coord.X, Element.Coord.Y, FVector::ZeroVector, TotalNavBounds, TileSizeInWorldUnits);
 				const ARecastNavMesh* const OwnerNav = GetOwner();
-				UE_VLOG_BOX(OwnerNav, LogNavigation, VeryVerbose, TileBox, FColor::Silver, TEXT("Index: %i, Priority %i"), Index, Element.SortingPriority);
+				UE_VLOG_BOX(OwnerNav, LogNavigation, VeryVerbose, TileBox, FColor::Silver, TEXT("Index: %i, Priority %u"), Index, uint32{EnumToUnderlyingType(Element.SortingPriority)});
 			}
 		});
 	}

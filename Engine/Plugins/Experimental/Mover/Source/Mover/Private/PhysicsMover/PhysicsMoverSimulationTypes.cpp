@@ -180,7 +180,7 @@ void FMoverLaunchInputs::ToString(FAnsiStringBuilderBase& Out) const
 	Super::ToString(Out);
 
 	Out.Appendf("LaunchVelocity: X=%.2f Y=%.2f Z=%.2f\n", LaunchVelocity.X, LaunchVelocity.Y, LaunchVelocity.Z);
-	Out.Appendf("Mode: %u\n", Mode);
+	Out.Appendf("Mode: %u\n", uint32{EnumToUnderlyingType(Mode)});
 }
 
 bool FMoverLaunchInputs::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
