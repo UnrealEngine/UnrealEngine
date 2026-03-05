@@ -2495,7 +2495,7 @@ namespace uba
 					Parse(connectionCount, arg+3, argLen-3);
 			});
 
-		logger.Info(TC("Starting speed test.. Waiting for %llu connections"), connectionCount);
+		logger.Info(TC("Starting speed test.. Waiting for %llu connections (use -c=<connectioncount>)"), connectionCount);
 
 		m_desiredConnectionCount = u32(connectionCount);
 		while (m_client.IsConnected() && m_client.GetConnectionCount() != connectionCount)
