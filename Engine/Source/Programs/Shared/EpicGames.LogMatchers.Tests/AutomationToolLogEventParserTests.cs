@@ -713,6 +713,84 @@ namespace EpicGames.LogMatchers.Tests
 		}
 
 		[TestMethod]
+		public void LogChannelMatcher_CrashCallstackGrouping()
+		{
+			// Critical error with callstack and trailing blank lines - all should be grouped into one event
+			string[] lines =
+			[
+				@"LogWindows: Error: === Critical error: ===",
+				@"LogWindows: Error:",
+				@"LogWindows: Error: Assertion failed: Pair != nullptr [File:Map.h] [Line: 728]",
+				@"LogWindows: Error:",
+				@"LogWindows: Error: [Callstack] 0x00007ffe5b17b248 UnrealEditor-Core.dll!FDebug::CheckVerifyFailedImpl2() []",
+				@"LogWindows: Error: [Callstack] 0x00007ffe589a608c UnrealEditor-Engine.dll!UWorld::Tick() []",
+				@"LogWindows: Error: [Callstack] 0x00007ffe89f44cb0 KERNEL32.DLL!UnknownFunction []",
+				@"LogWindows: Error:",
+				@"LogWindows: Error:",
+			];
+
+			List<LogEvent> logEvents = Parse(lines);
+			// All 9 lines (header + context + callstack + trailing blank lines) should be grouped
+			CheckEventGroup(logEvents, 0, 9, LogLevel.Error, KnownLogEvents.Engine_LogChannel);
+		}
+
+		[TestMethod]
+		public void LogChannelMatcher_TrailingBlankConsumptionStopsAtRealContent()
+		{
+			// A real error line after trailing blanks must NOT be consumed into the crash group
+			string[] lines =
+			[
+				@"LogWindows: Error: === Critical error: ===",
+				@"LogWindows: Error:",
+				@"LogWindows: Error: Assertion failed: Pair != nullptr [File:Map.h] [Line: 728]",
+				@"LogWindows: Error: [Callstack] 0x00007ffe5b17b248 UnrealEditor-Core.dll!FDebug::CheckVerifyFailedImpl2() []",
+				@"LogWindows: Error: [Callstack] 0x00007ffe89f44cb0 KERNEL32.DLL!UnknownFunction []",
+				@"LogWindows: Error:",
+				@"LogWindows: Error: A completely unrelated error message",
+			];
+
+			List<LogEvent> logEvents = Parse(lines);
+			// First 6 lines grouped (header + context + callstack + trailing blank)
+			CheckEventGroup(logEvents.Slice(0, 6), 0, 6, LogLevel.Error, KnownLogEvents.Engine_LogChannel);
+			// 7th line is a separate event
+			CheckEventGroup(logEvents.Slice(6, 1), 6, 1, LogLevel.Error, KnownLogEvents.Engine_LogChannel);
+		}
+
+		[TestMethod]
+		public void LogChannelMatcher_CallstackOnlyGrouping()
+		{
+			// [Callstack] lines without a preceding crash header should still be grouped, including trailing blanks
+			string[] lines =
+			[
+				@"LogWindows: Error: [Callstack] 0x00007ffe5b17b248 UnrealEditor-Core.dll!FDebug::CheckVerifyFailedImpl2() []",
+				@"LogWindows: Error: [Callstack] 0x00007ffe589a608c UnrealEditor-Engine.dll!UWorld::Tick() []",
+				@"LogWindows: Error: [Callstack] 0x00007ffe89f44cb0 KERNEL32.DLL!UnknownFunction []",
+				@"LogWindows: Error:",
+			];
+
+			List<LogEvent> logEvents = Parse(lines);
+			// All 4 lines (callstack + trailing blank) should be grouped
+			CheckEventGroup(logEvents, 0, 4, LogLevel.Error, KnownLogEvents.Engine_LogChannel);
+		}
+
+		[TestMethod]
+		public void LogChannelMatcher_CrashHeaderWithoutCallstackFallsThrough()
+		{
+			// A crash header without [Callstack] lines within range should fall through to normal behavior
+			string[] lines =
+			[
+				@"LogWindows: Error: === Critical error: ===",
+				@"LogWindows: Error: Some other error info",
+			];
+
+			List<LogEvent> logEvents = Parse(lines);
+			// Without callstack lines, each line is separate (second line is not a hanging indent)
+			Assert.AreEqual(2, logEvents.Count);
+			Assert.AreEqual(KnownLogEvents.Engine_LogChannel, logEvents[0].Id);
+			Assert.AreEqual(KnownLogEvents.Engine_LogChannel, logEvents[1].Id);
+		}
+
+		[TestMethod]
 		public void ShaderEventMatcher()
 		{
 			string[] lines =

@@ -144,6 +144,15 @@ namespace EpicGames.Horde.Issues.Handlers
 				foreach (IssueEvent stepEvent in item.Value)
 				{
 					string hashSource = stepEvent.Render();
+
+					// For crash callstack events with an assertion/ensure summary, use the
+					// summary for platform-agnostic hashing instead of the full callstack render
+					string? crashSummary = GetStringProperty(stepEvent, "CrashSummary");
+					if (crashSummary != null)
+					{
+						hashSource = crashSummary;
+					}
+
 					string? channel = null;
 					eventScopes.TryGetValue(stepEvent, out channel);
 
@@ -218,6 +227,32 @@ namespace EpicGames.Horde.Issues.Handlers
 			}
 
 			return issues;
+		}
+
+		/// <summary>
+		/// Gets a string property value from the event's JSON properties
+		/// </summary>
+		static string? GetStringProperty(IssueEvent logEvent, string propertyName)
+		{
+			try
+			{
+				foreach (JsonLogEvent line in logEvent.Lines)
+				{
+					using JsonDocument document = JsonDocument.Parse(line.Data);
+					if (document.RootElement.TryGetProperty("properties", out JsonElement properties) &&
+						properties.ValueKind == JsonValueKind.Object &&
+						properties.TryGetProperty(propertyName, out JsonElement value) &&
+						value.ValueKind == JsonValueKind.String)
+					{
+						return value.GetString();
+					}
+				}
+			}
+			catch
+			{
+				// Ignore parsing errors
+			}
+			return null;
 		}
 
 		static void AddFileMetadata(IssueEventGroup issue, IssueEvent stepEvent)

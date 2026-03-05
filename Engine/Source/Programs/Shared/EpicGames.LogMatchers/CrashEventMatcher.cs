@@ -21,14 +21,22 @@ namespace EpicGames.LogMatchers
 		{
 			if (cursor.Contains("begin: stack for UAT"))
 			{
-				for (int maxOffset = 1; maxOffset < 100; maxOffset++)
+				LogEventBuilder builder = new(cursor);
+				for (int count = 0; count < 200; count++)
 				{
-					if (cursor.Contains(maxOffset, "end: stack for UAT"))
+					if (builder.Next.CurrentLine == null)
 					{
-						LogEventBuilder builder = new(cursor, lineCount: maxOffset + 1);
+						break;
+					}
+					builder.MoveNext();
+					if (builder.Current.Contains("end: stack for UAT"))
+					{
 						return builder.ToMatch(LogEventPriority.BelowNormal, GetLogLevel(cursor), KnownLogEvents.Engine_Crash);
 					}
 				}
+				// Found "begin: stack for UAT" but not the closing marker yet; return a partial
+				// match so the parser waits for more data rather than falling through line-by-line.
+				return builder.ToMatch(LogEventPriority.BelowNormal, GetLogLevel(cursor), KnownLogEvents.Engine_Crash, isComplete: false);
 			}
 			if (cursor.IsMatch(s_appErrorPattern))
 			{

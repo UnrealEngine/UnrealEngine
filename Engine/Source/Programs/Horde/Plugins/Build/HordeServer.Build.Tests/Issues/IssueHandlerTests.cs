@@ -226,6 +226,276 @@ namespace HordeServer.Tests.Issues
 			Assert.AreEqual("LineSetComponentMaterial", groupedIssues[2].Metadata.FindValues("Material").First());
 		}
 
+		// Parse structured logs where some entries represent multi-line events (multiple JSON lines sharing lineCount > 1).
+		// Lines with lineCount > 1 are grouped into a single IssueEvent, simulating matcher output after grouping.
+		static IssueHandlerTestData ParseGroupedJSONStructuredLogs(string[] jsonStructuredLogs)
+		{
+			List<LogEvent> logEvents = new List<LogEvent>();
+			List<IssueEvent> issueEvents = new List<IssueEvent>();
+			List<JsonLogEvent> pendingLines = new List<JsonLogEvent>();
+			int pendingLineCount = 0;
+			int pendingLineIndex = 0;
+			Microsoft.Extensions.Logging.LogLevel pendingLevel = Microsoft.Extensions.Logging.LogLevel.None;
+			Microsoft.Extensions.Logging.EventId? pendingEventId = null;
+
+			foreach (string jsonStructuredLog in jsonStructuredLogs)
+			{
+				byte[] byteArrayStructuredLog = Encoding.UTF8.GetBytes(jsonStructuredLog);
+				logEvents.Add(LogEvent.Read(byteArrayStructuredLog));
+
+				JsonLogEvent jsonLogEvent;
+				Assert.IsTrue(JsonLogEvent.TryParse(byteArrayStructuredLog, out jsonLogEvent));
+
+				if (jsonLogEvent.LineCount > 1)
+				{
+					// Multi-line event: accumulate lines
+					if (pendingLines.Count == 0)
+					{
+						pendingLineCount = jsonLogEvent.LineCount;
+						pendingLineIndex = jsonLogEvent.LineIndex;
+						pendingLevel = jsonLogEvent.Level;
+						pendingEventId = jsonLogEvent.EventId;
+					}
+					pendingLines.Add(jsonLogEvent);
+
+					if (pendingLines.Count >= pendingLineCount)
+					{
+						// All lines collected, create a single IssueEvent
+						issueEvents.Add(new IssueEvent(pendingLineIndex, pendingLevel, pendingEventId, new List<JsonLogEvent>(pendingLines)));
+						pendingLines.Clear();
+					}
+				}
+				else
+				{
+					// Single-line event
+					List<JsonLogEvent> singleList = new List<JsonLogEvent> { jsonLogEvent };
+					issueEvents.Add(new IssueEvent(jsonLogEvent.LineIndex, jsonLogEvent.Level, jsonLogEvent.EventId, singleList));
+				}
+			}
+
+			Assert.AreEqual(0, pendingLines.Count, "Incomplete multi-line group in test data: lineCount indicated more lines than were provided");
+			return new IssueHandlerTestData(logEvents, issueEvents);
+		}
+
+		// Test HashedIssueHandler with a single IssueHandler using grouped logs
+		static List<IssueEventGroup> TestSingleIssueHandlerGrouped(IssueHandler issueHandler, string[] jsonStructuredLogs)
+		{
+			IssueHandlerTestData issueHandlerParsedTestData = ParseGroupedJSONStructuredLogs(jsonStructuredLogs);
+			foreach (IssueEvent issueEvent in issueHandlerParsedTestData.IssueEvents)
+			{
+				issueHandler.HandleEvent(issueEvent);
+			}
+			List<IssueEventGroup> groupedIssues = issueHandler.GetIssues().ToList();
+			return groupedIssues;
+		}
+
+		[TestMethod]
+		public void HashedIssueHandler_CrashCallstackGroupedIntoOneEvent()
+		{
+			// Simulates a crash sequence after the matcher groups it into a single multi-line event.
+			// All lines share lineCount=8 and have incrementing line indices.
+			// The first line has the Callstack property set to true.
+			string[] jsonStructuredLogs =
+			{
+				"{ \"time\":\"2025-01-01T01:00:00.000Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: === Critical error: ===\",\"id\":301,\"line\":0,\"lineCount\":8,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"Callstack\":true} }",
+				"{ \"time\":\"2025-01-01T01:00:00.001Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: Assertion failed: Pair != nullptr [File:Map.h] [Line: 728]\",\"id\":301,\"line\":1,\"lineCount\":8,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+				"{ \"time\":\"2025-01-01T01:00:00.002Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe5b17b248 UnrealEditor-Core.dll!FDebug::CheckVerifyFailedImpl2() []\",\"id\":301,\"line\":2,\"lineCount\":8,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+				"{ \"time\":\"2025-01-01T01:00:00.003Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe589a608c UnrealEditor-Engine.dll!UWorld::Tick() []\",\"id\":301,\"line\":3,\"lineCount\":8,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+				"{ \"time\":\"2025-01-01T01:00:00.004Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe589b1234 UnrealEditor-Engine.dll!FEngineLoop::Tick() []\",\"id\":301,\"line\":4,\"lineCount\":8,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+				"{ \"time\":\"2025-01-01T01:00:00.005Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe589c5678 UnrealEditor-Cmd.exe!GuardedMain() []\",\"id\":301,\"line\":5,\"lineCount\":8,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+				"{ \"time\":\"2025-01-01T01:00:00.006Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe89f44cb0 KERNEL32.DLL!UnknownFunction []\",\"id\":301,\"line\":6,\"lineCount\":8,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+				"{ \"time\":\"2025-01-01T01:00:00.007Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe9d14a271 ntdll.dll!UnknownFunction []\",\"id\":301,\"line\":7,\"lineCount\":8,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+			};
+
+			IssueHandlerContext context = new IssueHandlerContext(new StreamId("Release-XX.XX"), new TemplateId(), "Compile ProjectX", new Dictionary<string, string>(), new Dictionary<string, string>());
+			HashedIssueHandler handler = new HashedIssueHandler(context);
+			List<IssueEventGroup> groupedIssues = TestSingleIssueHandlerGrouped(handler, jsonStructuredLogs);
+
+			// All 8 lines form a single multi-line IssueEvent, which the handler hashes as one group
+			Assert.AreEqual(1, groupedIssues.Count);
+			Assert.AreEqual(1, groupedIssues[0].Events.Count);
+		}
+
+		[TestMethod]
+		public void HashedIssueHandler_RegularLogChannelEventsRemainSeparate()
+		{
+			// Regular LogChannel errors without Callstack property should each produce a separate group
+			string[] jsonStructuredLogs =
+			{
+				"{ \"time\":\"2025-01-01T01:00:00.000Z\",\"level\":\"Error\",\"message\":\"LogAudio: Error: Failed to initialize audio device\",\"id\":301,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogAudio\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+				"{ \"time\":\"2025-01-01T01:00:00.001Z\",\"level\":\"Error\",\"message\":\"LogRenderer: Error: Shader compilation failed\",\"id\":301,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogRenderer\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+			};
+
+			IssueHandlerContext context = new IssueHandlerContext(new StreamId("Release-XX.XX"), new TemplateId(), "Compile ProjectX", new Dictionary<string, string>(), new Dictionary<string, string>());
+			HashedIssueHandler handler = new HashedIssueHandler(context);
+			List<IssueEventGroup> groupedIssues = TestSingleIssueHandler(handler, jsonStructuredLogs);
+
+			// Each regular event gets its own group with a unique hash
+			Assert.AreEqual(2, groupedIssues.Count);
+			Assert.AreEqual(1, groupedIssues[0].Events.Count);
+			Assert.AreEqual(1, groupedIssues[1].Events.Count);
+		}
+
+		[TestMethod]
+		public void HashedIssueHandler_DifferentCrashesProduceDifferentHashes()
+		{
+			// Two different crashes with different callstacks should produce different hash keys
+			string[] crashA =
+			{
+				"{ \"time\":\"2025-01-01T01:00:00.000Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: === Critical error: ===\",\"id\":301,\"line\":0,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"Callstack\":true} }",
+				"{ \"time\":\"2025-01-01T01:00:00.001Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe5b17b248 UnrealEditor-Core.dll!FDebug::CheckVerifyFailedImpl2() []\",\"id\":301,\"line\":1,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+				"{ \"time\":\"2025-01-01T01:00:00.002Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe589a608c UnrealEditor-Engine.dll!UWorld::Tick() []\",\"id\":301,\"line\":2,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+			};
+
+			string[] crashB =
+			{
+				"{ \"time\":\"2025-01-01T01:00:00.000Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: === Critical error: ===\",\"id\":301,\"line\":0,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"Callstack\":true} }",
+				"{ \"time\":\"2025-01-01T01:00:00.001Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe1234abcd UnrealEditor-Slate.dll!SWidget::Paint() []\",\"id\":301,\"line\":1,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+				"{ \"time\":\"2025-01-01T01:00:00.002Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe5678dcba UnrealEditor-SlateCore.dll!FSlateApplication::Tick() []\",\"id\":301,\"line\":2,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+			};
+
+			IssueHandlerContext context = new IssueHandlerContext(new StreamId("Release-XX.XX"), new TemplateId(), "Compile ProjectX", new Dictionary<string, string>(), new Dictionary<string, string>());
+
+			HashedIssueHandler handlerA = new HashedIssueHandler(context);
+			List<IssueEventGroup> groupsA = TestSingleIssueHandlerGrouped(handlerA, crashA);
+
+			HashedIssueHandler handlerB = new HashedIssueHandler(context);
+			List<IssueEventGroup> groupsB = TestSingleIssueHandlerGrouped(handlerB, crashB);
+
+			Assert.AreEqual(1, groupsA.Count);
+			Assert.AreEqual(1, groupsB.Count);
+
+			// The two crashes should have different keys (different callstack content)
+			Assert.IsFalse(groupsA[0].Keys.SetEquals(groupsB[0].Keys), "Different crashes should produce different hash keys");
+		}
+
+		[TestMethod]
+		public void HashedIssueHandler_SharedGenericFramesDontCauseFalseMatch()
+		{
+			// Two crashes that share a generic frame (KERNEL32.DLL!UnknownFunction) but differ
+			// in other frames should produce different fingerprints
+			string[] crashA =
+			{
+				"{ \"time\":\"2025-01-01T01:00:00.000Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: === Critical error: ===\",\"id\":301,\"line\":0,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"Callstack\":true} }",
+				"{ \"time\":\"2025-01-01T01:00:00.001Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe5b17b248 UnrealEditor-Core.dll!FDebug::CheckVerifyFailedImpl2() []\",\"id\":301,\"line\":1,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+				"{ \"time\":\"2025-01-01T01:00:00.002Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe89f44cb0 KERNEL32.DLL!UnknownFunction []\",\"id\":301,\"line\":2,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+			};
+
+			string[] crashB =
+			{
+				"{ \"time\":\"2025-01-01T01:00:00.000Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: === Critical error: ===\",\"id\":301,\"line\":0,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"Callstack\":true} }",
+				"{ \"time\":\"2025-01-01T01:00:00.001Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe1234abcd UnrealEditor-Slate.dll!SWidget::Paint() []\",\"id\":301,\"line\":1,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+				"{ \"time\":\"2025-01-01T01:00:00.002Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe89f44cb0 KERNEL32.DLL!UnknownFunction []\",\"id\":301,\"line\":2,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+			};
+
+			IssueHandlerContext context = new IssueHandlerContext(new StreamId("Release-XX.XX"), new TemplateId(), "Compile ProjectX", new Dictionary<string, string>(), new Dictionary<string, string>());
+
+			HashedIssueHandler handlerA = new HashedIssueHandler(context);
+			List<IssueEventGroup> groupsA = TestSingleIssueHandlerGrouped(handlerA, crashA);
+
+			HashedIssueHandler handlerB = new HashedIssueHandler(context);
+			List<IssueEventGroup> groupsB = TestSingleIssueHandlerGrouped(handlerB, crashB);
+
+			Assert.AreEqual(1, groupsA.Count);
+			Assert.AreEqual(1, groupsB.Count);
+
+			// Despite sharing KERNEL32.DLL!UnknownFunction, different unique frames mean different hashes
+			Assert.IsFalse(groupsA[0].Keys.SetEquals(groupsB[0].Keys), "Crashes sharing only generic frames should produce different hash keys");
+		}
+
+		[TestMethod]
+		public void HashedIssueHandler_CrashSummaryMatchesAcrossPlatforms()
+		{
+			// Same CrashSummary but different callstack module names (dll vs so) should produce the same hash
+			string[] windowsCrash =
+			{
+				"{ \"time\":\"2025-01-01T01:00:00.000Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: === Handled ensure: ===\",\"id\":301,\"line\":0,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"Callstack\":true,\"CrashSummary\":\"Ensure condition failed: InParentOp [RunIKRigOp.cpp]\"} }",
+				"{ \"time\":\"2025-01-01T01:00:00.001Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007fff5b17b248 UnrealEditor-IKRig.dll!FIKRetargetRunIKRigOp::ValidateIKChain() []\",\"id\":301,\"line\":1,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+				"{ \"time\":\"2025-01-01T01:00:00.002Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007fff89f44cb0 KERNEL32.DLL!UnknownFunction []\",\"id\":301,\"line\":2,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+			};
+
+			string[] linuxCrash =
+			{
+				"{ \"time\":\"2025-01-01T01:00:00.000Z\",\"level\":\"Error\",\"message\":\"LogOutputDevice: Error: === Handled ensure: ===\",\"id\":301,\"line\":0,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogOutputDevice\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"Callstack\":true,\"CrashSummary\":\"Ensure condition failed: InParentOp [RunIKRigOp.cpp]\"} }",
+				"{ \"time\":\"2025-01-01T01:00:00.001Z\",\"level\":\"Error\",\"message\":\"LogOutputDevice: Error: [Callstack] 0x00007c7b053585da libUnrealEditor-IKRig.so!FIKRetargetRunIKRigOp::ValidateIKChain() [/mnt/horde/Sync/Engine/Plugins/IKRig/RunIKRigOp.cpp:436]\",\"id\":301,\"line\":1,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogOutputDevice\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+				"{ \"time\":\"2025-01-01T01:00:00.002Z\",\"level\":\"Error\",\"message\":\"LogOutputDevice: Error: [Callstack] 0x00007c7ce429af1d libUnrealEditor-UnixCommonStartup.so!CommonUnixMain() []\",\"id\":301,\"line\":2,\"lineCount\":3,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogOutputDevice\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+			};
+
+			IssueHandlerContext context = new IssueHandlerContext(new StreamId("Release-XX.XX"), new TemplateId(), "Compile ProjectX", new Dictionary<string, string>(), new Dictionary<string, string>());
+
+			HashedIssueHandler handlerWin = new HashedIssueHandler(context);
+			List<IssueEventGroup> groupsWin = TestSingleIssueHandlerGrouped(handlerWin, windowsCrash);
+
+			HashedIssueHandler handlerLinux = new HashedIssueHandler(context);
+			List<IssueEventGroup> groupsLinux = TestSingleIssueHandlerGrouped(handlerLinux, linuxCrash);
+
+			Assert.AreEqual(1, groupsWin.Count);
+			Assert.AreEqual(1, groupsLinux.Count);
+
+			// Same CrashSummary should produce the same hash regardless of platform-specific callstack content
+			Assert.IsTrue(groupsWin[0].Keys.SetEquals(groupsLinux[0].Keys), "Same crash on different platforms should produce matching hash keys");
+		}
+
+		[TestMethod]
+		public void HashedIssueHandler_DifferentCrashSummariesProduceDifferentHashes()
+		{
+			// Two crashes with different CrashSummary values should not match
+			string[] crashA =
+			{
+				"{ \"time\":\"2025-01-01T01:00:00.000Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: === Critical error: ===\",\"id\":301,\"line\":0,\"lineCount\":2,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"Callstack\":true,\"CrashSummary\":\"Assertion failed: Pair != nullptr [Map.h]\"} }",
+				"{ \"time\":\"2025-01-01T01:00:00.001Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe5b17b248 UnrealEditor-Core.dll!FDebug::CheckVerifyFailedImpl2() []\",\"id\":301,\"line\":1,\"lineCount\":2,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+			};
+
+			string[] crashB =
+			{
+				"{ \"time\":\"2025-01-01T01:00:00.000Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: === Handled ensure: ===\",\"id\":301,\"line\":0,\"lineCount\":2,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"Callstack\":true,\"CrashSummary\":\"Ensure condition failed: InParentOp [RunIKRigOp.cpp]\"} }",
+				"{ \"time\":\"2025-01-01T01:00:00.001Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe5b17b248 UnrealEditor-Core.dll!FDebug::CheckVerifyFailedImpl2() []\",\"id\":301,\"line\":1,\"lineCount\":2,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+			};
+
+			IssueHandlerContext context = new IssueHandlerContext(new StreamId("Release-XX.XX"), new TemplateId(), "Compile ProjectX", new Dictionary<string, string>(), new Dictionary<string, string>());
+
+			HashedIssueHandler handlerA = new HashedIssueHandler(context);
+			List<IssueEventGroup> groupsA = TestSingleIssueHandlerGrouped(handlerA, crashA);
+
+			HashedIssueHandler handlerB = new HashedIssueHandler(context);
+			List<IssueEventGroup> groupsB = TestSingleIssueHandlerGrouped(handlerB, crashB);
+
+			Assert.AreEqual(1, groupsA.Count);
+			Assert.AreEqual(1, groupsB.Count);
+			Assert.IsFalse(groupsA[0].Keys.SetEquals(groupsB[0].Keys), "Different crash summaries should produce different hash keys");
+		}
+
+		[TestMethod]
+		public void HashedIssueHandler_NoCrashSummaryFallsBackToFullRender()
+		{
+			// A callstack event WITHOUT CrashSummary should hash on the full render (not match a different callstack)
+			string[] crashA =
+			{
+				"{ \"time\":\"2025-01-01T01:00:00.000Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe5b17b248 UnrealEditor-Core.dll!FDebug::CheckVerifyFailedImpl2() []\",\"id\":301,\"line\":0,\"lineCount\":2,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"Callstack\":true} }",
+				"{ \"time\":\"2025-01-01T01:00:00.001Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe589a608c UnrealEditor-Engine.dll!UWorld::Tick() []\",\"id\":301,\"line\":1,\"lineCount\":2,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+			};
+
+			string[] crashB =
+			{
+				"{ \"time\":\"2025-01-01T01:00:00.000Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe1234abcd UnrealEditor-Slate.dll!SWidget::Paint() []\",\"id\":301,\"line\":0,\"lineCount\":2,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"Callstack\":true} }",
+				"{ \"time\":\"2025-01-01T01:00:00.001Z\",\"level\":\"Error\",\"message\":\"LogWindows: Error: [Callstack] 0x00007ffe5678dcba UnrealEditor-SlateCore.dll!FSlateApplication::Tick() []\",\"id\":301,\"line\":1,\"lineCount\":2,\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogWindows\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"}} }",
+			};
+
+			IssueHandlerContext context = new IssueHandlerContext(new StreamId("Release-XX.XX"), new TemplateId(), "Compile ProjectX", new Dictionary<string, string>(), new Dictionary<string, string>());
+
+			HashedIssueHandler handlerA = new HashedIssueHandler(context);
+			List<IssueEventGroup> groupsA = TestSingleIssueHandlerGrouped(handlerA, crashA);
+
+			HashedIssueHandler handlerB = new HashedIssueHandler(context);
+			List<IssueEventGroup> groupsB = TestSingleIssueHandlerGrouped(handlerB, crashB);
+
+			Assert.AreEqual(1, groupsA.Count);
+			Assert.AreEqual(1, groupsB.Count);
+
+			// Without CrashSummary, full render is used — different callstacks produce different hashes
+			Assert.IsFalse(groupsA[0].Keys.SetEquals(groupsB[0].Keys), "Callstack events without CrashSummary should hash on full render");
+		}
+
 		[TestMethod]
 		public void ShaderIssueHandler_GroupsBySourceFileWhenNoMaterialProperty()
 		{
