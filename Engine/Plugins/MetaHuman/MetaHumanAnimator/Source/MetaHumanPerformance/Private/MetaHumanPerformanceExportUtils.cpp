@@ -385,7 +385,7 @@ public:
 																		  "{0}"
 																		  "\nDo you want to continue ?"), { FText::FromString(MissingCurvesString) }),
 					LOCTEXT("IncompatibleSkeletonsTitle", "Target Skeleton may be incompatible"),
-					TEXT("SupressIncompatibleSkeletons"));
+					TEXT("SuppressIncompatibleSkeletons"));
 				Info.ConfirmText = LOCTEXT("ShouldContinue_ConfirmText", "Yes");
 				Info.CancelText = LOCTEXT("ShouldContinue_CancelText", "No");
 
@@ -703,6 +703,9 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 			}
 			NewAnimSequence->GetController().InitializeModel();
 			NewAnimSequence->MarkPackageDirty();
+			
+			// For a scripted import the head reference frame could have never been calculated 
+			InPerformance->CalculateReferenceFramePose();
 
 			RecordAnimationSequence({ NewAnimSequence }, InPerformance, InExportSettings);
 		}
