@@ -7,6 +7,8 @@
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
 
+namespace UE::SemanticSearch::Private
+{
 /**
  *  Remote embedding provider that communicates with Python backend.
  *
@@ -19,8 +21,8 @@ public:
 	explicit FRemoteEmbeddingProvider(const FString& InBaseURL = FString());
 
 	virtual int32 GetEmbeddingDimension() const override;
-	virtual void GenerateCaptionAsync(const FCaptionRequest& Request, FOnCaptionComplete OnComplete) override;
-	virtual void GenerateEmbeddingAsync(const FString& Text, FOnEmbeddingComplete OnComplete) override;
+	virtual void GenerateCaptionAsync(FCaptionRequest&& Request, FOnCaptionComplete&& OnComplete, DerivedData::FRequestOwner* RequestOwner) override;
+	virtual void GenerateEmbeddingAsync(const FStringView Text, FOnEmbeddingComplete&& OnComplete, DerivedData::FRequestOwner* RequestOwner) override;
 
 	FString GetBaseURL() const { return BaseURL; }
 
@@ -31,3 +33,4 @@ private:
 	FString BaseURL;
 	TAtomic<int32> EmbeddingDimension;
 };
+}

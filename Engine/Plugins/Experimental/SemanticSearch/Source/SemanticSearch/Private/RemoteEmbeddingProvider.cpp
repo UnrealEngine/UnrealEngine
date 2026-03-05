@@ -1,13 +1,95 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RemoteEmbeddingProvider.h"
+
+#include "DerivedDataRequest.h"
+#include "DerivedDataRequestOwner.h"
+#include "DerivedDataRequestTypes.h"
+#include "Dom/JsonObject.h"
+#include "Interfaces/IHttpRequest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "SemanticSearchModule.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
-#include "Policies/CondensedJsonPrintPolicy.h"
-#include "Dom/JsonObject.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
+
+namespace UE::SemanticSearch::Private
+{
+
+class FSemanticHttpRequest : public DerivedData::FRequestBase
+{
+public:
+	FSemanticHttpRequest(const TSharedRef<IHttpRequest, ESPMode::ThreadSafe>& InHttpRequest, DerivedData::FRequestOwner& InRequestOwner)
+		: FRequestBase()
+		, HttpRequest(InHttpRequest)
+		, RequestOwner(&static_cast<DerivedData::IRequestOwner&>(InRequestOwner))
+	{
+		RequestCompleteDelegate = MoveTemp(HttpRequest->OnProcessRequestComplete());
+		HttpRequest->OnProcessRequestComplete().BindRaw(this, &FSemanticHttpRequest::OnRequestComplete);
+		RequestOwner->Begin(this);
+		HttpRequest->ProcessRequest();
+	}
+
+	virtual ~FSemanticHttpRequest()
+	{
+		HttpRequest->OnProcessRequestComplete().Unbind();
+	}
+
+	virtual void SetPriority(DerivedData::EPriority Priority) override
+	{
+		EHttpRequestPriority HttpPriority = EHttpRequestPriority::Low;
+		switch (Priority)
+		{
+			case DerivedData::EPriority::Lowest:
+				HttpPriority = EHttpRequestPriority::Lowest;
+				break;
+			case DerivedData::EPriority::Low:
+				HttpPriority = EHttpRequestPriority::Low;
+				break;
+			case DerivedData::EPriority::Normal:
+				HttpPriority = EHttpRequestPriority::Normal;
+				break;
+			case DerivedData::EPriority::High:
+				HttpPriority = EHttpRequestPriority::High;
+				break;
+			case DerivedData::EPriority::Highest:
+			case DerivedData::EPriority::Blocking:
+				HttpPriority = EHttpRequestPriority::Highest;
+				break;
+
+			default:
+				break;
+		}
+
+		HttpRequest->SetPriority(HttpPriority);
+	}
+
+
+	virtual void Cancel() override
+	{
+		HttpRequest->CancelRequest();
+	}
+
+	virtual void Wait() override
+	{
+		HttpRequest->ProcessRequestUntilComplete();
+	}
+
+private:
+	void OnRequestComplete(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bConnected)
+	{
+		RequestOwner->End(this, [this, &Request, &Response, bConnected]()
+			{
+				RequestCompleteDelegate.ExecuteIfBound(Request, Response, bConnected);
+			});
+	}
+
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest;
+	DerivedData::IRequestOwner* RequestOwner;
+	FHttpRequestCompleteDelegate RequestCompleteDelegate;
+};
+
 
 static FString ReadBaseURLFromConfig()
 {
@@ -48,8 +130,9 @@ int32 FRemoteEmbeddingProvider::GetEmbeddingDimension() const
 }
 
 void FRemoteEmbeddingProvider::GenerateCaptionAsync(
-	const FCaptionRequest& Request,
-	FOnCaptionComplete OnComplete)
+	FCaptionRequest&& Request,
+	FOnCaptionComplete&& InOnComplete,
+	DerivedData::FRequestOwner* RequestOwner)
 {
 	FString Boundary;
 	TArray<uint8> Body = BuildMultipartBody(Request, Boundary);
@@ -63,14 +146,14 @@ void FRemoteEmbeddingProvider::GenerateCaptionAsync(
 	Http->SetTimeout(60.0f);
 
 	Http->OnProcessRequestComplete().BindLambda(
-		[this, OnComplete](FHttpRequestPtr /*Req*/, FHttpResponsePtr Resp, bool bConnected)
+		[this, OnComplete = MakeShared<FOnCaptionComplete>(MoveTemp(InOnComplete))](FHttpRequestPtr /*Req*/, FHttpResponsePtr Resp, bool bConnected)
 		{
 			FCaptionResponse Response;
 
 			if (!bConnected || !Resp.IsValid())
 			{
 				Response.ErrorMessage = TEXT("Connection failed");
-				OnComplete.ExecuteIfBound(Response);
+				OnComplete->operator()(MoveTemp(Response));
 				return;
 			}
 
@@ -78,7 +161,7 @@ void FRemoteEmbeddingProvider::GenerateCaptionAsync(
 			{
 				Response.ErrorMessage = FString::Printf(TEXT("HTTP %d: %s"),
 					Resp->GetResponseCode(), *Resp->GetContentAsString().Left(200));
-				OnComplete.ExecuteIfBound(Response);
+				OnComplete->operator()(MoveTemp(Response));
 				return;
 			}
 
@@ -87,7 +170,7 @@ void FRemoteEmbeddingProvider::GenerateCaptionAsync(
 			if (!FJsonSerializer::Deserialize(Reader, Json) || !Json.IsValid())
 			{
 				Response.ErrorMessage = TEXT("Failed to parse JSON response");
-				OnComplete.ExecuteIfBound(Response);
+				OnComplete->operator()(MoveTemp(Response));
 				return;
 			}
 
@@ -95,14 +178,14 @@ void FRemoteEmbeddingProvider::GenerateCaptionAsync(
 			if (Json->TryGetStringField(TEXT("error"), ServerError))
 			{
 				Response.ErrorMessage = FString::Printf(TEXT("Server error: %s"), *ServerError);
-				OnComplete.ExecuteIfBound(Response);
+				OnComplete->operator()(MoveTemp(Response));
 				return;
 			}
 
 			if (!Json->TryGetStringField(TEXT("caption"), Response.Caption))
 			{
 				Response.ErrorMessage = TEXT("Missing 'caption' in response");
-				OnComplete.ExecuteIfBound(Response);
+				OnComplete->operator()(MoveTemp(Response));
 				return;
 			}
 
@@ -119,18 +202,28 @@ void FRemoteEmbeddingProvider::GenerateCaptionAsync(
 				}
 			}
 
-			OnComplete.ExecuteIfBound(Response);
+			OnComplete->operator()(MoveTemp(Response));
 		});
 
-	Http->ProcessRequest();
+
+	if (RequestOwner)
+	{
+		//  use ref counting to delete itself
+		new FSemanticHttpRequest(Http, *RequestOwner);
+	}
+	else
+	{
+		Http->ProcessRequest();
+	}
 }
 
 void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
-	const FString& Text,
-	FOnEmbeddingComplete OnComplete)
+	const FStringView Text,
+	FOnEmbeddingComplete&& InOnComplete,
+	DerivedData::FRequestOwner* RequestOwner)
 {
 	TSharedRef<FJsonObject> Payload = MakeShared<FJsonObject>();
-	Payload->SetStringField(TEXT("text"), Text);
+	Payload->SetStringField(TEXT("text"), FString(Text));
 
 	FString PayloadStr;
 	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&PayloadStr);
@@ -144,14 +237,14 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 	Http->SetTimeout(30.0f);
 
 	Http->OnProcessRequestComplete().BindLambda(
-		[this, OnComplete](FHttpRequestPtr /*Req*/, FHttpResponsePtr Resp, bool bConnected)
+		[this, OnComplete = MakeShared<FOnEmbeddingComplete>(MoveTemp(InOnComplete))](FHttpRequestPtr /*Req*/, FHttpResponsePtr Resp, bool bConnected)
 		{
 			FEmbeddingResponse Response;
 
 			if (!bConnected || !Resp.IsValid())
 			{
 				Response.ErrorMessage = TEXT("Connection failed");
-				OnComplete.ExecuteIfBound(Response);
+				OnComplete->operator()(MoveTemp(Response));
 				return;
 			}
 
@@ -159,7 +252,7 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 			{
 				Response.ErrorMessage = FString::Printf(TEXT("HTTP %d: %s"),
 					Resp->GetResponseCode(), *Resp->GetContentAsString().Left(200));
-				OnComplete.ExecuteIfBound(Response);
+				OnComplete->operator()(MoveTemp(Response));
 				return;
 			}
 
@@ -168,7 +261,7 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 			if (!FJsonSerializer::Deserialize(Reader, Json) || !Json.IsValid())
 			{
 				Response.ErrorMessage = TEXT("Failed to parse JSON response");
-				OnComplete.ExecuteIfBound(Response);
+				OnComplete->operator()(MoveTemp(Response));
 				return;
 			}
 
@@ -176,7 +269,7 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 			if (Json->TryGetStringField(TEXT("error"), ServerError))
 			{
 				Response.ErrorMessage = FString::Printf(TEXT("Server error: %s"), *ServerError);
-				OnComplete.ExecuteIfBound(Response);
+				OnComplete->operator()(MoveTemp(Response));
 				return;
 			}
 
@@ -184,7 +277,7 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 			if (!Json->TryGetArrayField(TEXT("embedding"), EmbArray))
 			{
 				Response.ErrorMessage = TEXT("Missing 'embedding' in response");
-				OnComplete.ExecuteIfBound(Response);
+				OnComplete->operator()(MoveTemp(Response));
 				return;
 			}
 
@@ -200,7 +293,7 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 				{
 					Response.Embedding.Empty();
 					Response.ErrorMessage = TEXT("Invalid value in embedding array");
-					OnComplete.ExecuteIfBound(Response);
+					OnComplete->operator()(MoveTemp(Response));
 					return;
 				}
 			}
@@ -214,10 +307,18 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 
 			Json->TryGetStringField(TEXT("model_version"), Response.ModelVersion);
 
-			OnComplete.ExecuteIfBound(Response);
+			OnComplete->operator()(MoveTemp(Response));
 		});
 
-	Http->ProcessRequest();
+	if (RequestOwner)
+	{
+		//  use ref counting to delete itself
+		new FSemanticHttpRequest(Http, *RequestOwner);
+	}
+	else
+	{
+		Http->ProcessRequest();
+	}
 }
 
 TArray<uint8> FRemoteEmbeddingProvider::BuildMultipartBody(
@@ -286,4 +387,5 @@ TArray<uint8> FRemoteEmbeddingProvider::BuildMultipartBody(
 
 	Append(End);
 	return Body;
+}
 }

@@ -6,6 +6,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
+namespace UE::SemanticSearch::Private
+{
+
 static TSharedPtr<FRemoteEmbeddingProvider> GTestProvider;
 
 static TSharedPtr<FRemoteEmbeddingProvider> GetOrCreateProvider()
@@ -58,8 +61,8 @@ static FAutoConsoleCommand TestCaptionCommand(
 		UE_LOG(LogSemanticSearch, Log, TEXT("Sending caption request (%s, %d bytes)..."), *MimeType, Request.AssetMedia[0].Data.Num());
 
 		TSharedPtr<FRemoteEmbeddingProvider> Provider = GetOrCreateProvider();
-		Provider->GenerateCaptionAsync(Request,
-			FOnCaptionComplete::CreateLambda([](const FCaptionResponse& Response)
+		Provider->GenerateCaptionAsync(MoveTemp(Request),
+			[](const FCaptionResponse& Response)
 			{
 				if (!Response.ErrorMessage.IsEmpty())
 				{
@@ -72,7 +75,7 @@ static FAutoConsoleCommand TestCaptionCommand(
 				{
 					UE_LOG(LogSemanticSearch, Log, TEXT("Keywords: %s"), *FString::Join(Response.Keywords, TEXT(", ")));
 				}
-			}));
+			}, nullptr);
 	})
 );
 
@@ -96,7 +99,7 @@ static FAutoConsoleCommand TestEmbeddingCommand(
 
 		TSharedPtr<FRemoteEmbeddingProvider> Provider = GetOrCreateProvider();
 		Provider->GenerateEmbeddingAsync(Text,
-			FOnEmbeddingComplete::CreateLambda([](const FEmbeddingResponse& Response)
+			[](const FEmbeddingResponse& Response)
 			{
 				if (!Response.ErrorMessage.IsEmpty())
 				{
@@ -121,6 +124,8 @@ static FAutoConsoleCommand TestEmbeddingCommand(
 					}
 					UE_LOG(LogSemanticSearch, Log, TEXT("First %d values: [%s, ...]"), Preview, *Vals);
 				}
-			}));
+			}, nullptr);
 	})
 );
+
+}
