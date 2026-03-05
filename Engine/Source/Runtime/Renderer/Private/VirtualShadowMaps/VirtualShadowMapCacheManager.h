@@ -416,10 +416,7 @@ public:
 		FVirtualShadowMapArrayCacheManager& Manager;
 	};
 
-	void ProcessInvalidations(
-		FRDGBuilder& GraphBuilder,
-		FSceneUniformBuffer &SceneUniformBuffer,
-		FInvalidatingPrimitiveCollector& InvalidatingPrimitiveCollector);
+	void ProcessInvalidations(FRDGBuilder& GraphBuilder, FInvalidatingPrimitiveCollector& InvalidatingPrimitiveCollector);
 
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;
 
@@ -481,11 +478,10 @@ private:
 	{
 		FVirtualShadowMapUniformParameters* UniformParameters;
 		TRDGUniformBufferRef<FVirtualShadowMapUniformParameters> VirtualShadowMapUniformBuffer;
-		TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer;
 		FRDGBufferRef AllocatedPageRectBounds;
 	};
 
-	FInvalidationPassCommon GetUniformParametersForInvalidation(FRDGBuilder& GraphBuilder, FSceneUniformBuffer &SceneUniformBuffer) const;
+	FInvalidationPassCommon GetUniformParametersForInvalidation(FRDGBuilder& GraphBuilder) const;
 
 	void SetInvalidateInstancePagesParameters(
 		FRDGBuilder& GraphBuilder,
@@ -598,9 +594,9 @@ public:
 	FVirtualShadowMapInvalidationSceneUpdater(FVirtualShadowMapArrayCacheManager& InCacheManager);
 
 	virtual void PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet);
-	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms) override;
+	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
-	virtual void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms) override;
+	virtual void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder) override;
 
 private:
 	FVirtualShadowMapArrayCacheManager& CacheManager;

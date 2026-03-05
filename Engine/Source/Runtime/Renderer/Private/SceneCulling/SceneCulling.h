@@ -71,7 +71,7 @@ public:
 
 		FUpdater(FSceneCulling& InSceneCulling) : SceneCulling(InSceneCulling) {}
 
-		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms) override;
+		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 
 		~FUpdater();
@@ -99,7 +99,7 @@ public:
 	 * Finalize update of hierarchy, should be done as late as possible, also performs update of RDG resources. 
 	 * May be called multiple times, the first call does the work.
 	 */
-	void EndUpdate(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, bool bPublishStats);
+	void EndUpdate(FRDGBuilder& GraphBuilder, bool bPublishStats);
 
 	UE::Tasks::FTask GetUpdateTaskHandle() const;
 
@@ -215,7 +215,7 @@ private:
 
 	bool IsSmallCullingVolume(const FCullingVolume& CullingVolume) const;
 
-	void FinalizeUpdateAndClear(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, bool bPublishStats);
+	void FinalizeUpdateAndClear(FRDGBuilder& GraphBuilder, bool bPublishStats);
 
 	/**
 	 * Set up update driver that can collect change sets and initiate async update. The updater (internals) has RDG scope.

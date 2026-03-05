@@ -1681,7 +1681,6 @@ uint32 FVirtualShadowMapArrayCacheManager::GetPhysicalMaxWidth()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FInvalidatePagesParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FPhysicalPageMetaData>, PhysicalPageMetaDataOut)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, OutPageRequestFlags)
 
@@ -1705,6 +1704,7 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInvalidatePagesParameters, InvalidatePagesParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUScene::FInstanceGPULoadBalancer::FShaderParameters, LoadBalancerParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
 	END_SHADER_PARAMETER_STRUCT()
 
 	// This is probably fine even in instance list mode
@@ -1722,6 +1722,7 @@ public:
 		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("CS_1D_GROUP_SIZE_X"), Cs1dGroupSizeX);
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
 		FGPUScene::FInstanceGPULoadBalancer::SetShaderDefines(OutEnvironment);
 	}
 };
@@ -1738,7 +1739,7 @@ class FProcessInvalidationQueueGPUCS : public FGlobalShader
 public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInvalidatePagesParameters, InvalidatePagesParameters)
-
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, InvalidationArgs)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, InvalidationQueue)
 		SHADER_PARAMETER(int32, InvalidationQueueMax)
@@ -1849,7 +1850,7 @@ void FVirtualShadowMapArrayCacheManager::UpdateCachePrimitiveAsDynamic(FInvalida
 	}
 }
 
-void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(FRDGBuilder& GraphBuilder, FSceneUniformBuffer &SceneUniformBuffer, FInvalidatingPrimitiveCollector& InvalidatingPrimitiveCollector)
+void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(FRDGBuilder& GraphBuilder, FInvalidatingPrimitiveCollector& InvalidatingPrimitiveCollector)
 {
 	if (IsCacheDataAvailable() && PrevUniformParameters.NumShadowMapSlots > 0)
 	{
@@ -1861,7 +1862,7 @@ void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(FRDGBuilder& Graph
 
 		// NOTE: Important that we get some of these parameters (ex. CachePrimitiveAsDynamic) before
 		// we update them as the shader needs to know the previous cache states for invalidation.
-		FInvalidationPassCommon InvalidationPassCommon = GetUniformParametersForInvalidation(GraphBuilder, SceneUniformBuffer);
+		FInvalidationPassCommon InvalidationPassCommon = GetUniformParametersForInvalidation(GraphBuilder);
 
 		// Add invalidations for skeletal meshes, CPU culling changes, dynamic primitives, etc.
 		InvalidatingPrimitiveCollector.AddPrimitivesToInvalidate();
@@ -1899,9 +1900,7 @@ void FVirtualShadowMapArrayCacheManager::ProcessRemovedLights(const TBitArray<Sc
 	}
 }
 
-FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon FVirtualShadowMapArrayCacheManager::GetUniformParametersForInvalidation(
-	FRDGBuilder& GraphBuilder,
-	FSceneUniformBuffer &SceneUniformBuffer) const
+FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon FVirtualShadowMapArrayCacheManager::GetUniformParametersForInvalidation(FRDGBuilder& GraphBuilder) const
 {
 	// Construct a uniform buffer based on the previous frame data, reimported into this graph builder
 	FVirtualShadowMapUniformParameters* UniformParameters = GraphBuilder.AllocParameters<FVirtualShadowMapUniformParameters>();
@@ -1933,7 +1932,6 @@ FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon FVirtualShadowMapArr
 	FInvalidationPassCommon Result;
 	Result.UniformParameters = UniformParameters;
 	Result.VirtualShadowMapUniformBuffer = GraphBuilder.CreateUniformBuffer(UniformParameters);
-	Result.SceneUniformBuffer = SceneUniformBuffer.GetBuffer(GraphBuilder);
 	return Result;
 }
 
@@ -1944,7 +1942,6 @@ void FVirtualShadowMapArrayCacheManager::SetInvalidateInstancePagesParameters(
 {
 	// TODO: We should make this UBO once and reuse it for all the passes
 	PassParameters->VirtualShadowMap = InvalidationPassCommon.VirtualShadowMapUniformBuffer;
-	PassParameters->Scene = InvalidationPassCommon.SceneUniformBuffer;
 	PassParameters->PhysicalPageMetaDataOut = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(PhysicalPageMetaData));
 	PassParameters->OutPageRequestFlags = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(PrevBuffers.PageRequestFlags));
 
@@ -1974,6 +1971,7 @@ void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(
 	FInvalidateInstancePagesLoadBalancerCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FInvalidateInstancePagesLoadBalancerCS::FParameters>();
 
 	SetInvalidateInstancePagesParameters(GraphBuilder, InvalidationPassCommon, &PassParameters->InvalidatePagesParameters);
+	PassParameters->GPUSceneParameters = Scene.GPUScene.GetShaderParameters(GraphBuilder);
 	Instances.UploadFinalized(GraphBuilder).GetShaderParameters(GraphBuilder, PassParameters->LoadBalancerParameters);
 
 	FInvalidateInstancePagesLoadBalancerCS::FPermutationDomain PermutationVector;
@@ -2022,7 +2020,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreLightsUpdate(FRDGBuilder& Gra
 	}
 }
 
-void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms)
+void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 {
 	SCOPED_NAMED_EVENT(FScene_VirtualShadowCacheUpdate, FColor::Orange);
 
@@ -2071,7 +2069,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& Grap
 		});
 
 		TRACE_INT_VALUE(TEXT("Shadow.Virtual.Cache.PreInvalidationInstances"), InvalidatingPrimitiveCollector.Instances.GetTotalNumInstances());
-		CacheManager.ProcessInvalidations(GraphBuilder, SceneUniforms, InvalidatingPrimitiveCollector);
+		CacheManager.ProcessInvalidations(GraphBuilder, InvalidatingPrimitiveCollector);
 	}
 }
 
@@ -2127,7 +2125,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PostSceneUpdate(FRDGBuilder& Gra
 	PostUpdateChangeSet = &ChangeSet;
 }
 
-void FVirtualShadowMapInvalidationSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms)
+void FVirtualShadowMapInvalidationSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBuilder)
 {
 	// TODO: Separate scope for post-update pass?
 	SCOPED_NAMED_EVENT(FScene_VirtualShadowCacheUpdate, FColor::Orange);
@@ -2191,7 +2189,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& 
 		});
 
 		TRACE_INT_VALUE(TEXT("Shadow.Virtual.Cache.PostInvalidationInstances"), InvalidatingPrimitiveCollector.Instances.GetTotalNumInstances());
-		CacheManager.ProcessInvalidations(GraphBuilder, SceneUniforms, InvalidatingPrimitiveCollector);
+		CacheManager.ProcessInvalidations(GraphBuilder, InvalidatingPrimitiveCollector);
 	}
 	PostUpdateChangeSet = nullptr;
 }
@@ -2336,7 +2334,7 @@ public:
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "Shadow.Virtual.ProcessInvalidationsGPU");
 
-			FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon InvalidationPassCommon = CacheManager.GetUniformParametersForInvalidation(GraphBuilder, SceneRenderer.GetSceneUniforms());
+			FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon InvalidationPassCommon = CacheManager.GetUniformParametersForInvalidation(GraphBuilder);
 		
 			FProcessInvalidationQueueGPUCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FProcessInvalidationQueueGPUCS::FParameters>();
 
@@ -2344,7 +2342,7 @@ public:
 			PassParameters->InvalidationQueue = GraphBuilder.CreateSRV(GPUInvalidationQueueRDG);
 			PassParameters->InvalidationQueueMax =  InvalidationQueueMax;
 			PassParameters->IndirectArgsBuffer = GPUInvalidateInstancesArgsRDG;
-
+			PassParameters->Scene =  SceneRenderer.GetSceneUniforms().GetBuffer(GraphBuilder);
 			CacheManager.SetInvalidateInstancePagesParameters(GraphBuilder, InvalidationPassCommon, &PassParameters->InvalidatePagesParameters);
 
 			FProcessInvalidationQueueGPUCS::FPermutationDomain PermutationVector;

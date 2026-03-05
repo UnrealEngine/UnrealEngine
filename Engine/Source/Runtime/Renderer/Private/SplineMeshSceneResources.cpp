@@ -107,7 +107,7 @@ class FSplineMeshTextureFillCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FSplineMeshTextureFillCS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, SplinePosTextureOut)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, SplineRotTextureOut)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, InstanceIdLookup)
@@ -126,6 +126,7 @@ class FSplineMeshTextureFillCS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FSplineMeshTextureFillCS, "/Engine/Private/SplineMeshSceneTexture.usf", "FillTexture", SF_Compute)
@@ -311,7 +312,7 @@ void FSplineMeshSceneExtension::ClearAllCache()
 }
 
 
-void FSplineMeshSceneUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms)
+void FSplineMeshSceneUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 {
 	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.RemovedPrimitiveSceneInfos)
 	{
@@ -370,7 +371,7 @@ void FSplineMeshSceneUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 	}
 }
 
-void FSplineMeshSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms)
+void FSplineMeshSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBuilder)
 {
 	if (SceneData->NumRegisteredPrimitives() == 0)
 	{
@@ -477,7 +478,6 @@ void FSplineMeshSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBuilder, FSce
 	{
 		AddUpdatePass(
 			GraphBuilder,
-			SceneUniforms,
 			PosTexture,
 			RotTexture,
 			Extent,
@@ -490,7 +490,6 @@ void FSplineMeshSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBuilder, FSce
 
 void FSplineMeshSceneUpdater::AddUpdatePass(
 	FRDGBuilder& GraphBuilder,
-	FSceneUniformBuffer& SceneUniforms,
 	FRDGTextureRef PosTexture,
 	FRDGTextureRef RotTexture,
 	FVector2f Extent,
@@ -537,7 +536,7 @@ void FSplineMeshSceneUpdater::AddUpdatePass(
 	FScene& Scene = SceneData->Scene;
 	auto* PassParameters = GraphBuilder.AllocParameters<FSplineMeshTextureFillCS::FParameters>();
 
-	PassParameters->Scene = SceneUniforms.GetBuffer(GraphBuilder);
+	PassParameters->GPUSceneParameters = Scene.GPUScene.GetShaderParameters(GraphBuilder);
 	PassParameters->SplinePosTextureOut = PosTextureUAV;
 	PassParameters->SplineRotTextureOut = RotTextureUAV;
 	PassParameters->InstanceIdLookup = SceneData->GetInstanceIdLookupSRV(GraphBuilder, bForceUpdate);

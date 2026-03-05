@@ -677,12 +677,12 @@ class FComputeExplicitChunkBounds_CS : public FGlobalShader
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
 		OutEnvironment.SetDefine(TEXT("NUM_THREADS_PER_GROUP"), NumThreadsPerGroup);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FSceneUniformParameters, Scene )
-
+		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
 		SHADER_PARAMETER(uint32, NumCellsPerBlockLog2)
 		SHADER_PARAMETER(uint32, CellBlockDimLog2)
 		SHADER_PARAMETER(uint32, LocalCellCoordMask) // (1 << NumCellsPerBlockLog2) - 1
@@ -2258,7 +2258,7 @@ public:
 		SceneCulling.PublishStats();
 	}
 
-	void UploadToGPU(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
+	void UploadToGPU(FRDGBuilder& GraphBuilder)
 	{
 		// Early out if for some reason the platform has changed from underneath us.
 		if (!UseSceneCulling(SceneCulling.Scene.GetShaderPlatform()))
@@ -2312,7 +2312,7 @@ public:
 				if (!DirtyChunkBoundsData.IsEmpty())
 				{
 					FComputeExplicitChunkBounds_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FComputeExplicitChunkBounds_CS::FParameters>();
-					PassParameters->Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
+					PassParameters->GPUSceneParameters = SceneCulling.Scene.GPUScene.GetShaderParameters(GraphBuilder);
 					PassParameters->NumCellsPerBlockLog2 = FSpatialHash::NumCellsPerBlockLog2;
 					PassParameters->CellBlockDimLog2 = FSpatialHash::CellBlockDimLog2;
 					PassParameters->LocalCellCoordMask = (1U << FSpatialHash::CellBlockDimLog2) - 1U;
@@ -2735,11 +2735,11 @@ bool FSceneCulling::BeginUpdate(FRDGBuilder& GraphBuilder, bool bAnySceneUpdates
 	return bIsEnabled;
 }
 
-void FSceneCulling::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms)
+void FSceneCulling::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 {
 	LLM_SCOPE_BYTAG(SceneCulling);
 
-	SceneCulling.FinalizeUpdateAndClear(GraphBuilder, SceneUniforms, false);
+	SceneCulling.FinalizeUpdateAndClear(GraphBuilder, false);
 
 	if (SceneCulling.bHierarchicalCPUCullingEnabled)
 	{
@@ -2919,7 +2919,7 @@ void FSceneCulling::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 #endif
 }
 
-void FSceneCulling::FinalizeUpdateAndClear(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, bool bPublishStats)
+void FSceneCulling::FinalizeUpdateAndClear(FRDGBuilder& GraphBuilder, bool bPublishStats)
 {
 	LLM_SCOPE_BYTAG(SceneCulling);
 	
@@ -2935,7 +2935,7 @@ void FSceneCulling::FinalizeUpdateAndClear(FRDGBuilder& GraphBuilder, FSceneUnif
 
 		PostUpdateTaskHandle.Wait();
 
-		ActiveUpdaterImplementation->UploadToGPU(GraphBuilder, SceneUniformBuffer);
+		ActiveUpdaterImplementation->UploadToGPU(GraphBuilder);
 		
 		if (bPublishStats)
 		{
@@ -2949,11 +2949,11 @@ void FSceneCulling::FinalizeUpdateAndClear(FRDGBuilder& GraphBuilder, FSceneUnif
 	}
 }
 
-void FSceneCulling::EndUpdate(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, bool bPublishStats)
+void FSceneCulling::EndUpdate(FRDGBuilder& GraphBuilder, bool bPublishStats)
 {
 	if (bIsEnabled)
 	{
-		FinalizeUpdateAndClear(GraphBuilder, SceneUniformBuffer, bPublishStats);
+		FinalizeUpdateAndClear(GraphBuilder, bPublishStats);
 #if DO_CHECK
 		ValidateAllInstanceAllocations();
 #endif

@@ -321,7 +321,7 @@ public:
 	FLightGridSceneExtensionUpdater(FLightGridSceneExtension& InSceneExtension) : SceneExtension(InSceneExtension) {}
 
 	virtual void PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet) override;
-	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms) override;
+	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 
 private:
@@ -347,7 +347,7 @@ void FLightGridSceneExtensionUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder,
 	}
 }
 
-void FLightGridSceneExtensionUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms)
+void FLightGridSceneExtensionUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 {
 	if (ChangeSet.ViewUpdateChangeSet)
 	{

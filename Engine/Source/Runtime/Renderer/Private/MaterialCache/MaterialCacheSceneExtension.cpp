@@ -36,7 +36,7 @@ public:
 		
 	}
 	
-	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms) override
+	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override
 	{
 		FMaterialCacheTagProvider& TagProvider = FMaterialCacheTagProvider::Get();
 
