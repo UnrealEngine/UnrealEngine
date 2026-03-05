@@ -24,7 +24,7 @@ public class FreeType2 : ModuleRules
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 			{
-				return "FreeType2-2.10.0";
+				return "FreeType2-2.14.1";
 			}
 			else
 			{
