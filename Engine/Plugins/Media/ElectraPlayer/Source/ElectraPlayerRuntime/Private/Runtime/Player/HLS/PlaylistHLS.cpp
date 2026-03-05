@@ -3115,7 +3115,7 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetStartingSegment(TSharedPt
 		}
 		else if (SegRes == FTimelineMediaAsset::ESegSearchResult::UnsupportedDRM)
 		{
-			return IManifest::FResult(IManifest::FResult::EType::NotFound).SetErrorDetail(TimelineMediaAsset->GetLastError());
+			return IManifest::FResult(IManifest::FResult::EType::Error).SetErrorDetail(TimelineMediaAsset->GetLastError());
 		}
 		else if (SegRes == FTimelineMediaAsset::ESegSearchResult::PastEOS || SegRes == FTimelineMediaAsset::ESegSearchResult::Ended)
 		{
@@ -3366,7 +3366,7 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetSegment(TSharedPtrTS<IStr
 	}
 	else if (SegRes == FTimelineMediaAsset::ESegSearchResult::UnsupportedDRM)
 	{
-		return IManifest::FResult(IManifest::FResult::EType::NotFound).SetErrorDetail(TimelineMediaAsset->GetLastError());
+		return IManifest::FResult(IManifest::FResult::EType::Error).SetErrorDetail(TimelineMediaAsset->GetLastError());
 	}
 	else if (SegRes == FTimelineMediaAsset::ESegSearchResult::PastEOS || SegRes == FTimelineMediaAsset::ESegSearchResult::Ended)
 	{

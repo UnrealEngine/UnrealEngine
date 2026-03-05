@@ -183,6 +183,7 @@ namespace Electra
 				BeforeStart,		//!< Time is before the start time
 				TryAgainLater,		//!< Not found at the moment. Playlist load may be pending
 				NotLoaded,			//!< Not loaded (playlist has not been requested)
+				Error				//!< An unrecoverable error
 			};
 			FResult(EType InType = EType::NotFound)
 				: Type(InType)
@@ -251,6 +252,10 @@ namespace Electra
 					case EType::NotLoaded:
 					{
 						return TEXT("Not loaded");
+					}
+					case EType::Error:
+					{
+						return TEXT("Error");
 					}
 					default:
 					{
