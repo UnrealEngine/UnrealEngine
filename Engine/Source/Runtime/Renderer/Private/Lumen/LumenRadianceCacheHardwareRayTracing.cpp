@@ -133,11 +133,7 @@ class FLumenRadianceCacheHardwareRayTracing : public FLumenHardwareRayTracingSha
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
-		if (PermutationVector.Get<FRayTracingPass>() == LumenRadianceCache::ERayTracingPass::Default)
-		{
-			PermutationVector.Set<FFarFieldOcclusionOnly>(false);
-		}
-		else
+		if (PermutationVector.Get<FRayTracingPass>() != LumenRadianceCache::ERayTracingPass::FarField)
 		{
 			PermutationVector.Set<FFarFieldOcclusionOnly>(false);
 		}
