@@ -26,6 +26,7 @@ public:
 #if WITH_EDITOR
 	virtual bool AllowUtilityConsiderations() const override { return false; }
 	virtual bool AllowEvaluators() const override { return false; }
+	virtual bool AllowQueuedCompilation() const override { return false; }
 #endif // WITH_EDITOR
 protected:
 	/** List of named external data required by schema and provided to the state tree through the execution context. */
