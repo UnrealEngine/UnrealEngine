@@ -4,6 +4,7 @@
 
 #include "GenerateMutableSourceExternal.h"
 #include "Engine/TextureLODSettings.h"
+#include "Modules/ModuleManager.h"
 
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"

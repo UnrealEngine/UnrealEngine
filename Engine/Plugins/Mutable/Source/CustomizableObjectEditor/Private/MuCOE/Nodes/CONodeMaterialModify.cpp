@@ -3,6 +3,7 @@
 #include "MuCOE/Nodes/CONodeMaterialModify.h"
 
 #include "DetailsViewArgs.h"
+#include "Modules/ModuleManager.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "PropertyEditorModule.h"
 #include "ScopedTransaction.h"

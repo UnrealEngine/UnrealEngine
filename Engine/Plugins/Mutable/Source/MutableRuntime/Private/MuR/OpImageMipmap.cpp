@@ -5,7 +5,7 @@
 #include "MuR/System.h"
 #include "MuR/ParallelExecutionUtils.h"
 #include "HAL/UnrealMemory.h"
-
+#include "Async/ParallelFor.h"
 
 namespace
 {
