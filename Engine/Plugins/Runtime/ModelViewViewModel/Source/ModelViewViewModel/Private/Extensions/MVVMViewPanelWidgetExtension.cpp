@@ -151,6 +151,8 @@ void UMVVMPanelWidgetViewExtension::ReplaceAllSlots(TArrayView<TTuple<UPanelSlot
 			UPanelSlot* NewSlot = PanelWidget->AddChild(NewSlots[SlotIndex].Value, NewSlots[SlotIndex].Key);
 		}
 	}
+
+	OnItemsChanged.Broadcast();
 }
 
 UUserWidget* UMVVMPanelWidgetViewExtension::GetUserWidget() const

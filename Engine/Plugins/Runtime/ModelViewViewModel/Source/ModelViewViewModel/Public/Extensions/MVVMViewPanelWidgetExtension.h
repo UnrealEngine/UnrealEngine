@@ -24,6 +24,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = PanelWidget, meta = (AllowPrivateAccess = true, DisplayName = "Set Items", ViewmodelBlueprintWidgetExtension = "EntryViewModel"))
 	UE_API void BP_SetItems(const TArray<UObject*>& InItems);
 
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnItemsChanged);
+
+	UPROPERTY(BlueprintAssignable)
+	FOnItemsChanged OnItemsChanged;
+
 private:
 	void SetViewModelOnEntryWidget(UUserWidget* EntryWidget, UObject* ViewModelObject, UUserWidget* OwningUserWidget);
 	void ReplaceAllSlots(TArrayView<TTuple<UPanelSlot*, UWidget*>> NewSlots);
