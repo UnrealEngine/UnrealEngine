@@ -2087,10 +2087,12 @@ void FUtils::ReplaceVariableReferences(UUAFRigVMAssetEditorData* InEditorData, c
 	const UUAFRigVMAsset* FindOuterAsset = Cast<UUAFRigVMAsset>(ReferenceToFind.GetObject());
 	const FAnimNextVariableReference ReferenceToReplaceWith(SoftReferenceToReplaceWith);
 	const UUAFRigVMAsset* ReplaceOuterAsset = Cast<UUAFRigVMAsset>(ReferenceToReplaceWith.GetObject());
-	const FGuid ReferenceGuid = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(ReferenceToFind.GetName(), FindOuterAsset);
 
 	const bool bReplacingWithNone = ReferenceToReplaceWith.IsNone();
-
+	const FGuid ReferenceGuid = bReplacingWithNone  
+		? UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(ReferenceToFind.GetName(), FindOuterAsset)
+		: UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(ReferenceToReplaceWith.GetName(), FindOuterAsset);
+	
 	// Replacing variable ref local to this asset, with another local variable or none
 	const bool bInternalReplace = (ThisOuterAsset == FindOuterAsset) && (FindOuterAsset == ReplaceOuterAsset || bReplacingWithNone);
 	
