@@ -365,7 +365,31 @@ public:
 		}
 	}
 
-	TMap<FString, FMetaHumanAssetVersion> GetSourceFiles()
+	bool AddSourceFileEntry(const FString& Path, const FMetaHumanAssetVersion& Version,  TMap<FString, FMetaHumanAssetVersion>& VersionInfo) const
+	{
+		FString SanitizedPath = Path;
+		// Convert any `\` to `/`
+		FPaths::NormalizeFilename(SanitizedPath);
+		// Returns false if there are any uncollapsed ".." which guarantees that there can be no leading ".."
+		if (FPaths::CollapseRelativeDirectories(SanitizedPath))
+		{
+			// Returns false if the path starts with "/", "\" or "C:" etc. This would fail or be silently converted
+			// to a relative path later, but means that we abort early on installing anything that looks potentially
+			// harmful
+			if (FPaths::IsRelative(SanitizedPath) && !SanitizedPath.IsEmpty() && !SanitizedPath.Contains(TEXT(":")))
+			{
+				// This is now a safe path fragment. To work correctly this must both resolve to a file in the zip archive or source folder
+				// and a target filename when combined with a destination filepath.
+				VersionInfo.Add(SanitizedPath, FMetaHumanAssetVersion(Version));
+				return true;
+			}
+		}
+
+		AddMessage(ELogVerbosity::Error, FText::Format(LOCTEXT("InvalidPathInPackage", "The archive contains a file path that would import to an invalid location: '{0}'"), FText::FromString(Path)));
+		return false;
+	}
+
+	TMap<FString, FMetaHumanAssetVersion> GetSourceFiles() const
 	{
 		TMap<FString, FMetaHumanAssetVersion> VersionInfo;
 		// Try getting in the new format FileList.json
@@ -376,7 +400,10 @@ public:
 
 			for (const FMetaHumanArchiveEntry& Entry : FilesList.Files)
 			{
-				VersionInfo.Add(Entry.Path, FMetaHumanAssetVersion(Entry.Version));
+				if (!AddSourceFileEntry(Entry.Path, FMetaHumanAssetVersion(Entry.Version), VersionInfo))
+				{
+					return {};
+				}
 			}
 		}
 		// Fall back to the old MHAssetVersions.txt
@@ -386,14 +413,20 @@ public:
 
 			for (const TSharedPtr<FJsonValue>& AssetVersionInfoObject : AssetsVersionInfoArray)
 			{
-				FString AssetPath = AssetVersionInfoObject->AsObject()->GetStringField(TEXT("path"));
-				// Remove leading "MetaHumans/" as this can be configured to an arbitrary value by the users
-				if (const FString DefaultRoot = FImportPaths::MetaHumansFolderName + TEXT("/"); AssetPath.StartsWith(DefaultRoot))
+				if (const TSharedPtr<FJsonObject>& AssetVersionInfo = AssetVersionInfoObject->AsObject())
 				{
-					AssetPath = AssetPath.RightChop(DefaultRoot.Len());
+					FString AssetPath = AssetVersionInfo->GetStringField(TEXT("path"));
+					// Remove leading "MetaHumans/" as this can be configured to an arbitrary value by the users
+					if (const FString DefaultRoot = FImportPaths::MetaHumansFolderName + TEXT("/"); AssetPath.StartsWith(DefaultRoot))
+					{
+						AssetPath = AssetPath.RightChop(DefaultRoot.Len());
+					}
+					FMetaHumanAssetVersion AssetVersion(AssetVersionInfo->GetStringField(TEXT("version")));
+					if (!AddSourceFileEntry(AssetPath, AssetVersion, VersionInfo))
+					{
+						return {};
+					}
 				}
-				FMetaHumanAssetVersion AssetVersion(AssetVersionInfoObject->AsObject()->GetStringField(TEXT("version")));
-				VersionInfo.Add(AssetPath, AssetVersion);
 			}
 		}
 
@@ -668,7 +701,13 @@ public:
 
 
 		// Get AssetOperations for the update of the downloaded MetaHuman
-		const FAssetOperations AssetOperations = DetermineAssetOperations(Context.GetSourceFiles(), ImportPaths);
+		const TMap<FString, FMetaHumanAssetVersion> SourceFiles = Context.GetSourceFiles();
+		if (SourceFiles.IsEmpty())
+		{
+			return {};
+		}
+
+		const FAssetOperations AssetOperations = DetermineAssetOperations(SourceFiles, ImportPaths);
 
 		Args.Add(TEXT("NumAddOperations"), AssetOperations.Add.Num());
 		Args.Add(TEXT("NumUpdateOperations"), AssetOperations.Replace.Num() + AssetOperations.Update.Num());
