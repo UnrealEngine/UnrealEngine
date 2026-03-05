@@ -2411,11 +2411,11 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 		}
 		else
 		{
-			// even if we fail to resolve a host to use the returned host will at least contain the first of the possible hosts which we can attempt to use
-			Params.Host = FString(ResolvedHost);
-			FString HostCandidates = HostBuilder.GetHostCandidatesString();
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Unable to resolve best host candidate to use, most likely none of the suggested hosts was reachable. Attempted hosts were: '%s' ."), NodeName, *HostCandidates);
-		}		
+			// If we have multiple hosts and fail to resolve any, we don't want to supply an arbitrary one to use.  We should just disable this cache storage layer.
+			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Disabled due to inability to resolve best host candidate to use, most likely none of the suggested hosts was reachable.")
+				TEXT(" Attempted hosts were: '%s'."), NodeName, *HostBuilder.GetHostCandidatesString());
+			return nullptr;
+		}
 	}
 
 	bool bHasSandbox = !Params.Sandbox.IsEmpty();
