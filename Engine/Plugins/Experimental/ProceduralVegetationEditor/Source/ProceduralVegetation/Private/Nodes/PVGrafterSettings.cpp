@@ -5,6 +5,7 @@
 #include "ProceduralVegetationModule.h"
 #include "DataTypes/PVGrowthData.h"
 #include "ProceduralVegetationPreset.h"
+#include "DataTypes/PVGrafterPaletteData.h"
 #include "Facades/PVPointFacade.h"
 #include "Helpers/PCGHelpers.h"
 #include "Implementations/PVGrafter.h"
@@ -68,7 +69,7 @@ FText UPVGrafterSettings::GetDefaultNodeTitle() const
 FText UPVGrafterSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip",
-		"This allows the user to distribute a skeleton onto another one. "
+		"This allows the user to distribute a collection of grafts (from Grafter Palette) onto a plant skeleton."
 		"\n\nPress Ctrl + L to lock/unlock node output"
 	);
 }
@@ -78,12 +79,12 @@ TArray<FPCGPinProperties> UPVGrafterSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
 
-	FPCGPinProperties& Pin1 = Properties.Emplace_GetRef(PVGrafterInputPins::Skeleton, GetInputPinTypeIdentifier());
+	FPCGPinProperties& Pin1 = Properties.Emplace_GetRef(PVGrafterInputPins::Skeleton, GetSkeletonPinTypeIdentifier());
 	Pin1.SetRequiredPin();
 	Pin1.SetAllowMultipleConnections(false);
 	Pin1.bAllowMultipleData = false;
 
-	FPCGPinProperties& Pin2 = Properties.Emplace_GetRef(PVGrafterInputPins::Graft, GetInputPinTypeIdentifier());
+	FPCGPinProperties& Pin2 = Properties.Emplace_GetRef(PVGrafterInputPins::Graft, GetGraftPinTypeIdentifier());
 	Pin2.SetRequiredPin();
 	Pin2.SetAllowMultipleConnections(false);
 	Pin2.bAllowMultipleData = false;
@@ -94,6 +95,16 @@ TArray<FPCGPinProperties> UPVGrafterSettings::InputPinProperties() const
 FPCGDataTypeIdentifier UPVGrafterSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()};
+}
+
+FPCGDataTypeIdentifier UPVGrafterSettings::GetSkeletonPinTypeIdentifier() const
+{
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
+}
+
+FPCGDataTypeIdentifier UPVGrafterSettings::GetGraftPinTypeIdentifier() const
+{
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrafterPalette::AsId() };
 }
 
 FPCGElementPtr UPVGrafterSettings::CreateElement() const
@@ -146,15 +157,32 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 	}
 
 	const UPVGrowthData* SkeletonInputData = Cast<UPVGrowthData>(SkeletonPinInputs[0].Data);
-	const UPVGrowthData* GraftInputData = Cast<UPVGrowthData>(GraftPinInputs[0].Data);
-	if (!SkeletonInputData || !GraftInputData)
+	const UPVGrafterPaletteData* GraftPaletteInputData = Cast<UPVGrafterPaletteData>(GraftPinInputs[0].Data);
+	if (!SkeletonInputData || !GraftPaletteInputData)
 	{
 		PCGLog::InputOutput::LogInvalidInputDataError(InContext);
 		return true;
 	}
 
 	FManagedArrayCollection SourceSkeletonCollection = SkeletonInputData->GetCollection();
-	FManagedArrayCollection SourceGraftCollection = GraftInputData->GetCollection();
+	const TArray<TObjectPtr<UPVGrowthData>>& GraftPaletteElements = GraftPaletteInputData->GetGrowthDataElements();
+	if (GraftPaletteElements.IsEmpty())
+	{
+		return true;
+	}
+	
+	TArray<FManagedArrayCollection> SourceGraftCollections;
+	for (int32 i = 0; i < GraftPaletteElements.Num(); ++i)
+	{
+		const UPVGrowthData* GraftElement = GraftPaletteElements[i];
+		if (!GraftElement)
+		{
+			continue;
+		}
+
+		FManagedArrayCollection SourceGraft = GraftElement->GetCollection();
+		SourceGraftCollections.Add(SourceGraft);
+	}
 
 	FManagedArrayCollection OutCollection;
 	SourceSkeletonCollection.CopyTo(&OutCollection);
@@ -164,11 +192,6 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 	if (FPVGrafter::RemoveFoliageDataIfPresent(OutCollection))
 	{
 		PCGLog::LogWarningOnGraph(LOCTEXT("FoliageDataRemovedFromSourceSkeleton", "Foliage data removed from source skeleton"), InContext);
-	}
-
-	if (FPVGrafter::RemoveFoliageDataIfPresent(SourceGraftCollection))
-	{
-		PCGLog::LogWarningOnGraph(LOCTEXT("FoliageDataRemovedFromGraft", "Foliage data removed from source graft"), InContext);
 	}
 
 	if (Settings->Mode == EPVDistributionSettingsMode::HormoneBasedSettings)
@@ -216,12 +239,13 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 		FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 			OutCollection,
 			SourceSkeletonCollection,
-			SourceGraftCollection,
+			SourceGraftCollections,
 			DistributionSettings,
 			PhyllotaxySettings,
 			ScaleSettings,
 			VectorSettings,
-			MiscSettings);
+			MiscSettings,
+			Settings->Conditions);
 	}
 	else
 	{
@@ -267,11 +291,12 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 		FPVGrafter::DistributeGraftWithParametricSettings(
 			OutCollection,
 			SourceSkeletonCollection,
-			SourceGraftCollection,
+			SourceGraftCollections,
 			SpacingSettings,
 			AngleSettings,
 			ScaleSettings,
-			MiscSettings);
+			MiscSettings,
+			Settings->Conditions);
 	}
 
 	OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));

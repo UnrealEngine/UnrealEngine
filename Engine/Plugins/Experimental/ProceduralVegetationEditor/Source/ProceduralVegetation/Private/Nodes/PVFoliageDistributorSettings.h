@@ -5,6 +5,7 @@
 #include "Utils/PVFloatRamp.h"
  
 #include "DataTypes/PVData.h"
+#include "Helpers/PVFoliageHelper.h"
 #include "Helpers/PVPhyllotaxyHelper.h"
 
 #include "Implementations/PVFoliage.h"

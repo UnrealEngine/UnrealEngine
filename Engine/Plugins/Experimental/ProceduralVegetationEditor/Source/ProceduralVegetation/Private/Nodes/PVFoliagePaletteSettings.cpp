@@ -15,6 +15,7 @@
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Helpers/PVAnalyticsHelper.h"
+#include "Helpers/PVFoliageHelper.h"
 #include "Implementations/PVFoliage.h"
  
 #define LOCTEXT_NAMESPACE "PVFoliagePaletteSettings"

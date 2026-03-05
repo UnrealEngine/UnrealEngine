@@ -5,76 +5,24 @@
 #include "ProceduralVegetationModule.h"
 #include "Utils/PVFloatRamp.h"
 #include "Algo/RandomShuffle.h"
- 
+
 #include "Facades/PVAttributesNames.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVBudVectorsFacade.h"
 #include "Facades/PVFoliageFacade.h"
 #include "Facades/PVPointFacade.h"
+#include "Helpers/PVFoliageHelper.h"
 #include "Helpers/PVPhyllotaxyHelper.h"
 
-struct ConditionAttributes
-{
-	TArray<float> UpAlignment;
-	TArray<float> Light;
-	TArray<float> Scale;
-	TArray<float> Tip;
-	TArray<float> Health;
-	
- 
-	float GetConditionValue(EFoliageDistributionCondition InCondition, const int Index) const
-	{
-		TArray<float> Result;
-		switch (InCondition)
-		{
-		case EFoliageDistributionCondition::Light:
-			{
-				Result = Light;
-				break;
-			}
-		case EFoliageDistributionCondition::Scale:
-			{
-				Result = Scale;
-				break;;
-			}
-		case EFoliageDistributionCondition::Tip:
-			{
-				Result = Tip;
-				break;
-			}
-		case EFoliageDistributionCondition::UpAlignment:
-			{
-				Result = UpAlignment;
-				break;
-			}
-		case EFoliageDistributionCondition::Health:
-			{
-				Result = Health;
-				break;
-			}
-		}
- 
-		if (Result.IsValidIndex(Index))
-		{
-			return Result[Index];
-		}
- 
-		return 0;
-	}
-};
- 
-// Condition Weight
-struct FFoliageWeightInfo
-{
-	int FoliageIndex = 0;
-	float Weight = 0;
-};
  
 void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceCollection, const FManagedArrayCollection& FoliageCollection,
                                    const FDistributionSettings& DistributionSettings, const FScaleSettings& ScaleSettings,
                                    const FVectorSettings& VectorSettings, const FPhyllotaxySettings& PhyllotaxySettings,
                                    const FMiscSettings& MiscSettings, const FPVFoliageDistributionConditions& DistributionConditions)
 {
+	using namespace PV::DistributionConditionUtils;
+	using PV::DistributionConditionUtils::FConditionAttributes;
+	
 	PV::Facades::FFoliageFacade FoliageFacadeOutput(OutCollection);
 	PV::Facades::FFoliageFacade FoliagePaletteFacade(FoliageCollection);
  
@@ -166,74 +114,17 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 	if (DistributionSettings.OverrideDistribution)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PVFoliageDistributorNode::OverrideDistribution);
- 
-		TArray<float> NormalisedPScales;
-		NormalisedPScales.Init(0, PointFacadeSource.GetElementCount());
- 
-		TArray<float> NormalisedBudLightDetected;
-		NormalisedBudLightDetected.Init(0, PointFacadeSource.GetElementCount());
- 
-		TArray<float> NormalisedHealth;
-		NormalisedHealth.Init(0, PointFacadeSource.GetElementCount());
- 
-		TArray<PV::Facades::FFoliageEntryData> FoliageEntries;
- 
-		// TODO : Optimize
-		// if (DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Scale) || DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Light))
-		// {
-		float MinPScale = std::numeric_limits<float>::max();
-		float MaxPScale = std::numeric_limits<float>::min();
-			
-		float MinBudLightDetected = std::numeric_limits<float>::max();
-		float MaxBudLightDetected = std::numeric_limits<float>::min();
- 
-		float MinHealth = std::numeric_limits<float>::max();
-		float MaxHealth = std::numeric_limits<float>::min();
- 
-		for (int PointIndex = 0; PointIndex < PointFacadeSource.GetElementCount(); PointIndex++)
-		{
-			// Scale
-			float PScale = PointFacadeSource.GetPointScale(PointIndex);
-			MinPScale = FMath::Min(MinPScale, PScale);	
-			MaxPScale = FMath::Max(MaxPScale, PScale);
- 
-			// Light
-			const TArray<float>& CurrentBudLightDetected = PointFacadeSource.GetBudLightDetected(PointIndex);
-			const float CurrentLightAvailable = CurrentBudLightDetected.IsValidIndex(PV::Facades::BudLightDetectedAvailableIndex) ? CurrentBudLightDetected[PV::Facades::BudLightDetectedAvailableIndex] : 0.0f;
-				
-			MinBudLightDetected = FMath::Min(MinBudLightDetected, CurrentLightAvailable);	
-			MaxBudLightDetected = FMath::Max(MaxBudLightDetected, CurrentLightAvailable);
- 
-			// Health
-			float Ethylene = BudHormoneLevels[PointIndex][4];
-			int BudAgeSenescence = BudDevelopment[PointIndex][3];
-			int BudLightSenescence = BudDevelopment[PointIndex][4];
-			
-			int Senescence = FMath::Max(BudAgeSenescence,BudLightSenescence) + 1;
-			NormalisedHealth[PointIndex] = 1 - (Ethylene * (1/Senescence));
-			
-			MinHealth = FMath::Min(MinHealth, NormalisedHealth[PointIndex]);
-			MaxHealth = FMath::Max(MaxHealth, NormalisedHealth[PointIndex]);
-		}
- 
-		for (int PointIndex = 0; PointIndex < PointFacadeSource.GetElementCount(); PointIndex++)
-		{
-			// Scale
-			float PScale = PointFacadeSource.GetPointScale(PointIndex);
-			NormalisedPScales[PointIndex] = FMath::GetMappedRangeValueClamped(FVector2f(MinPScale, MaxPScale),FVector2f(0, 1),PScale);
- 
-			// UE_LOG(LogTemp, Log, TEXT("Normalized PScale : Index : %i : Value : %f"),
-			// 					PointIndex, NormalisedPScales[PointIndex]);
- 
-			// Light
-			const TArray<float>& CurrentBudLightDetected = PointFacadeSource.GetBudLightDetected(PointIndex);
-			const float CurrentLightAvailable = CurrentBudLightDetected.IsValidIndex(PV::Facades::BudLightDetectedAvailableIndex) ? CurrentBudLightDetected[PV::Facades::BudLightDetectedAvailableIndex] : 0.0f;
-			NormalisedBudLightDetected[PointIndex] = FMath::GetMappedRangeValueClamped(FVector2f(MinBudLightDetected, MaxBudLightDetected),FVector2f(0, 1), CurrentLightAvailable);
- 
-			// Health
-			NormalisedHealth[PointIndex] = FMath::GetMappedRangeValueClamped(FVector2f(MinHealth, MaxHealth),FVector2f(0, 1),NormalisedHealth[PointIndex]);
-		}
-		// }
+		
+		FNormalizedPointCaches NormalizedPointCaches;
+		FBuildOptions BuildOptions;
+		BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Scale);
+		BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Light);
+		BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Health);
+
+		BuildNormalizedPointCaches(
+			SourceCollection,
+			BuildOptions,
+			NormalizedPointCaches);
 		
 		// Compute attachment points in terms of normalized distances
 		OutCollection.EmptyGroup(PV::GroupNames::FoliageGroup);
@@ -256,18 +147,28 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 			return;
 		}
 		
+		const int32 NumFoliageInfo = FoliagePaletteFacade.NumFoliageInfo();
+		const TArray<FPVFoliageInfo>& FoliageInfos = FoliagePaletteFacade.GetFoliageInfos();
+
+		auto IsValidCandidate = [&](int32 CandidateIndex)
+			{
+				return FoliageInfos.IsValidIndex(CandidateIndex) && FoliageInfos[CandidateIndex].IsValid();
+			};
+
+		auto GetCandidateValue = [&](int32 CandidateIndex, EFoliageDistributionCondition Condition) -> float
+			{
+				return FoliageInfos[CandidateIndex].Attributes.GetAttributeValue(Condition);
+			};
+		
 		for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
 		{
-			ConditionAttributes ConditionAttributes;
+			FConditionAttributes ConditionAttrs;
 			TArray<float> NormalizedAttachmentPoints;
-			TArray<float> NormalizedAttachmentPointsFinal;
 			TArray<FVector3f> AttachmentPointsPositions;
 			TArray<float> AttachmentPointsLengthsFromRoot;
 			TArray<FVector3f> AttachmentPointsUpVectors;
 			TArray<FVector3f> AttachmentPointsNormalVectors;
 			TArray<float> AttachmentPointsScales;
-			
-			const int32 NumFoliageInfo = FoliagePaletteFacade.NumFoliageInfo();
 			
 			TArray<int32> BranchPoints = BranchFacadeSource.GetPoints(BranchIndex);
  
@@ -279,6 +180,12 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 			const float FirstPointLengthFromRoot = PointFacadeSource.GetLengthFromRoot(BranchPoints[0]);
 			const float LastPointLengthFromRoot = PointFacadeSource.GetLengthFromRoot(BranchPoints.Last());
 			const float BranchLength = LastPointLengthFromRoot - FirstPointLengthFromRoot;
+			
+			if (BranchLength < KINDA_SMALL_NUMBER)
+			{
+				continue;
+			}
+			
 			float Increment = DistributionSettings.InstanceSpacing / BranchLength;
 			const float AdjustedMaxPerBranch = DistributionSettings.MaxPerBranch == -1
 				? BranchPoints.Num()
@@ -339,21 +246,23 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
  
 					const float CurrentPointLengthFromRoot = PointFacadeSource.GetLengthFromRoot(CurrentPointIndex);
 					const float NextPointLengthFromRoot = PointFacadeSource.GetLengthFromRoot(NextPointIndex);
-					
+
 					const float CurrentPointLfrNormalized = FMath::GetMappedRangeValueClamped(
 						FVector2f(FirstPointLengthFromRoot, LastPointLengthFromRoot),
 						FVector2f(0.0f, 1.0f), CurrentPointLengthFromRoot);
- 
+
 					const float NextPointLfrNormalized = FMath::GetMappedRangeValueClamped(
 						FVector2f(FirstPointLengthFromRoot, LastPointLengthFromRoot),
 						FVector2f(0.0f, 1.0f),
 						NextPointLengthFromRoot);
- 
+
 					if (NormalizedAttachmentPoints[Idx] >= CurrentPointLfrNormalized && NormalizedAttachmentPoints[Idx] <=
 						NextPointLfrNormalized)
 					{
-						const float DistanceAlpha = (NormalizedAttachmentPoints[Idx] -
-							CurrentPointLfrNormalized) / (NextPointLfrNormalized - CurrentPointLfrNormalized);
+						const float DistanceAlpha = (NextPointLfrNormalized - CurrentPointLfrNormalized) < KINDA_SMALL_NUMBER
+							? 1.0f
+							: (NormalizedAttachmentPoints[Idx] -
+								CurrentPointLfrNormalized) / (NextPointLfrNormalized - CurrentPointLfrNormalized);
  
 						const float EthyleneLevel = FMath::Lerp(EthyleneLevelAtCurrentPoint, EthyleneLevelAtNextPoint, DistanceAlpha);
  
@@ -406,9 +315,8 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 							NextPointApicalDirectionVector, DistanceAlpha);
  
 						// Condition - Y Dot
-						float YDot = FVector3f::DotProduct(BudApicalDirectionVector, FVector3f::UpVector);
-						YDot = FMath::GetMappedRangeValueClamped(FVector2f(-1, 1),FVector2f(0, 1),YDot);
-						ConditionAttributes.UpAlignment.Add(YDot);
+						float YDot = UpAlignmentNormalized(BudApicalDirectionVector);
+						ConditionAttrs.UpAlignment.Add(YDot);
  
 						// Condition - Light
 						// const TArray<float>& CurrentBudLightDetected = PointFacadeSource.GetBudLightDetected(CurrentPointIndex);
@@ -417,36 +325,30 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 						// const TArray<float>& NextBudLightDetected = PointFacadeSource.GetBudLightDetected(NextPointIndex);
 						// const float NextLightAvailable = NextBudLightDetected.IsValidIndex(PV::Facades::BudLightDetectedAvailableIndex) ? NextBudLightDetected[PV::Facades::BudLightDetectedAvailableIndex] : 0.0f;	
  
-						const float CurrentLightAvailable = NormalisedBudLightDetected[CurrentPointIndex];
-						const float NextLightAvailable = NormalisedBudLightDetected[NextPointIndex];
+						const float CurrentLightAvailable = NormalizedPointCaches.Light[CurrentPointIndex];
+						const float NextLightAvailable = NormalizedPointCaches.Light[NextPointIndex];
 						const float BudLightReceived = FMath::Lerp(CurrentLightAvailable,NextLightAvailable, DistanceAlpha);
-						ConditionAttributes.Light.Add(BudLightReceived);
+						ConditionAttrs.Light.Add(BudLightReceived);
  
 						// Condition - Scale
 						// const float CurrentPointScaleGradient = PointFacadeSource.GetPointScaleGradient(CurrentPointIndex);
 						// const float NextPointScaleGradient = PointFacadeSource.GetPointScaleGradient(NextPointIndex);
 						// const float PointScaleGradient = FMath::Lerp(CurrentPointScaleGradient, NextPointScaleGradient, DistanceAlpha);
  
-						const float CurrentPScale = NormalisedPScales[CurrentPointIndex];
-						const float NextPScale = NormalisedPScales[NextPointIndex];
+						const float CurrentPScale = NormalizedPointCaches.PScales[CurrentPointIndex];
+						const float NextPScale = NormalizedPointCaches.PScales[NextPointIndex];
 						const float PointPScale = FMath::Lerp(CurrentPScale, NextPScale, DistanceAlpha);
-						ConditionAttributes.Scale.Add(PointPScale);
+						ConditionAttrs.Scale.Add(PointPScale);
  
 						// Health
-						const float CurrentHealth = NormalisedHealth[CurrentPointIndex];
-						const float NextHealth = NormalisedHealth[NextPointIndex];
+						const float CurrentHealth = NormalizedPointCaches.Health[CurrentPointIndex];
+						const float NextHealth = NormalizedPointCaches.Health[NextPointIndex];
 						const float BudHealth = FMath::Lerp(CurrentHealth,NextHealth, DistanceAlpha);
-						ConditionAttributes.Health.Add(BudHealth);
+						ConditionAttrs.Health.Add(BudHealth);
  
 						// Condition - Tip
-						if (BranchPointIndex == BranchPoints.Num() - 2 && DistanceAlpha == 1)
-						{
-							ConditionAttributes.Tip.Add(1);
-						}
-						else
-						{
-							ConditionAttributes.Tip.Add(0);
-						}
+						const bool bIsTip = (BranchPointIndex == BranchPoints.Num() - 2) && FMath::IsNearlyEqual(DistanceAlpha, 1.0f, 1e-3f);
+						ConditionAttrs.Tip.Add(Tip(bIsTip));
  
 						int32 BudsToAdd = 1;
  
@@ -510,20 +412,20 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 										AttachmentPointsLengthsFromRoot.Add(LastLengthFromRootAdded);
  
 										// Conditions
-										float LastConditionScale = ConditionAttributes.Scale.Last();
-										ConditionAttributes.Scale.Add(LastConditionScale);
+										float LastConditionScale = ConditionAttrs.Scale.Last();
+										ConditionAttrs.Scale.Add(LastConditionScale);
 									
-										float LastConditionLight = ConditionAttributes.Light.Last();
-										ConditionAttributes.Light.Add(LastConditionLight);
+										float LastConditionLight = ConditionAttrs.Light.Last();
+										ConditionAttrs.Light.Add(LastConditionLight);
 									
-										float LastConditionUpAlignment  = ConditionAttributes.UpAlignment.Last();
-										ConditionAttributes.UpAlignment.Add(LastConditionUpAlignment);
+										float LastConditionUpAlignment  = ConditionAttrs.UpAlignment.Last();
+										ConditionAttrs.UpAlignment.Add(LastConditionUpAlignment);
  
-										float LastConditionTip = ConditionAttributes.Tip.Last();
-										ConditionAttributes.Tip.Add(LastConditionTip);
+										float LastConditionTip = ConditionAttrs.Tip.Last();
+										ConditionAttrs.Tip.Add(LastConditionTip);
  
-										float LastConditionHealth = ConditionAttributes.Health.Last();
-										ConditionAttributes.Health.Add(LastConditionHealth);
+										float LastConditionHealth = ConditionAttrs.Health.Last();
+										ConditionAttrs.Health.Add(LastConditionHealth);
 									}
 								}
  
@@ -552,115 +454,28 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 			// Set foliage entries
 			TManagedArrayAccessor<FVector3f> PivotPointsAttribute(OutCollection, PV::AttributeNames::FoliagePivotPoint,
 				PV::GroupNames::FoliageGroup);
- 
-			const TArray<FPVFoliageInfo> FoliageInfos = FoliagePaletteFacade.GetFoliageInfos();
-			
- 
-			const int32 BranchNumber = BranchFacadeSource.GetBranchNumber(BranchIndex);
- 
-			FRandomStream FoliageRandomStream;
-			FoliageRandomStream.Initialize(BranchNumber);
 			
 			for (int32 Idx = 0; Idx < AttachmentPointsLengthsFromRoot.Num(); ++Idx)
 			{
-				TArray<FFoliageWeightInfo> AvailableFoliageWeights;
-				
-				for (int i = 0; i < NumFoliageInfo; ++i)
+				ConditionPicker::FPointConditionSample Sample;
+				Sample.Light = ConditionAttrs.Light[Idx];
+				Sample.Scale = ConditionAttrs.Scale[Idx];
+				Sample.UpAlignment = ConditionAttrs.UpAlignment[Idx];
+				Sample.Tip = ConditionAttrs.Tip[Idx];
+				Sample.Health = ConditionAttrs.Health[Idx];
+
+				const int32 PickedFoliageIndex = ConditionPicker::PickCandidateIndex(
+					NumFoliageInfo,
+					DistributionConditions,
+					Sample,
+					RandomStream,
+					GetCandidateValue,
+					IsValidCandidate);
+
+				if (PickedFoliageIndex == INDEX_NONE)
 				{
-					auto FoliageInfo = FoliageInfos[i];
- 
-					if (FoliageInfo.IsValid())
-					{
-						AvailableFoliageWeights.Add(FFoliageWeightInfo(i, 0));
-					}
+					continue;
 				}
- 
-				// Shuffle foliage
-				for (int i = AvailableFoliageWeights.Num() - 1; i > 0; --i)
-				{
-					int Index = RandomStream.RandRange(0, i);
-					AvailableFoliageWeights.Swap(i, Index);
-				}
- 
-				if(DistributionConditions.HasActiveCondition())
-				{
-					for (EFoliageDistributionCondition Condition : TEnumRange<EFoliageDistributionCondition>())
-					{
-						FPVFoliageDistributionConditionSettings OutConditionSettings;
-						
-						if (DistributionConditions.IsActiveCondition(Condition) && DistributionConditions.GetSettings(Condition, OutConditionSettings))
-						{
-							float PointAttributeValue = ConditionAttributes.GetConditionValue(Condition,Idx);
-					
-							const float AttributeValue = PointAttributeValue + OutConditionSettings.Offset;
- 
-							for (int Index = 0; Index < AvailableFoliageWeights.Num(); ++Index)
-							{
-								int FoliageIndex = AvailableFoliageWeights[Index].FoliageIndex;
- 
-								if (FoliageInfos.IsValidIndex(FoliageIndex))
-								{
-									auto FoliageInfo = FoliageInfos[FoliageIndex];
-									float FoliageValue = FoliageInfo.Attributes.GetAttributeValue(Condition);
-									float FoliageDistribution = FMath::Abs(FoliageValue - AttributeValue) * OutConditionSettings.Weight;
-									
-									// UE_LOG(LogProceduralVegetation, Log, TEXT("FoliageWeight : Index : %i : FoliageValue : %f : AttributeValue : %f : Weight : %f : Final Value: %f"),
-									// 	FoliageIndex,
-									// 	FoliageValue,
-									// 	AttributeValue,
-									// 	OutConditionSettings.Weight,
-									// 	FoliageDistribution);	
- 
-									AvailableFoliageWeights[Index].Weight += FoliageDistribution;
-								}
-								else
-								{
-									check(false);
-								}
-							}	
-						}
-					}
- 
-					float MinFoliageWeight = Algo::MinElementBy(AvailableFoliageWeights, [](const FFoliageWeightInfo& Info) { return Info.Weight; })->Weight;
-					float MaxFoliageWeight = Algo::MaxElementBy(AvailableFoliageWeights, [](const FFoliageWeightInfo& Info) { return Info.Weight; })->Weight;
- 
-					for (FFoliageWeightInfo& Info : AvailableFoliageWeights)
-					{
-						Info.Weight = FMath::GetMappedRangeValueClamped(
-									FVector2f(MinFoliageWeight, MaxFoliageWeight),
-									FVector2f(0, 1),
-									Info.Weight);
-					}
-				}
- 
-				// Pick foliage
-				AvailableFoliageWeights.Sort([&](const FFoliageWeightInfo& A, const FFoliageWeightInfo& B)
-					{
-						return A.Weight < B.Weight; // Ascending
-					});
- 
-				
-				TArray<int> PickedFoliage;
- 
-				
-				for (const FFoliageWeightInfo& Info : AvailableFoliageWeights)
-				{
-					if (Info.Weight < DistributionConditions.CutoffThreshold)
-					{
-						PickedFoliage.Add(Info.FoliageIndex);
-					}
-					else if (PickedFoliage.Num() < DistributionConditions.MinimumCandidates)
-					{
-						PickedFoliage.Add(Info.FoliageIndex);
-					}
-					else
-					{
-						break;
-					}
-				}
- 
-				const int PickedIndex = RandomStream.RandRange(0, PickedFoliage.Num() - 1);
-				int PickedFoliageIndex = PickedFoliage[PickedIndex];
  
 				const int32 NewIndex = PivotPointsAttribute.AddElements(1);
 				FoliageFacadeOutput.SetFoliageEntry(NewIndex, {
@@ -671,11 +486,11 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 					.NormalVector = AttachmentPointsNormalVectors[Idx],
 					.Scale = AttachmentPointsScales[Idx],
 					.LengthFromRoot = AttachmentPointsLengthsFromRoot[Idx],
-					.ConditionUpAlignment = ConditionAttributes.UpAlignment[Idx],
-					.ConditionTip = ConditionAttributes.Tip[Idx],
-					.ConditionLight = ConditionAttributes.Light[Idx],
-					.ConditionScale = ConditionAttributes.Scale[Idx],
-					.ConditionHealth = ConditionAttributes.Health[Idx]
+					.ConditionUpAlignment = ConditionAttrs.UpAlignment[Idx],
+					.ConditionTip = ConditionAttrs.Tip[Idx],
+					.ConditionLight = ConditionAttrs.Light[Idx],
+					.ConditionScale = ConditionAttrs.Scale[Idx],
+					.ConditionHealth = ConditionAttrs.Health[Idx]
 				});
 			}
 		}

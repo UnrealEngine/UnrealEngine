@@ -8,6 +8,7 @@
 #include "VisualizeTexture.h"
 #include "Chaos/Deformable/MuscleActivationConstraints.h"
 #include "Facades/PVAttributesNames.h"
+#include "Helpers/PVFoliageHelper.h"
 #include "Implementations/PVFoliage.h"
  
 namespace PV::Facades

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GeometryCollection/ManagedArrayAccessor.h"
+#include "Helpers/PVFoliageHelper.h"
 #include "Implementations/PVFoliage.h"
 
 struct FPVFoliageInfo;

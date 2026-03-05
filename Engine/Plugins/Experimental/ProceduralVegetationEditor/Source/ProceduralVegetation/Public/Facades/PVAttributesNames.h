@@ -138,6 +138,11 @@ namespace PV::AttributeNames
 	inline constexpr TCHAR LeafGrowthStr[] = TEXT("leafGrowth");
 	inline constexpr TCHAR AbscissionSenescenseStr[] = TEXT("abscissionSenescense");
 	inline constexpr TCHAR LateralElongationStr[] = TEXT("lateralElongation");
+	inline constexpr TCHAR GraftLightStr[] = TEXT("GraftLight");
+	inline constexpr TCHAR GraftScaleStr[] = TEXT("GraftScale");
+	inline constexpr TCHAR GraftTipStr[] = TEXT("GraftTip");
+	inline constexpr TCHAR GraftUpAlignmentStr[] = TEXT("GraftUpAlignment");
+	inline constexpr TCHAR GraftHealthStr[] = TEXT("GraftHealth");
 
 	inline static const FName LeafPhyllotaxy = FName(LeafPhyllotaxyStr);
 	inline static const FName FoliagePath = FName(FoliagePathStr);
@@ -145,6 +150,11 @@ namespace PV::AttributeNames
 	inline static const FName LeafGrowth = FName(LeafGrowthStr);
 	inline static const FName AbscissionSenescense = FName(AbscissionSenescenseStr);
 	inline static const FName LateralElongation = FName(LateralElongationStr);
+	inline static const FName GraftLight = FName(GraftLightStr);
+	inline static const FName GraftScale = FName(GraftScaleStr);
+	inline static const FName GraftTip = FName(GraftTipStr);
+	inline static const FName GraftUpAlignment = FName(GraftUpAlignmentStr);
+	inline static const FName GraftHealth = FName(GraftHealthStr);
 
 	//PlantProfiles Attributes
 	inline constexpr TCHAR ProfilePointsStr[] = TEXT("ProfilePoints");

@@ -7,6 +7,14 @@
 
 namespace PV::Facades
 {
+	struct PROCEDURALVEGETATION_API FGraftData
+	{
+		float Light;
+		float UpAlignment;
+		float Health;
+		bool Tip;
+	};
+	
 	class PROCEDURALVEGETATION_API FMetaInfoFacade
 	{
 	public:
@@ -18,6 +26,9 @@ namespace PV::Facades
 
 		void CreateGuid(const FString& InPath);
 		FGuid GetGuid() const;
+		
+		void SetGraftAttributes(const FGraftData& InGraftData);
+		FGraftData GetGraftAttributes() const;
 		
 		const TArray<float>& GetLeafGrowth() const;
 		const TArray<float>& GetAbscissionSenescense() const;
@@ -33,5 +44,9 @@ namespace PV::Facades
 		TManagedArrayAccessor<TArray<float>> LeafGrowthAttribute;
 		TManagedArrayAccessor<TArray<float>> AbscissionSenescenseAttribute;
 		TManagedArrayAccessor<TArray<float>> LateralElongationAttribute;
+		TManagedArrayAccessor<float> GraftLightAttribute;
+		TManagedArrayAccessor<float> GraftUpAlignmentAttribute;
+		TManagedArrayAccessor<float> GraftHealthAttribute;
+		TManagedArrayAccessor<float> GraftTipAttribute;
 	};
 }

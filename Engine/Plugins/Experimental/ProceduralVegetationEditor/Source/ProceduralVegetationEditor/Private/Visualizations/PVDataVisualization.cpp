@@ -38,7 +38,8 @@
  
 #include "Nodes/PVBaseSettings.h"
 #include "Nodes/PVObjectInteractionSettings.h"
- 
+#include "ProceduralVegetation/Private/Helpers/PVFoliageHelper.h"
+
 #include "Rendering/SkeletalMeshRenderData.h"
  
 #include "Visualizations/PVSkeletonVisualizerComponent.h"

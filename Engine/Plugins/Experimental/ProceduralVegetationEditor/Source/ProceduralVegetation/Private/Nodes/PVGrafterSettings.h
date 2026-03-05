@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Helpers/PVFoliageHelper.h"
 #include "Helpers/PVPhyllotaxyHelper.h"
 #include "Utils/PVFloatRamp.h"
 #include "Nodes/PVBaseSettings.h"
@@ -270,6 +271,8 @@ public:
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
+	virtual FPCGDataTypeIdentifier GetSkeletonPinTypeIdentifier() const;
+	virtual FPCGDataTypeIdentifier GetGraftPinTypeIdentifier() const;
 	virtual FPCGElementPtr CreateElement() const override;
 #if WITH_EDITOR
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
@@ -289,6 +292,9 @@ private:
 
 	UPROPERTY(EditAnywhere, Category="Misc Settings", meta=(PCG_Overridable))
 	int32 RandomSeed = 123456;
+	
+	UPROPERTY(EditAnywhere, Category="ConditionSettings", meta = (PCG_Overridable, ShowOnlyInnerProperties))
+	FPVFoliageDistributionConditions Conditions;
 };
 
 class FPVGrafterElement : public FPVBaseElement

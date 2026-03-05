@@ -12,6 +12,10 @@ namespace PV::Facades
 		, LeafGrowthAttribute(InCollection, AttributeNames::LeafGrowth, GroupNames::DetailsGroup)
 		, AbscissionSenescenseAttribute(InCollection, AttributeNames::AbscissionSenescense, GroupNames::DetailsGroup)
 		, LateralElongationAttribute(InCollection, AttributeNames::LateralElongation, GroupNames::DetailsGroup)
+		, GraftLightAttribute(InCollection, AttributeNames::GraftLight, GroupNames::DetailsGroup)
+		, GraftUpAlignmentAttribute(InCollection, AttributeNames::GraftUpAlignment, GroupNames::DetailsGroup)
+		, GraftHealthAttribute(InCollection, AttributeNames::GraftHealth, GroupNames::DetailsGroup)
+		, GraftTipAttribute(InCollection, AttributeNames::GraftTip, GroupNames::DetailsGroup)
 	{
 		DefineSchema(InitialSize);
 	}
@@ -23,6 +27,10 @@ namespace PV::Facades
 		, LeafGrowthAttribute(InCollection, AttributeNames::LeafGrowth, GroupNames::DetailsGroup)
 		, AbscissionSenescenseAttribute(InCollection, AttributeNames::AbscissionSenescense, GroupNames::DetailsGroup)
 		, LateralElongationAttribute(InCollection, AttributeNames::LateralElongation, GroupNames::DetailsGroup)
+		, GraftLightAttribute(InCollection, AttributeNames::GraftLight, GroupNames::DetailsGroup)
+		, GraftUpAlignmentAttribute(InCollection, AttributeNames::GraftUpAlignment, GroupNames::DetailsGroup)
+		, GraftHealthAttribute(InCollection, AttributeNames::GraftHealth, GroupNames::DetailsGroup)
+		, GraftTipAttribute(InCollection, AttributeNames::GraftTip, GroupNames::DetailsGroup)
 	{}
 
 	void FMetaInfoFacade::DefineSchema(const int32 InitialSize)
@@ -35,6 +43,10 @@ namespace PV::Facades
 		}
 
 		GuidAttribute.Add();
+		GraftLightAttribute.Add();
+		GraftUpAlignmentAttribute.Add();
+		GraftHealthAttribute.Add();
+		GraftTipAttribute.Add();
 	}
 
 	bool FMetaInfoFacade::IsValid() const
@@ -64,6 +76,42 @@ namespace PV::Facades
 		}
 
 		return FGuid::NewGuid();
+	}
+
+	void FMetaInfoFacade::SetGraftAttributes(const FGraftData& InGraftData)
+	{
+		check(!IsConst());
+
+		int32 NumElements = Collection->NumElements(GroupNames::DetailsGroup);
+
+		if(NumElements == 0)
+		{
+			Collection->AddElements(1, GroupNames::DetailsGroup);
+		}
+		
+		GraftLightAttribute.Modify()[0] = InGraftData.Light;
+		GraftUpAlignmentAttribute.Modify()[0] = InGraftData.UpAlignment;
+		GraftHealthAttribute.Modify()[0] = InGraftData.Health;
+		GraftTipAttribute.Modify()[0] = InGraftData.Tip ? 1 : 0;
+	}
+
+	FGraftData FMetaInfoFacade::GetGraftAttributes() const
+	{
+		FGraftData GraftData = {};
+		
+		if (GraftLightAttribute.IsValidIndex(0))
+			GraftData.Light = GraftLightAttribute[0];
+		
+		if (GraftUpAlignmentAttribute.IsValidIndex(0))
+			GraftData.UpAlignment = GraftUpAlignmentAttribute[0];
+		
+		if (GraftHealthAttribute.IsValidIndex(0))
+			GraftData.Health = GraftHealthAttribute[0];
+			
+		if (GraftTipAttribute.IsValidIndex(0))
+			GraftData.Tip = (GraftTipAttribute[0] > 0);
+		
+		return GraftData;
 	}
 
 	const TArray<float>& FMetaInfoFacade::GetLeafGrowth() const

@@ -8,6 +8,7 @@
 
 #include "Facades/PVAttributesNames.h"
 #include "Facades/PVBranchFacade.h"
+#include "Facades/PVMetaInfoFacade.h"
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "Facades/PVTreeFacade.h"
@@ -16,6 +17,8 @@
 #include "Helpers/PVUtilities.h"
 #include "Helpers/PVAttributesHelper.h"
 
+using namespace PV::DistributionConditionUtils;
+using PV::DistributionConditionUtils::FConditionAttributes;
 
 template <typename Fn>
 void FPVGrafter::ForEachGraftPointExcludingRoot(const int32 NumPoints, const int32 RootIndex, Fn&& Func)
@@ -607,7 +610,7 @@ bool FPVGrafter::RemoveFoliageDataIfPresent(FManagedArrayCollection& OutCollecti
 TArray<FManagedArrayCollection> FPVGrafter::ExtractIndividualPlants(const FManagedArrayCollection& InCollection)
 {
 	const PV::Facades::FPlantFacade PlantFacadeSourceGraft(InCollection);
-	
+
 	TArray<int32> PlantNumbersInGraft = PlantFacadeSourceGraft.GetPlantNumbers();
 	TArray<FManagedArrayCollection> IndividualPlants;
 	if (PlantNumbersInGraft.Num() > 1)
@@ -629,7 +632,7 @@ TArray<FManagedArrayCollection> FPVGrafter::ExtractIndividualPlants(const FManag
 					BranchesToRemove.Add(BranchIndex);
 				}
 			}
-			
+
 			PV::Facades::FTreeFacade::RemoveBranches(BranchFacade, BranchesToRemove, NewCollection);
 			IndividualPlants.Add(NewCollection);
 		}
@@ -638,18 +641,19 @@ TArray<FManagedArrayCollection> FPVGrafter::ExtractIndividualPlants(const FManag
 	{
 		IndividualPlants.Add(InCollection);
 	}
-	
+
 	return IndividualPlants;
 }
 
 void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection& OutCollection,
                                                          const FManagedArrayCollection& SourceSkeletonCollection,
-                                                         FManagedArrayCollection& SourceGraftCollection,
+                                                         TArray<FManagedArrayCollection>& SourceGraftCollections,
                                                          const FHormoneBasedSettings::FDistributionSettings& DistributionSettings,
                                                          const FHormoneBasedSettings::FPhyllotaxySettings& PhyllotaxySettings,
                                                          const FHormoneBasedSettings::FScaleSettings& ScaleSettings,
                                                          const FHormoneBasedSettings::FVectorSettings& VectorSettings,
-                                                         const FMiscSettings& MiscSettings)
+                                                         const FMiscSettings& MiscSettings,
+                                                         const FPVFoliageDistributionConditions& DistributionConditions)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVGrafter::DistributeGraftWithHormoneBasedSettings);
 
@@ -676,9 +680,35 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 		BranchChildrenAttribute,
 		BranchNumberAttribute,
 		BranchPointsAttribute);
-	
+
+	FNormalizedPointCaches NormalizedPointCaches;
+	FBuildOptions BuildOptions;
+	BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Scale);
+	BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Light);
+	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Health);
+
+	BuildNormalizedPointCaches(
+		SourceSkeletonCollection,
+		BuildOptions,
+		NormalizedPointCaches);
+
 	// We extract all individual plants from the graft source as separate collections for simplicity
-	TArray<FManagedArrayCollection> GraftSources = ExtractIndividualPlants(SourceGraftCollection);
+	TArray<FManagedArrayCollection> GraftSourcesExtracted;
+	for (auto& Source : SourceGraftCollections)
+	{
+		GraftSourcesExtracted.Append(ExtractIndividualPlants(Source));
+	}
+
+	check(GraftSourcesExtracted.Num() > 0);
+
+	TArray<PV::Facades::FGraftData> CandidateGraftData;
+	CandidateGraftData.SetNum(GraftSourcesExtracted.Num());
+
+	for (int32 i = 0; i < GraftSourcesExtracted.Num(); ++i)
+	{
+		const PV::Facades::FMetaInfoFacade MetaInfoFacade(GraftSourcesExtracted[i]);
+		CandidateGraftData[i] = MetaInfoFacade.GetGraftAttributes();
+	}
 
 	TManagedArrayAccessor<TArray<FVector3f>> BudDirectionAttribute(OutCollection, PV::AttributeNames::BudDirection,
 		PV::GroupNames::PointGroup);
@@ -686,13 +716,13 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 		PV::GroupNames::PointGroup);
 	TManagedArrayAccessor<TArray<float>> BudHormoneLevels(OutCollection, PV::AttributeNames::BudHormoneLevels,
 		PV::GroupNames::PointGroup);
-	
+
 	float PhyllotaxyFormationLeaf = 180;
 	float MinBudsLeaf = 1;
 	float MaxBudsLeaf = 1;
 	bool ResetPhyllotaxyLeaf = PhyllotaxySettings.ResetPhyllotaxy;
 	float PhyllotaxyOffsetLeaf = PhyllotaxySettings.PhyllotaxyOffset;
-	
+
 	switch (PhyllotaxySettings.PhyllotaxyType)
 	{
 	case EPhyllotaxyType::Alternate: PhyllotaxyFormationLeaf = 180 + PhyllotaxySettings.PhyllotaxyAdditionalAngle;
@@ -724,7 +754,7 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 			case EPhyllotaxyFormation::Parastichous: PhyllotaxyFormationLeaf = PhyllotaxySettings.PhyllotaxyAdditionalAngle;
 				break;
 			}
- 
+
 			MinBudsLeaf = MaxBudsLeaf = 1;
 			break;
 		}
@@ -737,9 +767,39 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 	const int32 MaxBudNumber = *Algo::MaxElement(SourceSkeletonBudNumbers.GetConstArray());
 	int32 CurrentBudNumber = MaxBudNumber + 1;
 
+	auto IsValidCandidate = [&](int32 CandidateIndex) -> bool
+		{
+			return CandidateGraftData.IsValidIndex(CandidateIndex);
+		};
+
+	auto GetCandidateValue = [&](int32 CandidateIndex, EFoliageDistributionCondition Condition) -> float
+		{
+			const auto& [Light, UpAlignment, Health, Tip] = CandidateGraftData[CandidateIndex];
+
+			switch (Condition)
+			{
+			case EFoliageDistributionCondition::Light:
+				return Light;
+			case EFoliageDistributionCondition::UpAlignment:
+				return UpAlignment;
+			case EFoliageDistributionCondition::Health:
+				return Health;
+			case EFoliageDistributionCondition::Tip:
+				return Tip
+					? 1.0f
+					: 0.0f;
+			case EFoliageDistributionCondition::Scale:
+				return 0.0f;
+
+			default:
+				return 0.0f;
+			}
+		};
+
 	// Compute attachment points in terms of normalized distances
 	for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
 	{
+		FConditionAttributes ConditionAttrs;
 		TArray<float> NormalizedAttachmentPoints;
 		TArray<float> NormalizedAttachmentPointsFinal;
 		TArray<FVector3f> AttachmentPointsPositions;
@@ -758,6 +818,12 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 		const float FirstPointLengthFromRoot = PointFacadeSourceSkeleton.GetLengthFromRoot(BranchPoints[0]);
 		const float LastPointLengthFromRoot = PointFacadeSourceSkeleton.GetLengthFromRoot(BranchPoints.Last());
 		const float BranchLength = LastPointLengthFromRoot - FirstPointLengthFromRoot;
+
+		if (BranchLength <= KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+
 		float Increment = DistributionSettings.InstanceSpacing / BranchLength;
 		const float AdjustedMaxPerBranch = DistributionSettings.MaxPerBranch == -1
 			? BranchPoints.Num()
@@ -826,8 +892,10 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 				if (NormalizedAttachmentPoints[Idx] >= CurrentPointLfrNormalized && NormalizedAttachmentPoints[Idx] <=
 					NextPointLfrNormalized)
 				{
-					const float DistanceAlpha = (NormalizedAttachmentPoints[Idx] -
-						CurrentPointLfrNormalized) / (NextPointLfrNormalized - CurrentPointLfrNormalized);
+					const float DistanceAlpha = (NextPointLfrNormalized - CurrentPointLfrNormalized) < KINDA_SMALL_NUMBER
+						? 1.0f
+						: (NormalizedAttachmentPoints[Idx] -
+							CurrentPointLfrNormalized) / (NextPointLfrNormalized - CurrentPointLfrNormalized);
 
 					const float EthyleneLevel = FMath::Lerp(EthyleneLevelAtCurrentPoint, EthyleneLevelAtNextPoint, DistanceAlpha);
 
@@ -901,6 +969,28 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 					const FVector3f BudApicalDirectionVector = FMath::Lerp(CurrentPointApicalDirectionVector,
 						NextPointApicalDirectionVector, DistanceAlpha);
 
+					ConditionAttrs.UpAlignment.Add(UpAlignmentNormalized(BudApicalDirectionVector));
+
+					const float CurrentLightAvailable = NormalizedPointCaches.Light[CurrentPointIndex];
+					const float NextLightAvailable = NormalizedPointCaches.Light[NextPointIndex];
+					const float BudLightReceived = FMath::Lerp(CurrentLightAvailable, NextLightAvailable, DistanceAlpha);
+					ConditionAttrs.Light.Add(BudLightReceived);
+
+					const float CurrentHealth = NormalizedPointCaches.Health[CurrentPointIndex];
+					const float NextHealth = NormalizedPointCaches.Health[NextPointIndex];
+					const float BudHealth = FMath::Lerp(CurrentHealth, NextHealth, DistanceAlpha);
+					ConditionAttrs.Health.Add(BudHealth);
+
+					const float CurrentPScale = NormalizedPointCaches.PScales[CurrentPointIndex];
+					const float NextPScale = NormalizedPointCaches.PScales[NextPointIndex];
+					const float PointPScale = FMath::Lerp(CurrentPScale, NextPScale, DistanceAlpha);
+					ConditionAttrs.Scale.Add(PointPScale);
+
+					const bool bIsTip =
+						(BranchPointIndex == BranchPoints.Num() - 2) &&
+						FMath::IsNearlyEqual(DistanceAlpha, 1.0f, 1e-3f);
+					ConditionAttrs.Tip.Add(Tip(bIsTip));
+
 					int32 BudsToAdd = 1;
 
 					// Compute Up Vector
@@ -963,6 +1053,12 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 								AttachmentPointsPointIndices.Add(LastPointIndexAdded);
 								AttachmentPointsScales.Add(LastScaleAdded);
 								AttachmentPointsLengthsFromRoot.Add(LastLengthFromRootAdded);
+
+								ConditionAttrs.Light.Add(ConditionAttrs.Light.Last());
+								ConditionAttrs.Health.Add(ConditionAttrs.Health.Last());
+								ConditionAttrs.UpAlignment.Add(ConditionAttrs.UpAlignment.Last());
+								ConditionAttrs.Scale.Add(ConditionAttrs.Scale.Last());
+								ConditionAttrs.Tip.Add(ConditionAttrs.Tip.Last());
 							}
 						}
 
@@ -1004,8 +1100,30 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 				.bIsTipInstance = bIsTipInstance
 			};
 
-			check(GraftSources.Num() > 0);
-			const FManagedArrayCollection& PickedSourceGraft = GraftSources[RandomStream.RandRange(0, GraftSources.Num() - 1)];
+			check(GraftSourcesExtracted.Num() > 0);
+
+			ConditionPicker::FPointConditionSample Sample;
+			Sample.Light = ConditionAttrs.Light[Idx];
+			Sample.UpAlignment = ConditionAttrs.UpAlignment[Idx];
+			Sample.Health = ConditionAttrs.Health[Idx];
+			Sample.Tip = ConditionAttrs.Tip[Idx];
+			Sample.Scale = ConditionAttrs.Scale[Idx];
+
+			const int32 PickedCandidateIndex = ConditionPicker::PickCandidateIndex(
+				GraftSourcesExtracted.Num(),
+				DistributionConditions,
+				Sample,
+				RandomStream,
+				GetCandidateValue,
+				IsValidCandidate);
+
+			if (PickedCandidateIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const FManagedArrayCollection& PickedSourceGraft = GraftSourcesExtracted[PickedCandidateIndex];
+
 			SetGraft(OutCollection, SourceSkeletonCollection, PickedSourceGraft, Attributes);
 		}
 	}
@@ -1226,11 +1344,12 @@ void FPVGrafter::ComputeRotationAnglesForGraft(const FVector3f& ApicalDirection,
 
 void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& OutCollection,
                                                        const FManagedArrayCollection& SourceSkeletonCollection,
-                                                       FManagedArrayCollection& SourceGraftCollection,
+                                                       TArray<FManagedArrayCollection>& SourceGraftCollections,
                                                        const FParametricSettings::FSpacingSettings& SpacingSettings,
                                                        const FParametricSettings::FAngleSettings& AngleSettings,
                                                        const FParametricSettings::FScaleSettings& ScaleSettings,
-                                                       const FMiscSettings& MiscSettings)
+                                                       const FMiscSettings& MiscSettings,
+                                                       const FPVFoliageDistributionConditions& DistributionConditions)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVGrafter::DistributeGraftWithHormoneBasedSettings);
 
@@ -1249,6 +1368,13 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 	auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
 	auto PointPositionAttribute = PV::FPointPositionAttribute::GetAttribute(OutCollection);
 	auto BudDirectionAttribute = PV::FBudDirectionAttribute::GetAttribute(OutCollection);
+	
+	const int32 NumOfBranches = BranchPointsAttribute.Num();
+	check(NumOfBranches > 0);
+	if (NumOfBranches == 0)
+	{
+		return;
+	}
 
 	// Only need to do this temporarily since legacy skeleton has inconsistent data in children
 	// TODO: Remove this once support for legacy skeletons is droppped
@@ -1265,9 +1391,35 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 			BranchNumberAttribute,
 			BranchChildrenAttribute
 		});
-	
+
+	FNormalizedPointCaches NormalizedPointCaches;
+	FBuildOptions BuildOptions;
+	BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Scale);
+	BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Light);
+	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Health);
+
+	BuildNormalizedPointCaches(
+		SourceSkeletonCollection,
+		BuildOptions,
+		NormalizedPointCaches);
+
 	// We extract all individual plants from the graft source as separate collections for simplicity
-	TArray<FManagedArrayCollection> GraftSources = ExtractIndividualPlants(SourceGraftCollection);
+	TArray<FManagedArrayCollection> GraftSourcesExtracted;
+	for (auto& Source : SourceGraftCollections)
+	{
+		GraftSourcesExtracted.Append(ExtractIndividualPlants(Source));
+	}
+
+	check(GraftSourcesExtracted.Num() > 0);
+
+	TArray<PV::Facades::FGraftData> CandidateGraftData;
+	CandidateGraftData.SetNum(GraftSourcesExtracted.Num());
+
+	for (int32 i = 0; i < GraftSourcesExtracted.Num(); ++i)
+	{
+		const PV::Facades::FMetaInfoFacade MetaInfoFacade(GraftSourcesExtracted[i]);
+		CandidateGraftData[i] = MetaInfoFacade.GetGraftAttributes();
+	}
 
 	const TManagedArray<int32>& SourceSkeletonBudNumbers = PointFacadeSourceSkeleton.GetBudNumbersAttribute();
 	check(SourceSkeletonBudNumbers.Num() > 0);
@@ -1285,11 +1437,45 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 		MaxBranchLength = FMath::Max(BranchLength, MaxBranchLength);
 		AverageBranchLength = AverageBranchLength + BranchLength;
 	}
+	
+	check(MaxBranchLength > KINDA_SMALL_NUMBER);
+	if (MaxBranchLength < KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
 
 	AverageBranchLength = AverageBranchLength / BranchIndicesToBranchLengths.Num();
 	AverageBranchLength = FMath::Lerp(AverageBranchLength, MaxBranchLength, 0.33f);
 
-	const int32 NumOfBranches = BranchParentNumberAttribute.Num();
+	auto IsValidCandidate = [&](int32 CandidateIndex) -> bool
+		{
+			return CandidateGraftData.IsValidIndex(CandidateIndex);
+		};
+
+	auto GetCandidateValue = [&](int32 CandidateIndex, EFoliageDistributionCondition Condition) -> float
+		{
+			const auto& [Light, UpAlignment, Health, Tip] = CandidateGraftData[CandidateIndex];
+
+			switch (Condition)
+			{
+			case EFoliageDistributionCondition::Light:
+				return Light;
+			case EFoliageDistributionCondition::UpAlignment:
+				return UpAlignment;
+			case EFoliageDistributionCondition::Health:
+				return Health;
+			case EFoliageDistributionCondition::Tip:
+				return Tip
+					? 1.0f
+					: 0.0f;
+			case EFoliageDistributionCondition::Scale:
+				return 0.0f;
+
+			default:
+				return 0.0f;
+			}
+		};
+
 	for (int32 BranchIndex = 0; BranchIndex < NumOfBranches; BranchIndex++)
 	{
 		// Check generation limit
@@ -1372,7 +1558,7 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 					PointIndexA,
 					PointIndexB, PointAlpha);
 			}
-			else if (SpacingSettings.SpacingBasis == FParametricSettings::EDistributionBasis::Branch)
+			else // SpacingBasis is Branch
 			{
 				BranchGradient = SpacingSettings.SpacingRamp->GetRichCurveConst()->Eval(BaseValue);
 				BranchGradient = FMath::GetMappedRangeValueClamped(
@@ -1400,22 +1586,27 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 					FVector2f(0.0f, 1.0f),
 					FVector2f(LFRofRoot, LFRofTip),
 					BranchGradient);
-
-				const float PlantGradient0 = 1.0f - PointPlantGradientAttribute[PointIndexA];
-				const float PlantGradient1 = 1.0f - PointPlantGradientAttribute[PointIndexB];
-				PlantGradient = FMath::Lerp(PlantGradient0, PlantGradient1, PointAlpha);
 			}
 
-			float ScaleRampValue = ScaleSettings.ScaleRamp->GetRichCurveConst()->Eval(BranchGradient);
+			const float PlantGradient0 = 1.0f - PointPlantGradientAttribute[PointIndexA];
+			const float PlantGradient1 = 1.0f - PointPlantGradientAttribute[PointIndexB];
+			PlantGradient = FMath::Lerp(PlantGradient0, PlantGradient1, PointAlpha);
 
-			if (SpacingSettings.SpacingBasis == FParametricSettings::EDistributionBasis::Branch)
+			const float ScaleRampLookUp =
+				(ScaleSettings.ScaleRampBasis == FParametricSettings::EDistributionBasis::Branch)
+				? BranchGradient
+				: PlantGradient;
+
+			float ScaleRampValue = ScaleSettings.ScaleRamp->GetRichCurveConst()->Eval(ScaleRampLookUp);
+
+			if (ScaleSettings.ScaleRampBasis == FParametricSettings::EDistributionBasis::Branch)
 			{
 				ScaleRampValue = FMath::GetMappedRangeValueClamped(
 					FVector2f(0.0f, 1.0f),
 					FVector2f(0.0f, LengthRatio),
 					ScaleRampValue);
 			}
-			
+
 			const float RandomScaleFactor = RandomStream.FRandRange(
 				ScaleSettings.RandomizeScaleAngleMinimum,
 				ScaleSettings.RandomizeScaleAngleMaximum);
@@ -1432,7 +1623,7 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 
 			const float AxilRampValue = AngleSettings.AxilAngleRamp->GetRichCurveConst()->Eval(BaseValue);
 			float AxilAngleInDegrees = AngleSettings.AxilAngle * AxilRampValue;
-			
+
 			AxilAngleInDegrees += RandomStream.FRandRange(AngleSettings.RandomizeAxilAngleMinimum, AngleSettings.RandomizeAxilAngleMaximum);
 			AxilAngleInDegrees = FMath::Clamp(AxilAngleInDegrees, -90.0f, 90.0f);
 
@@ -1503,8 +1694,40 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 				.bIsTipInstance = bIsTipInstance
 			};
 
-			check(GraftSources.Num() > 0);
-			const FManagedArrayCollection& PickedSourceGraft = GraftSources[RandomStream.RandRange(0, GraftSources.Num() - 1)]; 
+			ConditionPicker::FPointConditionSample Sample;
+			Sample.UpAlignment = UpAlignmentNormalized(ApicalDirection);
+			Sample.Tip = Tip(bIsTipInstance);
+
+			if (PointIndexA != INDEX_NONE && PointIndexB != INDEX_NONE)
+			{
+				Sample.Light = FMath::Lerp(NormalizedPointCaches.Light[PointIndexA], NormalizedPointCaches.Light[PointIndexB], PointAlpha);
+				Sample.Health = FMath::Lerp(NormalizedPointCaches.Health[PointIndexA], NormalizedPointCaches.Health[PointIndexB], PointAlpha);
+				Sample.Scale = FMath::Lerp(NormalizedPointCaches.PScales[PointIndexA], NormalizedPointCaches.PScales[PointIndexB], PointAlpha);
+			}
+			else
+			{
+				Sample.Light = 0.0f;
+				Sample.Health = 0.0f;
+				Sample.Scale = 0.0f;
+			}
+
+			check(GraftSourcesExtracted.Num() > 0);
+
+			const int32 PickedCandidateIndex = ConditionPicker::PickCandidateIndex(
+				GraftSourcesExtracted.Num(),
+				DistributionConditions,
+				Sample,
+				RandomStream,
+				GetCandidateValue,
+				IsValidCandidate);
+
+			if (PickedCandidateIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const FManagedArrayCollection& PickedSourceGraft = GraftSourcesExtracted[PickedCandidateIndex];
+
 			SetGraft(OutCollection, SourceSkeletonCollection, PickedSourceGraft, Attributes);
 		}
 	}

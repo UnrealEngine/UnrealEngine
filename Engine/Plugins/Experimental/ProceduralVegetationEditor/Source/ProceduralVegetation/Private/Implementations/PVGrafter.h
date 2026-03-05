@@ -7,6 +7,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PVPhyllotaxyHelper.h"
 
+struct FPVFoliageDistributionConditions;
 struct FPVFloatRamp;
 
 struct FPVGrafter
@@ -137,12 +138,13 @@ struct FPVGrafter
 
 	static void DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection& OutCollection,
 	                                                    const FManagedArrayCollection& SourceSkeletonCollection,
-	                                                    FManagedArrayCollection& SourceGraftCollection,
+	                                                    TArray<FManagedArrayCollection>& SourceGraftCollections,
 	                                                    const FHormoneBasedSettings::FDistributionSettings& DistributionSettings,
 	                                                    const FHormoneBasedSettings::FPhyllotaxySettings& PhyllotaxySettings,
 	                                                    const FHormoneBasedSettings::FScaleSettings& ScaleSettings,
 	                                                    const FHormoneBasedSettings::FVectorSettings& VectorSettings,
-	                                                    const FMiscSettings& MiscSettings);
+	                                                    const FMiscSettings& MiscSettings,
+	                                                    const FPVFoliageDistributionConditions& DistributionConditions);
 
 	static TMap<int32, float> ComputeBranchLengths(
 		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
@@ -180,9 +182,10 @@ struct FPVGrafter
 
 	static void DistributeGraftWithParametricSettings(FManagedArrayCollection& OutCollection,
 	                                                  const FManagedArrayCollection& SourceSkeletonCollection,
-	                                                  FManagedArrayCollection& SourceGraftCollection,
+	                                                  TArray<FManagedArrayCollection>& SourceGraftCollections,
 	                                                  const FParametricSettings::FSpacingSettings& SpacingSettings,
 	                                                  const FParametricSettings::FAngleSettings& AngleSettings,
 	                                                  const FParametricSettings::FScaleSettings& ScaleSettings,
-	                                                  const FMiscSettings& MiscSettings);
+	                                                  const FMiscSettings& MiscSettings,
+	                                                  const FPVFoliageDistributionConditions& DistributionConditions);
 };
