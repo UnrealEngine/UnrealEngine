@@ -135,6 +135,7 @@ void UTextureThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 W
 				//bool bSampleAsVirtualTexture = bIsVirtualTexture;
 
 				// if you just always lie and say you are not a VT, you get a good thumbnail :
+				//	this makes use of the non-VT Editor-only texture that VT makes in FVirtualTexture2DResource::InitializeEditorResources
 				bool bSampleAsVirtualTexture = false;
 
 				BatchedElementParameters = new FBatchedElementTexture2DPreviewParameters(MipLevel, LayerIndex, SliceIndex, bIsNormalMap, bIsSingleChannel, bSingleVTPhysicalSpace, bSampleAsVirtualTexture, bIsTextureArray, bUsePointSampling);

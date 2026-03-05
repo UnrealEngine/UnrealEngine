@@ -1733,7 +1733,8 @@ void FVirtualTexture2DResource::InitializeEditorResources(FRHICommandListBase& R
 			const uint32 MipWidthInTiles = FMath::DivideAndRoundUp(GetNumTilesX(), MipScaleFactor);
 			const uint32 MipHeightInTiles = FMath::DivideAndRoundUp(GetNumTilesY(), MipScaleFactor);
 			const uint32 TileSizeInPixels = bCopyUnwantedBordersForAlignment ? GetTileSize() + 2 * GetBorderSize() : GetTileSize();
-			const uint32 LayerMask = 1u;
+			const uint32 LayerMask = 1u;			
+			const ETextureCreateFlags RHITexCreateFlags = ETextureCreateFlags::ShaderResource | (this->TexCreateFlags & TexCreate_SRGB);
 
 			// Get or create the target texture to composite tiles to.
 			// First try reusing the current referenced texture.
@@ -1741,7 +1742,8 @@ void FVirtualTexture2DResource::InitializeEditorResources(FRHICommandListBase& R
 			if (FRHITexture* ReferencedTexture = TextureReferenceRHI->GetReferencedTexture())
 			{
 				FRHITextureDesc const& ExistingDesc = ReferencedTexture->GetDesc();
-				if (ExistingDesc.Format == PixelFormat && ExistingDesc.GetSize() == FIntVector(MipWidthInTiles * TileSizeInPixels, MipHeightInTiles * TileSizeInPixels, 1))
+				if (ExistingDesc.Format == PixelFormat && ExistingDesc.GetSize() == FIntVector(MipWidthInTiles * TileSizeInPixels, MipHeightInTiles * TileSizeInPixels, 1) &&
+					ExistingDesc.Flags == RHITexCreateFlags )
 				{
 					Texture2DRHI = ReferencedTexture;
 				}
@@ -1752,7 +1754,7 @@ void FVirtualTexture2DResource::InitializeEditorResources(FRHICommandListBase& R
 			{
 				const FRHITextureCreateDesc Desc =
 					FRHITextureCreateDesc::Create2D(TEXT("VTEditorResource"), MipWidthInTiles * TileSizeInPixels, MipHeightInTiles * TileSizeInPixels, PixelFormat)
-					.SetFlags(ETextureCreateFlags::ShaderResource);
+					.SetFlags(RHITexCreateFlags);
 
 				Texture2DRHI = RHICmdList.CreateTexture(Desc);
 			}
