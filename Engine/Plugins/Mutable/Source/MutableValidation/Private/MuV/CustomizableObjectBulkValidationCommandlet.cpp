@@ -39,12 +39,7 @@ int32 UCustomizableObjectBulkValidationCommandlet::Main(const FString& Params)
 	const uint32 InstancesToGenerate = GetTargetAmountOfInstances(Params);
 
 	// Work only for the root Customizable Objects found
-	bool bOnlyTestRootObjects = false;
-	FParse::Bool(*Params,TEXT("SkipNonRootObjects="),bOnlyTestRootObjects);
-	if (bOnlyTestRootObjects)
-	{
-		UE_LOG(LogMutable, Display, TEXT("Only the root COs will be tested")) ;
-	}
+	const bool bOnlyTestRootObjects = GetIfOnlyRootCOsShouldBeUsed(Params);
 
 	// Find the assets to be tested based on the path provided ---------------------------------------------------------------------------------------
 	
@@ -117,19 +112,12 @@ int32 UCustomizableObjectBulkValidationCommandlet::Main(const FString& Params)
 			continue;
 		}
 
-		TObjectPtr<UCustomizableObject> TargetCustomizableObject = Cast<UCustomizableObject>(FoundObject);
-		if (!TargetCustomizableObject)
-		{
-			UE_LOG(LogMutable, Error, TEXT("Failed to cast found UObject to UCustomizableObject."));
-			continue;
-		}		
-		
-		const FString CustomizableObjectName = TargetCustomizableObject->GetName();
-		
+		TObjectPtr<UCustomizableObject> TargetCustomizableObject = CastChecked<UCustomizableObject>(FoundObject);
+
 		// If we only want to test root objects and this is not one go to the next CO
-		if (bOnlyTestRootObjects && !ICustomizableObjectEditorModule::GetChecked().GetRootObject(TargetCustomizableObject.Get()))
+		if (bOnlyTestRootObjects && !ICustomizableObjectEditorModule::GetChecked().IsRootObject(*TargetCustomizableObject.Get()))
 		{
-			UE_LOG(LogMutable, Display, TEXT("Skipping CO \"%s\" as it is not a root CO."), *CustomizableObjectName)
+			UE_LOG(LogMutable, Display, TEXT("Skipping CO \"%s\" as it is not a root CO."), *TargetCustomizableObject->GetName())
 			continue;
 		}
 		

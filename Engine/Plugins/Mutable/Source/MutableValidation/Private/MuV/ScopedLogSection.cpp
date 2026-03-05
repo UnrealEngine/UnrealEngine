@@ -13,16 +13,23 @@ FScopedLogSection::FScopedLogSection(EMutableLogSection Section, const FName& In
 {
 	// Set the current section handled by this object
 	CurrentSection = Section;
-
-	// Cache the name of the current target. Will only be displayed for sections of type Object.
-	if (!InSectionTarget.IsNone())
-	{
-		SectionObject = InSectionTarget;
-	}
-
+	
 	if (CurrentSection == EMutableLogSection::Object)
 	{
+		check(SectionObject.IsNone());		// A new object section can not be opened if another is already opened.
+		check(!InSectionTarget.IsNone());
+		SectionObject = InSectionTarget;
+		
 		UE_LOG(LogMutableValidation, Log, TEXT(" SECTION START : %s - [%s] "), *GetLogSectionName(CurrentSection), *SectionObject.ToString());
+	}
+	else if (CurrentSection == EMutableLogSection::Plugin)
+	{
+		check(SectionPlugin.IsNone());		// A new plugin section can not be opened if another is already open.
+		check(SectionObject.IsNone());		// A new plugin section can not be opened when an object section is already open.
+		check(!InSectionTarget.IsNone());
+		SectionPlugin = InSectionTarget;
+		
+		UE_LOG(LogMutableValidation, Log, TEXT(" SECTION START : %s - [%s] "), *GetLogSectionName(CurrentSection), *SectionPlugin.ToString());
 	}
 	else
 	{
@@ -36,6 +43,12 @@ FScopedLogSection::~FScopedLogSection()
 	if (CurrentSection == EMutableLogSection::Object)
 	{
 		UE_LOG(LogMutableValidation, Log, TEXT(" SECTION END : %s - [%s] "), *GetLogSectionName(CurrentSection), *SectionObject.ToString());
+		SectionObject = NAME_None;
+	}
+	else if (CurrentSection == EMutableLogSection::Plugin)
+	{
+		UE_LOG(LogMutableValidation, Log, TEXT(" SECTION END : %s - [%s] "), *GetLogSectionName(CurrentSection), *SectionPlugin.ToString());
+		SectionPlugin = NAME_None;
 	}
 	else
 	{
@@ -45,7 +58,6 @@ FScopedLogSection::~FScopedLogSection()
 	// Set the current section to none (undefined)
 	CurrentSection = EMutableLogSection::Undefined;
 }
-
 
 	
 FString FScopedLogSection::GetLogSectionName(EMutableLogSection Section) const
@@ -68,6 +80,9 @@ FString FScopedLogSection::GetLogSectionName(EMutableLogSection Section) const
  		break;
 	 case EMutableLogSection::Object:
 	 	Output = TEXT("object");
+	 	break;
+	 case EMutableLogSection::Plugin:
+	 	Output = TEXT("plugin");
 	 	break;
 	 default:
 	 	checkNoEntry();

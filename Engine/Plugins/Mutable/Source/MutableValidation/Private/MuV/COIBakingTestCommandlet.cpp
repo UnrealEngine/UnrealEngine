@@ -136,9 +136,20 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 
 		UE_LOG(LogMutable, Display, TEXT("Scheduling Customizable Object compilation."));
 		ScheduleCOCompilationForBaking(*TargetInstance, CompilationEndDelegate, bPerformPartialCompilation);
+		
+		// Exit the wait process once the compilation finishes
+		while (bIsCustomizableObjectBeingCompiled) 
+		{ 
+			// Tick the engine
+			CommandletHelpers::TickEngine();
 
-		WaitUntilConditionChanges(bIsCustomizableObjectBeingCompiled);
-
+			// Stop if exit was requested
+			if (IsEngineExitRequested())
+			{
+				break;
+			}
+		}
+		
 		if (!bWasCustomizableObjectCompilationSuccessful)
 		{
 			UE_LOG(LogMutable, Error, TEXT("Failed to successfully compile the target COIs CO. Exiting commandlet."));
@@ -161,9 +172,19 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 		bIsInstanceBeingUpdated = true;
 		UE_LOG(LogMutable, Display, TEXT("Scheduling instance update."));
 		ScheduleInstanceUpdateForBaking(*TargetInstance, InstanceUpdateDelegate);
-
+		
 		// Now tick the engine so the instance gets updated while running in the commandlet context
-		WaitUntilConditionChanges(bIsInstanceBeingUpdated);
+		while (bIsInstanceBeingUpdated) 
+		{ 
+			// Tick the engine
+			CommandletHelpers::TickEngine();
+
+			// Stop if exit was requested
+			if (IsEngineExitRequested())
+			{
+				break;
+			}
+		}
 		
 		// Check the end status of the instance update
 		if (!bWasInstanceUpdateSuccessful)

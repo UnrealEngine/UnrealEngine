@@ -69,24 +69,6 @@ void Wait(const double ToWaitSeconds)
 }
 
 
-void WaitUntilConditionChanges(bool& bInWaitCondition)
-{
-	const bool bStartingCondition = bInWaitCondition;
-	// Exit the wait process once the provided conditional value changes
-	while (bInWaitCondition == bStartingCondition) 
-	{ 
-		// Tick the engine
-		CommandletHelpers::TickEngine();
-
-		// Stop if exit was requested
-		if (IsEngineExitRequested())
-		{
-			break;
-		}
-	}
-}
-
-
 FCompilationOptions GetCompilationOptionsForBenchmarking (const UCustomizableObject& ReferenceCustomizableObject)
 {
 	// Override some configurations that may have been changed by the user
@@ -174,10 +156,30 @@ ITargetPlatform* GetCompilationPlatform(const FString& Params)
 }
 
 
+bool GetIfOnlyRootCOsShouldBeUsed(const FString& Params)
+{
+	bool bOnlyTestRootObjects = false;
+	FParse::Bool(*Params,TEXT("SkipNonRootObjects="),bOnlyTestRootObjects);
+	if (bOnlyTestRootObjects)
+	{
+		UE_LOG(LogMutable, Display, TEXT("Only the root COs will be tested")) ;
+	}
+	
+	return bOnlyTestRootObjects;
+}
+
+
 bool TestCustomizableObject(UCustomizableObject& InTargetCustomizableObject, const ITargetPlatform& TargetCompilationPlatform,
 	const uint32 InstancesToGenerate)
 {
-	const FScopedLogSection ObjectSection (EMutableLogSection::Object, FName( InTargetCustomizableObject.GetPathName()));
+	const FName ObjectName = FName(InTargetCustomizableObject.GetPathName());
+	if (ObjectName.IsNone())
+	{
+		UE_LOG(LogMutable, Error, TEXT("The compilation of the Customizable object was not successful : The name of the CO was found to be None."));
+		return false;
+	}
+	
+	const FScopedLogSection ObjectSection (EMutableLogSection::Object, ObjectName);
 	
 	// Keep a strong object pointer pointing at the CO to prevent it from being GCd during the test
 	const TStrongObjectPtr<UCustomizableObject> TargetCO = TStrongObjectPtr{&InTargetCustomizableObject};

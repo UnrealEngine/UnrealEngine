@@ -26,6 +26,13 @@ uint32 GetTargetAmountOfInstances(const FString& Params);
  */
 ITargetPlatform* GetCompilationPlatform(const FString& Params);
 
+/**
+ * Determines, based on the provided commandline, if the non-root COs should be compiled or not.
+ * @param Params The arguments provided to this commandlet.
+ * @return True if only root objects should be compiled, false otherwise.
+ */
+bool GetIfOnlyRootCOsShouldBeUsed(const FString& Params);
+
 
 // SETUP ---------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -41,12 +48,6 @@ void PrepareAssetRegistry();
  */
 void Wait(const double ToWaitSeconds);
 
-
-/**
- * old the thread until the provided variable evaluates to the inverse of the original value while ticking the engine.
- * @param bInWaitCondition Externally updatable variable that will trigger the end of the wait once the value it has differs from the original one.
- */
-void WaitUntilConditionChanges(bool& bInWaitCondition);
 
 /**
  * Logs some configuration data related to how mutable will compile and then generate instances. We do this so we can later

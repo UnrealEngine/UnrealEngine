@@ -20,6 +20,8 @@ enum class EMutableLogSection : uint8
 	Bake,
 	
 	Object,
+	
+	Plugin,
 };
 
 
@@ -42,4 +44,8 @@ private:
 
 	/** The object the current section is representing */
 	static inline FName SectionObject;
+	
+	/** The object the current section is representing */
+	static inline FName SectionPlugin;
 };
+
