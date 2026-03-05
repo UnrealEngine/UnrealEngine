@@ -1878,6 +1878,14 @@ void UGroomComponent::SetForcedLOD(int32 CurrLODIndex)
 		CurrLODSelectionType = bNeedSimulationNeed ? EHairLODSelectionType::Predicted : EHairLODSelectionType::Immediate;
 	}
 
+	// If not setting a valid forced LOD, just reset the state and let the auto system handle the rest	
+	if (CurrLODSelectionType != EHairLODSelectionType::Forced)
+	{
+		LODForcedIndex = CurrLODIndex;
+		LODSelectionType = CurrLODSelectionType;
+		return;
+	}
+
 	// Inform simulation about LOD switch.
 	SwitchSimulationLOD(PrevLODIndex, CurrLODIndex, CurrLODSelectionType);
 
