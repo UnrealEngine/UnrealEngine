@@ -226,7 +226,7 @@ public:
 	 * @param	InKey	The key to match elements against.
 	 * @return	The number of elements removed.
 	 */
-	UE_FORCEINLINE_HINT int32 Remove(KeyInitType InKey)
+	UE_FORCEINLINE_HINT int32 Remove(KeyInitType InKey, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<ArrayAllocator>())
 	{
 		int32 RemoveIndex = FindIndex(InKey);
 		if (RemoveIndex == INDEX_NONE)
@@ -234,7 +234,7 @@ public:
 			return 0;
 		}
 
-		Elements.RemoveAt(RemoveIndex);
+		Elements.RemoveAt(RemoveIndex, AllowShrinking);
 		return 1;
 	}
 
