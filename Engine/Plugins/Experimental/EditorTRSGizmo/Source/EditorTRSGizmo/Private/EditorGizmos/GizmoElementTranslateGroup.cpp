@@ -532,6 +532,7 @@ void UGizmoElementTranslateGroup::Setup(
 		UniformElement->SetViewAlignAxis(FVector::UpVector);
 		UniformElement->SetViewAlignNormal(-FVector::ForwardVector);
 		UniformElement->SetHitMesh(true);
+		UniformElement->SetHitLine(false);
 		UniformElement->SetDrawMesh(false);
 		UniformElement->SetDrawLine(true);
 		UniformElement->SetHoverLineThicknessMultiplier(1.5f);
@@ -553,8 +554,8 @@ void UGizmoElementTranslateGroup::Setup(
 		UniformElementAlternate->SetViewAlignType(EGizmoElementViewAlignType::PointScreen);
 		UniformElementAlternate->SetViewAlignAxis(FVector::UpVector);
 		UniformElementAlternate->SetViewAlignNormal(-FVector::ForwardVector);
-		UniformElementAlternate->SetHitMesh(false);
-		UniformElementAlternate->SetHitLine(true);
+		UniformElementAlternate->SetHitMesh(true);
+		UniformElementAlternate->SetHitLine(false);
 		UniformElementAlternate->SetDrawMesh(false);
 		UniformElementAlternate->SetDrawLine(true);
 		UniformElementAlternate->SetHoverLineThicknessMultiplier(1.5f);
