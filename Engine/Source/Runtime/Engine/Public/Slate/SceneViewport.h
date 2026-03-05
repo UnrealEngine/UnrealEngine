@@ -270,7 +270,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Does the viewport has a fixed size */
 	ENGINE_API bool HasFixedSize() const;
 
-	ENGINE_API TSharedPtr<SWindow> FindWindow();
+	ENGINE_API TSharedPtr<SWindow> FindWindow() const;
 
 	/** Should return true, if stereo rendering is allowed in this viewport */
 	ENGINE_API virtual bool IsStereoRenderingAllowed() const override;
