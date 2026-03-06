@@ -324,7 +324,6 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 
 					NodeComponentMeshAddTo->SetParentComponentName(MeshComponentName);
 					NodeComponentMeshAddTo->NumLODs = NumLODs_DEPRECATED;
-					NodeComponentMeshAddTo->AutoLODStrategy = AutoLODStrategy_DEPRECATED;
 					
 					// Create LOD pins.
 					NodeComponentMeshAddTo->FixupReconstructPins(CreateRemapPinsByName(), NodeComponentMeshBaseAllocateDefaultPins);

@@ -65,7 +65,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 				// Current LOD and Section 
 				int32 LODIndex = INDEX_NONE;
 				int32 SectionIndex = INDEX_NONE;
-				GetLODAndSectionForAutomaticLODs(*GenerationContext.CompilationContext, BaseMeshData, *ReferenceSkeletalMesh, LODIndex, SectionIndex);
+				GetLODAndSection(*GenerationContext.CompilationContext, BaseMeshData, *ReferenceSkeletalMesh, LODIndex, SectionIndex);
 
 				MutableColumnName = TableNode->GenerateSkeletalMeshMutableColumName(ColumnName, LODIndex, SectionIndex);
 			}

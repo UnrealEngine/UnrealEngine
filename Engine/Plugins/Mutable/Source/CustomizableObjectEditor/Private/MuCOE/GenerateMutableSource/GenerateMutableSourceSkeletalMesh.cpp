@@ -91,8 +91,7 @@ namespace UE::Mutable::Private
 
 				const int32 NumLODs = TypedComponentMesh->GetLODPins().Num();
 
-				const bool bUseAutomaticLods = GenerationContext.CurrentAutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
-				FirstLOD = (CurrentLOD < NumLODs) && (FirstLOD == INDEX_NONE || !bUseAutomaticLods) ? CurrentLOD : FirstLOD;
+				FirstLOD = CurrentLOD < NumLODs && FirstLOD == INDEX_NONE ? CurrentLOD : FirstLOD;
 
 				if (FirstLOD < 0)
 				{

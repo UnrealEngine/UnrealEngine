@@ -1641,7 +1641,7 @@ namespace UE::Mutable::Private
 					
 				Op = new ASTOpMeshSkeletalMeshBreak();
 				Op->SkeletalMeshParameter = SkeletalMeshParameter;
-				Op->LODIndex = Node->LODIndex + (Node->bAutomaticLODs ? StaticOptions.LODIndex : 0);
+				Op->LODIndex = Node->LODIndex + StaticOptions.LODIndex;
 				Op->SectionIndex = Node->SectionIndex;
 				Op->ConversionFlags = Node->ConversionFlags;
 

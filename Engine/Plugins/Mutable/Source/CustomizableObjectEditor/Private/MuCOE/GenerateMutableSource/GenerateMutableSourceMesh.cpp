@@ -229,7 +229,7 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 }
 
 
-void GetLODAndSectionForAutomaticLODs(const FMutableCompilationContext& Context, const FMutableSourceMeshData& Source, const USkeletalMesh& SkeletalMesh, int32& OutLODIndex, int32& OutSectionIndex)
+void GetLODAndSection(const FMutableCompilationContext& Context, const FMutableSourceMeshData& Source, const USkeletalMesh& SkeletalMesh, int32& OutLODIndex, int32& OutSectionIndex)
 {
 	OutLODIndex = Source.BaseLODIndex;
 	OutSectionIndex = Source.BaseSectionIndex;
@@ -990,7 +990,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 	// Find the correct LOD and Section indices when using automatic LODs 
 	int32 LODIndex = INDEX_NONE;
 	int32 SectionIndex = INDEX_NONE;
-	GetLODAndSectionForAutomaticLODs(Context, Source, *SkeletalMesh, LODIndex, SectionIndex);
+	GetLODAndSection(Context, Source, *SkeletalMesh, LODIndex, SectionIndex);
 
 	if (!ImportedModel->LODModels.IsValidIndex(LODIndex))
 	{
@@ -2630,10 +2630,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			
 			// Layouts
 			// 
-			// Generate Layouts when using manual LODs or when processing the base Automatic LOD (the other automatic LODs will use the base layouts).
-			const bool bGenerateLayouts = 
-					GenerationContext.CurrentAutoLODStrategy != ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh || 
-					(GenerationContext.CurrentLOD == GenerationContext.FromLOD || GenerationContext.CurrentLOD <= GenerationContext.FirstLODAvailable[GenerationContext.CurrentSkeletalMeshComponent]);
+			// Generate Layouts when processing the first section using this layout (the other LODs will use the base layouts).
+			const bool bGenerateLayouts = GenerationContext.CurrentLOD == GenerationContext.FromLOD ||
+				GenerationContext.CurrentLOD <= GenerationContext.FirstLODAvailable[GenerationContext.CurrentSkeletalMeshComponent];
 
 			if (bGenerateLayouts)
 			{
@@ -3440,7 +3439,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 							Source.LODOffset = GenerationContext.CurrentLOD - GenerationContext.FromLOD;
 							Source.MessageContext = Node;
 							Source.bOnlyConnectedLOD = bOnlyConnectedLOD;
-							GetLODAndSectionForAutomaticLODs(*GenerationContext.CompilationContext, Source, *DefaultSkeletalMesh, LODIndex, SectionIndex);
+							GetLODAndSection(*GenerationContext.CompilationContext, Source, *DefaultSkeletalMesh, LODIndex, SectionIndex);
 
 							MutableColumnName = TypedNodeTable->GenerateSkeletalMeshMutableColumName(ColumnName, LODIndex, SectionIndex);	
 						}
@@ -3487,9 +3486,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 							// Layouts
 							// 
-							// Generate Layouts when using manual LODs or when processing the base Automatic LOD (the other automatic LODs will use the base layouts).
-							const bool bGenerateLayouts = GenerationContext.CurrentAutoLODStrategy != ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh
-								|| (GenerationContext.CurrentLOD == GenerationContext.FromLOD || GenerationContext.CurrentLOD <= GenerationContext.FirstLODAvailable[GenerationContext.CurrentSkeletalMeshComponent]);
+							//  Generate Layouts when processing the first section using this layout(the other LODs will use the base layouts).
+							const bool bGenerateLayouts = GenerationContext.CurrentLOD == GenerationContext.FromLOD || 
+								GenerationContext.CurrentLOD <= GenerationContext.FirstLODAvailable[GenerationContext.CurrentSkeletalMeshComponent];
 
 							if (bGenerateLayouts)
 							{
@@ -3561,7 +3560,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			TypedNodeParam->GetPinSection(*Pin, BaseLODIndex, BaseSectionIndex);
 			BreakNode->LODIndex = BaseLODIndex;
 			BreakNode->SectionIndex = BaseSectionIndex;
-			BreakNode->bAutomaticLODs = GenerationContext.CurrentAutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
 		}
 		
 		BreakNode->ConversionFlags = (uint8)GenerationContext.MeshGenerationFlags.Last();

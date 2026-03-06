@@ -35,7 +35,6 @@ public:
 	
 	// ComponentMesh Interface
 	UE_API virtual int32 GetNumLODs() override;
-	UE_API virtual ECustomizableObjectAutomaticLODStrategy GetAutoLODStrategy() override;
 	UE_API virtual const TArray<FEdGraphPinReference>& GetLODPins() const override;
 	UE_API virtual UEdGraphPin* GetOutputPin() const override;
 	UE_API virtual void SetOutputPin(const UEdGraphPin* Pin) override;
@@ -53,9 +52,6 @@ private:
 public:
 	UPROPERTY(EditAnywhere, Category = ComponentMesh)
 	int32 NumLODs = 1;
-
-	UPROPERTY(EditAnywhere, Category = ComponentMesh, DisplayName = "Auto LOD Strategy")
-	ECustomizableObjectAutomaticLODStrategy AutoLODStrategy = ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
 
 	UPROPERTY()
 	TArray<FEdGraphPinReference> LODPins;

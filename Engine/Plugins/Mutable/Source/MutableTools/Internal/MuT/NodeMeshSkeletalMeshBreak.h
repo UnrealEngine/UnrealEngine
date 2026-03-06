@@ -30,8 +30,6 @@ namespace UE::Mutable::Private
 		int8 BonePosePriority = 0;
 		int8 SocketPriority = 0;
 
-		bool bAutomaticLODs = false;
-
 		Ptr<NodeSkeletalMeshParameter> SkeletalMeshParameter;
 		
 		// Node Interface

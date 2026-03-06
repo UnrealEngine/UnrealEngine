@@ -125,9 +125,6 @@ public:
 	int32 NumLODs_DEPRECATED = 1;
 
 	UPROPERTY()
-	ECustomizableObjectAutomaticLODStrategy AutoLODStrategy_DEPRECATED = ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
-
-	UPROPERTY()
 	int32 NumMeshComponents_DEPRECATED = 1;
 
 	UPROPERTY(EditAnywhere, Category=CustomizableObject ,meta = (TitleProperty = "Name"))

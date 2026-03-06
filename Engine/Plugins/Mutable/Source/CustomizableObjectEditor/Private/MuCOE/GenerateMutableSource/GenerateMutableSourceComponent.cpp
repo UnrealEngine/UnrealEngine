@@ -83,12 +83,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 			Result = NodeComponentNew;
 
 			GenerationContext.CurrentSkeletalMeshComponent = ComponentInfo->ComponentId;
-			GenerationContext.CurrentAutoLODStrategy = TypedComponentMesh->AutoLODStrategy;
 		
 			NodeComponentNew->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(Pin, GenerationContext);
 		
 			GenerationContext.CurrentSkeletalMeshComponent = INDEX_NONE;
-			GenerationContext.CurrentAutoLODStrategy = {};
 		}
 	}
 
@@ -123,15 +121,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponentEdit> NodeComponentEdit = new UE::Mutable::Private::NodeComponentEdit();
 			NodeComponentEdit->Parent = ParentNodeComponent.get();
 			NodeComponentEdit->SetMessageContext(TypedComponentMeshExtend);
-		
-			GenerationContext.CurrentAutoLODStrategy = TypedComponentMeshExtend->AutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::Inherited ?
-				TypedParentComponentMesh->AutoLODStrategy :
-				TypedComponentMeshExtend->AutoLODStrategy;
 			
 			NodeComponentEdit->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshNew(Pin, GenerationContext);
 
 			GenerationContext.CurrentSkeletalMeshComponent = INDEX_NONE;
-			GenerationContext.CurrentAutoLODStrategy = {};
 			
 			Result = NodeComponentEdit;	
 		}
@@ -397,13 +390,6 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerati
 		return;
 	}
 	
-	// Ensure that the CO has a valid AutoLODStrategy on the Component node.
-	if (Node.AutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::Inherited)
-	{
-		GenerationContext.Log(LOCTEXT("RootInheritsFromParent", "Error! Component LOD Strategy can't be set to 'Inherit from parent object'"), &Node, EMessageSeverity::Error);
-		return;
-	}
-
 	// Fill the basic LOD Settings
 	uint8 NumLODs = Node.LODPins.Num();
 

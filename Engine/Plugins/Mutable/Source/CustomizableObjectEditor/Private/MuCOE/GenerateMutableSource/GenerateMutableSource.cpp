@@ -991,13 +991,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 				for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
 				{
 					GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
-					GenerationContext.CurrentAutoLODStrategy = Pair.Node->AutoLODStrategy;
 					
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> ModifierNode = GenerateMutableSourceModifier(ConnectedModifier, GenerationContext);
 					ObjectNode->Modifiers.Add(ModifierNode);
 
 					GenerationContext.CurrentSkeletalMeshComponent = INDEX_NONE;
-					GenerationContext.CurrentAutoLODStrategy = {};
 				}
 			}
 		}

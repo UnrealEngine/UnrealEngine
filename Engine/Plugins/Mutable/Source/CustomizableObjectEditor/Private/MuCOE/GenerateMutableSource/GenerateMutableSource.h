@@ -842,9 +842,6 @@ struct FMutableGraphGenerationContext
 	TMap<UE::Mutable::Private::FComponentId, uint8> NumMaxLODsToStream;
 
 	bool bPartialCompilation = false;
-	
-	// Based on the last object visited.
-	ECustomizableObjectAutomaticLODStrategy CurrentAutoLODStrategy = ECustomizableObjectAutomaticLODStrategy::Manual;
 
 	// Stores external graph root nodes to be added to the specified group nodes
 	TMultiMap<FGuid, UCustomizableObjectNodeObject*> GroupIdToExternalNodeMap;

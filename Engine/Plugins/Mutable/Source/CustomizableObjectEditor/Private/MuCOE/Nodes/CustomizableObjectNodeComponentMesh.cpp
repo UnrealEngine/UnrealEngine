@@ -154,12 +154,6 @@ int32 UCustomizableObjectNodeComponentMesh::GetNumLODs()
 }
 
 
-ECustomizableObjectAutomaticLODStrategy UCustomizableObjectNodeComponentMesh::GetAutoLODStrategy()
-{
-	return AutoLODStrategy;
-}
-
-
 const TArray<FEdGraphPinReference>& UCustomizableObjectNodeComponentMesh::GetLODPins() const
 {
 	return LODPins;

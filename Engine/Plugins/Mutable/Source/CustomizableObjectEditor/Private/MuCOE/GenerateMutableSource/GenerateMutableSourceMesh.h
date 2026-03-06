@@ -26,7 +26,7 @@ namespace UE::Mutable::Private
 }
 
 
-/** Returns the corrected LOD and Section Index when using Automatic LOD From Mesh strategy.
+/** Returns the corrected LOD and Section Index
  *
  * Do not confuse Section Index and Material Index, they are not the same.
  * 
@@ -35,8 +35,8 @@ namespace UE::Mutable::Private
  * @param SkeletalMesh 
  * @param OutLODIndex Corrected Skeletal Mesh LOD Index.
  * @param OutSectionIndex Corrected Skeletal Mesh Section Index.
- * @return When using Automatic LOD From Mesh, OutLODIndex and OutSectionIndex will return -1 if the section is not found in the currently compiling LOD. */
-void GetLODAndSectionForAutomaticLODs(const FMutableCompilationContext& Context, const FMutableSourceMeshData& Source, const USkeletalMesh& SkeletalMesh, int32& OutLODIndex, int32& OutSectionIndex);
+ * @return OutLODIndex and OutSectionIndex will return -1 if the section is not found in the currently compiling LOD. */
+void GetLODAndSection(const FMutableCompilationContext& Context, const FMutableSourceMeshData& Source, const USkeletalMesh& SkeletalMesh, int32& OutLODIndex, int32& OutSectionIndex);
 
 
 /** Converts an Unreal Skeletal Mesh to Mutable Mesh.
