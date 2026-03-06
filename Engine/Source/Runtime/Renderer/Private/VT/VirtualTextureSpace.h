@@ -48,6 +48,7 @@ class FVirtualTextureSpace final : public FRenderResource
 {
 public:
 	static const uint32 LayersPerPageTableTexture = IAllocatedVirtualTexture::LayersPerPageTableTexture;
+	static const uint32 TextureCapacity = (VIRTUALTEXTURE_SPACE_MAXLAYERS + LayersPerPageTableTexture - 1u) / LayersPerPageTableTexture;
 
 	FVirtualTextureSpace(FVirtualTextureSystem* InSystem, uint8 InID, const FVTSpaceDescription& InDesc, uint32 InSizeNeeded);
 	virtual ~FVirtualTextureSpace();
@@ -100,11 +101,22 @@ public:
 		return PageTableIndirection.RenderTarget;
 	}
 
-	void				QueueUpdate( uint8 Layer, uint8 vLogSize, uint32 vAddress, uint8 vLevel, const FPhysicalTileLocation& pTileLocation);
-	void				AllocateTextures(FRDGBuilder& GraphBuilder);
-	void				FinalizeTextures(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue);
-	void				ApplyUpdates(FVirtualTextureSystem* System, FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue);
-	void				QueueUpdateEntirePageTable();
+	void QueueUpdate(uint8 Layer, uint8 vLogSize, uint32 vAddress, uint8 vLevel, const FPhysicalTileLocation& pTileLocation);
+	void AllocateTextures(FRDGBuilder& GraphBuilder);
+	void QueueUpdateEntirePageTable();
+
+	/** Update context. For efficient generation of GPU barriers we want to call each update phase (Begin/Apply/End) on all spaces before moving to the next phase. */
+	struct FUpdateContext
+	{
+		FVirtualTextureSpace* Space = nullptr;
+		FRDGBufferSRVRef UpdateBufferSRV = nullptr;
+		FRDGTextureRef Textures[TextureCapacity] = { nullptr };
+		int32 NumUpdates[VIRTUALTEXTURE_SPACE_MAXLAYERS][16] = {{ 0 }};
+	};
+	
+	bool BeginUpdates(FVirtualTextureSystem* System, FRDGBuilder& GraphBuilder, FUpdateContext& OutContext);
+	void ApplyUpdates(FRDGBuilder& GraphBuilder, FUpdateContext const& Context);
+	void EndUpdates(FRDGBuilder& GraphBuilder, FUpdateContext const& Context, FRDGExternalAccessQueue& ExternalAccessQueue);
 
 	void DumpToConsole(bool verbose);
 
@@ -115,7 +127,6 @@ public:
 private:
 	FUintPoint GetRequiredPageTableAllocationSize() const;
 
-	static const uint32 TextureCapacity = (VIRTUALTEXTURE_SPACE_MAXLAYERS + LayersPerPageTableTexture - 1u) / LayersPerPageTableTexture;
 
 	struct FTextureEntry
 	{

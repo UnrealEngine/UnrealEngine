@@ -2547,14 +2547,31 @@ void FVirtualTextureSystem::FinalizeRequests(FRDGBuilder& GraphBuilder, ISceneRe
 		SCOPE_CYCLE_COUNTER(STAT_PageTableUpdates);
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTexture, "VirtualTexturePageTableUpdates");
 		TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualTextureSystem::ApplyUpdates);
+		RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
-		for (int32 ID = 0; ID < Spaces.Num(); ID++)
+		TArray<FVirtualTextureSpace::FUpdateContext, TInlineAllocator<16>> UpdateContexts;
+		for (TUniquePtr<FVirtualTextureSpace>& Space : Spaces)
 		{
-			if (Spaces[ID])
+			FVirtualTextureSpace::FUpdateContext Context;
+			if (Space.IsValid() && Space->BeginUpdates(this, GraphBuilder, Context))
 			{
-				Spaces[ID]->ApplyUpdates(this, GraphBuilder, ExternalAccessQueue);
+				UpdateContexts.Add(Context);
+			}
+		}
+		for (FVirtualTextureSpace::FUpdateContext const& Context : UpdateContexts)
+		{
+			Context.Space->ApplyUpdates(GraphBuilder, Context);
+		}
+		for (FVirtualTextureSpace::FUpdateContext const& Context : UpdateContexts)
+		{
+			Context.Space->EndUpdates(GraphBuilder, Context, ExternalAccessQueue);
+		}
 
-				if (FAdaptiveVirtualTexture* AdaptiveVT = GetAdaptiveVirtualTexture(ID))
+		for (TUniquePtr<FVirtualTextureSpace>& Space : Spaces)
+		{
+			if (Space.IsValid())
+			{
+				if (FAdaptiveVirtualTexture* AdaptiveVT = GetAdaptiveVirtualTexture(Space->GetID()))
 				{
 					AdaptiveVT->ApplyPageTableUpdates(this, GraphBuilder, ExternalAccessQueue);
 				}
