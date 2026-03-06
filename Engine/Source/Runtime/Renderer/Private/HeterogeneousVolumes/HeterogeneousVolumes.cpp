@@ -15,7 +15,14 @@
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumes(
 	TEXT("r.HeterogeneousVolumes"),
 	1,
-	TEXT("Enables the Heterogeneous volume integrator (Default = 1)"),
+	TEXT("Whether to use Heterogeneous volumes by default (Default = 1)"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesAllowed(
+	TEXT("r.HeterogeneousVolumes.Allowed"),
+	1,
+	TEXT("Whether Heterogeneous Volumes is allowed by scalability and device profiles (Default = 1)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -348,7 +355,8 @@ DECLARE_GPU_STAT_NAMED(HeterogeneousVolumesStat, TEXT("HeterogeneousVolumes"));
 
 static bool IsHeterogeneousVolumesEnabled()
 {
-	return CVarHeterogeneousVolumes.GetValueOnRenderThread() != 0;
+	return CVarHeterogeneousVolumes.GetValueOnRenderThread() != 0 &&
+		CVarHeterogeneousVolumesAllowed.GetValueOnRenderThread() != 0;
 }
 
 bool ShouldHeterogeneousVolumesCastShadows()
