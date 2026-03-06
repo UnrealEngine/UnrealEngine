@@ -196,25 +196,22 @@ FJiraParameters FSubmitToolParametersBuilder::BuildJiraParameters(const FConfigF
 
  FTelemetryParameters FSubmitToolParametersBuilder::GetTelemetryParameters(const FConfigFile& InConfigFile)
 {
-	static const TCHAR* Section = TEXT("SubmitTool.Telemetry");
-	static const TCHAR* UrlKey = TEXT("URL");
-	static const TCHAR* InstanceKey = TEXT("Instance");
+	 const FConfigSection* Section = InConfigFile.FindSection(TEXT("SubmitTool.Telemetry"));
+	 FTelemetryParameters Output;
 
-	FTelemetryParameters Output;
+	 if (Section != nullptr)
+	 {
+		 FStringOutputDevice Errors;
+		 FTelemetryParameters::StaticStruct()->ImportText(*SectionToText(*Section), &Output, nullptr, 0, &Errors, FTelemetryParameters::StaticStruct()->GetName());
 
-	FString Url;
-	if (InConfigFile.GetString(Section, UrlKey, Url))
-	{
-		Output.Url = Url;
-	}
+		 if (!Errors.IsEmpty())
+		 {
+			 UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			 FModelInterface::SetErrorState();
+		 }
+	 }
 
-	FString Instance;
-	if (InConfigFile.GetString(Section, InstanceKey, Instance))
-	{
-		Output.Instance = Instance;
-	}
-
-	return Output;
+	 return Output;
 }
 
  FIntegrationParameters FSubmitToolParametersBuilder::BuildIntegrationParameters(const FConfigFile& InConfigFile)

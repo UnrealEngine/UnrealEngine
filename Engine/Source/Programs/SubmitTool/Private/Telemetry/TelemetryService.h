@@ -13,7 +13,7 @@ class FTelemetryService
 {
 public:
 	static const TSharedPtr<ITelemetry> & Get();
-	static void Init(const FTelemetryParameters& InTelemetryParameters);
+	static void Init(const FTelemetryParameters& InTelemetryParameters, const FString& InStreamName);
 	static void Shutdown();
 	static void BlockFlush(float InTimeout);
 private:

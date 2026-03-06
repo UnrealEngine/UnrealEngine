@@ -167,6 +167,8 @@ struct FTelemetryParameters
 	FString Url;
 	UPROPERTY()
 	FString Instance;
+	UPROPERTY()
+	FString RegexStreamAllowlist;
 };
 
 UENUM()

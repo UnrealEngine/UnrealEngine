@@ -278,8 +278,10 @@ int RunSubmitTool(const TCHAR* CommandLine)
 
 		// record that the application has started
 		// do this after initializing UI to give ISTSourceControlService time to populate GetCurrentStreamName
-		FTelemetryService::Init(ModelInterface->GetParameters().Telemetry);
-		FTelemetryService::Get()->Start(ModelInterface->GetServiceProvider()->GetService<ISTSourceControlService>()->GetCurrentStreamName());
+
+		const FString StreamName = ModelInterface->GetServiceProvider()->GetService<ISTSourceControlService>()->GetCurrentStreamName();
+		FTelemetryService::Init(ModelInterface->GetParameters().Telemetry, StreamName);
+		FTelemetryService::Get()->Start(StreamName);
 
 		// Tick the application until shutdown
 		EngineLoop(ModelInterface.Get());
