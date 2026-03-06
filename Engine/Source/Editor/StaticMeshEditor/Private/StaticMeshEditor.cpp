@@ -65,6 +65,7 @@
 #include "StaticMeshEditorViewportClient.h"
 #include "AdvancedPreviewScene.h"
 #include "SnappingUtils.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 #define LOCTEXT_NAMESPACE "StaticMeshEditor"
 
@@ -368,6 +369,11 @@ void FStaticMeshEditor::InitStaticMeshEditor( const EToolkitMode::Type Mode, con
 	const bool bCreateDefaultToolbar = true;
 	FAssetEditorToolkit::InitAssetEditor( Mode, InitToolkitHost, StaticMeshEditorAppIdentifier, StandaloneDefaultLayout, bCreateDefaultToolbar, bCreateDefaultStandaloneMenu, ObjectToEdit );
 
+	if (UModeManagerInteractiveToolsContext* ToolsContext = GetEditorModeManager().GetInteractiveToolsContext())
+	{
+		ToolsContext->SetViewportInteractionsEnabled(true);
+	}
+
 	StaticMeshDetailsView->SetIsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateLambda([this]
 	{
 		return GetOpenMethod() == EAssetOpenMethod::Edit;
@@ -393,12 +399,6 @@ void FStaticMeshEditor::PostInitAssetEditor()
 	{
 		FStaticMeshEditorViewportClient& ViewportClient = StaticMeshViewport->GetViewportClient();
 		ViewportClient.ReceivedFocus(ViewportClient.Viewport);
-
-		if (FEditorModeTools* const ModeTools = ViewportClient.GetModeTools())
-		{
-			// Opt out of new ITF gizmos and viewport inputs for now
-			ModeTools->SetSupportsViewportITF(false);
-		}
 	}
 
 	// Static mesh editor code generally assumes the SocketManager exists, so make sure it does (in case the tab manager / sockets window hasn't already done so)
