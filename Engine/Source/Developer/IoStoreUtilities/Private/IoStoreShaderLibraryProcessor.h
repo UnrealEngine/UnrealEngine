@@ -82,6 +82,20 @@ struct FShaderAssociationInfo
 	}
 };
 
+//@lh-todo
+// Move this information into FContainerSourceSpec and FContainerTargetSpec.
+// This information should be determined in `ParseContainerGenerationArguments()` when the source containers are built,
+// and then transferred to the target containers in `InitializeContainerTargetsAndPackages()`.
+// More testing beyond shaders for this is required, so keep this information private to the shader library processor for now.
+// Same goes for `IsTargetFileGlobalShaderLibrary()`, which should be determined as soon as the source container is generated
+// instead of parsing the filename later on to extract those flags.
+struct FContainerChunkDependency
+{
+	int32 ChunkId = INDEX_NONE;
+	bool bIsExternalContainer = false; // Is the container loaded externally? E.g. pakchunk100iad, pakchunk100ondemand, etc.
+	TSet<int32> ChunkDependencies;
+};
+
 struct FIoStoreShaderLibraryOutput
 {
 	TArray<FShaderInfo*> ShaderInfos;
@@ -115,20 +129,6 @@ class FIoStoreShaderLibraryProcessor
 	TMap<FSHAHash, TArray<FIoChunkId>> ShaderMapToGroupChunkIds; // Maps from shader map hash to its set of shader group IoChunk Ids
 	TMap<FContainerTargetSpec*, TSet<FShaderInfo*>> ContainerTargetToShaderLibrary;
 	FShaderMapAssetAssociations ShaderMapAssetAssociations;
-
-	//@lh-todo
-	// Move this information into FContainerSourceSpec and FContainerTargetSpec.
-	// This information should be determined in `ParseContainerGenerationArguments()` when the source containers are built,
-	// and then transferred to the target containers in `InitializeContainerTargetsAndPackages()`.
-	// More testing beyond shaders for this is required, so keep this information private to the shader library processor for now.
-	// Same goes for `IsTargetFileGlobalShaderLibrary()`, which should be determined as soon as the source container is generated
-	// instead of parsing the filename later on to extract those flags.
-	struct FContainerChunkDependency
-	{
-		int32 ChunkId = INDEX_NONE;
-		bool bIsExternalContainer = false; // Is the container loaded externally? E.g. pakchunk100iad, pakchunk100ondemand, etc.
-		TSet<int32> ChunkDependencies;
-	};
 	TMap<const FContainerTargetSpec*, FContainerChunkDependency> ContainerTargetToChunkDependencies;
 
 	// Intermediate data while processing a subset of target files
@@ -169,6 +169,9 @@ private:
 	bool ProcessShaderLibraryFromTargetFile(const FIoStoreArguments& Arguments, FContainerTargetFile& TargetFile, FIoStoreShaderLibraryOutput& Output);
 
 #if WITH_EDITORONLY_DATA
+	// Builds the chunk dependency information for the specified container target. See ContainerTargetToChunkDependencies.
+	void BuildContainerTargetChunkDependencies(const FContainerTargetSpec* ContainerTarget);
+
 	// Preloads the *.ushaderbytecode for the specified target file for later chunk assignment.
 	bool PreloadShaderArchive(const FContainerTargetFile& TargetFile);
 
