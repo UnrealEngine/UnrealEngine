@@ -241,6 +241,11 @@ void FCustomizableObjectModule::RegisterExternalOperation(const UScriptStruct* O
 
 void FCustomizableObjectModule::UnregisterExternalOperation(const UScriptStruct* Operation)
 {
+	if (IsEngineExitRequested())
+	{
+		return;
+	}
+	
 	if (!Operation)
 	{
 		return;
