@@ -140,7 +140,7 @@ static int32 PurlCommandEntry(const FContext& Context)
 	}
 
 	FRequest Request = Loop.Request(AnsiMethod, AnsiPath, Pool, &RequestParams);
-	Request.Header("User-Agent", "purl");
+	Request.Header("user-agent", "purl");
 	Loop.Send(MoveTemp(Request), Sink);
 
 	Loop.SetFailTimeout(4000);
