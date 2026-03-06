@@ -281,16 +281,7 @@
 #ifndef PLATFORM_COMPILER_SUPPORTS_BUILTIN_BITCAST
 	#error PLATFORM_COMPILER_SUPPORTS_BUILTIN_BITCAST should have been defined by now
 #endif
-#ifndef PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
-	// Disable support for constrained destructors on MSVC until this internal compile error gets fixed:
-	//
-	// https://developercommunity.visualstudio.com/t/Internal-compile-error-when-returning-a/10650542
-	#if defined(__cpp_concepts) && __cpp_concepts >= 202002L && (defined(__clang__) || defined(__GNUC__) || !defined(_MSC_VER) || _MSC_VER >= 1942)
-		#define PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS 1
-	#else
-		#define PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS 0
-	#endif
-#endif
+#define PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS UE_DEPRECATED_MACRO(5.8, "PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS has been deprecated and should be replaced with 1.") 1
 #define PLATFORM_TCHAR_IS_4_BYTES UE_DEPRECATED_MACRO(5.8, "PLATFORM_TCHAR_IS_4_BYTES has been deprecated and should be replaced with 0.") 0
 #ifndef PLATFORM_WCHAR_IS_4_BYTES
 	#define PLATFORM_WCHAR_IS_4_BYTES			0

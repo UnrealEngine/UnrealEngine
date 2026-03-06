@@ -156,11 +156,6 @@ namespace Private
 		}
 
 		TAlignedBytes<SizeofValue, AlignofValue> Storage;
-
-#if !PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
-		/** Index into the template parameter pack for the type held. */
-		uint8 TypeIndex;
-#endif
 	};
 
 	/** Helper to lookup indices of each type in a template parameter pack */
@@ -382,19 +377,6 @@ namespace Private
 		static constexpr InvokeFn Invokers[] = { WrapperType::template FuncPtr<EncodedIndices>... };
 		return Invokers[EncodedIndex](Forward<Func>(Callable), Forward<Variants>(Args)...);
 	}
-
-#if !PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
-	template <typename T, typename... Ts>
-	struct TDestructibleVariantStorage : TVariantStorage<T, Ts...>
-	{
-	protected:
-		~TDestructibleVariantStorage()
-		{
-			UE::Core::Private::TDestructorLookup<T, Ts...>::Destruct(this->TypeIndex, this);
-		}
-	};
-#endif
-
 } // namespace Private
 } // namespace Core
 } // namespace UE
