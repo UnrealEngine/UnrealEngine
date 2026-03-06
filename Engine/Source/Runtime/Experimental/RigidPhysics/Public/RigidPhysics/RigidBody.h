@@ -108,21 +108,24 @@ namespace UE::Physics
 			return BodyRaw->GetNumShapes();
 		}
 
-		FConstRigidShapeInstancePtr GetShape(int32 InShapeIndex) const
+		TRigidShapeInstancePtr<FContext> GetShape(int32 InShapeIndex) const
 		{
 			return BodyRaw->GetShape(InShapeIndex);
 		}
 
-		void CreateShape(const FConstRigidShapeInstancePtr& InShape)
+		TRigidShapeInstancePtr<FContext> CreateShape(const FRigidShapeInstanceSetup& InSetup)
 		{
-			BodyRaw->AddShape(InShape);
+			return BodyRaw->CreateShape(InSetup);
 		}
 
-		UE_RIGIDPHYSICS_LEGACY_API FConstRigidShapeInstancePtr CreateShape(TUniquePtr<Chaos::FPerShapeData>&& InShapeData)
+		UE_RIGIDPHYSICS_LEGACY_API TRigidShapeInstancePtr<FContext> CreateShape(TUniquePtr<Chaos::FPerShapeData>&& InShapeData)
 		{
-			FConstRigidShapeInstancePtr Ptr(InShapeData.Release());
-			CreateShape(Ptr);
-			return Ptr;
+			return BodyRaw->CreateShape(MoveTemp(InShapeData));
+		}
+
+		void DestroyShape(const TRigidShapeInstancePtr<FContext>& InShape, bool bWakeTouching = true)
+		{
+			BodyRaw->DestroyShape(InShape.Get(), bWakeTouching);
 		}
 
 		void InitTransform(const FTransform3d& InTransform)

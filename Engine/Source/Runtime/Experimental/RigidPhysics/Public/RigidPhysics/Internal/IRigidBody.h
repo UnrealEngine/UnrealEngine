@@ -58,10 +58,10 @@ namespace UE::Physics
 		UE_INTERNAL RIGIDPHYSICS_API virtual bool IsSleeping() const;
 
 		UE_INTERNAL virtual int32 GetNumShapes() const = 0;
-		UE_INTERNAL virtual FConstRigidShapeInstancePtr GetShape(int32 ShapeIndex) const = 0;
-
-		// Add a Collision Shape
-		UE_INTERNAL RIGIDPHYSICS_API virtual void AddShape(const FConstRigidShapeInstancePtr& InShape);
+		UE_INTERNAL virtual IRigidShapeInstance* GetShape(int32 ShapeIndex) const = 0;
+		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidShapeInstance* CreateShape(const FRigidShapeInstanceSetup& InSetup);
+		UE_INTERNAL UE_RIGIDPHYSICS_LEGACY_API RIGIDPHYSICS_API virtual IRigidShapeInstance* CreateShape(TUniquePtr<Chaos::FPerShapeData>&& InShapeData);
+		UE_INTERNAL RIGIDPHYSICS_API virtual void DestroyShape(IRigidShapeInstance* InShape, bool bWakeTouching);
 
 		// Set the transform and initialize body state (velocity etc.) at the new location.
 		UE_INTERNAL RIGIDPHYSICS_API virtual void InitTransform(const FTransform3d& InTransform);

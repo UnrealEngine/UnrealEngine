@@ -63,11 +63,9 @@ namespace Chaos::Rigids::Async
 		return 0;
 	}
 
-	UE::Physics::FConstRigidShapeInstancePtr FRigidGeometryCollectionBodyAsyncGT::GetShape(int32 InShapeIndex) const
+	UE::Physics::IRigidShapeInstance* FRigidGeometryCollectionBodyAsyncGT::GetShape(int32 InShapeIndex) const
 	{
-		using namespace UE::Physics;
-
-		return FConstRigidShapeInstancePtr();
+		return nullptr;
 	}
 }
 
@@ -130,11 +128,9 @@ namespace Chaos::Rigids::Async
 		return 0;
 	}
 
-	UE::Physics::FConstRigidShapeInstancePtr FRigidGeometryCollectionBodyAsyncPT::GetShape(int32 InShapeIndex) const
+	UE::Physics::IRigidShapeInstance* FRigidGeometryCollectionBodyAsyncPT::GetShape(int32 InShapeIndex) const
 	{
-		using namespace UE::Physics;
-
-		return FConstRigidShapeInstancePtr();
+		return nullptr;
 	}
 }
 

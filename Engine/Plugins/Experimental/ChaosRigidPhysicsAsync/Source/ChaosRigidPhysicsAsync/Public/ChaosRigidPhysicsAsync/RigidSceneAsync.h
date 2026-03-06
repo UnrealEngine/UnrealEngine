@@ -11,6 +11,8 @@
 #include "ChaosRigidPhysicsAsync/RigidFactoryAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidGeometryCollectionAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidSceneSettingsAsync.h"
+#include "ChaosRigidPhysicsAsync/RigidShapeInstanceAsync.h"
+#include "ChaosRigidPhysicsAsync/ShapeInstanceContainerAsync.h"
 #include "ChaosSolversModule.h"
 #include "Containers/Map.h"
 #include "Logging/StructuredLog.h"
@@ -39,7 +41,7 @@ namespace Chaos::Rigids::Async
 	//
 	//
 
-	class UE_INTERNAL FRigidSceneAsyncGT 
+	class UE_INTERNAL FRigidSceneAsyncGT
 		: public UE::Physics::FRigidScene
 		, public TSharedFromThis<FRigidSceneAsyncGT, ESPMode::ThreadSafe>
 	{
@@ -65,7 +67,7 @@ namespace Chaos::Rigids::Async
 		// IRIGIDSCENE BEGIN
 		//
 	public:
-	
+
 		UE_INTERNAL virtual UE::Physics::FRigidSceneId GetId() const override final;
 		UE_INTERNAL void SetId(const UE::Physics::FRigidSceneId InId);
 		UE_INTERNAL virtual UE::Physics::FRigidSceneHandle GetHandle() const override final;
@@ -80,7 +82,16 @@ namespace Chaos::Rigids::Async
 		//
 		// IRIGIDSCENE END
 		//
-		
+
+		// ShapeInstance
+		UE_INTERNAL FRigidShapeInstanceAsync* AllocateShape();
+		UE_INTERNAL void DestroyShape(FRigidShapeInstanceAsync* InShape);
+		UE_INTERNAL virtual FRigidShapeInstanceAsync* GetShape(const FRigidObjectId& InId) const override final;
+		// ShapeInstance: Body
+		UE_INTERNAL void AddShape(FRigidBodyAsyncGT& Body, FRigidShapeInstanceAsync& InShapeInstance);
+		UE_INTERNAL void RemoveShape(FRigidBodyAsyncGT& Body, FRigidShapeInstanceAsync& InShapeInstance);
+		UE_INTERNAL FRigidShapeInstanceAsync* GetShape(const FShapeInstanceView& InView, const int32 InIndex) const;
+
 		// Joint Constraint
 		UE_INTERNAL virtual FJointConstraint6DOFAsyncGT* CreateJointConstraint6DOF() override final;
 		UE_INTERNAL virtual void DestroyJointConstraint(IJointConstraint* InConstraint) override final;
@@ -122,6 +133,7 @@ namespace Chaos::Rigids::Async
 		TArray<UE::Physics::IRigidSceneModifier*> SceneModifiers;
 
 		TUniquePtr<FRigidSceneAsyncPT> ScenePT;
+		FShapeInstanceContainerAsyncGT ShapeInstanceContainer;
 
 		// TODO_CHAOSAPI: Temp until Scene is always created through new API
 		bool bOwnsScene;
@@ -178,7 +190,14 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void UnRegisterBody(const UE::Physics::FRigidBodyHandle& InBodyHandle, const UE::Physics::IRigidBody* InBody);
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void ActivateBody(const UE::Physics::FRigidBodyHandle& InBodyHandle);
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void DeactivateBody(const UE::Physics::FRigidBodyHandle& InBodyHandle);
-		
+
+		// ShapeInstance
+		UE_INTERNAL virtual FRigidShapeInstanceAsync* GetShape(const FRigidObjectId& InId) const override final;
+		// ShapeInstance: Body
+		UE_INTERNAL void AddShapePT(const FRigidBodyHandle BodyHandle, const FRigidShapeInstanceHandle ShapeInstanceHandle, const int32 ShapeIndex);
+		UE_INTERNAL void RemoveShapePT(const FRigidBodyHandle BodyHandle, const FRigidShapeInstanceHandle ShapeInstanceHandle);
+		UE_INTERNAL FRigidShapeInstanceAsync* GetShape(const FShapeInstanceView& InView, const int32 InIndex) const;
+
 		// Joint Constraint
 		UE_INTERNAL FJointConstraint6DOFAsyncPT* CreateJointConstraint6DOFPT(const FJointConstraint6DOFHandle& InHandle, Chaos::FJointConstraint* InJointConstraint);
 		UE_INTERNAL void DestroyJointConstraintPT(const FJointConstraint6DOFHandle& InHandle);
@@ -200,6 +219,7 @@ namespace Chaos::Rigids::Async
 		TMap<UE::Physics::FRigidObjectId, UE::Physics::IRigidBodyContainer*> BodyContainerRegistry;
 		TMap<UE::Physics::FRigidObjectId, UE::Physics::IRigidBody*> BodyRegistry;
 		TMap<UE::Physics::FRigidObjectId, UE::Physics::IJointConstraint*> JointConstraintRegistry;
+		FShapeInstanceContainerAsyncPT ShapeInstanceContainer;
 		TArray<UE::Physics::IRigidSceneModifier*> SceneModifiers;
 		bool bIsStarted;
 	};

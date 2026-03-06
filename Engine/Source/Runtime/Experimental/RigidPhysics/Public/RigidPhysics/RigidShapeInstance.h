@@ -4,113 +4,101 @@
 #include "RigidPhysics/RigidFwd.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
-
-#include "Chaos/ImplicitFwd.h"
 #include "Math/Bounds.h"
 #include "Math/Transform.h"
-#include "RigidPhysics/RigidLog.h"
-#include "RigidPhysics/RigidTyped.h"
+#include "RigidPhysics/Internal/IRigidShapeInstance.h"
+#include "RigidPhysics/RigidObjectId.h"
+#include "RigidPhysics/RigidObjectPtr.h"
+#include "RigidPhysics/RigidShapeInstanceHandle.h"
+#include "RigidPhysics/RigidShapeInstanceSetup.h"
 
-class UPhysicalMaterial;
-
-namespace Chaos
-{
-	class FPerShapeData;
-}
-
+UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
 {
-	// TODO_CHAOS: Should this be an interface with scene-specific implementation?
-	// Not if we want to use this data type in assets/bodyinstance etc. but it would
-	// allow us to use FPerShapeData and FImplicitObject in the ChaosAsync but move
-	// away from them in new implementations.
-	class UE_INTERNAL FRigidShapeInstance
+	template <typename ContextType>
+	class TRigidShapeInstancePtrImpl
 	{
 	public:
-		UE_INTERNAL RIGIDPHYSICS_API FRigidShapeInstance();
-		UE_INTERNAL RIGIDPHYSICS_API virtual ~FRigidShapeInstance();
+		using FContext = ContextType;
+		using FInterface = IRigidShapeInstance;
+		using FHandle = FRigidShapeInstanceHandle;
 
-		// Existing Chaos implementation exposed for internal use only
-		UE_INTERNAL RIGIDPHYSICS_API FRigidShapeInstance(Chaos::FPerShapeData* InPerShapeData);
-		UE_INTERNAL RIGIDPHYSICS_API Chaos::FPerShapeData* GetPerShapeData() const;
-		UE_INTERNAL RIGIDPHYSICS_API Chaos::FConstImplicitObjectPtr GetImplicitObject() const;
-
-	private:
-		// NOTE: Danger...we hold a pointer to a shape which is the current implementation, 
-		// but its lifetime is currently managed by the Proxy in a UniquePtr.
-		// See FRigidBodyAsyncGT::AddShape
-		Chaos::FPerShapeData* PerShapeData;
-	};
-
-
-	//
-	// A pointer to a collider. Eventually this will just be the equivalent of a raw pointer
-	// to FRigidShapeInstance, but for now we contain the FRigidShapeInstance by value. This is so that
-	// we don't need to store an array of FRigidShapeInstance objects in our FRigidBody class until
-	// we move away from it being a thin wrapper around FPerShapeData (the particle class
-	// already has an array of PerShapeData so we don't want to double up).
-	//
-	template<bool bConstParam>
-	class TRigidShapeInstancePtr
-	{
-	public:
-		static const bool bIsPtrToConst = bConstParam;
-
-		TRigidShapeInstancePtr()
-			: ShapeInstance(nullptr)
+		UE_INTERNAL TRigidShapeInstancePtrImpl() = default;
+		UE_INTERNAL TRigidShapeInstancePtrImpl(IRigidShapeInstance* InShapeInstance)
+			: ShapeInstanceRaw(InShapeInstance)
 		{
 		}
 
-		TRigidShapeInstancePtr(const TRigidShapeInstancePtr& R)
-			: ShapeInstance(R.Get()->GetPerShapeData())
+		TRigidShapeInstancePtrImpl(const TRigidShapeInstancePtrImpl&) = delete;
+
+		TRigidShapeInstancePtrImpl(TRigidShapeInstancePtrImpl&& InPtr)
+			: ShapeInstanceRaw(InPtr.ShapeInstanceRaw)
 		{
+			InPtr.ShapeInstanceRaw = nullptr;
 		}
 
-		// Auto-cast non-const to const ptr
-		TRigidShapeInstancePtr(const TRigidShapeInstancePtr<false>& R) requires (bIsPtrToConst)
-			: ShapeInstance(R.Get()->GetPerShapeData())
+		~TRigidShapeInstancePtrImpl()
 		{
+			Reset();
 		}
+
+		friend bool operator==(const TRigidShapeInstancePtrImpl&, const TRigidShapeInstancePtrImpl&) = default;
+		friend bool operator!=(const TRigidShapeInstancePtrImpl&, const TRigidShapeInstancePtrImpl&) = default;
 
 		bool IsValid() const
 		{
-			return ShapeInstance.GetPerShapeData() != nullptr;
+			return (ShapeInstanceRaw != nullptr);
 		}
 
-		void Reset()
+		FRigidShapeInstanceHandle GetHandle() const
 		{
-			ShapeInstance = FRigidShapeInstance();
+			if (ShapeInstanceRaw != nullptr)
+			{
+				return ShapeInstanceRaw->GetHandle();
+			}
+			return FRigidShapeInstanceHandle();
 		}
 
-		operator bool() const
+		FAnyGeometry GetGeometry() const
 		{
-			return IsValid();
+			return ShapeInstanceRaw->GetGeometry();
 		}
+		// TODO: SetGeometry
 
-		FRigidShapeInstance* operator->() const requires (!bIsPtrToConst)
+		FTransform3f GetLocalTransform() const
 		{
-			return &ShapeInstance;
+			return ShapeInstanceRaw->GetLocalTransform();
 		}
+		// TODO: SetLocalTransform
 
-		const FRigidShapeInstance* operator->() const  requires (bIsPtrToConst)
-		{ 
-			return &ShapeInstance;
-		}
-
-
-		UE_INTERNAL TRigidShapeInstancePtr(Chaos::FPerShapeData* InShapeInstance)
-			: ShapeInstance(InShapeInstance)
+		Chaos::Filter::FShapeFilterData GetShapeFilter() const
 		{
+			return ShapeInstanceRaw->GetShapeFilter();
 		}
 
-		UE_INTERNAL const FRigidShapeInstance* Get() const
+		void SetShapeFilter(const Chaos::Filter::FShapeFilterData& ShapeFilter)
 		{
-			return &ShapeInstance;
+			ShapeInstanceRaw->SetShapeFilter(ShapeFilter);
+		}
+
+		UE_INTERNAL void Reset()
+		{
+			ShapeInstanceRaw = nullptr;
+		}
+
+		UE_INTERNAL const FRigidTypeId& GetTypeId() const
+		{
+			return ShapeInstanceRaw->GetTypeId();
+		}
+
+		UE_INTERNAL IRigidShapeInstance* Get() const
+		{
+			return ShapeInstanceRaw;
 		}
 
 	private:
-		mutable FRigidShapeInstance ShapeInstance;
+		IRigidShapeInstance* ShapeInstanceRaw = nullptr;
 	};
-}
+} // namespace UE::Physics
 
-#endif
+#endif // UE_RIGIDPHYSICS_API_ENABLED

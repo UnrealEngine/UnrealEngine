@@ -8,8 +8,14 @@
 
 #include <string>
 
-namespace Catch 
+namespace Catch
 {
+	template<typename T>
+	struct StringMaker<UE::Math::TQuat<T>>
+	{
+		static std::string convert(UE::Math::TQuat<T> const& Value) { return StringMaker<FString>::convert(Value.ToString()); }
+	};
+
 	template<>
 	struct StringMaker<Chaos::FRotation3>
 	{
@@ -34,16 +40,10 @@ namespace Catch
 		static std::string convert(Chaos::FVec3f const& Value) { return std::string(TCHAR_TO_UTF8(*Chaos::ToString(Value))); }
 	};
 
-	template<>
-	struct StringMaker<FVector3d>
+	template<typename T>
+	struct StringMaker<UE::Math::TVector<T>>
 	{
-		static std::string convert(FVector3d const& Value) { return StringMaker<Chaos::FVec3>::convert(Chaos::FVec3(Value)); }
-	};
-
-	template<>
-	struct StringMaker<FVector3f>
-	{
-		static std::string convert(FVector3f const& Value) { return StringMaker<Chaos::FVec3f>::convert(Chaos::FVec3f(Value)); }
+		static std::string convert(UE::Math::TVector<T> const& Value) { return StringMaker<Chaos::TVec3<T>>::convert(Chaos::TVec3<T>(Value)); }
 	};
 
 	template<typename T, int d>

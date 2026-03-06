@@ -32,8 +32,8 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL virtual bool IsDynamic() const override final;
 		UE_INTERNAL virtual bool IsSleeping() const override final;
 		UE_INTERNAL virtual int32 GetNumShapes() const override final;
-		UE_INTERNAL virtual UE::Physics::FConstRigidShapeInstancePtr GetShape(int32 InShapeIndex) const override final;
-		//UE_INTERNAL virtual void AddShape(const UE::Physics::FConstRigidShapeInstancePtr& InCollider) override final;
+		UE_INTERNAL virtual UE::Physics::IRigidShapeInstance* GetShape(int32 InShapeIndex) const override final;
+		//UE_INTERNAL virtual void AddShape(const UE::Physics::IRigidShapeInstance* InCollider) override final;
 		//UE_INTERNAL virtual void InitTransform(const FTransform& InTransform) override final;
 		//UE_INTERNAL virtual void UpdateTransform(const FTransform& InTransform) override final;
 		//UE_INTERNAL virtual void SetKinematicTarget(const FTransform& InTransform) override final;
@@ -84,8 +84,8 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL virtual bool IsDynamic() const override final;
 		UE_INTERNAL virtual bool IsSleeping() const override final;
 		UE_INTERNAL virtual int32 GetNumShapes() const override final;
-		UE_INTERNAL virtual UE::Physics::FConstRigidShapeInstancePtr GetShape(int32 InShapeIndex) const override final;
-		//UE_INTERNAL virtual void AddShape(const UE::Physics::FConstRigidShapeInstancePtr& InCollider) override final;
+		UE_INTERNAL virtual UE::Physics::IRigidShapeInstance* GetShape(int32 InShapeIndex) const override final;
+		//UE_INTERNAL virtual void AddShape(const UE::Physics::IRigidShapeInstance* InCollider) override final;
 		//UE_INTERNAL virtual void InitTransform(const FTransform& InTransform) override final;
 		//UE_INTERNAL virtual void UpdateTransform(const FTransform& InTransform) override final;
 		//UE_INTERNAL virtual void SetKinematicTarget(const FTransform& InTransform) override final;

@@ -68,6 +68,8 @@ namespace UE::Physics
 	class FRigidSceneHandle;
 	class FRigidSceneId;
 	class FRigidShapeInstance;
+	class FRigidShapeInstanceHandle;
+	class FRigidShapeInstanceSetup;
 
 	class IJointConstraint;
 	class IJointConstraint6DOF;
@@ -80,6 +82,7 @@ namespace UE::Physics
 	class IRigidScene;
 	class IRigidSceneModifier;
 	class IRigidSceneSettings;
+	class IRigidShapeInstance;
 	class IRigidTyped;
 
 	template<typename ContextType> class TJointConstraintPtrImpl;
@@ -89,7 +92,7 @@ namespace UE::Physics
 	template<typename ContextType> class TRigidGeometryCollectionPtrImpl;
 	template<typename PtrImplType> class TRigidObjectPtr;
 	template<typename ContextType> class TRigidScenePtrImpl;
-	template<bool bConstParam> class TRigidShapeInstancePtr;
+	template<typename ContextType> class TRigidShapeInstancePtrImpl;
 
 	template<typename ContextType> using TJointConstraintPtr = TRigidObjectPtr<TJointConstraintPtrImpl<ContextType>>;
 	template<typename ContextType> using TJointConstraint6DOFPtr = TRigidObjectPtr<TJointConstraint6DOFPtrImpl<ContextType>>;
@@ -97,9 +100,8 @@ namespace UE::Physics
 	template<typename ContextType> using TRigidBodyPtr = TRigidObjectPtr<TRigidBodyPtrImpl<ContextType>>;
 	template<typename ContextType> using TRigidGeometryCollectionPtr = TRigidObjectPtr<TRigidGeometryCollectionPtrImpl<ContextType>>;
 	template<typename ContextType> using TRigidScenePtr = TRigidObjectPtr<TRigidScenePtrImpl<ContextType>>;
+	template<typename ContextType> using TRigidShapeInstancePtr = TRigidObjectPtr<TRigidShapeInstancePtrImpl<ContextType>>;
 
-	using FConstRigidShapeInstancePtr = TRigidShapeInstancePtr<true>;
-	using FRigidShapeInstancePtr = TRigidShapeInstancePtr<false>;
 	using FRigidDebugName = ::Chaos::FSharedDebugName;
 	using FRigidSceneWeakPtr = TWeakPtr<IRigidScene, ESPMode::ThreadSafe>;
 }

@@ -13,15 +13,254 @@
 #include "RigidPhysics/RigidScene.h"
 #include "RigidPhysics/RigidShapeInstance.h"
 
+#include "RigidTestFixture.h"
 #include "RigidTestUtils.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
 namespace Chaos::LowLevelTest
 {
-	using namespace Chaos;
 	using namespace Chaos::Rigids::Async;
 	using namespace UE::Physics;
+
+	TEST_CASE("RigidBody::ShapeInstance::CreateShape", "[Chaos][API][Body][ShapeInstance][unit]")
+	{
+		FRigidTestFixture Fixture;
+
+		FRigidBodyHandle BodyHandle;
+		const TArray<FRigidShapeInstanceSetup> ShapeSetups
+		{
+			FRigidShapeInstanceSetup(FBoxGeometry(FVector3f(1))),
+			FRigidShapeInstanceSetup(FSphereGeometry(2)),
+		};
+		TArray<FRigidShapeInstanceHandle> ShapeHandles;
+		ShapeHandles.SetNum(ShapeSetups.Num());
+
+		auto ValidateGTData = [&Fixture, &BodyHandle, &ShapeSetups, &ShapeHandles](int32 ShapeCount)
+			{
+				CAPTURE(ShapeCount);
+				if (FRigidContextGameRO Context = Fixture.LockROChecked())
+				{
+					TRigidBodyPtr<FRigidContextGameRO> BodyPtr = BodyHandle.Pin(Context);
+					REQUIRE(BodyPtr);
+					REQUIRE(BodyPtr->GetNumShapes() == ShapeCount);
+					for (int32 I = 0; I < ShapeCount; ++I)
+					{
+						const TRigidShapeInstancePtr<FRigidContextGameRO> ShapePtr = ShapeHandles[I].Pin(Context);
+						REQUIRE(ShapePtr);
+						CHECK(BodyPtr->GetShape(I) == ShapePtr);
+						CHECK(ShapePtr->GetGeometry() == ShapeSetups[I].Geometry);
+					}
+				}
+			};
+		auto ValidatePTData = [&Fixture, &BodyHandle, &ShapeSetups, &ShapeHandles](int32 ShapeCount)
+			{
+				CAPTURE(ShapeCount);
+				Fixture.RunPTCallback([&ShapeSetups, &ShapeHandles, BodyHandle, ShapeCount](const FRigidContextSimRW& Context)
+					{
+						TRigidBodyPtr<FRigidContextSimRW> BodyPtr = BodyHandle.Pin(Context);
+						REQUIRE(BodyPtr);
+						REQUIRE(BodyPtr->GetNumShapes() == ShapeCount);
+						for (int32 I = 0; I < ShapeCount; ++I)
+						{
+							const TRigidShapeInstancePtr<FRigidContextSimRW> ShapePtr = ShapeHandles[I].Pin(Context);
+							REQUIRE(ShapePtr);
+							CHECK(BodyPtr->GetShape(I) == ShapePtr);
+							CHECK(ShapePtr->GetGeometry() == ShapeSetups[I].Geometry);
+						}
+					});
+			};
+
+		SECTION("One Shot")
+		{
+			if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+			{
+				TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName("Body1"), ERigidMovementType::Dynamic);
+				BodyHandle = BodyPtr;
+				Fixture.AutoCleanup(BodyHandle);
+				for (int32 I = 0; I < ShapeSetups.Num(); ++I)
+				{
+					ShapeHandles[I] = BodyPtr->CreateShape(ShapeSetups[I]);
+				}
+				BodyPtr->Activate();
+			}
+
+			ValidateGTData(ShapeSetups.Num());
+			ValidatePTData(ShapeSetups.Num());
+		}
+		SECTION("Incremental")
+		{
+			if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+			{
+				TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName("Body1"), ERigidMovementType::Dynamic);
+				BodyHandle = BodyPtr;
+				Fixture.AutoCleanup(BodyHandle);
+				ShapeHandles[0] = BodyPtr->CreateShape(ShapeSetups[0]);
+				BodyPtr->Activate();
+			}
+			// Check initial config
+			ValidateGTData(1);
+			ValidatePTData(1);
+
+			// Incrementally add each shape
+			for (int32 Index = 1; Index < ShapeHandles.Num(); ++Index)
+			{
+				if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+				{
+					const TRigidBodyPtr<FRigidContextGameRW> BodyPtr = BodyHandle.Pin(Context);
+					ShapeHandles[Index] = BodyPtr->CreateShape(ShapeSetups[Index]);
+				}
+
+				ValidateGTData(Index + 1);
+				ValidatePTData(Index + 1);
+			}
+		}
+	}
+
+	TEST_CASE("RigidBody::ShapeInstance::DestroyShape", "[Chaos][API][Body][ShapeInstance][unit]")
+	{
+		FRigidTestFixture Fixture;
+
+		FRigidBodyHandle BodyHandle;
+		const TArray<FRigidShapeInstanceSetup> ShapeSetups
+		{
+			FRigidShapeInstanceSetup(FBoxGeometry(FVector3f(1))),
+			FRigidShapeInstanceSetup(FSphereGeometry(2)),
+		};
+		TArray<FRigidShapeInstanceHandle> ShapeHandles;
+		ShapeHandles.SetNum(ShapeSetups.Num());
+
+		if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+		{
+			TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName("Body1"), ERigidMovementType::Dynamic);
+			BodyHandle = BodyPtr;
+			Fixture.AutoCleanup(BodyHandle);
+			for (int32 I = 0; I < ShapeSetups.Num(); ++I)
+			{
+				ShapeHandles[I] = BodyPtr->CreateShape(ShapeSetups[I]);
+			}
+			BodyPtr->Activate();
+		}
+
+		// Pump the thread to make sure the shapes have been propagated
+		Fixture.RunPTCallback([](const FRigidContextSimRW& Context) {});
+
+		SECTION("Remove One Shape")
+		{
+			const int32 RemovalIndex = GENERATE(0, 1);
+			const int32 RemainingIndex = (RemovalIndex + 1) % 2;
+			CAPTURE(RemovalIndex);
+			if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+			{
+				TRigidBodyPtr<FRigidContextGameRW> BodyPtr = BodyHandle.Pin(Context);
+				BodyPtr->DestroyShape(ShapeHandles[RemovalIndex].Pin(Context));
+				REQUIRE(BodyPtr->GetNumShapes() == 1);
+				CHECK(BodyPtr->GetShape(0) == ShapeHandles[RemainingIndex].Pin(Context));
+				CHECK(!ShapeHandles[RemovalIndex].Pin(Context));
+				CHECK(ShapeHandles[RemainingIndex].Pin(Context));
+			}
+			if (FRigidContextGameRO Context = Fixture.LockROChecked())
+			{
+				const TRigidBodyPtr<FRigidContextGameRO> BodyPtr = BodyHandle.Pin(Context);
+				REQUIRE(BodyPtr->GetNumShapes() == 1);
+				CHECK(BodyPtr->GetShape(0) == ShapeHandles[RemainingIndex].Pin(Context));
+				CHECK(!ShapeHandles[RemovalIndex].Pin(Context));
+				CHECK(ShapeHandles[RemainingIndex].Pin(Context));
+			}
+			Fixture.RunPTCallback([&ShapeSetups, &ShapeHandles, BodyHandle, RemovalIndex, RemainingIndex](const FRigidContextSimRW& Context)
+				{
+					const TRigidBodyPtr<FRigidContextSimRW> BodyPtr = BodyHandle.Pin(Context);
+					REQUIRE(BodyPtr->GetNumShapes() == 1);
+					CHECK(BodyPtr->GetShape(0) == ShapeHandles[RemainingIndex].Pin(Context));
+					CHECK(!ShapeHandles[RemovalIndex].Pin(Context));
+					CHECK(ShapeHandles[RemainingIndex].Pin(Context));
+				});
+		}
+		SECTION("Remove All Shapes")
+		{
+			if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+			{
+				TRigidBodyPtr<FRigidContextGameRW> BodyPtr = BodyHandle.Pin(Context);
+				for (int32 I = 0; I < ShapeHandles.Num(); ++I)
+				{
+					BodyPtr->DestroyShape(ShapeHandles[I].Pin(Context));
+					CHECK(!ShapeHandles[I].Pin(Context));
+				}
+				CHECK(BodyPtr->GetNumShapes() == 0);
+			}
+			if (FRigidContextGameRO Context = Fixture.LockROChecked())
+			{
+				CHECK(BodyHandle.Pin(Context)->GetNumShapes() == 0);
+				for (int32 I = 0; I < ShapeHandles.Num(); ++I)
+				{
+					CHECK(!ShapeHandles[I].Pin(Context));
+				}
+			}
+			Fixture.RunPTCallback([&ShapeHandles, BodyHandle](const FRigidContextSimRW& Context)
+				{
+					CHECK(BodyHandle.Pin(Context)->GetNumShapes() == 0);
+					for (int32 I = 0; I < ShapeHandles.Num(); ++I)
+					{
+						CHECK(!ShapeHandles[I].Pin(Context));
+					}
+				});
+		}
+	}
+
+	TEST_CASE("RigidBody::ShapeInstance::Destroy Body With Shapes", "[Chaos][API][Body][ShapeInstance][unit]")
+	{
+		FRigidTestFixture Fixture;
+
+		FRigidBodyHandle BodyHandle;
+		const TArray<FRigidShapeInstanceSetup> ShapeSetups
+		{
+			FRigidShapeInstanceSetup(FBoxGeometry(FVector3f(1))),
+			FRigidShapeInstanceSetup(FSphereGeometry(2)),
+		};
+		TArray<FRigidShapeInstanceHandle> ShapeHandles;
+		ShapeHandles.SetNum(ShapeSetups.Num());
+
+		if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+		{
+			TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName("Body1"), ERigidMovementType::Dynamic);
+			BodyHandle = BodyPtr;
+			for (int32 I = 0; I < ShapeSetups.Num(); ++I)
+			{
+				ShapeHandles[I] = BodyPtr->CreateShape(ShapeSetups[I]);
+			}
+			BodyPtr->Activate();
+		}
+
+		// Pump the thread to make sure the shapes have been propagated
+		Fixture.RunPTCallback([](const FRigidContextSimRW& Context) {});
+
+		if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+		{
+			Context->DestroyBody(BodyHandle.Pin(Context));
+
+			CHECK(!BodyHandle.Pin(Context).IsValid());
+			for (int32 I = 0; I < ShapeHandles.Num(); ++I)
+			{
+				CHECK(!ShapeHandles[I].Pin(Context).IsValid());
+			}
+		}
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			CHECK(!BodyHandle.Pin(Context).IsValid());
+			for (int32 I = 0; I < ShapeHandles.Num(); ++I)
+			{
+				CHECK(!ShapeHandles[I].Pin(Context).IsValid());
+			}
+		}
+		Fixture.RunPTCallback([BodyHandle, &ShapeHandles](const FRigidContextSimRW& Context)
+			{
+				CHECK(!BodyHandle.Pin(Context).IsValid());
+				for (int32 I = 0; I < ShapeHandles.Num(); ++I)
+				{
+					CHECK(!ShapeHandles[I].Pin(Context).IsValid());
+				}
+			});
+	}
 
 	// Create bodies with various setups and validate them
 	TEST_CASE("BodySettingsTest", "[Chaos][API][Body][unit]")

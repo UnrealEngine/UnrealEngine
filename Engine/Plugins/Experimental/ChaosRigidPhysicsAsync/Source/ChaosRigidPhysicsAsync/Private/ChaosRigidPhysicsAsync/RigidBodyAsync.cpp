@@ -4,7 +4,6 @@
 #include "ChaosRigidPhysicsAsync/RigidSceneAsync.h"
 #include "Chaos/ShapeInstance.h"
 #include "RigidPhysics/RigidBody.h"
-#include "RigidPhysics/RigidShapeInstance.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
@@ -172,34 +171,42 @@ namespace Chaos::Rigids::Async
 
 	int32 FRigidBodyAsyncGT::GetNumShapes() const
 	{
-		return GetProxyAPI().ShapesArray().Num();
+		return ShapeInstanceView.Num();
 	}
 
-	UE::Physics::FConstRigidShapeInstancePtr FRigidBodyAsyncGT::GetShape(int32 InShapeIndex) const
+	FRigidShapeInstanceAsync* FRigidBodyAsyncGT::GetShape(int32 InShapeIndex) const
 	{
-		using namespace UE::Physics;
+		return SceneAsync->GetShape(ShapeInstanceView, InShapeIndex);
+	}
 
-		if (GetProxyAPI().ShapesArray().IsValidIndex(InShapeIndex))
+	FRigidShapeInstanceAsync* FRigidBodyAsyncGT::CreateShape(const UE::Physics::FRigidShapeInstanceSetup& InSetup)
+	{
+		return CreateShapeInternal(FRigidShapeInstanceAsync::Create(InSetup));
+	}
+
+	FRigidShapeInstanceAsync* FRigidBodyAsyncGT::CreateShape(TUniquePtr<Chaos::FPerShapeData>&& InShapeData)
+	{
+		return CreateShapeInternal(InShapeData.Release());
+	}
+
+	void FRigidBodyAsyncGT::DestroyShape(IRigidShapeInstance* InShape, bool bWakeTouching)
+	{
+		if (FRigidShapeInstanceAsync* CastedShape = InShape->AsAChecked<FRigidShapeInstanceAsync>())
 		{
-			return FConstRigidShapeInstancePtr(GetProxyAPI().ShapesArray()[InShapeIndex].Get());
+			// Remove the shape from our view
+			SceneAsync->RemoveShape(*this, *CastedShape);
+
+			// Currently, the proxy owns the shape, so also remove the memory
+			GetProxyAPI().RemoveShape(CastedShape->PerShapeData, bWakeTouching);
+			CastedShape->PerShapeData = nullptr;
+
+			SceneAsync->DestroyShape(CastedShape);
 		}
-		return FConstRigidShapeInstancePtr();
 	}
 
-	void FRigidBodyAsyncGT::AddShape(const UE::Physics::FConstRigidShapeInstancePtr& InShape)
+	FShapeInstanceView& FRigidBodyAsyncGT::GetShapeInstanceView()
 	{
-		using namespace Chaos;
-
-		TArray<FImplicitObjectPtr> ImplicitsObjects;
-		ImplicitsObjects = { InShape->GetPerShapeData()->GetGeometry() };
-		GetProxyAPI().MergeGeometry(MoveTemp(ImplicitsObjects));
-
-		// TODO_CHAOSAPI: We are wrapping the collider's PerShapeData in a UniquePtr here
-		// which is leaving a raw pointer to the same object behind in InShape.
-		// This is temporary until the API is used everywhere and we can refactor.
-		FShapesArray Shapes;
-		Shapes.Add(TUniquePtr<FPerShapeData>(InShape->GetPerShapeData()));
-		GetProxyAPI().MergeShapesArray(MoveTemp(Shapes));
+		return ShapeInstanceView;
 	}
 
 	void FRigidBodyAsyncGT::InitTransform(const FTransform& InTransform)
@@ -311,16 +318,38 @@ namespace Chaos::Rigids::Async
 	//void SetNumVelocityIterations(int32 InNum) {  }
 	//void SetNumProjectionIterations(int32 InNum) {  }
 	//void SetIsSleeping(bool bInSleeping) {  }
-}
+	
+	FRigidShapeInstanceAsync* FRigidBodyAsyncGT::CreateShapeInternal(Chaos::FPerShapeData* InShapeData)
+	{
+		using namespace Chaos;
+		TArray<FImplicitObjectPtr> ImplicitsObjects;
+		ImplicitsObjects = { InShapeData->GetGeometry() };
+		GetProxyAPI().MergeGeometry(MoveTemp(ImplicitsObjects));
+
+		// TODO_CHAOSAPI: We are wrapping the instance's PerShapeData in a UniquePtr here
+		// which is leaving a raw pointer to the same object behind.
+		// This is temporary until the API is used everywhere and we can refactor.
+		FShapesArray Shapes;
+		Shapes.Add(TUniquePtr<FPerShapeData>(InShapeData));
+		GetProxyAPI().MergeShapesArray(MoveTemp(Shapes));
+
+		FRigidShapeInstanceAsync* ShapeInstance = SceneAsync->AllocateShape();
+		ShapeInstance->PerShapeData = InShapeData;
+		SceneAsync->AddShape(*this, *ShapeInstance);
+		return ShapeInstance;
+	}
+} // namespace Chaos::Rigids::Async
 
 namespace Chaos::Rigids::Async
 {
 	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(FRigidBodyAsyncPT, UE::Physics::IRigidBody);
 
 	FRigidBodyAsyncPT::FRigidBodyAsyncPT(
+		FRigidSceneAsyncPT* InScene,
 		const UE::Physics::FRigidBodyHandle& InBodyHandle,
 		FSingleParticlePhysicsProxy* InProxy)
-		: Handle(InBodyHandle)
+		: Scene(InScene)
+		, Handle(InBodyHandle)
 		, Proxy(InProxy)
 	{
 	}
@@ -362,24 +391,31 @@ namespace Chaos::Rigids::Async
 
 	int32 FRigidBodyAsyncPT::GetNumShapes() const
 	{
-		return GetProxyAPI()->ShapesArray().Num();
+		return ShapeInstanceView.Num();
 	}
 
-	UE::Physics::FConstRigidShapeInstancePtr FRigidBodyAsyncPT::GetShape(int32 InShapeIndex) const
+	FRigidShapeInstanceAsync* FRigidBodyAsyncPT::GetShape(int32 InShapeIndex) const
 	{
-		using namespace UE::Physics;
+		return Scene->GetShape(ShapeInstanceView, InShapeIndex);
+	}
 
-		if (GetProxyAPI()->ShapesArray().IsValidIndex(InShapeIndex))
+	FShapeInstanceView& FRigidBodyAsyncPT::GetShapeInstanceView()
+	{
+		return ShapeInstanceView;
+	}
+
+	void FRigidBodyAsyncPT::UpdateShapeInstance(FRigidShapeInstanceAsync& ShapeInstance, const int32 InShapeIndex)
+	{
+		const Chaos::FShapesArray& ShapesArray = GetProxyAPI()->ShapesArray();
+		// Note: This index isn't always valid so we have to guard. This is true if multiple RemoveShape calls happen in one tick.
+		if (ShapesArray.IsValidIndex(InShapeIndex))
 		{
-			return FConstRigidShapeInstancePtr(GetProxyAPI()->ShapesArray()[InShapeIndex].Get());
+			ShapeInstance.PerShapeData = ShapesArray[InShapeIndex].Get();
 		}
-
-		return FConstRigidShapeInstancePtr();
-	}
-
-	void FRigidBodyAsyncPT::AddShape(const UE::Physics::FConstRigidShapeInstancePtr& InCollider)
-	{
-		UE_RIGIDPHYSICS_CHECK(false);
+		else
+		{
+			ShapeInstance.PerShapeData = nullptr;
+		}
 	}
 
 	void FRigidBodyAsyncPT::InitTransform(const FTransform& InTransform)
@@ -469,6 +505,6 @@ namespace Chaos::Rigids::Async
 		return UnknownName;
 #endif
 	};
-}
+} // namespace Chaos::Rigids::Async
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

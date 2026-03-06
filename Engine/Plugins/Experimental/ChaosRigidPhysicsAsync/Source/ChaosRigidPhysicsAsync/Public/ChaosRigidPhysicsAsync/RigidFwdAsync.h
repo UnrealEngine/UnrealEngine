@@ -8,7 +8,7 @@
 namespace Chaos::Rigids::Async
 {
 	class FRigidSceneSettingsAsync;
-}
+} // namespace Chaos::Rigids::Async
 
 // Internal fwd decls
 namespace Chaos::Rigids::Async
@@ -23,13 +23,17 @@ namespace Chaos::Rigids::Async
 	class UE_INTERNAL FRigidGeometryCollectionAsyncPT;
 	class UE_INTERNAL FRigidSceneAsyncGT;
 	class UE_INTERNAL FRigidSceneAsyncPT;
+	class UE_INTERNAL FRigidShapeInstanceAsync;
 	
 	using UE_INTERNAL FJointConstraintHandle = UE::Physics::FJointConstraintHandle;
 	using UE_INTERNAL FJointConstraint6DOFHandle = UE::Physics::FJointConstraint6DOFHandle;
 	using UE_INTERNAL FJointConstraintRegistry = UE::Physics::FJointConstraintRegistry;
+	using UE_INTERNAL FRigidBodyHandle = UE::Physics::FRigidBodyHandle;
 	using UE_INTERNAL FRigidObjectId = UE::Physics::FRigidObjectId;
+	using UE_INTERNAL FRigidShapeInstanceHandle = UE::Physics::FRigidShapeInstanceHandle;
 	using UE_INTERNAL IJointConstraint = UE::Physics::IJointConstraint;
 	using UE_INTERNAL IJointConstraint6DOF = UE::Physics::IJointConstraint6DOF;
-}
+	using UE_INTERNAL IRigidShapeInstance = UE::Physics::IRigidShapeInstance;
+} // namespace Chaos::Rigids::Async
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

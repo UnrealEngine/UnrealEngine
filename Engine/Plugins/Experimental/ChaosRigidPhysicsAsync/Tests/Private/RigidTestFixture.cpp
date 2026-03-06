@@ -22,7 +22,7 @@ namespace Chaos::LowLevelTest
 	using namespace Chaos;
 	using namespace Chaos::Rigids::Async;
 	using namespace UE::Physics;
-	
+
 	FRigidTestFixture::FRigidTestFixture()
 	{
 		SceneHandle = Factory.CreateScene(FRigidDebugName::Make(TEXT("Main")), &SceneSettings);
@@ -46,6 +46,20 @@ namespace Chaos::LowLevelTest
 			}
 		}
 		Factory.DestroyScene(SceneHandle);
+	}
+
+	FRigidContextGameRO FRigidTestFixture::LockROChecked() const
+	{
+		// Note: This isn't 100% identical to checking the context, but it's effectively the same and there's no other way to write this.
+		CHECK(SceneHandle.GetScene());
+		return SceneHandle.LockRO();
+	}
+
+	FRigidContextGameRW FRigidTestFixture::LockRWChecked() const
+	{
+		// Note: This isn't 100% identical to checking the context, but it's effectively the same and there's no other way to write this.
+		CHECK(SceneHandle.GetScene());
+		return SceneHandle.LockRW();
 	}
 
 	void FRigidTestFixture::AutoCleanup(FJointConstraintHandle Handle)
@@ -80,4 +94,4 @@ namespace Chaos::LowLevelTest
 	}
 } // namespace Chaos::LowLevelTest
 
-#endif
+#endif UE_RIGIDPHYSICS_API_ENABLED

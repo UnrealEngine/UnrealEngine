@@ -41,7 +41,19 @@ namespace UE::Physics
 		return false;
 	}
 
-	void IRigidBody::AddShape(const FConstRigidShapeInstancePtr& InShape)
+	IRigidShapeInstance* IRigidBody::CreateShape(const FRigidShapeInstanceSetup& InSetup)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+		return nullptr;
+	}
+
+	IRigidShapeInstance* IRigidBody::CreateShape(TUniquePtr<Chaos::FPerShapeData>&& InShapeData)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+		return nullptr;
+	}
+
+	void IRigidBody::DestroyShape(IRigidShapeInstance* InShape, bool bWakeTouching)
 	{
 		RIGIDPHYSICS_API_UNSUPPORTED();
 	}

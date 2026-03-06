@@ -11,6 +11,8 @@
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "RigidPhysics/RigidBody.h"
+#include "ChaosRigidPhysicsAsync/RigidShapeInstanceAsync.h"
+#include "ChaosRigidPhysicsAsync/ShapeInstanceContainerAsync.h"
 
 namespace Chaos::Rigids::Async
 {
@@ -51,9 +53,14 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL virtual bool IsKinematic() const override final;
 		UE_INTERNAL virtual bool IsDynamic() const override final;
 		UE_INTERNAL virtual bool IsSleeping() const override final;
+
 		UE_INTERNAL virtual int32 GetNumShapes() const override final;
-		UE_INTERNAL virtual UE::Physics::FConstRigidShapeInstancePtr GetShape(int32 InShapeIndex) const override final;
-		UE_INTERNAL virtual void AddShape(const UE::Physics::FConstRigidShapeInstancePtr& InCollider) override final;
+		UE_INTERNAL virtual FRigidShapeInstanceAsync* GetShape(int32 InShapeIndex) const override final;
+		UE_INTERNAL virtual FRigidShapeInstanceAsync* CreateShape(const UE::Physics::FRigidShapeInstanceSetup& InSetup) override final;
+		UE_INTERNAL virtual FRigidShapeInstanceAsync* CreateShape(TUniquePtr<Chaos::FPerShapeData>&& InShapeData) override final;
+		UE_INTERNAL virtual void DestroyShape(IRigidShapeInstance* InShape, bool bWakeTouching) override final;
+		UE_INTERNAL FShapeInstanceView& GetShapeInstanceView();
+
 		UE_INTERNAL virtual void InitTransform(const FTransform& InTransform) override final;
 		UE_INTERNAL virtual void UpdateTransform(const FTransform& InTransform) override final;
 		UE_INTERNAL virtual void SetKinematicTarget(const FTransform& InTransform) override final;
@@ -90,9 +97,12 @@ namespace Chaos::Rigids::Async
 
 
 	private:
+		FRigidShapeInstanceAsync* CreateShapeInternal(Chaos::FPerShapeData* InShapeData);
+
 		UE::Physics::FRigidObjectId BodyId;
 		FRigidSceneAsyncGT* SceneAsync = nullptr;
 		FSingleParticlePhysicsProxy* Proxy;
+		FShapeInstanceView ShapeInstanceView;
 	};
 
 
@@ -103,7 +113,7 @@ namespace Chaos::Rigids::Async
 		{
 			return Proxy->GetPhysicsThreadAPI();
 		}
-		
+
 		inline const FRigidBodyHandle_Internal* GetProxyAPI() const
 		{
 			return Proxy->GetPhysicsThreadAPI();
@@ -113,6 +123,7 @@ namespace Chaos::Rigids::Async
 		UE_RIGIDPHYSICS_RIGIDTYPED_DECL(CHAOSRIGIDPHYSICSASYNC_API, FRigidBodyAsyncPT);
 
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidBodyAsyncPT(
+			FRigidSceneAsyncPT* InScene,
 			const UE::Physics::FRigidBodyHandle& InBodyHandle,
 			FSingleParticlePhysicsProxy* InProxy);
 
@@ -126,9 +137,12 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL virtual bool IsKinematic() const override final;
 		UE_INTERNAL virtual bool IsDynamic() const override final;
 		UE_INTERNAL virtual bool IsSleeping() const override final;
+
 		UE_INTERNAL virtual int32 GetNumShapes() const override final;
-		UE_INTERNAL virtual UE::Physics::FConstRigidShapeInstancePtr GetShape(int32 InShapeIndex) const override final;
-		UE_INTERNAL virtual void AddShape(const UE::Physics::FConstRigidShapeInstancePtr& InCollider) override final;
+		UE_INTERNAL virtual FRigidShapeInstanceAsync* GetShape(int32 InShapeIndex) const override final;
+		UE_INTERNAL FShapeInstanceView& GetShapeInstanceView();
+		UE_INTERNAL void UpdateShapeInstance(FRigidShapeInstanceAsync& ShapeInstance, const int32 InShapeIndex);
+
 		UE_INTERNAL virtual void InitTransform(const FTransform& InTransform) override final;
 		UE_INTERNAL virtual void UpdateTransform(const FTransform& InTransform) override final;
 		UE_INTERNAL virtual void SetKinematicTarget(const FTransform& InTransform) override final;
@@ -146,10 +160,12 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL void SetTransform(const FTransform& InTransform, bool bIsTeleport);
 		const FString GetDebugName() const;
 
+		FRigidSceneAsyncPT* Scene = nullptr;
 		UE::Physics::FRigidBodyHandle Handle;
 		FSingleParticlePhysicsProxy* Proxy;
+		FShapeInstanceView ShapeInstanceView;
 	};
 
-}
+} // namespace Chaos::Rigids::Async
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

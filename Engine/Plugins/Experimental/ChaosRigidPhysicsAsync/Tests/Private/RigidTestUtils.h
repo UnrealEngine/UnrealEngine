@@ -8,21 +8,19 @@
 #include "Math/Bounds.h"
 #include "Math/Transform.h"
 #include "RigidPhysics/RigidLog.h"
-#include "RigidPhysics/RigidShapeInstance.h"
+#include "RigidPhysics/RigidShapeInstanceSetup.h"
 
 class UPhysicalMaterial;
 
 namespace Chaos
 {
 	class FPerShapeData;
-}
+} // namespace Chaos
 
 namespace UE::Physics
 {
-	// Utility for Unit Tests until the API if more fully implemented
-	FRigidShapeInstancePtr MakeBoxShape(const FVector3f& InSize, const FVector3f& InCenter = FVector3f::Zero(), UPhysicalMaterial* InMaterial = nullptr);
+	FRigidShapeInstanceSetup MakeBoxShape(const FVector3f& InSize, const FVector3f& InCenter = FVector3f::Zero(), UPhysicalMaterial* InMaterial = nullptr);
 	FVector3f MakeSolidBoxInertia(float InMass, const FVector3f& InSize);
+} // namespace UE::Physics
 
-}
-
-#endif
+#endif // UE_RIGIDPHYSICS_API_ENABLED

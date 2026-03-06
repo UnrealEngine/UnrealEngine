@@ -40,6 +40,7 @@ namespace UE::Physics
 		}
 
 		UE_INTERNAL RIGIDPHYSICS_API const FRigidObjectId& GetId() const;
+		UE_INTERNAL RIGIDPHYSICS_API const FRigidSceneId& GetSceneId() const;
 		UE_INTERNAL RIGIDPHYSICS_API void Reset();
 
 	private:

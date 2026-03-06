@@ -18,6 +18,11 @@ namespace UE::Physics
 		return BodyId;
 	}
 
+	const FRigidSceneId& FRigidBodyHandle::GetSceneId() const
+	{
+		return SceneId;
+	}
+
 	void FRigidBodyHandle::Reset()
 	{
 		SceneId.Reset();

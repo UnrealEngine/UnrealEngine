@@ -265,6 +265,9 @@ namespace Chaos::Rigids::Async
 					});
 			}
 
+			// If the body had any shapes left, make sure to free them all.
+			ShapeInstanceContainer.Free(Body->GetShapeInstanceView());
+
 			Body->Deactivate();
 			UnRegisterBody(BodyHandle, Body);
 			BodyPool.Free(Body);
@@ -309,7 +312,62 @@ namespace Chaos::Rigids::Async
 			delete GC;
 		}
 	}
-	
+
+	FRigidShapeInstanceAsync* FRigidSceneAsyncGT::AllocateShape()
+	{
+		return ShapeInstanceContainer.Allocate(SceneId);
+	}
+
+	void FRigidSceneAsyncGT::DestroyShape(FRigidShapeInstanceAsync* InShape)
+	{
+		ShapeInstanceContainer.Free(InShape);
+	}
+
+	FRigidShapeInstanceAsync* FRigidSceneAsyncGT::GetShape(const FRigidObjectId& InId)  const
+	{
+		return ShapeInstanceContainer.Find(InId);
+	}
+
+	void FRigidSceneAsyncGT::AddShape(FRigidBodyAsyncGT& Body, FRigidShapeInstanceAsync& InShapeInstance)
+	{
+		const FRigidBodyHandle BodyHandle = Body.GetHandle();
+		const FRigidShapeInstanceHandle ShapeInstanceHandle = InShapeInstance.GetHandle();
+		FShapeInstanceView& View = Body.GetShapeInstanceView();
+		const int32 ShapeIndex = ShapeInstanceContainer.Add(InShapeInstance, View);
+
+		if (FPBDRigidsSolver* Solver = GetSolver())
+		{
+			Solver->EnqueueCommandImmediate(
+				[this, BodyHandle, ShapeInstanceHandle, ShapeIndex]()
+				{
+					ScenePT->AddShapePT(BodyHandle, ShapeInstanceHandle, ShapeIndex);
+				});
+		}
+	}
+
+	void FRigidSceneAsyncGT::RemoveShape(FRigidBodyAsyncGT& Body, FRigidShapeInstanceAsync& InShapeInstance)
+	{
+		const FRigidBodyHandle BodyHandle = Body.GetHandle();
+		FShapeInstanceView& View = Body.GetShapeInstanceView();
+		FRigidShapeInstanceHandle ShapeInstanceHandle = InShapeInstance.GetHandle();
+
+		if (FPBDRigidsSolver* Solver = GetSolver())
+		{
+			Solver->EnqueueCommandImmediate(
+				[this, BodyHandle, ShapeInstanceHandle]()
+				{
+					ScenePT->RemoveShapePT(BodyHandle, ShapeInstanceHandle);
+				});
+		}
+
+		ShapeInstanceContainer.Remove(InShapeInstance, View);
+	}
+
+	FRigidShapeInstanceAsync* FRigidSceneAsyncGT::GetShape(const FShapeInstanceView& InView, const int32 InIndex) const
+	{
+		return ShapeInstanceContainer.Get(InView, InIndex);
+	}
+
 	FJointConstraint6DOFAsyncGT* FRigidSceneAsyncGT::CreateJointConstraint6DOF()
 	{
 		FJointConstraint6DOFAsyncGT* Constraint = new FJointConstraint6DOFAsyncGT(this);
@@ -645,7 +703,7 @@ namespace Chaos::Rigids::Async
 		CheckSimContext();
 		UE_RIGIDPHYSICS_CHECK(GetBody(InBodyHandle.GetId()) == nullptr);
 
-		FRigidBodyAsyncPT* Body = BodyPool.Alloc(InBodyHandle, InProxy);
+		FRigidBodyAsyncPT* Body = BodyPool.Alloc(this, InBodyHandle, InProxy);
 		RegisterBody(InBodyHandle, Body);
 	}
 
@@ -657,6 +715,8 @@ namespace Chaos::Rigids::Async
 		UnRegisterBody(InBodyHandle, Body);
 		if (FRigidBodyAsyncPT* TypedBody = Body->AsAChecked<FRigidBodyAsyncPT>())
 		{
+			ShapeInstanceContainer.Free(TypedBody->GetShapeInstanceView());
+
 			BodyPool.Free(TypedBody);
 		}
 	}
@@ -709,6 +769,68 @@ namespace Chaos::Rigids::Async
 		}
 
 		return nullptr;
+	}
+
+	FRigidShapeInstanceAsync* FRigidSceneAsyncPT::GetShape(const FRigidObjectId& InId) const
+	{
+		CheckSimContext();
+
+		return ShapeInstanceContainer.Find(InId);
+	}
+
+	void FRigidSceneAsyncPT::AddShapePT(const FRigidBodyHandle BodyHandle, const FRigidShapeInstanceHandle ShapeInstanceHandle, const int32 ShapeIndex)
+	{
+		CheckSimContext();
+
+		if (UE::Physics::IRigidBody* Body = GetBody(BodyHandle.GetId()))
+		{
+			if (FRigidBodyAsyncPT* TypedBody = Body->AsAChecked<FRigidBodyAsyncPT>())
+			{
+				if (TypedBody->IsValid())
+				{
+					FRigidShapeInstanceAsync* ShapeInstance = ShapeInstanceContainer.Allocate(ShapeInstanceHandle);
+					FShapeInstanceView& View = TypedBody->GetShapeInstanceView();
+
+					ShapeInstanceContainer.Add(*ShapeInstance, ShapeIndex, View);
+					TypedBody->UpdateShapeInstance(*ShapeInstance, ShapeIndex);
+				}
+			}
+		}
+	}
+
+	void FRigidSceneAsyncPT::RemoveShapePT(const FRigidBodyHandle BodyHandle, const FRigidShapeInstanceHandle ShapeInstanceHandle)
+	{
+		CheckSimContext();
+
+		if (UE::Physics::IRigidBody* Body = GetBody(BodyHandle.GetId()))
+		{
+			if (FRigidBodyAsyncPT* TypedBody = Body->AsAChecked<FRigidBodyAsyncPT>())
+			{
+				if (TypedBody->IsValid())
+				{
+					FShapeInstanceView& View = TypedBody->GetShapeInstanceView();
+					FRigidShapeInstanceAsync* ShapeInstance = GetShape(ShapeInstanceHandle.GetId());
+
+					// Remove from the body's shape view
+					ShapeInstanceContainer.Remove(*ShapeInstance, View);
+
+					// Update all shape instances to point at the correct shape data (PT rebuilds from "scratch" so old data gets invalidated)
+					for (int32 I = 0; I < View.Num(); ++I)
+					{
+						TypedBody->UpdateShapeInstance(*GetShape(View, I), I);
+					}
+					// Free the shape
+					ShapeInstanceContainer.Free(ShapeInstance);
+				}
+			}
+		}
+	}
+
+	FRigidShapeInstanceAsync* FRigidSceneAsyncPT::GetShape(const FShapeInstanceView& InView, const int32 InIndex) const
+	{
+		CheckSimContext();
+
+		return ShapeInstanceContainer.Get(InView, InIndex);
 	}
 	
 	FJointConstraint6DOFAsyncPT* FRigidSceneAsyncPT::CreateJointConstraint6DOFPT(const FJointConstraint6DOFHandle& InHandle, Chaos::FJointConstraint* InJointConstraint)
