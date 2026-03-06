@@ -33,6 +33,21 @@ class UDataflowEditorSettings : public UObject
 	GENERATED_BODY()
 };
 
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UDataflowEditorUserSettings : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** When true use the task graph based evaluation system */
+	UPROPERTY(config, EditAnywhere, Category = "Dataflow")
+	bool bUseAsyncEvaluation = false;
+
+	/** Whether to show the performance data on top of the nodes */
+	UPROPERTY(config, EditAnywhere, Category = "Dataflow")
+	bool bShowPerformanceData = false;
+};
+
 /** 
  * The actual asset editor class doesn't have that much in it, intentionally. 
  * 

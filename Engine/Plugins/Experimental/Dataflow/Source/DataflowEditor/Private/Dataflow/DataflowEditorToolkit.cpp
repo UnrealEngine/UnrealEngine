@@ -91,10 +91,6 @@ bool bDataflowForceGraphEditable = false;
 FAutoConsoleVariableRef CVARbDataflowForceGraphEditable(TEXT("p.Dataflow.Editor.ForceGraphEditable"), bDataflowForceGraphEditable,
 	TEXT("when enabled all graph will be editable and the Unlock/lock editing buttons will not be visible.[def:false]"));
 
-bool bDataflowEnableNewEvaluation = true;
-FAutoConsoleVariableRef CVARDataflowEnableNewEvaluation(TEXT("p.Dataflow.Editor.EnableNewEvaluation"), bDataflowEnableNewEvaluation,
-	TEXT("When enable, use the new evaluation system using evaluators directly - it is bound to the async evaluation option in the dataflow editor [def:true]"));
-
 const FName FDataflowEditorToolkit::GraphCanvasTabId(TEXT("DataflowEditor_GraphCanvas"));
 const FName FDataflowEditorToolkit::SubGraphCanvasTabId(TEXT("DataflowEditor_SubGraphTab"));
 const FName FDataflowEditorToolkit::NodeDetailsTabId(TEXT("DataflowEditor_NodeDetails"));
@@ -821,54 +817,40 @@ void FDataflowEditorToolkit::SetEvaluateGraphMode(EDataflowEditorEvaluationMode 
 
 void FDataflowEditorToolkit::TogglePerfData()
 {
-	if (TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	if (UDataflowEditorUserSettings* Settings = GetMutableDefault<UDataflowEditorUserSettings>())
 	{
-		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
-		{
-			DataflowContext->EnablePerfData(!DataflowContext->IsPerfDataEnabled());
-		}
+		Settings->bShowPerformanceData = !Settings->bShowPerformanceData;
+		Settings->PostEditChange();
+		Settings->SaveConfig();
 	}
 }
 
 bool FDataflowEditorToolkit::IsPerfDataEnabled() const
 {
-	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	if (UDataflowEditorUserSettings* Settings = GetMutableDefault<UDataflowEditorUserSettings>())
 	{
-		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
-		{
-			return DataflowContext->IsPerfDataEnabled();
-		}
+		return Settings->bShowPerformanceData;
 	}
 	return false;
 }
 
 void FDataflowEditorToolkit::ToggleAsyncEvaluation()
 {
-	bDataflowEnableNewEvaluation = !bDataflowEnableNewEvaluation;
-	//if (TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
-	//{
-	//	if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
-	//	{
-	//		if (DataflowContext->IsThreaded())
-	//		{
-	//			DataflowContext->CancelAsyncEvaluation();
-	//		}
-	//		DataflowContext->SetThreaded(!DataflowContext->IsThreaded());
-	//	}
-	//}
+	if (UDataflowEditorUserSettings* Settings = GetMutableDefault<UDataflowEditorUserSettings>())
+	{
+		Settings->bUseAsyncEvaluation = !Settings->bUseAsyncEvaluation;
+		Settings->PostEditChange();
+		Settings->SaveConfig();
+	}
 }
 
 bool FDataflowEditorToolkit::IsAsyncEvaluationEnabled() const
 {
-	//if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
-	//{
-	//	if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
-	//	{
-	//		return DataflowContext->IsThreaded();
-	//	}
-	//}
-	//return false;
-	return bDataflowEnableNewEvaluation;
+	if (UDataflowEditorUserSettings* Settings = GetMutableDefault<UDataflowEditorUserSettings>())
+	{
+		return Settings->bUseAsyncEvaluation;
+	}
+	return false;
 }
 
 void FDataflowEditorToolkit::ClearGraphCache()
@@ -2253,6 +2235,14 @@ void FDataflowEditorToolkit::Tick(float DeltaTime)
 				EditorContent->SetDataflowContext(MakeShared<UE::Dataflow::FEngineContext>(EditorContent->GetDataflowOwner()));
 				InitTimeStamp = UE::Dataflow::FTimestamp::Invalid;
 			}
+			// Sync the global settings
+			if (UDataflowEditorUserSettings* Settings = GetMutableDefault<UDataflowEditorUserSettings>())
+			{
+				if (TSharedPtr<UE::Dataflow::FEngineContext> Context = EditorContent->GetDataflowContext())
+				{
+					Context->EnablePerfData(Settings->bShowPerformanceData);
+				}
+			}
 
 			// Update the list of dataflow terminal contents 
 			DataflowEditor->UpdateTerminalContents(InitTimeStamp);
@@ -2337,8 +2327,12 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 								ToolKit->bViewsNeedRefresh = true;
 							}
 						};
-
-					if (bDataflowEnableNewEvaluation)
+					bool bUseAsyncEvaluation = false;
+					if (UDataflowEditorUserSettings* Settings = GetMutableDefault<UDataflowEditorUserSettings>())
+					{
+						bUseAsyncEvaluation = Settings->bUseAsyncEvaluation;
+					}
+					if (bUseAsyncEvaluation)
 					{
 						// TODO : maybe this should be in the commands EvaluateNode as there's logic with the timestamp
 						EditorContent->EvaluateGraph(OnEvaluationCompleted);

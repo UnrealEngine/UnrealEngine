@@ -53,6 +53,7 @@
 #include "Styling/SlateIconFinder.h"
 #include "Widgets/Images/SImage.h"
 #include "AssetViewWidgets.h"
+#include "ISettingsModule.h"
 
 #define LOCTEXT_NAMESPACE "DataflowEditor"
 
@@ -287,6 +288,19 @@ void FDataflowEditorModule::StartupModule()
 {
 	using namespace UE::Dataflow::Private;
 
+#if WITH_EDITOR
+	// register settings
+	if(ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+	{
+		SettingsModule->RegisterSettings("Editor", "ContentEditors", "DataflowEditor",
+			LOCTEXT("DataflowEditorLabel", "Dataflow Editor"),
+			LOCTEXT("DataflowEditorDesc", "Dataflow Editor Settings"),
+			GetMutableDefault<UDataflowEditorUserSettings>()
+		);
+	}
+#endif //WITH_EDITOR
+
+
 	FDataflowEditorStyle::Get();
 	
 	// Register type customizations
@@ -397,6 +411,11 @@ void FDataflowEditorModule::ShutdownModule()
 	UE::Dataflow::FDataflowConstructionVisualizationRegistry& ConstructionVisualizationRegistry = UE::Dataflow::FDataflowConstructionVisualizationRegistry::GetInstance();
 	ConstructionVisualizationRegistry.DeregisterVisualization(UE::Dataflow::FMeshStatsConstructionVisualization::Name);
 	ConstructionVisualizationRegistry.DeregisterVisualization(UE::Dataflow::FDebugDrawText3dVisualization::Name);
+
+	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+	{
+		SettingsModule->UnregisterSettings("Editor", "ContentEditors", "DataflowEditor");
+	}
 }
 
 IMPLEMENT_MODULE(FDataflowEditorModule, DataflowEditor)
