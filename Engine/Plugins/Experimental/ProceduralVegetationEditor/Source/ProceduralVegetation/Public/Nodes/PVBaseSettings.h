@@ -39,6 +39,12 @@ protected:
 	virtual FPCGDataTypeIdentifier GetInputPinTypeIdentifier() const;
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const;
 
+public:
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (PCGNoHash))
+	bool bOnlyExposeInDebugMode = false;
+#endif
+
 protected:
 
 #if WITH_EDITORONLY_DATA

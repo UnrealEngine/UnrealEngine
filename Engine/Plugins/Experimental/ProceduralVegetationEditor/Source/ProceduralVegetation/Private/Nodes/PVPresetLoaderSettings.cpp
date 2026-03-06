@@ -40,12 +40,12 @@ void UPVPresetLoaderSettings::PostEditChangeProperty(FPropertyChangedEvent& Prop
 
 UPVPresetLoaderSettings::UPVPresetLoaderSettings()
 {
-	#if WITH_EDITOR
-    	if (HasAnyFlags(RF_ClassDefaultObject))
-    	{
-    		bExposeToLibrary = PV::Utilities::DebugModeEnabled();
-    	}
-    #endif
+#if WITH_EDITOR
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		bOnlyExposeInDebugMode = true;
+	}
+#endif
 }
 
 void UPVPresetLoaderSettings::PostLoad()

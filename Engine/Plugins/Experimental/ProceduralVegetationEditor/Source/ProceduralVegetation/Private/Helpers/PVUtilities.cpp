@@ -30,9 +30,22 @@ namespace PV::Utilities
 		TEXT("Enables debug mode for the Procedural Vegetation Editor"), 
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* ConsoleVariable)
 			{
-				UPVImporterSettings::StaticClass()->GetDefaultObject<UPVImporterSettings>()->bExposeToLibrary = ConsoleVariable->GetBool();
-				UPVPresetLoaderSettings::StaticClass()->GetDefaultObject<UPVPresetLoaderSettings>()->bExposeToLibrary = ConsoleVariable->GetBool();
-				UProceduralVegetationPreset::ShowHideInternalProperties(ConsoleVariable->GetBool());
+				const bool bNewValue = ConsoleVariable->GetBool();
+
+				TArray<UClass*> PVSettingsClasses;
+				GetDerivedClasses(UPVBaseSettings::StaticClass(), PVSettingsClasses);
+
+				for (UClass* PVSettingsClass : PVSettingsClasses)
+				{
+					UPVBaseSettings* BaseSettings = PVSettingsClass->GetDefaultObject<UPVBaseSettings>();
+					check(BaseSettings != nullptr);
+					if (BaseSettings->bOnlyExposeInDebugMode)
+					{
+						BaseSettings->bExposeToLibrary = bNewValue;
+					}
+				}
+			
+				UProceduralVegetationPreset::ShowHideInternalProperties(bNewValue);
 			})
 	);
 #endif

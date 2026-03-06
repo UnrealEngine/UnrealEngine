@@ -32,7 +32,7 @@ UPVMockTreeImporterSettings::UPVMockTreeImporterSettings()
 #if WITH_EDITOR
 	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
-		bExposeToLibrary = PV::Utilities::DebugModeEnabled();
+		bOnlyExposeInDebugMode = true;
 	}
 #endif
 }
