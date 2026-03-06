@@ -273,7 +273,7 @@ void DeferredLightPixelMain(
 	const float2 PixelPos = SVPos.xy;
 	OutColor = 0;
 #if SUBSTRATE_OUTPUT_TOON_DATA
-	OutToonData = float4(0.0f, 0.0f, 0.0f, -1.0f);
+	OutToonData = float4(0.0f, 0.0f, 0.0f, 0.0f);
 #endif
 #if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
 	OutOpaqueRoughRefractionSceneColor = 0;

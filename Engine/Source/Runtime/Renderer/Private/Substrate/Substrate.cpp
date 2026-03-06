@@ -614,7 +614,7 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FScene& Scene,
 		if (IsExperimentalToonUnifiedDiffuseEnabled())
 		{
 			Out.SubstrateSceneToonData = GraphBuilder.CreateTexture(
-				FRDGTextureDesc::Create2D(SceneTextureExtent, PF_FloatRGBA, FClearValueBinding(FLinearColor(0.0f, 0.0f, 0.0f, -1.0f)), TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable), TEXT("Substrate.SubstrateSceneToonData"));
+				FRDGTextureDesc::Create2D(SceneTextureExtent, PF_FloatRGBA, FClearValueBinding(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)), TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable), TEXT("Substrate.SubstrateSceneToonData"));
 			AddClearRenderTargetPass(GraphBuilder, Out.SubstrateSceneToonData, Out.SubstrateSceneToonData->Desc.ClearValue.GetClearColor());
 		}
 
