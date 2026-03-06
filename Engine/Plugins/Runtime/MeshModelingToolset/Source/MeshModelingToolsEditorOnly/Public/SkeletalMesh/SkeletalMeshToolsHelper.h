@@ -33,11 +33,12 @@ namespace SkeletalMeshToolsHelper
 
 	
 	UE_API void GetPosedMesh(
-		TFunctionRef<void(int32, const FVector&)> WriteFunc,
+		TFunctionRef<void(FVertInfo, const FVector&)> WriteFunc,
 		const FDynamicMesh3& SourceMesh,
 		const TArray<FMatrix>& BoneMatrices,
 		FName SkinWeightProfile,
-		const TMap<FName, float>& MorphTargetWeights
+		const TMap<FName, float>& MorphTargetWeights,
+		const TArray<int32>& VertArray = {}
 		);
 	
 	UE_API TArray<FMatrix> ComputeBoneMatrices(

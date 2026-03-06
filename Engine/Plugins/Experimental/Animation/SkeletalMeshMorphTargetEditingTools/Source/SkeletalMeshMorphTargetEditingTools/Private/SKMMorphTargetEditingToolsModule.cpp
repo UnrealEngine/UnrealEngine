@@ -2,6 +2,7 @@
 
 #include "SKMMorphTargetEditingToolsModule.h"
 
+#include "MorphTargetMaskTool.h"
 #include "MorphTargetVertexSculptTool.h"
 #include "SKMMorphTargetEditingToolsCommands.h"
 #include "SKMMorphTargetEditingToolsStyle.h"
@@ -36,6 +37,14 @@ void FSkeletalMeshMorphTargetEditingToolsModule::GetExtensionTools(const FExtens
 		ToolDesc.ToolName = LOCTEXT("SkeletalMeshMorphTargetSculptTool", "Sculpt Morph Target");
 		ToolDesc.ToolCommand = Commands.BeginMorphTargetSculptTool;
 		ToolDesc.ToolBuilder = NewObject<UMorphTargetVertexSculptToolBuilder>();
+		OutTools.Add(ToolDesc);
+	}
+	
+	{
+		FExtensionToolDescription ToolDesc;
+		ToolDesc.ToolName = LOCTEXT("SkeletalMeshMorphTargetMaskTool", "Mask Morph Target");
+		ToolDesc.ToolCommand = Commands.BeginMorphTargetMaskTool;
+		ToolDesc.ToolBuilder = NewObject<UMorphTargetMaskToolBuilder>();
 		OutTools.Add(ToolDesc);
 	}
 }

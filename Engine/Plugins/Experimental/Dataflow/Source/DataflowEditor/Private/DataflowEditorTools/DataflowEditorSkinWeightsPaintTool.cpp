@@ -402,9 +402,9 @@ void UDataflowEditorSkinWeightsPaintTool::PoseMesh(URefSkeletonPoser* Poser)
 
 	auto DeformPreviewMeshFunc = [this, &BoneMatrices](FDynamicMesh3& VisualMesh)
 		{
-			auto WriteFunc = [&VisualMesh](int32 VertID, const FVector& PosedVertPos)
+			auto WriteFunc = [&VisualMesh](SkeletalMeshToolsHelper::FVertInfo VertInfo, const FVector& PosedVertPos)
 				{
-					VisualMesh.SetVertex(VertID, PosedVertPos);
+					VisualMesh.SetVertex(VertInfo.VertID, PosedVertPos);
 				};
 
 			const TMap<FName, float> MorphTargetWeights;

@@ -811,9 +811,9 @@ void USkeletalMeshEditingCache::DeformPreviewMesh(const TArray<FTransform>& Comp
 				
 	auto DeformPreviewMeshFunc = [&](FDynamicMesh3& VisualMesh)
 		{
-			auto WriteFunc = [&](int32 VertID, const FVector& PosedVertPos)
+			auto WriteFunc = [&](FVertInfo VertInfo, const FVector& PosedVertPos)
 				{
-					VisualMesh.SetVertex(VertID, PosedVertPos);
+					VisualMesh.SetVertex(VertInfo.VertID, PosedVertPos);
 				};
 					
 			GetPosedMesh(WriteFunc, EditingMesh, BoneMatrices, NAME_None, MorphTargetWeights);

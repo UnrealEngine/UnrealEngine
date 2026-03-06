@@ -46,7 +46,8 @@ public class SkeletalMeshModelingTools : ModuleRules
 				"GeometryFramework",
 				"EditorWidgets",
 				"DeveloperSettings",
-				"DynamicMesh"
+				"DynamicMesh", 
+				"MeshModelingToolsEditorOnlyExp"
 			}
 		);
 

@@ -17,12 +17,8 @@ void IMorphTargetEditingToolInterface::SetupMorphEditingToolCommon()
 {
 	// Only support single selection tools at the moment
 	USingleSelectionTool* SingleTargetTool = CastChecked<USingleSelectionTool>(this);
-	ISkeletalMeshEditingInterface* EditingInterface = CastChecked<ISkeletalMeshEditingInterface>(this);
 	USkeletalMeshEditorContextObjectBase* EditorContext = SingleTargetTool->GetToolManager()->GetContextObjectStore()->FindContext<USkeletalMeshEditorContextObjectBase>();
-	if (EditorContext)
-	{
-		EditorContext->BindTo(EditingInterface);
-	}
+
 	
 	auto SetupFunction = [&](UMorphTargetEditingToolProperties* InProperties)
 	{
@@ -34,13 +30,5 @@ void IMorphTargetEditingToolInterface::SetupMorphEditingToolCommon()
 
 void IMorphTargetEditingToolInterface::ShutdownMorphEditingToolCommon()
 {
-	ISkeletalMeshEditingInterface* EditingInterface = CastChecked<ISkeletalMeshEditingInterface>(this);
 
-	// Only support single selection tools at the moment
-	USingleSelectionTool* SingleTargetTool = CastChecked<USingleSelectionTool>(this);
-	
-	if (USkeletalMeshEditorContextObjectBase* EditorContext = SingleTargetTool->GetToolManager()->GetContextObjectStore()->FindContext<USkeletalMeshEditorContextObjectBase>())
-	{
-		EditorContext->UnbindFrom(EditingInterface);
-	}	
 }

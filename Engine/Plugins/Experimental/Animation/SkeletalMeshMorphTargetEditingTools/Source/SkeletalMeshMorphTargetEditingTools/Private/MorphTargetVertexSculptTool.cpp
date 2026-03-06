@@ -428,14 +428,14 @@ void UMorphTargetVertexSculptTool::PoseSculptMesh(const TArray<FTransform>& Comp
 
 			float EditingMorphTargetWeight = MorphTargetWeights[ToolMorphTargetName];
 	
-			auto WriteFunc = [&](int32 VertID, const FVector& PosedVertPos)
+			auto WriteFunc = [&](FVertInfo VertInfo, const FVector& PosedVertPos)
 				{
-					SculptMesh.SetVertex(VertID, PosedVertPos);
+					SculptMesh.SetVertex(VertInfo.VertID, PosedVertPos);
 
 					FVector Delta;
-					MorphTargetAttribute->GetValue(VertID, Delta);
+					MorphTargetAttribute->GetValue(VertInfo.VertID, Delta);
 			
-					MeshWithoutEditingMorph.SetVertex(VertID,  PosedVertPos - (Delta * EditingMorphTargetWeight));
+					MeshWithoutEditingMorph.SetVertex(VertInfo.VertID,  PosedVertPos - (Delta * EditingMorphTargetWeight));
 				};
 
 			GetPosedMesh(WriteFunc, InMesh, BoneMatrices, NAME_None, MorphTargetWeights);

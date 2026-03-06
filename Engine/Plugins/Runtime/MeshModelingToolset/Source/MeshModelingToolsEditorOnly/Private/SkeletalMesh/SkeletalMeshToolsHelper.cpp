@@ -79,19 +79,26 @@ void SkeletalMeshToolsHelper::GetUnposedMesh(
 }
 
 void SkeletalMeshToolsHelper::GetPosedMesh(
-	TFunctionRef<void(int32, const FVector&)> WriteFunc, 
+	TFunctionRef<void(FVertInfo, const FVector&)> WriteFunc, 
 	const FDynamicMesh3& SourceMesh,
 	const TArray<FMatrix>& BoneMatrices,
 	FName SkinWeightProfile,
-	const TMap<FName, float>& MorphTargetWeights
+	const TMap<FName, float>& MorphTargetWeights,
+	const TArray<int32>& VertArray
 	)
 {
 	using namespace UE::Geometry;
 	using namespace UE::AnimationCore;
 	SkinWeightProfile = SkinWeightProfile == NAME_None ? FSkeletalMeshAttributes::DefaultSkinWeightProfileName : SkinWeightProfile;	
-	FDynamicMeshVertexSkinWeightsAttribute* SkinWeightAttribute = SourceMesh.Attributes()->GetSkinWeightsAttribute(SkinWeightProfile);	
-	ParallelFor(SourceMesh.MaxVertexID(), [&](int32 VertID)
+	FDynamicMeshVertexSkinWeightsAttribute* SkinWeightAttribute = SourceMesh.Attributes()->GetSkinWeightsAttribute(SkinWeightProfile);
+
+	bool bHasVertSelection = VertArray.Num() > 0;
+	int32 NumToProcess = bHasVertSelection ? VertArray.Num() : SourceMesh.MaxVertexID();
+	
+	ParallelFor(NumToProcess, [&](int32 Index)
 		{
+			int32 VertID = bHasVertSelection ? VertArray[Index] : Index;
+			
 			if (!SourceMesh.IsVertex(VertID))
 			{
 				return;
@@ -128,8 +135,13 @@ void SkeletalMeshToolsHelper::GetPosedMesh(
 			}
 			
 			PosedVertPos = SkinMatrix.TransformPosition(PosedVertPos);
-
-			WriteFunc(VertID, PosedVertPos);
+			
+			FVertInfo Info = {
+				bHasVertSelection ? Index : INDEX_NONE,
+				VertID,
+			};
+			
+			WriteFunc(Info, PosedVertPos);
 		});
 }
 
