@@ -392,14 +392,12 @@ namespace uba
 
 	ANALYSIS_NORETURN void FatalError(u32 code, const tchar* format, ...)
 	{
+		StringBuffer<2048> sb;
+		sb.Append(GetApplicationShortName()).Append(TCV(" ERROR: "));
 		va_list arg;
 		va_start(arg, format);
-		tchar buffer[1024];
-		if (Tvsprintf_s(buffer, sizeof_array(buffer), format, arg) <= 0)
-			TStrcpy_s(buffer, sizeof_array(buffer), format);
+		sb.Append(format, arg);
 		va_end(arg);
-		StringBuffer<2048> sb;
-		sb.Append(GetApplicationShortName()).Append(TCV(" ERROR: ")).Append(buffer);
 		Rpc_WriteLog(sb.data, sb.count, true, true);
 
 		#if PLATFORM_WINDOWS // Maybe all platforms should call exit()?
@@ -424,15 +422,10 @@ namespace uba
 	{
 		va_list arg;
 		va_start(arg, format);
-		tchar buffer[1024];
-		int count = Tvsprintf_s(buffer, 1024, format, arg);
-		if (count < 0)
-		{
-			TStrcpy_s(buffer, 1024, format);
-			count = int(TStrlen(buffer));
-		}
+		StringBuffer<2048> buffer;
+		buffer.Append(format, arg);
 		va_end(arg);
-		Rpc_WriteLog(buffer, u32(count), false, false);
+		Rpc_WriteLog(buffer.data, buffer.count, false, false);
 	}
 
 	UBA_NOINLINE void Rpc_ResolveCallstack(StringBufferBase& out, u32 skipCallstackCount, void* context)

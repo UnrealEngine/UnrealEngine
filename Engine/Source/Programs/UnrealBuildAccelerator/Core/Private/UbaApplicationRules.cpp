@@ -193,8 +193,8 @@ namespace uba
 		{
 			if (file.Contains(TCV("lnk{")))
 				return 32 * 1024 * 1024;
-			if (file.EndsWith(TCV(".lib"))) // This is import lib which is tiny but not sure if we output any full libs
-				return 512 * 1024 * 1024;
+			if (file.EndsWith(TCV(".lib"))) // This is usually for import lib which is tiny but not sure if we output any full libs
+				return 2ull * 1024 * 1024 * 1024;
 			if (file.EndsWith(TCV(".dll")) || file.EndsWith(TCV(".exe")))
 				return 4ull * 1024 * 1024 * 1024;
 			return Super::FileTypeMaxSize(file, isSystemOrTempFile);

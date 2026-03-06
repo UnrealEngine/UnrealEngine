@@ -619,6 +619,7 @@ LPVOID Detoured_VirtualAlloc(LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocation
 BOOL Detoured_GetQueuedCompletionStatusEx(HANDLE CompletionPort, LPOVERLAPPED_ENTRY lpCompletionPortEntries, ULONG ulCount, PULONG ulNumEntriesRemoved, DWORD dwMilliseconds, BOOL fAlertable)
 {
 	DETOURED_CALL(GetQueuedCompletionStatusEx);
+	UBA_ASSERT(!isDetouredHandle(CompletionPort));
 	DEBUG_LOG_TRUE(L"GetQueuedCompletionStatusEx", L"%llu (Timeout: %ums)", u64(CompletionPort), dwMilliseconds);
 	bool res = True_GetQueuedCompletionStatusEx(CompletionPort, lpCompletionPortEntries, ulCount, ulNumEntriesRemoved, dwMilliseconds, fAlertable);
 	if (res)
@@ -1010,7 +1011,7 @@ BOOL Detoured_SetEndOfFile(HANDLE hFile)
 		FileInfo& fi = *dh.fileObject->fileInfo;
 		if (MemoryFile* mf = fi.memoryFile)
 		{
-			DEBUG_LOG_DETOURED(L"SetEndOfFile (MEMORY)", L"%llu (%ls) -> Success", uintptr_t(hFile), HandleToName(hFile));
+			DEBUG_LOG_DETOURED(L"SetEndOfFile (MEMORY)", L"%llu NewSize: %llu (%ls) -> Success", uintptr_t(hFile), mf->writtenSize, HandleToName(hFile));
 			mf->writtenSize = dh.pos;
 			mf->isReported = false;
 			mf->EnsureCommitted(dh, mf->writtenSize);
@@ -3204,7 +3205,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 
 	bool isChild = true;
 	// We don't care about tracking mspdbsrv or vctip.. they are services just spawned by this process
-	if (testName.Contains(L"mspdbsrv.exe") || testName.Contains(L"vctip.exe") || testName.Contains(L"git.exe"))
+	if (testName.Contains(L"mspdbsrv.exe") || testName.Contains(L"vctip.exe"))
 	{
 		if (!g_runningRemote)
 		{
@@ -3386,13 +3387,15 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	//	(void)siex;
 	//}
 
-	lpStartupInfo->dwFlags |= STARTF_USESHOWWINDOW;
-	lpStartupInfo->wShowWindow = SW_HIDE;
-
 	if (g_rules->AllowDetach())
 		dwCreationFlags |= DETACHED_PROCESS;
 	else if (!g_setStdHandleCalled) // If console mode has been called there are probably some sort of stdin/out rerouting stuff.. so let's not set CREATE_NO_WINDOW
 		dwCreationFlags |= CREATE_NO_WINDOW;
+	else
+	{
+		lpStartupInfo->dwFlags |= STARTF_USESHOWWINDOW;
+		lpStartupInfo->wShowWindow = SW_HIDE;
+	}
 
 	dwCreationFlags |= CREATE_SUSPENDED;
 	BOOL res = true;
@@ -4178,6 +4181,7 @@ BOOL Detoured_SetHandleInformation(HANDLE hObject, DWORD dwMask, DWORD dwFlags)
 {
 	DETOURED_CALL(SetHandleInformation);
 	DEBUG_LOG_TRUE(L"SetHandleInformation", L"%llu", uintptr_t(hObject));
+	UBA_ASSERT(isDetouredHandle(hObject));
 	return True_SetHandleInformation(hObject, dwMask, dwFlags); // Calls NtQueryObject and NtSetInformationObject internally
 }
 
@@ -4507,7 +4511,13 @@ BOOL Detoured_FlushConsoleInputBuffer(HANDLE hConsoleInput)
 {
 	DETOURED_CALL(FlushConsoleInputBuffer);
 	DEBUG_LOG_DETOURED(L"FlushConsoleInputBuffer", L"");
-	return True_FlushConsoleInputBuffer(hConsoleInput);
+	HANDLE trueHandle = hConsoleInput;
+	if (isDetouredHandle(hConsoleInput))
+	{
+		trueHandle = asDetouredHandle(hConsoleInput).trueHandle;
+		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+	}
+	return True_FlushConsoleInputBuffer(trueHandle);
 }
 
 BOOL Detoured_SetConsoleTextAttribute(HANDLE hConsoleOutput, WORD wAttributes)
