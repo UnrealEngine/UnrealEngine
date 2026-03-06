@@ -93,6 +93,8 @@ UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FIntVector3)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FIntVector4)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FRotator)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FTransform)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FBox)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FSphere)
 
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowSelection)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowTransformSelection)
@@ -101,6 +103,7 @@ UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowFaceSelection)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowGeometrySelection)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowMaterialSelection)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowCurveSelection)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowPointsSelection)
 
 struct IDataflowTypePolicy
 {
@@ -387,7 +390,7 @@ struct FDataflowStringTypePolicy :
 };
 
 struct FDataflowSelectionTypePolicy :
-	public TDataflowMultiTypePolicy<FDataflowTransformSelection, FDataflowVertexSelection, FDataflowFaceSelection, FDataflowGeometrySelection, FDataflowMaterialSelection, FDataflowCurveSelection>
+	public TDataflowMultiTypePolicy<FDataflowTransformSelection, FDataflowVertexSelection, FDataflowFaceSelection, FDataflowGeometrySelection, FDataflowMaterialSelection, FDataflowCurveSelection, FDataflowPointsSelection>
 {
 };
 
@@ -771,3 +774,4 @@ struct FDataflowConverter<FRotator>
 		}
 	}
 };
+

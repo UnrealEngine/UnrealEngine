@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Dataflow/DataflowTypePolicy.h"
+#include "Misc/TVariant.h"
 
 #include "DataflowAnyType.generated.h"
 
@@ -46,6 +47,20 @@ struct FDataflowUStructTypes : public FDataflowAnyType
 	GENERATED_BODY()
 };
 
+UENUM()
+enum class EDataflowNumericType : uint8
+{
+	Double UMETA(DisplayName = "double"),
+	Float UMETA(DisplayName = "float"),
+	Int64 UMETA(DisplayName = "int64"),
+	UInt64 UMETA(DisplayName = "uint64"),
+	Int32 UMETA(DisplayName = "int32"),
+	UInt32 UMETA(DisplayName = "uint32"),
+	Int16 UMETA(DisplayName = "int16"),
+	UInt16 UMETA(DisplayName = "uint16"),
+	Int8 UMETA(DisplayName = "int8"),
+	UInt8 UMETA(DisplayName = "uint8")
+};
 
 /**
 * Numeric types

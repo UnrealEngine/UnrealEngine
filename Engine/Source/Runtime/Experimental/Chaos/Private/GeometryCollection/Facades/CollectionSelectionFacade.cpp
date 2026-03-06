@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "GeometryCollection/Facades/CollectionSelectionFacade.h"
+#include "GeometryCollection/TransformCollection.h"
+#include "GeometryCollection/GeometryCollection.h"
 
 namespace GeometryCollection::Facades
 {
@@ -190,6 +192,165 @@ namespace GeometryCollection::Facades
 		}
 	}
 
+	// ------------------------------------------------------------------------------------------------------------------------------------
+
+	void FSelectionFacade::AddSelectionToCollection(const FName InGroupName,
+		const TBitArray<>& InSelectionArray,
+		const FString InAttribute,
+		const bool bStoreAsFloat)
+	{
+		if (Collection)
+		{
+			const FName AttrName = FName(*InAttribute);
+
+			if (Collection->NumElements(InGroupName) == InSelectionArray.Num())
+			{
+				if (!Collection->HasAttribute(AttrName, InGroupName))
+				{
+					if (bStoreAsFloat)
+					{
+						TManagedArray<float>& Attr = Collection->AddAttribute<float>(AttrName, InGroupName);
+
+						for (int32 Idx = 0; Idx < InSelectionArray.Num(); ++Idx)
+						{
+							Attr[Idx] = InSelectionArray[Idx] ? 1.f : 0.f;
+						}
+					}
+					else
+					{
+						TManagedArray<bool>& Attr = Collection->AddAttribute<bool>(AttrName, InGroupName);
+
+						for (int32 Idx = 0; Idx < InSelectionArray.Num(); ++Idx)
+						{
+							Attr[Idx] = InSelectionArray[Idx];
+						}
+					}
+
+					RegisterSelectionInCollection(InGroupName, InAttribute);
+				}
+			}
+		}
+	}
+
+	// ------------------------------------------------------------------------------------------------------------------------------------
+
+	void FSelectionFacade::RegisterSelectionInCollection(const FName InGroupName, FString InAttribute)
+	{
+		static const FName SelectionsGroup = "Selections";
+		static const FName SelectionName = "Name";
+		static const FName TypeName = "Type";
+		
+		if (Collection)
+		{
+			Collection->AddElements(1, SelectionsGroup);
+
+			const FName AttrName = FName(*InAttribute);
+		
+			if (!Collection->HasAttribute(SelectionName, SelectionsGroup))
+			{
+				TManagedArray<FString>& NameAttr = Collection->AddAttribute<FString>(SelectionName, SelectionsGroup);
+			}
+			if (!Collection->HasAttribute(TypeName, SelectionsGroup))
+			{
+				TManagedArray<FString>& TypeAttr = Collection->AddAttribute<FString>(TypeName, SelectionsGroup);
+			}
+
+			TManagedArray<FString>* NameAttr = Collection->FindAttributeTyped<FString>(SelectionName, SelectionsGroup);
+			TManagedArray<FString>* TypeAttr = Collection->FindAttributeTyped<FString>(TypeName, SelectionsGroup);
+
+			if (NameAttr && TypeAttr)
+			{
+				const int32 NumElems = NameAttr->Num();
+
+				(*NameAttr)[NumElems - 1] = InAttribute;
+				(*TypeAttr)[NumElems - 1] = InGroupName.ToString();
+			}
+		}
+	}
+
+	// ------------------------------------------------------------------------------------------------------------------------------------
+
+	FSelectionFacade::EErrorCode FSelectionFacade::GetSelectionFromCollection(const FName InGroupName, const FString& InAttribute, TBitArray<>& OutSelectionArray) const
+	{
+		static const FName SelectionsGroup = "Selections";
+		static const FName SelectionName = "Name";
+		static const FName TypeName = "Type";
+
+		if (ConstCollection.HasGroup(SelectionsGroup))
+		{
+			const FName AttrName = FName(*InAttribute);
+
+			const TManagedArray<FString>* NameAttr = ConstCollection.FindAttributeTyped<FString>(SelectionName, SelectionsGroup);
+			const TManagedArray<FString>* TypeAttr = ConstCollection.FindAttributeTyped<FString>(TypeName, SelectionsGroup);
+
+			if (NameAttr && TypeAttr && ConstCollection.HasAttribute(AttrName, InGroupName))
+			{
+				FManagedArrayCollection::EArrayType AttrType = ConstCollection.GetAttributeType(AttrName, InGroupName);
+
+				const TManagedArray<bool>* BoolAttr = nullptr;
+				const TManagedArray<float>* FloatAttr = nullptr;
+
+				if (AttrType == FManagedArrayCollection::EArrayType::FBoolType)
+				{
+					BoolAttr = ConstCollection.FindAttributeTyped<bool>(AttrName, InGroupName);
+				}
+				else if (AttrType == FManagedArrayCollection::EArrayType::FFloatType)
+				{
+					FloatAttr = ConstCollection.FindAttributeTyped<float>(AttrName, InGroupName);
+				}
+
+				bool bAttrFound = false;
+				for (int32 Idx = 0; Idx < NameAttr->Num(); ++Idx)
+				{
+					if ((*NameAttr)[Idx] == InAttribute && (*TypeAttr)[Idx] == InGroupName.ToString())
+					{
+						bAttrFound = true;
+
+						if (BoolAttr)
+						{
+							OutSelectionArray = BoolAttr->GetConstArray();
+
+							return EErrorCode::None;
+						}
+						else if (FloatAttr)
+						{
+							const int32 NumElems = FloatAttr->Num();
+
+							OutSelectionArray.Init(false, NumElems);
+
+							for (int32 Idx2 = 0; Idx2 < NumElems; ++Idx2)
+							{
+								if ((*FloatAttr)[Idx2] > 0.f)
+								{
+									OutSelectionArray[Idx2] = true;
+								}
+							}
+
+							return EErrorCode::None;
+						}
+						else
+						{
+							return EErrorCode::AttributeCantBeFound;
+						}
+					}
+				}
+
+				if (!bAttrFound)
+				{
+					return EErrorCode::AttributeCantBeFound;
+				}
+			}
+			else
+			{
+				return EErrorCode::AttributeCantBeFound;
+			}
+		}
+		else
+		{
+			return EErrorCode::SelectionGroupCantBeFound;
+		}
+
+		return EErrorCode::None;
+	}
+
 };
-
-

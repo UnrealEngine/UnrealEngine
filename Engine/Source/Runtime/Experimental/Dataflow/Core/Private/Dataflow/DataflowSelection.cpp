@@ -16,6 +16,11 @@ void FDataflowSelection::Initialize(const FDataflowSelection& Other)
 	SelectionArray = Other.SelectionArray;
 }
 
+void FDataflowSelection::Initialize(const TBitArray<>& Other)
+{
+	SelectionArray = Other;
+}
+
 void FDataflowSelection::InitializeFromCollection(const FManagedArrayCollection& InCollection, bool Value)
 {
 	SelectionArray.Init(Value, InCollection.NumElements(GroupName));
@@ -24,6 +29,11 @@ void FDataflowSelection::InitializeFromCollection(const FManagedArrayCollection&
 void FDataflowSelection::Clear()
 {
 	SelectionArray.Init(false, SelectionArray.Num());
+}
+
+int32 FDataflowSelection::Num() const 
+{ 
+	return SelectionArray.Num(); 
 }
 
 void FDataflowSelection::AsArrayValidated(TArray<int32>& OutSelectionArr, const FManagedArrayCollection& InCollection) const
@@ -52,6 +62,11 @@ TArray<int32> FDataflowSelection::AsArrayValidated(const FManagedArrayCollection
 	TArray<int32> SelectionArr;
 	AsArrayValidated(SelectionArr, InCollection);
 	return SelectionArr;
+}
+
+void FDataflowSelection::SetGroupName(const FName& InGroupName)
+{
+	GroupName = InGroupName;
 }
 
 void FDataflowSelection::AsArray(TArray<int32>& SelectionArr) const
@@ -194,7 +209,7 @@ void FDataflowSelection::SetWithMask(const bool Value, const FDataflowSelection&
 	}
 }
 
-void FDataflowSelection::SetSelected(TArray<int32> Indices)
+void FDataflowSelection::SetSelected(const TArray<int32>& Indices)
 {
 	for (int32 Idx = 0; Idx < Indices.Num(); ++Idx)
 	{
@@ -203,6 +218,23 @@ void FDataflowSelection::SetSelected(TArray<int32> Indices)
 			SetSelected(Indices[Idx]);
 		}
 	}
+}
+
+bool FDataflowSelection::SetSelectedWithCheck(const TArray<int32>& Indices)
+{
+	for (int32 Idx = 0; Idx < Indices.Num(); ++Idx)
+	{
+		if (SelectionArray.IsValidIndex(Indices[Idx]))
+		{
+			SetSelected(Indices[Idx]);
+		}
+		else
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 bool FDataflowSelection::IsValidForCollection(const FManagedArrayCollection& InCollection) const

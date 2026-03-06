@@ -22,13 +22,14 @@ struct FDataflowSelection
 
 	DATAFLOWCORE_API void Initialize(int32 NumBits, bool Value);
 	DATAFLOWCORE_API void Initialize(const FDataflowSelection& Other);
+	DATAFLOWCORE_API void Initialize(const TBitArray<>& Other);
 	DATAFLOWCORE_API void InitializeFromCollection(const FManagedArrayCollection& InCollection, bool Value);
 	DATAFLOWCORE_API void Clear();
-	int32 Num() const { return SelectionArray.Num(); }
+	DATAFLOWCORE_API int32 Num() const;
 	DATAFLOWCORE_API int32 NumSelected() const;
 	DATAFLOWCORE_API bool AnySelected() const;
 
-	bool IsValid() const;
+	DATAFLOWCORE_API bool IsValid() const;
 
 	inline bool IsValidIndex(int32 Idx) const
 	{
@@ -36,13 +37,16 @@ struct FDataflowSelection
 	}
 	bool IsSelected(int32 Idx) const { return SelectionArray[Idx]; }
 	void SetSelected(int32 Idx) { SelectionArray[Idx] = true; }
-	DATAFLOWCORE_API void SetSelected(TArray<int32> Indices);
+	DATAFLOWCORE_API void SetSelected(const TArray<int32>& Indices);
+	DATAFLOWCORE_API bool SetSelectedWithCheck(const TArray<int32>& Indices);
 	void SetNotSelected(int32 Idx) { SelectionArray[Idx] = false; }
 	DATAFLOWCORE_API void AsArray(TArray<int32>& SelectionArr) const;
 	DATAFLOWCORE_API TArray<int32> AsArray() const;
 	DATAFLOWCORE_API void AsArrayValidated(TArray<int32>& SelectionArr, const FManagedArrayCollection& InCollection) const;
 	DATAFLOWCORE_API TArray<int32> AsArrayValidated(const FManagedArrayCollection& InCollection) const;
 	
+	DATAFLOWCORE_API void SetGroupName(const FName& InGroupName);
+
 	/**
 	 * Sets the selection from a sparse array (it only contains the indices of the selected items)
 	 * @return true if all indices were successfully set, false if some indices were invalid and could not be set
@@ -160,6 +164,19 @@ struct FDataflowCurveSelection : public FDataflowSelection
 	{}
 };
 
+USTRUCT()
+struct FDataflowPointsSelection : public FDataflowSelection
+{
+	GENERATED_USTRUCT_BODY()
+
+	inline static const FName PointsGroupName = "Points";
+
+	FDataflowPointsSelection()
+		: FDataflowSelection(PointsGroupName)
+	{
+	}
+};
+
 UENUM(BlueprintType)
 enum class EDataflowSelectionType : uint8
 {
@@ -168,5 +185,7 @@ enum class EDataflowSelectionType : uint8
 	Faces UMETA(DisplayName = "Faces"),
 	Geometry UMETA(DisplayName = "Geometry"),
 	Curves UMETA(DisplayName = "Curves"),
+	Points UMETA(DisplayName = "Points"),
+	Material UMETA(DisplayName = "Material"),
 };
 
