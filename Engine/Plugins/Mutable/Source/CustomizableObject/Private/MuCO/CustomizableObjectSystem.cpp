@@ -2421,8 +2421,7 @@ namespace impl
 			[OperationData](float RemainingTime)
 			{
 				Task_Game_Callbacks(OperationData);
-			},
-			false);
+			});
 	}
 	
 	
@@ -2819,7 +2818,6 @@ namespace impl
 		{
 			Task_Game_ConvertResources(Operation);
 		},
-		false,
 		{Game_LoadUnrealAssets, Mutable_PrepareTextures});
 	}
 } // namespace impl
@@ -3013,8 +3011,7 @@ void UCustomizableObjectSystemPrivate::MainTick(const bool bBlocking)
 	if (IsEngineExitRequested())
 	{	
 		// TODO BEGIN. Remove once UE-281921  
-		MutableTaskGraph.UnlockMutableThread();
-   		MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(true, false);
+		MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(true, false);
 		// TODO END
 
 		return;
@@ -3548,7 +3545,6 @@ void UCustomizableObjectSystemPrivate::StartUpdate(const TSharedRef<FUpdateConte
 		{
 			impl::Task_Game_StartUpdate(Context);
 		},
-		true,
 		{ LastUpdateMutableTask });
 }
 

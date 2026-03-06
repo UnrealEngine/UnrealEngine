@@ -298,7 +298,7 @@ namespace UE::Mutable::Private
 		{
 			DataType = EDataType::Mesh;
 		}
-			
+		
 		RomLoadOp->StreamID = ModelReader->BeginReadBlock(&Model, RomIndex, RomLoadOp->StreamBuffer.GetData(), RomSize, DataType, &Callback);
 		if (RomLoadOp->StreamID < 0)
 		{
@@ -307,7 +307,7 @@ namespace UE::Mutable::Private
 		
 		Tasks::TTask<TManagedPtr<const Type>> Task = Tasks::Launch(UE_SOURCE_LOCATION, [Reader = ModelReader, RomLoadOp]() -> TManagedPtr<const Type>
 		{
-			bool bSuccess = Reader->EndRead(RomLoadOp->StreamID);
+			const bool bSuccess = Reader->EndRead(RomLoadOp->StreamID);
 			if (!bSuccess)
 			{
 				return nullptr;

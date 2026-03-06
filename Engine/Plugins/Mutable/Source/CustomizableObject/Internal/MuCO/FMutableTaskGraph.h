@@ -47,18 +47,15 @@ class FMutableTaskGraph
 		FString DebugName;
 		TUniqueFunction<void(float)> Body;
 		TArray<UE::Tasks::FTask> Prerequisites;
-		bool bLockMutableThread = false;
-	
+		
 		/** Check if all the dependencies of this task have been completed. */
 		bool AreDependenciesComplete() const;
 	};
 	
 public:
-	FMutableTaskGraph();
-
 	~FMutableTaskGraph();
 
-	void AddGameThreadTask(const TCHAR* DebugName, TUniqueFunction<void(float)>&& TaskBody, bool bLockMutableThread = false, const TArray<UE::Tasks::FTask>& Prerequisites = {});
+	void AddGameThreadTask(const TCHAR* DebugName, TUniqueFunction<void(float)>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
 	
 	/** Create and launch a task on the Mutable Thread with Normal priority. */
 	UE::Tasks::FTask AddMutableThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
@@ -77,9 +74,6 @@ public:
 	  * Return false if not found or running. */
 	bool CancelMutableThreadTaskLowPriority(uint32 Id);
 	
-	/** Create and launch a task on Any Thread. */
-	void AddAnyThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody) const;
-
 	/** Wait for all Mutable Thread tasks. */
 	void WaitForMutableTasks();
 
@@ -95,21 +89,6 @@ public:
 	
 	int32 GetRemainingWork() const;
 
-private:
-	/** Lock, as soon as possible, the Mutable Thread. */
-	void AsyncLockMutableThread();
-
-	/** Check if the Mutable Thread is locked. */
-	bool IsMutableThreadLocked() const;
-
-	/** Check if the Mutable Thread is locked without using the lock. Does not update the region. */
-	bool IsMutableThreadLockedNoLock() const;
-
-public: 
-	/** Unlock the Mutable Thread. Releases all blocked tasks. */
-	void UnlockMutableThread(); // TODO Make private once UE-281921
-
-private:
 	/** A Mutable Task Low Priority will only be launched if:
 	 * - No other low priority task is running.
 	 * - Is allowed to launch low priority tasks.
@@ -148,14 +127,6 @@ private:
 
 	/** Last Mutable Task launched to the TaskGraph system. Low and normal priority. */
 	UE::Tasks::FTask LastMutableTask;
-
-	/** Last Mutable Task launched before locking the Mutable Thread. Once completed the Mutable Thread will be considered locked. */
-	UE::Tasks::FTask LastMutableTaskBeforeLock;
-	
-	/** Event to block upcoming tasks when the Mutable Thread is locked.
-	 *  Completed = Mutable Thread lock has been requested. May not be locked due to tasks still running (see LastMutableTaskBeforeLock).
-	 *  Not Completed = Mutable Thread unlocked. */
-	UE::Tasks::FTaskEvent MutableThreadUnlockEvent { UE_SOURCE_LOCATION };
 	
 	mutable FCriticalSection CriticalSectionLastGenerationTask;
 	mutable FCriticalSection CriticalSectionLastImageStreaming;

@@ -70,9 +70,6 @@ bool FUnrealMutableModelBulkReader::PrepareStreamingForObject(UCustomizableObjec
 	// See if we can free previuously allocated resources.
 	for (int32 ObjectIndex = 0; ObjectIndex < Objects.Num(); )
 	{
-		// Close open file handles
-		Objects[ObjectIndex].ReadFileHandles.Empty();
-
 		if (!Objects[ObjectIndex].Model.Pin() && Objects[ObjectIndex].CurrentReadRequests.IsEmpty())
 		{
 			Objects.RemoveAtSwap(ObjectIndex);
@@ -427,22 +424,31 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 				});
 		}
 
-		TSharedPtr<IAsyncReadFileHandle>& Found = ObjectData->ReadFileHandles.FindOrAdd(Block->FileId);
-		if (!Found)
+		TSharedPtr<IAsyncReadFileHandle> FileHandle;
+		for (const TTuple<FOperationID, FReadRequest>& Pair : ObjectData->CurrentReadRequests)
 		{
-			FString FilePath = Private::MakeBlockFilePath(ObjectData->BulkFilePrefix, *Block);
-			Found = MakeShareable(FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*FilePath));
-
-			if (!Found)
+			if (Pair.Value.FileId == Block->FileId)
+			{
+				FileHandle = Pair.Value.FileHandle;
+				break;
+			}
+		}
+		
+		if (!FileHandle)
+		{
+			const FString FilePath = Private::MakeBlockFilePath(ObjectData->BulkFilePrefix, *Block);
+			FileHandle = MakeShareable(FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*FilePath));
+			
+			if (!FileHandle)
 			{
 				UE_LOG(LogMutable, Error, TEXT("Failed to create AsyncReadFileHandle. File Path [%s]."), *FilePath);
 				check(false);
 				return -1;
 			}
 		}
-
-		TSharedPtr<IAsyncReadFileHandle> FileHandle = Found;
-
+	
+		ReadRequest.FileId = Block->FileId;
+		ReadRequest.FileHandle = FileHandle;
 		ReadRequest.FileReadRequest = MakeShareable(FileHandle->ReadRequest(
 			sizeof(MutableCompiledDataStreamHeader) + Block->Offset,
 			Size,
