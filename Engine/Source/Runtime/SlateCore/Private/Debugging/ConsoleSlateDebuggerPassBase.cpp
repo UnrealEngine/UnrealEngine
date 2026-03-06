@@ -49,7 +49,6 @@ void FConsoleSlateDebuggerPassBase::LoadConfig()
 	FString Text;
 	if (GConfig->GetString(*Section, TEXT("bDebugGameWindowOnly"), Text, *GEditorPerProjectIni))
 	{
-		UE_LOGF(LogSlateDebugger, Warning, "[%S] bDebugGameWindowOnly is deprecated, use bDebugProjectContentOnly instead", *Section);
 		bDebugProjectContentOnly = FCString::ToBool(*Text);
 	}
 
