@@ -82,7 +82,7 @@ namespace UE::Mutable::Private
 {
 	TAutoConsoleVariable<bool> CVarAllowMulticompose(
 		TEXT("mutable.AllowImageMulticompose"),
-		false,
+		true,
 		TEXT("If set to true, enables the use of multicompose."),
 		ECVF_Default);
 
