@@ -820,9 +820,12 @@ UInstancedActorsData& AInstancedActorsManager::GetOrCreateActorInstanceData(TSub
 
 		// Add EditorPreviewISMComponents to the known ISMComponent-to-InstanceData map (ISMComponentToInstanceDataMap)
 		// so that we can identify Instanced Actors instances by ISM instance id coming from one of the EditorPreviewISMComponents
-		// (like when the instance is clicked in the editor). 
-		// @see ActorInstanceHandleFromFSMInstanceId 
-		RegisterInstanceDatasComponents(*NewInstanceData, NewInstanceData->EditorPreviewISMComponents);		
+		// (like when the instance is clicked in the editor).
+		// @see ActorInstanceHandleFromFSMInstanceId
+		RegisterInstanceDatasComponents(*NewInstanceData, NewInstanceData->EditorPreviewISMComponents);
+
+		// Allow subclasses to customize the freshly created preview ISMCs (e.g. apply material overrides).
+		NewInstanceData->OnEditorPreviewISMCsCreated();
 	}
 
 	// Cache asset bounds for use during instance population

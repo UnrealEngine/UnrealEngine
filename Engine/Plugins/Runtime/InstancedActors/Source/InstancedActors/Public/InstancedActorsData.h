@@ -152,6 +152,14 @@ protected:
 	{
 	}
 
+#if WITH_EDITOR
+	// Called from GetOrCreateActorInstanceData after EditorPreviewISMComponents are first created,
+	// allowing subclasses to customize them (e.g. apply material overrides).
+	virtual void OnEditorPreviewISMCsCreated()
+	{
+	}
+#endif
+
 	// Delimiting tag set to group sets of instances
 	UPROPERTY(VisibleAnywhere, Category=InstancedActors)
 	FInstancedActorsTagSet AdditionalTags;
