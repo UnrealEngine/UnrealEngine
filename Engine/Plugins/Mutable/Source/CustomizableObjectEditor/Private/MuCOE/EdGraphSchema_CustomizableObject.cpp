@@ -931,7 +931,6 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 		return *Result;
 	}
 
-	unimplemented();
 	return FLinearColor::Black;
 }
 
