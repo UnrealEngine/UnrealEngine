@@ -197,12 +197,12 @@ namespace AutomationTool
             {
                 throw new AutomationException("GenerateDistillFileSets did not produce a manifest for {0}.", ProjectFile);
             }
-            var Lines = new List<string>(ReadAllLines(ManifestFile));
+			List<string> Lines = new List<string>(ReadAllLines(ManifestFile));
             if (Lines.Count < 1)
             {
                 throw new AutomationException("GenerateDistillFileSets for {0} did not produce any files.", ProjectFile);
             }
-            var Result = new List<FileReference>();
+			List<FileReference> Result = new List<FileReference>();
             foreach (var ThisFile in Lines)
             {
                 var TestFile = CombinePaths(ThisFile);
@@ -210,9 +210,9 @@ namespace AutomationTool
                 {
                     throw new AutomationException("GenerateDistillFileSets produced {0}, but {1} doesn't exist.", ThisFile, TestFile);
                 }
-                // we correct the case here
-                var TestFileInfo = new FileInfo(TestFile);
-                var FinalFile = new FileReference(TestFileInfo);
+				// we correct the case here
+				FileInfo TestFileInfo = new FileInfo(TestFile);
+				FileReference FinalFile = new FileReference(TestFileInfo);
                 if (!FileReference.Exists(FinalFile))
                 {
                     throw new AutomationException("GenerateDistillFileSets produced {0}, but {1} doesn't exist.", ThisFile, FinalFile);
@@ -563,7 +563,7 @@ namespace AutomationTool
 			}
 			else
 			{
-				var Branch = new BranchInfo();
+				BranchInfo Branch = new BranchInfo();
 				var GameProj = Branch.FindGame(OriginalProjectName);
 				if (GameProj != null)
 				{

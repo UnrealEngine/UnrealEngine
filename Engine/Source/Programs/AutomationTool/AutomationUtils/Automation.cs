@@ -325,7 +325,7 @@ namespace AutomationTool
 					finally
 					{
 						// dispose of the class if necessary
-						var CommandDisposable = Command as IDisposable;
+						IDisposable CommandDisposable = Command as IDisposable;
 						if (CommandDisposable != null)
 						{
 							CommandDisposable.Dispose();

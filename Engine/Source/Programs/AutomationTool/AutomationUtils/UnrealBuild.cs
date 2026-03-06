@@ -560,7 +560,7 @@ namespace AutomationTool
 			//////////////////////////////////////
 
 			// make a set of unique platforms involved
-			var UniquePlatforms = new List<UnrealTargetPlatform>();
+			List<UnrealTargetPlatform> UniquePlatforms = new List<UnrealTargetPlatform>();
 			foreach (var Target in InAgenda.Targets)
 			{
 				if (!UniquePlatforms.Contains(Target.Platform))

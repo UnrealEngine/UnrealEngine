@@ -101,7 +101,7 @@ namespace SheetsHelper
 			{
 				UserCredential credential;
 
-				using (var stream =
+				using (FileStream stream =
 					new FileStream(SecretKeyPath, FileMode.Open, FileAccess.Read))
 				{
 					string credPath = System.Environment.GetFolderPath(
@@ -190,10 +190,10 @@ namespace SheetsHelper
 
 			if (Sheet != null)
 			{
-				var Request = new Request();
+				Request Request = new Request();
 				Request.DeleteSheet = new DeleteSheetRequest();
 				Request.DeleteSheet.SheetId = Sheet.Properties.SheetId;
-				var BatchRequest = new BatchUpdateSpreadsheetRequest();
+				BatchUpdateSpreadsheetRequest BatchRequest = new BatchUpdateSpreadsheetRequest();
 
 				BatchRequest.Requests = new List<Request> { Request };
 
@@ -205,13 +205,13 @@ namespace SheetsHelper
 
 		public SheetWrapper AddSheet(string Title, int Index = 0)
 		{
-			var Request = new Request();
+			Request Request = new Request();
 			Request.AddSheet = new AddSheetRequest();
 			Request.AddSheet.Properties = new SheetProperties();
 			Request.AddSheet.Properties.Title = Title;
 			Request.AddSheet.Properties.Index = Index;
 
-			var BatchRequest = new BatchUpdateSpreadsheetRequest();
+			BatchUpdateSpreadsheetRequest BatchRequest = new BatchUpdateSpreadsheetRequest();
 
 			BatchRequest.Requests = new List<Request> { Request };
 
@@ -244,7 +244,7 @@ namespace SheetsHelper
 		/// </summary>
 		public void BatchAddSheet(string Title, int index = 0)
         {
-            var Request = new Request();
+			Request Request = new Request();
             Request.AddSheet = new AddSheetRequest();
             Request.AddSheet.Properties = new SheetProperties();
             Request.AddSheet.Properties.Title = Title;
@@ -262,7 +262,7 @@ namespace SheetsHelper
 		/// </summary>
 		public void BatchAppendDimension(SheetWrapper Sheet, int RowsOrColumnsToAppend = 1, ESheetsDimension Dimension = ESheetsDimension.ROWS)
         {
-            var Request = new Request();
+			Request Request = new Request();
             Request.AppendDimension = new AppendDimensionRequest();
             Request.AppendDimension.SheetId = Sheet.SheetID;
             Request.AppendDimension.Length = RowsOrColumnsToAppend;
@@ -289,14 +289,14 @@ namespace SheetsHelper
 		/// </summary>
 		public void BatchInsertDimension(SheetWrapper Sheet, int RowsOrColumnsToAppend = 1, int StartIndex = 0, ESheetsDimension Dimension = ESheetsDimension.ROWS, bool? bInheritFromBefore = null)
         {
-            var Range = new DimensionRange();
+			DimensionRange Range = new DimensionRange();
             Range.SheetId = Sheet.SheetID;
             Range.StartIndex = StartIndex;
             Range.EndIndex = StartIndex + RowsOrColumnsToAppend;
             Range.Dimension = Enum.GetName(typeof(ESheetsDimension), Dimension);
 
-            // create a request to insert the dimension
-            var Request = new Request();
+			// create a request to insert the dimension
+			Request Request = new Request();
             Request.InsertDimension = new InsertDimensionRequest();
             Request.InsertDimension.Range = Range;
             Request.InsertDimension.InheritFromBefore = bInheritFromBefore;
@@ -461,20 +461,20 @@ namespace SheetsHelper
 			 */
 
 			// define the range
-			var Range = new DimensionRange();
+			DimensionRange Range = new DimensionRange();
 			Range.SheetId = SheetID;
 			Range.StartIndex = RowIndex;
 			Range.EndIndex = RowIndex + RowCount;
 			Range.Dimension = "ROWS";
 
 			// create a request to insert the dimension
-			var Request = new Request();
+			Request Request = new Request();
 			Request.InsertDimension = new InsertDimensionRequest();
 			Request.InsertDimension.Range = Range;
 			Request.InsertDimension.InheritFromBefore = false;
 
 			// Request to update the spreadsheet
-			var BatchRequest = new BatchUpdateSpreadsheetRequest();
+			BatchUpdateSpreadsheetRequest BatchRequest = new BatchUpdateSpreadsheetRequest();
 			BatchRequest.Requests = new List<Request> { Request };
 
 			SheetsUtils.TryCheckQuotaSync();
@@ -485,18 +485,18 @@ namespace SheetsHelper
 
         public void AppendColumns(int ColumnCount)
         {
-            /*
+			/*
 			 * https://developers.google.com/sheets/samples/rowcolumn
 			 */
 
-            // create a request to insert the dimension
-            var Request = new Request();
+			// create a request to insert the dimension
+			Request Request = new Request();
             Request.AppendDimension = new AppendDimensionRequest();
             Request.AppendDimension.Length = ColumnCount;
             Request.AppendDimension.Dimension = "Columns";
 
-            // Request to update the spreadsheet
-            var BatchRequest = new BatchUpdateSpreadsheetRequest();
+			// Request to update the spreadsheet
+			BatchUpdateSpreadsheetRequest BatchRequest = new BatchUpdateSpreadsheetRequest();
             BatchRequest.Requests = new List<Request> { Request };
 
 			SheetsUtils.TryCheckQuotaSync();
@@ -512,13 +512,13 @@ namespace SheetsHelper
 			 */
 
 			// create a request to insert the dimension
-			var Request = new Request();
+			Request Request = new Request();
 			Request.AppendDimension = new AppendDimensionRequest();
 			Request.AppendDimension.Length = RowCount;
 			Request.AppendDimension.Dimension = "Rows";
 
 			// Request to update the spreadsheet
-			var BatchRequest = new BatchUpdateSpreadsheetRequest();
+			BatchUpdateSpreadsheetRequest BatchRequest = new BatchUpdateSpreadsheetRequest();
 			BatchRequest.Requests = new List<Request> { Request };
 
 			SheetsUtils.TryCheckQuotaSync();

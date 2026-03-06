@@ -1171,7 +1171,7 @@ namespace AutomationTool
                     var PortString = Command.ParseParamValue("port");
                     if (String.IsNullOrEmpty(PortString) == false)
                     {
-                        var Ports = new ParamList<string>(PortString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
+						ParamList<string> Ports = new ParamList<string>(PortString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
                         foreach (var P in Ports)
                         {
                             this.Port.Add(P);
@@ -1194,7 +1194,7 @@ namespace AutomationTool
                     var MapsString = Command.ParseParamValue("MapsToCook");
                     if (String.IsNullOrEmpty(MapsString) == false)
                     {
-                        var MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
+						ParamList<string> MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
                         foreach ( var M in MapNames ) 
                         {
                             this.MapsToCook.Add( M );
@@ -1216,7 +1216,7 @@ namespace AutomationTool
 					var MapsString = Command.ParseParamValue("MapIniSectionsToCook");
 					if (String.IsNullOrEmpty(MapsString) == false)
 					{
-						var MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
+						ParamList<string> MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
 						foreach (var M in MapNames)
 						{
 							this.MapIniSectionsToCook.Add(M);
@@ -1253,7 +1253,7 @@ namespace AutomationTool
 					var MapsString = Command.ParseParamValue("MapsToRebuildLightMaps");
 					if (String.IsNullOrEmpty(MapsString) == false)
 					{
-						var MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
+						ParamList<string> MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
 						foreach (var M in MapNames)
 						{
 							this.MapsToRebuildLightMaps.Add(M);
@@ -1275,7 +1275,7 @@ namespace AutomationTool
                     var MapsString = Command.ParseParamValue("MapsToRebuildHLODMaps");
                     if (String.IsNullOrEmpty(MapsString) == false)
                     {
-                        var MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
+						ParamList<string> MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
                         foreach (var M in MapNames)
                         {
                             this.MapsToRebuildHLODMaps.Add(M);
@@ -1297,7 +1297,7 @@ namespace AutomationTool
 					var TitleString = Command.ParseParamValue("TitleID");
 					if (String.IsNullOrEmpty(TitleString) == false)
 					{
-						var TitleIDs = new ParamList<string>(TitleString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
+						ParamList<string> TitleIDs = new ParamList<string>(TitleString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
 						foreach (var T in TitleIDs)
 						{
 							this.TitleID.Add(T);

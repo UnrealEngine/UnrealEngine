@@ -1032,7 +1032,7 @@ namespace AutomationTool
 				yield break;
 			}
 
-			using (var Reader = new StringReader(Str))
+			using (StringReader Reader = new StringReader(Str))
 			{
 				string line = Reader.ReadLine();
 				while (line != null)
@@ -1095,8 +1095,8 @@ namespace AutomationTool
         /// <returns>Version that puts the Major/Minor/Patch fields in the Major/Minor/Build fields, respectively.</returns>
         public static Version ReadVersionFromFile(string Filename)
         {
-            var regex = new Regex(@"#define.+_(?<Type>MAJOR|MINOR|PATCH)_VERSION\s+(?<Value>.+)", RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase);
-            var foundElements = new Dictionary<string, int>(3);
+			Regex regex = new Regex(@"#define.+_(?<Type>MAJOR|MINOR|PATCH)_VERSION\s+(?<Value>.+)", RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase);
+			Dictionary<string, int> foundElements = new Dictionary<string, int>(3);
             foreach (var line in File.ReadLines(Filename))
             {
                 try
@@ -1168,7 +1168,7 @@ namespace AutomationTool
 
 		public override bool Equals(object obj)
 		{
-			var that = obj as FEngineVersionSupport;
+			FEngineVersionSupport that = obj as FEngineVersionSupport;
 			if (that == null)
 				return false;
 			return this.ToString() == that.ToString();

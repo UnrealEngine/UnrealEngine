@@ -1917,7 +1917,7 @@ namespace AutomationTool
                             throw new AutomationException("Was expecting changelists to be reported back in the same order we asked for them (CL {0} != {1})", ChangeString, CurrentChangelist.ToString());
                         }
 
-						var DescribeRecord = new DescribeRecord();
+						DescribeRecord DescribeRecord = new DescribeRecord();
 						DescribeRecords.Add( DescribeRecord );
 
 						DescribeRecord.CL = CurrentChangelist;
@@ -2006,7 +2006,7 @@ namespace AutomationTool
 								// Remove the "... " prefix
 								var FilesLine = Line.Substring( 4 );
 
-								var DescribeFile = new DescribeRecord.DescribeFile();
+								DescribeRecord.DescribeFile DescribeFile = new DescribeRecord.DescribeFile();
 								DescribeRecord.Files.Add( DescribeFile );
  							
 								// Find the revision #
@@ -2793,7 +2793,7 @@ namespace AutomationTool
 		/// <returns>List of the files contained in the changelist.</returns>
 		public List<string> ChangeFiles(int CL, out bool Pending, bool AllowSpew = true)
 		{
-			var Result = new List<string>();
+			List<string> Result = new List<string>();
 
 			if (ChangeExists(CL, out Pending, AllowSpew))
 			{
@@ -3093,7 +3093,7 @@ namespace AutomationTool
 		/// <returns></returns>
 		public P4Label[] GetLabels(string Filter, bool bCaseSensitive = true)
 		{
-			var LabelList = new List<P4Label>();
+			List<P4Label> LabelList = new List<P4Label>();
 
 			string Output;
 			if (P4Output(out Output, "", "labels -t " + (bCaseSensitive ? "-e" : "-E") + Filter, null, false))
@@ -3420,7 +3420,7 @@ namespace AutomationTool
 		/// <returns>Parsed output.</returns>
 		public Dictionary<string, string> ParseTaggedP4Output(string Output)
 		{
-			var Tags = new Dictionary<string, string>(StringComparer.InvariantCultureIgnoreCase);
+			Dictionary<string, string> Tags = new Dictionary<string, string>(StringComparer.InvariantCultureIgnoreCase);
 			var Lines = Output.Split(new string[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries);
             string DelayKey = "";
             int DelayIndex = 0;
@@ -3601,7 +3601,7 @@ namespace AutomationTool
                         int ClientStartIndex = Mapping.IndexOf(ClientMappingRoot, StringComparison.InvariantCultureIgnoreCase);
                         if (ClientStartIndex > 0)
                         {
-                            var ViewPair = new KeyValuePair<string, string>(
+							KeyValuePair<string, string> ViewPair = new KeyValuePair<string, string>(
                                 Mapping.Substring(0, ClientStartIndex - 1),
                                 Mapping.Substring(ClientStartIndex + ClientMappingRoot.Length));
                             Info.View.Add(ViewPair);
@@ -3625,7 +3625,7 @@ namespace AutomationTool
 		/// <returns>List of clients owned by the user.</returns>
 		public P4ClientInfo[] GetClientsForUser(string UserName, string PathUnderClientRoot = null, string AllowedStream = null)
 		{
-			var ClientList = new List<P4ClientInfo>();
+			List<P4ClientInfo> ClientList = new List<P4ClientInfo>();
 
 			// Get all clients for this user
 			string P4Command = String.Format("clients -u {0}", UserName);
@@ -3750,7 +3750,7 @@ namespace AutomationTool
 			{
 				throw new AutomationException("{0} failed.", DirsCmdLine);
 			}
-			var Result = new List<string>();
+			List<string> Result = new List<string>();
 			var Lines = P4Result.Output.Split(new string[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries);
 			foreach (string Line in Lines)
 			{
@@ -4472,7 +4472,7 @@ namespace AutomationTool
 			string Text = "";
 			foreach (var Attr in AllAttributes)
 			{
-				var AttrValue = (P4FileAttributes)Attr.Key;
+				P4FileAttributes AttrValue = (P4FileAttributes)Attr.Key;
 				if ((Attributes & AttrValue) == AttrValue)
 				{
 					Text += Attr.Value;

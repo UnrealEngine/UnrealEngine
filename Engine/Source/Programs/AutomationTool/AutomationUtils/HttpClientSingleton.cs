@@ -23,8 +23,8 @@ namespace AutomationUtils
 				.WaitAndRetryAsync(3, retryAttempt => TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)));
 
 				// per MS documentation, with a lifetime specified we shouldn't have socket exhaustion issues
-				var socketHandler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(15) };
-				var pollyHandler = new PolicyHttpMessageHandler(retryPolicy)
+				SocketsHttpHandler socketHandler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(15) };
+				PolicyHttpMessageHandler pollyHandler = new PolicyHttpMessageHandler(retryPolicy)
 				{
 					InnerHandler = socketHandler,
 				};

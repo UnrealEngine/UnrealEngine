@@ -56,10 +56,10 @@ namespace EpicGames.Localization
 		public void CalculateSplitPlatformNames(string RootWorkingDirectory)
 		{
 			// Is this isn't a single culture import/export, then also check for split platform sub-folders
-			var NewSplitPlatformNames = new List<string>();
+			List<string> NewSplitPlatformNames = new List<string>();
 			if (bUseCultureDirectory)
 			{
-				var PlatformSourceDirectory = new DirectoryReference(CommandUtils.CombinePaths(RootWorkingDirectory, DestinationPath, PlatformLocalizationFolderName));
+				DirectoryReference PlatformSourceDirectory = new DirectoryReference(CommandUtils.CombinePaths(RootWorkingDirectory, DestinationPath, PlatformLocalizationFolderName));
 				if (DirectoryReference.Exists(PlatformSourceDirectory))
 				{
 					foreach (DirectoryReference FoundDirectory in DirectoryReference.EnumerateDirectories(PlatformSourceDirectory, "*", SearchOption.TopDirectoryOnly))

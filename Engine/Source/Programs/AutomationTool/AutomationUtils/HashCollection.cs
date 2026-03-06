@@ -90,7 +90,7 @@ namespace AutomationTool
 		/// <param name="HashType"></param>
 		public bool AddFile(FileReference InPath, HashCollection.HashType HashType)
 		{
-			var Fi = new FileInfo(InPath.FullName);
+			FileInfo Fi = new FileInfo(InPath.FullName);
 
 			if (!Fi.Exists)
 			{
@@ -207,7 +207,7 @@ namespace AutomationTool
 			{
 				using (var stream = System.IO.File.OpenRead(InPath))
 				{
-					var Serializer = new XmlSerializer(typeof(HashCollection));
+					XmlSerializer Serializer = new XmlSerializer(typeof(HashCollection));
 					return Serializer.Deserialize(stream) as HashCollection;
 				}
 			}

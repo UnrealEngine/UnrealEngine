@@ -37,10 +37,10 @@ namespace AutomationTool
 			// This serialization function must match FFileRegion::SerializeFileRegions in Serialization/FileRegions.cpp
 			try
 			{
-				using (var Reader = new BinaryReader(File.OpenRead(Filename)))
+				using (BinaryReader Reader = new BinaryReader(File.OpenRead(Filename)))
 				{
 					int NumRegions = Reader.ReadInt32();
-					var Results = new List<FileRegion>(NumRegions);
+					List<FileRegion> Results = new List<FileRegion>(NumRegions);
 					for (int Index = 0; Index < NumRegions; ++Index)
 					{
 						FileRegion Region;
@@ -61,7 +61,7 @@ namespace AutomationTool
 
 		public static void PrintSummaryTable(IEnumerable<FileRegion> Regions)
         {
-			var RegionsByType = (from Region in Regions group Region by Region.Type).ToDictionary(g => g.Key, g => g.ToList());
+			Dictionary<FileRegionType, List<FileRegion>> RegionsByType = (from Region in Regions group Region by Region.Type).ToDictionary(g => g.Key, g => g.ToList());
 
 			Logger.LogInformation(" +-------------------+----------------------------------+---------------+");
 			Logger.LogInformation(" |        Type       |           Total Length           |  Num Regions  |");

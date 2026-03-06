@@ -299,7 +299,7 @@ namespace AutomationTool
 			}
 			else
 			{
-				var Branch = new BranchInfo();
+				BranchInfo Branch = new BranchInfo();
 				var GameProj = Branch.FindGame(originalProjectName);
 				if (GameProj != null)
 				{

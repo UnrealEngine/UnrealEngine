@@ -1054,7 +1054,7 @@ public class DeploymentContext //: ProjectParams
 			List<string> All = new();
 			CommandUtils.FindFilesAndSymlinks(InPath, Wildcard, bRecursive, All);
 
-			var Exclude = new HashSet<string>();
+			HashSet<string> Exclude = new HashSet<string>();
 			if (ExcludeWildcard != null)
 			{
 				foreach (var Excl in ExcludeWildcard)

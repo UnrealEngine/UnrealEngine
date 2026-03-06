@@ -63,7 +63,7 @@ namespace AutomationUtils.Automation
 			Action<TPlatformBundleSettings, ConfigHierarchy, string> GetPlatformSettings) 
 			where TPlatformBundleSettings : BundleSettings, new()
 		{
-			var Results = new List<TPlatformBundleSettings>();
+			List<TPlatformBundleSettings> Results = new List<TPlatformBundleSettings>();
 
 			const string BundleDefinitionPrefix = "InstallBundleDefinition ";
 
@@ -271,7 +271,7 @@ namespace AutomationUtils.Automation
 
 		public static void LoadBundleSubsetConfig(ConfigHierarchy BundleConfig, out IReadOnlyDictionary<string, BundleSubsetSettings> BundlesSubsets)
 		{
-			var Results = new Dictionary<string, BundleSubsetSettings>();
+			Dictionary<string, BundleSubsetSettings> Results = new Dictionary<string, BundleSubsetSettings>();
 
 			const string BundleDefinitionSubsetPrefix = "InstallBundleSubsetDefinition ";
 
@@ -373,7 +373,7 @@ namespace AutomationUtils.Automation
 		public static IEnumerable<string> GetCloudAppsForBundles<TPlatformBundleSettings>(IReadOnlyDictionary<string, TPlatformBundleSettings> InstallBundles) where TPlatformBundleSettings : BundleSettings
 		{
 			// Gather all bundle clouda app name overrides
-			var CloudAppNames = new HashSet<string>();
+			HashSet<string> CloudAppNames = new HashSet<string>();
 			foreach (var Bundle in InstallBundles.Values)
 			{
 				CloudAppNames.Add(Bundle.CloudAppNameOverride);
@@ -384,14 +384,14 @@ namespace AutomationUtils.Automation
 		public static IEnumerable<TPlatformBundleSettings> GetBundleDependencies<TPlatformBundleSettings>(
 			TPlatformBundleSettings Bundle, IReadOnlyDictionary<string, TPlatformBundleSettings> InstallBundles) where TPlatformBundleSettings : BundleSettings
 		{
-			var FoundDependencies = new Dictionary<string, TPlatformBundleSettings>();
+			Dictionary<string, TPlatformBundleSettings> FoundDependencies = new Dictionary<string, TPlatformBundleSettings>();
 
-			var CurrentDependencies = new List<TPlatformBundleSettings>();
+			List<TPlatformBundleSettings> CurrentDependencies = new List<TPlatformBundleSettings>();
 			CurrentDependencies.Add(Bundle);
 
 			while (CurrentDependencies.Count > 0)
 			{
-				var NextDependencies = new List<TPlatformBundleSettings>();
+				List<TPlatformBundleSettings> NextDependencies = new List<TPlatformBundleSettings>();
 				foreach (var Dep in CurrentDependencies)
 				{
 					if (FoundDependencies.ContainsKey(Dep.Name))

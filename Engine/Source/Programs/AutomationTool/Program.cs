@@ -260,8 +260,8 @@ namespace AutomationToolDriver
 				{
 					// find if the command has been specified
 					var text = File.ReadAllText(Profile);
-					var RawObject = fastJSON.JSON.Instance.Parse(text) as Dictionary<string, object>;
-					var Params = RawObject["scripts"] as List<object>;
+					Dictionary<string, object> RawObject = fastJSON.JSON.Instance.Parse(text) as Dictionary<string, object>;
+					List<object> Params = RawObject["scripts"] as List<object>;
 					foreach (var Script in Params)
 					{
 						string ScriptName = (Script as Dictionary<string, object>)["script"] as string;

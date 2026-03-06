@@ -177,24 +177,24 @@ namespace AutomationTool.DeviceReservation
 
 		public static Uri AppendPath(this Uri BaseUri, string NewPath)
 		{
-			var Builder = new UriBuilder(BaseUri);
+			UriBuilder Builder = new UriBuilder(BaseUri);
 			Builder.Path += NewPath;
 			return Builder.Uri;
 		}
 
 		public static Uri AppendQuery(this Uri BaseUri, string NewQuery)
 		{
-			var Builder = new UriBuilder(BaseUri);
+			UriBuilder Builder = new UriBuilder(BaseUri);
 			Builder.Query += NewQuery;
 			return Builder.Uri;
 		}
 
 		public static T InvokeAPI<T>(Uri UriToRequest, string Method, object ObjectToSerialize)
 		{
-			var SerializeOptions = new JsonSerializerOptions() { PropertyNameCaseInsensitive = true };
+			JsonSerializerOptions SerializeOptions = new JsonSerializerOptions() { PropertyNameCaseInsensitive = true };
 			SerializeOptions.Converters.Add(new TimeSpanJsonConverter());
 
-			var Request = (HttpWebRequest)WebRequest.Create(UriToRequest);
+			HttpWebRequest Request = (HttpWebRequest)WebRequest.Create(UriToRequest);
 			Request.UseDefaultCredentials = true;
 			Request.Method = Method;
 
@@ -205,14 +205,14 @@ namespace AutomationTool.DeviceReservation
 				using (var RequestStream = Request.GetRequestStream())
 				{
 					var JsonString = JsonSerializer.Serialize(ObjectToSerialize, SerializeOptions);
-					var Writer = new StreamWriter(RequestStream);
+					StreamWriter Writer = new StreamWriter(RequestStream);
 					Writer.Write(JsonString);
 					Writer.Flush();
 					RequestStream.Flush();
 				}
 			}
 
-			using (var Response = (HttpWebResponse)Request.GetResponse())
+			using (HttpWebResponse Response = (HttpWebResponse)Request.GetResponse())
 			using (var ResponseStream = Response.GetResponseStream())
 			{
 				MemoryStream MemoryStream = new MemoryStream();
@@ -224,7 +224,7 @@ namespace AutomationTool.DeviceReservation
 
 		public static void InvokeAPI(Uri UriToRequest, string Method, object ObjectToSerialize = null)
 		{
-			var Request = (HttpWebRequest)WebRequest.Create(UriToRequest);
+			HttpWebRequest Request = (HttpWebRequest)WebRequest.Create(UriToRequest);
 			Request.UseDefaultCredentials = true;
 			Request.Method = Method;
 
@@ -235,7 +235,7 @@ namespace AutomationTool.DeviceReservation
 				using (var RequestStream = Request.GetRequestStream())
 				{
 					var JsonString = JsonSerializer.Serialize(ObjectToSerialize, new JsonSerializerOptions());
-					var Writer = new StreamWriter(RequestStream);
+					StreamWriter Writer = new StreamWriter(RequestStream);
 					Writer.Write(JsonString);
 					Writer.Flush();
 					RequestStream.Flush();
@@ -246,7 +246,7 @@ namespace AutomationTool.DeviceReservation
 				Request.ContentLength = 0;
 			}
 
-			using (var Response = (HttpWebResponse)Request.GetResponse())
+			using (HttpWebResponse Response = (HttpWebResponse)Request.GetResponse())
 			using (var ResponseStream = Response.GetResponseStream())
 			{
 				// Nothing to do here. Error codes throw exceptions.

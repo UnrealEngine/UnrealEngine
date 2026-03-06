@@ -40,8 +40,8 @@ namespace AutomationTool
 		/// <summary>
 		/// Constructor for parameter descriptions.
 		/// </summary>
-		/// <param name="ParamName">Paramter name</param>
-		/// <param name="Description">Paramter description</param>
+		/// <param name="ParamName">Parameter name</param>
+		/// <param name="Description">Parameter description</param>
 		public HelpAttribute(string ParamName, string Description)
 			: base(FormatDescription(ParamName, Description))
 		{
@@ -131,7 +131,7 @@ namespace AutomationTool
 
 				string RequiredStr = Required ? ". Required" : ". Optional";
 				string ChoicesStr = "";
-				var ValidChoices = Choices as IEnumerable<object>;
+				IEnumerable<object> ValidChoices = Choices as IEnumerable<object>;
 				if (ValidChoices != null)
 				{
 					ChoicesStr += ". Choices=[";
@@ -196,7 +196,7 @@ namespace AutomationTool
 			}
 			set
 			{
-				var Enumerable = value as System.Collections.IEnumerable;
+				IEnumerable Enumerable = value as System.Collections.IEnumerable;
 				if (Enumerable != null)
 				{
 					_Choices = Enumerable;
@@ -309,7 +309,7 @@ namespace AutomationTool
 					var SplitPoint = Param.IndexOf(' ');
 					if (SplitPoint > 0)
 					{
-						// Extract the name and description seperately
+						// Extract the name and description separately
 						ParamName = Param.Substring(0, SplitPoint);
 						ParamDesc = Param.Substring(SplitPoint + 1, Param.Length - (SplitPoint + 1));
 					}
@@ -339,7 +339,7 @@ namespace AutomationTool
 		/// </summary>
 		/// <param name="ObjType">Type to get help for.</param>
 		/// <param name="ObjectDescription">Description</param>
-		/// <param name="Params">List of paramters</param>
+		/// <param name="Params">List of parameters</param>
 		public static void GetTypeHelp(Type ObjType, out string ObjectDescription, out List<string> Params)
 		{
 			ObjectDescription = String.Empty;
@@ -348,7 +348,7 @@ namespace AutomationTool
 			var AllAttributes = ObjType.GetCustomAttributes(false);			
 			foreach (var CustomAttribute in AllAttributes)
 			{
-				var HelpAttribute = CustomAttribute as HelpAttribute;
+				HelpAttribute HelpAttribute = CustomAttribute as HelpAttribute;
 				if (HelpAttribute != null)
 				{
 					if (HelpAttribute.IsParam)
@@ -379,7 +379,7 @@ namespace AutomationTool
 				var AllMemeberAtributes = Member.GetCustomAttributes(false);
 				foreach (var CustomAttribute in AllMemeberAtributes)
 				{
-					var HelpAttribute = CustomAttribute as HelpAttribute;
+					HelpAttribute HelpAttribute = CustomAttribute as HelpAttribute;
 					if (HelpAttribute != null && HelpAttribute.IsParam)
 					{
 						Params.Add(HelpAttribute.Description);
@@ -390,7 +390,7 @@ namespace AutomationTool
 
 		private static List<MemberInfo> GetAllMemebers(Type ObjType)
 		{
-			var Members = new List<MemberInfo>();
+			List<MemberInfo> Members = new List<MemberInfo>();
 			for (; ObjType != null; ObjType = ObjType.BaseType)
 			{
 				var ObjMembers = ObjType.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);

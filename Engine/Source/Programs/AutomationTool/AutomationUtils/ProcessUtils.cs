@@ -208,7 +208,7 @@ namespace AutomationTool
 				NewProcess.StartInfo.WorkingDirectory = WorkingDir;
 			}
 
-			var Result = new ProcessResult(AppName, NewProcess, bAllowSpew, bCaptureSpew, SpewVerbosity: SpewVerbosity, InSpewFilterCallback: SpewFilterCallback);
+			ProcessResult Result = new ProcessResult(AppName, NewProcess, bAllowSpew, bCaptureSpew, SpewVerbosity: SpewVerbosity, InSpewFilterCallback: SpewFilterCallback);
 			AddProcess(Result);
 			return Result;
 		}
@@ -808,11 +808,11 @@ namespace AutomationTool
 				bKilledAChild = false;
 				// For some reason Process.GetProcesses() sometimes returns the same process twice
 				// So keep track of all processes we already tried to kill
-				var KilledPids = new HashSet<int>();
+				HashSet<int> KilledPids = new HashSet<int>();
 				var AllProcs = Process.GetProcesses();
 				foreach (Process KillCandidate in AllProcs)
 				{
-					var VisitedPids = new HashSet<int>();
+					HashSet<int> VisitedPids = new HashSet<int>();
 					if (ProcessManager.CanBeKilled(KillCandidate.ProcessName) && 
 						!KilledPids.Contains(KillCandidate.Id) && 
 						IsOurDescendant(ProcessToKill, KillCandidate.Id, VisitedPids))

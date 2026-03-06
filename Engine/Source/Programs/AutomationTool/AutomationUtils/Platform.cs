@@ -121,7 +121,7 @@ namespace AutomationTool
 			// Create dummy platforms for platforms we don't support
 			foreach (UnrealTargetPlatform PlatformType in UnrealTargetPlatform.GetValidPlatforms())
 			{
-				var TargetDesc = new TargetPlatformDescriptor(PlatformType);
+				TargetPlatformDescriptor TargetDesc = new TargetPlatformDescriptor(PlatformType);
 				Platform ExistingInstance;
 				if (AllPlatforms.TryGetValue(TargetDesc, out ExistingInstance) == false)
 				{
@@ -144,7 +144,7 @@ namespace AutomationTool
 				Logger.LogError("Failed to get assembly types for {Location}", ScriptAssembly.Location);
 				if (Ex is ReflectionTypeLoadException)
 				{
-					var TypeLoadException = (ReflectionTypeLoadException)Ex;
+					ReflectionTypeLoadException TypeLoadException = (ReflectionTypeLoadException)Ex;
 					if (!IsNullOrEmpty(TypeLoadException.LoaderExceptions))
 					{
 						Logger.LogError("Loader Exceptions:");
@@ -166,7 +166,7 @@ namespace AutomationTool
 				if (PotentialPlatformType != typeof(Platform) && typeof(Platform).IsAssignableFrom(PotentialPlatformType) && !PotentialPlatformType.IsAbstract)
 				{
 					Logger.LogDebug("Creating platform {Platform} from {Location}.", PotentialPlatformType.Name, ScriptAssembly.Location);
-					var PlatformInstance = Activator.CreateInstance(PotentialPlatformType) as Platform;
+					Platform PlatformInstance = Activator.CreateInstance(PotentialPlatformType) as Platform;
 					var PlatformDesc = PlatformInstance.GetTargetPlatformDescriptor();
 
 					Platform ExistingInstance;

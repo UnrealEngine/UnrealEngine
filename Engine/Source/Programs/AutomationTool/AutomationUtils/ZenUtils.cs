@@ -206,11 +206,11 @@ namespace AutomationUtils
 		/// <returns>A new HttpClient, with SocketsHttpHandler set.</returns>
 		public static HttpClient CreateUnixSocketHttpClient(string UnixSocketPath)
 		{
-			var SocketsHandler = new SocketsHttpHandler
+			SocketsHttpHandler SocketsHandler = new SocketsHttpHandler
 			{
 				ConnectCallback = async (Context, Token) => {
-					var Socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.IP);
-					var EndPoint = new UnixDomainSocketEndPoint(UnixSocketPath);
+					Socket Socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.IP);
+					UnixDomainSocketEndPoint EndPoint = new UnixDomainSocketEndPoint(UnixSocketPath);
 					await Socket.ConnectAsync(EndPoint);
 					return new NetworkStream(Socket, ownsSocket: true);
 				}
@@ -307,7 +307,7 @@ namespace AutomationUtils
 			}
 
 			string Uri = string.Format("http://{0}/health/ready", GetHttpHostNameAndPortString());
-			using var Request = new HttpRequestMessage(HttpMethod.Get, Uri);
+			using HttpRequestMessage Request = new HttpRequestMessage(HttpMethod.Get, Uri);
 
 			HttpResponseMessage HttpGetResult = null;
 			HttpClient Client = CreateHttpClientInternal();
@@ -447,7 +447,7 @@ namespace AutomationUtils
 			HttpResponseMessage HttpGetResult = null;
 			HttpClient Client = CreateHttpClientInternal();
 			string Uri = string.Format("http://{0}/ws", GetHttpHostNameAndPortString());
-			using var Request = new HttpRequestMessage(HttpMethod.Get, Uri);
+			using HttpRequestMessage Request = new HttpRequestMessage(HttpMethod.Get, Uri);
 			Request.Headers.Add("Accept", "application/json");
 
 			try
