@@ -5,6 +5,7 @@
 #include "Algo/Find.h"
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
+#include "Toolkits/GlobalEditorCommonCommands.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "Views/List/Modes/ObjectMixerOutlinerMode.h"
@@ -35,6 +36,19 @@ public:
 		TArray<FObjectMixerOutlinerMode::FFilterClassSelectionInfo>& FilterClassSelectionInfos, const FText TooltipText)
 	{
 		const bool bHasValidAssetData = AssetClassMap.AssetData.IsValid();
+
+		FText ToolTipText;
+		if (bHasValidAssetData)
+		{
+			const TSharedPtr<FUICommandInfo> FindInContentBrowserCommand = FGlobalEditorCommonCommands::Get().FindInContentBrowser;
+			checkf(FindInContentBrowserCommand.IsValid(), TEXT("FGlobalEditorCommonCommands::FindInContentBrowser command not found!"));
+			ToolTipText = FindInContentBrowserCommand->GetDescription();
+		}
+		else
+		{
+			ToolTipText = NSLOCTEXT("SFilterClassMenuItem", "NoBlueprintFilterFound", "This filter class is not a Blueprint class.");
+		}
+
 		ChildSlot
 		[
 			SNew(SHorizontalBox)
@@ -95,9 +109,7 @@ public:
 				.VAlign(VAlign_Center)
 				.ContentPadding(FMargin(2))
 				.IsEnabled(bHasValidAssetData)
-				.ToolTipText(bHasValidAssetData ?
-					NSLOCTEXT("SFilterClassMenuItem", "BrowseTooltip", "Browses to the associated asset and selects it in the most recently used Content Browser (summoning one if necessary)")
-						: NSLOCTEXT("SFilterClassMenuItem", "NoBlueprintFilterFound", "This filter class is not a Blueprint class."))
+				.ToolTipText(ToolTipText)
 				.OnClicked_Lambda([AssetClassMap]()
 				{
 					const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");

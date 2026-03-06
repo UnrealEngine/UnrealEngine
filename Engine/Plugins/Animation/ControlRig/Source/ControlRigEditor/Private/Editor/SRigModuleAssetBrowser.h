@@ -31,6 +31,12 @@ public:
 private:
 	void RefreshView();
 
+	//~ Begin SWidget
+	virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	//~ End SWidget
+
+	void ExecuteFindInContentBrowserAction();
+	bool CanExecuteFindInContentBrowserAction();
 	
 	bool OnShouldFilterAsset(const struct FAssetData& AssetData);
 	TSharedPtr<SWidget> OnGetAssetContextMenu(const TArray<FAssetData>& SelectedAssets) const;
@@ -55,6 +61,9 @@ private:
 	
 	bool bAllowDragging;
 	EAssetViewType::Type AssetViewType;
+
+	/** Commands to execute */
+	TSharedPtr<FUICommandList> CommandList;
 
 	friend class FControlRigBaseEditor;
 };

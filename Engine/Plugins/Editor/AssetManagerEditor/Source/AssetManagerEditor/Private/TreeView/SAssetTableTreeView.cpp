@@ -26,6 +26,7 @@
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "Toolkits/GlobalEditorCommonCommands.h"
 #include "TreeView/AssetTable.h"
 #include "TreeView/AssetTreeNode.h"
 #include "TreeView/AssetDependencyGrouping.h"
@@ -62,6 +63,13 @@ void SAssetTableTreeView::Construct(const FArguments& InArgs, TSharedPtr<FAssetT
 	EditorModule = &IAssetManagerEditorModule::Get();
 
 	STableTreeView::ConstructWidget(InTablePtr);
+
+	const FGlobalEditorCommonCommands& GlobalCommands = FGlobalEditorCommonCommands::Get();
+	CommandList->MapAction(
+		GlobalCommands.FindInContentBrowser,
+		FExecuteAction::CreateSP(this, &SAssetTableTreeView::ExecuteFindInContentBrowserAction),
+		FCanExecuteAction::CreateSP(this, &SAssetTableTreeView::CanExecuteFindInContentBrowserAction)
+	);
 
 	CreateGroupings();
 	CreateSortings();
@@ -132,6 +140,17 @@ double SAssetTableTreeView::GetAllOperationsDuration()
 FText SAssetTableTreeView::GetCurrentOperationName() const
 {
 	return STableTreeView::GetCurrentOperationName();
+}
+
+void SAssetTableTreeView::ExecuteFindInContentBrowserAction()
+{
+	const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	ContentBrowserModule.Get().SyncBrowserToAssets(GetAssetDataForSelection());
+}
+
+bool SAssetTableTreeView::CanExecuteFindInContentBrowserAction()
+{
+	return IsRegistrySourceValid() && GetAssetTable() && (SelectedAssetIndices.Num() > 0);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -921,11 +940,6 @@ void SAssetTableTreeView::ExtendMenu(FMenuBuilder& MenuBuilder)
 			return GetAssetTable() && (SelectedAssetIndices.Num() > 0);
 		});
 
-	FCanExecuteAction HasSelectionAndRegistrySourceAndCanExecute = FCanExecuteAction::CreateLambda([this]()
-		{
-			return IsRegistrySourceValid() && GetAssetTable() && (SelectedAssetIndices.Num() > 0);
-		});
-
 	MenuBuilder.BeginSection("Asset", LOCTEXT("ContextMenu_Section_Asset", "Asset"));
 	{
 		//////////////////////////////////////////////////////////////////////////
@@ -956,22 +970,9 @@ void SAssetTableTreeView::ExtendMenu(FMenuBuilder& MenuBuilder)
 		//////////////////////////////////////////////////////////////////////////
 		/// FindInContentBrowser
 
-		FUIAction FindInContentBrowser;
-		FindInContentBrowser.CanExecuteAction = HasSelectionAndRegistrySourceAndCanExecute;
-		FindInContentBrowser.ExecuteAction = FExecuteAction::CreateLambda([this]()
-			{
-				FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-				ContentBrowserModule.Get().SyncBrowserToAssets(GetAssetDataForSelection());
-		});
-		MenuBuilder.AddMenuEntry
-		(
-			LOCTEXT("ContextMenu_FindInContentBrowserLabel", "Find in Content Browser..."),
-			LOCTEXT("ContextMenu_FindInContentBrowser", "Browses to the associated asset and selects it in the most recently used Content Browser (summoning one if necessary)."),
-			FSlateIcon(),
-			FindInContentBrowser,
-			NAME_None,
-			EUserInterfaceActionType::Button
-		);
+		const TSharedPtr<FUICommandInfo> FindInContentBrowserCommand = FGlobalEditorCommonCommands::Get().FindInContentBrowser;
+		checkf(FindInContentBrowserCommand.IsValid(), TEXT("FGlobalEditorCommonCommands::FindInContentBrowser command not found!"));
+		MenuBuilder.AddMenuEntry(FindInContentBrowserCommand);
 
 		//////////////////////////////////////////////////////////////////////////
 		/// OpenReferenceViewer

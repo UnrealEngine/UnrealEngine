@@ -26,6 +26,7 @@ public class RenderResourceViewer : ModuleRules
 				"RHI",
 				"DeveloperSettings",
 				"TreeMap",
+				"UnrealEd"
 			}
 		);
 	}

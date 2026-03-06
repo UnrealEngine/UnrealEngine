@@ -13,6 +13,7 @@
 #include "FrontendFilterBase.h"
 #include "Editor/RigVMEditorTools.h"
 #include "Styling/SlateIconFinder.h"
+#include "Toolkits/GlobalEditorCommonCommands.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SRigVMVariantWidget.h"
@@ -44,6 +45,14 @@ void SRigModuleAssetBrowser::Construct(
 {
 	bAllowDragging = InArgs._bAllowDragging;
 	AssetViewType = InArgs._AssetViewType;
+	CommandList = MakeShared<FUICommandList>();
+
+	const FGlobalEditorCommonCommands& GlobalCommands = FGlobalEditorCommonCommands::Get();
+	CommandList->MapAction(
+		GlobalCommands.FindInContentBrowser,
+		FExecuteAction::CreateSP(this, &SRigModuleAssetBrowser::ExecuteFindInContentBrowserAction),
+		FCanExecuteAction::CreateSP(this, &SRigModuleAssetBrowser::CanExecuteFindInContentBrowserAction)
+	);
 
 	ChildSlot
 	[
@@ -125,40 +134,45 @@ void SRigModuleAssetBrowser::RefreshView()
 	}
 }
 
+FReply SRigModuleAssetBrowser::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (CommandList && CommandList->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+	return SBox::OnKeyDown(InGeometry, InKeyEvent);
+}
+
+void SRigModuleAssetBrowser::ExecuteFindInContentBrowserAction()
+{
+	if (!GetCurrentSelectionDelegate.IsBound())
+	{
+		return;
+	}
+
+	const TArray<FAssetData> SelectedAssets = GetCurrentSelectionDelegate.Execute();
+	const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	ContentBrowserModule.Get().SyncBrowserToAssets(SelectedAssets);
+}
+
+bool SRigModuleAssetBrowser::CanExecuteFindInContentBrowserAction()
+{
+	return GetCurrentSelectionDelegate.IsBound() && !GetCurrentSelectionDelegate.Execute().IsEmpty();
+}
+
 TSharedPtr<SWidget> SRigModuleAssetBrowser::OnGetAssetContextMenu(const TArray<FAssetData>& SelectedAssets) const
 {
-	if (SelectedAssets.Num() <= 0)
+	if (SelectedAssets.IsEmpty())
 	{
 		return nullptr;
 	}
 
-	UObject* SelectedAsset = SelectedAssets[0].GetAsset();
-	if (SelectedAsset == nullptr)
-	{
-		return nullptr;
-	}
-	
-	FMenuBuilder MenuBuilder(true, MakeShared<FUICommandList>());
-
+	FMenuBuilder MenuBuilder(true, CommandList);
 	MenuBuilder.BeginSection(TEXT("Asset"), LOCTEXT("AssetSectionLabel", "Asset"));
 	{
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("Browse", "Browse to Asset"),
-			LOCTEXT("BrowseTooltip", "Browses to the associated asset and selects it in the most recently used Content Browser (summoning one if necessary)"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "SystemWideCommands.FindInContentBrowser.Small"),
-			FUIAction(
-				FExecuteAction::CreateLambda([SelectedAsset] ()
-				{
-					if (SelectedAsset)
-					{
-						const TArray<FAssetData>& Assets = { SelectedAsset };
-						const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-						ContentBrowserModule.Get().SyncBrowserToAssets(Assets);
-					}
-				}),
-				FCanExecuteAction::CreateLambda([] () { return true; })
-			)
-		);
+		const TSharedPtr<FUICommandInfo> FindInContentBrowserCommand = FGlobalEditorCommonCommands::Get().FindInContentBrowser;
+		checkf(FindInContentBrowserCommand.IsValid(), TEXT("FGlobalEditorCommonCommands::FindInContentBrowser command not found!"));
+		MenuBuilder.AddMenuEntry(FindInContentBrowserCommand);
 	}
 	MenuBuilder.EndSection();
 

@@ -77,8 +77,9 @@ public:
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-
 private:
+	void ExecuteFindInContentBrowserAction();
+	bool CanExecuteFindInContentBrowserAction();
 
 	enum class ECheckFilesExistAndHashMatchesResult : uint8
 	{
