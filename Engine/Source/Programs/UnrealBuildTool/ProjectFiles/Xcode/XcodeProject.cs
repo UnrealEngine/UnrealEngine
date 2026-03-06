@@ -2169,8 +2169,18 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			XcodeUtils.FindPlistId(PlistMetadata, "LSApplicationCategoryType", ref AppCategory);
 
 			// include another xcconfig for versions that UBT writes out
-			Xcconfig!.AppendLine($"#include? \"{ProjectOrEngineDir}/Intermediate/Build/Versions.xcconfig\"");
-			if (UnrealData.UProjectFileLocation == null)
+
+			// Blueprint-only projects have Versions.xcconfig in the engine dir, not the project dir because it technically builds UnrealGame.
+			// If the project directory has a valid version file (like in code projects), that will be used as the last declared one overrides everything else. 
+			// If any of them do not exist, they are skipped. This is why we add both here with "?"
+			
+			Xcconfig!.AppendLine($"#include? \"{Unreal.EngineDirectory}/Intermediate/Build/Versions.xcconfig\"");
+
+			if (UnrealData.UProjectFileLocation != null)
+			{
+				Xcconfig!.AppendLine($"#include? \"{UnrealData.UProjectFileLocation.Directory}/Intermediate/Build/Versions.xcconfig\"");
+			}
+			else
 			{
 				Xcconfig!.AppendLine($"#include? \"{XcodeProjectFileGenerator.ContentOnlySettingsFile}\"");
 			}
@@ -2670,8 +2680,18 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			XcodeUtils.FindPlistId(PlistMetadata, "LSApplicationCategoryType", ref AppCategory);
 
 			// include another xcconfig for versions that UBT writes out
-			Xcconfig!.AppendLine($"#include? \"{ProjectOrEngineDir}/Intermediate/Build/Versions.xcconfig\"");
-			if (UnrealData.UProjectFileLocation == null)
+	
+			// Blueprint-only projects have Versions.xcconfig in the engine dir, not the project dir
+			// If the project directory has a valid version file (like in code projects), that will be used as the last declared one overrides everything else. 
+			// If any of them do not exist, they are skipped. This is why we add both here with "?"
+			
+			Xcconfig!.AppendLine($"#include? \"{Unreal.EngineDirectory}/Intermediate/Build/Versions.xcconfig\"");
+
+			if (UnrealData.UProjectFileLocation != null)
+			{
+				Xcconfig!.AppendLine($"#include? \"{UnrealData.UProjectFileLocation.Directory}/Intermediate/Build/Versions.xcconfig\"");
+			}
+			else
 			{
 				Xcconfig!.AppendLine($"#include? \"{XcodeProjectFileGenerator.ContentOnlySettingsFile}\"");
 			}
