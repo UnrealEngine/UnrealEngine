@@ -2123,7 +2123,7 @@ struct FStateTreeTest_ParallelTreeSendEvents : FStateTreeTestBase
 		auto MakeSendEventOnEnterTask = []<typename T, typename... TArgs>(TNotNull<T*> StateOrTree, const FGameplayTag EventTag, TArgs&&... InArgs)->TStateTreeEditorNode<FTestTask_PrintValue>&
 			requires TIsDerivedFrom<T, UStateTreeState>::IsDerived || TIsDerivedFrom<T, UStateTreeEditorData>::IsDerived 
 			{
-				TStateTreeEditorNode<FTestTask_PrintValue>* PrintValueTaskPtr;
+				TStateTreeEditorNode<FTestTask_PrintValue>* PrintValueTaskPtr = nullptr;
 				
 				if constexpr (TIsDerivedFrom<T, UStateTreeState>::IsDerived)
 				{
