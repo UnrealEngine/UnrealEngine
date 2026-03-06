@@ -5,10 +5,12 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGModule.h"
+#include "PCGParamData.h"
 #include "PCGPoint.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Grid/PCGLandscapeCache.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGPropertyHelpers.h"
 #include "Subsystems/PCGEngineSubsystem.h"
 #include "Subsystems/PCGSubsystem.h"
 
@@ -58,14 +60,12 @@ void UPCGGenerateGraphAsync::OnGenerationDone(IPCGGraphExecutionSource* InExecut
 
 void UPCGBlueprintHelpers::ThrowBlueprintException(const FText& ErrorMessage)
 {
+	PCGLog::LogErrorOnGraph(ErrorMessage);
+
 	if (FFrame::GetThreadLocalTopStackFrame() && FFrame::GetThreadLocalTopStackFrame()->Object)
 	{
 		const FBlueprintExceptionInfo ExceptionInfo(EBlueprintExceptionType::FatalError, ErrorMessage);
 		FBlueprintCoreDelegates::ThrowScriptException(FFrame::GetThreadLocalTopStackFrame()->Object, *FFrame::GetThreadLocalTopStackFrame(), ExceptionInfo);
-	}
-	else
-	{
-		UE_LOG(LogPCG, Error, TEXT("%s"), *ErrorMessage.ToString());
 	}
 }
 
@@ -397,4 +397,43 @@ UPCGData* UPCGBlueprintHelpers::DuplicateDataWithContext(const UPCGData* InData,
 
 	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::DuplicateDataWithContext : Invalid context handle"));
 	return nullptr;
+}
+
+DEFINE_FUNCTION(UPCGBlueprintHelpers::execExtractStructureAsAttributeSet)
+{
+	Stack.StepCompiledIn<FStructProperty>(nullptr);
+	void* StructPtr = Stack.MostRecentPropertyAddress;
+	FStructProperty* StructProp = CastField<FStructProperty>(Stack.MostRecentProperty);
+
+	P_GET_PROPERTY(FNameProperty, PropertyPath);
+	P_GET_PROPERTY(FNameProperty, OutputAttributeName);
+	P_GET_PROPERTY(FBoolProperty, bExtract);
+
+	P_FINISH;
+
+	P_NATIVE_BEGIN;
+
+	UPCGParamData* Result = nullptr;
+
+	const bool bHasValidStructProp = StructProp && StructProp->Struct && StructPtr;
+
+	FPCGAttributePropertySelector InputSelector = FPCGAttributePropertySelector::CreateSelectorFromString<FPCGAttributePropertySelector>(PropertyPath.ToString());
+
+	if (bHasValidStructProp)
+	{
+		PCGPropertyHelpers::FExtractorParameters Params(StructPtr, StructProp->Struct, InputSelector, OutputAttributeName, bExtract, /*bInPropertyNeedsToBeVisible=*/true);
+		Result = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params);
+		if (!Result)
+		{
+			ThrowBlueprintException(NSLOCTEXT("PCGPropertyHelpers", "FailedToExtract", "Failed to extract the struct as a ParamData. Check the log for more information."));
+		}
+	}
+	else
+	{
+		ThrowBlueprintException(NSLOCTEXT("PCGPropertyHelpers", "InvalidStruct", "Parameter passed into \"Structure To Convert\" is not a Structure."));
+	}
+
+	*static_cast<UPCGParamData**>(RESULT_PARAM) = Result;
+
+	P_NATIVE_END;
 }
