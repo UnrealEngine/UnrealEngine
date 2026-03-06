@@ -10,6 +10,7 @@
 #include "Net/Core/Connection/NetEnums.h"
 #include "Net/Core/Trace/Private/NetTraceInternal.h"
 
+#include "Iris/Config/IrisDynamicConfig.h"
 #include "Iris/Core/IrisLog.h"
 #include "Iris/ReplicationState/DefaultPropertyNetSerializerInfos.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
@@ -89,7 +90,7 @@ private:
 	{
 		return false;
 	}
-
+	 
 	void OnAllModuleLoadingPhasesComplete()
 	{
 		FCoreDelegates::OnAllModuleLoadingPhasesComplete.RemoveAll(this);
