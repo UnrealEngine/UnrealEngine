@@ -3112,7 +3112,7 @@ BOOL Detoured_GetConsoleMode(HANDLE hConsoleHandle, LPDWORD lpMode)
 	}
 
 	auto res = True_GetConsoleMode(hConsoleHandle, lpMode);
-	DEBUG_LOG_TRUE(L"GetConsoleMode", L"%llu %u-> %ls", uintptr_t(hConsoleHandle), *lpMode, ToString(res));
+	DEBUG_LOG_TRUE(L"GetConsoleMode", L"%llu %u -> %ls", uintptr_t(hConsoleHandle), *lpMode, ToString(res));
 	return res;
 }
 
@@ -3160,6 +3160,7 @@ BOOL Detoured_GetConsoleTitleW(LPTSTR lpConsoleTitle, DWORD nSize)
 {
 	DETOURED_CALL(GetConsoleTitleW);
 	DEBUG_LOG_DETOURED(L"GetConsoleTitleW", L"");
+	SetLastError(ERROR_SUCCESS);
 	*lpConsoleTitle = 0;
 	return true;
 }
@@ -3387,9 +3388,14 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	//	(void)siex;
 	//}
 
+	// CREATE_NO_WINDOW is an optimization that prevents additional overhead per spawned child process.
+	// .. disabled for now because there are hierarchies of processes that does not like this. Haven't figured out exactly why
+	// .. can be reproed by running some of the very complex cmake/python scripts when compiling clang (lto.exports etc)
+	bool createNoWindow = false; //!g_setStdHandleCalled; // If console mode has been called there are probably some sort of stdin/out rerouting stuff.. so let's not set CREATE_NO_WINDOW
+
 	if (g_rules->AllowDetach())
 		dwCreationFlags |= DETACHED_PROCESS;
-	else if (!g_setStdHandleCalled) // If console mode has been called there are probably some sort of stdin/out rerouting stuff.. so let's not set CREATE_NO_WINDOW
+	else if (createNoWindow)
 		dwCreationFlags |= CREATE_NO_WINDOW;
 	else
 	{
@@ -4440,7 +4446,7 @@ BOOL WINAPI Detoured_SetConsoleCtrlHandler(PHANDLER_ROUTINE HandlerRoutine, BOOL
 UINT Detoured_GetConsoleOutputCP()
 {
 	DETOURED_CALL(GetConsoleOutputCP);
-	DEBUG_LOG_DETOURED(L"GetConsoleOutputCP", L"");
+	DEBUG_LOG_DETOURED(L"GetConsoleOutputCP", L"-> 437");
 	return 437;
 	//auto res = True_GetConsoleOutputCP();
 	//return res;
@@ -4472,9 +4478,9 @@ BOOL Detoured_SetConsoleCursorPosition(HANDLE hConsoleOutput, COORD dwCursorPosi
 BOOL Detoured_GetConsoleScreenBufferInfo(HANDLE hConsoleOutput, PCONSOLE_SCREEN_BUFFER_INFO lpConsoleScreenBufferInfo)
 {
 	DETOURED_CALL(GetConsoleScreenBufferInfo);
-	DEBUG_LOG_DETOURED(L"GetConsoleScreenBufferInfo", L"");
-
-	return True_GetConsoleScreenBufferInfo(hConsoleOutput, lpConsoleScreenBufferInfo);
+	bool res = True_GetConsoleScreenBufferInfo(hConsoleOutput, lpConsoleScreenBufferInfo);
+	DEBUG_LOG_DETOURED(L"GetConsoleScreenBufferInfo", L"(%llu) -> %s", u64(hConsoleOutput), ToString(res));
+	return res;
 	/*
 	// We make these up just to make clang output errors with proper line breaks..
 	lpConsoleScreenBufferInfo->dwSize = COORD{ 120,200 };

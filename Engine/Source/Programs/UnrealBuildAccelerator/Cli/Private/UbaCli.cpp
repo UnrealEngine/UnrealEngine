@@ -678,11 +678,12 @@ namespace uba
 				{
 					argTemp = arg;
 					size_t index = 0;
-					while (true) {
-							index = argTemp.find('\"', index);
-							if (index == std::string::npos) break;
-							argTemp.replace(index, 1, TC("\\\""));
-							index += 2;
+					while (true)
+					{
+						index = argTemp.find('\"', index);
+						if (index == std::string::npos) break;
+						argTemp.replace(index, 1, TC("\\\""));
+						index += 2;
 					}
 					arg = argTemp.c_str();
 					arguments += TC("\"");

@@ -377,21 +377,26 @@ namespace uba
 	{
 		ProcessStartInfoHolder& startInfo = process.m_startInfo;
 		outRealWorkingDir = m_processWorkingDir.data;
-		if (StartsWith(startInfo.application, TC("ubacopy")))
+
+		const tchar* application = startInfo.application;
+		StringView applicationView = ToView(application);
+		
+		if (applicationView.StartsWith(TC("ubacopy")))
 			return true;
 
 		#if PLATFORM_LINUX
-		//if (EndsWith(startInfo.application, TStrlen(startInfo.application), "/sh")) // For some reason the local shell application on the helpers hang (need to investigate aws shell application)
+		//if (applicationView.EndsWith(TStrlen(startInfo.application), "/sh")) // For some reason the local shell application on the helpers hang (need to investigate aws shell application)
 		//	return true;
 		#elif PLATFORM_WINDOWS
-		if (ToView(startInfo.application).EndsWith(TCV("system32\\cmd.exe"))) // We want to use local cmd.exe.. wine does not support kernel calls called by windows 11's cmd.exe for example
+		if (applicationView.Equals(TCV("cmd.exe")) || applicationView.EndsWith(TCV("\\cmd.exe"))) // We want to use local cmd.exe.. wine does not support kernel calls called by windows 11's cmd.exe for example
+		{
+			outRealApplication.Clear().Append(m_systemPath).Append(TCV("\\System32\\cmd.exe"));
 			return true;
+		}
 		#endif
 
 		outRealApplication.Clear();
 
-		const tchar* application = startInfo.application;
-		UBA_ASSERT(application && *application);
 		bool isAbsolute = IsAbsolutePath(startInfo.application);
 
 		SCOPED_FUTEX(m_handledApplicationEnvironmentsLock, environmentslock);

@@ -480,7 +480,16 @@ namespace uba
 				continue;
 			if (entry.runStatus != RunStatus_QueuedForRun || entry.cacheStatus != CacheStatus_Failed)
 				continue;
-			++count;
+
+			while (entry.dependencyCount)
+			{
+				auto depIndex = *entry.dependencies;
+				if (m_processEntries[depIndex].runStatus != RunStatus_Success)
+					break;
+				*entry.dependencies = entry.dependencies[--entry.dependencyCount];
+			}
+			if (!entry.dependencyCount)
+				++count;
 		}
 
 		count += m_activeRemoteProcesses;
@@ -508,16 +517,15 @@ namespace uba
 				continue;
 			if (entry.runStatus != RunStatus_QueuedForRun || entry.cacheStatus != CacheStatus_Failed)
 				continue;
-			bool canRun = true;
-			for (u32 j=0, je=entry.dependencyCount; j!=je; ++j)
+
+			while (entry.dependencyCount)
 			{
-				auto depIndex = entry.dependencies[j];
-				if (m_processEntries[depIndex].runStatus == RunStatus_Success)
-					continue;
-				canRun = false;
-				break;
+				auto depIndex = *entry.dependencies;
+				if (m_processEntries[depIndex].runStatus != RunStatus_Success)
+					break;
+				*entry.dependencies = entry.dependencies[--entry.dependencyCount];
 			}
-			if (!canRun)
+			if (entry.dependencyCount)
 				continue;
 			float weight = entry.info->weight;
 			totalWeight += weight;
