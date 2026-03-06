@@ -2272,10 +2272,6 @@ void UEngine::ConditionalCollectGarbage()
 
 		LastGCFrame = GFrameCounter;
 	}
-	else if (IsIncrementalReachabilityAnalysisPending())
-	{
-		PerformIncrementalReachabilityAnalysis(GetReachabilityAnalysisTimeLimit());
-	}
 }
 
 void UEngine::PerformGarbageCollectionAndCleanupActors()
