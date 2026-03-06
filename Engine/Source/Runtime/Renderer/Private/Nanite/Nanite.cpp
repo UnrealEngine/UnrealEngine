@@ -403,6 +403,7 @@ void ExtractShadingDebug(
 		}
 
 		Nanite::GGlobalResources.GetShadingBinDataBufferRef() = GraphBuilder.ConvertToExternalBuffer(ShadingBinData);
+		Nanite::GGlobalResources.NumShadingGroups = NumShadingGroups;
 		Nanite::GGlobalResources.GetFastClearTileVisRef() = GraphBuilder.ConvertToExternalTexture(FastTileVis);
 	}
 

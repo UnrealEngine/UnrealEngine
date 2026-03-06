@@ -182,6 +182,7 @@ class FNaniteVisualizeCS : public FNaniteGlobalShader
 		SHADER_PARAMETER(FIntPoint, PickingPixelPos)
 		SHADER_PARAMETER(uint32, NumEditorSelectedHitProxyIds)
 		SHADER_PARAMETER(uint32, MeshPaintTextureCoordinate)
+		SHADER_PARAMETER(uint32, NumShadingGroups)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
@@ -237,6 +238,7 @@ class FNanitePickingCS : public FNaniteGlobalShader
 		SHADER_PARAMETER(uint32, RenderFlags)
 		SHADER_PARAMETER(uint32, RegularMaterialRasterBinCount)
 		SHADER_PARAMETER(FIntPoint, PickingPixelPos)
+		SHADER_PARAMETER(uint32, NumShadingGroups)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRasterBinMeta>, RasterBinMeta)
@@ -441,6 +443,7 @@ static FRDGBufferRef PerformPicking(
 		PassParameters->RenderFlags = Data.RenderFlags;
 		PassParameters->RegularMaterialRasterBinCount = RasterPipelines.GetRegularBinCount();
 		PassParameters->PickingPixelPos = FIntPoint((int32)VisualizationData.GetPickingMousePos().X, (int32)VisualizationData.GetPickingMousePos().Y);
+		PassParameters->NumShadingGroups = Nanite::GGlobalResources.NumShadingGroups;
 		PassParameters->VisibleClustersSWHW = GraphBuilder.CreateSRV(Data.VisibleClustersSWHW);
 		PassParameters->AssemblyTransforms = GraphBuilder.CreateSRV(Data.AssemblyTransforms);
 		PassParameters->AssemblyMeta = GraphBuilder.CreateSRV(Data.AssemblyMeta);
@@ -848,6 +851,7 @@ void AddVisualizationPasses(
 						PassParameters->NumEditorSelectedHitProxyIds = HitProxyIdCount;
 						PassParameters->RegularMaterialRasterBinCount = RasterPipelines.GetRegularBinCount();
 						PassParameters->PickingPixelPos = FIntPoint((int32)VisualizationData.GetPickingMousePos().X, (int32)VisualizationData.GetPickingMousePos().Y);
+						PassParameters->NumShadingGroups = Nanite::GGlobalResources.NumShadingGroups;
 						PassParameters->VisibleClustersSWHW = GraphBuilder.CreateSRV(VisibleClustersSWHW);
 						PassParameters->AssemblyTransforms = GraphBuilder.CreateSRV(AssemblyTransforms);
 						PassParameters->AssemblyMeta = GraphBuilder.CreateSRV(AssemblyMeta);

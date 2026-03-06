@@ -43,6 +43,8 @@ uint					RegularMaterialRasterBinCount;
 int2					PickingPixelPos;
 uint					MeshPaintTextureCoordinate;
 
+uint					NumShadingGroups;
+
 // NOTE: Just hardcoded to ENaniteMeshPass::BasePass as an optimization, as all these shaders are only concerned with base pass materials
 static const uint MeshPassIndex = 0;
 
@@ -313,7 +315,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		UnpackDbgPixel(DbgPixel, DebugDepthInt, DebugValueMax);
 		uint DebugValueAdd = DbgBuffer32[PixelPos];
 
-		const uint PackedShadingMaterialFlags = ShadingBinData.Load<FNaniteShadingBinMeta>(UnpackedMask.ShadingBin * NANITE_SHADING_BIN_META_BYTES).MaterialFlags;
+		const uint PackedShadingMaterialFlags = ShadingBinData.Load<FNaniteShadingBinMeta>(NumShadingGroups * 16 + UnpackedMask.ShadingBin * NANITE_SHADING_BIN_META_BYTES).MaterialFlags;
 		FNaniteMaterialFlags ShadingMaterialFlags = UnpackNaniteMaterialFlags(PackedShadingMaterialFlags);
 
 		FVisibleCluster VisibleCluster				= GetVisibleCluster(VisibleClusterIndex);

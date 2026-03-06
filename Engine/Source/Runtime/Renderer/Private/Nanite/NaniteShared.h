@@ -272,6 +272,8 @@ public:
 	TRefCountPtr<FRDGPooledBuffer>	CandidateNodesBuffer;
 	TRefCountPtr<FRDGPooledBuffer>	ClusterBatchesBuffer;
 
+	uint32 NumShadingGroups = 0;
+
 public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 	virtual void ReleaseRHI() override;
