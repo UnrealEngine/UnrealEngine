@@ -188,22 +188,17 @@ static FPackagePath GetPackagePathFromOwner(UObject* Owner)
 	}
 }
 
-bool GCVarAllowLinkerFromArchive = true;
-static FAutoConsoleVariableRef CVar_AllowLinkerFromArchive(
-	TEXT("Serialization.AllowLinkerFromArchive"),
-	GCVarAllowLinkerFromArchive,
-	TEXT("When enabled we can attempt to find a FLinkerLoad from the archive as well as the UObject. Set to false for the old behavior")
+bool GCVarLegacyLinkerDiscovery = false;
+static FAutoConsoleVariableRef CVar_LegacyLinkerDiscovery(
+	TEXT("Serialization.LegacyLinkerDiscovery"),
+	GCVarLegacyLinkerDiscovery,
+	TEXT("When enabled we revert to the legacy behavior of trying find the FLinkerLoad from the owning UObject rather than the FArchive")
 );
 
 /** Utility for finding the FPackageTrailer associated from either a UObject or FArchive */
 static const FPackageTrailer* FindPackageTrailer(UObject* Owner, FArchive& Ar)
 {
-	const FLinkerLoad* Linker = GetLinkerLoadFromOwner(Owner);
-
-	if (Linker == nullptr && GCVarAllowLinkerFromArchive)
-	{
-		Linker = Cast<FLinkerLoad>(Ar.GetLinker());
-	}
+	const FLinkerLoad* Linker = GCVarLegacyLinkerDiscovery ? GetLinkerLoadFromOwner(Owner) : Cast<FLinkerLoad>(Ar.GetLinker());
 
 	if (Linker != nullptr)
 	{
@@ -218,12 +213,7 @@ static const FPackageTrailer* FindPackageTrailer(UObject* Owner, FArchive& Ar)
 /** Utility for finding the package path associated from either a UObject or FArchive */
 static FPackagePath FindPackagePath(UObject* Owner, FArchive& Ar)
 {
-	const FLinkerLoad* Linker = GetLinkerLoadFromOwner(Owner);
-
-	if (Linker == nullptr && GCVarAllowLinkerFromArchive)
-	{
-		Linker = Cast<FLinkerLoad>(Ar.GetLinker());
-	}
+	const FLinkerLoad* Linker = GCVarLegacyLinkerDiscovery ? GetLinkerLoadFromOwner(Owner) : Cast<FLinkerLoad>(Ar.GetLinker());
 
 	if (Linker != nullptr)
 	{
