@@ -13,7 +13,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshMedialSkeletonConversionNodes)
 
-#define LOCTEXT_NAMESPACE "ChaosClothAssetWeightMapNode"
+#define LOCTEXT_NAMESPACE "MeshMedialSkeletonConversionNodes"
 
 namespace UE::Dataflow
 {
@@ -180,6 +180,11 @@ void FBindSkeletonToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, 
 				GetValue(Context, &VoxelResolution));
 
 			TArray<SkinBinding::FBonePoseInfo> Bones = GetBindingBoneInfoFromReferenceSkeleton(InSkeleton.GetRefSkeleton());
+			if (Bones.IsEmpty())
+			{
+				Context.Warning(LOCTEXT("BindSkeletonEmptySkelError", "BindSkeletonToMesh: Attempted to bind empty skeleton to mesh; creating a single-bone skeleton instead."), this);
+				Bones.Add(SkinBinding::FBonePoseInfo{ .LocalTransform = FTransform::Identity, .Name = FName("Root"), .ParentIndex = INDEX_NONE });
+			}
 			SkinBinding::CreateSkinWeights(DynMesh, Bones, FSkeletalMeshAttributes::DefaultSkinWeightProfileName, Settings);
 		}
 		else

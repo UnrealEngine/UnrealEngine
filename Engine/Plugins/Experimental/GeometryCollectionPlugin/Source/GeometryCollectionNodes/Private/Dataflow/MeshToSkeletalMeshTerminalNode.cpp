@@ -26,6 +26,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshToSkeletalMeshTerminalNode)
 
+#define LOCTEXT_NAMESPACE "MeshToSkeletalMeshTerminalNode"
+
 namespace UE::Dataflow
 {
 
@@ -226,6 +228,23 @@ void FMeshToSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 	const FString& InAssetPath = GetValue(Context, &SkeletalMeshAssetPath);
 	auto LogErr = [&Context, this](const FString& Msg) { Context.Error(Msg, this); };
 	bool bUsingExistingSkeletalMesh = false;
+
+
+	// validate that the mesh actually exists and has bones before trying to create/clear any assets
+	TObjectPtr<const UDynamicMesh> InMesh = GetValue(Context, &Mesh);
+	if (!InMesh)
+	{
+		Context.Error(LOCTEXT("MeshToSkeletalMeshNullMeshError", "MeshToSkeletalMeshTerminalNode: Null input mesh cannot be converted to a skeletal mesh."), this);
+		SetOutputsOnFailure();
+		return;
+	}
+	if (!InMesh->GetMeshRef().HasAttributes() || InMesh->GetMeshRef().Attributes()->GetNumBones() == 0)
+	{
+		Context.Error(LOCTEXT("MeshToSkeletalMeshBonelessMeshError", "MeshToSkeletalMeshTerminalNode: Cannot convert boneless mesh to a skeletal mesh."), this);
+			SetOutputsOnFailure();
+		return;
+	}
+
 	// We try to re-use existing skeletal mesh assets when possible
 	constexpr bool bMustReplaceExistingSkeletalMesh = false;
 	TObjectPtr<USkeletalMesh> OutSkeletalMesh = MeshToSkeletalMeshAssetLocals::MakeAssetFromPath<USkeletalMesh>(LogErr, InAssetPath, bUsingExistingSkeletalMesh, bMustReplaceExistingSkeletalMesh);
@@ -276,25 +295,20 @@ void FMeshToSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 		OutSkeletalMesh->ClearFlags(RF_Transient);
 	}
 
-	// update with mesh
-	TObjectPtr<const UDynamicMesh> InMesh = GetValue(Context, &Mesh);
 
-	if (InMesh)
-	{
-		const FDynamicMesh3& DynMesh = InMesh->GetMeshRef();
-		const TArray<TObjectPtr<UMaterialInterface>>& InMaterials = GetValue(Context, &Materials);
-		// convert the collection to a mesh description including skeletal mesh attributes
-		FMeshDescription MeshDescription;
+	const FDynamicMesh3& DynMesh = InMesh->GetMeshRef();
+	const TArray<TObjectPtr<UMaterialInterface>>& InMaterials = GetValue(Context, &Materials);
+	// convert the collection to a mesh description including skeletal mesh attributes
+	FMeshDescription MeshDescription;
 
-		FSkeletalMeshAttributes Attributes(MeshDescription);
-		Attributes.Register();
+	FSkeletalMeshAttributes Attributes(MeshDescription);
+	Attributes.Register();
 
-		FConversionToMeshDescriptionOptions ConversionOptions;
-		FDynamicMeshToMeshDescription Converter(ConversionOptions);
-		Converter.Convert(&DynMesh, MeshDescription);
+	FConversionToMeshDescriptionOptions ConversionOptions;
+	FDynamicMeshToMeshDescription Converter(ConversionOptions);
+	Converter.Convert(&DynMesh, MeshDescription);
 
-		MeshToSkeletalMeshAssetLocals::MeshDescriptionToSkeletalMesh(MeshDescription, Attributes, InMaterials, OutSkeletalMesh, OutSkeleton);
-	}
+	MeshToSkeletalMeshAssetLocals::MeshDescriptionToSkeletalMesh(MeshDescription, Attributes, InMaterials, OutSkeletalMesh, OutSkeleton);
 
 	if (bUsingExistingSkeletalMesh)
 	{
@@ -344,3 +358,6 @@ bool FMeshToSkeletalMeshTerminalNode::CanDebugDrawViewMode(const FName& ViewMode
 	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
 }
 #endif
+
+#undef LOCTEXT_NAMESPACE
+
