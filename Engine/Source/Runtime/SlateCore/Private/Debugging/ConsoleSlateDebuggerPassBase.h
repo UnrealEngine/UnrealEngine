@@ -16,22 +16,6 @@
 class FConsoleSlateDebuggerPassBase
 {
 public:
-	struct FWidgetInfo 
-	{
-		FConsoleSlateDebuggerUtility::TSWindowId Window = FConsoleSlateDebuggerUtility::InvalidWindowId;
-		TWeakPtr<const SWidget> Widget; // used to check if the widget has been destroyed
-		FVector2f PaintLocation;
-		FVector2f PaintSize;
-		FString WidgetName;
-
-		uint32 LastUpdatedFrame = 0;
-		double LastUpdatedTime = 0.0;
-		int32 UpdateCount = 0;
-		bool bInInvalidationRoot = false;
-	};
-
-	using TUpdatedWidgetMap = TMap<FConsoleSlateDebuggerUtility::TSWidgetId, FWidgetInfo>;
-
 	FConsoleSlateDebuggerPassBase();
 	virtual ~FConsoleSlateDebuggerPassBase();
 
@@ -41,8 +25,6 @@ public:
 	void StopDebugging();
 	
 	bool IsEnabled() const { return bEnabled; }
-
-	const TUpdatedWidgetMap& GetWidgets();
 
 	virtual void LoadConfig();
 	virtual void SaveConfig();
@@ -66,6 +48,20 @@ protected:
 	 * @param bIncrementUpdateCount If true, the UpdateCount of the widget should be increased. This can ve false when building the initial widget list
 	 */
 	virtual void AddUpdatedWidget(const SWidget& Widget, const FConsoleSlateDebuggerUtility::TSWindowId WindowId, bool bIncrementUpdateCount = true) = 0;
+	
+	struct FWidgetInfo 
+	{
+		FConsoleSlateDebuggerUtility::TSWindowId Window = FConsoleSlateDebuggerUtility::InvalidWindowId;
+		TWeakPtr<const SWidget> Widget; // used to check if the widget has been destroyed
+		FVector2f PaintLocation;
+		FVector2f PaintSize;
+		FString WidgetName;
+
+		bool bInInvalidationRoot = false;
+		uint32 LastUpdatedFrame = 0;
+		double LastUpdatedTime = 0.0;
+		int32 UpdateCount = 0;
+	};
 
 	/**
 	 * The internal function that should be called from AddUpdatedWidget to update the internal widget list.
@@ -107,16 +103,18 @@ protected:
 	bool bDrawBorder;
 	bool bLogWidgetName;
 	bool bLogWidgetNameOnce;
-	bool bDebugProjectContentOnly;
+	bool bDebugGameWindowOnly;
 	bool bInvalidationRootOnly;
 	FLinearColor MostRecentColor;
 	FLinearColor LeastRecentColor;
 	FLinearColor DrawWidgetNameColor;
 	int32 MaxNumberOfWidgetInList;
 	float FadeDuration;
+	const FName PIEWindowTag;
 
 	FVector2f WidgetLogLocation{10.f, 10.f};
 
+	using TUpdatedWidgetMap = TMap<FConsoleSlateDebuggerUtility::TSWidgetId, FWidgetInfo>;
 	TUpdatedWidgetMap Widgets;
 };
 

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SlateCoreModule.h"
+#include "CoreMinimal.h"
 #include "Debugging/ConsoleSlateDebugger.h"
 #include "Debugging/ConsoleSlateDebuggerInvalidate.h"
 #include "Debugging/ConsoleSlateDebuggerInvalidationRoot.h"
@@ -8,6 +8,7 @@
 #include "Debugging/ConsoleSlateDebuggerPrepass.h"
 #include "Debugging/ConsoleSlateDebuggerUpdate.h"
 #include "Debugging/ConsoleSlateDebuggerBreak.h"
+#include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "SlateGlobals.h"
 #include "Types/SlateStructs.h"
@@ -17,20 +18,15 @@ DEFINE_LOG_CATEGORY(LogSlateStyles);
 
 const float FOptionalSize::Unspecified = -1.0f;
 
-namespace
-{
-	UE::FSlateCoreModule* Instance;
-}
 
-namespace UE
+/**
+ * Implements the SlateCore module.
+ */
+class FSlateCoreModule
+	: public IModuleInterface
 {
-	FSlateCoreModule& FSlateCoreModule::Get()
-	{
-		check(Instance);
-		return *Instance;
-	}
-
-	FSlateCoreModule::FSlateCoreModule()
+public:
+	FSlateCoreModule()
 	{
 #if WITH_SLATE_DEBUGGING
 		SlateDebuggerEvent = MakeUnique<FConsoleSlateDebugger>();
@@ -45,33 +41,17 @@ namespace UE
 #endif
 	}
 
-	void FSlateCoreModule::StartupModule()
-	{
-		Instance = this;
-	}
-
-	void FSlateCoreModule::ShutdownModule()
-	{
-		Instance = nullptr;
-	}
-
 #if WITH_SLATE_DEBUGGING
-	FConsoleSlateDebuggerPaint& FSlateCoreModule::GetPaintDebugger() const
-	{
-		return *SlateDebuggerPaint;
-	}
-
-	FConsoleSlateDebuggerPrepass& FSlateCoreModule::GetPrepassDebugger() const
-	{
-		return *SlateDebuggerPrepass;
-	}
-
-	FConsoleSlateDebuggerUpdate& FSlateCoreModule::GetUpdateDebugger() const
-	{
-		return *SlateDebuggerUpdate;
-	}
+private:
+	TUniquePtr<FConsoleSlateDebugger> SlateDebuggerEvent;
+	TUniquePtr<FConsoleSlateDebuggerInvalidate> SlateDebuggerInvalidate;
+	TUniquePtr<FConsoleSlateDebuggerInvalidationRoot> SlateDebuggerInvalidationRoot;
+	TUniquePtr<FConsoleSlateDebuggerPaint> SlateDebuggerPaint;
+	TUniquePtr<FConsoleSlateDebuggerPrepass> SlateDebuggerPrepass;
+	TUniquePtr<FConsoleSlateDebuggerUpdate> SlateDebuggerUpdate;
+	TUniquePtr<FConsoleSlateDebuggerBreak> SlateDebuggerBreak;
 #endif
-}
+};
 
 
-IMPLEMENT_MODULE(UE::FSlateCoreModule, SlateCore);
+IMPLEMENT_MODULE(FSlateCoreModule, SlateCore);

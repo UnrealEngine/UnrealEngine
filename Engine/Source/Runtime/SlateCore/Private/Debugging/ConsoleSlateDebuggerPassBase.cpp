@@ -22,13 +22,14 @@ FConsoleSlateDebuggerPassBase::FConsoleSlateDebuggerPassBase()
 	, bDrawBorder(true)
 	, bLogWidgetName(false)
 	, bLogWidgetNameOnce(false)
-	, bDebugProjectContentOnly(true)
+	, bDebugGameWindowOnly(true)
 	, bInvalidationRootOnly(false)
 	, MostRecentColor(0.75f, 0.0f, 0.0f, 0.02f)
 	, LeastRecentColor(0.0f, 0.75f, 0.0f, 0.5f)
 	, DrawWidgetNameColor(FColorList::SpicyPink)
 	, MaxNumberOfWidgetInList(20)
 	, FadeDuration(2.0f)
+	, PIEWindowTag("PIEWindow")
 {
 }
 
@@ -36,24 +37,10 @@ FConsoleSlateDebuggerPassBase::~FConsoleSlateDebuggerPassBase()
 {
 }
 
-const FConsoleSlateDebuggerPassBase::TUpdatedWidgetMap& FConsoleSlateDebuggerPassBase::GetWidgets()
-{
-	return Widgets;
-}
-
 void FConsoleSlateDebuggerPassBase::LoadConfig()
 {
 	const FString Section = *GetConfigSection();
-
-	// UE_DEPRECATED(5.8)
-	FString Text;
-	if (GConfig->GetString(*Section, TEXT("bDebugGameWindowOnly"), Text, *GEditorPerProjectIni))
-	{
-		UE_LOGF(LogSlateDebugger, Warning, "[%S] bDebugGameWindowOnly is deprecated, use bDebugProjectContentOnly instead", *Section);
-		bDebugProjectContentOnly = FCString::ToBool(*Text);
-	}
-
-	GConfig->GetBool(*Section, TEXT("bDebugProjectContentOnly"), bDebugProjectContentOnly, *GEditorPerProjectIni);
+	GConfig->GetBool(*Section, TEXT("bDebugGameWindowOnly"), bDebugGameWindowOnly, *GEditorPerProjectIni);
 	GConfig->GetBool(*Section, TEXT("bInvalidationRootOnly"), bInvalidationRootOnly, *GEditorPerProjectIni);
 	GConfig->GetBool(*Section, TEXT("bDisplayWidgetsNameList"), bDisplayWidgetsNameList, *GEditorPerProjectIni);
 	GConfig->GetBool(*Section, TEXT("bUseWidgetPathAsName"), bUseWidgetPathAsName, *GEditorPerProjectIni);
@@ -80,8 +67,7 @@ void FConsoleSlateDebuggerPassBase::LoadConfig()
 void FConsoleSlateDebuggerPassBase::SaveConfig()
 {
 	const FString Section = *GetConfigSection();
-	GConfig->SetBool(*Section, TEXT("bDebugProjectContentOnly"), bDebugProjectContentOnly, *GEditorPerProjectIni);
-	GConfig->RemoveKeyFromSection(*Section, TEXT("bDebugGameWindowOnly"), *GEditorPerProjectIni); // UE_DEPRECATED(5.8)
+	GConfig->SetBool(*Section, TEXT("bDebugGameWindowOnly"), bDebugGameWindowOnly, *GEditorPerProjectIni);
 	GConfig->SetBool(*Section, TEXT("bInvalidationRootOnly"), bInvalidationRootOnly, *GEditorPerProjectIni);
 	GConfig->SetBool(*Section, TEXT("bDisplayWidgetsNameList"), bDisplayWidgetsNameList, *GEditorPerProjectIni);
 	GConfig->SetBool(*Section, TEXT("bUseWidgetPathAsName"), bUseWidgetPathAsName, *GEditorPerProjectIni);
@@ -193,6 +179,11 @@ void FConsoleSlateDebuggerPassBase::HandleEndFrame()
 
 void FConsoleSlateDebuggerPassBase::HandlePaintDebugInfo(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, FSlateWindowElementList& InOutDrawElements, int32& InOutLayerId)
 {
+	if (bDebugGameWindowOnly && (InOutDrawElements.GetPaintWindow()->GetType() != EWindowType::GameWindow && InOutDrawElements.GetPaintWindow()->GetTag() != PIEWindowTag))
+	{
+		return;
+	}
+
 	++InOutLayerId;
 
 	FConsoleSlateDebuggerUtility::TSWindowId PaintWindow = FConsoleSlateDebuggerUtility::GetId(InOutDrawElements.GetPaintWindow());
@@ -322,10 +313,13 @@ void FConsoleSlateDebuggerPassBase::BuildInitialWidgetList()
 	for (TArray<TSharedRef<SWindow>>::TIterator It(SlateWindows); It; ++It)
 	{
 		const TSharedRef<SWindow>& Window = *It;
-
-		const FConsoleSlateDebuggerUtility::TSWindowId WindowId = FConsoleSlateDebuggerUtility::GetId(*Window);
-		AddInitialVisibleWidget(*StaticCastSharedRef<SWidget>(Window), WindowId);
-
+		
+		if (!(bDebugGameWindowOnly && Window->GetType() != EWindowType::GameWindow && Window->GetTag() != PIEWindowTag))
+		{
+			const FConsoleSlateDebuggerUtility::TSWindowId WindowId = FConsoleSlateDebuggerUtility::GetId(*Window);
+			AddInitialVisibleWidget(*StaticCastSharedRef<SWidget>(Window), WindowId);
+		}
+		
 		SlateWindows.Append(Window->GetChildWindows());
 	}
 }
@@ -337,11 +331,8 @@ void FConsoleSlateDebuggerPassBase::AddInitialVisibleWidget(const SWidget& Widge
 		return;
 	}
 
-	if (!(bDebugProjectContentOnly && !Widget.IsProjectContent()))
-	{
-		constexpr bool bIncrementUpdateCount = false; // This is called from BuildInitialWidgetList, we therefore do not want to record an update event
-		AddUpdatedWidget(Widget, WindowId, bIncrementUpdateCount);
-	}
+	const bool bIncrementUpdateCount = false; // This is called from BuildInitialWidgetList and we therefore do not want to record an update event
+	AddUpdatedWidget(Widget, WindowId, bIncrementUpdateCount);
 
 	const FChildren* Children = const_cast<SWidget&>(Widget).Debug_GetChildrenForReflector();
 	if (ensure(Children))

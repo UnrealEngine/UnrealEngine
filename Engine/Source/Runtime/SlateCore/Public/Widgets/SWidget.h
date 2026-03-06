@@ -721,34 +721,8 @@ public:
 		return EnumHasAnyFlags(UpdateFlags, FlagsToCheck);
 	}
 
-	/** Whether the widget is a part of the project's content (as opposed to editor, chrome, diagnostic output).
-	 * Dynamic: updated during pre-pass, inherited from parent but may be overwritten in CustomPrepass.
-	 * Used to filter which widgets can be navigated to, which are considered by diagnostic tools.
-	 */
-	bool IsProjectContent() const
-	{
-		return bIsProjectContent;
-	}
-
 protected:
 	void SetVolatilePrepass(bool bVolatile) { bVolatile ? AddUpdateFlags(EWidgetUpdateFlags::NeedsVolatilePrepass) : RemoveUpdateFlags(EWidgetUpdateFlags::NeedsVolatilePrepass); }
-
-	/**
-	 * Call from CustomPrepass to change whether this widget and its children are a part of the project's content (as opposed to editor, chrome,
-	 * diagnostic output).
-	 */
-	void SetIsProjectContent(bool bInIsProjectContent)
-	{
-		bIsProjectContent = bInIsProjectContent;
-	}
-
-	/**
-	 * Call from CustomPrepass to change whether this widget's children are a part of the project's content.
-	 */
-	void SetIsProjectContentParent(bool bInIsProjectContent)
-	{
-		bIsProjectContentParent = bInIsProjectContent;
-	}
 
 	virtual bool CustomPrepass(float LayoutScaleMultiplier) { return false; }
 
@@ -1894,9 +1868,6 @@ private:
 	// We need to keep this information for each widget as not all widgets have a class to store this information
 	uint8 bSupportsInvalidation : 1 = false;
 #endif
-
-	uint8 bIsProjectContent : 1;
-	uint8 bIsProjectContentParent : 1;
 
 protected:
 	uint8 bHasCustomPrepass : 1;

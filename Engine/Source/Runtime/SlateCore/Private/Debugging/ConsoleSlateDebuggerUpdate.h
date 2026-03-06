@@ -37,7 +37,6 @@ public:
 	bool IsEnabled() const { return bEnabled; }
 
 	void ToggleDisplayLegend();
-	bool IsLegendShown() const { return bShowLegend; }
 	void ToogleDisplayWidgetNameList();
 	void ToogleDisplayUpdateFromPaint();
 
@@ -61,7 +60,7 @@ private:
 	bool bDisplayUpdateFromPaint;
 	bool bShowLegend;
 	bool bShowQuad;
-	bool bDebugProjectContentOnly;
+	bool bDebugGameWindowOnly;
 	EWidgetUpdateFlags WidgetUpdateFlagsFilter;
 	FLinearColor DrawVolatilePaintColor;
 	FLinearColor DrawRepaintColor;
@@ -71,6 +70,7 @@ private:
 	int32 MaxNumberOfWidgetInList;
 	int32 InvalidationRootIdFilter;
 	float CacheDuration;
+	FName PIEWindowTag;
 
 	//~ Console objects
 	FAutoConsoleCommand StartCommand;
@@ -81,8 +81,7 @@ private:
 	FAutoConsoleCommand ToogleDisplayUpdateFromPaintCommand;
 	FAutoConsoleCommand SetWidgetUpdateFlagsFilterCommand;
 	FAutoConsoleVariableRef InvalidationRootFilterRefCVar;
-	FAutoConsoleVariableRef OnlyProjectContentRefCVar;
-	FAutoConsoleVariableDeprecated OnlyGameWindowDepCVar;
+	FAutoConsoleVariableRef OnlyGameWindow;
 
 	struct FWidgetInfo
 	{
@@ -95,7 +94,6 @@ private:
 		FString WidgetName;
 		EWidgetUpdateFlags UpdateFlags;
 		double LastInvalidationTime;
-		bool bIsProjectContent;
 	};
 
 	using TWidgetMap = TMap<FConsoleSlateDebuggerUtility::TSWidgetId, FWidgetInfo>;

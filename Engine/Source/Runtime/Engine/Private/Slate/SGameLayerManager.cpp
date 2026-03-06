@@ -101,7 +101,6 @@ SGameLayerManager::SGameLayerManager()
 
 void SGameLayerManager::Construct(const SGameLayerManager::FArguments& InArgs)
 {
-	bHasCustomPrepass = true;
 	SceneViewport = InArgs._SceneViewport;
 
 	// In PIE we should default to per user hit testing being off because developers will need the mouse and keyboard to work for all players
@@ -437,12 +436,14 @@ int32 SGameLayerManager::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 	}
 #endif
 
+	OutDrawElements.SetIsInGameLayer(true);
 	int32 ResultLayer = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 
 #if WITH_SLATE_DEBUGGING
 	ResultLayer = FSlateNavigationDebugger::Get().Paint(OutDrawElements, ResultLayer);
 #endif
 
+	OutDrawElements.SetIsInGameLayer(false);
 	return ResultLayer;
 }
 
@@ -751,12 +752,6 @@ void SGameLayerManager::SetWindowTitleBarVisibility(bool bIsVisible)
 {
 	WindowTitleBarState.bTitleBarVisible = bIsVisible && bIsGameUsingBorderlessWindow;
 	UpdateWindowTitleBarVisibility();
-}
-
-bool SGameLayerManager::CustomPrepass(float LayoutScaleMultiplier)
-{
-	SetIsProjectContentParent(true);
-	return true;
 }
 
 void SGameLayerManager::UpdateWindowTitleBar()

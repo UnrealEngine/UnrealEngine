@@ -152,15 +152,14 @@ public:
 	ENGINE_API virtual void SetWindowTitleBarVisibility(bool bIsVisible);
 	// End IGameLayerManager
 
+public:
+
 	//~ Begin SWidget overrides
-protected:
-	virtual bool CustomPrepass(float LayoutScaleMultiplier) override;
 	ENGINE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	ENGINE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	ENGINE_API virtual bool OnVisualizeTooltip(const TSharedPtr<SWidget>& TooltipContent) override;
 	//~ End SWidget overrides
 
-public:
 	/**
 	 * Function will instruct internal DPI computations to use a provided reference viewport size instead of the actual viewport size.
 	 * After the DPI will be retrieved it will be scaled down with the ratio between the actual viewport size and the provided one.

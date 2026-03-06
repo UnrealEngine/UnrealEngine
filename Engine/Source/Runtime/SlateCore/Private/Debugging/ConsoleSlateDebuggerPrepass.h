@@ -52,8 +52,7 @@ private:
 	FAutoConsoleVariableRef EnableWidgetsNameListRefCVar;
 	FAutoConsoleCommand ToggleWidgetsNameListCommand;
 	FAutoConsoleVariableRef MaxNumberOfWidgetInListRefCVar;
-	FAutoConsoleVariableRef OnlyProjectContentRefCVar;
-	FAutoConsoleVariableDeprecated OnlyGameWindowDepCVar;
+	FAutoConsoleVariableRef OnlyGameWindowRefCVar;
 	FAutoConsoleVariableRef OnlyInvalidationRootRefCVar;
 	FAutoConsoleVariableRef DrawBorderEnabledRefCVar;
 	FAutoConsoleVariableRef DrawFillEnabledRefCVar;

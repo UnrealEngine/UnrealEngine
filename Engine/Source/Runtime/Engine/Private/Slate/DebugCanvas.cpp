@@ -371,13 +371,6 @@ SDebugCanvas::SDebugCanvas()
 void SDebugCanvas::Construct(const FArguments& InArgs)
 {
 	SceneViewport = InArgs._SceneViewport;
-	bHasCustomPrepass = true;
-}
-
-bool SDebugCanvas::CustomPrepass(float LayoutScaleMultiplier)
-{
-	SetIsProjectContent(false);
-	return false;
 }
 
 int32 SDebugCanvas::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const

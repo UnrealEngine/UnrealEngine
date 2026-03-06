@@ -26,7 +26,7 @@ FConsoleSlateDebuggerUpdate::FConsoleSlateDebuggerUpdate()
 	, bDisplayUpdateFromPaint(false)
 	, bShowLegend(false)
 	, bShowQuad(false)
-	, bDebugProjectContentOnly(true)
+	, bDebugGameWindowOnly(true)
 	, WidgetUpdateFlagsFilter(EWidgetUpdateFlags::AnyUpdate)
 	, DrawVolatilePaintColor(FColorList::Red)
 	, DrawRepaintColor(FColorList::Yellow)
@@ -36,6 +36,7 @@ FConsoleSlateDebuggerUpdate::FConsoleSlateDebuggerUpdate()
 	, MaxNumberOfWidgetInList(20)
 	, InvalidationRootIdFilter(-1)
 	, CacheDuration(2.0f)
+	, PIEWindowTag("PIEWindow")
 	, StartCommand(
 		TEXT("SlateDebugger.Update.Start"),
 		TEXT("Start the update widget debug tool. It shows when widgets are updated."),
@@ -69,15 +70,10 @@ FConsoleSlateDebuggerUpdate::FConsoleSlateDebuggerUpdate()
 		TEXT("SlateDebugger.Update.SetInvalidationRootIdFilter"),
 		InvalidationRootIdFilter,
 		TEXT("Option to show only the widgets that are part of an invalidation root."))
-	, OnlyProjectContentRefCVar(
-		TEXT("SlateDebugger.Update.OnlyProjectContent"),
-		bDebugProjectContentOnly,
-		TEXT("Only debug content widgets (exclude editor, chrome, diagnostic output)"))
-	, OnlyGameWindowDepCVar(
+	, OnlyGameWindow(
 		TEXT("SlateDebugger.Update.OnlyGameWindow"),
-		TEXT("SlateDebugger.Update.OnlyProjectContent"),
-		TEXT("5.8"),
-		EShadowCVarBehavior::Warn)
+		bDebugGameWindowOnly,
+		TEXT("Option to only the debug the game window"))
 {
 	GConfig->GetBool(TEXT("SlateDebugger.Update"), TEXT("bDisplayWidgetsNameList"), bDisplayWidgetsNameList, *GEditorPerProjectIni);
 	GConfig->GetBool(TEXT("SlateDebugger.Update"), TEXT("bUseWidgetPathAsName"), bUseWidgetPathAsName, *GEditorPerProjectIni);
@@ -309,7 +305,6 @@ FConsoleSlateDebuggerUpdate::FWidgetInfo::FWidgetInfo(const SWidget* Widget, EWi
 	: WindowId(0)
 	, UpdateFlags(InUpdateFlags)
 	, LastInvalidationTime(FSlateApplicationBase::Get().GetCurrentTime())
-	, bIsProjectContent(Widget->IsProjectContent())
 {
 	PaintLocation = Widget->GetPersistentState().AllottedGeometry.GetAbsolutePosition();
 	PaintSize = Widget->GetPersistentState().AllottedGeometry.GetAbsoluteSize();
@@ -366,6 +361,13 @@ void FConsoleSlateDebuggerUpdate::HandlePaintDebugInfo(const FPaintArgs& InArgs,
 
 	++InOutLayerId;
 
+	// Exclude all windows but the game window
+	SWindow* WindowToDrawIn = InOutDrawElements.GetPaintWindow();
+	if (bDebugGameWindowOnly && (WindowToDrawIn->GetType() != EWindowType::GameWindow && WindowToDrawIn->GetTag() != PIEWindowTag))
+	{
+		return;
+	}
+
 	const FConsoleSlateDebuggerUtility::TSWindowId PaintWindow = FConsoleSlateDebuggerUtility::GetId(InOutDrawElements.GetPaintWindow());
 	int32 NumberOfWidget = 0;
 	TArray<const FString*, TInlineAllocator<100>> NamesToDisplay;
@@ -402,11 +404,6 @@ void FConsoleSlateDebuggerUpdate::HandlePaintDebugInfo(const FPaintArgs& InArgs,
 	{
 		if (Itt.Value.WindowId == PaintWindow)
 		{
-			if (bDebugProjectContentOnly && !Itt.Value.bIsProjectContent)
-			{
-				continue;
-			}
-
 			const float LerpValue = FMath::Clamp((float)(SlateApplicationCurrentTime - Itt.Value.LastInvalidationTime) / CacheDuration, 0.f, 1.f);
 			const FGeometry Geometry = FGeometry::MakeRoot(Itt.Value.PaintSize, FSlateLayoutTransform(1.f, Itt.Value.PaintLocation));
 			const FPaintGeometry PaintGeometry = Geometry.ToPaintGeometry();

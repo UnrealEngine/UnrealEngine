@@ -51,16 +51,11 @@ FConsoleSlateDebuggerPaint::FConsoleSlateDebuggerPaint()
 		, bLogWarningIfWidgetIsPaintedMoreThanOnce
 		, TEXT("Option to log a warning if a widget is painted more than once in a single frame.")
 		, FConsoleVariableDelegate::CreateRaw(this, &FConsoleSlateDebuggerPaint::SaveConfigOnVariableChanged))
-	, OnlyProjectContentRefCVar(
-		TEXT("SlateDebugger.Paint.OnlyProjectContent")
-		, bDebugProjectContentOnly
-		, TEXT("Only debug the project's contents (exclude editor, chrome, diagnostic output)")
+	, OnlyGameWindowRefCVar(
+		TEXT("SlateDebugger.Paint.OnlyGameWindow")
+		, bDebugGameWindowOnly
+		, TEXT("Option to only debug the game window")
 		, FConsoleVariableDelegate::CreateRaw(this, &FConsoleSlateDebuggerPaint::RebuildWidgetListOnVariableChanged))
-	, OnlyGameWindowDepCVar(
-		TEXT("SlateDebugger.Paint.OnlyGameWindow"),
-		TEXT("SlateDebugger.Paint.OnlyProjectContent"),
-		TEXT("5.8"),
-		EShadowCVarBehavior::Warn)
 	, OnlyInvalidationRootRefCVar(
 		TEXT("SlateDebugger.Paint.OnlyInvalidationRoot")
 		, bInvalidationRootOnly
@@ -92,7 +87,7 @@ void FConsoleSlateDebuggerPaint::LoadConfig()
 	const FString Section = *GetConfigSection();
 	GConfig->GetBool(*Section, TEXT("bLogWarningIfWidgetIsPaintedMoreThanOnce"), bLogWarningIfWidgetIsPaintedMoreThanOnce, *GEditorPerProjectIni);
 
-	OnlyProjectContentRefCVar->Set(bDebugProjectContentOnly, ECVF_SetByProjectSetting);
+	OnlyGameWindowRefCVar->Set(bDebugGameWindowOnly, ECVF_SetByProjectSetting);
 	OnlyInvalidationRootRefCVar->Set(bInvalidationRootOnly, ECVF_SetByProjectSetting);
 	EnableWidgetsNameListRefCVar->Set(bDisplayWidgetsNameList, ECVF_SetByProjectSetting);
 	DrawFillEnabledRefCVar->Set(bDrawBox, ECVF_SetByProjectSetting);
@@ -138,7 +133,9 @@ void FConsoleSlateDebuggerPaint::AddUpdatedWidget(const SWidget& Widget, const F
 
 void FConsoleSlateDebuggerPaint::HandleEndWidgetPaint(const SWidget* Widget, const FSlateWindowElementList& OutDrawElements, int32 LayerId)
 {
-	if (bDebugProjectContentOnly && !Widget->IsProjectContent())
+	// Exclude all windows but the game window
+	const SWindow* WindowToDrawIn = OutDrawElements.GetPaintWindow();
+	if (bDebugGameWindowOnly && (WindowToDrawIn->GetType() != EWindowType::GameWindow && WindowToDrawIn->GetTag() != PIEWindowTag))
 	{
 		return;
 	}

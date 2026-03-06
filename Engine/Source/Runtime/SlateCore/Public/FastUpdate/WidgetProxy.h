@@ -249,9 +249,7 @@ struct FSlateWidgetPersistentState
 		, bParentEnabled(true)
 		, bInheritedHittestability(false)
 		, bDeferredPainting(false)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		, bIsInGameLayer(false)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{}
 
 	TWeakPtr<SWidget> PaintParent;
@@ -270,25 +268,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	uint8 bParentEnabled : 1;
 	uint8 bInheritedHittestability : 1;
 	uint8 bDeferredPainting : 1;
-
-	UE_DEPRECATED(5.8, "Use methods instead of direct field access")
 	uint8 bIsInGameLayer : 1;
-
-	/** The value of SWidget::IsContent() */
-	bool IsProjectContent() const
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return bIsInGameLayer;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	/** Only to be called by SWidget::Paint. */
-	void SetIsProjectContent(bool bInIsContent)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bIsInGameLayer = bInIsContent;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 
 	static const FSlateWidgetPersistentState NoState;
 };
