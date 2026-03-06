@@ -2669,6 +2669,46 @@ bool FAutomationTestBase::TestGreaterEqual(const TCHAR* What, const double Actua
 	return false;
 }
 
+bool FAutomationTestBase::TestBetweenExclusive(const TCHAR* What, const int32 Actual, const int32 ExpectedLow, const int32 ExpectedHigh)
+{
+	if (Actual > ExpectedLow && Actual < ExpectedHigh)
+	{
+		return true;
+	}
+	AddError(FString::Printf(TEXT("Expected '%s' to be between %d and %d exclusive, but it was %d."), What, ExpectedLow, ExpectedHigh, Actual), 1);
+	return false;
+}
+
+bool FAutomationTestBase::TestBetweenExclusive(const TCHAR* What, const int64 Actual, const int64 ExpectedLow, const int64 ExpectedHigh)
+{
+	if (Actual > ExpectedLow && Actual < ExpectedHigh)
+	{
+		return true;
+	}
+	AddError(FString::Printf(TEXT("Expected '%s' to be between %" PRId64 " and %" PRId64 " exclusive, but it was %" PRId64 "."), What, ExpectedLow, ExpectedHigh, Actual), 1);
+	return false;
+}
+
+bool FAutomationTestBase::TestBetweenInclusive(const TCHAR* What, const int32 Actual, const int32 ExpectedLow, const int32 ExpectedHigh)
+{
+	if (Actual >= ExpectedLow && Actual <= ExpectedHigh)
+	{
+		return true;
+	}
+	AddError(FString::Printf(TEXT("Expected '%s' to be between %d and %d inclusive, but it was %d."), What, ExpectedLow, ExpectedHigh, Actual), 1);
+	return false;
+}
+
+bool FAutomationTestBase::TestBetweenInclusive(const TCHAR* What, const int64 Actual, const int64 ExpectedLow, const int64 ExpectedHigh)
+{
+	if (Actual >= ExpectedLow && Actual <= ExpectedHigh)
+	{
+		return true;
+	}
+	AddError(FString::Printf(TEXT("Expected '%s' to be between %" PRId64 " and %" PRId64 " inclusive, but it was %" PRId64 "."), What, ExpectedLow, ExpectedHigh, Actual), 1);
+	return false;
+}
+
 bool FAutomationTestBase::TestFalse(const TCHAR* What, bool Value)
 {
 	if (Value)

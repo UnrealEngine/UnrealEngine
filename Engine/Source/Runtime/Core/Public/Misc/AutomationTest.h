@@ -2181,6 +2181,31 @@ public:
 		return TestNotEqualSensitive(*What, Tmp, Expected);
 	}
 
+	struct FHasToString
+	{
+		template<typename ValueType>
+		auto Requires(ValueType& InElem) -> decltype(InElem.ToString());
+	};
+
+	template<typename ValueType> 
+	inline void ReportError(const TCHAR* What, const ValueType& Actual, const ValueType& Expected)
+	{
+		if constexpr (TModels_V<FHasToString, ValueType>)
+		{
+			ReportError(What, *Actual.ToString(), *Expected.ToString());
+		}
+		else
+		{
+			AddError(FString::Printf(TEXT("%s: The two values are not equal."), What));
+		}
+	}
+
+	template<> 
+	inline void ReportError(const TCHAR* What, const FString& Actual, const FString& Expected)
+	{
+		AddError(FString::Printf(TEXT("%s: The two values are not equal (actual=%s, expected=%s)."), What, *Actual, *Expected));
+	}
+
 	/**
 	 * Logs an error if the two values are not equal.
 	 *
@@ -2195,7 +2220,7 @@ public:
 	{
 		if (Actual != Expected)
 		{
-			AddError(FString::Printf(TEXT("%s: The two values are not equal."), What));
+			ReportError(What, Actual, Expected);
 			return false;
 		}
 		return true;
@@ -2337,6 +2362,31 @@ public:
 	bool TestGreaterEqual(const FString& What, const double Actual, const double Expected, double Tolerance = UE_KINDA_SMALL_NUMBER)
 	{
 		return TestGreaterEqual(*What, Actual, Expected, Tolerance);
+	}
+
+	CORE_API bool TestBetweenExclusive(const TCHAR* What, const int32 Actual, const int32 ExpectedLow, const int32 ExpectedHigh);
+	CORE_API bool TestBetweenExclusive(const TCHAR* What, const int64 Actual, const int64 ExpectedLow, const int64 ExpectedHigh);
+	CORE_API bool TestBetweenInclusive(const TCHAR* What, const int32 Actual, const int32 ExpectedLow, const int32 ExpectedHigh);
+	CORE_API bool TestBetweenInclusive(const TCHAR* What, const int64 Actual, const int64 ExpectedLow, const int64 ExpectedHigh);
+
+	bool TestBetweenExclusive(const FString& What, const int32 Actual, const int32 ExpectedLow, const int32 ExpectedHigh)
+	{
+		return TestBetweenExclusive(*What, Actual, ExpectedLow, ExpectedHigh);
+	}
+
+	bool TestBetweenExclusive(const FString& What, const int64 Actual, const int64 ExpectedLow, const int64 ExpectedHigh)
+	{
+		return TestBetweenExclusive(*What, Actual, ExpectedLow, ExpectedHigh);
+	}
+
+	bool TestBetweenInclusive(const FString& What, const int32 Actual, const int32 ExpectedLow, const int32 ExpectedHigh)
+	{
+		return TestBetweenInclusive(*What, Actual, ExpectedLow, ExpectedHigh);
+	}
+
+	bool TestBetweenInclusive(const FString& What, const int64 Actual, const int64 ExpectedLow, const int64 ExpectedHigh)
+	{
+		return TestBetweenInclusive(*What, Actual, ExpectedLow, ExpectedHigh);
 	}
 
 	/**
