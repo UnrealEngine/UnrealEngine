@@ -66,7 +66,8 @@ void FMeshTerrainModeStyle::Initialize()
 	// If we get asked for something that we don't set, we should default to editor style
 	StyleSet->SetParentStyleName("EditorStyle");
 
-	StyleSet->SetContentRoot(FPaths::EngineDir() / TEXT("Restricted/NotForLicensees/Plugins/MeshTerrainMode/Content"));
+	const FString PluginContentDir = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("MeshTerrainMode"))->GetBaseDir(), TEXT("Content"));
+	StyleSet->SetContentRoot(PluginContentDir);
 	StyleSet->SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 	
 	const FTextBlockStyle& NormalText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
