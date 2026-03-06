@@ -1079,7 +1079,7 @@ public:
 		SHADER_PARAMETER_SAMPLER(SamplerState, BloomSetup_BloomSampler)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BloomUpTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, BloomUpSampler)
-		SHADER_PARAMETER_TEXTURE(Texture2D, BloomDirtMaskTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BloomDirtMaskTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, BloomDirtMaskSampler)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -1170,11 +1170,11 @@ FScreenPassTexture AddMobileSunMergePass(FRDGBuilder& GraphBuilder, const FViewI
 	const float BloomGaussianIntensity = Settings.BloomIntensity * Settings.BloomGaussianIntensity;
 	FLinearColor BloomColor = Settings.Bloom1Tint * BloomGaussianIntensity * 0.5;
 
-	FRHITexture* BloomDirtMaskTexture = GBlackTexture->TextureRHI;
+	FRDGTextureRef BloomDirtMaskTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
 
-	if (Settings.BloomDirtMask && Settings.BloomDirtMask->GetResource())
+	if (Settings.BloomDirtMask && Settings.BloomDirtMask->GetResource() && Settings.BloomDirtMask->GetResource()->TextureRHI)
 	{
-		BloomDirtMaskTexture = Settings.BloomDirtMask->GetResource()->TextureRHI;
+		BloomDirtMaskTexture = RegisterExternalTexture(GraphBuilder, Settings.BloomDirtMask->GetResource()->TextureRHI, TEXT("BloomDirtMask"));
 	}
 
 	FMobileSunMergePS::FParameters* PSShaderParameters = GraphBuilder.AllocParameters<FMobileSunMergePS::FParameters>();

@@ -341,7 +341,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTonemapParameters, )
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, ColorGradingLUT)
-	SHADER_PARAMETER_TEXTURE(Texture2D, BloomDirtMaskTexture)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BloomDirtMaskTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, ColorSampler)
 	SHADER_PARAMETER_SAMPLER(SamplerState, ColorGradingLUTSampler)
 	SHADER_PARAMETER_SAMPLER(SamplerState, BloomDirtMaskSampler)
@@ -363,7 +363,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTonemapParameters, )
 	SHADER_PARAMETER(FVector4f, VignetteParams1)
 	SHADER_PARAMETER(float, 	VignetteParams2)
 	SHADER_PARAMETER(uint32,	VignetteType)
-	SHADER_PARAMETER_TEXTURE(Texture2D, VignetteTexture)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, VignetteTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, VignetteTextureSampler)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -787,8 +787,8 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 		CommonParameters.FilmGrain.FilmGrainSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap>::GetRHI();
 
 		// Grain should be temporally stable when accumulating multiple samples per output frame, so we use OutputFrameIndex instead of FrameIndex.
-		int32 RandomSequenceLength = CVarFilmGrainSequenceLength.GetValueOnRenderThread();
-		int32 RandomSequenceIndex = (View.ViewState ? View.ViewState->GetOutputFrameIndex() : 0) % RandomSequenceLength;
+		const int32 RandomSequenceLength = FMath::Max(1, CVarFilmGrainSequenceLength.GetValueOnRenderThread());
+		const int32 RandomSequenceIndex = (View.ViewState ? View.ViewState->GetOutputFrameIndex() : 0) % RandomSequenceLength;
 
 		FVector2f RandomGrainTextureUVOffset;
 		RandomGrainTextureUVOffset.X = Halton(RandomSequenceIndex + 1, 2);
@@ -887,7 +887,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 		1.0f / FMath::Max(0.001, PostProcessSettings.VignetteSize.X), 
 		1.0f / FMath::Max(0.001, PostProcessSettings.VignetteSize.Y));
 	CommonParameters.VignetteParams2 = PostProcessSettings.VignetteSoftness;
-	CommonParameters.VignetteTexture = GWhiteTexture->TextureRHI;
+	CommonParameters.VignetteTexture = GSystemTextures.GetWhiteDummy(GraphBuilder);
 	CommonParameters.VignetteTextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 	if (PostProcessSettings.VignetteType == EVignetteType::Texture && PostProcessSettings.VignetteTexture)
 	{
@@ -895,7 +895,8 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 
 		if (VignetteTextureResource && VignetteTextureResource->TextureRHI)
 		{
-			CommonParameters.VignetteTexture = VignetteTextureResource->TextureRHI;
+			FRDGTextureRef VignetteTextureRDG = RegisterExternalTexture(GraphBuilder, VignetteTextureResource->TextureRHI, TEXT("VignetteTexture"));
+			CommonParameters.VignetteTexture = VignetteTextureRDG;
 		}
 	}
 
@@ -974,16 +975,24 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 		}
 
 		// TODO: PostProcessSettings.BloomDirtMask->GetResource() is not thread safe
-		if (bUseBloom && PostProcessSettings.BloomDirtMask && PostProcessSettings.BloomDirtMask->GetResource() && PostProcessSettings.BloomDirtMaskIntensity > 0 && PostProcessSettings.BloomIntensity > 0.0)
+		const bool bUseBloomDirtMask = 
+			bUseBloom 
+			&& PostProcessSettings.BloomDirtMask 
+			&& PostProcessSettings.BloomDirtMask->GetResource() 
+			&& PostProcessSettings.BloomDirtMask->GetResource()->TextureRHI
+			&& PostProcessSettings.BloomDirtMaskIntensity > 0 
+			&& PostProcessSettings.BloomIntensity > 0.0;
+		if (bUseBloomDirtMask)
 		{
 			CommonParameters.BloomDirtMaskTint = PostProcessSettings.BloomDirtMaskTint * PostProcessSettings.BloomDirtMaskIntensity / PostProcessSettings.BloomIntensity;
-			CommonParameters.BloomDirtMaskTexture = PostProcessSettings.BloomDirtMask->GetResource()->TextureRHI;
+			FRDGTextureRef BloomDirtMaskRDG = RegisterExternalTexture(GraphBuilder, PostProcessSettings.BloomDirtMask->GetResource()->TextureRHI, TEXT("BloomDirtMask"));
+			CommonParameters.BloomDirtMaskTexture = BloomDirtMaskRDG;
 			CommonParameters.BloomDirtMaskSampler = BilinearClampSampler;
 		}
 		else
 		{
 			CommonParameters.BloomDirtMaskTint = FLinearColor::Black;
-			CommonParameters.BloomDirtMaskTexture = GBlackTexture->TextureRHI;
+			CommonParameters.BloomDirtMaskTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
 			CommonParameters.BloomDirtMaskSampler = BilinearClampSampler;
 		}
 	}

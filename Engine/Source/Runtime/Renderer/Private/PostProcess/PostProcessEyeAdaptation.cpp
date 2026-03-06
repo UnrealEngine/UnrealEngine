@@ -533,7 +533,22 @@ void FinishUpdateExposureCompensationCurveLUT(FRHICommandListImmediate& RHICmdLi
 	}
 }
 
-FEyeAdaptationParameters GetEyeAdaptationParameters(const FViewInfo& View)
+static bool IsCurveLUTUsed(const FViewInfo& View)
+{
+	const bool IsDebugViewMode = IsAutoExposureDebugMode(View);
+
+	const bool bUseCurveLUT =
+		View.FinalPostProcessSettings.AutoExposureBiasCurve != nullptr
+		&& View.ViewState != nullptr
+		&& View.ViewState->GetExposureCompensationCurveLUT() != nullptr
+		&& CVarEyeAdaptationExposureCompensationCurveLUT.GetValueOnRenderThread()
+		&& !IsDebugViewMode
+		&& !View.Family->ExposureSettings.bFixed;
+
+	return bUseCurveLUT;
+}
+
+FEyeAdaptationScalarParameters GetEyeAdaptationScalarParameters(const FViewInfo& View)
 {
 	const bool bExtendedLuminanceRange = IsExtendLuminanceRangeEnabled();
 
@@ -558,28 +573,8 @@ FEyeAdaptationParameters GetEyeAdaptationParameters(const FViewInfo& View)
 	float MinWhitePointLuminance = 1.0f;
 	float MaxWhitePointLuminance = 1.0f;
 
-	const bool bUseCurveLUT = 
-		Settings.AutoExposureBiasCurve != nullptr
-		&& View.ViewState != nullptr
-		&& View.ViewState->GetExposureCompensationCurveLUT() != nullptr
-		&& CVarEyeAdaptationExposureCompensationCurveLUT.GetValueOnRenderThread();
-
-	FTextureRHIRef ExposureCompensationCurveLUT = nullptr;
-
-	if (bUseCurveLUT)
-	{
-		ExposureCompensationCurveLUT = View.ViewState->GetExposureCompensationCurveLUT();
-	}
-	else
-	{
-		ExposureCompensationCurveLUT = GWhiteTexture->TextureRHI;
-	}
-
 	// Get the exposure compensation from the post process volume settings (everything except the curve)
 	float ExposureCompensationSettings = GetAutoExposureCompensationFromSettings(View);
-
-	// Get the exposure compensation from the curve
-	float ExposureCompensationCurve = bUseCurveLUT ? 1.0f : GetAutoExposureCompensationFromCurve(View);
 
 	const float BlackHistogramBucketInfluence = CVarEyeAdaptationBlackHistogramBucketInfluence.GetValueOnRenderThread();
 
@@ -590,18 +585,21 @@ FEyeAdaptationParameters GetEyeAdaptationParameters(const FViewInfo& View)
 
 	const bool IsDebugViewMode = IsAutoExposureDebugMode(View);
 
+	const bool bUseCurveLUT = IsCurveLUTUsed(View);
+
+	// Get the exposure compensation from the curve
+	float ExposureCompensationCurve = bUseCurveLUT ? 1.0f : GetAutoExposureCompensationFromCurve(View);
+
 	if (IsDebugViewMode)
 	{
 		ExposureCompensationSettings = 1.0f;
 		ExposureCompensationCurve = 1.0f;
-		ExposureCompensationCurveLUT = GWhiteTexture->TextureRHI;
 	}
 	// Fixed exposure override in effect.
 	else if (View.Family->ExposureSettings.bFixed)
 	{
 		ExposureCompensationSettings = 1.0f;
 		ExposureCompensationCurve = 1.0f;
-		ExposureCompensationCurveLUT = GWhiteTexture->TextureRHI;
 
 		// ignores bExtendedLuminanceRange
 		MinWhitePointLuminance = MaxWhitePointLuminance = CalculateFixedAutoExposure(View);
@@ -652,19 +650,6 @@ FEyeAdaptationParameters GetEyeAdaptationParameters(const FViewInfo& View)
 	// mode does the calculation in pre-exposure space, which is why we need to multiply by View.PreExposure.
 	const float LuminanceMin = (AutoExposureMethod == AEM_Basic) ? 0.0001f : FMath::Exp2(HistogramLogMin);
 
-	FTextureRHIRef MeterMask = nullptr;
-
-	if (Settings.AutoExposureMeterMask &&
-		Settings.AutoExposureMeterMask->GetResource() &&
-		Settings.AutoExposureMeterMask->GetResource()->TextureRHI)
-	{
-		MeterMask = Settings.AutoExposureMeterMask->GetResource()->TextureRHI;
-	}
-	else
-	{
-		MeterMask = GWhiteTexture->TextureRHI;
-	}
-
 	// The distance at which we switch from linear to exponential. I.e. at StartDistance=1.5, when linear is 1.5 f-stops away from hitting the 
 	// target, we switch to exponential.
 	const float StartDistance = CVarEyeAdaptationExponentialTransitionDistance.GetValueOnRenderThread();
@@ -695,7 +680,25 @@ FEyeAdaptationParameters GetEyeAdaptationParameters(const FViewInfo& View)
 	// if we don't have a valid range (AutoExposureMinBrightness == AutoExposureMaxBrightness) then force it like Manual as well.
 	const float ForceTarget = (View.bCameraCut || View.bPrevTransformsReset || AutoExposureMethod == EAutoExposureMethod::AEM_Manual || !bValidRange || !bValidSpeeds) ? 1.0f : 0.0f;
 
-	FEyeAdaptationParameters Parameters;
+	FVector3f LuminanceWeights;
+	const int32 LuminanceMethod = CVarAutoExposureLuminanceMethod.GetValueOnRenderThread();
+	if (LuminanceMethod == 1)
+	{
+		// NTSC (deprecated legacy weights in Common.ush)
+		LuminanceWeights = FVector3f(0.3f, 0.59f, 0.11f);
+	}
+	else if (LuminanceMethod == 2)
+	{
+		// Working color space (sRGB/Rec709 default)
+		LuminanceWeights = FVector3f(UE::Color::FColorSpace::GetWorking().GetLuminanceFactors());
+	}
+	else
+	{
+		// default (uniform weights)
+		LuminanceWeights = FVector3f(1.0f / 3.0f);
+	}
+
+	FEyeAdaptationScalarParameters Parameters;
 	Parameters.ExposureLowPercent = ExposureLowPercent;
 	Parameters.ExposureHighPercent = ExposureHighPercent;
 	Parameters.MinAverageLuminance = MinAverageLuminance;
@@ -721,34 +724,50 @@ FEyeAdaptationParameters GetEyeAdaptationParameters(const FViewInfo& View)
 	Parameters.ForceTarget = ForceTarget;
 	Parameters.VisualizeDebugType = CVarEyeAdaptationVisualizeDebugType.GetValueOnRenderThread();
 	Parameters.EV100ToExposureCompensationCurveLUTScaleBias = GetExposureCompensationCurveLUTScaleBias();
+	Parameters.LuminanceWeights = LuminanceWeights;
+
+	return Parameters;
+}
+
+FEyeAdaptationParameters GetEyeAdaptationParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View)
+{
+	FEyeAdaptationScalarParameters ScalarParameters = GetEyeAdaptationScalarParameters(View);
+
+	const FPostProcessSettings& Settings = View.FinalPostProcessSettings;
+
+	const FEngineShowFlags& EngineShowFlags = View.Family->EngineShowFlags;
+
+	const bool IsDebugViewMode = IsAutoExposureDebugMode(View);
+
+	const bool bUseCurveLUT = IsCurveLUTUsed(View);
+
+	FRDGTextureRef ExposureCompensationCurveLUT = GSystemTextures.GetWhiteDummy(GraphBuilder);
+	if (bUseCurveLUT)
+	{
+		ExposureCompensationCurveLUT = RegisterExternalTexture(GraphBuilder, View.ViewState->GetExposureCompensationCurveLUT(), TEXT("ExposureCompensationCurveLUT"));
+	}
+
+	FRDGTextureRef MeterMask = GSystemTextures.GetWhiteDummy(GraphBuilder);
+	if (Settings.AutoExposureMeterMask &&
+		Settings.AutoExposureMeterMask->GetResource() &&
+		Settings.AutoExposureMeterMask->GetResource()->TextureRHI)
+	{
+		MeterMask = RegisterExternalTexture(GraphBuilder, Settings.AutoExposureMeterMask->GetResource()->TextureRHI, TEXT("MeterMask"));
+	}
+
+	FEyeAdaptationParameters Parameters;
+	Parameters.Scalars = ScalarParameters;
 	Parameters.ExposureCompensationCurveLUT = ExposureCompensationCurveLUT;
 	Parameters.ExposureCompensationCurveSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	Parameters.MeterMaskTexture = MeterMask;
 	Parameters.MeterMaskSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-
-	const int32 LuminanceMethod = CVarAutoExposureLuminanceMethod.GetValueOnRenderThread();
-	if (LuminanceMethod == 1)
-	{
-		// NTSC (deprecated legacy weights in Common.ush)
-		Parameters.LuminanceWeights = FVector3f(0.3f, 0.59f, 0.11f);
-	}
-	else if (LuminanceMethod == 2)
-	{
-		// Working color space (sRGB/Rec709 default)
-		Parameters.LuminanceWeights = FVector3f(UE::Color::FColorSpace::GetWorking().GetLuminanceFactors());
-	}
-	else
-	{
-		// default (uniform weights)
-		Parameters.LuminanceWeights = FVector3f(1.0f / 3.0f);
-	}
 
 	return Parameters;
 }
 
 float GetEyeAdaptationFixedExposure(const FViewInfo& View)
 {
-	const FEyeAdaptationParameters Parameters = GetEyeAdaptationParameters(View);
+	const FEyeAdaptationScalarParameters Parameters = GetEyeAdaptationScalarParameters(View);
 
 	const float Exposure = (Parameters.MinAverageLuminance + Parameters.MaxAverageLuminance) * 0.5f;
 
@@ -975,7 +994,7 @@ FRDGTextureRef AddSetupExposureIlluminancePass(
 			PassParameters->ColorTexture = SceneTextures.Color.Resolve;
 			PassParameters->RWIlluminanceTexture = GraphBuilder.CreateUAV(OutputTexture);
 			PassParameters->Illuminance = GetScreenPassTextureViewportParameters(OutputViewport);
-			PassParameters->EyeAdaptation = GetEyeAdaptationParameters(View);
+			PassParameters->EyeAdaptation = GetEyeAdaptationParameters(GraphBuilder, View);
 			PassParameters->IlluminanceRectToColorRect = FScreenTransform::ChangeRectFromTo(OutputViewport.Rect, SceneViewport.Rect);
 
 			auto ComputeShader = View.ShaderMap->GetShader<FSetupExposureIlluminanceCS>();
@@ -1055,7 +1074,7 @@ FRDGTextureRef AddCalculateExposureIlluminancePass(
 			PassParameters->RWIlluminanceTexture = GraphBuilder.CreateUAV(ExposureIlluminanceSetup);
 			PassParameters->Illuminance = GetScreenPassTextureViewportParameters(OutputViewport);
 			PassParameters->IlluminanceRectToColorRect = FScreenTransform::ChangeRectFromTo(OutputViewport.Rect, SceneViewport.Rect);
-			PassParameters->EyeAdaptation = GetEyeAdaptationParameters(View);
+			PassParameters->EyeAdaptation = GetEyeAdaptationParameters(GraphBuilder, View);
 
 			PassParameters->PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
 			PassParameters->PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();

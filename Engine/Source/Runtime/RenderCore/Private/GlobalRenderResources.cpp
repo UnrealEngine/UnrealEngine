@@ -52,7 +52,7 @@ public:
 	{
 		// BGRA typed UAV is unsupported per D3D spec, use RGBA here.
 		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(TEXT("ColoredTexture"), 1, 1, PF_R8G8B8A8)
+			FRHITextureCreateDesc::Create2D(GetTextureName(), 1, 1, PF_R8G8B8A8)
 			.SetFlags(ETextureCreateFlags::ShaderResource)
 			.SetClassName(TEXT("FColoredTexture"))
 			.SetInitActionInitializer();
@@ -75,6 +75,7 @@ public:
 
 	virtual uint32 GetSizeX() const override { return 1; }
 	virtual uint32 GetSizeY() const override { return 1; }
+	virtual const TCHAR* GetTextureName() const { return TEXT("ColoredTexture"); }
 };
 
 class FEmptyVertexBuffer : public FVertexBufferWithSRV
@@ -228,6 +229,16 @@ public:
 	virtual uint32 GetSizeY() const override { return 1; }
 };
 
+class FWhiteTexture : public FColoredTexture<255, 255, 255, 255>
+{
+	virtual const TCHAR* GetTextureName() const override { return TEXT("FWhiteTexture"); }
+};
+
+class FBlackTexture : public FColoredTexture<0, 0, 0, 0>
+{
+	virtual const TCHAR* GetTextureName() const override { return TEXT("FBlackTexture"); }
+};
+
 class FBlackTextureWithSRV : public FColoredTexture<0, 0, 0, 255>
 {
 public:
@@ -242,11 +253,13 @@ public:
 		FRHITextureReference::DefaultTexture.SafeRelease();
 		FColoredTexture::ReleaseRHI();
 	}
+
+	virtual const TCHAR* GetTextureName() const override { return TEXT("FBlackTextureWithSRV"); }
 };
 
-FTextureWithSRV* GWhiteTextureWithSRV = new TGlobalResource<FColoredTexture<255, 255, 255, 255>, FRenderResource::EInitPhase::Pre>;
+FTextureWithSRV* GWhiteTextureWithSRV = new TGlobalResource<FWhiteTexture, FRenderResource::EInitPhase::Pre>;
 FTextureWithSRV* GBlackTextureWithSRV = new TGlobalResource<FBlackTextureWithSRV, FRenderResource::EInitPhase::Pre>();
-FTextureWithSRV* GTransparentBlackTextureWithSRV = new TGlobalResource<FColoredTexture<0, 0, 0, 0>, FRenderResource::EInitPhase::Pre>;
+FTextureWithSRV* GTransparentBlackTextureWithSRV = new TGlobalResource<FBlackTexture, FRenderResource::EInitPhase::Pre>;
 FTexture* GDummyTransitionTexture = new TGlobalResource<FDummyTransitionTexture, FRenderResource::EInitPhase::Pre>;
 
 FTexture* GWhiteTexture = GWhiteTextureWithSRV;
