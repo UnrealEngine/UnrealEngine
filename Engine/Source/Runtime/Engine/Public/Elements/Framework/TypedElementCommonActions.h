@@ -28,6 +28,7 @@ public:
 	
 	ENGINE_API virtual bool IsCopyCapable() const;
 	ENGINE_API virtual bool CanCopyElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles);
+	ENGINE_API virtual bool CanDuplicateElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles) const;
 	ENGINE_API virtual void CopyElements(ITypedElementWorldInterface* InWorldInterface,TArrayView<const FTypedElementHandle> InElementHandles, FOutputDevice& Out);
 	// By default this just calls CopyElements followed by DeleteElements
 	ENGINE_API virtual void CutElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles,
@@ -140,6 +141,7 @@ public:
 	 * @note Internally this just calls DuplicateNormalizedElements on the result of UTypedElementSelectionSet::GetNormalizedSelection.
 	 */
 	ENGINE_API TArray<FTypedElementHandle> DuplicateSelectedElements(const UTypedElementSelectionSet* SelectionSet, UWorld* World, const FVector& LocationOffset);
+	ENGINE_API bool CanDuplicateSelectedElements(const UTypedElementSelectionSet* SelectionSet);
 	
 	/**
 	 * Duplicate any elements from the given list that can be duplicated.

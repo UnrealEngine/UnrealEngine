@@ -57,6 +57,19 @@ bool FTypedElementCommonActionsCustomization::CanCopyElements(ITypedElementWorld
 	return bCanCopy;
 }
 
+bool FTypedElementCommonActionsCustomization::CanDuplicateElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles) const
+{
+	for (const FTypedElementHandle& Handle : InElementHandles)
+	{
+		if (!InWorldInterface->CanDuplicateElement(Handle))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 void FTypedElementCommonActionsCustomization::CopyElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles, FOutputDevice& Out)
 {
 	InWorldInterface->CopyElements(InElementHandles, Out);
@@ -121,8 +134,38 @@ bool UTypedElementCommonActions::DeleteNormalizedElements(const FTypedElementLis
 
 TArray<FTypedElementHandle> UTypedElementCommonActions::DuplicateSelectedElements(const UTypedElementSelectionSet* SelectionSet, UWorld* World, const FVector& LocationOffset)
 {
-	FTypedElementListRef NormalizedElements = SelectionSet->GetNormalizedSelection(FTypedElementSelectionNormalizationOptions());
+	FTypedElementListRef NormalizedElements = SelectionSet->GetNormalizedSelection(FTypedElementSelectionNormalizationOptions().SetNameForTEDSIntegration(SelectionSet->GetNameForTedsIntegration()));
 	return DuplicateNormalizedElements(NormalizedElements, World, LocationOffset);
+}
+
+bool UTypedElementCommonActions::CanDuplicateSelectedElements(const UTypedElementSelectionSet* SelectionSet)
+{
+	if (SelectionSet)
+	{
+		if (SelectionSet->GetNumSelectedElements() == 0)
+		{
+			//  return true for legacy duplication code in mode managers to operate on types that may not be hooked into typed elements yet
+			return true;
+		}
+		TMap<FTypedHandleTypeId, TArray<FTypedElementHandle>> ElementsToDuplicateByType;
+		TypedElementUtil::BatchElementsByType(SelectionSet->GetNormalizedSelection(FTypedElementSelectionNormalizationOptions().SetNameForTEDSIntegration(SelectionSet->GetNameForTedsIntegration())), ElementsToDuplicateByType);
+
+		UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
+		for (const auto& ElementsByTypePair : ElementsToDuplicateByType)
+		{
+			FTypedElementCommonActionsCustomization* CommonActionsCustomization = GetInterfaceCustomizationByTypeId(ElementsByTypePair.Key);
+			ITypedElementWorldInterface* WorldInterface = Registry->GetElementInterface<ITypedElementWorldInterface>(ElementsByTypePair.Key);
+			if (CommonActionsCustomization && WorldInterface)
+			{
+				if (!CommonActionsCustomization->CanDuplicateElements(WorldInterface, ElementsByTypePair.Value))
+				{
+					return false;
+				}
+			}
+		}
+	}
+
+	return true;
 }
 
 TArray<FTypedElementHandle> UTypedElementCommonActions::DuplicateNormalizedElements(const FTypedElementListConstPtr& ElementListPtr, UWorld* World, const FVector& LocationOffset)
