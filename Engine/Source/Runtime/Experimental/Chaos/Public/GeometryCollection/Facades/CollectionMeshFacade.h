@@ -38,6 +38,12 @@ namespace GeometryCollection::Facades
 		CHAOS_API const TArrayView<const FVector3f> GetVertexPositions(int32 BoneIdx) const;
 
 		/**
+		* Returns the triangles for the bone 
+		 */
+		CHAOS_API const TArrayView<const FIntVector> GetTriangles(int32 BoneIdx) const;
+
+
+		/**
 		 * Returns the face indices for the bone
 		 */
 		CHAOS_API const TArray<int32> GetFaceIndices(int32 BoneIdx) const;

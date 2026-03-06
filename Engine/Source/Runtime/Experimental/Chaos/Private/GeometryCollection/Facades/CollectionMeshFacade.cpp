@@ -141,6 +141,24 @@ namespace GeometryCollection::Facades
 		return {};
 	}
 
+	const TArrayView<const FIntVector> FCollectionMeshFacade::GetTriangles(int32 BoneIdx) const
+	{
+		const TManagedArray<int32>& TransformToGeometryIndicies = TransformToGeometryIndexAttribute.Get();
+		const TManagedArray<int32>& FaceStarts = FaceStartAttribute.Get();
+		const TManagedArray<int32>& FaceCounts = FaceCountAttribute.Get();
+		const TManagedArray<FIntVector>& Triangles = IndicesAttribute.Get();
+
+		if (TransformToGeometryIndicies.IsValidIndex(BoneIdx))
+		{
+			const int32 GeometryIndex = TransformToGeometryIndicies[BoneIdx];
+			if (FaceStarts.IsValidIndex(GeometryIndex) && FaceCounts.IsValidIndex(GeometryIndex))
+			{
+				return TArrayView<const FIntVector>(Triangles.GetData() + FaceStarts[GeometryIndex], FaceCounts[GeometryIndex]);
+			}
+		}
+		return {};
+	}
+
 	const TArray<int32> FCollectionMeshFacade::GetFaceIndices(int32 BoneIdx) const
 	{
 		const TManagedArray<int32>& TransformToGeometryIndicies = TransformToGeometryIndexAttribute.Get();
