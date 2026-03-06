@@ -46,7 +46,9 @@ struct FAnimNextProgrammaticVariable
 
 	/** Access the memory for the internal value */
 	UE_API const uint8* GetValuePtr() const;
-
+	
+	/** Returns deterministic GUID */
+	UE_API FGuid GetGuid() const;
 public:
 
 	/** Name of the variable */

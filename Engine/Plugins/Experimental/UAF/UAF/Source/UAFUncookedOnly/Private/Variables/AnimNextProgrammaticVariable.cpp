@@ -100,6 +100,12 @@ const uint8* FAnimNextProgrammaticVariable::GetValuePtr() const
 	return PropertyBagStruct && Memory ? PropertyBagStruct->GetPropertyDescs()[0].CachedProperty->ContainerPtrToValuePtr<uint8>(Memory) : nullptr;
 }
 
+FGuid FAnimNextProgrammaticVariable::GetGuid() const
+{
+	// [TODO] this assumes Variable.Name being unique yet consistent across compilations
+	return FGuid::NewDeterministicGuid(Name.ToString(), FCrc::StrCrc32<TCHAR>(TEXT("ProgrammaticVariableGUID")));
+}
+
 FAnimNextProgrammaticVariable FAnimNextProgrammaticVariable::FromRigVMGraphFunctionArgument(const FRigVMGraphFunctionArgument& RigVMGraphFunctionArgument)
 {
 	FAnimNextProgrammaticVariable Result = {};

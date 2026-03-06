@@ -159,8 +159,7 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UUAFRigVMAssetE
 			EAnimNextExportAccessSpecifier::Private,
 			TConstArrayView<uint8>(Variable.GetValuePtr(), Variable.Type.GetSize()),
 			CPF_AdvancedDisplay | CPF_NativeAccessSpecifierPrivate,
-			// [TODO] this assumes Variable.Name being unique yet consistent across compilations
-			FGuid::NewDeterministicGuid(Variable.Name.ToString(), FCrc::StrCrc32<TCHAR>(TEXT("ProgrammaticVariableGUID")))
+			Variable.GetGuid()
 		);
 	}
 
@@ -552,7 +551,7 @@ void FUtils::GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 	TArray<FRigVMExternalVariable> AssetVariables;
 	EditorData->ForEachEntryOfType<UAnimNextVariableEntry>([AssetName = EditorData->GetAssetName(), &AssetVariables, &VariableInfo](const UAnimNextVariableEntry* Entry)
 	{
-		const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(FGuid(), Entry->GetVariableName(), Entry->GetType().ToString(), const_cast<UObject*>(Entry->GetType().GetValueTypeObject()), Entry->Access == EAnimNextExportAccessSpecifier::Public, false);
+		const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(Entry->GetGuid(), Entry->GetVariableName(), Entry->GetType().ToString(), const_cast<UObject*>(Entry->GetType().GetValueTypeObject()), Entry->Access == EAnimNextExportAccessSpecifier::Public, false);
 		if (!Variable.IsValid(true))
 		{
 			UE_LOG(LogRigVM, Error, TEXT("%s: Property '%s' of type '%s' is not valid."), *AssetName, *Entry->GetName(), *Variable.GetExtendedCPPType().ToString());
@@ -573,7 +572,7 @@ void FUtils::GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 		for (const FAnimNextProgrammaticVariable& ProgrammaticVariable : GetVariableCompileContext.GetProgrammaticVariables())
 		{
 			VariableInfo.Add({ProgrammaticVariable.GetVariableName(), ProgrammaticVariable.GetType()});
-			AssetVariables.Add(FRigVMExternalVariable::Make(FGuid(), ProgrammaticVariable.GetVariableName(), ProgrammaticVariable.GetType().ToString(), const_cast<UObject*>(ProgrammaticVariable.GetType().GetValueTypeObject()), false, false));
+			AssetVariables.Add(FRigVMExternalVariable::Make(ProgrammaticVariable.GetGuid(), ProgrammaticVariable.GetVariableName(), ProgrammaticVariable.GetType().ToString(), const_cast<UObject*>(ProgrammaticVariable.GetType().GetValueTypeObject()), false, false));
 		}
 	}
 
@@ -2049,7 +2048,8 @@ void FUtils::SetVariableType(UAnimNextVariableEntry* VariableEntry, const FAnimN
 
 		FCompilationScope CompilerResults(LOCTEXT("ModifiedAssets_SetVariableType", "Modified Assets Set Variable Type"), OuterRigVMAsset);
 		
-		const FAnimNextSoftVariableReference FindReference = FAnimNextSoftVariableReference::FromName(VariableEntry->GetEntryName(), OuterRigVMAsset);
+		const FAnimNextSoftVariableReference OldReference = FAnimNextSoftVariableReference::FromNameAndType(VariableEntry->GetEntryName(), OuterRigVMAsset, VariableEntry->GetType());
+		const FAnimNextSoftVariableReference NewReference = FAnimNextSoftVariableReference::FromNameAndType(VariableEntry->GetEntryName(), OuterRigVMAsset, NewType);
 		
 		// Change variable type first
 		VariableEntry->SetType(NewType);
@@ -2059,12 +2059,12 @@ void FUtils::SetVariableType(UAnimNextVariableEntry* VariableEntry, const FAnimN
 		if (bIsAPublicVariable)
 		{
 			constexpr bool bForceLoadReferencingAssets = false;
-			ReplaceVariableReferencesAcrossProject(FindReference, FindReference, bForceLoadReferencingAssets, bSetupUndoRedo, bPrintPythonCommands);
+			ReplaceVariableReferencesAcrossProject(OldReference, NewReference, bForceLoadReferencingAssets, bSetupUndoRedo, bPrintPythonCommands);
 		}
 		else
 		{
 			// Otherwise replace, potential, local references only 
-			ReplaceVariableReferences(GetEditorData(OuterRigVMAsset), FindReference, FindReference, bSetupUndoRedo, bPrintPythonCommands);
+			ReplaceVariableReferences(GetEditorData(OuterRigVMAsset), OldReference, NewReference, bSetupUndoRedo, bPrintPythonCommands);
 		}
 	}	
 }
@@ -2099,8 +2099,8 @@ void FUtils::ReplaceVariableReferences(UUAFRigVMAssetEditorData* InEditorData, c
 	// Replacing with variable from a different object vs existing reference
 	const bool bDifferentVariableSource = FindOuterAsset != ReplaceOuterAsset;
 
-	FAnimNextParamType FindReferenceType = FindVariableType(ReferenceToFind);
-	const FAnimNextParamType ReplaceReferenceType = FindVariableType(ReferenceToReplaceWith);
+	FAnimNextParamType FindReferenceType = SoftReferenceToFind.HasType() ? SoftReferenceToFind.GetType() : FindVariableType(ReferenceToFind);
+	const FAnimNextParamType ReplaceReferenceType = SoftReferenceToReplaceWith.HasType() ? SoftReferenceToReplaceWith.GetType() : FindVariableType(ReferenceToReplaceWith);
 
 	// In case ReferenceToFind has already been removed/changed match it up with the replacing type (if not None) 
 	if (!FindReferenceType.IsValid() && !ReferenceToReplaceWith.IsNone())
