@@ -74,11 +74,13 @@ Name | Description
 
 ## RunMode (Enum)
 
+Type of run mode this process should use. Each carry different types of workloads. More than one mode can be active. But not all modes are not guaranteed to be compatible with each other and will raise an error if combined in such a way.
+
 Name | Description
 ---- | -----------
-`None` | 
-`Server` | 
-`Worker` | 
+`None` | Default no-op value (ASP.NET config will default to this for enums that cannot be parsed)
+`Server` | Handle and respond to incoming external requests, such as HTTP REST and gRPC calls. These requests are time-sensitive and short-lived, typically less than 5 secs. If processes handling requests are unavailable, it will be very visible for users.
+`Worker` | Run non-request facing workloads. Such as background services, processing queues, running work based on timers etc. Short periods of downtime or high CPU usage due to bursts are fine for this mode. No user requests will be impacted directly. If auto-scaling is used, a much more aggressive policy can be applied (tighter process packing, higher avg CPU usage).
 
 ## AuthMethod (Enum)
 
@@ -125,77 +127,122 @@ Name | Description
 
 Name | Description
 ---- | -----------
-`build` | [BuildServerConfig](#buildserverconfig)<br>Configuration for the build plugin
 `analytics` | [AnalyticsServerConfig](#analyticsserverconfig)<br>Configuration for the analytics plugin
-`compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
+`build` | [BuildServerConfig](#buildserverconfig)<br>Configuration for the build plugin
 `exampleplugin` | [ExamplePluginServerConfig](#examplepluginserverconfig)<br>Configuration for the exampleplugin plugin
-`storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
-`symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
 `experimental` | [ExperimentalServerConfig](#experimentalserverconfig)<br>Configuration for the experimental plugin
 `secrets` | [SecretsServerConfig](#secretsserverconfig)<br>Configuration for the secrets plugin
+`compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
 `tools` | [ToolsServerConfig](#toolsserverconfig)<br>Configuration for the tools plugin
+`symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
+`storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
+
+## AnalyticsServerConfig
+
+Server configuration for the analytics system
+
+Name | Description
+---- | -----------
+`sinks` | [TelemetrySinkConfig](#telemetrysinkconfig)<br>Settings for the various telemetry sinks
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
+
+## TelemetrySinkConfig
+
+Telemetry sinks
+
+Name | Description
+---- | -----------
+`epic` | [EpicTelemetryConfig](#epictelemetryconfig)<br>Settings for the Epic telemetry sink
+`mongo` | [MongoTelemetryConfig](#mongotelemetryconfig)<br>Settings for the MongoDB telemetry sink
+
+## EpicTelemetryConfig
+
+Configuration for the telemetry sink
+
+Name | Description
+---- | -----------
+`url` | `string`<br>Base URL for the telemetry server
+`appId` | `string`<br>Application name to send in the event messages
+`enabled` | `boolean`<br>Whether to enable this sink
+
+## MongoTelemetryConfig
+
+Configuration for the telemetry sink
+
+Name | Description
+---- | -----------
+`retainDays` | `number`<br>Number of days worth of telmetry events to keep
+`enabled` | `boolean`<br>Whether to enable this sink
 
 ## BuildServerConfig
 
+Static configuration for the build plugin
+
 Name | Description
 ---- | -----------
-`perforce` | [PerforceConnectionSettings](#perforceconnectionsettings)`[]`<br>
-`useLocalPerforceEnv` | `boolean`<br>
-`perforceConnectionPoolSize` | `integer`<br>
-`enableConformTasks` | `boolean`<br>
-`p4SwarmUrl` | `string`<br>
-`robomergeUrl` | `string`<br>
-`commitsViewerUrl` | `string`<br>
-`jiraUsername` | `string`<br>
-`jiraApiToken` | `string`<br>
-`jiraUrl` | `string`<br>
-`sharedDeviceCheckoutDays` | `integer`<br>
-`deviceProblemCooldownMinutes` | `integer`<br>
-`deviceReportChannel` | `string`<br>
-`disableSchedules` | `boolean`<br>
-`slackToken` | `string`<br>
-`slackSocketToken` | `string`<br>
-`slackAdminToken` | `string`<br>
-`slackUsers` | `string`<br>
-`slackErrorPrefix` | `string`<br>
-`slackWarningPrefix` | `string`<br>
-`configNotificationChannel` | `string`<br>
-`updateStreamsNotificationChannel` | `string`<br>
-`jobNotificationChannel` | `string`<br>
-`agentNotificationChannel` | `string`<br>
-`testDataRetainMonths` | `integer`<br>
-`testHealthHistoryEvaluationDays` | `integer`<br>
-`testHealthReportRemindDays` | `integer`<br>
-`blockCacheDir` | `string`<br>
-`blockCacheSize` | `string`<br>
-`blockCacheSizeBytes` | `integer`<br>
-`commits` | [CommitSettings](#commitsettings)<br>
-`enabled` | `boolean`<br>
+`perforce` | [PerforceConnectionSettings](#perforceconnectionsettings)`[]`<br>Perforce connections for use by the Horde server (not agents)
+`useLocalPerforceEnv` | `boolean`<br>Whether to use the local Perforce environment
+`perforceConnectionPoolSize` | `integer`<br>Number of pooled perforce connections to keep
+`enableConformTasks` | `boolean`<br>Whether to enable the conform task source.
+`p4SwarmUrl` | `string`<br>Url of P4 Swarm installation
+`robomergeUrl` | `string`<br>Url of Robomergem installation
+`commitsViewerUrl` | `string`<br>Url of Commits Viewer
+`jiraUsername` | `string`<br>The Jira service account user name
+`jiraApiToken` | `string`<br>The Jira service account API token
+`jiraUrl` | `string`<br>The Uri for the Jira installation
+`sharedDeviceCheckoutDays` | `integer`<br>The number of days shared device checkouts are held
+`deviceProblemCooldownMinutes` | `integer`<br>The number of cooldown minutes for device problems
+`deviceReportChannel` | `string`<br>Channel to send device reports to
+`disableSchedules` | `boolean`<br>Whether to run scheduled jobs.
+`slackToken` | `string`<br>Bot token for interacting with Slack (xoxb-*)
+`slackSocketToken` | `string`<br>Token for opening a socket to slack (xapp-*)
+`slackAdminToken` | `string`<br>Admin user token for Slack (xoxp-*). This is only required when using the admin endpoints to invite users.
+`slackUsers` | `string`<br>Filtered list of slack users to send notifications to. Should be Slack user ids, separated by commas.
+`slackErrorPrefix` | `string`<br>Prefix to use when reporting errors
+`slackWarningPrefix` | `string`<br>Prefix to use when reporting warnings
+`configNotificationChannel` | `string`<br>Channel for sending messages related to config update failures
+`updateStreamsNotificationChannel` | `string`<br>Channel to send stream notification update failures to
+`jobNotificationChannel` | `string`<br>Slack channel to send job related notifications to. Multiple channels can be specified, separated by ;
+`agentNotificationChannel` | `string`<br>Slack channel to send agent related notifications to.
+`testDataRetainMonths` | `integer`<br>The number of months to retain test data
+`testHealthHistoryEvaluationDays` | `integer`<br>The number of days to go back in historical data to evaluate test health
+`testHealthReportRemindDays` | `integer`<br>The number of days after which a test health report remind for improvement
+`blockCacheDir` | `string`<br>Directory to store the fine-grained block cache. This caches individual exports embedded in bundles.
+`blockCacheSize` | `string`<br>Maximum size of the block cache. Accepts standard binary suffixes. Currently only allocates in multiples of 1024mb.
+`blockCacheSizeBytes` | `integer`<br>Accessor for the block cache size in bytes
+`commits` | [CommitSettings](#commitsettings)<br>Options for the commit service
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
 
 ## PerforceConnectionSettings
 
+Perforce connection information for use by the Horde server (for reading config files, etc...)
+
 Name | Description
 ---- | -----------
-`id` | `string`<br>
-`serverAndPort` | `string`<br>
-`credentials` | [PerforceCredentials](#perforcecredentials)<br>
+`id` | `string`<br>Identifier for this server
+`serverAndPort` | `string`<br>Server and port
+`credentials` | [PerforceCredentials](#perforcecredentials)<br>Credentials for the server
 
 ## PerforceCredentials
 
+Credentials for a Perforce user
+
 Name | Description
 ---- | -----------
-`userName` | `string`<br>
-`password` | `string`<br>
-`ticket` | `string`<br>
+`userName` | `string`<br>The username
+`password` | `string`<br>Password for the user
+`ticket` | `string`<br>Login ticket for the user (will be used instead of password if set)
 
 ## CommitSettings
 
+Options for the commit service
+
 Name | Description
 ---- | -----------
-`replicateMetadata` | `boolean`<br>
-`replicateContent` | `boolean`<br>
-`bundle` | [BundleOptions](#bundleoptions)<br>
-`chunking` | [ChunkingOptions](#chunkingoptions)<br>
+`replicateMetadata` | `boolean`<br>Whether to mirror commit metadata to the database
+`replicateContent` | `boolean`<br>Whether to mirror commit data to storage
+`bundle` | [BundleOptions](#bundleoptions)<br>Options for how objects are packed together
+`chunking` | [ChunkingOptions](#chunkingoptions)<br>Options for how objects are sliced
 
 ## BundleOptions
 
@@ -271,210 +318,215 @@ Name | Description
 `maxChildCount` | `integer`<br>Maximum number of children in each node
 `sliceThreshold` | `integer`<br>Threshold hash value for splitting interior nodes
 
-## AnalyticsServerConfig
-
-Name | Description
----- | -----------
-`sinks` | [TelemetrySinkConfig](#telemetrysinkconfig)<br>
-`enabled` | `boolean`<br>
-
-## TelemetrySinkConfig
-
-Name | Description
----- | -----------
-`epic` | [EpicTelemetryConfig](#epictelemetryconfig)<br>
-`mongo` | [MongoTelemetryConfig](#mongotelemetryconfig)<br>
-
-## EpicTelemetryConfig
-
-Name | Description
----- | -----------
-`url` | `string`<br>
-`appId` | `string`<br>
-`enabled` | `boolean`<br>
-
-## MongoTelemetryConfig
-
-Name | Description
----- | -----------
-`retainDays` | `number`<br>
-`enabled` | `boolean`<br>
-
-## ComputeServerConfig
-
-Name | Description
----- | -----------
-`enableUpgradeTasks` | `boolean`<br>
-`withAws` | `boolean`<br>
-`awsRegions` | `string[]`<br>
-`awsAutoScalingQueueUrls` | `string[]`<br>
-`fleetManagerV2` | [FleetManagerType](#fleetmanagertype-enum)<br>
-`fleetManagerV2Config` | `object`<br>
-`autoEnrollAgents` | `boolean`<br>
-`defaultAgentPoolSizeStrategy` | [PoolSizeStrategy](#poolsizestrategy-enum)<br>
-`agentPoolScaleOutCooldownSeconds` | `integer`<br>
-`agentPoolScaleInCooldownSeconds` | `integer`<br>
-`sessionConflictEnabled` | `boolean`<br>
-`sessionConflictThreshold` | `integer`<br>
-`sessionConflictWindowSeconds` | `integer`<br>
-`computeTunnelPort` | `integer`<br>
-`computeTunnelAddress` | `string`<br>
-`enabled` | `boolean`<br>
-
-## FleetManagerType (Enum)
-
-Name | Description
----- | -----------
-`Default` | 
-`NoOp` | 
-`Aws` | 
-`AwsReuse` | 
-`AwsRecycle` | 
-`AwsAsg` | 
-
-## PoolSizeStrategy (Enum)
-
-Name | Description
----- | -----------
-`LeaseUtilization` | 
-`JobQueue` | 
-`NoOp` | 
-`ComputeQueueAwsMetric` | 
-`LeaseUtilizationAwsMetric` | 
-
 ## ExamplePluginServerConfig
 
-Name | Description
----- | -----------
-`enabled` | `boolean`<br>
-
-## StorageServerConfig
+Server configuration for the ExamplePlugin
 
 Name | Description
 ---- | -----------
-`bundleCacheDir` | `string`<br>
-`bundleCacheSize` | `string`<br>
-`bundleCacheSizeBytes` | `integer`<br>
-`backends` | [BackendConfig](#backendconfig)`[]`<br>
-`enabled` | `boolean`<br>
-
-## BackendConfig
-
-Name | Description
----- | -----------
-`id` | `string`<br>
-`base` | `string`<br>
-`secondary` | `string`<br>
-`type` | [StorageBackendType](#storagebackendtype-enum)<br>
-`baseDir` | `string`<br>
-`awsBucketName` | `string`<br>
-`awsBucketPath` | `string`<br>
-`awsCredentials` | [AwsCredentialsType](#awscredentialstype-enum)<br>
-`awsRole` | `string`<br>
-`awsProfile` | `string`<br>
-`awsRegion` | `string`<br>
-`azureConnectionString` | `string`<br>
-`azureContainerName` | `string`<br>
-`relayServer` | `string`<br>
-`relayToken` | `string`<br>
-`gcsBucketName` | `string`<br>
-`gcsBucketPath` | `string`<br>
-
-## StorageBackendType (Enum)
-
-Name | Description
----- | -----------
-`FileSystem` | 
-`Aws` | 
-`Azure` | 
-`Gcs` | 
-`Memory` | 
-
-## AwsCredentialsType (Enum)
-
-Name | Description
----- | -----------
-`Default` | 
-`Profile` | 
-`AssumeRole` | 
-`AssumeRoleWebIdentity` | 
-
-## PluginServerConfig
-
-Name | Description
----- | -----------
-`enabled` | `boolean`<br>
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
 
 ## ExperimentalServerConfig
 
+Server configuration for the experimental plugin
+
 Name | Description
 ---- | -----------
-`enabled` | `boolean`<br>
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
 
 ## SecretsServerConfig
 
+Static configuration for the secrets plugin
+
 Name | Description
 ---- | -----------
-`withAws` | `boolean`<br>
-`enabled` | `boolean`<br>
+`withAws` | `boolean`<br>Whether to enable Amazon Web Services (AWS) specific features
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
+
+## ComputeServerConfig
+
+Static configuration for the compute plugin
+
+Name | Description
+---- | -----------
+`enableUpgradeTasks` | `boolean`<br>Whether to enable the upgrade task source, always upgrading agents to the latest version
+`withAws` | `boolean`<br>Whether to enable Amazon Web Services (AWS) specific features
+`awsRegions` | `string[]`<br>List of AWS regions for Horde to be aware of (e.g. us-east-1 or eu-central-1) Right now, this is only used for replicating CloudWatch metrics to multiple regions
+`awsAutoScalingQueueUrls` | `string[]`<br>AWS SQS queue URLs where lifecycle events from EC2 auto-scaling are received
+`fleetManagerV2` | [FleetManagerType](#fleetmanagertype-enum)<br>Default fleet manager to use (when not specified by pool)
+`fleetManagerV2Config` | `object`<br>Config for the fleet manager (serialized JSON)
+`autoEnrollAgents` | `boolean`<br>Whether to automatically enroll agents in the farm
+`defaultAgentPoolSizeStrategy` | [PoolSizeStrategy](#poolsizestrategy-enum)<br>Default agent pool sizing strategy for pools that doesn't have one explicitly configured
+`agentPoolScaleOutCooldownSeconds` | `integer`<br>Scale-out cooldown for auto-scaling agent pools (in seconds). Can be overridden by per-pool settings.
+`agentPoolScaleInCooldownSeconds` | `integer`<br>Scale-in cooldown for auto-scaling agent pools (in seconds). Can be overridden by per-pool settings.
+`sessionConflictEnabled` | `boolean`<br>Whether to enable session conflict detection and auto-quarantine. When multiple machines accidentally connect using the same agent ID (e.g. cloned VMs), repeated session mismatches will cause the agent to be automatically disabled.
+`sessionConflictThreshold` | `integer`<br>Number of session mismatches within the sliding window required to trigger auto-quarantine
+`sessionConflictWindowSeconds` | `integer`<br>Sliding window in seconds for counting session conflict events
+`computeTunnelPort` | `integer`<br>Port to listen on for tunneling compute sockets to agents
+`computeTunnelAddress` | `string`<br>What address (host:port) clients should connect to for compute socket tunneling Port may differ from  if Horde server is behind a reverse proxy/firewall
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
+
+## FleetManagerType (Enum)
+
+Available fleet managers
+
+Name | Description
+---- | -----------
+`Default` | Default fleet manager
+`NoOp` | No-op fleet manager.
+`Aws` | Fleet manager for handling AWS EC2 instances. Will create and/or terminate instances from scratch.
+`AwsReuse` | Fleet manager for handling AWS EC2 instances. Will start already existing but stopped instances to reuse existing EBS disks.
+`AwsRecycle` | Fleet manager for handling AWS EC2 instances. Will start already existing but stopped instances to reuse existing EBS disks.
+`AwsAsg` | Fleet manager for handling AWS EC2 instances. Uses an EC2 auto-scaling group for controlling the number of running instances.
+
+## PoolSizeStrategy (Enum)
+
+Available pool sizing strategies
+
+Name | Description
+---- | -----------
+`LeaseUtilization` | Strategy based on lease utilization
+`JobQueue` | Strategy based on size of job build queue
+`NoOp` | No-op strategy used as fallback/default behavior
+`ComputeQueueAwsMetric` | A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
+`LeaseUtilizationAwsMetric` | A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
 
 ## ToolsServerConfig
 
+Server configuration for bundled tools
+
 Name | Description
 ---- | -----------
-`bundledTools` | [BundledToolConfig](#bundledtoolconfig)`[]`<br>
-`enabled` | `boolean`<br>
+`bundledTools` | [BundledToolConfig](#bundledtoolconfig)`[]`<br>Tools bundled along with the server. Data for each tool can be produced using the 'bundle create' command, and should be stored in the Tools directory.
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
 
 ## BundledToolConfig
 
+Configuration for a tool bundled alongsize the server
+
 Name | Description
 ---- | -----------
-`version` | `string`<br>
-`refName` | `string`<br>
-`dataDir` | `string`<br>
-`id` | `string`<br>
-`name` | `string`<br>
-`description` | `string`<br>
-`category` | `string`<br>
-`group` | `string`<br>
-`platforms` | `string[]`<br>
-`public` | `boolean`<br>
-`showInUgs` | `boolean`<br>
-`showInDashboard` | `boolean`<br>
-`showInToolbox` | `boolean`<br>
-`metadata` | `string` `->` `string`<br>
-`namespaceId` | `string`<br>
-`acl` | [AclConfig](#aclconfig)<br>
+`version` | `string`<br>Version string for the current tool data
+`refName` | `string`<br>Ref name in the tools directory
+`dataDir` | `string`<br>Directory containing blob data for this tool. If empty, the tools/{id} folder next to the server will be used.
+`id` | `string`<br>Unique identifier for the tool
+`name` | `string`<br>Name of the tool
+`description` | `string`<br>Description for the tool
+`category` | `string`<br>Category for the tool. Will cause the tool to be shown in a different tab in the dashboard.
+`group` | `string`<br>Grouping key for different variations of the same tool. The dashboard will show these together.
+`platforms` | `string[]`<br>Platforms for this tool. Takes the form of a NET RID (https://learn.microsoft.com/en-us/dotnet/core/rid-catalog).
+`public` | `boolean`<br>Whether this tool should be exposed for download on a public endpoint without authentication
+`showInUgs` | `boolean`<br>Whether to show this tool for download in the UGS tools menu
+`showInDashboard` | `boolean`<br>Whether to show this tool for download in the dashboard
+`showInToolbox` | `boolean`<br>Whether to show this tool for download in Unreal Toolbox
+`metadata` | `string` `->` `string`<br>Metadata for this tool
+`namespaceId` | `string`<br>Default namespace for new deployments of this tool
+`acl` | [AclConfig](#aclconfig)<br>Permissions for the tool
 
 ## AclConfig
 
+Parameters to update an ACL
+
 Name | Description
 ---- | -----------
-`entries` | [AclEntryConfig](#aclentryconfig)`[]`<br>
-`profiles` | [AclProfileConfig](#aclprofileconfig)`[]`<br>
-`inherit` | `boolean`<br>
-`exceptions` | `string[]`<br>
+`entries` | [AclEntryConfig](#aclentryconfig)`[]`<br>Entries to replace the existing ACL
+`profiles` | [AclProfileConfig](#aclprofileconfig)`[]`<br>Defines profiles which allow grouping sets of actions into named collections
+`inherit` | `boolean`<br>Whether to inherit permissions from the parent ACL
+`exceptions` | `string[]`<br>List of exceptions to the inherited setting
 
 ## AclEntryConfig
 
+Individual entry in an ACL
+
 Name | Description
 ---- | -----------
-`claim` | [AclClaimConfig](#aclclaimconfig)<br>
-`actions` | `string[]`<br>
-`profiles` | `string[]`<br>
+`claim` | [AclClaimConfig](#aclclaimconfig)<br>Name of the user or group
+`actions` | `string[]`<br>Array of actions to allow
+`profiles` | `string[]`<br>List of profiles to grant
 
 ## AclClaimConfig
 
+New claim to create
+
 Name | Description
 ---- | -----------
-`type` | `string`<br>
-`value` | `string`<br>
+`type` | `string`<br>The claim type
+`value` | `string`<br>The claim value
 
 ## AclProfileConfig
 
+Configuration for an ACL profile. This defines a preset group of actions which can be given to a user via an ACL entry.
+
 Name | Description
 ---- | -----------
-`id` | `string`<br>
-`actions` | `string[]`<br>
-`excludeActions` | `string[]`<br>
-`extends` | `string[]`<br>
+`id` | `string`<br>Identifier for this profile
+`actions` | `string[]`<br>Actions to include
+`excludeActions` | `string[]`<br>Actions to exclude from the inherited actions
+`extends` | `string[]`<br>Other profiles to extend from
+
+## PluginServerConfig
+
+Base class for plugin server config objects
+
+Name | Description
+---- | -----------
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
+
+## StorageServerConfig
+
+Static settings for the storage system
+
+Name | Description
+---- | -----------
+`bundleCacheDir` | `string`<br>Directory to use for the coarse-grained backend cache. This caches full bundles downloaded from the upstream object store.
+`bundleCacheSize` | `string`<br>Maximum size of the storage cache on disk. Accepts standard binary suffixes (kb, mb, gb, tb, etc...)
+`bundleCacheSizeBytes` | `integer`<br>Accessor for the bundle cache size in bytes
+`backends` | [BackendConfig](#backendconfig)`[]`<br>Overridden settings for storage backends. Useful for running against a production server with custom backends.
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
+
+## BackendConfig
+
+Common settings object for different providers
+
+Name | Description
+---- | -----------
+`id` | `string`<br>The storage backend ID
+`base` | `string`<br>Base backend to copy default settings from
+`secondary` | `string`<br>Specifies another backend to read from if an object is not found in this one. Can be used when migrating data from one backend to another.
+`type` | [StorageBackendType](#storagebackendtype-enum)<br>
+`baseDir` | `string`<br>
+`awsBucketName` | `string`<br>Name of the bucket to use
+`awsBucketPath` | `string`<br>Base path within the bucket
+`awsCredentials` | [AwsCredentialsType](#awscredentialstype-enum)<br>Type of credentials to use
+`awsRole` | `string`<br>ARN of a role to assume
+`awsProfile` | `string`<br>The AWS profile to read credentials form
+`awsRegion` | `string`<br>Region to connect to
+`azureConnectionString` | `string`<br>Connection string for Azure
+`azureContainerName` | `string`<br>Name of the container
+`relayServer` | `string`<br>
+`relayToken` | `string`<br>
+`gcsBucketName` | `string`<br>Name of the GCS bucket to use
+`gcsBucketPath` | `string`<br>Base path within the bucket
+
+## StorageBackendType (Enum)
+
+Types of storage backend to use
+
+Name | Description
+---- | -----------
+`FileSystem` | Local filesystem
+`Aws` | AWS S3
+`Azure` | Azure blob store
+`Gcs` | Google Cloud Storage
+`Memory` | In-memory only (for testing)
+
+## AwsCredentialsType (Enum)
+
+Credentials to use for AWS
+
+Name | Description
+---- | -----------
+`Default` | Use default credentials from the AWS SDK
+`Profile` | Read credentials from the  profile in the AWS config file
+`AssumeRole` | Assume a particular role. Should specify ARN in
+`AssumeRoleWebIdentity` | Assume a particular role using the current environment variables.
