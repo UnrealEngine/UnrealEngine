@@ -11,8 +11,8 @@ namespace BufferedSubmixListenerPrivate
 /** Buffered Submix Listener. */
 FBufferedSubmixListener::FBufferedSubmixListener(int32 InDefaultCircularBufferSize, bool bInZeroInputBuffer, const FString* InName)
 	: FBufferedListenerBase{ InDefaultCircularBufferSize }
-	, DeviceId{ BufferedSubmixListenerPrivate::InvalidAudioDeviceId }
 	, bZeroInputBuffer{ bInZeroInputBuffer }
+	, DeviceId{ BufferedSubmixListenerPrivate::InvalidAudioDeviceId }
 {
 	if (InName)
 	{

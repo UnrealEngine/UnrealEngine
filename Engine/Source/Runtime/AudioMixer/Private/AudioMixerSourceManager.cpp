@@ -14,6 +14,7 @@
 #include "AudioRenderScheduler.h"
 #include "AudioThread.h"
 #include "DSP/FloatArrayMath.h"
+#include "DSP/Dsp.h"
 #include "IAudioExtensionPlugin.h"
 #include "Sound/SoundModulationDestination.h"
 #include "SoundFieldRendering.h"
@@ -357,44 +358,6 @@ namespace Audio
 	int32 GetCommandBufferInitialCapacity()
 	{
 		return FMath::Clamp(CommandBufferInitialCapacityCvar, 0, 10000);
-	}
-
-	bool IsAudioBufferSilent(const float* AudioBuffer, const int32 NumSamples)
-	{
-		bool bIsSilent = true;
-
-		int32 Index = 0;
-
-#if PLATFORM_ENABLE_VECTORINTRINSICS
-		const int32 SimdNum = NumSamples & 0xFFFFFFF0;
-		for (; Index < SimdNum; Index += 16)
-		{
-			const VectorRegister4x4Float Samples = VectorLoad16(&AudioBuffer[Index]);
-
-			if (VectorAnyGreaterThan(VectorAbs(Samples.val[0]), GlobalVectorConstants::SmallNumber) ||
-			    VectorAnyGreaterThan(VectorAbs(Samples.val[1]), GlobalVectorConstants::SmallNumber) ||
-			    VectorAnyGreaterThan(VectorAbs(Samples.val[2]), GlobalVectorConstants::SmallNumber) ||
-			    VectorAnyGreaterThan(VectorAbs(Samples.val[3]), GlobalVectorConstants::SmallNumber))
-			{
-				bIsSilent = false;
-				Index = INT_MAX;
-				break;
-			}
-		}
-#endif
-
-		// Finish to the end of the buffer or check each sample if vector intrinsics are disabled
-		for (; Index < NumSamples; ++Index)
-		{
-			// As soon as we hit a non-silent sample, we're not silent
-			if (FMath::Abs(AudioBuffer[Index]) > SMALL_NUMBER)
-			{
-				bIsSilent = false;
-				break;
-			}
-		}
-
-		return bIsSilent;
 	}
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED

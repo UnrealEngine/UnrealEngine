@@ -37,6 +37,18 @@ public:
 	 * @return if the queue is still active, it will return true, otherwise, return indicates if there are more samples in the queue
 	 */
 	AUDIOLINKENGINE_API bool GetBuffer(float* InBuffer, int32 InBufferSizeInSamples, int32& OutSamplesWritten);
+	
+	/** If set to true, AudioData input buffer will be zeroed out after data is queued.
+	 * NOTE: Only set this to true if you can be sure that this is the only listener registered on this Submix.
+	 * As such, listeners after this will have a silent buffer and the Submix may be considered disabled if bAutoDisable is on for that Submix. Use with caution. 
+	 * @param  bInZeroInputBuffer: bool value to set bZeroInputBuffer to
+	 */
+	AUDIOLINKENGINE_API void EnableZeroInputBuffer(bool bInZeroInputBuffer);
+	
+	/** If set to true, only buffers that contain at least one non-silent sample will be written to the circular buffer.
+	 * @param  bInSkipSilentBuffers: bool value to set bSkipSilentBuffers to
+	 */
+	AUDIOLINKENGINE_API void EnableSkipSilentBuffers(bool bInSkipSilentBuffers);
 
 private:
 	//~ Begin ISubmixBufferListener
@@ -45,6 +57,7 @@ private:
 
 	int32 NumOutputChannels;
 	int32 OutputSampleRate;
+	bool bSkipSilentBuffers = false;
 
 	TArray<float> ChannelGainMap;
 	Audio::FAlignedFloatBuffer DownMixBuffer;

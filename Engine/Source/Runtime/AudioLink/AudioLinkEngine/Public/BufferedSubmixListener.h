@@ -39,9 +39,9 @@ protected:
 	AUDIOLINKENGINE_API const FString& GetListenerName() const override;
 	//~ End ISubmixBufferListener
 
+	bool bZeroInputBuffer = false;
 private:
 	Audio::FDeviceId DeviceId;
-	bool bZeroInputBuffer = false;
 	FString Name;
 
 	TWeakObjectPtr<USoundSubmix> Submix;

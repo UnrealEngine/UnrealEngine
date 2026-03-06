@@ -3,6 +3,7 @@
 #include "DownmixedBufferedSubmixListener.h"
 #include "DSP/BufferVectorOperations.h"
 #include "DSP/ChannelMap.h"
+#include "DSP/Dsp.h"
 #include "SampleBuffer.h"
 #include "Sound/SoundSubmix.h"
 
@@ -34,12 +35,27 @@ bool FDownmixedBufferedSubmixListener::GetBuffer(float* InBuffer, int32 InBuffer
 	return PopBuffer(InBuffer, InBufferSizeInSamples, OutSamplesWritten);
 }
 
+void FDownmixedBufferedSubmixListener::EnableZeroInputBuffer(bool bInZeroInputBuffer)
+{
+	bZeroInputBuffer = bInZeroInputBuffer;
+}
+
+void FDownmixedBufferedSubmixListener::EnableSkipSilentBuffers(bool bInSkipSilentBuffers)
+{
+	bSkipSilentBuffers = bInSkipSilentBuffers;
+}
+
 void FDownmixedBufferedSubmixListener::OnNewSubmixBuffer(const USoundSubmix* OwningSubmix, float* AudioData, int32 InNumSamples, int32 InNumChannels,
 	const int32 InSampleRate, double /*AudioClock*/)
 {
 	using namespace Audio;
 
 	if (InNumSamples <= 0 || InNumChannels <= 0 || OutputSampleRate <= 0)
+	{
+		return;
+	}
+	
+	if (bSkipSilentBuffers && IsAudioBufferSilent(AudioData, InNumSamples))
 	{
 		return;
 	}
@@ -110,6 +126,14 @@ void FDownmixedBufferedSubmixListener::OnNewSubmixBuffer(const USoundSubmix* Own
 
 		// Broadcast to delegates that a buffer has been received
 		OnSubmixBufferWritten.ExecuteIfBound(OutputBuffer, NumOutputFrames, NumOutputChannels);
+		
+		// Optionally, zero the buffer if we're asked to. This in the case where we're running both Unreal+Consumer renderers at once.
+		// NOTE: this is dangerous as there's a chance we're not the only listener registered on this Submix. And will cause
+		// listeners after us to have a silent buffer. Use with caution. 
+		if (bZeroInputBuffer)
+		{
+			FMemory::Memzero(AudioData, sizeof(float) * InNumSamples);
+		}
 	}
 }
 

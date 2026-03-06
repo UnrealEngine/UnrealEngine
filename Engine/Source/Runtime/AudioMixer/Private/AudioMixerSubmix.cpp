@@ -1708,11 +1708,14 @@ namespace Audio
 		{
 			bIsNowSilent = FMixerSubmixPrivate::IsAudioBufferSilent(OutAudioBuffer);
 
-			// If this is the first time we're silent track when it happens
-			if (bIsNowSilent && !bIsSilent)
+			if (bIsNowSilent)
 			{
-				bIsSilent = true;
-				SilenceTimeStartSeconds = MixerDevice->GetAudioClock();
+				// If this is the first time we're silent track when it happens
+				if (!bIsSilent)
+				{
+					bIsSilent = true;
+					SilenceTimeStartSeconds = MixerDevice->GetAudioClock();
+				}
 			}
 			else
 			{

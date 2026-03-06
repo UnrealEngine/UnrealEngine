@@ -861,18 +861,32 @@ void FEOSVoiceChatUser::UnregisterOnVoiceChatBeforeCaptureAudioSentDelegate(FDel
 	OnVoiceChatBeforeCaptureAudioSentDelegate.Remove(Handle);
 }
 
-FDelegateHandle FEOSVoiceChatUser::RegisterOnVoiceChatBeforeRecvAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate)
+FDelegateHandle FEOSVoiceChatUser::RegisterOnVoiceChatBeforeRecvAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate, const bool bUnmixedAudio)
 {
-	FScopeLock Lock(&BeforeRecvAudioRenderedLock);
-
-	return OnVoiceChatBeforeRecvAudioRenderedDelegate.Add(Delegate);
+	if (bUnmixedAudio)
+	{
+		FScopeLock Lock(&BeforeRecvUnmixedAudioRenderedLock);
+		return OnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate.Add(Delegate);
+	}
+	else
+	{
+		FScopeLock Lock(&BeforeRecvMixedAudioRenderedLock);
+		return OnVoiceChatBeforeRecvMixedAudioRenderedDelegate.Add(Delegate);
+	}
 }
 
-void FEOSVoiceChatUser::UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(FDelegateHandle Handle)
+void FEOSVoiceChatUser::UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(FDelegateHandle Handle, const bool bUnmixedAudio)
 {
-	FScopeLock Lock(&BeforeRecvAudioRenderedLock);
-
-	OnVoiceChatBeforeRecvAudioRenderedDelegate.Remove(Handle);
+	if (bUnmixedAudio)
+	{
+		FScopeLock Lock(&BeforeRecvUnmixedAudioRenderedLock);
+		OnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate.Remove(Handle);
+	}
+	else
+	{
+		FScopeLock Lock(&BeforeRecvMixedAudioRenderedLock);
+		OnVoiceChatBeforeRecvMixedAudioRenderedDelegate.Remove(Handle);
+	}
 }
 
 FString FEOSVoiceChatUser::InsecureGetLoginToken(const FString& PlayerName)
@@ -1406,7 +1420,8 @@ void FEOSVoiceChatUser::BindChannelCallbacks(FChannelSession& ChannelSession)
 		}
 	}
 
-	// OnAudioBeforeRender
+	// TODO Unmixed is unimplemented in the non-FN version of this plugin
+	// OnAudioBeforeRender (Mixed)
 	{
 		EOS_RTCAudio_AddNotifyAudioBeforeRenderOptions AudioBeforeRenderOptions = {};
 		AudioBeforeRenderOptions.ApiVersion = 1;
@@ -2287,8 +2302,9 @@ void FEOSVoiceChatUser::OnChannelAudioBeforeRender(const EOS_RTCAudio_AudioBefor
 			const FString PlayerName = LexToString(CallbackInfo->ParticipantId);
 			const FString ChannelName = UTF8_TO_TCHAR(CallbackInfo->RoomName);
 
-			FScopeLock Lock(&BeforeRecvAudioRenderedLock);
-			OnVoiceChatBeforeRecvAudioRenderedDelegate.Broadcast(Samples, Buffer->SampleRate, Buffer->Channels, bIsSilence, ChannelName, PlayerName);
+			// TODO Unmixed is unimplemented in the non-FN version of this plugin
+			FScopeLock Lock(&BeforeRecvMixedAudioRenderedLock);
+			OnVoiceChatBeforeRecvMixedAudioRenderedDelegate.Broadcast(Samples, Buffer->SampleRate, Buffer->Channels, bIsSilence, ChannelName, PlayerName);
 		}
 		else
 		{

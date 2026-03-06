@@ -80,8 +80,8 @@ public:
 	EOSVOICECHAT_API virtual void UnregisterOnVoiceChatAfterCaptureAudioReadDelegate(FDelegateHandle Handle) override;
 	EOSVOICECHAT_API virtual FDelegateHandle RegisterOnVoiceChatBeforeCaptureAudioSentDelegate(const FOnVoiceChatBeforeCaptureAudioSentDelegate2::FDelegate& Delegate) override;
 	EOSVOICECHAT_API virtual void UnregisterOnVoiceChatBeforeCaptureAudioSentDelegate(FDelegateHandle Handle) override;
-	EOSVOICECHAT_API virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate) override;
-	EOSVOICECHAT_API virtual void UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(FDelegateHandle Handle) override;
+	EOSVOICECHAT_API virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate, const bool bUnmixedAudio) override;
+	EOSVOICECHAT_API virtual void UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(FDelegateHandle Handle, const bool bUnmixedAudio) override;
 	EOSVOICECHAT_API virtual FString InsecureGetLoginToken(const FString& PlayerName) override;
 	EOSVOICECHAT_API virtual FString InsecureGetJoinToken(const FString& ChannelName, EVoiceChatChannelType ChannelType, TOptional<FVoiceChatChannel3dProperties> Channel3dProperties = TOptional<FVoiceChatChannel3dProperties>()) override;
 	// ~End IVoiceChatUser Interface
@@ -289,8 +289,10 @@ protected:
 	FOnVoiceChatAfterCaptureAudioReadDelegate2 OnVoiceChatAfterCaptureAudioReadDelegate;
 	FOnVoiceChatBeforeCaptureAudioSentDelegate2 OnVoiceChatBeforeCaptureAudioSentDelegate;
 
-	FCriticalSection BeforeRecvAudioRenderedLock;
-	FOnVoiceChatBeforeRecvAudioRenderedDelegate OnVoiceChatBeforeRecvAudioRenderedDelegate;
+	FCriticalSection BeforeRecvMixedAudioRenderedLock;
+	FOnVoiceChatBeforeRecvAudioRenderedDelegate OnVoiceChatBeforeRecvMixedAudioRenderedDelegate;
+	FCriticalSection BeforeRecvUnmixedAudioRenderedLock;
+	FOnVoiceChatBeforeRecvAudioRenderedDelegate OnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate;
 	// End IVoiceChatUser Recording Delegates
 
 	FEOSVoiceChat& EOSVoiceChat;
