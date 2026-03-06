@@ -79,6 +79,23 @@ void MainVS(
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Add texture
+
+#define PERMUTATION_WAVE_MIP (PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS)
+
+#if PERMUTATION_WAVE_MIP
+void FillMip(RWTexture2D<float4> OutAtlasMip, uint2 InCoord, float4 InColor, bool bWrite)
+{
+	float Out = InColor;
+	float3 MipColorH = InColor + QuadReadAcrossX(InColor).xyz;
+	float3 MipColor1 = MipColorH + QuadReadAcrossY(MipColorH).xyz;
+	if (all((InCoord & 1) == 0) && bWrite)
+	{
+		const uint2 Mip1Coord = uint2(InCoord)>>1;
+		OutAtlasMip[Mip1Coord] = float4(MipColor1 * 0.25, 0);
+	} 
+}
+#endif
+
 #if SHADER_ADD_TEXTURE
 
 int InTextureMIPBias;
@@ -99,6 +116,10 @@ SamplerState InSampler4;
 SamplerState InSampler5;
 SamplerState InSampler6;
 SamplerState InSampler7;
+
+#if PERMUTATION_WAVE_MIP
+RWTexture2D<float4> OutAtlasTextureMip1;
+#endif
 
 void MainPS(
 	in float4 InPosition : SV_Position,
@@ -122,6 +143,10 @@ void MainPS(
 
 	// Ensure there is no NaN value
 	Color = -min(-Color, 0);
+
+	#if PERMUTATION_WAVE_MIP
+	FillMip(OutAtlasTextureMip1, InPosition.xy, Color, true /*bWrite*/);
+	#endif
 
 	OutTexture = Color;
 }
@@ -159,10 +184,15 @@ void MainPS(
 
 float KernelSize;
 uint FilterQuality;
+uint bWriteMIP1;
 int2 SrcAtlasResolution;
 Buffer<uint4> SrcSlotBuffer;
 Texture2D<float4> SourceAtlasTexture;
 SamplerState SourceAtlasSampler;
+
+#if PERMUTATION_WAVE_MIP
+RWTexture2D<float4> OutAtlasTextureMip1;
+#endif
 
 void MainPS(
 	in float4 InPosition : SV_Position,
@@ -172,7 +202,7 @@ void MainPS(
 	out float4 OutTexture : SV_Target0)
 {
 
-	if (FilterQuality)
+	if (FilterQuality == 0)
 	{
 		// 2x2 box filtering
 		const float2 SrcCoord = uint2(InCoord) * 2.f;
@@ -197,7 +227,13 @@ void MainPS(
 		const float4 Color2 = SourceAtlasTexture.Load(uint3(Coord01, 0));
 		const float4 Color3 = SourceAtlasTexture.Load(uint3(Coord11, 0));
 
-		OutTexture = (W00*Color0 + W10*Color1 + W01*Color2 + W11*Color3) * InvW;
+		const float4 MipColor = (W00*Color0 + W10*Color1 + W01*Color2 + W11*Color3) * InvW;
+
+		#if PERMUTATION_WAVE_MIP
+		FillMip(OutAtlasTextureMip1, InPosition.xy, MipColor, bWriteMIP1);
+		#endif
+
+		OutTexture = MipColor;
 	}
 	else
 	{
