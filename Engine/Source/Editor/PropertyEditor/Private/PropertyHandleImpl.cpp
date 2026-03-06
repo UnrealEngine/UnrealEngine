@@ -1159,6 +1159,16 @@ void FPropertyValueImpl::ResetToDefault()
 	TSharedPtr<FPropertyNode> PropertyNodePin = PropertyNode.Pin();
 	if( PropertyNodePin.IsValid() && !PropertyNodePin->IsEditConst() && PropertyNodePin->GetDiffersFromDefault() )
 	{
+		EPropertyValueSetFlags::Type PropertyValueSetFlags = EPropertyValueSetFlags::ResetToDefault;
+	
+		// Ensure that we only instance the default value when required.
+		const FProperty* Property = PropertyNodePin->GetProperty();
+		if ((Property && Property->HasAnyPropertyFlags(CPF_InstancedReference))
+			|| (PropertyNodePin->HasNodeFlags(EPropertyNodeFlags::EditInlineNew)))
+		{
+			PropertyValueSetFlags |= EPropertyValueSetFlags::InstanceObjects;
+		}
+
 		const bool bUseDisplayName = false;
 		FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "PropertyWindowResetToDefault", "Reset to Default") );
 		TSharedPtr<FPropertyNode>& KeyNode = PropertyNodePin->GetPropertyKeyNode();
@@ -1166,9 +1176,9 @@ void FPropertyValueImpl::ResetToDefault()
 		if(KeyNode.IsValid())
 		{
 			FPropertyValueImpl(KeyNode, NotifyHook, PropertyUtilities.Pin())
-				.ImportText(KeyNode->GetDefaultValueAsString(bUseDisplayName), EPropertyValueSetFlags::InstanceObjects | EPropertyValueSetFlags::ResetToDefault);
+				.ImportText(KeyNode->GetDefaultValueAsString(bUseDisplayName), PropertyValueSetFlags);
 		}
-		ImportText(PropertyNodePin->GetDefaultValueAsString(bUseDisplayName), EPropertyValueSetFlags::InstanceObjects | EPropertyValueSetFlags::ResetToDefault);
+		ImportText(PropertyNodePin->GetDefaultValueAsString(bUseDisplayName), PropertyValueSetFlags);
 
 		PropertyNodePin->BroadcastPropertyResetToDefault();
 	}

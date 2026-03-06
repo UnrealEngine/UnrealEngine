@@ -429,7 +429,25 @@ const TCHAR* FObjectPropertyBase::ImportText_Internal(const TCHAR* InBuffer, TNo
 
 	bool bOk = ParseObjectPropertyValue(this, Parent, PropertyClass, PortFlags, Buffer, Result, FUObjectThreadContext::Get().GetSerializeContext());
 
-	if (Result && (PortFlags & PPF_InstanceSubobjects) != 0 && (HasAnyPropertyFlags(CPF_InstancedReference) || (Parent && Parent->GetClass()->ShouldUseDynamicSubobjectInstancing())))
+	bool bNeedsInstancing = false;
+	if (Result && ((PortFlags & PPF_InstanceSubobjects) != 0))
+	{
+		if (HasAnyPropertyFlags(CPF_InstancedReference))
+		{
+			// Always duplicate the imported reference for explicitly-instanced properties.
+			bNeedsInstancing = true;
+		}
+		else if (Parent && Parent->GetClass()->ShouldUseDynamicSubobjectInstancing())
+		{
+			// Only duplicate the imported reference when scoped to the parent or its archetype.
+			if (Result->IsInOuter(Parent) || Result->IsInOuter(Parent->GetArchetype()))
+			{
+				bNeedsInstancing = true;
+			}
+		}
+	}
+
+	if (bNeedsInstancing)
 	{
 		FName DesiredName = Result->GetFName();
 
