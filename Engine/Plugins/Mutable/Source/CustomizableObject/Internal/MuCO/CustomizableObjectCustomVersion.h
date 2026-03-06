@@ -230,6 +230,8 @@ struct FCustomizableObjectCustomVersion
 		
 		NodeModifierTransformInMeshStorePinsAsReferences,
 		
+		RemovedTypedSwitches,
+		
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
