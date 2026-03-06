@@ -4605,27 +4605,75 @@ namespace AutomationScripts
 					{
 						AdditionalArgs += " -ReferenceContainerAdditionalPath=\"" + Params.ReferenceContainerAdditionalPath + "\"";
 					}
+
 					if (Params.ReferenceContainerCryptoKeys.Length != 0)
 					{
 						AdditionalArgs += " -ReferenceContainerCryptoKeys=\"" + Params.ReferenceContainerCryptoKeys + "\"";
 					}
+
 					if (Params.ReferenceContainerChangesCSVFileName.Length != 0)
 					{
 						AdditionalArgs += " -ReferenceContainerChangesCSVFileName=\"" + Params.ReferenceContainerChangesCSVFileName + "\"";
 					}
-					bool bUsePatchInPlaceLayout = false;
-					if (PlatformGameConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bUsePatchInPlaceLayout", out bUsePatchInPlaceLayout) && bUsePatchInPlaceLayout)
-					{
-						AdditionalArgs += " -UsePatchInPlaceLayout";
+				}
+
+				bool bUsePatchInPlaceLayout = false;
+				if (PlatformGameConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bUsePatchInPlaceLayout", out bUsePatchInPlaceLayout) && bUsePatchInPlaceLayout)
+				{
+					AdditionalArgs += " -UsePatchInPlaceLayout";
 					
-						if (PlatformGameConfig.GetInt32("/Script/UnrealEd.ProjectPackagingSettings", "PatchInPlaceMaximumTotalGrowthMB", out int PatchInPlaceMaximumTotalGrowthMB))
+					if (PlatformGameConfig.GetInt32("/Script/UnrealEd.ProjectPackagingSettings", "PatchInPlaceMaximumTotalGrowthMB", out int PatchInPlaceMaximumTotalGrowthMB))
+					{
+						AdditionalArgs += $" -patchInPlaceMaximumTotalGrowth={PatchInPlaceMaximumTotalGrowthMB}MB";
+					}
+
+					if (PlatformGameConfig.GetInt32("/Script/UnrealEd.ProjectPackagingSettings", "PatchInPlaceMaximumPerContainerGrowthMB", out int PatchInPlaceMaximumPerContainerGrowthMB))
+					{
+						AdditionalArgs += $" -patchInPlaceMaximumPerContainerGrowth={PatchInPlaceMaximumPerContainerGrowthMB}MB";
+					}
+
+					if (PlatformGameConfig.GetInt32("/Script/UnrealEd.ProjectPackagingSettings", "PatchInPlaceParetoFrontCoarseSamples", out int PatchInPlaceParetoFrontCoarseSamples))
+					{
+						AdditionalArgs += $" -patchInPlaceParetoFrontCoarseSamples={PatchInPlaceParetoFrontCoarseSamples}";
+					}
+
+					if (PlatformGameConfig.GetInt32("/Script/UnrealEd.ProjectPackagingSettings", "PatchInPlaceParetoFrontFineSamples", out int PatchInPlaceParetoFrontFineSamples))
+					{
+						AdditionalArgs += $" -patchInPlaceParetoFrontFineSamples={PatchInPlaceParetoFrontFineSamples}";
+					}
+
+					if (PlatformGameConfig.GetInt32("/Script/UnrealEd.ProjectPackagingSettings", "PatchInPlaceReadGranularity", out int PatchInPlaceReadGranularity))
+					{
+						AdditionalArgs += $" -patchInPlaceReadGranularity={PatchInPlaceReadGranularity}";
+					}
+
+					if (PlatformGameConfig.GetInt32("/Script/UnrealEd.ProjectPackagingSettings", "PatchInPlaceMaxChainSize", out int PatchInPlaceMaxChainSize))
+					{
+						AdditionalArgs += $" -patchInPlaceMaxChainSize={PatchInPlaceMaxChainSize}";
+					}
+
+					if (PlatformGameConfig.GetInt32("/Script/UnrealEd.ProjectPackagingSettings", "PatchInPlaceMaxChainLength", out int PatchInPlaceMaxChainLength))
+					{
+						AdditionalArgs += $" -patchInPlaceMaxChainLength={PatchInPlaceMaxChainLength}";
+					}
+
+					if (PlatformGameConfig.GetInt32("/Script/UnrealEd.ProjectPackagingSettings", "PatchInPlaceParetoFrontHeuristic", out int PatchInPlaceParetoFrontHeuristic))
+					{
+						AdditionalArgs += $" -patchInPlaceParetoFrontHeuristic={PatchInPlaceParetoFrontHeuristic}";
+					}
+
+					if (PlatformGameConfig.GetString("/Script/UnrealEd.ProjectPackagingSettings", "PatchInPlaceReferenceContainerPathOverride", out string PatchInPlaceReferenceContainerPathOverride) && PatchInPlaceReferenceContainerPathOverride.Length != 0)
+					{
+						AdditionalArgs += $" -patchInPlaceReferenceContainerPathOverride=\"{PatchInPlaceReferenceContainerPathOverride}\"";
+
+						if (PlatformGameConfig.GetString("/Script/UnrealEd.ProjectPackagingSettings", "PatchInPlaceReferenceContainerCryptoOverride", out string PatchInPlaceReferenceContainerCryptoOverride) && PatchInPlaceReferenceContainerCryptoOverride.Length != 0)
 						{
-							AdditionalArgs += $" -patchInPlaceMaximumTotalGrowth={PatchInPlaceMaximumTotalGrowthMB}MB";
+							AdditionalArgs += $" -patchInPlaceReferenceContainerCryptoOverride=\"{PatchInPlaceReferenceContainerCryptoOverride}\"";
 						}
 
-						if (PlatformGameConfig.GetInt32("/Script/UnrealEd.ProjectPackagingSettings", "PatchInPlaceMaximumPerContainerGrowthMB", out int PatchInPlaceMaximumPerContainerGrowthMB))
+						if (PlatformGameConfig.GetString("/Script/UnrealEd.ProjectPackagingSettings", "PatchInPlaceReferenceAdditionalContainersPath", out string PatchInPlaceReferenceAdditionalContainersPath) && PatchInPlaceReferenceAdditionalContainersPath.Length != 0)
 						{
-							AdditionalArgs += $" -patchInPlaceMaximumPerContainerGrowth={PatchInPlaceMaximumPerContainerGrowthMB}MB";
+							AdditionalArgs += $" -patchInPlaceReferenceAdditionalContainersPath=\"{PatchInPlaceReferenceAdditionalContainersPath}\"";
 						}
 					}
 				}

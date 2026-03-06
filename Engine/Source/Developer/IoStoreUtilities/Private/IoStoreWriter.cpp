@@ -1995,8 +1995,19 @@ public:
 	{
 	}
 
-	void SetReferenceChunkDatabase(TSharedPtr<IIoStoreWriterReferenceChunkDatabase> InReferenceChunkDatabase)
+	void SetReferenceChunkDatabase(TSharedPtr<IIoStoreWriterReferenceChunkDatabase> InReferenceChunkDatabase, TSharedPtr<IIoStoreWriterReferenceChunkDatabase> InPatchInPlaceReferenceChunkDatabase)
 	{
+		if (InPatchInPlaceReferenceChunkDatabase.IsValid())
+		{
+			PatchInPlaceReferenceChunkDatabase = InPatchInPlaceReferenceChunkDatabase;
+			PatchInPlaceReferenceChunkDatabase->NotifyAddedToWriter(ContainerSettings.ContainerId, FPaths::GetBaseFilename(TocFilePath));
+		}
+		else
+		{
+			// fallback to using reference chunk database
+			PatchInPlaceReferenceChunkDatabase = InReferenceChunkDatabase;
+		}
+
 		if (InReferenceChunkDatabase.IsValid() == false)
 		{
 			ReferenceChunkDatabase = InReferenceChunkDatabase;
@@ -2009,8 +2020,9 @@ public:
 			UE_LOG(LogIoStore, Warning, TEXT("No chunks will match, so ignoring. ReferenceChunkDb: %d, IoStoreWriter: %d"), InReferenceChunkDatabase->GetCompressionBlockSize(), WriterContext->GetSettings().CompressionBlockSize);
 			return;
 		}
+
 		ReferenceChunkDatabase = InReferenceChunkDatabase;
-		
+
 		// Add ourselves to the reference chunk db's list of possibles
 		ReferenceChunkDatabase->NotifyAddedToWriter(ContainerSettings.ContainerId, FPaths::GetBaseFilename(TocFilePath));
 	}
@@ -2503,14 +2515,14 @@ public:
 		PatchInPlacePinnedSizeBeforeDefrag = 0;
 		PatchInPlacePinnedSizeAfterDefrag = 0;
 
-		if (!ReferenceChunkDatabase.IsValid())
+		if (!PatchInPlaceReferenceChunkDatabase.IsValid())
 		{
 			UE_LOG(LogIoStore, Warning, TEXT("Trying to use patch-in-place without valid reference database"));
 			return;
 		}
 
 		FString ReferenceContainerPath;
-		if (!ReferenceChunkDatabase->GetContainerFilePath(ContainerSettings.ContainerId, ReferenceContainerPath))
+		if (!PatchInPlaceReferenceChunkDatabase->GetContainerFilePath(ContainerSettings.ContainerId, ReferenceContainerPath))
 		{
 			UE_LOG(LogIoStore, Display, TEXT("Skipping patch-in-place for container '%s' because reference container was not found"), *ContainerPathAndBaseFileName);
 			return;
@@ -3519,6 +3531,7 @@ private:
 	bool						bHasFlushed = false;
 	bool						bHasResult = false;
 	TSharedPtr<IIoStoreWriterReferenceChunkDatabase> ReferenceChunkDatabase;
+	TSharedPtr<IIoStoreWriterReferenceChunkDatabase> PatchInPlaceReferenceChunkDatabase;
 
 
 	friend class FIoStoreWriterContextImpl;

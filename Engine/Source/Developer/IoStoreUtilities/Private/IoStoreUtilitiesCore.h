@@ -148,8 +148,11 @@ struct FIoStoreArguments
 	FString ReferenceChunkGlobalContainerFileName;
 	FString ReferenceChunkChangesCSVFileName;
 	FString ReferenceChunkAdditionalContainersPath;
+	FString PatchInPlaceReferenceContainerPathOverride;
+	FString PatchInPlaceReferenceAdditionalContainersPath;
 	FString CsvPath;
 	FKeyChain ReferenceChunkKeys;
+	FKeyChain PatchInPlaceReferenceChunkKeys;
 	FReleasedPackages ReleasedPackages;
 	TUniquePtr<FCookedPackageStore> PackageStore;
 	TUniquePtr<FIoBuffer> ScriptObjects;
