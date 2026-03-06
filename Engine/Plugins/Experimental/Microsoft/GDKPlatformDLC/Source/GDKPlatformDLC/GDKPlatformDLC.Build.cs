@@ -3,14 +3,15 @@
 using UnrealBuildTool;
 using EpicGames.Core;
 
-public class GDKDLCSupport : ModuleRules
+public class GDKPlatformDLC : ModuleRules
 {
-	public GDKDLCSupport(ReadOnlyTargetRules Target) : base(Target)
+	public GDKPlatformDLC(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PrivateDependencyModuleNames.AddAll( 
 			"GRDK",
 			"GDKRuntime",
             "GDKPackageManifest",	
+			"PlatformDLC",
 			"Core",
 			"CoreUObject",
 			"Engine",

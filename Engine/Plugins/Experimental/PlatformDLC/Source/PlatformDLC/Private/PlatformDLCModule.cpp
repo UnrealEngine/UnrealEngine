@@ -1,0 +1,165 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "PlatformDLCModule.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformFile.h"
+#include "HAL/PlatformFileManager.h"
+#include "Misc/ConfigCacheIni.h"
+
+DEFINE_LOG_CATEGORY(LogPlatformDLC);
+
+
+const TCHAR* IPlatformDLC::ConfigSectionName = TEXT("PlatformDLC");
+
+
+class FPlatformDLCModule : public IPlatformDLCModule
+{
+public:
+	virtual TSharedPtr<IPlatformDLC> GetPlatformDLC() override
+	{
+		if (!bHasTried)
+		{
+			// read the configuration & try to create the default platform DLC module
+			FString DefaultModule;
+			if (GConfig->GetString(IPlatformDLC::ConfigSectionName, TEXT("DefaultModule"), DefaultModule, GEngineIni) && !DefaultModule.IsEmpty())
+			{
+				IPlatformDLCFactoryModule* PlatformDLCFactory = FModuleManager::LoadModulePtr<IPlatformDLCFactoryModule>(*DefaultModule);
+				if (PlatformDLCFactory != nullptr)
+				{
+					PlatformDLC = PlatformDLCFactory->GetPlatformDLC();
+				}
+			}
+
+			bHasTried = true;
+		}
+
+		return PlatformDLC.Pin();
+	}
+
+private:
+	bool bHasTried = false;
+	TWeakPtr<IPlatformDLC> PlatformDLC;
+};
+
+
+
+static FAutoConsoleCommand CVarPlatformDLCMount(
+	TEXT("PlatformDLC.Mount"),
+	TEXT("[DLCName] Mount the given platform DLC"),
+	FConsoleCommandWithArgsDelegate::CreateLambda( [](const TArray<FString>& Args )
+	{
+		TSharedPtr<IPlatformDLC> PlatformDLC = IPlatformDLCModule::Get().GetPlatformDLC();
+		if( PlatformDLC.IsValid() && Args.Num() > 0)
+		{
+			bool bResult = PlatformDLC->Mount(FName(Args[0]));
+			UE_LOG(LogPlatformDLC, Log, TEXT("DLC Mount(%s) returned %s"), *Args[0], *LexToString(bResult) ); 
+		}
+	})
+);
+
+static FAutoConsoleCommand CVarPlatformDLCUnmount(
+	TEXT("PlatformDLC.Unmount"),
+	TEXT("[DLCName] Unmount the given platform DLC"),
+	FConsoleCommandWithArgsDelegate::CreateLambda( [](const TArray<FString>& Args )
+	{
+		TSharedPtr<IPlatformDLC> PlatformDLC = IPlatformDLCModule::Get().GetPlatformDLC();
+		if( PlatformDLC.IsValid() && Args.Num() > 0)
+		{
+			bool bResult = PlatformDLC->Unmount(FName(Args[0]));
+			UE_LOG(LogPlatformDLC, Log, TEXT("DLC Unmount(%s) returned %s"), *Args[0], *LexToString(bResult) ); 
+		}
+	})
+);
+
+static FAutoConsoleCommand CVarPlatformDLCDownload(
+	TEXT("PlatformDLC.Download"),
+	TEXT("[DLCName] Download the given DLC"),
+	FConsoleCommandWithArgsDelegate::CreateLambda( [](const TArray<FString>& Args )
+	{
+		TSharedPtr<IPlatformDLC> PlatformDLC = IPlatformDLCModule::Get().GetPlatformDLC();
+		if( PlatformDLC.IsValid() && Args.Num() > 0)
+		{
+			bool bResult = PlatformDLC->Download(FName(Args[0]));
+			UE_LOG(LogPlatformDLC, Log, TEXT("DLC Download(%s) returned %s"), *Args[0], *LexToString(bResult) );
+		}
+	})
+);
+
+static FAutoConsoleCommand CVarPlatformDLCUninstall(
+	TEXT("PlatformDLC.Uninstall"),
+	TEXT("[DLCName] Uninstalls the given DLC (debug only)"),
+	FConsoleCommandWithArgsDelegate::CreateLambda( [](const TArray<FString>& Args )
+	{
+		TSharedPtr<IPlatformDLC> PlatformDLC = IPlatformDLCModule::Get().GetPlatformDLC();
+		if( PlatformDLC.IsValid() && Args.Num() > 0)
+		{
+			bool bResult = PlatformDLC->Uninstall(FName(Args[0]));
+			UE_LOG(LogPlatformDLC, Log, TEXT("Uninstal(%s) returned %s"), *Args[0], *LexToString(bResult) );
+		}
+	})
+);
+
+static FAutoConsoleCommand CVarPlatformDLCDir(
+	TEXT("PlatformDLC.Debug.Dir"),
+	TEXT("[DLCName] Dump all files in the given DLC (debug only)"),
+	FConsoleCommandWithArgsDelegate::CreateLambda( [](const TArray<FString>& Args )
+	{
+		TSharedPtr<IPlatformDLC> PlatformDLC = IPlatformDLCModule::Get().GetPlatformDLC();
+		if( PlatformDLC.IsValid() && Args.Num() > 0)
+		{
+			FName DLCName = FName(Args[0]);
+			if (PlatformDLC->IsMounted(DLCName))
+			{
+				FString MountPath = PlatformDLC->GetRootDirectory(DLCName);
+				if (!MountPath.IsEmpty())
+				{
+					UE_LOG(LogPlatformDLC, Log, TEXT("All Files For DLC '%s' in Mount Point '%s'"), *Args[0], *MountPath);
+	
+					class FDumpFileVistor : public IPlatformFile::FDirectoryVisitor
+					{
+					public:
+						virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+						{
+							UE_CLOG(!bIsDirectory, LogPlatformDLC, Log, TEXT("%s"), FilenameOrDirectory);
+							return true;
+						}
+					};
+					FDumpFileVistor Visitor;
+					IPlatformFile::GetPlatformPhysical().IterateDirectoryRecursively(*MountPath, Visitor);
+				}
+				else
+				{
+					UE_LOG(LogPlatformDLC, Error, TEXT("DLC '%s' has no file system mount point"), *Args[0]);
+				}
+			}
+			else
+			{
+				UE_LOG(LogPlatformDLC, Error, TEXT("DLC '%s' is not mounted"), *Args[0]);
+			}
+		}
+	})
+);
+
+
+static FAutoConsoleCommand CVarPlatformDLCList(
+	TEXT("PlatformDLC.Debug.List"),
+	TEXT("Lists all known DLC names (debug only)"),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		TSharedPtr<IPlatformDLC> PlatformDLC = IPlatformDLCModule::Get().GetPlatformDLC();
+		if( PlatformDLC.IsValid())
+		{
+			TArray<FName> DLCNames = PlatformDLC->GetAllDLCNames();
+			UE_LOG(LogPlatformDLC, Log, TEXT("%d DLCs"), DLCNames.Num() );
+			for (const FName& DLCName : DLCNames)
+			{
+				UE_LOG(LogPlatformDLC, Log, TEXT("    %-32s Downloaded: %-5s Mounted:%-5s Entitled:%-5s StoreId:%s"), *DLCName.ToString(), *LexToString(PlatformDLC->IsDownloaded(DLCName)), *LexToString(PlatformDLC->IsMounted(DLCName)), *LexToString(PlatformDLC->HasEntitlement(DLCName)), *PlatformDLC->GetStoreId(DLCName) );
+			}
+		}
+	})
+);
+
+
+
+
+IMPLEMENT_MODULE(FPlatformDLCModule, PlatformDLC);

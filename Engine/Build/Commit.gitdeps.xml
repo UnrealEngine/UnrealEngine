@@ -105813,7 +105813,7 @@
     <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder6.json" Hash="d709f4a931c9433632f34d3530fac3746861568e" />
     <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder7.json" Hash="03d7d58949bea542071ed59f8e4b5dceba709abf" />
     <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Resources/Icon128.png" Hash="3499a4ad214906a682723c2ee3ee344c97d7b62a" />
-    <File Name="Engine/Plugins/Experimental/Microsoft/GDKDLCSupport/Resources/Icon128.png" Hash="9c8d19e2da6ce5c78c58826b369f0c71cd0df40d" />
+    <File Name="Engine/Plugins/Experimental/Microsoft/GDKPlatformDLC/Resources/Icon128.png" Hash="9c8d19e2da6ce5c78c58826b369f0c71cd0df40d" />
     <File Name="Engine/Plugins/Experimental/MotoSynth/Resources/Icon128.png" Hash="5b819ef687acf0afe7a80ba4e8f8420e45cedcfa" />
     <File Name="Engine/Plugins/Experimental/Mover/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/Mover/Resources/MoverInfo.svg" Hash="6d83cc4590dbff307bba4d65fbc558ccddb24dad" />

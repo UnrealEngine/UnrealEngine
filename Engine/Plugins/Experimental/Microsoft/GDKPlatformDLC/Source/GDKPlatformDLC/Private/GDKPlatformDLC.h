@@ -2,9 +2,10 @@
 
 #pragma once
 
+#include "PlatformDLC.h"
 #include "GDKRuntimeModule.h"
 #if WITH_GRDK
-#include "GDKDLCSupportModule.h"
+#include "GDKPlatformDLCModule.h"
 #include "GDKTaskQueueHelpers.h"
 #include "Containers/Array.h"
 #include "Containers/Ticker.h"
@@ -18,38 +19,47 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogGDKDLC, Log, All);
-
-class FGDKDLCHandler
+class FGDKPlatformDLC : public IPlatformDLC
 {
 public:
-	FGDKDLCHandler();
-	~FGDKDLCHandler();
+	FGDKPlatformDLC();
+	virtual ~FGDKPlatformDLC();
 
-	// main public API support
-	bool IsDLCAvailable( FName DLCName );
-	bool IsDLCMounted( FName DLCName );
-	bool IsDLCLicenseValid( FName DLCName );
-	bool MountDLC( FName DLCName, FGDKDLCMountedCallback OnMounted = nullptr );
-	FString GetDLCRoot( FName DLCName );
-	TArray<FName> GetAllDLCNames();
-	void SetStoreUser( FPlatformUserId PlatformUserId );
+	// IPlatformDLC implementation
+	virtual void Initialize() override;
+	virtual void Shutdown() override;
+	virtual bool IsInitialized() const override;
 
-	FGDKDLCLicenseLostDelegate OnDLCLicenseLost;
+	virtual bool HasEntitlement( FName DLCName ) const override;
+	virtual bool IsMounted( FName DLCName ) const override;
+	virtual bool IsDownloaded( FName DLCName ) const override;
 
+	virtual FOnDLCNotification& OnNotification() override;
 
-	// console command support
-	void DebugDumpDLCState();
-	void DebugUnmountDLC( FName DLCName );
-	void DebugUninstallDLC( FName DLCName );
-	void DebugDownloadDLC( FName DLCName );
-	void DumpDLCFiles( FName DLCName );
+	virtual bool Mount( FName DLCName ) override;
+	virtual bool Unmount( FName DLCName ) override;
+	virtual bool Download( FName DLCName ) override;
+	virtual bool Uninstall( FName DLCName ) override;
+
+	virtual FString GetRootDirectory( FName DLCName ) const override;
+	virtual TArray<FName> GetAllDLCNames() const override;
+	virtual TArray<FName> GetMountedDLCNames() const override;
+	virtual FString GetStoreId( FName DLCName ) const override;
+
 
 	// support for debug rendering
+#if !UE_BUILD_SHIPPING
 	FString Debug_GetStateDescription() const;
 	bool Debug_GetPackageDescription( int PackageIndex, FString& OutDescription, FColor& OutColor ) const;
+#endif
 
 private:
+	FOnDLCNotification OnNotificationDelegate;
+
+	void SetStoreUser( FPlatformUserId PlatformUserId );
+	void PostNotification(FName DLCName, ENotification Notificiation, bool bSuccess);
+
+
 	enum class EMountState : uint8
 	{
 		NotMounted,
@@ -67,7 +77,7 @@ private:
 
 	struct FPackageData
 	{
-		FPackageData(FGDKDLCHandler* InOwner, const XPackageDetails& InDetails);
+		FPackageData(FGDKPlatformDLC* InOwner, const XPackageDetails& InDetails, const FName& InDLCName);
 		~FPackageData();
 
 		char                        PackageIdentifier[XPACKAGE_IDENTIFIER_MAX_LENGTH];
@@ -76,15 +86,13 @@ private:
 		std::atomic<ELicenseState>  LicenseState;
 		FString                     PackageName;
 		FString                     MountPath;
-		FGDKDLCHandler*             Owner;
+		FGDKPlatformDLC*            Owner;
 		bool                        bIsAgeRestricted;
 		FName                       DLCName;
 		XPackageMountHandle         DLCHandle;
 		XStoreLicenseHandle         DLCLicense;
 		XTaskQueueRegistrationToken PackageLicenseLostToken;
-		FPlatformUserId             StoreUserId;
 		TSharedPtr<class IPlugin>   DLCPlugin;
-		FGDKDLCMountedCallback      OnMounted;
 
 		// context used for GDK callbacks that only accept void*
 		struct FContext
@@ -94,11 +102,14 @@ private:
 		FContext Context;
 	};
 	TArray<TSharedPtr<FPackageData>> AllPackages;
+	TMap<FName, FString>             DLCNameToStoreIdMap;
 	mutable FCriticalSection         PackageDataLock;
 	XTaskQueueRegistrationToken      PackageInstalledToken;
+	std::atomic<bool>                bIsInitialized;
 
 	void AsyncInitDLC(const XPackageDetails& Details, bool bMount);
 	TSharedPtr<FPackageData> FindDLC( FName DLCName );
+	TSharedPtr<const FPackageData> FindDLC( FName DLCName ) const;
 
 	// DLC processing
 	enum class EProcessingState : uint8
@@ -127,15 +138,26 @@ private:
 	void MountPlugin_GameThread( TSharedPtr<FPackageData> Package );
 	void Complete_GameThread( TSharedPtr<FPackageData> Package );
 	void LicenseLost_GameThread( TSharedPtr<FPackageData> Package );
-	void UnmountDLCUnsafe( TSharedPtr<FPackageData> Package );
 
 	// store
 	XStoreContextHandle CurrentStoreContext;
 	FGDKUserHandle      CurrentStoreUser;
 	FPlatformUserId     CurrentStoreUserId;
 	bool EnsureValidStoreContext();
-	FString FindStoreId( FName DLCName );
 	static void OnPackageLicenseLost(void* Context);
+
+	// configuration
+	bool bAutoMountDLC = true;            // Whether to automatically mount any new DLC that is downloaded once the application is up and running.
+	bool bAutoMountExistingDLC = true;    // Whether to automatically mount any already-downloaded DLC on system startup.
+	bool bAutoMountPakFiles = true;       // Whether to automatically mount pak files
+	bool bAutoMountPlugin = true;         // Whether to automatically mount the DLC plugin and asset registry etc. (requires bAutoMountPakFiles)
+	bool bAutoMountAgeRestricted = false; // Whether to attempt to mount age-restricted DLC. This will trigger a parental controls consent prompt.
+	bool bAutoAcquireLicense = true;      // Whether to attempt to acquire the license for any DLC before attempting to mount. If this is false, the title must manage licensing directly.
+#if !UE_BUILD_SHIPPING
+	bool bAllowDevOnlySideLoading = true; // Whether to ignore certain failure states when license aquisition fails in a non-shipping build - typically during dev sideloading scenarios.
+#endif
+
+
 
 	// ticker
 	FTSTicker::FDelegateHandle TickHandle;

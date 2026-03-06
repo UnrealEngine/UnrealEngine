@@ -15,15 +15,22 @@
 	"CanContainContent": false,
 	"IsBetaVersion": true,
 	"Installed": false,
+	"ExplicitlyLoaded": true,
 	"HasExplicitPlatforms": true,	
 	"SupportedTargetPlatforms": [ "Win64" ],
 	"Modules": [
 		{
-			"Name": "GDKDLCSupport",
+			"Name": "GDKPlatformDLC",
 			"Type": "RuntimeNoCommandlet",
 			"LoadingPhase": "PostConfigInit",
 			"HasExplicitPlatforms": true,
 			"PlatformAllowList": [ "Win64" ]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "PlatformDLC",
+			"Enabled": true
 		}
 	]
 }
