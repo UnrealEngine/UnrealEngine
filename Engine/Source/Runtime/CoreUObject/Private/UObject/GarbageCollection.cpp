@@ -960,6 +960,8 @@ public:
 				if (Object)
 #endif // UE_WITH_CONSTINIT_UOBJECT
 				{
+					checkSlow(Object); // This is here to make static analysis happy. Object can never be null here
+
 					int32 OffsetToObject = -Object->InternalIndex; // OffsetToObject == -OffsetToAllocation
 					Object->InternalIndex = INDEX_NONE;
 
