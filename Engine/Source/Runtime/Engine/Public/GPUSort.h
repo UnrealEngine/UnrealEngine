@@ -38,7 +38,7 @@ struct FGPUSortBuffers
 /**
  * Get the number of passes we will need to make in order to sort
  */
-int32 GetGPUSortPassCount(uint32 KeyMask);
+ENGINE_API int32 GetGPUSortPassCount(uint32 KeyMask);
 
 /**
  * Sort a buffer on the GPU.
