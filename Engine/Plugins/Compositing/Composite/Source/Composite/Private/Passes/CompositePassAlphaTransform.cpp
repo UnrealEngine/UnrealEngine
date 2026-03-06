@@ -3,6 +3,7 @@
 #include "Passes/CompositePassAlphaTransform.h"
 
 #include "Engine/Texture.h"
+#include "PixelShaderUtils.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "SceneView.h"
@@ -16,8 +17,8 @@ class FCompositePassAlphaTransformShader : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FCompositePassAlphaTransformShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, Texture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, Sampler)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
 		SHADER_PARAMETER(uint32, PremultOp)
 		SHADER_PARAMETER(uint32, bInvertSourceAlpha)
 		SHADER_PARAMETER(uint32, OverrideOutputAlpha)
@@ -48,26 +49,26 @@ namespace UE
 					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, InputTexture.Texture->Desc, TEXT("AlphaTransformCompositePass"));
 				}
 
+				FRHISamplerState* BilinearClampSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
-				FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
-
 				FCompositePassAlphaTransformShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassAlphaTransformShader::FParameters>();
-				Parameters->Texture = InputTexture.Texture;
-				Parameters->Sampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+				Parameters->Input = GetScreenPassTextureInput(InputTexture, BilinearClampSampler);
+				Parameters->SvPositionToInputTextureUV = (
+					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(InputTexture), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 				Parameters->PremultOp = static_cast<uint32>(PremultOp);
 				Parameters->bInvertSourceAlpha = static_cast<uint32>(bInvertSourceAlpha);
 				Parameters->OverrideOutputAlpha = static_cast<uint32>(OverrideOutputAlpha);
 				Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 				TShaderMapRef<FCompositePassAlphaTransformShader> PixelShader(GlobalShaderMap);
-				AddDrawScreenPass(
+				FPixelShaderUtils::AddFullscreenPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("Composite.AlphaTransform (%dx%d)", Viewport.Extent.X, Viewport.Extent.Y),
-					InView,
-					Viewport,
-					Viewport,
+					GlobalShaderMap,
+					RDG_EVENT_NAME("Composite.AlphaTransform (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
 					PixelShader,
-					Parameters
+					Parameters,
+					Output.ViewRect
 				);
 
 				return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };

@@ -2,6 +2,7 @@
 
 #include "Passes/CompositePassColorGrading.h"
 
+#include "PixelShaderUtils.h"
 #include "SceneManagement.h"
 #include "ScreenPass.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
@@ -23,8 +24,7 @@ class FCompositeColorGradingShader : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FCompositeColorGradingShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
 		SHADER_PARAMETER_STRUCT_REF(FWorkingColorSpaceShaderParameters, WorkingColorSpace)
 		SHADER_PARAMETER_STRUCT(FColorGradingPerRangeParameters, Global)
 		SHADER_PARAMETER_STRUCT(FColorGradingPerRangeParameters, Shadows)
@@ -37,6 +37,7 @@ class FCompositeColorGradingShader : public FGlobalShader
 		SHADER_PARAMETER(uint32, bIsTemperatureWhiteBalance)
 		SHADER_PARAMETER(float, WhiteTemp)
 		SHADER_PARAMETER(float, WhiteTint)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -78,11 +79,8 @@ namespace UE::Composite::Private
 		}
 
 		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
-		FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
-
 		FCompositeColorGradingShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeColorGradingShader::FParameters>();
-		Parameters->InputTexture = Input.Texture;
-		Parameters->InputSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		Parameters->Input = GetScreenPassTextureInput(Input, TStaticSamplerState<SF_Bilinear>::GetRHI());
 		Parameters->WorkingColorSpace = GDefaultWorkingColorSpaceUniformBuffer.GetUniformBufferRef();
 		Parameters->Global = FCompositeColorGradingShader::ToParameters(ColorGradingSettings.Global);
 		Parameters->Shadows = FCompositeColorGradingShader::ToParameters(ColorGradingSettings.Shadows);
@@ -95,17 +93,19 @@ namespace UE::Composite::Private
 		Parameters->bIsTemperatureWhiteBalance = (TemperatureSettings.TemperatureType == ETemperatureMethod::TEMP_WhiteBalance);
 		Parameters->WhiteTemp = TemperatureSettings.WhiteTemp;
 		Parameters->WhiteTint = TemperatureSettings.WhiteTint;
+		Parameters->SvPositionToInputTextureUV = (
+			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Input), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 		Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 		TShaderMapRef<FCompositeColorGradingShader> PixelShader(GlobalShaderMap);
-		AddDrawScreenPass(
+		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("Composite.ColorGrading (%dx%d)", Viewport.Extent.X, Viewport.Extent.Y),
-			InView,
-			Viewport,
-			Viewport,
+			GlobalShaderMap,
+			RDG_EVENT_NAME("Composite.ColorGrading (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
 			PixelShader,
-			Parameters
+			Parameters,
+			Output.ViewRect
 		);
 
 		return CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };

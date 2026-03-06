@@ -1,14 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ScreenPass.ush"
 #include "/Engine/Public/Platform.ush"
 
 // See https://www.rastergrid.com/blog/2010/09/efficient-gaussian-blur-with-linear-sampling/
 
-Texture2D InputTexture;
-SamplerState InputSampler;
+Texture2D Input_Texture;
+SamplerState Input_Sampler;
+FScreenTransform SvPositionToInputTextureUV;
+SCREEN_PASS_TEXTURE_VIEWPORT(Input)
 float2 Dir;
 float Radius;
-float2 InvTexSize;
 
 float NormalDistribution1D(float X)
 {
@@ -16,15 +18,25 @@ float NormalDistribution1D(float X)
     return exp(-0.5 * X2 * X2);
 }
 
+float2 ClampInputUV(float2 UV)
+{
+    return clamp(UV, Input_UVViewportBilinearMin, Input_UVViewportBilinearMax);
+}
+
+float4 SampleInputTexture(float2 UV)
+{
+    return Input_Texture.SampleLevel(Input_Sampler, ClampInputUV(UV), 0.0);
+}
+
 float4 GaussianBlur(float2 UV)
 {
-    float2 Scale = Dir * InvTexSize;
+    float2 Scale = Dir * Input_ViewportSizeInverse;
     float4 Accum = 0.0;
     float Total = 0.0;
     float InvRadius = 1.0 / max(Radius, 1e-6);
 
     // Handle center first
-    Accum += InputTexture.SampleLevel(InputSampler, UV, 0.0);
+    Accum += SampleInputTexture(UV);
     Total += 1.0;
 
     // Determine how many pairs we can process symmetrically with bilinear taps
@@ -47,8 +59,8 @@ float4 GaussianBlur(float2 UV)
         float Offset = D1 - W2 / CombinedWeight;
         float2 UVOffset = Scale * Offset;
         
-        Accum += InputTexture.SampleLevel(InputSampler, UV + UVOffset, 0.0) * CombinedWeight;
-        Accum += InputTexture.SampleLevel(InputSampler, UV - UVOffset, 0.0) * CombinedWeight; 
+        Accum += SampleInputTexture(UV + UVOffset) * CombinedWeight;
+        Accum += SampleInputTexture(UV - UVOffset) * CombinedWeight;
         Total += CombinedWeight * 2.0;
     }
     
@@ -58,15 +70,20 @@ float4 GaussianBlur(float2 UV)
         float W = NormalDistribution1D(1.0 * InvRadius);
         float2 UVOffset = Scale * 1.0;
        
-        Accum += InputTexture.SampleLevel(InputSampler, UV + UVOffset, 0.0) * W;
-        Accum += InputTexture.SampleLevel(InputSampler, UV - UVOffset, 0.0) * W;
+        Accum += SampleInputTexture(UV + UVOffset) * W;
+        Accum += SampleInputTexture(UV - UVOffset) * W;
         Total += W * 2.0;
     }
     
     return Accum / max(Total, 1e-6);
 }
 
-float4 MainPS(float2 UV : TEXCOORD0) : SV_Target
+void MainPS(
+    float4 SvPosition : SV_POSITION,
+    out float4 OutColor : SV_Target0
+    )
 {
-    return GaussianBlur(UV);
+    float2 InputUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
+
+    OutColor = GaussianBlur(InputUV);
 }

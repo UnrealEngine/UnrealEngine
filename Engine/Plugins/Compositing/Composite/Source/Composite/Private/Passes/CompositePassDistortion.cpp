@@ -20,9 +20,7 @@ class FCompositeDistortionShader : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FCompositeDistortionShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
-		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Input)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DistortingDisplacementTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, DistortingDisplacementSampler)
@@ -92,17 +90,12 @@ public:
 
 		if (bValidLensDistortion)
 		{
-			const FScreenPassTextureViewportParameters InputParameters = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Input));
-			const FScreenPassTextureViewportParameters OutputParameters = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
-
 			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 			FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
 
 			FCompositeDistortionShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeDistortionShader::FParameters>();
-			PassParameters->InputTexture = Input.Texture;
-			PassParameters->InputSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
-			PassParameters->Input = InputParameters;
-			PassParameters->Output = OutputParameters;
+			PassParameters->Input = GetScreenPassTextureInput(Input, TStaticSamplerState<SF_Bilinear>::GetRHI());
+			PassParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
 			if (ViewDistortionLUT.IsEnabled())
 			{
 				PassParameters->DistortingDisplacementTexture = ViewDistortionLUT.DistortingDisplacementTexture;

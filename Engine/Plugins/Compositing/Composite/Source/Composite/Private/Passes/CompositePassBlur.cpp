@@ -2,6 +2,7 @@
 
 #include "Passes/CompositePassBlur.h"
 
+#include "PixelShaderUtils.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "SceneView.h"
@@ -14,10 +15,9 @@ class FCompositePassBlurShader : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FCompositePassBlurShader);
 	SHADER_USE_PARAMETER_STRUCT(FCompositePassBlurShader, FGlobalShader);
 
-    BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-    	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
-        SHADER_PARAMETER(FVector2f, InvTexSize)
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
 		SHADER_PARAMETER(FVector2f, Dir)
 		SHADER_PARAMETER(float, Radius)
 		RENDER_TARGET_BINDING_SLOTS()
@@ -58,48 +58,44 @@ namespace UE
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 				
 				{
-					FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(IntermediateOutput);
 					FCompositePassBlurShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassBlurShader::FParameters>();
-					Parameters->InputTexture = InputTexture.Texture;
-					Parameters->InputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-					const FIntVector InputSize = InputTexture.Texture->Desc.GetSize();
-					Parameters->InvTexSize = FVector2f::One() / FVector2f(FMath::Max(1.0f, (float)InputSize.X), FMath::Max(1.0f, (float)InputSize.Y));
+					Parameters->Input = GetScreenPassTextureInput(InputTexture, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+					Parameters->SvPositionToInputTextureUV = (
+						FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(IntermediateOutput), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+						FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(InputTexture), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 					Parameters->Dir = FVector2f(0, 1);
 					Parameters->Radius = Radius;
 					Parameters->RenderTargets[0] = IntermediateOutput.GetRenderTargetBinding();
 
 					TShaderMapRef<FCompositePassBlurShader> PixelShader(GlobalShaderMap);
-					AddDrawScreenPass(
+					FPixelShaderUtils::AddFullscreenPass(
 						GraphBuilder,
-						RDG_EVENT_NAME("Composite.Blur.Vertical (%dx%d)", Viewport.Extent.X, Viewport.Extent.Y),
-						InView,
-						Viewport,
-						Viewport,
+						GlobalShaderMap,
+						RDG_EVENT_NAME("Composite.Blur.Vertical (%dx%d)", IntermediateOutput.ViewRect.Width(), IntermediateOutput.ViewRect.Height()),
 						PixelShader,
-						Parameters
+						Parameters,
+						IntermediateOutput.ViewRect
 					);
 				}
 
 				{
-					FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
 					FCompositePassBlurShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassBlurShader::FParameters>();
-					Parameters->InputTexture = IntermediateOutput.Texture;
-					Parameters->InputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-					const FIntVector InputSize = IntermediateOutput.Texture->Desc.GetSize();
-					Parameters->InvTexSize = FVector2f(1.0f / FMath::Max(1.0f, (float)InputSize.X), 1.0f / FMath::Max(1.0f, (float)InputSize.Y));
+					Parameters->Input = GetScreenPassTextureInput(IntermediateOutput, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+					Parameters->SvPositionToInputTextureUV = (
+						FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+						FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(IntermediateOutput), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 					Parameters->Dir = FVector2f(1, 0);
 					Parameters->Radius = Radius;
 					Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 					TShaderMapRef<FCompositePassBlurShader> PixelShader(GlobalShaderMap);
-					AddDrawScreenPass(
+					FPixelShaderUtils::AddFullscreenPass(
 						GraphBuilder,
-						RDG_EVENT_NAME("Composite.Blur.Horizontal (%dx%d)", Viewport.Extent.X, Viewport.Extent.Y),
-						InView,
-						Viewport,
-						Viewport,
+						GlobalShaderMap,
+						RDG_EVENT_NAME("Composite.Blur.Horizontal (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
 						PixelShader,
-						Parameters
+						Parameters,
+						Output.ViewRect
 					);
 				}
 

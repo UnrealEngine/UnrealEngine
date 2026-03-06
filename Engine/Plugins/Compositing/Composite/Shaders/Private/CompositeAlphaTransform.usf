@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ScreenPass.ush"
 
 #include "CompositeCommon.ush"
 
-Texture2D Texture;
-SamplerState Sampler;
+FScreenTransform SvPositionToInputTextureUV;
+Texture2D Input_Texture;
+SamplerState Input_Sampler;
+
 uint PremultOp;
 uint bInvertSourceAlpha;
 uint OverrideOutputAlpha;
@@ -19,11 +22,12 @@ uint OverrideOutputAlpha;
 #define OverrideOutput_One 2u
 
 void MainPS(
-    noperspective float4 InUVAndScreenPos : TEXCOORD0,
+    float4 SvPosition : SV_POSITION,
     out float4 OutColor : SV_Target0
     )
 {
-    float4 Color = Texture.SampleLevel(Sampler, InUVAndScreenPos.xy, 0);
+    float2 TextureUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
+    float4 Color = Input_Texture.SampleLevel(Input_Sampler, TextureUV, 0);
 
 	Color.a = select(bInvertSourceAlpha > 0, saturate(1.0 - Color.a), Color.a);
 	

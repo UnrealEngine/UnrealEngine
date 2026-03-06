@@ -1,19 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ScreenPass.ush"
 
-Texture2D InputTexture;
-SamplerState InputSampler;
+Texture2D Input_Texture;
+SamplerState Input_Sampler;
+FScreenTransform SvPositionToOutputViewportUV;
+FScreenTransform OutputViewportUVToInputTextureUV;
 float2 ScaleUV;
 static const float2 CenterUV = 0.5f;
 
 void MainPS(
-    noperspective float4 InUVAndScreenPos : TEXCOORD0,
+    float4 SvPosition : SV_POSITION,
     out float4 OutColor : SV_Target0
     )
 {
-    float2 UV = InUVAndScreenPos.xy;
-    UV = ((UV - CenterUV) * ScaleUV) + CenterUV;
+    float2 OutputViewportUV = ApplyScreenTransform(SvPosition.xy, SvPositionToOutputViewportUV);
+    float2 ScaledViewportUV = ((OutputViewportUV - CenterUV) * ScaleUV) + CenterUV;
+    float2 InputUV = ApplyScreenTransform(ScaledViewportUV, OutputViewportUVToInputTextureUV);
 
-    OutColor = InputTexture.Sample(InputSampler, UV);
+    OutColor = Input_Texture.Sample(Input_Sampler, InputUV);
 }

@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ScreenPass.ush"
 
-Texture2D InputTexture;
-SamplerState InputSampler;
+FScreenTransform SvPositionToInputTextureUV;
+Texture2D Input_Texture;
+SamplerState Input_Sampler;
+
 uint bIsForward;
 float Gamma;
 float InvGamma;
@@ -36,11 +39,12 @@ float3 GammaDecode(float3 Color)
 }
 
 void MainPS(
-    noperspective float4 InUVAndScreenPos : TEXCOORD0,
+    float4 SvPosition : SV_POSITION,
     out float4 OutColor : SV_Target0
     )
 {
-    OutColor = InputTexture.Sample(InputSampler, InUVAndScreenPos.xy);
+    float2 TextureUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
+    OutColor = Input_Texture.Sample(Input_Sampler, TextureUV);
 
 #if VERSION == 0
     if(bIsForward)

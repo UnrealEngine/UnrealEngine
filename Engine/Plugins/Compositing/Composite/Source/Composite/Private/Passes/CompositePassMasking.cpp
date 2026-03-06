@@ -4,6 +4,7 @@
 #include "Passes/CompositeCorePassProxy.h"
 
 #include "Engine/Texture.h"
+#include "PixelShaderUtils.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "SceneView.h"
@@ -29,6 +30,8 @@ class FCompositePassMaskingShader : public FGlobalShader
 		SHADER_PARAMETER(uint32, MaskSourceChannel)
 		SHADER_PARAMETER(uint32, bUnpremult)
 		SHADER_PARAMETER(uint32, bInvert)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToMaskTextureUV)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -53,7 +56,7 @@ namespace UE
 				FCompositePassMaskingShader::FInputPassTextureParameters Parameters;
 				Parameters.Texture = Input.Texture.Texture;
 				Parameters.Sampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
-				Parameters.bInvertedAlpha = Input.Metadata.bInvertedAlpha;
+				Parameters.bInvertedAlpha = static_cast<uint32>(Input.Metadata.bInvertedAlpha);
 				Parameters.SourceEncoding = static_cast<uint32>(Input.Metadata.Encoding);
 
 				return Parameters;
@@ -76,25 +79,28 @@ namespace UE
 				}
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
-				FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
-
 				FCompositePassMaskingShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassMaskingShader::FParameters>();
 				Parameters->Input = GetPassTextureParameters(Inputs[0]);
 				Parameters->Mask = GetPassTextureParameters(Inputs[1]);
 				Parameters->MaskSourceChannel = MaskSourceChannel;
-				Parameters->bUnpremult = bUnpremult;
-				Parameters->bInvert = bInvert;
+				Parameters->bUnpremult = static_cast<uint32>(bUnpremult);
+				Parameters->bInvert = static_cast<uint32>(bInvert);
+				Parameters->SvPositionToInputTextureUV = (
+					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Inputs[0].Texture), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
+				Parameters->SvPositionToMaskTextureUV = (
+					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Inputs[1].Texture), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 				Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 				TShaderMapRef<FCompositePassMaskingShader> PixelShader(GlobalShaderMap);
-				AddDrawScreenPass(
+				FPixelShaderUtils::AddFullscreenPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("Composite.Masking (%dx%d)", Viewport.Extent.X, Viewport.Extent.Y),
-					InView,
-					Viewport,
-					Viewport,
+					GlobalShaderMap,
+					RDG_EVENT_NAME("Composite.Masking (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
 					PixelShader,
-					Parameters
+					Parameters,
+					Output.ViewRect
 				);
 
 				return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };

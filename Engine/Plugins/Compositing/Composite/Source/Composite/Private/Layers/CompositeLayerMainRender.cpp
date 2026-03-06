@@ -16,13 +16,18 @@ bool UCompositeLayerMainRender::GetProxy(const UE::CompositeCore::FPassInputDecl
 {
 	using namespace UE::CompositeCore;
 
+	FPassInputDecl PassInput;
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
 
 	FPassInternalResourceDesc Desc0;
 	Desc0.Index = 0;
 	Desc0.bOriginalCopyBeforePasses = true;
-	Inputs[0].Set<FPassInternalResourceDesc>(Desc0);
+	PassInput.Set<FPassInternalResourceDesc>(Desc0);
+
+	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
+
+	Inputs[0] = PassInput;
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
 	InContext.bNeedsSceneTextures = true;

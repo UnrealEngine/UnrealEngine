@@ -5,6 +5,7 @@
 #include "Engine/Texture.h"
 #include "Passes/CompositeCorePassProxy.h"
 #include "PixelShaderUtils.h"
+#include "ScreenPass.h"
 #include "SystemTextures.h"
 #include "TextureResource.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -22,9 +23,8 @@ class FCompositePassDenoiseShader : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FCompositePassDenoiseShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
-		SHADER_PARAMETER(FIntPoint, Dimensions)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -47,13 +47,11 @@ class FCompositePassColorKeyerShader : public FGlobalShader
 	using FPermutationDomain = TShaderPermutationDomain<FUseCleanPlate, FDespillOnly>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CleanPlateTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, CleanPlateSampler)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, CleanPlate)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
-		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Input)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
 		SHADER_PARAMETER(FVector3f, KeyColor)
 		SHADER_PARAMETER(FVector4f, Params0)
 		SHADER_PARAMETER(FVector4f, Params1)
@@ -92,15 +90,14 @@ namespace UE
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeDenoise, "Composite.Denoise");
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
-				const FIntPoint TextureSize = Input.Texture->Desc.Extent;
+				const FIntPoint TextureSize = Input.ViewRect.Size();
 
 				const FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(TextureSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource | TexCreate_RenderTargetable);
-				FScreenPassRenderTarget Output = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("CompositeTextureDenoised")), ERenderTargetLoadAction::ENoAction);
+				FScreenPassRenderTarget Output = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("CompositeTextureDenoised")), FIntRect(FIntPoint::ZeroValue, TextureSize), ERenderTargetLoadAction::ENoAction);
 
 				FCompositePassDenoiseShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassDenoiseShader::FParameters>();
-				PassParameters->InputTexture = Input.Texture;
+				PassParameters->Input = GetScreenPassTextureInput(Input, TStaticSamplerState<SF_Point>::GetRHI());
 				PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(Output.Texture);
-				PassParameters->Dimensions = TextureSize;
 
 				TShaderMapRef<FCompositePassDenoiseShader> ComputeShader(GlobalShaderMap);
 				FComputeShaderUtils::AddPass(
@@ -139,15 +136,15 @@ namespace UE
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 
 				const bool bSameSize = Output.ViewRect.Size() == Input.ViewRect.Size();
-				const FScreenPassTextureViewportParameters InputParameters = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Input));
 				const FScreenPassTextureViewportParameters OutputParameters = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
 
 				FCompositePassColorKeyerShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassColorKeyerShader::FParameters>();
-				PassParameters->InputTexture = Input.Texture;
-				PassParameters->InputSampler = bSameSize ? TStaticSamplerState<SF_Point>::GetRHI() : TStaticSamplerState<SF_Bilinear>::GetRHI();
+				PassParameters->Input = GetScreenPassTextureInput(Input, bSameSize ? TStaticSamplerState<SF_Point>::GetRHI() : TStaticSamplerState<SF_Bilinear>::GetRHI());
 				PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(Output.Texture);
-				PassParameters->Input = InputParameters;
 				PassParameters->Output = OutputParameters;
+				PassParameters->SvPositionToInputTextureUV = (
+					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Input), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 				PassParameters->KeyColor = FVector3f(KeyColor);
 				PassParameters->Params0 = Params0;
 				PassParameters->Params1 = Params1;
@@ -157,8 +154,8 @@ namespace UE
 				PassParameters->bInvertAlpha = static_cast<uint32>(bInvertAlpha);
 	
 				FRDGTextureRef CleanPlateResource = nullptr;
-				PassParameters->CleanPlateTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
-				PassParameters->CleanPlateSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+				PassParameters->CleanPlate.Texture = GSystemTextures.GetBlackDummy(GraphBuilder);
+				PassParameters->CleanPlate.Sampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 
 				TStrongObjectPtr<UTexture> CleanPlateTexturePtr = CleanPlateWeakPtr.Pin();
 				if (CleanPlateTexturePtr.IsValid())
@@ -172,7 +169,7 @@ namespace UE
 							CleanPlateResource = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TextureRHI, TEXT("CompositeCleanPlateTexture")));
 							GraphBuilder.UseInternalAccessMode(CleanPlateResource);
 
-							PassParameters->CleanPlateTexture = CleanPlateResource;
+							PassParameters->CleanPlate.Texture = CleanPlateResource;
 						}
 					}
 				}

@@ -4,9 +4,8 @@
 #include "/Engine/Private/LensDistortion.ush"
 #include "/Engine/Private/ScreenPass.ush"
 
-Texture2D InputTexture;
-SamplerState InputSampler;
-
+Texture2D Input_Texture;
+SamplerState Input_Sampler;
 SCREEN_PASS_TEXTURE_VIEWPORT(Input)
 SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 
@@ -45,5 +44,5 @@ void MainPS(
 
     float2 Texture_UV = CalcInputUVs(ViewportUV, Input_ViewportSize, Input_ViewportMin, Input_ExtentInverse, DistortionUV);
 
-	OutColor = InputTexture.SampleLevel(InputSampler, Texture_UV, 0);
+	OutColor = Input_Texture.SampleLevel(Input_Sampler, Texture_UV, 0);
 }

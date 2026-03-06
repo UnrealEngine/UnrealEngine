@@ -8,6 +8,8 @@
 #include "Layers/CompositeLayerPlate.h"
 #include "MediaTexture.h"
 #include "Passes/CompositeCorePassProxy.h"
+#include "PixelShaderUtils.h"
+#include "ScreenPass.h"
 
 DECLARE_GPU_STAT_NAMED(FCompositeCenteredScale, TEXT("Composite.CenteredScale"));
 
@@ -17,8 +19,9 @@ class FCompositeCenteredScaleShader : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FCompositeCenteredScaleShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToOutputViewportUV)
+		SHADER_PARAMETER(FScreenTransform, OutputViewportUVToInputTextureUV)
 		SHADER_PARAMETER(FVector2f, ScaleUV)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -54,23 +57,27 @@ namespace UE
 				}
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
-				FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
-
 				FCompositeCenteredScaleShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeCenteredScaleShader::FParameters>();
-				Parameters->InputTexture = Input.Texture;
-				Parameters->InputSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+				Parameters->Input = GetScreenPassTextureInput(Input, TStaticSamplerState<SF_Bilinear>::GetRHI());
+				Parameters->SvPositionToOutputViewportUV = FScreenTransform::ChangeTextureBasisFromTo(
+					FScreenPassTextureViewport(Output),
+					FScreenTransform::ETextureBasis::TexelPosition,
+					FScreenTransform::ETextureBasis::ViewportUV);
+				Parameters->OutputViewportUVToInputTextureUV = FScreenTransform::ChangeTextureBasisFromTo(
+					FScreenPassTextureViewport(Input),
+					FScreenTransform::ETextureBasis::ViewportUV,
+					FScreenTransform::ETextureBasis::TextureUV);
 				Parameters->ScaleUV = ScaleUV;
 				Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 				TShaderMapRef<FCompositeCenteredScaleShader> PixelShader(GlobalShaderMap);
-				AddDrawScreenPass(
+				FPixelShaderUtils::AddFullscreenPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("Composite.CenteredScale (%dx%d)", Viewport.Extent.X, Viewport.Extent.Y),
-					InView,
-					Viewport,
-					Viewport,
+					GlobalShaderMap,
+					RDG_EVENT_NAME("Composite.CenteredScale (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
 					PixelShader,
-					Parameters
+					Parameters,
+					Output.ViewRect
 				);
 
 				return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };

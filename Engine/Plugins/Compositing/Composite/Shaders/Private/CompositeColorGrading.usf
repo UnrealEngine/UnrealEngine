@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ScreenPass.ush"
 #include "/Engine/Private/TonemapCommon.ush"
 #include "/Engine/Private/ACES/ACESCommon.ush"
 
@@ -10,8 +11,9 @@ static const float DefaultTemperature = 6500.0;
 static const float DefaultTint = 0.0;
 static const float Epsilon = 1e-8;
 
-Texture2D InputTexture;
-SamplerState InputSampler;
+Texture2D Input_Texture;
+SamplerState Input_Sampler;
+FScreenTransform SvPositionToInputTextureUV;
 
 uint bIsTemperatureWhiteBalance;
 float WhiteTemp;
@@ -100,11 +102,12 @@ float3 ColorCorrectAll( float3 WorkingColor )
 }
 
 void MainPS(
-    noperspective float4 InUVAndScreenPos : TEXCOORD0,
+    float4 SvPosition : SV_POSITION,
     out float4 OutColor : SV_Target0
     )
 {
-    float4 LinearColor = InputTexture.Sample(InputSampler, InUVAndScreenPos.xy);
+    float2 InputUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
+    float4 LinearColor = Input_Texture.Sample(Input_Sampler, InputUV);
 	
 	if(bUnpremult)
 	{

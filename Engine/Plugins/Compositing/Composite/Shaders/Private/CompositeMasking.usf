@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ScreenPass.ush"
 
 #include "CompositeCommon.ush"
 
@@ -15,17 +16,22 @@
 INPUT_PASS_TEXTURE(Input);
 INPUT_PASS_TEXTURE(Mask);
 
+FScreenTransform SvPositionToInputTextureUV;
+FScreenTransform SvPositionToMaskTextureUV;
+
 uint MaskSourceChannel;
 uint bUnpremult;
 uint bInvert;
 
 void MainPS(
-    noperspective float4 InUVAndScreenPos : TEXCOORD0,
+    float4 SvPosition : SV_POSITION,
     out float4 OutColor : SV_Target0
     )
 {
-    float4 InputColor = Input_Texture.SampleLevel(Input_Sampler, InUVAndScreenPos.xy, 0);
-	float4 MaskColor = Mask_Texture.SampleLevel(Mask_Sampler, InUVAndScreenPos.xy, 0);
+    float2 InputUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
+    float2 MaskUV = ApplyScreenTransform(SvPosition.xy, SvPositionToMaskTextureUV);
+    float4 InputColor = Input_Texture.SampleLevel(Input_Sampler, InputUV, 0);
+	float4 MaskColor = Mask_Texture.SampleLevel(Mask_Sampler, MaskUV, 0);
 
     // Linearize source colors
     InputColor.rgb = Decode(InputColor.rgb, Input_SourceEncoding);
