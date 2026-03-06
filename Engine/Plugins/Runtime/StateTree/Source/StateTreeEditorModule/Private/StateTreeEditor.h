@@ -42,7 +42,8 @@ public:
 	//~ Begin FAssetEditorToolkit Interface
 	virtual void PostInitAssetEditor() override;
 	virtual void OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit) override;
-	virtual void OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit) override;	
+	virtual void OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit) override;
+	virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
 	//~ End FAssetEditorToolkit Interface
 
 	//~ Begin IToolkit Interface

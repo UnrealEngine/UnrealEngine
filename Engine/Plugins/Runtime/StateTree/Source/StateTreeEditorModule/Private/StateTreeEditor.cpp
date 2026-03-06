@@ -269,6 +269,15 @@ void FStateTreeEditor::OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolk
 	HostedToolkit = Toolkit;
 }
 
+void FStateTreeEditor::InitToolMenuContext(FToolMenuContext& MenuContext)
+{
+	IStateTreeEditor::InitToolMenuContext(MenuContext);
+
+	UStateTreeEditorContext* EditorContext = NewObject<UStateTreeEditorContext>();
+	EditorContext->EditorHostInterface = EditorHost;
+	MenuContext.AddObject(EditorContext);
+}
+
 void FStateTreeEditor::OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit)
 {
 	ModeUILayer->OnToolkitHostingFinished(Toolkit);

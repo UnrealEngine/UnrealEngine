@@ -8,6 +8,7 @@
 
 #define UE_API STATETREEEDITORMODULE_API
 
+class UStateTree;
 class UStateTreeEditorMode;
 struct FPropertyBindingBindingCollection;
 namespace UE::StateTreeEditor
@@ -30,7 +31,8 @@ public:
 	UE_API virtual void RequestModeUITabs() override;
 	
 	UE_API virtual void ExtendSecondaryModeToolbar(UToolMenu* InModeToolbarMenu) override;
-		
+
+	UE_API UStateTree* GetStateTree() const;
 	UE_API void OnStateTreeChanged();
 
 protected:

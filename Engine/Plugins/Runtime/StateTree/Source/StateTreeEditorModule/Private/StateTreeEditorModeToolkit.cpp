@@ -447,6 +447,11 @@ void FStateTreeEditorModeToolkit::ExtendSecondaryModeToolbar(UToolMenu* ToolBar)
 	}
 }
 
+UStateTree* FStateTreeEditorModeToolkit::GetStateTree() const
+{
+	return EditorHost ? EditorHost->GetStateTree() : nullptr;
+}
+
 void FStateTreeEditorModeToolkit::OnStateTreeChanged()
 {
 	// Update underlying state tree state
