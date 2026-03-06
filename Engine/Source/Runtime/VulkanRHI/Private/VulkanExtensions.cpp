@@ -178,7 +178,7 @@ extern TAutoConsoleVariable<int32> GGPUValidationCvar;
 #endif
 
 TSharedPtr<IHeadMountedDisplayVulkanExtensions, ESPMode::ThreadSafe> FVulkanDynamicRHI::HMDVulkanExtensions;
-TArray<const ANSICHAR*> FVulkanDeviceExtension::ExternalExtensions;
+TArray<TSharedRef<FVulkanRHIExternalDeviceExtensionBase>> FVulkanDeviceExtension::ExternalExtensions;
 TArray<const ANSICHAR*> FVulkanInstanceExtension::ExternalExtensions;
 
 
@@ -2721,6 +2721,66 @@ static void FlagExtensionSupport(const TArray<VkExtensionProperties>& ExtensionP
 }
 
 
+class FVulkanExternalDeviceExtensionWrapper : public FVulkanDeviceExtension
+{
+public: 
+	FVulkanExternalDeviceExtensionWrapper(FVulkanDevice* InDevice, TSharedRef<FVulkanRHIExternalDeviceExtensionBase> InExternalDeviceExtensionBase)
+		: FVulkanDeviceExtension(InDevice, *InExternalDeviceExtensionBase->ExtensionName, VULKAN_EXTENSION_ENABLED)
+		, ExternalDeviceExtensionBase(InExternalDeviceExtensionBase)
+	{
+	}
+
+	virtual void PrePhysicalDeviceProperties(VkPhysicalDeviceProperties2KHR& PhysicalDeviceProperties2) override final
+	{
+		VkBaseOutStructure* PropertiesStruct = bRequirementsPassed ? ExternalDeviceExtensionBase->GetPropertiesStruct() : nullptr;
+		if (PropertiesStruct)
+		{
+			PropertiesStruct->pNext = (VkBaseOutStructure*)PhysicalDeviceProperties2.pNext;
+			PhysicalDeviceProperties2.pNext = PropertiesStruct;
+		}
+	}
+	
+	virtual void PostPhysicalDeviceProperties(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		if (bRequirementsPassed)
+		{
+			bRequirementsPassed = ExternalDeviceExtensionBase->PropertiesCallback();
+		}
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		VkBaseOutStructure* FeaturesStruct = bRequirementsPassed ? ExternalDeviceExtensionBase->GetFeaturesStruct() : nullptr;
+		if (FeaturesStruct)
+		{
+			FeaturesStruct->pNext = (VkBaseOutStructure*)PhysicalDeviceFeatures2.pNext;
+			PhysicalDeviceFeatures2.pNext = FeaturesStruct;
+		}
+	}
+	
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		if (bRequirementsPassed)
+		{
+			bRequirementsPassed = ExternalDeviceExtensionBase->FeaturesCallback();
+		}
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo)  override final
+	{
+		VkBaseOutStructure* FeaturesStruct = bRequirementsPassed ? ExternalDeviceExtensionBase->GetFeaturesStruct() : nullptr;
+		if (FeaturesStruct)
+		{
+			FeaturesStruct->pNext = (VkBaseOutStructure*)DeviceCreateInfo.pNext;
+			DeviceCreateInfo.pNext = FeaturesStruct;
+		}
+	}
+
+private:
+	TSharedRef<FVulkanRHIExternalDeviceExtensionBase> ExternalDeviceExtensionBase;
+};
+
+
 
 FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensions(FVulkanDevice* InDevice, uint32 ApiVersion)
 {
@@ -2828,22 +2888,24 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	// Add in platform specific extensions
 	FVulkanPlatform::GetDeviceExtensions(InDevice, OutUEDeviceExtensions);
 
-	// Helper function to go through a list of extensions and activate them (or add them)
-	auto ActivateExternalExtensions = [&](TArray<const ANSICHAR*> Extensions, const ANSICHAR* Requester) {
-		for (const ANSICHAR* ExtensionName : Extensions)
+	// Merge extensions from outside the RHI into the main array using the wrapper
+	for (TSharedRef<FVulkanRHIExternalDeviceExtensionBase>& ExtensionBase : ExternalExtensions)
+	{
+		const int32 ExtensionIndex = FindExtension(OutUEDeviceExtensions, *ExtensionBase->ExtensionName);
+		if (ExtensionIndex == INDEX_NONE)
 		{
-			const int32 ExtensionIndex = FindExtension(OutUEDeviceExtensions, ExtensionName);
-			if (ExtensionIndex == INDEX_NONE)
-			{
-				OutUEDeviceExtensions.Add(MakeUnique<FVulkanDeviceExtension>(InDevice, ExtensionName, VULKAN_EXTENSION_ENABLED));
-				UE_LOGF(LogVulkanRHI, Warning, "%s requested device extension [%s] isn't part of the engine's core extension list. Adding it on-the-fly...", Requester, ExtensionName);
-			}
-			else
-			{
-				OutUEDeviceExtensions[ExtensionIndex]->SetActivated();
-			}
+			OutUEDeviceExtensions.Add(MakeUnique<FVulkanExternalDeviceExtensionWrapper>(InDevice, ExtensionBase));
+			UE_LOGF(LogVulkanRHI, Warning, "Adding externally requested extension: %s", *ExtensionBase->ExtensionName);
 		}
-	};
+		else
+		{
+			OutUEDeviceExtensions[ExtensionIndex]->SetActivated();
+			ExtensionBase->DuplicateCallback();
+		}
+	}
+
+	// Release the external extensions array, the device extensions are holding the references now
+	FVulkanDeviceExtension::ExternalExtensions.Empty();
 
 	// Add HMD requested extensions
 	{
@@ -2855,12 +2917,18 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 		{
 			TArray<const ANSICHAR*> HMDExtensions;
 			FVulkanDynamicRHI::HMDVulkanExtensions->GetVulkanDeviceExtensionsRequired(InDevice->GetPhysicalHandle(), HMDExtensions);
-			ActivateExternalExtensions(HMDExtensions, "HMD");
+
+			for (const ANSICHAR* ExtensionName : HMDExtensions)
+			{
+				const int32 ExtensionIndex = FindExtension(OutUEDeviceExtensions, ExtensionName);
+				if (ExtensionIndex == INDEX_NONE)
+				{
+					OutUEDeviceExtensions.Add(MakeUnique<FVulkanExternalDeviceExtensionWrapper>(InDevice, MakeShared<FVulkanRHIExternalDeviceExtensionBase>(ExtensionName)));
+					UE_LOGF(LogVulkanRHI, Warning, "Adding HMD requested extension: %s", ExtensionName);
+				}
+			}
 		}
 	}
-
-	// Add extensions added outside the RHI (eg plugins)
-	ActivateExternalExtensions(ExternalExtensions, "Externally");
 
 	// Now that all the extensions are listed, update their support flags
 	FlagExtensionSupport(GetDriverSupportedDeviceExtensions(InDevice->GetPhysicalHandle()), OutUEDeviceExtensions, ApiVersion, "device");
@@ -3007,4 +3075,3 @@ FVulkanInstanceExtensionArray FVulkanInstanceExtension::GetUESupportedInstanceEx
 
 	return OutUEInstanceExtensions;
 }
-

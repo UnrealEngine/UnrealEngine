@@ -127,7 +127,7 @@ public:
 	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceInfo) {}
 
 	// Holds extensions requested externally (eg plugins)
-	static TArray<const ANSICHAR*> ExternalExtensions;
+	static TArray<TSharedRef<class FVulkanRHIExternalDeviceExtensionBase>> ExternalExtensions;
 
 protected:
 	struct FOptionalVulkanDeviceExtensionProperties& GetDeviceExtensionProperties();
