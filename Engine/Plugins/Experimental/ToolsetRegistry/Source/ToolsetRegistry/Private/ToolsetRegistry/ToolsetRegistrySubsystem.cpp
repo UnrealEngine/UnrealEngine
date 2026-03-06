@@ -6,6 +6,7 @@
 #include "Subsystems/SubsystemCollection.h"
 
 #include "ToolsetRegistry/AgentSkill.h"
+#include "ToolsetRegistry/EditorAppToolset.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
@@ -41,11 +42,13 @@ TValueOrError<TObjectPtr<UToolsetRegistrySubsystem>, FString> UToolsetRegistrySu
 void UToolsetRegistrySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	UToolsetRegistry::RegisterToolsetClass(UEditorAppToolset::StaticClass());
 	UToolsetRegistry::RegisterToolsetClass(UAgentSkillToolset::StaticClass());
 }
 
 void UToolsetRegistrySubsystem::Deinitialize()
 {
 	UToolsetRegistry::UnregisterToolsetClass(UAgentSkillToolset::StaticClass());
+	UToolsetRegistry::UnregisterToolsetClass(UEditorAppToolset::StaticClass());
 	Super::Deinitialize();
 }
