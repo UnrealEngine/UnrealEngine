@@ -2,13 +2,14 @@
 
 #include "AxFInterchangePipeline.h"
 #include "AxFMaterialObjectNode.h"
-#include "Engine/SpecularProfile.h"
 #include "InterchangeGenericTexturePipeline.h"
-#include "Material/InterchangeMaterialFactory.h"
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangePipelineHelper.h"
+#include "InterchangeSpecularProfileFactoryNode.h"
 #include "InterchangeTexture2DFactoryNode.h"
 #include "InterchangeTexture2DNode.h"
+#include "InterchangeSpecularProfileNode.h"
+#include "Material/InterchangeMaterialFactory.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Nodes/InterchangeSourceNode.h"
@@ -26,71 +27,103 @@ struct FMaterialParameterTypes
 // Map to store the names of the scalar and vector parameters of the predefined materials.
 static TMap<FString, FMaterialParameterTypes> ParameterTypesPerMaterial;
 
-static FString GetParameterNameFromUID(const FString & UID)
+static FString GetParameterNameFromUID(const FString& UID)
 {
-    FString LeftPart, ParameterName;
-    UID.Split("_", &LeftPart, &ParameterName, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
-    return ParameterName;
+	FString LeftPart, ParameterName;
+	UID.Split("_", &LeftPart, &ParameterName, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+	return ParameterName;
 }
 
 UAxFInterchangePipeline::UAxFInterchangePipeline()
 {
-    TexturePipeline = CreateDefaultSubobject<UInterchangeGenericTexturePipeline>(TEXT("TexturePipeline"));
-    TexturePipeline->bDetectNormalMapTexture = false;
-    TexturePipeline->bAllowNonPowerOfTwo = true;
+	TexturePipeline = CreateDefaultSubobject<UInterchangeGenericTexturePipeline>(TEXT("TexturePipeline"));
+	TexturePipeline->bDetectNormalMapTexture = false;
+	TexturePipeline->bAllowNonPowerOfTwo = true;
 }
 
-void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* BaseNodeContainer, 
-                                              TArray<UInterchangeSourceData*> const& SourceDatas, 
-                                              FString const& ContentBasePath)
+void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* BaseNodeContainer,
+											  TArray<UInterchangeSourceData*> const& SourceDatas,
+											  FString const& ContentBasePath)
 {
-    if (TexturePipeline)
-    {
-        TexturePipeline->ScriptedExecutePipeline(BaseNodeContainer, SourceDatas, ContentBasePath);
-    }
+	if (TexturePipeline)
+	{
+		TexturePipeline->ScriptedExecutePipeline(BaseNodeContainer, SourceDatas, ContentBasePath);
+	}
 
-    // Find all translated node we need for this pipeline
-    BaseNodeContainer->IterateNodes(
-        [this](FString const& NodeUid, UInterchangeBaseNode* Node) {
-        switch (Node->GetNodeContainerType())
-        {
-            case EInterchangeNodeContainerType::TranslatedAsset:
-            {
-                if (UAxFMaterialObjectNode* CustomDemoObjectNode = Cast<UAxFMaterialObjectNode>(Node))
-                {
-                    AxFObjectNodes.Add(CustomDemoObjectNode);
-                }
-                else if (UInterchangeTexture2DNode* Texture2DNode = Cast<UInterchangeTexture2DNode>(Node))
-                {
-					float WidthMM = 0.f, HeightMM = 0.f;
-                    Texture2DNode->GetAttribute(TEXT("WidthMM"), WidthMM);
-                    Texture2DNode->GetAttribute(TEXT("HeightMM"), HeightMM);
+	TArray<UInterchangeSpecularProfileFactoryNode*> SpecularProfileFactoryNodes;
 
-                    FString ParameterName = GetParameterNameFromUID(Texture2DNode->GetUniqueID());
-                    FAxFTextureMap& Pair = TexturesMap.FindOrAdd(ParameterName);
-                    Pair.SizeMM = FVector2f{ WidthMM, HeightMM };
+	// Find all translated and factory nodes we need for this pipeline
+	BaseNodeContainer->IterateNodes(
+		[this, BaseNodeContainer, &SpecularProfileFactoryNodes](FString const& NodeUid, UInterchangeBaseNode* Node) {
+			switch (Node->GetNodeContainerType())
+			{
+			case EInterchangeNodeContainerType::TranslatedAsset:
+			{
+				if (UAxFMaterialObjectNode* CustomDemoObjectNode = Cast<UAxFMaterialObjectNode>(Node))
+				{
+					AxFObjectNodes.Add(CustomDemoObjectNode);
 				}
-            }
-            break;
-            case EInterchangeNodeContainerType::FactoryData:
-            {
-                if (UInterchangeTexture2DFactoryNode* Texture2DFactoryNode = Cast<UInterchangeTexture2DFactoryNode>(Node))
-                {
-                    Texture2DFactoryNodes.Add(Texture2DFactoryNode);
-                }
-            }
-            break;
-            default:;
-        }
-    });
+				else if (UInterchangeTexture2DNode* Texture2DNode = Cast<UInterchangeTexture2DNode>(Node))
+				{
+					float WidthMM = 0.f, HeightMM = 0.f;
+					Texture2DNode->GetAttribute(TEXT("WidthMM"), WidthMM);
+					Texture2DNode->GetAttribute(TEXT("HeightMM"), HeightMM);
 
-    if (AxFObjectNodes.IsEmpty())
-    {
-        return;
-    }
+					FString ParameterName = GetParameterNameFromUID(Texture2DNode->GetUniqueID());
+					FAxFTextureMap& Pair = TexturesMap.FindOrAdd(ParameterName);
+					Pair.SizeMM = FVector2f{ WidthMM, HeightMM };
+				}
+				else if (UInterchangeSpecularProfileNode* SpecularProfileNode = Cast<UInterchangeSpecularProfileNode>(Node))
+				{
+					FString SpecProfileUID = SpecularProfileNode->GetUniqueID();
+					SpecProfileUID.ReplaceInline(TEXT("SPN"), TEXT("SP"));
+
+					UInterchangeSpecularProfileFactoryNode* FactoryNode = NewObject<UInterchangeSpecularProfileFactoryNode>(BaseNodeContainer, FName(SpecProfileUID));
+					FactoryNode->InitializeNode(SpecProfileUID, SpecProfileUID, EInterchangeNodeContainerType::FactoryData);
+
+					uint8 SpecularProfileFormat{};
+					if (SpecularProfileNode->GetCustomFormat(SpecularProfileFormat))
+					{
+						FactoryNode->SetCustomFormat(ESpecularProfileFormat(SpecularProfileFormat));
+					}
+
+					FString TextureUID{};
+					if (SpecularProfileNode->GetCustomTexture(TextureUID))
+					{
+						FactoryNode->SetCustomTexture(TextureUID);
+						FactoryNode->AddFactoryDependencyUid(TEXT("Factory_") + TextureUID);
+					}
+
+					SpecularProfileFactoryNodes.Emplace(FactoryNode);
+				}
+			}
+			break;
+			case EInterchangeNodeContainerType::FactoryData:
+			{
+				if (UInterchangeTexture2DFactoryNode* Texture2DFactoryNode = Cast<UInterchangeTexture2DFactoryNode>(Node))
+				{
+					Texture2DFactoryNodes.Add(Texture2DFactoryNode);
+				}
+			}
+			break;
+			default:;
+			}
+		});
+
+	// Defer adding the newly created specular profile factory node to the base node container
+	// because adding it immediately results in a "added during iteration of container" warning.
+	for (UInterchangeSpecularProfileFactoryNode* SpecularProfileFactoryNode : SpecularProfileFactoryNodes)
+	{
+		BaseNodeContainer->AddNode(SpecularProfileFactoryNode);
+	}
+
+	if (AxFObjectNodes.IsEmpty())
+	{
+		return;
+	}
 
 	for (const UAxFMaterialObjectNode* AxFNode : AxFObjectNodes)
-    {
+	{
 		if (!AxFNode)
 		{
 			continue;
@@ -103,7 +136,7 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 		if (Features.Contains(EAxFFeature::CPA2))
 		{
 			BaseMaterialName += TEXT("CPA2");
-            BaseMaterialName += (Features.Contains(EAxFFeature::Flakes) ? TEXT("_Flakes") : TEXT(""));
+			BaseMaterialName += (Features.Contains(EAxFFeature::Flakes) ? TEXT("_Flakes") : TEXT(""));
 		}
 		else
 		{
@@ -127,7 +160,7 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 
 		FString MaterialInstanceUID = TEXT("MI_") + AxFNode->GetDisplayLabel();
 
-        UInterchangeMaterialInstanceFactoryNode* MaterialInstance = NewObject<UInterchangeMaterialInstanceFactoryNode>(BaseNodeContainer, FName(MaterialInstanceUID));
+		UInterchangeMaterialInstanceFactoryNode* MaterialInstance = NewObject<UInterchangeMaterialInstanceFactoryNode>(BaseNodeContainer, FName(MaterialInstanceUID));
 		BaseNodeContainer->SetupNode(MaterialInstance, MaterialInstanceUID, AxFNode->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
 
 		for (const EAxFFeature Feature : Features)
@@ -143,14 +176,14 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 		constexpr float Epsilon = 1e-6;
 		for (FString const& Param : ParameterNames)
 		{
-            if (Param == TEXT("FlakePatchSizeMM"))
-            {
-                const FString XAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("WidthMM"));
-                const FString YAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("HeightMM"));
+			if (Param == TEXT("FlakePatchSizeMM"))
+			{
+				const FString XAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("WidthMM"));
+				const FString YAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("HeightMM"));
 				const FLinearColor& FlakePatchSizeMM = ValuesMap[Param];
 				MaterialInstance->AddFloatAttribute(XAttributeKey, FlakePatchSizeMM.R + Epsilon);
 				MaterialInstance->AddFloatAttribute(YAttributeKey, FlakePatchSizeMM.G + Epsilon);
-            }
+			}
 
 			// NOTE: Disable texture path in the case that we have a value for this parameter
 			FString TextureToggleAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("Has") + Param + TEXT("Texture"));
@@ -167,12 +200,12 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 				MaterialInstance->AddLinearColorAttribute(AttributeKey, Value);
 			}
 		}
-        
-        if (bUseTriplanarMappingByDefault)
-        {
-            FString GeoUVsToggleAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("Use Geo UVs"));
-            MaterialInstance->AddBooleanAttribute(GeoUVsToggleAttributeKey, false);
-        }
+
+		if (bUseTriplanarMappingByDefault)
+		{
+			FString GeoUVsToggleAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("Use Geo UVs"));
+			MaterialInstance->AddBooleanAttribute(GeoUVsToggleAttributeKey, false);
+		}
 
 		for (UInterchangeTexture2DFactoryNode* Texture2DFactoryNode : Texture2DFactoryNodes)
 		{
@@ -196,9 +229,9 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 				MaterialInstance->AddStringAttribute(AttributeKey, Texture2DFactoryNode->GetUniqueID());
 			}
 
-            if (Param != TEXT("CPA2ColorTable"))
+			if (Param != TEXT("CPA2ColorTable"))
 			{
-                const FVector2f UVScale = TexturesMap.FindOrAdd(Param).SizeMM;
+				const FVector2f UVScale = TexturesMap.FindOrAdd(Param).SizeMM;
 				FString UVScaleXAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("WidthMM"));
 				FString UVScaleYAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("HeightMM"));
 				MaterialInstance->AddFloatAttribute(UVScaleXAttributeKey, UVScale.X);
@@ -209,10 +242,16 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 		}
 		Texture2DFactoryNodes.Empty();
 
-        MaterialInstance->SetCustomParent(FullBaseMaterialPath);
-        MaterialInstance->MarkPackageDirty();
-        MaterialInstance->PostEditChange();
-    }
+		for (UInterchangeSpecularProfileFactoryNode* SpecularProfileFactoryNode : SpecularProfileFactoryNodes)
+		{
+			SpecularProfileFactoryNode->SetCustomSubPath(AxFNode->GetDisplayLabel());
+			MaterialInstance->AddFactoryDependencyUid(SpecularProfileFactoryNode->GetUniqueID());
+		}
+
+		MaterialInstance->SetCustomParent(FullBaseMaterialPath);
+		MaterialInstance->MarkPackageDirty();
+		MaterialInstance->PostEditChange();
+	}
 
 	BaseNodeContainer->IterateNodesOfType<UInterchangeFactoryBaseNode>(
 		[ReimportStrategyClosure = ReimportStrategy](const FString& NodeUid, UInterchangeFactoryBaseNode* FactoryNode)
@@ -224,133 +263,133 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 }
 
 void UAxFInterchangePipeline::ExecutePostImportPipeline(
-    UInterchangeBaseNodeContainer const* BaseNodeContainer, FString const& NodeKey, UObject* CreatedAsset,
-    bool bIsAReimport)
+	UInterchangeBaseNodeContainer const* BaseNodeContainer, FString const& NodeKey, UObject* CreatedAsset,
+	bool bIsAReimport)
 {
-    if (TexturePipeline)
-    {
-        TexturePipeline->ScriptedExecutePostImportPipeline(BaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
-    }
+	if (TexturePipeline)
+	{
+		TexturePipeline->ScriptedExecutePostImportPipeline(BaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
+	}
 
-    UMaterialInstanceConstant* Instance = Cast<UMaterialInstanceConstant>(CreatedAsset);
-    if (Instance != nullptr && !AxFObjectNodes.IsEmpty())
-    {
+	UMaterialInstanceConstant* Instance = Cast<UMaterialInstanceConstant>(CreatedAsset);
+	if (Instance != nullptr && !AxFObjectNodes.IsEmpty())
+	{
 		TObjectPtr<UAxFMaterialObjectNode>* FoundData = AxFObjectNodes.FindByPredicate(
-            [Instance](UAxFMaterialObjectNode const* Node) { return Node->GetDisplayLabel() == Instance->GetName(); });
+			[Instance](UAxFMaterialObjectNode const* Node) { return Node->GetDisplayLabel() == Instance->GetName(); });
 
-        if (FoundData == nullptr)
-        {
-            UE_LOG(
-                LogAxFInterchangePipeline, Error,
-                TEXT("Couldn't find appropriate AxF translated node to create Material Instance."))
-            return;
-        }
+		if (FoundData == nullptr)
+		{
+			UE_LOG(
+				LogAxFInterchangePipeline, Error,
+				TEXT("Couldn't find appropriate AxF translated node to create Material Instance."))
+				return;
+		}
 
 		UAxFMaterialObjectNode* AxFData = *FoundData;
 
 		const TArray<EAxFFeature>& Features = AxFData->PayloadData.UsedFeatures;
-		
-        if (SpecularProfile != nullptr)
-        {
-            Instance->bOverrideSpecularProfile = true;
-            Instance->SpecularProfileOverride = SpecularProfile;
-            SpecularProfile = nullptr;
-        }
 
-        if (!Instance->MarkPackageDirty())
-        {
-            UE_LOG(
-                LogAxFInterchangePipeline, Warning,
-                TEXT("Failed to mark package as dirty. Some changes to the material instance %s might not be saved."),
-                *Instance->GetName());
-        }
+		if (SpecularProfile != nullptr)
+		{
+			Instance->bOverrideSpecularProfile = true;
+			Instance->SpecularProfileOverride = SpecularProfile;
+			SpecularProfile = nullptr;
+		}
 
-        Instance->PostEditChange();
+		if (!Instance->MarkPackageDirty())
+		{
+			UE_LOG(
+				LogAxFInterchangePipeline, Warning,
+				TEXT("Failed to mark package as dirty. Some changes to the material instance %s might not be saved."),
+				*Instance->GetName());
+		}
 
-        AxFObjectNodes.RemoveSingle(AxFData);
-    }
+		Instance->PostEditChange();
 
-    Super::ExecutePostImportPipeline(BaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
+		AxFObjectNodes.RemoveSingle(AxFData);
+	}
+
+	Super::ExecutePostImportPipeline(BaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
 }
 
 void UAxFInterchangePipeline::ExecutePostFactoryPipeline(
-    UInterchangeBaseNodeContainer const* BaseNodeContainer, FString const& NodeKey, UObject* CreatedAsset,
-    bool bIsAReimport)
+	UInterchangeBaseNodeContainer const* BaseNodeContainer, FString const& NodeKey, UObject* CreatedAsset,
+	bool bIsAReimport)
 {
-    if (TexturePipeline)
-    {
-        TexturePipeline->ScriptedExecutePostFactoryPipeline(BaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
-    }
+	if (TexturePipeline)
+	{
+		TexturePipeline->ScriptedExecutePostFactoryPipeline(BaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
+	}
 
-    FString ParameterName = GetParameterNameFromUID(NodeKey);
+	FString ParameterName = GetParameterNameFromUID(NodeKey);
 
-    UTexture2D* Texture2D = Cast<UTexture2D>(CreatedAsset);
-    if (Texture2D != nullptr)
-    {
-        ETextureSourceFormat Format = Texture2D->Source.GetFormat();
-        if (Format == TSF_BGRA8 || Format == TSF_G8 || Format == TSF_RGBA16)
-        {
-            Texture2D->CompressionSettings = TC_BC7;
-        }
-        else if (Format == TSF_RGBA32F)
-        {
-            Texture2D->CompressionSettings = TC_HDR_Compressed;
-        }
-        else if (Format == TSF_R32F || Format == TSF_R16F)
-        {
-            Texture2D->CompressionSettings = TC_HalfFloat;
-        }
-        else
-        {
-            UE_LOG(
-                LogAxFInterchangePipeline, Warning,
-                TEXT("Unsupported texture source format! Can't set specific compression settings for %s"),
-                *Texture2D->GetName());
-        }
+	UTexture2D* Texture2D = Cast<UTexture2D>(CreatedAsset);
+	if (Texture2D != nullptr)
+	{
+		ETextureSourceFormat Format = Texture2D->Source.GetFormat();
+		if (Format == TSF_BGRA8 || Format == TSF_G8 || Format == TSF_RGBA16)
+		{
+			Texture2D->CompressionSettings = TC_BC7;
+		}
+		else if (Format == TSF_RGBA32F)
+		{
+			Texture2D->CompressionSettings = TC_HDR_Compressed;
+		}
+		else if (Format == TSF_R32F || Format == TSF_R16F)
+		{
+			Texture2D->CompressionSettings = TC_HalfFloat;
+		}
+		else
+		{
+			UE_LOG(
+				LogAxFInterchangePipeline, Warning,
+				TEXT("Unsupported texture source format! Can't set specific compression settings for %s"),
+				*Texture2D->GetName());
+		}
 
-        Texture2D->MipGenSettings = TMGS_FromTextureGroup;
-        Texture2D->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
-        if (ParameterName == TEXT("Normal") || ParameterName == TEXT("ClearCoatNormal"))
-        {
-            Texture2D->bFlipGreenChannel = true;
-            Texture2D->CompressionSettings = TC_Normalmap;
-        }
-        Texture2D->SRGB = 0;
+		Texture2D->MipGenSettings = TMGS_FromTextureGroup;
+		Texture2D->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
+		if (ParameterName == TEXT("Normal") || ParameterName == TEXT("ClearCoatNormal"))
+		{
+			Texture2D->bFlipGreenChannel = true;
+			Texture2D->CompressionSettings = TC_Normalmap;
+		}
+		Texture2D->SRGB = 0;
 
-        if (!Texture2D->MarkPackageDirty())
-        {
-            UE_LOG(
-                LogAxFInterchangePipeline, Warning,
-                TEXT("Failed to mark package as dirty. Some changes to the Texture2D %s might not be saved."),
-                *Texture2D->GetName());
-        }
-        Texture2D->PostEditChange();
+		if (!Texture2D->MarkPackageDirty())
+		{
+			UE_LOG(
+				LogAxFInterchangePipeline, Warning,
+				TEXT("Failed to mark package as dirty. Some changes to the Texture2D %s might not be saved."),
+				*Texture2D->GetName());
+		}
+		Texture2D->PostEditChange();
 
 		FAxFTextureMap& Pair = TexturesMap.FindOrAdd(ParameterName);
 		Pair.Texture = Texture2D;
-    }
+	}
 
-    USpecularProfile* Profile = Cast<USpecularProfile>(CreatedAsset);
-    if (Profile != nullptr)
-    {
-        SpecularProfile = Profile;
-    }
+	USpecularProfile* Profile = Cast<USpecularProfile>(CreatedAsset);
+	if (Profile != nullptr)
+	{
+		SpecularProfile = Profile;
+	}
 
-    Super::ExecutePostFactoryPipeline(BaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
+	Super::ExecutePostFactoryPipeline(BaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
 }
 
 void UAxFInterchangePipeline::AdjustSettingsForContext(FInterchangePipelineContextParams const& ContextParams)
 {
-    if (TexturePipeline)
-    {
-        TexturePipeline->AdjustSettingsForContext(ContextParams);
-    }
+	if (TexturePipeline)
+	{
+		TexturePipeline->AdjustSettingsForContext(ContextParams);
+	}
 
-    // Check if the base materials are loaded
+	// Check if the base materials are loaded
 	static bool bRunOnce = []()
 		{
 			const FString BasePath = TEXT("/InterchangeAxFAssets/BaseMaterials/");
-            const FString BaseMaterialNames[] = { 
+			const FString BaseMaterialNames[] = {
 				TEXT("SVBRDF"),
 				TEXT("SVBRDF_Alpha"),
 				TEXT("SVBRDF_POM"),
@@ -408,44 +447,44 @@ void UAxFInterchangePipeline::AdjustSettingsForContext(FInterchangePipelineConte
 			return true;
 		}();
 
-    Super::AdjustSettingsForContext(ContextParams);
+	Super::AdjustSettingsForContext(ContextParams);
 }
 
 inline void UAxFInterchangePipeline::PreDialogCleanup(FName const PipelineStackName)
 {
-    if (TexturePipeline)
-    {
-        TexturePipeline->PreDialogCleanup(PipelineStackName);
-    }
+	if (TexturePipeline)
+	{
+		TexturePipeline->PreDialogCleanup(PipelineStackName);
+	}
 }
 
 bool UAxFInterchangePipeline::IsSettingsAreValid(TOptional<FText>& OutInvalidReason) const
 {
-    if (TexturePipeline && !TexturePipeline->IsSettingsAreValid(OutInvalidReason))
-    {
-        return false;
-    }
+	if (TexturePipeline && !TexturePipeline->IsSettingsAreValid(OutInvalidReason))
+	{
+		return false;
+	}
 
-    return Super::IsSettingsAreValid(OutInvalidReason);
+	return Super::IsSettingsAreValid(OutInvalidReason);
 }
 
 inline void UAxFInterchangePipeline::FilterPropertiesFromTranslatedData(
-    UInterchangeBaseNodeContainer* InBaseNodeContainer)
+	UInterchangeBaseNodeContainer* InBaseNodeContainer)
 {
-    if (TexturePipeline)
-    {
-        TexturePipeline->FilterPropertiesFromTranslatedData(InBaseNodeContainer);
-    }
+	if (TexturePipeline)
+	{
+		TexturePipeline->FilterPropertiesFromTranslatedData(InBaseNodeContainer);
+	}
 
-    Super::FilterPropertiesFromTranslatedData(InBaseNodeContainer);
+	Super::FilterPropertiesFromTranslatedData(InBaseNodeContainer);
 }
 
 void UAxFInterchangePipeline::GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const
 {
-    if (TexturePipeline)
-    {
-        TexturePipeline->GetSupportAssetClasses(PipelineSupportAssetClasses);
-    }
+	if (TexturePipeline)
+	{
+		TexturePipeline->GetSupportAssetClasses(PipelineSupportAssetClasses);
+	}
 
-    PipelineSupportAssetClasses.Add(UMaterialInstance::StaticClass());
+	PipelineSupportAssetClasses.Add(UMaterialInstance::StaticClass());
 }

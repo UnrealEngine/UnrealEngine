@@ -5,7 +5,7 @@
 #include "Engine/SpecularProfile.h"
 #include "Engine/RendererSettings.h"
 #include "ImageUtils.h"
-#include "InterchangeSpecularProfileFactoryNode.h"
+#include "InterchangeSpecularProfileNode.h"
 #include "InterchangeTexture2DNode.h"
 #include "Modules/ModuleManager.h"
 #include "InterchangeImportModule.h"
@@ -18,10 +18,10 @@ DEFINE_LOG_CATEGORY(LogAxFTranslator);
 
 static bool GInterchangeEnableAxFImport = true;
 static FAutoConsoleVariableRef CCvarInterchangeEnableAxFImport(
-    TEXT("Interchange.FeatureFlags.Import.AxF"),
-    GInterchangeEnableAxFImport, 
-    TEXT("Whether AxF Interchange support is enabled."),
-    ECVF_Default);
+	TEXT("Interchange.FeatureFlags.Import.AxF"),
+	GInterchangeEnableAxFImport,
+	TEXT("Whether AxF Interchange support is enabled."),
+	ECVF_Default);
 
 bool UAxFTranslator::CanImportSourceData(const UInterchangeSourceData* InSourceData) const
 {
@@ -42,53 +42,53 @@ bool UAxFTranslator::CanImportSourceData(const UInterchangeSourceData* InSourceD
 
 TArray<FString> UAxFTranslator::GetSupportedFormats() const
 {
-    TArray<FString> Formats;
-    if (GInterchangeEnableAxFImport && IInterchangeImportModule::Get().IsSubstrateEnabled())
-    {
-        Formats.Add(TEXT("axf2ue;Intermediary AxF resource file"));
-    }
+	TArray<FString> Formats;
+	if (GInterchangeEnableAxFImport && IInterchangeImportModule::Get().IsSubstrateEnabled())
+	{
+		Formats.Add(TEXT("axf2ue;Intermediary AxF resource file"));
+	}
 
-    return Formats;
+	return Formats;
 }
 
-bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer &BaseNodeContainer) const
+bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const
 {
-    FString Filename = SourceData->GetFilename();
+	FString Filename = SourceData->GetFilename();
 
-    FString Path, Name, Extension;
-    FPaths::Split(Filename, Path, Name, Extension);
+	FString Path, Name, Extension;
+	FPaths::Split(Filename, Path, Name, Extension);
 
-    FPaths::NormalizeFilename(Filename);
-    if (!FPaths::FileExists(Filename))
-    {
-        return false;
-    }
+	FPaths::NormalizeFilename(Filename);
+	if (!FPaths::FileExists(Filename))
+	{
+		return false;
+	}
 
-    FString DisplayLabel = FPaths::GetBaseFilename(Filename);
-    FString NodeUID(Filename);
-    UAxFMaterialObjectNode *AxFMaterialObjectNode = NewObject<UAxFMaterialObjectNode>(&BaseNodeContainer);
-    if (!ensure(AxFMaterialObjectNode))
-    {
-        return false;
-    }
+	FString DisplayLabel = FPaths::GetBaseFilename(Filename);
+	FString NodeUID(Filename);
+	UAxFMaterialObjectNode* AxFMaterialObjectNode = NewObject<UAxFMaterialObjectNode>(&BaseNodeContainer);
+	if (!ensure(AxFMaterialObjectNode))
+	{
+		return false;
+	}
 
-    AxFMaterialObjectNode->InitializeAxFMaterialObjectNode(NodeUID, DisplayLabel);
-    AxFMaterialObjectNode->SetPayloadKey(Filename);
+	AxFMaterialObjectNode->InitializeAxFMaterialObjectNode(NodeUID, DisplayLabel);
+	AxFMaterialObjectNode->SetPayloadKey(Filename);
 
-    FString JSONString;
-    if (!FFileHelper::LoadFileToString(JSONString, *SourceData->GetFilename()))
-    {
-        UE_LOG(LogAxFTranslator, Error, TEXT("Failed to read JSON file at %s"), *SourceData->GetFilename());
-        return {};
-    }
+	FString JSONString;
+	if (!FFileHelper::LoadFileToString(JSONString, *SourceData->GetFilename()))
+	{
+		UE_LOG(LogAxFTranslator, Error, TEXT("Failed to read JSON file at %s"), *SourceData->GetFilename());
+		return {};
+	}
 
-    TSharedPtr<FJsonObject> JSON;
-    TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JSONString);
-    if (!FJsonSerializer::Deserialize(Reader, JSON))
-    {
-        UE_LOG(LogAxFTranslator, Error, TEXT("Failed to deserialize JSON read from file at %s"), *SourceData->GetFilename());
-        return {};
-    }
+	TSharedPtr<FJsonObject> JSON;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JSONString);
+	if (!FJsonSerializer::Deserialize(Reader, JSON))
+	{
+		UE_LOG(LogAxFTranslator, Error, TEXT("Failed to deserialize JSON read from file at %s"), *SourceData->GetFilename());
+		return {};
+	}
 
 	static const TMap<FString, FString> ParameterNameMapping{
 		{TEXT("alpha"), TEXT("Alpha")},
@@ -115,64 +115,64 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer &BaseNodeContainer)
 		{TEXT("transmissionColor"), TEXT("TransmissionColor")},
 	};
 
-    UE::Interchange::FAxFMaterialObjectData& AxFData = AxFMaterialObjectNode->PayloadData;
-	for (const TPair<FString, FString>& Pair: ParameterNameMapping)
-    {
+	UE::Interchange::FAxFMaterialObjectData& AxFData = AxFMaterialObjectNode->PayloadData;
+	for (const TPair<FString, FString>& Pair : ParameterNameMapping)
+	{
 		const FString& ParameterName = Pair.Key;
-        const FString & UEParameterName =  Pair.Value;
-        bool ParameterPresent = false;
+		const FString& UEParameterName = Pair.Value;
+		bool ParameterPresent = false;
 
-        if (const TArray<TSharedPtr<FJsonValue>> *TopLevelArray; JSON->TryGetArrayField(ParameterName, TopLevelArray))
-        {
-            ParameterPresent = true;
+		if (const TArray<TSharedPtr<FJsonValue>>* TopLevelArray; JSON->TryGetArrayField(ParameterName, TopLevelArray))
+		{
+			ParameterPresent = true;
 
-            TArray<FLinearColor> ColorsFromJSON;
-            FLinearColor ValuesFromJSON(0.0f, 0.0f, 0.0f);
+			TArray<FLinearColor> ColorsFromJSON;
+			FLinearColor ValuesFromJSON(0.0f, 0.0f, 0.0f);
 			const int32 TopLevelArrayNum = FMath::Clamp(TopLevelArray->Num(), 0, 4);
 
-            for (size_t Index = 0; Index < TopLevelArrayNum; ++Index)
-            {
+			for (size_t Index = 0; Index < TopLevelArrayNum; ++Index)
+			{
 				TSharedPtr<FJsonValue> JsonValue = (*TopLevelArray)[Index];
-                if (JsonValue->Type != EJson::Number && JsonValue->Type != EJson::Array)
-                {
-                    UE_LOG(LogAxFTranslator, Error, TEXT("Invalid value type in array found"));
-                    return {};
-                }
+				if (JsonValue->Type != EJson::Number && JsonValue->Type != EJson::Array)
+				{
+					UE_LOG(LogAxFTranslator, Error, TEXT("Invalid value type in array found"));
+					return {};
+				}
 
-                if (JsonValue->Type == EJson::Number)
-                {
-                    ValuesFromJSON.Component(Index) = JsonValue->AsNumber();
-                }
-            }
+				if (JsonValue->Type == EJson::Number)
+				{
+					ValuesFromJSON.Component(Index) = JsonValue->AsNumber();
+				}
+			}
 
-            if (TopLevelArray->Num() == 1)
-            {
-                ValuesFromJSON = FLinearColor{ValuesFromJSON.R, ValuesFromJSON.R, ValuesFromJSON.R};
-            }
+			if (TopLevelArray->Num() == 1)
+			{
+				ValuesFromJSON = FLinearColor{ ValuesFromJSON.R, ValuesFromJSON.R, ValuesFromJSON.R };
+			}
 
-            AxFData.ValuesMap.Add(UEParameterName) = ValuesFromJSON;
-        }
-        else if (const TSharedPtr<FJsonObject> *ValueObject; JSON->TryGetObjectField(ParameterName, ValueObject))
-        {
-            ParameterPresent = true;
+			AxFData.ValuesMap.Add(UEParameterName) = ValuesFromJSON;
+		}
+		else if (const TSharedPtr<FJsonObject>* ValueObject; JSON->TryGetObjectField(ParameterName, ValueObject))
+		{
+			ParameterPresent = true;
 
-            float WidthMM{}, HeightMM{};
-            if (!ValueObject->Get()->TryGetNumberField(TEXT("widthMM"), WidthMM))
-            {
-                UE_LOG(LogAxFTranslator, Error, TEXT("Failed to find '%s' property in AxF2UE file."), TEXT("widthMM"));
-                return false;
-            }
-            if (!ValueObject->Get()->TryGetNumberField(TEXT("heightMM"), HeightMM))
-            {
-                UE_LOG(LogAxFTranslator, Error, TEXT("Failed to find '%s' property in AxF2UE file."), TEXT("heightMM"));
-                return false;
-            }
+			float WidthMM{}, HeightMM{};
+			if (!ValueObject->Get()->TryGetNumberField(TEXT("widthMM"), WidthMM))
+			{
+				UE_LOG(LogAxFTranslator, Error, TEXT("Failed to find '%s' property in AxF2UE file."), TEXT("widthMM"));
+				return false;
+			}
+			if (!ValueObject->Get()->TryGetNumberField(TEXT("heightMM"), HeightMM))
+			{
+				UE_LOG(LogAxFTranslator, Error, TEXT("Failed to find '%s' property in AxF2UE file."), TEXT("heightMM"));
+				return false;
+			}
 
-            if (UEParameterName == TEXT("FlakePatchSizeMM"))
-            {
-                AxFData.ValuesMap.Add(UEParameterName) = FLinearColor{ WidthMM, HeightMM, 0.0f };
-                continue;
-            }
+			if (UEParameterName == TEXT("FlakePatchSizeMM"))
+			{
+				AxFData.ValuesMap.Add(UEParameterName) = FLinearColor{ WidthMM, HeightMM, 0.0f };
+				continue;
+			}
 
 			FString TexturePath{};
 			if (!ValueObject->Get()->TryGetStringField(TEXT("path"), TexturePath))
@@ -181,198 +181,197 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer &BaseNodeContainer)
 				return false;
 			}
 
-            FString TextureUID = TEXT("T_") + DisplayLabel + TEXT("_") + UEParameterName;
-            UInterchangeTexture2DNode *Texture2D = NewObject<UInterchangeTexture2DNode>(&BaseNodeContainer, FName(TextureUID));
+			FString TextureUID = TEXT("T_") + DisplayLabel + TEXT("_") + UEParameterName;
+			UInterchangeTexture2DNode* Texture2D = NewObject<UInterchangeTexture2DNode>(&BaseNodeContainer, FName(TextureUID));
 			BaseNodeContainer.SetupNode(Texture2D, TextureUID, TextureUID, EInterchangeNodeContainerType::TranslatedAsset);
-            Texture2D->SetPayLoadKey(Path + "|" + Name + "." + Extension + "|" + TexturePath);
-            Texture2D->AddFloatAttribute(TEXT("WidthMM"), WidthMM);
-            Texture2D->AddFloatAttribute(TEXT("HeightMM"), HeightMM);
+			Texture2D->SetPayLoadKey(Path + "|" + Name + "." + Extension + "|" + TexturePath);
+			Texture2D->AddFloatAttribute(TEXT("WidthMM"), WidthMM);
+			Texture2D->AddFloatAttribute(TEXT("HeightMM"), HeightMM);
 
-            if (UEParameterName == TEXT("CPA2ColorTable"))
-            {
-                FString SpecProfileUID = TEXT("SP_") + DisplayLabel;
-                UInterchangeSpecularProfileFactoryNode* SpecularProfileNode = NewObject<UInterchangeSpecularProfileFactoryNode>(&BaseNodeContainer, FName(SpecProfileUID));
+			if (UEParameterName == TEXT("CPA2ColorTable"))
+			{
+				FString SpecProfileUID = TEXT("SPN_") + DisplayLabel;
+				UInterchangeSpecularProfileNode* SpecularProfileNode = NewObject<UInterchangeSpecularProfileNode>(&BaseNodeContainer, FName(SpecProfileUID));
 				BaseNodeContainer.SetupNode(SpecularProfileNode, SpecProfileUID, SpecProfileUID, EInterchangeNodeContainerType::TranslatedAsset);
-                SpecularProfileNode->SetCustomFormat(ESpecularProfileFormat::HalfVector);
-                SpecularProfileNode->SetCustomTexture(TextureUID);
-                SpecularProfileNode->SetCustomSubPath(AxFMaterialObjectNode->GetDisplayLabel());
-            }
-        }
-        else if (bool ValueBool; JSON->TryGetBoolField(ParameterName, ValueBool)) 
-        {
-            ParameterPresent = ValueBool;
-        }
+				SpecularProfileNode->SetCustomFormat((uint8)ESpecularProfileFormat::HalfVector);
+				SpecularProfileNode->SetCustomTexture(TextureUID);
+			}
+		}
+		else if (bool ValueBool; JSON->TryGetBoolField(ParameterName, ValueBool))
+		{
+			ParameterPresent = ValueBool;
+		}
 
-        // If this parameter is present as either a value [array]
-        // or a texture, check for optional AxF features to be used.
-        if (ParameterPresent)
-        {
-            // Clear Coat
-            if (UEParameterName == TEXT("ClearCoatTransmissionColor") || UEParameterName == TEXT("ClearCoatRoughness") ||
+		// If this parameter is present as either a value [array]
+		// or a texture, check for optional AxF features to be used.
+		if (ParameterPresent)
+		{
+			// Clear Coat
+			if (UEParameterName == TEXT("ClearCoatTransmissionColor") || UEParameterName == TEXT("ClearCoatRoughness") ||
 				UEParameterName == TEXT("ClearCoatIOR") || UEParameterName == TEXT("ClearCoatNormal"))
-            {
-                AxFData.UsedFeatures.AddUnique(EAxFFeature::ClearCoat);
-            }
+			{
+				AxFData.UsedFeatures.AddUnique(EAxFFeature::ClearCoat);
+			}
 
-            // Sheen
-            if (UEParameterName == TEXT("SheenColor") || UEParameterName == TEXT("SheenRoughness"))
-            {
-                AxFData.UsedFeatures.AddUnique(EAxFFeature::Sheen);
-            }
+			// Sheen
+			if (UEParameterName == TEXT("SheenColor") || UEParameterName == TEXT("SheenRoughness"))
+			{
+				AxFData.UsedFeatures.AddUnique(EAxFFeature::Sheen);
+			}
 
-            // Anisotropy
-            if (UEParameterName == TEXT("Roughness") && AxFData.ValuesMap.Contains(UEParameterName))
-            {
-                if (const FLinearColor& RoughnessValues = AxFData.ValuesMap[UEParameterName]; RoughnessValues.R != RoughnessValues.G)
-                {
-                    AxFData.UsedFeatures.AddUnique(EAxFFeature::Anisotropy);
-                }
-            }
-            if (UEParameterName == TEXT("AnisotropicRotation"))
-            {
-                AxFData.UsedFeatures.AddUnique(EAxFFeature::Anisotropy);
-            }
+			// Anisotropy
+			if (UEParameterName == TEXT("Roughness") && AxFData.ValuesMap.Contains(UEParameterName))
+			{
+				if (const FLinearColor& RoughnessValues = AxFData.ValuesMap[UEParameterName]; RoughnessValues.R != RoughnessValues.G)
+				{
+					AxFData.UsedFeatures.AddUnique(EAxFFeature::Anisotropy);
+				}
+			}
+			if (UEParameterName == TEXT("AnisotropicRotation"))
+			{
+				AxFData.UsedFeatures.AddUnique(EAxFFeature::Anisotropy);
+			}
 
-            // CPA2
-            if (UEParameterName == TEXT("CPA2ColorTable"))
-            {
-                AxFData.UsedFeatures.AddUnique(EAxFFeature::CPA2);
-            }
+			// CPA2
+			if (UEParameterName == TEXT("CPA2ColorTable"))
+			{
+				AxFData.UsedFeatures.AddUnique(EAxFFeature::CPA2);
+			}
 
-            // Alpha transparency
-            if (UEParameterName == TEXT("Alpha"))
-            {
-                AxFData.UsedFeatures.AddUnique(EAxFFeature::Alpha);
-            }
+			// Alpha transparency
+			if (UEParameterName == TEXT("Alpha"))
+			{
+				AxFData.UsedFeatures.AddUnique(EAxFFeature::Alpha);
+			}
 
-            // Transmission
-            if (UEParameterName == TEXT("TransmissionColor"))
-            {
-                AxFData.UsedFeatures.AddUnique(EAxFFeature::Transmission);
-            }
+			// Transmission
+			if (UEParameterName == TEXT("TransmissionColor"))
+			{
+				AxFData.UsedFeatures.AddUnique(EAxFFeature::Transmission);
+			}
 
-            // Heightmap
-            if (UEParameterName == TEXT("HeightMap") || UEParameterName == TEXT("HeightStrength") || UEParameterName == TEXT("HeightReferencePlane"))
-            {
-                AxFData.UsedFeatures.AddUnique(EAxFFeature::Heightmap);
-            }
+			// Heightmap
+			if (UEParameterName == TEXT("HeightMap") || UEParameterName == TEXT("HeightStrength") || UEParameterName == TEXT("HeightReferencePlane"))
+			{
+				AxFData.UsedFeatures.AddUnique(EAxFFeature::Heightmap);
+			}
 
-            // Flakes
-            if (UEParameterName == TEXT("GlintDensity") || UEParameterName == TEXT("GlintUVScale") ||
+			// Flakes
+			if (UEParameterName == TEXT("GlintDensity") || UEParameterName == TEXT("GlintUVScale") ||
 				UEParameterName == TEXT("GlintRoughness") || UEParameterName == TEXT("GlintBrightness"))
-            {
-                AxFData.UsedFeatures.AddUnique(EAxFFeature::Flakes);
-            }
-        }
-    }
+			{
+				AxFData.UsedFeatures.AddUnique(EAxFFeature::Flakes);
+			}
+		}
+	}
 
-    BaseNodeContainer.AddNode(AxFMaterialObjectNode);
+	BaseNodeContainer.AddNode(AxFMaterialObjectNode);
 
-    return true;
+	return true;
 }
 
 TOptional<UE::Interchange::FImportImage>
-UAxFTranslator::GetTexturePayloadData(const FString &PayloadKey, TOptional<FString> &AlternateTexturePath) const
+UAxFTranslator::GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const
 {
-    FString BasePath, RightPart;
-    if (!PayloadKey.Split("|", &BasePath, &RightPart))
-    {
-        UE_LOG(LogAxFTranslator, Error, TEXT("Failed to properly split Interchange payload key!"));
-        return {};
-    }
+	FString BasePath, RightPart;
+	if (!PayloadKey.Split("|", &BasePath, &RightPart))
+	{
+		UE_LOG(LogAxFTranslator, Error, TEXT("Failed to properly split Interchange payload key!"));
+		return {};
+	}
 
-    FString JSONFileName, LocalTexturePath;
-    if (!RightPart.Split("|", &JSONFileName, &LocalTexturePath))
-    {
-        UE_LOG(LogAxFTranslator, Error, TEXT("Failed to properly split Interchange payload key!"));
-        return {};
-    }
+	FString JSONFileName, LocalTexturePath;
+	if (!RightPart.Split("|", &JSONFileName, &LocalTexturePath))
+	{
+		UE_LOG(LogAxFTranslator, Error, TEXT("Failed to properly split Interchange payload key!"));
+		return {};
+	}
 
-    // TODO: Abstract into separate function
-    FString JSONString;
-    FString JSONFilePath = FPaths::Combine(BasePath, JSONFileName);
+	// TODO: Abstract into separate function
+	FString JSONString;
+	FString JSONFilePath = FPaths::Combine(BasePath, JSONFileName);
 	if (!FPaths::IsUnderDirectory(JSONFilePath, BasePath))
 	{
 		UE_LOG(LogAxFTranslator, Error, TEXT("JSON file %s is not under the directory %s"), *JSONFileName, *BasePath);
 		return {};
 	}
-    if (!FFileHelper::LoadFileToString(JSONString, *JSONFilePath))
-    {
-        UE_LOG(LogAxFTranslator, Error, TEXT("Failed to read JSON file at %s"), *JSONFilePath);
-        return {};
-    }
+	if (!FFileHelper::LoadFileToString(JSONString, *JSONFilePath))
+	{
+		UE_LOG(LogAxFTranslator, Error, TEXT("Failed to read JSON file at %s"), *JSONFilePath);
+		return {};
+	}
 
-    TSharedPtr<FJsonObject> JSON;
-    TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JSONString);
-    if (!FJsonSerializer::Deserialize(Reader, JSON))
-    {
-        UE_LOG(LogAxFTranslator, Error, TEXT("Failed to deserialize JSON read from file at %s"), *JSONFilePath);
-        return {};
-    }
+	TSharedPtr<FJsonObject> JSON;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JSONString);
+	if (!FJsonSerializer::Deserialize(Reader, JSON))
+	{
+		UE_LOG(LogAxFTranslator, Error, TEXT("Failed to deserialize JSON read from file at %s"), *JSONFilePath);
+		return {};
+	}
 
-    TSharedPtr<TArray<uint8>> ByteArray(new TArray<uint8>());
-    FString TexturePath = FPaths::Combine(BasePath, LocalTexturePath);
+	TSharedPtr<TArray<uint8>> ByteArray(new TArray<uint8>());
+	FString TexturePath = FPaths::Combine(BasePath, LocalTexturePath);
 	if (!FPaths::IsUnderDirectory(TexturePath, BasePath))
 	{
 		UE_LOG(LogAxFTranslator, Error, TEXT("Texture file file %s is not under the directory %s"), *TexturePath, *BasePath);
 		return {};
 	}
-    if (!FFileHelper::LoadFileToArray(*ByteArray, *TexturePath))
-    {
-        UE_LOG(LogAxFTranslator, Error, TEXT("Failed to load texture from file: %s"), *TexturePath);
-        return {};
-    }
+	if (!FFileHelper::LoadFileToArray(*ByteArray, *TexturePath))
+	{
+		UE_LOG(LogAxFTranslator, Error, TEXT("Failed to load texture from file: %s"), *TexturePath);
+		return {};
+	}
 
-    FImage RawImage;
-    if (FImageUtils::DecompressImage(ByteArray->GetData(), ByteArray->Num(), RawImage))
-    {
-        int32 Width = RawImage.GetWidth();
-        int32 Height = RawImage.GetHeight();
+	FImage RawImage;
+	if (FImageUtils::DecompressImage(ByteArray->GetData(), ByteArray->Num(), RawImage))
+	{
+		int32 Width = RawImage.GetWidth();
+		int32 Height = RawImage.GetHeight();
 
-        ETextureSourceFormat SourceFormat;
-        if (RawImage.Format == ERawImageFormat::G8)
-        {
-            SourceFormat = TSF_G8;
-        }
-        else if (RawImage.Format == ERawImageFormat::BGRA8)
-        {
-            SourceFormat = TSF_BGRA8;
-        }
-        else if (RawImage.Format == ERawImageFormat::R32F)
-        {
-            SourceFormat = TSF_R32F;
-        }
-        else if (RawImage.Format == ERawImageFormat::RGBA32F)
-        {
-            SourceFormat = TSF_RGBA32F;
-        }
-        else
-        {
-            UE_LOG(LogAxFTranslator, Warning, TEXT("Unsupported number of channels!"));
-            return {};
-        }
+		ETextureSourceFormat SourceFormat;
+		if (RawImage.Format == ERawImageFormat::G8)
+		{
+			SourceFormat = TSF_G8;
+		}
+		else if (RawImage.Format == ERawImageFormat::BGRA8)
+		{
+			SourceFormat = TSF_BGRA8;
+		}
+		else if (RawImage.Format == ERawImageFormat::R32F)
+		{
+			SourceFormat = TSF_R32F;
+		}
+		else if (RawImage.Format == ERawImageFormat::RGBA32F)
+		{
+			SourceFormat = TSF_RGBA32F;
+		}
+		else
+		{
+			UE_LOG(LogAxFTranslator, Warning, TEXT("Unsupported number of channels!"));
+			return {};
+		}
 
 		UE::Interchange::FImportImage Image;
-        Image.Init2DWithParams(Width, Height, SourceFormat, false);
-        FMemory::Memcpy(Image.RawData.GetData(), RawImage.RawData.GetData(), RawImage.RawData.NumBytes());
+		Image.Init2DWithParams(Width, Height, SourceFormat, false);
+		FMemory::Memcpy(Image.RawData.GetData(), RawImage.RawData.GetData(), RawImage.RawData.NumBytes());
 
 		return Image;
-    }
-    else
-    {
-        UE_LOG(LogAxFTranslator, Error, TEXT("Texture asset could not be created: %s"), *TexturePath);
+	}
+	else
+	{
+		UE_LOG(LogAxFTranslator, Error, TEXT("Texture asset could not be created: %s"), *TexturePath);
 		return {};
-    }
+	}
 }
 
 bool UAxFTranslator::SupportCompressedTexturePayloadData() const
 {
-    return IInterchangeTexturePayloadInterface::SupportCompressedTexturePayloadData();
+	return IInterchangeTexturePayloadInterface::SupportCompressedTexturePayloadData();
 }
 
 TOptional<UE::Interchange::FImportImage>
-UAxFTranslator::GetCompressedTexturePayloadData(const FString &PayloadKey,
-                                                TOptional<FString> &AlternateTexturePath) const
+UAxFTranslator::GetCompressedTexturePayloadData(const FString& PayloadKey,
+												TOptional<FString>& AlternateTexturePath) const
 {
-    return IInterchangeTexturePayloadInterface::GetCompressedTexturePayloadData(PayloadKey, AlternateTexturePath);
+	return IInterchangeTexturePayloadInterface::GetCompressedTexturePayloadData(PayloadKey, AlternateTexturePath);
 }
