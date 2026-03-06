@@ -426,11 +426,12 @@ TSharedRef<SDockTab> FLevelEditorModule::SpawnLevelEditor( const FSpawnTabArgs& 
 	TSharedPtr<SLevelEditor> LevelEditorTmp;
 	if (OwnerWindow.IsValid())
 	{
+		// Make sure that any mode that could hold on to the old SLevelEditor releases it before setting the new one below
+		GLevelEditorModeTools().DeactivateAllModes();
+
 		LevelEditorTab->SetContent(SAssignNew(LevelEditorTmp, SLevelEditor));
 		SetLevelEditorInstance(LevelEditorTmp);
 		LevelEditorTmp->Initialize(LevelEditorTab, OwnerWindow.ToSharedRef());
-
-		GLevelEditorModeTools().DeactivateAllModes();
 
 		LevelEditorCreatedEvent.Broadcast(LevelEditorTmp);
 
