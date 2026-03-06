@@ -9,11 +9,12 @@
 #include "RigidPhysics/RigidLog.h"
 #include "RigidPhysics/RigidScene.h"
 
+UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
 {
 	// A Context holds a lock (RW or RO) and converts object handles
 	// to context-specific object pointers.
-	template<ERigidContextType ContextTypeParam, ERigidLockType LockTypeParam>
+	template <ERigidContextType ContextTypeParam, ERigidLockType LockTypeParam>
 	class TRigidContext
 	{
 	public:
@@ -76,6 +77,6 @@ namespace UE::Physics
 		TRigidScenePtr<FContext> ScenePtr;
 		FRigidSceneId SceneId;
 	};
-}
+} // namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

@@ -9,6 +9,7 @@
 #include "RigidPhysics/RigidObjectPtr.h"
 #include "RigidPhysics/RigidSceneHandle.h"
 
+UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
 {
 	template <typename ContextType>
@@ -36,8 +37,7 @@ namespace UE::Physics
 
 		UE_INTERNAL RIGIDPHYSICS_API void Reset();
 		UE_INTERNAL RIGIDPHYSICS_API const FRigidObjectId& GetId() const;
-		UE_INTERNAL RIGIDPHYSICS_API const FRigidSceneId GetSceneId() const;
-		UE_INTERNAL RIGIDPHYSICS_API const FRigidSceneHandle GetSceneHandle() const;
+		UE_INTERNAL RIGIDPHYSICS_API const FRigidSceneId& GetSceneId() const;
 
 	private:
 		RIGIDPHYSICS_API IRigidBodyContainer* PinInternal(const IRigidScene* InScene) const;

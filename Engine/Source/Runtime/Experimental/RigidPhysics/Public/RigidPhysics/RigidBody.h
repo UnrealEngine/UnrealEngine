@@ -13,12 +13,13 @@
 #include "RigidPhysics/RigidObjectPtr.h"
 #include "RigidPhysics/RigidShapeInstance.h"
 
+UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
 {
 	// This class only exists so that TRigidBodyPtr can have pointer semantics rather than object semantics,
 	// and so that we can disable functions based on ContextType
 	// See TRigidBodyPtr for comments.
-	template<typename ContextType>
+	template <typename ContextType>
 	class UE_INTERNAL TRigidBodyPtrImpl
 	{
 	public:
@@ -26,11 +27,7 @@ namespace UE::Physics
 		using FInterface = IRigidBody;
 		using FHandle = FRigidBodyHandle;
 
-		UE_INTERNAL TRigidBodyPtrImpl()
-			: BodyRaw(nullptr)
-		{
-		}
-
+		UE_INTERNAL TRigidBodyPtrImpl() = default;
 		UE_INTERNAL TRigidBodyPtrImpl(IRigidBody* InBody)
 			: BodyRaw(InBody)
 		{
@@ -49,19 +46,12 @@ namespace UE::Physics
 			Reset();
 		}
 
-		UE_INTERNAL void Reset()
-		{
-			BodyRaw = nullptr;
-		}
+		friend bool operator==(const TRigidBodyPtrImpl&, const TRigidBodyPtrImpl&) = default;
+		friend bool operator!=(const TRigidBodyPtrImpl&, const TRigidBodyPtrImpl&) = default;
 
-		UE_INTERNAL bool IsValid() const
+		bool IsValid() const
 		{
 			return (BodyRaw != nullptr);
-		}
-
-		const FRigidTypeId& GetTypeId() const
-		{
-			return BodyRaw->GetTypeId();
 		}
 
 		FRigidBodyHandle GetHandle() const
@@ -92,7 +82,7 @@ namespace UE::Physics
 		{
 			return BodyRaw->IsStatic();
 		}
-		
+
 		bool IsKinematic() const
 		{
 			return BodyRaw->IsKinematic();
@@ -192,7 +182,7 @@ namespace UE::Physics
 		{
 			BodyRaw->SetMaxLinearVelocity(InMax);
 		}
-		
+
 		void SetMaxAngularVelocity(float InMax)
 		{
 			BodyRaw->SetMaxAngularVelocity(InMax);
@@ -212,7 +202,7 @@ namespace UE::Physics
 		{
 			BodyRaw->SetGravityGroup(InId);
 		}
-		
+
 		void SetGravityScale(float InScale)
 		{
 			BodyRaw->SetGravityScale(InScale);
@@ -243,18 +233,25 @@ namespace UE::Physics
 			BodyRaw->SetIsSleeping(bInSleeping);
 		}
 
-		friend bool operator==(const TRigidBodyPtrImpl& L, const TRigidBodyPtrImpl& R) = default;
-		friend bool operator!=(const TRigidBodyPtrImpl& L, const TRigidBodyPtrImpl& R) = default;
+		UE_INTERNAL void Reset()
+		{
+			BodyRaw = nullptr;
+		}
 
 		UE_INTERNAL IRigidBody* Get() const
 		{
 			return BodyRaw;
 		}
 
+		UE_INTERNAL const FRigidTypeId& GetTypeId() const
+		{
+			return BodyRaw->GetTypeId();
+		}
+
 	private:
 		// IRigidBody implementation depends on Context type
-		IRigidBody* BodyRaw;
+		IRigidBody* BodyRaw = nullptr;
 	};
-}
+} // namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

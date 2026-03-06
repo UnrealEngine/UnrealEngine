@@ -24,6 +24,11 @@ namespace UE::Physics
 		return ConstraintId;
 	}
 
+	const FRigidSceneId& FJointConstraintHandle::GetSceneId() const
+	{
+		return SceneId;
+	}
+
 	void FJointConstraintHandle::Reset()
 	{
 		SceneId.Reset();

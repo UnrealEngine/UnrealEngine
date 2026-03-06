@@ -104,7 +104,7 @@ namespace UE::Physics
 
 	using FRigidDebugName = ::Chaos::FSharedDebugName;
 	using FRigidSceneWeakPtr = TWeakPtr<IRigidScene, ESPMode::ThreadSafe>;
-}
+} // namespace UE::Physics
 
 namespace UE::Physics
 {
@@ -149,7 +149,7 @@ namespace UE::Physics
 	using FRigidContextGameRO = TRigidContext<ERigidContextType::Game, ERigidLockType::ReadOnly>;
 	using FRigidContextGameRW = TRigidContext<ERigidContextType::Game, ERigidLockType::ReadWrite>;
 	using FRigidContextSimRW = TRigidContext<ERigidContextType::Sim, ERigidLockType::ReadWrite>;
-}
+} // namespace UE::Physics
 
 //
 // Internal Forward Decls
@@ -162,7 +162,7 @@ namespace UE::Physics
 	using UE_INTERNAL FRigidBodyContainerRegistry = TRigidObjectRegistry<IRigidBodyContainer>;
 	using UE_INTERNAL FRigidGeometryCollectionRegistry = TRigidObjectRegistry<IRigidGeometryCollection>;
 	using UE_INTERNAL FRigidBodyRegistry = TRigidObjectRegistry<IRigidBody>;
-}
+} // namespace UE::Physics
 
 extern uint32 GetTypeHash(UE::Physics::FRigidObjectId& RigidBodyId);
 

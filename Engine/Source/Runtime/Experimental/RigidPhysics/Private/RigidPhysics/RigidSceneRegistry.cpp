@@ -8,7 +8,7 @@
 namespace UE::Physics
 {
 	FRigidSceneRegistry FRigidSceneRegistry::Instance;
-	
+
 	FRigidSceneRegistry& FRigidSceneRegistry::GetInstance()
 	{
 		return Instance;
@@ -21,7 +21,7 @@ namespace UE::Physics
 		{
 			return FRigidSceneId();
 		}
-		
+
 		uint8 Id = SceneCount;
 		++SceneCount;
 

@@ -5,6 +5,7 @@
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
+UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
 {
 	// An ID for an object held in an array that is guaranteed to be unique and 
@@ -31,6 +32,18 @@ namespace UE::Physics
 			return (ArrayIndex >= 0);
 		}
 
+		friend bool operator==(const FRigidObjectId& L, const FRigidObjectId& R) = default;
+
+		friend bool operator<(const FRigidObjectId& L, const FRigidObjectId& R)
+		{
+			return L.ToUInt64() < R.ToUInt64();
+		}
+
+		friend uint32 GetTypeHash(const FRigidObjectId& InId)
+		{
+			return GetTypeHash(InId.ToUInt64());
+		}
+
 		UE_INTERNAL int32 GetArrayIndex() const
 		{
 			return ArrayIndex;
@@ -47,18 +60,6 @@ namespace UE::Physics
 			Epoch = INDEX_NONE;
 		}
 
-		friend bool operator==(const FRigidObjectId& L, const FRigidObjectId& R) = default;
-
-		friend bool operator<(const FRigidObjectId& L, const FRigidObjectId& R)
-		{
-			return L.ToUInt64() < R.ToUInt64();
-		}
-
-		friend uint32 GetTypeHash(const FRigidObjectId& InId)
-		{
-			return GetTypeHash(InId.ToUInt64());
-		}
-
 	protected:
 		uint64 ToUInt64() const
 		{
@@ -71,9 +72,9 @@ namespace UE::Physics
 			ArrayIndex = (int32)(InInt & 0xFFFFFFFF);
 		}
 
-		int32 ArrayIndex;
-		int32 Epoch;
+		int32 ArrayIndex = INDEX_NONE;
+		int32 Epoch = INDEX_NONE;
 	};
-}
+} // namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

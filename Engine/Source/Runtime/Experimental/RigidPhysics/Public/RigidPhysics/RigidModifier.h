@@ -7,18 +7,14 @@
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
+UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
 {
 	class IRigidSceneModifier
 	{
 	public:
-		IRigidSceneModifier()
-		{
-		}
-
-		virtual ~IRigidSceneModifier()
-		{
-		}
+		IRigidSceneModifier() = default;
+		virtual ~IRigidSceneModifier() = default;
 
 		// Called from the game context before physics is ticked for this frame. Can be used to
 		// update inputs to the objects used in the sim context.
@@ -44,7 +40,6 @@ namespace UE::Physics
 		{
 		}
 	};
-
-}
+} // namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

@@ -23,9 +23,9 @@ namespace UE::Physics
 		return BodyContainerHandle.GetId();
 	}
 
-	const FRigidSceneHandle FRigidGeometryCollectionHandle::GetSceneHandle() const
+	const FRigidSceneId& FRigidGeometryCollectionHandle::GetSceneId() const
 	{
-		return BodyContainerHandle.GetSceneHandle();
+		return BodyContainerHandle.GetSceneId();
 	}
 
 	FRigidBodyContainerHandle FRigidGeometryCollectionHandle::AsBodyContainerHandle() const

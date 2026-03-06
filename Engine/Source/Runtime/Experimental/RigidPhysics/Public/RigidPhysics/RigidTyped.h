@@ -7,6 +7,7 @@
 
 #include "Misc/Crc.h"
 
+UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
 {
 	// A type ID for a rigid object to support downcasting and type checking.
@@ -65,16 +66,16 @@ namespace UE::Physics
 		}
 
 	private:
-		uint64 TypeIdValue;
-		const FRigidTypeId* BaseTypeId;
+		uint64 TypeIdValue = 0;
+		const FRigidTypeId* BaseTypeId = nullptr;
 		const FString TypeName;
 	};
 
 	class IRigidTyped
 	{
 	public:
-		RIGIDPHYSICS_API IRigidTyped();
-		RIGIDPHYSICS_API virtual ~IRigidTyped();
+		IRigidTyped() = default;
+		virtual ~IRigidTyped() = default;
 
 		// Get the TypeId of this class
 		RIGIDPHYSICS_API static const FRigidTypeId& GetStaticTypeId();
@@ -88,14 +89,14 @@ namespace UE::Physics
 		}
 
 		// Is T the same class or a base class of this object?
-		template<typename T>
+		template <typename T>
 		bool IsA() const
 		{
 			return GetTypeId().IsCastableTo(T::GetStaticTypeId());
 		}
 
 		// Try to cast this object to type T. Returns null if T is not a base class of this object.
-		template<typename T>
+		template <typename T>
 		T* AsA()
 		{
 			if (IsA<T>())
@@ -104,9 +105,9 @@ namespace UE::Physics
 			}
 			return nullptr;
 		}
-		
+
 		// Try to cast this object to type T. Returns null if T is not a base class of this object.
-		template<typename T>
+		template <typename T>
 		const T* AsA() const
 		{
 			if (IsA<T>())
@@ -117,7 +118,7 @@ namespace UE::Physics
 		}
 
 		// Try to cast this object to type T. Assert T is a base class of this object.
-		template<typename T>
+		template <typename T>
 		T* AsAChecked()
 		{
 			check(IsA<T>());
@@ -125,7 +126,7 @@ namespace UE::Physics
 		}
 
 		// Try to cast this object to type T. Assert T is a base class of this object.
-		template<typename T>
+		template <typename T>
 		const T* AsAChecked() const
 		{
 			check(IsA<T>());
@@ -133,7 +134,7 @@ namespace UE::Physics
 		}
 	};
 
-}
+} // namespace UE::Physics
 
 #define UE_RIGIDPHYSICS_RIGIDTYPED_DECL(API, T) \
 	API static const UE::Physics::FRigidTypeId& GetStaticTypeId(); \
@@ -152,4 +153,4 @@ namespace UE::Physics
 		return StaticTypeId; \
 	}
 
-#endif
+#endif // UE_RIGIDPHYSICS_API_ENABLED

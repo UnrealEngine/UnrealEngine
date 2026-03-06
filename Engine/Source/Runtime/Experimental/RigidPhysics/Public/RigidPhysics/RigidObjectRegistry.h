@@ -9,10 +9,11 @@
 #include "RigidPhysics/RigidLog.h"
 #include "RigidPhysics/RigidObjectId.h"
 
+UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
 {
 	// Info held in the TRigidObjectRegistry indexed by ObjectId
-	template<typename ObjectPtrType>
+	template <typename ObjectPtrType>
 	class UE_INTERNAL TRigidObjectRegistryItem
 	{
 	public:
@@ -52,7 +53,7 @@ namespace UE::Physics
 	// wrap its Epoch. We can mitigate this by removing those indices from the free list. This will leave unusable
 	// gaps in the array but would allow for infinite growth at the cost of some wasted memory.
 	//
-	template<typename ObjectType>
+	template <typename ObjectType>
 	class UE_INTERNAL TRigidObjectRegistry
 	{
 	public:
@@ -68,9 +69,7 @@ namespace UE::Physics
 		{
 		}
 
-		UE_INTERNAL ~TRigidObjectRegistry()
-		{
-		}
+		UE_INTERNAL ~TRigidObjectRegistry() = default;
 
 		// The number of objects that have been added (and not yet removed)
 		UE_INTERNAL int32 GetNumObjects() const
@@ -245,6 +244,6 @@ namespace UE::Physics
 		// Use to trap modifications while in the Visitor loop
 		bool bIsVisiting;
 	};
-}
+} // namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

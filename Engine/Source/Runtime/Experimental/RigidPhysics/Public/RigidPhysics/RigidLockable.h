@@ -6,6 +6,7 @@
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
+UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
 {
 	class UE_INTERNAL IRigidLockable : public IRigidTyped

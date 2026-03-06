@@ -21,7 +21,7 @@ namespace UE::Physics
 		virtual ~IRigidGeometryCollection() = default;
 
 		// TODO_CHAOSAPI: Figure out the public GeometryCollection API!!
-		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* GetBodyAt(int32 BodyIndex) const = 0;
+		UE_INTERNAL virtual IRigidBody* GetBodyAt(int32 BodyIndex) const = 0;
 	};
 } // namespace UE::Physics
 

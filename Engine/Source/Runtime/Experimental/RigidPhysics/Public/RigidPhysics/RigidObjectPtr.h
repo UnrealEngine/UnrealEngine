@@ -7,6 +7,7 @@
 
 #include "Templates/Requires.h"
 
+UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
 {
 
@@ -25,7 +26,7 @@ namespace UE::Physics
 	// after the underlying object has been destroyed. If the underlying object may have been destroyed, 
 	// you should re-Pin the Handle to obtain a new pointer.
 	//
-	template<typename PointerImplType>
+	template <typename PointerImplType>
 	class TRigidObjectPtr
 	{
 	public:
@@ -36,11 +37,7 @@ namespace UE::Physics
 
 		UE_NONCOPYABLE(TRigidObjectPtr);
 
-		TRigidObjectPtr()
-			: Impl(nullptr)
-		{
-		}
-
+		TRigidObjectPtr() = default;
 		UE_INTERNAL TRigidObjectPtr(FInterface* InObject)
 			: Impl(InObject)
 		{
@@ -52,15 +49,13 @@ namespace UE::Physics
 		template<
 			typename OtherPointerImplType
 			UE_REQUIRES(std::is_base_of_v<typename OtherPointerImplType::FInterface, FInterface>&& std::is_same_v<typename OtherPointerImplType::FContext, FContext>)
-			>
+		>
 		UE_INTERNAL TRigidObjectPtr(const TRigidObjectPtr<OtherPointerImplType>& InPtr)
 			: Impl(InPtr.Get())
 		{
 		}
 
-		~TRigidObjectPtr()
-		{
-		}
+		~TRigidObjectPtr() = default;
 
 		// Reset the pointer (it will now be Invalid)
 		void Reset()
@@ -130,8 +125,8 @@ namespace UE::Physics
 		// i.e., this wrapper cannot change, but the pointee is mutabale
 		// if the wrapper was created from a mutable context. This avoids
 		// an undefined behaviour compiler warning.
-		mutable FPointerImpl Impl;
+		mutable FPointerImpl Impl = nullptr;
 	};
-}
+} // namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

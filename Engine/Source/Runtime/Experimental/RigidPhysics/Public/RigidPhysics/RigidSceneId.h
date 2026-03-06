@@ -16,7 +16,7 @@ namespace UE::Physics
 
 		UE_INTERNAL RIGIDPHYSICS_API IRigidScene* Get() const;
 		UE_INTERNAL RIGIDPHYSICS_API void Reset();
-		
+
 	private:
 		friend class FRigidSceneRegistry;
 

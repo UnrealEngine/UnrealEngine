@@ -13,11 +13,12 @@
 #include "RigidPhysics/RigidObjectRegistry.h"
 #include "RigidPhysics/RigidTyped.h"
 
+UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
 {
 	// Utility wrapper around IRigidBodyContainer that adds Context and allows
 	// TRigidBodyContainerPtr to have pointer semantics without exposing IRigidBodyContainer
-	template<typename ContextType>
+	template <typename ContextType>
 	class UE_INTERNAL TRigidBodyContainerPtrImpl
 	{
 	public:
@@ -31,28 +32,12 @@ namespace UE::Physics
 		{
 		}
 
-		virtual ~TRigidBodyContainerPtrImpl()
-		{
-		}
+		~TRigidBodyContainerPtrImpl() = default;
 
-		UE_INTERNAL void Reset()
-		{
-			BodyContainerRaw = nullptr;
-		}
 
-		UE_INTERNAL bool IsValid() const
+		bool IsValid() const
 		{
 			return (BodyContainerRaw != nullptr);
-		}
-
-		const FRigidTypeId& GetTypeId() const
-		{
-			return BodyContainerRaw->GetTypeId();
-		}
-
-		FRigidObjectId GetId() const
-		{
-			return BodyContainerRaw->GetId();
 		}
 
 		FRigidBodyContainerHandle GetHandle() const
@@ -85,6 +70,16 @@ namespace UE::Physics
 			BodyContainerRaw->DestroyBody(InBodyPtr.Get());
 		}
 
+		UE_INTERNAL void Reset()
+		{
+			BodyContainerRaw = nullptr;
+		}
+
+		UE_INTERNAL const FRigidTypeId& GetTypeId() const
+		{
+			return BodyContainerRaw->GetTypeId();
+		}
+
 		UE_INTERNAL IRigidBodyContainer* Get() const
 		{
 			return BodyContainerRaw;
@@ -92,8 +87,8 @@ namespace UE::Physics
 
 	private:
 		// Pointer to implementation, object depends on Context type
-		IRigidBodyContainer* BodyContainerRaw;
+		IRigidBodyContainer* BodyContainerRaw = nullptr;
 	};
-}
+} // namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

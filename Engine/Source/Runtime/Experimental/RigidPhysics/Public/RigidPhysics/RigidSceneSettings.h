@@ -7,6 +7,7 @@
 
 #include "RigidPhysics/RigidTyped.h"
 
+UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
 {
 	class IRigidSceneSettings : public IRigidTyped

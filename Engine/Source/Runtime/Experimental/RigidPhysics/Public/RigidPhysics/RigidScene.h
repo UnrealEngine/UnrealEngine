@@ -14,11 +14,12 @@
 #include "RigidPhysics/RigidTyped.h"
 #include "Templates/SharedPointer.h"
 
+UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
 {
 	// A wrapper around IRigidScene.
 	// Exists only to give pointer semantics to TRigidScenePtr.
-	template<typename ContextType>
+	template <typename ContextType>
 	class UE_INTERNAL TRigidScenePtrImpl
 	{
 	public:
@@ -26,24 +27,12 @@ namespace UE::Physics
 		using FInterface = IRigidScene;
 		using FHandle = FRigidSceneHandle;
 
-		UE_INTERNAL TRigidScenePtrImpl()
-			: SceneRaw(nullptr)
-		{
-		}
-
+		UE_INTERNAL TRigidScenePtrImpl() = default;
 		UE_INTERNAL TRigidScenePtrImpl(IRigidScene* InScene)
 			: SceneRaw(InScene)
 		{
 		}
-
-		~TRigidScenePtrImpl()
-		{
-		}
-
-		void Reset()
-		{
-			SceneRaw = nullptr;
-		}
+		~TRigidScenePtrImpl() = default;
 
 		bool IsValid() const
 		{
@@ -99,7 +88,7 @@ namespace UE::Physics
 			SceneRaw->DestroyGeometryCollection(InGC.Get());
 			InGC.Reset();
 		}
-		
+
 		TJointConstraint6DOFPtr<FContext> CreateJointConstraint6DOF()
 		{
 			return SceneRaw->CreateJointConstraint6DOF();
@@ -129,14 +118,19 @@ namespace UE::Physics
 			SceneRaw->Tick(Dt);
 		}
 
+		UE_INTERNAL void Reset()
+		{
+			SceneRaw = nullptr;
+		}
+
 		UE_INTERNAL IRigidScene* Get() const
 		{
 			return SceneRaw;
 		}
 
 	private:
-		IRigidScene* SceneRaw;
+		IRigidScene* SceneRaw = nullptr;
 	};
-}
+} // namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

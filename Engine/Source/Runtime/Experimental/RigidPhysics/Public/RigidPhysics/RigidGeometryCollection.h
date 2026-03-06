@@ -10,11 +10,12 @@
 #include "RigidPhysics/RigidGeometryCollectionHandle.h"
 #include "RigidPhysics/RigidObjectPtr.h"
 
+UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
 {
 	// Utility wrapper around IRigidGeometryCollection that adds Context and allows
 	// TRigidGeometryCollectionPtr to have pointer semantics without exposing IRigidGeometryCollection
-	template<typename ContextType>
+	template <typename ContextType>
 	class UE_INTERNAL TRigidGeometryCollectionPtrImpl
 	{
 	public:
@@ -23,6 +24,7 @@ namespace UE::Physics
 		using FHandle = FRigidGeometryCollectionHandle;
 		using FRigidScenePtr = TRigidScenePtr<FContext>;
 
+		TRigidGeometryCollectionPtrImpl() = default;
 		UE_INTERNAL TRigidGeometryCollectionPtrImpl(IRigidGeometryCollection* InGeometryCollection)
 			: GeometryCollectionRaw(InGeometryCollection)
 		{
@@ -37,28 +39,14 @@ namespace UE::Physics
 			}
 		}
 
-		virtual ~TRigidGeometryCollectionPtrImpl()
-		{
-		}
+		~TRigidGeometryCollectionPtrImpl() = default;
 
-		UE_INTERNAL void Reset()
-		{
-			GeometryCollectionRaw = nullptr;
-		}
+		friend bool operator==(const TRigidGeometryCollectionPtrImpl&, const TRigidGeometryCollectionPtrImpl&) = default;
+		friend bool operator!=(const TRigidGeometryCollectionPtrImpl&, const TRigidGeometryCollectionPtrImpl&) = default;
 
-		UE_INTERNAL bool IsValid() const
+		bool IsValid() const
 		{
 			return (GeometryCollectionRaw != nullptr);
-		}
-
-		const FRigidTypeId& GetTypeId() const
-		{
-			return GeometryCollectionRaw->GetTypeId();
-		}
-
-		FRigidObjectId GetId() const
-		{
-			return GeometryCollectionRaw->GetId();
 		}
 
 		FRigidGeometryCollectionHandle GetHandle() const
@@ -91,15 +79,30 @@ namespace UE::Physics
 			return GeometryCollectionRaw->GetBody(InBodyId);
 		}
 
+		UE_INTERNAL void Reset()
+		{
+			GeometryCollectionRaw = nullptr;
+		}
+
+		UE_INTERNAL const FRigidTypeId& GetTypeId() const
+		{
+			return GeometryCollectionRaw->GetTypeId();
+		}
+
 		UE_INTERNAL IRigidGeometryCollection* Get() const
 		{
 			return GeometryCollectionRaw;
 		}
 
+		UE_INTERNAL TRigidBodyPtr<FContext> CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType)
+		{
+			return GeometryCollectionRaw->CreateBody(InName, InMovementType);
+		}
+
 	private:
 		// Pointer to implementation, object depends on Context type
-		IRigidGeometryCollection* GeometryCollectionRaw;
+		IRigidGeometryCollection* GeometryCollectionRaw = nullptr;
 	};
-}
+} // namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

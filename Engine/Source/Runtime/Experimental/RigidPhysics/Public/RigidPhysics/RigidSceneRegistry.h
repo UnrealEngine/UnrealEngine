@@ -15,7 +15,7 @@ namespace UE::Physics
 	{
 	public:
 		RIGIDPHYSICS_API static FRigidSceneRegistry& GetInstance();
-		
+
 		RIGIDPHYSICS_API FRigidSceneId Register(IRigidScene* Scene);
 		RIGIDPHYSICS_API void Unregister(const FRigidSceneId Id);
 
@@ -29,7 +29,7 @@ namespace UE::Physics
 		static FRigidSceneRegistry Instance;
 
 		FRigidSceneRegistry() = default;
-		
+
 		uint8 SceneCount = 0;
 		TStaticArray<IRigidScene*, MaxScenes> Scenes;
 	};

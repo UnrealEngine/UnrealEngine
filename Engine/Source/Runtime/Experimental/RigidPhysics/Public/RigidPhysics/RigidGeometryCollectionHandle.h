@@ -8,6 +8,7 @@
 #include "RigidPhysics/RigidBodyContainerHandle.h"
 #include "RigidPhysics/RigidObjectPtr.h"
 
+UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
 {
 	class UE_INTERNAL IRigidGeometryCollection;
@@ -41,7 +42,7 @@ namespace UE::Physics
 		friend bool operator!=(const FRigidBodyContainerHandle&, const FRigidBodyContainerHandle&) = default;
 
 		// Convert the handle to a pointer in the specified context
-		template<typename ContextType>
+		template <typename ContextType>
 		TRigidGeometryCollectionPtr<ContextType> Pin(const ContextType& InContext) const
 		{
 			if (InContext.IsValid())
@@ -54,7 +55,7 @@ namespace UE::Physics
 
 		UE_INTERNAL RIGIDPHYSICS_API void Reset();
 		UE_INTERNAL RIGIDPHYSICS_API const FRigidObjectId& GetId() const;
-		UE_INTERNAL RIGIDPHYSICS_API const FRigidSceneHandle GetSceneHandle() const;
+		UE_INTERNAL RIGIDPHYSICS_API const FRigidSceneId& GetSceneId() const;
 
 		UE_INTERNAL RIGIDPHYSICS_API FRigidBodyContainerHandle AsBodyContainerHandle() const;
 		UE_INTERNAL RIGIDPHYSICS_API operator FRigidBodyContainerHandle() const;

@@ -24,14 +24,9 @@ namespace UE::Physics
 		return BodyContainerId;
 	}
 
-	const FRigidSceneId FRigidBodyContainerHandle::GetSceneId() const
+	const FRigidSceneId& FRigidBodyContainerHandle::GetSceneId() const
 	{
 		return SceneId;
-	}
-
-	const FRigidSceneHandle FRigidBodyContainerHandle::GetSceneHandle() const
-	{
-		return FRigidSceneHandle(SceneId);
 	}
 
 	IRigidBodyContainer* FRigidBodyContainerHandle::PinInternal(const IRigidScene* InScene) const

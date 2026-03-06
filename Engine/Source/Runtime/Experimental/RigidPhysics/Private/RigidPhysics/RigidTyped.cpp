@@ -5,14 +5,6 @@
 
 namespace UE::Physics
 {
-	IRigidTyped::IRigidTyped()
-	{
-	}
-
-	IRigidTyped::~IRigidTyped()
-	{
-	}
-
 	const FRigidTypeId& IRigidTyped::GetStaticTypeId()
 	{
 		static const TCHAR* StaticTypeName = TEXT("IRigidTyped");
@@ -24,6 +16,6 @@ namespace UE::Physics
 	{
 		return IRigidTyped::GetStaticTypeId();
 	}
-}
+} // namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED
