@@ -27,6 +27,13 @@ void SDL_SetX11EventHook(SDL_X11EventHook callback, void *userdata)
 {
 }
 
+/* EG BEGIN */
+SDL_DECLSPEC void SDLCALL SDL_SetX11ErrorHandler(SDL_X11ErrorCallback callbackerror, void *callbackerrordata, SDL_X11IOErrorCallback callbackioerror, void *callbackioerrordata);
+void SDLCALL SDL_SetX11ErrorHandler(SDL_X11ErrorCallback callbackerror, void *callbackerrordata, SDL_X11IOErrorCallback callbackioerror, void *callbackioerrordata)
+{
+
+}
+/* EG END */
 #endif
 
 #ifndef SDL_PLATFORM_LINUX
