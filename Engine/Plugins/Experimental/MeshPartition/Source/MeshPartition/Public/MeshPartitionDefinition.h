@@ -179,6 +179,9 @@ public:
 	MeshPartition::FChannelMap& GetChannelMap() { return ChannelMap; }
 	const MeshPartition::FChannelMap& GetChannelMap() const { return ChannelMap; }
 	
+	UFUNCTION(CallInEditor)
+	TArray<FName> GetChannelNames() const { return ChannelMap.GetChannels(); }
+
 	float GetChannelTexelSize() const { return ChannelTexelSize; }
 
 	const TArray<FPhysicalMaterialChannel>& GetPhysicalMaterialChannels() const { return PhysicalMaterialChannels; }
@@ -268,12 +271,6 @@ private:
 	TArray<MeshPartition::FCompiledSectionBuildVariant> BuildVariants_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
 
-	private:
-		UFUNCTION(CallInEditor)
-		TArray<FName> GetChannelNames() const
-		{
-			return ChannelMap.GetChannels();
-		}
 };
 } // namespace UE::MeshPartition
 

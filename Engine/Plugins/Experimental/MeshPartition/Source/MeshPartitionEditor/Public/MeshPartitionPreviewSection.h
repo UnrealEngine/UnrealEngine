@@ -67,7 +67,12 @@ public:
 
 	UE_API void SetChannelTexcoordDesc(const FVector2f& InTexcoorDesc);
 	UE_API void SetChannelTable(const TArray<uint8>& InChannelTable);
+	UE_API const TArray<uint8>& GetChannelTable() const { return ChannelTable; }
 	UE_API void SetChannelTexture(UTexture* InChannelTexture);
+	UE_API UTexture* GetChannelTexture() const { return ChannelTexture; }
+
+	UE_API void SetChannelGenerationMesh(const MeshPartition::FSectionChannelGenerationMeshData& InSection) { SectionChannelMesh = InSection; }
+	UE_API const MeshPartition::FSectionChannelGenerationMeshData& GetChannelGenerationMesh() const { return SectionChannelMesh; }
 
 	UE_API void SetBuildPerfStats(MeshPartition::FBuildPerfStats&& InBuildPerfStats);
 	UE_API const MeshPartition::FBuildPerfStats& GetBuildPerfStats() const;
@@ -159,6 +164,9 @@ private:
 	MeshPartition::FBuildPerfStats BuildPerfStats;
 
 	FGuid GroupRegistryKey;
+
+	
+	FSectionChannelGenerationMeshData SectionChannelMesh;
 
 	friend class FMeshPreviewVisualizer;
 };

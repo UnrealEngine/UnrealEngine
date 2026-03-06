@@ -381,6 +381,7 @@ void UMeshPartitionEditorComponent::BuildMegaMeshPreviewSections(TConstArrayView
 	Settings.bCacheResult = true;
 	Settings.bAllowDDCWrite = CVarEnablePreviewSectionDDCWrite.GetValueOnGameThread();
 	Settings.bAllowDDCRead = CVarEnablePreviewSectionDDCRead.GetValueOnGameThread();
+
 	Settings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(GetMegaMeshDefinition());
 
 	MeshPartition::FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
@@ -1600,6 +1601,7 @@ void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 			PreviewSection->SetChannelTexture(SectionChannel->Texture.Get());
 			PreviewSection->SetChannelTexcoordDesc(SectionChannel->TexcoordMetrics);
 			PreviewSection->SetChannelTable(SectionChannel->Table);
+			PreviewSection->SetChannelGenerationMesh(SectionChannel->Mesh);
 
 			PreviewSections.Emplace(PreviewSection);
 

@@ -358,7 +358,7 @@ namespace MegaMeshChannelCollectionLocals
 		}
 	}
 
-	void CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(FMeshData& InOutSectionMesh, TArray<TArray<int32>>& OutIslandTriangles)
+	void CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(FSectionDomainMapping& InSectionDomainMapping, FMeshData& InOutSectionMesh, TArray<TArray<int32>>& OutIslandTriangles)
 	{
 		// Before packing UVs, compute from-scratch UV layouts if needed
 		{
@@ -378,7 +378,7 @@ namespace MegaMeshChannelCollectionLocals
 				int32 UseBaseIndex = 0;
 
 				CreateUVLayout_PerformThroughDynamicMesh(InOutSectionMesh, ToUnwrapTIDs,
-					[](Geometry::FDynamicMesh3& Mesh)
+														 [InSectionDomainMapping](Geometry::FDynamicMesh3& Mesh)
 					{
 						{
 							// Create temp array of all triangle IDs, for use by UV layout methods below
@@ -392,7 +392,7 @@ namespace MegaMeshChannelCollectionLocals
 							// Quick initial UV layout method, TODO: revisit algorithm choice and scale
 							Geometry::FDynamicMeshUVEditor UVEditor(&Mesh, 0, true);
 							UVEditor.SetTriangleUVsFromBoxProjection(AllMeshTIDs, [](const FVector3d& V) { return V; }, Geometry::FFrame3d(), FVector3d(100, 100, 100));
-							UVEditor.QuickPack();
+							UVEditor.QuickPack(InSectionDomainMapping.MinImageResolution, 2 * InSectionDomainMapping.GetGutterTexelCount());
 							UVEditor.ScaleUVAreaTo3DArea(AllMeshTIDs, true, .00001);
 						}
 					},
@@ -484,7 +484,8 @@ namespace MegaMeshChannelCollectionLocals
 			double MajorAxisSign = FMathd::Sign(ScaledNormal[MajorAxis]);
 			int32 Bucket = (MajorAxisSign > 0) ? (MajorAxis + 3) : MajorAxis;
 			int32 MappedBaseID = GetMappedMeshBaseID(tid);
-			int BucketID = MappedBaseID * 6 + Bucket;
+			//int BucketID = MappedBaseID * 6 + Bucket;
+			int BucketID = Bucket;
 			TriangleBoxPlaneAssignments[i] = FIndex2i(MajorAxis, BucketID);
 			IndexMap[tid] = i;
 
@@ -744,7 +745,41 @@ namespace MegaMeshChannelCollectionLocals
 		OutIslandTriangles = MoveTemp(DisjointedIslandTriangles);
 	}
 
-	void CreateUVLayout_EvaluateUVDomainDimensions(double& OutUVDomainSize, int32& OutImageResolution, const FMeshData& InSectionMesh, float InTexelSize, int32 InMaxResolution)
+	void CreateUVLayout_Evaluate3DDomainDimensions(FSectionDomainMapping& OutSectionDomainMapping, const FMeshData& InSectionMesh)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CreateUVLayout_Evaluate3DDomainDimensions);
+
+		// Measure the true 3d area of the mesh
+		double Section_Area3D = 0;
+		for (int32 TriangleId : InSectionMesh.TriangleIndicesItr())
+		{
+			Geometry::FIndex3i Triangle = InSectionMesh.GetTriangle(TriangleId);
+
+			// Compute the triangle area and add up to the base's area
+			FVector3d P0 = InSectionMesh.GetVertex(Triangle.A);
+			FVector3d P1 = InSectionMesh.GetVertex(Triangle.B);
+			FVector3d P2 = InSectionMesh.GetVertex(Triangle.C);
+			double TriangleArea3D = 0.5 * FVector3d::CrossProduct((P1 - P0), (P2 - P0)).Length();
+			Section_Area3D += TriangleArea3D;
+		}
+
+		// Project the 3d area corresponding to a fully filled uv domain
+		// ignore the gutter area
+		// And estimate the size of that "fully filled" 3d square
+		double SectionSize = FMath::Sqrt(Section_Area3D);
+
+		// From the required Texel size (in 3d unit) evaluate the ideal image resolution
+		OutSectionDomainMapping.MinImageResolution = SectionSize / OutSectionDomainMapping.TexelSize3D; // Concrete image size per uv space unit [texel/uv]
+		OutSectionDomainMapping.ImageResolution = OutSectionDomainMapping.MinImageResolution;
+
+		OutSectionDomainMapping.Area3D = Section_Area3D;
+		OutSectionDomainMapping.AreaUV = 1.0;
+								
+		OutSectionDomainMapping.Size3D = SectionSize;
+		OutSectionDomainMapping.SizeUV = 1.0;
+	}
+
+	void CreateUVLayout_EvaluateUVDomainDimensions(FSectionDomainMapping& InOutSectionDomainMapping, const FMeshData& InSectionMesh)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CreateUVLayout_EvaluateUVDomainDimensions);
 
@@ -778,22 +813,34 @@ namespace MegaMeshChannelCollectionLocals
 		double SectionSize = FMath::Sqrt(ProjectedSectionDomainArea3D);
 
 		// From the required Texel size (in 3d unit) evaluate the ideal image resolution
-		double TexelSize_Unit = InTexelSize; // Size of one texel in position unit [u] assigned from definition
-		double IdealImageResolution = SectionSize / TexelSize_Unit; // Concrete image size per uv space unit [texel/uv]
+		double TexelSize_Unit = InOutSectionDomainMapping.TexelSize3D; // Size of one texel in position unit [u] assigned from definition
+		double UVScaledImageResolution = SectionSize / TexelSize_Unit; // Concrete image size per uv space unit [texel/uv]
+
+		double IdealImageResolution = FMath::Max(InOutSectionDomainMapping.MinImageResolution, UVScaledImageResolution);
 
 		// True image resolution needs to be a power of 2, pick the nearest size up
 		int32 ImageResolution = FMath::RoundUpToPowerOfTwo((int32)FMath::Floor(IdealImageResolution));
-		ImageResolution = FMath::Min(InMaxResolution, ImageResolution);
+		ImageResolution = FMath::Min(InOutSectionDomainMapping.MaxImageResolution, ImageResolution);
 
-		OutUVDomainSize = SectionSize;
-		OutImageResolution = ImageResolution;
+
+		InOutSectionDomainMapping.Size3D = SectionSize;
+		InOutSectionDomainMapping.SizeUV = SectionSize;
+
+		InOutSectionDomainMapping.Area3D = Section_Area3D;
+		InOutSectionDomainMapping.AreaUV = Section_AreaUV;
+
+		InOutSectionDomainMapping.ImageResolution = ImageResolution;
 	}
 
 
-	void CreateUVLayout_PackIslandsNormalizeUVDomain(FMeshData& InOutSectionMesh, const TArray<TArray<int32>>& InIslandTriangles, int32 InTextureResolution )
+	void CreateUVLayout_PackIslandsNormalizeUVDomain(FSectionDomainMapping& OutSectionDomainMapping,  FMeshData& InOutSectionMesh, const TArray<TArray<int32>>& InIslandTriangles)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CreateUVLayout_PackIslandsNormalizeUVDomain);
 	
+		MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(OutSectionDomainMapping, InOutSectionMesh);
+
+
+
 		int32 NumVertices = InOutSectionMesh.MaxVertexID();
 
 		// Each vertex belongs to one island which should match all the tringle's BaseID referencing it
@@ -846,7 +893,7 @@ namespace MegaMeshChannelCollectionLocals
 
 		// then run the atlas algortihm
 		// Find the new UV domain for the section
-		float IslandMargin = 4.0 / (float) InTextureResolution;
+		float IslandMargin = OutSectionDomainMapping.GetGutterUV();
 		TArray<FBox2f> FreeRects;
 		TArray<FBox2f> SectionIslandUVDomains = MegaMeshChannelCollectionLocals::Packer::CreateAtlas(IslandUVBoxes, IslandMargin, FreeRects);
 
@@ -888,25 +935,27 @@ void FChannelTextureRenderer::CreateSectionUVLayout(FMeshData& InOutSectionMesh,
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout);
 
+	
+	FSectionDomainMapping DomainMapping{
+		.TexelSize3D = GenerationOptions.TexelSize,
+		.MaxImageResolution = GenerationOptions.MaxTextureResolution
+	};
+	MegaMeshChannelCollectionLocals::CreateUVLayout_Evaluate3DDomainDimensions(DomainMapping, InOutSectionMesh);
+
 	// Unwrap is currently default-disabled until it can be moved to a background thread
 	const bool bPerformUnwrapThroughDynamicMeshTools = GenerationOptions.UVLayoutMethod == EChannelCollectionUVLayoutMethod::ReferenceBoxProject;
 	TArray<TArray<int32>> IslandTriangles;
 
 	if (bPerformUnwrapThroughDynamicMeshTools)
 	{
-		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(InOutSectionMesh, IslandTriangles);
+		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(DomainMapping, InOutSectionMesh, IslandTriangles);
 	}
 	else
 	{
 		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsFromBoxProjection(InOutSectionMesh, IslandTriangles);
 	}
 
-	double OutUVDomainSize = 0;
-	int32 OutImageResolution = 0;
-	MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(OutUVDomainSize, OutImageResolution, InOutSectionMesh, GenerationOptions.TexelSize, GenerationOptions.MaxTextureResolution);
-
-
-	MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(InOutSectionMesh, IslandTriangles, GenerationOptions.MaxTextureResolution);
+	MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
 	// UVs have been assigned and normalized to section mesh
 }
 
@@ -939,9 +988,20 @@ void FChannelTextureRenderer::GenerateSectionMeshUVs(const FMeshData& InSectionM
 		});
 
 
+	int32 NumTriangles = SectionIndices.Num() / 3;
+	TArray<int32> SectionIslandPerVertex;
+	SectionIslandPerVertex.Init(-1, NumVertices);
+	TArray<int32> SectionIslandPerTriangles;
+	SectionIslandPerTriangles.Init(-1, NumTriangles);
+
 	double OutUVDomainSize = 0;
 	int32 OutImageResolution = 0;
-	MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(OutUVDomainSize, OutImageResolution, InSectionMesh, InTexelSize, DefaultMaxImageResolution);
+
+	FSectionDomainMapping InOutDomainMapping{
+		.TexelSize3D = InTexelSize,
+		.MaxImageResolution = DefaultMaxImageResolution
+	};
+	MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(InOutDomainMapping, InSectionMesh);
 
 	FBox2f UVDomain({ 0,0 }, { 1,1 });
 	InSection.Islands_Bases = { {0} };
@@ -953,7 +1013,9 @@ void FChannelTextureRenderer::GenerateSectionMeshUVs(const FMeshData& InSectionM
 	InSection.UVmesh.Indices = MoveTemp(SectionIndices);
 	InSection.UVmesh.UVs = MoveTemp(SectionUVs);
 
-	InSection.RasterResolution = FUint32Vector2((uint32)OutImageResolution);
-	InSection.TexcoordMetrics = FVector2f(OutUVDomainSize);
+	InSection.RasterResolution = FUint32Vector2((uint32)InOutDomainMapping.ImageResolution);
+	InSection.TexcoordMetrics = FVector2f(InOutDomainMapping.Size3D);
+	InSection.DomainMapping = InOutDomainMapping;
 }
+
 } // namespace UE::MeshPartition

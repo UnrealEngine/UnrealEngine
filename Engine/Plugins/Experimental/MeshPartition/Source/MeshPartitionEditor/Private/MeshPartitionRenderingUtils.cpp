@@ -14,7 +14,7 @@ FRenderCaptureManager& FRenderCaptureManager::Get()
 {
 	static FRenderCaptureManager Instance;
 	static FAutoConsoleCommand CCmdRenderDocCaptureFrame = FAutoConsoleCommand(
-		TEXT("MegaMesh.CaptureNextBatch"),
+		TEXT("MeshPartition.Channels.CaptureNextBatch"),
 		TEXT("Captures the next Job Batch and launches RenderDoc"),
 		FConsoleCommandDelegate::CreateLambda([]()
 			{
@@ -33,7 +33,7 @@ void FRenderCaptureManager::BeginCapture(FRDGBuilder& InGraphBuilder)
 {
 	if (FRenderCaptureManager::Get().NextCaptureCounter > 0)
 	{
-		FRenderCaptureManager::Get().CurrentCapture = MakeUnique<RenderCaptureInterface::FScopedCapture>(true, InGraphBuilder, *FString("MegaMesh"));
+		FRenderCaptureManager::Get().CurrentCapture = MakeUnique<RenderCaptureInterface::FScopedCapture>(true, InGraphBuilder, *FString("MeshPartition"));
 		FRenderCaptureManager::Get().NextCaptureCounter = 0;
 	}
 }

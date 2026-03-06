@@ -520,4 +520,17 @@ private:
 };
 
 using FMeshABBTree3 = Geometry::TMeshAABBTree3<FMeshData>;
+
+// Simple mesh data representation used during the generation of the channel textures
+// Used by the Preview Section in order to inspect the channel texture.
+struct FSectionChannelGenerationMeshData
+{
+	TArray<int32>			Indices;
+	TArray<FVector2f>		Texcoords;
+	TArray<float>			Channels;
+	double					DomainArea3D;
+	double					DomainAreaUV;
+	double					DomainGutterUV;
+};
+
 } // namespace UE::MeshPartition

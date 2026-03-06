@@ -40,11 +40,29 @@ struct FChannelCollectionUVLayoutOptions
 	EChannelCollectionUVLayoutMethod UVLayoutMethod;
 };
 
+struct FSectionDomainMapping
+{
+	double	TexelSize3D = 100.0; // Size of one texel in position unit [u] assigned from definition
+	int32	MaxImageResolution = 4092;
+	int32	MinImageResolution = 0;
+	int32	ImageResolution = 0;
+
+	double	Area3D = 0;
+	double  AreaUV = 0;
+			
+	double	Size3D = 0;
+	double  SizeUV = 0;
+
+	float GetGutterTexelCount() const { return 4.0; }
+	float GetGutterUV() const { return GetGutterTexelCount() / (float) ImageResolution; }
+};
+
 struct FSectionChannels
 {
 	TArray<uint8> Table;
 	FVector2f TexcoordMetrics = { 1.0f, 1.0f };
 	TStrongObjectPtr<UTexture> Texture;
+	FSectionChannelGenerationMeshData Mesh;
 };
 
 /**
@@ -112,6 +130,8 @@ private:
 
 		FUint32Vector2			RasterResolution;
 		FVector2f				TexcoordMetrics;
+
+		FSectionDomainMapping	DomainMapping;
 	};
 
 	static UTexture* GetDefaultTexture();

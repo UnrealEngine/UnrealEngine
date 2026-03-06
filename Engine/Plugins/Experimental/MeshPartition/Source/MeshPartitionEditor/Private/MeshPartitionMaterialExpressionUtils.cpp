@@ -132,8 +132,10 @@ namespace MaterialExpression
 
 			// Fetch texel at the correct slice and 2d uv
 			int32 TextureFromCollectionCodeIndex = CompilePickChannelTexture(Compiler, InTextureCollection_IDX);
-			int32 UVCoord_IDX = Compiler->AppendVector(CompileChannelTexcoordUV(Compiler), ChannelTextureSlot_IDX);
-			int32 FetchedValueChannel_IDX = Compiler->TextureSample(TextureFromCollectionCodeIndex, UVCoord_IDX, SAMPLERTYPE_Masks, -1, -1, TMVM_None, SSM_FromTextureAsset);
+			int32 UV_IDX = CompileChannelTexcoordUV(Compiler);
+			int32 UVSlice_IDX = Compiler->AppendVector(UV_IDX, ChannelTextureSlot_IDX);
+			int32 UV_ConstSlice_IDX = Compiler->AppendVector(UV_IDX, Compiler->Constant(0)); // pass a pure uv and constant slice for derivative evaluation to avoid nanite uv seams issues
+			int32 FetchedValueChannel_IDX = Compiler->TextureSample(TextureFromCollectionCodeIndex, UVSlice_IDX, SAMPLERTYPE_Masks, Compiler->DDX(UV_ConstSlice_IDX), Compiler->DDY(UV_ConstSlice_IDX), TMVM_Derivative, SSM_FromTextureAsset);
 
 			// If the channel texture slot returned is -1, it means the channel is empty in the section, exit returning 0
 			// else return the fetched channel value

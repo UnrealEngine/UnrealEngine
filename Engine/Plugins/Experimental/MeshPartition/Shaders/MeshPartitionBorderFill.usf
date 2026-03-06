@@ -4,7 +4,7 @@
 
 uint2 Resolution;
 
-Texture2D<uint> Mask;
+Texture2D<float> Mask;
 
 RWTexture2D<float4> RWSectionTexture;
 
@@ -16,23 +16,24 @@ void MainCS(uint2 DTid : SV_DispatchThreadID)
 		return;
 	}
 
-	// Naive filling, assume all mask candidates are valid
+	const int2 TexPos = int2(DTid);
 	
-	const int BoxSearchExtent         = 4;
-	const int MaxCandidateDistanceSqr = Square(BoxSearchExtent);
+	// From the kernel size derive the search box for candidate texels
+	const int KernelSize = 3;
+	const int2 SearchMinOffset = max(TexPos - KernelSize, 0);
+	const int2 SearchMaxOffset = min(TexPos + KernelSize, int2(Resolution - 1));
 
-	const uint2 SearchMinOffset = max(int2(DTid) - BoxSearchExtent, 0);
-	const uint2 SearchMaxOffset = min(int2(DTid) + BoxSearchExtent, int2(Resolution - 1));
-
-	int    CandidateDistanceSqr = MaxCandidateDistanceSqr;
+	// candidate samples within the kernel radius can contribute
+	int BestCandidateDistanceSqr = Square(KernelSize + 1);
 	float4 CandidateTexel       = 0.0f;
+	int    NumSamples			= 0;
 
-	for (uint CoordY = SearchMinOffset.y; CoordY <= SearchMaxOffset.y; CoordY++)
+	for (int CoordY = SearchMinOffset.y; CoordY <= SearchMaxOffset.y; CoordY++)
 	{
-		for (uint CoordX = SearchMinOffset.x; CoordX <= SearchMaxOffset.x; CoordX++)
+		for (int CoordX = SearchMinOffset.x; CoordX <= SearchMaxOffset.x; CoordX++)
 		{
-			int DistanceSqr = Square(int(CoordX) - int(DTid.x)) + Square(int(CoordY) - int(DTid.y));
-			if (DistanceSqr >= CandidateDistanceSqr)
+			int DistanceSqr = Square(CoordX - TexPos.x) + Square(CoordY - TexPos.y);
+			if (DistanceSqr > BestCandidateDistanceSqr)
 			{
 				continue;
 			}
@@ -43,13 +44,86 @@ void MainCS(uint2 DTid : SV_DispatchThreadID)
 				continue;
 			}
 
-			CandidateDistanceSqr = DistanceSqr;
-			CandidateTexel       = RWSectionTexture[Offset];
+			// reset the candidate sample accumulation if closer candidate found 
+			if (DistanceSqr < BestCandidateDistanceSqr)
+			{
+				BestCandidateDistanceSqr = DistanceSqr;
+				NumSamples = 0;
+				CandidateTexel = 0;
+			}
+
+			// accumulate sample to candidate texel and num samples
+			CandidateTexel += RWSectionTexture[Offset];
+			NumSamples++;
 		}
 	}
 
-	if (CandidateDistanceSqr != MaxCandidateDistanceSqr)
+	if (NumSamples > 0)
 	{
-		RWSectionTexture[DTid] = CandidateTexel;
+		RWSectionTexture[DTid] = CandidateTexel / float(NumSamples);
 	}
 }
+
+float2 TexelSize;
+int4 ResolutionPass;
+Texture2D<float4> SectionMipIn;
+RWTexture2D<float4> SectionMipOut;
+Texture2D<float> MaskMipIn;
+RWTexture2D<float> MaskMipOut;
+SamplerState MipSampler;
+
+[numthreads(8, 8, 1)]
+void PullCS(uint2 DTid : SV_DispatchThreadID)
+{
+	if (any(DTid >= ResolutionPass.xy))
+	{
+		return;
+	}
+	
+	int2 DestTexel = DTid.xy;
+	int2 SourceTexel = DestTexel * 2;
+	float4 Signal = 0;
+	float Mask = 0;
+	for (int i = 0; i < 2; ++i)
+	{
+		for (int j = 0; j < 2; ++j)
+		{
+			float SourceMask = MaskMipIn.Load(int3(SourceTexel + int2(i, j), 0));
+			float4 SourceSignal = SectionMipIn.Load(int3(SourceTexel + int2(i, j), 0));
+			
+			Signal += SourceMask * SourceSignal;
+			Mask += SourceMask;
+		}
+	}
+	
+	if (Mask > 0)
+	{
+		Signal = Signal / Mask;
+		Mask *= 0.25;
+	}
+	else
+	{
+		Signal = 0;
+		Mask = 0;
+	}
+	
+	SectionMipOut[DestTexel] = Signal;
+	MaskMipOut[DestTexel] = Mask;
+}
+
+[numthreads(8, 8, 1)]
+void PushCS(uint2 DTid : SV_DispatchThreadID)
+{
+	if (any(DTid >= ResolutionPass.xy) || MaskMipIn[DTid])
+	{
+		return;
+	}
+
+	float2 coord = (DTid.xy + (0.5)) * TexelSize;
+	
+	float4 Source = SectionMipIn.Sample(MipSampler, coord);
+	
+	//SectionMipOut[DTid] = float4(coord, 0, 1);
+	SectionMipOut[DTid] = Source;
+}
+

@@ -6,39 +6,32 @@
 
 Buffer<int>		InMeshIndices;	
 Buffer<float2>	InMeshUVs;
-Buffer<float>	InMeshChannelMasks;
+Buffer<float>	InMeshChannels;
 
-uint4	InDrawCall; // PageNum, NumChannelAttribs, FirstVertIndex
-uint4   InChannelsOffset; // Channel offsets from the very first channel attribute for this vertex
-float4  InChannelsMask;
+uint4  InDrawCall; // NumVertices, NumChannelAttribs, FirstVertIndex
+uint   InChannelOffset; // Offset to the first channel element in the Channel buffer
 
 // ----------------------------------------------------------------------------------
 // Vertex shaders : 
 
-void MegaMeshDrawUVDomainVS(
+void DrawUVDomainVS(
 	uint VertexIndex : SV_VertexID,
 	out float2 SourceUV : TEXCOORD0,
-	out float4  OutMasks : TEXCOORD1,
+	out float4  OutWeight : TEXCOORD1,
 	out float4 OutPosition : SV_POSITION)
 {
 	uint VID = InMeshIndices[VertexIndex + InDrawCall.z];
 	
 	SourceUV = InMeshUVs[VID];
 	
-	// Channel Attrib Address is at VID x NumChannelAttribs
-	uint ChannelAttribOffset = VID * InDrawCall.y;
+	// Channel Attrib Address is at ChannelID * NumVertices + VID
+	uint ChannelAttribOffset = InChannelOffset + VID;
 	
-	// Fetch the 4 channels from the channel buffer (and maybe overflow fetching the neighbour vert channel values)
-	OutMasks = float4(	InMeshChannelMasks[ChannelAttribOffset + InChannelsOffset[0]],
-						InMeshChannelMasks[ChannelAttribOffset + InChannelsOffset[1]],
-						InMeshChannelMasks[ChannelAttribOffset + InChannelsOffset[2]],
-						InMeshChannelMasks[ChannelAttribOffset + InChannelsOffset[3]]);
-	
-	// Channels not written by this pass need to be reset to 0
-	OutMasks *= InChannelsMask;
+	// Fetch the channel weight from the channel buffer
+	OutWeight = InMeshChannels[ChannelAttribOffset];
 
+	// Transform from UV space to ndc
 	float2 BaseUV = SourceUV;	
-	
 	BaseUV *= 2.0;
 	OutPosition.x = BaseUV.x - 1.0;
 	OutPosition.y = 1.0 - BaseUV.y;
@@ -48,13 +41,13 @@ void MegaMeshDrawUVDomainVS(
 // ----------------------------------------------------------------------------------
 // Pixel shaders : 
 
-void MegaMeshDrawUVDomainPS(
+void DrawUVDomainPS(
 	float2 SourceUV : TEXCOORD0,
-	float4 Masks : TEXCOORD1,
+	float4 Weights : TEXCOORD1,
 	float4 SvPosition : SV_POSITION,
 	out float4 OutColor : SV_Target0,
-	out uint OutMask : SV_Target1)
+	out float OutMask : SV_Target1)
 {
-	OutColor = float4(Masks);
-	OutMask  = 1;
+	OutColor = Weights;
+	OutMask  = 1.0;
 }
