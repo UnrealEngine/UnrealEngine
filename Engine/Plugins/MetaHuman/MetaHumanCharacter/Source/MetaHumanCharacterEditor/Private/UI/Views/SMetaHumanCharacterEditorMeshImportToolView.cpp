@@ -67,13 +67,6 @@ void SMetaHumanCharacterEditorMeshImportToolView::MakeToolView()
 				.Padding(4.f)
 				.AutoHeight()
 				[
-					CreateMeshImportSolverSection()
-				]
-
-				+ SVerticalBox::Slot()
-				.Padding(4.f)
-				.AutoHeight()
-				[
 					CreateMeshImportCustomMeshSection()
 				]
 
@@ -89,6 +82,13 @@ void SMetaHumanCharacterEditorMeshImportToolView::MakeToolView()
 				.AutoHeight()
 				[
 					CreateMeshImportKeyPointsSection()
+				]
+
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					CreateMeshImportSolverSection()
 				]
 
 				+ SVerticalBox::Slot()
@@ -247,66 +247,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 	return LoadMeshPartsSectionWidget;
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImportSolverSection()
-{
-	UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties());
-	if (!MeshImportProperties)
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	FProperty* ShowFacialTrackingProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowFacialTracking));
-	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, GlobalDelta));
-
-	const TSharedRef<SWidget> SolverSectionWidget =
-		SNew(SMetaHumanCharacterEditorToolPanel)
-		.Label(LOCTEXT("MeshImportSolverSectionLabel", "Solver"))
-		.Content()
-		[
-			SNew(SVerticalBox)
-
-			// Show Facial Tracking
-			+SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				CreatePropertyCheckBoxWidget(ShowFacialTrackingProperty->GetDisplayNameText(), ShowFacialTrackingProperty, MeshImportProperties)
-			]
-
-			// Global Delta
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(GlobalDeltaProperty->GetDisplayNameText(), GlobalDeltaProperty, MeshImportProperties)
-			]
-
-			// Trace Facial Features button section
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SBox)
-				.HeightOverride(40.f)
-				.HAlign(HAlign_Fill)
-				.Padding(6.f)
-				[
-					SNew(SButton)
-					.ButtonStyle(FAppStyle::Get(), "Button")
-					.ForegroundColor(FLinearColor::White)
-					.IsEnabled(this, &SMetaHumanCharacterEditorMeshImportToolView::IsTraceFacialFeaturesButtonEnabled)
-					.OnClicked(this, &SMetaHumanCharacterEditorMeshImportToolView::OnTraceFacialFeaturesButtonClicked)
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("TraceFacialFeaturesButton_Text", "Trace Facial Features"))
-						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-					]
-				]
-			]
-		];
-
-	return SolverSectionWidget;
-}
-
 TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImportCustomMeshSection()
 {
 	UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties());
@@ -370,6 +310,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 
 	FProperty* UseGrayMaterialProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseGrayMaterialOnMetaHuman));
 	FProperty* TranslucencyProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MetaHumanTranslucency));
+	FProperty* MeshColorProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MetaHumanMeshColor));
 	FProperty* OverlayProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, Overlay));
 
 	const TSharedRef<SWidget> MetaHumanMeshSectionWidget =
@@ -393,6 +334,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 				CreatePropertySpinBoxWidget(TranslucencyProperty->GetDisplayNameText(), TranslucencyProperty, MeshImportProperties)
 			]
 
+			// Mesh Color
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreatePropertyColorPickerWidget(MeshColorProperty->GetDisplayNameText(), MeshColorProperty, MeshImportProperties)
+			]
+
 			// Overlay
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -400,43 +348,44 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 				CreatePropertyComboBoxWidget<EMetaHumanCharacterOverlay>(OverlayProperty->GetDisplayNameText(), MeshImportProperties->Overlay, OverlayProperty, MeshImportProperties)
 			]
 
+			// Refine Vertices button section
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreateMeshImportToolButton
+				(
+					LOCTEXT("RefineVerticesButtonText", "Refine Vertices"),
+					FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnRefineVerticesButtonClicked),
+					TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsRefineVerticesButtonEnabled)
+				)
+			]
+
 			// Reset Mesh button section
 			+ SVerticalBox::Slot()
 			.Padding(0.f, -4.f, 0.f, 0.f)
 			.AutoHeight()
 			[
-				SNew(SBox)
-				.HeightOverride(40.f)
-				.HAlign(HAlign_Fill)
-				.Padding(6.f)
-				[
-					SNew(SButton)
-					.ButtonStyle(FAppStyle::Get(), "Button")
-					.ForegroundColor(FLinearColor::White)
-					.OnClicked(this, &SMetaHumanCharacterEditorMeshImportToolView::OnResetButtonClicked)
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.Padding(2.f, 0.f)
-						.AutoWidth()
-						[
-							SNew(SImage)
-							.Image(FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault"))
-							.ColorAndOpacity(FStyleColors::White)
-						]
+				CreateMeshImportToolButton
+				(
+					LOCTEXT("ResetMetaHumanMesh_Text", "Reset Mesh"),
+					FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnResetButtonClicked),
+					/* bIsEnabled*/ true,
+					FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault")
+				)
+			]
 
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.Padding(2.f, 3.f, 2.f, 0.f)
-						[
-							SNew(STextBlock)
-							.Text(LOCTEXT("ResetMetaHumanMesh_Text", "Reset Mesh"))
-							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-						]
-					]
-				]
+			// Save Pose button section
+			+ SVerticalBox::Slot()
+			.Padding(0.f, -4.f, 0.f, 0.f)
+			.AutoHeight()
+			[
+				CreateMeshImportToolButton
+				(
+					LOCTEXT("SavePoseButton_Text", "Save Pose"),
+					FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnSavePoseButtonClicked),
+					/* bIsEnabled*/ true,
+					FAppStyle::GetBrush("Icons.Export")
+				)
 			]
 		];
 
@@ -517,45 +466,67 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 
 			// Delete Custom Key Points button section
 			+ SVerticalBox::Slot()
-			.Padding(0.f, -4.f, 0.f, 0.f)
 			.AutoHeight()
 			[
-				SNew(SBox)
-				.HeightOverride(40.f)
-				.HAlign(HAlign_Fill)
-				.Padding(6.f)
-				[
-					SNew(SButton)
-					.ButtonStyle(FAppStyle::Get(), "Button")
-					.ForegroundColor(FLinearColor::White)
-					.OnClicked(this, &SMetaHumanCharacterEditorMeshImportToolView::OnDeleteKeyPointsButtonClicked)
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.Padding(2.f, 0.f)
-						.AutoWidth()
-						[
-							SNew(SImage)
-							.Image(FAppStyle::GetBrush("Icons.Delete"))
-							.ColorAndOpacity(FStyleColors::White)
-						]
-
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.Padding(2.f, 3.f, 2.f, 0.f)
-						[
-							SNew(STextBlock)
-							.Text(LOCTEXT("DeleteKeyPoints_Text", "Delete Custom Key Points"))
-							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-						]
-					]
-				]
+				CreateMeshImportToolButton
+				(
+					LOCTEXT("DeleteKeyPoints_Text", "Delete Custom Key Points"),
+					FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnDeleteKeyPointsButtonClicked),
+					/* bIsEnabled */ true,
+					FAppStyle::GetBrush("Icons.Delete")
+				)
 			]
 		];
 
 	return KeyPointsSectionWidget;
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImportSolverSection()
+{
+	UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties());
+	if (!MeshImportProperties)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	FProperty* ShowFacialTrackingProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowFacialTracking));
+	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, GlobalDelta));
+
+	const TSharedRef<SWidget> SolverSectionWidget =
+		SNew(SMetaHumanCharacterEditorToolPanel)
+		.Label(LOCTEXT("MeshImportSolverSectionLabel", "Solver"))
+		.Content()
+		[
+			SNew(SVerticalBox)
+
+			// Show Facial Tracking
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreatePropertyCheckBoxWidget(ShowFacialTrackingProperty->GetDisplayNameText(), ShowFacialTrackingProperty, MeshImportProperties)
+			]
+
+			// Global Delta
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreatePropertySpinBoxWidget(GlobalDeltaProperty->GetDisplayNameText(), GlobalDeltaProperty, MeshImportProperties)
+			]
+
+			// Trace Facial Features button section
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreateMeshImportToolButton
+				(
+					LOCTEXT("TraceFacialFeaturesButton_Text", "Trace Facial Features"),
+					FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnTraceFacialFeaturesButtonClicked),
+					TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsTraceFacialFeaturesButtonEnabled)
+				)
+			]
+		];
+
+	return SolverSectionWidget;
 }
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImportAdvancedSection()
@@ -565,6 +536,10 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 	{
 		return SNullWidget::NullWidget;
 	}
+
+	FProperty* ShowBodyModelMeshProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowBodyModelMesh));
+	FProperty* ShowBodyModelAPoseProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowBodyModelAPose));
+	FProperty* ShowMetaHumanAPoseProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowMetaHumanAPose));
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs DetailsViewArgs;
@@ -587,35 +562,33 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 	const TSharedRef<IStructureDetailsView> ConformSolveSettingsDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, ConformSolveSettingsStructOnScope);
 	const TSharedRef<IStructureDetailsView> RefinementSettingsDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, RefinementSettingsStructOnScope);
 
-	const auto CreateButtonLambda = [](const FText& ButtonText, TAttribute<bool> IsEnabled, const FOnClicked& OnClickedHandler)
-	{
-		return
-			SNew(SBox)
-			.HeightOverride(50.f)
-			.HAlign(HAlign_Fill)
-			.Padding(10.f)
-			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
-				.ForegroundColor(FLinearColor::White)
-				.IsEnabled(IsEnabled)
-				.OnClicked(OnClickedHandler)
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.Text(ButtonText)
-					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-				]
-			];
-	};
-
 	const TSharedRef<SWidget> AdvancedSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("MeshImportAdvancedSectionLabel", "Advanced"))
 		.Content()
 		[
 			SNew(SVerticalBox)
+
+			// Show Body Model Mesh
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreatePropertyCheckBoxWidget(ShowBodyModelMeshProperty->GetDisplayNameText(), ShowBodyModelMeshProperty, MeshImportProperties)
+			]
+
+			// Show Body Model A-Pose
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreatePropertyCheckBoxWidget(ShowBodyModelAPoseProperty->GetDisplayNameText(), ShowBodyModelAPoseProperty, MeshImportProperties)
+			]
+
+			// Show MetaHuman A-Pose
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreatePropertyCheckBoxWidget(ShowMetaHumanAPoseProperty->GetDisplayNameText(), ShowMetaHumanAPoseProperty, MeshImportProperties)
+			]
 
 			// Body Solve Settings
 			+ SVerticalBox::Slot()
@@ -635,35 +608,24 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreateButtonLambda
+				CreateMeshImportToolButton
 				(
 					LOCTEXT("BodySolveStepButtonText", "Body Solve Step"),
-					TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsBodySolveStepButtonEnabled),
-					FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnBodySolveStepButtonClicked)
+					FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnBodySolveStepButtonClicked),
+					TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsBodySolveStepButtonEnabled)
 				)
 			]
 
 			// Face Solve Step button section
 			+ SVerticalBox::Slot()
+			.Padding(0.f, -4.f, 0.f, 0.f)
 			.AutoHeight()
 			[
-				CreateButtonLambda
+				CreateMeshImportToolButton
 				(
 					LOCTEXT("FaceSolveStepButtonText", "Face Solve Step"),
-					TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsFaceSolveStepButtonEnabled),
-					FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnFaceSolveStepButtonClicked)
-				)
-			]
-
-			// Refine Vertices button section
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				CreateButtonLambda
-				(
-					LOCTEXT("RefineVerticesButtonText", "Refine Vertices"), 
-					TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsRefineVerticesButtonEnabled), 
-					FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnRefineVerticesButtonClicked)
+					FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnFaceSolveStepButtonClicked),
+					TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsFaceSolveStepButtonEnabled)
 				)
 			]
 		];
@@ -714,6 +676,52 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 	return ImportSectionWidget;
 }
 
+TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImportToolButton(const FText& ButtonText, const FOnClicked& OnClickedHandler, TAttribute<bool> IsEnabled, const FSlateBrush* Icon) const
+{
+
+	TSharedPtr<SWidget> IconWidget = SNullWidget::NullWidget;
+	if(Icon)
+	{
+		IconWidget = SNew(SImage)
+			.Image(Icon)
+			.ColorAndOpacity(FStyleColors::White);
+	}
+
+	return
+		SNew(SBox)
+		.HeightOverride(50.f)
+		.HAlign(HAlign_Fill)
+		.Padding(10.f)
+		[
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "Button")
+			.ForegroundColor(FLinearColor::White)
+			.IsEnabled(IsEnabled)
+			.OnClicked(OnClickedHandler)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.Padding(2.f, 0.f)
+				.AutoWidth()
+				[
+					IconWidget.ToSharedRef()
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2.f, 3.f, 2.f, 0.f)
+				[
+					SNew(STextBlock)
+					.Text(ButtonText)
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				]
+			]
+		];
+}
+
 EMetaHumanMeshImportMode SMetaHumanCharacterEditorMeshImportToolView::GetMeshImportMode() const
 {
 	if (const UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
@@ -740,6 +748,11 @@ FReply SMetaHumanCharacterEditorMeshImportToolView::OnResetButtonClicked()
 		MeshImportProperties->ResetBodyAndHead();
 	}
 
+	return FReply::Handled();
+}
+
+FReply SMetaHumanCharacterEditorMeshImportToolView::OnSavePoseButtonClicked()
+{
 	return FReply::Handled();
 }
 

@@ -7,6 +7,7 @@
 
 enum class EMetaHumanMeshImportMode : uint8;
 class FReply;
+struct FSlateBrush;
 class IDetailsView;
 class UMetaHumanCharacterEditorMeshImportTool;
 
@@ -45,9 +46,6 @@ private:
 	/** Creates the section widget for showing the Load Mesh Parts properties */
 	TSharedRef<SWidget> CreateMeshImportLoadMeshPartsSection();
 
-	/** Creates the section widget for showing the Solver properties */
-	TSharedRef<SWidget> CreateMeshImportSolverSection();
-
 	/** Creates the section widget for showing the Custom Mesh properties */
 	TSharedRef<SWidget> CreateMeshImportCustomMeshSection();
 
@@ -57,11 +55,17 @@ private:
 	/** Creates the section widget for showing the Key Points properties */
 	TSharedRef<SWidget> CreateMeshImportKeyPointsSection();
 
+	/** Creates the section widget for showing the Solver properties */
+	TSharedRef<SWidget> CreateMeshImportSolverSection();
+
 	/** Creates the section widget for showing the Advanced properties */
 	TSharedRef<SWidget> CreateMeshImportAdvancedSection();
 
 	/** Creates the section widget for showing the Import button section. */
 	TSharedRef<SWidget> CreateMeshImportButtonSection();
+
+	/** Helper function to create a button for the mesh import tool. */
+	TSharedRef<SWidget> CreateMeshImportToolButton(const FText& ButtonText, const FOnClicked& OnClickedHandler, TAttribute<bool> IsEnabled, const FSlateBrush* Icon = nullptr) const;
 
 	/** Gets the current mesh import mode from the tool properties. */
 	EMetaHumanMeshImportMode GetMeshImportMode() const;
@@ -71,6 +75,9 @@ private:
 
 	/** Called when the Reset button is clicked. */
 	FReply OnResetButtonClicked();
+
+	/** Called when the Save Pose button is clicked. */
+	FReply OnSavePoseButtonClicked();
 
 	/** Called when the Delete Key Points button is clicked. */
 	FReply OnDeleteKeyPointsButtonClicked();

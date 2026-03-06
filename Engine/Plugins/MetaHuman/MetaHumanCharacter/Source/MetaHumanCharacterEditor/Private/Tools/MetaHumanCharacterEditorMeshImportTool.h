@@ -90,7 +90,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bUseGrayMaterialOnMesh==true", EditConditionHides))
 	float MeshTranslucency = 0.6f;
 	
-	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (EditCondition = "bUseGrayMaterialOnMesh==true"))
+	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
 	FLinearColor MeshColor = FLinearColor(0.045, 0.045,0.045, 1);
 
 	UPROPERTY(EditAnywhere, Category = "Body Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
@@ -105,6 +105,9 @@ public:
 	UPROPERTY(EditAnywhere, DisplayName = "Use Gray Material", Category = "Visualization | MetaHuman")
 	bool bUseGrayMaterialOnMetaHuman = false;
 
+	UPROPERTY(EditAnywhere, DisplayName = "Mesh Color", Category = "Visualization | MetaHuman")
+	FLinearColor MetaHumanMeshColor = FLinearColor(0.045, 0.045, 0.045, 1);
+
 	UPROPERTY(EditAnywhere, DisplayName = "Translucency", Category = "Visualization | MetaHuman", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bUseGrayMaterialOnMetaHuman==true"))
 	float MetaHumanTranslucency = 0.0f;
 
@@ -114,10 +117,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Visualization | Debug")
 	bool bShowBodyModelMesh = false;
 	
-	UPROPERTY(EditAnywhere, Category = "Visualization | Debug")
+	UPROPERTY(EditAnywhere, DisplayName = "Show Body Model A Pose", Category = "Visualization | Debug")
 	bool bShowBodyModelAPose = false;
 	
-	UPROPERTY(EditAnywhere, Category = "Visualization | Debug")
+	UPROPERTY(EditAnywhere, DisplayName = "Show MetaHuman A Pose", Category = "Visualization | Debug")
 	bool bShowMetaHumanAPose = false;
 
 	UPROPERTY(EditAnywhere, Category = "Key Points")
