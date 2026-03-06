@@ -946,7 +946,7 @@ void ULevelInstanceSubsystem::Tick()
 		OnUpdateStreamingState();
 
 		// Update Editor Mode if we are the GEditor world's Subsystem
-		if (GEditor->GetEditorWorldContext().World() == GetWorld())
+		if (GEditor && GEditor->GetEditorWorldContext().World() == GetWorld())
 		{
 			if (ILevelInstanceEditorModule* EditorModule = (ILevelInstanceEditorModule*)FModuleManager::Get().GetModule("LevelInstanceEditor"))
 			{
