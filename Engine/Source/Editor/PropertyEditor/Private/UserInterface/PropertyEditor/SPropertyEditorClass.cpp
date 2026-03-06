@@ -45,11 +45,11 @@ public:
 
 	virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs ) override
 	{
-		if (bRequiresVerseConcrete && !FVerseConcreteClassFilter::StaticIsClassAllowed(InClass))
+		if (bRequiresVerseConcrete && !FVerseClassProperty::StaticIsClassConcrete(InClass))
 		{
 			return false;
 		}
-		if (bRequiresVerseCastable && !FVerseCastableClassFilter::StaticIsClassAllowed(InClass))
+		if (bRequiresVerseCastable && !FVerseClassProperty::StaticIsClassCastable(InClass))
 		{
 			return false;
 		}

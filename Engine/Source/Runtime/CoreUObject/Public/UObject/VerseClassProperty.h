@@ -59,6 +59,13 @@ public:
 	UE_API virtual void AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly) const override;
 #endif
 	// End of FProperty interface
+
+	UE_API static bool StaticIsClassConcrete(const UClass* Class);
+	UE_API static bool StaticIsClassCastable(const UClass* Class);
+
+private:
+	// Searches the class hierarchy for a valid Verse class; covers BP generated classes also.
+	static const UVerseClass* GetVerseClass(const UClass* Class);
 };
 
 #undef UE_API
