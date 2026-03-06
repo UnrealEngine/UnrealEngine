@@ -1830,6 +1830,12 @@ void FOnDemandIoStore::GetReferencedContentByHandle(TMap<FOnDemandWeakContentHan
 		for (const FOnDemandChunkEntryReferences& Refs : Container->ChunkEntryReferences)
 		{
 			FOnDemandWeakContentHandle WeakHandle = FOnDemandWeakContentHandle::FromUnsafeHandle(Refs.ContentHandleId);
+			if (WeakHandle.IsValid() == false)
+			{
+				UE_LOGF(LogIoStoreOnDemand, Warning, "Found invalid content handle in container '%ls'", *Container->Name());
+				continue;
+			}
+
 			TArray<FOnDemandContainerChunkEntryReferences>& Entries = OutReferencesByHandle.FindOrAdd(WeakHandle);
 			Entries.Add(FOnDemandContainerChunkEntryReferences
 			{
@@ -1838,13 +1844,6 @@ void FOnDemandIoStore::GetReferencedContentByHandle(TMap<FOnDemandWeakContentHan
 			});
 		}
 	}
-}
-
-void FOnDemandIoStore::AddReference(const FSharedOnDemandContainer& Container, int32 EntryIndex, FOnDemandContentHandle ContentHandle)
-{
-	UE::TUniqueLock Lock(ContainerMutex);
-	FOnDemandChunkEntryReferences& Refs = Container->FindOrAddChunkEntryReferences(*ContentHandle.Handle);
-	Refs.Indices[EntryIndex] = true;
 }
 
 void FOnDemandIoStore::CancelInstallRequest(FSharedInternalInstallRequest InstallRequest)

@@ -159,6 +159,8 @@ const FOnDemandChunkEntry* FOnDemandContainer::FindChunkEntry(const FIoChunkId& 
 FOnDemandChunkEntryReferences& FOnDemandContainer::FindOrAddChunkEntryReferences(const FOnDemandInternalContentHandle& ContentHandle)
 {
 	const UPTRINT ContentHandleId = ContentHandle.HandleId(); 
+	check(ContentHandleId != 0);
+
 	for (FOnDemandChunkEntryReferences& Refs : ChunkEntryReferences)
 	{
 		if (Refs.ContentHandleId == ContentHandleId)
@@ -178,6 +180,7 @@ TBitArray<> FOnDemandContainer::GetReferencedChunkEntries() const
 	TBitArray<> Indices;
 	for (const FOnDemandChunkEntryReferences& Refs : ChunkEntryReferences)
 	{
+		check(Refs.ContentHandleId != 0);
 		check(Refs.Indices.Num() == ChunkEntries.Num());
 		Indices.CombineWithBitwiseOR(Refs.Indices, EBitwiseOperatorFlags::MaxSize);
 	}
@@ -347,7 +350,6 @@ public:
 	void								GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices, bool bPackageStore = false);
 	TBitArray<>							GetReferencedContent(const FSharedOnDemandContainer& Container);
 	void								GetReferencedContentByHandle(TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& OutReferencesByHandle) const;
-	void								AddReference(const FSharedOnDemandContainer& Container, int32 EntryIndex, FOnDemandContentHandle ContentHandle);
 
 	// IOnDemandIoStore interface
 	virtual FIoStatus					Initialize() override;

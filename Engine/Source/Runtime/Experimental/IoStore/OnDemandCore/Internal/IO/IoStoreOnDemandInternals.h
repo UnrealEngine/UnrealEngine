@@ -18,6 +18,8 @@ namespace UE::IoStore
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandWeakContentHandle
 {
+	bool IsValid() const { return HandleId != 0; }
+
 	inline bool operator==(const FOnDemandWeakContentHandle& Other) const
 	{
 		return HandleId == Other.HandleId;
@@ -27,6 +29,8 @@ struct FOnDemandWeakContentHandle
 	{
 		return HandleId != Other.HandleId;
 	}
+
+	inline operator bool() const { return IsValid(); }
 
 	inline friend uint32 GetTypeHash(const FOnDemandWeakContentHandle& Handle)
 	{

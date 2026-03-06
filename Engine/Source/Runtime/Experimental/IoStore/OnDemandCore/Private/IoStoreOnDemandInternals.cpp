@@ -20,6 +20,11 @@ void FOnDemandMountResult::LogResult()
 ///////////////////////////////////////////////////////////////////////////////
 FOnDemandWeakContentHandle FOnDemandWeakContentHandle::FromUnsafeHandle(UPTRINT HandleId)
 {
+	if (HandleId == 0)
+	{
+		return FOnDemandWeakContentHandle{};
+	}
+
 	FOnDemandInternalContentHandle& ContentHandle = *reinterpret_cast<FOnDemandInternalContentHandle*>(HandleId);
 	return FOnDemandWeakContentHandle
 	{
