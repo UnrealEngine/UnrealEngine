@@ -167,6 +167,7 @@ public:
 	const FInterpCurveVector& GetSplinePointsScale() const { return ScaleCurve; }
 
 	uint32 GetVersion() const { return Version; }
+	void SetVersion(uint32 InVersion) { Version = InVersion; }
 
 private:
 
