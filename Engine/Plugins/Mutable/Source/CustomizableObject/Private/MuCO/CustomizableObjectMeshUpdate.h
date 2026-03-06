@@ -15,6 +15,7 @@ CustomizableObjectMeshUpdate.h: Helpers to stream in skeletal mesh LODs.
 #include "MuR/Mesh.h"
 
 struct FModelStreamableBulkData;
+struct FMutableMeshContext;
 class UCustomizableObjectSkeletalMesh;
 
 namespace UE::Mutable::Private 
@@ -22,27 +23,18 @@ namespace UE::Mutable::Private
 	class FParameters;
 }
 
-struct FMutableUpdateMeshContext
-{
-	FMutableUpdateMeshContext(const TSharedRef<UE::Mutable::Private::FLiveInstance>& InLiveInstance)
-		: LiveInstance(InLiveInstance)
-	{
-		
-	}
-	
-	TSharedPtr<UE::Mutable::Private::FSystem> System;
-	TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance;
 
-	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
-	
-	// IDs of the meshes to generate per LOD.
-	TArray<UE::Mutable::Private::FMeshId> MeshIDs;
+/** Runtime data used during a mutable mesh LOD update */
+struct FMutableMeshUpdateContext
+{
+	/** Mesh update context */
+	TSharedPtr<FMutableMeshContext> MeshContext;
 
 	// Meshes generated per LOD
 	TArray<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>> Meshes;
 
 	/** SkeletalMesh */
-	/** The resident first LOD resource index.With domain = [0, ResourceState.NumLODs[.NOT THE ASSET LOD INDEX! */ 
+	/** The resident first LOD resource index.With domain = [0, ResourceState.NumLODs[.NOT THE ASSET LOD INDEX! */
 	int32 CurrentFirstLODIdx = INDEX_NONE;
 
 	/** The requested first LOD resource index. With domain = [0, ResourceState.NumLODs[. NOT THE ASSET LOD INDEX! */
@@ -86,8 +78,8 @@ private:
 
 	void MarkRenderStateDirty(const FContext& Context);
 
-	/** Context of the MeshUpdate. */
-	TSharedPtr<FMutableUpdateMeshContext> OperationData;
+	/** Data of the MeshUpdate. */
+	TSharedPtr<FMutableMeshUpdateContext> UpdateContext;
 
 	/** MeshUpdate task Id to cancel the task if the stream in task is aborted. */
 	uint32 MutableTaskId = 0;

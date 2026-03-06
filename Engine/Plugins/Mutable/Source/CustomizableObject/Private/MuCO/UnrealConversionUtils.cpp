@@ -1506,8 +1506,6 @@ namespace UnrealConversionUtils
 									FMemoryReaderView Ar(TArrayView<uint8>(BulkData, IORequest->GetSize()), true);
 
 									constexpr uint8 DummyStripFlags = 0;
-
-									// NeedsCPUaccess must be false. Otherwise, the FSkeletalMeshLODRenderData buffers wouldn't free their resources, leading to a memory leak.
 									const bool bForceKeepCPUResources = false;
 									const bool bNeedsCPUAccess = false;
 									Context->StreamedLOD.SerializeStreamedData(Ar, const_cast<USkeletalMesh*>(SkeletalMesh.Get()), LODIndex, DummyStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);

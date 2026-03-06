@@ -20,8 +20,28 @@ class UCustomizableInstancePrivate;
 class FUpdateContextPrivate;
 class FCustomizableObjectMeshStreamIn;
 struct FModelStreamableBulkData;
-struct FMutableUpdateMeshContext;
 class FUnrealMutableResourceProvider;
+
+/**
+ * Context required to stream in/out mesh LODs of a UCustomizableObjectSkeletalMesh
+ */
+struct FMutableMeshContext
+{
+	FMutableMeshContext(const TSharedRef<UE::Mutable::Private::FLiveInstance>& InLiveInstance)
+		: LiveInstance(InLiveInstance) {}
+
+	TSharedPtr<UE::Mutable::Private::FSystem> System;
+	TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance;
+
+	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
+
+	// IDs of the meshes to generate per LOD.
+	TArray<UE::Mutable::Private::FMeshId> MeshIDs;
+
+	/** IDs per LOD */
+	TArray<TArray<uint32>> SurfaceIDs;
+	TArray<TPair<uint32, FName>> SkinWeightProfileIDs;
+};
 
 
 /**
@@ -45,15 +65,7 @@ class UCustomizableObjectSkeletalMesh : public USkeletalMesh
 
 	FString CustomizableObjectPathName;
 
-	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
-
-	TSharedPtr<FMutableUpdateMeshContext> UpdateMeshContext;
-
-
-	/** Mesh IDs per LOD */
-	TArray<UE::Mutable::Private::FMeshId> MeshIDs;
-	TArray<TArray<uint32>> SurfaceIDs;
-	TArray<TPair<uint32, FName>> SkinWeightProfileIDs;
+	TSharedPtr<FMutableMeshContext> MeshContext;
 
 	FMeshCache::FId MeshCacheId;
 };

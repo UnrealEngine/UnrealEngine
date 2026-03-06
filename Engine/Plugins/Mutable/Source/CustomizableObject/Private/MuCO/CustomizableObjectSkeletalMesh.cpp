@@ -14,50 +14,40 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectSkeletalMesh)
 
 
-
-
 void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, const FName& ComponentName, const int32 InstanceUpdateFirstLOD, const int32 LODCount)
 {
 	UCustomizableObject& CustomizableObject = *InOperationData->Object;
-
-	ModelStreamableBulkData = CustomizableObject.GetPrivate()->GetModelStreamableBulkData();
 	
 	// Debug info
 	CustomizableObjectPathName = GetNameSafe(&CustomizableObject);
 
-	MeshIDs.Init({}, MAX_MESH_LOD_COUNT);
-	SurfaceIDs.SetNum(MAX_MESH_LOD_COUNT);
+	// Init properties
+	check(InOperationData->LiveInstance.IsValid());
+	MeshContext = MakeShared<FMutableMeshContext>(InOperationData->LiveInstance.ToSharedRef());
+
+	// This must run in the mutable thread.
+	check(UCustomizableObjectSystem::IsCreated());
+	MeshContext->System = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;
+	MeshContext->ModelStreamableBulkData = CustomizableObject.GetPrivate()->GetModelStreamableBulkData();
+	
+	MeshContext->MeshIDs.Init({}, LODCount);
+	MeshContext->SurfaceIDs.SetNum(LODCount);
 
 	for (int32 LODIndex = InOperationData->FirstLODAvailable[ComponentName]; LODIndex < LODCount; ++LODIndex)
 	{
 		const TSharedRef<const FInstanceUpdateData::FLOD>& LOD = InOperationData->InstanceUpdateData.LODs[InstanceUpdateFirstLOD + LODIndex];
-		MeshIDs[LODIndex] = LOD->MeshId;
+		MeshContext->MeshIDs[LODIndex] = LOD->MeshId;
 
-		SurfaceIDs[LODIndex].SetNum(LOD->SurfaceCount);
+		MeshContext->SurfaceIDs[LODIndex].SetNum(LOD->SurfaceCount);
 		check(LOD->Mesh && LOD->Mesh->GetSurfaceCount() == LOD->SurfaceCount);
 
 		for (int32 SurfaceIndex = 0; SurfaceIndex < LOD->SurfaceCount; ++SurfaceIndex)
 		{
-			SurfaceIDs[LODIndex][SurfaceIndex] = LOD->Mesh->GetSurfaceId(SurfaceIndex);
+			MeshContext->SurfaceIDs[LODIndex][SurfaceIndex] = LOD->Mesh->GetSurfaceId(SurfaceIndex);
 		}
 	}
 
 	const UModelResources& ModelResources = CustomizableObject.GetPrivate()->GetModelResourcesChecked();
-
-	{
-		// Init properties
-		check(InOperationData->LiveInstance.IsValid());
-		UpdateMeshContext = MakeShared<FMutableUpdateMeshContext>(InOperationData->LiveInstance.ToSharedRef());
-
-		// This must run in the mutable thread.
-		check(UCustomizableObjectSystem::IsCreated());
-		UpdateMeshContext->System = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;
-		UpdateMeshContext->ModelStreamableBulkData = ModelStreamableBulkData;
-		
-		UpdateMeshContext->MeshIDs = MeshIDs;
-		UpdateMeshContext->Meshes.SetNum(MeshIDs.Num());
-	}
-	
 	for (const FSkinWeightProfileInfo& SkinWeightProfile : GetSkinWeightProfiles())
 	{
 		const FMutableSkinWeightProfileInfo* ProfileInfo = ModelResources.SkinWeightProfilesInfo.FindByPredicate(
@@ -65,7 +55,7 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 
 		if (ensure(ProfileInfo))
 		{
-			SkinWeightProfileIDs.Add({ ProfileInfo->NameId, ProfileInfo->Name });
+			MeshContext->SkinWeightProfileIDs.Add({ ProfileInfo->NameId, ProfileInfo->Name });
 		}
 	}
 }
