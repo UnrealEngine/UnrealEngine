@@ -88,6 +88,11 @@ public class OnlineSubsystemGDK : ModuleRules
 				}
 			}
 
+			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+			{
+				PublicDefinitions.Add("_GAMING_DESKTOP");
+			}
+
 			// Add OSS configuration files
 			RuntimeDependencies.Add("$(ProjectDir)/Platforms/GDK/Config/OSS/*", StagedFileType.UFS);
 		}

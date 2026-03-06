@@ -52,6 +52,10 @@ public class PlayFabParty : ModuleRules
 		}
 		PublicDefinitions.Add("WITH_PLAYFAB_PARTY=" + (bHasPlayFabParty ? "1" : "0"));
 
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+		{
+			PublicDefinitions.Add("_GAMING_DESKTOP");
+		}
 
 		//CDA duplicated from OnlineSubsytemGDK to avoid circular dependency.
 		PublicDefinitions.Add("GDK_SUBSYSTEM=FName(TEXT(\"GDK\"))");
