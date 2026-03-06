@@ -228,6 +228,8 @@ SWidget::SWidget()
 	, bHasActiveTimers(false)
 	, bDesiredSizeSet(false)
 	, bPrepassLayoutScaleMultiplierSet(false)
+	, bIsProjectContent(false)
+	, bIsProjectContentParent(false)
 	, bHasCustomPrepass(false)
 	, bHasRelativeLayoutScale(false)
 	, bVolatilityAlwaysInvalidatesPrepass(false)
@@ -1519,7 +1521,7 @@ int32 SWidget::Paint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, 
 	PersistentState.IncomingUserIndex = (int8)IncomingUserIndex;
 
 	PersistentState.IncomingFlowDirection = GSlateFlowDirection;
-	PersistentState.bIsInGameLayer = OutDrawElements.GetIsInGameLayer();
+	PersistentState.SetIsProjectContent(IsProjectContent());
 
 	FPaintArgs UpdatedArgs = Args.WithNewParent(this);
 	UpdatedArgs.SetInheritedHittestability(bOutgoingHittestability);
@@ -1607,8 +1609,10 @@ int32 SWidget::Paint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, 
 		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(ClassName, ELLMTagSet::AssetClasses);
 		UE_TRACE_METADATA_SCOPE_ASSET_FNAME(AssetName, ClassName, PackageName);
 #endif
-	// Paint the geometry of this widget.
+		// Paint the geometry of this widget.
+		OutDrawElements.SetIsInProjectContent(IsProjectContent());
 		NewLayerId = OnPaint(UpdatedArgs, AllottedGeometry, CullingBounds, OutDrawElements, LayerId, ContentWidgetStyle, bParentEnabled);
+		OutDrawElements.SetIsInProjectContent(false);
 	}
 
 	// Just repainted
@@ -1829,6 +1833,9 @@ void SWidget::Prepass_ChildLoop(float InLayoutScaleMultiplier, FChildren* MyChil
 			const float ChildLayoutScaleMultiplier = Self->bHasRelativeLayoutScale
 				? InLayoutScaleMultiplier * Self->GetRelativeLayoutScale(ChildIndex, InLayoutScaleMultiplier)
 				: InLayoutScaleMultiplier;
+
+			// Inherit project-content status by default.  Children can opt out (overwrite) in custom prepass.
+			Child.bIsProjectContent = Self->bIsProjectContent || Self->bIsProjectContentParent;
 
 			// Recur: Descend down the widget tree.
 			Child.Prepass_Internal(ChildLayoutScaleMultiplier);

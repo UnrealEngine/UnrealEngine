@@ -750,7 +750,7 @@ private:
 #if WITH_EDITOR
 		if constexpr (std::is_floating_point_v<NumericType>)
 		{
-			if (!GetPersistentState().bIsInGameLayer && !Interface->GetIndicateNearlyInteger())
+			if (!GetPersistentState().IsProjectContent() && !Interface->GetIndicateNearlyInteger())
 			{
 				Interface->SetIndicateNearlyInteger(true);
 				bCachedValueStringDirty = true;
