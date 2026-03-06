@@ -2,13 +2,14 @@
 
 #include "Android/AndroidPlatformMemory.h"
 #include "Android/AndroidHeapProfiling.h"
+#include "Async/UniqueLock.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/MallocBinned.h"
 #include "HAL/MallocBinned2.h"
 #include "HAL/MallocBinned3.h"
 #include "HAL/MallocMimalloc.h"
 #include "HAL/MallocAnsi.h"
-#include "Misc/ScopeLock.h"
+#include "HAL/PlatformMutex.h"
 #include "unistd.h"
 #include <jni.h>
 #include <sys/sysinfo.h>
@@ -508,8 +509,8 @@ void* FAndroidPlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 	void* Ptr;
 	if (USE_MALLOC_BINNED2)
 	{
-		static FCriticalSection CriticalSection;
-		FScopeLock Lock(&CriticalSection);
+		static UE::FPlatformRecursiveMutex Mutex;
+		UE::TUniqueLock Lock(Mutex);
 
 		const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
 

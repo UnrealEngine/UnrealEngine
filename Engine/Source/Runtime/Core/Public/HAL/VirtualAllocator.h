@@ -3,10 +3,10 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "HAL/CriticalSection.h"
+#include "Async/UniqueLock.h"
 #include "HAL/ThreadSafeCounter.h"
+#include "HAL/PlatformMutex.h"
 #include "HAL/PlatformProcess.h"
-#include "Misc/ScopeLock.h"
 #include "Templates/AlignmentTemplates.h"
 
 class FVirtualAllocator
@@ -24,7 +24,7 @@ class FVirtualAllocator
 		FFreeLink* FirstFree = nullptr;
 	};
 
-	FCriticalSection CriticalSection;
+	UE::FPlatformRecursiveMutex Mutex;
 
 	uint8* LowAddress;
 	uint8* HighAddress;
@@ -68,6 +68,7 @@ class FVirtualAllocator
 				RecycledLinks = NewLink;
 			}
 			LinkSize += MaximumAlignment;
+			checkSlow(RecycledLinks); // To suppress a static analysis warning about RecycledLinks being null below.
 		}
 
 		FFreeLink* Link = RecycledLinks;
@@ -151,7 +152,7 @@ public:
 		}
 		FPerBlockSize& Block = Blocks[BlockIndex];
 
-		FScopeLock Lock(&CriticalSection);
+		UE::TUniqueLock Lock(Mutex);
 
 
 		uint8* Result;
@@ -210,7 +211,7 @@ public:
 		size_t AlignedSize = size_t(1) << BlockIndex;
 
 		FPerBlockSize& Block = Blocks[BlockIndex];
-		FScopeLock Lock(&CriticalSection);
+		UE::TUniqueLock Lock(Mutex);
 		FreeVirtualByBlock(Ptr, Block, AlignedSize);
 	}
 
@@ -234,7 +235,7 @@ public:
 
 	void GetStats(FVirtualAllocatorStats& OutStats)
 	{
-		FScopeLock Lock(&CriticalSection);
+		UE::TUniqueLock Lock(Mutex);
 		OutStats.PageSize = PageSize;
 		OutStats.MaximumAlignment = MaximumAlignment;
 		OutStats.VMSpaceTotal = HighAddress - LowAddress;
@@ -249,3 +250,8 @@ public:
 		}
 	}
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#	include "HAL/CriticalSection.h"
+#	include "Misc/ScopeLock.h"
+#endif
