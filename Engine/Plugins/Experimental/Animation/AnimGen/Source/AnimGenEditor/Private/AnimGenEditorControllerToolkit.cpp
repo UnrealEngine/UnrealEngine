@@ -1296,6 +1296,7 @@ namespace UE::AnimGen::Editor
 				ConfigObject->SetNumberField(TEXT("DenoiserHiddenUnitNum"), Controller->TrainingSettings->DenoiserHiddenUnitNum);
 
 				ConfigObject->SetNumberField(TEXT("IterationNum"), Controller->TrainingSettings->NumberOfIterations);
+				ConfigObject->SetNumberField(TEXT("IterationDistillNum"), Controller->TrainingSettings->NumberOfDistillationIterations);
 				ConfigObject->SetNumberField(TEXT("WarmupIterations"), Controller->TrainingSettings->WarmupIterations);
 				ConfigObject->SetNumberField(TEXT("LearningRate"), Controller->TrainingSettings->LearningRate);
 				ConfigObject->SetNumberField(TEXT("BatchSize"), Controller->TrainingSettings->BatchSize);
@@ -1305,7 +1306,6 @@ namespace UE::AnimGen::Editor
 				ConfigObject->SetNumberField(TEXT("MaxPoseNoiseScale"), Controller->TrainingSettings->MaxPoseNoiseScale);
 				ConfigObject->SetNumberField(TEXT("MinPoseNoiseScale"), Controller->TrainingSettings->MinPoseNoiseScale);
 				ConfigObject->SetNumberField(TEXT("ControlNoiseScale"), Controller->TrainingSettings->ControlNoiseScale);
-				ConfigObject->SetNumberField(TEXT("StudentForcingRate"), Controller->TrainingSettings->StudentForcingRate);
 
 				TArray<TSharedPtr<FJsonValue>> JSONRangeSequenceNames;
 				JSONRangeSequenceNames.Reserve(TotalRangeNum);
@@ -1367,7 +1367,7 @@ namespace UE::AnimGen::Editor
 
 				// Reset Iterations
 
-				MaxIterations = Controller->TrainingSettings->NumberOfIterations;
+				MaxIterations = Controller->TrainingSettings->NumberOfIterations + Controller->TrainingSettings->NumberOfDistillationIterations;
 				Iteration = 0;
 				StartTrainingTimeIteration = -1;
 
