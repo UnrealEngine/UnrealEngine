@@ -19,6 +19,11 @@
 template <typename FuncType>
 class TFunction;
 
+struct FDefaultTSDelegateUserPolicy;
+
+template <typename FuncType, typename UserPolicy>
+class TMulticastDelegateRegistration;
+
 /**
 * iOS implementation of the misc OS functions
 **/
@@ -45,6 +50,9 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 	static bool DeleteStoredValue(const FString& InStoreId, const FString& InSectionName, const FString& InKeyName);
 	static bool DeleteStoredSection(const FString& InStoreId, const FString& InSectionName);
 	static void GetValidTargetPlatforms(class TArray<class FString>& TargetPlatformNames);
+	static ENetworkConnectionType GetNetworkConnectionType();
+	static bool IsDataSavingNetworkConnection();
+	static bool HasActiveWiFiConnection();
 	static const TCHAR* GamePersistentDownloadDir();
     static bool HasSeparateChannelForDebugOutput();
 
@@ -238,7 +246,26 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 
 	static bool RequestDeviceCheckToken(TFunction<void(const TArray<uint8>&)> QuerySucceededFunc, TFunction<void(const FString&, const FString&)> QueryFailedFunc);
 	
-   
+	// Information about the properties of the network that a connection uses.
+	struct FNetworkConnectionCharacteristics
+	{
+		// Indndicating whether the used network interface has a DNS server configured.
+		bool bSupportsDNS   : 1 = false;
+		// Indicating whether the used network interface can route IPv4 traffic.
+		bool bSupportsIPv4  : 1 = false;
+		// Indicating whether the used network interface can route IPv6 traffic.
+		bool bSupportsIPv6  : 1 = false;
+		// Indicating whether the used network interface is in Low Data Mode.
+		// It is applicable to both WiFi & cellular connections.
+		bool bIsConstrained : 1 = false;
+		// Indicating whether the used network interface is considered
+		// expensive, such as cellular or a personal hotspot.
+		bool bIsExpensive   : 1 = false;
+	};
+	// Thread-safe event that is fired from a task-thread.
+	static TMulticastDelegateRegistration<void(FNetworkConnectionCharacteristics), FDefaultTSDelegateUserPolicy>& OnNetworkConnectionCharacteristicsChanged();
+	static FNetworkConnectionCharacteristics GetNetworkConnectionCharacteristics();
+    
 	FORCEINLINE static void ChooseHDRDeviceAndColorGamut(uint32 DeviceId, uint32 DisplayNitLevel, EDisplayOutputFormat& OutputDevice, EDisplayColorGamut& ColorGamut)
 	{
 		// Linear output to Apple's specific format.

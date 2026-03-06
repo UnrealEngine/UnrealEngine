@@ -31,11 +31,6 @@
 
 #define UE_DEBUG_BREAK_IMPL() PLATFORM_BREAK()
 
-template <typename FuncType, typename UserPolicy>
-class TMulticastDelegateRegistration;
-
-struct FDefaultTSDelegateUserPolicy;
-
 /**
 * Apple implementation of the misc OS functions
 **/
@@ -88,28 +83,4 @@ struct CORE_API FApplePlatformMisc : public FGenericPlatformMisc
 	static void ReleaseAutoreleasePool(void *Pool);
 	
 	static CORE_API void SetEnvironmentVar(const TCHAR* InVariableName, const TCHAR* Value);
-	
-	static ENetworkConnectionType GetNetworkConnectionType();
-	static bool IsDataSavingNetworkConnection();
-	static bool HasActiveWiFiConnection();
-	
-	// Information about the properties of the network that a connection uses.
-	struct FNetworkConnectionCharacteristics
-	{
-		// Indndicating whether the used network interface has a DNS server configured.
-		bool bSupportsDNS   : 1 = false;
-		// Indicating whether the used network interface can route IPv4 traffic.
-		bool bSupportsIPv4  : 1 = false;
-		// Indicating whether the used network interface can route IPv6 traffic.
-		bool bSupportsIPv6  : 1 = false;
-		// Indicating whether the used network interface is in Low Data Mode.
-		// It is applicable to both WiFi & cellular connections.
-		bool bIsConstrained : 1 = false;
-		// Indicating whether the used network interface is considered
-		// expensive, such as cellular or a personal hotspot.
-		bool bIsExpensive   : 1 = false;
-	};
-	// Thread-safe event that is fired from a task-thread.
-	static TMulticastDelegateRegistration<void(FNetworkConnectionCharacteristics), FDefaultTSDelegateUserPolicy>& OnNetworkConnectionCharacteristicsChanged();
-	static FNetworkConnectionCharacteristics GetNetworkConnectionCharacteristics();
 };

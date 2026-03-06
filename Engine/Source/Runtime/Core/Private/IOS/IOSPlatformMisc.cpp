@@ -8,6 +8,7 @@
 
 #include "Apple/AppleStringUtils.h"
 #include "Apple/ApplePlatformMisc.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "Apple/ApplePlatformCrashContext.h"
 #include "Delegates/Delegate.h"
 #include "HAL/ExceptionHandling.h"
@@ -54,6 +55,7 @@
 #endif
 
 #import <UserNotifications/UserNotifications.h>
+#import <Network/Network.h>
 
 #include <sys/sysctl.h> // sysctlbyname
 
@@ -96,6 +98,101 @@ static int32 GetFreeMemoryMB()
 	FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
 	return MemoryStats.AvailablePhysical / 1024 / 1024;
 }
+
+namespace UE::FIOSPlatformMisc
+{
+	// Used to monitor network state. Replaces the deprecated SCNetworkReachability API.
+	// Note: defined here to not force objcisims into the header which is included on non-objc platforms
+	static nw_path_monitor_t PathMonitor = nullptr;
+	static nw_path_t CachedNetworkPath = nullptr;
+	static ENetworkConnectionType LastReportedNetworkType = ENetworkConnectionType::Unknown;
+	static ::FIOSPlatformMisc::FNetworkConnectionCharacteristics CachedConnectionCharacteristics;
+
+	static TMulticastDelegate<void(::FIOSPlatformMisc::FNetworkConnectionCharacteristics), FDefaultTSDelegateUserPolicy> OnNetworkConnectionCharacteristicsChanged;
+
+	// This is called from a whatever task graph thread picks.
+	static void NotifyAboutNetworkConnectionCharacteristicsChange(nw_path_t InPath)
+	{
+		::FIOSPlatformMisc::FNetworkConnectionCharacteristics Details;
+		
+		Details.bSupportsDNS   = nw_path_has_dns(InPath);
+		Details.bSupportsIPv4  = nw_path_has_ipv4(InPath);
+		Details.bSupportsIPv6  = nw_path_has_ipv6(InPath);
+		Details.bIsConstrained = nw_path_is_constrained(InPath);
+		Details.bIsExpensive   = nw_path_is_expensive(InPath);
+		
+		// Path's reference count was increased to guarantee it lives
+		// til this moment of time. Refer to nw_path_monitor_set_update_handler
+		// callback below. However, we just used it, so:
+		nw_release(InPath);
+
+		CachedConnectionCharacteristics = Details;
+		OnNetworkConnectionCharacteristicsChanged.Broadcast(Details);
+	}
+
+	static ENetworkConnectionType CheckNetworkConnectionType()
+	{
+		nw_path_t MyPath = UE::FIOSPlatformMisc::CachedNetworkPath;
+		if (MyPath == nullptr)
+		{
+			UE_LOG(LogInit, Warning, TEXT("Network path currently NOT set"));
+			return ENetworkConnectionType::Unknown;
+		}
+		
+		nw_path_status_t PathStatus = nw_path_get_status(MyPath);
+		if (PathStatus != nw_path_status_satisfied)
+		{
+			if (PathStatus == nw_path_status_invalid)
+			{
+				UE_LOG(LogInit, Warning, TEXT("Network path is invalid"));
+				return ENetworkConnectionType::None;
+			}
+			
+			// Basically, if there's _no_ network interfaces available, assume it's in airplane mode.
+			// Note: if you have wifi enabled - but airplane mode also enabled, that will NOT be detected
+			//       as airplane mode as you still have a valid network path.
+			__block bool HasAnInterface = false;
+			nw_path_enumerate_interfaces(MyPath, (nw_path_enumerate_interfaces_block_t) ^ (nw_interface_t Interface)
+			{
+				const char* Name = nw_interface_get_name(Interface);
+				// UE_LOG(LogIOS, Log, TEXT("NW path monitor available interface: %s"), *FString(Name));
+				HasAnInterface = true;
+				return false;
+			});
+			
+			if (!HasAnInterface)
+			{
+				return ENetworkConnectionType::AirplaneMode;
+			}
+			return ENetworkConnectionType::None;
+		}
+		else
+		{
+			// If satisfied detect the type of connection or maybe use isExpensive???
+			bool bHasActiveWiFiConnection = nw_path_uses_interface_type(MyPath, nw_interface_type_wifi);
+			bool bHasActiveCellConnection = nw_path_uses_interface_type(MyPath, nw_interface_type_cellular);
+			bool bHasActiveWiredConnection = nw_path_uses_interface_type(MyPath, nw_interface_type_wired);
+
+			if (bHasActiveWiFiConnection)
+			{
+				return ENetworkConnectionType::WiFi;
+			}
+			else if (bHasActiveCellConnection)
+			{
+				return ENetworkConnectionType::Cell;
+			}
+			else if (bHasActiveWiredConnection)
+			{
+				return ENetworkConnectionType::Ethernet;
+			}
+			else
+			{
+				// For now, mw_interface_type_loopback and nw_interface_type_other return "Unknown"
+				return ENetworkConnectionType::Unknown;
+			}
+		}
+	}
+} // UE::FIOSPlatformMisc
 
 void FIOSPlatformMisc::PlatformInit()
 {
@@ -191,9 +288,55 @@ void FIOSPlatformMisc::PlatformInit()
 		NSLog(@"Error excluding %@ from backup %@",[URL lastPathComponent], error);
 	}
 	
-	FApplePlatformMisc::PlatformInit();
+	// start monitoring network status
+	UE::FIOSPlatformMisc::PathMonitor = nw_path_monitor_create();
+	nw_path_monitor_set_update_handler(
+		UE::FIOSPlatformMisc::PathMonitor, 
+		^(nw_path_t InPath)
+		{
+			bool bIsConstrained = nw_path_is_constrained(InPath);
+			bool bIsExpensive   = nw_path_is_expensive(InPath);
+
+			UE_LOG(LogInit, Log, TEXT("Network path changed (IsConstrained=%d, IsExpensive=%d)"), bIsConstrained, bIsExpensive);
+			
+			// cache the path we get
+			if (UE::FIOSPlatformMisc::PathMonitor != nullptr)
+			{
+				nw_release(UE::FIOSPlatformMisc::CachedNetworkPath);
+			}
+			UE::FIOSPlatformMisc::CachedNetworkPath = InPath;
+			nw_retain(UE::FIOSPlatformMisc::CachedNetworkPath);
+			if (FTaskGraphInterface::IsRunning())
+			{
+				ENetworkConnectionType ConnectionType = UE::FIOSPlatformMisc::CheckNetworkConnectionType();
+				if (ConnectionType != UE::FIOSPlatformMisc::LastReportedNetworkType)
+				{
+					UE::FIOSPlatformMisc::LastReportedNetworkType = ConnectionType;
+					FFunctionGraphTask::CreateAndDispatchWhenReady([ConnectionType]() {
+						FCoreDelegates::OnNetworkConnectionChanged.Broadcast(ConnectionType);
+					}, TStatId(), nullptr, ENamedThreads::GameThread);
+				}
+				
+				// Adding a reference, so path survives to the task body.
+				nw_retain(InPath);
+				FFunctionGraphTask::CreateAndDispatchWhenReady(
+				// nw_path_t is actually a pointer, so captured by value.
+				[InPath] ()
+				{
+					UE::FIOSPlatformMisc::NotifyAboutNetworkConnectionCharacteristicsChange(InPath);
+				}, TStatId());
+			}
+		}
+	);
+	
+	nw_path_monitor_set_queue(UE::FIOSPlatformMisc::PathMonitor, dispatch_get_main_queue());
+	nw_path_monitor_start(UE::FIOSPlatformMisc::PathMonitor);
 }
 
+TMulticastDelegateRegistration<void(FIOSPlatformMisc::FNetworkConnectionCharacteristics), FDefaultTSDelegateUserPolicy>& FIOSPlatformMisc::OnNetworkConnectionCharacteristicsChanged()
+{
+	return UE::FIOSPlatformMisc::OnNetworkConnectionCharacteristicsChanged;
+}
 
 // Defines the PlatformFeatures module name for iOS, used by PlatformFeatures.h.
 const TCHAR* FIOSPlatformMisc::GetPlatformFeaturesModuleName()
@@ -1802,6 +1945,39 @@ void FIOSPlatformMisc::GetValidTargetPlatforms(TArray<FString>& TargetPlatformNa
 #else
 	TargetPlatformNames.Add(FIOSPlatformProperties::PlatformName());
 #endif
+}
+
+ENetworkConnectionType FIOSPlatformMisc::GetNetworkConnectionType()
+{
+	static TOptional<ENetworkConnectionType> ConnectionType = {};
+	static double LastCheckTime = 0;
+
+	const double CurrentTime = FPlatformTime::Seconds();
+	const double CheckInterval = 0.2;
+
+	if (!ConnectionType.IsSet() || CurrentTime >= LastCheckTime + CheckInterval)
+	{
+		ConnectionType = UE::FIOSPlatformMisc::CheckNetworkConnectionType();
+		LastCheckTime = CurrentTime;
+	}
+
+	ensure(ConnectionType.IsSet());
+	return ConnectionType.GetValue();
+}
+
+bool FIOSPlatformMisc::IsDataSavingNetworkConnection()
+{
+	return GetNetworkConnectionCharacteristics().bIsConstrained;
+}
+
+FIOSPlatformMisc::FNetworkConnectionCharacteristics FIOSPlatformMisc::GetNetworkConnectionCharacteristics()
+{
+	return UE::FIOSPlatformMisc::CachedConnectionCharacteristics;
+}
+
+bool FIOSPlatformMisc::HasActiveWiFiConnection()
+{
+    return GetNetworkConnectionType() == ENetworkConnectionType::WiFi;
 }
 
 FString FIOSPlatformMisc::GetCPUVendor()
