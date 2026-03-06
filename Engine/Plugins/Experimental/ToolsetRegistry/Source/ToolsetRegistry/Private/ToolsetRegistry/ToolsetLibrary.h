@@ -53,8 +53,8 @@ public:
 // Provides workarounds for the lack of async tool call support. Once we have that,
 // we should remove these functions and implement a tool that directly takes a screenshot and
 // returns a ToolsetImage.
-UCLASS(BlueprintType)
-class TOOLSETREGISTRY_API UToolsetLibraryTemp : public UBlueprintFunctionLibrary
+UCLASS(BlueprintType, MinimalAPI)
+class UToolsetLibraryTemp : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:

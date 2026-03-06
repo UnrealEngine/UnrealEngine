@@ -12,8 +12,8 @@ class FJsonObject;
 class IConsoleObject;
 
 /// Contains tools that query or modify the state of the Unreal Editor application.
-UCLASS(BlueprintType)
-class TOOLSETREGISTRY_API UEditorAppToolset : public UToolsetDefinition
+UCLASS(BlueprintType, MinimalAPI)
+class UEditorAppToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()
 public:
