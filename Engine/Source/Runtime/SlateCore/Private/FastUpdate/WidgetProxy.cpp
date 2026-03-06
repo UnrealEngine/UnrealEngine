@@ -297,7 +297,7 @@ FWidgetProxy::FUpdateResult FWidgetProxy::Repaint(const FPaintArgs& PaintArgs, F
 		OutDrawElements.PopPixelSnappingMethod();
 	}
 
-	OutDrawElements.SetIsInGameLayer(MyState.bIsInGameLayer);
+	OutDrawElements.SetIsInProjectContent(MyState.IsProjectContent());
 	return FUpdateResult{ PrevLayerId, NewLayerId };
 }
 

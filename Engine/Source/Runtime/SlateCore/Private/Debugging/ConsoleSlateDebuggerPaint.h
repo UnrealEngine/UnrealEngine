@@ -56,7 +56,8 @@ private:
 	FAutoConsoleCommand ToggleWidgetsNameListCommand;
 	FAutoConsoleVariableRef MaxNumberOfWidgetInListRefCVar;
 	FAutoConsoleVariableRef LogWarningIfWidgetIsPaintedMoreThanOnceRefCVar;
-	FAutoConsoleVariableRef OnlyGameWindowRefCVar;
+	FAutoConsoleVariableRef OnlyProjectContentRefCVar;
+	FAutoConsoleVariableDeprecated OnlyGameWindowDepCVar;
 	FAutoConsoleVariableRef OnlyInvalidationRootRefCVar;
 	FAutoConsoleVariableRef DrawBorderEnabledRefCVar;
 	FAutoConsoleVariableRef DrawFillEnabledRefCVar;

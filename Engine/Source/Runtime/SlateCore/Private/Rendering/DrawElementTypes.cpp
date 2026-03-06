@@ -35,7 +35,7 @@ static void HandleApplyDisabledEffectOnWidgetsToggled(IConsoleVariable* CVar)
 static FAutoConsoleVariableRef CVarApplyDisabledEffectOnWidgets(
 	TEXT("Slate.ApplyDisabledEffectOnWidgets"),
 	bApplyDisabledEffectOnWidgets,
-	TEXT("If true, disabled game-layer widgets will have alpha multiplied by 0.45."),
+	TEXT("If true, disabled widgets will have alpha multiplied by 0.45 (applies to project content only, not editor)."),
 	FConsoleVariableDelegate::CreateStatic(&HandleApplyDisabledEffectOnWidgetsToggled)
 );
 
@@ -153,7 +153,7 @@ static bool ShouldCull(const FSlateWindowElementList& ElementList, const FPaintG
 
 void FSlateDrawElement::Init(FSlateWindowElementList& ElementList, EElementType InElementType, uint32 InLayer, const FPaintGeometry& PaintGeometry, ESlateDrawEffect InDrawEffects)
 {
-	if (ElementList.GetIsInGameLayer() && !bApplyDisabledEffectOnWidgets)
+	if (ElementList.IsInProjectContent() && !bApplyDisabledEffectOnWidgets)
 	{
 		InDrawEffects &= ~ESlateDrawEffect::DisabledEffect;
 	}
