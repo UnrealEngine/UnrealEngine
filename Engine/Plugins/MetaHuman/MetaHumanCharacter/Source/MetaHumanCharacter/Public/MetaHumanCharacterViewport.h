@@ -102,6 +102,9 @@ public:
 	TSoftObjectPtr<UWorld> CustomLightingEnvironment;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
+	FString CustomLightingEnvironmentKey;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	FLinearColor BackgroundColor = FLinearColor::White;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport", meta = (UIMin = "-270", UIMax = "270", ClampMin = "-270", ClampMax = "270"))

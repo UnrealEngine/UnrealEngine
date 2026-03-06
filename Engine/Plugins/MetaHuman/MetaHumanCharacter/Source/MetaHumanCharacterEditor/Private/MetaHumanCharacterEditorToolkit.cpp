@@ -282,7 +282,7 @@ void FMetaHumanCharacterEditorToolkit::OnClose()
 	// Close any color picker opened during an edit session
 	DestroyColorPicker();
 
-	UnloadCustomLightingEnvironment(CurrentlySelectedLightingEnvironment);
+	UnloadCustomLightingEnvironment();
 
 	// Remove all of the streaming levels
 	PreviewScene->GetWorld()->ClearStreamingLevels();
@@ -437,12 +437,41 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 		FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/L_PostProcessing.L_PostProcessing"))
 	};
 
-	LoadPostProcessScenariosInWorld(BaseEnvironment, TonemapperEnvironement);
-	LoadLightingScenariosInWorld(LightingScenarioPaths);
-
 	ResidentLevelPaths.Append(LightingScenarioPaths);
 	ResidentLevelPaths.Add(BaseEnvironment);
 	ResidentLevelPaths.Add(TonemapperEnvironement);
+
+	EnsureValidLightingEnvIsSelected();
+	LoadPostProcessScenariosInWorld(BaseEnvironment, TonemapperEnvironement);
+	LoadLightingScenariosInWorld(LightingScenarioPaths);
+
+	IAssetRegistry::Get()->OnAssetUpdated().AddSPLambda(this, [this](const FAssetData& InAssetData)
+	{
+		if (InAssetData.AssetClassPath != UWorld::StaticClass()->GetClassPathName())
+		{
+			return;
+		}
+
+		UMetaHumanCharacter* Character = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+		check(Character);
+		if (Character->ViewportSettings.CustomLightingEnvironment.ToSoftObjectPath() == InAssetData.GetSoftObjectPath())
+		{
+			OnEnvironmentChanged();
+		}
+	});
+
+	UMetaHumanCharacterEditorSettings* Settings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
+	check(Settings);
+	if (!Settings->OnCustomLightPresetsChanged.IsBoundToObject(this))
+	{
+		Settings->OnCustomLightPresetsChanged.AddSPLambda(this, [this]()
+		{
+			if (EnsureValidLightingEnvIsSelected())
+			{
+				OnEnvironmentChanged();
+			}
+		});
+	}
 }
 
 void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
@@ -861,7 +890,7 @@ void FMetaHumanCharacterEditorToolkit::OnEnvironmentChanged()
 {
 	check(PreviewScene->GetWorld());
 	FMetaHumanCharacterViewportSettings CharacterViewportSettings = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit()->ViewportSettings;
-	
+
 	FString NewStudioEnvironmentName;
 	if (CharacterViewportSettings.CharacterEnvironment == EMetaHumanCharacterEnvironment::Custom && !CharacterViewportSettings.CustomLightingEnvironment.IsNull())
 	{
@@ -875,7 +904,7 @@ void FMetaHumanCharacterEditorToolkit::OnEnvironmentChanged()
 	PostProcessLevels[0]->SetShouldBeVisibleInEditor(CharacterViewportSettings.CharacterEnvironment != EMetaHumanCharacterEnvironment::Custom);
 	PostProcessLevels[1]->SetShouldBeVisibleInEditor(CharacterViewportSettings.bTonemapperEnabled);
 
-	UnloadCustomLightingEnvironment(CurrentlySelectedLightingEnvironment);
+	UnloadCustomLightingEnvironment();
 
 	bool bLevelAlreadyLoaded = false;
 
@@ -903,7 +932,7 @@ void FMetaHumanCharacterEditorToolkit::OnEnvironmentChanged()
 
 	if (!bLevelAlreadyLoaded && CharacterViewportSettings.CharacterEnvironment == EMetaHumanCharacterEnvironment::Custom && !CharacterViewportSettings.CustomLightingEnvironment.IsNull())
 	{
-		CurrentlySelectedLightingEnvironment = LoadCustomLightingEnvironment(CharacterViewportSettings.CustomLightingEnvironment.ToSoftObjectPath());
+		LoadCustomLightingEnvironment(CharacterViewportSettings.CustomLightingEnvironment.ToSoftObjectPath());
 	}
 
 	PreviewScene->GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Full);
@@ -1684,10 +1713,8 @@ void FMetaHumanCharacterEditorToolkit::LoadPostProcessScenariosInWorld(const FSo
 	PostProcessLevels.Add(TonemapperLevel);
 }
 
-FLoadedLightingEnvironment FMetaHumanCharacterEditorToolkit::LoadCustomLightingEnvironment(const FSoftObjectPath& EnvironmentPath)
+void FMetaHumanCharacterEditorToolkit::LoadCustomLightingEnvironment(const FSoftObjectPath& EnvironmentPath)
 {
-	FLoadedLightingEnvironment LightingEnvironment;
-
 	ULevelStreaming* MainLevel = LoadLevelInWorld(EnvironmentPath);
 	if (!IsValid(MainLevel))
 	{
@@ -1695,9 +1722,9 @@ FLoadedLightingEnvironment FMetaHumanCharacterEditorToolkit::LoadCustomLightingE
 		FormatArguments.Add(TEXT("EnvPackage"), FText::FromString(FPackageName::ObjectPathToPackageName(EnvironmentPath.ToString())));
 		FMessageLog(UE::MetaHuman::MessageLogName).Error(FText::Format(LOCTEXT("FailedToCreateStreamingLevel", "Failed to create streaming level of ({EnvPackage})"), FormatArguments));
 		FMessageLog(UE::MetaHuman::MessageLogName).Open();
-		return LightingEnvironment;
+		return;
 	}
-	LightingEnvironment.StreamingLevels.Add(MainLevel);
+	SelectedCustomLightingEnvStreamingLevels.Add(MainLevel);
 
 	UWorld* OuterWorld = MainLevel->GetWorldAsset().LoadSynchronous();
 	if (IsValid(OuterWorld))
@@ -1726,7 +1753,7 @@ FLoadedLightingEnvironment FMetaHumanCharacterEditorToolkit::LoadCustomLightingE
 				ULevelStreaming* SubLevel = LoadLevelInWorld(SubLevelPath);
 				if (IsValid(SubLevel))
 				{
-					LightingEnvironment.StreamingLevels.Add(SubLevel);
+					SelectedCustomLightingEnvStreamingLevels.Add(SubLevel);
 				}
 				else
 				{
@@ -1741,20 +1768,18 @@ FLoadedLightingEnvironment FMetaHumanCharacterEditorToolkit::LoadCustomLightingE
 		ResetLoaders(OuterWorld->GetPackage());
 	}
 
-	for (TWeakObjectPtr<ULevelStreaming>& Level: LightingEnvironment.StreamingLevels)
+	for (TWeakObjectPtr<ULevelStreaming>& Level: SelectedCustomLightingEnvStreamingLevels)
 	{
 		if (Level.IsValid())
 		{
 			Level->SetShouldBeVisibleInEditor(true);
 		}
 	}
-
-	return LightingEnvironment;
 }
 
-void FMetaHumanCharacterEditorToolkit::UnloadCustomLightingEnvironment(FLoadedLightingEnvironment& InLoadedLightingEnvironment)
+void FMetaHumanCharacterEditorToolkit::UnloadCustomLightingEnvironment()
 {
-	for (TWeakObjectPtr<ULevelStreaming>& Level : InLoadedLightingEnvironment.StreamingLevels)
+	for (TWeakObjectPtr<ULevelStreaming>& Level : SelectedCustomLightingEnvStreamingLevels)
 	{
 		if (Level.IsValid())
 		{
@@ -1763,7 +1788,67 @@ void FMetaHumanCharacterEditorToolkit::UnloadCustomLightingEnvironment(FLoadedLi
 			Level->SetIsRequestingUnloadAndRemoval(true);
 		}
 	}
-	InLoadedLightingEnvironment.StreamingLevels.Empty();
+	SelectedCustomLightingEnvStreamingLevels.Empty();
+}
+
+bool FMetaHumanCharacterEditorToolkit::EnsureValidLightingEnvIsSelected() const
+{
+	bool bShouldUpdateEnvironment = false;
+	UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+	check(Character);
+
+	if (Character->ViewportSettings.CharacterEnvironment == EMetaHumanCharacterEnvironment::Custom)
+	{
+		const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+		check(Settings);
+		bool bFound = false;
+		// Find by Key Match first, only if a key match not found we assume that it might be a key rename
+		for (const TPair<FString, TSoftObjectPtr<UWorld>>& CustomLightPreset: Settings->CustomLightPresets)
+		{
+			// Key matching
+			if (Character->ViewportSettings.CustomLightingEnvironmentKey == CustomLightPreset.Key)
+			{
+				// If lighting map asset aka value is changed in CustomLightPresets Pair
+				if (Character->ViewportSettings.CustomLightingEnvironment != CustomLightPreset.Value)
+				{
+					Character->ViewportSettings.CustomLightingEnvironment = CustomLightPreset.Value;
+					Character->MarkPackageDirty();
+					bShouldUpdateEnvironment = true;
+				}
+				bFound = true;
+				break;
+			}
+		}
+		if (!bFound)
+		{
+			for (const TPair<FString, TSoftObjectPtr<UWorld>>& CustomLightPreset: Settings->CustomLightPresets)
+			{
+				// Value matching
+				if (Character->ViewportSettings.CustomLightingEnvironment == CustomLightPreset.Value)
+				{
+					// If lighting map display name aka key is changed in CustomLightPresets Pair
+					if (Character->ViewportSettings.CustomLightingEnvironmentKey != CustomLightPreset.Key)
+					{
+						Character->ViewportSettings.CustomLightingEnvironmentKey = CustomLightPreset.Key;
+						Character->MarkPackageDirty();
+					}
+					bFound = true;
+					break;
+				}
+			}
+		}
+
+		if (!bFound || Character->ViewportSettings.CustomLightingEnvironment.IsNull())
+		{
+			Character->ViewportSettings.CharacterEnvironment = EMetaHumanCharacterEnvironment::Studio;
+			Character->ViewportSettings.CustomLightingEnvironmentKey.Reset();
+			Character->ViewportSettings.CustomLightingEnvironment.Reset();
+			Character->MarkPackageDirty();
+			bShouldUpdateEnvironment = true;
+		}
+	}
+
+	return bShouldUpdateEnvironment;
 }
 
 void FMetaHumanCharacterEditorToolkit::RefreshPreview()

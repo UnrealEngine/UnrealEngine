@@ -9,11 +9,6 @@ enum class EMetaHumanQualityLevel : uint8;
 enum class ERequestTextureResolution : int32;
 enum class EMetaHumanRigType : uint8;
 
-struct FLoadedLightingEnvironment
-{
-	TArray<TWeakObjectPtr<ULevelStreaming>> StreamingLevels;
-};
-
 class FMetaHumanCharacterEditorToolkit : public FBaseAssetToolkit
 {
 public:
@@ -93,9 +88,14 @@ private:
 	/**This function is called on PostInitEditor when we need to load all of the PostProcess scenarios that we use in viewport*/
 	void LoadPostProcessScenariosInWorld(const FSoftObjectPath& BaseLevelPath, const FSoftObjectPath& TonemapperLevelPath);
 
-	FLoadedLightingEnvironment LoadCustomLightingEnvironment(const FSoftObjectPath& EnvironmentPath);
+	void LoadCustomLightingEnvironment(const FSoftObjectPath& EnvironmentPath);
 
-	void UnloadCustomLightingEnvironment(FLoadedLightingEnvironment& InLoadedLightingEnvironment);
+	void UnloadCustomLightingEnvironment();
+
+	/** Ensures that a valid lighting environment is selected if selected CustomLightPreset is updated or became invalid
+	 * @return True if environment needs update, else false
+	 */
+	bool EnsureValidLightingEnvIsSelected() const;
 
 	/**Changes lighting environment by streaming lighting scenario in the world*/
 	UE_DEPRECATED(5.7, "Deprecated! Please use OnEnvironmentChanged.")
@@ -181,5 +181,5 @@ private:
 
 	/** Protected levels that should never be unloaded during unloading of custom lighting environment */
 	TSet<FSoftObjectPath> ResidentLevelPaths;
-	FLoadedLightingEnvironment CurrentlySelectedLightingEnvironment;
+	TArray<TWeakObjectPtr<ULevelStreaming>> SelectedCustomLightingEnvStreamingLevels;
 };

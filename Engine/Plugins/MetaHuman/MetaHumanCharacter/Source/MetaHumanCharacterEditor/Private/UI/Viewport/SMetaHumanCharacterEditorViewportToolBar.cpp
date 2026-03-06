@@ -72,17 +72,14 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 	TSharedPtr<FString> InitiallySelectedCustomLightPreset;
 	if (MetaHumanCharacter->ViewportSettings.CharacterEnvironment == EMetaHumanCharacterEnvironment::Custom)
 	{
-		const UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetDefault<UMetaHumanCharacterEditorSettings>();
-		if (const FString* CurrentlySelectedCustomLightPreset = MetaHumanEditorSettings->CustomLightPresets.FindKey(MetaHumanCharacter->ViewportSettings.CustomLightingEnvironment))
+		const TSharedPtr<FString>* Found = CustomLightPresetComboBoxOptions.FindByPredicate([&CustomLightingEnvironmentKey = MetaHumanCharacter->ViewportSettings.CustomLightingEnvironmentKey](const TSharedPtr<FString>& CustomLightPresetComboBoxOption)
 		{
-			for (const TSharedPtr<FString>& CustomLightPresetComboBoxOption: CustomLightPresetComboBoxOptions)
-			{
-				if (*CustomLightPresetComboBoxOption == *CurrentlySelectedCustomLightPreset)
-				{
-					InitiallySelectedCustomLightPreset = CustomLightPresetComboBoxOption;
-					break;
-				}
-			}
+			return CustomLightPresetComboBoxOption.IsValid() && *CustomLightPresetComboBoxOption == CustomLightingEnvironmentKey;
+		});
+
+		if (Found)
+		{
+			InitiallySelectedCustomLightPreset = *Found;
 		}
 	}
 
@@ -168,6 +165,7 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 								check(MetaHumanCharacter);
 								const UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetDefault<UMetaHumanCharacterEditorSettings>();
 								MetaHumanCharacter->ViewportSettings.CustomLightingEnvironment = MetaHumanEditorSettings->CustomLightPresets.FindChecked(InItem);
+								MetaHumanCharacter->ViewportSettings.CustomLightingEnvironmentKey = InItem;
 								MetaHumanCharacter->ViewportSettings.CharacterEnvironment = EMetaHumanCharacterEnvironment::Custom;
 
 								if (TSharedPtr<SMetaHumanCharacterEditorTileView<EMetaHumanCharacterEnvironment>> CharacterEnvironmentTileView = WeakCharacterEnvironmentTileView.Pin())
@@ -272,6 +270,7 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 
 									MetaHumanCharacter->ViewportSettings.CharacterEnvironment = EMetaHumanCharacterEnvironment::Custom;
 									MetaHumanCharacter->ViewportSettings.CustomLightingEnvironment = CastChecked<UWorld>(DuplicatedAsset);
+									MetaHumanCharacter->ViewportSettings.CustomLightingEnvironmentKey = UniqueKey;
 
 									if (TSharedPtr<SMetaHumanCharacterEditorTileView<EMetaHumanCharacterEnvironment>> CharacterEnvironmentTileView = WeakCharacterEnvironmentTileView.Pin())
 									{
@@ -525,9 +524,7 @@ FToolMenuEntry CreateEnvironmentSubmenu()
 									}
 									else
 									{
-										const UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetDefault<UMetaHumanCharacterEditorSettings>();
-										const FString* SelectedCustomLightPreset = MetaHumanEditorSettings->CustomLightPresets.FindKey(MetaHumanCharacter->ViewportSettings.CustomLightingEnvironment);
-										return FText::FromString(SelectedCustomLightPreset ? *SelectedCustomLightPreset : TEXT(""));
+										return FText::FromString(MetaHumanCharacter->ViewportSettings.CustomLightingEnvironmentKey);
 									}
 								}
 							}

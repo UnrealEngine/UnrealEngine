@@ -9,8 +9,11 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Algo/Transform.h"
 #include "Algo/AllOf.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Misc/MessageDialog.h"
 #include "Interfaces/IProjectManager.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorSettings"
 
@@ -77,6 +80,8 @@ UMetaHumanCharacterEditorSettings::UMetaHumanCharacterEditorSettings()
 	DefaultRenderingQualities.Add(EMetaHumanCharacterRenderingQuality::Medium);
 	DefaultRenderingQualities.Add(EMetaHumanCharacterRenderingQuality::High);
 	DefaultRenderingQualities.Add(EMetaHumanCharacterRenderingQuality::Epic);
+
+	IAssetRegistry::GetChecked().OnAssetRemoved().AddUObject(this, &UMetaHumanCharacterEditorSettings::OnAssetRemoved);
 }
 
 void UMetaHumanCharacterEditorSettings::PreEditChange(FProperty* InPropertyAboutToChange)
@@ -140,23 +145,25 @@ void UMetaHumanCharacterEditorSettings::PostEditChangeProperty(struct FPropertyC
 		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CustomLightPresets))
 	{
 		TMap<FString, TSoftObjectPtr<UWorld>> UpdatedCustomLightPresets;
-		for (TTuple<FString, TSoftObjectPtr<UWorld>>& CustomLightPreset : CustomLightPresets)
+		for (auto It = CustomLightPresets.CreateIterator(); It; ++It)
 		{
-			if (!CustomLightPreset.Value.IsNull() && CustomLightPreset.Key.TrimStartAndEnd().IsEmpty())
+			if (!It->Value.IsNull() && It->Key.TrimStartAndEnd().IsEmpty())
 			{
-				const FString UniqueKey = MakeUniqueKey(CustomLightPreset.Value.GetAssetName(), [this, &UpdatedCustomLightPresets](const FString& Key)
+				const FString UniqueKey = MakeUniqueKey(It->Value.GetAssetName(), [this, &UpdatedCustomLightPresets](const FString& Key)
 				{
 					return CustomLightPresets.Contains(Key) || UpdatedCustomLightPresets.Contains(Key);
 				});
-				UpdatedCustomLightPresets.Add(UniqueKey, MoveTemp(CustomLightPreset.Value));
+				UpdatedCustomLightPresets.Add(UniqueKey, MoveTemp(It->Value));
+				ShowInvalidOperationError(LOCTEXT("EmptyStringKey", "Empty Key Value is not allowed"));
 			}
 			else
 			{
-				UpdatedCustomLightPresets.Add(CustomLightPreset.Key, MoveTemp(CustomLightPreset.Value));
+				UpdatedCustomLightPresets.Add(It->Key, MoveTemp(It->Value));
 			}
 		}
 
 		CustomLightPresets = MoveTemp(UpdatedCustomLightPresets);
+		OnCustomLightPresetsChanged.Broadcast();
 	}
 }
 
@@ -226,6 +233,35 @@ FString UMetaHumanCharacterEditorSettings::MakeUniqueKey(const FString& InDesire
 bool UMetaHumanCharacterEditorSettings::CustomLightPresetAssetsFilter(const FAssetData& AssetData)
 {
 	return AssetData.PackagePath.ToString().StartsWith(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments"));
+}
+
+void UMetaHumanCharacterEditorSettings::OnAssetRemoved(const FAssetData& InAssetData)
+{
+	if (InAssetData.AssetClassPath != UWorld::StaticClass()->GetClassPathName())
+	{
+		return;
+	}
+	
+	for (auto It= CustomLightPresets.CreateIterator(); It; ++It)
+	{
+		if (It->Value.ToSoftObjectPath() == InAssetData.ToSoftObjectPath())
+		{
+			It.RemoveCurrent();
+			SaveConfig();
+			OnCustomLightPresetsChanged.Broadcast();
+			break;
+		}
+	}
+}
+
+void UMetaHumanCharacterEditorSettings::ShowInvalidOperationError(const FText& ErrorText)
+{
+	if (!InvalidOperationError.IsValid())
+	{
+		FNotificationInfo InvalidOperation(ErrorText);
+		InvalidOperation.ExpireDuration = 3.0f;
+		InvalidOperationError = FSlateNotificationManager::Get().AddNotification(InvalidOperation);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -69,6 +69,12 @@ private:
 	UFUNCTION()
 	bool CustomLightPresetAssetsFilter(const FAssetData& AssetData);
 
+	void OnAssetRemoved(const FAssetData& InAssetData);
+
+	void ShowInvalidOperationError(const FText& ErrorText);
+
+	TWeakPtr<class SNotificationItem> InvalidOperationError;
+
 	/** The delegate executed when the presets directory paths have been changed */
 	FSimpleDelegate OnPresetsDirectoriesChanged;
 
@@ -167,4 +173,7 @@ public:
 
 	/** The delegate executed when the experimental assembly options enable state has changed */
 	FSimpleDelegate OnExperimentalAssemblyOptionsStateChanged;
+
+	/** The delegate executed when the CustomLightPresets has changed */
+	FSimpleMulticastDelegate OnCustomLightPresetsChanged;
 };
