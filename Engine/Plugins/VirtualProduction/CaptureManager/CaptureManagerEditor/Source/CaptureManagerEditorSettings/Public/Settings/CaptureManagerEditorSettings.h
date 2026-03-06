@@ -44,7 +44,7 @@ public:
 	 * Get the Capture Manager Editor settings uobject
 	 * @return Settings Object.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Capture Manager|Settings")
+	UFUNCTION(BlueprintPure, Category = "Capture Manager|Settings")
 	static UE_API UCaptureManagerEditorSettings* GetCaptureManagerEditorSettings();
 
 #if WITH_EDITOR
