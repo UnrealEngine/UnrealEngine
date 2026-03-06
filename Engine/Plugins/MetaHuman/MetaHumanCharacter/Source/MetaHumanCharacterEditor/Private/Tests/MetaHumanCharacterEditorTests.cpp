@@ -656,13 +656,19 @@ bool FMetaHumanCharacterEditorViewportPropertiesTest::RunTest(const FString& InP
 
 	for (EMetaHumanCharacterEnvironment Environment : TEnumRange<EMetaHumanCharacterEnvironment>())
 	{
+		// Custom is any user created enviornment for MHC which can't be tested here
+		if (Environment == EMetaHumanCharacterEnvironment::Custom)
+		{
+			continue;
+		}
+
 		const FString EnvironmentTypeName = StaticEnum<EMetaHumanCharacterEnvironment>()->GetAuthoredNameStringByValue(static_cast<int64>(Environment));
 		const FString EnvironmentLevelName = FString::Format(TEXT("/Script/Engine.Level'/" UE_PLUGIN_NAME "/LightingEnvironments/{0}.{0}'"), { EnvironmentTypeName });
 
 		UObject* EnvironmentLevelAsset = StaticLoadObject(UObject::StaticClass(), nullptr, *EnvironmentLevelName);
-		const FString EnvironmentExistanceTestName = FString::Format(TEXT("Environment '{0}' loaded succesfully."), { EnvironmentTypeName });
+		const FString EnvironmentExistenceTestName = FString::Format(TEXT("Environment '{0}' loaded successfully."), { EnvironmentTypeName });
 
-		UTEST_NOT_NULL(EnvironmentExistanceTestName, EnvironmentLevelAsset);
+		UTEST_NOT_NULL(EnvironmentExistenceTestName, EnvironmentLevelAsset);
 
 		if (EnvironmentLevelAsset)
 		{
