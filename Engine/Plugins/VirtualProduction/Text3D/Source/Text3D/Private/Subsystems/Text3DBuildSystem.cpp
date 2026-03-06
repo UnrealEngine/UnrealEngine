@@ -26,7 +26,7 @@ TAutoConsoleVariable<int32> CVarFrameTimeBudgetMode(TEXT("Text3D.Build.FrameTime
 	);
 
 TAutoConsoleVariable<float> CVarFrameTimeBudget(TEXT("Text3D.Build.FrameTimeBudget")
-	, 0.014f
+	, 0.013f // default to 13 ms to account for the build time budget (default 2 ms) and the rest of the frame
 	, TEXT("The frame time cap to build Text3D components.\n")
 	  TEXT("Only relevant if Text3DBuild.FrameTimeBudgetMode is non-zero.\n")
 	  TEXT("If the current frame duration prior to the incremental build is past this limit, the build will be skipped (unless it has starved for more than the starve limit).\n")
@@ -185,6 +185,7 @@ void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponen
 	}
 
 	ConditionallyRegisterDelegates();
+	bShouldTick = true;
 
 	if (bInBlockingBuild)
 	{
@@ -250,8 +251,7 @@ void UText3DBuildSystem::IncrementalTextBuild()
 	if (!IsBuildingText())
 	{
 		UE_LOG(LogText3D, VeryVerbose, TEXT("%sIncremental Text3D build finished. No more build jobs left."), UE::Text3D::FScopedLog().GetLogPrefix());
-		FCoreDelegates::OnEndFrame.Remove(EndFrameHandle);
-		EndFrameHandle.Reset();
+		bShouldTick = false;
 		return; // nothing to update
 	}
 
@@ -348,6 +348,21 @@ bool UText3DBuildSystem::DoesSupportWorldType(const EWorldType::Type InWorldType
 	return InWorldType != EWorldType::None;
 }
 
+bool UText3DBuildSystem::IsTickable() const
+{
+	return bShouldTick;
+}
+
+void UText3DBuildSystem::Tick(float InDeltaTime)
+{
+	IncrementalTextBuild();
+}
+
+TStatId UText3DBuildSystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UText3DBuildSystem, STATGROUP_Tickables);
+}
+
 bool UText3DBuildSystem::IsBuildInProgress() const
 {
 	return IsBuildingText();
@@ -391,18 +406,10 @@ void UText3DBuildSystem::ConditionallyRegisterDelegates()
 				BeginFrameCycles = FPlatformTime::Cycles64();
 			});
 	}
-
-	if (!EndFrameHandle.IsValid())
-	{
-		EndFrameHandle = FCoreDelegates::OnEndFrame.AddUObject(this, &UText3DBuildSystem::IncrementalTextBuild);
-	}
 }
 
 void UText3DBuildSystem::UnregisterDelegates()
 {
 	FCoreDelegates::OnBeginFrame.Remove(BeginFrameHandle);
 	BeginFrameHandle.Reset();
-
-	FCoreDelegates::OnEndFrame.Remove(EndFrameHandle);
-	EndFrameHandle.Reset();
 }

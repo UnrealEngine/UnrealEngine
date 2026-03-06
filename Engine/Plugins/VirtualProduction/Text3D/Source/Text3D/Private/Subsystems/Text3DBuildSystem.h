@@ -21,7 +21,7 @@ enum class EText3DRendererFlags : uint8;
  * It's different from UText3DEngineSubsystem to keep these text builders referencing the text components scoped within the same world.
  */
 UCLASS(BlueprintType)
-class UText3DBuildSystem : public UWorldSubsystem, public IText3DBuildSystemInterface
+class UText3DBuildSystem : public UTickableWorldSubsystem, public IText3DBuildSystemInterface
 {
 	GENERATED_BODY()
 
@@ -56,6 +56,12 @@ protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type InWorldType) const override;
 	//~ End UWorldSubsystem
 
+	//~ Begin FTickableGameObject
+	virtual bool IsTickable() const override;
+	virtual void Tick(float InDeltaTime) override;
+	virtual TStatId GetStatId() const override;
+	//~ End FTickableGameObject
+
 	//~ Begin IText3DBuildSystemInterface
 	virtual bool IsBuildInProgress() const override;
 	virtual void HidePrimitivesBeingBuilt(FSceneView& InSceneView) const override;
@@ -86,6 +92,6 @@ private:
 	/** Handle to the begin frame call to keep track how long this frame's been going for */
 	FDelegateHandle BeginFrameHandle;
 
-	/** Handle to the end frame call for incremental builds */
-	FDelegateHandle EndFrameHandle;
+	/** Whether incremental build is required */
+	bool bShouldTick = false;
 };
