@@ -621,6 +621,10 @@ bool FD3D11DynamicRHIModule::IsSupported()
 		&& ChosenAdapter.MaxSupportedFeatureLevel >= D3D_FEATURE_LEVEL_11_0;
 }
 
+bool FD3D11DynamicRHIModule::IsSupported(ERHIFeatureLevel::Type RequestedFeatureLevel)
+{
+	return RequestedFeatureLevel <= ERHIFeatureLevel::SM5 && IsSupported();
+}
 
 const TCHAR* GetFeatureLevelString(D3D_FEATURE_LEVEL FeatureLevel)
 {
