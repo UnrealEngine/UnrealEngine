@@ -623,6 +623,8 @@ void FMacPlatformMisc::PlatformInit()
 		UE_LOG(LogInit, Log, TEXT("No Xcode installed"));
 	}
 #endif
+	
+	FApplePlatformMisc::PlatformInit();
 }
 
 void FMacPlatformMisc::PostInitMacAppInfoUpdate()
