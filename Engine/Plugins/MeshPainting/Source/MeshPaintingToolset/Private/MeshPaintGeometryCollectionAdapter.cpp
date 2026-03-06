@@ -144,6 +144,7 @@ void FMeshPaintGeometryCollectionComponentAdapter::OnAdded()
 	}
 	bSavedShowBoneColors = GeometryCollectionComponent->GetShowBoneColors();
 	GeometryCollectionComponent->SetShowBoneColors(false);
+	GeometryCollectionComponent->ForceNativeRendering(true);
 
 	checkf(GetGeometryCollectionObject(), TEXT("Geometry Collection Component did not have a valid geometry collection object attached"));
 	checkf(GetGeometryCollectionObject()->GetGeometryCollection(), TEXT("Geometry Collection Component did not have valid geometry collection data attached"));
@@ -155,6 +156,7 @@ void FMeshPaintGeometryCollectionComponentAdapter::OnRemoved()
 	{
 		GeometryCollectionComponent->SetShowBoneColors(bSavedShowBoneColors);
 		bSavedShowBoneColors = false;
+		GeometryCollectionComponent->ForceNativeRendering(false);
 	}
 }
 
