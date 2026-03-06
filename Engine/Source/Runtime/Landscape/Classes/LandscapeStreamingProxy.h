@@ -73,7 +73,7 @@ public:
 #if WITH_EDITOR
 	//~ Begin ALandscapeProxy Interface
 	virtual bool IsSharedPropertyOverridden(const FName& InPropertyName) const override;
-	virtual void SetSharedPropertyOverride(const FName& InPropertyName, const bool bIsOverridden) override;
+	virtual void SetSharedPropertyOverride(const FName& InPropertyName, const bool bIsOverridden, const bool bInExecutePostEditChangeProperty = true) override;
 	//~ End ALandscapeProxy Interface
 
 	void RequestDeferredLayerContentUpdateModes(ELandscapeLayerUpdateMode InLayerContentUpdateModes);

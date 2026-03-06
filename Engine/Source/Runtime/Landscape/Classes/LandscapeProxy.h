@@ -1273,15 +1273,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 	// Copy properties from parent Landscape actor
-	LANDSCAPE_API void CopySharedProperties(ALandscapeProxy* InLandscape);
+	LANDSCAPE_API void CopySharedProperties(ALandscapeProxy* InLandscape, bool bInExecutePostEditChangeProperty = false);
 
 	/**
 	* Enforce property sharing and requirements related to the parent Landscape actor
 	* @param InLandscape the parent landscape to use as a template.
-	* @param bInRunPostEditChangeProperty When true, runs PostEditChangeProperty for each property synchronized
+	* @param bInExecutePostEditChangeProperty When true, executes PostEditChangeProperty for each property synchronized
 	* @return An array containing all synchronized properties names (properties that were different from the provided landscape).
 	*/
-	LANDSCAPE_API TArray<FName> SynchronizeSharedProperties(ALandscapeProxy* InLandscape, bool bInRunPostEditChangeProperty = false);
+	LANDSCAPE_API TArray<FName> SynchronizeSharedProperties(ALandscapeProxy* InLandscape, bool bInExecutePostEditChangeProperty = false);
 
 	// Returns true if the property is shared.
 	LANDSCAPE_API bool IsSharedProperty(const FName& InPropertyName) const;
@@ -1299,7 +1299,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool IsSharedPropertyOverridden(const FName& InPropertyName) const { return false; }
 
 	// Modifies the override state of the property given as argument.
-	virtual void SetSharedPropertyOverride(const FName& InPropertyName, const bool bIsOverriden) { }
+	virtual void SetSharedPropertyOverride(const FName& InPropertyName, const bool bIsOverriden, const bool bInExecutePostEditChangeProperty = true) { }
 
 	/** Delegate that will be called whenever FixupSharedData is called, to inject some custom logic */
 	static FOnLandscapeProxyFixupSharedDataDelegate::RegistrationType& OnLandscapeProxyFixupSharedData() { return OnLandscapeProxyFixupSharedDataDelegate; }
@@ -1379,14 +1379,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	LANDSCAPE_API void ChangedPhysMaterial();
 
 	// Converts shared properties overridden before explicit override, asking the user how to proceed.
-	LANDSCAPE_API void UpgradeSharedProperties(ALandscape* InParentLandscape);
+	LANDSCAPE_API void UpgradeSharedProperties(ALandscape* InParentLandscape, const bool bInExecutePostEditChangeProperty = true);
 
 	// Displays the obsolete edit layers within the LandscapeComponents in a actionable MapCheck log
 	// Asks users to copy obsolete layer data or delete for good.
  	void DisplayObsoleteEditLayerMapCheck(ALandscape* InParentLandscape);
 
 	// Assign only mismatching data and mark proxy package dirty
-	LANDSCAPE_API void FixupSharedData(ALandscape* Landscape, bool bMapCheck = false);
+	LANDSCAPE_API void FixupSharedData(ALandscape* Landscape, bool bMapCheck = false, const bool bInExecutePostEditChangeProperty = true);
 
 	UE_DEPRECATED(5.7, "Use SetSectionBase instead.")
 	LANDSCAPE_API void SetAbsoluteSectionBase(FIntPoint SectionOffset);

@@ -5939,6 +5939,8 @@ void ALandscapeProxy::PostTransacted(const FTransactionObjectEvent& InTransactio
 
 void ALandscapeProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	ensureAlwaysMsgf(!GetLevel() || (GetLevel() && !GetLevel()->HasAnyFlags(EObjectFlags::RF_NeedPostLoad)), TEXT("Executing ALandscapeProxy::PostEditChangeProperty before the landscape actor has finished loading with the world can result in registration events occuring in PostLoad, which could leave the landscape proxy in an temporary invalid state"));
+
 	const FName MemberPropertyName = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
 	const FName SubPropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
@@ -6748,7 +6750,7 @@ void ALandscape::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 				// The ALandscape is included in ForEachLandscapeProxy, avoid getting stuck in a PostEditChange loop
 				if (Proxy != this)
 				{
-					Proxy->SynchronizeSharedProperties(this, /*bInRunPostEditChangeProperty =*/true);
+					Proxy->SynchronizeSharedProperties(this, /*bInExecutePostEditChangeProperty =*/true);
 				}
 				return true;
 			});
