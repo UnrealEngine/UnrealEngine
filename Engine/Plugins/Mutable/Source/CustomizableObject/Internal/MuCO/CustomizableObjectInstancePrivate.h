@@ -177,6 +177,10 @@ public:
 	UPROPERTY(Transient, VisibleAnywhere, Category = NoCategory)
 	TArray<TObjectPtr<UTexture>> Textures; // TODO GMT Should be used for display only
 
+	/** Generated Extension Data. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<const UObject>> ExtensionData;
+	
 	/** If check, Mutable will keep the ownership of the generated resources. This means that Mutable may decide to modify or reuse them for performance considerations. */
 	UPROPERTY(EditAnywhere, Category = UpdateOptions)
 	bool bKeepOwnershipOfGeneratedResources = true;

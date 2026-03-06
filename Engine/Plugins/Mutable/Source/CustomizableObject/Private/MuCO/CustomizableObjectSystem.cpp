@@ -837,16 +837,6 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 	if (UCustomizableObjectSystem::IsUpdateResultValid(Context->UpdateResult))
 	{
 		MUTABLE_CPUPROFILER_SCOPE(FinishUpdateGlobal_Callbacks);
-
-		TArray<const UObject*> ExtensionData;
-		ExtensionData.Reserve(Context->ExtensionData.Num());
-		for (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FExtensionData>& Data : Context->ExtensionData)
-		{
-			if (UObject* PassthroughObject = Data->PassthroughObject.Get())
-			{
-				ExtensionData.Add(PassthroughObject);
-			}
-		}
 		
 		// Call CustomizableObjectInstanceUsages updated callbacks.
 		if (Context->bOptimizedUpdate)
@@ -866,11 +856,6 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 				}
 #endif
 				
-				for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
-				{
-					Extension->OnCustomizableObjectInstanceUsageUpdated(*InstanceUsage.Get(), ExtensionData);
-				}
-				
 				InstanceUsage->GetPrivate()->Callbacks();
 			}
 		}
@@ -887,11 +872,6 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 
 				if (InstanceUsage->GetCustomizableObjectInstance() == Instance)
 				{
-					for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
-					{
-						Extension->OnCustomizableObjectInstanceUsageUpdated(*InstanceUsage, ExtensionData);
-					}
-					
 					InstanceUsage->GetPrivate()->Callbacks();
 				}
 			}
@@ -1072,8 +1052,8 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 	
 	uint32 ParentsWithOverrideMaterialsUpdatedCount = 0;
 	
-	UCustomizableInstancePrivate* CustomizableObjectInstancePrivateData = CustomizableObjectInstance->GetPrivate();
-	check(CustomizableObjectInstancePrivateData != nullptr);
+	UCustomizableInstancePrivate* InstancePrivate = CustomizableObjectInstance->GetPrivate();
+	check(InstancePrivate != nullptr);
 
 	for (UCustomizableObjectInstanceUsage* Usage : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstanceUsages())
 	{
@@ -1165,7 +1145,7 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 			}
 		}
 		
-		if (CustomizableObjectInstancePrivateData->HasCOInstanceFlags(ReplacePhysicsAssets) &&
+		if (InstancePrivate->HasCOInstanceFlags(ReplacePhysicsAssets) &&
 			SkeletalMesh &&
 			Parent->GetWorld())
 		{
@@ -1180,6 +1160,11 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 		if (bAttachedParentUpdated)
 		{
 			Context->AttachedParentUpdated.Add(Usage);
+		}
+		
+		for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
+		{
+			Extension->OnCustomizableObjectInstanceUsageUpdated(*Usage, InstancePrivate->ExtensionData);
 		}
 	}
 
@@ -2305,14 +2290,26 @@ namespace impl
 			Subtask_Mutable_PrepareRealTimeMorphData(OperationData);
 		}
 
-		UCustomizableObjectInstance* CustomizableObjectInstance = OperationData->Instance.Get();
+		UCustomizableObjectInstance* Instance = OperationData->Instance.Get();
 
 		// Actual work
-		const bool bInstanceInvalid = !IsValid(CustomizableObjectInstance);
+		const bool bInstanceInvalid = !IsValid(Instance);
 		if (!bInstanceInvalid)
 		{
-			UCustomizableInstancePrivate* CustomizableInstancePrivateData = CustomizableObjectInstance->GetPrivate();
+			UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
 
+			// Extension data
+			{
+				InstancePrivate->ExtensionData.Empty(OperationData->ExtensionData.Num());
+				for (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FExtensionData>& Data : OperationData->ExtensionData)
+				{
+					if (UObject* PassthroughObject = Data->PassthroughObject.Get())
+					{
+						InstancePrivate->ExtensionData.Add(PassthroughObject);
+					}
+				}
+			}
+			
 			// Prepare the component data
 			//-------------------------------------------------------------
 			{
@@ -2322,7 +2319,7 @@ namespace impl
 				const UModelResources& ModelResources = Object->GetPrivate()->GetModelResourcesChecked();
 				
 				const int32 NumComponents = OperationData->MutableInstance->GetComponentCount();
-				CustomizableInstancePrivateData->ComponentsData.SetNum(NumComponents);
+				InstancePrivate->ComponentsData.SetNum(NumComponents);
 
 				TArray<FName> ComponentNames;
 				ComponentNames.Reserve(NumComponents);
@@ -2344,8 +2341,8 @@ namespace impl
 
 					ComponentNames.Add(ComponentName);
 
-					CustomizableInstancePrivateData->ComponentsData[ComponentIndex].ComponentId = ComponentId;
-					CustomizableInstancePrivateData->ComponentsData[ComponentIndex].ComponentName = ComponentName;
+					InstancePrivate->ComponentsData[ComponentIndex].ComponentId = ComponentId;
+					InstancePrivate->ComponentsData[ComponentIndex].ComponentName = ComponentName;
 				}
 			}
 			
@@ -2353,14 +2350,14 @@ namespace impl
 			//-------------------------------------------------------------
 
 			// \TODO: Bring that code here instead of keeping it in the UCustomizableObjectInstance
-			if (CustomizableInstancePrivateData->UpdateSkeletalMesh_PostBeginUpdate0(CustomizableObjectInstance, OperationData))
+			if (InstancePrivate->UpdateSkeletalMesh_PostBeginUpdate0(Instance, OperationData))
 			{
 				// This used to be CustomizableObjectInstance::UpdateSkeletalMesh_PostBeginUpdate1
 				{
 					MUTABLE_CPUPROFILER_SCOPE(UpdateSkeletalMesh_PostBeginUpdate1);
 
 					// \TODO: Bring here
-					CustomizableInstancePrivateData->BuildResources(OperationData, CustomizableObjectInstance);
+					InstancePrivate->BuildResources(OperationData, Instance);
 				}
 
 				// This used to be CustomizableObjectInstance::UpdateSkeletalMesh_PostBeginUpdate2
@@ -2368,9 +2365,9 @@ namespace impl
 					MUTABLE_CPUPROFILER_SCOPE(UpdateSkeletalMesh_PostBeginUpdate2);
 					
 #if WITH_EDITORONLY_DATA
-					CustomizableInstancePrivateData->RegenerateImportedModels(OperationData);
+					InstancePrivate->RegenerateImportedModels(OperationData);
 #endif
-					CustomizableInstancePrivateData->PostEditChangePropertyWithoutEditor();
+					InstancePrivate->PostEditChangePropertyWithoutEditor();
 				}
 			}
 		} // if (!bInstanceValid)

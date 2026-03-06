@@ -43,7 +43,7 @@ TArray<FObjectNodeInputPin> UHairStrandsMutableExtension::GetAdditionalObjectNod
 	return Result;
 }
 
-void UHairStrandsMutableExtension::OnCustomizableObjectInstanceUsageUpdated(UCustomizableObjectInstanceUsage& InstanceUsage, TArray<const UObject*>& ExtensionData) const
+void UHairStrandsMutableExtension::OnCustomizableObjectInstanceUsageUpdated(UCustomizableObjectInstanceUsage& InstanceUsage, TArray<TObjectPtr<const UObject>>& ExtensionData) const
 {
 	Super::OnCustomizableObjectInstanceUsageUpdated(InstanceUsage, ExtensionData);
 	

@@ -102,7 +102,7 @@ public:
 	/** Called when a Customizable Object Instance Usage is being updated.
 	 * 
 	 * @param Usage Customizable Object Instance Usage being updated. */
-	virtual void OnCustomizableObjectInstanceUsageUpdated(UCustomizableObjectInstanceUsage& Usage, TArray<const UObject*>& ExtensionData) const {}
+	virtual void OnCustomizableObjectInstanceUsageUpdated(UCustomizableObjectInstanceUsage& Usage, TArray<TObjectPtr<const UObject>>& ExtensionData) const {}
 
 	/** Called when a Customizable Object Instance Usage is being discarded.
 	 * 

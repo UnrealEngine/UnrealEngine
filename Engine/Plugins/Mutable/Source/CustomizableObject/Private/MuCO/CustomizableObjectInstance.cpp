@@ -114,6 +114,7 @@ void UCustomizableInstancePrivate::InvalidateGeneratedData()
 	SkeletalMeshes.Empty();
 	Materials.Empty();
 	Textures.Empty();
+	ExtensionData.Empty();
 	
 	CommittedDescriptor = {};
 	CommittedDescriptorHash = {};

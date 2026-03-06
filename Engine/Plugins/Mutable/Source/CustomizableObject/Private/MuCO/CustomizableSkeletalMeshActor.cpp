@@ -76,42 +76,36 @@ void UCustomizableSkeletalMeshActorPrivate::Init(UCustomizableObjectInstance* In
 		return;
 	}
 	
-	for (UE::Mutable::Private::FComponentId ComponentId = 0; ComponentId < Object->GetComponentCount(); ++ComponentId)
+	const int32 NumComponents = Object->GetComponentCount();
+	
+	for (TObjectPtr<USkeletalMeshComponent> Component : GetPublic()->SkeletalMeshComponents)
+	{
+		Component->UnregisterComponent();
+	}
+	
+	GetPublic()->SkeletalMeshComponents.Empty(NumComponents);
+
+	for (TObjectPtr<UCustomizableSkeletalComponent> Component : GetPublic()->CustomizableSkeletalComponents)
+	{
+		Component->UnregisterComponent();
+	}
+
+	GetPublic()->CustomizableSkeletalComponents.Empty(NumComponents);
+	
+	for (UE::Mutable::Private::FComponentId ComponentId = 0; ComponentId < NumComponents; ++ComponentId)
 	{
 		const FName& ComponentName = Object->GetComponentName(ComponentId);
 		const FString ComponentNameString = ComponentName.ToString();
 
-		USkeletalMeshComponent* Component;
-		if (ComponentId == 0)
-		{
-			Component = GetPublic()->SkeletalMeshComponents[0];
-			// Renaming the component will make it disappear. Keep it as it is.
-		}
-		else
-		{
-			const FString SkeletalMeshComponentName = FString::Printf(TEXT("SkeletalMeshComponent %s"), *ComponentNameString);
-			Component = NewObject<USkeletalMeshComponent>(GetPublic(), USkeletalMeshComponent::StaticClass(), FName(*SkeletalMeshComponentName));
-			Component->CreationMethod = EComponentCreationMethod::Native;
-			Component->AttachToComponent(GetPublic()->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
-			Component->RegisterComponent();
-		}
-					
-		if (!Component)
-		{
-			continue;
-		}
-
+		const FString SkeletalMeshComponentName = FString::Printf(TEXT("SkeletalMeshComponent %s"), *ComponentNameString);
+		USkeletalMeshComponent* Component = NewObject<USkeletalMeshComponent>(GetPublic(), USkeletalMeshComponent::StaticClass(), FName(*SkeletalMeshComponentName));
+		Component->CreationMethod = EComponentCreationMethod::Native;
+		Component->AttachToComponent(GetPublic()->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+		Component->RegisterComponent();
+		
 		UCustomizableSkeletalComponent* CustomizableComponent;
-		if (ComponentId == 0)
-		{
-			CustomizableComponent = GetPublic()->CustomizableSkeletalComponents[0];
-			// Renaming the component will make it disappear. Keep it as it is.
-		}
-		else
-		{
-			const FString CustomizableComponentName = FString::Printf(TEXT("CustomizableSkeletalComponent %s"), *ComponentNameString);
-			CustomizableComponent = NewObject<UCustomizableSkeletalComponent>(GetPublic(), UCustomizableSkeletalComponent::StaticClass(), FName(CustomizableComponentName));
-		}
+		const FString CustomizableComponentName = FString::Printf(TEXT("CustomizableSkeletalComponent %s"), *ComponentNameString);
+		CustomizableComponent = NewObject<UCustomizableSkeletalComponent>(GetPublic(), UCustomizableSkeletalComponent::StaticClass(), FName(CustomizableComponentName));
 
 		CustomizableComponent->AttachToComponent(Component, FAttachmentTransformRules::KeepRelativeTransform);
 		CustomizableComponent->CustomizableObjectInstance = Instance;
