@@ -39,13 +39,13 @@ namespace UE::ToolsetRegistry::Internal
 		TSharedPtr<FJsonValue> ReturnJsonValue;
 		if (!JsonString.IsEmpty())
 		{
-			static const UE::FSharedString Key = TEXT("__key");
+			static const FString Key = TEXT("__key");
 			TSharedPtr<FJsonObject> JsonObject =
 				JsonStringToJsonObject(
 					FString::Printf(TEXT(R"json({"%s": %s})json"), *Key, *JsonString));
 			if (JsonObject)
 			{
-				ReturnJsonValue = JsonObject->Values.FindAndRemoveChecked(Key);
+				ReturnJsonValue = JsonObject->Values.FindAndRemoveChecked(*Key);
 			}
 		}
 		return ReturnJsonValue;

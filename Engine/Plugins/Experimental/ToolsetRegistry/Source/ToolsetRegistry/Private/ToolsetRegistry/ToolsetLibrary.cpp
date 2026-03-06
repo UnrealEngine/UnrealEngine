@@ -5,12 +5,9 @@
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
-#include "LevelEditorViewport.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/PropertyAccessUtil.h"
-#include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonReader.h"
-#include "Serialization/JsonWriter.h"
+#include "UnrealClient.h"
 
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Module.h"
@@ -69,10 +66,9 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 	{
 		AllPropertiesSet = true;
 		const UClass* ObjectClass = Object->GetClass();
-		TSet<UE::FSharedString> Keys;
-		PropertyData->Values.GetKeys(Keys);
-		for (const auto& Key : Keys)
+		for (const auto& Pair : PropertyData->Values)
 		{
+			const auto& Key = Pair.Key;
 			FProperty* Property = ObjectClass->FindPropertyByName(FName(Key));
 			if (Property)
 			{

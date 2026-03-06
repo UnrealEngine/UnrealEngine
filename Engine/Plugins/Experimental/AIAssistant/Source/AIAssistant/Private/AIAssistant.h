@@ -11,6 +11,7 @@
 
 
 #include "AIAssistantCurrentConfig.h"
+#include "ToolsetRegistry/DelegateHandle.h"
 
 class FAIAssistantInputProcessor;
 class FSpawnTabArgs;
@@ -93,4 +94,5 @@ private:
 	TSharedPtr<SAIAssistantWebBrowser> AIAssistantWebBrowserWidget;
 
 	FDelegateHandle StatusBarPanelDrawerSummonHandle;
+	UE::ToolsetRegistry::FDelegateHandleRaii OnPostEngineInitHandle;
 };

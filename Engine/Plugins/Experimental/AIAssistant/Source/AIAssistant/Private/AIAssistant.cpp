@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-
 #include "AIAssistant.h"
 
 #include "Editor.h"
@@ -12,6 +11,7 @@
 #include "Slate/SceneViewport.h"
 #include "ToolMenus.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Templates/UnrealTemplate.h"
 
 #include "AIAssistantCommands.h"
 #include "AIAssistantCurrentConfig.h"
@@ -36,6 +36,23 @@ static const FName AIAssistantTabName("AIAssistant");
 // FAIAssistantModule
 //
 
+// Temporarily used to determine whether FCoreDelegates::GetOnPostEngineInit() is
+// available until it's present in all streams.
+template<typename T>
+struct FOnPostEngineInit
+{
+	static FSimpleMulticastDelegate& Get()
+	{
+		if constexpr (requires { T::GetOnPostEngineInit(); })
+		{
+			return T::GetOnPostEngineInit();
+		}
+		else
+		{
+			return T::OnPostEngineInit;
+		}
+	}
+};
 
 /*virtual*/ void FAIAssistantModule::StartupModule()
 {
@@ -78,18 +95,20 @@ static const FName AIAssistantTabName("AIAssistant");
 
 	InputProcessor = MakeShared<FAIAssistantInputProcessor>(PluginCommands);
 
+	auto SetupWhenEditorIsReady = [this]()
+		{
+			RegisterStatusBarPanelDrawerSummon();
+			UE::AIAssistant::FFileLockManager::RegisterWithEditor();
+		};
 	if (GEditor)
 	{
-		RegisterStatusBarPanelDrawerSummon();
-		UE::AIAssistant::FFileLockManager::RegisterWithEditor();
+		SetupWhenEditorIsReady();
 	}
 	else
 	{
-		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAIAssistantModule::RegisterStatusBarPanelDrawerSummon);
-		FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
-		{
-			UE::AIAssistant::FFileLockManager::RegisterWithEditor();
-		});
+		FSimpleMulticastDelegate& OnPostEngineInit = FOnPostEngineInit<FCoreDelegates>::Get();
+		OnPostEngineInitHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+			OnPostEngineInit, OnPostEngineInit.AddLambda(MoveTemp(SetupWhenEditorIsReady)));
 	}
 
 	// Some scenarios, like commandlets, don't have slate initialized
