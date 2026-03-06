@@ -39,8 +39,9 @@ struct FPhysicsControlObjectVersion
 		ControlRigJointEnabled,
 		RemoveSkeletalAnimationVelocityMultiplier,
 		RemoveUseSkeletalAnimation,
+		ControlRigShapeData,
 
-		// -----<new versions can be added above this line>-------------------------------------------------
+		// -----<new versions can be added above this line>-----
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
 	};

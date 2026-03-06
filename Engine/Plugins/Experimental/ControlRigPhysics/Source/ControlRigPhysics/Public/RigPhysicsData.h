@@ -117,20 +117,20 @@ struct FRigPhysicsCollisionShape
 {
 	GENERATED_BODY()
 
-	/** Offset used when generating contact points. This allows you to smooth out
-	the Minkowski sum by radius R. Useful for making objects slide smoothly
-	on top of irregularities  */
+	// Offset used when generating contact points. This allows you to smooth out the Minkowski sum
+	// by radius R. Useful for making objects slide smoothly on top of irregularities
 	UPROPERTY(Category = Shape, EditAnywhere, meta = (ClampMin = "0.0"))
 	float RestOffset = 0.0f;
 
 	UPROPERTY(Category = Shape, EditAnywhere)
 	FName Name;
 
-	/** True if this shape should contribute to the overall mass of the body it
-		belongs to. This lets you create extra collision volumes which do not affect
-		the mass properties of an object. */
+	// True if this shape should contribute to the overall mass of the body it belongs to. This lets
+	// you create extra ollision volumes which do not affect the mass properties of an object.
 	UPROPERTY(Category = Shape, EditAnywhere)
 	bool bContributeToMass = true;
+
+	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionShape& Data);
 };
 
 /**
@@ -145,19 +145,14 @@ struct FRigPhysicsCollisionBox : public FRigPhysicsCollisionShape
 		TM(InTM), Extents(InExtents) {}
 	FRigPhysicsCollisionBox() {}
 
-	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionBox& Data)
-	{
-		Ar << Data.TM;
-		Ar << Data.Extents;
-		return Ar;
-	}
-
 	UPROPERTY(EditAnywhere, Category = Shapes)
 	FTransform TM;
 
 	// These are the full extents of the box in each axis
 	UPROPERTY(EditAnywhere, Category = Shapes)
 	FVector Extents = FVector::OneVector * RigPhysicsDefaultShapeSize;
+
+	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionBox& Data);
 };
 
 /**
@@ -173,18 +168,13 @@ struct FRigPhysicsCollisionSphere : public FRigPhysicsCollisionShape
 	}
 	FRigPhysicsCollisionSphere() {}
 
-	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionSphere& Data)
-	{
-		Ar << Data.TM;
-		Ar << Data.Radius;
-		return Ar;
-	}
-
 	UPROPERTY(EditAnywhere, Category = Shapes)
 	FTransform TM;
 
 	UPROPERTY(EditAnywhere, Category = Shapes, meta = (ClampMin = "0.0"))
 	float Radius = RigPhysicsDefaultShapeSize;
+
+	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionSphere& Data);
 };
 
 /**
@@ -199,14 +189,6 @@ struct FRigPhysicsCollisionCapsule : public FRigPhysicsCollisionShape
 		: TM(InTM), Radius(InRadius), Length(InLength) {}
 	FRigPhysicsCollisionCapsule() {}
 
-	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionCapsule& Data)
-	{
-		Ar << Data.TM;
-		Ar << Data.Radius;
-		Ar << Data.Length;
-		return Ar;
-	}
-
 	UPROPERTY(EditAnywhere, Category = Shapes)
 	FTransform TM;
 
@@ -216,6 +198,8 @@ struct FRigPhysicsCollisionCapsule : public FRigPhysicsCollisionShape
 	// This is the length of the core part of the capsule. The total length will be Length + 2 * Radius
 	UPROPERTY(EditAnywhere, Category = Shapes, meta = (ClampMin = "0.0"))
 	float Length = RigPhysicsDefaultShapeSize;
+
+	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionCapsule& Data);
 };
 
 // How to combine friction/restitution values. 

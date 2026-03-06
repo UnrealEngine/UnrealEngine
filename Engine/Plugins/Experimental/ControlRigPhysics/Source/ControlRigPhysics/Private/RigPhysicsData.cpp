@@ -5,8 +5,54 @@
 #include "PhysicsControlHelpers.h"
 #include "Chaos/ChaosConstraintSettings.h"
 
-//======================================================================================================================
 
+//======================================================================================================================
+FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionShape& Data)
+{
+	Ar << Data.RestOffset;
+	Ar << Data.Name;
+	Ar << Data.bContributeToMass;
+	return Ar;
+}
+
+//======================================================================================================================
+FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionBox& Data)
+{
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigShapeData)
+	{
+		Ar << static_cast<FRigPhysicsCollisionShape&>(Data);
+	}
+	Ar << Data.TM;
+	Ar << Data.Extents;
+	return Ar;
+}
+
+//======================================================================================================================
+FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionSphere& Data)
+{
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigShapeData)
+	{
+		Ar << static_cast<FRigPhysicsCollisionShape&>(Data);
+	}
+	Ar << Data.TM;
+	Ar << Data.Radius;
+	return Ar;
+}
+
+//======================================================================================================================
+FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionCapsule& Data)
+{
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigShapeData)
+	{
+		Ar << static_cast<FRigPhysicsCollisionShape&>(Data);
+	}
+	Ar << Data.TM;
+	Ar << Data.Radius;
+	Ar << Data.Length;
+	return Ar;
+}
+
+//======================================================================================================================
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsData)
 FArchive& ArchiveConstraintBaseParams(FArchive& Ar, FConstraintBaseParams& Data)
 {
