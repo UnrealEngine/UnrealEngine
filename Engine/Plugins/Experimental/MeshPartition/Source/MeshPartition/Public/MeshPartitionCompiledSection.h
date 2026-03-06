@@ -187,6 +187,7 @@ public:
 	UE_API void SetChannelTexcoordDesc(const FVector2f& InTexcoordDesc);
 	UE_API void SetChannelTable(const TArray<uint8>& InChannelTable);
 	UE_API void SetChannelTexture(UTexture* InChannelTexture);
+	UTexture* GetChannelTexture() { return ChannelTexture; }
 	UE_API void UpdateVirtualTextureSettings();
 	UE_API void SetupChannelDataOnChildPrimitiveComponents();
 

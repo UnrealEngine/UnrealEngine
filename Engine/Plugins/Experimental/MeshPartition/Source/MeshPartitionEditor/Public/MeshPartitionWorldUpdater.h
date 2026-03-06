@@ -9,6 +9,7 @@
 namespace UE::MeshPartition
 {
 	struct FMeshPartitionUpdater;
+	struct FStatusSummary;
 
 	// what is the state of the prebuilt compiled sections for a group
 	struct FCompiledSectionStatus
@@ -99,8 +100,11 @@ namespace UE::MeshPartition
 		const FBuildVariantUpdater* GetBuildVariantUpdater(const FName& BuildVariantName) const { return BuildVariantUpdaters.Find(BuildVariantName); }
 		void ForAllBuildVariants(TFunctionRef<bool(const MeshPartition::FBuildVariantUpdater&)> InFunc) const;
 
+		const FCompiledSectionDescriptor* GetCompiledSectionDescriptor(int32 CompiledSectionIndex) const { return CompiledSections.IsValidIndex(CompiledSectionIndex) ? &CompiledSections[CompiledSectionIndex] : nullptr; }
 		const FCompiledSectionStatus* GetCompiledSectionStatus(int32 CompiledSectionIndex) const;
 		const FCompiledSectionStatus* GetCompiledSectionStatus(const ACompiledSection* CompiledSection) const;
+
+		void GetStatusSummary(FStatusSummary& InOutSummary) const;
 	};
 
 	// captures the current state of all mesh partitions in a world, and manages what needs to be done to bring the world up to date
@@ -137,5 +141,58 @@ namespace UE::MeshPartition
 		const FCompiledSectionStatus* GetCompiledSectionStatus(const ACompiledSection* CompiledSection) const;
 
 		void ReportStats() const;
+		void GetStatusSummary(FStatusSummary& InOutSummary) const;
+		void ReportSectionStatus(UWorld* InWorld) const;
+	};
+
+	// summary of the status of compiled sections and groups
+	struct FStatusSummary
+	{
+		// overall counts
+		int32 MeshPartitionCount = 0;		// total mesh partitions (existing actors, does not include deleted actors)
+		int32 TargetBuildVariantCount = 0;	// total number of target build variants (sum over all mesh partitions)
+		int32 GroupCount = 0;				// total target modifier groups (sum over all mesh partitions, all target build variants)
+		int32 CompiledSectionCount = 0;		// total existing compiled sections (including out of date sections)
+
+		struct FCompiledSections
+		{
+			// the counts here are mutually exclusive, even if a compiled section meets multiple criteria, it will only count towards one
+			// the exception is "Missing" which indicates compiled sections that do not exist (and can overlap with CannotFindFile)
+
+			// these compiled sections should be removed
+			int32 Placeholders = 0;				// compiled sections that are PIE placeholder leftovers (not cleaned up from previous runs)
+			int32 NonTargetVariant = 0;			// compiled sections that do not correspond to any target build variant
+			int32 MismatchedModifiers = 0;		// compiled sections whose modifier sets do not correspond to any target group
+			int32 Duplicates = 0;				// compiled sections that are redundant duplicates of the same build variant + modifier group
+
+			// these compiled sections need to be updated
+			int32 PackageHashFails = 0;			// compiled sections whose package hashes are out of date and need to be rebuilt, but do correspond to a current group
+			int32 ClassHashFails = 0;			// compiled sections whose class hashes are out of date and need to be rebuilt, but do correspond to a current group
+
+			// these compiled sections can be reused
+			int32 Reuse = 0;					// compiled sections that are up to date and do not need any changes
+
+			// these compiled sections are missing and need to be created
+			int32 Missing = 0;
+
+			// compiled sections that WERE reuseable, but were recently deleted (they still exist in the actor descriptors, but are not in the asset registry) - we can safely ignore these, they will be added to Missing if needed
+			int32 CannotFindFile = 0;
+
+			// this should always be zero, it's counting compiled sections that have none of the above status flags set, which shouldn't happen
+			int32 Unknown = 0;
+		};
+		FCompiledSections CompiledSections;
+
+		// groups that have a corresponding existing compiled section that is up to date
+		int32 GroupsUpToDate() { return CompiledSections.Reuse; }
+
+		// groups that have a corresponding existing compiled section that is NOT up to date
+		int32 GroupsOutOfDate() { return CompiledSections.PackageHashFails + CompiledSections.ClassHashFails; }
+
+		// groups that have NO corresponding existing compiled section
+		int32 GroupsMissing() { return CompiledSections.Missing; }
+
+		// compiled sections that should be deleted
+		int32 CompiledSectionsToRemove() { return CompiledSections.Placeholders + CompiledSections.NonTargetVariant + CompiledSections.MismatchedModifiers + CompiledSections.Duplicates; }
 	};
 } // namespace UE::MeshPartition

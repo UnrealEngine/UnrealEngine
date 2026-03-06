@@ -19,5 +19,7 @@ public:
 	virtual TStatId GetStatId() const override;
 
 	virtual void Tick(float InDeltaTime) override;
+
+	static void ReportSectionStatus();
 };
 } // namespace UE::MeshPartition

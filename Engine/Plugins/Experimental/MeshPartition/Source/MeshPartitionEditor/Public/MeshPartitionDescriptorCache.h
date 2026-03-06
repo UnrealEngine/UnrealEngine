@@ -70,6 +70,11 @@ public:
 		return AllModifiersGroup.AllModifierDescs();
 	}
 
+	TConstArrayView<FModifierDesc> GetAllBaseModifiers() const
+	{
+		return AllModifiersGroup.BaseDescs();
+	}
+
 	TConstArrayView<FCompiledSectionDescriptor> GetCompiledSections() const
 	{
 		return CompiledSections;
