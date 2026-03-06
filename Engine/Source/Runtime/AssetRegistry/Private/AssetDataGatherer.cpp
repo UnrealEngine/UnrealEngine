@@ -5430,7 +5430,8 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames, 
 	Results.AddDefaulted(InCacheFilenames.Num());
 
 	// when writing cache files, disable memory mapping on the builder machines until the situation with deletion clarifies
-	if (GIsBuildMachine && bCacheWriteEnabled)
+	static bool bNoAssetRegistryMemoryMapping = FParse::Param(FCommandLine::Get(), TEXT("NoAssetRegistryMemoryMapping"));
+	if ((GIsBuildMachine && bCacheWriteEnabled) || bNoAssetRegistryMemoryMapping)
 	{
 		UE::AssetDataGather::Private::bMemoryMappedCacheFiles = false;
 	}
