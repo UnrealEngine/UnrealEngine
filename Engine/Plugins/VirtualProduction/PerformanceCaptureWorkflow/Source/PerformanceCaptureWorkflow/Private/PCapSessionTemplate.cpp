@@ -32,7 +32,7 @@ void UPCapSessionTemplate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 void UPCapSessionTemplate::UpdateAllFields()
 {
 
-	if (bIsEditable) //If this asset is "locked" then do no update any of the strings. 
+	if (bIsEditable) //If this asset is not "locked" then do not update any of the strings. 
 	{
 		//Make sure all the tokens are updated each time a property is edited
 		SessionToken		= UpdateStringTemplate(SessionToken);
@@ -40,6 +40,7 @@ void UPCapSessionTemplate::UpdateAllFields()
 		SessionFolder		= UpdateFolderPathTemplate(SessionFolder);
 		CommonFolder		= UpdateFolderPathTemplate(CommonFolder);
 		CharacterFolder		= UpdateFolderPathTemplate(CharacterFolder);
+		IngestFolder		= UpdateFolderPathTemplate(IngestFolder);
 		PerformerFolder		= UpdateFolderPathTemplate(PerformerFolder);
 		PropFolder			= UpdateFolderPathTemplate(PropFolder);
 		SceneFolder			= UpdateFolderPathTemplate(SceneFolder);

@@ -196,6 +196,10 @@ public:
 	/** The content browser path to this session record's character data. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Session", meta = (DisplayName = "Character Folder", ContentDir))
 	FString CharacterPath;
+	
+	/** The content browser path to this session record's ingest data. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Session", meta = (DisplayName = "Ingest Folder", ContentDir))
+	FString IngestPath;
 
 	/** The content browser path to this session record's recorded takes data. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Session", meta = (DisplayName = "Takes Folder", ContentDir))

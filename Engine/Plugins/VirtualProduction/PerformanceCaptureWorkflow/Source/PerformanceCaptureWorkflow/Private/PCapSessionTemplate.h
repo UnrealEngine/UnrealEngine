@@ -161,6 +161,10 @@ public:
 	/**Character folder template*/	
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Folders|Session Subfolders", meta = (DisplayName = "Character Folder", EditCondition="bIsEditable"))
 	FPCapTokenisedFolderPath CharacterFolder;
+	
+	/**Ingest data folder template*/
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Folders|Session Subfolders", meta = (DisplayName = "Ingest Folder", EditCondition="bIsEditable"))
+	FPCapTokenisedFolderPath IngestFolder;
 
 	/**Performer folder template*/
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Folders|Session Subfolders", meta = (DisplayName = "Performer Folder", EditCondition="bIsEditable"))

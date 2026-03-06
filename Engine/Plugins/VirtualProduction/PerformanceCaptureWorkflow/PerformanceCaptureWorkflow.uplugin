@@ -82,6 +82,10 @@
 		{
 			"Name": "LiveLinkUnrealDevice",
 			"Enabled": true
+		},
+		{
+			"Name": "CaptureManagerEditor",
+			"Enabled": true
 		}
 	]
 }
