@@ -18,6 +18,7 @@ struct FRigVMFunction;
 struct FGraphContextMenuBuilder;
 
 struct FAnimNextAssetRegistryExports;
+class UAnimNextVariableEntry;
 
 namespace UE::UAF::Editor
 {
@@ -35,6 +36,8 @@ struct FUtils
 	static UAFEDITOR_API bool IsValidParameterNameString(FStringView InStringView, FText& OutErrorText);
 
 	static UAFEDITOR_API bool IsValidParameterName(const FName InName, FText& OutErrorText);
+	
+	static UAFEDITOR_API bool IsValidParameterNameForEntry(const UAnimNextVariableEntry* Entry, const FText& InNewName, FText& OutErrorText);
 
 	static UAFEDITOR_API bool AddSchemaRigUnitAction(const TSubclassOf<URigVMUnitNode>& UnitNodeClass, UScriptStruct* Struct, const FRigVMFunction& Function, FGraphContextMenuBuilder& InContexMenuBuilder);
 

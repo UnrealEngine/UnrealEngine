@@ -91,36 +91,7 @@ void FVariablesOutlinerEntryItem::Rename(const FText& InNewName) const
 
 bool FVariablesOutlinerEntryItem::ValidateName(const FText& InNewName, FText& OutErrorMessage) const
 {
-	UAnimNextVariableEntry* Entry = WeakEntry.Get();
-	if(Entry == nullptr)
-	{
-		OutErrorMessage = LOCTEXT("InvalidVariableError", "Variable is invalid");
-		return false;
-	}
-
-	UUAFRigVMAssetEditorData* EditorData = Entry->GetTypedOuter<UUAFRigVMAssetEditorData>();
-	if(EditorData == nullptr)
-	{
-		OutErrorMessage = LOCTEXT("InvalidEditorDataError", "Variable has invalid editor data");
-		return false;
-	}
-
-	const FString NewString = InNewName.ToString();
-	if (!Editor::FUtils::IsValidParameterNameString(NewString, OutErrorMessage))
-	{
-		return false;
-	}
-
-	FName Name(*NewString);
-	// Cannot have two entries with matching names
-	UUAFRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(Name);
-	if(ExistingEntry && ExistingEntry != Entry)
-	{
-		OutErrorMessage = LOCTEXT("NameExistsError", "Variable name already exists in this asset");
-		return false;
-	}
-
-	return true;
+	return FUtils::IsValidParameterNameForEntry(WeakEntry.Get(), InNewName, OutErrorMessage);
 }
 
 void FVariablesOutlinerEntryItem::SetAccessSpecifier(const EAnimNextExportAccessSpecifier& InSpecifier) const

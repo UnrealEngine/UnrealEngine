@@ -5,6 +5,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "EdGraphSchema_K2.h"
+#include "EditorUtils.h"
 #include "InstancedPropertyBagStructureDataProvider.h"
 #include "UncookedOnlyUtils.h"
 #include "PropertyHandle.h"
@@ -188,6 +189,24 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 				Handle->SetOnChildPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateLambda(OnPropertyValueChange));
 			}
 		}
+		
+		
+		// Handle renaming of the parameter name and validating that name before commit 
+		const TSharedPtr<IPropertyHandle> ParameterNameProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UAnimNextVariableEntry, ParameterName));
+		IDetailPropertyRow& ParameterNameRow = DetailBuilder.AddPropertyToCategory(ParameterNameProperty);	
+		ParameterNameRow.CustomWidget()
+		.NameContent()
+		[
+			ParameterNameProperty->CreatePropertyNameWidget()
+		]
+		.ValueContent()
+		[
+			SNew(SEditableTextBox)
+			.OnVerifyTextChanged(this, &FVariableCustomization::OnVerifyNameChanged)
+			.Text(this, &FVariableCustomization::GetName)
+			.OnTextCommitted(this, &FVariableCustomization::SetName)
+		
+		];
 	}
 }
 
@@ -199,16 +218,32 @@ void FVariableCustomization::CustomizeDetails(const TSharedPtr<IDetailLayoutBuil
 
 FText FVariableCustomization::GetName() const
 {
+	// Only allow name interaction in single select case 
+	if (Variables.Num() == 1 && Variables[0].IsValid())
+	{
+		return Variables[0]->GetDisplayName();
+	}
 	return FText();
 }
 
 void FVariableCustomization::SetName(const FText& InNewText, ETextCommit::Type InCommitType)
 {
+	// Only allow name interaction in single select case 
+	if (Variables.Num() == 1 && Variables[0].IsValid())
+	{
+		UE::UAF::UncookedOnly::FUtils::RenameVariable(Variables[0].Get(), FName(InNewText.ToString()));
+	}
 }
 
 bool FVariableCustomization::OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage)
 {
-	return true;
+	// Only allow name interaction in single select case 
+	if (Variables.Num() == 1 && Variables[0].IsValid())
+	{
+		return FUtils::IsValidParameterNameForEntry(Variables[0].Get(), InText, OutErrorMessage);
+	}
+	
+	return false;
 }
 
 FText FVariableCustomization::GetCategory() const

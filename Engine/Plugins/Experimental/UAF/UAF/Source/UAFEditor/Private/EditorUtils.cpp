@@ -360,6 +360,40 @@ bool FUtils::IsValidParameterName(const FName InName, FText& OutErrorText)
 	return true;
 }
 
+bool FUtils::IsValidParameterNameForEntry(const UAnimNextVariableEntry* Entry, const FText& InNewName, FText& OutErrorText)
+{
+	if(Entry == nullptr)
+	{
+		OutErrorText = LOCTEXT("InvalidVariableError", "Variable is invalid");
+		return false;
+	}
+
+	const UUAFRigVMAssetEditorData* EditorData = Entry->GetTypedOuter<UUAFRigVMAssetEditorData>();
+	if(EditorData == nullptr)
+	{
+		OutErrorText = LOCTEXT("InvalidEditorDataError", "Variable has invalid editor data");
+		return false;
+	}
+
+	const FString NewString = InNewName.ToString();
+	if (!IsValidParameterNameString(NewString, OutErrorText))
+	{
+		return false;
+	}
+
+	const FName Name(*NewString);
+		
+	// Cannot have two entries with matching names
+	UUAFRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(Name);
+	if(ExistingEntry && ExistingEntry != Entry)
+	{
+		OutErrorText = LOCTEXT("NameExistsError", "Variable name already exists in this asset");
+		return false;
+	}
+		
+	return true;
+}
+
 bool FUtils::AddSchemaRigUnitAction(const TSubclassOf<URigVMUnitNode>& UnitNodeClass, UScriptStruct* Struct, const FRigVMFunction& Function, FGraphContextMenuBuilder& InContexMenuBuilder)
 {
 	FString CategoryMetadata, DisplayNameMetadata, MenuDescSuffixMetadata;
