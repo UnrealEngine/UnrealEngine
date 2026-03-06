@@ -25,6 +25,18 @@ namespace UE::Core::Private
 	[[noreturn]] CORE_API void OnInvalidSetNum(unsigned long long NewNum);
 }
 
+// Array view is a unique feature for compact sets since the data is not allowed to have holes like sparse set
+// However to maintain compatibilty with sparse set this feature is not available by default
+#if !defined(UE_TCOMPACT_SET_ARRAY_VIEW)
+#define UE_TCOMPACT_SET_ARRAY_VIEW 0
+#endif
+
+#if UE_TCOMPACT_SET_ARRAY_VIEW || defined(UE_TCOMPACT_SET_FORCE_ARRAY_VIEW)
+#define UE_TCOMPACT_SET_ARRAY_VIEW_ENABLED 1
+#else
+#define UE_TCOMPACT_SET_ARRAY_VIEW_ENABLED 0
+#endif
+
 #define TSETPRIVATEFRIEND UE_JOIN(UE_TCOMPACT_SET, PrivateFriend)
 
 /**
@@ -1303,17 +1315,19 @@ public:
 		return bIncludesSet;
 	}
 
-	/** @return a TArray that's a copy of all the elements in this set, prefer using ArrayView where possible. */
+	/** @return a TArray that's a copy of all the elements in this set, prefer using ArrayView if available. */
 	[[nodiscard]] TArray<ElementType> Array() const
 	{
 		return TArray<ElementType>(GetData(), this->NumElements);
 	}
 
+#if UE_TCOMPACT_SET_ARRAY_VIEW_ENABLED
 	/** @return a readonly TArrayView of the elements */
 	[[nodiscard]] TArrayView<const ElementType> ArrayView() const
 	{
 		return TArrayView<const ElementType>(GetData(), this->NumElements);
 	}
+#endif
 
 	/** Creates an iterator for the contents of this set */
 	[[nodiscard]] UE_FORCEINLINE_HINT TIterator CreateIterator()
@@ -1785,3 +1799,4 @@ template <typename ElementType, typename KeyFuncs, typename Allocator> struct TI
 template <typename ElementType, typename KeyFuncs, typename Allocator> struct TIsTSet<const volatile UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>> { enum { Value = true }; };
 
 #undef TSETPRIVATEFRIEND
+#undef UE_TCOMPACT_SET_ARRAY_VIEW_ENABLED
