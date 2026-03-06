@@ -861,7 +861,7 @@ void FMultiEndpointHttpClient::Log(const FRequest& Request, const HTTP::FTicketS
 	TStringBuilder<256> Reason;
 	if (TicketStatus.GetId() == FTicketStatus::EId::Error)
 	{
-		Reason << TEXT(" ") << TicketStatus.GetError().Reason;
+		Reason << TEXT(" ") << TicketStatus.GetError().Reason << TEXT(" (") << TicketStatus.GetError().Code << TEXT(")");
 	}
 	else if (TicketStatus.GetId() == FTicketStatus::EId::Cancelled)
 	{
