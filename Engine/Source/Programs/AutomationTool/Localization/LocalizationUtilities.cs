@@ -28,7 +28,7 @@ namespace EpicGames.Localization
 			{
 				string RelativePath = PluginDirectoryReference.MakeRelativeTo(PluginRootDirectoryReference);
 				IReadOnlyList<PluginInfo> PluginsUnderDirectory = Plugins.ReadPluginsFromDirectory(PluginRootDirectoryReference, RelativePath, Type);
-				foreach (var Plugin in PluginsUnderDirectory)
+				foreach (PluginInfo Plugin in PluginsUnderDirectory)
 				{
 					ReturnList.Add(Plugin.Name);
 				}

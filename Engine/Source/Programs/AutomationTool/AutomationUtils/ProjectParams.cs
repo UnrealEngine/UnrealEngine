@@ -2621,7 +2621,7 @@ namespace AutomationTool
 			List<UnrealTargetPlatform> ClientTargetPlatformTypes = ClientTargetPlatforms.ConvertAll(x => x.Type).Distinct().ToList();
 			// @todo (wip) - Removing Blueprint nativization as a feature.
 			bool bRunAssetNativization = false;// this.RunAssetNativization;
-			var Properties = ProjectUtils.GetProjectProperties(RawProjectPath, ClientTargetPlatformTypes, ClientConfigsToBuild, bRunAssetNativization);
+			ProjectProperties Properties = ProjectUtils.GetProjectProperties(RawProjectPath, ClientTargetPlatformTypes, ClientConfigsToBuild, bRunAssetNativization);
 
 			bIsCodeBasedProject = Properties.bIsCodeBasedProject;
 			DetectedTargets = Properties.Targets;
@@ -2633,7 +2633,7 @@ namespace AutomationTool
 			var ServerTarget = String.Empty;
 			var ProgramTarget = String.Empty;
 
-			var ProjectType = TargetType.Game;
+			TargetType ProjectType = TargetType.Game;
 
 			if (!bIsCodeBasedProject)
 			{
@@ -2850,7 +2850,7 @@ namespace AutomationTool
 				ProjectPlatformBinariesPaths = new Dictionary<UnrealTargetPlatform, DirectoryReference>();
 				ProjectExePaths = new Dictionary<UnrealTargetPlatform, FileReference>();
 
-				var ProjectClientBinariesPath = ProjectUtils.GetClientProjectBinariesRootPath(RawProjectPath, ProjectType, Properties.bIsCodeBasedProject);
+				DirectoryReference ProjectClientBinariesPath = ProjectUtils.GetClientProjectBinariesRootPath(RawProjectPath, ProjectType, Properties.bIsCodeBasedProject);
 
 				foreach (TargetPlatformDescriptor TargetPlatform in ClientTargetPlatforms)
 				{
@@ -3163,7 +3163,7 @@ namespace AutomationTool
 			get
 			{
 				List<Platform> ClientPlatformInstances = new List<Platform>();
-				foreach ( var ClientPlatform in ClientTargetPlatforms )
+				foreach (TargetPlatformDescriptor ClientPlatform in ClientTargetPlatforms )
 				{
 					ClientPlatformInstances.Add(Platform.Platforms[ClientPlatform]);
 				}
@@ -3185,7 +3185,7 @@ namespace AutomationTool
 			get
 			{
 				List<Platform> ServerPlatformInstances = new List<Platform>();
-				foreach (var ServerPlatform in ServerTargetPlatforms)
+				foreach (TargetPlatformDescriptor ServerPlatform in ServerTargetPlatforms)
 				{
 					ServerPlatformInstances.Add(Platform.Platforms[ServerPlatform]);
 				}

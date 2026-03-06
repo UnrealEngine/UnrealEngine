@@ -66,7 +66,7 @@ namespace AutomationTool
 			Logger.LogInformation(" +-------------------+----------------------------------+---------------+");
 			Logger.LogInformation(" |        Type       |           Total Length           |  Num Regions  |");
 			Logger.LogInformation(" +-------------------+----------------------------------+---------------+");
-			foreach (var Pair in RegionsByType)
+			foreach (KeyValuePair<FileRegionType, List<FileRegion>> Pair in RegionsByType)
 			{
 				// Find the total number of bytes covered by regions with this pattern
 				long TotalSizeInBytes = Pair.Value.Sum(r => (long)r.Length);

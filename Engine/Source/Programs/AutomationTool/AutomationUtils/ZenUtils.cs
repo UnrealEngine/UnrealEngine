@@ -485,7 +485,7 @@ namespace AutomationUtils
 		/// <returns>ZenWorkspace on success. null if there's no workspace for in this directory tree</returns>
 		public ZenWorkspace FindWorkspaceForDir(DirectoryReference BaseDir)
 		{
-			var Workspaces = GetWorkspaceList();
+			List<ZenWorkspace> Workspaces = GetWorkspaceList();
 			if (Workspaces == null)
 			{
 				return null;

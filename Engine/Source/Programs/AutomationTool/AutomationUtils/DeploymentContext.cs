@@ -527,8 +527,8 @@ public class DeploymentContext //: ProjectParams
 		// Parse the custom config dir out of the receipts
 		foreach (StageTarget Target in StageTargets)
 		{
-			var Results = Target.Receipt.AdditionalProperties.Where(x => x.Name == "CustomConfig");
-			foreach (var Property in Results)
+			IEnumerable<ReceiptProperty> Results = Target.Receipt.AdditionalProperties.Where(x => x.Name == "CustomConfig");
+			foreach (ReceiptProperty Property in Results)
 			{
 				string FoundCustomConfig = Property.Value;
 				if (String.IsNullOrEmpty(FoundCustomConfig))

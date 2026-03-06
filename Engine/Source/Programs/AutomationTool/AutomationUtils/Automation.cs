@@ -293,7 +293,7 @@ namespace AutomationTool
 				Logger.LogInformation("Executing commands...");
 				for (int CommandIndex = 0; CommandIndex < CommandsToExecute.Count; ++CommandIndex)
 				{
-					var CommandInfo = CommandsToExecute[CommandIndex];
+					CommandInfo CommandInfo = CommandsToExecute[CommandIndex];
 					Logger.LogDebug("Attempting to execute {CommandInfo}", CommandInfo.ToString());
 					Type CommandType;
 					if (!Commands.TryGetValue(CommandInfo.CommandName, out CommandType))
@@ -353,7 +353,7 @@ namespace AutomationTool
 		{
 			for (int CommandIndex = 0; CommandIndex < CommandsToExecute.Count; ++CommandIndex)
 			{
-				var CommandInfo = CommandsToExecute[CommandIndex];
+				CommandInfo CommandInfo = CommandsToExecute[CommandIndex];
 				Type CommandType;
 				if (Commands.TryGetValue(CommandInfo.CommandName, out CommandType) == false)
 				{
@@ -388,7 +388,7 @@ AutomationTool.exe [-verbose] [-Help|-List|-CompileOnly] [-p4] Command0 [-Arg0 -
 			string Message = Environment.NewLine;
 			Message += "Available commands:" + Environment.NewLine;
 			string AssemblyName = "";
-			foreach (var AvailableCommand in 
+			foreach (KeyValuePair<string, Type> AvailableCommand in 
 				Commands.OrderBy(Command => Command.Value.Assembly.GetName().Name).ThenBy(Command => Command.Key))
 			{
 				string NewAssemblyName = AvailableCommand.Value.Assembly.GetName().Name;

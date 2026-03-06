@@ -971,7 +971,7 @@ namespace AutomationTool
 		/// <param name="UtcDate">The accessed and modified date to set.  If not specified, defaults to the current date and time.</param>
 		public static void TouchFile(string Filename, DateTime? UtcDate = null)
 		{
-			var Date = UtcDate ?? DateTime.UtcNow;
+			DateTime Date = UtcDate ?? DateTime.UtcNow;
 			Filename = ConvertSeparators(PathSeparator.Slash, Filename);
 			if (!File.Exists(Filename))
 			{
@@ -2651,7 +2651,7 @@ namespace AutomationTool
 
 					// We've failed to take the lock. Throw an exception if the timeout has elapsed.
 					// Otherwise print a log message and retry.
-					var CurrentTime = DateTime.Now;
+					DateTime CurrentTime = DateTime.Now;
 					if (CurrentTime >= Deadline)
 					{
 						throw new AutomationException("Couldn't create lock file '{0}' after {1} seconds.", LockFilePath, CurrentTime.Subtract(StartTime).TotalSeconds);
@@ -3221,10 +3221,10 @@ namespace AutomationTool
 			{
 				// Find and load the first helper class
 				Assembly[] LoadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-				foreach (var Dll in LoadedAssemblies)
+				foreach (Assembly Dll in LoadedAssemblies)
 				{
 					Type[] AllTypes = Dll.SafeGetLoadedTypes();
-					foreach (var PotentialConfigType in AllTypes.Where(x => !x.IsAbstract && x != typeof(ICodeSignHelper) && typeof(ICodeSignHelper).IsAssignableFrom(x)))
+					foreach (Type PotentialConfigType in AllTypes.Where(x => !x.IsAbstract && x != typeof(ICodeSignHelper) && typeof(ICodeSignHelper).IsAssignableFrom(x)))
 					{
 						try
 						{
@@ -3238,7 +3238,7 @@ namespace AutomationTool
 						}
 						catch (Exception Ex)
 						{
-							var Inner = Ex.InnerException;
+							Exception Inner = Ex.InnerException;
 							while (null != Inner)
 							{
 								Logger.LogWarning("Exception encountered creating HelperClass [{Name}] with error: {Message}", PotentialConfigType.Name, Inner.Message);

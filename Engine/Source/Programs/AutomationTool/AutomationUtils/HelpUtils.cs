@@ -373,8 +373,8 @@ namespace AutomationTool
 				}
 			}
 
-			var AllMembers = GetAllMemebers(ObjType);
-			foreach (var Member in AllMembers)
+			List<MemberInfo> AllMembers = GetAllMemebers(ObjType);
+			foreach (MemberInfo Member in AllMembers)
 			{
 				var AllMemeberAtributes = Member.GetCustomAttributes(false);
 				foreach (var CustomAttribute in AllMemeberAtributes)
@@ -393,7 +393,7 @@ namespace AutomationTool
 			List<MemberInfo> Members = new List<MemberInfo>();
 			for (; ObjType != null; ObjType = ObjType.BaseType)
 			{
-				var ObjMembers = ObjType.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
+				MemberInfo[] ObjMembers = ObjType.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
 				Members.AddRange(ObjMembers);
 			}
 			return Members;

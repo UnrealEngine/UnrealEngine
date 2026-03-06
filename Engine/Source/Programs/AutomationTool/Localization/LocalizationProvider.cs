@@ -101,7 +101,7 @@ namespace EpicGames.Localization
 		public List<string> GetConfigFilesToRun(List<string> RequestedLocalizationStepNames)
 		{
 			List<string> ConfigFiles = new();
-			foreach (var LocalizationStep in LocalizationSteps)
+			foreach (ProjectStepInfo LocalizationStep in LocalizationSteps)
 			{
 				if (RequestedLocalizationStepNames.Contains(LocalizationStep.Name))
 				{
@@ -179,13 +179,13 @@ namespace EpicGames.Localization
 				CachedLocalizationProviderTypes = new Dictionary<string, Type>();
 				foreach (Assembly Dll in ScriptManager.AllScriptAssemblies)
 				{
-					var AllTypes = Dll.GetTypes();
-					foreach (var PotentialLocalizationNodeType in AllTypes)
+					Type[] AllTypes = Dll.GetTypes();
+					foreach (Type PotentialLocalizationNodeType in AllTypes)
 					{
 						if (PotentialLocalizationNodeType != typeof(LocalizationProvider) && !PotentialLocalizationNodeType.IsAbstract && !PotentialLocalizationNodeType.IsInterface && typeof(LocalizationProvider).IsAssignableFrom(PotentialLocalizationNodeType))
 						{
 							// Types should implement a static StaticGetLocalizationProviderId method
-							var Method = PotentialLocalizationNodeType.GetMethod("StaticGetLocalizationProviderId");
+							MethodInfo Method = PotentialLocalizationNodeType.GetMethod("StaticGetLocalizationProviderId");
 							if (Method != null)
 							{
 								try

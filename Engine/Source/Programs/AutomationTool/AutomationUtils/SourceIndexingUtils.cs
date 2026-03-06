@@ -69,7 +69,7 @@ namespace AutomationUtils
 			{
 				CommandUtils.Logger.LogInformation("Applying the following Virtual File System path transformations to source indexing information:");
 
-				foreach (var VFSMappingEntry in VFSMapping)
+				foreach ((DirectoryReference Local, DirectoryReference Virtualized) VFSMappingEntry in VFSMapping)
 				{
 					CommandUtils.Logger.LogInformation("\t{Local} -> {Virtualized}", VFSMappingEntry.Local.FullName, VFSMappingEntry.Virtualized.FullName);
 				}

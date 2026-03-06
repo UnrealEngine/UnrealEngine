@@ -162,7 +162,7 @@ namespace SheetsHelper
 		{
 			Refresh();
 
-			var Sheet = SourceSpreadsheet.Sheets.FirstOrDefault(S => S.Properties.Title == Title);
+			Sheet Sheet = SourceSpreadsheet.Sheets.FirstOrDefault(S => S.Properties.Title == Title);
 
 			if (Sheet == null)
 			{
@@ -177,7 +177,7 @@ namespace SheetsHelper
 		{
 			Refresh();
 
-			var Sheet = SourceSpreadsheet.Sheets.FirstOrDefault(S => S.Properties.Title == Title);
+			Sheet Sheet = SourceSpreadsheet.Sheets.FirstOrDefault(S => S.Properties.Title == Title);
 			return Sheet != null;
 		}
 
@@ -435,7 +435,7 @@ namespace SheetsHelper
 		public void Refresh()
 		{
 			SheetsUtils.TryCheckQuotaSync();
-			var Response = Service.Spreadsheets.Get(SpreadsheetID).Execute();
+			Spreadsheet Response = Service.Spreadsheets.Get(SpreadsheetID).Execute();
 			SourceSheet = Response.Sheets.FirstOrDefault(S => S.Properties.SheetId == SheetID);
 		}
 

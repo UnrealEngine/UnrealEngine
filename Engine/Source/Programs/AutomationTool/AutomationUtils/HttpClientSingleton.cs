@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Http;
 using Polly;
 using Polly.Extensions.Http;
+using Polly.Retry;
 using System;
 using System.Net.Http;
 
@@ -14,7 +15,7 @@ namespace AutomationUtils
 		private static readonly Lazy<HttpClient> internalInstance =
 			new Lazy<HttpClient>(() =>
 			{
-				var retryPolicy = HttpPolicyExtensions
+				AsyncRetryPolicy<HttpResponseMessage> retryPolicy = HttpPolicyExtensions
 				// 408, 5XX responses 
 				.HandleTransientHttpError()
 				// 404, 504 should have been covered by HandleTransientHttpError but adding here to be safe

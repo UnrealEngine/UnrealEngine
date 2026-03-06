@@ -325,7 +325,7 @@ namespace AutomationUtils.Automation
 			string FileName, IReadOnlyDictionary<string, TPlatformBundleSettings> InstallBundles) where TPlatformBundleSettings : BundleSettings
 		{
 			// Try to find a matching chunk regex or exact filename
-			foreach (var Bundle in InstallBundles.Values)
+			foreach (TPlatformBundleSettings Bundle in InstallBundles.Values)
 			{
 				foreach (string RegexString in Bundle.FileRegex)
 				{
@@ -374,7 +374,7 @@ namespace AutomationUtils.Automation
 		{
 			// Gather all bundle clouda app name overrides
 			HashSet<string> CloudAppNames = new HashSet<string>();
-			foreach (var Bundle in InstallBundles.Values)
+			foreach (TPlatformBundleSettings Bundle in InstallBundles.Values)
 			{
 				CloudAppNames.Add(Bundle.CloudAppNameOverride);
 			}
@@ -392,7 +392,7 @@ namespace AutomationUtils.Automation
 			while (CurrentDependencies.Count > 0)
 			{
 				List<TPlatformBundleSettings> NextDependencies = new List<TPlatformBundleSettings>();
-				foreach (var Dep in CurrentDependencies)
+				foreach (TPlatformBundleSettings Dep in CurrentDependencies)
 				{
 					if (FoundDependencies.ContainsKey(Dep.Name))
 						continue;

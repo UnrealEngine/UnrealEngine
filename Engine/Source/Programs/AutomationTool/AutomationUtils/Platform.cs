@@ -114,7 +114,7 @@ namespace AutomationTool
 			Logger.LogDebug("Creating platforms.");
 
 			// Create all available platforms.
-			foreach (var ScriptAssembly in AssembliesWithPlatforms)
+			foreach (Assembly ScriptAssembly in AssembliesWithPlatforms)
 			{
 				CreatePlatformsFromAssembly(ScriptAssembly);
 			}
@@ -148,7 +148,7 @@ namespace AutomationTool
 					if (!IsNullOrEmpty(TypeLoadException.LoaderExceptions))
 					{
 						Logger.LogError("Loader Exceptions:");
-						foreach (var LoaderException in TypeLoadException.LoaderExceptions)
+						foreach (Exception LoaderException in TypeLoadException.LoaderExceptions)
 						{
 							Logger.LogError(LoaderException, "{Text}", LogUtils.FormatException(LoaderException));
 						}
@@ -161,13 +161,13 @@ namespace AutomationTool
 				// Re-throw, this is still a critical error!
 				throw;
 			}
-			foreach (var PotentialPlatformType in AllTypes)
+			foreach (Type PotentialPlatformType in AllTypes)
 			{
 				if (PotentialPlatformType != typeof(Platform) && typeof(Platform).IsAssignableFrom(PotentialPlatformType) && !PotentialPlatformType.IsAbstract)
 				{
 					Logger.LogDebug("Creating platform {Platform} from {Location}.", PotentialPlatformType.Name, ScriptAssembly.Location);
 					Platform PlatformInstance = Activator.CreateInstance(PotentialPlatformType) as Platform;
-					var PlatformDesc = PlatformInstance.GetTargetPlatformDescriptor();
+					TargetPlatformDescriptor PlatformDesc = PlatformInstance.GetTargetPlatformDescriptor();
 
 					Platform ExistingInstance;
 					if (!AllPlatforms.TryGetValue(PlatformDesc, out ExistingInstance))

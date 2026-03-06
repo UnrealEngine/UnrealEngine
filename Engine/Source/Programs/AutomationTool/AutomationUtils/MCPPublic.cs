@@ -1731,10 +1731,10 @@ namespace EpicGames.MCP.Automation
 			if (Handler == null)
 			{
 				Assembly[] LoadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-				foreach (var Dll in LoadedAssemblies)
+				foreach (Assembly Dll in LoadedAssemblies)
 				{
 					Type[] AllTypes = Dll.SafeGetLoadedTypes();
-					foreach (var PotentialConfigType in AllTypes)
+					foreach (Type PotentialConfigType in AllTypes)
 					{
 						if (PotentialConfigType != typeof(BuildPatchToolBase) && typeof(BuildPatchToolBase).IsAssignableFrom(PotentialConfigType))
 						{
@@ -1887,10 +1887,10 @@ namespace EpicGames.MCP.Automation
 			if (Handler == null)
 			{
 				Assembly[] LoadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-				foreach (var Dll in LoadedAssemblies)
+				foreach (Assembly Dll in LoadedAssemblies)
 				{
 					Type[] AllTypes = Dll.SafeGetLoadedTypes();
-					foreach (var PotentialConfigType in AllTypes)
+					foreach (Type PotentialConfigType in AllTypes)
 					{
 						if (PotentialConfigType != typeof(BuildInfoPublisherBase) && typeof(BuildInfoPublisherBase).IsAssignableFrom(PotentialConfigType))
 						{
@@ -2046,10 +2046,10 @@ namespace EpicGames.MCP.Automation
             if (Handler == null)
             {
                 Assembly[] LoadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-                foreach (var Dll in LoadedAssemblies)
+                foreach (Assembly Dll in LoadedAssemblies)
                 {
                     Type[] AllTypes = Dll.SafeGetLoadedTypes();
-                    foreach (var PotentialConfigType in AllTypes)
+                    foreach (Type PotentialConfigType in AllTypes)
                     {
                         if (PotentialConfigType != typeof(McpAccountServiceBase) && typeof(McpAccountServiceBase).IsAssignableFrom(PotentialConfigType))
                         {
@@ -2195,10 +2195,10 @@ namespace EpicGames.MCP.Automation
 					else
 					{
 						Assembly[] LoadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-						foreach (var Dll in LoadedAssemblies)
+						foreach (Assembly Dll in LoadedAssemblies)
 						{
 							Type[] AllTypes = Dll.SafeGetLoadedTypes();
-							foreach (var PotentialConfigType in AllTypes)
+							foreach (Type PotentialConfigType in AllTypes)
 							{
 								if (PotentialConfigType != typeof(CloudStorageBase) && typeof(CloudStorageBase).IsAssignableFrom(PotentialConfigType))
 								{
@@ -2264,7 +2264,7 @@ namespace EpicGames.MCP.Automation
 		/// <param name="bGzip">If true, the data to be uploaded will be gzipped, and the appropraite Content-Encoding value set on the uploaded file in S3.</param>
 		/// <param name="bOverwrite">If true, will overwrite an existing file.  If false, will throw an exception if the file exists.</param>
 		/// <param name="bMakePublic">Specifies whether the file should be made publicly readable.</param>
-		/// <param name="bQuiet">If set to true, all log output for the operation is supressed.</param>
+		/// <param name="bQuiet">If set to true, all log output for the operation is suppressed.</param>
 		/// <param name="Metadata">If not null, key-value pairs of metadata to be applied to the object.</param>
 		/// <returns>A PostFileResult indicating whether the call was successful, and the URL to the uploaded file.</returns>
 		abstract public PostFileResult PostFile(string Container, string Identifier, byte[] Contents, string ContentType = null, bool bGzip = false, bool bOverwrite = true, bool bMakePublic = false, bool bQuiet = false, IDictionary<string, object> Metadata = null);
@@ -2279,7 +2279,7 @@ namespace EpicGames.MCP.Automation
 		/// <param name="bGzip">If true, the data to be uploaded will be gzipped, and the appropraite Content-Encoding value set on the uploaded file in S3.</param>
 		/// <param name="bOverwrite">If true, will overwrite an existing file.  If false, will throw an exception if the file exists.</param>
 		/// <param name="bMakePublic">Specifies whether the file should be made publicly readable.</param>
-        /// <param name="bQuiet">If set to true, all log output for the operation is supressed.</param>
+        /// <param name="bQuiet">If set to true, all log output for the operation is suppressed.</param>
 		/// <param name="Metadata">If not null, key-value pairs of metadata to be applied to the object.</param>
 		/// <returns>A PostFileResult indicating whether the call was successful, and the URL to the uploaded file.</returns>
 		abstract public Task<PostFileResult> PostFileAsync(string Container, string Identifier, byte[] Contents, string ContentType = null, bool bGzip = false, bool bOverwrite = true, bool bMakePublic = false, bool bQuiet = false, IDictionary<string, object> Metadata = null);
@@ -2294,7 +2294,7 @@ namespace EpicGames.MCP.Automation
 		/// <param name="bGzip">If true, the data to be uploaded will be gzipped, and the appropraite Content-Encoding value set on the uploaded file in S3.</param>
 		/// <param name="bOverwrite">If true, will overwrite an existing file.  If false, will throw an exception if the file exists.</param>
 		/// <param name="bMakePublic">Specifies whether the file should be made publicly readable.</param>
-		/// <param name="bQuiet">If set to true, all log output for the operation is supressed.</param>
+		/// <param name="bQuiet">If set to true, all log output for the operation is suppressed.</param>
 		/// <param name="Metadata">If not null, key-value pairs of metadata to be applied to the object.</param>
 		/// <returns>A PostFileResult indicating whether the call was successful, and the URL to the uploaded file.</returns>
 		abstract public PostFileResult PostFile(string Container, string Identifier, string SourceFilePath, string ContentType = null, bool bGzip = false, bool bOverwrite = true, bool bMakePublic = false, bool bQuiet = false, IDictionary<string, object> Metadata = null);
@@ -2309,7 +2309,7 @@ namespace EpicGames.MCP.Automation
 		/// <param name="bGzip">If true, the data to be uploaded will be gzipped, and the appropraite Content-Encoding value set on the uploaded file in S3.</param>
 		/// <param name="bOverwrite">If true, will overwrite an existing file.  If false, will throw an exception if the file exists.</param>
 		/// <param name="bMakePublic">Specifies whether the file should be made publicly readable.</param>
-        /// <param name="bQuiet">If set to true, all log output for the operation is supressed.</param>
+        /// <param name="bQuiet">If set to true, all log output for the operation is suppressed.</param>
 		/// <param name="Metadata">If not null, key-value pairs of metadata to be applied to the object.</param>
 		/// <returns>A PostFileResult indicating whether the call was successful, and the URL to the uploaded file.</returns>
 		abstract public Task<PostFileResult> PostFileAsync(string Container, string Identifier, string SourceFilePath, string ContentType = null, bool bGzip = false, bool bOverwrite = true, bool bMakePublic = false, bool bQuiet = false, IDictionary<string, object> Metadata = null);
@@ -2326,7 +2326,7 @@ namespace EpicGames.MCP.Automation
 		/// <param name="bGzip">If true, the data to be uploaded will be gzipped, and the appropraite Content-Encoding value set on the uploaded file in S3.</param>
 		/// <param name="bOverwrite">If true, will overwrite an existing file. If false, will throw an exception if the file exists.</param>
 		/// <param name="bMakePublic">Specifies whether the file should be made publicly readable.</param>
-		/// <param name="bQuiet">If set to true, all log output for the operation is supressed.</param>
+		/// <param name="bQuiet">If set to true, all log output for the operation is suppressed.</param>
 		/// <param name="Metadata">If not null, key-value pairs of metadata to be applied to the object.</param>
 		/// <returns>A PostFileResult indicating whether the call was successful, and the URL to the uploaded file.</returns>
 		public PostFileResult PostMultipartFile(string Container, string Identifier, string SourceFilePath, int NumConcurrentConnections, decimal PartSizeMegabytes = 5.0m, string ContentType = null, bool bGzip = false, bool bOverwrite = true, bool bMakePublic = false, bool bQuiet = false, IDictionary<string, object> Metadata = null)
@@ -2346,7 +2346,7 @@ namespace EpicGames.MCP.Automation
 		/// <param name="bGzip">If true, the data to be uploaded will be gzipped, and the appropraite Content-Encoding value set on the uploaded file in S3.</param>
 		/// <param name="bOverwrite">If true, will overwrite an existing file. If false, will throw an exception if the file exists.</param>
 		/// <param name="bMakePublic">Specifies whether the file should be made publicly readable.</param>
-		/// <param name="bQuiet">If set to true, all log output for the operation is supressed.</param>
+		/// <param name="bQuiet">If set to true, all log output for the operation is suppressed.</param>
 		/// <param name="Metadata">If not null, key-value pairs of metadata to be applied to the object.</param>
 		/// <returns>A PostFileResult indicating whether the call was successful, and the URL to the uploaded file.</returns>
 		abstract public Task<PostFileResult> PostMultipartFileAsync(string Container, string Identifier, string SourceFilePath, int NumConcurrentConnections, decimal PartSizeMegabytes = 5.0m, string ContentType = null, bool bGzip = false, bool bOverwrite = true, bool bMakePublic = false, bool bQuiet = false, IDictionary<string, object> Metadata = null);
@@ -2399,7 +2399,7 @@ namespace EpicGames.MCP.Automation
 		/// <param name="Container">The name of the folder or container from which to list files.</param>
 		/// <param name="Prefix">A string with which the identifier or filename should start. Typically used to specify a relative directory within the container to list all of its files recursively. Specify null to return all files.</param>
 		/// <param name="bRecursive">Indicates whether the list of files returned should traverse subdirectories</param>
-		/// <param name="bQuiet">If set to true, all log output for the operation is supressed.</param>
+		/// <param name="bQuiet">If set to true, all log output for the operation is suppressed.</param>
 		/// <returns>An array of paths to the files in the specified location and matching the prefix constraint.</returns>
 		public string[] ListFiles(string Container, string Prefix = null, bool bRecursive = true, bool bQuiet = false)
 		{
@@ -2585,10 +2585,10 @@ namespace EpicGames.MCP.Automation
 			if (Handler == null)
 			{
 				Assembly[] LoadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-				foreach (var Dll in LoadedAssemblies)
+				foreach (Assembly Dll in LoadedAssemblies)
 				{
 					Type[] AllTypes = Dll.SafeGetLoadedTypes();
-					foreach (var PotentialConfigType in AllTypes)
+					foreach (Type PotentialConfigType in AllTypes)
 					{
 						if (PotentialConfigType != typeof(CatalogServiceBase) && typeof(CatalogServiceBase).IsAssignableFrom(PotentialConfigType))
 						{
@@ -2652,10 +2652,10 @@ namespace EpicGames.MCP.Config
                 // Note that we're using the default constructor on the secret config types.
                 Configs = new Dictionary<string, McpConfigData>();
                 Assembly[] LoadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-                foreach (var Dll in LoadedAssemblies)
+                foreach (Assembly Dll in LoadedAssemblies)
                 {
                     Type[] AllTypes = Dll.SafeGetLoadedTypes();
-                    foreach (var PotentialConfigType in AllTypes)
+                    foreach (Type PotentialConfigType in AllTypes)
                     {
 						// do not attempt to instantiate abstract (base) configs
 						if(PotentialConfigType.IsAbstract)
@@ -2676,7 +2676,7 @@ namespace EpicGames.MCP.Config
                             }
                             catch (Exception Ex)
                             {
-                               	var Inner = Ex.InnerException;
+								Exception Inner = Ex.InnerException;
 								while(null != Inner)
 								{
 									Logger.LogWarning("Exception encountered creating McpConfig [{Name}] with error: {Message}", PotentialConfigType.Name, Inner.Message);

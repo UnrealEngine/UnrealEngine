@@ -300,7 +300,7 @@ namespace AutomationTool
 			else
 			{
 				BranchInfo Branch = new BranchInfo();
-				var GameProj = Branch.FindGame(originalProjectName);
+				BranchInfo.BranchUProject GameProj = Branch.FindGame(originalProjectName);
 				if (GameProj != null)
 				{
 					projectFullPath = GameProj.FilePath;

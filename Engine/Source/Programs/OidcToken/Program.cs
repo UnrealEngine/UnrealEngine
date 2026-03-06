@@ -180,7 +180,7 @@ namespace OidcToken
 			await Host.CreateDefaultBuilder(args)
 				.UseSerilog((context, configuration) =>
 				{
-					var section = context.Configuration.GetSection("Serilog");
+					IConfigurationSection section = context.Configuration.GetSection("Serilog");
 					if (!section.GetChildren().Any())
 					{
 						// no serilog provider configuration, adding some defaults

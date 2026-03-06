@@ -517,7 +517,7 @@ namespace AutomationTool
 			string CombinedParams = String.Empty;
 			if (ParamValues != null)
 			{
-				var Iter = ParamValues.GetEnumerator();
+				IEnumerator<string> Iter = ParamValues.GetEnumerator();
 				while (Iter.MoveNext())
 				{
 					if (!String.IsNullOrEmpty(Iter.Current))
@@ -564,7 +564,7 @@ namespace AutomationTool
 			else
 			{
 				BranchInfo Branch = new BranchInfo();
-				var GameProj = Branch.FindGame(OriginalProjectName);
+				BranchInfo.BranchUProject GameProj = Branch.FindGame(OriginalProjectName);
 				if (GameProj != null)
 				{
 					ProjectFullPath = GameProj.FilePath;

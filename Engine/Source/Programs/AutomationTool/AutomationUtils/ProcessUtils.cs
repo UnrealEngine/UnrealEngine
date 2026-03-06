@@ -188,10 +188,10 @@ namespace AutomationTool
 		/// <returns>New Process objects</returns>
 		public static IProcessResult CreateProcess(string AppName, bool bAllowSpew, bool bCaptureSpew, Dictionary<string, string> Env = null, LogEventType SpewVerbosity = LogEventType.Console, ProcessResult.SpewFilterCallbackType SpewFilterCallback = null, string WorkingDir = null)
 		{
-			var NewProcess = HostPlatform.Current.CreateProcess(AppName);
+			Process NewProcess = HostPlatform.Current.CreateProcess(AppName);
 			if (Env != null)
 			{
-				foreach (var EnvPair in Env)
+				foreach (KeyValuePair<string, string> EnvPair in Env)
 				{
 					if (NewProcess.StartInfo.Environment.ContainsKey(EnvPair.Key))
 					{
@@ -275,7 +275,7 @@ namespace AutomationTool
 			if(ProcessesToKill.Count > 0)
 			{
 				Logger.LogDebug("Trying to kill {Arg0} spawned processes.", ProcessesToKill.Count);
-				foreach (var Proc in ProcessesToKill)
+				foreach (IProcess Proc in ProcessesToKill)
 				{
 					try
 					{
@@ -292,7 +292,7 @@ namespace AutomationTool
 					for (int Cnt = 0; Cnt < 9; Cnt++)
 					{
 						bool AllDone = true;
-						foreach (var Proc in ProcessesToKill)
+						foreach (IProcess Proc in ProcessesToKill)
 						{
 							try
 							{
@@ -329,7 +329,7 @@ namespace AutomationTool
 						Thread.Sleep(10000);
 					}
 				}
-				foreach (var Proc in ProcessesToKill)
+				foreach (IProcess Proc in ProcessesToKill)
 				{
 					var ProcName = string.Empty;
 					try
@@ -809,7 +809,7 @@ namespace AutomationTool
 				// For some reason Process.GetProcesses() sometimes returns the same process twice
 				// So keep track of all processes we already tried to kill
 				HashSet<int> KilledPids = new HashSet<int>();
-				var AllProcs = Process.GetProcesses();
+				Process[] AllProcs = Process.GetProcesses();
 				foreach (Process KillCandidate in AllProcs)
 				{
 					HashSet<int> VisitedPids = new HashSet<int>();
@@ -933,7 +933,7 @@ namespace AutomationTool
 		{
 			lock(ExeToTimeInMs)
 			{
-				foreach (var Item in ExeToTimeInMs)
+				foreach (KeyValuePair<string, int> Item in ExeToTimeInMs)
 				{
 					Logger.LogDebug("Total {Time}s to run {Exe}", Item.Value / 1000, Item.Key);
 				}
@@ -1114,7 +1114,7 @@ namespace AutomationTool
 
 				App = ResolvedPath;
 			}
-			var StartTime = DateTime.UtcNow;
+			DateTime StartTime = DateTime.UtcNow;
 
 			LogEventType SpewVerbosity = Options.HasFlag(ERunOptions.SpewIsVerbose) ? LogEventType.Verbose : LogEventType.Console;
 			if (!Options.HasFlag(ERunOptions.NoLoggingOfRunCommand))

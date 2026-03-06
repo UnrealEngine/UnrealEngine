@@ -561,7 +561,7 @@ namespace AutomationTool
 
 			// make a set of unique platforms involved
 			List<UnrealTargetPlatform> UniquePlatforms = new List<UnrealTargetPlatform>();
-			foreach (var Target in InAgenda.Targets)
+			foreach (BuildTarget Target in InAgenda.Targets)
 			{
 				if (!UniquePlatforms.Contains(Target.Platform))
 				{
@@ -664,7 +664,7 @@ namespace AutomationTool
 				CommandUtils.P4.ReconcileNoDeletes(WorkingCL, CommandUtils.MakePathSafeToUseWithCommandLine(File));
 
 				// Change file type on binary files to be always writeable.
-				var FileStats = CommandUtils.P4.FStat(File);
+				P4FileStat FileStats = CommandUtils.P4.FStat(File);
 
                 if (CommandUtils.IsProbablyAMacOrIOSExe(File))
                 {

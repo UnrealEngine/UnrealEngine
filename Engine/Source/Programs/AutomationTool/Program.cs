@@ -199,7 +199,7 @@ namespace AutomationToolDriver
 
 		private static void ParseDictionary(Dictionary<string, object> Value, List<string> Arguments)
 		{
-			foreach (var Pair in Value)
+			foreach (KeyValuePair<string, object> Pair in Value)
 			{
 				if ((Pair.Value as string) != null && !string.IsNullOrEmpty(Pair.Value as string))
 				{

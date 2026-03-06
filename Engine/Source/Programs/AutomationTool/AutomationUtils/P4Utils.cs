@@ -1143,7 +1143,7 @@ namespace AutomationTool
 			bRequireP4 = false;
 			bRequireCL = false;
 
-			foreach (var CommandInfo in CommandsToExecute)
+			foreach (CommandInfo CommandInfo in CommandsToExecute)
 			{
 				Type Command;
 				if (Commands.TryGetValue(CommandInfo.CommandName, out Command))
@@ -1281,7 +1281,7 @@ namespace AutomationTool
 				RunOptions |= CommandUtils.ERunOptions.SpewIsVerbose;
 			}
 
-			var SpewDelegate = AllowSpew ? null : new ProcessResult.SpewFilterCallbackType(NoSpewFilter);
+			ProcessResult.SpewFilterCallbackType SpewDelegate = AllowSpew ? null : new ProcessResult.SpewFilterCallbackType(NoSpewFilter);
 
 			IProcessResult Result;
 			// if there's a star anywhere in the commandline, p4.exe, when parsing command line on Windows, will internally perform a find-files to expand the *,
@@ -1334,7 +1334,7 @@ namespace AutomationTool
 		{
 			Output = "";
 
-            var Result = P4(ExtraGlobalOptions, CommandLine, Input, AllowSpew, WithClient);
+			IProcessResult Result = P4(ExtraGlobalOptions, CommandLine, Input, AllowSpew, WithClient);
 
 			Output = Result.Output;
 			return Result.ExitCode == 0;
@@ -1420,7 +1420,7 @@ namespace AutomationTool
 				return false;
 			}
 
-            var Result = P4(ExtraGlobalOptions, CommandLine, Input, AllowSpew, WithClient, SpewIsVerbose:SpewIsVerbose);
+			IProcessResult Result = P4(ExtraGlobalOptions, CommandLine, Input, AllowSpew, WithClient, SpewIsVerbose:SpewIsVerbose);
 
 			CommandUtils.WriteToFile(LogPath, CommandLine + "\n");
 			CommandUtils.WriteToFile(LogPath, Result.Output);
@@ -1623,10 +1623,10 @@ namespace AutomationTool
             string Result = "";
             try
             {
-                var P4Result = P4(String.Format("user -o {0}", User), AllowSpew: false);
+				IProcessResult P4Result = P4(String.Format("user -o {0}", User), AllowSpew: false);
 			    if (P4Result.ExitCode == 0)
 			    {
-				    var Tags = ParseTaggedP4Output(P4Result.Output);
+					Dictionary<string, string> Tags = ParseTaggedP4Output(P4Result.Output);
                     Tags.TryGetValue("Email", out Result);
                 }
             }
@@ -3072,7 +3072,7 @@ namespace AutomationTool
 				throw new InvalidOperationException("The depot should have at least one submitted changelist. Brand new depot?");
 			}
 
-			var Match = ChangesListOutputPattern.Match(Output);
+			Match Match = ChangesListOutputPattern.Match(Output);
 
 			if (!Match.Success)
 			{
@@ -3398,7 +3398,7 @@ namespace AutomationTool
 		{
 			Logger.LogDebug("ChangeFileType({Filename}, {Attributes}, {Arg2})", Filename, Attributes, String.IsNullOrEmpty(Changelist) ? "null" : Changelist);
 
-			var Stat = FStat(Filename);
+			P4FileStat Stat = FStat(Filename);
 			if (String.IsNullOrEmpty(Changelist))
 			{
 				Changelist = (Stat.Action != P4Action.None) ? Stat.Change : "default";
@@ -3508,7 +3508,7 @@ namespace AutomationTool
 				Logger.LogDebug("Checking if client {ClientName} exists", ClientName);
 			}
 
-            var P4Result = P4(String.Format("-c {0}", ClientName), "where //...", Input: null, AllowSpew: false, WithClient: false);
+			IProcessResult P4Result = P4(String.Format("-c {0}", ClientName), "where //...", Input: null, AllowSpew: false, WithClient: false);
             return P4Result.Output.IndexOf("unknown - use 'client' command", StringComparison.InvariantCultureIgnoreCase) < 0 && P4Result.Output.IndexOf("doesn't exist", StringComparison.InvariantCultureIgnoreCase) < 0;
 		}
 
@@ -3551,10 +3551,10 @@ namespace AutomationTool
 		public P4ClientInfo GetClientInfoInternal(string ClientName)
 		{
 			P4ClientInfo Info = new P4ClientInfo();
-            var P4Result = P4(String.Format("client -o {0}", ClientName), AllowSpew: false, WithClient: false);
+			IProcessResult P4Result = P4(String.Format("client -o {0}", ClientName), AllowSpew: false, WithClient: false);
 			if (P4Result.ExitCode == 0)
 			{
-				var Tags = ParseTaggedP4Output(P4Result.Output);
+				Dictionary<string, string> Tags = ParseTaggedP4Output(P4Result.Output);
                 Info.Name = ClientName;
 				Tags.TryGetValue("Host", out Info.Host);
 				Tags.TryGetValue("Root", out Info.RootPath);
@@ -3593,7 +3593,7 @@ namespace AutomationTool
                     Info.SubmitOptions = (P4SubmitOption)ParseEnumValues(SubmitOptions, typeof(P4SubmitOption));
                 }
                 string ClientMappingRoot = "//" + ClientName;
-                foreach (var Pair in Tags)
+                foreach (KeyValuePair<string, string> Pair in Tags)
                 {
                     if (Pair.Key.StartsWith("View", StringComparison.InvariantCultureIgnoreCase))
                     {
@@ -3726,7 +3726,7 @@ namespace AutomationTool
 			else
 			{
 				SpecInput += "View:" + Environment.NewLine;
-				foreach (var Mapping in ClientSpec.View)
+				foreach (KeyValuePair<string, string> Mapping in ClientSpec.View)
 				{
 					SpecInput += "\t" + Mapping.Key + " //" + ClientSpec.Name + Mapping.Value + Environment.NewLine;
 				}
@@ -3745,7 +3745,7 @@ namespace AutomationTool
 		public List<string> Dirs(string CommandLine)
 		{
 			var DirsCmdLine = String.Format("dirs {0}", CommandLine);
-			var P4Result = P4(DirsCmdLine, AllowSpew: false);
+			IProcessResult P4Result = P4(DirsCmdLine, AllowSpew: false);
 			if (P4Result.ExitCode != 0)
 			{
 				throw new AutomationException("{0} failed.", DirsCmdLine);
@@ -3805,7 +3805,7 @@ namespace AutomationTool
 			List<string> Result = new List<string>();
 			Dictionary<string, string> FileActions = MapFileOutputToActions(P4Result.Output);
 
-			foreach (var KV in FileActions)
+			foreach (KeyValuePair<string, string> KV in FileActions)
 			{
 				if (!DeleteActions.Contains(KV.Value))
 				{
@@ -3833,7 +3833,7 @@ namespace AutomationTool
 			List<string> Result = new List<string>();
 			Dictionary<string, string> FileActions = MapFileOutputToActions(P4Result.Output);
 
-			foreach (var KV in FileActions)
+			foreach (KeyValuePair<string, string> KV in FileActions)
 			{
 				if (!DeleteActions.Contains(KV.Value))
 				{
@@ -4369,15 +4369,15 @@ namespace AutomationTool
 
 		private static void ParseFileType(string Filetype, ref P4FileStat Stat)
 		{
-			var AllFileTypes = GetEnumValuesAndKeywords(typeof(P4FileType));
-			var AllAttributes = GetEnumValuesAndKeywords(typeof(P4FileAttributes));
+			KeyValuePair<object, string>[] AllFileTypes = GetEnumValuesAndKeywords(typeof(P4FileType));
+			KeyValuePair<object, string>[] AllAttributes = GetEnumValuesAndKeywords(typeof(P4FileAttributes));
 
 			Stat.Type = P4FileType.Unknown;
 			Stat.Attributes = P4FileAttributes.None;
 
 			// Parse file flags
-			var OldFileFlags = GetEnumValuesAndKeywords(typeof(P4FileAttributes), OldStyleBinaryFlags);
-			foreach (var FileTypeFlag in OldFileFlags)
+			KeyValuePair<object, string>[] OldFileFlags = GetEnumValuesAndKeywords(typeof(P4FileAttributes), OldStyleBinaryFlags);
+			foreach (KeyValuePair<object, string> FileTypeFlag in OldFileFlags)
 			{
 				if ((!String.IsNullOrEmpty(FileTypeFlag.Value) && Char.ToLowerInvariant(FileTypeFlag.Value[0]) == Char.ToLowerInvariant(Filetype[0]))
 					// @todo: This is a nasty hack to get .ipa files to work - RobM plz fix?
@@ -4394,7 +4394,7 @@ namespace AutomationTool
 			}
 			// Parse file type
 			var TypeAndAttributes = Filetype.Split('+');
-			foreach (var FileType in AllFileTypes)
+			foreach (KeyValuePair<object, string> FileType in AllFileTypes)
 			{
 				if (FileType.Value == TypeAndAttributes[0])
 				{
@@ -4409,7 +4409,7 @@ namespace AutomationTool
 				for (int AttributeIndex = 0; AttributeIndex < FileAttributes.Length; ++AttributeIndex)
 				{
 					char Attr = FileAttributes[AttributeIndex];
-					foreach (var FileAttribute in AllAttributes)
+					foreach (KeyValuePair<object, string> FileAttribute in AllAttributes)
 					{
 						if (!String.IsNullOrEmpty(FileAttribute.Value) && FileAttribute.Value[0] == Attr)
 						{
@@ -4424,8 +4424,8 @@ namespace AutomationTool
 		static P4Action ParseAction(string Action)
 		{
 			P4Action Result = P4Action.Unknown;
-			var AllActions = GetEnumValuesAndKeywords(typeof(P4Action));
-			foreach (var ActionKeyword in AllActions)
+			KeyValuePair<object, string>[] AllActions = GetEnumValuesAndKeywords(typeof(P4Action));
+			foreach (KeyValuePair<object, string> ActionKeyword in AllActions)
 			{
 				if (ActionKeyword.Value == Action)
 				{
@@ -4438,7 +4438,7 @@ namespace AutomationTool
 
 		private static KeyValuePair<object, string>[] GetEnumValuesAndKeywords(Type EnumType)
 		{
-			var Values = Enum.GetValues(EnumType);
+			Array Values = Enum.GetValues(EnumType);
 			KeyValuePair<object, string>[] ValuesAndKeywords = new KeyValuePair<object, string>[Values.Length];
 			int ValueIndex = 0;
 			foreach (var Value in Values)
@@ -4461,16 +4461,16 @@ namespace AutomationTool
 
 		private static string GetEnumDescription(Type EnumType, object Value)
 		{
-			var MemberInfo = EnumType.GetMember(Value.ToString());
+			MemberInfo[] MemberInfo = EnumType.GetMember(Value.ToString());
 			var Atributes = MemberInfo[0].GetCustomAttributes(typeof(DescriptionAttribute), false);
 			return ((DescriptionAttribute)Atributes[0]).Description;
 		}
 
 		private static string FileAttributesToString(P4FileAttributes Attributes)
 		{
-			var AllAttributes = GetEnumValuesAndKeywords(typeof(P4FileAttributes));
+			KeyValuePair<object, string>[] AllAttributes = GetEnumValuesAndKeywords(typeof(P4FileAttributes));
 			string Text = "";
-			foreach (var Attr in AllAttributes)
+			foreach (KeyValuePair<object, string> Attr in AllAttributes)
 			{
 				P4FileAttributes AttrValue = (P4FileAttributes)Attr.Key;
 				if ((Attributes & AttrValue) == AttrValue)

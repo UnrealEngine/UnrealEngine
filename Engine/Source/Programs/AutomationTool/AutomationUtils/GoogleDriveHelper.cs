@@ -288,10 +288,10 @@ namespace DriveHelper
 				return;
 			}
 
-			var Request = Service.Files.Get(FileID);
+			FilesResource.GetRequest Request = Service.Files.Get(FileID);
 			Request.SupportsTeamDrives = true;
 			Request.Fields = "size";
-			var Response = Request.Execute();
+			Google.Apis.Drive.v3.Data.File Response = Request.Execute();
 			long FileSize = (Response.Size != null) ? (long)Response.Size : 0;
 			using (FileStream Stream = System.IO.File.Create(DestinationFilePathAndName + ".tmp"))
 			{
@@ -315,10 +315,10 @@ namespace DriveHelper
 				return;
 			}
 
-			var Request = Service.Files.Get(FileID);
+			FilesResource.GetRequest Request = Service.Files.Get(FileID);
 			Request.SupportsTeamDrives = true;
 			Request.Fields = "size";
-			var Response = Request.Execute();
+			Google.Apis.Drive.v3.Data.File Response = Request.Execute();
 			long FileSize = (Response.Size != null) ? (long)Response.Size : 0;
 			using (FileStream Stream = System.IO.File.Create(DestinationFilePathAndName + ".tmp"))
 			{

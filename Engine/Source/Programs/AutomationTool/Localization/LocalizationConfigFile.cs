@@ -106,7 +106,7 @@ namespace EpicGames.Localization
 					{
 						if (!String.IsNullOrEmpty(configLine.Value))
 						{
-							foreach (var pair in replacements)
+							foreach (KeyValuePair<string, string> pair in replacements)
 							{
 								// @TODOLocalization: For now, we only replace placeholders found in the values of the config files, replacing keys is not supported 
 								configLine.Value = configLine.Value.Replace(pair.Key, pair.Value);

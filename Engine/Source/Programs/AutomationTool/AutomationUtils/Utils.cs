@@ -176,7 +176,7 @@ namespace AutomationTool
 				Logger.LogDebug("RecursivelyDeleteDirectory {Path}", Path);
 			}
 			// Delete all files. This will also delete read-only files.
-			var FilesInDirectory = Directory.EnumerateFiles(Path);
+			IEnumerable<string> FilesInDirectory = Directory.EnumerateFiles(Path);
 			foreach (string Filename in FilesInDirectory)
 			{
 				if (SafeDeleteFile(Filename, bQuiet) == false)
@@ -186,7 +186,7 @@ namespace AutomationTool
 			}
 
 			// Recursively delete all files from sub-directories.
-			var FoldersInDirectory = Directory.EnumerateDirectories(Path);
+			IEnumerable<string> FoldersInDirectory = Directory.EnumerateDirectories(Path);
 			foreach (string Folder in FoldersInDirectory)
 			{
 				if (RecursivelyDeleteDirectory(Folder, bQuiet) == false)
@@ -1101,7 +1101,7 @@ namespace AutomationTool
             {
                 try
                 {
-                    var match = regex.Match(line);
+					Match match = regex.Match(line);
                     if (match.Success)
                     {
                         foundElements.Add(match.Groups["Type"].Value, int.Parse(match.Groups["Value"].Value));

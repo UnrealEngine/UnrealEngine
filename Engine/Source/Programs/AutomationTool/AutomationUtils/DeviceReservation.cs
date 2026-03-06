@@ -202,7 +202,7 @@ namespace AutomationTool.DeviceReservation
 			{
 				Request.ContentType = "application/json";
 
-				using (var RequestStream = Request.GetRequestStream())
+				using (Stream RequestStream = Request.GetRequestStream())
 				{
 					var JsonString = JsonSerializer.Serialize(ObjectToSerialize, SerializeOptions);
 					StreamWriter Writer = new StreamWriter(RequestStream);
@@ -213,7 +213,7 @@ namespace AutomationTool.DeviceReservation
 			}
 
 			using (HttpWebResponse Response = (HttpWebResponse)Request.GetResponse())
-			using (var ResponseStream = Response.GetResponseStream())
+			using (Stream ResponseStream = Response.GetResponseStream())
 			{
 				MemoryStream MemoryStream = new MemoryStream();
 				ResponseStream.CopyTo(MemoryStream);
@@ -232,7 +232,7 @@ namespace AutomationTool.DeviceReservation
 			{
 				Request.ContentType = "application/json";
 
-				using (var RequestStream = Request.GetRequestStream())
+				using (Stream RequestStream = Request.GetRequestStream())
 				{
 					var JsonString = JsonSerializer.Serialize(ObjectToSerialize, new JsonSerializerOptions());
 					StreamWriter Writer = new StreamWriter(RequestStream);
@@ -247,7 +247,7 @@ namespace AutomationTool.DeviceReservation
 			}
 
 			using (HttpWebResponse Response = (HttpWebResponse)Request.GetResponse())
-			using (var ResponseStream = Response.GetResponseStream())
+			using (Stream ResponseStream = Response.GetResponseStream())
 			{
 				// Nothing to do here. Error codes throw exceptions.
 			}
