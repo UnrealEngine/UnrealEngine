@@ -2413,6 +2413,12 @@ void UWorld::InitWorld(const InitializationValues IVS)
 	{
 		return;
 	}
+	
+	// Skip Rescan on any cooked build, and also on PIE worlds in editor as Rescan is already computed and its result duplicated in the PIE world
+	if (WorldComposition && WorldType != EWorldType::PIE && !FPlatformProperties::RequiresCookedData())
+	{
+		WorldComposition->Rescan();
+	}
 
 	// This condition has to match the path that leads to GetRendererModule().AllocateScene below as that clobbers the Scene pointer
 	// However, we must call this before starting to create subsystem uobjects and such.

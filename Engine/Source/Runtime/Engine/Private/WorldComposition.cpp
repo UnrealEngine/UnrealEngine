@@ -42,17 +42,6 @@ UWorldComposition::UWorldComposition(const FObjectInitializer& ObjectInitializer
 {
 }
 
-void UWorldComposition::PostInitProperties()
-{
-	Super::PostInitProperties();
-
-	if (!IsTemplate() && !GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor) && !FPlatformProperties::RequiresCookedData())
-	{
-		// Tiles information is not serialized to disk in the editor, and should be regenerated on world composition object construction
-		Rescan();
-	}
-}
-
 void UWorldComposition::Serialize( FArchive& Ar )
 {
 	Super::Serialize(Ar);
@@ -72,6 +61,11 @@ void UWorldComposition::Serialize( FArchive& Ar )
 void UWorldComposition::PostDuplicate(bool bDuplicateForPIE)
 {
 	Super::PostDuplicate(bDuplicateForPIE);
+
+#if WITH_EDITOR
+	// Tiles have been deserialized from original, so we should be considered up-to-date
+	bRescanned = true;
+#endif // WITH_EDITOR
 
 	if (bDuplicateForPIE)
 	{
@@ -240,9 +234,16 @@ struct FWorldTilesGatherer
 	}
 };
 
-void UWorldComposition::Rescan()
+void UWorldComposition::Rescan(bool bForce)
 {
 	checkfSlow(!FPlatformProperties::RequiresCookedData(), TEXT("Rescan should not be called in a cooked game with serialized tile info."));
+
+#if WITH_EDITOR
+	if (bRescanned && !bForce)
+	{
+		return;
+	}
+#endif // WITH_EDITOR
 
 	// Save tiles state, so we can restore it for dirty tiles after rescan is done
 	FTilesList SavedTileList = Tiles;
@@ -326,11 +327,14 @@ void UWorldComposition::Rescan()
 
 	// Calculate absolute positions since they are not serialized to disk
 	CaclulateTilesAbsolutePositions();
+
+#if WITH_EDITOR
+	bRescanned = true;
+#endif // WITH_EDITOR
 }
 
 void UWorldComposition::ReinitializeForPIE()
 {
-	Rescan();
 	FixupForPIE(GetOutermost()->GetPIEInstanceID());
 	GetWorld()->SetStreamingLevels(TilesStreaming);
 }
@@ -527,6 +531,9 @@ void UWorldComposition::RestoreDirtyTilesInfo(const FTilesList& TilesPrevState)
 
 void UWorldComposition::CollectTilesToCook(TArray<FString>& PackageNames)
 {
+	// UWorld::InitWorld has not been invoked yet, but we need the tiles so they get packaged. Scan now.
+	Rescan();
+
 	for (const FWorldCompositionTile& Tile : Tiles)
 	{
 		PackageNames.AddUnique(Tile.PackageName.ToString());
