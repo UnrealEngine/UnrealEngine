@@ -294,7 +294,7 @@ bool FPackageTrailerBuilder::BuildAndAppendTrailer(FLinkerSave* Linker, FArchive
 	return BuildAndAppendTrailer(Linker, DataArchive, CurrentOffset);
 }
 
-bool FPackageTrailerBuilder::BuildAndAppendTrailer(FLinkerSave* Linker, FArchive& DataArchive, int64& InOutPackageFileOffset)
+bool FPackageTrailerBuilder::BuildAndAppendTrailer(FLinkerSave* Linker, FArchive& DataArchive, int64& InOutArchiveOffset)
 {
 	// Note that we do not serialize containers directly as we want a file format that is 
 	// 100% under our control. This will allow people to create external scripts that can
@@ -355,7 +355,7 @@ bool FPackageTrailerBuilder::BuildAndAppendTrailer(FLinkerSave* Linker, FArchive
 
 	// Now that we have the complete trailer we can serialize it to the archive
 
-	Trailer.TrailerPositionInFile = InOutPackageFileOffset;
+	Trailer.PackageTrailerOffset = InOutArchiveOffset;
 
 	const int64 TrailerPositionInDataArchive = DataArchive.Tell();
 	DataArchive << Trailer.Header;
@@ -397,7 +397,7 @@ bool FPackageTrailerBuilder::BuildAndAppendTrailer(FLinkerSave* Linker, FArchive
 
 	// Minor sanity check that ::GetTrailerLength works
 	check(CalculateTrailerLength() == (DataArchive.Tell() - TrailerPositionInDataArchive) || DataArchive.IsError());
-	InOutPackageFileOffset += DataArchive.Tell() - TrailerPositionInDataArchive;
+	InOutArchiveOffset += DataArchive.Tell() - TrailerPositionInDataArchive;
 
 	return !DataArchive.IsError();
 }
@@ -547,7 +547,7 @@ bool FPackageTrailer::TryLoad(FArchive& Ar)
 {
 	check(Ar.IsLoading());
 
-	TrailerPositionInFile = Ar.Tell();
+	PackageTrailerOffset = Ar.Tell();
 
 	Header.Tag = 0; // Make sure we ignore anything previously loaded
 	Ar << Header.Tag;
@@ -563,7 +563,7 @@ bool FPackageTrailer::TryLoad(FArchive& Ar)
 	Ar << Header.PayloadsDataLength;
 
 	// The header and the payloads should not exceed the remaining data in the archive
-	if (TrailerPositionInFile + Header.HeaderLength + Header.PayloadsDataLength > (uint64)Ar.TotalSize())
+	if (PackageTrailerOffset + Header.HeaderLength + Header.PayloadsDataLength > (uint64)Ar.TotalSize())
 	{
 		Ar.SetError();
 		return false;
@@ -673,8 +673,8 @@ FCompressedBuffer FPackageTrailer::LoadLocalPayload(const FIoHash& Id, FArchive&
 		return FCompressedBuffer();
 	}
 
-	const int64 OffsetInFile = TrailerPositionInFile + Header.HeaderLength + Entry->OffsetInFile;
-	Ar.Seek(OffsetInFile);
+	const int64 PayloadOffsetInFile = PackageTrailerOffset + Header.HeaderLength + Entry->OffsetInFile;
+	Ar.Seek(PayloadOffsetInFile);
 
 	FCompressedBuffer Payload;
 	Ar << Payload;
@@ -741,14 +741,14 @@ int64 FPackageTrailer::FindPayloadOffsetInFile(const FIoHash& Id) const
 		const Private::FLookupTableEntry* Entry = FindEntryInHeader(Header, Id);
 
 		//TODO Better way to return an error?
-		check(TrailerPositionInFile != INDEX_NONE);
+		check(PackageTrailerOffset != INDEX_NONE);
 		check(Header.PayloadsDataLength != INDEX_NONE);
 		check(Entry != nullptr);
 
 		switch (Entry->AccessMode)
 		{
 			case EPayloadAccessMode::Local:
-				return TrailerPositionInFile + Header.HeaderLength + Entry->OffsetInFile;
+				return PackageTrailerOffset + Header.HeaderLength + Entry->OffsetInFile;
 
 			case EPayloadAccessMode::Referenced:
 				return Entry->OffsetInFile;

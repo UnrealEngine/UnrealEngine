@@ -269,15 +269,15 @@ public:
 	[[nodiscard]] COREUOBJECT_API bool BuildAndAppendTrailer(FLinkerSave* Linker, FArchive& DataArchive);
 
 	/**
-	 * @param ExportsArchive	The linker associated with the package being written to disk.
-	 * @param DataArchive		The archive where the package data has been written to. This is where the FPackageTrailer will be written to
-	 * @param InOutPackageFileOffset The offset at which the trailer is written in the package file. In this function version,
-	 *        DataArchive might be an archive for the entire package file, or it might be a separate archive solely for the package trailer.
-	 *        The caller must provide the initial value with the accumulated offset, and the function will increment this value by how many
-	 *        bytes are written to DataArchive.
+	 * @param ExportsArchive		The linker associated with the package being written to disk.
+	 * @param DataArchive			The archive where the package data has been written to. This is where the FPackageTrailer will be written to
+	 * @param InOutArchiveOffset	The offset at which the trailer is written in the archive. In this function version, DataArchive might
+	 *								be an archive for the entire archive, or it might be a separate archive solely for the package trailer.
+	 *								The caller must provide the initial value with the accumulated offset, and the function will increment this
+	 *								value by how many bytes are written to DataArchive.
 	 * @return True if the builder was created and appended successfully and false if any error was encountered
 	 */
-	[[nodiscard]] COREUOBJECT_API bool BuildAndAppendTrailer(FLinkerSave* Linker, FArchive& DataArchive, int64& InOutPackageFileOffset);
+	[[nodiscard]] COREUOBJECT_API bool BuildAndAppendTrailer(FLinkerSave* Linker, FArchive& DataArchive, int64& InOutArchiveOffset);
 
 	/** Returns if the builder has any payload entries or not */
 	[[nodiscard]] COREUOBJECT_API bool IsEmpty() const;
@@ -490,6 +490,12 @@ public:
 	/** Returns the number of payloads that the trailer owns that match the given filter type. @See EPayloadFilter */
 	[[nodiscard]] COREUOBJECT_API int32 GetNumPayloads(EPayloadFilter Filter) const;
 
+	/** Returns the offset (in bytes) of the package trailer in the archive that it was loaded from or written too. */
+	[[nodiscard]] int64 GetPackageTrailerOffset() const
+	{
+		return PackageTrailerOffset;
+	}
+
 	struct FHeader
 	{
 		/** Unique value used to identify the header */
@@ -547,12 +553,13 @@ private:
 	/** Create a valid footer for the current trailer */
 	COREUOBJECT_API FFooter CreateFooter() const;
 
-	/** Where in the workspace domain package file the trailer is located */
-	int64 TrailerPositionInFile = INDEX_NONE;
+	/** Offset into the archive where the FPackageTrailer is located */
+	int64 PackageTrailerOffset = INDEX_NONE;
 
 	/** 
 	 * The header of the trailer. Since this contains the lookup table for payloads we keep this in memory once the trailer
-	 * has been loaded. There is no need to keep the footer in memory */
+	 * has been loaded. There is no need to keep the footer in memory
+	 */
 	FHeader Header;
 };
 
