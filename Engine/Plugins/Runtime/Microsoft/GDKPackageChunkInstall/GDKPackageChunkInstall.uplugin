@@ -21,8 +21,7 @@
 			"Name": "GDKPackageChunkInstall",
 			"Type": "RuntimeNoCommandlet",
 			"LoadingPhase": "PostConfigInit",
-			"PlatformAllowList": [ "Win64" ],
-			"PlatformArchitectureDenyList": [ "Win64:arm64" ]
+			"PlatformAllowList": [ "Win64" ]
 		}
 	],
 	"Plugins":
