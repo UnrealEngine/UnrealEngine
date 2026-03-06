@@ -35,6 +35,88 @@ void UDataTableFunctionLibrary::EvaluateCurveTableRow(UCurveTable* CurveTable, F
 	}
 }
 
+UFUNCTION(BlueprintCallable, Category = "DataTable")
+FString UDataTableFunctionLibrary::CurveTableToJson(UCurveTable* CurveTable)
+{
+	if (!CurveTable)
+	{
+		return FString(TEXT(""));
+	}
+	return CurveTable->GetTableAsJSON();
+}
+
+TArray<FString> UDataTableFunctionLibrary::JsonToCurveTable(UCurveTable* CurveTable, const FString& InString)
+{
+	if (!CurveTable)
+	{
+		return TArray<FString>({ FString(TEXT("CurveTable is null")) });
+	}
+	return CurveTable->CreateTableFromJSONString(InString);
+}
+
+bool UDataTableFunctionLibrary::AddSimpleCurveToTable(UCurveTable* CurveTable, FName RowName)
+{
+	if (!CurveTable)
+	{
+		return false;
+	}
+	CurveTable->AddSimpleCurve(RowName);
+	return true;
+}
+
+bool UDataTableFunctionLibrary::SetCurveTableRowDefault(UCurveTable* CurveTable, FName RowName, float DefaultValue)
+{
+	if (!CurveTable)
+	{
+		return false;
+	}
+	FString Errors;
+	FRealCurve* Curve = CurveTable->FindCurve(RowName, Errors, false);
+	if (!Curve)
+	{
+		return false;
+	}
+	Curve->DefaultValue = DefaultValue;
+	return true;
+}
+
+bool UDataTableFunctionLibrary::AddKey(UCurveTable* CurveTable, FName RowName, float InTime, float InValue)
+{
+	if (!CurveTable)
+	{
+		return false;
+	}
+	FString Errors;
+	FRealCurve* Curve = CurveTable->FindCurve(RowName, Errors, false);
+	if (!Curve)
+	{
+		return false;
+	}
+	Curve->AddKey(InTime, InValue);
+	return true;
+}
+
+bool UDataTableFunctionLibrary::RemoveCurveTableRow(UCurveTable* CurveTable, FName RowName)
+{
+	if (!CurveTable)
+	{
+		return false;
+	}
+	CurveTable->RemoveRow(RowName);
+	return true;
+
+}
+
+bool UDataTableFunctionLibrary::RenameCurveTableRow(UCurveTable* CurveTable, FName& RowName, FName& NewRowName)
+{
+	if (!CurveTable)
+	{
+		return false;
+	}
+	CurveTable->RenameRow(RowName, NewRowName);
+	return true;
+}
+
 const UScriptStruct* UDataTableFunctionLibrary::GetDataTableRowStruct(const UDataTable* Table)
 {
 	return Table
