@@ -134,6 +134,7 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* Source
 	// action is not used often.
 	DupTex->AddToRoot();
 	DupTex->MarkPackageDirty();
+	DupTex->PreEditChange(nullptr);
 
 	// Notify the asset registry
 	FAssetRegistryModule::AssetCreated(DupTex);
@@ -156,16 +157,18 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* Source
 	{
 		DupTex->CompressionSettings = OrgTex->CompressionSettings;
 	}
-
+	
 	// Mutable textures only have platform data. We need to build the source data for them to be assets.
-	DupTex->Source.Init(SourceTextureSizeX, SourceTextureSizeY, 1, 1, PixelFormat);
-
 	int32 MipCount = SourceTexture->GetPlatformData()->Mips.Num();
 	if (!MipCount)
 	{
 		UE_LOG(LogMutable, Warning, TEXT("Bake Instances: Empty texture found [%s]."), *SourceTexture->GetName());
+		
+		DupTex->PostEditChange();
 		return DupTex;
 	}
+	
+	DupTex->Source.Init(SourceTextureSizeX, SourceTextureSizeY, 1, 1, PixelFormat);
 
 	// Create a mutable image from the platform data.
 	UE::Mutable::Private::EImageFormat MutableFormat = UnrealToMutablePixelFormat(SourceTexture->GetPlatformData()->PixelFormat, SourceTexture->HasAlphaChannel());
@@ -261,7 +264,7 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* Source
 		DupTex->SetLayerFormatSettings(0, Settings);
 	}
 
-	DupTex->UpdateResource();
+	DupTex->PostEditChange();
 
 	return DupTex;
 }

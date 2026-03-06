@@ -329,9 +329,9 @@ void Tex::UpdateRaw(const uint8* Data, size_t Length)
 
 	Texture->GetPlatformData()->Mips[0].BulkData.Unlock();
 
-	Texture->UpdateResource();
-
 	SetFilter(Filter);
+
+	Texture->UpdateResource();
 }
 
 void Tex::UpdateRaw(RawBufferPtr RawObj)

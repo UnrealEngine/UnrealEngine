@@ -208,6 +208,8 @@ UTexture2D* FOpenCVHelper::TextureFromCvMat(cv::Mat& Mat, const FString* Package
 			return nullptr;
 		}
 
+		Texture->PreEditChange(nullptr);
+
 		const int32 NumSlices = 1;
 		const int32 NumMips = 1;
 
@@ -250,9 +252,7 @@ UTexture2D* FOpenCVHelper::TextureFromCvMat(cv::Mat& Mat, const FString* Package
 		Texture->GetPlatformData()->SizeY = Mat.rows;
 		Texture->GetPlatformData()->PixelFormat = PixelFormat;
 
-		Texture->UpdateResource();
-
-		Texture->MarkPackageDirty();
+		Texture->PostEditChange();
 	}
 	else
 #endif //WITH_EDITOR

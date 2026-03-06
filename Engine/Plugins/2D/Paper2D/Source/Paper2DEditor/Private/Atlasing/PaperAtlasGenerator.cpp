@@ -195,6 +195,7 @@ void FPaperAtlasGenerator::HandleAssetChangedEvent(UPaperSpriteAtlas* Atlas)
 
 		const bool bAtlasDirty = RemappedAtlasForceDirty[AtlasIndex] || (AtlasTexture->GetImportedSize() != FIntPoint(AtlasWidth, AtlasHeight));
 
+		AtlasTexture->PreEditChange(nullptr);
 		// Propagate texture settings
 		AtlasTexture->CompressionSettings = Atlas->CompressionSettings;
 		AtlasTexture->Filter = Atlas->Filter;
@@ -235,7 +236,6 @@ void FPaperAtlasGenerator::HandleAssetChangedEvent(UPaperSpriteAtlas* Atlas)
 
 
 		AtlasTexture->Source.Init(AtlasWidth, AtlasHeight, /*NumSlices=*/ 1, Atlas->MipCount, ETextureSourceFormat::TSF_BGRA8, AtlasTextureData.GetData());
-		AtlasTexture->UpdateResource();
 		AtlasTexture->PostEditChange();
 	}
 

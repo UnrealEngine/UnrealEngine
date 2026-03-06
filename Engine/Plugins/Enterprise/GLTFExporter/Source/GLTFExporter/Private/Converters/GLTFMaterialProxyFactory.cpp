@@ -241,9 +241,13 @@ UTexture2D* FGLTFMaterialProxyFactory::CreateTexture(const FGLTFImageData* Image
 	UPackage* Package = FindOrCreatePackage(BaseName);
 
 	UTexture2D* Texture = FImageUtils::CreateTexture2D(ImageData->Size.X, ImageData->Size.Y, *ImageData->Pixels, Package, BaseName, RF_Public | RF_Standalone, TexParams);
+	
+	Texture->PreEditChange(nullptr);
 	Texture->Filter = ConvertFilter(JsonSampler.MagFilter);
 	Texture->AddressX = ConvertWrap(JsonSampler.WrapS);
 	Texture->AddressY = ConvertWrap(JsonSampler.WrapT);
+	Texture->PostEditChange();
+
 	return Texture;
 }
 

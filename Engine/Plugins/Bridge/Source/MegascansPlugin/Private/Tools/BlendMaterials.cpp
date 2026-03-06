@@ -124,16 +124,15 @@ bool FMaterialBlend::ValidateSelectedAssets(TArray<FString> SelectedMaterials, F
 
 void FMaterialBlend::HandleTextureLoading(FAssetData TextureData)
 {
-
     UTexture *TextureAsset = Cast<UTexture>(TextureData.GetAsset());
-    uint8 VT = TextureAsset->VirtualTextureStreaming;
-
-    TextureAsset->VirtualTextureStreaming = 1;
+	check( TextureAsset != nullptr );
+	if ( ! TextureAsset->VirtualTextureStreaming )
+	{
+		TextureAsset->PreEditChange(nullptr);
+	    TextureAsset->VirtualTextureStreaming = 1;
+	}
     TextureAsset->SetFlags(RF_Standalone);
-    TextureAsset->MarkPackageDirty();
     TextureAsset->PostEditChange();
-
-    // AssetUtils::SavePackage(TextureAsset);
 }
 
 void FMaterialBlend::ConvertToVirtualTextures(FUAssetMeta AssetMetaData)

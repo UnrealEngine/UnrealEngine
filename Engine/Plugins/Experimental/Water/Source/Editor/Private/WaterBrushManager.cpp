@@ -334,7 +334,10 @@ void AWaterBrushManager::OnCurveUpdated(UCurveBase* Curve, EPropertyChangeType::
 
 void AWaterBrushManager::BlueprintOnRenderTargetTexturesUpdated_Native(UTexture2D* VelocityTexture)
 {
+	VelocityTexture->PreEditChange(nullptr);
 	VelocityTexture->LODBias = 0;
+	VelocityTexture->PostEditChange();
+
 	UseDynamicPreviewRT = false;
 }
 

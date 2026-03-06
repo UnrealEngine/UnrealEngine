@@ -55,6 +55,10 @@ void FGroomTextureBuilder::AllocateFollicleTextureResources(UTexture2D* Out, con
 	{
 		return;
 	}
+	
+#if WITH_EDITOR
+	Out->PreEditChange(nullptr);
+#endif
 
 	FTextureFormatSettings FormatSettings;
 	FormatSettings.CompressionNone = true;
@@ -631,6 +635,10 @@ static void AddTextureDilationPass(
 
 static void InternalAllocateStrandsTexture(UTexture2D* Out, const FIntPoint& Resolution, uint32 MipCount, EPixelFormat Format, ETextureSourceFormat SourceFormat)
 {
+#if WITH_EDITOR
+	Out->PreEditChange(nullptr);
+#endif
+
 	FTextureFormatSettings FormatSettings;
 	FormatSettings.SRGB = false;
 	FormatSettings.CompressionNone = true;
