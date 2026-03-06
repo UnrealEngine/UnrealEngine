@@ -119,6 +119,11 @@ public:
 		return State == EValidationStates::Valid || State == EValidationStates::Skipped || State == EValidationStates::Not_Applicable || State == EValidationStates::Disabled;
 	}
 
+	EValidationStates GetStealthState() const
+	{
+		return StealthState;
+	}
+
 	bool GetIsRunningOrQueued() const
 	{
 		return GetIsRunning() || GetIsQueued();
@@ -248,7 +253,7 @@ protected:
 	bool bForceRun = false;
 	const FSubmitToolParameters& SubmitToolParameters;
 	bool bStealthFailure = false;
-	EValidationStates StealthState;
+	EValidationStates StealthState = EValidationStates::Not_Run;
 	FDateTime Start;
 	float RunTime = 0;
 

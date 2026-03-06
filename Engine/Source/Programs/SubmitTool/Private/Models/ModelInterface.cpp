@@ -1158,13 +1158,35 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 					)
 				);
 			}
-		}
-	
-		FTelemetryService::Get()->SubmitSucceeded(MakeAnalyticsEventAttributeArray(
-			TEXT("Stream"), SourceControlService->GetCurrentStreamName(),
-			TEXT("SubmittedCL"), ((SubmittedCLString == nullptr) ? FString() : *SubmittedCLString)
-		));
+		}	
 
+		FString SubmittedCL;
+		int64 CLNumber;
+		if (SubmittedCLString == nullptr || !LexTryParseString(CLNumber, **SubmittedCLString))
+		{
+			CLNumber = 0;
+			SubmittedCL = TEXT("0");
+		}
+
+
+		TArray<FAnalyticsEventAttribute> SubmitSuccessAttribs = MakeAnalyticsEventAttributeArray(
+			TEXT("Stream"), SourceControlService->GetCurrentStreamName(),
+			TEXT("SubmittedCL"), MoveTemp(SubmittedCL),
+			TEXT("SubmittedCLNumber"), MoveTemp(CLNumber));
+
+		for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
+		{
+			const TSharedPtr<const FValidatorBase> Ptr = Validator.Pin();
+			if (Ptr != nullptr)
+			{
+				EValidationStates State = Ptr->Definition->bIsStealthMode ? Ptr->GetStealthState() : Ptr->GetState();
+				AppendAnalyticsEventAttributeArray(SubmitSuccessAttribs,
+					FString::Printf(TEXT("V_%s"), *Ptr->GetValidatorNameId().ToString()), StaticEnum<EValidationStates>()->GetNameStringByValue(static_cast<int64>(State)).Replace(TEXT("_"), TEXT(" ")));
+			}
+		}
+
+		FTelemetryService::Get()->SubmitSucceeded(MoveTemp(SubmitSuccessAttribs));
+		
 		// We've submitted, or tried to submit and failed so we only let the user close the app
 		ChangeState(ESubmitToolAppState::Finished);
 		if(FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit)

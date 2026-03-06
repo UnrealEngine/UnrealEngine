@@ -390,16 +390,26 @@ const TArray<FAnalyticsEventAttribute> FValidatorBase::GetTelemetryAttributes() 
 		StealthStateStr = StaticEnum<EValidationStates>()->GetNameStringByValue(static_cast<int64>(StealthState)).Replace(TEXT("_"), TEXT(" "));
 	}
 
+	FString CLString = ChangelistService->GetCLID();
+	int64 CLNumber;
+	if (!LexTryParseString(CLNumber, *CLString))
+	{
+		CLNumber = 0;
+		CLString = TEXT("0");
+	}
+
 	return MakeAnalyticsEventAttributeArray(
 		TEXT("ValidatorID"), *GetValidatorNameId().ToString(),
 		TEXT("ValidatorName"), *GetValidatorName(),
-		TEXT("Status"), Definition->bIsStealthMode ? bStealthFailure : GetHasPassed(),
+		TEXT("Status"), Definition->bIsStealthMode ? !bStealthFailure : GetHasPassed(),
+		TEXT("Success"), Definition->bIsStealthMode ? !bStealthFailure : GetHasPassed(),
 		TEXT("ValidatorState"), StaticEnum<EValidationStates>()->GetNameStringByValue(static_cast<int64>(State)).Replace(TEXT("_"), TEXT(" ")),
 		TEXT("IsStealthValidator"), Definition->bIsStealthMode,
 		TEXT("StealthActualState"), MoveTemp(StealthStateStr),
 		TEXT("Runtime"), RunTime,
 		TEXT("Stream"), ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetCurrentStreamName(),
-		TEXT("PendingChangelist"), ChangelistService->GetCLID(),
+		TEXT("PendingChangelist"), MoveTemp(CLString),
+		TEXT("PendingChangeNumber"), CLNumber,
 		TEXT("FailureReason"), StaticEnum<EFailureReason>()->GetNameStringByValue(static_cast<int64>(FailureReason)),
 		TEXT("FromEditor"), FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag),
 		TEXT("Errors"), ProcessMessagesForTelemetry(ErrorListCache),
