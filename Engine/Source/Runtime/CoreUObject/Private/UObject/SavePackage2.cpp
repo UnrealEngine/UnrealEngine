@@ -773,7 +773,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 		FOutputDevice* OutputDevice = SaveContext.IsGenerateSaveError() ? SaveContext.GetError() : nullptr;
 		for (const TFunction<FSavePackageSettings::ExternalExportValidationFunc>& ValidateExport : SaveContext.GetExternalExportValidations())
 		{
-			SaveContext.Result = ValidateExport({ SaveContext.GetPackage(), Exports, SaveContext.GetObjectSaveContext().SaveOverrides, Flags, OutputDevice });
+			SaveContext.Result = ValidateExport({ SaveContext.GetPackage(), Exports, SaveContext.GetObjectSaveContext().SaveOverrides, Flags, SaveContext.GetTargetPlatform(), OutputDevice });
 			if (SaveContext.Result != ESavePackageResult::Success)
 			{
 				return SaveContext.Result;

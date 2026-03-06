@@ -153,11 +153,12 @@ struct FExportsValidationContext
 	};
 
 	FExportsValidationContext(const UPackage* InPackage, const TSet<UObject*>& InExports, const TMap<UObject*, FObjectSaveOverride>& InSaveOverrides, 
-		EFlags InFlags, FOutputDevice* InOutputDevice)
+		EFlags InFlags, const ITargetPlatform* InTargetPlatform, FOutputDevice* InOutputDevice)
 		: Package(InPackage)
 		, Exports(InExports)
 		, SaveOverrides(InSaveOverrides)
 		, Flags(InFlags)
+		, TargetPlatform(InTargetPlatform)
 		, OutputDevice(InOutputDevice)
 	{}
 
@@ -165,6 +166,7 @@ struct FExportsValidationContext
 	const TSet<UObject*>& Exports;
 	const TMap<UObject*, FObjectSaveOverride>& SaveOverrides;
 	const EFlags Flags;
+	const ITargetPlatform* TargetPlatform; // Null if not cooking
 	FOutputDevice* OutputDevice;
 };
 ENUM_CLASS_FLAGS(FExportsValidationContext::EFlags)
