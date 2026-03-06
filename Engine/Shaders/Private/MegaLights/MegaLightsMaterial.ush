@@ -464,6 +464,6 @@ FDenoisingModulateFactors GetDenoisingModulateFactors(FMegaLightsMaterial Materi
 
 	FDenoisingModulateFactors Factors;
 	Factors.Diffuse = clamp(Material.DiffuseColor, 0.04f, 1.0f);
-	Factors.Specular = clamp(SpecularEnv, 0.1f, 1.0f);
+	Factors.Specular = clamp(SpecularEnv, 0.02f, 1.0f);
 	return Factors;
 }
