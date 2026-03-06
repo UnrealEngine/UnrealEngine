@@ -121,14 +121,6 @@ private:
 
 		int16 StreamingRequestIndex = INDEX_NONE;
 
-		enum class EStatus : uint8
-		{
-			StreamedOut,
-			Streaming,
-			StreamedIn,
-		};
-
-		EStatus Status = EStatus::StreamedOut;
 		bool bEvicted : 1 = false;
 		bool bAlwaysResident : 1 = false;
 	};
