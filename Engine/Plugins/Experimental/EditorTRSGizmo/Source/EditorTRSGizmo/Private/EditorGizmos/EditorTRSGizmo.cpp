@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorGizmos/EditorTRSGizmo.h"
 
@@ -3941,7 +3941,7 @@ void UEditorTRSGizmo::DuplicateSelection(bool bDroppingDuplicate) const
 	UTypedElementCommonActions* CommonActions = AssetEditorContext->GetCommonActions();
 	UTypedElementSelectionSet* ModeToolsSelectionSet = AssetEditorContext->GetMutableSelectionSet();
 
-	if (!CommonActions || ! ModeToolsSelectionSet)
+	if (!CommonActions || !CommonActions->CanDuplicateSelectedElements(ModeToolsSelectionSet))
 	{
 		return;
 	}
@@ -3949,18 +3949,6 @@ void UEditorTRSGizmo::DuplicateSelection(bool bDroppingDuplicate) const
 	const bool bIsGlobalModeTools = &GLevelEditorModeTools() == ModeTools;
 	// "Active" Component visualizers process inputs, so they might want to handle Alt + Drag differently (e.g. spline points editing)
 	if ((bIsGlobalModeTools && GUnrealEd->ComponentVisManager.IsActive()) || ModeTools->GetActionEditDuplicate() != EEditAction::Skip)
-	{
-		return;
-	}
-
-	bool bCanDuplicate = false;
-	ModeToolsSelectionSet->ForEachSelectedElement<ITypedElementWorldInterface>([&bCanDuplicate](const TTypedElement<ITypedElementWorldInterface>& InWorldElement)
-		{
-			bCanDuplicate |= InWorldElement.CanDuplicateElement();
-			return !bCanDuplicate;
-		});
-
-	if (!bCanDuplicate)
 	{
 		return;
 	}
