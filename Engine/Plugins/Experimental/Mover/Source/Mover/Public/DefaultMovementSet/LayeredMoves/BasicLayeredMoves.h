@@ -38,6 +38,7 @@ struct FLayeredMove_LinearVelocity : public FLayeredMoveBase
 	FVector Velocity;
 
 	// Optional curve float for controlling the magnitude of the velocity applied to the actor over the duration of the move
+	// Warning: This should not be set in async mode as it is not thread safe
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	TObjectPtr<UCurveFloat> MagnitudeOverTime;
 	
@@ -45,8 +46,10 @@ struct FLayeredMove_LinearVelocity : public FLayeredMoveBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	uint8 SettingsFlags;
 
-	// Generate a movement 
+	// Generate a movement
 	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	// Async safe version of movement generation (does not use MagnitudeOverTime)
+	UE_API virtual bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 
