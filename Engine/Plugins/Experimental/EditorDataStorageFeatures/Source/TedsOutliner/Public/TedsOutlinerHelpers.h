@@ -26,14 +26,14 @@ namespace UE::Editor::Outliner::Helpers
 	TEDSOUTLINER_API void RefreshLevelEditorOutliners();
 
 	// Orders a given array of Columns within the same priority group and relations defined by the
-	// ColumnDescription and returns evaluated priorities to the OutOrderedColumnMap
-	void TEDSOUTLINER_API OrderColumnGroup(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumnGroup,
+	// ColumnDescription and returns evaluated priorities to the OutOrderedColumnMap. Returns true if the ordering was successful
+	bool TEDSOUTLINER_API OrderColumnGroup(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumnGroup,
     	const FTedsOutlinerColumnDescription& InColumnDescription, const uint8 InDefaultStartingPriorityIndex,
     	TMap<TWeakObjectPtr<const UScriptStruct>, uint8>& OutOrderedColumnMap);
 
 	// Orders a given array of Columns using priority groups and relations defined by the
-	// ColumnDescription and returns evaluated priorities to the OutOrderedColumnMap
-	void TEDSOUTLINER_API OrderColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns,
+	// ColumnDescription and returns evaluated priorities to the OutOrderedColumnMap. Returns true if the ordering was successful
+	bool TEDSOUTLINER_API OrderColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns,
 		const FTedsOutlinerColumnDescription& InColumnDescription, TMap<TWeakObjectPtr<const UScriptStruct>, uint8>& OutOrderedColumnMap);
 	
 	// Get the name of the Outliner column corresponding to the given TEDS column (if any)
