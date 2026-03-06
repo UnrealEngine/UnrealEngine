@@ -20,6 +20,7 @@
 TMap<URigVMDetailsViewWrapperObject::FPerClassInfo, UClass*> URigVMDetailsViewWrapperObject::InfoToClass;
 TMap<UClass*, URigVMDetailsViewWrapperObject::FPerClassInfo> URigVMDetailsViewWrapperObject::ClassToInfo;
 TSet<UClass*> URigVMDetailsViewWrapperObject::OutdatedClassToRecreate;
+TMap<UClass*, TArray<URigVMDetailsViewWrapperObject*>> URigVMDetailsViewWrapperObject::InstancePool;
 
 static const TCHAR DiscardedWrapperClassTemplateName[] = TEXT("DiscardedWrapperClassTemplate");
 
@@ -193,10 +194,14 @@ URigVMDetailsViewWrapperObject* URigVMDetailsViewWrapperObject::MakeInstance(UCl
 	{
 		return nullptr;
 	}
+	
+	URigVMDetailsViewWrapperObject* Instance = GetOrCreateNewInstance(WrapperClass, InOuter);
 
-	URigVMDetailsViewWrapperObject* Instance = NewObject<URigVMDetailsViewWrapperObject>(InOuter, WrapperClass, NAME_None, RF_Public | RF_Transient | RF_TextExportTransient | RF_DuplicateTransient);
-	Instance->SetContent(InStructMemory, InStruct);
-	Instance->SetSubject(InSubject);
+	if (Instance)
+	{
+		Instance->SetContent(InStructMemory, InStruct);
+		Instance->SetSubject(InSubject);
+	}
 
 	return Instance;
 }
@@ -651,12 +656,16 @@ URigVMDetailsViewWrapperObject* URigVMDetailsViewWrapperObject::MakeInstance(UCl
 	{
 		return nullptr;
 	}
+	
+	URigVMDetailsViewWrapperObject* Instance = GetOrCreateNewInstance(WrapperClass, InOuter);
 
-	URigVMDetailsViewWrapperObject* Instance = NewObject<URigVMDetailsViewWrapperObject>(InOuter, WrapperClass, NAME_None, RF_Public | RF_Transient | RF_TextExportTransient | RF_DuplicateTransient);
-	Instance->SetContent(InSubject);
-	Instance->SetSubject(InSubject);
+	if (Instance)
+	{
+		Instance->SetContent(InSubject);
+		Instance->SetSubject(InSubject);
 
-	InSubject->GetGraph()->OnModified().AddUObject(Instance, &URigVMDetailsViewWrapperObject::HandleModifiedEvent);
+		InSubject->GetGraph()->OnModified().AddUObject(Instance, &URigVMDetailsViewWrapperObject::HandleModifiedEvent);
+	}
 	
 	return Instance;
 
@@ -667,6 +676,7 @@ void URigVMDetailsViewWrapperObject::MarkOutdatedClass(UClass* InClass)
 	if (InClass)
 	{
 		OutdatedClassToRecreate.Add(InClass);
+		ClearClassPool(InClass);
 	}
 }
 
@@ -688,6 +698,103 @@ bool URigVMDetailsViewWrapperObject::IsValidClass(UClass* InClass)
 	}
 
 	return true;
+}
+
+URigVMDetailsViewWrapperObject* URigVMDetailsViewWrapperObject::GetOrCreateNewInstance(const UClass* InWrapperObjectClass, UObject* InOuter)
+{
+	URigVMDetailsViewWrapperObject* Instance = nullptr;
+
+	// Try to get from pool first
+	if (TArray<URigVMDetailsViewWrapperObject*>* Pool = InstancePool.Find(InWrapperObjectClass))
+	{
+		// Filter out any invalid instances
+		Pool->RemoveAll([](URigVMDetailsViewWrapperObject* Candidate)
+		{
+			return !IsValid(Candidate);
+		});
+		
+		if (Pool->Num() > 0)
+		{
+			Instance = Pool->Pop();
+			
+			// Rename to new outer if needed
+			if (Instance->GetOuter() != InOuter)
+			{
+				Instance->Rename(nullptr, InOuter, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+			}
+		}
+	}
+	
+	// Otherwise, create new
+	if (Instance == nullptr || !IsValid(Instance))
+	{
+		Instance = NewObject<URigVMDetailsViewWrapperObject>(InOuter, InWrapperObjectClass, NAME_None, RF_Public | RF_Transient | RF_TextExportTransient | RF_DuplicateTransient);
+	}
+	
+	return Instance;
+}
+
+void URigVMDetailsViewWrapperObject::ReturnToPool(URigVMDetailsViewWrapperObject* InInstance)
+{
+	if (!InInstance || !IsValid(InInstance))
+		return;
+
+	UClass* InstanceClass = InInstance->GetClass();
+
+	// Don't pool instances of outdated classes
+	if (OutdatedClassToRecreate.Contains(InstanceClass))
+	{
+		InInstance->RemoveFromRoot();
+		InInstance->MarkAsGarbage();
+		return;
+	}
+
+	TArray<URigVMDetailsViewWrapperObject*>& Pool = InstancePool.FindOrAdd(InstanceClass);
+
+	// Don't exceed max pool size
+	if (Pool.Num() >= MaxPoolSizePerClass)
+	{
+		InInstance->RemoveFromRoot();
+		InInstance->MarkAsGarbage();
+		return;
+	}
+
+	// Reset state and add to pool
+	InInstance->ResetForReuse();
+	Pool.Add(InInstance);
+}
+
+void URigVMDetailsViewWrapperObject::ClearClassPool(UClass* InClass)
+{
+	TArray<URigVMDetailsViewWrapperObject*> Pool;
+	if (InstancePool.RemoveAndCopyValue(InClass, Pool))
+	{
+		for (URigVMDetailsViewWrapperObject* Instance : Pool)
+		{
+			if (IsValid(Instance))
+			{
+				Instance->RemoveFromRoot();
+				Instance->MarkAsGarbage();
+			}
+		}
+	}
+}
+
+void URigVMDetailsViewWrapperObject::ClearAllClassPools()
+{
+	// During shutdown, we don't need to remove instances individually
+	if (!IsEngineExitRequested())
+	{
+		TArray<UClass*> Keys;
+		InstancePool.GetKeys(Keys);
+
+		for (UClass* Key : Keys)
+		{
+			ClearClassPool(Key);
+		}
+	}
+	
+	InstancePool.Empty();
 }
 
 FString URigVMDetailsViewWrapperObject::GetWrappedNodeNotation() const
@@ -756,6 +863,46 @@ void URigVMDetailsViewWrapperObject::PostEditChangeChainProperty(FPropertyChange
 
 	TGuardValue<bool> ValueSettingGuard(bIsSettingValue, true);
 	WrappedPropertyChangedChainEvent.Broadcast(this, PropertyPath, PropertyChangedEvent);
+}
+
+void URigVMDetailsViewWrapperObject::ResetForReuse()
+{
+	// Unbind from graph events if this was a node wrapper
+	if (URigVMNode* Node = Cast<URigVMNode>(GetSubject()))
+	{
+		if (URigVMGraph* Graph = Node->GetGraph())
+		{
+			Graph->OnModified().RemoveAll(this);
+		}
+	}
+	
+	// Clear the subject reference
+	SubjectPtr.Reset();
+
+	// Clear the event delegate bindings
+	WrappedPropertyChangedChainEvent.Clear();
+
+	// Reset the value setting guard
+	bIsSettingValue = false;
+
+	// Reset all UPROPERTY values to defaults from CDO
+	UClass* MyClass = GetClass();
+	UObject* CDO = MyClass->GetDefaultObject();
+	for (TFieldIterator<FProperty> It(MyClass); It; ++It)
+	{
+		FProperty* Property = *It;
+		// Skip properties from parent class (URigVMDetailsViewWrapperObject itself)
+		if (Property->GetOwnerClass() != MyClass)
+			continue;
+
+		uint8* DestPtr = Property->ContainerPtrToValuePtr<uint8>(this);
+		const uint8* SrcPtr = Property->ContainerPtrToValuePtr<uint8>(CDO);
+		Property->CopyCompleteValue(DestPtr, SrcPtr);
+	}
+	
+	// Move to transient package so we don't hold references to the old outer
+	Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+	AddToRoot();  // Ensure pooled instances won't be GC'd
 }
 
 void URigVMDetailsViewWrapperObject::CopyPropertiesForUnrelatedStructs(uint8* InTargetMemory,

@@ -33,6 +33,17 @@ public:
 	static UE_API void MarkOutdatedClass(UClass* InClass);
 	static UE_API bool IsValidClass(UClass* InClass);
 	
+	static UE_API URigVMDetailsViewWrapperObject* GetOrCreateNewInstance(const UClass* InWrapperObjectClass, UObject* InOuter);
+	
+	// Return an instance to the pool for reuse
+	static UE_API void ReturnToPool(URigVMDetailsViewWrapperObject* InInstance);
+
+	// Clear pooled instance of a certain class
+	static UE_API void ClearClassPool(UClass* InClass);
+	
+	// Clear all pooled instances (call on module shutdown)
+	static UE_API void ClearAllClassPools();
+	
 	UE_API FString GetWrappedNodeNotation() const;
 	
 	bool IsChildOf(const UStruct* InStruct) const
@@ -76,6 +87,9 @@ public:
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 
 private:
+	
+	// Reset instance state for reuse
+	void ResetForReuse();
 
 	static UE_API void CopyPropertiesForUnrelatedStructs(uint8* InTargetMemory, const UStruct* InTargetStruct, const uint8* InSourceMemory, const UStruct* InSourceStruct);
 	UE_API void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
@@ -120,6 +134,13 @@ private:
 	static UE_API TMap<FPerClassInfo, UClass*> InfoToClass;
 	static UE_API TMap<UClass*, FPerClassInfo> ClassToInfo;
 	static UE_API TSet<UClass*> OutdatedClassToRecreate;
+	
+	// Pool of available wrapper objects per class
+	static TMap<UClass*, TArray<URigVMDetailsViewWrapperObject*>> InstancePool;
+
+	// Maximum pool size per class (prevents unbounded growth)
+	static constexpr int32 MaxPoolSizePerClass = 32;
+	
 	bool bIsSettingValue;
 
 	UPROPERTY()

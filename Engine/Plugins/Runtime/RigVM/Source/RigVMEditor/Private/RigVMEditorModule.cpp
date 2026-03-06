@@ -243,6 +243,9 @@ void FRigVMEditorModule::ShutdownModuleCommon()
 		BlueprintEditorModule.UnregisterGraphCustomization(SchemaCDO);
 #endif
 	}
+	
+	// Clear all instances in the class pools of the details wrapper objects
+	URigVMDetailsViewWrapperObject::ClearAllClassPools();
 
 	// Unregister to fixup newly created BPs
 	FKismetEditorUtilities::UnregisterAutoBlueprintNodeCreation(this);

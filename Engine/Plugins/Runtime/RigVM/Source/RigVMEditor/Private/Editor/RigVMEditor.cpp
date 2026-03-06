@@ -3572,10 +3572,8 @@ void FRigVMEditorBase::ClearDetailsViewWrapperObjects()
 	{
 		if(WrapperObjectPtr.IsValid())
 		{
-			URigVMDetailsViewWrapperObject* WrapperObject = WrapperObjectPtr.Get();
-			WrapperObject->RemoveFromRoot();
-			WrapperObject->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
-			WrapperObject->MarkAsGarbage();
+			// Return to pool instead of destroying
+			URigVMDetailsViewWrapperObject::ReturnToPool(WrapperObjectPtr.Get());
 		}
 	}
 	WrapperObjects.Reset();
