@@ -301,6 +301,9 @@ public:
 
 	void FlushCurrentThreadCacheInternal(bool bNewEpochOnly = false);
 
+	void EnableLargeAllocsCache();
+	void DisableLargeAllocsCache();
+
 	static void* AllocateMetaDataMemory(SIZE_T Size);
 	static void FreeMetaDataMemory(void *Ptr, SIZE_T Size);
 };
