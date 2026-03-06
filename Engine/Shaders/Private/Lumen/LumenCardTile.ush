@@ -8,7 +8,6 @@
 
 #include "/Engine/Shared/LumenDefinitions.h"
 
-#define CARD_TILE_SIZE 8
 #define NULL_PACKED_CARD_TILE 0xFFFFFFFF
 
 struct FCardTileData

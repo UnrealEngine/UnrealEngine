@@ -105,6 +105,7 @@ void GetLumenCardTracingParameters(
 	TracingParameters.SurfaceCacheUpdateFrameIndex = Scene->GetLumenSceneData(View)->GetSurfaceCacheUpdateFrameIndex();
 
 	// Lumen surface cache atlas
+	TracingParameters.RadiosityNumFramesAccumulatedAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.RadiosityNumFramesAccumulatedAtlas);
 	TracingParameters.DirectLightingAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.DirectLightingAtlas);
 	TracingParameters.IndirectLightingAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
 	TracingParameters.FinalLightingAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.FinalLightingAtlas);

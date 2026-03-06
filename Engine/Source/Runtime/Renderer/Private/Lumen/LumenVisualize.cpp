@@ -49,7 +49,8 @@ FAutoConsoleVariableRef CVarLumenVisualize(
 	TEXT("20 - Card tile shadow downsample factor\n")
 	TEXT("21 - Card sharing ID\n")
 	TEXT("22 - ScreenProbeGather fast update mode amount\n")
-	TEXT("23 - ScreenProbeGather number of frames accumulated"),
+	TEXT("23 - ScreenProbeGather number of frames accumulated")
+	TEXT("24 - Radiosity Num Frames Accumulated"),
 	ECVF_RenderThreadSafe
 );
 
@@ -1001,6 +1002,18 @@ void VisualizeLumenScene(
 
 			case VISUALIZE_MODE_SURFACE_CACHE:
 				LabelText = TEXT("Lumen Scene, Pink - missing Surface Cache coverage, Yellow - culled Surface Cache");
+				break;
+
+			case VISUALIZE_MODE_ALBEDO:
+				LabelText = TEXT("Lumen Scene Albedo");
+				break;
+
+			case VISUALIZE_MODE_NORMALS:
+				LabelText = TEXT("Lumen Scene Normals");
+				break;
+
+			case VISUALIZE_MODE_RADIOSITY_NUM_FRAMES_ACCUMULATED:
+				LabelText = TEXT("Radiosity Num Frames Accumulated");
 				break;
 
 			case VISUALIZE_MODE_DEDICATED_REFLECTION_RAYS:

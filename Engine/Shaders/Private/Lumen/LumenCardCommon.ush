@@ -4,6 +4,8 @@
 
 #include "../OctahedralCommon.ush"
 
+#define CARD_TILE_SIZE 8
+
 struct FLumenCardData
 {
 	// OBB in MeshCards space

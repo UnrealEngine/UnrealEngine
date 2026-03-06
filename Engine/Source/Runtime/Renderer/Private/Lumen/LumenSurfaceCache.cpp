@@ -293,15 +293,18 @@ void FLumenSceneData::AllocateRadiosityCardAtlases(FRDGBuilder& GraphBuilder, FL
 			Lumen::GetIndirectLightingAtlasFormat(),
 			FClearValueBinding::Black,
 			TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
-		), TEXT("Lumen.SceneIndirectLighting"));
+		), TEXT("Lumen.Radiosity.SceneIndirectLighting"));
+
+	// One texel per card tile
+	const FIntPoint SceneAtlasSizeInTiles = FIntPoint::DivideAndRoundUp(GetPhysicalAtlasSize(), Lumen::CardTileSize);
 
 	FrameTemporaries.RadiosityNumFramesAccumulatedAtlas = GraphBuilder.CreateTexture(
 		FRDGTextureDesc::Create2D(
-			GetRadiosityAtlasSize(),
+			SceneAtlasSizeInTiles,
 			Lumen::GetNumFramesAccumulatedAtlasFormat(),
 			FClearValueBinding::Black,
 			TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
-		), TEXT("Lumen.SceneNumFramesAccumulatedAtlas"));
+		), TEXT("Lumen.Radiosity.NumFramesAccumulatedAtlas"));
 }
 
 class FGenerateDilationTileDataCS : public FGlobalShader
@@ -795,7 +798,6 @@ void FDeferredShadingSceneRenderer::UpdateLumenSurfaceCacheAtlas(
 		if (bRadiosityEnabled)
 		{
 			PassParameters->RenderTargets[2] = FRenderTargetBinding(FrameTemporaries.IndirectLightingAtlas, ERenderTargetLoadAction::ELoad, 0);
-			PassParameters->RenderTargets[3] = FRenderTargetBinding(FrameTemporaries.RadiosityNumFramesAccumulatedAtlas, ERenderTargetLoadAction::ELoad, 0);
 		}
 
 		PassParameters->PS.View = View.ViewUniformBuffer;
@@ -810,6 +812,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenSurfaceCacheAtlas(
 		PassParameters->PS.RadiosityNumFramesAccumulatedCardCaptureAtlas = ResampledCardCaptureAtlas.NumFramesAccumulated;
 		PassParameters->PS.TileShadowDownsampleFactorAtlasForResampling = bResample ? GraphBuilder.CreateSRV(ResampledCardCaptureAtlas.TileShadowDownsampleFactor, PF_R32G32B32A32_UINT) : nullptr;
 		PassParameters->PS.RWTileShadowDownsampleFactorAtlas = GraphBuilder.CreateUAV(FrameTemporaries.TileShadowDownsampleFactorAtlas, PF_R32G32B32A32_UINT);
+		PassParameters->PS.RWRadiosityNumFramesAccumulatedAtlas = FrameTemporaries.RadiosityNumFramesAccumulatedAtlas ? GraphBuilder.CreateUAV(FrameTemporaries.RadiosityNumFramesAccumulatedAtlas) : nullptr;
 
 		FCopyCardCaptureLightingToAtlasPS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FCopyCardCaptureLightingToAtlasPS::FIndirectLighting>(bRadiosityEnabled);

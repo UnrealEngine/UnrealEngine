@@ -9,6 +9,7 @@ Texture2D DirectLightingAtlas;
 Texture2D IndirectLightingAtlas;
 Texture2D FinalLightingAtlas;
 
+Texture2D<UNORM float> RadiosityNumFramesAccumulatedAtlas;
 Texture2D AlbedoAtlas;
 Texture2D NormalAtlas;
 Texture2D EmissiveAtlas;
@@ -44,6 +45,7 @@ float OneOverCachedLightingPreExposure;
 	#define VISUALIZE_MODE_CARD_SHARING_ID 21
 	#define VISUALIZE_MODE_SCREENPROBEGATHER_FAST_UPDATE_MODE_AMOUNT 22
 	#define VISUALIZE_MODE_SCREENPROBEGATHER_NUM_FRAMES_ACCUMULATED 23
+	#define VISUALIZE_MODE_RADIOSITY_NUM_FRAMES_ACCUMULATED 24
 
 	uint VisualizeMode;
 	Buffer<uint> MeshCardsIndexToCardSharingIdBuffer;
@@ -71,6 +73,7 @@ struct FLumenCardSample
 	float4 TexelBilinearWeights;
 	float2 IndirectLightingPhysicalAtlasUV;
 	uint2 PackedFeedback;
+	uint2 CardTileAtlasCoord;
 	bool bValid;
 };
 
@@ -143,6 +146,7 @@ FLumenCardSample ComputeSurfaceCacheSample(FLumenCardData Card, uint CardIndex, 
 	CoordInPage = clamp(CoordInPage, 0.5f, AtlasScale - 0.5f - SubTexelPrecisionBias);
 
 	float2 PhysicalAtlasUV = (CoordInPage + AtlasBias) * LumenCardScene.InvPhysicalAtlasSize;
+	uint2 CardTileAtlasCoord = (CoordInPage + AtlasBias) / CARD_TILE_SIZE;
 	
 	// Indirect lighting can be sampled from a downsampled atlas
 	//float ILFactor = LumenCardScene.IndirectLightingAtlasDownsampleFactor;
@@ -181,6 +185,7 @@ FLumenCardSample ComputeSurfaceCacheSample(FLumenCardData Card, uint CardIndex, 
 	CardSample.IndirectLightingPhysicalAtlasUV = IndirectLightingPhysicalAtlasUV;
 	CardSample.bValid = ResLevelXY.x > 0;
 	CardSample.PackedFeedback = PackedFeedback;
+	CardSample.CardTileAtlasCoord = CardTileAtlasCoord;
 	return CardSample;
 }
 
@@ -399,6 +404,16 @@ void SampleLumenCard(
 									}
 									FinalLighting = VisColor * View.OneOverPreExposure;
 								}
+								else if (VisualizeMode == VISUALIZE_MODE_RADIOSITY_NUM_FRAMES_ACCUMULATED)
+								{
+									// UV Grid overlay
+									float2 UVGrid = frac(CardSample.PhysicalAtlasUV * LumenCardScene.PhysicalAtlasSize / 8.0f);
+									UVGrid = abs(UVGrid * 2 - 1);
+									UVGrid = select(UVGrid > 0.98, float2(0, 0), float2(1, 1));
+
+									float NumFramesAccumulated = RadiosityNumFramesAccumulatedAtlas[CardSample.CardTileAtlasCoord].x * 255.0f;
+									FinalLighting = NumFramesAccumulated / 4.0f * UVGrid.x * UVGrid.y * View.OneOverPreExposure;
+								}
 							}
 							#endif
 
@@ -608,7 +623,8 @@ FSurfaceCacheSample EvaluateRayHitFromCardSampleAccumulator(
 	// Debug visualization
 	#if ENABLE_VISUALIZE_MODE == 1
 	{
-		if ((VisualizeMode == VISUALIZE_MODE_SURFACE_CACHE)
+		if ((VisualizeMode == VISUALIZE_MODE_SURFACE_CACHE
+			|| VisualizeMode == VISUALIZE_MODE_RADIOSITY_NUM_FRAMES_ACCUMULATED)
 			&& CardSampleAccumulator.SampleWeightSum <= 0.0f)
 		{
 			SurfaceCacheSample.Radiance = (CardSampleAccumulator.bValidMeshCardsIndex ? float3(1, 0, 1) : float3(1, 1, 0)) * View.OneOverPreExposure;

@@ -1653,9 +1653,12 @@ void AllocateResampledCardCaptureAtlas(FRDGBuilder& GraphBuilder, FIntPoint Card
 				TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_UAV),
 			TEXT("Lumen.ResampledCardCaptureIndirectLighting"));
 
+		// One texel per card tile
+		const FIntPoint CardCaptureAtlasSizeInTiles = FIntPoint::DivideAndRoundUp(CardCaptureAtlasSize, Lumen::CardTileSize);
+
 		CardCaptureAtlas.NumFramesAccumulated = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(
-				CardCaptureAtlasSize,
+				CardCaptureAtlasSizeInTiles,
 				Lumen::GetNumFramesAccumulatedAtlasFormat(),
 				FClearValueBinding::Black,
 				TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_UAV),
@@ -1680,7 +1683,7 @@ class FResampleLightingHistoryToCardCaptureAtlasCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DirectLightingAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, IndirectLightingAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RadiosityNumFramesAccumulatedAtlas)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float>, RadiosityNumFramesAccumulatedAtlas)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint4>, TileShadowDownsampleFactorAtlasForResampling)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWDirectLightingCardCaptureAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWRadiosityCardCaptureAtlas)

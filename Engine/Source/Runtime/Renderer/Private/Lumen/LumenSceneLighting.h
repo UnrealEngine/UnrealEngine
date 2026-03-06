@@ -128,9 +128,10 @@ class FCopyCardCaptureLightingToAtlasPS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EmissiveCardCaptureAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DirectLightingCardCaptureAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RadiosityCardCaptureAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RadiosityNumFramesAccumulatedCardCaptureAtlas)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float>, RadiosityNumFramesAccumulatedCardCaptureAtlas)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint4>, TileShadowDownsampleFactorAtlasForResampling)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint4>, RWTileShadowDownsampleFactorAtlas)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float>, RWRadiosityNumFramesAccumulatedAtlas)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FIndirectLighting : SHADER_PERMUTATION_BOOL("INDIRECT_LIGHTING");
