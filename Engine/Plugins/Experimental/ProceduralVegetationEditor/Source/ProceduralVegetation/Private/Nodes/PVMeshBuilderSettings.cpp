@@ -1,12 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVMeshBuilderSettings.h"
-
+#include "ProceduralVegetationModule.h"
 #include "PVCommon.h"
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVGrowthData.h"
 #include "DataTypes/PVMeshData.h"
 #include "Data/PCGBasePointData.h"
+#include "DataTypes/PVTextureSetupData.h"
 #include "DataTypes/PVPlantProfileData.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVProfileFacade.h"
@@ -14,6 +15,8 @@
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Helpers/PVAnalyticsHelper.h"
 #include "Implementations/PVMeshBuilder.h"
+#include "Implementations/PVTextureSetup.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
 #define LOCTEXT_NAMESPACE "PVMeshBuilderSettings"
@@ -141,6 +144,11 @@ TArray<FPCGPinProperties> UPVMeshBuilderSettings::InputPinProperties() const
 	PlantProfilePin.SetAllowMultipleConnections(false);
 	PlantProfilePin.SetAdvancedPin();
 
+	FPCGPinProperties& PinTextureSetup = Properties.Emplace_GetRef(TEXT("Texture Setup"), FPCGDataTypeIdentifier{ FPVDataTypeInfoTextureSetup::AsId()});
+	PinTextureSetup.SetAllowMultipleConnections(false);
+	PinTextureSetup.SetOverrideOrUserParamPin();
+	PinTextureSetup.bAllowMultipleData = false;
+	
 	return Properties;
 }
 
@@ -167,6 +175,7 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 	}
 
 	const TArray<FPCGTaggedData>& Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+	const TArray<FPCGTaggedData>& InputTextureSetups = InContext->InputData.GetInputsByPin(TEXT("Texture Setup"));
 	if (!Inputs.IsEmpty())
 	{
 		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Inputs[0].Data))
@@ -180,11 +189,24 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 				const FString TrunkMaterial = BranchFacade.GetTrunkMaterialPath();
 				const TArray<FVector2f> TrunkURanges = BranchFacade.GetTrunkURange();
 
-				int32 Generation = 0;
-				for (const FVector2f& URange : TrunkURanges)
+				if (InputTextureSetups.IsValidIndex(0) && Cast<UPVTextureSetupData>(InputTextureSetups[0].Data))
 				{
-					MaterialSettings.SetMaterial(TrunkMaterial, URange, Generation);
-					Generation++;
+					const UPVTextureSetupData* TextureSetup = Cast<UPVTextureSetupData>(InputTextureSetups[0].Data);
+					int32 Generation = 0;
+					for (const FPVGenerationUVRange& GenerationUVRange : TextureSetup->TextureSetupInfo.GenerationUVs)
+					{
+						MaterialSettings.SetMaterial(TextureSetup->TextureSetupInfo.Material, FVector2f(GenerationUVRange.OffsetXStart, GenerationUVRange.OffsetXEnd), Generation);
+						Generation++;
+					}
+				}
+				else
+				{
+					int32 Generation = 0;
+					for (const FVector2f& URange : TrunkURanges)
+					{
+						MaterialSettings.SetMaterial(TrunkMaterial, URange, Generation);
+						Generation++;
+					}
 				}
 
 				MutableSettings->DefaultMaterialSettings = MaterialSettings;

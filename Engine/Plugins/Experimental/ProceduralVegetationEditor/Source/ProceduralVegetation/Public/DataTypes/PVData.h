@@ -23,6 +23,7 @@ enum class EPVRenderType : uint8
 	FoliageGrid 		= 1 << 4,
 	FoliageAttachments	= 1 << 5,
 	Seed				= 1 << 6,
+	Textures			= 1 << 7,
 
 	// Add new renter type above
 	Count	

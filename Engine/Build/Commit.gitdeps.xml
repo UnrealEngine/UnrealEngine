@@ -106587,6 +106587,7 @@
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/DefaultAssets/Visualization/Materials/M_Cone_Base.uasset" Hash="5f3b02930360120b11e44e86e043a2ecb290c297" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/DefaultAssets/Visualization/Materials/M_Cone_X.uasset" Hash="0db75bc8675d37d5dc48c238cc25cfe2d87d4f9b" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/DefaultAssets/Visualization/Materials/M_Cone_Y.uasset" Hash="3dd8deb45147d06da3144ed6bed78cae51e56c4f" />
+    <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/DefaultAssets/Visualization/Materials/M_TextureSetup.uasset" Hash="f23c7207eba29f1581c2d79e65613579c7328cac" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/DefaultAssets/Visualization/SM_Cone.uasset" Hash="816fb12bf2641cb390c5035846ea0ff11e393210" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Mannequin/M_UE4Man_Body.uasset" Hash="9fe5a1091dcf6c6a00561c2c1ca1b2a5232f35a2" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Mannequin/M_UE4Man_ChestLogo.uasset" Hash="39349fa65a297933f6f7761e101c69a93d37c8d1" />
@@ -236166,6 +236167,7 @@
     <Blob Hash="f23accab0309313ae1301e7284d8dc5ecdcdb806" Size="17208" PackHash="5f10da49dca0059fb19c208e03ea0bd34b6cf5e3" PackOffset="1952240" />
     <Blob Hash="f23b095946fc2ac701b3942d0157a51793283344" Size="3218" PackHash="aea302ac0e26c6140f859401c9bb9ccfb5e69bb8" PackOffset="515944" />
     <Blob Hash="f23bbb48215c7e83a2ec60d56894992068e238ff" Size="3676" PackHash="75c9c9b6f21a206e3c2a9a8909da0184bd922394" PackOffset="2040395" />
+    <Blob Hash="f23c7207eba29f1581c2d79e65613579c7328cac" Size="13065" PackHash="f76558d590df9a4a59758801d22535fcbc6ba8bd" PackOffset="8" />
     <Blob Hash="f23df3fe74085ca33522a6f937191dfdffc76cc9" Size="7439" PackHash="cf92cbc0ae88e0db64af56f2917f91dbbbde9bc6" PackOffset="364752" />
     <Blob Hash="f23e7bb962cf2a1787081252c453f7bca59b49cf" Size="150" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="457075" />
     <Blob Hash="f23fcbe44986575e02db9cb88b777db161a8c3dd" Size="7316" PackHash="12de9b5f80b252f1a94457c523985aeb4e15df51" PackOffset="1934969" />
@@ -252692,6 +252694,7 @@
     <Pack Hash="f75dc41d1e350369ff3840fd07850417ecabe734" Size="2481" CompressedSize="448" RemotePath="UnrealEngine-41490967" />
     <Pack Hash="f75f06940eaf0395cbdec674ea44201e83a4ff2b" Size="2089176" CompressedSize="931606" RemotePath="UnrealEngine-48323088" />
     <Pack Hash="f75fa6fde395a889155d47cb53791caff2980230" Size="6991" CompressedSize="4290" RemotePath="UnrealEngine-38483009" />
+    <Pack Hash="f76558d590df9a4a59758801d22535fcbc6ba8bd" Size="13073" CompressedSize="6712" RemotePath="UnrealEngine-51492648" />
     <Pack Hash="f76b2f3fa86d61d3ffc3389048415ac303a5ddb7" Size="2060976" CompressedSize="313740" RemotePath="UnrealEngine-31371575" />
     <Pack Hash="f77203f5758dd1353c6be6ae81dcdf1108e945cd" Size="2097067" CompressedSize="830436" RemotePath="UnrealEngine-30299535" />
     <Pack Hash="f77666e7246c92674a2cf43f4856bfed2f793e03" Size="2096648" CompressedSize="938176" RemotePath="UnrealEngine-44397734" />

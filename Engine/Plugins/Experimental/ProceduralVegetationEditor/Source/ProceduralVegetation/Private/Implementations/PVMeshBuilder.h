@@ -32,12 +32,10 @@ struct FPVMeshBuilderParams
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category="Materials",
-		meta=(PCG_NotOverridable, PinHiddenByDefault, InlineEditConditionToggle, Tooltip=
-			"Toggles between default and custom material settings.\n\nDefault material setting is defined in Procedural Vegetation Preset.\n\nCustom material settings allow for editing."
-		))
+		meta=(PCG_NotOverridable, PinHiddenByDefault, InlineEditConditionToggle))
 	bool bOverrideMaterial = false;
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta = (PCG_NotOverridable, EditCondition="bOverrideMaterial"))
+	UPROPERTY(EditAnywhere, Category="Materials" , meta = (PCG_NotOverridable))
 	FPVMaterialSettings MaterialSettings;
 
 	UPROPERTY(EditAnywhere, Category="Mesh Settings", DisplayName="Point Removal",

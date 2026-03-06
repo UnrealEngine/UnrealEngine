@@ -38,10 +38,10 @@ void FPVMaterialSettings::ApplyMaterialSettings(FManagedArrayCollection& Collect
 	}
 }
 
-void FPVMaterialSettings::SetMaterial(FString TrunkMaterial, FVector2f UMinMax, int32 Index)
+void FPVMaterialSettings::SetMaterial(UMaterialInterface* Material, FVector2f UMinMax, int32 Index)
 {
 	FTrunkGenerationMaterialSetup MaterialSetup;
-	MaterialSetup.Material = LoadObject<UMaterialInterface>(nullptr, TrunkMaterial, {}, LOAD_NoWarn | LOAD_Quiet);
+	MaterialSetup.Material = Material;
 	MaterialSetup.URange = FFloatRange(UMinMax.X, UMinMax.Y);
 
 	if (!MaterialSetups.IsValidIndex(Index))
@@ -53,6 +53,12 @@ void FPVMaterialSettings::SetMaterial(FString TrunkMaterial, FVector2f UMinMax, 
 		MaterialSetups[Index].Material = MaterialSetup.Material;
 		MaterialSetups[Index].URange = MaterialSetup.URange;
 	}
+}
+
+void FPVMaterialSettings::SetMaterial(FString TrunkMaterial, FVector2f UMinMax, int32 Index)
+{
+	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TrunkMaterial, {}, LOAD_NoWarn | LOAD_Quiet);
+	SetMaterial(Material, UMinMax, Index);
 }
 
 void FPVMaterialSettings::SetBranchUVMaterial(FManagedArrayCollection& Collection, TArray<int32>& UsedMaterials, TArray<FBranchUVData>& BranchUVData) const

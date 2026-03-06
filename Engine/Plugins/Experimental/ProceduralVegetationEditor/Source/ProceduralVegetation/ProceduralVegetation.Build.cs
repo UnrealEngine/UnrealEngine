@@ -33,7 +33,7 @@ namespace UnrealBuildTool.Rules
 					"StaticMeshDescription",
 					"RHI",
 					"Projects",
-					"ImageCore",
+					"ImageCore"
 				}
 			);
 		}

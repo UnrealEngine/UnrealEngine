@@ -21,7 +21,8 @@
 #include "Components/TextRenderComponent.h"
  
 #include "DataTypes/PVData.h"
- 
+#include "DataTypes/PVTextureSetupData.h"
+
 #include "DebugVisualization/PVDebugVisualizer.h"
  
 #include "Engine/SkeletalMesh.h"
@@ -35,7 +36,8 @@
 #include "Helpers/PVUtilities.h"
  
 #include "Materials/Material.h"
- 
+#include "Materials/MaterialInstanceDynamic.h"
+
 #include "Nodes/PVBaseSettings.h"
 #include "Nodes/PVObjectInteractionSettings.h"
 #include "ProceduralVegetation/Private/Helpers/PVFoliageHelper.h"
@@ -65,6 +67,8 @@ void FPVDataVisualization::RegisterVisualizations()
 	RenderMap.Add(EPVRenderType::FoliageGrid, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::FoliageGridRenderer));
 	RenderMap.Add(EPVRenderType::FoliageAttachments, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::FoliageAttachmentPointsRenderer));
 	RenderMap.Add(EPVRenderType::Seed, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::SeedRenderer));
+	
+	RenderMap.Add(EPVRenderType::Textures, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::TexturesRenderer));
 }
  
 void FPVDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data,
@@ -112,11 +116,11 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 			if (RenderMap.Contains(RenderType))
 			{
 				InOutParams.Scene->GetLineBatcher()->Flush();
-				RenderMap[RenderType].Execute(Collection, InOutParams, Bounds);
+				RenderMap[RenderType].Execute(WeakData.Get(), Collection, InOutParams, Bounds);
 
 				for (const FPVVisualizationCollection& VisualizationCollection : WeakData->GetVisualizationCollections())
 				{
-					RenderMap[RenderType].Execute(VisualizationCollection.Collection, InOutParams, Bounds);
+					RenderMap[RenderType].Execute(WeakData.Get(), VisualizationCollection.Collection, InOutParams, Bounds);
 				}
 			}
 		}
@@ -149,7 +153,7 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 	};
 }
  
-void FPVDataVisualization::MeshRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+void FPVDataVisualization::MeshRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
                                                   FBoxSphereBounds& OutBounds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::MeshRenderer);
@@ -186,7 +190,7 @@ void FPVDataVisualization::MeshRenderer(const FManagedArrayCollection& InCollect
 	}
 }
  
-void FPVDataVisualization::SkeletonRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+void FPVDataVisualization::SkeletonRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
                                                       FBoxSphereBounds& OutBounds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::SkeletonRenderer);
@@ -207,7 +211,7 @@ void FPVDataVisualization::SkeletonRenderer(const FManagedArrayCollection& InCol
 	OutBounds = OutBounds + VisualizerComponent->CalcLocalBounds();
 }
  
-void FPVDataVisualization::FoliageRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+void FPVDataVisualization::FoliageRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
                                                      FBoxSphereBounds& OutBounds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::FoliageRenderer);
@@ -235,7 +239,7 @@ void FPVDataVisualization::FoliageRenderer(const FManagedArrayCollection& InColl
 	}
 }
  
-void FPVDataVisualization::BonesRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+void FPVDataVisualization::BonesRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
 	FBoxSphereBounds& OutBounds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::BonesRenderer);
@@ -289,7 +293,7 @@ TPair<int32, int32> GetMeshTrisAndVerts(const UObject* FoliageObject)
 	return {NumTriangles, NumVertices};
 }
  
-void FPVDataVisualization::FoliageGridRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+void FPVDataVisualization::FoliageGridRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
 	FBoxSphereBounds& OutBounds)
 {
 	const PV::Facades::FFoliageFacade FoliageFacade(InCollection);
@@ -408,7 +412,7 @@ void FPVDataVisualization::FoliageGridRenderer(const FManagedArrayCollection& In
 	}
 }
  
-void FPVDataVisualization::FoliageAttachmentPointsRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+void FPVDataVisualization::FoliageAttachmentPointsRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
 	FBoxSphereBounds& OutBounds)
 {
 	const PV::Facades::FFoliageFacade FoliageFacade(InCollection);
@@ -469,7 +473,7 @@ void FPVDataVisualization::FoliageAttachmentPointsRenderer(const FManagedArrayCo
 	OutBounds = OutBounds + Bounds;
 }
 
-void FPVDataVisualization::SeedRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+void FPVDataVisualization::SeedRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
 	FBoxSphereBounds& OutBounds)
 {
 	const PV::Facades::FPointFacade PointFacade(InCollection);
@@ -519,6 +523,100 @@ void FPVDataVisualization::SeedRenderer(const FManagedArrayCollection& InCollect
 	
 	TSharedPtr<SPVEditorViewport> ViewportWidget = StaticCastSharedPtr<SPVEditorViewport>(InOutParams.EditorViewportClient->GetEditorViewportWidget());
 	ViewportWidget->PopulateLegendOverlayText(LegendItems);
+	
+	OutBounds = OutBounds + Bounds;
+}
+
+void FPVDataVisualization::TexturesRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+	FBoxSphereBounds& OutBounds)
+{
+	const UPVTextureSetupData* TextureData = Cast<UPVTextureSetupData>(Data);
+	if (!ensure(TextureData))
+	{
+		UE_LOG(LogProceduralVegetationDataVisualization, Warning, TEXT("Cannot visualize Textures, Texture Data is not valid."));
+		return;
+	}
+
+	const TObjectPtr<UStaticMeshComponent> StaticMeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+	StaticMeshComponent->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")));
+
+	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/DefaultAssets/Visualization/Materials/M_TextureSetup.M_TextureSetup"));
+
+	if (Material)
+	{
+		UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(Material, nullptr);
+
+		if (DynamicMaterial)
+		{
+			FString ChannelToPreview = TextureData->TextureSetupInfo.PreviewChannelName;
+			if (TextureData->TextureSetupInfo.Channels.Contains(ChannelToPreview))
+			{
+				DynamicMaterial->SetTextureParameterValue(TEXT("PreviewTexture"), TextureData->TextureSetupInfo.Channels[ChannelToPreview]);
+			}
+	
+			StaticMeshComponent->SetMaterial(0, DynamicMaterial);
+		}
+	}
+
+	FVector Position = FVector(0,0,550);
+	FBox Bounds;
+	Bounds += StaticMeshComponent->GetBounds().GetBox();
+	Bounds += Position;
+	
+	InOutParams.ManagedResources.Add(StaticMeshComponent);
+	InOutParams.Scene->AddComponent(StaticMeshComponent, FTransform(
+				FQuat::MakeFromEuler(FVector(90, 0,90)),
+				static_cast<FVector>(Position),
+				FVector::One() * 10
+			));
+
+	const TObjectPtr<UPVLineBatchComponent> LineBatchComponent = NewObject<UPVLineBatchComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+
+	TArray<TPair<FColor, FText>> LegendItems;
+	
+	float Generation = 0;
+	float PreviousEnd = 0;
+	constexpr float Scale = 1000;
+	const int NumGenerations = TextureData->TextureSetupInfo.GenerationUVs.Num();
+	
+	for (auto GenerationUV : TextureData->TextureSetupInfo.GenerationUVs)
+	{
+		float DilationFactor = (GenerationUV.OffsetXStart * Scale) - PreviousEnd;
+		const FLinearColor Color = PV::Utilities::GetRandomHueColor(NumGenerations > 0 ? Generation / static_cast<float>(NumGenerations) : Generation);
+		LineBatchComponent->AddLine(
+			FVector(0, PreviousEnd - (Scale/ 2.0), Scale + 100 ),
+			FVector(0, ((GenerationUV.OffsetXEnd * Scale) + DilationFactor) - (Scale/ 2.0), Scale + 100),
+			Color,
+			SDPG_World,
+			EPointDrawSettings::None
+		);
+
+		LineBatchComponent->AddLine(
+			FVector(0, PreviousEnd - (Scale/ 2.0), 0 ),
+			FVector(0, ((GenerationUV.OffsetXEnd * Scale) + DilationFactor) - (Scale/ 2.0), 0),
+			Color,
+			SDPG_World,
+			EPointDrawSettings::None
+		);
+
+		float OverflowValue = GenerationUV.GetOverflowValue();
+		int Pixels = static_cast<int>( OverflowValue * static_cast<float>(TextureData->TextureSetupInfo.Resolution));
+		FString LegendString = OverflowValue > 0 ? FString::Printf(TEXT("Generation %i Overflow by %i pixels."), static_cast<int>(Generation + 1), Pixels)
+		: FString::Printf(TEXT("Generation %i"), static_cast<int>(Generation + 1));
+
+		FText LegendText = FText::FromString(LegendString);
+		
+		LegendItems.Add({Color.ToFColor(true), LegendText });
+		
+		PreviousEnd = (GenerationUV.OffsetXEnd * Scale) + DilationFactor ;
+		Generation++;
+	}
+
+	InOutParams.ManagedResources.Add(LineBatchComponent);
+	InOutParams.Scene->AddComponent(LineBatchComponent, FTransform::Identity);
+	
+	TSharedPtr<SPVEditorViewport> ViewportWidget = StaticCastSharedPtr<SPVEditorViewport>(InOutParams.EditorViewportClient->GetEditorViewportWidget());
+    	ViewportWidget->PopulateLegendOverlayText(LegendItems);
 	
 	OutBounds = OutBounds + Bounds;
 }

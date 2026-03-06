@@ -96,6 +96,8 @@ struct FPVMaterialSettings
 	 calculates the U offset and write to the Point Group in collection
 	 */
 	void ApplyMaterialSettings(FManagedArrayCollection& Collection) const;
+	
+	void SetMaterial(UMaterialInterface* Material, FVector2f UMinMax, int32 Index);
 
 	void SetMaterial(FString TrunkMaterial, FVector2f UMinMax, int32 Index);
 

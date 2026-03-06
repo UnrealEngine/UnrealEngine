@@ -279,7 +279,7 @@ void SPVEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
 				+ SVerticalBox::Slot()
 				.FillHeight(1.f)
 				[
-					SNew(SListView<TSharedPtr<FText>>)
+					SAssignNew(LegendListView, SListView<TSharedPtr<FText>>)
 					.ListItemsSource(&LegendData)
 					.ListViewStyle(&GetTransparentViewStyle())
 					.OnGenerateRow_Lambda(
@@ -562,6 +562,11 @@ void SPVEditorViewport::OnResetScene()
 
 	FoliageComponents->Empty();
 	LegendData.Empty();
+
+	if (LegendListView)
+	{
+		LegendListView->RequestListRefresh();
+	}
 }
 
 FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
@@ -943,6 +948,11 @@ void SPVEditorViewport::PopulateLegendOverlayText(const TArrayView<TPair<FColor,
 	for (const auto& [Color, Text] : LegendItems)
 	{
 		LegendData.Add(MakeShared<FText>(FText::Format(LegendStyle, FText::FromString(Color.ToHex()), Text)));
+	}
+
+	if (LegendListView)
+	{
+		LegendListView->RequestListRefresh();
 	}
 }
 

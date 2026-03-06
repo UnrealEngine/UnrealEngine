@@ -8,6 +8,7 @@
 
 #include "Widgets/AssetEditorViewport/SPCGEditorViewport.h"
 #include "Widgets/Text/SRichTextBlock.h"
+#include "Widgets/Views/SListView.h"
 
 #include "SPVEditorViewport.generated.h"
 
@@ -148,4 +149,5 @@ private:
 	ESkeletonVisualizationModes DebugVisualizationMode = ESkeletonVisualizationModes::None;
 
 	TSharedPtr<FSlateBrush> PreviewNodeBackgroundBrush;
+	TSharedPtr<SListView<TSharedPtr<FText>>> LegendListView;
 };
