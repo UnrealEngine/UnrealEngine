@@ -249,8 +249,7 @@ void FRayTracingDynamicGeometryPSOCollector::CollectPSOInitializers(
 	{
 		return;
 	}
-
-	check(PreCacheParams.bDefaultMaterial || VertexFactoryData.VertexFactoryType->SupportsRayTracingDynamicGeometry());
+		
 	if (!VertexFactoryData.VertexFactoryType->SupportsRayTracingDynamicGeometry())
 	{
 		return;
