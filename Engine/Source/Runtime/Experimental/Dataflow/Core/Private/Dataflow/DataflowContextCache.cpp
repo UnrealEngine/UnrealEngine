@@ -52,6 +52,24 @@ namespace UE::Dataflow
 		return {};
 	}
 
+	TUniquePtr<FContextCacheElementBase> FContextCacheElementReference::CreateArrayFromElementAndAppend(const TArray<const FContextCacheElementBase*>& DereferencedElements, const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const
+	{
+		if (const TUniquePtr<FContextCacheElementBase>* Cache = Context.FindCacheElement(DataKey))
+		{
+			return (*Cache)->CreateArrayFromElementAndAppend(DereferencedElements, Context, InProperty, InNodeGuid, InNodeHash, InTimestamp);
+		}
+		return {};
+	}
+
+	TUniquePtr<FContextCacheElementBase> FContextCacheElementReference::AppendArrayElements(const TArray<const FContextCacheElementBase*>& DereferencedElements, const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const
+	{
+		if (const TUniquePtr<FContextCacheElementBase>* Cache = Context.FindCacheElement(DataKey))
+		{
+			return (*Cache)->AppendArrayElements(DereferencedElements, Context, InProperty, InNodeGuid, InNodeHash, InTimestamp);
+		}
+		return {};
+	}
+
 	FConstStructView FContextCacheElementReference::GetConstStructView(const IContextCacheStore& Context) const
 	{
 		if (const TUniquePtr<FContextCacheElementBase>* Cache = Context.FindCacheElement(DataKey))
@@ -71,6 +89,23 @@ namespace UE::Dataflow
 			}
 		}
 		return MakeUnique<FContextCacheElementNull>(GetNodeGuid(), GetProperty(), GetNodeHash(), GetTimestamp());
+	}
+
+	const FContextCacheElementBase* FContextCacheElementReference::GetReferencedElement(const IContextCacheStore& Context) const
+	{
+		if (const TUniquePtr<FContextCacheElementBase>* ReferencedCacheEntry = Context.FindCacheElement(DataKey))
+		{
+			if (ReferencedCacheEntry->IsValid())
+			{
+				if ((*ReferencedCacheEntry)->GetType() == EType::CacheElementReference)
+				{
+					// Recursive call
+					return static_cast<const FContextCacheElementReference*>(ReferencedCacheEntry->Get())->GetReferencedElement(Context);
+				}
+				return ReferencedCacheEntry->Get();
+			}
+		}
+		return nullptr;
 	}
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -96,6 +131,16 @@ namespace UE::Dataflow
 	}
 
 	TUniquePtr<FContextCacheElementBase> FContextCacheElementNull::CreateArrayFromElement(const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const
+	{
+		return {};
+	}
+
+	TUniquePtr<FContextCacheElementBase> FContextCacheElementNull::CreateArrayFromElementAndAppend(const TArray<const FContextCacheElementBase*>& DereferencedElements, const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const
+	{
+		return {};
+	}
+
+	TUniquePtr<FContextCacheElementBase> FContextCacheElementNull::AppendArrayElements(const TArray<const FContextCacheElementBase*>& DereferencedElements, const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const
 	{
 		return {};
 	}
@@ -140,6 +185,27 @@ namespace UE::Dataflow
 	TUniquePtr<FContextCacheElementBase> FContextCacheElementUStruct::CreateArrayFromElement(const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const
 	{
 		return MakeUnique<FContextCacheElementUStructArray>(InNodeGuid, InProperty, FConstStructView(InstancedStruct), InNodeHash, InTimestamp);
+	}
+
+	TUniquePtr<FContextCacheElementBase> FContextCacheElementUStruct::CreateArrayFromElementAndAppend(const TArray<const FContextCacheElementBase*>& DereferencedElements, const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const
+	{
+		TArray<FConstStructView> ElementViews{ FConstStructView(InstancedStruct) };
+		ElementViews.Reserve(DereferencedElements.Num() + 1);
+		for (int32 Index = 0; Index < DereferencedElements.Num(); ++Index)
+		{
+			check(DereferencedElements[Index]);
+			FConstStructView ElemView = DereferencedElements[Index]->GetConstStructView(Context);
+			if (ElemView.IsValid() && ElemView.GetScriptStruct() == InstancedStruct.GetScriptStruct())
+			{
+				ElementViews.Add(ElemView);
+			}
+		}
+		return MakeUnique<FContextCacheElementUStructArray>(InNodeGuid, InProperty, ElementViews, InNodeHash, InTimestamp);
+	}
+
+	TUniquePtr<FContextCacheElementBase> FContextCacheElementUStruct::AppendArrayElements(const TArray<const FContextCacheElementBase*>& DereferencedElements, const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const
+	{
+		return {};
 	}
 
 	FConstStructView FContextCacheElementUStruct::GetConstStructView(const IContextCacheStore& Context) const
@@ -194,6 +260,49 @@ namespace UE::Dataflow
 		return {}; // can't make arrays of arrays
 	}
 
+	TUniquePtr<FContextCacheElementBase> FContextCacheElementUStructArray::CreateArrayFromElementAndAppend(const TArray<const FContextCacheElementBase*>& DereferencedElements, const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const
+	{
+		return {}; // can't make arrays of arrays
+	}
+
+	TUniquePtr<FContextCacheElementBase> FContextCacheElementUStructArray::AppendArrayElements(const TArray<const FContextCacheElementBase*>& DereferencedElements, const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const
+	{
+		TUniquePtr<FContextCacheElementBase> Result;
+		if (InstancedStructArray.GetScriptStruct())
+		{
+			Result = Clone(Context);
+			check(Result.IsValid());
+		}
+		FContextCacheElementUStructArray* TypedResult = static_cast<FContextCacheElementUStructArray*>(Result.Get());
+
+		TArray<const FInstancedStructArray*> OtherArrays;
+		OtherArrays.Reserve(DereferencedElements.Num());
+		for (const FContextCacheElementBase* Element : DereferencedElements)
+		{
+			check(Element);
+			check(Element->GetType() == EType::CacheElementUStructArray);
+			const FContextCacheElementUStructArray* TypedElement = static_cast<const FContextCacheElementUStructArray*>(Element);
+			if (TypedElement->InstancedStructArray.GetScriptStruct())
+			{
+				if (!TypedResult)
+				{
+					Result = TypedElement->Clone(Context);
+					TypedResult = static_cast<FContextCacheElementUStructArray*>(Result.Get());
+					continue;
+				}
+
+				check(TypedElement->InstancedStructArray.GetScriptStruct() == TypedResult->InstancedStructArray.GetScriptStruct());
+				OtherArrays.Add(&TypedElement->InstancedStructArray);
+			}
+		}
+
+		if (TypedResult)
+		{
+			TypedResult->InstancedStructArray.AppendElements(OtherArrays);
+		}
+		return Result;
+	}
+
 	TUniquePtr<FContextCacheElementBase> FContextCacheElementUStructArray::Clone(const IContextCacheStore& Context) const
 	{
 		return MakeUnique<FContextCacheElementUStructArray>(*this);
@@ -224,6 +333,24 @@ namespace UE::Dataflow
 		: ScriptStruct(StructView.GetScriptStruct())
 	{
 		InitFromRawData(StructView.GetMemory(), 1);
+	}
+
+	FContextCacheElementUStructArray::FInstancedStructArray::FInstancedStructArray(const TArray<FConstStructView>& StructViews)
+		: ScriptStruct(StructViews.Num() ? StructViews[0].GetScriptStruct() : nullptr)
+	{
+		if (ScriptStruct && StructViews.Num())
+		{
+			ArrayNum = StructViews.Num();
+			SetNumUnsafeInternal(ArrayNum);
+			ArrayMax = ArrayNum;
+			GetAllocatorInstance().ResizeAllocation(0, ArrayNum, GetStructureSize(), ScriptStruct->GetMinAlignment());
+			ScriptStruct->InitializeStruct(GetData(), StructViews.Num());
+			for (int32 Index = 0; Index < StructViews.Num(); ++Index)
+			{
+				check(StructViews[Index].GetScriptStruct() == ScriptStruct);
+				ScriptStruct->CopyScriptStruct(GetData() + (GetStructureSize() * Index), StructViews[Index].GetMemory());
+			}			
+		}
 	}
 
 	FContextCacheElementUStructArray::FInstancedStructArray::FInstancedStructArray(const FConstStructArrayView& StructArrayView)
@@ -288,6 +415,54 @@ namespace UE::Dataflow
 		}
 	}
 
+	void FContextCacheElementUStructArray::FInstancedStructArray::AddElements(const TArray<FConstStructView>& StructViews)
+	{
+		if (ScriptStruct && StructViews.Num())
+		{
+			const int32 OldArrayNum = ArrayNum;
+			ArrayNum += StructViews.Num();
+			SetNumUnsafeInternal(ArrayNum);
+			ArrayMax = ArrayNum;
+			GetAllocatorInstance().ResizeAllocation(OldArrayNum, ArrayNum, GetStructureSize(), ScriptStruct->GetMinAlignment());
+			ScriptStruct->InitializeStruct(GetData() + (GetStructureSize() * OldArrayNum), StructViews.Num());
+			for (int32 Index = 0; Index < StructViews.Num(); ++Index)
+			{
+				check(StructViews[Index].GetScriptStruct() == ScriptStruct);
+				ScriptStruct->CopyScriptStruct(GetData() + (GetStructureSize() * (OldArrayNum + Index)), StructViews[Index].GetMemory());
+			}
+		}
+	}
+
+	void FContextCacheElementUStructArray::FInstancedStructArray::AppendElements(const TArray<const FInstancedStructArray*>& OtherArrays)
+	{
+		int32 NumNewElements = 0;
+		for (const FInstancedStructArray* OtherArray : OtherArrays)
+		{
+			check(OtherArray);
+			NumNewElements += OtherArray->Num();
+		}
+
+		if (ScriptStruct && NumNewElements > 0)
+		{
+			const int32 OldArrayNum = ArrayNum;
+			ArrayNum += NumNewElements;
+			SetNumUnsafeInternal(ArrayNum);
+			ArrayMax = ArrayNum;
+			GetAllocatorInstance().ResizeAllocation(OldArrayNum, ArrayNum, GetStructureSize(), ScriptStruct->GetMinAlignment());
+			ScriptStruct->InitializeStruct(GetData() + (GetStructureSize() * OldArrayNum), NumNewElements);
+			int32 ElementOffset = OldArrayNum;
+			for(int32 Index = 0; Index < OtherArrays.Num(); ++ Index)
+			{
+				const FInstancedStructArray* OtherArray = OtherArrays[Index];
+				check(OtherArray);
+				check(OtherArray->GetScriptStruct() == ScriptStruct);
+				check(ElementOffset + OtherArray->Num() <= ArrayNum);
+				ScriptStruct->CopyScriptStruct(GetData() + (GetStructureSize() * ElementOffset), OtherArray->GetMemory(), OtherArray->Num());
+				ElementOffset += OtherArray->Num();
+			}
+		}
+	}
+
 	//////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	FContextValue::FContextValue(IContextCacheStore& InContext, FContextCacheKey InCacheKey)
@@ -298,7 +473,7 @@ namespace UE::Dataflow
 	FContextValue::FContextValue(IContextCacheStore& InContext, TUniquePtr<FContextCacheElementBase>&& InCacheElement)
 		: Context(InContext)
 		, CacheKey(0)
-		, CacheElement(MoveTemp(InCacheElement))
+		, CacheElement(InCacheElement.Release())
 	{}
 
 	int32 FContextValue::Num() const
@@ -308,6 +483,15 @@ namespace UE::Dataflow
 			return CacheEntry->GetNumArrayElements(Context);
 		}
 		return 0;
+	}
+
+	bool FContextValue::IsArray() const
+	{
+		if (const FContextCacheElementBase* CacheEntry = GetCacheEntryPrivate())
+		{
+			return CacheEntry->IsArray(Context);
+		}
+		return false;
 	}
 
 	FContextValue FContextValue::GetAt(int32 Index) const
@@ -340,6 +524,111 @@ namespace UE::Dataflow
 			return FContextValue(Context, MoveTemp(NewCacheElement));
 		}
 		return FContextValue(Context, 0);
+	}
+
+
+	FContextValue FContextValue::MakeArray(IContextCacheStore& InContext, const TArray<const FContextValue>& Elements)
+	{
+		if (Elements.IsEmpty())
+		{
+			return FContextValue(InContext, 0);
+		}
+
+		// Find the first valid element's cache entry and collect remaining valid cache entries
+		const FContextCacheElementBase* FirstCacheEntry = nullptr;
+		TArray<const FContextCacheElementBase*> ElementEntries;
+		ElementEntries.Reserve(Elements.Num());
+		for (int32 Index = 0; Index < Elements.Num(); ++Index)
+		{
+			if (const FContextCacheElementBase* CacheEntry = Elements[Index].GetCacheEntryPrivate())
+			{
+				if (const FContextCacheElementBase* DeferencedCacheEntry = (CacheEntry->GetType() == FContextCacheElementBase::CacheElementReference) ?
+					static_cast<const FContextCacheElementReference*>(CacheEntry)->GetReferencedElement(InContext) :
+					CacheEntry)
+				{
+					if (!DeferencedCacheEntry->IsArray(InContext))
+					{
+						if (FirstCacheEntry == nullptr)
+						{
+							FirstCacheEntry = DeferencedCacheEntry;
+							continue;
+						}
+						ElementEntries.Emplace(DeferencedCacheEntry);
+					}
+				}
+			}
+		}
+
+		if (!FirstCacheEntry)
+		{
+			// Failed to find a valid cache entry
+			return FContextValue(InContext, 0);
+		}
+
+		TUniquePtr<FContextCacheElementBase> NewCacheElement;
+		if (ElementEntries.IsEmpty())
+		{
+			// Only one cache entry found. Equivalent to ToArray 
+			NewCacheElement = FirstCacheEntry->CreateArrayFromElement(InContext, FirstCacheEntry->GetProperty(), FirstCacheEntry->GetNodeGuid(), FirstCacheEntry->GetNodeHash(), FirstCacheEntry->GetTimestamp());
+		}
+		else
+		{
+			NewCacheElement = FirstCacheEntry->CreateArrayFromElementAndAppend(ElementEntries, InContext, FirstCacheEntry->GetProperty(), FirstCacheEntry->GetNodeGuid(), FirstCacheEntry->GetNodeHash(), FirstCacheEntry->GetTimestamp());
+		}
+		return FContextValue(InContext, MoveTemp(NewCacheElement));
+	}
+
+	FContextValue FContextValue::AppendArrays(IContextCacheStore& InContext, const TArray<const FContextValue>& ArrayElements)
+	{
+		if (ArrayElements.IsEmpty())
+		{
+			return FContextValue(InContext, 0);
+		}
+
+		// Find the first valid element's cache entry and collect remaining valid cache entries
+		const FContextCacheElementBase* FirstCacheEntry = nullptr;
+		int32 FirstCacheEntryIndex = INDEX_NONE;
+		TArray<const FContextCacheElementBase*> ElementEntries;
+		ElementEntries.Reserve(ArrayElements.Num());
+		for (int32 Index = 0; Index < ArrayElements.Num(); ++Index)
+		{
+			if (const FContextCacheElementBase* CacheEntry = ArrayElements[Index].GetCacheEntryPrivate())
+			{
+				if (const FContextCacheElementBase* DeferencedCacheEntry = (CacheEntry->GetType() == FContextCacheElementBase::CacheElementReference) ?
+					static_cast<const FContextCacheElementReference*>(CacheEntry)->GetReferencedElement(InContext) :
+					CacheEntry)
+				{
+					if (DeferencedCacheEntry->IsArray(InContext))
+					{
+						if (FirstCacheEntry == nullptr)
+						{
+							FirstCacheEntry = DeferencedCacheEntry;
+							FirstCacheEntryIndex = Index;
+							continue;
+						}
+						ElementEntries.Emplace(DeferencedCacheEntry);
+					}
+				}
+			}
+		}
+
+		if (!FirstCacheEntry)
+		{
+			// Failed to find a valid cache entry
+			return FContextValue(InContext, 0);
+		}
+
+		TUniquePtr<FContextCacheElementBase> NewCacheElement;
+		if (ElementEntries.IsEmpty())
+		{
+			// Only one cache entry found. Equivalent to ToArray 
+			return ArrayElements[FirstCacheEntryIndex].ToArray();
+		}
+		else
+		{
+			NewCacheElement = FirstCacheEntry->AppendArrayElements(ElementEntries, InContext, FirstCacheEntry->GetProperty(), FirstCacheEntry->GetNodeGuid(), FirstCacheEntry->GetNodeHash(), FirstCacheEntry->GetTimestamp());
+		}
+		return FContextValue(InContext, MoveTemp(NewCacheElement));
 	}
 
 	FConstStructView FContextValue::GetConstStructView() const

@@ -614,6 +614,46 @@ private:
 };
 
 /**
+ * Make an array from multiple elements of the same type. When elements are array type, the arrays are appended (nested arrays are not supported).
+ */
+USTRUCT()
+struct FDataflowMakeArrayNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowMakeArrayNode, "MakeArray", "Utilities|Array", "Element")
+
+public:
+	FDataflowMakeArrayNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** Array to Convert to */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowArrayTypes Array;
+
+	/** Elements to convert to an array */
+	UPROPERTY()
+	TArray<FDataflowAllTypes> Elements;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+	virtual FName GetDependentConnectionType(const FDataflowConnection& SourceConnection, const FDataflowConnection& DependentConnection) const override;
+
+	virtual TArray<UE::Dataflow::FPin> AddPins() override;
+	virtual bool CanAddPin() const override { return true; }
+	virtual bool CanRemovePin() const override { return Elements.Num() > NumInitialElements; }
+	virtual TArray<UE::Dataflow::FPin> GetPinsToRemove() const override;
+	virtual void OnPinRemoved(const UE::Dataflow::FPin& Pin) override;
+	virtual void PostSerialize(const FArchive& Ar) override;
+
+	UE::Dataflow::TConnectionReference<FDataflowAllTypes> GetConnectionReference(int32 Index) const;
+
+	static constexpr int32 NumRequiredInputs = 0;
+	static constexpr int32 NumInitialElements = 2; 
+
+	inline static FName ArrayElementDependencyGroup = FName("ArrayElement");
+};
+
+/**
  * Append an element to an array of ManagedArrayCollections.
  */
 USTRUCT()
