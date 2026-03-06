@@ -14,14 +14,15 @@ public class CaptureManagerEditorSettings : ModuleRules
 		{
 			"Core",
 			"CoreUObject",
+			"Engine",
 			"CaptureUtils"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"Engine",
 			"DeveloperSettings",
 			"CaptureManagerStyle",
+			"ContentBrowser",
 			"ContentBrowserData",
 			"LiveLinkHubCaptureMessaging",
 			"LiveLinkHubExportServer",

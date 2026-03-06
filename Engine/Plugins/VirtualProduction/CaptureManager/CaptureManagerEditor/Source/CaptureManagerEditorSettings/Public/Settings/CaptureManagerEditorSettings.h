@@ -37,15 +37,40 @@ public:
 	/** Get the calibration naming tokens for Capture Manager Editor. */
 	UE_API TObjectPtr<const UCaptureManagerCalibrationNamingTokens> GetCalibrationNamingTokens() const;
 
-	/** Get the calibration naming tokens for Capture Manager Editor. */
+	/** Get the calibration lens file naming tokens for Capture Manager Editor. */
 	UE_API TObjectPtr<const UCaptureManagerLensFileNamingTokens> GetLensFileNamingTokens() const;
 
+	/**
+	 * Get the Capture Manager Editor settings uobject
+	 * @return Settings Object.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Capture Manager|Settings")
+	static UE_API UCaptureManagerEditorSettings* GetCaptureManagerEditorSettings();
+
+#if WITH_EDITOR
+
+	/** Set the Media Directory in Capture Manager Editor Settings */
+	UFUNCTION(BlueprintCallable, Category = "Capture Manager|Settings", meta = (DisplayName = "Set Media Directory"))
+	UE_API void SetMediaDirectory(const FDirectoryPath& InMediaDirectory);
+
+	/** Set the Import Directory in Capture Manager Editor Settings.
+	* Must be a valid UE package path not in a read-only content root
+	* (e.g. /Engine, /Script, /Temp). Plugin content roots and UEFN
+	* roots such as /VerseDevices are accepted. */
+	UFUNCTION(BlueprintCallable, Category = "Capture Manager|Settings", meta = (DisplayName = "Set Import Directory",
+		ToolTip = "Sets the Content Browser location where imported assets will be created. Must be within the project's Content folder (e.g. /Game/CaptureManager/Imports)."))
+	UE_API void SetImportDirectory(const FDirectoryPath& InImportDirectory);
+
+#endif
+
 	/** Location to store ingested media data. */
-	UPROPERTY(config, EditAnywhere, Category = "Import")
+	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Import")
 	FDirectoryPath MediaDirectory;
 
 	/** Content Browser location where assets will be created. */
-	UPROPERTY(config, EditAnywhere, Category = "Import", meta = (ContentDir, RelativeToGameContentDir))
+	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Import",
+		meta = (ContentDir, RelativeToGameContentDir, 
+			ToolTip = "Content Browser location where assets will be created. Must point to a directory within the project's Content folder (e.g. /Game/CaptureManager/Imports)."))
 	FDirectoryPath ImportDirectory;
 
 	/** Option to automatically save the assets after the ingest process. */
@@ -111,6 +136,15 @@ public:
 	/** Returns verified import directory. Avoid accessing Import Directory property directly. */
 	UE_API FString GetVerifiedImportDirectory();
 
+#if WITH_EDITOR
+
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnCaptureManagerEditorSettingsChanged);
+
+	/** Multicast delegate called whenever Capture Manager Editor settings are modified. */
+	UPROPERTY(BlueprintAssignable, Category = "Capture Manager|Settings")
+	FOnCaptureManagerEditorSettingsChanged OnCaptureManagerEditorSettingsChanged;
+#endif
+
 private:
 
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
@@ -163,6 +197,9 @@ private:
 
 	/** Cached base of the import directory. The base directory differs when used in UE or UEFN */
 	FString CachedBaseImportDirectory;
+
+	/** Flag when properties are being set programmatically */
+	bool bInProgrammaticSetter = false;
 };
 
 #undef UE_API

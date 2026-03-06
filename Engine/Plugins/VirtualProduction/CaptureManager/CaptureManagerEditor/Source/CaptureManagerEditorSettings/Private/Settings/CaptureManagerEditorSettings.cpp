@@ -86,14 +86,14 @@ bool UCaptureManagerEditorSettings::StartIngestServer()
 		FModuleManager::LoadModuleChecked<FLiveLinkHubExportServerModule>("LiveLinkHubExportServer");
 
 	FText IngestServerStartingMessage = LOCTEXT("IngestServerStarting", "Starting the Ingest Server ...");
-	UE_LOG(LogCaptureManagerEditorSettings, Display, TEXT("%s"), *IngestServerStartingMessage.ToString());
+	UE_LOGF(LogCaptureManagerEditorSettings, Display, "%ls", *IngestServerStartingMessage.ToString());
 
 	bool bResult = LiveLinkHubExportServerModule.StartExportServer(IngestServerPort);
 
 	DisplayNotification(bResult ? ServerLaunchState::SUCCESS : ServerLaunchState::FAILURE);
 
 	FText Message = bResult ? LOCTEXT("IngestServerStart_Success", "Ingest Server started") : LOCTEXT("IngestServerStart_Failure", "Failed to start the Ingest Server");
-	UE_LOG(LogCaptureManagerEditorSettings, Display, TEXT("%s"), *Message.ToString());
+	UE_LOGF(LogCaptureManagerEditorSettings, Display, "%ls", *Message.ToString());
 
 	return bResult;
 }
@@ -200,6 +200,139 @@ TObjectPtr<const UCaptureManagerLensFileNamingTokens> UCaptureManagerEditorSetti
 	return LensFileNamingTokens;
 }
 
+UCaptureManagerEditorSettings* UCaptureManagerEditorSettings::GetCaptureManagerEditorSettings()
+{
+	return GetMutableDefault<UCaptureManagerEditorSettings>();
+}
+
+#if WITH_EDITOR
+void UCaptureManagerEditorSettings::SetMediaDirectory(const FDirectoryPath& InMediaDirectory)
+{
+	MediaDirectory = InMediaDirectory;
+
+	// Set flag to indicate this is a programmatic change
+	TGuardValue<bool> ProgrammaticSetterGuard(bInProgrammaticSetter, true);
+
+	FProperty* MediaDirectoryProperty = FindFProperty<FProperty>(UCaptureManagerEditorSettings::StaticClass(), GET_MEMBER_NAME_CHECKED(UCaptureManagerEditorSettings, MediaDirectory));
+	
+	if (MediaDirectoryProperty)
+	{
+		FPropertyChangedEvent  MediaDirectoryChangedEvent = FPropertyChangedEvent(MediaDirectoryProperty, EPropertyChangeType::ValueSet);
+		PostEditChangeProperty(MediaDirectoryChangedEvent);
+	}
+	else
+	{
+		FText MediaDirectoryFailedMessage = LOCTEXT("FailedToFindMediaDirectory", "Failed to find MediaDirectory property for reflection. Settings will save but PostEditChangeProperty notifications may not fire correctly.");
+		UE_LOGF(LogCaptureManagerEditorSettings, Warning, "%ls", *MediaDirectoryFailedMessage.ToString());
+		
+		// Manually broadcast the delegate since PostEditChangeProperty won't be called.
+		// This ensures listeners are still notified even when reflection data is unavailable.
+		OnCaptureManagerEditorSettingsChanged.Broadcast();
+	}
+	SaveConfig();
+}
+
+void UCaptureManagerEditorSettings::SetImportDirectory(const FDirectoryPath& InImportDirectory)
+{
+	bool bIsValidPath = false;
+	FText ValidationError;
+
+	if (!InImportDirectory.Path.IsEmpty())
+	{
+		if (InImportDirectory.Path.EndsWith(TEXT("/")))
+		{
+			ValidationError = FText::Format(
+				LOCTEXT("ImportDirectoryTrailingSlash",
+					"Import Directory path cannot end with a trailing slash. Invalid path: {0}"),
+					FText::FromString(InImportDirectory.Path));
+		}
+		else if (FPackageName::IsValidLongPackageName(InImportDirectory.Path, false))
+		{
+			FString InContentRoot;
+			FString InRelativePath;
+			FString InLeafName;
+
+			if (FPackageName::SplitLongPackageName(InImportDirectory.Path, InContentRoot,
+				InRelativePath, InLeafName))
+			{
+				// Note: This list covers the common read-only roots in both UE and UEFN.
+				// In UEFN, /Game is also read-only (the UEFN writable root is /VerseDevices), but we
+				// cannot detect the environment here without a dependency on GetBaseImportDirectory().
+				// Callers in UEFN contexts should ensure they use appropriate paths.
+				if (!InContentRoot.StartsWith(TEXT("/Engine")) &&
+					!InContentRoot.StartsWith(TEXT("/Script")) &&
+					!InContentRoot.StartsWith(TEXT("/Temp")))
+				{
+					bIsValidPath = true;
+				}
+				else
+				{
+					ValidationError = FText::Format(
+						LOCTEXT("ImportDirectoryReadOnlyRoot",
+							"Import Directory cannot be in a read-only content root: {0}"),
+							FText::FromString(InContentRoot));
+				}
+			}
+			else
+			{
+				ValidationError = FText::Format(
+					LOCTEXT("ImportDirectoryCannotParse",
+						"Could not parse import directory path: {0}"),
+						FText::FromString(InImportDirectory.Path));
+			}
+		}
+		else
+		{
+			ValidationError = FText::Format(
+				LOCTEXT("ImportDirectoryInvalidPackageName",
+					"Import Directory must be a valid package path. Invalid path: {0}"),
+					FText::FromString(InImportDirectory.Path));
+		}
+	}
+	else
+	{
+		ValidationError = LOCTEXT("ImportDirectoryEmpty",
+			"Import Directory cannot be empty. Provide a valid writeable content path.");
+	}
+
+	if (!bIsValidPath)
+	{
+		UE_LOGF(LogCaptureManagerEditorSettings, Error, "%ls", *ValidationError.ToString());
+		ResetImportDirectory();
+	}
+	else
+	{
+		ImportDirectory = InImportDirectory;
+	}
+	
+	SaveConfig();
+
+	// Set flag to indicate this is a programmatic change
+	TGuardValue<bool> ProgrammaticSetterGuard(bInProgrammaticSetter, true);
+
+	FProperty* ImportDirectoryProperty =
+		FindFProperty<FProperty>(UCaptureManagerEditorSettings::StaticClass(),
+			GET_MEMBER_NAME_CHECKED(UCaptureManagerEditorSettings, ImportDirectory));
+
+	if (ImportDirectoryProperty)
+	{
+		FPropertyChangedEvent  ImportDirectoryChangedEvent =
+			FPropertyChangedEvent(ImportDirectoryProperty, EPropertyChangeType::ValueSet);
+		PostEditChangeProperty(ImportDirectoryChangedEvent);
+	}
+	else
+	{
+		FText ImportDirectoryFailedMessage = LOCTEXT("FailedToFindImportDirectory", "Failed to find ImportDirectory property for reflection. Settings will save but PostEditChangeProperty notifications may not fire correctly.");
+		UE_LOG(LogCaptureManagerEditorSettings, Warning, TEXT("%s"), *ImportDirectoryFailedMessage.ToString());
+		
+		// PostEditChangeProperty normally broadcasts OnCaptureManagerEditorSettingsChanged,
+		// but we couldn't call it due to missing reflection data. Broadcast manually to
+		// ensure dependent systems are notified of the settings change.
+		OnCaptureManagerEditorSettingsChanged.Broadcast();
+	}
+}
+#endif
+
 FString UCaptureManagerEditorSettings::GetVerifiedImportDirectory()
 {
 	if (ImportDirectory.Path.IsEmpty())
@@ -223,7 +356,18 @@ void UCaptureManagerEditorSettings::PostEditChangeProperty(struct FPropertyChang
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
-	InitializeValuesIfNotSet();
+	// Skip initialization if this change is coming from our programmatic setters
+	if (!bInProgrammaticSetter)
+	{
+		InitializeValuesIfNotSet();
+	}
+
+#if WITH_EDITOR
+	if (InPropertyChangedEvent.Property != nullptr)
+	{
+		OnCaptureManagerEditorSettingsChanged.Broadcast();
+	}
+#endif
 }
 
 FString UCaptureManagerEditorSettings::GetBaseImportDirectory() const
@@ -301,7 +445,7 @@ void UCaptureManagerEditorSettings::OnHubConnectionEstablished(FGuid SourceId)
 		if (!LiveLinkHubExportServerModule.IsExportServerRunning())
 		{
 			FText ConnectedToHubMessage = FText::Format(LOCTEXT("ConnectedToHubInstance", "Connected to Live Link Hub instance [{0}]"), FText::FromString(SourceId.ToString()));
-			UE_LOG(LogCaptureManagerEditorSettings, Display, TEXT("%s"), *ConnectedToHubMessage.ToString());
+			UE_LOGF(LogCaptureManagerEditorSettings, Display, "%ls", *ConnectedToHubMessage.ToString());
 			StartIngestServer();
 		}
 	}
