@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaParkingLot.h"
+
+#if UBA_USE_PARKINGLOT
+
 #include "UbaPlatform.h"
 
 #include "UbaStringBuffer.h" // for UBA_ASSERTF
@@ -1309,3 +1312,5 @@ namespace uba::ParkingLot
 		return WakeMultiple(address, 0xffffffff);
 	}
 } // uba::ParkingLot
+
+#endif // UBA_USE_PARKINGLOT

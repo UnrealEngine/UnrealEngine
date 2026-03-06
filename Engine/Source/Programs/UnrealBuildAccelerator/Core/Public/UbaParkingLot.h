@@ -5,6 +5,8 @@
 #include "UbaBase.h"
 #include "UbaMemory.h"
 
+#if UBA_USE_PARKINGLOT
+
 #include <atomic>
 #include <type_traits>
 
@@ -98,3 +100,5 @@ namespace uba::ParkingLot
 		std::atomic<u64> state = 0;
 	};
 } // uba::ParkingLot
+
+#endif // UBA_USE_PARKINGLOT
