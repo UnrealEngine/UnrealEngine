@@ -257,14 +257,15 @@ namespace UE::UAF::Editor
 		FMenuBuilder MenuBuilder(true, CommandList.ToSharedRef());
 
 		MenuBuilder.AddMenuEntry(Commands.UnbindSelection);
+		MenuBuilder.AddMenuEntry(Commands.SelectWithChildren);
 
 		return MenuBuilder.MakeWidget();
 	}
 
-	TArray<TSharedPtr<SSetsSkeletonTree::FTreeItem>> SSetsSkeletonTree::GetAllTreeItems()
+	TArray<TSharedPtr<SSetsSkeletonTree::FTreeItem>> SSetsSkeletonTree::GetAllDescendentTreeItems(const TArray<TSharedPtr<FTreeItem>> ParentItems)
 	{
 		TArray<TSharedPtr<FTreeItem>> AllItems;
-		AllItems.Append(RootItems);
+		AllItems.Append(ParentItems);
 
 		for (int32 Index = 0; Index < AllItems.Num(); ++Index)
 		{
@@ -295,7 +296,7 @@ namespace UE::UAF::Editor
 	{
 		// Save expansion state of each tree item to restore later
 		TSet<FName> CollapsedBoneNames;
-		for (const TSharedPtr<FTreeItem>& TreeItem : GetAllTreeItems())
+		for (const TSharedPtr<FTreeItem>& TreeItem : GetAllDescendentTreeItems(RootItems))
 		{
 			if (!TreeView->IsItemExpanded(TreeItem))
 			{
@@ -337,7 +338,7 @@ namespace UE::UAF::Editor
 
 		TreeView->RebuildList();
 
-		for (TSharedPtr<FTreeItem> TreeItem : GetAllTreeItems())
+		for (TSharedPtr<FTreeItem> TreeItem : GetAllDescendentTreeItems(RootItems))
 		{
 			const bool bExpanded = !CollapsedBoneNames.Contains(TreeItem->BoneName);
 			TreeView->SetItemExpansion(TreeItem, bExpanded);
@@ -353,6 +354,10 @@ namespace UE::UAF::Editor
 		CommandList->MapAction(Commands.UnbindSelection,
 			FExecuteAction::CreateSP(this, &SSetsSkeletonTree::HandleUnbindSelection),
 			FCanExecuteAction::CreateSP(this, &SSetsSkeletonTree::IsSelectionNonEmpty));
+
+		CommandList->MapAction(Commands.SelectWithChildren,
+			FExecuteAction::CreateSP(this, &SSetsSkeletonTree::HandleSelectWithChildren),
+			FCanExecuteAction::CreateSP(this, &SSetsSkeletonTree::IsSelectionSingle));
 	}
 
 	void SSetsSkeletonTree::HandleBindingsChanged()
@@ -373,9 +378,25 @@ namespace UE::UAF::Editor
 		}
 	}
 
+	void SSetsSkeletonTree::HandleSelectWithChildren()
+	{
+		// No transaction as selection is transient
+
+		TArray<TSharedPtr<FTreeItem>> Selection = TreeView->GetSelectedItems();
+		check(Selection.Num() == 1);
+
+		TArray<TSharedPtr<FTreeItem>> NewSelection = GetAllDescendentTreeItems(Selection);
+		TreeView->SetItemSelection(NewSelection, true);
+	}
+
 	bool SSetsSkeletonTree::IsSelectionNonEmpty() const
 	{
 		return TreeView->GetNumItemsSelected() > 0;
+	}
+
+	bool SSetsSkeletonTree::IsSelectionSingle() const
+	{
+		return TreeView->GetNumItemsSelected() == 1;
 	}
 }
 

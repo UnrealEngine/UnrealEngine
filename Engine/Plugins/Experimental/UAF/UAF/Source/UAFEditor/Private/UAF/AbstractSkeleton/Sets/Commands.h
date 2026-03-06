@@ -27,6 +27,7 @@ namespace UE::UAF::Editor
 		virtual void RegisterCommands() override;
 
 		TSharedPtr<FUICommandInfo> UnbindSelection;
+		TSharedPtr<FUICommandInfo> SelectWithChildren;
 	};
 
 }

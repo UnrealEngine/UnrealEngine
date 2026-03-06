@@ -51,10 +51,16 @@ namespace UE::UAF::Editor
 
 		void HandleUnbindSelection();
 
+		void HandleSelectWithChildren();
+
 		bool IsSelectionNonEmpty() const;
+		
+		bool IsSelectionSingle() const;
 
-		TArray<TSharedPtr<FTreeItem>> GetAllTreeItems();
-
+		// Returns a list of the provided parents and all of their descendents
+		// Beware, the descendents of ParentItems should be non-overlapping!
+		TArray<TSharedPtr<FTreeItem>> GetAllDescendentTreeItems(const TArray<TSharedPtr<FTreeItem>> ParentItems);
+		
 		TSharedRef<ITableRow> TreeView_OnGenerateRow(TSharedPtr<FTreeItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
 		
 		void TreeView_OnGetChildren(TSharedPtr<FTreeItem> InParent, TArray<TSharedPtr<FTreeItem>>& OutChildren);

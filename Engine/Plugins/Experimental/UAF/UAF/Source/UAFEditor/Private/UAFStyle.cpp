@@ -115,6 +115,7 @@ void FUAFStyle::SetSetBindingStyles()
 	const FVector2D Icon16x16(16.0f, 16.0f);
 
 	Set("SetBindingEditorCommands.UnbindSelection", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Unlinked", Icon16x16));
+	Set("SetBindingEditorCommands.SelectWithChildren", new IMAGE_PLUGIN_BRUSH_SVG("Icons/SelectAll_16.svg", Icon16x16));
 }
 
 void FUAFStyle::SetBlendProfileStyles()
