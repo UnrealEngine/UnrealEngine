@@ -55,7 +55,7 @@ enum class ELightBufferMode
 	VisibleLightsStableIndices	= 2
 };
 
-static int32 GLightBufferMode = (int32)ELightBufferMode::VisibleLocalLights;
+static int32 GLightBufferMode = (int32)ELightBufferMode::VisibleLights;
 static FAutoConsoleVariableRef CVarLightBufferMode(
 	TEXT("r.Forward.LightBuffer.Mode"),
 	GLightBufferMode,
