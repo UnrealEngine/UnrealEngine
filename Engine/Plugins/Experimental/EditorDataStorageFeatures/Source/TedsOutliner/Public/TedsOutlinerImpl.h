@@ -11,6 +11,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
+#include "SceneOutlinerPublicTypes.h"
 #include "TedsOutlinerFilter.h"
 #include "TedsOutlinerHierarchyInterfaces.h"
 
@@ -47,23 +48,74 @@ class SWidget;
 namespace UE::Editor::Outliner
 {
 	
+struct FTedsOutlinerColumnParams
+{
+	// Defines the priority groups, where Left priority is ordered first and Right priority is ordered last
+	// ||  Left  |  Middle  |  Right  ||
+	enum class EColumnPriorityGroup
+	{
+		Middle = 0, // Initial Priority value of 80
+		Left = 1 << 0, // Initial Priority value of 0
+		Right = 1 << 1 // Initial Priority value of 160
+	};
+
+	// Defines possible relations between columns so they can specify the desired ordering
+	struct FColumnPriorityRelation
+	{
+		enum class EColumnPriorityRelation
+		{
+			None = 0,
+			Before = 1 << 0, // This column comes before the specified RelatedColumn
+			After = 1 << 1 // This column comes after the specified RelatedColumn
+		};
+		
+		explicit FColumnPriorityRelation(const EColumnPriorityRelation InPriorityRelation = EColumnPriorityRelation::None,
+			const TWeakObjectPtr<const UScriptStruct>& InRelatedColumn = nullptr);
+
+		// When determining priority, all columns with Before relations are sorted before columns with After Columns
+		EColumnPriorityRelation PriorityRelation;
+		TWeakObjectPtr<const UScriptStruct> RelatedColumn;
+	};
+
+	explicit TEDSOUTLINER_API FTedsOutlinerColumnParams(
+		const ESceneOutlinerColumnVisibility InInitialVisibility = ESceneOutlinerColumnVisibility::Visible,
+		const EColumnPriorityGroup InPriorityGroup = EColumnPriorityGroup::Middle,
+		const FColumnPriorityRelation& InPriorityRelation = FColumnPriorityRelation());
+
+	explicit TEDSOUTLINER_API FTedsOutlinerColumnParams(
+		const EColumnPriorityGroup InPriorityGroup,
+		const FColumnPriorityRelation& InPriorityRelation = FColumnPriorityRelation());
+
+	// Visibility State of this column when the Outliner is Initialized (can change the visibility via the Header right-click menu)
+	ESceneOutlinerColumnVisibility InitialVisibility;
+	// Priority Group this column belongs to, it will sort by relations in this group and have an adjusted priority value based on its group
+	EColumnPriorityGroup PriorityGroup;
+	// Specifies if this column should appear before or after another column (must be in the same priority group). Without this, order
+	// is defined by what Column is passed the Column Array first
+	FColumnPriorityRelation PriorityRelation;
+};
+	
 struct FTedsOutlinerColumnDescription
 {
 	TEDSOUTLINER_API FTedsOutlinerColumnDescription(
 		const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns = {},
+		const TMap<TWeakObjectPtr<const UScriptStruct>, FTedsOutlinerColumnParams>& InColumnParams = {},
 		const TArray<TSharedPtr<FColumnMetaData>>& InColumnMetaData = {},
 		const FMetaData& InGenericMetaData = FMetaData());
 
 	TEDSOUTLINER_API FTedsOutlinerColumnDescription(
 		const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns, const FMetaData& InGenericMetaData);
 
-	TArray<TWeakObjectPtr<const UScriptStruct>> GetColumns() const { return Columns; }
-	TArray<TSharedPtr<FColumnMetaData>> GetColumnMetaData() const { return ColumnMetaData; }
-	FMetaData GetGenericMetaData() const { return GenericMetaData; }
+	const TArray<TWeakObjectPtr<const UScriptStruct>>& GetColumns() const;
+	const FTedsOutlinerColumnParams* FindColumnParams(const TWeakObjectPtr<const UScriptStruct>& InColumn) const;
+	const TArray<TSharedPtr<FColumnMetaData>>& GetColumnMetaData() const;
+	FMetaData GetGenericMetaData() const;
 
 protected:
 	// Columns to display in the Outliner
 	TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
+	// Customization Parameters for a given column
+	TMap<TWeakObjectPtr<const UScriptStruct>, FTedsOutlinerColumnParams> ColumnParams;
 	// Metadata for Columns (ReadOnly/ReadWrite), by default the constructor will populate this with ReadOnly Metadata for all columns
 	TArray<TSharedPtr<FColumnMetaData>> ColumnMetaData;
 	// Generic meta data for the TEDS (i.e. GenericMetaData.AddOrSetMutableData("bAllowSorting", false))

@@ -37,6 +37,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementHandleColumn.h"
 #include "Elements/Columns/TypedElementOverrideColumns.h"
+#include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
@@ -165,9 +166,26 @@ namespace LabelWidgetUtils
 	}
 }
 
+FTedsOutlinerColumnParams::FColumnPriorityRelation::FColumnPriorityRelation(const EColumnPriorityRelation InPriorityRelation,
+	const TWeakObjectPtr<const UScriptStruct>& InRelatedColumn)
+	: PriorityRelation(InPriorityRelation), RelatedColumn(InRelatedColumn)
+{}
+
+FTedsOutlinerColumnParams::FTedsOutlinerColumnParams(const ESceneOutlinerColumnVisibility InInitialVisibility,
+	const EColumnPriorityGroup InPriorityGroup, const FColumnPriorityRelation& InPriorityRelation)
+	: InitialVisibility(InInitialVisibility), PriorityGroup(InPriorityGroup), PriorityRelation(InPriorityRelation)
+{}
+
+FTedsOutlinerColumnParams::FTedsOutlinerColumnParams(const EColumnPriorityGroup InPriorityGroup,
+	const FColumnPriorityRelation& InPriorityRelation)
+		: FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Visible, InPriorityGroup, InPriorityRelation)
+{}
+
 FTedsOutlinerColumnDescription::FTedsOutlinerColumnDescription(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns,
+	const TMap<TWeakObjectPtr<const UScriptStruct>, FTedsOutlinerColumnParams>& InColumnParams,
 	const TArray<TSharedPtr<FColumnMetaData>>& InColumnMetaData, const FMetaData& InGenericMetaData)
 	: Columns(InColumns)
+	, ColumnParams(InColumnParams)
 	, GenericMetaData(InGenericMetaData)
 {
 	ColumnMetaData.Reserve(Columns.Num());
@@ -176,7 +194,7 @@ FTedsOutlinerColumnDescription::FTedsOutlinerColumnDescription(const TArray<TWea
 	// can override this by passing through the constructor.
 	if (InColumnMetaData.IsEmpty())
 	{
-		for (const TWeakObjectPtr<const UScriptStruct> Column : Columns)
+		for (const TWeakObjectPtr<const UScriptStruct>& Column : InColumns)
 		{
 			if (Column.IsValid())
 			{
@@ -191,9 +209,28 @@ FTedsOutlinerColumnDescription::FTedsOutlinerColumnDescription(const TArray<TWea
 }
 	
 FTedsOutlinerColumnDescription::FTedsOutlinerColumnDescription(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns, const FMetaData& InGenericMetaData)
-	: Columns(InColumns)
-	, GenericMetaData(InGenericMetaData)
+	: FTedsOutlinerColumnDescription(InColumns, {}, {}, InGenericMetaData)
 {}
+
+const TArray<TWeakObjectPtr<const UScriptStruct>>& FTedsOutlinerColumnDescription::GetColumns() const
+{
+	return Columns;
+}
+
+const FTedsOutlinerColumnParams* FTedsOutlinerColumnDescription::FindColumnParams(const TWeakObjectPtr<const UScriptStruct>& InColumn) const
+{
+	return ColumnParams.Find(InColumn);
+}
+
+const TArray<TSharedPtr<FColumnMetaData>>& FTedsOutlinerColumnDescription::GetColumnMetaData() const
+{
+	return ColumnMetaData;
+}
+
+FMetaData FTedsOutlinerColumnDescription::GetGenericMetaData() const
+{
+	return GenericMetaData;
+}
 
 FTedsOutlinerParams::FTedsOutlinerParams(SSceneOutliner* InSceneOutliner)
 	: SceneOutliner(InSceneOutliner)
@@ -630,7 +667,6 @@ void FTedsOutlinerImpl::RegenerateColumns(const Outliner::FTedsOutlinerColumnDes
 	}
 
 	using MatchApproach = DataStorage::IUiProvider::EMatchApproach;
-	constexpr uint8 DefaultPriorityIndex = 100;
 	
 	DataStorage::FColumnsMetaDataView MetaDataView(ColumnDescription.GetColumnMetaData());
 	
@@ -638,37 +674,62 @@ void FTedsOutlinerImpl::RegenerateColumns(const Outliner::FTedsOutlinerColumnDes
 	
 	TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes =
 		TableViewerUtils::CreateVerifiedColumnTypeArray(ColumnDescription.GetColumns());
+
+	// Sort by before/after before passing here
+	TMap<TWeakObjectPtr<const UScriptStruct>, uint8> OrderedColumnMap;
+	OrderedColumnMap.Reserve(ColumnTypes.Num());
+	Helpers::OrderColumns(ColumnTypes, ColumnDescription, OrderedColumnMap);
 	
 	const RowHandle CellPurposeRow = StorageUi->FindPurpose(CellWidgetPurpose);
 	const RowHandle HeaderPurposeRow = StorageUi->FindPurpose(HeaderWidgetPurpose);
 
 	int32 IndexOffset = 0;
-	auto ColumnConstructor = [this, ColumnDescription, TedsOutlinerColumn, MetaDataView, &IndexOffset, HeaderPurposeRow, Dealiaser](
+	auto ColumnConstructor = [this, ColumnDescription, TedsOutlinerColumn, MetaDataView, &IndexOffset, &OrderedColumnMap, HeaderPurposeRow, Dealiaser](
 		IUiProvider::FWidgetConstructorPtr CellConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes)
 		{
-			/* If we have a fallback column for this query, remove it, take over it's priority and 
-			 * replace it with the TEDS column. But also allow the TEDS-Outliner column to fallback to it for
+			/* If we have a fallback column for this query, remove it, take over its priority and 
+			 * replace it with the TEDS column. But also allow the TEDS-Outliner column to fall back to it for
 			 * data not in TEDS yet.
 			 */
-			FName FallbackColumnName = Helpers::FindOutlinerColumnFromTedsColumns(Storage, ColumnTypes);
-			const FSceneOutlinerColumnInfo* FallbackColumnInfo = SceneOutliner->GetSharedData().ColumnMap.Find(FallbackColumnName);
-			uint8 ColumnPriority = FallbackColumnInfo
-				? FallbackColumnInfo->PriorityIndex
-				: static_cast<uint8>(
-					FMath::Clamp(DefaultPriorityIndex + static_cast<uint8>(
-						FMath::Clamp(IndexOffset, 0, 255)), 0, 255));
+			const FName FallbackColumnName = Helpers::FindOutlinerColumnFromTedsColumns(Storage, ColumnTypes);
+			// A priority should always be found, but use the IndexOffset as a default
+			uint8 ColumnPriority = static_cast<uint8>(FMath::Clamp(IndexOffset, 0, 255));
+			ESceneOutlinerColumnVisibility ColumnVisibility = ESceneOutlinerColumnVisibility::Visible;
+			if (const FSceneOutlinerColumnInfo* FallbackColumnInfo = SceneOutliner->GetSharedData().ColumnMap.Find(FallbackColumnName))
+			{
+				ColumnVisibility = FallbackColumnInfo->Visibility;
+				ColumnPriority = FallbackColumnInfo->PriorityIndex;
+			}
+			else
+			{
+				for (const TWeakObjectPtr<const UScriptStruct>& ColumnType : ColumnTypes)
+				{
+					if (const FTedsOutlinerColumnParams* FoundColumnParams = ColumnDescription.FindColumnParams(ColumnType))
+					{
+						ColumnVisibility = FoundColumnParams->InitialVisibility;
+					}
+					if (const uint8* FoundColumnPriority = OrderedColumnMap.Find(ColumnType))
+					{
+						// We want to use the same column if possible so break as soon as we find the Priority
+						// (meaning Params would have been defined if desired for this column above, if not, none
+						// were given for the matching column we found for the priority)
+						ColumnPriority = *FoundColumnPriority;
+						break;
+					}
+				}
+			}
 
 			// Grab a reference to the fallback column and remove it from the actual outliner
 			const TMap<FName, TSharedPtr<ISceneOutlinerColumn>>& Columns = SceneOutliner->GetColumns();
 			const TSharedPtr<ISceneOutlinerColumn> FallbackColumnPtr = Columns.FindRef(FallbackColumnName);
 			SceneOutliner->RemoveColumn(FallbackColumnName);
 
-			FName NameId = UE::Editor::DataStorage::TableViewerUtils::FindLongestMatchingName(ColumnTypes, IndexOffset);
-			FText DisplayName = CellConstructor.Get()->CreateWidgetDisplayNameText(Storage);
+			FName NameId = TableViewerUtils::FindLongestMatchingName(ColumnTypes, IndexOffset);
+			const FText DisplayName = CellConstructor.Get()->CreateWidgetDisplayNameText(Storage);
 			AddedColumns.Add(NameId);
 			SceneOutliner->AddColumn(NameId,
 				FSceneOutlinerColumnInfo(
-					ESceneOutlinerColumnVisibility::Visible, 
+					ColumnVisibility, 
 					ColumnPriority,
 					FCreateSceneOutlinerColumn::CreateLambda(
 						[this, ColumnDescription, TedsOutlinerColumn, MetaDataView, NameId, &ColumnTypes, CellConstructor, FallbackColumnPtr, HeaderPurposeRow, Dealiaser](ISceneOutliner&)

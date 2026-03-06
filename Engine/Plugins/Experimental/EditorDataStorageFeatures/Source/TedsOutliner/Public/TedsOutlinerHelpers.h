@@ -7,6 +7,8 @@
 #include "SceneOutlinerFwd.h"
 #include "Columns/TedsOutlinerColumns.h"
 
+class FTedsOutlinerColumnDescription;
+
 // Helper functions for Teds Outliner related functionality
 namespace UE::Editor::Outliner::Helpers
 {
@@ -22,6 +24,17 @@ namespace UE::Editor::Outliner::Helpers
 	
 	// Refresh all the Outliners currently open in the level editor
 	TEDSOUTLINER_API void RefreshLevelEditorOutliners();
+
+	// Orders a given array of Columns within the same priority group and relations defined by the
+	// ColumnDescription and returns evaluated priorities to the OutOrderedColumnMap
+	void TEDSOUTLINER_API OrderColumnGroup(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumnGroup,
+    	const FTedsOutlinerColumnDescription& InColumnDescription, const uint8 InDefaultStartingPriorityIndex,
+    	TMap<TWeakObjectPtr<const UScriptStruct>, uint8>& OutOrderedColumnMap);
+
+	// Orders a given array of Columns using priority groups and relations defined by the
+	// ColumnDescription and returns evaluated priorities to the OutOrderedColumnMap
+	void TEDSOUTLINER_API OrderColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns,
+		const FTedsOutlinerColumnDescription& InColumnDescription, TMap<TWeakObjectPtr<const UScriptStruct>, uint8>& OutOrderedColumnMap);
 	
 	// Get the name of the Outliner column corresponding to the given TEDS column (if any)
 	FName FindOutlinerColumnFromTedsColumns(const DataStorage::ICoreProvider* Storage, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> TEDSColumns);

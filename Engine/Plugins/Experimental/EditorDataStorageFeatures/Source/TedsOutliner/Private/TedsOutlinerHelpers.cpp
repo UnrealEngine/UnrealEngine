@@ -9,6 +9,7 @@
 #include "Modules/ModuleManager.h"
 #include "ISceneOutliner.h"
 #include "LevelEditor.h"
+#include "TedsOutlinerImpl.h"
 #include "Widgets/Docking/SDockTab.h"
 
 namespace UE::Editor::Outliner::Helpers
@@ -73,6 +74,155 @@ namespace UE::Editor::Outliner::Helpers
 				LevelEditorTabManager->TryInvokeTab(TabID);
 			}
 		}
+	}
+	
+	void OrderColumnGroup(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumnGroup,
+		const FTedsOutlinerColumnDescription& InColumnDescription, const uint8 InDefaultStartingPriorityIndex,
+		TMap<TWeakObjectPtr<const UScriptStruct>, uint8>& OutOrderedColumnMap)
+	{
+		// Custom implementation of the Kahn Topological Sort to order the columns.
+		// Early return if we didn't receive any columns to order
+		if (InColumnGroup.IsEmpty())
+		{
+			return;
+		}
+		using FColumnPriorityRelation = FTedsOutlinerColumnParams::FColumnPriorityRelation;
+		using EColumnPriorityRelation = FColumnPriorityRelation::EColumnPriorityRelation;
+
+		// Default number of Columns to allocate, in the rare case that the column number is
+		// above this amount, it will fall back to heap allocation
+		static constexpr uint32 InlineColumnCount = 8;
+		const int ColumnCount = InColumnGroup.Num();
+		
+		TMap<TWeakObjectPtr<const UScriptStruct>, TArray<TWeakObjectPtr<const UScriptStruct>, TInlineAllocator<InlineColumnCount>>,
+			TInlineSetAllocator<InlineColumnCount>> ColumnOrderGraph;
+		TMap<TWeakObjectPtr<const UScriptStruct>, int, TInlineSetAllocator<InlineColumnCount>> InDegree;
+		ColumnOrderGraph.Reserve(ColumnCount);
+		InDegree.Reserve(ColumnCount);
+
+		// Initialize Graph
+		for (const TWeakObjectPtr<const UScriptStruct>& Column : InColumnGroup)
+		{
+			ColumnOrderGraph.Add(Column, {});
+			InDegree.Add(Column, 0);
+		}
+
+		// Add Relations to the Graph
+		for (const TWeakObjectPtr<const UScriptStruct>& Column : InColumnGroup)
+		{
+			if (Column.IsValid())
+			{
+				if (const FTedsOutlinerColumnParams* Params = InColumnDescription.FindColumnParams(Column))
+				{
+					const FColumnPriorityRelation& PriorityRelation = Params->PriorityRelation;
+					if (PriorityRelation.RelatedColumn.IsValid() && InColumnGroup.Contains(PriorityRelation.RelatedColumn))
+					{
+						if (PriorityRelation.PriorityRelation == EColumnPriorityRelation::Before)
+						{
+							ColumnOrderGraph[Column].Add(PriorityRelation.RelatedColumn);
+							InDegree[PriorityRelation.RelatedColumn]++;
+						}
+						else if (PriorityRelation.PriorityRelation == EColumnPriorityRelation::After)
+						{
+							ColumnOrderGraph[PriorityRelation.RelatedColumn].Add(Column);
+							InDegree[Column]++;
+						}
+					}
+				}
+			}
+		}
+		
+		TQueue<TWeakObjectPtr<const UScriptStruct>> OrderQueue;
+		TArray<TWeakObjectPtr<const UScriptStruct>> FinalGroupOrder;
+        FinalGroupOrder.Reserve(ColumnCount);
+
+		for (const TWeakObjectPtr<const UScriptStruct>& Column : InColumnGroup)
+		{
+			if (InDegree[Column] == 0)
+			{
+				OrderQueue.Enqueue(Column);
+			}
+		}
+
+		while (!OrderQueue.IsEmpty())
+		{
+			TWeakObjectPtr<const UScriptStruct> CurrentColumn;
+			OrderQueue.Dequeue(CurrentColumn);
+			FinalGroupOrder.Add(CurrentColumn);
+		
+			for(const TWeakObjectPtr<const UScriptStruct>& FolRightingColumn : ColumnOrderGraph[CurrentColumn])
+			{
+				InDegree[FolRightingColumn]--;
+				if (InDegree[FolRightingColumn] == 0)
+				{
+					OrderQueue.Enqueue(FolRightingColumn);
+				}
+			}
+		}
+
+		// If the column sizes are different, there was a circular dependency that could not be resolved,
+		// let the user know that they should reorder their columns.
+		ensureAlwaysMsgf(FinalGroupOrder.Num() == ColumnCount,
+				TEXT("The TEDS Outliner Column order contains a circular priority relation, "
+				"the order will be incorrect until fixed."));
+
+		
+		// Assign Priority Indexes
+		int32 PriorityIndexOffset = 0;
+		for (const TWeakObjectPtr<const UScriptStruct>& Column : FinalGroupOrder)
+		{
+			if (Column.IsValid())
+			{
+				OutOrderedColumnMap.Add(Column, 
+					static_cast<uint8>(FMath::Clamp(InDefaultStartingPriorityIndex + static_cast<uint8>(
+						FMath::Clamp(PriorityIndexOffset, 0, 255)), 0, 255)));
+				++PriorityIndexOffset;
+			}
+		}
+	}
+		
+	void OrderColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns,
+		const FTedsOutlinerColumnDescription& InColumnDescription, TMap<TWeakObjectPtr<const UScriptStruct>, uint8>& OutOrderedColumnMap)
+	{
+		using EColumnPriorityGroup = FTedsOutlinerColumnParams::EColumnPriorityGroup;
+		
+		const int ColumnTypeNum = InColumns.Num();
+		TArray<TWeakObjectPtr<const UScriptStruct>> LeftPriorityColumns, MiddlePriorityColumns, RightPriorityColumns;
+		LeftPriorityColumns.Reserve(ColumnTypeNum);
+		MiddlePriorityColumns.Reserve(ColumnTypeNum);
+		RightPriorityColumns.Reserve(ColumnTypeNum);
+
+		// Sort into the different priority groups
+		for (const TWeakObjectPtr<const UScriptStruct>& ColumnType : InColumns)
+		{
+			if (const FTedsOutlinerColumnParams* FoundColumnParams = InColumnDescription.FindColumnParams(ColumnType))
+			{
+				switch (FoundColumnParams->PriorityGroup)
+				{
+				case EColumnPriorityGroup::Left:
+					LeftPriorityColumns.Add(ColumnType);
+					break;
+				case EColumnPriorityGroup::Right:
+					RightPriorityColumns.Add(ColumnType);
+					break;
+				case EColumnPriorityGroup::Middle:
+				default:
+					MiddlePriorityColumns.Add(ColumnType);
+				}
+			}
+			else
+			{
+				MiddlePriorityColumns.Add(ColumnType);
+			}
+		}
+
+		constexpr uint8 DefaultLeftPriorityIndex = 0;
+		constexpr uint8 DefaultMiddlePriorityIndex = 85;
+		constexpr uint8 DefaultRightPriorityIndex = 170;
+		
+		OrderColumnGroup(LeftPriorityColumns, InColumnDescription, DefaultLeftPriorityIndex, OutOrderedColumnMap);
+		OrderColumnGroup(MiddlePriorityColumns, InColumnDescription, DefaultMiddlePriorityIndex, OutOrderedColumnMap);
+		OrderColumnGroup(RightPriorityColumns, InColumnDescription, DefaultRightPriorityIndex, OutOrderedColumnMap);
 	}
 	
 	FName FindOutlinerColumnFromTedsColumns(const DataStorage::ICoreProvider* Storage, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> TEDSColumns)

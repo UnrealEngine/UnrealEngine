@@ -98,18 +98,30 @@ TSharedRef<ISceneOutliner> FTedsOutlinerModule::CreateTedsOutliner(const FSceneO
 		return new FTedsOutlinerMode(InitTedsOptions);
 	});
 
+	// Explicitly set the priority Index to greater than high-priority icon columns since the Label Column
+	// is manually added to the ColumnMap right now and cannot use dynamic priority grouping
+	constexpr int LabelColumnPriorityIndex = 10;
+	// Explicitly set the priority Index to one less than the Label Priority since we cannot use priority groups (not
+	// passed in as a TEDS Column), and we want it to appear after high-priority icon columns but before the Label Column.
+	constexpr int RowHandleColumnPriorityIndex = LabelColumnPriorityIndex - 1;
+	
 	// Add the custom column that displays row handles
 	if (InInitTedsOptions.bShowRowHandleColumn)
 	{
 		InitOptions.ColumnMap.Add(FSceneOutlinerRowHandleColumn::GetID(),
-			FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 2,
+			FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Invisible, RowHandleColumnPriorityIndex,
 				FCreateSceneOutlinerColumn::CreateLambda([](ISceneOutliner& InSceneOutliner)
 				{
 					return MakeShareable(new FSceneOutlinerRowHandleColumn(InSceneOutliner));
 				})));
 	}
 	
-	InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 10));
+	InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(),
+		FSceneOutlinerColumnInfo(
+			ESceneOutlinerColumnVisibility::Visible,
+			LabelColumnPriorityIndex,
+			FCreateSceneOutlinerColumn(),
+			false));
 	
 	TSharedRef<ISceneOutliner> TedsOutlinerShared = SNew(SSceneOutliner, InitOptions);
 	
@@ -133,6 +145,7 @@ void FTedsOutlinerModule::ShutdownModule()
 FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerColumnDescription()
 {
 	using namespace UE::Editor::DataStorage::Columns;
+	using EColumnPriorityGroup = FTedsOutlinerColumnParams::EColumnPriorityGroup;
 		
 	TArray<TWeakObjectPtr<const UScriptStruct>> OutColumns({
 		FVisibleInEditorColumn::StaticStruct(),
@@ -154,7 +167,13 @@ FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerCo
 		OutColumns.Add(FTypedElementPackageReference::StaticStruct());
 	}
 
-	return FTedsOutlinerColumnDescription(OutColumns);
+	TMap<TWeakObjectPtr<const UScriptStruct>, FTedsOutlinerColumnParams> OutColumnParams
+	{
+		{FVisibleInEditorColumn::StaticStruct(), FTedsOutlinerColumnParams(EColumnPriorityGroup::Left)},
+		{FTedsPrimaryPackageObjectTag::StaticStruct(), FTedsOutlinerColumnParams(EColumnPriorityGroup::Left)},
+	};
+	
+	return FTedsOutlinerColumnDescription(OutColumns, OutColumnParams);
 }
 
 TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
