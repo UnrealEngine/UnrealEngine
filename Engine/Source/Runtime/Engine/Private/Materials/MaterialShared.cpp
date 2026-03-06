@@ -2192,12 +2192,12 @@ FDisplacementScaling FMaterialResource::GetDisplacementScaling() const
 
 bool FMaterialResource::IsDisplacementFadeEnabled() const
 {
-	return Material->IsDisplacementFadeEnabled();
+	return GetMaterialInterface()->IsDisplacementFadeEnabled();
 }
 
 FDisplacementFadeRange FMaterialResource::GetDisplacementFadeRange() const
 {
-	return Material->GetDisplacementFadeRange();
+	return GetMaterialInterface()->GetDisplacementFadeRange();
 }
 
 uint32 FMaterialResource::GetMaterialDecalResponse() const
