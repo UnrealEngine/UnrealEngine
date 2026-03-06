@@ -997,7 +997,7 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 	}
 
 	// Animation items
-	if (AllItemClasses.Num() > 0)
+	if (AllItemClasses.Num() > 0 || Providers.Num() > 0)
 	{
 		MenuBuilder.BeginSection(NAME_None, LOCTEXT("AnimationCategoryLabel", "Animation:"));
 
