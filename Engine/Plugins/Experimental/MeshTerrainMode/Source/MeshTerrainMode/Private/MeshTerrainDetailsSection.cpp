@@ -110,9 +110,9 @@ void FMeshTerrainDetailsSections::RegisterSculptSubmodeTabs()
 		HSculptToolHeightEraseBrushTab.Add("HeightBrush", "Brush");
 		AllSectionMappings.Add(FName("MeshHeightSculptEraseBrushOpProps"), HSculptToolHeightEraseBrushTab);
 
-		TMap<FName, FName> HSculptToolHeightErodeBrushTab;
-		HSculptToolHeightErodeBrushTab.Add("HeightBrush", "Brush");
-		AllSectionMappings.Add(FName("MeshHeightSculptErodeBrushOpProps"), HSculptToolHeightErodeBrushTab);
+		TMap<FName, FName> HSculptToolSlopeErodeBrushTab;
+		HSculptToolSlopeErodeBrushTab.Add("HeightBrush", "Brush");
+		AllSectionMappings.Add(FName("MeshHeightSculptSlopeErodeBrushOpProps"), HSculptToolSlopeErodeBrushTab);
 		
 		TMap<FName, FName> HSculptToolHeightBrushTab;
 		HSculptToolHeightBrushTab.Add("HeightBrush", "Brush");

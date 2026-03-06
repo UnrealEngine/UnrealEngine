@@ -68,7 +68,7 @@ public:
 		HeightSmooth,
 		HeightFlatten,
 		HeightZero,
-		HeightErode
+		SlopeErode
 	};
 
 protected:

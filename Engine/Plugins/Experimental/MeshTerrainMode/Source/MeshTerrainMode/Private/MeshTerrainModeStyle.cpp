@@ -542,8 +542,8 @@ void FMeshTerrainModeStyle::Initialize()
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginHeightFlattenBrushTool.Small",	new IMAGE_BRUSH_SVG( "Icons/HeightFlattenBrush", Icon20x20, HeightSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginZeroHeightBrushTool",			new IMAGE_BRUSH_SVG( "Icons/HeightEraseBrush", Icon40x40, HeightSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginZeroHeightBrushTool.Small",		new IMAGE_BRUSH_SVG( "Icons/HeightEraseBrush", Icon20x20, HeightSculptColor));
-		StyleSet->Set("MeshTerrainModeManagerCommands.BeginHeightErodeBrushTool",			new IMAGE_BRUSH_SVG("Icons/HeightErosionBrush", Icon40x40, HeightSculptColor));
-		StyleSet->Set("MeshTerrainModeManagerCommands.BeginHeightErodeBrushTool.Small",		new IMAGE_BRUSH_SVG("Icons/HeightErosionBrush", Icon20x20, HeightSculptColor));
+		StyleSet->Set("MeshTerrainModeManagerCommands.BeginSlopeErodeBrushTool",			new IMAGE_BRUSH_SVG("Icons/HeightErosionBrush", Icon40x40, HeightSculptColor));
+		StyleSet->Set("MeshTerrainModeManagerCommands.BeginSlopeErodeBrushTool.Small",		new IMAGE_BRUSH_SVG("Icons/HeightErosionBrush", Icon20x20, HeightSculptColor));
 
 		// Pressure Sensitivity toggle button
 		StyleSet->Set("BrushIcons.PressureSensitivity", new IMAGE_BRUSH_SVG("Icons/PressureSensitivity", Icon20x20));

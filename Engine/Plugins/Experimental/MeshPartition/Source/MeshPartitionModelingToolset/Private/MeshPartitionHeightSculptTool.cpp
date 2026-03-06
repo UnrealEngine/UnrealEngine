@@ -95,9 +95,9 @@ void UHeightSculptTool::RegisterBrushes()
 	RegisterBrushType((int32)EBrushType::HeightZero, LOCTEXT("ZeroHeightBrush", "HeightZero"), 
 		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<UE::Geometry::FHeightEraseBrushOp>(HeightSculptProperties); }),
 		NewObject<UMeshSculptBrushOpProps>(this, UE::Geometry::FHeightEraseBrushOp::GetPropertiesClass()));
-	RegisterBrushType((int32)EBrushType::HeightErode, LOCTEXT("HeightErodeBrush", "HeightErode"),
-		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<UE::Geometry::FHeightErodeBrushOp>(HeightSculptProperties); }),
-		NewObject<UMeshSculptBrushOpProps>(this, UE::Geometry::FHeightErodeBrushOp::GetPropertiesClass()));
+	RegisterBrushType((int32)EBrushType::SlopeErode, LOCTEXT("SlopeErodeBrush", "SlopeErode"),
+		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<UE::Geometry::FSlopeErodeBrushOp>(HeightSculptProperties); }),
+		NewObject<UMeshSculptBrushOpProps>(this, UE::Geometry::FSlopeErodeBrushOp::GetPropertiesClass()));
 	RegisterSecondaryBrushType((int32)EBrushType::HeightSmooth, LOCTEXT("SecondarySmoothHeightBrush", "HeightSmooth"),
 		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<UE::Geometry::FHeightSmoothBrushOp>(HeightSculptProperties); }),
 		NewObject<UMeshSculptBrushOpProps>(this, UE::Geometry::FHeightSmoothBrushOp::GetPropertiesClass( false)));

@@ -39,7 +39,7 @@ FSculptSubmode::FSculptSubmode(const TSharedPtr<FModeToolkit>& InToolkit)
 		Commands.BeginHeightSmoothBrushTool,
 		Commands.BeginHeightFlattenBrushTool,
 		Commands.BeginZeroHeightBrushTool,
-		Commands.BeginHeightErodeBrushTool,
+		Commands.BeginSlopeErodeBrushTool,
 	};
 	ToolPalettes.Emplace(LOCTEXT("SculptPaletteLabel", "Sculpt"), SculptCommands);
 	ToolPalettes.Emplace(LOCTEXT("HeightSculptPaletteLabel", "Height Sculpt"), HeightSculptCommands);

@@ -64,7 +64,7 @@ public:
 
 // Erosion (slope) brush properties
 UCLASS()
-class UMeshHeightSculptErodeBrushOpProps : public UMeshSculptBrushOpProps
+class UMeshHeightSculptSlopeErodeBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 
@@ -86,13 +86,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = HeightBrush, meta=(ClampMin = 1, UIMax = 50))
 	int32 Iterations = 20;
 
-	// Directional bias in applying sloping -- negative values will flatten toward the lower surface, while positive will raise to the higher
+	// Downward strength of erode. Positive erode strength creates mountain-like ridges; negative erode strength will pull up hills.
 	UPROPERTY(EditAnywhere, Category = HeightBrush, meta = (ClampMin = -1, ClampMax = 1))
-	double DirectionBias = -.5;
+	double ErodeStrength = .5;
 
 	// Amount of smoothing to blend into the brush; a value of 1 will apply only smoothing and no erosion/sloping
 	UPROPERTY(EditAnywhere, Category = HeightBrush, meta = (ClampMin = 0, ClampMax = 1))
-	double SmoothingBlend = .1;
+	double SmoothingBlend = 0.;
 
 
 	virtual float GetStrength() override { return Strength; }
@@ -250,10 +250,10 @@ private:
 	FFrame3d ReferencePlane;
 };
 
-class FHeightErodeBrushOp : public FHeightBrushOpBase
+class FSlopeErodeBrushOp : public FHeightBrushOpBase
 {
 public:
-	FHeightErodeBrushOp(UE::MeshPartition::UHeightSculptToolProperties* HeightSculptPropertiesIn)
+	FSlopeErodeBrushOp(UE::MeshPartition::UHeightSculptToolProperties* HeightSculptPropertiesIn)
 		: FHeightBrushOpBase(HeightSculptPropertiesIn)
 	{
 	}
@@ -261,7 +261,7 @@ public:
 	virtual void ApplyStamp(const FDynamicMesh3* SrcMesh, const FSculptBrushStamp& Stamp,
 		const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut) override;
 
-	static UClass* GetPropertiesClass() { return UMeshHeightSculptErodeBrushOpProps::StaticClass(); }
+	static UClass* GetPropertiesClass() { return UMeshHeightSculptSlopeErodeBrushOpProps::StaticClass(); }
 };
 
 }//end UE::Geometry

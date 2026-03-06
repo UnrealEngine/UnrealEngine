@@ -19,10 +19,10 @@ namespace HeightBrushesLocals
 		return FalloffWrapper.Evaluate(Stamp, PositionForFalloff);
 	}
 
-	void ApplyErodeStamp(
+	void ApplySlopeErodeStamp(
 		int Iters,
 		double SlopeThresholdDeg,
-		double DirectionBias,
+		double ErodeStrength,
 		double SmoothingBlend,
 		TFunctionRef<FVector3d(const FVector3d& OrigPos)> GetMoveDirection,
 		const FMeshSculptFallofFunc& FalloffWrapper,
@@ -46,8 +46,8 @@ namespace HeightBrushesLocals
 		double TargetSlopeRad = FMath::DegreesToRadians(SlopeThresholdDeg);
 		double TargetSlopeTan = FMath::Tan(TargetSlopeRad);
 
-		double UpBias = FMath::Clamp(DirectionBias, -1., 1.) * .5 + .5;
-		double DownBias = 1. - UpBias;
+		double DownBias = FMath::Clamp(ErodeStrength, -1., 1.) * .5 + .5;
+		double UpBias = 1. - DownBias;
 
 		for (int32 Iter = 0; Iter < Iters; ++Iter)
 		{
@@ -439,7 +439,7 @@ void UE::Geometry::FHeightEraseBrushOp::ApplyStamp(const FDynamicMesh3* Mesh,
 		Mesh, Stamp, Vertices, NewPositionsOut);
 }
 
-void UE::Geometry::FHeightErodeBrushOp::ApplyStamp(const FDynamicMesh3* Mesh,
+void UE::Geometry::FSlopeErodeBrushOp::ApplyStamp(const FDynamicMesh3* Mesh,
 	const FSculptBrushStamp& Stamp, const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut)
 {
 	using namespace HeightBrushesLocals;
@@ -449,11 +449,11 @@ void UE::Geometry::FHeightErodeBrushOp::ApplyStamp(const FDynamicMesh3* Mesh,
 		const FVector3d& SphereCenter = SphereFrame.Origin;
 		FVector3d FallbackMoveVector = SphereFrame.Z();
 
-		ApplyErodeStamp(
-			GetPropertySetAs<UMeshHeightSculptErodeBrushOpProps>()->Iterations,
-			GetPropertySetAs<UMeshHeightSculptErodeBrushOpProps>()->SlopeThreshold,
-			GetPropertySetAs<UMeshHeightSculptErodeBrushOpProps>()->DirectionBias,
-			GetPropertySetAs<UMeshHeightSculptErodeBrushOpProps>()->SmoothingBlend,
+		ApplySlopeErodeStamp(
+			GetPropertySetAs<UMeshHeightSculptSlopeErodeBrushOpProps>()->Iterations,
+			GetPropertySetAs<UMeshHeightSculptSlopeErodeBrushOpProps>()->SlopeThreshold,
+			GetPropertySetAs<UMeshHeightSculptSlopeErodeBrushOpProps>()->ErodeStrength,
+			GetPropertySetAs<UMeshHeightSculptSlopeErodeBrushOpProps>()->SmoothingBlend,
 			[&SphereCenter, &FallbackMoveVector](const FVector3d& OrigPos)
 			{
 				return GetSphereMoveVector(SphereCenter, OrigPos, FallbackMoveVector);
@@ -466,11 +466,11 @@ void UE::Geometry::FHeightErodeBrushOp::ApplyStamp(const FDynamicMesh3* Mesh,
 
 	FVector3d MoveDirection = Stamp.LocalFrame.Z();
 
-	ApplyErodeStamp(
-		GetPropertySetAs<UMeshHeightSculptErodeBrushOpProps>()->Iterations,
-		GetPropertySetAs<UMeshHeightSculptErodeBrushOpProps>()->SlopeThreshold,
-		GetPropertySetAs<UMeshHeightSculptErodeBrushOpProps>()->DirectionBias,
-		GetPropertySetAs<UMeshHeightSculptErodeBrushOpProps>()->SmoothingBlend,
+	ApplySlopeErodeStamp(
+		GetPropertySetAs<UMeshHeightSculptSlopeErodeBrushOpProps>()->Iterations,
+		GetPropertySetAs<UMeshHeightSculptSlopeErodeBrushOpProps>()->SlopeThreshold,
+		GetPropertySetAs<UMeshHeightSculptSlopeErodeBrushOpProps>()->ErodeStrength,
+		GetPropertySetAs<UMeshHeightSculptSlopeErodeBrushOpProps>()->SmoothingBlend,
 		[&MoveDirection](const FVector3d& OrigPos) { return MoveDirection; },
 		GetFalloff(),
 		Mesh, Stamp, Vertices, NewPositionsOut);
