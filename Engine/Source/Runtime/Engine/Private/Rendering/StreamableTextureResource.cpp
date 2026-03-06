@@ -15,8 +15,8 @@
 #include "Engine/TextureAllMipDataProviderFactory.h"
 
 #if STATS
-int64 GUITextureMemory = 0;
-int64 GNeverStreamTextureMemory = 0;
+TAtomic<int64> GUITextureMemory = 0;
+TAtomic<int64> GNeverStreamTextureMemory = 0;
 #endif
 
 static TAutoConsoleVariable<int32> CVarPartiallyResidentTextureEnabled(
@@ -175,11 +175,11 @@ void FStreamableTextureResource::IncrementTextureStats() const
 
 	if (LODGroup == TEXTUREGROUP_UI)
 	{
-		GUITextureMemory += TextureSize;
+		GUITextureMemory += static_cast<int64>(TextureSize);
 	}
 	else if (bIsNeverStream)
 	{
-		GNeverStreamTextureMemory += TextureSize;
+		GNeverStreamTextureMemory += static_cast<int64>(TextureSize);
 	}
 }
 
@@ -190,11 +190,11 @@ void FStreamableTextureResource::DecrementTextureStats() const
 
 	if (LODGroup == TEXTUREGROUP_UI)
 	{
-		GUITextureMemory -= TextureSize;
+		GUITextureMemory -= static_cast<int64>(TextureSize);
 	}
 	else if (bIsNeverStream)
 	{
-		GNeverStreamTextureMemory -= TextureSize;
+		GNeverStreamTextureMemory -= static_cast<int64>(TextureSize);
 	}
 }
 #endif
