@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "AvaGameInstance.generated.h"
 
+#define UE_API AVALANCHE_API
+
 class FRenderCommandFence;
 class FSceneViewport;
 class UTextureRenderTarget2D;
@@ -22,26 +24,28 @@ struct FAvaInstancePlaySettings
 	const FAvaViewportQualitySettings& QualitySettings;
 };
 
-UCLASS(DisplayName = "Motion Design Game Instance")
-class AVALANCHE_API UAvaGameInstance : public UGameInstance
+UCLASS(MinimalAPI, DisplayName = "Motion Design Game Instance")
+class UAvaGameInstance : public UGameInstance, public FTickableGameObject
 {
 	GENERATED_BODY()
 
 public:
+	UE_API UAvaGameInstance();
+
 	/**
 	 * Creates a new Motion Design Game instance from the given Motion Design Template Asset.
 	 * Supported asset types: UWorld (Level).
 	 */
-	static UAvaGameInstance* Create(UObject* InOuter);
+	UE_API static UAvaGameInstance* Create(UObject* InOuter);
 
 	/** Create the game world */
-	bool CreateWorld();
+	UE_INTERNAL UE_API bool CreateWorld();
 
 	bool IsWorldCreated() const { return bWorldCreated; }
 
 	UWorld* GetPlayWorld() const { return PlayWorld.Get(); }
 
-	bool BeginPlayWorld(const FAvaInstancePlaySettings& InWorldPlaySettings);
+	UE_API bool BeginPlayWorld(const FAvaInstancePlaySettings& InWorldPlaySettings);
 
 	/**
 	 * The end play is normally requested to be done on the next Tick(). This is to
@@ -49,26 +53,26 @@ public:
 	 * However, when shutting down, we need to force the end play to be done immediately because
 	 * there will not a be a next Tick().
 	 */
-	void RequestEndPlayWorld(bool bForceImmediate);
+	UE_API void RequestEndPlayWorld(bool bForceImmediate);
 	
-	void RequestUnloadWorld(bool bForceImmediate);
+	UE_API void RequestUnloadWorld(bool bForceImmediate);
 
 	bool IsWorldPlaying() const { return bWorldPlaying; }
 
 	/**
 	 * Cancel any pending EndPlayWorld or UnloadWorld requests. 
 	 */
-	void CancelWorldRequests();
+	UE_API void CancelWorldRequests();
 
 	/**
 	* The output channels can be resized during playback, if this happens, the
 	* scene viewport needs to be updated to reflect the change.
 	*/
-	void UpdateSceneViewportSize(const FIntPoint& InViewportSize);
+	UE_API void UpdateSceneViewportSize(const FIntPoint& InViewportSize);
 
-	void UpdateRenderTarget(UTextureRenderTarget2D* InRenderTarget);
+	UE_API void UpdateRenderTarget(UTextureRenderTarget2D* InRenderTarget);
 
-	UTextureRenderTarget2D* GetRenderTarget() const;
+	UE_API UTextureRenderTarget2D* GetRenderTarget() const;
 
 	/**
 	 * Returns true if the render target has been rendered and is ready to be used for output.
@@ -101,19 +105,32 @@ public:
 	static FOnAvaGameInstanceEvent& GetOnRenderTargetReady() { return OnRenderTargetReady; }
 
 protected:
-	void Tick(float DeltaSeconds);
+#if WITH_EDITOR
+	void EditorTick(float InDeltaSeconds);
+#endif // WITH_EDITOR
 
-	void UnloadWorld(bool bInShutdown);
-	void EndPlayWorld();
-	void OnEndFrameTick();
-	void OnEnginePreExit();
+	void TickInternal(float InDeltaSeconds);
+
+	UE_API void UnloadWorld(bool bInShutdown);
+	UE_API void EndPlayWorld();
+	UE_API void OnEndFrameTick();
+	UE_API void OnEnginePreExit();
+
+	//~ Begin FTickableObjectBase
+	UE_API virtual void Tick(float InDeltaSeconds) override;
+	UE_API virtual TStatId GetStatId() const override;
+	//~ End FTickableObjectBase
+
+	//~ Begin FTickableGameObject
+	UE_API virtual UWorld* GetTickableGameObjectWorld() const override;
+	//~ End FTickableGameObject
 
 	//~ Begin UGameInstance
-	virtual ULocalPlayer* CreateInitialPlayer(FString& OutError) override;
+	UE_API virtual ULocalPlayer* CreateInitialPlayer(FString& OutError) override;
 	//~ End UGameInstance
 	
 	//~ Begin UObject
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	//~ End UObject
 
 	UPROPERTY(Transient)
@@ -134,19 +151,23 @@ protected:
 	bool bRequestUnloadWorld = false;
 	bool bWorldPlaying = false;
 	bool bRequestEndPlayWorld = false;
-
-	/** Tick reentrancy guard. */
-	bool bIsTicking = false;
-	
-	double LastDeltaSeconds = 0.0;
+	bool bIsRenderTargetReady = false;
 
 	/** Render command fence to ensure the render target has been rendered. */
 	TUniquePtr<FRenderCommandFence> RenderTargetFence;
-	bool bIsRenderTargetReady = false;
+
+	/** Last frame that was ticked */
+	uint64 TickedFrame = 0;
 
 	/** Handle to delegate for EnginePreExit event. */
 	FDelegateHandle EnginePreExitHandle;
+#if WITH_EDITOR
+	/** Handle to the UEditorEngine::OnPostEditorTick */
+	FDelegateHandle OnEditorTickHandle;
+#endif
 
-	static FOnAvaGameInstanceEvent OnEndPlay;
-	static FOnAvaGameInstanceEvent OnRenderTargetReady;
+	UE_API static FOnAvaGameInstanceEvent OnEndPlay;
+	UE_API static FOnAvaGameInstanceEvent OnRenderTargetReady;
 };
+
+#undef UE_API
