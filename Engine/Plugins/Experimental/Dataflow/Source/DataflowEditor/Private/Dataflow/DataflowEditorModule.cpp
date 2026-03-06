@@ -21,7 +21,6 @@
 #include "DataflowEditorTools/DataflowEditorWeightMapPaintTool.h"
 #include "DataflowEditorTools/DataflowEditorVertexAttributePaintTool.h"
 #include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
-#include "DataflowEditorTools/DataflowEditorVertexAttributePaintToolDetailCustomization.h"
 
 #include "Dataflow/DataflowInstanceDetails.h"
 
@@ -313,7 +312,6 @@ void FDataflowEditorModule::StartupModule()
 
 		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowColorRampName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FDataflowColorRampCustomization::MakeInstance));
 		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowLinearColorRampName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FDataflowLinearColorRampCustomization::MakeInstance));
-		PropertyModule->RegisterCustomClassLayout(UDataflowEditorVertexAttributePaintToolProperties::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&UE::Dataflow::Editor::FVertexAttributePaintToolDetailCustomization::MakeInstance));
 
 		UE::Dataflow::RegisterAnyTypeCustomizations(*PropertyModule);
 	}
@@ -392,11 +390,6 @@ void FDataflowEditorModule::ShutdownModule()
 		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowFreezeActionsName);
 		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowColorRampName);
 		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowLinearColorRampName);
-
-		if (UObjectInitialized())
-		{
-			PropertyModule->UnregisterCustomClassLayout(UDataflowEditorVertexAttributePaintToolProperties::StaticClass()->GetFName());
-		}
 
 		UE::Dataflow::UnregisterAnyTypeCustomizations(*PropertyModule);
 	}

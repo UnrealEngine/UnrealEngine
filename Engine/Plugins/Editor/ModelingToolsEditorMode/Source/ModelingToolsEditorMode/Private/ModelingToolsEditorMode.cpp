@@ -138,6 +138,7 @@
 #include "Selection/StaticMeshSelector.h"
 #include "ModelingSelectionInteraction.h"
 #include "DynamicMeshActor.h"
+#include "MeshAttributePaintToolV2.h"
 #include "ModelingToolsEditorModeStyle.h"
 #include "Components/BrushComponent.h"
 #include "Engine/StaticMeshActor.h"
@@ -179,7 +180,15 @@ static FAutoConsoleVariableRef CVarAllowNonEditableComponents(
 	TEXT("ModelingTools.AllowNonEditableTargets"),
 	bAllowNonEditableTargets,
 	TEXT("Determines whether Modeling Mode allows tools to be run on internal components that do not show up in the component outliner."));
+
+	
+bool bUseExperimentalMeshAttributePaintTool = true;
+static FAutoConsoleVariableRef CVarUseExperimentalMeshAttributePaintTool(
+	TEXT("ModelingTools.UseExperimentalMeshAttributePaintTool"),
+	bUseExperimentalMeshAttributePaintTool,
+	TEXT("Determines whether to use the new experimental mesh attribute paint tool."));
 }
+
 
 UModelingToolsEditorMode::UModelingToolsEditorMode()
 {
@@ -737,8 +746,15 @@ void UModelingToolsEditorMode::Enter()
 
 	auto EditMeshMaterialsToolBuilder = NewObject<UEditMeshMaterialsToolBuilder>();
 	RegisterTool(ToolManagerCommands.BeginEditMeshMaterialsTool, TEXT("BeginEditMeshMaterialsTool"), EditMeshMaterialsToolBuilder);
-	
-	RegisterTool(ToolManagerCommands.BeginMeshAttributePaintTool, TEXT("BeginMeshAttributePaintTool"), NewObject<UMeshAttributePaintToolBuilder>());
+
+	if (bUseExperimentalMeshAttributePaintTool)
+	{
+		RegisterTool(ToolManagerCommands.BeginMeshAttributePaintTool, TEXT("BeginMeshAttributePaintTool"), NewObject<UMeshAttributePaintToolV2Builder>());
+	}
+	else
+	{
+		RegisterTool(ToolManagerCommands.BeginMeshAttributePaintTool, TEXT("BeginMeshAttributePaintTool"), NewObject<UMeshAttributePaintToolBuilder>());
+	}
 
 	auto BakeMeshAttributeMapsToolBuilder = NewObject<UBakeMeshAttributeMapsToolBuilder>();
 	RegisterTool(ToolManagerCommands.BeginBakeMeshAttributeMapsTool, TEXT("BeginBakeMeshAttributeMapsTool"), BakeMeshAttributeMapsToolBuilder);

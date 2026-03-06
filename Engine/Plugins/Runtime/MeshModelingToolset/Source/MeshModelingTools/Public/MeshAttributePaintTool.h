@@ -84,6 +84,7 @@ public:
 
 /**
  * Tool Builder for Attribute Paint Tool
+ * Note: a new experimental version of this tool is UMeshAttributePaintToolV2
  */
 UCLASS(MinimalAPI)
 class UMeshAttributePaintToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
@@ -244,7 +245,7 @@ public:
 
 /**
  * UMeshAttributePaintTool paints single-channel float attributes on a MeshDescription or DynamicMesh
- * 
+ * Note: a new experimental version of this tool is UMeshAttributePaintToolV2
  */
 UCLASS(MinimalAPI)
 class UMeshAttributePaintTool : public UDynamicMeshBrushTool, public IInteractiveToolManageGeometrySelectionAPI

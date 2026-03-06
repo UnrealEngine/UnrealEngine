@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DataflowEditorTools/DataflowEditorVertexAttributePaintToolDetailCustomization.h"
+#include "DetailsCustomizations/MeshVertexAttributePaintToolDetailCustomization.h"
 
-#include "DataflowEditorTools/DataflowEditorToolEnums.h"
-#include "DataflowEditorTools/DataflowEditorVertexAttributePaintTool.h"
+#include "MeshVertexAttributePaintToolBase.h"
 
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -22,9 +21,9 @@
 #include "IDocumentation.h"
 #include "Widgets/SToolTip.h"
 
-#define LOCTEXT_NAMESPACE "VertexAttributePaintToolDetailCustomization"
+#define LOCTEXT_NAMESPACE "MeshVertexAttributePaintToolDetailCustomization"
 
-namespace UE::Dataflow::Editor
+namespace UE::MeshVertexAttributePaintToolBase
 {
 	// layout constants
 	float FVertexAttributePaintToolDetailCustomization::WeightSliderWidths = 150.0f;
@@ -39,23 +38,23 @@ namespace UE::Dataflow::Editor
 	static const FName VisibilityFilterNone(TEXT("All"));
 	static const FName VisibilityFilterUnoccluded(TEXT("Unoccluded"));
 
-	static EDataflowEditorToolVisibilityType GetVisibilityFilterEnumFromName(FName Name)
+	static EMeshVertexAttributePaintToolVisibilityType GetVisibilityFilterEnumFromName(FName Name)
 	{
 		if (Name == VisibilityFilterUnoccluded) 
 		{ 
-			return EDataflowEditorToolVisibilityType::Unoccluded;
+			return EMeshVertexAttributePaintToolVisibilityType::Unoccluded;
 		}
 		// VisibilityFilterNone & default 
-		return EDataflowEditorToolVisibilityType::None;
+		return EMeshVertexAttributePaintToolVisibilityType::None;
 	}
 
-	static FName GetVisibilityFilterNameFromEnum(EDataflowEditorToolVisibilityType Enum)
+	static FName GetVisibilityFilterNameFromEnum(EMeshVertexAttributePaintToolVisibilityType Enum)
 	{
 		switch (Enum)
 		{
-		case EDataflowEditorToolVisibilityType::Unoccluded: 
+		case EMeshVertexAttributePaintToolVisibilityType::Unoccluded: 
 			return VisibilityFilterUnoccluded;
-		case EDataflowEditorToolVisibilityType::None:
+		case EMeshVertexAttributePaintToolVisibilityType::None:
 		default:
 			return VisibilityFilterNone;
 		}
@@ -80,13 +79,13 @@ namespace UE::Dataflow::Editor
 		BrushQueryTypeNames.Add(QueryTypeVertexFast);
 		BrushQueryTypeNames.Add(QueryTypeVertexAccurate);
 
-		BrushQueryTypeEnumFromNames.Add(QueryTypeInterpolated, EDataflowEditorToolValueQueryType::Interpolated);
-		BrushQueryTypeEnumFromNames.Add(QueryTypeVertexFast, EDataflowEditorToolValueQueryType::NearestVertexFast);
-		BrushQueryTypeEnumFromNames.Add(QueryTypeVertexAccurate, EDataflowEditorToolValueQueryType::NearestVertexAccurate);
+		BrushQueryTypeEnumFromNames.Add(QueryTypeInterpolated, EMeshVertexAttributePaintToolValueQueryType::Interpolated);
+		BrushQueryTypeEnumFromNames.Add(QueryTypeVertexFast, EMeshVertexAttributePaintToolValueQueryType::NearestVertexFast);
+		BrushQueryTypeEnumFromNames.Add(QueryTypeVertexAccurate, EMeshVertexAttributePaintToolValueQueryType::NearestVertexAccurate);
 
-		BrushQueryTypeNameFromEnum.Add(EDataflowEditorToolValueQueryType::Interpolated, QueryTypeInterpolated);
-		BrushQueryTypeNameFromEnum.Add(EDataflowEditorToolValueQueryType::NearestVertexFast, QueryTypeVertexFast);
-		BrushQueryTypeNameFromEnum.Add(EDataflowEditorToolValueQueryType::NearestVertexAccurate, QueryTypeVertexAccurate);
+		BrushQueryTypeNameFromEnum.Add(EMeshVertexAttributePaintToolValueQueryType::Interpolated, QueryTypeInterpolated);
+		BrushQueryTypeNameFromEnum.Add(EMeshVertexAttributePaintToolValueQueryType::NearestVertexFast, QueryTypeVertexFast);
+		BrushQueryTypeNameFromEnum.Add(EMeshVertexAttributePaintToolValueQueryType::NearestVertexAccurate, QueryTypeVertexAccurate);
 
 		VisibilityFilterNames.Add(VisibilityFilterNone);
 		VisibilityFilterNames.Add(VisibilityFilterUnoccluded);
@@ -131,12 +130,12 @@ namespace UE::Dataflow::Editor
 			SNew(SBox)
 			.Padding(2.0f)
 			[
-				SNew(SSegmentedControl<EDataflowEditorToolEditMode>)
+				SNew(SSegmentedControl<EMeshVertexAttributePaintToolEditMode>)
 				.Value_Lambda([this]()
 					{
-						return ToolProperties.IsValid() ? ToolProperties->EditingMode : EDataflowEditorToolEditMode::Brush;
+						return ToolProperties.IsValid() ? ToolProperties->EditingMode : EMeshVertexAttributePaintToolEditMode::Brush;
 					})
-				.OnValueChanged_Lambda([this](EDataflowEditorToolEditMode Mode)
+				.OnValueChanged_Lambda([this](EMeshVertexAttributePaintToolEditMode Mode)
 					{
 						if (Tool.IsValid())
 						{
@@ -147,10 +146,10 @@ namespace UE::Dataflow::Editor
 							}
 						}
 					})
-				+ SSegmentedControl<EDataflowEditorToolEditMode>::Slot(EDataflowEditorToolEditMode::Brush)
+				+ SSegmentedControl<EMeshVertexAttributePaintToolEditMode>::Slot(EMeshVertexAttributePaintToolEditMode::Brush)
 				.Text(LOCTEXT("BrushEditMode", "Brush"))
 				.ToolTip(LOCTEXT("BrushEditModeTooltip", "Brush: Edit values by painting on mesh."))
-				+ SSegmentedControl<EDataflowEditorToolEditMode>::Slot(EDataflowEditorToolEditMode::Mesh)
+				+ SSegmentedControl<EMeshVertexAttributePaintToolEditMode>::Slot(EMeshVertexAttributePaintToolEditMode::Mesh)
 				.Text(LOCTEXT("MeshEditMode", "Mesh"))
 				.ToolTip(LOCTEXT("MeshEditModeTooltip", "Mesh: Select vertices/edges/faces to edit values directly."))
 			]
@@ -168,27 +167,27 @@ namespace UE::Dataflow::Editor
 			.Padding(2.0f)
 			.HAlign(HAlign_Center)
 			[
-				SNew(SSegmentedControl<EDataflowEditorToolColorMode>)
+				SNew(SSegmentedControl<EMeshVertexAttributePaintToolColorMode>)
 				.Value_Lambda([this]()
 					{
-						return ToolProperties.IsValid() ? ToolProperties->DisplayProperties.ColorMode : EDataflowEditorToolColorMode::Greyscale;
+						return ToolProperties.IsValid() ? ToolProperties->DisplayProperties.ColorMode : EMeshVertexAttributePaintToolColorMode::Greyscale;
 					})
-				.OnValueChanged_Lambda([this](EDataflowEditorToolColorMode Mode)
+				.OnValueChanged_Lambda([this](EMeshVertexAttributePaintToolColorMode Mode)
 					{
 						if (Tool.IsValid())
 						{
 							Tool->SetColorMode(Mode);
 						}
 					})
-				+ SSegmentedControl<EDataflowEditorToolColorMode>::Slot(EDataflowEditorToolColorMode::Greyscale)
+				+ SSegmentedControl<EMeshVertexAttributePaintToolColorMode>::Slot(EMeshVertexAttributePaintToolColorMode::Greyscale)
 				.Text(LOCTEXT("GreyscaleMode", "Greyscale"))
-				.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("GreyscaleModeTooltip", "Displays values by blending from black (0) to white (1)."), UDataflowEditorVertexAttributePaintTool::GreyscaleDisplayInputChord))
-				+ SSegmentedControl<EDataflowEditorToolColorMode>::Slot(EDataflowEditorToolColorMode::Ramp)
+				.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("GreyscaleModeTooltip", "Displays values by blending from black (0) to white (1)."), UMeshVertexAttributePaintToolBase::GreyscaleDisplayInputChord))
+				+ SSegmentedControl<EMeshVertexAttributePaintToolColorMode>::Slot(EMeshVertexAttributePaintToolColorMode::Ramp)
 				.Text(LOCTEXT("RampMode", "Ramp"))
-				.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("RampModeModeTooltip", "Values are mapped to the custom color ramp with 0 being the left most color of the ramp and 1 the right most color."), UDataflowEditorVertexAttributePaintTool::ColorMapDisplayInputChord))
-				+ SSegmentedControl<EDataflowEditorToolColorMode>::Slot(EDataflowEditorToolColorMode::FullMaterial)
+				.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("RampModeModeTooltip", "Values are mapped to the custom color ramp with 0 being the left most color of the ramp and 1 the right most color."), UMeshVertexAttributePaintToolBase::ColorMapDisplayInputChord))
+				+ SSegmentedControl<EMeshVertexAttributePaintToolColorMode>::Slot(EMeshVertexAttributePaintToolColorMode::FullMaterial)
 				.Text(LOCTEXT("MaterialMode", "Full Material"))
-				.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("MaterialModeTooltip", "Displays normal mesh materials with textures."), UDataflowEditorVertexAttributePaintTool::MaterialColorDisplayInputChord))
+				.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("MaterialModeTooltip", "Displays normal mesh materials with textures."), UMeshVertexAttributePaintToolBase::MaterialColorDisplayInputChord))
 			]
 		];
 	}
@@ -213,12 +212,12 @@ namespace UE::Dataflow::Editor
 				FUIAction(
 					FExecuteAction::CreateLambda([WeakToolProperties = ToolProperties]()
 						{
-							if (TStrongObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties = WeakToolProperties.Pin())
+							if (TStrongObjectPtr<UMeshVertexAttributePaintToolProperties> ToolProperties = WeakToolProperties.Pin())
 							{
 								ToolProperties->ResetColorRamp();
 								ToolProperties->SaveConfig();
 
-								FPropertyChangedEvent PropertyChangedEvent(FDataflowEditorVertexAttributePaintToolDisplayProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolDisplayProperties, ColorRamp)));
+								FPropertyChangedEvent PropertyChangedEvent(FMeshVertexAttributePaintToolDisplayProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMeshVertexAttributePaintToolDisplayProperties, ColorRamp)));
 								ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
 							}
 						}),
@@ -234,12 +233,12 @@ namespace UE::Dataflow::Editor
 				FUIAction(
 					FExecuteAction::CreateLambda([WeakToolProperties = ToolProperties]()
 						{
-							if (TStrongObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties = WeakToolProperties.Pin())
+							if (TStrongObjectPtr<UMeshVertexAttributePaintToolProperties> ToolProperties = WeakToolProperties.Pin())
 							{
 								ToolProperties->DisplayProperties.ColorRampPresets.Add(ToolProperties->DisplayProperties.ColorRamp);
 								ToolProperties->SaveConfig();
 
-								FPropertyChangedEvent PropertyChangedEvent(FDataflowEditorVertexAttributePaintToolDisplayProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolDisplayProperties, ColorRamp)));
+								FPropertyChangedEvent PropertyChangedEvent(FMeshVertexAttributePaintToolDisplayProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMeshVertexAttributePaintToolDisplayProperties, ColorRamp)));
 								ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
 							}
 						}),
@@ -262,7 +261,7 @@ namespace UE::Dataflow::Editor
 					.DesiredSizeOverride(FVector2D{ 256, 32 })
 					;
 
-				if (TStrongObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties = WeakToolProperties.Pin())
+				if (TStrongObjectPtr<UMeshVertexAttributePaintToolProperties> ToolProperties = WeakToolProperties.Pin())
 				{
 					GradientEditor->SetCurveOwner(&ToolProperties->DisplayProperties.ColorRampPresets[PresetIndex]);
 				}
@@ -273,14 +272,14 @@ namespace UE::Dataflow::Editor
 					.OnClicked_Lambda(
 					[WeakToolProperties, PresetIndex]()
 					{
-						if (TStrongObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties = WeakToolProperties.Pin())
+						if (TStrongObjectPtr<UMeshVertexAttributePaintToolProperties> ToolProperties = WeakToolProperties.Pin())
 						{
 							if (ToolProperties->DisplayProperties.ColorRampPresets.IsValidIndex(PresetIndex))
 							{
 								ToolProperties->DisplayProperties.ColorRamp.SetFrom(ToolProperties->DisplayProperties.ColorRampPresets[PresetIndex]);
 								ToolProperties->SaveConfig();
 
-								FPropertyChangedEvent PropertyChangedEvent(FDataflowEditorVertexAttributePaintToolDisplayProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolDisplayProperties, ColorRamp)));
+								FPropertyChangedEvent PropertyChangedEvent(FMeshVertexAttributePaintToolDisplayProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMeshVertexAttributePaintToolDisplayProperties, ColorRamp)));
 								ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
 
 								FSlateApplication::Get().DismissAllMenus();
@@ -304,12 +303,12 @@ namespace UE::Dataflow::Editor
 					.OnClicked_Lambda(
 					[WeakToolProperties, PresetIndex]()
 					{
-						if (TStrongObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties = WeakToolProperties.Pin())
+						if (TStrongObjectPtr<UMeshVertexAttributePaintToolProperties> ToolProperties = WeakToolProperties.Pin())
 						{
 							if (ToolProperties->DisplayProperties.ColorRampPresets.IsValidIndex(PresetIndex))
 							{
 								ToolProperties->DisplayProperties.ColorRampPresets.RemoveAt(PresetIndex);
-								FPropertyChangedEvent PropertyChangedEvent(FDataflowEditorVertexAttributePaintToolDisplayProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolDisplayProperties, ColorRamp)));
+								FPropertyChangedEvent PropertyChangedEvent(FMeshVertexAttributePaintToolDisplayProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMeshVertexAttributePaintToolDisplayProperties, ColorRamp)));
 								ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
 								ToolProperties->SaveConfig();
 
@@ -362,9 +361,9 @@ namespace UE::Dataflow::Editor
 	{
 		auto MakeColorRampWidget =
 			[](
-				EDataflowEditorToolColorMode ColorMode, 
+				EMeshVertexAttributePaintToolColorMode ColorMode, 
 				FLinearColorRamp* ColorRamp,
-				TWeakObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties
+				TWeakObjectPtr<UMeshVertexAttributePaintToolProperties> ToolProperties
 				)
 			{
 				TSharedRef<SColorGradientEditor> GradientEditor = SNew(SColorGradientEditor)
@@ -375,7 +374,7 @@ namespace UE::Dataflow::Editor
 					.IsEditingEnabled_Lambda([ToolProperties, ColorMode]()
 						{
 							// Only the ramp one is editable 
-							return ToolProperties.IsValid() && (ToolProperties->DisplayProperties.ColorMode == EDataflowEditorToolColorMode::Ramp);
+							return ToolProperties.IsValid() && (ToolProperties->DisplayProperties.ColorMode == EMeshVertexAttributePaintToolColorMode::Ramp);
 						})
 					.Visibility_Lambda([ToolProperties, ColorMode]()
 						{
@@ -391,7 +390,7 @@ namespace UE::Dataflow::Editor
 				return GradientEditor;
 			};
 
-		auto MakeColorRampOptionMenuWidget = [this](TWeakObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> WeakToolProperties)
+		auto MakeColorRampOptionMenuWidget = [this](TWeakObjectPtr<UMeshVertexAttributePaintToolProperties> WeakToolProperties)
 		{
 			return SNew(SComboButton)
 				.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButtonWithIcon"))
@@ -400,7 +399,7 @@ namespace UE::Dataflow::Editor
 				.OnGetMenuContent(this, &FVertexAttributePaintToolDetailCustomization::BuildColorRampMenu)
 				.Visibility_Lambda([WeakToolProperties]()
 					{
-						return (WeakToolProperties.IsValid() && (WeakToolProperties->DisplayProperties.ColorMode == EDataflowEditorToolColorMode::Ramp))
+						return (WeakToolProperties.IsValid() && (WeakToolProperties->DisplayProperties.ColorMode == EMeshVertexAttributePaintToolColorMode::Ramp))
 							? EVisibility::Visible
 							: EVisibility::Collapsed;
 					});
@@ -409,15 +408,15 @@ namespace UE::Dataflow::Editor
 		if (ToolProperties.IsValid())
 		{
 			TSharedRef<SColorGradientEditor> GreyScaleRampWidget =
-				MakeColorRampWidget(EDataflowEditorToolColorMode::Greyscale, &ToolProperties->DisplayProperties.GreyScaleColorRamp, ToolProperties);
+				MakeColorRampWidget(EMeshVertexAttributePaintToolColorMode::Greyscale, &ToolProperties->DisplayProperties.GreyScaleColorRamp, ToolProperties);
 
 			TSharedRef<SColorGradientEditor> CustomRampWidget =
-				MakeColorRampWidget(EDataflowEditorToolColorMode::Ramp, &ToolProperties->DisplayProperties.ColorRamp, ToolProperties);
+				MakeColorRampWidget(EMeshVertexAttributePaintToolColorMode::Ramp, &ToolProperties->DisplayProperties.ColorRamp, ToolProperties);
 
 			TSharedRef<SComboButton> CustomRampWidgetOptionMenu = MakeColorRampOptionMenuWidget(ToolProperties);
 
 			TSharedRef<SColorGradientEditor> MaterialRampWidget =
-				MakeColorRampWidget(EDataflowEditorToolColorMode::FullMaterial, &ToolProperties->DisplayProperties.WhiteColorRamp, ToolProperties);
+				MakeColorRampWidget(EMeshVertexAttributePaintToolColorMode::FullMaterial, &ToolProperties->DisplayProperties.WhiteColorRamp, ToolProperties);
 
 			EditModeCategory.AddCustomRow(LOCTEXT("ColorRampCategory", "Color Ramp"), false)
 			.WholeRowContent()
@@ -589,8 +588,8 @@ namespace UE::Dataflow::Editor
 
 		// Should be impossible to get multiple settings objects for a single tool
 		ensure(DetailObjects.Num()==1);
-		ToolProperties = Cast<UDataflowEditorVertexAttributePaintToolProperties>(DetailObjects[0]);
-		Tool = Cast<UDataflowEditorVertexAttributePaintTool>(ToolProperties->GetOuter());
+		ToolProperties = Cast<UMeshVertexAttributePaintToolProperties>(DetailObjects[0]);
+		Tool = Cast<UMeshVertexAttributePaintToolBase>(ToolProperties->GetOuter());
 		// TODO(ccaillaud) ==>> Tool->OnSelectionChanged.AddSP(this, &FVertexAttributePaintToolDetailCustomization::OnSelectionChanged);
 	
 		// Editing Mode category 
@@ -601,11 +600,11 @@ namespace UE::Dataflow::Editor
 
 			switch (ToolProperties->EditingMode)
 			{
-			case EDataflowEditorToolEditMode::Brush:
+			case EMeshVertexAttributePaintToolEditMode::Brush:
 				AddBrushUI(DetailBuilder);
 				AddBrushMirrorUI(DetailBuilder);
 				break;
-			case EDataflowEditorToolEditMode::Mesh:
+			case EMeshVertexAttributePaintToolEditMode::Mesh:
 				AddSelectionUI(DetailBuilder);
 				break;
 			}
@@ -640,12 +639,12 @@ namespace UE::Dataflow::Editor
 		}
 
 		// Hide all customized properties 
-		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(UDataflowEditorVertexAttributePaintToolProperties, EditingMode));
-		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushMode));
-		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushAreaMode));
-		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, ValueAtBrush));
-		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, AttributeValue));
-		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolDisplayProperties, ColorMode));
+		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(UMeshVertexAttributePaintToolProperties, EditingMode));
+		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FMeshVertexAttributePaintToolBrushProperties, BrushMode));
+		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FMeshVertexAttributePaintToolBrushProperties, BrushAreaMode));
+		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FMeshVertexAttributePaintToolBrushProperties, ValueAtBrush));
+		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FMeshVertexAttributePaintToolBrushProperties, AttributeValue));
+		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FMeshVertexAttributePaintToolDisplayProperties, ColorMode));
 
 		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(UMeshElementsVisualizerProperties, bVisible));
 	}
@@ -661,28 +660,28 @@ namespace UE::Dataflow::Editor
 			SNew(SBox)
 			.Padding(2.0f)
 			[
-				SNew(SSegmentedControl<EDataflowEditorToolEditOperation>)
+				SNew(SSegmentedControl<EMeshVertexAttributePaintToolEditOperation>)
 				.Value_Lambda([this]()
 					{
-						return ToolProperties.IsValid() ? ToolProperties->BrushProperties.BrushMode : EDataflowEditorToolEditOperation::Add;
+						return ToolProperties.IsValid() ? ToolProperties->BrushProperties.BrushMode : EMeshVertexAttributePaintToolEditOperation::Add;
 					})
-				.OnValueChanged_Lambda([this](EDataflowEditorToolEditOperation Mode)
+				.OnValueChanged_Lambda([this](EMeshVertexAttributePaintToolEditOperation Mode)
 					{
 						if (Tool.IsValid())
 						{
 							Tool->SetBrushMode(Mode);
 						}
 					})
-				+ SSegmentedControl<EDataflowEditorToolEditOperation>::Slot(EDataflowEditorToolEditOperation::Add)
+				+ SSegmentedControl<EMeshVertexAttributePaintToolEditOperation>::Slot(EMeshVertexAttributePaintToolEditOperation::Add)
 				.Text(LOCTEXT("BrushAddMode", "Add"))
 				.ToolTip(LOCTEXT("BrushAddTooltip", "Add: Applies the current value plus the value to the new value."))
-				+ SSegmentedControl<EDataflowEditorToolEditOperation>::Slot(EDataflowEditorToolEditOperation::Replace)
+				+ SSegmentedControl<EMeshVertexAttributePaintToolEditOperation>::Slot(EMeshVertexAttributePaintToolEditOperation::Replace)
 				.Text(LOCTEXT("BrushReplaceMode", "Replace"))
 				.ToolTip(LOCTEXT("BrushReplaceTooltip", "Replace: Applies the current value minus the value to the new value."))
-				+ SSegmentedControl<EDataflowEditorToolEditOperation>::Slot(EDataflowEditorToolEditOperation::Multiply)
+				+ SSegmentedControl<EMeshVertexAttributePaintToolEditOperation>::Slot(EMeshVertexAttributePaintToolEditOperation::Multiply)
 				.Text(LOCTEXT("BrushMultiplyMode", "Multiply"))
 				.ToolTip(LOCTEXT("BrushMultiplyTooltip", "Multiply: Applies the current value multiplied by the value to the new value."))
-				+ SSegmentedControl<EDataflowEditorToolEditOperation>::Slot(EDataflowEditorToolEditOperation::Relax)
+				+ SSegmentedControl<EMeshVertexAttributePaintToolEditOperation>::Slot(EMeshVertexAttributePaintToolEditOperation::Relax)
 				.Text(LOCTEXT("BrushRelaxMode", "Relax"))
 				.ToolTip(LOCTEXT("BrushRelaxTooltip", "Relax: Applies the average of the connected (by edge) vertex value to the new vertex value."))
 			]
@@ -772,11 +771,11 @@ namespace UE::Dataflow::Editor
 				{
 					switch (ToolProperties->BrushProperties.BrushMode)
 					{
-					case EDataflowEditorToolEditOperation::Add: return -1.0f;
-					case EDataflowEditorToolEditOperation::Multiply: return 0.0f;
-					case EDataflowEditorToolEditOperation::Replace: return 0.0f;
-					case EDataflowEditorToolEditOperation::Invert: return 0.0f;
-					case EDataflowEditorToolEditOperation::Relax: return 0.0f;
+					case EMeshVertexAttributePaintToolEditOperation::Add: return -1.0f;
+					case EMeshVertexAttributePaintToolEditOperation::Multiply: return 0.0f;
+					case EMeshVertexAttributePaintToolEditOperation::Replace: return 0.0f;
+					case EMeshVertexAttributePaintToolEditOperation::Invert: return 0.0f;
+					case EMeshVertexAttributePaintToolEditOperation::Relax: return 0.0f;
 					}
 				}
 				return 0.0f;
@@ -788,11 +787,11 @@ namespace UE::Dataflow::Editor
 				{
 					switch (ToolProperties->BrushProperties.BrushMode)
 					{
-					case EDataflowEditorToolEditOperation::Add: return 1.0f;
-					case EDataflowEditorToolEditOperation::Multiply: return 10.f;
-					case EDataflowEditorToolEditOperation::Replace: return 1.0f;
-					case EDataflowEditorToolEditOperation::Invert: return 1.0f;
-					case EDataflowEditorToolEditOperation::Relax: return 1.0f;
+					case EMeshVertexAttributePaintToolEditOperation::Add: return 1.0f;
+					case EMeshVertexAttributePaintToolEditOperation::Multiply: return 10.f;
+					case EMeshVertexAttributePaintToolEditOperation::Replace: return 1.0f;
+					case EMeshVertexAttributePaintToolEditOperation::Invert: return 1.0f;
+					case EMeshVertexAttributePaintToolEditOperation::Relax: return 1.0f;
 					}
 				}
 				return 1.0f;
@@ -828,7 +827,7 @@ namespace UE::Dataflow::Editor
 						if (ToolProperties.IsValid())
 						{
 							ToolProperties->BrushProperties.AttributeValue = FMath::Clamp(NewValue, GetMinValue(), GetMaxValue());
-							FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, AttributeValue)));
+							FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMeshVertexAttributePaintToolBrushProperties, AttributeValue)));
 							ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
 						}
 					})
@@ -859,7 +858,7 @@ namespace UE::Dataflow::Editor
 						}
 					})
 				.Padding(2.0f)
-				.ToolTip(MakeTooltipWithShortcut(LOCTEXT("ValuePickerTooltip", "Toggle for value picker"), UDataflowEditorVertexAttributePaintTool::ToggleValuePickerInputChord))
+				.ToolTip(MakeTooltipWithShortcut(LOCTEXT("ValuePickerTooltip", "Toggle for value picker"), UMeshVertexAttributePaintToolBase::ToggleValuePickerInputChord))
 				.HAlign(HAlign_Center)
 				[
 					SNew(SImage)
@@ -976,7 +975,7 @@ namespace UE::Dataflow::Editor
 						{
 							if (ToolProperties.IsValid())
 							{
-								ToolProperties->BrushProperties.ValueQueryType = BrushQueryTypeEnumFromNames.FindRef(InSelection, EDataflowEditorToolValueQueryType::NearestVertexFast);
+								ToolProperties->BrushProperties.ValueQueryType = BrushQueryTypeEnumFromNames.FindRef(InSelection, EMeshVertexAttributePaintToolValueQueryType::NearestVertexFast);
 							}
 						})
 					.Content()
@@ -996,7 +995,7 @@ namespace UE::Dataflow::Editor
 
 	void FVertexAttributePaintToolDetailCustomization::AddVisibilityFilterRow(IDetailCategoryBuilder& BrushCategory) const
 	{
-		const EDataflowEditorToolVisibilityType InitialValue = (ToolProperties.IsValid()) ? ToolProperties->BrushProperties.VisibilityFilter :EDataflowEditorToolVisibilityType::None;
+		const EMeshVertexAttributePaintToolVisibilityType InitialValue = (ToolProperties.IsValid()) ? ToolProperties->BrushProperties.VisibilityFilter :EMeshVertexAttributePaintToolVisibilityType::None;
 			
 
 		BrushCategory.AddCustomRow(LOCTEXT("VisibilityFilterCategory", "VisibilityFilter"), false)
@@ -1035,7 +1034,7 @@ namespace UE::Dataflow::Editor
 							.Margin(FMargin(2, 1))
 							.Text_Lambda([this]()
 								{
-									const EDataflowEditorToolVisibilityType CurrentValue = (ToolProperties.IsValid()) ? ToolProperties->BrushProperties.VisibilityFilter : EDataflowEditorToolVisibilityType::None;
+									const EMeshVertexAttributePaintToolVisibilityType CurrentValue = (ToolProperties.IsValid()) ? ToolProperties->BrushProperties.VisibilityFilter : EMeshVertexAttributePaintToolVisibilityType::None;
 									return FText::FromName(GetVisibilityFilterNameFromEnum(CurrentValue));
 								})
 					]
@@ -1116,7 +1115,7 @@ namespace UE::Dataflow::Editor
 					}
 				})
 			.Padding(2.0f)
-			.ToolTip(MakeTooltipWithShortcut(LOCTEXT("BrushMirrorEnabledTooltip", "Enable or disable brush mirrorring"), UDataflowEditorVertexAttributePaintTool::MirrorValuesInputChord))
+			.ToolTip(MakeTooltipWithShortcut(LOCTEXT("BrushMirrorEnabledTooltip", "Enable or disable brush mirrorring"), UMeshVertexAttributePaintToolBase::MirrorValuesInputChord))
 			.HAlign(HAlign_Center)
 			[
 				SNew(SImage)
@@ -1242,7 +1241,7 @@ namespace UE::Dataflow::Editor
 						}),
 					FCanExecuteAction::CreateLambda([this]()
 						{
-							return ToolProperties.IsValid() ? ToolProperties->EditingMode == EDataflowEditorToolEditMode::Mesh : false;
+							return ToolProperties.IsValid() ? ToolProperties->EditingMode == EMeshVertexAttributePaintToolEditMode::Mesh : false;
 						}),
 					FIsActionChecked::CreateLambda([this, SelectionTool]()
 						{
@@ -1285,7 +1284,7 @@ namespace UE::Dataflow::Editor
 						}),
 					FCanExecuteAction::CreateLambda([this]()
 						{
-							return ToolProperties.IsValid() ? ToolProperties->EditingMode == EDataflowEditorToolEditMode::Mesh : false;
+							return ToolProperties.IsValid() ? ToolProperties->EditingMode == EMeshVertexAttributePaintToolEditMode::Mesh : false;
 						}),
 					FIsActionChecked::CreateLambda([this, SelectionTool]()
 						{
@@ -1323,7 +1322,7 @@ namespace UE::Dataflow::Editor
 						}),
 					FCanExecuteAction::CreateLambda([this]()
 						{
-							return ToolProperties.IsValid() ? ToolProperties->EditingMode == EDataflowEditorToolEditMode::Mesh : false;
+							return ToolProperties.IsValid() ? ToolProperties->EditingMode == EMeshVertexAttributePaintToolEditMode::Mesh : false;
 						}),
 					FIsActionChecked::CreateLambda([this, Mode]()
 						{
@@ -1457,7 +1456,7 @@ namespace UE::Dataflow::Editor
 					MakeButton(
 						LOCTEXT("GrowSelectionButtonLabel", "Grow"),
 						LOCTEXT("GrowSelectionTooltip", "Grow the current selection by adding connected neighbors to current selection."),
-						UDataflowEditorVertexAttributePaintTool::GrowSelectionInputChord,
+						UMeshVertexAttributePaintToolBase::GrowSelectionInputChord,
 						[this]() { if (Tool.IsValid()) { Tool->GrowSelection(); } }
 					)
 				]
@@ -1467,7 +1466,7 @@ namespace UE::Dataflow::Editor
 					MakeButton(
 						LOCTEXT("ShrinkSelectionButtonLabel", "Shrink"),
 						LOCTEXT("ShrinkSelectionTooltip", "Shrink the current selection by removing components on the border of the current selection."),
-						UDataflowEditorVertexAttributePaintTool::ShrinkSelectionInputChord,
+						UMeshVertexAttributePaintToolBase::ShrinkSelectionInputChord,
 						[this]() { if (Tool.IsValid()) { Tool->ShrinkSelection(); } }
 					)
 				]
@@ -1492,7 +1491,7 @@ namespace UE::Dataflow::Editor
 					MakeButton(
 						LOCTEXT("FloodSelectionButtonLabel", "Flood"),
 						LOCTEXT("FloodSelectionTooltip", "Flood the current selection by adding all connected components to the current selection."),
-						UDataflowEditorVertexAttributePaintTool::FloodSelectionInputChord,
+						UMeshVertexAttributePaintToolBase::FloodSelectionInputChord,
 						[this]() { if (Tool.IsValid()) { Tool->FloodSelection(); } }
 					)
 				]
@@ -1606,30 +1605,30 @@ namespace UE::Dataflow::Editor
 				return SliderState->Value;
 			};
 
-		auto ResetValue = [SliderState](EDataflowEditorToolEditOperation Mode)
+		auto ResetValue = [SliderState](EMeshVertexAttributePaintToolEditOperation Mode)
 			{
 				switch (Mode)
 				{
-				case EDataflowEditorToolEditOperation::Add:
+				case EMeshVertexAttributePaintToolEditOperation::Add:
 					SliderState->Value = 0.f;
 					break;
-				case EDataflowEditorToolEditOperation::Multiply:
+				case EMeshVertexAttributePaintToolEditOperation::Multiply:
 					SliderState->Value = 1.f;
 					break;
 				}
 			};
 
-		TSharedRef<SSegmentedControl<EDataflowEditorToolEditOperation>> AddMultiplyButtonsWidget =
-			SNew(SSegmentedControl<EDataflowEditorToolEditOperation>)
-			.Value(EDataflowEditorToolEditOperation::Add)
-			.OnValueChanged_Lambda([ResetValue](EDataflowEditorToolEditOperation Mode)
+		TSharedRef<SSegmentedControl<EMeshVertexAttributePaintToolEditOperation>> AddMultiplyButtonsWidget =
+			SNew(SSegmentedControl<EMeshVertexAttributePaintToolEditOperation>)
+			.Value(EMeshVertexAttributePaintToolEditOperation::Add)
+			.OnValueChanged_Lambda([ResetValue](EMeshVertexAttributePaintToolEditOperation Mode)
 				{
 					ResetValue(Mode);
 				})
-			+ SSegmentedControl<EDataflowEditorToolEditOperation>::Slot(EDataflowEditorToolEditOperation::Add)
+			+ SSegmentedControl<EMeshVertexAttributePaintToolEditOperation>::Slot(EMeshVertexAttributePaintToolEditOperation::Add)
 			.Text(LOCTEXT("BrushAddMode", "Add"))
 			.ToolTip(LOCTEXT("BrushAddModeTooltip", "Add: Applies interactively the current value plus the flood value to the new value when dragging the slider."))
-			+ SSegmentedControl<EDataflowEditorToolEditOperation>::Slot(EDataflowEditorToolEditOperation::Multiply)
+			+ SSegmentedControl<EMeshVertexAttributePaintToolEditOperation>::Slot(EMeshVertexAttributePaintToolEditOperation::Multiply)
 			.Text(LOCTEXT("BrushMultiplyMode", "Multiply"))
 			.ToolTip(LOCTEXT("BrushMultiplyModeTooltip", "Multiply: Applies interactively the current value multiplied by the flood value to the new value when dragging the slider."))
 			;
@@ -1638,8 +1637,8 @@ namespace UE::Dataflow::Editor
 			{
 				switch (AddMultiplyButtonsWidget->GetValue())
 				{
-				case EDataflowEditorToolEditOperation::Add: return -1.f;
-				case EDataflowEditorToolEditOperation::Multiply: return 0.f;
+				case EMeshVertexAttributePaintToolEditOperation::Add: return -1.f;
+				case EMeshVertexAttributePaintToolEditOperation::Multiply: return 0.f;
 				}
 				return 0.f;
 			};
@@ -1648,8 +1647,8 @@ namespace UE::Dataflow::Editor
 			{
 				switch (AddMultiplyButtonsWidget->GetValue())
 				{
-				case EDataflowEditorToolEditOperation::Add: return 1.f;
-				case EDataflowEditorToolEditOperation::Multiply: return 2.f;
+				case EMeshVertexAttributePaintToolEditOperation::Add: return 1.f;
+				case EMeshVertexAttributePaintToolEditOperation::Multiply: return 2.f;
 				}
 				return 0.f;
 			};
@@ -1723,7 +1722,7 @@ namespace UE::Dataflow::Editor
 				{
 					if (Tool.IsValid())
 					{
-						Tool->ApplyValueToSelection(EDataflowEditorToolEditOperation::Add, AddValueWidget->GetValue());
+						Tool->ApplyValueToSelection(EMeshVertexAttributePaintToolEditOperation::Add, AddValueWidget->GetValue());
 					}
 					return FReply::Handled();
 				});
@@ -1751,7 +1750,7 @@ namespace UE::Dataflow::Editor
 				{
 					if (Tool.IsValid())
 					{
-						Tool->ApplyValueToSelection(EDataflowEditorToolEditOperation::Replace, ReplaceValueWidget->GetValue());
+						Tool->ApplyValueToSelection(EMeshVertexAttributePaintToolEditOperation::Replace, ReplaceValueWidget->GetValue());
 					}
 					return FReply::Handled();
 				});
@@ -1774,7 +1773,7 @@ namespace UE::Dataflow::Editor
 				{
 					if (Tool.IsValid())
 					{
-						Tool->ApplyValueToSelection(EDataflowEditorToolEditOperation::Invert, 0.0f);
+						Tool->ApplyValueToSelection(EMeshVertexAttributePaintToolEditOperation::Invert, 0.0f);
 					}
 					return FReply::Handled();
 				});
@@ -1802,7 +1801,7 @@ namespace UE::Dataflow::Editor
 				{
 					if (Tool.IsValid())
 					{
-						Tool->ApplyValueToSelection(EDataflowEditorToolEditOperation::Relax, RelaxValueWidget->GetValue());
+						Tool->ApplyValueToSelection(EMeshVertexAttributePaintToolEditOperation::Relax, RelaxValueWidget->GetValue());
 					}
 					return FReply::Handled();
 				});
@@ -1865,7 +1864,7 @@ namespace UE::Dataflow::Editor
 					SNew(SButton)
 					.HAlign(HAlign_Center)
 					.Text(LOCTEXT("CopyValuesButtonLabel", "Copy"))
-					.ToolTip(MakeTooltipWithShortcut(LOCTEXT("CopyButtonTooltip", "Copy the average of the selected values to the clipboard.\nThis is designed to work with the Paste command."), UDataflowEditorVertexAttributePaintTool::CopyAverageValueInputChord))
+					.ToolTip(MakeTooltipWithShortcut(LOCTEXT("CopyButtonTooltip", "Copy the average of the selected values to the clipboard.\nThis is designed to work with the Paste command."), UMeshVertexAttributePaintToolBase::CopyAverageValueInputChord))
 					.OnClicked_Lambda([this]()
 						{
 							if (Tool.IsValid())
@@ -1883,7 +1882,7 @@ namespace UE::Dataflow::Editor
 				SNew(SButton)
 				.HAlign(HAlign_Center)
 				.Text(LOCTEXT("PasteValuesButtonLabel", "Paste"))
-				.ToolTip(MakeTooltipWithShortcut(LOCTEXT("PasteButtonTooltip", "Paste the value on the selected vertices.\nThis command requires the clipboard contain the selection average value from the Copy command."), UDataflowEditorVertexAttributePaintTool::PasteAverageValueInputChord))
+				.ToolTip(MakeTooltipWithShortcut(LOCTEXT("PasteButtonTooltip", "Paste the value on the selected vertices.\nThis command requires the clipboard contain the selection average value from the Copy command."), UMeshVertexAttributePaintToolBase::PasteAverageValueInputChord))
 				.OnClicked_Lambda([this]()
 					{
 						if (ToolProperties.IsValid())
@@ -1967,13 +1966,13 @@ namespace UE::Dataflow::Editor
 
 	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeMirrorDirectionButtonsWidget() const
 	{
-		return SNew(SSegmentedControl<EDataflowEditorToolMirrorDirection>)
+		return SNew(SSegmentedControl<EMeshVertexAttributePaintToolMirrorDirection>)
 			.ToolTipText(LOCTEXT("MirrorDirectionTooltip", "The direction that determines what side of the plane to copy weights from."))
 			.Value_Lambda([this]()
 				{
-					return ToolProperties.IsValid() ? ToolProperties->MirrorProperties.MirrorDirection : EDataflowEditorToolMirrorDirection::PositiveToNegative;
+					return ToolProperties.IsValid() ? ToolProperties->MirrorProperties.MirrorDirection : EMeshVertexAttributePaintToolMirrorDirection::PositiveToNegative;
 				})
-			.OnValueChanged_Lambda([this](EDataflowEditorToolMirrorDirection Mode)
+			.OnValueChanged_Lambda([this](EMeshVertexAttributePaintToolMirrorDirection Mode)
 				{
 					if (ToolProperties.IsValid())
 					{
@@ -1984,12 +1983,12 @@ namespace UE::Dataflow::Editor
 						}
 					}
 				})
-			+ SSegmentedControl<EDataflowEditorToolMirrorDirection>::Slot(EDataflowEditorToolMirrorDirection::PositiveToNegative)
+			+ SSegmentedControl<EMeshVertexAttributePaintToolMirrorDirection>::Slot(EMeshVertexAttributePaintToolMirrorDirection::PositiveToNegative)
 			.Text(LOCTEXT("MirrorPosToNegLabel", "+ to -"))
-			.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("MirrorDirectionPosToNegTooltip", "Mirror the values from the positive side of the axis to the negative side."), UDataflowEditorVertexAttributePaintTool::InvertMirrorDirectionInputChord))
-			+ SSegmentedControl<EDataflowEditorToolMirrorDirection>::Slot(EDataflowEditorToolMirrorDirection::NegativeToPositive)
+			.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("MirrorDirectionPosToNegTooltip", "Mirror the values from the positive side of the axis to the negative side."), UMeshVertexAttributePaintToolBase::InvertMirrorDirectionInputChord))
+			+ SSegmentedControl<EMeshVertexAttributePaintToolMirrorDirection>::Slot(EMeshVertexAttributePaintToolMirrorDirection::NegativeToPositive)
 			.Text(LOCTEXT("MirrorNegToPosLabel", "- to +"))
-			.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("MirrorDirectionNegToPosTooltip", "Mirror the values from the negative side of the axis to the positive side."), UDataflowEditorVertexAttributePaintTool::InvertMirrorDirectionInputChord))
+			.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("MirrorDirectionNegToPosTooltip", "Mirror the values from the negative side of the axis to the positive side."), UMeshVertexAttributePaintToolBase::InvertMirrorDirectionInputChord))
 			;
 	}
 
@@ -2074,7 +2073,7 @@ namespace UE::Dataflow::Editor
 		return SNew(SButton)
 			.HAlign(HAlign_Center)
 			.Text(LOCTEXT("MirrorWeightsButtonLabel", "Mirror"))
-			.ToolTip(MakeTooltipWithShortcut(LOCTEXT("MirrorButtonTooltip", "Values are copied across the given plane in the given direction.\nThis command operates on the selected vertices."), UDataflowEditorVertexAttributePaintTool::MirrorValuesInputChord))
+			.ToolTip(MakeTooltipWithShortcut(LOCTEXT("MirrorButtonTooltip", "Values are copied across the given plane in the given direction.\nThis command operates on the selected vertices."), UMeshVertexAttributePaintToolBase::MirrorValuesInputChord))
 			.OnClicked_Lambda([this]()
 				{
 					if (Tool.IsValid())

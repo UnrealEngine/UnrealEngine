@@ -10,12 +10,12 @@ class IDetailLayoutBuilder;
 class IDetailCategoryBuilder;
 class FSlimHorizontalToolBarBuilder;
 class SWidget;
-class UDataflowEditorVertexAttributePaintTool;
-class UDataflowEditorVertexAttributePaintToolProperties;
+class UMeshVertexAttributePaintToolBase;
+class UMeshVertexAttributePaintToolProperties;
 
-enum class EDataflowEditorToolValueQueryType : uint8;
+enum class EMeshVertexAttributePaintToolValueQueryType : uint8;
 
-namespace UE::Dataflow::Editor
+namespace UE::MeshVertexAttributePaintToolBase
 {
 	class FVertexAttributePaintToolDetailCustomization : public IDetailCustomization
 	{
@@ -85,12 +85,12 @@ namespace UE::Dataflow::Editor
 		void HideProperty(IDetailLayoutBuilder& DetailBuilder, FName PropertyName) const;
 		
 		IDetailLayoutBuilder* CurrentDetailBuilder = nullptr;
-		TWeakObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties;
-		TWeakObjectPtr<UDataflowEditorVertexAttributePaintTool> Tool;
+		TWeakObjectPtr<UMeshVertexAttributePaintToolProperties> ToolProperties;
+		TWeakObjectPtr<UMeshVertexAttributePaintToolBase> Tool;
 
 		TArray<FName> BrushQueryTypeNames;
-		TMap<FName, EDataflowEditorToolValueQueryType> BrushQueryTypeEnumFromNames;
-		TMap<EDataflowEditorToolValueQueryType, FName> BrushQueryTypeNameFromEnum;
+		TMap<FName, EMeshVertexAttributePaintToolValueQueryType> BrushQueryTypeEnumFromNames;
+		TMap<EMeshVertexAttributePaintToolValueQueryType, FName> BrushQueryTypeNameFromEnum;
 
 		TArray<FName> VisibilityFilterNames;
 

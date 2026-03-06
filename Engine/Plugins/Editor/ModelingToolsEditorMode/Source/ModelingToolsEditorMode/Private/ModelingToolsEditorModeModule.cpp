@@ -26,6 +26,8 @@
 #include "BakeMultiMeshAttributeMapsTool.h"
 #include "BakeMeshAttributeVertexTool.h"
 #include "BakeTransformTool.h"
+#include "MeshVertexAttributePaintToolBase.h"
+#include "DetailsCustomizations/MeshVertexAttributePaintToolDetailCustomization.h"
 #include "Sculpting/KelvinletBrushOp.h"
 #include "Sculpting/MeshInflateBrushOps.h"
 #include "Sculpting/MeshMoveBrushOps.h"
@@ -156,6 +158,10 @@ void FModelingToolsEditorModeModule::OnPostEngineInit()
 
 	PropertyModule.RegisterCustomClassLayout("BakeTransformToolProperties", FOnGetDetailCustomizationInstance::CreateStatic(&FBakeTransformToolDetails::MakeInstance));
 	ClassesToUnregisterOnShutdown.Add(UBakeTransformToolProperties::StaticClass()->GetFName());
+
+	// Vertex Attribute Paint
+	PropertyModule.RegisterCustomClassLayout(UMeshVertexAttributePaintToolProperties::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&UE::MeshVertexAttributePaintToolBase::FVertexAttributePaintToolDetailCustomization::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UMeshVertexAttributePaintToolProperties::StaticClass()->GetFName());
 }
 
 #undef LOCTEXT_NAMESPACE
