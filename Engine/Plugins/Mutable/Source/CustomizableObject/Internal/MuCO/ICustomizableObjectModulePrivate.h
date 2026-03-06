@@ -20,9 +20,6 @@ public:
 		return FModuleManager::LoadModuleChecked<ICustomizableObjectModulePrivate>("CustomizableObject");
 	}
 	
-	virtual TArray<TStrongObjectPtr<const UScriptStruct>> GetRegisteredExternalOperations() const = 0;
+	virtual TSet<TStrongObjectPtr<const UScriptStruct>> GetRegisteredExternalOperations() const = 0;
 };
-
-
-CUSTOMIZABLEOBJECT_API bool ContainsUObject(const UE::Mutable::FExternalOperation& Operation, const UScriptStruct*& OutExternalType);
 

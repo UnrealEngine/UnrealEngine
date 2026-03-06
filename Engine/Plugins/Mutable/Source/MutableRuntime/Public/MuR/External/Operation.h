@@ -28,13 +28,13 @@ namespace UE::Mutable
 		/** Returns and removes the input from the Context.
 		 *
 		 * Once called the owner is the requester. This allows CopyOrMove to move (see CopyOrMove for details). */
-		MUTABLERUNTIME_API FValueConst GetInput(const FName& Name);
+		MUTABLERUNTIME_API FValueConst GetInput(const FText& Name);
 
 		/** Return the pointer to store the ouput. */
 		MUTABLERUNTIME_API void SetOutput(FValueConst&& Value);
 		
 	private:
-		TMap<const FName, FValueConst> Inputs;
+		TMap<const FString, FValueConst> Inputs;
 
 		FValueConst Output;
 	};
@@ -56,17 +56,14 @@ namespace UE::Mutable
 		
 		virtual ~FExternalOperation() = default;
 
-		/** Name of the operation. */
-		virtual FName GetName() const { return {}; }
-
 		/** Version of the operation. If it differs from the compiled one, it will automatically trigger a compilation. */
 		virtual uint32 GetVersion() const { return 0; }
 		
 		/** Static. It must always return the same inputs. */
-		virtual TArray<TPair<FName, const UScriptStruct*>> GetInputs() const { return {}; }
+		virtual TArray<TPair<FText, const UScriptStruct*>> GetInputs() const { return {}; }
 
 		/** Static. It must always return the same output. */
-		virtual TPair<FName, const UScriptStruct*> GetOutput() const { return {}; }
+		virtual TPair<FText, const UScriptStruct*> GetOutput() const { return {}; }
 
 		/** This function must be pure functional (same inputs, same output). */
 		virtual void Evaluate(FContext& Context) const {}

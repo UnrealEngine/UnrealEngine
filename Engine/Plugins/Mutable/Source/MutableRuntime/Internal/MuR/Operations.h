@@ -545,6 +545,8 @@ namespace UE::Mutable::Private
 
         /** External operation */
 		IS_EXTERNAL,
+
+    	IS_SWITCH,
     
         IS_RANGE_END,
 
@@ -678,13 +680,12 @@ namespace UE::Mutable::Private
 
         typedef ADDRESS_TYPE ADDRESS;
         typedef ADDRESS_TYPE PARAMETER;
-        typedef ADDRESS_TYPE CONSTANT_LIST_PASSTHROUGH_ID;
-        typedef ADDRESS_TYPE CONSTANT_SHAPE_INDEX;
-    	typedef ADDRESS_TYPE CONSTANT_MATRIX_INDEX;
-    	typedef ADDRESS_TYPE CONSTANT_EXTENSIONDATA_INDEX;
-    	typedef ADDRESS_TYPE CONSTANT_NAME_ID;
-    	typedef ADDRESS_TYPE CONSTANT_STRING_INDEX;
-		typedef ADDRESS_TYPE CONSTANT_LIST_UINT32_INDEX;
+        typedef ADDRESS_TYPE CONSTANT_SHAPE;
+    	typedef ADDRESS_TYPE CONSTANT_MATRIX;
+    	typedef ADDRESS_TYPE CONSTANT_NAME;
+    	typedef ADDRESS_TYPE CONSTANT_STRING;
+		typedef ADDRESS_TYPE CONSTANT_LIST_UINT32;
+    	typedef ADDRESS_TYPE CONSTANT_LIST_PASSTHROUGH_ID;
 
         static constexpr uint32 AddressByteCodeOffsetBits = 26;
         static constexpr uint32 MaxAddressByteCodeOffset = (1 << AddressByteCodeOffsetBits) - 1;
@@ -712,7 +713,7 @@ namespace UE::Mutable::Private
 
     	struct MatrixConstantArgs
     	{
-    		CONSTANT_MATRIX_INDEX value;
+    		CONSTANT_MATRIX value;
     	};
 
         struct ResourceConstantArgs
@@ -753,13 +754,13 @@ namespace UE::Mutable::Private
 		{
 			PARAMETER Variable;
 
-			CONSTANT_LIST_UINT32_INDEX ImageParameterNames;
-			CONSTANT_LIST_UINT32_INDEX ImageParameterAddress;
+			CONSTANT_LIST_UINT32 ImageParameterNames;
+			CONSTANT_LIST_UINT32 ImageParameterAddress;
 		};
 
     	struct MaterialSkeletalMeshBreakArgs
     	{
-    		CONSTANT_STRING_INDEX SlotNameStringIndex;
+    		CONSTANT_STRING SlotNameStringIndex;
     		ADDRESS SkeletalMesh;
     	};
 
@@ -1245,7 +1246,7 @@ namespace UE::Mutable::Private
 		{
 			ADDRESS Source;
 			ADDRESS MorphShape;
-			CONSTANT_SHAPE_INDEX VertexSelectionShapeOrBone;
+			CONSTANT_SHAPE VertexSelectionShapeOrBone;
 
 			float Dist, Factor, MaxBoneRadius;
 
@@ -1284,7 +1285,7 @@ namespace UE::Mutable::Private
 
 		struct MeshMorphArgs
 		{
-			CONSTANT_STRING_INDEX Name;
+			CONSTANT_STRING Name;
 			ADDRESS Base;
 			ADDRESS Factor;
 		};
@@ -1362,14 +1363,14 @@ namespace UE::Mutable::Private
 
         	union NameOrUInt32ListIndex
         	{
-        		CONSTANT_NAME_ID NameIndex;
-        		CONSTANT_LIST_UINT32_INDEX ListIndex;
+        		CONSTANT_NAME NameIndex;
+        		CONSTANT_LIST_UINT32 ListIndex;
         	};
         	
             union StringAddressOrUInt32ListAddress
             {
                 ADDRESS StringAddress;
-				CONSTANT_LIST_UINT32_INDEX ListAddress;
+				CONSTANT_LIST_UINT32 ListAddress;
             };
 
             union ResourceIdOrUInt64ListAddress
@@ -1381,13 +1382,13 @@ namespace UE::Mutable::Private
 			union PassthroughIDOrUInt32ListAddress
 			{
 				PASSTHROUGH_ID PassthroughId;
-				CONSTANT_LIST_UINT32_INDEX ListAddress;
+				CONSTANT_LIST_UINT32 ListAddress;
 			};
 
 			union SocketIdOrUInt32ListAddress
 			{
 				uint32 SocketId;
-				CONSTANT_LIST_UINT32_INDEX ListAddress;
+				CONSTANT_LIST_UINT32 ListAddress;
 			};
 
             EnumFlags Flags; 
@@ -1445,7 +1446,7 @@ namespace UE::Mutable::Private
 		{
 			ADDRESS Instance;
 			ADDRESS Material;
-			CONSTANT_STRING_INDEX SlotName;
+			CONSTANT_STRING SlotName;
 		};
     	
     	struct InstanceAddOverlayMaterialArgs
@@ -1453,7 +1454,7 @@ namespace UE::Mutable::Private
     		ADDRESS Instance;
     		ADDRESS Material;
     		
-    		CONSTANT_STRING_INDEX SlotName;
+    		CONSTANT_STRING SlotName;
     	};
 
         struct LayoutPackArgs
@@ -1486,14 +1487,14 @@ namespace UE::Mutable::Private
 		struct MaterialBreakArgs
 		{
 			ADDRESS Material;
-			CONSTANT_STRING_INDEX ParameterName;
+			CONSTANT_STRING ParameterName;
 			int8 LayerIndex;
 		};
 
 		struct MaterialBreakImageParameterArgs
 		{
 			ADDRESS MaterialParameter;
-			CONSTANT_STRING_INDEX ParameterName;
+			CONSTANT_STRING ParameterName;
 			int8 LayerIndex;
 		};
 
@@ -1560,6 +1561,7 @@ namespace UE::Mutable::Private
         case EDataType::Scalar: return EOpType::SC_SWITCH;
         case EDataType::Int: return EOpType::NU_SWITCH;
 		case EDataType::ExtensionData: return EOpType::ED_SWITCH;
+		case EDataType::InstancedStruct: return EOpType::IS_SWITCH;
 
         default:
 			check(false);

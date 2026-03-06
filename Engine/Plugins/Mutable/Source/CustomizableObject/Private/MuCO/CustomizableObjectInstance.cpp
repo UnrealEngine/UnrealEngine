@@ -44,7 +44,6 @@
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
-#include "MuCO/CustomizableObjectResourceDataTypes.h"
 #include "MuCO/LoadUtils.h"
 #include "Serialization/BulkData.h"
 

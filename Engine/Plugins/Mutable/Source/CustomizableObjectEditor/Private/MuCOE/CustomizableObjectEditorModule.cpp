@@ -1161,6 +1161,147 @@ void FCustomizableObjectEditorModule::EnqueueCompileRequest(const TSharedRef<FCo
 }
 
 
+const TMap<FName, FLinearColor>& FCustomizableObjectEditorModule::GetExternalPinTypeColors() const
+{
+	return ExternalTypeTypePinColors;
+}
+
+
+void FCustomizableObjectEditorModule::RegisterExternalOperation(const UScriptStruct* Operation)
+{
+	if (!Operation)
+	{
+		return;
+	}
+	
+	if (!Operation->IsChildOf(UE::Mutable::FExternalOperation::StaticStruct()))
+	{
+		return;
+	}
+	
+	auto Register = [&](const UScriptStruct* ExternalPinType)
+	{
+		if (ExternalPinType->GetCppStructOps()->GetCapabilities().IsAbstract)
+		{
+			return;
+		}
+
+		FName PinType = UEdGraphSchema_CustomizableObject::GetPinCategoryName(ExternalPinType);
+		FLinearColor Color;
+			
+		const FString Hex = ExternalPinType->GetMetaData("PinColor"); // e.g. "#FF00AAFF"
+		if (!Hex.IsEmpty())
+		{
+			Color = FColor::FromHex(Hex);
+		}
+		else
+		{
+			const uint32 Hash = GetTypeHash(PinType.ToString());
+			Color = FLinearColor::MakeRandomSeededColor(Hash);
+		}
+
+		TStrongObjectPtr<const UScriptStruct> StrongExternalPinType = TStrongObjectPtr(ExternalPinType);
+	
+		TStrongObjectPtr<const UScriptStruct>* Result = ExternalTypeCategories.Find(PinType);
+		if (Result && *Result != StrongExternalPinType)
+		{
+			UE_LOGF(LogMutable, Error, "External Pin Type already registered: %ls", *PinType.ToString());
+			return;
+		}
+			
+		ExternalTypeTypePinColors.Add(PinType, Color);
+		ExternalTypeFriendlyName.Add(PinType, ExternalPinType->GetDisplayNameText());
+		ExternalTypeCategories.Add(PinType, StrongExternalPinType);
+			
+		++RegisteredExternalType.FindOrAdd(PinType, 0);
+			
+		check(RegisteredExternalType.Num() == ExternalTypeTypePinColors.Num());
+		check(RegisteredExternalType.Num() == ExternalTypeFriendlyName.Num());
+		check(RegisteredExternalType.Num() == ExternalTypeCategories.Num());
+	};
+	
+	FInstancedStruct InstancedStruct;
+	InstancedStruct.InitializeAs(Operation);
+	
+	const UE::Mutable::FExternalOperation& ExternalOperation = InstancedStruct.Get<UE::Mutable::FExternalOperation>();
+
+	Register(ExternalOperation.GetOutput().Value);
+	
+	for (const TPair<FText, const UScriptStruct*>& Input : ExternalOperation.GetInputs())
+	{
+		Register(Input.Value);
+	}
+}
+
+
+void FCustomizableObjectEditorModule::UnregisterExternalOperation(const UScriptStruct* Operation)
+{
+	if (!Operation)
+	{
+		return;
+	}
+	
+	if (!Operation->IsChildOf(UE::Mutable::FExternalOperation::StaticStruct()))
+	{
+		return;
+	}
+
+	auto Unregister = [&](const UScriptStruct* ExternalPinType)
+	{
+		if (ExternalPinType->GetCppStructOps()->GetCapabilities().IsAbstract)
+		{
+			return;
+		}
+			
+		FName PinType = UEdGraphSchema_CustomizableObject::GetPinCategoryName(ExternalPinType);
+
+		uint32* Count = RegisteredExternalType.Find(PinType);
+		if (!Count)
+		{
+			return;
+		}
+			
+		--*Count;
+		if (*Count == 0)
+		{
+			ExternalTypeTypePinColors.Remove(PinType);
+			ExternalTypeFriendlyName.Remove(PinType);
+			ExternalTypeCategories.Remove(PinType);
+			
+			RegisteredExternalType.Remove(PinType);
+			
+			check(RegisteredExternalType.Num() == ExternalTypeTypePinColors.Num());
+			check(RegisteredExternalType.Num() == ExternalTypeFriendlyName.Num());
+			check(RegisteredExternalType.Num() == ExternalTypeCategories.Num());
+		}
+	};
+	
+	FInstancedStruct InstancedStruct;
+	InstancedStruct.InitializeAs(Operation);
+	
+	const UE::Mutable::FExternalOperation& ExternalOperation = InstancedStruct.Get<UE::Mutable::FExternalOperation>();
+
+	Unregister(ExternalOperation.GetOutput().Value);
+	
+	for (const TPair<FText, const UScriptStruct*>& Input : ExternalOperation.GetInputs())
+	{
+		Unregister(Input.Value);
+	}
+}
+
+
+const TMap<FName, TStrongObjectPtr<const UScriptStruct>>& FCustomizableObjectEditorModule::GetExternalPinTypes() const
+{
+	return ExternalTypeCategories;
+}
+
+
+const TMap<FName, FText>& FCustomizableObjectEditorModule::GetExternalPinFriendlyName() const
+{
+	return ExternalTypeFriendlyName;
+}
+
+
 void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams* Params, bool bSilent, bool bForce)
 {
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();

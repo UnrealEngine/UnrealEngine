@@ -44,7 +44,7 @@
 
 class UCustomizableObjectNodeGroupProjectorParameter;
 class UCONodeSkeletalMeshSectionBase;
-class UCustomizableObjectNodeSwitchBase;
+class UCONodeSwitch;
 class UCustomizableObjectNodeModifierClipWithMesh;
 
 class FCustomizableObjectCompiler;
@@ -1025,5 +1025,5 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 * @param MutableScalarParameter The enum parameter node we want to compare the options against.
  * @return true if the amount of options does match and false otherwise.
  */
-bool DoOptionsMatchEnum(const UCustomizableObjectNodeSwitchBase& InEditorSwitchNode, const UE::Mutable::Private::NodeScalarEnumParameter& MutableScalarParameter);
+bool DoOptionsMatchEnum(const UCONodeSwitch& InEditorSwitchNode, const UE::Mutable::Private::NodeScalarEnumParameter& MutableScalarParameter);
 

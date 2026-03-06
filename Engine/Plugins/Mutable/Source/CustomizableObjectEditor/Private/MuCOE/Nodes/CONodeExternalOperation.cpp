@@ -11,15 +11,15 @@
 FText UCONodeExternalOperation::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	const UE::Mutable::FExternalOperation* Operation = OperationInstancedStruct.GetPtr<UE::Mutable::FExternalOperation>();
-	const FName Name = Operation ? Operation->GetName() : CachedOperationName;
+	const FText Name = Operation ? OperationInstancedStruct.GetScriptStruct()->GetDisplayNameText() : CachedOperationName;
 	
 	if (TitleType == ENodeTitleType::ListView)
 	{
-		return FText::FromName(Name);
+		return Name;
 	}
 	else
 	{
-		return FText::Format(LOCTEXT("External_NodeTitle", "{0}\nExternal"), FText::FromName(Name));
+		return FText::Format(LOCTEXT("External_NodeTitle", "{0}\nExternal"), Name);
 	}
 }
 
@@ -50,29 +50,23 @@ void UCONodeExternalOperation::AllocateDefaultPins(UCustomizableObjectNodeRemapP
 	// Inputs
 	InputPins.Empty();
 	
-	for (TPair<FName, const UScriptStruct*> Pair : Operation->GetInputs())
+	for (TPair<FText, const UScriptStruct*> Pair : Operation->GetInputs())
 	{
-		UCONodeExtenalPinData* PinData = NewObject<UCONodeExtenalPinData>(this);
-		PinData->Name = Pair.Key;
-		
 		const FName Category = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Pair.Value);
 
-		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, Category, Pair.Key, FText::FromName(Pair.Key), PinData);
+		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, Category, FName(Pair.Key.ToString()), Pair.Key);
 		InputPins.Add(Pin);
 	}
 
 	// Output
 	{
-		const TPair<FName, const UScriptStruct*> Pair = Operation->GetOutput();
+		const TPair<FText, const UScriptStruct*> Pair = Operation->GetOutput();
 
-		UCONodeExtenalPinData* PinData = NewObject<UCONodeExtenalPinData>(this);
-		PinData->Name = Pair.Key;
-
-		const FName Category = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Pair.Value);
-		OutputPin = CustomCreatePin(EGPD_Output, Category, Pair.Key, FText::FromName(Pair.Key), PinData);
+		const FName Category = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Pair.Value);	
+		OutputPin = CustomCreatePin(EGPD_Output, Category, FName(Pair.Key.ToString()), Pair.Key);
 	}
 
-	CachedOperationName = Operation->GetName();
+	CachedOperationName = OperationInstancedStruct.GetScriptStruct()->GetDisplayNameText();
 }
 
 

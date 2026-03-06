@@ -56,4 +56,16 @@ namespace UE::Mutable
 	{
 		Private::MeshRemoveVerticesWithCullSet(Mesh.Get(), Vertices, false);
 	}
+
+
+	Private::TManagedPtr<Private::FMesh> FMeshAdapter::GetPrivate()
+	{
+		return Mesh;
+	}
+
+
+	Private::TManagedPtr<const Private::FMesh> FMeshAdapter::GetPrivate() const
+	{
+		return Mesh;
+	}
 }

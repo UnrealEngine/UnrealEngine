@@ -13,6 +13,7 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuCOE/Nodes/CONodeExternalTypeParameter.h"
+#include "MuCOE/Nodes/CONodeSwitch.h"
 #include "MuCOE/Nodes/ExternalTypeCustomization.h"
 #include "MuR/External/FloatAdapter.h"
 #include "MuR/External/MaterialAdapter.h"
@@ -22,6 +23,7 @@
 #include "MuR/External/VectorAdapter.h"
 #include "MuT/NodeExternalOperation.h"
 #include "MuT/NodeExternalParameter.h"
+#include "MuT/NodeExternalSwitch.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -61,15 +63,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> GenerateMutableSou
 			const UE::Mutable::FExternalOperation* Operation = TypedNodeExternal->OperationInstancedStruct.GetPtr<UE::Mutable::FExternalOperation>();
 			if (!Operation)
 			{
-				FText Msg = FText::Format(LOCTEXT("ExternalNotLoaded", "Node is using an external operation which has not been loaded: {0}"), FText::FromName(TypedNodeExternal->CachedOperationName));
-				GenerationContext.Log(Msg, TypedNodeExternal, EMessageSeverity::Error);
-				return;
-			}
-
-			const UScriptStruct* ExternalType;
-			if (ContainsUObject(*Operation, ExternalType))
-			{
-				FText Msg = FText::Format(LOCTEXT("TypeUObject", "Operation contains UObject properties. Operation: {0} Type: {1}"), FText::FromName(TypedNodeExternal->CachedOperationName), FText::FromName(ExternalType->GetFName()));
+				FText Msg = FText::Format(LOCTEXT("ExternalNotLoaded", "Node is using an external operation which has not been loaded: {0}"), TypedNodeExternal->CachedOperationName);
 				GenerationContext.Log(Msg, TypedNodeExternal, EMessageSeverity::Error);
 				return;
 			}
@@ -78,19 +72,19 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> GenerateMutableSou
             				
             ExternalNode->OperationInstancedStruct = TypedNodeExternal->OperationInstancedStruct;
 
-            TArray<TPair<FName, const UScriptStruct*>> Inputs = Operation->GetInputs();
-            for (const TPair<FName, const UScriptStruct*>& Pair : Inputs)
+            TArray<TPair<FText, const UScriptStruct*>> Inputs = Operation->GetInputs();
+            for (const TPair<FText, const UScriptStruct*>& Pair : Inputs)
             {
-            	const FName& InputName = Pair.Key;
+            	const FText& InputName = Pair.Key;
             
             	const FEdGraphPinReference* InputResult = TypedNodeExternal->InputPins.FindByPredicate([&](const FEdGraphPinReference& Element)
             	{
-            		return TypedNodeExternal->GetPinData<UCONodeExtenalPinData>(*Element.Get()).Name == InputName;
+            		return Element.Get()->PinFriendlyName.EqualTo(InputName);
             	});
         
             	if (!InputResult)
             	{
-            		FText Msg = FText::Format(LOCTEXT("ExternalInputNotFound", "Can not find input in external operation: {0}"), FText::FromName(InputName));
+            		FText Msg = FText::Format(LOCTEXT("ExternalInputNotFound", "Can not find input in external operation: {0}"), InputName);
             		GenerationContext.Log(Msg, TypedNodeExternal, EMessageSeverity::Error);
             		continue;
             	}
@@ -98,7 +92,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> GenerateMutableSou
             	const UEdGraphPin* ConnectedPin = FollowInputPin(*InputResult->Get());
             	if (!ConnectedPin)
             	{
-            		FText Msg = FText::Format(LOCTEXT("ExternalInputNotConnected", "External operation input not connected: {0}"), FText::FromName(InputName));
+            		FText Msg = FText::Format(LOCTEXT("ExternalInputNotConnected", "External operation input not connected: {0}"), InputName);
             		GenerationContext.Log(Msg, TypedNodeExternal, EMessageSeverity::Error);
             		continue;
             	}
@@ -144,6 +138,78 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> GenerateMutableSou
 		}();		
 	}
 
+	if (const UCONodeSwitch* NodeSwitch = Cast<UCONodeSwitch>(EditorNode))
+	{
+		// Using a lambda so control flow is easier to manage.
+		Result = [&]() -> UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal>
+		{
+			const UEdGraphPin* SwitchParameter = NodeSwitch->SwitchParameterPinReference.Get();
+
+			// Check Switch Parameter arity preconditions.
+			if (const int32 NumParameters = FollowInputPinArray(*SwitchParameter).Num();
+				NumParameters != 1)
+			{
+				const FText Message = NumParameters
+					? LOCTEXT("NoEnumParamInSwitch", "Switch nodes must have an enum switch parameter. Please connect an enum and refresh the switch node.")
+					: LOCTEXT("InvalidEnumInSwitch", "Switch nodes must have a single enum with all the options inside. Please remove all the enums but one and refresh the switch node.");
+
+				GenerationContext.Log(Message, Node);
+				return nullptr;
+			}
+
+			const UEdGraphPin* EnumPin = FollowInputPin(*SwitchParameter);
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> SwitchParam = GenerateMutableSourceFloat(EnumPin, GenerationContext);
+
+			// Switch Param not generated
+			if (!SwitchParam)
+			{
+				// Warn about a failure.
+				if (EnumPin)
+				{
+					const FText Message = LOCTEXT("FailedToGenerateSwitchParam", "Could not generate switch enum parameter. Please refresh the switch node and connect an enum.");
+					GenerationContext.Log(Message, Node);
+				}
+
+				return nullptr;
+			}
+
+			if (SwitchParam->GetType() != UE::Mutable::Private::NodeScalarEnumParameter::GetStaticType())
+			{
+				const FText Message = LOCTEXT("WrongSwitchParamType", "Switch parameter of incorrect type.");
+				GenerationContext.Log(Message, Node);
+
+				return nullptr;
+			}
+
+			{
+				const UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
+				
+				if (!DoOptionsMatchEnum(*NodeSwitch, *EnumParameter))
+				{
+					const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different options. Please refresh the switch node to make sure the outcomes are labeled properly.");
+					GenerationContext.Log(Message, Node);
+					Node->SetRefreshNodeWarning();
+				}
+			}
+
+			const int32 NumSwitchOptions = NodeSwitch->SwitchPins.Num();
+				
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternalSwitch> SwitchNode = new UE::Mutable::Private::NodeExternalSwitch;
+			SwitchNode->Parameter = SwitchParam;
+			SwitchNode->Options.SetNum(NumSwitchOptions);
+
+			for (int SelectorIndex = 0; SelectorIndex < NumSwitchOptions; ++SelectorIndex)
+			{
+				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*NodeSwitch->SwitchPins[SelectorIndex].Get()))
+				{
+					SwitchNode->Options[SelectorIndex] = GenerateMutableSourceExternal(ConnectedPin, GenerationContext, Options);
+				}
+			}
+
+			return SwitchNode;
+		}(); // invoke lambda.
+	}
+	
 	if (const UCONodeExternalTypeParameter* TypeNodeExternalParameter = Cast<UCONodeExternalTypeParameter>(EditorNode))
 	{
 		FString ParameterName = TypeNodeExternalParameter->GetParameterName(&GenerationContext.MacroNodesStack);

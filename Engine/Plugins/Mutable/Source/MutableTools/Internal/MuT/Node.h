@@ -162,6 +162,7 @@ namespace UE::Mutable::Private
 			External,
 			ExternalOperation,
 			ExternalParameter,
+			ExternalSwitch,
 			
 			ExtensionData,
 			ExtensionDataConstant,

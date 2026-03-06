@@ -51,7 +51,6 @@
 
 #include "ExternalOperationProvider.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
-#include "MuCO/CustomizableObjectResourceDataTypes.h"
 #include "MuCO/CustomizableObjectSkeletalMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObject)

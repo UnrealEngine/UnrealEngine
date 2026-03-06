@@ -2,7 +2,6 @@
 
 #include "GenerateMutableSourceTransform.h"
 
-#include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTransformConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTransformParameter.h"

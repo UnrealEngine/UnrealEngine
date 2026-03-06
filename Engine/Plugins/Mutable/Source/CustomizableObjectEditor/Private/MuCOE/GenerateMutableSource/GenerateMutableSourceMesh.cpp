@@ -35,7 +35,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorphStackDefinition.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshape.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshapeCommon.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMeshSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
@@ -66,6 +65,7 @@
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuCOE/Nodes/CONodeRemoveMesh.h"
 #include "MuCOE/Nodes/CONodeTransformInMesh.h"
+#include "MuCOE/Nodes/CONodeSwitch.h"
 #include "MuT/NodeMeshClipWithMesh.h"
 #include "MuT/NodeMeshExternal.h"
 #include "MuT/NodeMeshRemoveMesh.h"
@@ -2853,7 +2853,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		}
 	}
 
-	else if (const UCustomizableObjectNodeMeshSwitch* TypedNodeMeshSwitch = Cast<UCustomizableObjectNodeMeshSwitch>(Node))
+	else if (const UCONodeSwitch* TypedNodeMeshSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Mesh))
 	{
 		// Using a lambda so control flow is easier to manage.
 		Result = [&]()

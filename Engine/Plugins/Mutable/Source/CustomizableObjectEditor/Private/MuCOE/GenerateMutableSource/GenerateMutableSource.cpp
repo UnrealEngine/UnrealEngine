@@ -33,8 +33,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureLayer.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureProject.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeTextureSwitch.h"
-#include "MuCOE/Nodes/CustomizableObjectNodePassThroughTextureSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureToChannels.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureTransform.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureSaturate.h"
@@ -51,8 +49,8 @@
 #include "PlatformInfo.h"
 #include "Math/NumericLimits.h"
 #include "Hash/CityHash.h"
-#include "MuCO/CustomizableObjectResourceDataTypes.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeGroupProjectorParameter.h"
+#include "MuCOE/Nodes/CONodeSwitch.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -496,7 +494,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 		}
 	}
 
-	else if (const UCustomizableObjectNodeTextureSwitch* TypedNodeSwitch = Cast<UCustomizableObjectNodeTextureSwitch>(Node))
+	else if (const UCONodeSwitch* TypedNodeSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Texture))
 	{
 		for (int SelectorIndex = 0; !Result && SelectorIndex < TypedNodeSwitch->SwitchPins.Num(); ++SelectorIndex)
 		{
@@ -507,7 +505,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 		}
 	}
 
-	else if (const UCustomizableObjectNodePassThroughTextureSwitch* TypedNodePassThroughSwitch = Cast<UCustomizableObjectNodePassThroughTextureSwitch>(Node))
+	else if (const UCONodeSwitch* TypedNodePassThroughSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough))
 	{
 		for (int32 SelectorIndex = 0; !Result && SelectorIndex < TypedNodePassThroughSwitch->SwitchPins.Num(); ++SelectorIndex)
 		{
@@ -835,7 +833,7 @@ uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& SourceMetad
 }
 
 
-bool DoOptionsMatchEnum(const UCustomizableObjectNodeSwitchBase& InEditorSwitchNode,
+bool DoOptionsMatchEnum(const UCONodeSwitch& InEditorSwitchNode,
 	const UE::Mutable::Private::NodeScalarEnumParameter& MutableScalarParameter)
 {
 	// todo: use the actual UEditor CO node once the issue UE-294591 is resolved. Currently we do need to use the core node as GenerateMutableSource is

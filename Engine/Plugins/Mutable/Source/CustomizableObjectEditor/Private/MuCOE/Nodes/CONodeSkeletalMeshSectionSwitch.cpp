@@ -10,13 +10,10 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-FName UCONodeSkeletalMeshSectionSwitch::GetCategory() const
-{
-	return UEdGraphSchema_CustomizableObject::PC_MeshSection;
-}
-
 void UCONodeSkeletalMeshSectionSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
+	PinType = UEdGraphSchema_CustomizableObject::PC_MeshSection;
+
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::FixMaterialPinsRename)

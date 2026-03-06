@@ -10,6 +10,7 @@
 #include "MuR/External/VectorAdapter.h"
 #include "MuT/NodeExternalOperation.h"
 #include "MuT/NodeExternalParameter.h"
+#include "MuT/NodeExternalSwitch.h"
 
 
 namespace UE::Mutable::Private
@@ -51,6 +52,13 @@ namespace UE::Mutable::Private
 			{
 				Ptr<const NodeExternalParameter> Parameter = static_pointer_cast<const NodeExternalParameter>(ExternalNode);
 				GenerateExternal_Parameter(OutResult, Options, Parameter);
+				break;
+			}
+			
+		case Node::EType::ExternalSwitch:
+			{
+				Ptr<const NodeExternalSwitch> Parameter = static_pointer_cast<const NodeExternalSwitch>(ExternalNode);
+				GenerateExternal_Switch(OutResult, Options, Parameter);
 				break;
 			}
 			
@@ -186,28 +194,28 @@ namespace UE::Mutable::Private
 	}
 
 
-	void CodeGenerator::GenerateExternal_Parameter(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options,	const Ptr<const NodeExternalParameter>& ExtensionNode)
+	void CodeGenerator::GenerateExternal_Parameter(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options,	const Ptr<const NodeExternalParameter>& ExternalNode)
 	{
 		Ptr<ASTOpParameter> Op;
 
 		Ptr<ASTOpParameter>* Found = nullptr;
 		{
 			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
-			Found = FirstPass.ParameterNodes.GenericParametersCache.Find(ExtensionNode.get());
+			Found = FirstPass.ParameterNodes.GenericParametersCache.Find(ExternalNode.get());
 			if (!Found)
 			{
 				FParameterDesc Param;
-				Param.Name = ExtensionNode->Name;
-				bool bParseOk = FGuid::Parse(ExtensionNode->UID, Param.UID);
+				Param.Name = ExternalNode->Name;
+				bool bParseOk = FGuid::Parse(ExternalNode->UID, Param.UID);
 				check(bParseOk);
 				Param.Type = EParameterType::InstancedStruct;
-				Param.DefaultValue.Set<FParamInstancedStructType>(ExtensionNode->DefaultValue);
+				Param.DefaultValue.Set<FParamInstancedStructType>(ExternalNode->DefaultValue);
 
 				Op = new ASTOpParameter();
 				Op->Type = EOpType::IS_PARAMETER;
 				Op->Parameter = Param;
 
-				FirstPass.ParameterNodes.GenericParametersCache.Add(ExtensionNode.get(), Op);
+				FirstPass.ParameterNodes.GenericParametersCache.Add(ExternalNode.get(), Op);
 			}
 			else
 			{
@@ -218,7 +226,7 @@ namespace UE::Mutable::Private
 		if (!Found)
 		{
 			// Generate the code for the ranges
-			for (int32 RangeIndex = 0; RangeIndex < ExtensionNode->Ranges.Num(); ++RangeIndex)
+			for (int32 RangeIndex = 0; RangeIndex < ExternalNode->Ranges.Num(); ++RangeIndex)
 			{
 				FGenericGenerationOptions GenericOptions;
 
@@ -244,11 +252,72 @@ namespace UE::Mutable::Private
 				}
 				
 				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, GenericOptions, ExtensionNode->Ranges[RangeIndex]);
+				GenerateRange(rangeResult, GenericOptions, ExternalNode->Ranges[RangeIndex]);
 				Op->Ranges.Emplace(Op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 		}
 
 		OutResult.Op = Op;
+	}
+
+
+	void CodeGenerator::GenerateExternal_Switch(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternalSwitch>& ExternalNode)
+	{
+		if (ExternalNode->Options.Num() == 0)
+		{
+			// No options in the switch!
+			Ptr<ASTOp> MissingOp = GenerateMissingExternalCode(TEXT("Switch option"),
+				ExternalNode->GetMessageContext());
+			
+			OutResult.Op = MissingOp;
+			return;
+		}
+
+		Ptr<ASTOpSwitch> Op = new ASTOpSwitch();
+		Op->Type = EOpType::IS_SWITCH;
+
+		// Variable value
+		if (ExternalNode->Parameter)
+		{
+			FScalarGenerationResult ParamResult;
+			GenerateScalar(ParamResult, Options.GetGenericOptions(), ExternalNode->Parameter.get());
+			Op->Variable = ParamResult.op;
+		}
+		else
+		{
+			// This argument is required
+			Op->Variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, ExternalNode->GetMessageContext());
+		}
+
+		// Options
+		for (int32 OptionIndex = 0; OptionIndex < ExternalNode->Options.Num(); ++OptionIndex)
+		{
+			Ptr<ASTOp> Branch;
+			if (ExternalNode->Options[OptionIndex])
+			{
+				FExternalGenerationResult ChildResult;
+				GenerateExternal(ChildResult, Options, ExternalNode->Options[OptionIndex].get());
+				Branch = ChildResult.Op;
+			}
+			else
+			{
+				// This argument is required
+				Branch = GenerateMissingExternalCode(TEXT("Switch option"), ExternalNode->GetMessageContext());
+			}
+			
+			Op->Cases.Emplace(static_cast<int16_t>(OptionIndex), Op, Branch);
+		}
+
+		OutResult.Op = Op;
+	}
+	
+	
+	Ptr<ASTOp> CodeGenerator::GenerateMissingExternalCode(const TCHAR* StrWhere, const void* ErrorContext)
+	{
+		// Log a warning
+		const FString Msg = FString::Printf(TEXT("Required connection not found: %s"), StrWhere);
+		ErrorLog->Add(Msg, ELMT_ERROR, ErrorContext);
+		
+		return {};
 	}
 }

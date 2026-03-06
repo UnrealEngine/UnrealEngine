@@ -2,19 +2,14 @@
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceSurface.h"
 
-#include <MuCOE/Nodes/CONodeSkeletalMeshSection.h>
-#include <MuCOE/Nodes/CONodeSkeletalMeshSectionSwitch.h>
-#include <MuCOE/Nodes/CONodeSkeletalMeshSectionVariation.h>
-
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/StaticMesh.h"
 #include "Modules/ModuleManager.h"
-
 #include "GPUSkinVertexFactory.h"
 #include "Rendering/SkeletalMeshLODModel.h"
-
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
+#include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceGroupProjector.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMesh.h"
@@ -26,9 +21,11 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSectionVariation.h"
+#include "MuCOE/Nodes/CONodeSwitch.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeMeshFormat.h"
-#include "MuT/NodeMaterialModify.h"
 #include "MuT/NodeSurfaceSwitch.h"
 #include "MuT/NodeSurfaceVariation.h"
 
@@ -264,7 +261,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 		}
 	}
 
-	else if (const UCONodeSkeletalMeshSectionSwitch* TypedNodeSwitch = Cast<UCONodeSkeletalMeshSectionSwitch>(Node))
+	else if (const UCONodeSwitch* TypedNodeSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_MeshSection))
 	{
 		// Using a lambda so control flow is easier to manage.
 		Result = [&]()

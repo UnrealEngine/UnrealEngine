@@ -8,17 +8,6 @@
 
 
 UCLASS()
-class UCONodeExtenalPinData : public UCustomizableObjectNodePinData
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY()
-	FName Name;
-};
-
-
-UCLASS()
 class UCONodeExternalOperation : public UCustomizableObjectNode
 {
 	GENERATED_BODY()
@@ -43,5 +32,5 @@ public:
 	
 	/** In case of the operation not being loaded, the node uses this cached name so we can at least show the user which operation it was. */
 	UPROPERTY()
-	FName CachedOperationName;
+	FText CachedOperationName;
 };

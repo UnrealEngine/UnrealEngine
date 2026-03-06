@@ -53,7 +53,7 @@ FText UCustomizableObjectNodeExposePin::GetNodeTitle(ENodeTitleType::Type TitleT
 
 	if (TitleType == ENodeTitleType::ListView)
 	{
-		NodeTitle = LOCTEXT("Expose_Pin_Title_ListView", "Export {PinType} Pin");
+		NodeTitle = LOCTEXT("Expose_Pin_Title_ListView", "{PinType} Export");
 	}
 	else if (TitleType == ENodeTitleType::EditableTitle)
 	{
@@ -61,7 +61,7 @@ FText UCustomizableObjectNodeExposePin::GetNodeTitle(ENodeTitleType::Type TitleT
 	}
 	else
 	{
-		NodeTitle = LOCTEXT("Expose_Pin_Title", "{NodeName}\nExport {PinType} Pin");
+		NodeTitle = LOCTEXT("Expose_Pin_Title", "{NodeName}\n{PinType} Export");
 	}
 
 	return FText::Format(NodeTitle, Args);

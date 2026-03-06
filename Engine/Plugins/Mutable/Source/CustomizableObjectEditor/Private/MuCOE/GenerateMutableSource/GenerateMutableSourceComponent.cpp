@@ -15,7 +15,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentPassthroughMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeComponentSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
@@ -32,6 +31,7 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCOE/Nodes/CONodeSwitch.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -227,7 +227,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 		Result = ComponentNode;
 	}
 	
-	else if (const UCustomizableObjectNodeComponentSwitch* TypedNodeSwitch = Cast<UCustomizableObjectNodeComponentSwitch>(Node))
+	else if (const UCONodeSwitch* TypedNodeSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Component))
 	{
 		// Using a lambda so control flow is easier to manage.
 		Result = [&]()

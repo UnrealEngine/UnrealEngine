@@ -23,4 +23,10 @@ public:
 	}
 	
 	virtual void EnqueueCompileRequest(const TSharedRef<FCompilationRequest>& InCompilationRequest, bool bForceRequest = false) = 0;
+	
+	virtual const TMap<FName, FLinearColor>& GetExternalPinTypeColors() const = 0;
+
+	virtual const TMap<FName, FText>& GetExternalPinFriendlyName() const = 0;
+	
+	virtual const TMap<FName, TStrongObjectPtr<const UScriptStruct>>& GetExternalPinTypes() const = 0;
 };

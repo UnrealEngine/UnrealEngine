@@ -5,45 +5,41 @@
 #include "PrimitiveSphere.h"
 #include "MuR/External/MeshAdapter.h"
 
-
-const FName FMeshClipSphere::NameInputMesh = TEXT("Mesh");
-
-const FName FMeshClipSphere::NameInputPrimitiveSphere = TEXT("Sphere");
+#define LOCTEXT_NAMESPACE "MutableExtensionExample"
 
 
-FName FMeshClipSphere::GetName() const
+const FText FMeshClipSphere::TextInputMesh = LOCTEXT("Mesh", "Mesh");
+
+const FText FMeshClipSphere::TextInputPrimitiveSphere = LOCTEXT("Sphere", "Sphere");
+
+
+TArray<TPair<FText, const UScriptStruct*>> FMeshClipSphere::GetInputs() const
 {
-	return TEXT("Mesh Clip With Sphere");
-}
+	TArray<TPair<FText, const UScriptStruct*>> Inputs;
 
-
-TArray<TPair<FName, const UScriptStruct*>> FMeshClipSphere::GetInputs() const
-{
-	TArray<TPair<FName, const UScriptStruct*>> Inputs;
-
-	Inputs.Emplace(NameInputMesh, UE::Mutable::FMeshAdapter::StaticStruct());
-	Inputs.Emplace(NameInputPrimitiveSphere, FPrimitiveSphere::StaticStruct());
+	Inputs.Emplace(TextInputMesh, UE::Mutable::FMeshAdapter::StaticStruct());
+	Inputs.Emplace(TextInputPrimitiveSphere, FPrimitiveSphere::StaticStruct());
 	
 	return Inputs;
 }
 
 
-TPair<FName, const UScriptStruct*> FMeshClipSphere::GetOutput() const
+TPair<FText, const UScriptStruct*> FMeshClipSphere::GetOutput() const
 {
-	return MakeTuple(TEXT("Mesh"), UE::Mutable::FMeshAdapter::StaticStruct());
+	return MakeTuple(LOCTEXT("Mesh", "Mesh"), UE::Mutable::FMeshAdapter::StaticStruct());
 }
 
 
 void FMeshClipSphere::Evaluate(UE::Mutable::FContext& Context) const
 {
 	// Since we are going to edit the Mesh input, we need to make it non-constant using the CopyOrMove.
-	UE::Mutable::FValue InputMesh = UE::Mutable::CopyOrMove(Context.GetInput(NameInputMesh));
+	UE::Mutable::FValue InputMesh = UE::Mutable::CopyOrMove(Context.GetInput(TextInputMesh));
 
 	// Cast the input to a Mesh Adapter.
 	UE::Mutable::FMeshAdapter& Mesh = InputMesh.Get<UE::Mutable::FMeshAdapter>();
 
 	// Get the Primitive input
-	UE::Mutable::FValueConst InputSphere = Context.GetInput(NameInputPrimitiveSphere);
+	UE::Mutable::FValueConst InputSphere = Context.GetInput(TextInputPrimitiveSphere);
 	const FPrimitiveSphere& PrimitiveSphere = InputSphere.Get<FPrimitiveSphere>();
 	
 	TBitArray<> VerticesToClip;
@@ -64,3 +60,6 @@ void FMeshClipSphere::Evaluate(UE::Mutable::FContext& Context) const
 	// Output the modified Mesh Adapter.
 	Context.SetOutput(MoveTemp(InputMesh));
 }
+
+
+#undef LOCTEXT_NAMESPACE

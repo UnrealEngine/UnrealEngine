@@ -7,14 +7,10 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeColorSwitch)
 
-#define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
-
-FName UCustomizableObjectNodeColorSwitch::GetCategory() const
+void UCustomizableObjectNodeColorSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
-	return UEdGraphSchema_CustomizableObject::PC_Color;
+	PinType = UEdGraphSchema_CustomizableObject::PC_Color;
+
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 }
-
-
-#undef LOCTEXT_NAMESPACE
-

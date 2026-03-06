@@ -1452,7 +1452,9 @@ enum class ECustomizableObjectVersions : int32
 	AssetUserDataPassthroughObject2,
 
 	NewProgramAddressFormat,
-
+	
+	IS_SWITCH,
+	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

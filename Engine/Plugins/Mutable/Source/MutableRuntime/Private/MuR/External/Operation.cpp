@@ -5,9 +5,9 @@
 
 namespace UE::Mutable
 {
-	FValueConst FContext::GetInput(const FName& Name)
+	FValueConst FContext::GetInput(const FText& Name)
 	{
-		return Inputs.FindAndRemoveChecked(Name);
+		return Inputs.FindAndRemoveChecked(Name.ToString());
 	}
 
 	void FContext::SetOutput(FValueConst&& Value)

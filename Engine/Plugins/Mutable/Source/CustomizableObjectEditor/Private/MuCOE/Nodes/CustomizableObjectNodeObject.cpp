@@ -3,6 +3,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 
 #include "CustomizableObjectNodeStaticString.h"
+#include "CONodeSwitch.h"
 #include "MuCO/ICustomizableObjectModule.h"
 #include "MuCO/CustomizableObjectExtension.h"
 #include "MuCO/CustomizableObjectPrivate.h"
@@ -19,7 +20,6 @@
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
-#include "MuCOE/Nodes/CONodeSkeletalMeshSectionSwitch.h"
 #include "Settings/EditorStyleSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeObject)
@@ -346,7 +346,7 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 
 					NodeComponentMeshAddTo = CreateNodeComponent(NodeMaterial->MeshComponentName_DEPRECATED);
 				}
-				else if (UCONodeSkeletalMeshSectionSwitch* NodeMaterialSwitch = Cast<UCONodeSkeletalMeshSectionSwitch>(LinkedNode))
+				else if (const UCONodeSwitch* NodeMaterialSwitch = CastSwitch(LinkedNode, UEdGraphSchema_CustomizableObject::PC_MeshSection))
 				{
 					bFixNode = true;
 

@@ -10,9 +10,11 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-FName UCustomizableObjectNodeMeshSwitch::GetCategory() const
+void UCustomizableObjectNodeMeshSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
-	return UEdGraphSchema_CustomizableObject::PC_Mesh;
+	PinType = UEdGraphSchema_CustomizableObject::PC_Mesh;
+	
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 }
 
 

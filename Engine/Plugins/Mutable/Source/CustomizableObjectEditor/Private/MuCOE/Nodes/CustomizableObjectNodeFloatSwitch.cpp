@@ -10,9 +10,12 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-FName UCustomizableObjectNodeFloatSwitch::GetCategory() const
+void UCustomizableObjectNodeFloatSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
-	return UEdGraphSchema_CustomizableObject::PC_Float;
+	PinType = UEdGraphSchema_CustomizableObject::PC_Float;
+	
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
 }
 
 

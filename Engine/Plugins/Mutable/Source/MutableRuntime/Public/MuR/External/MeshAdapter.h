@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuR/Image.h"
+#include "MuR/ManagedPointer.h"
 
 #include "MeshAdapter.generated.h"
 
@@ -40,6 +40,10 @@ namespace UE::Mutable
 		MUTABLERUNTIME_API void SetVertex(int32 Index, const FVector3f& Vertex);
 		
 		MUTABLERUNTIME_API void RemoveVertices(const TBitArray<>& Vertices);
+		
+		// Internal use only. Use at your own risk. Public API not maintained.
+		MUTABLERUNTIME_API Private::TManagedPtr<Private::FMesh> GetPrivate();
+		MUTABLERUNTIME_API Private::TManagedPtr<const Private::FMesh> GetPrivate() const;
 		
 	private:
 		Private::TManagedPtr<Private::FMesh> Mesh;

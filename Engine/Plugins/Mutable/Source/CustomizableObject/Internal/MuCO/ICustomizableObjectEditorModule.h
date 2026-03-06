@@ -139,5 +139,9 @@ public:
 	/** Add a CO to the pending - load list.COs need to wait until all related objects are fully loaded before being able
 	 * to do things like check-if-up-to-date or compile. */
 	virtual void AddPendingLoad(UCustomizableObject* Object) = 0;
+
+	virtual void RegisterExternalOperation(const UScriptStruct* Operation) = 0;
+
+	virtual void UnregisterExternalOperation(const UScriptStruct* Operation) = 0;
 };
  

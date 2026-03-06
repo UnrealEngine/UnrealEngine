@@ -339,6 +339,7 @@ namespace UE::Mutable::Private
 
 		TEXT("IS_PARAMETER"),
 		TEXT("IS_EXTERNAL"),
+		TEXT("IS_SWITCH"),
 	};
 
 	static_assert(UE_ARRAY_COUNT(s_opNames) == int32(EOpType::COUNT));

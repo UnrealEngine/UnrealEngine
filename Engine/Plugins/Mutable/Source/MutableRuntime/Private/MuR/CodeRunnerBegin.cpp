@@ -92,7 +92,7 @@ namespace UE::Mutable::Private
 		{
 			return;
 		}
-
+		
 		Items.Push(Item);
 	}
  
@@ -555,6 +555,7 @@ namespace UE::Mutable::Private
 			case EOpType::NU_SWITCH:
 			case EOpType::SC_SWITCH:
 			case EOpType::MI_SWITCH:
+			case EOpType::IS_SWITCH:
 				{
 					const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
@@ -615,6 +616,7 @@ namespace UE::Mutable::Private
 									case EDataType::Mesh:			
 									case EDataType::Image:			
 									case EDataType::Layout:			
+									case EDataType::InstancedStruct:			
 										StoreNone(Item);
 										break;
 								
@@ -726,6 +728,7 @@ namespace UE::Mutable::Private
 								case EDataType::Mesh:
 								case EDataType::Image:
 								case EDataType::Layout:
+								case EDataType::InstancedStruct:
 									StoreNone(Item);
 									break;
 
@@ -2807,7 +2810,7 @@ namespace UE::Mutable::Private
 
 					const FExternalOperation* Operation = OperationInstancedStruct.GetPtr<FExternalOperation>();
 
-					const TArray<TPair<FName, const UScriptStruct*>>& Inputs = Operation->GetInputs();
+					const TArray<TPair<FText, const UScriptStruct*>>& Inputs = Operation->GetInputs();
 					if (Inputs.Num() != Args.NumOperants)
 					{
 						StoreNone(Item);
@@ -2818,7 +2821,7 @@ namespace UE::Mutable::Private
 					{
 					case 0:
 						{
-							PushOp(FScheduledOpInline(Item.At, 1));
+							PushOp(FScheduledOpInline(Item.At, 1, Item.ExecutionIndex, false));
 
 							for (int32 Index = 0; Index < Args.NumOperants; ++Index)
 							{

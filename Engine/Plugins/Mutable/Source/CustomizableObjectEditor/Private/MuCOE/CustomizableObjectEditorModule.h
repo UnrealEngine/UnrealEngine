@@ -78,7 +78,12 @@ public:
 
 	// ICustomizableObjectEditorModulePrivate interface
 	virtual void EnqueueCompileRequest(const TSharedRef<FCompilationRequest>& InCompilationRequest, bool bForceRequest = false) override;
-
+	virtual const TMap<FName, FLinearColor>& GetExternalPinTypeColors() const override;
+	virtual void RegisterExternalOperation(const UScriptStruct* Operation) override;
+	virtual void UnregisterExternalOperation(const UScriptStruct* Operation) override;
+	virtual const TMap<FName, TStrongObjectPtr<const UScriptStruct>>& GetExternalPinTypes() const override;
+	virtual const TMap<FName, FText>& GetExternalPinFriendlyName() const override;
+	
 	// FTickableGameObject interface
 	virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Conditional; };
 	virtual bool IsTickable() const override;
@@ -94,6 +99,15 @@ private:
 
 	/** List of registered custom details to remove later. */
 	TArray<FName> RegisteredCustomDetails;
+
+	/** How many times a pin type has been registered. */
+	TMap<FName, uint32> RegisteredExternalType;
+	
+	TMap<FName, FLinearColor> ExternalTypeTypePinColors;
+	
+	TMap<FName, FText> ExternalTypeFriendlyName;
+	
+	TMap<FName, TStrongObjectPtr<const UScriptStruct>> ExternalTypeCategories;
 
 	virtual void OnUpstreamCOsLoaded(UCustomizableObject* Object) const;
 	

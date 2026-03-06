@@ -2,21 +2,22 @@
 
 #pragma once
 
-#include "MuCOE/Nodes/CustomizableObjectNodeSwitchBase.h"
+#include "MuCOE/Nodes/CONodeSwitch.h"
 
 #include "CustomizableObjectNodeFloatSwitch.generated.h"
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
 
-UCLASS(MinimalAPI)
-class UCustomizableObjectNodeFloatSwitch : public UCustomizableObjectNodeSwitchBase
+// DEPRECATED
+UCLASS(NotPlaceable, HideDropdown)
+class UCustomizableObjectNodeFloatSwitch : public UCONodeSwitch
 {
 public:
 	GENERATED_BODY()
 
-	// UCustomizableObjectNodeSwitchBase interface
-	UE_API virtual FName GetCategory() const override;
+	// UCustomizableObjectNodeSwitch interface
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 };
 
 #undef UE_API

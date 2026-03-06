@@ -79,6 +79,7 @@ namespace UE::Mutable::Private
         case EOpType::IN_SWITCH:
 		case EOpType::ED_SWITCH:
 		case EOpType::MI_SWITCH:
+		case EOpType::IS_SWITCH:
         {
 			const uint8* Data = program.GetOpArgsPointer(at);
 			

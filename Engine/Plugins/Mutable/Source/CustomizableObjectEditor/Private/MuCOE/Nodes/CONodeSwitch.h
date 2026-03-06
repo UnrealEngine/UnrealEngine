@@ -4,7 +4,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
-#include "CustomizableObjectNodeSwitchBase.generated.h"
+#include "CONodeSwitch.generated.h"
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
@@ -20,8 +20,8 @@ namespace UE::Mutable::Private
 	class NodeScalarEnumParameter;
 }
 
-UCLASS(MinimalAPI, Abstract)
-class UCustomizableObjectNodeSwitchBase : public UCustomizableObjectNode
+UCLASS()
+class UCONodeSwitch : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
@@ -31,14 +31,14 @@ public:
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;
 	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
-
+	
 	// UCustomizableObjectNode interface
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	virtual void PostBackwardsCompatibleFixup() override;
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
 	/** Get the output pin category. Override. */
-	virtual FName GetCategory() const PURE_VIRTUAL(UCustomizableObjectNodeSwitchBase::GetCategory, return {}; );
+	virtual FName GetCategory() const;
 
 	/** Get the ouput pin name. Override. */
 	virtual FString GetOutputPinName() const;
@@ -54,6 +54,12 @@ public:
 	
 	UPROPERTY()
 	TArray<FEdGraphPinReference> SwitchPins;
+
+	UPROPERTY()
+	FName PinType;
 };
+
+
+const UCONodeSwitch* CastSwitch(const UEdGraphNode* Node, FName Type);
 
 #undef UE_API

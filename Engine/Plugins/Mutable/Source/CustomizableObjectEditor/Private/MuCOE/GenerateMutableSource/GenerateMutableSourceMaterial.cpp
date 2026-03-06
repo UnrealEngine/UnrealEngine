@@ -26,7 +26,6 @@
 #include "MuCOE/Nodes/CONodeMaterialBreak.h"
 #include "MuCOE/Nodes/CONodeMaterialConstant.h"
 #include "MuCOE/Nodes/CONodeMaterialModify.h"
-#include "MuCOE/Nodes/CONodeMaterialSwitch.h"
 #include "MuCOE/Nodes/CONodeMaterialVariation.h"
 #include "MuCO/LoadUtils.h"
 #include "MuT/NodeImageFormat.h"
@@ -44,6 +43,7 @@
 #include "Materials/MaterialInstance.h"
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshBreak.h"
+#include "MuCOE/Nodes/CONodeSwitch.h"
 #include "MuT/NodeMaterialExternal.h"
 #include "MuT/NodeMaterialSkeletalMeshBreak.h"
 
@@ -486,7 +486,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 		Result = MaterialNode;
 	}
 
-	else if (const UCONodeMaterialSwitch* TypedNodeMaterialSwitch = Cast<UCONodeMaterialSwitch>(Node))
+	else if (const UCONodeSwitch* TypedNodeMaterialSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Material))
 	{
 		Result = [&]()
 			{

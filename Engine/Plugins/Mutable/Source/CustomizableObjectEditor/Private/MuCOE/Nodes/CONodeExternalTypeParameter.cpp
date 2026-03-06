@@ -37,7 +37,7 @@ FText UCONodeExternalTypeParameter::GetCategoryFriendlyName() const
 {
 	if (DefaultValue.IsValid())
 	{
-		CachedFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(DefaultValue.GetScriptStruct());
+		CachedFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory());
 	}
 
 	return CachedFriendlyName;

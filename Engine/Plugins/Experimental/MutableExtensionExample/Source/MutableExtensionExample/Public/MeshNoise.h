@@ -7,20 +7,18 @@
 #include "MeshNoise.generated.h"
 
 
-USTRUCT()
+USTRUCT(DisplayName = "Mesh Noise")
 struct FMeshNoise : public UE::Mutable::FExternalOperation
 {
 	GENERATED_BODY()
 	
-	virtual ~FMeshNoise() override = default;
-	virtual FName GetName() const override;
-	virtual TArray<TPair<FName, const UScriptStruct*>> GetInputs() const override;
-	virtual TPair<FName, const UScriptStruct*> GetOutput() const override;
+	virtual TArray<TPair<FText, const UScriptStruct*>> GetInputs() const override;
+	virtual TPair<FText, const UScriptStruct*> GetOutput() const override;
 	virtual void Evaluate(UE::Mutable::FContext& Context) const override;
 
-	const static FName NameInputMesh;
+	const static FText TextInputMesh;
 
-	const static FName NameInputFactor;
+	const static FText TextInputFactor;
 
 	/** Operation constant. This value will be copied when compiling a Customizable Object, hence it can not be changed at runtime.
 	 *

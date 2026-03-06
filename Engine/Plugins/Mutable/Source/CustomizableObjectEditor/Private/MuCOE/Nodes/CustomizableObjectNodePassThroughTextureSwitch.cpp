@@ -2,6 +2,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodePassThroughTextureSwitch.h"
 
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodePassThroughTextureSwitch)
@@ -9,9 +10,11 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-FName UCustomizableObjectNodePassThroughTextureSwitch::GetCategory() const
+void UCustomizableObjectNodePassThroughTextureSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
-	return UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
+	PinType = UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
+
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 }
 
 

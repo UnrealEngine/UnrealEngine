@@ -327,7 +327,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	FOperation::CONSTANT_LIST_UINT32_INDEX FProgram::AddConstant(const TArray<FMeshSocket>& Sockets)
+	FOperation::CONSTANT_LIST_UINT32 FProgram::AddConstant(const TArray<FMeshSocket>& Sockets)
 	{
 		TArray<uint32> SocketIds;
 		SocketIds.Reset(Sockets.Num());
@@ -341,9 +341,9 @@ namespace UE::Mutable::Private
 		return AddConstant(SocketIds);
 	}
 
-    FOperation::CONSTANT_STRING_INDEX FProgram::AddConstant(const FString& Str)
+    FOperation::CONSTANT_STRING FProgram::AddConstant(const FString& Str)
     {     
-	    return (FOperation::CONSTANT_STRING_INDEX)ConstantStrings.AddUnique(Str);
+	    return (FOperation::CONSTANT_STRING)ConstantStrings.AddUnique(Str);
     }
 
 
@@ -408,35 +408,35 @@ namespace UE::Mutable::Private
     }
 
 
-    FOperation::CONSTANT_MATRIX_INDEX FProgram::AddConstant(const FMatrix44f& Constant)
+    FOperation::CONSTANT_MATRIX FProgram::AddConstant(const FMatrix44f& Constant)
     {
 	    // Ensure unique
 	    for (int32 i = 0; i < ConstantMatrices.Num(); ++i)
 	    {
 		    if (ConstantMatrices[i] == Constant)
 		    {
-			    return (FOperation::CONSTANT_MATRIX_INDEX)i;
+			    return (FOperation::CONSTANT_MATRIX)i;
 		    }
 	    }
 
-	    FOperation::CONSTANT_MATRIX_INDEX Index = FOperation::CONSTANT_MATRIX_INDEX(ConstantMatrices.Num());
+	    FOperation::CONSTANT_MATRIX Index = FOperation::CONSTANT_MATRIX(ConstantMatrices.Num());
 	    ConstantMatrices.Add(Constant);
 	    return Index;
     }
 
 
-    FOperation::CONSTANT_SHAPE_INDEX FProgram::AddConstant(const FShape& Constant)
+    FOperation::CONSTANT_SHAPE FProgram::AddConstant(const FShape& Constant)
     {
 	    // Ensure unique
 	    for (int32 Index = 0; Index<ConstantShapes.Num(); ++Index)
 	    {
 		    if (ConstantShapes[Index] == Constant)
 		    {
-			    return (FOperation::CONSTANT_SHAPE_INDEX)Index;
+			    return (FOperation::CONSTANT_SHAPE)Index;
 		    }
 	    }
 
-	    FOperation::CONSTANT_SHAPE_INDEX Index = FOperation::CONSTANT_SHAPE_INDEX(ConstantShapes.Num());
+	    FOperation::CONSTANT_SHAPE Index = FOperation::CONSTANT_SHAPE(ConstantShapes.Num());
 	    ConstantShapes.Add(Constant);
 	    return Index;
     }
@@ -763,9 +763,9 @@ namespace UE::Mutable::Private
 
         return ResourceIndex.Index;
     }
+	
 
-
-	TSharedPtr<FParameters> FModel::NewParameters(TSharedPtr<const FModel> Model, const FParameters* OldParameters)
+    TSharedPtr<FParameters> FModel::NewParameters(TSharedPtr<const FModel> Model, const FParameters* OldParameters)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 

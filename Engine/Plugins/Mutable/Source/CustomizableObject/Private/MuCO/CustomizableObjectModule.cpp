@@ -20,6 +20,7 @@
 #include "UObject/UObjectIterator.h"
 #include "GPUSkinPublicDefs.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "MuCO/ICustomizableObjectEditorModule.h"
 #include "MuR/External/Operation.h"
 
 /**
@@ -46,7 +47,7 @@ public:
 	virtual void UnregisterExternalOperation(const UScriptStruct* Operation) override;
 
 	// ICustomizableObjectModulePrivate interface
-	virtual TArray<TStrongObjectPtr<const UScriptStruct>> GetRegisteredExternalOperations() const override;
+	virtual TSet<TStrongObjectPtr<const UScriptStruct>> GetRegisteredExternalOperations() const override;
 
 private:
 	void RefreshExtensionData();
@@ -65,7 +66,7 @@ private:
 	TArray<FRegisteredCustomizableObjectPinType> ExtendedPinTypes;
 	TArray<FRegisteredObjectNodeInputPin> AdditionalObjectNodePins;
 
-	TArray<TStrongObjectPtr<const UScriptStruct>> RegisteredOperations;
+	TSet<TStrongObjectPtr<const UScriptStruct>> RegisteredOperations;
 };
 
 
@@ -216,31 +217,6 @@ bool ContainsUObject(const UScriptStruct* ScriptStruct)
 }
 
 
-bool ContainsUObject(const UE::Mutable::FExternalOperation& Operation, const UScriptStruct*& OutExternalType)
-{
-	TArray<const UScriptStruct*> Types;
-	
-	for (const TPair<FName, const UScriptStruct*>& Input : Operation.GetInputs())
-	{
-		Types.AddUnique(Input.Value);
-	}
-
-	Types.AddUnique((Operation.GetOutput().Value));
-
-	for (const UScriptStruct* Type : Types)
-	{
-		if (ContainsUObject(Type))
-		{
-			OutExternalType = Type;
-			return true;
-		}
-	}
-
-	OutExternalType = nullptr;
-	return false;
-}
-
-
 void FCustomizableObjectModule::RegisterExternalOperation(const UScriptStruct* Operation)
 {
 	if (!Operation)
@@ -254,17 +230,12 @@ void FCustomizableObjectModule::RegisterExternalOperation(const UScriptStruct* O
 		return;
 	}
 
-	FInstancedStruct InstancedStruct;
-	InstancedStruct.InitializeAs(Operation);
+	RegisteredOperations.Add(TStrongObjectPtr(Operation));
 	
-	const UScriptStruct* ExternalType;
-	if (ContainsUObject(InstancedStruct.Get<UE::Mutable::FExternalOperation>(), ExternalType))
+	if (ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get())
 	{
-		UE_LOG(LogMutable, Error, TEXT("Unable to register operation. Operation contains UObject properties. Operation: %s Type: %s"), *Operation->GetName(), *ExternalType->GetName());
-		return;
+		EditorModule->RegisterExternalOperation(Operation);
 	}
-	
-	RegisteredOperations.AddUnique(TStrongObjectPtr(Operation));
 }
 
 
@@ -275,18 +246,16 @@ void FCustomizableObjectModule::UnregisterExternalOperation(const UScriptStruct*
 		return;
 	}
 
-	for (TArray<TStrongObjectPtr<const UScriptStruct>>::TIterator It = RegisteredOperations.CreateIterator(); It; ++It)
+	RegisteredOperations.Remove(TStrongObjectPtr(Operation));
+	
+	if (ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get())
 	{
-		if (It->Get() == Operation)
-		{
-			It.RemoveCurrent();
-			break;
-		}
+		EditorModule->UnregisterExternalOperation(Operation);
 	}
 }
 
 
-TArray<TStrongObjectPtr<const UScriptStruct>> FCustomizableObjectModule::GetRegisteredExternalOperations() const
+TSet<TStrongObjectPtr<const UScriptStruct>> FCustomizableObjectModule::GetRegisteredExternalOperations() const
 {
 	return RegisteredOperations;
 }

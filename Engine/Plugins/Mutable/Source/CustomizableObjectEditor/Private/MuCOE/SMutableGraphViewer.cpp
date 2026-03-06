@@ -225,6 +225,7 @@ static const char* MutableNodeNames[] =
 	"External",
 	"ExternalOperation",
 	"ExternalParameter",
+	"ExternalSwitch",
 	
 	"ExtensionData",
 	"ExtensionDataConstant",

@@ -247,17 +247,17 @@ FText UCustomizableObjectNodeExternalPin::GetNodeTitle(ENodeTitleType::Type Titl
 
 	if (TitleType == ENodeTitleType::ListView || !ExternalObject)
 	{
-		return FText::Format(LOCTEXT("External_Pin_Title", "Import {0} Pin"), PinTypeName);
+		return FText::Format(LOCTEXT("External_Pin_Title", "{0} Import"), PinTypeName);
 	}
 	else
 	{
 		if (const UCustomizableObjectNodeExposePin* ExportNode = GetNodeExposePin())
 		{
-			return FText::Format(LOCTEXT("External_Pin_ExportNode_Title", "{0}\nImport {1} Pin"), FText::FromString(*ExportNode->GetNodeName()), PinTypeName);
+			return FText::Format(LOCTEXT("External_Pin_ExportNode_Title", "{0}\n{1} Import"), FText::FromString(*ExportNode->GetNodeName()), PinTypeName);
 		}
 		else
 		{
-			return FText::Format(LOCTEXT("External_Pin_ExternalObject_Title", "{0}\nImport {1} Pin"), FText::FromString(ExternalObject->GetName()), PinTypeName);
+			return FText::Format(LOCTEXT("External_Pin_ExternalObject_Title", "{0}\n{1} Import"), FText::FromString(ExternalObject->GetName()), PinTypeName);
 		}
 	}
 }

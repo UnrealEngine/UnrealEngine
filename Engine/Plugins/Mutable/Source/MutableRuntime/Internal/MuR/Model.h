@@ -253,6 +253,9 @@ namespace UE::Mutable::Private
         /** Constant layout data */
 		TArray<TManagedPtr<const FLayout>> ConstantLayouts;
 
+    	/** Constant Instanced Struct */
+    	TArray<TManagedPtr<const FInstancedStruct>> ConstantInstancedStructs;
+    	
         /** Constant projectors */
 		TArray<FProjector> ConstantProjectors;
 
@@ -336,9 +339,7 @@ namespace UE::Mutable::Private
 		 */
     	UE_API int32 GetConstantImageRomId(int32 ConstantImageIndex, int32 LODIndex) const;
 
-#if WITH_EDITOR
-        UE_API FOperation::CONSTANT_EXTENSIONDATA_INDEX AddConstant(const TManagedPtr<const FExtensionData>& Data);
-    	
+#if WITH_EDITOR    	
         UE_API FOperation::ADDRESS AddConstant(const TManagedPtr<const FLayout>& Layout);
     	
         UE_API FOperation::ADDRESS AddConstant(const TManagedPtr<const FSkeleton>& Skeleton);
@@ -347,9 +348,9 @@ namespace UE::Mutable::Private
 
         UE_API uint32 AddConstant(const FMeshSocket& Socket);
 
-        UE_API FOperation::CONSTANT_LIST_UINT32_INDEX AddConstant(const TArray<FMeshSocket>& Sockets);
+        UE_API FOperation::CONSTANT_LIST_UINT32 AddConstant(const TArray<FMeshSocket>& Sockets);
     	
-        UE_API FOperation::CONSTANT_STRING_INDEX AddConstant(const FString& Str);
+        UE_API FOperation::CONSTANT_STRING AddConstant(const FString& Str);
     	
         UE_API FOperation::ADDRESS AddConstant(const TArray<uint32>& UInt32List);
     	
@@ -361,9 +362,9 @@ namespace UE::Mutable::Private
 
 		UE_API FOperation::ADDRESS AddConstant(const TArray<FName>& NameList);
 
-        UE_API FOperation::CONSTANT_MATRIX_INDEX AddConstant(const FMatrix44f& Constant);
+        UE_API FOperation::CONSTANT_MATRIX AddConstant(const FMatrix44f& Constant);
     	
-        UE_API FOperation::CONSTANT_SHAPE_INDEX AddConstant(const FShape& Constant);
+        UE_API FOperation::CONSTANT_SHAPE AddConstant(const FShape& Constant);
     	
         UE_API FOperation::ADDRESS AddConstant(const FProjector& Constant);
     	

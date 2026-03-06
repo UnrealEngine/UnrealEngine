@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CustomizableObjectNodeSwitchBase.h"
+#include "MuCOE/Nodes/CONodeSwitch.h"
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -8,7 +8,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeEnumParameter.h"
 #include "MuT/NodeScalarEnumParameter.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeSwitchBase)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeSwitch)
 
 class UCustomizableObjectNodeRemapPins;
 
@@ -16,7 +16,7 @@ class UCustomizableObjectNodeRemapPins;
 
 
 
-void UCustomizableObjectNodeSwitchBase::PinConnectionListChanged(UEdGraphPin* Pin)
+void UCONodeSwitch::PinConnectionListChanged(UEdGraphPin* Pin)
 {
 	if (Pin == SwitchParameterPinReference.Get())
 	{
@@ -27,7 +27,7 @@ void UCustomizableObjectNodeSwitchBase::PinConnectionListChanged(UEdGraphPin* Pi
 }
 
 
-void UCustomizableObjectNodeSwitchBase::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+void UCONodeSwitch::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 	
@@ -56,25 +56,31 @@ void UCustomizableObjectNodeSwitchBase::AllocateDefaultPins(UCustomizableObjectN
 }
 
 
-FText UCustomizableObjectNodeSwitchBase::GetNodeTitle(ENodeTitleType::Type TitleType) const
+FName UCONodeSwitch::GetCategory() const
+{
+	return PinType;
+}
+
+
+FText UCONodeSwitch::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return FText::Format(LOCTEXT("Switch_Title", "{0} Switch"), UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory()));
 }
 
 
-FLinearColor UCustomizableObjectNodeSwitchBase::GetNodeTitleColor() const
+FLinearColor UCONodeSwitch::GetNodeTitleColor() const
 {
 	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(GetCategory());
 }
 
 
-FText UCustomizableObjectNodeSwitchBase::GetTooltipText() const
+FText UCONodeSwitch::GetTooltipText() const
 {
 	return LOCTEXT("Switch_Tooltip", "Change the resulting value depending on what is currently chosen among a predefined amount of sources.");
 }
 
 
-void UCustomizableObjectNodeSwitchBase::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+void UCONodeSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 
@@ -151,16 +157,23 @@ void UCustomizableObjectNodeSwitchBase::BackwardsCompatibleFixup(int32 Customiza
 }
 
 
-void UCustomizableObjectNodeSwitchBase::PostBackwardsCompatibleFixup()
+void UCONodeSwitch::PostBackwardsCompatibleFixup()
 {
 	Super::PostBackwardsCompatibleFixup();
 	Super::ReconstructNode();
 }
 
 
-FString UCustomizableObjectNodeSwitchBase::GetOutputPinName() const
+FString UCONodeSwitch::GetOutputPinName() const
 {
 	return FString();
+}
+
+
+const UCONodeSwitch* CastSwitch(const UEdGraphNode* Node, FName Type)
+{
+	const UCONodeSwitch* NodeSwitch = Cast<const UCONodeSwitch>(Node);
+	return NodeSwitch && NodeSwitch->PinType == Type ? NodeSwitch : nullptr;
 }
 
 

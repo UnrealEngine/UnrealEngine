@@ -7,18 +7,17 @@
 #include "MeshClipSphere.generated.h"
 
 
-USTRUCT()
+USTRUCT(DisplayName = "Mesh Clip With Sphere")
 struct FMeshClipSphere : public UE::Mutable::FExternalOperation
 {
 	GENERATED_BODY()
 	
 	virtual ~FMeshClipSphere() override = default;
-	virtual FName GetName() const override;
-	virtual TArray<TPair<FName, const UScriptStruct*>> GetInputs() const override;
-	virtual TPair<FName, const UScriptStruct*> GetOutput() const override;
+	virtual TArray<TPair<FText, const UScriptStruct*>> GetInputs() const override;
+	virtual TPair<FText, const UScriptStruct*> GetOutput() const override;
 	virtual void Evaluate(UE::Mutable::FContext& Context) const override;
 
-	const static FName NameInputMesh;
+	const static FText TextInputMesh;
 
-	const static FName NameInputPrimitiveSphere;
+	const static FText TextInputPrimitiveSphere;
 };

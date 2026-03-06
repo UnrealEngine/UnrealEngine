@@ -4,33 +4,32 @@
 
 #include "MuR/External/MeshAdapter.h"
 
+#define LOCTEXT_NAMESPACE "MutableExtensionExample"
 
-const FName FMeshIdentity::NameInputMesh = TEXT("Mesh");
+
+const FText FMeshIdentity::TextInputMesh = LOCTEXT("Mesh", "Mesh");
 
 
-FName FMeshIdentity::GetName() const
+TArray<TPair<FText, const UScriptStruct*>> FMeshIdentity::GetInputs() const
 {
-	return TEXT("Mesh Identity");
-}
+	TArray<TPair<FText, const UScriptStruct*>> Inputs;
 
-
-TArray<TPair<FName, const UScriptStruct*>> FMeshIdentity::GetInputs() const
-{
-	TArray<TPair<FName, const UScriptStruct*>> Inputs;
-
-	Inputs.Emplace(NameInputMesh, UE::Mutable::FMeshAdapter::StaticStruct());
+	Inputs.Emplace(TextInputMesh, UE::Mutable::FMeshAdapter::StaticStruct());
 	
 	return Inputs;
 }
 
 
-TPair<FName, const UScriptStruct*> FMeshIdentity::GetOutput() const
+TPair<FText, const UScriptStruct*> FMeshIdentity::GetOutput() const
 {
-	return MakeTuple(TEXT("Mesh"), UE::Mutable::FMeshAdapter::StaticStruct());
+	return MakeTuple(LOCTEXT("Mesh", "Mesh"), UE::Mutable::FMeshAdapter::StaticStruct());
 }
 
 
 void FMeshIdentity::Evaluate(UE::Mutable::FContext& Context) const
 {
-	Context.SetOutput(Context.GetInput(NameInputMesh));
+	Context.SetOutput(Context.GetInput(TextInputMesh));
 }
+
+
+#undef LOCTEXT_NAMESPACE

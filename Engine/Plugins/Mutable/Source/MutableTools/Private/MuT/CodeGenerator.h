@@ -46,6 +46,7 @@
 
 namespace UE::Mutable::Private
 {
+	class NodeExternalSwitch;
 	extern TAutoConsoleVariable<bool> CVarAllowMulticompose;
 
 	class NodeImageParameterConvert;
@@ -942,6 +943,36 @@ namespace UE::Mutable::Private
     			
     			return Hash;
     		}
+    		
+    		FGenericGenerationOptions GetGenericOptions() const
+    		{
+    			if (MeshStaticOptions.IsSet())
+    			{
+    				return static_cast<FGenericGenerationOptions>(*MeshStaticOptions);
+    			}
+    			
+    			if (ImageOptions.IsSet())
+    			{
+    				return static_cast<FGenericGenerationOptions>(*ImageOptions);
+    			}
+    			
+    			if (ScalarOptions.IsSet())
+    			{
+    				return *ScalarOptions;
+    			}
+    			
+    			if (ColourOptions.IsSet())
+    			{
+    				return *ColourOptions;
+    			}
+    			
+    			if (MaterialOptions.IsSet())
+    			{
+    				return static_cast<FGenericGenerationOptions>(*MaterialOptions);
+    			}
+    			
+    			return {};
+    		}
     	};
     	
     	struct FGeneratedExternalCacheKey
@@ -978,7 +1009,9 @@ namespace UE::Mutable::Private
     	void GenerateExternal(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternal>& ExternalNode);
     	void GenerateExternal_Operation(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternalOperation>& ExternalNode);
     	void GenerateExternal_Parameter(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternalParameter>& ExtensionNode);
-
+    	void GenerateExternal_Switch(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternalSwitch>& ExtensionNode);
+    	Ptr<ASTOp> GenerateMissingExternalCode(const TCHAR* StrWhere, const void* ErrorContext);
+    	
 		//-----------------------------------------------------------------------------------------
     	
 		struct FExtensionDataGenerationResult

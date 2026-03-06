@@ -88,7 +88,7 @@ void UCustomizableObjectNodeParameter::SetPinEditableName(const UEdGraphPin& Pin
 
 FText UCustomizableObjectNodeParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return FText::Format(LOCTEXT("ParameterTitle_ListView", "{0} Parameter"), UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory()));
+	return FText::Format(LOCTEXT("ParameterTitle_ListView", "{0} Parameter"), GetCategoryFriendlyName());
 }
 
 

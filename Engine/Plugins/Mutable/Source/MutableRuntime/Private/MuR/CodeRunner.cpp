@@ -385,18 +385,19 @@ namespace UE::Mutable::Private
 			{
 				switch (GetOpDataType(Type))
 				{
-				case EDataType::Bool:			StoreBool(Item, false); break;
-				case EDataType::Int:			StoreInt(Item, 0); break;
-				case EDataType::Scalar:			StoreScalar(Item, 0.0f); break;
-				case EDataType::String:			StoreString(Item, nullptr); break;
-				case EDataType::Color:			StoreColor(Item, FVector4f()); break;
-				case EDataType::Projector:		StoreProjector(Item, FProjector()); break;
-				case EDataType::Mesh:			StoreMesh(Item, nullptr); break;
-				case EDataType::Image:			StoreImage(Item, nullptr); break;
-				case EDataType::Layout:			StoreLayout(Item, nullptr); break;
-				case EDataType::Instance:		StoreInstance(Item, nullptr); break;
-				case EDataType::ExtensionData:	StoreExtensionData(Item, MakeManaged<FExtensionData>()); break;
-				case EDataType::Material:		StoreMaterial(Item, MakeManaged<FMaterial>()); break;
+				case EDataType::Bool:				StoreBool(Item, false); break;
+				case EDataType::Int:				StoreInt(Item, 0); break;
+				case EDataType::Scalar:				StoreScalar(Item, 0.0f); break;
+				case EDataType::String:				StoreString(Item, nullptr); break;
+				case EDataType::Color:				StoreColor(Item, FVector4f()); break;
+				case EDataType::Projector:			StoreProjector(Item, FProjector()); break;
+				case EDataType::Mesh:				StoreMesh(Item, nullptr); break;
+				case EDataType::Image:				StoreImage(Item, nullptr); break;
+				case EDataType::Layout:				StoreLayout(Item, nullptr); break;
+				case EDataType::Instance:			StoreInstance(Item, nullptr); break;
+				case EDataType::ExtensionData:		StoreExtensionData(Item, MakeManaged<FExtensionData>()); break;
+				case EDataType::Material:			StoreMaterial(Item, MakeManaged<FMaterial>()); break;
+				case EDataType::InstancedStruct:	StoreInstancedStruct(Item, MakeManaged<FInstancedStruct>()); break;
 				default:
 					// Not implemented
 					check(false);
@@ -472,18 +473,19 @@ namespace UE::Mutable::Private
             FCacheAddress ResultAddress(ResultAt, Item);
             switch (GetOpDataType(Type))
             {
-            case EDataType::Bool:			StoreBool(ItemAddress, LoadBool(ResultAddress)); break;
-            case EDataType::Int:			StoreInt(ItemAddress, LoadInt(ResultAddress)); break;
-            case EDataType::Scalar:			StoreScalar(ItemAddress, LoadScalar(ResultAddress)); break;
-            case EDataType::String:			StoreString(ItemAddress, LoadString(ResultAddress)); break;
-            case EDataType::Color:			StoreColor(ItemAddress, LoadColor(ResultAddress)); break;
-            case EDataType::Projector:		StoreProjector(ItemAddress, LoadProjector(ResultAddress)); break;
-			case EDataType::Mesh:			StoreMesh(ItemAddress, LoadMesh(ResultAddress)); break;
-            case EDataType::Image:			StoreImage(ItemAddress, LoadImage(ResultAddress)); break;
-            case EDataType::Layout:			StoreLayout(ItemAddress, LoadLayout(ResultAddress)); break;
-            case EDataType::Instance:		StoreInstance(ItemAddress, LoadInstance(ResultAddress)); break;
-			case EDataType::ExtensionData:	StoreExtensionData(ItemAddress, LoadExtensionData(ResultAddress)); break;
-			case EDataType::Material:		StoreMaterial(ItemAddress, LoadMaterial(ResultAddress)); break;
+            case EDataType::Bool:				StoreBool(ItemAddress, LoadBool(ResultAddress)); break;
+            case EDataType::Int:				StoreInt(ItemAddress, LoadInt(ResultAddress)); break;
+            case EDataType::Scalar:				StoreScalar(ItemAddress, LoadScalar(ResultAddress)); break;
+            case EDataType::String:				StoreString(ItemAddress, LoadString(ResultAddress)); break;
+            case EDataType::Color:				StoreColor(ItemAddress, LoadColor(ResultAddress)); break;
+            case EDataType::Projector:			StoreProjector(ItemAddress, LoadProjector(ResultAddress)); break;
+			case EDataType::Mesh:				StoreMesh(ItemAddress, LoadMesh(ResultAddress)); break;
+            case EDataType::Image:				StoreImage(ItemAddress, LoadImage(ResultAddress)); break;
+            case EDataType::Layout:				StoreLayout(ItemAddress, LoadLayout(ResultAddress)); break;
+            case EDataType::Instance:			StoreInstance(ItemAddress, LoadInstance(ResultAddress)); break;
+			case EDataType::ExtensionData:		StoreExtensionData(ItemAddress, LoadExtensionData(ResultAddress)); break;
+			case EDataType::Material:			StoreMaterial(ItemAddress, LoadMaterial(ResultAddress)); break;
+			case EDataType::InstancedStruct:	StoreInstancedStruct(ItemAddress, LoadInstancedStruct(ResultAddress)); break;
             default:
                 // Not implemented
                 check(false);
@@ -7120,6 +7122,7 @@ namespace UE::Mutable::Private
         case EOpType::IN_SWITCH:
 		case EOpType::ED_SWITCH:
 		case EOpType::MI_SWITCH:
+		case EOpType::IS_SWITCH:
             RunCode_Switch(Item);
             break;
 
@@ -7154,7 +7157,7 @@ namespace UE::Mutable::Private
 					
 				const FExternalOperation* Operation = OperationInstancedStruct.GetPtr<FExternalOperation>();
 
-				const TArray<TPair<FName, const UScriptStruct*>>& Inputs = Operation->GetInputs();
+				const TArray<TPair<FText, const UScriptStruct*>>& Inputs = Operation->GetInputs();
 				if (Inputs.Num() != Args.NumOperants)
 				{
 					LiveInstance->UpdateLogger->LogUpdateMessage(FString::Printf(TEXT("External Operation inputs do not match compiled data: %s"), *OperationInstancedStruct.GetScriptStruct()->GetName()));
@@ -7194,7 +7197,7 @@ namespace UE::Mutable::Private
 							FMemory::Memcpy(&OperantAt, Data, sizeof(FOperation::ADDRESS));
 							Data += sizeof(FOperation::ADDRESS);
 
-							const TPair<FName, const UScriptStruct*>& Input = Inputs[Index];
+							const TPair<FText, const UScriptStruct*>& Input = Inputs[Index];
 
 							const EOpType InputOpType = Program.GetOpType(OperantAt);
 							const EDataType InputDataType = GetOpDataType(InputOpType);
@@ -7208,7 +7211,7 @@ namespace UE::Mutable::Private
 									Value.Ptr = MakeManaged<FInstancedStruct>();
 									Value.Ptr->InitializeAs<FVectorAdapter>().Value = Vector;
 
-									Context.Inputs.Add(Input.Key, MoveTemp(Value));
+									Context.Inputs.Add(Input.Key.ToString(), MoveTemp(Value));
 									break;
 								}
 								
@@ -7220,7 +7223,7 @@ namespace UE::Mutable::Private
 									Value.Ptr = MakeManaged<FInstancedStruct>();
 									Value.Ptr->InitializeAs<FTextureAdapter>().Image = ConstCastManagedPtr<FImage>(Image);
 									
-									Context.Inputs.Add(Input.Key, MoveTemp(Value));
+									Context.Inputs.Add(Input.Key.ToString(), MoveTemp(Value));
 									break;
 								}
 
@@ -7232,7 +7235,7 @@ namespace UE::Mutable::Private
 									Value.Ptr = MakeManaged<FInstancedStruct>();
 									Value.Ptr->InitializeAs<FMeshAdapter>().Mesh = ConstCastManagedPtr<FMesh>(Mesh);
 
-									Context.Inputs.Add(Input.Key, MoveTemp(Value));
+									Context.Inputs.Add(Input.Key.ToString(), MoveTemp(Value));
 									break;
 								}
 								
@@ -7244,7 +7247,7 @@ namespace UE::Mutable::Private
 									Value.Ptr = MakeManaged<FInstancedStruct>();
 									Value.Ptr->InitializeAs<FMaterialAdapter>().Material = ConstCastManagedPtr<FMaterial>(Material);
 
-									Context.Inputs.Add(Input.Key, MoveTemp(Value));
+									Context.Inputs.Add(Input.Key.ToString(), MoveTemp(Value));
 									break;
 								}
 								
@@ -7256,7 +7259,7 @@ namespace UE::Mutable::Private
 									Value.Ptr = MakeManaged<FInstancedStruct>();
 									Value.Ptr = ConstCastManagedPtr<FInstancedStruct>(InstancedStruct);
 									
-									Context.Inputs.Add(Input.Key, MoveTemp(Value));
+									Context.Inputs.Add(Input.Key.ToString(), MoveTemp(Value));
 									break;
 								}
 									
@@ -7268,7 +7271,7 @@ namespace UE::Mutable::Private
 									Value.Ptr = MakeManaged<FInstancedStruct>();
 									Value.Ptr->InitializeAs<FFloatAdapter>().Value = Float;
 
-									Context.Inputs.Add(Input.Key, MoveTemp(Value));
+									Context.Inputs.Add(Input.Key.ToString(), MoveTemp(Value));
 									break;
 								}
 									

@@ -16,6 +16,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "GraphEditorActions.h"
+#include "ICustomizableObjectEditorModulePrivate.h"
 #include "Materials/MaterialInterface.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectExtension.h"
@@ -27,14 +28,12 @@
 #include "MuCOE/Nodes/CONodeMaterialConstant.h"
 #include "MuCOE/Nodes/CONodeMaterialModify.h"
 #include "MuCOE/Nodes/CONodeMaterialVariation.h"
-#include "MuCOE/Nodes/CONodeMaterialSwitch.h"
 #include "MuCOE/Nodes/CONodeModifierTransformWithBone.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeAnimationPose.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorArithmeticOp.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorFromFloats.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorParameter.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeColorSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorToSRGB.h"
 #include "MuCOE/Nodes/CONodeCopySkeletalMeshSection.h"
@@ -44,13 +43,11 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPin.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatParameter.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeFloatSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatArithmeticOp.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeGroupProjectorParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialParameter.h"
-#include "MuCOE/Nodes/CONodeSkeletalMeshSectionSwitch.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshSectionVariation.h"
 #include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CONodeModifierEditSkeletalMeshSection.h"
@@ -66,14 +63,12 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorphStackApplication.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorphStackDefinition.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshape.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMeshSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectChild.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentPassthroughMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentVariation.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeComponentSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeProjectorConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
@@ -92,8 +87,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureProject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureSample.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeTextureSwitch.h"
-#include "MuCOE/Nodes/CustomizableObjectNodePassThroughTextureSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureToChannels.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureTransform.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureSaturate.h"
@@ -125,6 +118,7 @@
 #include "Nodes/CONodeSkeletalMeshBreak.h"
 #include "Nodes/CONodeTransformWithBone.h"
 #include "Nodes/CONodeTransformInMesh.h"
+#include "Nodes/CONodeSwitch.h"
 #include "UObject/Class.h"
 #include "Widgets/SMutablePinTypeSelector.h"
 
@@ -335,7 +329,7 @@ const FText UEdGraphSchema_CustomizableObject::NC_Experimental(FText::FromString
 const FText UEdGraphSchema_CustomizableObject::NC_Material(FText::FromString("Material"));
 
 
-TSharedPtr<FCustomizableObjectSchemaAction_NewNode> AddNewNodeAction(FGraphActionListBuilderBase& ContextMenuBuilder, const FString& Category, const FText& MenuDesc, const FText& Tooltip, const int32 Grouping = 0, const FString& Keywords = FString())
+TSharedPtr<FCustomizableObjectSchemaAction_NewNode> AddNewNodeAction(FGraphActionListBuilderBase& ContextMenuBuilder, const FText& Category, const FText& MenuDesc, const FText& Tooltip, const int32 Grouping = 0, const FString& Keywords = FString())
 {
 	TSharedPtr<FCustomizableObjectSchemaAction_NewNode> NewActionNode = MakeShared<FCustomizableObjectSchemaAction_NewNode>(Category, MenuDesc, Tooltip, Grouping, FText::FromString(Keywords));
 
@@ -345,7 +339,7 @@ TSharedPtr<FCustomizableObjectSchemaAction_NewNode> AddNewNodeAction(FGraphActio
 }
 
 
-TSharedPtr<FCustomizableObjectSchemaAction_NewNode> AddNewNodeAction(TArray< TSharedPtr<FEdGraphSchemaAction> >& OutTypes, const FString& Category, const FText& MenuDesc, const FText& Tooltip)
+TSharedPtr<FCustomizableObjectSchemaAction_NewNode> AddNewNodeAction(TArray< TSharedPtr<FEdGraphSchemaAction> >& OutTypes, const FText& Category, const FText& MenuDesc, const FText& Tooltip)
 {
 	return *(new (OutTypes) TSharedPtr<FCustomizableObjectSchemaAction_NewNode>(new FCustomizableObjectSchemaAction_NewNode(Category, MenuDesc, Tooltip, 0)));
 }
@@ -392,7 +386,7 @@ namespace
 	}
 
 	template<class FilterFn>
-	void AddNewNodeActionFiltered(UCustomizableObjectNode* TemplateNode, FGraphContextMenuBuilder& ContextMenuBuilder, const FString& Category, const FText& MenuDesc, const int32 Grouping, FilterFn&& Filter)
+	void AddNewNodeActionFiltered(UCustomizableObjectNode* TemplateNode, FGraphContextMenuBuilder& ContextMenuBuilder, const FText& Category, const FText& MenuDesc, const int32 Grouping, FilterFn&& Filter)
 	{
 		if (!Filter(TemplateNode, ContextMenuBuilder))
 		{
@@ -404,13 +398,13 @@ namespace
 	}
 
 	template<class FilterFn>
-	void AddNewNodeActionFiltered(UCustomizableObjectNode* TemplateNode, FGraphContextMenuBuilder& ContextMenuBuilder, const FString& Category, const int32 Grouping, FilterFn&& Filter)
+	void AddNewNodeActionFiltered(UCustomizableObjectNode* TemplateNode, FGraphContextMenuBuilder& ContextMenuBuilder, const FText& Category, const int32 Grouping, FilterFn&& Filter)
 	{
 		AddNewNodeActionFiltered(TemplateNode, ContextMenuBuilder, Category, TemplateNode->GetNodeTitle(ENodeTitleType::ListView), Grouping, Forward<FilterFn>(Filter));
 	}
 
 	template<size_t N, class FilterFn>
-	void AddNewNodeCategoryActionsFiltered(UCustomizableObjectNode* (&TemplateNodes)[N], FGraphContextMenuBuilder& ContextMenuBuilder, const FString& Category, const int32 Grouping, FilterFn&& Filter)
+	void AddNewNodeCategoryActionsFiltered(UCustomizableObjectNode* (&TemplateNodes)[N], FGraphContextMenuBuilder& ContextMenuBuilder, const FText& Category, const int32 Grouping, FilterFn&& Filter)
 	{
 		for (size_t i = 0; i < N; ++i)
 		{
@@ -451,7 +445,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 
 	{
 		UCustomizableObjectNode* Node = ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeObject>();
-		AddNewNodeActionFiltered(Node, ContextMenuBuilder, TEXT("Object"), LOCTEXT("Base_Group", "Base Object"), GeneralGrouping, 
+		AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Object), LOCTEXT("Base_Group", "Base Object"), GeneralGrouping, 
 			[&Filter](UCustomizableObjectNode* TemplateNode, FGraphContextMenuBuilder& ContextMenuBuilder) -> bool
 			{
 				// Only let user add a base node if there isn't one in the graph
@@ -472,12 +466,12 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 
 	{
 		UCustomizableObjectNode* Node = NewObject<UCustomizableObjectNodeObjectGroup>(); //ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeObjectGroup>();
-		AddNewNodeActionFiltered(Node, ContextMenuBuilder, TEXT("Object"), LOCTEXT("Child_Group", "Object Group"), GeneralGrouping, Filter);
+		AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Object), LOCTEXT("Child_Group", "Object Group"), GeneralGrouping, Filter);
 	}
 	
 	{
 		UCustomizableObjectNode* Node = ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeObjectChild>();
-		AddNewNodeActionFiltered(Node, ContextMenuBuilder, TEXT("Object"), LOCTEXT("Child_Object", "Child Object"), GeneralGrouping, Filter);
+		AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Object), LOCTEXT("Child_Object", "Child Object"), GeneralGrouping, Filter);
 	}
 
 	{
@@ -485,14 +479,13 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		{
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshSection>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshSectionVariation>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshSectionSwitch>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeCopySkeletalMeshSection>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTable>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMacroInstance>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeStaticString>()
 		};
 
-		AddNewNodeCategoryActionsFiltered(ObjectTemplateNodes, ContextMenuBuilder, TEXT("Object"), GeneralGrouping, Filter);
+		AddNewNodeCategoryActionsFiltered(ObjectTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Object), GeneralGrouping, Filter);
 	}
 
 	{
@@ -510,7 +503,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeModifierTransformInMesh>(),
 		};
 
-		AddNewNodeCategoryActionsFiltered(ModifierTemplateNodes, ContextMenuBuilder, TEXT("Modifier"), GeneralGrouping, Filter);
+		AddNewNodeCategoryActionsFiltered(ModifierTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Modifier), GeneralGrouping, Filter);
 	}
 
 	{
@@ -519,10 +512,9 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeComponentMesh>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeComponentMeshAddTo>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeComponentVariation>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeComponentSwitch>(),
 		};
 
-		AddNewNodeCategoryActionsFiltered(ComponentTemplateNodes, ContextMenuBuilder, TEXT("Component"), GeneralGrouping, Filter);
+		AddNewNodeCategoryActionsFiltered(ComponentTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Component), GeneralGrouping, Filter);
 	}
 
 	{
@@ -531,7 +523,6 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeSkeletalMesh>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeStaticMesh>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshMorph>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshSwitch>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshVariation>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshMorphStackDefinition>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshMorphStackApplication>(),
@@ -542,7 +533,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCONodeTransformInMesh>(),
 		};
 
-		AddNewNodeCategoryActionsFiltered(MeshTemplateNodes, ContextMenuBuilder, TEXT("Mesh"), GeneralGrouping, Filter);
+		AddNewNodeCategoryActionsFiltered(MeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Mesh), GeneralGrouping, Filter);
 	}
 	
 	{
@@ -553,8 +544,6 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureBinarise>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureInterpolate>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureLayer>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureSwitch>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodePassThroughTextureSwitch>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureVariation>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodePassThroughTextureVariation>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureToChannels>(),
@@ -568,7 +557,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureSaturate>(),
 		};
 
-		AddNewNodeCategoryActionsFiltered(TextureTemplateNodes, ContextMenuBuilder, TEXT("Texture"), GeneralGrouping, Filter);
+		AddNewNodeCategoryActionsFiltered(TextureTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Texture), GeneralGrouping, Filter);
 	}
 
 	{
@@ -576,7 +565,6 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		{
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeColorConstant>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeColorParameter>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeColorSwitch>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeColorVariation>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureSample>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeColorArithmeticOp>(),
@@ -584,7 +572,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeColorToSRGB>(),
 		};
 
-		AddNewNodeCategoryActionsFiltered(ColorTemplateNodes, ContextMenuBuilder, TEXT("Color"), GeneralGrouping, Filter);
+		AddNewNodeCategoryActionsFiltered(ColorTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Color), GeneralGrouping, Filter);
 	}
 
 	{
@@ -593,7 +581,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeEnumParameter>(),
 		};
 
-		AddNewNodeCategoryActionsFiltered(EnumTemplateNodes, ContextMenuBuilder, TEXT("Enum"), GeneralGrouping, Filter);
+		AddNewNodeCategoryActionsFiltered(EnumTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Enum), GeneralGrouping, Filter);
 	}
 
 	{
@@ -602,29 +590,28 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeFloatConstant>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeFloatParameter>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeFloatArithmeticOp>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeFloatSwitch>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeFloatVariation>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeCurve>(),
 		};
 
 
-		AddNewNodeCategoryActionsFiltered(FloatTemplateNodes, ContextMenuBuilder, TEXT("Float"), GeneralGrouping, Filter);
+		AddNewNodeCategoryActionsFiltered(FloatTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Float), GeneralGrouping, Filter);
 
 		UCustomizableObjectNodeFloatArithmeticOp* Node = NewObject<UCustomizableObjectNodeFloatArithmeticOp>();
 		Node->Operation = EFloatArithmeticOperation::E_Add;
-		AddNewNodeActionFiltered(Node, ContextMenuBuilder, TEXT("Float"), LOCTEXT("Float_Addition", "Float Addition +"), GeneralGrouping, Filter);
+		AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Float), LOCTEXT("Float_Addition", "Float Addition +"), GeneralGrouping, Filter);
 
 		Node = NewObject<UCustomizableObjectNodeFloatArithmeticOp>();
 		Node->Operation = EFloatArithmeticOperation::E_Sub;
-		AddNewNodeActionFiltered(Node, ContextMenuBuilder, TEXT("Float"), LOCTEXT("Float_Subtraction", "Float Subtraction -"), GeneralGrouping, Filter);
+		AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Float), LOCTEXT("Float_Subtraction", "Float Subtraction -"), GeneralGrouping, Filter);
 
 		Node = NewObject<UCustomizableObjectNodeFloatArithmeticOp>();
 		Node->Operation = EFloatArithmeticOperation::E_Mul;
-		AddNewNodeActionFiltered(Node, ContextMenuBuilder, TEXT("Float"), LOCTEXT("Float_Multiplication", "Float Multiplication x"), GeneralGrouping, Filter);
+		AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Float), LOCTEXT("Float_Multiplication", "Float Multiplication x"), GeneralGrouping, Filter);
 
 		Node = NewObject<UCustomizableObjectNodeFloatArithmeticOp>();
 		Node->Operation = EFloatArithmeticOperation::E_Div;
-		AddNewNodeActionFiltered(Node, ContextMenuBuilder, TEXT("Float"), LOCTEXT("Float_Division", "Float Division /"), GeneralGrouping, Filter);
+		AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Float), LOCTEXT("Float_Division", "Float Division /"), GeneralGrouping, Filter);
 	}
 
 	{
@@ -634,7 +621,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTransformParameter>(),
 		};
 
-		AddNewNodeCategoryActionsFiltered(TransformTemplateNodes, ContextMenuBuilder, TEXT("Transform"), GeneralGrouping, Filter);
+		AddNewNodeCategoryActionsFiltered(TransformTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Transform), GeneralGrouping, Filter);
 	}
 	
 	
@@ -646,7 +633,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeGroupProjectorParameter>(),
 		};
 
-		AddNewNodeCategoryActionsFiltered(ProjectorTemplateNodes, ContextMenuBuilder, TEXT("Projector"), GeneralGrouping, Filter);
+		AddNewNodeCategoryActionsFiltered(ProjectorTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Projector), GeneralGrouping, Filter);
 	}
 	
 	{
@@ -661,7 +648,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshBreak>(),
 		};
 
-		AddNewNodeCategoryActionsFiltered(ExperimentalTemplateNodes, ContextMenuBuilder, NC_Experimental.ToString(), 2, Filter);
+		AddNewNodeCategoryActionsFiltered(ExperimentalTemplateNodes, ContextMenuBuilder, NC_Experimental, 2, Filter);
 	}
 
 	{
@@ -669,17 +656,18 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		{
 			ContextMenuBuilder.CreateTemplateNode<UCONodeMaterialConstant>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeMaterialVariation>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeMaterialSwitch>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeMaterialBreak>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeMaterialModify>()
 		};
 
-		AddNewNodeCategoryActionsFiltered(MaterialTemplateNodes, ContextMenuBuilder, NC_Material.ToString(), 2, Filter);
+		AddNewNodeCategoryActionsFiltered(MaterialTemplateNodes, ContextMenuBuilder, NC_Material, 2, Filter);
 	}
 	
 	// Extensions
-	TArray<const UScriptStruct*> ExternalTypes;
+	ICustomizableObjectEditorModulePrivate& EditorModule = ICustomizableObjectEditorModulePrivate::GetChecked();
 
+	const TMap<FName, TStrongObjectPtr<const UScriptStruct>>& ExternalPinTypes = EditorModule.GetExternalPinTypes();
+	
 	{
 		for (const TStrongObjectPtr<const UScriptStruct>& OperationType : ICustomizableObjectModulePrivate::Get().GetRegisteredExternalOperations())
 		{
@@ -693,70 +681,67 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 					UCONodeExternalOperation* Node = ContextMenuBuilder.CreateTemplateNode<UCONodeExternalOperation>();
 					Node->OperationInstancedStruct = OperationInstancedStruct;
 
-					AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryName(Operation->GetOutput().Value).ToString(), GeneralGrouping, Filter);
-
-					ExternalTypes.AddUnique(Operation->GetOutput().Value);
-
-					for (const TPair<FName, const UScriptStruct*>& Pair : Operation->GetInputs())
-					{
-						ExternalTypes.AddUnique(Pair.Value);
-					}
+					AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryFriendlyName(GetPinCategoryName(Operation->GetOutput().Value)), GeneralGrouping, Filter);
 				}
 			}
 		}
-
+		
 		// Parameter
-		for (const UScriptStruct* ScriptStruct : ExternalTypes)
+		for (const TTuple<FName, TStrongObjectPtr<const UScriptStruct>>& Pair : ExternalPinTypes)
 		{
-			if (IsTypeNative(ScriptStruct))
+			if (IsTypeNative(Pair.Value.Get()))
 			{
 				continue;
 			}
-
-			if (ScriptStruct->GetCppStructOps()->GetCapabilities().IsAbstract)
-			{
-				continue;
-			}
-				
+			
 			UCONodeExternalTypeParameter* Node = ContextMenuBuilder.CreateTemplateNode<UCONodeExternalTypeParameter>();
-			Node->DefaultValue.InitializeAs(ScriptStruct);
+			Node->DefaultValue.InitializeAs(Pair.Value.Get());
 
-			AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryName(ScriptStruct).ToString(), GeneralGrouping, Filter);
+			AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryFriendlyName(Pair.Key), GeneralGrouping, Filter);
 		}
 	}
 	
 	// External Pin Nodes
 	{
-		TArray<FName> PinTypes({ PC_MeshSection, PC_Modifier, PC_Mesh, PC_Texture, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Bool, PC_Enum, PC_Transform, PC_Stack, PC_Texture_Passthrough, PC_Texture_Passthrough, PC_Material, PC_PoseAsset, PC_Component });
+		TArray<FName> PinTypes({ PC_MeshSection, PC_Mesh, PC_Texture, PC_Projector, PC_Color, PC_Float, PC_Transform, PC_Texture_Passthrough, PC_Material, PC_Component });
+		
+		// External Types
+		for (const TTuple<FName, TStrongObjectPtr<const UScriptStruct>>& Pair : ExternalPinTypes)
+		{
+			PinTypes.AddUnique(Pair.Key);
+		}
 
+		for (const FName& PinCategory : PinTypes)
+		{
+			UCONodeSwitch* NodeSwitch = ContextMenuBuilder.CreateTemplateNode<UCONodeSwitch>();
+			NodeSwitch->PinType = PinCategory;
+			
+			const FText CategoryFriendlyName = GetPinCategoryFriendlyName(PinCategory);
+			
+			AddNewNodeActionFiltered(NodeSwitch, ContextMenuBuilder, CategoryFriendlyName, GeneralGrouping, Filter);
+		}
+		
+		PinTypes.Append({  PC_Stack, PC_Modifier, PC_Projector, PC_GroupProjector, PC_PoseAsset, PC_Enum });
+		
 		// Extensions
 		for (const FRegisteredCustomizableObjectPinType& PinType : ICustomizableObjectModule::Get().GetExtendedPinTypes())
 		{
 			PinTypes.AddUnique(PinType.PinType.Name);
 		}
-
-		// External Types
-		for (const UScriptStruct* ScriptStruct : ExternalTypes)
-		{
-			const FName Category = GetPinCategoryName(ScriptStruct);
-			PinTypes.AddUnique(Category);
-			FInstancedStruct OperationInstancedStruct;
-		}
-
+		
 		for (const FName& PinCategory : PinTypes)
 		{
+			const FText CategoryFriendlyName = GetPinCategoryFriendlyName(PinCategory);
+
 			UCustomizableObjectNodeExternalPin* CustomizableObjectNodeExternalPin = ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeExternalPin>();
 			CustomizableObjectNodeExternalPin->PinType = PinCategory;
 			
-			AddNewNodeActionFiltered(CustomizableObjectNodeExternalPin, ContextMenuBuilder, TEXT("Import Pin"), GeneralGrouping, Filter);
-		}
-
-		for (const FName& PinCategory : PinTypes)
-		{
+			AddNewNodeActionFiltered(CustomizableObjectNodeExternalPin, ContextMenuBuilder, CategoryFriendlyName, GeneralGrouping, Filter);
+			
 			UCustomizableObjectNodeExposePin* CustomizableObjectNodeExposePin = ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeExposePin>();
 			CustomizableObjectNodeExposePin->PinType = PinCategory;
 			
-			AddNewNodeActionFiltered(CustomizableObjectNodeExposePin, ContextMenuBuilder, TEXT("Export Pin"), GeneralGrouping, Filter);
+			AddNewNodeActionFiltered(CustomizableObjectNodeExposePin, ContextMenuBuilder, CategoryFriendlyName, GeneralGrouping, Filter);
 		}
 	}
 
@@ -778,20 +763,20 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		if (Node->ShouldAddToContextMenu(Category))
 		{
 			UCustomizableObjectNode* TemplateNode = ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNode>(Node->GetClass());
-			AddNewNodeActionFiltered(TemplateNode, ContextMenuBuilder, Category.ToString(), GeneralGrouping, Filter);
+			AddNewNodeActionFiltered(TemplateNode, ContextMenuBuilder, Category, GeneralGrouping, Filter);
 		}
 	}
 
 	if (!ContextMenuBuilder.FromPin)
 	{
 		UEdGraphNode_Comment* Node = NewObject<UEdGraphNode_Comment>();
-		TSharedPtr<FCustomizableObjectSchemaAction_NewNode> Action = AddNewNodeAction(ContextMenuBuilder, FString(), Node->GetNodeTitle(ENodeTitleType::ListView), FText(), 1);
+		TSharedPtr<FCustomizableObjectSchemaAction_NewNode> Action = AddNewNodeAction(ContextMenuBuilder, {}, Node->GetNodeTitle(ENodeTitleType::ListView), FText(), 1);
 		Action->NodeTemplate = Node;
 	}
 	
 	{
 		UCustomizableObjectNodeReroute* Node = NewObject<UCustomizableObjectNodeReroute>();
-		TSharedPtr<FCustomizableObjectSchemaAction_NewNode> Action = AddNewNodeAction(ContextMenuBuilder, FString(), Node->GetNodeTitle(ENodeTitleType::ListView), FText(), 1);
+		TSharedPtr<FCustomizableObjectSchemaAction_NewNode> Action = AddNewNodeAction(ContextMenuBuilder, {}, Node->GetNodeTitle(ENodeTitleType::ListView), FText(), 1);
 		Action->NodeTemplate = Node;
 	}
 
@@ -877,7 +862,7 @@ const FPinConnectionResponse UEdGraphSchema_CustomizableObject::CanCreateConnect
 }
 
 
-FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& TypeString)
+FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Type)
 {
 	static TMap<FName, FLinearColor> PinCategoryColors;
 
@@ -927,21 +912,27 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 		}
 	}
 		
-	if (const FLinearColor* Color = PinCategoryColors.Find(TypeString))
+	if (const FLinearColor* Color = PinCategoryColors.Find(Type))
 	{
 		return *Color;		
 	}
 
 	for (const FRegisteredCustomizableObjectPinType& PinType : ICustomizableObjectModule::Get().GetExtendedPinTypes())
 	{
-		if (PinType.PinType.Name == TypeString)
+		if (PinType.PinType.Name == Type)
 		{
 			return PinType.PinType.Color;
 		}
 	}
+	
+	const TMap<FName, FLinearColor>& ExternalPinColors = ICustomizableObjectEditorModulePrivate::Get()->GetExternalPinTypeColors();
+	if (const FLinearColor* Result = ExternalPinColors.Find(Type))
+	{
+		return *Result;
+	}
 
-	const uint32 Hash = GetTypeHash(TypeString.ToString());
-	return FLinearColor::MakeRandomSeededColor(Hash);
+	unimplemented();
+	return FLinearColor::Black;
 }
 
 
@@ -1801,31 +1792,22 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 	{
 		return LOCTEXT("String_Pin_Category", "String");
 	}
-	else
+	
+	for (const FRegisteredCustomizableObjectPinType& PinType : ICustomizableObjectModule::Get().GetExtendedPinTypes())
 	{
-		for (const FRegisteredCustomizableObjectPinType& PinType : ICustomizableObjectModule::Get().GetExtendedPinTypes())
+		if (PinType.PinType.Name == PinCategory)
 		{
-			if (PinType.PinType.Name == PinCategory)
-			{
-				return PinType.PinType.DisplayName;
-			}
+			return PinType.PinType.DisplayName;
 		}
-
-		return {};
 	}
-}
-
-
-FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const UScriptStruct* Type)
-{
-	if (IsTypeNative(Type))
+	
+	const TMap<FName, FText>& ExternalPinFriendlyName = ICustomizableObjectEditorModulePrivate::Get()->GetExternalPinFriendlyName();
+	if (const FText* Result = ExternalPinFriendlyName.Find(PinCategory))
 	{
-		return GetPinCategoryFriendlyName(GetPinCategoryName(Type));
+		return *Result;
 	}
-	else
-	{
-		return Type->GetDisplayNameText();
-	}
+	
+	return {};
 }
 
 
