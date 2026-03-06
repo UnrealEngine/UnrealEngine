@@ -17,7 +17,7 @@ class UToolCallAsyncResultString : public UToolCallAsyncResult
 public:
 	// Set the result.
 	UFUNCTION(BlueprintCallable, Category = "ToolsetRegistry")
-	UE_API bool SetValue(const FString& InValue)
+	bool SetValue(const FString& InValue)
 	{
 		return MaybeBroadcastSuccessfulCompletion(FString(InValue), Value);
 	}

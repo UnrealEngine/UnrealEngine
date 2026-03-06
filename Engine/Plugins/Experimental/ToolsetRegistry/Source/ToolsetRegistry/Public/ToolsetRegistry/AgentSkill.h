@@ -9,6 +9,8 @@
 
 #include "AgentSkill.generated.h"
 
+#define UE_API TOOLSETREGISTRY_API
+
 class UBlueprintFunctionLibrary;
 
 /// Detailed information about a specific AgentSkill.
@@ -16,6 +18,7 @@ USTRUCT(BlueprintType)
 struct FAgentSkillDetails
 {
 	GENERATED_USTRUCT_BODY()
+
 public:
 	/// The full names of the toolsets the skill depends on.
 	UPROPERTY(BlueprintReadWrite, Category = "AgentSkill")
@@ -26,17 +29,18 @@ public:
 	FString Instructions;
 };
 
-UCLASS(Blueprintable)
-class TOOLSETREGISTRY_API UAgentSkill : public UObject
+UCLASS(Blueprintable, MinimalAPI)
+class UAgentSkill : public UObject
 {
 	GENERATED_BODY()
+
 public:
 	/// A brief description of what the skill does or how it should be used.
 	UPROPERTY(EditDefaultsOnly, Category="AgentSkill", meta=(MultiLine=true))
 	FString Description;
 
 	/// Returns detailed information about how to use this skill.
-	FAgentSkillDetails GetDetails() const;
+	UE_API FAgentSkillDetails GetDetails() const;
 
 protected:
 	/// Generates the final prompt text for the Agent Skill.
@@ -62,9 +66,10 @@ protected:
 
 
 UCLASS(BlueprintType, Hidden)
-class TOOLSETREGISTRY_API UAgentSkillToolset : public UToolsetDefinition
+class UAgentSkillToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()
+
 public:
 	/**
 	 * Gets a summary of all AgentSkills in the project.
@@ -106,3 +111,5 @@ public:
 	static bool UpdateSkill(
 		const FString& SkillPath, const FString& Description, const FAgentSkillDetails& Details);
 };
+
+#undef UE_API

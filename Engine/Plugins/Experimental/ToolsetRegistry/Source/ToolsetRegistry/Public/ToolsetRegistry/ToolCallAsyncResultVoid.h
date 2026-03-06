@@ -22,7 +22,7 @@ class UToolCallAsyncResultVoid : public UToolCallAsyncResult
 public:
 	// Complete this result with no value and notify listeners of OnCompleted.
 	UFUNCTION(BlueprintCallable, Category = "ToolsetRegistry")
-	UE_API bool SetCompleted()
+	bool SetCompleted()
 	{
 		return MaybeBroadcastSuccessfulCompletion();
 	}

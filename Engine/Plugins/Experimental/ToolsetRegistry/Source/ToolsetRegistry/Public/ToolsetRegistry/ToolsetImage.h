@@ -6,9 +6,11 @@
 
 #include "ToolsetImage.generated.h"
 
+#define UE_API TOOLSETREGISTRY_API
+
 /// The standard image format that toolsets should return.
-USTRUCT(BlueprintType)
-struct TOOLSETREGISTRY_API FToolsetImage
+USTRUCT(BlueprintType, MinimalAPI)
+struct FToolsetImage
 {
 	GENERATED_BODY()
 public:
@@ -21,8 +23,10 @@ public:
 	FString Data;
 	
 	/// Populates the ToolsetImage based on a raw color image.
-	bool SetFromBitmap(const TArray<FColor>& Bitmap, FIntPoint Dimensions);
+	UE_API bool SetFromBitmap(const TArray<FColor>& Bitmap, FIntPoint Dimensions);
 
 	/// Populates the ToolsetImage from a file saved on disk.
-	bool SetFromFile(const FString& Path);
+	UE_API bool SetFromFile(const FString& Path);
 };
+
+#undef UE_API

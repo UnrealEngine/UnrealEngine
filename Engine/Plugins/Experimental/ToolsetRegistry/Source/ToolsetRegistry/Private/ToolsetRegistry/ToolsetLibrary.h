@@ -10,8 +10,8 @@
 
 /// Provides functions that are critical to Python toolset operation but which are not available
 /// in and cannot be added to any other BFPL.
-UCLASS(BlueprintType)
-class TOOLSETREGISTRY_API UToolsetLibrary : public UBlueprintFunctionLibrary
+UCLASS(BlueprintType, MinimalAPI)
+class UToolsetLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
