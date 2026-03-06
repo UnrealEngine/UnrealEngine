@@ -431,12 +431,7 @@ void VPersistentMap::SerializeImpl(FAllocationContext Context, FStructuredArchiv
 		uint8 ScratchExternalAccess;
 		Visitor.Visit(ScratchExternalAccess, TEXT("ExternalAccess"));
 		ExternalAccess = static_cast<EPersistenceExternalAccess>(ScratchExternalAccess);
-		// This object is partially unconstructed and so it's potentially unsafe to register it immediately.
-		// (For instance, VClass::FromJSONImpl assumes that the class archetype is already set up.)
-		// Enqueue a task to register it with the save service.
-		AsyncTask(ENamedThreads::GameThread, [this] {
-			RegisterWithSaveService();
-		});
+		RegisterWithSaveService();
 	}
 	else
 	{
