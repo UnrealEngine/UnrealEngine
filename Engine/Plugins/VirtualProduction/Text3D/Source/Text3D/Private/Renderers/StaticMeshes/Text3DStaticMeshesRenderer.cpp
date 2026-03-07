@@ -232,12 +232,12 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 				}
 				else
 				{
-					UE_LOG(LogText3D, Warning, TEXT("Invalid component object for character %i"), InIndex)
+					UE_LOG(LogText3D, Verbose, TEXT("Invalid component object for character %i"), InIndex)
 				}
 			}
 			else
 			{
-				UE_LOG(LogText3D, Warning, TEXT("Invalid component index for character %i"), InIndex)
+				UE_LOG(LogText3D, Verbose, TEXT("Invalid component index for character %i"), InIndex)
 			}
 		});
 	}

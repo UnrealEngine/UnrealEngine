@@ -439,6 +439,7 @@ EBuildResult FTextBuilder::Next()
 
 void FTextBuilder::Finish()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(Text3D::FinishBuild);
 	Component->FinishBuild(Flags);
 
 	Extensions.Reset();
