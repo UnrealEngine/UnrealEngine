@@ -19,6 +19,7 @@
 #define UE_API TRACEINSIGHTS_API
 
 class FExtender;
+class SWidget;
 class FWorkspaceItem;
 
 namespace UE::Trace { class FStoreClient; }
@@ -382,6 +383,11 @@ public:
 
 	/** Execute command. */
 	virtual bool Exec(const TCHAR* Cmd, FOutputDevice& Ar) = 0;
+
+	/**
+	* Creates and returns an ObjectTableTreeView.
+	*/
+	virtual TSharedRef<SWidget> CreateObjectTableTreeView() const = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

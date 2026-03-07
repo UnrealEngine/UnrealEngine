@@ -52,6 +52,7 @@ void SToggleTraceButton::Construct(const FArguments& InArgs)
 	DynamicToolTipTextAttribute.Assign(*this, InArgs._DynamicToolTipText);
 	LabelTextAttribute.Assign(*this, InArgs._LabelText);
 	ButtonSize = InArgs._ButtonSize;
+	bShowStopButton = InArgs._ShowStopButton;
 
 	ChildSlot
 	[
@@ -119,7 +120,7 @@ EVisibility SToggleTraceButton::GetStartTraceIconVisibility() const
 
 EVisibility SToggleTraceButton::GetStopTraceIconVisibility() const
 {
-	if (bIsTraceRecordButtonHovered && IsTraceRunningAttribute.Get())
+	if (bShowStopButton && bIsTraceRecordButtonHovered && IsTraceRunningAttribute.Get())
 	{
 		return EVisibility::Visible;
 	}

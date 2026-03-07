@@ -36,6 +36,7 @@
 #include "Insights/MemoryProfiler/MemoryProfilerManager.h"
 #include "Insights/NetworkingProfiler/NetworkingProfilerManager.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
+#include "Insights/ObjectProfiler/Widgets/SObjectTableTreeView.h"
 #include "Insights/TaskGraphProfiler/TaskGraphProfilerManager.h"
 #include "Insights/Tests/InsightsTestRunner.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
@@ -620,6 +621,13 @@ void FTraceInsightsModule::HandleCodeAccessorOpenFileFailed(const FString& Filen
 	TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Warning, Text);
 	ReportMessageLog.AddMessage(Message);
 	ReportMessageLog.Notify();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<SWidget> FTraceInsightsModule::CreateObjectTableTreeView() const
+{
+	return SNew(UE::Insights::ObjectProfiler::SObjectTableTreeView);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

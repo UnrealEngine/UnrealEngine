@@ -92,6 +92,8 @@ public:
 	virtual void ScheduleCommand(const FString& InCmd) override;
 	virtual bool Exec(const TCHAR* Cmd, FOutputDevice& Ar) override;
 
+	virtual TSharedRef<SWidget> CreateObjectTableTreeView() const override;
+
 private:
 	void RegisterTabSpawners();
 	void UnregisterTabSpawners();
