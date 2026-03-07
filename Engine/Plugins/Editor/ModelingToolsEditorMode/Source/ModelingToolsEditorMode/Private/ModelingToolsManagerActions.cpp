@@ -266,8 +266,8 @@ void FModelingToolsManagerCommands::RegisterCommands()
 
 	REGISTER_MODELING_TOOL_COMMAND(SelectionHitBackFaces, "Hit Back Faces", "Hit triangles that are facing away from the camera");
 	REGISTER_MODELING_TOOL_COMMAND(SelectionLocking, "Lock Target", "Click to Toggle locking on the Selected Object and disallow/allow Mesh Selections");
-	
-	REGISTER_MODELING_TOOL_COMMAND(SelectionEnableSoftSelection, "Soft Selection", "Apply a falloff effect to nearby vertices when transforming the selected elements");
+
+	UI_COMMAND(SelectionEnableSoftSelection, "Soft Selection", "Apply a falloff effect to nearby vertices when transforming the selected elements", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::B));
 	
 	UI_COMMAND(AddToFavorites, "Add to Favorites", "Add to Favorites", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(RemoveFromFavorites, "Remove from Favorites", "Remove from Favorites", EUserInterfaceActionType::Button, FInputChord());

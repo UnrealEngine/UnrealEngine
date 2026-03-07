@@ -676,12 +676,36 @@ FName USkeletalMeshModelingToolsEditorMode::HandleAddMorphTarget(FName InName)
 
 FName USkeletalMeshModelingToolsEditorMode::HandleRenameMorphTarget(FName OldName, FName NewName)
 {
-	return GetCurrentEditingCache()->RenameMorphTarget(OldName, NewName);
+	bool bSetEditingMorphTargetAgain = false;
+	if (GetEditingMorphTarget() == OldName)
+	{
+		bSetEditingMorphTargetAgain = true;
+	}
+	
+	FName FinalNewName = GetCurrentEditingCache()->RenameMorphTarget(OldName, NewName);
+
+	if (bSetEditingMorphTargetAgain)
+	{
+		HandleSetEditingMorphTarget(FinalNewName);
+	}
+	
+	return FinalNewName;
 }
 
 void USkeletalMeshModelingToolsEditorMode::HandleRemoveMorphTargets(const TArray<FName>& Names)
 {
+	bool bClearEditingMorphTarget= false;
+	if (Names.Contains(GetEditingMorphTarget()))
+	{
+		bClearEditingMorphTarget = true;
+	}
+	
 	GetCurrentEditingCache()->RemoveMorphTargets(Names);
+
+	if (bClearEditingMorphTarget)
+	{
+		HandleSetEditingMorphTarget(NAME_None);
+	}
 }
 
 TArray<FName> USkeletalMeshModelingToolsEditorMode::HandleDuplicateMorphTargets(const TArray<FName>& Names)
@@ -999,7 +1023,14 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 			bool bIsSoftSelectionEnabled = WeakThis->SelectionManager->IsSoftSelectionEnabled();
 			WeakThis->SelectionManager->SetSoftSelectionEnabled(!bIsSoftSelectionEnabled);
 		}),
-		FCanExecuteAction(),
+		FCanExecuteAction::CreateLambda([WeakThis]()
+		{
+			if (!WeakThis.IsValid())
+			{
+				return false;
+			}
+			return WeakThis->IsGeometrySelectionActive();	
+		}),
 		FIsActionChecked::CreateLambda([WeakThis]()
 		{
 			if (!WeakThis.IsValid())
