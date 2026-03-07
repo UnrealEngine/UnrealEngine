@@ -238,7 +238,7 @@ FText FStateTreeCompareEnumCondition::GetDescription(const FGuid& ID, FStateTree
 	FText RightValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Right)), Formatting);
 	if (RightValue.IsEmpty())
 	{
-		if (InstanceData->Left.Enum)
+		if (InstanceData->Right.Enum)
 		{
 			RightValue = InstanceData->Right.Enum->GetDisplayNameTextByValue(InstanceData->Right.Value);
 		}
