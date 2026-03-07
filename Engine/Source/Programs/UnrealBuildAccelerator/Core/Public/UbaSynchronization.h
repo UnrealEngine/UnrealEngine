@@ -7,7 +7,6 @@
 #include <utility>
 
 #define UBA_TRACK_CONTENTION 0
-#define UBA_USE_PARKINGLOT 0
 
 #define STRING_JOIN(arg1, arg2) STRING_JOIN_INNER(arg1, arg2)
 #define STRING_JOIN_INNER(arg1, arg2) arg1 ## arg2
@@ -220,7 +219,7 @@ namespace uba
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	template <typename MutexType>
-	class ScopedCriticalSection
+	class ScopedCriticalSection 
 	{
 	public:
 		ScopedCriticalSection(MutexType& mutex) : m_mutex(mutex), m_active(true) { mutex.Enter(); }

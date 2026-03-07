@@ -75,3 +75,5 @@ namespace uba
 #else
 	#define UBA_LIFETIMEBOUND
 #endif
+
+#define UBA_USE_PARKINGLOT 0

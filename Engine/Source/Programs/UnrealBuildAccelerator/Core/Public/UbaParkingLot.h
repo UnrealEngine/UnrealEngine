@@ -34,7 +34,6 @@ namespace uba::ParkingLot
 	{
 		UBA_API WaitState Wait(const void* address, bool (*canWait)(void*), void* canWaitContext, void (*beforeWait)(void*), void* beforeWaitContext);
 		UBA_API WaitState WaitFor(const void* address, bool (*canWait)(void*), void* canWaitContext, void (*beforeWait)(void*), void* beforeWaitContext, u32 waitTimeMs);
-		//UBA_API WaitState WaitUntil(const void* address, bool (*canWait)(void*), void* canWaitContext, void (*beforeWait)(void*), void* beforeWaitContext, FMonotonicTimePoint waitTimeMs);
 		UBA_API void WakeOne(const void* address, u64 (*onWakeState)(void*, WakeState), void* onWakeStateContext);
 	} // Private
 
@@ -49,12 +48,6 @@ namespace uba::ParkingLot
 	{
 		return Private::WaitFor(address, canWait.GetFunction(), canWait.GetContext(), beforeWait.GetFunction(), beforeWait.GetContext(), waitTimeMs);
 	}
-
-	///** Queue the calling thread to wait if canWait returns true. beforeWait is only called if canWait returns true. */
-	//inline WaitState WaitUntil(const void* address, FunctionWithContext<bool ()> canWait, FunctionWithContext<void ()> beforeWait, FMonotonicTimePoint waitTime)
-	//{
-	//	return Private::WaitUntil(address, canWait.GetFunction(), canWait.GetContext(), beforeWait.GetFunction(), beforeWait.GetContext(), waitTime);
-	//}
 
 	/** Wake one thread from the queue of threads waiting on the address. */
 	inline void WakeOne(const void* address, FunctionWithContext<u64 (WakeState)> onWakeState)
