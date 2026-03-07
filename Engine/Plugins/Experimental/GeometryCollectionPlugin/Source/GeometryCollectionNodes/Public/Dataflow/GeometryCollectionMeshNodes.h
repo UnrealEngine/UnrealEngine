@@ -135,6 +135,9 @@ private:
 
 	UPROPERTY()
 	FInstancedPropertyBag PropertyBag;
+
+	// Cached mapping from property bag names to their source blueprint property names, which can be different due to sanitization
+	TMap<FName, FName> CachedPropertyNameMap;
 };
 
 /**
