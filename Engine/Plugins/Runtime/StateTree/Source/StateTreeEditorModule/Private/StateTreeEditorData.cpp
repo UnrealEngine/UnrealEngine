@@ -1089,6 +1089,7 @@ void UStateTreeEditorData::DuplicateIDs()
 				if (State)
 				{
 					AddId(State->ID, false);
+					AddId(State->GetEventID(), false);
 				}
 
 				// Schema should not be included in OldToNewIDs

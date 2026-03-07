@@ -172,10 +172,14 @@ namespace UE::StateTree::Editor
 	{
 		State->Modify();
 
+		const FGuid OldStateEventID = State->GetEventID();
+
 		const FGuid NewStateID = FGuid::NewGuid();
 		IDsMap.Emplace(State->ID, NewStateID);
 		State->ID = NewStateID;
 		
+		IDsMap.Emplace(OldStateEventID, State->GetEventID());
+
 		const FGuid NewParametersID = FGuid::NewGuid();
 		IDsMap.Emplace(State->Parameters.ID, NewParametersID);
 		State->Parameters.ID = NewParametersID;
