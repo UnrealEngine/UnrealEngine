@@ -2,6 +2,7 @@
 
 #include "MVVMBlueprintLibrary.h"
 
+#include "Blueprint/UserWidget.h"
 #include "MVVMMessageLog.h"
 #include "View/MVVMView.h"
 
@@ -9,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "MVVMBlueprintLibrary"
 
-void UMVVMBlueprintLibrary::SetViewModelByClass(UUserWidget*& Widget, TScriptInterface<INotifyFieldValueChanged> ViewModel)
+void UMVVMBlueprintLibrary::SetViewModelByClass(UUserWidget* Widget, TScriptInterface<INotifyFieldValueChanged> ViewModel)
 {
 	if (UMVVMView* View = Widget ? Widget->GetExtension<UMVVMView>() : nullptr)
 	{

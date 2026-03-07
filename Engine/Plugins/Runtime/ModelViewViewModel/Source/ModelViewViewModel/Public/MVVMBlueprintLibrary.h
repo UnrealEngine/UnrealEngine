@@ -12,5 +12,5 @@ class UMVVMBlueprintLibrary : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 public:
 	UFUNCTION(BlueprintCallable, Category="MVVM | Utilities")
-	static void SetViewModelByClass(UPARAM(ref) UUserWidget*& Widget, TScriptInterface<INotifyFieldValueChanged> ViewModel);
+	static MODELVIEWVIEWMODEL_API void SetViewModelByClass(UUserWidget* Widget, TScriptInterface<INotifyFieldValueChanged> ViewModel);
 };
