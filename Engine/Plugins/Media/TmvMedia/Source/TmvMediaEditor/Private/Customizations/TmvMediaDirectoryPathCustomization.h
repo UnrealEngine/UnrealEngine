@@ -32,7 +32,7 @@ private:
 	/**
 	 * Gets the directory path from the property handle.
 	 */
-	FString GetDirectoryPath() const;
+	FString GetDirectoryPath(bool bReturnEmptyOnMultiSelect) const;
 
 	/**
 	 * Called when a directory is selected.

@@ -9,6 +9,7 @@
 #include "Styling/AppStyle.h"
 #include "Utils/TmvMediaPathUtils.h"
 #include "Widgets/STmvMediaDirectoryPicker.h"
+#include "Widgets/TmvMediaEditorTranscodeUtils.h"
 
 #define LOCTEXT_NAMESPACE "FTmvMediaDirectoryPathCustomization"
 
@@ -50,23 +51,26 @@ void FTmvMediaDirectoryPathCustomization::CustomizeChildren(TSharedRef<IProperty
 				.BrowseButtonToolTip(LOCTEXT("DirectoryButtonToolTipText", "Choose a directory from this computer"))
 				.BrowseDirectory_Lambda([this]() -> FString
 				{
-					FString DirectoryPath = GetDirectoryPath();
+					const FString DirectoryPath = GetDirectoryPath(/*bReturnEmptyOnMultiSelect*/ true);
 					return !DirectoryPath.IsEmpty() ?
 						UE::TmvMedia::PathUtils::ConvertSanitizedPathToFull(DirectoryPath) : FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
 				})
 				.BrowseTitle(LOCTEXT("BrowseTitle", "Directory picker..."))
-				.DirectoryPath(this, &FTmvMediaDirectoryPathCustomization::GetDirectoryPath)	
+				.DirectoryPath(this, &FTmvMediaDirectoryPathCustomization::GetDirectoryPath, /*bReturnEmptyOnMultiSelect*/ false)
 				.OnDirectoryChanged(this, &FTmvMediaDirectoryPathCustomization::HandleDirectoryPickerDirectoryChanged)
 			]
 		];
 }
 
-FString FTmvMediaDirectoryPathCustomization::GetDirectoryPath() const
+FString FTmvMediaDirectoryPathCustomization::GetDirectoryPath(bool bReturnEmptyOnMultiSelect) const
 {
 	FString FilePath;
 	if (PathStringProperty)
 	{
-		PathStringProperty->GetValue(FilePath);
+		if (PathStringProperty->GetValue(FilePath) == FPropertyAccess::Result::MultipleValues)
+		{
+			return !bReturnEmptyOnMultiSelect ? NSLOCTEXT("PropertyEditor", "MultipleValues", "Multiple Values").ToString() : FString();
+		}
 	}
 	return FilePath;
 }

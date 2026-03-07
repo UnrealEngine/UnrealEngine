@@ -162,4 +162,14 @@ void UTmvMediaTranscodeList::PostLoad()
 	}
 }
 
+#if WITH_EDITOR
+void UTmvMediaTranscodeList::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	// Trigger a ui refresh
+	GetOnItemEvent().Broadcast(this, {ETmvMediaTranscodeListItemEventType::ItemsModified, {}});
+}
+#endif
+
 

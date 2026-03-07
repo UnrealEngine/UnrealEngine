@@ -9,6 +9,7 @@
 #include "Styling/AppStyle.h"
 #include "Utils/TmvMediaPathUtils.h"
 #include "Widgets/Input/SFilePathPicker.h"
+#include "Widgets/TmvMediaEditorTranscodeUtils.h"
 
 #define LOCTEXT_NAMESPACE "FTmvMediaFilePathCustomization"
 
@@ -53,22 +54,27 @@ void FTmvMediaFilePathCustomization::CustomizeChildren(TSharedRef<IPropertyHandl
 				.BrowseButtonToolTip(LOCTEXT("FileButtonToolTipText", "Choose a file from this computer"))
 				.BrowseDirectory_Lambda([this]()->FString
 				{
-					return UE::TmvMedia::PathUtils::GetDirectoryFullPath(HandleFilePathPickerFilePath());
+					const FString FilePath = HandleFilePathPickerFilePath(/*bReturnEmptyOnMultiSelect*/ true);
+					return !FilePath.IsEmpty() ?
+						UE::TmvMedia::PathUtils::GetDirectoryFullPath(FilePath) : FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
 				})
 				.BrowseTitle(LOCTEXT("PropertyEditorTitle", "File picker..."))
-				.FilePath(this, &FTmvMediaFilePathCustomization::HandleFilePathPickerFilePath)
+				.FilePath(this, &FTmvMediaFilePathCustomization::HandleFilePathPickerFilePath, /*bReturnEmptyOnMultiSelect*/ false)
 				.FileTypeFilter(FileTypeFilter)
 				.OnPathPicked(this, &FTmvMediaFilePathCustomization::HandleFilePathPickerPathPicked)
 			]
 		];
 }
 
-FString FTmvMediaFilePathCustomization::HandleFilePathPickerFilePath() const
+FString FTmvMediaFilePathCustomization::HandleFilePathPickerFilePath(bool bReturnEmptyOnMultiSelect) const
 {
 	FString FilePath;
 	if (PathStringProperty)
 	{
-		PathStringProperty->GetValue(FilePath);
+		if (PathStringProperty->GetValue(FilePath) == FPropertyAccess::Result::MultipleValues)
+		{
+			return !bReturnEmptyOnMultiSelect ? NSLOCTEXT("PropertyEditor", "MultipleValues", "Multiple Values").ToString() : FString();
+		}
 	}
 	return FilePath;
 }

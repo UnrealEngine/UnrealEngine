@@ -4,11 +4,14 @@
 
 #include "Customizations/TmvMediaDirectoryPathCustomization.h"
 #include "Customizations/TmvMediaFilePathCustomization.h"
+#include "DetailLayoutBuilder.h"
 #include "Editor.h"
 #include "Encoder/TmvMediaEncoderOptions.h"
+#include "IStructureDataProvider.h"
 #include "IStructureDetailsView.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "ScopedTransaction.h"
 #include "SlateOptMacros.h"
 #include "TmvMediaEditorLog.h"
 #include "TmvMediaEditorTranscodeUtils.h"
@@ -16,10 +19,44 @@
 #include "Transcoder/ITmvMediaTranscodeJobManager.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaTranscodeList.h"
-#include "Widgets/Input/STextComboBox.h"
 #include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "STmvMediaTranscoderJobDetails"
+
+namespace UE::TmvMediaEditor::TranscoderJobDetails
+{
+	/**
+	 * Utility function to gather the StructOnScope wrappers of the given Job Items sub-structure.
+	 * @param InListHandle Transcode list handle
+	 * @param InSelectedItemIndices Job Item indices to gather from.
+	 * @param InMakeStructOnScopeForItemFunc Function to make the StructOnScope wrapper from the job item.
+	 */
+	TArray<TSharedPtr<FStructOnScope>> GatherStructOnScopes(
+		const TSharedPtr<FTmvMediaTranscodeListHandle>& InListHandle,
+		const TConstArrayView<int32> InSelectedItemIndices,
+		TFunctionRef<TSharedPtr<FStructOnScope>(FTmvMediaTranscodeListItem*)> InMakeStructOnScopeForItemFunc)
+	{
+		TArray<TSharedPtr<FStructOnScope>> OutStructOnScopes;
+
+		UTmvMediaTranscodeList* List = InListHandle ? InListHandle->Get() : nullptr;
+		if (!List)
+		{
+			return OutStructOnScopes;
+		}
+
+		for(const int32 JobItemIndex : InSelectedItemIndices)
+		{
+			if (FTmvMediaTranscodeListItem* JobItem = List->GetItemMutable(JobItemIndex))
+			{
+				if (TSharedPtr<FStructOnScope> StructOnScope = InMakeStructOnScopeForItemFunc(JobItem))
+				{
+					OutStructOnScopes.Add(MoveTemp(StructOnScope));	
+				}
+			}
+		}
+		return OutStructOnScopes;
+	}
+}
 
 STmvMediaTranscoderJobDetails::~STmvMediaTranscoderJobDetails()
 {
@@ -38,7 +75,7 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void STmvMediaTranscoderJobDetails::Construct(const FArguments& InArgs, const TSharedPtr<FTmvMediaTranscodeListHandle>& InListHandle)
 {
 	ListHandle = InListHandle;
-	SelectedJobItemIndex = INDEX_NONE; // nothing selected on construction.
+	CurrentSelection.Reset(); // nothing selected on construction.
 
 	if (ListHandle)
 	{
@@ -74,19 +111,27 @@ void STmvMediaTranscoderJobDetails::Construct(const FArguments& InArgs, const TS
 				SNew(SHorizontalBox)
 				+SHorizontalBox::Slot()
 				.AutoWidth()
-				.Padding(0.0f, 3.0f, 0.0f, 0.0f)
+				.Padding(5.0f, 3.0f, 0.0f, 0.0f)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("TmvMediaEncoderSelectionLabel", "Encoder"))
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
-				.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+				.Padding(15.0f, 0.0f, 0.0f, 0.0f)
 				[
-					SAssignNew(EncoderOptionsComboBox, STextComboBox)
-					.OptionsSource(&EncoderOptionsNames)
-					.InitiallySelectedItem(GetCurrentEncoderOptionsItem())
+					SAssignNew(EncoderOptionsComboBox, SComboBox<const UScriptStruct*>)
+					.OptionsSource(&EncoderOptionsStructs)
+					.InitiallySelectedItem(GetEncoderOptionsItem())
+					.OnGenerateWidget(this, &STmvMediaTranscoderJobDetails::MakeEncoderOptionsItemWidget)
 					.OnSelectionChanged(this, &STmvMediaTranscoderJobDetails::OnEncoderOptionsSelectionChanged)
+					.ContentPadding(2.f)
+					.Content()
+					[
+						SNew(STextBlock)
+						.Text(this, &STmvMediaTranscoderJobDetails::GetEncoderOptionsContent)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+					]
 				]
 			]
 		+ SVerticalBox::Slot()
@@ -112,13 +157,14 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 bool STmvMediaTranscoderJobDetails::IsDetailsEnabled() const
 {
-	// The whole details panel is disabled if the job is either queued or running.
+	// The whole details panel is disabled if any of the selected jobs are either queued or running.
 	UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr;
-	if (List && SelectedJobItemIndex != INDEX_NONE)
+	const ITmvMediaTranscodeJobManager* TranscodeJobManager = ITmvMediaTranscodeJobManager::Get();
+	if (List && !CurrentSelection.IsEmpty() && TranscodeJobManager)
 	{
-		const FTmvMediaTranscodeListItem& Item = List->GetItem(SelectedJobItemIndex);
-		if (const ITmvMediaTranscodeJobManager* TranscodeJobManager = ITmvMediaTranscodeJobManager::Get())
+		for (const int32 SelectedJobItemIndex : CurrentSelection)
 		{
+			const FTmvMediaTranscodeListItem& Item = List->GetItem(SelectedJobItemIndex);
 			if (TranscodeJobManager->GetTranscodeJob(Item.Id))
 			{
 				// If a job is already queued, it won't be editable anymore (settings are copied in the queued job).
@@ -131,7 +177,7 @@ bool STmvMediaTranscoderJobDetails::IsDetailsEnabled() const
 
 void STmvMediaTranscoderJobDetails::OnJobItemSelectionChanged(const UTmvMediaTranscodeList* InList, TConstArrayView<int32> InSelectedItems)
 {
-	SelectedJobItemIndex = !InSelectedItems.IsEmpty() ? InSelectedItems[0] : INDEX_NONE;
+	CurrentSelection = InSelectedItems;
 	RefreshJobSettingsDetailsView();
 	RefreshEncoderOptionsDetailsView();
 	RefreshEncoderOptionsCombo();
@@ -170,32 +216,50 @@ void STmvMediaTranscoderJobDetails::OnTranscodeListChanged(UTmvMediaTranscodeLis
 void STmvMediaTranscoderJobDetails::OnFinishedChangingProperties(const FPropertyChangedEvent& InChangedEvent)
 {
 	UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr;
-	if (List && SelectedJobItemIndex != INDEX_NONE)
+	if (List && !CurrentSelection.IsEmpty())
 	{
 		TGuardValue TickGuard(bIgnoreModifiedItemEvents, true);	// Ignore events coming from self.
-		List->GetOnItemEvent().Broadcast(List, {ETmvMediaTranscodeListItemEventType::ItemsModified, {SelectedJobItemIndex}});
+		FTmvMediaTranscodeListItemEventArgs Args;
+		Args.Type = ETmvMediaTranscodeListItemEventType::ItemsModified;
+		Args.ItemIndices = CurrentSelection;
+		List->GetOnItemEvent().Broadcast(List, Args);
+	}
+
+	// End Transaction
+	CurrentTransaction.Reset();
+}
+
+void STmvMediaTranscoderJobDetails::NotifyPreChange(FEditPropertyChain* InPropertyAboutToChange)
+{
+	UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr;
+	if (List)
+	{
+		// Begin Transaction, if not already in one
+		if (!CurrentTransaction.IsValid())
+		{
+			CurrentTransaction = MakeShared<FScopedTransaction>(LOCTEXT("EditTranscodeJobs", "Edit Transcode Jobs"));
+		}
+		List->Modify();
 	}
 }
 
-FTmvMediaTranscodeListItem* STmvMediaTranscoderJobDetails::GetSelectedJobItem() const
+void STmvMediaTranscoderJobDetails::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FEditPropertyChain* InPropertyThatChanged)
 {
-	UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr;
-	if (SelectedJobItemIndex == INDEX_NONE || !List)
-	{
-		return nullptr;
-	}
-	return List->GetItemMutable(SelectedJobItemIndex);
+	// Note: notifying the list is currently done in OnFinishedChangingProperties. We don't have a per property notify hook for now.
 }
 
 void STmvMediaTranscoderJobDetails::RefreshJobSettingsDetailsView()
 {
-	FTmvMediaTranscodeListItem* JobItem = GetSelectedJobItem();
-	TSharedPtr<FStructOnScope> JobOptionsWrap = JobItem ? 
-		MakeShared<FStructOnScope>(FTmvMediaTranscodeJobSettings::StaticStruct(), (uint8*)&JobItem->Settings) : MakeShared<FStructOnScope>();
+	using namespace UE::TmvMediaEditor::TranscoderJobDetails;
+	const TSharedRef<FStructOnScopeStructureDataProvider> StructProvider = MakeShared<FStructOnScopeStructureDataProvider>();
+	StructProvider->SetStructData(GatherStructOnScopes(ListHandle, CurrentSelection, [](FTmvMediaTranscodeListItem* InJobItem)
+	{
+		return MakeShared<FStructOnScope>(FTmvMediaTranscodeJobSettings::StaticStruct(), reinterpret_cast<uint8*>(&InJobItem->Settings));
+	}));
 	
 	if (!JobDetailsView)
 	{
-		JobDetailsView = UE::TmvMediaEditor::Transcode::CreateStructureDetailView(JobOptionsWrap);
+		JobDetailsView = UE::TmvMediaEditor::Transcode::CreateStructureDetailView(StructProvider, this);
 		if (JobDetailsView && JobDetailsView->GetDetailsView())
 		{
 			// Add our filepath and directory path customizations that supports drag and drop and path resolving.
@@ -203,7 +267,7 @@ void STmvMediaTranscoderJobDetails::RefreshJobSettingsDetailsView()
 				FOnGetPropertyTypeCustomizationInstance::CreateStatic(FTmvMediaFilePathCustomization::MakeInstance));
 			JobDetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout(FName(TEXT("DirectoryPath")),
 				FOnGetPropertyTypeCustomizationInstance::CreateStatic(FTmvMediaDirectoryPathCustomization::MakeInstance));
-			
+
 			JobDetailsView->GetDetailsView()->OnFinishedChangingProperties().AddSP(this, &STmvMediaTranscoderJobDetails::OnFinishedChangingProperties);
 		}
 
@@ -214,19 +278,23 @@ void STmvMediaTranscoderJobDetails::RefreshJobSettingsDetailsView()
 	}
 	else
 	{
-		JobDetailsView->SetStructureData(JobOptionsWrap);
+		JobDetailsView->SetStructureProvider(StructProvider);
 	}
 }
 
 void STmvMediaTranscoderJobDetails::RefreshEncoderOptionsDetailsView()
 {
-	FTmvMediaTranscodeListItem* JobItem = GetSelectedJobItem();
-	TSharedPtr<FStructOnScope> EncoderOptionsWrap = JobItem && JobItem->EncoderOptions.IsValid() ? 
-		MakeShared<FStructOnScope>(JobItem->EncoderOptions.GetScriptStruct(), JobItem->EncoderOptions.GetMutableMemory()) : MakeShared<FStructOnScope>();
+	using namespace UE::TmvMediaEditor::TranscoderJobDetails;
+	const TSharedRef<FStructOnScopeStructureDataProvider> StructProvider = MakeShared<FStructOnScopeStructureDataProvider>();
+	StructProvider->SetStructData(GatherStructOnScopes(ListHandle, CurrentSelection, [](FTmvMediaTranscodeListItem* InJobItem)
+	{
+		return (InJobItem && InJobItem->EncoderOptions.IsValid()) ?
+			MakeShared<FStructOnScope>(InJobItem->EncoderOptions.GetScriptStruct(), InJobItem->EncoderOptions.GetMutableMemory()) : TSharedPtr<FStructOnScope>();
+	}));
 	
 	if (!EncoderDetailsView)
 	{
-		EncoderDetailsView = UE::TmvMediaEditor::Transcode::CreateStructureDetailView(EncoderOptionsWrap);
+		EncoderDetailsView = UE::TmvMediaEditor::Transcode::CreateStructureDetailView(StructProvider, this);
 		if (!EncoderDetailsView)
 		{
 			UE_LOG(LogTmvMediaEditor, Error, TEXT("Failed to create encoder options detail view."));
@@ -234,78 +302,113 @@ void STmvMediaTranscoderJobDetails::RefreshEncoderOptionsDetailsView()
 	}
 	else
 	{
-		EncoderDetailsView->SetStructureData(EncoderOptionsWrap);
+		EncoderDetailsView->SetStructureProvider(StructProvider);
 	}
 }
 
 void STmvMediaTranscoderJobDetails::RefreshEncoderOptionsCombo()
 {
-	FTmvMediaTranscodeListItem* JobItem = GetSelectedJobItem();
-	
-	const FString SelectedEncoderName = JobItem && JobItem->EncoderOptions.IsValid() ? JobItem->EncoderOptions.GetScriptStruct()->GetDisplayNameText().ToString() : TEXT("None");
-	
-	const int32 NewSelectedEncoderIndex = EncoderOptionsNames.IndexOfByPredicate([&SelectedEncoderName](const TSharedPtr<FString>& InEncoderName)
+	if (EncoderOptionsComboBox)
 	{
-		return *InEncoderName == SelectedEncoderName;
-	});
-
-	if (NewSelectedEncoderIndex != INDEX_NONE)
-	{
-		EncoderOptionsIndex = NewSelectedEncoderIndex;
-		if (EncoderOptionsComboBox)
+		if (const UScriptStruct* SelectedItem = GetEncoderOptionsItem())
 		{
-			EncoderOptionsComboBox->SetSelectedItem(GetCurrentEncoderOptionsItem());
+			EncoderOptionsComboBox->SetSelectedItem(SelectedItem);
 		}
-	}
-	else
-	{
-		UE_LOG(LogTmvMediaEditor, Error, TEXT("Could not find encoder option struct type: %s"), *SelectedEncoderName);
 	}
 }
 
 void STmvMediaTranscoderJobDetails::SetupEncoderOptionsSelection()
 {
 	EncoderOptionsStructs = UE::TmvMediaEditor::Transcode::GetAllDerivedStruct(FTmvMediaEncoderOptions::StaticStruct());
-	EncoderOptionsNames.Reset(EncoderOptionsStructs.Num() + 1);
-
-	for (const UScriptStruct* Struct : EncoderOptionsStructs)
-	{
-		EncoderOptionsNames.Add(MakeShared<FString>(Struct->GetDisplayNameText().ToString()));
-	}
-
-	// Initialize current selection index to the first element.
-	EncoderOptionsIndex = 0;
 }
 
-void STmvMediaTranscoderJobDetails::OnEncoderOptionsSelectionChanged(TSharedPtr<FString> InNewSelection, ESelectInfo::Type InSelectInfo)
+const UScriptStruct* STmvMediaTranscoderJobDetails::GetEncoderOptionsItem() const
 {
-	FTmvMediaTranscodeListItem* SelectedJobItem = GetSelectedJobItem();
-	if (!SelectedJobItem)
+	UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr;
+	if (!List)
 	{
-		UE_LOG(LogTmvMediaEditor, Error, TEXT("No Job item selected. Select a job item in the list first."));
+		return nullptr;
+	}
+
+	const UScriptStruct* SelectedStruct = nullptr;
+	
+	for (int32 SelectedJobIndex : CurrentSelection)
+	{
+		if (FTmvMediaTranscodeListItem* SelectedJobItem = List->GetItemMutable(SelectedJobIndex))
+		{
+			if (!SelectedStruct)
+			{
+				SelectedStruct = SelectedJobItem->EncoderOptions.GetScriptStruct();
+			}
+			else if (SelectedStruct != SelectedJobItem->EncoderOptions.GetScriptStruct())
+			{
+				return nullptr;	// Multiple values
+			}
+		}
+	}
+
+	return SelectedStruct;
+}
+
+FText STmvMediaTranscoderJobDetails::GetEncoderOptionsContent() const
+{
+	const UScriptStruct* SelectedItem = GetEncoderOptionsItem();
+	return SelectedItem ? SelectedItem->GetDisplayNameText() : NSLOCTEXT("PropertyEditor", "MultipleValues", "Multiple Values");
+}
+
+TSharedRef<SWidget> STmvMediaTranscoderJobDetails::MakeEncoderOptionsItemWidget(const UScriptStruct* InItem)
+{
+	return SNew(STextBlock)
+		.Text(InItem ? InItem->GetDisplayNameText() : FText::GetEmpty())
+		.Font(IDetailLayoutBuilder::GetDetailFont());
+}
+
+void STmvMediaTranscoderJobDetails::OnEncoderOptionsSelectionChanged(const UScriptStruct* InNewSelection, ESelectInfo::Type InSelectInfo)
+{
+	// Ignore if already transacting.
+	if (!InNewSelection || GIsTransacting)
+	{
 		return;
 	}
-	
-	int32 NewSelectionIndex;
-	if (EncoderOptionsNames.Find(InNewSelection, NewSelectionIndex))
+
+	UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr;
+	if (!List)
 	{
-		if (EncoderOptionsIndex != NewSelectionIndex)
+		UE_LOG(LogTmvMediaEditor, Error, TEXT("Invalid Transcode Job List."));
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("SetEncoderOptions", "Set Encoder Options"));
+	List->Modify();
+	
+	int32 NumModifiedJobs = 0;
+
+	for (int32 SelectedJobIndex : CurrentSelection)
+	{
+		FTmvMediaTranscodeListItem* SelectedJobItem = List->GetItemMutable(SelectedJobIndex);	
+		if (!SelectedJobItem)
 		{
-			EncoderOptionsIndex = NewSelectionIndex;
-
-			if (EncoderDetailsView)
-			{
-				EncoderDetailsView->SetStructureData(MakeShared<FStructOnScope>());	// Clear to avoid dangling.
-			}
-		
-			const UScriptStruct* EncoderOptionsStruct = GetCurrentEncoderOptionsStruct();
-			if (EncoderOptionsStruct && SelectedJobItem->EncoderOptions.GetScriptStruct() != EncoderOptionsStruct)
-			{
-				SelectedJobItem->EncoderOptions.InitializeAsScriptStruct(EncoderOptionsStruct);
-			}
-
-			RefreshEncoderOptionsDetailsView();
+			continue;
 		}
+
+		if (SelectedJobItem->EncoderOptions.GetScriptStruct() != InNewSelection)
+		{
+			if (EncoderDetailsView && NumModifiedJobs == 0)
+			{
+				EncoderDetailsView->SetStructureProvider(MakeShared<FStructOnScopeStructureDataProvider>());	// Clear to avoid dangling.
+			}
+			SelectedJobItem->EncoderOptions.InitializeAsScriptStruct(InNewSelection);
+			++NumModifiedJobs;
+		}
+	}
+
+	if (NumModifiedJobs)
+	{
+		RefreshEncoderOptionsDetailsView();
+	}
+	else
+	{
+		Transaction.Cancel();
 	}
 }
 

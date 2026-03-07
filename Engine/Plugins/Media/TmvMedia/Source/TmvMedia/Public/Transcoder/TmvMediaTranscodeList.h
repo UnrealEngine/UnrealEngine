@@ -128,6 +128,9 @@ public:
 	
 	//~ Begin UObject
 	UE_API virtual void PostLoad() override;
+#if WITH_EDITOR
+	UE_API virtual void PostEditUndo() override;
+#endif
 	//~ End UObject
 
 private:

@@ -32,7 +32,7 @@ private:
 	/**
 	 * Gets the file path.
 	 */
-	FString HandleFilePathPickerFilePath() const;
+	FString HandleFilePathPickerFilePath(bool bReturnEmptyOnMultiSelect) const;
 
 	/**
 	 * Called when a path is selected.

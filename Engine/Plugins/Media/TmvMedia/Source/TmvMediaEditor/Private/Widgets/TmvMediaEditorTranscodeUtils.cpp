@@ -5,14 +5,13 @@
 #include "IStructureDetailsView.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "UObject/StructOnScope.h"
 #include "UObject/UObjectIterator.h"
 
 namespace UE::TmvMediaEditor::Transcode
 {
-	TArray<UScriptStruct*> GetAllDerivedStruct(const UScriptStruct* InBaseStruct)
+	TArray<const UScriptStruct*> GetAllDerivedStruct(const UScriptStruct* InBaseStruct)
 	{
-		TArray<UScriptStruct*> OutStructs;
+		TArray<const UScriptStruct*> OutStructs;
 
 		if (InBaseStruct == nullptr)
 		{
@@ -20,19 +19,18 @@ namespace UE::TmvMediaEditor::Transcode
 		}
 
 		OutStructs.Reserve(2);
-		
-		for (TObjectIterator<UScriptStruct> It; It; ++It)
+
+		for (const UScriptStruct* CurrentStruct : TObjectRange<UScriptStruct>())
 		{
-			UScriptStruct* CurrentStruct = *It;
 			if (CurrentStruct != InBaseStruct && CurrentStruct->IsChildOf(InBaseStruct))
 			{
-				OutStructs.Add(CurrentStruct);	
+				OutStructs.Add(CurrentStruct);
 			}
 		}
 		return OutStructs;
 	}
 
-	TSharedPtr<IStructureDetailsView> CreateStructureDetailView(const TSharedPtr<FStructOnScope>& InStructOnScope)
+	TSharedPtr<IStructureDetailsView> CreateStructureDetailView(const TSharedPtr<IStructureDataProvider>& InStructProvider, FNotifyHook* InNotifyHook)
 	{
 		FStructureDetailsViewArgs StructureViewArgs;
 		StructureViewArgs.bShowObjects = true;
@@ -45,8 +43,9 @@ namespace UE::TmvMediaEditor::Transcode
 		ViewArgs.bHideSelectionTip = false;
 		ViewArgs.bShowObjectLabel = false;
 		ViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+		ViewArgs.NotifyHook = InNotifyHook;
 
 		FPropertyEditorModule& PropertyEditor = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		return PropertyEditor.CreateStructureDetailView(ViewArgs, StructureViewArgs, InStructOnScope);
+		return PropertyEditor.CreateStructureProviderDetailView(ViewArgs, StructureViewArgs, InStructProvider);
 	}
 }
