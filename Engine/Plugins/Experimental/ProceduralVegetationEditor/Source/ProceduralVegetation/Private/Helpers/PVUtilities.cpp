@@ -3,7 +3,7 @@
 #include "Helpers/PVUtilities.h"
 #include "ProceduralVegetationModule.h"
 #include "ProceduralVegetationPreset.h"
-#include "PVFoliageHelper.h"
+#include "Helpers/PVFoliageHelper.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Engine/StaticMesh.h"
