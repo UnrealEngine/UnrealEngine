@@ -881,6 +881,10 @@ void UMeshVertexAttributePaintToolBase::Shutdown(EToolShutdownType ShutdownType)
 
 	if (MeshSelector)
 	{
+		// Avoid behaviors owned by poly select mechanics from 
+		// triggering a crash after modal windows closes, if drived class has one (eg. MorphTargetMaskTool)
+		// we might want to unregister tool behaviors before calling tool shutdown ?
+		MeshSelector->SetIsEnabled(false);
 		MeshSelector->Shutdown();
 		MeshSelector = nullptr;
 	}
