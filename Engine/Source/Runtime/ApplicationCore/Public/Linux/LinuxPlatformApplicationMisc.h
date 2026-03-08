@@ -25,6 +25,7 @@ struct FLinuxPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 	static APPLICATIONCORE_API void ClipboardCopy(const TCHAR* Str);
 	static APPLICATIONCORE_API void ClipboardPaste(class FString& Dest);
 	static bool FullscreenSameAsWindowedFullscreen() { return true; }
+	static APPLICATIONCORE_API bool IsUsingWayland();			// Is SDL using native Wayland video driver
 
 	// Unix specific
 	static APPLICATIONCORE_API void EarlyUnixInitialization(class FString& OutCommandLine);

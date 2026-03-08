@@ -63,7 +63,10 @@ FActorFolders::~FActorFolders()
 
 	if (GEditor)
 	{
-		UActorEditorContextSubsystem::Get()->UnregisterClient(this);
+		if (UActorEditorContextSubsystem* ActorEditorContextSubsystem = UActorEditorContextSubsystem::Get())
+		{
+			ActorEditorContextSubsystem->UnregisterClient(this);
+		}
 	}
 }
 
