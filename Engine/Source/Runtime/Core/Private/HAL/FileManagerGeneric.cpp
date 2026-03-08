@@ -1022,11 +1022,6 @@ bool FArchiveFileWriterGeneric::FlushBuffer()
 	return bDidWriteData;
 }
 
-void FArchiveFileWriterGeneric::LogWriteError(const TCHAR* Message)
-{
-	LogWriteError(Message, FPlatformMisc::GetLastError());
-}
-
 void FArchiveFileWriterGeneric::LogWriteError(const TCHAR* Message, uint32 LastError)
 {
 	// Prevent re-entry if logging causes another log error leading to a stack overflow

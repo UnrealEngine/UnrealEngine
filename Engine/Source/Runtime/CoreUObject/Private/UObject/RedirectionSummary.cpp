@@ -119,23 +119,6 @@ void FRedirectionSummary::RemoveObjectRedirector(const FCoreRedirect& ObjectRedi
 	}
 }
 
-void FRedirectionSummary::AppendHashAffectingPackages(FBlake3& Hasher, TConstArrayView<FName> PackageNames)
-{
-	TArray<FBlake3Hash> Hashes;
-	Hashes.SetNum(PackageNames.Num());
-	GetHashAffectingPackages(PackageNames, Hashes);
-
-	for (const FBlake3Hash& Hash : Hashes)
-	{
-		Hasher.Update(&Hash, sizeof(Hash));
-	}
-	
-	if (!PackageNames.IsEmpty())
-	{
-		AppendHashGlobal(Hasher);
-	}
-}
-
 void FRedirectionSummary::GetObjectRedirectHashAffectingPackage(const FName& PackageName, FBlake3& Hasher)
 {
 	{

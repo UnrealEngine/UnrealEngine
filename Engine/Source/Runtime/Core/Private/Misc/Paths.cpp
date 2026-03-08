@@ -296,17 +296,6 @@ FString FPaths::EnterpriseFeaturePackDir()
 	return FPaths::EnterpriseDir() + TEXT("FeaturePacks/");
 }
 
-FString FPaths::EnginePlatformExtensionsDir()
-{
-	return FPaths::EngineDir() + TEXT("Platforms/");
-}
-
-FString FPaths::ProjectPlatformExtensionsDir()
-{
-	return FPaths::ProjectDir() + TEXT("Platforms/");
-}
-
-
 FString FPaths::ConvertPath(const FString& Path, EPathConversion Method, const TCHAR* ExtraData, const TCHAR* OverrideProjectDir)
 {
 	// Basic idea here is: 

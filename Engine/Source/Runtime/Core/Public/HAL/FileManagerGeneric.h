@@ -342,8 +342,6 @@ protected:
 	**/
 	CORE_API virtual bool WriteLowLevel(const uint8* Src, int64 CountToWrite);
 
-	UE_DEPRECATED(5.6, "Pass in LastError from FPlatformMisc::GetLastError")
-	CORE_API void LogWriteError(const TCHAR* Message);
 	/**
 	 * Logs I/O error
 	 * It is important to not call any platform API functions after the error occurred and before 

@@ -112,19 +112,9 @@ public:
 	{
 		FName PackageName;
 		FIoHash PackageHash;
-		UE_DEPRECATED(5.4, "Use PackageHash instead")
-		FGuid PackageGuid;
 		TArray<FCommitAttachmentInfo> Attachments;
 		ECommitStatus Status;
 		EWriteOptions WriteOptions;
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		inline FCommitPackageInfo() = default;
-		inline FCommitPackageInfo(const FCommitPackageInfo&) = default;
-		inline FCommitPackageInfo(FCommitPackageInfo&&) = default;
-		inline FCommitPackageInfo& operator=(FCommitPackageInfo&) = default;
-		inline FCommitPackageInfo& operator=(FCommitPackageInfo&&) = default;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	};
 
 	/** Finalize a package started with BeginPackage()
@@ -394,8 +384,6 @@ public:
 		TOptional<FReferencedPluginsInfo> ReferencedPlugins;
 		ECookMode CookMode = CookByTheBookMode;
 		bool bFullBuild = true;
-		UE_DEPRECATED(5.6, "Use bLegacyIterativeSharedBuild")
-		bool bIterateSharedBuild = false;
 		bool bLegacyIterativeSharedBuild = false;
 		bool bWorkerOnSharedSandbox = false;
 	};
@@ -488,11 +476,6 @@ public:
 	 * and decide whether it should be incrementally skipped.
 	 */
 	virtual void UpdatePackageModifiedStatus(FUpdatePackageModifiedStatusContext& Context)
-	{
-	}
-	UE_DEPRECATED(5.4, "No longer called; override UpdatePackageModifiedStatus instead")
-	virtual void UpdatePackageModificationStatus(FName PackageName, bool bIncrementallyUnmodified,
-		bool& bInOutShouldIncrementallySkip)
 	{
 	}
 

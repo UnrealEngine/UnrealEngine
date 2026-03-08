@@ -635,15 +635,6 @@ enum EObjectFlags : uint32
 	// !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 };
 
-UE_DEPRECATED(5.4, "RF_InternalPendingKill should no longer be used. Use IsValid(Object) instead.")
-inline constexpr EObjectFlags RF_InternalPendingKill = RF_MirroredGarbage;
-UE_DEPRECATED(5.4, "RF_InternalGarbage should no longer be used. Use IsValid(Object) instead.")
-inline constexpr EObjectFlags RF_InternalGarbage = RF_MirroredGarbage;
-UE_DEPRECATED(5.4, "RF_InternalMirroredFlags should no longer be used. Use IsValid(Object) instead.")
-inline constexpr EObjectFlags RF_InternalMirroredFlags = RF_MirroredGarbage;
-UE_DEPRECATED(5.5, "RF_HasPlaceholderType is no longer in use.")
-inline constexpr EObjectFlags RF_HasPlaceholderType = EObjectFlags(0x20000000);
-
 /** Mask for all object flags */
 #define RF_AllFlags				(EObjectFlags)0xffffffff	///< All flags, used mainly for error checking
 

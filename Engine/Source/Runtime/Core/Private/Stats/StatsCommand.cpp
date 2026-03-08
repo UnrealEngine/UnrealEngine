@@ -2461,12 +2461,6 @@ namespace UE::Stats
 	}
 } // namespace UE::Stats
 
-// Deprecated
-bool DirectStatsCommand(const TCHAR* Cmd, bool bBlockForCompletion, FOutputDevice* Ar)
-{
-	return UE::Stats::DirectStatsCommand(Cmd, bBlockForCompletion, Ar);
-}
-
 #if STATS
 
 static void GetPermanentStats_StatsThread(TArray<FStatMessage>* OutStats)

@@ -16,18 +16,6 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
 
-// Deprecated methods
-static TMap<FString, FPermissionListOwners> EmptyDeprecatedList;
-const TMap<FString, FPermissionListOwners>& FPathPermissionList::GetDenyList() const
-{
-	return EmptyDeprecatedList;
-}
-
-const TMap<FString, FPermissionListOwners>& FPathPermissionList::GetAllowList() const
-{
-	return EmptyDeprecatedList;
-}
-
 FPathPermissionList::FPathPermissionList(EPathPermissionListType InType) : ListType(InType) { }
 
 bool FPathPermissionList::PassesFilter(const FStringView Item) const

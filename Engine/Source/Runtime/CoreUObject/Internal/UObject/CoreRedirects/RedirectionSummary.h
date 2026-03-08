@@ -15,7 +15,7 @@
 
 /**
  * Container for FCoreRedirects that can affect a package. Used by class FCoreRedirects to implement
- * AppendHashOfRedirectsAffectingPackages.
+ * GetHashAffectingPackages.
  */
 class FRedirectionSummary
 {
@@ -30,9 +30,6 @@ public:
 	void AddObjectRedirector(const FCoreRedirect& ObjectRedirect);
 	void RemoveObjectRedirector(const FCoreRedirect& ObjectRedirect);
 
-	UE_DEPRECATED(5.6, "Use GetHashAffectingPackages instead.")
-	void AppendHashAffectingPackages(FBlake3& Hasher, TConstArrayView<FName> PackageNames);
-	
 	void GetObjectRedirectHashAffectingPackage(const FName& PackageName, FBlake3& Hasher);
 	void GetHashAffectingPackages(const TConstArrayView<FName>& PackageNames, TArray<FBlake3Hash>& HashArray);
 	void AppendHashGlobal(FBlake3& Hasher);

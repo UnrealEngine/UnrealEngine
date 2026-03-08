@@ -562,12 +562,6 @@ static FAutoConsoleCommand DumpPendingUObjectModulesCmd(
 #endif
 
 #if !UE_WITH_CONSTINIT_UOBJECT
-/** Enqueue the registration for this object. */
-void UObjectBase::Register(const TCHAR* PackageName, const TCHAR* InName)
-{
-	Register(UClass::StaticClass, PackageName, InName);
-}
-
 void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* PackageName, const TCHAR* InName)
 {
 	LLM_SCOPE(ELLMTag::UObject);

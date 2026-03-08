@@ -28,9 +28,6 @@ namespace UE::DynamicConfig
 	extern CORE_API TMulticastDelegate<void(const FConfigModificationTracker* ChangeTracker)> ReloadObjects;
 
 	extern CORE_API TMulticastDelegate<void(const FConfigModificationTracker* ChangeTracker)> UpdateCVarsAndDeviceProfiles;
-	
-	UE_DEPRECATED(5.6, "Use UpdateCVarsAndDeviceProfiles");
-	extern CORE_API TMulticastDelegate<void(const TSet<FString>& ModifiedSections)> UpdateDeviceProfiles;
 }
 
 

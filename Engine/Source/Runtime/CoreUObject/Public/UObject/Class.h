@@ -4761,10 +4761,6 @@ public:
 	/** Returns the struct used by the sparse class data archetype */
 	COREUOBJECT_API UScriptStruct* GetSparseClassDataArchetypeStruct() const;
 
-	/** Returns whether the sparse class data on this instance overrides that of its archetype (in type or value) */
-	UE_DEPRECATED(5.5, "Replace with UE::Reflection::DoesSparseClassDataOverrideArchetype(Class, [](const FProperty*){return true;})")
-	COREUOBJECT_API bool OverridesSparseClassDataArchetype() const;
-
 	/**
 	* Returns all objects that should be preloaded before the class default object is serialized at load time. Only used by the EDL.
 	*

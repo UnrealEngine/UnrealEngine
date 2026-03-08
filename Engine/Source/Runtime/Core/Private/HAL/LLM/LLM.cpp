@@ -1467,8 +1467,6 @@ FLowLevelMemTracker& FLowLevelMemTracker::Construct()
 }
 
 FLowLevelMemTracker* FLowLevelMemTracker::TrackerInstance = nullptr;
-// LLM must start off enabled because allocations happen before the command line enables/disables us
-bool FLowLevelMemTracker::bIsDisabled = false;
 UE::LLMPrivate::EEnabled FLowLevelMemTracker::EnabledState = UE::LLMPrivate::EEnabled::NotYetKnown;
 
 static const TCHAR* InvalidLLMTagName = TEXT("?");
@@ -1910,9 +1908,6 @@ FLLMGlobals::FLLMGlobals()
 	if (!FPlatformMemory::GetLLMAllocFunctions(PlatformLLMAlloc, PlatformLLMFree, Alignment))
 	{
 		EnabledState = EEnabled::Disabled;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		bIsDisabled = true;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		bCanEnable = false;
 		bConfigurationComplete = true;
 		return;
@@ -1932,9 +1927,6 @@ FLLMGlobals::FLLMGlobals()
 FLLMGlobals::~FLLMGlobals()
 {
 	EnabledState = EEnabled::Disabled;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	bIsDisabled = true;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	Clear();
 	FLLMAllocator::Get() = nullptr;
 }
@@ -2372,9 +2364,6 @@ void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 	if (!bCanEnable)
 	{
 		LLMCheck(EnabledState == EEnabled::Disabled);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		LLMCheck(bIsDisabled);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		if (!bShouldDisable)
 		{
 			UE_LOG(LogInit, Log,
@@ -2408,9 +2397,6 @@ void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 #endif
 
 			EnabledState = EEnabled::Disabled;
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-			bIsDisabled = true;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		}
 		bCsvWriterEnabled = false;
 		bTraceWriterEnabled = false;
@@ -2481,9 +2467,6 @@ void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 		FWriteScopeLock EnableStateLock(GetEnableStateLock());
 #endif
 		EnabledState = EEnabled::Enabled;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		bIsDisabled = false;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		FMemory::Memcpy(ActiveSets, LocalActiveSets, sizeof(ActiveSets));
 		OnActiveSetsInitialized(DefaultTags);
 	}

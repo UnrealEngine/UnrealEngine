@@ -79,10 +79,6 @@ public:
 	CORE_API FTextKey(const TCHAR* InStr);
 	CORE_API FTextKey(const FString& InStr);
 
-	/** Get the underlying chars buffer this text key represents */
-	UE_DEPRECATED(5.5, "GetChars is deprecated as FTextKey may now store its internal data as UTF-8. Use ToString/AppendString instead.")
-	CORE_API const TCHAR* GetChars() const;
-
 	/** Convert this text key back to its string representation */
 	CORE_API FString ToString() const;
 	CORE_API void ToString(FString& Out) const;

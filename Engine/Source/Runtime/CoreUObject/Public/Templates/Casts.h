@@ -84,12 +84,6 @@ namespace UE::CoreUObject::Private
 	constexpr inline EClassCastFlags TCastFlags_V<const Type> = TCastFlags_V<Type>;
 }
 
-template <typename Type>
-struct UE_DEPRECATED(5.5, "TCastFlags has been deprecated - use Cast instead.") TCastFlags
-{
-	static const EClassCastFlags Value = UE::CoreUObject::Private::TCastFlags_V<Type>;
-};
-
 // Dynamically cast an object type-safely.
 template <typename To, typename From>
 inline TCopyQualifiersFromTo_T<From, To>* Cast(From* Src)

@@ -580,20 +580,7 @@ bool FCompression::GetMaximumCompressedSize(FName FormatName, int64& OutMaxCompr
 
 	// If we don't have anything better to use then we just use the compressed buffer size, which is almost certainly
 	// too big but also all we can go on.
-	return CompressMemoryBound(FormatName, OutMaxCompressedSize, UncompressedSize, CompressionData);	
-}
-
-int32 FCompression::GetMaximumCompressedSize(FName FormatName, int32 UncompressedSize, ECompressionFlags Flags, int32 CompressionData)
-{
-	int64 MaxCompressedSize = -1;
-	bool bSucceeded = GetMaximumCompressedSize(FormatName, MaxCompressedSize, UncompressedSize, CompressionData);
-	if (!bSucceeded ||
-		!IntFitsIn<int32>(MaxCompressedSize))
-	{
-		UE_LOG(LogCompression, Fatal, TEXT("GetMaximumCompressedSize failed, check sizes/format (%d, %s)"), UncompressedSize, *FormatName.ToString());
-		return -1;
-	}
-	return (int32)MaxCompressedSize;
+	return CompressMemoryBound(FormatName, OutMaxCompressedSize, UncompressedSize, CompressionData);
 }
 
 bool FCompression::CompressMemoryBound(FName FormatName, int64& OutBufferSizeRequired, int64 UncompressedSize, uintptr_t CompressionData)

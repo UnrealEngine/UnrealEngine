@@ -6355,16 +6355,6 @@ UScriptStruct* UClass::GetSparseClassDataArchetypeStruct() const
 	return SuperClass ? SuperClass->GetSparseClassDataStruct() : nullptr;
 }
 
-bool UClass::OverridesSparseClassDataArchetype() const
-{
-	if (SparseClassDataStruct && SparseClassData)
-	{
-		return SparseClassDataStruct != GetSparseClassDataArchetypeStruct()
-			|| SparseClassDataStruct->CompareScriptStruct(SparseClassData, GetArchetypeForSparseClassData(), 0) == false;
-	}
-	return false;
-}
-
 UObject* UClass::GetArchetypeForCDO() const
 {
 	UClass* SuperClass = GetSuperClass();

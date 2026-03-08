@@ -333,18 +333,6 @@ ENUM_CLASS_FLAGS(EObjectMemoryOverheadOptions)
 COREUOBJECT_API void LogHashMemoryOverheadStatistics(FOutputDevice& Ar, const EObjectMemoryOverheadOptions InOptions);
 
 /**
- * Logs out information about the total object hash memory usage for debug purposes
- *
- * @param Ar the archive to write the log data to
- * @param bShowIndividualStats whether to log each hash/map memory usage separately
- */
-UE_DEPRECATED(5.5, "LogHashMemoryOverheadStatistics that takes bool parameter has been deprecated.")
-inline void LogHashMemoryOverheadStatistics(FOutputDevice& Ar, const bool bShowIndividualStats)
-{
-	LogHashMemoryOverheadStatistics(Ar, bShowIndividualStats ? EObjectMemoryOverheadOptions::ShowIndividualStats : EObjectMemoryOverheadOptions::None);
-}
-
-/**
  * Locks UObject hash tables so that other threads can't hash or find new UObjects 
  */
 void LockUObjectHashTables();

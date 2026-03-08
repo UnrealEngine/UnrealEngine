@@ -495,19 +495,6 @@ void FRedirectCollector::EnumerateRedirectsUnderLock(TFunctionRef<void(FRedirect
 	}
 }
 
-const TMap<FSoftObjectPath, FSoftObjectPath>& FRedirectCollector::GetObjectPathRedirectionMapUnderLock(
-	const UE::TDynamicUniqueLock<FCriticalSection>& Lock) const
-{
-	ensure(Lock.OwnsLock());
-	static TMap<FSoftObjectPath, FSoftObjectPath> Result;
-	Result.Empty();
-	for (const TPair<FSoftObjectPath, FSimpleOrChainedRedirect>& Pair : ObjectPathRedirectionMap)
-	{
-		Result.Add(Pair.Key, Pair.Value.GetFirstTarget());
-	}
-	return Result;
-}
-
 FRedirectCollector GRedirectCollector;
 #if WITH_AUTOMATION_WORKER
 

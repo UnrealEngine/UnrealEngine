@@ -36,20 +36,6 @@ template <typename T> constexpr SIZE_T TVariantSize_V<const          T> = TVaria
 template <typename T> constexpr SIZE_T TVariantSize_V<      volatile T> = TVariantSize_V<T>;
 template <typename T> constexpr SIZE_T TVariantSize_V<const volatile T> = TVariantSize_V<T>;
 
-template <typename T>
-struct UE_DEPRECATED(5.4, "TIsVariant<T> has been deprecated, please use TIsVariant_V<std::remove_reference_t<T>> instead") TIsVariant
-{
-	static constexpr inline bool Value = TIsVariant_V<T>;
-};
-
-/** Determine the number of types in a TVariant */
-template <typename> struct TVariantSize;
-
-template <typename T>
-struct UE_DEPRECATED(5.4, "TVariantSize<T> has been deprecated, please use TVariantSize_V<std::remove_reference_t<T>> instead") TVariantSize
-{
-	static constexpr inline SIZE_T Value = TVariantSize_V<std::remove_reference_t<T>>;
-};
 
 namespace UE
 {

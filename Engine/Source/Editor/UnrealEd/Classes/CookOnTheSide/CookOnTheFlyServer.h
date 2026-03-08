@@ -952,13 +952,6 @@ public:
 	UNREALED_API void OnObjectUpdated( UObject *Object );
 	UNREALED_API void OnObjectSaved( UObject *ObjectSaved, FObjectPreSaveContext SaveContext );
 
-	DECLARE_MULTICAST_DELEGATE(FOnCookByTheBookStarted);
-	UE_DEPRECATED(5.4, "Use UE::Cook::FDelegates::CookStarted, possibly restricting to the case CookInfo.GetCookType() == ECookType::ByTheBook (see CoreUObject/Public/UObject/ICookInfo.h).")
-	static FOnCookByTheBookStarted& OnCookByTheBookStarted() { return CookByTheBookStartedEvent; };
-
-	DECLARE_MULTICAST_DELEGATE(FOnCookByTheBookFinished);
-	UE_DEPRECATED(5.4, "Use UE::Cook::FDelegates::CookFinished, possibly restricting to the case CookInfo.GetCookType() == ECookType::ByTheBook (see CoreUObject/Public/UObject/ICookInfo.h).")
-	static FOnCookByTheBookFinished& OnCookByTheBookFinished() { return CookByTheBookFinishedEvent; };
 	/**
 	* Marks a package as dirty for cook
 	* causes package to be recooked on next request (and all dependent packages which are currently cooked)
@@ -1709,11 +1702,6 @@ private:
 	 * number of cookworkers.
 	 */
 	int32 InitialRequestCount = 0;
-
-	// Cook events that can be listenned to
-	static FOnCookByTheBookStarted CookByTheBookStartedEvent;
-	static FOnCookByTheBookFinished CookByTheBookFinishedEvent;
-
 
 	// These structs are TUniquePtr rather than inline members so we can keep their headers private.
 	// See class header comments for their purpose.

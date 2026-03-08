@@ -528,7 +528,6 @@ public:
 	 *
 	 * @return The multicast delegate.
 	 */
-	using FModulesChangedEvent UE_DEPRECATED(5.5, "The FModulesChangedEvent typedef has been deprecated - use TTSMulticastDelegateRegistration<void(FName, EModuleChangeReason)> instead.") = TTSMulticastDelegate<void(FName ModuleName, EModuleChangeReason ChangeReason)>;
 	TTSMulticastDelegateRegistration<void(FName ModuleName, EModuleChangeReason ChangeReason)>& OnModulesChanged( )
 	{
 		return ModulesChangedEvent;
@@ -542,7 +541,6 @@ public:
 	 *
 	 * @return The delegate.
 	 */
-	using ProcessLoadedObjectsEvent UE_DEPRECATED(5.5, "The ProcessLoadedObjectsEvent typedef has been deprecated - use TMulticastDelegateRegistration<void(FName, bool)> instead.") = TMulticastDelegate<void(FName, bool)>;
 	TMulticastDelegateRegistration<void(FName, bool)>& OnProcessLoadedObjectsCallback()
 	{
 		return ProcessLoadedObjectsCallback;

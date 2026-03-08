@@ -1034,12 +1034,6 @@ public:
 	 */
 	COREUOBJECT_API void DetachExports();
 
-	UE_DEPRECATED(5.5, "LOAD_RegenerateBulkDataGuids is now obsolete so this method no longer has any purpose.")
-	bool ShouldRegenerateGuids() const
-	{
-		return false;
-	}
-
 private:
 
 	// FArchive interface.
@@ -1632,12 +1626,6 @@ private:
 	// Function to get a slot for a given export
 	FStructuredArchiveSlot GetExportSlot(FPackageIndex InExportIndex);
 #endif
-
-public:
-
-	//~ FArchive interface
-	UE_DEPRECATED(5.5, "GetSerializeContext is not supported. Use FUObjectThreadContext::Get().GetSerializeContext().")
-	COREUOBJECT_API virtual FUObjectSerializeContext* GetSerializeContext() override;
 };
 
 COREUOBJECT_API bool IsEnforcePackageCompatibleVersionCheck();

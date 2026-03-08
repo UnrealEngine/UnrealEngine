@@ -1043,11 +1043,6 @@ public:
 #if WITH_EDITORONLY_DATA
 	COREUOBJECT_API FIoHash GetPackageSavedHash() const;
 	COREUOBJECT_API void SetPackageSavedHash(const FIoHash& InHash);
-#else
-	UE_DEPRECATED(5.6, "No longer supported in non-editor configurations, to save memory.")
-	COREUOBJECT_API FIoHash GetPackageSavedHash() const;
-	UE_DEPRECATED(5.6, "No longer supported in non-editor configurations, to save memory.")
-	COREUOBJECT_API void SetPackageSavedHash(const FIoHash& InHash);
 #endif
 
 	// Note: these functions should only be used for live communication between processes running the same version of the engine.

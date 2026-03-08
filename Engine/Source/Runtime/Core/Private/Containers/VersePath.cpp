@@ -544,11 +544,6 @@ bool UE::Core::FVersePath::TryMake(FVersePath& OutPath, FString&& Path, FText* O
 	return true;
 }
 
-FString UE::Core::MangleGuidToVerseIdent(const FString& Guid)
-{
-	return MakeValidVerseIdentifier(Guid);
-}
-
 FString UE::Core::MakeValidVerseIdentifier(FStringView Str)
 {
 	FString Ident;

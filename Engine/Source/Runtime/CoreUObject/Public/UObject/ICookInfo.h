@@ -237,12 +237,6 @@ public:
 	 * artifacts.
 	 */
 	virtual bool IsIncremental() const = 0;
-	UE_DEPRECATED(5.6, "Use IsIncremental instead.")
-	bool IsIterative() const
-	{
-		return IsIncremental();
-	}
-
 	/**
 	 * Returns the list of platforms that will be/are being/have been cooked for the current cook session. Returns
 	 * empty array when outside of a cooksession, including in the case that GetCookType() == ECookType::OnTheFly and
@@ -325,10 +319,6 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FCookLoadIdleEvent, ICookInfo& /* CookInfo 
 struct FDelegates
 {
 public:
-	UE_DEPRECATED(5.5, "Use CookStarted, possibly restricting to the case CookInfo.GetCookType() == ECookType::ByTheBook.")
-	static COREUOBJECT_API FCookInfoEvent CookByTheBookStarted;
-	UE_DEPRECATED(5.5, "Use CookFinished, possibly restricting to the case CookInfo.GetCookType() == ECookType::ByTheBook.")
-	static COREUOBJECT_API FCookInfoEvent CookByTheBookFinished;
 	/** Called after a cook session has been initialized and is about to start ticking and loading/saving packages. */
 	static COREUOBJECT_API FCookInfoEvent CookStarted;
 	/** Called at the end of a cook session, after writing all cook artifacts. */

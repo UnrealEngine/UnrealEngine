@@ -42,12 +42,6 @@ public:
 		return Id;
 	}
 
-	UE_DEPRECATED(5.5, "Use LexToString()")
-	inline uint64 ValueForDebugging() const
-	{
-		return Id;
-	}
-
 	inline bool operator<(FPackageId Other) const
 	{
 		return Id < Other.Id;

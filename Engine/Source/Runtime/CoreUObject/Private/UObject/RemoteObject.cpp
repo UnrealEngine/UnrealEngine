@@ -1437,11 +1437,6 @@ FRemoteServerId FRemoteServerId::FromIdNumber(uint32 InNumber)
 	return Result;
 }
 
-FRemoteServerId::FRemoteServerId(const FString& InText)
-{
-	*this = FromString(InText);
-}
-
 FRemoteServerId FRemoteServerId::FromString(const FStringView& InText)
 {
 	FRemoteServerId Result;

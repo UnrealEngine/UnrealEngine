@@ -141,11 +141,6 @@ public:
 	/** Called from the cooker to stop the tracking of exclusions. */
 	COREUOBJECT_API void OnStartupPackageLoadComplete();
 
-	/** Access to the collected list of redirects when already holding the lock. */
-	UE_DEPRECATED(5.6, "Use EnumerateRedirectsUnderLock instead.")
-	COREUOBJECT_API const TMap<FSoftObjectPath, FSoftObjectPath>&
-	GetObjectPathRedirectionMapUnderLock(const UE::TDynamicUniqueLock<FCriticalSection>& Lock) const;
-
 	/**
 	 * Data about a redirector that has been reported to the RedirectCollector, both the input Source and FirstTarget
 	 * data, and the derived FinalTarget data.
@@ -173,12 +168,6 @@ public:
 
 	/** Returns the set of paths, if any, that are redirected TO the provided path.*/
 	COREUOBJECT_API void GetAllSourcePathsForTargetPath(const FSoftObjectPath& TargetPath, TArray<FSoftObjectPath>& OutSourcePaths) const;
-
-	UE_DEPRECATED(5.6, "Use EnumerateRedirectsUnderLock instead.")
-	UE::TDynamicUniqueLock<FCriticalSection> AcquireLock() const
-	{
-		return UE::TDynamicUniqueLock<FCriticalSection>(CriticalSection);
-	}
 
 private:
 	

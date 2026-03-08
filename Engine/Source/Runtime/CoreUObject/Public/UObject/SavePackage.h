@@ -102,31 +102,6 @@ struct FSavePackageArgs
 	FSavePackageArgs(FSavePackageArgs&&) = default;
 	FSavePackageArgs& operator=(const FSavePackageArgs&) = default;
 	FSavePackageArgs& operator=(FSavePackageArgs&&) = default;
-
-	UE_DEPRECATED(5.6, "Use the default constructor and assign elements individually.")
-	FSavePackageArgs(
-		const ITargetPlatform* InTargetPlatform,
-		FArchiveCookData* InArchiveCookData,
-		EObjectFlags InTopLevelFlags,
-		uint32 InSaveFlags,
-		bool bInForceByteSwapping,
-		bool bInWarnOfLongFilename,
-		bool bInSlowTask,
-		FDateTime InFinalTimeStamp,
-		FOutputDevice* InError,
-		FSavePackageContext* InSavePackageContext = nullptr
-	)
-	: ArchiveCookData(InArchiveCookData)
-	, TopLevelFlags(InTopLevelFlags)
-	, SaveFlags(InSaveFlags)
-	, bForceByteSwapping(bInForceByteSwapping)
-	, bWarnOfLongFilename(bInWarnOfLongFilename)
-	, bSlowTask(bInSlowTask)
-	, FinalTimeStamp(InFinalTimeStamp)
-	, Error(InError)
-	, SavePackageContext(InSavePackageContext)
-	{
-	}
 };
 
 /** Param struct for external import validation functions */
@@ -283,29 +258,6 @@ namespace UE::SavePackageUtilities
 
 	COREUOBJECT_API void ResetCookStats();
 	COREUOBJECT_API int32 GetNumPackagesSaved();
-
-	UE_DEPRECATED(5.6, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API void StartSavingEDLCookInfoForVerification();
-	using FEDLMessageCallback = TFunction<void(ELogVerbosity::Type, FStringView)>;
-	using FEDLLogRecordCallback = TFunction<void(UE::FLogRecord&& Record)>;
-	UE_DEPRECATED(5.6, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API void VerifyEDLCookInfo(bool bFullReferencesExpected = true);
-	UE_DEPRECATED(5.5, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API void VerifyEDLCookInfo(const FEDLMessageCallback& MessageCallback, bool bFullReferencesExpected = true);
-	UE_DEPRECATED(5.6, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API void VerifyEDLCookInfo(const FEDLLogRecordCallback& MessageCallback, bool bFullReferencesExpected = true);
-	UE_DEPRECATED(5.6, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API void EDLCookInfoAddIterativelySkippedPackage(FName LongPackageName);
-	UE_DEPRECATED(5.6, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API void EDLCookInfoMoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData);
-	UE_DEPRECATED(5.6, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API void EDLCookInfoMoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData, FName PackageName);
-	UE_DEPRECATED(5.6, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API bool EDLCookInfoAppendFromCompactBinary(FCbFieldView Field);
-
-	UE_DEPRECATED(5.5, "No longer used; skiponlyeditoronly is used instead and tracks editoronly references via savepackage results.")
-	inline bool CanSkipEditorReferencedPackagesWhenCooking() { return false; }
-
 
 #if WITH_EDITOR
 	/** void FAddResaveOnDemandPackage(FName SystemName, FName PackageName); */

@@ -85,10 +85,6 @@ struct FCompression
 	 */
 	CORE_API static bool GetMaximumCompressedSize(FName InFormatName, int64& OutMaxCompressedSize, int64 InUncompressedSizeBytes, uintptr_t InCompressionData=0);
 
-	// Thunks to the 64 bit version, prefer that as this can only Fatal on error!
-	UE_DEPRECATED(5.5, "Use the 64 bit version")
-	CORE_API static int32 GetMaximumCompressedSize(FName FormatName, int32 UncompressedSize, ECompressionFlags Flags = COMPRESS_NoFlags, int32 CompressionData = 0);
-
 	/**
 	 * Thread-safe abstract compression routine. Compresses memory from uncompressed buffer and writes it to compressed
 	 * buffer. Updates CompressedSize with size of compressed data. Compression controlled by the passed in flags.

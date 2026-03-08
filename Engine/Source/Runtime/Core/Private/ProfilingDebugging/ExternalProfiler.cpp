@@ -16,26 +16,6 @@ FExternalProfiler::FExternalProfiler()
 {
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-void FExternalProfiler::PauseProfiler()
-{
-	if (FActiveExternalProfilerBase::GetActiveProfiler() == this)
-	{
-		FActiveExternalProfilerBase::SetActiveProfilerRecording(false);
-	}
-}
-
-void FExternalProfiler::ResumeProfiler()
-{
-	if (FActiveExternalProfilerBase::GetActiveProfiler() == this)
-	{
-		FActiveExternalProfilerBase::SetActiveProfilerRecording(true);
-	}
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 FName FExternalProfiler::GetFeatureName()
 {
 	static FName ProfilerFeatureName( "ExternalProfiler" );

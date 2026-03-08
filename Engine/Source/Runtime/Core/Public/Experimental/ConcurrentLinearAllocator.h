@@ -58,9 +58,6 @@ struct FAlignedAllocator
 	}
 };
 
-UE_DEPRECATED(5.6, "FOsAllocator is deprecated, use FAlignedAllocator instead")
-typedef FAlignedAllocator FOsAllocator;
-
 template<uint32 BlockSize, typename Allocator = FAlignedAllocator>
 class TBlockAllocationCache
 {

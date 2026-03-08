@@ -271,19 +271,6 @@ namespace UE::RemoteObject::Transfer
 	COREUOBJECT_API void TouchResidentObject(UObject* Object);
 
 	/**
-	* Utility that converts FRemoteObjectId to TObjectPtr of a given type. Will not resolve the object if it's not local.
-	*/
-	UE_DEPRECATED(5.6, "RemoteObjectIdToObjectPtr is deprecated use FObjectPtr(FRemoteObjectId) instead.")
-	UE_FORCEINLINE_HINT FObjectPtr RemoteObjectIdToObjectPtr(FRemoteObjectId RemoteId)
-	{
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		return FObjectPtr(UE::CoreUObject::Private::FRemoteObjectHandlePrivate::FromIdNoResolve(RemoteId));
-#else
-		return FObjectPtr();
-#endif
-	}
-
-	/**
 	* Registers object ID as known to be owned by another server, without migrating it
 	* @param ObjectId Remote object id
 	* @param ResidentServerId (optional) Id of a remote server where the object currently resides. Note that the resident server id will only be updated for objects that have not yet been registered on this server.

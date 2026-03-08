@@ -113,16 +113,6 @@ struct FParse
 
 	static CORE_API bool LineExtended(const TCHAR** Stream, FString& Result, int32& LinesConsumed, ELineExtendedFlags Flags = ELineExtendedFlags::Standard);
 	static CORE_API bool LineExtended(const TCHAR** Stream, FStringBuilderBase& Result, int32& LinesConsumed, ELineExtendedFlags Flags = ELineExtendedFlags::Standard);
-	UE_DEPRECATED(5.6, "Use the version that takes ELineExtendedFlags")
-	static bool LineExtended(const TCHAR** Stream, FString& Result, int32& LinesConsumed, bool bExact)
-	{
-		return LineExtended(Stream, Result, LinesConsumed, (bExact ? ELineExtendedFlags::OldExactMode : ELineExtendedFlags::OldDefaultMode));
-	}
-	UE_DEPRECATED(5.6, "Use the version that takes ELineExtendedFlags")
-	static bool LineExtended(const TCHAR** Stream, FStringBuilderBase& Result, int32& LinesConsumed, bool bExact)
-	{
-		return LineExtended(Stream, Result, LinesConsumed, (bExact ? ELineExtendedFlags::OldExactMode : ELineExtendedFlags::OldDefaultMode));
-	}
 	/** Grabs the next space-delimited (unless SingleCharacterDelimiter is provided) string from the input stream. If quoted, gets entire quoted string. */
 	static CORE_API bool Token( const TCHAR*& Str, TCHAR* Result, int32 MaxLen, bool bUseEscape, const TCHAR SingleCharacterDelimiter = TEXT('\0'));
 	/** Grabs the next space-delimited (unless SingleCharacterDelimiter is provided) string from the input stream. If quoted, gets entire quoted string. */

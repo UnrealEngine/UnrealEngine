@@ -71,10 +71,6 @@ void TracePackageStatEndScope(uint64 InId, uint64 Time, EPackageEventStatType St
 		<< PackageStatEndScope.StatType((uint8)StatType);
 }
 
-void TracePackageStat(uint64 InId, uint64 Duration, EPackageEventStatType StatType)
-{
-}
-
 #endif
 
 #if UE_INSIGHTS_COOK_PROFILER_VERSION == 1

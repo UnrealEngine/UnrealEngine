@@ -432,12 +432,6 @@ public:
 	COREUOBJECT_API virtual bool Rename(const TCHAR* NewName = nullptr, UObject* NewOuter = nullptr, ERenameFlags Flags = REN_None) override;
 
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.5, "No longer used; skiponlyeditoronly is used instead and tracks editoronly references via savepackage results.")
-	void SetLoadedByEditorPropertiesOnly(bool bIsEditorOnly, bool bRecursive = false) {}
-	/** returns true when the package is only referenced by editor-only flag */
-	UE_DEPRECATED(5.5, "No longer used; skiponlyeditoronly is used instead and tracks editoronly references via savepackage results.")
-	bool IsLoadedByEditorPropertiesOnly() const { return false; }
-
 	/** Sets the bIsDynamicPIEPackagePending flag */
 	void SetDynamicPIEPackagePending(bool bInIsDynamicPIEPackagePending)
 	{

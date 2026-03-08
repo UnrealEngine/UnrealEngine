@@ -68,12 +68,6 @@ public:
 		EndPtr = StartPtr;
 	}
 
-	UE_DEPRECATED(5.6, "Append is deprecated. Please use AppendTerminated instead.")
-	UE_FORCEINLINE_HINT void Append(ElementType& Element)
-	{
-		AppendTerminated(Element);
-	}
-
 	// Append element, don't touch next link
 	inline void AppendNoTerminate(ElementType& Element)
 	{

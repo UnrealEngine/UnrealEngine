@@ -259,14 +259,6 @@ public:
 		return GUObjectArray.IndexToObject(InternalIndex)->GetRefCount();
 	}
 
-	 /**
-	 * Atomically clear the unreachable flag
-	 *
-	 * @return true if we are the thread that cleared RF_Unreachable
-	 */
-	UE_DEPRECATED(5.5, "ThisThreadAtomicallyClearedRFUnreachable() should no longer be used. Reachability flags can only be modified by the garbage collector.")
-	bool ThisThreadAtomicallyClearedRFUnreachable();
-
 	/** Checks if the object is unreachable. */
 	UE_FORCEINLINE_HINT bool IsUnreachable() const
 	{
@@ -398,12 +390,6 @@ public:
 	static inline bool IsGarbageEliminationEnabled()
 	{
 		return bGarbageEliminationEnabled;
-	}
-
-	UE_DEPRECATED(5.4, "Use IsGarbageEliminationEnabled()")
-	static inline bool IsPendingKillEnabled()
-	{
-		return IsGarbageEliminationEnabled();
 	}
 
 	/** Helper function to try to set the private bGarbageEliminationEnabled variable. */

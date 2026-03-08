@@ -290,9 +290,6 @@ static FIoStoreTocChunkInfo GetTocChunkInfoInternal(const T& Toc, int32 TocEntry
 	FIoStoreTocChunkInfo ChunkInfo;
 	ChunkInfo.Id = Toc.ChunkIds[TocEntryIndex];
 	ChunkInfo.ChunkType = ChunkInfo.Id.GetChunkType();
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ChunkInfo.Hash = FIoChunkHash::CreateFromIoHash(Meta.ChunkHash);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ChunkInfo.ChunkHash = Meta.ChunkHash;
 	ChunkInfo.bHasValidFileName = false;
 	ChunkInfo.bIsCompressed = EnumHasAnyFlags(Meta.Flags, FIoStoreTocEntryMetaFlags::Compressed);

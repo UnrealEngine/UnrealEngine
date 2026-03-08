@@ -727,23 +727,6 @@ private:
 
 public:
 	/**
-	 * Convert to string buffer to avoid dynamic allocations and returns string length
-	 *
-	 * Fails hard if OutLen < GetStringLength() + 1. StringBufferSize guarantees success.
-	 *
-	 * Note that a default constructed FName returns "None" instead of ""
-	 */
-	UE_DEPRECATED(5.6, 
-		"FName::ToString(TCHAR* Out, uint32 OutSize) is dangerous and can lead to buffer overflow if the provided "
-		"buffer is smaller than FName::StringBufferSize, even if the OutSize parameter indicates the buffer is "
-		"smaller than this value. Use the templated ToString() or ToStringTruncate() functions to format the name "
-		"string into a pre-allocated array, or use the allocating ToString() functions that return an FString.")
-	uint32 ToString(TCHAR* Out, uint32 OutSize) const
-	{
-		return ToStringInternal(Out, StringBufferSize);
-	}
-
-	/**
 	 * Converts the FName to a string buffer, avoiding dynamic allocations.
 	 *
 	 * Returns the length of the string, excluding the null terminator.

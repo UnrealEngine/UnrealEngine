@@ -446,11 +446,6 @@ bool FLinkerSave::ShouldSkipProperty(const FProperty* InProperty) const
 	return false;
 }
 
-FUObjectSerializeContext* FLinkerSave::GetSerializeContext()
-{
-	return FUObjectThreadContext::Get().GetSerializeContext();
-}
-
 void FLinkerSave::UsingCustomVersion(const struct FGuid& Guid)
 {
 	FArchiveUObject::UsingCustomVersion(Guid);

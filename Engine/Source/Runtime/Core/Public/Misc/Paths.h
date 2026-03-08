@@ -163,14 +163,6 @@ public:
 	static CORE_API FString EnterpriseFeaturePackDir();
 
 	/**
-	 * Returns the directory where engine platform extensions reside
-	 *
-	 * @return engine platform extensions directory
-	 */
-	UE_DEPRECATED(5.4, "Use EnginePlatformExtensionDir(Platform) instead - ProjectPlatformExtensionsDir did not handle programs properly, so for consistency this is being removed as well")
-	static CORE_API FString EnginePlatformExtensionsDir();
-
-	/**
 	 * Returns the directory where the engine's platform extensions resides for the given platform
 	 *
 	 * @param Platform the platform to get the extension directory for
@@ -180,14 +172,6 @@ public:
 	{
 		return ConvertPath(FPaths::EngineDir(), EPathConversion::Engine_PlatformExtension, Platform);
 	}
-
-	/**
-	 * Returns the directory where the project's platform extensions reside
-	 *
-	 * @return project platform extensions directory
-	 */
-	UE_DEPRECATED(5.4, "Use ProjectPlatformExtensionDir(Platform) instead - this function does not handle Programs properly")
-	static CORE_API FString ProjectPlatformExtensionsDir();
 
 	/**
 	 * Returns the directory where the project's platform extensions resides for the given platform
@@ -451,12 +435,6 @@ public:
 	static CORE_API const TArray<FString>& GetEditorLocalizationPaths();
 
 	/**
-	 * Returns a list of cooked editor-specific localization paths
-	 */
-	UE_DEPRECATED(5.5, "Cooked editor localization path no longer exist. Cooked editors now load game localization paths.")
-	static TArray<FString> GetCookedEditorLocalizationPaths() { return TArray<FString>(); }
-
-	/** 
 	 * Returns a list of property name localization paths
 	 */
 	static CORE_API const TArray<FString>& GetPropertyNameLocalizationPaths();

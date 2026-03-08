@@ -1104,21 +1104,17 @@ void FAssetPackageData::SerializeForCacheOldVersion(FArchive& Ar, FAssetRegistry
 	SerializeForCacheInternal(Ar, *this, Version);
 }
 
+#if WITH_EDITORONLY_DATA
 FIoHash FAssetPackageData::GetPackageSavedHash() const
 {
-#if WITH_EDITORONLY_DATA
 	return PackageSavedHash;
-#else
-	return FIoHash();
-#endif
 }
 
 void FAssetPackageData::SetPackageSavedHash(const FIoHash& InHash)
 {
-#if WITH_EDITORONLY_DATA
 	PackageSavedHash = InHash;
-#endif
 }
+#endif
 
 inline FCbWriter& operator<<(FCbWriter& Writer, const TPair<FIoChunkId, FIoHash>& Value)
 {

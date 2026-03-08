@@ -610,15 +610,6 @@ namespace UE::GC
 	EGCOptions GetReferenceCollectorOptions(bool bPerformFullPurge);
 	EGatherOptions GetObjectGatherOptions();
 
-	/** EInternalObjectFlags value representing a reachable object */
-	EInternalObjectFlags GReachableObjectFlag = EInternalObjectFlags::ReachabilityFlag0;
-
-	/** EInternalObjectFlag value representing an unreachable object */
-	EInternalObjectFlags GUnreachableObjectFlag = EInternalObjectFlags::Unreachable;
-
-	/** EInternalObjectFlag value representing a maybe unreachable object */
-	EInternalObjectFlags GMaybeUnreachableObjectFlag = EInternalObjectFlags::ReachabilityFlag2;
-
 	TSAN_ATOMIC(bool) GIsIncrementalReachabilityPending = false;
 } // namespace UE::GC
 
@@ -6541,11 +6532,6 @@ void UObject::AddReferencedObjects(UObject* This, FReferenceCollector& Collector
 #else
 	// This function exists to compare against in GetAROFunc()
 #endif
-}
-
-bool UObjectBaseUtility::ThisThreadAtomicallyClearedRFUnreachable()
-{
-	return UE::GC::Private::FGCFlags::ThisThreadAtomicallyClearedRFUnreachable(GUObjectArray.IndexToObject(InternalIndex));
 }
 
 template <bool bIsVerse>

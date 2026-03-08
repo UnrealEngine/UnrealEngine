@@ -815,19 +815,6 @@ void HarvestCookRuntimeDependencies(FObjectSaveContextData& Data, UObject* Harve
 
 } // namespace UE::SavePackageUtilities
 
-void FObjectPreSaveContext::AddCookBuildDependency(UE::Cook::FCookDependency BuildDependency)
-{
-	Data.BuildResultDependencies.Add(UE::Cook::BuildResult::NAME_Load, MoveTemp(BuildDependency));
-}
-void FObjectPreSaveContext::AddCookRuntimeDependency(FSoftObjectPath RuntimeDependency)
-{
-	Data.CookRuntimeDependencies.Add(MoveTemp(RuntimeDependency));
-}
-void FObjectPreSaveContext::HarvestCookRuntimeDependencies(UObject* HarvestReferencesFrom)
-{
-	UE::SavePackageUtilities::HarvestCookRuntimeDependencies(Data, HarvestReferencesFrom);
-}
-
 bool FObjectPreSaveContext::IsDeterminismDebug() const
 {
 	return Data.bDeterminismDebug;
@@ -846,10 +833,6 @@ bool FObjectSavePackageSerializeContext::IsHarvestingCookDependencies() const
 {
 	return (Data.ObjectSaveContextPhase == EObjectSaveContextPhase::Harvest)
 		| (Data.ObjectSaveContextPhase == EObjectSaveContextPhase::CookDependencyHarvest);
-}
-void FObjectSavePackageSerializeContext::AddCookBuildDependency(UE::Cook::FCookDependency BuildDependency)
-{
-	AddCookLoadDependency(MoveTemp(BuildDependency));
 }
 void FObjectSavePackageSerializeContext::AddCookLoadDependency(UE::Cook::FCookDependency BuildDependency)
 {
@@ -1186,50 +1169,6 @@ void FObjectExportSortHelper::SortExports(FLinkerSave* Linker)
 	};
 	
 	Algo::Sort(Linker->ExportMap, CompareObjectExports);
-}
-
-
-
-namespace UE::SavePackageUtilities
-{
-
-void StartSavingEDLCookInfoForVerification()
-{
-}
-
-void VerifyEDLCookInfo(bool bFullReferencesExpected)
-{
-}
-
-void VerifyEDLCookInfo(const UE::SavePackageUtilities::FEDLMessageCallback& MessageCallback,
-	bool bFullReferencesExpected)
-{
-}
-
-void VerifyEDLCookInfo(const UE::SavePackageUtilities::FEDLLogRecordCallback& MessageCallback,
-	bool bFullReferencesExpected)
-{
-}
-
-void EDLCookInfoAddIterativelySkippedPackage(FName LongPackageName)
-{
-}
-
-void EDLCookInfoMoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData)
-{
-	bOutHasData = false;
-}
-
-void EDLCookInfoMoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData, FName PackageName)
-{
-	bOutHasData = false;
-}
-
-bool EDLCookInfoAppendFromCompactBinary(FCbFieldView Field)
-{
-	return false;
-}
-
 }
 
 FScopedSavingFlag::FScopedSavingFlag(bool InSavingConcurrent, UPackage* InSavedPackage)

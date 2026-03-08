@@ -559,13 +559,6 @@ public:
 		Unlock(CurrentThreadIfKnown);
 	}
 
-	UE_DEPRECATED(5.6, "Call AddPrerequisites separately if you need to add new tasks before dispatch")
-	void DispatchSubsequents(TArray<FBaseGraphTask*>& NewTasks, ENamedThreads::Type CurrentThreadIfKnown = ENamedThreads::AnyThread)
-	{
-		check(NewTasks.Num() == 0); // the feature is not used
-		DispatchSubsequents();
-	}
-
 	void SetDebugName(const TCHAR* InDebugName)
 	{	// incompatible with the new API that requires debug name during task construction and doesn't allow to set it later. "debug name" feature was added
 		// to the old API recently, is used only in a couple of places and will be fixed manually by switching to the new API

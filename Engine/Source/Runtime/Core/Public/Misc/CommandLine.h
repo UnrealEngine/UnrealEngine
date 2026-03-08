@@ -106,24 +106,9 @@ struct FCommandLine
 	 * does not start with a space, one is added.
 	 *
 	 * @param Param Command line param string.
-	 */
-	UE_DEPRECATED(5.6, "Use AddToSubprocessCommandLine version with capital L and flags argument.")
-	CORE_API static void AddToSubprocessCommandline( const TCHAR* Param );
-
-	/**
-	 * Adds a new parameter to subprocess command line. If Param
-	 * does not start with a space, one is added.
-	 *
-	 * @param Param Command line param string.
 	 * @param ApplicationContextFlags The one or more application context flags to which this parameter applies.
 	 */
 	CORE_API static void AddToSubprocessCommandLine( const TCHAR* Param, ECommandLineArgumentFlags ApplicationContextFlags );
-
-	/** 
-	 * Returns the subprocess command line string (without inherited or context specific arguments)
-	 */
-	UE_DEPRECATED(5.6, "Use BuildSubprocessCommandLine instead.")
-	CORE_API static const FString& GetSubprocessCommandline();
 
 	/**
 	* Builds a commandline of inheritable and subprocess arguments for a specified application context.

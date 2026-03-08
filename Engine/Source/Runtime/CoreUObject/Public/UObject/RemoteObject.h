@@ -22,15 +22,6 @@ struct FTransactionalMigrationData;
  */
 namespace UE::RemoteObject
 {
-	/**
-	* Returns a unique id associated with this (server) process
-	*/
-	UE_DEPRECATED(5.6, "Use FRemoteServerId::GetLocalServerId() instead.")
-	UE_FORCEINLINE_HINT FRemoteServerId GetGlobalServerId()
-	{
-		return FRemoteServerId::GetLocalServerId();
-	}
-
 	COREUOBJECT_API bool IsPointerOnRemoteHeap(const void* Pointer);
 }
 

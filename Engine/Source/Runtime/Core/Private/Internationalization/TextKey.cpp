@@ -159,59 +159,6 @@ public:
 		};
 	}
 
-	const TCHAR* GetLegacyTCHARPointerByIndex(const int32 InIndex)
-	{
-		check(InIndex != INDEX_NONE);
-
-		// Read-only
-		int32 NumElementsOnRead = 0;
-		{
-			UE::TReadScopeLock ScopeLock(DataRW);
-
-			if (const FString* FoundString = LegacyTCHARState.Find(InIndex))
-			{
-				return **FoundString;
-			}
-
-			NumElementsOnRead = LegacyTCHARState.Num();
-		}
-
-		// Write
-		{
-			UE::TWriteScopeLock ScopeLock(DataRW);
-
-			if (LegacyTCHARState.Num() > NumElementsOnRead)
-			{
-				// Find again in case another thread beat us to it!
-				if (const FString* FoundString = LegacyTCHARState.Find(InIndex))
-				{
-					return **FoundString;
-				}
-			}
-
-			const FKeyData& KeyData = KeyDataAllocations.Get(InIndex);
-
-			LLM_SCOPE_BYNAME(TEXT("Localization/Deprecated"));
-			// Open around adding this in a cache, if we abort just leak the value in the cache
-			// as the cache takes ownership
-			const TCHAR* AddedString = nullptr;
-			UE_AUTORTFM_OPEN
-			{
-				FString KeyString;
-				if (KeyData.IsStringView())
-				{
-					KeyString += KeyData.AsStringView();
-				}
-				else
-				{
-					KeyData.AsGuid().AppendString(KeyString, EGuidFormats::Digits);
-				}
-				AddedString = *LegacyTCHARState.Add(InIndex, MoveTemp(KeyString));
-			};
-			return AddedString;
-		}
-	}
-
 	void AppendStringByIndex(const int32 InIndex, FString& Out) const
 	{
 		check(InIndex != INDEX_NONE);
@@ -651,9 +598,6 @@ private:
 
 	mutable FTransactionallySafeRWLock DataRW;
 	FKeyDataAllocator KeyDataAllocations;
-
-	// Sparse TCHAR state; built on-demand by anything still using the deprecated FTextKey::GetChars function
-	TMap<int32, FString> LegacyTCHARState;
 };
 
 namespace TextKeyUtil
@@ -786,13 +730,6 @@ FTextKey::FTextKey(const TCHAR* InStr)
 FTextKey::FTextKey(const FString& InStr)
 	: FTextKey(FStringView(InStr))
 {
-}
-
-const TCHAR* FTextKey::GetChars() const
-{
-	return Index != INDEX_NONE
-		? FTextKeyState::GetState().GetLegacyTCHARPointerByIndex(Index)
-		: TEXT("");
 }
 
 FString FTextKey::ToString() const

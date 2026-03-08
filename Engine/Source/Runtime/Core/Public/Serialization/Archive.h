@@ -701,25 +701,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return SavePackageData;
 	}
 
-	UE_DEPRECATED(5.5, "Use SetSavePackageData.")
-	void SetCookData(FArchiveCookData* InCookData)
-	{
-		// Backwards compatibility for this function is not supported because of the low amount of public usage and the
-		// cost of supporting the backwards compatability (extra memory on FArchiveSavePackageData). Change your code
-		// to use SetSavePackageData, or contact Epic for assistance in adding the backwards compatibility.
-		check(false);
-	}
-
-	UE_DEPRECATED(5.5, "Use GetCookContext or CookingTarget or GetSavePackageData.")
-	FArchiveCookData* GetCookData()
-	{
-		// Backwards compatibility for this function is not supported because of the low amount of public usage and the
-		// cost of supporting the backwards compatability (extra memory on FArchiveSavePackageData). Change your code
-		// to use GetCookContext or CookingTarget or GetSavePackageData, or contact Epic for assistance.
-		check(false);
-		return nullptr;
-	}
-
 	UE_FORCEINLINE_HINT FArchiveCookContext* GetCookContext()
 	{
 		return SavePackageData ? SavePackageData->CookContext : nullptr;
@@ -809,14 +790,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Returns true if the stack of currently serialized properties contains an editor-only property */
 	CORE_API virtual bool IsEditorOnlyPropertyOnTheStack() const;
 #endif
-
-	/** Sets the current UObject serialization context for this archive. */
-	UE_DEPRECATED(5.5, "SetSerializeContext is not supported. Remove calls to it.")
-	virtual void SetSerializeContext(FUObjectSerializeContext* InLoadContext) {}
-
-	/** Gets the current UObject serialization context for this archive. */
-	UE_DEPRECATED(5.5, "GetSerializeContext is not supported. Use FUObjectThreadContext::Get().GetSerializeContext().")
-	virtual FUObjectSerializeContext* GetSerializeContext() { return nullptr; }
 
 #if USE_STABLE_LOCALIZATION_KEYS
 	/**
@@ -2092,25 +2065,8 @@ public:
 	using FArchiveState::IsNetArchive;
 	using FArchiveState::IsCooking;
 	using FArchiveState::CookingTarget;
-	UE_DEPRECATED(5.5, "Use SetSavePackageData.")
-	void SetCookData(FArchiveCookData* InCookData)
-	{
-		// Backwards compatibility for this function is not supported because of the low amount of public usage and the
-		// cost of supporting the backwards compatability (extra memory on FArchiveSavePackageData). Change your code
-		// to use SetSavePackageData, or contact Epic for assistance.
-		check(false);
-	}
 	using FArchiveState::SetSavePackageData;
 	using FArchiveState::GetSavePackageData;
-	UE_DEPRECATED(5.5, "Use GetCookContext or CookingTarget or GetSavePackageData")
-	FArchiveCookData* GetCookData()
-	{
-		// Backwards compatibility for this function is not supported because of the low amount of public usage and the
-		// cost of supporting the backwards compatability (extra memory on FArchiveSavePackageData). Change your code
-		// to use GetCookContext or CookingTarget or GetSavePackageData, or contact Epic for assistance.
-		check(false);
-		return nullptr;
-	}
 	using FArchiveState::GetCookContext;
 	using FArchiveState::UseToResolveEnumerators;
 	using FArchiveState::ShouldSkipProperty;
@@ -2138,9 +2094,6 @@ public:
 #if WITH_EDITORONLY_DATA
 	using FArchiveState::IsEditorOnlyPropertyOnTheStack;
 #endif
-
-	using FArchiveState::SetSerializeContext;
-	using FArchiveState::GetSerializeContext;
 
 	/**
 	 * Adds external read dependency 

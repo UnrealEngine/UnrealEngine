@@ -374,11 +374,6 @@ void FCommandLine::AddToSubprocessCommandLine_Internal(const TCHAR* Param, EComm
 	SubprocessCommandLine += Param;
 }
 
-void FCommandLine::AddToSubprocessCommandline( const TCHAR* Param )
-{
-	AddToSubprocessCommandLine_Internal(Param, ECommandLineArgumentFlags::AllContexts);
-}
-
 void FCommandLine::AddToSubprocessCommandLine( const TCHAR* Param, ECommandLineArgumentFlags ApplicationContextFlags )
 {
 	if ((ApplicationContextFlags & ECommandLineArgumentFlags::AllContexts) == ECommandLineArgumentFlags::None)
@@ -387,12 +382,6 @@ void FCommandLine::AddToSubprocessCommandLine( const TCHAR* Param, ECommandLineA
 	}
 
 	AddToSubprocessCommandLine_Internal(Param, ApplicationContextFlags);
-}
-
-const FString& FCommandLine::GetSubprocessCommandline()
-{
-	// Get exclusively the arguments that are applied to an AllContexts run
-	return GetSubprocessCommandLine_Internal(ECommandLineArgumentFlags::AllContexts);
 }
 
 void FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags ApplicationContextFlags, bool bOnlyInherited, FStringBuilderBase& OutCommandline)

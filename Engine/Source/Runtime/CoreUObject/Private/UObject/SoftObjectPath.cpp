@@ -37,16 +37,6 @@ FName FSoftObjectPath::NAME_Untracked(TEXT("Untracked"));
 #endif
 
 /** Static methods for more meaningful construction sites. */
-FSoftObjectPath FSoftObjectPath::ConstructFromPackageAssetSubpath(FName InPackageName, FName InAssetName, const FString& InSubPathString)
-{
-	return FSoftObjectPath(FTopLevelAssetPath(InPackageName, InAssetName), FUtf8String(InSubPathString));
-}
-
-FSoftObjectPath FSoftObjectPath::ConstructFromPackageAsset(FName InPackageName, FName InAssetName)
-{
-	return FSoftObjectPath(FTopLevelAssetPath(InPackageName, InAssetName), {});
-}
-
 FSoftObjectPath FSoftObjectPath::ConstructFromAssetPathAndSubpath(FTopLevelAssetPath InAssetPath, TStringOverload<FWideString> InSubPathString)
 {
 	return FSoftObjectPath(InAssetPath, FUtf8String(InSubPathString.MoveTemp()));

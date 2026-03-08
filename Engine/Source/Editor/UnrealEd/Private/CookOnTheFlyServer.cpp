@@ -242,8 +242,6 @@ static FAutoConsoleVariableRef CVarCookTimeCVarControl(
 /// Cook on the fly server
 ///////////////////////////////////////////////////////////////
 UCookOnTheFlyServer* UCookOnTheFlyServer::ActiveCOTFS = nullptr;
-UCookOnTheFlyServer::FOnCookByTheBookStarted UCookOnTheFlyServer::CookByTheBookStartedEvent;
-UCookOnTheFlyServer::FOnCookByTheBookFinished UCookOnTheFlyServer::CookByTheBookFinishedEvent;
 
 static FName ScriptPackageNameEngine(TEXT("/Script/Engine"));
 
@@ -13291,13 +13289,6 @@ void ConditionalWaitOnCommandFile(FStringView GateName, TFunctionRef<void (FStri
 void UCookOnTheFlyServer::BroadcastCookStarted()
 {
 	UE_SCOPED_COOKTIMER(BroadcastCookStarted);
-	if (IsDirectorCookByTheBook())
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		CookByTheBookStartedEvent.Broadcast();
-		UE::Cook::FDelegates::CookByTheBookStarted.Broadcast(*this);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	}
 	UE::Cook::FDelegates::CookStarted.Broadcast(*this);
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	FLowLevelMemTracker::Get().UpdateStatsPerFrame();
@@ -13325,13 +13316,6 @@ void UCookOnTheFlyServer::BroadcastCookFinished()
 #endif
 	}
 
-	if (IsDirectorCookByTheBook())
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		CookByTheBookFinishedEvent.Broadcast();
-		UE::Cook::FDelegates::CookByTheBookFinished.Broadcast(*this);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	}
 	UE::Cook::FDelegates::CookFinished.Broadcast(*this);
 }
 

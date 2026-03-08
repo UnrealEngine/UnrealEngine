@@ -3505,17 +3505,6 @@ bool FConfigBranch::AddDynamicLayerToHierarchy(const FString& Filename, FConfigM
 	return AddDynamicLayersToHierarchy({ { Filename, NAME_None, (uint16)DynamicLayerPriority::Unknown } }, ModificationTracker, GlobalConfigFileCache, PluginConfigFileCache);
 }
 
-bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FString>& Filenames, FName Tag, DynamicLayerPriority Priority, FConfigModificationTracker* ModificationTracker)
-{
-	TArray<FDynamicLayerInfo> Layers;
-	Layers.Reserve(Filenames.Num());
-	for (const FString& Filename : Filenames)
-	{
-		Layers.Add( { Filename, Tag, (uint16)Priority } );
-	}
-	return AddDynamicLayersToHierarchy(Layers, ModificationTracker);
-}
-
 bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>& Layers, FConfigModificationTracker* ModificationTracker, const TSet<FString>* GlobalConfigFileCache, const TSet<FString>* PluginConfigFileCache, bool bForceFullDynamicLayerUpdate)
 {
 #if UE_THREAD_SAFETY_PROTECT_GETSTRING

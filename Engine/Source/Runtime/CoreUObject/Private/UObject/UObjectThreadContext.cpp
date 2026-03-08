@@ -27,19 +27,9 @@ FUObjectThreadContext::FUObjectThreadContext()
 , SerializeContext(new FUObjectSerializeContext())
 {}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 FUObjectThreadContext::~FUObjectThreadContext()
 {
-#if WITH_EDITORONLY_DATA
-	// Remove PRAGMA_DISABLE_DEPRECATION_WARNINGS when PackagesMarkedEditorOnlyByOtherPackage is deleted
-	(void)PackagesMarkedEditorOnlyByOtherPackage;
-#endif
 }
-#if WITH_EDITORONLY_DATA
-FUObjectThreadContext::FUObjectThreadContext(const FUObjectThreadContext& Other) = default;
-FUObjectThreadContext::FUObjectThreadContext(FUObjectThreadContext&& Other) = default;
-#endif
-PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 FObjectInitializer& FUObjectThreadContext::ReportNull()
 {
@@ -113,17 +103,6 @@ bool FUObjectSerializeContext::PRIVATE_PatchNewObjectIntoExport(UObject* OldObje
 	{
 		return false;
 	}
-}
-void FUObjectSerializeContext::AttachLinker(FLinkerLoad* InLinker)
-{
-}
-
-void FUObjectSerializeContext::DetachLinker(FLinkerLoad* InLinker)
-{
-}
-
-void FUObjectSerializeContext::DetachFromLinkers()
-{
 }
 
 namespace UE

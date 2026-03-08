@@ -92,20 +92,6 @@ struct FMiscTrace
 	CORE_API static bool ShouldTraceBookmark();
 	CORE_API static bool ShouldTraceRegion();
 
-	template <typename... Types>
-	UE_DEPRECATED(5.6, "Use OutputBookmark that has CallstackId parameter")
-	static void OutputBookmark(const void* BookmarkPoint, Types... FormatArgs)
-	{
-		OutputBookmark(CallstackTrace_GetCurrentId(), BookmarkPoint, Forward<Types>(FormatArgs)...);
-	}
-
-	template <typename... Types>
-	UE_DEPRECATED(5.6, "Use OutputBookmarkCycles that has CallstackId parameter")
-	static void OutputBookmarkCycles(uint64 Cycles, const void* BookmarkPoint, Types... FormatArgs)
-	{
-		OutputBookmarkCycles(CallstackTrace_GetCurrentId(), Cycles, BookmarkPoint, Forward<Types>(FormatArgs)...);
-	}
-
 private:
 	CORE_API static void OutputBookmarkInternal(const void* BookmarkPoint, uint32 CallstackId, uint16 EncodedFormatArgsSize, uint8* EncodedFormatArgs);
 	CORE_API static void OutputBookmarkInternalCycles(uint64 Cycles, const void* BookmarkPoint, uint32 CallstackId, uint16 EncodedFormatArgsSize, uint8* EncodedFormatArgs);

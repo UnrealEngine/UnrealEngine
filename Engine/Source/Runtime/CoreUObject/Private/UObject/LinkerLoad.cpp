@@ -891,11 +891,6 @@ FLinkerLoad* FLinkerLoad::CreateLinkerAsync(FUObjectSerializeContext* LoadContex
 	return Linker;
 }
 
-FUObjectSerializeContext* FLinkerLoad::GetSerializeContext()
-{
-	return FUObjectThreadContext::Get().GetSerializeContext();
-}
-
 FLinkerLoad::ELinkerStatus FLinkerLoad::ProcessPackageSummary(TMap<TPair<FName, FPackageIndex>, FPackageIndex>* ObjectNameWithOuterToExportMap)
 {
 	TRACE_LOADTIME_BEGIN_PROCESS_SUMMARY(this);
@@ -5327,59 +5322,6 @@ FName FLinkerLoad::ResolveResourceName( FPackageIndex ResourceIndex )
 UObject* FLinkerLoad::ResolveResource(FPackageIndex Index)
 {
 	return IndexToObject(Index);
-}
-
-int32 FLinkerLoad::FindExportIndex( FName ClassName, FName ClassPackage, FName ObjectName, FPackageIndex ExportOuterIndex )
-{
-	int32 iHash = GetHashBucket( ObjectName );
-
-	for( int32 i=ExportHash[iHash]; i!=INDEX_NONE; i=ExportMap[i].HashNext )
-	{
-		if (!ensureMsgf(ExportMap.IsValidIndex(i), TEXT("Invalid index [%d/%d] while attempting to find export index '%s' LinkerRoot '%s'"), i, ExportMap.Num(), *ObjectName.ToString(), *GetNameSafe(LinkerRoot)))
-		{
-			break;
-		}
-		else
-		{
-			if
-			(  (ExportMap[i].ObjectName == ObjectName)
-				&& ((GetExportClassName(i) == NAME_ObjectRedirector) == (ClassName == NAME_ObjectRedirector)) // If we are not explicitly looking for a redirector, skip for now as it will be properly handled in VerifyImport
-				&& (ExportMap[i].OuterIndex == ExportOuterIndex
-				|| ExportOuterIndex.IsImport()) // this is very not legit to be passing INDEX_NONE into this function to mean "ignore"
-			)
-			{
-				if ((ClassPackage != GetExportClassPackage(i)) || (ClassName != GetExportClassName(i)))
-				{
-					UE_ASSET_LOG(LogLinker, Warning, PackagePath, TEXT("Resolved export with a different class: export class '%s.%s', package class '%s.%s'. Resave to fix."),
-						 *GetExportClassPackage(i).ToString(), *GetExportClassName(i).ToString(), *ClassPackage.ToString(), *ClassName.ToString());
-				}
-
-				return i;
-			}
-		}
-	}
-
-	// If an object with the exact class wasn't found, look for objects with a subclass of the requested class.
-	for(int32 ExportIndex = 0;ExportIndex < ExportMap.Num();ExportIndex++)
-	{
-		FObjectExport&	Export = ExportMap[ExportIndex];
-
-		if(Export.ObjectName == ObjectName && (ExportOuterIndex.IsImport() || Export.OuterIndex == ExportOuterIndex)) // this is very not legit to be passing INDEX_NONE into this function to mean "ignore"
-		{
-			UClass*	ExportClass = dynamic_cast<UClass*>(IndexToObject(Export.ClassIndex));
-
-			// See if this export's class inherits from the requested class.
-			for(UClass* ParentClass = ExportClass;ParentClass;ParentClass = ParentClass->GetSuperClass())
-			{
-				if(ParentClass->GetFName() == ClassName)
-				{
-					return ExportIndex;
-				}
-			}
-		}
-	}
-
-	return INDEX_NONE;
 }
 
 /**

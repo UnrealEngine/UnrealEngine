@@ -746,10 +746,6 @@ private:
 	static CORE_API UE::LLMPrivate::EEnabled EnabledState;
 
 	friend UE::LLMPrivate::FLLMGlobals;
-
-public:
-	UE_DEPRECATED(5.5, "Use IsEnabled instead.")
-	static CORE_API bool bIsDisabled;
 };
 
 /** LLM scope for tracking memory. */

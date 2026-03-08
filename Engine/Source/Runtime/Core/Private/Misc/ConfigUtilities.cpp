@@ -24,8 +24,6 @@ namespace UE::DynamicConfig
 TMulticastDelegate<void(const FName&, const FName&, class FConfigModificationTracker*)> HotfixPluginForBranch;
 TMulticastDelegate<void(const FConfigModificationTracker* ChangeTracker)> ReloadObjects;
 TMulticastDelegate<void(const FConfigModificationTracker* ChangeTracker)> UpdateCVarsAndDeviceProfiles;
-// deprecated:
-TMulticastDelegate<void(const TSet<FString>& ModifiedSections)> UpdateDeviceProfiles;
 
 void PerformDynamicConfig(FName Tag, TFunction<void(class FConfigModificationTracker*)> PerformModification,
 	TFunction<void(class FConfigModificationTracker*)> PostModification)
@@ -58,14 +56,6 @@ void PerformDynamicConfig(FName Tag, TFunction<void(class FConfigModificationTra
 
 		// update any CVars and DPs that were updated
 		UpdateCVarsAndDeviceProfiles.Broadcast(&ChangeTracker);
-
-
-		// deprecated:
-		TSet<FString>* DPSections = ChangeTracker.ModifiedSectionsPerBranch.Find(*GDeviceProfilesIni);
-		if (DPSections != nullptr)
-		{
-			UpdateDeviceProfiles.Broadcast(*DPSections);
-		}
 	}
 	
 	if (PostModification != nullptr)

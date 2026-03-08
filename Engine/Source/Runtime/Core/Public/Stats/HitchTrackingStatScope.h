@@ -35,7 +35,4 @@ namespace UE::Stats
 	};
 } // namespace UE::Stats
 
-UE_DEPRECATED(5.6, "Use UE::Stats::FHitchTrackingStatScope instead.")
-typedef UE::Stats::FHitchTrackingStatScope FLightweightStatScope;
-
 #endif // USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION && USE_HITCH_DETECTION

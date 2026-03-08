@@ -677,15 +677,6 @@ public:
 	virtual FConsoleVariableMulticastDelegate& OnChangedDelegate() = 0;
 
 	/**
-	 * Get the saved off default value, in a cvar variable, if one was created
-	 */
-	UE_DEPRECATED(5.4, "Use GetDefaultValue() instead")
-	virtual IConsoleVariable* GetDefaultValueVariable()
-	{
-		return nullptr;
-	}
-
-	/**
 	 * Get the value this CVar was constructed with
 	 */
 	virtual FString GetDefaultValue() = 0;
@@ -921,12 +912,6 @@ public:
 	* Get the list of auto-complete suggestions for the given command.
 	*/
 	virtual void GetSuggestedCompletions(const TCHAR* Input, TArray<FConsoleSuggestion>& Out) = 0;
-
-	/**
-	* Get the list of auto-complete suggestions for the given command.
-	*/
-	UE_DEPRECATED(5.5, "Use GetSuggestedCompletions instead")
-	virtual void GetAutoCompleteSuggestions(const TCHAR* Input, TArray<FString>& Out){};
 
 	/**
 	 * Get the list of commands that this executor has recently processed.

@@ -803,12 +803,6 @@ bool FBulkData::IsBulkDataLoaded() const
 	return DataAllocation.IsLoaded();
 }
 
-bool FBulkData::IsAsyncLoadingComplete() const
-{
-	// This call no longer returns anything useful as ::StartAsyncLoading was removed in UE 5.5
-	return true;
-}
-
 /*-----------------------------------------------------------------------------
 	Data retrieval and manipulation.
 -----------------------------------------------------------------------------*/

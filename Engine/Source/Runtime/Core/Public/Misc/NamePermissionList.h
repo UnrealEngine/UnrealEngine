@@ -367,14 +367,6 @@ public:
 	*/
 	CORE_API bool UnregisterOwnersAndAppend(const TArray<FName>& OwnerNamesToRemove, const FPathPermissionList& FiltersToAdd);
 
-	/** Get raw DenyList */
-	UE_DEPRECATED(5.5, "GetDenyList is deprecated. Use GetDenyListEntries instead.")
-	const TMap<FString, FPermissionListOwners>& GetDenyList() const;
-
-	/** Get raw allowlist */
-	UE_DEPRECATED(5.5, "GetAllowList is deprecated. Use GetAllowListEntries instead.")
-	const TMap<FString, FPermissionListOwners>& GetAllowList() const;
-
 	/** Are all items set to be filtered out */
 	bool IsDenyListAll() const { return DenyListAll.Num() > 0; }
 	

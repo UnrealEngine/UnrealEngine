@@ -23,8 +23,5 @@ namespace UE::Core
 
 	[[nodiscard]] uint32 GetTypeHash(const UE::Core::FVersePath& VersePath);
 
-	UE_DEPRECATED(5.5, "Use MakeValidVerseIdentifier instead")
-	[[nodiscard]] CORE_API FString MangleGuidToVerseIdent(const FString& Guid);
-
 	[[nodiscard]] CORE_API FString MakeValidVerseIdentifier(FStringView Str);
 }

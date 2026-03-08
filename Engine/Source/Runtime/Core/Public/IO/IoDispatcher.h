@@ -88,67 +88,6 @@ private:
 	int32			Order = 0;
 };
 
-/** Represents the hash of an I/O store chunk. */
-class
-UE_DEPRECATED(5.5, "FIoChunkHash is deprecated. Use FIoHash instead.")
-FIoChunkHash
-{
-public:
-	friend uint32 GetTypeHash(const FIoChunkHash& InChunkHash)
-	{
-		uint32 Result = 5381;
-		for (int i = 0; i < sizeof Hash; ++i)
-		{
-			Result = Result * 33 + InChunkHash.Hash[i];
-		}
-		return Result;
-	}
-
-	friend FArchive& operator<<(FArchive& Ar, FIoChunkHash& ChunkHash)
-	{
-		Ar.Serialize(&ChunkHash.Hash, sizeof Hash);
-		return Ar;
-	}
-
-	inline bool operator ==(const FIoChunkHash& Rhs) const
-	{
-		return 0 == FMemory::Memcmp(Hash, Rhs.Hash, sizeof Hash);
-	}
-
-	inline bool operator !=(const FIoChunkHash& Rhs) const
-	{
-		return !(*this == Rhs);
-	}
-
-	inline FString ToString() const
-	{
-		return BytesToHex(Hash, 20);
-	}
-
-	FIoHash ToIoHash() const
-	{
-		FIoHash IoHash;
-		FMemory::Memcpy(IoHash.GetBytes(), Hash, sizeof(FIoHash));
-		return IoHash;
-	}
-
-	static FIoChunkHash CreateFromIoHash(const FIoHash& IoHash)
-	{
-		FIoChunkHash Result;
-		FMemory::Memcpy(Result.Hash, &IoHash, sizeof IoHash);
-		FMemory::Memset(Result.Hash + 20, 0, 12);
-		return Result;
-	}
-
-	static FIoChunkHash HashBuffer(const void* Data, uint64 DataSize)
-	{
-		return CreateFromIoHash(FIoHash::HashBuffer(Data, DataSize));
-	}
-
-private:
-	uint8	Hash[32];
-};
-
 /** Additional I/O dispatcher read option flags. */
 enum class EIoReadOptionsFlags : uint32
 {
@@ -549,10 +488,6 @@ struct FIoStoreTocChunkInfo
 {
 	FIoChunkId Id;
 	FIoHash ChunkHash;
-	UE_DEPRECATED(5.5, "Hash of type FIoChunkHash is deprecated. Use ChunkHash of type FIoHash instead.")
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FIoChunkHash Hash;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FString FileName;
 	uint64 Offset;
 	uint64 OffsetOnDisk;

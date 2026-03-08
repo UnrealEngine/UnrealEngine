@@ -41,11 +41,6 @@ class FUObjectThreadContext : public TThreadSingleton<FUObjectThreadContext>
 
 	COREUOBJECT_API FUObjectThreadContext();
 	COREUOBJECT_API virtual ~FUObjectThreadContext();
-#if WITH_EDITORONLY_DATA
-	// Remove declaration of manual constructors after removing deprecated PackagesMarkedEditorOnlyByOtherPackage
-	COREUOBJECT_API FUObjectThreadContext(const FUObjectThreadContext& Other);
-	COREUOBJECT_API FUObjectThreadContext(FUObjectThreadContext&& Other);
-#endif
 
 	/** Stack of currently used FObjectInitializers for this thread */
 	TArray<FObjectInitializer*> InitializerStack;
@@ -115,10 +110,6 @@ public:
 	TArray<UObject*, TInlineAllocator<16, FNonshrinkingAllocator>> PostInitPropertiesCheck;
 	/** Used to verify that the Super::PostLoad chain is intact. */
 	TArray<UObject*, TInlineAllocator<16>> DebugPostLoad;
-#endif
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.5, "No longer used; skiponlyeditoronly is used instead and tracks editoronly references via savepackage results.")
-	TMap<FName, TSet<FName>> PackagesMarkedEditorOnlyByOtherPackage;
 #endif
 
 	/** Gets the current serialization context */
@@ -286,17 +277,6 @@ public:
 		OutDelayedLinkerClosePackages = MoveTemp(DelayedLinkerClosePackages);
 	}
 
-	/** Attaches a linker to this context */
-	UE_DEPRECATED(5.5, "AttachLinker is not necessary. Remove calls to it.")
-	COREUOBJECT_API void AttachLinker(FLinkerLoad* InLinker);
-	
-	/** Detaches a linker from this context */
-	UE_DEPRECATED(5.5, "DetachLinker is not necessary. Remove calls to it.")
-	COREUOBJECT_API void DetachLinker(FLinkerLoad* InLinker);
-
-	/** Detaches all linkers from this context */
-	UE_DEPRECATED(5.5, "DetachFromLinkers is not necessary. Remove calls to it.")
-	COREUOBJECT_API void DetachFromLinkers();
 
 	//~ TRefCountPtr interface
 	int32 AddRef()

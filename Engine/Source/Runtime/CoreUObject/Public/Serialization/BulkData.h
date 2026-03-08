@@ -610,13 +610,6 @@ public:
 	 */
 	COREUOBJECT_API bool IsBulkDataLoaded() const;
 
-	/**
-	* Deprecated
-	*
-	* @return As of 5.5 this will always return true as ::StartAsyncLoading was removed
-	*/
-	UE_DEPRECATED(5.5, "No longer provides any functionality (assume that this will always return true")
-	COREUOBJECT_API bool IsAsyncLoadingComplete() const;
 
 	/**
 	* Returns whether this bulk data represents optional data or not
@@ -975,9 +968,6 @@ private:
 	 * @return Whether the load succeeded
 	 */
 	COREUOBJECT_API bool TryLoadDataIntoMemory(FIoBuffer Dest);
-
-	UE_DEPRECATED(5.5, "No longer provides any functionality")
-	void FlushAsyncLoading() {}
 
 	/** Returns if the offset needs fixing when serialized */
 	COREUOBJECT_API bool NeedsOffsetFixup() const;

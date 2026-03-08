@@ -986,16 +986,6 @@ void FSandboxPlatformFile::SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags Prio
 	LowerLevel->SetAsyncMinimumPriority(Priority);
 }
 
-IMappedFileHandle* FSandboxPlatformFile::OpenMapped(const TCHAR* Filename)
-{
-	FOpenMappedResult Result = OpenMappedEx(Filename);
-	if (Result.HasError())
-	{
-		return nullptr;
-	}
-	return Result.StealValue().Release();
-}
-
 FOpenMappedResult FSandboxPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
 	FString UserFilename(*ConvertToSandboxPath(Filename));

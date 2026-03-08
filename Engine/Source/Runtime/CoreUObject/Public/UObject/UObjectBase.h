@@ -160,8 +160,6 @@ protected:
 
 	/** Enqueue the registration for this object. */
 	COREUOBJECT_API void Register(class UClass* (*StaticClassFn)(), const TCHAR* PackageName, const TCHAR* Name);
-	UE_DEPRECATED(5.6, "Use the new method above and specify UClass::StaticClass as the first argument")
-	COREUOBJECT_API void Register(const TCHAR* PackageName, const TCHAR* Name);
 #endif // !UE_WITH_CONSTINIT_UOBJECT
 
 	/**

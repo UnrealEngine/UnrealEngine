@@ -695,20 +695,6 @@ public:
 };
 
 /**
- * This class can be used to Tag an execution context but only in case it has not already been tagged
- * It is usually used for the IsInRendering/GamethreadFunctions.
- *
- * @param CtorSignature InTag the Tag to use
- */
-class UE_DEPRECATED(5.6, "Use FTaskTagScope instead which is now always optional by default.") FOptionalTaskTagScope : public FTaskTagScope
-{
-public:
-	FOptionalTaskTagScope(ETaskTag InTag = ETaskTag::ENone) : FTaskTagScope(InTag)
-	{
-	}
-};
-
-/**
  * Ensures that current thread is during retrieval of vtable ptr of some
  * UClass.
  *

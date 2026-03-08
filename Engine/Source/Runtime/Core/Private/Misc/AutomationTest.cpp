@@ -1732,26 +1732,6 @@ bool FAutomationTestBase::AddErrorIfFalse(bool bCondition, const FString& InErro
 }
 
 UE_AUTORTFM_ALWAYS_OPEN
-void FAutomationTestBase::AddErrorS(const FString& InError, const FString& InFilename, int32 InLineNumber)
-{
-	if ( !IsExpectedMessage(InError, ELogVerbosity::Warning))
-	{
-		UE::TWriteScopeLock Lock(ActionCS);
-		//ExecutionInfo.AddEvent(FAutomationEvent(EAutomationEventType::Error, InError, ExecutionInfo.GetContext(), InFilename, InLineNumber));
-	}
-}
-
-UE_AUTORTFM_ALWAYS_OPEN
-void FAutomationTestBase::AddWarningS(const FString& InWarning, const FString& InFilename, int32 InLineNumber)
-{
-	if ( !IsExpectedMessage(InWarning, ELogVerbosity::Warning))
-	{
-		UE::TWriteScopeLock Lock(ActionCS);
-		//ExecutionInfo.AddEvent(FAutomationEvent(EAutomationEventType::Warning, InWarning, ExecutionInfo.GetContext(), InFilename, InLineNumber));
-	}
-}
-
-UE_AUTORTFM_ALWAYS_OPEN
 void FAutomationTestBase::AddWarning( const FString& InWarning, int32 StackOffset )
 {
 	if ( !IsExpectedMessage(InWarning, ELogVerbosity::Warning))
@@ -2308,36 +2288,6 @@ bool FAutomationTestBase::TestNotEqual(const TCHAR* What, const FName Actual, co
 	}
 
 	return true;
-}
-
-bool FAutomationTestBase::TestEqualInsensitive(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected)
-{
-	return TestEqual(What, Actual, Expected);
-}
-
-bool FAutomationTestBase::TestEqualInsensitive(const TCHAR* What, FStringView Actual, FStringView Expected)
-{
-	return TestEqual(What, Actual, Expected);
-}
-
-bool FAutomationTestBase::TestEqualInsensitive(const TCHAR* What, FUtf8StringView Actual, FUtf8StringView Expected)
-{
-	return TestEqual(What, Actual, Expected);
-}
-
-bool FAutomationTestBase::TestNotEqualInsensitive(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected)
-{
-	return TestNotEqual(What, Actual, Expected);
-}
-
-bool FAutomationTestBase::TestNotEqualInsensitive(const TCHAR* What, FStringView Actual, FStringView Expected)
-{
-	return TestNotEqual(What, Actual, Expected);
-}
-
-bool FAutomationTestBase::TestNotEqualInsensitive(const TCHAR* What, FUtf8StringView Actual, FUtf8StringView Expected)
-{
-	return TestNotEqual(What, Actual, Expected);
 }
 
 bool FAutomationTestBase::TestEqualSensitive(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected)

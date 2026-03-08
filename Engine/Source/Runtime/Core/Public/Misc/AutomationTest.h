@@ -1667,26 +1667,6 @@ public:
 	CORE_API virtual bool AddErrorIfFalse( bool bCondition, const FString& InError, int32 StackOffset = 0 );
 
 	/**
-	 * Adds an error message to this test
-	 *
-	 * @param	InError	Error message to add to this test
-	 * @param	InFilename	The filename the error originated in
-	 * @param	InLineNumber	The line number in the file this error originated in
-	 */
-	UE_DEPRECATED(5.4, "Please use AddError instead.")
-	CORE_API virtual void AddErrorS(const FString& InError, const FString& InFilename, int32 InLineNumber);
-
-	/**
-	 * Adds an warning message to this test
-	 *
-	 * @param	InWarning	Warning message to add to this test
-	 * @param	InFilename	The filename the error originated in
-	 * @param	InLineNumber	The line number in the file this error originated in
-	 */
-	UE_DEPRECATED(5.4, "Please use AddWarning instead.")
-	CORE_API virtual void AddWarningS(const FString& InWarning, const FString& InFilename, int32 InLineNumber);
-
-	/**
 	 * Adds a warning to this test
 	 *
 	 * @param	InWarning	Warning message to add to this test
@@ -2030,19 +2010,6 @@ public:
 	CORE_API bool TestNotEqual(const TCHAR* What, FUtf8StringView Actual, FUtf8StringView Expected);
 	CORE_API bool TestNotEqual(const TCHAR* What, const FText Actual, const FText Expected);
 	CORE_API bool TestNotEqual(const TCHAR* What, const FName Actual, const FName Expected);
-
-	UE_DEPRECATED(5.5, "Use TestEqual instead (string tests are case insensitive by default)")
-	CORE_API bool TestEqualInsensitive(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected);
-	UE_DEPRECATED(5.5, "Use TestEqual instead (string tests are case insensitive by default)")
-	CORE_API bool TestEqualInsensitive(const TCHAR* What, FStringView Actual, FStringView Expected);
-	UE_DEPRECATED(5.5, "Use TestEqual instead (string tests are case insensitive by default)")
-	CORE_API bool TestEqualInsensitive(const TCHAR* What, FUtf8StringView Actual, FUtf8StringView Expected);
-	UE_DEPRECATED(5.5, "Use TestNotEqual instead (string tests are case insensitive by default)")
-	CORE_API bool TestNotEqualInsensitive(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected);
-	UE_DEPRECATED(5.5, "Use TestNotEqual instead (string tests are case insensitive by default)")
-	CORE_API bool TestNotEqualInsensitive(const TCHAR* What, FStringView Actual, FStringView Expected);
-	UE_DEPRECATED(5.5, "Use TestNotEqual instead (string tests are case insensitive by default)")
-	CORE_API bool TestNotEqualInsensitive(const TCHAR* What, FUtf8StringView Actual, FUtf8StringView Expected);
 
 	CORE_API bool TestEqualSensitive(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected);
 	CORE_API bool TestEqualSensitive(const TCHAR* What, FStringView Actual, FStringView Expected);

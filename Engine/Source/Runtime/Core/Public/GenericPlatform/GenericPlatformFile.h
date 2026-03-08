@@ -786,16 +786,6 @@ public:
 	{
 	}
 
-	/** Open a file for async reading. This call does hit the disk; it is synchronous open. 
-	*
-	* @param Filename		File to be mapped. This doesn't actually map anything, just opens the file.
-	* @return Close the file by deleting the handle. A non-null return value does mean the file exists. 
-	* Null can be returned for many reasons even if the file exists. Perhaps this platform does not support mapped files, or this file is compressed in a pak file.
-	* Generally you attempt to open mapped, and if that fails, then use other file operations instead.
-	*/
-	UE_DEPRECATED(5.6, "Please use OpenMappedEx instead")
-	CORE_API virtual IMappedFileHandle* OpenMapped(const TCHAR* Filename);
-
 	/** Open a file for async reading. This call does hit the disk; it is synchronous open.
 	*
 	* @param Filename		File to be mapped. This doesn't actually map anything, just opens the file.

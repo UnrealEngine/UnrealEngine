@@ -70,12 +70,6 @@ struct FStructSharedMemory
 		return MakeShareable(StructMemory, FStructSharedMemoryDeleter());
 	}
 
-	UE_DEPRECATED(5.6, "FStructSharedMemory::Create should be passed a pointer.")
-	static TSharedPtr<FStructSharedMemory> Create(const UScriptStruct& InScriptStruct, const uint8* InStructMemory = nullptr)
-	{
-		return Create(&InScriptStruct, InStructMemory);
-	}
-
 	template<typename T, typename... TArgs>
 	static TSharedPtr<FStructSharedMemory> CreateArgs(TArgs&&... InArgs)
 	{
