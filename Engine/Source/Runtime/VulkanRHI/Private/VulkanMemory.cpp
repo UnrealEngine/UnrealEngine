@@ -4600,7 +4600,7 @@ namespace VulkanRHI
 		{
 			FScopeLock ScopeLock(&CS);
 
-#if VULKAN_HAS_DEBUGGING_ENABLED
+#if (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
 			FEntry* ExistingEntry = Entries.FindByPredicate([&](const FEntry& InEntry)
 				{
 					return (InEntry.Handle == Entry.Handle) && (InEntry.StructureType == Entry.StructureType);

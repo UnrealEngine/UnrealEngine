@@ -25,6 +25,10 @@
 #define VULKAN_SUPPORTS_DESCRIPTOR_INDEXING			1
 #define VULKAN_SUPPORTS_RAY_TRACING_POSITION_FETCH	0
 
+// Enabling debugging gives access to features that have little cost unless enabled (Validation Layer, Renderdoc detection, etc.)
+// Because Development is slower on Android, more testing using validation layer occurs on Test builds.
+#define VULKAN_HAS_DEBUGGING_ENABLED				(UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || UE_BUILD_TEST)
+
 #define UE_VK_API_VERSION							VK_API_VERSION_1_1
 
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
