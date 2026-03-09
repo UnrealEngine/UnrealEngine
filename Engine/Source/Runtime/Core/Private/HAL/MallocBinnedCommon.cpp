@@ -550,14 +550,16 @@ static FAutoConsoleVariableRef GMallocBinnedFlushRegisteredThreadCachesOnOneThre
 	GMallocBinnedFlushRegisteredThreadCachesOnOneThread,
 	TEXT("Whether or not to attempt to flush registered thread caches on one thread (enabled by default)."));
 
-#if UE_MBC_ALLOW_RUNTIME_TWEAKING
-
+#if UE_MBC_SUPPORT_RUNTIME_TLC_TOGGLE
 	int32 GMallocBinnedPerThreadCaches = UE_DEFAULT_GMallocBinnedPerThreadCaches;
 	static FAutoConsoleVariableRef GMallocBinnedPerThreadCachesCVar(
 		TEXT("MallocBinned.PerThreadCaches"),
 		GMallocBinnedPerThreadCaches,
 		TEXT("Enables per-thread caches of small (<= 32768 byte) allocations from FMallocBinned2/3")
 	);
+#endif
+
+#if UE_MBC_ALLOW_RUNTIME_TWEAKING
 
 	int32 GMallocBinnedBundleSize = UE_DEFAULT_GMallocBinnedBundleSize;
 	static FAutoConsoleVariableRef GMallocBinnedBundleSizeCVar(
@@ -586,7 +588,6 @@ static FAutoConsoleVariableRef GMallocBinnedFlushRegisteredThreadCachesOnOneThre
 		GMallocBinnedMaxBundlesBeforeRecycle,
 		TEXT("Number of freed bundles in the global recycler before it returns them to the system, per-block size. Limited by UE_DEFAULT_GBinned3MaxBundlesBeforeRecycle (currently 4)")
 	);
-
 #endif	//~UE_MBC_ALLOW_RUNTIME_TWEAKING
 
 uint32 FMallocBinnedCommonBase::BinnedTlsSlot = FPlatformTLS::InvalidTlsSlot;
