@@ -58,9 +58,9 @@ namespace Jupiter.Implementation
 			return _actualContentIdStore.GetContentIdMappingsAsync(ns, identifier, cancellationToken);
 		}
 
-		public Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, int contentWeight, CancellationToken cancellationToken)
+		public Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken)
 		{
-			Task actualPutTask = _actualContentIdStore.PutAsync(ns, contentId, blobIdentifiers, contentWeight, cancellationToken);
+			Task actualPutTask = _actualContentIdStore.PutAsync(ns, contentId, blobIdentifiers, compressedSize, rawSize, cancellationToken);
 			AddCacheEntry(ns, contentId, blobIdentifiers);
 			return actualPutTask;
 		}

@@ -86,7 +86,7 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		public Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, CancellationToken cancellationToken = default)
+		public Task<ulong> CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, CancellationToken cancellationToken = default)
 		{
 			throw new NotImplementedException();
 		}
@@ -461,6 +461,9 @@ namespace Jupiter.Implementation
 					File.Move(tempFilePath, filePath.FullName, true);
 				}
 				catch (IOException) when (File.Exists(filePath.FullName))
+				{
+				}
+				catch (UnauthorizedAccessException) when (File.Exists(filePath.FullName))
 				{
 				}
 

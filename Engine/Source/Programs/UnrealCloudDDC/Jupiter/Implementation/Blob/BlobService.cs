@@ -128,7 +128,7 @@ public class BlobService : IBlobService
 		BlobId id = useContentAddressedStorage ? BlobId.FromContentHash(await VerifyContentMatchesHashAsync(hashStream, identifier, cancellationToken)) : identifier;
 
 		BlobId objectStoreIdentifier = await PutObjectToStoresAsync(ns, payload, id, bucketHint,bypassCache, cancellationToken);
-		await _blobIndex.AddBlobToIndexAsync(ns, id, cancellationToken: cancellationToken);
+		await _blobIndex.AddBlobToIndexAsync(ns, id, (ulong)payload.Length, cancellationToken: cancellationToken);
 
 		return objectStoreIdentifier;
 
@@ -147,7 +147,7 @@ public class BlobService : IBlobService
 		BlobId id = useContentAddressedStorage ? BlobId.FromContentHash(await VerifyContentMatchesHashAsync(hashStream, identifier, cancellationToken)) : identifier;
 
 		BlobId objectStoreIdentifier = await PutObjectToStoresAsync(ns, payload, id, bucketHint: bucketHint, bypassCache, cancellationToken: cancellationToken);
-		await _blobIndex.AddBlobToIndexAsync(ns, id, cancellationToken: cancellationToken);
+		await _blobIndex.AddBlobToIndexAsync(ns, id, (ulong)payload.Length, cancellationToken: cancellationToken);
 
 		return objectStoreIdentifier;
 	}
@@ -198,7 +198,7 @@ public class BlobService : IBlobService
 			;
 
 		BlobId objectStoreIdentifier = await PutObjectToStoresAsync(ns, content, identifier, bucketHint, bypassCache, cancellationToken);
-		await _blobIndex.AddBlobToIndexAsync(ns, identifier, cancellationToken: cancellationToken);
+		await _blobIndex.AddBlobToIndexAsync(ns, identifier, (ulong)content.Length, cancellationToken: cancellationToken);
 
 		return objectStoreIdentifier;
 	}
@@ -233,7 +233,7 @@ public class BlobService : IBlobService
 		if (policy.PopulateFallbackNamespaceOnUpload && policy.FallbackNamespace.HasValue)
 		{
 			await PutObjectToStoresAsync(policy.FallbackNamespace.Value, bufferedPayload, identifier, bucketHint, bypassCache, cancellationToken);
-			await _blobIndex.AddBlobToIndexAsync(policy.FallbackNamespace.Value, identifier, cancellationToken: cancellationToken);
+			await _blobIndex.AddBlobToIndexAsync(policy.FallbackNamespace.Value, identifier, (ulong)bufferedPayload.Length, cancellationToken: cancellationToken);
 		}
 
 		await insertToReplicationLogTask;
@@ -856,7 +856,7 @@ public class BlobService : IBlobService
 		if (isCompressed)
 		{
 			(cid, blobId) = await this.PutCompressedObjectMetadataAsync(ns, bufferedPayload, ContentId.FromBlobIdentifier(id), _provider, cancellationToken: cancellationToken);
-			await _blobIndex.AddBlobToIndexAsync(ns, blobId, cancellationToken: cancellationToken);
+			await _blobIndex.AddBlobToIndexAsync(ns, blobId, rawSize: (ulong)bufferedPayload.Length, cancellationToken: cancellationToken);
 		}
 		else
 		{
@@ -864,7 +864,7 @@ public class BlobService : IBlobService
 			blobId = BlobId.FromContentHash(hash);
 			cid = ContentId.FromContentHash(hash);
 
-			await _blobIndex.AddBlobToIndexAsync(ns, blobId, cancellationToken: cancellationToken);
+			await _blobIndex.AddBlobToIndexAsync(ns, blobId, rawSize: (ulong)bufferedPayload.Length, cancellationToken: cancellationToken);
 		}
 
 		await blobStore.RenameMultipartBlobAsync(ns, blobName, blobId, cancellationToken);
@@ -922,10 +922,10 @@ public class BlobService : IBlobService
 	{
 		// we only copy the data in the root store as the cache layers do not really need this copied
 		IBlobStore rootStore = _blobStores.Last();
-		await rootStore.CopyBlobAsync(ns, targetNamespace, blobId, cancellationToken);
+		ulong rawSize = await rootStore.CopyBlobAsync(ns, targetNamespace, blobId, cancellationToken);
 
-		await _blobIndex.AddBlobToIndexAsync(targetNamespace, blobId, cancellationToken: cancellationToken);
-		await _replicationLog.InsertAddBlobEventAsync(ns, blobId, DateTime.UtcNow.ToReplicationBucket(), bucketHint: bucketHint);
+		await _blobIndex.AddBlobToIndexAsync(targetNamespace, blobId, rawSize: rawSize, cancellationToken: cancellationToken);
+		await _replicationLog.InsertAddBlobEventAsync(targetNamespace, blobId, DateTime.UtcNow.ToReplicationBucket(), bucketHint: bucketHint);
 	}
 
 	private async Task<HttpRequestMessage> BuildHttpRequestAsync(HttpMethod httpMethod, Uri uri, CancellationToken cancellationToken)

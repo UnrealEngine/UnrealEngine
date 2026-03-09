@@ -674,17 +674,19 @@ namespace Jupiter.Controllers
 				return accessResult;
 			}
 
+			BlobContents? blob = null;
 			try
 			{
-				(RefRecord record, BlobContents? blob) = await _refService.GetAsync(ns, bucket, key, new string[] { "blobIdentifier", "IsFinalized" });
+				(RefRecord record, blob) = await _refService.GetAsync(ns, bucket, key);
+
+				blob ??= await _blobStore.GetObjectAsync(ns, record.BlobIdentifier, bucketHint: bucket);
+
 				Response.Headers[CommonHeaders.HashHeaderName] = record.BlobIdentifier.ToString();
 
 				if (!record.IsFinalized)
 				{
 					return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} in namespace {ns} is not finalized." });
 				}
-
-				blob ??= await _blobStore.GetObjectAsync(ns, record.BlobIdentifier, bucketHint: bucket);
 
 				// we have to verify the blobs are available locally, as the record of the key is replicated a head of the content
 				// TODO: Once we support inline replication this step is not needed as at least one region as this blob, just maybe not this current one
@@ -694,12 +696,15 @@ namespace Jupiter.Controllers
 				IAsyncEnumerable<BlobId> references = _referenceResolver.GetReferencedBlobsAsync(ns, compactBinaryObject);
 				List<BlobId>? _ = await references.ToListAsync();
 
-				// we have to verify the blobs are available locally, as the record of the key is replicated a head of the content
-				// TODO: Once we support inline replication this step is not needed as at least one region as this blob, just maybe not this current one
-				BlobId[] unknownBlobs = await _blobStore.FilterOutKnownBlobsAsync(ns, new BlobId[] { record.BlobIdentifier }, HttpContext.RequestAborted);
-				if (unknownBlobs.Length != 0)
+				// if the record does not inline its blob the actual blob needs to be present as well
+				if (record.InlinePayload == null)
 				{
-					return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} in namespace {ns} had at least one missing blob." });
+					BlobId[] unknownBlobs =
+						await _blobStore.FilterOutKnownBlobsAsync(ns, new BlobId[] { record.BlobIdentifier }, HttpContext.RequestAborted);
+					if (unknownBlobs.Length != 0)
+					{
+						return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} in namespace {ns} had at least one missing blob." });
+					}
 				}
 			}
 			catch (NamespaceNotFoundException e)
@@ -725,6 +730,13 @@ namespace Jupiter.Controllers
 			catch (RemoteServiceException e)
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
+			finally
+			{
+				if (blob != null)
+				{
+					await blob.DisposeAsync();
+				}
 			}
 
 			return Ok();
@@ -770,10 +782,10 @@ namespace Jupiter.Controllers
 			IEnumerable<Task> tasks = requestedNames.Select(async pair =>
 			{
 				(BucketId bucket, RefId key) = pair;
+				BlobContents? blob = null;
 				try
 				{
-					(RefRecord record, BlobContents? blob) =
-						await _refService.GetAsync(ns, bucket, key, new string[] { "blobIdentifier" });
+					(RefRecord record, blob) = await _refService.GetAsync(ns, bucket, key);
 
 					blob ??= await _blobStore.GetObjectAsync(ns, record.BlobIdentifier, bucketHint: bucket);
 
@@ -800,6 +812,13 @@ namespace Jupiter.Controllers
 				catch (BlobNotFoundException)
 				{
 					missingObject.Add((bucket, key));
+				}
+				finally
+				{
+					if (blob != null)
+					{
+						await blob.DisposeAsync();
+					}
 				}
 			});
 			await Task.WhenAll(tasks);
@@ -1073,6 +1092,7 @@ namespace Jupiter.Controllers
 				(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.FinalizeAsync(ns, bucket, key, hash, cancellationToken: HttpContext.RequestAborted);
 				List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
 				missingHashes.AddRange(missingBlobs);
+				Tracer.CurrentSpan.SetAttribute("NeedsCount", missingHashes.Count);
 
 				return Ok(new PutObjectResponse(missingHashes.ToArray()));
 			}
@@ -1313,9 +1333,10 @@ namespace Jupiter.Controllers
 
 			async Task<(CbObject, HttpStatusCode)> BatchHeadOp(BatchOps.BatchOp op)
 			{
+				BlobContents? blob = null;
 				try
 				{
-					(RefRecord record, BlobContents? blob) = await _refService.GetAsync(ns, op.Bucket, op.Key, new string[] { "blobIdentifier" });
+					(RefRecord record, blob) = await _refService.GetAsync(ns, op.Bucket, op.Key);
 
 					if (!record.IsFinalized)
 					{
@@ -1351,6 +1372,13 @@ namespace Jupiter.Controllers
 				catch (Exception e)
 				{
 					return ToErrorResult(e);
+				}
+				finally
+				{
+					if (blob != null)
+					{
+						await blob.DisposeAsync();
+					}
 				}
 			}
 

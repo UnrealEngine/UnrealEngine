@@ -90,7 +90,7 @@ namespace Jupiter.Implementation
 			return metadata;
 		}
 
-		public Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, CancellationToken cancellationToken = default)
+		public Task<ulong> CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, CancellationToken cancellationToken = default)
 		{
 			// TODO: Implement support for this on azure
 			throw new NotImplementedException();

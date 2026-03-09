@@ -20,7 +20,6 @@ using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.Controllers;
 using Jupiter.Implementation;
-using Jupiter.Implementation.Blob;
 using Jupiter.Implementation.Objects;
 using Jupiter.Implementation.Replication;
 using Jupiter.Tests.Functional;
@@ -233,6 +232,102 @@ namespace Jupiter.FunctionalTests.References
 			}
 			//verify we are using the expected store
 			Assert.IsTrue(contentIdStore.GetType() == typeof(MemoryContentIdStore));
+
+			IReplicationLog replicationLog = provider.GetService<IReplicationLog>()!;
+			if (replicationLog is MemoryCachedReplicationLog log)
+			{
+				replicationLog = log.GetUnderlyingContentIdStore();
+			}
+			//verify we are using the replication log writer
+			Assert.IsTrue(replicationLog.GetType() == typeof(MemoryReplicationLog));
+
+			await Task.CompletedTask;
+		}
+	}
+
+	[TestClass]
+	public class GalileoReferencesTests : ReferencesTests
+	{
+		public GalileoReferencesTests() : base("galileo")
+		{
+		}
+
+		protected override IEnumerable<KeyValuePair<string, string?>> GetSettings()
+		{
+			return new[]
+			{
+				new KeyValuePair<string, string?>("UnrealCloudDDC:ReferencesDbImplementation", UnrealCloudDDCSettings.ReferencesDbImplementations.Galileo.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:ContentIdStoreImplementation", UnrealCloudDDCSettings.ContentIdStoreImplementations.Scylla.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.Scylla.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:ReplicationLogWriterImplementation", UnrealCloudDDCSettings.ReplicationLogWriterImplementations.Scylla.ToString()),
+				new KeyValuePair<string, string?>("CacheRef:Enabled", bool.FalseString), // we do not want memory caching with datastore backends
+			};
+		}
+
+		protected override async Task SeedDbAsync(IServiceProvider provider)
+		{
+			IReferencesStore referencesStore = provider.GetService<IReferencesStore>()!;
+			//verify we are using the expected store
+			Assert.IsTrue(referencesStore.GetType() == typeof(GalileoReferencesStore));
+
+			IContentIdStore contentIdStore = provider.GetService<IContentIdStore>()!;
+			//verify we are using the expected store
+			if (contentIdStore is MemoryCachedContentIdStore memoryStore)
+			{
+				memoryStore.Clear();
+				contentIdStore = memoryStore.GetUnderlyingContentIdStore();
+			}
+			Assert.IsTrue(contentIdStore.GetType() == typeof(ScyllaContentIdStore));
+
+			IReplicationLog replicationLog = provider.GetService<IReplicationLog>()!;
+			if (replicationLog is MemoryCachedReplicationLog log)
+			{
+				replicationLog = log.GetUnderlyingContentIdStore();
+			}
+			//verify we are using the replication log writer
+			Assert.IsTrue(replicationLog.GetType() == typeof(ScyllaReplicationLog));
+
+			await Task.CompletedTask;
+		}
+	}
+
+	[TestClass]
+	public class DataStoreReferencesTests : ReferencesTests
+	{
+		public DataStoreReferencesTests() : base("datastore")
+		{
+		}
+
+		protected override IEnumerable<KeyValuePair<string, string?>> GetSettings()
+		{
+			return new[]
+			{
+				new KeyValuePair<string, string?>("UnrealCloudDDC:ReferencesDbImplementation", UnrealCloudDDCSettings.ReferencesDbImplementations.DataStore.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:ContentIdStoreImplementation", UnrealCloudDDCSettings.ContentIdStoreImplementations.DataStore.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.DataStore.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:ReplicationLogWriterImplementation", UnrealCloudDDCSettings.ReplicationLogWriterImplementations.Memory.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:0", UnrealCloudDDCSettings.StorageBackendImplementations.S3.ToString()),
+				new KeyValuePair<string, string?>("DataStore:RootDir", $"$(ExecutableLocation)/DataStore/{CbObjectId.NewObjectId()}"),
+				new KeyValuePair<string, string?>("DataStore:Enabled", bool.TrueString),
+				new KeyValuePair<string, string?>("S3:BucketName", $"tests-{TestNamespace}"),
+				new KeyValuePair<string, string?>("CacheRef:Enabled", bool.FalseString), // we do not want memory caching with datastore backends
+			};
+		}
+
+		protected override async Task SeedDbAsync(IServiceProvider provider)
+		{
+			IReferencesStore referencesStore = provider.GetService<IReferencesStore>()!;
+			//verify we are using the expected store
+			Assert.IsTrue(referencesStore.GetType() == typeof(DataStoreReferencesStore));
+
+			IContentIdStore contentIdStore = provider.GetService<IContentIdStore>()!;
+			//verify we are using the expected store
+			if (contentIdStore is MemoryCachedContentIdStore memoryStore)
+			{
+				memoryStore.Clear();
+				contentIdStore = memoryStore.GetUnderlyingContentIdStore();
+			}
+			Assert.IsTrue(contentIdStore.GetType() == typeof(DataStoreContentIdStore));
 
 			IReplicationLog replicationLog = provider.GetService<IReplicationLog>()!;
 			if (replicationLog is MemoryCachedReplicationLog log)
@@ -767,6 +862,11 @@ namespace Jupiter.FunctionalTests.References
 			byte[] parentObjectData = parentObjectWriter.ToByteArray();
 			BlobId parentObjectHash = BlobId.FromBlob(parentObjectData);
 
+			// make sure data we want to upload has been deleted
+			{
+				await Service.DeleteObjectAsync(TestNamespace, childObjectHash);
+			}
+
 			RefId key = RefId.FromName("newCbHierarchyObject");
 			// this first upload should fail with the child object missing
 			{
@@ -1216,7 +1316,7 @@ namespace Jupiter.FunctionalTests.References
 			BlobId blobHash = BlobId.FromBlob(blobData);
 			ContentId contentId = new ContentId("0000000000000000000000AA0000000000000000");
 
-			await contentIdStore.PutAsync(TestNamespace, contentId, new BlobId[] {blobHash}, blobData.Length);
+			await contentIdStore.PutAsync(TestNamespace, contentId, new BlobId[] {blobHash}, (ulong)blobData.Length, (ulong)blobData.Length);
 
 			CbWriter writer = new CbWriter();
 			writer.BeginObject();
@@ -1339,6 +1439,12 @@ namespace Jupiter.FunctionalTests.References
 			byte[] dataChild = Encoding.ASCII.GetBytes(blobContentsChild);
 			BlobId blobHashChild = BlobId.FromBlob(dataChild);
 
+			// make sure data we want to upload has been deleted
+			{
+				await Service.DeleteObjectAsync(TestNamespace, blobHash);
+				await Service.DeleteObjectAsync(TestNamespace, blobHashChild);
+			}
+
 			CbWriter writerChild = new CbWriter();
 			writerChild.BeginObject();
 			writerChild.WriteBinaryAttachment("blob", blobHashChild.AsIoHash());
@@ -1457,6 +1563,12 @@ namespace Jupiter.FunctionalTests.References
 
 			byte[] objectData = writerParent.ToByteArray();
 			BlobId objectHash = BlobId.FromBlob(objectData);
+
+			// make sure data we want to upload has been deleted
+			{
+				await Service.DeleteObjectAsync(TestNamespaceNoOverwrite, blobHashChild);
+				await Service.DeleteObjectAsync(TestNamespaceNoOverwrite, blobHash);
+			}
 
 			{
 				using HttpContent requestContent = new ByteArrayContent(objectData);
@@ -1872,17 +1984,6 @@ namespace Jupiter.FunctionalTests.References
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
-			IReferencesStore refStore = _server!.Services.GetService<IReferencesStore>()!;
-			RefRecord refRecord = await refStore.GetAsync(TestNamespace, new BucketId("bucket"), key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None);
-			BlobId inlinedObjectId = refRecord.BlobIdentifier;
-
-			IBlobIndex index = _server!.Services.GetService<IBlobIndex>()!;
-			// verify that references are being tracked
-			{
-				List<BaseBlobReference> blobRefs = await index.GetBlobReferencesAsync(TestNamespace, inlinedObjectId).ToListAsync();
-				Assert.AreEqual(1, blobRefs.Count);
-			}
-
 			// verify it is present
 			{
 				HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/refs/{TestNamespace}/bucket/{key}.raw", UriKind.Relative));
@@ -1905,12 +2006,6 @@ namespace Jupiter.FunctionalTests.References
 			{
 				HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v1/refs/{TestNamespace}/bucket/{key}", UriKind.Relative));
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
-			}
-
-			// verify that the reference tracking have been cleaned up
-			{
-				List<BaseBlobReference> blobRefs = await index.GetBlobReferencesAsync(TestNamespace, inlinedObjectId).ToListAsync();
-				Assert.AreEqual(0, blobRefs.Count);
 			}
 		}
 

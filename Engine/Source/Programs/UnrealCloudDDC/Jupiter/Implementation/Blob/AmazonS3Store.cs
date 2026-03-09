@@ -16,9 +16,11 @@ using Amazon.S3;
 using Amazon.S3.Model;
 using Amazon.S3.Transfer;
 using Amazon.S3.Util;
+using EpicGames.Core;
 using Jupiter.Common;
 using Jupiter.Common.Implementation;
 using Jupiter.Common.Utils;
+using Jupiter.DataStore;
 using Jupiter.Implementation.Blob;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -29,10 +31,11 @@ using KeyNotFoundException = System.Collections.Generic.KeyNotFoundException;
 
 namespace Jupiter.Implementation
 {
-	public class AmazonS3Store : IBlobStore, IMultipartBlobStore
+	public class AmazonS3Store : IBlobStore, IMultipartBlobStore, IDataStoreObjectStore
 	{
 		private readonly IAmazonS3 _amazonS3;
-		private readonly IBlobIndex _blobIndex;
+		private IBlobIndex? _blobIndex = null;
+		private readonly Lock _blobIndexLock = new Lock();
 		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 		private readonly ILogger<AmazonS3Store> _logger;
 		private readonly IServiceProvider _provider;
@@ -40,10 +43,9 @@ namespace Jupiter.Implementation
 		private readonly JupiterSettings _jupiterSettings;
 		private readonly ConcurrentDictionary<string, AmazonStorageBackend> _backends = new ConcurrentDictionary<string, AmazonStorageBackend>();
 
-		public AmazonS3Store(IAmazonS3 amazonS3, IOptionsMonitor<S3Settings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, IBlobIndex blobIndex, INamespacePolicyResolver namespacePolicyResolver, ILogger<AmazonS3Store> logger, IServiceProvider provider)
+		public AmazonS3Store(IAmazonS3 amazonS3, IOptionsMonitor<S3Settings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, INamespacePolicyResolver namespacePolicyResolver, ILogger<AmazonS3Store> logger, IServiceProvider provider)
 		{
 			_amazonS3 = amazonS3;
-			_blobIndex = blobIndex;
 			_namespacePolicyResolver = namespacePolicyResolver;
 			_logger = logger;
 			_provider = provider;
@@ -55,6 +57,34 @@ namespace Jupiter.Implementation
 		{
 			region ??= _jupiterSettings.CurrentSite;
 			return _backends.GetOrAdd($"{ns}:{region}", x => ActivatorUtilities.CreateInstance<AmazonStorageBackend>(_provider, GetBucketName(ns, region)));
+		}
+
+		private AmazonStorageBackend GetBackend(KeyspaceId keyspace, string? region = null)
+		{
+			region ??= _jupiterSettings.CurrentSite;
+
+			string? bucketName = null;
+			if (_settings.SiteBucketsPerStoragePool.TryGetValue(keyspace.ToString(), out Dictionary<string, string>? siteBuckets))
+			{
+				if (siteBuckets.TryGetValue(region, out string? b))
+				{
+					bucketName = b;
+				}
+			}
+
+			if (bucketName == null)
+			{
+				// was not a storage pool, we then assume its a namespace
+				NamespaceId maybeNs = keyspace.ToNamespaceId();
+				bucketName = GetBucketName(maybeNs, region);
+			}
+
+			if (bucketName == null)
+			{
+				throw new Exception($"Unable to determine bucket name for keyspace {keyspace}");
+			}
+
+			return _backends.GetOrAdd($"{keyspace}:{region}", x => ActivatorUtilities.CreateInstance<AmazonStorageBackend>(_provider, bucketName));
 		}
 
 		public async Task<Uri?> GetObjectByRedirectAsync(NamespaceId ns, BlobId identifier, CancellationToken cancellationToken = default)
@@ -75,9 +105,9 @@ namespace Jupiter.Implementation
 			return result;
 		}
 
-		public async Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, CancellationToken cancellationToken = default)
+		public async Task<ulong> CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, CancellationToken cancellationToken = default)
 		{
-			await GetBackend(targetNamespace).CopyBlobAsync(GetBackend(ns), blobId.AsS3Key(), blobId.AsS3Key(), cancellationToken);
+			return await GetBackend(targetNamespace).CopyBlobAsync(GetBackend(ns), blobId.AsS3Key(), blobId.AsS3Key(), cancellationToken);
 		}
 
 		public async Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier, CancellationToken cancellationToken = default)
@@ -180,6 +210,15 @@ namespace Jupiter.Implementation
 			NamespacePolicy policies = _namespacePolicyResolver.GetPoliciesForNs(ns);
 			if (_settings.UseBlobIndexForExistsCheck && policies.UseBlobIndexForSlowExists && !forceCheck)
 			{
+				if (_blobIndex == null)
+				{
+					lock (_blobIndexLock)
+					{
+						// late resolve the blob index to avoid circular dependencies
+						_blobIndex = _provider.GetRequiredService<IBlobIndex>();
+					}
+				}
+				
 				return await _blobIndex.BlobExistsInRegionAsync(ns, blobIdentifier, cancellationToken: cancellationToken);
 			}
 			else
@@ -308,6 +347,116 @@ namespace Jupiter.Implementation
 
 		private const ulong MaxS3Chunks = 10_000;
 		private const int IdealS3ChunkSize = 32 * 1024 * 1024; // 32 MB parts - this means the largest file we can upload to S3 is 312GB
+
+		#endregion
+
+		#region IDataStoreObjectStore
+
+		public async Task PutFileAsync(KeyspaceId keyspaceId, FileInfo localPath, string remotePath, CancellationToken cancellationToken)
+		{
+			await using Stream s = localPath.OpenRead();
+			await GetBackend(keyspaceId).WriteAsync(remotePath, s, cancellationToken);
+		}
+
+		public async IAsyncEnumerable<(KeyspaceId keyspace, string prefix)> EnumeratePrefixesAsync(string typeName, [EnumeratorCancellation] CancellationToken cancellationToken)
+		{
+			// TODO: How do we know which storage pools to scan as we lack namespace information at this stage?
+
+			await Task.CompletedTask;
+			// throw new NotImplementedException();
+			yield break;
+		}
+
+		public async Task<bool> GetFileAsync(KeyspaceId keyspaceId, string remotePath, FileInfo localFile, CancellationToken cancellationToken)
+		{
+			string bucketName = GetBackend(keyspaceId).GetBucketName();
+
+			GetObjectResponse? response = null;
+			try
+			{
+				response = await _amazonS3.GetObjectAsync(bucketName, remotePath, cancellationToken);
+
+				await response.WriteResponseStreamToFileAsync(localFile.FullName, append: false, cancellationToken);
+			}
+			catch (AmazonS3Exception e)
+			{
+				if (e.ErrorCode == "NoSuchKey")
+				{
+					return false;
+				}
+
+				if (e.ErrorCode == "NoSuchBucket")
+				{
+					return false;
+				}
+
+				throw;
+			}
+			finally
+			{
+				response?.Dispose();
+			}
+
+			return true;
+		}
+
+		public async IAsyncEnumerable<(string, long)> EnumerateFilesAsync(KeyspaceId keyspaceId, string remotePath, [EnumeratorCancellation] CancellationToken cancellationToken)
+		{
+			string bucketName = GetBackend(keyspaceId).GetBucketName();
+
+			ListObjectsV2Request request = new ListObjectsV2Request
+			{
+				BucketName = bucketName,
+				Prefix = remotePath
+			};
+
+			ListObjectsV2Response response;
+			do
+			{
+				response = await _amazonS3.ListObjectsV2Async(request, cancellationToken);
+				foreach (S3Object obj in response.S3Objects)
+				{
+					yield return (Path.GetFileName(obj.Key), obj.Size);
+				}
+
+				request.ContinuationToken = response.NextContinuationToken;
+			} while (response.IsTruncated);
+		}
+
+		public async Task DeleteFilesAsync(KeyspaceId keyspaceId, string remotePath, CancellationToken cancellationToken)
+		{
+			string bucketName = GetBackend(keyspaceId).GetBucketName();
+
+			ListObjectsV2Request listRequest = new ListObjectsV2Request
+			{
+				BucketName = bucketName,
+				Prefix = remotePath
+			};
+
+			List<KeyVersion> objectsToDelete = new List<KeyVersion>();
+			ListObjectsV2Response response;
+			do
+			{
+				response = await _amazonS3.ListObjectsV2Async(listRequest, cancellationToken);
+				foreach (S3Object obj in response.S3Objects)
+				{
+					objectsToDelete.Add(new KeyVersion() {Key = obj.Key});
+				}
+
+				listRequest.ContinuationToken = response.NextContinuationToken;
+			} while (response.IsTruncated);
+
+			if (objectsToDelete.Count == 0)
+			{
+				return;
+			}
+
+			foreach (IReadOnlyList<KeyVersion> keysToDelete in objectsToDelete.Batch(1000))
+			{
+				DeleteObjectsRequest request = new DeleteObjectsRequest() { BucketName = bucketName, Objects = keysToDelete.ToList() };
+				await _amazonS3.DeleteObjectsAsync(request, cancellationToken);
+			}
+		}
 
 		#endregion
 	}
@@ -945,29 +1094,29 @@ namespace Jupiter.Implementation
 			return _bucketName;
 		}
 
-		public async Task CopyBlobAsync(AmazonStorageBackend source, string sourcePath, string destinationPath, CancellationToken cancellationToken = default)
+		public async Task<ulong> CopyBlobAsync(AmazonStorageBackend source, string sourcePath, string destinationPath, CancellationToken cancellationToken = default)
 		{
+			GetObjectMetadataResponse metadata = await source._amazonS3.GetObjectMetadataAsync(new GetObjectMetadataRequest { BucketName = source._bucketName, Key = sourcePath, PartNumber = 1 }, cancellationToken);
+
 			if (string.Equals(source._bucketName, _bucketName, StringComparison.OrdinalIgnoreCase))
 			{
 				// copy within the bucket
 				if (string.Equals(sourcePath, destinationPath, StringComparison.OrdinalIgnoreCase))
 				{
 					// copy to the same object, this already exists so no need to do any work
-					return;
+					return (ulong)metadata.ContentLength;
 				}
 			}
 
-			GetObjectMetadataResponse metadata = await source._amazonS3.GetObjectMetadataAsync(new GetObjectMetadataRequest {BucketName = source._bucketName, Key = sourcePath, PartNumber = 1}, cancellationToken);
-			
 			if (!metadata.PartsCount.HasValue)
 			{
 				// not a multipart object
-				await _amazonS3.CopyObjectAsync(new CopyObjectRequest()
+				CopyObjectResponse? response = await _amazonS3.CopyObjectAsync(new CopyObjectRequest()
 				{
 					SourceBucket = source._bucketName, DestinationBucket = _bucketName, SourceKey = sourcePath, DestinationKey = destinationPath,
 				}, cancellationToken);
 
-				return;
+				return (ulong)response.ContentLength;
 			}
 
 			InitiateMultipartUploadResponse startMultipartUpload = await _amazonS3.InitiateMultipartUploadAsync(_bucketName, destinationPath, cancellationToken);
@@ -997,6 +1146,8 @@ namespace Jupiter.Implementation
 			});
 
 			await _amazonS3.CompleteMultipartUploadAsync(new CompleteMultipartUploadRequest {BucketName = _bucketName, UploadId = uploadId, Key = destinationPath, PartETags = parts.ToList()}, cancellationToken);
+
+			return (ulong)metadata.ContentLength;
 		}
 	}
 

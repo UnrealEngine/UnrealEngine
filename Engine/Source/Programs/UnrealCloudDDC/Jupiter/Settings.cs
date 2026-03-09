@@ -35,7 +35,9 @@ namespace Jupiter
 			Memory,
 			Scylla,
 			Mongo,
-			Cache
+			Cache,
+			Galileo,
+			DataStore
 		}
 
 		public enum ContentIdStoreImplementations
@@ -43,7 +45,8 @@ namespace Jupiter
 			Memory,
 			Scylla,
 			Mongo,
-			Cache
+			Cache,
+			DataStore
 		}
 
 		public enum BlobIndexImplementations
@@ -51,7 +54,8 @@ namespace Jupiter
 			Memory,
 			Scylla,
 			Mongo,
-			Cache
+			Cache,
+			DataStore
 		}
 
 		public enum BuildStoreImplementations

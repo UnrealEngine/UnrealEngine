@@ -64,6 +64,10 @@ namespace Jupiter.Implementation
 				// call results to make sure we join the task
 				ProcessLastAccessRecordsAsync(CancellationToken.None).Wait();
 			}
+			catch (TaskCanceledException)
+			{
+				// ignore cancellations
+			}
 			catch (Exception e)
 			{
 				_logger.LogError(e, "Exception thrown while processing last access records");
@@ -149,9 +153,13 @@ namespace Jupiter.Implementation
 				try
 				{
 					Task delay = Task.Delay(TimeSpan.FromSeconds(_settings.LastAccessRollupFrequencySeconds), stoppingToken);
-					
+
 					// run the rollout once every rollup frequency at most, most of the time this takes longer then the rollup frequency at which point we just start again
 					await Task.WhenAll(delay, ProcessLastAccessRecordsAsync(stoppingToken));
+				}
+				catch (TaskCanceledException)
+				{
+					// ignore cancellations
 				}
 				catch (Exception e)
 				{

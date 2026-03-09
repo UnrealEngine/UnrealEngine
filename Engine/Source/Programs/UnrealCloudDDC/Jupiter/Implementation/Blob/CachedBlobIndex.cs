@@ -17,7 +17,8 @@ public class CachedBlobIndex : IBlobIndex
 		_fileSystemStore = fileSystemStore;
 	}
 
-	public async Task AddBlobToIndexAsync(NamespaceId ns, BlobId id, string? region = null, CancellationToken cancellationToken = default)
+	public async Task AddBlobToIndexAsync(NamespaceId ns, BlobId id, ulong rawSize, string? region = null,
+		CancellationToken cancellationToken = default)
 	{
 		// We do not actually track any blob information when running in cached mode
 		await Task.CompletedTask;

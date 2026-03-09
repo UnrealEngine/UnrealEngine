@@ -101,6 +101,7 @@ public static class BlobServiceExtensions
 		IoHash rawHash = decompressResult.Item2;
 		await using Stream decompressedStream = bufferedPayload.GetStream();
 
+		ulong decompressedSize = (ulong)decompressedStream.Length;
 		ContentId identifierDecompressedPayload;
 		if (id != null)
 		{
@@ -131,8 +132,8 @@ public static class BlobServiceExtensions
 
 		// commit the mapping from the decompressed hash to the compressed hash, we run this in parallel with the blob store submit
 		// TODO: let users specify weight of the blob compared to previously submitted content ids
-		int contentIdWeight = (int)payload.Length;
-		await contentIdStore.PutAsync(ns, identifierDecompressedPayload, new BlobId[] {identifierCompressedPayload}, contentIdWeight, cancellationToken);
+		ulong compressedSize = (ulong)payload.Length;
+		await contentIdStore.PutAsync(ns, identifierDecompressedPayload, new BlobId[] {identifierCompressedPayload}, compressedSize, decompressedSize, cancellationToken);
 
 		return (identifierDecompressedPayload, identifierCompressedPayload);
 	}

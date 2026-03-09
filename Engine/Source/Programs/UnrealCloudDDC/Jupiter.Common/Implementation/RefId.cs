@@ -7,6 +7,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using EpicGames.Core;
 using EpicGames.Serialization;
 
 namespace Jupiter.Implementation
@@ -49,6 +50,10 @@ namespace Jupiter.Implementation
 		}
 		readonly string _text;
 
+		public RefId(byte[] hash) : this(StringUtils.FormatAsHexLowerString(hash))
+		{
+		}
+
 		public bool Equals(RefId other)
 		{
 			return string.Equals(_text, other._text, StringComparison.Ordinal);
@@ -82,6 +87,11 @@ namespace Jupiter.Implementation
 		public static RefId FromName(string s)
 		{
 			return new RefId(ContentHash.FromBlob(Encoding.UTF8.GetBytes(s)).ToString());
+		}
+
+		public IoHash AsIoHash()
+		{
+			return new IoHash(StringUtils.ToHashFromHexString(_text));
 		}
 	}
 

@@ -2856,6 +2856,17 @@ namespace EpicGames.Serialization
 		{
 			return Compare(this, other);
 		}
+
+		/// <summary>
+		/// Parse the date component out of the CbObjectId
+		/// </summary>
+		/// <returns></returns>
+		public DateTime AsTimeOffset()
+		{
+			const long Offset = 1_609_459_200; // Seconds from 1970 -> 2021
+
+			return DateTimeOffset.FromUnixTimeSeconds(_a + Offset).LocalDateTime;
+		}
 	}
 
 	/// <summary>

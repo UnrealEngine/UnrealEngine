@@ -48,6 +48,15 @@
     <None Update="CompactBinaryObjects\ReferenceOutput">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Update="CompactBinaryStreams\099e084634d3abc85446fce4.bulk">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="CompactBinaryStreams\09b87232a33f92edb441f1bf.bulk">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="CompactBinaryStreams\09b875b6a33f92f8b441f1bf.bulk">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
 </Project>

@@ -31,7 +31,7 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <WarningsAsErrors />
-    <LangVersion>10</LangVersion>
+    <LangVersion>latest</LangVersion>
 	<Configurations>Debug;Release;Analyze</Configurations>
     <DocumentationFile>Jupiter.xml</DocumentationFile>
     <NoWarn>$(NoWarn);1701;1702;1591</NoWarn>

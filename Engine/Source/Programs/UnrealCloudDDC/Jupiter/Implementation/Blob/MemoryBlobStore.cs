@@ -58,12 +58,12 @@ namespace Jupiter.Implementation
 			return metadata;
 		}
 
-		public async Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, CancellationToken cancellationToken = default)
+		public async Task<ulong> CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, CancellationToken cancellationToken = default)
 		{
 			if (await GetBackend(targetNamespace).ExistsAsync(GetPath(blobId), cancellationToken))
 			{
 				// blob already exists, do not copy
-				return;
+				return (ulong)(await GetBackend(targetNamespace).GetObjectMetadataAsync(GetPath(blobId)))!.Length;
 			}
 
 			BlobContents? contents = await GetBackend(ns).TryReadAsync(GetPath(blobId), cancellationToken: cancellationToken);
@@ -73,6 +73,8 @@ namespace Jupiter.Implementation
 			}
 
 			await PutObjectAsync(targetNamespace, contents.Stream, blobId, cancellationToken);
+
+			return (ulong)contents.Stream.Length;
 		}
 
 		public Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier, CancellationToken cancellationToken = default)

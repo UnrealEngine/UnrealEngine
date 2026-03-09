@@ -135,7 +135,7 @@ namespace Jupiter.FunctionalTests.Storage
 			IBlobIndex? blobIndex = server.Services.GetService<IBlobIndex>();
 			Assert.IsNotNull(blobIndex);
 
-			await blobIndex.AddBlobToIndexAsync(TestNamespaceName, blobIdentifier, "siteB");
+			await blobIndex.AddBlobToIndexAsync(TestNamespaceName, blobIdentifier, (ulong)bytes.LongLength, region: "siteB");
 
 			HttpClient httpClient = server.CreateClient();
 

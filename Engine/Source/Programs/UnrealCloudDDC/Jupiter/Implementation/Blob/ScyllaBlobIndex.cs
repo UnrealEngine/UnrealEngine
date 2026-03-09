@@ -100,7 +100,8 @@ public class ScyllaBlobIndex : IBlobIndex
 		}
 	}
 
-	public async Task AddBlobToIndexAsync(NamespaceId ns, BlobId id, string? region = null, CancellationToken cancellationToken = default)
+	public async Task AddBlobToIndexAsync(NamespaceId ns, BlobId id, ulong rawSize, string? region = null,
+		CancellationToken cancellationToken = default)
 	{
 		region ??= _jupiterSettings.CurrentValue.CurrentSite;
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.insert_blob_index").SetAttribute("resource.name", $"{ns}.{id}");
@@ -223,7 +224,7 @@ public class ScyllaBlobIndex : IBlobIndex
 
 			foreach (string oldRegion in regions)
 			{
-				await AddBlobToIndexAsync(ns, blobIdentifier, oldRegion, cancellationToken);
+				await AddBlobToIndexAsync(ns, blobIdentifier, rawSize: 0, region: oldRegion, cancellationToken: cancellationToken);
 			}
 
 			// blob has been migrated so it existed
@@ -330,7 +331,7 @@ public class ScyllaBlobIndex : IBlobIndex
 
 			foreach (string oldRegion in oldRegions)
 			{
-				await AddBlobToIndexAsync(ns, blob, oldRegion, cancellationToken);
+				await AddBlobToIndexAsync(ns, blob, rawSize: 0, region: oldRegion, cancellationToken: cancellationToken);
 			}
 
 			// blob has been migrated lets return the old region list

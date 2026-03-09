@@ -809,7 +809,8 @@ namespace Jupiter.Controllers
 								await foreach (ContentIdMapping mapping in mappings)
 								{
 									// copy the content id
-									await contentIdStore.PutAsync(targetNamespace, contentIdAttachment.Identifier, mapping.ReferencedBlobs, mapping.Weight);
+									// TODO: The raw size is not the weight
+									await contentIdStore.PutAsync(targetNamespace, contentIdAttachment.Identifier, mapping.ReferencedBlobs, (ulong)mapping.Weight, (ulong)mapping.Weight);
 
 									referencedBlobs.AddRange(mapping.ReferencedBlobs);
 								}

@@ -17,6 +17,7 @@ using Amazon.SecretsManager;
 using Cassandra;
 using Jupiter.Common.Implementation;
 using Jupiter.Controllers;
+using Jupiter.DataStore;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
 using Jupiter.Implementation.LeaderElection;
@@ -109,6 +110,7 @@ namespace Jupiter
 			services.AddOptions<MemoryCacheReferencesSettings>().Configure(o => Configuration.GetSection("CacheRef").Bind(o)).ValidateDataAnnotations();
 			services.AddOptions<MemoryCacheContentIdSettings>().Configure(o => Configuration.GetSection("CacheContentId").Bind(o)).ValidateDataAnnotations();
 
+			services.AddOptions<DataStoreSettings>().Configure(o => Configuration.GetSection("DataStore").Bind(o)).ValidateDataAnnotations();
 			services.AddSingleton(typeof(CompressedBufferUtils), CreateCompressedBufferUtils);
 
 			services.AddSingleton<AWSCredentials>(provider =>
@@ -122,6 +124,13 @@ namespace Jupiter
 
 			services.AddSingleton<BlobCleanupService>();
 			services.AddHostedService<BlobCleanupService>(p => p.GetService<BlobCleanupService>()!);
+
+			// TODO: Expose all compatible object stores as a IDataStoreObjectStore
+			services.AddSingleton<IDataStoreObjectStore>(provider => provider.GetRequiredService<AmazonS3Store>());
+
+			services.AddSingleton<IDataStoreTableService, DataStoreTableService>();
+			services.AddSingleton<IDataStoreTableLogService, DataStoreTableLogService>();
+			services.AddHostedService<DataStoreTableLogService>(p => (p.GetRequiredService<IDataStoreTableLogService>() as DataStoreTableLogService)!);
 
 			services.AddSingleton(serviceType: typeof(IRefService), typeof(ObjectService));
 			services.AddSingleton(serviceType: typeof(IReferencesStore), ObjectStoreFactory);
@@ -266,6 +275,8 @@ namespace Jupiter
 					return ActivatorUtilities.CreateInstance<MongoBlobIndex>(provider);
 				case UnrealCloudDDCSettings.BlobIndexImplementations.Cache:
 					return ActivatorUtilities.CreateInstance<CachedBlobIndex>(provider);
+				case UnrealCloudDDCSettings.BlobIndexImplementations.DataStore:
+					return ActivatorUtilities.CreateInstance<DataStoreBlobIndex>(provider);
 				default:
 					throw new NotImplementedException($"Unknown blob index implementation: {settings.BlobIndexImplementation}");
 			}
@@ -313,6 +324,8 @@ namespace Jupiter
 					.CreateInstance<MongoContentIdStore>(provider),
 				UnrealCloudDDCSettings.ContentIdStoreImplementations.Cache => ActivatorUtilities
 					.CreateInstance<CacheContentIdStore>(provider),
+				UnrealCloudDDCSettings.ContentIdStoreImplementations.DataStore => ActivatorUtilities
+					.CreateInstance<DataStoreContentIdStore>(provider),
 				_ => throw new NotImplementedException(
 					$"Unknown content id store implementation: {settings.ContentIdStoreImplementation}")
 			};
@@ -497,13 +510,17 @@ namespace Jupiter
 				UnrealCloudDDCSettings.ReferencesDbImplementations.Scylla => ActivatorUtilities.CreateInstance<ScyllaReferencesStore>(provider),
 				UnrealCloudDDCSettings.ReferencesDbImplementations.Mongo => ActivatorUtilities.CreateInstance<MongoReferencesStore>(provider),
 				UnrealCloudDDCSettings.ReferencesDbImplementations.Cache => ActivatorUtilities.CreateInstance<CacheReferencesStore>(provider),
+				UnrealCloudDDCSettings.ReferencesDbImplementations.Galileo => ActivatorUtilities.CreateInstance<GalileoReferencesStore>(provider),
+				UnrealCloudDDCSettings.ReferencesDbImplementations.DataStore => ActivatorUtilities.CreateInstance<DataStoreReferencesStore>(provider),
 				_ => throw new NotImplementedException(
 					$"Unknown references db implementation: {settings.ReferencesDbImplementation}")
 			};
 
 			MemoryCacheReferencesSettings memoryCacheSettings = provider.GetService<IOptionsMonitor<MemoryCacheReferencesSettings>>()!.CurrentValue;
 
-			if (memoryCacheSettings.Enabled)
+			// Memory cache can not be enabled when using data store as it in turn has an in memory cache
+			bool useMemoryCache = settings.ReferencesDbImplementation != UnrealCloudDDCSettings.ReferencesDbImplementations.DataStore && settings.ReferencesDbImplementation != UnrealCloudDDCSettings.ReferencesDbImplementations.Galileo;
+			if (useMemoryCache && memoryCacheSettings.Enabled)
 			{
 				store = ActivatorUtilities.CreateInstance<MemoryCachedReferencesStore>(provider, store);
 			}

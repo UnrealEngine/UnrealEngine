@@ -32,7 +32,7 @@ namespace Jupiter.Implementation
 			throw new BlobNotFoundException(ns, blobId);
 		}
 
-		public Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, CancellationToken cancellationToken = default)
+		public Task<ulong> CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, CancellationToken cancellationToken = default)
 		{
 			throw new NotImplementedException();
 		}

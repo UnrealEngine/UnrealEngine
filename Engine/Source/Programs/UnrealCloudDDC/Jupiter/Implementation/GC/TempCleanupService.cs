@@ -83,6 +83,10 @@ namespace Jupiter.Implementation
 				{
 					// Already deleted
 				}
+				catch (IOException)
+				{
+					// in use
+				}
 			}
 			
 			_logger.LogInformation("Removed {Count} temp files", countOfBlobsRemoved);

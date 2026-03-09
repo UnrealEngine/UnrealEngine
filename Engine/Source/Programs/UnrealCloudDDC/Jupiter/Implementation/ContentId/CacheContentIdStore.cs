@@ -40,11 +40,11 @@ namespace Jupiter.Implementation
 			return resolvedContentId.Blobs;
 		}
 
-		public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, int contentWeight, CancellationToken cancellationToken)
+		public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken)
 		{
 			foreach (BlobId blobIdentifier in blobIdentifiers)
 			{
-				using HttpRequestMessage putContentIdRequest = await BuildHttpRequestAsync(HttpMethod.Put, new Uri($"api/v1/content-id/{ns}/{contentId}/update/{blobIdentifier}/{contentWeight}", UriKind.Relative));
+				using HttpRequestMessage putContentIdRequest = await BuildHttpRequestAsync(HttpMethod.Put, new Uri($"api/v1/content-id/{ns}/{contentId}/update/{blobIdentifier}/{compressedSize}/{rawSize}", UriKind.Relative));
 				HttpResponseMessage response = await HttpClient.SendAsync(putContentIdRequest, cancellationToken);
 
 				response.EnsureSuccessStatusCode();

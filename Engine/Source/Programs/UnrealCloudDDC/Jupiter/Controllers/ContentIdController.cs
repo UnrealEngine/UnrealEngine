@@ -67,11 +67,12 @@ namespace Jupiter.Controllers
 		/// <param name="ns">Namespace. Each namespace is completely separated from each other. Use for different types of data that is never expected to be similar (between two different games for instance). Example: `uc4.ddc`</param>
 		/// <param name="contentId">The content id to resolve </param>
 		/// <param name="blobIdentifier">The blob identifier to map the content id to</param>
-		/// <param name="contentWeight">The weight of this mapping, higher means more important</param>
-		[HttpPut("{ns}/{contentId}/update/{blobIdentifier}/{contentWeight}", Order = 500)]
+		/// <param name="compressedSize">The compressed size of the blob</param>
+		/// <param name="rawSize">The raw size of the blob</param>
+		[HttpPut("{ns}/{contentId}/update/{blobIdentifier}/{compressedSize}/{rawSize}", Order = 500)]
 		[ProducesDefaultResponseType]
 		[ProducesResponseType(type: typeof(ProblemDetails), 400)]
-		public async Task<IActionResult> UpdateContentIdMappingAsync(NamespaceId ns, ContentId contentId, BlobId blobIdentifier, int contentWeight)
+		public async Task<IActionResult> UpdateContentIdMappingAsync(NamespaceId ns, ContentId contentId, BlobId blobIdentifier, ulong compressedSize, ulong rawSize)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.WriteObject });
 			if (accessResult != null)
@@ -81,7 +82,7 @@ namespace Jupiter.Controllers
 
 			try
 			{
-				await _contentIdStore.PutAsync(ns, contentId, new BlobId[] {blobIdentifier}, contentWeight);
+				await _contentIdStore.PutAsync(ns, contentId, new BlobId[] {blobIdentifier}, compressedSize: compressedSize, rawSize: rawSize, HttpContext.RequestAborted);
 			}
 			catch (RemoteServiceException e)
 			{

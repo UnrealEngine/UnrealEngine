@@ -24,7 +24,7 @@ namespace Jupiter
 			return sb.ToString();
 		}
 
-		public static string FormatAsHexLowerString(byte[] data)
+		public static string FormatAsHexLowerString(Span<byte> data)
 		{
 			StringBuilder sb = new StringBuilder(data.Length * 2);
 			foreach (byte b in data)

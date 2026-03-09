@@ -130,13 +130,13 @@ namespace Jupiter.FunctionalTests.GC
 
 			IBlobIndex? blobIndex = _server.Services.GetService<IBlobIndex>()!;
 			Assert.IsNotNull(blobIndex);
-			await blobIndex.AddBlobToIndexAsync(TestNamespace, object0id);
+			await blobIndex.AddBlobToIndexAsync(TestNamespace, object0id, (ulong)ob0_cb.GetSize());
 			await blobIndex.AddRefToBlobsAsync(TestNamespace, testBucket, RefId.FromName("object0"), new[] { object0id });
-			await blobIndex.AddBlobToIndexAsync(TestNamespace, object2id);
+			await blobIndex.AddBlobToIndexAsync(TestNamespace, object2id, (ulong)ob2_cb.GetSize());
 			await blobIndex.AddRefToBlobsAsync(TestNamespace, testBucket, RefId.FromName("object2"), new[] { object2id });
-			await blobIndex.AddBlobToIndexAsync(TestNamespace, object3id);
+			await blobIndex.AddBlobToIndexAsync(TestNamespace, object3id, (ulong)ob3_cb.GetSize());
 			await blobIndex.AddRefToBlobsAsync(TestNamespace, testBucket, RefId.FromName("object3"), new[] { object3id });
-			await blobIndex.AddBlobToIndexAsync(TestNamespace, object6id);
+			await blobIndex.AddBlobToIndexAsync(TestNamespace, object6id, (ulong)ob6_cb.GetSize());
 			await blobIndex.AddRefToBlobsAsync(TestNamespace, testBucket, RefId.FromName("object6"), new[] { object6id });
 		}
 

@@ -175,10 +175,11 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, int contentWeight, CancellationToken cancellationToken)
+		public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("ScyllaContentIdStore.PutContentId").SetAttribute("resource.name", contentId.ToString());
 
+			int contentWeight = (int)compressedSize;
 			try
 			{
 				if (_scyllaSessionManager.IsScylla)

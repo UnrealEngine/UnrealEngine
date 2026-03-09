@@ -47,8 +47,9 @@ namespace Jupiter.Implementation
 			return null;
 		}
 
-		public Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, int contentWeight, CancellationToken cancellationToken)
+		public Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken)
 		{
+			int contentWeight = (int)compressedSize;
 			_contentIds.AddOrUpdate(ns, (_) =>
 			{
 				ConcurrentDictionary<ContentId, SortedList<int, BlobId[]>> dict = new()

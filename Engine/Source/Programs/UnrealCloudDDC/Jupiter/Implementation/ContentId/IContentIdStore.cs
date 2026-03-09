@@ -26,10 +26,11 @@ namespace Jupiter.Implementation
 		/// <param name="ns">The namespace to operate in</param>
 		/// <param name="contentId">The contentId</param>
 		/// <param name="blobIdentifiers">The blob the content id maps to</param>
-		/// <param name="contentWeight">Weight of this identifier compared to previous mappings, used to determine which is more important, lower weight is considered a better fit</param>
+		/// <param name="compressedSize">Size of the blob when compressed</param>
+		/// <param name="rawSize">Size of the blob when decompressed</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
-		Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, int contentWeight, CancellationToken cancellationToken = default);
+		Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Retrieve the underlying content id mapping structure
