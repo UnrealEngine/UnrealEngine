@@ -285,7 +285,7 @@ public:
 		, CacheSize(0)
 		, bExitWhenComplete(false)
 		, bExitImmediately(false)
-		, bUseBatchedRequests(true)
+		, bUseBatchedRequests(false) // Turned off batch requests until a stall can be diagnosed and fixed
 	{
 		if (FRunnableThread::Create( this, TEXT("StorageServerPrecache"), 0, EThreadPriority::TPri_Normal) == nullptr)
 		{
