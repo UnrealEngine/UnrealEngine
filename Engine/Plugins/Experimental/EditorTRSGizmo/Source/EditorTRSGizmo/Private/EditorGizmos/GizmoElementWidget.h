@@ -75,14 +75,6 @@ protected:
 	/** An overridable function to retrieve the clamped widget location. Useful for when the clamped location should be based on an intersection vs. simple clamp. */
 	FClampToScreenFunction ClampToScreenFunction;
 
-	/** The Alignment/Pivot point that the widget is placed at relative to the position. */
-	UPROPERTY()
-	FVector2D Pivot = FVector2D(0.5f, 0.5f);
-
-	/** The size will be the desired size of the widget, multiplied by this value. */
-	UPROPERTY()
-	float Scale = 1.0f;
-
 private:
 	/** Get the widget visibility based on the element state. */
 	EVisibility GetVisibility() const;

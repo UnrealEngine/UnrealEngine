@@ -104,8 +104,8 @@ struct FTransformGizmoStyle
 public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_API FTransformGizmoStyle();
-	UE_API FTransformGizmoStyle(const FTransformGizmoStyle&) = default;
-	UE_API FTransformGizmoStyle& operator=(const FTransformGizmoStyle&) = default;
+	FTransformGizmoStyle(const FTransformGizmoStyle&) = default;
+	FTransformGizmoStyle& operator=(const FTransformGizmoStyle&) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Clamps and otherwise corrects values within the style. */
@@ -386,18 +386,6 @@ public:
 	UPROPERTY()
 	double InteractionReferencePointOffsetDistance = 0.0;
 
-	/** The normal direction of the current axis, which may or may not be the same as InteractionPlanarNormal. */
-	UPROPERTY()
-	FVector InteractionAlignedPlanarNormal = FVector::ZeroVector;
-
-	/**  */
-	UPROPERTY()
-	FVector InteractionAlignedPlanarAxisX = FVector::ZeroVector;
-
-	/**  */
-	UPROPERTY()
-	FVector InteractionAlignedPlanarAxisY = FVector::ZeroVector;
-
 	/** The difference between the angle in screen-space vs. world-space, if applicable. */
 	UPROPERTY()
 	double AlignedInteractionAngleOffset = 0.0;
@@ -405,14 +393,6 @@ public:
 	/** The normal direction of the current axis, which may or may not be the same as InteractionPlanarNormal. */
 	UPROPERTY()
 	FVector AlignedInteractionPlanarNormal = FVector::ZeroVector;
-
-	/**  */
-	UPROPERTY()
-	FVector AlignedInteractionPlanarAxisX = FVector::ZeroVector;
-
-	/**  */
-	UPROPERTY()
-	FVector AlignedInteractionPlanarAxisY = FVector::ZeroVector;
 
 	/** Store accumulatively applied delta. */
 	UPROPERTY()

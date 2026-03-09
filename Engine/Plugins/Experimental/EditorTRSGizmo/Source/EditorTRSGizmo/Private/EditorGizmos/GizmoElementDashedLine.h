@@ -40,9 +40,6 @@ public:
 	virtual void GetDashParameters(float& OutDashLength, float& OutGapLength) const;
 
 private:
-	void ComputeProjectedVertices(const FTransform& InLocalToWorldTransform, const FSceneView* InSceneView, const double InPixelToWorldScale);
-
-private:
 	// Base Location of the line strip
 	UPROPERTY(Getter, Setter)
 	FVector Base = FVector::ZeroVector;
@@ -62,6 +59,4 @@ private:
 	// The Dash Gap Length, if Dashing is enabled.
 	UPROPERTY()
 	float DashGapLength = 5.0f;
-
-	TArray<FVector> ProjectedVertices;
 };

@@ -9,11 +9,6 @@
 #include "EditorGizmos/EditorTransformGizmoBuilder.h"
 #include "EditorGizmos/EditorTRSGizmoBuilder.h"
 
-UEditorTRSSettings::UEditorTRSSettings()
-{
-	GetMutableDefault<UTransformGizmoEditorSettings>()->OnSettingChanged().AddUObject(this, &UEditorTRSSettings::OnTransformSettingChanged);
-}
-
 void UEditorTRSSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
@@ -63,10 +58,6 @@ void UEditorTRSSettings::PostEditChangeProperty(struct FPropertyChangedEvent& Pr
 	// This is a catch all - more than just the given parameters are applied below
 	const UTransformGizmoEditorSettings* Settings = GetDefault<UTransformGizmoEditorSettings>();
 	UEditorInteractiveGizmoManager::OnGizmosParametersChangedDelegate().Broadcast(Settings->GizmosParameters);
-}
-
-void UEditorTRSSettings::OnTransformSettingChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
-{
 }
 
 void UEditorTRSEditorSettings::SetEnableExperimentalGizmo58(bool bInEnable)

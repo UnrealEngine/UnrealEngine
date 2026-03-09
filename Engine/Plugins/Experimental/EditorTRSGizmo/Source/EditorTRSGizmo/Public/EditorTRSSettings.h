@@ -18,8 +18,6 @@ class UEditorTRSSettings : public UDeveloperSettings
 	GENERATED_BODY()
 
 public:
-	UEditorTRSSettings();
-
 	UPROPERTY(Config, EditAnywhere, Category = "Experimental")
 	FTransformGizmoStyle Style;
 
@@ -30,13 +28,10 @@ public:
 	FGizmoDebugSettings Debug;
 
 	// Serialize, but don't show in project settings
-	UE_API virtual bool SupportsAutoRegistration() const override { return false; }
+	virtual bool SupportsAutoRegistration() const override { return false; }
 
 	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-
-protected:
-	UE_API void OnTransformSettingChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
 };
 
 /** NOTE: This is a temporary settings object, visible to users in Editor Settings (unlike UEditorTRSSettings). */

@@ -51,7 +51,7 @@
 #include "Misc/AxisDisplayInfo.h"
 #include "SceneQueries/SceneSnappingManager.h"
 #include "Selection.h"
-#include "SGizmoCursor.h"
+#include "Widgets/SGizmoCursor.h"
 #include "ScopedTransaction.h"
 #include "ToolDataVisualizer.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
@@ -3695,8 +3695,6 @@ void UEditorTRSGizmo::InitializeInteractionPlanes(const UE::Geometry::FFrame3d& 
 
 	AlignedInteractionPlane = InteractionPlane;
 	AlignedInteractionPlanarNormal = InteractionPlanarNormal;
-	AlignedInteractionPlanarAxisX = InteractionPlanarAxisX;
-	AlignedInteractionPlanarAxisY = InteractionPlanarAxisY;
 }
 
 void UEditorTRSGizmo::InitializeScreenInteraction(const FInputDeviceRay& InDeviceRay)
