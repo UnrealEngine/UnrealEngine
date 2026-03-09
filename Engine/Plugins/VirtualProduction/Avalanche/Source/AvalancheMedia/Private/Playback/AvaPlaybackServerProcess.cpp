@@ -51,48 +51,10 @@ bool FAvaPlaybackServerProcess::Launch()
 		GameNameOrProjectFile = FApp::GetProjectName();
 	}
 
-	FString CommandLine;
-	CommandLine += GameNameOrProjectFile;
-
 	// Todo: It will likely need a more complete set of parameters. Reference: UDisplayClusterLaunchEditorProjectSettings.
-	const FAvaMediaLocalPlaybackServerSettings& Settings = UAvaMediaSettings::Get().LocalPlaybackServerSettings;
-
-	// Standard arguments
-	const FIntPoint Resolution = Settings.Resolution;
-	CommandLine += FString::Printf(TEXT(" -game -windowed -ResX=%d -ResY=%d -messaging"), Resolution.X, Resolution.Y);
-	if (Settings.bEnableLogConsole)
-	{
-		CommandLine += TEXT(" -log");
-	}
-	// Motion Design arguments
-	CommandLine += FString::Printf(TEXT(" -MotionDesignPlaybackServerStart=%s"), *GetLocalServerName());
-	CommandLine += TEXT(" -MotionDesignPlaybackClientSuppress");
-	CommandLine += FString::Printf(TEXT(" -MotionDesignPlaybackServerLogReplication=%s"), GetPlaybackServerLogReplicationVerbosityString());
-	// Storm Sync arguments
-	CommandLine += TEXT(" -NoStormSyncServerAutoStart");
-
-	if (!Settings.ExtraCommandLineArguments.IsEmpty())
-	{
-		CommandLine += TEXT(" ");
-		CommandLine += Settings.ExtraCommandLineArguments;
-	}
-
-	FString LogCommands;
-	
-	for (const FAvaPlaybackServerLoggingEntry& LoggingEntry : Settings.Logging)
-	{
-		if (!LoggingEntry.Category.IsNone())
-		{
-			LogCommands += FString::Printf(TEXT("%s%s %s"),
-					LogCommands.IsEmpty() ? TEXT("") : TEXT(", "), *LoggingEntry.Category.ToString(),
-					ToString(UAvaMediaSettings::ToLogVerbosity(LoggingEntry.VerbosityLevel)));
-		}
-	}
-
-	if (!LogCommands.IsEmpty())
-	{
-		CommandLine += FString::Printf(TEXT(" -LogCmds=\"%s\""), *LogCommands);		
-	}
+	const FString CommandLine = FString::Printf(TEXT("%s %s")
+		, *GameNameOrProjectFile
+		, *UAvaMediaSettings::Get().GenerateLocalPlaybackServerCommandLine());
 
 	const FString ExecutablePath = FPlatformProcess::ExecutablePath();
 

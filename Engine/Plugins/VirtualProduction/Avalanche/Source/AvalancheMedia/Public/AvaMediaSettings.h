@@ -18,6 +18,8 @@
 
 class UUserWidget;
 
+#define UE_API AVALANCHEMEDIA_API
+
 /**
  * Defines the verbosity level of the logging system.
  * This enum mirrors ELogVerbosity but can be used directly as a configuration property.
@@ -64,6 +66,13 @@ struct FAvaMediaLocalPlaybackServerSettings
 	UPROPERTY(config, EditAnywhere, Category = Settings)
 	bool bEnableLogConsole = false;
 
+	/**
+	 * Disables python with the -DisablePython command. 
+	 * This is recommended for performance, as Python garbage collection call could impact the overall performance of a garbage collection pass.
+	 */
+	UPROPERTY(config, EditAnywhere, DisplayName="Disable Python (Performance)", Category = Settings)
+	bool bDisablePython = true;
+
 	/** Extra command line arguments. */
 	UPROPERTY(config, EditAnywhere, Category = Settings)
 	FString ExtraCommandLineArguments;
@@ -75,25 +84,30 @@ struct FAvaMediaLocalPlaybackServerSettings
 	TArray<FAvaPlaybackServerLoggingEntry> Logging;
 };
 
-UCLASS(config=Engine, meta=(DisplayName="Playback & Broadcast"))
-class AVALANCHEMEDIA_API UAvaMediaSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=Engine, meta=(DisplayName="Playback & Broadcast"))
+class UAvaMediaSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UAvaMediaSettings();
-	
+	UE_API UAvaMediaSettings();
+
 	static const UAvaMediaSettings& Get() { return *GetSingletonInstance();}
 	static UAvaMediaSettings& GetMutable() {return *GetSingletonInstance();}
 
-	static ELogVerbosity::Type ToLogVerbosity(EAvaMediaLogVerbosity InAvaMediaLogVerbosity);
+	UE_API static ELogVerbosity::Type ToLogVerbosity(EAvaMediaLogVerbosity InAvaMediaLogVerbosity);
+
+	/** Generates the command line arguments for the local playback server */
+	UE_API FString GenerateLocalPlaybackServerCommandLine() const;
 
 	//~ Begin UObject
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostReloadConfig(FProperty* InPropertyThatWasLoaded) override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 	//~ End UObject
-	
+
 	/** Specifies the background clear color for the channel. */
 	UPROPERTY(config, EditAnywhere, Category = "Broadcast")
 	FLinearColor ChannelClearColor = FLinearColor::Black;
@@ -232,8 +246,21 @@ public:
 	uint32 HttpServerPort = 10123;
 
 	/** Default value of the synchronized events feature selection. */
-	static const FName SynchronizedEventsFeatureSelection_Default;
+	UE_API static const FName SynchronizedEventsFeatureSelection_Default;
 
 private:
-	static UAvaMediaSettings* GetSingletonInstance();
+	UE_API static UAvaMediaSettings* GetSingletonInstance();
+
+#if WITH_EDITOR
+	/** Updates the command line preview to reflect the latest local playback server settings */
+	void UpdateLocalPlaybackServerCommandLinePreview();
+#endif
+
+#if WITH_EDITORONLY_DATA
+	/** Preview command line arguments from the playback server settings */
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Playback Server", meta=(MultiLine, DisplayAfter="LocalPlaybackServerSettings"))
+	FString LocalPlaybackServerCommandLinePreview;
+#endif
 };
+
+#undef UE_API
