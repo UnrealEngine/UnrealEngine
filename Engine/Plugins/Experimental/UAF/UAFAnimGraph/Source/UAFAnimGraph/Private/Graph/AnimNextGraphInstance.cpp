@@ -19,6 +19,7 @@
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
+#include "TraitCore/NodeInstance.h"
 #include "TraitInterfaces/IGarbageCollection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextGraphInstance)
@@ -27,6 +28,7 @@ DEFINE_STAT(STAT_AnimNext_Graph_RigVM);
 
 FAnimNextGraphInstance::FAnimNextGraphInstance()
 	: FUAFAssetInstance(StaticStruct())
+	, GCHandler(*this)
 {
 }
 
@@ -354,14 +356,11 @@ void FAnimNextGraphInstance::RunOrQueueTask(UE::UAF::FUniqueAnimGraphTask&& InTa
 	}
 }
 
-void FAnimNextGraphInstance::AddStructReferencedObjects(FReferenceCollector& Collector)
-{
-	GCHandler.AddReferencedObjects(Collector);
-}
-
 void FAnimNextGraphInstance::FGCHandler::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	using namespace UE::UAF;
+
+	Collector.AddPropertyReferencesWithStructARO(FAnimNextGraphInstance::StaticStruct(), &Owner);
 
 	FExecutionContext Context;
 	FTraitStackBinding TraitStack;
