@@ -247,7 +247,7 @@ static FVector2D CalculateAutoMaterialNodePosition(UMaterial* Material)
 	return FVector2D(BestX, BestY);
 }
 
-static FVector2D GetNodePosition(const TSharedPtr<FJsonObject>& Params, UMaterial* Material = nullptr)
+static FVector2D GetMaterialNodePosition(const TSharedPtr<FJsonObject>& Params, UMaterial* Material = nullptr)
 {
 	FVector2D Position(0, 0);
 	const TSharedPtr<FJsonObject>* PosObj;
@@ -698,7 +698,7 @@ FECACommandResult FECACommand_AddMaterialNode::Execute(const TSharedPtr<FJsonObj
 		return FECACommandResult::Error(FString::Printf(TEXT("Unknown material expression type: %s"), *NodeType));
 	}
 	
-	FVector2D Position = GetNodePosition(Params, Material);
+	FVector2D Position = GetMaterialNodePosition(Params, Material);
 	
 	// Create the expression
 	Material->PreEditChange(nullptr);
@@ -2883,7 +2883,7 @@ FECACommandResult FECACommand_SetCustomNodeInputName::Execute(const TSharedPtr<F
 
 // Helper to convert JSON value to string for property setting
 // Handles JSON objects by converting them to UE4's ImportText format
-static FString JsonValueToPropertyString(const TSharedPtr<FJsonObject>& Params, const FString& Key)
+static FString MaterialJsonValueToPropertyString(const TSharedPtr<FJsonObject>& Params, const FString& Key)
 {
 	if (!Params->HasField(Key))
 	{
@@ -3008,7 +3008,7 @@ static FString JsonValueToPropertyString(const TSharedPtr<FJsonObject>& Params, 
 }
 
 // Helper to convert FProperty value to JSON
-static TSharedPtr<FJsonValue> PropertyToJsonValue(FProperty* Property, const void* ValuePtr)
+static TSharedPtr<FJsonValue> MaterialPropertyToJsonValue(FProperty* Property, const void* ValuePtr)
 {
 	if (FBoolProperty* BoolProp = CastField<FBoolProperty>(Property))
 	{
@@ -3228,13 +3228,13 @@ FECACommandResult FECACommand_SetMaterialProperty::Execute(const TSharedPtr<FJso
 	}
 	
 	// Get the value as a string for ImportText
-	FString ValueStr = JsonValueToPropertyString(Params, TEXT("value"));
+	FString ValueStr = MaterialJsonValueToPropertyString(Params, TEXT("value"));
 	
 	// Get pointer to property value
 	void* ValuePtr = Property->ContainerPtrToValuePtr<void>(Material);
 	
 	// Store old value for reporting
-	TSharedPtr<FJsonValue> OldValue = PropertyToJsonValue(Property, ValuePtr);
+	TSharedPtr<FJsonValue> OldValue = MaterialPropertyToJsonValue(Property, ValuePtr);
 	
 	// Use ImportText to set the value (handles enums, bools, numbers, etc.)
 	const TCHAR* ImportResult = Property->ImportText_Direct(*ValueStr, ValuePtr, Material, PPF_None);
@@ -3244,7 +3244,7 @@ FECACommandResult FECACommand_SetMaterialProperty::Execute(const TSharedPtr<FJso
 	}
 	
 	// Get new value for reporting
-	TSharedPtr<FJsonValue> NewValue = PropertyToJsonValue(Property, ValuePtr);
+	TSharedPtr<FJsonValue> NewValue = MaterialPropertyToJsonValue(Property, ValuePtr);
 	
 	// Mark the material as needing recompilation
 	ClearMaterialCompilationErrors(Material);
@@ -3296,7 +3296,7 @@ FECACommandResult FECACommand_GetMaterialProperty::Execute(const TSharedPtr<FJso
 		}
 		
 		void* ValuePtr = Property->ContainerPtrToValuePtr<void>(Material);
-		Result->SetField(Property->GetName(), PropertyToJsonValue(Property, ValuePtr));
+		Result->SetField(Property->GetName(), MaterialPropertyToJsonValue(Property, ValuePtr));
 	}
 	else
 	{
@@ -3320,7 +3320,7 @@ FECACommandResult FECACommand_GetMaterialProperty::Execute(const TSharedPtr<FJso
 			}
 			
 			void* ValuePtr = Property->ContainerPtrToValuePtr<void>(Material);
-			PropertiesObj->SetField(Property->GetName(), PropertyToJsonValue(Property, ValuePtr));
+			PropertiesObj->SetField(Property->GetName(), MaterialPropertyToJsonValue(Property, ValuePtr));
 		}
 		
 		Result->SetObjectField(TEXT("properties"), PropertiesObj);

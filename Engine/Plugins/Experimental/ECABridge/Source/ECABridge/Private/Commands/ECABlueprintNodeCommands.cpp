@@ -210,7 +210,7 @@ static FVector2D GetNodePosition(const TSharedPtr<FJsonObject>& Params, UEdGraph
 
 // Helper to ensure a node has a valid GUID
 // Some nodes may not have their GUID properly initialized when created programmatically
-static void EnsureNodeHasValidGuid(UEdGraphNode* Node)
+static void EnsureBPNodeHasValidGuid(UEdGraphNode* Node)
 {
 	if (Node && !Node->NodeGuid.IsValid())
 	{
@@ -302,7 +302,7 @@ static TSharedPtr<FJsonObject> PinToJson(UEdGraphPin* Pin)
 static TSharedPtr<FJsonObject> NodeToJson(UEdGraphNode* Node)
 {
 	// Ensure the node has a valid GUID before serializing
-	EnsureNodeHasValidGuid(Node);
+	EnsureBPNodeHasValidGuid(Node);
 	
 	TSharedPtr<FJsonObject> NodeJson = MakeShared<FJsonObject>();
 	NodeJson->SetStringField(TEXT("node_id"), Node->NodeGuid.ToString());
@@ -514,7 +514,7 @@ FECACommandResult FECACommand_AddBlueprintEventNode::Execute(const TSharedPtr<FJ
 	EventNode->NodePosY = Position.Y;
 	EventGraph->AddNode(EventNode, false, false);
 	EventNode->AllocateDefaultPins();
-	EnsureNodeHasValidGuid(EventNode);
+	EnsureBPNodeHasValidGuid(EventNode);
 	EventNode->ReconstructNode();
 	
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
@@ -568,7 +568,7 @@ FECACommandResult FECACommand_AddBlueprintInputActionNode::Execute(const TShared
 	
 	EventGraph->AddNode(InputActionNode, false, false);
 	InputActionNode->AllocateDefaultPins();
-	EnsureNodeHasValidGuid(InputActionNode);
+	EnsureBPNodeHasValidGuid(InputActionNode);
 	
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 	
@@ -660,7 +660,7 @@ FECACommandResult FECACommand_AddBlueprintFunctionNode::Execute(const TSharedPtr
 		CallNode->NodePosY = Position.Y;
 		Graph->AddNode(CallNode, false, false);
 		CallNode->AllocateDefaultPins();
-		EnsureNodeHasValidGuid(CallNode);
+		EnsureBPNodeHasValidGuid(CallNode);
 		CallNode->ReconstructNode();
 		
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
@@ -815,7 +815,7 @@ FECACommandResult FECACommand_AddBlueprintFunctionNode::Execute(const TSharedPtr
 	
 	Graph->AddNode(CallNode, false, false);
 	CallNode->AllocateDefaultPins();
-	EnsureNodeHasValidGuid(CallNode);
+	EnsureBPNodeHasValidGuid(CallNode);
 	
 	// Reconstruct node to ensure proper setup and error detection
 	CallNode->ReconstructNode();
@@ -1023,7 +1023,7 @@ FECACommandResult FECACommand_AddBlueprintSelfReference::Execute(const TSharedPt
 	
 	Graph->AddNode(SelfNode, false, false);
 	SelfNode->AllocateDefaultPins();
-	EnsureNodeHasValidGuid(SelfNode);
+	EnsureBPNodeHasValidGuid(SelfNode);
 	
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 	
@@ -1077,7 +1077,7 @@ FECACommandResult FECACommand_AddBlueprintComponentReference::Execute(const TSha
 	
 	Graph->AddNode(GetNode, false, false);
 	GetNode->AllocateDefaultPins();
-	EnsureNodeHasValidGuid(GetNode);
+	EnsureBPNodeHasValidGuid(GetNode);
 	
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 	
@@ -1195,7 +1195,7 @@ FECACommandResult FECACommand_AddBlueprintVariableGetNode::Execute(const TShared
 	
 	Graph->AddNode(GetNode, false, false);
 	GetNode->AllocateDefaultPins();
-	EnsureNodeHasValidGuid(GetNode);
+	EnsureBPNodeHasValidGuid(GetNode);
 	GetNode->ReconstructNode();
 	
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
@@ -1251,7 +1251,7 @@ FECACommandResult FECACommand_AddBlueprintVariableSetNode::Execute(const TShared
 	
 	Graph->AddNode(SetNode, false, false);
 	SetNode->AllocateDefaultPins();
-	EnsureNodeHasValidGuid(SetNode);
+	EnsureBPNodeHasValidGuid(SetNode);
 	SetNode->ReconstructNode();
 	
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
@@ -1624,7 +1624,7 @@ FECACommandResult FECACommand_BatchEditBlueprintNodes::Execute(const TSharedPtr<
 			CreatedNode->NodePosY = Position.Y;
 			Graph->AddNode(CreatedNode, false, false);
 			CreatedNode->AllocateDefaultPins();
-			EnsureNodeHasValidGuid(CreatedNode);
+			EnsureBPNodeHasValidGuid(CreatedNode);
 			
 			TempIdToNode.Add(TempId, CreatedNode);
 			
@@ -2863,7 +2863,7 @@ FECACommandResult FECACommand_AddComponentEventNode::Execute(const TSharedPtr<FJ
 	
 	EventGraph->AddNode(EventNode, false, false);
 	EventNode->AllocateDefaultPins();
-	EnsureNodeHasValidGuid(EventNode);
+	EnsureBPNodeHasValidGuid(EventNode);
 	
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 	
@@ -2954,7 +2954,7 @@ FECACommandResult FECACommand_AddBlueprintMacroNode::Execute(const TSharedPtr<FJ
 	
 	Graph->AddNode(MacroNode, false, false);
 	MacroNode->AllocateDefaultPins();
-	EnsureNodeHasValidGuid(MacroNode);
+	EnsureBPNodeHasValidGuid(MacroNode);
 	MacroNode->ReconstructNode();
 	
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
@@ -3068,7 +3068,7 @@ FECACommandResult FECACommand_AddBlueprintCastNode::Execute(const TSharedPtr<FJs
 	
 	Graph->AddNode(CastNode, false, false);
 	CastNode->AllocateDefaultPins();
-	EnsureNodeHasValidGuid(CastNode);
+	EnsureBPNodeHasValidGuid(CastNode);
 	CastNode->ReconstructNode();
 	
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
@@ -3270,7 +3270,7 @@ FECACommandResult FECACommand_AddBlueprintFlowControlNode::Execute(const TShared
 		
 		Graph->AddNode(CreatedNode, false, false);
 		CreatedNode->AllocateDefaultPins();
-		EnsureNodeHasValidGuid(CreatedNode);
+		EnsureBPNodeHasValidGuid(CreatedNode);
 		CreatedNode->ReconstructNode();
 		
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);

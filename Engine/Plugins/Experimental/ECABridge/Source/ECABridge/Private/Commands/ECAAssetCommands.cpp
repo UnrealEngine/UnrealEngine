@@ -85,7 +85,7 @@ REGISTER_ECA_COMMAND(FECACommand_GetAssetThumbnails)
 //------------------------------------------------------------------------------
 
 // Collect compilation errors from material expressions
-static TArray<TSharedPtr<FJsonValue>> GetMaterialCompilationErrors(UMaterial* Material)
+static TArray<TSharedPtr<FJsonValue>> GetAssetMaterialCompilationErrors(UMaterial* Material)
 {
 	TArray<TSharedPtr<FJsonValue>> ErrorsArray;
 	
@@ -112,7 +112,7 @@ static TArray<TSharedPtr<FJsonValue>> GetMaterialCompilationErrors(UMaterial* Ma
 // Add compilation errors to result if any exist
 static void AddMaterialCompilationErrorsToResult(TSharedPtr<FJsonObject>& Result, UMaterial* Material)
 {
-	TArray<TSharedPtr<FJsonValue>> Errors = GetMaterialCompilationErrors(Material);
+	TArray<TSharedPtr<FJsonValue>> Errors = GetAssetMaterialCompilationErrors(Material);
 	if (Errors.Num() > 0)
 	{
 		Result->SetArrayField(TEXT("compilation_errors"), Errors);
@@ -354,7 +354,7 @@ static UTexture2D* LoadTextureByPath(const FString& TexturePath)
 	return LoadObject<UTexture2D>(nullptr, *TexturePath);
 }
 
-static UMaterial* LoadMaterialByPath(const FString& MaterialPath)
+static UMaterial* LoadMaterialAssetByPath(const FString& MaterialPath)
 {
 	return LoadObject<UMaterial>(nullptr, *MaterialPath);
 }
@@ -974,7 +974,7 @@ FECACommandResult FECACommand_GetMaterialInfo::Execute(const TSharedPtr<FJsonObj
 		return FECACommandResult::Error(TEXT("Missing required parameter: material_path"));
 	}
 	
-	UMaterial* Material = LoadMaterialByPath(MaterialPath);
+	UMaterial* Material = LoadMaterialAssetByPath(MaterialPath);
 	if (!Material)
 	{
 		return FECACommandResult::Error(FString::Printf(TEXT("Material not found: %s"), *MaterialPath));
@@ -1142,7 +1142,7 @@ FECACommandResult FECACommand_SetMaterialTextureParam::Execute(const TSharedPtr<
 		return FECACommandResult::Error(TEXT("Missing required parameter: texture_path"));
 	}
 	
-	UMaterial* Material = LoadMaterialByPath(MaterialPath);
+	UMaterial* Material = LoadMaterialAssetByPath(MaterialPath);
 	if (!Material)
 	{
 		return FECACommandResult::Error(FString::Printf(TEXT("Material not found: %s"), *MaterialPath));

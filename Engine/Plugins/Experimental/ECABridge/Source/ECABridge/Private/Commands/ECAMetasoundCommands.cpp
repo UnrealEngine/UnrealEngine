@@ -191,7 +191,7 @@ static bool ParseNodeId(const FString& NodeIdStr, FGuid& OutGuid)
 	return FGuid::Parse(NodeIdStr, OutGuid);
 }
 
-static TSharedPtr<FJsonObject> NodeToJson(const FMetasoundFrontendNode& Node, bool bIncludeDetails)
+static TSharedPtr<FJsonObject> MetasoundNodeToJson(const FMetasoundFrontendNode& Node, bool bIncludeDetails)
 {
 	TSharedPtr<FJsonObject> NodeObj = MakeShared<FJsonObject>();
 	NodeObj->SetStringField(TEXT("id"), GetNodeIdString(Node.GetID()));
@@ -404,7 +404,7 @@ FECACommandResult FECACommand_GetMetasoundNodes::Execute(const TSharedPtr<FJsonO
 	DocBuilder.IterateNodesByPredicate(
 		[&](const FMetasoundFrontendClass& NodeClass, const FMetasoundFrontendNode& Node, const FGuid& PageID)
 		{
-			NodesArray.Add(MakeShared<FJsonValueObject>(NodeToJson(Node, bIncludeDetails)));
+			NodesArray.Add(MakeShared<FJsonValueObject>(MetasoundNodeToJson(Node, bIncludeDetails)));
 		},
 		[](const FMetasoundFrontendNode& Node) { return true; }, // Include all nodes
 		nullptr, // No specific page ID
