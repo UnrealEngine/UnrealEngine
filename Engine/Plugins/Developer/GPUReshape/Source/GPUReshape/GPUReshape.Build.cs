@@ -23,7 +23,8 @@ namespace UnrealBuildTool.Rules
 				"Engine",
 				"InputCore",
 				"Projects",
-				"RHI"
+				"RHI",
+				"Json"
 			);
 
 			string[] SourcePaths = [
