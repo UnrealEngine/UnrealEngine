@@ -178,7 +178,21 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::GetCachedKernelPinData
 		return nullptr;
 	}
 
-	return GetCachedKernelPinDataDesc(Graph->GetBindingIndex(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, bIsInput)));
+	const int32 GraphBindingIndex = Graph->GetBindingIndex(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, bIsInput));
+
+	if (GraphBindingIndex != INDEX_NONE)
+	{
+		return GetCachedKernelPinDataDesc(GraphBindingIndex);
+	}
+	else
+	{
+		UE_LOGF(LogPCG, Error, "No binding index found for %s pin '%ls' of kernel '%ls'.",
+			bIsInput ? "input" : "output",
+			*InPinLabel.ToString(),
+			*InKernel->GetName());
+
+		return nullptr;
+	}
 }
 
 TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::GetCachedKernelPinDataDesc(int32 InGraphBindingIndex) const
@@ -196,7 +210,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::GetCachedKernelPinData
 	if (!FoundDescription)
 	{
 		// Should not happen - all data descriptions should have been computed at this point.
-		UE_LOG(LogPCG, Warning, TEXT("Cache miss while retrieving kernel pin data description, binding index %d."), InGraphBindingIndex);
+		UE_LOG(LogPCG, Error, TEXT("Cache miss while retrieving kernel pin data description for binding index (%d)."), InGraphBindingIndex);
 		return nullptr;
 	}
 

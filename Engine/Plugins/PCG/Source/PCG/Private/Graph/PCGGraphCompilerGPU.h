@@ -60,6 +60,7 @@ private:
 		const TSet<FPCGTaskId>& InCollapsedTasks,
 		const TArray<FPCGGraphTask>& InCompiledTasks,
 		const TMap<FPCGTaskId, TArray<FPCGTaskId>>& InTaskSuccessors,
+		const TMap<FPCGTaskId, UPCGComputeKernel*>& InTaskIdToKernel,
 		FOriginalToVirtualPin& OutOriginalToVirtualPin);
 
 	/** Wires in a compute graph task alongside each set of GPU compatible nodes. The tasks for each node will be culled later. */
