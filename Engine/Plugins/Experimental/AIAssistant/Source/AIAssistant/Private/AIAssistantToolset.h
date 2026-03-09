@@ -89,9 +89,4 @@ public:
 	/// is closed or not docked to an asset editor, this information will be empty.
 	UFUNCTION(BlueprintCallable, Category = "AI Assistant")
 	static FAIAssistantDockContext GetDockedContext();
-
-	/// This converts graph information in a dock context into a string that describes it.
-	/// This string will represent the entire graph if SelectedNodes is empty.
-	UFUNCTION(BlueprintCallable, Category = "AI Assistant")
-	static FString GraphToText(const FAIAssistantDockContext& DockContext);
 };

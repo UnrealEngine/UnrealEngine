@@ -133,20 +133,3 @@ FAIAssistantDockContext UAIAssistantToolset::GetDockedContext()
 
 	return FAIAssistantDockContext();
 }
-
-FString UAIAssistantToolset::GraphToText(const FAIAssistantDockContext& DockContext)
-{
-	FString ExportedText;
-	if (DockContext.Graph)
-	{
-		TArray<TObjectPtr<UEdGraphNode>> SelectedNodes = DockContext.SelectedNodes.Num() > 0 ? DockContext.SelectedNodes : DockContext.Graph->Nodes;
-
-		TSet<UObject*> NodesToExport;
-		for (const auto& Node : SelectedNodes)
-		{
-			NodesToExport.Add(Node.Get());
-		}		
-		FEdGraphUtilities::ExportNodesToText(NodesToExport, ExportedText);
-	}
-	return ExportedText;
-}
