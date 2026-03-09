@@ -142,8 +142,8 @@ namespace FHttpRetrySystem
 		friend class FManager;
 
 		HTTP_API FRequest(
-			TSharedRef<FManager> InManager,
-			const TSharedRef<IHttpRequest>& HttpRequest,
+			TSharedRef<FManager, ESPMode::ThreadSafe> InManager,
+			const TSharedRef<IHttpRequest, ESPMode::ThreadSafe>& HttpRequest,
 			const FRetryLimitCountSetting& InRetryLimitCountOverride = FRetryLimitCountSetting(),
 			const FRetryTimeoutRelativeSecondsSetting& InRetryTimeoutRelativeSecondsOverride = FRetryTimeoutRelativeSecondsSetting(),
 			const FRetryResponseCodes& InRetryResponseCodes = FRetryResponseCodes(),
