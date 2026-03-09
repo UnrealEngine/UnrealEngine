@@ -88,6 +88,7 @@ struct FMaterialIRModuleBuilderImpl
 	FMaterialIRModuleBuilder* Builder;
 	FMaterialIRModule* Module;
 	MIR::FEmitter Emitter;
+	FMaterialIRPreshader Preshader;
 	TArray<FAnalysisContext> AnalysisContextStack;
 	FMaterialIRValueAnalyzer ValueAnalyzer;
 	MIR::FValue* DefaultMaterialAggregate;
@@ -101,7 +102,7 @@ struct FMaterialIRModuleBuilderImpl
 		this->Module = InModule;
 
 		// Setup the Builder implementation
-		ValueAnalyzer.Setup(Builder->MaterialInterface, Module, &Module->CompilationOutput,  Builder->TargetInsights);
+		ValueAnalyzer.Setup(Builder->MaterialInterface, Module, &Preshader, Builder->TargetInsights);
 
 		// Empty the module and set it up
 		Module->Empty();
@@ -1076,22 +1077,6 @@ struct FMaterialIRModuleBuilderImpl
 				// Note that individual value processing is independent from the stage it runs on so we can perform it only once.
 				if ((Value->Flags & MIR::EValueFlags::AnalyzedInAllStagesMask) == MIR::EValueFlags::None)
 				{
-					// Flow the graph properties downstream from the value's uses into this value.
-					for (MIR::FValue* Use : Value->GetUses())
-					{
-						if (Use)
-						{
-							// Note that we don't put this UnionMask of flags in the enum class, because it breaks Natvis flag display.
-							const MIR::EGraphProperties UnionMask = MIR::EGraphProperties::PixelStageOnly | MIR::EGraphProperties::ReadsPixelNormal | MIR::EGraphProperties::HasParameter;
-
-							Value->GraphProperties |= Use->GraphProperties & UnionMask;
-
-							// Uniform property is a logical intersection (AND) rather than union (OR), but we also need to make sure we don't
-							// clear any of the unioned properties, so always include those in the AND mask.
-							Value->GraphProperties &= (Use->GraphProperties & MIR::EGraphProperties::Uniform) | UnionMask;
-						}
-					}
-
 					// Allocate the entry points linkage information for this instruction.
 					if (MIR::FInstruction* Instr = MIR::AsInstruction(Value))
 					{
@@ -1116,13 +1101,6 @@ struct FMaterialIRModuleBuilderImpl
 			}
 		}
 
-		// After the entire tree has been analyzed, we can run fixup, which allocates output buffer offsets and fixes up
-		// parameter evaluations and preshader bytecode with those.
-		if (Module->IsValid())
-		{
-			ValueAnalyzer.Preshader.PreshaderFixup(ValueAnalyzer.GetPreshaderData(), Module, ValueAnalyzer.Insights);
-		}
-
 		return Module->IsValid();
 	}
 
@@ -1143,6 +1121,11 @@ struct FMaterialIRModuleBuilderImpl
 
 	bool Step_PerformModuleWideAnalysis()
 	{
+		// After the entire tree has been analyzed, we can run fixup, which allocates output buffer offsets and fixes up
+		// parameter evaluations and preshader bytecode with those.
+		UE::Shader::FPreshaderData& PreshaderData = Module->GetCompilationOutput().UniformExpressionSet.GetPreshaderData();
+		Preshader.PreshaderFixup(PreshaderData, Module, ValueAnalyzer.Insights);
+
 		// If the material doesn't use expression shading models, or they aren't valid, initialize the shading models to the ones from the material.
 		if (!Builder->MaterialInterface->IsShadingModelFromMaterialExpression() || !Module->ShadingModelsFromCompilation.IsValid())
 		{

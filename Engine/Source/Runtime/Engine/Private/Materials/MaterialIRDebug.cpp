@@ -579,7 +579,7 @@ struct FDebugDumpIRState
 	// Prints Preshader data
 	void DumpPreshader()
 	{
-		const UE::Shader::FPreshaderData& PreshaderData = Module->GetCompilationOutput().UniformExpressionSet.UniformPreshaderData;
+		const UE::Shader::FPreshaderData& PreshaderData = Module->GetCompilationOutput().UniformExpressionSet.GetPreshaderData();
 		if (PreshaderData.Data.IsEmpty())
 		{
 			return;

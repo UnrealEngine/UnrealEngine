@@ -44,7 +44,7 @@
 struct FMaterialIRValueAnalyzer
 {
 	// Resets the analyzer to process a new translation run.
-	void Setup(UMaterialInterface* InMaterialInterface, FMaterialIRModule* InModule, FMaterialCompilationOutput* InCompilationOutput, FMaterialInsights* InInsights = nullptr);
+	void Setup(UMaterialInterface* InMaterialInterface, FMaterialIRModule* InModule, FMaterialIRPreshader* InPreshader, FMaterialInsights* InInsights = nullptr);
 		
 	// Performs stage-agnostic analysis on the given value.
 	void Analyze(MIR::FValue* Value);
@@ -52,17 +52,6 @@ struct FMaterialIRValueAnalyzer
 	// Performs stage-specific analysis on the given value, if the value kind requires some.
 	void AnalyzeInStage(MIR::FValue* Value, MIR::EStage Stage);
 
-	// Return writable preshader data.
-	UE::Shader::FPreshaderData& GetPreshaderData() { return CompilationOutput->UniformExpressionSet.UniformPreshaderData; }
-
-private:
-	// Marks the given value as PreshaderOut, if the value's properties allow it, and it's not already marked.
-	void MarkPreshaderOut(MIR::FValue* Value);
-
-	// Handles logic that involves analyzing Uses of the given value.  Updates used component masks and sets PreshaderOut where needed.
-	void AnalyzeUses(MIR::FValue* Value);
-
-public:
 	// The material being built.
 	UMaterialInterface* MaterialInterface{};
 	
@@ -72,6 +61,9 @@ public:
 	// Optional. Specifies the target MaterialInsights to populate, if provided.
 	FMaterialInsights* Insights{};
 
+	// Preshader intermediate representation
+	FMaterialIRPreshader* Preshader{};
+
 	// The destination compilation output whose state to populate, based on the values being analyzed.
 	FMaterialCompilationOutput* CompilationOutput{};
 		
@@ -80,9 +72,6 @@ public:
 
 	// List of enabled shader environment defines.
 	TSet<FName> EnvironmentDefines;
-
-	// Preshader intermediate representation
-	FMaterialIRPreshader Preshader;
 
 	// Translator specific structure during generation of VT stacks. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.
 	// The equivalent in the old translator is FHLSLMaterialTranslator::FMaterialVTStackEntry.

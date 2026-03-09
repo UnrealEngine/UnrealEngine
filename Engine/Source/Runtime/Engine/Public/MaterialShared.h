@@ -774,6 +774,10 @@ public:
 	// Returns size of uniform preshader buffer in float4s.
 	uint32 GetUniformBufferSize() const { return UniformPreshaderBufferSize; }
 
+	// Returns the uniform preshader data.
+	UE::Shader::FPreshaderData& GetPreshaderData() { return UniformPreshaderData; }
+	const UE::Shader::FPreshaderData& GetPreshaderData() const { return UniformPreshaderData; }
+
 	// Returns size of temporary preshader buffer in float4s.  Temporary space should be added to the CPU side uniform buffer.
 	uint32 GetTemporaryBufferSize() const { return UniformPreshaderData.Preshader2TemporarySize; }
 	
@@ -833,7 +837,6 @@ protected:
 	friend class FMaterialRenderProxy;
 	friend class FMaterialVirtualTextureStack;
 	friend class FDebugUniformExpressionSet;
-	friend struct FMaterialIRValueAnalyzer;
 	friend struct MIR::FDebugDumpIRState;
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformParameterEvaluation>, UniformParameterEvaluations);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformPreshaderHeader>, UniformPreshaders);
