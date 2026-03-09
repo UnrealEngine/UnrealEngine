@@ -85,6 +85,7 @@ public:
 
 	void SetMainTab(TSharedPtr<SDockTab> InMainTab)									{ MainTab = InMainTab; }
 	TWeakPtr<SDockTab> GetMainTab() const											{ return MainTab; }
+	void SetDescriptionBox(const TWeakPtr<SWidget> InDescriptionBox)				{ DescriptionBox = InDescriptionBox; }
 
 	void ApplyTag(const FString& tagID) const										{ TagService->ApplyTag(tagID);}
 	void ApplyTag(const FTag& tag) const											{ TagService->ApplyTag(const_cast<FTag&>(tag)); ValidationService->InvalidateForChanges(ETaskArea::Changelist); }
@@ -284,6 +285,7 @@ private:
 	TSharedPtr<FJiraService> JiraService;
 	TSharedPtr<FPreflightService> PreflightService;
 	TWeakPtr<SDockTab> MainTab;
+	TWeakPtr<SWidget> DescriptionBox;
 	TSharedPtr<FTasksService> PresubmitOperationsService;
 	TSharedPtr<FIntegrationService> IntegrationService;
 	TSharedPtr<FSwarmService> SwarmService;

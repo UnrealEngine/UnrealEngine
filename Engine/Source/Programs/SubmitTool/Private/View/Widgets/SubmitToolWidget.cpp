@@ -196,7 +196,9 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 		.AutoWrapText(true)
 		.OnIsTypedCharValid(FOnIsTypedCharValid::CreateLambda([](const TCHAR) { return true; }))
 		.IsReadOnly_Lambda([this]{ return !FModelInterface::GetInputEnabled() || ModelInterface->IsDescriptionGenerationRunning();});
-
+	
+	ModelInterface->SetDescriptionBox(DescriptionBox);
+	
 	FString PerforceClientName;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Client, PerforceClientName);
 

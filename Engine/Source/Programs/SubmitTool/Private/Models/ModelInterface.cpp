@@ -501,7 +501,12 @@ void FModelInterface::EvaluateDisabledValidatorsTag()
 
 	if (bUpdateDescription)
 	{
-		FSlateApplication::Get().ClearKeyboardFocus();
+		TSharedPtr<SWidget> PinnedDescriptionBox = DescriptionBox.Pin();
+		if (PinnedDescriptionBox != nullptr && PinnedDescriptionBox->HasKeyboardFocus())
+		{
+			FSlateApplication::Get().ClearKeyboardFocus();
+		}
+
 		ChangelistService->SetCLDescription(DescriptionCopy, true);
 		TagService->ParseCLDescription();
 	}
@@ -548,7 +553,11 @@ void FModelInterface::EvaluateFailedValidatorsTag()
 
 	if (bUpdateDescription)
 	{
-		FSlateApplication::Get().ClearKeyboardFocus();
+		TSharedPtr<SWidget> PinnedDescriptionBox = DescriptionBox.Pin();
+		if (PinnedDescriptionBox != nullptr && PinnedDescriptionBox->HasKeyboardFocus())
+		{
+			FSlateApplication::Get().ClearKeyboardFocus();
+		}
 		ChangelistService->SetCLDescription(DescriptionCopy, true);
 		TagService->ParseCLDescription();
 	}
@@ -569,7 +578,11 @@ void FModelInterface::UpdateSubmitToolTag(bool InbAdd)
 	{
 		if (!HasSubmitToolTag())
 		{
-			FSlateApplication::Get().ClearKeyboardFocus();
+			TSharedPtr<SWidget> PinnedDescriptionBox = DescriptionBox.Pin();
+			if (PinnedDescriptionBox != nullptr && PinnedDescriptionBox->HasKeyboardFocus())
+			{
+				FSlateApplication::Get().ClearKeyboardFocus();
+			}
 			UE_LOG(LogSubmitToolDebug, Log, TEXT("Added Submit Tool tag"));
 			DescriptionCopy.Append(TEXT("\n") + SubmitToolTag);
 			ChangelistService->SetCLDescription(DescriptionCopy, true);
@@ -578,6 +591,12 @@ void FModelInterface::UpdateSubmitToolTag(bool InbAdd)
 	}
 	else if (HasSubmitToolTag())
 	{
+		TSharedPtr<SWidget> PinnedDescriptionBox = DescriptionBox.Pin();
+		if (PinnedDescriptionBox != nullptr && PinnedDescriptionBox->HasKeyboardFocus())
+		{
+			FSlateApplication::Get().ClearKeyboardFocus();
+		}
+
 		const FString VersionlessTag = TEXT("#submittool ");
 
 		if (RemoveTagFromDescription(VersionlessTag, DescriptionCopy))
