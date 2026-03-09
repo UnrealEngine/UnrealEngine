@@ -291,6 +291,12 @@ struct FValidatorDefinition
 
 	UPROPERTY()
 	FString PreflightTemplate;
+
+	///
+	/// Whether to include or not the output warnings in the error summary window
+	/// 
+	UPROPERTY()
+	bool bIncludeWarningsInErrorSummary = true;
 };
 
 USTRUCT()
@@ -412,12 +418,6 @@ struct FValidatorRunExecutableDefinition : public FValidatorDefinition
 	/// 
 	UPROPERTY()
 	FString EnableWarningsAsErrorsAnchor;
-
-	///
-	/// Whether to include or not the output warnings in the error summary window
-	/// 
-	UPROPERTY()
-	bool bIncludeWarningsInErrorSummary = false;
 
 	///
 	///	Regex for identifying errors from the output of a process

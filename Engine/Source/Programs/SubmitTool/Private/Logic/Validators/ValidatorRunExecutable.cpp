@@ -19,6 +19,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "Telemetry/TelemetryService.h"
 
 int32 FValidatorRunExecutable::ProcessCounter = 0;
 FString FValidatorRunExecutable::GetProcessName(FStringView ExecutablePath)
@@ -236,7 +237,14 @@ bool FValidatorRunExecutable::QueueProcess(const FString& InId, const FString& L
 
 void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, const FString& Line, const EProcessOutputType& OutputType)
 {
+
 	const FString& FormattedMessage = FString::Printf(TEXT("[%s] [%s] %s"), *GetValidatorName(), *ProcessId, *Line);
+	if (OutputType == EProcessOutputType::ProcessError)
+	{
+		LogFailure(FormattedMessage);
+		ProcessesData[ProcessId].ErrorList.Add(FormattedMessage);
+		return;
+	}
 
 	for (const FRegexLockdownTrigger& LockdownTrigger : GetTypedDefinition<FValidatorRunExecutableDefinition>()->LogLockdownTriggers)
 	{
@@ -249,26 +257,35 @@ void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, cons
 	}
 
 	bool bIsWarning = false;
-	if(OutputType == EProcessOutputType::ProcessError || IsLineAnError(Line, bIsWarning, ProcessesData[ProcessId].bIgnoringOutputError, ProcessesData[ProcessId].bIgnoringWarningsAsErrors))
+	bool bIsError = IsLineAnError(Line, bIsWarning, ProcessesData[ProcessId].bIgnoringOutputError, ProcessesData[ProcessId].bIgnoringWarningsAsErrors);
+
+	if(bIsError)
 	{
+		// LogFailure already handles telemetry
 		LogFailure(FormattedMessage);
 		ProcessesData[ProcessId].ErrorList.Add(FormattedMessage);
 	}
+	else if (bIsWarning)
+	{
+		FScopeLock Lock(&ErrorLogsMutex);
+		ProcessesData[ProcessId].WarningList.Add(FormattedMessage);
+		WarningListCache.Add(FormattedMessage);
+
+		UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *FormattedMessage);
+		UE_LOG(LogValidators, Warning, TEXT("%s"), *FormattedMessage);
+
+		// Handle telemetry message in the game thread for this warning
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FormattedMessage]() mutable
+		{
+			FString TelemetryMsg = FormattedMessage;
+			ProcessSingleMessageForTelemetry(TelemetryMsg);
+
+			FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.Task.Warning"), GetSingleMessageTelemetryAttributes(TelemetryMsg));
+		}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+	}
 	else
 	{
-		if (bIsWarning && GetTypedDefinition<FValidatorRunExecutableDefinition>()->bIncludeWarningsInErrorSummary)
-		{
-			FScopeLock Lock(&ErrorLogsMutex);
-			ProcessesData[ProcessId].WarningList.Add(FormattedMessage);
-			WarningListCache.Add(FormattedMessage);
-			UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *FormattedMessage);
-			UE_LOG(LogValidators, Warning, TEXT("%s"), *FormattedMessage);
-
-		}
-		else
-		{
-			UE_LOG(LogValidators, Log, TEXT("%s"), *FormattedMessage);
-		}		
+		UE_LOG(LogValidators, Log, TEXT("%s"), *FormattedMessage);
 	}
 }
 

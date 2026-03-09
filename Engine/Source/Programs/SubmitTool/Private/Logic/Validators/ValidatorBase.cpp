@@ -501,16 +501,8 @@ void FValidatorBase::LogFailure(const FString& FormattedMsg) const
 			UE_LOG(LogValidatorsResult, Error, TEXT("%s"), *FormattedMsg);
 		}
 
-	
-
 		FScopeLock Lock(&ErrorLogsMutex);
 		ErrorListCache.Add(FormattedMsg);
-
-		FString TelemetryMsg = FormattedMsg;
-		ProcessSingleMessageForTelemetry(TelemetryMsg);
-
-		FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.Task.Error"), GetSingleMessageTelemetryAttributes(TelemetryMsg));
-
 	}
 	else
 	{
@@ -526,13 +518,17 @@ void FValidatorBase::LogFailure(const FString& FormattedMsg) const
 
 		FScopeLock Lock(&ErrorLogsMutex);
 		WarningListCache.Add(FormattedMsg);
-
-		FString TelemetryMsg = FormattedMsg;
-		ProcessSingleMessageForTelemetry(TelemetryMsg);
-
-		FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.Task.Warning"), GetSingleMessageTelemetryAttributes(TelemetryMsg));
 	}
 
+	// Launch the telemetry on the game thread
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FormattedMsg]() mutable
+	{
+		FString TelemetryMsg = FormattedMsg;
+		ProcessSingleMessageForTelemetry(TelemetryMsg);
+		FString EventName = Definition->IsRequired ? TEXT("SubmitTool.Task.Error") : TEXT("SubmitTool.Task.Warning");
+
+		FTelemetryService::Get()->CustomEvent(MoveTemp(EventName), GetSingleMessageTelemetryAttributes(TelemetryMsg));
+	}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 }
 
 void FValidatorBase::SetValidationFinished(EValidationStates NewState)
@@ -687,10 +683,13 @@ void FValidatorBase::PrintErrorSummary() const
 			}
 		}
 
-		for (const FString& WarningStr : WarningListCache)
+		if (Definition->bIncludeWarningsInErrorSummary)
 		{
-			UE_LOG(LogValidators, Warning, TEXT("%s"), *WarningStr);
-			UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *WarningStr);
+			for (const FString& WarningStr : WarningListCache)
+			{
+				UE_LOG(LogValidators, Warning, TEXT("%s"), *WarningStr);
+				UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *WarningStr);
+			}
 		}
 	}
 }
