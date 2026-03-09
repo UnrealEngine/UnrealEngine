@@ -37,26 +37,47 @@ UPVFoliageDistributorSettings::UPVFoliageDistributorSettings()
 {
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
 	{
-		FRichCurve* RichCurve = InstanceSpacingRamp.GetRichCurve();
+		FRichCurve* RichCurve = HormoneBasedSettings.InstanceSpacingRamp.GetRichCurve();
 		RichCurve->Reset();
 		const FKeyHandle Handle0 = RichCurve->AddKey(0.0f, 0.0f);
 		const FKeyHandle Handle1 = RichCurve->AddKey(1.0f, 1.0f);
 		RichCurve->SetKeyInterpMode(Handle0, RCIM_Linear);
 		RichCurve->SetKeyInterpMode(Handle1, RCIM_Linear);
  
-		RichCurve = ScaleRamp.GetRichCurve();
+		RichCurve = HormoneBasedSettings.ScaleRamp.GetRichCurve();
 		RichCurve->Reset();
 		const FKeyHandle Handle2 = RichCurve->AddKey(0.0f, 0.0f);
 		const FKeyHandle Handle3 = RichCurve->AddKey(1.0f, 1.0f);
 		RichCurve->SetKeyInterpMode(Handle2, RCIM_Linear);
 		RichCurve->SetKeyInterpMode(Handle3, RCIM_Linear);
  
-		RichCurve = AxilAngleRamp.GetRichCurve();
+		RichCurve = HormoneBasedSettings.AxilAngleRamp.GetRichCurve();
 		RichCurve->Reset();
 		const FKeyHandle Handle4 = RichCurve->AddKey(0.0f, 1.0f);
 		const FKeyHandle Handle5 = RichCurve->AddKey(1.0f, 0.5f);
 		RichCurve->SetKeyInterpMode(Handle4, RCIM_Linear);
 		RichCurve->SetKeyInterpMode(Handle5, RCIM_Linear);
+		
+		RichCurve = ParametricSettings.SpacingRamp.GetRichCurve();
+		RichCurve->Reset();
+		const FKeyHandle Handle6 = RichCurve->AddKey(0.0f, 0.0f);
+		const FKeyHandle Handle7 = RichCurve->AddKey(1.0f, 1.0f);
+		RichCurve->SetKeyInterpMode(Handle6, RCIM_Linear);
+		RichCurve->SetKeyInterpMode(Handle7, RCIM_Linear);
+
+		RichCurve = ParametricSettings.AxilAngleRamp.GetRichCurve();
+		RichCurve->Reset();
+		const FKeyHandle Handle8 = RichCurve->AddKey(0.0f, 0.0f);
+		const FKeyHandle Handle9 = RichCurve->AddKey(1.0f, 1.0f);
+		RichCurve->SetKeyInterpMode(Handle8, RCIM_Linear);
+		RichCurve->SetKeyInterpMode(Handle9, RCIM_Linear);
+
+		RichCurve = ParametricSettings.ScaleRamp.GetRichCurve();
+		RichCurve->Reset();
+		const FKeyHandle Handle10 = RichCurve->AddKey(0.0f, 1.0f);
+		const FKeyHandle Handle11 = RichCurve->AddKey(1.0f, 0.25f);
+		RichCurve->SetKeyInterpMode(Handle10, RCIM_Linear);
+		RichCurve->SetKeyInterpMode(Handle11, RCIM_Linear);
 	}
 }
  
@@ -112,49 +133,101 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 			FManagedArrayCollection Collection = InputData->GetCollection();
 			
 			UPVFoliageMeshData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVFoliageMeshData>(InContext);
+			
+			if (Settings->Mode == EPVFoliageDistributionSettingsMode::HormoneBasedSettings)
+			{
+				const PV::HormoneBasedSettings::FDistributionSettings DistributionSettings = {
+					.EthyleneThreshold = Settings->HormoneBasedSettings.EthyleneThreshold,
+					.OverrideDistribution = true,
+					.InstanceSpacing = Settings->HormoneBasedSettings.InstanceSpacing,
+					.InstanceSpacingRamp = &Settings->HormoneBasedSettings.InstanceSpacingRamp,
+					.InstanceSpacingRampEffect = Settings->HormoneBasedSettings.InstanceSpacingRampEffect,
+					.MaxPerBranch = Settings->HormoneBasedSettings.MaxPerBranch
+				};
  
-			const FDistributionSettings DistributionSettings = {
-				.EthyleneThreshold = Settings->EthyleneThreshold,
-				.OverrideDistribution = true,
-				.InstanceSpacing = Settings->InstanceSpacing,
-				.InstanceSpacingRamp = &Settings->InstanceSpacingRamp,
-				.InstanceSpacingRampEffect = Settings->InstanceSpacingRampEffect,
-				.MaxPerBranch = Settings->MaxPerBranch
-			};
+				const PV::HormoneBasedSettings::FScaleSettings ScaleSettings = {
+					.BaseScale = Settings->HormoneBasedSettings.BaseScale,
+					.BranchScaleImpact = Settings->HormoneBasedSettings.BranchScaleImpact,
+					.MinScale = Settings->HormoneBasedSettings.MinScale,
+					.MaxScale = Settings->HormoneBasedSettings.MaxScale,
+					.RandomScaleMin = Settings->HormoneBasedSettings.RandomScaleMin,
+					.RandomScaleMax = Settings->HormoneBasedSettings.RandomScaleMax,
+					.ScaleRamp = &Settings->HormoneBasedSettings.ScaleRamp
+				};
  
-			const FScaleSettings ScaleSettings = {
-				.BaseScale = Settings->BaseScale,
-				.BranchScaleImpact = Settings->BranchScaleImpact,
-				.MinScale = Settings->MinScale,
-				.MaxScale = Settings->MaxScale,
-				.RandomScaleMin = Settings->RandomScaleMin,
-				.RandomScaleMax = Settings->RandomScaleMax,
-				.ScaleRamp = &Settings->ScaleRamp
-			};
+				const PV::HormoneBasedSettings::FVectorSettings VectorSettings = {
+					.OverrideAxilAngle = Settings->HormoneBasedSettings.OverrideAxilAngle,
+					.AxilAngle = Settings->HormoneBasedSettings.AxilAngle,
+					.AxilAngleRamp = &Settings->HormoneBasedSettings.AxilAngleRamp,
+					.AxilAngleRampUpperValue = Settings->HormoneBasedSettings.AxilAngleRampUpperValue,
+					.AxilAngleRampEffect = Settings->HormoneBasedSettings.AxilAngleRampEffect
+				};
  
-			const FVectorSettings VectorSettings = {
-				.OverrideAxilAngle = Settings->OverrideAxilAngle,
-				.AxilAngle = Settings->AxilAngle,
-				.AxilAngleRamp = &Settings->AxilAngleRamp,
-				.AxilAngleRampUpperValue = Settings->AxilAngleRampUpperValue,
-				.AxilAngleRampEffect = Settings->AxilAngleRampEffect
-			};
- 
-			const FPhyllotaxySettings PhyllotaxySettings = {
-				.OverridePhyllotaxy = Settings->OverridePhyllotaxy,
-				.PhyllotaxyType = Settings->PhyllotaxyType,
-				.PhyllotaxyFormation = Settings->PhyllotaxyFormation,
-				.MinimumNodeBuds = Settings->MinimumNodeBuds,
-				.MaximumNodeBuds = Settings->MaximumNodeBuds,
-				.PhyllotaxyAdditionalAngle = Settings->PhyllotaxyAdditionalAngle
-			};
- 
-			const FMiscSettings MiscSettings = {
-				.RandomSeed = Settings->RandomSeed
-			};
- 
-			FPVFoliage::DistributeFoliage(Collection, Collection, FoliageCollection, DistributionSettings, ScaleSettings, VectorSettings,
-												 PhyllotaxySettings, MiscSettings, Settings->Conditions);
+				const PV::HormoneBasedSettings::FPhyllotaxySettings PhyllotaxySettings = {
+					.OverridePhyllotaxy = Settings->HormoneBasedSettings.OverridePhyllotaxy,
+					.PhyllotaxyType = Settings->HormoneBasedSettings.PhyllotaxyType,
+					.PhyllotaxyFormation = Settings->HormoneBasedSettings.PhyllotaxyFormation,
+					.MinimumNodeBuds = Settings->HormoneBasedSettings.MinimumNodeBuds,
+					.MaximumNodeBuds = Settings->HormoneBasedSettings.MaximumNodeBuds,
+					.PhyllotaxyAdditionalAngle = Settings->HormoneBasedSettings.PhyllotaxyAdditionalAngle
+				};
+
+				FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
+					Collection, 
+					FoliageCollection, 
+					DistributionSettings, 
+					ScaleSettings, 
+					VectorSettings,
+					PhyllotaxySettings,
+					Settings->RandomSeed, 
+					Settings->Conditions);
+			}
+			else
+			{
+				const FParametricSettings::FSpacingSettings SpacingSettings = {
+					.BranchDensity = Settings->ParametricSettings.BranchDensity,
+					.RelativeStart = Settings->ParametricSettings.RelativeStart,
+					.RelativeEnd = Settings->ParametricSettings.RelativeEnd,
+					.LimitStartGeneration = Settings->ParametricSettings.LimitStartGeneration,
+					.StartGeneration = Settings->ParametricSettings.StartGeneration,
+					.LimitEndGeneration = Settings->ParametricSettings.LimitEndGeneration,
+					.EndGeneration = Settings->ParametricSettings.EndGeneration,
+					.SpacingBasis = Settings->ParametricSettings.SpacingBasis == EPVFoliageDistributionBasis::Plant
+					? FParametricSettings::EDistributionBasis::Plant
+					: FParametricSettings::EDistributionBasis::Branch,
+					.SpacingRamp = &Settings->ParametricSettings.SpacingRamp
+				};
+
+				const FParametricSettings::FAngleSettings AngleSettings = {
+					.Rotation = Settings->ParametricSettings.Rotation,
+					.AxilAngle = Settings->ParametricSettings.AxilAngle,
+					.RandomizeAxilAngleMinimum = Settings->ParametricSettings.RandomizeAxilAngleMinimum,
+					.RandomizeAxilAngleMaximum = Settings->ParametricSettings.RandomizeAxilAngleMaximum,
+					.AxilAngleRampBasis = Settings->ParametricSettings.AxilAngleRampBasis == EPVFoliageDistributionBasis::Plant
+					? FParametricSettings::EDistributionBasis::Plant
+					: FParametricSettings::EDistributionBasis::Branch,
+					.AxilAngleRamp = &Settings->ParametricSettings.AxilAngleRamp
+				};
+
+				const FParametricSettings::FScaleSettings ScaleSettings = {
+					.ScaleRampBasis = Settings->ParametricSettings.ScaleRampBasis == EPVFoliageDistributionBasis::Plant
+					? FParametricSettings::EDistributionBasis::Plant
+					: FParametricSettings::EDistributionBasis::Branch,
+					.BaseScale = Settings->ParametricSettings.BaseScale,
+					.RandomizeScaleAngleMinimum = Settings->ParametricSettings.RandomizeScaleAngleMinimum,
+					.RandomizeScaleAngleMaximum = Settings->ParametricSettings.RandomizeScaleAngleMaximum,
+					.ScaleRamp = &Settings->ParametricSettings.ScaleRamp
+				};
+				
+				FPVFoliage::DistributeFoliageWithParametricSettings(
+					Collection,
+					FoliageCollection,
+					SpacingSettings,
+					AngleSettings,
+					ScaleSettings,
+					Settings->RandomSeed,
+					Settings->Conditions);
+			}
  
 			OutManagedArrayCollectionData->Initialize(MoveTemp(Collection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);

@@ -18,6 +18,7 @@
 #include "Helpers/PVAttributesHelper.h"
 
 using namespace PV::DistributionConditionUtils;
+using namespace PV::ParametricDistributionHelper;
 using PV::DistributionConditionUtils::FConditionAttributes;
 
 template <typename Fn>
@@ -140,8 +141,9 @@ void FPVGrafter::RescaleBranchForGraftingOnTip(FManagedArrayCollection& OutColle
 	}
 }
 
-void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceSkeletonCollection,
-                          const FManagedArrayCollection& SourceGraftCollection, const FPVGraftAttributes& InAttributes)
+void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
+                          const FManagedArrayCollection& SourceGraftCollection,
+                          const FPVGraftAttributes& InAttributes)
 {
 	// Transform and set points
 	PV::Facades::FPointFacade PointFacadeOut(OutCollection);
@@ -645,23 +647,20 @@ TArray<FManagedArrayCollection> FPVGrafter::ExtractIndividualPlants(const FManag
 	return IndividualPlants;
 }
 
-void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection& OutCollection,
-                                                         const FManagedArrayCollection& SourceSkeletonCollection,
-                                                         TArray<FManagedArrayCollection>& SourceGraftCollections,
-                                                         const FHormoneBasedSettings::FDistributionSettings& DistributionSettings,
-                                                         const FHormoneBasedSettings::FPhyllotaxySettings& PhyllotaxySettings,
-                                                         const FHormoneBasedSettings::FScaleSettings& ScaleSettings,
-                                                         const FHormoneBasedSettings::FVectorSettings& VectorSettings,
-                                                         const FMiscSettings& MiscSettings,
-                                                         const FPVFoliageDistributionConditions& DistributionConditions)
+void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
+	FManagedArrayCollection& OutCollection,
+	TArray<FManagedArrayCollection>& SourceGraftCollections,
+	const FHormoneBasedSettings::FDistributionSettings& DistributionSettings,
+	const FHormoneBasedSettings::FPhyllotaxySettings& PhyllotaxySettings,
+	const FHormoneBasedSettings::FScaleSettings& ScaleSettings,
+	const FHormoneBasedSettings::FVectorSettings& VectorSettings,
+	const int32 RandomSeed,
+	const FPVFoliageDistributionConditions& DistributionConditions)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVGrafter::DistributeGraftWithHormoneBasedSettings);
 
 	FRandomStream RandomStream;
-	RandomStream.Initialize(MiscSettings.RandomSeed);
-
-	PV::Facades::FBranchFacade BranchFacadeSourceSkeleton(SourceSkeletonCollection);
-	PV::Facades::FPointFacade PointFacadeSourceSkeleton(SourceSkeletonCollection);
+	RandomStream.Initialize(RandomSeed);
 
 	auto PointBranchGradientAttribute = PV::FPointBranchGradientAttribute::GetAttribute(OutCollection);
 	auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(OutCollection);
@@ -670,9 +669,10 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 	auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
 
 	// Only need to do this temporarily since legacy skeleton has inconsistent data in children
-	// TODO: Remove this once support for legacy skeletons is droppped
+	// TODO: Remove this once support for legacy skeletons is dropped
 	PV::Facades::FBranchFacade BranchFacadeOut(OutCollection);
 	BranchFacadeOut.RecomputeBranchChildren();
+	BranchFacadeOut.RecomputeBranchParents();
 
 	ComputeBranchGradientAttribute(
 		PointBranchGradientAttribute,
@@ -688,7 +688,7 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Health);
 
 	BuildNormalizedPointCaches(
-		SourceSkeletonCollection,
+		OutCollection,
 		BuildOptions,
 		NormalizedPointCaches);
 
@@ -710,12 +710,9 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 		CandidateGraftData[i] = MetaInfoFacade.GetGraftAttributes();
 	}
 
-	TManagedArrayAccessor<TArray<FVector3f>> BudDirectionAttribute(OutCollection, PV::AttributeNames::BudDirection,
-		PV::GroupNames::PointGroup);
-	TManagedArrayAccessor<float> BranchGradientsAttribute(OutCollection, PV::AttributeNames::BranchGradient,
-		PV::GroupNames::PointGroup);
-	TManagedArrayAccessor<TArray<float>> BudHormoneLevels(OutCollection, PV::AttributeNames::BudHormoneLevels,
-		PV::GroupNames::PointGroup);
+	auto BudDirectionAttribute = PV::FBudDirectionAttribute::GetAttribute(OutCollection);
+	auto BranchGradientsAttribute = PV::FPointBranchGradientAttribute::GetAttribute(OutCollection);
+	auto BudHormoneLevels = PV::FBudHormoneLevelsAttribute::GetAttribute(OutCollection);
 
 	float PhyllotaxyFormationLeaf = 180;
 	float MinBudsLeaf = 1;
@@ -760,11 +757,9 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 		}
 	}
 
-	const int32 NumBranches = BranchFacadeSourceSkeleton.GetElementCount();
-	const TManagedArray<int32>& SourceSkeletonBudNumbers = PointFacadeSourceSkeleton.GetBudNumbersAttribute();
-
-	check(SourceSkeletonBudNumbers.Num() > 0);
-	const int32 MaxBudNumber = *Algo::MaxElement(SourceSkeletonBudNumbers.GetConstArray());
+	auto BudNumberAttribute = PV::FPointBudNumberAttribute::GetAttribute(OutCollection);
+	check(BudNumberAttribute.Num() > 0);
+	const int32 MaxBudNumber = *Algo::MaxElement(BudNumberAttribute);
 	int32 CurrentBudNumber = MaxBudNumber + 1;
 
 	auto IsValidCandidate = [&](int32 CandidateIndex) -> bool
@@ -797,6 +792,10 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 		};
 
 	// Compute attachment points in terms of normalized distances
+	auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
+	auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(OutCollection);
+	auto PointPositionAttribute = PV::FPointPositionAttribute::GetAttribute(OutCollection);
+	const int32 NumBranches = BranchPointsAttribute.Num();
 	for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
 	{
 		FConditionAttributes ConditionAttrs;
@@ -808,15 +807,15 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 		TArray<FVector3f> AttachmentPointsNormalVectors;
 		TArray<float> AttachmentPointsScales;
 		TArray<int32> AttachmentPointsPointIndices;
-		const TArray<int32>& BranchPoints = BranchFacadeSourceSkeleton.GetPoints(BranchIndex);
+		const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
 
 		if (BranchPoints.Num() < 2)
 		{
 			continue;
 		}
 
-		const float FirstPointLengthFromRoot = PointFacadeSourceSkeleton.GetLengthFromRoot(BranchPoints[0]);
-		const float LastPointLengthFromRoot = PointFacadeSourceSkeleton.GetLengthFromRoot(BranchPoints.Last());
+		const float FirstPointLengthFromRoot = PointLengthFromRootAttribute[BranchPoints[0]];
+		const float LastPointLengthFromRoot = PointLengthFromRootAttribute[BranchPoints.Last()];
 		const float BranchLength = LastPointLengthFromRoot - FirstPointLengthFromRoot;
 
 		if (BranchLength <= KINDA_SMALL_NUMBER)
@@ -851,9 +850,9 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 		// Compute Position, Angles, Scale and LengthFromRoot for attachment points
 
 		// Compute based on first point attributes
-		const FVector3f InitialApicalDirection(BudDirectionAttribute[BranchPoints[0]][0]);
-		FVector3f InitialAxillaryDirection(BudDirectionAttribute[BranchPoints[0]][1]);
-		const FVector3f InitialUpVector(BudDirectionAttribute[BranchPoints[0]][5]);
+		const FVector3f InitialApicalDirection(BudDirectionAttribute[BranchPoints[0]].Apical);
+		FVector3f InitialAxillaryDirection(BudDirectionAttribute[BranchPoints[0]].Axillary);
+		const FVector3f InitialUpVector(BudDirectionAttribute[BranchPoints[0]].UpVector);
 
 		if (ResetPhyllotaxyLeaf)
 		{
@@ -875,12 +874,12 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 
 				const int32 CurrentPointIndex = BranchPoints[BranchPointIndex];
 				const int32 NextPointIndex = BranchPoints[BranchPointIndex + 1];
-				const FVector3f CurrentPointPosition = PointFacadeSourceSkeleton.GetPosition(CurrentPointIndex);
-				const FVector3f NextPointPosition = PointFacadeSourceSkeleton.GetPosition(NextPointIndex);
-				float EthyleneLevelAtCurrentPoint = BudHormoneLevels[CurrentPointIndex][4];
-				float EthyleneLevelAtNextPoint = BudHormoneLevels[NextPointIndex][4];
-				const float CurrentPointLengthFromRoot = PointFacadeSourceSkeleton.GetLengthFromRoot(CurrentPointIndex);
-				const float NextPointLengthFromRoot = PointFacadeSourceSkeleton.GetLengthFromRoot(NextPointIndex);
+				const FVector3f CurrentPointPosition = PointPositionAttribute[CurrentPointIndex];
+				const FVector3f NextPointPosition = PointPositionAttribute[NextPointIndex];
+				float EthyleneLevelAtCurrentPoint = BudHormoneLevels[CurrentPointIndex].Ethylene;
+				float EthyleneLevelAtNextPoint = BudHormoneLevels[NextPointIndex].Ethylene;
+				const float CurrentPointLengthFromRoot = PointLengthFromRootAttribute[CurrentPointIndex];
+				const float NextPointLengthFromRoot = PointLengthFromRootAttribute[NextPointIndex];
 				const float CurrentPointLfrNormalized = FMath::GetMappedRangeValueClamped(
 					FVector2f(FirstPointLengthFromRoot, LastPointLengthFromRoot),
 					FVector2f(0.0f, 1.0f), CurrentPointLengthFromRoot);
@@ -945,8 +944,8 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 						? ScaleSettings.ScaleRamp->GetRichCurveConst()->Eval(1.0f - BranchGradient)
 						: 1.0f;
 
-					const float CurrentPointScale = PointFacadeSourceSkeleton.GetPointScale(CurrentPointIndex);
-					const float NextPointScale = PointFacadeSourceSkeleton.GetPointScale(NextPointIndex);
+					const float CurrentPointScale = PointScaleAttribute[CurrentPointIndex];
+					const float NextPointScale = PointScaleAttribute[NextPointIndex];
 					const float BranchScale = FMath::Lerp(CurrentPointScale, NextPointScale, DistanceAlpha);
 
 					const float BranchScaledValue = BranchGradientRampValue * (BranchScale + 0.1f);
@@ -964,8 +963,8 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 
 					AttachmentPointsScales.Add(Scale);
 
-					const FVector3f CurrentPointApicalDirectionVector(BudDirectionAttribute[CurrentPointIndex][0]);
-					const FVector3f NextPointApicalDirectionVector(BudDirectionAttribute[NextPointIndex][0]);
+					const FVector3f CurrentPointApicalDirectionVector(BudDirectionAttribute[CurrentPointIndex].Apical);
+					const FVector3f NextPointApicalDirectionVector(BudDirectionAttribute[NextPointIndex].Apical);
 					const FVector3f BudApicalDirectionVector = FMath::Lerp(CurrentPointApicalDirectionVector,
 						NextPointApicalDirectionVector, DistanceAlpha);
 
@@ -1067,8 +1066,8 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 					}
 
 					// Compute Normal vectors based on light optimal direction
-					const FVector3f CurrentPointLightOptimalVector(BudDirectionAttribute[CurrentPointIndex][2]);
-					const FVector3f NextPointLightOptimalVector(BudDirectionAttribute[NextPointIndex][2]);
+					const FVector3f CurrentPointLightOptimalVector(BudDirectionAttribute[CurrentPointIndex].LightOptimal);
+					const FVector3f NextPointLightOptimalVector(BudDirectionAttribute[NextPointIndex].LightOptimal);
 					const FVector3f BudLightOptimalVector = FMath::Lerp(CurrentPointLightOptimalVector, NextPointLightOptimalVector,
 						DistanceAlpha);
 
@@ -1124,273 +1123,23 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(FManagedArrayCollection
 
 			const FManagedArrayCollection& PickedSourceGraft = GraftSourcesExtracted[PickedCandidateIndex];
 
-			SetGraft(OutCollection, SourceSkeletonCollection, PickedSourceGraft, Attributes);
+			SetGraft(OutCollection, PickedSourceGraft, Attributes);
 		}
 	}
-}
-
-TMap<int32, float> FPVGrafter::ComputeBranchLengths(PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
-                                                    PV::FBranchPointsAttributeConstView BranchPointsAttribute)
-{
-	const int32 NumOfBranches = BranchPointsAttribute.Num();
-	TMap<int32, float> BranchIndicesToBranchLengths;
-	BranchIndicesToBranchLengths.Reserve(NumOfBranches);
-
-	for (int32 BranchIndex = 0; BranchIndex < NumOfBranches; BranchIndex++)
-	{
-		const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
-		if (BranchPoints.Num() < 2)
-		{
-			BranchIndicesToBranchLengths.Add(BranchIndex, 0.0f);
-			continue;
-		}
-
-		TArray<int32> SortedPointIndices = BranchPoints;
-		SortedPointIndices.Sort([PointLengthFromRootAttribute](const int32& A, const int32& B)
-			{
-				return PointLengthFromRootAttribute[A] < PointLengthFromRootAttribute[B];
-			});
-
-		const int32 RootPointIndex = SortedPointIndices[0];
-		const int32 BranchTipPointIndex = SortedPointIndices.Last();
-
-		const float RootPointLFR = PointLengthFromRootAttribute[RootPointIndex];
-		const float TipPointLFR = PointLengthFromRootAttribute[BranchTipPointIndex];
-		const float BranchLength = TipPointLFR - RootPointLFR;
-
-		BranchIndicesToBranchLengths.Add(BranchIndex, BranchLength);
-	}
-
-	return BranchIndicesToBranchLengths;
-}
-
-FVector3f FPVGrafter::SampleVectorByFloat(const float SampleValue, const TArray<int32>& SortedPointIndices,
-                                          PV::FPointPlantGradientAttributeConstView PointPlantGradientAttribute,
-                                          PV::FPointPositionAttributeConstView PointPositionAttribute)
-{
-	if (SortedPointIndices.Num() < 2)
-	{
-		return FVector3f();
-	}
-
-	const int32 FirstPointIndex = SortedPointIndices[0];
-	const int32 LastPointIndex = SortedPointIndices.Last();
-	float Value0 = 1.0f - PointPlantGradientAttribute[FirstPointIndex];
-	float Value1 = 1.0f - PointPlantGradientAttribute[LastPointIndex];
-	FVector3f OutValue(Value0, Value0, Value0);
-
-	if (FMath::IsWithinInclusive(SampleValue, Value0, Value1))
-	{
-		for (int32 i = 1; i < SortedPointIndices.Num(); i++)
-		{
-			Value1 = 1.0f - PointPlantGradientAttribute[SortedPointIndices[i]];
-			if (FMath::IsWithinInclusive(SampleValue, Value0, Value1))
-			{
-				FVector3f P0 = PointPositionAttribute[SortedPointIndices[i - 1]];
-				FVector3f P1 = PointPositionAttribute[SortedPointIndices[i]];
-
-				float Blend = FMath::GetMappedRangeValueClamped(
-					FVector2f(Value0, Value1),
-					FVector2f(0.0f, 1.0f),
-					SampleValue);
-
-				OutValue = FMath::Lerp(P0, P1, Blend);
-			}
-
-			Value0 = Value1;
-		}
-	}
-	else
-	{
-		if (FMath::Abs(Value0 - SampleValue) > FMath::Abs(Value1 - SampleValue))
-		{
-			OutValue = FVector3f(Value1, Value1, Value1);
-		}
-	}
-
-	return OutValue;
-}
-
-float FPVGrafter::SampleFloatByFloat(const float SampleValue, const TArray<int32>& SortedPointIndices,
-                                     PV::FPointPlantGradientAttributeConstView PointPlantGradientAttribute,
-                                     PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute)
-{
-	if (SortedPointIndices.Num() < 2)
-	{
-		return -1.0f;
-	}
-
-	const int32 FirstPointIndex = SortedPointIndices[0];
-	const int32 LastPointIndex = SortedPointIndices.Last();
-	float Value0 = 1.0f - PointPlantGradientAttribute[FirstPointIndex];
-	float Value1 = 1.0f - PointPlantGradientAttribute[LastPointIndex];
-	float OutValue = Value0;
-
-	if (FMath::IsWithinInclusive(SampleValue, Value0, Value1))
-	{
-		for (int32 i = 1; i < SortedPointIndices.Num(); i++)
-		{
-			Value1 = 1.0f - PointPlantGradientAttribute[SortedPointIndices[i]];
-			if (FMath::IsWithinInclusive(SampleValue, Value0, Value1))
-			{
-				float P0 = PointLengthFromRootAttribute[SortedPointIndices[i - 1]];
-				float P1 = PointLengthFromRootAttribute[SortedPointIndices[i]];
-
-				float Blend = FMath::GetMappedRangeValueClamped(
-					FVector2f(Value0, Value1),
-					FVector2f(0.0f, 1.0f),
-					SampleValue);
-
-				OutValue = FMath::Lerp(P0, P1, Blend);
-			}
-
-			Value0 = Value1;
-		}
-	}
-	else
-	{
-		if (FMath::Abs(Value0 - SampleValue) > FMath::Abs(Value1 - SampleValue))
-		{
-			OutValue = Value1;
-		}
-	}
-
-	return OutValue;
-}
-
-bool FPVGrafter::FindPointByNormalizedLengthFromRoot(float SampleValue, const TArray<int32>& SortedPointIndices,
-                                                     PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
-                                                     const float LFRofRoot, const float LFRofTip, int32& PreviousPointIndex, int32& NextPointIndex,
-                                                     float& OutAlpha)
-{
-	if (SortedPointIndices.Num() < 2)
-	{
-		return false;
-	}
-
-	SampleValue = FMath::Clamp(SampleValue, 0.0f, 1.0f);
-
-	const float SampleLengthFromRoot = FMath::GetMappedRangeValueClamped(
-		FVector2f(0.0f, 1.0f),
-		FVector2f(LFRofRoot, LFRofTip),
-		SampleValue);
-
-	for (int32 i = 0; i < SortedPointIndices.Num() - 1; ++i)
-	{
-		const int32 P = SortedPointIndices[i];
-		const int32 N = SortedPointIndices[i + 1];
-		const float LFR0 = PointLengthFromRootAttribute[P];
-		const float LFR1 = PointLengthFromRootAttribute[N];
-
-		if (FMath::IsWithinInclusive(SampleLengthFromRoot, LFR0, LFR1)
-			|| FMath::IsWithinInclusive(SampleLengthFromRoot, LFR1, LFR0))
-		{
-			const float Denominator = (LFR1 - LFR0);
-			OutAlpha = (FMath::Abs(Denominator) <= KINDA_SMALL_NUMBER)
-				? 0.0f
-				: ((SampleLengthFromRoot - LFR0) / Denominator);
-			OutAlpha = FMath::Clamp(OutAlpha, 0.0f, 1.0f);
-			PreviousPointIndex = P;
-			NextPointIndex = N;
-
-			return true;
-		}
-	}
-
-	PreviousPointIndex = SortedPointIndices[0];
-	NextPointIndex = SortedPointIndices.Last();
-	OutAlpha = (SampleValue < 0.5f)
-		? 0.0f
-		: 1.0f;
-
-	return true;
-}
-
-void FPVGrafter::ComputeRotationAnglesForGraft(const FVector3f& ApicalDirection, const FVector3f& BudDirectionUp, const float AxilAngle,
-                                               const float TwistAroundApical, FVector3f& OutUpDirection, FVector3f& OutNormalDirection)
-{
-	const FVector3f ApicalDirectionNormalized = ApicalDirection.GetSafeNormal();
-	if (ApicalDirectionNormalized.IsNearlyZero())
-	{
-		OutUpDirection = FVector3f(1, 0, 0);
-		OutNormalDirection = FVector3f(0, 0, 1);
-		return;
-	}
-
-	FVector3f BudDirectionNormalized = BudDirectionUp.GetSafeNormal();
-	if (BudDirectionNormalized.IsNearlyZero())
-	{
-		FVector Axis1, Axis2;
-		FVector(ApicalDirectionNormalized).FindBestAxisVectors(Axis1, Axis2);
-		BudDirectionNormalized = FVector3f(Axis2);
-	}
-
-	FVector3f AxilAxis = FVector3f::CrossProduct(BudDirectionNormalized, ApicalDirectionNormalized).GetSafeNormal();
-	if (AxilAxis.IsNearlyZero())
-	{
-		FVector Axis1, Axis2;
-		FVector(ApicalDirectionNormalized).FindBestAxisVectors(Axis1, Axis2);
-		AxilAxis = FVector3f(Axis2);
-	}
-
-	const FQuat4f AxilQuat(AxilAxis, AxilAngle);
-	const FVector3f AxilAdjusted = AxilQuat.RotateVector(BudDirectionNormalized);
-
-	const FQuat4f TwistQuat(ApicalDirectionNormalized, TwistAroundApical);
-
-	OutUpDirection = TwistQuat.RotateVector(AxilAdjusted).GetSafeNormal();
-	OutNormalDirection = TwistQuat.RotateVector(AxilQuat.RotateVector(ApicalDirectionNormalized)).GetSafeNormal();
 }
 
 void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& OutCollection,
-                                                       const FManagedArrayCollection& SourceSkeletonCollection,
                                                        TArray<FManagedArrayCollection>& SourceGraftCollections,
                                                        const FParametricSettings::FSpacingSettings& SpacingSettings,
                                                        const FParametricSettings::FAngleSettings& AngleSettings,
                                                        const FParametricSettings::FScaleSettings& ScaleSettings,
-                                                       const FMiscSettings& MiscSettings,
+                                                       const int32 RandomSeed,
                                                        const FPVFoliageDistributionConditions& DistributionConditions)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVGrafter::DistributeGraftWithHormoneBasedSettings);
 
 	FRandomStream RandomStream;
-	RandomStream.Initialize(MiscSettings.RandomSeed);
-
-	PV::Facades::FBranchFacade BranchFacadeSourceSkeleton(SourceSkeletonCollection);
-	PV::Facades::FPointFacade PointFacadeSourceSkeleton(SourceSkeletonCollection);
-	PV::Facades::FPointFacade PointFacadeOut(OutCollection);
-
-	auto PointPlantGradientAttribute = PV::FPointPlantGradientAttribute::GetAttribute(OutCollection);
-	auto PointBranchGradientAttribute = PV::FPointBranchGradientAttribute::GetAttribute(OutCollection);
-	auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(OutCollection);
-	auto BranchChildrenAttribute = PV::FBranchChildrenAttribute::GetAttribute(OutCollection);
-	auto BranchNumberAttribute = PV::FBranchNumberAttribute::GetAttribute(OutCollection);
-	auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
-	auto PointPositionAttribute = PV::FPointPositionAttribute::GetAttribute(OutCollection);
-	auto BudDirectionAttribute = PV::FBudDirectionAttribute::GetAttribute(OutCollection);
-	
-	const int32 NumOfBranches = BranchPointsAttribute.Num();
-	check(NumOfBranches > 0);
-	if (NumOfBranches == 0)
-	{
-		return;
-	}
-
-	// Only need to do this temporarily since legacy skeleton has inconsistent data in children
-	// TODO: Remove this once support for legacy skeletons is droppped
-	PV::Facades::FBranchFacade BranchFacadeOut(OutCollection);
-	BranchFacadeOut.RecomputeBranchChildren();
-	BranchFacadeOut.RecomputeBranchParents();
-
-	PV::AttributesHelper::ComputePointPlantAndBranchGradient(
-		{
-			PointPlantGradientAttribute,
-			PointBranchGradientAttribute,
-			BranchPointsAttribute,
-			BranchParentNumberAttribute,
-			BranchNumberAttribute,
-			BranchChildrenAttribute
-		});
+	RandomStream.Initialize(RandomSeed);
 
 	FNormalizedPointCaches NormalizedPointCaches;
 	FBuildOptions BuildOptions;
@@ -1399,7 +1148,7 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Health);
 
 	BuildNormalizedPointCaches(
-		SourceSkeletonCollection,
+		OutCollection,
 		BuildOptions,
 		NormalizedPointCaches);
 
@@ -1421,31 +1170,20 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 		CandidateGraftData[i] = MetaInfoFacade.GetGraftAttributes();
 	}
 
-	const TManagedArray<int32>& SourceSkeletonBudNumbers = PointFacadeSourceSkeleton.GetBudNumbersAttribute();
-	check(SourceSkeletonBudNumbers.Num() > 0);
-	const int32 MaxBudNumber = *Algo::MaxElement(SourceSkeletonBudNumbers.GetConstArray());
+	TArray<FAttachmentPoint> AttachmentPoints;
+	ComputeAttachmentPoints(
+		OutCollection, 
+		NormalizedPointCaches, 
+		SpacingSettings, 
+		AngleSettings, 
+		ScaleSettings, 
+		RandomStream, 
+		AttachmentPoints);
+
+	auto BudNumberAttribute = PV::FPointBudNumberAttribute::GetAttribute(OutCollection);
+	check(BudNumberAttribute.Num() > 0);
+	const int32 MaxBudNumber = *Algo::MaxElement(BudNumberAttribute);
 	int32 CurrentBudNumber = MaxBudNumber + 1;
-
-	auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
-
-	TMap<int32, float> BranchIndicesToBranchLengths = ComputeBranchLengths(PointLengthFromRootAttribute, BranchPointsAttribute);
-	float MaxBranchLength = -1.0f;
-	float AverageBranchLength = 0.0f;
-	for (const auto IndexLengthPair : BranchIndicesToBranchLengths)
-	{
-		const float BranchLength = IndexLengthPair.Value;
-		MaxBranchLength = FMath::Max(BranchLength, MaxBranchLength);
-		AverageBranchLength = AverageBranchLength + BranchLength;
-	}
-	
-	check(MaxBranchLength > KINDA_SMALL_NUMBER);
-	if (MaxBranchLength < KINDA_SMALL_NUMBER)
-	{
-		return;
-	}
-
-	AverageBranchLength = AverageBranchLength / BranchIndicesToBranchLengths.Num();
-	AverageBranchLength = FMath::Lerp(AverageBranchLength, MaxBranchLength, 0.33f);
 
 	auto IsValidCandidate = [&](int32 CandidateIndex) -> bool
 		{
@@ -1476,259 +1214,55 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 			}
 		};
 
-	for (int32 BranchIndex = 0; BranchIndex < NumOfBranches; BranchIndex++)
+	for (const auto& AttachmentPoint : AttachmentPoints)
 	{
-		// Check generation limit
-		const TArray<int32>& BranchParents = BranchFacadeOut.GetParents(BranchIndex);
-		if (SpacingSettings.LimitStartGeneration && BranchParents.Num() < SpacingSettings.StartGeneration)
+		const int32 PickedCandidateIndex = ConditionPicker::PickCandidateIndex(
+			GraftSourcesExtracted.Num(),
+			DistributionConditions,
+			AttachmentPoint.ConditionSample,
+			RandomStream,
+			GetCandidateValue,
+			IsValidCandidate);
+
+		if (PickedCandidateIndex == INDEX_NONE)
 		{
 			continue;
 		}
 
-		if (SpacingSettings.LimitEndGeneration && BranchParents.Num() > SpacingSettings.EndGeneration)
+		int32 AttachmentPointIndex = INDEX_NONE;
+
+		if (AttachmentPoint.bIsTipInstance)
 		{
-			continue;
+			AttachmentPointIndex = AttachmentPoint.TipPointIndex;
+		}
+		else
+		{
+			AttachmentPointIndex = PV::Utilities::AddInterpolatedPointToCollection(
+				OutCollection,
+				AttachmentPoint.PointIndexA,
+				AttachmentPoint.PointIndexB,
+				AttachmentPoint.PointAlpha,
+				CurrentBudNumber,
+				CurrentBudNumber);
+
+			CurrentBudNumber++;
 		}
 
-		const float LengthRatio = BranchIndicesToBranchLengths[BranchIndex] / MaxBranchLength;
-		int32 LoopNumber = SpacingSettings.BranchDensity;
-		if (SpacingSettings.SpacingBasis == FParametricSettings::EDistributionBasis::Branch)
+		FPVGraftAttributes Attributes
 		{
-			LoopNumber = static_cast<int32>(LoopNumber * LengthRatio);
-		}
-		else if (SpacingSettings.SpacingBasis == FParametricSettings::EDistributionBasis::Plant)
-		{
-			LoopNumber = static_cast<int32>(LoopNumber * (AverageBranchLength / MaxBranchLength));
-		}
+			.BranchIndex = AttachmentPoint.BranchIndex,
+			.PointIndex = AttachmentPointIndex,
+			.AttachmentPoint = AttachmentPoint.Position,
+			.UpVector = AttachmentPoint.UpDirection,
+			.NormalVector = AttachmentPoint.NormalDirection,
+			.Scale = AttachmentPoint.Scale,
+			.LengthFromRoot = AttachmentPoint.LengthFromRoot,
+			.bIsTipInstance = AttachmentPoint.bIsTipInstance
+		};
 
-		LoopNumber = FMath::Max(LoopNumber, 1);
+		check(GraftSourcesExtracted.Num() > 0);
+		const FManagedArrayCollection& PickedSourceGraft = GraftSourcesExtracted[PickedCandidateIndex];
 
-		const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
-
-		if (BranchPoints.Num() < 2)
-		{
-			continue;
-		}
-
-		TArray<int32> SortedPointIndices = BranchPoints;
-		SortedPointIndices.Sort([PointLengthFromRootAttribute](const int32& A, const int32& B)
-			{
-				return PointLengthFromRootAttribute[A] < PointLengthFromRootAttribute[B];
-			});
-
-		const int32 FirstPointIndex = SortedPointIndices[0];
-		const int32 TipPointIndex = SortedPointIndices.Last();
-		const float PlantGradientAtRoot = 1.0f - PointPlantGradientAttribute[FirstPointIndex];
-		const float LFRofRoot = PointLengthFromRootAttribute[FirstPointIndex];
-		const float LFRofTip = PointLengthFromRootAttribute[TipPointIndex];
-
-		for (int32 j = 0; j < LoopNumber; j++)
-		{
-			float BaseValue = static_cast<float>(j) / FMath::Max(LoopNumber - 1, 1);
-			float PlantGradient;
-			float BranchGradient = 0.0f;
-			float AttachmentPointLengthFromRoot = 0.0f;
-			FVector3f Pos(0.0f, 0.0f, 0.0f);
-			int32 PointIndexA = INDEX_NONE;
-			int32 PointIndexB = INDEX_NONE;
-			float PointAlpha = 0.0f;
-
-			if (SpacingSettings.SpacingBasis == FParametricSettings::EDistributionBasis::Plant)
-			{
-				PlantGradient = BaseValue;
-				PlantGradient = SpacingSettings.SpacingRamp->GetRichCurveConst()->Eval(PlantGradient);
-				PlantGradient = FMath::GetMappedRangeValueClamped(
-					FVector2f(0.0f, 1.0f),
-					FVector2f(SpacingSettings.RelativeStart, SpacingSettings.RelativeEnd),
-					PlantGradient);
-				if (PlantGradient < PlantGradientAtRoot)
-				{
-					continue;
-				}
-
-				Pos = SampleVectorByFloat(PlantGradient, SortedPointIndices, PointPlantGradientAttribute, PointPositionAttribute);
-				AttachmentPointLengthFromRoot = SampleFloatByFloat(PlantGradient, SortedPointIndices, PointPlantGradientAttribute,
-					PointLengthFromRootAttribute);
-				BranchGradient = FMath::GetMappedRangeValueClamped(
-					FVector2f(LFRofRoot, LFRofTip),
-					FVector2f(0.0f, 1.0f),
-					AttachmentPointLengthFromRoot);
-
-				FindPointByNormalizedLengthFromRoot(BranchGradient, SortedPointIndices, PointLengthFromRootAttribute, LFRofRoot, LFRofTip,
-					PointIndexA,
-					PointIndexB, PointAlpha);
-			}
-			else // SpacingBasis is Branch
-			{
-				BranchGradient = SpacingSettings.SpacingRamp->GetRichCurveConst()->Eval(BaseValue);
-				BranchGradient = FMath::GetMappedRangeValueClamped(
-					FVector2f(0.0f, 1.0f),
-					FVector2f(SpacingSettings.RelativeStart, SpacingSettings.RelativeEnd),
-					BranchGradient);
-
-				if (SpacingSettings.BranchDensity == 1)
-				{
-					BranchGradient = SpacingSettings.RelativeEnd;
-					BaseValue = 1.0f;
-				}
-
-				if (!FindPointByNormalizedLengthFromRoot(BranchGradient, SortedPointIndices, PointLengthFromRootAttribute, LFRofRoot, LFRofTip,
-					PointIndexA, PointIndexB, PointAlpha))
-				{
-					continue;
-				}
-
-				const FVector3f P0 = PointPositionAttribute[PointIndexA];
-				const FVector3f P1 = PointPositionAttribute[PointIndexB];
-				Pos = FMath::Lerp(P0, P1, PointAlpha);
-
-				AttachmentPointLengthFromRoot = FMath::GetMappedRangeValueClamped(
-					FVector2f(0.0f, 1.0f),
-					FVector2f(LFRofRoot, LFRofTip),
-					BranchGradient);
-			}
-
-			const float PlantGradient0 = 1.0f - PointPlantGradientAttribute[PointIndexA];
-			const float PlantGradient1 = 1.0f - PointPlantGradientAttribute[PointIndexB];
-			PlantGradient = FMath::Lerp(PlantGradient0, PlantGradient1, PointAlpha);
-
-			const float ScaleRampLookUp =
-				(ScaleSettings.ScaleRampBasis == FParametricSettings::EDistributionBasis::Branch)
-				? BranchGradient
-				: PlantGradient;
-
-			float ScaleRampValue = ScaleSettings.ScaleRamp->GetRichCurveConst()->Eval(ScaleRampLookUp);
-
-			if (ScaleSettings.ScaleRampBasis == FParametricSettings::EDistributionBasis::Branch)
-			{
-				ScaleRampValue = FMath::GetMappedRangeValueClamped(
-					FVector2f(0.0f, 1.0f),
-					FVector2f(0.0f, LengthRatio),
-					ScaleRampValue);
-			}
-
-			const float RandomScaleFactor = RandomStream.FRandRange(
-				ScaleSettings.RandomizeScaleAngleMinimum,
-				ScaleSettings.RandomizeScaleAngleMaximum);
-
-			const float Scale = ScaleRampValue * RandomScaleFactor * ScaleSettings.BaseScale;
-
-			const FVector3f BudDirectionApicalA = BudDirectionAttribute[PointIndexA].Apical;
-			const FVector3f BudDirectionApicalB = BudDirectionAttribute[PointIndexB].Apical;
-			const FVector3f BudDirectionUpA = BudDirectionAttribute[PointIndexA].UpVector;
-			const FVector3f BudDirectionUpB = BudDirectionAttribute[PointIndexB].UpVector;
-
-			const FVector3f ApicalDirection = FMath::Lerp(BudDirectionApicalA, BudDirectionApicalB, PointAlpha);
-			const FVector3f BudDirectionUp = FMath::Lerp(BudDirectionUpA, BudDirectionUpB, PointAlpha);
-
-			const float AxilRampValue = AngleSettings.AxilAngleRamp->GetRichCurveConst()->Eval(BaseValue);
-			float AxilAngleInDegrees = AngleSettings.AxilAngle * AxilRampValue;
-
-			AxilAngleInDegrees += RandomStream.FRandRange(AngleSettings.RandomizeAxilAngleMinimum, AngleSettings.RandomizeAxilAngleMaximum);
-			AxilAngleInDegrees = FMath::Clamp(AxilAngleInDegrees, -90.0f, 90.0f);
-
-			const float Twist = FMath::DegreesToRadians(AngleSettings.Rotation) * static_cast<float>(j);
-
-			FVector3f UpDirection, NormalDirection;
-			ComputeRotationAnglesForGraft(
-				ApicalDirection,
-				BudDirectionUp,
-				FMath::DegreesToRadians(AxilAngleInDegrees),
-				Twist,
-				UpDirection,
-				NormalDirection);
-
-			const bool bIsTipInstance =
-				FMath::IsNearlyEqual(AttachmentPointLengthFromRoot, LFRofTip, 0.001f) &&
-				(BranchGradient >= 0.999f || FMath::IsNearlyEqual(BranchGradient, SpacingSettings.RelativeEnd, 0.001f));
-
-			int32 AttachmentPointIndex = INDEX_NONE;
-			if (bIsTipInstance)
-			{
-				AttachmentPointIndex = TipPointIndex;
-
-				const int32 SecondToLastPointIndex = SortedPointIndices[SortedPointIndices.Num() - 2];
-				const FVector3f TipPosition = PointPositionAttribute[TipPointIndex];
-				const FVector3f SecondToLastPointPosition = PointPositionAttribute[SecondToLastPointIndex];
-				FVector3f TipTangent = (TipPosition - SecondToLastPointPosition).GetSafeNormal();
-				if (TipTangent.IsNearlyZero())
-				{
-					TipTangent = ApicalDirection.GetSafeNormal();
-				}
-
-				const FVector3f OldUp = UpDirection.GetSafeNormal();
-				FQuat4f AlignQuat = FQuat4f::FindBetweenNormals(OldUp, TipTangent);
-
-				UpDirection = TipTangent;
-				NormalDirection = AlignQuat.RotateVector(NormalDirection).GetSafeNormal();
-
-				if (FMath::Abs(FVector3f::DotProduct(UpDirection, NormalDirection)) > 0.999f)
-				{
-					FVector Axis1, Axis2;
-					FVector(UpDirection).FindBestAxisVectors(Axis1, Axis2);
-					NormalDirection = FVector3f(Axis1);
-				}
-			}
-			else
-			{
-				AttachmentPointIndex = PV::Utilities::AddInterpolatedPointToCollection(
-					OutCollection,
-					PointIndexA,
-					PointIndexB,
-					PointAlpha,
-					CurrentBudNumber,
-					CurrentBudNumber);
-
-				CurrentBudNumber++;
-			}
-
-			FPVGraftAttributes Attributes
-			{
-				.BranchIndex = BranchIndex,
-				.PointIndex = AttachmentPointIndex,
-				.AttachmentPoint = Pos,
-				.UpVector = UpDirection,
-				.NormalVector = NormalDirection,
-				.Scale = Scale,
-				.LengthFromRoot = AttachmentPointLengthFromRoot,
-				.bIsTipInstance = bIsTipInstance
-			};
-
-			ConditionPicker::FPointConditionSample Sample;
-			Sample.UpAlignment = UpAlignmentNormalized(ApicalDirection);
-			Sample.Tip = Tip(bIsTipInstance);
-
-			if (PointIndexA != INDEX_NONE && PointIndexB != INDEX_NONE)
-			{
-				Sample.Light = FMath::Lerp(NormalizedPointCaches.Light[PointIndexA], NormalizedPointCaches.Light[PointIndexB], PointAlpha);
-				Sample.Health = FMath::Lerp(NormalizedPointCaches.Health[PointIndexA], NormalizedPointCaches.Health[PointIndexB], PointAlpha);
-				Sample.Scale = FMath::Lerp(NormalizedPointCaches.PScales[PointIndexA], NormalizedPointCaches.PScales[PointIndexB], PointAlpha);
-			}
-			else
-			{
-				Sample.Light = 0.0f;
-				Sample.Health = 0.0f;
-				Sample.Scale = 0.0f;
-			}
-
-			check(GraftSourcesExtracted.Num() > 0);
-
-			const int32 PickedCandidateIndex = ConditionPicker::PickCandidateIndex(
-				GraftSourcesExtracted.Num(),
-				DistributionConditions,
-				Sample,
-				RandomStream,
-				GetCandidateValue,
-				IsValidCandidate);
-
-			if (PickedCandidateIndex == INDEX_NONE)
-			{
-				continue;
-			}
-
-			const FManagedArrayCollection& PickedSourceGraft = GraftSourcesExtracted[PickedCandidateIndex];
-
-			SetGraft(OutCollection, SourceSkeletonCollection, PickedSourceGraft, Attributes);
-		}
+		SetGraft(OutCollection, PickedSourceGraft, Attributes);
 	}
 }

@@ -13,36 +13,26 @@
 #include "Nodes/PVBaseSettings.h"
  
 #include "PVFoliageDistributorSettings.generated.h"
- 
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVFoliageDistributorSettings : public UPVBaseSettings
+
+UENUM()
+enum class EPVFoliageDistributionSettingsMode : uint8
+{
+	ParametricSettings UMETA(DisplayName="Use Parametric Settings"),
+	HormoneBasedSettings UMETA(DisplayName="Use Hormone Based Settings")
+};
+
+UENUM()
+enum class EPVFoliageDistributionBasis : uint8
+{
+	Plant UMETA(DisplayName="Plant"),
+	Branch UMETA(DisplayName="Branch")
+};
+
+USTRUCT()
+struct FPVFoliageDistributionHormoneBasedSettings
 {
 	GENERATED_BODY()
- 
-	friend class FPVFoliageDistributorElement;
 	
-public:
-	UPVFoliageDistributorSettings();
- 
-	#if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationFoliageDistributor")); }
-	virtual FText GetDefaultNodeTitle() const override;
-	virtual FText GetNodeTooltipText() const override;
-	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Blue; }
- 
-	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::Mesh, EPVRenderType::Foliage }; }
-	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const override { return TArray{ EPVRenderType::Mesh, EPVRenderType::Foliage, EPVRenderType::FoliageAttachments }; }
-	#endif
- 
-protected:
-	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
-	virtual FPCGDataTypeIdentifier GetInputPinTypeIdentifier() const override;
-	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
- 
-	virtual FPCGElementPtr CreateElement() const override;
- 
-private:
- 
 	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Threshold controlling foliage release based on an ethylene-like signal.\n\nHigher Threshold → more buds/branches retained, making the plant denser and bushier.\nLower Threshold → fewer buds/branches retained, resulting in a sparser, pruned structure."))
 	float EthyleneThreshold = 0.85f;
  
@@ -111,6 +101,118 @@ private:
  
 	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings", meta=(PCG_Overridable, EditCondition="OverridePhyllotaxy", ClampMin=0.0f, ClampMax=360.0f, UIMin=0.0f, UIMax=360.0f, Tooltip="Extra divergence angle (°) added to the phyllotaxy pattern\n\nAdds an angular offset to the base phyllotactic divergence."))
 	float PhyllotaxyAdditionalAngle = 0.0f;
+};
+
+USTRUCT()
+struct FPVFoliageDistributionParametricSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, ClampMin=0, ClampMax=100))
+	int32 BranchDensity = 45;
+
+	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f))
+	float RelativeStart = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f))
+	float RelativeEnd = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable))
+	bool LimitStartGeneration = false;
+
+	UPROPERTY(EditAnywhere, Category="Spacing Settings",
+		meta=(PCG_Overridable, ClampMin=0, ClampMax=10, EditCondition="LimitStartGeneration", EditConditionHides))
+	int32 StartGeneration = 0;
+
+	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable))
+	bool LimitEndGeneration = false;
+
+	UPROPERTY(EditAnywhere, Category="Spacing Settings",
+		meta=(PCG_Overridable, ClampMin=0, ClampMax=10, EditCondition="LimitEndGeneration", EditConditionHides))
+	int32 EndGeneration = 0;
+
+	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable))
+	EPVFoliageDistributionBasis SpacingBasis = EPVFoliageDistributionBasis::Plant;
+
+	UPROPERTY(EditAnywhere, Category="Spacing Settings",
+		meta=(PCG_Overridable, XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
+	FPVFloatRamp SpacingRamp;
+
+	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=360.0f))
+	float Rotation = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, ClampMin=-90.0f, ClampMax=90.0f))
+	float AxilAngle = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, ClampMin=-45.0f, ClampMax=0.0f))
+	float RandomizeAxilAngleMinimum = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=45.0f))
+	float RandomizeAxilAngleMaximum = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable))
+	EPVFoliageDistributionBasis AxilAngleRampBasis = EPVFoliageDistributionBasis::Plant;
+
+	UPROPERTY(EditAnywhere, Category="Angle Settings",
+		meta=(PCG_Overridable, XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
+	FPVFloatRamp AxilAngleRamp;
+
+	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings", meta=(PCG_Overridable))
+	EPVFoliageDistributionBasis ScaleRampBasis = EPVFoliageDistributionBasis::Plant;
+
+	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=10.0f))
+	float BaseScale = 0.2f;
+
+	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f))
+	float RandomizeScaleAngleMinimum = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings", meta=(PCG_Overridable, ClampMin=1.0f, ClampMax=2.0f))
+	float RandomizeScaleAngleMaximum = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings",
+		meta=(PCG_Overridable, XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
+	FPVFloatRamp ScaleRamp;
+};
+ 
+UCLASS(BlueprintType, ClassGroup = (Procedural))
+class UPVFoliageDistributorSettings : public UPVBaseSettings
+{
+	GENERATED_BODY()
+ 
+	friend class FPVFoliageDistributorElement;
+	
+public:
+	UPVFoliageDistributorSettings();
+ 
+	#if WITH_EDITOR
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationFoliageDistributor")); }
+	virtual FText GetDefaultNodeTitle() const override;
+	virtual FText GetNodeTooltipText() const override;
+	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Blue; }
+ 
+	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::Mesh, EPVRenderType::Foliage }; }
+	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const override { return TArray{ EPVRenderType::Mesh, EPVRenderType::Foliage, EPVRenderType::FoliageAttachments }; }
+	#endif
+ 
+protected:
+	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
+	virtual FPCGDataTypeIdentifier GetInputPinTypeIdentifier() const override;
+	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
+ 
+	virtual FPCGElementPtr CreateElement() const override;
+ 
+private:
+ 
+	UPROPERTY(EditAnywhere, Category="Distribution Settings Mode", meta=(PCG_Overridable))
+	EPVFoliageDistributionSettingsMode Mode = EPVFoliageDistributionSettingsMode::HormoneBasedSettings;
+	
+	UPROPERTY(EditAnywhere, Category="Parametric Settings",
+		meta=(PCG_Overridable, EditCondition="Mode == EPVFoliageDistributionSettingsMode::ParametricSettings", EditConditionHides))
+	FPVFoliageDistributionParametricSettings ParametricSettings;
+	
+	UPROPERTY(EditAnywhere, Category="Hormone Based Settings",
+		meta=(PCG_Overridable, EditCondition="Mode == EPVFoliageDistributionSettingsMode::HormoneBasedSettings", EditConditionHides))
+	FPVFoliageDistributionHormoneBasedSettings HormoneBasedSettings;
  
 	UPROPERTY(EditAnywhere, Category="Misc Settings", meta=(PCG_Overridable))
 	int32 RandomSeed = 123456;

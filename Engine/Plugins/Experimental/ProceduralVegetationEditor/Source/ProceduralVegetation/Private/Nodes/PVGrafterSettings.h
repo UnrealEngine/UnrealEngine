@@ -16,21 +16,21 @@ namespace PVGrafterInputPins
 }
 
 UENUM()
-enum class EPVDistributionSettingsMode : uint8
+enum class EPVGrafterDistributionSettingsMode : uint8
 {
 	ParametricSettings UMETA(DisplayName="Use Parametric Settings"),
 	HormoneBasedSettings UMETA(DisplayName="Use Hormone Based Settings")
 };
 
 UENUM()
-enum class EPVDistributionBasis : uint8
+enum class EPVGrafterDistributionBasis : uint8
 {
 	Plant UMETA(DisplayName="Plant"),
 	Branch UMETA(DisplayName="Branch")
 };
 
 USTRUCT()
-struct FPVDistributionParametricSettings
+struct FPVGrafterDistributionParametricSettings
 {
 	GENERATED_BODY()
 
@@ -58,7 +58,7 @@ struct FPVDistributionParametricSettings
 	int32 EndGeneration = 0;
 
 	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable))
-	EPVDistributionBasis SpacingBasis = EPVDistributionBasis::Plant;
+	EPVGrafterDistributionBasis SpacingBasis = EPVGrafterDistributionBasis::Plant;
 
 	UPROPERTY(EditAnywhere, Category="Spacing Settings",
 		meta=(PCG_Overridable, XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
@@ -77,14 +77,14 @@ struct FPVDistributionParametricSettings
 	float RandomizeAxilAngleMaximum = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable))
-	EPVDistributionBasis AxilAngleRampBasis = EPVDistributionBasis::Plant;
+	EPVGrafterDistributionBasis AxilAngleRampBasis = EPVGrafterDistributionBasis::Plant;
 
 	UPROPERTY(EditAnywhere, Category="Angle Settings",
 		meta=(PCG_Overridable, XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
 	FPVFloatRamp AxilAngleRamp;
 
 	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings", meta=(PCG_Overridable))
-	EPVDistributionBasis ScaleRampBasis = EPVDistributionBasis::Plant;
+	EPVGrafterDistributionBasis ScaleRampBasis = EPVGrafterDistributionBasis::Plant;
 
 	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=10.0f))
 	float BaseScale = 0.2f;
@@ -101,7 +101,7 @@ struct FPVDistributionParametricSettings
 };
 
 USTRUCT()
-struct FPVDistributionHormoneBasedSettings
+struct FPVGrafterDistributionHormoneBasedSettings
 {
 	GENERATED_BODY()
 
@@ -274,21 +274,18 @@ protected:
 	virtual FPCGDataTypeIdentifier GetSkeletonPinTypeIdentifier() const;
 	virtual FPCGDataTypeIdentifier GetGraftPinTypeIdentifier() const;
 	virtual FPCGElementPtr CreateElement() const override;
-#if WITH_EDITOR
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-#endif
 
 private:
 	UPROPERTY(EditAnywhere, Category="Distribution Settings Mode", meta=(PCG_Overridable))
-	EPVDistributionSettingsMode Mode = EPVDistributionSettingsMode::ParametricSettings;
+	EPVGrafterDistributionSettingsMode Mode = EPVGrafterDistributionSettingsMode::ParametricSettings;
 
 	UPROPERTY(EditAnywhere, Category="Parametric Settings",
-		meta=(PCG_Overridable, ShowOnlyInnerProperties))
-	FPVDistributionParametricSettings ParametricSettings;
+		meta=(PCG_Overridable, EditCondition="Mode == EPVGrafterDistributionSettingsMode::ParametricSettings", EditConditionHides))
+	FPVGrafterDistributionParametricSettings ParametricSettings;
 
 	UPROPERTY(EditAnywhere, Category="Hormone Based Settings",
-		meta=(PCG_Overridable, ShowOnlyInnerProperties))
-	FPVDistributionHormoneBasedSettings HormoneBasedSettings;
+		meta=(PCG_Overridable, EditCondition="Mode == EPVGrafterDistributionSettingsMode::HormoneBasedSettings", EditConditionHides))
+	FPVGrafterDistributionHormoneBasedSettings HormoneBasedSettings;
 
 	UPROPERTY(EditAnywhere, Category="Misc Settings", meta=(PCG_Overridable))
 	int32 RandomSeed = 123456;

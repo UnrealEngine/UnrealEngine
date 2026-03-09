@@ -112,33 +112,6 @@ FPCGElementPtr UPVGrafterSettings::CreateElement() const
 	return MakeShared<FPVGrafterElement>();
 }
 
-#if WITH_EDITOR
-bool UPVGrafterSettings::CanEditChange(const FProperty* InProperty) const
-{
-	bool bEditCondition = Super::CanEditChange(InProperty);
-	
-	if (!bEditCondition && (this->GetClass() != InProperty->GetOwnerClass()))
-	{
-		return bEditCondition;
-	}
-	
-	const bool ModeIsParametric = this->Mode == EPVDistributionSettingsMode::ParametricSettings;
-	const bool ModeIsHormoneBased = this->Mode == EPVDistributionSettingsMode::HormoneBasedSettings;
-	
-	if (InProperty->GetOwnerProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UPVGrafterSettings, ParametricSettings))
-	{
-		bEditCondition = ModeIsParametric;
-	}
-	
-	if (InProperty->GetOwnerProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UPVGrafterSettings, HormoneBasedSettings))
-	{
-		bEditCondition = ModeIsHormoneBased;
-	}
-	
-	return bEditCondition;
-}
-#endif
-
 bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVGrafterElement::ExecuteInternal);
@@ -183,6 +156,11 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 		FManagedArrayCollection SourceGraft = GraftElement->GetCollection();
 		SourceGraftCollections.Add(SourceGraft);
 	}
+	
+	if (SourceGraftCollections.Num() == 0)
+	{
+		return true;
+	}
 
 	FManagedArrayCollection OutCollection;
 	SourceSkeletonCollection.CopyTo(&OutCollection);
@@ -194,7 +172,7 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 		PCGLog::LogWarningOnGraph(LOCTEXT("FoliageDataRemovedFromSourceSkeleton", "Foliage data removed from source skeleton"), InContext);
 	}
 
-	if (Settings->Mode == EPVDistributionSettingsMode::HormoneBasedSettings)
+	if (Settings->Mode == EPVGrafterDistributionSettingsMode::HormoneBasedSettings)
 	{
 		const FPVGrafter::FHormoneBasedSettings::FDistributionSettings DistributionSettings = {
 			.EthyleneThreshold = Settings->HormoneBasedSettings.EthyleneThreshold,
@@ -232,24 +210,19 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 			.AxilAngleRampEffect = Settings->HormoneBasedSettings.AxilAngleRampEffect
 		};
 
-		const FPVGrafter::FMiscSettings MiscSettings = {
-			.RandomSeed = Settings->RandomSeed
-		};
-
 		FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 			OutCollection,
-			SourceSkeletonCollection,
 			SourceGraftCollections,
 			DistributionSettings,
 			PhyllotaxySettings,
 			ScaleSettings,
 			VectorSettings,
-			MiscSettings,
+			Settings->RandomSeed,
 			Settings->Conditions);
 	}
 	else
 	{
-		const FPVGrafter::FParametricSettings::FSpacingSettings SpacingSettings = {
+		const FParametricSettings::FSpacingSettings SpacingSettings = {
 			.BranchDensity = Settings->ParametricSettings.BranchDensity,
 			.RelativeStart = Settings->ParametricSettings.RelativeStart,
 			.RelativeEnd = Settings->ParametricSettings.RelativeEnd,
@@ -257,45 +230,40 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 			.StartGeneration = Settings->ParametricSettings.StartGeneration,
 			.LimitEndGeneration = Settings->ParametricSettings.LimitEndGeneration,
 			.EndGeneration = Settings->ParametricSettings.EndGeneration,
-			.SpacingBasis = Settings->ParametricSettings.SpacingBasis == EPVDistributionBasis::Plant
-			? FPVGrafter::FParametricSettings::EDistributionBasis::Plant
-			: FPVGrafter::FParametricSettings::EDistributionBasis::Branch,
+			.SpacingBasis = Settings->ParametricSettings.SpacingBasis == EPVGrafterDistributionBasis::Plant
+			? FParametricSettings::EDistributionBasis::Plant
+			: FParametricSettings::EDistributionBasis::Branch,
 			.SpacingRamp = &Settings->ParametricSettings.SpacingRamp
 		};
 
-		const FPVGrafter::FParametricSettings::FAngleSettings AngleSettings = {
+		const FParametricSettings::FAngleSettings AngleSettings = {
 			.Rotation = Settings->ParametricSettings.Rotation,
 			.AxilAngle = Settings->ParametricSettings.AxilAngle,
 			.RandomizeAxilAngleMinimum = Settings->ParametricSettings.RandomizeAxilAngleMinimum,
 			.RandomizeAxilAngleMaximum = Settings->ParametricSettings.RandomizeAxilAngleMaximum,
-			.AxilAngleRampBasis = Settings->ParametricSettings.AxilAngleRampBasis == EPVDistributionBasis::Plant
-			? FPVGrafter::FParametricSettings::EDistributionBasis::Plant
-			: FPVGrafter::FParametricSettings::EDistributionBasis::Branch,
+			.AxilAngleRampBasis = Settings->ParametricSettings.AxilAngleRampBasis == EPVGrafterDistributionBasis::Plant
+			? FParametricSettings::EDistributionBasis::Plant
+			: FParametricSettings::EDistributionBasis::Branch,
 			.AxilAngleRamp = &Settings->ParametricSettings.AxilAngleRamp
 		};
 
-		const FPVGrafter::FParametricSettings::FScaleSettings ScaleSettings = {
-			.ScaleRampBasis = Settings->ParametricSettings.ScaleRampBasis == EPVDistributionBasis::Plant
-			? FPVGrafter::FParametricSettings::EDistributionBasis::Plant
-			: FPVGrafter::FParametricSettings::EDistributionBasis::Branch,
+		const FParametricSettings::FScaleSettings ScaleSettings = {
+			.ScaleRampBasis = Settings->ParametricSettings.ScaleRampBasis == EPVGrafterDistributionBasis::Plant
+			? FParametricSettings::EDistributionBasis::Plant
+			: FParametricSettings::EDistributionBasis::Branch,
 			.BaseScale = Settings->ParametricSettings.BaseScale,
 			.RandomizeScaleAngleMinimum = Settings->ParametricSettings.RandomizeScaleAngleMinimum,
 			.RandomizeScaleAngleMaximum = Settings->ParametricSettings.RandomizeScaleAngleMaximum,
 			.ScaleRamp = &Settings->ParametricSettings.ScaleRamp
 		};
 
-		const FPVGrafter::FMiscSettings MiscSettings = {
-			.RandomSeed = Settings->RandomSeed
-		};
-
 		FPVGrafter::DistributeGraftWithParametricSettings(
 			OutCollection,
-			SourceSkeletonCollection,
 			SourceGraftCollections,
 			SpacingSettings,
 			AngleSettings,
 			ScaleSettings,
-			MiscSettings,
+			Settings->RandomSeed,
 			Settings->Conditions);
 	}
 
