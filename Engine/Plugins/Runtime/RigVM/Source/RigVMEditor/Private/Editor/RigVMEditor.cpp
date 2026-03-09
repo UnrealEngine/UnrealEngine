@@ -3821,7 +3821,13 @@ void FRigVMEditorBase::HandleVariableDroppedFromBlueprint(UObject* InSubject, FP
 	check(Controller);
 
 	FRigVMExternalVariable ExternalVariable = Controller->GetVariableByProperty(InVariableToDrop);
-	ensure(ExternalVariable.GetProperty() == InVariableToDrop);
+	if (!ExternalVariable.IsValid(true /* allow null ptr */))
+	{
+		// In some cases the variable property does not match because it comes from the SkeletalClass, not the GeneratedBlueprintClass (in the case of legacy)
+		// Let's fall back to looking by name
+		ExternalVariable = Controller->GetVariableByName(InVariableToDrop->GetFName());
+	}
+	
 	if (!ExternalVariable.IsValid(true /* allow null ptr */))
 	{
 		return;
