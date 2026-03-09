@@ -50,8 +50,6 @@ struct FVTUploadTileBufferExt
 /** Enumeration of staging buffer types used for upload to the VT physical texture. */
 enum class EVTUploadType
 {
-	/** Copy image data to a (batched) staging texture for upload. Requires immediate context Lock() but was the best path for D3D11 at some point. */
-	StagingTexture,
 	/** "Directly" upload image data. Internally the RHI will copy to staging memory. */
 	StagingCopy,
 	/** Stream image data directly into a persistent staging buffer for upload. This is the optimal path but is only available on some platforms. */
@@ -182,11 +180,6 @@ public:
 private:
 	/** Get a pool for a format and tile size. */
 	int32 GetOrCreatePoolIndex(EPixelFormat InFormat, uint32 InTileSize);
-
-	/** Legacy Finalize path that creates and locks as staging texture. */
-	void FinalizeWithLegacyCopyTexture(FRDGBuilder& GraphBuilder);
-	/** Finalize path that uses UpdateTexture2D. */
-	void FinalizeWithUpdateTexture(FRDGBuilder& GraphBuilder);
 
 	/** Description of a single allocated tile. Carries mutable state as tile moves from uploading to submitting to pending delete. */
 	struct FTileEntry
