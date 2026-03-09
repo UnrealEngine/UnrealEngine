@@ -853,6 +853,7 @@ static void RenderSceneToTexture(
 	ViewFamily.EngineShowFlags.SetVisualizeBuffer(true);
 	ViewFamily.EngineShowFlags.SetTonemapper(false);
 	ViewFamily.EngineShowFlags.SetScreenPercentage(false);
+	ViewFamily.EngineShowFlags.SetMegaLights(false);
 
 	FSceneViewStateReference ViewState;
 	ViewState.Allocate(Scene->GetFeatureLevel());
