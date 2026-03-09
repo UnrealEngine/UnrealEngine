@@ -129,10 +129,8 @@ struct FWorldConditionBase
 	/** @return The Instance data type of the condition. */
 	virtual TObjectPtr<const UStruct>* GetRuntimeStateType() const { return nullptr; }
 
-#if WITH_EDITOR
-	/** @return Description to be shown in the UI. */
+	/** @return Description to be shown in the UI or any debug tool. */
 	UE_API virtual FText GetDescription() const;
-#endif
 
 	/**
 	 * Initializes the condition to be used with a specific schema.

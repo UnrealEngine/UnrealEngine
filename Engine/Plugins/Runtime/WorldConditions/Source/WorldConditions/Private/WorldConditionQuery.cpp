@@ -478,7 +478,6 @@ bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer, const TSub
 }
 #endif
 
-#if WITH_EDITOR
 FText FWorldConditionQueryDefinition::GetDescription() const
 {
 	const FWorldConditionQuerySharedDefinition* Definition = SharedDefinition.GetPtr<FWorldConditionQuerySharedDefinition>();
@@ -555,7 +554,6 @@ FText FWorldConditionQueryDefinition::GetDescription() const
 
 	return FText::FromString(Builder.ToString());
 }
-#endif // WITH_EDITOR
 
 bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer, const EInitializationMode InitializationMode)
 {

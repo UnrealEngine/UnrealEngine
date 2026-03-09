@@ -258,10 +258,8 @@ struct FWorldConditionQueryDefinition
 	}
 #endif
 
-#if WITH_EDITOR
-	/** @returs description of the query expression. */
+	/** @returns description of the query expression. */
 	UE_API FText GetDescription() const;
-#endif
 
 	FWorldConditionQuerySharedDefinition* GetSharedDefinition() const
 	{

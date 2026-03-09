@@ -9,12 +9,14 @@ FWorldConditionBase::~FWorldConditionBase()
 	// Empty
 }
 
-#if WITH_EDITOR
 FText FWorldConditionBase::GetDescription() const
 {
+#if WITH_EDITORONLY_DATA
 	return StaticStruct()->GetDisplayNameText();
-}
+#else
+	return FText::FromString(StaticStruct()->GetAuthoredName());
 #endif
+}
 
 bool FWorldConditionBase::Initialize(const UWorldConditionSchema& Schema)
 {
