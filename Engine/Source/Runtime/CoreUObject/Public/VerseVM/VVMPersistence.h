@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Containers/SharedString.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "Templates/Function.h"
@@ -206,7 +207,7 @@ public:
 	/**
 	 * Event indicating when a persistent `var` is constructed (correlating directly with a call to `AddPersistentMap`)
 	 */
-	DECLARE_EVENT_ThreeParams(IVersePersistence, FOnPersistentMapConstructed, const FString& Path, const FString& RelativePath, EExternalAccess);
+	DECLARE_EVENT_FourParams(IVersePersistence, FOnPersistentMapConstructed, const FString& Path, const FString& RelativePath, EExternalAccess, const FString& MountPointName);
 	virtual FOnPersistentMapConstructed& OnPersistentMapConstructed() = 0;
 
 	DECLARE_EVENT_OneParam(IVersePersistence, FOnPersistentPairsUpdated, const TArray<FUpdatedPersistentPairSave>&);
