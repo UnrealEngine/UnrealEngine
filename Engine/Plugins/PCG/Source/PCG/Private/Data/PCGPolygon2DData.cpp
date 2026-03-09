@@ -278,6 +278,20 @@ void UPCGPolygon2DData::Serialize(FArchive& InArchive)
 	}
 }
 
+void UPCGPolygon2DData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(
+		sizeof(UE::Geometry::FGeneralPolygon2d) +
+		Polygon.GetAllocatedSize() +
+		sizeof(Transform) +
+		VertexEntryKeys.GetAllocatedSize() +
+		SegmentIndexToSegmentAndHoleIndices.GetAllocatedSize() +
+		SegmentAndHoleIndicesToSegmentIndex.GetAllocatedSize() +
+		sizeof(int));
+}
+
 void UPCGPolygon2DData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 {
 	Super::AddToCrc(Ar, bFullDataCrc);

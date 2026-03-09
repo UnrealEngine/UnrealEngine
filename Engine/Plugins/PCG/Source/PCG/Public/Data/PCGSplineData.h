@@ -40,6 +40,8 @@ class UPCGSplineData : public UPCGPolyLineData
 public:
 	UE_API UPCGSplineData();
 
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+
 	/**
 	 * Initialize a spline data from a Spline Component.
 	 */

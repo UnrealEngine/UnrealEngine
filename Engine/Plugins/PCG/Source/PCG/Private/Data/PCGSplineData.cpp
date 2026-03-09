@@ -15,6 +15,7 @@
 
 #include "Components/SplineComponent.h"
 #include "Serialization/ArchiveCrc32.h"
+#include "Serialization/ArchiveCountMem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSplineData)
 
@@ -44,6 +45,15 @@ UPCGSplineData::UPCGSplineData()
 {
 	check(Metadata);
 	Metadata->SetupDomain(PCGMetadataDomainID::Elements, /*bIsDefault=*/true);
+}
+
+void UPCGSplineData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	FArchiveCountMem Archive(this);
+	FPCGSplineStruct::StaticStruct()->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), &SplineStruct, /*Defaults*/nullptr);
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Archive.GetNum() + sizeof(FBox));
 }
 
 void UPCGSplineData::Initialize(const USplineComponent* InSpline)

@@ -76,6 +76,7 @@ public:
 
 	// ~Begin UObject interface
 	PCG_API virtual void Serialize(FArchive& InArchive) override;
+	PCG_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	// ~End UObject interface
 
 	// ~Begin UPCGData interface
