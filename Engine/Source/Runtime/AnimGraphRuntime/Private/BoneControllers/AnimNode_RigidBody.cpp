@@ -203,6 +203,7 @@ FAnimNode_RigidBody::FAnimNode_RigidBody()
 	, bTransferBoneVelocities(false)
 	, bFreezeIncomingPoseOnStart(false)
 	, bClampLinearTranslationLimitToRefPose(false)
+	, bAllowPoseScalePropagation(true)
 	, WorldSpaceMinimumScale(0.01f)
 	, EvaluationResetTime(0.01f)
 	, bEnabled(false)
@@ -696,7 +697,7 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 		const bool bUseDeferredSimulationTask =
 			((SimulationTiming == ESimulationTiming::Default) || bRBAN_DeferredSimulationForceDefault) ? bRBAN_DeferredSimulationDefault : (SimulationTiming == ESimulationTiming::Deferred);
 
-		bool bApplyBoneTransformScaleToOutputPose = CVarEnableRigidBodyNodePoseScalePropagation.GetValueOnAnyThread();
+		bool bApplyBoneTransformScaleToOutputPose = bAllowPoseScalePropagation && CVarEnableRigidBodyNodePoseScalePropagation.GetValueOnAnyThread();
 
 		FVector SimSpaceGravity(0.f);
 
@@ -2033,6 +2034,11 @@ void FAnimNode_RigidBody::PostSerialize(const FArchive& Ar)
 bool FAnimNode_RigidBody::IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones)
 {
 	return BaseBoneRef.IsValidToEvaluate(RequiredBones);
+}
+
+bool RigidBodyNodeIsPoseScalePropagationEnabledGlobally()
+{
+	return CVarEnableRigidBodyNodePoseScalePropagation.GetValueOnAnyThread();
 }
 
 #undef LOCTEXT_NAMESPACE

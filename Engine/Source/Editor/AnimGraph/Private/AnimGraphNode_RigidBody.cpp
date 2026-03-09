@@ -148,6 +148,27 @@ void UAnimGraphNode_RigidBody::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 				]
 			]
 		];
+
+	// Add per node check box for allowing bone transform scale propagation. This check box is hidden unless the the feature is enabled globally via CVar.
+	{
+		IDetailCategoryBuilder& SettingsCategory = DetailBuilder.EditCategory(TEXT("Settings"));
+		TSharedRef<IPropertyHandle> AllowPoseScalePropagationHandle = DetailBuilder.GetProperty(TEXT("Node.bAllowPoseScalePropagation"), GetClass());
+
+		TAttribute<EVisibility> VisiblityAttr = TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&UAnimGraphNode_RigidBody::ShouldShowPoseScalePropagationSettings));
+
+		SettingsCategory.AddCustomRow(AllowPoseScalePropagationHandle->GetPropertyDisplayName(), true)
+			.NameContent()
+			[
+				AllowPoseScalePropagationHandle->CreatePropertyNameWidget()
+			]
+			.ValueContent()
+			[
+				AllowPoseScalePropagationHandle->CreatePropertyValueWidget()
+			]
+			.Visibility(VisiblityAttr);
+
+		AllowPoseScalePropagationHandle->MarkHiddenByCustomization();
+	}
 }
 
 void UAnimGraphNode_RigidBody::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
@@ -205,6 +226,11 @@ bool UAnimGraphNode_RigidBody::AreAnyConstraintsHidden() const
 	}
 
 	return false;
+}
+
+EVisibility UAnimGraphNode_RigidBody::ShouldShowPoseScalePropagationSettings()
+{
+	return RigidBodyNodeIsPoseScalePropagationEnabledGlobally() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 #undef LOCTEXT_NAMESPACE

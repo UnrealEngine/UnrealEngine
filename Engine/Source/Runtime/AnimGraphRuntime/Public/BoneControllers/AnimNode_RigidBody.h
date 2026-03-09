@@ -320,6 +320,14 @@ public:
 	uint8 bClampLinearTranslationLimitToRefPose : 1;
 
 	/**
+		Allow / Prevent bone transform scales denfined in the input pose from being passed to the output pose. This setting is true by default 
+		but will only have an effect if bone scale propagation is enabled project wide with the p.RigidBodyNode.EnablePoseScalePropagation 
+		console variable. The details pannel checkbox will be hidden if the feature is not enabled.
+	*/
+	UPROPERTY(EditAnywhere, Category = Settings)
+	uint8 bAllowPoseScalePropagation : 1;
+
+	/**
 		For world-space simulations, if the magnitude of the component's 3D scale is less than WorldSpaceMinimumScale, do not update the node.
 	*/
 	UPROPERTY(EditAnywhere, Category = Settings)
@@ -645,3 +653,5 @@ inline FVector ConvertCSPositionToSimSpace(
 	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return InCSPosition;
 	}
 }
+
+ANIMGRAPHRUNTIME_API bool RigidBodyNodeIsPoseScalePropagationEnabledGlobally();
