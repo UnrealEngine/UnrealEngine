@@ -86,6 +86,9 @@ private:
 		FIntPoint TopCenter;
 		bool bTitleLeft = true;
 		int32 Padding = 2;
+		FLinearColor TitleColor = FLinearColor::White;
+		FLinearColor KeyTextColor = FLinearColor::White;
+		FLinearColor ValueTextColor = FLinearColor::White;
 	};
 
 	void DrawInfos(FCanvas* InCanvas, const FText& Title, const TArray<TPair<FText, FText>>& Infos, const FDrawInfoOptions& InDrawInfoOptions) const;

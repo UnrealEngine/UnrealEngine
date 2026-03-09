@@ -1,31 +1,44 @@
 // Copyright Epic Games, Inc.All Rights Reserved.
 
 #include "MetaHumanCharacterEditorViewportClient.h"
+
+#include "Animation/DebugSkelMeshComponent.h"
+#include "CanvasItem.h"
+#include "Components/LightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Containers/Ticker.h"
+#include "ContentStreaming.h"
+#include "EngineUtils.h"
+#include "Engine/Canvas.h"
+#include "Engine/Light.h"
 #include "MetaHumanCharacter.h"
-#include "MetaHumanCharacterEditorLog.h"
+#include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
+#include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorModule.h"
-#include "PreviewScene.h"
-#include "SceneView.h"
-#include "ContentStreaming.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "EngineUtils.h"
-#include "Engine/Light.h"
-#include "Components/LightComponent.h"
-#include "CanvasItem.h"
-#include "Engine/Canvas.h"
-#include "SkeletalDebugRendering.h"
-#include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEnvironmentLightRig.h"
-#include "Animation/DebugSkelMeshComponent.h"
-#include "Containers/Ticker.h"
 #include "PhysicsEngine/BoxElem.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
+#include "PreviewScene.h"
+#include "SceneView.h"
+#include "SkeletalDebugRendering.h"
+#include "Styling/StyleColors.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorViewportClient"
+
+namespace UE::MetaHuman::Private
+{
+	static const TArray<TPair<FText, FText>> DefaultShortcuts =
+	{
+		{ LOCTEXT("FocusPoint_ShortcutKey", "Focus Point"), LOCTEXT("FocusCamera_ShortcutValue", "RMB Click")},
+		{ LOCTEXT("OrbitCamera_ShortcutKey", "Orbit"), LOCTEXT("OrbitCamera_ShortcutValue", "RMB Drag")},
+		{ LOCTEXT("PanCamera_ShortcutKey", "Pan"), LOCTEXT("PanCamera_ShortcutValue", "MMB")},
+		{ LOCTEXT("ZoomCamera_ShortcutKey", "Zoom"), LOCTEXT("ZoomCamera_ShortcutValue", "Alt + RMB")}
+	};
+}
 
 FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	FEditorModeTools* InModeTools, 
@@ -90,6 +103,8 @@ FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	BodyBonesWorldTransforms.AddUninitialized(MetaHumanSkeletalMeshBodyComponent->GetNumComponentSpaceTransforms());
 	FaceBoneColors.AddUninitialized(MetaHumanSkeletalMeshFaceComponent->GetNumComponentSpaceTransforms());
 	BodyBoneColors.AddUninitialized(MetaHumanSkeletalMeshBodyComponent->GetNumComponentSpaceTransforms());
+
+	ClearShortcuts();
 }
 
 void FMetaHumanCharacterViewportClient::Tick(float InDeltaSeconds)
@@ -570,12 +585,12 @@ void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText
 	int32 Y = InDrawInfoOptions.TopCenter.Y;
 	const int32 Padding = InDrawInfoOptions.Padding;
 
-	FCanvasTextItem TextItem(FVector2D(X, Y), Title, GEngine->GetLargeFont(), FLinearColor::White);
+	FCanvasTextItem TextItem(FVector2D(X, Y), Title, GEngine->GetLargeFont(), InDrawInfoOptions.TitleColor);
 	if (InDrawInfoOptions.bTitleLeft)
 	{
 		TextItem.SetColor(FLinearColor::Transparent);
 		InCanvas->DrawItem(TextItem);
-		TextItem.SetColor(FLinearColor::White);
+		TextItem.SetColor(InDrawInfoOptions.TitleColor);
 		TextItem.bOutlined = true;
 		TextItem.Position.X -= TextItem.DrawnSize.X * DPIInvScale;
 		InCanvas->DrawItem(TextItem);
@@ -585,19 +600,20 @@ void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText
 		InCanvas->DrawItem(TextItem);
 	}
 
-	Y += TextItem.DrawnSize.Y * DPIInvScale + Padding;
+	Y += TextItem.DrawnSize.Y * DPIInvScale + Padding * 2;
 
 	for (const TPair<FText, FText>& Info : Infos)
 	{
 		FText Key = FText::Format(FText::FromString(TEXT("{0}: ")), Info.Get<0>());
-		FCanvasTextItem TextItemKey(FVector2D(X, Y), Key, GEngine->GetSmallFont(), FLinearColor::Transparent);
+		FCanvasTextItem TextItemKey(FVector2D(X, Y), Key, GEngine->GetSmallFont(), InDrawInfoOptions.KeyTextColor);
 		
+		TextItemKey.SetColor(FLinearColor::Transparent);
 		InCanvas->DrawItem(TextItemKey);
 		TextItemKey.Position.X -= TextItemKey.DrawnSize.X * DPIInvScale;
-		TextItemKey.SetColor(FLinearColor::Gray);
+		TextItemKey.SetColor(InDrawInfoOptions.KeyTextColor);
 		InCanvas->DrawItem(TextItemKey);
 
-		FCanvasTextItem TextItemValue(FVector2D(X, Y), Info.Get<1>(), GEngine->GetSmallFont(), FLinearColor::Gray);
+		FCanvasTextItem TextItemValue(FVector2D(X, Y), Info.Get<1>(), GEngine->GetSmallFont(), InDrawInfoOptions.ValueTextColor);
 		InCanvas->DrawItem(TextItemValue);
 
 		Y += TextItem.DrawnSize.Y * DPIInvScale + Padding;
@@ -722,9 +738,11 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			StatusInfos.Add({ LOCTEXT("RigStateKey", "Rig State"), RigStateTextValue });
 
 			FDrawInfoOptions DrawInfoOptions;
-			DrawInfoOptions.bTitleLeft = true;
+			DrawInfoOptions.bTitleLeft = false;
 			DrawInfoOptions.TopCenter.X = 140;
 			DrawInfoOptions.TopCenter.Y = 20;
+			DrawInfoOptions.KeyTextColor = FLinearColor::White;
+			DrawInfoOptions.ValueTextColor = FLinearColor::Gray;
 			DrawInfos(InCanvas, LOCTEXT("StatusTitle", "Status"), StatusInfos, DrawInfoOptions);
 		}
 
@@ -734,7 +752,9 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			DrawInfoOptions.bTitleLeft = false;
 			DrawInfoOptions.TopCenter.X = InViewport->GetSizeXY().X / InCanvas->GetDPIScale()  - 210;
 			DrawInfoOptions.TopCenter.Y = 20;
-			DrawInfos(InCanvas, LOCTEXT("ShortcutsTitle", "Shortcuts"), Shortcuts, DrawInfoOptions);
+			DrawInfoOptions.KeyTextColor = FLinearColor::White;
+			DrawInfoOptions.ValueTextColor = FStyleColors::AccentBlue.GetSpecifiedColor();
+			DrawInfos(InCanvas, LOCTEXT("ShortcutsTitle", "Hotkeys"), Shortcuts, DrawInfoOptions);
 		}
 
 		if(!FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled())
@@ -791,12 +811,15 @@ void FMetaHumanCharacterViewportClient::Draw(const FSceneView* View, FPrimitiveD
 
 void FMetaHumanCharacterViewportClient::ClearShortcuts()
 {
+	using namespace UE::MetaHuman::Private;
+
 	Shortcuts.Reset();
+	Shortcuts.Append(DefaultShortcuts);
 }
 
 void FMetaHumanCharacterViewportClient::SetShortcuts(const TArray<TPair<FText, FText>>& InShortcuts)
 {
-	Shortcuts = InShortcuts;
+	Shortcuts.Append(InShortcuts);
 }
 
 void FMetaHumanCharacterViewportClient::ShowFaceBonesOnCharacter(const bool InDrawFaceBones)

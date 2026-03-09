@@ -4,6 +4,7 @@
 #include "MetaHumanCharacterEditorToolTargetUtil.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
 #include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterEditorViewportClient.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "InteractiveToolManager.h"
 #include "InteractiveToolObjects.h"
@@ -14,6 +15,7 @@
 #include "ToolTargetManager.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "Components/DynamicMeshComponent.h"
+#include "EditorViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Misc/ITransaction.h"
@@ -544,6 +546,20 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 	ContourMechanic->Initialize(MetaHumanCharacter, MeshTargetScene);
 	
 	OnTargetMeshChange();
+
+	// Update shortcuts in viewport client
+	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
+	FMetaHumanCharacterViewportClient* MetaHumanCharacterViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
+	if (MetaHumanCharacterViewportClient)
+	{
+		MetaHumanCharacterViewportClient->SetShortcuts
+		(
+			{
+				{ LOCTEXT("AddKeyPointMH_ShortcutKey", "Add Key Point (MH)"), LOCTEXT("AddKeyPointMH_ShortcutValue", "CTRL + LMB Click") },
+				{ LOCTEXT("AddKeyPointMesh_ShortcutKey", "Add Key Point (Mesh)"), LOCTEXT("AddKeyPointMesh_ShortcutValue", "CTRL + RMB Click") },
+			}
+		);
+	}
 }
 
 void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutdownType)
@@ -594,6 +610,14 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 	
 	GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
 	
+	// Update shortcuts in viewport client
+	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
+	FMetaHumanCharacterViewportClient* MetaHumanCharacterViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
+	if (MetaHumanCharacterViewportClient)
+	{
+		MetaHumanCharacterViewportClient->ClearShortcuts();
+	}
+
 	Super::Shutdown(InShutdownType);
 }
 
