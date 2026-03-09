@@ -453,7 +453,7 @@ FDenoisingModulateFactors GetDenoisingModulateFactors(FMegaLightsMaterial Materi
 {
 	float3 SpecularEnv = EnvBRDF(Material.SpecularColor, Material.Roughness, NoV);
 	
-	// Hair should technically use the follow function, but it is expansive and does not improve visuals/stability. 
+	// Hair should technically use the follow function, but it is expensive and does not improve visuals/stability. 
 	#if 0
 	if (Material.bIsHair)
 	{
@@ -463,7 +463,8 @@ FDenoisingModulateFactors GetDenoisingModulateFactors(FMegaLightsMaterial Materi
 	#endif
 
 	FDenoisingModulateFactors Factors;
-	Factors.Diffuse = clamp(Material.DiffuseColor, 0.04f, 1.0f);
-	Factors.Specular = clamp(SpecularEnv, 0.02f, 1.0f);
+	// Reduce contrast in oder to reduce artifacts when filtering across different materials
+	Factors.Diffuse = lerp(0.04f, 1.0f, Material.DiffuseColor);
+	Factors.Specular = lerp(0.02f, 1.0f, SpecularEnv);
 	return Factors;
 }
