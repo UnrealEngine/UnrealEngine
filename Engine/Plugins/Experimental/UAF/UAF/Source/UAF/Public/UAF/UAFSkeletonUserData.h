@@ -22,7 +22,7 @@ class UUAFSkeletonUserData : public UAssetUserData
 public:
 	// Returns the UAF skeleton user data associated with the specified skeleton
 	// If one isn't set by the user, a new one is allocated on demand and cached
-	static UE_API UUAFSkeletonUserData* FromSkeleton(USkeleton& Skeleton);
+	static UE_API UUAFSkeletonUserData* FromSkeleton(TNonNullPtr<USkeleton> Skeleton);
 
 	// The default abstract skeleton label binding asset to use
 	UE_API UAbstractSkeletonLabelBinding* GetLabelBinding() const;

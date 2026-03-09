@@ -158,18 +158,18 @@ namespace UE::UAF::Private
 	}
 }
 
-UUAFSkeletonUserData* UUAFSkeletonUserData::FromSkeleton(USkeleton& Skeleton)
+UUAFSkeletonUserData* UUAFSkeletonUserData::FromSkeleton(TNonNullPtr<USkeleton> Skeleton)
 {
 	using namespace UE::UAF::Private;
 
-	UUAFSkeletonUserData* UserData = Cast<UUAFSkeletonUserData>(Skeleton.GetAssetUserDataOfClass(UUAFSkeletonUserData::StaticClass()));
+	UUAFSkeletonUserData* UserData = Cast<UUAFSkeletonUserData>(Skeleton->GetAssetUserDataOfClass(UUAFSkeletonUserData::StaticClass()));
 	if (UserData != nullptr && UserData->GetSetBinding() != nullptr)
 	{
 		// We found our user specified data and its valid
 		return UserData;
 	}
 
-	const TObjectKey<USkeleton> SkeletonKey(&Skeleton);
+	const TObjectKey<USkeleton> SkeletonKey(Skeleton);
 	const uint32 SkeletonKeyHash = GetTypeHash(SkeletonKey);
 
 	// No user specified data found on the skeleton itself
@@ -209,9 +209,9 @@ UUAFSkeletonUserData* UUAFSkeletonUserData::FromSkeleton(USkeleton& Skeleton)
 			UserData->SetBinding = NewObject<UAbstractSkeletonSetBinding>();
 			(void)UserData->SetBinding->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
 
-			UserData->SetBinding->SetSkeleton(&Skeleton);
+			UserData->SetBinding->SetSkeleton(Skeleton);
 
-			CachedData.Skeleton = &Skeleton;
+			CachedData.Skeleton = Skeleton;
 			CachedData.UserData = TStrongObjectPtr<UUAFSkeletonUserData>(UserData);
 		}
 

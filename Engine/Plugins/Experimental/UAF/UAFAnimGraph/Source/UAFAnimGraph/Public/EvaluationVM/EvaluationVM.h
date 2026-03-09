@@ -152,10 +152,10 @@ namespace UE::UAF
 	struct FEvaluationVM
 	{
 		UE_API FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& InReferencePose, int32 InCurrentLOD);
-		UE_API FEvaluationVM(EEvaluationFlags EvaluationFlags, const UAbstractSkeletonSetBinding& SetBinding, FName SetName, int32 CurrentLOD);
+		UE_API FEvaluationVM(EEvaluationFlags EvaluationFlags, TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName, int32 CurrentLOD);
 
 		// REMOVE ME: Exclusively for testing that before/after yields the same results
-		UE_API FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& IReferencePose, const UAbstractSkeletonSetBinding* SetBinding, FName SetName, int32 InCurrentLOD);
+		UE_API FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& IReferencePose, const UAbstractSkeletonSetBinding* SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName, int32 InCurrentLOD);
 
 		// Allow move
 		FEvaluationVM(FEvaluationVM&&) = default;
@@ -205,7 +205,7 @@ namespace UE::UAF
 
 		// Pushes a new binding and named set to evaluate with
 		// Returns true if we succeeded and the set exists in the specified binding, false otherwise
-		[[nodiscard]] UE_API bool PushEvaluationContext(const UAbstractSkeletonSetBinding& SetBinding, FName SetName);
+		[[nodiscard]] UE_API bool PushEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName);
 
 		// Pushes a new named set to evaluate with
 		// Returns true if we succeeded and the set exists in the currently active binding, false otherwise

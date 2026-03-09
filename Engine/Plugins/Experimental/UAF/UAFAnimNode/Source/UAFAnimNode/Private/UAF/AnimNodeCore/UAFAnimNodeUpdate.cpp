@@ -257,8 +257,9 @@ namespace UE::UAF
 
 		UAbstractSkeletonSetBinding* Binding = Args.GetSkeletonSetBinding();
 		FName SetName = Args.GetSkeletonSetName();
+		USkeletalMesh* SkeletalMesh = Args.GetSkeletalMesh();
 
-		FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, Binding, SetName, LOD);
+		FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, Binding, SkeletalMesh, SetName, LOD);
 		bool bHasValidOutput = false;
 
 		if (!EvaluationProgram.IsEmpty())

@@ -22,7 +22,7 @@ namespace UE::UAF
 	{
 	public:
 		UE_API FEvaluationTaskContext();
-		UE_API FEvaluationTaskContext(const UAbstractSkeletonSetBinding& SetBinding, FName SetName);
+		UE_API FEvaluationTaskContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName);
 
 		// Returns whether or not this context is valid
 		[[nodiscard]] UE_API bool IsValid() const;
@@ -32,6 +32,9 @@ namespace UE::UAF
 
 		// Returns the concrete skeleton we are evaluating with (or nullptr if we aren't valid)
 		[[nodiscard]] UE_API const USkeleton* GetSkeleton() const;
+
+		// Returns the skeletal mesh we are evaluating with, may be nullptr)
+		[[nodiscard]] UE_API const USkeletalMesh* GetSkeletalMesh() const;
 
 		// Returns the named set we are currently evaluating with (or nullptr if we aren't valid)
 		[[nodiscard]] UE_API const FAttributeNamedSetPtr& GetNamedSet() const;
@@ -47,6 +50,9 @@ namespace UE::UAF
 		// The set binding we are evaluating with
 		const UAbstractSkeletonSetBinding* SetBinding = nullptr;
 
+		// The target skeletal mesh with are evaluating with, may be nullptr
+		const USkeletalMesh* SkeletalMesh = nullptr;
+		
 		// The target skeleton we are evaluating with
 		const USkeleton* Skeleton = nullptr;
 

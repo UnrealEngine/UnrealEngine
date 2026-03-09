@@ -3,6 +3,7 @@
 #include "UAF/Attributes/AttributeBindingData.h"
 
 #include "Animation/BuiltInAttributeTypes.h"
+#include "Engine/SkeletalMesh.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
 #include "UAF/Attributes/EngineAttributes.h"
@@ -104,15 +105,12 @@ namespace UE::UAF
 		}
 
 		// Returns a partition per LOD
-		static TArray<FLODPartition> PartitionAttributes(const UAbstractSkeletonSetBinding& Binding, const TArray<FName>& SetNames, const TArray<UScriptStruct*>& AttributeTypes)
+		static TArray<FLODPartition> PartitionAttributes(TNonNullPtr<const UAbstractSkeletonSetBinding> Binding, const FReferenceSkeleton& RefSkeleton, const TArray<FName>& SetNames, const TArray<UScriptStruct*>& AttributeTypes)
 		{
-			const USkeleton* Skeleton = Binding.GetSkeleton();
-			const UAbstractSkeletonSetCollection* SetCollection = Binding.GetSetCollection();
+			const UAbstractSkeletonSetCollection* SetCollection = Binding->GetSetCollection();
 
-			const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
-
-			const TConstArrayView<FAbstractSkeleton_BoneBinding> BoneBindings = Binding.GetBoneBindings();
-			const TConstArrayView<FAbstractSkeleton_AttributeBinding> AttributeBindings = Binding.GetAttributeBindings();
+			const TConstArrayView<FAbstractSkeleton_BoneBinding> BoneBindings = Binding->GetBoneBindings();
+			const TConstArrayView<FAbstractSkeleton_AttributeBinding> AttributeBindings = Binding->GetAttributeBindings();
 
 			// TODO: Hook up LODs
 			const int32 NumLODs = 1;
@@ -213,7 +211,7 @@ namespace UE::UAF
 		}
 	}
 
-	FAttributeBindingData::FAttributeBindingData(const UAbstractSkeletonSetBinding& Binding)
+	FAttributeBindingData::FAttributeBindingData(TNonNullPtr<const UAbstractSkeletonSetBinding> Binding, const USkeletalMesh* SkeletalMesh)
 	{
 		using namespace Private;
 
@@ -221,20 +219,26 @@ namespace UE::UAF
 		// This reference is our external one that is creating this instance
 		AddRef();
 
-		const USkeleton* Skeleton = Binding.GetSkeleton();
+		const USkeleton* Skeleton = Binding->GetSkeleton();
+		if (!ensure(Skeleton)) // Considering the case where a user creates a binding for a skeleton and then the skeleton is deleted, maybe need a Binding->IsValid()? :/
+		{
+			return;
+		}
 
-		const TConstArrayView<FAbstractSkeleton_BoneBinding> BoneBindings = Binding.GetBoneBindings();
-		const TConstArrayView<FAbstractSkeleton_AttributeBinding> AttributeBindings = Binding.GetAttributeBindings();
+		const FReferenceSkeleton& SkeletonRefSkeleton = Skeleton->GetReferenceSkeleton();
+		const FReferenceSkeleton* SkeletalMeshRefSkeleton = SkeletalMesh ? &SkeletalMesh->GetRefSkeleton() : nullptr;
 
-		const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
+		const TConstArrayView<FAbstractSkeleton_BoneBinding> BoneBindings = Binding->GetBoneBindings();
+		const TConstArrayView<FAbstractSkeleton_AttributeBinding> AttributeBindings = Binding->GetAttributeBindings();
+
 
 		UScriptStruct* BoneTransformType = FBoneTransformAnimationAttribute::StaticStruct();
 
 		// Collect every set names and attribute type
-		const TArray<FName> SetNames = CollectSetNames(&Binding);
-		const TArray<UScriptStruct*> AttributeTypes = CollectAttributeTypes(RefSkeleton, AttributeBindings);
+		const TArray<FName> SetNames = CollectSetNames(Binding);
+		const TArray<UScriptStruct*> AttributeTypes = CollectAttributeTypes(SkeletonRefSkeleton, AttributeBindings);
 
-		const TArray<FLODPartition> LODPartitions = PartitionAttributes(Binding, SetNames, AttributeTypes);
+		const TArray<FLODPartition> LODPartitions = PartitionAttributes(Binding, SkeletonRefSkeleton, SetNames, AttributeTypes);
 
 		const int32 NumLODs = LODPartitions.Num();
 		const int32 NumNamedSets = SetNames.Num();
@@ -250,7 +254,7 @@ namespace UE::UAF
 			AttributeNamesByType.Reserve(NumAttributeTypes);
 
 			{
-				const TArray<FMeshBoneInfo>& BoneInfoList = RefSkeleton.GetRefBoneInfo();
+				const TArray<FMeshBoneInfo>& BoneInfoList = SkeletonRefSkeleton.GetRefBoneInfo();
 				const int32 NumSkeletonBones = BoneInfoList.Num();
 
 				TArray<FName>& BoneAttributeNames = AttributeNamesByType.Add(BoneTransformType);
@@ -329,7 +333,9 @@ namespace UE::UAF
 			// TODO: Should we cache all the user authored attributes within the same collection per named set? e.g. translation retarget
 			// This would avoid having 1 collection per authored type and reduce waste
 
-			const TArray<FTransform>& RefPose = Skeleton->GetRefLocalPoses();
+			const TArray<FTransform>& RefPose = SkeletalMeshRefSkeleton
+				? SkeletalMeshRefSkeleton->GetRefBonePose()
+				: SkeletonRefSkeleton.GetRefBonePose();
 
 			for (auto NamedSetIt = CreateNamedSetIterator(); NamedSetIt; ++NamedSetIt)
 			{
@@ -350,14 +356,36 @@ namespace UE::UAF
 					FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFrom(TypedSetIt->GetType()).To<FBoneTransformAnimationAttribute>();
 					TBoundValueMap<FBoneTransformAnimationAttribute>* DefaultValues = DefaultAttributeValues->GetBoundValueMaps().Add<FBoneTransformAnimationAttribute>(MappingKey);
 
-					// Set every value within our map
 					const int32 NumValues = DefaultValues->Num();
-					for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
-					{
-						FAttributeBindingIndex BindingIndex = TypedSetIt->GetBindingIndex(ValueIndex);
-						FSkeletonPoseBoneIndex SkeletonBoneIndex = BindingIndex.GetSkeletonBoneIndex();
 
-						(*DefaultValues)[ValueIndex] = FBoneTransformAnimationAttribute{ RefPose[SkeletonBoneIndex.GetInt()] };
+					// Set every value within our map
+					if (SkeletalMeshRefSkeleton)
+					{
+						for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
+						{
+							FAttributeBindingIndex BindingIndex = TypedSetIt->GetBindingIndex(ValueIndex);
+							FSkeletonPoseBoneIndex SkeletonBoneIndex = BindingIndex.GetSkeletonBoneIndex();
+
+							FName BoneName = SkeletonRefSkeleton.GetBoneName(SkeletonBoneIndex.GetInt());
+							int32 MeshBoneIndex = SkeletalMeshRefSkeleton->FindBoneIndex(BoneName);
+
+							SkeletonToMeshIndicesMap.Add(SkeletonBoneIndex, FMeshPoseBoneIndex(MeshBoneIndex));
+
+							if (MeshBoneIndex != INDEX_NONE)
+							{
+								(*DefaultValues)[ValueIndex] = FBoneTransformAnimationAttribute{ RefPose[MeshBoneIndex] };
+							}
+						}
+					}
+					else
+					{
+						for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
+						{
+							FAttributeBindingIndex BindingIndex = TypedSetIt->GetBindingIndex(ValueIndex);
+							FSkeletonPoseBoneIndex SkeletonBoneIndex = BindingIndex.GetSkeletonBoneIndex();
+
+							(*DefaultValues)[ValueIndex] = FBoneTransformAnimationAttribute{ RefPose[SkeletonBoneIndex.GetInt()] };
+						}
 					}
 
 					// Our set map has a reference to a typed set
@@ -371,7 +399,7 @@ namespace UE::UAF
 			}
 		}
 
-		BindingAsset = &Binding;
+		BindingAsset = Binding;
 	}
 
 	int32 FAttributeBindingData::NumNamedSets() const
@@ -456,16 +484,16 @@ namespace UE::UAF
 		UE::Private::FQueryableRefCountedObject::Release();
 	}
 
-	FAttributeBindingDataPtr MakeAttributeBindingData(const UAbstractSkeletonSetBinding& Binding)
+	FAttributeBindingDataPtr MakeAttributeBindingData(TNonNullPtr<const UAbstractSkeletonSetBinding> Binding, const USkeletalMesh* SkeletalMesh)
 	{
-		const USkeleton* Skeleton = Binding.GetSkeleton();
+		const USkeleton* Skeleton = Binding->GetSkeleton();
 
 		if (Skeleton == nullptr)
 		{
 			return FAttributeBindingDataPtr();
 		}
 
-		FAttributeBindingData* BindingData = new FAttributeBindingData(Binding);
+		FAttributeBindingData* BindingData = new FAttributeBindingData(Binding, SkeletalMesh);
 
 		// We already added the reference within the constructor
 		const bool bAddRef = false;
