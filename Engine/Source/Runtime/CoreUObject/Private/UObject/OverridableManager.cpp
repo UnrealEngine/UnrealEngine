@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/OverridableManager.h"
+#include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/PropertyNames.h"
@@ -273,13 +274,14 @@ EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Obje
 			{
 				if (Operation == EOverriddenPropertyOperation::Modified)
 				{
-					// We will walk through all sub-properties below, except for removed elements, so we test for those here.
-					FOverriddenPropertyNodeID NodeID(Property);
-					if (const FOverriddenPropertyNode* Node = OverriddenProperties->GetOverriddenPropertyNode(NodeID))
+					// We will walk through all sub-properties below, except for removed and added elements, so we test for those here.
+					FArchiveSerializedPropertyChain CurrentPropertyChain = Context.Path.ToSerializedPropertyChain();
+					if (const FOverriddenPropertyNode* Node = OverriddenProperties->GetOverriddenPropertyNode(&CurrentPropertyChain))
 					{
 						bHasOverrides |= Node->GetSubPropertyNodes().ContainsByPredicate([](const FOverriddenPropertyNode& SubNode)
 							{
-								return SubNode.GetOperation() == EOverriddenPropertyOperation::Remove;
+								return SubNode.GetOperation() == EOverriddenPropertyOperation::Remove || 
+									SubNode.GetOperation() == EOverriddenPropertyOperation::Add;
 							});
 					}
 				}
