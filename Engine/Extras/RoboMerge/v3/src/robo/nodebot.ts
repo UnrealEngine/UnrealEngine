@@ -2388,13 +2388,15 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 						  `in ${pending.action.branch.name} needs to be approved.\n\n` +
 						  approval.description
 
-			const opts: SlackMessage = { 
-				title:'', 
-				text: message, 
-				style: SlackMessageStyles.DANGER, 
+			const opts: SlackMessage = {
+				title:'',
+				text: message,
+				style: SlackMessageStyles.DANGER,
 				fields,
 				mrkdwn: true,
-				channel: approval.channelId
+				channel: approval.channelId,
+				cl: pending.change.cl,
+				target: pending.action.branch.upperName
 			}
 
 			this.slackMessages.postNonConflictMessage(opts)

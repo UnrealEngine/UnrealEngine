@@ -4,6 +4,7 @@ import { DEFAULT_BOT_SETTINGS, EdgeProperties, FunctionalTest, getRootDataClient
 import * as bent from 'bent'
 import { Perforce } from './test-perforce'
 import { GenericTargetTest } from './GenericTargetTest'
+import { Approval, ApprovalNonBlocking } from './tests/approval'
 import { BlockAssets } from './tests/block-assets'
 import { BlockIgnore } from './tests/block-ignore'
 import { BranchspecTest } from './tests/branchspec'
@@ -230,7 +231,10 @@ async function go() {
 
 		new ExcludeDescriptionsPerEdge(p4),
 		new SkipIfUnchanged(p4),
-		new TestEdgeBlockAssetsReconsider(p4)
+		new TestEdgeBlockAssetsReconsider(p4),
+		new Approval(p4),
+		new ApprovalNonBlocking(p4)  //55
+
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

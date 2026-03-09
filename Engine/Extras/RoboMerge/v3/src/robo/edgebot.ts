@@ -899,6 +899,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 							shelfCl: pending.newCl
 						});
 				}
+				return new EdgeIntegrationDetails('shelved', pending.newCl)
 			}
 			else if (pending.action.flags.has('#filter_blocked#')) {
 
