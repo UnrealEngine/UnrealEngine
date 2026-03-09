@@ -1878,10 +1878,7 @@ private:
 	{
 		static_assert(OtherMode == Mode, "You cannot create a shared reference or pointer of one mode with a type which inherits TSharedFromThis of another mode.");
 
-		if (!ReferenceController)
-		{
-			ReferenceController = InReferenceController;
-		}
+		ReferenceController = InReferenceController;
 	}
 
 public:
