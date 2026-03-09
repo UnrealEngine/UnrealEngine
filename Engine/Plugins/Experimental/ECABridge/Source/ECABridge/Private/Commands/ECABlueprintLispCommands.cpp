@@ -6342,7 +6342,7 @@ Literals:
   "hello"      - Strings
   true, false  - Booleans
   (vec x y z)  - Vector3
-  (rot p y r)  - Rotator
+  (rot r p y)  - Rotator (Roll Pitch Yaw)
   self         - Self reference
   nil          - Null value
 
@@ -6483,7 +6483,7 @@ Boolean:
 Vector Construction:
   (vec x y z)        - Make Vector (FVector)
   (vec2 x y)         - Make Vector2D
-  (rot pitch yaw roll) - Make Rotator
+  (rot roll pitch yaw) - Make Rotator
 
 Math Functions (use as regular function calls):
   (abs x)            - Absolute value
