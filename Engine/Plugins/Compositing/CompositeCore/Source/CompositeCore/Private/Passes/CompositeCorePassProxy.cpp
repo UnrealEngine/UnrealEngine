@@ -8,6 +8,7 @@
 #include "FXRenderingUtils.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "RHIDefinitions.h"
 #include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 
@@ -89,6 +90,13 @@ namespace UE
 			return FPassInputDeclArray{ FPassInputDecl{TInPlaceType<FPassInternalResourceDesc>(), FPassInternalResourceDesc{}} };
 		}
 	}
+}
+
+FRHISamplerState* UE::CompositeCore::FResourceMetadata::GetSamplerState() const
+{
+	return (Filter == SF_Point)
+		? TStaticSamplerState<SF_Point>::GetRHI()
+		: TStaticSamplerState<SF_Bilinear>::GetRHI();
 }
 
 FCompositeCorePassProxy::FCompositeCorePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs)

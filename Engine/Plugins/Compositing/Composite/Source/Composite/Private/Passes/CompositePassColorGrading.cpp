@@ -80,7 +80,8 @@ namespace UE::Composite::Private
 
 		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 		FCompositeColorGradingShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeColorGradingShader::FParameters>();
-		Parameters->Input = GetScreenPassTextureInput(Input, TStaticSamplerState<SF_Bilinear>::GetRHI());
+		FRHISamplerState* InputSampler = Metadata.GetSamplerState();
+		Parameters->Input = GetScreenPassTextureInput(Input, InputSampler);
 		Parameters->WorkingColorSpace = GDefaultWorkingColorSpaceUniformBuffer.GetUniformBufferRef();
 		Parameters->Global = FCompositeColorGradingShader::ToParameters(ColorGradingSettings.Global);
 		Parameters->Shadows = FCompositeColorGradingShader::ToParameters(ColorGradingSettings.Shadows);

@@ -94,6 +94,7 @@ public:
 			FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
 
 			FCompositeDistortionShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeDistortionShader::FParameters>();
+			// Always use bilinear: distortion resamples through a displacement LUT, mapping texels to fractional coordinates.
 			PassParameters->Input = GetScreenPassTextureInput(Input, TStaticSamplerState<SF_Bilinear>::GetRHI());
 			PassParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
 			if (ViewDistortionLUT.IsEnabled())

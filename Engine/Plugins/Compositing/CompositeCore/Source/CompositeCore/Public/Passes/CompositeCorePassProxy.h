@@ -21,6 +21,7 @@ struct FScreenPassTexture;
 struct FScreenPassRenderTarget;
 struct FPostProcessMaterialInputs;
 class FCompositeCorePassProxy;
+class FRHISamplerState;
 struct IPooledRenderTarget;
 class UTexture;
 class USceneCaptureComponent2D;
@@ -63,16 +64,23 @@ namespace UE
 			/** Source color encoding. */
 			EEncoding Encoding = EEncoding::Linear;
 
+			/** Sampler filter mode for the texture resource. */
+			ESamplerFilter Filter = SF_Bilinear;
+
+			/** Returns the RHI sampler state matching the Filter setting. */
+			COMPOSITECORE_API FRHISamplerState* GetSamplerState() const;
+
 			/** Debug name */
 			const TCHAR* DebugName = TEXT("CompositeTexture");
-			
+
 			/** Equality operator */
 			bool operator==(const FResourceMetadata& Other) const
 			{
 				return bInvertedAlpha == Other.bInvertedAlpha
 					&& bDistorted == Other.bDistorted
 					&& bPreExposed == Other.bPreExposed
-					&& Encoding == Other.Encoding;
+					&& Encoding == Other.Encoding
+					&& Filter == Other.Filter;
 
 				// DebugName is intentionally ignored
 			}

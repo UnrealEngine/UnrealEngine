@@ -514,6 +514,10 @@ UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 				FResourceMetadata Metadata = {};
 				Metadata.bDistorted = true;
 				Metadata.DebugName = TEXT("CompositePlateTex");
+				if (IsValid(Texture))
+				{
+					Metadata.Filter = (Texture->Filter == TF_Nearest) ? SF_Point : SF_Bilinear;
+				}
 
 				OutputTextureId = InContext.FindOrCreateExternalTexture(GetRenderTargetFn(), Metadata);
 
@@ -541,6 +545,7 @@ bool UCompositeLayerPlate::GetProxy(const UE::CompositeCore::FPassInputDecl& /*I
 		FResourceMetadata Metadata = {};
 		Metadata.bDistorted = true;
 		Metadata.DebugName = TEXT("CompositePlateTex");
+		Metadata.Filter = (Texture->Filter == TF_Nearest) ? SF_Point : SF_Bilinear;
 
 		TextureId = InContext.FindOrCreateExternalTexture(Texture, Metadata);
 		

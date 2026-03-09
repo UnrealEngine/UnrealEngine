@@ -84,7 +84,7 @@ namespace UE
 			FCompositeCoreMergeShader::FInputPassTextureParameters Parameters;
 
 			Parameters.Texture = Input.Texture.Texture;
-			Parameters.Sampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+			Parameters.Sampler = Input.Metadata.GetSamplerState();
 			Parameters.bInvertedAlpha = Input.Metadata.bInvertedAlpha;
 			Parameters.SourceEncoding = static_cast<uint32>(Input.Metadata.Encoding);
 			Parameters.Exposure = 1.0f;

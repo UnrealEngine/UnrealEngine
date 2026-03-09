@@ -96,6 +96,7 @@ namespace UE
 				FScreenPassRenderTarget Output = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("CompositeTextureDenoised")), FIntRect(FIntPoint::ZeroValue, TextureSize), ERenderTargetLoadAction::ENoAction);
 
 				FCompositePassDenoiseShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassDenoiseShader::FParameters>();
+				// Always use point sampling: denoising needs exact texel values for its spatial filter.
 				PassParameters->Input = GetScreenPassTextureInput(Input, TStaticSamplerState<SF_Point>::GetRHI());
 				PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(Output.Texture);
 
@@ -135,11 +136,12 @@ namespace UE
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 
-				const bool bSameSize = Output.ViewRect.Size() == Input.ViewRect.Size();
 				const FScreenPassTextureViewportParameters OutputParameters = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
 
+				FRHISamplerState* InputSampler = Metadata.GetSamplerState();
+
 				FCompositePassColorKeyerShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassColorKeyerShader::FParameters>();
-				PassParameters->Input = GetScreenPassTextureInput(Input, bSameSize ? TStaticSamplerState<SF_Point>::GetRHI() : TStaticSamplerState<SF_Bilinear>::GetRHI());
+				PassParameters->Input = GetScreenPassTextureInput(Input, InputSampler);
 				PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(Output.Texture);
 				PassParameters->Output = OutputParameters;
 				PassParameters->SvPositionToInputTextureUV = (
@@ -155,6 +157,7 @@ namespace UE
 	
 				FRDGTextureRef CleanPlateResource = nullptr;
 				PassParameters->CleanPlate.Texture = GSystemTextures.GetBlackDummy(GraphBuilder);
+				// Clean plate is a separate reference texture not driven by the input metadata; bilinear is always appropriate.
 				PassParameters->CleanPlate.Sampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 
 				TStrongObjectPtr<UTexture> CleanPlateTexturePtr = CleanPlateWeakPtr.Pin();

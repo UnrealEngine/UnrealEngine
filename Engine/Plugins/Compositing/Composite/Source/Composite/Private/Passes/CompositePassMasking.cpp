@@ -55,7 +55,7 @@ namespace UE
 			{
 				FCompositePassMaskingShader::FInputPassTextureParameters Parameters;
 				Parameters.Texture = Input.Texture.Texture;
-				Parameters.Sampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+				Parameters.Sampler = Input.Metadata.GetSamplerState();
 				Parameters.bInvertedAlpha = static_cast<uint32>(Input.Metadata.bInvertedAlpha);
 				Parameters.SourceEncoding = static_cast<uint32>(Input.Metadata.Encoding);
 
@@ -136,7 +136,10 @@ bool UCompositePassMasking::GetProxy(const UE::CompositeCore::FPassInputDecl& In
 
 	if (ensureMsgf(bValidTexture, TEXT("Texture is expected to be valid for active pass.")))
 	{
-		ResourceId TextureId = InContext.FindOrCreateExternalTexture(MaskTexture, { .DebugName = TEXT("MaskTexture") });
+		UE::CompositeCore::FResourceMetadata MaskMetadata = { .DebugName = TEXT("MaskTexture") };
+		MaskMetadata.Filter = (MaskTexture->Filter == TF_Nearest) ? SF_Point : SF_Bilinear;
+
+		ResourceId TextureId = InContext.FindOrCreateExternalTexture(MaskTexture, MaskMetadata);
 
 		FPassInputDecl MaskingTextureInput;
 		MaskingTextureInput.Set<FPassExternalResourceDesc>({ TextureId });

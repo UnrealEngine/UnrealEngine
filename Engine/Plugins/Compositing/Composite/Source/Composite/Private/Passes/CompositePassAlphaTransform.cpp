@@ -49,10 +49,10 @@ namespace UE
 					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, InputTexture.Texture->Desc, TEXT("AlphaTransformCompositePass"));
 				}
 
-				FRHISamplerState* BilinearClampSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+				FRHISamplerState* InputSampler = Metadata.GetSamplerState();
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 				FCompositePassAlphaTransformShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassAlphaTransformShader::FParameters>();
-				Parameters->Input = GetScreenPassTextureInput(InputTexture, BilinearClampSampler);
+				Parameters->Input = GetScreenPassTextureInput(InputTexture, InputSampler);
 				Parameters->SvPositionToInputTextureUV = (
 					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
 					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(InputTexture), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));

@@ -58,7 +58,8 @@ namespace UE
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 				FCompositeCenteredScaleShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeCenteredScaleShader::FParameters>();
-				Parameters->Input = GetScreenPassTextureInput(Input, TStaticSamplerState<SF_Bilinear>::GetRHI());
+				FRHISamplerState* InputSampler = Metadata.GetSamplerState();
+				Parameters->Input = GetScreenPassTextureInput(Input, InputSampler);
 				Parameters->SvPositionToOutputViewportUV = FScreenTransform::ChangeTextureBasisFromTo(
 					FScreenPassTextureViewport(Output),
 					FScreenTransform::ETextureBasis::TexelPosition,
