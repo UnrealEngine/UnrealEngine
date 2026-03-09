@@ -304,11 +304,14 @@ void UInteractiveToolManager::DeactivateToolInternal(EToolSide Side, EToolShutdo
 
 		bInToolShutdown = true;
 
+		// Stop any input behaviors first so that we don't have any pending termination callbacks post-Shutdown.
+		// Note that the deregister is done because a tool that generates a modal window during Shutdown
+		// could otherwise re-trigger input recapture, since modals continue pumping input messages.
 		InputRouter->ForceTerminateSource(ActiveLeftTool);
-
+		InputRouter->DeregisterSource(ActiveLeftTool);
+		
 		ActiveLeftTool->Shutdown(ShutdownType);
 
-		InputRouter->DeregisterSource(ActiveLeftTool);
 
 		UInteractiveTool* DoneTool = ActiveLeftTool;
 		ActiveLeftTool = nullptr;
