@@ -87,17 +87,23 @@ void UMeshComponent::SetMaterial(int32 ElementIndex, UMaterialInterface* Materia
 				}
 			}	
 
-			if (UMaterialInterface* PreviousMaterial = OverrideMaterials[ElementIndex].Get())
+			if (HasBegunPlay())
 			{
-				PreviousMaterial->OnRemovedAsOverride(GetOwner());
+				if (UMaterialInterface* PreviousMaterial = OverrideMaterials[ElementIndex].Get())
+				{
+					PreviousMaterial->OnRemovedAsOverride(GetOwner());
+				}
 			}
 
 			// Set the material and invalidate things
 			OverrideMaterials[ElementIndex] = Material;
 
-			if (Material)
+			if (HasBegunPlay())
 			{
-				Material->OnAssignedAsOverride(GetOwner());
+				if (Material)
+				{
+					Material->OnAssignedAsOverride(GetOwner());
+				}
 			}
 
 			// Precache PSOs again
@@ -190,11 +196,14 @@ void UMeshComponent::CleanUpOverrideMaterials()
 		//Remove the override material id that are superior to the static mesh materials number
 		int32 RemoveCount = NumOverrideMaterials - NumMaterials;
 
-		for (int32 MatIndex = NumMaterials; MatIndex < NumOverrideMaterials; MatIndex++)
+		if (HasBegunPlay())
 		{
-			if (UMaterialInterface* MatInterface = OverrideMaterials[MatIndex].Get())
+			for (int32 MatIndex = NumMaterials; MatIndex < NumOverrideMaterials; MatIndex++)
 			{
-				MatInterface->OnRemovedAsOverride(GetOwner());
+				if (UMaterialInterface* MatInterface = OverrideMaterials[MatIndex].Get())
+				{
+					MatInterface->OnRemovedAsOverride(GetOwner());
+				}
 			}
 		}
 
@@ -239,11 +248,14 @@ void UMeshComponent::EmptyOverrideMaterials()
 	bool bRefresh = false;
 	if (OverrideMaterials.Num())
 	{
-		for (int32 MatIndex = 0; MatIndex < OverrideMaterials.Num(); MatIndex++)
+		if (HasBegunPlay())
 		{
-			if (UMaterialInterface* MatInterface = OverrideMaterials[MatIndex].Get())
+			for (int32 MatIndex = 0; MatIndex < OverrideMaterials.Num(); MatIndex++)
 			{
-				MatInterface->OnRemovedAsOverride(GetOwner());
+				if (UMaterialInterface* MatInterface = OverrideMaterials[MatIndex].Get())
+				{
+					MatInterface->OnRemovedAsOverride(GetOwner());
+				}
 			}
 		}
 
@@ -271,6 +283,32 @@ void UMeshComponent::EmptyOverrideMaterials()
 bool UMeshComponent::HasOverrideMaterials()
 {
 	return OverrideMaterials.Num() > 0;
+}
+
+void UMeshComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	for (int32 MatIndex = 0; MatIndex < OverrideMaterials.Num(); MatIndex++)
+	{
+		if (UMaterialInterface* MatInterface = OverrideMaterials[MatIndex].Get())
+		{
+			MatInterface->OnAssignedAsOverride(GetOwner());
+		}
+	}
+}
+
+void UMeshComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	for (int32 MatIndex = 0; MatIndex < OverrideMaterials.Num(); MatIndex++)
+	{
+		if (UMaterialInterface* MatInterface = OverrideMaterials[MatIndex].Get())
+		{
+			MatInterface->OnRemovedAsOverride(GetOwner());
+		}
+	}
+
+	Super::EndPlay(EndPlayReason);
 }
 
 int32 UMeshComponent::GetNumMaterials() const
@@ -499,8 +537,6 @@ void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName
 			bDynamicSlotOverlayMaterialCreated = true;
 
 			UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(MaterialInterface, this);
-			DynamicMaterial->OnAssignedAsOverride(GetOwner());
-
 			MaterialSlotsOverlayMaterial[MaterialIndex] = DynamicMaterial;
 
 			return DynamicMaterial;
@@ -611,11 +647,6 @@ void UMeshComponent::BeginDestroy()
 {
 	for (int32 MatIndex = 0; MatIndex < OverrideMaterials.Num(); MatIndex++)
 	{
-		if (UMaterialInterface* MatInterface = OverrideMaterials[MatIndex].Get())
-		{
-			MatInterface->OnRemovedAsOverride(GetOwner());
-		}
-
 		OverrideMaterials[MatIndex] = nullptr;
 	}
 
