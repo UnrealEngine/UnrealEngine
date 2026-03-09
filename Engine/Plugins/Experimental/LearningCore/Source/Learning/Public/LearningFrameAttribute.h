@@ -464,6 +464,9 @@ namespace UE::Learning
 		/** Compute a quaternion from a rotation vector. Argument is assumed to have 3 channels. */
 		UE_API void QuatFromRotationVector(FFrameAttribute& Out, const FFrameAttribute& In);
 
+		/** Compute a quaternion from a set of basis directions. Arguments are assumed to have 3 channels. */
+		UE_API void QuatFromBasisDirections(FFrameAttribute& Out, const FFrameAttribute& Forward, const FFrameAttribute& Right, const FFrameAttribute& Up);
+
 		/** Computes the quaternion inverse multiplication of two frame attributes. Both arguments are assumed to have 4 channels. */
 		UE_API void QuatInvMul(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
 
@@ -576,6 +579,12 @@ namespace UE::Learning
 
 		/** Gets the scale part of a transform. Argument is assumed to have 10 channels. */
 		UE_API void TransformScale(FFrameAttribute& Out, const FFrameAttribute& In);
+
+		/** Applies the transform to a location */
+		UE_API void TransformApplyConstantLocation(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FVector3f& Rhs);
+
+		/** Applies the transform to a direction */
+		UE_API void TransformApplyConstantDirection(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FVector3f& Rhs);
 
 		/** Applies the transform to a vector */
 		UE_API void TransformConstantApply(FFrameAttribute& Out, const FTransform3f& Lhs, const FFrameAttribute& Rhs);
