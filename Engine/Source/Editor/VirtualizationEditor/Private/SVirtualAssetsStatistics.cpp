@@ -46,7 +46,7 @@ class SWidget;
 namespace
 {
 
-FString SingleDecimalFormat(double Value)
+static FString SingleDecimalFormat(double Value)
 {
 	const FNumberFormattingOptions NumberFormattingOptions = FNumberFormattingOptions()
 		.SetUseGrouping(true)
