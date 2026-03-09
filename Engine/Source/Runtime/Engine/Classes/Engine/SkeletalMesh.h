@@ -724,6 +724,7 @@ public:
     /** Warn if the platform supports the minimal number of per vertex bone weights */
 	ENGINE_API void ValidateBoneWeights(const ITargetPlatform* TargetPlatform);
 	ENGINE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	ENGINE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
 	ENGINE_API virtual void ClearAllCachedCookedPlatformData() override;
 #endif
 
@@ -2868,6 +2869,11 @@ private:
 #if WITH_EDITOR
 	/** Generate SkeletalMeshRenderData from ImportedModel */
 	ENGINE_API void CacheDerivedData(FSkinnedAssetCompilationContext* ContextPtr);
+	
+	/**
+	 * Caches derived renderable for cooked platforms currently active.
+	 */
+	ENGINE_API void PrepareDerivedDataForActiveTargetPlatforms();
 
 	/**
 	 * Initial step for the building process - Can't be done in parallel. USkinnedAsset Interface.

@@ -583,7 +583,8 @@ void FFinishBuildMorphTargetData::ApplyEditorData(USkeletalMesh * SkeletalMesh, 
 	//  which will cause a dead lock since the garbage collector already have the gc lock.
 	//
 	// TODO: remove the UMorphTarget object and replace the data in the import data of the skeletal mesh.
-	if (!IsInGameThread())
+	// During async loading, GC is always inactive so concerns above do not apply. Also, objects aren't yet visible to the game thread so everything should be safe.
+	if (!IsInGameThread() && !IsInAsyncLoadingThread())
 	{
 		UE_ASSET_LOG(LogSkeletalMesh, Display, SkeletalMesh, TEXT("Calling function FFinishBuildMorphTargetData::ApplyEditorData outside of the game thread is not safe and can deadlock or crash."));
 	}

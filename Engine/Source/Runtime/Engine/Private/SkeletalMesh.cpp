@@ -4137,6 +4137,27 @@ void USkeletalMesh::PostLoad()
 	Super::PostLoad();
 }
 
+#if WITH_EDITOR
+void USkeletalMesh::PrepareDerivedDataForActiveTargetPlatforms()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMesh::PrepareDerivedDataForActiveTargetPlatforms);
+
+	ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
+	ITargetPlatform* RunningPlatform = TargetPlatformManager.GetRunningTargetPlatform();
+	const TArray<ITargetPlatform*>& TargetPlatforms = TargetPlatformManager.GetActiveTargetPlatforms();
+	for (int32 PlatformIndex = 0; PlatformIndex < TargetPlatforms.Num(); ++PlatformIndex)
+	{
+		ITargetPlatform* Platform = TargetPlatforms[PlatformIndex];
+		if (Platform != RunningPlatform)
+		{
+			// Make sure to cache platform data so it doesn't happen lazily during serialization of the skeletal mesh
+			constexpr bool bIsSerializeSaving = false;
+			::GetPlatformSkeletalMeshRenderData(this, Platform, bIsSerializeSaving);
+		}
+	}
+}
+#endif
+
 void USkeletalMesh::ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 {
 #if WITH_EDITOR
@@ -4187,6 +4208,9 @@ void USkeletalMesh::ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Contex
 			CacheDerivedData(&Context);
 			Context.bHasCachedDerivedData = true;
 		}
+
+		// Additionally cache derived data for any other platforms we care about.
+		PrepareDerivedDataForActiveTargetPlatforms();
 	}
 
 	// check the MinLOD values are all within range
@@ -5682,11 +5706,21 @@ void USkeletalMesh::ValidateBoneWeights(const ITargetPlatform* TargetPlatform)
 
 void USkeletalMesh::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
+}
+
+bool USkeletalMesh::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
+{
+	if (IsCompiling())
+	{
+		return false;
+	}
+
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
 	// Make sure to cache platform data so it doesn't happen lazily during serialization of the skeletal mesh
 	constexpr bool bIsSerializeSaving = false;
 	::GetPlatformSkeletalMeshRenderData(this, TargetPlatform, bIsSerializeSaving);
 	ValidateBoneWeights(TargetPlatform);
+	return true;
 }
 
 void USkeletalMesh::ClearAllCachedCookedPlatformData()
