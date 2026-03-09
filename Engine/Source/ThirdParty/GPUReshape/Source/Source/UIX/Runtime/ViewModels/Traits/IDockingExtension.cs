@@ -32,7 +32,8 @@ namespace Studio.ViewModels.Traits
     {
         Left,
         Right,
-        Bottom
+        BottomLeft,
+        BottomRight
     }
     
     public interface IDockingExtension

@@ -1,3 +1,0 @@
-# Scratch
-
-Various unorganized thoughts.
