@@ -23,8 +23,6 @@ struct FGeometryMaskLevelState
 {
 	GENERATED_BODY()
 
-	UE_API FGeometryMaskLevelState();
-
 	/** All the canvases in the level */
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UGeometryMaskCanvas>> NamedCanvases;
@@ -36,20 +34,11 @@ struct FGeometryMaskLevelState
 	UPROPERTY()
 	TObjectPtr<UTextureRenderTarget2DArray> RenderTarget;
 
-	const TSharedRef<FGeometryMaskCanvasSharedData>& GetSharedData() const
-	{
-		return SharedData;
-	}
-
 	/** Returns the index to the first available slice in the render target */
 	int32 AcquireAvailableSliceIndex();
 
 	/** Cleans up all canvases that were registered but are no longer being used by any of the registered mask clients */
 	void CleanupUnusedCanvases();
-
-private:
-	/** Shared data for canvases that use the render target */
-	TSharedRef<FGeometryMaskCanvasSharedData> SharedData;
 };
 
 /** Updates the canvases. */
@@ -59,6 +48,8 @@ class UGeometryMaskWorldSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 
 public:
+	UGeometryMaskWorldSubsystem();
+
 	/** Retrieves a Canvas, uniquely identified by this world and the canvas name. */
 	UE_API UGeometryMaskCanvas* GetNamedCanvas(const ULevel* InLevel, FName InName);
 
@@ -108,6 +99,9 @@ private:
 
 	UPROPERTY()
 	TMap<TWeakObjectPtr<const ULevel>, FGeometryMaskLevelState> LevelStates;
+
+	/** Shared data for canvases of the world presented */
+	TSharedRef<FGeometryMaskCanvasSharedData> SharedData;
 };
 
 #undef UE_API

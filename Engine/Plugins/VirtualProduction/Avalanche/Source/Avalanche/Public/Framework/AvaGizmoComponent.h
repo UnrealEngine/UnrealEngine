@@ -130,6 +130,7 @@ public:
 	void SetMaterialToDefault();
 
 	/** Set the material to a see through one. */
+	UE_DEPRECATED(5.8, "SetMaterialToSeeThrough deprecated. Unused.")
 	void SetMaterialToSeeThrough();
 
 	/** Whether the primitive component should cast a shadow or not. */

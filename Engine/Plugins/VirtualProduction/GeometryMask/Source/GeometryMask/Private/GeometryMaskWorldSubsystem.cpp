@@ -62,17 +62,10 @@ FGeometryMaskLevelState& UGeometryMaskWorldSubsystem::FindOrAddLevelState(const 
 		LevelState->RenderTarget->bCanCreateUAV = true;
 		LevelState->RenderTarget->bTargetArraySlicesIndependently = true;
 
-		constexpr int32 Width = 1920;
-		constexpr int32 Height = 1080;
 		constexpr int32 Slices = 1;
-		LevelState->RenderTarget->Init(Width, Height, Slices, PF_R16F);
+		LevelState->RenderTarget->Init(FMath::Max(1, SharedData->TextureSize.X), FMath::Max(1, SharedData->TextureSize.Y), Slices, PF_R16F);
 	}
 	return *LevelState;
-}
-
-FGeometryMaskLevelState::FGeometryMaskLevelState()
-	: SharedData(MakeShared<FGeometryMaskCanvasSharedData>())
-{
 }
 
 int32 FGeometryMaskLevelState::AcquireAvailableSliceIndex()
@@ -154,6 +147,11 @@ void FGeometryMaskLevelState::CleanupUnusedCanvases()
 	}
 }
 
+UGeometryMaskWorldSubsystem::UGeometryMaskWorldSubsystem()
+	: SharedData(MakeShared<FGeometryMaskCanvasSharedData>())
+{
+}
+
 UGeometryMaskCanvas* UGeometryMaskWorldSubsystem::GetNamedCanvas(const ULevel* InLevel, FName InName)
 {
 	return GetNamedCanvas(InLevel, InName, /*MaskClient*/nullptr);
@@ -197,7 +195,7 @@ UGeometryMaskCanvas* UGeometryMaskWorldSubsystem::GetNamedCanvas(const ULevel* I
 	InitParams.CanvasName = InName;
 	InitParams.RenderTarget = LevelState.RenderTarget;
 	InitParams.SliceIndex = LevelState.AcquireAvailableSliceIndex();
-	InitParams.SharedData = LevelState.GetSharedData();
+	InitParams.SharedData = SharedData;
 
 	NewCanvas->Initialize(InitParams);
 	OnGeometryMaskCanvasCreatedDelegate.Broadcast(NewCanvas);

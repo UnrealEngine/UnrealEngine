@@ -120,7 +120,7 @@ const TSharedPtr<FGeometryMaskCanvasSharedData>& UGeometryMaskCanvasResource::Ge
 
 bool UGeometryMaskCanvasResource::UpdateViewportSize()
 {
-	if (!RenderTarget || !SharedData.IsValid())
+	if (!SharedData.IsValid())
 	{
 		return false;
 	}
@@ -162,7 +162,7 @@ bool UGeometryMaskCanvasResource::UpdateViewportSize()
 
 	SharedData->TextureSize = FIntPoint(SizeX, SizeY);
 
-	if (RenderTarget->SizeX == SizeX && RenderTarget->SizeY == SizeY)
+	if (!RenderTarget || (RenderTarget->SizeX == SizeX && RenderTarget->SizeY == SizeY))
 	{
 		return false;
 	}
@@ -341,7 +341,6 @@ void UGeometryMaskCanvasResource::Draw(const ULevel* InLevel, FSceneView& InView
 		// Update viewport size
 		if (UpdateViewportSize())
 		{
-			FlushRenderingCommands();
 			Canvas->SetRenderTarget_GameThread(RenderTarget->GameThread_GetRenderTargetResource());
 		}
 

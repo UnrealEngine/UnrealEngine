@@ -329,36 +329,25 @@ void UAvaGizmoComponent::SetMaterial(UMaterialInterface* InMaterial)
 	if (Material != InMaterial)
 	{
 		Material = InMaterial;
-		if (Material)
-		{
-			ApplyToEachPrimitiveComponent(
+		ApplyToEachPrimitiveComponent(
 			[Material = Material](UPrimitiveComponent* InComponent)
+			{
+				for (int32 MaterialIdx = 0; MaterialIdx < InComponent->GetNumMaterials(); ++MaterialIdx)
 				{
-					for (int32 MaterialIdx = 0; MaterialIdx < InComponent->GetNumMaterials(); ++MaterialIdx)
-					{
-						InComponent->SetMaterial(MaterialIdx, Material);
-					}
-				});
-		}
+					InComponent->SetMaterial(MaterialIdx, Material);
+				}
+			});
 	}
 }
 
 void UAvaGizmoComponent::SetMaterialToDefault()
 {
-	static constexpr const TCHAR* MaterialPath = TEXT("Material'/Engine/EngineMaterials/DefaultMaterial.DefaultMaterial'");
-	if (UMaterialInterface* FoundMaterial = LoadObject<UMaterialInterface>(GetTransientPackage(), MaterialPath))
-	{
-		SetMaterial(FoundMaterial);
-	}
+	SetMaterial(nullptr);
 }
 
 void UAvaGizmoComponent::SetMaterialToSeeThrough()
 {
-	static constexpr const TCHAR* MaterialPath = TEXT("Material'/Avalanche/M_SeeThrough.M_SeeThrough'");
-	if (UMaterialInterface* FoundMaterial = LoadObject<UMaterialInterface>(GetTransientPackage(), MaterialPath))
-	{
-		SetMaterial(FoundMaterial);
-	}
+	SetMaterial(nullptr);
 }
 
 bool UAvaGizmoComponent::CastsShadow() const
