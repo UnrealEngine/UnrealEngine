@@ -571,6 +571,7 @@ private:
 protected:
 	
 	CONTROLRIG_API virtual void EmitPostConstructionEventFinished();
+	CONTROLRIG_API void SendSelectionBeforeInitNotifications();
 
 #if RIGVM_TRACE_ENABLED
 public:
@@ -643,6 +644,8 @@ protected:
 
 
 	mutable FRigElementKeyRedirector ElementKeyRedirector;
+	
+	TArray<FRigHierarchyKey> SelectionBeforeInit;
 
 public:
 
