@@ -258,9 +258,9 @@ void FSanitizer::AbortTransaction(TransactionID ID)
 
 	for (FTransaction* Transaction = CurrentTransaction; Transaction; Transaction = Transaction->Parent)
 	{
-		// TODO(SOL-8992): FIntervalTree::Contains() may incorrectly return
-		// false if the queried interval starts outside of an interval added by
-		// FIntervalTree::Insert() but still overlaps an inserted interval.
+		// TODO(SOL-8992): TIntervalTree::Get() may incorrectly return
+		// null if the queried interval starts outside of an interval added by
+		// TIntervalTree::Insert() but still overlaps an inserted interval.
 		// Fix this.
 		if (FCallstackTree::FHandle const* const ClosedWriteCallstack = Transaction->ClosedWrites.Get(Ptr, Size);
 			AUTORTFM_UNLIKELY(ClosedWriteCallstack))

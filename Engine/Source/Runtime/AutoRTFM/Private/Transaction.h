@@ -6,12 +6,11 @@
 
 #include "AutoRTFM.h"
 #include "HitSet.h"
-#include "IntervalTree.h"
 #include "IntrusivePool.h"
+#include "MemoryTracker.h"
 #include "Stack.h"
 #include "StackRange.h"
 #include "TaskArray.h"
-#include "Utils.h"
 #include "WriteLog.h"
 
 namespace AutoRTFM
@@ -132,7 +131,7 @@ private:
 	TStack<const void*, 1> DeferredPopAllOnAbortHandlers;
 
 	FHitSet HitSet;
-	FIntervalTree NewMemoryTracker;
+	FMemoryTracker NewMemoryTracker;
 	FWriteLog WriteLog;
 	FStackRange StackRange;
 	TransactionID ID = 0;
