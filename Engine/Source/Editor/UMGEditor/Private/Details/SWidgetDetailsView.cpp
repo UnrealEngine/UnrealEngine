@@ -536,14 +536,24 @@ bool SWidgetDetailsView::IsSingleObjectSelected() const
 void SWidgetDetailsView::HandleNameTextChanged(const FText& Text)
 {
 	FText OutErrorMessage;
-	if ( !HandleVerifyNameTextChanged(Text, OutErrorMessage) )
+	if ( HandleVerifyNameTextChanged(Text, OutErrorMessage) )
 	{
-		NameTextBox->SetError(OutErrorMessage);
+		OutErrorMessage = FText::GetEmpty();
 	}
-	else
-	{
-		NameTextBox->SetError(FText::GetEmpty());
-	}
+
+	// We delay the error message to be sure we are outside of attribute processing.
+	// Otherwise, we might add or remove a widget (the error reporting one) which is not allowed during Prepass
+	TWeakPtr<SEditableTextBox> WeakNameTextBox = NameTextBox;
+	RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateLambda(
+		[OutErrorMessage = MoveTemp(OutErrorMessage), WeakNameTextBox = MoveTemp(WeakNameTextBox)](double InCurrentTime, float InDeltaTime)
+		{
+			if (TSharedPtr<SEditableTextBox> NameTextBox = WeakNameTextBox.Pin())
+			{
+				NameTextBox->SetError(OutErrorMessage);
+			}
+			return EActiveTimerReturnType::Stop;
+		})
+	);
 }
 
 bool SWidgetDetailsView::HandleVerifyNameTextChanged(const FText& InText, FText& OutErrorMessage)
