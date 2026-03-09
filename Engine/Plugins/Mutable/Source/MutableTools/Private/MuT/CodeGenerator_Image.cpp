@@ -2011,6 +2011,8 @@ namespace UE::Mutable::Private
 		GenerateExternal(ExtensionResult, Options, InNode->Node);
 
 		Result.op = ExtensionResult.Op;
+		Result.Parameter = false;
+		Result.bCanMulticompose = false;
 	}
 
 	

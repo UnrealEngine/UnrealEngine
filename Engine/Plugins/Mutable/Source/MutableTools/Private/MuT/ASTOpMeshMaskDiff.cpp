@@ -159,7 +159,7 @@ namespace UE::Mutable::Private
 		}
 
 		// If we didn't optimize the fragment, see ifg we can optimize the source.
-		if (!ResultOp)
+		if (!ResultOp && Source)
 		{
 			EOpType SourceType = Source->GetOpType();
 			switch (SourceType)

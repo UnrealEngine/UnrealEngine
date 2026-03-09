@@ -106,9 +106,6 @@ namespace UE::Mutable::Private
 			External->Type = EOpType::IS_EXTERNAL;
 		}
 		
-		FMeshGenerationResult Result;
-		Result.MeshOp = External;
-
 		const int32 NumInputs = ExternalNode->Inputs.Num();
     			
 		External->Inputs.Reserve(NumInputs);
@@ -128,9 +125,28 @@ namespace UE::Mutable::Private
 					UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>();
     					
 				FMeshTask Task = GenerateMesh(MeshStaticOptions, MeshDynamicOptions, static_pointer_cast<NodeMesh>(Input));
-				Task.Wait();
+				
+				if (WaitCallback.IsSet())
+				{
+					while (!Task.IsCompleted())
+					{
+						WaitCallback();
+					}
+				}
+				
+				FMeshGenerationResult MeshResult = Task.GetResult();
 
-				External->Inputs.Add(ASTChild(External.get() ,Task.GetResult().MeshOp));
+				External->Inputs.Add(ASTChild(External.get(), MeshResult.MeshOp));
+				
+				if (!OutResult.MeshGenerationResult.IsSet())
+				{
+					OutResult.MeshGenerationResult = FMeshGenerationResult();
+				}
+				
+				// Merge all generation results from all inputs.
+				OutResult.MeshGenerationResult->GeneratedLayouts.Append(MeshResult.GeneratedLayouts);
+				OutResult.MeshGenerationResult->LayoutOps.Append(MeshResult.LayoutOps);
+				OutResult.MeshGenerationResult->ExtraMeshLayouts.Append(MeshResult.ExtraMeshLayouts);
 			}
 			else if (Input->GetType()->IsA(NodeImage::GetStaticType()))
 			{
@@ -189,7 +205,13 @@ namespace UE::Mutable::Private
 				unimplemented(); // GenerateMutableSourceExtension has compiled an input type that is not supported.
 			}
 		}
-
+		
+		if (OutResult.MeshGenerationResult.IsSet())
+		{
+			OutResult.MeshGenerationResult->MeshOp = External;	
+			OutResult.MeshGenerationResult->BaseMeshOp = External;			
+		}
+		
 		OutResult.Op = External;
 	}
 

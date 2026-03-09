@@ -1715,6 +1715,12 @@ namespace UE::Mutable::Private
 				GenerateExternal(ExtensionResult, Options, Node->Node);
 
 				FMeshGenerationResult MeshResult;
+
+				if (ExtensionResult.MeshGenerationResult.IsSet())
+				{
+					MeshResult = ExtensionResult.MeshGenerationResult.GetValue();
+				}
+					
 				MeshResult.MeshOp = ExtensionResult.Op;
 					
 				return MeshResult;

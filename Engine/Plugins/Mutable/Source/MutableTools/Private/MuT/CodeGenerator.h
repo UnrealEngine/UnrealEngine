@@ -996,6 +996,9 @@ namespace UE::Mutable::Private
     	struct FExternalGenerationResult
     	{
     		Ptr<ASTOp> Op;
+    		
+    		// If set, at least one of the external operation inputs is a mesh
+    		TOptional<FMeshGenerationResult> MeshGenerationResult;
     	};
     	
     	typedef TMap<FGeneratedExternalCacheKey, FExternalGenerationResult> FGeneratedExternalMap;
