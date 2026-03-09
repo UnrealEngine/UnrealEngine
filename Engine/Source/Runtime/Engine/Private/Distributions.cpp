@@ -69,7 +69,6 @@ bool UDistribution::IsPostLoadThreadSafe() const
  */
 static void BuildConstantLookupTable( FDistributionLookupTable* OutTable, int32 ValuesPerEntry, const float* Values )
 {
-	check(IsInGameThread() || IsInAsyncLoadingThread());
 	check( OutTable != NULL );
 	check( Values != NULL );
 

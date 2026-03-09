@@ -9,6 +9,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/PackageReader.h"
+#include "Async/ParallelFor.h"
 #include "Containers/DirectoryTree.h"
 #include "Cooker/CookDependencyContext.h"
 #include "Cooker/CookPackageArtifacts.h"
@@ -159,6 +160,9 @@ void Register()
 
 namespace UE::EditorDomain
 {
+	
+// Enables/disables the parallel precalculation of class data digests (ease of use for debugging purposes).
+constexpr bool bPrecalculateDataForClassDigests = true;
 
 void PrecacheClassDigest(const FTopLevelAssetPath& ClassPath);
 
@@ -214,7 +218,7 @@ ESaveStorageResult SaveStorageResultFromString(FUtf8StringView Text)
 	return ESaveStorageResult::InvalidCode;
 }
 
-TArray<FGuid> GetCustomVersions(UClass& Class);
+TArray<FGuid, TInlineAllocator<1>> GetCustomVersions(UClass& Class, FCustomVersionsStripedMap* InOutCache = nullptr);
 TMap<FGuid, UObject*> FindCustomVersionCulprits(TConstArrayView<FGuid> UnknownGuids, UPackage* Package);
 void InitializeGlobalConstructClasses();
 
@@ -638,10 +642,11 @@ TOptional<FBlake3Hash> TryGetClassDigest(FTopLevelAssetPath ClassPath)
 class FPrecacheClassDigest
 {
 public:
-	FPrecacheClassDigest()
+	FPrecacheClassDigest(FCustomVersionsStripedMap* CustomVersionsCache = nullptr)
 		: ClassDigestsMap(GetClassDigests())
 		, ClassDigests(ClassDigestsMap.Map)
 		, AssetRegistry(IAssetRegistry::GetChecked())
+		, CustomVersionsCache(CustomVersionsCache)
 	{
 		ClassDigestsMap.Lock.WriteLock();
 	}
@@ -671,6 +676,7 @@ private:
 	FClassDigestMap& ClassDigestsMap;
 	TMap<FTopLevelAssetPath, FClassDigestData>& ClassDigests;
 	IAssetRegistry& AssetRegistry;
+	FCustomVersionsStripedMap* CustomVersionsCache;
 
 	// Scratch variables usable during GetRecursive; they are invalidated when a recursive call is made
 	FString NameStringBuffer;
@@ -821,7 +827,7 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 		// GetCustomVersions and CallDeclareConstructClasses can create the ClassDefaultObject, which can trigger
 		// LoadPackage, which can reenter this function recursively. We have to drop the lock to prevent a deadlock.
 		FUnlockScope UnlockScope(ClassDigestsMap.Lock);
-		FKnownCustomVersions::FindOrAddHandles(DigestData->CustomVersionHandles, GetCustomVersions(*StructAsClass));
+		FKnownCustomVersions::FindOrAddHandles(DigestData->CustomVersionHandles, GetCustomVersions(*StructAsClass, CustomVersionsCache));
 		StructAsClass->CallDeclareConstructClasses(ConstructClasses);
 	}
 	else
@@ -956,10 +962,10 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 }
 
 /** Try to add the FClassDigestData for each given class into the GetClassDigests map */
-void PrecacheClassDigests(TConstArrayView<FTopLevelAssetPath> ClassPaths)
+void PrecacheClassDigests(TConstArrayView<FTopLevelAssetPath> ClassPaths, FCustomVersionsStripedMap* CustomVersionsCache)
 {
 	SCOPED_EDITORDOMAINTIMER(EditorDomain::PrecacheClassDigests);
-	FPrecacheClassDigest Digester;
+	FPrecacheClassDigest Digester(CustomVersionsCache);
 	for (const FTopLevelAssetPath& ClassPath : ClassPaths)
 	{
 		if (!ClassPath.IsNull())
@@ -1085,9 +1091,14 @@ private:
 };
 
 /** Collect the CustomVersions that can be used by the given Class when it is saved */
-TArray<FGuid> GetCustomVersions(UClass& Class)
+TArray<FGuid, TInlineAllocator<1>> GetCustomVersions(UClass& Class, FCustomVersionsStripedMap* InOutCache)
 {
 	SCOPED_EDITORDOMAINTIMER(EditorDomain::GetCustomVersions);
+	TArray<FGuid, TInlineAllocator<1>> Guids;
+	if (InOutCache && InOutCache->FindAndApply(&Class, [&Guids](const TArray<FGuid, TInlineAllocator<1>>& Cached) { Guids = Cached; }))
+	{
+		return Guids;
+	}
 	FCustomVersionCollectorArchive Ar;
 	Class.CallDeclareCustomVersions(Ar);
 	// Default objects of blueprint classes are serialized during SavePackage with a special call to
@@ -1102,7 +1113,6 @@ TArray<FGuid> GetCustomVersions(UClass& Class)
 	{
 		Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	}
-	TArray<FGuid> Guids;
 	const FCustomVersionContainer& CustomVersions = Ar.GetCustomVersions();
 	Guids.Reserve(CustomVersions.GetAllVersions().Num());
 	for (const FCustomVersion& CustomVersion : CustomVersions.GetAllVersions())
@@ -1111,6 +1121,10 @@ TArray<FGuid> GetCustomVersions(UClass& Class)
 	}
 	Algo::Sort(Guids);
 	Guids.SetNum(Algo::Unique(Guids));
+	if (InOutCache)
+	{
+		InOutCache->Add(&Class, Guids);
+	}
 	return Guids;
 }
 
@@ -1434,7 +1448,50 @@ void ConstructTargetIterativeClassAllowList()
 	}
 
 	TArray<FTopLevelAssetPath> EnabledClassPathsArray = EnabledClassPaths.Array();
-	PrecacheClassDigests(EnabledClassPathsArray);
+
+	FCustomVersionsStripedMap CustomVersionsCache;
+	if (bPrecalculateDataForClassDigests)
+	{
+		TArray<UStruct*> NativeStructs;
+		{
+			SCOPED_EDITORDOMAINTIMER(CreateNativeCDOs);
+			// Gather the native structs on which PrecacheClassDigests operates on through GetRecursive.
+			for (const FTopLevelAssetPath& ClassPath : EnabledClassPathsArray)
+			{
+				if (FPackageName::IsScriptPackage(WriteToString<256>(ClassPath.GetPackageName())))
+				{
+					if (UStruct* Struct = FindObject<UStruct>(ClassPath))
+					{
+						NativeStructs.Add(Struct);
+						if (UClass* AsClass = Cast<UClass>(Struct))
+						{
+							// Create uninitialized CDOs serially that could be triggered by GetCustomVersions.
+							AsClass->GetDefaultObject();
+						}
+					}
+				}
+			}
+		}
+		{
+			SCOPED_EDITORDOMAINTIMER(CacheSchemasAndCustomVersions);
+			// Precalculate schema hashes and custom versions for use during PrecacheClassDigests.
+			// Both GetSchemaHash and GetCustomVersions are memoized.
+			ParallelFor(NativeStructs.Num(), [&NativeStructs, &CustomVersionsCache](int32 Index)
+			{
+				NativeStructs[Index]->GetSchemaHash(false);
+				if (UClass* AsClass = Cast<UClass>(NativeStructs[Index]))
+				{
+					GetCustomVersions(*AsClass, &CustomVersionsCache);
+				}
+			});
+		}
+		PrecacheClassDigests(EnabledClassPathsArray, &CustomVersionsCache);
+	}
+	else
+	{
+		PrecacheClassDigests(EnabledClassPathsArray);
+	}
+	
 	FClassDigestMap& ClassDigests = GetClassDigests();
 	{
 		FWriteScopeLock ClassDigestsScopeLock(ClassDigests.Lock);
