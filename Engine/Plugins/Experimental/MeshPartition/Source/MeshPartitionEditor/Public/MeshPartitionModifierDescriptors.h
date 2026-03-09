@@ -241,6 +241,13 @@ struct TIndexRange
 	int32 End = 0;
 };
 
+class IModifierResolver
+{
+public:
+	virtual MeshPartition::UModifierComponent* ResolveModifier(const MeshPartition::FModifierDesc& ModifierDesc) = 0;
+	virtual ~IModifierResolver() {};
+};
+
 struct FModifierGroup
 {
 public:
@@ -269,6 +276,8 @@ public:
 	{
 		return ShouldApplyInstanceBefore(InLayerPriorities, GetInstanceInfo(InInstanceIndex), GetInstanceInfo(InOtherInstanceIndex));
 	}
+
+	void SetModifierResolver(TSharedPtr<MeshPartition::IModifierResolver> InModifierResolver) { this->ModifierResolver = InModifierResolver; }
 
 	/** Returns true if the passed modifiers have a build dependency on each other. */
 	static bool HasDependency(const MeshPartition::FModifierDesc& InModifier, const MeshPartition::FModifierDesc& InOtherModifier);
@@ -468,6 +477,8 @@ private:
 
 	/** Group is prepared for use on the async threads. It is no longer permitted to use it to reference GT objects. */
 	bool bAsyncGroup = false;
+
+	TSharedPtr<MeshPartition::IModifierResolver> ModifierResolver;
 
 	EState CurrentState = EState::Uninitialized;
 	TOptional<MeshPartition::EBuildType> BuildType;

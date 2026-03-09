@@ -718,8 +718,19 @@ void FModifierGroup::ResolveModifierPtrs()
 	for (int32 ModifierIndex = 0; ModifierIndex < ModifierDescriptors.Num(); ModifierIndex++)
 	{
 		const MeshPartition::FModifierDesc& ModifierDesc = GetModifierDesc(FModifierIndex(ModifierIndex));
-		UObject* ModifierObject = ModifierDesc.ModifierPath.ResolveObject();
-		MeshPartition::UModifierComponent* ModifierComponent = Cast<MeshPartition::UModifierComponent>(ModifierObject);
+
+		MeshPartition::UModifierComponent* ModifierComponent = nullptr;
+		if (ModifierResolver)
+		{
+			ModifierComponent = ModifierResolver->ResolveModifier(ModifierDesc);
+		}
+		else
+		{
+			// default behavior is to resolve by path
+			UObject* ModifierObject = ModifierDesc.ModifierPath.ResolveObject();
+			ModifierComponent = Cast<MeshPartition::UModifierComponent>(ModifierObject);
+		}
+
 		if (ModifierComponent != nullptr)
 		{
 			ModifierPointers[ModifierIndex] = ModifierComponent;
