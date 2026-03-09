@@ -12,9 +12,11 @@
 
 namespace UE::AssetRegistry::Private { class FRWLockWithPriority; }
 namespace UE::AssetRegistry::Private { using FInterfaceRWLock = FRWLockWithPriority; }
+namespace UE::AssetRegistry::Private { template <typename TMutexType> class TTracingWriteScopeLock; }
+namespace UE::AssetRegistry::Private { template <typename TMutexType> class TTracingReadScopeLock; }
 namespace UE::AssetRegistry { template <typename TScopeLockType> class TRWScopeLockWithPriority; }
-namespace UE::AssetRegistry { using FInterfaceReadScopeLock = TRWScopeLockWithPriority<UE::TReadScopeLock<Private::FRWLockWithPriority>>; }
-namespace UE::AssetRegistry { using FInterfaceWriteScopeLock = TRWScopeLockWithPriority<UE::TWriteScopeLock<Private::FRWLockWithPriority>>; }
+namespace UE::AssetRegistry { using FInterfaceReadScopeLock = TRWScopeLockWithPriority<Private::TTracingReadScopeLock<Private::FRWLockWithPriority>>; }
+namespace UE::AssetRegistry { using FInterfaceWriteScopeLock = TRWScopeLockWithPriority<Private::TTracingWriteScopeLock<Private::FRWLockWithPriority>>; }
 namespace UE::AssetRegistry { using FInterfaceRWScopeLock = class FRWScopeLockWithPriority; }
 
 namespace UE::AssetRegistry::Private
@@ -75,6 +77,77 @@ private:
 	friend UE::AssetRegistry::FInterfaceRWScopeLock;
 	FTransactionallySafeRWLock Mutex;
 	std::atomic<int32> HighPriorityWaitersCount { 0 };
+};
+
+// Custom lock scopes to allow measuring lock contention
+template<typename MutexType>
+class TTracingReadScopeLock
+{
+public:
+	UE_NONCOPYABLE(TTracingReadScopeLock);
+
+	UE_NODISCARD_CTOR TTracingReadScopeLock(MutexType& InMutex)
+		: Mutex(&InMutex)
+	{
+		check(Mutex);
+		if (!Mutex->TryReadLock())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(InterfaceReadLockContention);
+			Mutex->ReadLock();
+		}
+	}
+
+	~TTracingReadScopeLock()
+	{
+		ReadUnlock();
+	}
+
+	void ReadUnlock()
+	{
+		if (Mutex)
+		{
+			Mutex->ReadUnlock();
+			Mutex = nullptr;
+		}
+	}
+
+private:
+	MutexType* Mutex;
+};
+
+template<typename MutexType>
+class TTracingWriteScopeLock
+{
+public:
+	UE_NONCOPYABLE(TTracingWriteScopeLock);
+
+	UE_NODISCARD_CTOR TTracingWriteScopeLock(MutexType& InMutex)
+		: Mutex(&InMutex)
+	{
+		check(Mutex);
+		if (!Mutex->TryWriteLock())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(InterfaceWriteLockContention);
+			Mutex->WriteLock();
+		}
+	}
+
+	~TTracingWriteScopeLock()
+	{
+		WriteUnlock();
+	}
+
+	void WriteUnlock()
+	{
+		if (Mutex)
+		{
+			Mutex->WriteUnlock();
+			Mutex = nullptr;
+		}
+	}
+
+private:
+	MutexType* Mutex;
 };
 
 enum ELockPriority : uint8
