@@ -53,7 +53,7 @@ bool UAudioModulationDestination::ClearModulator()
 	if (Modulator)
 	{
 		Modulator = nullptr;
-		Destination.UpdateModulators(TSet<const USoundModulatorBase*>{ });
+		Destination.SetModulators(TSet<const USoundModulatorBase*>{ });
 		return true;
 	}
 
@@ -109,7 +109,7 @@ bool UAudioModulationDestination::SetModulator(const USoundModulatorBase* InModu
 	if (InModulator)
 	{
 		Modulator = InModulator;
-		Destination.UpdateModulators(TSet<const USoundModulatorBase*>{ InModulator });
+		Destination.SetModulators(TSet<const USoundModulatorBase*>{ InModulator });
 		return true;
 	}
 

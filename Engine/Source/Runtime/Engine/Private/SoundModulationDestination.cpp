@@ -254,23 +254,25 @@ namespace Audio
 
 	void FModulationDestination::UpdateModulator(const USoundModulatorBase* InModulator)
 	{
-		UpdateModulators({ InModulator });
+		SetModulators({ InModulator });
 	}
 
 	void FModulationDestination::UpdateModulators(const TSet<TObjectPtr<USoundModulatorBase>>& InModulators)
 	{
-		TArray<TUniquePtr<Audio::IModulatorSettings>> ProxySettings;
-		Algo::TransformIf(
-			InModulators,
-			ProxySettings,
-			[](const USoundModulatorBase* Mod) { return Mod != nullptr; },
-			[](const USoundModulatorBase* Mod) { return Mod->CreateProxySettings(); }
-		);
-
-		UpdateModulatorsInternal(MoveTemp(ProxySettings));
+		SetModulators(InModulators);
 	}
 
 	void FModulationDestination::UpdateModulators(const TSet<USoundModulatorBase*>& InModulators)
+	{
+		SetModulators(InModulators);
+	}
+
+	void FModulationDestination::UpdateModulators(const TSet<const USoundModulatorBase*>& InModulators)
+	{
+		SetModulators(InModulators);
+	}
+
+	void FModulationDestination::SetModulators(const TSet<TObjectPtr<USoundModulatorBase>>& InModulators)
 	{
 		TArray<TUniquePtr<Audio::IModulatorSettings>> ProxySettings;
 		Algo::TransformIf(
@@ -283,7 +285,20 @@ namespace Audio
 		UpdateModulatorsInternal(MoveTemp(ProxySettings));
 	}
 
-	void FModulationDestination::UpdateModulators(const TSet<const USoundModulatorBase*>& InModulators)
+	void FModulationDestination::SetModulators(const TSet<USoundModulatorBase*>& InModulators)
+	{
+		TArray<TUniquePtr<Audio::IModulatorSettings>> ProxySettings;
+		Algo::TransformIf(
+			InModulators,
+			ProxySettings,
+			[](const USoundModulatorBase* Mod) { return Mod != nullptr; },
+			[](const USoundModulatorBase* Mod) { return Mod->CreateProxySettings(); }
+		);
+
+		UpdateModulatorsInternal(MoveTemp(ProxySettings));
+	}
+
+	void FModulationDestination::SetModulators(const TSet<const USoundModulatorBase*>& InModulators)
 	{
 		TArray<TUniquePtr<Audio::IModulatorSettings>> ProxySettings;
 		Algo::TransformIf(

@@ -2631,9 +2631,9 @@ namespace Audio
 
 	void FMixerSubmix::UpdateModulationSettings(const TSet<TObjectPtr<USoundModulatorBase>>& InOutputModulators, const TSet<TObjectPtr<USoundModulatorBase>>& InWetLevelModulators, const TSet<TObjectPtr<USoundModulatorBase>>& InDryLevelModulators)
 	{
-		VolumeMod.UpdateModulators(InOutputModulators);
-		WetLevelMod.UpdateModulators(InWetLevelModulators);
-		DryLevelMod.UpdateModulators(InDryLevelModulators);
+		VolumeMod.SetModulators(InOutputModulators);
+		WetLevelMod.SetModulators(InWetLevelModulators);
+		DryLevelMod.SetModulators(InDryLevelModulators);
 	}
 
 	void FMixerSubmix::SetModulationBaseLevels(float InVolumeModBaseDb, float InWetModBaseDb, float InDryModBaseDb)
