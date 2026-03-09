@@ -42,6 +42,13 @@ public:
 	/** Called on tick to process builders and call IncrementalBuild on them */
 	void IncrementalTextBuild();
 
+	/**
+	 * Executes any remaining text builds with no time budget. 
+	 * Warning: This can cause a hitch and should only be used when the result is needed immediately regardless of hitch.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Text 3D")
+	void BlockBuildTexts();
+
 	/** Returns true if there are Text3D components being built */
 	UFUNCTION(BlueprintPure, Category="Text 3D")
 	bool IsBuildingText() const;
@@ -58,12 +65,14 @@ protected:
 
 	//~ Begin FTickableGameObject
 	virtual bool IsTickable() const override;
+	virtual bool IsTickableInEditor() const override;
 	virtual void Tick(float InDeltaTime) override;
 	virtual TStatId GetStatId() const override;
 	//~ End FTickableGameObject
 
 	//~ Begin IText3DBuildSystemInterface
 	virtual bool IsBuildInProgress() const override;
+	virtual void FlushBuilds() override;
 	virtual void HidePrimitivesBeingBuilt(FSceneView& InSceneView) const override;
 	//~ End IText3DBuildSystemInterface
 

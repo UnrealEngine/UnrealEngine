@@ -85,10 +85,13 @@ void UText3DComponent::PostLoad()
 {
 	Super::PostLoad();
 	RefreshTypeface();
-	RequestUpdate(EText3DRendererFlags::All);
+
+	// Never perform immediate blocking builds in PostLoad
+	const bool bBlockingBuild = false;
+	RequestUpdate(EText3DRendererFlags::All, bBlockingBuild);
 }
 
-void UText3DComponent::RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate)
+void UText3DComponent::RequestUpdate(EText3DRendererFlags InFlags, TOptional<bool> bInBlockingBuild)
 {
 	if (InFlags != EText3DRendererFlags::None && !IsTemplate(RF_ClassDefaultObject))
 	{
@@ -96,7 +99,8 @@ void UText3DComponent::RequestUpdate(EText3DRendererFlags InFlags, bool bInImmed
 		{
 			if (UText3DBuildSystem* const BuildSystem = UText3DBuildSystem::Get(this))
 			{
-				BuildSystem->RequestTextBuild(this, InFlags, bInImmediate);
+				const bool bBlockingBuild = bInBlockingBuild.Get(bUseBlockingBuild);
+				BuildSystem->RequestTextBuild(this, InFlags, bBlockingBuild);
 			}
 		}
 		else
@@ -1227,6 +1231,11 @@ void UText3DComponent::FinishBuild(EText3DRendererFlags InFlags)
 void UText3DComponent::CancelBuild()
 {
 	bIsUpdatingText = false;
+}
+
+void UText3DComponent::SetUseBlockingBuild(bool bInUseBlockingBuild)
+{
+	bUseBlockingBuild = bInUseBlockingBuild;
 }
 
 void UText3DComponent::OnVisibilityChanged()

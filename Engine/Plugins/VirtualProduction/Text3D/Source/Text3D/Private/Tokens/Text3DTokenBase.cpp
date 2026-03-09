@@ -47,7 +47,7 @@ void UText3DTokenBase::OnTokenPropertiesChanged()
 	{
 		if (UText3DComponent* Text3DComponent = GetTypedOuter<UText3DComponent>())
 		{
-			Text3DComponent->RequestUpdate(EText3DRendererFlags::All, /** Immediate */false);
+			Text3DComponent->RequestUpdate(EText3DRendererFlags::All);
 		}
 	}
 }

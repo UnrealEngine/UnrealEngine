@@ -36,7 +36,7 @@ void UText3DDefaultStyleExtension::SetStyleSet(UText3DStyleSet* InStyleSet)
 void UText3DDefaultStyleExtension::PostEditUndo()
 {
 	Super::PostEditUndo();
-	RequestUpdate(EText3DRendererFlags::All, /** Immediate */false);
+	RequestUpdate(EText3DRendererFlags::All);
 }
 
 void UText3DDefaultStyleExtension::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
@@ -50,7 +50,7 @@ void UText3DDefaultStyleExtension::PostEditChangeProperty(FPropertyChangedEvent&
 		if (InPropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayClear
 			|| InPropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove)
 		{
-			RequestUpdate(EText3DRendererFlags::All, /** Immediate */false);
+			RequestUpdate(EText3DRendererFlags::All);
 		}
 	}
 	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UText3DDefaultStyleExtension, StyleSet))
@@ -191,5 +191,5 @@ void UText3DDefaultStyleExtension::OnStyleSetUpdated(UText3DStyleSet* InStyleSet
 
 void UText3DDefaultStyleExtension::OnStyleSetChanged()
 {
-	RequestUpdate(EText3DRendererFlags::All, /** Immediate */false);
+	RequestUpdate(EText3DRendererFlags::All);
 }

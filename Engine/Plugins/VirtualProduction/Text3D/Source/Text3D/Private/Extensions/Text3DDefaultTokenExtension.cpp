@@ -10,7 +10,7 @@
 void UText3DDefaultTokenExtension::PostEditUndo()
 {
 	Super::PostEditUndo();
-	RequestUpdate(EText3DRendererFlags::All, /** Immediate */false);
+	RequestUpdate(EText3DRendererFlags::All);
 }
 
 void UText3DDefaultTokenExtension::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
@@ -25,7 +25,7 @@ void UText3DDefaultTokenExtension::PostEditChangeProperty(FPropertyChangedEvent&
 			|| InPropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove
 			|| InPropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayMove)
 		{
-			RequestUpdate(EText3DRendererFlags::All, /** Immediate */false);
+			RequestUpdate(EText3DRendererFlags::All);
 		}
 	}
 }

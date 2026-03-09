@@ -280,7 +280,7 @@ public:
 		return Statistics;
 	}
 
-	TEXT3D_API void RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate = false);
+	TEXT3D_API void RequestUpdate(EText3DRendererFlags InFlags, TOptional<bool> bInBlockingBuild = {});
 
 	int32 GetTypeFaceIndex() const;
 
@@ -427,6 +427,15 @@ public:
 	/** Called when the build is cancelled */
 	void CancelBuild();
 
+	UFUNCTION(BlueprintPure, BlueprintGetter, Category = "Text3D")
+	bool GetUseBlockingBuild() const
+	{
+		return bUseBlockingBuild;
+	}
+
+	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Text3D")
+	TEXT3D_API void SetUseBlockingBuild(bool bInUseBlockingBuild);
+
 protected:
 	//~ Begin USceneComponent
 	/** Intercept and propagate a change on this component to all children. */
@@ -519,6 +528,10 @@ protected:
 	/** Whether to force upper case for text */
 	UPROPERTY(EditAnywhere, Getter="GetEnforceUpperCase", Setter="SetEnforceUpperCase", BlueprintSetter="SetEnforceUpperCase", BlueprintGetter="GetEnforceUpperCase", Category = "Text", meta = (AllowPrivateAccess="true"))
 	bool bEnforceUpperCase = false;
+
+	/** Whether to use blocking builds for text by default. Can be overriden by the RequestUpdate call */
+	UPROPERTY(EditAnywhere, Getter="GetUseBlockingBuild", BlueprintGetter="GetUseBlockingBuild", Setter="SetUseBlockingBuild", BlueprintSetter="SetUseBlockingBuild", Category="Text", meta=(AllowPrivateAccess="true"))
+	bool bUseBlockingBuild = false;
 
 	UPROPERTY(VisibleAnywhere, Instanced, Category="Token", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DTokenExtensionBase> TokenExtension;

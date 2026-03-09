@@ -251,6 +251,8 @@ void UText3DBuildSystem::IncrementalTextBuild()
 	if (!IsBuildingText())
 	{
 		UE_LOG(LogText3D, VeryVerbose, TEXT("%sIncremental Text3D build finished. No more build jobs left."), UE::Text3D::FScopedLog().GetLogPrefix());
+		TextBuilders.Empty();
+		QueuedBuilders.Empty();
 		bShouldTick = false;
 		return; // nothing to update
 	}
@@ -291,6 +293,14 @@ void UText3DBuildSystem::IncrementalTextBuild()
 	{
 		Builder.IncrementalBuild(Params);
 	}
+}
+
+void UText3DBuildSystem::BlockBuildTexts()
+{
+	Algo::ForEach(TextBuilders, &UE::Text3D::FTextBuilder::BlockingBuild);
+	Algo::ForEach(QueuedBuilders, &UE::Text3D::FTextBuilder::BlockingBuild);
+	TextBuilders.Empty();
+	QueuedBuilders.Empty();
 }
 
 bool UText3DBuildSystem::IsBuildingText() const
@@ -353,6 +363,11 @@ bool UText3DBuildSystem::IsTickable() const
 	return bShouldTick;
 }
 
+bool UText3DBuildSystem::IsTickableInEditor() const
+{
+	return true;
+}
+
 void UText3DBuildSystem::Tick(float InDeltaTime)
 {
 	IncrementalTextBuild();
@@ -366,6 +381,11 @@ TStatId UText3DBuildSystem::GetStatId() const
 bool UText3DBuildSystem::IsBuildInProgress() const
 {
 	return IsBuildingText();
+}
+
+void UText3DBuildSystem::FlushBuilds()
+{
+	BlockBuildTexts();
 }
 
 void UText3DBuildSystem::HidePrimitivesBeingBuilt(FSceneView& InSceneView) const
