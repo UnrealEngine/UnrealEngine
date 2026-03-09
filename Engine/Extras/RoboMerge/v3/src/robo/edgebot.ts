@@ -1206,7 +1206,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		return status as EdgeStatusFields
 	}
 
-	public forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock?: boolean) {
+	public forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock?: boolean, isSkip?: boolean) {
 		const prevValue = this._forceSetLastCl_NoReset(value)
 
 		if (unblock) {
@@ -1214,8 +1214,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 
 		// trigger events
-		this.sourceNode.onForcedLastCl(this.displayName, this.targetBranch.upperName, value, prevValue, culprit, reason)
-		
+		this.sourceNode.onForcedLastCl(this.displayName, this.targetBranch.upperName, value, prevValue, culprit, reason, isSkip)
+
 		return prevValue
 	}
 

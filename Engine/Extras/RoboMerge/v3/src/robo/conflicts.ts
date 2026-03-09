@@ -386,11 +386,12 @@ export class Conflicts {
 		}
 	}
 
-	// If a forced CL is the same as a conflict CL, the conflict as skipped.
-	// Otherwise we'll notify that the branch has been forced to a CL
+	// If a forced CL is the same as a conflict CL, the conflict is skipped.
+	// Otherwise we'll notify that the branch has been forced to a CL, unless the
+	// caller flagged this as a skip (in which case the conflict was already gone).
 	onForcedLastCl(forced: ForcedCl) {
 		this.eventTriggers.reportForcedLastCl(forced)
-		if (!this.notifyConflictSkipped(forced)) {
+		if (!this.notifyConflictSkipped(forced) && !forced.isSkip) {
 			this.eventTriggers.reportNonSkipLastClChange(forced)
 		}
 	}

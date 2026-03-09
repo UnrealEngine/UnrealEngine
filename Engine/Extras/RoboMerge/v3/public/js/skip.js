@@ -180,7 +180,8 @@ function doSkip(fullData, edgeName, branchCl, skipText) {
         // If the forced CL is the same as the conflict CL, the conflict will be skipped
         cl: branchCl,
         reason: skipText,
-        unblock: 'true'
+        unblock: 'true',
+        isSkip: 'true'
     }
 
     let branchData = fullData.branch

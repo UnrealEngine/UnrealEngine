@@ -289,6 +289,7 @@ export interface ForcedCl {
 	previousCl: number
 	culprit: string
 	reason: string
+	isSkip?: boolean
 }
 
 export type GateInfo = {
