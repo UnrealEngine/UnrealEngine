@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import * as fs from 'fs';
 import * as p4util from '../common/p4util';
 
 import { ContextualLogger } from "../common/logger";
@@ -517,12 +516,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			workspaceName += '_' + edgeServer.id.toUpperCase()
 		}
 
-		// ensure root directory exists (we set the root diretory to be the cwd)
 		const path = getRootDirectoryForBranch(workspaceName);
-		if (!fs.existsSync(path)) {
-			this.logger.info(`Making directory ${path}`);
-			fs.mkdirSync(path);
-		}
 
 		// do we already have a workspace?
 		const existingWorkspaceInfo = await p4.find_workspace_by_name(workspaceName, {edgeServerAddress, includeUnloaded: true})

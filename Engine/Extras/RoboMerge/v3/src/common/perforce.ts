@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 import { execFile, ExecFileOptions } from 'child_process';
+import * as fs from 'fs';
 import * as path from 'path';
 // should really separate out RM-specific operations, but no real gain at the moment
 import { isUserAKnownBot, isUserSlackGroup, postToRobomergeAlerts } from '../robo/notifications';
@@ -2144,6 +2145,9 @@ export class PerforceContext {
 		// we need to run within the workspace directory so p4 selects the correct AltRoot
 		let options: ExecFileOptions = { maxBuffer: 500 * 1024 * 1024 };
 		if (workspace && workspace.directory && !opts.noCwd) {
+			if (!fs.existsSync(workspace.directory)) {
+				fs.mkdirSync(workspace.directory, {recursive: true});
+			}
 			options.cwd = workspace.directory;
 		}
 
