@@ -12,7 +12,7 @@
 #include "Engine/World.h"
 #include "Logging/StructuredLog.h"
 #include "Module/AnimNextModuleInstance.h"
-#include "Traits/NotifyDispatcher.h"
+#include "Module/UAFNotifyDispatcherComponent.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFMontageComponent)

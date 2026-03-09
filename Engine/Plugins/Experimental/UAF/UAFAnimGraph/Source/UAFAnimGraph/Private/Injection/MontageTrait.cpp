@@ -13,7 +13,7 @@
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/Tasks/NormalizeRotations.h"
 #include "EvaluationVM/Tasks/PushReferenceKeyframe.h"
-#include "Traits/NotifyDispatcher.h"
+#include "Module/UAFNotifyDispatcherComponent.h"
 #include "Traits/NotifyFilterTrait.h"
 #include "Injection/UAFMontageComponent.h"
 #include "Graph/SyncGroup_GraphInstanceComponent.h"
@@ -320,7 +320,7 @@ namespace UE::UAF
 				if (FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 				{
 					// Ensure we have a handler component on the module
-					(void)ModuleInstance->GetComponent<FAnimNextNotifyDispatcherComponent>();
+					(void)ModuleInstance->GetComponent<FUAFNotifyDispatcherComponent>();
 				}
 
 				TSharedPtr<FNotifyDispatchEvent> NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();

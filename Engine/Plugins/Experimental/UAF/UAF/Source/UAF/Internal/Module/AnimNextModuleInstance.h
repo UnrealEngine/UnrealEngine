@@ -27,7 +27,7 @@ struct FRigUnit_UAFRunAsset;
 class UUAFEngineSubsystem;
 struct FRigUnit_AnimNextInitializeEvent;
 struct FRigUnit_CopyModuleProxyVariables;
-struct FAnimNextNotifyDispatcherComponent;
+struct FUAFNotifyDispatcherComponent;
 struct FAnimNextGraphInstance;
 struct FUAFSystemFactoryParams;
 struct FUAFWeakSystemReference;
@@ -216,7 +216,7 @@ private:
 	friend UUAFEngineSubsystem;
 	friend FRigUnit_AnimNextInitializeEvent;
 	friend FRigUnit_CopyModuleProxyVariables;
-	friend FAnimNextNotifyDispatcherComponent;
+	friend FUAFNotifyDispatcherComponent;
 	friend FAnimNextGraphInstance;
 	friend UE::UAF::Tests::FVariables_Shared;
 	friend UE::UAF::Tests::FVariables_UOLBindings;
