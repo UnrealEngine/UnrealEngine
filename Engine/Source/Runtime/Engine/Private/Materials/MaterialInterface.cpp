@@ -2864,7 +2864,7 @@ bool UMaterialInterface::NeedsSetMaterialUsage_Concurrent(bool& bOutHasUsage, EM
 	}
 
 	const EMaterialDomain MaterialDomain = BaseMaterial->MaterialDomain;
-	if (MaterialDomain != MD_Surface && MaterialDomain != MD_DeferredDecal && MaterialDomain != MD_Volume)
+	if (MaterialDomain != MD_Surface && MaterialDomain != MD_DeferredDecal && MaterialDomain != MD_Volume && MaterialDomain != MD_UI)
 	{
 		return false;
 	}
