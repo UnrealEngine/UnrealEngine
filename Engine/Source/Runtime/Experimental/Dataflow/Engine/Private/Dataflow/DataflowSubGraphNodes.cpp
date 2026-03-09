@@ -107,6 +107,21 @@ namespace UE::Dataflow::SubGraphNodes::Private
 					// we need to make sure the graph output and caller output are of compatible type
 					if (UE::Dataflow::AreTypesCompatible(OutputToEvaluate->GetType(), CallerOutput.GetType()))
 					{
+						TAtomic<bool> bHasWarning = false;
+						TAtomic<bool> bHasError = false;
+						FDelegateHandle OnLogHandle = ParentContext.GetOnContextLogMulticast().AddLambda(
+							[&bHasWarning, &bHasError](const FLogMessage& InMessage)
+							{
+								if (InMessage.Severity == EMessageSeverity::Warning)
+								{
+									bHasWarning = true;
+								}
+								else if (InMessage.Severity == EMessageSeverity::Error)
+								{
+									bHasError = true;
+								}
+							});
+
 						if (Evaluate(*OutputToEvaluate))
 						{
 							// copy the cache value from this cachestore to the parent one 
@@ -115,12 +130,14 @@ namespace UE::Dataflow::SubGraphNodes::Private
 							);
 						}
 
-						if (GetNumErrors() > 0)
+						ParentContext.GetOnContextLogMulticast().Remove(OnLogHandle);
+
+						if (bHasError)
 						{
 							const FText ErrorMessage(LOCTEXT("SubgraphContext_EvaluationError", "Evaluation of SubGraph returned errors : see the details above"));
 							ParentContext.Error(ErrorMessage, &CallerNode, &CallerOutput);
 						}
-						if (GetNumWarnings() > 0)
+						if (bHasWarning)
 						{
 							const FText WarningMessage(LOCTEXT("SubgraphContext_EvaluationWarning", "Evaluation of SubGraph returned warnings: see the details above"));
 							ParentContext.Warning(WarningMessage, &CallerNode, &CallerOutput);

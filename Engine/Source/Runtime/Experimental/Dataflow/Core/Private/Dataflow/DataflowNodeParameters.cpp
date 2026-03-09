@@ -385,11 +385,6 @@ namespace UE::Dataflow
 
 	void FContext::Info(const FText& InInfo, const FDataflowNode* InNode, const FDataflowOutput* InOutput)
 	{
-		if (InNode)
-		{
-			FScopeLock Lock(&NodeTrackingLock);
-			NodesWithInfo.Add(InNode->GetGuid());
-		}
 		BroadCastLog(EMessageSeverity::Info, InInfo, InNode, InOutput);
 	}
 
@@ -399,19 +394,8 @@ namespace UE::Dataflow
 		Info(Message, InNode, InOutput);
 	}
 
-	int32 FContext::GetNumInfo() const
-	{
-		FScopeLock Lock(&NodeTrackingLock);
-		return NodesWithInfo.Num();
-	}
-
 	void FContext::Warning(const FText& InWarning, const FDataflowNode* InNode, const FDataflowOutput* InOutput)
 	{
-		if (InNode)
-		{
-			FScopeLock Lock(&NodeTrackingLock);
-			NodesWithWarning.Add(InNode->GetGuid());
-		}
 		BroadCastLog(EMessageSeverity::Warning, InWarning, InNode, InOutput);
 	}
 
@@ -421,29 +405,8 @@ namespace UE::Dataflow
 		Warning(Message, InNode, InOutput);
 	}
 
-	bool FContext::NodeHasWarning(const FDataflowNode* InNode) const
-	{
-		if (InNode)
-		{
-			FScopeLock Lock(&NodeTrackingLock);
-			return NodesWithWarning.Contains(InNode->GetGuid());
-		}
-		return false;
-	}
-
-	int32 FContext::GetNumWarnings() const
-	{
-		FScopeLock Lock(&NodeTrackingLock);
-		return NodesWithWarning.Num();
-	}
-
 	void FContext::Error(const FText& InError, const FDataflowNode* InNode, const FDataflowOutput* InOutput)
 	{
-		if (InNode)
-		{
-			FScopeLock Lock(&NodeTrackingLock);
-			NodesWithError.Add(InNode->GetGuid());
-		}
 		BroadCastLog(EMessageSeverity::Error, InError, InNode, InOutput);
 	}
 
@@ -451,22 +414,6 @@ namespace UE::Dataflow
 	{
 		FText Message = FText::FromString(InError);
 		Error(Message, InNode, InOutput);
-	}
-
-	bool FContext::NodeHasError(const FDataflowNode* InNode) const
-	{
-		if (InNode)
-		{
-			FScopeLock Lock(&NodeTrackingLock);
-			return NodesWithError.Contains(InNode->GetGuid());
-		}
-		return false;
-	}
-
-	int32 FContext::GetNumErrors() const
-	{
-		FScopeLock Lock(&NodeTrackingLock);
-		return NodesWithError.Num();
 	}
 
 	void FContext::BroadCastLog(EMessageSeverity::Type Severity, const FText& InMessage, const FDataflowNode* InNode, const FDataflowOutput* InOutput)
@@ -501,25 +448,6 @@ namespace UE::Dataflow
 			Async(EAsyncExecution::TaskGraphMainThread, MoveTemp(BroadCastLogOnGameThread));
 		}
 	}
-	void FContext::ClearNodesData()
-	{
-		FScopeLock Lock(&NodeTrackingLock);
-		NodesWithInfo.Reset();
-		NodesWithWarning.Reset();
-		NodesWithError.Reset();
-	}
-
-	void FContext::ClearNodeData(const FDataflowNode* InNode)
-	{
-		if (InNode)
-		{
-			FScopeLock Lock(&NodeTrackingLock);
-			const FGuid NodeGuid = InNode->GetGuid();
-			NodesWithInfo.Remove(NodeGuid);
-			NodesWithWarning.Remove(NodeGuid);
-			NodesWithError.Remove(NodeGuid);
-		}
-	}
 
 	FContextScopedCallstack::FContextScopedCallstack(FContext& InContext, const FDataflowConnection* InConnection)
 		: Context(InContext)
@@ -527,7 +455,6 @@ namespace UE::Dataflow
 	{
 		bLoopDetected = Context.IsInCallstack(Connection);
 		Context.ResetPerfDataForNode(*Connection->GetOwningNode());
-		Context.ClearNodeData(Connection->GetOwningNode());
 		Context.PushToCallstack(Connection);
 	}
 
@@ -540,27 +467,6 @@ namespace UE::Dataflow
 		: AsyncEvaluator(*this) 
 		, Delegates(MakeShared<FDelegates>())
 	{}
-
-	void FContext::CheckIntrinsicInputs(const FDataflowOutput& Connection)
-	{
-#if WITH_EDITOR
-		//
-		// Check if all DataflowIntrinsic input(s) connected
-		// 
-		if (const FDataflowNode* Node = Connection.GetOwningNode())
-		{
-			TArray<FDataflowInput*> Inputs = Node->GetInputs();
-			for (const FDataflowInput* Input : Inputs)
-			{
-				if (Input && Input->IsRequired() && !Input->IsConnected())
-				{
-					const FString WarningMsg = FString::Printf(TEXT("Input %s must be connected"), *Input->GetName().ToString());
-					Warning(WarningMsg, Node);
-				}
-			}
-		}
-#endif // EDITOR_ONLY
-	}
 
 	// DEPRECATED 5.7
 	int32 FContext::GetArraySizeFromData(const FContextCacheKey InKey) const
@@ -694,8 +600,6 @@ namespace UE::Dataflow
 
 	bool FContext::Evaluate(const FDataflowOutput& Connection)
 	{
-		CheckIntrinsicInputs(Connection);
-
 		if (IsThreaded())
 		{
 			if (!Connection.HasCachedValue(*this))
@@ -722,9 +626,10 @@ namespace UE::Dataflow
 				OnNodeFinishEvaluateMulticast.Broadcast(Connection.GetOwningNode(), &Connection);
 			}
 
-			const bool bHasError = NodeHasError(Connection.GetOwningNode());
+			/*const bool bHasError = NodeHasError(Connection.GetOwningNode());
 
-			return !bHasError && RetValue;
+			return !bHasError && RetValue;*/
+			return RetValue;
 		}
 	}
 

@@ -242,12 +242,106 @@ namespace UE::Dataflow::Private
 		}
 		return nullptr;
 	}
+
+	//////////////////////////////////////////////////////////////
+
+	void FLogMessageStorage::GetMessage(int32 Index, UE::Dataflow::FContext::FLogMessage& OutMessage) const
+	{
+		if (Entries.IsValidIndex(Index))
+		{
+			OutMessage = Entries[Index].Message;
+		}
+		else
+		{
+			OutMessage = UE::Dataflow::FContext::FLogMessage();
+		}
+
+	}
+
+	void FLogMessageStorage::Add(const UE::Dataflow::FContext::FLogMessage& Message)
+	{
+		FTimestamp Timestamp = FTimestamp::Invalid;
+		if (TSharedPtr<const FDataflowNode> Node = Message.Node.Pin())
+		{
+			Timestamp = Node->GetTimestamp();
+		}
+		Entries.Emplace(FEntry
+			{
+				.Timestamp = Timestamp,
+				.Message = Message,
+			});
+	}
+
+	void FLogMessageStorage::GetMessageForNode(const FDataflowNode& Node, TArray<UE::Dataflow::FContext::FLogMessage>& OutMessages) const
+	{
+		for (const FEntry& Entry : Entries)
+		{
+			if (Entry.Message.Node == Node.AsWeak())
+			{
+				OutMessages.Add(Entry.Message);
+			}
+		}
+	}
+
+	EMessageSeverity::Type FLogMessageStorage::GetMaxSeverityForNode(const FDataflowNode& Node) const
+	{
+		EMessageSeverity::Type OutSeverity = EMessageSeverity::Info;
+		for (const FEntry& Entry : Entries)
+		{
+			if (Entry.Message.Node == Node.AsWeak())
+			{
+				if (Entry.Message.Severity < OutSeverity)
+				{
+					OutSeverity = Entry.Message.Severity;
+				}
+			}
+		}
+		return OutSeverity;
+	}
+
+	void FLogMessageStorage::RemoveForNode(const FDataflowNode& Node, const FTimestamp& Timestamp)
+	{
+		TArray<FEntry> NewEntries;
+		NewEntries.Reserve(Entries.Num());
+
+		for (const FEntry& Entry : Entries)
+		{
+			bool bKeep = true;
+			if (Entry.Message.Node == Node.AsWeak())
+			{
+				if (Timestamp == FTimestamp::Invalid || Entry.Timestamp < Timestamp)
+				{
+					bKeep = false;
+				}
+			}
+			if (bKeep)
+			{
+				NewEntries.Emplace(Entry);
+			}
+		}
+		Entries = MoveTemp(NewEntries);
+	}
+
+	EMessageSeverity::Type FLogMessageStorage::GetMaxSeverity()
+	{
+		EMessageSeverity::Type OutSeverity = EMessageSeverity::Info;
+		for (const FEntry& Entry : Entries)
+		{
+			if (Entry.Message.Severity < OutSeverity)
+			{
+				OutSeverity = Entry.Message.Severity;
+			}
+		}
+		return OutSeverity;
+	}
+
 }
 
 FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor)
 	: FBaseCharacterFXEditorToolkit(InOwningAssetEditor, UE::Dataflow::Private::DataflowEditorToolkitName)
 	, DataflowEditor(Cast< UDataflowEditor>(InOwningAssetEditor))
 	, bDataflowEnableGraphEval(true)
+	, LogMessages(MakeShared<UE::Dataflow::Private::FLogMessageStorage>())
 {
 	EvaluationMode = EDataflowEditorEvaluationMode::Automatic;
 
@@ -885,17 +979,6 @@ FSlateIcon FDataflowEditorToolkit::GetEvaluationStatusImage() const
 	static const FName CompileStatusWarning("Blueprint.CompileStatus.Overlay.Warning");
 	static const FName CompileStatusError("Blueprint.CompileStatus.Overlay.Error");
 
-	bool bHasWarning = false;
-	bool bHasError = false;
-	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
-	{
-		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
-		{
-			bHasWarning = (DataflowContext->GetNumWarnings() > 0);
-			bHasError = (DataflowContext->GetNumErrors() > 0);
-		}
-	}
-
 	FName OverlayIcon;
 	if (IsGraphDirty())
 	{
@@ -903,17 +986,20 @@ FSlateIcon FDataflowEditorToolkit::GetEvaluationStatusImage() const
 	}
 	else
 	{
-		if (bHasError)
+		const EMessageSeverity::Type Severity = LogMessages->GetMaxSeverity();
+		switch (Severity)
 		{
+		case EMessageSeverity::Error:
 			OverlayIcon = CompileStatusError;
-		}
-		else if (bHasWarning)
-		{
+			break;
+		case EMessageSeverity::PerformanceWarning:
+		case EMessageSeverity::Warning:
 			OverlayIcon = CompileStatusWarning;
-		}
-		else
-		{
+			break;
+		case EMessageSeverity::Info:
+		default:
 			OverlayIcon = CompileStatusGood;
+			break;
 		}
 	}
 	return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, OverlayIcon);
@@ -1990,6 +2076,8 @@ void FDataflowEditorToolkit::OnNodeInvalidated(UDataflow& DataflowAsset, FDatafl
 			}
 		}
 	}
+
+	LogMessages->RemoveForNode(Node, Node.GetTimestamp());
 }
 
 void FDataflowEditorToolkit::OnNodeDeleted(const TSet<UObject*>& NewSelection)
@@ -2004,6 +2092,15 @@ void FDataflowEditorToolkit::OnNodeDeleted(const TSet<UObject*>& NewSelection)
 			SelectedDataflowNodes.Remove(Node);
 		}
 		DeletedNodesSet.Add(Node);
+	}
+
+	// remove from the logs
+	for (UDataflowEdNode* Node : DeletedNodes)
+	{
+		if (TSharedPtr<const FDataflowNode> DataflowNode = Node->GetDataflowNode())
+		{
+			LogMessages->RemoveForNode(*DataflowNode);
+		}
 	}
 
 	if (UDataflowEditorMode* DataflowEdMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)))
@@ -2098,36 +2195,27 @@ void FDataflowEditorToolkit::LogMessage(const EMessageSeverity::Type Severity, c
 	}
 }
 
-void FDataflowEditorToolkit::OnContextLog(const UE::Dataflow::FContext::FLogMessage& InLogMessage)
+void FDataflowEditorToolkit::RefreshLogMessageView()
 {
-	if (DataflowOutputLog)
-	{
-		TSharedPtr<const FDataflowNode> Node = InLogMessage.Node.Pin();
-		const FDataflowOutput* Output = Node ? Node->FindOutput(InLogMessage.OutputGuid) : nullptr;
-		LogMessage(InLogMessage.Severity, Node.Get(), Output, InLogMessage.Text);
-	}
-}
-
-void FDataflowEditorToolkit::OnBeginEvaluate()
-{
-	GraphEvaluationBegin = FDateTime::Now();
-
 	if (DataflowOutputLog)
 	{
 		DataflowOutputLog->ClearMessageLog();
-	}
 
-	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
-	{
-		ensure(EditorContent);
-		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		UE::Dataflow::FContext::FLogMessage Message;
+		const int32 NumMessages = LogMessages->Num();
+		for (int32 Index = 0; Index < NumMessages; ++Index)
 		{
-			DataflowContext->ClearNodesData();
+			LogMessages->GetMessage(Index, Message);
+			TSharedPtr<const FDataflowNode> Node = Message.Node.Pin();
+			const FDataflowOutput* Output = Node ? Node->FindOutput(Message.OutputGuid) : nullptr;
+			LogMessage(Message.Severity, Node.Get(), Output, Message.Text);
 		}
 	}
+}
 
-	// Refresh graph display to display nodes with warning/error
-	GraphEditor->NotifyGraphChanged();
+void FDataflowEditorToolkit::OnContextLog(const UE::Dataflow::FContext::FLogMessage& InLogMessage)
+{
+	LogMessages->Add(InLogMessage);
 }
 
 namespace UE::Dataflow::Private
@@ -2141,37 +2229,10 @@ namespace UE::Dataflow::Private
 	static FString GetElapsedTimeString(const FDateTime& InGraphEvaluationFinished, const FDateTime& InGraphEvaluationBegin)
 	{
 		const FTimespan ElapsedTimespan = InGraphEvaluationFinished - InGraphEvaluationBegin;
-		const FString ElapsedTimeString = FString::Printf(TEXT("%02dm%02ds%02dms"), ElapsedTimespan.GetMinutes(), ElapsedTimespan.GetSeconds(), GetMilliseconds(ElapsedTimespan));
+		const FString ElapsedTimeString = FString::Printf(TEXT("%02dm %02ds %02dms"), ElapsedTimespan.GetMinutes(), ElapsedTimespan.GetSeconds(), GetMilliseconds(ElapsedTimespan));
 
 		return ElapsedTimeString;
 	}
-}
-
-void FDataflowEditorToolkit::OnFinishEvaluate()
-{
-	// Display message stating that evaluation finished
-	const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent();
-	ensure(EditorContent);
-
-	if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
-	{
-		const int32 NumWarnings = DataflowContext->GetNumWarnings();
-		const int32 NumErrors = DataflowContext->GetNumErrors();
-
-		if (NumWarnings > 0 || NumErrors > 0)
-		{
-			const FText MessageFormat = LOCTEXT("OnFinishEvaluate", "Finished graph evaluation\nWarning(s): {0} Error(s): {1}");
-			UE::Dataflow::Private::ShowNotificationMessage(FText::Format(MessageFormat, NumWarnings, NumErrors), SNotificationItem::CS_Fail);
-		}
-
-		GraphEvaluationFinished = FDateTime::Now();
-
-		const FString ElapsedTimeString = UE::Dataflow::Private::GetElapsedTimeString(GraphEvaluationFinished, GraphEvaluationBegin);
-		DataflowContext->Info(TEXT("Evaluation time: ") + ElapsedTimeString);
-	}
-
-	// Refresh graph display to update node output pin display (invalid or valid)
-	GraphEditor->NotifyGraphChanged();
 }
 
 void FDataflowEditorToolkit::OnOutputLogMessageTokenClicked(const FString TokenString)
@@ -2295,9 +2356,7 @@ void FDataflowEditorToolkit::EvaluateTerminalNode(const FDataflowTerminalNode& T
 	{
 		FTimestamp TerminalNodeTimeStamp = FTimestamp::Invalid;
 
-		OnBeginEvaluate();
 		EvaluateNode(&TerminalNode, nullptr, TerminalNodeTimeStamp);
-		OnFinishEvaluate();
 
 		EditorContent->SetLastModifiedTimestamp(TerminalNodeTimeStamp, /*bMakeDirty*/true);
 	}
@@ -2315,16 +2374,28 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 		{
 			if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 			{
-				if (ensure(Node))
+				if (Node)
 				{
+					const FDateTime StartEvaluationTime = FDateTime::Now();
+
 					// when evaluation completes, refresh the views
 					TWeakPtr<FDataflowEditorToolkit> WeakToolkit = SharedThis(this);
-					auto OnEvaluationCompleted = [WeakToolkit](UE::Dataflow::FContext& Context)
+					TWeakPtr<const FDataflowNode> WeakNode = Node->AsWeak();
+					auto OnEvaluationCompleted = [WeakToolkit, WeakNode, StartEvaluationTime](UE::Dataflow::FContext& Context)
 						{
+							const FDateTime EndEvaluationTime = FDateTime::Now();
 							// refresh views 
 							if (TSharedPtr<FDataflowEditorToolkit> ToolKit = WeakToolkit.Pin())
 							{
 								ToolKit->bViewsNeedRefresh = true;
+								ToolKit->GraphEditor->NotifyGraphChanged();
+							}
+							if (TSharedPtr<const FDataflowNode> Node = WeakNode.Pin())
+							{
+								const FText ElapsedTimeText = FText::FromString(UE::Dataflow::Private::GetElapsedTimeString(EndEvaluationTime, StartEvaluationTime));
+								const FText NodeNameText = FText::FromName(Node->GetName());
+								const FText MessageText = FText::Format(LOCTEXT("EvalElapsedLog", "Graph evaluation from node [{0}] time : {1}"), NodeNameText, ElapsedTimeText);
+								Context.Info(MessageText);
 							}
 						};
 					bool bUseAsyncEvaluation = false;
@@ -2363,6 +2434,7 @@ void FDataflowEditorToolkit::RefreshViewsIfNeeded(bool bForce)
 		}
 
 		UpdateDebugDraw();
+		RefreshLogMessageView();
 
 		bViewsNeedRefresh = false;
 	}
@@ -2440,6 +2512,8 @@ TSharedRef<SDataflowGraphEditor> FDataflowEditorToolkit::CreateGraphEditorWidget
 	OnSelectionChangedMulticastDelegateHandle = NewGraphEditor->OnSelectionChangedMulticast.AddSP(this, &FDataflowEditorToolkit::OnNodeSelectionChanged);
 	OnNodeDeletedMulticastDelegateHandle = NewGraphEditor->OnNodeDeletedMulticast.AddSP(this, &FDataflowEditorToolkit::OnNodeDeleted);
 	
+	NewGraphEditor->SetLogMessageStorage(LogMessages);
+
 	UnregisterContextHandlers();
 	RegisterContextHandlers();
 

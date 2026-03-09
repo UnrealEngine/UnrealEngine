@@ -379,21 +379,21 @@ void SDataflowEdNode::UpdateErrorInfo()
 		{
 			if (DataflowInterface)
 			{
-				if (const TSharedPtr<UE::Dataflow::FContext> Context = DataflowInterface->GetDataflowContext())
+				const EMessageSeverity::Type Severity = DataflowInterface->GetMessageMaxSeverity(*DataflowGraphNode);
+				switch (Severity)
 				{
-					if (Context->NodeHasError(DataflowNode.Get()))
-					{
-						ErrorMsg = FString(TEXT("ERROR"));
-						const FLinearColor ErrorBackgroundColor = FLinearColor(1.f, 0.02f, 0.003f);
-						ErrorColor = ErrorBackgroundColor;
-						return;
-					}
-					else if (Context->NodeHasWarning(DataflowNode.Get()))
-					{
-						ErrorMsg = FString(TEXT("WARNING"));
-						ErrorColor = FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor");
-						return;
-					}
+				case EMessageSeverity::Error:
+					ErrorMsg = FString(TEXT("ERROR"));
+					ErrorColor = FLinearColor(1.f, 0.02f, 0.003f);
+					return;
+				case EMessageSeverity::PerformanceWarning:
+				case EMessageSeverity::Warning:
+					ErrorMsg = FString(TEXT("WARNING"));
+					ErrorColor = FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor");
+					return;
+				case EMessageSeverity::Info:
+				default:
+					break; // continue to other cases 
 				}
 			}
 
@@ -411,6 +411,23 @@ void SDataflowEdNode::UpdateErrorInfo()
 			}
 		}
 	}
+}
+
+FText SDataflowEdNode::GetNodeTooltip() const
+{
+	FText TooltipText = SGraphNode::GetNodeTooltip();
+	if (DataflowInterface)
+	{
+		if (UDataflowEdNode* DataflowNode = Cast<UDataflowEdNode>(GraphNode))
+		{
+			const FText MessageText = DataflowInterface->GetMessageText(*DataflowNode);
+			if (!MessageText.IsEmpty())
+			{
+				TooltipText = FText::Format(LOCTEXT("SDataflowNode_MergeText", "{0}\n{1}"), TooltipText, MessageText);
+			}
+		}
+	}
+	return TooltipText;
 }
 
 FReply SDataflowEdNode::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)

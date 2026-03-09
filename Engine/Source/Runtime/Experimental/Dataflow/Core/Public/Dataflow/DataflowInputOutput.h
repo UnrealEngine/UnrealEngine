@@ -55,6 +55,7 @@ protected:
 private:
 	// if the Input has DATAFLOW_INTRINSIC metatag specified
 	bool bIsRequired = false;
+	DATAFLOWCORE_API void CheckRequired(UE::Dataflow::FContext& Context) const;
 
 public:
 	DATAFLOWCORE_API FDataflowInput(const UE::Dataflow::FInputParameters& Param = {});
@@ -345,7 +346,7 @@ public:
 
 	DATAFLOWCORE_API virtual void Invalidate(const UE::Dataflow::FTimestamp& ModifiedTimestamp = UE::Dataflow::FTimestamp::Current()) override;
 
-	// Check if OwningNode has an error or it has failed, and if it does set the timestamp on the output(s) to FTimestamp::Invalid
+	UE_DEPRECATED(5.8, "HasNodeFailedOrErrored is deprecated and will only return false, failure or error of node should be done by listening to the context log messages")
 	DATAFLOWCORE_API bool HasNodeFailedOrErrored(UE::Dataflow::FContext& Context) const;
 
 private:
@@ -391,6 +392,7 @@ struct TStructOpsTypeTraits<FDataflowArrayOutput> : public  TStructOpsTypeTraits
 template<typename T>
 const T& FDataflowInput::GetValue(UE::Dataflow::FContext& Context, const T& Default) const
 {
+	CheckRequired(Context);
 	if (const FDataflowOutput* ConnectionOut = GetConnection())
 	{
 		if (ConnectionOut->HasFrozenValue())
@@ -413,6 +415,7 @@ const T& FDataflowInput::GetValue(UE::Dataflow::FContext& Context, const T& Defa
 template<typename TAnyType UE_REQUIRES(!std::is_same_v<typename TAnyType::FStorageType, void>)>
 typename TAnyType::FStorageType FDataflowInput::GetValueFromAnyType(UE::Dataflow::FContext& Context, const typename TAnyType::FStorageType& Default) const
 {
+	CheckRequired(Context);
 	typename TAnyType::FStorageType ReturnValue = Default;
 	if (const FDataflowOutput* ConnectionOut = GetConnection())
 	{
@@ -444,6 +447,7 @@ typename TAnyType::FStorageType FDataflowInput::GetValueFromAnyType(UE::Dataflow
 template<typename TAnyType UE_REQUIRES(std::is_same_v<typename TAnyType::FStorageType, void>)>
 typename UE::Dataflow::FContextValue FDataflowInput::GetValueFromAnyType(UE::Dataflow::FContext& Context) const
 {
+	CheckRequired(Context);
 	UE::Dataflow::FContextCacheKey CacheKey = 0;
 	if (const FDataflowOutput* ConnectionOut = GetConnection())
 	{

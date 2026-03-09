@@ -269,12 +269,6 @@ namespace UE::Dataflow
 		// in that case posting an invalid reference, will allow the evaluatino to go through and the node reading it will get a default value instead
 		DATAFLOWCORE_API void SetNullData(FContextCacheKey InKey, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp);
 
-		UE_DEPRECATED(5.7, "Use UE::Dataflow::FContextValue from calling GetValue on the node to access the same functionality")
-		DATAFLOWCORE_API int32 GetArraySizeFromData(const FContextCacheKey InKey) const;
-
-		UE_DEPRECATED(5.7, "Use UE::Dataflow::FContextValue from calling GetValue on the node to access the same functionality")
-		DATAFLOWCORE_API void SetArrayElementFromData(const FContextCacheKey InArrayKey, int32 Index, const FContextCacheKey InElementKey, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp);
-
 		DATAFLOWCORE_API bool CopyDataToAnotherContext(const FContextCacheKey InSourceKey, FContext& TargetContext, const FContextCacheKey InTargetKey, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const;
 
 		template<class T>
@@ -320,30 +314,62 @@ namespace UE::Dataflow
 
 		DATAFLOWCORE_API void Info(const FText& InInfo, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
 		DATAFLOWCORE_API void Info(const FString& InInfo, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
-		DATAFLOWCORE_API int32 GetNumInfo() const;
 		
 		DATAFLOWCORE_API void Warning(const FText& InWarning, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
 		DATAFLOWCORE_API void Warning(const FString& InWarning, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
-		DATAFLOWCORE_API int32 GetNumWarnings() const;
-
+		
 		DATAFLOWCORE_API void Error(const FText& InError, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
 		DATAFLOWCORE_API void Error(const FString& InError, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
-		DATAFLOWCORE_API int32 GetNumErrors() const;
-
-		DATAFLOWCORE_API bool NodeHasWarning(const FDataflowNode* InNode) const;
-		DATAFLOWCORE_API bool NodeHasError(const FDataflowNode* InNode) const;
-		
-		UE_DEPRECATED(5.8, "Deprecated state of a node, only Errors and Warnings are now reported")
-		bool NodeFailed(const FDataflowNode* InNode) const { return false; }
-
-		DATAFLOWCORE_API void ClearNodesData();
-		DATAFLOWCORE_API void ClearNodeData(const FDataflowNode* InNode);
 
 		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnNodeBeginEvaluateMulticast, const FDataflowNode* Node, const FDataflowOutput* Output);
 		FOnNodeBeginEvaluateMulticast OnNodeBeginEvaluateMulticast;
 
 		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnNodeFinishEvaluateMulticast, const FDataflowNode* Node, const FDataflowOutput* Output);
 		FOnNodeFinishEvaluateMulticast OnNodeFinishEvaluateMulticast;
+
+		struct FLogMessage
+		{
+			EMessageSeverity::Type Severity = EMessageSeverity::Info;
+			TWeakPtr<const FDataflowNode> Node;
+			FGuid OutputGuid;
+			FText Text;
+		};
+
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnContextLogMulticast, const FLogMessage& Message);
+		FOnContextLogMulticast& GetOnContextLogMulticast() { return Delegates->OnContextLog; }
+
+		//---------------------------------------------------------------
+		// Deprecated methods section
+		//---------------------------------------------------------------
+		UE_DEPRECATED(5.7, "Use UE::Dataflow::FContextValue from calling GetValue on the node to access the same functionality")
+		DATAFLOWCORE_API int32 GetArraySizeFromData(const FContextCacheKey InKey) const;
+
+		UE_DEPRECATED(5.7, "Use UE::Dataflow::FContextValue from calling GetValue on the node to access the same functionality")
+		DATAFLOWCORE_API void SetArrayElementFromData(const FContextCacheKey InArrayKey, int32 Index, const FContextCacheKey InElementKey, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp);
+
+		UE_DEPRECATED(5.8, "Deprecated method, context no longer count the Info calls")
+		int32 GetNumInfo() const { return 0; }
+
+		UE_DEPRECATED(5.8, "Deprecated method, context no longer count the Warning calls")
+		int32 GetNumWarnings() const { return 0; }
+
+		UE_DEPRECATED(5.8, "Deprecated method, context no longer count the Error calls")
+		int32 GetNumErrors() const { return 0; }
+
+		UE_DEPRECATED(5.8, "Deprecated method, context does not store the warning state of a node, this is the responsability of the code using the context")
+		bool NodeHasWarning(const FDataflowNode* InNode) const { return false; }
+
+		UE_DEPRECATED(5.8, "Deprecated method, context does not store the error state of a node, this is the responsability of the code using the context")
+		bool NodeHasError(const FDataflowNode* InNode) const { return false; }
+
+		UE_DEPRECATED(5.8, "Deprecated state of a node, failure state is not longer reported")
+		bool NodeFailed(const FDataflowNode* InNode) const { return false; }
+
+		UE_DEPRECATED(5.8, "ClearNodesData is deprecated as it is no longer needed")
+		void ClearNodesData() {}
+
+		UE_DEPRECATED(5.8, "ClearNodeData is deprecated as it is no longer needed")
+		void ClearNodeData(const FDataflowNode* InNode) {}
 
 		DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnContextHasInfoMulticast, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info);
 		UE_DEPRECATED(5.8, "Use OnContextLogMulticast instead.")
@@ -356,17 +382,6 @@ namespace UE::Dataflow
 		DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnContextHasErrorMulticast, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info);
 		UE_DEPRECATED(5.8, "Use OnContextLogMulticast instead.")
 		FOnContextHasErrorMulticast OnContextHasError;
-
-		struct FLogMessage
-		{
-			EMessageSeverity::Type Severity = EMessageSeverity::Info;
-			TWeakPtr<const FDataflowNode> Node;
-			FGuid OutputGuid;
-			FText Text;
-		};
-
-		DECLARE_MULTICAST_DELEGATE_OneParam(FOnContextLogMulticast, const FLogMessage& Message);
-		FOnContextLogMulticast& GetOnContextLogMulticast() { return Delegates->OnContextLog; }
 
 	protected:
 		DATAFLOWCORE_API void BeginContextEvaluation(const FDataflowNode* Node, const FDataflowOutput* Output);
@@ -383,17 +398,10 @@ namespace UE::Dataflow
 		};
 		TSharedRef<FDelegates> Delegates;
 
-		void CheckIntrinsicInputs(const FDataflowOutput& Connection);
-
 #if DATAFLOW_EDITOR_EVALUATION
 		FContextCallstack Callstack;
 		FContextPerfData PerfData;
 #endif
-		mutable FCriticalSection NodeTrackingLock;
-		TSet<FGuid> NodesWithInfo;
-		TSet<FGuid> NodesWithWarning;
-		TSet<FGuid> NodesWithError;
-
 		/** used to store the dependent asset created during the evaluation of the graph */
 		FContextAssetStore AssetStore;
 	};

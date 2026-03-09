@@ -41,13 +41,17 @@ bool UDataflowBlueprintLibrary::EvaluateDataflow(UDataflow* Dataflow, UObject* A
 {
 	if (Dataflow && Dataflow->Dataflow)
 	{
+		TAtomic<bool> bHasError = false;
+
 		using namespace UE::Dataflow;
 		FEngineContext Context(AssetToUpdate);
 		Context.GetOnContextLogMulticast().AddLambda(
-			[](const FContext::FLogMessage& Message)
+			[&bHasError](const FContext::FLogMessage& Message)
 			{
 				if (Message.Severity == EMessageSeverity::Error)
 				{
+					bHasError = true;
+
 					FString NodeString(TEXT("None"));
 					if (TSharedPtr<const FDataflowNode> Node = Message.Node.Pin())
 					{
@@ -57,7 +61,7 @@ bool UDataflowBlueprintLibrary::EvaluateDataflow(UDataflow* Dataflow, UObject* A
 				}
 			});
 		Context.EvaluateGraph<FDataflowDirectEvaluator>(Dataflow, {});
-		return (Context.GetNumErrors() == 0);
+		return bHasError;
 	}
 	UE_LOG(LogChaosDataflow, Error, TEXT("EvaluateDataflow : Invalid Dataflow Asset : %s"), *(Dataflow? Dataflow->GetFName().ToString(): FString(TEXT("null"))));
 	return false;

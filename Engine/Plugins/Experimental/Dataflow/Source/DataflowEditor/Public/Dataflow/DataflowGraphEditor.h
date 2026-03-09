@@ -31,6 +31,10 @@ class UDataflowEditor;
 struct FDataflowConnection;
 namespace UE::Dataflow {
 	class FContext;
+	namespace Private
+	{
+		struct FLogMessageStorage;
+	}
 }
 /**
  * The SDataflowGraphEditpr class is a specialization of SGraphEditor
@@ -168,9 +172,12 @@ public:
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override { return TEXT("SDataflowGraphEditor"); }
 
-	/** FDataflowSNodeInterface */
+	//~ Begin FDataflowSEditorInterface 
 	UE_API virtual TSharedPtr<UE::Dataflow::FContext> GetDataflowContext() const override;
 	UE_API virtual void OnRenderToggleChanged(UDataflowEdNode* UpdatedEdNode) const override;
+	UE_API virtual FText GetMessageText(const UDataflowEdNode& Node) const override;
+	UE_API virtual EMessageSeverity::Type GetMessageMaxSeverity(const UDataflowEdNode& Node) const override;
+	//~ End FDataflowSEditorInterface 
 
 	const TSharedPtr<FUICommandList> GetCommands() const { return GraphEditorCommands; }
 
@@ -180,6 +187,8 @@ public:
 	static const TWeakPtr<SDataflowGraphEditor>& GetLastActionMenuGraphEditor() { return LastActionMenuGraphEditor; }
 
 	bool GetFilterActionMenyByAssetType() const { return bFilterActionMenyByAssetType; }
+
+	void SetLogMessageStorage(TSharedPtr<UE::Dataflow::Private::FLogMessageStorage> InLogMessages);
 
 private:
 	/** Add an additional option pin to all selected Dataflow nodes for those that overrides the AddPin function. */
@@ -257,6 +266,8 @@ private:
 	TSharedPtr<SWidget> MessageBar;
 	TSharedPtr<SWidget> EvaluationProgressBar;
 	FText MessageBarText;
+
+	TSharedPtr<UE::Dataflow::Private::FLogMessageStorage> LogMessages;
 };
 
 #undef UE_API

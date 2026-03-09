@@ -9,6 +9,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowInputOutput)
 
+#define LOCTEXT_NAMESPACE "DataflowINputOutput"
+
 namespace UE::Dataflow::Private
 {
 	static bool bDisableFreezingState = true;
@@ -27,6 +29,15 @@ FDataflowInput::FDataflowInput(const UE::Dataflow::FInputParameters& Param)
 bool FDataflowInput::IsConnected() const
 {
 	return (Connection != nullptr);
+}
+
+void FDataflowInput::CheckRequired(UE::Dataflow::FContext& Context) const
+{
+	if (IsRequired() && !IsConnected())
+	{
+		const FText WarningMessage = FText::Format(LOCTEXT("InputRequiredMessage", "Input {0} is required but not connected"), FText::FromName(GetName()));
+		Context.Warning(WarningMessage, this->OwningNode);
+	}
 }
 
 bool FDataflowInput::AddConnection(FDataflowConnection* InOutput)
@@ -297,18 +308,11 @@ bool FDataflowOutput::EvaluateImpl(UE::Dataflow::FContext& Context) const
 		UE::Dataflow::FContextScopedCallstack Callstack(Context, this);
 		OwningNode->Evaluate(Context, this);
 		
-		// Validation
-		if (!Context.NodeHasError(OwningNode))
-		{
-			if (!Context.HasData(CacheKey()))
-			{
-				ensureMsgf(false, TEXT("Failed to evaluate output (%s:%s)"), *OwningNode->GetName().ToString(), *GetName().ToString());
-				return false;
-			}
-		}
-		else
+		// if no output was set, place a null entry 
+		if (!Context.HasData(CacheKey(), OwningNode->GetTimestamp()))
 		{
 			this->SetNullValue(Context);
+			return false;
 		}
 	}
 	return true;
@@ -466,5 +470,7 @@ void* FDataflowArrayOutput::RealAddress() const
 
 bool FDataflowOutput::HasNodeFailedOrErrored(UE::Dataflow::FContext& Context) const
 {
-	return Context.NodeHasError(GetOwningNode());
+	return false; // deprecated 5.8
 }
+
+#undef LOCTEXT_NAMESPACE 

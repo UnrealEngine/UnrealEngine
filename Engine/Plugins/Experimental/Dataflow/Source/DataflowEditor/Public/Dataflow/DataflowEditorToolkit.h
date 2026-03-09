@@ -45,6 +45,30 @@ enum class EDataflowEditorEvaluationMode : uint8;
 namespace UE::Dataflow
 {
 	class FDataflowNodeDetailExtensionHandler;
+	namespace Private
+	{
+		// stores the log message per node and 
+		struct FLogMessageStorage
+		{
+		public:
+			void Add(const UE::Dataflow::FContext::FLogMessage& Message);
+			void RemoveForNode(const FDataflowNode& Node, const FTimestamp& Timestamp = FTimestamp::Invalid);
+			void GetMessageForNode(const FDataflowNode& Node, TArray<UE::Dataflow::FContext::FLogMessage>& OutMessages) const;
+			EMessageSeverity::Type GetMaxSeverityForNode(const FDataflowNode& Node) const;
+			int32 Num() const { return Entries.Num(); }
+			void GetMessage(int32 Index, UE::Dataflow::FContext::FLogMessage& OutMessage) const;
+			EMessageSeverity::Type GetMaxSeverity();
+
+		private:
+			struct FEntry
+			{
+				UE::Dataflow::FTimestamp Timestamp;
+				UE::Dataflow::FContext::FLogMessage Message;
+			};
+
+			TArray<FEntry> Entries;
+		};
+	}
 }
 namespace EMessageSeverity { enum Type : int; }
 
@@ -181,10 +205,9 @@ protected:
 	UE_API void RefreshViewsIfNeeded(bool bForce = false);
 	UE_API void OnNodeBeginEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output);
 	UE_API void OnNodeFinishEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output);
-	UE_API void OnBeginEvaluate();
-	UE_API void OnFinishEvaluate();
 	UE_API void OnOutputLogMessageTokenClicked(const FString TokenString);
 	UE_API void OnContextLog(const UE::Dataflow::FContext::FLogMessage& InLogMessage);
+	UE_API void RefreshLogMessageView();
 
 private:
 	
@@ -422,8 +445,9 @@ private:
 
 	TSet<FGuid> NodesToEvaluateOnTick;
 
-	FDateTime GraphEvaluationBegin;
-	FDateTime GraphEvaluationFinished;
+	/** relevant message to display */
+	TSharedRef<UE::Dataflow::Private::FLogMessageStorage> LogMessages;
+
 	bool bViewsNeedRefresh = false;
 
 	FString DebugDrawOverlayString;

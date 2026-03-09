@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Templates/SharedPointerFwd.h"
+#include "Logging/TokenizedMessage.h"
 
 namespace UE::Dataflow
 {
@@ -33,6 +34,16 @@ public:
 
 	virtual void OnRenderToggleChanged(UDataflowEdNode* UpdatedEdNode) const
 	{
+	}
+
+	virtual FText GetMessageText(const UDataflowEdNode& Node) const
+	{
+		return FText();
+	}
+
+	virtual EMessageSeverity::Type GetMessageMaxSeverity(const UDataflowEdNode& Node) const
+	{
+		return EMessageSeverity::Info;
 	}
 
 protected:

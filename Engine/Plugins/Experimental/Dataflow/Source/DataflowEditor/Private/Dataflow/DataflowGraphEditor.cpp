@@ -360,6 +360,11 @@ SDataflowGraphEditor::~SDataflowGraphEditor()
 	}
 }
 
+void SDataflowGraphEditor::SetLogMessageStorage(TSharedPtr<UE::Dataflow::Private::FLogMessageStorage> InLogMessages)
+{
+	LogMessages = InLogMessages;
+}
+
 bool SDataflowGraphEditor::IsEditable() const
 {
 	return IsEditableCallback ? IsEditableCallback() : false;
@@ -476,6 +481,39 @@ void SDataflowGraphEditor::OnRenderToggleChanged(UDataflowEdNode* UpdatedEdNode)
 	// need to refresh the UI by refreshing the selection
 	FGraphPanelSelectionSet SelectionSet = GetSelectedNodes();
 	GetGraphPanel()->SelectionManager.SetSelectionSet(SelectionSet);
+}
+
+FText SDataflowGraphEditor::GetMessageText(const UDataflowEdNode& Node) const
+{
+	FText MessageText;
+	if (LogMessages)
+	{
+		if (TSharedPtr<const FDataflowNode> DataflowNode = Node.GetDataflowNode())
+		{
+			using namespace UE::Dataflow;
+			TArray<FContext::FLogMessage> Messages;
+			LogMessages->GetMessageForNode(*DataflowNode, Messages);
+
+			for (const FContext::FLogMessage& Message : Messages)
+			{
+				MessageText = FText::Format(LOCTEXT("NodeLogMessageFormat", "{0}\n[{1}] - {2}"), MessageText, FTokenizedMessage::GetSeverityText(Message.Severity), Message.Text);
+			}
+		}
+	}
+	return MessageText;
+}
+
+EMessageSeverity::Type SDataflowGraphEditor::GetMessageMaxSeverity(const UDataflowEdNode& Node) const
+{
+	EMessageSeverity::Type OutSeverity = EMessageSeverity::Info;
+	if (LogMessages)
+	{
+		if (TSharedPtr<const FDataflowNode> DataflowNode = Node.GetDataflowNode())
+		{
+			OutSeverity = LogMessages->GetMaxSeverityForNode(*DataflowNode);
+		}
+	}
+	return OutSeverity;
 }
 
 void SDataflowGraphEditor::EvaluateNode()
