@@ -55,47 +55,34 @@ namespace Gauntlet
 				throw new AutomationException("Specified path {0} not found!", LinuxApp.ExecutablePath);
 			}
 
-			ILongProcessResult Result = null;
+			string CmdLine = LinuxApp.CommandArguments;
+			Log.Info("Launching {0} on {1}", App.Name, ToString());
+			Log.Verbose("\t{0}", CmdLine);
 
-			lock (Globals.MainLock)
+			bool bAppContainerized = LinuxApp is IContainerized;
+
+			// Forward command to Docker container if running containerized
+			if (bAppContainerized)
 			{
-				string ExePath = Path.GetDirectoryName(LinuxApp.ExecutablePath);
-				string NewWorkingDir = string.IsNullOrEmpty(LinuxApp.WorkingDirectory) ? ExePath : LinuxApp.WorkingDirectory;
-				string OldWD = Environment.CurrentDirectory;
-				Environment.CurrentDirectory = NewWorkingDir;
-
-				Log.Info("Launching {0} on {1}", App.Name, ToString());
-
-				string CmdLine = LinuxApp.CommandArguments;
-
-				Log.Verbose("\t{0}", CmdLine);
-
-				bool bAppContainerized = LinuxApp is IContainerized;
-
-				// Forward command to Docker container if running containerized
-				if (bAppContainerized)
-				{
-					ContainerInfo Container = ((IContainerized)LinuxApp).ContainerInfo;
-					string ContainerApp = Container.WorkingDir + "/" + Path.GetRelativePath(Globals.UnrealRootDir, LinuxApp.ExecutablePath).Replace('\\', '/');
-					CmdLine = $"run --name {Container.ContainerName} {Container.ImageName} {Container.RunCommandPrepend} {ContainerApp} {CmdLine}";
-				}
-
-				Result = new LongProcessResult(
-					bAppContainerized ? "docker" : LinuxApp.ExecutablePath,
-					CmdLine,
-					LinuxApp.RunOptions,
-					OutputCallback: LinuxApp.FilterLoggingDelegate,
-					WorkingDir: LinuxApp.WorkingDirectory,
-					LocalCache: LinuxApp.Device.LocalCachePath
-				);
-
-				if (Result.HasExited && Result.ExitCode != 0)
-				{
-					throw new AutomationException("Failed to launch {0}. Error {1}", LinuxApp.ExecutablePath, Result.ExitCode);
-				}
-
-				Environment.CurrentDirectory = OldWD;
+				ContainerInfo Container = ((IContainerized)LinuxApp).ContainerInfo;
+				string ContainerApp = Container.WorkingDir + "/" + Path.GetRelativePath(Globals.UnrealRootDir, LinuxApp.ExecutablePath).Replace('\\', '/');
+				CmdLine = $"run --name {Container.ContainerName} {Container.ImageName} {Container.RunCommandPrepend} {ContainerApp} {CmdLine}";
 			}
+
+			ILongProcessResult Result = new LongProcessResult(
+				bAppContainerized ? "docker" : LinuxApp.ExecutablePath,
+				CmdLine,
+				LinuxApp.RunOptions,
+				OutputCallback: LinuxApp.FilterLoggingDelegate,
+				WorkingDir: LinuxApp.WorkingDirectory,
+				LocalCache: LinuxApp.Device.LocalCachePath
+			);
+
+			if (Result.HasExited && Result.ExitCode != 0)
+			{
+				throw new AutomationException("Failed to launch {0}. Error {1}", LinuxApp.ExecutablePath, Result.ExitCode);
+			}
+
 
 			return new LinuxAppInstance(LinuxApp, Result, LinuxApp.LogFile);
 		}
@@ -125,11 +112,14 @@ namespace Gauntlet
 
 			PopulateDirectoryMappings(Path.Combine(BuildDir, AppConfig.ProjectName));
 
+			string ExecutablePath = Path.IsPathRooted(Build.ExecutablePath)
+					? Build.ExecutablePath
+					: Path.Combine(BuildDir, Build.ExecutablePath);
+
 			LinuxAppInstall LinuxApp = new LinuxAppInstall(AppConfig.Name, AppConfig.ProjectName, this)
 			{
-				ExecutablePath = Path.IsPathRooted(Build.ExecutablePath)
-					? Build.ExecutablePath
-					: Path.Combine(BuildDir, Build.ExecutablePath)
+				ExecutablePath = ExecutablePath,
+				WorkingDirectory = Path.GetDirectoryName(ExecutablePath)
 			};
 			LinuxApp.SetDefaultCommandLineArguments(AppConfig, RunOptions, BuildDir);
 
@@ -236,6 +226,8 @@ namespace Gauntlet
 
 				LinuxApp.ExecutablePath = BinaryPath;
 			}
+
+			LinuxApp.WorkingDirectory = Path.GetDirectoryName(LinuxApp.ExecutablePath);
 
 			return LinuxApp;
 		}
