@@ -20,6 +20,7 @@
 #include "AIAssistantStyle.h"
 #include "AIAssistantWebBrowser.h"
 #include "AIAssistantFileLockManager.h"
+#include "ToolsetRegistry/Private/ToolsetRegistry/EngineDelegatesCompatibility.h"
 
 #define LOCTEXT_NAMESPACE "FAIAssistantModule"
 
@@ -35,24 +36,6 @@ static const FName AIAssistantTabName("AIAssistant");
 //
 // FAIAssistantModule
 //
-
-// Temporarily used to determine whether FCoreDelegates::GetOnPostEngineInit() is
-// available until it's present in all streams.
-template<typename T>
-struct FOnPostEngineInit
-{
-	static FSimpleMulticastDelegate& Get()
-	{
-		if constexpr (requires { T::GetOnPostEngineInit(); })
-		{
-			return T::GetOnPostEngineInit();
-		}
-		else
-		{
-			return T::OnPostEngineInit;
-		}
-	}
-};
 
 /*virtual*/ void FAIAssistantModule::StartupModule()
 {
