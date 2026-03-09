@@ -207,6 +207,11 @@ bool FWorldPartitionHLODDetailsCustomization::CanExportHLODAssets(const AWorldPa
 		return false;
 	}
 
+	if (HLODActor->GetHLODResourcesPackage() == nullptr)
+	{
+		return false;
+	}
+
 	bool bHasPrivateStaticMesh = false;
 	ForEachObjectWithPackage(HLODActor->GetHLODResourcesPackage(), [&bHasPrivateStaticMesh](UObject* InObject)
 	{
