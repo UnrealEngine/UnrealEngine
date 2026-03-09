@@ -52,6 +52,7 @@ class IControlRigEditorAssetInterface
 public:
 	UE_API static FControlRigAssetInterfacePtr GetInterfaceOuter(const UObject* InObject);
 	static TArray<UClass*> FindAllImplementingClasses();
+	UE_API static bool IsAControlRigAsset(UObject* InObject);
 	
 	virtual FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() = 0;
 	virtual const FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() const { return const_cast<IControlRigEditorAssetInterface*>(this)->GetRigVMAssetInterface(); }

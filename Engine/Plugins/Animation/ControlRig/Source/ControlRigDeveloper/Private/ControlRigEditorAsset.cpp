@@ -77,6 +77,12 @@ TArray<UClass*> IControlRigEditorAssetInterface::FindAllImplementingClasses()
 	return Result;
 }
 
+bool IControlRigEditorAssetInterface::IsAControlRigAsset(UObject* InObject)
+{
+	// An asset in the editor can be a UControlRigBlueprint, or a UControlRigRuntimeAsset, or UControlRigBlueprintGeneratedClass (in the case of UEFN)
+	return InObject->Implements<UControlRigEditorAssetInterface>() || InObject->Implements<UControlRigRuntimeAssetInterface>();
+}
+
 TScriptInterface<IControlRigRuntimeAssetInterface> IControlRigEditorAssetInterface::GetRuntimeAssetInterface() const
 {
 	if (FRigVMEditorAssetInterfacePtr RigVMAssetInterface = GetRigVMAssetInterface())

@@ -5712,7 +5712,7 @@ void FControlRigParameterTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBu
 
 bool FControlRigParameterTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid)
 {
-	if (!Asset->IsA<UControlRigBlueprint>())
+	if (!IControlRigEditorAssetInterface::IsAControlRigAsset(Asset))
 	{
 		return false;
 	}
