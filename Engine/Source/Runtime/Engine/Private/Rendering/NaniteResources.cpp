@@ -2636,9 +2636,10 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 			bValidUsage = false;
 		}
 
-		if (ShadingMaterial == nullptr || !bValidUsage)// || ProxyDesc.ShouldRenderProxyFallbackToDefaultMaterial())
+		if (ShadingMaterial == nullptr || !bValidUsage || InMeshDesc.UsePSOPrecacheFallbackMaterial())
 		{
-			ShadingMaterial = MaterialSection.bHidden ? GEngine->NaniteHiddenSectionMaterial.Get() : UMaterial::GetDefaultMaterial(MD_Surface);
+			UMaterialInterface* FallbackMaterial = (InMeshDesc.UsePSOPrecacheFallbackMaterial() && UPSOPrecacheSettingsManager::GetFallbackMaterial()) ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
+			ShadingMaterial = MaterialSection.bHidden ? GEngine->NaniteHiddenSectionMaterial.Get() : FallbackMaterial;
 		}
 
 		MaterialSection.ShadingMaterialProxy = ShadingMaterial->GetRenderProxy();
