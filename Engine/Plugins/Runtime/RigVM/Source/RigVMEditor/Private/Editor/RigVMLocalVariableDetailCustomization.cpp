@@ -26,6 +26,11 @@ void FRigVMLocalVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuild
 	for(TWeakObjectPtr<UObject> DetailObject : DetailObjects)
 	{
 		URigVMDetailsViewWrapperObject* WrapperObject = CastChecked<URigVMDetailsViewWrapperObject>(DetailObject.Get());
+		if (!WrapperObject->IsActive())
+		{
+			continue;
+		}
+		
 		ObjectsBeingCustomized.Add(WrapperObject);
 	}
 

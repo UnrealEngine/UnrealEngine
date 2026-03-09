@@ -37,6 +37,7 @@
 #define LOCTEXT_NAMESPACE "ControlRigElementDetails"
 
 static const FText ControlRigDetailsMultipleValues = LOCTEXT("MultipleValues", "Multiple Values");
+static const FText ControlRigDetailsInvalid = LOCTEXT("Invalid", "Invalid");
 
 struct FRigElementTransformWidgetSettings
 {
@@ -1016,6 +1017,10 @@ void FRigBaseElementDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	for(TWeakObjectPtr<UObject> DetailObject : DetailObjects)
 	{
 		URigVMDetailsViewWrapperObject* WrapperObject = CastChecked<URigVMDetailsViewWrapperObject>(DetailObject.Get());
+		if (!WrapperObject->IsActive())
+		{
+			continue;
+		}
 
 		const FRigElementKey Key = WrapperObject->GetContent<FRigBaseElement>().GetKey();
 
@@ -1185,6 +1190,10 @@ FRigElementKey FRigBaseElementDetails::GetElementKey() const
 
 FText FRigBaseElementDetails::GetName() const
 {
+	if (PerElementInfos.IsEmpty())
+	{
+		return ControlRigDetailsInvalid;
+	}
 	if(PerElementInfos.Num() > 1)
 	{
 		return ControlRigDetailsMultipleValues;
@@ -1194,6 +1203,10 @@ FText FRigBaseElementDetails::GetName() const
 
 FText FRigBaseElementDetails::GetParentElementName() const
 {
+	if (PerElementInfos.IsEmpty())
+	{
+		return ControlRigDetailsInvalid;
+	}
 	if(PerElementInfos.Num() > 1)
 	{
 		return ControlRigDetailsMultipleValues;
@@ -1209,6 +1222,11 @@ void FRigBaseElementDetails::SetName(const FText& InNewText, ETextCommit::Type I
 	}
 	
 	if(PerElementInfos.Num() > 1)
+	{
+		return;
+	}
+	
+	if (PerElementInfos.IsEmpty())
 	{
 		return;
 	}
@@ -1235,6 +1253,11 @@ void FRigBaseElementDetails::SetName(const FText& InNewText, ETextCommit::Type I
 bool FRigBaseElementDetails::OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage)
 {
 	if(PerElementInfos.Num() > 1)
+	{
+		return false;
+	}
+	
+	if (PerElementInfos.IsEmpty())
 	{
 		return false;
 	}
@@ -1267,11 +1290,15 @@ bool FRigBaseElementDetails::OnVerifyNameChanged(const FText& InText, FText& Out
 
 FText FRigBaseElementDetails::GetSpawnIndex() const
 {
+	if (PerElementInfos.IsEmpty())
+	{
+		return ControlRigDetailsInvalid;
+	}
 	if(PerElementInfos.Num() > 1)
 	{
 		return ControlRigDetailsMultipleValues;
 	}
-	else if (PerElementInfos.Num() == 1)
+	if (PerElementInfos.Num() == 1)
 	{
 		if (const FRigBaseElement* Element = PerElementInfos[0].GetElement<FRigBaseElement>())
 		{
@@ -6930,6 +6957,11 @@ void FRigBaseComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 	for(TWeakObjectPtr<UObject> DetailObject : DetailObjects)
 	{
 		URigVMDetailsViewWrapperObject* WrapperObject = CastChecked<URigVMDetailsViewWrapperObject>(DetailObject.Get());
+		if (!WrapperObject->GetSubject())
+		{
+			continue;
+		}
+		
 		if(WrapperObject->GetWrappedStruct()->IsChildOf(FRigBaseComponent::StaticStruct()))
 		{
 			WrapperObjects.Add(WrapperObject);

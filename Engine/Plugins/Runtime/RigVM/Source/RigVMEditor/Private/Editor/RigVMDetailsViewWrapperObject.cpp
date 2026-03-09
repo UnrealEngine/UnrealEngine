@@ -700,6 +700,11 @@ bool URigVMDetailsViewWrapperObject::IsValidClass(UClass* InClass)
 	return true;
 }
 
+bool URigVMDetailsViewWrapperObject::IsActive() const
+{
+	return SubjectPtr.IsValid() && IsValidClass(GetClass());
+}
+
 URigVMDetailsViewWrapperObject* URigVMDetailsViewWrapperObject::GetOrCreateNewInstance(const UClass* InWrapperObjectClass, UObject* InOuter)
 {
 	URigVMDetailsViewWrapperObject* Instance = nullptr;

@@ -32,6 +32,7 @@ public:
 	
 	static UE_API void MarkOutdatedClass(UClass* InClass);
 	static UE_API bool IsValidClass(UClass* InClass);
+	UE_API bool IsActive() const;
 	
 	static UE_API URigVMDetailsViewWrapperObject* GetOrCreateNewInstance(const UClass* InWrapperObjectClass, UObject* InOuter);
 	
