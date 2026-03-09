@@ -20,4 +20,6 @@ public:
 	virtual EGeneratedRequiresGenerator DoesGeneratedRequireGenerator() override;
 	virtual bool UseInternalReferenceToAvoidGarbageCollect() override;
 	virtual bool RequiresEmptyPackageBeforePopulate(const UPackage* Package) override;
+	
+	TStrongObjectPtr<const UCustomizableObject> StrongObject;
 };

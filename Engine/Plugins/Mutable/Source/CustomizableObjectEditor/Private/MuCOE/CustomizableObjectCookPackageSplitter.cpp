@@ -75,7 +75,8 @@ FString GenerateRelativePath(const UCustomizableObject& Object, UE::Mutable::Pri
 ICookPackageSplitter::FGenerationManifest FCustomizableObjectCookPackageSplitter::ReportGenerationManifest(const UPackage* OwnerPackage, const UObject* OwnerObject)
 {
 	const UCustomizableObject* Object = CastChecked<UCustomizableObject>(OwnerObject);
-
+	StrongObject = TStrongObjectPtr(Object);
+	
 	// All platforms should have the same resources
 
 	const UModelResources* ModelResources = FindModelResources(*Object);
