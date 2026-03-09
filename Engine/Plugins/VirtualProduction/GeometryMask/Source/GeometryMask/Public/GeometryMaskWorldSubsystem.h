@@ -4,8 +4,8 @@
 
 #include "GeometryMaskSubsystem.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Templates/SharedPointer.h"
 #include "UnrealClient.h"
-
 #include "GeometryMaskWorldSubsystem.generated.h"
 
 #define UE_API GEOMETRYMASK_API
@@ -101,7 +101,7 @@ private:
 	TMap<TWeakObjectPtr<const ULevel>, FGeometryMaskLevelState> LevelStates;
 
 	/** Shared data for canvases of the world presented */
-	TSharedRef<FGeometryMaskCanvasSharedData> SharedData;
+	TSharedPtr<FGeometryMaskCanvasSharedData> SharedData;
 };
 
 #undef UE_API

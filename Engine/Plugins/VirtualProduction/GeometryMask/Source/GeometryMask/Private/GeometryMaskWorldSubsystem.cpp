@@ -148,8 +148,8 @@ void FGeometryMaskLevelState::CleanupUnusedCanvases()
 }
 
 UGeometryMaskWorldSubsystem::UGeometryMaskWorldSubsystem()
-	: SharedData(MakeShared<FGeometryMaskCanvasSharedData>())
 {
+	SharedData = MakeShared<FGeometryMaskCanvasSharedData>();
 }
 
 UGeometryMaskCanvas* UGeometryMaskWorldSubsystem::GetNamedCanvas(const ULevel* InLevel, FName InName)
