@@ -118,7 +118,8 @@ UInstancedActorsStationaryLODBatchProcessor::UInstancedActorsStationaryLODBatchP
 
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 
-	bRequiresGameThreadExecution = false;
+     // Direct ISM component modifications are not thread-safe and must run on the game thread.
+	bRequiresGameThreadExecution = true;
 
 	DelayPerBulkLOD[(int)EInstancedActorsBulkLOD::Detailed] = 5.0;
 	DelayPerBulkLOD[(int)EInstancedActorsBulkLOD::Medium] = 1.0;
