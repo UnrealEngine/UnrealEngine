@@ -822,7 +822,8 @@ void UCookOnTheFlyServer::AddCookOnTheFlyPlatformFromGameThread(ITargetPlatform*
 
 void UCookOnTheFlyServer::StartCookOnTheFlySessionFromGameThread(ITargetPlatform* TargetPlatform)
 {
-	if (PlatformManager->GetNumSessionPlatforms() == 0)
+	const bool bIsFirstSession = PlatformManager->GetNumSessionPlatforms() == 0;
+	if (bIsFirstSession)
 	{
 		InitializeSession();
 	}
@@ -837,6 +838,11 @@ void UCookOnTheFlyServer::StartCookOnTheFlySessionFromGameThread(ITargetPlatform
 	// AddCookOnTheFlyPlatformFromGameThread can be called on cooker startup which occurs in UUnrealEdEngine::Init
 	// before all plugins are loaded.
 	BlockOnAssetRegistry(TConstArrayView<FString>());
+
+	if (bIsFirstSession)
+	{
+		UE::Cook::FDelegates::ConfigureCookSession.Broadcast(*this);
+	}
 
 	if (CookOnTheFlyRequestManager)
 	{
@@ -11069,6 +11075,7 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	CreateSandboxFile(BeginContext);
 	LoadBeginCookConfigSettings(BeginContext);
 	SelectSessionPlatforms(BeginContext);
+	UE::Cook::FDelegates::ConfigureCookSession.Broadcast(*this);
 	CalculateGlobalDependenciesHashes();
 	RegisterShaderLibraryIncrementalCookArtifact(BeginContext);
 	LoadBeginCookIncrementalFlags(BeginContext);
@@ -11345,6 +11352,7 @@ void UCookOnTheFlyServer::StartCookAsCookWorker()
 	CreateSandboxFile(BeginContext);
 	LoadBeginCookConfigSettings(BeginContext);
 	SelectSessionPlatforms(BeginContext);
+	UE::Cook::FDelegates::ConfigureCookSession.Broadcast(*this);
 	CalculateGlobalDependenciesHashes();
 	LoadBeginCookIncrementalFlags(BeginContext);
 	if (IsDirectorCookOnTheFly())

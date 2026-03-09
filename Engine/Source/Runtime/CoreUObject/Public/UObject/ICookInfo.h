@@ -319,6 +319,11 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FCookLoadIdleEvent, ICookInfo& /* CookInfo 
 struct FDelegates
 {
 public:
+	/**
+	 * Called as early as possible after parameters for the current cook session are loaded to allow modifying cook
+	 * startup behavior, such as registering extra artifacts or collectors.
+	 */
+	static COREUOBJECT_API FCookInfoEvent ConfigureCookSession;
 	/** Called after a cook session has been initialized and is about to start ticking and loading/saving packages. */
 	static COREUOBJECT_API FCookInfoEvent CookStarted;
 	/** Called at the end of a cook session, after writing all cook artifacts. */
