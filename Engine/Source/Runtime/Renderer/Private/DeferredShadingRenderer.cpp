@@ -183,10 +183,9 @@ static TAutoConsoleVariable<int32> CVarIrisNormal(
 	TEXT(" 1: on"),
 	ECVF_ReadOnly);
 
-int32 GbEnableAsyncComputeTranslucencyLightingVolumeClear = 0; // @todo: disabled due to GPU crashes
-static FAutoConsoleVariableRef CVarEnableAsyncComputeTranslucencyLightingVolumeClear(
-	TEXT("r.EnableAsyncComputeTranslucencyLightingVolumeClear"),
-	GbEnableAsyncComputeTranslucencyLightingVolumeClear,
+static TAutoConsoleVariable<bool> CVarTranslucencyLightingVolumeAsyncComputeClear(
+	TEXT("r.TranslucencyLightingVolume.AsyncComputeClear"),
+	false, // @todo: disabled due to GPU crashes
 	TEXT("Whether to clear the translucency lighting volume using async compute.\n"),
 	ECVF_RenderThreadSafe | ECVF_Scalability
 );
@@ -381,6 +380,11 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("BasePass Total Shading Bins"), STAT_NaniteBaseP
 DECLARE_DWORD_COUNTER_STAT(TEXT("BasePass Visible Shading Bins"), STAT_NaniteBasePassVisibleShadingBins, STATGROUP_Nanite);
 
 CSV_DEFINE_CATEGORY(LightCount, true);
+
+static bool ShouldClearTranslucencyLightingVolumeInAsyncCompute()
+{
+	return CVarTranslucencyLightingVolumeAsyncComputeClear.GetValueOnRenderThread() && GSupportsEfficientAsyncCompute;
+}
 
 /*-----------------------------------------------------------------------------
 	Global Illumination Plugin Function Delegates
@@ -2869,7 +2873,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		FTranslucencyLightingVolumeTextures TranslucencyLightingVolumeTextures;
 
-		if (bRenderDeferredLighting && GbEnableAsyncComputeTranslucencyLightingVolumeClear && GSupportsEfficientAsyncCompute)
+		if (bRenderDeferredLighting && ShouldClearTranslucencyLightingVolumeInAsyncCompute())
 		{
 			TranslucencyLightingVolumeTextures.Init(GraphBuilder, Views, ERDGPassFlags::AsyncCompute);
 		}
@@ -3341,7 +3345,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RenderDFAOAsIndirectShadowing(GraphBuilder, SceneTextures, DynamicBentNormalAOTextures);
 
 			// Clear the translucent lighting volumes before we accumulate
-			if ((GbEnableAsyncComputeTranslucencyLightingVolumeClear && GSupportsEfficientAsyncCompute) == false)
+			if (!ShouldClearTranslucencyLightingVolumeInAsyncCompute())
 			{
 				TranslucencyLightingVolumeTextures.Init(GraphBuilder, Views, ERDGPassFlags::Compute);
 			}

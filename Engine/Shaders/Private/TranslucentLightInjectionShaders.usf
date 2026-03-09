@@ -431,7 +431,8 @@ void InjectBatchMainCS(
 
 #endif // InjectBatchMainCS
 
-#if CLEAR_COMPUTE_SHADER
+#ifdef ClearTranslucentLightingVolumeCS
+
 RWTexture3D<float4> RWAmbient0;
 RWTexture3D<float4> RWDirectional0;
 RWTexture3D<float4> RWAmbient1;
@@ -450,4 +451,4 @@ void ClearTranslucentLightingVolumeCS(
 	RWAmbient1[Index.xyz] = float4(0.0, 0.0, 0.0, 0.0);
 	RWDirectional1[Index.xyz] = float4(0.0, 0.0, 0.0, 0.0);
 }
-#endif
+#endif // ClearTranslucentLightingVolumeCS

@@ -1336,8 +1336,6 @@ void FSceneRenderer::GetLightNameForDrawEvent(const FLightSceneProxy* LightProxy
 #endif
 }
 
-extern int32 GbEnableAsyncComputeTranslucencyLightingVolumeClear;
-
 uint32 GetShadowQuality();
 
 static bool LightRequiresDenoiser(const FLightSceneInfo& LightSceneInfo)

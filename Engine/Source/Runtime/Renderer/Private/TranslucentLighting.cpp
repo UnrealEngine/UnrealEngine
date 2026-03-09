@@ -162,8 +162,15 @@ static TAutoConsoleVariable<bool> CVarTranslucencyLightingVolumeMarkVoxels(
 static TAutoConsoleVariable<int32> CVarTranslucencyLightingVolumeBatch(
 	TEXT("r.TranslucencyLightingVolume.Batch"),
 	1,
-	TEXT("When enabled, batches supported lights into a single draw call for efficiency"),
+	TEXT("When enabled, batches supported lights into a single draw call for efficiency."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+static TAutoConsoleVariable<bool> CVarTranslucencyLightingVolumeUseTypedUAVLoad(
+	TEXT("r.TranslucencyLightingVolume.UseTypedUAVLoad"),
+	true,
+	TEXT("Whether to use Typed UAV loads when updating the translucency lighting volume.\n")
+	TEXT("Recommended to be enabled since it reduces transient memory usage."),
+	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarTranslucencyLightingVolumeAccurateRectLights(
 	TEXT("r.TranslucencyLightingVolume.AccurateRectLights"),
@@ -1206,7 +1213,6 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("CLEAR_COMPUTE_SHADER"), 1);
 		OutEnvironment.SetDefine(TEXT("CLEAR_BLOCK_SIZE"), CLEAR_BLOCK_SIZE);
 	}
 };
@@ -1724,7 +1730,7 @@ static void InjectTranslucencyLightingVolumeBatch(
 	FTranslucencyLightingVolumeTextures::GetTextureFormatAndCreationFlags(TranslucencyPixelFormat, TranslucencyTargetFlags);
 
 	const bool bUseLightFunctionAtlas = LightFunctionAtlas::IsEnabled(View, ELightFunctionAtlasSystem::DeferredLighting);
-	const bool bUseUAVTypedLoad = UE::PixelFormat::HasCapabilities(TranslucencyPixelFormat, EPixelFormatCapabilities::TypedUAVLoad);
+	const bool bUseUAVTypedLoad = CVarTranslucencyLightingVolumeUseTypedUAVLoad.GetValueOnRenderThread() && UE::PixelFormat::HasCapabilities(TranslucencyPixelFormat, EPixelFormatCapabilities::TypedUAVLoad);
 
 	auto* PassParameters = GraphBuilder.AllocParameters<FTranslucentLightingInjectBatchCS::FParameters>();
 	if (bSupportVirtualShadowMaps)
