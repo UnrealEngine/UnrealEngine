@@ -591,12 +591,6 @@ void FModelInterface::UpdateSubmitToolTag(bool InbAdd)
 	}
 	else if (HasSubmitToolTag())
 	{
-		TSharedPtr<SWidget> PinnedDescriptionBox = DescriptionBox.Pin();
-		if (PinnedDescriptionBox != nullptr && PinnedDescriptionBox->HasKeyboardFocus())
-		{
-			FSlateApplication::Get().ClearKeyboardFocus();
-		}
-
 		const FString VersionlessTag = TEXT("#submittool ");
 
 		if (RemoveTagFromDescription(VersionlessTag, DescriptionCopy))
