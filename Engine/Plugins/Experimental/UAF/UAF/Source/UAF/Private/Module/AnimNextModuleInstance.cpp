@@ -572,6 +572,27 @@ EPropertyBagResult FAnimNextModuleInstance::WriteProxyVariable(const FAnimNextVa
 
 EPropertyBagResult FAnimNextModuleInstance::ReadVariableFromExternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
 {
+	// First check if this variable has a dirty value in the write proxy buffer.
+	// If so, an external system has set this value before it has been copied to the live variables so we should return it.
+	// If not, continue reading the value from the live variables.
+	{
+		UE::TReadScopeLock ReadLock(ProxyLock);
+		FUAFInstanceVariableDataProxy& Proxy = ProxyVariables[ProxyWriteIndex];
+		if (Proxy.bIsDirty)
+		{
+			if (Proxy.IsVariableDirty(InVariable))
+			{
+				TArrayView<uint8> Data;
+				EPropertyBagResult Result = Proxy.AccessVariable(InVariable, InType, Data);
+				if (Result == EPropertyBagResult::Success)
+				{
+					InFunction(Data);
+					return EPropertyBagResult::Success;
+				}
+			}
+		}
+	}
+
 	UE::TReadScopeLock Lock(SystemReferenceLock);
 
 	TArrayView<uint8> Data;

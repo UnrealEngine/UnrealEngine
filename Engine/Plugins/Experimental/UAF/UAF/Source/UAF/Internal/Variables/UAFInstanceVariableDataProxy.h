@@ -50,11 +50,17 @@ struct FUAFInstanceVariableDataProxy
 	// Sets the value of the specified variable. If the type does not match exactly then a conversion will be attempted.
 	EPropertyBagResult SetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue);
 
+	// Access the memory of the variable directly. Type must match strictly, no conversions are performed.
+	EPropertyBagResult AccessVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8>& OutValue);
+
 	// Access the memory of the variables set directly for writing. All variables in the set are dirtied.
 	bool WriteVariables(const UScriptStruct* InStruct, TFunctionRef<void(FStructView)> InFunction);
 
 	// Copies any dirty variables over to the corresponding Variables 
 	void CopyDirty();
+
+	// Returns whether the variable has been marked as dirty
+	bool IsVariableDirty(const FAnimNextVariableReference& InVariable) const;
 
 	// Variables that this proxy corresponds to
 	const FUAFInstanceVariableData* Variables = nullptr;
