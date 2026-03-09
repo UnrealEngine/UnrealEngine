@@ -22,5 +22,3 @@ const FName FMaterialInstanceEditorTabs::PreviewTabId( TEXT( "MaterialInstanceEd
 const FName FMaterialInstanceEditorTabs::PropertiesTabId( TEXT( "MaterialInstanceEditor_MaterialProperties" ) );
 const FName FMaterialInstanceEditorTabs::LayerPropertiesTabId(TEXT("MaterialInstanceEditor_MaterialLayerProperties"));
 const FName FMaterialInstanceEditorTabs::PreviewSettingsTabId(TEXT("MaterialInstanceEditor_PreviewSettings"));
-const FName FMaterialInstanceEditorTabs::AssetBrowserTabId(TEXT("MaterialInstanceEditor_AssetBrowser"));
-const FName FMaterialInstanceEditorTabs::SubstrateTabId(TEXT("MaterialInstanceEditor_Substrate"));

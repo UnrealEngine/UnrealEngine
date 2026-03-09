@@ -190,20 +190,8 @@ private:
 	/**	Spawns the properties tab */
 	TSharedRef<SDockTab> SpawnTab_LayerProperties(const FSpawnTabArgs& Args);
 
-	/**	Spawns the parents tab */
-	TSharedRef<SDockTab> SpawnTab_Parents( const FSpawnTabArgs& Args );
-
 	/** Spawns the advanced preview settings tab */
 	TSharedRef<SDockTab> SpawnTab_PreviewSettings(const FSpawnTabArgs& Args);
-	
-	/** Spawns the asset browser tab */
-	TSharedRef<SDockTab> SpawnTab_AssetBrowser(const FSpawnTabArgs& Args);
-
-	/** Spawns the substrate details tab */
-	TSharedRef<SDockTab> SpawnTab_Substrate(const FSpawnTabArgs& Args);
-	
-	void OnAssetDoubleClicked(const FAssetData& AssetData);
-	TSharedPtr<SWidget> OnGetAssetContextMenu(const TArray<FAssetData>& SelectedAssets) const;
 	
 	/**	Caches the specified tab for later retrieval */
 	void AddToSpawnedToolPanels( const FName& TabIdentifier, const TSharedRef<SDockTab>& SpawnedTab );
