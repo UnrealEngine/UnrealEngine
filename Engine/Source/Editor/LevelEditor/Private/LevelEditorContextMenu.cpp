@@ -479,6 +479,10 @@ void FLevelEditorContextMenu::RegisterActorContextMenu()
 								FText::Format(LOCTEXT("PilotActor", "Pilot '{0}'"), FText::FromString(SelectedActors[0]->GetActorLabel()))
 								);
 						}
+
+						// Only allowed on actor with bCanPlayFromHere = true
+						FToolMenuEntry& PlayFromHereEntry = Section.AddMenuEntry(FLevelEditorCommands::Get().PlayFromHere);
+						PlayFromHereEntry.Visibility = FIsActionButtonVisible::CreateStatic(&FLevelEditorActionCallbacks::PlayFromHere_IsVisible);
 					}
 				}
 			}
@@ -605,12 +609,8 @@ void FLevelEditorContextMenu::RegisterActorContextMenu()
 				// Only extend if above PlayFromHere option isn't available
 				if (!FLevelEditorActionCallbacks::PlayFromHere_IsVisible())
 				{
-					// Note: not using a command for play from here since it requires a mouse click
-					FUIAction PlayFromHereAction(
-						FExecuteAction::CreateStatic(&FPlayWorldCommandCallbacks::StartPlayFromHere));
-
 					const FText PlayFromHereLabel = GEditor->OnlyLoadEditorVisibleLevelsInPIE() ? LOCTEXT("PlayFromHereVisible", "Play From Here (visible levels)") : LOCTEXT("PlayFromHere", "Play From Here");
-					Section.AddMenuEntry(NAME_None, PlayFromHereLabel, LOCTEXT("PlayFromHere_ToolTip", "Starts a game preview from the clicked location"), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Play"), PlayFromHereAction);
+					Section.AddMenuEntry(FLevelEditorCommands::Get().PlayFromHere, PlayFromHereLabel);
 				}
 			}
 
@@ -767,14 +767,9 @@ void FLevelEditorContextMenu::RegisterElementContextMenu()
 			// TODO: May someday support custom play-from-here behavior the way that some actors do, and
 			//  may someday support simulation changes
 			FToolMenuSection& Section = InMenu->AddSection("ElementPreview", LOCTEXT("PreviewHeading", "Preview"));
-
-			// Note: not using a command for play from here since it requires a mouse click
-			FUIAction PlayFromHereAction(
-				FExecuteAction::CreateStatic(&FPlayWorldCommandCallbacks::StartPlayFromHere));
-
 			const FText PlayFromHereLabel = GEditor->OnlyLoadEditorVisibleLevelsInPIE() ? LOCTEXT("PlayFromHereVisible", "Play From Here (visible levels)") : LOCTEXT("PlayFromHere", "Play From Here");
-			Section.AddMenuEntry(NAME_None, PlayFromHereLabel, LOCTEXT("PlayFromHere_ToolTip", "Starts a game preview from the clicked location"), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Play"), PlayFromHereAction);
-}
+			Section.AddMenuEntry(FLevelEditorCommands::Get().PlayFromHere, PlayFromHereLabel);
+		}
 	}));
 }
 

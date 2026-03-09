@@ -904,52 +904,96 @@ TSharedRef< SWidget > FPlayWorldCommands::GeneratePlayMenuContent(TSharedRef<FUI
 
 void FPlayWorldCommandCallbacks::StartPlayFromHere()
 {
-	// Figure out the start location of the player
-	UClass* const PlayerStartClass = GUnrealEd->PlayFromHerePlayerStartClass ? (UClass*)GUnrealEd->PlayFromHerePlayerStartClass : APlayerStart::StaticClass();
-	UCapsuleComponent* DefaultCollisionComponent = CastChecked<UCapsuleComponent>(PlayerStartClass->GetDefaultObject<AActor>()->GetRootComponent());
-	FVector	CollisionExtent = FVector(DefaultCollisionComponent->GetScaledCapsuleRadius(), DefaultCollisionComponent->GetScaledCapsuleRadius(), DefaultCollisionComponent->GetScaledCapsuleHalfHeight());
-	FVector StartLocation = GEditor->UnsnappedClickLocation + GEditor->ClickPlane * (FVector::BoxPushOut(GEditor->ClickPlane, CollisionExtent) + 0.1f);
-	TOptional<FRotator> StartRotation;
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-
-	TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule.GetFirstActiveViewport();
-
-	if (ActiveLevelViewport.IsValid() && ActiveLevelViewport->GetAssetViewportClient().IsPerspective())
-	{
-		StartRotation = ActiveLevelViewport->GetAssetViewportClient().GetViewRotation();
-	}
-
-	StartPlayFromHere(StartLocation, StartRotation, ActiveLevelViewport);
+	FStartPlayFromHereOptions Options;
+	Options.Mode = EPlayFromHereMode::Click;
+	Options.DestinationSlateViewport = LevelEditorModule.GetFirstActiveViewport();
+	StartPlayFromHere(Options);
 }
 
 void FPlayWorldCommandCallbacks::StartPlayFromHere(const TOptional<FVector>& Location, const TOptional<FRotator>& Rotation, const TSharedPtr<IAssetViewport>& ActiveLevelViewport)
 {
+	FStartPlayFromHereOptions Options;
+	Options.Mode = EPlayFromHereMode::Custom;
+	Options.Location = Location;
+	Options.Rotation = Rotation;
+	Options.DestinationSlateViewport = ActiveLevelViewport;
+	StartPlayFromHere(Options);
+}
+
+bool FPlayWorldCommandCallbacks::StartPlayFromHere(const FStartPlayFromHereOptions& InOptions)
+{
 	if (FInternalPlayWorldCommandCallbacks::IsStoppedAtBreakpoint_InEngineMode() || DebuggerCommands::IsVREditorActive())
 	{
-		return;
+		return false;
+	}
+
+	TOptional<FVector> StartLocation = InOptions.Location;
+	TOptional<FRotator> StartRotation = InOptions.Rotation;
+
+	bool bCanProceed = InOptions.Mode == EPlayFromHereMode::Custom;
+	if (InOptions.Mode == EPlayFromHereMode::Click)
+	{
+		// Figure out the start location of the player
+		const UClass* const PlayerStartClass = GUnrealEd->PlayFromHerePlayerStartClass ? (UClass*)GUnrealEd->PlayFromHerePlayerStartClass : APlayerStart::StaticClass();
+		const UCapsuleComponent* DefaultCollisionComponent = CastChecked<UCapsuleComponent>(PlayerStartClass->GetDefaultObject<AActor>()->GetRootComponent());
+		const FVector CollisionExtent = FVector(DefaultCollisionComponent->GetScaledCapsuleRadius(), DefaultCollisionComponent->GetScaledCapsuleRadius(), DefaultCollisionComponent->GetScaledCapsuleHalfHeight());
+		StartLocation = GEditor->UnsnappedClickLocation + GEditor->ClickPlane * (FVector::BoxPushOut(GEditor->ClickPlane, CollisionExtent) + 0.1f);
+		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+
+		const TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule.GetFirstActiveViewport();
+		if (ActiveLevelViewport.IsValid() && ActiveLevelViewport->GetAssetViewportClient().IsPerspective())
+		{
+			StartRotation = ActiveLevelViewport->GetAssetViewportClient().GetViewRotation();
+		}
+
+		bCanProceed = true;
+	}
+	else if (InOptions.Mode == EPlayFromHereMode::SelectedActor)
+	{
+		if (GEditor->GetSelectedActorCount() == 1)
+		{
+			if (AActor* Actor = Cast<AActor>(*GEditor->GetSelectedActorIterator()))
+			{
+				if (const UWorld* ActorWorld = Actor->GetWorld())
+				{
+					if (ActorWorld->PersistentLevel)
+					{
+						ActorWorld->PersistentLevel->PlayFromHereActor = Actor;
+					}
+				}
+				StartLocation = Actor->GetActorLocation();
+				StartRotation = Actor->GetActorRotation();
+				bCanProceed = true;
+			}
+		}
+	}
+	
+	if (!bCanProceed)
+	{
+		return false;
+	}
+
+	FRequestPlaySessionParams SessionParams;
+	SessionParams.StartLocation = StartLocation;
+	SessionParams.StartRotation = StartRotation;
+
+	if (InOptions.DestinationSlateViewport.IsValid() && InOptions.DestinationSlateViewport->GetAssetViewportClient().IsPerspective())
+	{
+		// If there is no level viewport, a new window will be spawned to play in.
+		SessionParams.DestinationSlateViewport = InOptions.DestinationSlateViewport;
 	}
 
 	// Is a PIE session already running?  If so we close it first
-	if (GUnrealEd->PlayWorld != NULL)
+	if (GUnrealEd->PlayWorld != nullptr)
 	{
 		GUnrealEd->EndPlayMap();
 	}
 
-	FRequestPlaySessionParams SessionParams;
-	SessionParams.StartLocation = Location;
-	SessionParams.StartRotation = Rotation;
-
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-
-	if (ActiveLevelViewport.IsValid() && ActiveLevelViewport->GetAssetViewportClient().IsPerspective())
-	{
-		// If there is no level viewport, a new window will be spawned to play in.
-		SessionParams.DestinationSlateViewport = ActiveLevelViewport;
-	}
-
 	GUnrealEd->RequestPlaySession(SessionParams);
-}
 
+	return true;
+}
 
 void FPlayWorldCommandCallbacks::ResumePlaySession_Clicked()
 {

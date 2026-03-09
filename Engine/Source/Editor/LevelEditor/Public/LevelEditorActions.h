@@ -138,6 +138,9 @@ public:
 
 	/** Moves the camera to the current mouse position */
 	TSharedPtr< FUICommandInfo > GoHere;
+	
+	/** Plays from the current position (selected actor or clicked) */
+	TSharedPtr< FUICommandInfo > PlayFromHere;
 
 	/** Snaps the camera to the selected object. */
 	TSharedPtr< FUICommandInfo > SnapCameraToObject;
@@ -1059,6 +1062,9 @@ public:
 	/** Called when selected actor can be used to start a play session */
 	static UE_API void PlayFromHere_Clicked(bool bFloatingWindow);
 	static UE_API bool PlayFromHere_IsVisible();
+	
+	/** If an actor is selected, plays from its position (AActor::bCanPlayFromHere must be true) otherwise it will play from last clicked position */
+	static UE_API void PlayFromHere();
 
 	/** Called when 'Go to Code for Actor' is clicked */
 	static UE_API void GoToCodeForActor_Clicked();

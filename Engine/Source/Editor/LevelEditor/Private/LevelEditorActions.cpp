@@ -1759,13 +1759,51 @@ bool FLevelEditorActionCallbacks::PlayFromHere_IsVisible()
 {
 	if (GEditor->GetSelectedActorCount() == 1)
 	{
-		if (AActor* Actor = Cast<AActor>(*GEditor->GetSelectedActorIterator()))
+		if (const AActor* Actor = Cast<AActor>(*GEditor->GetSelectedActorIterator()))
 		{
 			return Actor->CanPlayFromHere();
 		}
 	}
 
 	return false;
+}
+
+void FLevelEditorActionCallbacks::PlayFromHere()
+{
+	FPlayWorldCommandCallbacks::FStartPlayFromHereOptions PlayOptions;
+
+	// Determine whether to spawn a new window or reuse existing viewport
+	const ULevelEditorPlaySettings* PlaySettings = GetDefault<ULevelEditorPlaySettings>();
+	const bool bSpawnNewWindow = PlaySettings->LastExecutedPlayModeType != EPlayModeType::PlayMode_InViewPort;
+	if (!bSpawnNewWindow)
+	{
+		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+		PlayOptions.DestinationSlateViewport = LevelEditorModule.GetFirstActiveViewport();
+	}
+
+	if (GEditor->GetSelectedActorCount() == 1)
+	{
+		if (const AActor* Actor = Cast<AActor>(*GEditor->GetSelectedActorIterator()))
+		{
+			if (Actor->CanPlayFromHere())
+			{
+				// Play from selected actor position
+				PlayOptions.Mode = FPlayWorldCommandCallbacks::SelectedActor;
+				if (FPlayWorldCommandCallbacks::StartPlayFromHere(PlayOptions))
+				{
+					return;
+				}
+			}
+			else
+			{
+				UE_LOG(LevelEditorActions, Log, TEXT("PlayFromHere: Selected actor to play from must set bCanPlayFromHere to true, falling back on last clicked location..."));
+			}
+		}
+	}
+
+	// Fallback to click position
+	PlayOptions.Mode = FPlayWorldCommandCallbacks::Click;
+	FPlayWorldCommandCallbacks::StartPlayFromHere(PlayOptions);
 }
 
 void FLevelEditorActionCallbacks::GoHere_Clicked( const FVector* Point )
@@ -4345,6 +4383,7 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND( OpenSelectionInPropertyMatrix, "Edit Selection in Property Matrix", "Bulk edit the selected assets in the Property Matrix", EUserInterfaceActionType::Button, FInputChord() );
 
 	UI_COMMAND( GoHere, "Go Here", "Moves the camera to the current mouse position", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( PlayFromHere, "Play From Here", "Starts a game preview from the selected actor or clicked location as fallback", EUserInterfaceActionType::Button, FInputChord(EKeys::P, EModifierKey::Alt | EModifierKey::Shift) );
 
 	UI_COMMAND( SnapCameraToObject, "Move Camera to Object", "Move the current camera to match the location and rotation of the selected object.", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( SnapObjectToCamera, "Move Object to Camera", "Move the selected object to match the location and rotation of the current camera.", EUserInterfaceActionType::Button, FInputChord() );
