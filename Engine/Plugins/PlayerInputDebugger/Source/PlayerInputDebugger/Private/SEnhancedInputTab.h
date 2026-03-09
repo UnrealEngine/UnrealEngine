@@ -1,0 +1,62 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "GameFramework/PlayerController.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/ITableRow.h"
+#include "Widgets/Views/SListView.h"
+
+class UInputMappingContext;
+class SEditableTextBox;
+
+// A single row in the Enhanced Input display: either a context header or an action mapping row.
+struct FEnhancedInputDisplayItem
+{
+	bool bIsHeader = false;
+
+	// Header fields
+	FText ContextName;
+	int32 Priority = 0;
+
+	// Action mapping row fields
+	FText ActionName;
+	FKey BoundKey;
+	uint8 TriggerEventOrdinal = 0;  // ETriggerEvent stored as uint8 to avoid including InputAction.h in header
+	FText ValueText;
+};
+
+// Tab showing active Enhanced Input mapping contexts, their actions, bound keys,
+// trigger states and values for the selected player controller. Refreshes every frame.
+class SEnhancedInputTab : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SEnhancedInputTab) {}
+		SLATE_ARGUMENT(TWeakObjectPtr<APlayerController>, PlayerController)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	virtual ~SEnhancedInputTab();
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+	void SetPlayerController(APlayerController* PC);
+
+private:
+	void RebuildDisplayItems();
+	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FEnhancedInputDisplayItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
+
+	// Context filter helpers
+	void RemoveFilterContext(int32 Index);
+	void RebuildFilterTagsWidget();
+
+	TWeakObjectPtr<APlayerController> WeakPC;
+	TArray<TSharedPtr<FEnhancedInputDisplayItem>> DisplayItems;
+	TSharedPtr<SListView<TSharedPtr<FEnhancedInputDisplayItem>>> ListView;
+
+	// Contexts to show; empty = show all.
+	TArray<TWeakObjectPtr<UInputMappingContext>> FilterContexts;
+	TSharedPtr<SBox> FilterTagsContainer;
+
+	// Mappable Key Profiles section
+	TSharedPtr<SEditableTextBox> ProfileIdInput;
+};
