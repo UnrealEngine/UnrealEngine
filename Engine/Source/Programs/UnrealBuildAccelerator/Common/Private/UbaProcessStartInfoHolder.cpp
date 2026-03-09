@@ -18,7 +18,7 @@ namespace uba
 				{
 					StringView view(arg, argLen);
 					requiresShell |= argLen == 1 && (*arg == '<' || *arg == '>' || *arg == '|' || *arg == '^');
-					requiresShell |= argLen == 2 && (view.Equals(TC(">>")) || view.Equals(TC("&&")) || view.Equals(TC("||")));
+					requiresShell |= argLen == 2 && (view.Equals(TCV(">>")) || view.Equals(TCV("&&")) || view.Equals(TCV("||")));
 				});
 			if (requiresShell)
 			{

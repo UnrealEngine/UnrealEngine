@@ -23,7 +23,7 @@ namespace uba
 		bool isBackslashOwned = false;
 
 		
-		CharType temp[5];
+		CharType temp[4*1024];
 
 		CharType* argWriteBuffer = temp;
 		u64 argBufferSize = sizeof_array(temp);
@@ -46,6 +46,17 @@ namespace uba
 				if ((pastEnd || *argEnd == '\n') && argStart != argEnd && *(argEnd-1) == '\r')
 					--argEnd;
 
+				// Check once if this argument might overflow the buffer
+				u64 maxArgLen = argEnd - argStart;
+				if (maxArgLen + 1 > argBufferSize)
+				{
+					// This argument is too large for our buffer - allocate exactly what we need
+					if (argWriteBuffer != temp)
+						delete[] argWriteBuffer;
+					argBufferSize = maxArgLen + 16;
+					argWriteBuffer = new CharType[argBufferSize];
+				}
+
 				CharType* argWriteIt = argWriteBuffer;
 				CharType lastChar2 = 0;
 				isBackslashOwned = false;
@@ -66,16 +77,6 @@ namespace uba
 						isBackslashOwned = false;
 
 					*argWriteIt++ = *argIt;
-
-					u64 writtenCount = argWriteIt - argWriteBuffer;
-					if (writtenCount + 1 == argBufferSize)
-					{
-						UBA_ASSERTF(argWriteBuffer == temp, TC("argWriteBuffer already replaced for size %llu, and now we need %llu"), argBufferSize, writtenCount + 1);
-						argBufferSize = argumentsLen + 16;
-						argWriteBuffer = new CharType[argBufferSize];
-						argWriteIt = argWriteBuffer + writtenCount;
-						memcpy(argWriteBuffer, temp, writtenCount *sizeof(CharType));
-					}
 
 					lastChar2 = *argIt;
 					++argIt;

@@ -427,6 +427,11 @@ namespace uba
 		return index;
 	}
 
+	u32 Scheduler::GetTotalProcesses()
+	{
+		return m_totalProcesses;
+	}
+
 	void Scheduler::GetStats(u32& outQueued, u32& outActiveLocal, u32& outActiveRemote, u32& outFinished)
 	{
 		outActiveLocal = m_activeLocalProcesses;

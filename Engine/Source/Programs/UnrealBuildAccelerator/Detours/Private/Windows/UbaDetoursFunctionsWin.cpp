@@ -980,16 +980,13 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		g_stdHandle[2] = makeDetouredHandle(new DetouredHandle(HandleType_StdIn)); // STD_IN
 	}
 
+	// These can actually not exist in certain programs
 	g_systemRoot.count = True_GetEnvironmentVariableW(L"SystemRoot", g_systemRoot.data, g_systemRoot.capacity);
 	g_systemRoot.MakeLower();
-	UBA_ASSERT(g_systemRoot.count);
-
 	wchar_t systemTemp[256];
-	DWORD tempLen = True_GetEnvironmentVariableW(L"TEMP", systemTemp, sizeof_array(systemTemp));(void)tempLen;
-	UBA_ASSERTF(tempLen, TC("TEMP environment variable not found?"));
-	UBA_ASSERTF(tempLen < sizeof_array(systemTemp), TC("systemTemp buffer not large enough"));
-
-	FixPath(g_systemTemp, systemTemp);
+	DWORD tempLen = True_GetEnvironmentVariableW(L"TEMP", systemTemp, sizeof_array(systemTemp));
+	if (tempLen)
+		FixPath(g_systemTemp, systemTemp);
 
 	StringBuffer<512> applicationBuffer;
 	StringBuffer<512> workingDirBuffer;

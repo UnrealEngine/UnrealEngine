@@ -502,8 +502,18 @@ namespace uba
 
 		StringBuffer<> fullPath;
 
+		StringView fileView = ToView(file);
+		StringView ext;
+
+		#if PLATFORM_WINDOWS
+		if (fileView.count < 4 || fileView[fileView.count - 4] != '.')
+			ext = TCV(".exe");
+		#endif
+
 		auto TestFileExists = [&](const tchar* extraInfo)
 			{
+				fullPath.EnsureEndsWithSlash().Append(fileView).Append(ext);
+
 				if (GetFileAttributesW(fullPath.data) != INVALID_FILE_ATTRIBUTES)
 				{
 					FixPath(fullPath.data, nullptr, 0, out);
@@ -517,14 +527,14 @@ namespace uba
 
 		if (applicationDir.count)
 		{
-			fullPath.Append(applicationDir).EnsureEndsWithSlash().Append(file);
+			fullPath.Append(applicationDir);
 			if (TestFileExists(TC("")))
 				return true;
 		}
 
 		if (workingDir.count)
 		{
-			fullPath.Clear().Append(workingDir).EnsureEndsWithSlash().Append(file);
+			fullPath.Clear().Append(workingDir);
 			if (TestFileExists(TC("")))
 				return true;
 		}
@@ -552,10 +562,6 @@ namespace uba
 			*it = 0;
 
 			fullPath.Clear().Append(lastStart);
-			if (*lastStart)
-				fullPath.EnsureEndsWithSlash();
-			fullPath.Append(file);
-
 			if (TestFileExists(TC(" using PATH environment variable")))
 				return true;
 
@@ -1079,7 +1085,7 @@ namespace uba
 		bool& alreadyExists = outAlreadyExists ? *outAlreadyExists : throwaway;
 
 		u64 dirLen = TStrlen(dir);
-		if (dir[dirLen - 1] == PathSeparator)
+		if (dir[dirLen - 1] == PathSeparator || (IsWindows && (dir[dirLen - 1] == NonPathSeparator)))
 			--dirLen;
 		TString key(dir, dir + dirLen);
 		dir = key.c_str();
@@ -1109,7 +1115,11 @@ namespace uba
 			return logger.Error(TC("Failed to create directory %s (%s)"), dir, LastErrorToText(lastError).data);
 
 		tchar temp[512];
-		const tchar* lastSep = TStrrchr(dir, PathSeparator);
+		const tchar* lastSep = nullptr;
+		for (const tchar* p = dir; *p; ++p)
+			if (*p == PathSeparator || *p == NonPathSeparator)
+				lastSep = p;
+		UBA_ASSERT(lastSep);
 		u64 pos = u64(lastSep - dir);
 		memcpy(temp, dir, pos * sizeof(tchar));
 		temp[pos] = 0;
