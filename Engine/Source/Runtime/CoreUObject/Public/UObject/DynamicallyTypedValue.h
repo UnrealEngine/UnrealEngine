@@ -123,7 +123,10 @@ namespace UE
 		void* GetDataPointer() { return IsInline() ? &InlineData : HeapData; }
 
 		// Returns the value's type.
-		FDynamicallyTypedValueType& GetType() const { return *Type; }
+		FDynamicallyTypedValueType& GetType() const
+		{
+			return Type ? *Type : NullType();
+		}
 
 		// Sets the value to the null state.
 		void SetToNull()
