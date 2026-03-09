@@ -1671,6 +1671,12 @@ const TCHAR* FProperty::ImportSingleProperty( const TCHAR* Str, void* DestData, 
 			{
 				ArrayOp = ADO_RemoveIndex;
 			}
+			// Special case for struct properties
+			else if (FStructProperty* const StructProperty = ExactCastField<FStructProperty>(Property))
+			{
+				TArray<FDefinedProperty> StructDefinedProperties;
+				return ImportSingleProperty(Str, Property->ContainerPtrToValuePtr<void>(DestData), StructProperty->Struct, SubobjectOuter, PortFlags, Warn, StructDefinedProperties);
+			}
 		}
 
 		FArrayProperty* const ArrayProperty = ExactCastField<FArrayProperty>(Property);

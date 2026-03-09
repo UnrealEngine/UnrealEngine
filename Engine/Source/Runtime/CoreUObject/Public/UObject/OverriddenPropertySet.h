@@ -125,6 +125,16 @@ public:
 	COREUOBJECT_API static EOverriddenPropertyOperation GetOverriddenPropertyOperationForPortText(const void* DataPtr, const void* DefaultValue, int32 PortFlags);
 
 	/**
+	 * Retrieve the current overridden property operation to know if it has to be serialized or not from a FArchiveSerializedPropertyChain
+	 * @param PortFlags for the import/export text operation
+	 * @param CurrentPropertyChain the current chain of property leading to the property if any
+	 * @param Property the property about to be serialized, can be null
+	 * @param DataPtr to the memory of that property
+	 * @param DefaultValue memory pointer of that property
+	 * @return the overridden property operation */
+	COREUOBJECT_API static EOverriddenPropertyOperation GetOverriddenPropertyOperation(const int32 PortFlags, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property, const void* DataPtr, const void* DefaultValue);
+
+	/**
 	 * Call during the import text
 	 * @return the current text import property path */
 	COREUOBJECT_API static FPropertyVisitorPath* GetOverriddenPortTextPropertyPath();
@@ -141,8 +151,6 @@ public:
 	COREUOBJECT_API static bool ShouldPropertyShadowSerializeSubObject(TNotNull<const FProperty*> Property);
 
 private:
-
-	static EOverriddenPropertyOperation GetOverriddenPropertyOperation(const int32 PortFlags, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property, const void* DataPtr, const void* DefaultValue);
 
 	friend struct FOverridableSerializationLogicInternalAdapter;
 	
