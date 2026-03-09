@@ -243,6 +243,12 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	}
 	else if (StateType == EStateTreeStateType::LinkedAsset)
 	{
+		if (!OverrideFactoryForLinkedAsset)
+		{
+			OverrideFactoryForLinkedAsset = TStrongObjectPtr<UStateTreeFactory>(NewObject<UStateTreeFactory>());
+			OverrideFactoryForLinkedAsset->SetSchemaClass(Schema->GetClass());
+		}
+
 		// Custom widget for the linked asset, to add filtering to the assets.
 		IDetailPropertyRow& Row = StateCategory.AddProperty(LinkedAssetProperty);
 		Row.CustomWidget()
@@ -255,6 +261,8 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 			SNew(SObjectPropertyEntryBox)
 			.PropertyHandle(LinkedAssetProperty)
 			.AllowedClass(UStateTree::StaticClass())
+			.AllowCreate(true)
+			.NewAssetFactories(TArray<UFactory*>({ OverrideFactoryForLinkedAsset.Get() }))
 			.ThumbnailPool(DetailBuilder.GetPropertyUtilities()->GetThumbnailPool())
 			.OnShouldFilterAsset_Lambda([SchemaPath](const FAssetData& InAssetData)
 			{

@@ -5,6 +5,7 @@
 #include "IDetailCustomization.h"
 #include "EditorUndoClient.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeFactory.h"
 #include "StateTreeState.h"
 
 class IDetailLayoutBuilder;
@@ -28,7 +29,6 @@ public:
 	//~ IDetailCustomization interface
 	virtual void PendingDelete() override;
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
-
 protected:
 
 	//~ FEditorUndoClient
@@ -42,6 +42,8 @@ protected:
 	TWeakPtr<IPropertyUtilities> WeakPropertyUtilities;
 	TWeakObjectPtr<UStateTreeEditorData> WeakEditorData;
 	TWeakObjectPtr<UStateTreeState> WeakState;
+
+	TStrongObjectPtr<UStateTreeFactory> OverrideFactoryForLinkedAsset;
 
 	bool bIsPendingDelete = false;
 };

@@ -27,7 +27,7 @@ class UStateTreeFactory : public UFactory
 
 protected:
 	
-	UPROPERTY(Transient)
+	UPROPERTY()
 	TObjectPtr<UClass> StateTreeSchemaClass;
 };
 
