@@ -12,7 +12,6 @@
 #include "Graph/RigVMTrait_AnimNextPublicVariables.h"
 #include "TraitCore/TraitEventList.h"
 #include "UAF/UAFSkeletonUserData.h"
-#include "Graph/UAFSystemOutputComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRunAnimationGraph_v1)
 
@@ -102,20 +101,14 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 
 	if (UseAbstractSkeletonRuntime())
 	{
-		FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetComponent<FUAFSystemOutputComponent>();
-    		
-    	USkeletalMesh* SkeletalMesh = OutputPoseComponent.GetSkeletalMesh();
-    	check(SkeletalMesh);
-    	
 		// By default, use the everything set
 		USkeleton* Skeleton = const_cast<USkeleton*>(RefPose.GetSkeletonAsset());
-		check(Skeleton)
-		
-		UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
+		UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(*Skeleton);
+
 		UAbstractSkeletonSetBinding* Binding = UserData != nullptr ? UserData->GetSetBinding() : nullptr;
 		FName SetName;
 
-		EvaluateGraphContext.SetSkeletonSet(Binding, SkeletalMesh, SetName);
+		EvaluateGraphContext.SetSkeletonSet(Binding, SetName);
 	}
 
 	EvaluateGraph(EvaluateGraphContext, Result);

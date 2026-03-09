@@ -126,16 +126,13 @@ FRigUnit_UAFRunAsset_Execute()
 
 	if (UseAbstractSkeletonRuntime())
 	{
-    	USkeletalMesh* SkeletalMesh = OutputPoseComponent.GetSkeletalMesh();
-    	check(SkeletalMesh);
-
+		// By default, use the everything set
 		USkeleton* Skeleton = const_cast<USkeleton*>(RefPose.GetSkeletonAsset());
-		check(Skeleton);
-		
-		UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
+		UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(*Skeleton);
+
 		UAbstractSkeletonSetBinding* Binding = UserData != nullptr ? UserData->GetSetBinding() : nullptr;
 
-		EvaluateGraphContext.SetSkeletonSet(Binding, SkeletalMesh, AttributeSet);
+		EvaluateGraphContext.SetSkeletonSet(Binding, AttributeSet);
 	}
 
 	EvaluateGraph(EvaluateGraphContext, GraphPose);

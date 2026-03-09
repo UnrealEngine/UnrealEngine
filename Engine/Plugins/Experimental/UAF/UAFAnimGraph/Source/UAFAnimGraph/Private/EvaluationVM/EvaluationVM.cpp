@@ -38,16 +38,16 @@ namespace UE::UAF
 		EvaluationContextStack.Push(FEvaluationTaskContext());
 	}
 
-	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, TNonNullPtr<const UAbstractSkeletonSetBinding> InSetBinding, const USkeletalMesh* InSkeletalMesh, FName InSetName, int32 InCurrentLOD)
+	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, const UAbstractSkeletonSetBinding& InSetBinding, FName InSetName, int32 InCurrentLOD)
 		: ValueTransformerMap(FValueRuntimeRegistry::Get().GetTransformerMap())
 		, CurrentLOD(InCurrentLOD)
 		, EvaluationFlags(InEvaluationFlags)
 	{
-		EvaluationContextStack.Push(FEvaluationTaskContext(InSetBinding, InSkeletalMesh, InSetName));
+		EvaluationContextStack.Push(FEvaluationTaskContext(InSetBinding, InSetName));
 	}
 
 	// REMOVE ME: Exclusively for testing that before/after yields the same results
-	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& InReferencePose, const UAbstractSkeletonSetBinding* InSetBinding, const USkeletalMesh* InSkeletalMesh, FName InSetName, int32 InCurrentLOD)
+	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& InReferencePose, const UAbstractSkeletonSetBinding* InSetBinding, FName InSetName, int32 InCurrentLOD)
 		: ReferencePose(&InReferencePose)
 		, ValueTransformerMap(FValueRuntimeRegistry::Get().GetTransformerMap())
 		, CurrentLOD(InCurrentLOD)
@@ -55,7 +55,7 @@ namespace UE::UAF
 	{
 		if (InSetBinding != nullptr)
 		{
-			EvaluationContextStack.Push(FEvaluationTaskContext(InSetBinding, InSkeletalMesh, InSetName));
+			EvaluationContextStack.Push(FEvaluationTaskContext(*InSetBinding, InSetName));
 		}
 		else
 		{
@@ -129,9 +129,9 @@ namespace UE::UAF
 		return EvaluationContextStack.Last().GetNamedSet();
 	}
 
-	bool FEvaluationVM::PushEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName)
+	bool FEvaluationVM::PushEvaluationContext(const UAbstractSkeletonSetBinding& SetBinding, FName SetName)
 	{
-		FEvaluationTaskContext NewContext(SetBinding, SkeletalMesh, SetName);
+		FEvaluationTaskContext NewContext(SetBinding, SetName);
 		if (NewContext.IsValid())
 		{
 			EvaluationContextStack.Push(MoveTemp(NewContext));

@@ -91,6 +91,9 @@ public:
 
 	UE_API const TConstArrayView<FAbstractSkeleton_AttributeBinding> GetAttributeBindings() const;
 
+	// Returns the baked binding data
+	UE_API const UE::UAF::FAttributeBindingDataPtr& GetAttributeBindingData() const;
+
 #if WITH_EDITOR
 	UE_API FDelegateHandle RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate&& InDelegate);
 	UE_API bool UnregisterOnBindingsChanged(const FDelegateHandle InHandle);
@@ -125,6 +128,10 @@ private:
 	TArray<FAbstractSkeleton_AttributeBinding> AttributeBindings;
 
 	// TODO: Cache sets in PostLoad for cooked builds
+
+	// Attribute binding data, computed on demand and cached in editor, built in PostLoad in cooked builds
+	// This is a baked and immutable representation of the binding
+	UE::UAF::FAttributeBindingDataPtr AttributeBindingData;
 
 #if WITH_EDITOR
 	FDelegateHandle SetCollectionChangedHandle;

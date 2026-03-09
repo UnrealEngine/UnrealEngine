@@ -3,7 +3,6 @@
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
-#include "UAF/Attributes/AttributeBindingDataCache.h"
 #include "UAF/Attributes/EngineAttributes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbstractSkeletonSetBinding)
@@ -15,6 +14,8 @@ void UAbstractSkeletonSetBinding::PostLoad()
 #if WITH_EDITOR
 	FilterOrphanedBindings();
 #endif
+
+	RebuildBindingData();
 
 #if WITH_EDITOR
 	if (Skeleton)
@@ -253,6 +254,11 @@ const TConstArrayView<FAbstractSkeleton_AttributeBinding> UAbstractSkeletonSetBi
 	return AttributeBindings;
 }
 
+const UE::UAF::FAttributeBindingDataPtr& UAbstractSkeletonSetBinding::GetAttributeBindingData() const
+{
+	return AttributeBindingData;
+}
+
 void UAbstractSkeletonSetBinding::OnBindingsChanged()
 {
 	RebuildBindingData();
@@ -265,7 +271,16 @@ void UAbstractSkeletonSetBinding::OnBindingsChanged()
 
 void UAbstractSkeletonSetBinding::RebuildBindingData()
 {
-	UE::UAF::GAttributeBindingDataCache.ResetSetBinding(this);
+	// Clear our old data
+	AttributeBindingData = nullptr;
+
+	if (!Skeleton)
+	{
+		return;
+	}
+
+	// Build fresh data
+	AttributeBindingData = UE::UAF::MakeAttributeBindingData(*this);
 }
 
 #if WITH_EDITOR

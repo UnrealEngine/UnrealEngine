@@ -10,7 +10,6 @@
 
 #define UE_API UAF_API
 
-class USkeletalMesh;
 class UAbstractSkeletonSetBinding;
 
 namespace UE::UAF
@@ -101,7 +100,7 @@ namespace UE::UAF
 	private:
 		UE_NONCOPYABLE(FAttributeBindingData);	// We disallow copy/move semantics
 
-		FAttributeBindingData(TNonNullPtr<const UAbstractSkeletonSetBinding> Binding, const USkeletalMesh* SkeletalMesh);
+		explicit FAttributeBindingData(const UAbstractSkeletonSetBinding& Binding);
 		void ResetInternalReferences();
 
 		// TODO: We should allocate the binding data, named sets, and typed sets data contiguously in a single buffer that is
@@ -126,21 +125,18 @@ namespace UE::UAF
 		// Default attribute values for each named set
 		TMap<FName, FValueBundlePtr> DefaultAttributeValuesByName;
 
-		// Only filled when executing with a skeletal mesh
-		TMap<FSkeletonPoseBoneIndex, FMeshPoseBoneIndex> SkeletonToMeshIndicesMap;
-
 		// The source binding asset used to create this binding data
 		TWeakObjectPtr<const UAbstractSkeletonSetBinding> BindingAsset;
 
 		// The number of internal references for the purposes of reference counting
 		uint32 NumInternalReferences = 0;
 
-		friend UE_API FAttributeBindingDataPtr MakeAttributeBindingData(TNonNullPtr<const UAbstractSkeletonSetBinding> Binding, const USkeletalMesh* SkeletalMesh);
+		friend UE_API FAttributeBindingDataPtr MakeAttributeBindingData(const UAbstractSkeletonSetBinding& Binding);
 	};
 
 	// Creates a new attribute binding data instance from the specified binding
 	// Returns null if the binding isn't valid
-	[[nodiscard]] UE_API FAttributeBindingDataPtr MakeAttributeBindingData(TNonNullPtr<const UAbstractSkeletonSetBinding> Binding, const USkeletalMesh* SkeletalMesh);
+	[[nodiscard]] UE_API FAttributeBindingDataPtr MakeAttributeBindingData(const UAbstractSkeletonSetBinding& Binding);
 }
 
 #undef UE_API

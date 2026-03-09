@@ -105,21 +105,18 @@ namespace UE::UAF
 		// Only set if the new abstract skeleton runtime is enabled
 		UAbstractSkeletonSetBinding* GetSkeletonSetBinding() const { return SkeletonSetBinding; }
 		FName GetSkeletonSetName() const { return SkeletonSetName; }
-		USkeletalMesh* GetSkeletalMesh() const { return SkeletalMesh; }
 
 	private:
-		void SetSkeletonSet(UAbstractSkeletonSetBinding* InSkeletonSetBinding, USkeletalMesh* InSkeletalMesh, FName InSkeletonSetName)
+		void SetSkeletonSet(UAbstractSkeletonSetBinding* InSkeletonSetBinding, FName InSkeletonSetName)
 		{
 			SkeletonSetBinding = InSkeletonSetBinding;
 			SkeletonSetName = InSkeletonSetName;
-			SkeletalMesh = InSkeletalMesh;
 		}
 
 		const FReferencePose& ReferencePose;
 		const FEvaluationProgram& EvaluationProgram;
 
 		UAbstractSkeletonSetBinding* SkeletonSetBinding = nullptr;
-		USkeletalMesh* SkeletalMesh = nullptr;
 		FName SkeletonSetName;
 
 		int32 LOD = 0;

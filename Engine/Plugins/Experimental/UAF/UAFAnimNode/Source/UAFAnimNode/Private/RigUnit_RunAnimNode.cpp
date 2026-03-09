@@ -8,7 +8,6 @@
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/Tasks/PushAnimSequenceKeyframe.h"
 #include "Graph/UAFAnimGraphTrace.h"
-#include "Graph/UAFSystemOutputComponent.h"
 #include "TraitInterfaces/IEvaluate.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
@@ -102,18 +101,13 @@ FRigUnit_RunAnimNode_Execute()
 
 			if (UseAbstractSkeletonRuntime())
 			{
-				FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetComponent<FUAFSystemOutputComponent>();
-		
-				USkeletalMesh* SkeletalMesh = OutputPoseComponent.GetSkeletalMesh();
-				check(SkeletalMesh);
-				
+				// By default, use the everything set
 				USkeleton* Skeleton = const_cast<USkeleton*>(RefPose.GetSkeletonAsset());
-				check(Skeleton);
-				
-				TNonNullPtr<UUAFSkeletonUserData> UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
-				UAbstractSkeletonSetBinding* Binding = UserData->GetSetBinding();
+				UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(*Skeleton);
 
-				EvaluateArgs.SetSkeletonSet(Binding, SkeletalMesh, AttributeSet);
+				UAbstractSkeletonSetBinding* Binding = UserData != nullptr ? UserData->GetSetBinding() : nullptr;
+
+				EvaluateArgs.SetSkeletonSet(Binding, AttributeSet);
 			}
 
 			EvaluateValues(EvaluateArgs, Result);
