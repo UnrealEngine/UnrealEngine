@@ -879,8 +879,6 @@ class UAnimDatabaseLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
-#if WITH_EDITOR
-
 public:
 
 	/** Gets all of the AnimNotify classes present in a given AnimSequence */
@@ -1026,8 +1024,6 @@ private:
 
 	/** Loads into memory all of the blueprint assets of a given class. */
 	static void LoadAllBlueprintAssetsOfClass(UClass* Class);
-
-#endif
 };
 
 /** Function for stripping unused bone-tracks from the AnimSequence to reduce the file size on desk  */
@@ -1674,6 +1670,119 @@ public:
 #endif
 };
 
+/** Function for adding contact curves  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Add Contact Curves"))
+class UAnimDatabaseFunction_AddContactCurves : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Name of the contact curve for the left foot */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName LeftContactCurveName = TEXT("contact_l");
+
+	/** Name of the contact curve for the right foot */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName RightContactCurveName = TEXT("contact_r");
+
+	/** Name of the left bone to generate the contact curve for */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName LeftContactBoneName = TEXT("ball_l");
+
+	/** Name of the right bone to generate the contact curve for */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName RightContactBoneName = TEXT("ball_r");
+
+	/** Maximum height (in cm) for which the bone can be considered in contact */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float HeightThreshold = 20.0f;
+
+	/** Maximum velocity (in cm/s) for which the bone can be considered in contact */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float VelocityThreshold = 25.0f;
+
+	/**
+	 * Filter width (in frames) for the majority vote filter used to remove very short contact transitions.
+	 * Contact periods (or non-contact periods) less than half this duration will be removed.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	int32 MajorityVoteFilterWidth = 5;
+
+	/* Amount of smoothing to apply to the resulting contact curve (in frames) */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float SmoothingAmount = 3.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bSparseKeys = true;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Function for setting a bone local transform from frame attribute function  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Bone Local Transform from Frame Attribute"))
+class UAnimDatabaseFunction_SetBoneLocalTransformFromFrameAttribute : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName BoneName = NAME_None;
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameAttributeFunction> FrameAttribute;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Function for setting a bone global transform from frame attribute function  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Bone Global Transform from Frame Attribute"))
+class UAnimDatabaseFunction_SetBoneGlobalTransformFromFrameAttribute : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName BoneName = NAME_None;
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameAttributeFunction> FrameAttribute;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
 /** Function to set bone to root location at frame  */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Bone to Root Transform at Frames"))
 class UAnimDatabaseFunction_SetBoneToRootTransformAtFrames : public UAnimDatabaseFunction
@@ -2099,6 +2208,53 @@ public:
 	/** Local root forward direction */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FVector ForwardVector = FVector::RightVector;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	virtual void DrawDebug_Implementation(
+		const FDebugDrawer& Drawer,
+		const FAnimDatabasePoseState& InPoseState,
+		const UAnimDatabase* InDatabase,
+		const FAnimDatabaseFrameRanges& InFrameRanges,
+		const FTransform& RangeViewportTransform,
+		const int32 SequenceIdx,
+		const float SequenceTime,
+		const int32 RangeStart,
+		const int32 RangeLength,
+		const FLinearColor& IdentifierColor) override;
+
+#endif
+};
+
+/** Debug Draw the transform of the given bone */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Transform"))
+class UAnimDatabaseDebugDraw_BoneTransform : public UAnimDatabaseDebugDraw
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Bone name to draw widget for */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName BoneName = NAME_None;
+
+	/** Widget Radius */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm"))
+	float Radius = 25.0f;
+
+	/** Widget Thickness */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm"))
+	float Thickness = 1.0f;
+
+	/** If to depth test while drawing */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bDepthTest = true;
 
 #endif
 

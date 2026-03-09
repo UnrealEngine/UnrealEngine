@@ -3205,6 +3205,20 @@ namespace UE::AnimDatabase::Math
 
 	// Mean/Std/Scale
 
+	float Sum(const TLearningArrayView<1, const float> Data)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::AnimDatabase::Math::Sum);
+
+		const int64 Num = Data.Num();
+
+		float Total = 0.0f;
+		for (int64 Idx = 0; Idx < Num; Idx++)
+		{
+			Total += Data[Idx];
+		}
+		return Total;
+	}
+
 	void ComputeMean(float& OutMean, const TLearningArrayView<1, const float> Data)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UE::AnimDatabase::Math::ComputeMean);

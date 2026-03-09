@@ -1010,6 +1010,8 @@ namespace UE::AnimDatabase::Math
 		const float FrameDeltaTime);
 
 	// Mean/Std/Scale/Min/Max
+	
+	UE_API float Sum(const TLearningArrayView<1, const float> Data);
 
 	UE_API void ComputeMean(
 		float& OutMean,

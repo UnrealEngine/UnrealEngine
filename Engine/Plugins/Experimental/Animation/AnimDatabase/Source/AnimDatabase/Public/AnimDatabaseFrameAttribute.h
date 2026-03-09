@@ -175,6 +175,21 @@ public:
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
 	static UE_API FAnimDatabaseFrameAttribute MakeFrameAttributeFromFunction(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const UAnimDatabaseFrameAttributeFunction* Function);
 
+	/** Makes Frame Attributes using the given UAnimDatabaseFrameAttributeFunctions */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API void MakeFrameAttributesFromFunctions(
+		TArray<FAnimDatabaseFrameAttribute>& OutFrameAttributes,
+		const UAnimDatabase* Database, 
+		const FAnimDatabaseFrameRanges& FrameRanges, 
+		const TArray<UAnimDatabaseFrameAttributeFunction*>& Functions);
+
+	static UE_API void MakeFrameAttributesFromFunctionsArrayView(
+		const TArrayView<FAnimDatabaseFrameAttribute> OutFrameAttributes,
+		const UAnimDatabase* Database,
+		const FAnimDatabaseFrameRanges& FrameRanges,
+		const TArrayView<UAnimDatabaseFrameAttributeFunction* const> Functions);
+
+
 	/** Make a Frame Attribute using the given UAnimDatabaseFrameAttributeFunction */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
 	static UE_API FAnimDatabaseFrameAttribute MakeFrameAttributeFromClass(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimDatabaseFrameAttributeFunction> Class);
@@ -314,6 +329,10 @@ public:
 	/** Makes a rotation frame attribute from the given ranges, filled with the provided value. */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute MakeRotationFrameAttributeFromConstantQuat(const FAnimDatabaseFrameRanges& FrameRanges, const FQuat Rotation);
+
+	/** Makes a rotation frame attribute from a set of basis directions. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute MakeRotationFrameAttributeFromBasisDirections(const FAnimDatabaseFrameAttribute& ForwardDirection, const FAnimDatabaseFrameAttribute& RightDirection, const FAnimDatabaseFrameAttribute& UpDirection);
 
 	/** Makes a scale frame attribute from the given ranges, filled with the provided value. */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
@@ -1285,6 +1304,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "*"))
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeTransformApply(const FTransform& A, const FAnimDatabaseFrameAttribute& B);
 
+	/** Applies a transformation to a constant location vector. Assumes types are compatible */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeApplyTransformLocation(const FAnimDatabaseFrameAttribute& A, const FVector& B);
+
+	/** Applies a transformation to a constant direction vector. Assumes types are compatible */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeApplyTransformDirection(const FAnimDatabaseFrameAttribute& A, const FVector& B);
 
 	/** Adds a constant angle value in degrees to an angle frame attribute. */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "+"))
@@ -1326,10 +1352,17 @@ public:
 
 public:
 
+	/** Computes the sum of multiple frame attributes. Assumes all are the same type */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeSum(const TArray<FAnimDatabaseFrameAttribute>& FrameAttributes);
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeSumFromArrayView(const TArrayView<const FAnimDatabaseFrameAttribute> FrameAttributes);
 
+	/** Computes the weighted sum of multiple frame attributes. Assumes all are the same type */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeWeightedSum(const TArray<FAnimDatabaseFrameAttribute>& FrameAttributes, const TArray<float>& Weights);
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeWeightedSumFromArrayView(const TArrayView<const FAnimDatabaseFrameAttribute> FrameAttributes, const TArrayView<const float> Weights);
+
+	/** Computes the product of multiple frame attributes. Assumes all are the same type */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeProduct(const TArray<FAnimDatabaseFrameAttribute>& FrameAttributes);
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeProductFromArrayView(const TArrayView<const FAnimDatabaseFrameAttribute> FrameAttributes);
@@ -1566,6 +1599,14 @@ public:
 	/** Converts a float frame attribute to an angle frame attribute in radians */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeFloatToAngleRadians(const FAnimDatabaseFrameAttribute& FloatFrameAttribute);
+
+	/** Converts a direction frame attribute to a location frame attribute */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeDirectionToLocation(const FAnimDatabaseFrameAttribute& DirectionFrameAttribute);
+
+	/** Converts a location frame attribute to a direction frame attribute (normalizing the result) */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeLocationToDirection(const FAnimDatabaseFrameAttribute& LocationFrameAttribute);
 
 public:
 
@@ -1806,6 +1847,45 @@ public:
 		const float HeightThreshold = 20.0f,
 		const float VelocityThreshold = 25.0f,
 		const int32 MajorityVoteFilterWidth = 5);
+
+	/**
+	 * Fits a transform from the given location and direction attributes
+	 *
+	 * @param Database							Database to use
+	 * @param FrameRanges						Ranges in the database to use
+	 * @param FitLocations						Array of attributes for computing the locations to use for the fit
+	 * @param FitForwardDirections				Array of attributes for computing the forward directions to use for the fit
+	 * @param FitRightDirections				Array of attributes for computing the right directions to use for the fit
+	 * @param FitUpDirections					Array of attributes for computing the up directions to use for the fit
+	 * @param FitLocationWeights				Optional array of weights to use for the fit locations
+	 * @param FitForwardDirectionWeights		Optional array of weights to use for the fit forward directions
+	 * @param FitRightDirectionWeights			Optional array of weights to use for the fit right directions
+	 * @param FitUpDirectionWeights				Optional array of weights to use for the fit up directions
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeFitTransform(
+		const UAnimDatabase* Database,
+		const FAnimDatabaseFrameRanges& FrameRanges,
+		const TArray<FAnimDatabaseFrameAttribute>& FitLocations,
+		const TArray<FAnimDatabaseFrameAttribute>& FitForwardDirections,
+		const TArray<FAnimDatabaseFrameAttribute>& FitRightDirections,
+		const TArray<FAnimDatabaseFrameAttribute>& FitUpDirections,
+		const TArray<float>& FitLocationWeights,
+		const TArray<float>& FitForwardDirectionWeights,
+		const TArray<float>& FitRightDirectionWeights,
+		const TArray<float>& FitUpDirectionWeights);
+
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeFitTransformFromArrayViews(
+		const UAnimDatabase* Database,
+		const FAnimDatabaseFrameRanges& FrameRanges,
+		const TArrayView<const FAnimDatabaseFrameAttribute> FitLocations,
+		const TArrayView<const FAnimDatabaseFrameAttribute> FitForwardDirections,
+		const TArrayView<const FAnimDatabaseFrameAttribute> FitRightDirections,
+		const TArrayView<const FAnimDatabaseFrameAttribute> FitUpDirections,
+		const TArrayView<const float> FitLocationWeights,
+		const TArrayView<const float> FitForwardDirectionWeights,
+		const TArrayView<const float> FitRightDirectionWeights,
+		const TArrayView<const float> FitUpDirectionWeights);
 };
 
 /** A simple class that has a single implementable function which constructs a FAnimDatabaseFrameAttribute object from a UAnimDatabase. */
@@ -1892,7 +1972,7 @@ public:
 
 	/**
 	 * Filter width (in frames) for the majority vote filter used to remove very short contact transitions.
-	 *	contact periods (or non-contact periods) less than half this duration will be removed.
+	 *Contact periods (or non-contact periods) less than half this duration will be removed.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	int32 MajorityVoteFilterWidth = 5;
@@ -1900,6 +1980,115 @@ public:
 	/* Amount of smoothing to apply to the resulting contact curve (in frames) */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	float SmoothingAmount = 3.0f;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameAttribute MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+
+/** Fits a transform to the given locations and directions */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Fit Transform"))
+class UAnimDatabaseFrameAttributeFunction_FitTransform : public UAnimDatabaseFrameAttributeFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Array of attributes for computing the locations to use for the fit */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TArray<TObjectPtr<UAnimDatabaseFrameAttributeFunction>> FitLocations;
+
+	/** Array of attributes for computing the forward directions to use for the fit */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TArray<TObjectPtr<UAnimDatabaseFrameAttributeFunction>> FitForwardDirections;
+
+	/** Array of attributes for computing the right directions to use for the fit */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TArray<TObjectPtr<UAnimDatabaseFrameAttributeFunction>> FitRightDirections;
+
+	/** Array of attributes for computing the up directions to use for the fit */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TArray<TObjectPtr<UAnimDatabaseFrameAttributeFunction>> FitUpDirections;
+
+	/** Optional array of weights to use for the fit locations */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<float> FitLocationWeights;
+
+	/** Optional array of weights to use for the fit forward directions */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<float> FitForwardDirectionWeights;
+
+	/** Optional array of weights to use for the fit right directions */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<float> FitRightDirectionWeights;
+
+	/** Optional array of weights to use for the fit up directions */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<float> FitUpDirectionWeights;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameAttribute MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Computes a bone global transform attribute */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Global Transform"))
+class UAnimDatabaseFrameAttributeFunction_BoneGlobalTransform : public UAnimDatabaseFrameAttributeFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Name of the bone to compute the transform of */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName BoneName = NAME_None;
+
+	/** Local offset transform */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FTransform LocalOffset = FTransform::Identity;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameAttribute MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Computes a bone global location attribute */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Global Location"))
+class UAnimDatabaseFrameAttributeFunction_BoneGlobalLocation : public UAnimDatabaseFrameAttributeFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Name of the bone to compute the location of */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName BoneName = NAME_None;
+
+	/** Local offset vector */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector LocalOffset = FVector::ZeroVector;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameAttribute MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Computes a bone global direction attribute */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Global Direction"))
+class UAnimDatabaseFrameAttributeFunction_BoneGlobalDirection : public UAnimDatabaseFrameAttributeFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Name of the bone to compute the direction of */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName BoneName = NAME_None;
+
+	/** Local direction vector */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector LocalDirection = FVector::ForwardVector;
 
 public:
 
