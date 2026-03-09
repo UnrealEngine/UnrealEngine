@@ -644,7 +644,6 @@ export class Gate {
 		if (this.queuedGates.length > 0) {
 			data.queued = this.queuedGates
 		}
-		data.lastCl = this.lastCl
 		this.persistence.set(GATE_INFO_KEY, data)
 		this.persistence.set(BYPASS_KEY, this.bypass)
 	}
@@ -659,14 +658,11 @@ export class Gate {
 			this.context.logger.info(`Restoring saved gate info: current ${saved.current && saved.current.cl}`)
 
 			const version = saved.version || 0
-			if (saved.lastCl) {
-				this.setLastCl(saved.lastCl)
-			}
 
 			if (saved.current) {
 				this.currentGateInfo = saved.current
 
-				if (saved.lastCl && saved.lastCl > saved.current.cl) {
+				if (this.lastCl < saved.current.cl) {
 					this.reportCatchingUp()
 				}
 			}
@@ -693,6 +689,10 @@ export class Gate {
 
 	get lastCl() {
 		return this.eventContext.edgeLastCl
+	}
+
+	setEdgeLastCl(value: number) {
+		this.eventContext.edgeLastCl = value
 	}
 
 	private setLastCl(cl: number) {

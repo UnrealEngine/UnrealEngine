@@ -186,6 +186,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 	protected _forceSetLastCl_NoReset(value: number) {
 		this.gate.numChangesRemaining = 0
+		this.gate.setEdgeLastCl(value)
 		return super._forceSetLastCl_NoReset(value)
 	}
 
