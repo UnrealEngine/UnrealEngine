@@ -81,14 +81,19 @@ UStateTreeState::UStateTreeState(const FObjectInitializer& ObjectInitializer)
 
 UStateTreeState::~UStateTreeState()
 {
-	UE::StateTree::Delegates::OnPostCompile.RemoveAll(this);
+	UE::StateTree::Delegates::OnPostCompile.Remove(PostCompileHandle);
 }
 
 void UStateTreeState::PostInitProperties()
 {
 	Super::PostInitProperties();
-	
-	UE::StateTree::Delegates::OnPostCompile.AddUObject(this, &UStateTreeState::OnTreeCompiled);
+
+	// Async load should not be registered; it should only be registered in PostLoad.
+	//A newly created object in the editor should register now because it’s not loaded, and PostLoad won’t get called.
+	if (!HasAnyFlags(RF_NeedPostLoad | RF_ClassDefaultObject))
+	{
+		PostCompileHandle = UE::StateTree::Delegates::OnPostCompile.AddUObject(this, &UStateTreeState::OnTreeCompiled);
+	}
 }
 
 void UStateTreeState::OnTreeCompiled(const UStateTree& StateTree)
@@ -350,6 +355,11 @@ void UStateTreeState::PostLoad()
 	if (!HasAnyFlags(RF_Transactional))
 	{
 		SetFlags(RF_Transactional);
+	}
+
+	if (!PostCompileHandle.IsValid() && !HasAnyFlags(RF_ClassDefaultObject))
+	{
+		PostCompileHandle = UE::StateTree::Delegates::OnPostCompile.AddUObject(this, &UStateTreeState::OnTreeCompiled);
 	}
 
 #if WITH_EDITORONLY_DATA

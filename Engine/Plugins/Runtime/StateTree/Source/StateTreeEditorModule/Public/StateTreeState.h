@@ -491,6 +491,8 @@ private:
 
 	/** Transaction temporary. Transitions we captured in PreEdit for remove / move comparision */
 	TArray<FStateTreeTransition> PreEditTransitions;
+	/** Handle for the UE::StateTree::Delegates::OnPostCompile delegate */
+	FDelegateHandle PostCompileHandle;
 };
 
 #undef UE_API
