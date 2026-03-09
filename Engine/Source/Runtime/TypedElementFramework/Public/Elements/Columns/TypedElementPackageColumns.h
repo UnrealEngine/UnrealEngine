@@ -16,6 +16,7 @@
 
 namespace UE::Editor::DataStorage
 {
+	inline static const FName PackageTableName = TEXT("Editor_PackageTable");
 	inline static const FName PackageHierarchyName = TEXT("PackageHierarchy");
 }
 

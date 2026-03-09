@@ -2105,14 +2105,14 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 			return;
 		}
 
-		const RowHandle RevisionControlTable = DataStorage->FindTable(FName("Editor_RevisionControlTable"));
-		if (RevisionControlTable == InvalidTableHandle)
+		const TableHandle PackageTable = DataStorage->FindTable(PackageTableName);
+		if (PackageTable == InvalidTableHandle)
 		{
 			return;
 		}
 		
 
-		auto GetRevisionControlRow = [DataStorage, RevisionControlTable](const FString& InFilename) -> RowHandle
+		auto GetPackageRow = [DataStorage, PackageTable](const FString& InFilename) -> RowHandle
 		{
 			FString Filename = InFilename;
 			FPaths::NormalizeFilename(Filename);
@@ -2123,13 +2123,13 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 
 			if (!DataStorage->IsRowAvailable(Row))
 			{
-				Row = DataStorage->AddRow(RevisionControlTable);
+				Row = DataStorage->AddRow(PackageTable);
 				DataStorage->MapRow(MappingDomain, Key, Row);
 			}
 			return Row;
 		};
 
-		RowHandle Row = GetRevisionControlRow(State.GetFilename());
+		RowHandle Row = GetPackageRow(State.GetFilename());
 
 		if (!State.IsSourceControlled())
 		{

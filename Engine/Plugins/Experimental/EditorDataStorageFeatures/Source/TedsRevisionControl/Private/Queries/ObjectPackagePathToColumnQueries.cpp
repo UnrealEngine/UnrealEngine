@@ -160,9 +160,9 @@ void UTypedElementUObjectPackagePathFactory::RegisterTryAddPackageRef(UE::Editor
 				// Check in case this row was mapped before this command was pushed 
 				if (const RowHandle PackageRow = CoreProvider->LookupMappedRow(UE::Editor::RevisionControl::MappingDomain, FMapKey(PackagePathname)); !CoreProvider->IsRowAvailable(PackageRow))
 				{
-					if (const TableHandle RevisionControlTable = CoreProvider->FindTable(FName("Editor_RevisionControlTable")); RevisionControlTable != InvalidRowHandle)
+					if (const TableHandle PackageTable = CoreProvider->FindTable(PackageTableName); PackageTable != InvalidTableHandle)
 					{
-						const RowHandle Row = CoreProvider->AddRow(RevisionControlTable);
+						const RowHandle Row = CoreProvider->AddRow(PackageTable);
 						CoreProvider->MapRow(UE::Editor::RevisionControl::MappingDomain, FMapKey(PackagePathname), Row);
 					}
 				}

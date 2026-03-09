@@ -243,7 +243,7 @@ void URevisionControlDataStorageFactory::RegisterTables(UE::Editor::DataStorage:
 		TTypedElementColumnTypeList<
 			FTypedElementPackagePathColumn, FTypedElementPackageLoadedPathColumn,
 			FSCCRevisionIdColumn, FSCCExternalRevisionIdColumn>(),
-		FName("Editor_RevisionControlTable"));
+		PackageTableName);
 }
 
 void URevisionControlDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
