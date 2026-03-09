@@ -41,6 +41,16 @@ UPCGData::UPCGData(const FObjectInitializer& ObjectInitializer)
 	}
 }
 
+void UPCGData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+	
+	if (Metadata)
+	{
+		Metadata->GetResourceSizeEx(CumulativeResourceSize);
+	}
+}
+
 FPCGCrc UPCGData::GetOrComputeCrc(bool bFullDataCrc) const
 {
 #if WITH_EDITOR

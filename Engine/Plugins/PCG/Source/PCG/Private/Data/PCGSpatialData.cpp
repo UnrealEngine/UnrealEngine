@@ -216,16 +216,6 @@ const UPCGPointArrayData* UPCGSpatialDataWithPointCache::CreatePointArrayData(FP
 	return CreatePointData(Context, InBounds)->ToPointArrayData(Context);
 }
 
-void UPCGSpatialData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
-{
-	Super::GetResourceSizeEx(CumulativeResourceSize);
-
-	if (Metadata)
-	{
-		Metadata->GetResourceSizeEx(CumulativeResourceSize);
-	}
-}
-
 float UPCGSpatialData::GetDensityAtPosition(const FVector& InPosition) const
 {
 	FPCGPoint TemporaryPoint;

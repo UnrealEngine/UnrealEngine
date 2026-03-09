@@ -406,6 +406,21 @@ void UPCGMetadata::Serialize(FArchive& InArchive)
 	}
 }
 
+void UPCGMetadata::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::GetResourceSizeEx);
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	// Note: we will not gather memory from the parent, but only "local" memory here
+	// This might report as not quite all the memory we need (in the context of the cache, for example)
+	// but it will not also grossly over-evalute the memory needed.
+	// Gather from domains
+	ForEachValidUniqueConstMetadataDomain([&CumulativeResourceSize](FPCGMetadataDomainID DomainID, const FPCGMetadataDomain& Domain)
+	{
+		Domain.GetResourceSizeEx(CumulativeResourceSize);
+	});
+}
+
 void UPCGMetadata::K2_InitializeAsCopy(const UPCGMetadata* InMetadataToCopy, const TArray<int64>& InOptionalEntriesToCopy)
 {
 	if (!IsValid(InMetadataToCopy))

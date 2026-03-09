@@ -55,6 +55,10 @@ class UPCGData : public UObject
 public:
 	UE_API UPCGData(const FObjectInitializer& ObjectInitializer);
 
+	//~Begin UObject Interface
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	//~End UObject Interface
+
 	// @todo_pcg To be deprecated when we switch to the new type
 	//UE_DEPRECATED(5.7, "Use the new GetDataTypeId")
 	virtual EPCGDataType GetDataType() const { return EPCGDataType::Any; }

@@ -82,6 +82,12 @@ void FPCGMetadataAttributeBase::Serialize(FPCGMetadataDomain* InMetadata, FArchi
 	InArchive << AttributeId;
 }
 
+void FPCGMetadataAttributeBase::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const
+{
+	PCG::TSharedScopeLock ReadLock(EntryMapLock);
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(EntryToValueKeyMap.GetAllocatedSize());
+}
+
 void FPCGMetadataAttributeBase::SetValueFromValueKey(PCGMetadataEntryKey EntryKey, PCGMetadataValueKey ValueKey, bool bResetValueOnDefaultValueKey)
 {
 	PCG::TUniqueScopeLock WriteLock(EntryMapLock);

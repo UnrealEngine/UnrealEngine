@@ -112,10 +112,6 @@ class UPCGSpatialData : public UPCGData
 public:
 	UE_API UPCGSpatialData(const FObjectInitializer& ObjectInitializer);
 
-	//~Begin UObject Interface
-	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
-	//~End UObject Interface
-
 	// ~Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoSpatial)
 

@@ -62,6 +62,7 @@ public:
 	
 	//~ Begin UObject interface
 	UE_API virtual void Serialize(FArchive& InArchive) override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject interface
 
 	/** To be called by the outer pcg data to initialize the domains supported for this data. Can mark this one as default, will override previously set default. */

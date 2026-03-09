@@ -93,6 +93,7 @@ class FPCGMetadataAttributeGeneric : public FPCGMetadataAttributeBase
 public:
 	PCG_API ~FPCGMetadataAttributeGeneric();
 
+	PCG_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const override;
 	PCG_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 	virtual bool IsGeneric() const override { return true; }

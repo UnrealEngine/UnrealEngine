@@ -6,6 +6,7 @@
 #include "Metadata/PCGMetadataDomain.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
+#include "Serialization/ArchiveCountMem.h"
 #include "UObject/TextProperty.h"
 
 namespace PCG::Private
@@ -517,6 +518,31 @@ FPCGMetadataAttributeGeneric::~FPCGMetadataAttributeGeneric()
 	{
 		Helper->EmptyValues();
 	}
+}
+
+void FPCGMetadataAttributeGeneric::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const
+{
+	FPCGMetadataAttributeBase::GetResourceSizeEx(CumulativeResourceSize);
+
+	PCG::TSharedScopeLock ReadLock(ValueLock);
+	// Note - can replace this with serialize call once it's there.
+	FArchiveCountMem Archive(nullptr);
+	// Serialize desc
+	FPCGMetadataAttributeDesc::StaticStruct()->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), const_cast<FPCGMetadataAttributeDesc*>(&CachedDesc), /*Defaults*/nullptr);
+	
+	if (UnderlyingProperty && UnderlyingProperty->Property)
+	{
+		if (UnderlyingProperty->Property->Inner && DefaultValue.GetRawPtr())
+		{
+			// Serialize default value
+			UnderlyingProperty->Property->Inner->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), const_cast<void*>(DefaultValue.GetRawPtr()), /*Defaults*/nullptr);
+		}
+
+		// Serialize values
+		UnderlyingProperty->Property->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), const_cast<FScriptArray*>(&Values), /*Defaults*/nullptr);
+	}
+
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Archive.GetNum());
 }
 
 PCGMetadataValueKey FPCGMetadataAttributeGeneric::GetValueKeyOffsetForChild() const

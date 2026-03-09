@@ -205,6 +205,27 @@ void FPCGMetadataDomain::Serialize(FArchive& InArchive)
 	}
 }
 
+void FPCGMetadataDomain::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const
+{
+	// Iterate over all attributes
+	{
+		PCG::TSharedScopeLock ReadLock(AttributeLock);
+		for (const auto& [AttributeName, AttributePtr] : Attributes)
+		{
+			if (AttributePtr)
+			{
+				AttributePtr->GetResourceSizeEx(CumulativeResourceSize);
+			}
+		}
+	}
+
+	// Count entry keys/parent keys
+	{
+		PCG::TSharedScopeLock ReadLock(ItemLock);
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(ParentKeys.GetAllocatedSize());
+	}
+}
+
 FPCGMetadataAttributeGeneric* FPCGMetadataDomain::CreateGenericAttribute(const FPCGMetadataAttributeDesc& Desc, bool bAllowsInterpolation, bool bOverrideParent)
 {
 	const FName AttributeName = Desc.Name;

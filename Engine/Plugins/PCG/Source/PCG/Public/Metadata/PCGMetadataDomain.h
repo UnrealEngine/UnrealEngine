@@ -49,6 +49,7 @@ public:
 	UE_API virtual ~FPCGMetadataDomain();
 	
 	UE_API virtual void Serialize(FArchive& InArchive);
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const;
 	
 	/** Initializes the sub metadata from a parent sub metadata, if any (can be null). Copies attributes and values. */
 	UE_API void Initialize(const FPCGMetadataDomain* InParent);

@@ -11,6 +11,8 @@
 #include "Metadata/PCGMetadataAttributeTraits.h"
 #include "Misc/ScopeRWLock.h"
 
+#include "Serialization/ArchiveCountMem.h"
+
 class FPCGMetadataDomain;
 class UPCGMetadata;
 
@@ -60,6 +62,15 @@ public:
 		{
 			ValueKeyOffset = GetParent() ? GetParent()->GetValueKeyOffsetForChild() : 0;
 		}
+	}
+
+	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const override
+	{
+		PCG::TUniqueScopeLock ReadLock(ValueLock);
+		FArchiveCountMem Archive(nullptr);
+		const_cast<FPCGMetadataAttribute<T>*>(this)->Serialize(Metadata, Archive);
+
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Archive.GetNum());
 	}
 
 	virtual void Flatten() override

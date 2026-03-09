@@ -32,6 +32,7 @@ public:
 	virtual ~FPCGMetadataAttributeBase() = default;
 	
 	UE_API virtual void Serialize(FPCGMetadataDomain* InMetadata, FArchive& InArchive);
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const;
 
 	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataDomain")
 	UE_API virtual void Serialize(UPCGMetadata* InMetadata, FArchive& InArchive);
