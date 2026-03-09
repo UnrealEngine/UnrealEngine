@@ -7,7 +7,7 @@
 #include "SimpleCurve.generated.h"
 
 /** One key in a rich, editable float curve */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FSimpleCurveKey
 {
 	GENERATED_USTRUCT_BODY()

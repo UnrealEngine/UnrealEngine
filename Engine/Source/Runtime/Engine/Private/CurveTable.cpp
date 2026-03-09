@@ -605,7 +605,7 @@ FSimpleCurve& UCurveTable::AddSimpleCurve(FName RowName)
 	return *Result;
 }
 
-void UCurveTable::RenameRow(FName& CurveName, FName& NewCurveName)
+void UCurveTable::RenameRow(const FName& CurveName, const FName& NewCurveName)
 {
 	if (CurveName != NewCurveName && !RowMap.Contains(NewCurveName))
 	{
@@ -617,7 +617,7 @@ void UCurveTable::RenameRow(FName& CurveName, FName& NewCurveName)
 	}
 }
 
-void UCurveTable::DeleteRow(FName& CurveName)
+void UCurveTable::DeleteRow(const FName& CurveName)
 {
 	FRealCurve* CurveToDelete = nullptr;
 	if (RowMap.RemoveAndCopyValue(CurveName, CurveToDelete))

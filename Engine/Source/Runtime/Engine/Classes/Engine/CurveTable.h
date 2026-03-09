@@ -62,10 +62,10 @@ class UCurveTable
 	ENGINE_API FSimpleCurve& AddSimpleCurve(FName RowName);
 
 	/** Move the curve to another FName in the table */
-	ENGINE_API void RenameRow(FName& CurveName, FName& NewCurveName);
+	ENGINE_API void RenameRow(const FName& CurveName, const FName& NewCurveName);
 
 	/** Remove a curve row from the table.  Note the associated curve will be deleted. */
-	ENGINE_API void DeleteRow(FName& CurveName);
+	ENGINE_API void DeleteRow(const FName& CurveName);
 
 protected:
 	/** 

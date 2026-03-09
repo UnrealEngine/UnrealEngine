@@ -97,7 +97,7 @@ class UDataTableFunctionLibrary : public UBlueprintFunctionLibrary
 	 * @return True if the operation was successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "DataTable")
-	static ENGINE_API bool RenameCurveTableRow(UCurveTable* CurveTable, FName& RowName, FName& NewRowName);
+	static ENGINE_API bool RenameCurveTableRow(UCurveTable* CurveTable, const FName& RowName, const FName& NewRowName);
 
     
 	/** Get the row struct used by the given Data Table, if any */

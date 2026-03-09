@@ -107,7 +107,8 @@ bool UDataTableFunctionLibrary::RemoveCurveTableRow(UCurveTable* CurveTable, FNa
 
 }
 
-bool UDataTableFunctionLibrary::RenameCurveTableRow(UCurveTable* CurveTable, FName& RowName, FName& NewRowName)
+bool UDataTableFunctionLibrary::RenameCurveTableRow(
+	UCurveTable* CurveTable, const FName& RowName, const FName& NewRowName)
 {
 	if (!CurveTable)
 	{
