@@ -102,6 +102,12 @@ static TAutoConsoleVariable<int32> CVarLumenDirectLightingBatchShadows(
 	TEXT("Whether to enable batching lumen light shadow passes. This cvar mainly exists for debugging."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarLumenDirectLightingBuildLightTilesOneGroupPerTile(
+	TEXT("r.LumenScene.DirectLighting.BuildLightTiles.OneGroupPerTile"),
+	true,
+	TEXT("Whether to cull lights to tiles by dispatching one group per tile or one thread per tile."),
+	ECVF_RenderThreadSafe);
+
 uint32 GetLumenLightingStatMode();
 
 float LumenSceneDirectLighting::GetMeshSDFShadowRayBias()
@@ -430,23 +436,76 @@ class FBuildLightTilesCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FMaxLightSamples : SHADER_PERMUTATION_SPARSE_INT("MAX_LIGHT_SAMPLES", 1, 2, 4, 8, 16, 32);
-	using FPermutationDomain = TShaderPermutationDomain<FMaxLightSamples>;
+	class FOneGroupPerTile : SHADER_PERMUTATION_BOOL("ONE_GROUP_PER_TILE");
+	class FWaveOpWaveSize : SHADER_PERMUTATION_SPARSE_INT("WAVE_OP_WAVE_SIZE", 0, 32, 64);
+	using FPermutationDomain = TShaderPermutationDomain<FMaxLightSamples, FOneGroupPerTile, FWaveOpWaveSize>;
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (!PermutationVector.Get<FOneGroupPerTile>())
+		{
+			PermutationVector.Set<FWaveOpWaveSize>(0);
+		}
+
+		return PermutationVector;
+	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (!UE::ShaderPermutationUtils::ShouldCompileWithWaveSize(Parameters, PermutationVector.Get<FWaveOpWaveSize>()))
+		{
+			return false;
+		}
+
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FShaderPermutationParameters& Parameters)
+	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (!UE::ShaderPermutationUtils::ShouldPrecacheWithWaveSize(Parameters, PermutationVector.Get<FWaveOpWaveSize>()))
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
+		return FGlobalShader::ShouldPrecachePermutation(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
-		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
+
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FWaveOpWaveSize>() > 0)
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
+			
+			if (PermutationVector.Get<FWaveOpWaveSize>() == 32)
+			{
+				OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
+			}
+		}
+		else
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
+		}
+
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize(PermutationVector));
+		
 	}
 
-	static int32 GetGroupSize()
+	static int32 GetGroupSize(FPermutationDomain PermutationVector)
 	{
-		return 64;
+		return PermutationVector.Get<FWaveOpWaveSize>() == 32 ? 32 : 64;
 	}
 };
 
@@ -1750,19 +1809,38 @@ static void CullDirectLightingTiles(
 			GET_SCALAR_ARRAY_ELEMENT(PassParameters->ViewExposure, OriginIndex) = ViewOrigin.LastEyeAdaptationExposure;
 		}
 
+		const bool bOneGroupPerTile = CVarLumenDirectLightingBuildLightTilesOneGroupPerTile.GetValueOnRenderThread();
+		int32 WaveOpWaveSize = 0;
+
+		if (Lumen::UseWaveOps(Views[0].GetShaderPlatform()))
+		{
+			// Wave32 is preferred
+			if (GRHIMinimumWaveSize <= 32 && GRHIMaximumWaveSize >= 32)
+			{
+				WaveOpWaveSize = 32;
+			}
+			else if (GRHIMinimumWaveSize <= 64 && GRHIMaximumWaveSize >= 64)
+			{
+				WaveOpWaveSize = 64;
+			}
+		}
+
 		FBuildLightTilesCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FBuildLightTilesCS::FMaxLightSamples>(MaxLightsPerTile);
+		PermutationVector.Set<FBuildLightTilesCS::FOneGroupPerTile>(bOneGroupPerTile);
+		PermutationVector.Set<FBuildLightTilesCS::FWaveOpWaveSize>(WaveOpWaveSize);
+		PermutationVector = FBuildLightTilesCS::RemapPermutation(PermutationVector);
 
 		auto ComputeShader = GlobalShaderMap->GetShader<FBuildLightTilesCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("BuildLightTiles"),
+			RDG_EVENT_NAME("BuildLightTiles MaxLightsPerTile=%d GroupPerTile=%d", MaxLightsPerTile, bOneGroupPerTile ? 1 : 0),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			DispatchCardTilesIndirectArgs,
-			(uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneThreadPerCardTile);
+			bOneGroupPerTile ? (uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneGroupPerCardTile : (uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneThreadPerCardTile);
 	}
 
 	// Compute prefix sum for card tile array
