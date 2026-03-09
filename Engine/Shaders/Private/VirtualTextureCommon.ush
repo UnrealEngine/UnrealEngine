@@ -92,7 +92,7 @@ void FinalizeVirtualTextureFeedback(in FVirtualTextureFeedbackParams Params, in 
 	uint PixelTileIndex = (PixelTilePos.y << FeedbackViewParams.y) + PixelTilePos.x;
 
 	// This code will only run every few pixels...
-	[branch] if (PixelTileIndex == FeedbackViewParams.z)
+	[branch] if (PixelTileIndex == FeedbackViewParams.z && Params.Request != 0xFFFFFFFF)
 	{
 		uint WriteOffset = 0;
 		InterlockedAdd(OutputBuffer[0], 1, WriteOffset);
