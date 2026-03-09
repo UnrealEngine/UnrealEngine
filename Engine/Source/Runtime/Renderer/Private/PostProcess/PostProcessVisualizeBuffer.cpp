@@ -28,6 +28,7 @@ public:
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
 		SHADER_PARAMETER(FLinearColor, SelectionColor)
 		SHADER_PARAMETER(float, InvGamma)
+		SHADER_PARAMETER(float, bShowTileBorder)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -98,6 +99,7 @@ FScreenPassTexture AddVisualizeBufferPass(FRDGBuilder& GraphBuilder, const FView
 		PassParameters->InputSampler = BilinearClampSampler;
 		PassParameters->SelectionColor = SelectionColor;
 		PassParameters->InvGamma = Tile.bNeedsGammaCorrection ? (1.0f / GEngine->GetDisplayGamma()) : 1.0f;
+		PassParameters->bShowTileBorder = 1.0f;
 
 		const FScreenPassTextureViewport InputViewport(Tile.Input);
 
@@ -460,6 +462,7 @@ FScreenPassTexture AddVisualizeGBufferPass(
 			PassParameters->InputSampler = BilinearClampSampler;
 			PassParameters->SelectionColor = FLinearColor::Transparent;
 			PassParameters->InvGamma = bMaterialRunsBeforeTonemapping ? (1.0f / GEngine->GetDisplayGamma()) : 1.0f;
+			PassParameters->bShowTileBorder = 0.0f;
 
 			const FScreenPassTextureViewport InputViewport(Context.Buffer);
 
