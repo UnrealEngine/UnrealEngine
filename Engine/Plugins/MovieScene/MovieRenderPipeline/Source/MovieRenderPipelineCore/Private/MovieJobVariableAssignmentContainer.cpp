@@ -105,7 +105,7 @@ bool UMovieJobVariableAssignmentContainer::GetValueStruct(const UMovieGraphVaria
 	return UE::MovieGraph::Private::GetOptionalValue<FStructView>(Result, OutValue);
 }
 
-bool UMovieJobVariableAssignmentContainer::GetValueObject(const UMovieGraphVariable* InGraphVariable, UObject* OutValue, const UClass* RequestedClass) const
+bool UMovieJobVariableAssignmentContainer::GetValueObject(const UMovieGraphVariable* InGraphVariable, UObject*& OutValue, const UClass* RequestedClass) const
 {
 	TValueOrError<UObject*, EPropertyBagResult> Result = Value.GetValueObject(ConvertVariableToInternalName(InGraphVariable), RequestedClass);
 	return UE::MovieGraph::Private::GetOptionalValue<UObject*>(Result, OutValue);

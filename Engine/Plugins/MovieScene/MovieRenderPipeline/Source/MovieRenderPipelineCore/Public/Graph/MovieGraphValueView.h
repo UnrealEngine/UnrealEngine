@@ -187,7 +187,7 @@ public:
 
 	/** Gets the struct value of the held data. Returns true on success, else false. */
 	template <typename T>
-	bool GetValueStruct(const FName& InPropertyName, T* OutValue) const
+	bool GetValueStruct(const FName& InPropertyName, T*& OutValue) const
 	{
 		TValueOrError<T*, EPropertyBagResult> Result = PropertyBag->GetValueStruct<T*>(InPropertyName);
 		return UE::MovieGraph::Private::GetOptionalValue<T*>(Result, OutValue);

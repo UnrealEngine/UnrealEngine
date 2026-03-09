@@ -119,7 +119,7 @@ public:
 
 	/** Gets the struct value of the held data. Returns true on success, else false. */
 	template <typename T>
-	bool GetValueStruct(const FName& InPropertyName, T* OutValue) const
+	bool GetValueStruct(const FName& InPropertyName, T*& OutValue) const
 	{
 		return ValuesView->GetValueStruct<T>(InPropertyName, OutValue);
 	}

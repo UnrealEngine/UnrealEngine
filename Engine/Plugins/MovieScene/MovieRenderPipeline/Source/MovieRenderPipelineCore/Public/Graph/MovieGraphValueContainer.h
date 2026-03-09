@@ -90,7 +90,7 @@ public:
 
 	/** Gets the struct value of the held data. Returns true on success, else false. */
 	template <typename T>
-	bool GetValueStruct(T* OutValue) const
+	bool GetValueStruct(T*& OutValue) const
 	{
 		return MultiValueContainer->GetValueStruct(PropertyName, OutValue);
 	}

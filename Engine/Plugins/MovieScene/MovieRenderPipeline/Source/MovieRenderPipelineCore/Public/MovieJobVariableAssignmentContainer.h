@@ -85,7 +85,7 @@ public:
 
 	/** Gets the object value (for a specific class) of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	UE_API bool GetValueObject(const UMovieGraphVariable* InGraphVariable, UObject* OutValue, const UClass* RequestedClass = nullptr) const;
+	UE_API bool GetValueObject(const UMovieGraphVariable* InGraphVariable, UObject*& OutValue, const UClass* RequestedClass = nullptr) const;
 
 	/** Gets the UClass value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
@@ -105,7 +105,7 @@ public:
 
 	/** Gets the struct value of the specified property. Returns true on success, else false. */
 	template <typename T>
-	bool GetValueStruct(const UMovieGraphVariable* InGraphVariable, T* OutValue) const
+	bool GetValueStruct(const UMovieGraphVariable* InGraphVariable, T*& OutValue) const
 	{
 		TValueOrError<T*, EPropertyBagResult> Result = Value.GetValueStruct<T*>(ConvertVariableToInternalName(InGraphVariable));
 		return UE::MovieGraph::Private::GetOptionalValue<T*>(Result, OutValue);
@@ -113,7 +113,7 @@ public:
 
 	/** Gets the object value of the specified property. Returns true on success, else false. */
 	template <typename T>
-	bool GetValueObject(const UMovieGraphVariable* InGraphVariable, T* OutValue) const
+	bool GetValueObject(const UMovieGraphVariable* InGraphVariable, T*& OutValue) const
 	{
 		TValueOrError<T*, EPropertyBagResult> Result = Value.GetValueObject<T*>(ConvertVariableToInternalName(InGraphVariable));
 		return UE::MovieGraph::Private::GetOptionalValue<T*>(Result, OutValue);
