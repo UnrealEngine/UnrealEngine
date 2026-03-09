@@ -101,7 +101,7 @@ private:
 
 		TSet<FPrimitiveSceneProxy*> ProxiesWithCachedRayTracingState;
 
-		uint8 CurrentFirstLODIdx = INDEX_NONE;
+		int32 CurrentFirstLODIdx = INDEX_NONE;
 
 		// Due to the way we batch release FRenderResource and SceneProxies, 
 		// ReleaseRayTracingGeometryGroup(...) can end up being called before all FRayTracingGeometry and SceneProxies are actually released.
@@ -183,17 +183,23 @@ private:
 	void RefreshAlwaysResidentRayTracingGeometries(FRHICommandList& RHICmdList);
 
 #if DO_CHECK
-	void CheckIntegrity();
+	void CheckIntegrity() const;
 #endif // DO_CHECK
 
 #if !UE_BUILD_SHIPPING
-	bool DumpRayTracingGeometries(TArrayView<RayTracing::FGeometryHandle> Geometries, const FString& Filename);
-	void DumpUnreferencedAlwaysResidentRayTracingGeometries();
+	bool DumpRayTracingGeometries(TArrayView<RayTracing::FGeometryHandle> Geometries, const FString& Filename) const;
+	void DumpUnreferencedAlwaysResidentRayTracingGeometries() const;
 #endif // !UE_BUILD_SHIPPING
 
 	FBuildRequest& GetBuildRequest(RayTracing::FBuildRequestHandle Handle);
+
+	uint32 GetRegisteredGeometryIndex(RayTracing::FGeometryHandle Handle) const;
+	uint32 GetRegisteredGroupIndex(RayTracing::FGeometryGroupHandle Handle) const;
+
 	FRegisteredGeometry& GetRegisteredGeometry(RayTracing::FGeometryHandle Handle);
+	const FRegisteredGeometry& GetRegisteredGeometry(RayTracing::FGeometryHandle Handle) const;
 	FRayTracingGeometryGroup& GetRegisteredGroup(RayTracing::FGeometryGroupHandle Handle);
+	const FRayTracingGeometryGroup& GetRegisteredGroup(RayTracing::FGeometryGroupHandle Handle) const;
 
 	static bool IsAlwaysResidentGeometry(const FRayTracingGeometry* InGeometry, const FRayTracingGeometryGroup& Group);
 
