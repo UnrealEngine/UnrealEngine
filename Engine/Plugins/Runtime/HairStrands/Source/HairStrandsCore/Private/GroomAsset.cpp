@@ -3409,6 +3409,18 @@ FHairStrandsRaytracingResource* UGroomAsset::AllocateMeshesRaytracingResources(u
 	return nullptr;
 }
 
+FHairStrandsRaytracingResource** UGroomAsset::GetStrandsRaytracingResourcesPtr(uint32 GroupIndex)
+{
+	if (GetHairGroupsPlatformData().IsValidIndex(GroupIndex))
+	{
+		FHairGroupPlatformData& GroupData = GetHairGroupsPlatformData()[GroupIndex];
+		FHairGroupResources& GroupResource = GetHairGroupsResources()[GroupIndex];
+		check(GroupData.Strands.HasValidData());
+		return &GroupResource.Strands.RaytracingResource;
+	}
+	return nullptr;
+}
+
 FHairStrandsRaytracingResource* UGroomAsset::AllocateStrandsRaytracingResources(uint32 GroupIndex)
 {
 	if (IsRayTracingAllowed() && GetHairGroupsPlatformData().IsValidIndex(GroupIndex))

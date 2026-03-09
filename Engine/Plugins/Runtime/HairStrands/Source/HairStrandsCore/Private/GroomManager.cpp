@@ -2403,6 +2403,57 @@ static void AddCopyHairStrandsPositionPass(
 	AddCopyBufferPass(GraphBuilder, Deformed1Buffer, RestBuffer);
 }
 
+#if RHI_RAYTRACING
+void AllocateRaytracingResources(FHairGroupInstance* Instance, bool bNeedDynamicResources, FName OwnerName)
+{
+	check(Instance->Strands.RenRaytracingResource == nullptr);
+
+	if (bNeedDynamicResources)
+	{
+		// Allocate dynamic raytracing resources (owned by the groom component/instance)
+		FHairResourceName ResourceName(FName(Instance->Debug.GroomAssetName), Instance->Debug.GroupIndex);
+		Instance->Strands.RenRaytracingResource = new FHairStrandsRaytracingResource(Instance->Strands.GetData(), ResourceName, OwnerName);
+		Instance->Strands.RenRaytracingResourceOwned = true;
+	}
+	else
+	{
+		if (Instance->Strands.RenRaytracingResourceShared)
+		{
+			// (Lazy) Allocate static raytracing resources (owned by the grooom asset)
+			if (*Instance->Strands.RenRaytracingResourceShared == nullptr)
+			{
+				FName SharedOwnerName(Instance->Debug.GroomAssetName);
+				FHairResourceName ResourceName(SharedOwnerName, Instance->Debug.GroupIndex);
+				*Instance->Strands.RenRaytracingResourceShared = new FHairStrandsRaytracingResource(Instance->Strands.GetData(), ResourceName, SharedOwnerName);
+			}
+			Instance->Strands.RenRaytracingResourceOwned = false;
+			Instance->Strands.RenRaytracingResource = *Instance->Strands.RenRaytracingResourceShared;
+			check(Instance->Strands.RenRaytracingResource);
+		}
+	}
+}
+
+static void AllocateRaytracingResources(FHairGroupInstance* Instance, int32 InMeshLODIndex)
+{
+	const bool bNeedDynamicResources = Instance->Strands.DeformedResource != nullptr;
+	if (IsHairRayTracingEnabled() && !Instance->Strands.RenRaytracingResource )
+	{
+		check(Instance->Strands.IsValid());
+
+		#if RHI_ENABLE_RESOURCE_INFO
+		FName OwnerName(FString::Printf(TEXT("%s [LOD%d]"), *Instance->Debug.MeshComponentName, InMeshLODIndex));
+		#else
+		FName OwnerName = NAME_None;
+		#endif
+		
+		AllocateRaytracingResources(Instance, bNeedDynamicResources, OwnerName);
+	}
+	Instance->Strands.ViewRayTracingMask |= EHairViewRayTracingMask::PathTracing;
+}
+
+#endif
+
+
 void AddHairStreamingRequest(FHairGroupInstance* Instance, int32 InLODIndex)
 {
 	if (Instance && InLODIndex >= 0)
@@ -2710,7 +2761,8 @@ static bool SelectValidLOD(
 	float PrevHairLODIndex, 
 	float HairLODCount, 
 	float MeshLODIndex, 
-	float PrevMeshLODIndex)
+	float PrevMeshLODIndex,
+	bool bHasPathTracingView)
 {
 	const int32 IntHairLODIndex = FMath::Clamp(FMath::FloorToInt(HairLODIndex), 0, HairLODCount - 1);
 	const TArray<bool>& LODVisibilities = Instance->HairGroupPublicData->GetLODVisibilities();
@@ -2863,6 +2915,7 @@ static bool SelectValidLOD(
 		if (Instance->Strands.DeformedRootResource)		{ Instance->Strands.DeformedRootResource->Allocate	(GraphBuilder, EHairResourceLoadingType::Async, ResourceStatus, RequestedCurveCount, RequestedPointCount, false/*bAllowDeallocation*/, MeshLODIndex); }
 		if (Instance->Strands.DeformedResource)			{ Instance->Strands.DeformedResource->Allocate		(GraphBuilder, EHairResourceLoadingType::Async, ResourceStatus, RequestedCurveCount, RequestedPointCount); }
 #if RHI_RAYTRACING
+		if (bHasPathTracingView)						{ AllocateRaytracingResources(Instance, MeshLODIndex); }
 		if (Instance->Strands.RenRaytracingResource)	{ Instance->Strands.RenRaytracingResource->Allocate	(GraphBuilder, EHairResourceLoadingType::Async, ResourceStatus, RequestedCurveCount, RequestedPointCount, Instance->Strands.RenRaytracingResourceOwned/*bAllowDeallocation*/); }
 #endif
 		
@@ -2954,6 +3007,19 @@ static void RunHairLODSelection(
 	{
 		ShaderPlatform = Views[0]->GetShaderPlatform();
 	}
+	
+	// Detect if one of the current view has path tracing enabled for allocating raytracing resources
+	bool bHasPathTracingView = false;
+	#if RHI_RAYTRACING
+	for (const FSceneView* View : Views)
+	{
+		if (View->Family->EngineShowFlags.PathTracing)
+		{
+			bHasPathTracingView = true;
+			break;
+		}
+	}
+	#endif
 
 	struct FInstanceData
 	{
@@ -3159,7 +3225,8 @@ static void RunHairLODSelection(
 			InstanceData.PrevHairLODIndex,
 			InstanceData.HairLOD.HairLODCount,
 			InstanceData.MeshLODIndex,
-			InstanceData.PrevMeshLODIndex);
+			InstanceData.PrevMeshLODIndex,
+			bHasPathTracingView);
 
 		// 2. If no valid LOD are found, try to find a coarser LOD which is:
 		// * loaded 
@@ -3183,7 +3250,8 @@ static void RunHairLODSelection(
 						InstanceData.PrevHairLODIndex,
 						InstanceData.HairLOD.HairLODCount,
 						InstanceData.MeshLODIndex,
-						InstanceData.PrevMeshLODIndex);
+						InstanceData.PrevMeshLODIndex,
+						bHasPathTracingView);
 					break;
 				}
 			}

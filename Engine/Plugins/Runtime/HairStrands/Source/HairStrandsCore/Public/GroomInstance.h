@@ -138,6 +138,7 @@ struct FHairGroupInstance : public FHairStrandsInstance
 		// Resources - Raytracing data when enabling (expensive) raytracing method
 		#if RHI_RAYTRACING
 		FHairStrandsRaytracingResource* RenRaytracingResource = nullptr;
+		FHairStrandsRaytracingResource** RenRaytracingResourceShared = nullptr;
 		bool RenRaytracingResourceOwned = false;
 		EHairViewRayTracingMask ViewRayTracingMask = EHairViewRayTracingMask::None;
 		float CachedHairScaledRadius = 0;

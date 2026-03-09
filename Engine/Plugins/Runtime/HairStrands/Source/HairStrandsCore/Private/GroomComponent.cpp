@@ -89,6 +89,10 @@ static FAutoConsoleVariableRef CVarHairStrands_ForceVelocityOutput(TEXT("r.HairS
 bool IsHairManualSkinCacheEnabled();
 bool GetSupportHairStrandsLinearSweptSpheres(EShaderPlatform InShaderPlatform);
 
+#if RHI_RAYTRACING
+void AllocateRaytracingResources(FHairGroupInstance* Instance, bool bNeedDynamicResources, FName OwnerName);
+#endif
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool IsGroomBindingValidationEnabled()
@@ -3144,36 +3148,18 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 
 			#if RHI_RAYTRACING
 			HairGroupInstance->Strands.ViewRayTracingMask = EHairViewRayTracingMask::None;
+			HairGroupInstance->Strands.RenRaytracingResourceShared = GroomAsset->GetStrandsRaytracingResourcesPtr(GroupIt);
 			if (IsHairRayTracingEnabled() && bVisibleInRayTracing)
 			{
-				// If the project has path tracing, we may need raytracing resources
-				static const auto CVarLocalVariablePathTracing = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PathTracing"));
-				const int PathTracingEnabled = CVarLocalVariablePathTracing ? CVarLocalVariablePathTracing->GetValueOnAnyThread() : 0;
-				if (PathTracingEnabled)
-				{
-					// Always visible for path tracing
-					HairGroupInstance->Strands.ViewRayTracingMask |= EHairViewRayTracingMask::PathTracing;
-				}
 				// Visible to ray tracing if the user has opted in
+				// If the project has path tracing, resources for pathtracing will be lazyly allocated on demand
 				if (HairGroupInstance->Strands.Modifier.bUseHairRaytracingGeometry)
 				{
 					HairGroupInstance->Strands.ViewRayTracingMask |= EHairViewRayTracingMask::RayTracing;
 				}
 				if (HairGroupInstance->Strands.ViewRayTracingMask != EHairViewRayTracingMask::None)
 				{
-					if (bNeedDynamicResources)
-					{
-						// Allocate dynamic raytracing resources (owned by the groom component/instance)
-						HairGroupInstance->Strands.RenRaytracingResource = new FHairStrandsRaytracingResource(GroupData.Strands.BulkData, ResourceName, OwnerName);
-						HairGroupInstance->Strands.RenRaytracingResourceOwned = true;
-					}
-					else
-					{
-						// (Lazy) Allocate static raytracing resources (owned by the grooom asset)
-						HairGroupInstance->Strands.RenRaytracingResourceOwned = false;
-						HairGroupInstance->Strands.RenRaytracingResource = GroomAsset->AllocateStrandsRaytracingResources(GroupIt);
-						check(HairGroupInstance->Strands.RenRaytracingResource);
-					}
+					AllocateRaytracingResources(HairGroupInstance, bNeedDynamicResources, OwnerName);
 				}
 			}
 			#endif

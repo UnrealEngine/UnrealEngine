@@ -861,6 +861,7 @@ private:
 	FHairStrandsRaytracingResource*		AllocateCardsRaytracingResources(uint32 GroupIndex, uint32 LODIndex);
 	FHairStrandsRaytracingResource*		AllocateMeshesRaytracingResources(uint32 GroupIndex, uint32 LODIndex);
 	FHairStrandsRaytracingResource*		AllocateStrandsRaytracingResources(uint32 GroupIndex);
+	FHairStrandsRaytracingResource**	GetStrandsRaytracingResourcesPtr(uint32 GroupIndex);
 #endif // RHI_RAYTRACING
 	friend class UGroomComponent;
 
