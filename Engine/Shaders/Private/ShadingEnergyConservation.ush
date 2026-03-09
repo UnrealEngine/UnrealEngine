@@ -99,7 +99,7 @@ float GGXEnergyLookup(float Roughness, float NoV, float Eta)
 float GGXMaxEnergyLookup(float Roughness, float NoV)
 {
 	// Always evaluate since it is only used for toon shading as of today without any more options.
-	return GGX_MAX_LUT_LOAD_SCALE * View.ShadingEnergyGGXMaxSpecTexture.SampleLevel(SharedShadingEnergySampler, float2(NoV, Roughness), 0).r;
+	return GGX_MAX_LUT_LOAD_SCALE * View.ShadingEnergyGGXMaxSpecTexture.SampleLevel(SharedShadingEnergySampler, float2(NoV, Roughness * GGX_MAX_LUT_LOAD_UV_SCALE + GGX_MAX_LUT_LOAD_UV_BIAS), 0).r;
 }
 
 float2 ClothEnergyLookup(float Roughness, float NoV)

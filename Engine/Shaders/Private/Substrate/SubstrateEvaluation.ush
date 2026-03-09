@@ -1373,18 +1373,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 				else
 				{
 
-					float D = 0.0f;
-					// Generalized microfacet specular
-					if (IntegrationType == INTEGRATION_PUNCTUAL_LIGHT)
-					{
-						D = Substrate_D_GGX(SafeRoughness, Alpha2Spec, BSDFContext.Context.NoH);
-					}
-					else
-					{
-						const float Energy = EnergyNormalization(Alpha2Spec, BSDFContext.Context.VoH, AreaLight);
-						D = Substrate_D_GGX(SafeRoughness, Alpha2Spec, BSDFContext.Context.NoH) * Energy;
-					}
-
+					float D = Substrate_D_GGX(SafeRoughness, Alpha2Spec, BSDFContext.Context.NoH);
 					//const float3 FresnelTerm = Substrate_F_GGX(F0, F90, BSDFContext.Context.VoH);
 					//float Vis = Substrate_Vis_GGX(SafeRoughness, Alpha2Spec, BSDFContext.Context.NoV, AreaLight.NoL);
 
@@ -1399,7 +1388,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 				const float RoughnessExponent = saturate(1.0 - Roughness);
 				const float RoughnessExponent2 = RoughnessExponent * RoughnessExponent; // Arbitrary: this is so that the roughness control appears smooth and linear without big jumps due to 8bit encoding.
 
-				const float MaxSpecularExponent = 64.0f;
+				const float MaxSpecularExponent = 2048.0f;
 				const float SpecularExponentScale = MaxSpecularExponent - 1.0f;
 			#if 0
 				Specular = pow(saturate(dot(AreaLight.SpecularL, BSDFContext.R)), max(1.0f, 1.0 + RoughnessExponent2 * SpecularExponentScale));	// NoR based is also interesting visually.

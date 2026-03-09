@@ -418,6 +418,7 @@ void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 		// Change this to true in order to regenerate the energy tables, and manually copy the coefficients into ShadingEnergyConservationData.h
 		const bool bRuntimeGeneration = CVarShadingEnergyConservation_RuntimeGeneration.GetValueOnRenderThread() > 0;
 		const int Size2D = FMath::Clamp(CVarShadingEnergyConservation_TableResolution.GetValueOnRenderThread(), 16, 512);
+		const int Size2DMaxLUT = 32; // Must match GGX_MAX_LUT_RESOLUTION
 
 		EPixelFormat Format = PF_R8G8;
 		// for low roughness we would get banding with PF_R8G8 but for low spec it could be used, for now we don't do this optimization
@@ -532,14 +533,14 @@ void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(View.ShaderMap, PermutationVector);
 					FBuildShadingEnergyConservationTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildShadingEnergyConservationTableCS::FParameters>();
 					PassParameters->NumSamples = NumSamples;
-					PassParameters->EnergyTableResolution = Size2D;
+					PassParameters->EnergyTableResolution = Size2DMaxLUT;
 					PassParameters->Output3Texture2D = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(GGXMaxSpecEnergyTexture, 0));
 					FComputeShaderUtils::AddPass(
 						GraphBuilder,
 						RDG_EVENT_NAME("ShadingEnergyConservation::BuildTable(GGXMaxSpec)"),
 						ComputeShader,
 						PassParameters,
-						FComputeShaderUtils::GetGroupCount(FIntPoint(Size2D, Size2D), FComputeShaderUtils::kGolden2DGroupSize));
+						FComputeShaderUtils::GetGroupCount(FIntPoint(Size2DMaxLUT, Size2DMaxLUT), FComputeShaderUtils::kGolden2DGroupSize));
 				}
 
 				Out.GGXSpecEnergyTexture  = GraphBuilder.ConvertToExternalTexture(GGXSpecEnergyTexture);

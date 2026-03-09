@@ -35,7 +35,15 @@ void BuildEnergyTableCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	// Map from thread ID to the exact roughness/viewing angle we want to compute
 	const float NoV = max(Index.x, 1e-8);
-	const float Roughness = Index.y;
+
+#if BUILD_ENERGY_TABLE == 4
+	// In this case we want exact uvs [0.5/height, (height-0.5)/height] to map to roughness [0, 1] to catch the extrems.
+	// This approach could potentially be applied to all the LUTs.
+	const float Roughness = float(DispatchThreadId.y) / float(EnergyTableResolution - 1);
+#else
+	const float Roughness =  Index.y;
+#endif
+
 #if BUILD_ENERGY_TABLE == 1
 	const float EtaIn = 1.0 + 2.0 * Index.z; // only handle Ior in [1,3] range
 	const float EtaOut = rcp(EtaIn);
@@ -156,6 +164,6 @@ void BuildEnergyTableCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 #endif
 
 #if BUILD_ENERGY_TABLE == 4
-	Output3Texture2D[DispatchThreadId.xy] = GGX_MAX_LUT_STORE_SCALE * (1.0f / Result.x);
+	Output3Texture2D[DispatchThreadId.xy] = saturate(GGX_MAX_LUT_STORE_SCALE * (1.0f / Result.x));
 #endif
 }

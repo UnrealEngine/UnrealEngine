@@ -45,9 +45,12 @@
 #define SSS_PROFILE_ID_INVALID  255
 #define SSS_PROFILE_ID_PERPIXEL 512
 
-// This is selected so that the maximum of the LUT is below 1.0. the maximum was measure as 2.94922.
-#define GGX_MAX_LUT_LOAD_SCALE	(2.95)
-#define GGX_MAX_LUT_STORE_SCALE	(1.0 / GGX_MAX_LUT_LOAD_SCALE)
+// This is selected so that the maximum of the LUT is <= 1.0. The maximum can be PI for D_GGX.
+#define GGX_MAX_LUT_LOAD_SCALE		(PI)
+#define GGX_MAX_LUT_STORE_SCALE		(1.0 / GGX_MAX_LUT_LOAD_SCALE)
+#define GGX_MAX_LUT_RESOLUTION		32
+#define GGX_MAX_LUT_LOAD_UV_SCALE	((float(GGX_MAX_LUT_RESOLUTION) - 1.0f) / float(GGX_MAX_LUT_RESOLUTION))
+#define GGX_MAX_LUT_LOAD_UV_BIAS	(0.5f / float(GGX_MAX_LUT_RESOLUTION))
 
 // for debugging and to visualize
 float3 GetShadingModelColor(uint ShadingModelID)
