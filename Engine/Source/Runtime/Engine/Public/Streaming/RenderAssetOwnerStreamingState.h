@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "Misc/CoreMiscDefines.h"
 
 struct FRenderAssetOwnerStreamingState
 {
@@ -10,7 +11,9 @@ struct FRenderAssetOwnerStreamingState
 		: bAttachedToStreamingManagerAsStatic(0)
 		, bAttachedToStreamingManagerAsDynamic(0)
 		, bHandledByStreamingManagerAsDynamic(0)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		, bAttachedToCoarseMeshStreamingManager(0)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, bIgnoreStreamingManagerUpdate(0)
 	{
 	}
@@ -25,6 +28,7 @@ struct FRenderAssetOwnerStreamingState
 	mutable uint8 bHandledByStreamingManagerAsDynamic : 1;
 
 	/** Whether this primitive is referenced by a Nanite::FCoarseMeshStreamingManager  */
+	UE_DEPRECATED(5.8, "Coarse Mesh Streaming is deprecated.")
 	mutable uint8 bAttachedToCoarseMeshStreamingManager : 1;
 
 	/** When true, texture streaming manager won't update the component state. Used to perform early exits when updating component. */
@@ -70,14 +74,20 @@ struct FRenderAssetOwnerStreamingState
 		return bIgnoreStreamingManagerUpdate;
 	}
 
+	UE_DEPRECATED(5.8, "Coarse Mesh Streaming is deprecated.")
 	void SetAttachedToCoarseMeshStreamingManager(bool bValue) const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bAttachedToCoarseMeshStreamingManager = bValue;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+	UE_DEPRECATED(5.8, "Coarse Mesh Streaming is deprecated.")
 	bool IsAttachedToCoarseMeshStreamingManager() const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return bAttachedToCoarseMeshStreamingManager;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Whether this primitive is referenced by the streaming manager and should sent callbacks when detached or destroyed */

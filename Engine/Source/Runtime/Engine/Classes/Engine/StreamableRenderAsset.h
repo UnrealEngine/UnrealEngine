@@ -29,7 +29,7 @@ enum class EStreamableRenderAssetType : uint8
 	StaticMesh,
 	SkeletalMesh,
 	LandscapeMeshMobile UE_DEPRECATED(5.1, "LandscapeMeshMobile is now deprecated and will be removed."),
-	NaniteCoarseMesh,
+	NaniteCoarseMesh UE_DEPRECATED(5.8, "NaniteCoarseMesh is now deprecated and will be removed."),
 };
 
 UCLASS(Abstract, MinimalAPI)
@@ -380,7 +380,10 @@ protected:
 
 	friend struct FRenderAssetStreamingManager;
 	friend struct FStreamingRenderAsset;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	friend class Nanite::FCoarseMeshStreamingManager;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 ENUM_CLASS_FLAGS(UStreamableRenderAsset::ETickStreamingFlags);

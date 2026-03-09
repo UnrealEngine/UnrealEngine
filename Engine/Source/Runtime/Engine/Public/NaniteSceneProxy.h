@@ -516,7 +516,6 @@ public:
 	ENGINE_API virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
 	ENGINE_API virtual ERayTracingPrimitiveFlags GetRayTracingPrimitiveFlags() override;
 	ENGINE_API virtual void GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances) override;
-	virtual Nanite::CoarseMeshStreamingHandle GetCoarseMeshStreamingHandle() const override { return CoarseMeshStreamingHandle; }
 	ENGINE_API virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
 #endif
 
@@ -617,6 +616,7 @@ protected:
 	ENGINE_API void ReleaseDynamicRayTracingGeometries();
 
 	TArray<FRayTracingGeometry> DynamicRayTracingGeometries;
+	UE_DEPRECATED(5.8, "Coarse Mesh Streaming is deprecated.")
 	Nanite::CoarseMeshStreamingHandle CoarseMeshStreamingHandle = INDEX_NONE;
 	TArray<FMeshBatch> CachedRayTracingMaterials;
 	int16 CachedRayTracingMaterialsLODIndex = INDEX_NONE;

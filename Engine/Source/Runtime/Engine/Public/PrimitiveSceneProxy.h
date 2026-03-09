@@ -469,6 +469,7 @@ public:
 	/**
 	 * If the ray tracing data is streaming then get the coarse mesh streaming handle 
 	 */
+	UE_DEPRECATED(5.8, "Coarse Mesh Streaming is deprecated. Use reference based residency instead.")
 	virtual Nanite::CoarseMeshStreamingHandle GetCoarseMeshStreamingHandle() const { return INDEX_NONE; }
 
 	/** @return The handle of the ray tracing geometry group used by this primitive */

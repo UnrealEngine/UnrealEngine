@@ -40,13 +40,6 @@ static TAutoConsoleVariable<int32> CVarMeshStreaming(
 	TEXT("When enabled mesh LODs will stream in based on what is visible on screen."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
-static int32 GNaniteCoarseMeshStreamingEnabled = 0;
-static FAutoConsoleVariableRef CVarNaniteCoarseMeshStreaming(
-	TEXT("r.Nanite.CoarseMeshStreaming"),
-	GNaniteCoarseMeshStreamingEnabled,
-	TEXT("Generates 2 Nanite coarse mesh LODs and dynamically streams in the higher quality LOD depending on TLAS usage of the proxy.\n"),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe);
-
 /** Collection of views that need to be taken into account for streaming. */
 TArray<FStreamingViewInfo> IStreamingManager::CurrentViewInfos;
 
@@ -742,7 +735,9 @@ FStreamingManagerCollection::FStreamingManagerCollection()
 	, DisableResourceStreamingCount(0)
 	, LoadMapTimeLimit(5.0f)
 	, RenderAssetStreamingManager(nullptr)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	, NaniteCoarseMeshStreamingManager(nullptr)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 #if PLATFORM_SUPPORTS_TEXTURE_STREAMING
 	// Disable texture streaming if that was requested (needs to happen before the call to ProcessNewlyLoadedUObjects, as that can load textures)
@@ -784,13 +779,6 @@ FStreamingManagerCollection::~FStreamingManagerCollection()
 	if (FSimpleStreamableAssetManager::IsEnabled())
 	{
 		FSimpleStreamableAssetManager::Shutdown();
-	}
-	
-	if (NaniteCoarseMeshStreamingManager)
-	{
-		RemoveStreamingManager(NaniteCoarseMeshStreamingManager);
-		delete NaniteCoarseMeshStreamingManager;
-		NaniteCoarseMeshStreamingManager = nullptr;
 	}
 
 	RemoveStreamingManager(VirtualTextureStreamingManager);
@@ -1004,8 +992,6 @@ bool FStreamingManagerCollection::IsRenderAssetStreamingEnabled(EStreamableRende
 		case EStreamableRenderAssetType::StaticMesh:
 		case EStreamableRenderAssetType::SkeletalMesh:
 			return FPlatformProperties::SupportsMeshLODStreaming() && CVarMeshStreaming.GetValueOnAnyThread() != 0;
-		case EStreamableRenderAssetType::NaniteCoarseMesh:
-			return FPlatformProperties::SupportsMeshLODStreaming() && GNaniteCoarseMeshStreamingEnabled != 0;
 		default:
 			break;
 		}
@@ -1046,10 +1032,12 @@ FVirtualTextureChunkStreamingManager& FStreamingManagerCollection::GetVirtualTex
 	return *VirtualTextureStreamingManager;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 Nanite::FCoarseMeshStreamingManager* FStreamingManagerCollection::GetNaniteCoarseMeshStreamingManager() const
 {
 	return NaniteCoarseMeshStreamingManager;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** Don't stream world resources for the next NumFrames. */
 void FStreamingManagerCollection::SetDisregardWorldResourcesForFrames(int32 NumFrames )
@@ -1281,12 +1269,6 @@ void FStreamingManagerCollection::AddOrRemoveTextureStreamingManagerIfNeeded(boo
 			// Create the streaming manager and add the default streamers.
 			RenderAssetStreamingManager = new FRenderAssetStreamingManager();
 			AddStreamingManager( RenderAssetStreamingManager );		
-
-			if (IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::NaniteCoarseMesh))
-			{
-				NaniteCoarseMeshStreamingManager = new Nanite::FCoarseMeshStreamingManager();
-				AddStreamingManager(NaniteCoarseMeshStreamingManager);
-			}
 				
 			// TODO : Register all levels
 
@@ -1308,10 +1290,6 @@ void FStreamingManagerCollection::AddOrRemoveTextureStreamingManagerIfNeeded(boo
 		{
 			FlushRenderingCommands();
 			RenderAssetStreamingManager->BlockTillAllRequestsFinished();
-			if (NaniteCoarseMeshStreamingManager)
-			{
-				NaniteCoarseMeshStreamingManager->BlockTillAllRequestsFinished();
-			}
 
 			// Stream all LODs back in before disabling the streamer.
 			for( TObjectIterator<UStreamableRenderAsset>It; It; ++It )
@@ -1324,10 +1302,6 @@ void FStreamingManagerCollection::AddOrRemoveTextureStreamingManagerIfNeeded(boo
 				}
 			}
 			RenderAssetStreamingManager->BlockTillAllRequestsFinished();
-			if (NaniteCoarseMeshStreamingManager)
-			{
-				NaniteCoarseMeshStreamingManager->BlockTillAllRequestsFinished();
-			}
 
 			for( TObjectIterator<UStreamableRenderAsset>It; It; ++It )
 			{
@@ -1340,13 +1314,6 @@ void FStreamingManagerCollection::AddOrRemoveTextureStreamingManagerIfNeeded(boo
 			RemoveStreamingManager(RenderAssetStreamingManager);
 			delete RenderAssetStreamingManager;
 			RenderAssetStreamingManager = nullptr;
-
-			if (NaniteCoarseMeshStreamingManager)
-			{
-				RemoveStreamingManager(NaniteCoarseMeshStreamingManager);
-				delete NaniteCoarseMeshStreamingManager;
-				NaniteCoarseMeshStreamingManager = nullptr;
-			}
 		}
 	}
 }

@@ -3008,12 +3008,6 @@ int32 FStaticMeshRenderData::GetFirstValidLODIdx(int32 MinIdx) const
 
 void UStaticMesh::RequestUpdateCachedRenderState() const
 {
-	Nanite::FCoarseMeshStreamingManager* CoarseMeshSM = IStreamingManager::Get().GetNaniteCoarseMeshStreamingManager();
-	if (HasValidNaniteData() && CoarseMeshSM)
-	{
-		CoarseMeshSM->RequestUpdateCachedRenderState(this);
-	}
-
 #if RHI_RAYTRACING
 	if (IsRayTracingAllowed() && bSupportRayTracing)
 	{
@@ -3570,10 +3564,7 @@ bool UStaticMesh::GetEnableLODStreaming(const ITargetPlatform* TargetPlatform) c
 	static auto* VarMeshStreaming = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MeshStreaming"));
 	const bool bMeshStreamingDisabled = VarMeshStreaming && VarMeshStreaming->GetInt() == 0;
 
-	static auto* VarNaniteCoarseMeshStreaming = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.CoarseMeshStreaming"));
-	const bool bNaniteCoareMeshStreamingDisabled = VarNaniteCoarseMeshStreaming && VarNaniteCoarseMeshStreaming->GetInt() == 0;
-
-	if (bMeshStreamingDisabled && bNaniteCoareMeshStreamingDisabled)
+	if (bMeshStreamingDisabled)
 	{
 		return false;
 
@@ -9176,17 +9167,7 @@ bool UStaticMesh::StreamIn(int32 NewMipCount, bool bHighPrio)
 
 EStreamableRenderAssetType UStaticMesh::GetRenderAssetType() const
 {
-	// Don't register for regular streaming when it's Nanite rendered - proxy mesh data is only used for Raytracing and proxy mesh streaming system is used for that
-	Nanite::FCoarseMeshStreamingManager* CoarseMeshStreamingManager = IStreamingManager::Get().GetNaniteCoarseMeshStreamingManager();
-	if (HasValidNaniteData() && CoarseMeshStreamingManager)
-	{
-		return EStreamableRenderAssetType::NaniteCoarseMesh;
-	}
-	else
-	{
-		return EStreamableRenderAssetType::StaticMesh;
-	}
-
+	return EStreamableRenderAssetType::StaticMesh;
 }
 
 void UStaticMesh::CancelAllPendingStreamingActions()

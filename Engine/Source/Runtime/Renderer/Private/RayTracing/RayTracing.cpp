@@ -428,9 +428,6 @@ namespace RayTracing
 		// This task must complete before accessing StaticPrimitives/CachedStaticPrimitives.
 		UE::Tasks::FTask GatherRelevantStaticPrimitivesTask;
 
-		// Used coarse mesh streaming handles during the last TLAS build
-		TArray<Nanite::CoarseMeshStreamingHandle> UsedCoarseMeshStreamingHandles; // TODO: Should be a set
-
 		int32 NumCachedStaticVisibleShaderBindings = 0; // TODO: Could remove this but it's used to Reserve
 
 		uint8 LightingChannelAndMask = 0xFF;
@@ -473,9 +470,6 @@ namespace RayTracing
 		UE::Tasks::FTaskEvent GatherDynamicRayTracingInstancesPrerequisites{ UE_SOURCE_LOCATION };
 		bool bGatherDynamicRayTracingInstancesPrerequisitesTriggered = false;
 
-		// This task must complete before PostRenderAllViewports().
-		UE::Tasks::FTask AddUsedStreamingHandlesTask;
-
 		UE::Tasks::FTask VisibleRayTracingShaderBindingsFinalizeTask;
 		FRayTracingShaderBindingDataOneFrameArray VisibleShaderBindings;
 
@@ -513,10 +507,6 @@ namespace RayTracing
 	{
 		const ERayTracingType CurrentType = EnumHasAnyFlags(SceneUpdateInputs.CommonShowFlags, ESceneRenderCommonShowFlags::PathTracing) ? ERayTracingType::PathTracing : ERayTracingType::RayTracing;
 
-		bool bNaniteCoarseMeshStreamingModeChanged = false;
-#if WITH_EDITOR
-		bNaniteCoarseMeshStreamingModeChanged = Nanite::FCoarseMeshStreamingManager::CheckStreamingMode();
-#endif // WITH_EDITOR
 		const bool bNaniteRayTracingModeChanged = Nanite::GRayTracingManager.CheckModeChanged();
 
 		FScene& Scene = *SceneUpdateInputs.Scene;
@@ -553,7 +543,6 @@ namespace RayTracing
 		}
 
 		if (CurrentType != Scene.CachedRayTracingMeshCommandsType
-			|| bNaniteCoarseMeshStreamingModeChanged
 			|| bNaniteRayTracingModeChanged
 			|| bUpdateCachedRayTracingState)
 		{
@@ -1257,7 +1246,6 @@ namespace RayTracing
 			{
 				TChunkedArray<int32> StaticPrimitives;
 				TChunkedArray<int32> DynamicPrimitives;
-				TChunkedArray<Nanite::CoarseMeshStreamingHandle> UsedCoarseMeshStreamingHandles;
 				TChunkedArray<FPrimitiveSceneInfo*> DirtyCachedRayTracingPrimitives;
 
 				TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
@@ -1308,13 +1296,6 @@ namespace RayTracing
 					return;
 				}
 
-				// Marked visible and used after point, check if streaming then mark as used in the TLAS (so it can be streamed in)
-				if (EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::Streaming))
-				{
-					check(PrimitiveRayTracingData.CoarseMeshStreamingHandle != INDEX_NONE);
-					Context.UsedCoarseMeshStreamingHandles.AddElement(PrimitiveRayTracingData.CoarseMeshStreamingHandle);
-				}
-
 				if (bUsingReferenceBasedResidency && !PrimitiveRayTracingData.RayTracingGeometryGroupHandle.IsNull())
 				{
 					Context.ReferencedGeometryGroups.Add(PrimitiveRayTracingData.RayTracingGeometryGroupHandle);
@@ -1353,20 +1334,17 @@ namespace RayTracing
 
 				int32 NumStaticPrimitives = 0;
 				int32 NumDynamicPrimitives = 0;
-				int32 NumUsedCoarseMeshStreamingHandles = 0;
 				int32 NumDirtyCachedRayTracingPrimitives = 0;
 
 				for (auto& Context : Contexts)
 				{
 					NumStaticPrimitives += Context.StaticPrimitives.Num();
-					NumDynamicPrimitives += Context.DynamicPrimitives.Num();
-					NumUsedCoarseMeshStreamingHandles += Context.UsedCoarseMeshStreamingHandles.Num();
+					NumDynamicPrimitives += Context.DynamicPrimitives.Num();					
 					NumDirtyCachedRayTracingPrimitives += Context.DirtyCachedRayTracingPrimitives.Num();
 				}
 
 				TaskData.StaticPrimitivesIndices.Reserve(NumStaticPrimitives);
-				TaskData.DynamicPrimitivesIndices.Reserve(NumDynamicPrimitives);
-				TaskData.UsedCoarseMeshStreamingHandles.Reserve(NumUsedCoarseMeshStreamingHandles);
+				TaskData.DynamicPrimitivesIndices.Reserve(NumDynamicPrimitives);				
 				TaskData.DirtyCachedRayTracingPrimitives.Reserve(NumDirtyCachedRayTracingPrimitives);
 
 				TaskData.ReferencedGeometryGroups.Reserve(Contexts.Num());
@@ -1375,7 +1353,6 @@ namespace RayTracing
 				{
 					Context.StaticPrimitives.CopyToLinearArray(TaskData.StaticPrimitivesIndices);
 					Context.DynamicPrimitives.CopyToLinearArray(TaskData.DynamicPrimitivesIndices);
-					Context.UsedCoarseMeshStreamingHandles.CopyToLinearArray(TaskData.UsedCoarseMeshStreamingHandles);
 					Context.DirtyCachedRayTracingPrimitives.CopyToLinearArray(TaskData.DirtyCachedRayTracingPrimitives);
 
 					TaskData.ReferencedGeometryGroups.Add(MoveTemp(Context.ReferencedGeometryGroups));
@@ -2012,21 +1989,6 @@ namespace RayTracing
 			GatherRelevantPrimitivesTasks.Add(ViewTaskData.GatherRelevantPrimitivesTask);
 		}
 
-		TaskData.AddUsedStreamingHandlesTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&TaskData]
-			{
-				FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
-
-				// Inform the coarse mesh streaming manager about all the used streamable render assets in the scene
-				Nanite::FCoarseMeshStreamingManager* CoarseMeshSM = IStreamingManager::Get().GetNaniteCoarseMeshStreamingManager();
-				if (CoarseMeshSM)
-				{
-					for (FGatherInstancesViewTaskData& ViewTaskData : TaskData.ViewTaskDatas)
-					{
-						CoarseMeshSM->AddUsedStreamingHandles(ViewTaskData.UsedCoarseMeshStreamingHandles);
-					}
-				}
-			}, GatherRelevantPrimitivesTasks, TaskPriority);
-
 		// Dynamic instance gathering
 		{
 			const int32 NumContexts = GetNumDynamicRayTracingInstancesContexts();
@@ -2267,10 +2229,6 @@ namespace RayTracing
 					TaskData.VisibleShaderBindings = MoveTemp(DeduplicatedVisibleShaderBindingData);
 				}
 			}, AddInstancesTaskEvent);
-
-		// wait for this task here, although it could be done later in the frame
-		// since it's only consumed by FCoarseMeshStreamingManager::UpdateResourceStates() during PostRenderAllViewports_RenderThread
-		TaskData.AddUsedStreamingHandlesTask.Wait();
 
 		return true;
 	}

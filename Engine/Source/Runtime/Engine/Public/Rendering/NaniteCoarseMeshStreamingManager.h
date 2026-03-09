@@ -11,7 +11,7 @@ namespace Nanite { using CoarseMeshStreamingHandle = int16; }
 
 namespace Nanite
 {
-class FCoarseMeshStreamingManager : public IStreamingManager
+class UE_DEPRECATED(5.8, "Coarse Mesh Streaming is deprecated.") FCoarseMeshStreamingManager : public IStreamingManager
 {
 public:
 

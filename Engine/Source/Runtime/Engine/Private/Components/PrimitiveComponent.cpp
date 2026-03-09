@@ -403,8 +403,7 @@ UPrimitiveComponent::UPrimitiveComponent(const FObjectInitializer& ObjectInitial
 	SetAttachedToStreamingManagerAsStatic(false);
 	SetAttachedToStreamingManagerAsDynamic(false);
 	SetHandledByStreamingManagerAsDynamic(false);
-	SetIgnoreStreamingManagerUpdate(false);
-	SetAttachedToCoarseMeshStreamingManager(false);
+	SetIgnoreStreamingManagerUpdate(false);	
 	bBulkReregister = false;
 	LastCheckedAllCollideableDescendantsTime = 0.f;
 
@@ -712,7 +711,7 @@ void UPrimitiveComponent::OnUnregister()
 	Super::OnUnregister();
 
 	// Unregister only has effect on dynamic primitives (as static ones are handled when the level visibility changes).
-	if (IsAttachedToStreamingManagerAsDynamic() || IsAttachedToCoarseMeshStreamingManager())
+	if (IsAttachedToStreamingManagerAsDynamic())
 	{
 		IStreamingManager::Get().NotifyPrimitiveDetached(this);
 	}
@@ -1930,7 +1929,7 @@ void UPrimitiveComponent::PreSave(FObjectPreSaveContext ObjectSaveContext)
 void UPrimitiveComponent::BeginDestroy()
 {
 	// Whether static or dynamic, all references need to be freed
-	if (IsAttachedToStreamingManager() || IsAttachedToCoarseMeshStreamingManager())
+	if (IsAttachedToStreamingManager())
 	{
 		IStreamingManager::Get().NotifyPrimitiveDetached(this);
 	}

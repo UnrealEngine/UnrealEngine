@@ -8,6 +8,8 @@
 #include "SceneInterface.h"
 #include "Stats/StatsTrace.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 DECLARE_STATS_GROUP(TEXT("Nanite Coarse Mesh Streaming"), STATGROUP_NaniteCoarseMeshStreaming, STATCAT_Advanced);
 
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Total Mesh Count"), STAT_NaniteCoarseMeshTotalCount, STATGROUP_NaniteCoarseMeshStreaming);
@@ -660,3 +662,4 @@ namespace Nanite
 
 } // namespace Nanite
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

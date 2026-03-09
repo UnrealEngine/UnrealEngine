@@ -771,6 +771,7 @@ struct FStreamingManagerCollection : public IStreamingManager
 	/**
 	 * Gets a reference to the Nanite Coarse Mesh Streaming Manager
 	*/
+	UE_DEPRECATED(5.8, "Coarse Mesh Streaming is deprecated")
 	ENGINE_API Nanite::FCoarseMeshStreamingManager* GetNaniteCoarseMeshStreamingManager() const;
 
 	/**
@@ -879,6 +880,7 @@ protected:
 	FVirtualTextureChunkStreamingManager* VirtualTextureStreamingManager;
 
 	/** The nanite coarse mesh streaming manager, should always exist */
+	UE_DEPRECATED(5.8, "Coarse Mesh Streaming is deprecated")
 	Nanite::FCoarseMeshStreamingManager* NaniteCoarseMeshStreamingManager;
 
 #if WITH_EDITOR

@@ -6007,7 +6007,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 					PrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly = SceneProxy->IsVisibleInSceneCaptureOnly();
 					PrimitiveRayTracingData.LightingChannelMask = SceneProxy->GetLightingChannelMask();
 					PrimitiveRayTracingData.bCachedRaytracingDataDirty = true;
-					PrimitiveRayTracingData.CoarseMeshStreamingHandle = SceneProxy->GetCoarseMeshStreamingHandle();
 					PrimitiveRayTracingData.RayTracingGeometryGroupHandle = SceneProxy->GetRayTracingGeometryGroupHandle();
 					PrimitiveRayTracingData.ProxyGeometryType = SceneProxy->GetRayTracingProxyType();
 

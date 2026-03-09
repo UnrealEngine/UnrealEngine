@@ -1062,8 +1062,6 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 
 	if (bHasRayTracingRepresentation)
 	{
-		CoarseMeshStreamingHandle = (Nanite::CoarseMeshStreamingHandle)ProxyDesc.GetStaticMesh()->GetStreamingIndex();
-
 		// Pre-allocate RayTracingFallbackLODs. Dynamic resize is unsafe as the FFallbackLODInfo constructor queues up a rendering command with a reference to itself.
 		RayTracingFallbackLODs.Reserve(RenderData->RayTracingProxy->LODs.Num());
 
@@ -1931,12 +1929,7 @@ int32 FSceneProxy::GetFirstValidRaytracingGeometryLODIndex(ERayTracingMode RayTr
 	int32 RayTracingLODBias = CVarRayTracingNaniteProxyMeshesLODBias.GetValueOnRenderThread();
 
 #if WITH_EDITOR
-	// If coarse mesh streaming mode is set to 2 then we force use the lowest LOD to visualize streamed out coarse meshes
-	if (Nanite::FCoarseMeshStreamingManager::GetStreamingMode() == 2)
-	{
-		RayTracingMinLOD = NumLODs - 1;
-	}
-	else if (RenderData->RayTracingProxy->PreviewLODLevel >= 0)
+	if (RenderData->RayTracingProxy->PreviewLODLevel >= 0)
 	{
 		RayTracingMinLOD = FMath::Max(RayTracingMinLOD, RenderData->RayTracingProxy->PreviewLODLevel);
 		RayTracingLODBias = 0;
@@ -2288,13 +2281,6 @@ ERayTracingPrimitiveFlags FSceneProxy::GetRayTracingPrimitiveFlags()
 		// ERayTracingPrimitiveFlags::Exclude should only be used for conditions that will cause proxy to be recreated when they change.
 		ERayTracingPrimitiveFlags ResultFlags = ERayTracingPrimitiveFlags::Skip;
 
-		if (CoarseMeshStreamingHandle != INDEX_NONE)
-		{
-			// If there is a streaming handle (but no valid LOD available), then give the streaming flag to make sure it's not excluded
-			// It's still needs to be processed during TLAS build because this will drive the streaming of these resources.
-			ResultFlags |= ERayTracingPrimitiveFlags::Streaming;
-		}
-
 		if (bIsRayTracingFarField)
 		{
 			ResultFlags |= ERayTracingPrimitiveFlags::FarField;
@@ -2305,11 +2291,6 @@ ERayTracingPrimitiveFlags FSceneProxy::GetRayTracingPrimitiveFlags()
 
 	// setup the flags
 	ERayTracingPrimitiveFlags ResultFlags = ERayTracingPrimitiveFlags::CacheInstances;
-
-	if (CoarseMeshStreamingHandle != INDEX_NONE)
-	{
-		ResultFlags |= ERayTracingPrimitiveFlags::Streaming;
-	}
 
 	if (bIsRayTracingFarField)
 	{

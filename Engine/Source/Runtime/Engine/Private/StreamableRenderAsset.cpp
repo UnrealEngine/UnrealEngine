@@ -337,14 +337,7 @@ void UStreamableRenderAsset::LinkStreaming()
 	{
 		if (StreamingIndex == INDEX_NONE)
 		{
-			if (RenderAssetType == EStreamableRenderAssetType::NaniteCoarseMesh)
-			{
-				IStreamingManager::Get().GetNaniteCoarseMeshStreamingManager()->RegisterRenderAsset(this);
-			}
-			else
-			{
-				IStreamingManager::Get().GetRenderAssetStreamingManager().AddStreamingRenderAsset(this);
-			}
+			IStreamingManager::Get().GetRenderAssetStreamingManager().AddStreamingRenderAsset(this);
 		}
 	}
 	else
@@ -357,15 +350,7 @@ void UStreamableRenderAsset::UnlinkStreaming()
 {
 	if (StreamingIndex != INDEX_NONE)
 	{
-		EStreamableRenderAssetType RenderAssetType = GetRenderAssetType();
-		if (RenderAssetType == EStreamableRenderAssetType::NaniteCoarseMesh)
-		{
-			IStreamingManager::Get().GetNaniteCoarseMeshStreamingManager()->UnregisterRenderAsset(this);
-		}
-		else
-		{
-			IStreamingManager::Get().GetRenderAssetStreamingManager().RemoveStreamingRenderAsset(this);
-		}
+		IStreamingManager::Get().GetRenderAssetStreamingManager().RemoveStreamingRenderAsset(this);
 
 		// Reset the timer effect from SetForceMipLevelsToBeResident()
 		ForceMipLevelsToBeResidentTimestamp = 0;

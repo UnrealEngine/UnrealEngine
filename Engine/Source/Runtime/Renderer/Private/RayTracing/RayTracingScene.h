@@ -29,11 +29,6 @@ class FRayTracingGeometry;
 class FRDGBuilder;
 class FPrimitiveSceneProxy;
 
-namespace Nanite
-{
-	using CoarseMeshStreamingHandle = int16;
-}
-
 enum class ERayTracingSceneLayer : uint8
 {
 	Base = 0,

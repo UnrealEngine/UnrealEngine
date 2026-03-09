@@ -5391,17 +5391,9 @@ void FRendererModule::PostRenderAllViewports()
 	++GFrameNumber;
 
 #if RHI_RAYTRACING
-	// Update the resource state after all viewports are done with rendering - all info collected for all views
-	Nanite::FCoarseMeshStreamingManager* CoarseMeshSM = IStreamingManager::Get().GetNaniteCoarseMeshStreamingManager();
-
 	ENQUEUE_RENDER_COMMAND(PostRenderAllViewports_RenderThread)(
- 		[CoarseMeshSM](FRHICommandListImmediate& RHICmdList)
+ 		[](FRHICommandListImmediate& RHICmdList)
  		{
-			if (CoarseMeshSM)
-			{
-				CoarseMeshSM->UpdateResourceStates();
-			}
-
  			GRayTracingGeometryManager->Tick(RHICmdList);
  		});
 #endif //#if RHI_RAYTRACING

@@ -3025,7 +3025,6 @@ public:
 		uint8 LightingChannelMask : 3;
 		bool bCachedRaytracingDataDirty : 1 = true;
 		ERayTracingProxyType ProxyGeometryType : 7;
-		Nanite::CoarseMeshStreamingHandle CoarseMeshStreamingHandle;
 		RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 	};
 	static_assert(sizeof(FPrimitiveRayTracingData) == 8, "Increasing the size of FPrimitiveRayTracingData will negatively affect performance of ray tracing instance gathering.");
