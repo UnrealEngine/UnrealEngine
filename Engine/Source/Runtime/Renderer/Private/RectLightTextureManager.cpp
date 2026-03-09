@@ -108,7 +108,7 @@ static const FIntPoint InvalidOrigin = FIntPoint(-1, -1);
 
 static bool SupportWaveQuadPassing(EShaderPlatform In)
 {
-	return false;  //GRHISupportsWaveOperations && RHISupportsWaveOperations(In);
+	return GRHISupportsWaveOperations && RHISupportsWaveOperations(In);
 }
 
 static FIntPoint GetSourceResolution(const FRHITexture* Tex, const FVector4f& ScaleOffset)
