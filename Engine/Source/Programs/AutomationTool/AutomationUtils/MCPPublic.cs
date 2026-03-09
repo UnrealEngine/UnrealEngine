@@ -1693,6 +1693,10 @@ namespace EpicGames.MCP.Automation
 			
 			// If generating with a custom optimized delta, specify it here.
 			public string DeltaFilenameTrailer;
+
+			// Minimum compression benefit to require when writing chunks to accept compression, to avoid spending client decompression time
+			// on minimal benefits. (10 is good)
+			public int MinCompressionPct = 0;
 		}
 
 		public class ManifestMetadataOptions

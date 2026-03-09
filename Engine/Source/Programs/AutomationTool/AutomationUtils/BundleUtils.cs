@@ -464,5 +464,35 @@ namespace AutomationUtils.Automation
 			}
 			return VirtualBundleTags;
 		}
+
+		// Loads the metadata for a given manifest and returns any NON virtual bundle tags inferred from its contents.
+		public static List<string> InferNonVirtualBundleTagsFromManifest(string ManifestPath, BuildPatchToolBase.ToolVersion BPTVersion = BuildPatchToolBase.ToolVersion.Live)
+		{
+			if (!string.IsNullOrEmpty(ManifestPath))
+			{
+				BuildPatchToolBase.ManifestMetadataOptions MetadataOptions = new BuildPatchToolBase.ManifestMetadataOptions
+				{
+					SourceManifestFilename = ManifestPath
+				};
+				BuildPatchToolBase.ManifestMetadataOutput ManifestMetadataOutput = null;
+				BuildPatchToolBase.Get().Execute(MetadataOptions, out ManifestMetadataOutput, BPTVersion);
+				if (ManifestMetadataOutput != null)
+				{
+					List<string> VirtualBundleTags = InferVirtualBundleTagsFromManifest(ManifestMetadataOutput);
+					
+					// We expect very few virtual bundles (like 1) so doing this n^2 isn't terrible.
+					List<string> NonVirtualTags = new List<string>();
+					foreach (string Tag in ManifestMetadataOutput.FileTagList)
+					{
+						if (!VirtualBundleTags.Contains(Tag))
+						{
+							NonVirtualTags.Add(Tag);
+						}
+					}
+					return NonVirtualTags;
+				}
+			}
+			return new List<string>();
+		}
 	}
 }
