@@ -1381,11 +1381,13 @@ namespace VulkanRHI
 		{
 			check(IsMapped());
 			check(InOffset + InSize <= Size);
-			VkMappedMemoryRange Range;
-			ZeroVulkanStruct(Range, VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE);
-			Range.memory = Handle;
-			Range.offset = InOffset;
-			Range.size = InSize;
+			const VkMappedMemoryRange Range = {
+				.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+				.pNext = nullptr,
+				.memory = Handle,
+				.offset = InOffset,
+				.size = InSize
+			};
 			VERIFYVULKANRESULT(VulkanRHI::vkFlushMappedMemoryRanges(DeviceHandle, 1, &Range));
 		}
 	}
@@ -1396,11 +1398,13 @@ namespace VulkanRHI
 		{
 			check(IsMapped());
 			check(InOffset + InSize <= Size);
-			VkMappedMemoryRange Range;
-			ZeroVulkanStruct(Range, VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE);
-			Range.memory = Handle;
-			Range.offset = InOffset;
-			Range.size = InSize;
+			const VkMappedMemoryRange Range = {
+				.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+				.pNext = nullptr,
+				.memory = Handle,
+				.offset = InOffset,
+				.size = InSize
+			};
 			VERIFYVULKANRESULT(VulkanRHI::vkInvalidateMappedMemoryRanges(DeviceHandle, 1, &Range));
 		}
 	}
@@ -3140,7 +3144,7 @@ namespace VulkanRHI
 		return OutAllocation.IsValid();
 	}
 
-	bool FMemoryManager::AllocateDedicatedImageMemory(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, VkImage Image, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line)
+	bool FMemoryManager::AllocateDedicatedImageMemory(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, VkImage Image, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, bool bForceDedicatedAllocation, const char* File, uint32 Line)
 	{
 		SCOPED_NAMED_EVENT(FVulkanMemoryManager_AllocateDedicatedImageMemory, FColor::Cyan);
 		VkImageMemoryRequirementsInfo2KHR ImageMemoryReqs2;
@@ -3157,7 +3161,7 @@ namespace VulkanRHI
 		VulkanRHI::vkGetImageMemoryRequirements2(Device.GetHandle(), &ImageMemoryReqs2, &MemoryReqs2);
 		const VkMemoryRequirements& MemoryReqs = MemoryReqs2.memoryRequirements;
 
-		const bool bUseDedicated = DedMemoryReqs.prefersDedicatedAllocation != VK_FALSE || DedMemoryReqs.requiresDedicatedAllocation != VK_FALSE;
+		const bool bUseDedicated = bForceDedicatedAllocation || (DedMemoryReqs.prefersDedicatedAllocation != VK_FALSE || DedMemoryReqs.requiresDedicatedAllocation != VK_FALSE);
 		if (bUseDedicated)
 		{
 			uint32 TypeIndex = 0;
@@ -5157,4 +5161,152 @@ VkResult VulkanRHI::FDeviceMemoryManager::GetMemoryTypeFromPropertiesExcluding(u
 const VkPhysicalDeviceMemoryProperties& VulkanRHI::FDeviceMemoryManager::GetMemoryProperties() const
 {
 	return MemoryProperties;
+}
+
+// Patch external allocations into the engine's allocators
+class FVulkanMemoryAllocator : public IVulkanMemoryAllocator
+{
+public:
+	FVulkanMemoryAllocator(FVulkanDevice& InDevice) : Device(InDevice), MemoryManager(InDevice.GetMemoryManager()) {}
+	virtual ~FVulkanMemoryAllocator() {}
+
+	virtual VkResult AllocateImageMemory(VkImage Image, VkMemoryPropertyFlags Flags, bool bForceDedicatedAllocation, AllocHandle* OutAllocHandle) override final
+	{
+		const VulkanRHI::EVulkanAllocationMetaType MetaType = VulkanRHI::EVulkanAllocationMetaImageOther;
+
+		// AllocateDedicatedImageMemory will let the driver decide if allocation should be dedicated
+		VulkanRHI::FVulkanAllocation* Allocation = new VulkanRHI::FVulkanAllocation();
+		if (Device.GetMemoryManager().AllocateDedicatedImageMemory(*Allocation, nullptr, Image, Flags, MetaType, false, bForceDedicatedAllocation, __FILE__, __LINE__))
+		{
+			(*OutAllocHandle) = Allocation;
+			return VK_SUCCESS;
+		}
+		else
+		{
+			delete Allocation;
+			(*OutAllocHandle) = nullptr;
+
+			const bool bIsHostMemory = VKHasAnyFlags(Flags, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+			return bIsHostMemory ? VK_ERROR_OUT_OF_HOST_MEMORY : VK_ERROR_OUT_OF_DEVICE_MEMORY;
+		}
+	}
+
+	virtual VkResult AllocateBufferMemory(VkBuffer Buffer, VkMemoryPropertyFlags Flags, bool bForceDedicatedAllocation, AllocHandle* OutAllocHandle) override final
+	{
+		VulkanRHI::EVulkanAllocationFlags UEAllocFlags = VulkanRHI::EVulkanAllocationFlags::None;
+
+		const bool bIsHostMemory = VKHasAnyFlags(Flags, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+		if (bIsHostMemory)
+		{
+			UEAllocFlags |= VulkanRHI::EVulkanAllocationFlags::HostVisible;
+		}
+		if (VKHasAnyFlags(Flags, VK_MEMORY_PROPERTY_HOST_CACHED_BIT))
+		{
+			UEAllocFlags |= VulkanRHI::EVulkanAllocationFlags::HostCached;
+		}
+		if (VKHasAnyFlags(Flags, VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT))
+		{
+			UEAllocFlags |= VulkanRHI::EVulkanAllocationFlags::Memoryless;
+		}
+		if (VKHasAnyFlags(Flags, VK_MEMORY_PROPERTY_PROTECTED_BIT))
+		{
+			UEAllocFlags |= VulkanRHI::EVulkanAllocationFlags::Protected;
+		}
+		if (bForceDedicatedAllocation)
+		{
+			UEAllocFlags |= VulkanRHI::EVulkanAllocationFlags::Dedicated;
+		}
+
+		VulkanRHI::FVulkanAllocation* Allocation = new VulkanRHI::FVulkanAllocation();
+		if (MemoryManager.AllocateBufferMemory(*Allocation, Buffer, UEAllocFlags, TEXT("External")))
+		{
+			(*OutAllocHandle) = Allocation;
+			return VK_SUCCESS;
+		}
+		else
+		{
+			delete Allocation;
+			(*OutAllocHandle) = nullptr;
+			return bIsHostMemory ? VK_ERROR_OUT_OF_HOST_MEMORY : VK_ERROR_OUT_OF_DEVICE_MEMORY;
+		}
+	}
+
+	virtual void FreeMemory(const AllocHandle& AllocHandle) override final
+	{
+		VulkanRHI::FVulkanAllocation* Allocation = reinterpret_cast<VulkanRHI::FVulkanAllocation*>(AllocHandle);
+		Allocation->Free(Device);
+		delete Allocation;
+	}
+
+	virtual FVulkanRHIAllocationInfo GetAllocInfo(const AllocHandle& AllocHandle) override final
+	{
+		VulkanRHI::FVulkanAllocation* Allocation = reinterpret_cast<VulkanRHI::FVulkanAllocation*>(AllocHandle);
+		FVulkanRHIAllocationInfo Info;
+		Info.Handle = Allocation->GetDeviceMemoryHandle(&Device);
+		Info.Offset = Allocation->Offset;
+		Info.Size = Allocation->Size;
+		Info.Flags = Allocation->GetMemoryPropertyFlags(&Device);
+		return Info;
+	}
+
+	virtual void* MapMemory(const AllocHandle& AllocHandle) override final
+	{
+		VulkanRHI::FVulkanAllocation* Allocation = reinterpret_cast<VulkanRHI::FVulkanAllocation*>(AllocHandle);
+		return Allocation->GetMappedPointer(&Device);
+	}
+
+	virtual void UnmapMemory(const AllocHandle& AllocHandle) override final
+	{
+		// Not needed for current allocator since all host visible blocks are always mapped
+		// Keep the hooks around in case future allocators don't behave the same way
+	}
+
+	virtual void FlushMemory(const AllocHandle& AllocHandle, VkDeviceSize Offset, VkDeviceSize Size) override final
+	{
+		VulkanRHI::FVulkanAllocation* Allocation = reinterpret_cast<VulkanRHI::FVulkanAllocation*>(AllocHandle);
+		if (Size == VK_WHOLE_SIZE)
+		{
+			check(Offset < Allocation->Size);
+			Size = Allocation->Size - Offset;
+		}
+		else
+		{
+			checkf(Offset + Size <= Allocation->Size, TEXT("Flushing memory beyond the allocation size."));
+		}
+		VulkanRHI::FVulkanSubresourceAllocator* Allocator = Allocation->GetSubresourceAllocator(&Device);
+		Offset += Allocation->Offset;
+		Allocator->Flush(Offset, Size);
+	}
+
+	virtual void InvalidateMemory(const AllocHandle& AllocHandle, VkDeviceSize Offset, VkDeviceSize Size) override final
+	{
+		VulkanRHI::FVulkanAllocation* Allocation = reinterpret_cast<VulkanRHI::FVulkanAllocation*>(AllocHandle);
+		if (Size == VK_WHOLE_SIZE)
+		{
+			check(Offset < Allocation->Size);
+			Size = Allocation->Size - Offset;
+		}
+		else
+		{
+			checkf(Offset + Size <= Allocation->Size, TEXT("Invalidating memory beyond the allocation size."));
+		}
+		VulkanRHI::FVulkanSubresourceAllocator* Allocator = Allocation->GetSubresourceAllocator(&Device);
+		Offset += Allocation->Offset;
+		Allocator->Invalidate(Offset, Size);
+	}
+
+	virtual FRHIMemoryStats GetMemoryStats() override final
+	{
+		return Device.GetDeviceMemoryManager().GetRHIMemoryStats();
+	}
+
+protected:
+
+	FVulkanDevice& Device;
+	VulkanRHI::FMemoryManager& MemoryManager;
+};
+
+IVulkanMemoryAllocator* FVulkanDynamicRHI::RHIGetVulkanMemoryAllocator()
+{
+	return new FVulkanMemoryAllocator(*Device);
 }

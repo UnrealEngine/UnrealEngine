@@ -82,6 +82,7 @@ public:
 	virtual const uint8* RHIGetVulkanDeviceUUID() const final override;
 	virtual VkPhysicalDevice RHIGetVkPhysicalDevice() const final override;
 	virtual const VkAllocationCallbacks* RHIGetVkAllocationCallbacks() final override;
+	virtual IVulkanMemoryAllocator* RHIGetVulkanMemoryAllocator() final override;
 	virtual VkQueue RHIGetGraphicsVkQueue() const final override;
 	virtual uint32 RHIGetGraphicsQueueIndex() const final override;
 	virtual uint32 RHIGetGraphicsQueueFamilyIndex() const final override;

@@ -85,6 +85,28 @@ enum class EVulkanRHIRunOnQueueType
 	Transfer,
 };
 
+// Patch allocations into the engine's allocators
+class IVulkanMemoryAllocator
+{
+public:
+	typedef void* AllocHandle;
+
+	virtual ~IVulkanMemoryAllocator() {}
+
+	virtual VkResult AllocateImageMemory(VkImage Image, VkMemoryPropertyFlags Flags, bool bForceDedicatedAllocation, AllocHandle* OutAllocHandle) = 0;
+	virtual VkResult AllocateBufferMemory(VkBuffer Buffer, VkMemoryPropertyFlags Flags, bool bForceDedicatedAllocation, AllocHandle* OutAllocHandle) = 0;
+	virtual void FreeMemory(const AllocHandle&) = 0;
+	virtual FVulkanRHIAllocationInfo GetAllocInfo(const AllocHandle&) = 0;
+
+	virtual void* MapMemory(const AllocHandle&) = 0;
+	virtual void UnmapMemory(const AllocHandle&) = 0;
+
+	virtual void FlushMemory(const AllocHandle&, VkDeviceSize Offset, VkDeviceSize Size) = 0;
+	virtual void InvalidateMemory(const AllocHandle&, VkDeviceSize Offset, VkDeviceSize Size) = 0;
+
+	virtual FRHIMemoryStats GetMemoryStats() = 0;
+};
+
 struct IVulkanDynamicRHI : public FDynamicRHI
 {
 	virtual ERHIInterfaceType GetInterfaceType() const override { return ERHIInterfaceType::Vulkan; }
@@ -95,6 +117,8 @@ struct IVulkanDynamicRHI : public FDynamicRHI
 	virtual const uint8*     RHIGetVulkanDeviceUUID() const = 0;
 	virtual VkPhysicalDevice RHIGetVkPhysicalDevice() const = 0;
 	virtual const VkAllocationCallbacks* RHIGetVkAllocationCallbacks() = 0;
+
+	virtual IVulkanMemoryAllocator* RHIGetVulkanMemoryAllocator() = 0;
 
 	virtual VkQueue          RHIGetGraphicsVkQueue() const = 0;
 	virtual uint32           RHIGetGraphicsQueueIndex() const = 0;

@@ -1915,7 +1915,8 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 			VkDeviceSize SizeToBeConsideredForDedicated = 12 * 1024 * 1024;
 			if ((bRenderTarget || MemoryRequirements.size >= SizeToBeConsideredForDedicated) && !bMemoryless && GVulkanEnableDedicatedImageMemory)
 			{
-				if (!InDevice.GetMemoryManager().AllocateDedicatedImageMemory(Allocation, this, Image, MemoryFlags, MetaType, bExternal, __FILE__, __LINE__))
+				constexpr bool bForceDedicated = false;  // it should be considered for dedicated, but don't force it and let driver decide
+				if (!InDevice.GetMemoryManager().AllocateDedicatedImageMemory(Allocation, this, Image, MemoryFlags, MetaType, bExternal, bForceDedicated, __FILE__, __LINE__))
 				{
 					checkNoEntry();
 				}
