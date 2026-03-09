@@ -882,6 +882,72 @@ namespace UnrealGameSync
 			}
 		}
 
+
+		public static IDictionary<string, FeatureFlag> GetFeatureFlags(ConfigFile? projectConfigFile, string projectIdentifier)
+		{
+			Dictionary<string, FeatureFlag> output = new(StringComparer.OrdinalIgnoreCase);
+
+			if (projectConfigFile == null)
+			{
+				return output;
+			}
+			List<string> features = new List<string>();
+
+			features.AddRange(projectConfigFile.GetValues("Features.FeatureFlag", []));
+
+			if (TryGetProjectSetting(projectConfigFile, projectIdentifier, "FeatureFlag", out string? projectFeatures))
+			{
+				using StringReader sr = new StringReader(projectFeatures);
+				while (sr.Peek() != -1)
+				{
+					string? line = sr.ReadLine();
+					if (String.IsNullOrWhiteSpace(line))
+					{
+						continue;
+					}
+					features.Add(line);
+				}
+			}
+
+			foreach (string presetDefinition in features)
+			{
+				ConfigObject obj = new ConfigObject(presetDefinition);
+
+				FeatureFlag? ff = new FeatureFlag();
+
+				ff.Name = obj.GetValue("Name", String.Empty);
+
+				// do not allow empty name
+				if (String.IsNullOrWhiteSpace(ff.Name))
+				{
+					continue;
+				}
+
+				ff.Enabled = obj.GetValue("Enabled", ff.Enabled);
+
+				if (output.ContainsKey(ff.Name))
+				{
+					output[ff.Name].Import(ff);
+				}
+				else
+				{
+					output.TryAdd(ff.Name, ff);
+				}
+			}
+
+			return output;
+		}
+
+		public static bool IsFeatureEnabled(IDictionary<string, FeatureFlag> features, string featureName)
+		{
+			if (features.TryGetValue(featureName, out FeatureFlag? featureFlag))
+			{
+				return featureFlag.Enabled;
+			}
+
+			return false;
+		}
+
 		private static async Task ExecuteSingleInjectionScriptAsync(
 			IPerforceConnection perforce,
 			string branchClientPath,
