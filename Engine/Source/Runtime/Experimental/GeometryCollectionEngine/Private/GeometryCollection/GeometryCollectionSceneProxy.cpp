@@ -24,6 +24,7 @@
 #include "RenderGraphBuilder.h"
 #include "MeshPaintVisualize.h"
 #include "SceneView.h"
+#include "PSOPrecacheSettings.h"
 
 #if RHI_RAYTRACING
 #include "RayTracingInstance.h"
@@ -184,6 +185,10 @@ FGeometryCollectionSceneProxyBase::FGeometryCollectionSceneProxyBase(UGeometryCo
 			if (Materials[MaterialIndex] == nullptr || !Materials[MaterialIndex]->CheckMaterialUsage_Concurrent(MATUSAGE_GeometryCollections))
 			{
 				Materials[MaterialIndex] = UMaterial::GetDefaultMaterial(MD_Surface);
+			}
+			else if (Component->GetPSOPrecacheComponentData().UsePSOPrecacheFallbackMaterial())
+			{
+				Materials[MaterialIndex] = UPSOPrecacheSettingsManager::GetFallbackMaterial() ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
 			}
 		}
 	}
@@ -1362,6 +1367,10 @@ FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(UGeomet
 		{
 			// force default material 
 			MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
+		}		
+		else if (Component->GetPSOPrecacheComponentData().UsePSOPrecacheFallbackMaterial())
+		{
+			MaterialInterface = UPSOPrecacheSettingsManager::GetFallbackMaterial() ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
 		}
 
 		// Should never be null here

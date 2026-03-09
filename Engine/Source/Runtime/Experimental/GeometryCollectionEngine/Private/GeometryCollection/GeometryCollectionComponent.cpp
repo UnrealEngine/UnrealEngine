@@ -1144,7 +1144,13 @@ FPrimitiveSceneProxy* UGeometryCollectionComponent::CreateSceneProxy()
 	FPrimitiveSceneProxy* LocalSceneProxy = nullptr;
 
 	if (RestCollection && !IsUsingCustomRenderer())
-	{
+	{		
+		if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+		{
+			UE_LOG(LogGeometryCollectionComponent, Verbose, TEXT("Skipping CreateSceneProxy for UGeometryCollectionComponent %s (UGeometryCollectionComponent PSOs are still compiling)"), *GetFullName());
+			return nullptr;
+		}
+
 		if (UseNanite(GetScene()->GetShaderPlatform()) &&
 			RestCollection->EnableNanite &&
 			RestCollection->HasNaniteData() &&
@@ -5125,6 +5131,8 @@ void UGeometryCollectionComponent::SetRestCollection(const UGeometryCollection* 
 		{
 			ApplyAssetDefaults();
 		}
+		
+		PrecachePSOs();
 	}
 }
 
