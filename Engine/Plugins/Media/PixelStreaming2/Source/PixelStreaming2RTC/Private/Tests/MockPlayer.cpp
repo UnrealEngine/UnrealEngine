@@ -3,11 +3,11 @@
 #include "MockPlayer.h"
 
 #include "Async/Async.h"
-#include "DefaultDataProtocol.h"
 #include "EpicRtcVideoEncoderInitializer.h"
 #include "EpicRtcVideoDecoderInitializer.h"
 #include "EpicRtcWebsocketFactory.h"
 #include "Logging.h"
+#include "PixelStreaming2DefaultDataProtocol.h"
 #include "UtilsString.h"
 
 #include "epic_rtc/core/platform.h"

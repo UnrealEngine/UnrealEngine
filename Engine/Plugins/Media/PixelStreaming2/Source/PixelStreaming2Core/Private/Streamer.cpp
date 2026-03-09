@@ -43,6 +43,7 @@ namespace UE::PixelStreaming2
 		virtual void										 KickPlayer(FString PlayerId) override {}
 		virtual TArray<FString>								 GetConnectedPlayers() override { return {}; }
 		virtual TWeakPtr<class IPixelStreaming2InputHandler> GetInputHandler() override { return nullptr; }
+		virtual void SetInputHandler(TSharedPtr<class IPixelStreaming2InputHandler> Handler) override {}
 		virtual TWeakPtr<IPixelStreaming2AudioSink>			 GetPeerAudioSink(FString PlayerId) override { return nullptr; }
 		virtual TWeakPtr<IPixelStreaming2AudioSink>			 GetUnlistenedAudioSink() override { return nullptr; }
 		virtual TWeakPtr<IPixelStreaming2VideoSink>			 GetPeerVideoSink(FString PlayerId) override { return nullptr; }

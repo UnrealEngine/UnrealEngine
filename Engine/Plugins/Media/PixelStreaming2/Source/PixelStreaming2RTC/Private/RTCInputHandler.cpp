@@ -2,14 +2,14 @@
 
 #include "RTCInputHandler.h"
 
-#include "DefaultDataProtocol.h"
 #include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
-#include "InputStructures.h"
+#include "PixelStreaming2InputStructures.h"
 #include "IPixelStreaming2HMDModule.h"
-#include "JavaScriptKeyCodes.inl"
 #include "Logging.h"
+#include "PixelStreaming2DefaultDataProtocol.h"
+#include "PixelStreaming2JavaScriptKeyCodes.inl"
 #include "PixelStreaming2PluginSettings.h"
 #include "PixelStreaming2Utils.h"
 #include "Widgets/Input/SEditableText.h"
@@ -545,11 +545,28 @@ namespace UE::PixelStreaming2
 	 */
 	void FRTCInputHandler::HandleOnCommand(FString SourceId, FMemoryReader Ar)
 	{
-		FString Res;
-		Res.GetCharArray().SetNumUninitialized(Ar.TotalSize() / 2 + 1);
-		Ar.Serialize(Res.GetCharArray().GetData(), Ar.TotalSize());
+		if (Ar.TotalSize() < 2)
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FRTCInputHandler::HandleOnTextboxEntry: Malformed message. Expected to contain at least 2 bytes representing the descriptor length in characters");
+			return;
+		}
 
-		FString Descriptor = Res.Mid(MessageHeaderOffset);
+		uint16 StringLength = 0;
+		Ar << StringLength;
+
+		if (Ar.TotalSize() < static_cast<int64>(2 + StringLength * sizeof(TCHAR)))
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FRTCInputHandler::HandleOnTextboxEntry: Malformed message. Descriptor length of {0} characters exceeds remaining message size", StringLength);
+			return;
+		}
+
+		FString Descriptor;
+		Descriptor.GetCharArray().SetNumUninitialized(StringLength + 1 /* +1 for null terminator */);
+		// Read archive into the string's char array
+		Ar.Serialize(Descriptor.GetCharArray().GetData(), StringLength * sizeof(TCHAR));
+		// Null terminate
+		Descriptor.GetCharArray()[StringLength] = TEXT('\0');
+
 		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "Command: {0}", Descriptor);
 
 		// Iterate each command handler and see if the command we got matches any of the bound command names.
@@ -580,13 +597,35 @@ namespace UE::PixelStreaming2
 	 */
 	void FRTCInputHandler::HandleOnTextboxEntry(FMemoryReader Ar)
 	{
-		FString Res;
-		Res.GetCharArray().SetNumUninitialized(Ar.TotalSize() / 2 + 1);
-		Ar.Serialize(Res.GetCharArray().GetData(), Ar.TotalSize());
-		FString Text = Res.Mid(1);
+		if (Ar.TotalSize() < 2)
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FRTCInputHandler::HandleOnTextboxEntry: Malformed message. Expected to contain at least 2 bytes representing the descriptor length in characters");
+			return;
+		}
+
+		uint16 StringLength = 0;
+		Ar << StringLength;
+
+		if (Ar.TotalSize() < static_cast<int64>(2 + StringLength * sizeof(TCHAR)))
+		{
+		UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FRTCInputHandler::HandleOnTextboxEntry: Malformed message. Descriptor length of {0} characters exceeds remaining message size", StringLength);
+			return;
+		}
+
+		FString Text;
+		Text.GetCharArray().SetNumUninitialized(StringLength + 1 /* +1 for null terminator */);
+		// Read archive into the string's char array
+		Ar.Serialize(Text.GetCharArray().GetData(), StringLength * sizeof(TCHAR));
+		// Null terminate
+		Text.GetCharArray()[StringLength] = TEXT('\0');
 
 		FSlateApplication::Get().ForEachUser([this, Text](FSlateUser& User) {
 			TSharedPtr<SWidget> FocusedWidget = User.GetFocusedWidget();
+			if (!FocusedWidget)
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FRTCInputHandler::HandleOnTextboxEntry: Focused widget is invalid");
+				return;
+			}
 
 			bool bIsEditableTextType = FocusedWidget->GetType() == TEXT("SEditableText");
 			bool bIsMultiLineEditableTextType = FocusedWidget->GetType() == TEXT("SMultiLineEditableText");

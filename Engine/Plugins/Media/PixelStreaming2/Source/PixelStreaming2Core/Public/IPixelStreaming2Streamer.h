@@ -234,6 +234,12 @@ public:
 	virtual TWeakPtr<class IPixelStreaming2InputHandler> GetInputHandler() = 0;
 
 	/**
+	 * @brief Set the streamer's input handler
+	 * @param Handler The streamer's input handler
+	 */
+	virtual void SetInputHandler(TSharedPtr<class IPixelStreaming2InputHandler> Handler) = 0;
+
+	/**
 	 * @brief Get the audio sink associated with a specific peer/player.
 	 * @param PlayerId The player id of the audio sink to retrieve.
 	 * @return The PeerAudioSink.

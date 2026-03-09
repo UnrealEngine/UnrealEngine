@@ -21,19 +21,12 @@ namespace UE::PixelStreaming2
 {
 	FEpicRtcStreamer::FEpicRtcStreamer(const FString& InStreamerId, TRefCountPtr<EpicRtcConferenceInterface> Conference)
 		: StreamerId(InStreamerId)
-		, InputHandler(FRTCInputHandler::Create())
 		, Participants(new TThreadSafeMap<FString, TSharedPtr<FPlayerContext>>())
 		, VideoCapturer(FEpicRtcVideoCapturer::Create())
 		, VideoSourceGroup(FVideoSourceGroup::Create(VideoCapturer))
-		, FreezeFrame(FFreezeFrame::Create(Participants, VideoCapturer, InputHandler))
 		, ReconnectTimer(MakeShared<FStreamerReconnectTimer>())
 		, EpicRtcConference(MoveTemp(Conference))
 	{
-		InputHandler->SetElevatedCheck([this](FString PlayerId) {
-			return GetEnumFromCVar<EInputControllerMode>(UPixelStreaming2PluginSettings::CVarInputController) == EInputControllerMode::Any
-				|| InputControllingId == INVALID_PLAYER_ID
-				|| PlayerId == InputControllingId;
-		});
 	}
 
 	FEpicRtcStreamer::~FEpicRtcStreamer()
@@ -63,94 +56,6 @@ namespace UE::PixelStreaming2
 		AudioTrackObserverFactory = MakeRefCount<FEpicRtcAudioTrackObserverFactory>(TObserver<IPixelStreaming2AudioTrackObserver>(WeakStreamer));
 		VideoTrackObserverFactory = MakeRefCount<FEpicRtcVideoTrackObserverFactory>(TObserver<IPixelStreaming2VideoTrackObserver>(WeakStreamer));
 		DataTrackObserverFactory = MakeRefCount<FEpicRtcDataTrackObserverFactory>(TObserver<IPixelStreaming2DataTrackObserver>(WeakStreamer));
-
-		InputHandler->GetToStreamerProtocol()->OnProtocolUpdated().AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnProtocolUpdated);
-		InputHandler->GetFromStreamerProtocol()->OnProtocolUpdated().AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnProtocolUpdated);
-
-		// Set Encoder.MinQP Legacy CVar
-		InputHandler->SetCommandHandler(TEXT("Encoder.MinQP"), [](FString PlayerId, FString Descriptor, FString MinQPString) {
-			int MinQP = FCString::Atoi(*MinQPString);
-			UPixelStreaming2PluginSettings::CVarEncoderMaxQuality->SetWithCurrentPriority(FMath::RoundToFloat(100.0f * (1.0f - (FMath::Clamp<int32>(MinQP, 0, 51) / 51.0f))));
-		});
-
-		// Set Encoder.MaxQP Legacy CVar
-		InputHandler->SetCommandHandler(TEXT("Encoder.MaxQP"), [](FString PlayerId, FString Descriptor, FString MaxQPString) {
-			int MaxQP = FCString::Atoi(*MaxQPString);
-			UPixelStreaming2PluginSettings::CVarEncoderMinQuality->SetWithCurrentPriority(FMath::RoundToFloat(100.0f * (1.0f - (FMath::Clamp<int32>(MaxQP, 0, 51) / 51.0f))));
-		});
-
-		// Set Encoder.MinQuality CVar
-		InputHandler->SetCommandHandler(TEXT("Encoder.MinQuality"), [](FString PlayerId, FString Descriptor, FString MinQualityString) {
-			int MinQuality = FCString::Atoi(*MinQualityString);
-			UPixelStreaming2PluginSettings::CVarEncoderMinQuality->SetWithCurrentPriority(FMath::Clamp<int32>(MinQuality, 0, 100));
-		});
-
-		// Set Encoder.MaxQuality CVar
-		InputHandler->SetCommandHandler(TEXT("Encoder.MaxQuality"), [](FString PlayerId, FString Descriptor, FString MaxQualityString) {
-			int MaxQuality = FCString::Atoi(*MaxQualityString);
-			UPixelStreaming2PluginSettings::CVarEncoderMaxQuality->SetWithCurrentPriority(FMath::Clamp<int32>(MaxQuality, 0, 100));
-		});
-
-		// Set WebRTC max FPS
-		InputHandler->SetCommandHandler(TEXT("WebRTC.Fps"), [](FString PlayerId, FString Descriptor, FString FPSString) {
-			int FPS = FCString::Atoi(*FPSString);
-			UPixelStreaming2PluginSettings::CVarWebRTCFps->SetWithCurrentPriority(FPS);
-		});
-
-		// Set MinBitrate
-		InputHandler->SetCommandHandler(TEXT("WebRTC.MinBitrate"), [WeakStreamer](FString PlayerId, FString Descriptor, FString MinBitrateString) {
-			// This check pattern is kind of verbose, but as the messages are enqueued on a different thread to where they were added
-			// we need to make sure that both the streamer and input handler are still alive when we process the command
-			TSharedPtr<FEpicRtcStreamer> Streamer = WeakStreamer.Pin();
-			if (!Streamer)
-			{
-				return;
-			}
-			TSharedPtr<IPixelStreaming2InputHandler> InputHandler = Streamer->GetInputHandler().Pin();
-			if (!InputHandler)
-			{
-				return;
-			}
-
-			if (InputHandler->IsElevated(PlayerId))
-			{
-				int MinBitrate = FCString::Atoi(*MinBitrateString);
-				UPixelStreaming2PluginSettings::CVarWebRTCMinBitrate->SetWithCurrentPriority(MinBitrate);
-			}
-		});
-
-		// Set MaxBitrate
-		InputHandler->SetCommandHandler(TEXT("WebRTC.MaxBitrate"), [WeakStreamer](FString PlayerId, FString Descriptor, FString MaxBitrateString) {
-			TSharedPtr<FEpicRtcStreamer> Streamer = WeakStreamer.Pin();
-			if (!Streamer)
-			{
-				return;
-			}
-			TSharedPtr<IPixelStreaming2InputHandler> InputHandler = Streamer->GetInputHandler().Pin();
-			if (!InputHandler)
-			{
-				return;
-			}
-
-			if (InputHandler->IsElevated(PlayerId))
-			{
-				int MaxBitrate = FCString::Atoi(*MaxBitrateString);
-				UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate->SetWithCurrentPriority(MaxBitrate);
-			}
-		});
-
-		InputHandler->RegisterMessageHandler(EPixelStreaming2ToStreamerMessage::UIInteraction, [WeakStreamer](FString PlayerId, FMemoryReader Ar) {
-			TSharedPtr<FEpicRtcStreamer> Streamer = WeakStreamer.Pin();
-			if (!Streamer)
-			{
-				return;
-			}
-			Streamer->OnUIInteraction(Ar);
-		});
-
-		// Handle special cases when the InputHandler itself wants to send a message out to all the peers.
-		// Some special cases include when virtual gamepads are connected and a controller id needs to be transmitted.
-		InputHandler->OnSendMessage.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnSendMessage);
 
 		VideoCapturer->OnFrameCapturerCreated.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnFrameCapturerCreated);
 
@@ -456,14 +361,20 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::FreezeStream(UTexture2D* Texture)
 	{
-		FreezeFrame->StartFreeze(Texture);
+		if (FreezeFrame)
+		{
+			FreezeFrame->StartFreeze(Texture);
+		}
 	}
 
 	void FEpicRtcStreamer::UnfreezeStream()
 	{
 		// Force a keyframe so when stream unfreezes if player has never received a frame before they can still connect.
 		ForceKeyFrame();
-		FreezeFrame->StopFreeze();
+		if (FreezeFrame)
+		{
+			FreezeFrame->StopFreeze();
+		}
 	}
 
 	void FEpicRtcStreamer::SendAllPlayersMessage(FString MessageType, const FString& Descriptor)
@@ -526,7 +437,10 @@ namespace UE::PixelStreaming2
 			ParticipantInterface = Participant->ParticipantInterface;
 		}
 
-		ParticipantInterface->Kick();
+		if (ParticipantInterface)
+		{
+			ParticipantInterface->Kick();
+		}
 	}
 
 	TArray<FString> FEpicRtcStreamer::GetConnectedPlayers()
@@ -535,6 +449,126 @@ namespace UE::PixelStreaming2
 		Participants->GetKeys(ConnectedParticipantIds);
 
 		return ConnectedParticipantIds.Array();
+	}
+
+	void FEpicRtcStreamer::SetInputHandler(TSharedPtr<IPixelStreaming2InputHandler> Handler)
+	{
+		InputHandler = Handler;
+
+		if (!InputHandler)
+		{
+			return;
+		}
+
+		// Re-create the freeze frame manager with the new input handler
+		FreezeFrame = FFreezeFrame::Create(Participants, VideoCapturer, InputHandler);
+
+		InputHandler->SetElevatedCheck([this](FString PlayerId) {
+			return GetEnumFromCVar<EInputControllerMode>(UPixelStreaming2PluginSettings::CVarInputController) == EInputControllerMode::Any
+				|| InputControllingId == INVALID_PLAYER_ID
+				|| PlayerId == InputControllingId;
+		});
+
+		TSharedPtr<FEpicRtcStreamer> Streamer = AsShared();
+		TWeakPtr<FEpicRtcStreamer>	 WeakStreamer = Streamer;
+
+		InputHandler->GetToStreamerProtocol()->OnProtocolUpdated().AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnProtocolUpdated);
+		InputHandler->GetFromStreamerProtocol()->OnProtocolUpdated().AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnProtocolUpdated);
+
+		// Set Encoder.MinQP Legacy CVar
+		InputHandler->SetCommandHandler(TEXT("Encoder.MinQP"), [](FString PlayerId, FString Descriptor, FString MinQPString) {
+			int MinQP = FCString::Atoi(*MinQPString);
+			UPixelStreaming2PluginSettings::CVarEncoderMaxQuality->SetWithCurrentPriority(FMath::RoundToFloat(100.0f * (1.0f - (FMath::Clamp<int32>(MinQP, 0, 51) / 51.0f))));
+		});
+
+		// Set Encoder.MaxQP Legacy CVar
+		InputHandler->SetCommandHandler(TEXT("Encoder.MaxQP"), [](FString PlayerId, FString Descriptor, FString MaxQPString) {
+			int MaxQP = FCString::Atoi(*MaxQPString);
+			UPixelStreaming2PluginSettings::CVarEncoderMinQuality->SetWithCurrentPriority(FMath::RoundToFloat(100.0f * (1.0f - (FMath::Clamp<int32>(MaxQP, 0, 51) / 51.0f))));
+		});
+
+		// Set Encoder.MinQuality CVar
+		InputHandler->SetCommandHandler(TEXT("Encoder.MinQuality"), [](FString PlayerId, FString Descriptor, FString MinQualityString) {
+			int MinQuality = FCString::Atoi(*MinQualityString);
+			UPixelStreaming2PluginSettings::CVarEncoderMinQuality->SetWithCurrentPriority(FMath::Clamp<int32>(MinQuality, 0, 100));
+		});
+
+		// Set Encoder.MaxQuality CVar
+		InputHandler->SetCommandHandler(TEXT("Encoder.MaxQuality"), [](FString PlayerId, FString Descriptor, FString MaxQualityString) {
+			int MaxQuality = FCString::Atoi(*MaxQualityString);
+			UPixelStreaming2PluginSettings::CVarEncoderMaxQuality->SetWithCurrentPriority(FMath::Clamp<int32>(MaxQuality, 0, 100));
+		});
+
+		// Set WebRTC max FPS
+		InputHandler->SetCommandHandler(TEXT("WebRTC.Fps"), [](FString PlayerId, FString Descriptor, FString FPSString) {
+			int FPS = FCString::Atoi(*FPSString);
+			UPixelStreaming2PluginSettings::CVarWebRTCFps->SetWithCurrentPriority(FPS);
+		});
+
+		// Set MinBitrate
+		InputHandler->SetCommandHandler(TEXT("WebRTC.MinBitrate"), [WeakStreamer](FString PlayerId, FString Descriptor, FString MinBitrateString) {
+			// This check pattern is kind of verbose, but as the messages are enqueued on a different thread to where they were added
+			// we need to make sure that both the streamer and input handler are still alive when we process the command
+			TSharedPtr<FEpicRtcStreamer> Streamer = WeakStreamer.Pin();
+			if (!Streamer)
+			{
+				return;
+			}
+			TSharedPtr<IPixelStreaming2InputHandler> InputHandler = Streamer->GetInputHandler().Pin();
+			if (!InputHandler)
+			{
+				return;
+			}
+
+			if (InputHandler->IsElevated(PlayerId))
+			{
+				int MinBitrate = FCString::Atoi(*MinBitrateString);
+				UPixelStreaming2PluginSettings::CVarWebRTCMinBitrate->SetWithCurrentPriority(MinBitrate);
+			}
+		});
+
+		// Set MaxBitrate
+		InputHandler->SetCommandHandler(TEXT("WebRTC.MaxBitrate"), [WeakStreamer](FString PlayerId, FString Descriptor, FString MaxBitrateString) {
+			TSharedPtr<FEpicRtcStreamer> Streamer = WeakStreamer.Pin();
+			if (!Streamer)
+			{
+				return;
+			}
+			TSharedPtr<IPixelStreaming2InputHandler> InputHandler = Streamer->GetInputHandler().Pin();
+			if (!InputHandler)
+			{
+				return;
+			}
+
+			if (InputHandler->IsElevated(PlayerId))
+			{
+				int MaxBitrate = FCString::Atoi(*MaxBitrateString);
+				UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate->SetWithCurrentPriority(MaxBitrate);
+			}
+		});
+
+		InputHandler->RegisterMessageHandler(EPixelStreaming2ToStreamerMessage::UIInteraction, [WeakStreamer](FString PlayerId, FMemoryReader Ar) {
+			TSharedPtr<FEpicRtcStreamer> Streamer = WeakStreamer.Pin();
+			if (!Streamer)
+			{
+				return;
+			}
+			Streamer->OnUIInteraction(Ar);
+		});
+
+		// Handle special cases when the InputHandler itself wants to send a message out to all the peers.
+		// Some special cases include when virtual gamepads are connected and a controller id needs to be transmitted.
+		InputHandler->OnSendMessage.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnSendMessage);
+
+		// We need to update the protocol for each existing participant's data track
+		TSharedPtr<IPixelStreaming2InputHandler> SharedInputHandler = InputHandler;
+		Participants->Apply([SharedInputHandler](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
+			TSharedPtr<IPixelStreaming2DataProtocol> Protocol = SharedInputHandler->GetFromStreamerProtocol();
+			if (Participant->DataTrack && Protocol)
+			{
+				Participant->DataTrack->SetDataProtocol(Protocol);
+			}
+		});
 	}
 
 	TWeakPtr<IPixelStreaming2AudioSink> FEpicRtcStreamer::GetPeerAudioSink(FString PlayerId)
@@ -784,10 +818,14 @@ namespace UE::PixelStreaming2
 
 		// When data channel is open
 		SendProtocol(PlayerId);
-		// Try to send cached freeze frame (if we have one)
-		FreezeFrame->SendCachedFreezeFrameTo(PlayerId);
 		SendInitialSettings(PlayerId);
 		SendPeerControllerMessages(PlayerId);
+		
+		// Try to send cached freeze frame (if we have one)
+		if (FreezeFrame)
+		{
+			FreezeFrame->SendCachedFreezeFrameTo(PlayerId);
+		}
 	}
 
 	void FEpicRtcStreamer::OnDataTrackClosed(FString PlayerId)
@@ -966,6 +1004,12 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::SendProtocol(FString PlayerId) const
 	{
+		if (!InputHandler)
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Cannot send protocol when input handler is not valid!");
+			return;
+		}
+
 		const TArray<TSharedPtr<IPixelStreaming2DataProtocol>> Protocols = { InputHandler->GetToStreamerProtocol(), InputHandler->GetFromStreamerProtocol() };
 		for (TSharedPtr<IPixelStreaming2DataProtocol> Protocol : Protocols)
 		{
@@ -1099,6 +1143,11 @@ namespace UE::PixelStreaming2
 				{
 					TSharedPtr<FPlayerContext>& Participant = Participants->FindOrAdd(PlayerId);
 					Participant = MakeShared<FPlayerContext>();
+					if (!InputHandler)
+					{
+						UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Cannot create SFU data track with an invalid input handler!");
+						return;
+					}
 					Participant->DataTrack = FEpicRtcMutliplexDataTrack::Create(SFUDataTrack, InputHandler->GetFromStreamerProtocol(), PlayerId);
 					OnDataTrackOpen(PlayerId);
 				}
@@ -1130,7 +1179,10 @@ namespace UE::PixelStreaming2
 				{
 					TArray<uint8>							EmptyArray;
 					TFunction<void(FString, FMemoryReader)> MouseLeaveHandler = SharedInputHandler->FindMessageHandler("MouseLeave");
-					MouseLeaveHandler("", FMemoryReader(EmptyArray));
+					if (MouseLeaveHandler)
+					{
+						MouseLeaveHandler("", FMemoryReader(EmptyArray));
+					}
 				}
 			};
 
@@ -1760,6 +1812,11 @@ namespace UE::PixelStreaming2
 		{
 			if (!Participant->DataTrack)
 			{
+				if (!InputHandler)
+				{
+					UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Cannot create participant data track when input handler is invalid!");
+					return;
+				}
 				Participant->DataTrack = FEpicRtcDataTrack::Create(DataTrack, InputHandler->GetFromStreamerProtocol());
 			}
 			else
@@ -2033,7 +2090,12 @@ namespace UE::PixelStreaming2
 		FString DataTrackId = ToString(DataTrack->GetId());
 		FString PlayerId;
 
-		uint8									 Type = Data[0];
+		uint8 Type = Data[0];
+		if (!InputHandler)
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Cannot handle data track message when input handler is invalid!");
+			return;
+		}
 		TSharedPtr<IPixelStreaming2DataProtocol> ToStreamerProtocol = InputHandler->GetToStreamerProtocol();
 		if (Type == ToStreamerProtocol->Find(EPixelStreaming2ToStreamerMessage::Multiplexed)->GetID())
 		{
@@ -2121,6 +2183,7 @@ namespace UE::PixelStreaming2
 	TSharedPtr<IPixelStreaming2Streamer> FRTCStreamerFactory::CreateNewStreamer(const FString& StreamerId)
 	{
 		TSharedPtr<IPixelStreaming2Streamer> NewStreamer = MakeShared<FEpicRtcStreamer>(StreamerId, EpicRtcConference);
+		NewStreamer->SetInputHandler(FRTCInputHandler::Create());
 
 		// default to the scene viewport if we have a game engine
 		if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))

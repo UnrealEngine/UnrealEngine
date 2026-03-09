@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DefaultDataProtocol.h"
+#include "PixelStreaming2DefaultDataProtocol.h"
+
 #include "InputProtocolMap.h"
 #include "IPixelStreaming2InputMessage.h"
 

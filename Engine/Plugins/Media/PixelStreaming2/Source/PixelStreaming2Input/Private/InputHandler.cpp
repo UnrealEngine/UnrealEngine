@@ -3,7 +3,7 @@
 #include "InputHandler.h"
 
 #include "ApplicationWrapper.h"
-#include "InputStructures.h"
+#include "PixelStreaming2InputStructures.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
@@ -45,9 +45,6 @@ namespace UE::PixelStreaming2Input
 		{
 			OnInputKeyFilterChangedHandle = Delegates->OnInputKeyFilterChanged.AddRaw(this, &FPixelStreaming2InputHandler::OnFilteredKeysChanged);
 		}
-
-		// Register this input handler with the module's input device so that it's ticked
-		FInputDevice::GetInputDevice()->AddInputHandler(this);
 	}
 
 	FPixelStreaming2InputHandler::~FPixelStreaming2InputHandler()
@@ -58,8 +55,6 @@ namespace UE::PixelStreaming2Input
 		{
 			Delegates->OnInputKeyFilterChanged.Remove(OnInputKeyFilterChangedHandle);
 		}
-
-		FInputDevice::GetInputDevice()->RemoveInputHandler(this);
 	}
 
 	TSharedPtr<IPixelStreaming2DataProtocol> FPixelStreaming2InputHandler::GetToStreamerProtocol()
@@ -175,6 +170,11 @@ namespace UE::PixelStreaming2Input
 
 	void FPixelStreaming2InputHandler::OnMessage(FString SourceId, TArray<uint8> Buffer)
 	{
+		if (Buffer.Num() == 0)
+		{
+			return;
+		}
+		
 		uint8 MessageType = Buffer[0];
 		// Remove the message type. The remaining data in the buffer is now purely
 		// the message data
