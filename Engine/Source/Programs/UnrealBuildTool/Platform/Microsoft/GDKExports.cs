@@ -129,26 +129,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Returns whether the GDK supports the given architecture
-		/// </summary>
-		public static bool IsArchitectureSupported(UnrealArch Arch)
-		{
-			// X64 always supported
-			if (Arch == UnrealArch.X64 || Arch == UnrealArch.Arm64ec)
-			{
-				return true;
-			}
-
-			// Native ARM64 is only supported in the October 2025 GDK onwards, with the modern folder structure
-			if (Arch == UnrealArch.Arm64 && GetGDKVersionNumber() >= 251000 && !IsLegacyFolderStructure())
-			{
-				return true;
-			}
-
-			return false;
-		}
-
-		/// <summary>
 		/// (Experimental and unsupported) Modifies the given target rules so that it will produce a build that is compatible with PC GDK. Expected for Win64 TargetInfo only.
 		///
 		/// If using bUseCustomConfig=true, it is necessary to add the following entries to {project dir}/Config/Windows/Custom/MSGameStore/WindowsEngine.ini
@@ -241,7 +221,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		const bool bFavorModernFolderStructure = true; // choose whether to use the modern folder structure if we find it
+		const bool bFavorModernFolderStructure = false; // choose whether to use the modern folder structure if we find it
 
 		private static readonly Lazy<bool> GDKLegacyFolderStructure = new(() =>
 		{
