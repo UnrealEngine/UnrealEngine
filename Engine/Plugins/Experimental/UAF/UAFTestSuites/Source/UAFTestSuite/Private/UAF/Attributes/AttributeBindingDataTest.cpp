@@ -31,7 +31,7 @@ namespace UE::UAF::Tests
 		UE_RETURN_ON_ERROR(Binding != nullptr, "Failed to create binding asset");
 
 		{
-			FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(*Binding);
+			FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(Binding, nullptr);
 			AddErrorIfFalse(!BindingData.IsValid(), TEXT("Attribute binding data should be invalid"));
 		}
 
@@ -64,7 +64,7 @@ namespace UE::UAF::Tests
 
 		{
 			// We have the everything set
-			FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(*Binding);
+			FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(Binding, nullptr);
 			
 			UE_RETURN_ON_ERROR(BindingData.IsValid(), TEXT("Attribute binding data should be valid"));
 			AddErrorIfFalse(!BindingData->IsEmpty(), TEXT("Attribute binding data should not be empty"));
@@ -178,7 +178,7 @@ namespace UE::UAF::Tests
 
 			{
 				// We have the everything set
-				FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(*Binding);
+				FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(Binding, nullptr);
 
 				UE_RETURN_ON_ERROR(BindingData.IsValid(), TEXT("Attribute binding data should be valid"));
 				AddErrorIfFalse(!BindingData->IsEmpty(), TEXT("Attribute binding data should not be empty"));
@@ -293,7 +293,7 @@ namespace UE::UAF::Tests
 			FloatAttributeNames.Add(TEXT("AttrFloat1"));
 
 			{
-				FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(*Binding);
+				FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(Binding, nullptr);
 				UE_RETURN_ON_ERROR(BindingData.IsValid(), TEXT("Attribute binding data should be valid"));
 				AddErrorIfFalse(!BindingData->IsEmpty(), TEXT("Attribute binding data should not be empty"));
 				AddErrorIfFalse(BindingData->NumNamedSets() == 3, TEXT("Unexpected number of named sets"));
@@ -797,7 +797,7 @@ namespace UE::UAF::Tests
 			bSuccess = SetBinding2->AddBoneToSet(TEXT("Spine_01"), TEXT("UpperBody"));
 			UE_RETURN_ON_ERROR(bSuccess, "Failed to bind Spine_01 to UpperBody");
 
-			FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(*SetBinding2);
+			FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(SetBinding2, nullptr);
 			UE_RETURN_ON_ERROR(BindingData.IsValid(), TEXT("Attribute binding data should be valid"));
 
 			AddErrorIfFalse(!BindingData->IsEmpty(), TEXT("Attribute binding data should not be empty"));

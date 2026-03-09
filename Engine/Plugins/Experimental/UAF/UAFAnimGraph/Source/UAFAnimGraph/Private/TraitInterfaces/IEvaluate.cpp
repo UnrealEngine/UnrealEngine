@@ -258,8 +258,9 @@ namespace UE::UAF
 
 			UAbstractSkeletonSetBinding* Binding = EvaluateGraphContext.GetSkeletonSetBinding();
 			FName SetName = EvaluateGraphContext.GetSkeletonSetName();
+			USkeletalMesh* SkeletalMesh = EvaluateGraphContext.GetSkeletalMesh();
 
-			FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, Binding, SetName, GraphLODLevel);
+			FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, Binding, SkeletalMesh, SetName, GraphLODLevel);
 			bool bHasValidOutput = false;
 
 			if (!EvaluationProgram.IsEmpty())

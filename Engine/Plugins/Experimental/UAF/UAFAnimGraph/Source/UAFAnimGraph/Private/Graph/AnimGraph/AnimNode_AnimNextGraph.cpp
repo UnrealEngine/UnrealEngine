@@ -128,14 +128,18 @@ void FAnimNode_AnimNextGraph::Evaluate_AnyThread(FPoseContext& Output)
 
 			if (UE::UAF::UseAbstractSkeletonRuntime())
 			{
+                USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
+                check(SkeletalMesh);
+                
 				// By default, use the everything set
 				USkeleton* Skeleton = const_cast<USkeleton*>(RefPose.GetSkeletonAsset());
-				UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(*Skeleton);
-
-				UAbstractSkeletonSetBinding* Binding = UserData != nullptr ? UserData->GetSetBinding() : nullptr;
+				check(Skeleton);
+				
+				UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
+				UAbstractSkeletonSetBinding* Binding = UserData ? UserData->GetSetBinding() : nullptr;
 				FName SetName;
 
-				EvaluateGraphContext.SetSkeletonSet(Binding, SetName);
+				EvaluateGraphContext.SetSkeletonSet(Binding, SkeletalMesh, SetName);
 			}
 
 			const FEvaluationProgram EvaluationProgram = UE::UAF::EvaluateGraph(EvaluateGraphContext);

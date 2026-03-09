@@ -80,7 +80,7 @@ namespace UE::UAF::Tests
 			Binding->AddBoneToSet(TEXT("RightArm"), TEXT("UpperBody"));
 			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat1"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), TEXT("UpperBody"));
 
-			BindingData = MakeAttributeBindingData(*Binding);
+			BindingData = MakeAttributeBindingData(Binding, nullptr);
 			UE_RETURN_ON_ERROR(BindingData.IsValid(), TEXT("Attribute binding data should be valid"));
 		}
 

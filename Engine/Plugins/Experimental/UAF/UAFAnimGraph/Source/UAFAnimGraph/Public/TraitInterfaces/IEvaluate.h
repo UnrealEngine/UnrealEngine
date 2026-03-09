@@ -43,14 +43,16 @@ namespace UE::UAF
 		// Only set if the new abstract skeleton runtime is enabled
 		UAbstractSkeletonSetBinding* GetSkeletonSetBinding() const { return SkeletonSetBinding; }
 		FName GetSkeletonSetName() const { return SkeletonSetName; }
+		USkeletalMesh* GetSkeletalMesh() const { return SkeletalMesh; }
 
 	protected:
 		UE_API TWeakObjectPtr<const USkeletalMeshComponent> GetBindingObject() const;
 
-		void SetSkeletonSet(UAbstractSkeletonSetBinding* InSkeletonSetBinding, FName InSkeletonSetName)
+		void SetSkeletonSet(UAbstractSkeletonSetBinding* InSkeletonSetBinding, USkeletalMesh* InSkeletalMesh, FName InSkeletonSetName)
 		{
 			SkeletonSetBinding = InSkeletonSetBinding;
 			SkeletonSetName = InSkeletonSetName;
+			SkeletalMesh = InSkeletalMesh;
 		}
 
 		FAnimNextGraphInstance& GraphInstance;
@@ -58,6 +60,7 @@ namespace UE::UAF
 		const FReferencePose& RefPose;
 
 		UAbstractSkeletonSetBinding* SkeletonSetBinding = nullptr;
+		USkeletalMesh* SkeletalMesh = nullptr;
 		FName SkeletonSetName;
 
 		int32 GraphLODLevel = 0;
