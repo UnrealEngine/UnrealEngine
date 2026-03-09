@@ -4504,9 +4504,11 @@ namespace ObjectTools
 
 			if (OldPackage)
 			{
+#if USE_STABLE_LOCALIZATION_KEYS
 				// Migrate the localization ID to the new package
 				TextNamespaceUtil::ForcePackageNamespace(NewPackage, TextNamespaceUtil::GetPackageNamespace(OldPackage));
 				TextNamespaceUtil::ClearPackageNamespace(OldPackage);
+#endif
 
 				// Remove any metadata from old package pointing to moved objects
 				OldPackage->GetMetaData().RemoveMetaDataOutsidePackage(OldPackage);

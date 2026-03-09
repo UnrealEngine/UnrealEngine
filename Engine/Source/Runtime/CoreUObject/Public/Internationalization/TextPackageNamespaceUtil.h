@@ -18,6 +18,14 @@ namespace TextNamespaceUtil
 #if USE_STABLE_LOCALIZATION_KEYS
 
 /**
+ * Generate a deterministic package namespace based on the given package info.
+ * @note This key will be formatted like a GUID, but the value will actually be based on deterministic hashes.
+ *
+ * @param InPackage						The package to generate the namespace for.
+ */
+COREUOBJECT_API FString GenerateDeterministicPackageNamespace(const UPackage* InPackage);
+
+/**
  * Given a package, try and get the namespace it should use for localization.
  *
  * @param InPackage			The package to try and get the namespace for.
@@ -99,16 +107,6 @@ COREUOBJECT_API void ForcePackageNamespace(UObject* InObject, const FString& InN
  */
 COREUOBJECT_API FText CopyTextToPackage(const FText& InText, UPackage* InPackage, const ETextCopyMethod InCopyMethod = ETextCopyMethod::NewKey, const bool bAlwaysApplyPackageNamespace = false);
 COREUOBJECT_API FText CopyTextToPackage(const FText& InText, UObject* InObject, const ETextCopyMethod InCopyMethod = ETextCopyMethod::NewKey, const bool bAlwaysApplyPackageNamespace = false);
-
-#if WITH_EDITORONLY_DATA
-/**
- * Generate a deterministic package namespace based on the given package info.
- * @note This key will be formatted like a GUID, but the value will actually be based on deterministic hashes.
- *
- * @param InPackage						The package to generate the namespace for.
- */
-COREUOBJECT_API FString GenerateDeterministicPackageNamespace(const UPackage* InPackage);
-#endif // WITH_EDITORONLY_DATA
 
 /**
  * Generate a random text key.

@@ -1999,13 +1999,15 @@ void FAssetFileContextMenu::ExecuteShowLocalizationCache(const FAssetData InAsse
 
 		if (UObject* Asset = InAsset.FastGetAsset())
 		{
-			const FString CachedLocalizationId = TextNamespaceUtil::GetPackageNamespace(Asset);
 			TArray<FGatherableTextData> GatherableTextDataArray;
 
 			EPropertyLocalizationGathererResultFlags GatherableTextResultFlags = EPropertyLocalizationGathererResultFlags::Empty;
 			FPropertyLocalizationDataGatherer _(GatherableTextDataArray, Asset->GetPackage(), GatherableTextResultFlags);
 
+#if USE_STABLE_LOCALIZATION_KEYS
+			const FString CachedLocalizationId = TextNamespaceUtil::GetPackageNamespace(Asset);
 			AppendLocalizationCache(CachedLocalizationId, GatherableTextDataArray);
+#endif // USE_STABLE_LOCALIZATION_KEYS
 		}
 		else
 		{

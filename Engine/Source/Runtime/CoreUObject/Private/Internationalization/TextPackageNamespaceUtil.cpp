@@ -92,7 +92,30 @@ void ForcePackageNamespace(UPackage* InPackage, const FString& InNamespace)
 	}
 }
 
+FString GenerateDeterministicPackageNamespace(const FString& InPackagePath, const FGuid& InNonUniqueGuid)
+{
+	// Make a deterministic new guid that will vary based on the package
+	FBlake3 Builder;
+	Builder.Update(&InNonUniqueGuid, sizeof(FGuid));
+	Builder.Update(*InPackagePath, InPackagePath.Len() * sizeof(**InPackagePath));
+	FBlake3Hash Hash = Builder.Finalize();
+	// We use the first 16 bytes of the FIoHash to create the guid, there is
+	// no specific reason why these were chosen, we could take any pattern or combination
+	// of bytes.
+	uint32* HashBytes = (uint32*)Hash.GetBytes();
+	FGuid NewGuid(HashBytes[0], HashBytes[1], HashBytes[2], HashBytes[3]);
+
+	return NewGuid.ToString();
+}
+
 } // TextNamespaceUtilImpl
+
+FString TextNamespaceUtil::GenerateDeterministicPackageNamespace(const UPackage* InPackage)
+{
+	FString PackagePath = InPackage->GetName();
+	FGuid NonUniqueGuid = InPackage->GetPersistentGuid(); // Can be the same for duplicated packages
+	return TextNamespaceUtilImpl::GenerateDeterministicPackageNamespace(PackagePath, NonUniqueGuid);
+}
 
 FString TextNamespaceUtil::GetPackageNamespace(const UPackage* InPackage)
 {
@@ -157,26 +180,6 @@ FText TextNamespaceUtil::CopyTextToPackage(const FText& InText, UObject* InObjec
 	return CopyTextToPackage(InText, FString(), InCopyMethod, bAlwaysApplyPackageNamespace);
 #endif	// USE_STABLE_LOCALIZATION_KEYS
 }
-
-#if WITH_EDITORONLY_DATA
-FString TextNamespaceUtil::GenerateDeterministicPackageNamespace(const UPackage* InPackage)
-{
-	// Make a deterministic new guid that will vary based on the package
-	FBlake3 Builder;
-	FString PackagePath = InPackage->GetName();
-	FGuid NonUniqueGuid = InPackage->GetPersistentGuid(); // Can be the same for duplicated packages
-	Builder.Update(&NonUniqueGuid, sizeof(FGuid));
-	Builder.Update(*PackagePath, PackagePath.Len() * sizeof(**PackagePath));
-	FBlake3Hash Hash = Builder.Finalize();
-	// We use the first 16 bytes of the FIoHash to create the guid, there is
-	// no specific reason why these were chosen, we could take any pattern or combination
-	// of bytes.
-	uint32* HashBytes = (uint32*)Hash.GetBytes();
-	FGuid NewGuid(HashBytes[0], HashBytes[1], HashBytes[2], HashBytes[3]);
-
-	return NewGuid.ToString();
-}
-#endif // WITH_EDITORONLY_DATA
 
 FString TextNamespaceUtil::GenerateRandomTextKey()
 {

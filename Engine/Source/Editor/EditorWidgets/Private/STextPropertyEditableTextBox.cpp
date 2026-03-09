@@ -575,6 +575,7 @@ FReply STextPropertyEditableStringTableReference::OnUnlinkClicked()
 			// This prevents problems with properties that disallow empty text (e.g. enum display name)
 			FString NewNamespace;
 			FString NewKey;
+#if USE_STABLE_LOCALIZATION_KEYS
 			EditableTextProperty->GetStableTextId(
 				TextIndex,
 				IEditableTextProperty::ETextPropertyEditAction::EditedKey,
@@ -584,6 +585,9 @@ FReply STextPropertyEditableStringTableReference::OnUnlinkClicked()
 				NewNamespace,
 				NewKey
 			);
+#else	// USE_STABLE_LOCALIZATION_KEYS
+			NewKey = TextNamespaceUtil::GenerateRandomTextKey();
+#endif	// USE_STABLE_LOCALIZATION_KEYS
 			
 			EditableTextProperty->SetText(TextIndex, FText::ChangeKey(NewNamespace, NewKey, CurrentText));
 		}
@@ -1519,6 +1523,7 @@ void STextPropertyEditableTextBox::HandleLocalizableCheckStateChanged(ECheckBoxS
 				// Get the stable namespace and key that we should use for this property
 				FString NewNamespace;
 				FString NewKey;
+#if USE_STABLE_LOCALIZATION_KEYS
 				EditableTextProperty->GetStableTextId(
 					TextIndex,
 					IEditableTextProperty::ETextPropertyEditAction::EditedKey,
@@ -1528,6 +1533,9 @@ void STextPropertyEditableTextBox::HandleLocalizableCheckStateChanged(ECheckBoxS
 					NewNamespace,
 					NewKey
 					);
+#else // USE_STABLE_LOCALIZATION_KEYS
+				NewKey = TextNamespaceUtil::GenerateRandomTextKey();
+#endif // USE_STABLE_LOCALIZATION_KEYS
 
 				EditableTextProperty->SetText(TextIndex, FText::AsLocalizable_Advanced(NewNamespace, NewKey, PropertyValue.ToString()));
 			}

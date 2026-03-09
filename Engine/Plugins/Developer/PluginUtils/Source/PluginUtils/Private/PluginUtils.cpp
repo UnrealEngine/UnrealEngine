@@ -400,6 +400,7 @@ namespace PluginUtils
 								AssetRenameData.Add(RenameData);
 							}
 
+#if USE_STABLE_LOCALIZATION_KEYS
 							// ANY assets created/duplicated from a plugin template should have its package localization ID reset to avoid conflicts.
 							if (UObject* Asset = AssetData.GetAsset())
 							{
@@ -407,6 +408,7 @@ namespace PluginUtils
 								TextNamespaceUtil::ClearPackageNamespace(Asset);
 								TextNamespaceUtil::EnsurePackageNamespace(Asset);
 							}
+#endif // USE_STABLE_LOCALIZATION_KEYS
 						}
 					}
 

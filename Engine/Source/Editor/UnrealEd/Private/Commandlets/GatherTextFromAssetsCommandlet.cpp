@@ -1606,6 +1606,7 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 		// and the package is in the list of packages with duplicate localization IDs,
 		// reset the package's localization ID
 		bool bPackageLocIdWasReset = false;
+#if USE_STABLE_LOCALIZATION_KEYS
 		if (bFixPackageLocalizationIdConflict)
 		{
 			if (PackagesWithDuplicateLocalizationIds.Contains(PackagePendingGather.PackageName))
@@ -1629,6 +1630,7 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 				}
 			}
 		}
+#endif
 
 		// Tick background tasks
 		UE::Private::GatherTextFromAssetsCommandlet::TickBackgroundTasks();
