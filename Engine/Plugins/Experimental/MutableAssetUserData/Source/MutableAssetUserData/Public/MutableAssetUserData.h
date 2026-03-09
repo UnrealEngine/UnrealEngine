@@ -8,11 +8,11 @@
 
 class UAssetUserData;
 
-USTRUCT(meta = (DisplayName = "Asset User Data", PinColor = "#949494"))
+USTRUCT(BlueprintType, meta = (DisplayName = "Asset User Data", PinColor = "#949494"))
 struct FMutableAssetUserData
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = AssetUserData)
+	UPROPERTY(BlueprintReadWrite, Category = AssetUserData)
 	TObjectPtr<UAssetUserData> AssetUserData;
 };
