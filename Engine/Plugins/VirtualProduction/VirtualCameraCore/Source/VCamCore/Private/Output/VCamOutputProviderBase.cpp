@@ -286,7 +286,7 @@ void UVCamOutputProviderBase::CreateUMG()
 		return;
 	}
 
-	UMGWidget = NewObject<UVPFullScreenUserWidget>(this, UVPFullScreenUserWidget::StaticClass());
+	UMGWidget = NewObject<UViewportWidgetOverlay>(this, UViewportWidgetOverlay::StaticClass());
 	UMGWidget->SetDisplayTypes(DisplayType, DisplayType, DisplayType);
 	if (UMGWidget->DoesDisplayTypeUsePostProcessSettings(DisplayType))
 	{
@@ -295,7 +295,7 @@ void UVCamOutputProviderBase::CreateUMG()
 
 #if WITH_EDITOR
 	// Only register in editor because editor has multiple viewports. In games, there is only one viewport (ignore split screen).
-	if (UMGWidget->GetDisplayType(GetWorld()) == EVPWidgetDisplayType::PostProcessSceneViewExtension)
+	if (UMGWidget->GetDisplayType(GetWorld()) == EViewportWidgetOverlay_DisplayType::PostProcessSceneViewExtension)
 	{
 		FSceneViewExtensionIsActiveFunctor IsActiveFunctor;
 		IsActiveFunctor.IsActiveFunction = [WeakThis = TWeakObjectPtr<UVCamOutputProviderBase>(this)](const ISceneViewExtension* SceneViewExtension, const FSceneViewExtensionContext& Context) 
@@ -328,8 +328,8 @@ void UVCamOutputProviderBase::DisplayUMG()
 			UMGWidget->SetCustomPostProcessSettingsSource(this);
 
 			FLevelEditorViewportClient* Client = GetTargetLevelViewportClient();
-			UE_CLOG(DisplayType == EVPWidgetDisplayType::PostProcessWithBlendMaterial && !Client, LogVCamOutputProvider, Error, TEXT("Failed to find viewport client. The widget will not be rendered."));
-			if (DisplayType == EVPWidgetDisplayType::PostProcessWithBlendMaterial && Client)
+			UE_CLOG(DisplayType == EViewportWidgetOverlay_DisplayType::PostProcessWithBlendMaterial && !Client, LogVCamOutputProvider, Error, TEXT("Failed to find viewport client. The widget will not be rendered."));
+			if (DisplayType == EViewportWidgetOverlay_DisplayType::PostProcessWithBlendMaterial && Client)
 			{
 				ensure(!ModifyViewportPostProcessSettingsDelegateHandle.IsValid());
 				ModifyViewportPostProcessSettingsDelegateHandle = Client->ViewModifiers.AddUObject(this, &UVCamOutputProviderBase::ModifyViewportPostProcessSettings);
@@ -383,7 +383,7 @@ void UVCamOutputProviderBase::DestroyUMG()
 			}
 
 			FLevelEditorViewportClient* Client = GetTargetLevelViewportClient();
-			if (DisplayType == EVPWidgetDisplayType::PostProcessWithBlendMaterial && Client && ModifyViewportPostProcessSettingsDelegateHandle.IsValid())
+			if (DisplayType == EViewportWidgetOverlay_DisplayType::PostProcessWithBlendMaterial && Client && ModifyViewportPostProcessSettingsDelegateHandle.IsValid())
 			{
 				Client->ViewModifiers.Remove(ModifyViewportPostProcessSettingsDelegateHandle);
 				Client->bShouldApplyViewModifiers = Client->ViewModifiers.IsBound();
@@ -464,7 +464,7 @@ void UVCamOutputProviderBase::RestoreOutput()
 bool UVCamOutputProviderBase::NeedsForceLockToViewport() const
 {
 	// The widget is displayed via a post process material, which is applied to the camera's post process settings, hence anything will only be visible when locked.
-	return DisplayType == EVPWidgetDisplayType::PostProcessWithBlendMaterial;
+	return DisplayType == EViewportWidgetOverlay_DisplayType::PostProcessWithBlendMaterial;
 }
 
 void UVCamOutputProviderBase::NotifyAboutComponentChange()

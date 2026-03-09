@@ -11,7 +11,7 @@
 #include "Slate/SceneViewport.h"
 #include "Widgets/SVirtualWindow.h"
 #include "UObject/SoftObjectPath.h"
-#include "Widgets/VPFullScreenUserWidget.h"
+#include "ViewportWidgetOverlay.h"
 
 #if WITH_EDITOR
 #include "LevelEditor.h"
@@ -30,7 +30,7 @@ namespace UE::VCamOutputRemoteSession
 
 UVCamOutputRemoteSession::UVCamOutputRemoteSession()
 {
-	DisplayType = EVPWidgetDisplayType::PostProcessSceneViewExtension;
+	DisplayType = EViewportWidgetOverlay_DisplayType::PostProcessSceneViewExtension;
 }
 
 void UVCamOutputRemoteSession::Initialize()
@@ -218,7 +218,7 @@ void UVCamOutputRemoteSession::OnInputChannelCreated(TWeakPtr<IRemoteSessionChan
 		{
 			TSharedPtr<SVirtualWindow> InputWindow;
 			
-			checkf(UVPFullScreenUserWidget::DoesDisplayTypeUsePostProcessSettings(DisplayType), TEXT("DisplayType not set up correctly in constructor!"));
+			checkf(UViewportWidgetOverlay::DoesDisplayTypeUsePostProcessSettings(DisplayType), TEXT("DisplayType not set up correctly in constructor!"));
 			InputWindow = GetUMGWidget()->GetPostProcessDisplayTypeSettingsFor(DisplayType)->GetSlateWindow();
 			UE_LOG(LogVCamOutputProvider, Log, TEXT("InputChannel callback - Routing input to active viewport with UMG"));
 

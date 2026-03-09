@@ -4,7 +4,7 @@
 
 UVCamOutputComposure::UVCamOutputComposure()
 {
-	DisplayType = EVPWidgetDisplayType::PostProcessWithBlendMaterial;
+	DisplayType = EViewportWidgetOverlay_DisplayType::PostProcessWithBlendMaterial;
 }
 
 

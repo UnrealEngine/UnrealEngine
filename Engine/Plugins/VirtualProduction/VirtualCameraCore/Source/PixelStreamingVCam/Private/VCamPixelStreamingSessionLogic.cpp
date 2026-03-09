@@ -12,10 +12,11 @@
 #include "Containers/UnrealString.h"
 #include "Editor/EditorPerformanceSettings.h"
 #include "GameFramework/Actor.h"
-#include "IPixelStreamingStats.h"
-#include "IPixelStreamingModule.h"
 #include "IPixelStreamingInputModule.h"
+#include "IPixelStreamingModule.h"
+#include "IPixelStreamingStats.h"
 #include "Math/Matrix.h"
+#include "Misc/CVarCountedSetter.h"
 #include "Misc/CoreDelegates.h"
 #include "PixelStreamingDelegates.h"
 #include "PixelStreamingInputEnums.h"
@@ -23,14 +24,13 @@
 #include "PixelStreamingInputProtocol.h"
 #include "PixelStreamingVCamLog.h"
 #include "PixelStreamingVCamModule.h"
-#include "Misc/CVarCountedSetter.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "Slate/SceneViewport.h"
+#include "ViewportWidgetOverlay.h"
 #include "Widgets/SVirtualWindow.h"
-#include "Widgets/VPFullScreenUserWidget.h"
 
 #if WITH_EDITOR
 #include "Framework/Application/SlateApplication.h"
@@ -472,8 +472,8 @@ namespace UE::PixelStreamingVCam
 		{
 			TSharedPtr<SVirtualWindow> InputWindow;
 
-			checkf(UVPFullScreenUserWidget::DoesDisplayTypeUsePostProcessSettings(EVPWidgetDisplayType::PostProcessSceneViewExtension), TEXT("DisplayType not set up correctly in constructor!"));
-			InputWindow = This->GetUMGWidget()->GetPostProcessDisplayTypeSettingsFor(EVPWidgetDisplayType::PostProcessSceneViewExtension)->GetSlateWindow();
+			checkf(UViewportWidgetOverlay::DoesDisplayTypeUsePostProcessSettings(EViewportWidgetOverlay_DisplayType::PostProcessSceneViewExtension), TEXT("DisplayType not set up correctly in constructor!"));
+			InputWindow = This->GetUMGWidget()->GetPostProcessDisplayTypeSettingsFor(EViewportWidgetOverlay_DisplayType::PostProcessSceneViewExtension)->GetSlateWindow();
 			UE_LOG(LogPixelStreamingVCam, Log, TEXT("InputChannel callback - Routing input to active viewport with UMG"));
 
 			if (ensure(MediaOutput))

@@ -18,7 +18,8 @@ public class VCamCore : ModuleRules
 				"EnhancedInput",
 				"RemoteSession",
 				"LiveLinkInterface",
-				"VPUtilities"
+				"VPUtilities",
+				"ViewportWidgetOverlay"
 			});
 		
 		PrivateDependencyModuleNames.AddRange(
@@ -34,7 +35,7 @@ public class VCamCore : ModuleRules
 				"Slate",
 				"SlateCore",
 				"VPRoles",
-				"VPSettings"
+				"VPSettings", "ViewportWidgetOverlay"
 			});
 
 		if (Target.bBuildEditor)

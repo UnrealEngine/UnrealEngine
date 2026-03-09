@@ -8,7 +8,7 @@
 class UMaterialInterface;
 class UTextureRenderTarget2D;
 
-namespace UE::VirtualProductionUtilities::Private
+namespace UE::ViewportWidgetOverlay::Private
 {
 	/**
 	 * Renders a post process material over the entirety of the screen.

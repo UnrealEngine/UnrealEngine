@@ -79,6 +79,10 @@
 		{
 			"Name": "InlineMaterialInstance",
 			"Enabled": true
+		},
+		{
+			"Name": "ViewportWidgetOverlay",
+			"Enabled": true
 		}
 	]
 }

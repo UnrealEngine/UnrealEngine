@@ -107240,7 +107240,6 @@
     <File Name="Engine/Plugins/Experimental/VirtualProductionUtilities/Content/Materials/M_UnlitText.uasset" Hash="a9e7c134f9dcf862b03ce328145df67a22161a3e" />
     <File Name="Engine/Plugins/Experimental/VirtualProductionUtilities/Content/Materials/MarkerColorMaterial.uasset" Hash="5d133208d6e36e7888d4ce692fd37411daae250c" />
     <File Name="Engine/Plugins/Experimental/VirtualProductionUtilities/Content/Materials/VpRenderTextureMaterial.uasset" Hash="848f9c5384b87db498ef45e8e035c4143ae95b01" />
-    <File Name="Engine/Plugins/Experimental/VirtualProductionUtilities/Content/Materials/WidgetPostProcessMaterial.uasset" Hash="5f1bef5a4a56981fad5f395658f6de224251d39d" />
     <File Name="Engine/Plugins/Experimental/Volumetrics/Content/Content/PlanetPrototype/Blueprints/BP_PlanetTest.uasset" Hash="8a7b08a3c66deda5160f4977cfb842666dddb609" />
     <File Name="Engine/Plugins/Experimental/Volumetrics/Content/Content/PlanetPrototype/Functions/Planet_VertexShader.uasset" Hash="d345caa851048947b08ef7e90376a62e70ee3379" />
     <File Name="Engine/Plugins/Experimental/Volumetrics/Content/Content/PlanetPrototype/Functions/UnrealSky_Planet_WaterPanner.uasset" Hash="b9dfe994ccdaf71c90a7073f321c7382bedc1900" />
@@ -121435,6 +121434,7 @@
     <File Name="Engine/Plugins/VirtualProduction/TimedDataMonitor/Content/Widgets/Time_16x.png" Hash="24a4fb2ae8d7dd4802f436d04d0f0768599dc3e5" />
     <File Name="Engine/Plugins/VirtualProduction/TimedDataMonitor/Content/Widgets/Timecode_16x.png" Hash="fec40c663d4526235c24d2c9ba06e5d520f073e6" />
     <File Name="Engine/Plugins/VirtualProduction/TimedDataMonitor/Content/Widgets/Timecode_64x.png" Hash="c5690f3440296c734117e8b48999739ca935445d" />
+    <File Name="Engine/Plugins/VirtualProduction/ViewportWidgetOverlay/Content/Materials/WidgetPostProcessMaterial.uasset" Hash="5f1bef5a4a56981fad5f395658f6de224251d39d" />
     <File Name="Engine/Plugins/VirtualProduction/VirtualCamera/Content/Common/BPFL_VcamHelperFunctions.uasset" Hash="3d397d123d23e3e17a93449b3727c81d46ac76d7" />
     <File Name="Engine/Plugins/VirtualProduction/VirtualCamera/Content/Common/Blueprints/VCamAim/Dependencies/LowPassFilter.uasset" Hash="e159b81d62532d40882bfb50c850e842e40dbf5c" />
     <File Name="Engine/Plugins/VirtualProduction/VirtualCamera/Content/Common/Blueprints/VCamAim/Dependencies/Materials/DefaultRibbonMaterial_NoGradient.uasset" Hash="d7d72d95d954b693500bbd32dd97dd747f652782" />

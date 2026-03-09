@@ -4,7 +4,7 @@
 
 UVCamOutputMediaOutput::UVCamOutputMediaOutput()
 {
-	DisplayType = EVPWidgetDisplayType::PostProcessWithBlendMaterial;
+	DisplayType = EViewportWidgetOverlay_DisplayType::PostProcessWithBlendMaterial;
 }
 
 void UVCamOutputMediaOutput::OnActivate()

@@ -4,5 +4,5 @@
 
 UVCamPixelStreamingSession::UVCamPixelStreamingSession()
 {
-	DisplayType = EVPWidgetDisplayType::PostProcessSceneViewExtension;
+	DisplayType = EViewportWidgetOverlay_DisplayType::PostProcessSceneViewExtension;
 }

@@ -36,7 +36,8 @@ public class VPUtilities : ModuleRules
 				"Slate",
 				"SlateCore",
 				"ConcertClient",
-				"VPRoles"
+				"VPRoles",
+				"ViewportWidgetOverlay"
 			}
 		);
 

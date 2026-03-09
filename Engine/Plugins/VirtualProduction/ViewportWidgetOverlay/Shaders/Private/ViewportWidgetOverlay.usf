@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
- VPFullScreenWidgetOverlay.usf: Shader for overlaying a widget over another texture
+ ViewportWidgetOverlay.usf: Shader for overlaying a widget over another texture
  =============================================================================*/
  
 #include "/Engine/Public/Platform.ush"

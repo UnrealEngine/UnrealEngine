@@ -1,10 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Widgets/Fullscreen/VPFullScreenUserWidget_PostProcessBase.h"
+#include "Misc/ViewportWidgetOverlay_PostProcessBase.h"
 
-#include "VPUtilitiesModule.h"
-#include "Widgets/VPFullScreenUserWidget.h"
-
+#include "LogViewportWidgetOverlay.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/WidgetComponent.h"
 #include "Engine/Engine.h"
@@ -13,13 +11,14 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/UserInterfaceSettings.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Input/HittestGrid.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Input/HittestGrid.h"
 #include "Layout/Visibility.h"
 #include "RHI.h"
 #include "Slate/SceneViewport.h"
 #include "Slate/WidgetRenderer.h"
 #include "UObject/Package.h"
+#include "ViewportWidgetOverlay.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 #include "Widgets/Layout/SDPIScaler.h"
 #include "Widgets/SViewport.h"
@@ -31,88 +30,88 @@
 
 namespace UE::VPUtilities::Private
 {
-	EVisibility ConvertWindowVisibilityToVisibility(EWindowVisibility visibility)
+EVisibility ConvertWindowVisibilityToVisibility(EWindowVisibility visibility)
+{
+	switch (visibility)
 	{
-		switch (visibility)
+	case EWindowVisibility::Visible:
+		return EVisibility::Visible;
+	case EWindowVisibility::SelfHitTestInvisible:
+		return EVisibility::SelfHitTestInvisible;
+	default:
+		checkNoEntry();
+		return EVisibility::SelfHitTestInvisible;
+	}
+}
+
+class FVPWidgetPostProcessHitTester : public ICustomHitTestPath
+{
+public:
+	FVPWidgetPostProcessHitTester(UWorld* InWorld, TSharedPtr<SVirtualWindow> InSlateWindow, TAttribute<float> GetDPIAttribute)
+		: World(InWorld)
+		, VirtualSlateWindow(InSlateWindow)
+		, GetDPIAttribute(MoveTemp(GetDPIAttribute))
+		, WidgetDrawSize(FIntPoint::ZeroValue)
+		, LastLocalHitLocation(FVector2D::ZeroVector)
+	{}
+
+	virtual TArray<FWidgetAndPointer> GetBubblePathAndVirtualCursors(const FGeometry& InGeometry, FVector2D DesktopSpaceCoordinate, bool bIgnoreEnabledStatus) const override
+	{
+		// Get the list of widget at the requested location.
+		TArray<FWidgetAndPointer> ArrangedWidgets;
+		if (TSharedPtr<SVirtualWindow> SlateWindowPin = VirtualSlateWindow.Pin())
 		{
-		case EWindowVisibility::Visible:
-			return EVisibility::Visible;
-		case EWindowVisibility::SelfHitTestInvisible:
-			return EVisibility::SelfHitTestInvisible;
-		default:
-			checkNoEntry();
-			return EVisibility::SelfHitTestInvisible;
+			// For some reason the DPI is not applied correctly so we need to multiply the window's native DPI ourselves.
+			// This is the setting you'd find in Windows Settings > Display > Scale and layout
+			// If this bit is skipped, then hovering widgets towards the bottom right will not work
+			// if system scale is > 100% AND the viewport size is not fixed (default).
+			const float DPI = GetDPIAttribute.Get();
+			const FVector2D LocalMouseCoordinate = DPI * InGeometry.AbsoluteToLocal(DesktopSpaceCoordinate);
+			
+			constexpr float CursorRadius = 0.f;
+			ArrangedWidgets = SlateWindowPin->GetHittestGrid().GetBubblePath(LocalMouseCoordinate, CursorRadius, bIgnoreEnabledStatus);
+
+			const FVirtualPointerPosition VirtualMouseCoordinate(LocalMouseCoordinate, LastLocalHitLocation);
+			LastLocalHitLocation = LocalMouseCoordinate;
+			for (FWidgetAndPointer& ArrangedWidget : ArrangedWidgets)
+			{
+				ArrangedWidget.SetPointerPosition(VirtualMouseCoordinate);
+			}
+		}
+
+		return ArrangedWidgets;
+	}
+
+	virtual void ArrangeCustomHitTestChildren(FArrangedChildren& ArrangedChildren) const override
+	{
+		// Add the displayed slate to the list of widgets.
+		if (TSharedPtr<SVirtualWindow> SlateWindowPin = VirtualSlateWindow.Pin())
+		{
+			FGeometry WidgetGeom;
+			ArrangedChildren.AddWidget(FArrangedWidget(SlateWindowPin.ToSharedRef(), WidgetGeom.MakeChild(WidgetDrawSize, FSlateLayoutTransform())));
 		}
 	}
 
-	class FVPWidgetPostProcessHitTester : public ICustomHitTestPath
+	virtual TOptional<FVirtualPointerPosition> TranslateMouseCoordinateForCustomHitTestChild(const SWidget& ChildWidget, const FGeometry& MyGeometry, const FVector2D ScreenSpaceMouseCoordinate, const FVector2D LastScreenSpaceMouseCoordinate) const override
 	{
-	public:
-		FVPWidgetPostProcessHitTester(UWorld* InWorld, TSharedPtr<SVirtualWindow> InSlateWindow, TAttribute<float> GetDPIAttribute)
-			: World(InWorld)
-			, VirtualSlateWindow(InSlateWindow)
-			, GetDPIAttribute(MoveTemp(GetDPIAttribute))
-			, WidgetDrawSize(FIntPoint::ZeroValue)
-			, LastLocalHitLocation(FVector2D::ZeroVector)
-		{}
+		return TOptional<FVirtualPointerPosition>();
+	}
 
-		virtual TArray<FWidgetAndPointer> GetBubblePathAndVirtualCursors(const FGeometry& InGeometry, FVector2D DesktopSpaceCoordinate, bool bIgnoreEnabledStatus) const override
-		{
-			// Get the list of widget at the requested location.
-			TArray<FWidgetAndPointer> ArrangedWidgets;
-			if (TSharedPtr<SVirtualWindow> SlateWindowPin = VirtualSlateWindow.Pin())
-			{
-				// For some reason the DPI is not applied correctly so we need to multiply the window's native DPI ourselves.
-				// This is the setting you'd find in Windows Settings > Display > Scale and layout
-				// If this bit is skipped, then hovering widgets towards the bottom right will not work
-				// if system scale is > 100% AND the viewport size is not fixed (default).
-				const float DPI = GetDPIAttribute.Get();
-				const FVector2D LocalMouseCoordinate = DPI * InGeometry.AbsoluteToLocal(DesktopSpaceCoordinate);
-				
-				constexpr float CursorRadius = 0.f;
-				ArrangedWidgets = SlateWindowPin->GetHittestGrid().GetBubblePath(LocalMouseCoordinate, CursorRadius, bIgnoreEnabledStatus);
+	void SetWidgetDrawSize(FIntPoint NewWidgetDrawSize)
+	{
+		WidgetDrawSize = NewWidgetDrawSize;
+	}
 
-				const FVirtualPointerPosition VirtualMouseCoordinate(LocalMouseCoordinate, LastLocalHitLocation);
-				LastLocalHitLocation = LocalMouseCoordinate;
-				for (FWidgetAndPointer& ArrangedWidget : ArrangedWidgets)
-				{
-					ArrangedWidget.SetPointerPosition(VirtualMouseCoordinate);
-				}
-			}
-
-			return ArrangedWidgets;
-		}
-
-		virtual void ArrangeCustomHitTestChildren(FArrangedChildren& ArrangedChildren) const override
-		{
-			// Add the displayed slate to the list of widgets.
-			if (TSharedPtr<SVirtualWindow> SlateWindowPin = VirtualSlateWindow.Pin())
-			{
-				FGeometry WidgetGeom;
-				ArrangedChildren.AddWidget(FArrangedWidget(SlateWindowPin.ToSharedRef(), WidgetGeom.MakeChild(WidgetDrawSize, FSlateLayoutTransform())));
-			}
-		}
-
-		virtual TOptional<FVirtualPointerPosition> TranslateMouseCoordinateForCustomHitTestChild(const SWidget& ChildWidget, const FGeometry& MyGeometry, const FVector2D ScreenSpaceMouseCoordinate, const FVector2D LastScreenSpaceMouseCoordinate) const override
-		{
-			return TOptional<FVirtualPointerPosition>();
-		}
-
-		void SetWidgetDrawSize(FIntPoint NewWidgetDrawSize)
-		{
-			WidgetDrawSize = NewWidgetDrawSize;
-		}
-
-	private:
-		TWeakObjectPtr<UWorld> World;
-		TWeakPtr<SVirtualWindow> VirtualSlateWindow;
-		TAttribute<float> GetDPIAttribute;
-		FIntPoint WidgetDrawSize;
-		mutable FVector2D LastLocalHitLocation;
-	};
+private:
+	TWeakObjectPtr<UWorld> World;
+	TWeakPtr<SVirtualWindow> VirtualSlateWindow;
+	TAttribute<float> GetDPIAttribute;
+	FIntPoint WidgetDrawSize;
+	mutable FVector2D LastLocalHitLocation;
+};
 }
 
-FVPFullScreenUserWidget_PostProcessBase::FVPFullScreenUserWidget_PostProcessBase()
+FViewportWidgetOverlay_PostProcessBase::FViewportWidgetOverlay_PostProcessBase()
 	: PostProcessMaterial(nullptr)
 	, PostProcessTintColorAndOpacity(FLinearColor::White)
 	, PostProcessOpacityFromTexture(1.0f)
@@ -128,17 +127,17 @@ FVPFullScreenUserWidget_PostProcessBase::FVPFullScreenUserWidget_PostProcessBase
 	, CurrentWidgetDrawSize(FIntPoint::ZeroValue)
 {}
 
-void FVPFullScreenUserWidget_PostProcessBase::Hide(UWorld* World)
+void FViewportWidgetOverlay_PostProcessBase::Hide(UWorld* World)
 {
 	ReleaseRenderer();
 }
 
-TSharedPtr<SVirtualWindow> FVPFullScreenUserWidget_PostProcessBase::GetSlateWindow() const
+TSharedPtr<SVirtualWindow> FViewportWidgetOverlay_PostProcessBase::GetSlateWindow() const
 {
 	return SlateWindow;
 }
 
-bool FVPFullScreenUserWidget_PostProcessBase::CreateRenderer(UWorld* World, UUserWidget* Widget, TAttribute<float> InDPIScale)
+bool FViewportWidgetOverlay_PostProcessBase::CreateRenderer(UWorld* World, UUserWidget* Widget, TAttribute<float> InDPIScale)
 {
 	ReleaseRenderer();
 
@@ -200,7 +199,7 @@ bool FVPFullScreenUserWidget_PostProcessBase::CreateRenderer(UWorld* World, UUse
 	return false;
 }
 
-void FVPFullScreenUserWidget_PostProcessBase::ReleaseRenderer()
+void FViewportWidgetOverlay_PostProcessBase::ReleaseRenderer()
 {
 	if (WidgetRenderer)
 	{
@@ -214,7 +213,7 @@ void FVPFullScreenUserWidget_PostProcessBase::ReleaseRenderer()
 	CurrentWidgetDrawSize = FIntPoint::ZeroValue;
 }
 
-void FVPFullScreenUserWidget_PostProcessBase::TickRenderer(UWorld* World, float DeltaSeconds)
+void FViewportWidgetOverlay_PostProcessBase::TickRenderer(UWorld* World, float DeltaSeconds)
 {
 	check(World);
 	if (WidgetRenderTarget)
@@ -255,7 +254,7 @@ void FVPFullScreenUserWidget_PostProcessBase::TickRenderer(UWorld* World, float 
 	}
 }
 
-FIntPoint FVPFullScreenUserWidget_PostProcessBase::CalculateWidgetDrawSize(UWorld* World)
+FIntPoint FViewportWidgetOverlay_PostProcessBase::CalculateWidgetDrawSize(UWorld* World)
 {
 	if (bUseWidgetDrawSize)
 	{
@@ -279,7 +278,7 @@ FIntPoint FVPFullScreenUserWidget_PostProcessBase::CalculateWidgetDrawSize(UWorl
 			return OutSize.IntPoint();
 		}
 		
-		UE_LOG(LogVPUtilities, Warning, TEXT("CalculateWidgetDrawSize failed for game world."));
+		UE_LOG(LogViewportWidgetOverlay, Warning, TEXT("CalculateWidgetDrawSize failed for game world."));
 		return FIntPoint::ZeroValue;
 	}
 
@@ -288,19 +287,19 @@ FIntPoint FVPFullScreenUserWidget_PostProcessBase::CalculateWidgetDrawSize(UWorl
 	{
 		return SharedActiveViewport->GetSize();
 	}
-	UE_LOG(LogVPUtilities, Warning, TEXT("CalculateWidgetDrawSize failed for editor world."));
+	UE_LOG(LogViewportWidgetOverlay, Warning, TEXT("CalculateWidgetDrawSize failed for editor world."));
 #endif
 	
 	return FIntPoint::ZeroValue;
 }
 
-bool FVPFullScreenUserWidget_PostProcessBase::IsTextureSizeValid(FIntPoint Size) const
+bool FViewportWidgetOverlay_PostProcessBase::IsTextureSizeValid(FIntPoint Size) const
 {
 	const int32 MaxAllowedDrawSize = GetMax2DTextureDimension();
 	return Size.X > 0 && Size.Y > 0 && Size.X <= MaxAllowedDrawSize && Size.Y <= MaxAllowedDrawSize;
 }
 
-void FVPFullScreenUserWidget_PostProcessBase::RegisterHitTesterWithViewport(UWorld* World)
+void FViewportWidgetOverlay_PostProcessBase::RegisterHitTesterWithViewport(UWorld* World)
 {
 	if (!bReceiveHardwareInput && FSlateApplication::IsInitialized())
 	{
@@ -312,7 +311,7 @@ void FVPFullScreenUserWidget_PostProcessBase::RegisterHitTesterWithViewport(UWor
 	{
 		if (EngineViewportWidget->GetCustomHitTestPath())
 		{
-			UE_LOG(LogVPUtilities, Warning, TEXT("Can't register a hit tester for FullScreenUserWidget. There is already one defined."));
+			UE_LOG(LogViewportWidgetOverlay, Warning, TEXT("Can't register a hit tester for FullScreenUserWidget. There is already one defined."));
 		}
 		else
 		{
@@ -320,7 +319,7 @@ void FVPFullScreenUserWidget_PostProcessBase::RegisterHitTesterWithViewport(UWor
 			CustomHitTestPath = MakeShared<UE::VPUtilities::Private::FVPWidgetPostProcessHitTester>(
 				World,
 				SlateWindow,
-				TAttribute<float>::CreateRaw(this, &FVPFullScreenUserWidget_PostProcess::GetDPIScaleForPostProcessHitTester, TWeakObjectPtr<UWorld>(World))
+				TAttribute<float>::CreateRaw(this, &FViewportWidgetOverlay_PostProcess::GetDPIScaleForPostProcessHitTester, TWeakObjectPtr<UWorld>(World))
 				);
 			CustomHitTestPath->SetWidgetDrawSize(CurrentWidgetDrawSize);
 			EngineViewportWidget->SetCustomHitTestPath(CustomHitTestPath);
@@ -328,7 +327,7 @@ void FVPFullScreenUserWidget_PostProcessBase::RegisterHitTesterWithViewport(UWor
 	}
 }
 
-void FVPFullScreenUserWidget_PostProcessBase::UnRegisterHitTesterWithViewport()
+void FViewportWidgetOverlay_PostProcessBase::UnRegisterHitTesterWithViewport()
 {
 	if (SlateWindow.IsValid() && FSlateApplication::IsInitialized())
 	{
@@ -347,7 +346,7 @@ void FVPFullScreenUserWidget_PostProcessBase::UnRegisterHitTesterWithViewport()
 	CustomHitTestPath.Reset();
 }
 
-TSharedPtr<SViewport> FVPFullScreenUserWidget_PostProcessBase::GetViewport(UWorld* World) const
+TSharedPtr<SViewport> FViewportWidgetOverlay_PostProcessBase::GetViewport(UWorld* World) const
 {
 	if (World->WorldType == EWorldType::Game || World->WorldType == EWorldType::PIE)
 	{
@@ -364,7 +363,7 @@ TSharedPtr<SViewport> FVPFullScreenUserWidget_PostProcessBase::GetViewport(UWorl
 	return nullptr;
 }
 
-float FVPFullScreenUserWidget_PostProcessBase::GetDPIScaleForPostProcessHitTester(TWeakObjectPtr<UWorld> World) const
+float FViewportWidgetOverlay_PostProcessBase::GetDPIScaleForPostProcessHitTester(TWeakObjectPtr<UWorld> World) const
 {
 	FSceneViewport* Viewport = nullptr;
 	if (ensure(World.IsValid()) && World->IsGameWorld())

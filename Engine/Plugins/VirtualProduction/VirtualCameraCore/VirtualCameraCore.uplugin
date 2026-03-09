@@ -111,6 +111,10 @@
 		{
 			"Name": "MultiUserClient",
 			"Enabled": true
+		},
+		{
+			"Name": "ViewportWidgetOverlay",
+			"Enabled": true
 		}
 	]
 }

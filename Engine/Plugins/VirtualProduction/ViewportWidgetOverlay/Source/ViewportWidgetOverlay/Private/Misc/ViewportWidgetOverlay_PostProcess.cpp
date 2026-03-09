@@ -1,15 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Widgets/Fullscreen/VPFullScreenUserWidget_PostProcess.h"
-
-#include "Widgets/VPFullScreenUserWidget.h"
+#include "Misc/ViewportWidgetOverlay_PostProcess.h"
 
 #include "Components/PostProcessComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
-#include "HAL/PlatformApplicationMisc.h"
 #include "GameFramework/WorldSettings.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/Package.h"
+#include "ViewportWidgetOverlay.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 
 #if WITH_EDITOR
@@ -19,12 +18,12 @@
 
 namespace UE::VPUtilities::Private
 {
-	const FName NAME_SlateUI = "SlateUI";
-	const FName NAME_TintColorAndOpacity = "TintColorAndOpacity";
-	const FName NAME_OpacityFromTexture = "OpacityFromTexture";
+const FName NAME_SlateUI = "SlateUI";
+const FName NAME_TintColorAndOpacity = "TintColorAndOpacity";
+const FName NAME_OpacityFromTexture = "OpacityFromTexture";
 }
 
-void FVPFullScreenUserWidget_PostProcess::SetCustomPostProcessSettingsSource(TWeakObjectPtr<UObject> InCustomPostProcessSettingsSource)
+void FViewportWidgetOverlay_PostProcess::SetCustomPostProcessSettingsSource(TWeakObjectPtr<UObject> InCustomPostProcessSettingsSource)
 {
 	CustomPostProcessSettingsSource = InCustomPostProcessSettingsSource;
 	
@@ -37,23 +36,23 @@ void FVPFullScreenUserWidget_PostProcess::SetCustomPostProcessSettingsSource(TWe
 	}
 }
 
-bool FVPFullScreenUserWidget_PostProcess::Display(UWorld* World, UUserWidget* Widget, TAttribute<float> InDPIScale)
+bool FViewportWidgetOverlay_PostProcess::Display(UWorld* World, UUserWidget* Widget, TAttribute<float> InDPIScale)
 {
 	return CreateRenderer(World, Widget, MoveTemp(InDPIScale)) && InitPostProcessComponent(World);
 }
 
-void FVPFullScreenUserWidget_PostProcess::Hide(UWorld* World)
+void FViewportWidgetOverlay_PostProcess::Hide(UWorld* World)
 {
 	ReleasePostProcessComponent();
-	FVPFullScreenUserWidget_PostProcessBase::Hide(World);
+	FViewportWidgetOverlay_PostProcessBase::Hide(World);
 }
 
-void FVPFullScreenUserWidget_PostProcess::Tick(UWorld* World, float DeltaSeconds)
+void FViewportWidgetOverlay_PostProcess::Tick(UWorld* World, float DeltaSeconds)
 {
 	TickRenderer(World, DeltaSeconds);
 }
 
-bool FVPFullScreenUserWidget_PostProcess::InitPostProcessComponent(UWorld* World)
+bool FViewportWidgetOverlay_PostProcess::InitPostProcessComponent(UWorld* World)
 {
 	ReleasePostProcessComponent();
 	if (World && ensureMsgf(PostProcessMaterial, TEXT("Was supposed to have been inited by base class")))
@@ -74,7 +73,7 @@ bool FVPFullScreenUserWidget_PostProcess::InitPostProcessComponent(UWorld* World
 	return false;
 }
 
-bool FVPFullScreenUserWidget_PostProcess::UpdateTargetPostProcessSettingsWithMaterial()
+bool FViewportWidgetOverlay_PostProcess::UpdateTargetPostProcessSettingsWithMaterial()
 {
 	UMaterialInstanceDynamic* MaterialInstance = PostProcessMaterialInstance;
 	if (FPostProcessSettings* const PostProcessSettings = GetPostProcessSettings()
@@ -102,7 +101,7 @@ bool FVPFullScreenUserWidget_PostProcess::UpdateTargetPostProcessSettingsWithMat
 	return false;
 }
 
-void FVPFullScreenUserWidget_PostProcess::ReleasePostProcessComponent()
+void FViewportWidgetOverlay_PostProcess::ReleasePostProcessComponent()
 {
 	const bool bIsRunning = PostProcessMaterialInstance != nullptr;
 	if (!bIsRunning)
@@ -129,7 +128,7 @@ void FVPFullScreenUserWidget_PostProcess::ReleasePostProcessComponent()
 	PostProcessComponent = nullptr;
 }
 
-bool FVPFullScreenUserWidget_PostProcess::OnRenderTargetInited()
+bool FViewportWidgetOverlay_PostProcess::OnRenderTargetInited()
 {
 	// Outer needs to be transient package: otherwise we cause a world memory leak using "Save Current Level As" due to reference not getting replaced correctly
 	PostProcessMaterialInstance = UMaterialInstanceDynamic::Create(PostProcessMaterial, GetTransientPackage());
@@ -145,7 +144,7 @@ bool FVPFullScreenUserWidget_PostProcess::OnRenderTargetInited()
 	return false;
 }
 
-FPostProcessSettings* FVPFullScreenUserWidget_PostProcess::GetPostProcessSettings() const
+FPostProcessSettings* FViewportWidgetOverlay_PostProcess::GetPostProcessSettings() const
 {
 	if (PostProcessComponent)
 	{

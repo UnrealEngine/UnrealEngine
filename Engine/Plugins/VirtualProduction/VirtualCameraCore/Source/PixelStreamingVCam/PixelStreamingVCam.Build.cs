@@ -43,7 +43,7 @@ namespace UnrealBuildTool.Rules
 				"Slate",
 				"SlateCore",
 				"UMG",
-				"VPUtilities",
+				"ViewportWidgetOverlay"
 			});
 
 			// Can't package non-editor targets (e.g. games) with UnrealEd, so this dependency should only be added in editor.

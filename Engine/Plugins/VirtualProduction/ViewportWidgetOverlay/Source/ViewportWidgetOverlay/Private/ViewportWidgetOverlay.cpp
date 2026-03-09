@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Widgets/VPFullScreenUserWidget.h"
+#include "ViewportWidgetOverlay.h"
 
-#include "VPUtilitiesModule.h"
-
+#include "LogViewportWidgetOverlay.h"
 #include "Components/PostProcessComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -30,82 +29,82 @@
 // Internal helper
 namespace
 {
-	const FName NAME_LevelEditorName = "LevelEditor";
+const FName NAME_LevelEditorName = "LevelEditor";
 
-	namespace VPFullScreenUserWidgetPrivate
+namespace VPFullScreenUserWidgetPrivate
+{
+	/**
+	 * Class made to handle world cleanup and hide/cleanup active UserWidget to avoid touching public headers
+	 */
+	class FWorldCleanupListener
 	{
-		/**
-		 * Class made to handle world cleanup and hide/cleanup active UserWidget to avoid touching public headers
-		 */
-		class FWorldCleanupListener
+	public:
+
+		static FWorldCleanupListener* Get()
 		{
-		public:
+			static FWorldCleanupListener Instance;
+			return &Instance;
+		}
 
-			static FWorldCleanupListener* Get()
+		/** Disallow Copying / Moving */
+		UE_NONCOPYABLE(FWorldCleanupListener);
+
+		~FWorldCleanupListener()
+		{
+			FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+		}
+
+		void AddWidget(UViewportWidgetOverlay* InWidget)
+		{
+			WidgetsToHide.AddUnique(InWidget);
+		}
+
+		void RemoveWidget(UViewportWidgetOverlay* InWidget)
+		{
+			WidgetsToHide.RemoveSingleSwap(InWidget, EAllowShrinking::No);
+		}
+
+	private:
+
+		FWorldCleanupListener()
+		{
+			FWorldDelegates::OnWorldCleanup.AddRaw(this, &FWorldCleanupListener::OnWorldCleanup);
+		}
+
+		void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources)
+		{
+			for (auto WeakWidgetIter = WidgetsToHide.CreateIterator(); WeakWidgetIter; ++WeakWidgetIter)
 			{
-				static FWorldCleanupListener Instance;
-				return &Instance;
-			}
-
-			/** Disallow Copying / Moving */
-			UE_NONCOPYABLE(FWorldCleanupListener);
-
-			~FWorldCleanupListener()
-			{
-				FWorldDelegates::OnWorldCleanup.RemoveAll(this);
-			}
-
-			void AddWidget(UVPFullScreenUserWidget* InWidget)
-			{
-				WidgetsToHide.AddUnique(InWidget);
-			}
-
-			void RemoveWidget(UVPFullScreenUserWidget* InWidget)
-			{
-				WidgetsToHide.RemoveSingleSwap(InWidget, EAllowShrinking::No);
-			}
-
-		private:
-
-			FWorldCleanupListener()
-			{
-				FWorldDelegates::OnWorldCleanup.AddRaw(this, &FWorldCleanupListener::OnWorldCleanup);
-			}
-
-			void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources)
-			{
-				for (auto WeakWidgetIter = WidgetsToHide.CreateIterator(); WeakWidgetIter; ++WeakWidgetIter)
+				TWeakObjectPtr<UViewportWidgetOverlay>& WeakWidget = *WeakWidgetIter;
+				if (UViewportWidgetOverlay* Widget = WeakWidget.Get())
 				{
-					TWeakObjectPtr<UVPFullScreenUserWidget>& WeakWidget = *WeakWidgetIter;
-					if (UVPFullScreenUserWidget* Widget = WeakWidget.Get())
+					if (Widget->IsDisplayed()
+						&& Widget->GetWidget()
+						&& (Widget->GetWidget()->GetWorld() == InWorld))
 					{
-						if (Widget->IsDisplayed()
-							&& Widget->GetWidget()
-							&& (Widget->GetWidget()->GetWorld() == InWorld))
-						{
-							//Remove first since Hide removes object from the list
-							WeakWidgetIter.RemoveCurrent();
-							Widget->Hide();
-						}
-					}
-					else
-					{
+						//Remove first since Hide removes object from the list
 						WeakWidgetIter.RemoveCurrent();
+						Widget->Hide();
 					}
 				}
+				else
+				{
+					WeakWidgetIter.RemoveCurrent();
+				}
 			}
+		}
 
-		private:
+	private:
 
-			TArray<TWeakObjectPtr<UVPFullScreenUserWidget>> WidgetsToHide;
-		};
-	}
+		TArray<TWeakObjectPtr<UViewportWidgetOverlay>> WidgetsToHide;
+	};
+}
 }
 
 /////////////////////////////////////////////////////
-// FVPFullScreenUserWidget_Viewport
+// FViewportWidgetOverlay_Viewport
 
-bool FVPFullScreenUserWidget_Viewport::Display(UWorld* World, UUserWidget* Widget, TAttribute<float> InDPIScale)
+bool FViewportWidgetOverlay_Viewport::Display(UWorld* World, UUserWidget* Widget, TAttribute<float> InDPIScale)
 {
 	const TSharedPtr<SConstraintCanvas> FullScreenWidgetPinned = FullScreenCanvasWidget.Pin();
 	if (Widget == nullptr || World == nullptr || FullScreenWidgetPinned.IsValid())
@@ -154,7 +153,7 @@ bool FVPFullScreenUserWidget_Viewport::Display(UWorld* World, UUserWidget* Widge
 	return false;
 }
 
-void FVPFullScreenUserWidget_Viewport::Hide(UWorld* World)
+void FViewportWidgetOverlay_Viewport::Hide(UWorld* World)
 {
 	TSharedPtr<SConstraintCanvas> FullScreenWidgetPinned = FullScreenCanvasWidget.Pin();
 	if (FullScreenWidgetPinned.IsValid())
@@ -179,29 +178,29 @@ void FVPFullScreenUserWidget_Viewport::Hide(UWorld* World)
 }
 
 /////////////////////////////////////////////////////
-// FVPFullScreenUserWidget_PostProcess
+// FViewportWidgetOverlay_PostProcess
 
 
 
 /////////////////////////////////////////////////////
 // UVPFullScreenUserWidget
 
-UVPFullScreenUserWidget::UVPFullScreenUserWidget(const FObjectInitializer& ObjectInitializer)
+UViewportWidgetOverlay::UViewportWidgetOverlay(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, CurrentDisplayType(EVPWidgetDisplayType::Inactive)
+	, CurrentDisplayType(EViewportWidgetOverlay_DisplayType::Inactive)
 	, bDisplayRequested(false)
 {
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> PostProcessMaterial_Finder(TEXT("/VirtualProductionUtilities/Materials/WidgetPostProcessMaterial"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> PostProcessMaterial_Finder(TEXT("/ViewportWidgetOverlay/Materials/WidgetPostProcessMaterial"));
 	PostProcessDisplayTypeWithBlendMaterial.PostProcessMaterial = PostProcessMaterial_Finder.Object;
 }
 
-void UVPFullScreenUserWidget::BeginDestroy()
+void UViewportWidgetOverlay::BeginDestroy()
 {
 	Hide();
 	Super::BeginDestroy();
 }
 
-bool UVPFullScreenUserWidget::ShouldDisplay(UWorld* InWorld) const
+bool UViewportWidgetOverlay::ShouldDisplay(UWorld* InWorld) const
 {
 #if UE_SERVER
 	return false;
@@ -211,11 +210,11 @@ bool UVPFullScreenUserWidget::ShouldDisplay(UWorld* InWorld) const
 		return false;
 	}
 
-	return GetDisplayType(InWorld) != EVPWidgetDisplayType::Inactive;
+	return GetDisplayType(InWorld) != EViewportWidgetOverlay_DisplayType::Inactive;
 #endif //!UE_SERVER
 }
 
-EVPWidgetDisplayType UVPFullScreenUserWidget::GetDisplayType(UWorld* InWorld) const
+EViewportWidgetOverlay_DisplayType UViewportWidgetOverlay::GetDisplayType(UWorld* InWorld) const
 {
 	if (InWorld)
 	{
@@ -234,15 +233,15 @@ EVPWidgetDisplayType UVPFullScreenUserWidget::GetDisplayType(UWorld* InWorld) co
 		}
 #endif // WITH_EDITOR
 	}
-	return EVPWidgetDisplayType::Inactive;
+	return EViewportWidgetOverlay_DisplayType::Inactive;
 }
 
-bool UVPFullScreenUserWidget::IsDisplayed() const
+bool UViewportWidgetOverlay::IsDisplayed() const
 {
-	return CurrentDisplayType != EVPWidgetDisplayType::Inactive;
+	return CurrentDisplayType != EViewportWidgetOverlay_DisplayType::Inactive;
 }
 
-void UVPFullScreenUserWidget::SetWidgetClass(TSubclassOf<UUserWidget> InWidgetClass)
+void UViewportWidgetOverlay::SetWidgetClass(TSubclassOf<UUserWidget> InWidgetClass)
 {
 	if (ensure(!IsDisplayed()))
 	{
@@ -250,20 +249,20 @@ void UVPFullScreenUserWidget::SetWidgetClass(TSubclassOf<UUserWidget> InWidgetCl
 	}
 }
 
-FVPFullScreenUserWidget_PostProcessBase* UVPFullScreenUserWidget::GetPostProcessDisplayTypeSettingsFor(EVPWidgetDisplayType Type)
+FViewportWidgetOverlay_PostProcessBase* UViewportWidgetOverlay::GetPostProcessDisplayTypeSettingsFor(EViewportWidgetOverlay_DisplayType Type)
 {
-	return const_cast<FVPFullScreenUserWidget_PostProcessBase*>(const_cast<const UVPFullScreenUserWidget*>(this)->GetPostProcessDisplayTypeSettingsFor(Type));
+	return const_cast<FViewportWidgetOverlay_PostProcessBase*>(const_cast<const UViewportWidgetOverlay*>(this)->GetPostProcessDisplayTypeSettingsFor(Type));
 }
 
-const FVPFullScreenUserWidget_PostProcessBase* UVPFullScreenUserWidget::GetPostProcessDisplayTypeSettingsFor(EVPWidgetDisplayType Type) const
+const FViewportWidgetOverlay_PostProcessBase* UViewportWidgetOverlay::GetPostProcessDisplayTypeSettingsFor(EViewportWidgetOverlay_DisplayType Type) const
 {
 	switch (Type)
 	{
-	case EVPWidgetDisplayType::PostProcessWithBlendMaterial: return &PostProcessDisplayTypeWithBlendMaterial;
-	case EVPWidgetDisplayType::PostProcessSceneViewExtension: return &PostProcessWithSceneViewExtensions;
+	case EViewportWidgetOverlay_DisplayType::PostProcessWithBlendMaterial: return &PostProcessDisplayTypeWithBlendMaterial;
+	case EViewportWidgetOverlay_DisplayType::PostProcessSceneViewExtension: return &PostProcessWithSceneViewExtensions;
 		
-	case EVPWidgetDisplayType::Inactive: // Fall-through
-	case EVPWidgetDisplayType::Viewport: 
+	case EViewportWidgetOverlay_DisplayType::Inactive: // Fall-through
+	case EViewportWidgetOverlay_DisplayType::Viewport: 
 		ensureMsgf(false, TEXT("GetPostProcessDisplayTypeSettingsFor should only be called with PostProcessWithBlendMaterial or PostProcessSceneViewExtension"));
 		break;
 	default:
@@ -272,7 +271,7 @@ const FVPFullScreenUserWidget_PostProcessBase* UVPFullScreenUserWidget::GetPostP
 	return nullptr;
 }
 
-bool UVPFullScreenUserWidget::Display(UWorld* InWorld)
+bool UViewportWidgetOverlay::Display(UWorld* InWorld)
 {
 	bDisplayRequested = true;
 	World = InWorld;
@@ -280,7 +279,7 @@ bool UVPFullScreenUserWidget::Display(UWorld* InWorld)
 #if WITH_EDITOR
 	if (!EditorTargetViewport.IsValid() && !World->IsGameWorld())
 	{
-		UE_LOG(LogVPUtilities, Log, TEXT("No TargetViewport set. Defaulting to FLevelEditorModule::GetFirstActiveLevelViewport."))
+		UE_LOG(LogViewportWidgetOverlay, Log, TEXT("No TargetViewport set. Defaulting to FLevelEditorModule::GetFirstActiveLevelViewport."))
 		if (FModuleManager::Get().IsModuleLoaded(NAME_LevelEditorName))
 		{
 			FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(NAME_LevelEditorName);
@@ -290,7 +289,7 @@ bool UVPFullScreenUserWidget::Display(UWorld* InWorld)
 
 		if (!EditorTargetViewport.IsValid())
 		{
-			UE_LOG(LogVPUtilities, Error, TEXT("FLevelEditorModule::GetFirstActiveLevelViewport found no level viewport. UVPFullScreenUserWidget will not display."))
+			UE_LOG(LogViewportWidgetOverlay, Error, TEXT("FLevelEditorModule::GetFirstActiveLevelViewport found no level viewport. UVPFullScreenUserWidget will not display."))
 			return false;
 		}
 	}
@@ -300,37 +299,37 @@ bool UVPFullScreenUserWidget::Display(UWorld* InWorld)
 #endif
 
 	bool bWasAdded = false;
-	if (InWorld && WidgetClass && ShouldDisplay(InWorld) && CurrentDisplayType == EVPWidgetDisplayType::Inactive)
+	if (InWorld && WidgetClass && ShouldDisplay(InWorld) && CurrentDisplayType == EViewportWidgetOverlay_DisplayType::Inactive)
 	{
 		const bool bCreatedWidget = InitWidget();
 		if (!bCreatedWidget)
 		{
-			UE_LOG(LogVPUtilities, Error, TEXT("Failed to create subwidget for UVPFullScreenUserWidget."));
+			UE_LOG(LogViewportWidgetOverlay, Error, TEXT("Failed to create subwidget for UVPFullScreenUserWidget."));
 			return false;
 		}
 		
 		CurrentDisplayType = GetDisplayType(InWorld);
-		TAttribute<float> GetDpiScaleAttribute = TAttribute<float>::CreateLambda([WeakThis = TWeakObjectPtr<UVPFullScreenUserWidget>(this)]()
+		TAttribute<float> GetDpiScaleAttribute = TAttribute<float>::CreateLambda([WeakThis = TWeakObjectPtr<UViewportWidgetOverlay>(this)]()
 		{
 			return WeakThis.IsValid() ? WeakThis->GetViewportDPIScale() : 1.f;
 		});
-		if (CurrentDisplayType == EVPWidgetDisplayType::Viewport)
+		if (CurrentDisplayType == EViewportWidgetOverlay_DisplayType::Viewport)
 		{
 			bWasAdded = ViewportDisplayType.Display(InWorld, Widget, MoveTemp(GetDpiScaleAttribute));
 		}
-		else if (CurrentDisplayType == EVPWidgetDisplayType::PostProcessWithBlendMaterial)
+		else if (CurrentDisplayType == EViewportWidgetOverlay_DisplayType::PostProcessWithBlendMaterial)
 		{
 			bWasAdded = PostProcessDisplayTypeWithBlendMaterial.Display(InWorld, Widget, MoveTemp(GetDpiScaleAttribute));
 		}
-		else if (CurrentDisplayType == EVPWidgetDisplayType::PostProcessSceneViewExtension)
+		else if (CurrentDisplayType == EViewportWidgetOverlay_DisplayType::PostProcessSceneViewExtension)
 		{
 			bWasAdded = PostProcessWithSceneViewExtensions.Display(InWorld, Widget, MoveTemp(GetDpiScaleAttribute));
 		}
 
 		if (bWasAdded)
 		{
-			FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &UVPFullScreenUserWidget::OnLevelRemovedFromWorld);
-			FWorldDelegates::OnWorldCleanup.AddUObject(this, &UVPFullScreenUserWidget::OnWorldCleanup);
+			FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &UViewportWidgetOverlay::OnLevelRemovedFromWorld);
+			FWorldDelegates::OnWorldCleanup.AddUObject(this, &UViewportWidgetOverlay::OnWorldCleanup);
 
 			VPFullScreenUserWidgetPrivate::FWorldCleanupListener::Get()->AddWidget(this);
 		}
@@ -339,28 +338,28 @@ bool UVPFullScreenUserWidget::Display(UWorld* InWorld)
 	return bWasAdded;
 }
 
-void UVPFullScreenUserWidget::Hide()
+void UViewportWidgetOverlay::Hide()
 {
 	bDisplayRequested = false;
 
-	if (CurrentDisplayType != EVPWidgetDisplayType::Inactive)
+	if (CurrentDisplayType != EViewportWidgetOverlay_DisplayType::Inactive)
 	{
 		ReleaseWidget();
 
 		UWorld* WorldInstance = World.Get();
-		if (CurrentDisplayType == EVPWidgetDisplayType::Viewport)
+		if (CurrentDisplayType == EViewportWidgetOverlay_DisplayType::Viewport)
 		{
 			ViewportDisplayType.Hide(WorldInstance);
 		}
-		else if (CurrentDisplayType == EVPWidgetDisplayType::PostProcessWithBlendMaterial)
+		else if (CurrentDisplayType == EViewportWidgetOverlay_DisplayType::PostProcessWithBlendMaterial)
 		{
 			PostProcessDisplayTypeWithBlendMaterial.Hide(WorldInstance);
 		}
-		else if (CurrentDisplayType == EVPWidgetDisplayType::PostProcessSceneViewExtension)
+		else if (CurrentDisplayType == EViewportWidgetOverlay_DisplayType::PostProcessSceneViewExtension)
 		{
 			PostProcessWithSceneViewExtensions.Hide(WorldInstance);
 		}
-		CurrentDisplayType = EVPWidgetDisplayType::Inactive;
+		CurrentDisplayType = EViewportWidgetOverlay_DisplayType::Inactive;
 	}
 
 	FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
@@ -369,40 +368,40 @@ void UVPFullScreenUserWidget::Hide()
 	World.Reset();
 }
 
-void UVPFullScreenUserWidget::Tick(float DeltaSeconds)
+void UViewportWidgetOverlay::Tick(float DeltaSeconds)
 {
-	if (CurrentDisplayType != EVPWidgetDisplayType::Inactive)
+	if (CurrentDisplayType != EViewportWidgetOverlay_DisplayType::Inactive)
 	{
 		UWorld* CurrentWorld = World.Get();
 		if (CurrentWorld == nullptr)
 		{
 			Hide();
 		}
-		else if (CurrentDisplayType == EVPWidgetDisplayType::PostProcessWithBlendMaterial)
+		else if (CurrentDisplayType == EViewportWidgetOverlay_DisplayType::PostProcessWithBlendMaterial)
 		{
 			PostProcessDisplayTypeWithBlendMaterial.Tick(CurrentWorld, DeltaSeconds);
 		}
-		else if (CurrentDisplayType == EVPWidgetDisplayType::PostProcessSceneViewExtension)
+		else if (CurrentDisplayType == EViewportWidgetOverlay_DisplayType::PostProcessSceneViewExtension)
 		{
 			PostProcessWithSceneViewExtensions.Tick(CurrentWorld, DeltaSeconds);
 		}
 	}
 }
 
-void UVPFullScreenUserWidget::SetDisplayTypes(EVPWidgetDisplayType InEditorDisplayType, EVPWidgetDisplayType InGameDisplayType, EVPWidgetDisplayType InPIEDisplayType)
+void UViewportWidgetOverlay::SetDisplayTypes(EViewportWidgetOverlay_DisplayType InEditorDisplayType, EViewportWidgetOverlay_DisplayType InGameDisplayType, EViewportWidgetOverlay_DisplayType InPIEDisplayType)
 {
 	EditorDisplayType = InEditorDisplayType;
 	GameDisplayType = InGameDisplayType;
 	PIEDisplayType = InPIEDisplayType;
 }
 
-void UVPFullScreenUserWidget::SetCustomPostProcessSettingsSource(TWeakObjectPtr<UObject> InCustomPostProcessSettingsSource)
+void UViewportWidgetOverlay::SetCustomPostProcessSettingsSource(TWeakObjectPtr<UObject> InCustomPostProcessSettingsSource)
 {
 	PostProcessDisplayTypeWithBlendMaterial.SetCustomPostProcessSettingsSource(InCustomPostProcessSettingsSource);
 }
 
 #if WITH_EDITOR
-void UVPFullScreenUserWidget::SetEditorTargetViewport(TWeakPtr<FSceneViewport> InTargetViewport)
+void UViewportWidgetOverlay::SetEditorTargetViewport(TWeakPtr<FSceneViewport> InTargetViewport)
 {
 	EditorTargetViewport = InTargetViewport;
 	ViewportDisplayType.EditorTargetViewport = InTargetViewport;
@@ -410,7 +409,7 @@ void UVPFullScreenUserWidget::SetEditorTargetViewport(TWeakPtr<FSceneViewport> I
 	PostProcessWithSceneViewExtensions.EditorTargetViewport = InTargetViewport;
 }
 
-void UVPFullScreenUserWidget::ResetEditorTargetViewport()
+void UViewportWidgetOverlay::ResetEditorTargetViewport()
 {
 	EditorTargetViewport.Reset();
 	ViewportDisplayType.EditorTargetViewport.Reset();
@@ -419,7 +418,7 @@ void UVPFullScreenUserWidget::ResetEditorTargetViewport()
 }
 #endif
 
-bool UVPFullScreenUserWidget::InitWidget()
+bool UViewportWidgetOverlay::InitWidget()
 {
 	const bool bCanCreate = !Widget && WidgetClass && ensure(World.Get()) && FSlateApplication::IsInitialized();
 	if (!bCanCreate)
@@ -429,7 +428,7 @@ bool UVPFullScreenUserWidget::InitWidget()
 
 	// Could fail e.g. if the class has been marked deprecated or abstract.
 	Widget = CreateWidget(World.Get(), WidgetClass);
-	UE_CLOG(!Widget, LogVPUtilities, Warning, TEXT("Failed to create widget with class %s. Review the log for more info."), *WidgetClass->GetPathName())
+	UE_CLOG(!Widget, LogViewportWidgetOverlay, Warning, TEXT("Failed to create widget with class %s. Review the log for more info."), *WidgetClass->GetPathName())
 	if (Widget)
 	{
 		Widget->SetFlags(RF_Transient);
@@ -438,12 +437,12 @@ bool UVPFullScreenUserWidget::InitWidget()
 	return Widget != nullptr;
 }
 
-void UVPFullScreenUserWidget::ReleaseWidget()
+void UViewportWidgetOverlay::ReleaseWidget()
 {
 	Widget = nullptr;
 }
 
-void UVPFullScreenUserWidget::OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld)
+void UViewportWidgetOverlay::OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld)
 {
 	// If the InLevel is invalid, then the entire world is about to disappear.
 	//Hide the widget to clear the memory and reference to the world it may hold.
@@ -453,7 +452,7 @@ void UVPFullScreenUserWidget::OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* I
 	}
 }
 
-void UVPFullScreenUserWidget::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources)
+void UViewportWidgetOverlay::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources)
 {
 	if (IsDisplayed() && World == InWorld)
 	{
@@ -461,7 +460,7 @@ void UVPFullScreenUserWidget::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded
 	}
 }
 
-FVector2D UVPFullScreenUserWidget::FindSceneViewportSize()
+FVector2D UViewportWidgetOverlay::FindSceneViewportSize()
 {
 	ensure(World.IsValid());
 	
@@ -493,13 +492,13 @@ FVector2D UVPFullScreenUserWidget::FindSceneViewportSize()
 	return FVector2d::ZeroVector;
 }
 
-float UVPFullScreenUserWidget::GetViewportDPIScale()
+float UViewportWidgetOverlay::GetViewportDPIScale()
 {
 	float UIScale = 1.0f;
 	float PlatformScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(10.0f, 10.0f);
 
 	UWorld* CurrentWorld = World.Get();
-	if ((CurrentDisplayType == EVPWidgetDisplayType::Viewport) && CurrentWorld && (CurrentWorld->WorldType == EWorldType::Game || CurrentWorld->WorldType == EWorldType::PIE))
+	if ((CurrentDisplayType == EViewportWidgetOverlay_DisplayType::Viewport) && CurrentWorld && (CurrentWorld->WorldType == EWorldType::Game || CurrentWorld->WorldType == EWorldType::PIE))
 	{
 		// If we are in Game or PIE in Viewport display mode, the GameLayerManager will scale correctly so just return the Platform Scale
 		UIScale = PlatformScale;
@@ -516,23 +515,23 @@ float UVPFullScreenUserWidget::GetViewportDPIScale()
 
 #if WITH_EDITOR
 
-void UVPFullScreenUserWidget::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UViewportWidgetOverlay::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	FProperty* Property = PropertyChangedEvent.MemberProperty;
 
 	if (Property && PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 	{
-		static FName NAME_WidgetClass = GET_MEMBER_NAME_CHECKED(UVPFullScreenUserWidget, WidgetClass);
-		static FName NAME_EditorDisplayType = GET_MEMBER_NAME_CHECKED(UVPFullScreenUserWidget, EditorDisplayType);
-		static FName NAME_PostProcessMaterial = GET_MEMBER_NAME_CHECKED(FVPFullScreenUserWidget_PostProcess, PostProcessMaterial);
-		static FName NAME_WidgetDrawSize = GET_MEMBER_NAME_CHECKED(FVPFullScreenUserWidget_PostProcess, WidgetDrawSize);
-		static FName NAME_WindowFocusable = GET_MEMBER_NAME_CHECKED(FVPFullScreenUserWidget_PostProcess, bWindowFocusable);
-		static FName NAME_WindowVisibility = GET_MEMBER_NAME_CHECKED(FVPFullScreenUserWidget_PostProcess, WindowVisibility);
-		static FName NAME_ReceiveHardwareInput = GET_MEMBER_NAME_CHECKED(FVPFullScreenUserWidget_PostProcess, bReceiveHardwareInput);
-		static FName NAME_RenderTargetBackgroundColor = GET_MEMBER_NAME_CHECKED(FVPFullScreenUserWidget_PostProcess, RenderTargetBackgroundColor);
-		static FName NAME_RenderTargetBlendMode = GET_MEMBER_NAME_CHECKED(FVPFullScreenUserWidget_PostProcess, RenderTargetBlendMode);
-		static FName NAME_PostProcessTintColorAndOpacity = GET_MEMBER_NAME_CHECKED(FVPFullScreenUserWidget_PostProcess, PostProcessTintColorAndOpacity);
-		static FName NAME_PostProcessOpacityFromTexture = GET_MEMBER_NAME_CHECKED(FVPFullScreenUserWidget_PostProcess, PostProcessOpacityFromTexture);
+		static FName NAME_WidgetClass = GET_MEMBER_NAME_CHECKED(UViewportWidgetOverlay, WidgetClass);
+		static FName NAME_EditorDisplayType = GET_MEMBER_NAME_CHECKED(UViewportWidgetOverlay, EditorDisplayType);
+		static FName NAME_PostProcessMaterial = GET_MEMBER_NAME_CHECKED(FViewportWidgetOverlay_PostProcess, PostProcessMaterial);
+		static FName NAME_WidgetDrawSize = GET_MEMBER_NAME_CHECKED(FViewportWidgetOverlay_PostProcess, WidgetDrawSize);
+		static FName NAME_WindowFocusable = GET_MEMBER_NAME_CHECKED(FViewportWidgetOverlay_PostProcess, bWindowFocusable);
+		static FName NAME_WindowVisibility = GET_MEMBER_NAME_CHECKED(FViewportWidgetOverlay_PostProcess, WindowVisibility);
+		static FName NAME_ReceiveHardwareInput = GET_MEMBER_NAME_CHECKED(FViewportWidgetOverlay_PostProcess, bReceiveHardwareInput);
+		static FName NAME_RenderTargetBackgroundColor = GET_MEMBER_NAME_CHECKED(FViewportWidgetOverlay_PostProcess, RenderTargetBackgroundColor);
+		static FName NAME_RenderTargetBlendMode = GET_MEMBER_NAME_CHECKED(FViewportWidgetOverlay_PostProcess, RenderTargetBlendMode);
+		static FName NAME_PostProcessTintColorAndOpacity = GET_MEMBER_NAME_CHECKED(FViewportWidgetOverlay_PostProcess, PostProcessTintColorAndOpacity);
+		static FName NAME_PostProcessOpacityFromTexture = GET_MEMBER_NAME_CHECKED(FViewportWidgetOverlay_PostProcess, PostProcessOpacityFromTexture);
 
 		if (Property->GetFName() == NAME_WidgetClass
 			|| Property->GetFName() == NAME_EditorDisplayType

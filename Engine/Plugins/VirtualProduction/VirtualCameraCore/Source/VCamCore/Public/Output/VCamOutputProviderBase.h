@@ -8,7 +8,7 @@
 #include "Output/Data/VCamStringPrompt.h"
 #include "UI/WidgetSnapshots.h"
 #include "Util/OutputProviderUtils.h"
-#include "Widgets/VPFullScreenUserWidget.h"
+#include "ViewportWidgetOverlay.h"
 #include "VCamOutputProviderBase.generated.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogVCamOutputProvider, Log, All);
@@ -20,7 +20,7 @@ class UGameplayViewTargetPolicy;
 class UUserWidget;
 class UVCamComponent;
 class UVCamWidget;
-class UVPFullScreenUserWidget;
+class UViewportWidgetOverlay;
 
 #if WITH_EDITOR
 struct FEditorViewportViewModifierParams;
@@ -128,7 +128,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Output")
 	UVCamComponent* GetVCamComponent() const;
-	UVPFullScreenUserWidget* GetUMGWidget() { return UMGWidget; };
+	UViewportWidgetOverlay* GetUMGWidget() { return UMGWidget; };
 
 	/** Utility that gets the owning VCam component and gets another output provider by its index. */
 	UVCamOutputProviderBase* GetOtherOutputProviderByIndex(int32 Index) const { return UE::VCamCore::GetOtherOutputProviderByIndex(*this, Index); }
@@ -207,7 +207,7 @@ protected:
 
 	/** Defines how the overlay widget should be added to the viewport. This should set as early as possible: in the constructor. */
 	UPROPERTY(Transient)
-	EVPWidgetDisplayType DisplayType = EVPWidgetDisplayType::Inactive;
+	EViewportWidgetOverlay_DisplayType DisplayType = EViewportWidgetOverlay_DisplayType::Inactive;
 	
 	/**
 	 * In game worlds, such as PIE or shipped games, determines which a player controller whose view target should be set to the owning cine camera.
@@ -259,7 +259,7 @@ protected:
 	/** If PreReapplyViewport returned EVCamViewportChangeReply::ApplyViewportChange, then this function is called after the UMG widget has been placed in the new target viewport. */
 	virtual void PostReapplyViewport() {}
 	
-	UVPFullScreenUserWidget* GetUMGWidget() const { return UMGWidget; }
+	UViewportWidgetOverlay* GetUMGWidget() const { return UMGWidget; }
 
 private:
 	
@@ -294,7 +294,7 @@ private:
 
 	/** Valid when active and if UMGClass is valid. */
 	UPROPERTY(Transient, NonTransactional)
-	TObjectPtr<UVPFullScreenUserWidget> UMGWidget = nullptr;
+	TObjectPtr<UViewportWidgetOverlay> UMGWidget = nullptr;
 
 #if WITH_EDITORONLY_DATA
 	/** We call UVPFullScreenUserWidget::SetCustomPostProcessSettingsSource(this), which will cause these settings to be discovered. They are later passed down to FEditorViewportViewModifierDelegate. */
