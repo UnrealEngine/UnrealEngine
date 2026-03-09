@@ -40,6 +40,16 @@ static FAutoConsoleVariableRef CVar_IaxAllowPartialContentRequests(
 	TEXT("Enable/disable the use of partial content http requests")
 );
 
+/**
+ * Use CA root certificates from the system store if available.
+ */
+bool GUseSystemCaStore = false;
+static FAutoConsoleVariableRef CVar_IaxUseSystemCaStore(
+	TEXT("iax.HttpUseSystemCaStore"),
+	GUseSystemCaStore,
+	TEXT("Load root certificates from the system store (if available)")
+);
+
 ///////////////////////////////////////////////////////////////////////////////
 
 FIoBuffer JoinIoBuffers(const FIoBuffer& LHS, const FIoBuffer& RHS)
@@ -102,6 +112,18 @@ FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded)
 			if (GConfig != nullptr)
 			{
 				GConfig->GetBool(CertSection, CertKey, bVerifyPeer, GEngineIni);
+			}
+
+			if (GUseSystemCaStore)
+			{
+				FCertRoots CaRoots(FMemoryView{});
+				if (CaRoots.IsValid())
+				{
+					uint32 NumCerts = CaRoots.Num();
+					FCertRoots::SetDefault(MoveTemp(CaRoots));
+					UE_LOG(LogIoStoreOnDemand, Display, TEXT("Loaded %u certificates from system"), NumCerts);
+					return;
+				}
 			}
 
 			// Open the certs file

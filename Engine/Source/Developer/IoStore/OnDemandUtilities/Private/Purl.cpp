@@ -23,9 +23,20 @@ namespace UE::IoStore::Tool
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-static void LoadCaCerts()
+static void LoadCaCerts(bool bSystemStore)
 {
 	using namespace UE::IoStore::HTTP;
+
+	if (bSystemStore)
+	{
+		FMemoryView NoData;
+		FCertRoots CaRoots(NoData);
+		if (CaRoots.IsValid())
+		{
+			FCertRoots::SetDefault(MoveTemp(CaRoots));
+			return;
+		}
+	}
 
 	IFileManager& Ifm = IFileManager::Get();
 	FString PemPath = FPaths::EngineContentDir() / TEXT("Certificates/ThirdParty/cacert.pem");
@@ -56,7 +67,10 @@ static int32 PurlCommandEntry(const FContext& Context)
 
 	using namespace UE::IoStore::HTTP;
 
-	LoadCaCerts();
+	{
+		bool bSystemStore = Context.Get<bool>(TEXT("-SystemCA"));
+		LoadCaCerts(bSystemStore);
+	}
 
 	FStringView Url = Context.Get<FStringView>(TEXT("Url"));
 	auto AnsiUrl = StringCast<ANSICHAR>(Url.GetData(), Url.Len());
@@ -163,6 +177,7 @@ static FCommand PurlCommand(
 		TArgument<FStringView>(TEXT("Url"), TEXT("Url to download")),
 		TArgument<FStringView>(TEXT("-Method"), TEXT("Request method")),
 		TArgument<bool>(TEXT("-Redirect"), TEXT("Follow 30x redirects")),
+		TArgument<bool>(TEXT("-SystemCA"), TEXT("Load certificates from system CA store")),
 		TArgument<bool>(TEXT("-HttpTwo"), TEXT("Use HTTP/2")),
 		TArgument<int32>(TEXT("-BufSize"), TEXT("Recv buffer size in KiB")),
 		TArgument<uint32>(TEXT("-Throttle"), TEXT("Bandwidth throttle in KiB/s")),
