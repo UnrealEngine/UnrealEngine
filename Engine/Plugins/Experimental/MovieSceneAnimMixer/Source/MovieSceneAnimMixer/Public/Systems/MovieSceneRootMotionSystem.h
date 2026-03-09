@@ -16,6 +16,17 @@ class UMovieSceneAnimMixerSystem;
 class UMovieSceneRootMotionSection;
 class UMovieSceneRootMotionSystem;
 
+// Which bone to extract root motion from in the pose
+UENUM()
+enum class EMovieSceneRootMotionSource : uint8
+{
+	// Extract root motion from skeleton bone 0 (standard root motion)
+	RootBone,
+	// Auto-detect the first child of root that has animation data.
+	// Use when the root bone is static and locomotion lives on a child bone.
+	FirstAnimatedChild,
+};
+
 // Enum describing what space that root motion should be applied in.
 UENUM()
 enum class EMovieSceneRootMotionSpace : uint8
@@ -77,6 +88,7 @@ struct FMovieSceneRootMotionSettings
 	// What space to apply root motion in. Defaults to animation space.
 	EMovieSceneRootMotionSpace RootMotionSpace = EMovieSceneRootMotionSpace::AnimationSpace;
 	EMovieSceneRootMotionTransformMode TransformMode = EMovieSceneRootMotionTransformMode::Offset;
+	EMovieSceneRootMotionSource RootMotionSource = EMovieSceneRootMotionSource::RootBone;
 	ESwapRootBone LegacySwapRootBone = ESwapRootBone::SwapRootBone_None;
 
 	uint8 bHasRootMotionOverride : 1 = 0;
@@ -231,6 +243,30 @@ struct FAnimNextSetRootTransformAttributeTask : public FAnimNextEvaluationTask
 	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	FTransform Transform;
+};
+
+// Generic root motion extraction task. Reads the top keyframe's pose,
+// extracts root motion from either the root bone or the first animated
+// child of root based on the Source setting, and stores the transform as a
+// RootTransformAttribute. For the root bone, the bone is zeroed in the
+// pose. For a child bone, the delta from the reference pose is extracted
+// and the bone is restored to its reference transform.
+// Inserted into an entry mixer program after the section's eval task and
+// before the space conversion task.
+USTRUCT()
+struct FAnimNextExtractRootMotionTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FAnimNextExtractRootMotionTask)
+
+	FAnimNextExtractRootMotionTask() = default;
+
+	static FAnimNextExtractRootMotionTask Make(EMovieSceneRootMotionSource InSource);
+
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+
+	EMovieSceneRootMotionSource Source = EMovieSceneRootMotionSource::RootBone;
 };
 
 // Takes in evaluation tasks on mixers.

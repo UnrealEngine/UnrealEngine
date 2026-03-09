@@ -44,33 +44,27 @@ static FTransform ComputeMatchOffset(
 		FQuat SecBoneQuat = SectionBoneCS.GetRotation();
 		UnderlyingBoneQuat.EnforceShortestArcWith(SecBoneQuat);
 
-		FRotator UnderlyingBoneRot(FRotator::MakeFromEuler(EulerFromQuat(UnderlyingBoneQuat, RotationOrder)));
-		FRotator SecBoneRot(FRotator::MakeFromEuler(EulerFromQuat(SecBoneQuat, RotationOrder)));
-		SecBoneRot.SetClosestToMe(UnderlyingBoneRot);
+		// Decompose the delta between the two quaternions to Euler (the delta is small, avoiding gimbal lock),
+		// zero unmatched axes, and recompose.
+		FQuat FullDelta = SecBoneQuat.Inverse() * UnderlyingBoneQuat;
+		FullDelta.Normalize();
+		FVector DeltaEuler = EulerFromQuat(FullDelta, RotationOrder);
 
 		if (!Settings.bMatchRotationZ)
 		{
-			UnderlyingBoneRot.Yaw = SecBoneRot.Yaw;
+			DeltaEuler.Z = 0.0;
 		}
 		if (!Settings.bMatchRotationY)
 		{
-			UnderlyingBoneRot.Pitch = SecBoneRot.Pitch;
+			DeltaEuler.Y = 0.0;
 		}
 		if (!Settings.bMatchRotationX)
 		{
-			UnderlyingBoneRot.Roll = SecBoneRot.Roll;
+			DeltaEuler.X = 0.0;
 		}
 
-		FQuat AdjustedUnderlyingBoneQuat = QuatFromEuler(UnderlyingBoneRot.Euler(), RotationOrder);
-		DeltaRot = SecBoneQuat.Inverse() * AdjustedUnderlyingBoneQuat;
-
-		// The Euler round-trip can produce -Q instead of Q (quaternion double
-		// cover). Both represent the same rotation, but negative W causes
-		// FTransform to interpret it as a 180° flip. Enforce positive W.
-		if (DeltaRot.W < 0.0)
-		{
-			DeltaRot = -DeltaRot;
-		}
+		DeltaRot = QuatFromEuler(DeltaEuler, RotationOrder);
+		DeltaRot.Normalize();
 	}
 
 	// Predict where the bone would be after applying just the rotation offset.

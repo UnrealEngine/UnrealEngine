@@ -430,15 +430,16 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::UAF::FEvaluationVM&
 		FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(bIsAdditive);
 
 		const bool bUseRawData = FDecompressionTools::ShouldUseRawData(AnimSequencePtr, ExtractionContext);
-		const bool bUseRootMotion = AnimSequencePtr->bEnableRootMotion;
-
-		TOptional<FTransform> RootBoneTransform;
-		const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
 
 		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 		{
 			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, Keyframe.Pose, bUseRawData);
 
+			// Legacy root motion override: the common animation track pre-computes root motion
+			// transforms and passes them in via RootMotionOverride. Apply the override to the
+			// appropriate bone and store it as the RootTransformAttribute directly. This sets
+			// the attribute so FAnimNextExtractRootMotionTask (which runs later) will skip
+			// re-extraction.
 			if (AnimationData.RootMotionOverride.IsSet())
 			{
 				int32 PoseIndex = INDEX_NONE;
@@ -454,21 +455,43 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::UAF::FEvaluationVM&
 				{
 					Keyframe.Pose.LocalTransformsView[PoseIndex] = AnimationData.RootMotionOverride->RootMotion;
 				}
-			}
 
-			// Extract the root motion if we've chosen that option
-			if (bUseRootMotion)
-			{
-#if WITH_EDITOR
-				// If we've locked roots, the root won't hold any transform. We'll extract it later below.
-				if (!AnimSequencePtr->bForceRootLock)
+				FTransformAnimationAttribute* RootMotionAttribute = Keyframe.Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
+				FFloatAnimationAttribute* RootMotionWeight = Keyframe.Attributes.FindOrAdd<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
+				RootMotionAttribute->Value = AnimationData.RootMotionOverride->RootMotion;
+				RootMotionWeight->Value = 1.f;
+
+				const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+				if (RootIndex != INDEX_NONE)
 				{
-#endif
-					RootBoneTransform = Keyframe.Pose.LocalTransformsView[RootIndex];
-#if WITH_EDITOR
+					Keyframe.Pose.LocalTransformsView[RootIndex] = FTransform::Identity;
 				}
-#endif
 			}
+#if WITH_EDITOR
+			// When bForceRootLock is true, the decompressor locks bone 0 to the
+			// reference pose so the actual root motion is not in the pose data.
+			// Pre-extract it from the raw track data so FAnimNextExtractRootMotionTask
+			// doesn't need access to the UAnimSequence. This only affects bone 0 as
+			// child bones are not locked, so FirstAnimatedChild extraction from the
+			// pose still works correctly.
+			else if (AnimSequencePtr->bForceRootLock && AnimSequencePtr->bEnableRootMotion)
+			{
+				FAnimExtractContext ExtractContext(AnimationData.ToPosition);
+				ExtractContext.bIgnoreRootLock = true;
+				FTransform RootTrackTransform = AnimSequencePtr->ExtractRootTrackTransform(ExtractContext, nullptr);
+
+				FTransformAnimationAttribute* RootMotionAttribute = Keyframe.Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
+				FFloatAnimationAttribute* RootMotionWeight = Keyframe.Attributes.FindOrAdd<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
+				RootMotionAttribute->Value = RootTrackTransform;
+				RootMotionWeight->Value = 1.f;
+
+				const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+				if (RootIndex != INDEX_NONE)
+				{
+					Keyframe.Pose.LocalTransformsView[RootIndex] = FTransform::Identity;
+				}
+			}
+#endif
 		}
 
 		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))
@@ -479,44 +502,6 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::UAF::FEvaluationVM&
 		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes))
 		{
 			FDecompressionTools::GetAnimationAttributes(AnimSequencePtr, ExtractionContext, Keyframe.Pose.GetRefPose(), Keyframe.Attributes, bUseRawData);
-		}
-
-		// Trajectory is currently held as an attribute
-		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
-		{
-			// We intentionally do not use IAnimRootMotionProvider here to sample root motion:
-			//     We don't want to emit and blend RootMotionDelta attributes for every pose in the mixer,
-			//     we want to blend absolute RootMotionTransform attributes, and emit the final RootMotionDelta
-			//     attribute once, after all blending has been performed. This allows us to blend seamlessly with
-			//     world-space transforms from gamplay
-
-			// If we haven't already grabbed the root transform, grab it here in case we're not doing the full bone sample
-			if (!RootBoneTransform.IsSet())
-			{
-				if (AnimationData.RootMotionOverride.IsSet())
-				{
-					RootBoneTransform = AnimationData.RootMotionOverride->RootMotion;
-				}
-				else if (bUseRootMotion)
-				{
-					FAnimExtractContext ExtractContext(AnimationData.ToPosition);
-#if WITH_EDITOR
-					ExtractContext.bIgnoreRootLock = true;
-#endif
-					RootBoneTransform = AnimSequencePtr->ExtractRootTrackTransform(ExtractContext, nullptr);
-				}
-			}
-		}
-
-		if (RootBoneTransform.IsSet())
-		{
-			Keyframe.Pose.LocalTransformsView[RootIndex] = FTransform::Identity;
-
-			FTransformAnimationAttribute* RootMotionAttribute        = Keyframe.Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
-			FFloatAnimationAttribute*     RootMotionWeight           = Keyframe.Attributes.FindOrAdd<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
-
-			RootMotionAttribute->Value = RootBoneTransform.GetValue();
-			RootMotionWeight->Value = 1.f;
 		}
 
 		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));

@@ -47,6 +47,9 @@ UMovieSceneRootMotionSettingsDecoration::UMovieSceneRootMotionSettingsDecoration
 	RootMotionSpace.SetEnum(StaticEnum<EMovieSceneRootMotionSpace>());
 	RootMotionSpace.SetDefault((uint8)EMovieSceneRootMotionSpace::AnimationSpace);
 
+	RootMotionSourceChannel.SetEnum(StaticEnum<EMovieSceneRootMotionSource>());
+	RootMotionSourceChannel.SetDefault((uint8)EMovieSceneRootMotionSource::RootBone);
+
 	TransformMode.SetEnum(StaticEnum<EMovieSceneRootMotionTransformMode>());
 	TransformMode.SetDefault((uint8)EMovieSceneRootMotionTransformMode::Offset);
 
@@ -70,6 +73,11 @@ EMovieSceneRootMotionTransformMode UMovieSceneRootMotionSettingsDecoration::GetR
 	return (EMovieSceneRootMotionTransformMode)TransformMode.GetDefault().Get((uint8)EMovieSceneRootMotionTransformMode::Offset);
 }
 
+EMovieSceneRootMotionSource UMovieSceneRootMotionSettingsDecoration::GetRootMotionSource() const
+{
+	return (EMovieSceneRootMotionSource)RootMotionSourceChannel.GetDefault().Get((uint8)EMovieSceneRootMotionSource::RootBone);
+}
+
 EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateChannelProxy(FMovieSceneChannelProxyData& OutProxyData)
 {
 	EMovieSceneRootMotionTransformMode CurrentTransformMode = GetRootTransformMode();
@@ -83,6 +91,13 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 		ChannelMetaData.WeakOwningObject = this;
 		ChannelMetaData.SortOrder = SortOrder++;
 		OutProxyData.Add(RootMotionSpace, ChannelMetaData, TMovieSceneExternalValue<uint8>());
+	}
+	{
+		FMovieSceneChannelMetaData ChannelMetaData;
+		ChannelMetaData.SetIdentifiers("RootMotionSource", LOCTEXT("Source", "Source"), Group);
+		ChannelMetaData.WeakOwningObject = this;
+		ChannelMetaData.SortOrder = SortOrder++;
+		OutProxyData.Add(RootMotionSourceChannel, ChannelMetaData, TMovieSceneExternalValue<uint8>());
 	}
 	{
 		FMovieSceneChannelMetaData ChannelMetaData;
@@ -180,6 +195,7 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 	if (CurrentTransformMode != EMovieSceneRootMotionTransformMode::Asset)
 	{
 		OutProxyData.Add(RootMotionSpace);
+		OutProxyData.Add(RootMotionSourceChannel);
 		OutProxyData.Add(TransformMode);
 	}
 
@@ -208,8 +224,9 @@ void UMovieSceneRootMotionSettingsDecoration::ExtendEntityImpl(UMovieSceneEntity
 
 	FMovieSceneRootMotionSettings RootMotionSettings;
 	{
-		RootMotionSettings.RootMotionSpace = (EMovieSceneRootMotionSpace)RootMotionSpace.GetDefault().Get((uint8)EMovieSceneRootMotionSpace::AnimationSpace);
-		RootMotionSettings.TransformMode   = GetRootTransformMode();
+		RootMotionSettings.RootMotionSpace  = (EMovieSceneRootMotionSpace)RootMotionSpace.GetDefault().Get((uint8)EMovieSceneRootMotionSpace::AnimationSpace);
+		RootMotionSettings.RootMotionSource = GetRootMotionSource();
+		RootMotionSettings.TransformMode    = GetRootTransformMode();
 
 		UMovieSceneSkeletalAnimationSection* AnimSection = GetTypedOuter<UMovieSceneSkeletalAnimationSection>();
 		if (AnimSection)

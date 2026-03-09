@@ -103,6 +103,7 @@ public:
 	UMovieSceneRootMotionSettingsDecoration(const FObjectInitializer& ObjInit);
 
 	MOVIESCENEANIMMIXER_API EMovieSceneRootMotionTransformMode GetRootTransformMode() const;
+	MOVIESCENEANIMMIXER_API EMovieSceneRootMotionSource GetRootMotionSource() const;
 
 	virtual EMovieSceneChannelProxyType PopulateChannelProxy(FMovieSceneChannelProxyData& OutProxyData) override;
 	virtual void ExtendEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
@@ -120,6 +121,9 @@ public:
 
 	UPROPERTY()
 	FMovieSceneByteChannelDefaultOnly RootMotionSpace;
+
+	UPROPERTY()
+	FMovieSceneByteChannelDefaultOnly RootMotionSourceChannel;
 
 	UPROPERTY()
 	FMovieSceneByteChannelDefaultOnly TransformMode;
@@ -170,7 +174,7 @@ MOVIESCENEANIMMIXER_API bool WouldCreateBoneMatchCycle(UMovieSceneSection* Candi
 /**
  *
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, HideCategories=("RootMotions"))
 class UMovieSceneAnimationMixerTrack
 	: public UMovieSceneCommonAnimationTrack
 {

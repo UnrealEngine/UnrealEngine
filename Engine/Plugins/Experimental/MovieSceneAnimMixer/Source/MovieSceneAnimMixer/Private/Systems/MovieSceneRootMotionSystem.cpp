@@ -576,6 +576,106 @@ void FAnimNextSetRootTransformAttributeTask::Execute(UE::UAF::FEvaluationVM& VM)
 	RootMotionAttribute->Value = Transform;
 }
 
+FAnimNextExtractRootMotionTask FAnimNextExtractRootMotionTask::Make(EMovieSceneRootMotionSource InSource)
+{
+	FAnimNextExtractRootMotionTask Task;
+	Task.Source = InSource;
+	return Task;
+}
+
+void FAnimNextExtractRootMotionTask::Execute(UE::UAF::FEvaluationVM& VM) const
+{
+	using namespace UE::UAF;
+	using namespace UE::MovieScene;
+
+	if (VM.GetActiveNamedSet())
+	{
+		return;
+	}
+
+	if (!EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones | EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
+	{
+		return;
+	}
+
+	TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValueMutable<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0);
+	if (!Keyframe || !Keyframe->IsValid())
+	{
+		return;
+	}
+
+	const FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+
+	// If a RootTransformAttribute already exists (e.g. from a legacy RootMotionOverride),
+	// don't overwrite it.
+	if ((*Keyframe)->Attributes.Find<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId))
+	{
+		return;
+	}
+
+	const int32 RootLODIndex = (*Keyframe)->Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+	if (RootLODIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	const int32 NumBones = (*Keyframe)->Pose.LocalTransformsView.Num();
+	int32 SourceLODIndex = RootLODIndex;
+
+	if (Source == EMovieSceneRootMotionSource::FirstAnimatedChild)
+	{
+		// Find the first direct child of root that has a non-zero-translation transform
+		const TArrayView<const FBoneIndexType> ParentMap = (*Keyframe)->Pose.GetLODBoneIndexToParentLODBoneIndexMap();
+
+		for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+		{
+			if (ParentMap.IsValidIndex(BoneIdx)
+				&& ParentMap[BoneIdx] == RootLODIndex)
+			{
+				FTransform BoneTransform = (*Keyframe)->Pose.LocalTransformsView[BoneIdx];
+				if (!BoneTransform.GetTranslation().IsNearlyZero())
+				{
+					SourceLODIndex = BoneIdx;
+					break;
+				}
+			}
+		}
+	}
+
+	if (SourceLODIndex < 0 || SourceLODIndex >= NumBones)
+	{
+		return;
+	}
+
+	const auto& RefPose = (*Keyframe)->Pose.GetRefPose();
+	FTransform SourceBoneTransform = (*Keyframe)->Pose.LocalTransformsView[SourceLODIndex];
+
+	// When extracting from a child bone, use the delta from the rest pose
+	// so the root motion only captures locomotion, not the skeletal offset
+	// (e.g., pelvis height). Restore the ref pose on the child bone so
+	// the skeleton retains its correct shape.
+	FTransform RootMotionTransform;
+	if (SourceLODIndex != RootLODIndex)
+	{
+		FTransform RefTransform = RefPose.ReferenceLocalTransforms[SourceLODIndex];
+		RootMotionTransform = RefTransform.Inverse() * SourceBoneTransform;
+		(*Keyframe)->Pose.LocalTransformsView[SourceLODIndex] = RefTransform;
+	}
+	else
+	{
+		RootMotionTransform = SourceBoneTransform;
+		(*Keyframe)->Pose.LocalTransformsView[SourceLODIndex] = FTransform::Identity;
+	}
+
+	FTransformAnimationAttribute* RootMotionAttribute =
+		(*Keyframe)->Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
+	FFloatAnimationAttribute* RootMotionWeight =
+		(*Keyframe)->Attributes.FindOrAdd<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
+
+	RootMotionAttribute->Value = RootMotionTransform;
+	RootMotionWeight->Value = 1.f;
+}
+
 UMovieSceneRootMotionSystem::UMovieSceneRootMotionSystem(const FObjectInitializer& ObjInit)
 	: Super(ObjInit)
 {

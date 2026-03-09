@@ -346,13 +346,14 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 			}
 
 			bool bNeedsMirror = (WrapEntry->MirrorTable != nullptr);
+			bool bNeedsExtraction = WrapEntry->RootMotionSettings.IsSet();
 			TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> SpaceTask;
 			if (!Filter.bSkipRootMotionConversion)
 			{
 				SpaceTask = BuildSpaceConversionTask(*WrapEntry, Context, bRootComponentHasKeyedTransform);
 			}
 
-			if (!bNeedsMirror && !SpaceTask.IsSet())
+			if (!bNeedsMirror && !bNeedsExtraction && !SpaceTask.IsSet())
 			{
 				return WrapEntry->EvalTask;
 			}
@@ -365,6 +366,12 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 				TSharedPtr<FAnimNextEvaluationMirroringTask> MirrorTask = MakeShared<FAnimNextEvaluationMirroringTask>();
 				MirrorTask->Setup.MirrorDataTable = WrapEntry->MirrorTable;
 				MiniProgram->AppendTaskPtr(MirrorTask);
+			}
+
+			if (bNeedsExtraction)
+			{
+				MiniProgram->AppendTask(FAnimNextExtractRootMotionTask::Make(
+					WrapEntry->RootMotionSettings->RootMotionSource));
 			}
 
 			if (Filter.CaptureAnimSpaceRoot && SpaceTask.IsSet())
@@ -526,6 +533,15 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 				TSharedPtr<FAnimNextEvaluationMirroringTask> MirrorTask = MakeShared<FAnimNextEvaluationMirroringTask>();
 				MirrorTask->Setup.MirrorDataTable = MixerEntry->MirrorTable;
 				Program->AppendTaskPtr(MirrorTask);
+			}
+
+			// Extract root motion from the pose into a RootTransformAttribute.
+			// This runs after eval and mirror, before space conversion.
+			// Skipped for transitions (already handled in mini-programs).
+			if (MixerEntry->RootMotionSettings.IsSet() && !MixerEntry->bIsTransition)
+			{
+				Program->AppendTask(FAnimNextExtractRootMotionTask::Make(
+					MixerEntry->RootMotionSettings->RootMotionSource));
 			}
 
 			// Handle root space conversions. Skipped for bake (animation-space

@@ -123,13 +123,13 @@ public:
 	FMovieSceneSkeletalAnimRootMotionTrackParams RootMotionParams;
 
 	/** Whether to blend and adjust the first child node with animation instead of the root, this should be true for blending when the root is static, false if the animations have proper root motion*/
-	UPROPERTY(EditAnywhere, Category = "Root Motions")
+	UPROPERTY(EditAnywhere, Category = "RootMotions")
 	bool bBlendFirstChildOfRoot;
 
 #if WITH_EDITORONLY_DATA
 
 	/** Whether to show the position of the root for this sections */
-	UPROPERTY(EditAnywhere, Category = "Root Motions")
+	UPROPERTY(EditAnywhere, Category = "RootMotions")
 	bool bShowRootMotionTrail;
 
 #endif
