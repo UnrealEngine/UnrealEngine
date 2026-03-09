@@ -30,8 +30,11 @@ function generateDockerfile {
 		# This specifies the individual images whose Dockerfiles will be combined
 		--target=build-prerequisites,source,minimal
 		
-		# This sets the Build ID, disables building the Engine for AArch64, and enables support for client and dedicated server targets
-		--opt buildgraph-args='-set:BuildIdOverride=UE_5.4 -set:WithLinuxArm64=false -set:WithClient=true -set:WithServer=true'
+		# This disables building the Engine for AArch64, and enables support for client and dedicated server targets
+		--opt buildgraph-args='-set:WithLinuxArm64=false -set:WithClient=true -set:WithServer=true'
+		
+		# This automatically sets the Build ID so we don't need to specify it manually (requires ue4-docker version 0.0.119 or newer)
+		--opt automatic-build-id=true
 		
 		# This ensures we do not exclude binary files for any platforms
 		--opt gitdependencies-args=''
