@@ -145,8 +145,7 @@ namespace UE::CoreUObject::Private
 
 	// Check if any assets from the plugin mount point have leaked, and if so trace them.
 	// Then rename the assets and mark them as garbage to allow new copies of them to be loaded. 
-	template<typename TSetAllocatorType>
-	void HandlePossibleAssetLeaks(const TSet<FString, DefaultKeyFuncs<FString>, TSetAllocatorType>& PluginNames)
+	void HandlePossibleAssetLeaks(const TSet<FString>& PluginNames)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(HandlePossibleAssetLeaks);
 
@@ -297,10 +296,7 @@ namespace UE::CoreUObject::Private
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("CoreUObjectPluginManager OnPluginLoad");
 		check(IsInGameThread());
 
-		if (SuppressGCRefCount > 0)
-		{
-			DeferredPluginsToGC.Remove(Plugin.GetName());
-		}
+		DeferredPluginsToGC.Remove(Plugin.GetName());
 	}
 
 	void PluginHandler::OnPluginUnload(IPlugin& Plugin)
@@ -308,15 +304,11 @@ namespace UE::CoreUObject::Private
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("CoreUObjectPluginManager OnPluginUnload");
 		check(IsInGameThread());
 
-		if (SuppressGCRefCount > 0)
+		DeferredPluginsToGC.Add(Plugin.GetName());
+
+		if (SuppressGCRefCount == 0)
 		{
-			DeferredPluginsToGC.Add(Plugin.GetName());
-		}
-		else
-		{
-			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
-			using FOneElementInlineSet = TSet<FString, DefaultKeyFuncs<FString>, TInlineSetAllocator<1>>;
-			HandlePossibleAssetLeaks(FOneElementInlineSet{Plugin.GetName()});
+			DeferGCUntilSafe();
 		}
 	}
 
@@ -340,12 +332,22 @@ namespace UE::CoreUObject::Private
 		{
 			if (!DeferredPluginsToGC.IsEmpty())
 			{
-				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
-
-				HandlePossibleAssetLeaks(DeferredPluginsToGC);
-
-				DeferredPluginsToGC.Empty();
+				DeferGCUntilSafe();
 			}
+		}
+	}
+
+	void PluginHandler::DeferGCUntilSafe()
+	{
+		if (!DeferredGCDelegate.IsValid())
+		{
+			DeferredGCDelegate = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float){
+				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, false);
+				HandlePossibleAssetLeaks(DeferredPluginsToGC);
+				DeferredPluginsToGC.Empty();
+				DeferredGCDelegate.Reset();
+				return false;
+			}));
 		}
 	}
 }
