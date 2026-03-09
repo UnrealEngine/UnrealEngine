@@ -572,7 +572,7 @@ void PSOCollectorStats::CheckComputePipelineStateInCache(
 	int32 PSOCollectorIndex)
 {
 	bool bStatsUpdated = PSOCollectorStats::GetFullPSOPrecacheStatsCollector().CheckStateInCache(EPSOPrecacheType::MeshPass, ComputeInitializer, PSOCollectorStats::GetPSOPrecacheHash, PSOCollectorIndex, nullptr, PSOPrecacheResult);
-	if (IsFullPrecachingValidationEnabled() && bStatsUpdated && PSOPrecacheResult == EPSOPrecacheResult::Missed)
+	if (IsFullPrecachingValidationEnabled() && bStatsUpdated && (PSOPrecacheResult == EPSOPrecacheResult::Missed || PSOPrecacheResult == EPSOPrecacheResult::TooLate))
 	{
 		const FMaterial* Material = MaterialRenderProxy ? MaterialRenderProxy->GetMaterialNoFallback(GMaxRHIFeatureLevel) : nullptr;
 		LogPSOMissInfo(*ComputeInitializer.ComputeShader, PSOPrecacheResult, Material, EPSOPrecacheType::MeshPass, PSOCollectorIndex);
