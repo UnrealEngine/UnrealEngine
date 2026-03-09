@@ -20,6 +20,7 @@ class APCGWorldActor;
 class FPCGTrackingManager;
 class FPCGGenSourceManager;
 class FPCGRuntimeGenScheduler;
+class FViewport;
 class UPCGComponent;
 class UPCGComputeGraph;
 class UPCGData;
@@ -217,10 +218,10 @@ public:
 	/** Asks the runtime generation scheduler to refresh all GenerateAtRuntime execution sources. ChangeType should be 'GenerationGrid' to perform a full cleanup of PAs and local sources. */
 	PCG_API void RefreshAllRuntimeGenExecutionSources(EPCGChangeType ChangeType = EPCGChangeType::None);
 
-#if WITH_EDITOR
 	/** Asks the runtime generation scheduler to refresh all GenerateAtRuntime execution sources. ChangeType should be 'GenerationGrid' to perform a full cleanup of PAs and local sources. */
 	PCG_API void DirtyRuntimeGenExecutionSources(EPCGChangeType ChangeType = EPCGChangeType::None);
 
+#if WITH_EDITOR
 	/** Refresh all components selected by the filter (runtime generated or otherwise). */
 	PCG_API void RefreshAllComponentsFiltered(const TFunction<bool(UPCGComponent*)>& ComponentFilter, EPCGChangeType ChangeType = EPCGChangeType::None);
 #endif
@@ -322,6 +323,8 @@ public:
 	PCG_API TSet<TObjectPtr<APCGPartitionActor>> GetPCGComponentPartitionActorMappings(UPCGComponent* InComponent) const;
 
 	PCG_API FPCGGenSourceManager* GetGenSourceManager() const;
+
+	void OnViewportResized(FViewport* Viewport, uint32 val);
 
 	void ResetCacheStats();
 	void LogCacheStats();
@@ -455,6 +458,9 @@ private:
 
 	PCG::FLock PCGWorldActorLock;
 
+	bool bDirtyRuntimeGenExecutionSources = false;
+	EPCGChangeType DirtyRuntimeGenChangeType = EPCGChangeType::None;
+
 #if WITH_EDITOR
 	/** Debug transient actor spawned to display in world PCG debug visualization data */
 	TWeakObjectPtr<AActor> DebugActor;
@@ -463,9 +469,6 @@ private:
 
 	using FConstructionScriptSourceComponents = TMap<FName, TObjectKey<UPCGComponent>>;
 	TMap<TObjectKey<AActor>, FConstructionScriptSourceComponents> PerActorConstructionScriptSourceComponents;
-
-	bool bDirtyRuntimeGenExecutionSources = false;
-	EPCGChangeType DirtyRuntimeGenChangeType = EPCGChangeType::None;
 
 	PCG_API static TSet<UWorld*> DisablePartitionActorCreationForWorld;
 

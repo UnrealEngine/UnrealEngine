@@ -20,7 +20,9 @@
 #include "RuntimeGen/PCGRuntimeGenScheduler.h"
 
 #include "ComponentReregisterContext.h"
+#include "UnrealClient.h"
 #include "Algo/Transform.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/Level.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSubsystem)
@@ -214,6 +216,11 @@ void UPCGSubsystem::Deinitialize()
 	Scalability::OnScalabilitySettingsChanged.RemoveAll(this);
 	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().RemoveAll(this);
 
+	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+	{
+		GEngine->GameViewport->Viewport->ViewportResizedEvent.RemoveAll(this);
+	}
+
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 
@@ -286,6 +293,11 @@ void UPCGSubsystem::PostInitialize()
 	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().AddUObject(this, &UPCGSubsystem::OnGlobalComponentReregisterContextDestroyed);
 
 	Scalability::OnScalabilitySettingsChanged.AddUObject(this, &UPCGSubsystem::OnScalabilitySettingsChanged);
+
+	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+	{
+		GEngine->GameViewport->Viewport->ViewportResizedEvent.AddUObject(this, &UPCGSubsystem::OnViewportResized);
+	}
 }
 
 UPCGSubsystem* UPCGSubsystem::GetInstance(UWorld* World)
@@ -367,7 +379,6 @@ void UPCGSubsystem::Tick(float DeltaSeconds)
 		return;
 	}
 
-#if WITH_EDITOR
 	// Refresh dirty runtime gen sources before ticking the graph executor (in IPCGBaseSubsystem::Tick()) so that we're not processing a bunch of graphs/execution sources that will be cancelled immediately.
 	if (bDirtyRuntimeGenExecutionSources)
 	{
@@ -376,7 +387,6 @@ void UPCGSubsystem::Tick(float DeltaSeconds)
 		bDirtyRuntimeGenExecutionSources = false;
 		DirtyRuntimeGenChangeType = EPCGChangeType::None;
 	}
-#endif
 
 	Super::Tick(DeltaSeconds);
 
@@ -1081,13 +1091,13 @@ void UPCGSubsystem::RefreshAllRuntimeGenExecutionSources(EPCGChangeType ChangeTy
 	}
 }
 
-#if WITH_EDITOR
 void UPCGSubsystem::DirtyRuntimeGenExecutionSources(EPCGChangeType ChangeType)
 {
 	bDirtyRuntimeGenExecutionSources = true;
 	DirtyRuntimeGenChangeType |= ChangeType;
 }
 
+#if WITH_EDITOR
 void UPCGSubsystem::RefreshAllComponentsFiltered(const TFunction<bool(UPCGComponent*)>& ComponentFilter, EPCGChangeType ChangeType)
 {
 	// @todo_pcg: support execution source
@@ -1447,6 +1457,11 @@ TSet<TObjectPtr<APCGPartitionActor>> UPCGSubsystem::GetPCGComponentPartitionActo
 FPCGGenSourceManager* UPCGSubsystem::GetGenSourceManager() const
 {
 	return RuntimeGenScheduler ? RuntimeGenScheduler->GenSourceManager : nullptr;
+}
+
+void UPCGSubsystem::OnViewportResized(FViewport* Viewport, uint32 val)
+{
+	DirtyRuntimeGenExecutionSources();
 }
 
 void UPCGSubsystem::ResetCacheStats()
