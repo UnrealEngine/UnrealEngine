@@ -86,11 +86,11 @@ public:
 */
 class FNiagaraVertexFactoryShaderParametersBase : public FVertexFactoryShaderParameters
 {
-	DECLARE_TYPE_LAYOUT(FNiagaraVertexFactoryShaderParametersBase, NonVirtual);
+	DECLARE_EXPORTED_TYPE_LAYOUT(FNiagaraVertexFactoryShaderParametersBase, NIAGARAVERTEXFACTORIES_API, NonVirtual);
 
 public:
-	void Bind(const FShaderParameterMap& ParameterMap);
-	void GetElementShaderBindings(
+	NIAGARAVERTEXFACTORIES_API void Bind(const FShaderParameterMap& ParameterMap);
+	NIAGARAVERTEXFACTORIES_API void GetElementShaderBindings(
 		const FSceneInterface* Scene,
 		const FSceneView* View,
 		const FMeshMaterialShader* Shader,
