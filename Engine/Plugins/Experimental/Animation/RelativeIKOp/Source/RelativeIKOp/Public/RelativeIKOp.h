@@ -140,6 +140,8 @@ struct FRelativeIKFrameBoneConstraint
 	double FeasibilityWeight;
 	FVector ContactOffset;
 	FVector Offset;
+	bool bAmplifyCloseWeight;
+	double SourceDist;
 
 	FRelativeIKFrameBoneConstraint()
 	{
@@ -150,7 +152,11 @@ struct FRelativeIKFrameBoneConstraint
 	{
 		ConstraintType = ERelativeIKFrameBoneConstraintType::Default;
 		Weight = 0.0;
+		FeasibilityWeight = 0.0;
 		Offset = FVector::ZeroVector;
+		ContactOffset = FVector::ZeroVector;
+		bAmplifyCloseWeight = false;
+		SourceDist = 0.0;
 	}
 };
 
@@ -218,6 +224,26 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Alpha between primary and secondary pair distance relationship
 	UPROPERTY(BlueprintReadWrite, Category = "Parameters")
 	double RetargetSpringAlpha = 0.5;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Importance Weight")
+	bool bApplyImportanceWeighting = true;
+	
+	// TODO: Maybe use IKGoal bones (or detail customization to set automatically)
+	// Amplify solve weight when "important bones" are close to props
+	// UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Importance Weight")
+	// TArray<FName> ImportantBones;
+	
+	// Start amplifying weight at this distance (close-ish to prop)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Importance Weight", meta=(ClampMin = "1.0"))
+	double AmplifyCloseThreshold = 15.0;
+
+	// Max weight increase cap distance (very close to prop)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Importance Weight", meta=(ClampMin = "0.1"))
+	double AmplifyCloseDistance = 3.0;
+
+	// Bias feasibility distance weighting relative to distance threshold (+ increase target feasibility/- reduced target feasibility)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Importance Weight", meta=(ClampMin = "1.0", ClampMax = "20.0"))
+	double AmplifyScale = 6.0;
 
 	// Draw source and target body pair relationships for current animation
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
@@ -396,12 +422,15 @@ private:
 
 	void ComputeFramePropSpaces(
 		double SourceScale,
+		const TArray<FName>& AmplifyBones,
 		const TArray<FTransform>& SourcePose,
 		const TArray<FTransform>& TargetPose,
 		int32 PairOffset,
 		TConstArrayView<FVector3f> FramePointView,
 		FDebugRelativeIKDrawInfo& DebugInfo,
 		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
+	
+	void AmplifyImportanceWeights();
 
 	void ApplyAverageBodyPairTargets(
 		TArray<FIKRigGoal>& OutIKGoals,
