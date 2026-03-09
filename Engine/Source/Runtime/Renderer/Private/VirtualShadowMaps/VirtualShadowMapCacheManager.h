@@ -207,28 +207,6 @@ private:
 	float LightRadius = -1.0f;		// Negative means infinite
 };
 
-class FVirtualShadowMapFeedback
-{
-public:
-	FVirtualShadowMapFeedback();
-	~FVirtualShadowMapFeedback();
-
-	struct FReadbackInfo
-	{
-		FRHIGPUBufferReadback* Buffer = nullptr;
-		uint32 Size = 0;
-	};
-
-	void SubmitFeedbackBuffer(FRDGBuilder& GraphBuilder, FRDGBufferRef FeedbackBuffer);
-	FReadbackInfo GetLatestReadbackBuffer();
-
-private:
-	static const int32 MaxBuffers = 3;
-	int32 WriteIndex = 0;
-	int32 NumPending = 0;
-	FReadbackInfo Buffers[MaxBuffers];
-};
-
 // Persistent buffers that we ping pong frame by frame
 struct FVirtualShadowMapArrayFrameData
 {
