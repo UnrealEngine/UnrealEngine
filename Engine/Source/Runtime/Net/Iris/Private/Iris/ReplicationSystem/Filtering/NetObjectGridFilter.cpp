@@ -77,7 +77,7 @@ uint16 UNetObjectGridFilter::GetFrameCountBeforeCulling(FName ProfileName) const
 
 bool UNetObjectGridFilter::AddObject(uint32 ObjectIndex, FNetObjectFilterAddObjectParams& Params)
 {
-	// We support either a world location in the state, tagged with RepTag_WorldLocation, or via the WorldLocations instance.
+	// We only support objects that registered a world location
 	const bool bHasLocation = BuildObjectInfo(ObjectIndex, Params);
 
 	if (!bHasLocation)
@@ -602,8 +602,6 @@ void UNetObjectGridWorldLocFilter::PreFilter(FNetObjectPreFilteringParams& Param
 
 void UNetObjectGridWorldLocFilter::UpdateObjectInfo(UNetObjectGridFilter::FPerObjectInfo& PerObjectInfo, const UNetObjectGridFilter::FObjectLocationInfo& ObjectLocationInfo, const UE::Net::FReplicationInstanceProtocol* InstanceProtocol)
 {
-	check(ObjectLocationInfo.IsUsingWorldLocations());
-
 	const TOptional<UE::Net::FWorldLocations::FWorldInfo> Info = WorldLocations->GetWorldInfo(PerObjectInfo.ObjectIndex);
 	
 	if (Info)
@@ -616,11 +614,6 @@ void UNetObjectGridWorldLocFilter::UpdateObjectInfo(UNetObjectGridFilter::FPerOb
 bool UNetObjectGridWorldLocFilter::BuildObjectInfo(uint32 ObjectIndex, FNetObjectFilterAddObjectParams& Params)
 {
 	checkf(WorldLocations->HasInfoForObject(ObjectIndex), TEXT("UNetObjectGridWorldLocFilter only supports objects with valid world location data."));
-
-	// Craft tag info that will let us know we need to retrieve the location from WorldLocations
-	FObjectLocationInfo& ObjectLocationInfo = static_cast<FObjectLocationInfo&>(Params.OutInfo);
-	ObjectLocationInfo.SetLocationStateOffset(InvalidStateOffset);
-	ObjectLocationInfo.SetLocationStateIndex(InvalidStateIndex);
 
 	return true;
 }

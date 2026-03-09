@@ -100,23 +100,13 @@ protected:
 protected:
 	struct FObjectLocationInfo : public FNetObjectFilteringInfo
 	{
-		bool IsUsingWorldLocations() const  { return GetLocationStateIndex() == InvalidStateIndex; }
-		bool IsUsingLocationInState() const { return GetLocationStateIndex() != InvalidStateIndex; }
-
 		/**
 		* Data mapping:
-		* uint16 Data[0] = LocationState offset
-		* uint16 Data[1] = LocationState index
+		* uint16 Data[0] = Not used
+		* uint16 Data[1] = Not used
 		* uint16 Data[2] = FPerObjectInfo index (low bytes)
 		* uint16 Data[3] = FPerObjectInfo index (high bytes)
 		*/
-
-		void SetLocationStateOffset(uint16 Offset)	{ Data[0] = Offset; }
-		uint16 GetLocationStateOffset() const		{ return Data[0]; }
-
-		void SetLocationStateIndex(uint16 Index) { Data[1] = Index; }
-		uint16 GetLocationStateIndex() const	 { return Data[1]; }
-
 		void SetInfoIndex(uint32 Index)	{ Data[2] = Index & 65535U; Data[3] = Index >> 16U; }
 		uint32 GetInfoIndex() const		{ return (uint32(Data[3]) << 16U) | uint32(Data[2]); }
 	};
@@ -130,8 +120,6 @@ protected:
 	enum : unsigned
 	{
 		ObjectInfosChunkSize = 64 * 1024,
-		InvalidStateIndex = 65535U,
-		InvalidStateOffset = 65535U,
 	};
 
 	struct FCellBox
