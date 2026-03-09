@@ -516,13 +516,24 @@ bool UEditorDataStorage::BatchAddRow(
 	if (ActiveEditorEntityManager)
 	{
 		FActiveCallScope Scope(*this);
-		
+
 		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
-		checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add multiple rows to a non-existing table."));
-	
+
+		// checkf is not clever, so you need to wrap expensive side effect code this way.
+		if (!(TableHandleAsIndex < Tables.Num()))
+		{
+			checkf(
+				TableHandleAsIndex < Tables.Num(),
+				TEXT("Attempting to add multiple rows to a non-existing table. Index: %d, Tables.Num(): %d, TableName: %s"),
+				TableHandleAsIndex,
+				Tables.Num(),
+				*FindTableName(Table) // this is expensive.
+			);
+		}
+
 		TArray<FMassEntityHandle> Entities;
 		Entities.Reserve(Count);
-		TSharedRef<FMassEntityManager::FEntityCreationContext> Context = 
+		TSharedRef<FMassEntityManager::FEntityCreationContext> Context =
 			ActiveEditorEntityManager->BatchCreateEntities(Tables[TableHandleAsIndex], Count, Entities);
 		
 		for (FMassEntityHandle Entity : Entities)
@@ -1634,6 +1645,18 @@ void UEditorDataStorage::TickCooperativeTasks()
 		CooperativeTickStartTime = FPlatformTime::Cycles64();
 	}
 }
+
+FString UEditorDataStorage::FindTableName(UE::Editor::DataStorage::TableHandle InHandle) const
+{
+	for (const TPair<FName, UE::Editor::DataStorage::TableHandle>& Pair : TableNameLookup)
+	{
+		if (Pair.Value == InHandle)
+		{
+			return Pair.Key.ToString();
+		}
+	}
+	return TEXT("<unknown>");
+};
 
 bool UEditorDataStorage::IsAvailable() const
 {

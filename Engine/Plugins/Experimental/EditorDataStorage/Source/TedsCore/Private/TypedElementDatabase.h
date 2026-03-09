@@ -228,6 +228,8 @@ private:
 
 	int32 GetTableChunkSize(FName TableName) const;
 	void TickCooperativeTasks();
+	// Reverse-lookup name from handle (O(n), only use for diagnostics, slow!)
+	FString FindTableName(UE::Editor::DataStorage::TableHandle InHandle) const;
 
 	struct FFactoryTypePair
 	{
