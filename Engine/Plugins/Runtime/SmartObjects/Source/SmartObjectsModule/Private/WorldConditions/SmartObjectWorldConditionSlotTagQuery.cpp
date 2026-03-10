@@ -8,12 +8,10 @@
 
 #define LOCTEXT_NAMESPACE "SmartObjects"
 
-#if WITH_EDITOR
 FText FSmartObjectWorldConditionSlotTagQuery::GetDescription() const
 {
 	return LOCTEXT("SlotTagQueryDesc", "Match Runtime Slot Tags");
 }
-#endif // WITH_EDITOR
 
 bool FSmartObjectWorldConditionSlotTagQuery::Initialize(const UWorldConditionSchema& Schema)
 {

@@ -13,12 +13,10 @@
 
 #define LOCTEXT_NAMESPACE "SmartObjects"
 
-#if WITH_EDITOR
 FText FWorldCondition_SmartObjectActorTagQuery::GetDescription() const
 {
 	return LOCTEXT("ActorTagQueryDesc", "Match SmartObject Actor Tags");
 }
-#endif // WITH_EDITOR
 
 bool FWorldCondition_SmartObjectActorTagQuery::Initialize(const UWorldConditionSchema& Schema)
 {

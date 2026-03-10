@@ -27,9 +27,7 @@ struct FWorldCondition_SmartObjectActorTagQuery : public FSmartObjectWorldCondit
 	using FStateType = FWorldCondition_SmartObjectActorTagQueryState;
 
 protected:
-#if WITH_EDITOR
 	UE_API virtual FText GetDescription() const override;
-#endif
 
 	virtual TObjectPtr<const UStruct>* GetRuntimeStateType() const override
 	{
