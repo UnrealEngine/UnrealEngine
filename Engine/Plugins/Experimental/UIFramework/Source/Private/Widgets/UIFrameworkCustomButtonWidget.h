@@ -26,6 +26,8 @@ public:
 private:
 	void LocalCreateDefaultUMGWidget();
 	
+	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	
 	UFUNCTION()
 	void HandleButtonClick();
 	
