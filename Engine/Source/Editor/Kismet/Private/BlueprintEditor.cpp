@@ -3107,7 +3107,8 @@ void FBlueprintEditor::CreateSubobjectEditors()
 	LLM_SCOPE_BYNAME(TEXT("BPCreateSubobjectEditorViewportClient"));
 
 	SubobjectViewport = SAssignNew(SubobjectViewport, SSCSEditorViewport)
-		.BlueprintEditor(SharedThis(this));
+		.BlueprintEditor(SharedThis(this))
+		.ModeTools(EditorModeManager);
 
 	if (USubobjectDataSubsystem* SubobjectDataSubsystem = USubobjectDataSubsystem::Get())
 	{

@@ -99,6 +99,9 @@ void SSCSEditorViewport::Construct(const FArguments& InArgs)
 	// Save off the Blueprint editor reference, we'll need this later
 	BlueprintEditorPtr = InArgs._BlueprintEditor;
 
+	// Store the pre-configured mode tools (if provided)
+	ModeTools = InArgs._ModeTools;
+
 	SEditorViewport::Construct( SEditorViewport::FArguments() );
 
 	// Restore last used feature level
@@ -155,7 +158,7 @@ TSharedRef<FEditorViewportClient> SSCSEditorViewport::MakeEditorViewportClient()
 	FPreviewScene* PreviewScene = BlueprintEditorPtr.Pin()->GetPreviewScene();
 
 	// Construct a new viewport client instance.
-	ViewportClient = MakeShareable(new FSCSEditorViewportClient(BlueprintEditorPtr, PreviewScene, SharedThis(this)));
+	ViewportClient = MakeShareable(new FSCSEditorViewportClient(BlueprintEditorPtr, PreviewScene, SharedThis(this), ModeTools.Get()));
 	ViewportClient->SetRealtime(true);
 	ViewportClient->bSetListenerPosition = false;
 	ViewportClient->VisibilityDelegate.BindSP(this, &SSCSEditorViewport::IsVisible);
