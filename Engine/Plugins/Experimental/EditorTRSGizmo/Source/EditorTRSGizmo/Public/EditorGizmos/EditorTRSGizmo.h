@@ -655,21 +655,20 @@ protected:
 		const FVector& InPlaneNormal, const FVector& InPlaneAxis1, const FVector& InPlaneAxis2, const EAxis::Type InAxis = EAxis::None);
 
 	/** Compute angle (degrees) delta based on screen-space start/end positions. Intended to be used in combination with ComputeAxisRotateDelta */
-	UE_API virtual double ComputeAxisRotateDeltaAngle(const FVector2D& InStartPos, const FInputDeviceRay& InDragPos);
+	UE_API virtual double ComputeAxisRotateDeltaAngle(const FVector2D& InStartPos, const FInputDeviceRay& InDragPos) override;
 
-	// @TODO: Overwrite ComputeGimbalRotateDelta
 	/** Compute gimbal rotate delta based on screen-space start/end positions */
-	UE_API virtual FQuat ComputeGimbalRotateDelta2(const FVector2D& InStartPos, const FVector2D& InEndPos, const double InAngleSign = 1.0);
+	UE_API virtual FQuat ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos, const double InAngleSign = 1.0) override;
 
 	UE_API virtual FVector GetGimbalRotationAxis(const int32 InAxis) const override;
 
 	// @TODO: Overwrite GetScreenGimbalRotateAxisDir
 	/** Get screen-space axis for gimbal rotation drag */
-	UE_API FVector2D GetScreenGimbalRotateAxisDir2(const FInputDeviceRay& InPressPos);
+	UE_API virtual FVector2D GetScreenGimbalRotateAxisDir(const FInputDeviceRay& InPressPos) override;
 
 	// @TODO: Overwrite GetScreenRotateAxisDir
 	/** Get screen-space axis for rotation drag */
-	UE_API FVector2D GetScreenRotateAxisDir2(const FInputDeviceRay& InPressPos);
+	UE_API virtual FVector2D GetScreenRotateAxisDir(const FInputDeviceRay& InPressPos) override;
 
 	/**
 	 * Gimbal rotate interaction methods

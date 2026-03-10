@@ -58,19 +58,6 @@ class UTransformGizmo;
 class UTransformProxy;
 class UGizmoElementGimbal;
 
-// @NOTE: The following changes should be made prior to 5.7 Release:
-// De-virtualize:
-//  HandleWidgetModeChanged
-//  OnParametersChanged
-//  SetupIndirectBehaviors
-//  UpdateRotationMode
-//  GetGimbalRotationAxis
-//  ResetHoverStates
-//  ResetInteractingStates
-//  OnClickPressRotateAxis
-//  ComputeGimbalRotateDelta
-//  OnClickPressGimbalRotateAxis
-
 //
 // Interface for the Transform gizmo.
 //
@@ -302,6 +289,9 @@ public:
 	UE_API virtual void Shutdown() override;
 	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 	UE_API virtual void Tick(float DeltaTime) override;
+
+	/** Returns true if the gizmo should be rendered. */
+	UE_API virtual bool CanRender(IToolsContextRenderAPI* InRenderAPI) const;
 
 	// IHoverBehaviorTarget implementation
 	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& DevicePos) override;
@@ -783,10 +773,10 @@ protected:
 	UE_API virtual void OnClickReleaseRotateAxis(const FInputDeviceRay& InReleasePos);
 
 	/** Get screen-space axis for rotation drag */
-	UE_API FVector2D GetScreenRotateAxisDir(const FInputDeviceRay& InPressPos);
+	UE_API virtual FVector2D GetScreenRotateAxisDir(const FInputDeviceRay& InPressPos);
 	
 	/** Get screen-space axis for gimbal rotation drag */
-	UE_API FVector2D GetScreenGimbalRotateAxisDir(const FInputDeviceRay& InPressPos);
+	UE_API virtual FVector2D GetScreenGimbalRotateAxisDir(const FInputDeviceRay& InPressPos);
 
 	/** Get screen-space axis based on a world space axis */
 	UE_API FVector2D GetWorldToScreenRotateAxisDir(const FInputDeviceRay& InPressPos, const FVector& InWorldAxis);
@@ -798,11 +788,11 @@ protected:
 	UE_API virtual FQuat ComputeAxisRotateDelta(const double& InDeltaAngle);
 
 	/** Compute gimbal rotate delta based on screen-space start/end positions */
-	UE_API virtual FQuat ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos);
+	UE_API virtual FQuat ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos, const double InAngleSign = 1.0);
 
 	/** Prepares data for arc rotation. This will return false if this is not possible (the rotate handle is perpendicular to the view) */
-	UE_API bool OnClickPressRotateArc( const FInputDeviceRay& InPressPos,
-		const FVector& InPlaneNormal, const FVector& InPlaneAxis1, const FVector& InPlaneAxis2);
+	UE_API virtual bool OnClickPressRotateArc( const FInputDeviceRay& InPressPos,
+		const FVector& InPlaneNormal, const FVector& InPlaneAxis1, const FVector& InPlaneAxis2, const EAxis::Type InAxis = EAxis::None);
 
 	/**
 	 * Gimbal rotate interaction methods

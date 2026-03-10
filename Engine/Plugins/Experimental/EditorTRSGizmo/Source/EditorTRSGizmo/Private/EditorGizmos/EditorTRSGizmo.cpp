@@ -5843,7 +5843,7 @@ void UEditorTRSGizmo::OnClickPressRotateAxis(const FInputDeviceRay& InPressPos)
 	InitializeInteractionSign();
 
 	// initialize pull data
-	InteractionScreenAxisDirection = GetScreenRotateAxisDir2(InPressPos);
+	InteractionScreenAxisDirection = GetScreenRotateAxisDir(InPressPos);
 	SetInteractionAxisList(EAxisList::FromAxis(Axis, AxisDisplayInfo::GetAxisDisplayCoordinateSystem()));
 	ClockwiseCorrectionSignForAxis = UE::Editor::InteractiveToolsFramework::Internal::GetClockwiseAngleSignForAxis(Axis);
 	InteractionScreenStartPos = InteractionScreenCurrPos = InPressPos.ScreenPosition;
@@ -6886,7 +6886,7 @@ void UEditorTRSGizmo::OnClickPressGimbalRotateAxis(const FInputDeviceRay& InPres
 	InitializeInteractionSign();
 
 	// initialize pull data
-	InteractionScreenAxisDirection = GetScreenGimbalRotateAxisDir2(InPressPos);
+	InteractionScreenAxisDirection = GetScreenGimbalRotateAxisDir(InPressPos);
 	InteractionAxisDirection = GetGimbalRotationAxis(RotateID);
 	SetInteractionAxisList(EAxisList::FromAxis(Axis, AxisDisplayInfo::GetAxisDisplayCoordinateSystem()));
 	ClockwiseCorrectionSignForAxis = UE::Editor::InteractiveToolsFramework::Internal::GetClockwiseAngleSignForAxis(Axis);
@@ -6932,7 +6932,7 @@ void UEditorTRSGizmo::OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragP
 		Element,
 		[this](const double&, const double& InAngleSign, const FVector2d& InScreenPosStart, const FVector2d& InScreenPosEnd)
 		{
-			return ComputeGimbalRotateDelta2(InScreenPosStart, InScreenPosEnd, InAngleSign);
+			return ComputeGimbalRotateDelta(InScreenPosStart, InScreenPosEnd, InAngleSign);
 		},
 		[this](const double& InDeltaAngle, const double& InAngleSign)
 		{
@@ -6954,7 +6954,7 @@ void UEditorTRSGizmo::OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragP
 		});
 }
 
-FQuat UEditorTRSGizmo::ComputeGimbalRotateDelta2(const FVector2D& InStartPos, const FVector2D& InEndPos, const double InAngleSign)
+FQuat UEditorTRSGizmo::ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos, const double InAngleSign)
 {
 	FVector2D DragDir = InEndPos - InStartPos;
 
@@ -7006,7 +7006,7 @@ FVector UEditorTRSGizmo::GetGimbalRotationAxis(const int32 InAxis) const
 	return Result;
 }
 
-FVector2D UEditorTRSGizmo::GetScreenGimbalRotateAxisDir2(const FInputDeviceRay& InPressPos)
+FVector2D UEditorTRSGizmo::GetScreenGimbalRotateAxisDir(const FInputDeviceRay& InPressPos)
 {
 	if (Interaction.RotateInteraction.Direction.IsSet())
 	{
@@ -7027,7 +7027,7 @@ FVector2D UEditorTRSGizmo::GetScreenGimbalRotateAxisDir2(const FInputDeviceRay& 
 	return GetWorldToScreenRotateAxisDir(InPressPos, WorldAxis);
 }
 
-FVector2D UEditorTRSGizmo::GetScreenRotateAxisDir2(const FInputDeviceRay& InPressPos)
+FVector2D UEditorTRSGizmo::GetScreenRotateAxisDir(const FInputDeviceRay& InPressPos)
 {
 	if (Interaction.RotateInteraction.Direction.IsSet())
 	{
@@ -7087,7 +7087,7 @@ void UEditorTRSGizmo::OnClickPressScreenSpaceRotate(const FInputDeviceRay& InPre
 
 	if (bIndirectManipulation)
 	{
-		InteractionScreenAxisDirection = GetScreenRotateAxisDir2(InPressPos);
+		InteractionScreenAxisDirection = GetScreenRotateAxisDir(InPressPos);
 		InteractionScreenStartPos = InteractionScreenCurrPos = InPressPos.ScreenPosition;
 		bTrySwitchingToNormalPull = true;
 		DebugData.bDebugRotate = true;

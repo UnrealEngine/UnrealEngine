@@ -477,9 +477,14 @@ FTransform UTransformGizmo::GetGizmoTransform() const
 	return GizmoLocalToWorldTransform;
 }
 
+bool UTransformGizmo::CanRender(IToolsContextRenderAPI* InRenderAPI) const
+{
+	return CanInteract() && GizmoElementRoot && InRenderAPI;
+}
+
 void UTransformGizmo::Render(IToolsContextRenderAPI* RenderAPI)
 {
-	if (CanInteract() && GizmoElementRoot && RenderAPI)
+	if (CanRender(RenderAPI))
 	{
 		CurrentTransform = ActiveTarget->GetTransform();
 
@@ -2841,7 +2846,7 @@ FVector UTransformGizmo::ComputeScaleDelta(const FVector2D& InStartPos, const FV
 
 bool UTransformGizmo::OnClickPressRotateArc(
 	const FInputDeviceRay& InPressPos, const FVector& InPlaneNormal,
-	const FVector& InPlaneAxis1, const FVector& InPlaneAxis2)
+	const FVector& InPlaneAxis1, const FVector& InPlaneAxis2, const EAxis::Type InAxis)
 {
 	const FRay& Ray = InPressPos.WorldRay;
 
@@ -3195,7 +3200,7 @@ FQuat UTransformGizmo::ComputeAxisRotateDelta(const double& InDeltaAngle)
 	return DeltaRot.Quaternion();
 }
 
-FQuat UTransformGizmo::ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos)
+FQuat UTransformGizmo::ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos, const double InAngleSign)
 {
 	FVector2D DragDir = InEndPos - InStartPos;
 
