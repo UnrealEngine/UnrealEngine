@@ -597,7 +597,7 @@ private:
 	bool bIsTempCachingEnabled;
 
 	/** If true, search caching is enabled permanently */
-	bool bIsTempCachingAlwaysEnabled;
+	const bool bIsTempCachingAlwaysEnabled;
 
 	/** Persistent InheritanceBuffer used when SetTemporaryCachingMode is on */
 	Impl::FClassInheritanceBuffer TempCachedInheritanceBuffer;

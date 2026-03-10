@@ -545,7 +545,8 @@ bool UAssetRegistryImpl::IsPathBeautificationNeeded(const FString& InAssetPath) 
 namespace UE::AssetRegistry
 {
 
-FAssetRegistryImpl::FAssetRegistryImpl()
+FAssetRegistryImpl::FAssetRegistryImpl() :
+	bIsTempCachingAlwaysEnabled(ASSETREGISTRY_CACHE_ALWAYS_ENABLED)
 {
 }
 
@@ -707,7 +708,6 @@ void FAssetRegistryImpl::Initialize(UE::AssetRegistry::FInterfaceWriteScopeLock&
 	}
 #endif
 
-	bIsTempCachingAlwaysEnabled = ASSETREGISTRY_CACHE_ALWAYS_ENABLED;
 	bIsTempCachingEnabled = bIsTempCachingAlwaysEnabled;
 	TempCachedInheritanceBuffer.bDirty = true;
 
@@ -9336,6 +9336,18 @@ void UAssetRegistryImpl::SetTemporaryCachingMode(bool bEnable)
 {
 	checkf(IsInGameThread(), TEXT("Changing Caching mode is only available on the game thread because it affects behavior on all threads"));
 	LLM_SCOPE(ELLMTag::AssetRegistry);
+	// IsTempCachingAlwaysEnabled is only set once so is safe to check out side of a lock, and if we are always true, never grab a lock here
+	if (GuardedData.IsTempCachingAlwaysEnabled())
+	{
+		return;
+	}
+	{
+		UE::AssetRegistry::FInterfaceReadScopeLock ReadLock(InterfaceLock);
+		if (bEnable == GuardedData.IsTempCachingEnabled())
+		{
+			return;
+		}
+	}
 	UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
 	GuardedData.SetTemporaryCachingMode(bEnable);
 }
