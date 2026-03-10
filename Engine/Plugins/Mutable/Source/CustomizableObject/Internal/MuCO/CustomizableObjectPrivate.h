@@ -136,7 +136,7 @@ struct FMutableModelParameterProperties
 class FMeshCache
 {
 public:
-	UCustomizableObjectSkeletalMesh* Get(const TArray<UE::Mutable::Private::FMeshId>& Key);
+	TWeakObjectPtr<UCustomizableObjectSkeletalMesh> Get(const TArray<UE::Mutable::Private::FMeshId>& Key);
 
 	void Add(const TArray<UE::Mutable::Private::FMeshId>& Key, UCustomizableObjectSkeletalMesh* Value);
 
@@ -149,6 +149,8 @@ private:
 
 public:
 	typedef FMeshCacheRegistry::FHandle FId;
+	
+	UE::FMutex Lock;
 };
 
 
@@ -168,8 +170,6 @@ public:
 
 		friend uint32 GetTypeHash(const FId& Key);
 	};
-
-	UE::FMutex Lock;
 	
 	TWeakObjectPtr<UTexture2D> Get(const FId& Key);
 
@@ -181,6 +181,8 @@ public:
 
 private:
 	TMap<FId, TWeakObjectPtr<UTexture2D>> GeneratedTextures;
+	
+	UE::FMutex Lock;
 };
 
 

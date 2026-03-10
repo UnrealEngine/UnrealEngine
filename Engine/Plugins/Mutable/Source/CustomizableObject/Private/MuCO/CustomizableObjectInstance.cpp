@@ -1769,9 +1769,13 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 		if (Context->bUseMeshCache)
 		{
-			if (USkeletalMesh* CachedMesh = CustomizableObject->GetPrivate()->MeshCache.Get(ComponentDescriptor->MeshDescriptors))
+			TWeakObjectPtr<UCustomizableObjectSkeletalMesh> MeshCacheEntry = CustomizableObject->GetPrivate()->MeshCache.Get(
+				ComponentDescriptor->MeshDescriptors);
+			
+			TObjectPtr<UCustomizableObjectSkeletalMesh> Mesh = MeshCacheEntry.Get();
+			if (IsValid(Mesh))
 			{
-				SkeletalMeshes.Add(ComponentName, CachedMesh);
+				SkeletalMeshes.Add(ComponentName, Mesh);
 				continue;
 			}
 		}

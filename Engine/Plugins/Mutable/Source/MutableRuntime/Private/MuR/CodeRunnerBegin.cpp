@@ -21,10 +21,6 @@ namespace UE::Mutable::Private
 		LodMask(InLodMask),
 		Executed(InLiveInstance->Model->GetProgram().NumOps),
 		ProgramCache(InLiveInstance->Cache),
-		MeshIdRegistry(InLiveInstance->MeshIdRegistry),
-		ImageIdRegistry(InLiveInstance->ImageIdRegistry),
-		MaterialIdRegistry(InLiveInstance->MaterialIdRegistry),
-		SkeletalMeshIdRegistry(InLiveInstance->SkeletalMeshIdRegistry),
 		PassthroughObjectLoader(InLiveInstance->PassthroughObjectLoader)
 	{
 	}
@@ -148,39 +144,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void CodeRunnerBegin::StoreInstance(const FCacheAddressInline& To, const TManagedPtr<const FInstance>& Value)
-	{
-		if (!To.At)
-		{
-			return;
-		}
 
-		Executed.Add(To);
-
-		FStackValue StackValue;
-		StackValue.Set<TManagedPtr<const FInstance>>(Value);
-		Stack.Push(StackValue);
-
-		ResultsInstance.Add(To, Value);
-	}
-
-
-	void CodeRunnerBegin::StoreString(const FCacheAddressInline& To, const TManagedPtr<const String>& Value)
-	{
-		if (!To.At)
-		{
-			return;
-		}
-		
-		Executed.Add(To);
-
-		FStackValue StackValue;
-		StackValue.Set<TManagedPtr<const String>>(Value);
-		Stack.Push(StackValue);
-
-		ResultsString.Add(To, Value);
-	}
-	
 
 	void CodeRunnerBegin::StoreNone(const FCacheAddressInline& To)
 	{
@@ -190,23 +154,6 @@ namespace UE::Mutable::Private
 		}
 		
 		Executed.Add(To);
-	}
-
-
-	void CodeRunnerBegin::StoreMaterial(const FCacheAddressInline& To, const TManagedPtr<const FMaterial>& Value)
-	{
-		if (!To.At)
-		{
-			return;
-		}
-		
-		Executed.Add(To);
-
-		FStackValue StackValue;
-		StackValue.Set<TManagedPtr<const FMaterial>>(Value);
-		Stack.Push(StackValue);
-
-		ResultsMaterial.Add(To, Value);
 	}
 
 
@@ -243,41 +190,8 @@ namespace UE::Mutable::Private
 	}
 
 
-	TManagedPtr<const FInstance> CodeRunnerBegin::LoadInstance(const FCacheAddressInline& To)
-	{
-		if (!To.At)
+	void CodeRunnerBegin::RunCode(const FScheduledOpInline& Root)
 		{
-			return nullptr;	
-		}
-			
-		return Stack.Pop().Get<TManagedPtr<const FInstance>>();
-	}
-
-
-	TManagedPtr<const String> CodeRunnerBegin::LoadString(const FCacheAddressInline& To)
-	{
-		if (!To.At)
-		{
-			return nullptr;	
-		}
-		
-		return Stack.Pop().Get<TManagedPtr<const String>>();
-	}
-	
-
-	TManagedPtr<const FMaterial> CodeRunnerBegin::LoadMaterial(const FCacheAddressInline& To)
-	{
-		if (!To.At)
-		{
-			return nullptr;	
-		}
-		
-		return Stack.Pop().Get<TManagedPtr<const FMaterial>>();
-	}
-
-
-	TManagedPtr<const FInstance> CodeRunnerBegin::RunCode(const FScheduledOpInline& Root)
-	{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunnerBegin::RunCode);
 		
 		PushOp(Root);
@@ -334,46 +248,6 @@ namespace UE::Mutable::Private
 						break;
 					}
 					
-				case EDataType::Instance:
-					{
-						if (Item.bEvaluate)
-						{
-							if (TManagedPtr<const FInstance>* Result = ResultsInstance.Find(Item))
-							{
-								FStackValue Value;
-								Value.Set<TManagedPtr<const FInstance>>(*Result);
-					
-								Stack.Push(Value);
-							}
-							else
-							{
-								bExecute = true;
-							}
-						}
-						
-						break;
-					}
-					
-				case EDataType::String:
-					{
-						if (Item.bEvaluate)
-						{
-							if (TManagedPtr<const String>* Result = ResultsString.Find(Item))
-							{
-								FStackValue Value;
-								Value.Set<TManagedPtr<const String>>(*Result);
-					
-								Stack.Push(Value);
-							}
-							else
-							{
-								bExecute = true;
-							}
-						}
-						
-						break;
-					}
-
 				case EDataType::Scalar:
 					{
 						if (Item.bEvaluate)
@@ -393,14 +267,7 @@ namespace UE::Mutable::Private
 						
 						break;
 					}
-				case EDataType::Material:
-					{
-						FStackValue Value;
-						Value.Set<TManagedPtr<const FMaterial>>(ResultsMaterial[Item]);
 
-						Stack.Push(Value);
-						break;
-					}
 					
 				case EDataType::ExtensionData:
 				case EDataType::Color:		
@@ -410,6 +277,9 @@ namespace UE::Mutable::Private
 				case EDataType::Layout:		
 				case EDataType::InstancedStruct:		
 				case EDataType::SkeletalMesh:		
+				case EDataType::Instance:
+				case EDataType::String:
+				case EDataType::Material:
 					break;
 
 				default:
@@ -433,6 +303,7 @@ namespace UE::Mutable::Private
 			case EOpType::MA_PARAMETER:
 			case EOpType::PR_PARAMETER:
 			case EOpType::SK_PARAMETER:
+			case EOpType::MI_PARAMETER:
 			case EOpType::IM_PARAMETER:
 			case EOpType::IM_PARAMETER_FROM_MATERIAL:
 			case EOpType::IS_PARAMETER:
@@ -443,12 +314,6 @@ namespace UE::Mutable::Private
 					break;
 				}
 
-			case EOpType::MI_PARAMETER:
-				{
-					StoreMaterial(Item,MakeManaged<const FMaterial>());
-					break;
-				}
-			
 			case EOpType::IN_CONDITIONAL:
 				check(Item.bEvaluate);
 
@@ -499,28 +364,19 @@ namespace UE::Mutable::Private
 									StoreInt(Item, LoadInt(Item.CustomState));
 									break;
 							
-								case EDataType::String:
-									StoreString(Item, LoadString(Item.CustomState));
-									break;
-
-								case EDataType::Instance:
-									StoreInstance(Item, LoadInstance(Item.CustomState));
-									break;
-
 								case EDataType::Scalar:		
 									StoreFloat(Item, LoadFloat(Item.CustomState));
 									break;
 							
-								case EDataType::Material:
-									StoreMaterial(Item, LoadMaterial(Item.CustomState));
-									break;
-
 								case EDataType::ExtensionData:
 								case EDataType::Color:		
 								case EDataType::Projector:	
 								case EDataType::Mesh:		
 								case EDataType::Image:		
 								case EDataType::Layout:		
+								case EDataType::String:
+								case EDataType::Instance:
+								case EDataType::Material:
 									StoreNone(Item);
 									break;
 
@@ -594,22 +450,10 @@ namespace UE::Mutable::Private
 										StoreInt(Item, 0);
 										break;
 								
-									case EDataType::Instance:
-										StoreInstance(Item, nullptr);
-										break;
-
-									case EDataType::String:
-										StoreString(Item, nullptr);
-										break;
-									
 									case EDataType::Scalar:
 										StoreFloat(Item, 0.0f);
 										break;
 
-									case EDataType::Material:
-										StoreMaterial(Item, MakeManaged<const FMaterial>());
-										break;
-									
 									case EDataType::ExtensionData:
 									case EDataType::Color:			
 									case EDataType::Projector:		
@@ -617,6 +461,9 @@ namespace UE::Mutable::Private
 									case EDataType::Image:			
 									case EDataType::Layout:			
 									case EDataType::InstancedStruct:			
+									case EDataType::Instance:
+									case EDataType::String:
+									case EDataType::Material:
 										StoreNone(Item);
 										break;
 								
@@ -706,20 +553,8 @@ namespace UE::Mutable::Private
 									StoreInt(Item, LoadInt(Item.CustomState));
 									break;
 
-								case EDataType::Instance:
-									StoreInstance(Item, LoadInstance(Item.CustomState));
-									break;
-								
-								case EDataType::String:
-									StoreString(Item, LoadString(Item.CustomState));
-									break;
-								
 								case EDataType::Scalar:
 									StoreFloat(Item, LoadFloat(Item.CustomState));
-									break;
-
-								case EDataType::Material:
-									StoreMaterial(Item, LoadMaterial(Item.CustomState));
 									break;
 
 								case EDataType::ExtensionData:
@@ -729,6 +564,9 @@ namespace UE::Mutable::Private
 								case EDataType::Image:
 								case EDataType::Layout:
 								case EDataType::InstancedStruct:
+								case EDataType::Instance:
+								case EDataType::String:
+								case EDataType::Material:
 									StoreNone(Item);
 									break;
 
@@ -759,41 +597,9 @@ namespace UE::Mutable::Private
 					{
 					case 0:
 						{
-							PushOp(FScheduledOpInline(Item, 1));
 							PushOp(FScheduledOpInline(Args.instance, Item));
 							PushOp(FScheduledOpInline(Args.value, Item, false));
 							
-							break;
-						}
-
-					case 1:
-						{
-							TManagedPtr<const FInstance> InInstance;
-							if (Args.instance)
-							{
-								InInstance = LoadInstance(Args.instance);
-							}
-
-							TManagedPtr<FInstance> Instance;
-							if (InInstance)
-							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
-							}
-							else
-							{
-								Instance = MakeManaged<FInstance>();
-							}
-							
-							if (Args.value)
-							{
-								FMeshId MeshId = FSystem::GetMeshId(MeshIdRegistry, *Model.Get(), *Params.Get(), Args.value);
-								FOperation::ADDRESS NameAd = Args.name;
-								check(NameAd < (uint32)Program.ConstantStrings.Num());
-								const FString& Name = Program.ConstantStrings[NameAd];
-								Instance->SetMesh(0, 0, MeshId, FName(Name));
-							}
-							
-							StoreInstance(Item, Instance);
 							break;
 						}
 
@@ -813,41 +619,9 @@ namespace UE::Mutable::Private
 					{
 					case 0:
 						{
-							PushOp(FScheduledOpInline(Item, 1));
 							PushOp(FScheduledOpInline(Args.Instance, Item));
 							PushOp(FScheduledOpInline(Args.Material, Item, false));
 							
-							break;
-						}
-
-					case 1:
-						{
-							TManagedPtr<const FInstance> InInstance;
-							if (Args.Instance)
-							{
-								InInstance = LoadInstance(Args.Instance);
-							}
-
-							TManagedPtr<FInstance> Instance;
-							if (InInstance)
-							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
-							}
-							else
-							{
-								Instance = MakeManaged<FInstance>();
-							}
-
-
-							if (Args.Material)
-							{
-        						FMaterialId MaterialId = FSystem::GetMaterialId(MaterialIdRegistry, *Model.Get(), *Params.Get(), Args.Material);
-								Instance->SetMaterialId(0, 0, 0, MaterialId);
-
-								LoadMaterial(Args.Material);
-							}
-							
-							StoreInstance( Item, Instance);
 							break;
 						}
 
@@ -867,50 +641,9 @@ namespace UE::Mutable::Private
 					{
 					case 0:
 						{
-							PushOp(FScheduledOpInline(Item, 1));
 							PushOp(FScheduledOpInline(Args.Instance, Item));
 							PushOp(FScheduledOpInline(Args.Material, Item, false));
 
-							break;
-						}
-
-					case 1:
-						{
-							TManagedPtr<const FInstance> InInstance;
-							if (Args.Instance)
-							{
-								InInstance = LoadInstance(Args.Instance);
-							}
-
-							TManagedPtr<FInstance> Instance;
-							if (InInstance)
-							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
-							}
-							else
-							{
-								Instance = MakeManaged<FInstance>();
-							}
-
-							if (Args.Material)
-							{
-								const FMaterialId MaterialId = FSystem::GetMaterialId(MaterialIdRegistry,  *Model.Get(),  *Params.Get(), Args.Material);
-        					
-								const FName SlotName = Args.SlotName == TNumericLimits<uint32>::Max() ? FName() : FName(Program.ConstantNames[Args.SlotName]);
-								if (SlotName.IsNone())
-								{
-									Instance->SetOverlayMaterialId(0, MaterialId);
-								}
-								else
-								{
-									Instance->AddOverlayMaterial(0, SlotName, MaterialId);
-								}
-								
-								// Pop Material
-								LoadMaterial(Args.Material);
-							}
-							
-							StoreInstance( Item, Instance);
 							break;
 						}
 
@@ -928,42 +661,9 @@ namespace UE::Mutable::Private
 					{
 					case 0:
 						{
-							PushOp(FScheduledOpInline(Item, 1));
 							PushOp(FScheduledOpInline(Args.Instance, Item));
 							PushOp(FScheduledOpInline(Args.Material, Item, false));
 
-							break;
-						}
-
-					case 1:
-						{
-							TManagedPtr<const FInstance> InInstance;
-							if (Args.Instance)
-							{
-								InInstance = LoadInstance(Args.Instance);
-							}
-
-							TManagedPtr<FInstance> Instance;
-							if (InInstance)
-							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
-							}
-							else
-							{
-								Instance = MakeManaged<FInstance>();
-							}
-
-							if (Args.Material)
-							{
-								FMaterialId MaterialId = FSystem::GetMaterialId(MaterialIdRegistry, *Model.Get(), *Params.Get(), Args.Material);
-								const FString& SlotName = Program.ConstantStrings[Args.SlotName];
-								Instance->AddOverrideMaterial(0, FName(SlotName), MaterialId);
-
-								// Pop Material
-								LoadMaterial(Args.Material);
-							}
-							
-							StoreInstance( Item, Instance);
 							break;
 						}
 
@@ -983,47 +683,9 @@ namespace UE::Mutable::Private
 					{
 					case 0:
 						{
-							PushOp(FScheduledOpInline(Item, 1));
 							PushOp(FScheduledOpInline(Args.Instance, Item));
 							PushOp(FScheduledOpInline(Args.Value, Item));
 							
-							break;
-						}
-
-					case 1:
-						{
-							TManagedPtr<const FInstance> InInstance;
-							if (Args.Instance)
-							{
-								InInstance = LoadInstance(Args.Instance);
-							}
-
-							TManagedPtr<FInstance> Instance;
-							if (InInstance)
-							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
-							}
-							else
-							{
-								Instance = MakeManaged<FInstance>();
-							}
-
-							if (Args.Value)
-							{
-								TManagedPtr<const FInstance> pComp = LoadInstance(Args.Value);
-
-								int32 NewComponentIndex = Instance->AddComponent();
-
-								if ( !pComp->Components.IsEmpty() )
-								{
-									Instance->Components[NewComponentIndex] = pComp->Components[0];
-
-									// Id
-									Instance->Components[NewComponentIndex].Id = Args.ExternalId;
-								}
-							}
-
-							StoreInstance(Item, Instance);
 							break;
 						}
 
@@ -1043,32 +705,9 @@ namespace UE::Mutable::Private
 					{
 					case 0:
 						{
-							PushOp(FScheduledOpInline(Item, 1));
 							PushOp(FScheduledOpInline(Args.instance, Item));
 							PushOp(FScheduledOpInline(Args.value, Item, false));
 
-							break;
-						}
-
-					case 1:
-						{
-							TManagedPtr<const FInstance> InInstance;
-							if (Args.instance)
-							{
-								InInstance = LoadInstance(Args.instance);
-							}
-
-							TManagedPtr<FInstance> Instance;
-							if (InInstance)
-							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
-							}
-							else
-							{
-								Instance = MakeManaged<FInstance>();
-							}
-							
-							StoreInstance( Item, Instance );
 							break;
 						}
 
@@ -1088,64 +727,12 @@ namespace UE::Mutable::Private
 		            {
 		            case 0:
 			            {
-		            		PushOp(FScheduledOpInline(Item, 1));
 				            PushOp(FScheduledOpInline(Args.instance, Item));
 				            PushOp(FScheduledOpInline(Args.value, Item));
 
 				            break;
 			            }
 		            
-		            case 1:
-		            {
-		            	TManagedPtr<const FInstance> InInstance;
-		            	if (Args.instance)
-		            	{
-		            		InInstance = LoadInstance(Args.instance);
-		            	}
-
-		            	TManagedPtr<FInstance> Instance;
-		            	if (InInstance)
-		            	{
-		            		Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
-		            	}
-		            	else
-		            	{
-		            		Instance = MakeManaged<FInstance>();
-		            	}
-
-		                // Empty surfaces are ok, they still need to be created, because they may contain
-		                // additional information like internal or external IDs
-		            	TManagedPtr<const FInstance> Value;
-		            	if (Args.value)
-		            	{
-		            		Value = LoadInstance(Args.value);
-		            	}
-		            		
-	                    int32 SurfaceIndex = Instance->AddSurface(0, 0);
-
-	                    // Surface data
-	                    if (Value &&
-	                        Value->Components.Num() &&
-							Value->Components[0].LODs.Num() &&
-	                        Value->Components[0].LODs[0].Surfaces.Num())
-	                    {
-	                        Instance->Components[0].LODs[0].Surfaces[SurfaceIndex] = Value->Components[0].LODs[0].Surfaces[0];
-	                    }
-
-	                    // Name
-	                    FOperation::ADDRESS nameAd = Args.name;
-	                    check( nameAd < (uint32)Program.ConstantStrings.Num() );
-	                    const FString& Name = Program.ConstantStrings[ nameAd ];
-	                    Instance->SetSurfaceName( 0, 0, SurfaceIndex, FName(Name) );
-
-	                    // IDs
-	                    Instance->Components[0].LODs[0].Surfaces[SurfaceIndex].InternalId = Args.id;
-	                    Instance->Components[0].LODs[0].Surfaces[SurfaceIndex].ExternalId = Args.ExternalId;
-		            		
-		                StoreInstance(Item, Instance);
-		                break;
-		            }
-
 		            default:
 		                check(false);
 		            }
@@ -1167,8 +754,6 @@ namespace UE::Mutable::Private
 		            {
 		            case 0:
 		            {
-		            	PushOp(FScheduledOpInline( Item, 1));
-
 		                for (uint8 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
 		                {
 							FOperation::ADDRESS LODAddress;
@@ -1185,44 +770,6 @@ namespace UE::Mutable::Private
 		                    }
 		                }
 
-
-		                break;
-		            }
-
-		            case 1:
-		            {
-		                // Assemble result
-						TManagedPtr<FInstance> Result = MakeManaged<FInstance>();
-						int32 ComponentIndex = Result->AddComponent();
-
-		                for (uint8 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
-		                {
-							FOperation::ADDRESS LODAddress;
-							FMemory::Memcpy(&LODAddress, Data, sizeof(FOperation::ADDRESS));
-							Data += sizeof(FOperation::ADDRESS);
-							
-							if (LODAddress)
-		                    {						
-								bool bIsSelectedLod = ((1 << LODIndex) & LodMask ) != 0;
-
-								// Add an empty LOD even if not selected.
-								int32 InstanceLODIndex = Result->AddLOD(ComponentIndex);
-								
-								if (bIsSelectedLod)
-		                        {
-									TManagedPtr<const FInstance> LOD = LoadInstance(LODAddress);
-
-		                            // In a degenerated case, the returned pLOD may not have an LOD inside
- 									if (!LOD->Components.IsEmpty() &&
-										!LOD->Components[0].LODs.IsEmpty())
-									{
-										Result->Components[ComponentIndex].LODs[InstanceLODIndex] = LOD->Components[0].LODs[0];
-									}
-								}
-		                    }
-		                }
-
-		                StoreInstance(Item, Result);
 		                break;
 		            }
 
@@ -1242,40 +789,12 @@ namespace UE::Mutable::Private
 					{
 					case 0:
 						{
-							PushOp(FScheduledOpInline(Item, 1));
 							PushOp(FScheduledOpInline(Args.instance, Item));
 							PushOp(FScheduledOpInline(Args.value, Item, false));
 							
 							break;
 						}
 
-					case 1:
-						{
-							TManagedPtr<const FInstance> InInstance;
-							if (Args.instance)
-							{
-								InInstance = LoadInstance(Args.instance);
-							}
-
-							TManagedPtr<FInstance> Instance;
-							if (InInstance)
-							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
-							}
-							else
-							{
-								Instance = MakeManaged<FInstance>();
-							}
-							
-							if (Args.value)
-							{
-        						FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(SkeletalMeshIdRegistry, *Model.Get(), *Params.Get(), Args.value);
-								Instance->SetSkeletalMeshId(0, SkeletalMeshId);
-							}
-							
-							StoreInstance( Item, Instance);
-							break;
-						}
 
 					default:
 						unimplemented();
@@ -1294,32 +813,9 @@ namespace UE::Mutable::Private
 					{
 					case 0:
 						{
-							PushOp(FScheduledOpInline(Item, 1));
 							PushOp(FScheduledOpInline(Args.Instance, Item));
 							PushOp(FScheduledOpInline(Args.ExtensionData, Item));
 
-							break;
-						}
-
-					case 1:
-						{
-							TManagedPtr<const FInstance> InInstance;
-							if (Args.Instance)
-							{
-								InInstance = LoadInstance(Args.Instance);
-							}
-
-							TManagedPtr<FInstance> Instance;
-							if (InInstance)
-							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
-							}
-							else
-							{
-								Instance = MakeManaged<FInstance>();
-							}
-
-							StoreInstance(Item, Instance);
 							break;
 						}
 
@@ -1686,50 +1182,13 @@ namespace UE::Mutable::Private
 
 			case EOpType::ST_CONSTANT:
 				{
-					if (Item.bEvaluate)
-					{
-						FOperation::ResourceConstantArgs Args = Program.GetOpArgs<FOperation::ResourceConstantArgs>(Item.At);
-				
-						check(Args.value < static_cast<uint32>(Model->GetProgram().ConstantStrings.Num()));
-
-						const FString& Result = Program.ConstantStrings[Args.value];
-
-						TManagedPtr<const String> Value = MakeManaged<String>(Result);
-
-						StoreString(Item, Value);
-					}
-					else
-					{
-						StoreNone(Item);
-					}
-					
+					StoreNone(Item);
 					break;
 				}
 
 			case EOpType::ST_PARAMETER:
 				{
-					FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-
-					if (Item.bEvaluate)
-					{
-						FScheduledOp Op;
-						Op.At = Item.At;
-						Op.ExecutionIndex = Item.ExecutionIndex;
-				
-						TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Op, *Params, *Model.Get(), *ProgramCache, Args.variable);
-
-						FString Result;
-						Params->GetStringValue(Args.variable, Result, Index.Get());
-
-						TManagedPtr<const String> Value = MakeManaged<String>(Result);
-					
-						StoreString(Item, Value);
-					}
-					else
-					{
-						StoreNone(Item);
-					}
-					
+					StoreNone(Item);
 					break;
 				}
 
@@ -2716,10 +2175,7 @@ namespace UE::Mutable::Private
 					FOperation::MaterialConstantArgs Args = Program.GetOpArgs<FOperation::MaterialConstantArgs>(Item.At);
 					PassthroughObjectLoader->Add<UMaterialInterface>(Args.ID);
 
-					TManagedPtr<const FMaterial> Material = Program.ConstantMaterials[Args.Value];
-					check(Material);
-
-					StoreMaterial(Item, Material);
+					StoreNone(Item);
 					break;
 				}
 
@@ -2733,55 +2189,14 @@ namespace UE::Mutable::Private
 					{
 						case 0:
 						{
-							// Push next stage
-							PushOp(FScheduledOpInline(Item, 1));
-
 							// Push Material Op
 							PushOp(FScheduledOpInline(Args.Material, Item));
 
 							break;
 						}
-						case 1:
-						{
-							TManagedPtr<const FMaterial> Material = LoadMaterial(Args.Material);
-							const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
-							const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
-							const EOpType InputOpType = Program.GetOpType(Item.At);
-							const EDataType InputDataType = GetOpDataType(InputOpType);
-
-							switch (InputDataType)
-							{
-								case EDataType::Image:
-								{
-									const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
-
-									if (ImageParameterData)
-									{
-										const TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
-
-										if (ImageParameter.IsType<FOperation::ADDRESS>())
-										{
-											PushOp(FScheduledOpInline(ImageParameter.Get<FOperation::ADDRESS>(), Item));
-										}
-									}
-
-									StoreNone(Item);
-									break;
-								}
-
-								case EDataType::Scalar:
-								case EDataType::Color:
-								{
-									StoreNone(Item);
-									break;
-								}
-
-								default:
-									unimplemented();
-							}
-
-							break;
-						}
+						
+						default: 
+							unimplemented();
 					}
 
 					break;
@@ -2856,7 +2271,6 @@ namespace UE::Mutable::Private
 									break;
 
 								case EDataType::Material:
-									LoadMaterial(OperantAt);
 									break;
 
 								default: 
@@ -2880,8 +2294,7 @@ namespace UE::Mutable::Private
 					const FOperation::MaterialSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::MaterialSkeletalMeshBreakArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
 					
-					StoreMaterial(Item, MakeManaged<const FMaterial>());
-
+					StoreNone(Item);
 					break;
 				}
 			
@@ -2894,9 +2307,6 @@ namespace UE::Mutable::Private
 				{
 					case 0:
 					{
-						// Push next stage
-						PushOp(FScheduledOpInline(Item, 1));
-
 						//Dynamic data can't be stored into arg structures
 						const uint8* Data = Program.GetOpArgsPointer(Item.At);
 						Data += sizeof(FOperation::MaterialModifyArgs);
@@ -2937,54 +2347,10 @@ namespace UE::Mutable::Private
 
 						break;
 					}
-					case 1:
-					{
-						//Dynamic data can't be stored into arg structures
-						const uint8* Data = Program.GetOpArgsPointer(Item.At);
 						
-						//Material
-						Data += sizeof(FOperation::MaterialModifyArgs);
-
-						// Pop Material Value
-						TManagedPtr<const FMaterial> Material = LoadMaterial(Args.Material);
-
-						// Store parameter names and schedule the parameter operations
-						for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
-						{
-							FOperation::ADDRESS NewName;
-							FMemory::Memcpy(&NewName, Data, sizeof(FOperation::ADDRESS));
-							Data += sizeof(FOperation::ADDRESS);
-
-							int8 LayerIndex;
-							FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
-							Data += sizeof(int8);
-
-							FOperation::ADDRESS ParameterOperation;
-							FMemory::Memcpy(&ParameterOperation, Data, sizeof(FOperation::ADDRESS));
-							Data += sizeof(FOperation::ADDRESS);
-
-							// Skip 0 addresses since do not need to load anything
-							if (ParameterOperation == 0)
-							{
-								continue;
+				default:
+					unimplemented();
 							}
-
-							EOpType OpType = Program.GetOpType(ParameterOperation);
-							EDataType DataType = GetOpDataType(OpType);
-
-							// Evaluate non lazy branches here
-							if (DataType == EDataType::Image)
-							{
-								// Jump Image Parameter Index
-								Data += sizeof(int32);
-							}
-						}
-
-						// Push material value
-						StoreMaterial(Item, Material);
-						break;
-					}
-				}
 
 				break;
 			}
@@ -2994,8 +2360,6 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		check(Stack.Num() <= 1);
-
-		return Stack.Num() ? LoadInstance(Root) : MakeManaged<FInstance>();
+		check(!Stack.Num());
 	}
 }

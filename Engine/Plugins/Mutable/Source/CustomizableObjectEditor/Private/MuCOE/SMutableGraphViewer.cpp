@@ -5,9 +5,7 @@
 #include "DesktopPlatformModule.h"
 #include "EditorDirectories.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Framework/Views/TableViewMetadata.h"
 #include "IDesktopPlatform.h"
-#include "Misc/Paths.h"
 #include "MuCOE/CustomizableObjectCompileRunnable.h"
 #include "MuCOE/CustomizableObjectEditorStyle.h"
 #include "MuCOE/SMutableCodeViewer.h"
@@ -16,12 +14,12 @@
 #include "Widgets/Input/STextComboBox.h"
 #include "Widgets/Input/SNumericDropDown.h"
 #include "Widgets/Views/STreeView.h"
-#include "ScopedTransaction.h"
 #include "MuT/NodeColourConstant.h"
 #include "MuT/NodeColourFromScalars.h"
 #include "MuT/NodeColourParameter.h"
 #include "MuT/NodeColourSampleImage.h"
 #include "MuT/NodeColourSwitch.h"
+#include "MuT/NodeColourTable.h"
 #include "MuT/NodeComponentEdit.h"
 #include "MuT/NodeComponentSwitch.h"
 #include "MuT/NodeImageFormat.h"
@@ -53,6 +51,7 @@
 #include "MuT/NodeMeshMakeMorph.h"
 #include "MuT/NodeMeshMorph.h"
 #include "MuT/NodeMeshRemoveMesh.h"
+#include "MuT/NodeMeshReshape.h"
 #include "MuT/NodeMeshTable.h"
 #include "MuT/NodeMeshTransform.h"
 #include "MuT/NodeMeshTransformInMesh.h"
@@ -66,9 +65,9 @@
 #include "MuT/NodeScalarCurve.h"
 #include "MuT/NodeScalarSwitch.h"
 #include "MuT/NodeScalarTable.h"
-#include "MuT/NodeObjectNew.h"
 #include "MuT/NodeModifierMeshTransformInMesh.h"
 #include "MuT/NodeModifierMeshTransformWithBone.h"
+#include "MuT/NodeScalarArithmeticOperation.h"
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "Widgets/MutableExpanderArrow.h"
 
@@ -958,6 +957,26 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(NodeMeshTransformInMesh->SourceMesh.get(), TEXT("SOURCE"));
 		AddChildFunc(NodeMeshTransformInMesh->BoundingMesh.get(), TEXT("BOUNDS"));
 		AddChildFunc(NodeMeshTransformInMesh->MatrixNode.get(), TEXT("TRANSFORM"));
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeColourTable::GetStaticType())
+	{
+		// Nothing to show
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeMeshReshape::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeMeshReshape* NodeMeshReshape = StaticCast<UE::Mutable::Private::NodeMeshReshape*>(ParentNode);
+		AddChildFunc(NodeMeshReshape->BaseMesh.get(), TEXT("BASE MESH"));
+		AddChildFunc(NodeMeshReshape->BaseShape.get(), TEXT("BASE SHAPE"));
+		AddChildFunc(NodeMeshReshape->TargetShape.get(), TEXT("TGT SHAPE"));
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeScalarArithmeticOperation::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeScalarArithmeticOperation* NodeScalarArithmeticOperation = StaticCast<UE::Mutable::Private::NodeScalarArithmeticOperation*>(ParentNode);
+		AddChildFunc(NodeScalarArithmeticOperation->A.get(), TEXT("A"));
+		AddChildFunc(NodeScalarArithmeticOperation->B.get(), TEXT("B"));
 	}
 	
 	else

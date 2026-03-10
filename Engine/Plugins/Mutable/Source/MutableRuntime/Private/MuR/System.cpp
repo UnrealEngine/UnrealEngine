@@ -193,7 +193,7 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    TManagedPtr<const FInstance> FSystem::BeginUpdate_GameThread(const TSharedRef<FLiveInstance>& LiveInstance,uint32 InLodMask)
+    void FSystem::BeginUpdate_GameThread(const TSharedRef<FLiveInstance>& LiveInstance,uint32 InLodMask)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(BeginUpdate_GameThread);
@@ -204,14 +204,7 @@ namespace UE::Mutable::Private
 
     	check(LiveInstance->State >= 0);
     	FScheduledOpInline Root(LiveInstance->Model->GetProgram().States[LiveInstance->State].Root, 0, 0, true);
-    	TManagedPtr<const FInstance> Result = Runner.RunCode(FScheduledOpInline(Root, 0));
-    	if (!Result)
-    	{
-    		// In case of failure return an empty instance, to prevent following code to have to check it every time
-    		Result = MakeManaged<FInstance>();
-    	}
-    	
-    	return Result;
+    	Runner.RunCode(FScheduledOpInline(Root, 0));
 	}
 
 	

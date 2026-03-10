@@ -1568,7 +1568,8 @@ namespace impl
 	
 	void FixLODs(const TSharedRef<FUpdateContextPrivate>& Operation)
 	{
-		for (int32 ComponentIndex = 0; ComponentIndex < Operation->MutableInstance->GetComponentCount(); ++ComponentIndex)
+		const int32 ComponentCount =  Operation->MutableInstance->GetComponentCount();
+		for (int32 ComponentIndex = 0; ComponentIndex < ComponentCount; ++ComponentIndex)
 		{
 			const UE::Mutable::Private::FComponentId ComponentId = Operation->MutableInstance->GetComponentId(ComponentIndex);
 			const FName& ComponentName = Operation->ComponentNames[ComponentId];
@@ -1870,6 +1871,51 @@ namespace impl
 		
 		OperationData->MutableInstance = Instance;
 
+		FixLODs(OperationData);
+
+		// Setup Component and mesh descriptors
+		{
+			OperationData->InitComponentDescriptors(OperationData->Object->GetComponentCount());
+            		
+			const TMap<FName, uint8>& NumLODsAvailable = OperationData->NumLODsAvailable;
+	
+			for (int32 ComponentIndex = 0; ComponentIndex < OperationData->MutableInstance->GetComponentCount(); ++ComponentIndex)
+			{
+				UE::Mutable::Private::FComponentId ComponentId = OperationData->MutableInstance->GetComponentId(ComponentIndex);
+				FComponentDescriptor* ComponentDescriptor = OperationData->GetComponentDescriptor(ComponentId);
+				check(ComponentDescriptor);
+	
+				if (!ComponentDescriptor)
+				{
+					continue;
+				}
+	
+				ComponentDescriptor->MeshDescriptors.Init({}, MAX_MESH_LOD_COUNT);
+	
+				const FName& ComponentName = OperationData->ComponentNames[ComponentId];
+	
+				for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < NumLODsAvailable[ComponentName]; ++LODIndex)
+				{
+					ComponentDescriptor->MeshDescriptors[LODIndex] = OperationData->MutableInstance->GetMeshId(ComponentIndex, LODIndex);
+				}
+			}
+		}
+		
+
+		if (OperationData->bUseMeshCache)
+		{
+			for (const FComponentDescriptor& ComponentDescriptor : OperationData->GetComponentDescriptors())
+			{
+				TWeakObjectPtr<UCustomizableObjectSkeletalMesh> MeshCacheEntry = OperationData->Object->GetPrivate()->MeshCache.Get(ComponentDescriptor.MeshDescriptors);
+				
+				bool bWasPinningSuccessful = false;
+				if (TStrongObjectPtr<UCustomizableObjectSkeletalMesh> CachedMesh = MeshCacheEntry.TryPin(bWasPinningSuccessful))
+				{
+					OperationData->Objects.Emplace(CachedMesh);
+				}
+			}
+		}
+		
 		OperationData->ExtensionData = Instance->ExtensionData;
 		
 		const bool bForceGeometryGeneration = CVarForceGeometryOnFirstGeneration.GetValueOnAnyThread();
@@ -2643,47 +2689,9 @@ namespace impl
 				Instance->GetPrivate()->LiveInstance = nullptr;
 			}
 			
-			Operation->MutableInstance = MutableSystem->BeginUpdate_GameThread(
+			MutableSystem->BeginUpdate_GameThread(
 				Operation->LiveInstance.ToSharedRef(),
 				UE::Mutable::Private::FSystem::AllLODs);
-		}
-		
-		FixLODs(Operation);
-		
-		Operation->InitComponentDescriptors(Object->GetComponentCount());
-
-		const TMap<FName, uint8>& NumLODsAvailable = Operation->NumLODsAvailable;
-
-		for (int32 ComponentIndex = 0; ComponentIndex < Operation->MutableInstance->GetComponentCount(); ++ComponentIndex)
-		{
-			UE::Mutable::Private::FComponentId ComponentId = Operation->MutableInstance->GetComponentId(ComponentIndex);
-			FComponentDescriptor* ComponentDescriptor = Operation->GetComponentDescriptor(ComponentId);
-			check(ComponentDescriptor);
-
-			if (!ComponentDescriptor)
-			{
-				continue;
-			}
-
-			ComponentDescriptor->MeshDescriptors.Init({}, MAX_MESH_LOD_COUNT);
-
-			const FName& ComponentName = Operation->ComponentNames[ComponentId];
-
-			for (int32 LODIndex = Operation->FirstLODAvailable[ComponentName]; LODIndex < NumLODsAvailable[ComponentName]; ++LODIndex)
-			{
-				ComponentDescriptor->MeshDescriptors[LODIndex] = Operation->MutableInstance->GetMeshId(ComponentIndex, LODIndex);
-			}
-		}
-
-		if (Operation->bUseMeshCache)
-		{
-			for (const FComponentDescriptor& ComponentDescriptor : Operation->GetComponentDescriptors())
-			{
-				if (UCustomizableObjectSkeletalMesh* CachedMesh = ObjectPrivate->MeshCache.Get(ComponentDescriptor.MeshDescriptors))
-				{
-					Operation->Objects.Emplace(CachedMesh);
-				}
-			}
 		}
 		
 		TArray<	UE::Tasks::FTask> Prerequisites;

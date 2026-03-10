@@ -113,38 +113,21 @@ namespace UE::Mutable::Private
 			const TSharedRef<FLiveInstance>& InLiveInstance,
 			uint32 InLodMask);
 
-		TManagedPtr<const FInstance> RunCode(const FScheduledOpInline& Root);
+		void RunCode(const FScheduledOpInline& Root);
 		
 	private:
 		FScheduledOpInline PopOp();
-		
 		void PushOp(const FScheduledOpInline& Item);
 		
+		void StoreNone(const FCacheAddressInline& To);
+		
 		void StoreInt(const FCacheAddressInline& To, int32 Value);
-		
 		void StoreFloat(const FCacheAddressInline& To, float Value);
-		
 		void StoreBool(const FCacheAddressInline& To, bool Value);
 		
-		void StoreInstance(const FCacheAddressInline& To, const TManagedPtr<const FInstance>& Value);
-		
-		void StoreString(const FCacheAddressInline& To, const TManagedPtr<const String>& Value);
-		
-		void StoreNone(const FCacheAddressInline& To);
-
-		void StoreMaterial(const FCacheAddressInline& To, const TManagedPtr<const FMaterial>& Value);
-
 		int32 LoadInt(const FCacheAddressInline& To);
-
 		float LoadFloat(const FCacheAddressInline& To);
-
 		bool LoadBool(const FCacheAddressInline& To);
-		
-		TManagedPtr<const FInstance> LoadInstance(const FCacheAddressInline& To);
-
-		TManagedPtr<const String> LoadString(const FCacheAddressInline& To);
-		
-		TManagedPtr<const FMaterial> LoadMaterial(const FCacheAddressInline& To);
 		
 		TSharedPtr<const FModel> Model;
 		TSharedPtr<const FParameters> Params;
@@ -153,25 +136,23 @@ namespace UE::Mutable::Private
 		
 		uint32 LodMask;
 
+		/** Operations we have yet to process.*/
 		TArray<FScheduledOpInline, TInlineAllocator<256, TAlignedHeapAllocator<PLATFORM_CACHE_LINE_SIZE>>> Items;
 
+		/** Stack of data objects generated during the evaluation of the mutable tree. Can be used to pass data from one stage/op to another during the tree
+		 * evaluation process
+		 */
 		FStack Stack;
 		
+		/** Collection of operations already processed. */
 		FOpSet Executed;
 
+		/** Data caches with the already resolved data. Used to prevent the reevaluation of branches that have already been evaluated.*/
 		TMap<FCacheAddressInline, float> ResultsFloat;
 		TMap<FCacheAddressInline, bool> ResultsBool;
 		TMap<FCacheAddressInline, int32> ResultsInt;
-		TMap<FCacheAddressInline, TManagedPtr<const FInstance>> ResultsInstance;
-		TMap<FCacheAddressInline, TManagedPtr<const String>> ResultsString;
-		TMap<FCacheAddressInline, TManagedPtr<const FMaterial>> ResultsMaterial;
 
 		TSharedPtr<FProgramCache> ProgramCache;
-
-		TSharedPtr<FMeshIdRegistry> MeshIdRegistry;
-		TSharedPtr<FImageIdRegistry> ImageIdRegistry;
-		TSharedPtr<FMaterialIdRegistry> MaterialIdRegistry;
-		TSharedPtr<FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry;
 
 		TSharedPtr<FPassthroughObjectLoader> PassthroughObjectLoader;
 	};

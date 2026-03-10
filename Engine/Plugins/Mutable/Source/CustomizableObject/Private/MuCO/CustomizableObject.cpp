@@ -1819,10 +1819,12 @@ void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(FCustomizabl
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 
-UCustomizableObjectSkeletalMesh* FMeshCache::Get(const TArray<UE::Mutable::Private::FMeshId>& Key)
+TWeakObjectPtr<UCustomizableObjectSkeletalMesh> FMeshCache::Get(const TArray<UE::Mutable::Private::FMeshId>& Key)
 {
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+	
 	const TWeakObjectPtr<UCustomizableObjectSkeletalMesh>* Result = GeneratedMeshes->Find(Key);
-	return Result ? Result->Get() : nullptr;
+	return Result ? *Result : TWeakObjectPtr<UCustomizableObjectSkeletalMesh>();
 }
 
 
@@ -1833,12 +1835,17 @@ void FMeshCache::Add(const TArray<UE::Mutable::Private::FMeshId>& Key, UCustomiz
 		return;
 	}
 	
-	Value->MeshCacheId = GeneratedMeshes->Add(Key, TWeakObjectPtr(Value));
+	{
+		UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+		
+		Value->MeshCacheId = GeneratedMeshes->Add(Key, TWeakObjectPtr(Value));
+	}
 }
 
 
 void FMeshCache::Clear()
 {
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
 	GeneratedMeshes = MakeShared<FMeshCacheRegistry>();
 }
 
