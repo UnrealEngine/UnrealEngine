@@ -233,6 +233,11 @@ FReply STransformedWaveformViewPanel::LaunchTimeRulerContextMenu()
 	return FReply::Unhandled();
 }
 
+const int64 STransformedWaveformViewPanel::GetPlayheadFramePosition()
+{
+	return (CachedPlayheadRatio * GridData->GetDisplayRange().Size<uint32>()) + GridData->GetDisplayRange().GetLowerBoundValue();
+}
+
 void STransformedWaveformViewPanel::UpdateDisplayUnit(const ESampledSequenceDisplayUnit InDisplayUnit)
 {
 	DisplayUnit = InDisplayUnit;

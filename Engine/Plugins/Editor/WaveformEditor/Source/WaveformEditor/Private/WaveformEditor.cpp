@@ -1834,6 +1834,7 @@ void FWaveformEditor::UpdateTransportState()
 		{
 			PlaybackTimeBeforeTransformInteraction = 0;
 			StartTimeBeforeTransformInteraction = TransformationChainConfig.StartTime;
+			UE_LOG(LogTemp, Warning, TEXT("StartTime Reset"));
 		}
 		const float StartTimeDifference = StartTimeBeforeTransformInteraction - TransformationChainConfig.StartTime;
 		const float AdjustedPlaybackTime = PlaybackTimeBeforeTransformInteraction + StartTimeDifference;
@@ -1848,11 +1849,34 @@ void FWaveformEditor::UpdateTransportState()
 			TransformInteractionPlayState = EAudioComponentPlayState::Stopped;
 		case EAudioComponentPlayState::Stopped:
 			// Set TransportController and displayed TransportCoordinator to value clamped within TransformationChainConfig.
-			TransportController->CacheStartTime(AdjustedPlaybackTime);
+
 			if (!TransportCoordinator->IsScrubbing())
 			{
-				const float CachedAudioStartTimeAsPercentage = TransportController->GetCachedAudioStartTimeAsPercentage();
-				TransportCoordinator->SetProgressRatio(CachedAudioStartTimeAsPercentage);
+				check(SoundWave->GetImportedSampleRate() > 0);
+				const float PlayheadTime = static_cast<float>(WaveformView.ViewWidget->GetPlayheadFramePosition()) / static_cast<float>(SoundWave->GetImportedSampleRate());
+
+				// If the playhead goes out of bounds, snap it to the closest trim edge
+				if (PlayheadTime > TransformationChainConfig.EndTime)
+				{
+					TransportController->CacheStartTime(TransformationChainConfig.EndTime - TransformationChainConfig.StartTime);
+					TransportCoordinator->SetProgressRatio(1.0f);
+
+					// Cache a play time at the end if the end time trim is what caused the playhead to move
+					StartTimeBeforeTransformInteraction = TransformationChainConfig.EndTime;
+				}
+				else if (PlayheadTime < TransformationChainConfig.StartTime)
+				{
+					const float CachedAudioStartTimeAsPercentage = TransportController->GetCachedAudioStartTimeAsPercentage();
+					TransportCoordinator->SetProgressRatio(CachedAudioStartTimeAsPercentage);
+				}
+				else
+				{
+					TransportController->CacheStartTime(AdjustedPlaybackTime);
+				}
+			}
+			else
+			{
+				TransportController->CacheStartTime(AdjustedPlaybackTime);
 			}
 			break;
 		default:

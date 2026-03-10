@@ -25,6 +25,8 @@ public:
 	UE_API void SetTicksTimeFont(const FSlateFontInfo* InNewFont);
 	UE_API const float SnapPositionToClosestFrame(const float InPixelPosition) const;
 
+	const TRange<uint32> GetDisplayRange() { return DisplayRange; }
+
 	FOnWaveformEditorGridUpdated OnGridMetricsUpdated;
 
 private:

@@ -62,6 +62,8 @@ public:
 
 	UE_API FReply LaunchTimeRulerContextMenu();
 
+	UE_API const int64 GetPlayheadFramePosition();
+
 private:
 	UE_API void CreateLayout();
 
