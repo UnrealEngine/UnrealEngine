@@ -216,6 +216,10 @@ public:
     }
 
     UE_API bool IsPersonaConstructible() const;
+
+private:
+    // The slow-path for `IsClass`, used when `HasCyclesBroken` is false.
+    UE_API bool IsClassSlowPath(const CClass& Class) const;
 };  // CClass
 
 class CClassDefinition : public CDefinition, public CClass
@@ -305,26 +309,14 @@ ULANG_FORCEINLINE void CClass::SetSuperclass(CClass* Superclass)
 //---------------------------------------------------------------------------------------
 ULANG_FORCEINLINE bool CClass::IsClass(const CClass& Class) const
 {
-    TArrayG<const CClass*, TInlineElementAllocator<16>> SeenClasses;
-    const CClass* RelatedClass = this;
-
-    do
+    if (ULANG_LIKELY(HasCyclesBroken()))
     {
-        if (SeenClasses.Contains(RelatedClass))
-        {
-            return false;
-        }
-        SeenClasses.Push(RelatedClass);
-
-        if (RelatedClass == &Class)
-        {
-            return true;
-        }
-
-        RelatedClass = RelatedClass->_Superclass;
-    } while (RelatedClass);
-
-    return false;
+        return (this == &Class) || this->IsSubclassOf(Class);
+    }
+    else
+    {
+        return IsClassSlowPath(Class);
+    }
 }
 
 //---------------------------------------------------------------------------------------

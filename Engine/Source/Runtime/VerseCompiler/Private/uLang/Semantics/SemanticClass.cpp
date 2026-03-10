@@ -88,6 +88,30 @@ CClass::CClass(CClass* PositiveClass)
 {
 }
 
+bool CClass::IsClassSlowPath(const CClass& Class) const
+{
+    TArrayG<const CClass*, TInlineElementAllocator<16>> SeenClasses;
+    const CClass* RelatedClass = this;
+
+    do
+    {
+        if (SeenClasses.Contains(RelatedClass))
+        {
+            return false;
+        }
+        SeenClasses.Push(RelatedClass);
+
+        if (RelatedClass == &Class)
+        {
+            return true;
+        }
+
+        RelatedClass = RelatedClass->_Superclass;
+    } while (RelatedClass);
+
+    return false;
+}
+
 const CTypeType* CClass::GetTypeType() const
 {
     return &GetProgram().GetOrCreateTypeType(this->_NegativeClass, this);
