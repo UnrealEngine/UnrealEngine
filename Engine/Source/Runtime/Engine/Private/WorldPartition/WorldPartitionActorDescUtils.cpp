@@ -158,16 +158,6 @@ TUniquePtr<FWorldPartitionActorDesc> FWorldPartitionActorDescUtils::GetActorDesc
 	return nullptr;
 }
 
-void FWorldPartitionActorDescUtils::AppendAssetDataTagsFromActor(const AActor* InActor, TArray<UObject::FAssetRegistryTag>& OutTags)
-{
-	FAssetRegistryTagsContextData Context(InActor, EAssetRegistryTagsCaller::Uncategorized);
-	AppendAssetDataTagsFromActor(InActor, Context);
-	for (TPair<FName, UObject::FAssetRegistryTag>& Pair : Context.Tags)
-	{
-		OutTags.Add(MoveTemp(Pair.Value));
-	}
-}
-
 void FWorldPartitionActorDescUtils::AppendAssetDataTagsFromActor(const AActor* InActor, FAssetRegistryTagsContext Context)
 {
 	// Avoid an assert when calling StaticFindObject during save to retrieve the actor's class.
@@ -264,12 +254,6 @@ void FWorldPartitionActorDescUtils::ReplaceActorDescriptorPointerFromActor(const
 	}
 
 	InActorDescInstance->ActorPtr = InNewActor;
-}
-
-bool FWorldPartitionActorDescUtils::FixupRedirectedAssetPath(FName& InOutAssetPath)
-{
-	UAssetRegistryHelpers::FixupRedirectedAssetPath(InOutAssetPath);
-	return true;
 }
 
 UClass* FWorldPartitionActorDescUtils::GetNativeClassFromClassName(FName InClassName)
