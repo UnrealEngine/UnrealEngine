@@ -1865,7 +1865,6 @@ void ULevel::IncrementalUpdateComponents(int32 NumComponentsToUpdate, bool bReru
 	Context.SetIncrementalUpdateTimeout(InContext ? InContext->GetIncrementalUpdateTimeout() : UE::FTimeout::AlwaysExpired());
 	Context.SetIncrementalUpdateNumComponentsToUpdate(NumComponentsToUpdate);
 	Context.SetIncrementalUpdateAddPrimitiveBatchSize(InContext ? InContext->GetIncrementalUpdateAddPrimitiveBatchSize() : 0);
-	Context.SetAsyncRegisterLevelContext(AsyncRegisterLevelContext.Get());
 
 	bool bAllowLoop;
 	do
@@ -1925,7 +1924,6 @@ void ULevel::IncrementalUpdateComponents(int32 NumComponentsToUpdate, bool bReru
 #endif
 
 		case EIncrementalComponentState::Finalize:
-			check(!AsyncRegisterLevelContext.IsValid() || !AsyncRegisterLevelContext->HasRemainingWork());
 			IncrementalComponentState = EIncrementalComponentState::Init;
 			CurrentActorIndexForIncrementalUpdate = 0;
 			bAreComponentsCurrentlyRegistered = true;
@@ -1987,17 +1985,6 @@ bool ULevel::IncrementalPreRegisterComponents(FRegisterComponentContext& Context
 		return true;
 	}
 	return false;
-}
-
-void ULevel::CreateAsyncRegisterLevelContext()
-{
-	check(!AsyncRegisterLevelContext.IsValid());
-	AsyncRegisterLevelContext = FAsyncRegisterLevelContext::CreateInstance(this);
-}
-
-void ULevel::DestroyAsyncRegisterLevelContext()
-{
-	AsyncRegisterLevelContext.Reset();
 }
 
 bool ULevel::IncrementalRegisterComponents(FRegisterComponentContext& Context)

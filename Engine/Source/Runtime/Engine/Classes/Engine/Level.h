@@ -18,9 +18,6 @@
 #include "Misc/EditorPathObjectInterface.h"
 #include "Components/ActorComponent.h"
 
-// TODO: Internal headers should not be included
-#include "Runtime/Engine/Internal/Streaming/AsyncRegisterLevelContext.h"
-
 #include <atomic>
 
 #include "Level.generated.h"
@@ -866,10 +863,6 @@ private:
 		return PreUnregisteringActorComponents.Num() > 0;
 	}
 
-	ENGINE_API void CreateAsyncRegisterLevelContext();
-	ENGINE_API void DestroyAsyncRegisterLevelContext();
-	
-	TUniquePtr<FAsyncRegisterLevelContext> AsyncRegisterLevelContext;
 	TSet<UActorComponent*> PreUnregisteringActorComponents;
 	TSet<UActorComponent*> PreRegisteringActorComponents;
 	friend struct FLevelRegistrationAccessor;
@@ -1616,21 +1609,6 @@ private:
 	static bool HasPreUnregisteringComponents(const ULevel* InLevel)
 	{
 		return InLevel->HasPreUnregisteringComponents();
-	}
-
-	static void CreateAsyncRegisterLevelContext(ULevel* InLevel)
-	{
-		InLevel->CreateAsyncRegisterLevelContext();
-	}
-
-	static void DestroyAsyncRegisterLevelContext(ULevel* InLevel)
-	{
-		InLevel->DestroyAsyncRegisterLevelContext();
-	}
-
-	static FAsyncRegisterLevelContext* GetAsyncRegisterLevelContext(ULevel* InLevel)
-	{
-		return InLevel ? InLevel->AsyncRegisterLevelContext.Get() : nullptr;
 	}
 
 	friend class FRegisterComponentContext;

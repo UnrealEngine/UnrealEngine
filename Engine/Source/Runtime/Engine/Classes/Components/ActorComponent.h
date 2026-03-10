@@ -32,7 +32,6 @@ class ULevel;
 class UWorld;
 class UPrimitiveComponent;
 struct FSimpleMemberReference;
-struct FAsyncRegisterLevelContext;
 class IPrimitiveComponent;
 class UEngineReplicationBridge;
 
@@ -64,7 +63,6 @@ public:
 	FRegisterComponentContext& SetIncrementalUpdateTimeout(const UE::FTimeout& InTimeout);
 	FRegisterComponentContext& SetIncrementalUpdateAddPrimitiveBatchSize(int32 Value);
 	FRegisterComponentContext& SetIncrementalUpdateNumComponentsToUpdate(int32 Value);
-	FRegisterComponentContext& SetAsyncRegisterLevelContext(FAsyncRegisterLevelContext* Value);
 
 	const UE::FTimeout& GetIncrementalUpdateTimeout() const { return Timeout; }
 	int32 GetIncrementalUpdateAddPrimitiveBatchSize() const { return IncrementalUpdateAddPrimitiveBatchSize; }
@@ -78,6 +76,9 @@ public:
 	UE_DEPRECATED(5.5, "This function is not used anymore")
 	int32 Count() const { return AddPrimitiveBatches.Num(); }
 
+	UE_DEPRECATED(5.8, "AsyncRegisterLevelContext has been removed.")
+	FRegisterComponentContext& SetAsyncRegisterLevelContext(struct FAsyncRegisterLevelContext* Value);
+
 	ENGINE_API void Process();
 
 private:
@@ -87,8 +88,6 @@ private:
 	UE::FTimeout Timeout;
 	int32	IncrementalUpdateAddPrimitiveBatchSize;
 	int32	IncrementalUpdateNumComponentsToUpdate;
-	FAsyncRegisterLevelContext* AsyncRegisterLevelContext;
-	
 	FPrimitiveBatch AddPrimitiveBatches;
 	FPrimitiveBatch SendRenderDynamicDataPrimitives;
 

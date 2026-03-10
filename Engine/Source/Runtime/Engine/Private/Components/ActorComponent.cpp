@@ -44,7 +44,6 @@
 #include "Materials/Material.h"
 #include "ObjectCacheContext.h"
 #include "AutoRTFM.h"
-#include "Streaming/AsyncRegisterLevelContext.h"
 
 #if WITH_EDITOR
 #include "Kismet2/ComponentEditorUtils.h"
@@ -140,45 +139,27 @@ FRegisterComponentContext::FRegisterComponentContext(UWorld* InWorld)
 	, Timeout(UE::FTimeout::AlwaysExpired())
 	, IncrementalUpdateAddPrimitiveBatchSize(0)
 	, IncrementalUpdateNumComponentsToUpdate(0)
-	, AsyncRegisterLevelContext(nullptr)
 {}
 
 FRegisterComponentContext::~FRegisterComponentContext()
 {
 	Process();
-
-	// Make sure level incremental registration has completed its asynchronous tasks
-	check(!AsyncRegisterLevelContext || !AsyncRegisterLevelContext->IsRunningAsync());
 }
 
 void FRegisterComponentContext::AddPrimitive(UPrimitiveComponent* PrimitiveComponent)
 {
-	if (AsyncRegisterLevelContext)
+	checkSlow(!AddPrimitiveBatches.Contains(PrimitiveComponent));
+	AddPrimitiveBatches.Add(PrimitiveComponent);
+	if ((IncrementalUpdateAddPrimitiveBatchSize > 0) && (AddPrimitiveBatches.Num() >= IncrementalUpdateAddPrimitiveBatchSize))
 	{
-		AsyncRegisterLevelContext->AddPrimitive(PrimitiveComponent);
-	}
-	else
-	{
-		checkSlow(!AddPrimitiveBatches.Contains(PrimitiveComponent));
-		AddPrimitiveBatches.Add(PrimitiveComponent);
-		if ((IncrementalUpdateAddPrimitiveBatchSize > 0) && (AddPrimitiveBatches.Num() >= IncrementalUpdateAddPrimitiveBatchSize))
-		{
-			Process();
-		}
+		Process();
 	}
 }
 
 void FRegisterComponentContext::AddSendRenderDynamicData(UPrimitiveComponent* PrimitiveComponent)
 {
-	if (AsyncRegisterLevelContext)
-	{
-		AsyncRegisterLevelContext->AddSendRenderDynamicData(PrimitiveComponent);
-	}
-	else
-	{
-		checkSlow(!SendRenderDynamicDataPrimitives.Contains(PrimitiveComponent));
-		SendRenderDynamicDataPrimitives.Add(PrimitiveComponent);
-	}
+	checkSlow(!SendRenderDynamicDataPrimitives.Contains(PrimitiveComponent));
+	SendRenderDynamicDataPrimitives.Add(PrimitiveComponent);
 }
 
 void FRegisterComponentContext::SendRenderDynamicData(FRegisterComponentContext* Context, UPrimitiveComponent* PrimitiveComponent)
@@ -213,7 +194,6 @@ FRegisterComponentContext& FRegisterComponentContext::SetIncrementalUpdateNumCom
 
 FRegisterComponentContext& FRegisterComponentContext::SetAsyncRegisterLevelContext(FAsyncRegisterLevelContext* Value)
 {
-	AsyncRegisterLevelContext = Value;
 	return *this;
 }
 
@@ -221,33 +201,18 @@ bool FRegisterComponentContext::OnIncrementalRegisterComponentsDone()
 {
 	// We need to process pending adds prior to rerunning the construction scripts, which may internally
 	// perform removals / adds themselves.
-	if (AsyncRegisterLevelContext)
-	{
-		// Notify the context that we registered all actor components
-		AsyncRegisterLevelContext->SetIncrementalRegisterComponentsDone(true);
-		AsyncRegisterLevelContext->Tick();
-		return !AsyncRegisterLevelContext->HasRemainingWork();
-	}
-	else
-	{
-		Process();
-		return true;
-	}
+	Process();
+	return true;
 }
 
 void FRegisterComponentContext::Process()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRegisterComponentContext::Process)
-	if (AsyncRegisterLevelContext)
-	{
-		AsyncRegisterLevelContext->Tick();
-	}
-	else
-	{
+
 	if (AddPrimitiveBatches.Num())
 	{
-			FSceneInterface* Scene = World->Scene;
-			const bool bAppCanEverRender = FApp::CanEverRender();
+		FSceneInterface* Scene = World->Scene;
+		const bool bAppCanEverRender = FApp::CanEverRender();
 
 		bool bSingleThreaded = !FApp::ShouldUseThreadingForPerformance();
 #if WITH_EDITOR
@@ -294,7 +259,6 @@ void FRegisterComponentContext::Process()
 		}
 	}
 	SendRenderDynamicDataPrimitives.Empty();
-}
 
 	check(AddPrimitiveBatches.IsEmpty());
 	check(SendRenderDynamicDataPrimitives.IsEmpty());
