@@ -29,6 +29,8 @@ public class ScyllaBuildStore : IBuildStore
 		_session = scyllaSessionManager.GetSessionForReplicatedKeyspace();
 		_mapper = new Mapper(_session);
 
+		string tableOptions = scyllaSessionManager.IsAWSKeyspace ? "WITH CUSTOM_PROPERTIES={'ttl':{'status':'enabled'}}" : "";
+		string appendTableOptions = scyllaSessionManager.IsAWSKeyspace ? "AND CUSTOM_PROPERTIES={'ttl':{'status':'enabled'}}" : "";
 		if (!scyllaSettings.CurrentValue.AvoidSchemaChanges)
 		{
 			_session.Execute(new SimpleStatement(@$"CREATE TABLE IF NOT EXISTS builds (
@@ -38,7 +40,7 @@ public class ScyllaBuildStore : IBuildStore
 					is_finalized boolean,
 					build_object blob,
 					PRIMARY KEY ((namespace, bucket_id), build_id)
-				) WITH CLUSTERING ORDER BY (build_id DESC)
+				) WITH CLUSTERING ORDER BY (build_id DESC) {appendTableOptions}
 				;"
 			));
 
@@ -49,7 +51,7 @@ public class ScyllaBuildStore : IBuildStore
 					part_name text,
 					part_id blob,
 					PRIMARY KEY ((namespace, bucket_id, build_id), part_id)
-				);"
+				) {tableOptions};"
 			));
 
 			_session.Execute(new SimpleStatement(@$"CREATE TABLE IF NOT EXISTS build_appendixes (
@@ -58,7 +60,7 @@ public class ScyllaBuildStore : IBuildStore
 					build_id blob,
 					appendix_name text,
 					PRIMARY KEY ((namespace, bucket_id, build_id), appendix_name)
-				);"
+				) {tableOptions};"
 			));
 		}
 		_getTtlStatement = _session.Prepare("SELECT TTL(build_object) as ttl FROM builds WHERE namespace = ? AND bucket_id = ? AND build_id = ?");

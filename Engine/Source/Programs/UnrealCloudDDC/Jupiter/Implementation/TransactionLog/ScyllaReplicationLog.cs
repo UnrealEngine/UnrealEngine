@@ -26,9 +26,10 @@ namespace Jupiter.Implementation
 			_session = scyllaSessionManager.GetSessionForLocalKeyspace();
 			_mapper = new Mapper(_session);
 
+			string suffix = scyllaSessionManager.IsAWSKeyspace ? "WITH CUSTOM_PROPERTIES={'ttl':{'status':'enabled'}}" : "";
 			if (!settings.CurrentValue.AvoidSchemaChanges)
 			{
-				_session.Execute(new SimpleStatement(@"CREATE TABLE IF NOT EXISTS replication_log (
+				_session.Execute(new SimpleStatement(@$"CREATE TABLE IF NOT EXISTS replication_log (
 					namespace varchar,
 					replication_bucket bigint,
 					replication_id timeuuid,
@@ -37,10 +38,10 @@ namespace Jupiter.Implementation
 					type int,
 					object_identifier blob_identifier,
 					PRIMARY KEY ((namespace, replication_bucket), replication_id)
-				);"
+				) {suffix};"
 				));
 
-				_session.Execute(new SimpleStatement(@"CREATE TABLE IF NOT EXISTS blob_replication_log (
+				_session.Execute(new SimpleStatement(@$"CREATE TABLE IF NOT EXISTS blob_replication_log (
 					namespace varchar,
 					replication_bucket bigint,
 					replication_id timeuuid,
@@ -48,7 +49,7 @@ namespace Jupiter.Implementation
 					blob_id blob,
 					bucket_hint varchar,
 					PRIMARY KEY ((namespace, replication_bucket), replication_id)
-				);"
+				) {suffix};"
 				));
 
 				_session.Execute(new SimpleStatement(@"CREATE TABLE IF NOT EXISTS replication_snapshot (
