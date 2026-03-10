@@ -38,12 +38,12 @@ namespace UE::ImageWidgets
 			FHasImage HasImage;
 			FNumMips NumMips;
 			FImageGuid ImageGuid;
-			FGetDPIScaleFactor GetDPIScaleFactor;
+			FGetLayoutAndDPIScaleFactor GetLayoutAndDPIScaleFactor;
 			FGetOverlaySettings GetOverlaySettings;
 			FImageABComparison* ABComparison = nullptr;
 			TSharedPtr<FExtender> ToolbarExtender;
 		};
-		
+
 		void Construct(const FArguments& InArgs, const TSharedPtr<FImageViewportClient>& InViewportClient, const TSharedPtr<FUICommandList>& InCommandList,
 		               FConstructParameters Parameters);
 
@@ -67,7 +67,7 @@ namespace UE::ImageWidgets
 		FHasImage HasImage;
 		FNumMips NumMips;
 		FImageGuid ImageGuid;
-		FGetDPIScaleFactor GetDPIScaleFactor;
+		FGetLayoutAndDPIScaleFactor GetLayoutAndDPIScaleFactor;
 		FGetOverlaySettings GetOverlaySettings;
 		FImageABComparison* ABComparison = nullptr;
 	};

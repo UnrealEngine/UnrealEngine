@@ -7,7 +7,6 @@
 #include "ImageWidgetsCommands.h"
 #include "SEditorViewportToolBarMenu.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Settings/LevelEditorViewportSettings.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBorder.h"
@@ -32,12 +31,12 @@ namespace UE::ImageWidgets
 		HasImage = MoveTemp(Parameters.HasImage);
 		NumMips = MoveTemp(Parameters.NumMips);
 		ImageGuid = MoveTemp(Parameters.ImageGuid);
-		GetDPIScaleFactor = MoveTemp(Parameters.GetDPIScaleFactor);
+		GetLayoutAndDPIScaleFactor = MoveTemp(Parameters.GetLayoutAndDPIScaleFactor);
 		GetOverlaySettings = MoveTemp(Parameters.GetOverlaySettings);
 		check(HasImage.IsBound());
 		check(NumMips.IsBound());
 		check(ImageGuid.IsBound());
-		check(GetDPIScaleFactor.IsBound());
+		check(GetLayoutAndDPIScaleFactor.IsBound());
 		check(GetOverlaySettings.IsBound());
 
 		ABComparison = Parameters.ABComparison;
@@ -137,7 +136,7 @@ namespace UE::ImageWidgets
 							{
 								return ABComparison->CanSetABComparison(AorB);
 							})
-						.IsChecked(ABComparison->ABComparisonIsSet(AorB))
+						.IsChecked(ABComparison->ABComparisonIsSet(AorB) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
 						.OnCheckStateChanged_Lambda([this, AorB](const ECheckBoxState State)
 						    {
 								ABComparison->SetABComparison(AorB, State != ECheckBoxState::Checked ? FGuid() : ImageGuid.Execute());
@@ -200,9 +199,9 @@ namespace UE::ImageWidgets
 	{
 		const FImageViewportController::FZoomSettings ZoomSettings = ViewportClient->GetZoom();
 
-		const float DPIScaleFactor = GetDPIScaleFactor.Execute();
+		const float LayoutAndDPIScaleFactor = GetLayoutAndDPIScaleFactor.Execute();
 
-		const double Zoom = ZoomSettings.Zoom / DPIScaleFactor;
+		const double Zoom = ZoomSettings.Zoom / LayoutAndDPIScaleFactor;
 		FNumberFormattingOptions FormattingOptions;
 		FormattingOptions.SetMaximumFractionalDigits(Zoom < 1.0 ? (Zoom < 0.1 ? 2 : 1) : 0);
 		const FText ZoomPercentage = FText::AsPercent(Zoom, &FormattingOptions);

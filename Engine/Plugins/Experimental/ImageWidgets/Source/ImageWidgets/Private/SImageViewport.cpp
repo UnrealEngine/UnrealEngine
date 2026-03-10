@@ -181,7 +181,8 @@ namespace UE::ImageWidgets
 			FGetImageSize::CreateLambda(GetImageSize),
 			FDrawImage::CreateLambda(DrawImage),
 			FGetDrawSettings::CreateLambda(GetDrawSettings),
-			FGetDPIScaleFactor::CreateRaw(this, &SImageViewport::GetDPIScaleFactor),
+			FGetLayoutAndDPIScaleFactor::CreateRaw(this, &SImageViewport::GetLayoutAndDPIScaleFactor),
+			FGetLayoutScaleFactor::CreateRaw(this, &SImageViewport::GetLayoutScaleFactor),
 			ABComparison.Get(),
 			InArgs._ControllerSettings)
 			);
@@ -289,7 +290,7 @@ namespace UE::ImageWidgets
 			           SImageViewportToolbar::FHasImage::CreateLambda(HasImage),
 			           SImageViewportToolbar::FNumMips::CreateLambda(GetNumMips),
 			           SImageViewportToolbar::FImageGuid::CreateLambda(GetImageGuid),
-			           FGetDPIScaleFactor::CreateRaw(this, &SImageViewport::GetDPIScaleFactor),
+			           FGetLayoutAndDPIScaleFactor::CreateRaw(this, &SImageViewport::GetLayoutAndDPIScaleFactor),
 			           SImageViewportToolbar::FGetOverlaySettings::CreateLambda(GetOverlaySettings),
 			           bABComparisonEnabled ? ABComparison.Get() : nullptr,
 			           ToolbarExtender
@@ -307,12 +308,19 @@ namespace UE::ImageWidgets
 			[
 				MakeViewportToolbarOverlay()
 			];
-	
+
 		Overlay->AddSlot()
 		       .VAlign(VAlign_Bottom)
 		[
 			MakeStatusBar(Overlay)
 		];
+	}
+
+	void SImageViewport::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const
+	{
+		SEditorViewport::OnArrangeChildren(AllottedGeometry, ArrangedChildren);
+
+		AllottedGeometryScale = AllottedGeometry.Scale;
 	}
 
 	float SImageViewport::GetDPIScaleFactor() const
@@ -322,6 +330,21 @@ namespace UE::ImageWidgets
 			return TopLevelWindow->GetDPIScaleFactor();
 		}
 		return 1.0f;
+	}
+
+	float SImageViewport::GetLayoutScaleFactor() const
+	{
+		const float DPI = GetDPIScaleFactor();
+		if (DPI > SMALL_NUMBER)
+		{
+			return FMath::Max(AllottedGeometryScale / DPI, SMALL_NUMBER);
+		}
+		return 1.0f;
+	}
+
+	float SImageViewport::GetLayoutAndDPIScaleFactor() const
+	{
+		return FMath::Max(AllottedGeometryScale, SMALL_NUMBER);
 	}
 
 	FText SImageViewport::GetPickerLabel() const

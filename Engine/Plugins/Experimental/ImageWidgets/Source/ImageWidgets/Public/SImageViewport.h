@@ -230,21 +230,31 @@ namespace UE::ImageWidgets
 
 		// SEditorViewport overrides - begin
 	public:
-		virtual void BindCommands() override;
 		virtual bool IsVisible() const override { return true; } // Overriding this method avoids the 0.25 seconds update delay in SEditorViewport.
 	protected:
+		virtual void BindCommands() override;
 		virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 		virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 		// SEditorViewport overrides - end
 
+		// SCompoundWidget overrides - begin
+		virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
+		// SCompoundWidget overrides - end
+
 	private:
 		TSharedRef<SWidget> MakeViewportToolbarOverlay();
-	
+
 		/** Create the status bar widgets. */
 		TSharedRef<SWidget> MakeStatusBar(TSharedRef<SOverlay> Overlay);
 
-		/** Provides the UI scale factor. */
+		/** Provides the window DPI scale factor. */
 		float GetDPIScaleFactor() const;
+
+		/** Provides the external layout factor (ratio of accumulated scale to window DPI). */
+		float GetLayoutScaleFactor() const;
+
+		/** Provides the layout and DPI scale factor, i.e. the full accumulated geometry scale. */
+		float GetLayoutAndDPIScaleFactor() const;
 
 		/** Provides the text for the color picker display in the status bar. */
 		FText GetPickerLabel() const;
@@ -278,5 +288,8 @@ namespace UE::ImageWidgets
 
 		/** Status bar extensions provided by the call to @see Construct(). This pointer is reset after the extensions were applied during construction. */
 		TSharedPtr<FStatusBarExtender> StatusBarExtender;
+
+		/** Cached scale for the allotted geometry; used to correctly incorporate the overall scale of the layout when drawing the image. */
+		mutable float AllottedGeometryScale = 1.0f;
 	};
 }

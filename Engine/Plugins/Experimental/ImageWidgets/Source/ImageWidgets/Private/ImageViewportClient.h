@@ -14,7 +14,8 @@ namespace UE::ImageWidgets
 	DECLARE_DELEGATE_RetVal(FIntPoint, FGetImageSize)
 	DECLARE_DELEGATE_ThreeParams(FDrawImage, FViewport*, FCanvas*, const IImageViewer::FDrawProperties&)
 	DECLARE_DELEGATE_RetVal(SImageViewport::FDrawSettings, FGetDrawSettings)
-	DECLARE_DELEGATE_RetVal(float, FGetDPIScaleFactor)
+	DECLARE_DELEGATE_RetVal(float, FGetLayoutAndDPIScaleFactor)
+	DECLARE_DELEGATE_RetVal(float, FGetLayoutScaleFactor)
 
 	/**
 	 * Viewport client for controlling the camera and drawing viewport contents. 
@@ -23,8 +24,9 @@ namespace UE::ImageWidgets
 	{
 	public:
 		FImageViewportClient(const TWeakPtr<SEditorViewport>& InEditorViewport, FGetImageSize&& InGetImageSize, FDrawImage&& InDrawImage,
-		                     FGetDrawSettings&& InGetDrawSettings, FGetDPIScaleFactor&& InGetDPIScaleFactor,
-		                     const FImageABComparison* InABComparison, const SImageViewport::FControllerSettings& InControllerSettings);
+		                     FGetDrawSettings&& InGetDrawSettings, FGetLayoutAndDPIScaleFactor&& InGetLayoutAndDPIScaleFactor,
+		                     FGetLayoutScaleFactor&& InGetLayoutScaleFactor, const FImageABComparison* InABComparison,
+		                     const SImageViewport::FControllerSettings& InControllerSettings);
 		virtual ~FImageViewportClient() override;
 
 		virtual void Draw(FViewport* InViewport, FCanvas* Canvas) override;
@@ -56,22 +58,23 @@ namespace UE::ImageWidgets
 			uint32 CheckerSize = 0;
 		};
 
-		FVector2d GetCurrentDragWithDPIScaling() const;
-		IImageViewer::FDrawProperties::FPlacement GetPlacementProperties(FIntPoint ImageSize, FVector2d ViewportSizeWithDPIScaling) const;
+		FVector2d GetCurrentDrag() const;
+		IImageViewer::FDrawProperties::FPlacement GetPlacementProperties(FIntPoint ImageSize, FVector2d ScaledViewportSize) const;
 		IImageViewer::FDrawProperties::FMip GetMipProperties() const;
 
 		void CreateOrDestroyCheckerTextureIfSettingsChanged(const SImageViewport::FDrawSettings& DrawSettings);
 		bool MouseIsOverABComparisonDivider(FIntPoint MousePos) const;
 
-		FVector2d GetViewportSizeWithDPIScaling() const;
-		
+		FVector2d GetScaledViewportSize() const;
+
 		FGetImageSize GetImageSize;
 		FDrawImage DrawImage;
 		FGetDrawSettings GetDrawSettings;
-		FGetDPIScaleFactor GetDPIScaleFactor;
+		FGetLayoutAndDPIScaleFactor GetLayoutAndDPIScaleFactor;
+		FGetLayoutScaleFactor GetLayoutScaleFactor;
 		SImageViewport::FControllerSettings::FOnInputKey OnInputKey;
 		const FImageABComparison* ABComparison;
-		
+
 		bool bDragging = false;
 		FIntPoint DraggingStart;
 
