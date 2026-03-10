@@ -134,7 +134,7 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=Workflow, meta=(DisplayName="Context Menu: Expose All Sub-Component Functions"))
 	bool bExposeAllMemberComponentFunctions;
 
-	/** If enabled, then a separate section with your Blueprint favorites will be pined to the top of the context menu. */
+	/** If enabled, then a separate section with your Blueprint favorites will be pinned to the top of the context menu. */
 	UPROPERTY(EditAnywhere, config, Category=Workflow, meta=(DisplayName="Context Menu: Show Favorites Section"))
 	bool bShowContextualFavorites;
 
