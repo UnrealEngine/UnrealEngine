@@ -1239,11 +1239,14 @@ void UPrimitiveComponent::UnWeldFromParent()
 
 void UPrimitiveComponent::UnWeldChildren()
 {
-	for (USceneComponent* ChildComponent : GetAttachChildren())
+	for (TObjectPtr<USceneComponent> ChildComponent : GetAttachChildren())
 	{
-		if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(ChildComponent))
+		if (ChildComponent.GetResidence() == EResidence::Local)
 		{
-			PrimComp->UnWeldFromParent();
+			if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(ChildComponent))
+			{
+				PrimComp->UnWeldFromParent();
+			}
 		}
 	}
 }

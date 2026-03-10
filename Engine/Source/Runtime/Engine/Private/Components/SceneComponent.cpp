@@ -4108,6 +4108,19 @@ bool USceneComponent::CanEditChange( const FProperty* Property ) const
 }
 #endif
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void USceneComponent::PostMigrate(const FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+
+	if (MigrationContext.MigrationSide == EObjectMigrationSide::Send)
+	{
+		// Clear references to attachments so they don't get cleared on the other objects when this instance is destroyed.
+		AttachParent = nullptr;
+		AttachChildren.Reset();
+	}
+}
+#endif
 
 /**
  * FScopedPreventAttachedComponentMove implementation

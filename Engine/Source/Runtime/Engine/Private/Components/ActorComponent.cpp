@@ -2130,6 +2130,14 @@ void UActorComponent::UnregisterComponent()
 		return;
 	}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (UE::RemoteObject::Handle::GetResidence(this) == EResidence::LocalNotReady)
+	{
+		UE_LOGF(LogActorComponent, Log, "UnregisterComponent: (%ls) has LocalNotReady residence. Skipping unregistration.", *GetPathName());
+		return;
+	}
+#endif
+
 	// If registered, should have a world
 	checkf(WorldPrivate != nullptr, TEXT("%s"), *GetFullName());
 
