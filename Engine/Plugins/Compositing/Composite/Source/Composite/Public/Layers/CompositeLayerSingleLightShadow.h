@@ -63,7 +63,7 @@ public:
 	* 
 	* Only directional lights are currently supported.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta=(AllowedClasses="/Script/Engine.DirectionalLight"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta=(AllowedClasses="/Script/Engine.DirectionalLight"))
 	TObjectPtr<ALight> Light;
 
 	/** Get shadow caster actors. */
@@ -78,14 +78,14 @@ public:
 	* When enable, the shadow map render transform and orthographic width are automatically derived from the selected meshes and light angle.
 	* When disabled, the shadow map transform is copied from the light transform, which should be piloted to align with shadow casting geometry.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
 	bool bAutomaticBounds;
 
 	/**
 	* The desired width (in world units) of the shadow map view (ignored if light is not directional).
 	* Reduce size to only contain the shadow casting geometry in view of the light.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (EditCondition = "!bAutomaticBounds", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (EditCondition = "!bAutomaticBounds", EditConditionHides))
 	float OrthographicWidth;
 
 	/** Get the render target resolution for the scene depth capture. */
@@ -99,15 +99,15 @@ public:
 	/**
 	* Resolution of the shadow map texture. Lower resolutions will cause more blurry shadows.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (ClampMin = "128", UIMin = "128", UIMax="4096"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (ClampMin = "128", UIMin = "128", UIMax="4096"))
 	int32 ShadowMapResolution;
 
 	/** Basic shadow strength multiplier, from 0 to 1. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	float ShadowStrength;
 
 	/** Color grading pass settings. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Composite")
 	FCompositeColorGradingPassSettings ColorGrading;
 
 #if WITH_EDITORONLY_DATA
@@ -128,11 +128,11 @@ private:
 
 private:
 	/** Render target resolution for the scene depth capture. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = GetRenderTargetResolution, BlueprintSetter = SetRenderTargetResolution, Interp, Category = "", meta = (AllowPrivateAccess = true))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetRenderTargetResolution, BlueprintSetter = SetRenderTargetResolution, Interp, Category = "Composite", meta = (AllowPrivateAccess = true))
 	FIntPoint RenderTargetResolution;
 
 	/** List of shadow casting actors (required). */
-	UPROPERTY(EditAnywhere, BlueprintGetter = GetShadowCastingActors, BlueprintSetter = SetShadowCastingActors, Category = "", meta = (AllowPrivateAccess = true))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetShadowCastingActors, BlueprintSetter = SetShadowCastingActors, Category = "Composite", meta = (AllowPrivateAccess = true))
 	TArray<TSoftObjectPtr<AActor>> ShadowCastingActors;
 
 	/** Cached pointer to the composite-managed shadow map scene capture. */

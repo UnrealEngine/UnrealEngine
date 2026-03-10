@@ -26,7 +26,7 @@ public:
 public:
 
 	/** FXAA quality control, matching the "r.fxaa.quality" console variable values. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta=(ClampMin="0", ClampMax="5", UIMin = "0", UIMax = "5"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta=(ClampMin="0", ClampMax="5", UIMin = "0", UIMax = "5"))
 	int32 Quality;
 };
 

@@ -424,8 +424,7 @@ void FCompositePassColorKeyerCustomization::CustomizeDetails(IDetailLayoutBuilde
 			return MakeShared<FKeyerColorStructCustomization>();
 		}));
 	
-	// All UCompositePassColorKeyer properties reside in the default category (Category = ""). If this changes, will need to update this category 
-	IDetailCategoryBuilder& DefaultCategory = DetailBuilder.EditCategoryAllowNone(NAME_None);
+	IDetailCategoryBuilder& DefaultCategory = DetailBuilder.EditCategory("Composite", UCompositePassColorKeyer::StaticClass()->GetDisplayNameText());
 
 	// 'Customize' properties that should be above the 'Keyer Settings' custom group
 	DefaultCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorKeyer, DisplayName), UCompositePassBase::StaticClass()));

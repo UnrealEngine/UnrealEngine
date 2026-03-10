@@ -2,6 +2,9 @@
 
 #include "CompositeEditorModule.h"
 
+#include "ISequencerModule.h"
+#include "Sequencer/CompositeActorObjectSchema.h"
+
 #include "ColorGradingEditorDataModel.h"
 #include "ColorGradingMixerObjectFilterRegistry.h"
 #include "Editor.h"
@@ -20,12 +23,14 @@
 #include "ColorGradingDrawer/ColorGradingHierarchyConfig_Composite.h"
 #include "ColorGradingDrawer/ColorGradingSelectionHandler_Composite.h"
 #include "Customizations/CompositeActorCustomization.h"
+#include "Customizations/CompositeLayerBaseCustomization.h"
 #include "Customizations/CompositeLayerPlateCustomization.h"
 #include "Customizations/CompositeLayerSceneCaptureCustomization.h"
 #include "Customizations/CompositeLayerShadowReflectionCustomization.h"
 #include "Customizations/CompositeLayerSingleLightShadowCustomization.h"
 #include "Customizations/CompositeDepthMeshComponentCustomization.h"
 #include "Customizations/CompositePassColorKeyerCustomization.h"
+#include "Layers/CompositeLayerBase.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Layers/CompositeLayerSceneCapture.h"
 #include "Layers/CompositeLayerShadowReflection.h"
@@ -63,10 +68,24 @@ void FCompositeEditorModule::StartupModule()
 	);
 
 	FColorGradingMixerObjectFilterRegistry::RegisterSelectionHandler(FGetSelectionHandler::CreateStatic(&FColorGradingSelectionHandler_Composite::MakeInstance));
+
+	// Register Sequencer object schema for layer/pass sub-object discovery.
+	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
+	CompositeActorObjectSchema = MakeShared<UE::Sequencer::FCompositeActorObjectSchema>();
+	SequencerModule.RegisterObjectSchema(CompositeActorObjectSchema);
 }
 
 void FCompositeEditorModule::ShutdownModule()
 {
+	if (CompositeActorObjectSchema)
+	{
+		if (ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>("Sequencer"))
+		{
+			SequencerModule->UnregisterObjectSchema(CompositeActorObjectSchema);
+		}
+		CompositeActorObjectSchema.Reset();
+	}
+
 	UnregisterCustomizations();
 	UnregisterTabSpawners();
 
@@ -184,6 +203,11 @@ void FCompositeEditorModule::RegisterCustomizations()
 {
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.RegisterCustomClassLayout(
+		UCompositeLayerBase::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerBaseCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
 		UCompositeLayerPlate::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerPlateCustomization::MakeInstance)
 	);
@@ -226,6 +250,7 @@ void FCompositeEditorModule::UnregisterCustomizations()
 		if (FPropertyEditorModule* PropertyModule = FModuleManager::Get().GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 		{
 			PropertyModule->UnregisterCustomClassLayout(ACompositeActor::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerBase::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerPlate::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerShadowReflection::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerSceneCapture::StaticClass()->GetFName());

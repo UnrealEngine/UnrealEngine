@@ -53,15 +53,15 @@ public:
 
 public:
 	/** Color is divided by its alpha channel before processing, and multiplied again after. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Composite")
 	bool bUnpremult;
 
 	/** Color temperature settings. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "", meta = (DisplayName = "Temperature"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite", meta = (DisplayName = "Temperature"))
 	FCompositeTemperatureSettings TemperatureSettings;
 
 	/** Color grading settings. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite", meta = (ShowOnlyInnerProperties))
 	FColorGradingSettings ColorGradingSettings;
 };
 
@@ -71,19 +71,19 @@ struct FCompositeColorGradingPassSettings
 	GENERATED_USTRUCT_BODY()
 
 	/** Hidden in scene capture. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Composite")
 	bool bEnableColorGrading = false;
 
 	/** Color is divided by its alpha channel before processing, and multiplied again after. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Composite")
 	bool bUnpremult = true;
 
 	/** Color temperature settings. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "", meta = (DisplayName = "Temperature"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Composite", meta = (DisplayName = "Temperature"))
 	FCompositeTemperatureSettings TemperatureSettings;
 
 	/** Color grading settings. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Composite", meta = (ShowOnlyInnerProperties))
 	FColorGradingSettings ColorGradingSettings;
 };
 

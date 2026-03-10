@@ -41,7 +41,7 @@ public:
 
 public:
 	/** Distortion to apply on input. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
 	ECompositeDistortion Distortion;
 
 private:

@@ -120,11 +120,11 @@ private:
 
 private:
 	/** Render target resolution for the scene captures. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = GetRenderTargetResolution, BlueprintSetter = SetRenderTargetResolution, Interp, Category = "", meta = (AllowPrivateAccess = true))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetRenderTargetResolution, BlueprintSetter = SetRenderTargetResolution, Interp, Category = "Composite", meta = (AllowPrivateAccess = true))
 	FIntPoint RenderTargetResolution;
 
 	/** List of reflection & shadow caster actors. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "")
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "Composite")
 	TArray<TSoftObjectPtr<AActor>> Actors;
 
 #if WITH_EDITORONLY_DATA

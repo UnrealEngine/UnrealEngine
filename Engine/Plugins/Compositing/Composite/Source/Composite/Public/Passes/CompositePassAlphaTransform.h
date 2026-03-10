@@ -43,15 +43,15 @@ public:
 
 public:
 	/** Alpha premultiplication operation. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite")
 	ECompositeAlphaPremultiplication PremultOp;
 
 	/** Invert the source alpha, for instance if it comes from a scene capture render. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "", AdvancedDisplay)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite", AdvancedDisplay)
 	bool bInvertSourceAlpha;
 
 	/** Output alpha is forced to 1.0, primarily used for correct blending with composite mesh holdouts. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "", AdvancedDisplay)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite", AdvancedDisplay)
 	ECompositeAlphaOverride OverrideOutputAlpha;
 };
 

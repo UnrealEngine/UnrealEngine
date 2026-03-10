@@ -7,6 +7,8 @@
 #include "Logging/LogMacros.h"
 #include "Modules/ModuleManager.h"
 
+namespace UE::Sequencer { class FCompositeActorObjectSchema; }
+
 /** Log category for this module. */
 DECLARE_LOG_CATEGORY_EXTERN(LogCompositeEditor, Log, All);
 
@@ -41,4 +43,7 @@ private:
 
 	/** Tab manager change delegate. */
 	FDelegateHandle OnTabManagerChangedDelegateHandle;
+
+	/** Sequencer object schema for exposing layers and passes as possessable sub-objects. */
+	TSharedPtr<UE::Sequencer::FCompositeActorObjectSchema> CompositeActorObjectSchema;
 };

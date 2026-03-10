@@ -40,7 +40,7 @@ void FCompositeLayerShadowReflectionCustomization::CustomizeDetails(IDetailLayou
 	
 	TArray<TWeakObjectPtr<UCompositeLayerShadowReflection>> Objects = DetailLayout.GetObjectsOfTypeBeingCustomized<UCompositeLayerShadowReflection>();
 
-	IDetailCategoryBuilder& LayerCategory = DetailLayout.EditCategoryAllowNone(NAME_None);
+	IDetailCategoryBuilder& LayerCategory = DetailLayout.EditCategory("Composite", UCompositeLayerShadowReflection::StaticClass()->GetDisplayNameText());
 	
 	// Add all default simple properties ahead of the custom group
 	TArray<TSharedRef<IPropertyHandle>> PlateProperties;

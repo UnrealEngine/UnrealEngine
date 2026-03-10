@@ -80,7 +80,7 @@ public:
 #endif
 
 	/** Merge operation applied on Input0 with Input1. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "3"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (DisplayPriority = "3"))
 	ECompositeCoreMergeOp Operation = ECompositeCoreMergeOp::Over;
 
 	/** Convenience function to register post-processing child passes. */

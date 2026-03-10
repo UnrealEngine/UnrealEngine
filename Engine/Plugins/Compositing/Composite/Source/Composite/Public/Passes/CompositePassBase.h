@@ -86,12 +86,12 @@ public:
 	
 protected:
 	/** Whether or not the pass is active. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = IsEnabled, BlueprintSetter = SetEnabled, Category = "", meta = (DisplayPriority = "1"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = IsEnabled, BlueprintSetter = SetEnabled, Interp, Category = "Composite", meta = (DisplayPriority = "1"))
 	bool bIsEnabled = true;
 
 #if WITH_EDITORONLY_DATA
 	/** The display name of the pass */
-	UPROPERTY(EditAnywhere, Category = "", meta = (DisplayName="Name", DisplayPriority = "0"))
+	UPROPERTY(EditAnywhere, Category = "Composite", meta = (DisplayName="Name", DisplayPriority = "0"))
 	FString DisplayName;
 #endif
 

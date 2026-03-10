@@ -34,12 +34,12 @@ public:
 
 public:
     /** Blur pass method. */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
     ECompositePassBlurMethod Method;
 
 	/** Size of the blur in pixels. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (ClampMin = "1", UIMin = "1", UIMax = "64"))
-	int32 Radius;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (ClampMin = "1", UIMin = "1", UIMax = "64"))
+	int32 Radius = 1;
 };
 
 #undef UE_API

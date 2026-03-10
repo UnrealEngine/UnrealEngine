@@ -29,7 +29,7 @@ public:
 
 public:
 	/** Post-process material to execute. Input0 is connected to SceneTexture's PostprocessInput0. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
 	TObjectPtr<UMaterialInterface> PostProcessMaterial;
 };
 

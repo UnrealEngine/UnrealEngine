@@ -28,7 +28,7 @@ public:
 
 public:
 	/** Color conversion settings. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
 	FOpenColorIOColorConversionSettings ColorConversionSettings;
 };
 

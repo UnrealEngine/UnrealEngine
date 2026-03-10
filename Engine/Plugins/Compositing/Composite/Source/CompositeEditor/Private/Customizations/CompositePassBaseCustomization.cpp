@@ -15,6 +15,18 @@ TSharedRef<IDetailCustomization> FCompositePassBaseCustomization::MakeInstance()
 
 void FCompositePassBaseCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 {
+	// Rename "Composite" category to the pass class display name (e.g. "Blur", "Color Grading")
+	TArray<TWeakObjectPtr<UObject>> Objects;
+	DetailLayout.GetObjectsBeingCustomized(Objects);
+
+	if (Objects.Num() > 0)
+	{
+		if (TStrongObjectPtr<UObject> PinnedObject = Objects[0].Pin())
+		{
+			DetailLayout.EditCategory("Composite", PinnedObject->GetClass()->GetDisplayNameText());
+		}
+	}
+
 	CustomizeIsEnabledProperty(DetailLayout);
 }
 
@@ -46,7 +58,7 @@ void FCompositePassBaseCustomization::CustomizeIsEnabledProperty(IDetailLayoutBu
 	}
 	else
 	{
-		IDetailCategoryBuilder& DefaultCategory = DetailLayout.EditCategoryAllowNone(NAME_None);
+		IDetailCategoryBuilder& DefaultCategory = DetailLayout.EditCategory("Composite");
 		PropertyRow = &DefaultCategory.AddProperty(EnabledHandle);
 	}
 

@@ -62,27 +62,27 @@ public:
 
 public:
 	/** Centered scale calculation mode used to rescale a media texture with black bars into an already constrained aspect ratio viewport. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
 	ECompositePassScaleMode ScaleMode;
 
 	/** Source container aspect ratio (or resolution). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::AspectRatio"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::AspectRatio"))
 	FVector2f SourceAspectRatio;
 
 	/** Embedded target aspect ratio (or resolution), without black bars. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::AspectRatio"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::AspectRatio"))
 	FVector2f TargetAspectRatio;
 
 	/** Manual scale factor. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual"))
 	FVector2f ScaleFactor;
 
 	/** Uncrop calculation mode used to uncrop a viewport cropped in by overscan. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
 	ECompositePassOverscanUncropMode OverscanUncropMode;
 
 	/** Manual overscan to uncrop, with values from 0.0 to 1.0 matching the source camera overscan. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (EditCondition = "OverscanUncropMode == ECompositePassOverscanUncropMode::Manual"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (EditCondition = "OverscanUncropMode == ECompositePassOverscanUncropMode::Manual", ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	float Overscan;
 };
 
