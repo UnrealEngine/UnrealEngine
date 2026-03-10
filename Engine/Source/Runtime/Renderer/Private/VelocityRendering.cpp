@@ -1225,6 +1225,8 @@ bool FVelocityMeshProcessor::Process(
 	}
 
 	// When velocity is used as a depth pass we need to set a correct stencil state on mobile
+	bool bAllowDither = false;
+	
 	if (FeatureLevel == ERHIFeatureLevel::ES3_1 && EarlyZPassMode == DDM_AllOpaqueNoVelocity)
 	{
 		extern TOptional<uint32> GetOptionalDitheringFlag(
@@ -1252,10 +1254,12 @@ bool FVelocityMeshProcessor::Process(
 			bUsesDeferredShading, 
 			GetOptionalDitheringFlag(ViewIfDynamicMeshCommand, MeshBatch, StaticMeshId),
 			true);
+			
+		bAllowDither = true;
 	}
 
 	FMeshMaterialShaderElementData ShaderElementData;
-	ShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, StaticMeshId, false);
+	ShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, StaticMeshId, bAllowDither);
 
 	const FMeshDrawCommandSortKey SortKey = CalculateMeshStaticSortKey(VelocityPassShaders.VertexShader, VelocityPassShaders.PixelShader);
 
