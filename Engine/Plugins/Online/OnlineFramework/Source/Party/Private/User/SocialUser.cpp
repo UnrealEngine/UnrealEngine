@@ -531,7 +531,7 @@ EOnlinePresenceState::Type USocialUser::GetOnlineStatus() const
 		return EOnlinePresenceState::Offline;
 	}
 
-#if WITH_EDITOR
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
 	if (bDebug_IsPresenceArtificial && !IsBlocked())
 	{
 		return Debug_RandomPresence;
@@ -575,7 +575,7 @@ UE::Online::EUserPresenceStatus USocialUser::GetOnlineStatusV2() const
 		return Result;
 	}
 
-#if WITH_EDITOR
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
 	if (bDebug_IsPresenceArtificial && !IsBlocked())
 	{
 		return Debug_RandomPresenceV2;
@@ -2043,7 +2043,7 @@ void USocialUser::EstablishOssInfo(const TSharedRef<FOnlineRecentPlayer>& InRece
 	}
 }
 
-#if WITH_EDITOR
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
 void USocialUser::Debug_RandomizePresence()
 {
 	bDebug_IsPresenceArtificial = true;

@@ -196,7 +196,7 @@ protected:
 	UE_API void NotifyFriendInviteRemoved(ESocialSubsystem SubsystemType);
 	UE_API void NotifyUserUnfriended(ESocialSubsystem SubsystemType);
 
-#if WITH_EDITOR
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
 	UE_API void Debug_RandomizePresence();
 	bool bDebug_IsPresenceArtificial = false;
 	EOnlinePresenceState::Type Debug_RandomPresence;
