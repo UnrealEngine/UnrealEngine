@@ -51,12 +51,12 @@ public:
 	NIAGARA_API void SetSectionStartBehavior(ENiagaraSystemSpawnSectionStartBehavior InBehavior);
 
 	UFUNCTION(BlueprintPure, Category = "Niagara|Life Cycle")
-	ENiagaraSystemSpawnSectionEvaluateBehavior GetSectionEvaluateBehavior() const;
+	NIAGARA_API ENiagaraSystemSpawnSectionEvaluateBehavior GetSectionEvaluateBehavior() const;
 	UFUNCTION(BlueprintCallable, Category = "Niagara|Life Cycle")
 	NIAGARA_API void SetSectionEvaluateBehavior(ENiagaraSystemSpawnSectionEvaluateBehavior InBehavior);
 
 	UFUNCTION(BlueprintPure, Category = "Niagara|Life Cycle")
-	ENiagaraSystemSpawnSectionEndBehavior GetSectionEndBehavior() const;
+	NIAGARA_API ENiagaraSystemSpawnSectionEndBehavior GetSectionEndBehavior() const;
 	UFUNCTION(BlueprintCallable, Category = "Niagara|Life Cycle")
 	NIAGARA_API void SetSectionEndBehavior(ENiagaraSystemSpawnSectionEndBehavior InBehavior);
 
