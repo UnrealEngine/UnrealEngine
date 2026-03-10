@@ -5386,12 +5386,22 @@ void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapChec
 		bUpdated |= AddLayer(EditLayer->GetGuid());
 	}
 
+	const bool bIsLandscapeInfoReady = LandscapeInfo->LandscapeActor != nullptr;
+
 	// Check for invalid target layers (batched merge checks all target layer names). Global merge did not validate this condition, so legacy maps can be serialized with bad data
 	// A bug in Create Layers From Materials allowed invalid layers to be generated unintentionally. Maps saved with invalid target layers crash on first merge
 	if (const FLandscapeTargetLayerSettings* InvalidTargetLayerSettings = TargetLayers.Find(FName()))
 	{
 		UE_LOG(LogLandscape, Warning, TEXT("FixupSharedData: Removed invalid target layer. Batched merge requires all target layers to have a valid FName. Actor: '%s' Package: '%s'"), *GetActorNameOrLabel(), *GetPackage()->GetName());
-		LandscapeInfo->DeleteLayer(InvalidTargetLayerSettings->LayerInfoObj, FName());
+		if (bIsLandscapeInfoReady)
+		{
+			LandscapeInfo->DeleteLayer(InvalidTargetLayerSettings->LayerInfoObj, FName());
+		}
+		else
+		{
+			// Let each proxy handle target layer removal when the landscape info is not ready
+			RemoveTargetLayer(FName(), /*bPostEditChange = */false);
+		}
 		bUpdated |= true;
 		SynchronizedProperties.Add(GET_MEMBER_NAME_CHECKED(ALandscapeProxy, TargetLayers));
 	}
@@ -5399,10 +5409,10 @@ void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapChec
 	if (bUpdated)
 	{
 		// In cases where LandscapeInfo is not fully ready yet, we forward the provided ALandscape. If ALandscape is available in LandscapeInfo, we let the object function naturally.
-		const ALandscape* LandscapeActor = (LandscapeInfo->LandscapeActor == nullptr) ? Landscape : nullptr;
+		const ALandscape* LandscapeActorOverride = bIsLandscapeInfoReady ? nullptr : Landscape;
 
 		// Force resave the proxy through the modified landscape system, so that the user can then use the Build > Save Modified Landscapes (or Build > Build Landscape) button and therefore manually trigger the re-save of all modified proxies. * /
-		bool bNeedsManualResave = LandscapeInfo->MarkObjectDirty(/*InObject = */this, /*bInForceResave = */true, LandscapeActor);
+		bool bNeedsManualResave = LandscapeInfo->MarkObjectDirty(/*InObject = */this, /*bInForceResave = */true, LandscapeActorOverride);
 
 		if (bMapCheck && bNeedsManualResave && !SynchronizedProperties.IsEmpty())
 		{

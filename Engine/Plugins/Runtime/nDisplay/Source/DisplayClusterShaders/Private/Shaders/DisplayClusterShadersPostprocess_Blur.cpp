@@ -38,6 +38,12 @@ class FDirectProjectionVS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// Only compile for desktop-class "PC" shader platforms (filters out mobile and console).
+		if (!IsPCPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return true;
 	}
 
@@ -71,6 +77,12 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// Only compile for desktop-class "PC" shader platforms (filters out mobile and console).
+		if (!IsPCPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return true;
 	}
 

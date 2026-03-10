@@ -794,7 +794,11 @@ void FMaterialsSceneExtension::FRenderer::UpdateSceneUniformBuffer(
 	FRDGBuilder& GraphBuilder,
 	FSceneUniformBuffer& SceneUniformBuffer)
 {
-	check(SceneData->IsEnabled());
+	// Not guaranteed because the condition may change _after_ the FRenderer is created
+	if (!SceneData->IsEnabled())
+	{
+		return;
+	}
 
 	FNaniteMaterialsParameters Parameters;
 	Parameters.PrimitiveMaterialElementStride = sizeof(FPackedPrimitiveData);

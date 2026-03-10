@@ -317,6 +317,12 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// Only compile for desktop-class "PC" shader platforms (filters out mobile and console).
+		if (!IsPCPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return IcvfxShaderPermutation::ShouldCompileCommonVSPermutation(FPermutationDomain(Parameters.PermutationId));
 	}
 };
@@ -334,6 +340,12 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// Only compile for desktop-class "PC" shader platforms (filters out mobile and console).
+		if (!IsPCPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return IcvfxShaderPermutation::ShouldCompileCommonPSPermutation(FPermutationDomain(Parameters.PermutationId));
 	}
 
@@ -356,6 +368,12 @@ public:
 	using FParameters = FIcvfxPixelShaderParameters;
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// Only compile for desktop-class "PC" shader platforms (filters out mobile and console).
+		if (!IsPCPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return true;
 	}
 

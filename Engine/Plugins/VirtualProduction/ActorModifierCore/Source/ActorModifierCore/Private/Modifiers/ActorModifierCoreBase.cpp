@@ -449,8 +449,8 @@ void UActorModifierCoreBase::DeferInitializeModifier()
 	}
 
 	// Bind to world delegate, tick will be called when all actors have been loaded, unbind when actors have been loaded
-	FWorldDelegates::OnWorldPostActorTick.RemoveAll(this);
-	FWorldDelegates::OnWorldPostActorTick.AddUObject(this, &UActorModifierCoreBase::PostModifierWorldLoad);
+	FWorldDelegates::OnWorldTickEnd.RemoveAll(this);
+	FWorldDelegates::OnWorldTickEnd.AddUObject(this, &UActorModifierCoreBase::PostModifierWorldLoad);
 }
 
 UActorModifierCoreBase::UActorModifierCoreBase()
@@ -527,7 +527,12 @@ void UActorModifierCoreBase::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {
 	Super::PostDuplicate(DuplicateMode);
 
-	InitializeModifier(EActorModifierCoreEnableReason::Duplicate);
+	// Only consider non-pie duplication here.
+	// Initializing a modifier via PIE will be handled via UActorModifierCoreBase::PostModifierWorldLoad 
+	if (DuplicateMode != EDuplicateMode::PIE)
+	{
+		InitializeModifier(EActorModifierCoreEnableReason::Duplicate);
+	}
 }
 
 #if WITH_EDITOR
@@ -702,7 +707,7 @@ void UActorModifierCoreBase::PostModifierWorldLoad(UWorld* InWorld, ELevelTick I
 		}
 
 		// Remove handle
-		FWorldDelegates::OnWorldPostActorTick.RemoveAll(this);
+		FWorldDelegates::OnWorldTickEnd.RemoveAll(this);
 
 		// Initialize now that all actors of world have been post loaded
 		InitializeModifier(EActorModifierCoreEnableReason::Load);

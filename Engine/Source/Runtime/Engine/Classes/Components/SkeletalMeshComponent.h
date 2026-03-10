@@ -1612,7 +1612,7 @@ private:
 	FVector3f PrevRootRigidBodyScale;
 
 	/** Clothing simulation instance. */
-	UPROPERTY(Transient, NonTransactional)
+	UPROPERTY(Transient, DuplicateTransient, TextExportTransient, SkipSerialization, NonTransactional)
 	TArray<FClothingSimulationInstance> ClothingSimulationInstances;
 
 	/** Array of sources for cloth collision */

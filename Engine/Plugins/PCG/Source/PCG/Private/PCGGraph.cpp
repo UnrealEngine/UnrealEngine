@@ -1473,7 +1473,7 @@ void UPCGGraph::CacheGridSizesInternalNoLock() const
 	{
 		if (PCGHiGenGrid::IsValidGridSize(GetDefaultGridSize()))
 		{
-			GridInfo.GridSizes.Add(GraphDefaultGridSize);
+			GridInfo.GridSizes.AddUnique(GraphDefaultGridSize);
 		}
 	}
 	else
@@ -1484,10 +1484,7 @@ void UPCGGraph::CacheGridSizesInternalNoLock() const
 			const uint32 GridSize = GetNodeGenerationGridSize(Node, GraphDefaultGridSize);
 			if (PCGHiGenGrid::IsValidGridSize(GridSize))
 			{
-				if (!GridInfo.GridSizes.Contains(GridSize))
-				{
-					GridInfo.GridSizes.Add(GridSize);
-				}
+				GridInfo.GridSizes.AddUnique(GridSize);
 			}
 			else if (GridSize == PCGHiGenGrid::UnboundedGridSize())
 			{
@@ -1503,7 +1500,7 @@ void UPCGGraph::CacheGridSizesInternalNoLock() const
 		if (bHasUninitialized)
 		{
 			// Nodes outside grid ranges will execute at graph default
-			GridInfo.GridSizes.Add(GraphDefaultGridSize);
+			GridInfo.GridSizes.AddUnique(GraphDefaultGridSize);
 		}
 
 		// Descending

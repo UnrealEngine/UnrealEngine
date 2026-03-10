@@ -156,15 +156,17 @@ FVulkanViewport::~FVulkanViewport()
 	if (SupportsStandardSwapchain())
 	{
 		TextureViews.Empty();
+		RenderingDoneSemaphores.Empty();
 
-		for (int32 Index = 0, NumBuffers = RenderingDoneSemaphores.Num(); Index < NumBuffers; ++Index)
+		for (int32 Index = 0; Index < BackBufferImages.Num(); ++Index)
 		{
-			RenderingDoneSemaphores[Index]->Release();
-
 			// FIXME: race condition on TransitionAndLayoutManager, could this be called from RT while RHIT is active?
-			Device.NotifyDeletedImage(BackBufferImages[Index]->Image, true);
-			BackBufferImages[Index] = nullptr;
+			if (BackBufferImages[Index].IsValid())
+			{
+				Device.NotifyDeletedImage(BackBufferImages[Index]->Image, true);
+			}
 		}
+		BackBufferImages.Empty();
 
 		if (SwapChain)
 		{
@@ -379,6 +381,18 @@ void FVulkanViewport::InitImages(FVulkanContextCommon& Context, TConstArrayView<
 	VkClearColorValue ClearColor;
 	FMemory::Memzero(ClearColor);
 
+	const FVulkanTextureViewDesc ViewDesc =
+	{
+		.ViewType = VK_IMAGE_VIEW_TYPE_2D,
+		.AspectFlags = VK_IMAGE_ASPECT_COLOR_BIT,
+		.UEFormat = PixelFormat,
+		.Format = UEToVkTextureFormat(PixelFormat, false),
+		.FirstMip = 0,
+		.NumMips = 1,
+		.ArraySliceIndex = 0,
+		.NumArraySlices = 1
+	};
+
 	const VkImageSubresourceRange Range = FVulkanPipelineBarrier::MakeSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT);
 	for (int32 Index = 0; Index < Images.Num(); ++Index)
 	{
@@ -390,16 +404,6 @@ void FVulkanViewport::InitImages(FVulkanContextCommon& Context, TConstArrayView<
 			Swap(ImageSizeX, ImageSizeY);
 		}
 		BackBufferImages[Index] = (FVulkanTexture*)FVulkanDynamicRHI::Get().RHICreateTexture2DFromResource(PixelFormat, ImageSizeX, ImageSizeY, 1, 1, Images[Index], ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::Presentable).GetReference();
-
-		FVulkanTextureViewDesc ViewDesc;
-		ViewDesc.ViewType = VK_IMAGE_VIEW_TYPE_2D;
-		ViewDesc.AspectFlags = VK_IMAGE_ASPECT_COLOR_BIT;
-		ViewDesc.UEFormat = PixelFormat;
-		ViewDesc.Format = UEToVkTextureFormat(PixelFormat, false);
-		ViewDesc.FirstMip = 0;
-		ViewDesc.NumMips = 1;
-		ViewDesc.ArraySliceIndex = 0;
-		ViewDesc.NumArraySlices = 1;
 
 		FVulkanView* NewView = new FVulkanView(Device, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
 		NewView->CreateTextureView(Images[Index], ViewDesc);
@@ -434,7 +438,7 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 
 		if (WindowContext.IsValid())
 		{
-			uint32 DesiredNumBackBuffers = NUM_BUFFERS;
+			uint32 DesiredNumBackBuffers = NumRequestedSwapchainImages;
 			TArray<VkImage> Images;
 			SwapChain = FVulkanSwapChain::Create(
 				FVulkanDynamicRHI::Get().Instance, Device,
@@ -448,25 +452,21 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 
 			if (SwapChain)
 			{
-				checkf(Images.Num() >= NUM_BUFFERS, TEXT("We wanted at least %i images, actual Num: %i"), NUM_BUFFERS, Images.Num());
-
-				const bool bCreateSemaphores = RenderingDoneSemaphores.IsEmpty();
-				checkf(bCreateSemaphores || RenderingDoneSemaphores.Num() == Images.Num(),
-					TEXT("CreateSwapchain, image count is not expected to change:  Requested=%d  Actual=%d  Previous=%d"),
-					NUM_BUFFERS, Images.Num(), RenderingDoneSemaphores.Num());
+				ensureMsgf(Images.Num() >= NumRequestedSwapchainImages,
+					TEXT("SwapChain Images: Requested Count = %i images , actual count: %i , previous count: %i"), 
+					NumRequestedSwapchainImages, Images.Num(), RenderingDoneSemaphores.Num());
 
 				BackBufferImages.SetNum(Images.Num());
 				RenderingDoneSemaphores.SetNum(Images.Num());
-				InitImages(Context, Images);
-
-				if (bCreateSemaphores)
+				for (int32 Index = 0; Index < RenderingDoneSemaphores.Num(); ++Index)
 				{
-					for (int32 Index = 0, NumBuffers = RenderingDoneSemaphores.Num(); Index < NumBuffers; ++Index)
+					if (!RenderingDoneSemaphores[Index].IsValid())
 					{
 						RenderingDoneSemaphores[Index] = new FVulkanSemaphore(Device);
-						RenderingDoneSemaphores[Index]->AddRef();
 					}
 				}
+
+				InitImages(Context, Images);
 			}
 		}
 
@@ -539,10 +539,13 @@ void FVulkanViewport::DestroySwapchain(FVulkanSwapChainRecreateInfo* RecreateInf
 	if (SupportsStandardSwapchain() && SwapChain)
 	{
 		TextureViews.Empty();
-		for (int32 Index = 0, NumBuffers = BackBufferImages.Num(); Index < NumBuffers; ++Index)
+		for (int32 Index = 0; Index < BackBufferImages.Num(); ++Index)
 		{
-			Device.NotifyDeletedImage(BackBufferImages[Index]->Image, true);
-			BackBufferImages[Index] = nullptr;
+			if (BackBufferImages[Index].IsValid())
+			{
+				Device.NotifyDeletedImage(BackBufferImages[Index]->Image, true);
+				BackBufferImages[Index] = nullptr;
+			}
 		}
 		
 		Device.GetDeferredDeletionQueue().ReleaseResources(true);

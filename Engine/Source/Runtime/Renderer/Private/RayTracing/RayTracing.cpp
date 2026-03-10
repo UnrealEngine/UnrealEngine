@@ -223,6 +223,9 @@ namespace RayTracing
 		int32 SBTAllocationUniqueId = INDEX_NONE;
 		uint32 MainRayTracingInstanceIndex = UINT32_MAX;
 		uint32 DecalRayTracingInstanceIndex = UINT32_MAX;
+#if DO_CHECK
+		FRHIRayTracingGeometry* RayTracingGeometry = nullptr;
+#endif
 	};
 
 	struct FRelevantPrimitive
@@ -1423,6 +1426,13 @@ namespace RayTracing
 					RelevantPrimitive->SBTAllocationUniqueId = RTLODData.SBTAllocationUniqueId;
 					RelevantPrimitive->MainRayTracingInstanceIndex = MainRayTracingInstanceIndex;
 					RelevantPrimitive->DecalRayTracingInstanceIndex = DecalRayTracingInstanceIndex;
+#if DO_CHECK
+					if (!bUsingNaniteRayTracing)
+					{
+						// Currently RTInstanceData.RayTracingGeometry is only available for non-nanite geometries
+						RelevantPrimitive->RayTracingGeometry = SceneInfo->GetCachedRayTracingGeometry()->GetRHI();
+					}
+#endif
 
 					const int32 NumBindings = RTLODData.CachedShaderBindingDataBase.Num() + RTLODData.CachedShaderBindingDataDecal.Num();
 
@@ -1770,11 +1780,17 @@ namespace RayTracing
 
 			if (RelevantPrimitive.MainRayTracingInstanceIndex != UINT32_MAX)
 			{
+#if DO_CHECK
+				check(RelevantPrimitive.RayTracingGeometry == nullptr || RayTracingScene.GetCachedInstanceGeometry(RelevantPrimitive.MainRayTracingInstanceIndex) == RelevantPrimitive.RayTracingGeometry);
+#endif
 				RayTracingScene.MarkInstanceVisible(RelevantPrimitive.MainRayTracingInstanceIndex, View.GetRayTracingSceneViewHandle());
 			}
 
 			if (RelevantPrimitive.DecalRayTracingInstanceIndex != UINT32_MAX && !bExcludeDecals)
 			{
+#if DO_CHECK
+				check(RelevantPrimitive.RayTracingGeometry == nullptr || RayTracingScene.GetCachedInstanceGeometry(RelevantPrimitive.DecalRayTracingInstanceIndex) == RelevantPrimitive.RayTracingGeometry);
+#endif
 				RayTracingScene.MarkInstanceVisible(RelevantPrimitive.DecalRayTracingInstanceIndex, View.GetRayTracingSceneViewHandle());
 			}
 

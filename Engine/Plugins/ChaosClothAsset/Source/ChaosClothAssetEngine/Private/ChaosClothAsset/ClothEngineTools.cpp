@@ -2,6 +2,7 @@
 
 #include "ChaosClothAsset/ClothEngineTools.h"
 #include "Chaos/CollectionPropertyFacade.h"
+#include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/CollectionClothSelectionFacade.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
@@ -291,9 +292,14 @@ int32 FClothEngineTools::CalculateReferenceBoneIndex(const TSharedRef<const FMan
 	return CalculateReferenceBoneIndex(UsedBones.Array(), ReferenceSkeleton);
 }
 
-bool FClothEngineTools::CalculateRemappedBoneIndicesIfCompatible(const FCollectionClothConstFacade& Cloth1, const FCollectionClothConstFacade& Cloth2, FSoftObjectPath& OutMergedSkeletalMeshPath, TArray<int32>& OutBoneIndicesRemapCloth1, TArray<int32>& OutBoneIndicesRemapCloth2, FText* OutIncompatibleErrorDetails)
+bool FClothEngineTools::CalculateRemappedBoneIndicesIfCompatible(
+	const FCollectionClothConstFacade& Cloth1,
+	const FCollectionClothConstFacade& Cloth2,
+	FSoftObjectPath& OutMergedSkeletalMeshPath,
+	TArray<int32>& OutBoneIndicesRemapCloth1,
+	TArray<int32>& OutBoneIndicesRemapCloth2,
+	FText* OutIncompatibleErrorDetails)
 {
-
 	const FSoftObjectPath& SkeletalMeshPathName1 = Cloth1.GetSkeletalMeshSoftObjectPathName();
 	const FSoftObjectPath& SkeletalMeshPathName2 = Cloth2.GetSkeletalMeshSoftObjectPathName();
 	if (SkeletalMeshPathName1.IsNull() || SkeletalMeshPathName2.IsNull() || SkeletalMeshPathName1 == SkeletalMeshPathName2)
@@ -373,25 +379,24 @@ bool FClothEngineTools::CalculateRemappedBoneIndicesIfCompatible(const FCollecti
 		}
 	}
 
+	OutMergedSkeletalMeshPath = MergedSkeletalMeshPath;
+
 	if (bAnyRemap)
 	{
 		if (&RemapRefSkeleton == &RefSkeleton1)
 		{
-			OutMergedSkeletalMeshPath = SkeletalMeshPathName1;
 			OutBoneIndicesRemapCloth1 = MoveTemp(RemapIndices);
 			OutBoneIndicesRemapCloth2.Reset();
 		}
 		else
 		{
 			check(&RemapRefSkeleton == &RefSkeleton2);
-			OutMergedSkeletalMeshPath = SkeletalMeshPathName2;
 			OutBoneIndicesRemapCloth1.Reset();
 			OutBoneIndicesRemapCloth2 = MoveTemp(RemapIndices);
 		}
 	}
 	else
 	{
-		OutMergedSkeletalMeshPath.Reset();
 		OutBoneIndicesRemapCloth1.Reset();
 		OutBoneIndicesRemapCloth2.Reset();
 	}
@@ -400,6 +405,28 @@ bool FClothEngineTools::CalculateRemappedBoneIndicesIfCompatible(const FCollecti
 	{
 		*OutIncompatibleErrorDetails = FText();
 	}
+
+	if (UE_LOG_ACTIVE(LogChaosClothAsset, VeryVerbose))
+	{
+		UE_LOG(LogChaosClothAsset, VeryVerbose, TEXT("--------- Calculate Remapped Bone Indices ---------"));
+		const TArray<FMeshBoneInfo>& MeshBoneInfos1 = RefSkeleton1.GetRefBoneInfo();
+		const FString BoneNames1 = FString::JoinBy(MeshBoneInfos1, TEXT(", "), [](const FMeshBoneInfo& MeshBoneInfo) { return MeshBoneInfo.Name.ToString(); });
+		UE_LOG(LogChaosClothAsset, VeryVerbose, TEXT("Skeleton 1: %s\n  %s"), *SkeletalMeshPathName1.GetAssetPathString(), *BoneNames1);
+
+		const TArray<FMeshBoneInfo>& MeshBoneInfos2 = RefSkeleton2.GetRefBoneInfo();
+		const FString BoneNames2 = FString::JoinBy(MeshBoneInfos2, TEXT(", "), [](const FMeshBoneInfo& MeshBoneInfo) { return MeshBoneInfo.Name.ToString(); });
+		UE_LOG(LogChaosClothAsset, VeryVerbose, TEXT("Skeleton 2: %s\n  %s"), *SkeletalMeshPathName2.GetAssetPathString(), *BoneNames2);
+
+		UE_LOG(LogChaosClothAsset, VeryVerbose, TEXT("Out Skeleton: %s"), *OutMergedSkeletalMeshPath.GetAssetPathString());
+
+		const FString RemapIndices1 = FString::JoinBy(OutBoneIndicesRemapCloth1, TEXT(", "), [](const int32 Index) { return FString::FromInt(Index); });
+		UE_LOG(LogChaosClothAsset, VeryVerbose, TEXT("Remap Indices 1:\n  %s"), *RemapIndices1);
+
+		const FString RemapIndices2 = FString::JoinBy(OutBoneIndicesRemapCloth2, TEXT(", "), [](const int32 Index) { return FString::FromInt(Index); });
+		UE_LOG(LogChaosClothAsset, VeryVerbose, TEXT("Remap Indices 2:\n  %s"), *RemapIndices2);
+		UE_LOG(LogChaosClothAsset, VeryVerbose, TEXT("---------------------------------------------------"));
+	}
+
 	return true;
 }
 
@@ -445,9 +472,9 @@ int32 FClothEngineTools::CopySimMeshToSimAccessoryMesh(const FName& AccessoryMes
 		return INDEX_NONE;
 	}
 
+	ToCloth.SetSkeletalMeshSoftObjectPathName(RemapSkeletalMeshPath);  // The path may change even with no remaps (e.g. when the second skeleton is extended from the first one)
 	if (!ToClothBoneRemap.IsEmpty())
 	{
-		ToCloth.SetSkeletalMeshSoftObjectPathName(RemapSkeletalMeshPath);
 		RemapBoneIndices(ToCloth, ToClothBoneRemap);
 	}
 

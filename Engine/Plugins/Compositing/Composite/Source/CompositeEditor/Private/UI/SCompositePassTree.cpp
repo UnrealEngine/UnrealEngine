@@ -1737,7 +1737,7 @@ void SCompositePassTree::PasteSelectedItems()
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardContent);
 	
 	FCompositePassObjectTextFactory Factory;
-	Factory.ProcessBuffer(GetTransientPackage(), RF_Transactional | RF_Transient, ClipboardContent);
+	Factory.ProcessBuffer(GetTransientPackage(), RF_Transactional, ClipboardContent);
 
 	if (Factory.CompositePasses.IsEmpty())
 	{

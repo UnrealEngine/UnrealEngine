@@ -164,8 +164,16 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 #define VERIFYVULKANSURFACERESULT(VkFunction) \
 	{\
 		const VkResult ScopedResult = VkFunction; \
-		if (ScopedResult == VK_ERROR_SURFACE_LOST_KHR) { return nullptr; } \
-		if (ScopedResult < VK_SUCCESS) { VulkanRHI::VerifyVulkanResult(ScopedResult, #VkFunction, __FILE__, __LINE__); } \
+		if (ScopedResult == VK_ERROR_SURFACE_LOST_KHR) \
+		{ \
+			DestroyRecreateInfo(); \
+			VulkanRHI::vkDestroySurfaceKHR(InInstance, Surface, VULKAN_CPU_ALLOCATOR); \
+			return nullptr; \
+		} \
+		else if (ScopedResult < VK_SUCCESS) \
+		{ \
+			VulkanRHI::VerifyVulkanResult(ScopedResult, #VkFunction, __FILE__, __LINE__); \
+		} \
 	}
 
 	VkSurfaceKHR Surface = VK_NULL_HANDLE;
@@ -182,7 +190,7 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 		FVulkanPlatform::CreateSurface(WindowContext, InInstance, &Surface);
 	}
 
-	ON_SCOPE_EXIT
+	auto DestroyRecreateInfo = [RecreateInfo, InInstance, &Device]()
 	{
 		if (RecreateInfo != nullptr)
 		{
@@ -199,6 +207,11 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 		}
 	};
 
+	ON_SCOPE_EXIT
+	{
+		DestroyRecreateInfo();
+	};
+
 #if !UE_BUILD_SHIPPING
 	if (GSimulateLostSurfaceInNextSwapChain)
 	{
@@ -209,7 +222,15 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 
 	uint32 NumFormats;
 	VERIFYVULKANSURFACERESULT(VulkanRHI::vkGetPhysicalDeviceSurfaceFormatsKHR(Device.GetPhysicalHandle(), Surface, &NumFormats, nullptr));
-	check(NumFormats > 0);
+	if (NumFormats == 0)
+	{
+		UE_LOG(LogVulkanRHI, Warning, TEXT("vkGetPhysicalDeviceSurfaceFormatsKHR returned 0 formats! Handling as surface lost."));
+		VERIFYVULKANSURFACERESULT(VK_ERROR_SURFACE_LOST_KHR);
+	}
+	else if (InOutDesiredNumBackBuffers && (NumFormats < *InOutDesiredNumBackBuffers))
+	{
+		// UE_LOG(LogVulkanRHI, Warning, TEXT("vkGetPhysicalDeviceSurfaceFormatsKHR returned %u formats, expected %u!"), NumFormats, *InOutDesiredNumBackBuffers);
+	}
 
 	TArray<VkSurfaceFormatKHR> Formats;
 	Formats.AddZeroed(NumFormats);
@@ -631,14 +652,13 @@ FVulkanSwapChain::FVulkanSwapChain(
 	FVulkanFenceManager& FenceMgr = Device.GetFenceManager();
 	for (uint32 BufferIndex = 0; BufferIndex < NumSwapChainImages; ++BufferIndex)
 	{
-		ImageAcquiredFences[BufferIndex] = Device.GetFenceManager().AllocateFence(true);
+		ImageAcquiredFences[BufferIndex] = FenceMgr.AllocateFence(true);
 	}
 #endif
-	ImageAcquiredSemaphore.AddUninitialized(NumSwapChainImages);
+	ImageAcquiredSemaphore.SetNum(NumSwapChainImages);
 	for (uint32 BufferIndex = 0; BufferIndex < NumSwapChainImages; ++BufferIndex)
 	{
 		ImageAcquiredSemaphore[BufferIndex] = new FVulkanSemaphore(Device, EVulkanSemaphoreFlags::ExternallySignaled);
-		ImageAcquiredSemaphore[BufferIndex]->AddRef();
 	}
 }
 
@@ -648,7 +668,7 @@ void FVulkanSwapChain::Destroy(FVulkanSwapChainRecreateInfo* RecreateInfo)
 	// Alternatively could also check on the fence(s) for the image(s) from the swapchain but then timing out/waiting could become an issue.
 	Device.WaitUntilIdle();
 
-	bool bRecreate = RecreateInfo && GVulkanKeepSwapChain;
+	const bool bRecreate = RecreateInfo && GVulkanKeepSwapChain;
 	if (bRecreate)
 	{
 		RecreateInfo->SwapChain = SwapChain;
@@ -666,13 +686,10 @@ void FVulkanSwapChain::Destroy(FVulkanSwapChainRecreateInfo* RecreateInfo)
 	{
 		FenceMgr.ReleaseFence(ImageAcquiredFences[Index]);
 	}
+	ImageAcquiredFences.Empty();
 #endif
 
-	//#todo-rco: Enqueue for deletion as we first need to destroy the cmd buffers and queues otherwise validation fails
-	for (int BufferIndex = 0; BufferIndex < ImageAcquiredSemaphore.Num(); ++BufferIndex)
-	{
-		ImageAcquiredSemaphore[BufferIndex]->Release();
-	}
+	ImageAcquiredSemaphore.Empty();
 
 	if (!bRecreate)
 	{
@@ -704,8 +721,6 @@ int32 FVulkanSwapChain::AcquireImageIndex(FVulkanSemaphore** OutSemaphore)
 #endif
 	VkResult Result;
 	{
-		const uint32 MaxImageIndex = ImageAcquiredSemaphore.Num() - 1;
-
 		SCOPE_CYCLE_COUNTER(STAT_VulkanAcquireBackBuffer);
 		FRenderThreadIdleScope IdleScope(ERenderThreadIdleTypes::WaitingForGPUPresent);
 
@@ -716,18 +731,6 @@ int32 FVulkanSwapChain::AcquireImageIndex(FVulkanSemaphore** OutSemaphore)
 			ImageAcquiredSemaphore[SemaphoreIndex]->GetHandle(),
 			AcquiredFence,
 			&ImageIndex);
-
-		// The swapchain may have more images than we have requested on creating it. Ignore all extra images
-		while (ImageIndex > MaxImageIndex && (Result == VK_SUCCESS || Result == VK_SUBOPTIMAL_KHR))
-		{
-			Result = VulkanRHI::vkAcquireNextImageKHR(
-				Device.GetHandle(),
-				SwapChain,
-				UINT64_MAX,
-				ImageAcquiredSemaphore[SemaphoreIndex]->GetHandle(),
-				AcquiredFence,
-				&ImageIndex);
-		}
 	}
 
 	if (Result == VK_ERROR_OUT_OF_DATE_KHR)
@@ -764,7 +767,7 @@ int32 FVulkanSwapChain::AcquireImageIndex(FVulkanSemaphore** OutSemaphore)
 #if VULKAN_USE_IMAGE_ACQUIRE_FENCES
 	{
 		SCOPE_CYCLE_COUNTER(STAT_VulkanWaitSwapchain);
-		bool bResult = FenceMgr.WaitForFence(ImageAcquiredFences[SemaphoreIndex], UINT64_MAX);
+		const bool bResult = FenceMgr.WaitForFence(ImageAcquiredFences[SemaphoreIndex], UINT64_MAX);
 		ensure(bResult);
 	}
 #endif

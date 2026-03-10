@@ -48,15 +48,24 @@ namespace UE::Chaos::ClothAsset
 		/** Calculate ReferenceBone from bone closest to the root of all used weighted sim bones in a collection */
 		static UE_API int32 CalculateReferenceBoneIndex(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const FReferenceSkeleton& ReferenceSkeleton);
 
-		/** Determine if skeletal meshes on two different cloth collections are compatible (one's reference skeleton is a subset of the other). If they are, determine which skeletal mesh is the superset,
-		 *  and calculate remap indices that can be used to remap bone indices from the subset collection to the superset skeletal mesh. 
-		 *  Use RemapBoneIndices to apply remapping.
-		 *  @param OutBoneIndicesRemapCloth1 is remap indices to convert Cloth1 BoneIndices to OutMergedSkeletalMeshPath's ref skeleton. Empty if no remapping is required.
-		 *  @param OutBoneIndicesRemapCloth2 is remap indices to convert Cloth2 BoneIndices to OutMergedSkeletalMeshPath's ref skeleton. Empty if no remapping is required.
+		/** Determine if skeletal meshes on two different cloth collections are compatible (one's reference skeleton is a subset of the other).
+		 *  If they are, determine which skeletal mesh is the superset, and calculate remap indices that can be used to remap bone indices from
+		 *  the subset collection to the superset skeletal mesh.
+		 *  @param Cloth1 The cloth facade for the first cloth collection.
+		 *  @param Cloth2 The cloth facade for the second cloth collection.
+		 *  @param OutMergedSkeletalMeshPath The superset skeletal mesh used as reference skeleton, either Cloth1 or Cloth2's skeletal mesh path.
+		 *  @param OutBoneIndicesRemapCloth1 Remap indices to convert Cloth1 BoneIndices to OutMergedSkeletalMeshPath's ref skeleton. Empty if no remapping is required.
+		 *  @param OutBoneIndicesRemapCloth2 Remap indices to convert Cloth2 BoneIndices to OutMergedSkeletalMeshPath's ref skeleton. Empty if no remapping is required.
 		 *  @param OutIncompatibleErrorDetails optional text describing why the skeletal meshes aren't compatible (empty if no error).
-		 *  @return Whether or not the collections are compatible
+		 *  @return Whether or not the collections are compatible.
 		 */
-		static UE_API bool CalculateRemappedBoneIndicesIfCompatible(const FCollectionClothConstFacade& Cloth1, const FCollectionClothConstFacade& Cloth2, FSoftObjectPath& OutMergedSkeletalMeshPath, TArray<int32>& OutBoneIndicesRemapCloth1, TArray<int32>& OutBoneIndicesRemapCloth2, FText* OutIncompatibleErrorDetails = nullptr);
+		static UE_API bool CalculateRemappedBoneIndicesIfCompatible(
+			const FCollectionClothConstFacade& Cloth1,
+			const FCollectionClothConstFacade& Cloth2,
+			FSoftObjectPath& OutMergedSkeletalMeshPath,
+			TArray<int32>& OutBoneIndicesRemapCloth1,
+			TArray<int32>& OutBoneIndicesRemapCloth2,
+			FText* OutIncompatibleErrorDetails = nullptr);
 
 		/**
 		 * Remap Bone indices for a cloth collection using remap array calculated by CalculateRemappedBoneIndicesIfCompatible. 

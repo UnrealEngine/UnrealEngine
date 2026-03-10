@@ -216,8 +216,15 @@ FString UPCGMetadataMakeRotatorSettings::GetPinInitialDefaultValueString(FName P
 
 bool UPCGMetadataMakeRotatorSettings::CreateInitialDefaultValueAttribute(const FName PinLabel, UPCGMetadata* OutMetadata) const
 {
-	const FVector Value = PCGMetadataMakeRotator::Helpers::GetAxisAlignedVector(PinLabel);
-	return nullptr != OutMetadata->CreateAttribute(NAME_None, Value, /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false);
+	if (Operation != EPCGMetadataMakeRotatorOp::MakeRotFromAngles)
+	{
+		const FVector Value = PCGMetadataMakeRotator::Helpers::GetAxisAlignedVector(PinLabel);
+		return nullptr != OutMetadata->CreateAttribute(NAME_None, Value, /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false);
+	}
+	else
+	{
+		return Super::CreateInitialDefaultValueAttribute(PinLabel, OutMetadata);
+	}
 }
 
 EPCGMetadataTypes UPCGMetadataMakeRotatorSettings::GetPinInitialDefaultValueType(FName PinLabel) const
