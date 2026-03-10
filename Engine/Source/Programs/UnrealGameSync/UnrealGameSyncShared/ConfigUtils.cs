@@ -882,7 +882,6 @@ namespace UnrealGameSync
 			}
 		}
 
-
 		public static IDictionary<string, FeatureFlag> GetFeatureFlags(ConfigFile? projectConfigFile, string projectIdentifier)
 		{
 			Dictionary<string, FeatureFlag> output = new(StringComparer.OrdinalIgnoreCase);
