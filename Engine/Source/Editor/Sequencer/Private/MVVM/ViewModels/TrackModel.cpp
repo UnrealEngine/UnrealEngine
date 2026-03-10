@@ -790,6 +790,7 @@ void FTrackModel::PerformDrop(const FViewModelPtr& TargetModel, const FDragDropE
 					TargetRowIndex++;
 				}
 
+				const FScopedTransaction Transaction(NSLOCTEXT("SequencerTrackNode", "ReorderTrackRows", "Reorder Track Rows"));
 				TrackRowReorderOp->ExecuteReorder(TargetRowIndex);
 			}
 		}
