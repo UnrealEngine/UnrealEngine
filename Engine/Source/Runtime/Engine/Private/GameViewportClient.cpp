@@ -3969,7 +3969,6 @@ bool UGameViewportClient::SetDisplayConfiguration(const FIntPoint* Dimensions, E
 			NewY = Dimensions->Y;
 		}
 
-		UE_LOG(LogViewport, Display, TEXT("UGameViewportClient::SetDisplayConfiguration: calling RequestResolutionChange %dx%d %s"), NewX, NewY, LexToString(WindowMode));
 		FSystemResolution::RequestResolutionChange(NewX, NewY, WindowMode);
 	}
 
@@ -4047,7 +4046,6 @@ bool UGameViewportClient::HandleToggleFullscreenCommand()
 		if (!bNewModeApplied)
 		{
 			FSystemResolution::SetMonitorIndex(MonitorIndex);
-			UE_LOG(LogViewport, Display, TEXT("UGameViewportClient::HandleToggleFullscreenCommand: calling RequestResolutionChange %dx%d %s"), ResolutionX, ResolutionY, LexToString(FullScreenMode));
 			FSystemResolution::RequestResolutionChange(ResolutionX, ResolutionY, FullScreenMode);
 		}
 
@@ -4085,7 +4083,6 @@ bool UGameViewportClient::HandleSetResCommand( const TCHAR* Cmd, FOutputDevice& 
 		}
 		if( X && Y )
 		{
-			UE_LOG(LogViewport, Display, TEXT("UGameEngine::DetermineGameWindowResolution: calling RequestResolutionChange %dx%d %s"), X, Y, LexToString(WindowMode));
 			FSystemResolution::RequestResolutionChange(X, Y, WindowMode);
 		}
 	}

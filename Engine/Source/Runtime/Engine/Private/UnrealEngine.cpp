@@ -18981,7 +18981,6 @@ void FSystemResolution::RequestResolutionChange(int32 InResX, int32 InResY, EWin
 void FSystemResolution::ForceRefresh()
 {
 	SetMonitorIndex(MonitorIndex);
-	UE_LOG(LogEngine, Display, TEXT("FSystemResolution::ForceRefresh: calling RequestResolutionChange %dx%d %s"), ResX, ResY, LexToString(WindowMode));
 	RequestResolutionChange(ResX, ResY, WindowMode);
 	bForceRefresh = true;
 }

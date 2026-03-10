@@ -576,7 +576,6 @@ void UGameUserSettings::ApplyResolutionSettings(bool bCheckForCommandLineOverrid
 
 	// Request a resolution change
 	const int32 MonitorIndex = GetClosestMonitorIndex();
-	UE_LOG(LogGameUserSettings, Display, TEXT("UGameUserSettings::ApplyResolutionSettings: calling RequestResolutionChange %dx%d %s"), ResolutionSizeX, ResolutionSizeY, LexToString(NewFullscreenMode));
 	RequestResolutionChange(ResolutionSizeX, ResolutionSizeY, NewFullscreenMode, bCheckForCommandLineOverrides, MonitorIndex);
 
 	if (NewFullscreenMode == EWindowMode::Fullscreen || NewFullscreenMode == EWindowMode::WindowedFullscreen)
@@ -667,8 +666,6 @@ void UGameUserSettings::RequestResolutionChange(int32 InResolutionX, int32 InRes
 	}
 
 	FSystemResolution::SetMonitorIndex(MonitorIndex);
-
-	UE_LOG(LogGameUserSettings, Display, TEXT("UGameUserSettings::RequestResolutionChange: calling RequestResolutionChange %dx%d %s"), InResolutionX, InResolutionY, LexToString(InWindowMode));
 	FSystemResolution::RequestResolutionChange(InResolutionX, InResolutionY, InWindowMode);
 }
 
@@ -816,7 +813,6 @@ void UGameUserSettings::PreloadResolutionSettings(bool bAllowCmdLineOverrides /*
 #endif
 
 	const int32 MonitorIndex = GetClosestMonitorFromIDAndIndex(DisplayID, DisplayIndex);
-	UE_LOG(LogGameUserSettings, Display, TEXT("UGameUserSettings::PreloadResolutionSettings: calling RequestResolutionChange %dx%d %s"), ResolutionX, ResolutionY, LexToString(WindowMode));
 	RequestResolutionChange(ResolutionX, ResolutionY, WindowMode, bAllowCmdLineOverrides, MonitorIndex);
 
 	IConsoleManager::Get().CallAllConsoleVariableSinks();

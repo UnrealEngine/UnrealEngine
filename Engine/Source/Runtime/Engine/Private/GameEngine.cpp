@@ -472,7 +472,6 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 		// We need to pass the resolution back out to GameUserSettings, or it will just override it again
 		ResolutionX = DisplayMetrics.PrimaryDisplayWorkAreaRect.Right - DisplayMetrics.PrimaryDisplayWorkAreaRect.Left;
 		ResolutionY = DisplayMetrics.PrimaryDisplayWorkAreaRect.Bottom - DisplayMetrics.PrimaryDisplayWorkAreaRect.Top;
-		UE_LOG(LogEngine, Display, TEXT("UGameEngine::DetermineGameWindowResolution: calling RequestResolutionChange %dx%d %s"), ResolutionX, ResolutionY, LexToString(EWindowMode::Fullscreen));
 		FSystemResolution::RequestResolutionChange(ResolutionX, ResolutionY, EWindowMode::Fullscreen);
 	}
 
@@ -496,7 +495,6 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 		if (ResX != GSystemResolution.ResX || ResY != GSystemResolution.ResY || WindowMode != GSystemResolution.WindowMode)
 		{
 			FSystemResolution::RequestResolutionChange(ResX, ResY, WindowMode);
-			UE_LOG(LogEngine, Display, TEXT("UGameEngine::CreateGameWindow: calling RequestResolutionChange %dx%d %s"), ResX, ResY, LexToString(WindowMode));
 			IConsoleManager::Get().CallAllConsoleVariableSinks();
 		}
 	}
@@ -860,7 +858,6 @@ void UGameEngine::OnViewportResized(FViewport* Viewport, uint32 Unused)
 		{
 			GSystemResolution.ResX = ViewportSize.X;
 			GSystemResolution.ResY = ViewportSize.Y;
-			UE_LOG(LogEngine, Display, TEXT("UGameEngine::OnViewportResized: calling RequestResolutionChange %dx%d %s"), GSystemResolution.ResX, GSystemResolution.ResY, LexToString(EWindowMode::Windowed));
 			FSystemResolution::RequestResolutionChange(GSystemResolution.ResX, GSystemResolution.ResY, EWindowMode::Windowed);
 
 			UGameUserSettings* Settings = GetGameUserSettings();
