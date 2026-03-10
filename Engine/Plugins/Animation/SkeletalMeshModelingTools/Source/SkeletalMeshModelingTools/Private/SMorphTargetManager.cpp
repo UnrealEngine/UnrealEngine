@@ -358,6 +358,11 @@ void SMorphTargetManager::BindCommands()
 		Commands.MirrorSelectedMorphTarget,
 		FExecuteAction::CreateSP(this, &SMorphTargetManager::MirrorSelectedMorphTarget),
 		FCanExecuteAction::CreateSP(this, &SMorphTargetManager::CanMirror));
+
+	CommandList->MapAction(
+		Commands.FlipSelectedMorphTarget,
+		FExecuteAction::CreateSP(this, &SMorphTargetManager::FlipSelectedMorphTarget),
+		FCanExecuteAction::CreateSP(this, &SMorphTargetManager::CanFlip));
 }
 
 void SMorphTargetManager::RefreshList()
@@ -474,7 +479,8 @@ TSharedPtr<SWidget> SMorphTargetManager::OnGetContextMenuContent()
 	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
 	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Duplicate);
 	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().MirrorSelectedMorphTarget);
-	
+	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().FlipSelectedMorphTarget);
+
 	MenuBuilder.EndSection();
 	return MenuBuilder.MakeWidget();
 }
@@ -599,6 +605,25 @@ void SMorphTargetManager::MirrorSelectedMorphTarget()
 }
 
 bool SMorphTargetManager::CanMirror()
+{
+	return ListView->GetSelectedItems().Num() == 1;
+}
+
+void SMorphTargetManager::FlipSelectedMorphTarget()
+{
+	TArray<FMorphTargetInfoPtr> Items = ListView->GetSelectedItems();
+
+	check(Items.Num() == 1);
+
+	FName MorphTargetName = Items[0]->Name;
+	FText Title = FText::Format( LOCTEXT("FlipMorphTransaction", "Flip {0}"), FText::FromName(MorphTargetName));
+	FScopedTransaction Transaction(Title);
+
+	SetEditingMorphTarget(MorphTargetName);
+	Delegates.OnFlipSelectedMorphTarget.Execute(MorphTargetName);
+}
+
+bool SMorphTargetManager::CanFlip()
 {
 	return ListView->GetSelectedItems().Num() == 1;
 }

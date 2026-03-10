@@ -102,6 +102,7 @@ public:
 	void RemoveMorphTargets(const TArray<FName>& InNames);
 	TArray<FName> DuplicateMorphTargets(const TArray<FName>& InNames);
 	void MirrorMorphTargets(const TArray<FName>& InNames);
+	void FlipMorphTargets(const TArray<FName>& InNames);
 
 	void HandleGeometryUpdate(const UE::Geometry::FDynamicMesh3& InMesh, FName MorphTargetName);
 	

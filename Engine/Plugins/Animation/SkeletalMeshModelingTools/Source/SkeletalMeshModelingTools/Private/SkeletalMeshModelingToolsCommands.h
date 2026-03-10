@@ -33,6 +33,10 @@ public:
 	
 	TSharedPtr<FUICommandInfo> MirrorEditingMorphTarget;
 
+	TSharedPtr<FUICommandInfo> FlipSelectedMorphTarget;
+
+	TSharedPtr<FUICommandInfo> FlipEditingMorphTarget;
+
     /** Command to toggle show all local rotation axes */
 	TSharedPtr<FUICommandInfo> ToggleShowAllLocalRotationAxes;
 };

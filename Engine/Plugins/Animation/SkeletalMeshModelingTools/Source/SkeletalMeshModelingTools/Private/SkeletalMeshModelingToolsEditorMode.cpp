@@ -718,6 +718,11 @@ void USkeletalMeshModelingToolsEditorMode::HandleMirrorMorphTarget(FName Name)
 	GetCurrentEditingCache()->MirrorMorphTargets({Name});
 }
 
+void USkeletalMeshModelingToolsEditorMode::HandleFlipMorphTarget(FName Name)
+{
+	GetCurrentEditingCache()->FlipMorphTargets({Name});
+}
+
 void USkeletalMeshModelingToolsEditorMode::HandleSetMorphTargetWeight(FName MorphTarget, float Weight)
 {
 	return GetCurrentEditingCache()->HandleSetMorphTargetWeight(MorphTarget, Weight);
@@ -1068,7 +1073,35 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 			return WeakThis->GetEditingMorphTarget() != NAME_None && WeakThis->IsGeometrySelectionActive();
 		}));
 	CommandList->MapAction(FSkeletalMeshModelingToolsCommands::Get().MirrorEditingMorphTarget, MirrorEditingMorphTargetAction);
-	
+
+	// Register Flip Morph Target operation
+	FUIAction FlipEditingMorphTargetAction = FUIAction(
+		FExecuteAction::CreateLambda([WeakThis]
+		{
+			if (!WeakThis.IsValid() || !WeakThis->GetToolManager() || !WeakThis->GetToolManager()->GetContextTransactionsAPI())
+			{
+				return;
+			}
+
+			FName MorphTargetName = WeakThis->GetEditingMorphTarget();
+			FText Title = FText::Format( LOCTEXT("FlipEditingMorphTransaction", "Flip {0}"), FText::FromName(MorphTargetName));
+			IToolsContextTransactionsAPI* TransactionsAPI = WeakThis->GetToolManager()->GetContextTransactionsAPI();
+			TransactionsAPI->BeginUndoTransaction(Title);
+
+			WeakThis->HandleFlipMorphTarget(MorphTargetName);
+
+			TransactionsAPI->EndUndoTransaction();
+		}),
+		FCanExecuteAction::CreateLambda([WeakThis]()
+		{
+			if (!WeakThis.IsValid())
+			{
+				return false;
+			}
+			return WeakThis->GetEditingMorphTarget() != NAME_None && WeakThis->IsGeometrySelectionActive();
+		}));
+	CommandList->MapAction(FSkeletalMeshModelingToolsCommands::Get().FlipEditingMorphTarget, FlipEditingMorphTargetAction);
+
 	// set up selection type toggles
 	auto RegisterSelectionMode = [WeakThis](UGeometrySelectionManager::EMeshTopologyMode TopoMode, UE::Geometry::EGeometryElementType ElementMode, TSharedPtr<FUICommandInfo> UICommand)
 	{

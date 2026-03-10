@@ -751,6 +751,11 @@ void USkeletalMeshEditingCache::MirrorMorphTargets(const TArray<FName>& InNames)
 	EditingMeshComponent->MirrorMorphTargets(InNames);
 }
 
+void USkeletalMeshEditingCache::FlipMorphTargets(const TArray<FName>& InNames)
+{
+	EditingMeshComponent->FlipMorphTargets(InNames);
+}
+
 void USkeletalMeshEditingCache::HandleGeometryUpdate(const FDynamicMesh3& InMesh, FName MorphTargetName)
 {
 	using namespace SkeletalMeshToolsHelper;

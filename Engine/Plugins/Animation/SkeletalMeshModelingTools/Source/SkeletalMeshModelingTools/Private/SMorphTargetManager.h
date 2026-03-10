@@ -37,6 +37,7 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnRemoveMorphTargets, const TArray<FName>&);
 	DECLARE_DELEGATE_RetVal_OneParam(TArray<FName>, FOnDuplicateMorphTargets, const TArray<FName>&);
 	DECLARE_DELEGATE_OneParam(FOnMirrorMorphTarget, FName);
+	DECLARE_DELEGATE_OneParam(FOnFlipMorphTarget, FName);
 
 	struct FMorphTargetManagerDelegates
 	{
@@ -44,18 +45,19 @@ public:
 
 		FOnGetMorphTargetWeight OnGetMorphTargetWeight;
 		FOnSetMorphTargetWeight OnSetMorphTargetWeight;
-		
+
 		FOnGetMorphTargetAutoFill OnGetMorphTargetAutoFill;
 		FOnSetMorphTargetAutoFill OnSetMorphTargetAutoFill;
 
 		FOnGetEditingMorphTarget OnGetEditingMorphTarget;
 		FOnSetEditingMorphTarget OnSetEditingMorphTarget;
-		
+
 		FOnAddMorphTarget OnAddNewMorphTarget;
 		FOnRenameMorphTarget OnRenameMorphTarget;
 		FOnRemoveMorphTargets OnRemoveMorphTargets;
 		FOnDuplicateMorphTargets OnDuplicateMorphTargets;
 		FOnMirrorMorphTarget OnMirrorSelectedMorphTarget;
+		FOnFlipMorphTarget OnFlipSelectedMorphTarget;
 	};	
 	
 	SLATE_BEGIN_ARGS( SMorphTargetManager ) {}
@@ -103,7 +105,9 @@ protected:
 	bool CanDuplicate();
 	void MirrorSelectedMorphTarget();
 	bool CanMirror();
-	
+	void FlipSelectedMorphTarget();
+	bool CanFlip();
+
 	TSharedPtr<SSearchBox> NameFilterBox;
 	TSharedPtr<SMorphTargetManagerListType> ListView;
 

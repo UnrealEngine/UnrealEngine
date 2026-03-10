@@ -169,8 +169,9 @@ public:
 	FName HandleRenameMorphTarget(FName OldName, FName NameName);
 	void HandleRemoveMorphTargets(const TArray<FName>& Names);
 	TArray<FName> HandleDuplicateMorphTargets(const TArray<FName>& Names);
-	void HandleMirrorMorphTarget(FName Name);	
-	
+	void HandleMirrorMorphTarget(FName Name);
+	void HandleFlipMorphTarget(FName Name);
+
 	void HandleSetMorphTargetWeight(FName MorphTarget, float Weight);
 	bool GetMorphTargetAutoFill(FName MorphTarget);
 	void HandleSetMorphTargetAutoFill(FName MorphTarget, bool bAutoFill, float PreviousOverrideWeight);

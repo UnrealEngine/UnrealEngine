@@ -635,7 +635,8 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::OnEditorModeInitialized()
 	Delegates.OnRemoveMorphTargets.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleRemoveMorphTargets);
 	Delegates.OnDuplicateMorphTargets.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleDuplicateMorphTargets);
 	Delegates.OnMirrorSelectedMorphTarget.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleMirrorMorphTarget);
-	
+	Delegates.OnFlipSelectedMorphTarget.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleFlipMorphTarget);
+
 	SAssignNew(MorphTargetManager, SMorphTargetManager)
 			.Delegates(Delegates);
 	MorphTargetManagerWidget->SetContent(MorphTargetManager.ToSharedRef());

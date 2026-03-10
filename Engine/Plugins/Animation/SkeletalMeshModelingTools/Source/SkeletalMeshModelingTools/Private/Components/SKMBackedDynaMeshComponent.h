@@ -93,7 +93,8 @@ public:
 	void RemoveMorphTargets(const TArray<FName>& InNames);
 	TArray<FName> DuplicateMorphTargets(const TArray<FName>& InNames);
 	void MirrorMorphTargets(const TArray<FName>& InNames);
-	
+	void FlipMorphTargets(const TArray<FName>& InNames);
+
 	void MarkMorphTargetEdited(FName InName);
 	
 	const FSkeletonChangeTracker& GetSkeletonChangeTracker() const {return Trackers.SkeletonChangeTracker;}

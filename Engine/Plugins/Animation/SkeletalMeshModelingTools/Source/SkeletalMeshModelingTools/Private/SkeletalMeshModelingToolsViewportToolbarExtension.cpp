@@ -290,6 +290,9 @@ namespace UE::SkeletalMeshModelingTools
 								MorphTargetSection.AddEntry(
 									FToolMenuEntry::InitMenuEntryWithCommandList(
 										FSkeletalMeshModelingToolsCommands::Get().MirrorEditingMorphTarget, CommandList));
+								MorphTargetSection.AddEntry(
+									FToolMenuEntry::InitMenuEntryWithCommandList(
+										FSkeletalMeshModelingToolsCommands::Get().FlipEditingMorphTarget, CommandList));
 							}
 						}
 					})
