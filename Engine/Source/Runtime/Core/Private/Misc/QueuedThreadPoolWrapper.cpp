@@ -69,6 +69,10 @@ void FQueuedThreadPoolWrapper::Destroy()
 			if (WrappedQueuedThreadPool->RetractQueuedWork(Work))
 			{
 				Work->GetInnerWork()->Abandon();
+				// Decrement the ref added by Assign() before releasing.
+				// Matches the pattern in RetractQueuedWork() and TryRetractWorkNoLock().
+				check(Work->NumRefs.GetValue() == 1);
+				Work->NumRefs.Decrement();
 				ReleaseWorkNoLock(Work);
 			}
 		}
