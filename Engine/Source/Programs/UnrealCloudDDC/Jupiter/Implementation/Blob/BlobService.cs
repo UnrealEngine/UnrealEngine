@@ -429,20 +429,38 @@ public class BlobService : IBlobService
 			using TelemetrySpan _ = _tracer.StartActiveSpan("HierarchicalStore.Populate").SetAttribute("operation.name", "HierarchicalStore.Populate");
 			using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope($"blob.populate", "Populating caches with blob contents");
 
-			if (numStoreMisses == 1 && blobContents.BufferedPayload is FilesystemBufferedPayload payload && _blobStores[0] is FileSystemStore fileSystemStore)
 			{
-				IBlobStore blobStore = _blobStores[0];
-				using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.PopulateStore")
-					.SetAttribute("operation.name", "HierarchicalStore.PopulateStore")
-					.SetAttribute("Mode", "MoveBufferedPayload")
-					.SetAttribute("BlobStore", blobStore.GetType().Name);
+				if (numStoreMisses == 1 && blobContents.BufferedPayload is FilesystemBufferedPayload payload && _blobStores[0] is FileSystemStore fileSystemStore)
+				{
+					IBlobStore blobStore = _blobStores[0];
+					using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.PopulateStore")
+						.SetAttribute("operation.name", "HierarchicalStore.PopulateStore")
+						.SetAttribute("Mode", "MoveBufferedPayload")
+						.SetAttribute("BlobStore", blobStore.GetType().Name);
 
-				// blob is buffered on filesystem and needs to be written into the filesystem cache only this allows us to move the file instead of copying
-				await fileSystemStore.MoveBufferedPayloadAsync(ns, blob, payload, cancellationToken: cancellationToken);
+					// blob is buffered on filesystem and needs to be written into the filesystem cache only this allows us to move the file instead of copying
+					await fileSystemStore.MoveBufferedPayloadAsync(ns, blob, payload, cancellationToken: cancellationToken);
 
-				return await blobStore.GetObjectAsync(ns, blob, cancellationToken: cancellationToken);
+					return await blobStore.GetObjectAsync(ns, blob, cancellationToken: cancellationToken);
+				}
 			}
 
+			{
+				if (numStoreMisses == 1 && _blobStores[0] is FileSystemStore fileSystemStore)
+				{
+					// if we are only missing data from the filesystem store, buffer to it and then send using the data in the filesystem so that we can use sendfile for this data
+					using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.PopulateStore")
+						.SetAttribute("operation.name", "HierarchicalStore.PopulateStore")
+						.SetAttribute("Mode", "UseFilesystemPayload")
+						.SetAttribute("BlobStore", nameof(FileSystemStore));
+
+					await using Stream s = blobContents.Stream;
+					await fileSystemStore.PutObjectAsync(ns, s, blob, cancellationToken);
+
+					return await fileSystemStore.GetObjectAsync(ns, blob, flags: LastAccessTrackingFlags.DoTracking, cancellationToken: cancellationToken);
+				}
+			}
+			
 			bool streamCanSeek = blobContents.Stream.CanSeek;
 			
 			// no using statement as the blob contents will take ownership of this buffered payload and dispose it when the contents it is disposed

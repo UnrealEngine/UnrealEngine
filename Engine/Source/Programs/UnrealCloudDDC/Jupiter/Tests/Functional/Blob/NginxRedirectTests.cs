@@ -17,6 +17,7 @@ using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Serilog;
@@ -32,6 +33,8 @@ namespace Jupiter.FunctionalTests.Storage
 		protected BlobId FileContentsHash { get; } = BlobId.FromBlob(Encoding.ASCII.GetBytes(FileContents));
 
 		protected NamespaceId TestNamespaceName { get; } = new NamespaceId("testbucket");
+
+		protected NamespaceId TestNginxRedirectNamespaceName { get; } = new NamespaceId("test-namespace-nginx-redirect");
 		protected TestServer? Server { get; set; }
 
 		private HttpClient? _httpClient;
@@ -79,6 +82,7 @@ namespace Jupiter.FunctionalTests.Storage
 			return new[]
 			{
 				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:0", UnrealCloudDDCSettings.StorageBackendImplementations.FileSystem.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:1", UnrealCloudDDCSettings.StorageBackendImplementations.S3.ToString()),
 				new KeyValuePair<string, string?>("Filesystem:RootDir", _localTestDir),
 				new KeyValuePair<string, string?>("Nginx:UseNginxRedirect", "true"),
 				new KeyValuePair<string, string?>("S3:BucketName", $"tests-{TestNamespaceName}")
@@ -109,6 +113,49 @@ namespace Jupiter.FunctionalTests.Storage
 			Assert.AreEqual(MediaTypeNames.Application.Octet, contentType);
 			Assert.AreEqual($"/nginx-blobs/testbucket/E3/06/{FileContentsHash}", uri);
 
+		}
+
+		[TestMethod]
+		public async Task EnsureBlobsSupportNginxRedirectAsync()
+		{
+			byte[] payload = Encoding.ASCII.GetBytes("Foo bar nginx redirect supported");
+			using ByteArrayContent requestContent = new ByteArrayContent(payload);
+			requestContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+			requestContent.Headers.ContentLength = payload.Length;
+			BlobId contentHash = BlobId.FromBlob(payload);
+			HttpResponseMessage putResponse = await _httpClient!.PutAsync(new Uri($"api/v1/blobs/{TestNginxRedirectNamespaceName}/{contentHash}", UriKind.Relative), requestContent);
+			await putResponse.EnsureSuccessStatusCodeWithMessageAsync();
+			BlobUploadResponse? response = await putResponse.Content.ReadFromJsonAsync<BlobUploadResponse>();
+			Assert.IsNotNull(response);
+			Assert.AreEqual(contentHash, response.Identifier);
+
+			FileSystemStore filesystemStore = Server!.Services.GetService<FileSystemStore>()!;
+			AmazonS3Store s3Store = Server.Services.GetService<AmazonS3Store>()!;
+
+			// verify that it got uploaded to s3 but not to the filesystem cache as this is a bypass cache operation
+			Assert.IsTrue(await s3Store.ExistsAsync(TestNginxRedirectNamespaceName, contentHash, forceCheck: true));
+			Assert.IsFalse(await filesystemStore.ExistsAsync(TestNginxRedirectNamespaceName, contentHash, forceCheck: true));
+
+			HttpResponseMessage getResponse = await _httpClient!.GetAsync(new Uri($"api/v1/blobs/{TestNginxRedirectNamespaceName}/{contentHash}", UriKind.Relative));
+			await getResponse.EnsureSuccessStatusCodeWithMessageAsync();
+			CollectionAssert.AreEqual(payload, actual: await getResponse.Content.ReadAsByteArrayAsync());
+
+			// we have now done a get of the blob and it should be present in all layers
+			Assert.IsTrue(await s3Store.ExistsAsync(TestNginxRedirectNamespaceName, contentHash, forceCheck: true));
+			Assert.IsTrue(await filesystemStore.ExistsAsync(TestNginxRedirectNamespaceName, contentHash, forceCheck: true));
+
+			{
+				using HttpRequestMessage getObjectRequestNginx = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v1/blobs/{TestNginxRedirectNamespaceName}/{contentHash}", UriKind.Relative));
+				getObjectRequestNginx.Headers.Add("X-Jupiter-XAccel-Supported", "true");
+				HttpResponseMessage getResponseNginx = await _httpClient!.SendAsync(getObjectRequestNginx);
+
+				await getResponseNginx.EnsureSuccessStatusCodeWithMessageAsync();
+				Assert.IsTrue(getResponseNginx.Headers.Contains("X-Accel-Redirect"));
+				string uri = getResponseNginx.Headers.GetValues("X-Accel-Redirect").First();
+				string contentType = getResponseNginx.Content.Headers.ContentType?.MediaType ?? "";
+				Assert.AreEqual(MediaTypeNames.Application.Octet, contentType);
+				Assert.AreEqual($"/nginx-blobs/{TestNginxRedirectNamespaceName}/E7/12/{contentHash}", uri);
+			}
 		}
 	}
 }
