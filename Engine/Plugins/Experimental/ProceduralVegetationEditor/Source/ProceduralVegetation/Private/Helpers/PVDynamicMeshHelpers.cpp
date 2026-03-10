@@ -71,3 +71,40 @@ TArray<int32> PV::DynamicMeshHelper::FindVerticesInRadius(const UE::Geometry::FD
 
 	return OutVertexIndices;
 }
+
+TArray<int32> PV::DynamicMeshHelper::FindTrianglesInRadius(const UE::Geometry::FDynamicMeshAABBTree3& DynamicMeshAABBTree, const FVector& Pos, float Radius)
+{
+	TArray<int32> OutTriangleIDs;
+
+	const UE::Geometry::FDynamicMesh3* DynamicMesh = DynamicMeshAABBTree.GetMesh();
+	if (DynamicMesh == nullptr)
+	{
+		return OutTriangleIDs;
+	}
+
+	const double RadiusSqr = Radius * Radius;
+
+	UE::Geometry::FDynamicMeshAABBTree3::FTreeTraversal TreeTraversal;
+
+	TreeTraversal.NextBoxF = [&](const UE::Geometry::FAxisAlignedBox3d& Box, int32 Depth)->bool
+	{
+		return Box.DistanceSquared(Pos) <= RadiusSqr;
+	};
+
+	TreeTraversal.NextTriangleF = [&](int32 TID)
+	{
+		const UE::Geometry::FIndex3i Triangle = DynamicMesh->GetTriangle(TID);
+
+		using FDynamicMeshQueries3 = UE::Geometry::TMeshQueries<UE::Geometry::FDynamicMesh3>;
+		const UE::Geometry::FDistPoint3Triangle3d Query = FDynamicMeshQueries3::TriangleDistance(*DynamicMesh, TID, Pos);
+
+		if (FVector::DistSquared(Pos, Query.ClosestTrianglePoint) < RadiusSqr)
+		{
+			OutTriangleIDs.AddUnique(TID);
+		}
+	};
+
+	DynamicMeshAABBTree.DoTraversal(TreeTraversal);
+
+	return OutTriangleIDs;
+}

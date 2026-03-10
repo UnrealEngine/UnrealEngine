@@ -198,7 +198,7 @@ namespace PV::ImportHelper
 			const FVector3d& PrevVertexPos = DynamicMesh.GetVertex(PrevVertexID);
 			const FVector3d ApicalDirection = (VertexPos - PrevVertexPos).GetSafeNormal();
 
-			float BestDot = -1;
+			float BestDot = -MAX_flt;
 			int32 BestDotIndex = INDEX_NONE;
 			for (int32 NextVertexID : NextPoints)
 			{
