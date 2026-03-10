@@ -12,6 +12,7 @@
 #include "IRewindDebuggerTrackCreator.h"
 #include "RewindDebuggerTrack.h"
 #include "TraceSessionsManager.h"
+#include "Widgets/Layout/SBox.h"
 
 namespace TraceServices
 {
@@ -218,6 +219,9 @@ public:
 
 	DECLARE_DELEGATE_OneParam(FOnTrackCursor, bool)
 	void SetTrackCursorDelegate(const FOnTrackCursor& InTrackCursorDelegate);
+
+	TSharedPtr<SBox> DetailsPanelWidget;
+	TSharedPtr<SWidget> EmptyDetails;
 
 	TBindableProperty<double>* GetTraceTimeProperty()
 	{

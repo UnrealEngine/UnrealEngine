@@ -1426,11 +1426,15 @@ void FRewindDebugger::ClearTrackSelection()
 		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
 		const TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
 
-		const TSharedPtr<SDockTab> DetailsTab = LevelEditorTabManager->TryInvokeTab(FRewindDebuggerModule::DetailsTabName);
-
-		if (DetailsTab.IsValid())
+		if (DetailsPanelWidget.IsValid())
 		{
-			UpdateDetailsPanel(DetailsTab.ToSharedRef());
+			// avoid actually summoning the tab if we are only clearing it
+				
+			if (EmptyDetails == nullptr)
+			{
+				EmptyDetails = SNew(SSpacer);
+			}
+			DetailsPanelWidget->SetContent(EmptyDetails.ToSharedRef());
 		}
 	}
 }
@@ -1462,6 +1466,12 @@ void FRewindDebugger::UpdateDetailsPanel(TSharedRef<SDockTab> DetailsTab)
 {
 	if (bIsDetailsPanelOpen)
 	{
+		if (!DetailsPanelWidget.IsValid())
+		{
+			DetailsPanelWidget = SNew(SBox);
+			DetailsTab->SetContent(DetailsPanelWidget.ToSharedRef());
+		}
+		
 		TSharedPtr<SWidget> DetailsView;
 
 		if (SelectedTrack)
@@ -1469,19 +1479,16 @@ void FRewindDebugger::UpdateDetailsPanel(TSharedRef<SDockTab> DetailsTab)
 			DetailsView = SelectedTrack->GetDetailsView();
 		}
 
-		if (DetailsView)
+		if (!DetailsView.IsValid())
 		{
-			DetailsTab->SetContent(DetailsView.ToSharedRef());
-		}
-		else
-		{
-			static TSharedPtr<SWidget> EmptyDetails;
 			if (EmptyDetails == nullptr)
 			{
 				EmptyDetails = SNew(SSpacer);
 			}
-			DetailsTab->SetContent(EmptyDetails.ToSharedRef());
+			DetailsView = EmptyDetails;
 		}
+		
+		DetailsPanelWidget->SetContent(DetailsView.ToSharedRef());
 	}
 }
 
