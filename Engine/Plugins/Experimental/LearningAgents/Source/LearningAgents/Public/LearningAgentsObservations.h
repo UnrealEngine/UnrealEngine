@@ -41,6 +41,98 @@ struct FLearningAgentsObservationObjectElement
 	UE::Learning::Observation::FObjectElement ObjectElement;
 };
 
+/** Settings for normalizing observations */
+USTRUCT(BlueprintType)
+struct FLearningAgentsObservationNormalizationSettings
+{
+	GENERATED_BODY()
+
+	/** The normalization method to use. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	ELearningAgentsNormalization NormalizationOption = ELearningAgentsNormalization::Manual;
+
+	/** Per-element standard deviation values used for normalization. If empty, no scaling is applied. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents", meta = (EditCondition = "NormalizationOption == ELearningAgentsNormalization::Manual"))
+	TArray<float> Scales;
+
+	/** Per-element mean values used for normalization. If empty, no bias is applied. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents", meta = (EditCondition = "NormalizationOption == ELearningAgentsNormalization::Manual"))
+	TArray<float> Offsets;
+};
+
+/** Settings for normalizing observations */
+USTRUCT(BlueprintType)
+struct FLearningAgentsFloatObservationNormalizationSettings
+{
+	GENERATED_BODY()
+
+	/** The normalization method to use. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	ELearningAgentsNormalization NormalizationOption = ELearningAgentsNormalization::Manual;
+
+	/** Per-element standard deviation values used for normalization. If empty, no scaling is applied. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents", meta = (EditCondition = "NormalizationOption == ELearningAgentsNormalization::Manual"))
+	float Scale = 1.0f;
+
+	/** Per-element mean values used for normalization. If empty, no bias is applied. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents", meta = (EditCondition = "NormalizationOption == ELearningAgentsNormalization::Manual"))
+	float Offset = 0.0f;
+};
+
+/** Settings for normalizing observations */
+USTRUCT(BlueprintType)
+struct FLearningAgentsVectorObservationNormalizationSettings
+{
+	GENERATED_BODY()
+
+	/** The normalization method to use. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	ELearningAgentsNormalization NormalizationOption = ELearningAgentsNormalization::Manual;
+
+	/** Per-element standard deviation values used for normalization. If empty, no scaling is applied. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents", meta = (EditCondition = "NormalizationOption == ELearningAgentsNormalization::Manual"))
+	FVector Scales = FVector::OneVector;
+
+	/** Per-element mean values used for normalization. If empty, no bias is applied. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents", meta = (EditCondition = "NormalizationOption == ELearningAgentsNormalization::Manual"))
+	FVector Offsets = FVector::ZeroVector;
+};
+
+/** Settings for visual logger output */
+USTRUCT(BlueprintType)
+struct FLearningAgentsObservationVisualLoggerSettings
+{
+	GENERATED_BODY()
+
+	/** Whether visual logging is enabled. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	bool bEnabled = false;
+
+	/** The listener object which is making this observation. This must be set to use logging. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	TObjectPtr<ULearningAgentsManagerListener> Listener = nullptr;
+
+	/** The agent id associated with this observation. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	int32 AgentId = -1;
+
+	/** An additional location for visualizing a specific observation element (e.g., rotation arrow origin, velocity arrow start). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	FVector DebugLocation = FVector::ZeroVector;
+
+	/** A location for the visual logger text information in the world. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	FVector Location = FVector::ZeroVector;
+
+	/** The color for the visual logger display. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	FLinearColor Color = FLinearColor::Red;
+
+	/** The length of debug arrows to display for direction/velocity observations. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	float ArrowLength = 100.0f;
+};
+
 /** Comparison and Hashing operators for Observation Elements */
 
 LEARNINGAGENTS_API bool operator==(const FLearningAgentsObservationSchemaElement& Lhs, const FLearningAgentsObservationSchemaElement& Rhs);
@@ -299,10 +391,11 @@ public:
 	 * @param Scale The scale used to normalize this observation.
 	 * @param bActive Whether to enable the observation as a valid network input. If set to inactive, this observation will be considered an empty observation. This flag allows easy toggles of specified observation.
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
+	 * @param NormalizationSettings Optional normalization settings containing per-element Scale, Bias, and whether to apply normalization.
 	 * @return The newly created observation schema element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3))
-	static UE_API FLearningAgentsObservationSchemaElement SpecifyContinuousObservation(ULearningAgentsObservationSchema* Schema, const int32 Size, const float Scale = 1.0f, const bool bActive = true, const FName Tag = TEXT("ContinuousObservation"));
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "NormalizationSettings"))
+	static UE_API FLearningAgentsObservationSchemaElement SpecifyContinuousObservation(ULearningAgentsObservationSchema* Schema, const int32 Size, const FLearningAgentsObservationNormalizationSettings& NormalizationSettings = FLearningAgentsObservationNormalizationSettings(), const bool bActive = true, const FName Tag = TEXT("ContinuousObservation"));
 
 	/**
 	 * Specifies a new exclusive discrete observation. This represents a discrete observation which is an exclusive selection from multiple choices.
@@ -712,25 +805,25 @@ public:
 	 * type-specific observation does not exist.
 	 *
 	 * @param Schema The Observation Schema
-	 * @param FloatScale The scale used to normalize this observation.
+	 * @param NormalizationSettings The normalization used to normalize this observation.
 	 * @param bActive Whether to enable the observation as a valid network input. If set to inactive, this observation will be considered an empty observation. This flag allows easy toggles of specified observation.
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
 	 * @return The newly created observation schema element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2))
-	static UE_API FLearningAgentsObservationSchemaElement SpecifyFloatObservation(ULearningAgentsObservationSchema* Schema, const float FloatScale = 1.0f, const bool bActive = true, const FName Tag = TEXT("FloatObservation"));
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "NormalizationSettings"))
+	static UE_API FLearningAgentsObservationSchemaElement SpecifyFloatObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsFloatObservationNormalizationSettings& NormalizationSettings = FLearningAgentsFloatObservationNormalizationSettings(), const bool bActive = true, const FName Tag = TEXT("FloatObservation"));
 
 	/**
 	 * Specifies a new location observation. Allows an agent to observe the location of some entity.
 	 *
 	 * @param Schema The Observation Schema
-	 * @param LocationScale The scale used to normalize this observation in cm.
+	 * @param NormalizationSettings The normalization used to normalize this observation in cm.
 	 * @param bActive Whether to enable the observation as a valid network input. If set to inactive, this observation will be considered an empty observation. This flag allows easy toggles of specified observation.
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
 	 * @return The newly created observation schema element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2))
-	static UE_API FLearningAgentsObservationSchemaElement SpecifyLocationObservation(ULearningAgentsObservationSchema* Schema, const float LocationScale = 100.0f, const bool bActive = true, const FName Tag = TEXT("LocationObservation"));
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "NormalizationSettings", NormalizationSettings = "(Scales=(X=100,Y=100,Z=100))"))
+	static UE_API FLearningAgentsObservationSchemaElement SpecifyLocationObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsVectorObservationNormalizationSettings& NormalizationSettings = FLearningAgentsVectorObservationNormalizationSettings(), const bool bActive = true, const FName Tag = TEXT("LocationObservation"));
 
 	/**
 	 * Specifies a new rotation observation. Allows an agent to observe the rotation of some entity. Rotations are encoded as two columns of the
@@ -760,13 +853,13 @@ public:
 	 * Specifies a new transform observation. Allows an agent to observe the transform of some entity.
 	 *
 	 * @param Schema The Observation Schema
-	 * @param LocationScale The scale used to normalize the Location part of this transform observation in cm.
+	 * @param NormalizationSettings The normalization used to normalize the Location part of this transform observation in cm.
 	 * @param bActive Whether to enable the observation as a valid network input. If set to inactive, this observation will be considered an empty observation. This flag allows easy toggles of specified observation.
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
 	 * @return The newly created observation schema element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2))
-	static UE_API FLearningAgentsObservationSchemaElement SpecifyTransformObservation(ULearningAgentsObservationSchema* Schema, const float LocationScale = 100.0f, const bool bActive = true, const FName Tag = TEXT("TransformObservation"));
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "NormalizationSettings", NormalizationSettings = "(Scales=(X=100,Y=100,Z=100))"))
+	static UE_API FLearningAgentsObservationSchemaElement SpecifyTransformObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsVectorObservationNormalizationSettings& NormalizationSettings = FLearningAgentsVectorObservationNormalizationSettings(), const bool bActive = true, const FName Tag = TEXT("TransformObservation"));
 
 	/**
 	 * Specifies a new angle observation. This will be encoded as a 2-dimension Cartesian vector so that 0 and 350 are close to each other in the
@@ -775,7 +868,7 @@ public:
 	 * @param Schema The Observation Schema
 	 * @param bActive Whether to enable the observation as a valid network input. If set to inactive, this observation will be considered an empty observation. This flag allows easy toggles of specified observation.
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
-	 * @return The newly created observation schema element.
+	 * @return The newly created observation schema element.SpecifyAngleObservation
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 1))
 	static UE_API FLearningAgentsObservationSchemaElement SpecifyAngleObservation(ULearningAgentsObservationSchema* Schema, const bool bActive = true, const FName Tag = TEXT("AngleObservation"));
@@ -789,8 +882,8 @@ public:
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
 	 * @return The newly created observation schema element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2))
-	static UE_API FLearningAgentsObservationSchemaElement SpecifyVelocityObservation(ULearningAgentsObservationSchema* Schema, const float VelocityScale = 200.0f, const bool bActive = true, const FName Tag = TEXT("VelocityObservation"));
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "NormalizationSettings", NormalizationSettings = "(Scales=(X=200,Y=200,Z=200))"))
+	static UE_API FLearningAgentsObservationSchemaElement SpecifyVelocityObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsVectorObservationNormalizationSettings& NormalizationSettings = FLearningAgentsVectorObservationNormalizationSettings(), const bool bActive = true, const FName Tag = TEXT("VelocityObservation"));
 
 	/**
 	 * Specifies a new direction observation. Allows an agent to observe the direction of some entity.
@@ -810,10 +903,11 @@ public:
 	 * @param LocationScale The scale used to normalize this observation in cm.
 	 * @param bActive Whether to enable the observation as a valid network input. If set to inactive, this observation will be considered an empty observation. This flag allows easy toggles of specified observation.
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
+	 * @param NormalizationSettings Optional normalization settings containing per-element Scales, Biases, and whether to apply normalization.
 	 * @return The newly created observation schema element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2))
-	static UE_API FLearningAgentsObservationSchemaElement SpecifyLocationAlongSplineObservation(ULearningAgentsObservationSchema* Schema, const float LocationScale = 100.0f, const bool bActive = true, const FName Tag = TEXT("LocationAlongSplineObservation"));
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "NormalizationSettings", NormalizationSettings = "(Scales=(X=100,Y=100,Z=100))"))
+	static UE_API FLearningAgentsObservationSchemaElement SpecifyLocationAlongSplineObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsVectorObservationNormalizationSettings& NormalizationSettings = FLearningAgentsVectorObservationNormalizationSettings(), const bool bActive = true, const FName Tag = TEXT("LocationAlongSplineObservation"));
 
 	/**
 	 * Specifies a new proportion along spline observation. This observes the proportion along a spline at the given distance. For looped splines
@@ -889,17 +983,13 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeContinuousObservation(
 		ULearningAgentsObservationObject* Object,
 		const TArray<float>& Values,
 		const bool bActive = true,
 		const FName Tag = TEXT("ContinuousObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new continuous observation. The size of Values must match the Size given during Specify.
@@ -916,15 +1006,11 @@ public:
 	 * @return The newly created observation object element.
 	 */
 	static UE_API FLearningAgentsObservationObjectElement MakeContinuousObservationFromArrayView(
-		ULearningAgentsObservationObject* Object, 
-		const TArrayView<const float> Values, 
-		const bool bActive = true, 
+		ULearningAgentsObservationObject* Object,
+		const TArrayView<const float> Values,
+		const bool bActive = true,
 		const FName Tag = TEXT("ContinuousObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new exclusive discrete observation.
@@ -940,17 +1026,13 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeExclusiveDiscreteObservation(
 		ULearningAgentsObservationObject* Object, 
 		const int32 DiscreteIndex, 
 		const bool bActive = true, 
 		const FName Tag = TEXT("ExclusiveDiscreteObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new inclusive discrete observation.
@@ -966,17 +1048,13 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeInclusiveDiscreteObservation(
 		ULearningAgentsObservationObject* Object, 
 		const TArray<int32>& DiscreteIndices, 
 		const bool bActive = true, 
 		const FName Tag = TEXT("InclusiveDiscreteObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 	
 	/**
 	 * Make a new inclusive discrete observation.
@@ -997,11 +1075,7 @@ public:
 		const TArrayView<const int32> DiscreteIndices, 
 		const bool bActive = true, 
 		const FName Tag = TEXT("InclusiveDiscreteObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new named exclusive discrete observation.
@@ -1017,17 +1091,13 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeNamedExclusiveDiscreteObservation(
 		ULearningAgentsObservationObject* Object,
 		const FName ElementName,
 		const bool bActive = true, 
 		const FName Tag = TEXT("NamedExclusiveDiscreteObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new named inclusive discrete observation.
@@ -1043,17 +1113,13 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeNamedInclusiveDiscreteObservation(
 		ULearningAgentsObservationObject* Object,
 		const TArray<FName>& ElementNames,
 		const bool bActive = true, 
 		const FName Tag = TEXT("NamedInclusiveDiscreteObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new named inclusive discrete observation.
@@ -1074,11 +1140,7 @@ public:
 		const TArrayView<const FName> ElementNames,
 		const bool bActive = true, 
 		const FName Tag = TEXT("NamedInclusiveDiscreteObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new count observation.
@@ -1095,18 +1157,14 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeCountObservation(
 		ULearningAgentsObservationObject* Object, 
 		const int32 Num, 
 		const int32 MaxNum, 
 		const bool bActive = true, 
 		const FName Tag = TEXT("CountObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new struct observation.
@@ -1341,18 +1399,14 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeEnumObservation(
 		ULearningAgentsObservationObject* Object, 
 		const UEnum* Enum, 
 		const uint8 EnumValue, 
 		const bool bActive = true, 
 		const FName Tag = TEXT("EnumObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new bitmask observation.
@@ -1369,18 +1423,14 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeBitmaskObservation(
 		ULearningAgentsObservationObject* Object, 
 		const UEnum* Enum, 
 		const int32 BitmaskValue, 
 		const bool bActive = true, 
 		const FName Tag = TEXT("BitmaskObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new optional observation.
@@ -1481,17 +1531,13 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeBoolObservation(
 		ULearningAgentsObservationObject* Object,
 		const bool bValue,
 		const bool bActive = true, 
 		const FName Tag = TEXT("BoolObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new 1d convolution observation.
@@ -1502,7 +1548,7 @@ public:
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeConv1dObservation(ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const bool bActive = true, const FName Tag = TEXT("Conv1dObservation"));
 
 	/**
@@ -1514,7 +1560,7 @@ public:
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeConv2dObservation(ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const bool bActive = true, const FName Tag = TEXT("Conv2dObservation"));
 
 	/**
@@ -1531,17 +1577,13 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeFloatObservation(
 		ULearningAgentsObservationObject* Object,
 		const float Value,
-		const bool bActive = true, 
+		const bool bActive = true,
 		const FName Tag = TEXT("FloatObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new location observation.
@@ -1558,18 +1600,14 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeLocationObservation(
 		ULearningAgentsObservationObject* Object,
 		const FVector Location,
 		const FTransform RelativeTransform = FTransform(),
-		const bool bActive = true, 
+		const bool bActive = true,
 		const FName Tag = TEXT("LocationObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new rotation observation.
@@ -1587,19 +1625,14 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeRotationObservation(
 		ULearningAgentsObservationObject* Object,
 		const FRotator Rotation,
 		const FRotator RelativeRotation = FRotator::ZeroRotator,
 		const bool bActive = true, 
 		const FName Tag = TEXT("RotationObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerRotationLocation = FVector::ZeroVector,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new rotation observation from a quaternion.
@@ -1617,19 +1650,14 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeRotationObservationFromQuat(
 		ULearningAgentsObservationObject* Object,
 		const FQuat Rotation,
 		const FQuat RelativeRotation,
 		const bool bActive = true, 
 		const FName Tag = TEXT("RotationObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerRotationLocation = FVector::ZeroVector,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new scale observation.
@@ -1647,19 +1675,14 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeScaleObservation(
 		ULearningAgentsObservationObject* Object,
 		const FVector Scale,
 		const FVector RelativeScale = FVector(1, 1, 1),
 		const bool bActive = true, 
 		const FName Tag = TEXT("ScaleObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerScaleLocation = FVector::ZeroVector,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new transform observation.
@@ -1676,18 +1699,14 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeTransformObservation(
 		ULearningAgentsObservationObject* Object,
 		const FTransform Transform,
 		const FTransform RelativeTransform = FTransform(),
 		const bool bActive = true, 
 		const FName Tag = TEXT("TransformObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new angle observation. Angles should be given in degrees.
@@ -1704,18 +1723,14 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeAngleObservation(
 		ULearningAgentsObservationObject* Object,
 		const float Angle,
 		const float RelativeAngle = 0.0f,
 		const bool bActive = true,
 		const FName Tag = TEXT("AngleObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new angle observation. Angles should be given in radians.
@@ -1732,18 +1747,14 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeAngleObservationRadians(
 		ULearningAgentsObservationObject* Object, 
 		const float Angle, 
 		const float RelativeAngle = 0.0f, 
 		const bool bActive = true, 
 		const FName Tag = TEXT("AngleObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new velocity observation.
@@ -1761,19 +1772,14 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeVelocityObservation(
-		ULearningAgentsObservationObject* Object, 
-		const FVector Velocity, 
-		const FTransform RelativeTransform = FTransform(), 
-		const bool bActive = true, 
+		ULearningAgentsObservationObject* Object,
+		const FVector Velocity,
+		const FTransform RelativeTransform = FTransform(),
+		const bool bActive = true,
 		const FName Tag = TEXT("VelocityObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerVelocityLocation = FVector::ZeroVector,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new direction observation.
@@ -1792,20 +1798,14 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeDirectionObservation(
 		ULearningAgentsObservationObject* Object,
 		const FVector Direction,
 		const FTransform RelativeTransform = FTransform(),
-		const bool bActive = true, 
+		const bool bActive = true,
 		const FName Tag = TEXT("DirectionObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerDirectionLocation = FVector::ZeroVector,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const float VisualLoggerArrowLength = 100.0f,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new location along spline observation.
@@ -1823,19 +1823,15 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeLocationAlongSplineObservation(
 		ULearningAgentsObservationObject* Object,
 		const USplineComponent* SplineComponent,
 		const float DistanceAlongSpline,
 		const FTransform RelativeTransform = FTransform(),
-		const bool bActive = true, 
+		const bool bActive = true,
 		const FName Tag = TEXT("LocationAlongSplineObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new proportion along spline observation.
@@ -1852,18 +1848,14 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeProportionAlongSplineObservation(
 		ULearningAgentsObservationObject* Object, 
 		const USplineComponent* SplineComponent, 
 		const float DistanceAlongSpline, 
 		const bool bActive = true, 
 		const FName Tag = TEXT("ProportionAlongSplineObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new direction along spline observation.
@@ -1882,7 +1874,7 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeDirectionAlongSplineObservation(
 		ULearningAgentsObservationObject* Object,
 		const USplineComponent* SplineComponent,
@@ -1890,12 +1882,7 @@ public:
 		const FTransform RelativeTransform = FTransform(),
 		const bool bActive = true, 
 		const FName Tag = TEXT("DirectionAlongSplineObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const float VisualLoggerArrowLength = 100.0f,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new proportion along ray observation.
@@ -1914,7 +1901,7 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 5, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 5, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeProportionAlongRayObservation(
 		ULearningAgentsObservationObject* Object, 
 		const FVector RayStart, 
@@ -1923,11 +1910,7 @@ public:
 		const ECollisionChannel CollisionChannel = ECollisionChannel::ECC_WorldStatic, 
 		const bool bActive = true, 
 		const FName Tag = TEXT("ProportionAlongRayObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 	/**
 	 * Make a new LiDAR observation.
@@ -1947,7 +1930,7 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 6, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 6, AutoCreateRefTerm = "VisualLoggerSettings"))
 	static UE_API FLearningAgentsObservationObjectElement MakeLidarObservation(
 		ULearningAgentsObservationObject* Object,
 		const FVector RayStart,
@@ -1957,11 +1940,7 @@ public:
 		const AActor* ActorToIgnore = nullptr,
 		const bool bActive = true, 
 		const FName Tag = TEXT("LidarObservation"),
-		const bool bVisualLoggerEnabled = false,
-		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
-		const int32 VisualLoggerAgentId = -1,
-		const FVector VisualLoggerLocation = FVector::ZeroVector,
-		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+		const FLearningAgentsObservationVisualLoggerSettings& VisualLoggerSettings = FLearningAgentsObservationVisualLoggerSettings());
 
 public:
 

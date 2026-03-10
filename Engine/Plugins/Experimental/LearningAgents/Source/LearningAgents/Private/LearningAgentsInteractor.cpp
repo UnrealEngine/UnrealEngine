@@ -104,6 +104,7 @@ void ULearningAgentsInteractor::SetupInteractor(ULearningAgentsManager*& InManag
 	const FName ActionSchemaUniqueName = MakeUniqueObjectName(this, ULearningAgentsActionSchema::StaticClass(), TEXT("ActionSchema"), EUniqueObjectNameOptions::GloballyUnique);
 
 	ActionSchema = NewObject<ULearningAgentsActionSchema>(this, ActionSchemaUniqueName);
+
 	SpecifyAgentAction(ActionSchemaElement, ActionSchema);
 
 	if (!ActionSchema->ActionSchema.IsValid(ActionSchemaElement.SchemaElement))
@@ -885,3 +886,4 @@ TLearningArrayView<1, uint64> ULearningAgentsInteractor::GetActionVectorIteratio
 {
 	return ActionVectorIteration;
 }
+

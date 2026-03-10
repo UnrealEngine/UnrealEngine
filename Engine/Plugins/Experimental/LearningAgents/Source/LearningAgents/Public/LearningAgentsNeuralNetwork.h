@@ -3,7 +3,8 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
-
+#include "LearningLog.h"
+#include "NNERuntimeBasicCpuBuilder.h"
 #include "LearningAgentsNeuralNetwork.generated.h"
 
 #define UE_API LEARNINGAGENTS_API
@@ -23,6 +24,48 @@ enum class ELearningAgentsActivationFunction : uint8
 
 	/** GELU Activation - Gaussian Error Linear Unit. */
 	GELU	UMETA(DisplayName = "GELU"),
+};
+
+namespace UE::Learning::Agents::NeuralNetwork
+{
+	inline UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction GetBuilderActivationFunction(const ELearningAgentsActivationFunction ActivationFunction)
+	{
+		switch (ActivationFunction)
+		{
+		case ELearningAgentsActivationFunction::ReLU: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU;
+		case ELearningAgentsActivationFunction::ELU: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ELU;
+		case ELearningAgentsActivationFunction::TanH: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::TanH;
+		case ELearningAgentsActivationFunction::GELU: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::GELU;
+		default:
+			UE_LOG(LogLearning, Error, TEXT("Unknown Activation Function"));
+			return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU;
+		}
+	}
+}
+
+/** Normalization options for neural network inputs & outputs. */
+UENUM(BlueprintType)
+enum class ELearningAgentsNormalization : uint8
+{
+	/** 
+	 * Uses user specified scales and biases to normalize/denormalize network dataflow at the cpp schema layer.
+	 * <IMPORTANT> Hand picked scales and offsets values will only be used if normalization is set to "Manual."
+	 */
+	Manual = 0,
+
+	/**
+	 * Uses dataset derived standard deviation and mean as scales and biases to normalize/denormalize network dataflow.
+	 * If a feature has multiple dimensions, a single scale and bias will be computed for that feature.
+	 * <IMPORTANT> Hand picked scales and offsets values will NOT be used if normalization is set to "AutoShared."
+	 */
+	AutoShared = 1,
+
+	/**
+	 * Uses dataset derived standard deviation and mean as scales and biases to normalize/denormalize network dataflow.
+	 * If a feature has multiple dimensions, a scale and bias will be computed for each dimension.
+	 * <IMPORTANT> Hand picked scales and offsets values will NOT be used if normalization is set to "AutoPerDimension."
+	 */
+	AutoPerDimension = 2,
 };
 
 class ULearningNeuralNetworkData;

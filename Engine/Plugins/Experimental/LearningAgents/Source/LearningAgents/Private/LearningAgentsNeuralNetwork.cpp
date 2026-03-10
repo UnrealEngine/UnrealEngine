@@ -2,7 +2,6 @@
 
 #include "LearningAgentsNeuralNetwork.h"
 
-#include "LearningLog.h"
 #include "LearningArray.h"
 #include "LearningNeuralNetwork.h"
 

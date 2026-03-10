@@ -7,10 +7,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsImitationTrainerEditor)
 
-ALearningAgentsImitationTrainerEditor::ALearningAgentsImitationTrainerEditor()
-{
-	LearningAgentsManager = CreateDefaultSubobject<ULearningAgentsManager>(TEXT("LearningAgentsManager"));
-}
+ALearningAgentsImitationTrainerEditor::ALearningAgentsImitationTrainerEditor() {}
 
 void ALearningAgentsImitationTrainerEditor::StartTraining()
 {
@@ -60,13 +57,6 @@ void ALearningAgentsImitationTrainerEditor::StopTraining()
 
 	UE_LOG(LogLearning, Display, TEXT("%s: Ending training..."), *GetName());
 	LearningAgentsImitationTrainer->EndTraining();
-}
-
-FLearningAgentsCommunicator ALearningAgentsImitationTrainerEditor::MakeFileCommunicator(FDirectoryPath EditorIntermediateRelativePath)
-{
-	FLearningAgentsCommunicator Communicator;
-	Communicator.Trainer = MakeShared<UE::Learning::FFileTrainer>(UE::Learning::Trainer::GetIntermediatePath(EditorIntermediateRelativePath.Path));
-	return Communicator;
 }
 
 bool ALearningAgentsImitationTrainerEditor::IsTraining() const

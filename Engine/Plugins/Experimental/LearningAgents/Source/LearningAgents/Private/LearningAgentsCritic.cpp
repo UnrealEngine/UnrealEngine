@@ -19,22 +19,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsCritic)
 
-namespace UE::Learning::Agents::Critic::Private
-{
-	static inline UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction GetBuilderActivationFunction(const ELearningAgentsActivationFunction ActivationFunction)
-	{
-		switch (ActivationFunction)
-		{
-		case ELearningAgentsActivationFunction::ReLU: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU;
-		case ELearningAgentsActivationFunction::ELU: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ELU;
-		case ELearningAgentsActivationFunction::TanH: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::TanH;
-		default:
-			UE_LOG(LogLearning, Error, TEXT("Unknown Activation Function"));
-			return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU;
-		}
-	}
-}
-
 ULearningAgentsCritic::ULearningAgentsCritic() : Super(FObjectInitializer::Get()) {}
 ULearningAgentsCritic::ULearningAgentsCritic(FVTableHelper& Helper) : Super(Helper) {}
 ULearningAgentsCritic::~ULearningAgentsCritic() = default;
@@ -186,7 +170,7 @@ void ULearningAgentsCritic::SetupCritic(
 				1,
 				CriticSettings.HiddenLayerSize,
 				CriticSettings.HiddenLayerNum + 2, // Add 2 to account for input and output layers
-				UE::Learning::Agents::Critic::Private::GetBuilderActivationFunction(CriticSettings.ActivationFunction)));
+				UE::Learning::Agents::NeuralNetwork::GetBuilderActivationFunction(CriticSettings.ActivationFunction)));
 
 		check(CriticInputSize == ObservationEncodedVectorSize + MemoryStateSize);
 		check(CriticOutputSize == 1);

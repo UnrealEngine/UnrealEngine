@@ -19,23 +19,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsPolicy)
 
-namespace UE::Learning::Agents::Policy::Private
-{
-	static inline UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction GetBuilderActivationFunction(const ELearningAgentsActivationFunction ActivationFunction)
-	{
-		switch (ActivationFunction)
-		{
-		case ELearningAgentsActivationFunction::ReLU: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU;
-		case ELearningAgentsActivationFunction::ELU: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ELU;
-		case ELearningAgentsActivationFunction::TanH: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::TanH;
-		case ELearningAgentsActivationFunction::GELU: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::GELU;
-		default:
-			UE_LOG(LogLearning, Error, TEXT("Unknown Activation Function"));
-			return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU;
-		}
-	}
-}
-
 ULearningAgentsPolicy::ULearningAgentsPolicy() : Super(FObjectInitializer::Get()) {}
 ULearningAgentsPolicy::ULearningAgentsPolicy(FVTableHelper& Helper) : Super(Helper) {}
 ULearningAgentsPolicy::~ULearningAgentsPolicy() = default;
@@ -283,7 +266,7 @@ void ULearningAgentsPolicy::SetupPolicy(
 						ActionEncodedVectorSize,
 						PolicyHiddenLayerSize,
 						PolicyHiddenLayerNum + 2, // Add 2 to account for input and output layers
-						UE::Learning::Agents::Policy::Private::GetBuilderActivationFunction(PolicyActivationFunction)),
+						UE::Learning::Agents::NeuralNetwork::GetBuilderActivationFunction(PolicyActivationFunction)),
 					Builder.MakeDenormalize(
 						ActionEncodedVectorSize,
 						Builder.MakeValuesZero(ActionEncodedVectorSize),
@@ -298,7 +281,7 @@ void ULearningAgentsPolicy::SetupPolicy(
 						PolicyHiddenLayerSize,
 						PolicyHiddenLayerSize,
 						PolicyHiddenLayerNum / 2 + 2, // Add 2 to account for input and output layers
-						UE::Learning::Agents::Policy::Private::GetBuilderActivationFunction(PolicyActivationFunction),
+						UE::Learning::Agents::NeuralNetwork::GetBuilderActivationFunction(PolicyActivationFunction),
 						true),
 					Builder.MakeMemoryCellLayer(
 						PolicyHiddenLayerSize,
@@ -311,7 +294,7 @@ void ULearningAgentsPolicy::SetupPolicy(
 							ActionEncodedVectorSize,
 							PolicyHiddenLayerSize,
 							PolicyHiddenLayerNum / 2 + 2, // Add 2 to account for input and output layers
-							UE::Learning::Agents::Policy::Private::GetBuilderActivationFunction(PolicyActivationFunction)),
+							UE::Learning::Agents::NeuralNetwork::GetBuilderActivationFunction(PolicyActivationFunction)),
 						Builder.MakeDenormalize(
 							ActionEncodedVectorSize,
 							Builder.MakeValuesZero(ActionEncodedVectorSize),
@@ -328,7 +311,7 @@ void ULearningAgentsPolicy::SetupPolicy(
 						PolicyHiddenLayerSize,
 						PolicyHiddenLayerSize,
 						PolicyHiddenLayerNum / 2 + 2, // Add 2 to account for input and output layers
-						UE::Learning::Agents::Policy::Private::GetBuilderActivationFunction(PolicyActivationFunction),
+						UE::Learning::Agents::NeuralNetwork::GetBuilderActivationFunction(PolicyActivationFunction),
 						true),
 					Builder.MakeGRUCellLayer(
 						PolicyHiddenLayerSize,
@@ -340,7 +323,7 @@ void ULearningAgentsPolicy::SetupPolicy(
 							ActionEncodedVectorSize,
 							PolicyHiddenLayerSize,
 							PolicyHiddenLayerNum / 2 + 2, // Add 2 to account for input and output layers
-							UE::Learning::Agents::Policy::Private::GetBuilderActivationFunction(PolicyActivationFunction)),
+							UE::Learning::Agents::NeuralNetwork::GetBuilderActivationFunction(PolicyActivationFunction)),
 						Builder.MakeDenormalize(
 							ActionEncodedVectorSize,
 							Builder.MakeValuesZero(ActionEncodedVectorSize),

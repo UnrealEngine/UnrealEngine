@@ -161,6 +161,12 @@ namespace UE::Learning::Action
 		{
 			return FMath::Loge(FMath::Max(X / FMath::Max(1.0f - X, FLT_MIN), FLT_MIN));
 		}
+
+		struct FContinuousDataDeprecated
+		{
+			int32 Num = INDEX_NONE;
+			float Scale = 0.0f;
+		};
 	}
 
 	FSchemaElement FSchema::CreateNull(const FName Tag)
@@ -179,11 +185,43 @@ namespace UE::Learning::Action
 	FSchemaElement FSchema::CreateContinuous(const FSchemaContinuousParameters Parameters, const FName Tag)
 	{
 		check(Parameters.Num >= 0);
-		check(Parameters.Scale >= 0.0f);
 
 		FContinuousData ElementData;
 		ElementData.Num = Parameters.Num;
-		ElementData.Scale = Parameters.Scale;
+		ElementData.NormalizationOption = Parameters.NormalizationOption;
+
+		if (Parameters.NormalizationOption == ENormalization::Manual)
+		{
+			check(Parameters.Scales.Num() == Parameters.Num or Parameters.Scales.IsEmpty());
+			check(Parameters.Offsets.Num() == Parameters.Num or Parameters.Offsets.IsEmpty());
+
+			ElementData.NormalizationIndexOffset = NormalizationScales.Num();
+
+			// Use provided arrays or identity (std=1, mean=0)
+			if (Parameters.Scales.Num() == Parameters.Num)
+			{
+				NormalizationScales.Append(Parameters.Scales.GetData(), Parameters.Scales.Num());
+			}
+			else
+			{
+				for (int32 i = 0; i < Parameters.Num; i++)
+				{
+					NormalizationScales.Add(1.0f);
+				}
+			}
+
+			if (Parameters.Offsets.Num() == Parameters.Num)
+			{
+				NormalizationOffsets.Append(Parameters.Offsets.GetData(), Parameters.Offsets.Num());
+			}
+			else
+			{
+				for (int32 i = 0; i < Parameters.Num; i++)
+				{
+					NormalizationOffsets.Add(0.0f);
+				}
+			}
+		}
 
 		const int32 Index = Types.Add(EType::Continuous);
 		Tags.Add(Tag);
@@ -467,7 +505,14 @@ namespace UE::Learning::Action
 
 		FSchemaContinuousParameters Parameters;
 		Parameters.Num = ElementData.Num;
-		Parameters.Scale = ElementData.Scale;
+		Parameters.NormalizationOption = ElementData.NormalizationOption;
+
+		if (Parameters.NormalizationOption == ENormalization::Manual)
+		{
+			Parameters.Scales = TArrayView<const float>(NormalizationScales.GetData() + ElementData.NormalizationIndexOffset, ElementData.Num);
+			Parameters.Offsets = TArrayView<const float>(NormalizationOffsets.GetData() + ElementData.NormalizationIndexOffset, ElementData.Num);
+		}
+				
 		return Parameters;
 	}
 
@@ -608,6 +653,8 @@ namespace UE::Learning::Action
 		SubElementNames.Empty();
 		SubElementObjects.Empty();
 		PriorProbabilities.Empty();
+		NormalizationScales.Empty();
+		NormalizationOffsets.Empty();
 
 		Generation++;
 	}
@@ -641,6 +688,8 @@ namespace UE::Learning::Action
 		SubElementNames.Reset();
 		SubElementObjects.Reset();
 		PriorProbabilities.Reset();
+		NormalizationScales.Reset();
+		NormalizationOffsets.Reset();
 
 		Generation++;
 	}
@@ -648,7 +697,9 @@ namespace UE::Learning::Action
 	bool FSchema::Serialize(FArchive& Ar)
 	{
 		static constexpr int32 Magic = 0x25344a5c;
-		static constexpr int32 Version = 0;
+		static constexpr int32 Version = 1;
+
+		bool bSerializeDeprecatedContinuousData = false;
 
 		if (Ar.IsLoading())
 		{
@@ -658,7 +709,9 @@ namespace UE::Learning::Action
 			Ar << LoadMagic;
 			if (!ensure(LoadMagic == Magic)) { Ar.Seek(Offset); Empty(); return false; }
 			Ar << LoadVersion;
-			if (!ensure(LoadVersion == Version)) { Ar.Seek(Offset); Empty(); return false; }
+
+			if (LoadVersion == 0) { bSerializeDeprecatedContinuousData = true; }
+			else if (!ensure(LoadVersion == Version)) { Ar.Seek(Offset); Empty(); return false; }
 		}
 		else
 		{
@@ -678,7 +731,33 @@ namespace UE::Learning::Action
 		Ar << ActionModifierVectorSizes;
 		Ar << TypeDataIndices;
 
-		Private::ArraySerializeRaw(Ar, ContinuousData);
+		if (bSerializeDeprecatedContinuousData)
+		{
+			TArray<Private::FContinuousDataDeprecated> DeprecatedContinuousData;
+			Private::ArraySerializeRaw(Ar, DeprecatedContinuousData);
+						
+			for (const Private::FContinuousDataDeprecated& DeprecatedData : DeprecatedContinuousData)
+			{
+				FContinuousData CurrentData;
+
+				CurrentData.Num = DeprecatedData.Num;
+				CurrentData.NormalizationOption = ENormalization::Manual;
+				CurrentData.NormalizationIndexOffset = NormalizationScales.Num();
+
+				for (int32 i = 0; i < DeprecatedData.Num; ++i)
+				{
+					NormalizationScales.Add(DeprecatedData.Scale);
+					NormalizationOffsets.Add(0.0f);
+				}
+
+				ContinuousData.Add(CurrentData);
+			}
+		}
+		else
+		{
+			Private::ArraySerializeRaw(Ar, ContinuousData);
+		}
+
 		Private::ArraySerializeRaw(Ar, DiscreteExclusiveData);
 		Private::ArraySerializeRaw(Ar, DiscreteInclusiveData);
 		Private::ArraySerializeRaw(Ar, NamedDiscreteExclusiveData);
@@ -693,6 +772,12 @@ namespace UE::Learning::Action
 		Ar << SubElementObjects;
 
 		Ar << PriorProbabilities;
+
+		if (!bSerializeDeprecatedContinuousData)
+		{
+			Private::ArraySerializeRaw(Ar, NormalizationScales);
+			Private::ArraySerializeRaw(Ar, NormalizationOffsets);
+		}
 
 		return true;
 	}
@@ -2607,6 +2692,12 @@ namespace UE::Learning::Action
 			break;
 		}
 
+		default:
+		{
+			checkNoEntry();
+			return;
+		}
+
 		}
 	}
 		
@@ -2652,11 +2743,17 @@ namespace UE::Learning::Action
 			// Copy in and scale the values from the action object
 
 			const int32 ValueNum = SchemaParameters.Num;
-			const float ValueScale = FMath::Max(SchemaParameters.Scale, UE_SMALL_NUMBER);
 
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
-				OutActionVector[ValueIdx] = ActionValues[ValueIdx] / ValueScale;
+				float Value = ActionValues[ValueIdx];				
+				if (SchemaParameters.NormalizationOption == ENormalization::Manual)
+				{
+					Value -= SchemaParameters.Offsets[ValueIdx];
+					const float StdDev = FMath::Max(SchemaParameters.Scales[ValueIdx], UE_SMALL_NUMBER);
+					Value /= StdDev;
+				}
+				OutActionVector[ValueIdx] = Value;
 			}
 
 			return;
@@ -2914,14 +3011,23 @@ namespace UE::Learning::Action
 			check(ActionVectorSize == SchemaParameters.Num);
 
 			const int32 ValueNum = SchemaParameters.Num;
-			const float ValueScale = FMath::Max(SchemaParameters.Scale, UE_SMALL_NUMBER);
 
 			TLearningArray<1, float, TInlineAllocator<32>> ActionValues;
 			ActionValues.SetNumUninitialized({ ValueNum });
+
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
-				ActionValues[ValueIdx] = ValueScale * ActionVector[ValueIdx];
+				float Value = ActionVector[ValueIdx];
+				
+				if (SchemaParameters.NormalizationOption == ENormalization::Manual)
+				{
+					const float StdDev = FMath::Max(SchemaParameters.Scales[ValueIdx], UE_SMALL_NUMBER);
+					Value *= StdDev;
+					Value += SchemaParameters.Offsets[ValueIdx];
+				}
+				ActionValues[ValueIdx] = Value;
 			}
+
 
 			OutObjectElement = OutObject.CreateContinuous({ MakeArrayView(ActionValues.GetData(), ActionValues.Num()) }, SchemaElementTag);
 			return;

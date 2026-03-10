@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "LearningAgentsManager.h"
 #include "LearningAgentsCommunicator.h"
+#include "LearningAgentsTrainerEditorBase.h"
 #include "LearningAgentsImitationTrainer.h"
 #include "LearningAgentsImitationTrainerEditor.generated.h"
 
@@ -13,42 +14,23 @@
 
 /** Editor callable imitation learning trainer. */
 UCLASS(BlueprintType, Blueprintable)
-class ALearningAgentsImitationTrainerEditor : public AActor
+class ALearningAgentsImitationTrainerEditor : public ALearningAgentsTrainerEditorBase
 {
 	GENERATED_BODY()
 
 public:
 	UE_API ALearningAgentsImitationTrainerEditor();
 
-	/** Setup the imitation trainer with necessary components in blueprints. */
-	UFUNCTION(BlueprintImplementableEvent, Category = "LearningAgents")
-	UE_API void SetupTraining();
-
 	/** Start training. */
-	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	UE_API void StartTraining();
+	UE_API virtual void StartTraining() override;
 
 	/** Stop training. */
-	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	UE_API void StopTraining();
+	UE_API virtual void StopTraining() override;
 
-	/** Make File communicator to file training materials for external training. */
-	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	UE_API FLearningAgentsCommunicator MakeFileCommunicator(FDirectoryPath EditorIntermediateRelativePath);
-
-	UE_API bool IsTraining() const;
-
-	UPROPERTY(EditDefaultsOnly, Category = "LearningAgents")
-	float TrainingTickInterval = 0.0f;
-	
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "LearningAgents")
-    TObjectPtr<ULearningAgentsManager> LearningAgentsManager;
+	UE_API virtual bool IsTraining() const override;
 
 	UPROPERTY(BlueprintReadWrite, Category = "LearningAgents")
 	TObjectPtr<ULearningAgentsImitationTrainer> LearningAgentsImitationTrainer;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "LearningAgents")
-	TObjectPtr<ULearningAgentsRecording> Recording;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "LearningAgents")
 	FLearningAgentsImitationTrainerSettings ImitationTrainerSettings;
