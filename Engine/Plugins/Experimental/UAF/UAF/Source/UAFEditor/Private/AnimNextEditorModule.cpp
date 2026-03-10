@@ -1258,38 +1258,73 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 						}
 					}
 				}
+				else if (const URigVMFunctionInterfaceNode* InterfaceNode = Cast<URigVMFunctionInterfaceNode>(RigVMEdGraphNode->GetModelNode()))
+				{
+					if (const URigVMCollapseNode* CollapseNodeOwner = InterfaceNode->FindReferencedNode())
+					{
+						const URigVMGraph* ContainedGraph = CollapseNodeOwner->GetContainedGraph();
+						const IRigVMClientHost* RigVMClientHost = CollapseNodeOwner->GetImplementingOuter<IRigVMClientHost>();
+						if (ContainedGraph && RigVMClientHost)
+						{
+							if (URigVMEdGraph* ContainedEdGraph = Cast<URigVMEdGraph>(RigVMClientHost->GetEditorObjectForRigVMGraph(ContainedGraph)))
+							{							
+								ObjectsToSelect.Add(ContainedEdGraph);
+								continue;
+							}
+						}
+					}
+				}
 				else if (const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(RigVMEdGraphNode->GetModelNode()))
 				{
-					UUAFRigVMAssetEditorData* EditorData = nullptr;
+					const UUAFRigVMAssetEditorData* EditorData = nullptr;
+					FGuid VariableGUID;
 					if (const UUAFSharedVariableNode* SharedVarNode = Cast<UUAFSharedVariableNode>(VariableNode))
 					{
 						EditorData = SharedVarNode->Asset ? UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(SharedVarNode->Asset.Get()) : nullptr;
+						VariableGUID = SharedVarNode->CachedGuid;
 					}
 					else
 					{
 						EditorData = VariableNode->GetTypedOuter<UUAFRigVMAssetEditorData>();
+						VariableGUID = VariableNode->GetVariableGuid();
 					}
-					
-					if (EditorData)
-					{
-						UAnimNextVariableEntry* Entry = nullptr;
-						EditorData->ForEachEntryOfType<UAnimNextVariableEntry>([InGuid = VariableNode->GetVariableGuid(), &Entry](UAnimNextVariableEntry* VariableEntry)
-						{
-							if (VariableEntry->GetGuid() == InGuid)
-							{
-								Entry = VariableEntry;
-								return false;
-							}
-						
-							return true;
-						});
 
-						if (Entry)
+					if (VariableGUID.IsValid())
+					{
+						if (EditorData)
 						{
-							ObjectsToSelect.Add(Entry);
-							continue;
+							UAnimNextVariableEntry* Entry = nullptr;
+							EditorData->ForEachEntryOfType<UAnimNextVariableEntry>([VariableGUID, &Entry](UAnimNextVariableEntry* VariableEntry)
+							{
+								if (VariableEntry->GetGuid() == VariableGUID)
+								{
+									Entry = VariableEntry;
+									return false;
+								}
+						
+								return true;
+							});
+
+							if (Entry)
+							{
+								ObjectsToSelect.Add(Entry);
+								continue;
+							}
+							else
+							{
+								UE_LOGFMT(LogAnimation, Warning, "Could not find a valid entry for [{0}] in [{1}]", VariableNode->GetVariableName(), EditorData->GetFName());
+							}
+						}
+						else
+						{
+							UE_LOGFMT(LogAnimation, Warning, "Could not resolve valid editor data for [{0}]", VariableNode->GetVariableName());
 						}
 					}
+					else
+					{
+						UE_LOGFMT(LogAnimation, Warning, "Could not resolve variable GUID for [{0}]", VariableNode->GetVariableName());
+					}
+					
 				}
 			}
 			else if (const UEdGraphNode* Node = Cast<UEdGraphNode>(Object))
