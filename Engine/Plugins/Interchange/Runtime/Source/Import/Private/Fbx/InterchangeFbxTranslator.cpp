@@ -153,8 +153,6 @@ void UInterchangeFbxTranslatorSettings::PostDuplicate(bool bDuplicateForPIE)
 
 	bUsingLUFCoordinateSystem = AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
 	CoordinateSystemPolicy = bConvertScene ? (bForceFrontXAxis ? EInterchangeCoordinateSystemPolicy::MatchUpForwardAxes : EInterchangeCoordinateSystemPolicy::MatchUpAxis) : EInterchangeCoordinateSystemPolicy::KeepXYZAxes;
-
-	bDisplayUfbxParser = !bUsingLUFCoordinateSystem;
 }
 
 #if WITH_EDITOR
