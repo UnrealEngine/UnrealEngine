@@ -163,9 +163,6 @@ public:
 	*/
 	UPROPERTY(config, EditAnywhere, Category = "Offline Shader Compilers", meta = (DisplayName = "Offline Shader Compiler"))
 	EOfflineShaderCompiler OfflineCompiler;
-
-	UE_DEPRECATED(5.5, "This property has been deprecated, please use OfflineCompilerPath instead.")
-	FFilePath MaliOfflineCompilerPath;
 	
 	/**
 	Path to user installed shader compiler that can be used by the material editor to compile and extract shader informations for Android platforms.

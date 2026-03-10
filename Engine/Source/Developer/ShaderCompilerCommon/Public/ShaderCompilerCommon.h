@@ -119,17 +119,6 @@ namespace UE::ShaderCompilerCommon
 		SHADERCOMPILERCOMMON_API FString GetDebugShaderPath(const FShaderCompilerInput& Input, const TCHAR* Suffix = nullptr) const;
 	};
 
-	/*
-	 * Dumps common debug information (preprocessed .usf as constructed by GetDebugShaderContents, and a directcompile.txt file 
-	 * containing the commandline for launching ShaderCompileWorker manually) for the given shader compile input
-	 * and preprocessed source according to the options provided.
-	 * @param	Input The input of the compilation job
-	 * @param	PreprocessedSource The unmodified preprocessed source (used as input to the compilation)
-	 * @param	Options Options which can change behaviour of the debug dump; see above.
-	 */
-	UE_DEPRECATED(5.6, "This function should only be used internally and will be removed from API")
-	extern SHADERCOMPILERCOMMON_API void DumpDebugShaderData(const FShaderCompilerInput& Input, const FString& PreprocessedSource, const FDebugShaderDataOptions& Options = FDebugShaderDataOptions());
-
 	UE_DEPRECATED(5.7, "DumpExtendedDebugShaderData now requires a FShaderDebugDataContext struct parameter")
 		extern SHADERCOMPILERCOMMON_API void DumpExtendedDebugShaderData(
 			const FShaderCompilerInput& Input,

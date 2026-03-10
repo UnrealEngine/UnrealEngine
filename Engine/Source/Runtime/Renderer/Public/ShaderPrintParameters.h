@@ -154,17 +154,11 @@ namespace ShaderPrint
 	/** Submit shader print data for display in the next rendered frame. The data is displayed in views from the scene, or all views if InScene==nullptr. */
 	RENDERER_API void SubmitShaderPrintData(FFrozenShaderPrintData& InData, FSceneInterface const* InScene);
 
-	UE_DEPRECATED(5.2, "Use the version of this function that takes a FSceneInterface")
-	RENDERER_API void SubmitShaderPrintData(FFrozenShaderPrintData& InData);
-
 	/** Fill the FShaderParameters with an explicit FShaderPrintData managed by the calling code. */
 	RENDERER_API void SetParameters(FRDGBuilder& GraphBuilder, FShaderPrintData const& InData, FShaderParameters& OutParameters);
 	/** Fill the FShaderParameters with the opaque FShaderPrintData from the current default view. */
 	RENDERER_API void SetParameters(FRDGBuilder& GraphBuilder, FShaderParameters& OutParameters);
 	
-	UE_DEPRECATED(5.1, "Use one of the other implementations of SetParameters()")
-	void SetParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FShaderParameters& OutParameters);
-
 	// Experimental GPU string
 	//
 	// In Cpp:

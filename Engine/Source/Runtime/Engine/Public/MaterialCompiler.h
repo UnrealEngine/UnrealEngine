@@ -581,20 +581,6 @@ public:
 		FTransformParameters Parameters {};
 		return TransformPosition(SourceCoordBasis, DestCoordBasis, Parameters, A);
 	}
-	UE_DEPRECATED(5.6, "Use TransformPosition(EMaterialCommonBasis, EMaterialCommonBasis, FTransformParameters, int32) instead")
-	int32 TransformFromPeriodicWorldPosition(EMaterialCommonBasis DestCoordBasis, int TileScaleIndex, int32 A)
-	{
-		FTransformParameters Parameters{};
-		Parameters.PeriodicWorldTileSizeIndex = TileScaleIndex;
-		return TransformPosition(EMaterialCommonBasis::MCB_PeriodicWorld, DestCoordBasis, Parameters, A);
-	}
-	UE_DEPRECATED(5.6, "Use TransformPosition(EMaterialCommonBasis, EMaterialCommonBasis, FTransformParameters, int32) instead")
-	int32 TransformToPeriodicWorldPosition(EMaterialCommonBasis SourceCoordBasis, int TileScaleIndex, int32 A)
-	{
-		FTransformParameters Parameters{};
-		Parameters.PeriodicWorldTileSizeIndex = TileScaleIndex;
-		return TransformPosition(SourceCoordBasis, EMaterialCommonBasis::MCB_PeriodicWorld, Parameters, A);
-	}
 	virtual int32 TransformNormalFromRequestedBasisToWorld(int32 NormalCodeChunk) = 0;
 
 	virtual int32 DynamicParameter(FLinearColor& DefaultValue, uint32 ParameterIndex = 0) = 0;

@@ -277,11 +277,6 @@ namespace ShaderPrint
 		}
 	}
 
-	void SetParameters(FRDGBuilder& GraphBuilder, const FViewInfo & View, FShaderParameters& OutParameters)
-	{
-		SetParameters(GraphBuilder, View.ShaderPrintData, OutParameters);
-	}
-
 	bool IsSupported(EShaderPlatform InShaderPlatform)
 	{
 		// Avoid FXC since it struggles pretty hard with the shaders
@@ -353,13 +348,6 @@ namespace ShaderPrint
 	{
 		// Queue with a frame number so that we can garbage collect if no matching view ever renders.
 		GQueuedRenderItems.Add({InData, InScene, GFrameNumberRenderThread + 10});
-	}
-
-	void SubmitShaderPrintData(FFrozenShaderPrintData& InData)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SubmitShaderPrintData(InData, nullptr);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////

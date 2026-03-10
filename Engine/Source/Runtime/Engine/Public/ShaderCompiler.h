@@ -746,17 +746,6 @@ struct FShaderCompilerSinglePermutationStat
 		, CookedDouble(0)
 	{}
 
-	UE_DEPRECATED(5.6, "Use constructor accepting a u64 permutationstring hash instead of a string")
-	FShaderCompilerSinglePermutationStat(FString PermutationString, uint32 Compiled, uint32 Cooked)
-		: Compiled(Compiled)
-		, Cooked(Cooked)
-		, CompiledDouble(0)
-		, CookedDouble(0)
-
-	{
-		PermutationHash = GetPermutationHash(PermutationString);
-	}
-
 	FShaderCompilerSinglePermutationStat(uint64 PermutationHash, uint32 Compiled, uint32 Cooked)
 		: PermutationHash(PermutationHash)
 		, Compiled(Compiled)
@@ -766,15 +755,6 @@ struct FShaderCompilerSinglePermutationStat
 
 	{}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Explicitly-defaulted ctors & assignment operators are needed temporarily due to deprecation
-	// of PermutationString field. Can be removed once the deprecation window for said field ends.
-	FShaderCompilerSinglePermutationStat(FShaderCompilerSinglePermutationStat&&) = default;
-	FShaderCompilerSinglePermutationStat(const FShaderCompilerSinglePermutationStat&) = default;
-	FShaderCompilerSinglePermutationStat& operator=(FShaderCompilerSinglePermutationStat&&) = default;
-	FShaderCompilerSinglePermutationStat& operator=(const FShaderCompilerSinglePermutationStat&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	static uint64 GetPermutationHash(const FString& PermutationString)
 	{
 		return CityHash64(reinterpret_cast<const char*>(*PermutationString), PermutationString.Len() * sizeof(TCHAR));
@@ -782,10 +762,6 @@ struct FShaderCompilerSinglePermutationStat
 
 	UPROPERTY()
 	uint64 PermutationHash;
-
-	UE_DEPRECATED(5.6, "PermutationString is no longer stored due to memory overhead; use PermutationHash to uniquely identify permutation stats")
-	UPROPERTY()
-	uint32 PermutationString = 0u;
 
 	UPROPERTY()
 	uint32 Compiled = 0u;
@@ -1318,10 +1294,6 @@ public:
 	  */
 	ENGINE_API FShaderCompileJob* PrepareShaderCompileJob(uint32 Id, const FShaderCompileJobKey& Key, EShaderCompileJobPriority Priority);
 	ENGINE_API FShaderPipelineCompileJob* PreparePipelineCompileJob(uint32 Id, const FShaderPipelineCompileJobKey& Key, EShaderCompileJobPriority Priority);
-
-
-	UE_DEPRECATED(5.6, "ProcessFinishedJob must now be passed an EShaderCompileJobStatus")
-	void ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob) {}
 
 	/** This is an entry point for all jobs that have finished the compilation. Can be called from multiple threads.*/
 	ENGINE_API void ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status);

@@ -309,8 +309,6 @@ public:
 	/**
 	 * Whether material utilities support exporting specified material blend mode and property 
 	 */
-	UE_DEPRECATED(5.2, "Use SupportsExport(bool bIsOpaque, ...) function instead")
-	static UE_API bool SupportsExport(EBlendMode InBlendMode, EMaterialProperty InMaterialProperty);
 	static UE_API bool SupportsExport(bool bIsOpaque, EMaterialProperty InMaterialProperty);
 
 	/**

@@ -87,10 +87,6 @@ class UMaterialExpressionFunctionInput : public UMaterialExpression
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionFunctionInput)
 	TEnumAsByte<enum EBlendInputRelevance> BlendInputRelevance = EBlendInputRelevance::General;
 
-	UE_DEPRECATED(5.6, "bCompilingFunctionPreview has been deprecated.")
-	UPROPERTY(transient, meta = (DeprecatedProperty, DeprecationMessage = "bCompilingFunctionPreview has been removed from function inputs and has no functional usage, it has been replaced by automatic state tracking between function calls."))
-	uint32 bCompilingFunctionPreview_DEPRECATED : 1;
-
 #if WITH_EDITOR
 	/** 
 	* These create and delete new FExpression objects on the heap, but are public to allow creation and removal from external systems. 

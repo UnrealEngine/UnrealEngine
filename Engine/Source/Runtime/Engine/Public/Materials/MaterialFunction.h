@@ -65,15 +65,15 @@ class UMaterialFunction : public UMaterialFunctionInterface
 	UPROPERTY(EditAnywhere, Category=MaterialFunction, AssetRegistrySearchable)
 	uint8 bExposeToLibrary:1;
 
-#if WITH_EDITORONLY_DATA	
-	UE_DEPRECATED(5.6, "bPrefixParameterNames has been deprecated.")
-	UPROPERTY()
-	uint8 bPrefixParameterNames:1;
-#endif // WITH_EDITORONLY_DATA
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(All, "bPrefixParameterNames has been deprecated.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "bPrefixParameterNames has been deprecated."))
+	uint8 bPrefixParameterNames_DEPRECATED:1;
 
 	UE_DEPRECATED(5.8, "Experimental bEnableExecWire is no longer supported.")
-	UPROPERTY(EditAnywhere, Category = MaterialFunction)
-	uint8 bEnableExecWire : 1;
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Experimental bEnableExecWire is no longer supported."))
+	uint8 bEnableExecWire_DEPRECATED : 1;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, Category = MaterialFunction, meta=(DisplayName="Enable new material translator"))
 	uint8 bEnableNewHLSLGenerator : 1;

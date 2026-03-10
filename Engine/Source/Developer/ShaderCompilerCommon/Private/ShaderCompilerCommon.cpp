@@ -2159,11 +2159,6 @@ namespace UE::ShaderCompilerCommon
 		Ctx.DebugSourceFiles.Add({ Input.Target.GetFrequency(), MoveTemp(DebugSourcePath) });
 	}
 
-	void DumpDebugShaderData(const FShaderCompilerInput& Input, const FString& PreprocessedSource, const FDebugShaderDataOptions& Options)
-	{
-		// deprecated
-	}
-
 	void FBaseShaderFormat::OutputDebugDataMinimal(const FShaderCompilerInput& Input, FShaderDebugDataContext& Ctx) const
 	{
 		const FStringView FailedSourceStr = TEXTVIEW(R"(

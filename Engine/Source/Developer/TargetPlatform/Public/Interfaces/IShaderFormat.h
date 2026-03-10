@@ -106,9 +106,6 @@ public:
 	 */
 	virtual void ModifyShaderCompilerInput(FShaderCompilerInput& Input) const { }
 
-	UE_DEPRECATED(5.6, "Use overload accepting a const FCompressedBuffer& for symbol data")
-	virtual void NotifyShaderCompiled(const TConstArrayView<uint8>& SymbolData, FName Format, const FString& DebugInfo = FString()) const { }
-
 	/**
 	 * Called when a shader resource is cooked, so the shader format can perform platform-specific operations on the debug data.
 	 * Does nothing on platforms that make no use of the symbol data.
