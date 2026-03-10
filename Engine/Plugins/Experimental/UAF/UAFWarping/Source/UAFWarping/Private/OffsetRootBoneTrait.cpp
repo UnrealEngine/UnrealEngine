@@ -270,7 +270,7 @@ void FAnimNextOffsetRootBoneTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 		// Blend out translation offset
 		FVector TranslationOffsetDelta = FVector::ZeroVector;
-		FMath::ExponentialSmoothingApprox(TranslationOffsetDelta,TranslationOffset, InstanceData->DeltaTime, SharedData->TranslationSmoothingTime);
+		FMath::ExponentialSmoothingApprox(TranslationOffsetDelta,TranslationOffset, InstanceData->DeltaTime, InstanceData->TranslationSmoothingTime);
 
 		if (SharedData->bClampToTranslationVelocity)
 		{
@@ -293,7 +293,7 @@ void FAnimNextOffsetRootBoneTask::Execute(UE::UAF::FEvaluationVM& VM) const
 		FQuat RotationOffset = ComponentTransform.GetRotation() * InstanceData->SimulatedRotation.Inverse();
 		RotationOffset.EnforceShortestArcWith(FQuat::Identity);
 		FQuat RotationOffsetDelta = FQuat::Identity;
-		SpringMath::ExponentialSmoothingApproxQuat( RotationOffsetDelta, RotationOffset, InstanceData->DeltaTime, SharedData->RotationSmoothingTime);
+		SpringMath::ExponentialSmoothingApproxQuat( RotationOffsetDelta, RotationOffset, InstanceData->DeltaTime, InstanceData->RotationSmoothingTime);
 
 		if (SharedData->bClampToRotationVelocity)
 		{
@@ -316,18 +316,18 @@ void FAnimNextOffsetRootBoneTask::Execute(UE::UAF::FEvaluationVM& VM) const
 		InstanceData->SimulatedRotation = RotationOffsetDelta * InstanceData->SimulatedRotation;
 	}
 
-	if (SharedData->MaxTranslationError >= 0.0f)
+	if (InstanceData->MaxTranslationError >= 0.0f)
 	{
 		FVector TranslationOffset = ComponentTransform.GetLocation() - InstanceData->SimulatedTranslation;
 		const float TranslationOffsetSizeSquared = TranslationOffset.SizeSquared();
-		if (TranslationOffsetSizeSquared > (SharedData->MaxTranslationError * SharedData->MaxTranslationError))
+		if (TranslationOffsetSizeSquared > (InstanceData->MaxTranslationError * InstanceData->MaxTranslationError))
 		{
-			TranslationOffset = TranslationOffset.GetClampedToMaxSize(SharedData->MaxTranslationError);
+			TranslationOffset = TranslationOffset.GetClampedToMaxSize(InstanceData->MaxTranslationError);
 			InstanceData->SimulatedTranslation = ComponentTransform.GetLocation() - TranslationOffset;
 		}
 	}
 
-	const float MaxAngleRadians = FMath::DegreesToRadians(SharedData->MaxRotationErrorDegrees);
+	const float MaxAngleRadians = FMath::DegreesToRadians(InstanceData->MaxRotationErrorDegrees);
 	if (MaxAngleRadians >= 0.0f)
 	{
 		FQuat RotationOffset = ComponentTransform.GetRotation().Inverse() * InstanceData->SimulatedRotation;
@@ -375,9 +375,9 @@ void FAnimNextOffsetRootBoneTask::Execute(UE::UAF::FEvaluationVM& VM) const
 		
 		const UObject* LogOwner = InstanceData->HostObject.Get();
 
-		if (SharedData->MaxTranslationError >= 0.0f)
+		if (InstanceData->MaxTranslationError >= 0.0f)
 		{
-			const float OuterCircleRadius = SharedData->MaxTranslationError + InnerCircleRadius;
+			const float OuterCircleRadius = InstanceData->MaxTranslationError + InnerCircleRadius;
 			UE_VLOG_CIRCLE_THICK(LogOwner, TEXT("OffsetRootBone"), Display, ComponentTransform.GetLocation() + CircleOffset, FVector::UpVector, OuterCircleRadius, FColor::Red, CircleThickness, TEXT(""));
 		}
 		

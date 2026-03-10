@@ -75,7 +75,7 @@ namespace UE::UAF
 	{
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-		InstanceData->StateTree = SharedData->StateTreeReference.GetStateTree();
+		InstanceData->StateTree = SharedData->GetStateTreeReference(Binding).GetStateTree();
 
 		if (InstanceData->StateTree)
 		{

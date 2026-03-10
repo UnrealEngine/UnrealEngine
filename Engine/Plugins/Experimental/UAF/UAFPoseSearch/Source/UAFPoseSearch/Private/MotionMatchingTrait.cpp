@@ -150,7 +150,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const TArrayView<const FPoseSearchInteractionAvailability> Availabilities = SharedData->GetAvailabilities(Binding);
 		// MotionMatchInteraction synchronizes and integrates MotionMatchingState.SearchResult internally, so there's no need to update it with the blendstack information
 		UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingState.SearchResult, Availabilities, AnimContext, FName(), PoseHistory,
-			SharedData->GetbValidateResultAgainstAvailabilities(Binding), SharedData->GetbKeepInteractionAlive(Binding), SharedData->BlendArguments.BlendTime, DeltaTime);
+			SharedData->GetbValidateResultAgainstAvailabilities(Binding), SharedData->GetbKeepInteractionAlive(Binding), SharedData->GetBlendArguments(Binding).BlendTime, DeltaTime);
 
 		// performing the regular single character motion matching search in case there's no MM interaction
 		if (!MotionMatchingState.SearchResult.bIsInteraction)
@@ -385,10 +385,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						IBlendStack::FGraphRequest NewGraphRequest;
 						NewGraphRequest.FactoryParams = MoveTemp(FactoryParams);
-						NewGraphRequest.BlendArgs = SharedData->BlendArguments;
+						NewGraphRequest.BlendArgs = SharedData->GetBlendArguments(Binding);
 						NewGraphRequest.AnimationGraph = AnimationGraph;
 						NewGraphRequest.FactoryObject = AnimationAsset;
-						NewGraphRequest.BlendProfile = SharedData->BlendProfile;
+						NewGraphRequest.BlendProfile = SharedData->GetBlendProfile(Binding);
 
 						BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));
 					}

@@ -118,7 +118,7 @@ namespace UE::UAF
 		
 		if (!InstanceData->Input.IsValid())
 		{
-			InstanceData->Input = Context.AllocateNodeInstance(Binding, SharedData->Input);
+			InstanceData->Input = Context.AllocateNodeInstance(Binding, SharedData->GetInput(Binding));
 		}
 
 		if (!InstanceData->Task.IsValid())
