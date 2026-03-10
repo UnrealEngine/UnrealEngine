@@ -121,6 +121,33 @@ FGeometry SMenuAnchor::ComputeNewWindowMenuPlacement(const FGeometry& AllottedGe
 		FSlateLayoutTransform(TransformPoint(Inverse(AllottedGeometry.GetAccumulatedLayoutTransform()), NewPositionDesktopSpace)));
 }
 
+EVisibility SMenuAnchor::GetMenuContentVisibility(TAttribute<EVisibility> OriginalVisibilityAttribute) const
+{
+	FWidgetProxyHandle ProxyHandle = GetProxyHandle();
+	if (ProxyHandle.IsValid(this))
+	{
+		FSlateInvalidationWidgetVisibility Visibility = ProxyHandle.GetWidgetVisibility(this);
+		if (!Visibility.IsVisible())
+		{
+			return EVisibility::Collapsed;
+		}
+	}
+	else // if we don't have access to the proxy handle, we need to walk the hierarchy
+	{
+		TSharedPtr<const SWidget> Widget = AsShared();
+		while (Widget)
+		{
+			if (!Widget->GetVisibility().IsVisible())
+			{
+				return EVisibility::Collapsed;
+			}
+			Widget = Widget->GetParentWidget();
+		}
+	}
+
+	return OriginalVisibilityAttribute.Get(EVisibility::Collapsed);
+}
+
 void SMenuAnchor::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
 	TSharedPtr<SWindow> PopupWindow = PopupWindowPtr.Pin();
@@ -413,6 +440,12 @@ void SMenuAnchor::SetIsOpen( bool InIsOpen, const bool bFocusMenu, const int32 F
 									UE_LOG(LogSlate, Error, TEXT(" MenuContentRef: %s"), *MenuContentRef->ToString());
 								}
 #endif
+								// We want to be sure the menu content ends up hidden if this SMenuAnchor is also hidden
+								NewMenu->GetContent()->SetVisibility(TAttribute<EVisibility>::CreateSP(this,
+									&SMenuAnchor::GetMenuContentVisibility,
+									AccessWidgetVisibilityAttribute(NewMenu->GetContent().ToSharedRef())
+								));
+
 								if (NewMenu->GetOwnedWindow().IsValid())
 								{
 									PopupMenuPtr = NewMenu;

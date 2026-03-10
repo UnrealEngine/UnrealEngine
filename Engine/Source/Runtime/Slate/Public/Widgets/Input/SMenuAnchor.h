@@ -157,6 +157,12 @@ protected:
 	/** Computes the placement geometry for menus displayed in a separately created window */
 	SLATE_API FGeometry ComputeNewWindowMenuPlacement(const FGeometry& AllottedGeometry, const FVector2D& PopupDesiredSize, EMenuPlacement PlacementMode) const;
 
+	/**
+	 * Checks if any parent of the current SMenuAnchor is hidden (in which case this returns EVisibility::Collapsed).
+	 * If all the ancestors are visible, this returns the value of the OriginalVisibilityAttribute.
+	 */
+	SLATE_API EVisibility GetMenuContentVisibility(TAttribute<EVisibility> OriginalVisibilityAttribute) const;
+
 	static SLATE_API TArray<TWeakPtr<IMenu>> OpenApplicationMenus;
 
 	TSlateAttributeRef<EMenuPlacement> GetPlacementAttribute() const
