@@ -20,6 +20,7 @@
 class UPCGBasePointData;
 class UPCGComponent;
 class FPCGGraphExecutor;
+class UPCGComputeGraph;
 class UPCGGraphInterface;
 class UPCGSettingsInterface;
 class UPCGSpatialData;
@@ -299,6 +300,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_API bool GetOutputData(FPCGTaskId InTaskId, FPCGDataCollection& OutData);
 	UE_API void ClearOutputData(FPCGTaskId InTaskId);
+
+	/** Retrieves a compiled compute graph from the executor that scheduled this task. */
+	UE_API UPCGComputeGraph* GetComputeGraph(const UPCGGraph* InGraph, uint32 GridSize, uint32 ComputeGraphIndex) const;
 
 	UE_API bool IsCacheEnabled();
 	UE_API void StoreInCache(const FPCGStoreInCacheParams& Params, const FPCGDataCollection& InOutput);

@@ -182,28 +182,20 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			Context->GenerationGridSize = Source->GetExecutionState().GetGenerationGridSize();
 		}
 		
-		if (IPCGBaseSubsystem* Subsystem = Source->GetExecutionState().GetSubsystem())
-		{
-			Context->ComputeGraph = Subsystem->GetComputeGraph(DynamicSubgraph ? DynamicSubgraph : TopGraph, Context->GenerationGridSize, ComputeGraphIndex);
+		Context->ComputeGraph = Context->GetComputeGraph(DynamicSubgraph ? DynamicSubgraph : TopGraph, Context->GenerationGridSize, ComputeGraphIndex);
 
-			if (!Context->ComputeGraph)
-			{
+		if (!Context->ComputeGraph)
+		{
 #if WITH_EDITOR
-				// Normally emitted when a graph compilation is flushed while generation in progress.
-				UE_LOG(LogPCG, Warning, TEXT("Failed to obtain compute graph for %s '%s', grid size %u, compute graph index %d. Expected if graph compilation cache flushed mid-execution. Compute graph execution aborted."),
-					DynamicSubgraph ? TEXT("dynamic subgraph") : TEXT("top graph"), DynamicSubgraph ? *DynamicSubgraph->GetName() : *TopGraph->GetName(), Context->GenerationGridSize, ComputeGraphIndex);
+			// Normally emitted when a graph compilation is flushed while generation in progress.
+			UE_LOG(LogPCG, Warning, TEXT("Failed to obtain compute graph for %s '%s', grid size %u, compute graph index %d. Expected if graph compilation cache flushed mid-execution. Compute graph execution aborted."),
+				DynamicSubgraph ? TEXT("dynamic subgraph") : TEXT("top graph"), DynamicSubgraph ? *DynamicSubgraph->GetName() : *TopGraph->GetName(), Context->GenerationGridSize, ComputeGraphIndex);
 #else
-				// Flush unlikely in standalone, so may be that cook failed to produce the compute graph.
-				UE_LOG(LogPCG, Error, TEXT("Failed to obtain compute graph for %s '%s', grid size %u, compute graph index %d. Either the graph compilation cache was flushed mid-execution, or the cook may have failed to produce the required compute graph. Compute graph execution aborted."),
-					DynamicSubgraph ? TEXT("dynamic subgraph") : TEXT("top graph"), DynamicSubgraph ? *DynamicSubgraph->GetName() : *TopGraph->GetName(), Context->GenerationGridSize, ComputeGraphIndex);
+			// Flush unlikely in standalone, so may be that cook failed to produce the compute graph.
+			UE_LOG(LogPCG, Error, TEXT("Failed to obtain compute graph for %s '%s', grid size %u, compute graph index %d. Either the graph compilation cache was flushed mid-execution, or the cook may have failed to produce the required compute graph. Compute graph execution aborted."),
+				DynamicSubgraph ? TEXT("dynamic subgraph") : TEXT("top graph"), DynamicSubgraph ? *DynamicSubgraph->GetName() : *TopGraph->GetName(), Context->GenerationGridSize, ComputeGraphIndex);
 #endif
 
-				return true;
-			}
-		}
-		else
-		{
-			UE_LOG(LogPCG, Error, TEXT("Failed to obtain compute graph, no subsystem present. Compute graph execution aborted."));
 			return true;
 		}
 

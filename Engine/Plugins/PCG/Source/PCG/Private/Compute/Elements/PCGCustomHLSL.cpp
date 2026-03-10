@@ -351,6 +351,20 @@ bool UPCGCustomHLSLSettings::IsReadOnly() const
 	return KernelSourceOverride != nullptr;
 }
 
+void UPCGCustomHLSLSettings::SetKernelType(EPCGKernelType InKernelType)
+{
+	KernelType = InKernelType;
+
+	// Generators don't use the default input pin; clear so UpdatePinSettings recreates it with the correct type.
+	if (IsGeneratorKernel())
+	{
+		InputPins.Empty();
+	}
+
+	UpdatePinSettings();
+	UpdateDeclarations();
+}
+
 void UPCGCustomHLSLSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
 	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);

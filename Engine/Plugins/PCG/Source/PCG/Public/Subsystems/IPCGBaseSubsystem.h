@@ -93,6 +93,8 @@ public:
 	PCG_API bool IsGraphCacheDebuggingEnabled() const;
 	
 	PCG_API FPCGGraphCompiler* GetGraphCompiler();
+
+	UE_DEPRECATED(5.8, "Use FPCGContext::GetComputeGraph instead, which resolves from the executing graph's compiler cache.")
 	PCG_API UPCGComputeGraph* GetComputeGraph(const UPCGGraph* InGraph, uint32 GridSize, uint32 ComputeGraphIndex);
 
 #if WITH_EDITOR

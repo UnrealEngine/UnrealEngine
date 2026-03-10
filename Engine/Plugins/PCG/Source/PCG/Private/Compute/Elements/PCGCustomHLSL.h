@@ -94,6 +94,9 @@ public:
 	void SetSourceText(const FString& InText) override;
 	bool IsReadOnly() const override;
 	//~End IPCGCodeEditorTextProvider interface
+
+	/** Sets the kernel type and updates pin settings and declarations. */
+	void SetKernelType(EPCGKernelType InKernelType);
 #endif
 
 #if WITH_EDITOR
