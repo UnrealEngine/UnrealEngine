@@ -174,7 +174,7 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 
 	if (Settings->Mode == EPVGrafterDistributionSettingsMode::HormoneBasedSettings)
 	{
-		const FPVGrafter::FHormoneBasedSettings::FDistributionSettings DistributionSettings = {
+		const FHormoneSettings::FDistributionSettings DistributionSettings = {
 			.EthyleneThreshold = Settings->HormoneBasedSettings.EthyleneThreshold,
 			.InstanceSpacing = Settings->HormoneBasedSettings.InstanceSpacing,
 			.InstanceSpacingRamp = &Settings->HormoneBasedSettings.InstanceSpacingRamp,
@@ -182,17 +182,17 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 			.MaxPerBranch = Settings->HormoneBasedSettings.MaxPerBranch
 		};
 		
-		const FPVGrafter::FHormoneBasedSettings::FPhyllotaxySettings PhyllotaxySettings = {
-			.ResetPhyllotaxy = Settings->HormoneBasedSettings.ResetPhyllotaxy,
+		const FHormoneSettings::FPhyllotaxySettings PhyllotaxySettings = {
 			.PhyllotaxyType = Settings->HormoneBasedSettings.PhyllotaxyType,
 			.PhyllotaxyFormation = Settings->HormoneBasedSettings.PhyllotaxyFormation,
 			.MinimumNodeBuds = Settings->HormoneBasedSettings.MinimumNodeBuds,
 			.MaximumNodeBuds = Settings->HormoneBasedSettings.MaximumNodeBuds,
 			.PhyllotaxyAdditionalAngle = Settings->HormoneBasedSettings.PhyllotaxyAdditionalAngle,
+			.ResetPhyllotaxy = Settings->HormoneBasedSettings.ResetPhyllotaxy,
 			.PhyllotaxyOffset = Settings->HormoneBasedSettings.PhyllotaxyOffset
 		}; 
 
-		const FPVGrafter::FHormoneBasedSettings::FScaleSettings ScaleSettings = {
+		const FHormoneSettings::FScaleSettings ScaleSettings = {
 			.BaseScale = Settings->HormoneBasedSettings.BaseScale,
 			.BranchScaleImpact = Settings->HormoneBasedSettings.BranchScaleImpact,
 			.MinScale = Settings->HormoneBasedSettings.MinScale,
@@ -202,7 +202,7 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 			.ScaleRamp = &Settings->HormoneBasedSettings.ScaleRamp
 		};
 
-		const FPVGrafter::FHormoneBasedSettings::FVectorSettings VectorSettings = {
+		const FHormoneSettings::FVectorSettings VectorSettings = {
 			.OverrideAxilAngle = Settings->HormoneBasedSettings.OverrideAxilAngle,
 			.AxilAngle = Settings->HormoneBasedSettings.AxilAngle,
 			.AxilAngleRamp = &Settings->HormoneBasedSettings.AxilAngleRamp,

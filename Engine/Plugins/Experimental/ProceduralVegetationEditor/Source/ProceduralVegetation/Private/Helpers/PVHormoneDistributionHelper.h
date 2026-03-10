@@ -1,0 +1,65 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "PVFoliageHelper.h"
+#include "PVPhyllotaxyHelper.h"
+#include "Utils/PVAttributes.h"
+#include "Utils/PVFloatRamp.h"
+
+namespace PV::HormoneDistributionHelper
+{
+	namespace FHormoneSettings
+	{
+		struct FDistributionSettings
+		{
+			const float EthyleneThreshold;
+			const float InstanceSpacing;
+			const FPVFloatRamp* InstanceSpacingRamp;
+			const float InstanceSpacingRampEffect;
+			const int32 MaxPerBranch;
+		};
+
+		struct FScaleSettings
+		{
+			const float BaseScale;
+			const float BranchScaleImpact;
+			const float MinScale;
+			const float MaxScale;
+			const float RandomScaleMin;
+			const float RandomScaleMax;
+			const FPVFloatRamp* ScaleRamp;
+		};
+
+		struct FVectorSettings
+		{
+			const bool OverrideAxilAngle;
+			const float AxilAngle;
+			const FPVFloatRamp* AxilAngleRamp;
+			const float AxilAngleRampUpperValue;
+			const float AxilAngleRampEffect;
+		};
+
+		struct FPhyllotaxySettings
+		{
+			const EPhyllotaxyType PhyllotaxyType;
+			const EPhyllotaxyFormation PhyllotaxyFormation;
+			const int32 MinimumNodeBuds;
+			const int32 MaximumNodeBuds;
+			const float PhyllotaxyAdditionalAngle;
+			const bool ResetPhyllotaxy;
+			const float PhyllotaxyOffset;
+		};
+	}
+	
+	void ComputeHormoneBasedAttachmentPoints(
+		const FManagedArrayCollection& OutCollection,
+		const DistributionConditionUtils::FNormalizedPointCaches& NormalizedPointCaches,
+		const FHormoneSettings::FDistributionSettings& DistributionSettings,
+		const FHormoneSettings::FScaleSettings& ScaleSettings,
+		const FHormoneSettings::FVectorSettings& VectorSettings,
+		const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
+		FRandomStream& RandomStream,
+		TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints);
+}

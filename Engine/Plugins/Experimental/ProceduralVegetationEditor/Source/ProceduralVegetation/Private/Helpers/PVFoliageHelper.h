@@ -247,3 +247,24 @@ namespace PV::DistributionConditionUtils
 			FPVFoliageDistributionConditionSettings& OutSettings);
 	}
 }
+
+namespace PV::DistributionHelper
+{
+	struct FAttachmentPoint
+	{
+		int32 BranchIndex;
+		int32 PointIndexA;
+		int32 PointIndexB;
+		float PointAlpha;
+		FVector3f Position;
+		FVector3f UpDirection;
+		FVector3f NormalDirection;
+
+		float Scale;
+		float LengthFromRoot;
+		bool bIsTipInstance;
+		int32 TipPointIndex;
+
+		DistributionConditionUtils::ConditionPicker::FPointConditionSample ConditionSample;
+	};
+}

@@ -11,6 +11,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Helpers/PVHormoneDistributionHelper.h"
  
 #define LOCTEXT_NAMESPACE "PVFoliageDistributorSettings"
  
@@ -136,16 +137,15 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 			
 			if (Settings->Mode == EPVFoliageDistributionSettingsMode::HormoneBasedSettings)
 			{
-				const PV::HormoneBasedSettings::FDistributionSettings DistributionSettings = {
+				const FHormoneSettings::FDistributionSettings DistributionSettings = {
 					.EthyleneThreshold = Settings->HormoneBasedSettings.EthyleneThreshold,
-					.OverrideDistribution = true,
 					.InstanceSpacing = Settings->HormoneBasedSettings.InstanceSpacing,
 					.InstanceSpacingRamp = &Settings->HormoneBasedSettings.InstanceSpacingRamp,
 					.InstanceSpacingRampEffect = Settings->HormoneBasedSettings.InstanceSpacingRampEffect,
 					.MaxPerBranch = Settings->HormoneBasedSettings.MaxPerBranch
 				};
  
-				const PV::HormoneBasedSettings::FScaleSettings ScaleSettings = {
+				const FHormoneSettings::FScaleSettings ScaleSettings = {
 					.BaseScale = Settings->HormoneBasedSettings.BaseScale,
 					.BranchScaleImpact = Settings->HormoneBasedSettings.BranchScaleImpact,
 					.MinScale = Settings->HormoneBasedSettings.MinScale,
@@ -155,7 +155,7 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					.ScaleRamp = &Settings->HormoneBasedSettings.ScaleRamp
 				};
  
-				const PV::HormoneBasedSettings::FVectorSettings VectorSettings = {
+				const FHormoneSettings::FVectorSettings VectorSettings = {
 					.OverrideAxilAngle = Settings->HormoneBasedSettings.OverrideAxilAngle,
 					.AxilAngle = Settings->HormoneBasedSettings.AxilAngle,
 					.AxilAngleRamp = &Settings->HormoneBasedSettings.AxilAngleRamp,
@@ -163,13 +163,14 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					.AxilAngleRampEffect = Settings->HormoneBasedSettings.AxilAngleRampEffect
 				};
  
-				const PV::HormoneBasedSettings::FPhyllotaxySettings PhyllotaxySettings = {
-					.OverridePhyllotaxy = Settings->HormoneBasedSettings.OverridePhyllotaxy,
+				const FHormoneSettings::FPhyllotaxySettings PhyllotaxySettings = {
 					.PhyllotaxyType = Settings->HormoneBasedSettings.PhyllotaxyType,
 					.PhyllotaxyFormation = Settings->HormoneBasedSettings.PhyllotaxyFormation,
 					.MinimumNodeBuds = Settings->HormoneBasedSettings.MinimumNodeBuds,
 					.MaximumNodeBuds = Settings->HormoneBasedSettings.MaximumNodeBuds,
-					.PhyllotaxyAdditionalAngle = Settings->HormoneBasedSettings.PhyllotaxyAdditionalAngle
+					.PhyllotaxyAdditionalAngle = Settings->HormoneBasedSettings.PhyllotaxyAdditionalAngle,
+					.ResetPhyllotaxy = Settings->HormoneBasedSettings.ResetPhyllotaxy,
+					.PhyllotaxyOffset = Settings->HormoneBasedSettings.PhyllotaxyOffset
 				};
 
 				FPVFoliage::DistributeFoliageWithHormoneBasedSettings(

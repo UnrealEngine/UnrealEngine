@@ -650,14 +650,19 @@ TArray<FManagedArrayCollection> FPVGrafter::ExtractIndividualPlants(const FManag
 void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 	FManagedArrayCollection& OutCollection,
 	TArray<FManagedArrayCollection>& SourceGraftCollections,
-	const FHormoneBasedSettings::FDistributionSettings& DistributionSettings,
-	const FHormoneBasedSettings::FPhyllotaxySettings& PhyllotaxySettings,
-	const FHormoneBasedSettings::FScaleSettings& ScaleSettings,
-	const FHormoneBasedSettings::FVectorSettings& VectorSettings,
+	const FHormoneSettings::FDistributionSettings& DistributionSettings,
+	const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
+	const FHormoneSettings::FScaleSettings& ScaleSettings,
+	const FHormoneSettings::FVectorSettings& VectorSettings,
 	const int32 RandomSeed,
 	const FPVFoliageDistributionConditions& DistributionConditions)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVGrafter::DistributeGraftWithHormoneBasedSettings);
+	
+	if (!(DistributionSettings.InstanceSpacingRamp && ScaleSettings.ScaleRamp && VectorSettings.AxilAngleRamp))
+	{
+		return;
+	}
 
 	FRandomStream RandomStream;
 	RandomStream.Initialize(RandomSeed);
@@ -710,52 +715,16 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 		CandidateGraftData[i] = MetaInfoFacade.GetGraftAttributes();
 	}
 
-	auto BudDirectionAttribute = PV::FBudDirectionAttribute::GetAttribute(OutCollection);
-	auto BranchGradientsAttribute = PV::FPointBranchGradientAttribute::GetAttribute(OutCollection);
-	auto BudHormoneLevels = PV::FBudHormoneLevelsAttribute::GetAttribute(OutCollection);
-
-	float PhyllotaxyFormationLeaf = 180;
-	float MinBudsLeaf = 1;
-	float MaxBudsLeaf = 1;
-	bool ResetPhyllotaxyLeaf = PhyllotaxySettings.ResetPhyllotaxy;
-	float PhyllotaxyOffsetLeaf = PhyllotaxySettings.PhyllotaxyOffset;
-
-	switch (PhyllotaxySettings.PhyllotaxyType)
-	{
-	case EPhyllotaxyType::Alternate: PhyllotaxyFormationLeaf = 180 + PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-		MinBudsLeaf = MaxBudsLeaf = 1;
-		break;
-	case EPhyllotaxyType::Opposite: PhyllotaxyFormationLeaf = PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-		MinBudsLeaf = MaxBudsLeaf = 2;
-		break;
-	case EPhyllotaxyType::Decussate: PhyllotaxyFormationLeaf = 90 + PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-		MinBudsLeaf = MaxBudsLeaf = 2;
-		break;
-	case EPhyllotaxyType::Whorled: PhyllotaxyFormationLeaf = 90 + PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-		MinBudsLeaf = PhyllotaxySettings.MinimumNodeBuds;
-		MaxBudsLeaf = PhyllotaxySettings.MaximumNodeBuds;
-		break;
-	case EPhyllotaxyType::Spiral:
-		{
-			// These leaf arrangement configurations where Distichous is two leaves, Tristichous is three etc.
-			switch (PhyllotaxySettings.PhyllotaxyFormation)
-			{
-			case EPhyllotaxyFormation::Distichous: PhyllotaxyFormationLeaf = 180 + PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-				break;
-			case EPhyllotaxyFormation::Tristichous: PhyllotaxyFormationLeaf = 120 + PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-				break;
-			case EPhyllotaxyFormation::Pentastichous: PhyllotaxyFormationLeaf = 144 + PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-				break;
-			case EPhyllotaxyFormation::Octastichous: PhyllotaxyFormationLeaf = 135 + PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-				break;
-			case EPhyllotaxyFormation::Parastichous: PhyllotaxyFormationLeaf = PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-				break;
-			}
-
-			MinBudsLeaf = MaxBudsLeaf = 1;
-			break;
-		}
-	}
+	TArray<PV::DistributionHelper::FAttachmentPoint> AttachmentPoints;
+	ComputeHormoneBasedAttachmentPoints(
+		OutCollection,
+		NormalizedPointCaches,
+		DistributionSettings,
+		ScaleSettings,
+		VectorSettings,
+		PhyllotaxySettings,
+		RandomStream,
+		AttachmentPoints);
 
 	auto BudNumberAttribute = PV::FPointBudNumberAttribute::GetAttribute(OutCollection);
 	check(BudNumberAttribute.Num() > 0);
@@ -791,340 +760,44 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 			}
 		};
 
-	// Compute attachment points in terms of normalized distances
-	auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
-	auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(OutCollection);
-	auto PointPositionAttribute = PV::FPointPositionAttribute::GetAttribute(OutCollection);
-	const int32 NumBranches = BranchPointsAttribute.Num();
-	for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
+	for (const auto& AttachmentPoint : AttachmentPoints)
 	{
-		FConditionAttributes ConditionAttrs;
-		TArray<float> NormalizedAttachmentPoints;
-		TArray<float> NormalizedAttachmentPointsFinal;
-		TArray<FVector3f> AttachmentPointsPositions;
-		TArray<float> AttachmentPointsLengthsFromRoot;
-		TArray<FVector3f> AttachmentPointsUpVectors;
-		TArray<FVector3f> AttachmentPointsNormalVectors;
-		TArray<float> AttachmentPointsScales;
-		TArray<int32> AttachmentPointsPointIndices;
-		const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+		const int32 PickedCandidateIndex = ConditionPicker::PickCandidateIndex(
+			GraftSourcesExtracted.Num(), DistributionConditions, AttachmentPoint.ConditionSample, RandomStream, GetCandidateValue, IsValidCandidate);
 
-		if (BranchPoints.Num() < 2)
+		if (PickedCandidateIndex == INDEX_NONE) continue;
+
+		int32 AttachmentPointIndex = INDEX_NONE;
+
+		if (AttachmentPoint.bIsTipInstance)
 		{
-			continue;
+			AttachmentPointIndex = AttachmentPoint.TipPointIndex;
+		}
+		else
+		{
+			AttachmentPointIndex = PV::Utilities::AddInterpolatedPointToCollection(
+				OutCollection,
+				AttachmentPoint.PointIndexA,
+				AttachmentPoint.PointIndexB,
+				AttachmentPoint.PointAlpha,
+				CurrentBudNumber,
+				CurrentBudNumber);
+			CurrentBudNumber++;
 		}
 
-		const float FirstPointLengthFromRoot = PointLengthFromRootAttribute[BranchPoints[0]];
-		const float LastPointLengthFromRoot = PointLengthFromRootAttribute[BranchPoints.Last()];
-		const float BranchLength = LastPointLengthFromRoot - FirstPointLengthFromRoot;
+		FPVGraftAttributes Attributes{
+			.BranchIndex = AttachmentPoint.BranchIndex,
+			.PointIndex = AttachmentPointIndex,
+			.AttachmentPoint = AttachmentPoint.Position,
+			.UpVector = AttachmentPoint.UpDirection,
+			.NormalVector = AttachmentPoint.NormalDirection,
+			.Scale = AttachmentPoint.Scale,
+			.LengthFromRoot = AttachmentPoint.LengthFromRoot,
+			.bIsTipInstance = AttachmentPoint.bIsTipInstance
+		};
 
-		if (BranchLength <= KINDA_SMALL_NUMBER)
-		{
-			continue;
-		}
-
-		float Increment = DistributionSettings.InstanceSpacing / BranchLength;
-		const float AdjustedMaxPerBranch = DistributionSettings.MaxPerBranch == -1
-			? BranchPoints.Num()
-			: DistributionSettings.MaxPerBranch;
-		float LookUp = 0.0f;
-
-		for (int32 i = 0; i < AdjustedMaxPerBranch; ++i)
-		{
-			if (LookUp > 1.0f)
-			{
-				break;
-			}
-
-			float InstanceSpacingRampValue = DistributionSettings.InstanceSpacingRamp
-				? DistributionSettings.InstanceSpacingRamp->GetRichCurveConst()->Eval(1.0f - LookUp)
-				: Increment;
-			// The increment is nudged slightly before blending with the weighted ramp value, the number is chosen based on observation
-			float AdjustedIncrement = Increment + (InstanceSpacingRampValue * (Increment * 10.0f));
-			AdjustedIncrement = FMath::Lerp(Increment, AdjustedIncrement, DistributionSettings.InstanceSpacingRampEffect);
-
-			NormalizedAttachmentPoints.Add(1.0f - LookUp);
-			LookUp += AdjustedIncrement;
-		}
-
-		// Compute Position, Angles, Scale and LengthFromRoot for attachment points
-
-		// Compute based on first point attributes
-		const FVector3f InitialApicalDirection(BudDirectionAttribute[BranchPoints[0]].Apical);
-		FVector3f InitialAxillaryDirection(BudDirectionAttribute[BranchPoints[0]].Axillary);
-		const FVector3f InitialUpVector(BudDirectionAttribute[BranchPoints[0]].UpVector);
-
-		if (ResetPhyllotaxyLeaf)
-		{
-			InitialAxillaryDirection = FVector3f::CrossProduct(InitialApicalDirection, InitialUpVector);
-		}
-
-		if (PhyllotaxyOffsetLeaf > 0.01f)
-		{
-			const FQuat4f RotationQuat(InitialApicalDirection.GetSafeNormal(), FMath::DegreesToRadians(PhyllotaxyOffsetLeaf));
-			InitialAxillaryDirection = RotationQuat.RotateVector(InitialAxillaryDirection);
-		}
-
-		int32 AxillaryRotationIteration = 0;
-		for (int32 Idx = 0; Idx < NormalizedAttachmentPoints.Num(); ++Idx)
-		{
-			for (int32 BranchPointIndex = 0; BranchPointIndex < BranchPoints.Num() - 1; ++BranchPointIndex)
-			{
-				float AxillaryRotationDegree = FMath::DegreesToRadians(PhyllotaxyFormationLeaf * AxillaryRotationIteration);
-
-				const int32 CurrentPointIndex = BranchPoints[BranchPointIndex];
-				const int32 NextPointIndex = BranchPoints[BranchPointIndex + 1];
-				const FVector3f CurrentPointPosition = PointPositionAttribute[CurrentPointIndex];
-				const FVector3f NextPointPosition = PointPositionAttribute[NextPointIndex];
-				float EthyleneLevelAtCurrentPoint = BudHormoneLevels[CurrentPointIndex].Ethylene;
-				float EthyleneLevelAtNextPoint = BudHormoneLevels[NextPointIndex].Ethylene;
-				const float CurrentPointLengthFromRoot = PointLengthFromRootAttribute[CurrentPointIndex];
-				const float NextPointLengthFromRoot = PointLengthFromRootAttribute[NextPointIndex];
-				const float CurrentPointLfrNormalized = FMath::GetMappedRangeValueClamped(
-					FVector2f(FirstPointLengthFromRoot, LastPointLengthFromRoot),
-					FVector2f(0.0f, 1.0f), CurrentPointLengthFromRoot);
-				const float NextPointLfrNormalized = FMath::GetMappedRangeValueClamped(
-					FVector2f(FirstPointLengthFromRoot, LastPointLengthFromRoot),
-					FVector2f(0.0f, 1.0f),
-					NextPointLengthFromRoot);
-
-				if (NormalizedAttachmentPoints[Idx] >= CurrentPointLfrNormalized && NormalizedAttachmentPoints[Idx] <=
-					NextPointLfrNormalized)
-				{
-					const float DistanceAlpha = (NextPointLfrNormalized - CurrentPointLfrNormalized) < KINDA_SMALL_NUMBER
-						? 1.0f
-						: (NormalizedAttachmentPoints[Idx] -
-							CurrentPointLfrNormalized) / (NextPointLfrNormalized - CurrentPointLfrNormalized);
-
-					const float EthyleneLevel = FMath::Lerp(EthyleneLevelAtCurrentPoint, EthyleneLevelAtNextPoint, DistanceAlpha);
-
-					if ((EthyleneLevel - 0.001f) >= DistributionSettings.EthyleneThreshold)
-					{
-						continue;
-					}
-
-					const FVector3f Position = FMath::Lerp(CurrentPointPosition, NextPointPosition, DistanceAlpha);
-					AttachmentPointsPositions.Add(Position);
-
-					const float AttachmentPointLfr = FMath::GetMappedRangeValueClamped(
-						FVector2f(0.0f, 1.0f),
-						FVector2f(FirstPointLengthFromRoot, LastPointLengthFromRoot),
-						NormalizedAttachmentPoints[Idx]);
-					AttachmentPointsLengthsFromRoot.Add(AttachmentPointLfr);
-
-					int32 IndexAdded;
-					// Don't add a new point for a tip instance
-					if (Idx == 0 && FMath::IsNearlyEqual(AttachmentPointLfr, LastPointLengthFromRoot, 0.001f))
-					{
-						IndexAdded = NextPointIndex;
-					}
-					else
-					{
-						// Setting NjordPixelIdx to an integer value so that it is not removed
-						// in the mesher when it removes non bud points
-						IndexAdded = PV::Utilities::AddInterpolatedPointToCollection(
-							OutCollection,
-							CurrentPointIndex,
-							NextPointIndex,
-							DistanceAlpha,
-							CurrentBudNumber,
-							CurrentBudNumber);
-
-						CurrentBudNumber++;
-					}
-					AttachmentPointsPointIndices.Add(IndexAdded);
-
-					// Compute Scale
-					const float CurrentPointBranchGradient = BranchGradientsAttribute[CurrentPointIndex];
-					const float NextPointBranchGradient = BranchGradientsAttribute[NextPointIndex];
-
-					const float BranchGradient = FMath::Clamp(
-						FMath::Lerp(CurrentPointBranchGradient, NextPointBranchGradient, DistanceAlpha), 0.0f, 1.0f);
-					float BranchGradientRampValue = ScaleSettings.ScaleRamp
-						? ScaleSettings.ScaleRamp->GetRichCurveConst()->Eval(1.0f - BranchGradient)
-						: 1.0f;
-
-					const float CurrentPointScale = PointScaleAttribute[CurrentPointIndex];
-					const float NextPointScale = PointScaleAttribute[NextPointIndex];
-					const float BranchScale = FMath::Lerp(CurrentPointScale, NextPointScale, DistanceAlpha);
-
-					const float BranchScaledValue = BranchGradientRampValue * (BranchScale + 0.1f);
-					BranchGradientRampValue = FMath::Lerp(BranchGradientRampValue, BranchScaledValue, ScaleSettings.BranchScaleImpact);
-					BranchGradientRampValue = FMath::Clamp(BranchGradientRampValue, 0.0f, 1.0f);
-
-					float Scale = FMath::GetMappedRangeValueClamped(
-						FVector2f(0.0f, 1.0f),
-						FVector2f(ScaleSettings.MinScale, ScaleSettings.MaxScale),
-						BranchGradientRampValue
-					) * ScaleSettings.BaseScale;
-
-					const float RandomValue = RandomStream.FRandRange(ScaleSettings.RandomScaleMin, ScaleSettings.RandomScaleMax);
-					Scale = Scale * RandomValue;
-
-					AttachmentPointsScales.Add(Scale);
-
-					const FVector3f CurrentPointApicalDirectionVector(BudDirectionAttribute[CurrentPointIndex].Apical);
-					const FVector3f NextPointApicalDirectionVector(BudDirectionAttribute[NextPointIndex].Apical);
-					const FVector3f BudApicalDirectionVector = FMath::Lerp(CurrentPointApicalDirectionVector,
-						NextPointApicalDirectionVector, DistanceAlpha);
-
-					ConditionAttrs.UpAlignment.Add(UpAlignmentNormalized(BudApicalDirectionVector));
-
-					const float CurrentLightAvailable = NormalizedPointCaches.Light[CurrentPointIndex];
-					const float NextLightAvailable = NormalizedPointCaches.Light[NextPointIndex];
-					const float BudLightReceived = FMath::Lerp(CurrentLightAvailable, NextLightAvailable, DistanceAlpha);
-					ConditionAttrs.Light.Add(BudLightReceived);
-
-					const float CurrentHealth = NormalizedPointCaches.Health[CurrentPointIndex];
-					const float NextHealth = NormalizedPointCaches.Health[NextPointIndex];
-					const float BudHealth = FMath::Lerp(CurrentHealth, NextHealth, DistanceAlpha);
-					ConditionAttrs.Health.Add(BudHealth);
-
-					const float CurrentPScale = NormalizedPointCaches.PScales[CurrentPointIndex];
-					const float NextPScale = NormalizedPointCaches.PScales[NextPointIndex];
-					const float PointPScale = FMath::Lerp(CurrentPScale, NextPScale, DistanceAlpha);
-					ConditionAttrs.Scale.Add(PointPScale);
-
-					const bool bIsTip =
-						(BranchPointIndex == BranchPoints.Num() - 2) &&
-						FMath::IsNearlyEqual(DistanceAlpha, 1.0f, 1e-3f);
-					ConditionAttrs.Tip.Add(Tip(bIsTip));
-
-					int32 BudsToAdd = 1;
-
-					// Compute Up Vector
-					// Last point (order of the array is last to first)
-					if (Idx == 0)
-					{
-						AttachmentPointsUpVectors.Add(BudApicalDirectionVector);
-					}
-					else // Points other than last
-					[[likely]]
-					{
-						const FQuat4f RotationQuat(InitialApicalDirection.GetSafeNormal(), AxillaryRotationDegree);
-						FVector3f NewAxillaryDirection = RotationQuat.RotateVector(InitialAxillaryDirection.GetSafeNormal());
-						FQuat4f ApicalCorrection = FQuat4f::FindBetweenNormals(
-							InitialApicalDirection.GetSafeNormal(), BudApicalDirectionVector.GetSafeNormal());
-						NewAxillaryDirection = ApicalCorrection.RotateVector(NewAxillaryDirection).GetSafeNormal();
-
-						int32 NumBuds = RandomStream.RandRange(MinBudsLeaf, MaxBudsLeaf);
-						float RotationPerBud = 360.0f / static_cast<float>(NumBuds);
-
-						for (int32 i = 0; i < NumBuds; ++i)
-						{
-							float RotationAngle = FMath::DegreesToRadians(RotationPerBud * i);
-							const FQuat4f AxillaryRotation(InitialApicalDirection.GetSafeNormal(), RotationAngle);
-							FVector3f AxillaryDirectionModified = AxillaryRotation.RotateVector(NewAxillaryDirection.GetSafeNormal());
-
-							if (VectorSettings.OverrideAxilAngle)
-							{
-								float AxilAngleRampValue = VectorSettings.AxilAngleRamp
-									? FMath::Clamp(
-										VectorSettings.AxilAngleRamp->GetRichCurveConst()->Eval(1.0f - BranchGradient),
-										0.0f,
-										1.0f)
-									: 1.0f;
-
-								AxilAngleRampValue = AxilAngleRampValue * VectorSettings.AxilAngleRampUpperValue;
-								const float AxilAngleBlended = FMath::Lerp(VectorSettings.AxilAngle, AxilAngleRampValue,
-									VectorSettings.AxilAngleRampEffect);
-
-								const FVector3f RotationAxis = FVector3f::CrossProduct(
-									BudApicalDirectionVector.GetSafeNormal(), AxillaryDirectionModified.GetSafeNormal());
-
-								const FQuat4f Rotation(RotationAxis.GetSafeNormal(), FMath::DegreesToRadians(AxilAngleBlended));
-								const FVector3f AxilVector = Rotation.RotateVector(BudApicalDirectionVector.GetSafeNormal());
-
-								AttachmentPointsUpVectors.Add(AxilVector);
-							}
-							else
-							{
-								AttachmentPointsUpVectors.Add(AxillaryDirectionModified);
-							}
-
-							if (i > 0)
-							{
-								FVector3f LastPositionAdded = AttachmentPointsPositions.Last();
-								float LastScaleAdded = AttachmentPointsScales.Last();
-								float LastLengthFromRootAdded = AttachmentPointsLengthsFromRoot.Last();
-								int32 LastPointIndexAdded = AttachmentPointsPointIndices.Last();
-								AttachmentPointsPositions.Add(LastPositionAdded);
-								AttachmentPointsPointIndices.Add(LastPointIndexAdded);
-								AttachmentPointsScales.Add(LastScaleAdded);
-								AttachmentPointsLengthsFromRoot.Add(LastLengthFromRootAdded);
-
-								ConditionAttrs.Light.Add(ConditionAttrs.Light.Last());
-								ConditionAttrs.Health.Add(ConditionAttrs.Health.Last());
-								ConditionAttrs.UpAlignment.Add(ConditionAttrs.UpAlignment.Last());
-								ConditionAttrs.Scale.Add(ConditionAttrs.Scale.Last());
-								ConditionAttrs.Tip.Add(ConditionAttrs.Tip.Last());
-							}
-						}
-
-						BudsToAdd = NumBuds;
-						AxillaryRotationIteration++;
-					}
-
-					// Compute Normal vectors based on light optimal direction
-					const FVector3f CurrentPointLightOptimalVector(BudDirectionAttribute[CurrentPointIndex].LightOptimal);
-					const FVector3f NextPointLightOptimalVector(BudDirectionAttribute[NextPointIndex].LightOptimal);
-					const FVector3f BudLightOptimalVector = FMath::Lerp(CurrentPointLightOptimalVector, NextPointLightOptimalVector,
-						DistanceAlpha);
-
-					FQuat4f QuatRotation = FQuat4f::FindBetweenNormals(BudApicalDirectionVector.GetSafeNormal(),
-						BudLightOptimalVector.GetSafeNormal());
-					const FVector3f ApicalDirectionRotated = QuatRotation.RotateVector(BudApicalDirectionVector);
-
-					for (int32 i = 0; i < BudsToAdd; ++i)
-					{
-						AttachmentPointsNormalVectors.Add(ApicalDirectionRotated);
-					}
-				}
-			}
-		}
-
-		for (int32 Idx = 0; Idx < AttachmentPointsLengthsFromRoot.Num(); Idx++)
-		{
-			bool bIsTipInstance =
-				Idx == 0 && FMath::IsNearlyEqual(AttachmentPointsLengthsFromRoot[Idx], LastPointLengthFromRoot, 0.001f);
-
-			FPVGraftAttributes Attributes{
-				.BranchIndex = BranchIndex,
-				.PointIndex = AttachmentPointsPointIndices[Idx],
-				.AttachmentPoint = AttachmentPointsPositions[Idx],
-				.UpVector = AttachmentPointsUpVectors[Idx],
-				.NormalVector = AttachmentPointsNormalVectors[Idx],
-				.Scale = AttachmentPointsScales[Idx],
-				.LengthFromRoot = AttachmentPointsLengthsFromRoot[Idx],
-				.bIsTipInstance = bIsTipInstance
-			};
-
-			check(GraftSourcesExtracted.Num() > 0);
-
-			ConditionPicker::FPointConditionSample Sample;
-			Sample.Light = ConditionAttrs.Light[Idx];
-			Sample.UpAlignment = ConditionAttrs.UpAlignment[Idx];
-			Sample.Health = ConditionAttrs.Health[Idx];
-			Sample.Tip = ConditionAttrs.Tip[Idx];
-			Sample.Scale = ConditionAttrs.Scale[Idx];
-
-			const int32 PickedCandidateIndex = ConditionPicker::PickCandidateIndex(
-				GraftSourcesExtracted.Num(),
-				DistributionConditions,
-				Sample,
-				RandomStream,
-				GetCandidateValue,
-				IsValidCandidate);
-
-			if (PickedCandidateIndex == INDEX_NONE)
-			{
-				continue;
-			}
-
-			const FManagedArrayCollection& PickedSourceGraft = GraftSourcesExtracted[PickedCandidateIndex];
-
-			SetGraft(OutCollection, PickedSourceGraft, Attributes);
-		}
+		const FManagedArrayCollection& PickedSourceGraft = GraftSourcesExtracted[PickedCandidateIndex];
+		SetGraft(OutCollection, PickedSourceGraft, Attributes);
 	}
 }
 
@@ -1170,7 +843,7 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 		CandidateGraftData[i] = MetaInfoFacade.GetGraftAttributes();
 	}
 
-	TArray<FAttachmentPoint> AttachmentPoints;
+	TArray<PV::DistributionHelper::FAttachmentPoint> AttachmentPoints;
 	ComputeAttachmentPoints(
 		OutCollection, 
 		NormalizedPointCaches, 

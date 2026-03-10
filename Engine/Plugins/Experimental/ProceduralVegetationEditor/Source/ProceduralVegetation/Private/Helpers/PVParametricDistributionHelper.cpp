@@ -6,13 +6,14 @@
 #include "Facades/PVBranchFacade.h"
 #include "Helpers/PVUtilities.h"
 
-void PV::ParametricDistributionHelper::ComputeAttachmentPoints(FManagedArrayCollection& OutCollection,
-                                                               const FNormalizedPointCaches& NormalizedPointCaches,
-                                                               const FParametricSettings::FSpacingSettings& SpacingSettings,
-                                                               const FParametricSettings::FAngleSettings& AngleSettings,
-                                                               const FParametricSettings::FScaleSettings& ScaleSettings,
-                                                               FRandomStream& RandomStream,
-                                                               TArray<FAttachmentPoint>& OutAttachmentPoints)
+void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
+	FManagedArrayCollection& OutCollection,
+	const FNormalizedPointCaches& NormalizedPointCaches,
+	const FParametricSettings::FSpacingSettings& SpacingSettings,
+	const FParametricSettings::FAngleSettings& AngleSettings,
+	const FParametricSettings::FScaleSettings& ScaleSettings,
+	FRandomStream& RandomStream,
+	TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints)
 {
 	auto PointPlantGradientAttribute = FPointPlantGradientAttribute::GetAttribute(OutCollection);
 	auto PointBranchGradientAttribute = FPointBranchGradientAttribute::GetAttribute(OutCollection);
@@ -46,11 +47,11 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(FManagedArrayColl
 			BranchNumberAttribute,
 			BranchChildrenAttribute
 		});
-	
+
 	TMap<int32, float> BranchIndicesToBranchLengths = ComputeBranchLengths(PointLengthFromRootAttribute, BranchPointsAttribute);
 	float MaxBranchLength = -1.0f;
 	float AverageBranchLength = 0.0f;
-	
+
 	for (const auto IndexLengthPair : BranchIndicesToBranchLengths)
 	{
 		const float BranchLength = IndexLengthPair.Value;
@@ -66,7 +67,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(FManagedArrayColl
 
 	AverageBranchLength = AverageBranchLength / BranchIndicesToBranchLengths.Num();
 	AverageBranchLength = FMath::Lerp(AverageBranchLength, MaxBranchLength, 0.33f);
-	
+
 	for (int32 BranchIndex = 0; BranchIndex < NumOfBranches; BranchIndex++)
 	{
 		// Check generation limit
@@ -274,7 +275,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(FManagedArrayColl
 				Sample.Health = 0.0f;
 				Sample.Scale = 0.0f;
 			}
-			
+
 			OutAttachmentPoints.Add({
 				.BranchIndex = BranchIndex,
 				.PointIndexA = PointIndexA,

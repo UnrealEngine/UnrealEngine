@@ -52,24 +52,6 @@ namespace PV::ParametricDistributionHelper
 		};
 	};
 
-	struct FAttachmentPoint
-	{
-		int32 BranchIndex;
-		int32 PointIndexA;
-		int32 PointIndexB;
-		float PointAlpha;
-		FVector3f Position;
-		FVector3f UpDirection;
-		FVector3f NormalDirection;
-
-		float Scale;
-		float LengthFromRoot;
-		bool bIsTipInstance;
-		int32 TipPointIndex;
-
-		ConditionPicker::FPointConditionSample ConditionSample;
-	};
-
 	void ComputeAttachmentPoints(
 		FManagedArrayCollection& OutCollection,
 		const FNormalizedPointCaches& NormalizedPointCaches,
@@ -77,7 +59,7 @@ namespace PV::ParametricDistributionHelper
 		const FParametricSettings::FAngleSettings& AngleSettings,
 		const FParametricSettings::FScaleSettings& ScaleSettings,
 		FRandomStream& RandomStream,
-		TArray<FAttachmentPoint>& OutAttachmentPoints);
+		TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints);
 
 	TMap<int32, float> ComputeBranchLengths(
 		FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
