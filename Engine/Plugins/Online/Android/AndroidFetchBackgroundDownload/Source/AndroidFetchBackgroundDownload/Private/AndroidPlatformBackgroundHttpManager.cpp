@@ -786,7 +786,7 @@ void FAndroidPlatformBackgroundHttpManager::Java_OnDownloadComplete(jobject Unde
 	FAndroidBackgroundHttpRequestPtr CompletedRequest = FindRequestByDestinationLocation(DestinationLocation);
 	if (CompletedRequest.IsValid())
 	{
-		MarkUnderlyingJavaRequestAsCompleted(CompletedRequest);
+		MarkUnderlyingJavaRequestAsCompleted(CompletedRequest, bWasSuccess);
 	}
 	else
 	{
