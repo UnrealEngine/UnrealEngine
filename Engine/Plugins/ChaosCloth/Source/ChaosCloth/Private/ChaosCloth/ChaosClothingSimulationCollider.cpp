@@ -244,8 +244,7 @@ void FClothingSimulationCollider::FLODData::Add(
 		{
 			const FClothCollisionPrim_Convex& Convex = ClothCollisionData.Convexes[ConvexIndex];
 
-			// Always initialize the collision particle transforms before setting any geometry as otherwise NaNs gets detected during the bounding box updates
-			BaseTransforms[Index] = Softs::FSolverRigidTransform3::Identity;
+			BaseTransforms[Index] = Softs::FSolverRigidTransform3(Convex.LocalPosition, Convex.LocalRotation);
 
 			BoneIndices[Index] = GetMappedBoneIndex(UsedBoneIndices, Convex.BoneIndex);
 			UE_LOG(LogChaosCloth, VeryVerbose, TEXT("Found collision convex on bone index %d."), BoneIndices[Index]);

@@ -58,10 +58,8 @@ void FClothCollisionData::AppendTransformed(const FClothCollisionData& InOther, 
 	for (int32 Index = NumConvexesBefore; Index < Convexes.Num(); ++Index)
 	{
 		const FTransform& Transform = BoneTransforms[Convexes[Index].BoneIndex];
-		for (FVector& SurfacePoint : Convexes[Index].SurfacePoints)
-		{
-			SurfacePoint = Transform.TransformPosition(SurfacePoint);
-		}
+		Convexes[Index].LocalPosition = Transform.TransformPosition(Convexes[Index].LocalPosition);
+		Convexes[Index].LocalRotation = Transform.TransformRotation(Convexes[Index].LocalRotation);
 	}
 	for (int32 Index = NumBoxesBefore; Index < Boxes.Num(); ++Index)
 	{

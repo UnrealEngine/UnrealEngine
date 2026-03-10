@@ -83,7 +83,7 @@ struct FClothCollisionPrim_ConvexFace
 	}
 
 	UPROPERTY()
-	FPlane Plane;
+	FPlane Plane; 
 
 	UPROPERTY()
 	TArray<int32> Indices;
@@ -106,15 +106,21 @@ struct FClothCollisionPrim_Convex
 	FClothCollisionPrim_Convex(
 		TArray<FClothCollisionPrim_ConvexFace>&& InFaces,
 		TArray<FVector>&& InSurfacePoints,
-		int32 InBoneIndex = INDEX_NONE)
+		int32 InBoneIndex = INDEX_NONE,
+		const FVector& InLocalPosition = FVector::ZeroVector,
+		const FQuat& InLocalRotation = FQuat::Identity)
 		: Faces(InFaces)
 		, SurfacePoints(InSurfacePoints)
+		, LocalPosition(InLocalPosition)
+		, LocalRotation(InLocalRotation)
 		, BoneIndex(InBoneIndex)
 	{}
 
 	bool operator==(const FClothCollisionPrim_Convex& Other) const
 	{
 		if (BoneIndex == Other.BoneIndex &&
+			LocalPosition == Other.LocalPosition &&
+			LocalRotation == Other.LocalRotation && 
 			Faces == Other.Faces &&
 			SurfacePoints.Num() == Other.SurfacePoints.Num())
 		{
@@ -140,6 +146,12 @@ struct FClothCollisionPrim_Convex
 
 	UPROPERTY()
 	TArray<FVector> SurfacePoints;  // Surface points, used by Chaos and also for visualization
+
+	UPROPERTY()
+	FVector LocalPosition = FVector::ZeroVector;
+
+	UPROPERTY()
+	FQuat LocalRotation = FQuat::Identity;
 
 	UPROPERTY()
 	int32 BoneIndex;
