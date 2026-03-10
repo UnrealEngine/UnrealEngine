@@ -336,6 +336,11 @@ FString UEnhancedPlayerInput::GetUserSettingsSaveFileName() const
 	return GetDefault<UEnhancedInputDeveloperSettings>()->InputSettingsSaveSlotName;
 }
 
+TConstArrayView<const FEnhancedActionKeyMapping> UEnhancedPlayerInput::GetEnhancedActionMappingsView() const
+{
+	return { EnhancedActionMappings };
+}
+
 void UEnhancedPlayerInput::SetCurrentInputMode(const FGameplayTagContainer& NewMode)
 {
 	CurrentInputMode = NewMode;
