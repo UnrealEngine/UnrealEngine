@@ -354,32 +354,6 @@ namespace Audio
 		return SourceManager->GetRelativeRenderCost(SourceId);
 	}
 
-	void FMixerSourceVoice::MixOutputBuffers(int32 InNumOutputChannels, const float SendLevel, EMixerSourceSubmixSendStage InSubmixSendStage, FAlignedFloatBuffer& OutWetBuffer) const
-	{
-		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
-
-		if (IsRenderingToSubmixes())
-		{
-			SourceManager->MixOutputBuffers(SourceId, InNumOutputChannels, SendLevel, InSubmixSendStage, OutWetBuffer);
-		}
-	}
-
-	const ISoundfieldAudioPacket* FMixerSourceVoice::GetEncodedOutput(const FSoundfieldEncodingKey& InKey) const
-	{
-		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
-
-		if (IsRenderingToSubmixes())
-		{
-			return SourceManager->GetEncodedOutput(SourceId, InKey);
-		}
-		return nullptr;
-	}
-
-	const FQuat FMixerSourceVoice::GetListenerRotationForVoice() const
-	{
-		return SourceManager->GetListenerRotation(SourceId);
-	}
-
 	void FMixerSourceVoice::SetSubmixSendInfo(FMixerSubmixWeakPtr Submix, const float SendLevel, const EMixerSourceSubmixSendStage SendStage/* = EMixerSourceSubmixSendStage::PostDistanceAttenuation*/)
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);

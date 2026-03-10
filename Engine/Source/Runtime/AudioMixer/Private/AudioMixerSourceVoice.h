@@ -128,15 +128,6 @@ namespace Audio
 		// Useful as a metric more human-centric than CPU utilization.
 		float GetRelativeRenderCost() const;
 
-		// Mixes the dry and wet buffer audio into the given buffers.
-		void MixOutputBuffers(int32 InNumChannels, const float SendLevel, EMixerSourceSubmixSendStage InSubmixSendStage, FAlignedFloatBuffer& OutWetBuffer) const;
-
-		// For soundfield conversions, get the encoded audio.
-		const ISoundfieldAudioPacket* GetEncodedOutput(const FSoundfieldEncodingKey& InKey) const;
-
-		// This will return the listener rotation used for this source voice.
-		const FQuat GetListenerRotationForVoice() const;
-
 		// Sets the submix send levels
 		void SetSubmixSendInfo(FMixerSubmixWeakPtr Submix, const float SendLevel, const EMixerSourceSubmixSendStage SendStage = EMixerSourceSubmixSendStage::PostDistanceAttenuation);
 

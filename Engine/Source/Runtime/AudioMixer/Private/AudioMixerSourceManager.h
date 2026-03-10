@@ -186,6 +186,7 @@ namespace Audio
 	{
 		// Total number of sources to use in the source manager
 		int32 NumSources = 0;
+		int32 NumGeneratorSources = 0;
 	};
 
 	class FMixerSourceManager
@@ -345,6 +346,12 @@ namespace Audio
 			return bShouldResetTemp; 
 		}
 
+		int32 AllocateGeneratorSource(ISoundGeneratorRef InGenerator);
+		bool IsGeneratorSourceDone(const int32 SourceId);
+		void FreeGeneratorSource(const int32 SourceId);
+		void PlayGeneratorSource(const int32 SourceId);
+		void StopGeneratorSource(const int32 SourceId);
+
 	private:
 #define INVALID_AUDIO_RENDER_THREAD_ID static_cast<uint32>(-1)
 		uint32 AudioRenderThreadId = INVALID_AUDIO_RENDER_THREAD_ID;
@@ -352,6 +359,7 @@ namespace Audio
 		void BuildSourceEffectChain(const int32 SourceId, FSoundEffectSourceInitData& InitData, const TArray<FSourceEffectChainEntry>& SourceEffectChain, TArray<TSoundEffectSourcePtr>& OutSourceEffects);
 		void ResetSourceEffectChain(const int32 SourceId);
 		void ReadSourceFrame(const int32 SourceId);
+		void SetSourceDone(const int32 SourceId);
 
 		void GenerateSourceAudio(const bool bGenerateBuses);
 		void GenerateSourceAudio(const bool bGenerateBuses, const int32 SourceIdStart, const int32 SourceIdEnd);
@@ -688,8 +696,24 @@ namespace Audio
 
 		int32 NumActiveSources;
 		int32 NumTotalSources;
+		int32 NumLegacySources;
+		int32 NumGeneratorSources;
 		int32 NumOutputFrames;
 		int32 NumOutputSamples;
+
+		struct FGeneratorSourceState
+		{
+			// Generator used for rendering, owned by render thread.
+			ISoundGeneratorPtr Generator;
+
+			// Set on game thread, cleared from render thread when rendering is complete
+			std::atomic<uint8> bSourceBusy = false;
+
+			// Is this voice allocated on the game thread?
+			uint8 bAllocated:1 = false;
+		};
+
+		TArray<FGeneratorSourceState> GeneratorSourceState;
 
 		// Commands queued up to execute
 		FThreadSafeCounter NumCommands;

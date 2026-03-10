@@ -49,6 +49,7 @@ namespace Audio
 	class FMixerSubmix;
 	class FAudioFormatSettings;
 	class FAudioRenderScheduler;
+	class IAudioMixerGeneratorSource;
 
 	typedef TSharedPtr<FMixerSubmix, ESPMode::ThreadSafe> FMixerSubmixPtr;
 	typedef TWeakPtr<FMixerSubmix, ESPMode::ThreadSafe> FMixerSubmixWeakPtr;
@@ -375,6 +376,9 @@ namespace Audio
 		{
 			return *RenderScheduler;
 		}
+
+		UE_EXPERIMENTAL(5.8, "AudioMixer Generator Source API is experimental and likely to change.")
+		AUDIOMIXER_API TUniquePtr<IAudioMixerGeneratorSource> CreateGeneratorSource(ISoundGeneratorRef InGenerator);
 
 	protected:
 		AUDIOMIXER_API virtual void InitSoundSubmixes() override;

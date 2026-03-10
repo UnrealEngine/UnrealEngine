@@ -22,8 +22,10 @@ public class Subsonic : ModuleRules
 			new string[]
 			{
 				"AudioExtensions",
+				"AudioMixer",
 				"CoreUObject",
-				"Engine"
+				"Engine",
+				"SignalProcessing",
 			}
 		);
 

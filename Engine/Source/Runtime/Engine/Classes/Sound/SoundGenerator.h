@@ -61,6 +61,9 @@ public:
 
 	virtual Audio::AudioTaskQueueId GetSynchronizedRenderQueueId() const { return 0; }
 
+	// Currently only used by generator source rendering, must be implemented to be used with a generator source.
+	virtual int32 GetNumChannels() const { return 0; }
+
 protected:
 
 	// Protected method to execute lambda in audio render thread
@@ -89,3 +92,4 @@ public:
 };
 
 typedef TSharedPtr<ISoundGenerator, ESPMode::ThreadSafe> ISoundGeneratorPtr;
+typedef TSharedRef<ISoundGenerator, ESPMode::ThreadSafe> ISoundGeneratorRef;

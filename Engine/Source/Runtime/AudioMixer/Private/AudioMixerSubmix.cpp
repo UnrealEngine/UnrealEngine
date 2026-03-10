@@ -642,7 +642,7 @@ namespace Audio
 
 	int32 FMixerSubmix::GetNumSourceVoices() const
 	{
-		return MixerSourceVoices.Num();
+		return MixerSourceIds.Num();
 	}
 
 	int32 FMixerSubmix::GetNumEffects() const
@@ -665,13 +665,18 @@ namespace Audio
 
 	void FMixerSubmix::AddOrSetSourceVoice(FMixerSourceVoice* InSourceVoice, const float InSendLevel, EMixerSourceSubmixSendStage InSubmixSendStage)
 	{
+		AddOrSetSourceById(InSourceVoice->GetSourceId(), InSendLevel, InSubmixSendStage);
+	}
+
+	void FMixerSubmix::AddOrSetSourceById(const int32 InSourceId, const float InSendLevel, EMixerSourceSubmixSendStage InSubmixSendStage)
+	{
 		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
 
 		FSubmixVoiceData NewVoiceData;
 		NewVoiceData.SendLevel = InSendLevel;
 		NewVoiceData.SubmixSendStage = InSubmixSendStage;
 
-		MixerSourceVoices.Add(InSourceVoice, NewVoiceData);
+		MixerSourceIds.Add(InSourceId, NewVoiceData);
 	}
 
 	FPatchOutputStrongPtr FMixerSubmix::AddPatch(float InGain)
@@ -687,16 +692,21 @@ namespace Audio
 
 	void FMixerSubmix::RemoveSourceVoice(FMixerSourceVoice* InSourceVoice)
 	{
+		RemoveSourceById(InSourceVoice->GetSourceId());
+	}
+
+	void FMixerSubmix::RemoveSourceById(const int32 InSourceId)
+	{
 		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
 		
 		// If the source has a corresponding ambisonics encoder, close it out.
 		uint32 SourceEncoderID = INDEX_NONE;
-		const FSubmixVoiceData* MixerSourceVoiceData = MixerSourceVoices.Find(InSourceVoice);
+		const FSubmixVoiceData* MixerSourceVoiceData = MixerSourceIds.Find(InSourceId);
 
 		// If we did find a valid corresponding FSubmixVoiceData, remove it from the map.
 		if (MixerSourceVoiceData)
 		{
-			int32 NumRemoved = MixerSourceVoices.Remove(InSourceVoice);
+			int32 NumRemoved = MixerSourceIds.Remove(InSourceId);
 			AUDIO_MIXER_CHECK(NumRemoved == 1);
 		}
 	}
@@ -1023,7 +1033,7 @@ namespace Audio
 				ScratchBuffer.AddZeroed(ChildSubmixSharedPtr->NumSamples);
 				
 
-				// If this is true, the Soundfield Factory explicitly requested that a seperate encoder stream was set up for every
+				// If this is true, the Soundfield Factory explicitly requested that a separate encoder stream was set up for every
 				// non-soundfield child submix.
 				if (Child.Encoder.IsValid())
 				{
@@ -1235,7 +1245,7 @@ namespace Audio
 		}
 
 		// If this submix is not rendering any sources directly and silence has been detected, we need to check it's children submixes
-		if (MixerSourceVoices.Num() == 0 && SilenceTimeStartSeconds >= 0.0)
+		if (MixerSourceIds.Num() == 0 && SilenceTimeStartSeconds >= 0.0)
 		{
 			// Use the audio clock to check against the disablement timeout
 			double AudioClock = MixerDevice->GetAudioClock();
@@ -1376,7 +1386,7 @@ namespace Audio
 
 				UE_CLOG(LogSubmixEnablementCVar == 1, LogAudioMixer, Verbose,
 					TEXT("Submix Disabled. Num Sources: %d, Time Silent: %.2f, Disablement Threshold: %.2f, Submix Name: %s"), 
-					MixerSourceVoices.Num(),
+					MixerSourceIds.Num(),
 					(float)(MixerDevice->GetAudioClock() - SilenceTimeStartSeconds),
 					AutoDisableTime,
 					*SubmixName);
@@ -1436,16 +1446,16 @@ namespace Audio
 
 		{
 			CSV_SCOPED_TIMING_STAT(Audio, SubmixSource);
-			CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_AudioMixerSubmixSource, (MixerSourceVoices.Num() > 0));
+			CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_AudioMixerSubmixSource, (MixerSourceIds.Num() > 0));
 
 			// Loop through this submix's sound sources
-			for (const auto& MixerSourceVoiceIter : MixerSourceVoices)
+			for (const auto& MixerSourceVoiceIter : MixerSourceIds)
 			{
-				const FMixerSourceVoice* MixerSourceVoice = MixerSourceVoiceIter.Key;
+				const int32 SourceId = MixerSourceVoiceIter.Key;
 				const float SendLevel = MixerSourceVoiceIter.Value.SendLevel;
 				const EMixerSourceSubmixSendStage SubmixSendStage = MixerSourceVoiceIter.Value.SubmixSendStage;
 
-				MixerSourceVoice->MixOutputBuffers(NumChannels, SendLevel, SubmixSendStage, InputBuffer);
+				MixerDevice->GetSourceManager()->MixOutputBuffers(SourceId, NumChannels, SendLevel, SubmixSendStage, InputBuffer);
 				
 				// Check the buffer after each voice mix to catch any bad values.
 				AUDIO_CHECK_BUFFER_NAMED_MSG(InputBuffer, TEXT("Submix SourceMix"), TEXT("Submix: %s"), *GetName());
@@ -1880,6 +1890,8 @@ namespace Audio
 		check(IsSoundfieldSubmix());
 		PumpCommandQueue();
 
+		FMixerSourceManager* SourceManager = MixerDevice->GetSourceManager();
+
 		// Mix all submix audio into OutputAudio.
 		{
 			CSV_SCOPED_TIMING_STAT(Audio, SubmixSoundfieldChildren);
@@ -1919,19 +1931,19 @@ namespace Audio
 		// Mix all source sends into OutputAudio.
 		{
 			CSV_SCOPED_TIMING_STAT(Audio, SubmixSoundfieldSources);
-			CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_AudioMixerSubmixSoundfieldSources, (MixerSourceVoices.Num() > 0));
+			CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_AudioMixerSubmixSoundfieldSources, (MixerSourceIds.Num() > 0));
 
 			check(SoundfieldStreams.Mixer.IsValid());
 
 			// Loop through this submix's sound sources
-			for (const auto& MixerSourceVoiceIter : MixerSourceVoices)
+			for (const auto& MixerSourceVoiceIter : MixerSourceIds)
 			{
-				const FMixerSourceVoice* MixerSourceVoice = MixerSourceVoiceIter.Key;
+				const int32 SourceId = MixerSourceVoiceIter.Key;
 				const float SendLevel = MixerSourceVoiceIter.Value.SendLevel;
 
 				// if this voice has a valid encoded packet, mix it in.
-				const ISoundfieldAudioPacket* Packet = MixerSourceVoice->GetEncodedOutput(GetKeyForSubmixEncoding());
-				UpdateListenerRotation(MixerSourceVoice->GetListenerRotationForVoice());
+				const ISoundfieldAudioPacket* Packet = SourceManager->GetEncodedOutput(SourceId, GetKeyForSubmixEncoding());
+				UpdateListenerRotation(SourceManager->GetListenerRotation(SourceId));
 
 				if (Packet)
 				{

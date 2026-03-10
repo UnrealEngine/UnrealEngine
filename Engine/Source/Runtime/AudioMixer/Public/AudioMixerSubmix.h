@@ -175,13 +175,19 @@ namespace Audio
 		// Returns the size of the submix chain. 
 		AUDIOMIXER_API int32 GetSizeOfSubmixChain() const;
 
-		// Add (if not already added) or sets the amount of the source voice's send amount
+		UE_DEPRECATED(5.8, "Use FMixerSubmix::AddOrSetSourceById instead.")
 		AUDIOMIXER_API void AddOrSetSourceVoice(FMixerSourceVoice* InSourceVoice, const float SendLevel, EMixerSourceSubmixSendStage InSubmixSendStage);
+
+		// Add (if not already added) or sets the amount of the source voice's send amount
+		void AddOrSetSourceById(const int32 InSourceId, const float SendLevel, EMixerSourceSubmixSendStage InSubmixSendStage);
 
 		AUDIOMIXER_API FPatchOutputStrongPtr AddPatch(float InGain);
 
-		/** Removes the given source voice from the submix. */
+		UE_DEPRECATED(5.8, "Use FMixerSubmix::RemoveSourceById instead.")
 		AUDIOMIXER_API void RemoveSourceVoice(FMixerSourceVoice* InSourceVoice);
+
+		/** Removes the given source voice from the submix. */
+		void RemoveSourceById(const int32 InSourceId);
 
 		/** Appends the effect submix to the effect submix chain. */
 		AUDIOMIXER_API void AddSoundEffectSubmix(FSoundEffectSubmixPtr InSoundEffectSubmix);
@@ -429,8 +435,8 @@ namespace Audio
 		// Owning mixer device. 
 		FMixerDevice* MixerDevice;
 
-		// Map of mixer source voices with a given send level for this submix
-		TMap<FMixerSourceVoice*, FSubmixVoiceData> MixerSourceVoices;
+		// Map of mixer source voices identified by SourceId with a given send level for this submix
+		TMap<int32, FSubmixVoiceData> MixerSourceIds;
 
 		FAlignedFloatBuffer ScratchBuffer;
 		FAlignedFloatBuffer SubmixChainMixBuffer;

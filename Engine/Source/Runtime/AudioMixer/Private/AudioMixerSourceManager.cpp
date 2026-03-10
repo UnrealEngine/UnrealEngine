@@ -410,6 +410,8 @@ namespace Audio
 		: MixerDevice(InMixerDevice)
 		, NumActiveSources(0)
 		, NumTotalSources(0)
+		, NumLegacySources(0)
+		, NumGeneratorSources(0)
 		, NumOutputFrames(0)
 		, NumOutputSamples(0)
 		, bInitialized(false)
@@ -663,12 +665,16 @@ namespace Audio
 
 		AUDIO_MIXER_CHECK(MixerDevice->GetSampleRate() > 0);
 
-		NumTotalSources = InitParams.NumSources;
+		NumLegacySources = InitParams.NumSources;
+		NumGeneratorSources = InitParams.NumGeneratorSources;
+		NumTotalSources = NumLegacySources + NumGeneratorSources;
 
 		NumOutputFrames = MixerDevice->PlatformSettings.CallbackBufferFrameSize;
 		NumOutputSamples = NumOutputFrames * MixerDevice->GetNumDeviceChannels();
+		
+		GeneratorSourceState.AddDefaulted(NumGeneratorSources);
 
-		MixerSources.Init(nullptr, NumTotalSources);
+		MixerSources.Init(nullptr, NumLegacySources);
 
 		// Populate output sources array with default data
 		SourceSubmixOutputBuffers.Reset();
@@ -757,18 +763,18 @@ namespace Audio
 			SourceInfo.NumInputFrames = 0;
 		}
 		
-		GameThreadInfo.bIsBusy.AddDefaulted(NumTotalSources);
-		GameThreadInfo.bNeedsSpeakerMap.AddDefaulted(NumTotalSources);
-		GameThreadInfo.bIsDebugMode.AddDefaulted(NumTotalSources);
-		GameThreadInfo.bIsUsingHRTFSpatializer.AddDefaulted(NumTotalSources);
+		GameThreadInfo.bIsBusy.AddDefaulted(NumLegacySources);
+		GameThreadInfo.bNeedsSpeakerMap.AddDefaulted(NumLegacySources);
+		GameThreadInfo.bIsDebugMode.AddDefaulted(NumLegacySources);
+		GameThreadInfo.bIsUsingHRTFSpatializer.AddDefaulted(NumLegacySources);
 #if ENABLE_AUDIO_DEBUG
-		GameThreadInfo.CPUCoreUtilization.AddZeroed(NumTotalSources);
+		GameThreadInfo.CPUCoreUtilization.AddZeroed(NumLegacySources);
 #endif // if ENABLE_AUDIO_DEBUG
 
-		GameThreadInfo.RelativeRenderCost.Reset(NumTotalSources);
-		GameThreadInfo.FreeSourceIndices.Reset(NumTotalSources);
-		GameThreadInfo.ModulationVolume.Reset(NumTotalSources);
-		for (int32 i = NumTotalSources - 1; i >= 0; --i)
+		GameThreadInfo.RelativeRenderCost.Reset(NumLegacySources);
+		GameThreadInfo.FreeSourceIndices.Reset(NumLegacySources);
+		GameThreadInfo.ModulationVolume.Reset(NumLegacySources);
+		for (int32 i = NumLegacySources - 1; i >= 0; --i)
 		{
 			GameThreadInfo.RelativeRenderCost.Add(1.0f);
 			GameThreadInfo.FreeSourceIndices.Add(i);
@@ -860,7 +866,7 @@ namespace Audio
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
 #if VALIDATE_SOURCE_MIXER_STATE
-		for (int32 i = 0; i < NumTotalSources; ++i)
+		for (int32 i = 0; i < NumLegacySources; ++i)
 		{
 			if (!GameThreadInfo.bIsBusy[i])
 			{
@@ -940,7 +946,7 @@ namespace Audio
 		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
 		AUDIO_MIXER_CHECK(bInitialized);
 
-		if (MixerSources[SourceId] == nullptr)
+		if (SourceId < NumLegacySources && MixerSources[SourceId] == nullptr)
 		{
 			UE_LOG(LogAudioMixer, Warning, TEXT("Ignoring double release of SourceId: %i"), SourceId);
 			return;
@@ -949,6 +955,12 @@ namespace Audio
 		AUDIO_MIXER_DEBUG_LOG(SourceId, TEXT("Is releasing"));
 		
 		FSourceInfo& SourceInfo = SourceInfos[SourceId];
+
+		if (UseRenderScheduler())
+		{
+			check(SourceId >= NumLegacySources || SourceInfo.MixerSourceBuffer.IsValid());
+			GetRenderScheduler().RemoveStep(FAudioRenderStepId::FromWaveInstancePlayOrder(SourceInfo.PlayOrder));
+		}
 
 #if AUDIO_MIXER_ENABLE_DEBUG_MODE
 		if (SourceInfo.bIsDebugMode)
@@ -1023,7 +1035,7 @@ namespace Audio
 			FMixerSubmixPtr SubmixPtr = SubmixSendItem.Submix.Pin();
 			if (SubmixPtr.IsValid())
 			{
-				SubmixPtr->RemoveSourceVoice(MixerSources[SourceId]);
+				SubmixPtr->RemoveSourceById(SourceId);
 			}
 		}
 		SourceInfo.SubmixSends.Reset();
@@ -1060,8 +1072,11 @@ namespace Audio
 		SourceInfo.bEffectTailsDone = true;
 
 		// Release the source voice back to the mixer device. This is pooled.
-		MixerDevice->ReleaseMixerSourceVoice(MixerSources[SourceId]);
-		MixerSources[SourceId] = nullptr;
+		if (SourceId < NumLegacySources)
+		{
+			MixerDevice->ReleaseMixerSourceVoice(MixerSources[SourceId]);
+			MixerSources[SourceId] = nullptr;
+		}
 
 		// Reset all state and data
 		SourceInfo.PitchSourceParam.Init();
@@ -1133,7 +1148,10 @@ namespace Audio
 		SourceInfo.NumInputChannels = 0;
 		SourceInfo.NumPostEffectChannels = 0;
 
-		GameThreadInfo.bNeedsSpeakerMap[SourceId] = false;
+		if (SourceId < NumLegacySources)
+		{
+			GameThreadInfo.bNeedsSpeakerMap[SourceId] = false;
+		}
 	}
 
 	void FMixerSourceManager::BuildSourceEffectChain(const int32 SourceId, FSoundEffectSourceInitData& InitData, const TArray<FSourceEffectChainEntry>& InSourceEffectChain, TArray<TSoundEffectSourcePtr>& OutSourceEffects)
@@ -1195,11 +1213,11 @@ namespace Audio
 		{
 			OutSourceId = GameThreadInfo.FreeSourceIndices.Pop();
 
-			AUDIO_MIXER_CHECK(OutSourceId < NumTotalSources);
+			AUDIO_MIXER_CHECK(OutSourceId < NumLegacySources);
 			AUDIO_MIXER_CHECK(!GameThreadInfo.bIsBusy[OutSourceId]);
 
 			AUDIO_MIXER_CHECK(!GameThreadInfo.bIsDebugMode[OutSourceId]);
-			AUDIO_MIXER_CHECK(NumActiveSources < NumTotalSources);
+			AUDIO_MIXER_CHECK(NumActiveSources < NumLegacySources);
 			++NumActiveSources;
 
 			GameThreadInfo.bIsBusy[OutSourceId] = true;
@@ -1221,7 +1239,7 @@ namespace Audio
 
 	void FMixerSourceManager::InitSource(const int32 SourceId, const FMixerSourceVoiceInitParams& InitParams)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK(!GameThreadInfo.bIsDebugMode[SourceId]);
 		AUDIO_MIXER_CHECK(InitParams.SourceListener != nullptr);
@@ -1506,7 +1524,7 @@ namespace Audio
 						SourceInfo.bHasPreDistanceAttenuationSend = true;
 					}
 
-					SubmixPtr->AddOrSetSourceVoice(InitParams.SourceVoice, MixerSubmixSend.SendLevel, MixerSubmixSend.SubmixSendStage);
+					SubmixPtr->AddOrSetSourceById(SourceId, MixerSubmixSend.SendLevel, MixerSubmixSend.SubmixSendStage);
 					
 					if (SubmixPtr->IsSoundfieldSubmix())
 					{
@@ -1568,13 +1586,6 @@ namespace Audio
 		AudioMixerThreadCommand([this, SourceId]()
 		{
 			AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
-
-			if (UseRenderScheduler())
-			{
-				FSourceInfo& SourceInfo = SourceInfos[SourceId];
-				check(SourceInfo.MixerSourceBuffer.IsValid());
-				GetRenderScheduler().RemoveStep(FAudioRenderStepId::FromWaveInstancePlayOrder(SourceInfo.PlayOrder));
-			}
 
 			ReleaseSource(SourceId);
 		});
@@ -1733,7 +1744,7 @@ namespace Audio
 
 	void FMixerSourceManager::Play(const int32 SourceId)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -1769,21 +1780,8 @@ namespace Audio
 			StopInternal(SourceId);
 
 			// Verify we have a reasonable Source
-			AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
-			FSourceInfo& SourceInfo = SourceInfos[SourceId];
-
-			//Update game thread state
-			SourceInfo.bIsDone = true;
-
-			// Notify that we're now done with this source
-			if (SourceInfo.SourceListener)
-			{
-				SourceInfo.SourceListener->OnDone();
-			}
-			if (SourceInfo.AudioLink)
-			{
-				SourceInfo.AudioLink->OnSourceDone(SourceId);
-			}
+			AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
+			SetSourceDone(SourceId);
 		}
 	}
 
@@ -1794,7 +1792,7 @@ namespace Audio
 			return;
 		}
 
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 
 		//Assert that we are being called from the GameThread and the
 		//source isn't busy.  Then call StopInternal() in a thread command
@@ -1830,7 +1828,7 @@ namespace Audio
 
 	void FMixerSourceManager::StopFade(const int32 SourceId, const int32 NumFrames)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK(NumFrames > 0);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
@@ -1876,7 +1874,7 @@ namespace Audio
 	
 	void FMixerSourceManager::Pause(const int32 SourceId)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -1893,7 +1891,7 @@ namespace Audio
 
 	void FMixerSourceManager::SetPitch(const int32 SourceId, const float Pitch)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 
 		AudioMixerThreadCommand([this, SourceId, Pitch]()
@@ -1907,7 +1905,7 @@ namespace Audio
 
 	void FMixerSourceManager::SetVolume(const int32 SourceId, const float Volume)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -1934,7 +1932,7 @@ namespace Audio
 
 	void FMixerSourceManager::SetDistanceAttenuation(const int32 SourceId, const float DistanceAttenuation)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -1955,7 +1953,7 @@ namespace Audio
 
 	void FMixerSourceManager::SetSpatializationParams(const int32 SourceId, const FSpatializationParams& InParams)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -1969,7 +1967,7 @@ namespace Audio
 
 	void FMixerSourceManager::SetChannelMap(const int32 SourceId, const uint32 NumInputChannels, const Audio::FAlignedFloatBuffer& ChannelMap, const bool bInIs3D, const bool bInIsCenterChannelOnly)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -2000,7 +1998,7 @@ namespace Audio
 
 	void FMixerSourceManager::SetLPFFrequency(const int32 SourceId, const float InLPFFrequency)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -2020,7 +2018,7 @@ namespace Audio
 
 	void FMixerSourceManager::SetHPFFrequency(const int32 SourceId, const float InHPFFrequency)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -2039,7 +2037,7 @@ namespace Audio
 
 	void FMixerSourceManager::SetModLPFFrequency(const int32 SourceId, const float InLPFFrequency)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -2055,7 +2053,7 @@ namespace Audio
 
 	void FMixerSourceManager::SetModHPFFrequency(const int32 SourceId, const float InHPFFrequency)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -2111,7 +2109,7 @@ namespace Audio
 
 	void FMixerSourceManager::SetSourceBufferListener(const int32 SourceId, FSharedISourceBufferListenerPtr& InSourceBufferListener, bool InShouldSourceBufferListenerZeroBuffer)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -2127,7 +2125,7 @@ namespace Audio
 
 	void FMixerSourceManager::SetModVolume(const int32 SourceId, const float InModVolume)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -2142,7 +2140,7 @@ namespace Audio
 
 	void FMixerSourceManager::SetModPitch(const int32 SourceId, const float InModPitch)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -2157,7 +2155,7 @@ namespace Audio
 
 	void FMixerSourceManager::SetSubmixSendInfo(const int32 SourceId, const FMixerSourceSubmixSend& InSubmixSend)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -2209,18 +2207,14 @@ namespace Audio
 					SourceSubmixOutputBuffers[SourceId].SetPreAttenuationSourceBuffer(nullptr);
 				}
 
-				FMixerSourceVoice* SourceVoice = MixerSources[SourceId];
-				if (ensureAlways(nullptr != SourceVoice))
-				{
-					InSubmixPtr->AddOrSetSourceVoice(SourceVoice, InSubmixSend.SendLevel, InSubmixSend.SubmixSendStage);
-				}
+				InSubmixPtr->AddOrSetSourceById(SourceId, InSubmixSend.SendLevel, InSubmixSend.SubmixSendStage);
 			}
 		}, AUDIO_MIXER_THREAD_COMMAND_STRING("SetSubmixSendInfo()"));
 	}
 
 	void FMixerSourceManager::ClearSubmixSendInfo(const int32 SourceId, const FMixerSourceSubmixSend& InSubmixSend)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -2261,14 +2255,14 @@ namespace Audio
 				}
 
 				// Now remove the source voice from the submix send list
-				InSubmixPtr->RemoveSourceVoice(MixerSources[SourceId]);
+				InSubmixPtr->RemoveSourceById(SourceId);
 			}
 		}, AUDIO_MIXER_THREAD_COMMAND_STRING("ClearSubmixSendInfo()"));
 	}
 
 	void FMixerSourceManager::SetBusSendInfo(const int32 SourceId, EBusSendType InAudioBusSendType, uint32 AudioBusId, float BusSendLevel, const FString& InBusName)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -2345,6 +2339,7 @@ namespace Audio
 	float FMixerSourceManager::GetVolumeModulationValue(const int32 SourceId) const
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources); 
 		return GameThreadInfo.ModulationVolume[SourceId];
 	}
 
@@ -2352,25 +2347,28 @@ namespace Audio
 	double FMixerSourceManager::GetCPUCoreUtilization(const int32 SourceId) const
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		return GameThreadInfo.CPUCoreUtilization[SourceId];
 	}
 #endif // if ENABLE_AUDIO_DEBUG
 
 	float FMixerSourceManager::GetRelativeRenderCost(const int32 SourceId) const
 	{
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		return GameThreadInfo.RelativeRenderCost[SourceId];
 	}
 
 	bool FMixerSourceManager::IsUsingHRTFSpatializer(const int32 SourceId) const
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		return GameThreadInfo.bIsUsingHRTFSpatializer[SourceId];
 	}
 
 	bool FMixerSourceManager::NeedsSpeakerMap(const int32 SourceId) const
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		return GameThreadInfo.bNeedsSpeakerMap[SourceId];
 	}
 
@@ -2614,7 +2612,36 @@ namespace Audio
 			}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
-			if (!PerSourceResampling)
+			const bool bIsGeneratorSource = SourceId >= NumLegacySources;
+			if (bIsGeneratorSource)
+			{
+				SourceInfo.bHasStarted = true;
+
+				const int32 GeneratorSourceIndex = SourceId - NumLegacySources;
+				const ISoundGeneratorPtr& SourceGenerator = GeneratorSourceState[GeneratorSourceIndex].Generator;
+				check(SourceGenerator.IsValid());
+				
+				TArrayView<float> WriteBuffer(PreDistanceAttenBufferPtr, NumSamples);
+				while (WriteBuffer.Num() > 0)
+				{
+					const int32 SamplesGenerated = SourceGenerator->OnGenerateAudio(WriteBuffer.GetData(), WriteBuffer.Num());
+					WriteBuffer = WriteBuffer.RightChop(SamplesGenerated);
+					if (SourceGenerator->IsFinished())
+					{
+						SourceInfo.bIsLastBuffer = true;
+						break;
+					}
+					else if (!ensureMsgf(SamplesGenerated > 0, TEXT("Source generator returned no samples but is not finished!")))
+					{
+						break;
+					}
+				}
+				
+				const int32 TotalSamplesGenerated = NumSamples - WriteBuffer.Num();
+				SourceInfo.CurrentFrameIndex += TotalSamplesGenerated / SourceInfo.NumInputChannels;
+				SourceInfo.NumFramesPlayed += TotalSamplesGenerated / SourceInfo.NumInputChannels;
+			}
+			else if (!PerSourceResampling)
 			{
 				int32 SampleIndex = 0;
 				float CurrentAlpha = SourceInfo.CurrentFrameAlpha;
@@ -3307,7 +3334,10 @@ namespace Audio
 						VolumeStart *= ModVolumeEnd;
 					}
 					VolumeDestination *= ModVolumeEnd;
-					GameThreadInfo.ModulationVolume[SourceId] = ModVolumeEnd;
+					if (SourceId < NumLegacySources)
+					{
+						GameThreadInfo.ModulationVolume[SourceId] = ModVolumeEnd;
+					}
 				}
 
 				TArrayView<float> PreDistanceAttenBufferFadeSamplesView(PreDistanceAttenBufferPtr, NumFadeSamples);
@@ -3344,7 +3374,10 @@ namespace Audio
 						VolumeStart *= ModVolumeEnd;
 					}
 					VolumeDestination *= ModVolumeEnd;
-					GameThreadInfo.ModulationVolume[SourceId] = ModVolumeEnd;
+					if (SourceId < NumLegacySources)
+					{
+						GameThreadInfo.ModulationVolume[SourceId] = ModVolumeEnd;
+					}
 				}
 
 				Audio::ArrayFade(PreDistanceAttenBufferView, VolumeStart, VolumeDestination);
@@ -3435,7 +3468,7 @@ namespace Audio
 			SourceInfo.bEffectTailsDone = true;
 		}
 
-		if (!bWasEffectTailsDone && SourceInfo.bEffectTailsDone)
+		if (SourceInfo.SourceListener && !bWasEffectTailsDone && SourceInfo.bEffectTailsDone)
 		{
 			SourceInfo.SourceListener->OnEffectTailsDone();
 		}
@@ -3723,7 +3756,10 @@ namespace Audio
 				// but it should reset in the next tick
 				if (SourceInfo.bIs3D)
 				{
-					GameThreadInfo.bNeedsSpeakerMap[SourceId] = true;
+					if (SourceId < NumLegacySources)
+					{
+						GameThreadInfo.bNeedsSpeakerMap[SourceId] = true;
+					}
 					SourceInfo.ScratchChannelMap.AddZeroed(NumSourceChannels * InNumOutputChannels);
 				}
 				// If it's a 2D sound, then just get a new channel map appropriate for the new device channel count
@@ -3805,7 +3841,7 @@ namespace Audio
 
 	void FMixerSourceManager::PauseSoundForQuantizationCommand(const int32 SourceId)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
 
 		FSourceInfo& SourceInfo = SourceInfos[SourceId];
@@ -3816,7 +3852,7 @@ namespace Audio
 
 	void FMixerSourceManager::SetSubBufferDelayForSound(const int32 SourceId, const int32 FramesToDelay)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
 
 		FSourceInfo& SourceInfo = SourceInfos[SourceId];
@@ -3826,7 +3862,7 @@ namespace Audio
 
 	void FMixerSourceManager::UnPauseSoundForQuantizationCommand(const int32 SourceId)
 	{
-		AUDIO_MIXER_CHECK(SourceId < NumTotalSources);
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
 
 		FSourceInfo& SourceInfo = SourceInfos[SourceId];
@@ -3982,15 +4018,7 @@ namespace Audio
 				
 				if (!SourceInfo.bIsDone)
 				{
-					SourceInfo.bIsDone = true;
-
-					// Notify that we're now done with this source
-					SourceInfo.SourceListener->OnDone();
-
-					if (SourceInfo.AudioLink)
-					{
-						SourceInfo.AudioLink->OnSourceDone(SourceId);
-					}
+					SetSourceDone(SourceId);
 				}
 			}
 		}
@@ -4006,14 +4034,37 @@ namespace Audio
 			if (!SourceInfo.bIsDone && SourceInfo.bIsStopping && SourceInfo.VolumeSourceDestination == 0.0f)
 			{
 				SourceInfo.bIsStopping = false;
-				SourceInfo.bIsDone = true;
-				SourceInfo.SourceListener->OnDone();
-				if (SourceInfo.AudioLink)
-				{
-					SourceInfo.AudioLink->OnSourceDone(SourceId);
-				}
+				SetSourceDone(SourceId);
 			}
+		}
+	}
 
+	void FMixerSourceManager::SetSourceDone(const int32 SourceId)
+	{
+		FSourceInfo& SourceInfo = SourceInfos[SourceId];
+
+		SourceInfo.bIsDone = true;
+
+		// Notify that we're now done with this source
+		if (SourceInfo.SourceListener)
+		{
+			SourceInfo.SourceListener->OnDone();
+		}
+
+		if (SourceInfo.AudioLink)
+		{
+			SourceInfo.AudioLink->OnSourceDone(SourceId);
+		}
+
+		if (SourceId >= NumLegacySources)
+		{
+			FGeneratorSourceState& State = GeneratorSourceState[SourceId - NumLegacySources];
+			if (State.Generator.IsValid())
+			{
+				State.Generator->OnEndGenerate();
+				State.Generator.Reset();
+			}
+			State.bSourceBusy = false;
 		}
 	}
 
@@ -4358,6 +4409,125 @@ namespace Audio
 			FPlatformStackWalk::ThreadStackWalkAndDump(StackTrace, StackTraceSize, 0, InThreadId);
 			UE_LOG(LogAudioMixer, Warning, TEXT("***** ThreadStackWalkAndDump for ThreadId(%lu) ******\n%s"), InThreadId, ANSI_TO_TCHAR(StackTrace));
 		}
+	}
+
+	int32 FMixerSourceManager::AllocateGeneratorSource(ISoundGeneratorRef InGenerator)
+	{
+		auto IsFree = [this](const FGeneratorSourceState& State)
+			{
+				return !State.bAllocated && !State.bSourceBusy;
+			};
+		const int32 GeneratorSourceIndex = GeneratorSourceState.IndexOfByPredicate(IsFree);
+		if (GeneratorSourceIndex != INDEX_NONE)
+		{
+			GeneratorSourceState[GeneratorSourceIndex].bAllocated = true;
+			GeneratorSourceState[GeneratorSourceIndex].bSourceBusy = true;
+			const int32 SourceId = GeneratorSourceIndex + NumLegacySources;
+			check(SourceId >= NumLegacySources && SourceId < NumTotalSources);
+			AudioMixerThreadMPSCCommand([this, SourceId, InGenerator]
+				{
+					static int32 PlayOrder = 1 << 31;
+
+					FSourceInfo& SourceInfo = SourceInfos[SourceId];
+					SourceInfo.bIsBusy = true;
+					SourceInfo.NumInputChannels = InGenerator->GetNumChannels();
+					SourceInfo.PlayOrder = PlayOrder++;
+
+					check(SourceInfo.NumInputChannels > 0);
+					GeneratorSourceState[SourceId - NumLegacySources].Generator = InGenerator;
+					InGenerator->OnBeginGenerate();
+
+					// Initialize the submix output source for this source id
+					FMixerSourceSubmixOutputBufferSettings SourceSubmixOutputResetSettings = {};
+					SourceSubmixOutputResetSettings.NumOutputChannels = MixerDevice->GetDeviceOutputChannels();
+					SourceSubmixOutputResetSettings.NumSourceChannels = SourceInfo.NumInputChannels;
+					SourceSubmixOutputBuffers[SourceId].Reset(SourceSubmixOutputResetSettings);
+
+					MixerDevice->Get2DChannelMap(SourceInfo.bIsVorbis, SourceSubmixOutputResetSettings.NumSourceChannels, SourceSubmixOutputResetSettings.NumOutputChannels, SourceInfo.bIsCenterChannelOnly, SourceInfo.ScratchChannelMap);
+					SourceSubmixOutputBuffers[SourceId].SetChannelMap(SourceInfo.ScratchChannelMap, SourceInfo.bIsCenterChannelOnly);
+
+					FMixerSubmixPtr SubmixPtr = MixerDevice->GetMasterSubmix().Pin();
+					if (SubmixPtr.IsValid())
+					{
+						SubmixPtr->AddOrSetSourceById(SourceId, 1.0f, EMixerSourceSubmixSendStage::PostDistanceAttenuation);
+					}
+
+					if (UseRenderScheduler())
+					{
+						GetRenderScheduler().AddStep(FAudioRenderStepId::FromWaveInstancePlayOrder(SourceInfo.PlayOrder), &SourceInfo);
+					}
+				}
+			);
+
+			return SourceId;
+		}
+		else
+		{
+			return INDEX_NONE;
+		}
+	}
+
+	void FMixerSourceManager::FreeGeneratorSource(const int32 SourceId)
+	{
+		const int32 GeneratorSourceIndex = SourceId - NumLegacySources;
+		check(SourceId >= NumLegacySources && SourceId < NumTotalSources && GeneratorSourceState[GeneratorSourceIndex].bAllocated);
+		GeneratorSourceState[GeneratorSourceIndex].bAllocated = false;
+		AudioMixerThreadMPSCCommand([this, SourceId, GeneratorSourceIndex]
+			{
+				FMixerSubmixPtr SubmixPtr = MixerDevice->GetMasterSubmix().Pin();
+				if (SubmixPtr.IsValid())
+				{
+					SubmixPtr->RemoveSourceById(SourceId);
+				}
+				ISoundGeneratorPtr& Generator = GeneratorSourceState[GeneratorSourceIndex].Generator;
+				if (GeneratorSourceState[GeneratorSourceIndex].bSourceBusy && ensure(Generator.IsValid()))
+				{
+					Generator->OnEndGenerate();
+					Generator.Reset();
+				}
+				ReleaseSource(SourceId);
+				GeneratorSourceState[GeneratorSourceIndex].bSourceBusy = false;
+			}
+		);
+	}
+
+	void FMixerSourceManager::PlayGeneratorSource(const int32 SourceId)
+	{
+		check(SourceId >= NumLegacySources && SourceId < NumTotalSources && GeneratorSourceState[SourceId - NumLegacySources].bAllocated);
+		AudioMixerThreadMPSCCommand([this, SourceId]
+			{
+				FSourceInfo& SourceInfo = SourceInfos[SourceId];
+				SourceInfo.bIsDone = false;
+				SourceInfo.bIsPlaying = true;
+				SourceInfo.bIsPaused = false;
+				SourceInfo.bIsActive = true;
+				SourceInfo.bEnableBaseSubmix = true;
+			}
+		);
+	}
+
+	void FMixerSourceManager::StopGeneratorSource(const int32 SourceId)
+	{
+		check(SourceId >= NumLegacySources && SourceId < NumTotalSources && GeneratorSourceState[SourceId - NumLegacySources].bAllocated);
+		AudioMixerThreadMPSCCommand([this, SourceId]
+			{
+				FSourceInfo& SourceInfo = SourceInfos[SourceId];
+				SourceInfo.bIsPlaying = false;
+				SourceInfo.bIsPaused = false;
+				SourceInfo.bIsActive = false;
+				SourceInfo.bIsStopping = false;
+				if (!SourceInfo.bIsDone)
+				{
+					SetSourceDone(SourceId);
+				}
+			}
+		);
+	}
+
+	bool FMixerSourceManager::IsGeneratorSourceDone(const int32 SourceId)
+	{
+		check(SourceId >= NumLegacySources && SourceId < NumTotalSources && GeneratorSourceState[SourceId - NumLegacySources].bAllocated);
+		return !GeneratorSourceState[SourceId - NumLegacySources].bSourceBusy;
 	}
 
 	void FMixerSourceManager::FSourceInfo::DoRenderStep()

@@ -262,7 +262,7 @@ namespace Metasound
 		FOnOutputChanged OnOutputChanged;
 		
 		/** Return the number of audio channels. */
-		UE_API int32 GetNumChannels() const;
+		UE_API virtual int32 GetNumChannels() const override;
 
 		//~ Begin FSoundGenerator
 		UE_API virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;

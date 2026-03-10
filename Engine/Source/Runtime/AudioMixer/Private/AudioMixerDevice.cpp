@@ -7,6 +7,7 @@
 #include "AudioAnalytics.h"
 #include "AudioBusSubsystem.h"
 #include "AudioDeviceNotificationSubsystem.h"
+#include "AudioMixerGeneratorSource.h"
 #include "AudioMixerSource.h"
 #include "AudioMixerSourceManager.h"
 #include "AudioMixerSourceDecode.h"
@@ -133,6 +134,13 @@ FAutoConsoleVariableRef CVarSubmixBufferListenerForceRegistration(
 	TEXT("au.SubmixBufferListenerForceRegistration"),
 	SubmixBufferListenerForceRegistrationCVar,
 	TEXT("If true, will force register the referenced submix when Registering a Submix Buffer Listener."),
+	ECVF_Default);
+
+static int32 AudioMixerGeneratorSourcesCVar = 0;
+FAutoConsoleVariableRef CVarAudioMixerGeneratorSources(
+	TEXT("au.NumGeneratorSources"),
+	AudioMixerGeneratorSourcesCVar,
+	TEXT("Sets number of generator sources available in the AudioMixer."),
 	ECVF_Default);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
@@ -1132,6 +1140,7 @@ namespace Audio
 
 				FSourceManagerInitParams SourceManagerInitParams;
 				SourceManagerInitParams.NumSources = GetMaxSources();
+				SourceManagerInitParams.NumGeneratorSources = AudioMixerGeneratorSourcesCVar;
 
 				AudioClock = 0.0;
 				AudioClockDelta = (double)OpenStreamParams.NumFrames / OpenStreamParams.SampleRate;
@@ -3701,6 +3710,11 @@ namespace Audio
 	int FMixerDevice::KickQueuedTasks(AudioTaskQueueId QueueId)
 	{
 		return Audio::KickQueuedTasks(QueueId);
+	}
+
+	TUniquePtr<IAudioMixerGeneratorSource> FMixerDevice::CreateGeneratorSource(ISoundGeneratorRef InGenerator)
+	{
+		return MakeUnique<FAudioMixerGeneratorSource>(*this, InGenerator);
 	}
 
 	double FAudioClockTimingData::GetInterpolatedAudioClock(const double InAudioClock, const double InAudioClockDelta) const
