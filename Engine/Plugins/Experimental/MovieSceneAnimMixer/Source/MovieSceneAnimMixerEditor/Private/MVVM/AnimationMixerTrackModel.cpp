@@ -111,12 +111,17 @@ void FAnimationMixerTrackModel::ForceUpdate()
 		{
 			if (ExistingModel && ExistingModel->GetLayer() == Layer)
 			{
+				// If the layer's child track state changed, discard the old model and create fresh
+				if (ExistingModel->HasChildTrack() != Layer->HasChildTrack())
+				{
+					break;
+				}
 				LayerModel = ExistingModel;
 				break;
 			}
 		}
 
-		// Create new layer model if not found
+		// Create new layer model if not found or if layer type changed
 		bool bNeedsLayout = false;
 		if (!LayerModel)
 		{
