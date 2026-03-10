@@ -782,7 +782,12 @@ void UMovieSceneCommonAnimationTrack::MatchSectionByBoneTransform(bool bMatchWit
 			FVector SecondTransformTranslation = SecondTransform.GetTranslation();
 			FQuat FirstTransformQuat = FirstTransform.GetRotation();
 			FQuat SecondTransformQuat = SecondTransform.GetRotation();
+
 			FirstTransformQuat.EnforceShortestArcWith(SecondTransformQuat);
+
+			FRotator FirstTransformRotation(FRotator::MakeFromEuler(EulerFromQuat(FirstTransformQuat, RotationOrder)));
+			FRotator SecondTransformRotation(FRotator::MakeFromEuler(EulerFromQuat(SecondTransformQuat, RotationOrder)));
+			SecondTransformRotation.SetClosestToMe(FirstTransformRotation);
 
 			if (!CurrentSection->bMatchTranslation)
 			{
@@ -796,28 +801,19 @@ void UMovieSceneCommonAnimationTrack::MatchSectionByBoneTransform(bool bMatchWit
 			}
 			FirstTransform.SetTranslation(FirstTransformTranslation);
 
-			// Selective rotation matching: decompose the delta between the two
-			// quaternions to Euler (the delta is small, avoiding gimbal lock),
-			// zero unmatched axes, and recompose.
-			FQuat DeltaQuat = SecondTransformQuat.Inverse() * FirstTransformQuat;
-			DeltaQuat.Normalize();
-			FVector DeltaEuler = EulerFromQuat(DeltaQuat, RotationOrder);
-
 			if (!CurrentSection->bMatchRotationYaw)
 			{
-				DeltaEuler.Z = 0.0;
+				FirstTransformRotation.Yaw = SecondTransformRotation.Yaw;
 			}
 			if (!CurrentSection->bMatchRotationPitch)
 			{
-				DeltaEuler.Y = 0.0;
+				FirstTransformRotation.Pitch = SecondTransformRotation.Pitch;
 			}
 			if (!CurrentSection->bMatchRotationRoll)
 			{
-				DeltaEuler.X = 0.0;
+				FirstTransformRotation.Roll = SecondTransformRotation.Roll;
 			}
-			FQuat AdjustedDelta = QuatFromEuler(DeltaEuler, RotationOrder);
-			FirstTransformQuat = SecondTransformQuat * AdjustedDelta;
-			FirstTransformQuat.Normalize();
+			FirstTransformQuat = QuatFromEuler(FirstTransformRotation.Euler(), RotationOrder);
 			FirstTransform.SetRotation(FirstTransformQuat);
 
 			// Below is the match but we need to use GetRelativeTransformReverse since Inverse doesn't work as expected.
@@ -853,7 +849,12 @@ void UMovieSceneCommonAnimationTrack::MatchSectionByBoneTransform(bool bMatchWit
 			FVector SecondTransformTranslation = SecondTransform.GetTranslation();
 			FQuat FirstTransformQuat = FirstTransform.GetRotation();
 			FQuat SecondTransformQuat = SecondTransform.GetRotation();
+
 			SecondTransformQuat.EnforceShortestArcWith(FirstTransformQuat);
+
+			FRotator FirstTransformRotation(FRotator::MakeFromEuler(EulerFromQuat(FirstTransformQuat, RotationOrder)));
+			FRotator SecondTransformRotation(FRotator::MakeFromEuler(EulerFromQuat(SecondTransformQuat, RotationOrder)));
+			FirstTransformRotation.SetClosestToMe(SecondTransformRotation);
 
 			if (!CurrentSection->bMatchTranslation)
 			{
@@ -867,25 +868,19 @@ void UMovieSceneCommonAnimationTrack::MatchSectionByBoneTransform(bool bMatchWit
 			}
 			SecondTransform.SetTranslation(SecondTransformTranslation);
 
-			FQuat DeltaQuat = FirstTransformQuat.Inverse() * SecondTransformQuat;
-			DeltaQuat.Normalize();
-			FVector DeltaEuler = EulerFromQuat(DeltaQuat, RotationOrder);
-
 			if (!CurrentSection->bMatchRotationYaw)
 			{
-				DeltaEuler.Z = 0.0;
+				SecondTransformRotation.Yaw = FirstTransformRotation.Yaw;
 			}
 			if (!CurrentSection->bMatchRotationPitch)
 			{
-				DeltaEuler.Y = 0.0;
+				SecondTransformRotation.Pitch = FirstTransformRotation.Pitch;
 			}
 			if (!CurrentSection->bMatchRotationRoll)
 			{
-				DeltaEuler.X = 0.0;
+				SecondTransformRotation.Roll = FirstTransformRotation.Roll;
 			}
-			FQuat AdjustedDelta = QuatFromEuler(DeltaEuler, RotationOrder);
-			SecondTransformQuat = FirstTransformQuat * AdjustedDelta;
-			SecondTransformQuat.Normalize();
+			SecondTransformQuat = QuatFromEuler(SecondTransformRotation.Euler(), RotationOrder);
 			SecondTransform.SetRotation(SecondTransformQuat);
 
 			//GetRelativeTransformReverse returns this(-1)* Other, and parameter is Other.
