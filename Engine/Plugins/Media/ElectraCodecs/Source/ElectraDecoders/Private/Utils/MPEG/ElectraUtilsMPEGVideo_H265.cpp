@@ -21,7 +21,7 @@ namespace ElectraDecodersUtil
 				uint32 MaxLumaPs = 0;
 				switch(InGeneralLevelIdc)
 				{
-					#define LEVEL(a,b) a*30+b
+					#define LEVEL(a,b) a*30+(b*3)
 					case LEVEL(1,0):	MaxLumaPs = 36864;		break;
 					case LEVEL(2,0):	MaxLumaPs = 122880;		break;
 					case LEVEL(2,1):	MaxLumaPs = 245760;		break;
@@ -333,7 +333,7 @@ namespace ElectraDecodersUtil
 				fi.Append(TEXT(" Profile"));
 				if (InLevelIDC)
 				{
-					fi.Append(FString::Printf(TEXT(", level %d.%d"), InLevelIDC/30, InLevelIDC%30));
+					fi.Append(FString::Printf(TEXT(", level %d.%d"), InLevelIDC/30, (InLevelIDC%30)/3));
 				}
 				else
 				{
@@ -1712,12 +1712,16 @@ namespace ElectraDecodersUtil
 								return false;
 							}
 						}
-						else if (sps.num_short_term_ref_pic_sets > 1)
+						else if (sps.num_short_term_ref_pic_sets)
 						{
 							const uint32 NumBits = FMath::CeilLogTwo(sps.num_short_term_ref_pic_sets);
 							OutSlice.short_term_ref_pic_set_idx = br.GetBits(NumBits);
 							RANGE_CHECK_FAILURE((int32)OutSlice.short_term_ref_pic_set_idx < sps.num_short_term_ref_pic_sets, TEXT("short_term_ref_pic_set_idx"));
 							OutSlice.st_ref_pic_set = sps.st_ref_pic_set[OutSlice.short_term_ref_pic_set_idx];
+						}
+						else
+						{
+							RANGE_CHECK_FAILURE(false, TEXT("sps.num_short_term_ref_pic_sets is 0"));
 						}
 						uint64 NumBitsRemainingAfter = br.GetRemainingBits();
 						OutSlice.NumBitsForShortTermRefs = NumBitsRemainingBefore - NumBitsRemainingAfter;

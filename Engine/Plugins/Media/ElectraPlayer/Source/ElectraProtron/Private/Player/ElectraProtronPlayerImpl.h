@@ -643,7 +643,7 @@ private:
 		bool CreateDecoder();
 		void DestroyDecoder();
 		void DecodeOneFrame();
-		void HandleOutputFrame();
+		bool HandleOutputFrame();
 		void FlushForEndOrLooping();
 		void PerformFlush();
 

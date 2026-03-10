@@ -85,7 +85,8 @@ uint32 FElectraProtronPlayer::FImpl::FDecoderThread::Run()
 			PerformFlush();
 			FlushedSignal->Signal();
 		}
-		HandleOutputFrame();
+		while(HandleOutputFrame())
+		{}
 
 		// If an error occurred, do not do anything to make matters worse.
 		// Just wait for the player to be closed.
@@ -760,12 +761,13 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::StepTrackIterator()
 }
 
 
-void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
+bool FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 {
 	if (!DecoderInstance.IsValid())
 	{
-		return;
+		return false;
 	}
+	bool bGetNext = false;
 
 	// If we still have unhandled output, do not get new output yet.
 	if (!CurrentDecoderOutput.IsValid())
@@ -779,7 +781,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 			if (!Out.IsValid())
 			{
 				// No output although advertised?
-				return;
+				return false;
 			}
 			if (DecoderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video) && Out->GetType() == IElectraDecoderOutput::EType::Video)
 			{
@@ -793,14 +795,14 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 			if (Out.IsValid())
 			{
 				Out.Reset();
-				return;
+				return false;
 			}
 			// Find the matching input sample
 			if (!InDecoderInput.RemoveAndCopyValue(CurrentDecoderOutput->GetUserValue(), InputForCurrentDecoderOutput))
 			{
 				check(!"no input for this output?");
 				CurrentDecoderOutput.Reset();
-				return;
+				return false;
 			}
 		}
 		else if (OutputStatus == IElectraDecoder::EOutputStatus::EndOfData)
@@ -985,6 +987,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 				}
 				CurrentDecoderOutput.Reset();
 				InputForCurrentDecoderOutput.Reset();
+				bGetNext = true;
 			}
 		}
 		else if (DecoderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio))
@@ -1100,6 +1103,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 			}
 		}
 	}
+	return bGetNext;
 }
 
 

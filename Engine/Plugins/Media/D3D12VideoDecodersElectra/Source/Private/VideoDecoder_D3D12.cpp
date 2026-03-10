@@ -1013,6 +1013,8 @@ bool FD3D12VideoDecoder::CreateDPB(TSharedPtr<FDecodedPictureBuffer, ESPMode::Th
 bool FD3D12VideoDecoder::PrepareBitstreamBuffer(const TSharedPtr<FFrameDecodeResource, ESPMode::ThreadSafe>& InFrameDecodeResourceToPrepare, uint32 InMaxInputBufferSize)
 {
 	check(InFrameDecodeResourceToPrepare);
+	// Align to 256KiB multiples to reduce the number of times this needs to be marginally enlarged.
+	InMaxInputBufferSize = Align(InMaxInputBufferSize, 1024*256);
 	if (InFrameDecodeResourceToPrepare && (!InFrameDecodeResourceToPrepare->D3DBitstreamBuffer.IsValid() || InFrameDecodeResourceToPrepare->D3DBitstreamBufferAllocatedSize < InMaxInputBufferSize))
 	{
 		InFrameDecodeResourceToPrepare->D3DBitstreamBuffer.SafeRelease();

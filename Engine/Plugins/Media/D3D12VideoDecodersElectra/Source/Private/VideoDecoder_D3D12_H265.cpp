@@ -286,7 +286,7 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H265::DecodeAccessUnit(const F
 				// for this stream (the largest resolution).
 				const int32 Width = (int32) DecodeSupport.Width;
 				const int32 Height = (int32) DecodeSupport.Height;
-				const int32 NumFrames = spsPtr->GetDPBSize() + 2;	// 1 extra for the current frame that's not in the DPB yet, and 1 extra that acts as a 'missing' frame.
+				const int32 NumFrames = DPBSize + 2;	// 1 extra for the current frame that's not in the DPB yet, and 1 extra that acts as a 'missing' frame.
 				if (!CreateDPB(DPB, Width, Height, GetFrameAlignment(), NumFrames))
 				{
 					return IElectraDecoder::EDecoderError::Error;
@@ -298,7 +298,34 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H265::DecodeAccessUnit(const F
 					return IElectraDecoder::EDecoderError::Error;
 				}
 			}
+			// Remember the type of IRAP (see below).
+			BitstreamParamsH265.AssociatedIRAP = SliceInfos[0].NalUnitType;
+			++BitstreamParamsH265.IRAPCount;
 		}
+		/*
+			Filter out any RASL pictures for which the associated IRAP, that is the first coded picture, is a CRA or BLA.
+
+			We do this because the DXVA HEVC spec states:
+				"The host decoder is recommended to send only decodable pictures to accelerator. For example, when the associated IRAP picture
+				is a BLA picture or is a CRA picture that is the first coded picture in the bitstream, the host decoder is recommended not to
+				send the associated RASL pictures to accelerator if any such RASL pictures are present in the bitstream. 
+				However, the accelerator shall be robust enough to handle any non-decodable pictures."
+
+			And the "However" statement does not hold true. There are accelerators where sending down these pictures will produce
+			garbage frames. So we need to filter them out.
+		*/
+		if (BitstreamParamsH265.IRAPCount <= 1 && (BitstreamParamsH265.AssociatedIRAP == 21 || BitstreamParamsH265.AssociatedIRAP == 16 || BitstreamParamsH265.AssociatedIRAP == 17 || BitstreamParamsH265.AssociatedIRAP == 18))
+		{
+			for(int32 i=0; i<SliceInfos.Num(); ++i)
+			{
+				if (SliceInfos[i].Header.NalUnitType == 8 || SliceInfos[i].Header.NalUnitType == 9)
+				{
+					SliceInfos.RemoveAt(i);
+					--i;
+				}
+			}
+		}
+
 		IElectraDecoder::EDecoderError Error = DecodeSlicesH265(InInputAccessUnit, SliceInfos, *spsPtr, *ppsPtr);
 		// When the frame was decoded and there is an EOS/EOB NALU present we need to apply it now.
 		if (Error == IElectraDecoder::EDecoderError::None && SequenceEnd == ESequenceEnd::AtEnd)
@@ -326,6 +353,8 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H265::SendEndOfData()
 	TArray<ElectraDecodersUtil::MPEG::H265::FDecodedPictureBuffer::FDPBOutputFrame> OutputFrames;
 	BitstreamParamsH265.DPB.Flush(OutputFrames);
 	BitstreamParamsH265.bIsFirstInSequence = true;
+	BitstreamParamsH265.AssociatedIRAP = -1;
+	BitstreamParamsH265.IRAPCount = 0;
 	return HandleOutputListH265(OutputFrames);
 }
 
@@ -348,8 +377,11 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H265::Flush()
 
 IElectraDecoder::EDecoderError FD3D12VideoDecoder_H265::DecodeSlicesH265(const FInputAccessUnit& InInputAccessUnit, const TArray<FBitstreamParamsH265::FSliceDecodeInfo>& InSliceInfos, const ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet& InSequenceParameterSet, const ElectraDecodersUtil::MPEG::H265::FPictureParameterSet& InPictureParameterSet)
 {
-	// The caller needs to make sure we do not get called without slices
-	check(InSliceInfos.Num());
+	// When there are no slices we are done.
+	if (InSliceInfos.IsEmpty())
+	{
+		return IElectraDecoder::EDecoderError::None;
+	}
 
 	if (!VideoDecoderSync.IsValid())
 	{
@@ -474,14 +506,14 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H265::DecodeSlicesH265(const F
 	{
 		uint32 SliceSize = 3 + InSliceInfos[ns].NumBytesInSlice;
 		input.SliceHeaders[ns].BSNALunitDataLocation = BufferPtr - BufferBase;
-		input.SliceHeaders[ns].SliceBytesInBuffer = Align(SliceSize, 128);
+		input.SliceHeaders[ns].SliceBytesInBuffer = SliceSize;
 		input.SliceHeaders[ns].wBadSliceChopping = 0;
 		*BufferPtr++ = 0;
 		*BufferPtr++ = 0;
 		*BufferPtr++ = 1;
 		FMemory::Memcpy(BufferPtr, InSliceInfos[ns].NalUnitStartAddress, InSliceInfos[ns].NumBytesInSlice);
 		BufferPtr += InSliceInfos[ns].NumBytesInSlice;
-		if (SliceSize != input.SliceHeaders[ns].SliceBytesInBuffer)
+		if (SliceSize != Align(SliceSize, 128))
 		{
 			uint32 PaddingSize = 128 - (SliceSize & 127);
 			FMemory::Memzero(BufferPtr, PaddingSize);
@@ -557,7 +589,6 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H265::DecodeSlicesH265(const F
 	pp.tiles_enabled_flag = InPictureParameterSet.tiles_enabled_flag;
 	pp.entropy_coding_sync_enabled_flag = InPictureParameterSet.entropy_coding_sync_enabled_flag;
 	pp.uniform_spacing_flag = InPictureParameterSet.uniform_spacing_flag;
-	pp.loop_filter_across_tiles_enabled_flag = InPictureParameterSet.loop_filter_across_tiles_enabled_flag;
 	pp.pps_loop_filter_across_slices_enabled_flag = InPictureParameterSet.pps_loop_filter_across_slices_enabled_flag;
 	pp.deblocking_filter_override_enabled_flag = InPictureParameterSet.deblocking_filter_override_enabled_flag;
 	pp.pps_deblocking_filter_disabled_flag = InPictureParameterSet.pps_deblocking_filter_disabled_flag;
@@ -570,6 +601,7 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H265::DecodeSlicesH265(const F
 	pp.pps_cr_qp_offset = (CHAR) InPictureParameterSet.pps_cr_qp_offset;
 	if (InPictureParameterSet.tiles_enabled_flag)
 	{
+		pp.loop_filter_across_tiles_enabled_flag = InPictureParameterSet.loop_filter_across_tiles_enabled_flag;
 		// CAUTION: The maximum number of tiles in the structure is set to accommodate
 		//          at most level 6.3 with 20x22 tiles. Level 7 and higher allows for 40x44 !!
 		check(InPictureParameterSet.num_tile_columns_minus1 < 20);

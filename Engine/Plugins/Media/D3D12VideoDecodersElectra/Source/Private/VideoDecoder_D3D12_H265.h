@@ -34,6 +34,8 @@ private:
 			PPSs.Empty();
 			CurrentCSD.Empty();
 			DPB.Reset();
+			AssociatedIRAP = -1;
+			IRAPCount = 0;
 			bIsFirstInSequence = true;
 		}
 		struct FSliceDecodeInfo
@@ -55,6 +57,8 @@ private:
 		TMap<uint32, ElectraDecodersUtil::MPEG::H265::FPictureParameterSet> PPSs;
 		TArray<uint8> CurrentCSD;
 		ElectraDecodersUtil::MPEG::H265::FDecodedPictureBuffer DPB;
+		int32 AssociatedIRAP = -1;
+		int32 IRAPCount = 0;
 		bool bIsFirstInSequence = true;
 	};
 
