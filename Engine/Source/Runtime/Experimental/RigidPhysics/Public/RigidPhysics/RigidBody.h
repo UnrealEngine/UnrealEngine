@@ -68,12 +68,12 @@ namespace UE::Physics
 			return BodyRaw->IsActive();
 		}
 
-		void Activate()
+		void Activate() requires CIsGameContext<FContext>
 		{
 			BodyRaw->Activate();
 		}
 
-		void Deactivate()
+		void Deactivate() requires CIsGameContext<FContext>
 		{
 			BodyRaw->Deactivate();
 		}
@@ -103,17 +103,17 @@ namespace UE::Physics
 			return BodyRaw->GetShape(InShapeIndex);
 		}
 
-		TRigidShapeInstancePtr<FContext> CreateShape(const FRigidShapeInstanceSetup& InSetup)
+		TRigidShapeInstancePtr<FContext> CreateShape(const FRigidShapeInstanceSetup& InSetup) requires CIsGameContext<FContext>
 		{
 			return BodyRaw->CreateShape(InSetup);
 		}
 
-		UE_RIGIDPHYSICS_LEGACY_API TRigidShapeInstancePtr<FContext> CreateShape(TUniquePtr<Chaos::FPerShapeData>&& InShapeData)
+		UE_RIGIDPHYSICS_LEGACY_API TRigidShapeInstancePtr<FContext> CreateShape(TUniquePtr<Chaos::FPerShapeData>&& InShapeData) requires CIsGameContext<FContext>
 		{
 			return BodyRaw->CreateShape(MoveTemp(InShapeData));
 		}
 
-		void DestroyShape(const TRigidShapeInstancePtr<FContext>& InShape, bool bWakeTouching = true)
+		void DestroyShape(const TRigidShapeInstancePtr<FContext>& InShape, bool bWakeTouching = true) requires CIsGameContext<FContext>
 		{
 			BodyRaw->DestroyShape(InShape.Get(), bWakeTouching);
 		}

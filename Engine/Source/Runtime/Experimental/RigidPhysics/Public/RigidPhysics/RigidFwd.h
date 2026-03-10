@@ -149,6 +149,9 @@ namespace UE::Physics
 	using FRigidContextGameRO = TRigidContext<ERigidContextType::Game, ERigidLockType::ReadOnly>;
 	using FRigidContextGameRW = TRigidContext<ERigidContextType::Game, ERigidLockType::ReadWrite>;
 	using FRigidContextSimRW = TRigidContext<ERigidContextType::Sim, ERigidLockType::ReadWrite>;
+
+	template <typename ContextType>
+	concept CIsGameContext = ContextType::ContextType == ERigidContextType::Game;
 } // namespace UE::Physics
 
 //

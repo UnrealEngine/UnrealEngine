@@ -67,12 +67,12 @@ namespace UE::Physics
 			ConstraintRaw->Activate();
 		}
 
-		void SetBodies(const TRigidBodyPtr<ContextType>& Body0, const TRigidBodyPtr<ContextType>& Body1)
+		void SetBodies(const TRigidBodyPtr<ContextType>& Body0, const TRigidBodyPtr<ContextType>& Body1) requires CIsGameContext<FContext>
 		{
 			ConstraintRaw->SetBodies(Body0.Get(), Body1.Get());
 		}
 
-		void SetJointTransforms(const FTransform3d& InTransform0, const FTransform3d& InTransform1)
+		void SetJointTransforms(const FTransform3d& InTransform0, const FTransform3d& InTransform1) requires CIsGameContext<FContext>
 		{
 			ConstraintRaw->SetJointTransforms(InTransform0, InTransform1);
 		}

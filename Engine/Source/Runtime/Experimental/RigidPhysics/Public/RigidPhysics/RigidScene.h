@@ -54,22 +54,22 @@ namespace UE::Physics
 			return SceneRaw->GetGeometryCollection(InGeometryCollectionId);
 		}
 
-		void RegisterModifier(IRigidSceneModifier* Modifier)
+		void RegisterModifier(IRigidSceneModifier* Modifier) requires CIsGameContext<FContext>
 		{
 			SceneRaw->RegisterModifier(Modifier);
 		}
 
-		void UnregisterModifier(IRigidSceneModifier* Modifier)
+		void UnregisterModifier(IRigidSceneModifier* Modifier) requires CIsGameContext<FContext>
 		{
 			SceneRaw->UnregisterModifier(Modifier);
 		}
 
-		TRigidBodyPtr<FContext> CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType)
+		TRigidBodyPtr<FContext> CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType) requires CIsGameContext<FContext>
 		{
 			return SceneRaw->CreateBody(InName, InMovementType);
 		}
 
-		void DestroyBody(TRigidBodyPtr<FContext>&& InBody)
+		void DestroyBody(TRigidBodyPtr<FContext>&& InBody) requires CIsGameContext<FContext>
 		{
 			if (InBody.IsValid())
 			{
@@ -78,23 +78,23 @@ namespace UE::Physics
 			}
 		}
 
-		TRigidGeometryCollectionPtr<FContext> CreateGeometryCollection(const FRigidDebugName& InName, const FSimulationParameters& InParameters)
+		TRigidGeometryCollectionPtr<FContext> CreateGeometryCollection(const FRigidDebugName& InName, const FSimulationParameters& InParameters) requires CIsGameContext<FContext>
 		{
 			return SceneRaw->CreateGeometryCollection(InName, InParameters);
 		}
 
-		void DestroyGeometryCollection(TRigidGeometryCollectionPtr<ContextType>&& InGC)
+		void DestroyGeometryCollection(TRigidGeometryCollectionPtr<ContextType>&& InGC) requires CIsGameContext<FContext>
 		{
 			SceneRaw->DestroyGeometryCollection(InGC.Get());
 			InGC.Reset();
 		}
 
-		TJointConstraint6DOFPtr<FContext> CreateJointConstraint6DOF()
+		TJointConstraint6DOFPtr<FContext> CreateJointConstraint6DOF() requires CIsGameContext<FContext>
 		{
 			return SceneRaw->CreateJointConstraint6DOF();
 		}
 
-		void DestroyJointConstraint(TJointConstraint6DOFPtr<FContext>&& InConstraint)
+		void DestroyJointConstraint(TJointConstraint6DOFPtr<FContext>&& InConstraint) requires CIsGameContext<FContext>
 		{
 			if (InConstraint.IsValid())
 			{
@@ -113,7 +113,7 @@ namespace UE::Physics
 			return SceneRaw->Query(QueryDesc, OutHits);
 		}
 
-		void Tick(float Dt)
+		void Tick(float Dt) requires CIsGameContext<FContext>
 		{
 			SceneRaw->Tick(Dt);
 		}
