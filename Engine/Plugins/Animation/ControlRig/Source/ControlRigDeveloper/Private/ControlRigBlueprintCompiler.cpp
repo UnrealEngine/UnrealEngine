@@ -77,5 +77,6 @@ void FControlRigBlueprintCompilerContext::CopyTermDefaultsToDefaultObject(UObjec
 
 		ControlRig->DrawContainer = ControlRigBlueprint->URigVMBlueprint::GetDrawContainer();
 		ControlRig->Influences = ControlRigBlueprint->Influences;
+		ControlRig->RigModuleSettings = ControlRigBlueprint->RigModuleSettings;
 	}
 }

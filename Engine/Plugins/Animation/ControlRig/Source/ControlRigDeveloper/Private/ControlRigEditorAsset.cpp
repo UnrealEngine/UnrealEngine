@@ -2442,6 +2442,13 @@ void IControlRigEditorAssetInterface::PropagateHierarchyFromBPToInstances() cons
 			}
 			else
 			{
+				if (InstanceRig->HasAnyFlags(RF_ClassDefaultObject))
+				{
+					InstanceRig->PostInitInstanceIfRequired();
+					InstanceRig->GetHierarchy()->CopyHierarchy(GetHierarchy());
+					InstanceRig->HierarchySettings = GetHierarchySettings();
+					UpdateElementKeyRedirector(InstanceRig);
+				}
 				InstanceRig->Initialize(true);
 			}
 		}
