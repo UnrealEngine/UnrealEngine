@@ -16,6 +16,7 @@ public:
 	bool Initialize(const uint32 InBufferDepthMs, const uint32 InClockRate);
 	void EnqueuePacket(FRtpPacket InPacket);
 	bool DequeueIfReady(FRtpPacket& OutPacket);
+	void SetTargetBufferDepth(float InDepthSeconds);
 
 private:
 	void CompactPacketBuffer();
@@ -23,14 +24,13 @@ private:
 	void ResetBuffer();
 	void ResetPacing();
 
-	static constexpr double BufferLevelGain = 0.02;
+	static constexpr float BufferLevelGain = 0.02f;
 
 	// Configuration
 	uint32 ClockRate = 0;
 	bool bInitialized = false;
-	uint32 PacketBufferDepthMs = 0;
-	double PacketBufferDepthSeconds = 0.0;
-	
+	float PacketBufferDepthSeconds = 0.0f;
+
 	// Buffer
 	TArray<FRtpPacket> PacketBuffer;
 	int32 QueueIndex = 0;
@@ -40,7 +40,7 @@ private:
 	double FillStartTimeSeconds = 0.0;
 
 	// Frame Pacing
-	double EstimatedFrameIntervalSeconds = 0.0;
+	float EstimatedFrameIntervalSeconds = 0.0f;
 	double NextReleaseTimeSeconds = 0.0;
 	int32 QueuedFrameCount = 0;
 

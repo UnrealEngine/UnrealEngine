@@ -3,6 +3,7 @@
 #pragma once
 
 #include "RTP/RtpJitterBuffer.h"
+#include "RTP/RtpJitterEstimator.h"
 #include "RtspMediaConstants.h"
 #include "RtspMediaDefaults.h"
 #include "RtspMessage.h"
@@ -21,7 +22,9 @@ struct FSdpSession;
 
 struct FRtspClientConfiguration
 {
+	bool bJitterBufferAutoAdjust = RtspMedia::Default::bJitterBufferAutoAdjust;
 	uint32 JitterBufferDepthMs = RtspMedia::Default::JitterBufferDepthMs;
+	float JitterBufferObservationWindowSeconds = RtspMedia::Default::JitterBufferObservationWindowSeconds;
 	int32 SocketBufferSizeBytes = RtspMedia::Default::SocketBufferSizeBytes;
 	float RequestTimeoutSeconds = RtspMedia::Default::RequestTimeoutSeconds;
 	FRtspTransportConfiguration::TransportProtocol TransportProtocol = FRtspTransportConfiguration::TransportProtocol::TCP;
@@ -147,4 +150,5 @@ private:
 
 	// Network jitter handling
 	TUniquePtr<FRtpJitterBuffer> JitterBuffer;
+	TUniquePtr<FRtpJitterEstimator> JitterEstimator;
 };

@@ -15,15 +15,14 @@ bool FRtpJitterBuffer::Initialize(const uint32 InBufferDepthMs, const uint32 InC
 	}
 
 	ClockRate = InClockRate;
-	PacketBufferDepthMs = InBufferDepthMs;
-	PacketBufferDepthSeconds = PacketBufferDepthMs / 1000.0;
+	PacketBufferDepthSeconds = InBufferDepthMs / 1000.0f;
 
 	ResetBuffer();
 	ResetPacing();
 
 	bInitialized = true;
-	
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Initialized RTP jitter buffer with buffer depth (ms): %u Clock rate: %u"), PacketBufferDepthMs, ClockRate);
+
+	UE_LOG(LogRtspMedia, Verbose, TEXT("Initialized RTP jitter buffer with buffer depth: %.1fms Clock rate: %u"), PacketBufferDepthSeconds * 1000.0f, ClockRate);
 	return true;
 }
 
@@ -53,7 +52,7 @@ void FRtpJitterBuffer::EnqueuePacket(FRtpPacket InPacket)
 		TEXT("RTP jitter buffer enqueuing packet with sequence number: %u RTP timestamp: %u"),
 		InPacket.Header.SequenceNumber,
 		InPacket.Header.Timestamp);
-	
+
 	PacketBuffer.Emplace(MoveTemp(InPacket));
 
 	LastEnqueuedTimestamp = Timestamp;
@@ -66,7 +65,7 @@ bool FRtpJitterBuffer::DequeueIfReady(FRtpPacket& OutPacket)
 	{
 		return false;
 	}
-	
+
 	if (PacketBuffer.IsEmpty())
 	{
 		return false;
@@ -78,13 +77,13 @@ bool FRtpJitterBuffer::DequeueIfReady(FRtpPacket& OutPacket)
 		ResetPacing();
 		return false;
 	}
-	
+
 	const double Now = FPlatformTime::Seconds();
 
 	FRtpPacket& FirstPacket = PacketBuffer[QueueIndex];
 
 	// Skip buffer filling and pacing if the configured packet buffer depth is 0
-	if (PacketBufferDepthMs > 0)
+	if (PacketBufferDepthSeconds > 0.0f)
 	{
 		if (bFilling)
 		{
@@ -92,7 +91,7 @@ bool FRtpJitterBuffer::DequeueIfReady(FRtpPacket& OutPacket)
 			{
 				return false;
 			}
-		
+
 			if (Now - FillStartTimeSeconds < PacketBufferDepthSeconds)
 			{
 				return false;
@@ -108,34 +107,39 @@ bool FRtpJitterBuffer::DequeueIfReady(FRtpPacket& OutPacket)
 		if (!bSameTimestamp)
 		{
 			// If it's not release time yet, abort.
-			if (EstimatedFrameIntervalSeconds > 0.0 && Now < NextReleaseTimeSeconds)
+			if (EstimatedFrameIntervalSeconds > 0.0f && Now < NextReleaseTimeSeconds)
 			{
 				return false;
 			}
 
-			// Calculate the initial estimated frame interval and target frame count if not set 
-			if (EstimatedFrameIntervalSeconds == 0.0 && QueuedFrameCount >= 2)
+			// Calculate the initial estimated frame interval and target frame count if not set
+			if (EstimatedFrameIntervalSeconds == 0.0f && QueuedFrameCount >= 2)
 			{
 				// The cast to int32 is intentional for wraparound safety.
 				const int32 Span = static_cast<int32>(PacketBuffer.Last().Header.Timestamp - FirstPacket.Header.Timestamp);
-				EstimatedFrameIntervalSeconds = (static_cast<double>(Span) / ClockRate) / (QueuedFrameCount - 1);
+				// A non-positive span can occur if all buffered packets share the same RTP timestamp.
+				// Skip estimation and defer to the next dequeue attempt when more data is available.
+				if (Span > 0)
+				{
+					EstimatedFrameIntervalSeconds = (static_cast<float>(Span) / ClockRate) / (QueuedFrameCount - 1);
+				}
 			}
 
 			// Adjust the estimated frame interval for any deviation from the previously calculated frame interval
-			if (EstimatedFrameIntervalSeconds > 0.0)
+			if (EstimatedFrameIntervalSeconds > 0.0f)
 			{
-				const double TargetFrameCount = PacketBufferDepthSeconds / EstimatedFrameIntervalSeconds;
-				
+				const float TargetFrameCount = PacketBufferDepthSeconds / EstimatedFrameIntervalSeconds;
+
 				// Normalized deviation of actual queued frame count vs the target frame count
-				const double Error = (static_cast<double>(QueuedFrameCount) - TargetFrameCount) / TargetFrameCount;
+				const float Error = (static_cast<float>(QueuedFrameCount) - TargetFrameCount) / TargetFrameCount;
 
 				// Prevent the adjustment from becoming negative when an extreme burst of packets is present in the buffer.
-				const double Adjustment = FMath::Max(1.0 - BufferLevelGain * Error, BufferLevelGain);
-				
+				const float Adjustment = FMath::Max(1.0f - BufferLevelGain * Error, BufferLevelGain);
+
 				// Adjust the estimated frame interval by the error to bring it closer to the actual frame interval
 				EstimatedFrameIntervalSeconds *= Adjustment;
 			}
-			
+
 			// We will release now so compute the next release time
 			NextReleaseTimeSeconds += EstimatedFrameIntervalSeconds;
 		}
@@ -145,14 +149,14 @@ bool FRtpJitterBuffer::DequeueIfReady(FRtpPacket& OutPacket)
 	{
 		--QueuedFrameCount;
 	}
-	
+
 	UE_LOG(
 		LogRtspMedia,
-		VeryVerbose, 
+		VeryVerbose,
 		TEXT("Dequeuing RTP packet from jitter buffer. Sequence Number: %u Timestamp: %u"),
 		FirstPacket.Header.SequenceNumber,
 		FirstPacket.Header.Timestamp);
-		
+
 	bFirstPacketDequeued = true;
 	LastDequeuedTimestamp = FirstPacket.Header.Timestamp;
 	OutPacket = MoveTemp(FirstPacket);
@@ -160,6 +164,18 @@ bool FRtpJitterBuffer::DequeueIfReady(FRtpPacket& OutPacket)
 	CompactPacketBuffer();
 
 	return true;
+}
+
+void FRtpJitterBuffer::SetTargetBufferDepth(float InDepthSeconds)
+{
+	const float PreviousDepthSeconds = PacketBufferDepthSeconds;
+	PacketBufferDepthSeconds = FMath::Max(InDepthSeconds, 0.0f);
+
+	if (!FMath::IsNearlyEqual(PacketBufferDepthSeconds, PreviousDepthSeconds, 0.001f))
+	{
+		UE_LOG(LogRtspMedia, Verbose, TEXT("Jitter buffer depth updated: %.1fms -> %.1fms"),
+			PreviousDepthSeconds * 1000.0f, PacketBufferDepthSeconds * 1000.0f);
+	}
 }
 
 int32 FRtpJitterBuffer::NumQueuedPackets() const
@@ -190,7 +206,7 @@ void FRtpJitterBuffer::ResetBuffer()
 
 void FRtpJitterBuffer::ResetPacing()
 {
-	EstimatedFrameIntervalSeconds = 0.0;
+	EstimatedFrameIntervalSeconds = 0.0f;
 	bFilling = true;
 	FillStartTimeSeconds = 0.0;
 	bFirstPacketDequeued = false;

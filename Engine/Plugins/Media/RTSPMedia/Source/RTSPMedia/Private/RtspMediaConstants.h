@@ -18,7 +18,9 @@ namespace RtspMedia
 		inline const FName AutoReconnect("AutoReconnect");
 		inline const FName DecoderBufferSize("DecoderBufferSize");
 		inline const FName DecoderPollIntervalMs("DecoderPollIntervalMs");
+		inline const FName JitterBufferAutoAdjust("JitterBufferAutoAdjust");
 		inline const FName JitterBufferDepthMs("JitterBufferDepthMs");
+		inline const FName JitterBufferObservationWindowSeconds("JitterBufferObservationWindowSeconds");
 		inline const FName MaxFragmentBufferSize("MaxFragmentBufferSize");
 		inline const FName MaxQueuedVideoSamples("MaxQueuedVideoSamples");
 		inline const FName MaxReconnectAttempts("MaxReconnectAttempts");

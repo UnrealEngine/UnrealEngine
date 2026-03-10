@@ -67,10 +67,12 @@ bool FRtspMediaPlayer::Open(const FString& InUrl, const IMediaOptions* InOptions
 	const int64 MaxQueuedVideoSamplesOption = InOptions->GetMediaOption(RtspMedia::Option::MaxQueuedVideoSamples, static_cast<int64>(RtspMedia::Default::MaxQueuedVideoSamples));
 	Samples = MakeUnique<FMediaSamples>(RtspMedia::Default::MaxQueuedAudioSamples, static_cast<int32>(FMath::Clamp(MaxQueuedVideoSamplesOption, 2, 16)));
 
-	const double RequestTimeoutSecondsOption = InOptions->GetMediaOption(RtspMedia::Option::RequestTimeoutSeconds, static_cast<double>(RtspMedia::Default::RequestTimeoutSeconds));
+	const double RequestTimeoutSecondsOption = InOptions->GetMediaOption(RtspMedia::Option::RequestTimeoutSeconds, RtspMedia::Default::RequestTimeoutSeconds);
 	const int64 SocketBufferSizeKbOption = InOptions->GetMediaOption(RtspMedia::Option::SocketBufferSize, static_cast<int64>(RtspMedia::Default::SocketBufferSizeKb));
 	const int64 TransportProtocolOption = InOptions->GetMediaOption(RtspMedia::Option::TransportProtocol, static_cast<int64>(RtspMedia::Default::TransportProtocol));
 	const int64 JitterBufferDepthMsOption = InOptions->GetMediaOption(RtspMedia::Option::JitterBufferDepthMs, static_cast<int64>(RtspMedia::Default::JitterBufferDepthMs));
+	const bool bJitterBufferAutoAdjustOption = InOptions->GetMediaOption(RtspMedia::Option::JitterBufferAutoAdjust, RtspMedia::Default::bJitterBufferAutoAdjust);
+	const double JitterBufferObservationWindowSecondsOption = InOptions->GetMediaOption(RtspMedia::Option::JitterBufferObservationWindowSeconds, RtspMedia::Default::JitterBufferObservationWindowSeconds);
 
 	RtspClientConfiguration = MakeUnique<FRtspClientConfiguration>();
 	RtspClientConfiguration->Url = InUrl;
@@ -78,6 +80,8 @@ bool FRtspMediaPlayer::Open(const FString& InUrl, const IMediaOptions* InOptions
 	RtspClientConfiguration->SocketBufferSizeBytes = static_cast<int32>(FMath::Clamp(SocketBufferSizeKbOption, 128, 4096) * 1024);
 	RtspClientConfiguration->TransportProtocol = static_cast<FRtspTransportConfiguration::TransportProtocol>(FMath::Clamp(TransportProtocolOption, 0, 1));
 	RtspClientConfiguration->JitterBufferDepthMs = static_cast<uint32>(FMath::Clamp(JitterBufferDepthMsOption, 0, 5000));
+	RtspClientConfiguration->bJitterBufferAutoAdjust = bJitterBufferAutoAdjustOption;
+	RtspClientConfiguration->JitterBufferObservationWindowSeconds = static_cast<float>(FMath::Clamp(JitterBufferObservationWindowSecondsOption, 30.0, 300.0));
 
 	ResetRestartState();
 	bAutoRestart = InOptions->GetMediaOption(RtspMedia::Option::AutoReconnect, RtspMedia::Default::bAutoReconnect);

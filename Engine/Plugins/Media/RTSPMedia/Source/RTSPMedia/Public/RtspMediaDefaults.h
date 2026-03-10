@@ -9,7 +9,9 @@ namespace RtspMedia::Default
 	inline constexpr bool bAutoReconnect = true;
 	inline constexpr int32 DecoderBufferSize = 5;
 	inline constexpr int32 DecoderPollIntervalMs = 5;
+	inline constexpr bool bJitterBufferAutoAdjust = true;
 	inline constexpr uint32 JitterBufferDepthMs = 1000;
+	inline constexpr float JitterBufferObservationWindowSeconds = 60.0f;
 	inline constexpr int32 MaxFragmentBufferSizeMb = 8;
 	inline constexpr int64 MaxFragmentBufferSizeBytes = MaxFragmentBufferSizeMb * 1024 * 1024;
 	inline constexpr int32 MaxQueuedVideoSamples = 4;

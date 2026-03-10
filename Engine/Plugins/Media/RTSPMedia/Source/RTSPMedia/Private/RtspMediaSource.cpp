@@ -40,6 +40,11 @@ bool URtspMediaSource::GetMediaOption(const FName& InKey, bool InDefaultValue) c
 		return bAutoReconnect;
 	}
 	
+	if (InKey == RtspMedia::Option::JitterBufferAutoAdjust)
+	{
+		return bJitterBufferAutoAdjust;
+	}
+
 	return Super::GetMediaOption(InKey, InDefaultValue);
 }
 
@@ -95,6 +100,11 @@ int64 URtspMediaSource::GetMediaOption(const FName& InKey, int64 InDefaultValue)
 
 double URtspMediaSource::GetMediaOption(const FName& InKey, double InDefaultValue) const
 {
+	if (InKey == RtspMedia::Option::JitterBufferObservationWindowSeconds)
+	{
+		return JitterBufferObservationWindowSeconds;
+	}
+
 	if (InKey == RtspMedia::Option::MaxReconnectDelaySeconds)
 	{
 		return MaxReconnectDelaySeconds;
@@ -113,23 +123,25 @@ double URtspMediaSource::GetMediaOption(const FName& InKey, double InDefaultValu
 	return Super::GetMediaOption(InKey, InDefaultValue);
 }
 
-bool URtspMediaSource::HasMediaOption(const FName& Key) const
+bool URtspMediaSource::HasMediaOption(const FName& InKey) const
 {
-	if (Key == RtspMedia::Option::AutoReconnect ||
-		Key == RtspMedia::Option::DecoderBufferSize ||
-		Key == RtspMedia::Option::DecoderPollIntervalMs ||
-		Key == RtspMedia::Option::JitterBufferDepthMs ||
-		Key == RtspMedia::Option::MaxFragmentBufferSize ||
-		Key == RtspMedia::Option::MaxQueuedVideoSamples ||
-		Key == RtspMedia::Option::MaxReconnectAttempts ||
-		Key == RtspMedia::Option::MaxReconnectDelaySeconds ||
-		Key == RtspMedia::Option::MinReconnectDelaySeconds ||
-		Key == RtspMedia::Option::RequestTimeoutSeconds ||
-		Key == RtspMedia::Option::SocketBufferSize ||
-		Key == RtspMedia::Option::TransportProtocol)
+	if (InKey == RtspMedia::Option::AutoReconnect ||
+		InKey == RtspMedia::Option::DecoderBufferSize ||
+		InKey == RtspMedia::Option::DecoderPollIntervalMs ||
+		InKey == RtspMedia::Option::JitterBufferAutoAdjust ||
+		InKey == RtspMedia::Option::JitterBufferDepthMs ||
+		InKey == RtspMedia::Option::JitterBufferObservationWindowSeconds ||
+		InKey == RtspMedia::Option::MaxFragmentBufferSize ||
+		InKey == RtspMedia::Option::MaxQueuedVideoSamples ||
+		InKey == RtspMedia::Option::MaxReconnectAttempts ||
+		InKey == RtspMedia::Option::MaxReconnectDelaySeconds ||
+		InKey == RtspMedia::Option::MinReconnectDelaySeconds ||
+		InKey == RtspMedia::Option::RequestTimeoutSeconds ||
+		InKey == RtspMedia::Option::SocketBufferSize ||
+		InKey == RtspMedia::Option::TransportProtocol)
 	{
 		return true;
 	}
 
-	return Super::HasMediaOption(Key);
+	return Super::HasMediaOption(InKey);
 }

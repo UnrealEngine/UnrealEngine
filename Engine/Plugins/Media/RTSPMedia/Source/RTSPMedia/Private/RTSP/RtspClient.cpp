@@ -4,6 +4,7 @@
 
 #include "RtspMediaConstants.h"
 
+#include "RTP/RtpJitterEstimator.h"
 #include "RTP/RtpParser.h"
 #include "RTP/RtpPacket.h"
 
@@ -85,12 +86,27 @@ void FRtspClient::Disconnect()
 
 bool FRtspClient::InitializeJitterBuffer(const uint32 InClockRate)
 {
+	uint32 BufferDepthMs = Configuration.JitterBufferDepthMs;
+
+	if (Configuration.bJitterBufferAutoAdjust)
+	{
+		JitterEstimator = MakeUnique<FRtpJitterEstimator>();
+		if (!JitterEstimator->Initialize(InClockRate, Configuration.JitterBufferObservationWindowSeconds))
+		{
+			JitterEstimator.Reset();
+			return false;
+		}
+		BufferDepthMs = 0;
+	}
+
 	JitterBuffer = MakeUnique<FRtpJitterBuffer>();
-	if (!JitterBuffer->Initialize(Configuration.JitterBufferDepthMs, InClockRate))
+	if (!JitterBuffer->Initialize(BufferDepthMs, InClockRate))
 	{
 		JitterBuffer.Reset();
+		JitterEstimator.Reset();
 		return false;
 	}
+
 	return true;
 }
 
@@ -198,6 +214,11 @@ uint32 FRtspClient::Run()
 		// Check for waiting packets in the jitter buffer
 		if (JitterBuffer.IsValid())
 		{
+			if (JitterEstimator.IsValid())
+			{
+				JitterBuffer->SetTargetBufferDepth(JitterEstimator->GetTargetBufferDepthSeconds());
+			}
+
 			FRtpPacket BufferedPacket;
 			while (JitterBuffer->DequeueIfReady(BufferedPacket))
 			{
@@ -445,6 +466,11 @@ void FRtspClient::ProcessInterleavedPacket()
 		TArrayView<const uint8> RtpPayload;
 		if (FRtpParser::Parse(InterleavedPayload, Header, RtpPayload))
 		{
+			if (JitterEstimator.IsValid())
+			{
+				JitterEstimator->RecordArrival(Header.Timestamp);
+			}
+
 			if (JitterBuffer.IsValid())
 			{
 				FRtpPacket Packet{Header, TArray<uint8>(RtpPayload)};
@@ -987,6 +1013,7 @@ void FRtspClient::TeardownConnection()
 	SdpSession.Reset();
 
 	JitterBuffer.Reset();
+	JitterEstimator.Reset();
 	RequestTracker.Clear();
 
 	ReceiveBuffer.Reset();
