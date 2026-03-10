@@ -3,6 +3,8 @@
 
 #include "Delegates/Delegate.h"
 #include "Messages/SignalFlowEntryKey.h"
+#include "Settings/SignalFlowSettings.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SCanvas.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -41,6 +43,18 @@ namespace UE::Audio::Insights
 	{
 		UE_API FSlateColor GetNodeAccentColor(const ESignalFlowEntryType NodeType);
 	}
+
+	class SSignalFlowScrollBox final : public SScrollBox
+	{
+	public:
+		void ResetAnimatingScroll() 
+		{ 
+			if (!bIsScrolling)
+			{
+				bAnimateScroll = false;
+			}
+		}
+	};
 
 	class SSignalFlowGraphNode : public SCompoundWidget
 	{
@@ -204,6 +218,7 @@ namespace UE::Audio::Insights
 		SLATE_BEGIN_ARGS(SSignalFlowGraph)
 			: _ListSource(nullptr)
 			, _NodeDetailFilterSettings(nullptr)
+			, _GraphJustification(ESignalFlowJustification::Edge)
 			, _ShowNodeDetails(false)
 			, _DisplayAmpPeakInDb(true)
 			, _AnimateWires(true)
@@ -215,8 +230,9 @@ namespace UE::Audio::Insights
 
 		SLATE_ATTRIBUTE(TSharedPtr<FSignalFlowDashboardEntry>, SelectedItem)
 		SLATE_ATTRIBUTE(TSharedPtr<FSignalFlowDashboardEntry>, ActiveAudioDeviceEntry)
-		SLATE_ATTRIBUTE(TWeakPtr<SScrollBox>, HorizontalScrollBox)
-		SLATE_ATTRIBUTE(TWeakPtr<SScrollBox>, VerticalScrollBox)
+		SLATE_ATTRIBUTE(TWeakPtr<SSignalFlowScrollBox>, HorizontalScrollBox)
+		SLATE_ATTRIBUTE(TWeakPtr<SSignalFlowScrollBox>, VerticalScrollBox)
+		SLATE_ATTRIBUTE(ESignalFlowJustification, GraphJustification)
 		SLATE_ATTRIBUTE(bool, ShowNodeDetails)
 		SLATE_ATTRIBUTE(bool, DisplayAmpPeakInDb)
 		SLATE_ATTRIBUTE(bool, AnimateWires)
@@ -226,8 +242,8 @@ namespace UE::Audio::Insights
 		SLATE_END_ARGS()
 
 		UE_API void Construct(const FArguments& InArgs);
-		void SetHorizontalScrollBox(const TWeakPtr<SScrollBox> ScrollBox) { HorizontalScrollBox = ScrollBox; }
-		void SetVerticalScrollBox(const TWeakPtr<SScrollBox> ScrollBox) { VerticalScrollBox = ScrollBox; }
+		void SetHorizontalScrollBox(const TWeakPtr<SSignalFlowScrollBox> ScrollBox) { HorizontalScrollBox = ScrollBox; }
+		void SetVerticalScrollBox(const TWeakPtr<SSignalFlowScrollBox> ScrollBox) { VerticalScrollBox = ScrollBox; }
 
 		UE_API void RefreshGraph();
 		UE_API void ResetGraph();
@@ -286,12 +302,15 @@ namespace UE::Audio::Insights
 		};
 
 		FGraphLimits GetGraphWidthLimits() const;
+		float GetNodeGraphSlotWidth() const;
+		float GetNodeGraphSlotHeight() const;
+
 		void CreateGraphNodes(TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys, const FGraphLimits& GraphWidthLimits, TArray<struct TreeDepthPair>& OutTreeDepthStructure);
 		void CreateSendLabels();
 		void CleanUpOldWidgets(const TArray<FSignalFlowEntryKey>& NodeKeysToRemove);
 		
 		void MaintainOldViewportPosition(const FVector2D& OriginalSize, const FGraphLimits& NewGraphWidthLimits, const TArray<struct TreeDepthPair>& NewTreeDepthOrder);
-		float CalculateGraphSizeIncreaseAtRight(const FGraphLimits& NewGraphWidthLimits) const;
+		float CalculateGraphSizeIncreaseAtLeft(const FGraphLimits& NewGraphWidthLimits) const;
 		float CalculateGraphSizeIncreaseAtBottom(const TArray<TreeDepthPair>& NewTreeDepthOrder, const float OriginalGraphHeight, const float OriginalViewportPosY) const;
 
 		void CreateGraphNode(const TSharedPtr<ISignalFlowNode>& Node, const float MinXPos, const float MaxXPos, const int32 DepthTracker, TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys);
@@ -334,12 +353,13 @@ namespace UE::Audio::Insights
 
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> SelectedItem;
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> ActiveAudioDeviceEntry;
+		TAttribute<ESignalFlowJustification> GraphJustification;
 		TAttribute<bool> ShowNodeDetails;
 		TAttribute<bool> DisplayAmpPeakInDb;
 		TAttribute<bool> AnimateWires;
 
-		TAttribute<TWeakPtr<SScrollBox>> HorizontalScrollBox;
-		TAttribute<TWeakPtr<SScrollBox>> VerticalScrollBox;
+		TAttribute<TWeakPtr<SSignalFlowScrollBox>> HorizontalScrollBox;
+		TAttribute<TWeakPtr<SSignalFlowScrollBox>> VerticalScrollBox;
 
 		FOnSignalFlowNodeSelected OnNodeSelected;
 

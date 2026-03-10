@@ -134,8 +134,9 @@ namespace UE::Audio::Insights
 		void FixUnassignedNodeOrders();
 		void SortNodeOrder();
 
-		void CalcXPositions();
+		void CalcXPositions(const TSharedPtr<ISignalFlowNode>& GraphRootNode);
 		void CalcXPositionsForRows(const TArray<TArray<int32>>& NodeIndexRows, const EOrientation GraphOrientation, int32& OutGraphWidth);
+		void MaintainFocusedNodeXPos(const TSharedPtr<ISignalFlowNode>& FallbackNode);
 		void PositionRowEquidistant(const TArray<int32>& NodeIndexRow);
 		
 		void CalcXPositionForNode(const TSharedPtr<ISignalFlowNode>& Node, const TArray<FSignalFlowEntryKey>& NodesToPositionRelativeTo, const int32 NodeIndexInRow, const TArray<TSharedPtr<ISignalFlowNode>>& PrevPositionedNodesInRow);
@@ -169,8 +170,8 @@ namespace UE::Audio::Insights
 		TArray<TSharedPtr<ISignalFlowNode>> FilteredGraphNodes;
 		TSharedPtr<SSignalFlowGraph> GraphWidgetContents;
 
-		TSharedPtr<SScrollBox> GraphHorizontalScrollBox;
-		TSharedPtr<SScrollBox> GraphVerticalScrollBox;
+		TSharedPtr<SSignalFlowScrollBox> GraphHorizontalScrollBox;
+		TSharedPtr<SSignalFlowScrollBox> GraphVerticalScrollBox;
 
 		TSharedPtr<FUICommandList> CommandList;
 
@@ -181,6 +182,7 @@ namespace UE::Audio::Insights
 		FSignalFlowEntryTypeListExpansionSettings ActiveEntryMenuExpansionSettings;
 
 		ESignalFlowJustification GraphJustification = ESignalFlowJustification::Edge;
+		TOptional<FSignalFlowEntryKey> XPosFocusNodeEntryKey;
 
 		bool bGraphRequiresRefresh = false;
 		bool bAutoFocusAfterGraphRefresh = false;

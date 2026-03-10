@@ -931,7 +931,7 @@ namespace UE::Audio::Insights
 
 		+ SOverlay::Slot()
 		[
-			SAssignNew(GraphVerticalScrollBox, SScrollBox)
+			SAssignNew(GraphVerticalScrollBox, SSignalFlowScrollBox)
 			.Orientation(EOrientation::Orient_Vertical)
 			.ScrollBarAlwaysVisible(true)
 
@@ -940,7 +940,7 @@ namespace UE::Audio::Insights
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
 			[
-				SAssignNew(GraphHorizontalScrollBox, SScrollBox)
+				SAssignNew(GraphHorizontalScrollBox, SSignalFlowScrollBox)
 				.Orientation(EOrientation::Orient_Horizontal)
 				.ScrollBarAlwaysVisible(true)
 
@@ -1021,6 +1021,10 @@ namespace UE::Audio::Insights
 							}
 
 							OnSelectionChanged(SelectedNodeEntry, ESelectInfo::OnMouseClick);
+						})
+						.GraphJustification_Lambda([this]()
+						{
+							return GraphJustification;
 						})
 						.ShowNodeDetails_Lambda([this]()
 						{
@@ -1397,6 +1401,7 @@ namespace UE::Audio::Insights
 
 		if (SelectedItem.IsValid())
 		{
+			XPosFocusNodeEntryKey = SelectedItem->GetSignalFlowEntryKey();
 			CreateFilteredNodeGraph(*Provider, SelectedItem);
 		}
 		else
@@ -1470,7 +1475,7 @@ namespace UE::Audio::Insights
 
 			// Assign X positions based off the new order
 			// X positions given in units of 1.0 that will be scaled up by SSignalFlowGraph later
-			CalcXPositions();
+			CalcXPositions(RootNodeSharedPtr);
 		}
 	}
 
@@ -1485,6 +1490,7 @@ namespace UE::Audio::Insights
 		const TSharedPtr<FSignalFlowDashboardEntry> DeviceEntry = GetFilteredAudioDeviceEntry();
 		if (DeviceEntry.IsValid())
 		{
+			XPosFocusNodeEntryKey = DeviceEntry->GetSignalFlowEntryKey();
 			CreateFilteredNodeGraph(*Provider, DeviceEntry);
 		}
 	}
@@ -1969,7 +1975,7 @@ namespace UE::Audio::Insights
 		FilteredGraphNodes.Sort(SortSignalNodes);
 	}
 
-	void FSignalFlowDashboardViewFactory::CalcXPositions()
+	void FSignalFlowDashboardViewFactory::CalcXPositions(const TSharedPtr<ISignalFlowNode>& GraphRootNode)
 	{
 		if (!GraphWidgetContents.IsValid())
 		{
@@ -2019,6 +2025,10 @@ namespace UE::Audio::Insights
 
 		// Do one final positioning process for the final row
 		CalcXPositionsForRows(ProcessedNodeRows, GraphOrientation, GraphWidth);
+
+		// Now shift the whole graph so the root focused node remains at X position 0
+		MaintainFocusedNodeXPos(GraphRootNode);
+		
 	}
 
 	void FSignalFlowDashboardViewFactory::CalcXPositionsForRows(const TArray<TArray<int32>>& NodeIndexRows, const EOrientation GraphOrientation, int32& OutGraphWidth)
@@ -2069,6 +2079,44 @@ namespace UE::Audio::Insights
 				{
 					CalcXPositionForNode(Node, Node->FilteredOutputs, NodeIndexInRow, PrevPositionedNodesInRow);
 					PrevPositionedNodesInRow.Add(Node);
+				}
+			}
+		}
+	}
+
+	void FSignalFlowDashboardViewFactory::MaintainFocusedNodeXPos(const TSharedPtr<ISignalFlowNode>& FallbackNode)
+	{
+		TOptional<float> XShift;
+
+		if (XPosFocusNodeEntryKey.IsSet())
+		{
+			const FSignalFlowEntryKey EntryKey = XPosFocusNodeEntryKey.GetValue();
+			TSharedPtr<ISignalFlowNode>* FilterFromNode = FilteredEntries.Find(EntryKey);
+
+			if (FilterFromNode && FilterFromNode->IsValid())
+			{
+				XShift = (*FilterFromNode)->XPos;
+			}
+		}
+
+		if (!XShift.IsSet() && FallbackNode.IsValid())
+		{
+			XShift = FallbackNode->XPos;
+		}
+
+		if (!XShift.IsSet())
+		{
+			return;
+		}
+
+		const float XShiftValue = XShift.GetValue();
+		if (!FMath::IsNearlyZero(XShiftValue))
+		{
+			for (const TSharedPtr<ISignalFlowNode>& FilteredNode : FilteredGraphNodes)
+			{
+				if (FilteredNode.IsValid())
+				{
+					FilteredNode->XPos -= XShiftValue;
 				}
 			}
 		}

@@ -14,7 +14,6 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SScaleBox.h"
-#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -48,6 +47,8 @@ namespace UE::Audio::Insights
 		constexpr float NodeBorderPadding = 12.0f;
 		constexpr float NodeDetailVerticalPadding = 8.0f;
 		constexpr float NodeDetailIndentationPadding = 20.0f;
+		constexpr float LargeBetweenNodesPadding = 48.0f;
+		constexpr float SmallBetweenNodePadding = 8.0f;
 
 		constexpr float SendLabelVerticalWidth = 20.0f;
 		constexpr float SendLabelPadding = 8.0f;
@@ -65,24 +66,12 @@ namespace UE::Audio::Insights
 			return RoundedBoxBrush;
 		}
 
-		float GetNodeGraphSlotWidth(const EOrientation GraphOrientation)
-		{
-			const float XPaddingBetweenNodes = GraphOrientation == EOrientation::Orient_Horizontal ? 48.0f : 8.0f;
-			return NodeMaxWidth + XPaddingBetweenNodes;
-		}
-
 		float GetNodeMaxHeight(const int32 NumParamsVisible, const bool bShowNodeDetails)
 		{
 			constexpr float NodeMaxHeight = 50.0f;
 			constexpr float NodeDetailsRowHeight = 24.0f;
 
 			return bShowNodeDetails ? NodeMaxHeight + (NodeDetailsRowHeight * NumParamsVisible) : NodeMaxHeight;
-		}
-
-		float GetNodeGraphSlotHeight(const EOrientation GraphOrientation, const int32 NumParamsVisible, const bool bShowNodeDetails)
-		{
-			const float YPaddingBetweenNodes = GraphOrientation == EOrientation::Orient_Horizontal ? 8.0f : 48.0f;
-			return GetNodeMaxHeight(NumParamsVisible, bShowNodeDetails) + YPaddingBetweenNodes;
 		}
 
 		FSlateColor GetNodeAccentColor(const ESignalFlowEntryType NodeType)
@@ -1130,6 +1119,7 @@ namespace UE::Audio::Insights
 		ActiveAudioDeviceEntry = InArgs._ActiveAudioDeviceEntry;
 		HorizontalScrollBox = InArgs._HorizontalScrollBox;
 		VerticalScrollBox = InArgs._VerticalScrollBox;
+		GraphJustification = InArgs._GraphJustification;
 		ShowNodeDetails = InArgs._ShowNodeDetails;
 		DisplayAmpPeakInDb = InArgs._DisplayAmpPeakInDb;
 		AnimateWires = InArgs._AnimateWires;
@@ -1188,7 +1178,11 @@ namespace UE::Audio::Insights
 		CreateGraphNodes(RemainingNodeKeys, NewGraphWidthLimits, NewTreeDepthOrder);
 		CreateSendLabels();
 		CleanUpOldWidgets(RemainingNodeKeys);
-		MaintainOldViewportPosition(OriginalSize, NewGraphWidthLimits, NewTreeDepthOrder);
+
+		if (GraphJustification.Get() == ESignalFlowJustification::Center)
+		{
+			MaintainOldViewportPosition(OriginalSize, NewGraphWidthLimits, NewTreeDepthOrder);
+		}
 
 		CachedGraphWidthLimits = NewGraphWidthLimits;
 	}
@@ -1640,16 +1634,8 @@ namespace UE::Audio::Insights
 		float GraphWidth = 0.0f;
 		float GraphHeight = 0.0f;
 
-		const TSet<ESignalFlowNodeDetailParam> IgnoredParams{ ESignalFlowNodeDetailParam::SendOutputVolume };
-		const int32 NumParamsVisible = NodeDetailFilterSettings ? NodeDetailFilterSettings->GetNumVisibleParams(IgnoredParams) : 0;
-
-		const bool bSendLabelsAreVisible = ShowNodeDetails.Get() && NodeDetailFilterSettings && NodeDetailFilterSettings->GetParameterIsVisible(ESignalFlowNodeDetailParam::SendOutputVolume);
-		const int32 MaxNumVisibleSendLabels = bSendLabelsAreVisible ? MaxNumNodeOutputsInGraph : 0;
-
-		const int32 MaxNumParamRows = FMath::Max(NumParamsVisible, MaxNumVisibleSendLabels);
-
-		const float NodeGraphSlotWidth = GetNodeGraphSlotWidth(GetGraphOrientation());
-		const float NodeGraphSlotHeight = GetNodeGraphSlotHeight(GetGraphOrientation(), MaxNumParamRows, ShowNodeDetails.Get());
+		const float NodeGraphSlotWidth = GetNodeGraphSlotWidth();
+		const float NodeGraphSlotHeight = GetNodeGraphSlotHeight();
 
 		for (const auto& [Key, NodeWidget] : NodeWidgets)
 		{
@@ -1695,6 +1681,31 @@ namespace UE::Audio::Insights
 		}
 
 		return GraphWidthLimits;
+	}
+
+	float SSignalFlowGraph::GetNodeGraphSlotWidth() const
+	{
+		using namespace SSignalFlowGraphStyle;
+
+		const float XPaddingBetweenNodes = Orientation == EOrientation::Orient_Horizontal ? LargeBetweenNodesPadding : SmallBetweenNodePadding;
+		return NodeMaxWidth + XPaddingBetweenNodes;
+	}
+
+	float SSignalFlowGraph::GetNodeGraphSlotHeight() const
+	{
+		using namespace SSignalFlowGraphStyle;
+
+		// The max height of a node in the graph is driven by either the number of visible node details, or the number of send label outputs
+		const TSet<ESignalFlowNodeDetailParam> IgnoredParams{ ESignalFlowNodeDetailParam::SendOutputVolume };
+		const int32 NumParamsVisible = NodeDetailFilterSettings ? NodeDetailFilterSettings->GetNumVisibleParams(IgnoredParams) : 0;
+
+		const bool bSendLabelsAreVisible = ShowNodeDetails.Get() && NodeDetailFilterSettings && NodeDetailFilterSettings->GetParameterIsVisible(ESignalFlowNodeDetailParam::SendOutputVolume);
+		const int32 MaxNumVisibleSendLabels = bSendLabelsAreVisible ? MaxNumNodeOutputsInGraph : 0;
+
+		const int32 MaxNumParamRows = FMath::Max(NumParamsVisible, MaxNumVisibleSendLabels);
+
+		const float YPaddingBetweenNodes = Orientation == EOrientation::Orient_Horizontal ? SmallBetweenNodePadding : LargeBetweenNodesPadding;
+		return GetNodeMaxHeight(MaxNumParamRows, ShowNodeDetails.Get()) + YPaddingBetweenNodes;
 	}
 
 	void SSignalFlowGraph::CreateGraphNodes(TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys, const FGraphLimits& GraphWidthLimits, TArray<TreeDepthPair>& OutTreeDepthStructure)
@@ -1805,8 +1816,8 @@ namespace UE::Audio::Insights
 		// New Position = Old Postion + Total Size Increase - Size Increase Beyond Old Postion
 		// (i.e. Old Postion + Size Increase Before Old Postion)
 
-		const TSharedPtr<SScrollBox> HorizontalScrollBoxPinned = HorizontalScrollBox.Get().Pin();
-		const TSharedPtr<SScrollBox> VerticalScrollBoxPinned = VerticalScrollBox.Get().Pin();
+		const TSharedPtr<SSignalFlowScrollBox> HorizontalScrollBoxPinned = HorizontalScrollBox.Get().Pin();
+		const TSharedPtr<SSignalFlowScrollBox> VerticalScrollBoxPinned = VerticalScrollBox.Get().Pin();
 
 		if (HorizontalScrollBoxPinned.IsValid() && VerticalScrollBoxPinned.IsValid() && CachedGraphWidthLimits.IsValid())
 		{
@@ -1819,7 +1830,7 @@ namespace UE::Audio::Insights
 			// Get the old position (top left corner) of the viewport
 			const FVector2D OldViewportPosInGraph(HorizontalScrollBoxPinned->GetScrollOffset(), VerticalScrollBoxPinned->GetScrollOffset());
 			
-			const float IncreaseAtRight = CalculateGraphSizeIncreaseAtRight(NewGraphWidthLimits);
+			const float IncreaseAtLeft = CalculateGraphSizeIncreaseAtLeft(NewGraphWidthLimits);
 
 			const float IncreaseAtBottom = CalculateGraphSizeIncreaseAtBottom
 			(
@@ -1828,13 +1839,16 @@ namespace UE::Audio::Insights
 				Orientation == EOrientation::Orient_Vertical ? OldViewportPosInGraph.Y : OldViewportPosInGraph.X
 			);
 
-			const float XOffset = Orientation == EOrientation::Orient_Vertical ? TotalSizeDiff.X - IncreaseAtRight : TotalSizeDiff.X - IncreaseAtBottom;
-			const float YOffset = Orientation == EOrientation::Orient_Vertical ? TotalSizeDiff.Y - IncreaseAtBottom : TotalSizeDiff.Y - IncreaseAtRight;
+			const float XOffset = Orientation == EOrientation::Orient_Vertical ? IncreaseAtLeft : TotalSizeDiff.X - IncreaseAtBottom;
+			const float YOffset = Orientation == EOrientation::Orient_Vertical ? TotalSizeDiff.Y - IncreaseAtBottom : IncreaseAtLeft;
 
 			const FVector2D NewDesiredPos(OldViewportPosInGraph.X + XOffset, OldViewportPosInGraph.Y + YOffset);
 
-			const FVector2D CurrentScrollOffset(HorizontalScrollBoxPinned->GetScrollOffsetOfEnd(), VerticalScrollBoxPinned->GetScrollOffsetOfEnd());
-			const FVector2D MaxScrollOffset = NewDesiredSize - (OriginalSize - CurrentScrollOffset);
+			const FVector2D CurrentScrollOffsetOfEnd(HorizontalScrollBoxPinned->GetScrollOffsetOfEnd(), VerticalScrollBoxPinned->GetScrollOffsetOfEnd());
+			const FVector2D MaxScrollOffset = NewDesiredSize - (OriginalSize - CurrentScrollOffsetOfEnd);
+
+			HorizontalScrollBoxPinned->ResetAnimatingScroll();
+			VerticalScrollBoxPinned->ResetAnimatingScroll();
 
 			HorizontalScrollBoxPinned->SetScrollOffset(FMath::Clamp(NewDesiredPos.X, 0.0f, FMath::Max(MaxScrollOffset.X, 0.0f)));
 			VerticalScrollBoxPinned->SetScrollOffset(FMath::Clamp(NewDesiredPos.Y, 0.0f, FMath::Max(MaxScrollOffset.Y, 0.0f)));
@@ -1843,17 +1857,28 @@ namespace UE::Audio::Insights
 		CachedTreeDepthPairs = NewTreeDepthOrder;
 	}
 
-	float SSignalFlowGraph::CalculateGraphSizeIncreaseAtRight(const FGraphLimits& NewGraphWidthLimits) const
+	float SSignalFlowGraph::CalculateGraphSizeIncreaseAtLeft(const FGraphLimits& NewGraphWidthLimits) const
 	{
 		using namespace SSignalFlowGraphStyle;
 
-		const float NodeGraphSlotWidth = GetNodeGraphSlotWidth(GetGraphOrientation());
+		if (!CachedGraphWidthLimits.IsValid() || !NewGraphWidthLimits.IsValid())
+		{
+			return 0.0f;
+		}
 
-		// Work out in pixels how much the graph has increased in size beyond the original viewport position
-		const float OldMaxXPosScaled = CachedGraphWidthLimits.IsValid() ? NodeGraphSlotWidth * CachedGraphWidthLimits.MaxPos : 0.0f;
-		const float NewMaxXPosScaled = NewGraphWidthLimits.IsValid() ? NodeGraphSlotWidth * NewGraphWidthLimits.MaxPos : 0.0f;
+		const float MinXPosDiff = NewGraphWidthLimits.MinPos - CachedGraphWidthLimits.MinPos;
+		const float TotalXShift = MinXPosDiff * -1.0f;
 
-		return NewMaxXPosScaled - OldMaxXPosScaled;
+		if (GetGraphOrientation() == EOrientation::Orient_Horizontal)
+		{
+			const float NodeGraphSlotHeight = GetNodeGraphSlotHeight();
+			return TotalXShift * NodeGraphSlotHeight * ZoomScaleFactor;
+		}
+		else
+		{
+			const float NodeGraphSlotWidth = GetNodeGraphSlotWidth();
+			return TotalXShift * NodeGraphSlotWidth * ZoomScaleFactor;
+		}
 	}
 
 	float SSignalFlowGraph::CalculateGraphSizeIncreaseAtBottom(const TArray<TreeDepthPair>& NewTreeDepthOrder, const float OriginalGraphHeight, const float OriginalViewportPosY) const
@@ -1885,18 +1910,16 @@ namespace UE::Audio::Insights
 		// Calculate how much the graph has increased below the original viewport (positive increase)
 		const int32 YPosDiffAtBottom = FMath::Max(NewYPos - OriginalYPos, 0);
 
-		// The max height of a node in the graph is driven by either the number of visible node details, or the number of send label outputs
-		const TSet<ESignalFlowNodeDetailParam> IgnoredParams{ ESignalFlowNodeDetailParam::SendOutputVolume };
-		const int32 NumParamsVisible = NodeDetailFilterSettings ? NodeDetailFilterSettings->GetNumVisibleParams(IgnoredParams) : 0;
-
-		const bool bSendLabelsAreVisible = ShowNodeDetails.Get() && NodeDetailFilterSettings && NodeDetailFilterSettings->GetParameterIsVisible(ESignalFlowNodeDetailParam::SendOutputVolume);
-		const int32 MaxNumVisibleSendLabels = bSendLabelsAreVisible ? MaxNumNodeOutputsInGraph : 0;
-
-		const int32 MaxNumParamRows = FMath::Max(NumParamsVisible, MaxNumVisibleSendLabels);
-
-		const float NodeGraphSlotHeight = GetNodeGraphSlotHeight(GetGraphOrientation(), MaxNumParamRows, ShowNodeDetails.Get());
-
-		return YPosDiffAtBottom * NodeGraphSlotHeight;
+		if (GetGraphOrientation() == EOrientation::Orient_Horizontal)
+		{
+			const float NodeGraphSlotWidth = GetNodeGraphSlotWidth();
+			return YPosDiffAtBottom * NodeGraphSlotWidth * ZoomScaleFactor;
+		}
+		else
+		{
+			const float NodeGraphSlotHeight = GetNodeGraphSlotHeight();
+			return YPosDiffAtBottom * NodeGraphSlotHeight * ZoomScaleFactor;
+		}
 	}
 
 	void SSignalFlowGraph::CreateGraphNode(const TSharedPtr<ISignalFlowNode>& Node, const float MinXPos, const float MaxXPos, const int32 DepthTracker, TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys)
@@ -1965,17 +1988,9 @@ namespace UE::Audio::Insights
 				const TSharedPtr<SSignalFlowGraphNode>* Node = NodeWidgets.Find(EntryKey);
 				if (Node && Node->IsValid())
 				{
-					const TSet<ESignalFlowNodeDetailParam> IgnoredParams{ ESignalFlowNodeDetailParam::SendOutputVolume };
-					const int32 NumParamsVisible = NodeDetailFilterSettings ? NodeDetailFilterSettings->GetNumVisibleParams(IgnoredParams) : 0;
-
-					const bool bSendLabelsAreVisible = ShowNodeDetails.Get() && NodeDetailFilterSettings && NodeDetailFilterSettings->GetParameterIsVisible(ESignalFlowNodeDetailParam::SendOutputVolume);
-					const int32 MaxNumVisibleSendLabels = bSendLabelsAreVisible ? MaxNumNodeOutputsInGraph : 0;
-
-					const int32 MaxNumParamRows = FMath::Max(NumParamsVisible, MaxNumVisibleSendLabels);
-
 					const FVector2D NodeSize = (*Node)->GetDesiredSize();
-					const float NodeGraphSlotWidth = GetNodeGraphSlotWidth(GetGraphOrientation());
-					const float NodeGraphSlotHeight = GetNodeGraphSlotHeight(GetGraphOrientation(), MaxNumParamRows, ShowNodeDetails.Get());
+					const float NodeGraphSlotWidth = GetNodeGraphSlotWidth();
+					const float NodeGraphSlotHeight = GetNodeGraphSlotHeight();
 
 					const float XOffset = (NodeGraphSlotWidth - NodeSize.X) / 2.0f;
 					const float YOffset = (NodeGraphSlotHeight - NodeSize.Y) / 2.0f;
