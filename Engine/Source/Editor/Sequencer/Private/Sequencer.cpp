@@ -13171,6 +13171,8 @@ void FSequencer::ToggleTrackSelectionLock()
 
 	const bool bNewState = !bAllSame;
 
+	const FScopedTransaction Transaction(NSLOCTEXT("Sequencer", "ToggleLock", "Toggle Lock"));
+
 	bool bAnyChanged = false;
 
 	for (const TViewModelPtr<IOutlinerExtension>& OutlinerItem : OutlinerSelection)
@@ -13212,6 +13214,8 @@ void FSequencer::ToggleTrackSelectionDeactive()
 
 	const bool bNewState = !bAllSame;
 
+	const FScopedTransaction Transaction(NSLOCTEXT("Sequencer", "ToggleDeactivate", "Toggle Deactivate"));
+
 	bool bAnyChanged = false;
 
 	for (const TViewModelPtr<IOutlinerExtension>& OutlinerItem : OutlinerSelection)
@@ -13252,6 +13256,8 @@ void FSequencer::ToggleTrackSelectionMute()
 
 	const bool bNewState = !bAllSame;
 
+	const FScopedTransaction Transaction(NSLOCTEXT("Sequencer", "ToggleMute", "Toggle Mute"));
+
 	bool bAnyChanged = false;
 
 	for (const TViewModelPtr<IOutlinerExtension>& OutlinerItem : OutlinerSelection)
@@ -13291,6 +13297,8 @@ void FSequencer::ToggleTrackSelectionSolo()
 		});
 
 	const bool bNewState = !bAllSame;
+
+	const FScopedTransaction Transaction(NSLOCTEXT("Sequencer", "ToggleSolo", "Toggle Solo"));
 
 	bool bAnyChanged = false;
 
