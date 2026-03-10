@@ -20,6 +20,7 @@
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Columns/TedsActorComponentCompatibilityColumns.h"
 #include "Columns/TedsActorMobilityColumns.h"
+#include "Columns/TedsActorSocketColumns.h"
 #include "TedsAlertColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -153,6 +154,7 @@ FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerCo
 		FTypedElementClassTypeInfoColumn::StaticStruct(),
 		FLevelColumn::StaticStruct(), // PackageShortName
 		FTedsActorMobilityColumn::StaticStruct(),
+		FTedsActorSocketColumn::StaticStruct(),
 		FUObjectIdNameColumn::StaticStruct(),
 		FAlertColumn::StaticStruct(),
 		FChildAlertColumn::StaticStruct()});
