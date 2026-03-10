@@ -410,8 +410,6 @@ protected:
 	static uint32 OsAllocationGranularity;
 	UE::FPlatformRecursiveMutex ExternalAllocMutex;
 
-	static CORE_API uint32 BinnedTlsSlot;
-
 	std::atomic<uint64> MemoryTrimEpoch{ 0 };
 
 #if UE_MBC_ALLOCATOR_STATS
@@ -501,9 +499,10 @@ protected:
 
 	struct FPerThreadFreeBlockLists
 	{
+		static thread_local FPerThreadFreeBlockLists* ThreadSingleton;
+
 		inline static FPerThreadFreeBlockLists* Get() TSAN_SAFE
 		{
-			FPerThreadFreeBlockLists* ThreadSingleton = FPlatformTLS::IsValidTlsSlot(BinnedTlsSlot) ? (FPerThreadFreeBlockLists*)FPlatformTLS::GetTlsValue(BinnedTlsSlot) : nullptr;
 			// If the current thread doesn't have the Lock, we can't return the TLS cache for being used on the current thread as we risk racing with another thread doing trimming.
 			// This can only happen in such a scenario.
 			//
@@ -519,8 +518,6 @@ protected:
 
 		static void SetTLS()
 		{
-			check(FPlatformTLS::IsValidTlsSlot(BinnedTlsSlot));
-			FPerThreadFreeBlockLists* ThreadSingleton = (FPerThreadFreeBlockLists*)FPlatformTLS::GetTlsValue(BinnedTlsSlot);
 			if (!ThreadSingleton)
 			{
 				const int64 TLSSize = Align(sizeof(FPerThreadFreeBlockLists), AllocType::OsAllocationGranularity);
@@ -530,14 +527,13 @@ protected:
 				verify(ThreadSingleton);
 				ThreadSingleton->bLockedByOwnerThread = true;
 				ThreadSingleton->Lock();
-				FPlatformTLS::SetTlsValue(BinnedTlsSlot, ThreadSingleton);
+
 				RegisterThreadFreeBlockLists(ThreadSingleton);
 			}
 		}
 
 		static void UnlockTLS()
 		{
-			FPerThreadFreeBlockLists* ThreadSingleton = (FPerThreadFreeBlockLists*)FPlatformTLS::GetTlsValue(BinnedTlsSlot);
 			if (ThreadSingleton)
 			{
 				ThreadSingleton->bLockedByOwnerThread = false;
@@ -547,7 +543,6 @@ protected:
 
 		static void LockTLS()
 		{
-			FPerThreadFreeBlockLists* ThreadSingleton = (FPerThreadFreeBlockLists*)FPlatformTLS::GetTlsValue(BinnedTlsSlot);
 			if (ThreadSingleton)
 			{
 				ThreadSingleton->Lock();
@@ -557,8 +552,6 @@ protected:
 
 		static void ClearTLS()
 		{
-			check(FPlatformTLS::IsValidTlsSlot(BinnedTlsSlot));
-			FPerThreadFreeBlockLists* ThreadSingleton = (FPerThreadFreeBlockLists*)FPlatformTLS::GetTlsValue(BinnedTlsSlot);
 			if (ThreadSingleton)
 			{
 				const int64 TLSSize = Align(sizeof(FPerThreadFreeBlockLists), AllocType::OsAllocationGranularity);
@@ -570,8 +563,9 @@ protected:
 				ThreadSingleton->~FPerThreadFreeBlockLists();
 
 				AllocType::FreeMetaDataMemory(ThreadSingleton, TLSSize);
+
+				ThreadSingleton = nullptr;
 			}
-			FPlatformTLS::SetTlsValue(BinnedTlsSlot, nullptr);
 		}
 
 		UE_FORCEINLINE_HINT void* Malloc(uint32 InPoolIndex)
@@ -785,11 +779,7 @@ protected:
 		{
 			return;
 		}
-		if (!FPlatformTLS::IsValidTlsSlot(BinnedTlsSlot))
-		{
-			BinnedTlsSlot = FPlatformTLS::AllocTlsSlot();
-		}
-		check(FPlatformTLS::IsValidTlsSlot(BinnedTlsSlot));
+
 		FPerThreadFreeBlockLists::SetTLS();
 	}
 

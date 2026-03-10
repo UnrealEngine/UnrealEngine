@@ -100,6 +100,9 @@ FMallocBinned2* FMallocBinned2::MallocBinned2 = nullptr;
 // Mapping of sizes to small table indices
 uint8 FMallocBinned2::MemSizeToPoolIndex[SIZE_TO_POOL_INDEX_NUM] = { 0 };
 
+template <>
+thread_local FMallocBinned2::FPerThreadFreeBlockLists* FMallocBinned2::FPerThreadFreeBlockLists::ThreadSingleton = nullptr;
+
 
 static FORCEINLINE bool IsSupportedSize(SIZE_T Size)
 {
@@ -610,6 +613,57 @@ void* FMallocBinned2::MallocExternalSmall(SIZE_T Size, uint32 Alignment)
 	return Result;
 }
 
+void* FMallocBinned2::MallocNoTLS(SIZE_T Size, uint32 Alignment)
+{
+	// Only allocate from the small pools if the size is small enough and the alignment isn't crazy large.
+	// With large alignments, we'll waste a lot of memory allocating an entire page, but such alignments are highly unlikely in practice.
+	bool bUseSmallPool = UseSmallAlloc(Size, Alignment);
+	if (!bUseSmallPool)
+	{
+		bUseSmallPool = PromoteToLargerBin(Size, Alignment, *this);
+	}
+
+	if (bUseSmallPool)
+	{
+		const uint32 PoolIndex = BoundSizeToPoolIndex(Size, MemSizeToPoolIndex);
+
+		NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned2_MallocExternalSmall);
+
+		// Allocate from small object pool.
+		FPoolTable& Table = SmallPoolTables[PoolIndex];
+
+		UE::TUniqueLock Lock(Table.Mutex);
+
+		FPoolInfo* Pool;
+		if (!Table.ActivePools.IsEmpty())
+		{
+			Pool = &Table.ActivePools.GetFrontPool();
+		}
+		else
+		{
+			Pool = &Table.ActivePools.PushNewPoolToFront(*this, Table, PoolIndex);
+		}
+
+		void* Result = Pool->AllocateBin();
+#if UE_MB2_ALLOCATOR_STATS
+		++Table.TotalUsedBins;
+		AllocatedSmallPoolMemory.fetch_add(Table.BinSize, std::memory_order_relaxed);
+#endif
+
+#if UE_MBC_LIGHTWEIGHT_BIN_CALLSTACK_TRACKER
+		TrackBinAllocation(Table.BinSize, Table.TotalAllocatedMem);
+#endif
+
+		if (!Pool->HasFreeBin())
+		{
+			Table.ExhaustedPools.LinkToFront(Pool);
+		}
+
+		return Result;
+	}
+	return MallocExternalLarge(Size, Alignment);
+}
+
 void* FMallocBinned2::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
 {
 	Alignment = FMath::Max<uint32>(Alignment, UE_MBC_STANDARD_ALIGNMENT);
@@ -821,6 +875,35 @@ void FMallocBinned2::Free(void* Ptr)
 		Pool->SetCanary(FPoolInfo::ECanary::Unassigned, true, false);
 		// Free an OS allocation.
 		CachedOSPageAllocator.Free(Ptr, PoolOsBytes, &ExternalAllocMutex, FPerThreadFreeBlockLists::Get() != nullptr && GBinned2MoveOSFreesOffTimeCriticalThreads != 0);
+	}
+}
+
+void FMallocBinned2::FreeNoTLS(void* Ptr)
+{
+	NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned2_FreeExternal);
+
+	if (!IsOSAllocation(Ptr))
+	{
+		check(Ptr); // null is 64k aligned so we should not be here
+		FFreeBlock* BasePtr = GetPoolHeaderFromPointer(Ptr);
+		CanaryTest(BasePtr);
+
+#if BINNED2_FORK_SUPPORT
+		if (BasePtr->CanaryAndForkState != CurrentCanary)
+		{
+			// This page was allocated before we forked so we want to avoid dirtying it by writing a linked list into it 
+			return;
+		}
+#endif
+
+		FBundleNode* BundlesToRecycle = (FBundleNode*)Ptr;
+		BundlesToRecycle->SetNextNodeInCurrentBundle(nullptr);
+
+		Private::FreeBundles(*this, BundlesToRecycle, BasePtr->PoolIndex);
+	}
+	else if (Ptr)
+	{
+		Free(Ptr);
 	}
 }
 

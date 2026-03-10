@@ -59,6 +59,9 @@ FMallocBinned3* FMallocBinned3::MallocBinned3 = nullptr;
 // Mapping of sizes to small table indices
 uint8 FMallocBinned3::MemSizeToPoolIndex[SIZE_TO_POOL_INDEX_NUM] = { 0 };
 
+template <>
+thread_local FMallocBinned3::FPerThreadFreeBlockLists* FMallocBinned3::FPerThreadFreeBlockLists::ThreadSingleton = nullptr;
+
 template <class T>
 static void SetCanaryInternal(T& PoolInfo, typename T::ECanary ShouldBe, bool bPreexisting, bool bGuarnteedToBeNew)
 {
@@ -762,6 +765,75 @@ void* FMallocBinned3::Malloc(SIZE_T Size, uint32 Alignment)
 	return Result;
 }
 
+void* FMallocBinned3::MallocNoTLS(SIZE_T Size, uint32 Alignment)
+{
+	bool UsePools = (Size <= UE_MB3_MAX_SMALL_POOL_SIZE);
+
+	check(FMath::IsPowerOfTwo(Alignment));
+
+	if (UNLIKELY(UsePools && (Alignment > UE_MBC_STANDARD_ALIGNMENT)))
+	{
+		// check if allocations that require alignment larger than UE_MBC_STANDARD_ALIGNMENT can be promoted to a bin with a natural alignment that matches
+		// i.e. 16 bytes allocation with 128 bytes alignment can be promoted to 128 bytes bin
+		// this will save us a lot of memory as otherwise allocations will be promoted to OS allocs that are at least 4 KB large, depending on a platform
+		UsePools = PromoteToLargerBin(Size, Alignment, *this);
+	}
+
+	if (UsePools)
+	{
+		const uint32 PoolIndex = BoundSizeToPoolIndex(Size, MemSizeToPoolIndex);
+
+		NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned3_MallocExternalSmall);
+
+		// Allocate from small object pool.
+		FPoolTable& Table = SmallPoolTables[PoolIndex];
+
+		UE::TUniqueLock Lock(Table.Mutex);
+
+		uint32 BlockIndex = MAX_uint32;
+		FPoolInfoSmall* Pool = GetFrontPool(Table, PoolIndex, BlockIndex);
+		if (!Pool)
+		{
+			Pool = PushNewPoolToFront(Table, Table.BinSize, PoolIndex, BlockIndex);
+
+			// Indicates that we run out of reserved virtual memory for the pool (UE_MB3_MAX_MEMORY_PER_POOL_SIZE) for this bin type
+			if (!Pool)
+			{
+				if ((PoolIndex + 1) < UE_MB3_SMALL_POOL_COUNT)
+				{
+					return FMallocBinned3::Malloc(SmallPoolTables[PoolIndex + 1].BinSize, Alignment);
+				}
+				else
+				{
+					return FMallocBinned3::Malloc(UE_MB3_MAX_SMALL_POOL_SIZE + 1, Alignment);
+				}
+			}
+		}
+
+		uint8* BlockPtr = BlockPointerFromIndecies(PoolIndex, BlockIndex, Table.BlockSize);
+
+		void* Result = Pool->AllocateBin(BlockPtr, Table.BinSize);
+#if UE_MB3_ALLOCATOR_STATS
+		++Table.TotalUsedBins;
+		Table.HeadEndAlloc(Size);
+		AllocatedSmallPoolMemory.fetch_add(Table.BinSize, std::memory_order_relaxed);
+#endif
+
+#if UE_MBC_LIGHTWEIGHT_BIN_CALLSTACK_TRACKER
+		TrackBinAllocation(Table.BinSize, Table.TotalAllocatedMem);
+#endif
+
+		if (!Pool->HasFreeBin())
+		{
+			Table.BlocksExhaustedBits.AllocBit(BlockIndex);
+		}
+
+		return Result;
+	}
+
+	return Malloc(Size, Alignment);
+}
+
 void* FMallocBinned3::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 {
 	const uint64 PoolIndex = PoolIndexFromPtr(Ptr);
@@ -927,6 +999,32 @@ void FMallocBinned3::FreeExternal(void* Ptr, uint64 PoolIndex)
 		} while (!MemoryRangeFreeTotalTime.CompareExchange(Old, Old + Add));
 		MemoryRangeFreeTotalCount++;
 #endif
+	}
+}
+
+void FMallocBinned3::FreeNoTLS(void* Ptr)
+{
+	NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned3_FreeExternal);
+
+	const uint64 PoolIndex = PoolIndexFromPtr(Ptr);
+	if (PoolIndex < UE_MB3_SMALL_POOL_COUNT)
+	{
+		check(Ptr); // null is an OS allocation because it will not fall in our VM block
+		const uint32 BinSize = PoolIndexToBinSize(PoolIndex);
+
+		FBundleNode* BundlesToRecycle = (FBundleNode*)Ptr;
+		BundlesToRecycle->SetNextNodeInCurrentBundle(nullptr);
+
+		Private::FreeBundles(*this, BundlesToRecycle, PoolIndex);
+#if UE_MB3_ALLOCATOR_STATS
+		SmallPoolTables[PoolIndex].HeadEndFree();
+		// lists track their own stat track them instead in the global stat if we don't have lists
+		AllocatedSmallPoolMemory.fetch_sub((int64)BinSize, std::memory_order_relaxed);
+#endif
+	}
+	else if (Ptr)
+	{
+		FreeExternal(Ptr, PoolIndex);
 	}
 }
 

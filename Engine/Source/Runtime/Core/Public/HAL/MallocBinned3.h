@@ -233,6 +233,8 @@ public:
 	UE_AUTORTFM_NOAUTORTFM
 	virtual void* Malloc(SIZE_T Size, uint32 Alignment) override;
 
+	void* MallocNoTLS(SIZE_T Size, uint32 Alignment);
+
 	UE_AUTORTFM_NOAUTORTFM
 	virtual void* Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override;
 
@@ -241,6 +243,8 @@ public:
 	{
 		FreeExternal(Ptr, PoolIndexFromPtr(Ptr));
 	}
+
+	void FreeNoTLS(void* Ptr);
 
 	inline bool GetSmallAllocationSize(void* Ptr, SIZE_T& SizeOut) const
 	{
