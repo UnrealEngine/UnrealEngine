@@ -1132,7 +1132,7 @@ bool FServicePluginSettings::ReadFromConfig(const FString& InPluginName)
 			}
 			else
 			{
-				UE_LOG(LogZenServiceInstance, Warning, TEXT("Can't find file for plugin '%s', tried '%s'"), *Name, *AbsPathRoot);
+				UE_LOG(LogZenServiceInstance, Display, TEXT("Can't find file for plugin '%s', tried '%s'"), *Name, *AbsPathRoot);
 				return false;
 			}
 
