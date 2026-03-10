@@ -50,6 +50,11 @@ public:
 	~FAssetRegistryGenerator();
 
 	void Initialize();
+	/**
+	 * Called at the beginning of CookOnTheFly to bootstrap the targetplatform's AssetRegistry by copying it from the
+	 * editor's AssetRegistry.
+	 */
+	void InitializeAssetRegistryForCookOnTheFly(const FAssetRegistrySerializationOptions& DevelopmentSaveOptions);
 
 	const ITargetPlatform* GetTargetPlatform() const { return TargetPlatform; }
 

@@ -805,7 +805,12 @@ void UCookOnTheFlyServer::AddCookOnTheFlyPlatformFromGameThread(ITargetPlatform*
 	// Initialize systems that need to write files to the sandbox directory, for consumption later in AddCookOnTheFlyPlatformFromGameThread
 	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance
 	InitializeShadersForCookOnTheFly(BeginContext.TargetPlatforms);
-	// SaveAssetRegistry is done in CookByTheBookFinished for CBTB, but we need at the start of CookOnTheFly to send as startup information to connecting clients
+	// SaveAssetRegistry is done in CookByTheBookFinished for CBTB, but we need at the start of CookOnTheFly to send
+	// as startup information to connecting clients
+	// We copy the data from the global AssetRegistry since we don't have the up to date data from AssetRegistry
+	// saves yet. 
+	PlatformData->RegistryGenerator->InitializeAssetRegistryForCookOnTheFly(
+		PlatformData->AssetRegistryDevelopmentSaveOptions);
 	uint64 DevelopmentAssetRegistryHash = 0;
 	PlatformData->RegistryGenerator->SaveAssetRegistry(GetSandboxAssetRegistryFilename(), true, false,
 		DevelopmentAssetRegistryHash, TSet<FName>(), PlatformData->AssetRegistryDevelopmentSaveOptions);

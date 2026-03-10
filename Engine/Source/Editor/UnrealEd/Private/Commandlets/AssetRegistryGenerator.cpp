@@ -1303,6 +1303,14 @@ void FAssetRegistryGenerator::Initialize()
 	FGameDelegates::Get().GetAssignLayerChunkDelegate() = FAssignLayerChunkDelegate::CreateStatic(AssignLayerChunkDelegate);
 }
 
+void FAssetRegistryGenerator::InitializeAssetRegistryForCookOnTheFly(const FAssetRegistrySerializationOptions& DevelopmentSaveOptions)
+{
+	// If the asset registry is still doing its background scan, we need to wait for it to finish and tick it so that the results are flushed out
+	AssetRegistry.WaitForCompletion();
+	ensureMsgf(!AssetRegistry.IsLoadingAssets(), TEXT("Cannot initialize asset registry generator while asset registry is still scanning source assets "));
+	AssetRegistry.InitializeTemporaryAssetRegistryState(State, DevelopmentSaveOptions);
+}
+
 static UE::Cook::ECookResult DiskSizeToCookResult(int64 DiskSize)
 {
 	if (DiskSize >= 0)
