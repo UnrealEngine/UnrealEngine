@@ -309,7 +309,7 @@ namespace UnrealGameSync
 						if (syncPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
 						{
 							string localPath = Path.Combine(applicationFolder, syncPath.Substring(depotPathPrefix.Length).Replace('/', Path.DirectorySeparatorChar));
-							ZipFile.ExtractToDirectory(localPath, applicationFolder);
+							await ZipFile.ExtractToDirectoryAsync(localPath, applicationFolder, cancellationToken);
 						}
 
 						// Check the application exists

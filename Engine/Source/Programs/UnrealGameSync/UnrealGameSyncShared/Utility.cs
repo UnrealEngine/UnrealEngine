@@ -313,7 +313,7 @@ namespace UnrealGameSync
 				PerforceChangeDetails? cachedDetails = null;
 
 				List<int> changeBatch = new List<int>(BatchSize);
-				while (changeBatch.Count < BatchSize && await changeNumberEnumerator.MoveNextAsync(cancellationToken))
+				while (changeBatch.Count < BatchSize && await changeNumberEnumerator.MoveNextAsync())
 				{
 					string cacheKey = GetChangeDetailsCacheKey(changeNumberEnumerator.Current, hash);
 					if (s_changeCache.TryGetValue(cacheKey, out cachedDetails))

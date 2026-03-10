@@ -342,7 +342,7 @@ namespace UnrealGameSync
 			int len = stream.ReadByte() * 256;
 			len += stream.ReadByte();
 			byte[] inBuffer = new byte[len];
-			stream.Read(inBuffer, 0, len);
+			stream.ReadExactly(inBuffer, 0, len);
 
 			return _streamEncoding.GetString(inBuffer);
 		}

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Windows.Forms;
 
 namespace UnrealGameSync.Forms
@@ -35,6 +36,7 @@ namespace UnrealGameSync.Forms
 			}
 		}
 
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public string PresetName { get; set; } = String.Empty;
 
 		public PresetsWindow(

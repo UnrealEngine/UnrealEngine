@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -11,6 +12,7 @@ namespace UnrealGameSync
 	{
 		Image? _imageValue;
 
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public Image? Image
 		{
 			get => _imageValue;

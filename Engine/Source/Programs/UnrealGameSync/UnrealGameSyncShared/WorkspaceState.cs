@@ -330,7 +330,14 @@ namespace UnrealGameSync
 			}
 
 			byte[] buffer = new byte[stream.Length];
-			stream.Read(buffer);
+			try
+			{
+				stream.ReadExactly(buffer);
+			}
+			catch (EndOfStreamException)
+			{
+				return _createNew();
+			}
 			return Utility.TryDeserializeJson<WorkspaceState>(buffer) ?? _createNew();
 		}
 	}

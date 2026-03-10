@@ -34,7 +34,9 @@ namespace UnrealGameSync.Controls
 		private readonly BindingList<ViewItem> _views = new BindingList<ViewItem>();
 		private readonly List<ViewItem> _presetViews = new List<ViewItem>();
 
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public string SyncBaseContentToolTipTitle { get; set; } = String.Empty;
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public string SyncBaseContentToolTipContent { get; set; } = String.Empty;
 
 		public WorkspaceSyncFilterControl()

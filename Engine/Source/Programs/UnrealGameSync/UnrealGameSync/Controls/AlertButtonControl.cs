@@ -69,6 +69,7 @@ namespace UnrealGameSync
 		bool _mouseOver;
 		bool _mouseDown;
 
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public AlertButtonTheme Theme
 		{
 			get => _themeValue;
@@ -79,6 +80,7 @@ namespace UnrealGameSync
 			}
 		}
 
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public AlertButtonColors CustomColors
 		{
 			get => _customColorsValue;
