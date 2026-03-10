@@ -273,7 +273,6 @@ public:
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
-	bool LegacyDebugOptions(FBackendDebugOptions& Options) final;
 
 	static FHttpCacheStore* GetAny()
 	{
@@ -294,7 +293,7 @@ public:
 	}
 
 private:
-	FString NodeName;
+	FSharedString NodeName;
 	FString Domain;
 	FString Namespace;
 	FString OAuthProvider;
@@ -313,7 +312,6 @@ private:
 	ICacheStoreStats* StoreStats = nullptr;
 
 	FDerivedDataCacheUsageStats UsageStats;
-	FBackendDebugOptions DebugOptions;
 	THttpUniquePtr<IHttpConnectionPool> ConnectionPool;
 	FHttpRequestQueue GetRefRequestQueue;
 	FHttpRequestQueue GetBlobsRequestQueue;
@@ -1236,13 +1234,6 @@ void FHttpCacheStore::FGetRecordOp::GetRecordOnly(const FCacheKey& InKey, const 
 		return InOnComplete({FCacheRecord(Key), EStatus::Error});
 	}
 
-	if (CacheStore.DebugOptions.ShouldSimulateGetMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of %s from '%s'"),
-			*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
-		return InOnComplete({FCacheRecord(Key), EStatus::Error});
-	}
-
 	OnRecordComplete = MoveTemp(InOnComplete);
 	RequestStats.Bucket = Key.Bucket;
 
@@ -1918,14 +1909,6 @@ void FHttpCacheStore::TExistsBatchOp<RequestType>::Exists(TConstArrayView<Reques
 			continue;
 		}
 
-		if (CacheStore.DebugOptions.ShouldSimulateGetMiss(Request.Key))
-		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of %s from '%s'"),
-				*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
-			OnComplete(Request.MakeResponse(EStatus::Error));
-			continue;
-		}
-
 		Requests.Emplace(Request);
 	}
 
@@ -2367,7 +2350,7 @@ FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStor
 			Flags |= Params.bWriteOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Query;
 			Flags |= Params.bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
 			TStringBuilder<256> Path(InPlace, ResolvedHost, TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
-			StoreOwner->Add(this, Flags);
+			StoreOwner->Add(NodeName, this, Flags);
 			StoreStats = StoreOwner->CreateStats(this, Flags, TEXTVIEW("Unreal Cloud DDC"), Params.Name, Path);
 
 			StoreStats->SetAttribute(TEXTVIEW("Domain"), Domain);
@@ -2452,12 +2435,6 @@ FHttpClientParams FHttpCacheStore::GetDefaultClientParams() const
 	ClientParams.Version = HttpVersionEnum;
 
 	return ClientParams;
-}
-
-bool FHttpCacheStore::LegacyDebugOptions(FBackendDebugOptions& InOptions)
-{
-	DebugOptions = InOptions;
-	return true;
 }
 
 bool FHttpCacheStore::AcquireAccessToken(IHttpClient* Client)
@@ -2725,13 +2702,6 @@ void FHttpCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePutR
 		return OnComplete(Request.MakeResponse(EStatus::Error));
 	}
 
-	if (DebugOptions.ShouldSimulatePutMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for put of %s from '%s'"),
-			*NodeName, *WriteToString<96>(Key), *Request.Name);
-		return OnComplete(Request.MakeResponse(EStatus::Error));
-	}
-
 	TRefCountPtr<FPutPackageOp> Op = FPutPackageOp::New(*this, Owner, Request.Name);
 
 	FCbPackage Package;
@@ -2829,13 +2799,6 @@ void FHttpCacheStore::PutCacheValueAsync(IRequestOwner& Owner, const FCachePutVa
 		return OnComplete(Request.MakeResponse(EStatus::Error));
 	}
 
-	if (DebugOptions.ShouldSimulatePutMiss(Request.Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for put of %s from '%s'"),
-			*NodeName, *WriteToString<96>(Request.Key), *Request.Name);
-		return OnComplete(Request.MakeResponse(EStatus::Error));
-	}
-
 	TRefCountPtr<FPutPackageOp> Op = FPutPackageOp::New(*this, Owner, Request.Name);
 
 	FCbPackage Package;
@@ -2904,14 +2867,6 @@ void FHttpCacheStore::GetCacheValueAsync(
 	if (!EnumHasAnyFlags(Policy, ECachePolicy::QueryRemote))
 	{
 		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped get of %s from '%s' due to cache policy"),
-			*NodeName, *WriteToString<96>(Key), *Name);
-		OnComplete({Name, Key, {}, UserData, EStatus::Error});
-		return;
-	}
-
-	if (DebugOptions.ShouldSimulateGetMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of %s from '%s'"),
 			*NodeName, *WriteToString<96>(Key), *Name);
 		OnComplete({Name, Key, {}, UserData, EStatus::Error});
 		return;

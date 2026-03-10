@@ -88,8 +88,6 @@ public:
 		// Needs to be initialized from the main thread because it uses config and console variables
 		check(IsInGameThread());
 		check(GConfig && GConfig->IsReadyForUse());
-
-		bHasDefaultDebugOptions = FBackendDebugOptions::ParseFromTokens(DefaultDebugOptions, TEXT("All"), FCommandLine::Get());
 	}
 
 	static FDerivedDataBackendGraph* TryCreate(FStringView GraphNameOrConfig)
@@ -592,26 +590,9 @@ private:
 		}
 	}
 
-	void Add(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final
+	void Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final
 	{
 		check(Hierarchy);
-
-		// Parse any debug options for this node. E.g. -DDC-<Name>-MissRate
-		FBackendDebugOptions DebugOptions;
-		if (FBackendDebugOptions::ParseFromTokens(DebugOptions, *ActiveNodeName, FCommandLine::Get()))
-		{
-			if (!CacheStore->LegacyDebugOptions(DebugOptions))
-			{
-				UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Node is ignoring one or more -DDC-%s-<Option> debug options."), *ActiveNodeName, *ActiveNodeName);
-			}
-		}
-		else if (bHasDefaultDebugOptions)
-		{
-			if (!CacheStore->LegacyDebugOptions(DefaultDebugOptions))
-			{
-				UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Node is ignoring one or more -DDC-All-<Option> debug options."), *ActiveNodeName);
-			}
-		}
 
 		// Add a throttling layer if parameters are found
 		{
@@ -629,7 +610,7 @@ private:
 			}
 		}
 
-		Hierarchy->Add(CacheStore, Flags);
+		Hierarchy->Add(Name, CacheStore, Flags);
 	}
 
 	void SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final
@@ -842,9 +823,6 @@ private:
 
 	/** List of directories used by the DDC */
 	TArray<FString> Directories;
-
-	FBackendDebugOptions DefaultDebugOptions;
-	bool bHasDefaultDebugOptions = false;
 
 	/** Whether a shared cache is in use */
 	bool bUsingSharedDDC = false;

@@ -239,7 +239,6 @@ public:
 	// ILegacyCacheStore
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
-	bool LegacyDebugOptions(FBackendDebugOptions& Options) final;
 
 private:
 	struct FBundle;
@@ -311,7 +310,6 @@ private:
 	void RemoveUnusedBundles();
 	void ReadBundle(FBundle& Bundle);
 
-	FBackendDebugOptions DebugOptions;
 };
 
 /**
@@ -1025,7 +1023,7 @@ FS3CacheStore::FS3CacheStore(const TCHAR* InName, const TCHAR* InRootManifestPat
 				bEnabled = true;
 
 				constexpr ECacheStoreFlags Flags = ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::StopStore;
-				StoreOwner.Add(this, Flags);
+				StoreOwner.Add({InName}, this, Flags);
 				StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("S3"), InName, BaseUrl);
 			}
 
@@ -1199,12 +1197,6 @@ void FS3CacheStore::ReadBundle(FBundle& Bundle)
 	}
 }
 
-bool FS3CacheStore::LegacyDebugOptions(FBackendDebugOptions& InOptions)
-{
-	DebugOptions = InOptions;
-	return true;
-}
-
 FOptionalCacheRecord FS3CacheStore::GetCacheRecordOnly(
 	const FStringView Name,
 	const FCacheKey& Key,
@@ -1223,13 +1215,6 @@ FOptionalCacheRecord FS3CacheStore::GetCacheRecordOnly(
 	if (!EnumHasAnyFlags(Policy.GetRecordPolicy(), ECachePolicy::QueryLocal))
 	{
 		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped get of %s from '%.*s' due to cache policy"),
-			*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return FOptionalCacheRecord();
-	}
-
-	if (DebugOptions.ShouldSimulateGetMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of %s from '%.*s'"),
 			*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return FOptionalCacheRecord();
 	}
@@ -1333,13 +1318,6 @@ bool FS3CacheStore::GetCacheValueOnly(
 	if (!EnumHasAnyFlags(Policy, ECachePolicy::QueryLocal))
 	{
 		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped get of %s from '%.*s' due to cache policy"),
-			*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return false;
-	}
-
-	if (DebugOptions.ShouldSimulateGetMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of %s from '%.*s'"),
 			*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}

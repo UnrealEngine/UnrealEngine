@@ -157,7 +157,7 @@ public:
 
 	~FZenCacheStore() final;
 
-	inline const FString& GetName() const { return NodeName; }
+	inline const FSharedString& GetName() const { return NodeName; }
 
 	/**
 	 * Checks if cache service is usable (reachable and accessible).
@@ -201,7 +201,6 @@ public:
 	// ILegacyCacheStore
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
-	bool LegacyDebugOptions(FBackendDebugOptions& Options) final;
 
 	const Zen::FZenServiceInstance& GetServiceInstance() const { return ZenService.GetInstance(); }
 
@@ -270,7 +269,7 @@ private:
 
 	class FRequestAsyncCbPackageReceiver;
 
-	FString NodeName;
+	FSharedString NodeName;
 	FString Namespace;
 	UE::Zen::FScopeZenService ZenService;
 	ICacheStoreOwner* StoreOwner = nullptr;
@@ -284,7 +283,6 @@ private:
 	int32 MaxBatchPutKB = 1024;
 	int32 CacheRecordBatchSize = 8;
 	int32 CacheChunksBatchSize = 8;
-	FBackendDebugOptions DebugOptions;
 	FAnsiStringView RpcUri = ANSITEXTVIEW("/z$/$rpc");
 	std::atomic<int64> LastPerformanceEvaluationTicks;
 	TOptional<FThread> PerformanceEvaluationThread;
@@ -513,14 +511,7 @@ public:
 						RequestWithStats.Stats.Latency = FMonotonicTimeSpan::Infinity();
 
 						const FCacheKey& Key = RequestWithStats.Request.Record.GetKey();
-						bool bPutSucceeded = ResponseField.AsBool();
-
-						if (CacheStore.DebugOptions.ShouldSimulatePutMiss(Key))
-						{
-							UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for put of %s from '%s'"),
-								*CacheStore.GetName(), *WriteToString<96>(Key), *RequestWithStats.Request.Name);
-							bPutSucceeded = false;
-						}
+						const bool bPutSucceeded = ResponseField.AsBool();
 
 						bPutSucceeded ? OnHit(RequestWithStats, DetailsFieldIt.AsObject()) : OnMiss(RequestWithStats, DetailsFieldIt.AsObject());
 						++DetailsFieldIt;
@@ -786,12 +777,7 @@ public:
 						const FCacheKey& Key = RequestWithStats.Request.Key;
 						FOptionalCacheRecord Record;
 
-						if (CacheStore.DebugOptions.ShouldSimulateGetMiss(Key))
-						{
-							UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of '%s' from '%s'"),
-								*CacheStore.GetName(), *WriteToString<96>(Key), *RequestWithStats.Request.Name);
-						}
-						else if (!RecordField.IsNull())
+						if (!RecordField.IsNull())
 						{
 							Record = FCacheRecord::Load(Response, RecordField.AsObject());
 						}
@@ -1018,13 +1004,7 @@ public:
 						// Latency can't be measured for Put operations because it is intertwined with upload time.
 						RequestWithStats.Stats.Latency = FMonotonicTimeSpan::Infinity();
 
-						bool bPutSucceeded = ResponseField.AsBool();
-						if (CacheStore.DebugOptions.ShouldSimulatePutMiss(RequestWithStats.Request.Key))
-						{
-							UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for PutValue of %s from '%s'"),
-								*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
-							bPutSucceeded = false;
-						}
+						const bool bPutSucceeded = ResponseField.AsBool();
 						bPutSucceeded ? OnHit(RequestWithStats, DetailsFieldIt.AsObjectView()) : OnMiss(RequestWithStats, DetailsFieldIt.AsObjectView());
 						++DetailsFieldIt;
 					}
@@ -1248,12 +1228,7 @@ public:
 
 						FCbObjectView ResultObj = ResultField.AsObjectView();
 						TOptional<FValue> Value;
-						if (CacheStore.DebugOptions.ShouldSimulateGetMiss(RequestWithStats.Request.Key))
-						{
-							UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for GetValue of '%s' from '%s'"),
-								*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
-						}
-						else if (FIoHash RawHash = ResultObj[ANSITEXTVIEW("RawHash")].AsHash(); !RawHash.IsZero())
+						if (FIoHash RawHash = ResultObj[ANSITEXTVIEW("RawHash")].AsHash(); !RawHash.IsZero())
 						{
 							if (EnumHasAnyFlags(RequestWithStats.Request.Policy, ECachePolicy::SkipData))
 							{
@@ -1482,12 +1457,7 @@ public:
 						uint64 RawSize = 0;
 						FSharedBuffer RequestedBytes;
 						const FCacheGetChunkRequest& Request = RequestWithStats.Request;
-						if (CacheStore.DebugOptions.ShouldSimulateGetMiss(Request.Key))
-						{
-							UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of '%s' from '%s'"),
-								*CacheStore.GetName(), *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
-						}
-						else if (RawHash = ResultView[ANSITEXTVIEW("RawHash")].AsHash(); !RawHash.IsZero())
+						if (RawHash = ResultView[ANSITEXTVIEW("RawHash")].AsHash(); !RawHash.IsZero())
 						{
 							if (EnumHasAnyFlags(RequestWithStats.Request.Policy, ECachePolicy::SkipData))
 							{
@@ -2012,7 +1982,7 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 			bDeactivatedForPerformance.store(true, std::memory_order_relaxed);
 		}
 
-		StoreOwner->Add(this, Flags);
+		StoreOwner->Add(NodeName, this, Flags);
 		TStringBuilder<256> Path(InPlace, ZenService.GetInstance().GetPath(), TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
 		StoreStats = StoreOwner->CreateStats(this, Flags, TEXT("Zen"), *Params.Name, Path);
 		bTryEvaluatePerformance = !GIsBuildMachine && (StoreStats != nullptr) && (DeactivateAtMs > 0.0f);
@@ -2274,12 +2244,6 @@ void FZenCacheStore::UpdateStatus()
 void FZenCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
 {
 	checkNoEntry();
-}
-
-bool FZenCacheStore::LegacyDebugOptions(FBackendDebugOptions& InOptions)
-{
-	DebugOptions = InOptions;
-	return true;
 }
 
 void FZenCacheStore::Put(

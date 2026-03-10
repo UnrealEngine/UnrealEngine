@@ -198,7 +198,7 @@ ENUM_CLASS_FLAGS(ECacheStoreFlags);
 class ICacheStoreOwner
 {
 public:
-	virtual void Add(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
+	virtual void Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
 	virtual void SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
 	virtual void RemoveNotSafe(ILegacyCacheStore* CacheStore) = 0;
 

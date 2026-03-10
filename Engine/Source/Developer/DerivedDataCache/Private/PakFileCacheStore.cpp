@@ -109,7 +109,6 @@ public:
 	// ILegacyCacheStore
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
-	bool LegacyDebugOptions(FBackendDebugOptions& Options) final;
 
 private:
 	[[nodiscard]] bool PutCacheRecord(FStringView Name, const FCacheRecord& Record, const FCacheRecordPolicy& Policy, FRequestStats& Stats);
@@ -159,7 +158,6 @@ private:
 
 private:
 	FDerivedDataCacheUsageStats UsageStats;
-	FBackendDebugOptions DebugOptions;
 
 	struct FCacheValue
 	{
@@ -248,7 +246,7 @@ FPakFileCacheStore::FPakFileCacheStore(const TCHAR* InName, const TCHAR* const I
 	if (StoreOwner)
 	{
 		const ECacheStoreFlags Flags = ECacheStoreFlags::Local | (bWriting ? ECacheStoreFlags::Store : ECacheStoreFlags::Query | ECacheStoreFlags::StopStore);
-		StoreOwner->Add(this, Flags);
+		StoreOwner->Add({InName}, this, Flags);
 		StoreStats = StoreOwner->CreateStats(this, Flags, TEXT("Pak File"), InName, CachePath);
 	}
 }
@@ -638,12 +636,6 @@ void FPakFileCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
 	checkNoEntry();
 }
 
-bool FPakFileCacheStore::LegacyDebugOptions(FBackendDebugOptions& InOptions)
-{
-	DebugOptions = InOptions;
-	return true;
-}
-
 void FPakFileCacheStore::Put(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
@@ -898,13 +890,6 @@ bool FPakFileCacheStore::PutCacheRecord(
 		return false;
 	}
 
-	if (DebugOptions.ShouldSimulatePutMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for put of %s from '%.*s'"),
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return false;
-	}
-
 	TStringBuilder<256> Path;
 	FPathViews::Append(Path, TEXT("Buckets"), Key);
 
@@ -968,13 +953,6 @@ FOptionalCacheRecord FPakFileCacheStore::GetCacheRecordOnly(
 	if (!EnumHasAnyFlags(Policy.GetRecordPolicy(), ECachePolicy::QueryLocal))
 	{
 		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped get of %s from '%.*s' due to cache policy"),
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return FOptionalCacheRecord();
-	}
-
-	if (DebugOptions.ShouldSimulateGetMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of %s from '%.*s'"),
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return FOptionalCacheRecord();
 	}
@@ -1089,13 +1067,6 @@ bool FPakFileCacheStore::PutCacheValue(
 		return false;
 	}
 
-	if (DebugOptions.ShouldSimulatePutMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for put of %s from '%.*s'"),
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return false;
-	}
-
 	// Check if there is an existing value package.
 	bool bValueExists = false;
 	TStringBuilder<256> Path;
@@ -1165,13 +1136,6 @@ bool FPakFileCacheStore::GetCacheValueOnly(
 	if (!EnumHasAnyFlags(Policy, ECachePolicy::QueryLocal))
 	{
 		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped get of %s from '%.*s' due to cache policy"),
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return false;
-	}
-
-	if (DebugOptions.ShouldSimulateGetMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of %s from '%.*s'"),
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}

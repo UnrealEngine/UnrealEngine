@@ -26,11 +26,11 @@ TEST_CASE("DerivedData::Cache::Hierarchy::PartialRecordPropagation", "[DerivedDa
 	TUniquePtr<ILegacyCacheStore> Hierarchy(CreateCacheStoreHierarchy(StoreOwner, [](IMemoryCacheStore*& OutCache) { OutCache = nullptr; }));
 
 	TUniquePtr<ITestCacheStore> Store0(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async));
-	StoreOwner->Add(Store0.Get(), Store0->GetFlags());
+	StoreOwner->Add({TEXT("Store0")}, Store0.Get(), Store0->GetFlags());
 	TUniquePtr<ITestCacheStore> Store1(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async));
-	StoreOwner->Add(Store1.Get(), Store1->GetFlags());
+	StoreOwner->Add({TEXT("Store1")}, Store1.Get(), Store1->GetFlags());
 	TUniquePtr<ITestCacheStore> Store2(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async));
-	StoreOwner->Add(Store2.Get(), Store2->GetFlags());
+	StoreOwner->Add({TEXT("Store2")}, Store2.Get(), Store2->GetFlags());
 
 	const FValueId Id0 = FValueId::FromName("0");
 	const FValueId Id1 = FValueId::FromName("1");
@@ -142,11 +142,11 @@ TEST_CASE("DerivedData::Cache::Hierarchy::PartialNonDeterministicRecordPropagati
 	TUniquePtr<ILegacyCacheStore> Hierarchy(CreateCacheStoreHierarchy(StoreOwner, [](IMemoryCacheStore*& OutCache) { OutCache = nullptr; }));
 
 	TUniquePtr<ITestCacheStore> Store0(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async));
-	StoreOwner->Add(Store0.Get(), Store0->GetFlags());
+	StoreOwner->Add({TEXT("Store0")}, Store0.Get(), Store0->GetFlags());
 	TUniquePtr<ITestCacheStore> Store1(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async));
-	StoreOwner->Add(Store1.Get(), Store1->GetFlags());
+	StoreOwner->Add({TEXT("Store1")}, Store1.Get(), Store1->GetFlags());
 	TUniquePtr<ITestCacheStore> Store2(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async));
-	StoreOwner->Add(Store2.Get(), Store2->GetFlags());
+	StoreOwner->Add({TEXT("Store2")}, Store2.Get(), Store2->GetFlags());
 
 	const FValueId Id0 = FValueId::FromName("0");
 	const FValueId Id1 = FValueId::FromName("1");
@@ -291,9 +291,9 @@ TEST_CASE("DerivedData::Cache::Hierarchy::BlockingRequestOwner", "[DerivedData]"
 	TUniquePtr<ILegacyCacheStore> Hierarchy(CreateCacheStoreHierarchy(StoreOwner, [](IMemoryCacheStore*& OutCache) { OutCache = nullptr; }));
 
 	TUniquePtr<ITestCacheStore> Store0(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async | ETestCacheStoreFlags::Wait));
-	StoreOwner->Add(Store0.Get(), Store0->GetFlags());
+	StoreOwner->Add({TEXT("Store0")}, Store0.Get(), Store0->GetFlags());
 	TUniquePtr<ITestCacheStore> Store1(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async));
-	StoreOwner->Add(Store1.Get(), Store1->GetFlags());
+	StoreOwner->Add({TEXT("Store1")}, Store1.Get(), Store1->GetFlags());
 
 	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({0, 1, 2, 3}))};
 

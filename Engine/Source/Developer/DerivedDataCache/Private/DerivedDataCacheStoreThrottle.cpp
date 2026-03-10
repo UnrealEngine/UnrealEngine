@@ -131,11 +131,6 @@ public:
 		InnerCache->LegacyStats(OutNode);
 	}
 
-	bool LegacyDebugOptions(FBackendDebugOptions& Options) final
-	{
-		return InnerCache->LegacyDebugOptions(Options);
-	}
-
 private:
 	struct FThrottlingState
 	{

@@ -105,11 +105,6 @@ public:
 		InnerCache->LegacyStats(OutNode);
 	}
 
-	bool LegacyDebugOptions(FBackendDebugOptions& Options) final
-	{
-		return InnerCache->LegacyDebugOptions(Options);
-	}
-
 	void SetReader(FCacheReplayReader&& Reader)
 	{
 		ReplayReader = MoveTemp(Reader);

@@ -48,8 +48,6 @@ public:
 
 	virtual void LegacyStats(FDerivedDataCacheStatsNode& OutNode) = 0;
 
-	virtual bool LegacyDebugOptions(FBackendDebugOptions& Options) = 0;
-
 	virtual void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const { }
 };
 

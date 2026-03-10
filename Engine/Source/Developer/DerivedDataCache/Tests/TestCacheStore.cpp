@@ -68,7 +68,6 @@ private:
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final {}
-	bool LegacyDebugOptions(FBackendDebugOptions& Options) final { return false; }
 
 	void ExecuteOrQueue(IRequestOwner& Owner, TUniqueFunction<void (bool bCancel)>&& Function);
 

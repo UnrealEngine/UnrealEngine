@@ -96,11 +96,6 @@ public:
 
 	virtual void LegacyStats(FDerivedDataCacheStatsNode& OutNode) override;
 
-	virtual bool LegacyDebugOptions(FBackendDebugOptions& Options) override
-	{
-		return InnerCache->LegacyDebugOptions(Options);
-	}
-
 private:
 	COOK_STAT(using CookStatsFunction = FCookStats::FScopedStatsCounter (FDerivedDataCacheUsageStats::*)());
 

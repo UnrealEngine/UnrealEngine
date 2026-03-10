@@ -914,7 +914,6 @@ private:
 	// ILegacyCacheStore
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
-	bool LegacyDebugOptions(FBackendDebugOptions& Options) final;
 
 private:
 	[[nodiscard]] FOptionalCacheRecord PutCacheRecord(FStringView Name, const FCacheRecord& Record, const FCacheRecordPolicy& Policy, FRequestStats& Stats);
@@ -1005,9 +1004,6 @@ private:
 
 	/** Access log to write to */
 	TUniquePtr<FAccessLogWriter> AccessLogWriter;
-
-	/** Debug Options */
-	FBackendDebugOptions DebugOptions;
 
 	/** Speed stats */
 	FDerivedDataCacheSpeedStats SpeedStats;
@@ -1290,7 +1286,7 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 	Flags |= Params.bDeleteOnly || bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
 	Flags |= bRemote ? ECacheStoreFlags::Remote : ECacheStoreFlags::Local;
 
-	StoreOwner.Add(this, Flags);
+	StoreOwner.Add({Params.CacheName}, this, Flags);
 	if (!Params.bDeleteOnly)
 	{
 		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("File System"), Params.CacheName, CachePath);
@@ -1610,12 +1606,6 @@ void FFileSystemCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
 	checkNoEntry();
 }
 
-bool FFileSystemCacheStore::LegacyDebugOptions(FBackendDebugOptions& InOptions)
-{
-	DebugOptions = InOptions;
-	return true;
-}
-
 void FFileSystemCacheStore::Put(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
@@ -1899,13 +1889,6 @@ FOptionalCacheRecord FFileSystemCacheStore::PutCacheRecord(
 		return {};
 	}
 
-	if (DebugOptions.ShouldSimulatePutMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for put of %s from '%.*s'"),
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return {};
-	}
-
 	TStringBuilder<256> Path;
 	BuildCachePackagePath(Key, Path);
 
@@ -2091,13 +2074,6 @@ FOptionalCacheRecord FFileSystemCacheStore::GetCacheRecordOnly(
 		return FOptionalCacheRecord();
 	}
 
-	if (DebugOptions.ShouldSimulateGetMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of %s from '%.*s'"),
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return FOptionalCacheRecord();
-	}
-
 	TStringBuilder<256> Path;
 	BuildCachePackagePath(Key, Path);
 
@@ -2224,13 +2200,6 @@ TOptional<FValue> FFileSystemCacheStore::PutCacheValue(
 	if (!EnumHasAnyFlags(Policy, StoreFlag))
 	{
 		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped put of %s from '%.*s' due to cache policy"),
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return {};
-	}
-
-	if (DebugOptions.ShouldSimulatePutMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for put of %s from '%.*s'"),
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return {};
 	}
@@ -2394,13 +2363,6 @@ bool FFileSystemCacheStore::GetCacheValueOnly(
 			bLocalDeactivatedForPerformance ?
 			TEXT("because this cache store is deactivated due to low performance") :
 			TEXT("due to cache policy"));
-		return false;
-	}
-
-	if (DebugOptions.ShouldSimulateGetMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of %s from '%.*s'"),
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
 
