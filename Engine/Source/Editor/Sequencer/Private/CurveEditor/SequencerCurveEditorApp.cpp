@@ -10,6 +10,7 @@
 #include "ICurveEditorModule.h"
 #include "MVVM/CurveEditorExtension.h"
 #include "MVVM/ViewModels/SequencerEditorViewModelImpl.h"
+#include "MVVM/ViewModels/SequencerModelUtils.h"
 #include "Specializations/SequencerCurveEditor.h"
 #include "Specializations/SequencerCurveEditorBounds.h"
 #include "Specializations/SequencerCurveEditorToolbarExtender.h"
@@ -100,6 +101,19 @@ FSequencerCurveEditorApp::FSequencerCurveEditorApp(const TSharedRef<FSequencer>&
 	{
 		WidgetOwner.SyncSelection();
 	});
+	
+	// The items in curve editor are supposed to have the same order as in Sequencer's Outliner.
+	CurveEditor->GetTree()->SetSortPredicate(FCurveEditorTree::FCurveTreeItemSortPredicate::CreateLambda(
+		[this](const FCurveEditorTreeItem& ItemA, const FCurveEditorTreeItem& ItemB)
+		{
+			FCurveModelSyncer& Syncer = SelectionSyncLogic.GetSequencerToCurveEditorSyncer();
+			const TSharedPtr<FViewModel> ViewModelA = Syncer.FindViewModelById(ItemA.GetID()).Pin();
+			const TSharedPtr<FViewModel> ViewModelB = Syncer.FindViewModelById(ItemB.GetID()).Pin();
+			return ensure(ViewModelA && ViewModelB)
+				? ComesFirstInHierarchy(FViewModelPtr(ViewModelA.Get()), FViewModelPtr(ViewModelB.Get()))
+				// Sorting algorithms require consistent < implementation so fallback to pointer comparision.
+				: ViewModelA.Get() < ViewModelB.Get();
+		}));
 }
 
 FSequencerCurveEditorApp* FSequencerCurveEditorApp::Get(const ISequencer& InSequencer)

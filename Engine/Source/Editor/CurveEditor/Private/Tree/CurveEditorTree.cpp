@@ -412,9 +412,20 @@ ECurveEditorTreeFilterState FCurveEditorTree::GetFilterState(FCurveEditorTreeIte
 	return FilterStates.Get(InTreeItemID);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FCurveEditorTree::SetSortPredicate(FTreeItemSortPredicate InSortPredicate)
 {
-	SortPredicate = InSortPredicate;
+	SortPredicate = FCurveTreeItemSortPredicate::CreateLambda(
+		[InSortPredicate = MoveTemp(InSortPredicate)](const FCurveEditorTreeItem& ItemA, const FCurveEditorTreeItem& ItemB)
+		{
+			return InSortPredicate.Execute(ItemA.GetItem().Get(), ItemB.GetItem().Get());
+		});
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void FCurveEditorTree::SetSortPredicate(FCurveTreeItemSortPredicate InSortPredicate)
+{
+	SortPredicate = MoveTemp(InSortPredicate);
 }
 
 void FCurveEditorTree::SortTreeItems()
@@ -437,7 +448,10 @@ void FCurveEditorTree::SortTreeItems(FSortedCurveEditorTreeItems& TreeItemIDsToS
 	// If there is more than one item, sort the items and then repopulate the ChildIDs from the sorted list of items.
 	if (TreeItemIDsToSort.bRequiresSort && TreeItemsToSort.Num() > 1)
 	{
-		TreeItemsToSort.Sort([this](const FCurveEditorTreeItem& ItemA, const FCurveEditorTreeItem& ItemB) { return SortPredicate.Execute(ItemA.GetItem().Get(), ItemB.GetItem().Get()); });
+		TreeItemsToSort.Sort([this](const FCurveEditorTreeItem& ItemA, const FCurveEditorTreeItem& ItemB)
+		{
+			return SortPredicate.Execute(ItemA, ItemB);
+		});
 		for (int32 i = 0; i < TreeItemsToSort.Num(); ++i)
 		{
 			TreeItemIDsToSort.ChildIDs[i] = TreeItemsToSort[i]->GetID();

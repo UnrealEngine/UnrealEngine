@@ -364,8 +364,12 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnCurveEditorToggleExpansionState, bool);
 class FCurveEditorTree
 {
 public:
+	
 	/** Defines a predicate for sorting curve editor tree item implementations. */
+	UE_DEPRECATED(5.8, "Use FCurveTreeItemSortPredicate instead.")
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FTreeItemSortPredicate, const ICurveEditorTreeItem* /* ItemA */, const ICurveEditorTreeItem* /* ItemB */);
+	/** Returns whether ItemA < ItemB. */
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FCurveTreeItemSortPredicate, const FCurveEditorTreeItem& /* ItemA */, const FCurveEditorTreeItem& /* ItemB */);
 
 	/** Structure containing all the events for this tree */
 	FCurveEditorTreeEvents Events;
@@ -457,7 +461,12 @@ public:
 	/**
 	 * Sets a predicate which will be used to sort tree items after they're been marked as needing sort.
 	 */
-	 UE_API void SetSortPredicate(FTreeItemSortPredicate InSortPredicate);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_API void SetSortPredicate(FTreeItemSortPredicate InSortPredicate);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	/** Sets a predicate which will be used to sort tree items after they're been marked as needing sort. */
+	UE_API void SetSortPredicate(FCurveTreeItemSortPredicate InSortPredicate);
 
 	 /**
 	  * Sorts all tree items which have been marked for sorting if the sort predicate has been set.
@@ -582,7 +591,7 @@ private:
 	FCurveEditorFilterStates FilterStates;
 
 	/** A predicate which will be used to sort tree items after they're been marked as needing sort. */
-	FTreeItemSortPredicate SortPredicate;
+	FCurveTreeItemSortPredicate SortPredicate;
 
 	/** Delegate for when toggle expansion state is invoked */
 	FOnCurveEditorToggleExpansionState ToggleExpansionStateDelegate;
