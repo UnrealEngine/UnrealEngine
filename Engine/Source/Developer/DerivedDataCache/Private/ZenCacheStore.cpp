@@ -1809,14 +1809,17 @@ private:
 	// IRequest Interface
 
 	void SetPriority(EPriority Priority) final {}
-	void Cancel() final { Monitor->Cancel(); }
-	void Wait() final { Monitor->Wait(); }
+	void Cancel() final { CopyMonitorRef()->Cancel(); }
+	void Wait() final { CopyMonitorRef()->Wait(); }
 
 	// IHttpReceiver Interface
 
 	IHttpReceiver* OnCreate(IHttpResponse& LocalResponse) final
 	{
-		Monitor = LocalResponse.GetMonitor();
+		{
+			TUniqueLock Lock(MonitorMutex);
+			Monitor = LocalResponse.GetMonitor();
+		}
 		Owner->Begin(this);
 		return FAsyncCbPackageReceiver::OnCreate(LocalResponse);
 	}
@@ -1831,8 +1834,15 @@ private:
 	}
 
 private:
+	TRefCountPtr<IHttpResponseMonitor> CopyMonitorRef()
+	{
+		TUniqueLock Lock(MonitorMutex);
+		return Monitor;
+	}
+
 	TRefCountPtr<IHttpResponseMonitor> Monitor;
 	IRequestOwner* Owner;
+	FMutex MonitorMutex;
 };
 
 FZenCacheStore::FZenCacheStore(
