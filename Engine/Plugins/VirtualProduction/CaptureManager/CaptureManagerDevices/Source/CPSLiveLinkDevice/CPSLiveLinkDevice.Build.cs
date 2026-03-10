@@ -30,6 +30,7 @@ public class CPSLiveLinkDevice : ModuleRules
 			"LiveLinkHubCaptureMessaging",
 			"LiveLinkHub",
 			"LiveLinkFaceMetadata",
+			"RTSPMedia",
 			"ToolWidgets",
 			"Slate",
 			"SlateCore",

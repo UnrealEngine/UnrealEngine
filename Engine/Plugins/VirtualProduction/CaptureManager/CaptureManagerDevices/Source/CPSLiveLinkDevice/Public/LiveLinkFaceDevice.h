@@ -7,6 +7,7 @@
 #include "Ingest/LiveLinkDeviceCapability_Ingest.h"
 #include "LiveLinkDeviceCapability_Connection.h"
 #include "LiveLinkDeviceCapability_Recording.h"
+#include "Streaming/LiveLinkDeviceCapability_Streaming.h"
 #include "Misc/Optional.h"
 
 #include "Async/TaskProgress.h"
@@ -44,6 +45,7 @@ UCLASS(BlueprintType, meta = (DisplayName = "Live Link Face Device", ToolTip = "
 class CPSLIVELINKDEVICE_API ULiveLinkFaceDevice : public UBaseIngestLiveLinkDevice
 	, public ILiveLinkDeviceCapability_Connection
 	, public ILiveLinkDeviceCapability_Recording
+	, public ILiveLinkDeviceCapability_Streaming
 {
 	GENERATED_BODY()
 

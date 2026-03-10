@@ -27,8 +27,16 @@ public class LiveLinkCapabilities : ModuleRules
 			"LiveLinkHubCaptureMessaging",
 			"SlateCore",
 			"Slate",
-			"CoreUObject"
+			"CoreUObject",
+			"MediaAssets",
+			"MediaFrameworkUtilities",
+			"Engine"
 		});
+
+		if (Target.bBuildEditor) 
+		{ 
+			PrivateDependencyModuleNames.Add("UnrealEd"); 
+		}
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}

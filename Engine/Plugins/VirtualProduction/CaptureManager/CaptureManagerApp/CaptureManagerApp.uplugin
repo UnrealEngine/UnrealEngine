@@ -101,6 +101,10 @@
 		{
 			"Name": "MJPEGDecoderElectra",
 			"Enabled": true
+		},
+		{
+			"Name": "MediaFrameworkUtilities",
+			"Enabled": true
 		}
 	]
 }

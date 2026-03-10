@@ -18,6 +18,7 @@
 #include "Utils/CaptureExtractTimecode.h"
 #include "Utils/ParseTakeUtils.h"
 
+#include "RtspMediaSource.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLiveLinkFaceDevice, Log, All);
 
@@ -326,7 +327,17 @@ void ULiveLinkFaceDevice::HandleConnectionChanged(TSharedPtr<const UE::CaptureMa
 	}
 	else if (Event->ConnectionState == FConnectionStateChangedEvent::EState::Connected)
 	{
+		TObjectPtr<URtspMediaSource> MediaSource = NewObject<URtspMediaSource>();
+		MediaSource->Host = GetSettings()->IpAddress.IpAddressString;
+		MediaSource->DecoderBufferSize = 1; // Using 1 for minimum latency
+
+		RegisterMediaSource(MediaSource);
+
 		bIsConnecting = false;
+	}
+	else if (Event->ConnectionState == FConnectionStateChangedEvent::EState::Disconnected)
+	{
+		UnregisterMediaSource();
 	}
 
 	auto GetConnectionState = [](FConnectionStateChangedEvent::EState InConnectionState) -> ELiveLinkDeviceConnectionStatus
