@@ -1084,6 +1084,71 @@ void FAnimationMixerLayerModel::SetExpansion(bool bInIsExpanded)
 }
 
 /*-----------------------------------------------------------------------------
+	FEvaluableOutlinerItemModel - Deactivation
+	The base class implementation iterates ITrackExtension descendants and
+	calls SetEvalDisabled on the track returned by GetTrack(). For mixer
+	layers that don't have a child track, GetTrack() returns the parent
+	mixer track, which would deactivate the entire mixer instead of just
+	this layer. Override to use per-row deactivation on the parent track.
+-----------------------------------------------------------------------------*/
+
+bool FAnimationMixerLayerModel::IsDeactivated() const
+{
+	// Child track layer: check if the child track itself is eval-disabled
+	if (UMovieSceneTrack* ChildTrack = WeakChildTrack.Get())
+	{
+		return ChildTrack->IsEvalDisabled(/*bInCheckLocal=*/false);
+	}
+
+	// Section layer: check row-level deactivation on the parent mixer track
+	if (UMovieSceneTrack* ParentTrack = WeakParentTrack.Get())
+	{
+		return ParentTrack->IsRowEvalDisabled(GetRowIndex(), /*bInCheckLocal=*/false);
+	}
+	return false;
+}
+
+void FAnimationMixerLayerModel::SetIsDeactivated(bool bInIsDeactivated)
+{
+	bool bChanged = false;
+
+	// Child track layer: disable the child track itself
+	if (UMovieSceneTrack* ChildTrack = WeakChildTrack.Get())
+	{
+		if (bInIsDeactivated != ChildTrack->IsEvalDisabled(/*bInCheckLocal=*/false))
+		{
+			ChildTrack->Modify();
+			ChildTrack->SetEvalDisabled(bInIsDeactivated);
+			bChanged = true;
+		}
+	}
+	else
+	{
+		// Section layer: use row-level deactivation on the parent mixer track
+		UMovieSceneTrack* ParentTrack = WeakParentTrack.Get();
+		if (ParentTrack && bInIsDeactivated != ParentTrack->IsRowEvalDisabled(GetRowIndex(), /*bInCheckLocal=*/false))
+		{
+			ParentTrack->Modify();
+			ParentTrack->SetRowEvalDisabled(bInIsDeactivated, GetRowIndex());
+			bChanged = true;
+		}
+	}
+
+	if (bChanged)
+	{
+		TSharedPtr<FSequencerEditorViewModel> EditorViewModel = GetEditor();
+		if (EditorViewModel)
+		{
+			TSharedPtr<ISequencer> Sequencer = EditorViewModel->GetSequencer();
+			if (Sequencer)
+			{
+				Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+			}
+		}
+	}
+}
+
+/*-----------------------------------------------------------------------------
 	IDeletableExtension
 -----------------------------------------------------------------------------*/
 
@@ -1217,7 +1282,6 @@ void FAnimationMixerLayerModel::SetIsSoloed(bool bIsSoloed)
 	const bool bAlwaysMarkDirty = false;
 	Track->Modify(bAlwaysMarkDirty);
 
-	// TODO: This doesn't work and is soloing the whole mixer?
 	if (UMovieSceneTrackRowDecoration* TrackRowDecoration = Cast<UMovieSceneTrackRowDecoration>(Track->GetOrCreateDecoration(UMovieSceneTrackRowDecoration::StaticClass())))
 	{
 		TrackRowDecoration->SetSoloed(GetRowIndex(), bIsSoloed);

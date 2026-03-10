@@ -21,7 +21,9 @@
 #include "MVVM/ViewModels/ViewModelIterators.h"
 #include "MVVM/SharedViewModelData.h"
 #include "MVVM/ViewModels/ViewModelHierarchy.h"
+#include "ISequencer.h"
 #include "ISequencerTrackEditor.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MovieSceneSection.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
@@ -39,6 +41,33 @@ UE_SEQUENCER_DEFINE_CASTABLE(FAnimationMixerTrackModel);
 FAnimationMixerTrackModel::FAnimationMixerTrackModel(UMovieSceneTrack* Track)
 	: FTrackModel(Track)
 {
+}
+
+bool FAnimationMixerTrackModel::IsDeactivated() const
+{
+	UMovieSceneTrack* Track = GetTrack();
+	return Track && Track->IsEvalDisabled(/*bInCheckLocal=*/false);
+}
+
+void FAnimationMixerTrackModel::SetIsDeactivated(bool bInIsDeactivated)
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track || bInIsDeactivated == Track->IsEvalDisabled(/*bInCheckLocal=*/false))
+	{
+		return;
+	}
+
+	Track->Modify();
+	Track->SetEvalDisabled(bInIsDeactivated);
+
+	TSharedPtr<FSequencerEditorViewModel> EditorViewModel = GetEditor();
+	if (EditorViewModel)
+	{
+		if (TSharedPtr<ISequencer> Sequencer = EditorViewModel->GetSequencer())
+		{
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		}
+	}
 }
 
 void FAnimationMixerTrackModel::ForceUpdate()

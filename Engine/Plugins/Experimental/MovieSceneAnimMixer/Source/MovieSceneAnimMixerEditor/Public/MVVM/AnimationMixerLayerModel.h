@@ -163,6 +163,10 @@ public:
 	/*~ IDraggableOutlinerExtension */
 	virtual bool CanDrag() const override;
 
+	/*~ FEvaluableOutlinerItemModel */
+	virtual bool IsDeactivated() const override;
+	virtual void SetIsDeactivated(bool bInIsDeactivated) override;
+
 	/*~ FOutlinerItemModel */
 	virtual bool HasCurves() const override;
 	virtual void BuildContextMenu(FMenuBuilder& MenuBuilder) override;

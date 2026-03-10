@@ -54,6 +54,10 @@ public:
 
 	explicit FAnimationMixerTrackModel(UMovieSceneTrack* Track);
 
+	/*~ FEvaluableOutlinerItemModel */
+	virtual bool IsDeactivated() const override;
+	virtual void SetIsDeactivated(bool bInIsDeactivated) override;
+
 	/*~ ISectionDragOwnerExtension - Preview-based drag with outliner-style drop indicators */
 	virtual void OnBeginSectionVerticalDrag() override;
 	virtual bool OnSectionVerticalDrag(const FSectionVerticalDragContext& Context) override;

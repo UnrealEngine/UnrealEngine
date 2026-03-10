@@ -111,6 +111,37 @@ UMovieSceneTrack* FSectionOutlinerModel::GetTrack() const
 }
 
 /*-----------------------------------------------------------------------------
+	FEvaluableOutlinerItemModel
+-----------------------------------------------------------------------------*/
+
+bool FSectionOutlinerModel::IsDeactivated() const
+{
+	UMovieSceneSection* Section = WeakSection.Get();
+	return Section && !Section->IsActive();
+}
+
+void FSectionOutlinerModel::SetIsDeactivated(bool bInIsDeactivated)
+{
+	UMovieSceneSection* Section = WeakSection.Get();
+	if (!Section || Section->IsActive() == !bInIsDeactivated)
+	{
+		return;
+	}
+
+	Section->Modify();
+	Section->SetIsActive(!bInIsDeactivated);
+
+	TSharedPtr<FSequencerEditorViewModel> EditorViewModel = GetEditor();
+	if (EditorViewModel)
+	{
+		if (TSharedPtr<ISequencer> Sequencer = EditorViewModel->GetSequencer())
+		{
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		}
+	}
+}
+
+/*-----------------------------------------------------------------------------
 	FOutlinerItemModel
 -----------------------------------------------------------------------------*/
 

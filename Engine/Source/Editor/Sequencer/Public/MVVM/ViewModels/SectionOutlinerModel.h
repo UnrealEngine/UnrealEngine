@@ -75,6 +75,10 @@ public:
 
 	UE_API UMovieSceneTrack* GetTrack() const;
 
+	/*~ FEvaluableOutlinerItemModel */
+	UE_API bool IsDeactivated() const override;
+	UE_API void SetIsDeactivated(bool bInIsDeactivated) override;
+
 	/*~ FOutlinerItemModel */
 	UE_API void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
 	UE_API void BuildSidebarMenu(FMenuBuilder& MenuBuilder) override;
