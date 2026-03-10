@@ -49,6 +49,7 @@ public:
 	virtual void RefreshRegisteredGeometry(RayTracing::FGeometryHandle Handle) = 0;
 
 	virtual void PreRender() = 0;
+	virtual void Update(FRHICommandList& RHICmdList) = 0;
 	virtual void Tick(FRHICommandList& RHICmdList) = 0;
 
 	virtual bool IsGeometryVisible(RayTracing::FGeometryHandle GeometryHandle) const = 0;

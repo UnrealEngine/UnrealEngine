@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "IO/IoBuffer.h"
 #include "Serialization/BulkData.h"
+#include "Tasks/Task.h"
 
 #if RHI_RAYTRACING
 
@@ -40,6 +41,7 @@ public:
 	ENGINE_API void SetRayTracingGeometryGroupCurrentFirstLODIndex(FRHICommandListBase& RHICmdList, RayTracing::FGeometryGroupHandle Handle, uint8 CurrentFirstLODIdx);
 
 	ENGINE_API virtual void PreRender() override;
+	ENGINE_API virtual void Update(FRHICommandList& RHICmdList) override;
 	ENGINE_API virtual void Tick(FRHICommandList& RHICmdList) override;
 
 	ENGINE_API void RegisterProxyWithCachedRayTracingState(FPrimitiveSceneProxy* Proxy, RayTracing::FGeometryGroupHandle InRayTracingGeometryGroupHandle);
@@ -80,7 +82,8 @@ private:
 	bool RequestRayTracingGeometryStreamIn(FRHICommandList& RHICmdList, RayTracing::FGeometryHandle GeometryHandle);
 	void ProcessCompletedStreamingRequests(FRHICommandList& RHICmdList);
 
-	void UpdateReferenceBasedResidency(FRHICommandList& RHICmdList);
+	void UpdateReferenceBasedResidencyState();
+	void ProcessReferenceBasedResidency(FRHICommandList& RHICmdList);
 
 	FCriticalSection RequestCS;
 
@@ -112,7 +115,6 @@ private:
 	struct FRegisteredGeometry
 	{
 		FRayTracingGeometry* Geometry = nullptr;
-		uint64 LastReferencedFrame = 0;
 		uint32 Size = 0;
 
 		FRayTracingStreamableAsset* StreamableAsset = nullptr;
@@ -193,6 +195,9 @@ private:
 
 	FBuildRequest& GetBuildRequest(RayTracing::FBuildRequestHandle Handle);
 
+	bool IsHandleValid(RayTracing::FGeometryHandle Handle) const;
+	bool IsHandleValid(RayTracing::FGeometryGroupHandle Handle) const;
+
 	uint32 GetRegisteredGeometryIndex(RayTracing::FGeometryHandle Handle) const;
 	uint32 GetRegisteredGroupIndex(RayTracing::FGeometryGroupHandle Handle) const;
 
@@ -216,8 +221,6 @@ private:
 	TSet<RayTracing::FGeometryHandle> AlwaysResidentGeometries;
 	int64 TotalAlwaysResidentSize = 0;
 
-	TSet<RayTracing::FGeometryHandle> EvictableGeometries;
-
 	TSet<RayTracing::FGeometryHandle> ReferencedGeometries;
 	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
 
@@ -237,6 +240,18 @@ private:
 	TSet<RayTracing::FGeometryHandle> VisibleGeometryHandles;
 
 	bool bRenderedFrame = false;
+
+	TSet<RayTracing::FGeometryHandle> ReleasedGeometries;
+	TSet<RayTracing::FGeometryGroupHandle> ReleasedGroups;
+
+	TSet<RayTracing::FGeometryHandle> ModifiedGeometries;
+	TSet<RayTracing::FGeometryGroupHandle> ModifiedGroups;
+
+	TPimplPtr<struct FReferenceBasedResidencyState> ReferenceBasedResidencyState;
+
+	UE::Tasks::FTask ReferenceBasedResidencyTask = {};
+
+	friend struct FReferenceBasedResidencyState;
 };
 
 #endif // RHI_RAYTRACING
