@@ -52,6 +52,7 @@ extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToMockResponse;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToDisableFailedLog;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToInspect;
 extern TAutoConsoleVariable<bool> CVarHttpLogJsonContentOnly;
+extern TAutoConsoleVariable<bool> CVarHttpCancelSupportDuringBackOffEnabled;
 
 class FMockHttpModule : public FHttpModule
 {
@@ -2680,6 +2681,11 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request can be canceled during 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request can be canceled during back off", HTTP_TAG)
 {
 	if (!bRetryEnabled)
+	{
+		return;
+	}
+
+	if (!CVarHttpCancelSupportDuringBackOffEnabled.GetValueOnAnyThread())
 	{
 		return;
 	}

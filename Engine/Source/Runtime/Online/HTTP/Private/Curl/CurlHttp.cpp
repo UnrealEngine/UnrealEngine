@@ -36,6 +36,13 @@ TAutoConsoleVariable<bool> CVarHttpAlwaysSetContentLengthEnabled(
 
 extern TAutoConsoleVariable<bool> CVarHttpCurlReuseConnectionEnabled;
 
+TAutoConsoleVariable<bool> CVarHttpCurlResetRequestCompletedOnRetryEnabled(
+	TEXT("http.CurlResetRequestCompletedOnRetryEnabled"),
+	true,
+	TEXT("When enabled, bCurlRequestCompleted is reset to false in ClearInCaseOfRetry so the request can be reused for retrying."),
+	ECVF_SaveForNextBoot
+);
+
 #if WITH_SSL
 static int SslCertVerify(int PreverifyOk, X509_STORE_CTX* Context)
 {
@@ -1101,7 +1108,10 @@ void FCurlHttpRequest::ClearInCaseOfRetry()
 	LastReportedBytesRead = 0;
 	TotalBytesRead = 0;
 	bAnyHttpActivity = false;
-	bCurlRequestCompleted = false;
+	if (CVarHttpCurlResetRequestCompletedOnRetryEnabled.GetValueOnAnyThread())
+	{
+		bCurlRequestCompleted = false;
+	}
 
 	// Clear the info cache log so we don't output messages from previous requests when reusing/retrying a request
 	{

@@ -18,6 +18,20 @@
 
 LLM_DEFINE_TAG(HTTP);
 
+TAutoConsoleVariable<bool> CVarHttpCancelSupportDuringWillRetryDelegate(
+	TEXT("http.CancelSupportDuringWillRetryDelegate"),
+	true,
+	TEXT("When enabled, http request can be cancelled during WillRetry delegate."),
+	ECVF_SaveForNextBoot
+);
+
+TAutoConsoleVariable<bool> CVarHttpCancelSupportDuringBackOffEnabled(
+	TEXT("http.CancelSupportDuringBackOffEnabled"),
+	false,
+	TEXT("When enabled, http request can be cancelled during back off."),
+	ECVF_SaveForNextBoot
+);
+
 namespace FHttpRetrySystem
 {
 
@@ -289,7 +303,8 @@ void FHttpRetrySystem::FRequest::HttpOnProcessRequestComplete(FHttpRequestPtr In
 					OnRequestWillRetry().ExecuteIfBound(HttpRetryRequestEntry.Request, GetResponse(), LockoutPeriod);
 				}
 
-				if (RetryStatus == FHttpRetrySystem::FRequest::EStatus::Cancelled) // In case CancelRequest get called during OnRequestWillRetry callback
+				if (CVarHttpCancelSupportDuringWillRetryDelegate.GetValueOnAnyThread() &&
+					RetryStatus == FHttpRetrySystem::FRequest::EStatus::Cancelled) // In case CancelRequest get called during OnRequestWillRetry callback
 				{
 					TSharedRef<FHttpRequestCommon, ESPMode::ThreadSafe> RequestCommon = StaticCastSharedRef<FHttpRequestCommon>(HttpRequest);
 					RequestCommon->SetFailureReason(EHttpFailureReason::Cancelled);
@@ -547,9 +562,12 @@ void FHttpRetrySystem::FManager::RetryHttpRequestWithDelay(FManager::FHttpRetryR
 		}
 	}
 
-	// We're sure it will be retried at this point without further access of response, clear old state, so CancelRequest can work well during this back off delay
-	TSharedRef<FHttpRequestCommon, ESPMode::ThreadSafe> RequestCommon = StaticCastSharedRef<FHttpRequestCommon>(RequestEntry.Request->HttpRequest);
-	RequestCommon->ClearInCaseOfRetry();
+	if (CVarHttpCancelSupportDuringBackOffEnabled.GetValueOnAnyThread())
+	{
+		// We're sure it will be retried at this point without further access of response, clear old state, so CancelRequest can work well during this back off delay
+		TSharedRef<FHttpRequestCommon, ESPMode::ThreadSafe> RequestCommon = StaticCastSharedRef<FHttpRequestCommon>(RequestEntry.Request->HttpRequest);
+		RequestCommon->ClearInCaseOfRetry();
+	}
 
 	// Delay and start
 	TWeakPtr<FRequest> RequestWeakPtr(RequestEntry.Request);
@@ -565,7 +583,8 @@ void FHttpRetrySystem::FManager::RetryHttpRequestWithDelay(FManager::FHttpRetryR
 				{
 					FManager::FHttpRetryRequestEntry* HttpRetryRequestEntry = &RetryManagerPtr->RequestList[EntryIndex];
 					// Check entry state as well, in case CancelRequest->AbortRequest is still queueing in http thread tasks
-					if (HttpRetryRequestEntry->Request->RetryStatus != FHttpRetrySystem::FRequest::EStatus::Cancelled)
+					if (!CVarHttpCancelSupportDuringBackOffEnabled.GetValueOnAnyThread() ||
+						HttpRetryRequestEntry->Request->RetryStatus != FHttpRetrySystem::FRequest::EStatus::Cancelled)
 					{
 						RetryManagerPtr->RetryHttpRequest(*HttpRetryRequestEntry);
 					}
