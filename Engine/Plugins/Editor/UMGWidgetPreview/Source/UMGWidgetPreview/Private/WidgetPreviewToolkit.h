@@ -156,6 +156,7 @@ namespace UE::UMGWidgetPreview::Private
 
 		using FOnStateChanged = TMulticastDelegate<void(FWidgetPreviewToolkitStateBase* InOldState, FWidgetPreviewToolkitStateBase* InNewState)>;
 		FOnStateChanged& OnStateChanged();
+		FSimpleMulticastDelegate& OnMessageChanged();
 
 		TSharedPtr<FWidgetPreviewScene> GetPreviewScene();
 
@@ -175,8 +176,8 @@ namespace UE::UMGWidgetPreview::Private
 			const FWeakWidgetPath& InOldWidgetPath, const TSharedPtr<SWidget>& InOldWidget,
 			const FWidgetPath& InNewWidgetPath, const TSharedPtr<SWidget>& InNewWidget);
 
-		/** If the given state is different to the current state, this will handle transitions and events. */
-		void SetState(FWidgetPreviewToolkitStateBase* InNewState);
+		/** If the given state is different to the current state, this will handle transitions and events. Returns true if the state changed. */
+		bool SetState(FWidgetPreviewToolkitStateBase* InNewState);
 
 		/** Resolve and set the current state based on various conditions. */
 		void ResolveState();
@@ -208,6 +209,7 @@ namespace UE::UMGWidgetPreview::Private
 		FDelegateHandle OnWidgetChangedHandle;
 		FDelegateHandle OnFocusChangingHandle;
 		FOnStateChanged OnStateChangedDelegate;
+		FSimpleMulticastDelegate OnMessageChangedDelegate; // Called when state doesn't change, but the message still needs to update.
 
 		FWidgetPreviewToolkitStateBase* CurrentState = nullptr;
 		FWidgetPreviewToolkitPausedState PausedState;

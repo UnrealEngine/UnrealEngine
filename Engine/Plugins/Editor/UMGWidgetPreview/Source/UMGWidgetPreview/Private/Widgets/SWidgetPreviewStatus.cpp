@@ -16,6 +16,7 @@ namespace UE::UMGWidgetPreview::Private
 		WeakToolkit = InToolkit;
 
 		OnStateChangedHandle = InToolkit->OnStateChanged().AddSP(this, &SWidgetPreviewStatus::OnStateChanged);
+		OnMessageChangedHandle = InToolkit->OnMessageChanged().AddSP(this, &SWidgetPreviewStatus::OnMessageChanged);
 
 		MessageContainerWidget = SNew(SBox);
 		MessageContainerWidget->SetContent(MakeMessageWidget());
@@ -54,10 +55,16 @@ namespace UE::UMGWidgetPreview::Private
 		if (const TSharedPtr<FWidgetPreviewToolkit> Toolkit = WeakToolkit.Pin())
 		{
 			Toolkit->OnStateChanged().Remove(OnStateChangedHandle);
+			Toolkit->OnMessageChanged().Remove(OnMessageChangedHandle);
 		}
 	}
 
 	void SWidgetPreviewStatus::OnStateChanged(FWidgetPreviewToolkitStateBase* InOldState, FWidgetPreviewToolkitStateBase* InNewState)
+	{
+		MessageContainerWidget->SetContent(MakeMessageWidget());
+	}
+
+	void SWidgetPreviewStatus::OnMessageChanged()
 	{
 		MessageContainerWidget->SetContent(MakeMessageWidget());
 	}

@@ -659,6 +659,11 @@ namespace UE::UMGWidgetPreview::Private
 		return OnStateChangedDelegate;
 	}
 
+	FSimpleMulticastDelegate& FWidgetPreviewToolkit::OnMessageChanged()
+	{
+		return OnMessageChangedDelegate;
+	}
+
 	UWorld* FWidgetPreviewToolkit::GetPreviewWorld()
 	{
 		if (TSharedPtr<FWidgetPreviewScene> PreviewScenePtr = GetPreviewScene())
@@ -734,31 +739,36 @@ namespace UE::UMGWidgetPreview::Private
 		}
 	}
 
-	void FWidgetPreviewToolkit::SetState(FWidgetPreviewToolkitStateBase* InNewState)
+	bool FWidgetPreviewToolkit::SetState(FWidgetPreviewToolkitStateBase* InNewState)
 	{
 		FWidgetPreviewToolkitStateBase* OldState = CurrentState;
 		FWidgetPreviewToolkitStateBase* NewState = InNewState;
 
-		if (OldState != NewState)
+		if (OldState == NewState)
 		{
-			if (OldState)
-			{
-				OldState->OnExit(NewState);
-			}
-
-			if (NewState)
-			{
-				NewState->OnEnter(OldState);
-			}
-
-			CurrentState = NewState;
-			OnStateChanged().Broadcast(OldState, NewState);
+			return false;
 		}
+
+		if (OldState)
+		{
+			OldState->OnExit(NewState);
+		}
+
+		if (NewState)
+		{
+			NewState->OnEnter(OldState);
+		}
+
+		CurrentState = NewState;
+		OnStateChanged().Broadcast(OldState, NewState);
+
+		return true;
 	}
 
 	void FWidgetPreviewToolkit::ResolveState()
 	{
 		FWidgetPreviewToolkitStateBase* NewState = nullptr;
+		bool bForceMessageUpdate = false;
 
 		if (!bIsFocused)
 		{
@@ -771,6 +781,7 @@ namespace UE::UMGWidgetPreview::Private
 			{
 				UnsupportedWidgetState.SetUnsupportedWidgets(FailedWidgets);
 				NewState = &UnsupportedWidgetState;
+				bForceMessageUpdate = true;
 			}
 
 			// If we're here, the current state should be valid/running
@@ -780,7 +791,12 @@ namespace UE::UMGWidgetPreview::Private
 			}
 		}
 
-		SetState(NewState);
+		const bool bStateChanged = SetState(NewState);
+
+		if (!bStateChanged && bForceMessageUpdate)
+		{
+			OnMessageChanged().Broadcast();
+		}
 	}
 
 	void FWidgetPreviewToolkit::ResetPreview()
