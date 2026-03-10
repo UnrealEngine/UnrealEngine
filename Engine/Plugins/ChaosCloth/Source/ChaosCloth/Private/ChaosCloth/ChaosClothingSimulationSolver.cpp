@@ -547,7 +547,8 @@ void FClothingSimulationSolver::Reset()
 {
 	if (Evolution)
 	{
-		Evolution->Reset();
+		constexpr bool bResetGlobalRules = false;
+		Evolution->Reset(bResetGlobalRules);
 		ClothsConstraints.Reset();
 	}
 	else
