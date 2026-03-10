@@ -70,6 +70,9 @@ struct FSubsurfaceProfileCustomVersion
 		// Old profile will change extinction value and transmission unit scale
 		ExtinctionTransmissionMultiplierFix,
 
+		// Old profile will move one extra surface albedo to transmission tint.
+		FactorExtraSurfaceAlbedoToTransmissionTintFix,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
@@ -167,6 +170,11 @@ FSubsurfaceProfileTexture::FSubsurfaceProfileTexture()
 
 		// The transmission distance was scaled up by 10.0 in old profiles.
 		DefaultSkin.DistanceScale *= 10.0f;
+	}
+
+	// Same to Ar.CustomVer(FSubsurfaceProfileCustomVersion::GUID) < FSubsurfaceProfileCustomVersion::FactorExtraSurfaceAlbedoToTransmissionTintFix
+	{
+		DefaultSkin.TransmissionTintColor *= DefaultSkin.SurfaceAlbedo;
 	}
 
 	// add element 0, it is used as default profile
@@ -922,6 +930,12 @@ void USubsurfaceProfile::Serialize(FArchive& Ar)
 
 			// The transmission distance was scaled up by 10.0 in old profiles.
 			Settings.DistanceScale *= 10.0f;
+		}
+
+		if (Ar.CustomVer(FSubsurfaceProfileCustomVersion::GUID) < FSubsurfaceProfileCustomVersion::FactorExtraSurfaceAlbedoToTransmissionTintFix)
+		{
+			// Transmission has SurfaceAlbedo * StoredBaseColor previously.
+			Settings.TransmissionTintColor *= Settings.SurfaceAlbedo;
 		}
 	}
 }

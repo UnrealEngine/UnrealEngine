@@ -201,8 +201,8 @@ void ComputeTransmissionProfileBurley(FLinearColor* TargetBuffer, uint32 TargetB
 		const float DistanceInMm = i * InvSize * (MaxTransmissionProfileDistance * CmToMm) * InvUnitScale;
 		const float OffsetInMm = (ProfileRadiusOffset * CmToMm) * InvUnitScale;
 
-
-		FLinearColor TransmissionProfile = Burley_TransmissionProfile(DistanceInMm + OffsetInMm, SurfaceAlbedo, ScalingFactor, DiffuseMeanFreePathInMm);
+		// The profile does not contain surface albedo, the SSS recombine pass will use stored base color as it.
+		FLinearColor TransmissionProfile = Burley_TransmissionProfile(DistanceInMm + OffsetInMm, FLinearColor::White, ScalingFactor, DiffuseMeanFreePathInMm);
 		TargetBuffer[i] = TransmissionProfile * TransmissionTintColor; // Apply tint to the profile
 		//Use Luminance of scattering as SSSS shadow.
 		TargetBuffer[i].A = exp(-DistanceInMm * ExtinctionScale);
