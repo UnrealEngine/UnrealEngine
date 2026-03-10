@@ -155,19 +155,6 @@ void SUVEditor2DViewport::BindCommands()
 		}));
 }
 
-void SUVEditor2DViewport::AddOverlayWidget(TSharedRef<SWidget> OverlaidWidget, int32 ZOrder)
-{
-	ViewportOverlay->AddSlot(ZOrder)
-	[
-		OverlaidWidget
-	];
-}
-
-void SUVEditor2DViewport::RemoveOverlayWidget(TSharedRef<SWidget> OverlaidWidget)
-{
-	ViewportOverlay->RemoveSlot(OverlaidWidget);
-}
-
 TSharedPtr<SWidget> SUVEditor2DViewport::BuildViewportToolbar()
 {
 	const FName ToolbarName = "UVEditor2DToolbar";

@@ -175,20 +175,22 @@ void UGizmoElementWidget::SetWidget(const TSharedPtr<SWidget>& InWidget)
 
 void UGizmoElementWidget::SetWidgetHost(IToolkitHost* const InWidgetHost)
 {
-	if (WidgetHost != InWidgetHost)
+	if (!ensure(HostWidget.IsValid()))
 	{
-		if (WidgetHost)
-		{
-			WidgetHost->OnActiveViewportChanged().RemoveAll(this);
-			RemoveWidget();
-		}
+		return;
+	}
 
-		WidgetHost = InWidgetHost;
-		if (InWidgetHost)
-		{
-			InWidgetHost->OnActiveViewportChanged().AddUObject(this, &UGizmoElementWidget::OnActiveViewportChanged);
-			WidgetHost->AddViewportOverlayWidget(HostWidget.ToSharedRef());
-		}
+	if (WidgetHost)
+	{
+		WidgetHost->OnActiveViewportChanged().RemoveAll(this);
+		WidgetHost->RemoveViewportOverlayWidget(HostWidget.ToSharedRef());
+	}
+
+	WidgetHost = InWidgetHost;
+	if (InWidgetHost)
+	{
+		InWidgetHost->OnActiveViewportChanged().AddUObject(this, &UGizmoElementWidget::OnActiveViewportChanged);
+		WidgetHost->AddViewportOverlayWidget(HostWidget.ToSharedRef());
 	}
 }
 

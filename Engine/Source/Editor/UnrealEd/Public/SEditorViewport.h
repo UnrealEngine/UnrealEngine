@@ -95,6 +95,12 @@ public:
 	 */
 	TSharedPtr<FSceneViewport> GetSceneViewport() { return SceneViewport; }
 
+	/** Adds a widget overlaid over the viewport */
+	UNREALED_API virtual void AddOverlayWidget(TSharedRef<SWidget> OverlaidWidget, int32 ZOrder = INDEX_NONE);
+
+	/** Removes a widget that was previously overlaid on to this viewport */
+	UNREALED_API virtual void RemoveOverlayWidget(TSharedRef<SWidget> OverlaidWidget);
+
 	/**
 	 * Controls the visibility of the widget transform toolbar, if there is an associated toolbar
 	 */

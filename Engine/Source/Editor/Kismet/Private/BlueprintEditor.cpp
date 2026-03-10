@@ -119,6 +119,7 @@
 #include "SSubobjectBlueprintEditor.h"
 #include "SubobjectDataSubsystem.h"
 #include "SSCSEditorViewport.h"
+#include "AssetEditorModeManager.h"
 #include "SKismetInspector.h"
 #include "SBlueprintPalette.h"
 #include "SBlueprintBookmarks.h"
@@ -820,6 +821,22 @@ void FBlueprintEditor::OnClose()
 	bEditorMarkedAsClosed = true;
 
 	FWorkflowCentricApplication::OnClose();
+}
+
+void FBlueprintEditor::AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder)
+{
+	if (SubobjectViewport.IsValid())
+	{
+		SubobjectViewport->AddOverlayWidget(InViewportOverlayWidget, ZOrder);
+	}
+}
+
+void FBlueprintEditor::RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget)
+{
+	if (SubobjectViewport.IsValid())
+	{
+		SubobjectViewport->RemoveOverlayWidget(InViewportOverlayWidget);
+	}
 }
 
 bool FBlueprintEditor::InEditingMode() const

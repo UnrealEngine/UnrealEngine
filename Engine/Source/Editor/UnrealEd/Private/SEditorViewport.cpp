@@ -359,6 +359,25 @@ void SEditorViewport::Tick( const FGeometry& AllottedGeometry, const double InCu
 	bHasSpaceForDepthBar = AllottedGeometry.GetLocalSize().Y >= CVarEditorViewportDepthBarMinSpace.GetValueOnGameThread();
 }
 
+void SEditorViewport::AddOverlayWidget(TSharedRef<SWidget> OverlaidWidget, int32 ZOrder)
+{
+	if (ViewportOverlay.IsValid())
+	{
+		ViewportOverlay->AddSlot(ZOrder)
+		[
+			OverlaidWidget
+		];
+	}
+}
+
+void SEditorViewport::RemoveOverlayWidget(TSharedRef<SWidget> OverlaidWidget)
+{
+	if (ViewportOverlay.IsValid())
+	{
+		ViewportOverlay->RemoveSlot(OverlaidWidget);	
+	}
+}
+
 void SEditorViewport::BindCommands()
 {
 	FUICommandList& CommandListRef = *CommandList;
