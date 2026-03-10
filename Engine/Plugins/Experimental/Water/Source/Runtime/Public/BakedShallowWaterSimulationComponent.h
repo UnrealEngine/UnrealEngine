@@ -325,19 +325,19 @@ public:
 	
 	/** Number of cells */
 	UPROPERTY()
-	FIntVector2 NumCells;
+	FIntVector2 NumCells = FIntVector2::ZeroValue;
 	
 	/** World space center */
 	UPROPERTY()
-	FVector Position;
+	FVector Position = FVector::ZeroVector;
 	
 	/** World space size */
 	UPROPERTY()
-	FVector2D Size;
+	FVector2D Size = FVector2D::ZeroVector;
 
 	/** World space grid cell size */
 	UPROPERTY()
-	FVector2D Dx;
+	FVector2D Dx = FVector2D::ZeroVector;
 	
 	/** Texture for baked water sim data */
 	UPROPERTY()
