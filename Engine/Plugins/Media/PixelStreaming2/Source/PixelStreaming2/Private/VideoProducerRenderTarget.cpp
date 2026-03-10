@@ -50,7 +50,12 @@ namespace UE::PixelStreaming2
 
 	FString FVideoProducerRenderTarget::ToString()
 	{
-		return TEXT("CustomVideoProducer");
+		if (Target)
+		{
+			FString TargetName = Target->GetName();
+			return VideoProducerIdentifiers::FVideoProducerRenderTarget + FString::Printf(TEXT(" (%s)"), *TargetName);
+		}
+		return VideoProducerIdentifiers::FVideoProducerRenderTarget;
 	}
 
 } // namespace UE::PixelStreaming2
