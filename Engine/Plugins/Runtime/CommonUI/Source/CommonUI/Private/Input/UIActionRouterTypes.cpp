@@ -777,6 +777,8 @@ bool FActionRouterBindingCollection::ProcessNormalInput(ECommonInputMode ActiveI
 					const bool bIsDisplayedPersistentAction = Binding->bIsPersistent && Binding->bDisplayInActionBar;
 					if (InKey.IsSameResolvedKey(Key) && Binding->InputEvent == InputEvent && (bIsDisplayedPersistentAction || IsWidgetReachableForInput(Binding->BoundWidget.Get())))
 					{
+						UE_LOGF(LogUIActionRouter, VeryVerbose, "Process normal input: %ls (key: %ls)", *Binding->ActionName.ToString(), *Key.ToString());
+						
 						// Just in case this was in the middle of a hold process with a different key, reset now
 						Binding->CancelHold();
 
