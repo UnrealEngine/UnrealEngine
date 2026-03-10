@@ -6,76 +6,15 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "MaterialValidationLibrary.generated.h"
 
-struct FMaterialValidationAssetData_MaterialInstance;
 class UMaterial;
 class UMaterialInterface;
 class UMaterialInstanceConstant;
+class UMaterialValidationGroup;
 
-/** Enumeration of material instance property types. */
-UENUM(BlueprintType)
-enum class EMaterialInstanceColumnType : uint8
-{
-	Default,
-	StaticProperty,
-	UsageFlag,
-	StaticSwitch,
-	ComponentMask,
-	Count
-};
-
-/** 
- * Structure that collects all the resolved asset data for one material hierarchy in the material asset database. 
- * Typically this is extracted from the compact form stored in a UMaterialValidationGroup and used in UI views or for further analysis.
- */
-USTRUCT(BlueprintType)
-struct FMaterialDatabaseAssetHierarchyInfo
-{
-	GENERATED_BODY()
-
-	/** Array of material asset paths. This includes the base UMaterial asset in the first entry, and the child UMaterialInstance assets after that. */
-	UPROPERTY(BlueprintReadOnly, Category = Material)
-	TArray<FSoftObjectPath> MaterialPaths;
-	/** Array of asset data info. This is synced with the MaterialPaths array. */
-	UPROPERTY()
-	TArray<FMaterialValidationAssetData_MaterialInstance> MaterialAssetDatas;
-	/** Array of all StaticSwitch names. This matches the layout of all StaticSwitchOverrideValues arrays in the MaterialAssetDatas. */
-	UPROPERTY()
-	TArray<FName> StaticSwitchNames;
-	/** Array of all ComponentMask names. This matches the layout of all ComponentMaskOverrideValues arrays in the MaterialAssetDatas. */
-	UPROPERTY()
-	TArray<FName> ComponentMaskNames;
-};
-
-/** Description of a material property in the material asset database. */
-USTRUCT(BlueprintType)
-struct FMaterialDatabaseAssetPropertyDesc
-{
-	GENERATED_BODY()
-
-	/** Id for the property. */
-	UPROPERTY(BlueprintReadOnly, Category = Material)
-	FName Id;
-	/** Readable name for the property. */
-	UPROPERTY(BlueprintReadOnly, Category = Material)
-	FName Name;
-	/** Category for the property. */
-	UPROPERTY(BlueprintReadOnly, Category = Material)
-	EMaterialInstanceColumnType Category = EMaterialInstanceColumnType::Default;
-};
-
-/** Description of a resolved material value in the material asset database. */
-USTRUCT(BlueprintType)
-struct FMaterialDatabaseAssetPropertyValue
-{
-	GENERATED_BODY()
-
-	/** String value for the property. */
-	UPROPERTY(BlueprintReadOnly, Category = Material)
-	FString Value;
-	/** true if the value for the property is different from the value on its parent material. */
-	UPROPERTY(BlueprintReadOnly, Category = Material)
-	bool bIsModifiedFromParent = false;
-};
+struct FMaterialDatabaseAssetHierarchyInfo;
+struct FMaterialDatabaseAssetPropertyDesc;
+struct FMaterialDatabaseAssetPropertyValue;
+struct FMaterialInstanceDiffResult;
 
 /** Material validation functionality exposed as a library of Blueprint functions. */
 UCLASS(MinimalAPI, meta = (ScriptName = "MaterialValidationLibrary"))
@@ -208,4 +147,18 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	 */
 	UFUNCTION(BlueprintCallable, Category = Material)
 	static void GetMaterialPropertyValues(FMaterialDatabaseAssetHierarchyInfo const& InInfo, int32 InMaterialIndex, TArray<FMaterialDatabaseAssetPropertyValue>& OutValues);
+
+	/**
+	 * Get the diff between two versions of a UMaterialValidationGroup for a single base material.
+	 * Compares the raw stored data. There is no asset registry dependency and it works for deleted instances.
+	 * The first entry in OutDiffs always contains the base material entry if it changed.
+	 *
+	 * @param	InGroupOld				The older version of the group for comparison.
+	 * @param	InGroupNew				The newer version of the group for comparison.
+	 * @param	InBaseMaterialPath		The path of the base material to find in the groups and diff.
+	 * @param	bAllowAssetLoad			If true then the base UMaterial is loaded to resolve static parameter names. If false then static parameters are given generic names.
+	 * @param	OutDiffs				Returns one entry per changed material instance. Empty if no differences found.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Material)
+	static void GetMaterialValidationDescDiff(UMaterialValidationGroup const* InGroupOld, UMaterialValidationGroup const* InGroupNew, FSoftObjectPath const& InBaseMaterialPath, bool bAllowAssetLoad, TArray<FMaterialInstanceDiffResult>& OutDiffs);
 };

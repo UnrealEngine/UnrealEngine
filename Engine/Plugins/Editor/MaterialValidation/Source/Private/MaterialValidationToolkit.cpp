@@ -7,7 +7,9 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialValidationGroup.h"
+#include "MaterialValidationGroupDiff.h"
 #include "MaterialValidationLibrary.h"
+#include "MaterialValidationLibraryTypes.h"
 #include "Misc/NotifyHook.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyCustomizationHelpers.h"  
@@ -181,8 +183,11 @@ static TSharedPtr<SExperimentsTable> CreateExperimentsTable()
 }
 
 /** Helper function to create an SWidget for AssetPath with text and a browse button. */
-static TSharedRef<SWidget> GenerateAssetPathWidget(FSoftObjectPath InAssetPath)
+TSharedRef<SWidget> GenerateAssetPathWidget(FSoftObjectPath InAssetPath, FSlateColor InColor)
 {
+	const FAssetData AssetData = IAssetRegistry::Get()->GetAssetByObjectPath(InAssetPath);
+	const EVisibility BrowseVisibility = AssetData.IsValid() ? EVisibility::Visible : EVisibility::Hidden;
+
 	return SNew(SBox)
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Center)
@@ -195,28 +200,31 @@ static TSharedRef<SWidget> GenerateAssetPathWidget(FSoftObjectPath InAssetPath)
 					SNew(STextBlock)
 						.Text(FText::FromString(InAssetPath.ToString()))
 						.ToolTipText(FText::FromString(InAssetPath.ToString()))
+						.ColorAndOpacity(InColor)
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				.Padding(4.0f, 0.0f)
 				[
-					PropertyCustomizationHelpers::MakeBrowseButton(
-						FSimpleDelegate::CreateLambda([InAssetPath]()
-						{
-							const FAssetData AssetData = IAssetRegistry::Get()->GetAssetByObjectPath(InAssetPath);
-							
-							const FModifierKeysState KeyState = FSlateApplication::Get().GetModifierKeys();
-							if (KeyState.IsAltDown())
+					SNew(SBox)
+					.Visibility(BrowseVisibility)
+					[
+						PropertyCustomizationHelpers::MakeBrowseButton(
+							FSimpleDelegate::CreateLambda([AssetData]()
 							{
-								GEditor->EditObject(AssetData.GetAsset());
-							}
-							else
-							{
-								GEditor->SyncBrowserToObjects({ AssetData });
-							}
-						}),
-						LOCTEXT("BrowseTooltip", "Browse to Asset in Content Browser"))
+								const FModifierKeysState KeyState = FSlateApplication::Get().GetModifierKeys();
+								if (KeyState.IsAltDown())
+								{
+									GEditor->EditObject(AssetData.GetAsset());
+								}
+								else
+								{
+									GEditor->SyncBrowserToObjects({ AssetData });
+								}
+							}),
+							LOCTEXT("BrowseTooltip", "Browse to Asset in Content Browser"))
+					]
 				]
 		];
 }
@@ -245,7 +253,7 @@ public:
 		{
 			if (ColumnName == FMaterialStats::ColumnId_AssetPath)
 			{
-				return GenerateAssetPathWidget(RowItem->AssetPath);
+				return GenerateAssetPathWidget(RowItem->AssetPath, FSlateColor::UseForeground());
 			}
 			if (ColumnName == FMaterialStats::ColumnId_MaterialInstanceCount)
 			{
@@ -650,7 +658,7 @@ static TSharedRef<SWidget> GenerateWidgetForStaticProperty(TSharedPtr<FMaterialI
 
 	if constexpr(std::is_same<std::remove_cv_t<std::remove_reference_t<ReturnType>>, FSoftObjectPath>::value)
 	{
-		return GenerateAssetPathWidget((*GetterPtr)(*RowItem));
+		return GenerateAssetPathWidget((*GetterPtr)(*RowItem), FSlateColor::UseForeground());
 	}
 	else if constexpr(TIsFloatingPoint<ReturnType>::Value)
 	{
@@ -1807,6 +1815,20 @@ EAssetCommandResult UAssetDefinition_MaterialValidationGroup::OpenAssets(const F
 		NewToolkit->Initialize(OpenArgs.GetToolkitMode(), OpenArgs.ToolkitHost, Group);
 	}
 
+	return EAssetCommandResult::Handled;
+}
+
+EAssetCommandResult UAssetDefinition_MaterialValidationGroup::PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const
+{
+	UMaterialValidationGroup const* OldGroup = Cast<UMaterialValidationGroup>(DiffArgs.OldAsset);
+	UMaterialValidationGroup const* NewGroup = Cast<UMaterialValidationGroup>(DiffArgs.NewAsset);
+
+	if (OldGroup == nullptr && NewGroup == nullptr)
+	{
+		return EAssetCommandResult::Unhandled;
+	}
+
+	SMaterialValidationGroupDiff::CreateDiffWindow(OldGroup, NewGroup, DiffArgs.OldRevision, DiffArgs.NewRevision);
 	return EAssetCommandResult::Handled;
 }
 
