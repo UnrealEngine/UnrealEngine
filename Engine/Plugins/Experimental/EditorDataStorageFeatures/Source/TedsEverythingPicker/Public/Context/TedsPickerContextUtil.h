@@ -18,7 +18,7 @@ namespace UE::Editor::DataStorage::QueryStack
 
 namespace UE::Editor::DataStorage::Picker
 {
-	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, RowHandle);
+	DECLARE_DELEGATE_TwoParams(FOnSelectionChanged, RowHandle, ESelectInfo::Type);
 
 	class SObjectReferenceContextView : public SCompoundWidget
 	{

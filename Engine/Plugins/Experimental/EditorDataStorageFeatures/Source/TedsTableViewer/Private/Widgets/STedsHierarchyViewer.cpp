@@ -348,7 +348,7 @@ namespace UE::Editor::DataStorage
 	{
 		if(OnSelectionChanged.IsBound())
 		{
-			OnSelectionChanged.Execute(Item);
+			OnSelectionChanged.Execute(Item, SelectInfo);
 		}
 
 		// Some systems can only access the table viewer by the row handle so also fire the selection changed event on the column

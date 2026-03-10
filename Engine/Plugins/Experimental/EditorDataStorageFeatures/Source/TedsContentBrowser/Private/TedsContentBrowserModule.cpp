@@ -236,7 +236,7 @@ namespace UE::Editor::ContentBrowser
 						DynamicSkeletalMeshSkeletonColumn, DynamicBlueprintColumn, DynamicSourceTextureColumn,
 						DynamicPhysicsAssetColumn, DynamicShadowPhysicsAssetColumn })
 					.ListSelectionMode(ESelectionMode::Multi)
-					.OnSelectionChanged_Lambda([this](RowHandle Row)
+					.OnSelectionChanged_Lambda([this](RowHandle Row, ESelectInfo::Type SelectInfo)
 					{
 						UpdateAssetPreviewTargetRow();
 

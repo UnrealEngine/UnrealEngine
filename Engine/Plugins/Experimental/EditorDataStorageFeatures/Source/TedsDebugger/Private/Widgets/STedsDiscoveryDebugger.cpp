@@ -198,7 +198,7 @@ namespace UE::Editor::DataStorage::Debug
 			.QueryStack(RowQueryStack)
 			.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "No results for the current search."))
 			.OnSelectionChanged(STedsTableViewer::FOnSelectionChanged::CreateLambda(
-				[this](RowHandle SelectedRow)
+				[this](RowHandle SelectedRow, ESelectInfo::Type SelectInfo)
 					{
 						if(RowDetailsWidget)
 						{

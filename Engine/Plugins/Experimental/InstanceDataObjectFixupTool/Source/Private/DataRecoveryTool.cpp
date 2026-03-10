@@ -424,7 +424,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakePanel(const FText& InTitle, const TSh
 		];
 }
 
-void SDataRecoveryTool::OnListSelectionChanged(UE::Editor::DataStorage::RowHandle RowHandle)
+void SDataRecoveryTool::OnListSelectionChanged(UE::Editor::DataStorage::RowHandle RowHandle, ESelectInfo::Type Info)
 {
 	using namespace UE::Editor::DataStorage;
 

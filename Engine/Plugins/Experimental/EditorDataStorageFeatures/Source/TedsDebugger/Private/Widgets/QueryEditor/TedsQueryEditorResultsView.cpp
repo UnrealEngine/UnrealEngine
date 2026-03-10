@@ -227,7 +227,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 					.QueryStack(RowQueryStack)
 					.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "The provided query has no results."))
 					.OnSelectionChanged(STedsTableViewer::FOnSelectionChanged::CreateLambda(
-						[this](RowHandle SelectedRow)
+						[this](RowHandle SelectedRow, ESelectInfo::Type SelectInfo)
 							{
 								if(RowDetailsWidget)
 								{
@@ -252,7 +252,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 					.AllNodeProvider(RowQueryStack)
 					.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "The provided query has no results."))
 					.OnSelectionChanged(STedsTableViewer::FOnSelectionChanged::CreateLambda(
-						[this](RowHandle SelectedRow)
+						[this](RowHandle SelectedRow, ESelectInfo::Type SelectInfo)
 							{
 								if(RowDetailsWidget)
 								{

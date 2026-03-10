@@ -685,7 +685,7 @@ TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSett
 			.CellWidgetPurpose(CellWidgetPurpose)
 			.HeaderWidgetPurpose(HeaderWidgetPurpose)
 			.PrimaryColumn(FTypedElementLabelColumn::StaticStruct())
-			.OnSelectionChanged_Lambda([this](RowHandle Row)
+			.OnSelectionChanged_Lambda([this](RowHandle Row, ESelectInfo::Type SelectInfo)
 				{
 					OnOutlinerSelectionChanged();
 				})

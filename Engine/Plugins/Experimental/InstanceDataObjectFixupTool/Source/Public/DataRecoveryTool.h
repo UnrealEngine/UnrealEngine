@@ -50,7 +50,7 @@ private:
 
 	UE_API TSharedRef<SWidget> MakeClassesPanel();
 	UE_API TSharedRef<SWidget> MakeTEDSTableViewer();
-	UE_API void OnListSelectionChanged(UE::Editor::DataStorage::RowHandle RowItem);
+	UE_API void OnListSelectionChanged(UE::Editor::DataStorage::RowHandle RowItem, ESelectInfo::Type Info);
 
 	void SetSelectedClass();
 
