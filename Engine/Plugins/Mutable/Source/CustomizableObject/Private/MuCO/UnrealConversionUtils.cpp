@@ -996,9 +996,9 @@ namespace UnrealConversionUtils
 				MorphTargetMaximumValues[*FoundIndex] = MutableMesh.Morph.MaximumValuePerMorph[MorphIndex];
 
 				check(Owner.GetMorphTargets().IsValidIndex(*FoundIndex));
-				check(MorphLOD->GetMorphLODModels().IsValidIndex(LODIndex));
-
 				UMorphTarget* MorphLOD = Owner.GetMorphTargets()[*FoundIndex];
+
+				check(MorphLOD->GetMorphLODModels().IsValidIndex(LODIndex));
 				MorphLOD->GetMorphLODModels()[LODIndex].SectionIndices = MutableMesh.Morph.SurfacesInUsePerMorph[MorphIndex];
 			}
 		}
