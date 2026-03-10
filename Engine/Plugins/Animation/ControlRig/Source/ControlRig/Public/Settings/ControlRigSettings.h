@@ -199,6 +199,14 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Outliner)
 	bool bFocusOnSelection;
 
+	/** Should we show axes for the selected elements */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
+	bool bDisplayAxesOnSelection = true;
+
+	/** The scale for axes to draw on the selection */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
+	float AxisScale = 10.f;
+
 	/** The mirror settings to use when mirroring rig elements */
 	UPROPERTY(config)
 	FRigVMMirrorSettings MirrorSettings;

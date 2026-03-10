@@ -14,9 +14,6 @@ public:
 	virtual bool IsInLevelEditor() const override { return false; }
 	virtual bool AreEditingControlRigDirectly() const override { return true; }
 
-	// FEdMode interface
-	virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
-
 	/* IPersonaEditMode interface */
 	virtual bool GetCameraTarget(FSphere& OutTarget) const override;
 	virtual class IPersonaPreviewScene& GetAnimPreviewScene() const override;

@@ -965,8 +965,8 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 {
 	DragToolHandler.Render3DDragTool(View, PDI);
 
-	const UControlRigEditModeSettings* Settings = GetSettings();
-	if (Settings->bHideControlShapes)
+	const UControlRigEditModeSettings* EditModeSettings = GetSettings();
+	if (EditModeSettings->bHideControlShapes)
 	{
 		return;
 	}
@@ -980,8 +980,13 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 	}
 
 	const EWorldType::Type WorldType = Viewport->GetClient()->GetWorld()->WorldType;
-	const bool bIsAssetEditor = WorldType == EWorldType::Editor || WorldType == EWorldType::EditorPreview;
+	const bool bIsEditorWorld = WorldType == EWorldType::Editor || WorldType == EWorldType::EditorPreview;
 	
+	const bool bIsAssetEditor =
+		(WorldType == EWorldType::Editor || WorldType == EWorldType::EditorPreview) &&
+		EditorViewportClient &&
+		!EditorViewportClient->IsLevelEditorClient();
+					
 	for (TWeakObjectPtr<UControlRig>& ControlRigPtr : RuntimeControlRigs)
 	{
 		UControlRig* ControlRig = ControlRigPtr.Get();
@@ -997,7 +1002,7 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 			URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 			const bool bHasFKRig = (ControlRig->IsA<UAdditiveControlRig>() || ControlRig->IsA<UFKControlRig>());
 
-			if (Settings->bDisplayHierarchy || bHasFKRig)
+			if (EditModeSettings->bDisplayHierarchy || bHasFKRig)
 			{
 				const bool bBoolSetHitProxies = PDI && PDI->IsHitTesting() && bHasFKRig;
 				TSet<FName> ActiveControlName;
@@ -1099,7 +1104,7 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 					});
 			}
 
-			if (bIsAssetEditor && (Settings->bDisplayNulls || ControlRig->IsConstructionModeEnabled()))
+			if (bIsEditorWorld && (EditModeSettings->bDisplayNulls || ControlRig->IsConstructionModeEnabled()))
 			{
 				TArray<FTransform> SpaceTransforms;
 				TArray<FTransform> SelectedSpaceTransforms;
@@ -1116,14 +1121,24 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 					return true;
 				});
 
-				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SpaceTransforms, Settings->AxisScale);
-				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SelectedSpaceTransforms, FLinearColor(1.0f, 0.34f, 0.0f, 1.0f), Settings->AxisScale);
+				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SpaceTransforms, EditModeSettings->AxisScale);
+				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SelectedSpaceTransforms, FLinearColor(1.0f, 0.34f, 0.0f, 1.0f), EditModeSettings->AxisScale);
 			}
+	
+			const UControlRigEditorSettings* EditorSettings = GetDefault<UControlRigEditorSettings>();
+			const bool bDisplayAxesOnSelection = bIsAssetEditor ? 
+				EditorSettings->bDisplayAxesOnSelection :
+				bIsEditorWorld && EditModeSettings->bDisplayAxesOnSelection;
 
-			if (bIsAssetEditor && (Settings->bDisplayAxesOnSelection && Settings->AxisScale > SMALL_NUMBER))
+			const float AxisScale = bIsAssetEditor ?
+				EditorSettings->AxisScale :
+				EditModeSettings->AxisScale;
+				
+			if (PDI &&
+				bDisplayAxesOnSelection && 
+				AxisScale > SMALL_NUMBER)
 			{
 				TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
-				const float Scale = Settings->AxisScale;
 				PDI->AddReserveLines(SDPG_Foreground, SelectedRigElements.Num() * 3);
 
 				for (const FRigElementKey& SelectedElement : SelectedRigElements)
@@ -1131,30 +1146,33 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 					FTransform ElementTransform = Hierarchy->GetGlobalTransform(SelectedElement);
 					ElementTransform = ElementTransform * ComponentTransform;
 
-					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(Scale, 0.f, 0.f)), FLinearColor::Red, SDPG_Foreground);
-					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, Scale, 0.f)), FLinearColor::Green, SDPG_Foreground);
-					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, Scale)), FLinearColor::Blue, SDPG_Foreground);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(AxisScale, 0.f, 0.f)), FLinearColor::Red, SDPG_Foreground);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, AxisScale, 0.f)), FLinearColor::Green, SDPG_Foreground);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, AxisScale)), FLinearColor::Blue, SDPG_Foreground);
 				}
 			}
 
 			// temporary implementation to draw sockets in 3D
-			if (bIsAssetEditor && (Settings->bDisplaySockets || ControlRig->IsConstructionModeEnabled()) && Settings->AxisScale > SMALL_NUMBER)
+			if (PDI &&
+				bIsEditorWorld &&
+				(EditModeSettings->bDisplaySockets || ControlRig->IsConstructionModeEnabled()) &&
+				EditModeSettings->AxisScale > SMALL_NUMBER)
 			{
-				const float Scale = Settings->AxisScale;
+				const float Scale = EditModeSettings->AxisScale;
 				PDI->AddReserveLines(SDPG_Foreground, Hierarchy->Num(ERigElementType::Socket) * 3);
 				static const FLinearColor SocketColor = FControlRigEditorStyle::Get().SocketUserInterfaceColor;
 
 				Hierarchy->ForEach<FRigSocketElement>([this, Hierarchy, PDI, ComponentTransform, Scale](FRigSocketElement* Socket)
-				{
-					FTransform ElementTransform = Hierarchy->GetGlobalTransform(Socket->GetIndex());
-					ElementTransform = ElementTransform * ComponentTransform;
+					{
+						FTransform ElementTransform = Hierarchy->GetGlobalTransform(Socket->GetIndex());
+						ElementTransform = ElementTransform * ComponentTransform;
 
-					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(Scale, 0.f, 0.f)), SocketColor, SDPG_Foreground);
-					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, Scale, 0.f)), SocketColor, SDPG_Foreground);
-					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, Scale)), SocketColor, SDPG_Foreground);
+						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(Scale, 0.f, 0.f)), SocketColor, SDPG_Foreground);
+						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, Scale, 0.f)), SocketColor, SDPG_Foreground);
+						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, Scale)), SocketColor, SDPG_Foreground);
 
-					return true;
-				});
+						return true;
+					});
 			}
 			
 			ControlRig->DrawIntoPDI(PDI, ComponentTransform);

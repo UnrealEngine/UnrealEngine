@@ -3091,7 +3091,7 @@ void FControlRigBaseEditor::OnRunGraphOnceToggledImpl(bool bRunGraphOnceEnabled)
 
 bool FControlRigBaseEditor::GetToolbarDrawAxesOnSelection() const
 {
-	if (const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>())
+	if (const UControlRigEditorSettings* Settings = GetDefault<UControlRigEditorSettings>())
 	{
 		return Settings->bDisplayAxesOnSelection;
 	}
@@ -3100,7 +3100,7 @@ bool FControlRigBaseEditor::GetToolbarDrawAxesOnSelection() const
 
 void FControlRigBaseEditor::HandleToggleToolbarDrawAxesOnSelection()
 {
-	if (UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>())
+	if (UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>())
 	{
 		Settings->bDisplayAxesOnSelection = !Settings->bDisplayAxesOnSelection;
 		Settings->SaveConfig();

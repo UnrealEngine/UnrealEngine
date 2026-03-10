@@ -6,11 +6,11 @@
 #include "BlueprintEditor.h"
 #include "ControlRigContextMenuContext.h"
 #include "ControlRigEditorStyle.h"
-#include "EditMode/ControlRigEditModeSettings.h"
 #include "Editor/ControlRigEditor.h"
 #include "Editor/ControlRigEditorCommands.h"
 #include "Editor/ControlRigNewEditor.h"
 #include "SEditorViewport.h"
+#include "Settings/ControlRigSettings.h"
 #include "Templates/SharedPointer.h"
 #include "ToolMenu.h"
 #include "ToolMenuEntry.h"
@@ -49,11 +49,11 @@ namespace UE::ControlRigEditor
 						.MaxSliderValue(100.0f)
 						.Value_Lambda([]()
 							{										
-								return GetDefault<UControlRigEditModeSettings>()->AxisScale;
+								return GetDefault<UControlRigEditorSettings>()->AxisScale;
 							})
 						.OnValueChanged_Lambda([](float Value)
 						{
-							UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
+							UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
 							Settings->AxisScale = FMath::Max(0.f, Value);
 							Settings->SaveConfig();
 						})
