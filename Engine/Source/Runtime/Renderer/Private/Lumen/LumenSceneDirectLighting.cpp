@@ -102,6 +102,12 @@ static TAutoConsoleVariable<int32> CVarLumenDirectLightingBatchShadows(
 	TEXT("Whether to enable batching lumen light shadow passes. This cvar mainly exists for debugging."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarLumenDirectLightingShowLightDrawEvents(
+	TEXT("r.LumenScene.DirectLighting.ShowLightDrawEvents"),
+	false,
+	TEXT("Whether to show standalone light names. If all light names are needed, batching needs to be disabled."),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<bool> CVarLumenDirectLightingBuildLightTilesOneGroupPerTile(
 	TEXT("r.LumenScene.DirectLighting.BuildLightTiles.OneGroupPerTile"),
 	true,
@@ -133,6 +139,11 @@ float LumenSceneDirectLighting::GetHardwareRayTracingShadowRayBias()
 bool LumenSceneDirectLighting::UseLightTilesPerLightType()
 {
 	return CVarLumenDirectLightingBatchShadows.GetValueOnRenderThread() == 2;
+}
+
+bool LumenSceneDirectLighting::ShowStandaloneLightNames()
+{
+	return CVarLumenDirectLightingShowLightDrawEvents.GetValueOnRenderThread();
 }
 
 EPixelFormat Lumen::GetDirectLightingAtlasFormat()
@@ -183,8 +194,6 @@ public:
 			LightFunctionMaterialProxy = nullptr;
 		}
 		const bool bBatchableLightFunction = LightFunctionMaterialProxy == nullptr || (LightFunctionAtlas::IsEnabled(View, ELightFunctionAtlasSystem::Lumen) && LightSceneInfo->Proxy->HasValidLightFunctionAtlasSlot());
-		
-		FSceneRenderer::GetLightNameForDrawEvent(Proxy, Name);
 
 		bNeedsShadowMask = bHasShadows || bMayCastCloudTransmittance || LightFunctionMaterialProxy;
 
@@ -230,7 +239,6 @@ public:
 	bool bMayCastCloudTransmittance = false;
 	bool bNeedsShadowMask = false;
 	bool bBatchedShadowsEligible = false;
-	FString Name;
 	TArray<TUniformBufferRef<FDeferredLightUniformStruct>, TInlineAllocator<4>> DeferredLightUniformBuffers;
 };
 
@@ -1287,6 +1295,12 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 		const uint32 SlotIndex = LumenSceneDirectLighting::NumBatchableLightTypes + Light.LightIndex;
 		const uint32 DispatchIndirectArgOffset = (SlotIndex * NumViews + ViewIndex) * sizeof(FRHIDispatchIndirectParameters);
 
+		FString LightName;
+		if (LumenSceneDirectLighting::ShowStandaloneLightNames() && Light.LightSceneInfo)
+		{
+			FSceneRenderer::GetLightNameForDrawEvent(Light.LightSceneInfo->Proxy, LightName);
+		}
+
 		if (LightFunctionMaterialProxy)
 		{
 			FLumenDirectLightingShadowMaskFromLightAttenuationWithLightFunctionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenDirectLightingShadowMaskFromLightAttenuationWithLightFunctionCS::FParameters>();
@@ -1314,7 +1328,7 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 			ClearUnusedGraphResources(ComputeShader, PassParameters, { IndirectArgsBuffer });
 
 			GraphBuilder.AddPass(
-				RDG_EVENT_NAME("ShadowMaskFromLightAttenuationPass(LF,%s)", *Light.Name),
+				RDG_EVENT_NAME("ShadowMaskFromLightAttenuationPass(LF,%s)", *LightName),
 				PassParameters,
 				ComputePassFlags,
 				[PassParameters, ComputeShader, IndirectArgsBuffer, DispatchIndirectArgOffset, LightFunctionMaterialProxy, &Material, &View](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
@@ -1351,7 +1365,7 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
-				RDG_EVENT_NAME("ShadowMaskFromLightAttenuationPass(%s)", *Light.Name),
+				RDG_EVENT_NAME("ShadowMaskFromLightAttenuationPass(%s)", *LightName),
 				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
@@ -1580,9 +1594,15 @@ void TraceDistanceFieldShadows(
 		const uint32 SlotIndex = LumenSceneDirectLighting::NumBatchableLightTypes + Light.LightIndex;
 		const uint32 DispatchIndirectArgOffset = (SlotIndex * NumViews + ViewIndex) * sizeof(FRHIDispatchIndirectParameters);
 
+		FString LightName;
+		if (LumenSceneDirectLighting::ShowStandaloneLightNames() && Light.LightSceneInfo)
+		{
+			FSceneRenderer::GetLightNameForDrawEvent(Light.LightSceneInfo->Proxy, LightName);
+		}
+
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("DistanceFieldShadowPass %s", *Light.Name),
+			RDG_EVENT_NAME("DistanceFieldShadowPass %s", *LightName),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,

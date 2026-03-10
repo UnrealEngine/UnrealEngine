@@ -239,6 +239,7 @@ namespace LumenSceneDirectLighting
 
 	bool UseStochasticLighting(const FSceneViewFamily& ViewFamily);
 	bool UseLightTilesPerLightType();
+	bool ShowStandaloneLightNames();
 }
 
 void TraceLumenHardwareRayTracedDirectLightingShadows(

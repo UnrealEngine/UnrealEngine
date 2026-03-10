@@ -827,6 +827,12 @@ static void ComputeStochasticLighting(
 				const bool bMayUseCloudTransmittance = GLumenDirectLightingCloudTransmittance != 0 && Light.bMayCastCloudTransmittance;
 				//check(Light.NeedsShadowMask());
 
+				FString LightName;
+				if (LumenSceneDirectLighting::ShowStandaloneLightNames() && Light.LightSceneInfo)
+				{
+					FSceneRenderer::GetLightNameForDrawEvent(Light.LightSceneInfo->Proxy, LightName);
+				}
+
 				// Two possible cases:
 				// * Directional/Local Light with material light functions
 				// * Directional light with cloud transmittance
@@ -873,7 +879,7 @@ static void ComputeStochasticLighting(
 					ClearUnusedGraphResources(ComputeShader, PassParameters, { CardTilePerLightArgs });
 
 					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("StandaloneLight::Evaluate(LF,%s)", *Light.Name),
+						RDG_EVENT_NAME("StandaloneLight::Evaluate(LF,%s)", *LightName),
 						PassParameters,
 						ComputePassFlags,
 						[PassParameters, ComputeShader, CardTilePerLightArgs, DispatchIndirectArgOffset, LightFunctionMaterialProxy, &Material, &View](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
@@ -925,7 +931,7 @@ static void ComputeStochasticLighting(
 
 					FComputeShaderUtils::AddPass(
 						GraphBuilder,
-						RDG_EVENT_NAME("StandaloneLight::Evaluate(%s)", *Light.Name),
+						RDG_EVENT_NAME("StandaloneLight::Evaluate(%s)", *LightName),
 						ComputeShader,
 						PassParameters,
 						CardTilePerLightArgs,
