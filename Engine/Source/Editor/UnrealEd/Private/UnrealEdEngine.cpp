@@ -229,11 +229,23 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 		ECookInitializationFlags BaseCookingFlags = ECookInitializationFlags::AutoTick | ECookInitializationFlags::AsyncSave;
 		BaseCookingFlags |= CookerSettings->bEnableBuildDDCInBackground ? ECookInitializationFlags::BuildDDCInBackground : ECookInitializationFlags::None;
 
+		bool bLegacyIterative = false;
+		GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterative"), bLegacyIterative, GEditorIni);
+
 		if (CookerSettings->bIterativeCookingForLaunchOn)
 		{
+			// Despite the name, the LegacyIterative cook flag does not cause CookSettings.LegacyIterative, aka
+			// bLegacyBuildDependencies. It triggers the same code as the "-iterate" commandline, which causes incremental
+			// cooks when LegacyIterative=false, and causes the cook to cook iteratively using the legacy method when
+			// LegacyIterative=true.
 			BaseCookingFlags |= ECookInitializationFlags::LegacyIterative;
-			BaseCookingFlags |= CookerSettings->bIgnoreIniSettingsOutOfDateForIteration ? ECookInitializationFlags::IgnoreIniSettingsOutOfDate : ECookInitializationFlags::None;
-			BaseCookingFlags |= CookerSettings->bIgnoreScriptPackagesOutOfDateForIteration ? ECookInitializationFlags::IgnoreScriptPackagesOutOfDate : ECookInitializationFlags::None;
+			if (bLegacyIterative)
+			{
+				BaseCookingFlags |= CookerSettings->bIgnoreIniSettingsOutOfDateForIteration
+					? ECookInitializationFlags::IgnoreIniSettingsOutOfDate : ECookInitializationFlags::None;
+				BaseCookingFlags |= CookerSettings->bIgnoreScriptPackagesOutOfDateForIteration
+					? ECookInitializationFlags::IgnoreScriptPackagesOutOfDate : ECookInitializationFlags::None;
+			}
 		}
 		
 		if (CookerSettings->bEnableCookOnTheSide)

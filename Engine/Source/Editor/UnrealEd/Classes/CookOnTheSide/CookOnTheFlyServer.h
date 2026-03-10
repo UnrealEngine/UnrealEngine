@@ -1624,6 +1624,7 @@ private:
 	 * incrementally in the current mode; see PlatformManager.GetPlatformData().bFullCook for that property.
 	 */
 	bool bLegacyBuildDependencies = false;
+	bool bLegacyBuildDependenciesDueToNoZenStore = false;
 	/**
 	 * Automated DependencyTracking is only used in CookIncremental; legacyiterative does not use its data.
 	 * Additionally, it can be turned off to improve performance in CookIncremental, at the cost of not being able to

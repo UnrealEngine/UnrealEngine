@@ -114,12 +114,12 @@ public:
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, meta = (DisplayName = "Generate DDC data in background for desired launch on platform (speeds up launch on)"))
 	bool bEnableBuildDDCInBackground;
 
-	/** Enable -iterate for launch on */
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, meta = (DisplayName = "LegacyIterative cooking for builds launched from the editor (launch on)"))
+	/** Enable IncrementalCooks for launch on */
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, meta = (DisplayName = "Use Incremental Cook for builds launched from the editor (launch on)"))
 	bool bIterativeCookingForLaunchOn;
 
-	/** Enable -iterate when triggering from Platforms dropdown menu */
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, meta = (DisplayName = "LegacyIterative cooking for the Platforms->Cook Content menu item"))
+	/** Enable IncrementalCooks when triggering from Platforms dropdown menu */
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, meta = (DisplayName = "Use Incremental Cook for the Platforms->Cook Content menu item"))
 	bool bIterativeCookingForFileCookContent;
 
 	/** Enable -cookonthefly for launch on */

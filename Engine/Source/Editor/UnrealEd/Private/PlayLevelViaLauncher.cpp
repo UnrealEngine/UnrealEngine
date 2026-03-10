@@ -250,7 +250,9 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 	bool bLegacyIterative = false;
 	GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterative"), bLegacyIterative, GEditorIni);
 
-	bool bIncrementalCooking = (CookerSettings.bIterativeCookingForLaunchOn || ExperimentalSettings.bSharedCookedBuilds) && !bCookOnTheFly;
+	bool bIncrementalCooking =
+		!bCookOnTheFly
+		&& (CookerSettings.bIterativeCookingForLaunchOn || (bLegacyIterative && ExperimentalSettings.bSharedCookedBuilds));
 
 	if (CurrentLauncherCookMode == ELauncherProfileCookModes::OnTheFlyInEditor ||
 		CurrentLauncherCookMode == ELauncherProfileCookModes::ByTheBookInEditor)

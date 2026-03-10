@@ -10238,6 +10238,7 @@ struct FDependencyTrackingConfigParser
 
 	// Output environment settings
 	bool bOutLegacyBuildDependencies = false;
+	bool bOutLegacyBuildDependenciesUsedDueToNoZenStore = false;
 	bool bOutDependencyTrackingEnabled = true;
 };
 
@@ -10263,6 +10264,7 @@ void FDependencyTrackingConfigParser::Parse()
 			TEXT("and we do not yet support storage of Incremental Cook dependency data with loose cooked packages. ")
 			TEXT("Falling back to legacy iterative cook mode."));
 		bOutLegacyBuildDependencies = true;
+		bOutLegacyBuildDependenciesUsedDueToNoZenStore = true;
 	}
 	else if (!bOutLegacyBuildDependencies)
 	{
@@ -10299,6 +10301,7 @@ void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
 	Parser.bInUsingZenStore.Emplace(BeginContext.COTFS.IsUsingZenStore());
 	Parser.Parse();
 	bLegacyBuildDependencies = Parser.bOutLegacyBuildDependencies;
+	bLegacyBuildDependenciesDueToNoZenStore = Parser.bOutLegacyBuildDependenciesUsedDueToNoZenStore;
 	bDependencyTrackingEnabled = Parser.bOutDependencyTrackingEnabled;
 
 	const TCHAR* CommandLine = FCommandLine::Get();
@@ -10326,6 +10329,7 @@ void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
 void UCookOnTheFlyServer::SetBeginCookConfigSettings(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings&& Settings)
 {
 	bLegacyBuildDependencies = Settings.bLegacyBuildDependencies;
+	bLegacyBuildDependenciesDueToNoZenStore = Settings.bLegacyBuildDependenciesDueToNoZenStore;
 	bDependencyTrackingEnabled = Settings.bDependencyTrackingEnabled;
 	bCookIncrementalAllowAllClasses = Settings.bCookIncrementalAllowAllClasses;
 	PackageDatas->SetBeginCookConfigSettings(Settings.CookShowInstigator);
@@ -10441,6 +10445,16 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 		(!bLegacyBuildDependencies || IsCookFlagSet(ECookInitializationFlags::LegacyIterative));
 	const bool bIsSharedLegacyIterativeCook = bLegacyBuildDependencies &&
 		IsCookFlagSet(ECookInitializationFlags::LegacyIterativeSharedBuild);
+
+	if (bIncrementalOrLegacyIterative && bLegacyBuildDependenciesDueToNoZenStore
+		&& EnumHasAnyFlags(CookFlags, ECookInitializationFlags::Unversioned))
+	{
+		UE_LOG(LogCook, Warning, TEXT("CookIncremental and UnversionedCookedContent were requested, but LegacyIterative is required due to ZenStore not being used. ")
+			TEXT("LegacyIterative incremental cooks do not robustly support unversioned cooked content due to failure to track dependencies on c++ serialization changes. ")
+			TEXT("The cooker will cook with these settings, but may fail to recook packages that require it those packages will cause runtime crashes when loaded. ")
+			TEXT("For robust incremental cooks, set bUseZenStore=true and bUseIoStore=true in ProjectPackagingSettings, or turn off UnversionedCookedContent.")
+		);
+	}
 
 	for (FBeginCookContextPlatform& PlatformContext : BeginContext.PlatformContexts)
 	{

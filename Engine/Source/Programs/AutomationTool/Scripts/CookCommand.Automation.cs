@@ -1,20 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Reflection;
-using System.Linq;
-using System.Text;
 using AutomationTool;
-using UnrealBuildTool;
-using System.Collections.Concurrent;
 using EpicGames.Core;
 using EpicGames.ProjectStore;
-using UnrealBuildBase;
 using Microsoft.Extensions.Logging;
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using UnrealBuildBase;
+using UnrealBuildTool;
 
 namespace AutomationScripts
 {
@@ -27,9 +27,14 @@ namespace AutomationScripts
 	/// </remarks>
 	public partial class Project : CommandUtils
 	{
-		private static string GetGenericCookCommandletParams(ProjectParams Params)
+		private static string GetGenericCookCommandletParams(ProjectParams Params, ConfigHierarchy EditorConfig)
 		{
 			string CommandletParams = "";
+
+			if (!EditorConfig.TryGetValue("CookSettings", "LegacyIterative", out bool bLegacyIterative))
+			{
+				bLegacyIterative = false;
+			}
 
 			if (IsBuildMachine)
 			{
@@ -45,7 +50,17 @@ namespace AutomationScripts
 			}
 			if (Params.UnversionedCookedContent)
 			{
-				CommandletParams += " -unversioned";
+				if (bLegacyIterative && Params.IncrementalCook)
+				{
+					Logger.LogInformation("UnversionedCookedContent was requested, but IncrementalCook is enabled and ini settings specify LegacyIterative "
+						+ "(Editor.ini:[CookSettings]:LegacyIterative=true). "
+						+ "UnversionedCookedContent is not supported with legacy iterative because any serialization change causes the IncrementalCook to crash. "
+						+ "Disabling UnversionedCookedContent.");
+				}
+				else
+				{
+					CommandletParams += " -unversioned";
+				}
 			}
 			if (Params.OptionalContent)
 			{
@@ -56,10 +71,6 @@ namespace AutomationScripts
 				CommandletParams += " -FastCook";
 			}
 			if (Params.IncrementalCook)
-			{
-				CommandletParams += " -forcerecook=false";
-			}
-			if (Params.IterativeCooking)
 			{
 				CommandletParams += " -iterate";
 			}
@@ -132,12 +143,17 @@ namespace AutomationScripts
 			return PlatformsToCookSet;
 		}
 
-		public static void GetCookByTheBookCommandletParams(ProjectParams Params, out string CommandletParams, out string[] Maps, out string[] DirectoriesToCook, out string InternationalizationPreset, out string[] CulturesToCook, out string PlatformsToCook)
+		public static void GetCookByTheBookCommandletParams(ProjectParams Params,
+			out string CommandletParams, out string[] Maps, out string[] DirectoriesToCook,
+			out string InternationalizationPreset, out string[] CulturesToCook, out string PlatformsToCook)
 		{
+			ConfigHierarchy EditorConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Editor,
+				Params.RawProjectPath.Directory, HostPlatform.Current.HostEditorPlatform);
+
 			var PlatformsToCookSet = GetPlatformsToCook(Params);
 			PlatformsToCook = CombineCommandletParams(PlatformsToCookSet);
 
-			if (Params.Clean.HasValue && Params.Clean.Value && !Params.IterativeCooking)
+			if (Params.Clean.HasValue && Params.Clean.Value && !Params.IncrementalCook)
 			{
 				Logger.LogInformation("Cleaning cooked data.");
 				CleanupCookedData(PlatformsToCookSet.ToList(), Params);
@@ -176,7 +192,7 @@ namespace AutomationScripts
 				CulturesToCook = Params.CulturesToCook.ToArray();
 			}
 
-			CommandletParams = GetGenericCookCommandletParams(Params);
+			CommandletParams = GetGenericCookCommandletParams(Params, EditorConfig);
 
 			if (Params.KeepFileOpenLog)
 			{
@@ -296,7 +312,9 @@ namespace AutomationScripts
 					CreateDirectory(LogFolderOutsideOfSandbox);
 				}
 
-				string COTFCommandLine = GetGenericCookCommandletParams(Params);
+				ConfigHierarchy EditorConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Editor,
+					Params.RawProjectPath.Directory, HostPlatform.Current.HostEditorPlatform);
+				string COTFCommandLine = GetGenericCookCommandletParams(Params, EditorConfig);
 				if (Params.ZenStore)
 				{
 					COTFCommandLine += " -messaging";
@@ -317,7 +335,9 @@ namespace AutomationScripts
 					string PlatformsToCook;
 
 					// get the parameters to CBTB
-					GetCookByTheBookCommandletParams(Params, out CommandletParams, out MapsToCook, out DirectoriesToCook, out InternationalizationPreset, out CulturesToCook, out PlatformsToCook);
+					GetCookByTheBookCommandletParams(Params, out CommandletParams, out MapsToCook,
+						out DirectoriesToCook, out InternationalizationPreset, out CulturesToCook,
+						out PlatformsToCook);
 
 					// run a blocking cook
 					CookCommandlet(Params.RawProjectPath, Params.UnrealExe, MapsToCook, DirectoriesToCook, InternationalizationPreset, CulturesToCook, PlatformsToCook, CommandletParams);

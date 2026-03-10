@@ -342,7 +342,7 @@ namespace AutomationTool
 			this.SkipBuildEditor = InParams.SkipBuildEditor;
 			this.Run = InParams.Run;
 			this.Cook = InParams.Cook;
-			this.IterativeCooking = InParams.IterativeCooking;
+			this.IncrementalCook = InParams.IncrementalCook;
 			this.IterateSharedCookedBuild = InParams.IterateSharedCookedBuild;
 			this.IterateSharedBuildUsePrecompiledExe = InParams.IterateSharedBuildUsePrecompiledExe;
             this.CookAll = InParams.CookAll;
@@ -412,7 +412,6 @@ namespace AutomationTool
 			this.KeepFileOpenLog = InParams.KeepFileOpenLog;
 			this.FastCook = InParams.FastCook;
 			this.Snapshot = InParams.Snapshot;
-			this.IncrementalCook = InParams.IncrementalCook;
 			this.Devices = InParams.Devices;
 			this.DeviceNames = InParams.DeviceNames;
 			this.ServerDevice = InParams.ServerDevice;
@@ -521,7 +520,7 @@ namespace AutomationTool
 			string AdditionalPakOptions = null,
 			string AdditionalIoStoreOptions = null,
 			string ForceOodleDllVersion = null,
-            bool? IterativeCooking = null,
+			bool? IncrementalCook = null,
 			string IterateSharedCookedBuild = null,
 			bool? IterateSharedBuildUsePrecompiledExe = null,
 			bool? CookAll = null,
@@ -636,7 +635,6 @@ namespace AutomationTool
 			bool? IterativeDeploy = null,
 			bool? FastCook = null,
 			bool? Snapshot = null,
-			bool? IncrementalCook = null,
 			bool? IgnoreCookErrors = null,
 			bool? KeepFileOpenLog = null,
 			bool? CodeSign = null,
@@ -865,7 +863,7 @@ namespace AutomationTool
 			}
 			this.AdditionalIoStoreOptions = ParseParamValueIfNotSpecified(Command, AdditionalIoStoreOptions, "AdditionalIoStoreOptions");
 			this.ForceOodleDllVersion = ParseParamValueIfNotSpecified(Command, ForceOodleDllVersion, "ForceOodleDllVersion");
-			this.IterativeCooking = GetParamValueIfNotSpecified(Command, IterativeCooking, this.IterativeCooking, new string[] { "iterativecooking", "iterate" });
+			this.IncrementalCook = GetParamValueIfNotSpecified(Command, IncrementalCook, this.IncrementalCook, new string[] { "iterativecooking", "iterate", "cookincremental" });
 			this.IterateSharedCookedBuild = GetParamValueIfNotSpecified(Command, false, false, "iteratesharedcookedbuild") ? "usesyncedbuild" : null;
 			this.IterateSharedCookedBuild = ParseParamValueIfNotSpecified(Command, IterateSharedCookedBuild, "IterateSharedCookedBuild", String.Empty);
 			this.IterateSharedBuildUsePrecompiledExe = GetParamValueIfNotSpecified(Command, IterateSharedBuildUsePrecompiledExe, this.IterateSharedBuildUsePrecompiledExe, new string[] { "IterateSharedBuildUsePrecompiledExe" });
@@ -1010,7 +1008,7 @@ namespace AutomationTool
 			this.Snapshot = GetParamValueIfNotSpecified(Command, Snapshot, this.Snapshot, "Snapshot");
 
 			// -snapshot implies the use of -cookincremental for cooking.
-			this.IncrementalCook = this.Snapshot || GetParamValueIfNotSpecified(Command, IncrementalCook, this.IncrementalCook, "cookincremental");
+			this.IncrementalCook = this.Snapshot || this.IncrementalCook;
 			this.IgnoreCookErrors = GetParamValueIfNotSpecified(Command, IgnoreCookErrors, this.IgnoreCookErrors, "IgnoreCookErrors");
 			this.KeepFileOpenLog = GetParamValueIfNotSpecified(Command, KeepFileOpenLog, this.KeepFileOpenLog, "KeepFileOpenLog");
 
@@ -2101,10 +2099,10 @@ namespace AutomationTool
 		public bool OptionalContent = false;
 
 		/// <summary>
-		/// Cook: Uses the iterative cooking, command line: -iterativecooking or -iterate
+		/// Cook: Cooks incrementally using previously-cooked data or a published snapshot as a base
 		/// </summary>
-		[Help( "iterativecooking", "Uses the iterative cooking, command line: -iterativecooking or -iterate" )]
-		public bool IterativeCooking;
+		[Help("cookincremental", "Cooks incrementally using previously-cooked data or a published snapshot as a base")]
+		public bool IncrementalCook;
 
 		/// <summary>
 		/// Cook: Iterate from a build on the network
@@ -2143,7 +2141,7 @@ namespace AutomationTool
 		/// <summary>
 		/// Cook: Uses the iterative deploy, command line: -iterativedeploy or -iterate
 		/// </summary>
-		[Help("iterativecooking", "Uses the iterative cooking, command line: -iterativedeploy or -iterate")]
+		[Help("IterativeDeploy", "Runs UnrealPak and targetplatform install iteratively, command line: -iterativedeploy or -iterate")]
 		public bool IterativeDeploy;
 
 		[Help("FastCook", "Uses fast cook path if supported by target")]
@@ -2154,12 +2152,6 @@ namespace AutomationTool
 		/// </summary>
 		[Help("snapshot", "Imports the most recently published project snapshot (if cooking, this forces the use of -cookincremental)")]
 		public bool Snapshot;
-
-		/// <summary>
-		/// Cook: Cooks incrementally using previously-cooked data or a published snapshot as a base
-		/// </summary>
-		[Help("cookincremental", "Cooks incrementally using previously-cooked data or a published snapshot as a base")]
-		public bool IncrementalCook;
 
 		/// <summary>
 		/// Cook: Ignores cook errors and continues with packaging etc.
@@ -3350,7 +3342,7 @@ namespace AutomationTool
                 throw new AutomationException("Can't create a release version at the same time as creating dlc.");
             }
 
-            if (HasBasedOnReleaseVersion && (IterativeCooking || IterativeDeploy || HasIterateSharedCookedBuild))
+            if (HasBasedOnReleaseVersion && (IncrementalCook || IterativeDeploy || HasIterateSharedCookedBuild))
             {
                 throw new AutomationException("Can't use iterative cooking / deploy on dlc or patching or creating a release");
             }
@@ -3477,7 +3469,7 @@ namespace AutomationTool
 				Logger.LogDebug("Foreign={Foreign}", Foreign);
 				Logger.LogDebug("IsCodeBasedProject={Arg0}", IsCodeBasedProject.ToString());
 				Logger.LogDebug("IsProgramTarget={Arg0}", IsProgramTarget.ToString());
-				Logger.LogDebug("IterativeCooking={IterativeCooking}", IterativeCooking);
+				Logger.LogDebug("IncrementalCook={IncrementalCook}", IncrementalCook);
 				Logger.LogDebug("IterateSharedCookedBuild={IterateSharedCookedBuild}", IterateSharedCookedBuild);
 				Logger.LogDebug("IterateSharedBuildUsePrecompiledExe={IterateSharedBuildUsePrecompiledExe}", IterateSharedBuildUsePrecompiledExe);
 				Logger.LogDebug("CookAll={CookAll}", CookAll);
