@@ -651,6 +651,8 @@ void DeferredLightPixelMain(
 Texture2D<float4> ToonDataTexture;
 
 void DeferredLightApplyToonDiffusePS(
+	in float2 ScreenUV : TEXCOORD0,
+	in float3 ScreenVector : TEXCOORD1,
 	in float4 SVPos : SV_POSITION,
 	out float4 OutColor : SV_Target0
 )
@@ -659,11 +661,11 @@ void DeferredLightApplyToonDiffusePS(
 	OutColor = 0;
 
 
-	FInputParams InputParams = (FInputParams)0;
-	InputParams.PixelPos = SVPos.xy;
-	InputParams.ScreenPosition = SvPositionToScreenPosition(SVPos);
-	InputParams.ScreenUV = InputParams.ScreenPosition.xy / InputParams.ScreenPosition.w * View.ScreenPositionScaleBias.xy + View.ScreenPositionScaleBias.wz;
-	InputParams.ScreenVector = 0;
+	FInputParams InputParams	= (FInputParams)0;
+	InputParams.PixelPos		= SVPos.xy;
+	InputParams.ScreenPosition	= SvPositionToScreenPosition(SVPos);
+	InputParams.ScreenUV		= ScreenUV;
+	InputParams.ScreenVector	= ScreenVector;
 
 #if SUBSTRATE_ENABLED==1
 
