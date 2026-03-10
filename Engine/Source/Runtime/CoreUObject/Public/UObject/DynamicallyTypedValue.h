@@ -209,6 +209,10 @@ namespace UE
 		// Deinitializes this value back to the primordial state.
 		void Deinit()
 		{
+			if (!Type)
+			{
+				return;
+			}
 			Type->DestroyValue(GetDataPointer());
 			FreeData();
 			Type = nullptr;
