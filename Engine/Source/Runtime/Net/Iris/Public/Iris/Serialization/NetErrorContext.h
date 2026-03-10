@@ -29,6 +29,10 @@ public:
 
 	FName GetError() const { return Error; }
 
+	void SetErrorDiagnostic(FString InDiagnostic) { ErrorDiagnostic = MoveTemp(InDiagnostic); }
+
+	const FString& GetErrorDiagnostic() const { return ErrorDiagnostic; }
+
 	void SetObjectHandle(const FNetRefHandle& InObjectHandle) { ObjectHandle = InObjectHandle; }
 
 	const FNetRefHandle& GetObjectHandle() const { return ObjectHandle; }
@@ -37,6 +41,7 @@ private:
 
 	FNetRefHandle ObjectHandle;
 	FName Error;
+	FString ErrorDiagnostic;
 };
 
 inline bool FNetErrorContext::HasError() const

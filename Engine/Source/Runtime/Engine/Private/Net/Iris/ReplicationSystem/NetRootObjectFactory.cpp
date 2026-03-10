@@ -54,8 +54,14 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 
 		if (!RootObjectPtr)
 		{
-			UE_LOG(LogIris, Error, TEXT("%hs: Failed to resolve stable reference: %s . Could not find stable object to bind to."), __FUNCTION__, *Bridge->DescribeObjectReference(RootObjectHeader->Reference, Context.ResolveContext));
-			return FInstantiateResult();
+			FInstantiateResult InstantiateResult;
+			if (UE_LOG_ACTIVE(LogIris, Error))
+			{
+				const FString RootObjectReferenceStr = Bridge->DescribeObjectReference(RootObjectHeader->Reference, Context.ResolveContext);
+				UE_LOG(LogIris, Error, TEXT("%hs: Failed to resolve stable reference: %s . Could not find stable object to bind to."), __FUNCTION__, *RootObjectReferenceStr);
+				InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Stable object not found. Reference: %s"), *RootObjectReferenceStr);
+			}
+			return InstantiateResult;
 		}
 
 		UE_LOG(LogIris, Verbose, TEXT("%hs: Found stable object: %s with Handle: %s via: %s"), __FUNCTION__, *GetNameSafe(RootObjectPtr), *Context.Handle.ToString(), *Bridge->DescribeObjectReference(RootObjectHeader->Reference, Context.ResolveContext));
@@ -71,8 +77,13 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 		UObject* RegisteredObject = Bridge->GetPreRegisteredObject(Context.Handle);
 		if (!RegisteredObject)
 		{
-			UE_LOG(LogIris, Error, TEXT("%hs Unable to find pre-registered root object: %s"), __FUNCTION__, *Context.Handle.ToString());
-			return FInstantiateResult();
+			FInstantiateResult InstantiateResult;
+			if (UE_LOG_ACTIVE(LogIris, Error))
+			{
+				UE_LOG(LogIris, Error, TEXT("%hs Unable to find pre-registered root object: %s"), __FUNCTION__, *Context.Handle.ToString());
+				InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Pre-registered object not found. Handle %s"), *Context.Handle.ToString());
+			}
+			return InstantiateResult;
 		}
 
 		UE_LOG(LogIris, Verbose, TEXT("%hs: Found pre-registered object: %s with Handle: %s"), __FUNCTION__, *GetNameSafe(RegisteredObject), *Context.Handle.ToString());
@@ -86,8 +97,14 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 	UObject* Template = Bridge->ResolveObjectReference(RootObjectHeader->Reference, Context.ResolveContext);
 	if (!Template)
 	{
-		UE_LOG(LogIris, Error, TEXT("%hs Unable to instantiate root object, failed to resolve template: %s"), __FUNCTION__, *Bridge->DescribeObjectReference(RootObjectHeader->Reference, Context.ResolveContext));
-		return FInstantiateResult();
+		FInstantiateResult InstantiateResult;
+		if (UE_LOG_ACTIVE(LogIris, Error))
+		{
+			const FString TemplateReferenceStr = Bridge->DescribeObjectReference(RootObjectHeader->Reference, Context.ResolveContext);
+			UE_LOG(LogIris, Error, TEXT("%hs Unable to instantiate root object, failed to resolve template: %s"), __FUNCTION__, *TemplateReferenceStr);
+			InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Dynamic object template not found. TemplateReference: %s"), *TemplateReferenceStr);
+		}
+		return InstantiateResult;
 	}
 
 	UObject* DynamicRootObject = NewObject<UObject>(GetTransientPackage(), Template->GetClass(), NAME_None, RF_NoFlags, Template);

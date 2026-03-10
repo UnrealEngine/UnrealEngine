@@ -128,7 +128,7 @@ public:
 	UIrisObjectReferencePackageMap* GetObjectReferencePackageMap() const { return ObjectReferencePackageMap; }
 
 	/** Tell the remote connection that we detected a reading error with a specific replicated object */
-	ENGINE_API virtual void SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, TConstArrayView<const FNetRefHandle> ExtraNetRefHandle = {}) override;
+	ENGINE_API virtual void SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, TConstArrayView<const FNetRefHandle> ExtraNetRefHandle = {}, const FString& DiagnosticMessage = FString()) override;
 
 	/** Add the rootobject to the level's filter group so it will only be relevant if the connection has that level streamed in. */
 	UE_DEPRECATED(5.8, "Call AddRootObjectToContainerGroup instead.")

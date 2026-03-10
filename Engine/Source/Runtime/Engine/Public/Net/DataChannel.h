@@ -240,3 +240,6 @@ DEFINE_CONTROL_CHANNEL_MESSAGE(JoinNoPawnSplit, 32, FString, FUniqueNetIdRepl);
 // It is expected that the local child connection will be cleaned up manually and does not depend on this message being 
 // successfully processed by the remote server.
 DEFINE_CONTROL_CHANNEL_MESSAGE(CloseChildConnection, 34, int32);
+
+// a specific handle caused an error and we want the remote connection to log all information it has on it
+DEFINE_CONTROL_CHANNEL_MESSAGE(IrisNetRefHandleErrorWithDiagnosticMessage, 35, UE::Net::ENetRefHandleError, uint64, TArray<uint64>, FString);

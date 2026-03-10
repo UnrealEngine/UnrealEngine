@@ -1842,6 +1842,15 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 				UE_LOG_BRIDGEID(LogIris, Warning, TEXT("CreateNetRefHandleFromRemote: Failed to instantiate RootObject NetHandle: %s using header: %s"), *WantedNetHandle.ToString(), ToCStr(Header->ToString()));
 			}
 		}
+
+		if (Result.FailureDiagnosticMessage.IsEmpty())
+		{
+			Context.SerializationContext.SetErrorDiagnostic(FString::Printf(TEXT("Factory %s failed to instantiate. No diagnostic message returned."), *Factory->GetName()));
+		}
+		else
+		{
+			Context.SerializationContext.SetErrorDiagnostic(FString::Printf(TEXT("Factory %s failed to instantiate. Error: %s"), *Factory->GetName(), *Result.FailureDiagnosticMessage));
+		}
 		
 		ensureMsgf(bSuppressCreateInstanceFailedEnsure, TEXT("Failed to instantiate Handle: %s"), *WantedNetHandle.ToString());
 		return FReplicationBridgeCreateNetRefHandleResult();
@@ -3524,7 +3533,7 @@ void UObjectReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandl
 	//TODO: Set object as broken in RepWriter
 }
 
-void UObjectReplicationBridge::OnErrorWithNetRefHandleReported(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& ExtraHandles)
+void UObjectReplicationBridge::OnErrorWithNetRefHandleReported(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& ExtraHandles, const FString& DiagnosticMessage)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -3538,7 +3547,7 @@ void UObjectReplicationBridge::OnErrorWithNetRefHandleReported(UE::Net::ENetRefH
 		
 		case ENetRefHandleError::ReplicationDisabled:
 		{
-			OnErrorCannotReplicateObject(RefHandle, ConnectionId);
+			OnErrorCannotReplicateObject(RefHandle, ConnectionId, DiagnosticMessage);
 		} break;
 		
 		case ENetRefHandleError::BlockedByMustBeMapped:
@@ -3579,7 +3588,7 @@ void UObjectReplicationBridge::OnErrorBitstreamCorrupted(FNetRefHandle RefHandle
 	ensureMsgf(false, TEXT("Bitstream corruption reported with %s. Look at the log for important information on the object tied to the handle."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
 }
 
-void UObjectReplicationBridge::OnErrorCannotReplicateObject(FNetRefHandle RefHandle, uint32 ConnectionId)
+void UObjectReplicationBridge::OnErrorCannotReplicateObject(FNetRefHandle RefHandle, uint32 ConnectionId, const FString& ClientDiagnosticMessage)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -3596,7 +3605,7 @@ void UObjectReplicationBridge::OnErrorCannotReplicateObject(FNetRefHandle RefHan
 		// TODO: Tell RepWriter the creation failed
 	}
 
-	ensureMsgf(false, TEXT("Client disabled replication for %s. Client was unable to read the creation data and did not spawn the netobject."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
+	ensureMsgf(false, TEXT("Client could not instantiate %s, replication disabled due to %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), ClientDiagnosticMessage.IsEmpty() ? TEXT("unknown") : *ClientDiagnosticMessage);
 }
 
 void UObjectReplicationBridge::OnErrorBlockedByAsyncLoading(FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& MustBeMappedRefs)

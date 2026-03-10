@@ -51,6 +51,9 @@ public:
 	void SetError(const FName Error, bool bDoOverFlow = true);
 	FName GetError() const { return ErrorContext.GetError(); }
 
+	void SetErrorDiagnostic(FString InDiagnostic) { ErrorContext.SetErrorDiagnostic(MoveTemp(InDiagnostic)); }
+	const FString& GetErrorDiagnostic() const { return ErrorContext.GetErrorDiagnostic(); }
+
 	/** Store extra information regarding the object that triggered an error. */
 	void SetErrorHandleContext(const FNetRefHandle& HandleContext);
 	const FNetRefHandle& GetErrorHandleContext() const { return ErrorContext.GetObjectHandle(); }

@@ -218,6 +218,8 @@ public:
 		UObject* Template = nullptr;
 		/** Flags to pass back to the bridge */
 		EReplicationBridgeCreateNetRefHandleResultFlags Flags = EReplicationBridgeCreateNetRefHandleResultFlags::None;
+		/** String containing reason if instantiate request fails */
+		FString FailureDiagnosticMessage;
 	};
 
 	/** Contextual information to use during instantiation */
