@@ -4668,9 +4668,6 @@ void FEditorViewportClient::DrawCanvas(FViewport& InViewport, FSceneView& View, 
 
 	// Render the marquee drag tool
 	RenderDragTool(&View, &Canvas);
-
-	// Draw any HUD from modes
-	ModeTools->DrawHUD(this, &InViewport, &View, &Canvas);
 }
 
 void FEditorViewportClient::SetupViewForRendering(FSceneViewFamily& ViewFamily, FSceneView& View)
@@ -4983,6 +4980,9 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	if (View)
 	{
 		DrawCanvas( *Viewport, *View, *Canvas );
+
+		// Draw any HUD from modes
+		ModeTools->DrawHUD(this, Viewport, View, Canvas);
 
 		DrawSafeFrames(*Viewport, *View, *Canvas);
 	}
