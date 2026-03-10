@@ -1224,6 +1224,17 @@ bool FWebRemoteControlModule::HandlePresetCallFunctionRoute(const FHttpServerReq
 				Call.TransactionMode = CallRequest.GenerateTransaction ? ERCTransactionMode::AUTOMATIC : ERCTransactionMode::NONE;
 				Call.ParamStruct = FStructOnScope(FunctionArgs.GetStruct(), FunctionArgs.GetStructMemory());
 
+				FString ErrorText;
+				if (!WebRemoteControlInternalUtils::ValidateFunctionCall(Call, &ErrorText))
+				{
+					const FString FormattedMsg = FString::Printf(TEXT("Web Remote Call deserialization error: %s"), *ErrorText);
+					UE_LOG(LogRemoteControl, Error, TEXT("%s"), *FormattedMsg);
+					IRemoteControlModule::BroadcastError(FormattedMsg);
+					WebRemoteControlInternalUtils::CreateUTF8ErrorMessage(ErrorText, Response->Body);
+					OnComplete(MoveTemp(Response));
+					return true; // handled
+				}
+
 				// Invoke call with replication payload
 				bSuccess &= IRemoteControlModule::Get().InvokeCall(Call, ERCPayloadType::Json, FunctionPayload);
 

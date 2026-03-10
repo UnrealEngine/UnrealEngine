@@ -765,6 +765,13 @@ void FWebSocketMessageHandler::HandleWebSocketFunctionCall(const FRemoteControlW
 		}
 	}
 
+	FString ValidateFunctionError;
+	if (!WebRemoteControlInternalUtils::ValidateFunctionCall(Call, &ValidateFunctionError))
+	{
+		UE_LOG(LogRemoteControl, Warning, TEXT("WebSocket Function call failed. Error: %s"), *ValidateFunctionError);
+		return;
+	}
+
 	if (!Call.IsValid())
 	{
 		return;
