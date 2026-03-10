@@ -5,6 +5,7 @@
 #if WITH_TESTS
 
 #include "CoreTypes.h"
+#include "Containers/StaticArray.h"
 #include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
 #include "Math/Vector.h"
@@ -142,6 +143,158 @@ TEST_CASE_NAMED(FTOptionalTest_Intrusive, "System::Core::TOptional::Intrusive", 
 		TOptional<FIntrusiveDestructible> Unset;
 	}
 	CHECK_MESSAGE("Unset optional is not destroyed", FIntrusiveDestructible::DestructorCount == 0);
+}
+
+// Test that trivial copyability is transitive
+static_assert(std::is_trivially_copyable_v<TOptional<bool>>                      == std::is_trivially_copyable_v<bool>);
+static_assert(std::is_trivially_copyable_v<TOptional<int32>>                     == std::is_trivially_copyable_v<int32>);
+static_assert(std::is_trivially_copyable_v<TOptional<double>>                    == std::is_trivially_copyable_v<double>);
+static_assert(std::is_trivially_copyable_v<TOptional<FName>>                     == std::is_trivially_copyable_v<FName>);
+static_assert(std::is_trivially_copyable_v<TOptional<FString*>>                  == std::is_trivially_copyable_v<FString*>);
+static_assert(std::is_trivially_copyable_v<TOptional<TSharedPtr<int32>>>         == std::is_trivially_copyable_v<TSharedPtr<int32>>);
+static_assert(std::is_trivially_copyable_v<TOptional<FString>>                   == std::is_trivially_copyable_v<FString>);
+static_assert(std::is_trivially_copyable_v<TOptional<FVector>>                   == std::is_trivially_copyable_v<FVector>);
+static_assert(std::is_trivially_copyable_v<TOptional<TArray<int32>>>             == std::is_trivially_copyable_v<TArray<int32>>);
+static_assert(std::is_trivially_copyable_v<TOptional<TStaticArray<int32, 20>>>   == std::is_trivially_copyable_v<TStaticArray<int32, 20>>);
+static_assert(std::is_trivially_copyable_v<TOptional<TStaticArray<FString, 20>>> == std::is_trivially_copyable_v<TStaticArray<FString, 20>>);
+
+// Test that copyability traits are as expected.
+
+// An optional of a trivial type should have trivial operations
+namespace TestTrivialOptionalType
+{
+	using OptionalType = int32;
+
+	static_assert(std::is_trivially_copy_constructible_v<TOptional<OptionalType>>);
+	static_assert(std::is_trivially_copy_assignable_v<TOptional<OptionalType>>);
+
+	static_assert(std::is_trivially_move_constructible_v<TOptional<OptionalType>>);
+	static_assert(std::is_trivially_move_assignable_v<TOptional<OptionalType>>);
+
+	static_assert(std::is_trivially_destructible_v<TOptional<OptionalType>>);
+}
+// An optional of a movable and copyable type should be movable and copyable but not have have trivial operations.
+namespace TestMovableAndCopyableOptionalType
+{
+	using OptionalType = FString;
+
+	static_assert(std::is_copy_constructible_v<TOptional<OptionalType>>);
+	static_assert(std::is_copy_assignable_v<TOptional<OptionalType>>);
+	static_assert(!std::is_trivially_copy_constructible_v<TOptional<OptionalType>>);
+	static_assert(!std::is_trivially_copy_assignable_v<TOptional<OptionalType>>);
+
+	static_assert(std::is_move_constructible_v<TOptional<OptionalType>>);
+	static_assert(std::is_move_assignable_v<TOptional<OptionalType>>);
+	static_assert(!std::is_trivially_move_constructible_v<TOptional<OptionalType>>);
+	static_assert(!std::is_trivially_move_assignable_v<TOptional<OptionalType>>);
+
+	static_assert(!std::is_trivially_destructible_v<TOptional<OptionalType>>);
+}
+// An optional of a movable-only type should be movable but not copyable.
+namespace TestMovableOnlyOptionalType
+{
+	using OptionalType = TUniquePtr<int>;
+
+	static_assert(!std::is_copy_constructible_v<TOptional<OptionalType>>);
+	static_assert(!std::is_copy_assignable_v<TOptional<OptionalType>>);
+
+	static_assert(std::is_move_constructible_v<TOptional<OptionalType>>);
+	static_assert(std::is_move_assignable_v<TOptional<OptionalType>>);
+	static_assert(!std::is_trivially_move_constructible_v<TOptional<OptionalType>>);
+	static_assert(!std::is_trivially_move_assignable_v<TOptional<OptionalType>>);
+
+	static_assert(!std::is_trivially_destructible_v<TOptional<OptionalType>>);
+}
+// An optional of a type which is neither copyable nor movable, but trivially destructible should be neither copyable nor movable, but trivially destructible.
+namespace TestNonMovableTriviallyDestructibleType
+{
+	struct OptionalType
+	{
+		OptionalType(OptionalType&&) = delete;
+		OptionalType(const OptionalType&) = delete;
+		OptionalType& operator=(OptionalType&&) = delete;
+		OptionalType& operator=(const OptionalType&) = delete;
+		~OptionalType() = default;
+	};
+
+	static_assert(!std::is_copy_constructible_v<TOptional<OptionalType>>);
+	static_assert(!std::is_copy_assignable_v<TOptional<OptionalType>>);
+
+	static_assert(!std::is_move_constructible_v<TOptional<OptionalType>>);
+	static_assert(!std::is_move_assignable_v<TOptional<OptionalType>>);
+
+	static_assert(std::is_trivially_destructible_v<TOptional<OptionalType>>);
+}
+// An optional of a type which is neither copyable, movable nor trivially destructible should be neither copyable, movable nor trivially destructible.
+namespace TestNonMovableNonTriviallyDestructibleType
+{
+	struct OptionalType
+	{
+		OptionalType(OptionalType&&) = delete;
+		OptionalType(const OptionalType&) = delete;
+		OptionalType& operator=(OptionalType&&) = delete;
+		OptionalType& operator=(const OptionalType&) = delete;
+		~OptionalType();
+	};
+
+	static_assert(!std::is_copy_constructible_v<TOptional<OptionalType>>);
+	static_assert(!std::is_copy_assignable_v<TOptional<OptionalType>>);
+
+	static_assert(!std::is_move_constructible_v<TOptional<OptionalType>>);
+	static_assert(!std::is_move_assignable_v<TOptional<OptionalType>>);
+
+	static_assert(!std::is_trivially_move_constructible_v<TOptional<OptionalType>>);
+	static_assert(!std::is_trivially_move_assignable_v<TOptional<OptionalType>>);
+
+	static_assert(!std::is_trivially_destructible_v<OptionalType>);
+	static_assert(!std::is_trivially_destructible_v<TOptional<OptionalType>>);
+}
+// An optional of a type which is only copy constructible but not copy assignable should be copyable *and* move assignable, because TOptional assignment destructs and reconstructs.
+// However, it is not trivially copy assignable even if the type is trivially copy constructible.
+namespace TestTriviallyCopyConstructibleOnlyOptionalType
+{
+	struct OptionalType
+	{
+		OptionalType(OptionalType&&) = default;
+		OptionalType(const OptionalType&) = default;
+		OptionalType& operator=(OptionalType&&) = delete;
+		OptionalType& operator=(const OptionalType&) = delete;
+		~OptionalType() = default;
+	};
+
+	static_assert(std::is_copy_constructible_v<TOptional<OptionalType>>);
+	static_assert(std::is_copy_assignable_v<TOptional<OptionalType>>);
+	static_assert(std::is_trivially_copy_constructible_v<TOptional<OptionalType>>);
+	static_assert(!std::is_trivially_copy_assignable_v<TOptional<OptionalType>>);
+
+	static_assert(std::is_move_constructible_v<TOptional<OptionalType>>);
+	static_assert(std::is_move_assignable_v<TOptional<OptionalType>>);
+	static_assert(std::is_trivially_move_constructible_v<TOptional<OptionalType>>);
+	static_assert(!std::is_trivially_move_assignable_v<TOptional<OptionalType>>);
+
+	static_assert(std::is_trivially_destructible_v<TOptional<OptionalType>>);
+}
+// Same as above but only movable
+namespace TestTriviallyMoveConstructibleOnlyAndDestructibleOptionalType
+{
+	struct OptionalType
+	{
+		OptionalType(OptionalType&&) = default;
+		OptionalType(const OptionalType&) = delete;
+		OptionalType& operator=(OptionalType&&) = delete;
+		OptionalType& operator=(const OptionalType&) = delete;
+		~OptionalType() = default;
+	};
+
+	static_assert(!std::is_copy_constructible_v<TOptional<OptionalType>>);
+	static_assert(!std::is_copy_assignable_v<TOptional<OptionalType>>);
+
+	static_assert(std::is_move_constructible_v<TOptional<OptionalType>>);
+	static_assert(std::is_move_assignable_v<TOptional<OptionalType>>);
+	static_assert(std::is_trivially_move_constructible_v<TOptional<OptionalType>>);
+	static_assert(!std::is_trivially_move_assignable_v<TOptional<OptionalType>>);
+
+	static_assert(std::is_trivially_destructible_v<TOptional<OptionalType>>);
 }
 
 #endif // WITH_TESTS

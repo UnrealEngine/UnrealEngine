@@ -72,6 +72,7 @@ public:
 	{
 	}
 	template <typename... ArgTypes>
+		requires (std::is_constructible_v<OptionalType, ArgTypes...>)
 	[[nodiscard]] explicit constexpr TOptional(EInPlace, ArgTypes&&... Args)
 		: TypedValue(Forward<ArgTypes>(Args)...)
 	{
@@ -121,6 +122,7 @@ public:
 
 	/** Construct an OptionalType with no value; i.e. unset */
 	[[nodiscard]] constexpr TOptional() requires (!bUsingIntrusiveUnsetState)
+		: UnsetValue()
 	{
 	}
 
@@ -136,6 +138,7 @@ public:
 
 	/** Copy/Move construction */
 	[[nodiscard]] TOptional(const TOptional& Other)
+		requires (std::is_copy_constructible_v<OptionalType> && !std::is_trivially_copy_constructible_v<OptionalType>)
 		: TOptional()
 	{
 		bool bLocalIsSet = Other.IsSet();
@@ -149,7 +152,11 @@ public:
 		}
 		// Default constructor initialized unset intrusive optional if necessary
 	}
+	[[nodiscard]] TOptional(const TOptional& Other) requires (std::is_copy_constructible_v<OptionalType> && std::is_trivially_copy_constructible_v<OptionalType>) = default;
+	[[nodiscard]] TOptional(const TOptional& Other) requires (!std::is_copy_constructible_v<OptionalType>) = delete;
+
 	[[nodiscard]] TOptional(TOptional&& Other)
+		requires (std::is_move_constructible_v<OptionalType> && !std::is_trivially_move_constructible_v<OptionalType>)
 		: TOptional()
 	{
 		bool bLocalIsSet = Other.IsSet();
@@ -163,8 +170,13 @@ public:
 		}
 		// Default constructor initialized unset intrusive optional if necessary
 	}
+	[[nodiscard]] TOptional(TOptional&& Other) requires (std::is_move_constructible_v<OptionalType> && std::is_trivially_move_constructible_v<OptionalType>) = default;
+	[[nodiscard]] TOptional(TOptional&& Other) requires (!std::is_move_constructible_v<OptionalType>) = delete;
 
 	TOptional& operator=(const TOptional& Other)
+		// Use is_constructible traits instead of is_assignable, because it uses Emplace, which always uses construction.
+		// If trivially copy constructible but not trivially copy assignable, handle this here too, so we don't accidentally copy assign.
+		requires (std::is_copy_constructible_v<OptionalType> && (!std::is_trivially_copy_constructible_v<OptionalType> || !std::is_trivially_copy_assignable_v<OptionalType>))
 	{
 		if (&Other != this)
 		{
@@ -179,7 +191,13 @@ public:
 		}
 		return *this;
 	}
+	TOptional& operator=(const TOptional& Other) requires (std::is_copy_assignable_v<OptionalType> && std::is_trivially_copy_constructible_v<OptionalType> && std::is_trivially_copy_assignable_v<OptionalType>) = default;
+	TOptional& operator=(const TOptional& Other) requires (!std::is_copy_constructible_v<OptionalType>) = delete;
+
 	TOptional& operator=(TOptional&& Other)
+		// Use is_constructible traits instead of is_assignable, because it uses Emplace, which always uses construction.
+		// If trivially move constructible but not trivially move assignable, handle this here too, so we don't accidentally move assign.
+		requires (std::is_move_constructible_v<OptionalType> && (!std::is_trivially_move_constructible_v<OptionalType> || !std::is_trivially_move_assignable_v<OptionalType>))
 	{
 		if (&Other != this)
 		{
@@ -194,6 +212,8 @@ public:
 		}
 		return *this;
 	}
+	TOptional& operator=(TOptional&& Other) requires (std::is_move_assignable_v<OptionalType> && std::is_trivially_move_constructible_v<OptionalType> && std::is_trivially_move_assignable_v<OptionalType>) = default;
+	TOptional& operator=(TOptional&& Other) requires (!std::is_move_constructible_v<OptionalType>) = delete;
 
 	TOptional& operator=(const OptionalType& InValue)
 	{
@@ -223,12 +243,14 @@ public:
 			}
 			else
 			{
+				this->UnsetValue = {};
 				this->bIsSet = false;
 			}
 		}
 	}
 
 	template <typename... ArgsType>
+		requires (std::is_constructible_v<OptionalType, ArgsType...>)
 	OptionalType& Emplace(ArgsType&&... Args)
 	{
 		// Destroy the member in-place before replacing it - a bit nasty, but it'll work since we don't support exceptions
@@ -406,9 +428,20 @@ private:
 		DestructItem(std::addressof(this->TypedValue));
 	}
 
+	// This dummy type exists to prevent the OptionalType from being constructed when
+	// the union needs to be constructed, when in constexpr contexts, the union needs
+	// to be constructed to something.
+	struct FUnsetType
+	{
+		[[nodiscard]] UE_REWRITE constexpr FUnsetType()
+		{
+		}
+	};
+
 	// If we can have an explicitly conditional trivial destructor, we can declare our members inline and avoid the base class
 	union
 	{
+		FUnsetType UnsetValue;
 		OptionalType TypedValue;
 	};
 	// Set flag takes up no space if bIsUsingIntrusiveUnsetState, otherwise is zero-initialized to false
