@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/CollisionProfile.h"
+#include "Engine/EngineTypes.h"
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionMeshData.h"
 
@@ -108,6 +109,10 @@ namespace UE::MeshPartition::EditorUtils
 		bool bCanEverAffectNavigation = false;
 		bool bUseNanite = true;
 		bool bSetupSections = true;
+		ENaniteGenerateFallback NaniteFallbackMode = ENaniteGenerateFallback::Enabled;
+		ENaniteFallbackTarget NaniteFallbackTarget = ENaniteFallbackTarget::PercentTriangles;
+		float NaniteFallbackPercentTriangles = 0.2f;
+		float NaniteFallbackRelativeError = 1.0f;
 	};
 
 	/** Finalizes the build of the provided static mesh given the settings contained in the passed struct. */

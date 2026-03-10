@@ -52,10 +52,22 @@ private:
 	FPerPlatformInt NumStreamedLODs;
 
 	UPROPERTY(EditAnywhere, Category = "Static Mesh")
+	bool bCanEverAffectNavigation = false;
+
+	UPROPERTY(EditAnywhere, Category = "Nanite")
 	bool bUseNanite = true;
 
-	UPROPERTY(EditAnywhere, Category = "Static Mesh")
-	bool bCanEverAffectNavigation = false;
+	UPROPERTY(EditAnywhere, Category = "Nanite", meta = (EditCondition = "bUseNanite", DisplayName = "Generate Fallback Mesh"))
+	ENaniteGenerateFallback NaniteFallbackMode = ENaniteGenerateFallback::Enabled;
+
+	UPROPERTY(EditAnywhere, Category = "Nanite", meta = (EditCondition = "bUseNanite"))
+	ENaniteFallbackTarget NaniteFallbackTarget = ENaniteFallbackTarget::PercentTriangles;
+
+	UPROPERTY(EditAnywhere, Category = "Nanite", meta = (EditCondition = "bUseNanite && NaniteFallbackTarget == ENaniteFallbackTarget::PercentTriangles", ClampMin = "0.0", ClampMax = "1.0"))
+	float NaniteFallbackPercentTriangles = 0.2f;
+
+	UPROPERTY(EditAnywhere, Category = "Nanite", meta = (EditCondition = "bUseNanite && NaniteFallbackTarget == ENaniteFallbackTarget::RelativeError", ClampMin = "0.0"))
+	float NaniteFallbackRelativeError = 1.0f;
 };
 
 } // namespace UE::MeshPartition

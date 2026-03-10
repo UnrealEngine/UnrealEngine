@@ -352,14 +352,13 @@ namespace UE::MeshPartition::EditorUtils
 			++CurNumValidSections;
 		}
 
+		StaticMesh->GetNaniteSettings().bEnabled = InParams.bUseNanite;
 		if (InParams.bUseNanite)
 		{
-			StaticMesh->GetNaniteSettings().bEnabled = InParams.bUseNanite;
-
-			// setup fallback mesh at 100% (this drives collision on the nanite mesh)
-			StaticMesh->GetNaniteSettings().GenerateFallback = ENaniteGenerateFallback::Enabled;
-			StaticMesh->GetNaniteSettings().FallbackTarget = ENaniteFallbackTarget::PercentTriangles;
-			StaticMesh->GetNaniteSettings().FallbackPercentTriangles = 1.0f;
+			StaticMesh->GetNaniteSettings().GenerateFallback = InParams.NaniteFallbackMode;
+			StaticMesh->GetNaniteSettings().FallbackTarget = InParams.NaniteFallbackTarget;
+			StaticMesh->GetNaniteSettings().FallbackPercentTriangles = InParams.NaniteFallbackPercentTriangles;
+			StaticMesh->GetNaniteSettings().FallbackRelativeError = InParams.NaniteFallbackRelativeError;
 		}
 
 		StaticMesh->bSupportRayTracing = true;

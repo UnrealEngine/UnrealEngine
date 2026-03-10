@@ -78,8 +78,12 @@ void FStaticMeshTransformer::GatherDependencies(MeshPartition::IDependencyInterf
 
 	InDependencies += LODStreaming;
 	InDependencies += NumStreamedLODs;
-	InDependencies += bUseNanite;
 	InDependencies += bCanEverAffectNavigation;
+	InDependencies += bUseNanite;
+	InDependencies += NaniteFallbackMode;
+	InDependencies += NaniteFallbackTarget;
+	InDependencies += NaniteFallbackPercentTriangles;
+	InDependencies += NaniteFallbackRelativeError;
 }
 
 TArray<UStaticMesh*> FStaticMeshTransformer::CreateStaticMeshes(MeshPartition::FTransformerContext& InTransformerContext) const
@@ -280,8 +284,12 @@ void FStaticMeshTransformer::FinalizeStaticMeshes(MeshPartition::FTransformerCon
 			Params.CollisionProfile = CollisionProfile;
 			Params.NumLODs = LODs.Num();
 			Params.bCanEverAffectNavigation = bCanEverAffectNavigation;
-			Params.bUseNanite = bUseNanite;
 			Params.bSetupSections = true;
+			Params.bUseNanite = bUseNanite;
+			Params.NaniteFallbackMode = NaniteFallbackMode;
+			Params.NaniteFallbackTarget = NaniteFallbackTarget;
+			Params.NaniteFallbackPercentTriangles = NaniteFallbackPercentTriangles;
+			Params.NaniteFallbackRelativeError = NaniteFallbackRelativeError;
 
 			if (MeshPartition::APreviewSection* PreviewSection = Cast<MeshPartition::APreviewSection>(TransformerUnit.Section))
 			{
