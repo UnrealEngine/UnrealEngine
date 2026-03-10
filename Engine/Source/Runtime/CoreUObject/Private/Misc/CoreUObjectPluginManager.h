@@ -3,7 +3,6 @@
 #pragma once
 #include "ICoreUObjectPluginManager.h"
 #include "Containers/Set.h"
-#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 
 namespace UE::CoreUObject::Private
@@ -23,10 +22,7 @@ namespace UE::CoreUObject::Private
 
 	private:
 
-		void DeferGCUntilSafe();
-
 		TSet<FString> DeferredPluginsToGC;
-		FTSTicker::FDelegateHandle DeferredGCDelegate;
 
 		/** Ref count for deferring calls to OnPluginUnload. When the ref count reaches 0 we GC and leak test all deferred plugins */
 		int32 SuppressGCRefCount = 0;
