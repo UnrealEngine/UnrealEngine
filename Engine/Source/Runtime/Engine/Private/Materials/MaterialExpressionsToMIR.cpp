@@ -2365,10 +2365,15 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 			UniformName = GetParameterName();
 			TheVirtualTexture = Metadata.Value.RuntimeVirtualTexture;
 		}
-		else
+		else if (VirtualTexture)
 		{
 			UniformName = VirtualTexture->GetFName();
 			TheVirtualTexture = VirtualTexture;
+		}
+		else
+		{
+			Em.Error(TEXT("No virtual texture object specified."));
+			return;
 		}
 
 		TextureObjects[TextureLayerIndex] = Em.VirtualTextureUniform(UniformName, TheVirtualTexture, TextureLayerIndex, PageTableLayerIndex);
