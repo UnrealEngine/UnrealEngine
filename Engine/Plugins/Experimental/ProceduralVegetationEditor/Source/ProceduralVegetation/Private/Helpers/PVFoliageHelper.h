@@ -125,7 +125,7 @@ struct FPVFoliageInfo
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, Category = "Info")
+	UPROPERTY(EditAnywhere, Category = "Info", meta = (AllowedClasses = "/Script/Engine.StaticMesh,/Script/Engine.SkeletalMesh"))
 	TSoftObjectPtr<UObject> Mesh;
  
 	UPROPERTY(EditAnywhere, Category="Info", meta=(ShowInnerProperties, FullyExpand="true", Tooltip=""))
