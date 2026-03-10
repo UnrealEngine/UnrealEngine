@@ -3,29 +3,30 @@
 #include "CurveEditorCommandBinder.h"
 
 #include "CurveEditor.h"
+#include "Filters/SequencerTrackFilterCommands.h"
+#include "Filters/ViewModels/Linking/FilterAreaManager.h"
+#include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
 #include "ISequencer.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
-#include "Filters/SequencerTrackFilterCommands.h"
-#include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
 
 namespace UE::Sequencer
 {
 FCurveCommandBinder::FCurveCommandBinder(
 	const TSharedRef<FSequencer>& InSequencer,
 	const TSharedRef<FCurveEditor>& InCurveEditor,
-	const TSharedRef<FLinkedFilterViewModel>& InFilterViewModel
+	const FFilterAreaManager& InFilterArea
 	)
 	: WeakSequencer(InSequencer)
 	, CurveEditor(InCurveEditor)
-	, FilterViewModel(InFilterViewModel)
+	, FilterArea(InFilterArea)
 {
-	FilterViewModel->OnFilterModeChanged().AddRaw(this, &FCurveCommandBinder::OnFilterModeChanged);
+	FilterArea.GetFilterModel()->OnFilterModeChanged().AddRaw(this, &FCurveCommandBinder::OnFilterModeChanged);
 }
 
 FCurveCommandBinder::~FCurveCommandBinder()
 {
-	FilterViewModel->OnFilterModeChanged().RemoveAll(this);
+	FilterArea.GetFilterModel()->OnFilterModeChanged().RemoveAll(this);
 }
 
 void FCurveCommandBinder::InitSequencerCommandBindings()
@@ -36,7 +37,7 @@ void FCurveCommandBinder::InitSequencerCommandBindings()
 		return;
 	}
 	
-	const TSharedPtr<FUICommandList> CurveEditorSharedBindings = Sequencer->GetCommandBindings(ESequencerCommandBindings::CurveEditor);
+	const TSharedPtr<FUICommandList> CurveEditorSharedBindings = GetCurveEditorCommands();
 	const TSharedPtr<FUICommandList> SequencerCommandBindings = Sequencer->GetCommandBindings(ESequencerCommandBindings::Sequencer);
 	
 	const FSequencerCommands& Commands = FSequencerCommands::Get();
@@ -69,9 +70,16 @@ void FCurveCommandBinder::InitSequencerCommandBindings()
 	CurveEditorSharedBindings->MapAction(Commands.AddRotationKey, *SequencerCommandBindings->GetActionForCommand(Commands.AddRotationKey));
 	CurveEditorSharedBindings->MapAction(Commands.AddScaleKey, *SequencerCommandBindings->GetActionForCommand(Commands.AddScaleKey));
 	
+	FilterArea.GetFilterAreaCommandList()->Append(CurveEditorSharedBindings.ToSharedRef());
 	CurveEditor->GetCommands()->Append(CurveEditorSharedBindings.ToSharedRef());
 	
 	BindCurveEditorToActiveFilterBar();
+}
+
+TSharedPtr<FUICommandList> FCurveCommandBinder::GetCurveEditorCommands() const
+{
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	return Sequencer ? Sequencer->GetCommandBindings(ESequencerCommandBindings::CurveEditor) : nullptr;
 }
 
 void FCurveCommandBinder::BindCurveEditorToActiveFilterBar() const
@@ -83,7 +91,7 @@ void FCurveCommandBinder::BindCurveEditorToActiveFilterBar() const
 		return;
 	}
 	
-	const TSharedPtr<FSequencerFilterBar> FilterBar = FilterViewModel->GetActiveFilterBarImpl();
+	const TSharedPtr<FSequencerFilterBar> FilterBar = FilterArea.GetFilterModel()->GetActiveFilterBarImpl();
 	const TSharedPtr<FUICommandList> FilterBarCommandList = FilterBar->GetCommandList();
 	
 	// Add the general track filter commands

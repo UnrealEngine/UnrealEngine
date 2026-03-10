@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CurveEditor/Views/CurveEditorWidgetOwner.h"
+#include "Filters/ViewModels/Linking/FilterAreaManager.h"
 #include "Integration/CurveEditorCommandBinder.h"
 #include "Integration/Selection/SelectionSyncRootLogic.h"
 #include "Templates/SharedPointer.h"
@@ -65,14 +66,14 @@ public:
 	
 private:
 	
-	// @note Member order matters. C++ destruction order is reverse declaration order, so the dependencies must points upwards:
+	// @note Member order matters. C++ destruction order is reverse declaration order, so the dependencies must point upwards:
 	// Lower members can only depend on members declared after. Higher members cannot depend on members declared after.
 	
 	/** The Curve Editor instance that Sequencer uses. */
 	TSharedRef<FCurveEditor> CurveEditor;
 	
-	/** Representation of Curve Editor's linked filters. */
-	TSharedRef<FLinkedFilterViewModel> LinkedFilteringViewModel;
+	/** Manages linked filtering for curve editor. Owns the view model for linked filtering. */
+	FFilterAreaManager FilterAreaClient;
 	
 	/** Allows users to use issue some Sequencer commands when the Curve Editor is UI is focused. */
 	FCurveCommandBinder CommandBinder;

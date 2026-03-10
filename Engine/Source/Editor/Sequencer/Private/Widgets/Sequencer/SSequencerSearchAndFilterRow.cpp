@@ -101,7 +101,13 @@ void SSequencerSearchAndFilterRow::Construct(const FArguments& InArgs)
 		.Padding(2.f, 0.f, 0.f, 0.f)
 		[
 			SNew(SSequencerViewOptionsButton)
-			.Sequencer(InArgs._Sequencer)
+			.OnGetMenuContent_Lambda([this, ViewOptions = MakeShared<FSequencerViewOptionsMenu>()]
+			{
+				const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+				return Sequencer 
+					? ViewOptions->CreateMenuForSequencer(WeakSequencer, Sequencer->GetCommandBindings().ToSharedRef()) 
+					: SNullWidget::NullWidget;
+			})
 		]
 	];
 }

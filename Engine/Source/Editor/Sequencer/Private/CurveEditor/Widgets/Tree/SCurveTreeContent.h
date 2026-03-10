@@ -9,6 +9,7 @@
 class FCurveEditor;
 class FSequencer;
 class FTabManager;
+class FUICommandList;
 class SCurveEditorTree;
 template<typename T> struct STemporarilyFocusedSpinBox;
 
@@ -30,6 +31,8 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<FCurveEditor>, CurveEditor)
 		/** Required. Determines the filtering widgets displayed. */
 		SLATE_ARGUMENT(TSharedPtr<FLinkedFilterViewModel>, FilterViewModel)
+		/** Required. The command list that should be used, e.g. by the view options context menu. */
+		SLATE_ARGUMENT(TSharedPtr<FUICommandList>, CommandList)
 		
 		/** Explicit tab manager to use, otherwise uses the global tab manager */
 		SLATE_ARGUMENT(TSharedPtr<FTabManager>, TabManager)

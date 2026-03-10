@@ -4,18 +4,30 @@
 
 #include "Templates/SharedPointer.h"
 
+class FUICommandList;
 class FSequencer;
 class SSequencer;
 class SWidget;
 class UToolMenu;
 enum class EFilterBarLayout : uint8;
 
+namespace UE::Sequencer
+{
 class FSequencerViewOptionsMenu : public TSharedFromThis<FSequencerViewOptionsMenu>
 {
 public:
-	TSharedRef<SWidget> CreateMenu(const TWeakPtr<FSequencer>& InSequencerWeak);
+	
+	/** Creates the view options menu for Sequencer's Outliner. */
+	TSharedRef<SWidget> CreateMenuForSequencer(TWeakPtr<FSequencer> InWeakSequencer, const TSharedRef<FUICommandList>& InCommandList);
+	
+	/** Creates the view options menu for Sequencer's Curve Editor. */
+	TSharedRef<SWidget> CreateMenuForCurveEditor(TWeakPtr<FSequencer> InWeakSequencer, const TSharedRef<FUICommandList>& InCommandList);
 
 protected:
+	
+	void PopulateForSequencer(UToolMenu* const InMenu, TWeakPtr<FSequencer> InWeakSequencer);
+	void PopulateForCurveEditor(UToolMenu* const InMenu, TWeakPtr<FSequencer> InWeakSequencer);
+	
 	void PopulateMenu(UToolMenu* const InMenu);
 	void PopulateFiltersSection(UToolMenu& InMenu);
 	void PopulateSortAndOrganizeSection(UToolMenu& InMenu);
@@ -34,3 +46,4 @@ protected:
 
 	TWeakPtr<FSequencer> WeakSequencer;
 };
+} // namespace UE::Sequencer

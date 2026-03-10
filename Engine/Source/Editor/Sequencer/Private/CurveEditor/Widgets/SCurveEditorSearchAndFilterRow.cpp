@@ -3,17 +3,17 @@
 #include "SCurveEditorSearchAndFilterRow.h"
 
 #include "Filters/Menus/SequencerTrackFilterMenu.h"
+#include "Filters/Menus/SequencerViewOptionsMenu.h"
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/Utils/HideIsolateViewModelUtils.h"
+#include "Filters/Utils/LinkedFilteringViewUtils.h"
 #include "Filters/ViewModels/HideIsolateShowViewModel.h"
 #include "Filters/ViewModels/Linking/ILinkedFilterViewModel.h"
 #include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
 #include "Filters/Widgets/Linking/SFilterLinkStateSwitcher.h"
 #include "Filters/Widgets/Linking/SLinkedFilteringToggleButton.h"
 #include "Filters/Widgets/SSearchAndFilterWidget.h"
-#include "MVVM/Selection/Selection.h"
 #include "Sequencer.h"
-#include "Filters/Utils/LinkedFilteringViewUtils.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Sequencer/SSequencerViewOptionsButton.h"
 
@@ -37,10 +37,35 @@ void SCurveEditorSearchAndFilterRow::Construct(const FArguments& InArgs)
 {
 	WeakSequencer = InArgs._Sequencer;
 	FilterModel = InArgs._FilterViewModel;
+	check(InArgs._CommandList);
 	
 	ChildSlot
 	[
-		MakeFilterContent(InArgs)
+		SNew(SHorizontalBox)
+		
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.f)
+		.VAlign(VAlign_Center)
+		.Padding(2.f, 0.f, 0.f, 0.f)
+		[
+			MakeFilterContent(InArgs)
+		]
+		
+		// View Options Combo Button
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(2.f, 0.f, 0.f, 0.f)
+		[
+			SNew(SSequencerViewOptionsButton)
+			.OnGetMenuContent_Lambda([this, ViewOptions = MakeShared<FSequencerViewOptionsMenu>(), CommandList = InArgs._CommandList]
+			{
+				const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+				return Sequencer 
+					? ViewOptions->CreateMenuForCurveEditor(WeakSequencer, CommandList.ToSharedRef()) 
+					: SNullWidget::NullWidget;
+			})
+		]
 	];
 }
 

@@ -32,4 +32,9 @@ extern const TCHAR* CurveEditor_InstancedConfigId;
  * @see USequencerSettings::FindOrAddTrackFilterArea 
  */
 extern const TCHAR* FilterArea_Outliner;
+/** 
+ * ID to use for the Curve Editor filter area.
+ * @see USequencerSettings::FindOrAddTrackFilterArea 
+ */
+extern const TCHAR* FilterArea_CurveEditor;
 } // namespace UE::Sequencer

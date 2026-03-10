@@ -2,6 +2,7 @@
 
 #include "CurveEditorWidgetOwner.h"
 
+#include "CurveEditorWidgetOwnerArgs.h"
 #include "CurveEditor/Widgets/SSequencerCurveEditor.h"
 #include "CurveEditor/Widgets/Tree/SCurveTreeContent.h"
 #include "CurveEditor/Widgets/Tree/SOldCurveTreeContent.h"
@@ -34,29 +35,25 @@ static TAutoConsoleVariable<bool> CVarUseLinkedFilterUI(
 	);
 
 static FCurveEditorWidgets MakePresenterWidgets(
-	const TSharedRef<FSequencer>& InSequencer, 
-	const TSharedRef<FCurveEditor>& InCurveEditor, 
-	const TSharedRef<ITimeSliderController>& InTimeSliderController,
-	const TSharedRef<FLinkedFilterViewModel>& InFilteringViewModel,
-	const FCurveModelSyncer& InCurveModelSyncer UE_LIFETIMEBOUND,
+	const FCurveEditorWidgetOwnerArgs& InArgs,
 	const TSharedPtr<FTabManager> InTabManager
 	)
 {
-	const TSharedRef<SOldCurveTreeContent> OldContent = SNew(SOldCurveTreeContent, InSequencer, InCurveEditor)
+	const TSharedRef<SOldCurveTreeContent> OldContent = SNew(SOldCurveTreeContent, InArgs.Sequencer, InArgs.CurveEditor)
 		.TabManager(InTabManager);
 	const TSharedRef<SCurveTreeContent> TreeContent = SNew(SCurveTreeContent)
 		.TabManager(InTabManager)
-		.Sequencer(InSequencer)
-		.CurveEditor(InCurveEditor)
-		.FilterViewModel(InFilteringViewModel)
-		.CurveModelSyncer(&InCurveModelSyncer)
+		.Sequencer(InArgs.Sequencer)
+		.CurveEditor(InArgs.CurveEditor)
+		.FilterViewModel(InArgs.FilteringViewModel)
+		.CommandList(InArgs.CommandList)
+		.CurveModelSyncer(&InArgs.CurveModelSyncer)
 		.FilterPills()
 		[
 			SNew(SFilterBarSwitcher)
-			.Sequencer(InSequencer)
-			// TODO UE-368977: Introduce separate setting for curve editor filter bar visibility. For now, use the same as in Sequencer Outliner.
-			.FilterAreaConfigId(ConfigIds::FilterArea_Outliner)
-			.LinkedFilterViewModel(InFilteringViewModel)
+			.Sequencer(InArgs.Sequencer)
+			.FilterAreaConfigId(ConfigIds::FilterArea_CurveEditor)
+			.LinkedFilterViewModel(InArgs.FilteringViewModel)
 		];
 	
 	const TSharedRef<SWidgetSwitcher> Content = 
@@ -65,10 +62,10 @@ static FCurveEditorWidgets MakePresenterWidgets(
 		+SWidgetSwitcher::Slot()[ OldContent ]
 		+SWidgetSwitcher::Slot()[ TreeContent ];
 	
-	const TSharedRef<SCurveEditorPanel> CurveEditorPanel = SNew(SCurveEditorPanel, InCurveEditor)
+	const TSharedRef<SCurveEditorPanel> CurveEditorPanel = SNew(SCurveEditorPanel, InArgs.CurveEditor)
 		// Grid lines match the color specified in FSequencerTimeSliderController::OnPaintViewArea
 		.GridLineTint(FLinearColor(0.f, 0.f, 0.f, 0.3f))
-		.ExternalTimeSliderController(InTimeSliderController)
+		.ExternalTimeSliderController(InArgs.TimeSliderController)
 		.MinimumViewPanelHeight(0.f)
 		.TabManager(InTabManager)
 		.DisabledTimeSnapTooltip(LOCTEXT("CurveEditorTimeSnapDisabledTooltip", "Time Snapping is currently driven by Sequencer."))
@@ -77,7 +74,7 @@ static FCurveEditorWidgets MakePresenterWidgets(
 			Content
 		];
 	
-	const TSharedRef<SSequencerCurveEditor> RootWidget = SNew(SSequencerCurveEditor, CurveEditorPanel, InSequencer);
+	const TSharedRef<SSequencerCurveEditor> RootWidget = SNew(SSequencerCurveEditor, CurveEditorPanel, InArgs.Sequencer);
 	return FCurveEditorWidgets(RootWidget, CurveEditorPanel, OldContent, TreeContent);
 }
 }
@@ -87,21 +84,13 @@ bool UseLinkedFilteringUI()
 	return PresenterDetail::CVarUseLinkedFilterUI.GetValueOnAnyThread();
 }
 
-FCurveEditorWidgetOwner::FCurveEditorWidgetOwner(
-	const TSharedRef<FSequencer>& InSequencer,
-	const TSharedRef<FCurveEditor>& InCurveEditor,
-	const TSharedRef<ITimeSliderController>& InTimeSliderController,
-	const TSharedRef<FLinkedFilterViewModel>& InFilteringViewModel,
-	const FCurveModelSyncer& InCurveModelSyncer
-	)
-	: WeakSequencer(InSequencer)
-	, CurveEditor(InCurveEditor)
-	, Widgets(PresenterDetail::MakePresenterWidgets(
-		InSequencer, InCurveEditor, InTimeSliderController, InFilteringViewModel, InCurveModelSyncer, GetTabManager()
-		))
+FCurveEditorWidgetOwner::FCurveEditorWidgetOwner(const FCurveEditorWidgetOwnerArgs& InArgs)
+	: WeakSequencer(InArgs.Sequencer)
+	, CurveEditor(InArgs.CurveEditor)
+	, Widgets(PresenterDetail::MakePresenterWidgets(InArgs, GetTabManager()))
 {
 	BindCommands();
-	InitFrameNumberPropertyLayout(InSequencer);
+	InitFrameNumberPropertyLayout(InArgs.Sequencer);
 	
 	const TSharedPtr<FTabManager> TabManager = GetTabManager();
 	if (const TSharedPtr<SDockTab> ExistingCurveEditorTab = TabManager->FindExistingLiveTab(FCurveEditorExtension::CurveEditorTabName))

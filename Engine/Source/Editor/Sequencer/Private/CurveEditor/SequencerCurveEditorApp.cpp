@@ -3,6 +3,7 @@
 #include "SequencerCurveEditorApp.h"
 
 #include "Filters/FilterConfigIdentifiers.h"
+#include "Filters/ViewModels/Linking/FilterAreaManager.h"
 #include "Filters/ViewModels/Linking/LinkedFilterFactoryViewModel.h"
 #include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
 #include "Filters/ViewModels/Linking/MakeLinkedFilterViewModelArgs.h"
@@ -14,6 +15,7 @@
 #include "Specializations/SequencerCurveEditorToolbarExtender.h"
 #include "Specializations/SequencerCurveModelUtils.h"
 #include "TimeSliderArgs.h"
+#include "Views/CurveEditorWidgetOwnerArgs.h"
 #include "Widgets/SequencerCurveEditorTimeSliderController.h"
 
 namespace UE::Sequencer
@@ -67,17 +69,8 @@ static TSharedRef<FCurveEditor> MakeCurveEditor(const TSharedRef<FSequencer>& In
 	return CurveEditorModel;
 }
 
-static TSharedRef<FLinkedFilterViewModel> MakeFilteringModel(
-	const TSharedRef<FSequencer>& InSequencer, const FTimeSliderArgs& InTimeSliderArgs, const TSharedRef<FCurveEditor>& InCurveEditor
-	)
+static TSharedRef<FLinkedFilterViewModel> MakeFilteringModel(const TSharedRef<FSequencer>& InSequencer)
 {
-	// We create a custom Time Slider Controller which is just a wrapper around the actual one, but is 
-	// aware of our custom bounds logic. Currently the range the bar displays is tied to Sequencer 
-	// timeline and not the Bounds, so we need a way of changing it to look at the Bounds but only for 
-	// the Curve Editor time slider controller. We want everything else to just pass through though.
-	const TSharedRef<ITimeSliderController> CurveEditorTimeSliderController = MakeShared<FSequencerCurveEditorTimeSliderController>(
-		InTimeSliderArgs, InSequencer, InCurveEditor);
-	
 	const TSharedPtr<FLinkedFilterFactoryViewModel> FilterFactory = InSequencer->GetViewModelImpl()->GetLinkedFilterViewModelFactoryImpl();
 	const TSharedRef<FLinkedFilterViewModel> ViewModelImpl = FilterFactory->MakeFilteringModelImpl(
 		FMakeLinkedFilterViewModelArgs(ConfigIds::CurveEditor_InstancedConfigId)
@@ -89,13 +82,18 @@ static TSharedRef<FLinkedFilterViewModel> MakeFilteringModel(
 
 FSequencerCurveEditorApp::FSequencerCurveEditorApp(const TSharedRef<FSequencer>& InSequencer, const FTimeSliderArgs& InTimeSliderArgs)
 	: CurveEditor(CurveEditorDetail::MakeCurveEditor(InSequencer, InTimeSliderArgs))
-	, LinkedFilteringViewModel(CurveEditorDetail::MakeFilteringModel(InSequencer, InTimeSliderArgs, CurveEditor))
-	, CommandBinder(InSequencer, CurveEditor, LinkedFilteringViewModel)
-	, SelectionSyncLogic(InSequencer, CurveEditor, LinkedFilteringViewModel)
-	, WidgetOwner(
+	, FilterAreaClient(
+		ConfigIds::FilterArea_CurveEditor,
+		InSequencer,
+		CurveEditorDetail::MakeFilteringModel(InSequencer)
+	)
+	, CommandBinder(InSequencer, CurveEditor, FilterAreaClient)
+	, SelectionSyncLogic(InSequencer, CurveEditor, FilterAreaClient.GetFilterModel())
+	, WidgetOwner(FCurveEditorWidgetOwnerArgs(
 		InSequencer, CurveEditor, 
 		MakeShared<FSequencerCurveEditorTimeSliderController>(InTimeSliderArgs, InSequencer, CurveEditor), 
-		LinkedFilteringViewModel, SelectionSyncLogic.GetSequencerToCurveEditorSyncer()
+		FilterAreaClient.GetFilterModel(), CommandBinder.GetCurveEditorCommands().ToSharedRef(),
+		SelectionSyncLogic.GetSequencerToCurveEditorSyncer())
 		)
 {
 	SelectionSyncLogic.OnRequestRefreshCurveEditorUI().AddLambda([this]

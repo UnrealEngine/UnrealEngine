@@ -12,33 +12,88 @@
 
 #define LOCTEXT_NAMESPACE "SequencerViewOptionsMenu"
 
-TSharedRef<SWidget> FSequencerViewOptionsMenu::CreateMenu(const TWeakPtr<FSequencer>& InSequencerWeak)
+namespace UE::Sequencer
 {
-	if (!InSequencerWeak.IsValid())
-	{
-		return SNullWidget::NullWidget;
-	}
+namespace ViewOptionsDetail
+{
+static void AddFilterVisibilitySection(UToolMenu& InMenu)
+{
+	const FSequencerTrackFilterCommands& TrackFilterCommands = FSequencerTrackFilterCommands::Get();
+	FToolMenuSection& FilterBarVisibilitySection = InMenu.FindOrAddSection(
+		TEXT("FilterBarVisibility") , LOCTEXT("FilterBarVisibilityHeading", "Filter Bar")
+		);
+	FilterBarVisibilitySection.AddMenuEntry(TrackFilterCommands.ToggleFilterBarVisibility);
+}
 
-	const FName FilterMenuName = TEXT("Sequencer.ViewOptionsMenu");
-	if (!UToolMenus::Get()->IsMenuRegistered(FilterMenuName))
+static TSharedRef<SWidget> CreateMenu(FName InMenuName, FOnPopulateFilterBarMenu InPopulateMenu, const TSharedRef<FUICommandList>& InCommandList)
+{
+	if (!UToolMenus::Get()->IsMenuRegistered(InMenuName))
 	{
-		UToolMenu* const Menu = UToolMenus::Get()->RegisterMenu(FilterMenuName);
+		UToolMenu* const Menu = UToolMenus::Get()->RegisterMenu(InMenuName);
 		Menu->bShouldCloseWindowAfterMenuSelection = false;
-		Menu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateLambda([this](UToolMenu* const InMenu)
-			{
-				if (USequencerMenuContext* const Context = InMenu->FindContext<USequencerMenuContext>())
-				{
-					Context->OnPopulateFilterBarMenu.ExecuteIfBound(InMenu);
-				}
-			}));
+		Menu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+		{
+		   if (USequencerMenuContext* const Context = InMenu->FindContext<USequencerMenuContext>())
+		   {
+			  Context->OnPopulateFilterBarMenu.ExecuteIfBound(InMenu);
+		   }
+		}));
 	}
+ 
+	USequencerMenuContext* ContextObject = NewObject<USequencerMenuContext>();
+	ContextObject->OnPopulateFilterBarMenu = InPopulateMenu;
+ 
+	const FToolMenuContext MenuContext(InCommandList, nullptr, ContextObject);
+	return UToolMenus::Get()->GenerateWidget(InMenuName, MenuContext);
+}
+}
 
-	USequencerMenuContext* const ContextObject = NewObject<USequencerMenuContext>();
-	ContextObject->Init(InSequencerWeak);
-	ContextObject->OnPopulateFilterBarMenu = FOnPopulateFilterBarMenu::CreateSP(this, &FSequencerViewOptionsMenu::PopulateMenu);
+TSharedRef<SWidget> FSequencerViewOptionsMenu::CreateMenuForSequencer(
+	TWeakPtr<FSequencer> InWeakSequencer, const TSharedRef<FUICommandList>& InCommandList
+	)
+{
+	return ViewOptionsDetail::CreateMenu(
+		TEXT("Sequencer.ViewOptionsMenu"),
+		FOnPopulateFilterBarMenu::CreateSP(this, &FSequencerViewOptionsMenu::PopulateForSequencer, MoveTemp(InWeakSequencer)),
+		InCommandList
+		);
+}
 
-	const FToolMenuContext MenuContext(InSequencerWeak.Pin()->GetCommandBindings(), nullptr, ContextObject);
-	return UToolMenus::Get()->GenerateWidget(FilterMenuName, MenuContext);
+TSharedRef<SWidget> FSequencerViewOptionsMenu::CreateMenuForCurveEditor(
+	TWeakPtr<FSequencer> InWeakSequencer, const TSharedRef<FUICommandList>& InCommandList
+	)
+{
+	return ViewOptionsDetail::CreateMenu(
+		TEXT("Sequencer.ViewOptionsMenu.CurveEditor"),
+		FOnPopulateFilterBarMenu::CreateSP(this, &FSequencerViewOptionsMenu::PopulateForCurveEditor, MoveTemp(InWeakSequencer)),
+		InCommandList
+		);
+}
+
+void FSequencerViewOptionsMenu::PopulateForSequencer(UToolMenu* const InMenu, TWeakPtr<FSequencer> InWeakSequencer)
+{
+	const TSharedPtr<FSequencer> Sequencer = InWeakSequencer.Pin();
+	if (ensure(Sequencer))
+	{
+		WeakSequencer = Sequencer;
+    	
+		PopulateFiltersSection(*InMenu);
+		PopulateSortAndOrganizeSection(*InMenu);
+		PopulateFilterOptionsSection(*InMenu);
+	}
+}
+
+void FSequencerViewOptionsMenu::PopulateForCurveEditor(UToolMenu* const InMenu, TWeakPtr<FSequencer> InWeakSequencer)
+{
+	const TSharedPtr<FSequencer> Sequencer = InWeakSequencer.Pin();
+	if (ensure(Sequencer))
+	{
+		WeakSequencer = Sequencer;
+    	
+		PopulateFiltersSection(*InMenu);
+		// TODO UE-365214: PopulateSortAndOrganizeSection(*InMenu);
+		ViewOptionsDetail::AddFilterVisibilitySection(*InMenu);
+	}
 }
 
 void FSequencerViewOptionsMenu::PopulateMenu(UToolMenu* const InMenu)
@@ -144,8 +199,7 @@ void FSequencerViewOptionsMenu::PopulateFilterOptionsSection(UToolMenu& InMenu)
 		),
 		EUserInterfaceActionType::ToggleButton);
 
-	const FSequencerTrackFilterCommands& TrackFilterCommands = FSequencerTrackFilterCommands::Get();
-	OptionsSection.AddMenuEntry(TrackFilterCommands.ToggleFilterBarVisibility);
+	ViewOptionsDetail::AddFilterVisibilitySection(InMenu);
 }
 
 bool FSequencerViewOptionsMenu::IsIncludePinnedInFilter() const
@@ -265,5 +319,6 @@ TSharedPtr<SSequencer> FSequencerViewOptionsMenu::GetSequencerWidget() const
 	}
 	return nullptr;
 }
+} // namespace UE::Sequencer
 
 #undef LOCTEXT_NAMESPACE

@@ -2,15 +2,18 @@
 
 #pragma once
 
+#include "Filters/ViewModels/Linking/FilterAreaManager.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
+class FUICommandList;
 class FCurveEditor;
 class FSequencer;
 
 namespace UE::Sequencer
 {
 class FLinkedFilterViewModel;
+
 /** 
  * Injects some Sequencer commands into Curve Editor such that when Curve Editor UI is focused, the user can continue to use some of the
  * Sequencer commands, and they'll take affects as if they were issued while Sequencer UI was focused.
@@ -21,12 +24,15 @@ public:
 	
 	explicit FCurveCommandBinder(
 		const TSharedRef<FSequencer>& InSequencer, const TSharedRef<FCurveEditor>& InCurveEditor, 
-		const TSharedRef<FLinkedFilterViewModel>& InFilterViewModel
+		const FFilterAreaManager& InFilterArea UE_LIFETIMEBOUND
 		);
 	~FCurveCommandBinder();
 	
 	/** Binds Sequencer commands that should be exposed in Curve Editor. */
 	void InitSequencerCommandBindings();
+	
+	/** @return The command list that is used in the UI of Sequencer's curve editor. */
+	TSharedPtr<FUICommandList> GetCurveEditorCommands() const;
 	
 private:
 	
@@ -37,8 +43,7 @@ private:
 	const TSharedRef<FCurveEditor> CurveEditor;
 	
 	/** When the ELinkedFilterMode changes, the bindings in the active filter bar must be reapplied to Curve Editor.*/
-	const TSharedRef<FLinkedFilterViewModel> FilterViewModel;
-	
+	const FFilterAreaManager& FilterArea;
 	
 	/** Handles any command rebinding that must take place when the active filter bar changes. */
 	void OnFilterModeChanged() const { BindCurveEditorToActiveFilterBar(); }

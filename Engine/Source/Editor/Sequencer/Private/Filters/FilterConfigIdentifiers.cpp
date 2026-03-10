@@ -10,5 +10,6 @@ const TCHAR* Sequencer_InstancedConfigSubId = TEXT("Outliner");
 const TCHAR* CurveEditor_InstancedConfigId = TEXT("CurveEditor");
 
 const TCHAR* FilterArea_Outliner = TEXT("Outliner");
+const TCHAR* FilterArea_CurveEditor = TEXT("CurveEditor");
 
 } // namespace UE::Sequencer

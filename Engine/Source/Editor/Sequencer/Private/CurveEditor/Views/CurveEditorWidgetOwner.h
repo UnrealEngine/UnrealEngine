@@ -6,6 +6,7 @@
 #include "HAL/Platform.h"
 #include "Templates/SharedPointer.h"
 
+class FUICommandList;
 class FCurveEditor;
 class FSequencer;
 class FTabManager;
@@ -20,6 +21,7 @@ namespace UE::Sequencer
 {
 class FCurveModelSyncer;
 class FLinkedFilterViewModel;
+struct FCurveEditorWidgetOwnerArgs;
 
 /** @return Whether the linked filtering UI is enabled. */
 bool UseLinkedFilteringUI();
@@ -36,13 +38,7 @@ class FCurveEditorWidgetOwner
 {
 public:
 	
-	explicit FCurveEditorWidgetOwner(
-		const TSharedRef<FSequencer>& InSequencer, 
-		const TSharedRef<FCurveEditor>& InCurveEditor,
-		const TSharedRef<ITimeSliderController>& InTimeSliderController,
-		const TSharedRef<FLinkedFilterViewModel>& InFilteringViewModel,
-		const FCurveModelSyncer& InCurveModelSyncer UE_LIFETIMEBOUND
-		);
+	explicit FCurveEditorWidgetOwner(const FCurveEditorWidgetOwnerArgs& InArgs);
 	~FCurveEditorWidgetOwner();
 	
 	/** Returns whether the curve editor is open */

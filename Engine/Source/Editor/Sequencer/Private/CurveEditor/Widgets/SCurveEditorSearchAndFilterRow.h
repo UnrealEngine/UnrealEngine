@@ -6,6 +6,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+class FUICommandList;
 class SSequencerSearchBox;
 class ISequencerTrackFilters;
 class FSequencer;
@@ -24,10 +25,12 @@ class SCurveEditorSearchAndFilterRow : public SCompoundWidget
 public:
 	
 	SLATE_BEGIN_ARGS(SCurveEditorSearchAndFilterRow) {}
-		/** Used to generate the subwidgets */
+		/** Required. Used to generate the subwidgets */
 		SLATE_ARGUMENT(TWeakPtr<FSequencer>, Sequencer)
-		/** Determines the filtering widgets displayed. */
+		/** Required. Determines the filtering widgets displayed. */
 		SLATE_ARGUMENT(TSharedPtr<FLinkedFilterViewModel>, FilterViewModel)
+		/** Required. The command list that should be used, e.g. by the view options context menu. */
+		SLATE_ARGUMENT(TSharedPtr<FUICommandList>, CommandList)
 
 		/** Gets all items displayed in the tree view. */
 		SLATE_ATTRIBUTE(TSet<TWeakViewModelPtr<IOutlinerExtension>>, AllItems)
