@@ -33,7 +33,8 @@ UCompositeCorePluginSettings::UCompositeCorePluginSettings()
 			FSoftClassPath("/Script/Engine.BillboardComponent"),
 			FSoftClassPath("/Script/Engine.ArrowComponent"),
 			FSoftClassPath("/Script/Engine.DrawFrustumComponent"),
-			FSoftClassPath("/Script/Engine.LineBatchComponent")
+			FSoftClassPath("/Script/Engine.LineBatchComponent"),
+			FSoftClassPath("/Script/Engine.DrawSphereComponent")
 		}
 	)
 	, AllowedComponentClasses(
