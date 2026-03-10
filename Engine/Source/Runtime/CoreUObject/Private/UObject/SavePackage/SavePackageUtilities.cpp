@@ -176,7 +176,9 @@ static FThreadSafeCounter OutstandingAsyncWrites;
 
 
 // Initialization for GIsSavingPackage
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool GIsSavingPackage = false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 // GIsSavingPackage is still accessible globally but is meant only for the game thread
 // so provide another one for any other thread than GT.
@@ -184,25 +186,35 @@ thread_local bool GIsSavingPackageTLS = false;
 
 namespace UE
 {
+	bool& GetIsSavingPackageRef()
+	{
+		if (IsInGameThread())
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			return GIsSavingPackage;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+
+		return GIsSavingPackageTLS;
+	}
+	
+	bool IsSavingPackage()
+	{
+		return GetIsSavingPackageRef();
+	}
+
 	bool IsSavingPackage(UObject* InOuter)
 	{
 		if (InOuter == nullptr)
 		{
-			if (IsInGameThread())
-			{
-				// We need to do a volatile read otherwise Clang/LLVM can decide to do
-				// some crazy optim where both GIsSavingPackage and IsInGameThread()
-				// are read into registry and evaluated together instead of going
-				// one after the other like we want to to avoid touching the GIsSavingPackage
-				// value from other threads and causing TSAN warnings.
-				return *(volatile bool*)&GIsSavingPackage;
-			}
-			else
-			{
-				return GIsSavingPackageTLS;
-			}
+			return IsSavingPackage();
 		}
 		return InOuter->GetPackage()->HasAnyPackageFlags(PKG_IsSaving);
+	}
+
+	void SetIsSavingPackage(bool bValue)
+	{
+		GetIsSavingPackageRef() = bValue;
 	}
 }
 
@@ -1181,7 +1193,9 @@ FScopedSavingFlag::FScopedSavingFlag(bool InSavingConcurrent, UPackage* InSavedP
 	{
 		// Don't need to take the GC Lock here since we've already validated we're not in the middle of GC
 		// with the check above. GIsSavingPackage provides the proper protection for avoiding object find during save (i.e. StaticFindObject)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		GIsSavingPackage = true;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
@@ -1201,7 +1215,9 @@ FScopedSavingFlag::~FScopedSavingFlag()
 {
 	if (IsInGameThread())
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		GIsSavingPackage = false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{

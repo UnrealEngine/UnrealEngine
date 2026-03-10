@@ -62,6 +62,7 @@
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "Templates/GuardValueAccessors.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataCache.h"
 #include "MaterialCachedData.h"
@@ -1194,11 +1195,7 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 	// but this can happen during save. FindObject is illegal during save because if the discovered objects
 	// are serialized into the package it will cause a crash on package load. But we are not storing the results
 	// of FindObject into the package so it is okay to remove the restriction.
-	TOptional<TGuardValue<bool>> IsSavingPackageGuard;
-	if (IsInGameThread())
-	{
-		IsSavingPackageGuard.Emplace(GIsSavingPackage, false);
-	}
+	TGuardValueAccessors<bool> IsSavingPackageGuard([]() { return UE::IsSavingPackage(); }, UE::SetIsSavingPackage, false);
 
 	static const bool bNoMaterialTranslationDDC = FParse::Param(FCommandLine::Get(), TEXT("nomaterialtranslationddc"));
 

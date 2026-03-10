@@ -23,6 +23,7 @@
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/JsonWriter.h"
 #include "Serialization/CompactBinarySerialization.h"
+#include "Templates/GuardValueAccessors.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/LinkerSave.h"
@@ -624,7 +625,7 @@ void FDiffPackageWriter::WritePackageData(const FPackageInfo& Info, FLargeMemory
 	{
 		// Avoid an assert when calling StaticFindObject during save, which we do to list the "exports" from a package.
 		// We are not writing the discovered objects into the saved package, so the call to StaticFindObject is legal.
-		TGuardValue<bool> GIsSavingPackageGuard(GIsSavingPackage, false);
+		TGuardValueAccessors<bool> IsSavingPackageGuard([]() { return UE::IsSavingPackage(); }, UE::SetIsSavingPackage, false);
 
 		Accumulator.OnSecondSaveComplete(LocalInfo.HeaderSize);
 

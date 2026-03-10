@@ -118,7 +118,7 @@ DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("FindObjectFast"),STAT_FindObjectFast,STA
  * Deprecated, use `IsSavingPackage` instead
  * @see IsSavingPackage()
  */
-//UE_DEPRECATED(5.0, "Use the IsSavingPackage() function instead.")
+UE_DEPRECATED(5.8, "Use the IsSavingPackage() function instead.")
 extern COREUOBJECT_API bool					GIsSavingPackage;
 /** This allows loading unversioned cooked content in the editor */
 extern COREUOBJECT_API int32				GAllowUnversionedContentInEditor;
@@ -239,12 +239,27 @@ struct FObjectDuplicationParameters
 namespace UE
 {
 	/**
-	 * Return if the passed in package is currently saving,
-	 * or if any packages are saving if no parameter is passed.
-	 * @param InOuter The object which we want to check if its package is saving
-	 * @returns true if the package is saving, or if any packages are saving if no parameter is passed in.
+	 * Return if the current thread is in a saving scope.
+	 * @returns true the current thread is inside a saving scope.
 	 */
-	COREUOBJECT_API bool IsSavingPackage(UObject* InOuter = nullptr);
+	COREUOBJECT_API bool IsSavingPackage();
+
+	/**
+	 * Return if the passed in package is currently saving,
+	 * or if if the current thread is in a saving scope if InOuter == nullptr.
+	 * @param InOuter The object which we want to check if its package is saving
+	 * @returns true if the package is saving, or if the current thread is in a saving scope if InOuter == nullptr.
+	 */
+	COREUOBJECT_API bool IsSavingPackage(UObject* InOuter);
+
+	/**
+	 * Used to toggle the value which is needed is some rare circumstance.
+	 *
+	 * @param bIsSavingPackage The value we want to set for the current thread.
+	 * 
+	 * @note Should be used with TGuardValueAccessors for RAII style restore of the old flag.
+	 */
+	COREUOBJECT_API void SetIsSavingPackage(bool bIsSavingPackage);
 
 } // namespace UE
 
@@ -324,7 +339,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectFast(UClass* Class, UObj
 
 /**
  * Fast and safe version of StaticFindObject that relies on the passed in FName being the object name without any group/package qualifiers.
- * It will not assert on GIsSavingPackage or IsGarbageCollectingAndLockingUObjectHashTables(). If called from within package saving code or GC, will return nullptr
+ * It will not assert on UE::IsSavingPackage() or IsGarbageCollectingAndLockingUObjectHashTables(). If called from within package saving code or GC, will return nullptr
  * This will only find top level packages or subobjects nested directly within a passed in outer.
  *
  * @param	Class			The to be found object's class
@@ -388,7 +403,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectChecked( UClass* Class, 
 	return StaticFindObjectChecked(Class, InOuter, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
 
-/** Internal version of StaticFindObject that will not assert on GIsSavingPackage or IsGarbageCollectingAndLockingUObjectHashTables() */
+/** Internal version of StaticFindObject that will not assert on UE::IsSavingPackage() or IsGarbageCollectingAndLockingUObjectHashTables() */
 COREUOBJECT_API UObject* StaticFindObjectSafe( UClass* Class, UObject* InOuter, FStringView Name, EFindObjectFlags Flags = EFindObjectFlags::None );
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectSafe")
@@ -399,7 +414,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectSafe( UClass* Class, UOb
 
 /**
  * Tries to find an object in memory. This version uses FTopLevelAssetPath to find the object.
- * Version of StaticFindObject that will not assert on GIsSavingPackage or IsGarbageCollectingAndLockingUObjectHashTables()
+ * Version of StaticFindObject that will not assert on UE::IsSavingPackage() or IsGarbageCollectingAndLockingUObjectHashTables()
  *
  * @param	Class			The to be found object's class
  * @param	ObjectPath		FName pair representing the outer package object and the inner top level object (asset)
@@ -439,7 +454,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT bool StaticFindAllObjectsFast(TArray<UObject*>& O
 /**
  * Fast version of StaticFindAllObjects that relies on the passed in FName being the object name without any group/package qualifiers.
  * This will find all objects matching the specified name and class.
- * This version of StaticFindAllObjectsFast will not assert on GIsSavingPackage or IsGarbageCollecting()
+ * This version of StaticFindAllObjectsFast will not assert on UE::IsSavingPackage() or IsGarbageCollecting()
  * 
  * @param	OutFoundObjects	Array of objects matching the search parameters
  * @param	ObjectClass		The to be found object's class
@@ -478,7 +493,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT bool StaticFindAllObjects(TArray<UObject*>& OutFo
 
 /**
  * Tries to find all objects matching the search parameters in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
- * This version of StaticFindAllObjects will not assert on GIsSavingPackage or IsGarbageCollecting()
+ * This version of StaticFindAllObjects will not assert on UE::IsSavingPackage() or IsGarbageCollecting()
  * 
  * @param	OutFoundObjects	Array of objects matching the search parameters
  * @param	Class			The to be found object's class
@@ -522,7 +537,7 @@ COREUOBJECT_API UObject* StaticFindFirstObject(UClass* Class, FStringView Name, 
 
 /**
  * Tries to find the first objects matching the search parameters in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
- * This version of StaticFindFirstObject will not assert on GIsSavingPackage or IsGarbageCollecting()
+ * This version of StaticFindFirstObject will not assert on UE::IsSavingPackage() or IsGarbageCollecting()
  * If multiple objects share the same name the returned object is random and not based on its time of creation unless otherwise specified in Options (see EFindFirstObjectOptions::NativeFirst)
  * This function is slow and should not be used in performance critical situations.
  * 
@@ -2100,7 +2115,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT T* FindObjectChecked( UObject* Outer, FStringView
 }
 
 /**
- * Find an object without asserting on GIsSavingPackage or IsGarbageCollectingAndLockingUObjectHashTables()
+ * Find an object without asserting on UE::IsSavingPackage() or IsGarbageCollectingAndLockingUObjectHashTables()
  * @see StaticFindObjectSafe()
  */
 template< class T > 
@@ -2142,7 +2157,7 @@ inline T* FindFirstObject(FStringView Name, EFindFirstObjectOptions Options = EF
 }
 
 /**
- * Find an optional object with proper handling of potential ambiguity without asserting on GIsSavingPackage or IsGarbageCollecting()
+ * Find an optional object with proper handling of potential ambiguity without asserting on UE::IsSavingPackage() or IsGarbageCollecting()
  * @see StaticFindFirstObject()
  */
 template< class T >

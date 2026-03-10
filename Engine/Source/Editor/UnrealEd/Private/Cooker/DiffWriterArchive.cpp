@@ -19,6 +19,7 @@
 #include "Serialization/AsyncLoading2.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/StaticMemoryReader.h"
+#include "Templates/GuardValueAccessors.h"
 #include "Templates/Function.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/ObjectMacros.h"
@@ -2279,7 +2280,7 @@ void FPackageHeaderData::Initialize()
 			*AssetPathName);
 		check(FPackageName::IsValidLongPackageName(AssetPackageName, true /* bIncludeReadOnlyRoots */));
 
-		TGuardValue<bool> GuardIsSavingPackage(GIsSavingPackage, false);
+		TGuardValueAccessors<bool> IsSavingPackageGuard([]() { return UE::IsSavingPackage(); }, UE::SetIsSavingPackage, false);
 		TGuardValue<int32> GuardAllowUnversionedContentInEditor(GAllowUnversionedContentInEditor, 1);
 		TGuardValue<int32> GuardAllowCookedDataInEditorBuilds(GAllowCookedDataInEditorBuilds, 1);
 
