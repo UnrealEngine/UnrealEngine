@@ -288,7 +288,13 @@ public:
 	 *
 	 * @param View	The scene view to use when calculate the listener position
 	 */
+	UE_DEPRECATED(5.8, "View is redundant so use method with no parameters")
 	UNREALED_API void UpdateAudioListener( const FSceneView& View );
+	
+	/**
+	 * Updates the audio listener for this viewport.
+	 */
+	UNREALED_API void UpdateAudioListener();
 
 	/** Determines if the new MoveCanvas movement should be used */
 	UNREALED_API bool ShouldUseMoveCanvasMovement (void);

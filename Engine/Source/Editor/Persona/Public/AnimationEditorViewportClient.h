@@ -55,6 +55,8 @@ public:
 	UE_API virtual void DrawCanvas( FViewport& InViewport, FSceneView& View, FCanvas& Canvas ) override;
 	UE_API virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
 	UE_API virtual bool InputAxis(const FInputKeyEventArgs& EventArgs) override;
+	UE_API virtual void ReceivedFocus(FViewport* InViewport) override;
+	UE_API virtual void LostFocus(FViewport* InViewport) override;
 	UE_API virtual void SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings) override;
 
 	// Sets what bones are drawn by DrawMeshBones and ShowBoneNames
@@ -306,6 +308,9 @@ public:
 	UE_DEPRECATED(5.1, "Use the UPersonaEditorModeManagerContext object stored in the editor mode tools' context store instead.")
 	UE_API class IPersonaEditorModeManager* GetPersonaModeManager() const;
 
+protected:
+	virtual void PerspectiveCameraMoved() override;
+
 private:
 	/**
 	 * Updates the audio listener for this viewport 
@@ -313,6 +318,11 @@ private:
 	 * @param View	The scene view to use when calculate the listener position
 	 */
 	UE_API void UpdateAudioListener(const FSceneView& View);
+	
+	/**
+	 * Updates the audio listener for this viewport 
+	 */
+	void UpdateAudioListener() const;
 
 public:
 
@@ -523,6 +533,7 @@ private:
 	// Delegate Handler to allow changing of camera controller
 	UE_API void OnCameraControllerChanged();
 
+private:
 	/** True when the preview animation should resume playing upon finishing tracking */
 	bool bResumeAfterTracking;
 

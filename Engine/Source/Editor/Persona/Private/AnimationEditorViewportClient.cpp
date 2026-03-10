@@ -254,6 +254,8 @@ FAnimationViewportClient::FAnimationViewportClient(const TSharedRef<IPersonaPrev
 		check(AudioConfigOption);
 		AudioConfigOption->SetUseAudioAttenuation(true);
 	}
+	
+	SetAudioFocus();
 }
 
 FAnimationViewportClient::~FAnimationViewportClient()
@@ -1684,6 +1686,20 @@ bool FAnimationViewportClient::InputAxis(const FInputKeyEventArgs& EventArgs)
 	return bResult;
 }
 
+void FAnimationViewportClient::ReceivedFocus(FViewport* InViewport)
+{
+	FEditorViewportClient::ReceivedFocus(InViewport);
+	
+	UpdateAudioListener();
+	SetAudioFocus();
+}
+
+void FAnimationViewportClient::LostFocus(FViewport* InViewport)
+{
+	ClearAudioFocus();
+	FEditorViewportClient::LostFocus(InViewport);
+}
+
 void FAnimationViewportClient::SetLocalAxesMode(ELocalAxesMode::Type AxesMode)
 {
 	ConfigOption->SetDefaultLocalAxesSelection( AxesMode );
@@ -2524,6 +2540,11 @@ void FAnimationViewportClient::FocusViewportOnPreviewMesh(bool bUseCustomCamera)
 		bFocusUsingCustomCamera = bUseCustomCamera;
 		return;
 	}
+	
+	if (bHasAudioFocus)
+	{
+		UpdateAudioListener();
+	}
 
 	if (UDebugSkelMeshComponent* const PreviewMeshComponent = GetAnimPreviewScene()->GetPreviewMeshComponent())
 	{
@@ -2758,6 +2779,16 @@ IPersonaEditorModeManager* FAnimationViewportClient::GetPersonaModeManager() con
 	return ModeTools->GetInteractiveToolsContext()->ContextObjectStore->FindContext<UPersonaEditorModeManagerContext>()->GetPersonaEditorModeManager();
 }
 
+void FAnimationViewportClient::PerspectiveCameraMoved()
+{
+	FEditorViewportClient::PerspectiveCameraMoved();
+	
+	if (bHasAudioFocus)
+	{
+		UpdateAudioListener();
+	}
+}
+
 void FAnimationViewportClient::HandleInvalidateViews()
 {
 	Invalidate();
@@ -2776,6 +2807,11 @@ bool FAnimationViewportClient::CanCycleWidgetMode() const
 
 void FAnimationViewportClient::UpdateAudioListener(const FSceneView& View)
 {
+	UpdateAudioListener();
+}
+
+void FAnimationViewportClient::UpdateAudioListener() const
+{
 	UWorld* ViewportWorld = GetWorld();
 
 	if (ViewportWorld)
@@ -2789,6 +2825,7 @@ void FAnimationViewportClient::UpdateAudioListener(const FSceneView& View)
 			ListenerTransform.SetLocation(ViewLocation);
 
 			AudioDevice->SetListener(ViewportWorld, 0, ListenerTransform, 0.0f);
+			UE_LOGFMT(LogAnimation, Log, "Animation Viewport {Index}, {Transform}", ViewIndex, ListenerTransform.ToHumanReadableString());
 		}
 	}
 }
@@ -2796,11 +2833,6 @@ void FAnimationViewportClient::UpdateAudioListener(const FSceneView& View)
 void FAnimationViewportClient::SetupViewForRendering( FSceneViewFamily& ViewFamily, FSceneView& View )
 {
 	FEditorViewportClient::SetupViewForRendering( ViewFamily, View );
-
-	if(bHasAudioFocus)
-	{
-		UpdateAudioListener(View);
-	}
 
 	// Cache screen size
 	const UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene()->GetPreviewMeshComponent();

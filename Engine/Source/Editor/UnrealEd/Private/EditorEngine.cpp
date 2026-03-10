@@ -1837,9 +1837,6 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 
 		for(FEditorViewportClient* const ViewportClient : AllViewportClients)
 		{
-			// clear any previous audio focus flags
-			ViewportClient->ClearAudioFocus();
-
 			if (ViewportClient->IsPerspective())
 			{
 				if (ViewportClient->IsRealtime())
@@ -1879,8 +1876,6 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	// tell viewportclient it has audio focus
 	if (AudioFocusViewportClient)
 	{
-		AudioFocusViewportClient->SetAudioFocus();
-
 		// override realtime setting if viewport chooses (i.e. for cinematic preview)
 		if (AudioFocusViewportClient->IsForcedRealtimeAudio())
 		{

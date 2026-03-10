@@ -2689,6 +2689,11 @@ void FLevelEditorViewportClient::PerspectiveCameraMoved()
 
 	// Broadcast 'camera moved' delegate
 	FEditorDelegates::OnEditorCameraMoved.Broadcast(GetViewLocation(), GetViewRotation(), ViewportType, ViewIndex);
+	
+	if (bHasAudioFocus)
+	{
+		UpdateAudioListener();
+	}
 }
 
 /**
@@ -2769,6 +2774,9 @@ void FLevelEditorViewportClient::ReceivedFocus(FViewport* InViewport)
 	}
 
 	FEditorViewportClient::ReceivedFocus(InViewport);
+	
+	UpdateAudioListener();
+	SetAudioFocus();
 }
 
 void FLevelEditorViewportClient::LostFocus(FViewport* InViewport)
@@ -2787,6 +2795,7 @@ void FLevelEditorViewportClient::LostFocus(FViewport* InViewport)
 	}
 
 	GEditor->SetPreviewMeshMode(false);
+	ClearAudioFocus();
 }
 
 
@@ -5183,6 +5192,11 @@ void FLevelEditorViewportClient::DrawBrushDetails(const FSceneView* View, FPrimi
 
 void FLevelEditorViewportClient::UpdateAudioListener(const FSceneView& View)
 {
+	UpdateAudioListener();
+}
+
+void FLevelEditorViewportClient::UpdateAudioListener()
+{
 	UWorld* ViewportWorld = GetWorld();
 
 	if (ViewportWorld)
@@ -5210,6 +5224,7 @@ void FLevelEditorViewportClient::UpdateAudioListener(const FSceneView& View)
 			ListenerTransform.SetLocation(ViewLocation);
 
 			AudioDevice->SetListener(ViewportWorld, 0, ListenerTransform, 0.f);
+			UE_LOGFMT(LogEditorViewport, Log, "Level Editor Viewport {Index}, {Transform}", ViewIndex, ListenerTransform.ToHumanReadableString());
 		}
 	}
 }
@@ -5284,12 +5299,6 @@ void FLevelEditorViewportClient::SetupViewForRendering( FSceneViewFamily& ViewFa
 	{
 		// Hide the builder brush when not in geometry mode
 		ViewFamily.EngineShowFlags.SetBuilderBrush(false);
-	}
-
-	// Update the listener.
-	if (bHasAudioFocus)
-	{
-		UpdateAudioListener(View);
 	}
 }
 
