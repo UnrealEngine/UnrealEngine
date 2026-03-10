@@ -433,6 +433,33 @@ bool FLinuxPlatformApplicationMisc::IsUsingWayland()
 	return IsUsingWayland;
 }
 
+bool FLinuxPlatformApplicationMisc::IsUsingX11()
+{
+	static int IsUsingX11 = -1;
+
+	// If we haven't initialized SDL yet, then we can't say if we are using X11
+	if (!GInitializedSDL)
+	{
+		UE_LOG(LogInit, Warning, TEXT("Querying IsUsingX11 before SDL is initialized"));
+		return false;
+	}
+
+	if (IsUsingX11 == -1)
+	{
+		char const* SdlVideoDriver = SDL_GetCurrentVideoDriver();
+		if (SdlVideoDriver)
+		{
+			IsUsingX11 = !strcmp(SdlVideoDriver, "x11");
+		}
+		else
+		{
+			UE_LOG(LogInit, Warning, TEXT("SDL is not returning a video driver while querying IsUsingX11"));	
+			return false;		
+		}
+	}
+	return IsUsingX11;
+}
+
 void FLinuxPlatformApplicationMisc::TearDown()
 {
 	FGenericPlatformApplicationMisc::TearDown();
@@ -440,7 +467,7 @@ void FLinuxPlatformApplicationMisc::TearDown()
 	if (GInitializedSDL)
 	{
 		UE_LOG(LogInit, Log, TEXT("Tearing down SDL."));
-		if (!IsUsingWayland())
+		if (IsUsingX11())
 		{
 			SDL_SetX11ErrorHandler(nullptr, nullptr, nullptr, nullptr);
 		}
