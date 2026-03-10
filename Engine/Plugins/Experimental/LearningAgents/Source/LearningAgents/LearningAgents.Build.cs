@@ -15,13 +15,13 @@ public class LearningAgents : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"Learning",
-				"NNERuntimeBasicCpu",
 			});
 		
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"NNE",
+				"NNERuntimeBasicCpu",
 				"Json",
 				"JsonUtilities",
 			});

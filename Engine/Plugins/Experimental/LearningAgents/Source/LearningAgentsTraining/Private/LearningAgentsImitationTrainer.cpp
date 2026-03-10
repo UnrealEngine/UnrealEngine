@@ -24,20 +24,19 @@ TSharedRef<FJsonObject> FLearningAgentsImitationTrainerTrainingSettings::AsJsonC
 {
 	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
 
-	ConfigObject->SetNumberField(TEXT("IterationNum"), Hyperparameters.NumberOfIterations);
-	ConfigObject->SetNumberField(TEXT("LearningRate"), Hyperparameters.LearningRate);
-	ConfigObject->SetNumberField(TEXT("LearningRateDecay"), Hyperparameters.LearningRateDecay);
-	ConfigObject->SetNumberField(TEXT("LearningRateDecayStepSize"), Hyperparameters.LearningRateDecayStepSize);
-	ConfigObject->SetBoolField(TEXT("EmbedNormalizationsInWeights"), Hyperparameters.bEmbedNormalizationsInWeights);
-	ConfigObject->SetNumberField(TEXT("WeightDecay"), Hyperparameters.WeightDecay);
-	ConfigObject->SetNumberField(TEXT("BatchSize"), Hyperparameters.BatchSize);
-	ConfigObject->SetNumberField(TEXT("Window"), Hyperparameters.Window);
-	ConfigObject->SetNumberField(TEXT("ActionRegularizationWeight"), Hyperparameters.ActionRegularizationWeight);
-	ConfigObject->SetNumberField(TEXT("ActionEntropyWeight"), Hyperparameters.ActionEntropyWeight);
-	ConfigObject->SetNumberField(TEXT("ObservationNoiseScale"), Hyperparameters.ObservationNoiseScale);
-	ConfigObject->SetNumberField(TEXT("Seed"), Hyperparameters.RandomSeed);
-	ConfigObject->SetBoolField(TEXT("SaveSnapshots"), LoggingSettings.bSaveSnapshots);
-	ConfigObject->SetNumberField(TEXT("IterationsPerSnapshot"), LoggingSettings.IterationsPerSnapshot);
+	ConfigObject->SetNumberField(TEXT("IterationNum"), NumberOfIterations);
+	ConfigObject->SetNumberField(TEXT("LearningRate"), LearningRate);
+	ConfigObject->SetNumberField(TEXT("LearningRateDecay"), LearningRateDecay);
+	ConfigObject->SetNumberField(TEXT("LearningRateDecayStepSize"), LearningRateDecayStepSize);
+	ConfigObject->SetNumberField(TEXT("WeightDecay"), WeightDecay);
+	ConfigObject->SetNumberField(TEXT("BatchSize"), BatchSize);
+	ConfigObject->SetNumberField(TEXT("Window"), Window);
+	ConfigObject->SetNumberField(TEXT("ActionRegularizationWeight"), ActionRegularizationWeight);
+	ConfigObject->SetNumberField(TEXT("ActionEntropyWeight"), ActionEntropyWeight);
+	ConfigObject->SetNumberField(TEXT("ObservationNoiseScale"), ObservationNoiseScale);
+	ConfigObject->SetNumberField(TEXT("Seed"), RandomSeed);
+	ConfigObject->SetBoolField(TEXT("SaveSnapshots"), bSaveSnapshots);
+	ConfigObject->SetNumberField(TEXT("IterationsPerSnapshot"), IterationsPerSnapshot);
 	// Eval
 	ConfigObject->SetBoolField(TEXT("RunEvaluation"), bRunEvaluation);
 	ConfigObject->SetNumberField(TEXT("TrainEvalDatasetSplit"), TrainEvalDatasetSplit);
@@ -197,13 +196,13 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 			continue;
 		}
 
-		if (ImitationTrainerTrainingSettings.ValidationSettings.bCheckObservationSchemaCompatibility && !UE::Learning::Trainer::IsObservationSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement))
+		if (!UE::Learning::Trainer::IsObservationSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement))
 		{
 			UE_LOG(LogLearning, Warning, TEXT("%s: Record has incompatible observation schema."), *GetName());
 			continue;
 		}
 
-		if (ImitationTrainerTrainingSettings.ValidationSettings.bCheckActionSchemaCompatibility && !UE::Learning::Trainer::IsActionSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement))
+		if (!UE::Learning::Trainer::IsActionSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement))
 		{
 			UE_LOG(LogLearning, Warning, TEXT("%s: Record has incompatible action schema."), *GetName());
 			continue;
@@ -252,9 +251,6 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 			continue;
 		}
 
-		bool bObservationSchemaSubsetCompatible = (!ImitationTrainerTrainingSettings.ValidationSettings.bCheckObservationSchemaCompatibility) || UE::Learning::Trainer::IsObservationSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement);
-		bool bActionSchemaSubsetCompatible = (!ImitationTrainerTrainingSettings.ValidationSettings.bCheckActionSchemaCompatibility) || UE::Learning::Trainer::IsActionSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement);
-
 		if (Record.ObservationDimNum == ObservationNum && Record.ActionDimNum == ActionNum)
 		{
 			TLearningArrayView<2, const float> ObservationsView = TLearningArrayView<2, const float>(Record.Blob->ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
@@ -265,7 +261,8 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 			UE::Learning::Array::Copy(RecordedObservations.Slice(StepIdx, Record.StepNum), ObservationsView);
 			UE::Learning::Array::Copy(RecordedActions.Slice(StepIdx, Record.StepNum), ActionsView);
 		}
-		else if (bObservationSchemaSubsetCompatible && bActionSchemaSubsetCompatible)
+		else if (UE::Learning::Trainer::IsObservationSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement) &&
+			UE::Learning::Trainer::IsActionSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement))
 		{
 			TLearningArrayView<2, const float> ObservationsView = TLearningArrayView<2, const float>(Record.Blob->ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
 			TLearningArrayView<2, const float> ActionsView = TLearningArrayView<2, const float>(Record.Blob->ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
@@ -382,7 +379,7 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateDataConfig() const
 {
 	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
-
+	
 	const int32 ObservationSchemaId = 0;
 	const int32 ActionSchemaId = 0;
 
@@ -487,9 +484,9 @@ TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateTrainerConfig(con
 
 	// Add Training Workflow Config Entries
 	ConfigObject->SetStringField(TEXT("Device"), UE::Learning::Trainer::GetDeviceString(UE::Learning::Agents::GetTrainingDevice(TrainingSettings.Device)));
-	ConfigObject->SetBoolField(TEXT("UseTensorBoard"), TrainingSettings.LoggingSettings.bUseTensorboard);
-	ConfigObject->SetBoolField(TEXT("UseMLflow"), TrainingSettings.LoggingSettings.bUseMLflow);
-	ConfigObject->SetStringField(TEXT("MLflowTrackingUri"), TrainingSettings.LoggingSettings.MLflowTrackingUri);
+	ConfigObject->SetBoolField(TEXT("UseTensorBoard"), TrainingSettings.bUseTensorboard);
+	ConfigObject->SetBoolField(TEXT("UseMLflow"), TrainingSettings.bUseMLflow);
+	ConfigObject->SetStringField(TEXT("MLflowTrackingUri"), TrainingSettings.MLflowTrackingUri);
 
 	return ConfigObject;
 }
@@ -518,14 +515,12 @@ void ULearningAgentsImitationTrainer::DoneTraining()
 
 	if (IsTraining())
 	{
-		if (Trainer)
-		{
-			// Wait for Trainer to finish
-			Trainer->Wait();
+		// Wait for Trainer to finish
+		Trainer->Wait();
 
-			// If not finished in time, terminate
-			Trainer->Terminate();
-		}
+		// If not finished in time, terminate
+		Trainer->Terminate();
+
 		bIsTraining = false;
 	}
 }
@@ -541,10 +536,7 @@ void ULearningAgentsImitationTrainer::EndTraining()
 	if (IsTraining())
 	{
 		UE_LOG(LogLearning, Display, TEXT("%s: Stopping training..."), *GetName());
-		if (Trainer)
-		{
-			Trainer->SendStop();
-		}
+		Trainer->SendStop();
 		DoneTraining();
 	}
 }
@@ -603,6 +595,7 @@ void ULearningAgentsImitationTrainer::IterateTraining()
 			EndTraining();
 			return;
 		}
+		Policy->GetDecoderNetworkAsset()->ForceMarkDirty();
 	}
 }
 

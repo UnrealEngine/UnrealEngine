@@ -123,7 +123,6 @@ namespace UE::Learning::Trainer
 			const Observation::FSchemaContinuousParameters Parameters = ObservationSchema.GetContinuous(ObservationSchemaElement);
 			Object->SetStringField(TEXT("Type"), TEXT("Continuous"));
 			Object->SetNumberField(TEXT("Num"), Parameters.Num);
-			Object->SetStringField(TEXT("Normalization"), Observation::GetNormalizationOptionAsString(Parameters.NormalizationOption));
 			break;
 		}
 
@@ -329,8 +328,6 @@ namespace UE::Learning::Trainer
 
 			Object->SetStringField(TEXT("Type"), TEXT("Continuous"));
 			Object->SetNumberField(TEXT("Num"), Parameters.Num);
-			Object->SetStringField(TEXT("Normalization"), Action::GetNormalizationOptionAsString(Parameters.NormalizationOption));
-
 			break;
 		}
 
@@ -769,13 +766,6 @@ namespace UE::Learning::Trainer
 		if (Object->GetStringField(TEXT("Type")) == TEXT("Null"))
 		{
 			// Do nothing since Null is zero-width
-			return;
-		}
-		if ((Object->GetStringField(TEXT("Type")) != TEXT("Null")) && ObservationSchema.GetType(ObservationSchemaElement) == Observation::EType::Null)
-		{
-			// Skipping element: schema has Null but source JSON has a non null type. This is an acceptable method to skip using certain actions for training
-			int32 VectorSize = Object->GetNumberField(TEXT("VectorSize"));
-			NextIndex += VectorSize;
 			return;
 		}
 		else if (Object->GetStringField(TEXT("Type")) == TEXT("Continuous"))
@@ -1278,13 +1268,6 @@ namespace UE::Learning::Trainer
 		if (Object->GetStringField(TEXT("Type")) == TEXT("Null"))
 		{
 			// Do nothing since Null is zero-width
-			return;
-		}
-		if ((Object->GetStringField(TEXT("Type")) != TEXT("Null")) && ActionSchema.GetType(ActionSchemaElement) == Action::EType::Null)
-		{
-			// Skipping element: schema has Null but source JSON has a non null type. This is an acceptable method to skip using certain actions for training
-			int32 VectorSize = Object->GetNumberField(TEXT("VectorSize"));
-			NextIndex += VectorSize;
 			return;
 		}
 		else if (Object->GetStringField(TEXT("Type")) == TEXT("Continuous"))

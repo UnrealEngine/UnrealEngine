@@ -66,24 +66,6 @@ namespace UE::Learning::Observation
 		Conv2d = 13,
 	};
 
-	enum class ENormalization : uint8
-	{
-		Manual = 0,
-		AutoShared = 1,
-		AutoPerDimension = 2,
-	};
-
-	static inline FString GetNormalizationOptionAsString(const ENormalization NormalizationOption)
-	{
-		switch (NormalizationOption)
-		{
-		case UE::Learning::Observation::ENormalization::Manual: return TEXT("Manual");
-		case UE::Learning::Observation::ENormalization::AutoShared: return TEXT("AutoShared");
-		case UE::Learning::Observation::ENormalization::AutoPerDimension: return TEXT("AutoPerDimension");
-		default: checkNoEntry(); return TEXT("");
-		}
-	}
-
 	/**
 	 * Observation Schema Element
 	 *
@@ -97,14 +79,8 @@ namespace UE::Learning::Observation
 		// Number of values in the continuous observation
 		int32 Num = 0;
 
-		// Per-element standard deviation values for normalization. If empty, identity scaling is applied. *Only used when normalization option is set to manual.
-		TArrayView<const float> Scales;
-
-		// Per-element mean values for normalization. If empty, zero bias is applied. *Only used when normalization option is set to manual.
-		TArrayView<const float> Offsets;
-
-		// The normalization option to use
-		ENormalization NormalizationOption = ENormalization::Manual;
+		// Scale factor for the continuous observation
+		float Scale = 1.0f;
 	};
 
 	struct FSchemaDiscreteExclusiveParameters
@@ -367,8 +343,7 @@ namespace UE::Learning::Observation
 		struct FContinuousData
 		{
 			int32 Num = INDEX_NONE;
-			int32 NormalizationIndexOffset = INDEX_NONE;
-			ENormalization NormalizationOption = ENormalization::Manual;
+			float Scale = 0.0f;
 		};
 
 		struct FDiscreteExclusiveData
@@ -492,10 +467,6 @@ namespace UE::Learning::Observation
 		/** This is an array of all the SubElements and their names, referenced by other elements */
 		TArray<FName> SubElementNames;
 		TArray<FSchemaElement> SubElementObjects;
-
-		/** Normalization arrays for continuous observations, indexed by NormalizationOffset in FContinuousData */
-		TArray<float> NormalizationScales;
-		TArray<float> NormalizationOffsets;
 	};
 
 	/**

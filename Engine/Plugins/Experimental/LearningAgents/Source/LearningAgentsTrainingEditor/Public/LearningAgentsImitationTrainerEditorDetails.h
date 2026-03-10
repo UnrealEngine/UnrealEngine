@@ -7,8 +7,8 @@
 
 #define UE_API LEARNINGAGENTSTRAININGEDITOR_API
 
-/** Details customization for the flow matching learning trainer */
-class FLearningAgentsTrainerEditorDetails : public IDetailCustomization
+/** Details customization for the imitation learning trainer */
+class FLearningAgentsImitationTrainerEditorDetails : public IDetailCustomization
 {
 public:
 	UE_API static TSharedRef<IDetailCustomization> MakeInstance();

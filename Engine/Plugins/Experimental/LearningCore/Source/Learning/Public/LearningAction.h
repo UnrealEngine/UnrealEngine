@@ -57,24 +57,6 @@ namespace UE::Learning::Action
 		Encoding			= 10,
 	};
 
-	enum class ENormalization : uint8
-	{
-		Manual = 0,
-		AutoShared = 1,
-		AutoPerDimension = 2,
-	};
-
-	static inline FString GetNormalizationOptionAsString(const ENormalization NormalizationOption)
-	{
-		switch (NormalizationOption)
-		{
-		case UE::Learning::Action::ENormalization::Manual: return TEXT("Manual");
-		case UE::Learning::Action::ENormalization::AutoShared: return TEXT("AutoShared");
-		case UE::Learning::Action::ENormalization::AutoPerDimension: return TEXT("AutoPerDimension");
-		default: checkNoEntry(); return TEXT("");
-		}
-	}
-
 	/**
 	 * Action Schema Element
 	 * 
@@ -88,14 +70,8 @@ namespace UE::Learning::Action
 		// Number of values in the continuous action
 		int32 Num = 0;
 
-		// Per-element standard deviation values for normalization. If empty, identity scaling is applied. *Only used when normalization option is set to manual.
-		TArrayView<const float> Scales;
-
-		// Per-element mean values for normalization. If empty, zero bias is applied. *Only used when normalization option is set to manual.
-		TArrayView<const float> Offsets;
-
-		// The normalization option to use.
-		ENormalization NormalizationOption = ENormalization::Manual;
+		// Scale factor for the continuous action
+		float Scale = 1.0f;
 	};
 
 	struct FSchemaDiscreteExclusiveParameters
@@ -288,8 +264,7 @@ namespace UE::Learning::Action
 		struct FContinuousData
 		{
 			int32 Num = INDEX_NONE;
-			int32 NormalizationIndexOffset = INDEX_NONE;
-			ENormalization NormalizationOption = ENormalization::Manual;
+			float Scale = 0.0f;
 		};
 
 		struct FDiscreteExclusiveData
@@ -381,10 +356,6 @@ namespace UE::Learning::Action
 
 		/** This is an array of all the prior probabilities, referenced by other elements. */
 		TArray<float> PriorProbabilities;
-
-		/** These are arrays for normalization values, referenced by continuous and flow matching elements. */
-		TArray<float> NormalizationScales;
-		TArray<float> NormalizationOffsets;
 	};
 
 	/**
@@ -464,12 +435,6 @@ namespace UE::Learning::Action
 		FObjectElement Element;
 	};
 
-	struct FObjectFlowMatchingParameters
-	{
-		// Flow matching float action values
-		TArrayView<const float> Values;
-	};
-
 	/**
 	 * Action Object
 	 *
@@ -490,7 +455,6 @@ namespace UE::Learning::Action
 		UE_API FObjectElement CreateOrInclusive(const FObjectOrInclusiveParameters Parameters, const FName Tag = NAME_None);
 		UE_API FObjectElement CreateArray(const FObjectArrayParameters Parameters, const FName Tag = NAME_None);
 		UE_API FObjectElement CreateEncoding(const FObjectEncodingParameters Parameters, const FName Tag = NAME_None);
-		UE_API FObjectElement CreateFlowMatching(const FObjectFlowMatchingParameters Parameters, const FName Tag = NAME_None);
 
 		UE_API FObjectContinuousParameters GetContinuous(const FObjectElement Element) const;
 		UE_API FObjectDiscreteExclusiveParameters GetDiscreteExclusive(const FObjectElement Element) const;
@@ -502,7 +466,6 @@ namespace UE::Learning::Action
 		UE_API FObjectOrInclusiveParameters GetOrInclusive(const FObjectElement Element) const;
 		UE_API FObjectArrayParameters GetArray(const FObjectElement Element) const;
 		UE_API FObjectEncodingParameters GetEncoding(const FObjectElement Element) const;
-		UE_API FObjectFlowMatchingParameters GetFlowMatching(const FObjectElement Element) const;
 
 		// Checks if the given element is valid
 		UE_API bool IsValid(const FObjectElement Element) const;

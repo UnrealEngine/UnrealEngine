@@ -735,13 +735,9 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyContinuousControl(FAnimGen
 		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Warning, "SpecifyContinuousControl: Specifying zero-sized Continuous Control.");
 	}
 
-	TArray<float, TInlineAllocator<128>> Scales, Offsets;
-	Scales.Init(Scale, Size);
-	Offsets.Init(0.0f, Size);
-
 	{
 		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
-		return { Schema.ObservationSchema->Schema.CreateContinuous({ Size, Scales, Offsets, UE::Learning::Observation::ENormalization::Manual }, Tag) };
+		return { Schema.ObservationSchema->Schema.CreateContinuous({ Size, Scale }, Tag) };
 	}
 }
 
