@@ -7,22 +7,6 @@
 
 #include "Tests/TestHarnessAdapter.h"
 
-std::ostream& operator<<(std::ostream& Stream, EPathPermissionPrefixResult Value)
-{
-    switch(Value)
-    {
-        case EPathPermissionPrefixResult::Fail:
-            return Stream << "Fail";
-        case EPathPermissionPrefixResult::FailRecursive:
-            return Stream << "FailRecursive";
-        case EPathPermissionPrefixResult::Pass:
-            return Stream << "Pass";
-        case EPathPermissionPrefixResult::PassRecursive:
-            return Stream << "PassRecursive";
-    }
-    return Stream << "Unknown";
-}
-
 TEST_CASE_NAMED(FPathPermissionListExactMatchTests, "System::Core::Misc::PathPermissionList::ExactMatch", "[Core][Misc][PathPermissionList]")
 {
     SECTION("Deny all")

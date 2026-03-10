@@ -4,10 +4,13 @@
 
 #if !WITH_LOW_LEVEL_TESTS
 
-#include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
+#include "Misc/StringBuilder.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include <sstream>
 #include <vector>
+#endif
 
 /**
 * @brief Captures expressions and their evaluated values.
@@ -19,9 +22,10 @@
 template<typename... ArgTypes>
 FString CaptureExpressionsAndValues(const FString& InExpressions, ArgTypes&&... InExpressionsValues)
 {
-	std::ostringstream Result;
 	auto Args = { InExpressionsValues... };
 	auto Iter = Args.begin();
+
+	TStringBuilder<64> Result;
 
 	FString RemainingExpressions = InExpressions;
 	FString Expression;
@@ -33,18 +37,18 @@ FString CaptureExpressionsAndValues(const FString& InExpressions, ArgTypes&&... 
 		}
 		else if (Iter != Args.begin())
 		{
-			Result << ", ";
+			Result << TEXT(", ");
 		}
-		Result << std::string(TCHAR_TO_UTF8(*Expression.TrimStartAndEnd())) << " = "  << *Iter++;
+		Result << Expression.TrimStartAndEnd() << TEXT(" = ")  << *Iter++;
 	}
 
 	if (Iter != Args.end() && !RemainingExpressions.TrimStartAndEnd().IsEmpty())
 	{
-		Result << ", " << std::string(TCHAR_TO_UTF8(*RemainingExpressions)) << " = " << *Iter;
+		Result << TEXT(", ") << RemainingExpressions << TEXT(" = ") << *Iter;
 	}
 
-	Result << std::endl;
-	return FString(Result.str().c_str());
+	Result << TEXT("\n");
+	return FString(Result.ToString());
 }
 
 
