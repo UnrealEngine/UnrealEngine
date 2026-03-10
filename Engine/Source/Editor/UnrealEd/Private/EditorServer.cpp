@@ -1302,7 +1302,7 @@ void UEditorEngine::PostUndo(bool)
 bool UEditorEngine::UndoTransaction(bool bCanRedo)
 {
 	// make sure we're in a valid state to perform this
-	if (GIsSavingPackage || IsGarbageCollecting())
+	if (UE::IsSavingPackage() || IsGarbageCollecting())
 	{
 		return false;
 	}
@@ -1313,7 +1313,7 @@ bool UEditorEngine::UndoTransaction(bool bCanRedo)
 bool UEditorEngine::RedoTransaction()
 {
 	// make sure we're in a valid state to perform this
-	if (GIsSavingPackage || IsGarbageCollecting())
+	if (UE::IsSavingPackage() || IsGarbageCollecting())
 	{
 		return false;
 	}

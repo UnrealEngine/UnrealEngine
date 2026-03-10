@@ -307,7 +307,7 @@ FReply SModuleUI::FModuleListItem::OnRecompileClicked()
 
 EVisibility SModuleUI::FModuleListItem::GetVisibilityBasedOnLoadedAndShutdownableState() const
 {
-	if ( GIsSavingPackage || IsGarbageCollecting() )
+	if ( UE::IsSavingPackage() || IsGarbageCollecting() )
 	{
 		return EVisibility::Hidden;
 	}
@@ -329,7 +329,7 @@ EVisibility SModuleUI::FModuleListItem::GetVisibilityBasedOnReloadableState() co
 
 EVisibility SModuleUI::FModuleListItem::GetVisibilityBasedOnRecompilableState() const
 {
-	if ( GIsSavingPackage || IsGarbageCollecting() )
+	if ( UE::IsSavingPackage() || IsGarbageCollecting() )
 	{
 		return EVisibility::Hidden;
 	}

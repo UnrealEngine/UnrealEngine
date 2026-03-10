@@ -1226,7 +1226,7 @@ void FAssetSearchManager::ProcessGameThreadTasks()
 	FScopeLock Lock(&AssetSearchManagerCS);
 	if (!GT_Tasks.IsEmpty())
 	{
-		if (GIsSavingPackage)
+		if (UE::IsSavingPackage())
 		{
 			// If we're saving packages just give up, the call in Tick_GameThread will do this later.
 			return;

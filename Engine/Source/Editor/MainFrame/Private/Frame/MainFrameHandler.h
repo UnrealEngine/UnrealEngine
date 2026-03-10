@@ -94,7 +94,7 @@ public:
 			// Cannot exit right now.
 			return false;
 		}
-		else if (GIsSavingPackage || IsGarbageCollecting() || IsLoading() || GIsSlowTask)
+		else if (UE::IsSavingPackage() || IsGarbageCollecting() || IsLoading() || GIsSlowTask)
 		{
 			// Saving / Loading / GC / Slow Task path.  It is all unsafe to do that here.
 

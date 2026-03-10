@@ -1839,7 +1839,7 @@ void STimelineEditor::OnReorderTracks(int32 DisplayIndex, int32 DirectionDelta)
 bool STimelineEditor::IsCurveAssetSelected() const
 {
 	// Note: Cannot call GetContentBrowserSelectionClasses() during serialization and GC due to its use of FindObject()
-	if(!GIsSavingPackage && !IsGarbageCollecting())
+	if(!UE::IsSavingPackage() && !IsGarbageCollecting())
 	{
 		TArray<UClass*> SelectionList;
 		GEditor->GetContentBrowserSelectionClasses(SelectionList);

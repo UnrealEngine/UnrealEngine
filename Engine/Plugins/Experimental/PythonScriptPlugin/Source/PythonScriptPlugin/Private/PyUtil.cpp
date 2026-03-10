@@ -1828,7 +1828,7 @@ bool CanTickPython()
 	}
 
 	// Do not tick into Python when it may not be safe to call back into C++
-	if (GIsSavingPackage || IsGarbageCollecting() || FUObjectThreadContext::Get().IsRoutingPostLoad)
+	if (UE::IsSavingPackage() || IsGarbageCollecting() || FUObjectThreadContext::Get().IsRoutingPostLoad)
 	{
 		return false;
 	}

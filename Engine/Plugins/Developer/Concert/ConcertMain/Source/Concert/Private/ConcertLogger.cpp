@@ -690,7 +690,7 @@ void FConcertLogger::InternalFlushLog()
 		return;
 	}
 
-	if (GIsSavingPackage || IsGarbageCollecting())
+	if (UE::IsSavingPackage() || IsGarbageCollecting())
 	{
 		// Cannot process payload data when this is happening
 		return;

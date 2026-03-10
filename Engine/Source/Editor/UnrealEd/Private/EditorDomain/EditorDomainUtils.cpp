@@ -480,7 +480,7 @@ FPackageDigest CalculatePackageDigest(const FAssetPackageData& PackageData, FNam
 
 		if (NextClass < ImportedClassPaths.Num())
 		{
-			// EDITORDOMAIN_TODO: Remove the clauses !IsInGameThread || GIsSavingPackage once FindObject no longer asserts if GIsSavingPackage
+			// EDITORDOMAIN_TODO: Remove the clauses !IsInGameThread || UE::IsSavingPackage() once FindObject no longer asserts if UE::IsSavingPackage()
 			if (bHasTriedPrecacheClassDigests || !IsInGameThread() || UE::IsSavingPackage())
 			{
 				return FPackageDigest(FPackageDigest::EStatus::MissingClass,
@@ -555,7 +555,7 @@ static const FBlake3Hash* GetClassDigestInternal(FTopLevelAssetPath ClassPath, F
 	const FClassDigestData* ExistingData = ClassDigests.Map.Find(ClassPath);
 	if (!ExistingData)
 	{
-		if (!IsInGameThread() || GIsSavingPackage)
+		if (!IsInGameThread() || UE::IsSavingPackage())
 		{
 			return nullptr;
 		}
@@ -2027,7 +2027,7 @@ bool TrySavePackage(UPackage* Package)
 					*Package->GetName(), *SavedImportedClassPaths[NextClass].ToString());
 				return false;
 			}
-			// EDITORDOMAIN_TODO: Remove this !IsInGameThread check once FindObject no longer asserts if GIsSavingPackage
+			// EDITORDOMAIN_TODO: Remove this !IsInGameThread check once FindObject no longer asserts if UE::IsSavingPackage()
 			if (!IsInGameThread())
 			{
 				UE_LOG(LogEditorDomain, Warning, TEXT("Could not save %s to EditorDomain: It constructed an instance of a class %s which is not yet saved in the EditorDomain, ")

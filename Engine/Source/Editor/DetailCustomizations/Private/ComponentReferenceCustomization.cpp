@@ -408,7 +408,7 @@ FPropertyAccess::Result FComponentReferenceCustomization::GetValue(FComponentRef
 {
 	// Potentially accessing the value while garbage collecting or saving the package could trigger a crash.
 	// so we fail to get the value when that is occurring.
-	if (GIsSavingPackage || IsGarbageCollecting())
+	if (UE::IsSavingPackage() || IsGarbageCollecting())
 	{
 		return FPropertyAccess::Fail;
 	}

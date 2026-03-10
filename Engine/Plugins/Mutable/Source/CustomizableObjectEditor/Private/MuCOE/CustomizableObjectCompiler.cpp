@@ -689,7 +689,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableRoot(
 		}
 
 		// We cannot load while saving. This should only happen in cooking and all assets should have been preloaded.
-		if (!GIsSavingPackage)
+		if (!UE::IsSavingPackage())
 		{
 			UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Begin search for children."), FPlatformTime::Seconds());
 

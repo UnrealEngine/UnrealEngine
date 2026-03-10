@@ -338,7 +338,7 @@ void FEDLCookChecker::SetActiveIfNeeded()
 
 void FEDLCookChecker::Reset()
 {
-	check(!GIsSavingPackage);
+	check(!UE::IsSavingPackage());
 
 	Nodes.Reset();
 	NodeHashToNodeID.Reset();
@@ -711,7 +711,7 @@ void FEDLCookChecker::Verify(const TFunction<void(UE::FLogRecord&& Record)>& Mes
 {
 	LLM_SCOPE_BYTAG(EDLCookChecker);
 
-	check(!GIsSavingPackage);
+	check(!UE::IsSavingPackage());
 	FEDLCookChecker Accumulator = AccumulateAndClear();
 
 	FString SeverityStr;

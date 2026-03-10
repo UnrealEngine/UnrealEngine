@@ -197,7 +197,7 @@ public:
 
 		// Do we have a valid cached class pointer? (Note: We can't search for the class while a save is happening)
 		const UClass* GameModeClass = CachedGameModeClass.Get();
-		if ((!GameModeClass || GameModeClass->GetPathName() != ClassName) && !GIsSavingPackage)
+		if ((!GameModeClass || GameModeClass->GetPathName() != ClassName) && !UE::IsSavingPackage())
 		{
 			GameModeClass = FEditorClassUtils::GetClassFromString(ClassName);
 			CachedGameModeClass = MakeWeakObjectPtr(const_cast<UClass*>(GameModeClass));

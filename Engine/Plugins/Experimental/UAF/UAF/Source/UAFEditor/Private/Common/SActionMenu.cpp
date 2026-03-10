@@ -109,7 +109,7 @@ void SActionMenu::CollectAllActions(FGraphActionListBuilderBase& OutAllActions)
 	}
 
 	// Cannot call GetGraphContextActions() during serialization and GC due to its use of FindObject()
-	if(!GIsSavingPackage && !IsGarbageCollecting())
+	if(!UE::IsSavingPackage() && !IsGarbageCollecting())
 	{
 		CollectAllAnimNextGraphActions(MenuBuilder);
 	}

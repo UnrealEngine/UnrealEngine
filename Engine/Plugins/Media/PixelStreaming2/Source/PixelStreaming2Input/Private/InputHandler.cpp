@@ -149,7 +149,7 @@ namespace UE::PixelStreaming2Input
 		 *
 		 * TLDR: if we're auto-saving, we'll postbone routing input until the auto save is done.
 		 */
-		if (GIsSavingPackage)
+		if (UE::IsSavingPackage())
 		{
 			return;
 		}

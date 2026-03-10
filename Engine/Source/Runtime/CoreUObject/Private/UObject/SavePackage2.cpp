@@ -122,7 +122,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 	}
 
 	// Check recursive save package call
-	if (GIsSavingPackage && !SaveContext.IsConcurrent())
+	if (UE::IsSavingPackage() && !SaveContext.IsConcurrent())
 	{
 		ensureMsgf(false, TEXT("Recursive SavePackage() is not supported"));
 		return ESavePackageResult::Error;
@@ -280,7 +280,7 @@ FORCEINLINE void EnsurePackageLocalization(UPackage* InPackage)
 	if (GIsEditor)
 	{
 		// We need to ensure that we have a package localization namespace as the package loading will need it
-		// We need to do this before entering the GIsSavingPackage block as it may change the package meta-data
+		// We need to do this before entering the UE::IsSavingPackage() block as it may change the package meta-data
 		TextNamespaceUtil::EnsurePackageNamespace(InPackage);
 	}
 #endif // USE_STABLE_LOCALIZATION_KEYS
@@ -3901,10 +3901,10 @@ AUTORTFM_DISABLE ESavePackageResult InnerSave(FSaveContext& SaveContext)
 		return SaveContext.Result;
 	}
 
-	// @todo: Need to adjust GIsSavingPackage to properly prevent generating reference once, package harvesting is done
-	// GIsSavingPackage is too harsh however, since it should be scope only to the current package.
+	// @todo: Need to adjust UE::IsSavingPackage() to properly prevent generating reference once, package harvesting is done
+	// UE::IsSavingPackage() is too harsh however, since it should be scope only to the current package.
 	//
-	// Note: ValidateIllegalReferences will temporarily override FScopedSavingFlag's setting of GIsSavingPackage
+	// Note: ValidateIllegalReferences will temporarily override FScopedSavingFlag's setting of UE::IsSavingPackage()
 	// when illegal references are detected.
 	FScopedSavingFlag IsSavingFlag(SaveContext.IsConcurrent(), SaveContext.GetPackage());
 
@@ -4073,7 +4073,7 @@ FSavePackageResultStruct UPackage::Save(UPackage* InPackage, UObject* InAsset, c
 
 	SlowTask.EnterProgressFrame();
 	{
-		// @todo: Once GIsSavingPackage is reworked we should reinstore the saving flag here for the gc lock
+		// @todo: Once UE::IsSavingPackage() is reworked we should reinstore the saving flag here for the gc lock
 		//FScopedSavingFlag IsSavingFlag(SaveContext.IsConcurrent());
 		SaveContext.Result = InnerSave(SaveContext);
 
@@ -4153,8 +4153,8 @@ ESavePackageResult UPackage::SaveConcurrent(TArrayView<FPackageSaveInfo> InPacka
 	SlowTask.EnterProgressFrame();
 	{
 		SCOPED_SAVETIMER(UPackage_SaveConcurrent);
-		// @todo: Once GIsSavingPackage is reworked we should reinstore the saving flag here for the gc lock
-		// Passing in false here so that GIsSavingPackage is set to true on top of locking the GC
+		// @todo: Once UE::IsSavingPackage() is reworked we should reinstore the saving flag here for the gc lock
+		// Passing in false here so that UE::IsSavingPackage() is set to true on top of locking the GC
 		//FScopedSavingFlag IsSavingFlag(false);
 
 		// Concurrent Part

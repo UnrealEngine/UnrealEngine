@@ -572,7 +572,7 @@ TObjectPtr<UObject> FObjectPropertyBase::FindImportedObject( const FProperty* Pr
 			}
 		}
 		// If we still can't find it, try to load it. (Only try to load fully qualified names)
-		if(!Result && Dot && !GIsSavingPackage)
+		if(!Result && Dot && !UE::IsSavingPackage())
 		{
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE 
 			FSoftObjectPath Path(Text);

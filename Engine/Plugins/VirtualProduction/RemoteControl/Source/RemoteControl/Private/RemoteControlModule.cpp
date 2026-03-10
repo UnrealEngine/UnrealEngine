@@ -1262,7 +1262,7 @@ bool FRemoteControlModule::ResolveCall(const FString& ObjectPath, const FString&
 {
 	bool bSuccess = true;
 	FString ErrorText;
-	if (!GIsSavingPackage && !IsGarbageCollecting())
+	if (!UE::IsSavingPackage() && !IsGarbageCollecting())
 	{
 		// Resolve the object
 		UObject* Object = StaticFindObject(UObject::StaticClass(), nullptr, *ObjectPath);
@@ -1436,7 +1436,7 @@ bool FRemoteControlModule::ResolveObject(ERCAccess AccessType, const FString& Ob
 {
 	bool bSuccess = true;
 	FString ErrorText;
-	if (!GIsSavingPackage && !IsGarbageCollecting())
+	if (!UE::IsSavingPackage() && !IsGarbageCollecting())
 	{
 		// Resolve the object
 		UObject* Object = StaticFindObject(UObject::StaticClass(), nullptr, *ObjectPath);
@@ -1482,7 +1482,7 @@ bool FRemoteControlModule::ResolveObjectProperty(ERCAccess AccessType, UObject* 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRemoteControlModule::ResolveObjectProperty);
 	bool bSuccess = true;
 	FString ErrorText;
-	if (!GIsSavingPackage && !IsGarbageCollecting())
+	if (!UE::IsSavingPackage() && !IsGarbageCollecting())
 	{
 		if (Object)
 		{

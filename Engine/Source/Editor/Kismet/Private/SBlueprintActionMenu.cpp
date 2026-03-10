@@ -552,7 +552,7 @@ TSharedRef<FGraphActionListBuilderBase> SBlueprintActionMenu::OnGetActionList()
 	ContextMenuBuilder = MakeShared<FBlueprintActionMenuBuilder>(ConfigFlags);
 
 	// NOTE: cannot call GetGraphContextActions() during serialization and GC due to its use of FindObject()
-	if (!GIsSavingPackage && !IsGarbageCollecting() && FilterContext.Blueprints.Num() > 0)
+	if (!UE::IsSavingPackage() && !IsGarbageCollecting() && FilterContext.Blueprints.Num() > 0)
 	{
 		FBlueprintActionMenuUtils::MakeContextMenu(FilterContext, bIsContextSensitive, ContextTargetMask, *ContextMenuBuilder);
 	}

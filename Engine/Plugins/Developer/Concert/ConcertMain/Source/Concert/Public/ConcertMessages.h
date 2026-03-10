@@ -648,7 +648,7 @@ struct FConcertSession_CustomEvent : public FConcertEventData
 
 	virtual bool IsSafeToHandle() const override
 	{
-		return !(GIsSavingPackage || IsGarbageCollecting());
+		return !(UE::IsSavingPackage() || IsGarbageCollecting());
 	}
 
 	UPROPERTY(VisibleAnywhere, Category="Concert Custom Message")
@@ -669,7 +669,7 @@ struct FConcertSession_CustomRequest : public FConcertRequestData
 
 	virtual bool IsSafeToHandle() const override
 	{
-		return !(GIsSavingPackage || IsGarbageCollecting());
+		return !(UE::IsSavingPackage() || IsGarbageCollecting());
 	}
 
 	UPROPERTY(VisibleAnywhere, Category="Concert Custom Message")
@@ -690,7 +690,7 @@ struct FConcertSession_CustomResponse : public FConcertResponseData
 
 	virtual bool IsSafeToHandle() const override
 	{
-		return !(GIsSavingPackage || IsGarbageCollecting());
+		return !(UE::IsSavingPackage() || IsGarbageCollecting());
 	}
 
 	/** Set the internal Concert response code from the custom response code from the request handler */

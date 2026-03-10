@@ -59,7 +59,7 @@ public:
 			FString InObjectPathString = InObjectPath.ToString();
 			if (!InObjectPathString.StartsWith(TEXT("/")))
 			{
-				if (!GIsSavingPackage)
+				if (!UE::IsSavingPackage())
 				{
 					FTopLevelAssetPath FullPath = UClass::TryConvertShortTypeNameToPathName(UClass::StaticClass(), InObjectPathString);
 					if (FullPath.IsValid())
@@ -82,7 +82,7 @@ public:
 			else if (InObjectPathString.StartsWith(TEXT("/Script/")))
 			{
 				// We can't use FindObject while we're saving
-				if (!GIsSavingPackage)
+				if (!UE::IsSavingPackage())
 				{
 					check(FPackageName::IsValidObjectPath(InObjectPathString));
 					UClass* FoundClass = FindObject<UClass>(nullptr, *InObjectPathString);

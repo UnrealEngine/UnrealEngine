@@ -602,7 +602,7 @@ void UBlueprintGeneratedClass::GetAssetRegistryTags(FAssetRegistryTagsContext Co
 	 *
 	 * See UBlueprint::GetExtendedAssetRegistryTagsForSave.
 	 */
-	if (GIsSavingPackage && !IsRunningCookCommandlet())
+	if (UE::IsSavingPackage() && !IsRunningCookCommandlet())
 	{
 		if (AActor* BlueprintCDO = Cast<AActor>(GetDefaultObject(false)))
 		{

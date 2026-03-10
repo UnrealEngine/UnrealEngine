@@ -1951,7 +1951,7 @@ EMouseCursor::Type FEditorViewportClient::GetCursor(FViewport* InViewport,int32 
 	EMouseCursor::Type MouseCursor = EMouseCursor::Default;
 
 	// StaticFindObject is used lower down in this code, and that's not allowed while saving packages.
-	if ( GIsSavingPackage )
+	if ( UE::IsSavingPackage() )
 	{
 		return MouseCursor;
 	}

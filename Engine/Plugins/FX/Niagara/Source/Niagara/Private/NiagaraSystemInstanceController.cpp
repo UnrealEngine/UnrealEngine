@@ -327,7 +327,7 @@ void FNiagaraSystemInstanceController::AddReferencedObjects(FReferenceCollector&
 
 void FNiagaraSystemInstanceController::UpdateEmitterMaterials()
 {
-	check(IsInRenderingThread() || IsInGameThread() || IsAsyncLoading() || GIsSavingPackage); // Same restrictions as MIDs
+	check(IsInRenderingThread() || IsInGameThread() || IsAsyncLoading() || UE::IsSavingPackage()); // Same restrictions as MIDs
 
 	TArray<FMaterialOverride> NewEmitterMaterials;
 	if (SystemInstance)

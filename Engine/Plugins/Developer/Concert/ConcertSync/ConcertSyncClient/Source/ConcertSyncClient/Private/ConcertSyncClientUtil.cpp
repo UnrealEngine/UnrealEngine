@@ -113,7 +113,7 @@ bool CanPerformBlockingAction(const bool bBlockDuringInteraction)
 {
 	// GUndo is a crude check to make sure that we don't try and apply other transactions while the local user is making a change
 	const bool bIsInteracting = bBlockDuringInteraction && GUndo != nullptr;
-	return !(bIsInteracting || GIsSavingPackage || IsGarbageCollecting());
+	return !(bIsInteracting || UE::IsSavingPackage() || IsGarbageCollecting());
 }
 
 void UpdatePendingKillState(UObject* InObj, const bool bIsPendingKill)

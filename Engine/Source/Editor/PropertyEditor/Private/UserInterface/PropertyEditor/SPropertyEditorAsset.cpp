@@ -1012,7 +1012,7 @@ SPropertyEditorAsset::EActorReferenceState SPropertyEditorAsset::GetActorReferen
 
 void SPropertyEditorAsset::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
-	if( AssetThumbnail.IsValid() && !GIsSavingPackage && !IsGarbageCollecting() )
+	if( AssetThumbnail.IsValid() && !UE::IsSavingPackage() && !IsGarbageCollecting() )
 	{
 		// Ensure the thumbnail is up to date
 		FObjectOrAssetData Value;
@@ -1431,7 +1431,7 @@ FPropertyAccess::Result SPropertyEditorAsset::GetValue( FObjectOrAssetData& OutV
 {
 	// Potentially accessing the value while garbage collecting or saving the package could trigger a crash.
 	// so we fail to get the value when that is occurring.
-	if ( GIsSavingPackage || IsGarbageCollecting() )
+	if ( UE::IsSavingPackage() || IsGarbageCollecting() )
 	{
 		return FPropertyAccess::Fail;
 	}
