@@ -57,7 +57,7 @@ TSharedPtr<FJsonObject> UEditorAppToolset::CVarToJson(IConsoleObject* CVar)
 		}
 		else
 		{
-			check(false);
+			CVarData->SetStringField(TEXT("value"), Variable->GetDefaultValue());
 		}
 	}
 	return CVarData;
