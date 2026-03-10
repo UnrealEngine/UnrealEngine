@@ -166,6 +166,7 @@ void FMaterialInstanceDiffPanel::AddReferencedObjects(FReferenceCollector& Colle
 	Collector.AddReferencedObject(ExpressionPreviewMaterial);
 	Collector.AddReferencedObject(PreviewExpression);
 	Collector.AddReferencedObject(MaterialInstance);
+	Collector.AddReferencedObject(EditorProxy);
 }
 
 FString FMaterialInstanceDiffPanel::GetReferencerName() const

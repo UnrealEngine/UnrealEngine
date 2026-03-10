@@ -27,6 +27,9 @@
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SOverlay.h"
 #include "Materials/MaterialInstance.h"
+#include "MaterialEditor/MaterialEditorInstanceConstant.h"
+#include "MaterialEditorInstanceDetailCustomization.h"
+#include "Materials/MaterialInstanceConstant.h"
 
 #define LOCTEXT_NAMESPACE "SMaterialGraphDiff"
 
@@ -295,20 +298,6 @@ void SMaterialInstanceDiff::GenerateDifferencesList()
 	PrimaryDifferencesList.Empty();
 	RealDifferences.Empty();
 
-	const auto CreateDetailsView = []()
-	{
-		FDetailsViewArgs DetailsViewArgs;
-		DetailsViewArgs.bHideSelectionTip = true;
-		DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Hide;
-		DetailsViewArgs.bShowSectionSelector = true;
-		DetailsViewArgs.bAllowFavoriteSystem = true;
-		DetailsViewArgs.bShowScrollBar = true;
-		DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
-
-		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		return PropertyModule.CreateDetailView(DetailsViewArgs);
-	};
-
 	ModePanels.Add(DetailsMode, GenerateMaterialInstancePanel());
 
 	DifferencesTreeView->RebuildList();
@@ -335,10 +324,53 @@ void SMaterialInstanceDiff::OnCloseAssetEditor(UObject* Asset, EAssetEditorClose
 
 SMaterialInstanceDiff::FMaterialInstanceDiffControl SMaterialInstanceDiff::GenerateMaterialInstancePanel()
 {
-	const TSharedPtr<FDetailsDiffControl> NewDiffControl = MakeShared<FDetailsDiffControl>(PanelOld.MaterialInstance,
-																						   PanelNew.MaterialInstance,
+	// Create UMaterialEditorInstanceConstant proxies for each side so that ALL parameter types
+	// (including static switches and component masks) are visible in the details view.
+	// This is the same proxy object the Material Instance Editor uses to display parameters.
+	auto CreateEditorProxy = [](FMaterialInstanceDiffPanel& Panel) -> UMaterialEditorInstanceConstant*
+	{
+		UMaterialInstanceConstant* MIC = Cast<UMaterialInstanceConstant>(Panel.MaterialInstance);
+		if (!MIC)
+		{
+			return nullptr;
+		}
+
+		UMaterialEditorInstanceConstant* Proxy = NewObject<UMaterialEditorInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transactional);
+		Proxy->SetSourceInstance(MIC);
+		Panel.EditorProxy = Proxy;
+		return Proxy;
+	};
+
+	UMaterialEditorInstanceConstant* OldProxy = PanelOld.MaterialInstance ? CreateEditorProxy(PanelOld) : nullptr;
+	UMaterialEditorInstanceConstant* NewProxy = PanelNew.MaterialInstance ? CreateEditorProxy(PanelNew) : nullptr;
+
+	// Determine what objects to diff: use proxies when available, fall back to raw MaterialInstance
+	const UObject* OldDiffObject = OldProxy ? static_cast<UObject*>(OldProxy) : static_cast<UObject*>(PanelOld.MaterialInstance);
+	const UObject* NewDiffObject = NewProxy ? static_cast<UObject*>(NewProxy) : static_cast<UObject*>(PanelNew.MaterialInstance);
+
+	const TSharedPtr<FDetailsDiffControl> NewDiffControl = MakeShared<FDetailsDiffControl>(OldDiffObject,
+																						   NewDiffObject,
 																						   FOnDiffEntryFocused::CreateRaw(this, &SMaterialInstanceDiff::SetCurrentMode, DetailsMode),
 																						   true);
+
+	if (OldProxy && NewProxy)
+	{
+		// Register FMaterialInstanceParameterDetails on each details view so that parameters
+		// render with the same grouped UI as the Material Instance Editor.
+		auto RegisterMICCustomization = [](const TSharedRef<IDetailsView>& DetailsView, UMaterialEditorInstanceConstant* Proxy)
+		{
+			FOnGetDetailCustomizationInstance LayoutMICDetails = FOnGetDetailCustomizationInstance::CreateStatic(
+				&FMaterialInstanceParameterDetails::MakeInstance,
+				Proxy,
+				static_cast<SMaterialLayersFunctionsInstanceWrapper*>(nullptr),
+				FGetShowHiddenParameters());
+			DetailsView->RegisterInstancedCustomPropertyLayout(UMaterialEditorInstanceConstant::StaticClass(), LayoutMICDetails);
+			DetailsView->ForceRefresh();
+		};
+		RegisterMICCustomization(NewDiffControl->GetDetailsWidget(OldDiffObject), OldProxy);
+		RegisterMICCustomization(NewDiffControl->GetDetailsWidget(NewDiffObject), NewProxy);
+	}
+
 	NewDiffControl->EnableComments(DifferencesTreeView.ToWeakPtr());
 	NewDiffControl->GenerateTreeEntries(PrimaryDifferencesList, RealDifferences);
 
@@ -349,24 +381,22 @@ SMaterialInstanceDiff::FMaterialInstanceDiffControl SMaterialInstanceDiff::Gener
 
 	DiffDetailSplitter = SNew(SDetailsSplitter);
 
-	if (PanelOld.MaterialInstance)
+	if (OldDiffObject)
 	{
-		const UObject* OldMaterialInstance = PanelOld.MaterialInstance;
 		DiffDetailSplitter->AddSlot(
 			SDetailsSplitter::Slot()
 			.Value(0.5f)
-			.DetailsView(NewDiffControl->GetDetailsWidget(PanelOld.MaterialInstance))
-			.DifferencesWithRightPanel(NewDiffControl.ToSharedRef(), &FDetailsDiffControl::GetDifferencesWithRight, OldMaterialInstance)
+			.DetailsView(NewDiffControl->GetDetailsWidget(OldDiffObject))
+			.DifferencesWithRightPanel(NewDiffControl.ToSharedRef(), &FDetailsDiffControl::GetDifferencesWithRight, OldDiffObject)
 		);
 	}
-	if (PanelNew.MaterialInstance)
+	if (NewDiffObject)
 	{
-		const UObject* NewMaterialInstance = PanelNew.MaterialInstance;
 		DiffDetailSplitter->AddSlot(
 			SDetailsSplitter::Slot()
 			.Value(0.5f)
-			.DetailsView(NewDiffControl->GetDetailsWidget(PanelNew.MaterialInstance))
-			.DifferencesWithRightPanel(NewDiffControl.ToSharedRef(), &FDetailsDiffControl::GetDifferencesWithRight, NewMaterialInstance)
+			.DetailsView(NewDiffControl->GetDetailsWidget(NewDiffObject))
+			.DifferencesWithRightPanel(NewDiffControl.ToSharedRef(), &FDetailsDiffControl::GetDifferencesWithRight, NewDiffObject)
 		);
 	}
 

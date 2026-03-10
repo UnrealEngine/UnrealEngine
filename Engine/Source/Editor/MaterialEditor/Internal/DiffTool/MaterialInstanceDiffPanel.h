@@ -13,6 +13,7 @@ class SMaterialEditor3DPreviewViewport;
 class UMaterial;
 class UMaterialExpression;
 class UMaterialInstance;
+class UMaterialEditorInstanceConstant;
 
 struct FRevisionInfo;
 
@@ -38,6 +39,9 @@ struct FMaterialInstanceDiffPanel : public FGCObject
 	TObjectPtr<UMaterialExpression> PreviewExpression = nullptr;
 
 	TObjectPtr<UMaterialInstance> MaterialInstance = nullptr;
+
+	/** Editor proxy used by the diff tool to display all parameters (including static switches) */
+	TObjectPtr<UMaterialEditorInstanceConstant> EditorProxy = nullptr;
 
 	/** Revision information for this MaterialInstance */
 	FRevisionInfo RevisionInfo;
