@@ -15,6 +15,17 @@
 class ACompositeActor;
 class UWorld;
 
+/** Describes the intent of a rendering state change propagated to layers. */
+enum class ECompositeStateChangeType : uint8
+{
+	/** Show meshes, register primitives (activate rendering). */
+	Activate,
+	/** Hide meshes, unregister primitives (deactivate rendering). */
+	Deactivate,
+	/** Restore mesh visibility, unregister primitives (removal/destruction cleanup). */
+	Release
+};
+
 /** Base class for defining a composite layer object, and its associated render proxy. */
 UCLASS(MinimalAPI, Abstract, EditInlineNew)
 class UCompositeLayerBase : public UCompositePassBase
@@ -44,12 +55,11 @@ public:
 	*/
 	UE_API virtual void OnEndOfFrameUpdate(UWorld* InWorld) {}
 
-	/**
-	* Called when composite actor rendering state changes.
+	/** Called when composite actor rendering state changes.
 	* 
-	* @param bApply - Apply or remove external rendering state.
+	* @param ChangeType - Activation, deactivation or release state.
 	*/
-	UE_API virtual void OnRenderingStateChange(bool bApply) {}
+	UE_API virtual void OnRenderingStateChange(ECompositeStateChangeType ChangeType) {}
 
 	/**
 	* Called when the layer is removed or composite actor is destroyed.

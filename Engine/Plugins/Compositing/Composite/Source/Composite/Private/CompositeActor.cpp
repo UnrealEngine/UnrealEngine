@@ -356,7 +356,7 @@ void ACompositeActor::PostRegisterAllComponents()
 
 	if (IsRendering())
 	{
-		PropagateStateChange(true);
+		PropagateStateChange(ECompositeStateChangeType::Activate);
 	}
 }
 
@@ -370,12 +370,9 @@ void ACompositeActor::UnregisterAllComponents(bool bForReregister)
 	{
 		return;
 	}
-	
-	// We don't want to hide meshes upon deletion
-	TGuardValue<bool> Guard(UCompositeLayerPlate::GControlMeshVisibility, false);
 
 	// State removal is done without any conditions to prevent stale state
-	PropagateStateChange(false);
+	PropagateStateChange(ECompositeStateChangeType::Release);
 }
 
 void ACompositeActor::PostUnregisterAllComponents()
@@ -616,7 +613,7 @@ void ACompositeActor::SetIsTemporarilyHiddenInEditor(bool bIsHidden)
 {
 	Super::SetIsTemporarilyHiddenInEditor(bIsHidden);
 
-	PropagateStateChange(IsRendering());
+	PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate);
 }
 
 bool ACompositeActor::ShouldTickIfViewportsOnly() const
@@ -645,13 +642,13 @@ void ACompositeActor::SetActive(bool bInActive)
 				if (Actor && Actor != this)
 				{
 					Actor->bIsActive = false;
-					Actor->PropagateStateChange(false);
+					Actor->PropagateStateChange(ECompositeStateChangeType::Deactivate);
 				}
 			}
 		}
 	}
 
-	PropagateStateChange(IsRendering());
+	PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate);
 
 	// Update the view projection matrix sent to the material parameter collection when changing which actor is active.
 	if (bIsActive && IsValid(ViewProjectionComponent))
@@ -669,7 +666,7 @@ void ACompositeActor::SetEnabled(bool bInEnabled)
 {
 	bIsEnabled = bInEnabled;
 
-	PropagateStateChange(IsRendering());
+	PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate);
 }
 
 FComponentReference& ACompositeActor::GetCamera()
@@ -899,18 +896,18 @@ bool ACompositeActor::IsInVPRole() const
 	return !VPRole.IsValid() || (VPRolesSubsystem && VPRolesSubsystem->HasActiveRole(VPRole));
 }
 
-void ACompositeActor::PropagateStateChange(bool bApply)
+void ACompositeActor::PropagateStateChange(ECompositeStateChangeType ChangeType)
 {
 	for (TObjectPtr<UCompositeLayerBase>& Layer : CompositeLayers)
 	{
 		if (IsValid(Layer))
 		{
-			Layer->OnRenderingStateChange(bApply);
+			Layer->OnRenderingStateChange(ChangeType);
 		}
 	}
 
 	// Remove state case
-	if (!bApply)
+	if (ChangeType != ECompositeStateChangeType::Activate)
 	{
 		if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
 		{

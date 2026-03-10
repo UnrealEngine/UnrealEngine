@@ -51,7 +51,7 @@ public:
 
 	UE_API virtual void OnRemoved(ACompositeActor* LastOwner) override;
 
-	UE_API virtual void OnRenderingStateChange(bool bApply) override;
+	UE_API virtual void OnRenderingStateChange(ECompositeStateChangeType ChangeType) override;
 
 	/** Set the enabled state. */
 	UE_API virtual void SetEnabled(bool bInEnabled) override;
@@ -182,13 +182,8 @@ private:
 	/** Update the (media) texture on a primitive component. */
 	void UpdatePrimitiveComponent(UPrimitiveComponent& InPrimitiveComponent) const;
 
-	/**
-	* Apply (or remove) state to activate (or deactivate) the built-in custom render pass for composite meshes.
-	* 
-	* @param bApply Apply or remove external rendering state.
-	* @param SourceWorld Optional source world to find the composite subsystem
-	*/
-	void PropagateStateChange(bool bApply, const UWorld* SourceWorld) const;
+	/** Propagate rendering state change to composite meshes. */
+	void PropagateStateChange(ECompositeStateChangeType ChangeType, const UWorld* SourceWorld) const;
 
 	/** Convenience function verify if the composite mesh actor is already in use by another layer. */
 	bool IsCompositeMeshActorAlreadyInUse(TSoftObjectPtr<AActor> InCompositeMeshActor) const;

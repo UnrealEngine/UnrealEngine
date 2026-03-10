@@ -214,12 +214,8 @@ public:
 	UE_API bool IsInVPRole() const;
 
 private:
-	/**
-	* Propagate rendering state changes to layers and the composite core subsystem.
-	* 
-	* @param bApply - Apply or remove external rendering state.
-	*/
-	void PropagateStateChange(bool bApply);
+	/** Propagate rendering state changes to layers and the composite core subsystem. */
+	void PropagateStateChange(ECompositeStateChangeType ChangeType);
 
 	/** Layer-managed scene capture components. */
 	UPROPERTY()

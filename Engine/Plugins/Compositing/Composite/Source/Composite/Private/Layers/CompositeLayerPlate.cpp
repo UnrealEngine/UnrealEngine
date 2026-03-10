@@ -48,8 +48,18 @@ namespace UE
 	{
 		namespace Private
 		{
-			/** Convenience function to handle state on removed composite meshes. */
-			static void HandleRemovedCompositeMeshes(TConstArrayView<TSoftObjectPtr<AActor>> InPreEditMeshes, TConstArrayView<TSoftObjectPtr<AActor>> InPostEditMeshes, bool bRestoreVisibility)
+			/** Set visibility on a primitive component, guarded to avoid unnecessary Modify() calls. */
+			static void SetCompositeMeshVisibility(UPrimitiveComponent& InPrimitive, bool bNewVisibility)
+			{
+				if (InPrimitive.GetVisibleFlag() != bNewVisibility)
+				{
+					InPrimitive.Modify();
+					InPrimitive.SetVisibility(bNewVisibility);
+				}
+			}
+
+			/** Convenience function to handle state on removed composite meshes. Restores visibility when GControlMeshVisibility is enabled. */
+			static void HandleRemovedCompositeMeshes(TConstArrayView<TSoftObjectPtr<AActor>> InPreEditMeshes, TConstArrayView<TSoftObjectPtr<AActor>> InPostEditMeshes)
 			{
 				for (const TSoftObjectPtr<AActor>& PreEditMesh : InPreEditMeshes)
 				{
@@ -68,10 +78,9 @@ namespace UE
 							{
 								PrimitiveComponent->RemoveUserDataOfClass(UCompositeAssetUserData::StaticClass());
 
-								if (bRestoreVisibility)
+								if (UCompositeLayerPlate::GControlMeshVisibility)
 								{
-									constexpr bool bNewVisibility = true;
-									PrimitiveComponent->SetVisibility(true);
+									SetCompositeMeshVisibility(*PrimitiveComponent, true);
 								}
 							}
 						}
@@ -80,10 +89,26 @@ namespace UE
 			}
 
 			/** Convenience function to remove all composite asset user data from tracked mesh actors. */
-			static void RemoveCompositeAllAssetUserData(TConstArrayView<TSoftObjectPtr<AActor>> InPreEditMeshes)
+			static void RemoveCompositeAllAssetUserData(TConstArrayView<TSoftObjectPtr<AActor>> InMeshes)
 			{
-				constexpr bool bRestoreVisibility = false;
-				HandleRemovedCompositeMeshes(InPreEditMeshes, {}, bRestoreVisibility);
+				for (const TSoftObjectPtr<AActor>& Mesh : InMeshes)
+				{
+					if (!Mesh.IsValid())
+					{
+						continue;
+					}
+
+					for (UActorComponent* Component : Mesh->GetComponents())
+					{
+						if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+						{
+							if (IsValid(PrimitiveComponent))
+							{
+								PrimitiveComponent->RemoveUserDataOfClass(UCompositeAssetUserData::StaticClass());
+							}
+						}
+					}
+				}
 			}
 
 			/** Return the texture size, depending on the texture type. */
@@ -143,8 +168,8 @@ UCompositeLayerPlate::~UCompositeLayerPlate() = default;
 void UCompositeLayerPlate::SetEnabled(bool bInEnabled)
 {
 	Super::SetEnabled(bInEnabled);
-	
-	PropagateStateChange(bInEnabled, GetWorld());
+
+	PropagateStateChange(bInEnabled ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate, GetWorld());
 }
 
 void UCompositeLayerPlate::Tick(float DeltaTime)
@@ -232,16 +257,12 @@ void UCompositeLayerPlate::OnRemoved(ACompositeActor* LastOwner)
 
 	TryCloseMediaProfileSource();
 
-	// We don't want to hide meshes upon deletion
-	TGuardValue<bool> Guard(GControlMeshVisibility, false);
-
-	constexpr bool bApply = false;
-	PropagateStateChange(bApply, LastOwner ? LastOwner->GetWorld() : nullptr);
+	PropagateStateChange(ECompositeStateChangeType::Release, LastOwner ? LastOwner->GetWorld() : nullptr);
 }
 
-void UCompositeLayerPlate::OnRenderingStateChange(bool bApply)
+void UCompositeLayerPlate::OnRenderingStateChange(ECompositeStateChangeType ChangeType)
 {
-	PropagateStateChange(bApply, GetWorld());
+	PropagateStateChange(ChangeType, GetWorld());
 }
 
 void UCompositeLayerPlate::BeginDestroy()
@@ -268,10 +289,10 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerPlate::GetCompositeMeshes() 
 void UCompositeLayerPlate::SetCompositeMeshes(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes)
 {
 	// First, we untrack current meshes
-	UE::Composite::Private::HandleRemovedCompositeMeshes(CompositeMeshes, InCompositeMeshes, GControlMeshVisibility);
+	UE::Composite::Private::HandleRemovedCompositeMeshes(CompositeMeshes, InCompositeMeshes);
 
 	CompositeMeshes = MoveTemp(InCompositeMeshes);
-	
+
 	UpdateCompositeMeshes();
 }
 
@@ -369,7 +390,7 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 		if (bChangeWasRemoval)
 		{
-			UE::Composite::Private::HandleRemovedCompositeMeshes(PreEditCompositeMeshes, CompositeMeshes, GControlMeshVisibility);
+			UE::Composite::Private::HandleRemovedCompositeMeshes(PreEditCompositeMeshes, CompositeMeshes);
 		}
 		else
 		{
@@ -393,6 +414,9 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 				}
 			}
 		}
+
+		// Note: While relying on tick would yield the same result, we want to capture the holdout state change in transactions.
+		TryRegisterCompositePrimitives(GetPrimitives());
 
 		PreEditCompositeMeshes.Reset();
 	}
@@ -933,9 +957,9 @@ void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimi
 	}
 }
 
-void UCompositeLayerPlate::PropagateStateChange(bool bApply, const UWorld* SourceWorld) const
+void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType ChangeType, const UWorld* SourceWorld) const
 {
-	if (bApply && IsRendering())
+	if (ChangeType == ECompositeStateChangeType::Activate && IsRendering())
 	{
 		if (CompositeMeshes.IsEmpty())
 		{
@@ -951,10 +975,7 @@ void UCompositeLayerPlate::PropagateStateChange(bool bApply, const UWorld* Sourc
 		{
 			for (UPrimitiveComponent* Primitive : Primitives)
 			{
-				Primitive->Modify();
-
-				constexpr bool bNewVisibility = true;
-				Primitive->SetVisibility(bNewVisibility);
+				UE::Composite::Private::SetCompositeMeshVisibility(*Primitive, true);
 			}
 		}
 
@@ -1000,17 +1021,24 @@ void UCompositeLayerPlate::PropagateStateChange(bool bApply, const UWorld* Sourc
 
 			if (GControlMeshVisibility)
 			{
-				TSet<UPrimitiveComponent*> UsedPrimitives = GetPrimitivesUsedByOtherActors();
-
-				for (UPrimitiveComponent* Primitive : Primitives)
+				if (ChangeType == ECompositeStateChangeType::Release)
 				{
-					// Only make a primitive invisible if it's not already used by another composite actor
-					if (!UsedPrimitives.Contains(Primitive))
+					for (UPrimitiveComponent* Primitive : Primitives)
 					{
-						Primitive->Modify();
+						UE::Composite::Private::SetCompositeMeshVisibility(*Primitive, true);
+					}
+				}
+				else
+				{
+					TSet<UPrimitiveComponent*> UsedPrimitives = GetPrimitivesUsedByOtherActors();
 
-						constexpr bool bNewVisibility = false;
-						Primitive->SetVisibility(bNewVisibility);
+					for (UPrimitiveComponent* Primitive : Primitives)
+					{
+						// Only make a primitive invisible if it's not already used by another composite actor
+						if (!UsedPrimitives.Contains(Primitive))
+						{
+							UE::Composite::Private::SetCompositeMeshVisibility(*Primitive, false);
+						}
 					}
 				}
 			}
