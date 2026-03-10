@@ -481,6 +481,16 @@ namespace UnrealBuildTool
 
 				AddAutomationProjects(AllGameProjects, Logger);
 
+				// All projects must be C# here - if they're not, this is a bug and should be fixed.
+				IEnumerable<VCSharpProjectFile> CSharpProjects = AllProjectFiles.Cast<VCSharpProjectFile>();
+				List<string> SolutionConfigurations =
+				[.. CSharpProjects
+					.SelectMany(x => x.Configurations)
+					.Distinct(StringComparer.OrdinalIgnoreCase)
+					// VS will order the solution configurations alphabetically
+					.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+				];
+
 				using (Timeline.ScopeEvent("Writing automation project files", Logger))
 				{
 					string SolutionFileName = $"Automation_{PrimaryProjectName}.sln";
@@ -491,6 +501,8 @@ namespace UnrealBuildTool
 					SolutionBuilder.WriteProjects();
 
 					SolutionBuilder.WriteGlobalStart();
+					SolutionBuilder.WriteSolutionConfigurationPlatformsForCSharpOnlySolution(SolutionConfigurations);
+					SolutionBuilder.WriteProjectConfigurationPlatformsForCSharpOnlySolution(SolutionConfigurations);
 					SolutionBuilder.WriteSolutionProperties();
 					SolutionBuilder.WriteNestedProjects();
 					SolutionBuilder.WriteGlobalEnd();

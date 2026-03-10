@@ -186,6 +186,48 @@ internal sealed class VisualStudioSolutionBuilder
 		_sb.AppendLine("	EndGlobalSection");
 	}
 
+	public void WriteSolutionConfigurationPlatformsForCSharpOnlySolution(List<string> solutionConfigurations)
+	{
+		_sb.AppendLine("	GlobalSection(SolutionConfigurationPlatforms) = preSolution");
+
+		foreach (string solutionConfiguration in solutionConfigurations)
+		{
+			string combination = $"{solutionConfiguration}|Any CPU";
+			_sb.AppendLine($"		{combination} = {combination}");
+		}
+
+		_sb.AppendLine("	EndGlobalSection");
+	}
+
+	public void WriteProjectConfigurationPlatformsForCSharpOnlySolution(List<string> solutionConfigurations)
+	{
+		_sb.AppendLine("	GlobalSection(ProjectConfigurationPlatforms) = postSolution");
+
+		foreach (VCSharpProjectFile project in _allProjectFiles.Cast<VCSharpProjectFile>())
+		{
+			foreach (string solutionConfiguration in solutionConfigurations)
+			{
+				MSBuildProjectContext projectContext = project.GetMatchingProjectContextForCSharp(bPreferBuildByDefault: true, solutionConfiguration);
+
+				// Write the solution mapping (e.g.  "{4232C52C-680F-4850-8855-DC39419B5E9B}.Debug|iOS.ActiveCfg = iOS_Debug|Win32")
+				string guid = FormatGuid(project.ProjectGUID);
+				string configAndPlatformName = $"{solutionConfiguration}|Any CPU";
+
+				_sb.AppendLine($"		{guid}.{configAndPlatformName}.ActiveCfg = {projectContext.Name}");
+				if (projectContext.bBuildByDefault)
+				{
+					_sb.AppendLine($"		{guid}.{configAndPlatformName}.Build.0 = {projectContext.Name}");
+					if (projectContext.bDeployByDefault)
+					{
+						_sb.AppendLine($"		{guid}.{configAndPlatformName}.Deploy.0 = {projectContext.Name}");
+					}
+				}
+			}
+		}
+
+		_sb.AppendLine("	EndGlobalSection");
+	}
+
 	public void WriteUnrealVs(HashSet<UnrealTargetPlatform> validPlatforms)
 	{
 		const string UnrealVSGuid = "ddbf523f-7eb6-4887-bd51-85a714ff87eb";

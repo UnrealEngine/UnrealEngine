@@ -182,7 +182,21 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 	}
 
 	/// <inheritdoc/>
-	public override MSBuildProjectContext? GetMatchingProjectContext(TargetType SolutionTarget, UnrealTargetConfiguration SolutionConfiguration, UnrealTargetPlatform SolutionPlatform, PlatformProjectGeneratorCollection PlatformProjectGenerators, UnrealArch? Architecture, ILogger Logger)
+	public override MSBuildProjectContext? GetMatchingProjectContext(
+		TargetType SolutionTarget,
+		UnrealTargetConfiguration SolutionConfiguration,
+		UnrealTargetPlatform SolutionPlatform,
+		PlatformProjectGeneratorCollection PlatformProjectGenerators,
+		UnrealArch? Architecture,
+		ILogger Logger)
+	{
+		bool bPreferBuildByDefault = SolutionTarget == TargetType.Game || SolutionTarget == TargetType.Editor;
+		return GetMatchingProjectContextForCSharp(bPreferBuildByDefault, SolutionConfiguration.ToString());
+	}
+
+	public MSBuildProjectContext GetMatchingProjectContextForCSharp(
+		bool bPreferBuildByDefault,
+		string SolutionConfiguration)
 	{
 		// Find the matching platform name
 		string ProjectPlatformName;
@@ -197,9 +211,9 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 
 		// Find the matching configuration
 		string ProjectConfigurationName;
-		if (_configurations.Contains(SolutionConfiguration.ToString()))
+		if (_configurations.Contains(SolutionConfiguration))
 		{
-			ProjectConfigurationName = SolutionConfiguration.ToString();
+			ProjectConfigurationName = SolutionConfiguration;
 		}
 		else if (_configurations.Contains("Development"))
 		{
@@ -211,11 +225,7 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 		}
 
 		// Figure out whether to build it by default
-		bool bBuildByDefault = ShouldBuildByDefaultForSolutionTargets;
-		if (SolutionTarget == TargetType.Game || SolutionTarget == TargetType.Editor)
-		{
-			bBuildByDefault = true;
-		}
+		bool bBuildByDefault = ShouldBuildByDefaultForSolutionTargets || bPreferBuildByDefault;
 
 		// Create the context
 		return new MSBuildProjectContext(ProjectConfigurationName, ProjectPlatformName) { bBuildByDefault = bBuildByDefault };
