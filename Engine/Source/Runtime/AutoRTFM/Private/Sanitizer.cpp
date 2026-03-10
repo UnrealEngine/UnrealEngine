@@ -53,17 +53,29 @@ struct AUTORTFM_DISABLE_NO_SANITIZE FOSAllocator
 };
 static_assert(Allocator<FOSAllocator>);
 
+// Maximum number of closed write entries stored in a single conflict report.
+// If more are found, the report will note how many were omitted.
+static constexpr size_t MaxReportedClosedWrites = 4;
+
 struct AUTORTFM_DISABLE_NO_SANITIZE FSanitizer
 {
 	using FCallstackTree = TCallstackTree<FOSAllocator>;
 
 	struct FConflictingWrite
 	{
-		autortfm_log_severity const Severity;
-		void* const Ptr;
-		size_t const Size;
-		FCallstackTree::FCallstack const OpenWriteCallstack;
-		FCallstackTree::FCallstack const ClosedWriteCallstack;
+		struct FClosedWriteEntry
+		{
+			FInterval Interval;
+			FCallstackTree::FCallstack Callstack;
+		};
+
+		autortfm_log_severity Severity;
+		void* Ptr;
+		size_t Size;
+		FCallstackTree::FCallstack OpenWriteCallstack;
+		FClosedWriteEntry ClosedWrites[MaxReportedClosedWrites];
+		size_t NumClosedWrites = 0;    // entries stored in ClosedWrites[]
+		size_t TotalClosedWrites = 0;  // total found (may exceed MaxReportedClosedWrites)
 
 		// Report the conflicting write, aborting the application if severity is autortfm_log_fatal.
 		// As logging the conflicting write may call back into autortfm_sanitizer_open_write(), this
@@ -104,21 +116,6 @@ private:
 		TClosedWriteTree ClosedWrites;
 	};
 
-	struct FCallstackPair
-	{
-		FCallstackTree::FHandle Open;
-		FCallstackTree::FHandle Closed;
-
-		struct FHasher
-		{
-			size_t operator()(FCallstackPair Pair) const
-			{
-				return (static_cast<size_t>(Pair.Open) << 32) | static_cast<size_t>(Pair.Closed);
-			}
-		};
-		bool operator==(const FCallstackPair&) const = default;
-	};
-
 	static FSanitizer* Instance;
 
 	void PopTransaction(TransactionID ID);
@@ -127,7 +124,7 @@ private:
 
 	FTransaction* CurrentTransaction = nullptr;
 	FCallstackTree CallstackTree;
-	std::unordered_set<FCallstackPair, FCallstackPair::FHasher> ReportedCallstacks;
+	std::unordered_set<FCallstackTree::FHandle> ReportedCallstacks;
 	size_t NumIssues = 0;
 };
 
@@ -256,34 +253,62 @@ void FSanitizer::AbortTransaction(TransactionID ID)
 		return nullptr;
 	}
 
+	// Fast check: does any closed write overlap the open write range?
+	// This avoids constructing FClosedWriteEntry on the stack for the common no-collision case.
+	bool bHasOverlap = false;
+	for (FTransaction* Transaction = CurrentTransaction; Transaction && !bHasOverlap; Transaction = Transaction->Parent)
+	{
+		bHasOverlap = Transaction->ClosedWrites.Overlaps(Ptr, Size);
+	}
+
+	if (AUTORTFM_LIKELY(!bHasOverlap))
+	{
+		return nullptr;
+	}
+
+	// Collision found — gather all closed writes that overlap the open write range.
+	size_t NumClosedWrites = 0;
+	size_t TotalClosedWrites = 0;
+	FConflictingWrite::FClosedWriteEntry ClosedWrites[MaxReportedClosedWrites];
+
 	for (FTransaction* Transaction = CurrentTransaction; Transaction; Transaction = Transaction->Parent)
 	{
-		// TODO(SOL-8992): TIntervalTree::Get() may incorrectly return
-		// null if the queried interval starts outside of an interval added by
-		// TIntervalTree::Insert() but still overlaps an inserted interval.
-		// Fix this.
-		if (FCallstackTree::FHandle const* const ClosedWriteCallstack = Transaction->ClosedWrites.Get(Ptr, Size);
-			AUTORTFM_UNLIKELY(ClosedWriteCallstack))
+		for (TClosedWriteTree::FIntervalAndData Entry : Transaction->ClosedWrites.Get(Ptr, Size))
 		{
-			autortfm_log_severity const Severity = (Mode == Sanitizer::EMode::Error) ? autortfm_log_error : autortfm_log_warn;
-
-			FCallstackTree::FHandle const OpenWriteCallstack = GetCallstackHandle(ProgramCounter);
-			if (Severity == autortfm_log_warn)
+			if (NumClosedWrites < MaxReportedClosedWrites)
 			{
-				if (!ReportedCallstacks.emplace(OpenWriteCallstack, *ClosedWriteCallstack).second)
-				{
-					break;  // Already reported
-				}
+				ClosedWrites[NumClosedWrites] = {Entry.Interval, CallstackTree.Get(Entry.Data)};
+				NumClosedWrites++;
 			}
-
-			NumIssues++;
-
-			return New<FOSAllocator, FConflictingWrite>(
-				Severity, Ptr, Size, CallstackTree.Get(OpenWriteCallstack), CallstackTree.Get(*ClosedWriteCallstack));
+			TotalClosedWrites++;
 		}
 	}
 
-	return nullptr;
+	const autortfm_log_severity Severity = (Mode == Sanitizer::EMode::Error) ? autortfm_log_error : autortfm_log_warn;
+	FCallstackTree::FHandle const OpenHandle = GetCallstackHandle(ProgramCounter);
+
+	if (Severity == autortfm_log_warn)
+	{
+		if (!ReportedCallstacks.emplace(OpenHandle).second)
+		{
+			return nullptr;  // Already reported for this open write site
+		}
+	}
+
+	NumIssues++;
+
+	FConflictingWrite* Result = New<FOSAllocator, FConflictingWrite>();
+	Result->Severity = Severity;
+	Result->Ptr = Ptr;
+	Result->Size = Size;
+	Result->OpenWriteCallstack = CallstackTree.Get(OpenHandle);
+	Result->NumClosedWrites = NumClosedWrites;
+	Result->TotalClosedWrites = TotalClosedWrites;
+	for (size_t I = 0; I < NumClosedWrites; I++)
+	{
+		Result->ClosedWrites[I] = ClosedWrites[I];
+	}
+	return Result;
 }
 
 void FSanitizer::ClosedWrite(TransactionID ID, void* Ptr, size_t Size, void* ProgramCounter)
@@ -339,16 +364,56 @@ void FSanitizer::FConflictingWrite::Report() const
 	AUTORTFM_LOG_AT_SEVERITY(Severity, "This may lead to memory corruption if the transaction is aborted.");
 	AUTORTFM_LOG_AT_SEVERITY(Severity, "");
 
-	if (!ClosedWriteCallstack.IsEmpty())
+	if (TotalClosedWrites == 0)
 	{
-		AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: The last transactional write to this address was at:");
-		GExternAPI.LogCallstack(Severity, ClosedWriteCallstack.Num(), &ClosedWriteCallstack.Front());
-		AUTORTFM_LOG_AT_SEVERITY(Severity, "");
+		if (!bRecordClosedWriteCallstacks)
+		{
+			AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: Transactional write callstack recording is not enabled.");
+			AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: Enable to see callstack of the last closed write.");
+		}
 	}
-	else if (!bRecordClosedWriteCallstacks)
+	else if (TotalClosedWrites == 1)
 	{
-		AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: Transactional write callstack recording is not enabled.");
-		AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: Enable to see callstack of the last closed write.");
+		// Single closed write — use the familiar format.
+		const FClosedWriteEntry& Entry = ClosedWrites[0];
+		if (!Entry.Callstack.IsEmpty())
+		{
+			AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: The last transactional write to this address was at:");
+			GExternAPI.LogCallstack(Severity, Entry.Callstack.Num(), &Entry.Callstack.Front());
+			AUTORTFM_LOG_AT_SEVERITY(Severity, "");
+		}
+		else if (!bRecordClosedWriteCallstacks)
+		{
+			AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: Transactional write callstack recording is not enabled.");
+			AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: Enable to see callstack of the last closed write.");
+		}
+	}
+	else
+	{
+		// Multiple closed writes — numbered list.
+		AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: %zu conflicting transactional write(s):", TotalClosedWrites);
+		for (size_t I = 0; I < NumClosedWrites; I++)
+		{
+			const FClosedWriteEntry& Entry = ClosedWrites[I];
+			AUTORTFM_LOG_AT_SEVERITY(Severity, "");
+			AUTORTFM_LOG_AT_SEVERITY(
+				Severity, "  [%zu] 0x%zx bytes at %p:", I + 1, Entry.Interval.Size(), reinterpret_cast<void*>(Entry.Interval.Start));
+			if (!Entry.Callstack.IsEmpty())
+			{
+				GExternAPI.LogCallstack(Severity, Entry.Callstack.Num(), &Entry.Callstack.Front());
+			}
+			else if (!bRecordClosedWriteCallstacks)
+			{
+				AUTORTFM_LOG_AT_SEVERITY(Severity, "  <callstack recording not enabled>");
+			}
+		}
+		if (TotalClosedWrites > MaxReportedClosedWrites)
+		{
+			AUTORTFM_LOG_AT_SEVERITY(Severity, "");
+			AUTORTFM_LOG_AT_SEVERITY(
+				Severity, "  ... and %zu more conflicting write(s).", TotalClosedWrites - MaxReportedClosedWrites);
+		}
+		AUTORTFM_LOG_AT_SEVERITY(Severity, "");
 	}
 
 	AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: The open write was at:");

@@ -13,6 +13,9 @@ namespace AutoRTFM
 // A half-open address interval [Start, End).
 struct FInterval final
 {
+	// Default constructor - leaves Start and End uninitialized.
+	FInterval() = default;
+
 	// Constructs an interval with explicit start and end addresses.
 	constexpr FInterval(uintptr_t Start, uintptr_t End) : Start{Start}, End{End} {}
 

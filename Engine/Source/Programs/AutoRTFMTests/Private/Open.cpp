@@ -854,6 +854,43 @@ TEST_CASE("Open.Collision")
         });
     }
 
+    SECTION("Multiple closed writes, single spanning open write")
+    {
+        // Write to Array[0] and Array[2] transactionally (separate intervals),
+        // then do an open write spanning the whole array.
+        int Array[4] = {};
+        AutoRTFM::Transact([&]
+        {
+            Array[0] = 1;
+            Array[2] = 2;
+            AutoRTFM::Open([&]
+            {
+                SafeToAssignTo = 10;
+                WRITE_THAT_CAUSES_COLLISION(memset(Array, 0, sizeof(Array)));
+                SafeToAssignTo = 20;
+            });
+        });
+
+        REQUIRE(WarningContext.HasWarningSubstring("conflicting transactional write(s)"));
+    }
+
+    SECTION("Partial overlap, open write starts before closed write")
+    {
+        // Write to Array[1..2] transactionally, then do an open write to Array[0..1]
+        // which starts before the closed interval (the SOL-8992 scenario).
+        int Array[4] = {};
+        AutoRTFM::Transact([&]
+        {
+            Array[1] = 42;
+            AutoRTFM::Open([&]
+            {
+                SafeToAssignTo = 10;
+                WRITE_THAT_CAUSES_COLLISION(memset(&Array[0], 0, 2 * sizeof(int))); // write to Array[0..1]
+                SafeToAssignTo = 20;
+            });
+        });
+    }
+
     if (LineThatPerformsConflictingWrite > 0)
     {
         REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));

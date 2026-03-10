@@ -16,10 +16,12 @@ namespace AutoRTFM
 {
 
 // TIntervalTree tracks a set of non-overlapping memory intervals, each associated with a
-// data value of type DataTypeIn, using a red-black tree. Intervals are stored as [Start, End)
-// and intervals that touch at their endpoints are merged into a single interval on insert,
-// retaining the data of the existing interval.
+// data value of type DataTypeIn, using a red-black tree. Intervals are stored as [Start, End).
+// On insert, the new interval takes ownership of its address range:
+//   - Overlapping or adjacent intervals with the same data are merged.
+//   - Overlapping intervals with different data are trimmed, split, or deleted.
 template <typename DataTypeIn, Allocator Allocator = FAllocator>
+requires std::equality_comparable<DataTypeIn>
 struct AUTORTFM_DISABLE_NO_SANITIZE TIntervalTree final
 {
 private:
@@ -34,28 +36,21 @@ public:
 	TIntervalTree& operator=(const TIntervalTree&) = delete;
 
 	// Inserts the interval [Address, Address+Size) with the given data into the tree.
-	// If the new interval is adjacent to an existing interval, the two are merged and
-	// the existing interval's data is retained.
-	// Returns false if the interval overlaps (but is not adjacent to) an existing interval.
-	bool Insert(const void* const Address, const size_t Size, DataType&& Data)
+	// The new interval takes ownership of its address range:
+	//   - Overlapping or adjacent same-data intervals are merged into one.
+	//   - Overlapping different-data intervals are trimmed, split, or deleted to make room.
+	void Insert(const void* const Address, const size_t Size, DataType&& Data)
 	{
-		return Insert(FInterval{Address, Size}, std::move(Data));
+		Insert(FInterval{Address, Size}, std::move(Data));
 	}
 
 	// Inserts the interval [Address, Address+Size) with the given data into the tree.
-	// If the new interval is adjacent to an existing interval, the two are merged and
-	// the existing interval's data is retained.
-	// Returns false if the interval overlaps (but is not adjacent to) an existing interval.
-	bool Insert(const void* const Address, const size_t Size, const DataType& Data)
+	// The new interval takes ownership of its address range:
+	//   - Overlapping or adjacent same-data intervals are merged into one.
+	//   - Overlapping different-data intervals are trimmed, split, or deleted to make room.
+	void Insert(const void* const Address, const size_t Size, const DataType& Data)
 	{
-		return Insert(FInterval{Address, Size}, Data);
-	}
-
-	// Returns a pointer to the data associated with the stored interval that contains
-	// [Address, Address+Size), or nullptr if no such interval exists.
-	const DataType* Get(const void* const Address, const size_t Size) const
-	{
-		return Query(Address, Size);
+		Insert(FInterval{Address, Size}, Data);
 	}
 
 	// Returns true if no intervals are stored.
@@ -71,7 +66,9 @@ public:
 		Nodes.Reset();
 	}
 
-	// Inserts all intervals from Other into this tree.
+	// Inserts all intervals from Other into this tree, applying the same ownership
+	// semantics as Insert: overlapping/adjacent same-data intervals merge, and
+	// overlapping different-data intervals are trimmed, split, or deleted.
 	void Merge(const TIntervalTree& Other)
 	{
 		if (Other.IsEmpty())
@@ -130,7 +127,6 @@ public:
 		}
 
 		bool operator==(const FIterator& Other) const = default;
-		bool operator!=(const FIterator& Other) const = default;
 
 	private:
 		friend struct TIntervalTree;
@@ -149,6 +145,115 @@ public:
 	FIterator end() const
 	{
 		return FIterator(this, InvalidNode);
+	}
+
+	// A lightweight range representing all stored intervals that overlap a query.
+	struct FOverlapRange
+	{
+		FIterator Begin;
+		FIterator End;
+		FIterator begin() const
+		{
+			return Begin;
+		}
+		FIterator end() const
+		{
+			return End;
+		}
+	};
+
+	// Returns true if any stored interval overlaps [Address, Address+Size).
+	// Faster than Get() when you only need an existence check: single tree traversal,
+	// no iterator construction, no end-node lookup.
+	UE_AUTORTFM_FORCENOINLINE bool Overlaps(const void* const Address, const size_t Size) const
+	{
+		if (InvalidNode == Root)
+		{
+			return false;
+		}
+
+		const uintptr_t QueryStart = reinterpret_cast<uintptr_t>(Address);
+		const uintptr_t QueryEnd = QueryStart + Size;
+
+		const FInterval* const Intervals = Nodes.Ptrs.Interval;
+		const NodeIndex* const Lefts = Nodes.Ptrs.Left;
+		const NodeIndex* const Rights = Nodes.Ptrs.Right;
+
+		NodeIndex LowerBoundNode = InvalidNode;
+		NodeIndex PredecessorNode = InvalidNode;
+		{
+			NodeIndex Current = Root;
+			while (Current != InvalidNode)
+			{
+				if (Intervals[Current].Start >= QueryStart)
+				{
+					LowerBoundNode = Current;
+					Current = Lefts[Current];
+				}
+				else
+				{
+					PredecessorNode = Current;
+					Current = Rights[Current];
+				}
+			}
+		}
+
+		if (AUTORTFM_UNLIKELY(PredecessorNode != InvalidNode && Intervals[PredecessorNode].End > QueryStart))
+		{
+			return true;
+		}
+
+		return AUTORTFM_UNLIKELY(LowerBoundNode != InvalidNode && Intervals[LowerBoundNode].Start < QueryEnd);
+	}
+
+	// Returns all stored intervals overlapping [Address, Address+Size), in ascending
+	// order of start address.
+	UE_AUTORTFM_FORCENOINLINE FOverlapRange Get(const void* const Address, const size_t Size) const
+	{
+		if (AUTORTFM_UNLIKELY(InvalidNode == Root))
+		{
+			return {end(), end()};
+		}
+
+		const uintptr_t QueryStart = reinterpret_cast<uintptr_t>(Address);
+		const uintptr_t QueryEnd = QueryStart + Size;
+
+		const FInterval* const Intervals = Nodes.Ptrs.Interval;
+		const NodeIndex* const Lefts = Nodes.Ptrs.Left;
+		const NodeIndex* const Rights = Nodes.Ptrs.Right;
+
+		NodeIndex LowerBoundNode = InvalidNode;
+		NodeIndex PredecessorNode = InvalidNode;
+		{
+			NodeIndex Current = Root;
+			while (Current != InvalidNode)
+			{
+				if (Intervals[Current].Start >= QueryStart)
+				{
+					LowerBoundNode = Current;
+					Current = Lefts[Current];
+				}
+				else
+				{
+					PredecessorNode = Current;
+					Current = Rights[Current];
+				}
+			}
+		}
+
+		NodeIndex BeginNode = LowerBoundNode;
+		if (PredecessorNode != InvalidNode && Intervals[PredecessorNode].End > QueryStart)
+		{
+			BeginNode = PredecessorNode;
+		}
+
+		if (BeginNode == InvalidNode || Intervals[BeginNode].Start >= QueryEnd)
+		{
+			return {end(), end()};
+		}
+
+		const NodeIndex EndNode = LowerBound(QueryEnd);
+		return {FIterator(this, BeginNode), FIterator(this, EndNode)};
 	}
 
 private:
@@ -290,10 +395,10 @@ private:
 			}
 		}
 
-		EColor Color(size_t Index) const
+		EColor Color(NodeIndex Index) const
 		{
 			ColorWord const Bit = static_cast<ColorWord>(1) << (Index & (NumColorWordBits - 1));
-			ColorWord& Word = Ptrs.Color[Index / NumColorWordBits];
+			const ColorWord Word = Ptrs.Color[Index / NumColorWordBits];
 			return (Word & Bit) ? EColor::Black : EColor::Red;
 		}
 
@@ -366,8 +471,6 @@ private:
 	NodeIndex Root = InvalidNode;
 	FNodes Nodes;
 
-	static constexpr bool bExtraDebugging = false;
-
 	// Returns the index of the next sequential node after Node.
 	NodeIndex Next(NodeIndex Node) const
 	{
@@ -401,6 +504,396 @@ private:
 		return Node;
 	}
 
+	// Returns the rightmost node whose Start < SearchStart, or InvalidNode.
+	NodeIndex Predecessor(uintptr_t SearchStart) const
+	{
+		NodeIndex Result = InvalidNode;
+		NodeIndex Current = Root;
+		while (Current != InvalidNode)
+		{
+			if (Nodes.Interval(Current).Start < SearchStart)
+			{
+				Result = Current;
+				Current = Nodes.Right(Current);
+			}
+			else
+			{
+				Current = Nodes.Left(Current);
+			}
+		}
+		return Result;
+	}
+
+	// Returns the leftmost node whose Start >= SearchStart, or InvalidNode.
+	NodeIndex LowerBound(uintptr_t SearchStart) const
+	{
+		NodeIndex Result = InvalidNode;
+		NodeIndex Current = Root;
+		while (Current != InvalidNode)
+		{
+			if (Nodes.Interval(Current).Start >= SearchStart)
+			{
+				Result = Current;
+				Current = Nodes.Left(Current);
+			}
+			else
+			{
+				Current = Nodes.Right(Current);
+			}
+		}
+		return Result;
+	}
+
+	// Left-rotates around X:  X's right child Y takes X's place.
+	void RotateLeft(NodeIndex X)
+	{
+		const NodeIndex Y = Nodes.Right(X);
+		AUTORTFM_ASSERT(Y != InvalidNode);
+
+		Nodes.Right(X) = Nodes.Left(Y);
+		if (Nodes.Left(Y) != InvalidNode)
+		{
+			Nodes.Parent(Nodes.Left(Y)) = X;
+		}
+
+		Nodes.Parent(Y) = Nodes.Parent(X);
+		if (Nodes.Parent(X) == InvalidNode)
+		{
+			Root = Y;
+		}
+		else if (X == Nodes.Left(Nodes.Parent(X)))
+		{
+			Nodes.Left(Nodes.Parent(X)) = Y;
+		}
+		else
+		{
+			Nodes.Right(Nodes.Parent(X)) = Y;
+		}
+
+		Nodes.Left(Y) = X;
+		Nodes.Parent(X) = Y;
+	}
+
+	// Right-rotates around X:  X's left child Y takes X's place.
+	void RotateRight(NodeIndex X)
+	{
+		const NodeIndex Y = Nodes.Left(X);
+		AUTORTFM_ASSERT(Y != InvalidNode);
+
+		Nodes.Left(X) = Nodes.Right(Y);
+		if (Nodes.Right(Y) != InvalidNode)
+		{
+			Nodes.Parent(Nodes.Right(Y)) = X;
+		}
+
+		Nodes.Parent(Y) = Nodes.Parent(X);
+		if (Nodes.Parent(X) == InvalidNode)
+		{
+			Root = Y;
+		}
+		else if (X == Nodes.Right(Nodes.Parent(X)))
+		{
+			Nodes.Right(Nodes.Parent(X)) = Y;
+		}
+		else
+		{
+			Nodes.Left(Nodes.Parent(X)) = Y;
+		}
+
+		Nodes.Right(Y) = X;
+		Nodes.Parent(X) = Y;
+	}
+
+	// Removes node Z from the red-black tree.
+	// The node's slot in the SoA array is left as a dead entry (not reclaimed).
+	UE_AUTORTFM_FORCENOINLINE void Remove(NodeIndex Z)
+	{
+		// If Z has two children, swap it with its in-order successor S.
+		// S is the leftmost node of Z's right subtree, so it has at most one
+		// child (a right child).  We copy S's data into Z and then delete S
+		// from the tree structure instead.
+		if (Nodes.Left(Z) != InvalidNode && Nodes.Right(Z) != InvalidNode)
+		{
+			const NodeIndex S = LeftMostDescendant(Nodes.Right(Z));
+			Nodes.Interval(Z) = Nodes.Interval(S);
+			Nodes.Data(Z) = std::move(Nodes.Data(S));
+			Z = S;
+		}
+
+		// Z now has at most one non-null child.
+		const NodeIndex C = (Nodes.Left(Z) != InvalidNode) ? Nodes.Left(Z) : Nodes.Right(Z);
+		const NodeIndex P = Nodes.Parent(Z);
+
+		// Splice Z out of the tree.
+		if (C != InvalidNode)
+		{
+			Nodes.Parent(C) = P;
+		}
+		if (P == InvalidNode)
+		{
+			Root = C;
+		}
+		else if (Z == Nodes.Left(P))
+		{
+			Nodes.Left(P) = C;
+		}
+		else
+		{
+			Nodes.Right(P) = C;
+		}
+
+		// Color fixup.
+		if (Nodes.Color(Z) == EColor::Red)
+		{
+			// Removing a red node never changes black height.
+			return;
+		}
+		if (C != InvalidNode && Nodes.Color(C) == EColor::Red)
+		{
+			// The replacement is red: recolor it black to restore black height.
+			Nodes.SetColor(C, EColor::Black);
+			return;
+		}
+
+		// C is "double-black".  Walk up the tree applying the standard
+		// six-case RB fixup until the extra black is absorbed.
+		NodeIndex X = C;        // double-black node (may be InvalidNode = null)
+		NodeIndex XParent = P;  // parent of X
+
+		while (XParent != InvalidNode && (X == InvalidNode || Nodes.Color(X) == EColor::Black))
+		{
+			const bool bXIsLeft = (Nodes.Left(XParent) == X);
+			NodeIndex W = bXIsLeft ? Nodes.Right(XParent) : Nodes.Left(XParent);  // sibling
+
+			// Case 1: sibling W is red — rotate to make W black.
+			if (W != InvalidNode && Nodes.Color(W) == EColor::Red)
+			{
+				Nodes.SetColor(W, EColor::Black);
+				Nodes.SetColor(XParent, EColor::Red);
+				if (bXIsLeft)
+				{
+					RotateLeft(XParent);
+				}
+				else
+				{
+					RotateRight(XParent);
+				}
+				W = bXIsLeft ? Nodes.Right(XParent) : Nodes.Left(XParent);
+			}
+
+			// W is now black (or null).
+			const NodeIndex WFar = (W != InvalidNode) ? (bXIsLeft ? Nodes.Right(W) : Nodes.Left(W)) : InvalidNode;
+			const NodeIndex WNear = (W != InvalidNode) ? (bXIsLeft ? Nodes.Left(W) : Nodes.Right(W)) : InvalidNode;
+			const bool bWFarBlack = (WFar == InvalidNode || Nodes.Color(WFar) == EColor::Black);
+			const bool bWNearBlack = (WNear == InvalidNode || Nodes.Color(WNear) == EColor::Black);
+
+			if (bWFarBlack && bWNearBlack)
+			{
+				// Case 2: both of W's children are black — push the double-black up.
+				if (W != InvalidNode)
+				{
+					Nodes.SetColor(W, EColor::Red);
+				}
+				if (Nodes.Color(XParent) == EColor::Red)
+				{
+					Nodes.SetColor(XParent, EColor::Black);
+					return;  // resolved
+				}
+				X = XParent;
+				XParent = Nodes.Parent(XParent);
+				continue;
+			}
+
+			if (bWFarBlack)
+			{
+				// Case 3: near child is red, far child is black — rotate W to
+				// make the far child red, then fall through to case 4.
+				if (WNear != InvalidNode)
+				{
+					Nodes.SetColor(WNear, EColor::Black);
+				}
+				if (W != InvalidNode)
+				{
+					Nodes.SetColor(W, EColor::Red);
+				}
+				if (bXIsLeft)
+				{
+					RotateRight(W);
+				}
+				else
+				{
+					RotateLeft(W);
+				}
+				W = bXIsLeft ? Nodes.Right(XParent) : Nodes.Left(XParent);
+			}
+
+			// Case 4: far child is red — final rotation resolves the double-black.
+			const NodeIndex NewWFar = (W != InvalidNode) ? (bXIsLeft ? Nodes.Right(W) : Nodes.Left(W)) : InvalidNode;
+			Nodes.SetColor(W, Nodes.Color(XParent));
+			Nodes.SetColor(XParent, EColor::Black);
+			if (NewWFar != InvalidNode)
+			{
+				Nodes.SetColor(NewWFar, EColor::Black);
+			}
+			if (bXIsLeft)
+			{
+				RotateLeft(XParent);
+			}
+			else
+			{
+				RotateRight(XParent);
+			}
+			return;  // case 4 always terminates
+		}
+
+		// X has reached the root or is red: color it black to absorb the extra black.
+		if (X != InvalidNode)
+		{
+			Nodes.SetColor(X, EColor::Black);
+		}
+	}
+
+	// Inserts NewInterval with NewData into the tree, applying the ownership semantics:
+	//   Phase A — extend MergedStart left by consuming adjacent/overlapping same-data predecessors;
+	//             trim or split a different-data predecessor that overlaps.
+	//   Phase B — scan forward from MergedStart: consume same-data nodes (extending MergedEnd),
+	//             delete fully-covered different-data nodes, trim a right-partial overlap.
+	//   Phase C — SimpleInsert the effective [MergedStart, MergedEnd) interval.
+	//   Phase D — re-insert any deferred right-remainder created by a split or right trim.
+	UE_AUTORTFM_FORCENOINLINE void Insert(FInterval NewInterval, DataType NewData)
+	{
+		uintptr_t MergedStart = NewInterval.Start;
+		uintptr_t MergedEnd = NewInterval.End;
+
+		// Storage for an optional deferred re-insertion (at most one can arise).
+		// Placed in aligned raw storage to avoid requiring DataType to be default-constructible.
+		bool bHasRemainder = false;
+		FInterval RemainderInterval{uintptr_t{0}, uintptr_t{0}};
+		alignas(DataType) std::byte RemainderDataBuf[sizeof(DataType)];
+		auto SetRemainder = [&](FInterval Interval, const DataType& Data)
+		{
+			AUTORTFM_ASSERT(!bHasRemainder);
+			bHasRemainder = true;
+			RemainderInterval = Interval;
+			::new (RemainderDataBuf) DataType(Data);
+		};
+
+		// === Phase A: handle the predecessor of MergedStart ===
+		for (;;)
+		{
+			const NodeIndex Left = Predecessor(MergedStart);
+			if (Left == InvalidNode)
+			{
+				break;
+			}
+
+			const FInterval LeftInterval = Nodes.Interval(Left);  // value copy — safe across modifications
+			if (LeftInterval.End < MergedStart)
+			{
+				break;  // no contact
+			}
+
+			if (LeftInterval.End == MergedStart)
+			{
+				// Left-adjacent.
+				if (Nodes.Data(Left) == NewData)
+				{
+					MergedStart = LeftInterval.Start;
+					Remove(Left);
+					continue;  // re-check new predecessor
+				}
+				break;  // different data adjacent: leave Left as-is
+			}
+
+			// LeftInterval.End > MergedStart: Left overlaps from the left.
+			if (Nodes.Data(Left) == NewData)
+			{
+				MergedStart = LeftInterval.Start;
+				if (LeftInterval.End > MergedEnd)
+				{
+					MergedEnd = LeftInterval.End;
+				}  // extend right too
+				Remove(Left);
+				continue;
+			}
+
+			// Different data: trim Left's End in-place (End-only change; BST-safe).
+			if (LeftInterval.End > MergedEnd)
+			{
+				// Left straddles our whole interval — save its right portion for Phase D.
+				SetRemainder(FInterval{MergedEnd, LeftInterval.End}, Nodes.Data(Left));
+			}
+			Nodes.Interval(Left).End = MergedStart;
+			break;
+		}
+
+		// === Phase B: handle nodes starting at or after MergedStart ===
+		// Re-queries LowerBound each iteration because Remove() may rearrange the
+		// BST (swapping a node with its in-order successor), which can invalidate
+		// any previously-computed Next() pointer.
+		for (;;)
+		{
+			const NodeIndex Right = LowerBound(MergedStart);
+			if (Right == InvalidNode)
+			{
+				break;
+			}
+
+			const FInterval RightInterval = Nodes.Interval(Right);  // value copy
+			if (RightInterval.Start > MergedEnd)
+			{
+				break;  // past our interval
+			}
+
+			if (RightInterval.Start == MergedEnd)
+			{
+				// Right-adjacent.
+				if (Nodes.Data(Right) == NewData)
+				{
+					MergedEnd = RightInterval.End;
+					Remove(Right);
+				}
+				break;  // stop regardless (diff data adjacent: leave Right as-is)
+			}
+
+			// RightInterval.Start < MergedEnd: Right overlaps our effective interval.
+			if (Nodes.Data(Right) == NewData)
+			{
+				if (RightInterval.End > MergedEnd)
+				{
+					MergedEnd = RightInterval.End;
+				}
+				Remove(Right);
+				continue;
+			}
+
+			// Different data: clip Right.
+			if (RightInterval.End <= MergedEnd)
+			{
+				// Fully contained: new interval takes ownership — delete Right.
+				Remove(Right);
+				continue;
+			}
+
+			// Right extends past MergedEnd: keep [MergedEnd, RightInterval.End) with RData.
+			// We cannot change Right.Start in-place (BST order violation), so defer.
+			SetRemainder(FInterval{MergedEnd, RightInterval.End}, Nodes.Data(Right));
+			Remove(Right);
+			break;
+		}
+
+		// === Phase C: insert the (possibly extended) effective interval ===
+		SimpleInsert(FInterval{MergedStart, MergedEnd}, std::move(NewData));
+
+		// === Phase D: re-insert any deferred right remainder ===
+		if (bHasRemainder)
+		{
+			auto* RemainderData = reinterpret_cast<DataType*>(RemainderDataBuf);
+			SimpleInsert(RemainderInterval, std::move(*RemainderData));
+			RemainderData->~DataType();
+		}
+	}
+
 	UE_AUTORTFM_FORCEINLINE NodeIndex AddNode(FInterval NewInterval, DataType&& Data, NodeIndex Parent = InvalidNode)
 	{
 		return Nodes.Push({
@@ -411,13 +904,14 @@ private:
 		});
 	}
 
-	UE_AUTORTFM_FORCENOINLINE bool Insert(FInterval NewInterval, DataType Data)
+	// Fast-path insert: assumes [NewInterval] has no overlapping or adjacent intervals
+	// already in the tree.  Called by Insert() after it has cleared the way.
+	UE_AUTORTFM_FORCENOINLINE void SimpleInsert(FInterval NewInterval, DataType Data)
 	{
 		if (AUTORTFM_UNLIKELY(InvalidNode == Root))
 		{
-			AUTORTFM_ASSERT(Nodes.Count == 0);
 			Root = AddNode(NewInterval, std::move(Data));
-			return true;
+			return;
 		}
 
 		NodeIndex Current = Root;
@@ -426,22 +920,12 @@ private:
 		{
 			const FInterval Interval = Nodes.Interval(Current);
 
-			if (AUTORTFM_UNLIKELY((NewInterval.Start < Interval.End) && (Interval.Start < NewInterval.End)))
-			{
-				return false;
-			}
+			// SimpleInsert requires no pre-existing overlaps.
+			AUTORTFM_ASSERT(!((NewInterval.Start < Interval.End) && (Interval.Start < NewInterval.End)));
 
 			if (NewInterval.Start < Interval.Start)
 			{
-				if (AUTORTFM_UNLIKELY(NewInterval.End == Interval.Start))
-				{
-					AUTORTFM_ASSERT(NewInterval.Start < Interval.Start);
-
-					// We can just modify the existing node in place.
-					Nodes.Interval(Current).Start = NewInterval.Start;
-					return true;
-				}
-				else if (InvalidNode == Nodes.Left(Current))
+				if (InvalidNode == Nodes.Left(Current))
 				{
 					const NodeIndex Index = AddNode(NewInterval, std::move(Data), Current);
 					Nodes.Left(Current) = Index;
@@ -453,15 +937,7 @@ private:
 			}
 			else
 			{
-				if (AUTORTFM_UNLIKELY(NewInterval.Start == Interval.End))
-				{
-					AUTORTFM_ASSERT(NewInterval.End > Interval.End);
-
-					// We can just modify the existing node in place.
-					Nodes.Interval(Current).End = NewInterval.End;
-					return true;
-				}
-				else if (InvalidNode == Nodes.Right(Current))
+				if (InvalidNode == Nodes.Right(Current))
 				{
 					const NodeIndex Index = AddNode(NewInterval, std::move(Data), Current);
 					Nodes.Right(Current) = Index;
@@ -616,86 +1092,6 @@ private:
 			}
 
 			break;
-		}
-
-		AssertStructureIsOk();
-
-		return true;
-	}
-
-	UE_AUTORTFM_FORCENOINLINE const DataType* Query(const void* const Address, const size_t Size) const
-	{
-		if (AUTORTFM_UNLIKELY(InvalidNode == Root))
-		{
-			return nullptr;
-		}
-
-		const FInterval QueryInterval{Address, Size};
-
-		NodeIndex Current = Root;
-
-		do
-		{
-			const FInterval Interval = Nodes.Interval(Current);
-
-			if ((QueryInterval.Start < Interval.End) && (Interval.Start < QueryInterval.End))
-			{
-				return &Nodes.Data(Current);
-			}
-
-			const NodeIndex* Next = (QueryInterval.Start < Interval.End) ? Nodes.Ptrs.Left : Nodes.Ptrs.Right;
-			Current = Next[Current];
-		} while (InvalidNode != Current);
-
-		return nullptr;
-	}
-
-	UE_AUTORTFM_FORCEINLINE void AssertStructureIsOk() const
-	{
-		if constexpr (bExtraDebugging)
-		{
-			if (InvalidNode != Root)
-			{
-				AssertNodeIsOk(Root);
-			}
-		}
-	}
-
-	UE_AUTORTFM_FORCENOINLINE void AssertNodeIsOk(NodeIndex Index) const
-	{
-		// We need to use recursion to check because we cannot have any
-		// allocations within the checker itself!
-		if constexpr (bExtraDebugging)
-		{
-			AUTORTFM_ASSERT(InvalidNode != Index);
-			AUTORTFM_ASSERT(Index < Nodes.Count);
-
-			const NodeIndex Parent = Nodes.Parent(Index);
-			const NodeIndex Left = Nodes.Left(Index);
-			const NodeIndex Right = Nodes.Right(Index);
-
-			if (InvalidNode == Parent)
-			{
-				AUTORTFM_ASSERT(Root == Index);
-			}
-			else
-			{
-				AUTORTFM_ASSERT(Nodes.Color(Parent) == EColor::Black || Nodes.Color(Index) == EColor::Black);
-				AUTORTFM_ASSERT((Nodes.Left(Parent) == Index) ^ (Nodes.Right(Parent) == Index));
-			}
-
-			AUTORTFM_ASSERT(Left != Index);
-			AUTORTFM_ASSERT(Right != Index);
-
-			if (InvalidNode != Left)
-			{
-				AssertNodeIsOk(Left);
-			}
-
-			if (InvalidNode != Right)
-			{
-				AssertNodeIsOk(Right);
-			}
 		}
 	}
 };
