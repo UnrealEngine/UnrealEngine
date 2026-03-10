@@ -326,7 +326,10 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 
 	UnlockInternalArray();
 
-	//  @todo: threading: lock UObjectCreateListeners
+#if THREADSAFE_UOBJECTS
+	UE::TScopeLock UObjectCreateListenersLock(UObjectCreateListenersCritical);
+#endif
+
 	for (int32 ListenerIndex = 0; ListenerIndex < UObjectCreateListeners.Num(); ListenerIndex++)
 	{
 		UObjectCreateListeners[ListenerIndex]->NotifyUObjectCreated(Object,Index);
@@ -436,6 +439,10 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
  */
 void FUObjectArray::AddUObjectCreateListener(FUObjectCreateListener* Listener)
 {
+#if THREADSAFE_UOBJECTS
+	UE::TScopeLock UObjectCreateListenersLock(UObjectCreateListenersCritical);
+#endif
+
 	check(!UObjectCreateListeners.Contains(Listener));
 	UObjectCreateListeners.Add(Listener);
 }
@@ -447,6 +454,9 @@ void FUObjectArray::AddUObjectCreateListener(FUObjectCreateListener* Listener)
  */
 void FUObjectArray::RemoveUObjectCreateListener(FUObjectCreateListener* Listener)
 {
+#if THREADSAFE_UOBJECTS
+	UE::TScopeLock UObjectCreateListenersLock(UObjectCreateListenersCritical);
+#endif
 	int32 NumRemoved = UObjectCreateListeners.RemoveSingleSwap(Listener);
 	check(NumRemoved==1);
 }
@@ -563,6 +573,9 @@ void FUObjectArray::ShutdownUObjectArray()
 		UE_CLOG(UObjectDeleteListeners.Num(), LogUObjectArray, Fatal, TEXT("All UObject delete listeners should be unregistered when shutting down the UObject array"));
 	}
 	{
+#if THREADSAFE_UOBJECTS
+		UE::TScopeLock UObjectCreateListenersLock(UObjectCreateListenersCritical);
+#endif
 		for (int32 Index = UObjectCreateListeners.Num() - 1; Index >= 0; --Index)
 		{
 			FUObjectCreateListener* Listener = UObjectCreateListeners[Index];

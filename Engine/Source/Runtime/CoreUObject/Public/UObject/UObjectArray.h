@@ -1509,6 +1509,11 @@ private:
 	 * Array of things to notify when a UObjectBase is created
 	 */
 	TArray<FUObjectCreateListener* > UObjectCreateListeners;
+#if THREADSAFE_UOBJECTS
+	// Needs to support recursivicity because NotifyUObjectCreated callback might call RemoveUObjectCreateListener.
+	mutable FTransactionallySafeCriticalSection UObjectCreateListenersCritical;
+#endif
+
 	/**
 	 * Array of things to notify when a UObjectBase is destroyed
 	 */
@@ -1540,7 +1545,8 @@ public:
     {
 		UE::TScopeLock ObjListLock(ObjObjectsCritical);
 #if THREADSAFE_UOBJECTS
-		UE::TScopeLock ListenersLock(UObjectDeleteListenersCritical);
+		UE::TScopeLock CreateListenersLock(UObjectCreateListenersCritical);
+		UE::TScopeLock DeleteListenersLock(UObjectDeleteListenersCritical);
 #endif
         return ObjObjects.GetAllocatedSize() + ObjAvailableList.GetAllocatedSize() + UObjectCreateListeners.GetAllocatedSize() + UObjectDeleteListeners.GetAllocatedSize();
     }
