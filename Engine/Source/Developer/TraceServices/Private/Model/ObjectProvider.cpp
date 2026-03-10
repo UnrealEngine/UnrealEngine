@@ -88,7 +88,7 @@ void FObjectSnapshot::SaveAs(const TCHAR* CsvFileName) const
 	IFileHandle* File = PlatformFile.OpenWrite(CsvFileName, false, false);
 	if (File)
 	{
-		FUtf8StringView Header = UTF8TEXTVIEW("Id,ClassId,OuterId,PackageId,Flags,StructureSize,SystemMemoryBytes,VideoMemoryBytes,Name,VersePath\n");
+		FUtf8StringView Header = UTF8TEXTVIEW("Id,ClassId,OuterId,Flags,StructureSize,SystemMemoryBytes,VideoMemoryBytes,TotalSystemMemoryBytes,TotalVideoMemoryBytes,Name,VersePath\n");
 		File->Write((const uint8*)Header.GetData(), Header.NumBytes());
 		for (const FObjectInfo& Obj : Objects)
 		{
@@ -96,15 +96,16 @@ void FObjectSnapshot::SaveAs(const TCHAR* CsvFileName) const
 			{
 				continue;
 			}
-			FUtf8String Str = FUtf8String::Printf(UTF8TEXT("%d,%d,%d,%d,0x%08X,%d,%llu,%llu,%s,%s\n"),
+			FUtf8String Str = FUtf8String::Printf(UTF8TEXT("%d,%d,%d,0x%08X,%d,%llu,%llu,%llu,%llu,%s,%s\n"),
 				int32(Obj.Id),
 				int32(Obj.ClassId),
 				int32(Obj.OuterId),
-				int32(Obj.PackageId),
 				Obj.Flags, //TCHAR_TO_UTF8(*LexToString((EObjectFlags)Flags)),
 				Obj.StructureSize,
 				Obj.SystemMemoryBytes,
 				Obj.VideoMemoryBytes,
+				Obj.TotalSystemMemoryBytes,
+				Obj.TotalVideoMemoryBytes,
 				TCHAR_TO_UTF8(Obj.Name),
 				TCHAR_TO_UTF8(Obj.VersePath));
 			const auto& Data = Str.GetCharArray();
@@ -300,7 +301,7 @@ IObjectEditableSnapshot* FObjectProvider::EndSnapshot(double Time)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FObjectInfo* FObjectProvider::AddObject(uint32 Id, uint32 ClassId, uint32 OuterId, uint32 PackageId, const TCHAR* PersistentName, const TCHAR* PersistentVersePath, uint32 Flags)
+FObjectInfo* FObjectProvider::AddObject(uint32 Id, uint32 ClassId, uint32 OuterId, uint32 Flags, const TCHAR* PersistentName)
 {
 	EditAccessCheck();
 
@@ -318,12 +319,29 @@ FObjectInfo* FObjectProvider::AddObject(uint32 Id, uint32 ClassId, uint32 OuterI
 	Object.Id = Id;
 	Object.ClassId = ClassId;
 	Object.OuterId = OuterId;
-	Object.PackageId = PackageId;
 	Object.Name = PersistentName;
-	Object.VersePath = PersistentVersePath;
 	Object.Flags = Flags;
 
 	return &Object;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FObjectInfo* FObjectProvider::GetEditableObject(uint32 Id)
+{
+	EditAccessCheck();
+
+	if (!ensure(CurrentSnapshot))
+	{
+		return nullptr;
+	}
+
+	if (!FObjectSnapshot::IsValidObjectId(Id))
+	{
+		return nullptr;
+	}
+
+	return CurrentSnapshot->GetEditableObject(Id);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

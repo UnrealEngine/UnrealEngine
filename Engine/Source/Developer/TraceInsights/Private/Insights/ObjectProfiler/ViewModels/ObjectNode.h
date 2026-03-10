@@ -39,9 +39,11 @@ private:
 	enum class EInternalFlags
 	{
 		None = 0,
-		IsClass = 1 << 0,
-		IsPackage = 1 << 1,
-		IsMissing = 1 << 2, // missing intermediate node in the Outer hierarchy
+		IsField = 1 << 0,
+		IsStruct = 1 << 1,
+		IsClass = 1 << 2,
+		IsPackage = 1 << 3,
+		IsMissing = 1 << 4, // missing intermediate node in the Outer hierarchy
 	};
 
 public:
@@ -66,11 +68,11 @@ public:
 
 	uint32 GetClassId() const { return ClassId; }
 	uint32 GetOuterId() const { return OuterId; }
-	uint32 GetPackageId() const { return PackageId; }
 
 	TSharedPtr<FObjectNode> GetClass() const { return Class.Pin(); }
 	TSharedPtr<FObjectNode> GetOuter() const { return Outer.Pin(); }
-	TSharedPtr<FObjectNode> GetPackage() const { return Package.Pin(); }
+
+	TSharedPtr<FObjectNode> GetPackage() const;
 
 	const TCHAR* GetObjectName() const { return ObjectName; }
 	const TCHAR* GetObjectPath() const { return *ObjectPath; }
@@ -90,11 +92,15 @@ public:
 
 	uint32 GetNumReferences() const { return 0; } // TODO
 
+	bool IsField() const { return (uint32(InternalFlags) & uint32(EInternalFlags::IsField)) != 0; }
+	bool IsStruct() const { return (uint32(InternalFlags) & uint32(EInternalFlags::IsStruct)) != 0; }
 	bool IsClass() const { return (uint32(InternalFlags) & uint32(EInternalFlags::IsClass)) != 0; }
 	bool IsPackage() const { return (uint32(InternalFlags) & uint32(EInternalFlags::IsPackage)) != 0; }
 	bool IsMissing() const { return (uint32(InternalFlags) & uint32(EInternalFlags::IsMissing)) != 0; }
 
 private:
+	void SetIsField() { InternalFlags = EInternalFlags(uint32(InternalFlags) | uint32(EInternalFlags::IsField)); }
+	void SetIsStruct() { InternalFlags = EInternalFlags(uint32(InternalFlags) | uint32(EInternalFlags::IsStruct)); }
 	void SetIsClass() { InternalFlags = EInternalFlags(uint32(InternalFlags) | uint32(EInternalFlags::IsClass)); }
 	void SetIsPackage() { InternalFlags = EInternalFlags(uint32(InternalFlags) | uint32(EInternalFlags::IsPackage)); }
 	void SetIsMissing() { InternalFlags = EInternalFlags(uint32(InternalFlags) | uint32(EInternalFlags::IsMissing)); }
@@ -102,18 +108,15 @@ private:
 
 	void SetClass(TWeakPtr<FObjectNode> InClass) { Class = InClass; }
 	void SetOuter(TWeakPtr<FObjectNode> InOuter) { Outer = InOuter; }
-	void SetPackage(TWeakPtr<FObjectNode> InPackage) { Package = InPackage; }
 
 private:
 	uint32 ObjectId = uint32(-1);
 
 	uint32 ClassId = uint32(-1);
 	uint32 OuterId = uint32(-1);
-	uint32 PackageId = uint32(-1);
 
 	TWeakPtr<FObjectNode> Class;
 	TWeakPtr<FObjectNode> Outer;
-	TWeakPtr<FObjectNode> Package;
 
 	const TCHAR* ObjectName = nullptr;
 	const TCHAR* VersePath = nullptr;

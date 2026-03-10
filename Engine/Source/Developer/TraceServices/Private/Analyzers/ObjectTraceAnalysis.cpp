@@ -14,6 +14,10 @@
 #include "TraceServices/Model/Strings.h"
 #include "TraceServices/Model/ObjectProvider.h"
 
+#define UE_OBJECT_ANALYZER_EVENT(_EventName) const ANSICHAR* EventName = _EventName;
+#define UE_OBJECT_ANALYZER_LOG_API_L0(Format, ...) UE_LOGF(LogTraceServices, Log, "[Obj] Tid=%u %s " Format, Context.ThreadInfo.GetId(), EventName, ##__VA_ARGS__);
+#define UE_OBJECT_ANALYZER_LOG_API_L1(Format, ...) //UE_LOGF(LogTraceServices, Log, "[Obj] Tid=%u %s " Format, Context.ThreadInfo.GetId(), EventName, ##__VA_ARGS__);
+
 namespace TraceServices
 {
 
@@ -27,14 +31,41 @@ void FObjectAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 {
 	auto& Builder = Context.InterfaceBuilder;
 
-	Builder.RouteEvent(RouteId_BeginSnapshot, "CoreUObject", "BeginSnapshot");
-	Builder.RouteEvent(RouteId_EndSnapshot,   "CoreUObject", "EndSnapshot");
-	Builder.RouteEvent(RouteId_ObjectSpec,    "CoreUObject", "ObjectSpec");
-	Builder.RouteEvent(RouteId_ObjectRef,     "CoreUObject", "ObjectRef");
+	Builder.RouteEvent(RouteId_BeginSnapshot,         "CoreUObject", "BeginSnapshot");
+	Builder.RouteEvent(RouteId_EndSnapshot,           "CoreUObject", "EndSnapshot");
+	Builder.RouteEvent(RouteId_ObjectSpec,            "CoreUObject", "ObjectSpec");
+	Builder.RouteEvent(RouteId_VerseExtraSpec,        "CoreUObject", "VerseExtraSpec");
+	Builder.RouteEvent(RouteId_ResourceSizeExtraSpec, "CoreUObject", "ResourceSizeExtraSpec");
+	Builder.RouteEvent(RouteId_FieldExtraSpec,        "CoreUObject", "FieldExtraSpec");
+	Builder.RouteEvent(RouteId_StructExtraSpec,       "CoreUObject", "StructExtraSpec");
+	Builder.RouteEvent(RouteId_ClassExtraSpec,        "CoreUObject", "ClassExtraSpec");
+	Builder.RouteEvent(RouteId_PackageExtraSpec,      "CoreUObject", "PackageExtraSpec");
+	Builder.RouteEvent(RouteId_ObjectRef,             "CoreUObject", "ObjectRef");
 }
 
 void FObjectAnalyzer::OnAnalysisEnd()
 {
+}
+
+bool FObjectAnalyzer::CheckValidSnapshotForEvent(const ANSICHAR* EventName)
+{
+	if (!CurrentSnapshot)
+	{
+		if (++NumWarnings < MaxWarningMessages)
+		{
+			UE_LOGF(LogTraceServices, Warning, "[Obj] Ignoring %s event received outside a Begin-End Snapshot scope.", EventName);
+		}
+		return false;
+	}
+	return true;
+}
+
+void FObjectAnalyzer::LogErrorForEventWithInvalidObjectId(const ANSICHAR* EventName, uint32 Id)
+{
+	if (++NumErrors < MaxErrorMessages)
+	{
+		UE_LOGF(LogTraceServices, Error, "[Obj] %s: Failed to edit object with Id=%u", EventName, Id);
+	}
 }
 
 static const TCHAR* ReadString(const UE::Trace::IAnalyzer::FEventData& EventData, const IDefinitionProvider* DefinitionProvider, const ANSICHAR* FieldName)
@@ -63,21 +94,24 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 
 	case RouteId_BeginSnapshot:
 	{
+		UE_OBJECT_ANALYZER_EVENT("BeginSnapshot");
+
 		if (CurrentSnapshot)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[UObj] Ignoring duplicate BeginSnapshot event."));
+			++NumWarnings;
+			UE_LOGF(LogTraceServices, Warning, "[Obj] Ignoring duplicate BeginSnapshot event.");
 			break;
 		}
 
-		const uint32 ThreadId = Context.ThreadInfo.GetId();
 		const uint64 Cycle = EventData.GetValue<uint64>("Cycle");
 		const double Time = Context.EventTime.AsSeconds(Cycle);
 
-		UE_LOG(LogTraceServices, Log, TEXT("[UObj] Tid=%u BeginSnapshot Time=%f"), ThreadId, Time);
+		UE_OBJECT_ANALYZER_LOG_API_L0("Time=%f", Time);
 
 		if (Time < SnapshotLastTime)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[UObj] Invalid timestamp for BeginSnapshot event (%f < %f; delta = %f)!"), Time, SnapshotLastTime, SnapshotLastTime - Time);
+			++NumWarnings;
+			UE_LOGF(LogTraceServices, Warning, "[Obj] Invalid timestamp for BeginSnapshot event (%f < %f; delta=%f)!", Time, SnapshotLastTime, SnapshotLastTime - Time);
 		}
 		SnapshotLastTime = Time;
 
@@ -86,26 +120,38 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 			CurrentSnapshot = EditableProvider.BeginSnapshot(Time);
 		}
 		check(CurrentSnapshot);
+
+		const uint32 SizeOfUObject = EventData.GetValue<uint32>("SizeOfUObject");
+		const uint32 SizeOfUField = EventData.GetValue<uint32>("SizeOfUField");
+		const uint32 SizeOfUStruct = EventData.GetValue<uint32>("SizeOfUStruct");
+		const uint32 SizeOfUClass = EventData.GetValue<uint32>("SizeOfUClass");
+		const uint32 SizeOfUPackage = EventData.GetValue<uint32>("SizeOfUPackage");
+		UE_LOGF(LogTraceServices, Log, "[Obj] sizeof(UObject)=%u, sizeof(UField)=%u, sizeof(UStruct)=%u, sizeof(UClass)=%u, sizeof(UPackage)=%u",
+			SizeOfUObject, SizeOfUField, SizeOfUStruct, SizeOfUClass, SizeOfUPackage);
+
 		break;
 	}
 
 	case RouteId_EndSnapshot:
 	{
+		UE_OBJECT_ANALYZER_EVENT("EndSnapshot");
+
 		if (!CurrentSnapshot)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[UObj] Ignoring EndSnapshot event received without a matching BeginSnapshot event."));
+			++NumWarnings;
+			UE_LOGF(LogTraceServices, Warning, "[Obj] Ignoring EndSnapshot event received without a matching BeginSnapshot event.");
 			break;
 		}
 
-		const uint32 ThreadId = Context.ThreadInfo.GetId();
 		const uint64 Cycle = EventData.GetValue<uint64>("Cycle");
 		const double Time = Context.EventTime.AsSeconds(Cycle);
 
-		UE_LOG(LogTraceServices, Log, TEXT("[UObj] Tid=%u EndSnapshot Time=%f (Duration=%f)"), ThreadId, Time, Time - SnapshotLastTime);
+		UE_OBJECT_ANALYZER_LOG_API_L0("Time=%f (Duration=%f)", Time, Time - SnapshotLastTime);
 
 		if (Time < SnapshotLastTime)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[UObj] Invalid timestamp for EndSnapshot event (%f < %f; delta = %f)!"), Time, SnapshotLastTime, SnapshotLastTime - Time);
+			++NumWarnings;
+			UE_LOGF(LogTraceServices, Warning, "[Obj] Invalid timestamp for EndSnapshot event (%f < %f; delta=%f)!", Time, SnapshotLastTime, SnapshotLastTime - Time);
 		}
 		SnapshotLastTime = Time;
 
@@ -115,14 +161,15 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 			if (Snapshot != nullptr)
 			{
 				check(Snapshot == CurrentSnapshot);
-				UE_LOG(LogTraceServices, Log, TEXT("[UObj] Completed snapshot (%u objects, %u refs)."), Snapshot->GetNumObjects(), Snapshot->GetNumReferences());
+				UE_LOGF(LogTraceServices, Log, "[Obj] Completed snapshot (%u objects, %u refs).", Snapshot->GetNumObjects(), Snapshot->GetNumReferences());
 				
 				// debug
 				//Snapshot->SaveAs(*FString::Printf(TEXT("D:/uobjects_%u.csv"), Snapshot->GetId()));
 			}
 			else
 			{
-				UE_LOG(LogTraceServices, Warning, TEXT("[UObj] Completed empty snapshot!"));
+				++NumWarnings;
+				UE_LOGF(LogTraceServices, Warning, "[Obj] Completed empty snapshot!");
 			}
 		}
 		CurrentSnapshot = nullptr;
@@ -131,23 +178,16 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 
 	case RouteId_ObjectSpec:
 	{
-		if (!CurrentSnapshot)
+		UE_OBJECT_ANALYZER_EVENT("ObjectSpec");
+		if (!CheckValidSnapshotForEvent(EventName))
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[UObj] Ignoring ObjectSpec event received outside a Begin-End Snapshot scope."));
 			break;
 		}
-
-		const uint32 ThreadId = Context.ThreadInfo.GetId();
 
 		uint32 Id = EventData.GetValue<uint32>("Id");
 		uint32 ClassId = EventData.GetValue<uint32>("ClassId");
 		uint32 OuterId = EventData.GetValue<uint32>("OuterId");
-		uint32 PackageId = EventData.GetValue<uint32>("PackageId");
 		uint32 Flags = EventData.GetValue<uint32>("Flags");
-
-		int32 StructureSize = EventData.GetValue<int32>("StructureSize");
-		uint64 SystemMemoryBytes = EventData.GetValue<uint64>("SystemMemoryBytes");
-		uint64 VideoMemoryBytes = EventData.GetValue<uint64>("VideoMemoryBytes");
 
 		//////////////////////////////////////////////////
 		// Read Object's Name
@@ -188,6 +228,16 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 		}
 		check(PersistentName != nullptr);
 
+		UE_OBJECT_ANALYZER_LOG_API_L1("Id=%u, ClassId=%u, OuterId=%u, Flags=%u, Name=\"%ls\"", Id, ClassId, OuterId, Flags, PersistentName);
+
+		//////////////////////////////////////////////////
+		// Temporary backward compatibility
+
+		uint32 PackageId = EventData.GetValue<uint32>("PackageId");
+		int32 StructureSize = EventData.GetValue<int32>("StructureSize");
+		uint64 SystemMemoryBytes = EventData.GetValue<uint64>("SystemMemoryBytes");
+		uint64 VideoMemoryBytes = EventData.GetValue<uint64>("VideoMemoryBytes");
+
 		const TCHAR* PersistentVersePath = nullptr;
 		{
 			FStringView VersePath;
@@ -198,48 +248,243 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 				PersistentVersePath = Session.StoreString(VersePath);
 			}
 		}
-		if (!PersistentVersePath)
-		{
-			FAnalysisSessionEditScope _(Session);
-			PersistentVersePath = Session.StoreString(TEXTVIEW(""));
-		}
 
 		//////////////////////////////////////////////////
 
 		FProviderEditScopeLock _(EditableProvider);
-		FObjectInfo* Object = EditableProvider.AddObject(Id, ClassId, OuterId, PackageId, PersistentName, PersistentVersePath, Flags);
+		FObjectInfo* Object = EditableProvider.AddObject(Id, ClassId, OuterId, Flags, PersistentName);
 		if (Object)
 		{
+			// Temporary backward compatibility
+			Object->PackageId = uint64(PackageId);
 			Object->StructureSize = StructureSize;
 			Object->SystemMemoryBytes = SystemMemoryBytes;
 			Object->VideoMemoryBytes = VideoMemoryBytes;
+			Object->VersePath = PersistentVersePath ? PersistentVersePath : TEXT("");
+
+			if (StructureSize != 0)
+			{
+				Object->FlagsEx |= EObjectInfoFlags::IsStruct;
+			}
 		}
 		else
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[UObj] Failed to add object with Id=%u (Name=\"%s\", VersePath=\"%s\")"), Id, PersistentName, PersistentVersePath);
+			if (++NumErrors < MaxErrorMessages)
+			{
+				UE_LOGF(LogTraceServices, Error, "[Obj] Failed to add object with Id=%u (Name=\"%ls\")!", Id, PersistentName);
+			}
+		}
+		break;
+	}
+
+	case RouteId_VerseExtraSpec:
+	{
+		UE_OBJECT_ANALYZER_EVENT("VerseExtraSpec");
+		if (!CheckValidSnapshotForEvent(EventName))
+		{
+			break;
+		}
+
+		uint32 Id = EventData.GetValue<uint32>("Id");
+
+		const TCHAR* PersistentVersePath = nullptr;
+		{
+			FStringView VersePath;
+			if (EventData.GetString("Path", VersePath) && !VersePath.IsEmpty())
+			{
+				FAnalysisSessionEditScope _(Session);
+				PersistentVersePath = Session.StoreString(VersePath);
+			}
+		}
+
+		UE_OBJECT_ANALYZER_LOG_API_L1("Id=%u, Path=\"%ls\"", Id, PersistentVersePath ? PersistentVersePath : TEXT(""));
+
+		FProviderEditScopeLock _(EditableProvider);
+		FObjectInfo* Object = EditableProvider.GetEditableObject(Id);
+		if (Object)
+		{
+			Object->VersePath = PersistentVersePath;
+		}
+		else
+		{
+			LogErrorForEventWithInvalidObjectId(EventName, Id);
+		}
+		break;
+	}
+
+	case RouteId_ResourceSizeExtraSpec:
+	{
+		UE_OBJECT_ANALYZER_EVENT("ResourceSizeExtraSpec");
+		if (!CheckValidSnapshotForEvent(EventName))
+		{
+			break;
+		}
+
+		uint32 Id = EventData.GetValue<uint32>("Id");
+		uint64 SystemMemoryBytes = EventData.GetValue<uint64>("SystemMemoryBytes");
+		uint64 VideoMemoryBytes = EventData.GetValue<uint64>("VideoMemoryBytes");
+		uint64 TotalSystemMemoryBytes = EventData.GetValue<uint64>("TotalSystemMemoryBytes");
+		uint64 TotalVideoMemoryBytes = EventData.GetValue<uint64>("TotalVideoMemoryBytes");
+
+		UE_OBJECT_ANALYZER_LOG_API_L1("Id=%u, SystemMemoryBytes=%llu (Total=%llu), VideoMemoryBytes=%llu (Total=%llu)",
+			Id, SystemMemoryBytes, TotalSystemMemoryBytes, VideoMemoryBytes, TotalVideoMemoryBytes);
+
+		FProviderEditScopeLock _(EditableProvider);
+		FObjectInfo* Object = EditableProvider.GetEditableObject(Id);
+		if (Object)
+		{
+			Object->SystemMemoryBytes = SystemMemoryBytes;
+			Object->VideoMemoryBytes = VideoMemoryBytes;
+			Object->TotalSystemMemoryBytes = TotalSystemMemoryBytes;
+			Object->TotalVideoMemoryBytes = TotalVideoMemoryBytes;
+		}
+		else
+		{
+			LogErrorForEventWithInvalidObjectId(EventName, Id);
+		}
+		break;
+	}
+
+	case RouteId_FieldExtraSpec:
+	{
+		UE_OBJECT_ANALYZER_EVENT("FieldExtraSpec");
+		if (!CheckValidSnapshotForEvent(EventName))
+		{
+			break;
+		}
+
+		uint32 Id = EventData.GetValue<uint32>("Id");
+
+		UE_OBJECT_ANALYZER_LOG_API_L1("Id=%u", Id);
+
+		FProviderEditScopeLock _(EditableProvider);
+		FObjectInfo* Object = EditableProvider.GetEditableObject(Id);
+		if (Object)
+		{
+			Object->FlagsEx |= EObjectInfoFlags::IsField;
+		}
+		else
+		{
+			LogErrorForEventWithInvalidObjectId(EventName, Id);
+		}
+		break;
+	}
+
+	case RouteId_StructExtraSpec:
+	{
+		UE_OBJECT_ANALYZER_EVENT("StructExtraSpec");
+		if (!CheckValidSnapshotForEvent(EventName))
+		{
+			break;
+		}
+
+		uint32 Id = EventData.GetValue<uint32>("Id");
+		uint32 SuperId = EventData.GetValue<uint32>("SuperId");
+		uint32 InheritanceSuperId = EventData.GetValue<uint32>("InheritanceSuperId");
+		int32 StructureSize = EventData.GetValue<int32>("StructureSize"); 
+
+		UE_OBJECT_ANALYZER_LOG_API_L1("Id=%u, SuperId=%u, InheritanceSuperId=%u, StructureSize=%d", Id, SuperId, InheritanceSuperId, StructureSize);
+
+		FProviderEditScopeLock _(EditableProvider);
+		FObjectInfo* Object = EditableProvider.GetEditableObject(Id);
+		if (Object)
+		{
+			Object->FlagsEx |= EObjectInfoFlags::IsStruct;
+			Object->SuperId = SuperId;
+			Object->InheritanceSuperId = InheritanceSuperId;
+			Object->StructureSize = StructureSize;
+		}
+		else
+		{
+			LogErrorForEventWithInvalidObjectId(EventName, Id);
+		}
+		break;
+	}
+
+	case RouteId_ClassExtraSpec:
+	{
+		UE_OBJECT_ANALYZER_EVENT("ClassExtraSpec");
+		if (!CheckValidSnapshotForEvent(EventName))
+		{
+			break;
+		}
+
+		uint32 Id = EventData.GetValue<uint32>("Id");
+
+		UE_OBJECT_ANALYZER_LOG_API_L1("Id=%u", Id);
+
+		FProviderEditScopeLock _(EditableProvider);
+		FObjectInfo* Object = EditableProvider.GetEditableObject(Id);
+		if (Object)
+		{
+			Object->FlagsEx |= EObjectInfoFlags::IsClass;
+		}
+		else
+		{
+			LogErrorForEventWithInvalidObjectId(EventName, Id);
+		}
+		break;
+	}
+
+	case RouteId_PackageExtraSpec:
+	{
+		UE_OBJECT_ANALYZER_EVENT("PackageExtraSpec");
+		if (!CheckValidSnapshotForEvent(EventName))
+		{
+			break;
+		}
+
+		uint32 Id = EventData.GetValue<uint32>("Id");
+		uint64 PackageId = EventData.GetValue<uint64>("PackageId");
+
+		const TCHAR* PersistentPath = nullptr;
+		{
+			FStringView Path;
+			if (EventData.GetString("LocalFullPath", Path) && !Path.IsEmpty())
+			{
+				FAnalysisSessionEditScope _(Session);
+				PersistentPath = Session.StoreString(Path);
+			}
+		}
+
+		UE_OBJECT_ANALYZER_LOG_API_L1("Id=%u, PackageId=%llu, LocalFullPath=\"%ls\"", Id, PackageId, PersistentPath ? PersistentPath : TEXT(""));
+
+		FProviderEditScopeLock _(EditableProvider);
+		FObjectInfo* Object = EditableProvider.GetEditableObject(Id);
+		if (Object)
+		{
+			Object->FlagsEx |= EObjectInfoFlags::IsPackage;
+			Object->PackageId = PackageId;
+			Object->PackagePath = PersistentPath;
+		}
+		else
+		{
+			LogErrorForEventWithInvalidObjectId(EventName, Id);
 		}
 		break;
 	}
 
 	case RouteId_ObjectRef:
 	{
-		if (!CurrentSnapshot)
+		UE_OBJECT_ANALYZER_EVENT("ObjectRef");
+		if (!CheckValidSnapshotForEvent(EventName))
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[UObj] Ignoring ObjectRef event received outside a Begin-End Snapshot scope."));
 			break;
 		}
 
-		const uint32 ThreadId = Context.ThreadInfo.GetId();
 		uint32 ReferencerId = EventData.GetValue<uint32>("ReferencerId");
 		uint32 ObjectId = EventData.GetValue<uint32>("ObjectId");
 
-		//UE_LOG(LogTraceServices, VeryVerbose, TEXT("[UObj] Tid=%u ObjectReference ReferencerSerial=%d ObjectSerial=%d"), ThreadId, ReferencerSerial, ObjectSerial);
+		UE_OBJECT_ANALYZER_LOG_API_L1("ReferencerId=%u, ObjectId=%u", ReferencerId, ObjectId);
 
 		FProviderEditScopeLock _(EditableProvider);
 		FObjectReferenceInfo* Reference = EditableProvider.AddObjectReference(ReferencerId, ObjectId);
 		if (!Reference)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[UObj] Failed to add reference (ReferencerId=%u, ObjectId=%u)"), ReferencerId, ObjectId);
+			if (++NumErrors < MaxErrorMessages)
+			{
+				UE_LOGF(LogTraceServices, Error, "[Obj] Failed to add reference (ReferencerId=%u, ObjectId=%u)!", ReferencerId, ObjectId);
+			}
 		}
 		break;
 	}
@@ -250,3 +495,7 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 }
 
 } // namespace TraceServices
+
+#undef UE_OBJECT_ANALYZER_LOG_API_L1
+#undef UE_OBJECT_ANALYZER_LOG_API_L0
+#undef UE_OBJECT_ANALYZER_EVENT

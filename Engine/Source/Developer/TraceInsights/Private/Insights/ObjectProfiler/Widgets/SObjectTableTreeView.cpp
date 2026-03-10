@@ -377,9 +377,9 @@ void SObjectTableTreeView::Tick(const FGeometry& AllottedGeometry, const double 
 		RebuildTree(false);
 
 		const int32 NumTags = GetTableRowNodes().Num();
-		// 1000 tags --> check each 200ms
-		// 10000 tags --> check each 1.1s
-		// 100000 tags --> check each 10.1s
+		// 1000 objects --> check each 200ms
+		// 10000 objects --> check each 1.1s
+		// 100000 objects --> check each 10.1s
 		const double WaitTimeSec = 0.1 + (double)NumTags / 10000.0;
 		const uint64 WaitTime = static_cast<uint64>(WaitTimeSec / FPlatformTime::GetSecondsPerCycle64());
 		NextTimestamp = Time + WaitTime;
@@ -401,6 +401,8 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 	if (bResync)
 	{
 		ObjectNodes.Empty();
+		Classes.Empty();
+		Packages.Empty();
 		TableRowNodes.Empty();
 		bListHasChanged = true;
 	}
@@ -418,6 +420,8 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 				if (Snapshot)
 				{
 					ObjectNodes.Empty();
+					Classes.Empty();
+					Packages.Empty();
 					TableRowNodes.Empty();
 					bListHasChanged = true;
 
@@ -426,9 +430,6 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 					const uint32 ObjectCount = Snapshot->GetNumObjects();
 					ObjectNodes.AddDefaulted(ObjectCount); // index == object id
 					uint32 ValidObjectCount = 0;
-
-					uint32 ClassId = uint32(-1);
-					uint32 PackageId = uint32(-1);
 
 					TSharedPtr<FObjectTable> ObjectTable = StaticCastSharedPtr<FObjectTable>(GetTable());
 					for (uint32 ObjectId = 0; ObjectId < ObjectCount; ++ObjectId)
@@ -440,15 +441,14 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 							ObjectNodes[ObjectId] = ObjectNode;
 							++ValidObjectCount;
 
-							if (FCString::Strcmp(Object->Name, TEXT("Class")) == 0)
+							if (ObjectNode->IsClass())
 							{
-								ClassId = Object->Id;
-								ObjectNode->SetIsClass();
+								Classes.Add(ObjectNode);
 							}
-							else if (FCString::Strcmp(Object->Name, TEXT("Package")) == 0)
+
+							if (ObjectNode->IsPackage())
 							{
-								PackageId = Object->Id;
-								ObjectNode->SetIsPackage();
+								Packages.Add(ObjectNode);
 							}
 						}
 					}
@@ -459,11 +459,9 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 					{
 						if (NodePtr.IsValid())
 						{
-							// Resolve pointers to class, outer and package objects.
+							// Resolve pointers to class and outer objects.
 							NodePtr->SetClass(GetObjectNode(NodePtr->GetClassId()));
 							NodePtr->SetOuter(GetObjectNode(NodePtr->GetOuterId()));
-							NodePtr->SetPackage(GetObjectNode(NodePtr->GetPackageId()));
-
 							TableRowNodes.Add(NodePtr);
 						}
 					}
@@ -512,7 +510,7 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 	if (TotalTime > 0.01)
 	{
 		const double SyncTime = SyncStopwatch.GetAccumulatedTime();
-		UE_LOG(LogObjectProfiler, Log, TEXT("[UObj] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d objects"),
+		UE_LOGF(LogObjectProfiler, Log, "[Obj] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d objects",
 			TotalTime, SyncTime, TotalTime - SyncTime, TableRowNodes.Num());
 	}
 }

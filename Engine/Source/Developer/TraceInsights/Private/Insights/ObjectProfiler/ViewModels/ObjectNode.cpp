@@ -21,14 +21,31 @@ FObjectNode::FObjectNode(TWeakPtr<FObjectTable> InParentTable, const TraceServic
 	, ObjectId(ObjectInfo.Id)
 	, ClassId(ObjectInfo.ClassId)
 	, OuterId(ObjectInfo.OuterId)
-	, PackageId(ObjectInfo.PackageId)
 	, ObjectName(ObjectInfo.Name)
 	, VersePath(ObjectInfo.VersePath)
 	, ObjectFlags(ObjectInfo.Flags)
 	, StructureSize(ObjectInfo.StructureSize)
 	, SystemMemorySize(int64(ObjectInfo.SystemMemoryBytes))
 	, VideoMemorySize(int64(ObjectInfo.VideoMemoryBytes))
+	, InclSystemMemorySize(int64(ObjectInfo.TotalSystemMemoryBytes))
+	, InclVideoMemorySize(int64(ObjectInfo.TotalVideoMemoryBytes))
 {
+	if (EnumHasAnyFlags(ObjectInfo.FlagsEx, TraceServices::EObjectInfoFlags::IsField))
+	{
+		SetIsField();
+	}
+	if (EnumHasAnyFlags(ObjectInfo.FlagsEx, TraceServices::EObjectInfoFlags::IsStruct))
+	{
+		SetIsStruct();
+	}
+	if (EnumHasAnyFlags(ObjectInfo.FlagsEx, TraceServices::EObjectInfoFlags::IsClass))
+	{
+		SetIsClass();
+	}
+	if (EnumHasAnyFlags(ObjectInfo.FlagsEx, TraceServices::EObjectInfoFlags::IsPackage))
+	{
+		SetIsPackage();
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -38,10 +55,8 @@ FObjectNode::FObjectNode(const FObjectNode& Clone)
 	, ObjectId(Clone.ObjectId)
 	, ClassId(Clone.ClassId)
 	, OuterId(Clone.OuterId)
-	, PackageId(Clone.PackageId)
 	, Class(Clone.Class)
 	, Outer(Clone.Outer)
-	, Package(Clone.Package)
 	, ObjectName(Clone.ObjectName)
 	, VersePath(Clone.VersePath)
 	, ObjectPath(Clone.ObjectPath)
@@ -49,6 +64,8 @@ FObjectNode::FObjectNode(const FObjectNode& Clone)
 	, StructureSize(Clone.StructureSize)
 	, SystemMemorySize(Clone.SystemMemorySize)
 	, VideoMemorySize(Clone.VideoMemorySize)
+	, InclSystemMemorySize(Clone.InclSystemMemorySize)
+	, InclVideoMemorySize(Clone.InclVideoMemorySize)
 	, InternalFlags(Clone.InternalFlags)
 {
 }
@@ -92,36 +109,52 @@ const FText FObjectNode::GetTooltipText() const
 
 const FSlateBrush* FObjectNode::GetIcon() const
 {
-	if (IsClass())
+	if (InternalFlags != EInternalFlags::None)
 	{
-		return FInsightsStyle::GetBrush("Icons.UClass.TreeItem");
+		if (IsClass())
+		{
+			return FInsightsStyle::GetBrush("Icons.UClass.TreeItem");
+		}
+		else if (IsStruct())
+		{
+			return FInsightsStyle::GetBrush("Icons.UStruct.TreeItem");
+		}
+		else if (IsField())
+		{
+			return FInsightsStyle::GetBrush("Icons.UField.TreeItem");
+		}
+		else if (IsPackage())
+		{
+			return FInsightsStyle::GetBrush("Icons.UPackage.TreeItem");
+		}
 	}
-	else if (IsPackage())
-	{
-		return FInsightsStyle::GetBrush("Icons.UPackage.TreeItem");
-	}
-	else
-	{
-		return FInsightsStyle::GetBrush("Icons.UObject.TreeItem");
-	}
+	return FInsightsStyle::GetBrush("Icons.UObject.TreeItem");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FLinearColor FObjectNode::GetIconColor() const
 {
-	if (IsClass())
+	if (InternalFlags != EInternalFlags::None)
 	{
-		return FLinearColor(0.5f, 1.0f, 1.0f, 1.0f);
+		if (IsClass())
+		{
+			return FLinearColor(0.5f, 1.0f, 1.0f, 1.0f);
+		}
+		else if (IsStruct())
+		{
+			return FLinearColor(0.6f, 1.0f, 1.0f, 1.0f);
+		}
+		else if (IsField())
+		{
+			return FLinearColor(0.7f, 1.0f, 1.0f, 1.0f);
+		}
+		else if (IsPackage())
+		{
+			return FLinearColor(1.0f, 1.0f, 0.5f, 1.0f);
+		}
 	}
-	else if (IsPackage())
-	{
-		return FLinearColor(1.0f, 1.0f, 0.5f, 1.0f);
-	}
-	else
-	{
-		return GetDefaultColor(IsGroup());
-	}
+	return GetDefaultColor(IsGroup());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -140,6 +173,18 @@ FLinearColor FObjectNode::GetColor() const
 	{
 		return GetDefaultIconColor(false);
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<FObjectNode> FObjectNode::GetPackage() const
+{
+	TSharedPtr<FObjectNode> Package = GetOuter();
+	if (Package.IsValid())
+	{
+		return Package->IsPackage() ? Package : Package->GetPackage();
+	}
+	return nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

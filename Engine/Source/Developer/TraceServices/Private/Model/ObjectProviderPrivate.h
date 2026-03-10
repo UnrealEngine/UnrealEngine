@@ -47,6 +47,10 @@ public:
 	{
 		return ObjectId < uint32(Objects.Num()) && Objects[ObjectId].Id == ObjectId ? &Objects[ObjectId] : nullptr;
 	}
+	virtual FObjectInfo* GetEditableObject(uint32 ObjectId) override
+	{
+		return ObjectId < uint32(Objects.Num()) && Objects[ObjectId].Id == ObjectId ? &Objects[ObjectId] : nullptr;
+	}
 
 	virtual TConstArrayView<FObjectInfo> GetObjectsArray() const override { return Objects; }
 	virtual TConstArrayView<FObjectReferenceInfo> GetReferencesArray() const override { return References; }
@@ -105,7 +109,8 @@ public:
 	virtual IObjectEditableSnapshot* GetCurrentSnapshot() override;
 	virtual IObjectEditableSnapshot* BeginSnapshot(double Time) override;
 	virtual IObjectEditableSnapshot* EndSnapshot(double Time) override;
-	virtual FObjectInfo* AddObject(uint32 Id, uint32 ClassId, uint32 OuterId, uint32 PackageId, const TCHAR* PersistentName, const TCHAR* PersistentVersePath, uint32 Flags) override;
+	virtual FObjectInfo* AddObject(uint32 Id, uint32 ClassId, uint32 OuterId, uint32 Flags, const TCHAR* PersistentName) override;
+	virtual FObjectInfo* GetEditableObject(uint32 Id) override;
 	virtual FObjectReferenceInfo* AddObjectReference(uint32 ReferencerId, uint32 ObjectId) override;
 	virtual const IObjectProvider* GetReadProvider() const override { return this; }
 

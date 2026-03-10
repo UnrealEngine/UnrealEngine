@@ -13,19 +13,38 @@
 namespace TraceServices
 {
 
+enum class EObjectInfoFlags : uint32
+{
+	None = 0,
+	IsField  = 1 << 0,
+	IsStruct = 1 << 1,
+	IsClass = 1 << 2,
+	IsPackage = 1 << 3,
+};
+ENUM_CLASS_FLAGS(EObjectInfoFlags);
+
 struct FObjectInfo
 {
 	uint32 Id = uint32(-1);
 	uint32 ClassId = uint32(-1);
 	uint32 OuterId = uint32(-1);
-	uint32 PackageId = uint32(-1);
 	const TCHAR* Name = nullptr;
-	const TCHAR* VersePath = nullptr;
 	uint32 Flags = 0;
-	int32 StructureSize = 0;
+	EObjectInfoFlags FlagsEx = EObjectInfoFlags::None;
+
+	const TCHAR* VersePath = nullptr;
+
 	uint64 SystemMemoryBytes = 0;
 	uint64 VideoMemoryBytes = 0;
-	uint64 _Reserved = 0;
+	uint64 TotalSystemMemoryBytes = 0;
+	uint64 TotalVideoMemoryBytes = 0;
+
+	uint32 SuperId = uint32(-1);
+	uint32 InheritanceSuperId = uint32(-1);
+	int32 StructureSize = 0;
+
+	uint64 PackageId = 0;
+	const TCHAR* PackagePath = nullptr;
 };
 
 struct FObjectReferenceInfo
@@ -53,6 +72,8 @@ class IObjectEditableSnapshot : public IObjectSnapshot
 {
 public:
 	virtual ~IObjectEditableSnapshot() = default;
+
+	virtual FObjectInfo* GetEditableObject(uint32 ObjectId) = 0;
 };
 
 class IObjectProvider : public IProvider
@@ -134,14 +155,14 @@ public:
 	 * It is only valid to call this between BeginSnapshot() and EndSnapshot() calls.
 	 * The resulting pointer is valid only under the current edit lock.
 	 */
-	virtual FObjectInfo* AddObject(
-		uint32 ObjectId,
-		uint32 ClassId,
-		uint32 OuterId,
-		uint32 PackageId,
-		const TCHAR* PersistentName,
-		const TCHAR* PersistentVersePath,
-		uint32 Flags) = 0;
+	virtual FObjectInfo* AddObject(uint32 ObjectId, uint32 ClassId, uint32 OuterId, uint32 Flags, const TCHAR* PersistentName) = 0;
+
+	/**
+	 * Gets the object identified by id.
+	 * It is only valid to call this between BeginSnapshot() and EndSnapshot() calls.
+	 * The resulting pointer is valid only under the current edit lock.
+	 */
+	virtual FObjectInfo* GetEditableObject(uint32 Id) = 0;
 
 	/**
 	 * Adds a dependency between objects, to the current snapshot.

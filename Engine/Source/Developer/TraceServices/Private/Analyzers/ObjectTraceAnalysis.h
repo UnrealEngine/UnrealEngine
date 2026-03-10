@@ -21,6 +21,12 @@ private:
 		RouteId_BeginSnapshot,
 		RouteId_EndSnapshot,
 		RouteId_ObjectSpec,
+		RouteId_VerseExtraSpec,
+		RouteId_ResourceSizeExtraSpec,
+		RouteId_FieldExtraSpec,
+		RouteId_StructExtraSpec,
+		RouteId_ClassExtraSpec,
+		RouteId_PackageExtraSpec,
 		RouteId_ObjectRef,
 	};
 
@@ -31,11 +37,19 @@ public:
 	virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
 
 private:
+	bool CheckValidSnapshotForEvent(const ANSICHAR* EventName);
+	void LogErrorForEventWithInvalidObjectId(const ANSICHAR* EventName, uint32 Id);
+
+private:
 	IAnalysisSession& Session;
 	IEditableObjectProvider& EditableProvider;
 
 	IObjectEditableSnapshot* CurrentSnapshot = nullptr;
 	double SnapshotLastTime = 0.0;
+	uint32 NumWarnings = 0;
+	uint32 NumErrors = 0;
+	static constexpr uint32 MaxWarningMessages = 100;
+	static constexpr uint32 MaxErrorMessages = 100;
 };
 
 } // namespace TraceServices

@@ -89,6 +89,8 @@ private:
 	uint32 PendingSnapshotId = 0;
 
 	TArray<TSharedPtr<FObjectNode>> ObjectNodes;
+	TArray<TSharedPtr<FObjectNode>> Classes;
+	TArray<TSharedPtr<FObjectNode>> Packages;
 
 	//////////////////////////////////////////////////
 	// Filters
