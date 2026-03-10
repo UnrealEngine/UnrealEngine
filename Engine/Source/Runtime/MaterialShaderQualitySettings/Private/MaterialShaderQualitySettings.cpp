@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialShaderQualitySettings.h"
-#include "UObject/Package.h"
-#include "ShaderPlatformQualitySettings.h"
-#include "Misc/SecureHash.h"
-#include "RHI.h"
+
+#include "DataDrivenShaderPlatformInfo.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "DataDrivenShaderPlatformInfo.h"
+#include "Hash/xxhash.h"
+#include "RHI.h"
+#include "ShaderPlatformQualitySettings.h"
+#include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialShaderQualitySettings)
 
@@ -127,22 +128,6 @@ const FMaterialQualityOverrides& UShaderPlatformQualitySettings::GetQualityOverr
 	check(QualityLevel <= EMaterialQualityLevel::Num);
 	static const FMaterialQualityOverrides DefaultQualityOverrides;
 	return (QualityLevel < EMaterialQualityLevel::Num) ? QualityOverrides[(int32)QualityLevel] : DefaultQualityOverrides;
-}
-
-void UShaderPlatformQualitySettings::BuildHash(EMaterialQualityLevel::Type QualityLevel, FSHAHash& OutHash) const
-{
-	FSHA1 Hash;
-
-	AppendToHashState(QualityLevel, Hash);
-
-	Hash.Final();
-	Hash.GetHash(&OutHash.Hash[0]);
-}
-
-void UShaderPlatformQualitySettings::AppendToHashState(EMaterialQualityLevel::Type QualityLevel, FSHA1& HashState) const
-{
-	const FMaterialQualityOverrides& QualityLevelOverrides = GetQualityOverrides(QualityLevel);
-	HashState.Update((const uint8*)&QualityLevelOverrides, sizeof(QualityLevelOverrides));
 }
 
 //////////////////////////////////////////////////////////////////////////

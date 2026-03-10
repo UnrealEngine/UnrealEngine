@@ -65,7 +65,7 @@ public:
 			const FParameters* InParameters,
 			int32 InPermutationId,
 			const FShaderCompilerOutput& CompilerOutput,
-			const FSHAHash& InOCIOShaderMapHash,
+			uint64 InOCIOShaderMapHash,
 			const FString& InDebugDescription
 			)
 		: FShaderCompiledShaderInitializerType(InType, InParameters, InPermutationId, CompilerOutput, InOCIOShaderMapHash, nullptr, nullptr)
@@ -141,10 +141,13 @@ public:
 
 	/**
 	 * Either creates a new instance of this type or returns an equivalent existing shader.
+	 * @param InOCIOShaderMapHash - The hash value of the shadermap which will reference this shader
 	 * @param CurrentJob - Compile job that was enqueued by BeginCompileShader.
+	 * @param InDebugDescription - Description of the shader job (type, permutation ID, etc.)
+	 * @return The constructed FShader instance for the completed job
 	 */
 	FShader* FinishCompileShader(
-		const FSHAHash& InOCIOShaderMapHash,
+		uint64 InOCIOShaderMapHash,
 		const FShaderCompileJob& CurrentJob,
 		const FString& InDebugDescription
 		) const;

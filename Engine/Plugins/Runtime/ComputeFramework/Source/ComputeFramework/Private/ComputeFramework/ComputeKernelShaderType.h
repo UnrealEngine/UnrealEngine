@@ -47,7 +47,7 @@ public:
 			const FParameters* InParameters,
 			int32 InPermutationId,
 			const FShaderCompilerOutput& CompilerOutput,
-			const FSHAHash& InComputeKernelShaderMapHash,
+			uint64 InComputeKernelShaderMapHash,
 			const FString& InDebugDescription
 			)
 			: FGlobalShaderType::CompiledShaderInitializerType(
@@ -137,7 +137,7 @@ public:
 	 * Either creates a new instance of this type or returns an equivalent existing shader.
 	 */
 	FShader* FinishCompileShader(
-		const FSHAHash& InComputeKernelShaderMapHash,
+		uint64 InComputeKernelShaderMapHash,
 		const FShaderCompileJob& CurrentJob,
 		const FString& InDebugDescription
 		) const;

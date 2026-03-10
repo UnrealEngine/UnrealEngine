@@ -364,13 +364,13 @@ void FMaterialResource::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Ar
 	CachedData.AppendReferencedFunctionIdsTo(OutId.ReferencedFunctions);
 	CachedData.AppendReferencedParameterCollectionIdsTo(OutId.ReferencedParameterCollections);
 
-	CachedData.GetExternalCodeReferencesHash(OutId.ExternalCodeReferencesHash);
+	OutId.ExternalCodeReferencesHash = CachedData.GetExternalCodeReferencesHash();
 
-	Material->GetForceRecompileTextureIdsHash(OutId.TextureReferencesHash);
+	OutId.TextureReferencesHash = Material->GetForceRecompileTextureIdsHash();
 
 	if (MaterialInstance)
 	{
-		MaterialInstance->GetBasePropertyOverridesHash(OutId.BasePropertyOverridesHash);
+		OutId.BasePropertyOverridesHash = MaterialInstance->GetBasePropertyOverridesHash();
 
 		FStaticParameterSet CompositedStaticParameters;
 		MaterialInstance->GetStaticParameterValues(CompositedStaticParameters);
@@ -2460,7 +2460,7 @@ static FAutoConsoleVariable GCompileMaterialsForShaderFormatCVar(
 	);
 
 #if WITH_EDITOR
-void UMaterial::GetForceRecompileTextureIdsHash(FSHAHash &TextureReferencesHash)
+uint64 UMaterial::GetForceRecompileTextureIdsHash() const
 {
 	TArray<UTexture*> ForceRecompileTextures;
 	for (const UMaterialExpression *MaterialExpression : GetExpressions())
@@ -2479,21 +2479,17 @@ void UMaterial::GetForceRecompileTextureIdsHash(FSHAHash &TextureReferencesHash)
 	if (ForceRecompileTextures.Num() <= 0)
 	{
 		//There is no Texture that trig a recompile of the material, nothing to add to the hash
-		return;
+		return 0u;
 	}
 
-	FSHA1 TextureCompileDependencies;
-	FString OriginalHash = TextureReferencesHash.ToString();
-	TextureCompileDependencies.UpdateWithString(*OriginalHash, OriginalHash.Len());
+	FXxHash64Builder TextureCompileDependencies;
 
 	for (UTexture *ForceRecompileTexture : ForceRecompileTextures)
 	{
-		FString TextureGuidString = ForceRecompileTexture->GetLightingGuid().ToString();
-		TextureCompileDependencies.UpdateWithString(*TextureGuidString, TextureGuidString.Len());
+		TextureCompileDependencies.Update(&ForceRecompileTexture->GetLightingGuid(), sizeof(FGuid));
 	}
 
-	TextureCompileDependencies.Final();
-	TextureCompileDependencies.GetHash(&TextureReferencesHash.Hash[0]);
+	return TextureCompileDependencies.Finalize().Hash;
 }
 
 bool UMaterial::IsTextureForceRecompileCacheRessource(UTexture *Texture)

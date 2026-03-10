@@ -150,14 +150,9 @@ static inline FString GetJobName(const FShaderCompileJob* SingleJob, const FShad
 	return String;
 }
 
-/**
- * Either creates a new instance of this type or returns an equivalent existing shader.
- * @param Material - The material to link the shader with.
- * @param CurrentJob - Compile job that was enqueued by BeginCompileShader.
- */
 FShader* FMeshMaterialShaderType::FinishCompileShader( 
 	const FUniformExpressionSet& UniformExpressionSet, 
-	const FSHAHash& MaterialShaderMapHash,
+	uint64 MaterialShaderMapHash,
 	const FShaderCompileJob& CurrentJob,
 	const FShaderPipelineType* ShaderPipelineType,
 	const FString& InDebugDescription) const

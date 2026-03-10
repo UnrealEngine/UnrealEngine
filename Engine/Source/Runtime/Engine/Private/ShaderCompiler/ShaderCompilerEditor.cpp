@@ -158,13 +158,10 @@ FShader* FGlobalShaderTypeCompiler::FinishCompileShader(const FGlobalShaderType*
 		}
 
 		// Create the global shader map hash
-		FSHAHash GlobalShaderMapHash;
+		uint64 GlobalShaderMapHash;
 		{
-			FSHA1 HashState;
-			const TCHAR* GlobalShaderString = TEXT("GlobalShaderMap");
-			HashState.UpdateWithString(GlobalShaderString, FCString::Strlen(GlobalShaderString));
-			HashState.Final();
-			HashState.GetHash(&GlobalShaderMapHash.Hash[0]);
+			FStringView GlobalShaderString = TEXTVIEW("GlobalShaderMap");
+			GlobalShaderMapHash = FXxHash64::HashBuffer(GlobalShaderString.GetData(), GlobalShaderString.NumBytes()).Hash;
 		}
 
 		Shader = ShaderType->ConstructCompiled(FGlobalShaderType::CompiledShaderInitializerType(ShaderType, nullptr, CurrentJob.Key.PermutationId, CurrentJob.Output, GlobalShaderMapHash, ShaderPipelineType, nullptr));

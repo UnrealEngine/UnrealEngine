@@ -74,7 +74,7 @@ public:
 	}
 
 	/** Hashes the kernel specific part of this shader map Id. */
-	void GetKernelHash(FSHAHash& OutHash) const;
+	uint64 GetKernelHash() const;
 
 	/**
 	 * Tests this set against another for equality, disregarding override settings.
@@ -201,7 +201,7 @@ public:
 
 private:
 #if WITH_EDITOR
-	FShader* ProcessCompilationResultsForSingleJob(FShaderCompileJob& InSingleJob, const FSHAHash& InShaderMapHash);
+	FShader* ProcessCompilationResultsForSingleJob(FShaderCompileJob& InSingleJob, uint64 InShaderMapHash);
 #endif
 
 	bool IsIREEShaderComplete(const FNNERuntimeIREEResource* InKernel, const FNNERuntimeIREEShaderType* InShaderType, bool bSilent);

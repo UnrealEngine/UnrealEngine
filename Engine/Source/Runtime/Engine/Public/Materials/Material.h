@@ -1742,11 +1742,9 @@ private:
 	void BeginCacheShadersForResources(EShaderPlatform ShaderPlatform, const TArray<FMaterialResource*>& ResourcesToCache, EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default, const ITargetPlatform* TargetPlatform = nullptr);
 
 	/**
-	 * If there is some texture reference used by a TextureProperty node in any expressions, this function
-	 * will extract the current hash of TextureReferencesHash into a string  then append the texture guid used by the node
-	 * and recompute a new hash.
+	 * Retrieves a hash of all texture references which should force a recompile of this material
 	 */
-	void GetForceRecompileTextureIdsHash(FSHAHash &TextureReferencesHash);
+	uint64 GetForceRecompileTextureIdsHash() const;
 #endif // WITH_EDITOR
 
 public:

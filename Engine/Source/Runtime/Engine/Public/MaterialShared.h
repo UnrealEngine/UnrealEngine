@@ -457,7 +457,7 @@ public:
 	friend bool operator==(const FMaterialCacheTagStack& Lhs, const FMaterialCacheTagStack& Rhs)
 	{
 		// Note: ShaderFrequencyMask is intentionally ignored — it only affects the editor-side decision to include the parameter in the VS compact uniform buffer.
-		return Lhs.TagGuid != Rhs.TagGuid;
+		return Lhs.TagGuid == Rhs.TagGuid;
 	}
 
 	friend inline bool operator!=(const FMaterialCacheTagStack& Lhs, const FMaterialCacheTagStack& Rhs)
@@ -1262,7 +1262,7 @@ public:
 class FMaterialShaderMapId
 {
 public:
-	FSHAHash CookedShaderMapIdHash;
+	uint64 CookedShaderMapIdHash = 0u;
 
 #if WITH_EDITOR
 	/** 
@@ -1325,19 +1325,19 @@ public:
 	 * This is stored in the shader map Id to gracefully handle situations where code changes
 	 * that generates the array of textures that the uniform expressions use to link up after being loaded from the DDC.
 	 */
-	FSHAHash TextureReferencesHash;
+	uint64 TextureReferencesHash = 0u;
 
 	/** A hash of the content of files (dynamically) included by material expressions. */
-	FSHAHash ExpressionIncludesHash;
+	uint64 ExpressionIncludesHash = 0u;
 	
 	/** A hash of the base property overrides for this material instance. */
-	FSHAHash BasePropertyOverridesHash;
+	uint64 BasePropertyOverridesHash = 0u;
 
 	/** A hash of all external code declarations referenced in the shader map. */
-	FSHAHash ExternalCodeReferencesHash;
+	uint64 ExternalCodeReferencesHash = 0u;
 
 	/** A hash of the base material's full path */
-	FSHAHash BaseMaterialPathHash;
+	uint64 BaseMaterialPathHash = 0u;
 
 	/** Is the material using the new HLSL generator? */
 	bool bUsingNewHLSLGenerator;
@@ -1389,19 +1389,19 @@ public:
 	bool IsValid() const
 	{
 #if WITH_EDITOR
-		return !IsCookedId() ? BaseMaterialId.IsValid() : (CookedShaderMapIdHash != FSHAHash());
+		return !IsCookedId() ? BaseMaterialId.IsValid() : (CookedShaderMapIdHash != 0u);
 #else
-		return (CookedShaderMapIdHash != FSHAHash());
+		return (CookedShaderMapIdHash != 0u);
 #endif
 	}
 
 	friend uint32 GetTypeHash(const FMaterialShaderMapId& Ref)
 	{
 #if WITH_EDITOR
-		return !Ref.IsCookedId() ? Ref.BaseMaterialId.A : (*(uint32*)&Ref.CookedShaderMapIdHash.Hash[0]);
+		return !Ref.IsCookedId() ? Ref.BaseMaterialId.A : (uint32)(Ref.CookedShaderMapIdHash);
 #else
-		// Using the hash value directly instead of FSHAHash CRC as fairly uniform distribution
-		return *(uint32*)&Ref.CookedShaderMapIdHash.Hash[0];
+		// Using the a truncated form of the cooked shadermap hash value directly, this is fine assuming a good quality hash
+		return (uint32)Ref.CookedShaderMapIdHash;
 #endif
 	}
 
@@ -1420,11 +1420,18 @@ public:
 
 #if WITH_EDITOR
 	/** Hashes the material-specific part of this shader map Id. */
-	ENGINE_API void GetMaterialHash(FSHAHash& OutHash, bool bWithStaticParameters) const;
+	UE_DEPRECATED(5.8, "Use version returning uint64 (SHA1 hashes no longer used)")
+	inline void GetMaterialHash(FSHAHash& OutHash, bool bWithStaticParameters) const 
+	{ 
+		uint64 NewHash = GetMaterialHash(bWithStaticParameters);
+		OutHash = FSHA1::HashBuffer(&NewHash, sizeof(NewHash));
+	}
 
-	void GetMaterialHash(FSHAHash& OutHash) const
+	ENGINE_API uint64 GetMaterialHash(bool bWithStaticParameters) const;
+
+	uint64 GetMaterialHash() const
 	{
-		GetMaterialHash(OutHash, true);
+		return GetMaterialHash(true);
 	}
 #endif
 
@@ -1874,7 +1881,7 @@ public:
 	void DumpDebugInfo(FOutputDevice& OutputDevice) const;
 
 #if WITH_EDITOR
-	void InitalizeForODSC(EShaderPlatform TargetShaderPlatform, const FMaterialCompilationOutput& NewCompilationOutput);
+	void InitializeForODSC(EShaderPlatform TargetShaderPlatform, const FMaterialCompilationOutput& NewCompilationOutput);
 
 	void AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const;
 #endif
@@ -1956,7 +1963,7 @@ private:
 	uint32 bIsFromODSC : 1;
 
 #if WITH_EDITOR
-	FShader* ProcessCompilationResultsForSingleJob(class FShaderCompileJob* SingleJob, const FShaderPipelineType* ShaderPipeline, const FSHAHash& MaterialShaderMapHash);
+	FShader* ProcessCompilationResultsForSingleJob(class FShaderCompileJob* SingleJob, const FShaderPipelineType* ShaderPipeline, uint64 MaterialShaderMapHash);
 #endif
 
 #if WITH_EDITOR && ALLOW_SHADERMAP_DEBUG_DATA
@@ -3137,11 +3144,11 @@ private:
 	ENGINE_API TShaderRef<FShader> GetShader(class FMeshMaterialShaderType* ShaderType, FVertexFactoryType* VertexFactoryType, int32 PermutationId, bool bFatalIfMissing = true) const;
 
 #if WITH_EDITOR
-	void GetReferencedTexturesHash(FSHAHash& OutHash) const;
+	uint64 GetReferencedTexturesHash() const;
 
-	void GetExpressionIncludesHash(FSHAHash& OutHash) const;
+	uint64 GetExpressionIncludesHash() const;
 
-	void GetExternalCodeReferencesHash(FSHAHash& OutHash) const;
+	uint64 GetExternalCodeReferencesHash() const;
 #endif // WITH_EDITOR
 
 	friend class FMaterialShaderMap;

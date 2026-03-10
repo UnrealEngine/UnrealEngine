@@ -85,15 +85,14 @@ void UpdateOpenColorIOShaderCompilingStats(const FOpenColorIOTransformResource* 
 }*/
 
 /** Hashes the color transform specific part of this shader map Id. */
-void FOpenColorIOShaderMapId::GetOpenColorIOHash(FSHAHash& OutHash) const
+uint64 FOpenColorIOShaderMapId::GetOpenColorIOHash() const
 {
-	FSHA1 HashState;
+	FXxHash64Builder HashState;
 
-	HashState.UpdateWithString(*ShaderCodeAndConfigHash, ShaderCodeAndConfigHash.Len());
+	HashState.Update(*ShaderCodeAndConfigHash, ShaderCodeAndConfigHash.Len() * sizeof(FMemoryImageString::ElementType));
 	HashState.Update((const uint8*)&FeatureLevel, sizeof(FeatureLevel));
 
-	HashState.Final();
-	HashState.GetHash(&OutHash.Hash[0]);
+	return HashState.Finalize().Hash;
 }
 
 /** 
@@ -199,7 +198,7 @@ void FOpenColorIOShaderType::BeginCompileShader(
 }
 
 FShader* FOpenColorIOShaderType::FinishCompileShader(
-	const FSHAHash& InShaderMapHash,
+	uint64 InShaderMapHash,
 	const FShaderCompileJob& InCurrentJob,
 	const FString& InDebugDescription
 	) const
@@ -451,7 +450,7 @@ void FOpenColorIOShaderMap::Compile(FOpenColorIOTransformResource* InColorTransf
 	}
 }
 
-FShader* FOpenColorIOShaderMap::ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, const FSHAHash& InShaderMapHash)
+FShader* FOpenColorIOShaderMap::ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, uint64 InShaderMapHash)
 {
 	FShaderCompileJob* CurrentJob = SingleJob->GetSingleShaderJob();
 	check(CurrentJob->Id == CompilingId);
@@ -476,8 +475,7 @@ bool FOpenColorIOShaderMap::ProcessCompilationResults(const TArray<FShaderCommon
 
 	double StartTime = FPlatformTime::Seconds();
 
-	FSHAHash ShaderMapHash;
-	GetContent()->ShaderMapId.GetOpenColorIOHash(ShaderMapHash);
+	uint64 ShaderMapHash = GetContent()->ShaderMapId.GetOpenColorIOHash();
 
 	do
 	{
@@ -568,7 +566,7 @@ bool FOpenColorIOShaderMap::IsComplete(const FOpenColorIOTransformResource* InCo
 
 void FOpenColorIOShaderMap::GetShaderList(TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
 {
-	GetContent()->GetShaderList(*this, FSHAHash(), OutShaders);
+	GetContent()->GetShaderList(*this, 0u, OutShaders);
 }
 
 void FOpenColorIOShaderMap::GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const

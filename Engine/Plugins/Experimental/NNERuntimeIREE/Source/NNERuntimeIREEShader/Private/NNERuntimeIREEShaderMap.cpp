@@ -54,15 +54,14 @@ static inline bool ShouldCacheNNERuntimeIREEShader(const FNNERuntimeIREEShaderTy
 }
 
 /** Hashes the kernel specific part of this shader map Id. */
-void FNNERuntimeIREEShaderMapId::GetKernelHash(FSHAHash& OutHash) const
+uint64 FNNERuntimeIREEShaderMapId::GetKernelHash() const
 {
-	FSHA1 HashState;
+	FXxHash64Builder HashState;
 
 	HashState.Update((const uint8*)&ShaderCodeHash, sizeof(ShaderCodeHash));
 	HashState.Update((const uint8*)&FeatureLevel, sizeof(FeatureLevel));
 
-	HashState.Final();
-	HashState.GetHash(&OutHash.Hash[0]);
+	return HashState.Finalize().Hash;
 }
 
 /** 
@@ -169,7 +168,7 @@ void FNNERuntimeIREEShaderType::BeginCompileShader(
  * @param InCurrentJob - Compile job that was enqueued by BeginCompileShader.
  */
 FShader* FNNERuntimeIREEShaderType::FinishCompileShader(
-	const FSHAHash& InShaderMapHash,
+	uint64 InShaderMapHash,
 	const FShaderCompileJob& InCurrentJob,
 	const FString& InDebugDescription
 	) const
@@ -335,7 +334,7 @@ void FNNERuntimeIREEShaderMap::Compile(
 	}
 }
 
-FShader* FNNERuntimeIREEShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompileJob& CurrentJob, const FSHAHash& InShaderMapHash)
+FShader* FNNERuntimeIREEShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompileJob& CurrentJob, uint64 InShaderMapHash)
 {
 	check(CurrentJob.Id == CompilingId);
 
@@ -363,8 +362,7 @@ bool FNNERuntimeIREEShaderMap::ProcessCompilationResults(const TArray<FShaderCom
 
 	double StartTime = FPlatformTime::Seconds();
 
-	FSHAHash ShaderMapHash;
-	GetContent()->ShaderMapId.GetKernelHash(ShaderMapHash);
+	uint64 ShaderMapHash = GetContent()->ShaderMapId.GetKernelHash();
 
 	do
 	{
@@ -445,7 +443,7 @@ bool FNNERuntimeIREEShaderMap::IsComplete(const FNNERuntimeIREEResource* InKerne
 
 void FNNERuntimeIREEShaderMap::GetShaderList(TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
 {
-	GetContent()->GetShaderList(*this, FSHAHash(), OutShaders);
+	GetContent()->GetShaderList(*this, 0u, OutShaders);
 }
 
 void FNNERuntimeIREEShaderMap::GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const

@@ -85,7 +85,7 @@ public:
 	}
 
 	/** Hashes the color transform-specific part of this shader map Id. */
-	void GetOpenColorIOHash(FSHAHash& OutHash) const;
+	uint64 GetOpenColorIOHash() const;
 
 	/**
 	 * Tests this set against another for equality, disregarding override settings.
@@ -292,7 +292,7 @@ private:
 	uint32 bHasFrozenContent : 1;
 
 #if WITH_EDITOR
-	FShader* ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, const FSHAHash& InShaderMapHash);
+	FShader* ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, uint64 InShaderMapHash);
 #endif
 
 	bool IsOpenColorIOShaderComplete(const FOpenColorIOTransformResource* InColorTransform, const FOpenColorIOShaderType* InShaderType, bool bSilent);

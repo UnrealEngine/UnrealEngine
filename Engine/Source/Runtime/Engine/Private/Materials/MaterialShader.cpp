@@ -1145,7 +1145,7 @@ void FSubstrateCompilationConfig::Append(FShaderKeyGenerator& KeyGen) const
 	}
 }
 
-void FSubstrateCompilationConfig::UpdateHash(FSHA1& Hasher) const
+void FSubstrateCompilationConfig::UpdateHash(FXxHash64Builder& Hasher) const
 {
 	Hasher.Update((const uint8*)(&bFullSimplify), sizeof(bFullSimplify));
 	Hasher.Update((const uint8*)(&BytesPerPixelOverride), sizeof(BytesPerPixelOverride));
@@ -1270,16 +1270,25 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked)
 		{
 			FSHAHash LegacyHash;
 			Ar << LegacyHash;
+			TextureReferencesHash = 0u;
 		}
 
 		if (Ar.CustomVer(FRenderingObjectVersion::GUID) >= FRenderingObjectVersion::AddedMaterialExpressionIncludesHash)
 		{
 			Ar << ExpressionIncludesHash;
 		}
+		else
+		{
+			ExpressionIncludesHash = 0u;
+		}
 
 		if (Ar.UEVer() >= VER_UE4_MATERIAL_INSTANCE_BASE_PROPERTY_OVERRIDES)
 		{
 			Ar << BasePropertyOverridesHash;
+		}
+		else
+		{
+			BasePropertyOverridesHash = 0u;
 		}
 
 		if (!bIsLegacyPackage)
@@ -1293,8 +1302,8 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked)
 		{
 			bUsingNewHLSLGenerator = false;
 			PreferredShaderCodeFormat = NAME_None;
-			ExternalCodeReferencesHash = FSHAHash();
-			BaseMaterialPathHash = FSHAHash();
+			ExternalCodeReferencesHash = 0u;
+			BaseMaterialPathHash = 0u;
 		}
 
 		// SUBSTRATE_TODO We do not need to serialize FSubstrateCompilationConfig for now since this is only used when debugging in the editor.
@@ -1307,8 +1316,8 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked)
 		if (bIsSavingCooked)
 		{
 			// Saving cooked data, this should be valid
-			GetMaterialHash(CookedShaderMapIdHash);
-			checkf(CookedShaderMapIdHash != FSHAHash(), TEXT("Tried to save an invalid shadermap id hash during cook"));
+			CookedShaderMapIdHash = GetMaterialHash();
+			checkf(CookedShaderMapIdHash != 0u, TEXT("Tried to save an invalid shadermap id hash during cook"));
 		}
 		
 		Ar << CookedShaderMapIdHash;
@@ -1316,7 +1325,7 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked)
 #else
 	// Cooked so can assume this is valid
 	Ar << CookedShaderMapIdHash;
-	checkf(CookedShaderMapIdHash != FSHAHash(), TEXT("Loaded an invalid cooked shadermap id hash"));
+	checkf(CookedShaderMapIdHash != 0u, TEXT("Loaded an invalid cooked shadermap id hash"));
 #endif // WITH_EDITOR
 
 	if (!bIsLegacyPackage)
@@ -1334,22 +1343,22 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked)
 
 #if WITH_EDITOR
 /** Hashes the material-specific part of this shader map Id. */
-void FMaterialShaderMapId::GetMaterialHash(FSHAHash& OutHash, bool bWithStaticParameters) const
+uint64 FMaterialShaderMapId::GetMaterialHash(bool bWithStaticParameters) const
 {
 	check(IsContentValid());
-	FSHA1 HashState;
+	FXxHash64Builder HashState;
 
 	HashState.Update((const uint8*)&Usage, sizeof(Usage));
 	if (Usage == EMaterialShaderMapUsage::MaterialExportCustomOutput)
 	{
-		HashState.UpdateWithString(*UsageCustomOutput, UsageCustomOutput.Len());
+		HashState.Update(*UsageCustomOutput, UsageCustomOutput.NumBytesWithoutNull());
 	}
 
 	HashState.Update((const uint8*)&BaseMaterialId, sizeof(BaseMaterialId));
 
 	FString QualityLevelString;
 	GetMaterialQualityLevelName(QualityLevel, QualityLevelString);
-	HashState.UpdateWithString(*QualityLevelString, QualityLevelString.Len());
+	HashState.Update(*QualityLevelString, QualityLevelString.NumBytesWithoutNull());
 
 	HashState.Update((const uint8*)&FeatureLevel, sizeof(FeatureLevel));
 
@@ -1408,8 +1417,7 @@ void FMaterialShaderMapId::GetMaterialHash(FSHAHash& OutHash, bool bWithStaticPa
 
 	SubstrateCompilationConfig.UpdateHash(HashState);
 
-	HashState.Final();
-	HashState.GetHash(&OutHash.Hash[0]);
+	return HashState.Finalize().Hash;
 }
 #endif // WITH_EDITOR
 
@@ -1564,6 +1572,11 @@ bool FMaterialShaderMapId::Equals(const FMaterialShaderMapId& ReferenceSet, bool
 		}
 
 		if (BasePropertyOverridesHash != ReferenceSet.BasePropertyOverridesHash)
+		{
+			return false;
+		}
+
+		if (ExternalCodeReferencesHash != ReferenceSet.ExternalCodeReferencesHash)
 		{
 			return false;
 		}
@@ -1967,7 +1980,7 @@ void FMaterialShaderType::BeginCompileShaderPipeline(
  */
 FShader* FMaterialShaderType::FinishCompileShader(
 	const FUniformExpressionSet& UniformExpressionSet,
-	const FSHAHash& MaterialShaderMapHash,
+	uint64 MaterialShaderMapHash,
 	const FShaderCompileJob& CurrentJob,
 	const FShaderPipelineType* ShaderPipelineType,
 	const FString& InDebugDescription
@@ -2044,7 +2057,7 @@ void FMaterialShaderMap::GetAllOutdatedTypes(TArray<const FShaderType*>& Outdate
 
 TRACE_DECLARE_INT_COUNTER(Shaders_FMaterialShaderMapDDCRequests, TEXT("Shaders/FMaterialShaderMap/DDCRequests"));
 TRACE_DECLARE_INT_COUNTER(Shaders_FMaterialShaderMapDDCHits, TEXT("Shaders/FMaterialShaderMap/DDCHits"));
-TRACE_DECLARE_MEMORY_COUNTER(Shaders_FMaterialShaderMapDDCBytesReceived, TEXT("Shaders/FMaterialShaderMap/DDCBytesRecieved"));
+TRACE_DECLARE_MEMORY_COUNTER(Shaders_FMaterialShaderMapDDCBytesReceived, TEXT("Shaders/FMaterialShaderMap/DDCBytesReceived"));
 TRACE_DECLARE_MEMORY_COUNTER(Shaders_FMaterialShaderMapDDCBytesSent, TEXT("Shaders/FMaterialShaderMap/DDCBytesSent"));
 
 void FMaterialShaderMap::LoadFromDerivedDataCache(const FMaterial* Material, const FMaterialShaderMapId& ShaderMapId, EShaderPlatform InPlatform, const ITargetPlatform* TargetPlatform, TRefCountPtr<FMaterialShaderMap>& InOutShaderMap, FString& OutDDCKeyDesc)
@@ -2947,7 +2960,7 @@ static FHashedName GetPreprocessedSourceKey(const FVertexFactoryType* VertexFact
 	}
 }
 
-FShader* FMaterialShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompileJob* SingleJob, const FShaderPipelineType* ShaderPipeline, const FSHAHash& MaterialShaderMapHash)
+FShader* FMaterialShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompileJob* SingleJob, const FShaderPipelineType* ShaderPipeline, uint64 MaterialShaderMapHash)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialShaderMap::ProcessCompilationResultsForSingleJob);
 
@@ -3034,8 +3047,7 @@ void FMaterialShaderMap::ProcessCompilationResults(const TArray<FShaderCommonCom
 
 	double StartTime = FPlatformTime::Seconds();
 
-	FSHAHash MaterialShaderMapHash;
-	ShaderMapId.GetMaterialHash(MaterialShaderMapHash);
+	uint64 MaterialShaderMapHash = ShaderMapId.GetMaterialHash();
 
 	do
 	{
@@ -3634,10 +3646,11 @@ void FMaterialShaderMap::DumpShaderList(FShaderListReport& Out) const
 
 void FMaterialShaderMap::GetShaderList(TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
 {
-	FSHAHash MaterialShaderMapHash;
+	uint64 MaterialShaderMapHash;
 #if WITH_EDITOR
-	// TODO
-	ShaderMapId.GetMaterialHash(MaterialShaderMapHash);
+	MaterialShaderMapHash = ShaderMapId.IsCookedId() ? ShaderMapId.CookedShaderMapIdHash : ShaderMapId.GetMaterialHash();
+#else
+	MaterialShaderMapHash = ShaderMapId.CookedShaderMapIdHash;
 #endif
 
 	GetContent()->GetShaderList(*this, MaterialShaderMapHash, OutShaders);
@@ -4114,7 +4127,7 @@ void FMaterialShaderMap::DumpDebugInfo(FOutputDevice& OutputDevice) const
 }
 
 #if WITH_EDITOR
-void FMaterialShaderMap::InitalizeForODSC(EShaderPlatform TargetShaderPlatform, const FMaterialCompilationOutput& NewCompilationOutput)
+void FMaterialShaderMap::InitializeForODSC(EShaderPlatform TargetShaderPlatform, const FMaterialCompilationOutput& NewCompilationOutput)
 {
 	// Empty Content
 	FMaterialShaderMapContent* NewContent = new FMaterialShaderMapContent(TargetShaderPlatform);

@@ -741,7 +741,7 @@ FShaderCompiledShaderInitializerType::FShaderCompiledShaderInitializerType(
 	const FShaderType::FParameters* InParameters,
 	int32 InPermutationId,
 	const FShaderCompilerOutput& CompilerOutput,
-	const FSHAHash& InMaterialShaderMapHash,
+	uint64 InMaterialShaderMapHash,
 	const FShaderPipelineType* InShaderPipeline,
 	const FVertexFactoryType* InVertexFactoryType
 	) 

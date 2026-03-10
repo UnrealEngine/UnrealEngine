@@ -371,7 +371,7 @@ public:
 	}
 
 	/** Hashes the script-specific part of this shader map Id. */
-	void GetScriptHash(FSHAHash& OutHash) const;
+	uint64 GetScriptHash() const;
 
 	/**
 	* Tests this set against another for equality, disregarding override settings.
@@ -669,7 +669,7 @@ private:
 	uint32 bIsPersistent : 1;
 
 #if WITH_EDITOR
-	FShader* ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, const FSHAHash& ShaderMapHash);
+	FShader* ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, uint64 ShaderMapHash);
 
 	bool IsNiagaraShaderComplete(const FNiagaraShaderScript* Script, const FNiagaraShaderType* ShaderType, bool bSilent);
 #endif

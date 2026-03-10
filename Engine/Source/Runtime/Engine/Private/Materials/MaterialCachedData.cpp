@@ -148,9 +148,9 @@ void FMaterialCachedExpressionData::AppendReferencedParameterCollectionIdsTo(TAr
 	}
 }
 
-void FMaterialCachedExpressionData::GetExternalCodeReferencesHash(FSHAHash& OutHash) const
+uint64 FMaterialCachedExpressionData::GetExternalCodeReferencesHash() const
 {
-	FSHA1 Hasher;
+	FXxHash64Builder Hasher;
 	for (const TObjectPtr<UClass>& ExternalCodeExpressionClass : ReferencedExternalCodeExpressionClasses)
 	{
 		if (const UObject* DefaultExternalCodeExpression = ExternalCodeExpressionClass->GetDefaultObject())
@@ -165,7 +165,7 @@ void FMaterialCachedExpressionData::GetExternalCodeReferencesHash(FSHAHash& OutH
 			}
 		}
 	}
-	OutHash = Hasher.Finalize();
+	return Hasher.Finalize().Hash;
 }
 
 #if WITH_EDITOR

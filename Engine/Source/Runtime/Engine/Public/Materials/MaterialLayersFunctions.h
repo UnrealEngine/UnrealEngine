@@ -13,6 +13,7 @@
 
 class FArchive;
 class FShaderKeyGenerator;
+class FXxHash64Builder;
 struct FMaterialLayersFunctions;
 class UMaterialExpressionMaterialFunctionCall;
 
@@ -44,7 +45,7 @@ struct FMaterialLayersFunctionsID
 		return Ref;
 	}
 
-	void UpdateHash(FSHA1& HashState) const;
+	void UpdateHash(FXxHash64Builder& HashState) const;
 
 	//TODO: Investigate whether this is really required given it is only used by FMaterialShaderMapId AND that one also uses UpdateHash
 	void AppendKeyString(FString& KeyString) const;

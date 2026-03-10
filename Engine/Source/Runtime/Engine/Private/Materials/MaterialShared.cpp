@@ -775,7 +775,7 @@ void FMaterial::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) cons
 			GetDependentShaderAndVFTypes(OutId.LayoutParams, ShaderTypes, ShaderPipelineTypes, VFTypes);
 		}
 
-		OutId.BaseMaterialPathHash = FSHA1::HashBuffer(Args.BaseMaterialPath.GetCharArray().GetData(), Args.BaseMaterialPath.NumBytesWithoutNull());
+		OutId.BaseMaterialPathHash = FXxHash64::HashBuffer(Args.BaseMaterialPath.GetCharArray().GetData(), Args.BaseMaterialPath.NumBytesWithoutNull()).Hash;
 		OutId.Usage = GetShaderMapUsage();
 		OutId.bUsingNewHLSLGenerator = IsUsingNewHLSLGenerator();
 		OutId.PreferredShaderCodeFormat = FDataDrivenShaderPlatformInfo::GetPreferredShaderCodeFormat(Args.Platform);
@@ -783,9 +783,9 @@ void FMaterial::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) cons
 		OutId.QualityLevel = GetQualityLevel();
 		OutId.FeatureLevel = GetFeatureLevel();
 		OutId.SetShaderDependencies(ShaderTypes, ShaderPipelineTypes, VFTypes, Args.Platform);
-		GetReferencedTexturesHash(OutId.TextureReferencesHash);
-		GetExpressionIncludesHash(OutId.ExpressionIncludesHash);
-		GetExternalCodeReferencesHash(OutId.ExternalCodeReferencesHash);
+		OutId.TextureReferencesHash = GetReferencedTexturesHash();
+		OutId.ExpressionIncludesHash = GetExpressionIncludesHash();
+		OutId.ExternalCodeReferencesHash = GetExternalCodeReferencesHash();
 
 		OutId.SubstrateCompilationConfig = GetSubstrateCompilationConfig();
 
@@ -4648,9 +4648,9 @@ void FMaterial::GetDependentShaderAndVFTypes(const FPlatformTypeLayoutParameters
 }
 
 #if WITH_EDITOR
-void FMaterial::GetReferencedTexturesHash(FSHAHash& OutHash) const
+uint64 FMaterial::GetReferencedTexturesHash() const
 {
-	FSHA1 HashState;
+	FXxHash64Builder HashState;
 
 	const TArray<TObjectPtr<UObject>>& ReferencedTextures = GetMatDefaultTextures();
 	// Hash the names of the uniform expression textures to capture changes in their order or values resulting from material compiler code changes
@@ -4663,7 +4663,7 @@ void FMaterial::GetReferencedTexturesHash(FSHAHash& OutHash) const
 			TextureName = ReferencedTextures[TextureIndex]->GetName();
 		}
 
-		HashState.UpdateWithString(*TextureName, TextureName.Len());
+		HashState.Update(*TextureName, TextureName.NumBytesWithoutNull());
 	}
 
 	UMaterialShaderQualitySettings* MaterialShaderQualitySettings = UMaterialShaderQualitySettings::Get();
@@ -4672,13 +4672,12 @@ void FMaterial::GetReferencedTexturesHash(FSHAHash& OutHash) const
 		MaterialShaderQualitySettings->GetShaderPlatformQualitySettings(GetShaderPlatform())->AppendToHashState(QualityLevel, HashState);
 	}
 
-	HashState.Final();
-	HashState.GetHash(&OutHash.Hash[0]);
+	return HashState.Finalize().Hash;
 }
 
-void FMaterial::GetExpressionIncludesHash(FSHAHash& OutHash) const
+uint64 FMaterial::GetExpressionIncludesHash() const
 {
-	FSHA1 HashState;
+	FXxHash64Builder HashState;
 
 	for (const FString& ExpressionIncludeFilePath : GetCachedExpressionData().EditorOnlyData->ExpressionIncludeFilePaths)
 	{
@@ -4688,12 +4687,12 @@ void FMaterial::GetExpressionIncludesHash(FSHAHash& OutHash) const
 		HashState.Update(FileHash.Hash, UE_ARRAY_COUNT(FileHash.Hash));
 	}
 
-	OutHash = HashState.Finalize();
+	return HashState.Finalize().Hash;
 }
 
-void FMaterial::GetExternalCodeReferencesHash(FSHAHash& OutHash) const
+uint64 FMaterial::GetExternalCodeReferencesHash() const
 {
-	GetCachedExpressionData().GetExternalCodeReferencesHash(OutHash);
+	return GetCachedExpressionData().GetExternalCodeReferencesHash();
 }
 #endif // WITH_EDITOR
 

@@ -72,7 +72,7 @@ public:
 			const FParameters* InParameters,
 			int32 InPermutationId,
 			const FShaderCompilerOutput& CompilerOutput,
-			const FSHAHash& InNiagaraShaderMapHash
+			uint64 InNiagaraShaderMapHash
 		)
 			: FShaderCompiledShaderInitializerType(InType, InParameters, InPermutationId, CompilerOutput, InNiagaraShaderMapHash, nullptr, nullptr)
 		{
@@ -160,11 +160,11 @@ public:
 
 	/**
 	 * Either creates a new instance of this type or returns an equivalent existing shader.
-	 * @param script - The script to link the shader with.
+	 * @param NiagaraShaderMapHash - The hash computed for the owning shadermap
 	 * @param CurrentJob - Compile job that was enqueued by BeginCompileShader.
 	 */
 	FShader* FinishCompileShader(
-		const FSHAHash& NiagaraShaderMapHash,
+		uint64 NiagaraShaderMapHash,
 		const FShaderCompileJob& CurrentJob
 		) const;
 #endif // WITH_EDITOR

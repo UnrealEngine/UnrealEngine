@@ -670,7 +670,7 @@ class FShaderId
 {
 public:
 	inline FShaderId() {}
-	inline FShaderId(const FShaderType* InType, const FSHAHash& InMaterialShaderMapHash, const FHashedName& InShaderPipeline, const FVertexFactoryType* InVertexFactoryType, int32 InPermutationId, EShaderPlatform InPlatform)
+	inline FShaderId(const FShaderType* InType, uint64 InMaterialShaderMapHash, const FHashedName& InShaderPipeline, const FVertexFactoryType* InVertexFactoryType, int32 InPermutationId, EShaderPlatform InPlatform)
 		: Type(InType)
 		, VFType(InVertexFactoryType)
 		, ShaderPipelineName(InShaderPipeline)
@@ -682,7 +682,7 @@ public:
 	const FShaderType* Type;
 	const FVertexFactoryType* VFType;
 	FHashedName ShaderPipelineName;
-	FSHAHash MaterialShaderMapHash;
+	uint64 MaterialShaderMapHash;
 	int32 PermutationId;
 	uint32 Platform : SP_NumBits;
 
@@ -1608,7 +1608,7 @@ struct FShaderCompiledShaderInitializerType
 	TConstArrayView<uint8> Code;
 	const FShaderParameterMap& ParameterMap;
 	const FSHAHash& OutputHash;
-	FSHAHash MaterialShaderMapHash;
+	uint64 MaterialShaderMapHash;
 	const FShaderPipelineType* ShaderPipeline;
 	const FVertexFactoryType* VertexFactoryType;
 	uint32 NumInstructions;
@@ -1622,7 +1622,7 @@ struct FShaderCompiledShaderInitializerType
 		const FShaderType::FParameters* InParameters,
 		int32 InPermutationId,
 		const FShaderCompilerOutput& CompilerOutput,
-		const FSHAHash& InMaterialShaderMapHash,
+		uint64 InMaterialShaderMapHash,
 		const FShaderPipelineType* InShaderPipeline,
 		const FVertexFactoryType* InVertexFactoryType
 	);
@@ -2423,9 +2423,17 @@ public:
 	RENDERCORE_API void DumpShaderList(const FShaderMapBase& InShaderMap, FShaderListReport& Out) const;
 #endif // !UE_BUILD_SHIPPING
 
-	/** Builds a list of the shaders in a shader map. */
-	RENDERCORE_API void GetShaderList(const FShaderMapBase& InShaderMap, const FSHAHash& InMaterialShaderMapHash, TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const;
 
+	UE_DEPRECATED(5.8, "Use overload accepting uint64 shadermap hash")
+	inline void GetShaderList(const FShaderMapBase& InShaderMap, const FSHAHash& InMaterialShaderMapHash, TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
+	{
+		uint64 TruncatedShaHash;
+		memcpy(&TruncatedShaHash, InMaterialShaderMapHash.Hash, sizeof(uint64));
+		GetShaderList(InShaderMap, TruncatedShaHash, OutShaders);
+	}
+	
+	/** Builds a list of the shaders in a shader map. */
+	RENDERCORE_API void GetShaderList(const FShaderMapBase& InShaderMap, uint64 InMaterialShaderMapHash, TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const;
 	/** Builds a list of the shaders in a shader map. Key is FShaderType::TypeName */
 	RENDERCORE_API void GetShaderList(const FShaderMapBase& InShaderMap, TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const;
 

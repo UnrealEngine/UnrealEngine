@@ -90,8 +90,23 @@ public:
 	}
 
 	MATERIALSHADERQUALITYSETTINGS_API const FMaterialQualityOverrides& GetQualityOverrides(EMaterialQualityLevel::Type QualityLevel) const;
-	MATERIALSHADERQUALITYSETTINGS_API void BuildHash(EMaterialQualityLevel::Type QualityLevel, class FSHAHash& OutHash) const;
-	MATERIALSHADERQUALITYSETTINGS_API void AppendToHashState(EMaterialQualityLevel::Type QualityLevel, class FSHA1& HashState) const;
+	UE_DEPRECATED(5.8, "UShaderPlatformQualitySettings::BuildHash is unused in engine code and has been deprecated; use AppendToHashState instead if needed.")
+	inline void BuildHash(EMaterialQualityLevel::Type QualityLevel, class FSHAHash& OutHash) const 
+	{
+		FSHA1 Builder;
+		AppendToHashState(QualityLevel, Builder);
+		OutHash = Builder.Finalize();
+	}
+	
+	template <typename THasher>
+	void AppendToHashState(EMaterialQualityLevel::Type QualityLevel, THasher& HashState) const
+	{
+		// since this hashes the full size of the raw struct, we must ensure there is no padding
+		static_assert(std::has_unique_object_representations_v<FMaterialQualityOverrides>);
+
+		const FMaterialQualityOverrides& QualityLevelOverrides = GetQualityOverrides(QualityLevel);
+		HashState.Update((const uint8*)&QualityLevelOverrides, sizeof(QualityLevelOverrides));
+	}
 	
 	virtual const TCHAR* GetConfigOverridePlatform() const override
 	{

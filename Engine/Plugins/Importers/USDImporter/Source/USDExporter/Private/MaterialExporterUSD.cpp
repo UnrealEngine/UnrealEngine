@@ -89,10 +89,8 @@ namespace UE::MaterialExporterUSD::Private
 				FMaterialShaderMapId ShaderMapID;
 				MaterialResource->BuildShaderMapId(ShaderMapID, nullptr);
 
-				FSHAHash MaterialHash;
-				ShaderMapID.GetMaterialHash(MaterialHash);
-
-				VersionHash.Update(&MaterialHash.Hash[0], sizeof(MaterialHash.Hash));
+				uint64 MaterialHash = ShaderMapID.GetMaterialHash();
+				VersionHash.Update(reinterpret_cast<const uint8*>(&MaterialHash), sizeof(MaterialHash));
 			}
 			else
 			{

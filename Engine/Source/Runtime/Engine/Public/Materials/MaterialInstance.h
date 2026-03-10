@@ -1128,8 +1128,14 @@ public:
 	ENGINE_API virtual void UpdateCachedData();
 #endif
 
-	ENGINE_API void GetBasePropertyOverridesHash(FSHAHash& OutHash)const;
-	ENGINE_API virtual bool HasOverridenBaseProperties()const;
+	UE_DEPRECATED(5.8, "Use parameterless version returning a uint64; SHA1 hashes are no longer used")
+	inline void GetBasePropertyOverridesHash(FSHAHash& OutHash) const
+	{
+		uint64 NewHash = GetBasePropertyOverridesHash();
+		OutHash = FSHA1::HashBuffer(&NewHash, sizeof(NewHash));
+	}
+	ENGINE_API uint64 GetBasePropertyOverridesHash() const;
+	ENGINE_API virtual bool HasOverridenBaseProperties() const;
 
 #if WITH_EDITOR
 	ENGINE_API FString GetBasePropertyOverrideString() const;

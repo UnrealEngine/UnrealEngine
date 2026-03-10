@@ -14980,7 +14980,7 @@ void FMaterialLayersFunctionsID::SerializeForDDC(FArchive& Ar)
 }
 
 
-void FMaterialLayersFunctionsID::UpdateHash(FSHA1& HashState) const
+void FMaterialLayersFunctionsID::UpdateHash(FXxHash64Builder& HashState) const
 {
 	for (const FGuid &Guid : LayerIDs)
 	{

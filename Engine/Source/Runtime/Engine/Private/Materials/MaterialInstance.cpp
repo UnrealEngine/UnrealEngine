@@ -5021,14 +5021,14 @@ bool UMaterialInstance::IsChildOf(const UMaterialInterface* ParentMaterialInterf
 	Properties of the base material. Can now be overridden by instances.
 */
 
-void UMaterialInstance::GetBasePropertyOverridesHash(FSHAHash& OutHash)const
+uint64 UMaterialInstance::GetBasePropertyOverridesHash() const
 {
 	check(IsInGameThread());
 
 	const UMaterial* Mat = GetMaterial();
 	check(Mat);
 
-	FSHA1 Hash;
+	FXxHash64Builder Hash;
 	bool bHasOverrides = false;
 	
 	auto GetPropertyOverrideHash = [&](auto InstanceValue, auto MatValue, const FString &HashString)
@@ -5045,7 +5045,7 @@ void UMaterialInstance::GetBasePropertyOverridesHash(FSHAHash& OutHash)const
 		
 		if (bOverridden)
 		{
-			Hash.UpdateWithString(*HashString, HashString.Len());
+			Hash.Update(*HashString, HashString.NumBytesWithoutNull());
 			Hash.Update(reinterpret_cast<const uint8*>(&InstanceValue), sizeof(InstanceValue));
 			bHasOverrides = true;
 		}
@@ -5070,8 +5070,11 @@ void UMaterialInstance::GetBasePropertyOverridesHash(FSHAHash& OutHash)const
 
 	if (bHasOverrides)
 	{
-		Hash.Final();
-		Hash.GetHash(&OutHash.Hash[0]);
+		return Hash.Finalize().Hash;
+	}
+	else
+	{
+		return 0u;
 	}
 }
 

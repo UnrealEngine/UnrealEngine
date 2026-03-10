@@ -151,21 +151,21 @@ bool FNiagaraShaderMapPointerTable::LoadFromArchive(FArchive& Ar, const FPlatfor
 
 
 /** Hashes the script-specific part of this shader map Id. */
-void FNiagaraShaderMapId::GetScriptHash(FSHAHash& OutHash) const
+uint64 FNiagaraShaderMapId::GetScriptHash() const
 {
-	FSHA1 HashState;
+	FXxHash64Builder HashState;
 	HashState.Update((const uint8*)&CompilerVersionID, sizeof(CompilerVersionID));
 	HashState.Update(BaseCompileHash.Hash, FNiagaraCompileHash::HashSize);
 	HashState.Update((const uint8*)&FeatureLevel, sizeof(FeatureLevel));
 
 	for (int32 Index = 0; Index < AdditionalDefines.Num(); Index++)
 	{
-		HashState.UpdateWithString(*AdditionalDefines[Index], AdditionalDefines[Index].Len());
+		HashState.Update(*AdditionalDefines[Index], AdditionalDefines[Index].Len() * sizeof(FMemoryImageString::ElementType));
 	}
 
 	for (int32 Index = 0; Index < AdditionalVariables.Num(); Index++)
 	{
-		HashState.UpdateWithString(*AdditionalVariables[Index], AdditionalVariables[Index].Len());
+		HashState.Update(*AdditionalVariables[Index], AdditionalVariables[Index].Len() * sizeof(FMemoryImageString::ElementType));
 	}
 
 	for (int32 Index = 0; Index < ReferencedCompileHashes.Num(); Index++)
@@ -178,8 +178,7 @@ void FNiagaraShaderMapId::GetScriptHash(FSHAHash& OutHash) const
 		HashState.Update(Dependency.SourceHash.Hash, sizeof(Dependency.SourceHash));
 	}
 	
-	HashState.Final();
-	HashState.GetHash(&OutHash.Hash[0]);
+	return HashState.Finalize().Hash;
 }
 
 /** 
@@ -486,12 +485,8 @@ void FNiagaraShaderType::AddUniformBufferIncludesToEnvironment(FShaderCompilerEn
 	UE::ShaderParameters::AddUniformBufferIncludesToEnvironment(OutEnvironment, ReferencedUniformBuffers);
 }
 
-/**
- * Either creates a new instance of this type or returns an equivalent existing shader.
- * @param CurrentJob - Compile job that was enqueued by BeginCompileShader.
- */
 FShader* FNiagaraShaderType::FinishCompileShader(
-	const FSHAHash& ShaderMapHash,
+	uint64 ShaderMapHash,
 	const FShaderCompileJob& CurrentJob
 	) const
 {
@@ -794,7 +789,7 @@ void FNiagaraShaderMap::CreateCompileJobs(
 	bCompiledSuccessfully = false;
 }
 
-FShader* FNiagaraShaderMap::ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, const FSHAHash& ShaderMapHash)
+FShader* FNiagaraShaderMap::ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, uint64 ShaderMapHash)
 {
 	auto CurrentJob = SingleJob->GetSingleShaderJob();
 	check(CurrentJob->Id == CompilingId);
@@ -818,8 +813,7 @@ FShader* FNiagaraShaderMap::ProcessCompilationResultsForSingleJob(const TRefCoun
 
 void FNiagaraShaderMap::ProcessAndFinalizeShaderCompileJob(const TRefCountPtr<FShaderCommonCompileJob>& SingleJob)
 {
-	FSHAHash ShaderMapHash;
-	GetContent()->ShaderMapId.GetScriptHash(ShaderMapHash);
+	uint64 ShaderMapHash = GetContent()->ShaderMapId.GetScriptHash();
 
 	ProcessCompilationResultsForSingleJob(SingleJob, ShaderMapHash);
 
@@ -835,8 +829,7 @@ bool FNiagaraShaderMap::ProcessCompilationResults(const TArray<FNiagaraShaderScr
 
 	double StartTime = FPlatformTime::Seconds();
 
-	FSHAHash ShaderMapHash;
-	GetContent()->ShaderMapId.GetScriptHash(ShaderMapHash);
+	uint64 ShaderMapHash = GetContent()->ShaderMapId.GetScriptHash();
 
 	do
 	{
@@ -975,7 +968,7 @@ void FNiagaraShaderMap::LoadMissingShadersFromMemory(const FNiagaraShaderScript*
 
 void FNiagaraShaderMap::GetShaderList(TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
 {
-	GetContent()->GetShaderList(*this, FSHAHash(), OutShaders);
+	GetContent()->GetShaderList(*this, 0u, OutShaders);
 }
 
 void FNiagaraShaderMap::GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const

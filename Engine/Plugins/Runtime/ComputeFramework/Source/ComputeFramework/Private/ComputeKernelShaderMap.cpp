@@ -58,15 +58,14 @@ static inline bool ShouldCacheComputeKernelShader(const FComputeKernelShaderType
 
 
 /** Hashes the kernel specific part of this shader map Id. */
-void FComputeKernelShaderMapId::GetComputeKernelHash(FSHAHash& OutHash) const
+uint64 FComputeKernelShaderMapId::GetComputeKernelHash() const
 {
-	FSHA1 HashState;
+	FXxHash64Builder HashState;
 
 	HashState.Update((const uint8*)&ShaderCodeHash, sizeof(ShaderCodeHash));
 	HashState.Update((const uint8*)&FeatureLevel, sizeof(FeatureLevel));
 
-	HashState.Final();
-	HashState.GetHash(&OutHash.Hash[0]);
+	return HashState.Finalize().Hash;
 }
 
 /** 
@@ -191,7 +190,7 @@ void FComputeKernelShaderType::BeginCompileShader(
  * @param InCurrentJob - Compile job that was enqueued by BeginCompileShader.
  */
 FShader* FComputeKernelShaderType::FinishCompileShader(
-	const FSHAHash& InShaderMapHash,
+	uint64 InShaderMapHash,
 	const FShaderCompileJob& InCurrentJob,
 	const FString& InDebugDescription
 	) const
@@ -429,7 +428,7 @@ void FComputeKernelShaderMap::Compile(
 	}
 }
 
-FShader* FComputeKernelShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompileJob& CurrentJob, const FSHAHash& InShaderMapHash)
+FShader* FComputeKernelShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompileJob& CurrentJob, uint64 InShaderMapHash)
 {
 	check(CurrentJob.Id == CompilingId);
 
@@ -454,8 +453,7 @@ bool FComputeKernelShaderMap::ProcessCompilationResults(const TArray<FShaderComm
 
 	double StartTime = FPlatformTime::Seconds();
 
-	FSHAHash ShaderMapHash;
-	GetContent()->ShaderMapId.GetComputeKernelHash(ShaderMapHash);
+	uint64 ShaderMapHash = GetContent()->ShaderMapId.GetComputeKernelHash();
 
 	do
 	{
@@ -591,7 +589,7 @@ void FComputeKernelShaderMap::LoadMissingShadersFromMemory(const FComputeKernelR
 
 void FComputeKernelShaderMap::GetShaderList(TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
 {
-	GetContent()->GetShaderList(*this, FSHAHash(), OutShaders);
+	GetContent()->GetShaderList(*this, 0u, OutShaders);
 }
 
 void FComputeKernelShaderMap::GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const

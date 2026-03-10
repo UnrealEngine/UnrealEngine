@@ -3,15 +3,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/NameTypes.h"
+#include "Hash/xxhash.h"
+#include "Materials/MaterialParameters.h"
+#include "Materials/MaterialLayersFunctions.h"
 #include "Misc/Guid.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/NameTypes.h"
 #include "UObject/RenderingObjectVersion.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
-#include "UObject/FortniteMainBranchObjectVersion.h"
-#include "Materials/MaterialParameters.h"
-#include "Materials/MaterialLayersFunctions.h"
 #include "StaticParameterSet.generated.h"
 
 class FShaderKeyGenerator;
@@ -68,7 +68,8 @@ struct FStaticParameterBase
 		Ar << ExpressionGUID;
 	}
 
-	void UpdateHash(FSHA1& HashState) const
+	template<typename THasher>
+	void UpdateHash(THasher& HashState) const
 	{
 		const FString ParameterName = ParameterInfo.ToString();
 		HashState.Update((const uint8*)*ParameterName, ParameterName.Len() * sizeof(TCHAR));
@@ -123,7 +124,7 @@ struct FStaticSwitchParameter : public FStaticParameterBase
 		return Ar;
 	}
 
-	void UpdateHash(FSHA1& HashState) const
+	void UpdateHash(FXxHash64Builder& HashState) const
 	{
 		FStaticParameterBase::UpdateHash(HashState);
 		uint8 HashValue = Value;
@@ -200,7 +201,10 @@ struct FStaticComponentMaskParameter : public FStaticParameterBase
 		return Ar;
 	}
 
-	void UpdateHash(FSHA1& HashState) const
+	UE_DEPRECATED(5.8, "Use overload accepting an FXxHash64Builder; SHA1 hashes are no longer used")
+	void UpdateHash(FSHA1& HashState) const {}
+
+	void UpdateHash(FXxHash64Builder& HashState) const
 	{
 		FStaticParameterBase::UpdateHash(HashState);
 		uint8 Values[4];
@@ -338,7 +342,10 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	void UpdateHash(FSHA1& HashState) const
+	UE_DEPRECATED(5.8, "Use overload accepting an FXxHash64Builder; SHA1 hashes are no longer used")
+	void UpdateHash(FSHA1& HashState) const {}
+
+	void UpdateHash(FXxHash64Builder& HashState) const
 	{
 		const FString LayerNameString = LayerName.ToString();
 		HashState.Update((const uint8*)*LayerNameString, LayerNameString.Len() * sizeof(TCHAR));

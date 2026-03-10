@@ -11,6 +11,7 @@
 #include "MaterialParameters.generated.h"
 
 class FShaderKeyGenerator;
+class FXxHash64Builder;
 class UTexture;
 class UTextureCollection;
 class UCurveLinearColor;
@@ -506,7 +507,7 @@ struct FSubstrateCompilationConfig
 	FString GetShaderMapKeyString() const;
 	void Append(FShaderKeyGenerator& KeyGen) const;
 
-	void UpdateHash(FSHA1& Hasher) const;
+	void UpdateHash(FXxHash64Builder& Hasher) const;
 
 	void Serialize(FArchive& Ar);
 #endif

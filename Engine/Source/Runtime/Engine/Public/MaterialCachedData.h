@@ -286,7 +286,7 @@ struct FMaterialCachedExpressionData
 	void AppendReferencedParameterCollectionIdsTo(TArray<FGuid>& OutIds) const;
 
 	/** Returns a hash over all external code references from this cache. */
-	void GetExternalCodeReferencesHash(FSHAHash& OutHash) const;
+	uint64 GetExternalCodeReferencesHash() const;
 
 	bool IsPropertyConnected(EMaterialProperty Property) const
 	{

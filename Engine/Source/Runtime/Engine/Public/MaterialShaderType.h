@@ -104,7 +104,7 @@ public:
 			int32 InPermutationId,
 			const FShaderCompilerOutput& CompilerOutput,
 			const FUniformExpressionSet& InUniformExpressionSet,
-			const FSHAHash& InMaterialShaderMapHash,
+			uint64 InMaterialShaderMapHash,
 			const FShaderPipelineType* InShaderPipeline,
 			const FVertexFactoryType* InVertexFactoryType,
 			const FString& InDebugDescription
@@ -167,7 +167,7 @@ public:
 	 */
 	FShader* FinishCompileShader(
 		const FUniformExpressionSet& UniformExpressionSet,
-		const FSHAHash& MaterialShaderMapHash,
+		uint64 MaterialShaderMapHash,
 		const FShaderCompileJob& CurrentJob,
 		const FShaderPipelineType* ShaderPipeline,
 		const FString& InDebugDescription

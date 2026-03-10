@@ -728,7 +728,7 @@ void FShaderMapContent::DumpShaderList(const FShaderMapBase& InShaderMap, FShade
 }
 #endif // !UE_BUILD_SHIPPING
 
-void FShaderMapContent::GetShaderList(const FShaderMapBase& InShaderMap, const FSHAHash& InMaterialShaderMapHash, TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
+void FShaderMapContent::GetShaderList(const FShaderMapBase& InShaderMap, uint64 InMaterialShaderMapHash, TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
 {
 	for (int32 ShaderIndex = 0; ShaderIndex < Shaders.Num(); ++ShaderIndex)
 	{

@@ -229,7 +229,7 @@ public:
 		DebugWriter->Serialize(const_cast<char*>(MatInstHeader), sizeof(MatInstHeader) - 1);
 
 		// Print each item.
-		for (TPair<FSHAHash, TArray<FString>> UniqueMaterialInstance : UniqueMaterialInstances)
+		for (TPair<uint64, TArray<FString>> UniqueMaterialInstance : UniqueMaterialInstances)
 		{
 			FString DuplicateLine = FString::Printf(TEXT("Duplicates: %d\n"), UniqueMaterialInstance.Value.Num());
 			DebugWriter->Serialize(const_cast<ANSICHAR*>(StringCast<ANSICHAR>(*DuplicateLine).Get()), DuplicateLine.Len());
@@ -248,7 +248,7 @@ public:
 		DebugWriter->Serialize(const_cast<ANSICHAR*>(StringCast<ANSICHAR>(*OuputLine).Get()), OuputLine.Len());
 	}
 
-	void AddMaterialInstance(const FString& MaterialInstanceName, const FSHAHash& StaticParameterHash)
+	void AddMaterialInstance(const FString& MaterialInstanceName, uint64 StaticParameterHash)
 	{
 		TArray<FString>& InstanceList = UniqueMaterialInstances.FindOrAdd(StaticParameterHash);
 		InstanceList.Add(MaterialInstanceName);
@@ -270,7 +270,7 @@ private:
 	TMap<FString, int32>	GlobalShaderTypeHistogram;
 
 	/** Unique material instances. */
-	TMap<FSHAHash, TArray<FString>> UniqueMaterialInstances;
+	TMap<uint64, TArray<FString>> UniqueMaterialInstances;
 
 	/** Store a copy of the the filename. */
 	FString FileName;
@@ -513,9 +513,7 @@ static void ProcessSwitchOptimizer(const ITargetPlatform* TargetPlatform, const 
 
 		static inline uint32 GetKeyHash(const FMaterialShaderMapId& Key)
 		{
-			FSHAHash Hash;
-			Key.GetMaterialHash(Hash, false);
-			return CityHash32((char*)Hash.Hash, 20);
+			return (uint32)Key.GetMaterialHash(false);
 		}
 	};
 
@@ -529,13 +527,12 @@ static void ProcessSwitchOptimizer(const ITargetPlatform* TargetPlatform, const 
 
 		static inline uint32 GetKeyHash(const StaticSwitchArrayType& Keys)
 		{
-			FSHA1 Hash;
+			FXxHash64Builder Hash;
 			for(const FStaticSwitchParameter& Key : Keys)
 			{
 				Key.UpdateHash(Hash);
 			}
-			Hash.Final();
-			return CityHash32((char*)Hash.m_digest, FSHA1::DigestSize);
+			return (uint32)Hash.Finalize().Hash;
 		}
 	};
 
@@ -904,11 +901,11 @@ static int ProcessMaterialInstances(const ITargetPlatform* TargetPlatform, const
 			Output.Log(FString::Printf(TEXT("Parent: %s"), Top ? *Top->GetFullName() : TEXT("NO PARENT")));
 			Output.Log(FString::Printf(TEXT("Static Parameters: %d"), MaterialInstance->bHasStaticPermutationResource ? MaterialInstance->GetStaticParameters().StaticSwitchParameters.Num() : 0));
 
-			FSHAHash OutHash;
+			uint64 OutHash;
 
 			if (MaterialInstance->bHasStaticPermutationResource)
 			{
-				FSHA1 Hasher;
+				FXxHash64Builder Hasher;
 				const FStaticParameterSet& ParameterSet = MaterialInstance->GetStaticParameters();
 				for (int32 StaticSwitchIndex = 0; StaticSwitchIndex < ParameterSet.StaticSwitchParameters.Num(); ++StaticSwitchIndex)
 				{
@@ -919,11 +916,10 @@ static int ProcessMaterialInstances(const ITargetPlatform* TargetPlatform, const
 					Output.Log(FString::Printf(TEXT("\t%s : %s"), *StaticSwitchParameter.ParameterInfo.ToString(), StaticSwitchParameter.Value ? TEXT("True") : TEXT("False")));
 				}
 
-				Hasher.Final();
-				Hasher.GetHash(&OutHash.Hash[0]);
+				OutHash = Hasher.Finalize().Hash;
 
 				Output.AddMaterialInstance(AssetData.AssetName.ToString(), OutHash);
-				Output.Log(FString::Printf(TEXT("Static Parameter Hash: %s"), *OutHash.ToString()));
+				Output.Log(FString::Printf(TEXT("Static Parameter Hash: %" UINT64_FMT), OutHash));
 			}
 
 			Output.Log(FString::Printf(TEXT("Base Property Overrides: %s"), MaterialInstance->HasOverridenBaseProperties() ? TEXT("True") : TEXT("False")));

@@ -105,7 +105,7 @@ struct FMaterialExternalCodeEnvironmentDefine
 	EMaterialShaderFrequency ShaderFrequency = EMaterialShaderFrequency::Any;
 
 	/** Updates the input hasher state with the content of this environemnt define. */
-	void UpdateHash(FSHA1& Hasher) const;
+	void UpdateHash(FXxHash64Builder& Hasher) const;
 };
 
 /** Declaration of external HLSL code. Such code expressions can be emitted as part of a material translation. */
@@ -169,7 +169,7 @@ public:
 	}
 
 	/** Updates the input hasher state with the content of this external code declaration. */
-	void UpdateHash(FSHA1& Hasher) const;
+	void UpdateHash(FXxHash64Builder& Hasher) const;
 };
 
 UCLASS(Config=MaterialExpressions)
