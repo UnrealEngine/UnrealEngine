@@ -1765,8 +1765,7 @@ void FSequencer::UpdateSubSequenceData()
 
 				CurrentTime = SubData->OuterToInnerTransform.TransformTime(CurrentTime);
 
-				// Clamp the range and transform it into inner space
-				ValidRange = TRange<FFrameTime>::Intersection(ValidRange, ConvertToFrameTimeRange(SubData->ParentPlayRange.Value));
+				ValidRange = ConvertToFrameTimeRange(SubData->ParentPlayRange.Value);
 				if (ValidRange.IsEmpty())
 				{
 					break;
