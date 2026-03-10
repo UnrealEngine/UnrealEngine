@@ -87,6 +87,7 @@ public:
 	SLATE_END_ARGS();
 
 	UE_API SMegaMeshSettingsWidget();
+	UE_API ~SMegaMeshSettingsWidget();
 	UE_API void Construct(const FArguments& InArgs);
 	UE_API void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
@@ -127,10 +128,12 @@ private:
 	UE_API FReply OnMegaMeshSelectClicked();
 	UE_API bool IsActiveMegaMesh() const;
 	UE_API void RebuildMegaMeshSelectionList();
-	UE_API void OnOutlinerSelectionChanged();
+	UE_API void OnOutlinerSelectionChanged(ESelectInfo::Type SelectInfo);
 	UE_API void UpdateDetailsViewFromOutliner();
+	UE_API void UpdateLevelSelectionFromOutliner();
 
 	UE_API void OnFilterSettingsModified(UObject*, FProperty*);
+	UE_API void OnLevelSelectionChanged(UObject* InObject);
 
 	UE_API Editor::DataStorage::ICoreProvider* GetDataStorage();
 	UE_API Editor::DataStorage::IUiProvider* GetDataStorageUI();

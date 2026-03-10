@@ -43,6 +43,7 @@ public:
 	Editor::DataStorage::QueryHandle MegaMeshQuery;
 	Editor::DataStorage::QueryHandle DefinitionLayerQueryRO;
 	Editor::DataStorage::QueryHandle ActiveLayerQuery;
+	Editor::DataStorage::QueryHandle MegaMeshModifierQueryRW;
 	Editor::DataStorage::FHierarchyHandle MegaMeshHierarchy;
 
 private:
@@ -67,7 +68,6 @@ private:
 	Editor::DataStorage::QueryHandle DefinitionQuery;
 	Editor::DataStorage::QueryHandle MegaMeshQueryRW;
 	Editor::DataStorage::QueryHandle UnresolvedRetrievalQuery;
-	Editor::DataStorage::QueryHandle MegaMeshModifierQueryRW;
 	Editor::DataStorage::QueryHandle BoundsFilterObjectQuery;
 };
 } // namespace UE::MeshPartition
