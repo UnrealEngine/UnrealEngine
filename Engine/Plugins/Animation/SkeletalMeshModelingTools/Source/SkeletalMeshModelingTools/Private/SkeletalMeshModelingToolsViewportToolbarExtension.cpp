@@ -282,6 +282,15 @@ namespace UE::SkeletalMeshModelingTools
 										SoftSelectionRadiusWidget, 
 										LOCTEXT("SoftSelectionRadiusLabel", "Radius")));
 							}
+
+							// Section for Morph Target actions
+							{
+								FToolMenuSection& MorphTargetSection =
+								Submenu->FindOrAddSection("Morph Target", LOCTEXT("MorphTargetLabel", "Morph Target"));
+								MorphTargetSection.AddEntry(
+									FToolMenuEntry::InitMenuEntryWithCommandList(
+										FSkeletalMeshModelingToolsCommands::Get().MirrorEditingMorphTarget, CommandList));
+							}
 						}
 					})
 			);
