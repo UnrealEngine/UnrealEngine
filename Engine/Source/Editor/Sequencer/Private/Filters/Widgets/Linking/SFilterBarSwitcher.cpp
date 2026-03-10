@@ -2,6 +2,7 @@
 
 #include "SFilterBarSwitcher.h"
 
+#include "Sequencer.h"
 #include "SFilterLinkStateSwitcher.h"
 #include "Filters/Widgets/SSequencerFilterBar.h"
 #include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
@@ -10,6 +11,10 @@ namespace UE::Sequencer
 {
 void SFilterBarSwitcher::Construct(const FArguments& InArgs)
 {
+	WeakSequencer = InArgs._Sequencer;
+	FilterAreaConfigId = InArgs._FilterAreaConfigId;
+	check(WeakSequencer.IsValid());
+	
 	const TSharedPtr<FLinkedFilterViewModel> LinkedFilterViewModel = InArgs._LinkedFilterViewModel;
 	check(LinkedFilterViewModel);
 	
@@ -17,6 +22,7 @@ void SFilterBarSwitcher::Construct(const FArguments& InArgs)
 	[
 		SAssignNew(WidgetSwitcher, SFilterLinkStateSwitcher)
 		.LinkedFilterViewModel(LinkedFilterViewModel)
+		.Visibility(this, &SFilterBarSwitcher::GetFilterBarVisibility)
 		.LinkedContent()
 		[
 			SNew(SSequencerFilterBar, LinkedFilterViewModel->GetLinkedFilterBarImpl())
@@ -33,5 +39,13 @@ void SFilterBarSwitcher::Construct(const FArguments& InArgs)
 FReply SFilterBarSwitcher::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	return WidgetSwitcher->GetActiveWidget()->OnMouseButtonUp(MyGeometry, MouseEvent);
+}
+
+EVisibility SFilterBarSwitcher::GetFilterBarVisibility() const
+{
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	USequencerSettings* Settings = Sequencer ? Sequencer->GetSequencerSettings() : nullptr;
+	const FSequencerFilterAreaConfig* Config = Settings ? Settings->FindTrackFilterArea(FilterAreaConfigId) : nullptr;
+	return Config && Config->IsFilterBarVisible() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 } // namespace UE::Sequencer

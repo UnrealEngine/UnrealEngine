@@ -1257,6 +1257,34 @@ bool USequencerSettings::RemoveTrackFilterBar(const FName InIdentifier)
 	return RemovedCount > 0;
 }
 
+FSequencerFilterAreaConfig& USequencerSettings::FindOrAddTrackFilterArea(const FName InIdentifier, bool bInSaveConfig)
+{
+	FSequencerFilterAreaConfig& FilterBarSettings = TrackFilterAreas.FindOrAdd(InIdentifier);
+
+	if (bInSaveConfig)
+	{
+		SaveConfig();
+	}
+
+	return FilterBarSettings;
+}
+
+FSequencerFilterAreaConfig* USequencerSettings::FindTrackFilterArea(const FName InIdentifier)
+{
+	return TrackFilterAreas.Find(InIdentifier);
+}
+
+bool USequencerSettings::RemoveTrackFilterArea(const FName InIdentifier)
+{
+	const int32 RemovedCount = TrackFilterBars.Remove(InIdentifier) > 0;
+	const bool bHasChanged = RemovedCount > 0;
+	if (bHasChanged)
+	{
+		SaveConfig();
+	}
+	return bHasChanged;
+}
+
 bool USequencerSettings::GetIncludePinnedInFilter() const
 {
 	return bIncludePinnedInFilter;

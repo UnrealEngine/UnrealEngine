@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "CurveEditorZoomScaleConfig.h"
 #include "Filters/SequencerFilterBarConfig.h"
+#include "Filters/SequencerFilterAreaConfig.h"
 #include "Misc/SequencerThumbnailCaptureSettings.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
@@ -578,6 +579,11 @@ public:
 	UE_API FSequencerFilterBarConfig& FindOrAddTrackFilterBar(const FName InIdentifier, const bool bInSaveConfig);
 	UE_API FSequencerFilterBarConfig* FindTrackFilterBar(const FName InIdentifier);
 	UE_API bool RemoveTrackFilterBar(const FName InIdentifier);
+	
+	UE_API FSequencerFilterAreaConfig& FindOrAddTrackFilterArea(const FName InIdentifier, bool bInSaveConfig = true);
+	UE_API FSequencerFilterAreaConfig* FindTrackFilterArea(const FName InIdentifier);
+	UE_API bool RemoveTrackFilterArea(const FName InIdentifier);
+	
 
 	UE_API bool GetIncludePinnedInFilter() const;
 	UE_API void SetIncludePinnedInFilter(const bool bInIncludePinned);
@@ -588,7 +594,9 @@ public:
 	UE_API bool GetUseFilterSubmenusForCategories() const;
 	UE_API void SetUseFilterSubmenusForCategories(const bool bInUseFilterSubmenusForCategories);
 
+	UE_DEPRECATED(5.8, "Use the version that takes in an identifier instead.")
 	UE_API bool IsFilterBarVisible() const;
+	UE_DEPRECATED(5.8, "Use the version that takes in an identifier instead.")
 	UE_API void SetFilterBarVisible(const bool bInVisible);
 
 	UE_DEPRECATED(5.8, "Sequencer now only uses horizontal layout")
@@ -951,9 +959,20 @@ protected:
 	UPROPERTY(config)
 	TMap<FName, FSidebarState> SidebarState;
 
-	/** Saved settings for each unique filter bar instance mapped by instance identifier */
+	/** 
+	 * Saved settings for each unique filter bar instance mapped by instance identifier.
+	 * Filter bar instances live in a filter bar areas. 
+	 * @see TrackFilterAreas For settings independent whether the filter bar is in linked or instanced mode, such as visibility.
+	 */
 	UPROPERTY(config, EditAnywhere, Category = Filtering)
 	TMap<FName, FSequencerFilterBarConfig> TrackFilterBars;
+	
+	/**
+	 * Saved settings for each filter UI area. 
+	 * @see TrackFilterBars For settings that are specific to the linked or instanced mode, such as the filter active state.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = Filtering)
+	TMap<FName, FSequencerFilterAreaConfig> TrackFilterAreas;
 
 	/** Apply filtering to pinned tracks that would otherwise ignore filters */
 	UPROPERTY(config, EditAnywhere, Category = Filtering)

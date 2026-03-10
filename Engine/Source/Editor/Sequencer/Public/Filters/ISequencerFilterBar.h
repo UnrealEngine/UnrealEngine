@@ -22,7 +22,6 @@ public:
 	
 	// This type is deprecated. However, DECLARE_EVENT_TwoParams does not support UE_DEPRECATED macro in Linux.
 	DECLARE_EVENT_TwoParams(ISequencerFilterBar, FOnFilterBarStateChanged, const bool /*InIsVisible*/, const EFilterBarLayout /*InNewLayout*/);
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVisibilityChanged, bool /*bIsVisible*/)
 	DECLARE_MULTICAST_DELEGATE_OneParam(FMuteStateChangedDelegate, bool /* bNewIsMuted */);
 	
 	virtual ~ISequencerFilterBar() = default;
@@ -94,9 +93,6 @@ public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual FOnFilterBarStateChanged& OnStateChanged() { return OnFilterBarStateChanged_DEPRECATED; }
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-	/** Event called when the visibility has changed. */
-	virtual FOnVisibilityChanged& OnVisibilityChanged() = 0;
 
 	/** Event called to request that the subscribe update its view since the filters state has changed */
 	virtual FSimpleMulticastDelegate& OnRequestUpdate() = 0;
@@ -107,10 +103,12 @@ public:
 	/** Event called when the mute state of the filters has changed. */
 	virtual FMuteStateChangedDelegate& OnMuteFiltersChanged() = 0;
 
-	virtual bool ShouldShowFilterBarWidget() const = 0;
-
-	virtual bool IsFilterBarVisible() const = 0;
-	virtual void ToggleFilterBarVisibility() = 0;
+	UE_DEPRECATED(5.8, "This function was removed")
+	virtual bool ShouldShowFilterBarWidget() const { return false; }
+	UE_DEPRECATED(5.8, "This function was removed")
+	virtual bool IsFilterBarVisible() const { return false; }
+	UE_DEPRECATED(5.8, "This function was removed")
+	virtual void ToggleFilterBarVisibility() {}
 
 	UE_DEPRECATED(5.8, "This function was removed")
 	virtual bool IsFilterBarLayout(const EFilterBarLayout InLayout) const { return false; }

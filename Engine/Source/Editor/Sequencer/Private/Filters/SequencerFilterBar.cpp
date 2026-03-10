@@ -28,6 +28,7 @@
 #include "MVVM/Views/SOutlinerView.h"
 #include "Sequencer.h"
 #include "SSequencer.h"
+#include "Filters/SequencerFilterAreaConfig.h"
 #include "Stats/StatsMisc.h"
 #include "UObject/UObjectIterator.h"
 #include "Utils/HideIsolateViewModelUtils.h"
@@ -35,8 +36,6 @@
 using namespace UE::Sequencer;
 
 #define LOCTEXT_NAMESPACE "SequencerFilterBar"
-
-const FName FSequencerFilterBar::SharedIdentifier = TEXT("SharedSequencerTrackFilter");
 
 int32 FSequencerFilterBar::InstanceCount = 0;
 
@@ -204,11 +203,6 @@ void FSequencerFilterBar::CreateDefaultFilters()
 void FSequencerFilterBar::BindCommands()
 {
 	const FSequencerTrackFilterCommands& TrackFilterCommands = FSequencerTrackFilterCommands::Get();
-	
-	CommandList->MapAction(TrackFilterCommands.ToggleFilterBarVisibility,
-		FExecuteAction::CreateSP(this, &FSequencerFilterBar::ToggleFilterBarVisibility),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FSequencerFilterBar::IsFilterBarVisible));
 
 	CommandList->MapAction(TrackFilterCommands.ResetFilters,
 		FExecuteAction::CreateSP(this, &FSequencerFilterBar::ResetFilters),
@@ -1620,37 +1614,6 @@ bool FSequencerFilterBar::ShouldUpdateOnTrackValueChanged() const
 	}
 
 	return false;
-}
-
-bool FSequencerFilterBar::ShouldShowFilterBarWidget() const
-{
-	if (const USequencerSettings* const Settings = Sequencer.GetSequencerSettings())
-	{
-		return Settings->IsFilterBarVisible() && HasAnyFiltersEnabled();
-	}
-	return false;
-}
-
-bool FSequencerFilterBar::IsFilterBarVisible() const
-{
-	if (const USequencerSettings* const Settings = Sequencer.GetSequencerSettings())
-	{
-		return Settings->IsFilterBarVisible();
-	}
-	return false;
-}
-
-void FSequencerFilterBar::ToggleFilterBarVisibility()
-{
-	USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
-	if (!Settings)
-	{
-		return;
-	}
-
-	const bool bNewVisibility = !Settings->IsFilterBarVisible();
-	Settings->SetFilterBarVisible(bNewVisibility);
-	VisibilityChangedEvent.Broadcast(bNewVisibility);
 }
 
 bool FSequencerFilterBar::IsFilterSupported(const TSharedRef<FSequencerTrackFilter>& InFilter) const

@@ -8,4 +8,7 @@ const TCHAR* LinkedConfigSubId = TEXT(""); // TODO UE-362151: For now empty so w
 
 const TCHAR* Sequencer_InstancedConfigSubId = TEXT("Outliner");
 const TCHAR* CurveEditor_InstancedConfigId = TEXT("CurveEditor");
+
+const TCHAR* FilterArea_Outliner = TEXT("Outliner");
+
 } // namespace UE::Sequencer

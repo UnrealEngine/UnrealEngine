@@ -22,6 +22,10 @@ public:
 	FString TextFilterString;
 };
 
+/** 
+ * Config data for a single filter bar instance.
+ * @see FSequencerFilterAreaConfig
+ */
 USTRUCT()
 struct FSequencerFilterBarConfig
 {

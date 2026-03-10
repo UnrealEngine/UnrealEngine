@@ -157,6 +157,7 @@
 #include "Widgets/Sidebar/SequencerSelectionDrawer.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#include "Filters/FilterConfigIdentifiers.h"
 #include "Filters/Widgets/Linking/SFilterBarSwitcher.h"
 #include "MVVM/ViewModels/LinkedFilteringMediator.h"
 #include "MVVM/ViewModels/SequencerEditorViewModelImpl.h"
@@ -364,7 +365,6 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 	// TODO UE-363287
 	if (const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar())
 	{
-		FilterBar->OnVisibilityChanged().AddSP(this, &SSequencer::OnFilterBarVisibilityChanged);
 		FilterBar->OnFiltersChanged().AddSP(this, &SSequencer::OnTrackFiltersChanged);
 	}
 
@@ -4046,40 +4046,6 @@ TSharedPtr<FSequencerFilterBar> SSequencer::GetFilterBar() const
 	return nullptr;
 }
 
-bool SSequencer::IsFilterBarVisible() const
-{
-	if (!FilterBarWidget.IsValid())
-	{
-		return false;
-	}
-	
-	USequencerSettings* const SequencerSettings = GetSequencerSettings();
-	if (ensure(SequencerSettings) && !SequencerSettings->IsFilterBarVisible())
-	{
-		return false;
-	}
-
-	const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar();
-	return FilterBar && FilterBar->HasAnyFiltersEnabled();
-}
-
-void SSequencer::ToggleFilterBarVisibility()
-{
-	USequencerSettings* const SequencerSettings = GetSequencerSettings();
-	if (ensure(SequencerSettings))
-	{
-		const bool bNewFilterBarVisible = !SequencerSettings->IsFilterBarVisible();
-		SequencerSettings->SetFilterBarVisible(bNewFilterBarVisible);
-	}
-
-	RebuildFilterBarContent();
-}
-
-void SSequencer::OnFilterBarVisibilityChanged(const bool bInIsVisible)
-{
-	RebuildFilterBarContent();
-}
-
 void SSequencer::OnTrackFiltersChanged(const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter)
 {
 	RebuildFilterBarContent();
@@ -4112,19 +4078,17 @@ void SSequencer::RebuildSearchAndFilterRow()
 	
 	const TSharedPtr<FSequencer> SequencerPin = SequencerPtr.Pin();
 	check(SequencerPin);
-	FilterBarWidget = SNew(SFilterBarSwitcher)
-		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerTrackFilters")))
-		.LinkedFilterViewModel(SequencerPin->GetViewModelImpl()->GetLinkedFilterViewModelImpl());
 
-	if (IsFilterBarVisible())
-	{
-		SearchAndFilterRow->AddSlot()
-			.AutoHeight()
-			.Padding(0)
-			[
-				FilterBarWidget.ToSharedRef()
-			];
-	}
+	SearchAndFilterRow->AddSlot()
+	.AutoHeight()
+	.Padding(0)
+	[
+		SNew(SFilterBarSwitcher)
+		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerTrackFilters")))
+		.Sequencer(SequencerPin)
+		.FilterAreaConfigId(ConfigIds::FilterArea_Outliner)
+		.LinkedFilterViewModel(SequencerPin->GetViewModelImpl()->GetLinkedFilterViewModelImpl())
+	];
 }
 
 TSharedPtr<FTabManager> SSequencer::GetTabManager() const

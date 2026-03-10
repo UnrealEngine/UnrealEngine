@@ -17,10 +17,18 @@ class SFilterBarSwitcher : public SCompoundWidget
 public:
 	
 	SLATE_BEGIN_ARGS(SFilterBarSwitcher) {}
+		/** 
+		 * Used to determine whether the filter bar is visible. 
+		 * @see USequencerSettings::FindOrAddTrackFilterArea 
+		 */
+		SLATE_ARGUMENT(FName, FilterAreaConfigId)
+		/** Used to get the USequencerSettings to determine whether the filter bar is visible. */
+		SLATE_ARGUMENT(TWeakPtr<FSequencer>, Sequencer)
+		
 		/** View-model determines the ELinkedFilterMode driving the displayed content. */
 		SLATE_ARGUMENT(TSharedPtr<FLinkedFilterViewModel>, LinkedFilterViewModel)
 	SLATE_END_ARGS()
-	
+
 	void Construct(const FArguments& InArgs);
 	
 	//~ Begin SWidget
@@ -29,7 +37,15 @@ public:
 	
 private:
 	
+	/** Used to get the USequencerSettings to determine whether the filter bar is visible. */
+	TWeakPtr<FSequencer> WeakSequencer;
+	/** @see USequencerSettings::FindOrAddTrackFilterArea  */
+	FName FilterAreaConfigId;
+	
 	/** Determines the filter bar that is displayed. */
 	TSharedPtr<SFilterLinkStateSwitcher> WidgetSwitcher;
+	
+	/** @return Checks the settings whether the filter bar should be visible. */
+	EVisibility GetFilterBarVisibility() const;
 };
 } // namespace UE::Sequencer

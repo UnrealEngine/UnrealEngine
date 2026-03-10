@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Filters/ViewModels/Linking/FilterAreaManager.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/ViewModels/ViewModel.h"
 
@@ -20,12 +21,12 @@ enum class ELinkedFilterMode : uint8;
  * - Calling IOutlinerExtension::SetFilteredOut when the item's filter state changes
  * - Binding commands that are bound by FSequencerFilterBar and making sure correct commands are executed depending on which one is active.
  */
-class FLinkedFilteringMediator : public FViewModel
+class FLinkedFilteringMediator : public FFilterAreaManager
 {
 public:
 	
-	explicit FLinkedFilteringMediator(const TSharedRef<FLinkedFilterViewModel>& InSequencerFilterViewModel);
-	virtual ~FLinkedFilteringMediator() override;
+	explicit FLinkedFilteringMediator(TWeakPtr<FSequencer> InSequencer, const TSharedRef<FLinkedFilterViewModel>& InSequencerFilterViewModel);
+	~FLinkedFilteringMediator();
 	
 	/** Binds the filter bar commands. */
 	void BindCommands(const TSharedRef<FUICommandList>& InSequencerCommandList) const;
@@ -34,9 +35,6 @@ public:
 	bool ProcessCommandBindings(const FKeyEvent& InKeyEvent) const;
 	
 private:
-	
-	/** Knows whether Sequencer is using linked or instanced filtering. */
-	const TSharedRef<FLinkedFilterViewModel> SequencerFilterViewModel;
 	
 	/** @return The filter mode that Sequencer is currently using. */
 	ELinkedFilterMode GetFilterMode() const;

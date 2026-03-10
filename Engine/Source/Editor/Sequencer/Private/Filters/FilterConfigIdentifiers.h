@@ -26,4 +26,10 @@ extern const TCHAR* Sequencer_InstancedConfigSubId;
  * @see FSequencerFilterBar::GetIdentifier.
  */
 extern const TCHAR* CurveEditor_InstancedConfigId;
+
+/** 
+ * ID to use for the Outliner filter area.
+ * @see USequencerSettings::FindOrAddTrackFilterArea 
+ */
+extern const TCHAR* FilterArea_Outliner;
 } // namespace UE::Sequencer

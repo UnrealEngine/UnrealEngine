@@ -17,6 +17,7 @@
 #include "SCurveKeyDetailPanel.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
+#include "Filters/FilterConfigIdentifiers.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -52,6 +53,9 @@ static FCurveEditorWidgets MakePresenterWidgets(
 		.FilterPills()
 		[
 			SNew(SFilterBarSwitcher)
+			.Sequencer(InSequencer)
+			// TODO UE-368977: Introduce separate setting for curve editor filter bar visibility. For now, use the same as in Sequencer Outliner.
+			.FilterAreaConfigId(ConfigIds::FilterArea_Outliner)
 			.LinkedFilterViewModel(InFilteringViewModel)
 		];
 	

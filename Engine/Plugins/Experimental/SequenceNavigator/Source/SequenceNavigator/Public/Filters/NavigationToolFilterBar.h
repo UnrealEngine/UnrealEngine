@@ -44,6 +44,7 @@ public:
 
 	DECLARE_EVENT_TwoParams(ISequencerFilterBar, FNavigationToolFiltersChanged, const ENavigationToolFilterChange /*InChangeType*/, const TSharedRef<FNavigationToolFilter>& /*InFilter*/);
 	DECLARE_EVENT_OneParam(ISequencerFilterBar, FOnLayoutChanged, EFilterBarLayout /** InNewLayout */);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVisibilityChanged, bool /*bIsVisible*/)
 	
 	static FCustomTextFilterData DefaultNewCustomTextFilterData(const FText& InFilterString);
 
@@ -70,7 +71,7 @@ public:
 	FNavigationToolFiltersChanged& OnFiltersChanged() { return FiltersChangedEvent; }
 	FOnLayoutChanged& OnLayoutChanged() { return LayoutChangedEvent; }
 	FSimpleMulticastDelegate& OnActivationStateChanged() { return ActivationStateChangedEvent; }
-	virtual FOnVisibilityChanged& OnVisibilityChanged() override { return VisibilityChangedEvent; }
+	FOnVisibilityChanged& OnVisibilityChanged() { return VisibilityChangedEvent; }
 	virtual FSimpleMulticastDelegate& OnRequestUpdate() override { return RequestUpdateEvent; }
 	virtual FSimpleMulticastDelegate& OnTextFilterTextChanged() override { return TextFilterTextChangedEvent; }
 	virtual FMuteStateChangedDelegate& OnMuteFiltersChanged() override { return MuteFiltersChangedEvent; }
@@ -191,10 +192,9 @@ public:
 
 	TSharedRef<SComboButton> MakeAddFilterButton();
 
-	virtual bool ShouldShowFilterBarWidget() const override;
-
-	virtual bool IsFilterBarVisible() const override;
-	virtual void ToggleFilterBarVisibility() override;
+	bool ShouldShowFilterBarWidget() const;
+	bool IsFilterBarVisible() const;
+	void ToggleFilterBarVisibility();
 
 	bool IsFilterBarLayout(const EFilterBarLayout InLayout) const;
 	void SetToVerticalLayout();

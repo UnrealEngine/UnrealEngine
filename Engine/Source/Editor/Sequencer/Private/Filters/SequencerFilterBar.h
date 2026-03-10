@@ -43,21 +43,17 @@ enum class ESequencerFilterChange : uint8
 class FSequencerFilterBar : public ISequencerTrackFilters
 {
 public:
-	/** An identifier shared by all filter bars, used to save and load settings common to every instance */
-	static const FName SharedIdentifier;
 	
 	DECLARE_EVENT_TwoParams(FSequencerFilterBar, FSequencerFiltersChanged, const ESequencerFilterChange /*InChangeType*/, const TSharedRef<FSequencerTrackFilter>& /*InFilter*/);
 	DECLARE_EVENT_TwoParams(FSequencerFilterBar, FSequencerCustomTextFiltersChanged, const ESequencerFilterChange /*InChangeType*/, const TSharedRef<FSequencerTrackFilter_CustomText>& /*InFilter*/);
 	
-	
-
-	/**
-	 * @param InSequencer The owning Sequencer instance 
-	 * @param InSubIdentifier Used to identify config entries. This is relevant saving settings to config entries corresponding to linked & instanced
-	 *	filtering. The config entry has the format "{0}.{1}" where {0} = FSequencer::Settings->GetName(), and {1} is SubIdentifier. If empty, only the
-	 *	settings name is used, i.e. FSequencer::Settings->GetName().
+	/** 
+	 * @param InSequencer The owning Sequencer instance.
+	 * @param InSubIdentifier Sub-identifier that affects the result of FSequencerFilterBar::GetIdentifier. 
+	 *		This is relevant for saving per-filter bar instance config.
+	 * @see FSequencerFilterBarConfig, USequencerSettings::FindTrackFilterBar
 	 */
-	explicit FSequencerFilterBar(FSequencer& InSequencer, FString InSubIdentifier = TEXT(""));
+	explicit FSequencerFilterBar(FSequencer& InSequencer, FString InSubIdentifier);
 	virtual ~FSequencerFilterBar() override;
 
 	void BindCommands();
@@ -229,15 +225,9 @@ public:
 
 	bool ShouldUpdateOnTrackValueChanged() const;
 
-	virtual bool ShouldShowFilterBarWidget() const override;
-
-	virtual bool IsFilterBarVisible() const override;
-	virtual void ToggleFilterBarVisibility() override;
-
 	bool IsFilterSupported(const TSharedRef<FSequencerTrackFilter>& InFilter) const;
 	bool IsFilterSupported(const FString& InFilterName) const;
 
-	virtual FOnVisibilityChanged& OnVisibilityChanged() override { return VisibilityChangedEvent; }
 	virtual FSimpleMulticastDelegate& OnRequestUpdate() override { return RequestUpdateEvent; }
 	virtual FSimpleMulticastDelegate& OnTextFilterTextChanged() override { return OnTextFilterTextChangedEvent; }
 	virtual FMuteStateChangedDelegate& OnMuteFiltersChanged() override { return OnMuteFiltersChangedEvent; }
@@ -297,7 +287,6 @@ protected:
 	FSequencerFilterData FilterData;
 
 	FSequencerFiltersChanged FiltersChangedEvent;
-	FOnVisibilityChanged VisibilityChangedEvent;
 	FSimpleMulticastDelegate RequestUpdateEvent;
 	FSimpleMulticastDelegate OnTextFilterTextChangedEvent;
 	FMuteStateChangedDelegate OnMuteFiltersChangedEvent;
@@ -309,11 +298,9 @@ private:
 	static int32 InstanceCount;
 	
 	/**
-	 * Used to build the config entry for the filters.
+	 * Used for per-filter bar instance config.
 	 * This is relevant for the settings to use for reading and saving config.
-	 * 
-	 * The final key is "{0}.{1}" where {0} = FSequencer::Settings->GetFName(), and {1} is SubIdentifier.
-	 * Examples: "LevelSequenceEditor.Linked", "LevelSequenceEditor.Instanced".
+	 * @see FSequencerFilterBarConfig, USequencerSettings::FindTrackFilterBar, FSequencerFilterBar::GetIdentifier.
 	 */
 	const FString SubIdentifier;
 	

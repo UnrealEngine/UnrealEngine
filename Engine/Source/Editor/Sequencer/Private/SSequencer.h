@@ -685,9 +685,6 @@ public:
 	
 	TSharedPtr<FSequencerFilterBar> GetFilterBar() const;
 
-	bool IsFilterBarVisible() const;
-	void ToggleFilterBarVisibility();
-
 	bool IsTransportControlsPoppedOut() const;
 	void SetTransportControlsPoppedOut(const bool bInPoppedOut);
 	void ToggleTransportControlsPoppedOut();
@@ -704,8 +701,6 @@ private:
 	void ApplySequencerCustomization(const FSequencerCustomizationInfo& Customization);
 
 	void OnSidebarStateChanged(const FSidebarState& InNewState);
-
-	void OnFilterBarVisibilityChanged(bool bInIsVisible);
 
 	void OnTrackFiltersChanged(const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter);
 
@@ -893,8 +888,6 @@ private:
 
 	TSharedPtr<FSequencerSelectionDrawer> SelectionDetailsDrawer;
 
-	/** Displays the filter pills. */
-	TSharedPtr<UE::Sequencer::SFilterBarSwitcher> FilterBarWidget;
 	/** Contains the filters widgets plus the filter bar. */
 	TSharedPtr<SVerticalBox> SearchAndFilterRow;
 	/** The widgets displayed above the tree view. */

@@ -2,12 +2,12 @@
 
 #include "SequencerEditorViewModelImpl.h"
 
+#include "Filters/FilterConfigIdentifiers.h"
 #include "Filters/ViewModels/Linking/LinkedFilterFactoryViewModel.h"
 #include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
 #include "Filters/ViewModels/Linking/MakeLinkedFilterViewModelArgs.h"
 #include "LinkedFilteringMediator.h"
 #include "Sequencer.h"
-#include "Filters/FilterConfigIdentifiers.h"
 
 namespace UE::Sequencer
 {
@@ -27,6 +27,7 @@ void FSequencerEditorViewModelImpl::InitializeEditorImpl()
 void FSequencerEditorViewModelImpl::InitLinkedFiltering()
 {
 	const TSharedPtr<FSequencer> Sequencer = GetSequencerImpl();
+	
 	// TODO UE-362151: Implement data migration.
 	// Before linked filtering, the filter state was saved into the section string "*SequencerSettings->GetName()", e.g. "LevelSequencerEditor".
 	// Going forward, we can separate linked and instanced, e.g. ""LevelSequencerEditor.Linked", "LevelSequencerEditor.MainInstance", respectively.
@@ -42,6 +43,6 @@ void FSequencerEditorViewModelImpl::InitLinkedFiltering()
 	SequenceFilterInstanceViewModel = LinkedFilterFactory->MakeFilteringModelImpl(
 		FMakeLinkedFilterViewModelArgs(ConfigIds::Sequencer_InstancedConfigSubId)
 		);
-	FilterMediator = MakeShared<FLinkedFilteringMediator>(SequenceFilterInstanceViewModel.ToSharedRef());
+	FilterMediator = MakeShared<FLinkedFilteringMediator>(Sequencer, SequenceFilterInstanceViewModel.ToSharedRef());
 }
 }
