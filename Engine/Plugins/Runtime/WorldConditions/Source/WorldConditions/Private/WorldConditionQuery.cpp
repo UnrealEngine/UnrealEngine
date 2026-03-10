@@ -313,12 +313,12 @@ void FWorldConditionQuerySharedDefinition::Set(const TSubclassOf<UWorldCondition
 
 void FWorldConditionQuerySharedDefinition::PostSerialize(const FArchive& Ar)
 {
-	const FUObjectSerializeContext* LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-	const UObject* SerializedObject = LoadContext ? LoadContext->SerializedObject : nullptr;
-
 	// We need to link when loading persistent data and when loading during duplication (DuplicateObject or BP re-instancing)
-	if (Ar.IsLoading() && SerializedObject != nullptr)
+	if (Ar.IsLoading())
 	{
+		const FUObjectSerializeContext* LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
+		const UObject* SerializedObject = LoadContext ? LoadContext->SerializedObject : nullptr;
+
 		if (!Link(SerializedObject))
 		{
 			UE_SUPPRESS(LogWorldCondition, Error,
