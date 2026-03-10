@@ -342,6 +342,14 @@ static FAutoConsoleVariableRef CVar_HttpCacheEnabled(
 	TEXT("")
 );
 
+/** Note that this will most likely be used before config hotfixs are applied */
+bool GIaxHttpForceInitialConnectionCheck = true;
+static FAutoConsoleVariableRef CVar_IaxHttpForceInitialConnectionCheck(
+	TEXT("ias.IaxHttpForceInitialConnectionCheck"),
+	GIaxHttpForceInitialConnectionCheck,
+	TEXT("When true the IAX dispatcher will be forced to attempt to connect to at least one hostgroup before servicing requests")
+);
+
 ////////////////////////////////////////////////////////////////////////////////
 int32 CalculateRequestQueueLengthMax()
 {
@@ -1470,6 +1478,30 @@ uint32 FHttpDispatcher::Run()
 		DBManager.SetActivationForService(BandwidthManagerServiceHandle, true);
 	}
 
+	if (GIaxHttpForceInitialConnectionCheck)
+	{
+		bool bFirstAttempt = false;
+		if (FIoStatus CertStatus = LoadDefaultHttpCertificates(bFirstAttempt); !CertStatus.IsOk())
+		{
+			UE_LOG(LogHttpIoDispatcher, Error, TEXT("Failed to load certificates, reason '%s'"), *CertStatus.ToString());
+		}
+	
+		for (;;)
+		{
+			if (FHostGroupManager::Get().ResolveInitialConnection(GIasHttpTimeOutMs, bStopRequested))
+			{
+				break;
+			}
+
+			if (bStopRequested.load(std::memory_order_relaxed))
+			{
+				break;
+			}
+
+			WakeUp->Wait(GIasHttpHealthCheckWaitTime);
+		}
+	}
+
 	for (;;)
 	{
 		UpdateThreadPriorityIfNeeded();
@@ -1498,7 +1530,7 @@ uint32 FHttpDispatcher::Run()
 		{
 			if ((FPlatformTime::Seconds() - StartTimeSeconds) > WaitTimeoutSeconds)
 			{
-				UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Shutting down with %d inflight request(s) after waiting %.2lf second(s)"), Remaining, WaitTimeoutSeconds);
+				UE_LOG(LogHttpIoDispatcher, Warning, TEXT("Shutting down with %d inflight request(s) after waiting %.2lf second(s)"), Remaining, WaitTimeoutSeconds);
 				break;
 			}
 
@@ -1614,6 +1646,9 @@ FIoStatus FHttpDispatcher::RegisterHostGroup(const FName& HostGroupName, TConstA
 	{
 		HostGroupRegisterd.Broadcast(HostGroupName);
 	}
+
+	// Trigger a wakeup if we're waiting on FHostGroupManager::ResolveInitialConnection in ::Run()
+	WakeUp->Trigger();
 
 	return FIoStatus::Ok;
 }

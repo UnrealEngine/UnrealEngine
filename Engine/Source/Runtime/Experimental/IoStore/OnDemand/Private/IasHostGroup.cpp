@@ -244,9 +244,9 @@ bool FIASHostGroup::Disconnect()
 	return true;
 }
 
-FIASHostGroup::EReconnectionResult FIASHostGroup::AttemptReconnection(uint32 TimeoutMs, std::atomic_bool& CancellationToken)
+FIASHostGroup::EReconnectionResult FIASHostGroup::AttemptReconnection(bool bForce, uint32 TimeoutMs, std::atomic_bool& CancellationToken)
 {
-	if (!IsConnected())
+	if (!IsConnected() || bForce)
 	{
 		if (Impl->TestPath.IsEmpty())
 		{
@@ -388,6 +388,27 @@ FIASHostGroup FHostGroupManager::Find(FName Name)
 	}
 }
 
+bool FHostGroupManager::ResolveInitialConnection(uint32 TimeoutMs, std::atomic_bool& CancellationToken)
+{
+	UE::TReadScopeLock _(Mutex);
+	if (!HostGroups.IsEmpty())
+	{
+		for (FIASHostGroup& HostGroup : HostGroups)
+		{
+			if (HostGroup.AttemptReconnection(true, TimeoutMs, CancellationToken) == FIASHostGroup::EReconnectionResult::Reconnected)
+			{
+				FOnDemandIoBackendStats::Get()->OnHttpConnected();
+			}
+		}
+
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
 void FHostGroupManager::ForEachHostGroup(TFunctionRef<void(const FIASHostGroup&)> Callback) const
 {
 	UE::TReadScopeLock _(Mutex);
@@ -406,7 +427,7 @@ void FHostGroupManager::Tick(uint32 TimeoutMs, std::atomic_bool& CancellationTok
 
 	for (FIASHostGroup& HostGroup : HostGroups)
 	{
-		if (HostGroup.AttemptReconnection(TimeoutMs, CancellationToken) == FIASHostGroup::EReconnectionResult::Reconnected)
+		if (HostGroup.AttemptReconnection(false, TimeoutMs, CancellationToken) == FIASHostGroup::EReconnectionResult::Reconnected)
 		{
 			FOnDemandIoBackendStats::Get()->OnHttpConnected(); // TODO: Try to avoid singleton access somehow
 		}

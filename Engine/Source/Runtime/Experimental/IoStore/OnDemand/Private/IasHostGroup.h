@@ -46,7 +46,7 @@ public:
 		FailedToConnect,
 	};
 
-	EReconnectionResult AttemptReconnection(uint32 TimeoutMs, std::atomic_bool& CancellationToken);
+	EReconnectionResult AttemptReconnection(bool bForce, uint32 TimeoutMs, std::atomic_bool& CancellationToken);
 
 	void OnSuccessfulResponse();
 	bool OnFailedResponse();
@@ -82,6 +82,9 @@ public:
 	TIoStatusOr<FIASHostGroup> Register(FName Name, TConstArrayView<FAnsiString> HostUrls); // <- Resolved
 
 	FIASHostGroup Find(FName Name);
+
+	/** Returns true if we have tried to resolve at least one hostgroup and false if there are currently no hostgroups */
+	bool ResolveInitialConnection(uint32 TimeoutMs, std::atomic_bool& CancellationToken);
 
 	void ForEachHostGroup(TFunctionRef<void (const FIASHostGroup&)> Callback) const;
 
