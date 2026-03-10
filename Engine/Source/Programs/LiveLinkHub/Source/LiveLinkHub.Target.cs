@@ -55,12 +55,13 @@ public class LiveLinkHubTarget : TargetRules
 			"AppleARKitFaceSupport",
 			"XInputDevice",
 
+			// Live Link Hub Default Devices
 			"LiveLinkDevice",
 			"LiveLinkUnrealDevice",
 			"LiveLinkKiProDevice",
+			"LiveLinkSoundDevice",
 
 			"LiveLinkOpenVR",
-
 			"LiveLinkOpenTrackIO",
 
 			"CaptureManagerApp",
