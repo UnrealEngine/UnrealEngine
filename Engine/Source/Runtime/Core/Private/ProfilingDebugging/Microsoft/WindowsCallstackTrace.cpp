@@ -45,7 +45,14 @@ static bool GModulesAreInitialized = false;
 // stack walking. In some cases this is not suitable, and we then fall back
 // to the standard stack walking implementation.
 #if !defined(UE_CALLSTACK_TRACE_USE_UNWIND_TABLES)
-	#define UE_CALLSTACK_TRACE_USE_UNWIND_TABLES 1
+	// Clang uses physical frame pointer for exception handling, causing
+	// many functions (e.g. FMemory::Allocate) to be marked with UWOP_SET_FPREG
+	// making callstacks unsuitable for allocation tracing.
+	#if PLATFORM_COMPILER_CLANG && !PLATFORM_EXCEPTIONS_DISABLED
+		#define UE_CALLSTACK_TRACE_USE_UNWIND_TABLES 0
+	#else
+		#define UE_CALLSTACK_TRACE_USE_UNWIND_TABLES 1
+	#endif
 #endif
 
 // ARM64 and ARM64EC must use fallback paths. Unwind tables for those architectures have not been implemented.
