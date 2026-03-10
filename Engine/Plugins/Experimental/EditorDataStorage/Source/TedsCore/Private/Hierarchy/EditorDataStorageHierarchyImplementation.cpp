@@ -487,7 +487,7 @@ namespace UE::Editor::DataStorage
 			PreviousParent = HierarchyDataColumn_Target->Parent;
 		}
 		
-		if (CoreProvider->IsRowAssigned(Parent))
+		if (CoreProvider->IsRowAvailable(Parent))
 		{
 			// No updates needed if the parent is the same as before
 			if (Parent != PreviousParent)
