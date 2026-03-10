@@ -121,7 +121,7 @@ FText FBoolValueFormatterAsOnOff::FormatValue(const TOptional<FTableCellValue>& 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FText FInt64ValueFormatterAsUInt32InfinteNumber::FormatValue(const TOptional<FTableCellValue>& InValue) const
+FText FInt64ValueFormatterAsUInt32InfiniteNumber::FormatValue(const TOptional<FTableCellValue>& InValue) const
 {
 	if (InValue.IsSet())
 	{
@@ -137,7 +137,7 @@ FText FInt64ValueFormatterAsUInt32InfinteNumber::FormatValue(const TOptional<FTa
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FText FInt64ValueFormatterAsUInt32InfinteNumber::FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const
+FText FInt64ValueFormatterAsUInt32InfiniteNumber::FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const
 {
 	if (InValue.IsSet())
 	{

@@ -122,12 +122,15 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FInt64ValueFormatterAsUInt32InfinteNumber : public FTableCellValueFormatter
+class FInt64ValueFormatterAsUInt32InfiniteNumber : public FTableCellValueFormatter
 {
 public:
 	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
 	UE_API virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override;
 };
+
+UE_DEPRECATED(5.8, "Please fix the spelling for 'Infinte'")
+typedef FInt64ValueFormatterAsUInt32InfiniteNumber FInt64ValueFormatterAsUInt32InfinteNumber;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
