@@ -377,7 +377,17 @@ public:
 	void HandleViewportCreated(const TSharedRef<class IPersonaViewport>& InViewport);
 protected:
 	/** Sets the next solve mode, for example Backwards Solve if the last entry in the Queue is ForwardsSolve */
+	UE_DEPRECATED(5.8, "Instead use SetNextEventQueue")
 	void SetNextSolveMode();
+	
+	/** Sets the next Event Queue, for example Backwards Solve if the last entry in the Queue is ForwardsSolve */
+	void SetNextEventQueue();
+
+	/** Sets the Event Queue that was set prior to the current one */
+	void SetPriorEventQueue();
+
+	/** Toggles between forwards solve and construction */
+	void ToggleForwardsSolveAndConstruction();
 
 	void HandleToggleControlVisibility();
 	bool AreControlsVisible() const;
@@ -393,8 +403,8 @@ protected:
 	void HandleToggleToolbarDrawAxesOnSelection();
 	void HandleToggleSchematicViewport();
 	bool IsSchematicViewportActive() const;
-	void HandleToggleCompileResetsSolveMode();
-	bool IsToggleCompileResetsSolveModeActive() const;
+	void HandleToggleCompileResetsEventQueue();
+	bool IsToggleCompileResetsEventQueueActive() const;
 	EVisibility GetSchematicOverlayVisibility() const;
 
 	bool IsRunningForwardSolve() const;

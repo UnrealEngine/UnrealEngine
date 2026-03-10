@@ -30,8 +30,17 @@ public:
 	/** Run the backwards solve graph followed by the forwards solve graph */
 	TSharedPtr< FUICommandInfo > BackwardsAndForwardsSolveEvent;
 
-	/** Sets the next solve mode, for example Backwards Solve if the last entry in the Queue is ForwardsSolve */
+	UE_DEPRECATED(5.8, "Instead use SetNextEventQueue")
 	TSharedPtr< FUICommandInfo > SetNextSolveMode;
+
+	/** Sets the next Event Queue, for example Backwards Solve if the last entry in the Queue is ForwardsSolve */
+	TSharedPtr< FUICommandInfo > SetNextEventQueue;
+
+	/** Sets the prior Event Queue */
+	TSharedPtr< FUICommandInfo > SetPriorEventQueue;
+
+	/** Toggles between Forwards Solve and Construction */
+	TSharedPtr< FUICommandInfo > ToggleForwardsSolveAndConstruction;
 
 	/** Request per node direct manipulation on a position */
 	TSharedPtr< FUICommandInfo > RequestDirectManipulationPosition;
@@ -66,8 +75,8 @@ public:
 	/** Swap Module (Project) */
 	TSharedPtr< FUICommandInfo > SwapModuleAcrossProject;
 
-	/** Toggles if the solve mode is reset to Forward Solve after compiling */
-	TSharedPtr< FUICommandInfo > ToggleCompileResetsSolveMode;
+	/** Toggles if the Event Queue is reset to Forward Solve after compiling */
+	TSharedPtr< FUICommandInfo > ToggleCompileResetsEventQueue;
 
 	/**
 	 * Initialize commands

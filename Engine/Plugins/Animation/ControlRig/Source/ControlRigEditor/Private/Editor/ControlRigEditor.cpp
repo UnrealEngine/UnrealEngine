@@ -1750,7 +1750,7 @@ void FControlRigBaseEditor::CompileBaseImpl()
 	};
 	
 	TUniquePtr<const FScopedRestoreEventQueue> ScopedRestoreEventQueue;
-	if (!UControlRigEditorSettings::Get()->bCompileResetsSolveMode)
+	if (!UControlRigEditorSettings::Get()->bCompileResetsEventQueue)
 	{
 		ScopedRestoreEventQueue = MakeUnique<FScopedRestoreEventQueue>(*this);
 	}
@@ -2959,6 +2959,12 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 
 void FControlRigBaseEditor::SetNextSolveMode()
 {
+	// DEPRECATED 5.8
+	SetNextEventQueue();
+}
+
+void FControlRigBaseEditor::SetNextEventQueue()
+{
 	const TArray<FName> EventQueue = GetEventQueue();
 
 	constexpr bool bCompile = false;
@@ -2977,6 +2983,32 @@ void FControlRigBaseEditor::SetNextSolveMode()
 	if (EventQueue == BackwardsAndForwardsSolveEventQueue)
 	{
 		SetEventQueueSuper(ConstructionEventQueue, bCompile);
+	}
+}
+
+void FControlRigBaseEditor::SetPriorEventQueue()
+{
+	const TArray<FName> PriorEventQueue = GetLastEventQueue();
+
+	if (!PriorEventQueue.IsEmpty())
+	{
+		constexpr bool bCompile = false;
+		SetEventQueueSuper(PriorEventQueue, bCompile);
+	}
+}
+
+void FControlRigBaseEditor::ToggleForwardsSolveAndConstruction()
+{
+	const TArray<FName> EventQueue = GetEventQueue();
+
+	constexpr bool bCompile = false;
+	if (EventQueue == ForwardsSolveEventQueue)
+	{
+		SetEventQueueSuper(ConstructionEventQueue, bCompile);
+	}
+	else
+	{
+		SetEventQueueSuper(ForwardsSolveEventQueue, bCompile);
 	}
 }
 
@@ -3035,17 +3067,17 @@ bool FControlRigBaseEditor::IsSchematicViewportActive() const
 	return false;
 }
 
-void FControlRigBaseEditor::HandleToggleCompileResetsSolveMode()
+void FControlRigBaseEditor::HandleToggleCompileResetsEventQueue()
 {
 	UControlRigEditorSettings* EditorSettings = GetMutableDefault<UControlRigEditorSettings>();
-	EditorSettings->bCompileResetsSolveMode = !EditorSettings->bCompileResetsSolveMode;
+	EditorSettings->bCompileResetsEventQueue = !EditorSettings->bCompileResetsEventQueue;
 
 	EditorSettings->SaveConfig();
 }
 
-bool FControlRigBaseEditor::IsToggleCompileResetsSolveModeActive() const
+bool FControlRigBaseEditor::IsToggleCompileResetsEventQueueActive() const
 {
-	return UControlRigEditorSettings::Get()->bCompileResetsSolveMode;
+	return UControlRigEditorSettings::Get()->bCompileResetsEventQueue;
 }
 
 EVisibility FControlRigBaseEditor::GetSchematicOverlayVisibility() const
@@ -3658,7 +3690,7 @@ void FControlRigBaseEditor::GenerateEventQueueMenuContentImpl(FMenuBuilder& Menu
     MenuBuilder.EndSection();
 
 	MenuBuilder.BeginSection(TEXT("Settings"), LOCTEXT("EventQueueSettings", "Settings"));
-	MenuBuilder.AddMenuEntry(FControlRigEditorCommands::Get().ToggleCompileResetsSolveMode, TEXT("BackwardsAndForwards"), TAttribute<FText>(), TAttribute<FText>(), GetEventQueueIconImpl(BackwardsAndForwardsSolveEventQueue));
+	MenuBuilder.AddMenuEntry(FControlRigEditorCommands::Get().ToggleCompileResetsEventQueue, TEXT("ToggleCompileResetsEventQueue"), TAttribute<FText>(), TAttribute<FText>(), GetEventQueueIconImpl(BackwardsAndForwardsSolveEventQueue));
 	MenuBuilder.EndSection();
 
     if (const FControlRigAssetInterfacePtr RigBlueprint = GetRigVMAssetInterface()->GetObject())
@@ -4393,8 +4425,18 @@ void FControlRigBaseEditor::BindCommandsImpl()
 		FCanExecuteAction());
 
 	GetToolkitCommands()->MapAction(
-		FControlRigEditorCommands::Get().SetNextSolveMode,
-		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::SetNextSolveMode),
+		FControlRigEditorCommands::Get().SetNextEventQueue,
+		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::SetNextEventQueue),
+		FCanExecuteAction());
+
+	GetToolkitCommands()->MapAction(
+		FControlRigEditorCommands::Get().SetPriorEventQueue,
+		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::SetPriorEventQueue),
+		FCanExecuteAction());
+
+	GetToolkitCommands()->MapAction(
+		FControlRigEditorCommands::Get().ToggleForwardsSolveAndConstruction,
+		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::ToggleForwardsSolveAndConstruction),
 		FCanExecuteAction());
 
 	GetToolkitCommands()->MapAction(
@@ -4444,10 +4486,10 @@ void FControlRigBaseEditor::BindCommandsImpl()
 		FCanExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::IsRigModule));
 		
 	GetToolkitCommands()->MapAction(
-		FControlRigEditorCommands::Get().ToggleCompileResetsSolveMode,
-		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::HandleToggleCompileResetsSolveMode),
+		FControlRigEditorCommands::Get().ToggleCompileResetsEventQueue,
+		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::HandleToggleCompileResetsEventQueue),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(SharedEditor, &FControlRigBaseEditor::IsToggleCompileResetsSolveModeActive));
+		FIsActionChecked::CreateSP(SharedEditor, &FControlRigBaseEditor::IsToggleCompileResetsEventQueueActive));
 }
 
 void FControlRigBaseEditor::UnbindCommandsImpl()
@@ -4457,7 +4499,9 @@ void FControlRigBaseEditor::UnbindCommandsImpl()
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ForwardsSolveEvent);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().BackwardsSolveEvent);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().BackwardsAndForwardsSolveEvent);
-	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().SetNextSolveMode);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().SetNextEventQueue);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().SetPriorEventQueue);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleForwardsSolveAndConstruction);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleControlVisibility);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleControlsAsOverlay);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleDrawNulls);
@@ -4466,7 +4510,7 @@ void FControlRigBaseEditor::UnbindCommandsImpl()
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleSchematicViewportVisibility);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().SwapModuleWithinAsset);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().SwapModuleAcrossProject);
-	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleCompileResetsSolveMode);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleCompileResetsEventQueue);
 }
 
 FMenuBuilder FControlRigBaseEditor::GenerateBulkEditMenuImpl()

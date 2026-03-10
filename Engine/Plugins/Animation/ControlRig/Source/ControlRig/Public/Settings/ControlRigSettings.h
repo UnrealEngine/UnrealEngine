@@ -215,9 +215,9 @@ public:
 	UPROPERTY(config)
 	TArray<FName> ModularRigHierarchyHiddenColums = { "ModuleClass" };
 
-	/** When true the solve mode is reset to Forward Solve after compiling */
+	/** When true the Event Queue is reset to Forward Solve after compiling */
 	UPROPERTY(config)
-	bool bCompileResetsSolveMode = true;
+	bool bCompileResetsEventQueue = true;
 	
 private:
 	/**
