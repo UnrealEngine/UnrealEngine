@@ -209,6 +209,43 @@ bool FNiagaraGraphScriptUsageInfo::IsValid() const
 	return true;
 }
 
+void FNiagaraGraphFunctionAliasContext::AppendPermutationString(FStringBuilderBase& StringBuilder) const
+{
+	TArray<FName, TInlineAllocator<16>> SortedKeys;
+	PermutationIdentifiers.GenerateKeyArray(SortedKeys);
+	SortedKeys.StableSort(FNameLexicalLess());
+
+	for (const FName& Key : SortedKeys)
+	{
+		StringBuilder.AppendChar(TEXT(','));
+		Key.AppendString(StringBuilder);
+		StringBuilder.AppendChar(TEXT('='));
+		StringBuilder.Append(PermutationIdentifiers[Key]);
+	}
+}
+
+void FNiagaraGraphFunctionAliasContext::AddPermutationIdentifier(const FName& Name, FStringView Value)
+{
+	FString* ExistingIdentifier = PermutationIdentifiers.Find(Name);
+	if (ExistingIdentifier)
+	{
+		check(*ExistingIdentifier == Value);
+	}
+	else
+	{
+		PermutationIdentifiers.Emplace(Name, Value);
+	}
+}
+
+void FNiagaraGraphFunctionAliasContext::AddPendingStaticSwitchVariable(const FNiagaraVariable& Variable, uint8 SwitchType)
+{
+	FStaticSwitchVariable SwitchVariable;
+	SwitchVariable.Variable = Variable;
+	SwitchVariable.SwitchType = SwitchType;
+
+	CompilerStaticSwitchVariables.AddUnique(SwitchVariable);
+}
+
 FDelegateHandle UNiagaraGraph::AddOnGraphNeedsRecompileHandler(const FOnGraphChanged::FDelegate& InHandler)
 {
 	return OnGraphNeedsRecompile.Add(InHandler);
@@ -3759,34 +3796,15 @@ void UNiagaraGraph::InvalidateNumericCache()
 	CachedNumericConversions.Empty();
 }
 
-FString UNiagaraGraph::GetFunctionAliasByContext(const FNiagaraGraphFunctionAliasContext& FunctionAliasContext) const
+void UNiagaraGraph::UpdateFunctionAliasByContext(FNiagaraGraphFunctionAliasContext& FunctionAliasContext) const
 {
-	FString FunctionAlias;
-	TSet<UClass*> SkipNodeTypes;
 	for (const UEdGraphNode* Node : Nodes)
 	{
-		const UNiagaraNode* NiagaraNode = Cast<const UNiagaraNode>(Node);
-		if (NiagaraNode != nullptr)
+		if (const UNiagaraNode* NiagaraNode = Cast<const UNiagaraNode>(Node))
 		{
-			if (SkipNodeTypes.Contains(NiagaraNode->GetClass()))
-			{
-				continue;
-			}
-			bool OncePerNodeType = false;
-			NiagaraNode->AppendFunctionAliasForContext(FunctionAliasContext, FunctionAlias, OncePerNodeType);
-			if (OncePerNodeType)
-			{
-				SkipNodeTypes.Add(NiagaraNode->GetClass());
-			}
+			NiagaraNode->UpdateFunctionAliasForContext(FunctionAliasContext);
 		}
 	}
-
-	for (const UEdGraphPin* Pin : FunctionAliasContext.StaticSwitchValues)
-	{
-		FunctionAlias += TEXT("_") + FNiagaraHlslTranslator::GetSanitizedFunctionNameSuffix(Pin->GetName())
-			+ TEXT("_") + FNiagaraHlslTranslator::GetSanitizedFunctionNameSuffix(Pin->DefaultValue);
-	}
-	return FunctionAlias;
 }
 
 void UNiagaraGraph::ResolveNumerics(TMap<UNiagaraNode*, bool>& VisitedNodes, UEdGraphNode* Node)

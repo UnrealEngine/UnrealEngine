@@ -499,31 +499,35 @@ void UNiagaraDumpByteCodeCommandlet::DumpShaderScript(const UNiagaraScript* GPUC
 #if !UE_BUILD_SHIPPING
 	if (const FNiagaraShaderScript* ShaderScript = GPUComputeScript->GetRenderThreadScript())
 	{
-		const FNiagaraShaderMap* ShaderMap = ShaderScript->GetGameThreadShaderMap();
-		const FNiagaraShaderMapContent* ShaderMapContent = ShaderMap->GetContent();
-
-		FShaderListReport ShaderListReport;
-		ShaderListReport.BindLambda([&HashName, FullName = PathName / FilePath, this](
-				const TCHAR* FriendlyName,
-				const TCHAR* OwnerName,
-				const TCHAR* VertexFactory,
-				const TCHAR* ShaderType,
-				uint32 Permutation,
-				uint32 Bytes,
-				const TCHAR* Hash,
-				void* Ptr)
+		if (const FNiagaraShaderMap* ShaderMap = ShaderScript->GetGameThreadShaderMap())
 		{
-			FShaderMetaData& PermutationData = ShaderMetaData.AddDefaulted_GetRef();
-			PermutationData.SystemHash = HashName;
-			PermutationData.FullName = FullName;
-			PermutationData.PermutationIndex = Permutation;
-			PermutationData.VertexFactory = VertexFactory;
-			PermutationData.ShaderType = ShaderType;
-			PermutationData.ByteCount = Bytes;
-			PermutationData.ShaderHash = Hash;
-		});
+			if (const FNiagaraShaderMapContent* ShaderMapContent = ShaderMap->GetContent())
+			{
 
-		ShaderMapContent->DumpShaderList(*ShaderMap, ShaderListReport);
+				FShaderListReport ShaderListReport;
+				ShaderListReport.BindLambda([&HashName, FullName = PathName / FilePath, this](
+						const TCHAR* FriendlyName,
+						const TCHAR* OwnerName,
+						const TCHAR* VertexFactory,
+						const TCHAR* ShaderType,
+						uint32 Permutation,
+						uint32 Bytes,
+						const TCHAR* Hash,
+						void* Ptr)
+				{
+					FShaderMetaData& PermutationData = ShaderMetaData.AddDefaulted_GetRef();
+					PermutationData.SystemHash = HashName;
+					PermutationData.FullName = FullName;
+					PermutationData.PermutationIndex = Permutation;
+					PermutationData.VertexFactory = VertexFactory;
+					PermutationData.ShaderType = ShaderType;
+					PermutationData.ByteCount = Bytes;
+					PermutationData.ShaderHash = Hash;
+				});
+
+				ShaderMapContent->DumpShaderList(*ShaderMap, ShaderListReport);
+			}
+		}
 	}
 #endif // !UE_BUILD_SHIPPING
 }

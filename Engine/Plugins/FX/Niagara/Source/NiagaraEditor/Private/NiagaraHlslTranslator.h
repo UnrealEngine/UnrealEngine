@@ -278,15 +278,15 @@ protected:
 	struct FNiagaraFunctionBody
 	{
 		FString Body;
+		FString Comments;
 		TArray<int32> StageIndices;
+		TArray<FName> StageWriteTargets;
+		TArray<FName> StageReadTargets;
 	};
 
 	TMap<FNiagaraFunctionSignature, FNiagaraFunctionBody> Functions;
 	TArray<FNiagaraCustomHlslInclude> FunctionIncludeFilePaths;
-	TMap<FNiagaraFunctionSignature, TArray<FName>> FunctionStageWriteTargets;
 	TArray<TArray<FName>> ActiveStageWriteTargets;
-
-	TMap<FNiagaraFunctionSignature, TArray<FName>> FunctionStageReadTargets;
 	TArray<TArray<FName>> ActiveStageReadTargets;
 
 	void GenerateFunctionCall(ENiagaraScriptUsage ScriptUsage, FNiagaraFunctionSignature& FunctionSignature, TArrayView<const int32> Inputs, TArray<int32>& Outputs);
@@ -397,7 +397,7 @@ public:
 	static NIAGARAEDITOR_API TArray<FName> ConditionPropertyPath(const FNiagaraTypeDefinition& Type, const TArray<FName>& InPath);
 	static NIAGARAEDITOR_API FString GetSanitizedSymbolName(FStringView SymbolName, bool bCollapseNamespaces = false);
 	static NIAGARAEDITOR_API FString GetSanitizedDIFunctionName(const FString& FunctionName);
-	static NIAGARAEDITOR_API FString GetSanitizedFunctionNameSuffix(FString Name);
+	static NIAGARAEDITOR_API void AppendSanitizedFunctionNameSuffix(FStringView Name, FStringBuilderBase& StringBuilder);
 
 	/** Replaces all non-ascii characters with a "ASCXXX" string, where XXX is their int value */
 	static NIAGARAEDITOR_API FString ConvertToAsciiString(FString Name);
@@ -635,7 +635,7 @@ public:
 
 	virtual FNiagaraTranslateResults Translate(const FNiagaraCompileOptions& InCompileOptions, const FHlslNiagaraTranslatorOptions& Options) override;
 
-	void RegisterFunctionCall(ENiagaraScriptUsage ScriptUsage, const FString& InName, const FString& InFullName, const FGuid& CallNodeId, const FString& InFunctionNameSuffix, const FGraph* SourceGraph, FNiagaraFunctionSignature& InSignature, bool bIsCustomHlsl, const FString& InCustomHlsl, const TArray<FNiagaraCustomHlslInclude>& InCustomHlslIncludeFilePaths, TArray<int32>& Inputs, TConstArrayView<const FInputPin*> CallInputs, TConstArrayView<const FOutputPin*> CallOutputs,
+	void RegisterFunctionCall(ENiagaraScriptUsage ScriptUsage, const FString& InName, FName InFullName, const FGuid& CallNodeId, const FString& InFunctionNameSuffix, const FGraph* SourceGraph, const FNiagaraFunctionSignature& InSignature, bool bIsCustomHlsl, const FString& InCustomHlsl, const TArray<FNiagaraCustomHlslInclude>& InCustomHlslIncludeFilePaths, TArray<int32>& Inputs, TConstArrayView<const FInputPin*> CallInputs, TConstArrayView<const FOutputPin*> CallOutputs,
 		FNiagaraFunctionSignature& OutSignature);
 	/** Compiles an output Pin on a graph node. Caches the result for any future inputs connected to it. */
 	int32 CompileOutputPin(const FPin* Pin);
@@ -744,8 +744,9 @@ protected:
 	// Checks that the Partices.ID parameter is only used if persistent IDs are active
 	void ValidateParticleIDUsage();
 	bool ValidateTypePins(const FNode* NodeToValidate);
-	void GenerateFunctionSignature(ENiagaraScriptUsage ScriptUsage, FString InName, const FString& InFullName, const FString& InFunctionNameSuffix, const FGraph* FuncGraph, TArray<int32>& Inputs,
-		bool bHadNumericInputs, bool bHasParameterMapParameters, const TArray<const FInputPin*>& StaticSwitchValues, FNiagaraFunctionSignature& OutSig) const;
+	void GenerateFunctionSignature(ENiagaraScriptUsage ScriptUsage, FStringView InName, FName InFullName, FStringView InFunctionNameSuffix, const FGraph* FuncGraph, TConstArrayView<const FInputPin*> CallInputs, TArray<int32>& Inputs,
+		FString& FunctionComment, FNiagaraFunctionSignature& OutSig) const;
+	void ResolveGraphFunctionAlias(const FNiagaraGraphFunctionAliasContext& FunctionAliasContext, FStringBuilderBase& FunctionAliasSuffix) const;
 
 	void ValidateFailIfPreviouslyNotSet(const FNiagaraVariable& InVar, bool& bFailIfNotSet);
 

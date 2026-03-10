@@ -120,16 +120,6 @@ public:
 	TArray<const FNiagaraCompilationInputPin*> LinkedTo;
 };
 
-struct FNiagaraDigestFunctionAliasContext
-{
-	// the usage as defined in the compilation request (same for all translation stages)
-	ENiagaraScriptUsage CompileUsage;
-
-	// the usage as defined in the current translation stage
-	ENiagaraScriptUsage ScriptUsage;
-	TArray<const FNiagaraCompilationInputPin*> StaticSwitchValues;
-};
-
 class INiagaraCompilationFeedbackInterface
 {
 public:
@@ -216,7 +206,7 @@ public:
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const;
 	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
 	virtual void ResolveNumerics();
-	virtual void AppendFunctionAliasForContext(const FNiagaraDigestFunctionAliasContext& InFunctionAliasContext, FString& InOutFunctionAlias, bool& OutOnlyOncePerNodeType) const {};
+	virtual void UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const {};
 
 	bool ConditionalRouteParameterMapAroundMe(FParameterMapHistoryBuilder& Builder) const;
 	void RouteParameterMapAroundMe(FParameterMapHistoryBuilder& Builder) const;
@@ -288,7 +278,7 @@ public:
 	  * function calls to the same graph. For example, if the graph contains static switches and two functions call it with
 	  * different switch parameters, the final function names in the hlsl must be different.
 	  */
-	FString GetFunctionAliasByContext(const FNiagaraDigestFunctionAliasContext& FunctionAliasContext) const;
+	void UpdateFunctionAliasByContext(FNiagaraGraphFunctionAliasContext& FunctionAliasContext) const;
 
 	bool HasParametersOfType(const FNiagaraTypeDefinition& Type) const;
 
@@ -503,7 +493,7 @@ public:
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
 	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
-	virtual void AppendFunctionAliasForContext(const FNiagaraDigestFunctionAliasContext& InFunctionAliasContext, FString& InOutFunctionAlias, bool& OutOnlyOncePerNodeType) const override;
+	virtual void UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const override;
 
 	FNiagaraVariable InputVariable;
 	ENiagaraInputNodeUsage Usage;
@@ -686,7 +676,7 @@ public:
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
 	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
-	virtual void AppendFunctionAliasForContext(const FNiagaraDigestFunctionAliasContext& InFunctionAliasContext, FString& InOutFunctionAlias, bool& OutOnlyOncePerNodeType) const override;
+	virtual void UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const override;
 
 	const FNiagaraCompilationOutputPin* FindOutputPin(const FNiagaraVariable& Variable) const;
 
@@ -722,6 +712,7 @@ public:
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
 	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
 	virtual void ResolveNumerics() override;
+	virtual void UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const override;
 	virtual TArray<const FNiagaraCompilationInputPin*> EvaluateBranches(FNiagaraCompilationGraphInstanceContext& Context, FNiagaraCompilationBranchMap& Branches) const override;
 
 	static bool ResolveConstantValue(const FNiagaraCompilationInputPin& Pin, int32& Value);

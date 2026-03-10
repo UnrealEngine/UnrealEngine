@@ -2,6 +2,7 @@
 
 #include "NiagaraHlslTranslator.h"
 
+#include "Algo/Contains.h"
 #include "EdGraphSchema_Niagara.h"
 #include "INiagaraEditorTypeUtilities.h"
 #include "Modules/ModuleManager.h"
@@ -294,7 +295,7 @@ void AppendFunctionSignatureSymbol(const FNiagaraFunctionSignature& Sig, FString
 	}
 	else
 	{
-		SigStr << TEXT("_Func_");
+		SigStr << TEXT("_Func");
 	}
 
 	if (Sig.bRequiresExecPin)
@@ -798,18 +799,14 @@ bool TNiagaraHlslTranslator<FNiagaraCompilationGraphBridge>::ValidateTypePins(co
 }
 
 template<typename GraphBridge>
-void TNiagaraHlslTranslator<GraphBridge>::GenerateFunctionSignature(ENiagaraScriptUsage ScriptUsage, FString InName, const FString& InFullName, const FString& InFunctionNameSuffix, const FGraph* FuncGraph, TArray<int32>& Inputs,
-	bool bHasNumericInputs, bool bHasParameterMapParameters, const TArray<const FInputPin*>& StaticSwitchValues, FNiagaraFunctionSignature& OutSig) const
+void TNiagaraHlslTranslator<GraphBridge>::GenerateFunctionSignature(ENiagaraScriptUsage ScriptUsage, FStringView InName, FName InFullName, FStringView InFunctionNameSuffix, const FGraph* FuncGraph, TConstArrayView<const FInputPin*> CallInputs, TArray<int32>& Inputs,
+	FString& FunctionComment, FNiagaraFunctionSignature& OutSig) const
 {
 	NIAGARA_SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_Module_NiagaraHLSLTranslator_GenerateFunctionSignature);
 
-	TArray<FNiagaraVariable> InputVars;
-	TArray<const FInputNode*> InputsNodes;
-	bool bHasDIParameters = false;
-
+	TArray<const FInputNode*, TInlineAllocator<16>> InputNodes;
 	{
 		NIAGARA_SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_Module_NiagaraHLSLTranslator_GenerateFunctionSignature_FindInputNodes);
-		InputsNodes.Reserve(100);
 		UNiagaraGraph::FFindInputNodeOptions Options;
 		Options.bSort = true;
 		Options.bFilterDuplicates = true;
@@ -819,115 +816,176 @@ void TNiagaraHlslTranslator<GraphBridge>::GenerateFunctionSignature(ENiagaraScri
 		// to compile a graph that would otherwise work correctly.
 		Options.bFilterByScriptUsage = ScriptUsage == ENiagaraScriptUsage::EmitterSpawnScript || ScriptUsage == ENiagaraScriptUsage::EmitterUpdateScript;
 		Options.TargetScriptUsage = ScriptUsage;
-		InputsNodes = GraphBridge::GetGraphInputNodes(FuncGraph, Options);
+		InputNodes = GraphBridge::GetGraphInputNodes(FuncGraph, Options);
 
-		if (Inputs.Num() != InputsNodes.Num())
+		if (Inputs.Num() != InputNodes.Num())
 		{
 			const_cast<TNiagaraHlslTranslator<GraphBridge>*>(this)->Error(FText::Format(LOCTEXT("GenerateFunctionSignatureFail", "Generating function signature for {0} failed.  The function call is providing a different number of inputs than the function graph supplies."),
-				FText::FromString(InFullName)));
+				FText::FromString(InFullName.ToString())));
 			return;
 		}
 	}
 
-	{
-		NIAGARA_SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_Module_NiagaraHLSLTranslator_GenerateFunctionSignature_Inputs);
+	TArray<FNiagaraVariable, TInlineAllocator<16>> ConstantLiteralInputVars;
+	TArray<FNiagaraVariable, TInlineAllocator<16>> InputVars;
+	TArray<FNiagaraVariableBase, TInlineAllocator<16>> OutputVars;
 
-		InName.Reserve(100 * InputsNodes.Num());
-		InputVars.Reserve(InputsNodes.Num());
-		TArray<uint32> ConstantInputIndicesToRemove;
-		for (int32 i = 0; i < InputsNodes.Num(); ++i)
+	bool bHasDIParameters = false;
+	{
+		const int32 InputCount = Inputs.Num();
+
+		ConstantLiteralInputVars.Reserve(InputCount);
+		InputVars.Reserve(InputCount);
+
+		for (int32 InputIt = 0; InputIt < InputCount; ++InputIt)
 		{
-			//Only add to the signature if the caller has provided it, otherwise we use a local default.
-			if (Inputs[i] != INDEX_NONE)
+			if (Inputs[InputIt] == INDEX_NONE)
 			{
-				FNiagaraVariable InputVar = GraphBridge::GetInputVariable(InputsNodes[i]);
-				if (GetLiteralConstantVariable(InputVar))
+				continue;
+			}
+
+			FNiagaraVariable InputVar = GraphBridge::GetInputVariable(InputNodes[InputIt]);
+			if (GetLiteralConstantVariable(InputVar))
+			{
+				ConstantLiteralInputVars.Emplace(InputVar);
+				Inputs[InputIt] = INDEX_NONE;
+			}
+			else
+			{
+				if (!bHasDIParameters && InputVar.GetType().IsDataInterface())
 				{
-					checkf(InputVar.GetType().IsSameBaseDefinition(FNiagaraTypeDefinition::GetBoolDef()), TEXT("Only boolean types are currently supported for literal constants."));
-					FString LiteralConstantAlias = InputVar.GetName().ToString() + TEXT("_") + (InputVar.GetValue<bool>() ? TEXT("true") : TEXT("false"));
-					InName += TEXT("_") + BuildSanitizedSymbolString(LiteralConstantAlias.Replace(TEXT("."), TEXT("_")));
-					ConstantInputIndicesToRemove.Add(i);
+					bHasDIParameters = true;
 				}
-				else
-				{
-					InputVars.Add(InputVar);
-					if (InputVar.GetType().IsDataInterface())
-					{
-						bHasDIParameters = true;
-					}
-					else if (bHasNumericInputs)
-					{
-						InName += TEXT("_In");
-						InName += InputVar.GetType().GetName();
-					}
-				}
+				InputVars.Emplace(InputVar);
 			}
 		}
-		
-		// Remove the inputs which will be handled by inline constants
-		for (int32 i = ConstantInputIndicesToRemove.Num() - 1; i >= 0; i--)
-		{
-			Inputs.RemoveAt(ConstantInputIndicesToRemove[i]);
-		}
-
-		//Now actually remove the missing inputs so they match the signature.
-		Inputs.Remove(INDEX_NONE);
 	}
 
-	TArray<FNiagaraVariable> OutputVars;
+	Inputs.Remove(INDEX_NONE);
+
 	{
-		NIAGARA_SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_Module_NiagaraHLSLTranslator_GenerateFunctionSignature_Outputs);
-
-		OutputVars = GraphBridge::GetGraphOutputNodeVariables(FuncGraph, ScriptUsage);
-
-		for (int32 i = 0; i < OutputVars.Num(); ++i)
-		{
-			//Only add to the signature if the caller has provided it, otherwise we use a local default.
-			if (bHasNumericInputs)
-			{
-				InName += TEXT("_Out");
-				InName += OutputVars[i].GetType().GetName();
-			}
-		}
+		const TArray<FNiagaraVariable> OutputNodeVariables = GraphBridge::GetGraphOutputNodeVariables(FuncGraph, ScriptUsage);
+		OutputVars.Reserve(OutputNodeVariables.Num());
+		Algo::Transform(OutputNodeVariables, OutputVars, [](const FNiagaraVariable& Var) -> FNiagaraVariableBase { return Var; });
 	}
 
 	const FString* ModuleAliasStr = ActiveHistoryForFunctionCalls.GetModuleAlias();
 	const FString* EmitterAliasStr = ActiveHistoryForFunctionCalls.GetEmitterAlias();
+
 	// For now, we want each module call to be unique due to parameter maps and aliasing causing different variables
 	// to be written within each call.
-	if ((ScriptUsage == ENiagaraScriptUsage::Module || ScriptUsage == ENiagaraScriptUsage::DynamicInput ||
-		ScriptUsage == ENiagaraScriptUsage::EmitterSpawnScript || ScriptUsage == ENiagaraScriptUsage::EmitterUpdateScript
-		|| bHasParameterMapParameters || bHasDIParameters)
-		&& (ModuleAliasStr != nullptr || EmitterAliasStr != nullptr))
+	const bool bHasParameterMapParameters = GraphBridge::GraphHasParametersOfType(FuncGraph, FNiagaraTypeDefinition::GetParameterMapDef());
+	const bool bScriptUsageRequiresUnique = ScriptUsage == ENiagaraScriptUsage::Module
+		|| ScriptUsage == ENiagaraScriptUsage::DynamicInput
+		|| ScriptUsage == ENiagaraScriptUsage::EmitterSpawnScript
+		|| ScriptUsage == ENiagaraScriptUsage::EmitterUpdateScript;
+	const bool bParametersRequiresUnique = bHasParameterMapParameters || bHasDIParameters;
+	const bool bHasUniqueNaming = (ModuleAliasStr != nullptr || EmitterAliasStr != nullptr);
+
+	if (bHasUniqueNaming && (bScriptUsageRequiresUnique || bParametersRequiresUnique))
 	{
-		NIAGARA_SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_Module_NiagaraHLSLTranslator_GenerateFunctionSignature_UniqueDueToMaps);
-		FString SignatureName;
-		SignatureName.Reserve(1024);
+		FNameBuilder SignatureName;
 		if (ModuleAliasStr != nullptr)
 		{
-			SignatureName = BuildSanitizedSymbolString(*ModuleAliasStr);
+			SignatureName << BuildSanitizedSymbolString(*ModuleAliasStr);
 		}
 		if (EmitterAliasStr != nullptr)
 		{
-			FString Prefix = ModuleAliasStr != nullptr ? TEXT("_") : TEXT("");
-			SignatureName += Prefix;
-			SignatureName += BuildSanitizedSymbolString(*EmitterAliasStr);
+			if (ModuleAliasStr)
+			{
+				SignatureName << TEXT('_');
+			}
+			SignatureName << BuildSanitizedSymbolString(*EmitterAliasStr);
 		}
 		if (InFunctionNameSuffix.IsEmpty() == false)
 		{
-			SignatureName += TEXT("_") + InFunctionNameSuffix;
+			SignatureName << TEXT('_');
+			SignatureName << InFunctionNameSuffix;
 		}
-		SignatureName.ReplaceInline(TEXT("."), TEXT("_"));
-		OutSig = FNiagaraFunctionSignature(*SignatureName, InputVars, OutputVars, *InFullName, true, false);
+		NiagaraHlslTranslatorImpl::ReplaceInline(SignatureName, 0, TEXT("."), TEXT("_"));
+		OutSig = FNiagaraFunctionSignature(*SignatureName, InputVars, OutputVars, true, false);
 	}
 	else
 	{
-		FGraphFunctionAliasContext FunctionAliasContext;
-		FunctionAliasContext.CompileUsage = GetCurrentUsage();
-		FunctionAliasContext.ScriptUsage = TranslationStages[ActiveStageIdx].ScriptUsage;
-		FunctionAliasContext.StaticSwitchValues = StaticSwitchValues;
-		FString SignatureName = InName + FuncGraph->GetFunctionAliasByContext(FunctionAliasContext);
-		OutSig = FNiagaraFunctionSignature(*SignatureName, InputVars, OutputVars, *InFullName, true, false);
+		// compose a string containing all of the decorations to the function and boil it down into a Guid that we can append to the function name
+		FGuid PermutationGuid;
+		{
+			FNiagaraGraphFunctionAliasContext FunctionAliasContext;
+			FunctionAliasContext.CompileUsage = GetCurrentUsage();
+			FunctionAliasContext.ScriptUsage = TranslationStages[ActiveStageIdx].ScriptUsage;
+
+			for (const FNiagaraVariableBase& StaticSwitchInput : GraphBridge::GraphGetStaticSwitchInputs(FuncGraph))
+			{
+				const FInputPin* const* FoundInputPinPtr = CallInputs.FindByPredicate([PinName = StaticSwitchInput.GetName()](const FInputPin* Pin) -> bool
+				{
+					return Pin && PinName.IsEqual(Pin->PinName);
+				});
+
+				if (FoundInputPinPtr)
+				{
+					const FInputPin& InputPin = **FoundInputPinPtr;
+					FunctionAliasContext.AddPermutationIdentifier(InputPin.PinName, InputPin.DefaultValue);
+				}
+			}
+
+			FuncGraph->UpdateFunctionAliasByContext(FunctionAliasContext);
+
+			FNameBuilder FunctionAliasSuffix;
+			ResolveGraphFunctionAlias(FunctionAliasContext, FunctionAliasSuffix);
+
+			for (const FNiagaraVariable& LiteralConstant : ConstantLiteralInputVars)
+			{
+				checkf(LiteralConstant.GetType().IsSameBaseDefinition(FNiagaraTypeDefinition::GetBoolDef()), TEXT("Only boolean types are currently supported for literal constants."));
+				FunctionAliasSuffix << TEXT(',');
+				LiteralConstant.GetName().AppendString(FunctionAliasSuffix);
+				FunctionAliasSuffix << TEXT('_');
+				FunctionAliasSuffix << (LiteralConstant.GetValue<bool>() ? TEXT("true") : TEXT("false"));
+			}
+
+			if (!InputVars.IsEmpty())
+			{
+				FunctionAliasSuffix << TEXT(",Input - [");
+				for (const FNiagaraVariableBase& InputVar : InputVars)
+				{
+					InputVar.GetType().GetFName().AppendString(FunctionAliasSuffix);
+					FunctionAliasSuffix << TEXT(" ");
+					InputVar.GetName().AppendString(FunctionAliasSuffix);
+					FunctionAliasSuffix << TEXT(";");
+				}
+				FunctionAliasSuffix << TEXT("]");
+			}
+
+			if (!OutputVars.IsEmpty())
+			{
+				FunctionAliasSuffix << TEXT(",Output - [");
+				for (const FNiagaraVariableBase& OutputVar : OutputVars)
+				{
+					OutputVar.GetType().GetFName().AppendString(FunctionAliasSuffix);
+					FunctionAliasSuffix << TEXT(" ");
+					OutputVar.GetName().AppendString(FunctionAliasSuffix);
+					FunctionAliasSuffix << TEXT(";");
+				}
+				FunctionAliasSuffix << TEXT("]");
+			}
+
+			if (FunctionAliasSuffix.Len() > 0)
+			{
+				PermutationGuid = FGuid::NewDeterministicGuid(FunctionAliasSuffix.ToView());
+				FunctionComment = FString(InName, FunctionAliasSuffix.Len());
+				FunctionComment.Append(FunctionAliasSuffix.ToView());
+			}
+		}
+
+		FNameBuilder NameBuilder;
+		NameBuilder.Append(InName);
+
+		if (PermutationGuid.IsValid())
+		{
+			NameBuilder << TEXT('_');
+			PermutationGuid.AppendString(NameBuilder, EGuidFormats::Base36Encoded);
+		}
+
+		OutSig = FNiagaraFunctionSignature(*NameBuilder, InputVars, OutputVars, true, false);
 	}
 
 	// if we are splitting up our functions then we need to mark which stage this function signature is associated 
@@ -935,6 +993,44 @@ void TNiagaraHlslTranslator<GraphBridge>::GenerateFunctionSignature(ENiagaraScri
 	if (OutSig.bRequiresContext && FDeclarationPermutationContext::SupportsBranching(*this))
 	{
 		OutSig.ContextStageIndex = TranslationStages[ActiveStageIdx].SimulationStageIndex;
+	}
+}
+
+template<typename GraphBridge>
+void TNiagaraHlslTranslator<GraphBridge>::ResolveGraphFunctionAlias(const FNiagaraGraphFunctionAliasContext& FunctionAliasContext, FStringBuilderBase& FunctionAliasSuffix) const
+{
+	FunctionAliasContext.AppendPermutationString(FunctionAliasSuffix);
+
+	TConstArrayView<FNiagaraGraphFunctionAliasContext::FStaticSwitchVariable> PendingStaticSwitchVariables = FunctionAliasContext.ReadPendingStaticSwitchVariables();
+	if (!PendingStaticSwitchVariables.IsEmpty())
+	{
+		FNiagaraFixedConstantResolver ConstantResolver(this);
+
+		for (FNiagaraGraphFunctionAliasContext::FStaticSwitchVariable CompilerVariable : PendingStaticSwitchVariables)
+		{
+			int32 SwitchValue = INDEX_NONE;
+
+			if (ConstantResolver.ResolveConstant(CompilerVariable.Variable))
+			{
+				ENiagaraStaticSwitchType SwitchType = static_cast<ENiagaraStaticSwitchType>(CompilerVariable.SwitchType);
+				if (SwitchType == ENiagaraStaticSwitchType::Bool)
+				{
+					SwitchValue = CompilerVariable.Variable.GetValue<bool>() ? 1 : 0;
+				}
+				else if (SwitchType == ENiagaraStaticSwitchType::Integer || SwitchType == ENiagaraStaticSwitchType::Enum)
+				{
+					SwitchValue = CompilerVariable.Variable.GetValue<int32>();
+				}
+			}
+
+			if (SwitchValue != INDEX_NONE)
+			{
+				FunctionAliasSuffix.AppendChar(TEXT(','));
+				CompilerVariable.Variable.GetName().AppendString(FunctionAliasSuffix);
+				FunctionAliasSuffix.AppendChar(TEXT('='));
+				FunctionAliasSuffix.Append(FString::FormatAsNumber(SwitchValue));
+			}
+		}
 	}
 }
 
@@ -974,6 +1070,18 @@ FString FNiagaraHlslTranslator::GetFunctionDefinitions()
 		if (!FuncPair.Value.Body.IsEmpty())
 		{
 			FDeclarationPermutationContext PermutationContext(*this, TranslationStages, FuncPair.Value.StageIndices, DefinitionsString);
+			if (!FuncPair.Value.Comments.IsEmpty())
+			{
+				TArray<FStringView, TInlineAllocator<16>> CommentLines;
+				UE::String::ParseTokens(FuncPair.Value.Comments, TEXT(","), [&CommentLines](FStringView Token) { CommentLines.Add(Token); });
+
+				for (FStringView CommentLine : CommentLines)
+				{
+					DefinitionsString += TEXT("// ");
+					DefinitionsString += CommentLine;
+					DefinitionsString += TEXT("\n");
+				}
+			}
 			DefinitionsString += Sig + TEXT("\n{\n") + FuncPair.Value.Body + TEXT("}\n\n");
 		}
 		// Don't do anything if the value is empty on the function pair, as this is indicative of 
@@ -1826,14 +1934,15 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 				{
 					const auto& CompileSimStageData = CompileData->CompileSimStageData[SourceSimStageIndex];
 
-					FString StageName = CompileSimStageData.StageName.ToString();
-					StageName = TEXT("_") + GetSanitizedFunctionNameSuffix(StageName);
-
+					FNameBuilder StageNameBuilder;
+					StageNameBuilder.AppendChar(TEXT('_'));
+					AppendSanitizedFunctionNameSuffix(FNameBuilder(CompileSimStageData.StageName).ToView(), StageNameBuilder);
+					
 					const int32 TranslationStageIndex = TranslationStages.Num();
 					FNiagaraHlslTranslationStage& SimStage = TranslationStages.Emplace_GetRef(GraphBridge::GetOutputNodeScriptType(HistoryOutputNode), GraphBridge::GetOutputNodeScriptTypeId(HistoryOutputNode));
 
 					const int32 DestSimStageIndex = CompilationOutput.ScriptData.SimulationStageMetaData.Num();
-					SimStage.PassNamespace = FString::Printf(TEXT("MapSimStage%d%s"), DestSimStageIndex, *StageName);
+					SimStage.PassNamespace = FString::Printf(TEXT("MapSimStage%d%s"), DestSimStageIndex, StageNameBuilder.ToString());
 					SimStage.ChunkModeIndex = (ENiagaraCodeChunkMode)(((int32)ENiagaraCodeChunkMode::SimulationStageBody) + (TranslationStageIndex - 2));
 					if (SimStage.ChunkModeIndex >= ENiagaraCodeChunkMode::SimulationStageBodyMax)
 					{
@@ -2307,7 +2416,9 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 
 	//If we're compiling a function then we have all we need already, we don't want to actually generate shader/vm code.
 	if (FunctionCtx())
+	{
 		return TranslateResults;
+	}
 
 	//Now evaluate all the code chunks to generate the shader code.
 	//FString HlslOutput;
@@ -2961,8 +3072,8 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleSimStageSetupAndTeardown(int32 I
 		// This next part might be a big confusing, but because DataInterfaces are in non-editor code, it makes it impossible for them to return graphs or other
 		// structures. We want them to feel free to invoke their own fucntions and not have to do a lot of extra wranging, so we treat them like a custom hlsl node.
 		// The follow section will set up the necessary infrastructure to "Act" like a custom hlsl node for the translator.
-		TranslationStage.CustomReadFunction = FString::Printf(TEXT("SetupFromIterationSource_%s"), *GetSanitizedFunctionNameSuffix(TranslationStage.PassNamespace));
-		TranslationStage.CustomWriteFunction = FString::Printf(TEXT("TeardownFromIterationSource_%s"), *GetSanitizedFunctionNameSuffix(TranslationStage.PassNamespace));
+		TranslationStage.CustomReadFunction = FString::Printf(TEXT("SetupFromIterationSource_%s"), *TranslationStage.PassNamespace);
+		TranslationStage.CustomWriteFunction = FString::Printf(TEXT("TeardownFromIterationSource_%s"), *TranslationStage.PassNamespace);
 		FString SetupFunctionHLSL;
 		FString TeardownFunctionHLSL;
 		FNiagaraFunctionSignature Sig;
@@ -2987,7 +3098,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleSimStageSetupAndTeardown(int32 I
 			FString SetupGeneratedHLSL;
 			if (CDO->GenerateSetupHLSL(DIInstanceInfo, MakeArrayView(Sig.Inputs), bSpawnOnly, bPartialWrites, GeneratedErrors, SetupGeneratedHLSL) && SetupGeneratedHLSL.Len() > 0)
 			{
-				Sig.Name = *FString::Printf(TEXT("SetupFromIterationSource_%s_GeneratedSetup"), *GetSanitizedFunctionNameSuffix(TranslationStage.PassNamespace));
+				Sig.Name = *FString::Printf(TEXT("SetupFromIterationSource_%s_GeneratedSetup"), *TranslationStage.PassNamespace);
 				FNiagaraFunctionSignature SignatureOut = Sig;
 				FString SetupOutHLSL;
 				ProcessCustomHlsl(SetupGeneratedHLSL, TranslationStage.ScriptUsage, Sig, Inputs, nullptr, SetupOutHLSL, SignatureOut);
@@ -2998,7 +3109,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleSimStageSetupAndTeardown(int32 I
 			FString TeardownGeneratedHLSL;
 			if (CDO->GenerateTeardownHLSL(DIInstanceInfo, MakeArrayView(Sig.Inputs), bSpawnOnly, bPartialWrites, GeneratedErrors, TeardownGeneratedHLSL) && TeardownGeneratedHLSL.Len() > 0)
 			{
-				Sig.Name = *FString::Printf(TEXT("TeardownFromIterationSource_%s_GeneratedTeardown"), *GetSanitizedFunctionNameSuffix(TranslationStage.PassNamespace));
+				Sig.Name = *FString::Printf(TEXT("TeardownFromIterationSource_%s_GeneratedTeardown"), *TranslationStage.PassNamespace);
 				FNiagaraFunctionSignature SignatureOut = Sig;
 				FString TeardownOutHLSL;
 				ProcessCustomHlsl(TeardownGeneratedHLSL, TranslationStage.ScriptUsage, Sig, Inputs, nullptr, TeardownOutHLSL, SignatureOut);
@@ -3020,7 +3131,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleSimStageSetupAndTeardown(int32 I
 
 			if (CDO->GenerateIterationSourceNamespaceReadAttributesHLSL(DIInstanceInfo,  IterationSourceVar, MakeArrayView(Sig.Inputs), MakeArrayView(ReadVars), MakeArrayView(AttributeHLSLNames), bSpawnOnly, bSpawnOnly, bPartialWrites, GeneratedErrors, AttributeReadGeneratedHLSL) && AttributeReadGeneratedHLSL.Len() > 0)
 			{
-				Sig.Name = *FString::Printf(TEXT("SetupFromIterationSource_%s_GeneratedReadAttributes"), *GetSanitizedFunctionNameSuffix(TranslationStage.PassNamespace));
+				Sig.Name = *FString::Printf(TEXT("SetupFromIterationSource_%s_GeneratedReadAttributes"), *TranslationStage.PassNamespace);
 				FNiagaraFunctionSignature SignatureOut = Sig;
 				FString AttributeReadOutHLSL;
 				ProcessCustomHlsl(AttributeReadGeneratedHLSL, TranslationStage.ScriptUsage, Sig, Inputs, nullptr, AttributeReadOutHLSL, SignatureOut);
@@ -3041,7 +3152,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleSimStageSetupAndTeardown(int32 I
 
 			if (CDO->GenerateIterationSourceNamespaceWriteAttributesHLSL(DIInstanceInfo, IterationSourceVar, MakeArrayView(Sig.Inputs), MakeArrayView(WriteVars), MakeArrayView(AttributeHLSLNames), MakeArrayView(AllVars), bSpawnOnly, bPartialWrites, GeneratedErrors, AttributeWriteGeneratedHLSL) && AttributeWriteGeneratedHLSL.Len() > 0)
 			{
-				Sig.Name = *FString::Printf(TEXT("TeardownFromIterationSource_%s_GeneratedWriteAttributes"), *GetSanitizedFunctionNameSuffix(TranslationStage.PassNamespace));
+				Sig.Name = *FString::Printf(TEXT("TeardownFromIterationSource_%s_GeneratedWriteAttributes"), *TranslationStage.PassNamespace);
 				FNiagaraFunctionSignature SignatureOut = Sig;
 				FString AttributeWriteOutHLSL;
 				ProcessCustomHlsl(AttributeWriteGeneratedHLSL, TranslationStage.ScriptUsage, Sig, Inputs, nullptr, AttributeWriteOutHLSL, SignatureOut);
@@ -3493,11 +3604,12 @@ void FNiagaraHlslTranslator::ConvertCompileInfoToParamInfo(const FNiagaraScriptD
 	GeneratedFunctionSignatures.Reserve(Info.RegisteredFunctions.Num());
 	for (const FNiagaraFunctionSignature& OriginalSig : Info.RegisteredFunctions)
 	{
-		if (SeenFunctions.Contains(OriginalSig))
+		bool bAlreadySeen = false;
+		SeenFunctions.FindOrAdd(OriginalSig, &bAlreadySeen);
+		if (bAlreadySeen)
 		{
 			continue;
 		}
-		SeenFunctions.Add(OriginalSig);
 
 		if (!OriginalSig.bSupportsGPU)
 		{
@@ -4742,7 +4854,7 @@ FString FNiagaraHlslTranslator::GetSanitizedSymbolName(FStringView SymbolName, b
 
 FString FNiagaraHlslTranslator::BuildSanitizedSymbolString(FStringView SymbolName, bool bCollapseNamespaces) const
 {
-	TStringBuilder<1024> StringBuilder;
+	FNameBuilder StringBuilder;
 	AppendSanitizedSymbolString(StringBuilder, SymbolName, bCollapseNamespaces);
 
 	return StringBuilder.ToString();
@@ -4785,27 +4897,69 @@ FString FNiagaraHlslTranslator::GetSanitizedDIFunctionName(const FString& Functi
 	return Sanitized;
 }
 
-FString FNiagaraHlslTranslator::GetSanitizedFunctionNameSuffix(FString Name)
+void FNiagaraHlslTranslator::AppendSanitizedFunctionNameSuffix(FStringView Name, FStringBuilderBase& StringBuilder)
 {
-	if (Name.Len() == 0)
-	{
-		return Name;
+	FNameBuilder SanitizedName;
+
+	{ // single character replacements
+		const FStringView::ElementType UnderscoreKeys[] = { TEXT('.'), TEXT('\\'), TEXT('/'), TEXT(','), TEXT('-'), TEXT(':') };
+		const FStringView::ElementType SkipKeys[] = { TEXT('\t'), TEXT(' ') };
+
+		for (FStringView::ElementType InChar : Name)
+		{
+			if (!Algo::Contains(SkipKeys, InChar))
+			{
+				if (Algo::Contains(UnderscoreKeys, InChar))
+				{
+					SanitizedName.AppendChar(TEXT('_'));
+				}
+				else
+				{
+					SanitizedName.AppendChar(InChar);
+				}
+			}
+		}
 	}
-	FString Ret = Name;
 
-	// remove special characters
-	Ret.ReplaceInline(TEXT("."), TEXT("_"));
-	Ret.ReplaceInline(TEXT("\\"), TEXT("_"));
-	Ret.ReplaceInline(TEXT("/"), TEXT("_"));
-	Ret.ReplaceInline(TEXT(","), TEXT("_"));
-	Ret.ReplaceInline(TEXT("-"), TEXT("_"));
-	Ret.ReplaceInline(TEXT(":"), TEXT("_"));
-	Ret.ReplaceInline(TEXT("\t"), TEXT(""));
-	Ret.ReplaceInline(TEXT(" "), TEXT(""));	
-	Ret.ReplaceInline(TEXT("__"), TEXT("ASC95ASC95")); // Opengl reserves "__" within a name
+	{ // multi character replacements
+		struct FReplacementPair
+		{
+			const TCHAR* Key = nullptr;
+			const TCHAR* Value = nullptr;
 
-	// Handle internationalization of characters..
-	return ConvertToAsciiString(Ret);
+			const int32 KeyLen = 0;
+			const int32 ValueLen = 0;
+
+			FReplacementPair(const TCHAR* InKey, const TCHAR* InValue)
+			: Key(InKey)
+			, Value(InValue)
+			, KeyLen(FCString::Strlen(InKey))
+			, ValueLen(FCString::Strlen(InValue))
+			{}
+		};
+
+		const FReplacementPair MultiCharReplacements[] =
+		{
+			{ TEXT("__"), TEXT("ASC95ASC95") }
+		};
+
+		for (const FReplacementPair& Replacement : MultiCharReplacements)
+		{
+			int32 SearchPosition = 0;
+
+			while (SearchPosition != INDEX_NONE)
+			{
+				SearchPosition = SanitizedName.ToView().Find(Replacement.Key, SearchPosition);
+				if (SearchPosition != INDEX_NONE)
+				{
+					SanitizedName.ReplaceAt(SearchPosition, Replacement.KeyLen, Replacement.Value);
+					SearchPosition += Replacement.ValueLen;
+				}
+			}
+		}
+	}
+
+	NiagaraHlslTranslatorImpl::AppendConvertedToAscii(SanitizedName.ToView(), StringBuilder);
 }
 
 
@@ -7130,7 +7284,7 @@ void TNiagaraHlslTranslator<GraphBridge>::Emitter(const FEmitterNode* EmitterNod
 		}
 
 		// We act like a function call here as the semantics are identical.
-		RegisterFunctionCall(ScriptUsage, Name, FullName, EmitterNode->NodeGuid, GraphBridge::GetEmitterHandleIdString(EmitterNode), EmitterGraph, Signature, false, FString(), {}, Inputs, CallInputs, CallOutputs, Signature);
+		RegisterFunctionCall(ScriptUsage, Name, FName(FullName), EmitterNode->NodeGuid, GraphBridge::GetEmitterHandleIdString(EmitterNode), EmitterGraph, Signature, false, FString(), {}, Inputs, CallInputs, CallOutputs, Signature);
 		GenerateFunctionCall(ScriptUsage, Signature, Inputs, Outputs);
 
 		// Clear out the parameter map writes to emitter module parameters as they should not be shared across emitters.
@@ -8418,7 +8572,7 @@ void TNiagaraHlslTranslator<GraphBridge>::FunctionCall(const FFunctionCallNode* 
 		HandleCustomHlslNode(CustomFunctionHlsl, ScriptUsage, Name, FullName, bCustomHlsl, CustomHlsl, CustomHlslIncludeFilePaths, Signature, Inputs);
 	}
 
-	RegisterFunctionCall(ScriptUsage, Name, FullName, FunctionNode->NodeGuid, FString(), FunctionGraph, Signature, bCustomHlsl, CustomHlsl, CustomHlslIncludeFilePaths, Inputs, CallInputs, CallOutputs, OutputSignature);
+	RegisterFunctionCall(ScriptUsage, Name, FName(FullName), FunctionNode->NodeGuid, FString(), FunctionGraph, Signature, bCustomHlsl, CustomHlsl, CustomHlslIncludeFilePaths, Inputs, CallInputs, CallOutputs, OutputSignature);
 
 	if (OutputSignature.IsValid() == false)
 	{
@@ -9173,8 +9327,8 @@ bool IsVariableWriteBeforeRead(const TArray<typename GraphBridge::FParamMapHisto
 }
 
 template<typename GraphBridge>
-void TNiagaraHlslTranslator<GraphBridge>::RegisterFunctionCall(ENiagaraScriptUsage ScriptUsage, const FString& InName, const FString& InFullName, const FGuid& CallNodeId, const FString& InFunctionNameSuffix, const FGraph* SourceGraph,
-                                                  FNiagaraFunctionSignature& InSignature, bool bIsCustomHlsl, const FString& InCustomHlsl, const TArray<FNiagaraCustomHlslInclude>& InCustomHlslIncludeFilePaths, TArray<int32>& Inputs, TConstArrayView<const FInputPin*> CallInputs, TConstArrayView<const FOutputPin*> CallOutputs,
+void TNiagaraHlslTranslator<GraphBridge>::RegisterFunctionCall(ENiagaraScriptUsage ScriptUsage, const FString& InName, FName InFullName, const FGuid& CallNodeId, const FString& InFunctionNameSuffix, const FGraph* SourceGraph,
+                                                  const FNiagaraFunctionSignature& InSignature, bool bIsCustomHlsl, const FString& InCustomHlsl, const TArray<FNiagaraCustomHlslInclude>& InCustomHlslIncludeFilePaths, TArray<int32>& Inputs, TConstArrayView<const FInputPin*> CallInputs, TConstArrayView<const FOutputPin*> CallOutputs,
                                                   FNiagaraFunctionSignature& OutSignature)
 {
 	NIAGARA_SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_Module_NiagaraHLSLTranslator_RegisterFunctionCall);
@@ -9184,23 +9338,8 @@ void TNiagaraHlslTranslator<GraphBridge>::RegisterFunctionCall(ENiagaraScriptUsa
 	{
 		NIAGARA_SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_Module_NiagaraHLSLTranslator_RegisterFunctionCall_Source);
 
-		const bool bHasNumericInputs = GraphBridge::GraphHasParametersOfType(SourceGraph, FNiagaraTypeDefinition::GetGenericNumericDef());
-		const bool bHasParameterMapParameters = GraphBridge::GraphHasParametersOfType(SourceGraph, FNiagaraTypeDefinition::GetParameterMapDef());
-
-		TArray<const FInputPin*> StaticSwitchValues;
-		for (const FNiagaraVariableBase& StaticSwitchInput : GraphBridge::GraphGetStaticSwitchInputs(SourceGraph))
-		{
-			for (const FInputPin* Pin : CallInputs)
-			{
-				if (StaticSwitchInput.GetName().IsEqual(Pin->PinName))
-				{
-					StaticSwitchValues.Add(Pin);
-					break;
-				}
-			}
-		}
-
-		GenerateFunctionSignature(ScriptUsage, InName, InFullName, InFunctionNameSuffix, SourceGraph, Inputs, bHasNumericInputs, bHasParameterMapParameters, StaticSwitchValues, OutSignature);
+		FString FunctionComment;
+		GenerateFunctionSignature(ScriptUsage, InName, InFullName, InFunctionNameSuffix, SourceGraph, CallInputs, Inputs, FunctionComment, OutSignature);
 
 		// 		//Sort the input and outputs to match the sorted parameters. They may be different.
 		// 		TArray<FNiagaraVariable> OrderedInputs;
@@ -9345,6 +9484,7 @@ void TNiagaraHlslTranslator<GraphBridge>::RegisterFunctionCall(ENiagaraScriptUsa
 				//Grab all the body chunks for this function.
 				FunctionBody.StageIndices.AddUnique(ActiveStageIdx);
 				FunctionBody.Body.Reserve(256 * ChunksByMode[(int32)ENiagaraCodeChunkMode::Body].Num());
+				FunctionBody.Comments = MoveTemp(FunctionComment);
 
 				for (int32 i = ChunkStartsByMode[(int32)ENiagaraCodeChunkMode::Body]; i < ChunksByMode[(int32)ENiagaraCodeChunkMode::Body].Num(); ++i)
 				{
@@ -9410,8 +9550,8 @@ void TNiagaraHlslTranslator<GraphBridge>::RegisterFunctionCall(ENiagaraScriptUsa
 					FunctionBody.Body += TEXT("\n");
 				}
 
-				FunctionStageWriteTargets.Add(OutSignature, ActiveStageWriteTargets.Top());
-				FunctionStageReadTargets.Add(OutSignature, ActiveStageReadTargets.Top());
+				FunctionBody.StageWriteTargets = ActiveStageWriteTargets.Top();
+				FunctionBody.StageReadTargets = ActiveStageReadTargets.Top();
 			}
 
 			ExitFunction();
@@ -9421,26 +9561,18 @@ void TNiagaraHlslTranslator<GraphBridge>::RegisterFunctionCall(ENiagaraScriptUsa
 			FuncBody->StageIndices.AddUnique(ActiveStageIdx);
 
 			// Just because we had a cached call, doesn't mean that we should ignore adding read or writetargets
-			TArray<FName>* Entries = FunctionStageWriteTargets.Find(OutSignature);
-			if (Entries)
+			for (const FName& Entry : FuncBody->StageWriteTargets)
 			{
-				for (const FName& Entry : *Entries)
-				{
-					const int32 SourceSimStage = TranslationStages[ActiveStageIdx].SimulationStageIndex;
-					CompilationOutput.ScriptData.SimulationStageMetaData[SourceSimStage].OutputDestinations.AddUnique(Entry);
-					ActiveStageWriteTargets.Top().AddUnique(Entry);
-				}
+				const int32 SourceSimStage = TranslationStages[ActiveStageIdx].SimulationStageIndex;
+				CompilationOutput.ScriptData.SimulationStageMetaData[SourceSimStage].OutputDestinations.AddUnique(Entry);
+				ActiveStageWriteTargets.Top().AddUnique(Entry);
 			}
 
-			Entries = FunctionStageReadTargets.Find(OutSignature);
-			if (Entries)
+			for (const FName& Entry : FuncBody->StageReadTargets)
 			{
-				for (const FName& Entry : *Entries)
-				{
-					const int32 SourceSimStage = TranslationStages[ActiveStageIdx].SimulationStageIndex;
-					CompilationOutput.ScriptData.SimulationStageMetaData[SourceSimStage].InputDataInterfaces.AddUnique(Entry);
-					ActiveStageReadTargets.Top().AddUnique(Entry);
-				}
+				const int32 SourceSimStage = TranslationStages[ActiveStageIdx].SimulationStageIndex;
+				CompilationOutput.ScriptData.SimulationStageMetaData[SourceSimStage].InputDataInterfaces.AddUnique(Entry);
+				ActiveStageReadTargets.Top().AddUnique(Entry);
 			}
 		}
 	}
@@ -9471,8 +9603,8 @@ void TNiagaraHlslTranslator<GraphBridge>::RegisterFunctionCall(ENiagaraScriptUsa
 					FunctionBody.Body += TEXT("\n");
 				}
 
-				FunctionStageWriteTargets.Add(OutSignature, ActiveStageWriteTargets.Top());
-				FunctionStageReadTargets.Add(OutSignature, ActiveStageReadTargets.Top());
+				FunctionBody.StageWriteTargets = ActiveStageWriteTargets.Top();
+				FunctionBody.StageReadTargets = ActiveStageReadTargets.Top();
 
 				for (const FNiagaraCustomHlslInclude& FileInclude : InCustomHlslIncludeFilePaths)
 				{

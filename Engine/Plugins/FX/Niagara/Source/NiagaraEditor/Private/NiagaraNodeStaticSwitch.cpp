@@ -379,6 +379,17 @@ FName UNiagaraNodeStaticSwitch::GetOptionPinName(const FNiagaraVariable& Variabl
 	return FName(Variable.GetName().ToString() + FString::Printf(TEXT(" if %s"), *Suffix));
 }
 
+void UNiagaraNodeStaticSwitch::UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const
+{
+	if (IsSetByCompiler())
+	{
+		if (const FNiagaraVariable* Found = FNiagaraConstants::FindStaticSwitchConstant(SwitchTypeData.SwitchConstant))
+		{
+			InOutFunctionAliasContext.AddPendingStaticSwitchVariable(*Found, static_cast<uint8>(SwitchTypeData.SwitchType));
+		}
+	}
+}
+
 void UNiagaraNodeStaticSwitch::ChangeSwitchParameterName(const FName& NewName)
 {
 	GetNiagaraGraph()->RenameStaticSwitch(this, NewName);

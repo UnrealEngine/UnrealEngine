@@ -889,33 +889,15 @@ void FNiagaraCompilationGraph::FindInputNodes(TArray<const FNiagaraCompilationNo
 	}
 }
 
-FString FNiagaraCompilationGraph::GetFunctionAliasByContext(const FNiagaraDigestFunctionAliasContext& FunctionAliasContext) const
+void FNiagaraCompilationGraph::UpdateFunctionAliasByContext(FNiagaraGraphFunctionAliasContext& FunctionAliasContext) const
 {
-	FString FunctionAlias;
-	TSet<UClass*> SkipNodeTypes;
 	for (const TUniquePtr<FNiagaraCompilationNode>& Node : Nodes)
 	{
 		if (const FNiagaraCompilationNode* NiagaraNode = Node.Get())
 		{
-			if (SkipNodeTypes.Contains(NiagaraNode->GetSourceNodeClass()))
-			{
-				continue;
-			}
-			bool OncePerNodeType = false;
-			NiagaraNode->AppendFunctionAliasForContext(FunctionAliasContext, FunctionAlias, OncePerNodeType);
-			if (OncePerNodeType)
-			{
-				SkipNodeTypes.Add(NiagaraNode->GetSourceNodeClass());
-			}
+			NiagaraNode->UpdateFunctionAliasForContext(FunctionAliasContext);
 		}
 	}
-
-	for (const FNiagaraCompilationPin* Pin : FunctionAliasContext.StaticSwitchValues)
-	{
-		FunctionAlias += TEXT("_") + FNiagaraHlslTranslator::GetSanitizedFunctionNameSuffix(Pin->PinName.ToString())
-			+ TEXT("_") + FNiagaraHlslTranslator::GetSanitizedFunctionNameSuffix(Pin->DefaultValue);
-	}
-	return FunctionAlias;
 }
 
 bool FNiagaraCompilationGraph::HasParametersOfType(const FNiagaraTypeDefinition& Type) const
@@ -3433,14 +3415,14 @@ void FNiagaraCompilationNodeInput::Compile(FTranslator* Translator, TArray<int32
 	}
 }
 
-void FNiagaraCompilationNodeInput::AppendFunctionAliasForContext(const FNiagaraDigestFunctionAliasContext& InFunctionAliasContext, FString& InOutFunctionAlias, bool& OutOnlyOncePerNodeType) const
+void FNiagaraCompilationNodeInput::UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const
 {
 	if (Usage == ENiagaraInputNodeUsage::TranslatorConstant && InputVariable == TRANSLATOR_PARAM_CALL_ID)
 	{
-		OutOnlyOncePerNodeType = true;
 		// The call ID should be unique for each translated node as it is used by the seeded random functions.
 		// We don't want it to be shared across the spawn and update script, so functions including it will have the usage added to their name.
-		InOutFunctionAlias += "_ScriptUsage" + FString::FormatAsNumber((uint8)InFunctionAliasContext.ScriptUsage);
+		static const FName NAME_ScriptUsage = TEXT("ScriptUsage");
+		InOutFunctionAliasContext.AddPermutationIdentifier(NAME_ScriptUsage, FString::FormatAsNumber(static_cast<uint8>(InOutFunctionAliasContext.ScriptUsage)));
 	}
 }
 
@@ -4291,17 +4273,19 @@ void FNiagaraCompilationNodeStaticSwitch::Compile(FTranslator* Translator, TArra
 	{
 		FNiagaraFixedConstantResolver ConstantResolver(Translator);
 
-		const FNiagaraVariable* Found = FNiagaraConstants::FindStaticSwitchConstant(SwitchConstant);
-		FNiagaraVariable Constant = Found ? *Found : FNiagaraVariable();
-		if (Found && ConstantResolver.ResolveConstant(Constant))
+		if (const FNiagaraVariable* Found = FNiagaraConstants::FindStaticSwitchConstant(SwitchConstant))
 		{
-			if (SwitchType == ENiagaraStaticSwitchType::Bool)
+			FNiagaraVariable Constant = *Found;
+			if (ConstantResolver.ResolveConstant(Constant))
 			{
-				SelectorValue = Constant.GetValue<bool>();
-			}
-			else if (SwitchType == ENiagaraStaticSwitchType::Integer || SwitchType == ENiagaraStaticSwitchType::Enum)
-			{
-				SelectorValue = Constant.GetValue<int32>();
+				if (SwitchType == ENiagaraStaticSwitchType::Bool)
+				{
+					SelectorValue = Constant.GetValue<bool>();
+				}
+				else if (SwitchType == ENiagaraStaticSwitchType::Integer || SwitchType == ENiagaraStaticSwitchType::Enum)
+				{
+					SelectorValue = Constant.GetValue<int32>();
+				}
 			}
 		}
 	}
@@ -4335,6 +4319,17 @@ void FNiagaraCompilationNodeStaticSwitch::ResolveNumerics()
 		}
 
 		ResolveNumericPins(InputPinIndices, { OutputPinIt });
+	}
+}
+
+void FNiagaraCompilationNodeStaticSwitch::UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const
+{
+	if (bSetByCompiler)
+	{
+		if (const FNiagaraVariable* Found = FNiagaraConstants::FindStaticSwitchConstant(SwitchConstant))
+		{
+			InOutFunctionAliasContext.AddPendingStaticSwitchVariable(*Found, static_cast<uint8>(SwitchType));
+		}
 	}
 }
 
@@ -4635,51 +4630,44 @@ void FNiagaraCompilationNodeUsageSelector::Compile(FTranslator* Translator, TArr
 	}
 }
 
-void FNiagaraCompilationNodeUsageSelector::AppendFunctionAliasForContext(const FNiagaraDigestFunctionAliasContext& InFunctionAliasContext, FString& InOutFunctionAlias, bool& OutOnlyOncePerNodeType) const
+void FNiagaraCompilationNodeUsageSelector::UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const
 {
-	OutOnlyOncePerNodeType = true;
-
-	FString UsageString;
-	switch (InFunctionAliasContext.CompileUsage)
+	static const FName NAME_Usage = TEXT("Usage");
+	switch (InOutFunctionAliasContext.CompileUsage)
 	{
-	case ENiagaraScriptUsage::SystemSpawnScript:
-	case ENiagaraScriptUsage::SystemUpdateScript:
-		UsageString = "System";
-		break;
-	case ENiagaraScriptUsage::EmitterSpawnScript:
-	case ENiagaraScriptUsage::EmitterUpdateScript:
-		UsageString = "Emitter";
-		break;
-	case ENiagaraScriptUsage::ParticleSpawnScript:
-	case ENiagaraScriptUsage::ParticleUpdateScript:
-	case ENiagaraScriptUsage::ParticleEventScript:
-	case ENiagaraScriptUsage::ParticleSimulationStageScript:
-	case ENiagaraScriptUsage::ParticleGPUComputeScript:
-		UsageString = "Particle";
-		break;
-	}
-
-	if (UsageString.IsEmpty() == false)
-	{
-		InOutFunctionAlias += "_" + UsageString;
+		case ENiagaraScriptUsage::SystemSpawnScript:
+		case ENiagaraScriptUsage::SystemUpdateScript:
+			InOutFunctionAliasContext.AddPermutationIdentifier(NAME_Usage, TEXT("System"));
+			break;
+		case ENiagaraScriptUsage::EmitterSpawnScript:
+		case ENiagaraScriptUsage::EmitterUpdateScript:
+			InOutFunctionAliasContext.AddPermutationIdentifier(NAME_Usage, TEXT("Emitter"));
+			break;
+		case ENiagaraScriptUsage::ParticleSpawnScript:
+		case ENiagaraScriptUsage::ParticleUpdateScript:
+		case ENiagaraScriptUsage::ParticleEventScript:
+		case ENiagaraScriptUsage::ParticleSimulationStageScript:
+		case ENiagaraScriptUsage::ParticleGPUComputeScript:
+			InOutFunctionAliasContext.AddPermutationIdentifier(NAME_Usage, TEXT("Particle"));
+			break;
 	}
 }
 
 const FNiagaraCompilationOutputPin* FNiagaraCompilationNodeUsageSelector::FindOutputPin(const FNiagaraVariable& Variable) const
 {
 	const int32 OutputIndex = OutputVars.IndexOfByPredicate([&Variable](const FNiagaraVariable& OutputVariable) -> bool
-		{
-			return OutputVariable == Variable;
-		});
+	{
+		return OutputVariable == Variable;
+	});
 
 	if (OutputVarGuids.IsValidIndex(OutputIndex))
 	{
 		const FGuid& OutputVarGuid = OutputVarGuids[OutputIndex];
 
 		return OutputPins.FindByPredicate([&OutputVarGuid](const FNiagaraCompilationOutputPin& OutputPin) -> bool
-			{
-				return OutputPin.PersistentGuid == OutputVarGuid;
-			});
+		{
+			return OutputPin.PersistentGuid == OutputVarGuid;
+		});
 	}
 
 	return nullptr;

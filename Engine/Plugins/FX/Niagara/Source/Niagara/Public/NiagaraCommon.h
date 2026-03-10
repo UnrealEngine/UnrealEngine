@@ -497,8 +497,10 @@ struct FNiagaraFunctionSignature
 	{
 	}
 
-	FNiagaraFunctionSignature(FName InName, TArray<FNiagaraVariable>& InInputs, TArray<FNiagaraVariable>& InOutputs, FName InSource, bool bInRequiresContext, bool bInMemberFunction)
+	FNiagaraFunctionSignature(FName InName, TConstArrayView<FNiagaraVariable> InInputs, TConstArrayView<FNiagaraVariableBase> InOutputs, bool bInRequiresContext, bool bInMemberFunction)
 		: Name(InName)
+		, Inputs(InInputs)
+		, Outputs(InOutputs)
 		, bRequiresContext(bInRequiresContext)
 		, bRequiresExecPin(false)
 		, bMemberFunction(bInMemberFunction)
@@ -516,17 +518,6 @@ struct FNiagaraFunctionSignature
 		, RequiredInputs(INDEX_NONE)
 		, RequiredOutputs(INDEX_NONE)
 	{
-		Inputs.Reserve(InInputs.Num());
-		for (FNiagaraVariable& Var : InInputs)
-		{
-			Inputs.Add(Var);
-		}
-		
-		Outputs.Reserve(InOutputs.Num());
-		for (FNiagaraVariable& Var : InOutputs)
-		{
-			Outputs.Add(Var);
-		}
 	}
 
 	bool operator!=(const FNiagaraFunctionSignature& Other) const

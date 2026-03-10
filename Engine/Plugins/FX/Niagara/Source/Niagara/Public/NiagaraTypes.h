@@ -1196,6 +1196,12 @@ private:
 	{
 		return HashCombine(HashCombine(Type.UnderlyingTypePathNameHash, GetTypeHash(Type.UnderlyingType)), GetTypeHash(Type.GetFlags()));
 	}
+
+	friend inline uint32 GetPersistentTypeHash(const FNiagaraTypeDefinition& Type)
+	{
+		const FString PathName = GetPathNameSafe(Type.ClassStructOrEnum);
+		return HashCombine(HashCombine(GetTypeHash(PathName), GetTypeHash(Type.UnderlyingType)), GetTypeHash(Type.GetFlags()));
+	}
 };
 
 template<>
@@ -1433,7 +1439,7 @@ protected:
 
 	friend inline uint32 GetPersistentTypeHash(const FNiagaraVariableBase& Var)
 	{
-		return HashCombine(GetTypeHash(Var.GetType()), GetTypeHash(Var.GetName().ToString()));
+		return HashCombine(GetPersistentTypeHash(Var.GetType()), GetTypeHash(Var.GetName().ToString()));
 	}
 };
 

@@ -142,7 +142,32 @@ struct FNiagaraGraphFunctionAliasContext
 
 	// the usage as defined in the current translation stage
 	ENiagaraScriptUsage ScriptUsage;
-	TArray<const UEdGraphPin*> StaticSwitchValues;
+	
+	void AppendPermutationString(FStringBuilderBase& StringBuilder) const;
+	void AddPermutationIdentifier(const FName& Name, FStringView Value);
+	void AddPendingStaticSwitchVariable(const FNiagaraVariable& Variable, uint8 SwitchType);
+
+	struct FStaticSwitchVariable
+	{
+		FNiagaraVariable Variable;
+		uint8 SwitchType;
+
+		friend bool operator==(const FStaticSwitchVariable& Lhs, const FStaticSwitchVariable& Rhs)
+		{
+			return Lhs.Variable == Rhs.Variable && Lhs.SwitchType == Rhs.SwitchType;
+		}
+	};
+
+	TConstArrayView<FStaticSwitchVariable> ReadPendingStaticSwitchVariables() const
+	{
+		return CompilerStaticSwitchVariables;
+	}
+
+private:
+	// the set of identifiers from internal graph nodes that permute the function
+	TMap<FName, FString> PermutationIdentifiers;
+
+	TArray<FStaticSwitchVariable> CompilerStaticSwitchVariables;
 };
 
 /** Options for the FindInputNodes function */
@@ -414,7 +439,7 @@ public:
 	  * function calls to the same graph. For example, if the graph contains static switches and two functions call it with
 	  * different switch parameters, the final function names in the hlsl must be different.
 	  */
-	FString GetFunctionAliasByContext(const FNiagaraGraphFunctionAliasContext& FunctionAliasContext) const;
+	void UpdateFunctionAliasByContext(FNiagaraGraphFunctionAliasContext& FunctionAliasContext) const;
 
 	/** In order to support reducing the number of times we need to fully generate the CompileId this function is introduced
 	  * to work with LastBuiltScriptVersionId & bHasValidLastBuiltScriptVersionId.
