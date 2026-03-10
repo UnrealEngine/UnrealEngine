@@ -7680,6 +7680,13 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ProcessLinkerLoadPackageSummary(FA
 		{
 			ImportPackageName = PackageImport.ObjectName;
 		}
+
+		// if the ImportPackageName is unset (NAME_None) then we skip processing it, it's likely an orphaned entry left over from a package redirector
+		if (ImportPackageName.IsNone())
+		{
+			continue;
+		}
+
 		TCHAR NameStr[FName::StringBufferSize];
 		uint32 NameLen = ImportPackageName.ToString(NameStr);
 		bool bIsScriptImport = FPackageName::IsScriptPackage(FStringView(NameStr, NameLen));
