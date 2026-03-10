@@ -69,7 +69,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = AdditionalSelectionOptions, AdvancedDisplay)
 	EMeshTopologySelectionMechanicDragTool SelectionDragTool = EMeshTopologySelectionMechanicDragTool::Marquee;
 
-	UPROPERTY(EditAnywhere, Category = AdditionalSelectionOptions, meta = (EditCondition = "SelectionDragTool != UMeshTopologySelectionMechanicDragTool::None", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = AdditionalSelectionOptions, meta = (EditCondition = "SelectionDragTool != EMeshTopologySelectionMechanicDragTool::None", EditConditionHides))
 	bool bIgnoreOcclusionForDragTools = true;
 
 #if WITH_EDITORONLY_DATA
