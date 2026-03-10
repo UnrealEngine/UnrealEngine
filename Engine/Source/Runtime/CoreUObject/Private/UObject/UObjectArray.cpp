@@ -378,9 +378,6 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_UObjectArray);
 
-	// This should only be happening on the game thread (GC runs only on game thread when it's freeing objects)
-	check(IsInGameThread());
-
 	// No need to call LockInternalArray(); here as it should already be locked by GC
 
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
@@ -391,6 +388,12 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 	int32 Index = Object->InternalIndex;
 	FUObjectItem* ObjectItem = IndexToObject(Index);
 	UE_CLOG(ObjectItem->GetObject() != Object, LogUObjectArray, Fatal, TEXT("Removing object (0x%016llx) at index %d but the index points to a different object (0x%016llx)!"), (int64)(PTRINT)Object, Index, (int64)(PTRINT)ObjectItem->GetObject());
+
+	// This should only be happening on the game thread (GC runs only on game thread when it's freeing objects)
+	// We loosen the restriction a little bit to allow overwrite of UObjects that are still in the construction loading phase,
+	// this only happens for very narrow cases and should be fine as long as the UObject's in question have thread-safe
+	// destructor and destruction virtuals.
+	check(IsInGameThread() || (IsInAsyncLoadingThread() && ObjectItem->HasAnyFlags(EInternalObjectFlags::AsyncLoadingPhase1)));
 
 	// Can't destroy a refcounted object
 	check(ObjectItem->GetRefCount() == 0 || GExitPurge);

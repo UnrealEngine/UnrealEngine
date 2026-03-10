@@ -3542,13 +3542,24 @@ UObject* StaticAllocateObject
 #endif
 
 			// It's not safe to access the object from other threads while it's being destroyed and reconstucted so simulate GC behavior and lock
-			if (ensureMsgf(IsInGameThread(), TEXT("GC lock can only be acquired on the game thread. If you hit this ensure then an object is being reconstructed on a worker thread which is not thread-safe")) && GCGuard)
+			if (IsInGameThread() && GCGuard)
 			{
 				// Take the GC lock if the object is still being async loaded to avoid any race condition, otherwise we don't care about the lock
 				if (Obj->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
 				{
 					GCGuard->Lock();
 				}
+			}
+			else if (IsInAsyncLoadingThread() && Obj->HasAnyInternalFlags(EInternalObjectFlags::AsyncLoadingPhase1))
+			{
+				// We loosen the restriction a little bit to allow overwrite of UObjects that are still in the construction loading phase,
+				// this only happens for very narrow cases and should be fine as long as the UObject's in question have thread-safe
+				// destructor and destruction virtuals.
+				// No need for the GCGuard here since async loading always has one when its active.
+			}
+			else
+			{
+				ensureMsgf(false, TEXT("GC lock can only be acquired on the game thread. If you hit this ensure then an object is being reconstructed on a worker thread which is not thread-safe"));
 			}
 
 			// Destroy the object.
