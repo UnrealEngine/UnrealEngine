@@ -3,7 +3,6 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
-#include "WorldPartition/DataLayer/DataLayerSubsystem.h"
 #include "WorldPartition/DataLayer/DataLayerLoadingPolicy.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerInstance.h"
@@ -324,14 +323,6 @@ bool UDataLayerManager::SetDataLayerRuntimeState(const UDataLayerAsset* InDataLa
 
 void UDataLayerManager::BroadcastOnDataLayerInstanceRuntimeStateChanged(const UDataLayerInstance* InDataLayer, EDataLayerRuntimeState InState)
 {
-	// For backward compatibility
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (UDataLayerSubsystem* DataLayerSubsystem = UWorld::GetSubsystem<UDataLayerSubsystem>(GetWorld()))
-	{
-		DataLayerSubsystem->OnDataLayerRuntimeStateChanged.Broadcast(InDataLayer, InState);
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	OnDataLayerInstanceRuntimeStateChanged.Broadcast(InDataLayer, InState);
 }
 
@@ -691,14 +682,6 @@ TSubclassOf<UDataLayerLoadingPolicy> UDataLayerManager::GetDataLayerLoadingPolic
 {
 	// Use UDataLayerManager::DataLayerLoadingPolicyClass
 	UClass* DataLayerLoadingPolicyClassValue = DataLayerLoadingPolicyClass.Get();
-	if (!DataLayerLoadingPolicyClassValue)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// Fallback on UDataLayerSubsystem::DataLayerLoadingPolicyClass
-		UDataLayerSubsystem* DataLayerSubsystem = UWorld::GetSubsystem<UDataLayerSubsystem>(GetWorld());
-		DataLayerLoadingPolicyClassValue = DataLayerSubsystem ? DataLayerSubsystem->DataLayerLoadingPolicyClass.Get() : nullptr;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 	if (!DataLayerLoadingPolicyClassValue)
 	{
 		// Default to UDataLayerLoadingPolicy class
