@@ -69,7 +69,7 @@ public:
 	/**
 	 *  Return the estimated memory currently used by this thread pool, if supported, or -1 if not.
 	 */
-	CORE_API virtual int64 GetEstimatedMemory() const
+	virtual int64 GetEstimatedMemory() const
 	{
 		return -1ll;
 	}

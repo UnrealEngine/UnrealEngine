@@ -60,7 +60,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Music|Timer")
 	FMusicTimestamp Quantize(const UMusicClockComponent* MusicClock, const FMusicTimestamp& Time, EMidiClockSubdivisionQuantization QuantizationInterval, EMidiFileQuantizeDirection InDirection) const;
 
-	UE_API uint64 GetUniqueTimerId() { return ++NextTimerId; }
+	uint64 GetUniqueTimerId() { return ++NextTimerId; }
 private:
 
 	// Used so pause doesn't need to pass in this info

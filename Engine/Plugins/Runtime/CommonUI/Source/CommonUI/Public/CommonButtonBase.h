@@ -254,13 +254,13 @@ public:
 	COMMONUI_API bool IsPressed() const;
 
 	COMMONUI_API void SetMinDesiredHeight(int32 InMinHeight);
-	COMMONUI_API int32 GetMinHeight() const { return MinHeight; }
+	int32 GetMinHeight() const { return MinHeight; }
 	COMMONUI_API void SetMinDesiredWidth(int32 InMinWidth);
-	COMMONUI_API int32 GetMinWidth() const { return MinWidth; }
+	int32 GetMinWidth() const { return MinWidth; }
 	COMMONUI_API void SetMaxDesiredHeight(int32 InMaxHeight);
-	COMMONUI_API int32 GetMaxHeight() const { return MaxHeight; }
+	int32 GetMaxHeight() const { return MaxHeight; }
 	COMMONUI_API void SetMaxDesiredWidth(int32 InMaxWidth);
-	COMMONUI_API int32 GetMaxWidth() const { return MaxWidth; }
+	int32 GetMaxWidth() const { return MaxWidth; }
 
 	inline TSharedPtr<class SCommonButton> GetCommonButton() const { return MyCommonButton; }
 

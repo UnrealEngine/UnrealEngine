@@ -139,7 +139,7 @@ public:
 
 	/** Get the configuration file path. */
 	UFUNCTION(BlueprintGetter)
-	UE_API const FFilePath& GetConfigurationFile() const { return ConfigurationFile; }
+	const FFilePath& GetConfigurationFile() const { return ConfigurationFile; }
 
 	/** Set the configuration file path. */
 	UFUNCTION(BlueprintSetter)

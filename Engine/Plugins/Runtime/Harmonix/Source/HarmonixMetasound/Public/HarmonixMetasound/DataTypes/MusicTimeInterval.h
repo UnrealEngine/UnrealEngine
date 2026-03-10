@@ -5,13 +5,15 @@
 #include "MidiClock.h"
 #include "MusicTimeInterval.generated.h"
 
-USTRUCT(BlueprintType)
-struct HARMONIXMETASOUND_API FMusicTimeInterval
+#define UE_API HARMONIXMETASOUND_API
+
+USTRUCT(MinimalAPI, BlueprintType)
+struct FMusicTimeInterval
 {
 	GENERATED_BODY()
 
-	FMusicTimeInterval();
-	FMusicTimeInterval(EMidiClockSubdivisionQuantization InInterval, EMidiClockSubdivisionQuantization InOffset, int32 InIntervalMultiplier, int32 InOffsetMultiplier);
+	UE_API FMusicTimeInterval();
+	UE_API FMusicTimeInterval(EMidiClockSubdivisionQuantization InInterval, EMidiClockSubdivisionQuantization InOffset, int32 InIntervalMultiplier, int32 InOffsetMultiplier);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Time Interval Settings")
 	EMidiClockSubdivisionQuantization Interval = EMidiClockSubdivisionQuantization::Beat;
@@ -25,8 +27,8 @@ struct HARMONIXMETASOUND_API FMusicTimeInterval
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Time Interval Settings")
 	int32 OffsetMultiplier = 0;
 
-	float GetIntervalBeats(const FTimeSignature& TimeSignature) const;
-	float GetOffsetBeats(const FTimeSignature& TimeSignature) const;
+	UE_API float GetIntervalBeats(const FTimeSignature& TimeSignature) const;
+	UE_API float GetOffsetBeats(const FTimeSignature& TimeSignature) const;
 };
 
 namespace Harmonix
@@ -46,3 +48,5 @@ namespace Harmonix
 		float Beats,
 		const FTimeSignature& TimeSignature);
 }
+
+#undef UE_API
