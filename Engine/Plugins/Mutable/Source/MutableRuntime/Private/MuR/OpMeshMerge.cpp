@@ -64,7 +64,7 @@ namespace OpMeshMergeMorphsInternal
 				}
 			}
 		}
-	
+
 		int32 NumMorphsToRemove = Algo::CountIf(Result.Morph.UsageFlagsPerMorph, 
 				[UsageFilter](EMorphUsageFlags Flags) { return !EnumHasAnyFlags(Flags, UsageFilter); });
 
@@ -80,73 +80,77 @@ namespace OpMeshMergeMorphsInternal
 				if (EnumHasAnyFlags(Result.Morph.UsageFlagsPerMorph[MorphIndex], UsageFilter))
 				{
 					int32 NumBatches = Result.Morph.BatchesPerMorph[MorphIndex];
-					
-					FMemory::Memmove(
-							Result.MorphDataBuffer.GetData() + AccumulatedDataOffsetInDwords,
-							Result.MorphDataBuffer.GetData() + Result.Morph.BatchStartOffsetPerMorph[MorphIndex] * NumBatchHeaderDwords,
-							NumBatches * NumBatchHeaderDwords * sizeof(uint32));
-
 					Result.Morph.BatchStartOffsetPerMorph[MorphIndex] = Result.Morph.NumTotalBatches;
 					Result.Morph.NumTotalBatches += NumBatches;
-					
-					AccumulatedDataOffsetInDwords += NumBatches * NumBatchHeaderDwords;
+				
+					if (Result.MorphDataBuffer.Num())
+					{
+						FMemory::Memmove(
+								Result.MorphDataBuffer.GetData() + AccumulatedDataOffsetInDwords,
+								Result.MorphDataBuffer.GetData() + Result.Morph.BatchStartOffsetPerMorph[MorphIndex] * NumBatchHeaderDwords,
+								NumBatches * NumBatchHeaderDwords * sizeof(uint32));
+
+						
+						AccumulatedDataOffsetInDwords += NumBatches * NumBatchHeaderDwords;
+					}
 				}
 				else
 				{
 					Result.Morph.BatchesPerMorph[MorphIndex] = 0;
 					Result.Morph.BatchStartOffsetPerMorph[MorphIndex] = Result.Morph.NumTotalBatches;
 				}
-				
 			}
 
-			// Move the data of the remaining batches and patch the offsets.
-			for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
+			if (Result.MorphDataBuffer.Num())
 			{
-				int32 NumBatches = Result.Morph.BatchesPerMorph[MorphIndex];
-
-				if (NumBatches == 0)
+				// Move the data of the remaining batches and patch the offsets.
+				for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
 				{
-					continue;
+					int32 NumBatches = Result.Morph.BatchesPerMorph[MorphIndex];
+
+					if (NumBatches == 0)
+					{
+						continue;
+					}
+
+					int32 BatchStartOffset = Result.Morph.BatchStartOffsetPerMorph[MorphIndex];
+
+					int32 MorphDeltasDataBeginInBytes = Result.MorphDataBuffer[BatchStartOffset * NumBatchHeaderDwords];
+					int32 OldToNewDeltaOffsetInBytes = MorphDeltasDataBeginInBytes - (AccumulatedDataOffsetInDwords * sizeof(uint32));
+
+					check(OldToNewDeltaOffsetInBytes >= 0);
+
+					for (int32 BatchIndex = 0; BatchIndex < NumBatches; ++BatchIndex)
+					{
+						Result.MorphDataBuffer[(BatchStartOffset + BatchIndex) * NumBatchHeaderDwords] -= OldToNewDeltaOffsetInBytes; 
+					}
+					
+					int32 LastBatchDataOffsetInBytes = Result.MorphDataBuffer[(BatchStartOffset + NumBatches - 1) * NumBatchHeaderDwords];
+
+					TArrayView<uint32> LastHeaderDataView = TArrayView<uint32>(
+							&Result.MorphDataBuffer[(BatchStartOffset + NumBatches - 1) * NumBatchHeaderDwords],
+							NumBatchHeaderDwords);
+
+					FDeltaBatchHeader LastBatchHeader;
+					UE::MorphTargetVertexCodec::ReadHeader(LastBatchHeader, LastHeaderDataView);
+
+					int32 MorphDeltaDataSizeInBytes = 
+						(LastBatchDataOffsetInBytes + CalculateBatchDwords(LastBatchHeader) * sizeof(uint32)) -
+						(MorphDeltasDataBeginInBytes - OldToNewDeltaOffsetInBytes);
+
+					FMemory::Memmove(
+							Result.MorphDataBuffer.GetData() + AccumulatedDataOffsetInDwords,
+							Result.MorphDataBuffer.GetData() + (MorphDeltasDataBeginInBytes / sizeof(uint32)),
+							MorphDeltaDataSizeInBytes);	
+
+					AccumulatedDataOffsetInDwords += MorphDeltaDataSizeInBytes / sizeof(uint32);
 				}
-
-				int32 BatchStartOffset = Result.Morph.BatchStartOffsetPerMorph[MorphIndex];
-
-				int32 MorphDeltasDataBeginInBytes = Result.MorphDataBuffer[BatchStartOffset * NumBatchHeaderDwords];
-				int32 OldToNewDeltaOffsetInBytes = MorphDeltasDataBeginInBytes - (AccumulatedDataOffsetInDwords * sizeof(uint32));
-
-				check(OldToNewDeltaOffsetInBytes >= 0);
-
-				for (int32 BatchIndex = 0; BatchIndex < NumBatches; ++BatchIndex)
-				{
-					Result.MorphDataBuffer[(BatchStartOffset + BatchIndex) * NumBatchHeaderDwords] -= OldToNewDeltaOffsetInBytes; 
-				}
-				
-				int32 LastBatchDataOffsetInBytes = Result.MorphDataBuffer[(BatchStartOffset + NumBatches - 1) * NumBatchHeaderDwords];
-
-				TArrayView<uint32> LastHeaderDataView = TArrayView<uint32>(
-						&Result.MorphDataBuffer[(BatchStartOffset + NumBatches - 1) * NumBatchHeaderDwords],
-						NumBatchHeaderDwords);
-
-				FDeltaBatchHeader LastBatchHeader;
-				UE::MorphTargetVertexCodec::ReadHeader(LastBatchHeader, LastHeaderDataView);
-
-				int32 MorphDeltaDataSizeInBytes = 
-					(LastBatchDataOffsetInBytes + CalculateBatchDwords(LastBatchHeader) * sizeof(uint32)) -
-					(MorphDeltasDataBeginInBytes - OldToNewDeltaOffsetInBytes);
-
-				FMemory::Memmove(
-						Result.MorphDataBuffer.GetData() + AccumulatedDataOffsetInDwords,
-						Result.MorphDataBuffer.GetData() + (MorphDeltasDataBeginInBytes / sizeof(uint32)),
-						MorphDeltaDataSizeInBytes);	
-
-				AccumulatedDataOffsetInDwords += MorphDeltaDataSizeInBytes / sizeof(uint32);
+				// Free unused data.
+				Result.MorphDataBuffer.SetNum(AccumulatedDataOffsetInDwords, EAllowShrinking::Yes);
 			}
+		}	
 		
-			// Free unused data.
-			Result.MorphDataBuffer.SetNum(AccumulatedDataOffsetInDwords, EAllowShrinking::Yes);
-		}
-
-		if (VertexIndexOffset != 0)
+		if (VertexIndexOffset != 0 && Result.MorphDataBuffer.Num())
 		{
 			for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
 			{
@@ -170,7 +174,6 @@ namespace OpMeshMergeMorphsInternal
 				}
 			}
 		}
-
 	}
 
 	void MergeMorphs(FMesh& Result, const FMesh& MeshA, const FMesh& MeshB, bool bMergeSurfaces, EMorphUsageFlags UsageFilter)
@@ -261,11 +264,14 @@ namespace OpMeshMergeMorphsInternal
 					int32 NumBatches = MeshA.Morph.BatchesPerMorph[MorphIndex];
 					Result.Morph.NumTotalBatches += NumBatches;
 
-					TConstArrayView<uint32> HeadersDataView(
-							MeshA.MorphDataBuffer.GetData() + MeshA.Morph.BatchStartOffsetPerMorph[MorphIndex]*NumBatchHeaderDwords,
-							NumBatchHeaderDwords*NumBatches);
+					if (MeshA.MorphDataBuffer.Num())
+					{
+						TConstArrayView<uint32> HeadersDataView(
+								MeshA.MorphDataBuffer.GetData() + MeshA.Morph.BatchStartOffsetPerMorph[MorphIndex]*NumBatchHeaderDwords,
+								NumBatchHeaderDwords*NumBatches);
 
-					MergedDataBufferSizeInDwords += ComputeMorphAllocationRequirementsInDwords(HeadersDataView);
+						MergedDataBufferSizeInDwords += ComputeMorphAllocationRequirementsInDwords(HeadersDataView);
+					}
 				}
 			}
 
@@ -276,11 +282,14 @@ namespace OpMeshMergeMorphsInternal
 					int32 NumBatches = MeshB.Morph.BatchesPerMorph[MorphIndex];
 					Result.Morph.NumTotalBatches += NumBatches;
 
-					TConstArrayView<uint32> HeadersDataView(
-							MeshB.MorphDataBuffer.GetData() + MeshB.Morph.BatchStartOffsetPerMorph[MorphIndex]*NumBatchHeaderDwords,
-							NumBatchHeaderDwords*NumBatches);
+					if (MeshB.MorphDataBuffer.Num())
+					{
+						TConstArrayView<uint32> HeadersDataView(
+								MeshB.MorphDataBuffer.GetData() + MeshB.Morph.BatchStartOffsetPerMorph[MorphIndex]*NumBatchHeaderDwords,
+								NumBatchHeaderDwords*NumBatches);
 
-					MergedDataBufferSizeInDwords += ComputeMorphAllocationRequirementsInDwords(HeadersDataView);
+						MergedDataBufferSizeInDwords += ComputeMorphAllocationRequirementsInDwords(HeadersDataView);
+					}
 				}
 			}
 
@@ -309,9 +318,9 @@ namespace OpMeshMergeMorphsInternal
 							Result.MorphDataBuffer.GetData() + BatchAccumulatedOffsetInDwords, 
 							MeshA.MorphDataBuffer.GetData() + MeshA.Morph.BatchStartOffsetPerMorph[MorphIndex]*NumBatchHeaderDwords,
 							MeshA.Morph.BatchesPerMorph[MorphIndex] * NumBatchHeaderDwords*sizeof(uint32));
+					
+					BatchAccumulatedOffsetInDwords += MeshA.Morph.BatchesPerMorph[MorphIndex] * NumBatchHeaderDwords;
 				}
-			
-				BatchAccumulatedOffsetInDwords += MeshA.Morph.BatchesPerMorph[MorphIndex] * NumBatchHeaderDwords;
 			}
 
 			int32 MeshBMorphIndex = ResultToBMorphNameMap[MorphIndex];
@@ -335,9 +344,9 @@ namespace OpMeshMergeMorphsInternal
 								Result.MorphDataBuffer.GetData() + BatchAccumulatedOffsetInDwords, 
 								MeshB.MorphDataBuffer.GetData() + MeshB.Morph.BatchStartOffsetPerMorph[MeshBMorphIndex]*NumBatchHeaderDwords,
 								MeshB.Morph.BatchesPerMorph[MeshBMorphIndex] * NumBatchHeaderDwords*sizeof(uint32));
+					
+						BatchAccumulatedOffsetInDwords += MeshB.Morph.BatchesPerMorph[MeshBMorphIndex] * NumBatchHeaderDwords;
 					}
-
-					BatchAccumulatedOffsetInDwords += MeshB.Morph.BatchesPerMorph[MeshBMorphIndex] * NumBatchHeaderDwords;
 				}
 			}
 		}
@@ -363,9 +372,9 @@ namespace OpMeshMergeMorphsInternal
 							Result.MorphDataBuffer.GetData() + BatchAccumulatedOffsetInDwords, 
 							MeshB.MorphDataBuffer.GetData() + MeshB.Morph.BatchStartOffsetPerMorph[MeshBMorphIndex]*NumBatchHeaderDwords,
 							MeshB.Morph.BatchesPerMorph[MeshBMorphIndex] * NumBatchHeaderDwords*sizeof(uint32));
+					
+					BatchAccumulatedOffsetInDwords += MeshB.Morph.BatchesPerMorph[MeshBMorphIndex] * NumBatchHeaderDwords;
 				}
-
-				BatchAccumulatedOffsetInDwords += MeshB.Morph.BatchesPerMorph[MeshBMorphIndex] * NumBatchHeaderDwords;
 			}
 		}
 

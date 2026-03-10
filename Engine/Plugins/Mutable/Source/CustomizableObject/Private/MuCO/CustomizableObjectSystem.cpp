@@ -1681,6 +1681,9 @@ namespace impl
 					continue;
 				}
 
+				// At this point, if the mesh HasMorph then we must have something in morph data.
+				check(LOD->Mesh->MorphDataBuffer.Num());
+
 				TArray<FMorphTargetLODModel> MorphTargets;
 				ReconstructMorphTargetsFromMeshCompressedData(*LOD->Mesh, MorphTargets, UE::Mutable::Private::EMorphUsageFlags::RealTime);
 
@@ -3649,6 +3652,32 @@ void UCustomizableObjectSystemPrivate::LogUpdateMessage(const FString& Message, 
 	}
 }
 
+int32 CalculateMorphNumVertices(TConstArrayView<uint32> MorphHeadersDataView)
+{
+	using namespace UE::MorphTargetVertexCodec;
+
+	if (MorphHeadersDataView.Num() == 0)
+	{
+		return 0;
+	}
+
+	int32 NumBatches = MorphHeadersDataView.Num() / UE::MorphTargetVertexCodec::NumBatchHeaderDwords;
+
+	int32 NumMorphVertices = 0;
+	for (int32 BatchHeaderIndex = 0; BatchHeaderIndex < NumBatches; ++BatchHeaderIndex)
+	{
+		TConstArrayView<uint32> BatchHeaderData(
+			MorphHeadersDataView.GetData() + BatchHeaderIndex * UE::MorphTargetVertexCodec::NumBatchHeaderDwords,
+			UE::MorphTargetVertexCodec::NumBatchHeaderDwords);
+
+		FDeltaBatchHeader BatchHeader;
+		ReadHeader(BatchHeader, BatchHeaderData);
+
+		NumMorphVertices += BatchHeader.NumElements;
+	}
+
+	return NumMorphVertices;
+}
 
 #if !WITH_EDITOR
 void ReconstructMorphTargetsFromMeshCompressedData(const UE::Mutable::Private::FMesh& Mesh, TArray<FMorphTargetCompressedLODModel>& OutMorphTargets, UE::Mutable::Private::EMorphUsageFlags UsageFilter)
@@ -3736,18 +3765,12 @@ void ReconstructMorphTargetsFromMeshCompressedData(const UE::Mutable::Private::F
 			const int32 BatchStartOffset = Mesh.Morph.BatchStartOffsetPerMorph[MorphIndex];
 			const int32 MorphNumBatches  = Mesh.Morph.BatchesPerMorph[MorphIndex];
 
-			int32 NumMorphVertices = 0;
-			for (int32 BatchHeaderIndex = 0; BatchHeaderIndex < MorphNumBatches; ++BatchHeaderIndex)
-			{
-				TConstArrayView<uint32> BatchHeaderData(
-						&Mesh.MorphDataBuffer[(BatchStartOffset + BatchHeaderIndex) * NumBatchHeaderDwords], 
-						NumBatchHeaderDwords);
+			check((BatchStartOffset + MorphNumBatches)*NumBatchHeaderDwords <= Mesh.MorphDataBuffer.Num());
+			TConstArrayView<uint32> MorphHeadersView = TConstArrayView<uint32>(
+				Mesh.MorphDataBuffer.GetData() + BatchStartOffset * NumBatchHeaderDwords,
+				MorphNumBatches * NumBatchHeaderDwords);
 
-				FDeltaBatchHeader BatchHeader;
-				ReadHeader(BatchHeader, BatchHeaderData);
-
-				NumMorphVertices += BatchHeader.NumElements;
-			}
+			int32 NumMorphVertices = CalculateMorphNumVertices(MorphHeadersView);
 			
 			OutMorphTargets[MorphIndex].Vertices.SetNumUninitialized(NumMorphVertices);
 			OutMorphTargets[MorphIndex].NumVertices = NumMorphVertices;

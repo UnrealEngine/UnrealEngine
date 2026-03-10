@@ -107,7 +107,7 @@ namespace UE::Mutable::Private
 
 		using namespace UE::MorphTargetVertexCodec;
 
-		if (!Result.HasMorphs())
+		if (!Result.MorphDataBuffer.Num())
 		{
 			return;
 		}

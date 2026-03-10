@@ -209,7 +209,7 @@ uint32 FMesh::GetId() const
 
 bool FMesh::HasMorphs() const
 {
-	return MorphDataBuffer.Num() && Morph.NumTotalBatches != 0;
+	return Morph.NumTotalBatches != 0;
 }
 
 

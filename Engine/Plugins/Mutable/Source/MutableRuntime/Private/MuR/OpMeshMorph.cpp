@@ -19,7 +19,7 @@ void UE::Mutable::Private::MeshMorph(FMesh* Mesh, const FName& MorphName, const 
 
 	using namespace UE::MorphTargetVertexCodec;
 
-	if (!Mesh)
+	if (!(Mesh && Mesh->MorphDataBuffer.Num()))
 	{
 		return;
 	}

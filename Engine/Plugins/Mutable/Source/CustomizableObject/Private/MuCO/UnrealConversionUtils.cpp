@@ -994,6 +994,12 @@ namespace UnrealConversionUtils
 				CompressedMorphsToInit[*FoundIndex] = &CompressedMorphs[MorphIndex];
 				MorphTargetMinimumValues[*FoundIndex] = MutableMesh.Morph.MinimumValuePerMorph[MorphIndex]; 
 				MorphTargetMaximumValues[*FoundIndex] = MutableMesh.Morph.MaximumValuePerMorph[MorphIndex];
+
+				check(Owner.GetMorphTargets().IsValidIndex(*FoundIndex));
+				check(MorphLOD->GetMorphLODModels().IsValidIndex(LODIndex));
+
+				UMorphTarget* MorphLOD = Owner.GetMorphTargets()[*FoundIndex];
+				MorphLOD->GetMorphLODModels()[LODIndex].SectionIndices = MutableMesh.Morph.SurfacesInUsePerMorph[MorphIndex];
 			}
 		}
 
