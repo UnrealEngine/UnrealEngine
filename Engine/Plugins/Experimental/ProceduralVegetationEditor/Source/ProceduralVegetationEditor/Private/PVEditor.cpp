@@ -701,19 +701,20 @@ void FPVEditor::OnExport()
 				}
 
 				UPCGPin* const InPin = GetInPinFromNode(Node);
-				UPCGPin* const UpstreamOutPin = GetUpstreamPin(InPin);
-
-				const bool bIsMeshDataPin = IsPinOfType<FPVDataTypeInfoMesh>(UpstreamOutPin);
-				const bool bIsFoliageMeshDataPin = IsPinOfType<FPVDataTypeInfoFoliageMesh>(UpstreamOutPin);
-				if (!bIsMeshDataPin && !bIsFoliageMeshDataPin)
-				{
-					return true;
-				}
-
+				
 				if (const UPVData* const NodeData = GetDataFromPin(InPin))
 				{
+					const bool bIsMeshDataPin = NodeData->IsA<UPVMeshData>();
+					const bool bIsFoliageMeshDataPin = NodeData->IsA<UPVFoliageMeshData>();
+					
+					if (!bIsMeshDataPin && !bIsFoliageMeshDataPin)
+					{
+						return true;
+					}
+					
 					const TObjectPtr<UPVExportEntry>& ExportEntry = ExportEntries.
 						Emplace_GetRef(NewObject<UPVExportEntry>(ProceduralVegetationGraph));
+					
 					ExportEntry->Initialize(NodeData->GetSharedCollection(), Node, IsNodeSelected(Node), bIsFoliageMeshDataPin);
 				}
 

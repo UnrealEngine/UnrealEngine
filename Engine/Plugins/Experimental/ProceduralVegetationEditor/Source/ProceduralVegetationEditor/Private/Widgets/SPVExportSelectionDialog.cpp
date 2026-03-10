@@ -211,7 +211,7 @@ void SPVExportSelectionDialog::Construct(const FArguments& InArgs)
 		]
 	);
 
-	if (ExportEntriesTableView)
+	if (ExportEntriesTableView && ExportEntries.Num() > 0)
 	{
 		ExportEntriesTableView->SetSelection(ExportEntries[0]);
 	}
