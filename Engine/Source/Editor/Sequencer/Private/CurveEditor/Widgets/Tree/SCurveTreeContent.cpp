@@ -75,29 +75,41 @@ void SCurveTreeContent::SyncSelection() const
 
 TSharedRef<SWidget> SCurveTreeContent::MakeFilterArea(const FArguments& InArgs)
 {
-	return SNew(SVerticalBox)
-		
-		+SVerticalBox::Slot()
-		.AutoHeight()
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
+		.Padding(FAppStyle::GetMargin(TEXT("Sequencer.FilterAreaMargin")))
+		.Clipping(EWidgetClipping::ClipToBounds)
 		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-			.Clipping(EWidgetClipping::ClipToBounds)
+			SNew(SVerticalBox)
+		
+			+SVerticalBox::Slot()
+			.AutoHeight()
 			[
-				SAssignNew(FilterRow, SCurveEditorSearchAndFilterRow)
-				.Sequencer(InArgs._Sequencer)
-				.FilterViewModel(InArgs._FilterViewModel)
-				.CommandList(InArgs._CommandList)
-				.ScrollItemIntoView(this, &SCurveTreeContent::ScrollIntoView)
-				.AllItems(this, &SCurveTreeContent::GetAllItems)
-				.SelectedItems(this, &SCurveTreeContent::GetSelectedItems)
+				// The scroll box adds a shadow to the right when the toolbar is narrow and hiding buttons.
+				SNew(SScrollBox)
+				.Orientation(Orient_Horizontal)
+				.ScrollBarAlwaysVisible(false)
+				.ScrollBarVisibility(EVisibility::Collapsed)
+				
+				+ SScrollBox::Slot()
+				.HAlign(HAlign_Fill)
+				.FillContentSize(1.f)
+				[
+					SAssignNew(FilterRow, SCurveEditorSearchAndFilterRow)
+					.Sequencer(InArgs._Sequencer)
+					.FilterViewModel(InArgs._FilterViewModel)
+					.CommandList(InArgs._CommandList)
+					.ScrollItemIntoView(this, &SCurveTreeContent::ScrollIntoView)
+					.AllItems(this, &SCurveTreeContent::GetAllItems)
+					.SelectedItems(this, &SCurveTreeContent::GetSelectedItems)
+				]
 			]
-		]
-		
-		+SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			InArgs._FilterPills.Widget
+			
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				InArgs._FilterPills.Widget
+			]
 		];
 }
 

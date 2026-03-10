@@ -2536,6 +2536,9 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 		Set("Sequencer.TrackIsolate", new IMAGE_BRUSH_SVG("Sequencer/TrackIsolate", Icon16x16));
 		Set("Sequencer.TrackHide", new IMAGE_BRUSH_SVG("Sequencer/TrackHide", Icon16x16));
 		Set("Sequencer.TrackShow", new IMAGE_BRUSH_SVG("Sequencer/TrackShow", Icon16x16));
+		
+		constexpr float CommonPadding = 3;
+		Set("Sequencer.FilterAreaMargin", FMargin(2 * CommonPadding, CommonPadding));
 	}
 
 

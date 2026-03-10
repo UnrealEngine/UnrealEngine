@@ -675,7 +675,7 @@ TSharedRef<SSplitter> SSequencer::ConstructOutlinerAndTrackArea(const FArguments
 				[
 					SNew(SBorder)
 					.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
-					.Padding(FMargin(CommonPadding * 2, CommonPadding))
+					.Padding(FAppStyle::GetMargin(TEXT("Sequencer.FilterAreaMargin")))
 					.Clipping(EWidgetClipping::ClipToBounds)
 					[
 						SAssignNew(SearchAndFilterRow, SVerticalBox)
