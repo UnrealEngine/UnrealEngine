@@ -414,15 +414,6 @@ UPackage* FField::GetOutermost() const
 	return OwnerUObject->GetOutermost();
 }
 
-void FField::Bind()
-{
-}
-
-void FField::PostLoad()
-{
-	Bind();
-}
-
 void FField::Serialize(FArchive& Ar)
 {
 	Ar << NamePrivate;
@@ -466,10 +457,6 @@ void FField::Serialize(FArchive& Ar)
 void FField::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
 
-}
-
-void FField::BeginDestroy()
-{
 }
 
 void FField::AddReferencedObjects(FReferenceCollector& Collector)

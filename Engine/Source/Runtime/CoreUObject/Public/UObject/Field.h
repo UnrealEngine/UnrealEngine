@@ -683,9 +683,13 @@ public:
 
 	// Begin UObject interface: the following functions mimic UObject interface for easier transition from UProperties to FProperties
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar);
-	COREUOBJECT_API virtual void PostLoad();
+#if !UE_STRIP_DEPRECATED_PROPERTIES
+	UE_DEPRECATED(5.8, "FField::PostLoad is deprecated. It is never called.")
+	virtual void PostLoad() final {};
+	UE_DEPRECATED(5.8, "FField::BeginDestroy is deprecated. It is never called.")
+	virtual void BeginDestroy() final {};
+#endif
 	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps);
-	COREUOBJECT_API virtual void BeginDestroy();	
 	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector);
 	COREUOBJECT_API bool IsRooted() const;
 	COREUOBJECT_API bool IsNative() const;
@@ -700,7 +704,10 @@ public:
 
 	// Begin UField interface.
 	COREUOBJECT_API virtual void AddCppProperty(FProperty* Property);
-	COREUOBJECT_API virtual void Bind();
+#if !UE_STRIP_DEPRECATED_PROPERTIES
+	UE_DEPRECATED(5.8, "FField::Bind is deprecated. It is never called.")
+	virtual void Bind() final {};
+#endif
 	// End UField interface
 
 	/** Constructs a new field given its class */

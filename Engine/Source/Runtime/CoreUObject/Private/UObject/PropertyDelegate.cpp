@@ -221,15 +221,3 @@ void FDelegateProperty::AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly)
 }
 #endif
 
-
-void FDelegateProperty::BeginDestroy()
-{
-#if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-	if (auto PlaceholderFunc = Cast<ULinkerPlaceholderFunction>(SignatureFunction))
-	{
-		PlaceholderFunc->RemoveReferencingProperty(this);
-	}
-#endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-
-	Super::BeginDestroy();
-}

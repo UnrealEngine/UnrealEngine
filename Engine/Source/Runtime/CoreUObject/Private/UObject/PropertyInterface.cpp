@@ -40,18 +40,6 @@ FInterfaceProperty::FInterfaceProperty(UField* InField)
 }
 #endif // WITH_EDITORONLY_DATA
 
-void FInterfaceProperty::BeginDestroy()
-{
-#if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-	if (ULinkerPlaceholderClass* PlaceholderClass = Cast<ULinkerPlaceholderClass>(InterfaceClass))
-	{
-		PlaceholderClass->RemoveReferencingProperty(this);
-	}
-#endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-
-	Super::BeginDestroy();
-}
-
 void FInterfaceProperty::PostDuplicate(const FField& InField)
 {
 	const FInterfaceProperty& Source = static_cast<const FInterfaceProperty&>(InField);

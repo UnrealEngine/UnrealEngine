@@ -2794,7 +2794,6 @@ public:
 	// UObject interface
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	UE_API virtual void BeginDestroy() override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
@@ -3487,7 +3486,6 @@ public:
 	// UObject interface
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	UE_API virtual void BeginDestroy() override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
@@ -3581,7 +3579,6 @@ public:
 	// UObject interface
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	UE_API virtual void BeginDestroy() override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
@@ -3679,7 +3676,6 @@ public:
 	// UObject interface
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath) override;
-	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
@@ -6511,7 +6507,6 @@ public:
 	// UObject interface
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	UE_API virtual void BeginDestroy() override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
@@ -6580,7 +6575,6 @@ public:
 
 	// UObject interface
 	UE_API virtual void Serialize( FArchive& Ar ) override;
-	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 #if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);

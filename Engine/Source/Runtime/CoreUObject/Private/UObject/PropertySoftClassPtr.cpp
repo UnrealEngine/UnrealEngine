@@ -33,18 +33,6 @@ FSoftClassProperty::FSoftClassProperty(UField* InField)
 }
 #endif // WITH_EDITORONLY_DATA
 
-void FSoftClassProperty::BeginDestroy()
-{
-#if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-	if (ULinkerPlaceholderClass* PlaceholderClass = Cast<ULinkerPlaceholderClass>(MetaClass))
-	{
-		PlaceholderClass->RemoveReferencingProperty(this);
-	}
-#endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-
-	Super::BeginDestroy();
-}
-
 void FSoftClassProperty::PostDuplicate(const FField& InField)
 {
 	const FSoftClassProperty& Source = static_cast<const FSoftClassProperty&>(InField);
