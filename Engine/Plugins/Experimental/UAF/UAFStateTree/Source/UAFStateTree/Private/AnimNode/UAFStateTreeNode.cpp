@@ -21,7 +21,7 @@ namespace UE::UAF::StateTree
 {
 	
 FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, TObjectPtr<const UStateTree> InStateTree)
-	: FUAFAnimNode(Context)
+	: FUAFBlendStack(Context)
 {
 	InitializeAs<FUAFStateTreeNode>(Context);
 	
@@ -153,22 +153,8 @@ void FUAFStateTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	SCOPED_NAMED_EVENT(Controller_Update_StateTree, FColor::Blue);
 
-	if (HasChildren())
-	{
-		if (FUAFAnimNode* Child = GetFirstChild().GetReference())
-		{
-			if (IUAFTransitionNode* TransitionInstance = Child->GetInterface<IUAFTransitionNode>())
-			{
-				if (TransitionInstance->IsComplete())
-				{
-					// Our transition is complete, prune it
-					FUAFAnimNodePtr Target = TransitionInstance->ReleaseTarget();
-					SetChildAt(Target, 0);
-				}
-			}
-		}
-	}
-	
+	FUAFBlendStack::PreUpdate(Context);
+
 	if (StateTree)
 	{
 		UObject* Owner = GetTransientPackage();
@@ -179,7 +165,7 @@ void FUAFStateTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 
 		if (!Owner)
 		{
-			return;
+			Owner = GetTransientPackage();
 		}
 #endif // ENABLE_ANIM_DEBUG 
 	
@@ -213,27 +199,8 @@ void FUAFStateTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 			StateTreeExecutionContext.Tick(Context.GetDeltaTime());
 		}
 	}
-}
 
-void* FUAFStateTreeNode::GetInterface(FUAFAnimNodeInterfaceId Id)
-{
-	if (Id == IUAFTransitionNode::InterfaceId)
-	{
-		// temp fix until we add interface "Search Depth" parameter:
-		// because this node may contain Transitions, and we call GetInterface to check for Transitions to prune...
-		// make sure the Transition Interface is never passed back from this node's child
-		return nullptr;
-	}
-
-	if (HasChildren())
-	{
-		if (FUAFAnimNodePtr Child = GetFirstChild())
-		{
-			return Child->GetInterface(Id);
-		}
-	}
-
-	return nullptr;
+	ValidateSingleChild();
 }
 
 void FUAFStateTreeNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
@@ -245,32 +212,7 @@ void FUAFStateTreeNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceColle
 void FUAFStateTreeNode::BlendTo(FUAFAnimGraphUpdateContext& Context, TConstStructView<FUAFGraphFactoryAsset> AssetData, FUAFTransitionNodeData* TransitionBlend)
 {
 	FUAFAnimNodePtr TargetInstance = FUAFGraphFactoryAssetAnimNodeFactory::CreateUAFAnimNodeFromObject(AssetData, Context);
-
-	if (HasChildren())
-	{
-		FUAFAnimNodePtr CurrentChild = GetFirstChild();
-		
-		// We already had a child, transition to our new target
-		// Remove our source since we'll re-parent it
-		SetChildAt(nullptr, 0);
-		
-		FUAFAnimNodePtr TransitionInstance;
-		if (TransitionBlend)
-		{
-			
-			TransitionInstance = TransitionBlend->CreateInstance(Context, CurrentChild, TargetInstance);
-		}
-		else
-		{
-			TransitionInstance = MakeAnimNode<FUAFSimpleTransition>(Context, CurrentChild, TargetInstance, 0.1f, EAlphaBlendOption::Linear);
-		}
-		
-		SetChildAt(TransitionInstance, 0);
-	}
-	else
-	{
-		AddChild(TargetInstance);
-	}
+	TransitionTo(Context, TargetInstance,  TransitionBlend);
 }
 
 FUAFAnimNodePtr  FUAFStateTreeNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const

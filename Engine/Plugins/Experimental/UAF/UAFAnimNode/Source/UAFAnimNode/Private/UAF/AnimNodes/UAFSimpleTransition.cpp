@@ -35,8 +35,6 @@ namespace UE::UAF
 
 			InSource->SetIsBlendingOut(true);
 
-			bHasNestedTransition = InSource->GetInterface<IUAFTransitionNode>() != nullptr;
-
 			BlendAnimOp = MakeShared<FAnimNextBlendTwoKeyframesTask>();
 			SetPostAnimOp(BlendAnimOp);
 		}
@@ -63,6 +61,11 @@ namespace UE::UAF
 		}
 	}
 
+	void FUAFSimpleTransition::NotifyTransitionComplete()
+	{
+		bNestedTransitionComplete = true;
+	}
+
 	void FUAFSimpleTransition::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_Update_UAFBasocTransitionNode, FColor::Blue);
@@ -81,21 +84,34 @@ namespace UE::UAF
 				// Prune our source and stop blending
 				SetChildAt(nullptr, SourceChildIndex);
 				SetPostAnimOp(nullptr);
+
+				if (FUAFAnimNode* ParentNode = GetParent())
+				{
+					// if our parent implements IUAFTransitionContainerNode notify it that we can be pruned
+					if (IUAFTransitionContainerNode* ParentContainer = ParentNode->GetInterface<IUAFTransitionContainerNode>())
+					{
+						ParentContainer->NotifyTransitionComplete();
+					}
+				}
 			}
 			else
 			{
-				// Transition isn't done yet, continue to update our weights
-				if (bHasNestedTransition)
+				// Nested transition has notified us that it is complete
+				if (bNestedTransitionComplete)
 				{
-					// If we have a nested transition as our source, prune it when it completes
-					IUAFTransitionNode* NestedTransition = GetChildAt(SourceChildIndex)->GetInterface<IUAFTransitionNode>();
-					if (NestedTransition->IsComplete())
+					if (FUAFAnimNode* SourceChild = GetChildAt(SourceChildIndex))
 					{
-						FUAFAnimNodePtr NewSource = NestedTransition->ReleaseTarget();
-						SetChildAt(NewSource, SourceChildIndex);
-
-						bHasNestedTransition = NewSource->GetInterface<IUAFTransitionNode>() != nullptr;
+						// If we have a nested transition as our source, prune it when it completes
+						if (IUAFTransitionNode* NestedTransition = SourceChild->GetInterface<IUAFTransitionNode>())
+						{
+							if (NestedTransition->IsComplete())
+							{
+								FUAFAnimNodePtr NewSource = NestedTransition->ReleaseTarget();
+								SetChildAt(NewSource, SourceChildIndex);
+							}
+						}
 					}
+					bNestedTransitionComplete = false;
 				}
 
 				const float SourceWeight = TimeRemaining / Duration;
@@ -114,6 +130,10 @@ namespace UE::UAF
 		if (Id == IUAFTransitionNode::InterfaceId)
 		{
 			return static_cast<IUAFTransitionNode*>(this);
+		}
+		if (Id == IUAFTransitionContainerNode::InterfaceId)
+		{
+			return static_cast<IUAFTransitionContainerNode*>(this);
 		}
 
 		if (const FUAFAnimNodePtr& Target = GetChildAt(TargetChildIndex))

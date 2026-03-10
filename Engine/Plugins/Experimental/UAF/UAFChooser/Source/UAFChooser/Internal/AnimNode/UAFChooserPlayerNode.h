@@ -8,10 +8,9 @@
 #include "UAFAnimChooser.h"
 #include "ChooserTypes.h"
 #include "EvaluationVM/EvaluationProgram.h"
-#include "Graph/AnimNext_LODPose.h"
 #include "Graph/RigUnit_AnimNextBase.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeData.h"
-#include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimNodes/UAFBlendStack.h"
 #include "UAF/AnimNodeCore/UAFTransitionNodeData.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDataHasAsset.h"
 
@@ -30,8 +29,9 @@ struct FUAFChooserPlayerNodeSettings : public FUAFChooserPlayerSettings
 	const FUAFAnimNodeData* AnimNodeData = nullptr;
 };
 
-struct FUAFChooserPlayerNode : public FUAFAnimNode
+class FUAFChooserPlayerNode : public FUAFAnimNode
 {
+public:
 	UAFCHOOSER_API FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimChooserTable* Chooser, EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant, const TInstancedStruct<FUAFTransitionNodeData>* TransitionData = nullptr);
 	UAFCHOOSER_API FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerNodeData* InData);
 
@@ -61,6 +61,8 @@ private:
 	TObjectPtr<const UUAFAnimChooserTable> Chooser;
 	EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant;
 	TInstancedStruct<FUAFTransitionNodeData> Transition;
+
+	TUAFInlineAnimNode<FUAFBlendStack> BlendStack;
 };
 
 USTRUCT(DisplayName="Chooser Player")

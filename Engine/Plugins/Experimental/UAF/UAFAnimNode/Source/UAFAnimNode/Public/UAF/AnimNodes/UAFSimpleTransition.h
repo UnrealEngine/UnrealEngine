@@ -5,9 +5,9 @@
 #include "CoreMinimal.h"
 #include "AlphaBlend.h"
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/IUAFTransitionNode.h"
+#include "UAF/AnimNodeCore/IUAFTransitionContainerNode.h"
 #include "UAF/AnimNodeCore/UAFTransitionNodeData.h"
 
 #include "UAFSimpleTransition.generated.h"
@@ -41,7 +41,7 @@ namespace UE::UAF
 	 *
 	 * Instance data for a simple blend transition
 	 */
-	class FUAFSimpleTransition : public FUAFAnimNode, public IUAFTransitionNode
+	class FUAFSimpleTransition : public FUAFAnimNode, public IUAFTransitionNode, public IUAFTransitionContainerNode 
 	{
 	public:
 		UE_API FUAFSimpleTransition(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption);
@@ -52,6 +52,9 @@ namespace UE::UAF
 		UE_API virtual FUAFAnimNodePtr ReleaseSource() override;
 		UE_API virtual FUAFAnimNodePtr ReleaseTarget() override;
 		UE_API virtual bool IsComplete() const override;
+
+		// ITransitionContainer impl
+		UE_API virtual void NotifyTransitionComplete() override;
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
@@ -65,7 +68,7 @@ namespace UE::UAF
 		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
 
 		float TimeRemaining = 0.0f;
-		bool bHasNestedTransition = false;
+		bool bNestedTransitionComplete = false;
 
 		TSharedPtr<FAnimNextBlendTwoKeyframesTask> BlendAnimOp;
 	};

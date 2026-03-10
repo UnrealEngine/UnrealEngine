@@ -10,8 +10,6 @@
 
 namespace UE::UAF
 {
-	class FUAFAnimNode;
-
 	/**
 	 * IUAFTransitionNode
 	 *

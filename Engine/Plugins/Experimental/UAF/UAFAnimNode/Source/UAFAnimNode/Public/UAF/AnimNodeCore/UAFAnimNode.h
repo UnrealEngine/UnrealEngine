@@ -43,6 +43,9 @@ namespace UE::UAF
 		// Returns the first child
 		const FUAFAnimNodePtr& GetFirstChild() const;
 
+		// Returns the node's parent
+		FUAFAnimNode* GetParent() const;
+
 		// Returns the number of children held by this node
 		int32 GetNumChildren() const;
 
@@ -184,6 +187,9 @@ namespace UE::UAF
 		friend UE_API FEvaluationProgram UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
 		friend FUAFAnimGraphUpdateContext;
 		friend FUAFAnimNodePtr;
+		
+		template <class AnimNodeType>
+		friend class TUAFInlineAnimNode;
 	};
 
 	// Constructs a new anim node of the specified type with the provided arguments and returns a smart pointer to it
@@ -225,6 +231,11 @@ namespace UE::UAF
 	inline const FUAFAnimNodePtr& FUAFAnimNode::GetFirstChild() const
 	{
 		return Children[0];
+	}
+	
+	inline FUAFAnimNode* FUAFAnimNode::GetParent() const
+	{
+		return Parent;
 	}
 
 	inline int32 FUAFAnimNode::GetNumChildren() const
@@ -330,6 +341,37 @@ namespace UE::UAF
 		constexpr bool bAddRef = false;
 		return FUAFAnimNodePtr(new AnimNodeType(UpdateContext, Forward<ArgTypes>(Args)...), bAddRef);
 	}
+
+
+	// Helper to manage inlined owned AnimNodes
+	template <class AnimNodeType>
+	class TUAFInlineAnimNode
+	{
+	public:
+		TUAFInlineAnimNode(FUAFAnimGraphUpdateContext& Context) :  Node(Context)
+		{
+			// Add a reference we never remove, so ref counted pointers will never delete this inline instance
+			Node.AddRef();
+		}
+		
+		AnimNodeType* Get()
+		{
+			return &Node;
+		}
+
+		AnimNodeType* operator-> ()
+		{
+			return &Node;
+		}
+		
+		const AnimNodeType* operator-> () const
+		{
+			return &Node;
+		}
+		
+	private:	
+		AnimNodeType Node;
+	};
 }
 
 #undef UE_API
