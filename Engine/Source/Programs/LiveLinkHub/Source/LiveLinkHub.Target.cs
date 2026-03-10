@@ -57,6 +57,7 @@ public class LiveLinkHubTarget : TargetRules
 
 			"LiveLinkDevice",
 			"LiveLinkUnrealDevice",
+			"LiveLinkKiProDevice",
 
 			"LiveLinkOpenVR",
 
