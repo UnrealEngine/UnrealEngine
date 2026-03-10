@@ -27,6 +27,22 @@ public:
 		return IconNameByType[static_cast<uint32>(DataLayerType)];
 	}
 
+	UE_DEPRECATED(5.4, "Use ResolveDataLayerInstanceNames instead")
+	static TArray<FName> ResolvedDataLayerInstanceNames(const UDataLayerManager* InDataLayerManager, const FWorldPartitionActorDesc* InActorDesc, const TArray<const FWorldDataLayersActorDesc*>& InWorldDataLayersActorDescs = TArray<const FWorldDataLayersActorDesc*>())
+	{
+		return ResolveDataLayerInstanceNames(InDataLayerManager, InActorDesc, InWorldDataLayersActorDescs).ToArray();
+	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
+	static bool ResolveRuntimeDataLayerInstanceNames(const UDataLayerManager* InDataLayerManager, const class FWorldPartitionActorDescView& InActorDescView, const FStreamingGenerationActorDescViewMap& ActorDescViewMap, TArray<FName>& OutRuntimeDataLayerInstanceNames) { return false; }
+
+	UE_DEPRECATED(5.4, "This function is no longer used")
+	static TArray<const FWorldDataLayersActorDesc*> FindWorldDataLayerActorDescs(const FStreamingGenerationActorDescViewMap& ActorDescViewMap) { return TArray<const FWorldDataLayersActorDesc*>(); }
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/**
 	 * Calls Callback for each data layer instance that an actor belongs to.
 	 *

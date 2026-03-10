@@ -165,6 +165,7 @@ private:
 
 	friend class UWorldPartition;
 	friend class AWorldDataLayers;
+	friend class UDataLayerSubsystem;
 	friend class UDataLayerInstanceWithAsset;
 	friend class UExternalDataLayerManager;
 	friend class UExternalDataLayerInstance;
