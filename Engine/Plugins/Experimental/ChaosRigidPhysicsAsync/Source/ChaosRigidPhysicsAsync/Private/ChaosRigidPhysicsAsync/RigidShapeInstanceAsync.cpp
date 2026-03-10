@@ -36,7 +36,11 @@ namespace Chaos::Rigids::Async
 			}
 			else if constexpr (std::is_same_v<GeometryType, UE::Physics::FCapsuleGeometry>)
 			{
-				ensureMsgf(false, TEXT("TODO"));
+				const float Radius = Geometry.GetRadius();
+				const float Length = Geometry.GetSegmentHalfLength() * 2;
+				FKSphylElem CapsuleElement = FKSphylElem(Radius, Length);
+				CapsuleElement.Center = FVector::Zero();
+				AggGeom.AddElement(CapsuleElement);
 			}
 			else if constexpr (std::is_same_v<GeometryType, UE::Physics::FConvexGeometry>)
 			{
@@ -103,6 +107,7 @@ namespace Chaos::Rigids::Async
 		using FImplicitTransformed = TImplicitObjectTransformed<FReal, 3>;
 		using FBoxGeometry = UE::Physics::FBoxGeometry;
 		using FSphereGeometry = UE::Physics::FSphereGeometry;
+		using FCapsuleGeometry = UE::Physics::FCapsuleGeometry;
 		using FAnyGeometry = UE::Physics::FAnyGeometry;
 
 		const FImplicitObject* ImplicitGeom = PerShapeData->GetGeometry();
@@ -124,6 +129,11 @@ namespace Chaos::Rigids::Async
 			case ImplicitObjectType::Box:
 			{
 				return FBoxGeometry(FVector3f(ImplicitGeom->GetObjectChecked<FImplicitBox3>().Extents()));
+			}
+			case ImplicitObjectType::Capsule:
+			{
+				const FImplicitCapsule3& Capsule = ImplicitGeom->GetObjectChecked<FImplicitCapsule3>();
+				return FCapsuleGeometry(Capsule.GetRadiusf(), Capsule.GetHeightf() / 2.0f);
 			}
 			default:
 			{
@@ -150,6 +160,12 @@ namespace Chaos::Rigids::Async
 			{
 				FImplicitBox3& Box = Geom->GetObjectChecked<FImplicitBox3>();
 				return FTransform3f(FVector3f(Box.Center()));
+			}
+			case ImplicitObjectType::Capsule:
+			{
+				FImplicitCapsule3& Capsule = Geom->GetObjectChecked<FImplicitCapsule3>();
+				FQuat4f Rotation = FQuat4f::FindBetween(FVector3f(0, 0, 1), Capsule.GetAxisf());
+				return FTransform3f(Rotation, Capsule.GetCenterf());
 			}
 			case ImplicitObjectType::Transformed:
 			{

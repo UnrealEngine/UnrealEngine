@@ -12,6 +12,7 @@ namespace Chaos::LowLevelTest
 {
 	using FSphereGeometry = UE::Physics::FSphereGeometry;
 	using FBoxGeometry = UE::Physics::FBoxGeometry;
+	using FCapsuleGeometry = UE::Physics::FCapsuleGeometry;
 	using FAnyGeometry = UE::Physics::FAnyGeometry;
 
 	template <typename ExpectedGeometryType, typename ActualGeometryType>
@@ -122,6 +123,52 @@ namespace Chaos::LowLevelTest
 			CHECK(AnyGeometry != Box0);
 			CHECK(AnyGeometry != Sphere0);
 			CHECK(AnyGeometry == Sphere1);
+		}
+	}
+
+	TEST_CASE("AnyGeometry: Capsule", "[Chaos][API][Geometry][unit]")
+	{
+		FBoxGeometry Box0(FVector3f(1, 2, 3));
+		FCapsuleGeometry Capsule0(1, 3);
+		FCapsuleGeometry Capsule1(2, 4);
+
+		SECTION("IsA")
+		{
+			FAnyGeometry AnyGeometry(Capsule0);
+			CHECK(AnyGeometry.IsA<FCapsuleGeometry>());
+			CHECK(!AnyGeometry.IsA<FBoxGeometry>());
+		}
+		SECTION("TryGet/Get")
+		{
+			FAnyGeometry AnyGeometry(Capsule0);
+			REQUIRE(AnyGeometry.TryGet<FCapsuleGeometry>() != nullptr);
+			CHECK(*AnyGeometry.TryGet<FCapsuleGeometry>() == Capsule0);
+			CHECK(AnyGeometry.Get<FCapsuleGeometry>() == Capsule0);
+			CHECK(AnyGeometry.TryGet<FBoxGeometry>() == nullptr);
+		}
+		SECTION("Visit")
+		{
+			FAnyGeometry AnyGeometry(Capsule0);
+			AnyGeometry.Visit([&Capsule0]<typename GeometryType>(const GeometryType& Geometry) { CheckGeometry(Capsule0, Geometry); });
+		}
+		SECTION("Comparison")
+		{
+			FAnyGeometry AnyGeometry(Capsule0);
+			CHECK(AnyGeometry == Capsule0);
+			CHECK(AnyGeometry != Capsule1);
+			CHECK(AnyGeometry != Box0);
+		}
+		SECTION("Assignment")
+		{
+			FAnyGeometry AnyGeometry(Box0);
+			AnyGeometry = Capsule0;
+			CHECK(AnyGeometry != Box0);
+			CHECK(AnyGeometry == Capsule0);
+			CHECK(AnyGeometry != Capsule1);
+			AnyGeometry = Capsule1;
+			CHECK(AnyGeometry != Box0);
+			CHECK(AnyGeometry != Capsule0);
+			CHECK(AnyGeometry == Capsule1);
 		}
 	}
 } // namespace Chaos::LowLevelTest
