@@ -1235,7 +1235,9 @@ void FMaterialInstanceEditor::NotifyPostChange( const FPropertyChangedEvent& Pro
 	// Rebuild the property window to account for the possibility that  
 	// the item changed was a static switch or function call parameter
 	UObject* PropertyClass = PropertyThatChanged->GetOwner<UObject>();
-	if(PropertyClass && (PropertyClass == UDEditorStaticSwitchParameterValue::StaticClass() || PropertyClass == FEditorParameterGroup::StaticStruct())
+	if(PropertyClass && (PropertyClass == UDEditorStaticSwitchParameterValue::StaticClass() || 
+		PropertyClass == FEditorParameterGroup::StaticStruct() || 
+		PropertyClass == FMaterialInstanceBasePropertyOverrides::StaticStruct())
 		&& MaterialEditorInstance->Parent && MaterialEditorInstance->SourceInstance )
 	{
 		// TODO: We need to hit this on MaterialLayerParam updates but only get notifications for their array elements changing, hence the overly generic test above

@@ -60,7 +60,6 @@ FMaterialInstanceParameterDetails::FMaterialInstanceParameterDetails(UMaterialEd
 	: MaterialEditorInstance(MaterialInstance)
 	, MaterialLayersFunctionsInstance(InMaterialLayersFunctionsInstance) 
 	, ShowHiddenDelegate(InShowHiddenDelegate)
-	, ValidationContext(new FMaterialEditorValidatorContext)
 {
 }
 
@@ -87,38 +86,23 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 	FName GroupsCategoryName = TEXT("ParameterGroups");
 	IDetailCategoryBuilder& GroupsCategory = DetailLayout.EditCategory(GroupsCategoryName, LOCTEXT("MICParamGroupsTitle", "Parameter Groups"));
 	
-	TWeakObjectPtr<UMaterialInterface> MaterialWeakPtr(MaterialEditorInstance->GetMaterialInterface());
-	TWeakPtr<FMaterialEditorValidatorContext> ValidationContextWeakPtr = ValidationContext;
-
-	// Insert optional validation warning row at the top of the category.
-	GroupsCategory.AddCustomRow(LOCTEXT("ValidationWarningRow", "Validation Warning"))
-	.WholeRowContent()
-	[
-		SNew(SWarningOrErrorBox)
-		.Visibility_Lambda([MaterialWeakPtr, ValidationContextWeakPtr]() -> EVisibility
+	FMaterialEditorValidatorContext ValidationContext;
+	// Properties are updated when a static switch is modified so need to run once per update
+	if (UMaterialEditorValidationSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMaterialEditorValidationSubsystem>())
+	{
+		const bool bWarn = !Subsystem->Validate(MaterialEditorInstance->GetMaterialInterface(), ValidationContext);
+		if (bWarn)
 		{
-			bool bWarn = false;
-			if (MaterialWeakPtr.IsValid())
-			{
-				if (UMaterialEditorValidationSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMaterialEditorValidationSubsystem>())
-				{
-					if (TSharedPtr<FMaterialEditorValidatorContext> ValidationContext = ValidationContextWeakPtr.Pin())
-					{
-						bWarn = !Subsystem->Validate(MaterialWeakPtr.Get(), *ValidationContext.Get());
-					}
-				}
-			}
-			return bWarn ? EVisibility::Visible : EVisibility::Collapsed;
-		})
-		.Message_Lambda([ValidationContextWeakPtr]() -> FText
-		{
-			if (TSharedPtr<FMaterialEditorValidatorContext> ValidationContext = ValidationContextWeakPtr.Pin())
-			{
-				return ValidationContext->Message;
-			}
-			return {};
-		})
-	];
+			// Insert optional validation warning row at the top of the category.
+			GroupsCategory.AddCustomRow(LOCTEXT("ValidationWarningRow", "Validation Warning"))
+			.WholeRowContent()
+			[
+				SNew(SWarningOrErrorBox)
+				.Visibility(EVisibility::Visible)
+				.Message(ValidationContext.Message)
+			];
+		}
+	}
 	
 	TSharedRef<IPropertyHandle> ParameterGroupsProperty = DetailLayout.GetProperty("ParameterGroups");
 	CreateGroupsWidget(ParameterGroupsProperty, GroupsCategory);
