@@ -41,6 +41,7 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #include "ShaderPipelineCache.h"
 #include "ShaderLibrary/EditorShaderCodeArchive.h"
 #include "ShaderLibrary/EditorShaderStableInfo.h"
+#include "ShaderLibrary/ShaderCodeLibraryInternal.h"
 #include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "ShaderLibrary/ShaderLibraryInstance.h"
 #include "String/ParseTokens.h"
@@ -252,7 +253,7 @@ namespace UE::ShaderLibrary::Private
 		bool OpenShaderCode(const FString& ShaderCodeDir, FString const& Library, int32 ChunkId, int32 Priority = 0);
 		void CloseShaderCode(const FString& ShaderCodeDir, FString const& Library, int32 ChunkId);
 		void ForEachShaderLibraryWithShaderMap(const FSHAHash& Hash, TFunctionRef<void(FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex)> InPerShaderMapCallback);
-		FShaderLibraryInstance* FindShaderLibraryForShaderMap(const FSHAHash& Hash, int32& OutShaderMapIndex);
+		FShaderLibraryInstance* FindShaderLibraryForShaderMap(const FSHAHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance = nullptr);
 		FShaderLibraryInstance* FindShaderLibraryForShader(const FSHAHash& Hash, int32& OutShaderIndex);
 		uint32 GetShaderCount();
 #if UE_SHADERLIB_WITH_INTROSPECTION
@@ -1345,13 +1346,13 @@ public:
 		}
 	}
 
-	FShaderLibraryInstance* FindShaderLibraryForShaderMap(const FSHAHash& Hash, int32& OutShaderMapIndex)
+	FShaderLibraryInstance* FindShaderLibraryForShaderMap(const FSHAHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance = nullptr)
 	{
 		FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
 
 		for (TTuple<FString, TUniquePtr<UE::ShaderLibrary::Private::FNamedShaderLibrary>>& NamedLibraryPair : NamedLibrariesStack)
 		{
-			FShaderLibraryInstance* Instance = NamedLibraryPair.Value->FindShaderLibraryForShaderMap(Hash, OutShaderMapIndex);
+			FShaderLibraryInstance* Instance = NamedLibraryPair.Value->FindShaderLibraryForShaderMap(Hash, OutShaderMapIndex, SkipLibraryInstance);
 			if (Instance)
 			{
 				return Instance;
@@ -2104,27 +2105,21 @@ public:
 			Invoke(Forward<F>(Func), LogicalName, *NamedShaderLibrary);
 		}
 	}
-};
 
-// Used to diagnose leaking references to shader map resources in FShaderMapResource_SharedCode::ReleaseRHI()
-void DiagnoseLeakingShaderMapResourceRefs(const FShaderMapResource_SharedCode* InResource)
-{
-	TArray<FString> LibsWithRefToResource;
-	FShaderLibrariesCollection::Impl->GatherShaderMapResourceReferences(InResource, LibsWithRefToResource);
-	FString Info;
-	for (const FString& Name : LibsWithRefToResource)
+	bool MoveShaderMapResourceOwnership(FShaderMapResource_SharedCode* Resource)
 	{
-		if (!Info.IsEmpty())
+		check(Resource);
+
+		// Find new shader library for this resource.
+		int32 NewShaderMapIndex = INDEX_NONE;
+		if (FShaderLibraryInstance* NewLibraryInstance = FindShaderLibraryForShaderMap(Resource->GetShaderMapHash(), NewShaderMapIndex, Resource->LibraryInstance))
 		{
-			Info += TEXT(", ");
+			Resource->AssignToNewShaderLibrary(NewLibraryInstance, NewShaderMapIndex);
+			return true;
 		}
-		Info += Name;
+		return false;
 	}
-	if (!Info.IsEmpty())
-	{
-		UE_LOG(LogShaderLibrary, Warning, TEXT("Leaking reference to shader map resource detected; Resource \"%s\" still referenced in: %s"), *InResource->GetFriendlyName(), *Info);
-	}
-}
+};
 
 static FSharedShaderCodeRequest OnSharedShaderCodeRequest;
 
@@ -2215,8 +2210,7 @@ void FShaderCodeLibrary::PreInit()
 {
 	// add a callback for opening later chunks
 	UE::ShaderLibrary::Private::OnPakFileMountedDelegateHandle = FCoreDelegates::GetOnPakFileMounted2().AddStatic(&FShaderLibraryPakFileMountedCallback);
-	//@lh-todo - Temporarily disabled until shadermap resources can be properly re-assigned to new shader libraries when others are unmounted
-	//UE::ShaderLibrary::Private::OnPakFileUnmountedDelegateHandle = FCoreDelegates::GetOnPakFileUnmounted().AddStatic(&FShaderLibraryPakFileUnmountedCallback);
+	UE::ShaderLibrary::Private::OnPakFileUnmountedDelegateHandle = FCoreDelegates::GetOnPakFileUnmounted().AddStatic(&FShaderLibraryPakFileUnmountedCallback);
 }
 
 void FShaderCodeLibrary::InitForRuntime(EShaderPlatform ShaderPlatform)
@@ -2290,11 +2284,11 @@ void FShaderCodeLibrary::Shutdown()
 		FCoreDelegates::GetOnPakFileMounted2().Remove(UE::ShaderLibrary::Private::OnPakFileMountedDelegateHandle);
 		UE::ShaderLibrary::Private::OnPakFileMountedDelegateHandle.Reset();
 	}
-	/*if (UE::ShaderLibrary::Private::OnPakFileUnmountedDelegateHandle.IsValid())
+	if (UE::ShaderLibrary::Private::OnPakFileUnmountedDelegateHandle.IsValid())
 	{
 		FCoreDelegates::GetOnPakFileUnmounted().Remove(UE::ShaderLibrary::Private::OnPakFileUnmountedDelegateHandle);
 		UE::ShaderLibrary::Private::OnPakFileUnmountedDelegateHandle.Reset();
-	}*/
+	}
 	if (UE::ShaderLibrary::Private::OnPluginMountedDelegateHandle.IsValid())
 	{
 		IPluginManager::Get().OnNewPluginMounted().Remove(UE::ShaderLibrary::Private::OnPluginMountedDelegateHandle);
@@ -2912,6 +2906,11 @@ void FShaderCodeLibrary::OpenPluginShaderLibrary(IPlugin& Plugin, bool bMonolith
 	}
 }
 
+bool FShaderCodeLibraryInternal::MoveShaderMapResourceOwnership(FShaderMapResource_SharedCode* Resource)
+{
+	return FShaderLibrariesCollection::Impl->MoveShaderMapResourceOwnership(Resource);
+}
+
 // FNamedShaderLibrary methods
 
 static void LogShaderLibraryInstanceState(const FShaderLibraryInstance* InLibraryInstance, const TCHAR* InLibraryName, const TCHAR* InStateInfo)
@@ -3000,6 +2999,63 @@ bool UE::ShaderLibrary::Private::FNamedShaderLibrary::OpenShaderCode(const FStri
 	return true;
 }
 
+// Singleton to defer the release of ShaderLibraryInstance components to the end of a frame.
+class FDeferredShaderLibraryInstanceDeleter
+{
+	FCriticalSection Lock;
+	FDelegateHandle OnEndFrameDelegateHandle;
+	TArray<FShaderLibraryInstancePriorityPair> ComponentsEnqueuedForRelease;
+
+	void OnEndFrame()
+	{
+		checkf(IsInGameThread(), TEXT("Shader library instances must be released on the game thread"));
+		FScopeLock ScopeLock(&Lock);
+
+		// Reset the container. This will flush the delete operations.
+		ComponentsEnqueuedForRelease.Reset();
+
+		// Remove OnEndFrame delegate handle to avoid being invoked in further frames
+		if (OnEndFrameDelegateHandle.IsValid())
+		{
+			if (FCoreDelegates::OnEndFrame.Remove(OnEndFrameDelegateHandle))
+			{
+				OnEndFrameDelegateHandle.Reset();
+			}
+			else
+			{
+				UE_LOG(LogShaderLibrary, Warning, TEXT("Failed to remove `OnEndFrame` delegate to release shader library instances"));
+			}
+		}
+	}
+
+	void RegisterDelegate()
+	{
+		if (!OnEndFrameDelegateHandle.IsValid())
+		{
+			OnEndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FDeferredShaderLibraryInstanceDeleter::OnEndFrame);
+		}
+	}
+
+	FDeferredShaderLibraryInstanceDeleter() = default;
+
+public:
+	FDeferredShaderLibraryInstanceDeleter(const FDeferredShaderLibraryInstanceDeleter&) = delete;
+	FDeferredShaderLibraryInstanceDeleter& operator = (const FDeferredShaderLibraryInstanceDeleter&) = delete;
+
+	void EnqueueRelease(FShaderLibraryInstancePriorityPair&& Component)
+	{
+		FScopeLock ScopeLock(&Lock);
+		RegisterDelegate();
+		ComponentsEnqueuedForRelease.Add(MoveTemp(Component));
+	}
+
+	static FDeferredShaderLibraryInstanceDeleter& Get()
+	{
+		static FDeferredShaderLibraryInstanceDeleter Instance;
+		return Instance;
+	}
+};
+
 void UE::ShaderLibrary::Private::FNamedShaderLibrary::CloseShaderCode(const FString& ShaderCodeDir, FString const& Library, int32 ChunkId)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
@@ -3012,6 +3068,9 @@ void UE::ShaderLibrary::Private::FNamedShaderLibrary::CloseShaderCode(const FStr
 			if (LibraryInstance->Library->GetName() == Library && LibraryInstance->GetChunkId() == ChunkId)
 			{
 				LogShaderLibraryInstanceState(LibraryInstance, *Library, TEXT("Released"));
+
+				// Defer the actual deletion of the shader library instance to the end of a frame, since some RHI resources might still hold on to their shaders in the current frame.
+				FDeferredShaderLibraryInstanceDeleter::Get().EnqueueRelease(MoveTemp(Components[Index]));
 
 				// Remove component. Ensure we preserve the order since non-IAD components need to be iterated before IAD components.
 				Components.RemoveAt(Index);
@@ -3039,17 +3098,20 @@ void UE::ShaderLibrary::Private::FNamedShaderLibrary::ForEachShaderLibraryWithSh
 	}
 }
 
-FShaderLibraryInstance* UE::ShaderLibrary::Private::FNamedShaderLibrary::FindShaderLibraryForShaderMap(const FSHAHash& Hash, int32& OutShaderMapIndex)
+FShaderLibraryInstance* UE::ShaderLibrary::Private::FNamedShaderLibrary::FindShaderLibraryForShaderMap(const FSHAHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance)
 {
 	FRWScopeLock ReadLock(ComponentsMutex, SLT_ReadOnly);
 
 	for (const FShaderLibraryInstancePriorityPair& Instance : Components)
 	{
-		const int32 ShaderMapIndex = Instance.Value->Library->FindShaderMapIndex(Hash);
-		if (ShaderMapIndex != INDEX_NONE)
+		if (Instance.Value.Get() != SkipLibraryInstance)
 		{
-			OutShaderMapIndex = ShaderMapIndex;
-			return Instance.Value.Get();
+			const int32 ShaderMapIndex = Instance.Value->Library->FindShaderMapIndex(Hash);
+			if (ShaderMapIndex != INDEX_NONE)
+			{
+				OutShaderMapIndex = ShaderMapIndex;
+				return Instance.Value.Get();
+			}
 		}
 	}
 	return nullptr;

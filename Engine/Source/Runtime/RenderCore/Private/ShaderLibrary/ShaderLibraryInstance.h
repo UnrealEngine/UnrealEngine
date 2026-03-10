@@ -43,7 +43,10 @@ public:
 
 	TRefCountPtr<FShaderMapResource_SharedCode> AddResource(int32 ShaderMapIndex, FArchive* Ar);
 
-	bool TryRemoveResource(FShaderMapResource_SharedCode* Resource);
+	/** Tries to insert the specified shadermap resource into this library instance. */
+	bool TryInsertResource(FShaderMapResource_SharedCode* Resource);
+
+	bool TryRemoveResource(FShaderMapResource_SharedCode* Resource, bool bForceRemoval = false);
 
 	TRefCountPtr<FRHIShader> GetOrCreateShader(int32 ShaderIndex, bool bRequired = true);
 

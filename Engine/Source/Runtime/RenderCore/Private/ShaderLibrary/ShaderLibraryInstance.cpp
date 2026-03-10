@@ -13,6 +13,7 @@
 #include "ProfilingDebugging/DiagnosticTable.h"
 #include "RHIShaderLibrary.h"
 #include "ShaderCodeArchive.h"
+#include "ShaderLibrary/ShaderCodeLibraryInternal.h"
 #include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "UObject/NameTypes.h"
 
@@ -90,18 +91,40 @@ FShaderLibraryInstance* FShaderLibraryInstance::Create(EShaderPlatform InShaderP
 
 FShaderLibraryInstance::~FShaderLibraryInstance()
 {
+	// Ensure RHI shaders are no longer used before attempting to move them to a new shader library instance
+	checkf(IsInGameThread(), TEXT("Shader library closure is expected to happen only on the game thread, at the \'top\' of the pipeline"));
+	FlushRenderingCommands();
+
 	// release RHI resources on all of the resources (note: this has nothing to do with their own lifetime and refcount)
 	for (FShaderMapResource_SharedCode* Resource : Resources)
 	{
 		if (Resource)
 		{
-			BeginReleaseResource(Resource);
+			const int32 NumRefs = Resource->GetNumRefs();
+			if (NumRefs > 0)
+			{
+				// Try to find new shader library instance to take ownership
+				if (!FShaderCodeLibraryInternal::MoveShaderMapResourceOwnership(Resource))
+				{
+					UE_LOG(LogShaderLibrary, Warning, TEXT("Failed to move shadermap resource '%s' (ShaderMapIndex=%d, Owner='%s') to a new library instance, but its resource is still referenced (Refcount=%d)."),
+						*LexToString(Resource->GetShaderMapHash()), Resource->ShaderMapIndex, *Resource->GetOwnerName().ToString(), NumRefs);
+
+					// If no new shader library was found, something is still holding on to this resource which it shouldn't.
+					// If the reference was leaked, we'll only see the warning above. Otherwise, we'll see another warning or failure later on.
+					// Either way, this resource must be released or it could attempt to create shaders from a library that's being destroyed.
+					BeginReleaseResource(Resource);
+				}
+			}
+			else
+			{
+				BeginReleaseResource(Resource);
+			}
 		}
 	}
 
-	// if rendering thread is active, the actual teardown may happen later, so flush the rendering commands here
-	checkf(IsInGameThread(), TEXT("Shader library closure is expected to happen only on the game thread, at the \'top\' of the pipeline"));
-	FlushRenderingCommands();	// this will also flush pending deletes
+	// if rendering thread is active, the actual teardown may happen later, so flush the rendering commands here.
+	// this will also flush pending deletes
+	FlushRenderingCommands();
 
 	Library->Teardown();
 	DEC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, GetSizeBytes());
@@ -235,16 +258,48 @@ TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::AddResource(
 	return OutResource;
 }
 
-bool FShaderLibraryInstance::TryRemoveResource(FShaderMapResource_SharedCode* Resource)
+bool FShaderLibraryInstance::TryInsertResource(FShaderMapResource_SharedCode* InResource)
 {
-	FRWScopeLock Locker(ResourceLock, SLT_Write);
+	check(InResource);
+	check(InResource->LibraryInstance == this);
 
-	if (Resource->GetNumRefs() == 0)
+	// Check if this entry is already occupied
 	{
+		FRWScopeLock Locker(ResourceLock, SLT_ReadOnly);
+		check(InResource->ShaderMapIndex < Resources.Num());
+		if (Resources[InResource->ShaderMapIndex] != nullptr)
+		{
+			return false;
+		}
+	}
+
+	// Insert resource entry
+	{
+		FRWScopeLock Locker(ResourceLock, SLT_Write);
+		// Check again since the slot might have been lost between the previous read-lock and this write-lock.
+		if (Resources[InResource->ShaderMapIndex] != nullptr)
+		{
+			return false;
+		}
+		Resources[InResource->ShaderMapIndex] = InResource;
+	}
+
+	return true;
+}
+
+bool FShaderLibraryInstance::TryRemoveResource(FShaderMapResource_SharedCode* Resource, bool bForceRemoval)
+{
+	if (Resource->GetNumRefs() == 0 || bForceRemoval)
+	{
+		FRWScopeLock Locker(ResourceLock, SLT_Write);
+
+		// If this resource is not registered in this library instance, it must have been transferred from another library for a slot that was already occupied
 		const int32 ShaderMapIndex = Resource->ShaderMapIndex;
-		check(Resources[ShaderMapIndex] == Resource);
-		Resources[ShaderMapIndex] = nullptr;
-		return true;
+		if (Resources[ShaderMapIndex] == Resource)
+		{
+			Resources[ShaderMapIndex] = nullptr;
+			return true;
+		}
 	}
 
 	// Another thread found the resource after ref-count was decremented to zero

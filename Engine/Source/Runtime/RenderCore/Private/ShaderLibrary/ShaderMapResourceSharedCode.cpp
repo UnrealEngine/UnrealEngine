@@ -79,6 +79,43 @@ FSHAHash FShaderMapResource_SharedCode::GetShaderMapHash() const
 	return LibraryInstance->Library->GetShaderMapHash(ShaderMapIndex);
 }
 
+void FShaderMapResource_SharedCode::AssignToNewShaderLibrary(FShaderLibraryInstance* NewLibraryInstance, int32 NewShaderMapIndex)
+{
+	const int32 OldShaderMapIndex = this->ShaderMapIndex;
+	FShaderLibraryInstance* OldLibraryInstance = this->LibraryInstance;
+
+	if (NewLibraryInstance == OldLibraryInstance)
+	{
+		checkf(NewShaderMapIndex == OldShaderMapIndex, TEXT("Shader library assignment to shadermap resource is unchanged, but shadermap indices don't match: Old(%d) != New(%d)"), OldShaderMapIndex, NewShaderMapIndex);
+		return;
+	}
+
+	// Release references to old RHI shaders in resource
+	ReleaseRHIShadersFromLibrary();
+
+	// Remove shadermap entry from old library
+	OldLibraryInstance->TryRemoveResource(this, /*bForceRemoval:*/ true);
+
+	// Set reference to new shader library in resource
+	this->LibraryInstance = NewLibraryInstance;
+	this->ShaderMapIndex = NewShaderMapIndex;
+
+	// Try to insert the new resource. If the specified slot is already occupied, the resource is considered detached from the library and we skip removing it in FShaderLibraryInstance::TryRemoveResource().
+	// Such resources will only live for as long as they are still in use and the shader library does not keep it cached as another resource has taken that spot.
+	const bool bIsResourceAttached = NewLibraryInstance->TryInsertResource(this);
+
+	UE_LOGF(LogShaderLibrary, Verbose, "Moved shadermap '%ls' (Refcount=%d, Owner='%ls') from '%ls' (Index=%d) to '%ls' (Index=%d) with %hs resource"
+		, *LexToString(this->GetShaderMapHash())
+		, this->GetNumRefs()
+		, *this->GetOwnerName().ToString()
+		, *OldLibraryInstance->Library->GetName()
+		, OldShaderMapIndex
+		, *NewLibraryInstance->Library->GetName()
+		, NewShaderMapIndex
+		, bIsResourceAttached ? "attached" : "detached"
+	);
+}
+
 void FShaderMapResource_SharedCode::ReleasePreloadedShaderCode(int32 ShaderIndex)
 {
 	SCOPED_LOADTIMER(FShaderMapResource_SharedCode_InitRHI);	// part of shader initialization in a way
@@ -118,9 +155,7 @@ void FShaderMapResource_SharedCode::PreloadShaderMap(FGraphEventArray& OutComple
 	}
 }
 
-void DiagnoseLeakingShaderMapResourceRefs(const FShaderMapResource_SharedCode* InResource);
-
-void FShaderMapResource_SharedCode::ReleaseRHI()
+void FShaderMapResource_SharedCode::ReleaseRHIShadersFromLibrary()
 {
 	if (LibraryInstance && ensureMsgf(LibraryInstance->Library, TEXT("LibraryInstance->Library pointer is expected to be valid as long as library's FShaderMapResource are alive.")))
 	{
@@ -164,15 +199,23 @@ void FShaderMapResource_SharedCode::ReleaseRHI()
 	bEntireShaderMapPreloaded = false;
 
 	FShaderMapResource::ReleaseRHI();
+}
+
+void FShaderMapResource_SharedCode::ReleaseRHI()
+{
+	ReleaseRHIShadersFromLibrary();
 
 	if (GetNumRefs() > 0)
 	{
-		// There shouldn't be any references left to this resource at this point. Diagnose what shader libraries are still holding a reference to this shader map resource.
-		DiagnoseLeakingShaderMapResourceRefs(this);
-
-		ensureMsgf(false, TEXT("FShaderMapResource_SharedCode::ReleaseRHI is still referenced (Num of references %d, owner %s). Invoking OnSharedShaderMapResourceExplicitRelease delegate."), GetNumRefs(), *GetOwnerName().ToString());
-		UE_LOG(LogShaderLibrary, Warning, TEXT("FShaderMapResource_SharedCode::ReleaseRHI is still referenced (Num of references %d, owner %s). Invoking OnSharedShaderMapResourceExplicitRelease delegate."),
-			GetNumRefs(), *GetOwnerName().ToString());
+		// Only print the shadermap index, not the hash since we cannot access it from the library anymore
+		ensureMsgf(false, TEXT("FShaderMapResource_SharedCode::ReleaseRHI is still referenced (Refcount=%d, Owner='%s')"), GetNumRefs(), *GetOwnerName().ToString());
+		UE_LOGF(LogShaderLibrary, Warning, "FShaderMapResource_SharedCode::ReleaseRHI is still referenced (Refcount=%d, ShaderMapHash='%ls', ShaderMapIndex=%d, Library='%ls', Owner='%ls')"
+			, GetNumRefs()
+			, LibraryInstance ? *LexToString(GetShaderMapHash()) : TEXT("<Null>")
+			, ShaderMapIndex
+			, LibraryInstance ? *LibraryInstance->Library->GetName() : TEXT("<Null>")
+			, *GetOwnerName().ToString()
+		);
 
 		// Invoke delegate to notify shader map resource needs to be forced released
 		OnSharedShaderMapResourceExplicitRelease.ExecuteIfBound(this);

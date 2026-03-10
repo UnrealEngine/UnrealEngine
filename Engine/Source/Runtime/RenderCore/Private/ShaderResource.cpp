@@ -487,15 +487,17 @@ void FShaderMapResource::Release()
 
 void FShaderMapResource::ReleaseShaders()
 {
-	if (RHIShaders)
+	if (bAtLeastOneRHIShaderCreated)
 	{
+		// Note that this function must not reset the RHIShaders pointer nor NumRHIShaders. This will be destroyed automatically in the destructor.
+		// This function could also be used by a subclass to releases its RHI shaders to allow them to be re-created after they have been moved to a new shader library when the old one was unmounted.
 		FScopeLock ScopeLock(&RHIShadersCreationGuard);
 
 		int NumReleaseShaders = 0;
 
 		for (uint32 Idx = 0; Idx < NumRHIShaders; ++Idx)
 		{
-			if (FRHIShader* Shader = RHIShaders[Idx].load(std::memory_order_acquire))
+			if (FRHIShader* Shader = ExchangeShader(Idx, nullptr))
 			{
 				Shader->Release();
 				NumReleaseShaders++;
@@ -508,14 +510,11 @@ void FShaderMapResource::ReleaseShaders()
 		CsvStatNumShadersCreated->Sub(NumReleaseShaders);
 #endif
 
-		RHIShaders = nullptr;
-		NumRHIShaders = 0;
-		if (bAtLeastOneRHIShaderCreated)
 		{
 			DEC_DWORD_STAT(STAT_Shaders_NumShaderMapsUsedForRendering);
 
 #if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING) 
-			if(CsvStatNumShaderMapsUsedForRendering == nullptr)
+			if (CsvStatNumShaderMapsUsedForRendering == nullptr)
 			{
 				CsvStatNumShaderMapsUsedForRendering = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("NumShaderMapsUsedForRendering"), CSV_CATEGORY_INDEX(Shaders));
 			}

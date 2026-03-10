@@ -471,7 +471,14 @@ protected:
 
 	virtual bool TryRelease() { return true; }
 
+	/** Releases all RHI shaders. This retains the internal array so that new RHI shaders can be created again, for example when a shadermap resource is being transferred to a new shader library instance. */
 	RENDERCORE_API void ReleaseShaders();
+
+	/** Exchanges an RHI shader. This is meant to be used by a shadermap resource that is transferred to a new shader library instance. */
+	inline FRHIShader* ExchangeShader(int32 ShaderIndex, FRHIShader* Shader)
+	{
+		return RHIShaders[ShaderIndex].exchange(Shader, std::memory_order_acquire);
+	}
 
 private:
 

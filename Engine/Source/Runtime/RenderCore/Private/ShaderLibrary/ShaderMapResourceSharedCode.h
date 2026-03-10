@@ -10,6 +10,8 @@
 
 class FShaderMapResource_SharedCode final : public FShaderMapResource
 {
+	void ReleaseRHIShadersFromLibrary();
+
 public:
 	FShaderMapResource_SharedCode(class FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex);
 	virtual ~FShaderMapResource_SharedCode();
@@ -36,6 +38,9 @@ public:
 	virtual int32 GetLibraryShaderIndex(int32 ShaderIndex) const override;
 	virtual uint32 GetShaderSizeBytes(int32 ShaderIndex) const override;
 	virtual FSHAHash GetShaderMapHash() const override;
+
+	// Assigns this resource to the new shader library with its new shadermap index. See FShaderLibrariesCollection::MoveShaderMapResourceOwnership().
+	void AssignToNewShaderLibrary(FShaderLibraryInstance* NewLibraryInstance, int32 NewShaderMapIndex);
 
 	class FShaderLibraryInstance* LibraryInstance;
 	int32 ShaderMapIndex;
