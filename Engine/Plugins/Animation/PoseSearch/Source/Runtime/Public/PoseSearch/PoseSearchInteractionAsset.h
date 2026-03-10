@@ -9,33 +9,33 @@
 
 #define UE_API POSESEARCH_API
 
-USTRUCT(Experimental)
+USTRUCT(Experimental, BlueprintType)
 struct FPoseSearchInteractionAssetItem
 {
 	GENERATED_BODY()
 
 	// associated aniamtion for this FPoseSearchInteractionAssetItem
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	TObjectPtr<UAnimationAsset> Animation;
 
 	// associated role for this FPoseSearchInteractionAssetItem
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FName Role;
 
 	// relative weight to the other FPoseSearchInteractionAssetItem::WarpingWeightRotation(s) defining which character will be rotated while warping
 	// 0 - the associated character to this item will move fully to compensate the warping errors
 	// > 0 && all the other FPoseSearchInteractionAssetItem::WarpingWeightTranslation as zero, and the associated character will not move
-	UPROPERTY(EditAnywhere, Category = "Warping", meta = (ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Warping", meta = (ClampMin = "0", ClampMax = "1"))
 	float WarpingWeightRotation = 0.5f;
 
 	// relative weight to the other FPoseSearchInteractionAssetItem::WarpingWeightTranslation(s) defining which character will be translated while warping
 	// 0 - the associated character to this item will move fully to compensate the warping errors
 	// > 0 && all the other FPoseSearchInteractionAssetItem::WarpingWeightTranslation as zero, and the associated character will not move
-	UPROPERTY(EditAnywhere, Category = "Warping", meta = (ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Warping", meta = (ClampMin = "0", ClampMax = "1"))
 	float WarpingWeightTranslation = 0.5f;
 
 	// offset from the origin
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FTransform Origin = FTransform::Identity;
 
 #if WITH_EDITORONLY_DATA
@@ -50,19 +50,19 @@ class UPoseSearchInteractionAsset : public UMultiAnimAsset
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Settings")
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	TArray<FPoseSearchInteractionAssetItem> Items;
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0", ClampMax = "1"))
 	float WarpingBankingWeight = 0.f;
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0", ClampMax = "1"))
 	float MinimalTranslationWeight = 0.f;
 
-public:
 #if WITH_EDITORONLY_DATA
 
-	UPROPERTY(Transient, EditAnywhere, Category = "Debug", meta = (EditCondition=bEnableDebugWarp, EditConditionHides))
+	UPROPERTY(Transient, BlueprintReadWrite, Category = "Debug", meta = (EditCondition=bEnableDebugWarp, EditConditionHides))
 	TArray<FTransform> DebugWarpOffsets;
 
 	// used to test warping: 0 - no warping applied, 1 - full warping/alignment applied
@@ -70,14 +70,14 @@ public:
 	// UMultiAnimAsset::GetOrigin() definition and warped accordingly with CalculateWarpTransforms
 	// following the rotation and translation weights defined in Items::WarpingWeightRotation and
 	// Items::WarpingWeightTranslation as relative weights between the Items (they'll be normalized at runtime)
-	UPROPERTY(Transient, EditAnywhere, Category = "Debug", meta = (ClampMin = "0", ClampMax = "1", EditCondition=bEnableDebugWarp, EditConditionHides))
+	UPROPERTY(Transient, BlueprintReadWrite, Category = "Debug", meta = (ClampMin = "0", ClampMax = "1", EditCondition=bEnableDebugWarp, EditConditionHides))
 	float DebugWarpAmount = 0.f;
 
 	// useful to test TimeOffset
-	UPROPERTY(Transient, EditAnywhere, Category = "Debug", meta = (ClampMin = "0", EditCondition=bEnableDebugWarp, EditConditionHides))
+	UPROPERTY(Transient, BlueprintReadWrite, Category = "Debug", meta = (ClampMin = "0", EditCondition=bEnableDebugWarp, EditConditionHides))
 	float DebugTimeOffset = 0.f;
 
-	UPROPERTY(Transient, EditAnywhere, Category = "Debug")
+	UPROPERTY(Transient, BlueprintReadWrite, Category = "Debug")
 	bool bEnableDebugWarp = false;
 #endif // WITH_EDITORONLY_DATA
 

@@ -10,48 +10,71 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchAssetSamplerLibrary)
 
-FPoseSearchAssetSamplerPose UPoseSearchAssetSamplerLibrary::SamplePose(const UAnimInstance* AnimInstance, const FPoseSearchAssetSamplerInput Input)
+FPoseSearchAssetSamplerPose UPoseSearchAssetSamplerLibrary::SamplePose(const FPoseSearchAssetSamplerInput Input, const UAnimInstance* AnimInstance)
 {
-	FPoseSearchAssetSamplerPose AssetSamplerPose;
 	using namespace UE::PoseSearch;
 	if (!Input.Animation)
 	{
 		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::SamplePose invalid Input.Animation"));
+		return FPoseSearchAssetSamplerPose();
 	}
-	else if (!AnimInstance)
-	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::SamplePose invalid AnimInstance"));
-	}
-	else if (Input.bMirrored && !Input.MirrorDataTable)
+	
+	if (Input.bMirrored && !Input.MirrorDataTable)
 	{
 		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::SamplePose unable to mirror the pose from %s at time %f because of invalid MirrorDataTable"), *Input.Animation->GetName(), Input.AnimationTime);
+		return FPoseSearchAssetSamplerPose();
 	}
-	else
+
+	if (AnimInstance)
 	{
-		const FBoneContainer& BoneContainer = AnimInstance->GetRequiredBonesOnAnyThread();
-
-		FMemMark Mark(FMemStack::Get());
-
-		bool bPreProcessRootTransform = true;
-		const FAnimationAssetSampler Sampler(Input.Animation, Input.RootTransformOrigin, Input.BlendParameters, Input.RootTransformSamplingRate, bPreProcessRootTransform);
-
-		FBlendedCurve Curve;
-		FCompactPose Pose;
-		Pose.SetBoneContainer(&BoneContainer);
-
-		Sampler.ExtractPose(Input.AnimationTime, Pose, Curve);
-		AssetSamplerPose.RootTransform = Sampler.ExtractRootTransform(Input.AnimationTime);
-
-		if (Input.bMirrored)
-		{
-			const FMirrorDataCache MirrorDataCache(Input.MirrorDataTable, BoneContainer);
-			MirrorDataCache.MirrorPose(Pose);
-			AssetSamplerPose.RootTransform = MirrorDataCache.MirrorTransform(AssetSamplerPose.RootTransform);
-		}
-
-		AssetSamplerPose.Pose.CopyBonesFrom(Pose);
-		AssetSamplerPose.ComponentSpacePose.InitPose(AssetSamplerPose.Pose);
+		return SamplePose(AnimInstance->GetRequiredBonesOnAnyThread(), Input);
 	}
+	
+	const USkeleton* Skeleton = Input.Animation->GetSkeleton();
+	TArray<uint16> BoneIndices;
+
+	const int32 NumBones = Skeleton->GetReferenceSkeleton().GetNum();
+	BoneIndices.SetNum(NumBones);
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+	{
+		BoneIndices[BoneIndex] = BoneIndex;
+	}
+
+	FBoneContainer BoneContainer;
+	BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Skeleton);
+
+	return SamplePose(BoneContainer, Input);
+}
+
+FPoseSearchAssetSamplerPose UPoseSearchAssetSamplerLibrary::SamplePose(const FBoneContainer& BoneContainer, const FPoseSearchAssetSamplerInput Input)
+{
+	using namespace UE::PoseSearch;
+
+	FMemMark Mark(FMemStack::Get());
+
+	bool bPreProcessRootTransform = true;
+	const FAnimationAssetSampler Sampler(Input.Animation, Input.RootTransformOrigin, Input.BlendParameters, Input.RootTransformSamplingRate, bPreProcessRootTransform, false);
+
+	FPoseSearchAssetSamplerPose AssetSamplerPose;
+	AssetSamplerPose.BoneContainer = BoneContainer;
+
+	FBlendedCurve Curve;
+	FCompactPose Pose;
+	Pose.SetBoneContainer(&AssetSamplerPose.BoneContainer);
+	Sampler.ExtractPose(Input.AnimationTime, Pose, Curve);
+	AssetSamplerPose.RootTransform = Sampler.ExtractRootTransform(Input.AnimationTime);
+
+	if (Input.bMirrored)
+	{
+		const FMirrorDataCache MirrorDataCache(Input.MirrorDataTable, AssetSamplerPose.BoneContainer);
+		MirrorDataCache.MirrorPose(Pose);
+		AssetSamplerPose.RootTransform = MirrorDataCache.MirrorTransform(AssetSamplerPose.RootTransform);
+	}
+
+	AssetSamplerPose.Pose.CopyBonesFrom(Pose);
+	AssetSamplerPose.ComponentSpacePose.InitPose(AssetSamplerPose.Pose);
+	check(AssetSamplerPose.ComponentSpacePose.GetPose().IsValid());
+
 	return AssetSamplerPose;
 }
 

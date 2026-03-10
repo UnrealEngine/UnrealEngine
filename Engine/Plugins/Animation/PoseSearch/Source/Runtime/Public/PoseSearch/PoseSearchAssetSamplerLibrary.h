@@ -49,7 +49,31 @@ struct FPoseSearchAssetSamplerPose
 {
 	GENERATED_BODY()
 
+	FPoseSearchAssetSamplerPose() = default;
+
+	FPoseSearchAssetSamplerPose(const FPoseSearchAssetSamplerPose& Other)
+	: RootTransform(Other.RootTransform)
+	, BoneContainer(Other.BoneContainer)
+	, Pose(Other.Pose)
+	, Curve(Other.Curve)
+	, ComponentSpacePose(Other.ComponentSpacePose)
+	{
+		Pose.SetBoneContainer(&BoneContainer);
+		const_cast<FCompactHeapPose&>(ComponentSpacePose.GetPose()).SetBoneContainer(&BoneContainer);
+	}
+
+	FPoseSearchAssetSamplerPose& operator=(const FPoseSearchAssetSamplerPose& Other)
+	{
+		if (this != &Other)
+		{
+			this->~FPoseSearchAssetSamplerPose();
+			new(this) FPoseSearchAssetSamplerPose(Other);
+		}
+		return *this;
+	}
+
 	FTransform RootTransform = FTransform::Identity;
+	FBoneContainer BoneContainer;
 	FCompactHeapPose Pose;
 	FBlendedHeapCurve Curve;
 	// @todo: add Attribute(s)
@@ -72,8 +96,10 @@ class UPoseSearchAssetSamplerLibrary : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
-	static UE_API FPoseSearchAssetSamplerPose SamplePose(const UAnimInstance* AnimInstance, const FPoseSearchAssetSamplerInput Input);
+	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe, AdvancedDisplay = "AnimInstance"))
+	static UE_API FPoseSearchAssetSamplerPose SamplePose(const FPoseSearchAssetSamplerInput Input, const UAnimInstance* AnimInstance = nullptr);
+
+	static UE_API FPoseSearchAssetSamplerPose SamplePose(const FBoneContainer& BoneContainer, const FPoseSearchAssetSamplerInput Input);
 
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
 	static UE_API FTransform GetTransformByName(UPARAM(ref) FPoseSearchAssetSamplerPose& AssetSamplerPose, FName BoneName, EPoseSearchAssetSamplerSpace Space = EPoseSearchAssetSamplerSpace::World);
