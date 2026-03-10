@@ -349,6 +349,129 @@ bool UBlueprintGraphEditor::RemoveGraphOutputParameter(FName OutputName)
 	return true;
 }
 
+void UBlueprintGraphEditor::ListLocalVariableNames(TArray<FString>& OutLocalVariableNames) const
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	if(!FBlueprintEditorUtils::DoesSupportLocalVariables(Graph))
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Graph does not support locals {GraphName}", Graph->GetPathName());
+		return;
+	}
+
+	TArray<UK2Node_FunctionEntry*> EntryNodes;
+	Graph->GetNodesOfClass(EntryNodes);
+
+	// There should always be an entry node in the function graph
+	if(EntryNodes.Num() == 0)
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Function graph is malformed - has no entry nodes {GraphName}", Graph->GetPathName());
+		return;
+	}
+				
+	UK2Node_FunctionEntry* FuncEntry = EntryNodes[0];
+	for (const FBPVariableDescription& LocalVar : FuncEntry->LocalVariables)
+	{
+		OutLocalVariableNames.Add(LocalVar.VarName.ToString());
+	}
+}
+
+TOptional<FEdGraphPinType> UBlueprintGraphEditor::GetLocalVariableType(const FString& LocalVariableName) const
+{
+	if(!IsValid())
+	{
+		return {};
+	}
+
+	if(!FBlueprintEditorUtils::DoesSupportLocalVariables(Graph))
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Graph does not support locals {GraphName}", Graph->GetPathName());
+		return {};
+	}
+	
+	const FBPVariableDescription* VariableDescription = FBlueprintEditorUtils::FindLocalVariable(Blueprint, Graph, FName(*LocalVariableName));
+	if(!VariableDescription)
+	{
+		UE_LOGFMT(LogBlueprint, Warning, "No local {LocalName} found in {GraphName}", LocalVariableName, Graph->GetPathName());
+		return {};
+	}
+
+	return VariableDescription->VarType;
+}
+
+TOptional<FString> UBlueprintGraphEditor::GetLocalVariableDefaultValue(const FString& LocalVariableName) const
+{
+	if(!IsValid())
+	{
+		return {};
+	}
+
+	if(!FBlueprintEditorUtils::DoesSupportLocalVariables(Graph))
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Graph does not support locals {GraphName}", Graph->GetPathName());
+		return {};
+	}
+	
+	const FBPVariableDescription* VariableDescription = FBlueprintEditorUtils::FindLocalVariable(Blueprint, Graph, FName(*LocalVariableName));
+	if(!VariableDescription)
+	{
+		UE_LOGFMT(LogBlueprint, Warning, "No local {LocalName} found in {GraphName}", LocalVariableName, Graph->GetPathName());
+		return {};
+	}
+
+	return VariableDescription->DefaultValue;
+}
+
+bool UBlueprintGraphEditor::SetLocalVariableDefaultValue(const FString& LocalVariableName, const FString& NewDefaultValue)
+{
+	if(!IsValid())
+	{
+		return false;
+	}
+
+	if(!FBlueprintEditorUtils::DoesSupportLocalVariables(Graph))
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Graph does not support locals {GraphName}", Graph->GetPathName());
+		return false;
+	}
+	
+	FName PropertyAsName(*LocalVariableName);
+	FBPVariableDescription* VariableDescription = FBlueprintEditorUtils::FindLocalVariable(Blueprint, Graph, PropertyAsName);
+	if(!VariableDescription)
+	{
+		UE_LOGFMT(LogBlueprint, Warning, "No local {LocalName} found in {GraphName}", LocalVariableName, Graph->GetPathName());
+		return false;
+	}
+
+	// we have to get the underlying property, which may require a skeleton compile:
+	const FProperty* VariableProperty = FindLocalByName(PropertyAsName);
+	if(!VariableProperty)
+	{
+		UE_LOGFMT(LogBlueprint, Error, "No backign property found for {LocalName} found in {GraphName} - possibly missing skeleton compile", LocalVariableName, Graph->GetPathName());
+		return false;
+	}
+
+	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+	void* PropertyOnScope =  VariableProperty->AllocateAndInitializeValue();
+	ON_SCOPE_EXIT
+	{
+		VariableProperty->DestroyAndFreeValue(PropertyOnScope);
+	};
+	constexpr EPropertyPortFlags ImportTextPortFlags = EPropertyPortFlags::PPF_SerializedAsImportText;
+	const TCHAR* Result = VariableProperty->ImportText_Direct(*NewDefaultValue, PropertyOnScope, nullptr, ImportTextPortFlags, GLog);
+	if(Result == nullptr)
+	{
+		return false;
+	}
+
+	// the value imported correctly, lets store it:
+	VariableDescription->DefaultValue = NewDefaultValue;
+	return true;
+}
+
 bool UBlueprintGraphEditor::AddLocalVariable(FName LocalName, const FEdGraphPinType& PinType, const FString& Value)
 {
 	if(!IsValid())
@@ -1041,6 +1164,32 @@ const FProperty* UBlueprintGraphEditor::FindParameterByName(FName Name) const
 		{
 			return *ParamIt;
 		}
+	}
+
+	return nullptr;
+}
+
+const FProperty* UBlueprintGraphEditor::FindLocalByName(FName Name) const
+{
+	const UFunction* SkeletonFunction = GetSkeletonFunction();
+	if(!SkeletonFunction)
+	{
+		return nullptr;
+	}
+
+	TFieldIterator<FProperty> ParamIt(SkeletonFunction);
+	// skip params:
+	while(ParamIt && (ParamIt->PropertyFlags & CPF_Parm))
+	{
+		++ParamIt;
+	}
+	while(ParamIt)
+	{
+		if((*ParamIt)->GetFName() == Name)
+		{
+			return *ParamIt;
+		}
+		++ParamIt;
 	}
 
 	return nullptr;

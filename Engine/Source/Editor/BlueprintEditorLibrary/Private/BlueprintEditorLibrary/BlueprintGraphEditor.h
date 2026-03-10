@@ -156,6 +156,31 @@ public:
 	bool RemoveGraphOutputParameter(FName OutputName);
 	
 	/**
+	 * Lists the names of the local variables in the function.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	void ListLocalVariableNames(TArray<FString>& OutLocalVariableNames) const;
+
+	/**
+	 * Returns the type of a local variable, unset if no variable is found.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	TOptional<FEdGraphPinType> GetLocalVariableType(const FString& LocalVariableName) const;
+	
+	/**
+	 * Returns the default value of a local variable, unset if no variable is found.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	TOptional<FString> GetLocalVariableDefaultValue(const FString& LocalVariableName) const;
+
+	/**
+	 * Set default value of a local variable. Returns false if the operation fails
+	 * either because the value is invalid or there is no variable of the specified name.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	bool SetLocalVariableDefaultValue(const FString& LocalVariableName, const FString& NewDefaultValue);
+
+	/**
 	 * Adds a local variable, use BlueprintEditorLibrary to specify a type. A default value can optionally be provided.
 	 * By default the type will be a boolean as defined by UBlueprintEditorLibrary.
 	 */
@@ -299,6 +324,7 @@ private:
 	UK2Node_FunctionEntry* GetFunctionEntryNode() const;
 	void HandleNodeSpawned(UK2Node* Result);
 	const FProperty* FindParameterByName(FName Name) const;
+	const FProperty* FindLocalByName(FName Name) const;
 	const UFunction* GetSkeletonFunction() const;
 	UFunction* GetSkeletonFunction();
 	static const UClass* GetClassFromPath(const FString& ClassPath);

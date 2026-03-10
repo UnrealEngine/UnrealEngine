@@ -324,6 +324,18 @@ public:
 	static void ListGraphNames(const UBlueprint* Blueprint, TArray<FName>& OutGraphNames);
 
 	/**
+	 * Lists the names of the member variables in the BP. Inherited members will be prefixed with the full path of their declaring class.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static void ListMemberVariableNames(const UBlueprint* Blueprint, TArray<FString>& OutMemberVariableNames, bool bIncludeInheritedMembers = true);
+	
+	/**
+	 * Returns the type of a member variable, unset if no variable is found. Inherited variables can be requested using a fully qualified name to avoid ambiguities.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static TOptional<FEdGraphPinType> GetMemberVariableType(const UBlueprint* Blueprint, const FString& MemberVariableName);
+
+	/**
 	  * Adds a member variable to the specified blueprint inferring the type from a provided value.
 	  * 
 	  * @return	true if it succeeds, false if it fails.

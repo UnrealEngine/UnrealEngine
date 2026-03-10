@@ -169,7 +169,82 @@ namespace InternalBlueprintEditorLibrary
 
 		return Result;
 	}
+
+	// Iterator helper for walking a class hierarchy's member variables, whether they are native or not - return false to break the loop:
+	void ForEachInheritedVariable(const UBlueprint* BP, TFunctionRef<bool(const UClass*, const FProperty*, const FBPVariableDescription*)> Ftor);
+	bool GetVariableType(const FProperty* P, const FBPVariableDescription* D, FEdGraphPinType& OutType);
+	FString GetVariableFullName(const UClass* C, const FProperty* P, const FBPVariableDescription* D);
+	FString GetVariableShortName(const FProperty* P, const FBPVariableDescription* D);
 };
+
+void InternalBlueprintEditorLibrary::ForEachInheritedVariable(const UBlueprint* BP, TFunctionRef<bool(const UClass*, const FProperty*, const FBPVariableDescription*)> Ftor)
+{
+	check(BP);
+	UClass* Class = BP->ParentClass;
+	while(Class)
+	{
+		const FString ClassPath = Class->GetPathName();
+		if (const UBlueprint* ParentBP = Cast<UBlueprint>(Class->ClassGeneratedBy))
+		{
+			for (const FBPVariableDescription& VarDesc : ParentBP->NewVariables)
+			{
+				if(!Ftor(Class, nullptr, &VarDesc))
+				{
+					return;
+				}
+			}
+			Class = ParentBP->ParentClass;
+		}
+		else
+		{
+			for (TFieldIterator<FProperty> PropertyIt(Class, EFieldIteratorFlags::ExcludeSuper); PropertyIt; ++PropertyIt)
+			{
+				if(!Ftor(Class, *PropertyIt, nullptr))
+				{
+					return;
+				}
+			}
+			Class = Class->GetSuperClass();
+		}
+	}
+}
+
+bool InternalBlueprintEditorLibrary::GetVariableType(const FProperty* P, const FBPVariableDescription* D, FEdGraphPinType& OutPinType)
+{
+	check(P || D);
+	if(D)
+	{
+		OutPinType = D->VarType;
+		return true;
+	}
+
+	FEdGraphPinType PinType;
+	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+	return Schema->ConvertPropertyToPinType(P, OutPinType);
+}
+
+FString InternalBlueprintEditorLibrary::GetVariableFullName(const UClass* C, const FProperty* P, const FBPVariableDescription* D)
+{
+	check(C);
+	check(P || D);
+	const FString ClassPath = C->GetPathName();
+	if(D)
+	{
+		return FString::Printf(TEXT("%s.%s"), *ClassPath, *D->VarName.ToString());
+	}
+
+	return FString::Printf(TEXT("%s.%s"), *ClassPath, *P->GetName());
+}
+
+FString InternalBlueprintEditorLibrary::GetVariableShortName(const FProperty* P, const FBPVariableDescription* D)
+{
+	check(P || D);
+	if(D)
+	{
+		return D->VarName.ToString();
+	}
+	return P->GetName();
+}
 
 ///////////////////////////////////////////////////////////
 // UBlueprintEditorLibrary
@@ -1024,6 +1099,109 @@ void UBlueprintEditorLibrary::ListGraphNames(const UBlueprint* Blueprint, TArray
 		}
 		OutGraphNames.Add(Graph->GetFName());
 	}
+}
+
+void UBlueprintEditorLibrary::ListMemberVariableNames(const UBlueprint* Blueprint, TArray<FString>& OutMemberVariableNames, bool bIncludeInheritedMembers)
+{
+	if (!IsValid(Blueprint))
+	{
+		UE_LOGFMT(LogBlueprintEditorLib, Warning, "Invalid blueprint has no member variables");
+		return;
+	}
+
+	// Add variables declared directly on this blueprint
+	for (const FBPVariableDescription& VarDesc : Blueprint->NewVariables)
+	{
+		OutMemberVariableNames.Add(VarDesc.VarName.ToString());
+	}
+
+	if (bIncludeInheritedMembers)
+	{
+		InternalBlueprintEditorLibrary::ForEachInheritedVariable(Blueprint, [&OutMemberVariableNames](const UClass* Class, const FProperty* P, const FBPVariableDescription* D)
+			{
+				OutMemberVariableNames.Add(InternalBlueprintEditorLibrary::GetVariableFullName(Class, P, D));
+				return true; // we want all variables
+			});
+	}
+}
+
+TOptional<FEdGraphPinType> UBlueprintEditorLibrary::GetMemberVariableType(const UBlueprint* Blueprint, const FString& MemberVariableName)
+{
+	if (!IsValid(Blueprint))
+	{
+		UE_LOGFMT(LogBlueprintEditorLib, Warning, "Invalid blueprint has no member variables");
+		return {};
+	}
+	
+	// first, search for a member declared on this blueprint:
+	for (const FBPVariableDescription& VarDesc : Blueprint->NewVariables)
+	{
+		if(VarDesc.VarName.ToString().Equals(MemberVariableName))
+		{
+			return VarDesc.VarType;
+		}
+	}
+	
+	// no match within the class, search the hierarchy - looking for a fully qualified match:
+	TOptional<FEdGraphPinType> Result;
+	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+	InternalBlueprintEditorLibrary::ForEachInheritedVariable(Blueprint, [&Result, &MemberVariableName, Schema](const UClass* Class, const FProperty* P, const FBPVariableDescription* D)
+		{
+			const FString MemberPath = InternalBlueprintEditorLibrary::GetVariableFullName(Class, P, D);
+			if(MemberPath.Equals(MemberVariableName))
+			{
+				FEdGraphPinType PinType;
+				if(InternalBlueprintEditorLibrary::GetVariableType(P, D, PinType))
+				{
+					Result = PinType;
+					return false; // done, matched
+				}
+			}
+			return true; // keep searching
+		});
+	if(Result.IsSet())
+	{
+		return Result;
+	}
+	
+	for (const FBPVariableDescription& VarDesc : Blueprint->NewVariables)
+	{
+		if(VarDesc.VarName.ToString().Equals(MemberVariableName, ESearchCase::IgnoreCase))
+		{
+			return VarDesc.VarType;
+		}
+	}
+	if(Result.IsSet())
+	{
+		UE_LOGFMT(LogBlueprintEditorLib, Warning, "Case ignored to match member name - use a fully qualifed name to find inherited values unambiguously: {MemberName}", MemberVariableName);
+		return Result;
+	}
+
+	// Still no match, do a short match in the hierarchy - this could result in ambiguous searches 
+	// so leave a warning if we've matched:
+	InternalBlueprintEditorLibrary::ForEachInheritedVariable(Blueprint, [&Result, &MemberVariableName, Schema](const UClass* Class, const FProperty* P, const FBPVariableDescription* D)
+		{
+			FString MemberName = InternalBlueprintEditorLibrary::GetVariableShortName(P, D);
+			if(MemberName.Equals( MemberVariableName, ESearchCase::IgnoreCase))
+			{
+				FEdGraphPinType PinType;
+				if(InternalBlueprintEditorLibrary::GetVariableType(P, D, PinType))
+				{
+					Result = PinType;
+					return false; // done, matched
+				}
+			}
+			return true; // keep searching
+		});
+	if(Result.IsSet())
+	{
+		UE_LOGFMT(LogBlueprintEditorLib, Warning, "Short name matched inherited variable - consider fully qualifying the name: {MemberVariableName}", MemberVariableName);
+		return Result;
+	}
+
+	// property not matched at all, log a warning:
+	UE_LOGFMT(LogBlueprintEditorLib, Warning, "Could not find a match for: {MemberVariableName}", MemberVariableName);
+	return {};
 }
 
 void UBlueprintEditorLibrary::SetBlueprintVariableExposeToCinematics(UBlueprint* Blueprint, const FName& VariableName, bool bExposeToCinematics)
