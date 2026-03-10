@@ -1781,6 +1781,9 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			// Right now, accessors and native refs don't have callable domains. This
 			// code will have to change if we grant them those capabilities.
+
+			// Also, note that code path for appending to an array in a struct field will pass
+			// in the empty VValue (VValue()) to this code path for Ref.
 		}
 
 		if (MaybeMutableArray.IsCellOfType<VMutableArray>())
