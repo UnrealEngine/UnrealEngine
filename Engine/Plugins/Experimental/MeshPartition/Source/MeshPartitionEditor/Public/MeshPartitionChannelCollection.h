@@ -108,6 +108,7 @@ private:
 			TArray<FInt32Vector2>	BaseIndicesRanges;
 			TArray<int32>			Indices;
 			TArray<FVector2f>		UVs;
+			TArray<FInt32Vector3>	Outlines;
 			TArray<float>			Channels;
 			TArray<int32>			ChannelActiveCounts;
 			TArray<uint8>			ActiveChannelIndices;

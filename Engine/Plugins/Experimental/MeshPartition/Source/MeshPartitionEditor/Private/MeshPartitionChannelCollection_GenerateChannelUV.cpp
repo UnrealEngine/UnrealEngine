@@ -987,6 +987,72 @@ void FChannelTextureRenderer::GenerateSectionMeshUVs(const FMeshData& InSectionM
 			SectionUVs[VertexId] = InSectionMesh.GetVertexUV(VertexId);
 		});
 
+	// Collect the outline edges
+	TArray<FInt32Vector3> SectionOutlineEdges;
+	{
+		int32 NumTriangles = SectionIndices.Num() / 3;
+		TArray<FInt32Vector4> AllEdges; // Container of the 3 edges per triangle of ALL the triangles of the mesh
+		AllEdges.SetNumUninitialized(3 * NumTriangles);
+
+		// Collect ALL the edges
+		ParallelFor(NumTriangles, [&](int TriangleId)
+			{
+				int32 ElementOffset = TriangleId * 3;
+				int32 A = SectionIndices[ElementOffset + 0];
+				int32 B = SectionIndices[ElementOffset + 1];
+				int32 C = SectionIndices[ElementOffset + 2];
+
+				// Use the (triangleid + 1) to identify the triangle and the sign indicate the edge direction 
+				int32 TID = TriangleId + 1;
+
+				AllEdges[ElementOffset + 0] = (A < B ? FIntVector4(A, B, TID, 0) : FIntVector4(B, A, -TID, 0));
+				AllEdges[ElementOffset + 1] = (B < C ? FIntVector4(B, C, TID, 0) : FIntVector4(C, B, -TID, 0));
+				AllEdges[ElementOffset + 2] = (C < A ? FIntVector4(C, A, TID, 0) : FIntVector4(A, C, -TID, 0));
+			});
+
+		// Sort the edges so the same edges are bundled sequentially
+		AllEdges.Sort([](const FInt32Vector4& A, const FInt32Vector4& B)
+			{
+				if (A.X != B.X) // Sort by X first
+				{
+					return A.X < B.X;
+				}
+				else if (A.Y != B.Y) // Sort by Y second if X are the same
+				{
+					return A.Y < B.Y;
+				}
+				else // Sort by abs(Z) if XY are the same these are the same edges belonging to different triangles
+				{
+					return FMath::Abs(A.Z) < FMath::Abs(B.Z);
+				}
+			});
+
+		// Extract the outline edges which are the the edges with no matching pair
+		FInt32Vector4* CurrentEdge = nullptr;
+		for (int32 eid = 0; eid < AllEdges.Num(); ++eid)
+		{
+			FIntVector4* ThisEdge = AllEdges.GetData() + eid;
+
+			if (!CurrentEdge) // No current at this point so this new edge the current one
+			{
+				CurrentEdge = ThisEdge;
+			}
+			else if ((CurrentEdge->X == ThisEdge->X) && (CurrentEdge->Y == ThisEdge->Y))
+			{
+				// This edge is the matching pair of current edge
+				CurrentEdge->W = ThisEdge->Z;
+				CurrentEdge = nullptr;
+			}
+			else
+			{
+				// Current edge is different from this edge, which means it is an isolated outline edge
+				SectionOutlineEdges.Add({ CurrentEdge->X, CurrentEdge->Y, CurrentEdge->Z });
+
+				// And this edge is the new current
+				CurrentEdge = ThisEdge;
+			}
+		}
+	}
 
 	int32 NumTriangles = SectionIndices.Num() / 3;
 	TArray<int32> SectionIslandPerVertex;
@@ -1012,6 +1078,7 @@ void FChannelTextureRenderer::GenerateSectionMeshUVs(const FMeshData& InSectionM
 	InSection.UVmesh.BaseIndicesRanges = { { 0, SectionIndices.Num() } };
 	InSection.UVmesh.Indices = MoveTemp(SectionIndices);
 	InSection.UVmesh.UVs = MoveTemp(SectionUVs);
+	InSection.UVmesh.Outlines = MoveTemp(SectionOutlineEdges);
 
 	InSection.RasterResolution = FUint32Vector2((uint32)InOutDomainMapping.ImageResolution);
 	InSection.TexcoordMetrics = FVector2f(InOutDomainMapping.Size3D);

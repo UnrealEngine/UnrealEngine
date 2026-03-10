@@ -7,6 +7,7 @@
 Buffer<int>		InMeshIndices;	
 Buffer<float2>	InMeshUVs;
 Buffer<float>	InMeshChannels;
+Buffer<int>		InMeshOutlines;
 
 uint4  InDrawCall; // NumVertices, NumChannelAttribs, FirstVertIndex
 uint   InChannelOffset; // Offset to the first channel element in the Channel buffer
@@ -20,15 +21,17 @@ void DrawUVDomainVS(
 	out float4  OutWeight : TEXCOORD1,
 	out float4 OutPosition : SV_POSITION)
 {
-	uint VID = InMeshIndices[VertexIndex + InDrawCall.z];
-	
+
+	uint VID = InMeshIndices[VertexIndex + InDrawCall.z]; // Default vertex id
+	if (InDrawCall.w == 1) // OR outline sourcing path
+	{
+		uint EdgeIndex = VertexIndex >> 1;
+		uint EdgeVertexIndex = VertexIndex & 0x00000001;
+		VID = InMeshOutlines[EdgeIndex * 3 + EdgeVertexIndex];	
+	}
+
 	SourceUV = InMeshUVs[VID];
-	
-	// Channel Attrib Address is at ChannelID * NumVertices + VID
-	uint ChannelAttribOffset = InChannelOffset + VID;
-	
-	// Fetch the channel weight from the channel buffer
-	OutWeight = InMeshChannels[ChannelAttribOffset];
+	OutWeight = InMeshChannels[InChannelOffset + VID];
 
 	// Transform from UV space to ndc
 	float2 BaseUV = SourceUV;	

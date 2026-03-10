@@ -196,7 +196,7 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildText
 				.Table = MoveTemp(Section.ChannelOffsetTable),
 				.TexcoordMetrics = Section.TexcoordMetrics,
 				.Texture = ChannelTexture,
-				.Mesh = { MoveTemp(Section.UVmesh.Indices), MoveTemp(Section.UVmesh.UVs), MoveTemp(Section.UVmesh.Channels),
+				.Mesh = { MoveTemp(Section.UVmesh.Indices), MoveTemp(Section.UVmesh.UVs), MoveTemp(Section.UVmesh.Channels), MoveTemp(Section.UVmesh.Outlines),
 							Section.DomainMapping.Area3D, Section.DomainMapping.AreaUV, Section.DomainMapping.GetGutterUV() }
 			};
 
@@ -358,6 +358,7 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 			int32 NumIndices = Section.UVmesh.NumIndices();
 			int32 NumVertices = Section.UVmesh.NumVertices();
 			int32 NumChannels = Section.UVmesh.NumChannels();
+			int32 NumOutlines = Section.UVmesh.Outlines.Num();
 
 			TArray<uint8> ChannelOffsetTable = Section.ChannelOffsetTable;
 
@@ -407,6 +408,20 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 				RDGSectionMeshChannelsSRV = GraphBuilder.CreateSRV(RDGSectionBufferDesc);
 			}
 
+			// Section Channels
+			FRDGBufferSRVRef RDGSectionMeshOutlinesSRV;
+			{
+				// Section turned into RDG Resource
+				FRDGBufferRef RDGSectionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), NumOutlines * 3), TEXT("SectionChannelOutlines"));
+				GraphBuilder.QueueBufferUpload(RDGSectionBuffer, Section.UVmesh.Outlines.GetData(), sizeof(int32) * NumOutlines * 3);
+
+				FRDGBufferSRVDesc RDGSectionBufferDesc(RDGSectionBuffer, PF_R32_SINT);
+				RDGSectionBufferDesc.NumElements = NumOutlines * 3;
+				RDGSectionBufferDesc.StartOffsetBytes = 0;
+
+				RDGSectionMeshOutlinesSRV = GraphBuilder.CreateSRV(RDGSectionBufferDesc);
+			}
+
 			// Pass Shaders
 			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 			// Shader with Permutation : auto VertexShader = GlobalShaderMap->GetShader<FRasterizeToRectsVS>(PermutationVector);
@@ -438,190 +453,203 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 
 			for (int32 Page = 0; Page < Section.NumActivePages(); ++Page)
 			{
+				// Pass Parameters
+				FMeshPartition_DrawUVDomain_Parameters* PassParameters = GraphBuilder.AllocParameters<FMeshPartition_DrawUVDomain_Parameters>();
+				PassParameters->VS.InMeshIndices = RDGSectionMeshIndicesSRV;
+				PassParameters->VS.InMeshUVs = RDGSectionMeshUVsSRV;
+				PassParameters->VS.InMeshChannels = RDGSectionMeshChannelsSRV;
+				PassParameters->VS.InMeshOutlines = RDGSectionMeshOutlinesSRV;
+				PassParameters->VS.InChannelOffset = Page * NumVertices; // Channel begining offset in the Channels buffer
+
+				ClearUnusedGraphResources(VertexShader, &PassParameters->VS);
+				ClearUnusedGraphResources(PixelShader, &PassParameters->PS);
+
+				PassParameters->PS.RenderTargets[0] = FRenderTargetBinding(RDGRenderTarget, ERenderTargetLoadAction::EClear);
+				PassParameters->PS.RenderTargets[1] = FRenderTargetBinding(RDGMaskTexture, ERenderTargetLoadAction::EClear);
+
+				// Cue Pass
+				GraphBuilder.AddPass(
+					RDG_EVENT_NAME("MeshPartition_MakeSectionChannels"),
+					PassParameters,
+					ERDGPassFlags::Raster,
+					[PassParameters, Page, Section, ShaderMap, VertexShader, PixelShader](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					{
+						// Pass PSO
+						FGraphicsPipelineStateInitializer GraphicsPSOInit;
+						RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+
+						FIntPoint ViewportSize(Section.RasterResolution.X, Section.RasterResolution.Y);
+						RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, (float)ViewportSize.X, (float)ViewportSize.Y, 1.0f);
+
+						GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
+						GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
+						GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+
+						FVertexDeclarationElementList Elements;
+						GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
+						GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+						GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+
+
+						GraphicsPSOInit.PrimitiveType = PT_LineList;
+						SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+
+						for (int32 PassId = 0; PassId < Section.Bases_UVBox.Num(); ++PassId)
+						{
+							const FInt32Vector2 BaseMeshRange = Section.UVmesh.BaseIndicesRanges[PassId];
+
+							PassParameters->VS.InDrawCall = FUintVector4(Section.UVmesh.NumVertices(), Section.UVmesh.NumChannels(), BaseMeshRange.X, 1);
+
+							SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
+							SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+
+							int32 NumPrimitives = Section.UVmesh.Outlines.Num();
+							RHICmdList.DrawPrimitive(0, NumPrimitives, 1);
+						}
+
+						GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+						SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+
+						for (int32 PassId = 0; PassId < Section.Bases_UVBox.Num(); ++PassId)
+						{
+							const FInt32Vector2 BaseMeshRange = Section.UVmesh.BaseIndicesRanges[PassId];
+
+							PassParameters->VS.InDrawCall = FUintVector4(Section.UVmesh.NumVertices(), Section.UVmesh.NumChannels(), BaseMeshRange.X, 0);
+
+							SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
+							SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+
+							int32 NumPrimitives = BaseMeshRange.Y / 3;
+							RHICmdList.DrawPrimitive(0, NumPrimitives, 1);
+						}
+					});
+
+				// Border fill
+				if (CVarMeshPartition_BorderFillMethod->GetInt() == 1)
 				{
-					// Pass Parameters
-					FMeshPartition_DrawUVDomain_Parameters* PassParameters = GraphBuilder.AllocParameters<FMeshPartition_DrawUVDomain_Parameters>();
-					PassParameters->VS.InMeshIndices = RDGSectionMeshIndicesSRV;
-					PassParameters->VS.InMeshUVs = RDGSectionMeshUVsSRV;
-					PassParameters->VS.InMeshChannels = RDGSectionMeshChannelsSRV;
-					PassParameters->VS.InChannelOffset = Page * NumVertices; // Channel begining offset in the Channels buffer
+					FMeshPartition_BorderFillCS::FParameters* BorderParams = GraphBuilder.AllocParameters<FMeshPartition_BorderFillCS::FParameters>();
+					BorderParams->Mask = GraphBuilder.CreateSRV(RDGMaskTexture);
+					BorderParams->RWSectionTexture = GraphBuilder.CreateUAV(RDGRenderTarget);
+					BorderParams->Resolution = FUintVector2(RDGRenderTarget->Desc.Extent.X, RDGRenderTarget->Desc.Extent.Y);
 
-					ClearUnusedGraphResources(VertexShader, &PassParameters->VS);
-					ClearUnusedGraphResources(PixelShader, &PassParameters->PS);
-
-					PassParameters->PS.RenderTargets[0] = FRenderTargetBinding(RDGRenderTarget, ERenderTargetLoadAction::EClear);
-					PassParameters->PS.RenderTargets[1] = FRenderTargetBinding(RDGMaskTexture, ERenderTargetLoadAction::EClear);
-
-					// Cue Pass
-					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("MeshPartition_MakeSectionChannels"),
-						PassParameters,
-						ERDGPassFlags::Raster,
-						[PassParameters, Page, Section, ShaderMap, VertexShader, PixelShader](FRDGAsyncTask, FRHICommandList& RHICmdList)
-						{
-							// Pass PSO
-							FGraphicsPipelineStateInitializer GraphicsPSOInit;
-							RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
-
-							GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
-							GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
-							GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-
-							GraphicsPSOInit.PrimitiveType = PT_TriangleList;
-
-							FVertexDeclarationElementList Elements;
-							GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
-							GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-							GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-
-
-							SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-
-							FIntPoint ViewportSize(Section.RasterResolution.X, Section.RasterResolution.Y);
-							RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, (float)ViewportSize.X, (float)ViewportSize.Y, 1.0f);
-
-							for (int32 PassId = 0; PassId < Section.Bases_UVBox.Num(); ++PassId)
-							{
-								const FInt32Vector2 BaseMeshRange = Section.UVmesh.BaseIndicesRanges[PassId];
-
-								PassParameters->VS.InDrawCall = FUintVector4(Section.UVmesh.NumVertices(), Section.UVmesh.NumChannels(), BaseMeshRange.X, BaseMeshRange.Y);
-	
-								SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
-								SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
-
-								int32 NumPrimitives = BaseMeshRange.Y / 3;
-								RHICmdList.DrawPrimitive(0, NumPrimitives, 1);
-							}
-						});
-
-					// Border fill
-					if (CVarMeshPartition_BorderFillMethod->GetInt() == 1)
-					{
-						FMeshPartition_BorderFillCS::FParameters* BorderParams = GraphBuilder.AllocParameters<FMeshPartition_BorderFillCS::FParameters>();
-						BorderParams->Mask = GraphBuilder.CreateSRV(RDGMaskTexture);
-						BorderParams->RWSectionTexture = GraphBuilder.CreateUAV(RDGRenderTarget);
-						BorderParams->Resolution = FUintVector2(RDGRenderTarget->Desc.Extent.X, RDGRenderTarget->Desc.Extent.Y);
-
-						TShaderRef<FMeshPartition_BorderFillCS> ComputeShader = ShaderMap->GetShader<FMeshPartition_BorderFillCS>();
+					TShaderRef<FMeshPartition_BorderFillCS> ComputeShader = ShaderMap->GetShader<FMeshPartition_BorderFillCS>();
 						
-						FComputeShaderUtils::AddPass(
-							GraphBuilder,
-							RDG_EVENT_NAME("MeshPartition_BorderFill"),
-							ERDGPassFlags::Compute,
-							ComputeShader,
-							BorderParams,
-							FIntVector::DivideAndRoundUp(
-								FIntVector(DestTexture->GetSizeX(), DestTexture->GetSizeY(), 1),
-								FIntVector(8, 8, 1)
-							)
-						);
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME("MeshPartition_BorderFill"),
+						ERDGPassFlags::Compute,
+						ComputeShader,
+						BorderParams,
+						FIntVector::DivideAndRoundUp(
+							FIntVector(DestTexture->GetSizeX(), DestTexture->GetSizeY(), 1),
+							FIntVector(8, 8, 1)
+						)
+					);
 
-						// Regular border fill and mip generation
-						FGenerateMips::ExecuteCompute(GraphBuilder, ERHIFeatureLevel::SM6, RDGRenderTarget, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
-					}
-					// Push pull
-					else if (CVarMeshPartition_BorderFillMethod->GetInt() == 2)
+					// Regular border fill and mip generation
+					FGenerateMips::ExecuteCompute(GraphBuilder, ERHIFeatureLevel::SM6, RDGRenderTarget, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+				}
+				// Push pull
+				else if (CVarMeshPartition_BorderFillMethod->GetInt() == 2)
+				{
+					const FRDGTextureDesc& TextureDesc = RDGRenderTarget->Desc;						
+					FRDGTextureSRVDesc SRVDesc(RDGRenderTarget);
+					FRDGTextureUAVDesc UAVDesc(RDGRenderTarget);
+					FRDGTextureSRVDesc SRVMaskDesc(RDGMaskTexture);
+					FRDGTextureUAVDesc UAVMaskDesc(RDGMaskTexture);
+					SRVDesc.NumMipLevels = 1;
+					SRVMaskDesc.NumMipLevels = 1;
+
 					{
-						const FRDGTextureDesc& TextureDesc = RDGRenderTarget->Desc;						
-						FRDGTextureSRVDesc SRVDesc(RDGRenderTarget);
-						FRDGTextureUAVDesc UAVDesc(RDGRenderTarget);
-						FRDGTextureSRVDesc SRVMaskDesc(RDGMaskTexture);
-						FRDGTextureUAVDesc UAVMaskDesc(RDGMaskTexture);
-						SRVDesc.NumMipLevels = 1;
-						SRVMaskDesc.NumMipLevels = 1;
+						TShaderRef<FMeshPartition_FillPullCS> PullShader = ShaderMap->GetShader<FMeshPartition_FillPullCS>();
 
+						// Loop through each level of the mips that require creation and add a dispatch pass per level.
+						for (int8 MipLevel = 1; MipLevel < TextureDesc.NumMips; ++MipLevel)
 						{
-							TShaderRef<FMeshPartition_FillPullCS> PullShader = ShaderMap->GetShader<FMeshPartition_FillPullCS>();
+							const FIntPoint DestTextureSize(
+								FMath::Max(TextureDesc.Extent.X >> MipLevel, 1),
+								FMath::Max(TextureDesc.Extent.Y >> MipLevel, 1));
 
-							// Loop through each level of the mips that require creation and add a dispatch pass per level.
-							for (int8 MipLevel = 1; MipLevel < TextureDesc.NumMips; ++MipLevel)
-							{
-								const FIntPoint DestTextureSize(
-									FMath::Max(TextureDesc.Extent.X >> MipLevel, 1),
-									FMath::Max(TextureDesc.Extent.Y >> MipLevel, 1));
+							SRVDesc.MipLevel = (int8)(MipLevel - 1);
+							SRVMaskDesc.MipLevel = (int8)(MipLevel - 1);
+							UAVDesc.MipLevel = (int8)(MipLevel);
+							UAVMaskDesc.MipLevel = (int8)(MipLevel);
 
-								SRVDesc.MipLevel = (int8)(MipLevel - 1);
-								SRVMaskDesc.MipLevel = (int8)(MipLevel - 1);
-								UAVDesc.MipLevel = (int8)(MipLevel);
-								UAVMaskDesc.MipLevel = (int8)(MipLevel);
+							FMeshPartition_FillPullCS::FParameters* ShaderParams = GraphBuilder.AllocParameters<FMeshPartition_FillPullCS::FParameters>();
+							ShaderParams->TexelSize = FVector2f(1.0f / DestTextureSize.X, 1.0f / DestTextureSize.Y);
+							ShaderParams->SectionMipIn = GraphBuilder.CreateSRV(SRVDesc);
+							ShaderParams->SectionMipOut = GraphBuilder.CreateUAV(UAVDesc);
+							ShaderParams->MaskMipIn = GraphBuilder.CreateSRV(SRVMaskDesc);
+							ShaderParams->MaskMipOut = GraphBuilder.CreateUAV(UAVMaskDesc);
+							ShaderParams->MipSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+							ShaderParams->ResolutionPass = FIntVector4(DestTextureSize.X, DestTextureSize.Y, MipLevel, TextureDesc.NumMips);
 
-								FMeshPartition_FillPullCS::FParameters* ShaderParams = GraphBuilder.AllocParameters<FMeshPartition_FillPullCS::FParameters>();
-								ShaderParams->TexelSize = FVector2f(1.0f / DestTextureSize.X, 1.0f / DestTextureSize.Y);
-								ShaderParams->SectionMipIn = GraphBuilder.CreateSRV(SRVDesc);
-								ShaderParams->SectionMipOut = GraphBuilder.CreateUAV(UAVDesc);
-								ShaderParams->MaskMipIn = GraphBuilder.CreateSRV(SRVMaskDesc);
-								ShaderParams->MaskMipOut = GraphBuilder.CreateUAV(UAVMaskDesc);
-								ShaderParams->MipSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-								ShaderParams->ResolutionPass = FIntVector4(DestTextureSize.X, DestTextureSize.Y, MipLevel, TextureDesc.NumMips);
-
-								FComputeShaderUtils::AddPass(
-									GraphBuilder,
-									RDG_EVENT_NAME("MeshPartition_FillPull DestMipLevel=%d", MipLevel),
-									ERDGPassFlags::Compute,
-									PullShader,
-									ShaderParams,
-									FComputeShaderUtils::GetGroupCount(DestTextureSize, FComputeShaderUtils::kGolden2DGroupSize)
-								);
-							}
-						}
-						{
-							TShaderRef<FMeshPartition_FillPushCS> PushShader = ShaderMap->GetShader<FMeshPartition_FillPushCS>();
-
-							// Loop through each level of the mips that require creation and add a dispatch pass per level.
-							for (int8 MipLevel = TextureDesc.NumMips - 2; MipLevel >= 0; --MipLevel)
-							{
-								const FIntPoint DestTextureSize(
-									FMath::Max(TextureDesc.Extent.X >> MipLevel, 1),
-									FMath::Max(TextureDesc.Extent.Y >> MipLevel, 1));
-
-								SRVDesc.MipLevel = (int8)(MipLevel + 1);
-								UAVDesc.MipLevel = (int8)(MipLevel);
-								SRVMaskDesc.MipLevel = (int8)(MipLevel);
-
-								FMeshPartition_FillPushCS::FParameters* ShaderParams = GraphBuilder.AllocParameters<FMeshPartition_FillPushCS::FParameters>();
-								ShaderParams->TexelSize = FVector2f(1.0f / DestTextureSize.X, 1.0f / DestTextureSize.Y);
-								ShaderParams->SectionMipIn = GraphBuilder.CreateSRV(SRVDesc);
-								ShaderParams->SectionMipOut = GraphBuilder.CreateUAV(UAVDesc);
-								ShaderParams->MaskMipIn = GraphBuilder.CreateSRV(SRVMaskDesc);
-								ShaderParams->MipSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-								ShaderParams->ResolutionPass = FIntVector4(DestTextureSize.X, DestTextureSize.Y, MipLevel, TextureDesc.NumMips);
-
-								FComputeShaderUtils::AddPass(
-									GraphBuilder,
-									RDG_EVENT_NAME("MeshPartition_FillPush DestMipLevel=%d", MipLevel),
-									ERDGPassFlags::Compute,
-									PushShader,
-									ShaderParams,
-									FComputeShaderUtils::GetGroupCount(DestTextureSize, FComputeShaderUtils::kGolden2DGroupSize)
-								);
-							}
+							FComputeShaderUtils::AddPass(
+								GraphBuilder,
+								RDG_EVENT_NAME("MeshPartition_FillPull DestMipLevel=%d", MipLevel),
+								ERDGPassFlags::Compute,
+								PullShader,
+								ShaderParams,
+								FComputeShaderUtils::GetGroupCount(DestTextureSize, FComputeShaderUtils::kGolden2DGroupSize)
+							);
 						}
 					}
-					else
 					{
-						// No border fill but just mip generation
-						FGenerateMips::ExecuteCompute(GraphBuilder, ERHIFeatureLevel::SM6, RDGRenderTarget, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+						TShaderRef<FMeshPartition_FillPushCS> PushShader = ShaderMap->GetShader<FMeshPartition_FillPushCS>();
+
+						// Loop through each level of the mips that require creation and add a dispatch pass per level.
+						for (int8 MipLevel = TextureDesc.NumMips - 2; MipLevel >= 0; --MipLevel)
+						{
+							const FIntPoint DestTextureSize(
+								FMath::Max(TextureDesc.Extent.X >> MipLevel, 1),
+								FMath::Max(TextureDesc.Extent.Y >> MipLevel, 1));
+
+							SRVDesc.MipLevel = (int8)(MipLevel + 1);
+							UAVDesc.MipLevel = (int8)(MipLevel);
+							SRVMaskDesc.MipLevel = (int8)(MipLevel);
+
+							FMeshPartition_FillPushCS::FParameters* ShaderParams = GraphBuilder.AllocParameters<FMeshPartition_FillPushCS::FParameters>();
+							ShaderParams->TexelSize = FVector2f(1.0f / DestTextureSize.X, 1.0f / DestTextureSize.Y);
+							ShaderParams->SectionMipIn = GraphBuilder.CreateSRV(SRVDesc);
+							ShaderParams->SectionMipOut = GraphBuilder.CreateUAV(UAVDesc);
+							ShaderParams->MaskMipIn = GraphBuilder.CreateSRV(SRVMaskDesc);
+							ShaderParams->MipSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+							ShaderParams->ResolutionPass = FIntVector4(DestTextureSize.X, DestTextureSize.Y, MipLevel, TextureDesc.NumMips);
+
+							FComputeShaderUtils::AddPass(
+								GraphBuilder,
+								RDG_EVENT_NAME("MeshPartition_FillPush DestMipLevel=%d", MipLevel),
+								ERDGPassFlags::Compute,
+								PushShader,
+								ShaderParams,
+								FComputeShaderUtils::GetGroupCount(DestTextureSize, FComputeShaderUtils::kGolden2DGroupSize)
+							);
+						}
 					}
-
-					// Make sure the texture is actually managed by RDG as a call to RegisterExternalTexture does not guarantee this if the texture was already registered and then had UseExternalAccessMode() called on it.
-					GraphBuilder.UseInternalAccessMode(RDGDestTexture);
-
-					// Copy to regular texture
-					FRHICopyTextureInfo CopyInfo = {
-						.Size = FIntVector(DestTexture->GetSizeX(), DestTexture->GetSizeY(), 1),
-						.SourcePosition = FIntVector(0, 0, 0),
-						.DestPosition = FIntVector(0, 0, 0),
-						.SourceSliceIndex = 0,
-						.DestSliceIndex = (uint32)Page,
-						.NumSlices = 1,
-						.SourceMipIndex = 0,
-						.DestMipIndex = 0,
-						.NumMips = RDGRenderTarget->Desc.NumMips
-					};
-
-					AddCopyTexturePass(GraphBuilder, RDGRenderTarget, RDGDestTexture, CopyInfo);
+				}
+				else
+				{
+					// No border fill but just mip generation
+					FGenerateMips::ExecuteCompute(GraphBuilder, ERHIFeatureLevel::SM6, RDGRenderTarget, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
 				}
 
+				// Make sure the texture is actually managed by RDG as a call to RegisterExternalTexture does not guarantee this if the texture was already registered and then had UseExternalAccessMode() called on it.
+				GraphBuilder.UseInternalAccessMode(RDGDestTexture);
+
+				// Copy to regular texture
+				FRHICopyTextureInfo CopyInfo = {
+					.Size = FIntVector(DestTexture->GetSizeX(), DestTexture->GetSizeY(), 1),
+					.SourcePosition = FIntVector(0, 0, 0),
+					.DestPosition = FIntVector(0, 0, 0),
+					.SourceSliceIndex = 0,
+					.DestSliceIndex = (uint32)Page,
+					.NumSlices = 1,
+					.SourceMipIndex = 0,
+					.DestMipIndex = 0,
+					.NumMips = RDGRenderTarget->Desc.NumMips
+				};
+
+				AddCopyTexturePass(GraphBuilder, RDGRenderTarget, RDGDestTexture, CopyInfo);
 			}
 			if (RDGDestTexture)
 			{
