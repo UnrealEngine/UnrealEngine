@@ -1568,6 +1568,7 @@ void SCurveEditor::UpdateCurveToolTip(const FGeometry& InMyGeometry, const FPoin
 			{
 				SetToolTip(
 					SAssignNew(CurveToolTip, SToolTip)
+					.BorderImage( FCoreStyle::Get().GetBrush( "ToolTip.BrightBackground" ) )
 					[
 						SNew(SVerticalBox)
 						+ SVerticalBox::Slot()
@@ -1575,18 +1576,21 @@ void SCurveEditor::UpdateCurveToolTip(const FGeometry& InMyGeometry, const FPoin
 							SNew(STextBlock)
 							.Text(this, &SCurveEditor::GetCurveToolTipNameText)
 							.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
+							.ColorAndOpacity( FLinearColor::Black)
 						]
 						+ SVerticalBox::Slot()
 						[
 							SNew(STextBlock)
 							.Text(this, &SCurveEditor::GetCurveToolTipInputText)
 							.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
+							.ColorAndOpacity(FLinearColor::Black)
 						]
 						+ SVerticalBox::Slot()
 						[
 							SNew(STextBlock)
 							.Text(this, &SCurveEditor::GetCurveToolTipOutputText)
 							.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
+							.ColorAndOpacity(FLinearColor::Black)
 						]
 					]);
 			}

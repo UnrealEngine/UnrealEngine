@@ -339,6 +339,10 @@ TSharedPtr<SToolTip> SGraphNodeK2Base::GetComplexTooltip()
 	SAssignNew(NodeToolTip, SToolTip)
 		.Visibility_Static(&LocalUtils::IsToolTipVisible, ThisWeak)
 		.IsInteractive_Static(&LocalUtils::IsInteractive)
+
+		// Emulate text-only tool-tip styling that SToolTip uses when no custom content is supplied.  We want node tool-tips to 
+		// be styled just like text-only tool-tips
+		.BorderImage( FCoreStyle::Get().GetBrush("ToolTip.BrightBackground") )
 		.TextMargin(FMargin(11.0f))
 	[
 		SAssignNew(VerticalBoxWidget, SVerticalBox)
@@ -346,17 +350,17 @@ TSharedPtr<SToolTip> SGraphNodeK2Base::GetComplexTooltip()
 		+SVerticalBox::Slot()
 		[
 			SNew(SVerticalBox)
-			.Visibility_Static(&LocalUtils::IsToolTipHeadingVisible, ThisWeak)
+				.Visibility_Static(&LocalUtils::IsToolTipHeadingVisible, ThisWeak)
 			+SVerticalBox::Slot()
-			.AutoHeight()
+				.AutoHeight()
 			[
 				SNew(STextBlock)
-				.TextStyle( GetStyleSet(), "Documentation.SDocumentationTooltipSubdued")
-				.Text(this, &SGraphNodeK2Base::GetToolTipHeading)
+					.TextStyle( GetStyleSet(), "Documentation.SDocumentationTooltipSubdued")
+					.Text(this, &SGraphNodeK2Base::GetToolTipHeading)
 			]
 			+SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(0.f, 2.f, 0.f, 5.f)
+				.AutoHeight()
+				.Padding(0.f, 2.f, 0.f, 5.f)
 			[
 				SNew(SBorder)
 				// use the border's padding to actually create the horizontal line
@@ -388,8 +392,9 @@ TSharedPtr<SToolTip> SGraphNodeK2Base::GetComplexTooltip()
 			.HAlign( HAlign_Right )
 			[
 				SNew( STextBlock )
+				.ColorAndOpacity( FSlateColor::UseSubduedForeground() )
 				.Text( LOCTEXT( "NativeNodeName", "hold (Alt) for native node name" ) )
-				.TextStyle( &GetStyleSet().GetWidgetStyle<FTextBlockStyle>(TEXT("Documentation.SDocumentationTooltipSubdued")) )
+				.TextStyle( &GetStyleSet().GetWidgetStyle<FTextBlockStyle>(TEXT("Documentation.SDocumentationTooltip")) )
 				.Visibility_Static(&Local::GetNativeNodeNameVisibility)
 			];
 	}

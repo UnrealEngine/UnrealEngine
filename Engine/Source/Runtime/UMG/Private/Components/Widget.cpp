@@ -43,8 +43,6 @@
 #include "Extensions/UIComponent.h"
 #include "Extensions/UIComponentUserWidgetExtension.h"
 #include "Types/InvisibleToWidgetReflectorMetaData.h"
-#include "Widgets/Text/STextBlock.h"
-#include "Styling/AppStyle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Widget)
 
@@ -533,36 +531,7 @@ void UWidget::SetToolTipText(const FText& InToolTipText)
 	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();
 	if (SafeWidget.IsValid())
 	{
-		if (!ToolTipText.IsEmpty())
-		{
-			// Only show legacy tooltip in PIE/Packaged build, editor tooltips should follow unreal theme
-			const bool bIsInGameView = !!GetGameInstance();
-
-			// Match legacy tooltip style with white background
-			const FSlateBrush* BorderImage = bIsInGameView 
-				? FAppStyle::Get().GetBrush("ToolTip.BrightBackground")
-				: FAppStyle::Get().GetBrush("ToolTip.Background");
-		
-			const FSlateColor TextColor = bIsInGameView 
-				? FLinearColor::Black
-				: FAppStyle::Get().GetSlateColor("ToolTip.TextColor");
-
-			const TSharedRef<SToolTip> ToolTip = SNew(SToolTip)
-				.BorderImage(BorderImage)
-				[
-					SNew(STextBlock)
-					.Text(ToolTipText)
-					.Font(FAppStyle::Get().GetFontStyle("ToolTip.Font"))
-					.ColorAndOpacity(TextColor)
-					.WrapTextAt_Static(&SToolTip::GetToolTipWrapWidth)
-				];
-
-			SafeWidget->SetToolTip(ToolTip);
-		}
-		else
-		{
-			SafeWidget->SetToolTip(TSharedPtr<IToolTip>());
-		}
+		SafeWidget->SetToolTipText(InToolTipText);
 	}
 }
 
@@ -580,17 +549,9 @@ void UWidget::SetToolTip(UWidget* InToolTipWidget)
 	{
 		if ( ToolTipWidget )
 		{
-			// Only show legacy tooltip in PIE/Packaged build, editor tooltips should follow unreal theme
-			const bool bIsInGameView = !!GetGameInstance();
-
-			// Match legacy tooltip style with white background
-			const FSlateBrush* BorderImage = bIsInGameView
-				? FAppStyle::Get().GetBrush("ToolTip.BrightBackground")
-				: FAppStyle::Get().GetBrush("ToolTip.Background");
-
 			TSharedRef<SToolTip> ToolTip = SNew(SToolTip)
-				.BorderImage(BorderImage)
-				.TextMargin(0.f)
+				.TextMargin(FMargin(0))
+				.BorderImage(nullptr)
 				[
 					ToolTipWidget->TakeWidget()
 				];
@@ -1550,17 +1511,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 	else if ( ToolTipWidget != nullptr )
 	{
-		// Only show legacy tooltip in PIE/Packaged build, editor tooltips should follow unreal theme
-		const bool bIsInGameView = !!GetGameInstance();
-
-		// Match legacy tooltip style with white background
-		const FSlateBrush* BorderImage = bIsInGameView
-			? FAppStyle::Get().GetBrush("ToolTip.BrightBackground")
-			: FAppStyle::Get().GetBrush("ToolTip.Background");
-
 		TSharedRef<SToolTip> ToolTip = SNew(SToolTip)
-			.BorderImage(BorderImage)
-			.TextMargin(0.f)
+			.TextMargin(FMargin(0))
+			.BorderImage(nullptr)
 			[
 				ToolTipWidget->TakeWidget()
 			];
@@ -1569,29 +1522,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 	else if ( !ToolTipText.IsEmpty() || ToolTipTextDelegate.IsBound() )
 	{
-		// Only show legacy tooltip in PIE/Packaged build, editor tooltips should follow unreal theme
-		const bool bIsInGameView = !!GetGameInstance();
-
-		// Match legacy tooltip style with white background
-		const FSlateBrush* BorderImage = bIsInGameView 
-			? FAppStyle::Get().GetBrush("ToolTip.BrightBackground")
-			: FAppStyle::Get().GetBrush("ToolTip.Background");
-		
-		const FSlateColor TextColor = bIsInGameView 
-			? FLinearColor::Black
-			: FAppStyle::Get().GetSlateColor("ToolTip.TextColor");
-
-		const TSharedRef<SToolTip> ToolTip = SNew(SToolTip)
-			.BorderImage(BorderImage)
-			[
-				SNew(STextBlock)
-				.Text(PROPERTY_BINDING(FText, ToolTipText))
-				.Font(FAppStyle::Get().GetFontStyle("ToolTip.Font"))
-				.ColorAndOpacity(TextColor)
-				.WrapTextAt_Static(&SToolTip::GetToolTipWrapWidth)
-			];
-
-		SafeWidget->SetToolTip(ToolTip);
+		SafeWidget->SetToolTipText(PROPERTY_BINDING(FText, ToolTipText));
 	}
 
 #if WITH_ACCESSIBILITY

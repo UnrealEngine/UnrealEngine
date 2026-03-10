@@ -9,7 +9,6 @@
 #include "Layout/Margin.h"
 #include "Math/Color.h"
 #include "Misc/Attribute.h"
-#include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
 #include "Styling/SlateTypes.h"
 #include "Templates/SharedPointer.h"
@@ -38,7 +37,7 @@ public:
 		, _SubduedStyle( TEXT("Documentation.SDocumentationTooltipSubdued") )
 		, _HyperlinkTextStyle( TEXT("Documentation.SDocumentationTooltipHyperlinkText") )
 		, _HyperlinkButtonStyle( TEXT("Documentation.SDocumentationTooltipHyperlinkButton") )
-		, _ColorAndOpacity(FAppStyle::Get().GetSlateColor("Documentation.SDocumentationTooltipTextColor"))
+		, _ColorAndOpacity( FLinearColor::Black )
 		, _AddDocumentation( true )
 		, _DocumentationMargin(0)
 		, _OverrideExtendedToolTipContent(nullptr)

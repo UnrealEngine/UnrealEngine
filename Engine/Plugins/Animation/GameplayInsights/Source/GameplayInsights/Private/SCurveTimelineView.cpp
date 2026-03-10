@@ -87,6 +87,7 @@ void SCurveTimelineView::UpdateCurveToolTip(const FGeometry& InMyGeometry, const
 						{
 							SetToolTip(
 								SAssignNew(CurveToolTip, SToolTip)
+								.BorderImage( FCoreStyle::Get().GetBrush( "ToolTip.BrightBackground" ) )
 								[
 									SNew(SVerticalBox)
 									+ SVerticalBox::Slot()
@@ -94,18 +95,21 @@ void SCurveTimelineView::UpdateCurveToolTip(const FGeometry& InMyGeometry, const
 										SNew(STextBlock)
 										.Text(this, &SCurveTimelineView::GetTrackName)
 										.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
+										.ColorAndOpacity(FLinearColor::Black)
 									]
 									+ SVerticalBox::Slot()
 									[
 										SNew(STextBlock)
 										.Text(this, &SCurveTimelineView::GetCurveToolTipInputText)
 										.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
+										.ColorAndOpacity(FLinearColor::Black)
 									]
 									+ SVerticalBox::Slot()
 									[
 										SNew(STextBlock)
 										.Text(this, &SCurveTimelineView::GetCurveToolTipOutputText)
 										.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
+										.ColorAndOpacity(FLinearColor::Black)
 									]
 								]);
 						}

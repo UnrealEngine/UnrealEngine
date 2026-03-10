@@ -518,23 +518,32 @@ static TSharedRef<IToolTip> ConstructToolTipWithActionPath(TSharedPtr<FEdGraphSc
 	FFavoritedBlueprintPaletteItem ActionItem(*ActionIn);
 	if (ActionItem.IsValid())
 	{
-		NewToolTip->SetContentWidget(
+		static FTextBlockStyle PathStyle = FTextBlockStyle()
+			.SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 8))
+			.SetColorAndOpacity(FLinearColor(0.4f, 0.4f, 0.4f));
+
+		NewToolTip = SNew(SToolTip)
+
+		// Emulate text-only tool-tip styling that SToolTip uses when no custom content is supplied.  We want node tool-tips to 
+		// be styled just like text-only tool-tips
+		.BorderImage( FCoreStyle::Get().GetBrush("ToolTip.BrightBackground") )
+		.TextMargin(FMargin(11.0f))
+		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
-			.FillHeight(1.f)
 			[
 				OldToolTip->GetContentWidget()
 			]
+
 			+ SVerticalBox::Slot()
-			.AutoHeight()
+			.HAlign(EHorizontalAlignment::HAlign_Right)
 			[
 				SNew(STextBlock)
-				.Margin(FMargin(8))
-				.WrapTextAt_Static(&SToolTip::GetToolTipWrapWidth)
-				.Font(FCoreStyle::Get().GetFontStyle("ToolTip.Font"))
+				.TextStyle( FAppStyle::Get(), "Documentation.SDocumentationTooltip")
 				.Text(FText::FromString(ActionItem.ToString()))
+				//.TextStyle(&PathStyle)
 			]
-		);
+		];
 	}
 
 	return NewToolTip;
@@ -2153,11 +2162,17 @@ TSharedPtr<SToolTip> SBlueprintPaletteItem::ConstructToolTipWidget() const
 	if ( (NodeTemplate != nullptr) && (FInternationalization::Get().GetCurrentCulture()->GetTwoLetterISOLanguageName() != TEXT("en")) )
 	{
 		FText NativeNodeName = FText::FromString(NodeTemplate->GetNodeTitle(ENodeTitleType::ListView).BuildSourceString());
+		const FTextBlockStyle& SubduedTextStyle = FAppStyle::GetWidgetStyle<FTextBlockStyle>("Documentation.SDocumentationTooltipSubdued");
 
 		TSharedPtr<SToolTip> InternationalTooltip;
 		TSharedPtr<SVerticalBox> TooltipBody;
 
 		SAssignNew(InternationalTooltip, SToolTip)
+			// Emulate text-only tool-tip styling that SToolTip uses 
+			// when no custom content is supplied.  We want node tool-
+			// tips to be styled just like text-only tool-tips
+			.BorderImage( FCoreStyle::Get().GetBrush("ToolTip.BrightBackground") )
+			.TextMargin(FMargin(11.0f))
 		[
 			SAssignNew(TooltipBody, SVerticalBox)
 		];
@@ -2173,35 +2188,34 @@ TSharedPtr<SToolTip> SBlueprintPaletteItem::ConstructToolTipWidget() const
 			TooltipBody->AddSlot()
 			[
 				SNew(STextBlock)
-				.Margin(FMargin(8))
-				.Text(NativeNodeName)
-				.Visibility_Lambda([GetNativeNamePromptVisibility]()->EVisibility
-				{
-					return (GetNativeNamePromptVisibility() == EVisibility::Visible) ? EVisibility::Collapsed : EVisibility::Visible;
-				})
+					.TextStyle(FAppStyle::Get(), "Documentation.SDocumentationTooltip")
+					.Text(NativeNodeName)
+					.Visibility_Lambda([GetNativeNamePromptVisibility]()->EVisibility
+					{
+						return (GetNativeNamePromptVisibility() == EVisibility::Visible) ? EVisibility::Collapsed : EVisibility::Visible;
+					})
 			];
 
 			TooltipBody->AddSlot()
 			[
 				SNew(SHorizontalBox)
-				.Visibility_Lambda(GetNativeNamePromptVisibility)
+					.Visibility_Lambda(GetNativeNamePromptVisibility)
 				+SHorizontalBox::Slot()
 				[
 					TooltipWidget->GetContentWidget()
 				]
 			];
 
-			const FTextBlockStyle& SubduedTextStyle = FAppStyle::GetWidgetStyle<FTextBlockStyle>("Documentation.SDocumentationTooltipSubdued");
-
 			TooltipBody->AddSlot()
-			.AutoHeight()
-			.HAlign(HAlign_Center)
+				.AutoHeight()
+				.HAlign(HAlign_Center)
+				.Padding(0.f, 8.f, 0.f, 0.f)
 			[
+
 				SNew(STextBlock)
-				.Margin(FMargin(8))
-				.TextStyle(&SubduedTextStyle)
-				.Text(LOCTEXT("NativeNodeName", "hold (Alt) for native node name"))
-				.Visibility_Lambda(GetNativeNamePromptVisibility)
+					.Text( LOCTEXT("NativeNodeName", "hold (Alt) for native node name") )
+					.TextStyle(&SubduedTextStyle)
+					.Visibility_Lambda(GetNativeNamePromptVisibility)
 			];
 		}
 		else
@@ -2214,25 +2228,26 @@ TSharedPtr<SToolTip> SBlueprintPaletteItem::ConstructToolTipWidget() const
 
 			// give the "advanced" tooltip a header
 			TooltipBody->AddSlot()
-			.AutoHeight()
-			.HAlign(HAlign_Right)
+				.AutoHeight()
+				.HAlign(HAlign_Right)
+				.Padding(0.f, 0.f, 0.f, 8.f)
 			[
 				SNew(SHorizontalBox)
 				+SHorizontalBox::Slot()
-				.AutoWidth()
+					.AutoWidth()
 				[
 					SNew(STextBlock)
-					.Margin(FMargin(8))
-					.Text(LOCTEXT("NativeNodeNameLabel", "Native Node Name: "))
-					.Visibility_Lambda(GetNativeNodeNameVisibility)
+					.TextStyle(&SubduedTextStyle)
+						.Text(LOCTEXT("NativeNodeNameLabel", "Native Node Name: "))
+						.Visibility_Lambda(GetNativeNodeNameVisibility)
 				]
 				+SHorizontalBox::Slot()
-				.AutoWidth()
+					.AutoWidth()
 				[
 					SNew(STextBlock)
-					.Margin(FMargin(8))
-					.Text(NativeNodeName)
-					.Visibility_Lambda(GetNativeNodeNameVisibility)
+						.TextStyle(&SubduedTextStyle)
+						.Text(NativeNodeName)
+						.Visibility_Lambda(GetNativeNodeNameVisibility)
 				]
 			];
 

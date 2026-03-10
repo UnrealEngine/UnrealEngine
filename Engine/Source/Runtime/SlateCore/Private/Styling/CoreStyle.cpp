@@ -642,9 +642,6 @@ TSharedRef<ISlateStyle> FCoreStyle::Create( const FName& InStyleSetName )
 
 		Style->Set("ToolTip.LargerFont", DEFAULT_FONT("Regular", 9));
 		Style->Set("ToolTip.BrightBackground", new BOX_BRUSH("Old/ToolTip_BrightBackground", FMargin(8.0f / 64.0f)));
-
-		Style->Set("ToolTip.TextColor", FSlateColor(FLinearColor::Black));
-		Style->Set("Documentation.SDocumentationTooltipTextColor", FSlateColor(FLinearColor::Black));
 	}
 
 	// SBorder defaults...

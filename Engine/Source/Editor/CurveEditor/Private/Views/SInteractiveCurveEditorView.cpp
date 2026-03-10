@@ -127,6 +127,7 @@ void SInteractiveCurveEditorView::Construct(const FArguments& InArgs, TWeakPtr<F
 
 	TSharedRef<SDynamicToolTip> ToolTipWidget =
 		SNew(SDynamicToolTip)
+		.BorderImage(FCoreStyle::Get().GetBrush("ToolTip.BrightBackground"))
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
@@ -134,18 +135,21 @@ void SInteractiveCurveEditorView::Construct(const FArguments& InArgs, TWeakPtr<F
 				SNew(STextBlock)
 				.Text(this, &SInteractiveCurveEditorView::GetToolTipCurveName)
 				.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
+				.ColorAndOpacity(FLinearColor::Black)
 			]
 		+ SVerticalBox::Slot()
 		[
 			SNew(STextBlock)
 			.Text(this, &SInteractiveCurveEditorView::GetToolTipTimeText)
 			.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
+			.ColorAndOpacity(FLinearColor::Black)
 		]
 		+ SVerticalBox::Slot()
 		[
 			SNew(STextBlock)
 			.Text(this, &SInteractiveCurveEditorView::GetToolTipValueText)
 			.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
+			.ColorAndOpacity(FLinearColor::Black)
 		]
 	];
 

@@ -1337,12 +1337,6 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 			.SetFont(DEFAULT_FONT("Regular", 8))
 			.SetColorAndOpacity(FStyleColors::Foreground);
 		Set("AssetThumbnail.Tooltip.MoreInfoText", TooltipTextSubdued);
-		
-		// SToolTip defaults...
-		{
-			Set("ToolTip.TextColor", FSlateColor(FStyleColors::Foreground));
-			Set("ToolTip.TextBackground", new FSlateRoundedBoxBrush(FStyleColors::Dropdown, 0.0f, FStyleColors::DropdownOutline, 1.0f));
-		}
 
 		const FButtonStyle EditModePrimitives = FButtonStyle()
 			.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Secondary, 4.f, COLOR("#121212FF"), 1.f))
@@ -3436,7 +3430,7 @@ void FStarshipEditorStyle::FStyle::SetupTutorialStyles()
 
 		const FTextBlockStyle DocumentationTooltipTextSubdued = FTextBlockStyle( NormalText )
 			.SetFont( DEFAULT_FONT( "Regular", 8 ) )
-			.SetColorAndOpacity( FLinearColor::Gray );
+			.SetColorAndOpacity( FLinearColor( 0.1f, 0.1f, 0.1f ) );
 		Set("Documentation.SDocumentationTooltipSubdued", FTextBlockStyle(DocumentationTooltipTextSubdued));
 
 		const FTextBlockStyle DocumentationTooltipHyperlinkText = FTextBlockStyle( NormalText )
@@ -3449,8 +3443,6 @@ void FStarshipEditorStyle::FStyle::SetupTutorialStyles()
 				.SetPressed(FSlateNoResource())
 				.SetHovered(BORDER_BRUSH( "Old/HyperlinkUnderline", FMargin(0,0,0,3/16.0f), HyperlinkColor ) );
 		Set("Documentation.SDocumentationTooltipHyperlinkButton", FButtonStyle(DocumentationTooltipHyperlinkButton));
-
-		Set("Documentation.SDocumentationTooltipTextColor", FSlateColor::UseForeground());
 	}
 
 
@@ -4814,28 +4806,44 @@ void FStarshipEditorStyle::FStyle::SetupGraphEditorStyles()
 		Set("SCSEditor.ComponentTooltip.Title",
 			FTextBlockStyle(NormalText)
 			.SetFont(DEFAULT_FONT("Regular", 12))
+			.SetColorAndOpacity(FLinearColor::Black)
 			);
 
 		Set("SCSEditor.ComponentTooltip.Label",
 			FTextBlockStyle(NormalText)
+			.SetColorAndOpacity(FLinearColor(0.075f, 0.075f, 0.075f))
+			.SetShadowOffset(FVector2f::UnitVector)
+			.SetShadowColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f))
 		);
 		Set("SCSEditor.ComponentTooltip.ImportantLabel",
 			FTextBlockStyle(NormalText)
+			.SetColorAndOpacity(FLinearColor(0.05f, 0.05f, 0.05f))
+			.SetShadowOffset(FVector2f::UnitVector)
+			.SetShadowColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f))
 		);
 
 
 		Set("SCSEditor.ComponentTooltip.Value", 
 			FTextBlockStyle(NormalText)
 			.SetFont(DEFAULT_FONT("Bold", 10))
+			.SetColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f))
+			.SetShadowOffset(FVector2f::UnitVector)
+			.SetShadowColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f))
 		);
 		Set("SCSEditor.ComponentTooltip.ImportantValue",
 			FTextBlockStyle(NormalText)
 			.SetFont(DEFAULT_FONT("Bold", 10))
+			.SetColorAndOpacity(FLinearColor(0.3f, 0.0f, 0.0f))
+			.SetShadowOffset(FVector2f::UnitVector)
+			.SetShadowColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f))
 		);
 
 		Set("SCSEditor.ComponentTooltip.ClassDescription",
 			FTextBlockStyle(NormalText)
 			.SetFont(DEFAULT_FONT("Italic", 10))
+			.SetColorAndOpacity(FLinearColor(0.1f, 0.1f, 0.1f))
+			.SetShadowOffset(FVector2f::UnitVector)
+			.SetShadowColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f))
 		);
 	}
 

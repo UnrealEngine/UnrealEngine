@@ -5053,11 +5053,13 @@ TSharedRef<SToolTip> FNiagaraEditorUtilities::Tooltips::CreateTooltip(FText Desc
 	TSharedRef<STextBlock> DescriptionText = SNew(STextBlock)
 		.Text(Description)
 		.WrapTextAt(SToolTip::GetToolTipWrapWidth() - 500.f)
-		.Font(FCoreStyle::Get().GetFontStyle("ToolTip.Font"));
+		.Font(FCoreStyle::Get().GetFontStyle("ToolTip.Font"))
+		.ColorAndOpacity(FLinearColor::Black);
 	
 	DescriptionSlot->AttachWidget(DescriptionText);
 	
 	return SNew(SToolTip)
+		.BorderImage(FCoreStyle::Get().GetBrush("ToolTip.BrightBackground"))
 		[
 			TooltipContent
 		];

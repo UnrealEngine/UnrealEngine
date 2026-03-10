@@ -507,13 +507,11 @@ TSharedRef<ISlateStyle> FStarshipCoreStyle::Create()
 
 	// SToolTip defaults...
 	{
-		Style->Set("ToolTip.LargerFont", StyleFonts.Normal);
-		Style->Set("ToolTip.BrightBackground", new BOX_BRUSH("Old/ToolTip_BrightBackground", FMargin(8.0f / 64.0f)));
 		Style->Set("ToolTip.Font", DEFAULT_FONT("Regular", 9));
 		Style->Set("ToolTip.Background", new FSlateRoundedBoxBrush(FStyleColors::Dropdown, 0.0f, FStyleColors::DropdownOutline, 1.0f));
-		Style->Set("ToolTip.TextColor", FSlateColor(FLinearColor::Black));
-		Style->Set("Documentation.SDocumentationTooltipTextColor", FSlateColor(FLinearColor::Black));
-		Style->Set("ToolTip.TextBackground", new BOX_BRUSH("Old/ToolTip_BrightBackground", FMargin(8.0f / 64.0f)));
+
+		Style->Set("ToolTip.LargerFont", StyleFonts.Normal);
+		Style->Set("ToolTip.BrightBackground", new BOX_BRUSH("Old/ToolTip_BrightBackground", FMargin(8.0f / 64.0f)));
 	}
 
 	// SBorder defaults...

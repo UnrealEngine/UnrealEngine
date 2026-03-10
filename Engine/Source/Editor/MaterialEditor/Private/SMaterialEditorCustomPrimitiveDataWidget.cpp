@@ -34,10 +34,7 @@ public:
 
 		if (RowData->bIsDuplicate)
 		{
-			TextBlock->SetToolTip(
-				SNew(SToolTip)
-				.Text(FText::FromString("This slot is potentially incorrectly overlapping"))
-			);
+			TextBlock->SetToolTip(SNew(SToolTip).Text(FText::FromString("This slot is potentially incorrectly overlapping")).BorderImage(FCoreStyle::Get().GetBrush("ToolTip.BrightBackground")));
 			TextBlock->SetColorAndOpacity(FSlateColor(FLinearColor::Red));
 		}
 

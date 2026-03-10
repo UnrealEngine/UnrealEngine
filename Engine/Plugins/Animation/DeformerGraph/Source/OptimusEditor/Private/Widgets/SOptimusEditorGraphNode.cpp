@@ -1016,6 +1016,7 @@ TSharedPtr<IToolTip> SOptimusEditorGraphNode::MakePinToolTip(
 	) const
 {
 	return SNew(SToolTip)
+	.BorderImage(FCoreStyle::Get().GetBrush("ToolTip.BrightBackground"))
 	.TextMargin(11.0f)
 	[
 		SNew(SOptimusEditorGraphPinToolTipWidget)

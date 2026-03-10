@@ -28,15 +28,17 @@ namespace UE::Editor::ContentBrowser
 					[
 						SNew(SRichTextBlock)
 						.DecoratorStyleSet(&FAppStyle::Get())
+						.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>("RichTextBlock.DarkText"))
 						.Text(LOCTEXT("CustomSizeToolTip",
-							"Hold <RichTextBlock.Bold>Ctrl</> and use the <RichTextBlock.Bold>Scroll Wheel</> to scale the thumbnails."
-							"\nHold <RichTextBlock.Bold>Ctrl+Shift</> and use the <RichTextBlock.Bold>Scroll Wheel</> to cycle through predefined thumbnail sizes."))
+							"Hold <RichTextBlock.BoldDarkText>Ctrl</> and use the <RichTextBlock.BoldDarkText>Scroll Wheel</> to scale the thumbnails."
+							"\nHold <RichTextBlock.BoldDarkText>Ctrl+Shift</> and use the <RichTextBlock.BoldDarkText>Scroll Wheel</> to cycle through predefined thumbnail sizes."))
 					];
 		}
 
 		TSharedRef<IToolTip> GetThumbnailSizeToolTip()
 		{
 			return SNew(SToolTip)
+					.BorderImage(FAppStyle::GetBrush("ToolTip.BrightBackground"))
 					.TextMargin(FMargin(1.f, 0.f))
 					.Content()
 					[
@@ -44,6 +46,7 @@ namespace UE::Editor::ContentBrowser
 						.OverrideExtendedToolTipContent(GetExtendedToolTipMouseWheel())
 						[
 							SNew(STextBlock)
+							.ColorAndOpacity(FLinearColor::Black)
 							.Text(LOCTEXT("ThumbnailSizeToolTip", "Adjust the size of thumbnails."))
 						]
 					];
