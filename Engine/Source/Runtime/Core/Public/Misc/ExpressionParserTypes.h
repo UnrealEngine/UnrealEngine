@@ -163,15 +163,15 @@ public:
 	/** Get the current read position from the start of the stream */
 	CORE_API int32 GetPosition() const;
 
-	const CharType* GetStart() const
+	FORCEINLINE const CharType* GetStart() const
 	{
 		return Start;
 	}
-	const CharType* GetRead() const
+	FORCEINLINE const CharType* GetRead() const
 	{
 		return ReadPos;
 	}
-	const CharType* GetEnd() const
+	FORCEINLINE const CharType* GetEnd() const
 	{
 		return End;
 	}
