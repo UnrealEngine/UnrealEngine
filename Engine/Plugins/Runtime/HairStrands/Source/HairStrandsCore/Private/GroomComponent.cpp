@@ -3146,24 +3146,6 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 				}
 			}
 
-			#if RHI_RAYTRACING
-			HairGroupInstance->Strands.ViewRayTracingMask = EHairViewRayTracingMask::None;
-			HairGroupInstance->Strands.RenRaytracingResourceShared = GroomAsset->GetStrandsRaytracingResourcesPtr(GroupIt);
-			if (IsHairRayTracingEnabled() && bVisibleInRayTracing)
-			{
-				// Visible to ray tracing if the user has opted in
-				// If the project has path tracing, resources for pathtracing will be lazyly allocated on demand
-				if (HairGroupInstance->Strands.Modifier.bUseHairRaytracingGeometry)
-				{
-					HairGroupInstance->Strands.ViewRayTracingMask |= EHairViewRayTracingMask::RayTracing;
-				}
-				if (HairGroupInstance->Strands.ViewRayTracingMask != EHairViewRayTracingMask::None)
-				{
-					AllocateRaytracingResources(HairGroupInstance, bNeedDynamicResources, OwnerName);
-				}
-			}
-			#endif
-
 			if (bNeedRootResources)
 			{
 				check(LocalBindingAsset);
@@ -3185,6 +3167,24 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 			{
 				HairGroupInstance->Strands.DeformedResource = new FHairStrandsDeformedResource(GroupData.Strands.BulkData, EHairStrandsResourcesType::Strands, ResourceName, OwnerName);
 			} 
+
+			#if RHI_RAYTRACING
+			HairGroupInstance->Strands.ViewRayTracingMask = EHairViewRayTracingMask::None;
+			HairGroupInstance->Strands.RenRaytracingResourceShared = GroomAsset->GetStrandsRaytracingResourcesPtr(GroupIt);
+			if (IsHairRayTracingEnabled() && bVisibleInRayTracing)
+			{
+				// Visible to ray tracing if the user has opted in
+				// If the project has path tracing, resources for pathtracing will be lazyly allocated on demand
+				if (HairGroupInstance->Strands.Modifier.bUseHairRaytracingGeometry)
+				{
+					HairGroupInstance->Strands.ViewRayTracingMask |= EHairViewRayTracingMask::RayTracing;
+				}
+				if (HairGroupInstance->Strands.ViewRayTracingMask != EHairViewRayTracingMask::None)
+				{
+					AllocateRaytracingResources(HairGroupInstance, bNeedDynamicResources, OwnerName);
+				}
+			}
+			#endif
 
 			// An empty groom doesn't have a ClusterResource
 			HairGroupInstance->Strands.ClusterResource = GroupResources.Strands.ClusterResource;
