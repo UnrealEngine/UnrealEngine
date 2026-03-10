@@ -151,7 +151,9 @@ namespace EpicGames.Horde.Storage.Nodes
 						entry.ExternalAttributes |= 0b_110_110_100 << 16; // rw- rw- r--
 					}
 
+#pragma warning disable CA1849 // ZipArchiveEntry.Open() has no async equivalent
 					using Stream entryStream = entry.Open();
+#pragma warning restore CA1849
 					await fileEntry.CopyToStreamAsync(entryStream, cancellationToken);
 				}
 				numCopiedFiles++;

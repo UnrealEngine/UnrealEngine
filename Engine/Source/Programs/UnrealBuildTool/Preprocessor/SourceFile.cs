@@ -133,7 +133,7 @@ namespace UnrealBuildTool
 			int length = (int)stream.Length;
 
 			byte[] data = new byte[length + 1];
-			stream.Read(data, 0, length);
+			stream.ReadExactly(data, 0, length);
 
 			return ConvertToNullTerminatedUtf8(data, length);
 		}

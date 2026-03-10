@@ -60,7 +60,7 @@ namespace EpicGames.Core
 		public BinaryArchiveReader(Stream stream)
 		{
 			_buffer = new byte[stream.Length];
-			stream.Read(_buffer, 0, _buffer.Length);
+			stream.ReadExactly(_buffer, 0, _buffer.Length);
 		}
 
 		/// <summary>

@@ -531,7 +531,7 @@ namespace EpicGames.Core
 				byte[] bytes = new byte[4];
 				using (FileStream stream = File.Open(filePath, FileMode.Open, FileAccess.Read, FileShare.Read))
 				{
-					stream.Read(bytes, 0, 4);
+					stream.ReadExactly(bytes, 0, 4);
 				}
 				return GetEncoding(bytes, out skipBytes);
 			}

@@ -608,7 +608,9 @@ namespace EpicGames.Horde.Storage.Nodes
 				{
 					if (entry.Name.Length > 0)
 					{
+#pragma warning disable CA1849 // ZipArchiveEntry.Open() has no async equivalent
 						using (Stream entryStream = entry.Open())
+#pragma warning restore CA1849
 						{
 							LeafChunkedData leafChunkedData = await LeafChunkedDataNode.CreateFromStreamAsync(writer, entryStream, options.LeafOptions, cancellationToken);
 							entries.Add((entry, leafChunkedData));

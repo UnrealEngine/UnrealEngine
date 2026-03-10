@@ -82,7 +82,7 @@ namespace EpicGames.Core
 				if (stream != null)
 				{
 					byte[] data = new byte[stream.Length];
-					await stream.ReadAsync(data);
+					await stream.ReadExactlyAsync(data);
 					return data;
 				}
 			}

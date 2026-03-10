@@ -129,7 +129,7 @@ namespace EpicGames.Redis.Tests
 
 			RedisValue value = RedisSerializer.Serialize(cls);
 
-			ProtoClass clsPb = Serializer.Deserialize<ProtoClass>(value);
+			ProtoClass clsPb = Serializer.Deserialize<ProtoClass>(((byte[]?)value).AsMemory());
 			Assert.AreEqual(clsPb.Text, "hello world");
 
 			ProtoClass clsRedis = RedisSerializer.Deserialize<ProtoClass>(value);

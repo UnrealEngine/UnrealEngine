@@ -255,7 +255,7 @@ namespace EpicGames.Core
 				Span<byte> span = stackalloc byte[4];
 				using (FileStream stream = Open(location, FileMode.Open, FileAccess.Read, FileShare.Read))
 				{
-					stream.Read(span);
+					stream.ReadExactly(span);
 				}
 				return FileUtils.GetEncoding(span, out skipBytes);
 			}
@@ -286,7 +286,7 @@ namespace EpicGames.Core
 				byte[] buffer = new byte[4];
 				using (FileStream stream = Open(location, FileMode.Open, FileAccess.Read, FileShare.Read))
 				{
-					await stream.ReadAsync(buffer, 0, 4, cancellationToken);
+					await stream.ReadExactlyAsync(buffer, 0, 4, cancellationToken);
 				}
 				return FileUtils.GetEncoding(buffer);
 			}

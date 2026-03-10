@@ -148,10 +148,10 @@ namespace EpicGames.MsBuild
 						| targetFramework.Contains("net7.0", StringComparison.Ordinal)
 #endif
 #if NET9_0_OR_GREATER
-						| targetFramework.Contains("net8.0", StringComparison.Ordinal);
+						| targetFramework.Contains("net8.0", StringComparison.Ordinal)
 #endif
 #if NET10_0_OR_GREATER
-						| targetFramework.Contains("net9.0", StringComparison.Ordinal);
+						| targetFramework.Contains("net9.0", StringComparison.Ordinal)
 #endif
 					;
 

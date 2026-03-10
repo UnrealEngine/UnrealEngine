@@ -3636,9 +3636,9 @@ LD_HWASAN=1 exec $cmd";
 					ushort FilenameLen = SourceReader.ReadUInt16();
 					ushort ExtraLen = SourceReader.ReadUInt16();
 					byte[] Filename = new byte[FilenameLen];
-					SourceReader.BaseStream.Read(Filename, 0, FilenameLen);
+					SourceReader.BaseStream.ReadExactly(Filename, 0, FilenameLen);
 					byte[] Extra = new byte[ExtraLen];
-					SourceReader.BaseStream.Read(Extra, 0, ExtraLen);
+					SourceReader.BaseStream.ReadExactly(Extra, 0, ExtraLen);
 
 					string FilenameStr = Encoding.UTF8.GetString(Filename, 0, FilenameLen);
 					if (!FilenameStr.Equals(RelativeSOFile, StringComparison.OrdinalIgnoreCase))
