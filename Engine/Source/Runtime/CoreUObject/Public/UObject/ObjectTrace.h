@@ -1,0 +1,42 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "Trace/Config.h"
+
+#ifndef UE_UOBJECT_TRACE_ENABLED
+#define UE_UOBJECT_TRACE_ENABLED UE_TRACE_MINIMAL_ENABLED
+#endif
+
+#if UE_UOBJECT_TRACE_ENABLED
+
+#include "Containers/UnrealString.h"
+#include "Trace/Trace.h"
+
+#include <atomic>
+
+UE_TRACE_CHANNEL_EXTERN(CoreUObjectChannel, COREUOBJECT_API)
+
+class UObject;
+
+namespace UE::Trace
+{
+
+class FUObjectTrace
+{
+public:
+	static bool IsCapturingSnapshot() { return bIsCapturingSnapshot; }
+	COREUOBJECT_API static void StartCapturingSnapshot();
+	COREUOBJECT_API static void OutputBeginSnapshot();
+	COREUOBJECT_API static void OutputEndSnapshot();
+	COREUOBJECT_API static bool OutputObjectSpec(UObjectBase* Object);
+	COREUOBJECT_API static void OutputObjectRef(UObjectBase* Referencer, UObjectBase* Object);
+
+private:
+	static std::atomic<bool> bIsCapturingSnapshot;
+};
+
+} // namespace UE::Trace
+
+#endif // UE_UOBJECT_TRACE_ENABLED
