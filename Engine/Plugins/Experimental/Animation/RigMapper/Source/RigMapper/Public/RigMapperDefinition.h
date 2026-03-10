@@ -419,6 +419,12 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	UE_API bool ExportAsJsonFile(const FFilePath& JsonFilePath) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Animation|Rig Mapper")
+	UE_API bool LoadInputsFromSkeletalMesh(const TArray<FName>& InNewInputCurves);
+
+	UFUNCTION(BlueprintCallable, Category = "Animation|Rig Mapper")
+	UE_API bool LoadOutputsFromSkeletalMesh(const TArray<FName>& InNewOutputCurves);
 	
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	UE_API void Empty();
@@ -449,6 +455,10 @@ private:
 #if WITH_EDITOR
 public:
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	/**
+	 * Similar to PostEditChangeProperty but for Definition editor graph wrapper changes.
+	 */
+	UE_API virtual void BroadcastDefinitionModified();
 
 private:	
 	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;

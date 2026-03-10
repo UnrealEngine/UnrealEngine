@@ -210,6 +210,7 @@ void URigMapperDefinitionEditorGraphNode::RelinkFeature(const FString& InNewInpu
 			Definition->Outputs[NodeName] = InNewInput;
 		}
 	}
+	Definition->BroadcastDefinitionModified();
 }
 
 void URigMapperDefinitionEditorGraphNode::AddNewInputLink(const FString& InNewInput)
@@ -234,10 +235,16 @@ void URigMapperDefinitionEditorGraphNode::AddNewInputLink(const FString& InNewIn
 		}
 	}
 	UpdateNodeFields();
+	Definition->BroadcastDefinitionModified();
 }
 
 void URigMapperDefinitionEditorGraphNode::RemoveLinksToFeature(const FString& InFeatureName)
 {
+	if (!Definition.IsValid())
+	{
+		return;
+	}
+
 	if (InFeatureName.IsEmpty())
 	{
 		return;
@@ -258,6 +265,7 @@ void URigMapperDefinitionEditorGraphNode::RemoveLinksToFeature(const FString& In
 			Definition->Outputs[NodeName] = TEXT("");
 		}
 	}
+	Definition->BroadcastDefinitionModified();
 }
 
 void URigMapperDefinitionEditorGraphNode::PinConnectionListChanged(UEdGraphPin* Pin)
@@ -514,7 +522,8 @@ void URigMapperDefinitionEditorGraphNode::UpdateNodeFromFeature(const FPropertyC
 	}
 		
 	NodeTitle = FText::FromString(NodeName);
-	UpdateNodeFields();	
+	UpdateNodeFields();
+	Definition->PostEditChangeProperty(const_cast<FPropertyChangedEvent&>(InPropertyChangedEvent));
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -26,6 +26,12 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "ScopedTransaction.h"
+#include "IContentBrowserSingleton.h"
+#include "ContentBrowserModule.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimCurveMetadata.h"
+#include "ControlRig.h"
+#include "ControlRigBlueprintLegacy.h"
 
 const FName FRigMapperEditorModule::AppIdentifier("RigMapperEditorApp");
 
@@ -158,6 +164,20 @@ void FRigMapperEditorModule::RegisterRigMapperDefinitionToolbarEntries()
 		LOCTEXT("RigMapperDefinitionToolbar_Validate_Tooltip", "Check if the definition has any noticable issue"),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Validate"),
 		FToolMenuExecuteAction::CreateStatic(&FRigMapperEditorModule::ValidateDefinition, true)
+	);
+	Section.AddMenuEntry(
+		"RigMapperDefinition_PopulateInputsFromMesh",
+		LOCTEXT("RigMapperDefinitionToolbar_InputImport_Label", "Populate Inputs from Mesh"),
+		LOCTEXT("RigMapperDefinitionToolbar_InputImport_Tooltip", "Pick a Skeletal Mesh and auto-create Input nodes from its curves and controls"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
+		FToolMenuExecuteAction::CreateStatic(&FRigMapperEditorModule::PopulateInputNodesFromMesh, true)
+	);
+	Section.AddMenuEntry(
+		"RigMapperDefinition_PopulateOutputsFromMesh",
+		LOCTEXT("RigMapperDefinitionToolbar_OutputImport_Label", "Populate Outputs from Mesh"),
+		LOCTEXT("RigMapperDefinitionToolbar_OutputImport_Tooltip", "Pick a Skeletal Mesh and auto-create Output nodes from its curves and controls"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
+		FToolMenuExecuteAction::CreateStatic(&FRigMapperEditorModule::PopulateOutputNodesFromMesh, true)
 	);
 }
 
@@ -411,6 +431,133 @@ void FRigMapperEditorModule::ValidateLinkedDefinitions(const FToolMenuContext& T
 	
 			MessageLog.Error(FText::Format(LOCTEXT("RigMapperEditorActions_ValidateLinkFailed", "Failed to validate definitions from Linked Defintion \"{ObjectName}\". See output log for more details"), Arguments));
 			MessageLog.Open(EMessageSeverity::Error);
+		}
+	}
+}
+
+static void OpenImportCurvesDialogue(TArray<FName>& OutCurveNames)
+{
+	TSharedPtr<SWindow> PickerWindow;
+	bool bImportControls = false;
+	FContentBrowserModule& ContentBrowserModule =
+		FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+
+	USkeletalMesh* SelectedMesh = nullptr;
+	FAssetPickerConfig AssetPickerConfig;
+	AssetPickerConfig.SelectionMode = ESelectionMode::Single;
+	AssetPickerConfig.Filter.ClassPaths.Add(USkeletalMesh::StaticClass()->GetClassPathName());
+	AssetPickerConfig.Filter.bRecursiveClasses = false;
+	AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+	AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda(
+		[&SelectedMesh, &bImportControls, &PickerWindow](const FAssetData& AssetData)
+		{
+			SelectedMesh = Cast<USkeletalMesh>(AssetData.GetAsset());
+			bImportControls = true;
+			PickerWindow->RequestDestroyWindow();
+		});
+
+	PickerWindow = SNew(SWindow)
+		.Title(LOCTEXT("RigMapperEditorActions_PickSourceMesh", "Select Skeletal Mesh"))
+		.ClientSize(FVector2D(500, 600))
+		.SupportsMinimize(false).SupportsMaximize(false)
+		[
+			SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+				[
+					ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
+				]
+		];
+
+	GEditor->EditorAddModalWindow(PickerWindow.ToSharedRef());
+
+	if (SelectedMesh)
+	{
+		// Skeleton-level curves:
+		USkeleton* Skeleton = SelectedMesh->GetSkeleton();
+		if (UAnimCurveMetaData* SkeletonCurveData = Skeleton->GetAssetUserData<UAnimCurveMetaData>())
+		{
+			SkeletonCurveData->ForEachCurveMetaData(
+				[&OutCurveNames](const FName& CurveName, const FCurveMetaData& MetaData)
+				{
+					OutCurveNames.Add(CurveName);
+				});
+		}
+
+		// Mesh-level curves (additional curves not on the skeleton):
+		if (UAnimCurveMetaData* MeshCurveData = SelectedMesh->GetAssetUserData<UAnimCurveMetaData>())
+		{
+			MeshCurveData->ForEachCurveMetaData(
+				[&OutCurveNames](const FName& CurveName, const FCurveMetaData& MetaData)
+				{
+					OutCurveNames.Add(CurveName);
+				});
+		}
+
+		if (bImportControls)
+		{
+			// Control Rig-level curves:
+			if (UObject* DefaultAnimatingRig = SelectedMesh->GetDefaultAnimatingRig().LoadSynchronous())
+			{
+				if (UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(DefaultAnimatingRig))
+				{
+					URigHierarchy* Hierarchy = ControlRigBlueprint->GetHierarchy();
+
+					// Iterate controls:
+					TArray<FRigControlElement*> Controls = Hierarchy->GetControls();
+					for (FRigControlElement* Control : Controls)
+					{
+						if (Control->Settings.ControlType == ERigControlType::Float)
+						{
+							FName ControlName = Control->GetFName();
+							OutCurveNames.Add(ControlName);
+						}
+					}
+
+					// Iterate curves:
+					TArray<FRigCurveElement*> Curves = Hierarchy->GetCurves();
+					for (FRigCurveElement* Curve : Curves)
+					{
+						FName CurveName = Curve->GetFName();
+						OutCurveNames.Add(CurveName);
+					}
+				}
+			}
+		}
+	}
+}
+
+void FRigMapperEditorModule::PopulateOutputNodesFromMesh(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor)
+{
+	TArray<FName> CurveNames;
+	OpenImportCurvesDialogue(CurveNames);
+
+	if (CurveNames.Num() > 0)
+	{
+		TArray<URigMapperDefinition*> Definitions = GetDefinitionsFromContext(ToolMenuContext, bFromAssetEditor);
+		FScopedTransaction Transaction(LOCTEXT("PopulateOutputNodesFromMesh", "Import output nodes from Skeletal Mesh"));
+
+		for (URigMapperDefinition* Definition : Definitions)
+		{
+			Definition->Modify();
+			Definition->LoadOutputsFromSkeletalMesh(CurveNames);
+		}
+	}
+}
+
+void FRigMapperEditorModule::PopulateInputNodesFromMesh(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor)
+{
+	TArray<FName> CurveNames;
+	OpenImportCurvesDialogue(CurveNames);
+
+	if (CurveNames.Num() > 0)
+	{
+		TArray<URigMapperDefinition*> Definitions = GetDefinitionsFromContext(ToolMenuContext, bFromAssetEditor);
+		FScopedTransaction Transaction(LOCTEXT("PopulateInputNodesFromMesh", "Import input nodes from Skeletal Mesh"));
+
+		for (URigMapperDefinition* Definition : Definitions)
+		{
+			Definition->Modify();
+			Definition->LoadInputsFromSkeletalMesh(CurveNames);
 		}
 	}
 }

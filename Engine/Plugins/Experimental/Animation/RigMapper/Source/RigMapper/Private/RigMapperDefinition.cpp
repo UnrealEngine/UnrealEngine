@@ -690,6 +690,60 @@ bool URigMapperDefinition::ExportAsJsonFile(const FFilePath& JsonFilePath) const
 	return false;
 }
 
+bool URigMapperDefinition::LoadInputsFromSkeletalMesh(const TArray<FName>& InNewInputCurves)
+{
+	bool bInputAdded = false;
+	if (!InNewInputCurves.IsEmpty())
+	{
+		TSet<FName> ExistingCurves;
+		for (const FString& Input : Inputs)
+		{
+			ExistingCurves.Add(FName(Input));
+		}
+
+		for (const FName& NewInput : InNewInputCurves)
+		{
+			if (!ExistingCurves.Contains(NewInput))
+			{
+				Inputs.Add(NewInput.ToString());
+				ExistingCurves.Add(NewInput);  // keep set in sync
+				bInputAdded = true;
+			}
+		}
+	}
+	if (bInputAdded)
+	{
+		FRigMapperDefinitionsSingleton::Get().ClearFromCache(this);
+		OnRigMapperDefinitionCreated.Broadcast();
+		SetDefinitionValid(false);
+	}
+	return bInputAdded;
+}
+
+bool URigMapperDefinition::LoadOutputsFromSkeletalMesh(const TArray<FName>& InNewOutputCurves)
+{
+	bool bOutputAdded = false;
+	if (!InNewOutputCurves.IsEmpty())
+	{
+		for (const FName& NewOutput : InNewOutputCurves)
+		{
+			if (!Outputs.Contains(NewOutput.ToString()) && !NullOutputs.Contains(NewOutput.ToString()))
+			{
+				// If new output is not already used, import it, otherwise leave it as is, even if it was a NullOutput.
+				Outputs.Add(NewOutput.ToString(), TEXT(""));				
+				bOutputAdded = true;
+			}
+		}
+	}
+	if (bOutputAdded)
+	{
+		FRigMapperDefinitionsSingleton::Get().ClearFromCache(this);
+		OnRigMapperDefinitionCreated.Broadcast();
+		SetDefinitionValid(false);
+	}
+	return bOutputAdded;
+}
+
 bool URigMapperDefinition::WasDefinitionValidated() const
 {
 	return bValidated;
@@ -858,6 +912,16 @@ void URigMapperDefinition::PostEditChangeProperty(FPropertyChangedEvent& Propert
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
+	// if the definition exists in the global cache, delete it so that the editor doesn't get out of sync with the cache
+	FRigMapperDefinitionsSingleton::Get().ClearFromCache(this);
+
+	OnRigMapperDefinitionUpdated.Broadcast();
+
+	SetDefinitionValid(false);
+}
+
+void URigMapperDefinition::BroadcastDefinitionModified()
+{
 	// if the definition exists in the global cache, delete it so that the editor doesn't get out of sync with the cache
 	FRigMapperDefinitionsSingleton::Get().ClearFromCache(this);
 

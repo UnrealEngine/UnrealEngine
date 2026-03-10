@@ -325,7 +325,7 @@ void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
 	GraphEditor->ClearSelectionSet();
 	if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(CurrentGraph))
 	{
-		RigMapperGraph->GetDefinition()->OnRigMapperDefinitionUpdated.Broadcast();
+		RigMapperGraph->GetDefinition()->BroadcastDefinitionModified();
 	}
 }
 

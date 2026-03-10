@@ -24,6 +24,7 @@ public class RigMapperEditor : ModuleRules
 				"AnimGraph",
 				"BlueprintGraph",
 				"ControlRig",
+				"ControlRigDeveloper",
 				"LevelSequence",
 				"MovieScene",
 				"MovieSceneTracks",

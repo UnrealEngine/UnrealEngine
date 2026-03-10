@@ -442,7 +442,7 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::CreateGrap
 	}
 	NewNode->UpdateNodeFields();
 	// Notify listeners that new Feature is created.
-	WeakDefinition->OnRigMapperDefinitionUpdated.Broadcast();
+	WeakDefinition->BroadcastDefinitionModified();
 
 	return NewNode;
 }
