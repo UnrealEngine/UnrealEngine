@@ -4,6 +4,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Object.h"
 #include "Serialization/SerializedPropertyScope.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/UnrealType.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
@@ -189,6 +190,32 @@ FArchive& FObjectAndNameAsStringProxyArchive::operator<<(UObject*& Obj)
 		if(!Obj && bLoadIfFindFails)
 		{
 			Obj = LoadObject<UObject>(nullptr, *LoadedString);
+		}
+
+		// Check for core redirections
+		if (!Obj && bResolveCoreRedirects)
+		{
+			const FCoreRedirectObjectName OldRedirectObjectName(LoadedString);
+
+			// We're matching the logic in FSoftObjectPath::FixupCoreRedirects
+			const bool bIsNative = FPackageName::IsScriptPackage(LoadedString);
+			const FCoreRedirectObjectName NewRedirectObjectName = FCoreRedirects::GetRedirectedName(
+				bIsNative ? ECoreRedirectFlags::Type_AllMask : ECoreRedirectFlags::Type_Object,
+				OldRedirectObjectName
+			);
+
+			if (NewRedirectObjectName != OldRedirectObjectName)
+			{
+				// look up the redirected object by fully qualified pathname
+				LoadedString = NewRedirectObjectName.ToString();
+				Obj = FindObject<UObject>(nullptr, *LoadedString, EFindObjectFlags::None);
+
+				// If we couldn't find it, and we want to load it, do that
+				if (!Obj && bLoadIfFindFails)
+				{
+					Obj = LoadObject<UObject>(nullptr, *LoadedString);
+				}
+			}
 		}
 
 		if (bResolveRedirectors && Obj && Obj->IsA(UObjectRedirector::StaticClass()))
