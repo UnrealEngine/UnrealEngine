@@ -112,6 +112,7 @@ const uint32 OutOfMemoryExceptionCode = 0xc000;
 constexpr double DefaultCrashHandlingTimeoutSecs = 60.0;
 
 namespace {
+
 	/**
 	 * Write a Windows minidump to disk
 	 * @param The Crash context with its data already serialized into its buffer
@@ -897,6 +898,9 @@ int32 ReportCrashForMonitor(
 		// Copy the log file to output
 		FGenericCrashContext::DumpLog(CrashDirectoryAbsolute);
 
+		// Generate some files that needs to be done in the crashing process
+		FGenericCrashContext::GenerateFiles(*CrashDirectoryAbsolute);
+
 		// Dump additional context
 		GuardedDumpAdditionalContext(*CrashDirectoryAbsolute);
 	}
@@ -1025,7 +1029,10 @@ int32 ReportCrashUsingCrashReportClient(FWindowsPlatformCrashContext& InContext,
 			const FString CrashContextXMLPath = FPaths::Combine(*CrashFolderAbsolute, FPlatformCrashContext::CrashContextRuntimeXMLNameW);
 			InContext.SerializeAsXML(*CrashContextXMLPath);
 
-			// Copy platform specific files (e.g. minidump) to output directory
+			// Generate some files that needs to be done in the crashing process
+			FGenericCrashContext::GenerateFiles(*CrashFolderAbsolute);
+
+			// Generate and copy platform specific files (e.g. minidump) to output directory
 			InContext.CopyPlatformSpecificFiles(*CrashFolderAbsolute, (void*) ExceptionInfo);
 
 			// Dump additional context

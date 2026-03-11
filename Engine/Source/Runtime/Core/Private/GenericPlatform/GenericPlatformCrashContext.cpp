@@ -1,36 +1,38 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GenericPlatform/GenericPlatformCrashContext.h"
-#include "HAL/PlatformTime.h"
-#include "HAL/PlatformStackWalk.h"
-#include "Misc/Char.h"
-#include "Misc/Parse.h"
-#include "Misc/FileHelper.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Paths.h"
-#include "Internationalization/Culture.h"
-#include "Misc/Optional.h"
-#include "Internationalization/Internationalization.h"
-#include "Misc/Guid.h"
-#include "Misc/SecureHash.h"
-#include "Containers/Ticker.h"
 #include "Containers/StringFwd.h"
-#include "Misc/ConfigCacheIni.h"
-#include "Misc/CoreDelegates.h"
-#include "Misc/Fork.h"
-#include "Misc/App.h"
-#include "Misc/EngineVersion.h"
-#include "Misc/EngineBuildSettings.h"
-#include "Misc/OutputDeviceRedirector.h"
-#include "Misc/ScopeLock.h"
-#include "Stats/Stats.h"
+#include "Containers/Ticker.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformOutputDevices.h"
+#include "HAL/PlatformStackWalk.h"
+#include "HAL/PlatformTime.h"
+#include "Internationalization/Culture.h"
+#include "Internationalization/Internationalization.h"
 #include "Internationalization/Regex.h"
 #include "Internationalization/TextLocalizationManager.h"
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
-#include "HAL/FileManager.h"
-#include "HAL/PlatformOutputDevices.h"
-#include "HAL/PlatformFileManager.h"
+#include "Misc/App.h"
+#include "Misc/Char.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/EngineBuildSettings.h"
+#include "Misc/EngineVersion.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Fork.h"
+#include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "Misc/OutputDeviceArchiveWrapper.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/SecureHash.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
+#include "Stats/Stats.h"
 
 #ifndef NOINITCRASHREPORTER
 #define NOINITCRASHREPORTER 0
@@ -48,6 +50,20 @@
 DEFINE_LOG_CATEGORY_STATIC(LogCrashContext, Display, All);
 
 extern CORE_API bool GIsGPUCrashed;
+
+static TAutoConsoleVariable<bool> CVarTraceSnapshotOnCrash(
+	TEXT("CrashContext.TraceSnapshotOnCrash"),
+	false,
+	TEXT("Execute a trace snapshot and include in the crash report."),
+	ECVF_ReadOnly
+);
+
+static TAutoConsoleVariable<int32> CVarTraceSnapshotOnCrashTailSize(
+	TEXT("CrashContext.TraceSnapshotOnCrashTailSize"),
+	0,
+	TEXT("Max limit of tail size to write to snapshot. Zero indicates no limit."),
+	ECVF_ReadOnly
+);
 
 /**
  * A function-like type that creates a TStringBuilder to xml-escape a string
@@ -1747,6 +1763,14 @@ void FGenericCrashContext::GetModules(TArray<FStackWalkModuleInfo>& OutModules) 
 	}
 }
 
+void FGenericCrashContext::GenerateFiles(const TCHAR* OutputDirectory)
+{
+	if (CVarTraceSnapshotOnCrash.GetValueOnAnyThread())
+	{
+		FString SnapshotPath = FPaths::Combine(OutputDirectory, TEXT("Snapshot.utrace"));
+		FTraceAuxiliary::WriteSnapshot(*SnapshotPath, CVarTraceSnapshotOnCrashTailSize.GetValueOnAnyThread());
+	}
+}
 
 void FGenericCrashContext::CopyPlatformSpecificFiles(const TCHAR* OutputDirectory, void* Context)
 {

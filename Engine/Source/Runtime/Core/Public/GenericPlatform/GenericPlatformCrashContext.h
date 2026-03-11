@@ -732,6 +732,9 @@ public:
 	CORE_API virtual void AddPortableThreadCallStacks(TConstArrayView<FThreadCallStack> Threads);
 	CORE_API virtual void AddPortableThreadCallStack(uint32 ThreadId, const TCHAR* ThreadName, const uint64* StackFrames, int32 NumStackFrames);
 
+	/** Generates files required to be created in the crashing process */
+	CORE_API static void GenerateFiles(const TCHAR* OutputDirectory);
+
 	/** Allows platform implementations to copy files to report directory. */
 	CORE_API virtual void CopyPlatformSpecificFiles(const TCHAR* OutputDirectory, void* Context);
 
