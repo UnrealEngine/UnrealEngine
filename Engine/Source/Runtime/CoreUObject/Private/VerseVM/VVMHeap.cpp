@@ -102,7 +102,7 @@ static void HandlePASAssertionFailure(const char* Filename, int Line, const char
 	}
 	else
 	{
-		UE_LOG(LogVerseGC, Fatal, TEXT("Assertion failed: %hs [File:%hs] [Line: %i] \nlibpas assert in %hs failed\n"), Expression, Filename, Line, Function);
+		UE_LOGF(LogVerseGC, Fatal, "Assertion failed: %s [File:%s] [Line: %i] \nlibpas assert in %s failed\n", Expression, Filename, Line, Function);
 	}
 #endif
 }
@@ -111,7 +111,7 @@ static void HandlePASPanic(const char* Format, va_list ArgList)
 {
 	TAnsiStringBuilder<256> Builder;
 	Builder.AppendV(Format, ArgList);
-	UE_LOG(LogVerseGC, Fatal, TEXT("libpas panic: %hs"), *Builder);
+	UE_LOGF(LogVerseGC, Fatal, "libpas panic: %s", *Builder);
 }
 
 static void HandlePASOOM()
@@ -272,7 +272,7 @@ void FHeap::CollectorThreadBody(FIOContext Context)
 
 	NormalizeWithoutThreadingAtCollectionStart();
 
-	UE_LOG(LogVerseGC, Verbose, TEXT("GC thread starting!"));
+	UE_LOGF(LogVerseGC, Verbose, "GC thread starting!");
 	for (;;)
 	{
 		WaitForTrigger(Context);
@@ -340,7 +340,7 @@ void FHeap::RunPreMarking(FIOContext Context)
 
 void FHeap::RunPostMarking(FIOContext Context)
 {
-	UE_LOG(LogVerseGC, Verbose, TEXT("GC marking terminated!"));
+	UE_LOGF(LogVerseGC, Verbose, "GC marking terminated!");
 
 	V_DIE_UNLESS(State == EState::PostMarking);
 
@@ -365,7 +365,7 @@ void FHeap::BeginCollection(FIOContext Context)
 {
 	using namespace UE;
 
-	UE_LOG(LogVerseGC, Verbose, TEXT("GC received trigger for GC %llu"), CompletedCycleVersion + 1);
+	UE_LOGF(LogVerseGC, Verbose, "GC received trigger for GC %llu", CompletedCycleVersion + 1);
 
 	V_DIE_UNLESS(RequestedCycleVersion > CompletedCycleVersion);
 	V_DIE_UNLESS(State == EState::Idle);
@@ -418,7 +418,7 @@ void FHeap::BeginCollection(FIOContext Context)
 
 	size_t CurrentLiveNativeBytes = LiveNativeBytes;
 
-	UE_LOG(LogVerseGC, Verbose, TEXT("Starting with live cell bytes %zu, native bytes %zu, total bytes %zu"), LiveCellBytesAtStart, CurrentLiveNativeBytes, LiveCellBytesAtStart + CurrentLiveNativeBytes);
+	UE_LOGF(LogVerseGC, Verbose, "Starting with live cell bytes %zu, native bytes %zu, total bytes %zu", LiveCellBytesAtStart, CurrentLiveNativeBytes, LiveCellBytesAtStart + CurrentLiveNativeBytes);
 }
 
 void FHeap::MarkRoots(FIOContext Context)
@@ -794,25 +794,25 @@ void FHeap::EndCollection(FIOContext Context)
 		if (LiveBytes >= NewTrigger)
 		{
 			RequestedCycleVersion++;
-			UE_LOG(
+			UE_LOGF(
 				LogVerseGC, Verbose,
-				TEXT("Swept bytes %zu, kept native %zu, survived %zu, new live %zu, beginning another GC immediately (due to new trigger %zu)"),
+				"Swept bytes %zu, kept native %zu, survived %zu, new live %zu, beginning another GC immediately (due to new trigger %zu)",
 				SweptBytes, MarkedNativeBytes.load(), SurvivingBytes, LiveBytes, NewTrigger);
 		}
 		else
 		{
 			verse_heap_live_bytes_trigger_threshold = NewTrigger;
-			UE_LOG(
+			UE_LOGF(
 				LogVerseGC, Verbose,
-				TEXT("Swept bytes %zu, kept native %zu, survived %zu, new live %zu, new trigger %zu"),
+				"Swept bytes %zu, kept native %zu, survived %zu, new live %zu, new trigger %zu",
 				SweptBytes, MarkedNativeBytes.load(), SurvivingBytes, LiveBytes, verse_heap_live_bytes_trigger_threshold);
 		}
 	}
 	else
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogVerseGC, Verbose,
-			TEXT("Swept bytes %zu, kept native %zu, survived %zu, new live %zu, beginning another GC immediately (per pending request)"),
+			"Swept bytes %zu, kept native %zu, survived %zu, new live %zu, beginning another GC immediately (per pending request)",
 			SweptBytes, MarkedNativeBytes.load(), SurvivingBytes, LiveBytes);
 	}
 	CheckCycleTriggerInvariants();
@@ -861,13 +861,13 @@ FCollectionCycleRequest FHeap::RequestCollectionCycle(uint64 DesiredRequestCompl
 		ConditionVariable.NotifyAll();
 	}
 	CheckCycleTriggerInvariants();
-	UE_LOG(LogVerseGC, Verbose, TEXT("Requested cycle %llu"), RequestedCycleVersion);
+	UE_LOGF(LogVerseGC, Verbose, "Requested cycle %llu", RequestedCycleVersion);
 	return FCollectionCycleRequest(RequestedCycleVersion);
 }
 
 void FHeap::LiveBytesTriggerCallback()
 {
-	UE_LOG(LogVerseGC, Verbose, TEXT("Trigger callback called with live bytes %zu, trigger %zu"),
+	UE_LOGF(LogVerseGC, Verbose, "Trigger callback called with live bytes %zu, trigger %zu",
 		verse_heap_live_bytes,
 		verse_heap_live_bytes_trigger_threshold);
 	StartCollectingIfNotCollecting();
@@ -986,13 +986,13 @@ void FHeap::ExternallySynchronouslyStartGC(FIOContext Context)
 		CheckCycleTriggerInvariants();
 		if (RequestedCycleVersion == CompletedMarkingCycleVersion)
 		{
-			UE_LOG(LogVerseGC, Verbose, TEXT("RequestedCycleVersion = %llu, CompletedMarkingCycleVersion = %llu, CompletedCycleVersion = %llu, incrementing RequestedCycleVersion"), RequestedCycleVersion, CompletedMarkingCycleVersion, CompletedCycleVersion);
+			UE_LOGF(LogVerseGC, Verbose, "RequestedCycleVersion = %llu, CompletedMarkingCycleVersion = %llu, CompletedCycleVersion = %llu, incrementing RequestedCycleVersion", RequestedCycleVersion, CompletedMarkingCycleVersion, CompletedCycleVersion);
 			RequestedCycleVersion++;
 			verse_heap_live_bytes_trigger_threshold = SIZE_MAX;
 		}
 		else
 		{
-			UE_LOG(LogVerseGC, Verbose, TEXT("RequestedCycleVersion = %llu, CompletedMarkingCycleVersion = %llu, CompletedCycleVersion = %llu, not incrementing anything"), RequestedCycleVersion, CompletedMarkingCycleVersion, CompletedCycleVersion);
+			UE_LOGF(LogVerseGC, Verbose, "RequestedCycleVersion = %llu, CompletedMarkingCycleVersion = %llu, CompletedCycleVersion = %llu, not incrementing anything", RequestedCycleVersion, CompletedMarkingCycleVersion, CompletedCycleVersion);
 		}
 		CheckCycleTriggerInvariants();
 

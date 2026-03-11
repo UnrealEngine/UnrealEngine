@@ -48,7 +48,7 @@ FContentScopeGuard::FContentScopeGuard(const TSharedRef<FContentScope>& Scope)
 
 	UE::FScriptTimeLimiter::Get().StartTimer();
 
-	UE_LOG(LogContentScope, Verbose, TEXT("ContentScope: EnterGuard [%p] with parent [%p] for Scope [%p]: [%s]"), this, Parent, &Scope.Get(), *Scope->GetCreatorDebugName());
+	UE_LOGF(LogContentScope, Verbose, "ContentScope: EnterGuard [%p] with parent [%p] for Scope [%p]: [%ls]", this, Parent, &Scope.Get(), *Scope->GetCreatorDebugName());
 }
 
 FContentScopeGuard::~FContentScopeGuard()
@@ -59,7 +59,7 @@ FContentScopeGuard::~FContentScopeGuard()
 		return;
 	}
 
-	UE_LOG(LogContentScope, Verbose, TEXT("ContentScope: ExitGuard [%p] with parent [%p] for Scope [%p]: [%s]"), this, Parent, &ContentScope.Get(), *ContentScope->GetCreatorDebugName());
+	UE_LOGF(LogContentScope, Verbose, "ContentScope: ExitGuard [%p] with parent [%p] for Scope [%p]: [%ls]", this, Parent, &ContentScope.Get(), *ContentScope->GetCreatorDebugName());
 
 	EnforceExecutionTime();
 

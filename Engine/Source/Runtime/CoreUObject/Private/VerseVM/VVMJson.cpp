@@ -128,7 +128,7 @@ TSharedPtr<FJsonValue> VRestValue::ToJSON(FRunningContext Context, EValueJSONFor
 
 VValue VCell::FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback)
 {
-	UE_LOG(LogVerseVM, Warning, TEXT("Unsupported VCell type (%s) calling FromJSON"), *GetEmergentType()->CppClassInfo->DebugName());
+	UE_LOGF(LogVerseVM, Warning, "Unsupported VCell type (%ls) calling FromJSON", *GetEmergentType()->CppClassInfo->DebugName());
 	return VValue();
 }
 
