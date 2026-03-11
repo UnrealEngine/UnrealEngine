@@ -88,11 +88,17 @@ FVideoDescriptor FVideoResourceMetal::GetDescriptorFrom(TSharedRef<FAVDevice> co
 FVideoResourceMetal::FVideoResourceMetal(TSharedRef<FAVDevice> const& Device, MTL::Texture* Raw, FAVLayout const& Layout)
 	: TVideoResource(Device, Layout, GetDescriptorFrom(Device, Raw))
 	, Raw(Raw)
+	, StagingBuffer(nullptr)
 {
 }
 
 FVideoResourceMetal::~FVideoResourceMetal()
 {
+	if (StagingBuffer != nullptr)
+	{
+		StagingBuffer->release();
+		StagingBuffer = nullptr;
+	}
 }
 
 FAVResult FVideoResourceMetal::CopyFrom(CVPixelBufferRef Other)
@@ -116,7 +122,27 @@ FAVResult FVideoResourceMetal::CopyFrom(CVPixelBufferRef Other)
 	{
 		return BytesPerPixel;
 	}
-	
+		
+	const size_t TightRowSize = static_cast<size_t>(BytesPerPixel) * SrcWidth;
+	const size_t BufferSize = TightRowSize * SrcHeight;
+
+	// Create staging buffer for the copy
+	if (StagingBuffer != nullptr && StagingBuffer->length() != BufferSize)
+	{
+		// We expect the FVideoResourceMetal to be recreated if the size ever changes, but we check here just to make sure
+		StagingBuffer->release();
+		StagingBuffer = nullptr;
+	}
+
+	if (StagingBuffer == nullptr)
+	{
+		StagingBuffer = GetContext()->Device->newBuffer(BufferSize, MTL::ResourceStorageModeShared);
+		if (StagingBuffer == nullptr)
+		{
+			return FAVResult(EAVResult::Error, TEXT("Failed to create staging buffer"), TEXT("Metal"));
+		}
+	}
+
 	if (const CVReturn Result = CVPixelBufferLockBaseAddress(Other, 0); Result != kCVReturnSuccess)
 	{
 		return FAVResult(EAVResult::Error, TEXT("Failed to lock input pixel buffer!"), TEXT("Metal"));
@@ -124,22 +150,17 @@ FAVResult FVideoResourceMetal::CopyFrom(CVPixelBufferRef Other)
 
 	const size_t SrcStride = CVPixelBufferGetBytesPerRow(Other);
 	const uint8* SrcPtr = static_cast<const uint8*>(CVPixelBufferGetBaseAddress(Other));
-	
-	const size_t TightRowSize = BytesPerPixel * SrcWidth;
-	
-	TArray<uint8> PackedData;
-	PackedData.SetNumZeroed(TightRowSize * SrcHeight);
-	
-	uint8* DstPtr = PackedData.GetData();
+
+	uint8* DstPtr = static_cast<uint8*>(StagingBuffer->contents());
 	for (size_t Row = 0; Row < SrcHeight; Row++)
 	{
 		const uint8* SrcRow = SrcPtr + Row * SrcStride;
 		uint8* DstRow = DstPtr + Row * TightRowSize;
-		
+
 		FMemory::Memcpy(DstRow, SrcRow, TightRowSize);
 	}
-	
-	Raw->replaceRegion(MTL::Region(0, 0, SrcWidth, SrcHeight), 0, 0, PackedData.GetData(), TightRowSize, 0);
+
+	Raw->replaceRegion(MTL::Region(0, 0, SrcWidth, SrcHeight), 0, 0, StagingBuffer->contents(), TightRowSize, 0);
 	
 	CVPixelBufferUnlockBaseAddress(Other, 0);
 	
