@@ -50,9 +50,21 @@ void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, 
 		if (const UContextualAnimSceneAsset* SceneAsset = ViewModel->GetSceneAsset())
 		{
 			const FContextualAnimSceneBindings& Bindings = ViewModel->SceneBindings;
+
+			// If any bound actor became invalid (e.g., Blueprint recompilation destroying the old instance),
+			// refresh the preview scene to re-spawn actors from the current classes.
+			for (const FContextualAnimSceneBinding& Binding : Bindings)
+			{
+				if (!Binding.GetActor())
+				{
+					ViewModel->SetDefaultMode();
+					return;
+				}
+			}
+
 			const FName PrimaryRole = SceneAsset->GetPrimaryRole();
 			const FContextualAnimSceneBinding* PrimaryBinding = Bindings.FindBindingByRole(PrimaryRole);
-			
+
 			if(PrimaryBinding == nullptr)
 			{
 				return;

@@ -30,7 +30,11 @@
 #include "AnimPreviewInstance.h"
 #include "ContextualAnimSelectionCriterion.h"
 #include "ScopedTransaction.h"
+#include "Misc/MessageDialog.h"
 #include "UObject/Package.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
 #include "DetailCustomizations/ContextualAnimSceneAssetDetailCustom.h"
@@ -38,6 +42,18 @@
 #define LOCTEXT_NAMESPACE "ContextualAnimViewModel"
 
 static const FName PreviewActorTag = FName(TEXT("__PreviewActor__"));
+
+static void ShowMissingSceneActorComponentWarning(const FString& ClassName)
+{
+	const FText WarningMsg = FText::Format(
+		LOCTEXT("MissingSceneActorComponent",
+			"The PreviewActorClass '{0}' does not contain a UContextualAnimSceneActorComponent. "
+			"This component is required for the Contextual Animation editor to function correctly. "
+			"The preview actor selection has been reverted."),
+		FText::FromString(ClassName));
+
+	FMessageDialog::Open(EAppMsgType::Ok, WarningMsg);
+}
 
 FContextualAnimViewModel::FContextualAnimViewModel()
 	: SceneAsset(nullptr)
@@ -314,6 +330,27 @@ AActor* FContextualAnimViewModel::SpawnPreviewActor(const FContextualAnimTrack& 
 				{
 					IContextualAnimActorInterface::Execute_RefreshEditorPreview(PreviewActor);
 				}
+
+				// Validate that the spawned actor has the required UContextualAnimSceneActorComponent.
+				// The user may have removed the component from the Blueprint after initially selecting a valid class.
+				if (!PreviewActor->FindComponentByClass<UContextualAnimSceneActorComponent>())
+				{
+					ShowMissingSceneActorComponentWarning(PreviewActorClass->GetName());
+
+					PreviewActor->Destroy();
+					PreviewActor = nullptr;
+
+					// Reset the preview data to prevent repeated warnings on subsequent refreshes
+					for (FContextualAnimActorPreviewData& Data : GetSceneAsset()->OverridePreviewData)
+					{
+						if (Data.Role == AnimTrack.Role && Data.Type == EContextualAnimActorPreviewType::Actor)
+						{
+							Data.PreviewActorClass.Reset();
+							break;
+						}
+					}
+					GetSceneAsset()->MarkPackageDirty();
+				}
 			}
 			else
 			{
@@ -358,7 +395,10 @@ AActor* FContextualAnimViewModel::SpawnPreviewActor(const FContextualAnimTrack& 
 			}
 		}
 
-		PreviewActor->Tags.Add(PreviewActorTag);
+		if (PreviewActor)
+		{
+			PreviewActor->Tags.Add(PreviewActorTag);
+		}
 	}
 
 	return PreviewActor;
@@ -1392,10 +1432,80 @@ void FContextualAnimViewModel::OnFinishedChangingProperties(const FPropertyChang
 
 	UE_LOG(LogContextualAnim, Verbose, TEXT("FContextualAnimViewModel::OnFinishedChangingProperties MemberPropertyName: %s PropertyName: %s"), *MemberPropertyName.ToString(), *PropertyName.ToString());
 
+	// Validate PreviewActorClass has the required UContextualAnimSceneActorComponent
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UContextualAnimSceneAsset, OverridePreviewData) &&
+		PropertyName == GET_MEMBER_NAME_CHECKED(FContextualAnimActorPreviewData, PreviewActorClass))
+	{
+		bool bReverted = false;
+		for (FContextualAnimActorPreviewData& PreviewData : SceneAsset->OverridePreviewData)
+		{
+			if (PreviewData.Type == EContextualAnimActorPreviewType::Actor)
+			{
+				if (UClass* ActorClass = PreviewData.PreviewActorClass.LoadSynchronous())
+				{
+					// Check native components on the CDO
+					bool bHasSceneActorComponent = false;
+					if (AActor* CDO = ActorClass->GetDefaultObject<AActor>())
+					{
+						bHasSceneActorComponent = CDO->FindComponentByClass<UContextualAnimSceneActorComponent>() != nullptr;
+					}
+
+					// Check Blueprint SCS for components added in the Blueprint editor
+					if (!bHasSceneActorComponent)
+					{
+						for (UClass* CurrentClass = ActorClass; CurrentClass && !bHasSceneActorComponent; CurrentClass = CurrentClass->GetSuperClass())
+						{
+							if (UBlueprintGeneratedClass* BPGC = Cast<UBlueprintGeneratedClass>(CurrentClass))
+							{
+								if (USimpleConstructionScript* SCS = BPGC->SimpleConstructionScript)
+								{
+									for (USCS_Node* Node : SCS->GetAllNodes())
+									{
+										if (Node && Node->ComponentTemplate && Node->ComponentTemplate->IsA<UContextualAnimSceneActorComponent>())
+										{
+											bHasSceneActorComponent = true;
+											break;
+										}
+									}
+								}
+							}
+						}
+					}
+
+					if (!bHasSceneActorComponent)
+					{
+						ShowMissingSceneActorComponentWarning(ActorClass->GetName());
+
+						PreviewData.PreviewActorClass.Reset();
+						bReverted = true;
+					}
+				}
+			}
+		}
+
+		if (bReverted)
+		{
+			SceneAsset->MarkPackageDirty();
+			RefreshDetailsView();
+		}
+		else
+		{
+			SetDefaultMode();
+		}
+		return;
+	}
+
+	// Refresh preview scene when OverridePreviewData changes
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UContextualAnimSceneAsset, OverridePreviewData))
+	{
+		SetDefaultMode();
+		return;
+	}
+
 	// Refresh preview scene if necessary
 	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UContextualAnimSceneAsset, Sections) &&
 		(PropertyName == GET_MEMBER_NAME_CHECKED(UContextualAnimSceneAsset, Sections) ||
-		 PropertyName == GET_MEMBER_NAME_CHECKED(FContextualAnimSceneSection, AnimSets) || 
+		 PropertyName == GET_MEMBER_NAME_CHECKED(FContextualAnimSceneSection, AnimSets) ||
 		 PropertyName == GET_MEMBER_NAME_CHECKED(FContextualAnimTrack, Animation) ||
 		 PropertyName == GET_MEMBER_NAME_CHECKED(FContextualAnimTrack, MeshToScene)))
 	{
