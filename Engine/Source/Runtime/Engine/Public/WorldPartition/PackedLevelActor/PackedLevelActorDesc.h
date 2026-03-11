@@ -14,6 +14,10 @@ public:
 	FPackedLevelActorDesc() {}
 	virtual ~FPackedLevelActorDesc() override = default;
 
+	virtual EWorldPartitionActorFilterType GetContainerFilterType() const { return EWorldPartitionActorFilterType::Packing; }
+	virtual FName GetContainerPackage() const override { return WorldAsset.GetLongPackageFName(); }
+	virtual const FWorldPartitionActorFilter* GetContainerFilter() const override { return &ContainerFilter; }
+
 protected:
 	ENGINE_API virtual void Init(const AActor* InActor) override;
 	ENGINE_API virtual void Init(const FWorldPartitionActorDescInitData& DescData) override;
