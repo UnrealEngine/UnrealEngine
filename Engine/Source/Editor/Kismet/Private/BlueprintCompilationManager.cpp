@@ -84,7 +84,7 @@ extern UNREALED_API UUnrealEdEngine* GUnrealEd;
 	STAGE III: SORT
 	STAGE IV: SET TEMPORARY BLUEPRINT FLAGS
 	STAGE V: VALIDATE
-	STAGE VI: PURGE (LOAD ONLY)
+	STAGE VI: MISC FIXUP (LOAD ONLY)
 	STAGE VII: DISCARD SKELETON CDO
 	STAGE VIII: RECOMPILE SKELETON
 	STAGE IX: RECONSTRUCT NODES, REPLACE DEPRECATED NODES (LOAD ONLY)
@@ -1023,13 +1023,12 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 
 		SlowTask.EnterProgressFrame();
 
-		// STAGE VI: Purge null graphs, misc. data fixup
+		// STAGE VI: misc. data fixup
 		for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 		{
 			UBlueprint* BP = CompilerData.BP;
 			if(BP->bIsRegeneratingOnLoad)
 			{
-				FBlueprintEditorUtils::PurgeNullGraphs(BP);
 				BP->ConformNativeComponents();
 				if (FLinkerLoad* Linker = BP->GetLinker())
 				{
@@ -3416,6 +3415,8 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 			}
 		}
 	}
+	
+	FBlueprintEditorUtils::PurgeNullGraphs(BP);
 
 	UBlueprintGeneratedClass* Ret = nullptr;
 	UBlueprintGeneratedClass* OriginalNewClass = CompilerContext.NewClass;
