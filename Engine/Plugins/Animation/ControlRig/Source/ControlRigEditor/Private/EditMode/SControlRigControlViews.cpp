@@ -628,7 +628,13 @@ FReply SControlRigPoseView::OnSelectControls()
 {	
 	if (PoseAsset.IsValid())
 	{
-		TArray<UControlRig*> ControlRigs = GetControlRigs();
+		bool bIsSelected = true;
+		TArray<UControlRig*> ControlRigs = GetControlRigs(bIsSelected);
+		if (ControlRigs.Num() == 0)
+		{
+			bIsSelected = false;
+			ControlRigs = GetControlRigs(bIsSelected);
+		}
 		for (UControlRig* ControlRig : ControlRigs)
 		{
 			if (ControlRig)
@@ -749,7 +755,7 @@ TSharedRef<SWidget> SControlRigPoseView::GetThumbnailWidget()
 		];
 }
 
-TArray<UControlRig*> SControlRigPoseView::GetControlRigs()
+TArray<UControlRig*> SControlRigPoseView::GetControlRigs(bool bIsSelected)
 {
 	TArray<UControlRig*> NewControlRigs;
 	if (OwningWidget.IsValid())
@@ -774,7 +780,21 @@ TArray<UControlRig*> SControlRigPoseView::GetControlRigs()
 			CurrentControlRigs = EditMode->GetControlRigs();
 		}
 	}
-	
+	if (bIsSelected)
+	{
+		TArray<UControlRig*> SelectedControlRigs;
+		for (TWeakObjectPtr<UControlRig> ControlRigPtr : CurrentControlRigs)
+		{
+			if (ControlRigPtr.IsValid() && ControlRigPtr->CurrentControlSelection().Num() > 0)
+			{
+				SelectedControlRigs.Add(ControlRigPtr.Get());
+			}
+		}
+		if (SelectedControlRigs.Num() > 0)
+		{
+			return SelectedControlRigs;
+		}
+	}
 	return NewControlRigs;
 }
 

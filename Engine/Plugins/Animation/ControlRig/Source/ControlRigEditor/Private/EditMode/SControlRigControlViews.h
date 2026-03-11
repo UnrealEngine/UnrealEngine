@@ -67,7 +67,7 @@ private:
 	FReply OnCaptureThumbnail();
 	void HandleControlSelected(UControlRig* Subject, FRigControlElement* InControl, bool bSelected);
 	void HandleControlAdded(UControlRig* ControlRig, bool bIsAdded);
-	TArray<UControlRig*> GetControlRigs();
+	TArray<UControlRig*> GetControlRigs(bool bIsSelected = false);
 
 	static bool bIsKey;
 	static bool bIsMirror;

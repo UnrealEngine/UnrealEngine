@@ -187,6 +187,9 @@ public:
 	/* Returns the array of control elements that were modified*/
 	CONTROLRIG_API TArray<FRigControlElement*> InvertInputPose(const TArray<FRigElementKey>& InElements = TArray<FRigElementKey>(), EControlRigSetKey InSetKey = EControlRigSetKey::Never);
 
+	/** Get cached control pose after backwards solve*/
+	const FRigPose& GetControlsAfterBackwardsSolve() const { return  ControlsAfterBackwardsSolve; }
+
 	/** Setup bindings to a runtime object (or clear by passing in nullptr). */
 	void SetObjectBinding(TSharedPtr<IControlRigObjectBinding> InObjectBinding)
 	{
