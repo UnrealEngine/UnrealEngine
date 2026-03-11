@@ -129,7 +129,7 @@ static TAutoConsoleVariable<bool> CVarIgnorePerformanceModeCheck(
 
 static TAutoConsoleVariable<bool> CVarForceSM5Support(
 	TEXT("r.ForceSM5Support"),
-	true,
+	false,
 	TEXT("Whether to force SM5 support even if disabled in config"),
 	ECVF_ReadOnly
 );
