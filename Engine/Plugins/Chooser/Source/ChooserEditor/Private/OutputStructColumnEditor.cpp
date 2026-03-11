@@ -50,23 +50,27 @@ TSharedRef<SWidget> CreateOutputStructColumnWidget(UChooserTable* Chooser, FChoo
 			}
 			else
 			{
-				RowValue = &StructColumn->RowValues[Row];
+				if (StructColumn->RowValues.IsValidIndex(Row))
+				{
+					RowValue = &StructColumn->RowValues[Row];
+				}
 			}
-
 
 			FString Value;
-			if (const UScriptStruct* ScriptStruct = RowValue->GetScriptStruct())
+			if (RowValue)
 			{
-				void* DefaultStructMemory = FMemory_Alloca_Aligned(ScriptStruct->GetStructureSize(), ScriptStruct->GetMinAlignment());
-				ScriptStruct->InitializeStruct(DefaultStructMemory);
-				ScriptStruct->ExportText(Value, RowValue->GetMemory(), DefaultStructMemory, nullptr, PPF_ExternalEditor, nullptr);
-				ScriptStruct->DestroyStruct(DefaultStructMemory);
+				if (const UScriptStruct* ScriptStruct = RowValue->GetScriptStruct())
+				{
+					void* DefaultStructMemory = FMemory_Alloca_Aligned(ScriptStruct->GetStructureSize(), ScriptStruct->GetMinAlignment());
+					ScriptStruct->InitializeStruct(DefaultStructMemory);
+					ScriptStruct->ExportText(Value, RowValue->GetMemory(), DefaultStructMemory, nullptr, PPF_ExternalEditor, nullptr);
+					ScriptStruct->DestroyStruct(DefaultStructMemory);
+					
+					return FText::FromString(Value);
+				}
 			}
-			else
-			{
-				Value = TEXT("()");
-			}
-			return FText::FromString(Value);
+			
+			return FText::FromString(TEXT("()"));
 		});
 
 	TSharedRef<STextBlock> TextBlock = SNew(STextBlock)

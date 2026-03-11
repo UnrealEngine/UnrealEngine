@@ -65,7 +65,7 @@ TSharedRef<SWidget> CreateGameplayTagQueryColumnWidget(UChooserTable* Chooser, F
 	return SNew(SGameplayTagQueryEntryBox)
 		.TagQuery_Lambda([GameplayTagQueryColumn, Row]()
 		{
-			if (Row < GameplayTagQueryColumn->RowValues.Num())
+			if (GameplayTagQueryColumn->RowValues.IsValidIndex(Row))
 			{
 				return GameplayTagQueryColumn->RowValues[Row];
 			}
@@ -75,7 +75,7 @@ TSharedRef<SWidget> CreateGameplayTagQueryColumnWidget(UChooserTable* Chooser, F
 		.DescriptionMaxWidth(1000.f)
 		.OnTagQueryChanged_Lambda([GameplayTagQueryColumn, Row](const FGameplayTagQuery& UpdatedQuery)
 		{
-			if (Row < GameplayTagQueryColumn->RowValues.Num())
+			if (GameplayTagQueryColumn->RowValues.IsValidIndex(Row))
 			{
 				GameplayTagQueryColumn->RowValues[Row] = UpdatedQuery;
 			}
@@ -105,7 +105,7 @@ TSharedRef<SWidget> CreateOutputGameplayTagQueryColumnWidget(UChooserTable* Choo
 	return SNew(SGameplayTagQueryEntryBox)
 		.TagQuery_Lambda([OutputGameplayTagQueryColumn, Row]()
 		{
-			if (Row < OutputGameplayTagQueryColumn->RowValues.Num())
+			if (OutputGameplayTagQueryColumn->RowValues.IsValidIndex(Row))
 			{
 				return OutputGameplayTagQueryColumn->RowValues[Row];
 			}
@@ -115,7 +115,7 @@ TSharedRef<SWidget> CreateOutputGameplayTagQueryColumnWidget(UChooserTable* Choo
 		.DescriptionMaxWidth(1000.f)
 		.OnTagQueryChanged_Lambda([OutputGameplayTagQueryColumn, Row](const FGameplayTagQuery& UpdatedQuery)
 		{
-			if (Row < OutputGameplayTagQueryColumn->RowValues.Num())
+			if (OutputGameplayTagQueryColumn->RowValues.IsValidIndex(Row))
 			{
 				OutputGameplayTagQueryColumn->RowValues[Row] = UpdatedQuery;
 			}

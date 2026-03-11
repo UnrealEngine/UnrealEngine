@@ -123,16 +123,19 @@ TSharedRef<SWidget> CreateEnumColumnWidget(UChooserTable* Chooser, FChooserColum
     				.Visibility(Row < 0 ? EVisibility::Hidden : EVisibility::Visible)
 					.Text_Lambda([EnumColumn, Row]()
 					{
-						switch (EnumColumn->RowValues[Row].Comparison)
+						if (EnumColumn->RowValues.IsValidIndex(Row))
 						{
-						case EEnumColumnCellValueComparison::MatchEqual:
-							return LOCTEXT("CompEqual", "=");
+							switch (EnumColumn->RowValues[Row].Comparison)
+							{
+							case EEnumColumnCellValueComparison::MatchEqual:
+								return LOCTEXT("CompEqual", "=");
 
-						case EEnumColumnCellValueComparison::MatchNotEqual:
-							return LOCTEXT("CompNotEqual", "Not");
+							case EEnumColumnCellValueComparison::MatchNotEqual:
+								return LOCTEXT("CompNotEqual", "Not");
 
-						case EEnumColumnCellValueComparison::MatchAny:
-							return LOCTEXT("CompAny", "Any");
+							case EEnumColumnCellValueComparison::MatchAny:
+								return LOCTEXT("CompAny", "Any");
+							}
 						}
 						return FText::GetEmpty();
 					})

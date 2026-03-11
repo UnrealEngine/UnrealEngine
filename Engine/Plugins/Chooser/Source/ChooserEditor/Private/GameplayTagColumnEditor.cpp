@@ -60,7 +60,7 @@ TSharedRef<SWidget> CreateGameplayTagColumnWidget(UChooserTable* Chooser, FChoos
 		.ReadOnly(false)
 		.TagContainer_Lambda([GameplayTagColumn, Row]()
 		{
-			if (Row < GameplayTagColumn->RowValues.Num())
+			if (GameplayTagColumn->RowValues.IsValidIndex(Row))
 			{
 				return GameplayTagColumn->RowValues[Row];
 			}
@@ -71,7 +71,7 @@ TSharedRef<SWidget> CreateGameplayTagColumnWidget(UChooserTable* Chooser, FChoos
 		})
 		.OnTagContainerChanged_Lambda([GameplayTagColumn, Row](const FGameplayTagContainer& UpdatedTags)
 		{
-			if (Row < GameplayTagColumn->RowValues.Num())
+			if (GameplayTagColumn->RowValues.IsValidIndex(Row))
 			{
 				GameplayTagColumn->RowValues[Row] = UpdatedTags;
 			}
@@ -103,7 +103,7 @@ TSharedRef<SWidget> CreateOutputGameplayTagColumnWidget(UChooserTable* Chooser, 
 		.ReadOnly(false)
 		.TagContainer_Lambda([OutputGameplayTagColumn, Row]()
 		{
-			if (Row < OutputGameplayTagColumn->RowValues.Num())
+			if (OutputGameplayTagColumn->RowValues.IsValidIndex(Row))
 			{
 				return OutputGameplayTagColumn->RowValues[Row];
 			}
@@ -114,10 +114,10 @@ TSharedRef<SWidget> CreateOutputGameplayTagColumnWidget(UChooserTable* Chooser, 
 		})
 		.OnTagContainerChanged_Lambda([OutputGameplayTagColumn, Row](const FGameplayTagContainer& UpdatedTags)
 		{
-				if (Row < OutputGameplayTagColumn->RowValues.Num())
-				{
-					OutputGameplayTagColumn->RowValues[Row] = UpdatedTags;
-				}
+			if (OutputGameplayTagColumn->RowValues.IsValidIndex(Row))
+			{
+				OutputGameplayTagColumn->RowValues[Row] = UpdatedTags;
+			}
 		}
 	);
 }

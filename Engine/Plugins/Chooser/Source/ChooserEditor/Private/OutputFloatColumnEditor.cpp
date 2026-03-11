@@ -58,11 +58,11 @@ TSharedRef<SWidget> CreateOutputFloatColumnWidget(UChooserTable* Chooser, FChoos
 	return SNew(SNumericEntryBox<double>)
     		.Value_Lambda([OutputFloatColumn, Row]()
     		{
-    			return (Row < OutputFloatColumn->RowValues.Num()) ? OutputFloatColumn->RowValues[Row] : 0;
+    			return (OutputFloatColumn->RowValues.IsValidIndex(Row)) ? OutputFloatColumn->RowValues[Row] : 0;
     		})
     		.OnValueCommitted_Lambda([Chooser, OutputFloatColumn, Row](double NewValue, ETextCommit::Type CommitType)
     		{
-    			if (Row < OutputFloatColumn->RowValues.Num())
+    			if (OutputFloatColumn->RowValues.IsValidIndex(Row))
     			{
     				const FScopedTransaction Transaction(LOCTEXT("Edit Float Value", "Edit Float Value"));
     				Chooser->Modify(true);

@@ -139,7 +139,7 @@ TSharedRef<SWidget> CreateOutputBoolColumnWidget(UChooserTable* Chooser, FChoose
 		SNew (SCheckBox)
 		.OnCheckStateChanged_Lambda([Chooser, BoolColumn,Row](ECheckBoxState State)
 		{
-			if (Row < BoolColumn->RowValues.Num())
+			if (BoolColumn->RowValues.IsValidIndex(Row))
 			{
 				const FScopedTransaction Transaction(LOCTEXT("Change Bool Value", "Change Bool Value"));
 				Chooser->Modify(true);
@@ -148,7 +148,7 @@ TSharedRef<SWidget> CreateOutputBoolColumnWidget(UChooserTable* Chooser, FChoose
 		})
 		.IsChecked_Lambda([BoolColumn, Row]()
 		{
-			const bool value = (Row < BoolColumn->RowValues.Num()) ? BoolColumn->RowValues[Row] : false;
+			const bool value = (BoolColumn->RowValues.IsValidIndex(Row)) ? BoolColumn->RowValues[Row] : false;
 			return value ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		})
 	]
