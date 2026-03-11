@@ -7,13 +7,7 @@
 
 #include "AssetRegistry/AssetData.h"
 
-void UMetaHumanCharacterTestEditorPipeline::BuildCollection(
-	TNotNull<const UMetaHumanCollection*> Collection,
-	TNotNull<UObject*> OuterForGeneratedAssets,
-	const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
-	const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
-	const FInstancedStruct& BuildInput,
-	const FOnBuildComplete& OnComplete) const
+void UMetaHumanCharacterTestEditorPipeline::BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const
 {
 	// This function and some of the ones below are not used by tests yet, and so don't need an
 	// implementation yet. They will be implemented if needed for testing.

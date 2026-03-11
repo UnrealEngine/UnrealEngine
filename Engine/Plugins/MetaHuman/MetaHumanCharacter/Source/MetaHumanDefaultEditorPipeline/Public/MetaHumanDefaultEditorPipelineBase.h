@@ -454,13 +454,7 @@ class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanDefaultEditorPipelineBase : p
 public:
 	UMetaHumanDefaultEditorPipelineBase();
 
-	virtual void BuildCollection(
-		TNotNull<const UMetaHumanCollection*> Collection,
-		TNotNull<UObject*> OuterForGeneratedAssets,
-		const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
-		const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
-		const FInstancedStruct& BuildInput,
-		const FOnBuildComplete& OnComplete) const override;
+	virtual void BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const override;
 
 	virtual bool CanBuild() const override;
 
@@ -608,7 +602,7 @@ protected:
 	 */
 	static void OptimizeBoneCount(USkeletalMesh* SkeletalMesh, int32 LODIndex = 0, const TArray<FName>& ForceKeepBones = {});
 
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
 
 	UPROPERTY(Transient)
@@ -624,8 +618,8 @@ private:
 	void ProcessGroomAndClothSlots(
 		TNotNull<const UMetaHumanCollection*> CharacterCollection,
 		FMetaHumanCollectionBuiltData& BuiltData,
-		const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
-		const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
+		TConstArrayView<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+		TConstArrayView<FMetaHumanPaletteItemPath> SortedItemsToExclude,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		TNotNull<UObject*> OuterForGeneratedAssets,
 		const FString& TextureOutputFolder,

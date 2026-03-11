@@ -17,7 +17,7 @@ UMetaHumanGroomPipeline::UMetaHumanGroomPipeline()
 {
 	// Initialize the specification
 	{
-		Specification = CreateDefaultSubobject<UMetaHumanCharacterPipelineSpecification>("Specification");
+		Specification = CreateDefaultSubobject<UMetaHumanCharacterPipelineSpecification>("Specification", /*bTransient*/ true);
 
 		Specification->BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
 		Specification->AssemblyInputStruct = FMetaHumanGroomPipelineAssemblyInput::StaticStruct();
@@ -64,15 +64,9 @@ TSubclassOf<UMetaHumanItemEditorPipeline> UMetaHumanGroomPipeline::GetEditorPipe
 }
 #endif
 
-void UMetaHumanGroomPipeline::AssembleItem(
-	const FMetaHumanPaletteItemPath& BaseItemPath,
-	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-	const FMetaHumanPaletteBuiltData& ItemBuiltData,
-	const FInstancedStruct& AssemblyInput,
-	TNotNull<UObject*> OuterForGeneratedObjects,
-	const FOnAssemblyComplete& OnComplete) const
+void UMetaHumanGroomPipeline::AssembleItem(const FAssembleItemParams& Params, const FOnAssemblyComplete& OnComplete) const
 {
-	const FInstancedStruct& BuildOutput = ItemBuiltData.ItemBuiltData[BaseItemPath].BuildOutput;
+	const FInstancedStruct& BuildOutput = Params.ItemBuiltData[Params.BaseItemPath].BuildOutput;
 
 	if (!BuildOutput.GetPtr<FMetaHumanGroomPipelineBuildOutput>())
 	{
@@ -82,7 +76,7 @@ void UMetaHumanGroomPipeline::AssembleItem(
 		return;
 	}
 
-	if (!AssemblyInput.GetPtr<FMetaHumanGroomPipelineAssemblyInput>())
+	if (!Params.AssemblyInput.GetPtr<FMetaHumanGroomPipelineAssemblyInput>())
 	{
 		UE_LOGFMT(LogMetaHumanDefaultPipeline, Error, "Assembly input not provided to Groom pipeline during assembly");
 		
@@ -91,11 +85,9 @@ void UMetaHumanGroomPipeline::AssembleItem(
 	}
 
 	const FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = BuildOutput.Get<FMetaHumanGroomPipelineBuildOutput>();
-	const FMetaHumanGroomPipelineAssemblyInput& GroomAssemblyInput = AssemblyInput.Get<FMetaHumanGroomPipelineAssemblyInput>();
+	const FMetaHumanGroomPipelineAssemblyInput& GroomAssemblyInput = Params.AssemblyInput.Get<FMetaHumanGroomPipelineAssemblyInput>();
 
 	FMetaHumanAssemblyOutput AssemblyOutput;
-	FMetaHumanInstanceParameterOutput InstanceParameterOutput;
-
 	FMetaHumanGroomPipelineAssemblyOutput& GroomAssemblyOutput = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanGroomPipelineAssemblyOutput>();
 
 	if (!GroomBuildOutput.bRequiresBinding)
@@ -121,154 +113,81 @@ void UMetaHumanGroomPipeline::AssembleItem(
 
 	GroomAssemblyOutput.Binding = *GroomBindingPtr;
 
-	// TODO: Could initialise this only if there are parameters
-	FMetaHumanGroomPipelineParameterContext& ParameterContext = InstanceParameterOutput.ParameterContext.InitializeAs<FMetaHumanGroomPipelineParameterContext>();
-
-	TSet<FName> UsedMaterialNames;
+	FMetaHumanPostAssemblyParameterOutput PostAssemblyParameterOutput;
 
 	if (GroomAssemblyOutput.Binding)
 	{
 		if (const UGroomAsset* Groom = GroomAssemblyOutput.Binding->GetGroom())
 		{
 			const TArray<FHairGroupsMaterial>& HairGroupMaterials = Groom->GetHairGroupsMaterials();
+			const FString ItemFriendlyName = Params.BaseItemPath.GetPathEntry(Params.BaseItemPath.GetNumPathEntries() - 1).ToAssetNameString();
+			const UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate FetchSlotName = MakeFetchSlotNameDelegate(HairGroupMaterials);
 
-			for (int32 SlotIndex = 0; SlotIndex < HairGroupMaterials.Num(); ++SlotIndex)
+			UE::MetaHuman::MaterialUtils::ProcessAssemblyParameters(
+				OverrideMaterials,
+				RuntimeMaterialParameters,
+				ItemFriendlyName,
+				TEXT("Grooms"),
+				HairGroupMaterials.Num(),
+				FetchSlotName,
+				MakeFetchSlotMaterialDelegate(HairGroupMaterials),
+				Params.OuterForGeneratedObjects,
+				GroomAssemblyOutput.OverrideMaterials,
+				PostAssemblyParameterOutput.Parameters,
+				AssemblyOutput.Metadata);
+
+			TMap<FName, TObjectPtr<UMaterialInstanceDynamic>> DynamicMaterialMap = UE::MetaHuman::MaterialUtils::CastMaterialMapToDynamic(GroomAssemblyOutput.OverrideMaterials);
+
+			for (TPair<FName, TObjectPtr<UMaterialInstanceDynamic>>& Pair : DynamicMaterialMap)
 			{
-				const FHairGroupsMaterial& GroupMaterial = HairGroupMaterials[SlotIndex];
+				// Set some common parameters on any material instances that were created
+				OverrideInitialMaterialValues(Pair.Value, Pair.Key);
+			}
 
-				ParameterContext.AvailableSlots.Add(GroupMaterial.SlotName);
-
-				if (GroomAssemblyOutput.OverrideMaterials.Contains(GroupMaterial.SlotName))
+			if (PostAssemblyParameterOutput.Parameters.IsValid())
+			{
+				if (const FInstancedPropertyBag* AssemblyParameters = Params.AssemblyParameters.Find(Params.BaseItemPath))
 				{
-					// A slot with the same name has already been processed.
-					//
-					// We can only support one slot for each slot name.
-					continue;
+					UE::MetaHuman::MaterialUtils::SetInstanceParameters(
+						RuntimeMaterialParameters,
+						DynamicMaterialMap,
+						FetchSlotName,
+						*AssemblyParameters);
+
+					PostAssemblyParameterOutput.Parameters.CopyMatchingValuesByName(*AssemblyParameters);
 				}
 
-				TObjectPtr<UMaterialInterface> AssemblyMaterial = GroupMaterial.Material;
-
-				const TObjectPtr<UMaterialInterface>* PipelineMaterialOverride = OverrideMaterials.Find(GroupMaterial.SlotName);
-				if (PipelineMaterialOverride != nullptr)
-				{
-					AssemblyMaterial = *PipelineMaterialOverride;
-				}
-
-				if (!AssemblyMaterial)
-				{
-					// No material is assigned to this slot
-					continue;
-				}
-
-				bool bNewMaterial = false;
-
-				if (!AssemblyMaterial->IsA<UMaterialInstanceDynamic>())
-				{
-					bNewMaterial = true;
-					AssemblyMaterial = UMaterialInstanceDynamic::Create(AssemblyMaterial, nullptr);
-				}
-
-				UMaterialInstanceDynamic* AssemblyMaterialDynamic = CastChecked<UMaterialInstanceDynamic>(AssemblyMaterial);
-				OverrideInitialMaterialValues(AssemblyMaterialDynamic, GroupMaterial.SlotName, SlotIndex);
-
-				const TArray<FMetaHumanMaterialParameter> MaterialParamsForThisSlot = RuntimeMaterialParameters.FilterByPredicate(
-					[SlotName = GroupMaterial.SlotName, SlotIndex](const FMetaHumanMaterialParameter& Parameter)
-					{
-						switch (Parameter.SlotTarget)
-						{
-						case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames:
-							return Parameter.SlotNames.Contains(SlotName);
-						case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices:
-							return Parameter.SlotIndices.Contains(SlotIndex);
-						default:
-							return false;
-						}
-					});
-
-				const bool bSuccessful = UE::MetaHuman::MaterialUtils::ParametersToPropertyBag(
-					AssemblyMaterialDynamic,
-					MaterialParamsForThisSlot,
-					InstanceParameterOutput.Parameters);
-
-				if (!bSuccessful)
-				{
-					continue;
-				}
-				
-				if (bNewMaterial)
-				{
-					FString StrippedMaterialName;
-					{
-						StrippedMaterialName = AssemblyMaterial->GetName();
-						
-						constexpr FStringView PrefixMID = TEXTVIEW("MID_");
-						constexpr FStringView PrefixMI = TEXTVIEW("MI_");
-
-						// UMaterialInstanceDynamic::Create, called above, adds "MID_" to the front 
-						// of the parent material name, so a well named Material Instance Constant
-						// will end up as "MID_MI_...".
-						//
-						// This code aims to strip both of these prefixes.
-
-						if (StrippedMaterialName.StartsWith(PrefixMID))
-						{
-							StrippedMaterialName = StrippedMaterialName.RightChop(PrefixMID.Len());
-						}
-
-						if (StrippedMaterialName.StartsWith(PrefixMI))
-						{
-							StrippedMaterialName = StrippedMaterialName.RightChop(PrefixMI.Len());
-						}
-					}
-
-					FName GeneratedName = FName(FString::Format(TEXT("MI_{0}_{1}"), 
-						{ BaseItemPath.GetPathEntry(BaseItemPath.GetNumPathEntries() - 1).ToAssetNameString(), StrippedMaterialName }));
-
-					// Start with no number, then increment if there's a collision
-					GeneratedName.SetNumber(0);
-
-					while (UsedMaterialNames.Contains(GeneratedName))
-					{
-						GeneratedName.SetNumber(GeneratedName.GetNumber() + 1);
-					}
-					UsedMaterialNames.Add(GeneratedName);
-
-					AssemblyOutput.Metadata.Emplace(AssemblyMaterial, TEXT("Grooms"), GeneratedName.ToString());
-					AssemblyMaterial->Rename(nullptr, OuterForGeneratedObjects);
-				}
-				ParameterContext.MaterialSlotToMaterialInstance.Add(GroupMaterial.SlotName, AssemblyMaterialDynamic);
-
-				if (AssemblyMaterial != GroupMaterial.Material)
-				{
-					GroomAssemblyOutput.OverrideMaterials.Add(GroupMaterial.SlotName, AssemblyMaterial);
-				}
+				AssemblyOutput.PostAssemblyParameters.Edit().Add(Params.BaseItemPath, MoveTemp(PostAssemblyParameterOutput));
 			}
 		}
-	}
-
-	if (InstanceParameterOutput.Parameters.IsValid())
-	{
-		AssemblyOutput.InstanceParameters.Add(BaseItemPath, MoveTemp(InstanceParameterOutput));
 	}
 
 	OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput));
 }
 
-void UMetaHumanGroomPipeline::SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const
+void UMetaHumanGroomPipeline::SetPostAssemblyParameters(const FSetPostAssemblyParametersParams& Params, FInstancedStruct& InOutItemAssemblyOutput) const
 {
-	if (!ParameterContext.GetPtr<FMetaHumanGroomPipelineParameterContext>())
+	check(Params.ModifiedPostAssemblyParameters.IsValid());
+
+	FMetaHumanGroomPipelineAssemblyOutput* GroomAssemblyOutput = InOutItemAssemblyOutput.GetMutablePtr<FMetaHumanGroomPipelineAssemblyOutput>();
+	if (!GroomAssemblyOutput
+		|| !GroomAssemblyOutput->Binding)
 	{
-		// Can't do anything without context
+		// Incompatible or incomplete assembly output
 		return;
 	}
 
-	const FMetaHumanGroomPipelineParameterContext& GroomParameterContext = ParameterContext.Get<FMetaHumanGroomPipelineParameterContext>();
+	const UGroomAsset* Groom = GroomAssemblyOutput->Binding->GetGroom();
+	if (!Groom)
+	{
+		return;
+	}
 
 	UE::MetaHuman::MaterialUtils::SetInstanceParameters(
 		RuntimeMaterialParameters,
-		GroomParameterContext.MaterialSlotToMaterialInstance,
-		GroomParameterContext.AvailableSlots,
-		Parameters);
+		UE::MetaHuman::MaterialUtils::CastMaterialMapToDynamic(GroomAssemblyOutput->OverrideMaterials),
+		MakeFetchSlotNameDelegate(Groom->GetHairGroupsMaterials()),
+		Params.ModifiedPostAssemblyParameters);
 }
 
 TNotNull<const UMetaHumanCharacterPipelineSpecification*> UMetaHumanGroomPipeline::GetSpecification() const
@@ -291,3 +210,18 @@ void UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(const FMe
 	}
 }
 
+UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate UMetaHumanGroomPipeline::MakeFetchSlotNameDelegate(TConstArrayView<FHairGroupsMaterial> HairMaterials)
+{
+	return UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate::CreateLambda([HairMaterials](int32 Index) -> FName
+		{
+			return HairMaterials.IsValidIndex(Index) ? HairMaterials[Index].SlotName : NAME_None;
+		});
+}
+
+UE::MetaHuman::MaterialUtils::FFetchSlotMaterialDelegate UMetaHumanGroomPipeline::MakeFetchSlotMaterialDelegate(TConstArrayView<FHairGroupsMaterial> HairMaterials)
+{
+	return UE::MetaHuman::MaterialUtils::FFetchSlotMaterialDelegate::CreateLambda([HairMaterials](int32 Index)
+		{
+			return HairMaterials.IsValidIndex(Index) ? HairMaterials[Index].Material : nullptr;
+		});
+}

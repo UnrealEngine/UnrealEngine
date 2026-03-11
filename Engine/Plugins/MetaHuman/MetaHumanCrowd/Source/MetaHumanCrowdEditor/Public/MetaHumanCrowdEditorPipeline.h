@@ -14,13 +14,7 @@ class UMetaHumanCrowdEditorPipeline : public UMetaHumanCollectionEditorPipeline
 public:
 	UMetaHumanCrowdEditorPipeline();
 
-	void BuildCollection(
-		TNotNull<const UMetaHumanCollection*> Collection,
-		TNotNull<UObject*> OuterForGeneratedAssets,
-		const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
-		const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
-		const FInstancedStruct& BuildInput,
-		const FOnBuildComplete& OnComplete) const override;
+	void BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const override;
 
 	bool CanBuild() const override;
 

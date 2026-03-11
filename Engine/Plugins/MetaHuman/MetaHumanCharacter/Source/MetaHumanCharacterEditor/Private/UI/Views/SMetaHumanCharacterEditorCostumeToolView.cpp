@@ -367,7 +367,7 @@ void SMetaHumanCharacterEditorCostumeToolView::OnObjectPropertyChanged(UObject* 
 
 			TNotNull<UMetaHumanCharacterInstance*> Instance = CostumeToolProperties->Collection->GetMutableDefaultInstance();
 			Instance->Modify();
-			Instance->OverrideInstanceParameters(Item->ItemPath, InstanceParameterBag);
+			const EMetaHumanInstanceParameterOverrideResult OverrideResult = Instance->OverrideInstanceParameters(Item->ItemPath, InstanceParameterBag);
 
 			// Apply the edit to the Character within the transaction, so that it will be rolled back on undo
 			UMetaHumanCharacterEditorSubsystem::Get()->OnEditPreviewCollection(CostumeToolProperties->Character);
@@ -376,6 +376,11 @@ void SMetaHumanCharacterEditorCostumeToolView::OnObjectPropertyChanged(UObject* 
 			if (!bIsInteractive && PropertyChangeTransaction.IsValid() && PropertyChangeTransaction->IsOutstanding())
 			{
 				PropertyChangeTransaction.Reset();
+			}
+
+			if (EnumHasAnyFlags(OverrideResult, EMetaHumanInstanceParameterOverrideResult::ReassemblyRequiredToApplyNewParameters))
+			{
+				UMetaHumanCharacterEditorSubsystem::Get()->RunCharacterEditorPipelineForPreview(CostumeToolProperties->Character);
 			}
 		}
 	}

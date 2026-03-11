@@ -68,17 +68,20 @@ public:
 	 * AssembleItem called for them when the Instance is assembled. Pinned items may still produce 
 	 * Instance Parameters during assembly.
 	 */
-	virtual void BuildCollection(
-		TNotNull<const UMetaHumanCollection*> Collection,
-		TNotNull<UObject*> OuterForGeneratedAssets,
-		const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
-		const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
-		const FInstancedStruct& BuildInput,
-		const FOnBuildComplete& OnComplete) const
+	struct FBuildCollectionParams
+	{
+		TNotNull<const UMetaHumanCollection*> Collection;
+		TNotNull<UObject*> OuterForGeneratedAssets;
+		TConstArrayView<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections;
+		TConstArrayView<FMetaHumanPaletteItemPath> SortedItemsToExclude;
+		FInstancedStruct BuildInput;
+	};
+
+	virtual void BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const
 		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::BuildCollection,);
 
 	UE_DEPRECATED(5.8, "Quality is now a property of the Collection. TargetPlatform is no longer used at build time. Use the new BuildCollection overload.")
-	void BuildCollection(
+	UE_API void BuildCollection(
 		TNotNull<const UMetaHumanCollection*> Collection,
 		TNotNull<UObject*> OuterForGeneratedAssets,
 		const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
@@ -86,10 +89,7 @@ public:
 		const FInstancedStruct& BuildInput,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
-		const FOnBuildComplete& OnComplete) const
-	{
-		BuildCollection(Collection, OuterForGeneratedAssets, SortedPinnedSlotSelections, SortedItemsToExclude, BuildInput, OnComplete);
-	}
+		const FOnBuildComplete& OnComplete) const;
 
 	/**
 	 * Utility to check if the pipeline has valid properties to build and unpack a collection

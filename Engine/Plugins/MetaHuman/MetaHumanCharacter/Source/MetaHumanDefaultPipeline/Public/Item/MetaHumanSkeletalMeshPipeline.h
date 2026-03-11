@@ -31,13 +31,6 @@ public:
 	UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture BodyHiddenFaceMap;
 };
 
-USTRUCT()
-struct FMetaHumanSkeletalMeshPipelineAssemblyInput
-{
-	GENERATED_BODY()
-
-};
-
 USTRUCT(BlueprintType)
 struct METAHUMANDEFAULTPIPELINE_API FMetaHumanSkeletalMeshPipelineAssemblyOutput
 {
@@ -60,19 +53,6 @@ public:
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
 };
 
-USTRUCT()
-struct FMetaHumanSkeletalMeshPipelineParameterContext
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY()
-	TMap<FName, TObjectPtr<UMaterialInstanceDynamic>> MaterialSlotToMaterialInstance;
-
-	UPROPERTY()
-	TArray<FName> AvailableSlots;
-};
-
 UCLASS(Blueprintable, EditInlineNew)
 class METAHUMANDEFAULTPIPELINE_API UMetaHumanSkeletalMeshPipeline : public UMetaHumanItemPipeline
 {
@@ -87,15 +67,9 @@ public:
 	virtual const UMetaHumanItemEditorPipeline* GetEditorPipeline() const override;
 #endif
 
-	virtual void AssembleItem(
-		const FMetaHumanPaletteItemPath& BaseItemPath,
-		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-		const FMetaHumanPaletteBuiltData& ItemBuiltData,
-		const FInstancedStruct& AssemblyInput,
-		TNotNull<UObject*> OuterForGeneratedObjects,
-		const FOnAssemblyComplete& OnComplete) const override;
+	virtual void AssembleItem(const FAssembleItemParams& Params, const FOnAssemblyComplete& OnComplete) const override;
 
-	virtual void SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const override;
+	virtual void SetPostAssemblyParameters(const FSetPostAssemblyParametersParams& Params, FInstancedStruct& InOutItemAssemblyOutput) const override;
 
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override;
 
@@ -124,6 +98,6 @@ private:
 	TObjectPtr<UMetaHumanItemEditorPipeline> EditorPipeline;
 #endif
 
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UMetaHumanCharacterPipelineSpecification> Specification;
 };

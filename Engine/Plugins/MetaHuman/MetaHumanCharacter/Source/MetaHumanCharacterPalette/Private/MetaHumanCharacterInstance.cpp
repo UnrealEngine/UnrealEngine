@@ -20,6 +20,18 @@ void UMetaHumanCharacterInstance::Assemble(
 	if (!Collection
 		|| !Collection->GetPipeline())
 	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Failed to assemble Instance {Instance}, as it doesn't reference a Collection with a valid pipeline", GetPathName());
+
+		OnAssembled.ExecuteIfBound(EMetaHumanCharacterAssemblyResult::Failed);
+		OnAssembledNative.ExecuteIfBound(EMetaHumanCharacterAssemblyResult::Failed);
+		return;
+	}
+
+	if (!Collection->GetBuiltData().IsValid())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Failed to assemble Instance {Instance}, as the referenced Collection {Collection} has not been built", 
+			GetPathName(), Collection->GetPathName());
+
 		OnAssembled.ExecuteIfBound(EMetaHumanCharacterAssemblyResult::Failed);
 		OnAssembledNative.ExecuteIfBound(EMetaHumanCharacterAssemblyResult::Failed);
 		return;
@@ -55,60 +67,130 @@ void UMetaHumanCharacterInstance::Assemble(
 
 	UObject* OuterForGeneratedObjects = this;
 
-	Collection->GetPipeline()->AssembleCollection(
-		Collection,
-		RealSlotSelectionData,
-		FInstancedStruct(),
-		OuterForGeneratedObjects,
-		UMetaHumanCollectionPipeline::FOnAssemblyComplete::CreateWeakLambda(
-			this,
-			[this, OnAssembled, OnAssembledNative](FMetaHumanAssemblyOutput&& NewAssemblyOutput)
+	// Construct Assembly Parameters using any overrides on the Instance
+	{
+		const FMetaHumanCollectionBuiltData& BuiltData = Collection->GetBuiltData();
+		
+		CurrentOverriddenAssemblyParameters.Edit().Empty(OverriddenInstanceParameters.Num());
+
+		for (const TPair<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& OverriddenItemPair : OverriddenInstanceParameters)
+		{
+			const FMetaHumanPipelineBuiltData* ItemBuiltData = BuiltData.PaletteBuiltData.ItemBuiltData.View().Find(OverriddenItemPair.Key);
+
+			if (!ItemBuiltData)
 			{
-				AssemblyOutput = MoveTemp(NewAssemblyOutput.PipelineAssemblyOutput);
+				// This item doesn't have any parameters, so none of the overridden parameters for it can be used
+				continue;
+			}
+
+			if (OverriddenItemPair.Value.GetPropertyBagStruct() == ItemBuiltData->AssemblyParameters.GetPropertyBagStruct())
+			{
+				// The override struct is identical to the original struct, so use it directly
+				CurrentOverriddenAssemblyParameters.Edit().Add(OverriddenItemPair.Key, OverriddenItemPair.Value);
+			}
+			else
+			{
+				// Copy the original parameters first, and then any overrides with matching names.
+				//
+				// Only properties on the override struct that exist in the original struct will be
+				// used.
+				//
+				// Importantly, this also means we're using the type information from the original, 
+				// so an original property that is overridden with a property of the same name but 
+				// a different type will be passed into the pipeline with the original type.
+
+				FInstancedPropertyBag& CurrentParams = CurrentOverriddenAssemblyParameters.Edit().Add(OverriddenItemPair.Key, ItemBuiltData->AssemblyParameters);
+
+				CurrentParams.CopyMatchingValuesByName(OverriddenItemPair.Value);
+			}
+		}
+	}
+	
+	const UMetaHumanCollectionPipeline::FAssembleCollectionParams Params
+	{
+		.Collection = Collection,
+		.OuterForGeneratedObjects = OuterForGeneratedObjects,
+		.SlotSelections = MakeConstArrayView(RealSlotSelectionData),
+		.AssemblyParameters = CurrentOverriddenAssemblyParameters.View(),
+	};
+
+	TOptional<EMetaHumanCharacterAssemblyResult> AssemblyResult;
+
+	const UMetaHumanCollectionPipeline::FOnAssemblyComplete OnAssemblyComplete = UMetaHumanCollectionPipeline::FOnAssemblyComplete::CreateWeakLambda(
+		this,
+		[this, OnAssembled, OnAssembledNative, &AssemblyResult](FMetaHumanAssemblyOutput&& NewAssemblyOutput)
+		{
+			AssemblyOutput = MoveTemp(NewAssemblyOutput.PipelineAssemblyOutput);
+			PostAssemblyParametersFromPipeline = MoveTemp(NewAssemblyOutput.PostAssemblyParameters);
+
 #if WITH_EDITORONLY_DATA
-				AssemblyAssetMetadata = MoveTemp(NewAssemblyOutput.Metadata);
+			AssemblyAssetMetadata = MoveTemp(NewAssemblyOutput.Metadata);
 #endif
+
+			const EMetaHumanCharacterAssemblyResult Status = AssemblyOutput.IsValid()
+				? EMetaHumanCharacterAssemblyResult::Succeeded
+				: EMetaHumanCharacterAssemblyResult::Failed;
+
+			AssemblyResult = Status;
+
+			if (Status == EMetaHumanCharacterAssemblyResult::Succeeded)
+			{
+				// Instance Parameters are deprecated. This code will be removed.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				ItemsUsingDeprecatedInstanceParameters.Empty(NewAssemblyOutput.InstanceParameters.Num());
 
 				// In order to keep the parameter context encapsulated, we have to split the map.
 				//
 				// It's not ideal, but necessary to prevent the parameter context from becoming an
 				// unwanted side channel that will reduce the flexibility we have in future.
-				AssemblyInstanceParameters.Empty(NewAssemblyOutput.InstanceParameters.Num());
-				AssemblyInstanceParameterContext.Empty(NewAssemblyOutput.InstanceParameters.Num());
 				for (TPair<FMetaHumanPaletteItemPath, FMetaHumanInstanceParameterOutput>& Pair : NewAssemblyOutput.InstanceParameters)
 				{
-					AssemblyInstanceParameters.Add(Pair.Key, MoveTemp(Pair.Value.Parameters));
-
-					if (Pair.Value.ParameterContext.IsValid())
+					if (PostAssemblyParametersFromPipeline.View().IndexOf(Pair.Key) != INDEX_NONE)
 					{
-						AssemblyInstanceParameterContext.Add(Pair.Key, MoveTemp(Pair.Value.ParameterContext));
+						UE_LOGFMT(LogMetaHumanCharacterPalette, Error, 
+							"While assembling MetaHuman Instance {Instance}, item {Item} has produced both PostAssemblyParameters and InstanceParameters. InstanceParameters are deprecated and these will be ignored.",
+							GetPathName(), Pair.Key.ToDebugString());
+
+						continue;
 					}
-				}
 
-				const EMetaHumanCharacterAssemblyResult Status = AssemblyOutput.IsValid()
-					? EMetaHumanCharacterAssemblyResult::Succeeded
-					: EMetaHumanCharacterAssemblyResult::Failed;
-
-				if (Status == EMetaHumanCharacterAssemblyResult::Succeeded)
-				{
-					// TODO: Apply the instance parameters from the pinned slot selections here as well
-
-					// Apply any overridden parameters to the new assembly output
-					for (const TPair<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& Pair : OverriddenInstanceParameters)
+					FMetaHumanPostAssemblyParameterOutput PAPOutput
 					{
-						ApplyOverriddenInstanceParameters(Pair.Key);
-					}
-				}
+						.Parameters = MoveTemp(Pair.Value.Parameters),
+						.ParameterContext = MoveTemp(Pair.Value.ParameterContext)
+					};
 
-				OnAssembled.ExecuteIfBound(Status);
-				OnAssembledNative.ExecuteIfBound(Status);
+					PostAssemblyParametersFromPipeline.Edit().Add(Pair.Key, MoveTemp(PAPOutput));
 
-				if (Status == EMetaHumanCharacterAssemblyResult::Succeeded)
-				{
-					OnInstanceUpdated.Broadcast();
-					OnInstanceUpdatedNative.Broadcast();
+					ItemsUsingDeprecatedInstanceParameters.Add(Pair.Key);
+
+					ApplyOverriddenInstanceParameters(Pair.Key);
 				}
-			}));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
+			else
+			{
+				// Ensure we're not storing partial results if assembly failed
+				ClearAssemblyOutput();
+			}
+
+			OnAssembled.ExecuteIfBound(Status);
+			OnAssembledNative.ExecuteIfBound(Status);
+
+			if (Status == EMetaHumanCharacterAssemblyResult::Succeeded)
+			{
+				OnInstanceUpdated.Broadcast();
+				OnInstanceUpdatedNative.Broadcast();
+			}
+		});
+
+	Collection->GetPipeline()->AssembleCollection(Params, OnAssemblyComplete);
+
+	// For now we assume assembly is synchronous. 
+	//
+	// To support async assembly, there need to be guards in place to handle calls to Assemble 
+	// while an assembly is already in progress.
+	check(AssemblyResult.IsSet());
 }
 
 void UMetaHumanCharacterInstance::Assemble(const FMetaHumanCharacterAssembled& OnAssembled)
@@ -147,11 +229,15 @@ const FInstancedStruct& UMetaHumanCharacterInstance::GetAssemblyOutput() const
 void UMetaHumanCharacterInstance::ClearAssemblyOutput()
 {
 	AssemblyOutput.Reset();
+	PostAssemblyParametersFromPipeline.Edit().Empty();
+	CurrentOverriddenAssemblyParameters.Edit().Empty();
 #if WITH_EDITORONLY_DATA
 	AssemblyAssetMetadata.Reset();
 #endif
-	AssemblyInstanceParameters.Reset();
-	AssemblyInstanceParameterContext.Reset();
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ItemsUsingDeprecatedInstanceParameters.Empty();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UMetaHumanCharacterInstance::SetMetaHumanCollection(UMetaHumanCollection* InCollection)
@@ -199,7 +285,7 @@ void UMetaHumanCharacterInstance::CopyContentsFrom(TNotNull<const UMetaHumanChar
 
 void UMetaHumanCharacterInstance::SetSingleSlotSelection(FName SlotName, const FMetaHumanPaletteItemKey& ItemKey)
 {
-	SetSingleSlotSelection(FMetaHumanPaletteItemPath(), SlotName, ItemKey);
+	SetSingleSlotSelection(FMetaHumanPaletteItemPath::Collection, SlotName, ItemKey);
 }
 
 void UMetaHumanCharacterInstance::SetSingleSlotSelection(const FMetaHumanPaletteItemPath& ParentItemPath, FName SlotName, const FMetaHumanPaletteItemKey& ItemKey)
@@ -235,7 +321,7 @@ bool UMetaHumanCharacterInstance::TryAddSlotSelection(const FMetaHumanPipelineSl
 
 bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(FName SlotName, FMetaHumanPaletteItemKey& OutItemKey) const
 {
-	return TryGetAnySlotSelection(SlotSelections, FMetaHumanPaletteItemPath(), SlotName, OutItemKey);
+	return TryGetAnySlotSelection(SlotSelections, FMetaHumanPaletteItemPath::Collection, SlotName, OutItemKey);
 }
 
 bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(const FMetaHumanPaletteItemPath& ParentItemPath, FName SlotName, FMetaHumanPaletteItemKey& OutItemKey) const
@@ -248,7 +334,7 @@ bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
 	FName SlotName, 
 	FMetaHumanPaletteItemKey& OutItemKey)
 {
-	return TryGetAnySlotSelection(SlotSelections, FMetaHumanPaletteItemPath(), SlotName, OutItemKey);
+	return TryGetAnySlotSelection(SlotSelections, FMetaHumanPaletteItemPath::Collection, SlotName, OutItemKey);
 }
 
 bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
@@ -367,7 +453,7 @@ TArray<FMetaHumanPinnedSlotSelection> UMetaHumanCharacterInstance::ToPinnedSlotS
 		const FInstancedPropertyBag* Params = OverriddenInstanceParameters.Find(SelectionData.Selection.GetSelectedItemPath());
 		if (Params)
 		{
-			PinnedSelection.InstanceParameters = *Params;
+			PinnedSelection.AssemblyParameters = *Params;
 		}
 
 		// TODO: Handle sub-items
@@ -388,9 +474,66 @@ TArray<FMetaHumanPinnedSlotSelection> UMetaHumanCharacterInstance::ToPinnedSlotS
 	return Result;
 }
 
-const TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& UMetaHumanCharacterInstance::GetAssemblyInstanceParameters() const
+TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanCharacterInstance::GetAssemblyInstanceParameters() const
 {
-	return AssemblyInstanceParameters;
+	return GetPostAssemblyParameters();
+}
+
+TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanCharacterInstance::GetAssemblyParameters() const
+{
+	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> Result;
+
+	if (!Collection)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "GetAssemblyParameters failed on MetaHuman Instance {Instance} because no Collection is set", GetPathName());
+		return Result;
+	}
+
+	const FMetaHumanCollectionBuiltData& BuiltData = Collection->GetBuiltData();
+	if (!BuiltData.IsValid())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "GetAssemblyParameters failed on MetaHuman Instance {Instance} because the Collection is not built", GetPathName());
+		return Result;
+	}
+
+	Result.Reserve(BuiltData.PaletteBuiltData.ItemBuiltData.View().SortedElements.Num());
+
+	for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : BuiltData.PaletteBuiltData.ItemBuiltData.View().SortedElements)
+	{
+		if (Pair.Value.AssemblyParameters.IsValid())
+		{
+			Result.Add(Pair.Key, Pair.Value.AssemblyParameters);
+		}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		else if (ItemsUsingDeprecatedInstanceParameters.Contains(Pair.Key))
+		{
+			// In the deprecated Instance Parameters system, the parameters come with the Assembly Output
+		
+			const FMetaHumanPostAssemblyParameterOutput* PAPOutput = PostAssemblyParametersFromPipeline.View().Find(Pair.Key);
+			if (PAPOutput)
+			{
+				Result.Add(Pair.Key, PAPOutput->Parameters);
+			}
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	return Result;
+}
+
+TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanCharacterInstance::GetPostAssemblyParameters() const
+{
+	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> Result;
+	
+	const FMetaHumanPostAssemblyParameterOutputCollectionView PostAssemblyParameterView = PostAssemblyParametersFromPipeline.View();
+	Result.Reserve(PostAssemblyParameterView.SortedElements.Num());
+
+	for (const FMetaHumanPostAssemblyParameterOutputCollectionPair& ParamWithContext : PostAssemblyParameterView.SortedElements)
+	{
+		Result.Add(ParamWithContext.Key, ParamWithContext.Value.Parameters);
+	}
+
+	return Result;
 }
 
 const TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& UMetaHumanCharacterInstance::GetOverriddenInstanceParameters() const
@@ -400,8 +543,45 @@ const TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& UMetaHumanCharacte
 
 FInstancedPropertyBag UMetaHumanCharacterInstance::GetCurrentInstanceParametersForItem(const FMetaHumanPaletteItemPath& ItemPath) const
 {
-	const FInstancedPropertyBag* AssemblyParameters = AssemblyInstanceParameters.Find(ItemPath);
-	if (!AssemblyParameters)
+	if (!Collection)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "GetCurrentInstanceParametersForItem failed on MetaHuman Instance {Instance} because no Collection is set", GetPathName());
+		return FInstancedPropertyBag();
+	}
+
+	const FMetaHumanCollectionBuiltData& BuiltData = Collection->GetBuiltData();
+	if (!BuiltData.IsValid())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "GetCurrentInstanceParametersForItem failed on MetaHuman Instance {Instance} because the Collection is not built", GetPathName());
+		return FInstancedPropertyBag();
+	}
+
+	const FInstancedPropertyBag* OriginalParameters = nullptr;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (ItemsUsingDeprecatedInstanceParameters.Contains(ItemPath))
+	{
+		// In the deprecated Instance Parameters system, the parameters come with the Assembly Output
+		
+		const FMetaHumanPostAssemblyParameterOutput* PAPOutput = PostAssemblyParametersFromPipeline.View().Find(ItemPath);
+		if (PAPOutput)
+		{
+			OriginalParameters = &PAPOutput->Parameters;
+		}
+	}
+	else
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	{
+		// In the current system, the parameters come from the built data
+
+		const FMetaHumanPipelineBuiltData* ItemBuiltData = BuiltData.PaletteBuiltData.ItemBuiltData.View().Find(ItemPath);
+		if (ItemBuiltData && ItemBuiltData->AssemblyParameters.IsValid())
+		{
+			OriginalParameters = &ItemBuiltData->AssemblyParameters;
+		}
+	}
+
+	if (!OriginalParameters)
 	{
 		return FInstancedPropertyBag();
 	}
@@ -409,16 +589,24 @@ FInstancedPropertyBag UMetaHumanCharacterInstance::GetCurrentInstanceParametersF
 	const FInstancedPropertyBag* OverriddenParameters = OverriddenInstanceParameters.Find(ItemPath);
 	if (!OverriddenParameters)
 	{
-		return *AssemblyParameters;
+		return *OriginalParameters;
 	}
 
-	FInstancedPropertyBag Result = *AssemblyParameters;
+	FInstancedPropertyBag Result = *OriginalParameters;
 	Result.CopyMatchingValuesByName(*OverriddenParameters);
 	return Result;
 }
 
-void UMetaHumanCharacterInstance::OverrideInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath, const FInstancedPropertyBag& NewParameters)
+EMetaHumanInstanceParameterOverrideResult UMetaHumanCharacterInstance::OverrideInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath, const FInstancedPropertyBag& NewParameters)
 {
+	EMetaHumanInstanceParameterOverrideResult Result = EMetaHumanInstanceParameterOverrideResult::NoParametersWereModified;
+
+	if (!NewParameters.GetPropertyBagStruct()
+		|| NewParameters.GetPropertyBagStruct()->GetPropertyDescs().Num() == 0)
+	{
+		return Result;
+	}
+	
 	FInstancedPropertyBag& OverriddenParameters = OverriddenInstanceParameters.FindOrAdd(ItemPath);
 
 	// Merge new parameter values into any existing ones
@@ -445,7 +633,7 @@ void UMetaHumanCharacterInstance::OverrideInstanceParameters(const FMetaHumanPal
 					ItemPath.ToDebugString(), 
 					StaticEnum<EPropertyBagAlterationResult>()->GetNameStringByValue(static_cast<int64>(AddResult)));
 
-				return;
+				return Result;
 			}
 
 			// Copy over the property values
@@ -458,7 +646,163 @@ void UMetaHumanCharacterInstance::OverrideInstanceParameters(const FMetaHumanPal
 		OverriddenParameters = NewParameters;
 	}
 
-	ApplyOverriddenInstanceParameters(ItemPath);
+	// Don't allow Post-Assembly Parameters to be set for items with no built data, even if 
+	// Assembly Output is valid.
+	//
+	// This helps to prevent unexpected behavior when the Instance is in an invalid state.
+
+	if (!Collection
+		|| !Collection->GetBuiltData().IsValid())
+	{
+		Result |= EMetaHumanInstanceParameterOverrideResult::UnrecognizedParametersWereStored;
+		return Result;
+	}
+
+	// Note that if ItemPath is empty, this will fetch the Collection's own built data, which is a
+	// valid case.
+	const FMetaHumanPipelineBuiltData* ItemBuiltData = Collection->GetBuiltData().PaletteBuiltData.ItemBuiltData.View().Find(ItemPath);
+	if (!ItemBuiltData)
+	{
+		Result |= EMetaHumanInstanceParameterOverrideResult::UnrecognizedParametersWereStored;
+		return Result;
+	}
+
+	if (!ItemPath.IsEmpty())
+	{
+		// In theory, if there is built data for an item, that item should definitely exist in 
+		// the Collection, because built data should be cleared any time an item is modified.
+		//
+		// As a failsafe, we look up the item here to make sure it exists, so that individual
+		// pipelines don't have to handle this case.
+
+		const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
+		FMetaHumanCharacterPaletteItem Item;
+		if (!ensure(Collection->TryResolveItem(ItemPath, ContainingPalette, Item)))
+		{
+			Result |= EMetaHumanInstanceParameterOverrideResult::UnrecognizedParametersWereStored;
+			return Result;
+		}
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (ItemsUsingDeprecatedInstanceParameters.Contains(ItemPath))
+	{
+		Result |= ApplyOverriddenInstanceParameters(ItemPath);
+		return Result;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	auto IsPropertyCompatibleWithPipeline = [](const FInstancedPropertyBag& PipelinePropertyBag, const FPropertyBagPropertyDesc& Property)
+	{
+		const FPropertyBagPropertyDesc* PipelineProperty = PipelinePropertyBag.FindPropertyDescByName(Property.Name);
+		return PipelineProperty
+			&& PipelineProperty->CompatibleType(Property);
+	};
+
+	bool bAreAllNewParamsPostAssemblyParams = false;
+
+	const FMetaHumanPostAssemblyParameterOutput* PostAssemblyParam = PostAssemblyParametersFromPipeline.View().Find(ItemPath);
+	if (PostAssemblyParam)
+	{
+		check(AssemblyOutput.IsValid());
+
+		bAreAllNewParamsPostAssemblyParams = true;
+		for (const FPropertyBagPropertyDesc& NewProperty : NewParameters.GetPropertyBagStruct()->GetPropertyDescs())
+		{
+			if (!IsPropertyCompatibleWithPipeline(PostAssemblyParam->Parameters, NewProperty))
+			{
+				bAreAllNewParamsPostAssemblyParams = false;
+				break;
+			}
+		}
+
+		if (bAreAllNewParamsPostAssemblyParams)
+		{
+			// Fast path for the most common case
+
+			Collection->GetPipeline()->SetPostAssemblyParameters(
+				Collection,
+				PostAssemblyParametersFromPipeline.View(),
+				ItemPath,
+				NewParameters,
+				AssemblyOutput);
+
+			Result |= EMetaHumanInstanceParameterOverrideResult::PostAssemblyParametersWereModified;
+		}
+		else
+		{
+			// Not all params are compatible (or perhaps not all can be set Post-Assembly), so 
+			// copy only the compatible ones into a temporary structure.
+				
+			TArray<FPropertyBagPropertyDesc> CompatibleNewParameterProperties;
+			CompatibleNewParameterProperties.Reserve(NewParameters.GetPropertyBagStruct()->GetPropertyDescs().Num());
+
+			for (const FPropertyBagPropertyDesc& NewProperty : NewParameters.GetPropertyBagStruct()->GetPropertyDescs())
+			{
+				if (IsPropertyCompatibleWithPipeline(PostAssemblyParam->Parameters, NewProperty))
+				{
+					CompatibleNewParameterProperties.Add(NewProperty);
+				}
+			}
+
+			if (CompatibleNewParameterProperties.Num() > 0)
+			{
+				FInstancedPropertyBag CompatibleNewParameters;
+				verify(CompatibleNewParameters.AddProperties(CompatibleNewParameterProperties) == EPropertyBagAlterationResult::Success);
+				CompatibleNewParameters.CopyMatchingValuesByName(NewParameters);
+
+				Collection->GetPipeline()->SetPostAssemblyParameters(
+					Collection,
+					PostAssemblyParametersFromPipeline.View(),
+					ItemPath,
+					CompatibleNewParameters,
+					AssemblyOutput);
+
+				Result |= EMetaHumanInstanceParameterOverrideResult::PostAssemblyParametersWereModified;
+			}
+		}
+	}
+
+	if (!bAreAllNewParamsPostAssemblyParams)
+	{
+		// Not all of the parameters being set were Post-Assembly Parameters. 
+		//
+		// We now check them against the built data to see if they're Assembly Parameters. This 
+		// gives the caller useful feedback without them having to do their own lookups.
+
+		for (const FPropertyBagPropertyDesc& NewProperty : NewParameters.GetPropertyBagStruct()->GetPropertyDescs())
+		{
+			if (PostAssemblyParam && IsPropertyCompatibleWithPipeline(PostAssemblyParam->Parameters, NewProperty))
+			{
+				// This is a Post-Assembly Parameter
+				check(Result & EMetaHumanInstanceParameterOverrideResult::PostAssemblyParametersWereModified);
+				continue;
+			}
+					
+			if (IsPropertyCompatibleWithPipeline(ItemBuiltData->AssemblyParameters, NewProperty))
+			{
+				// This is an Assembly Parameter
+				Result |= EMetaHumanInstanceParameterOverrideResult::ReassemblyRequiredToApplyNewParameters;
+			}
+			else
+			{
+				// This isn't any known parameter, but it was stored in the Instance anyway
+				Result |= EMetaHumanInstanceParameterOverrideResult::UnrecognizedParametersWereStored;
+			}
+
+			const EMetaHumanInstanceParameterOverrideResult BothPossibleResults = 
+				EMetaHumanInstanceParameterOverrideResult::ReassemblyRequiredToApplyNewParameters
+				| EMetaHumanInstanceParameterOverrideResult::UnrecognizedParametersWereStored;
+
+			// The remaining properties can't affect the result
+			if ((Result & BothPossibleResults) == BothPossibleResults)
+			{
+				break;
+			}
+		}
+	}
+
+	return Result;
 }
 
 void UMetaHumanCharacterInstance::ClearAllOverriddenInstanceParameters()
@@ -489,7 +833,7 @@ bool UMetaHumanCharacterInstance::TryUnpack(const FString& TargetFolder)
 }
 #endif // WITH_EDITOR
 
-void UMetaHumanCharacterInstance::ApplyOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath) const
+EMetaHumanInstanceParameterOverrideResult UMetaHumanCharacterInstance::ApplyOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath) const
 {
 	const FInstancedPropertyBag* OverriddenParameters = OverriddenInstanceParameters.Find(ItemPath);
 
@@ -497,18 +841,14 @@ void UMetaHumanCharacterInstance::ApplyOverriddenInstanceParameters(const FMetaH
 		|| !Collection
 		|| !AssemblyOutput.IsValid())
 	{
-		return;
+		return EMetaHumanInstanceParameterOverrideResult::NoParametersWereModified;
 	}
 
-	const FInstancedPropertyBag* AssemblyParameters = AssemblyInstanceParameters.Find(ItemPath);
-	if (!AssemblyParameters)
+	const FMetaHumanPostAssemblyParameterOutput* PostAssemblyParameters = PostAssemblyParametersFromPipeline.View().Find(ItemPath);
+	if (!PostAssemblyParameters)
 	{
 		// This item doesn't have any instance parameters.
-		//
-		// No error logged, as this is a special case of OverriddenParameters containing parameters 
-		// that don't exist in AssemblyInstanceParameters, which we also don't warn about.
-
-		return;
+		return EMetaHumanInstanceParameterOverrideResult::NoParametersWereModified;
 	}
 	
 	const UMetaHumanCharacterPipeline* ParameterPipeline = nullptr;
@@ -519,22 +859,17 @@ void UMetaHumanCharacterInstance::ApplyOverriddenInstanceParameters(const FMetaH
 			ItemPath.ToDebugString(), 
 			GetPathNameSafe(Collection));
 
-		return;
-	}
-
-	const FInstancedStruct EmptyStruct;
-	const FInstancedStruct* AssemblyParameterContext = AssemblyInstanceParameterContext.Find(ItemPath);
-	if (!AssemblyParameterContext)
-	{
-		AssemblyParameterContext = &EmptyStruct;
+		return EMetaHumanInstanceParameterOverrideResult::NoParametersWereModified;
 	}
 
 	// Notify the pipeline that instance parameters have been set, so that it can apply them to
 	// whatever it is that they control, e.g. set material parameters from the parameter values.
-	if (AssemblyParameters->GetPropertyBagStruct() == OverriddenParameters->GetPropertyBagStruct())
+	if (PostAssemblyParameters->Parameters.GetPropertyBagStruct() == OverriddenParameters->GetPropertyBagStruct())
 	{
 		// Can pass OverriddenParameters directly, as it's the same struct type
-		ParameterPipeline->SetInstanceParameters(*AssemblyParameterContext, *OverriddenParameters);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ParameterPipeline->SetInstanceParameters(PostAssemblyParameters->ParameterContext, *OverriddenParameters);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
@@ -542,12 +877,16 @@ void UMetaHumanCharacterInstance::ApplyOverriddenInstanceParameters(const FMetaH
 		// expecting, so we need to create a temporary property bag and copy the parameters over.
 
 		// If this path gets hit a lot, we could cache this on a transient member variable.
-		FInstancedPropertyBag TempParameters = *AssemblyParameters;
+		FInstancedPropertyBag TempParameters = PostAssemblyParameters->Parameters;
 
 		TempParameters.CopyMatchingValuesByName(*OverriddenParameters);
 		
-		ParameterPipeline->SetInstanceParameters(*AssemblyParameterContext, TempParameters);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ParameterPipeline->SetInstanceParameters(PostAssemblyParameters->ParameterContext, TempParameters);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+	return EMetaHumanInstanceParameterOverrideResult::PostAssemblyParametersWereModified;
 }
 
 void UMetaHumanCharacterInstance::RegisterOnInstanceUpdated(const FMetaHumanCharacterInstanceUpdated_Unicast& Delegate)

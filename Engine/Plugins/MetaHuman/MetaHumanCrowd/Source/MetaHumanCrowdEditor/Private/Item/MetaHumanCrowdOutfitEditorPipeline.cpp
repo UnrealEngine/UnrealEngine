@@ -3,7 +3,9 @@
 #include "Item/MetaHumanCrowdOutfitEditorPipeline.h"
 
 #include "Item/MetaHumanCrowdOutfitPipeline.h"
+#include "Item/MetaHumanOutfitPipeline.h"
 #include "MetaHumanCrowdEditorLog.h"
+#include "MetaHumanCrowdEditorUtilities.h"
 #include "MetaHumanWardrobeItem.h"
 
 #include "ChaosOutfitAsset/OutfitAsset.h"
@@ -22,18 +24,18 @@ UMetaHumanCrowdOutfitEditorPipeline::UMetaHumanCrowdOutfitEditorPipeline()
 	Specification->BuildInputStruct = FMetaHumanCrowdOutfitBuildInput::StaticStruct();
 }
 
-void UMetaHumanCrowdOutfitEditorPipeline::BuildItem(
-	const FMetaHumanPaletteItemPath& ItemPath,
-	TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
-	const FInstancedStruct& BuildInput,
-	TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
-	TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
-	FMetaHumanPaletteBuildCacheEntry& BuildCache,
-	EMetaHumanCharacterPaletteBuildQuality Quality,
-	TNotNull<UObject*> OuterForGeneratedObjects,
-	const FOnBuildComplete& OnComplete) const
+void UMetaHumanCrowdOutfitEditorPipeline::BuildItem(const FBuildItemParams& Params, const FOnBuildComplete& OnComplete) const
 {
-	if (!BuildInput.GetPtr<FMetaHumanCrowdOutfitBuildInput>())
+	const UMetaHumanCrowdOutfitPipeline* RuntimePipeline = Cast<UMetaHumanCrowdOutfitPipeline>(GetRuntimePipeline());
+	if (!RuntimePipeline)
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Runtime pipeline for item {ItemPath} must be a UMetaHumanCrowdOutfitPipeline", Params.ItemPath.ToDebugString());
+		
+		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
+		return;
+	}
+
+	if (!Params.BuildInput.GetPtr<FMetaHumanCrowdOutfitBuildInput>())
 	{
 		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Build input not provided to Crowd Outfit pipeline during build");
 		
@@ -41,20 +43,20 @@ void UMetaHumanCrowdOutfitEditorPipeline::BuildItem(
 		return;
 	}
 
-	const UObject* LoadedAsset = WardrobeItem->PrincipalAsset.LoadSynchronous();
+	const UObject* LoadedAsset = Params.WardrobeItem->PrincipalAsset.LoadSynchronous();
 	const UChaosOutfitAsset* OutfitAsset = Cast<UChaosOutfitAsset>(LoadedAsset);
 	if (!OutfitAsset)
 	{
-		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd Outfit pipeline failed to load Outfit {Outfit} during build", WardrobeItem->PrincipalAsset.ToString());
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd Outfit pipeline failed to load Outfit {Outfit} during build", Params.WardrobeItem->PrincipalAsset.ToString());
 		
 		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
 		return;
 	}
 
-	const FMetaHumanCrowdOutfitBuildInput& OutfitBuildInput = BuildInput.Get<FMetaHumanCrowdOutfitBuildInput>();
+	const FMetaHumanCrowdOutfitBuildInput& OutfitBuildInput = Params.BuildInput.Get<FMetaHumanCrowdOutfitBuildInput>();
 
 	FMetaHumanPaletteBuiltData BuiltDataResult;
-	FMetaHumanPipelineBuiltData& OutfitBuiltData = BuiltDataResult.ItemBuiltData.Add(ItemPath);
+	FMetaHumanPipelineBuiltData& OutfitBuiltData = BuiltDataResult.ItemBuiltData.Edit().Add(Params.ItemPath);
 	FMetaHumanCrowdOutfitBuildOutput& OutfitBuildOutput = OutfitBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdOutfitBuildOutput>();
 
 	UChaosOutfitAsset* FittedOutfit = NewObject<UChaosOutfitAsset>();
@@ -86,12 +88,30 @@ void UMetaHumanCrowdOutfitEditorPipeline::BuildItem(
 		//
 		// This step could be skipped for Preview and the fitted Outfit could be used directly. 
 		// It's required for Production, as Outfits can't be cooked.
-		USkeletalMesh* OutfitMesh = NewObject<USkeletalMesh>(OuterForGeneratedObjects);
+		USkeletalMesh* OutfitMesh = NewObject<USkeletalMesh>(Params.OuterForGeneratedObjects);
 
 		if (FittedOutfit->ExportToSkeletalMesh(*OutfitMesh))
 		{
 			OutfitMesh->SetSkeleton(Pair.Value.MergedHeadAndBodyMesh->GetSkeleton());
+
 			OutfitBuildOutput.BodyToOutfitMeshMap.Add(Pair.Key, OutfitMesh);
+		}
+	}
+
+	// Generate Assembly Parameters
+	if (RuntimePipeline->SourceOutfitItem)
+	{
+		if (const UMetaHumanOutfitPipeline* SourcePipeline = Cast<UMetaHumanOutfitPipeline>(RuntimePipeline->SourceOutfitItem->GetPipeline()))
+		{
+			const TArray<FSkeletalMaterial>& MaterialSections = OutfitAsset->GetMaterials();
+
+			UE::MetaHuman::MaterialUtils::GenerateAssemblyParameters(
+				SourcePipeline->OverrideMaterials,
+				SourcePipeline->RuntimeMaterialParameters,
+				MaterialSections.Num(),
+				UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(MaterialSections),
+				UE::MetaHuman::MaterialUtils::MakeFetchSlotMaterialDelegate(MaterialSections),
+				OutfitBuiltData.AssemblyParameters);
 		}
 	}
 

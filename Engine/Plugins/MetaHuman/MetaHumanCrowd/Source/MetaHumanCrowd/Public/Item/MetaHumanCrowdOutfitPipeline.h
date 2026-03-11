@@ -78,17 +78,6 @@ public:
 
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UMaterialInterface>> MeshComponentOverrideMaterials;
-
-	// These pipeline properties are copied here for ApplyCrowdOutfitInstanceParametersToCustomData, 
-	// which doesn't have access to the pipeline instance.
-	//
-	// We could revisit this to avoid copying this data.
-	UPROPERTY()
-	TMap<FName, FMetaHumanCrowdOutfitInstancedMaterial> InstancedComponentOverrideMaterials;
-	UPROPERTY()
-	TArray<FName> AvailableSlots;
-	UPROPERTY()
-	TArray<FMetaHumanMaterialParameter> RuntimeMaterialParameters;
 };
 
 UCLASS(Blueprintable, EditInlineNew)
@@ -105,37 +94,14 @@ public:
 	virtual const UMetaHumanItemEditorPipeline* GetEditorPipeline() const override;
 #endif
 
-	virtual void AssembleItem(
-		const FMetaHumanPaletteItemPath& BaseItemPath,
-		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-		const FMetaHumanPaletteBuiltData& ItemBuiltData,
-		const FInstancedStruct& AssemblyInput,
-		TNotNull<UObject*> OuterForGeneratedObjects,
-		const FOnAssemblyComplete& OnComplete) const override;
-
-	virtual void SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const override;
+	virtual void AssembleItem(const FAssembleItemParams& Params, const FOnAssemblyComplete& OnComplete) const override;
+	
+	virtual void SetPostAssemblyParameters(const FSetPostAssemblyParametersParams& Params, FInstancedStruct& InOutItemAssemblyOutput) const override;
 
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override;
 	
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Pipeline")
 	static void ApplyCrowdOutfitAssemblyOutputToMeshComponent(const FMetaHumanCrowdOutfitAssemblyOutput& OutfitAssemblyOutput, USkeletalMeshComponent* Component);
-
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Pipeline")
-	static void ApplyCrowdOutfitAssemblyOutputToInstancedMeshComponent(const FMetaHumanCrowdOutfitAssemblyOutput& OutfitAssemblyOutput, UInstancedSkinnedMeshComponent* Component);
-
-	// Allows one MetaHuman Instance to be used to control multiple different instanced meshes with different instance parameters.
-	// 
-	// Call this function directly instead of SetInstanceParameters.
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Pipeline")
-	static void ApplyCrowdOutfitInstanceParametersToCustomData(
-		const FMetaHumanCrowdOutfitAssemblyOutput& OutfitAssemblyOutput,
-		const FInstancedStruct& Parameters,
-		TArray<float>& OutCustomData);
-
-	static void ApplyCrowdOutfitInstanceParametersToCustomData(
-		const FMetaHumanCrowdOutfitAssemblyOutput& OutfitAssemblyOutput,
-		const FInstancedPropertyBag& Parameters,
-		TArray<float>& OutCustomData);
 
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	TObjectPtr<UMetaHumanWardrobeItem> SourceOutfitItem;
@@ -154,6 +120,6 @@ private:
 	TObjectPtr<UMetaHumanItemEditorPipeline> EditorPipeline;
 #endif
 
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UMetaHumanCharacterPipelineSpecification> Specification;
 };

@@ -6,7 +6,7 @@
 
 #include "MetaHumanCharacterPaletteItem.h"
 #include "MetaHumanCharacterPipeline.h"
-#include "MetaHumanParameterMappingTable.h"
+#include "MetaHumanPipelineBuiltDataCollection.h"
 
 #include "HAL/CriticalSection.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -15,38 +15,7 @@
 
 #include "MetaHumanCharacterPalette.generated.h"
 
-struct FMetaHumanPipelineSlotSelection;
 class UMetaHumanCharacterPipeline;
-
-/** 
- * The output of a single Character Pipeline's build step.
- * 
- * In other words, the output of the build step for a palette itself, i.e. a Collection or a 
- * Wardrobe Item, not including any items within that palette.
- */
-USTRUCT()
-struct FMetaHumanPipelineBuiltData
-{
-	GENERATED_BODY()
-
-public:
-	/** 
-	 * If this is an item, SlotName is the real slot in the parent pipeline that this item was 
-	 * built for.
-	 * 
-	 * This property is ignored for Collection build output.
-	 */
-	UPROPERTY()
-	FName SlotName;
-
-	UPROPERTY()
-	FInstancedStruct BuildOutput;
-
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
-	TArray<FMetaHumanGeneratedAssetMetadata> Metadata;
-#endif
-};
 
 /** 
  * The output of the build for an entire palette, include its items and items' items, etc.
@@ -91,17 +60,13 @@ public:
 	 * only allowing an item's pipeline to access data belonging to that item.
 	 */
 	UPROPERTY()
-	TMap<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData> ItemBuiltData;
+	FMetaHumanPipelineBuiltDataCollection ItemBuiltData;
 };
 
 /** Caches data that is expensive to rebuild */
-USTRUCT()
 struct FMetaHumanPaletteBuildCacheEntry
 {
-	GENERATED_BODY()
-
-public:
-	UPROPERTY()
+	UE_DEPRECATED(5.8, "FMetaHumanPaletteBuildCacheEntry is unused and will be removed")
 	FInstancedStruct CachedData;
 };
 
@@ -222,6 +187,13 @@ protected:
 	 * this object in place instead of creating a new object.
 	 */
 	void CopyContentsFromPalette(TNotNull<const UMetaHumanCharacterPalette*> Other);
+
+	/**
+	 * Called when any of the palette's items are modified, e.g. when items are added or removed.
+	 * 
+	 * This allows subclasses to rebuild any derived data.
+	 */
+	virtual void OnItemsModified();
 #endif // WITH_EDITOR
 
 	/**

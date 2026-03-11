@@ -232,7 +232,7 @@ void UMetaHumanDefaultGroomPipeline::SetFaceMaterialParametersForLOD(
 	FaceMaterial->SetScalarParameterValueEditorOnly(FName("ShowBakedGroomTextures"), 1.0f);
 
 	// For now, only hair slot can have secondary colors
-	if (SlotName == "Hair")
+	if (SlotName == UE::MetaHuman::CharacterPipelineSlots::Hair)
 	{
 		// Color regions
 		if (bSupportsRegions)
@@ -284,7 +284,7 @@ void UMetaHumanDefaultGroomPipeline::SetFaceMaterialParametersForLOD(
 }
 #endif
 
-void UMetaHumanDefaultGroomPipeline::OverrideInitialMaterialValues(TNotNull<UMaterialInstanceDynamic*> InMID, FName InSlotName, int32 SlotIndex) const
+void UMetaHumanDefaultGroomPipeline::OverrideInitialMaterialValues(TNotNull<UMaterialInstanceDynamic*> InMID, FName InSlotName) const
 {
 	InMID->SetScalarParameterValue(FName("HighlightsRootDistance"), HighlightsRootDistance);
 	InMID->SetTextureParameterValue(FName("HighlightsMask"), HighlightsMask.LoadSynchronous());

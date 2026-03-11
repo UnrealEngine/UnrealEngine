@@ -11,6 +11,7 @@
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterGeneratedAssets.h"
 #include "MetaHumanCollection.h"
+#include "MetaHumanCrowdEditorUtilities.h"
 #include "MetaHumanCrowdPipeline.h"
 #include "MetaHumanItemEditorPipeline.h"
 
@@ -21,13 +22,7 @@ UMetaHumanCrowdEditorPipeline::UMetaHumanCrowdEditorPipeline()
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
 }
 
-void UMetaHumanCrowdEditorPipeline::BuildCollection(
-	TNotNull<const UMetaHumanCollection*> Collection,
-	TNotNull<UObject*> OuterForGeneratedAssets,
-	const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
-	const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
-	const FInstancedStruct& BuildInput,
-	const FOnBuildComplete& OnComplete) const
+void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const
 {
 	TSharedRef<FMetaHumanCollectionBuiltData> BuiltData = MakeShared<FMetaHumanCollectionBuiltData>();
 
@@ -35,13 +30,13 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdOutfitFitTarget> OutfitFitTargets;
 	TMap<TSoftObjectPtr<UMetaHumanCharacter>, TObjectPtr<USkeletalMesh>> HeadMeshes;
 
-	for (const FMetaHumanCharacterPaletteItem& Item : Collection->GetItems())
+	for (const FMetaHumanCharacterPaletteItem& Item : Params.Collection->GetItems())
 	{
 		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
 		const FMetaHumanPaletteItemKey ItemKey(Item.GetItemKey());
 		const FMetaHumanPaletteItemPath ItemPath(ItemKey);
 
-		if (SortedItemsToExclude.Contains(ItemPath))
+		if (Params.SortedItemsToExclude.Contains(ItemPath))
 		{
 			continue;
 		}
@@ -54,7 +49,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(
 			}
 
 			const UMetaHumanItemPipeline* ItemPipeline = nullptr;
-			static_cast<void>(Collection->TryResolveItemPipeline(ItemPath, ItemPipeline));
+			static_cast<void>(Params.Collection->TryResolveItemPipeline(ItemPath, ItemPipeline));
 
 			if (!ItemPipeline)
 			{
@@ -75,23 +70,21 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(
 			// I don't want to add here. Once the boilerplate has been refactored to a nice 
 			// helper function, we can call that from here to do the necessary checks.
 
-			FMetaHumanPaletteBuildCacheEntry BuildCache;
 			FMetaHumanPaletteBuiltData ItemBuiltData;
 
-			ItemEditorPipeline->BuildItemSynchronous(
-				ItemPath,
-				Item.WardrobeItem,
-				FInstancedStruct(),
-				TArray<FMetaHumanPinnedSlotSelection>(),
-				TArray<FMetaHumanPaletteItemPath>(),
-				BuildCache,
-				Collection->GetQuality(),
-				OuterForGeneratedAssets,
-				ItemBuiltData);
+			const UMetaHumanItemEditorPipeline::FBuildItemParams ItemParams
+			{
+				.ItemPath = ItemPath,
+				.WardrobeItem = Item.WardrobeItem,
+				.Quality = Params.Collection->GetQuality(),
+				.OuterForGeneratedObjects = Params.OuterForGeneratedAssets
+			};
+
+			ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
 
 			if (ItemBuiltData.HasBuildOutputForItem(ItemPath))
 			{
-				if (const FMetaHumanCrowdHeadBuildOutput* HeadOutput = ItemBuiltData.ItemBuiltData[ItemPath].BuildOutput.GetPtr<FMetaHumanCrowdHeadBuildOutput>())
+				if (const FMetaHumanCrowdHeadBuildOutput* HeadOutput = ItemBuiltData.ItemBuiltData.View()[ItemPath].BuildOutput.GetPtr<FMetaHumanCrowdHeadBuildOutput>())
 				{
 					if (HeadOutput->HeadMesh)
 					{
@@ -119,7 +112,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(
 			};
 
 			FMetaHumanCharacterGeneratedAssets GeneratedAssets;
-			if (Character && !MetaHumanCharacterEditorSubsystem->TryGenerateCharacterAssets(Character, OuterForGeneratedAssets, Options, GeneratedAssets))
+			if (Character && !MetaHumanCharacterEditorSubsystem->TryGenerateCharacterAssets(Character, Params.OuterForGeneratedAssets, Options, GeneratedAssets))
 			{
 				continue;
 			}
@@ -141,7 +134,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(
 				// TODO: Is Metadata required? Note that there will be generated textures etc as well
 				//ItemBuiltData.Metadata.
 
-				BuiltData->PaletteBuiltData.ItemBuiltData.Add(ItemPath, MoveTemp(ItemBuiltData));
+				BuiltData->PaletteBuiltData.ItemBuiltData.Edit().Add(ItemPath, MoveTemp(ItemBuiltData));
 
 				if (GeneratedAssets.MergedHeadAndBodyMesh)
 				{
@@ -158,19 +151,19 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(
 	}
 
 	// Outfits and hair
-	for (const FMetaHumanCharacterPaletteItem& Item : Collection->GetItems())
+	for (const FMetaHumanCharacterPaletteItem& Item : Params.Collection->GetItems())
 	{
 		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
 		const FMetaHumanPaletteItemKey ItemKey(Item.GetItemKey());
 		const FMetaHumanPaletteItemPath ItemPath(ItemKey);
 
-		if (SortedItemsToExclude.Contains(ItemPath))
+		if (Params.SortedItemsToExclude.Contains(ItemPath))
 		{
 			continue;
 		}
 
 		const UMetaHumanItemPipeline* ItemPipeline = nullptr;
-		static_cast<void>(Collection->TryResolveItemPipeline(ItemPath, ItemPipeline));
+		static_cast<void>(Params.Collection->TryResolveItemPipeline(ItemPath, ItemPipeline));
 
 		const TOptional<FName> RealSlotName = GetRuntimePipeline()->GetSpecification()->ResolveRealSlotName(Item.SlotName);
 		if (!RealSlotName.IsSet())
@@ -203,25 +196,24 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(
 			FMetaHumanCrowdOutfitBuildInput& OutfitBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdOutfitBuildInput>();
 			OutfitBuildInput.FitTargets = OutfitFitTargets;
 
-			FMetaHumanPaletteBuildCacheEntry BuildCache;
 			FMetaHumanPaletteBuiltData ItemBuiltData;
 
-			ItemEditorPipeline->BuildItemSynchronous(
-				ItemPath,
-				Item.WardrobeItem,
-				ItemBuildInput,
-				TArray<FMetaHumanPinnedSlotSelection>(),
-				TArray<FMetaHumanPaletteItemPath>(),
-				BuildCache,
-				Collection->GetQuality(),
-				OuterForGeneratedAssets,
-				ItemBuiltData);
+			const UMetaHumanItemEditorPipeline::FBuildItemParams ItemParams
+			{
+				.ItemPath = ItemPath,
+				.WardrobeItem = Item.WardrobeItem,
+				.Quality = Params.Collection->GetQuality(),
+				.OuterForGeneratedObjects = Params.OuterForGeneratedAssets,
+				.BuildInput = ItemBuildInput
+			};
+
+			ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
 
 			BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
 		}
-		else if (RealSlotName == UMetaHumanCrowdPipeline::HairSlotName
-			|| RealSlotName == UMetaHumanCrowdPipeline::EyebrowsSlotName
-			|| RealSlotName == UMetaHumanCrowdPipeline::EyelashesSlotName)
+		else if (RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Hair
+			|| RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Eyebrows
+			|| RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Eyelashes)
 		{
 			if (!ItemPipeline)
 			{
@@ -247,19 +239,18 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(
 			// For now we build every groom for every head. In future we may be more selective.
 			GroomBuildInput.BindingMeshes = HeadMeshes;
 
-			FMetaHumanPaletteBuildCacheEntry BuildCache;
 			FMetaHumanPaletteBuiltData ItemBuiltData;
+			
+			const UMetaHumanItemEditorPipeline::FBuildItemParams ItemParams
+			{
+				.ItemPath = ItemPath,
+				.WardrobeItem = Item.WardrobeItem,
+				.Quality = Params.Collection->GetQuality(),
+				.OuterForGeneratedObjects = Params.OuterForGeneratedAssets,
+				.BuildInput = ItemBuildInput
+			};
 
-			ItemEditorPipeline->BuildItemSynchronous(
-				ItemPath,
-				Item.WardrobeItem,
-				ItemBuildInput,
-				TArray<FMetaHumanPinnedSlotSelection>(),
-				TArray<FMetaHumanPaletteItemPath>(),
-				BuildCache,
-				Collection->GetQuality(),
-				OuterForGeneratedAssets,
-				ItemBuiltData);
+			ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
 
 			BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
 		}

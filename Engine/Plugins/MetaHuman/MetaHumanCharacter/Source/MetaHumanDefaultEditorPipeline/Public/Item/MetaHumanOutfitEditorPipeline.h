@@ -7,14 +7,47 @@
 
 #include "MetaHumanOutfitEditorPipeline.generated.h"
 
+class UDataflow;
 class USkeletalMesh;
+class USkeleton;
+
+USTRUCT()
+struct FMetaHumanOutfitPipelineBuildCharacterData
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> MergedHeadAndBody;
+
+	UPROPERTY()
+	bool bTransferSkinWeights = true;
+
+	UPROPERTY()
+	bool bGenerateLOD0Only = false;
+
+	UPROPERTY()
+	bool bStripSimMesh = false;
+
+	UPROPERTY()
+	TObjectPtr<USkeleton> SkeletonForOutputMesh;
+};
 
 USTRUCT()
 struct FMetaHumanOutfitPipelineBuildInput
 {
 	GENERATED_BODY()
 
-public:
+	UPROPERTY()
+	TObjectPtr<UDataflow> OutfitResizeDataflowAsset;
+
+	UPROPERTY()
+	FName TargetBodyPropertyName;
+
+	UPROPERTY()
+	FName ResizableOutfitPropertyName;
+
+	UPROPERTY()
+	TMap<FMetaHumanPaletteItemKey, FMetaHumanOutfitPipelineBuildCharacterData> CharacterData;
 };
 
 UCLASS(EditInlineNew)
@@ -25,16 +58,7 @@ class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanOutfitEditorPipeline : public
 public:
 	UMetaHumanOutfitEditorPipeline();
 
-	virtual void BuildItem(
-		const FMetaHumanPaletteItemPath& ItemPath,
-		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
-		const FInstancedStruct& BuildInput,
-		TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
-		TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
-		FMetaHumanPaletteBuildCacheEntry& BuildCache,
-		EMetaHumanCharacterPaletteBuildQuality Quality,
-		TNotNull<UObject*> OuterForGeneratedObjects,
-		const FOnBuildComplete& OnComplete) const override;
+	virtual void BuildItem(const FBuildItemParams& Params, const FOnBuildComplete& OnComplete) const override;
 
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 

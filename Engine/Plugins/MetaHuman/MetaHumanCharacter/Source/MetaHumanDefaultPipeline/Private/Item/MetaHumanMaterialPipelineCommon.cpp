@@ -4,17 +4,245 @@
 
 #include "StructUtils/PropertyBag.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/SkinnedAssetCommon.h"
 #include "Engine/Texture.h"
 #include "Algo/Find.h"
 
 namespace UE::MetaHuman::MaterialUtils
 {
+	FFetchSlotNameDelegate MakeFetchSlotNameDelegate(TConstArrayView<FSkeletalMaterial> SkeletalMaterials)
+	{
+		return UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate::CreateLambda([SkeletalMaterials](int32 Index) -> FName
+			{
+				return SkeletalMaterials.IsValidIndex(Index) ? SkeletalMaterials[Index].MaterialSlotName : NAME_None;
+			});
+	}
+
+	FFetchSlotMaterialDelegate MakeFetchSlotMaterialDelegate(TConstArrayView<FSkeletalMaterial> SkeletalMaterials)
+	{
+		return UE::MetaHuman::MaterialUtils::FFetchSlotMaterialDelegate::CreateLambda([SkeletalMaterials](int32 Index)
+			{
+				return SkeletalMaterials.IsValidIndex(Index) ? SkeletalMaterials[Index].MaterialInterface : nullptr;
+			});
+	}
+
+	TMap<FName, TObjectPtr<UMaterialInstanceDynamic>> CastMaterialMapToDynamic(const TMap<FName, TObjectPtr<UMaterialInterface>>& MaterialMap)
+	{
+		TMap<FName, TObjectPtr<UMaterialInstanceDynamic>> Result;
+		Result.Reserve(MaterialMap.Num());
+
+		for (const TPair<FName, TObjectPtr<UMaterialInterface>>& Pair : MaterialMap)
+		{
+			if (UMaterialInstanceDynamic* DynamicMaterial = Cast<UMaterialInstanceDynamic>(Pair.Value))
+			{
+				Result.Add(Pair.Key, DynamicMaterial);
+			}
+		}
+
+		return Result;
+	}
+
+#if WITH_EDITOR
+	void GenerateAssemblyParameters(
+		const TMap<FName, TObjectPtr<UMaterialInterface>>& OverrideMaterials,
+		TConstArrayView<FMetaHumanMaterialParameter> RuntimeMaterialParameters,
+		int32 NumMaterialSlots,
+		const FFetchSlotNameDelegate& FetchSlotName,
+		const FFetchSlotMaterialDelegate& FetchSlotMaterial,
+		FInstancedPropertyBag& OutAssemblyParameters)
+	{
+		TSet<FName> ProcessedMaterialSlots;
+		ProcessedMaterialSlots.Reserve(NumMaterialSlots);
+
+		for (int32 SlotIndex = 0; SlotIndex < NumMaterialSlots; ++SlotIndex)
+		{
+			const FName SlotName = FetchSlotName.Execute(SlotIndex);
+
+			if (ProcessedMaterialSlots.Contains(SlotName))
+			{
+				// A slot with the same name has already been processed.
+				//
+				// We can only support one slot for each slot name.
+				continue;
+			}
+
+			const UMaterialInterface* AssemblyMaterial = FetchSlotMaterial.Execute(SlotIndex);
+
+			const TObjectPtr<UMaterialInterface>* PipelineMaterialOverride = OverrideMaterials.Find(SlotName);
+			if (PipelineMaterialOverride != nullptr)
+			{
+				AssemblyMaterial = *PipelineMaterialOverride;
+			}
+
+			if (!AssemblyMaterial)
+			{
+				// No material is assigned to this slot
+				continue;
+			}
+
+			const TArray<FMetaHumanMaterialParameter> MaterialParamsForThisSlot = RuntimeMaterialParameters.FilterByPredicate(
+				[SlotName, SlotIndex](const FMetaHumanMaterialParameter& Parameter)
+				{
+					switch (Parameter.SlotTarget)
+					{
+					case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames:
+						return Parameter.SlotNames.Contains(SlotName);
+					case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices:
+						return Parameter.SlotIndices.Contains(SlotIndex);
+					default:
+						return false;
+					}
+				});
+
+			const bool bSuccessful = ParametersToPropertyBag(
+				AssemblyMaterial,
+				MaterialParamsForThisSlot,
+				OutAssemblyParameters);
+
+			if (bSuccessful)
+			{
+				ProcessedMaterialSlots.Add(SlotName);
+			}
+		}
+	}
+#endif // WITH_EDITOR
+
+	void ProcessAssemblyParameters(
+		const TMap<FName, TObjectPtr<UMaterialInterface>>& SourceOverrideMaterials,
+		TConstArrayView<FMetaHumanMaterialParameter> RuntimeMaterialParameters,
+		const FString& ItemFriendlyName,
+		const FString& PreferredSubfolderPathForGeneratedAssets,
+		int32 NumMaterialSlots,
+		const FFetchSlotNameDelegate& FetchSlotName,
+		const FFetchSlotMaterialDelegate& FetchSlotMaterial,
+		UObject* OuterForGeneratedObjects,
+		TMap<FName, TObjectPtr<UMaterialInterface>>& OutOverrideMaterials,
+		FInstancedPropertyBag& OutPostAssemblyParameters,
+		TArray<FMetaHumanGeneratedAssetMetadata>& OutMetadata)
+	{
+		TSet<FName> UsedMaterialNames;
+
+		for (int32 SlotIndex = 0; SlotIndex < NumMaterialSlots; ++SlotIndex)
+		{
+			const FName SlotName = FetchSlotName.Execute(SlotIndex);
+
+			if (OutOverrideMaterials.Contains(SlotName))
+			{
+				// A slot with the same name has already been processed.
+				//
+				// We can only support one slot for each slot name.
+				continue;
+			}
+			
+			const UMaterialInterface* AssemblyMaterial = FetchSlotMaterial.Execute(SlotIndex);
+
+			const TObjectPtr<UMaterialInterface>* PipelineMaterialOverride = SourceOverrideMaterials.Find(SlotName);
+			if (PipelineMaterialOverride != nullptr)
+			{
+				AssemblyMaterial = *PipelineMaterialOverride;
+
+				// Add this override now in case it doesn't have any material parameters that are 
+				// set from Post-Assembly Parameters. 
+				//
+				// If it does have settable parameters, the dynamic material instance will replace 
+				// this entry below.
+				//
+				// The const cast is needed here because this data is visible to blueprints, which
+				// don't support const properties very well.
+				OutOverrideMaterials.Add(SlotName, const_cast<UMaterialInterface*>(AssemblyMaterial));
+			}
+
+			if (!AssemblyMaterial)
+			{
+				// No material is assigned to this slot
+				continue;
+			}
+
+			const TArray<FMetaHumanMaterialParameter> MaterialParamsForThisSlot = RuntimeMaterialParameters.FilterByPredicate(
+				[SlotName, SlotIndex](const FMetaHumanMaterialParameter& Parameter)
+				{
+					switch (Parameter.SlotTarget)
+					{
+					case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames:
+						return Parameter.SlotNames.Contains(SlotName);
+					case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices:
+						return Parameter.SlotIndices.Contains(SlotIndex);
+					default:
+						return false;
+					}
+				});
+
+			const bool bSuccessful = UE::MetaHuman::MaterialUtils::ParametersToPropertyBag(
+				AssemblyMaterial,
+				MaterialParamsForThisSlot,
+				OutPostAssemblyParameters);
+
+			if (!bSuccessful)
+			{
+				// No material parameters can be set from Post-Assembly Parameters, so no need to 
+				// use a dynamic material instance.
+				continue;
+			}
+
+			// Generate unique name for the material instance to be unpacked as
+			FName GeneratedName;
+			{
+				FString StrippedMaterialName;
+				{
+					StrippedMaterialName = AssemblyMaterial->GetName();
+						
+					constexpr FStringView PrefixMID = TEXTVIEW("MID_");
+					constexpr FStringView PrefixMI = TEXTVIEW("MI_");
+
+					// UMaterialInstanceDynamic::Create, called above, adds "MID_" to the front 
+					// of the parent material name, so a well named Material Instance Constant
+					// will end up as "MID_MI_...".
+					//
+					// This code aims to strip both of these prefixes.
+
+					if (StrippedMaterialName.StartsWith(PrefixMID))
+					{
+						StrippedMaterialName = StrippedMaterialName.RightChop(PrefixMID.Len());
+					}
+
+					if (StrippedMaterialName.StartsWith(PrefixMI))
+					{
+						StrippedMaterialName = StrippedMaterialName.RightChop(PrefixMI.Len());
+					}
+				}
+
+				GeneratedName = FName(FString::Format(TEXT("MI_{0}_{1}"), { ItemFriendlyName, StrippedMaterialName }));
+
+				// Start with no number, then increment if there's a collision
+				GeneratedName.SetNumber(0);
+
+				while (UsedMaterialNames.Contains(GeneratedName))
+				{
+					GeneratedName.SetNumber(GeneratedName.GetNumber() + 1);
+				}
+				UsedMaterialNames.Add(GeneratedName);
+			}
+
+			// Const cast is needed here, because UMaterialInstanceDynamic::Create requires a 
+			// non-const parent material, in case it hasn't been PostLoaded yet.
+			//
+			// In practice, AssemblyMaterial will not be modified.
+			UMaterialInterface* MutableAssemblyMaterial = const_cast<UMaterialInterface*>(AssemblyMaterial);
+
+			UMaterialInstanceDynamic* AssemblyMaterialDynamic = UMaterialInstanceDynamic::Create(MutableAssemblyMaterial, OuterForGeneratedObjects, NAME_None);
+			OutOverrideMaterials.Add(SlotName, AssemblyMaterialDynamic);
+			OutMetadata.Emplace(AssemblyMaterialDynamic, PreferredSubfolderPathForGeneratedAssets, GeneratedName.ToString());
+		}
+	}
+
 	void SetInstanceParameters(
 		const TArray<FMetaHumanMaterialParameter>& InMaterialParameters,
 		const TMap<FName, TObjectPtr<class UMaterialInstanceDynamic>>& InMaterialInstanceMapping,
-		const TArray<FName>& InAvailableSlots,
+		const FFetchSlotNameDelegate& InFetchSlotName,
 		const FInstancedPropertyBag& InPropertyBag)
 	{
+		check(InFetchSlotName.IsBound());
+
 		const UPropertyBag* PropertyBag = InPropertyBag.GetPropertyBagStruct();
 		if (!PropertyBag)
 		{
@@ -44,10 +272,7 @@ namespace UE::MetaHuman::MaterialUtils
 				{
 					for (int32 SlotIndex : Parameter->SlotIndices)
 					{
-						if (InAvailableSlots.IsValidIndex(SlotIndex))
-						{
-							SlotNames.Add(InAvailableSlots[SlotIndex]);
-						}
+						SlotNames.Add(InFetchSlotName.Execute(SlotIndex));
 					}
 					break;
 				}
@@ -100,7 +325,7 @@ namespace UE::MetaHuman::MaterialUtils
 					{
 						const TValueOrError<FLinearColor*, EPropertyBagResult> Result = InPropertyBag.GetValueStruct<FLinearColor>(PropertyDesc);
 						if (!Result.HasValue()
-							&& Result.GetValue() != nullptr)
+							|| Result.GetValue() == nullptr)
 						{
 							break;
 						}
@@ -135,9 +360,28 @@ namespace UE::MetaHuman::MaterialUtils
 			}
 		}
 	}
+	
+	void SetInstanceParameters(
+		const TArray<FMetaHumanMaterialParameter>& InMaterialParameters,
+		const TMap<FName, TObjectPtr<class UMaterialInstanceDynamic>>& InMaterialInstanceMapping,
+		const TArray<FName>& InAvailableSlots,
+		const FInstancedPropertyBag& InPropertyBag)
+	{
+		const FFetchSlotNameDelegate FetchSlotName = FFetchSlotNameDelegate::CreateLambda([&InAvailableSlots](int32 Index) -> FName
+			{
+				if (!InAvailableSlots.IsValidIndex(Index))
+				{
+					return NAME_None;
+				}
+
+				return InAvailableSlots[Index];
+			});
+
+		SetInstanceParameters(InMaterialParameters, InMaterialInstanceMapping, FetchSlotName, InPropertyBag);
+	}
 
 	bool ParametersToPropertyBag(
-		TNotNull<const UMaterialInstanceDynamic*> InMaterial,
+		TNotNull<const UMaterialInterface*> InMaterial,
 		const TArray<FMetaHumanMaterialParameter>& InMaterialParameters,
 		FInstancedPropertyBag& InOutPropertyBag)
 	{

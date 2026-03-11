@@ -22,7 +22,7 @@
 bool FMetaHumanPaletteBuiltData::HasBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const
 {
 	// Items must produce their own build output
-	const FMetaHumanPipelineBuiltData* BuiltData = ItemBuiltData.Find(ItemPath);
+	const FMetaHumanPipelineBuiltData* BuiltData = ItemBuiltData.View().Find(ItemPath);
 	if (!BuiltData)
 	{
 		return false;
@@ -33,13 +33,13 @@ bool FMetaHumanPaletteBuiltData::HasBuildOutputForItem(const FMetaHumanPaletteIt
 
 bool FMetaHumanPaletteBuiltData::ContainsOnlyValidBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const
 {
-	if (!ItemBuiltData.Contains(ItemPath))
+	if (!ItemBuiltData.View().Contains(ItemPath))
 	{
 		// Items must produce build output for themselves
 		return false;
 	}
 
-	for (const TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& Pair : ItemBuiltData)
+	for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : ItemBuiltData.View().SortedElements)
 	{
 		if (!Pair.Key.IsEqualOrChildPathOf(ItemPath))
 		{
@@ -73,11 +73,11 @@ void FMetaHumanPaletteBuiltData::IntegrateItemBuiltData(const FMetaHumanPaletteI
 {
 	check(SourceItemBuiltData.ContainsOnlyValidBuildOutputForItem(SourceItemPath));
 
-	FMetaHumanPipelineBuiltData& ItemOwnBuiltData = SourceItemBuiltData.ItemBuiltData.FindChecked(SourceItemPath);
+	FMetaHumanPipelineBuiltData& ItemOwnBuiltData = SourceItemBuiltData.ItemBuiltData.MutableView()[SourceItemPath];
 	// The item pipeline doesn't know which slot the item is in, so we write that here.
 	ItemOwnBuiltData.SlotName = SourceItemSlotName;
 
-	ItemBuiltData.Append(MoveTemp(SourceItemBuiltData.ItemBuiltData));
+	ItemBuiltData.Edit().Append(SourceItemBuiltData.ItemBuiltData.Edit());
 }
 
 bool UMetaHumanCharacterPalette::TryAddItem(const FMetaHumanCharacterPaletteItem& NewItem)
@@ -88,6 +88,8 @@ bool UMetaHumanCharacterPalette::TryAddItem(const FMetaHumanCharacterPaletteItem
 	}
 
 	Items.Add(NewItem);
+	OnItemsModified();
+
 	return true;
 }
 
@@ -149,6 +151,7 @@ bool UMetaHumanCharacterPalette::TryRemoveItem(const FMetaHumanPaletteItemKey& E
 	}
 
 	Items.RemoveAt(ExistingIndex);
+	OnItemsModified();
 
 	return true;
 }
@@ -174,15 +177,24 @@ bool UMetaHumanCharacterPalette::TryReplaceItem(const FMetaHumanPaletteItemKey& 
 	}
 
 	Items[ExistingIndex] = NewItem;
+	OnItemsModified();
+
 	return true;
 }
 
 int32 UMetaHumanCharacterPalette::RemoveAllItemsForSlot(FName SlotName)
 {
-	return Items.RemoveAll([SlotName](const FMetaHumanCharacterPaletteItem& Item)
+	const int32 NumRemoved = Items.RemoveAll([SlotName](const FMetaHumanCharacterPaletteItem& Item)
 		{
 			return Item.SlotName == SlotName;
 		});
+
+	if (NumRemoved > 0)
+	{
+		OnItemsModified();
+	}
+
+	return NumRemoved;
 }
 
 FName UMetaHumanCharacterPalette::GenerateUniqueVariationName(const FMetaHumanPaletteItemKey& SourceKey) const
@@ -379,6 +391,13 @@ void UMetaHumanCharacterPalette::CopyContentsFromPalette(TNotNull<const UMetaHum
 			CopiedItem.WardrobeItem = DuplicateObject<UMetaHumanWardrobeItem>(CopiedItem.WardrobeItem, this);
 		}
 	}
+
+	OnItemsModified();
+}
+
+void UMetaHumanCharacterPalette::OnItemsModified()
+{
+	// Base implementation does nothing
 }
 
 void UMetaHumanCharacterPalette::AddItemFromKnownCompatibleWardrobeItem(FName SlotName, TNotNull<UMetaHumanWardrobeItem*> WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey)

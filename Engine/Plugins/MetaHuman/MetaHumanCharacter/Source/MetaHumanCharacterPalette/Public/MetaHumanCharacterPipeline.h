@@ -4,9 +4,11 @@
 
 #include "MetaHumanCharacterPaletteItem.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
+#include "MetaHumanGeneratedAssetMetadata.h"
 #include "MetaHumanPaletteItemPath.h"
 #include "MetaHumanParameterMappingTable.h"
 #include "MetaHumanPipelineSlotSelectionData.h"
+#include "MetaHumanPostAssemblyParameterOutputCollection.h"
 
 #include "Misc/NotNull.h"
 #include "StructUtils/InstancedStruct.h"
@@ -37,47 +39,6 @@ enum class EMetaHumanCharacterPaletteBuildQuality : uint8
 	Production,
 	/** Reduced quality for the purpose of quick preview while editing */
 	Preview
-};
-
-/**
- * Metadata about a generated asset, usually one that is not in its own package.
- * 
- * This is used when unpacking assets into their own packages, to give them friendly names and
- * helpful paths chosen by the system that generated them.
- */
-USTRUCT()
-struct FMetaHumanGeneratedAssetMetadata
-{
-	GENERATED_BODY()
-
-	FMetaHumanGeneratedAssetMetadata() = default;
-	~FMetaHumanGeneratedAssetMetadata() = default;
-
-	FMetaHumanGeneratedAssetMetadata(const FMetaHumanGeneratedAssetMetadata&) = default;
-	FMetaHumanGeneratedAssetMetadata(FMetaHumanGeneratedAssetMetadata&&) = default;
-	FMetaHumanGeneratedAssetMetadata& operator=(const FMetaHumanGeneratedAssetMetadata&) = default;
-	FMetaHumanGeneratedAssetMetadata& operator=(FMetaHumanGeneratedAssetMetadata&&) = default;
-
-	UE_API FMetaHumanGeneratedAssetMetadata(TObjectPtr<UObject> InObject, const FString& InPreferredSubfolderPath, const FString& InPreferredName, bool bInSubfolderIsAbsolute = false);
-
-	UPROPERTY()
-	TObjectPtr<UObject> Object;
-
-	/**
-	 * A hint providing a useful subfolder path that this asset could be unpacked to.
-	 *
-	 * May contain multiple path elements, e.g. "Face/Textures".
-	 */
-	UPROPERTY()
-	FString PreferredSubfolderPath;
-
-	/** If true, treat PreferedSubfolderPath as an absolute package path. */
-	UPROPERTY()
-	bool bSubfolderIsAbsolute = false;
-
-	/** A hint providing a useful name that this asset could be given when it's unpacked. */
-	UPROPERTY()
-	FString PreferredName;
 };
 
 /**
@@ -118,6 +79,13 @@ struct FMetaHumanAssemblyOutput
 {
 	GENERATED_BODY()
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FMetaHumanAssemblyOutput() = default;
+	FMetaHumanAssemblyOutput(const FMetaHumanAssemblyOutput& Other) = default;
+	FMetaHumanAssemblyOutput(FMetaHumanAssemblyOutput&& Other) = default;
+	FMetaHumanAssemblyOutput& operator=(const FMetaHumanAssemblyOutput& Other) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/**
 	 * The main data produced by the pipeline.
 	 * 
@@ -138,8 +106,22 @@ struct FMetaHumanAssemblyOutput
 	 * 
 	 * The Collection's own Instance Parameters are stored using the empty item path as the key.
 	 */
+	UE_DEPRECATED(5.8, "There are now two types of Instance Parameters: Assembly Parameters and Post-Assembly Parameters. Only Post-Assembly Parameters are used in this context.")
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemPath, FMetaHumanInstanceParameterOutput> InstanceParameters;
+
+	/**
+	 * The Post-Assembly Parameters that are available to set on this assembly and their default 
+	 * values.
+	 * 
+	 * Some items may not provide Post-Assembly Parameters, so there may not be an entry for 
+	 * every assembled item.
+	 * 
+	 * The Collection's own Post-Assembly Parameters are stored using the empty item path as the 
+	 * key.
+	 */
+	UPROPERTY()
+	FMetaHumanPostAssemblyParameterOutputCollection PostAssemblyParameters;
 };
 
 /**
@@ -186,6 +168,7 @@ public:
 	 * this gracefully, e.g. by clamping to the allowed range. They may log warnings or errors 
 	 * about this, but should not assert or crash if at all possible.
 	 */
+	UE_DEPRECATED(5.8, "There are now two types of Instance Parameters: Assembly Parameters and Post-Assembly Parameters. This function has been replaced with SetPostAssemblyParameters.")
 	UE_API virtual void SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const;
 
 	/**

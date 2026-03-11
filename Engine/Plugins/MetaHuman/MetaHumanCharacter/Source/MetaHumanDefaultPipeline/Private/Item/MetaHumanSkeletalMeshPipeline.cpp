@@ -18,10 +18,9 @@ UMetaHumanSkeletalMeshPipeline::UMetaHumanSkeletalMeshPipeline()
 {
 	// Initialize the specification
 	{
-		Specification = CreateDefaultSubobject<UMetaHumanCharacterPipelineSpecification>("Specification");
+		Specification = CreateDefaultSubobject<UMetaHumanCharacterPipelineSpecification>("Specification", /*bTransient*/ true);
 
 		Specification->BuildOutputStruct = FMetaHumanSkeletalMeshPipelineBuildOutput::StaticStruct();
-		Specification->AssemblyInputStruct = FMetaHumanSkeletalMeshPipelineAssemblyInput::StaticStruct();
 		Specification->AssemblyOutputStruct = FMetaHumanSkeletalMeshPipelineAssemblyOutput::StaticStruct();
 	}
 }
@@ -65,15 +64,9 @@ TSubclassOf<UMetaHumanItemEditorPipeline> UMetaHumanSkeletalMeshPipeline::GetEdi
 }
 #endif
 
-void UMetaHumanSkeletalMeshPipeline::AssembleItem(
-	const FMetaHumanPaletteItemPath& BaseItemPath,
-	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-	const FMetaHumanPaletteBuiltData& ItemBuiltData,
-	const FInstancedStruct& AssemblyInput,
-	TNotNull<UObject*> OuterForGeneratedObjects,
-	const FOnAssemblyComplete& OnComplete) const
+void UMetaHumanSkeletalMeshPipeline::AssembleItem(const FAssembleItemParams& Params, const FOnAssemblyComplete& OnComplete) const
 {
-	const FInstancedStruct& BuildOutput = ItemBuiltData.ItemBuiltData[BaseItemPath].BuildOutput;
+	const FInstancedStruct& BuildOutput = Params.ItemBuiltData[Params.BaseItemPath].BuildOutput;
 	const FMetaHumanSkeletalMeshPipelineBuildOutput* SkelMeshBuildOutputPtr = BuildOutput.GetPtr<FMetaHumanSkeletalMeshPipelineBuildOutput>();
 	if (!SkelMeshBuildOutputPtr)
 	{
@@ -84,17 +77,6 @@ void UMetaHumanSkeletalMeshPipeline::AssembleItem(
 	}
 
 	const FMetaHumanSkeletalMeshPipelineBuildOutput& SkelMeshBuildOutput = *SkelMeshBuildOutputPtr;
-
-	if (!AssemblyInput.GetPtr<FMetaHumanSkeletalMeshPipelineAssemblyInput>())
-	{
-		UE_LOGFMT(LogMetaHumanDefaultPipeline, Error, "Assembly input not provided to SkeletalMesh pipeline during assembly");
-		
-		OnComplete.ExecuteIfBound(FMetaHumanAssemblyOutput());
-		return;
-	}
-
-	const FMetaHumanSkeletalMeshPipelineAssemblyInput& SkeletalMeshAssemblyInput = AssemblyInput.Get<FMetaHumanSkeletalMeshPipelineAssemblyInput>();
-
 	if (!SkelMeshBuildOutput.Mesh)
 	{
 		UE_LOGFMT(LogMetaHumanDefaultPipeline, Error, "The requested skeletal mesh is missing");
@@ -106,110 +88,70 @@ void UMetaHumanSkeletalMeshPipeline::AssembleItem(
 	FMetaHumanSkeletalMeshPipelineAssemblyOutput& SkeletalMeshAssemblyOutput = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanSkeletalMeshPipelineAssemblyOutput>();
 	SkeletalMeshAssemblyOutput.SkelMesh = SkelMeshBuildOutput.Mesh;
 	SkeletalMeshAssemblyOutput.AnimBlueprintToUse = AnimBlueprintToUse;
+	SkeletalMeshAssemblyOutput.HeadHiddenFaceMap = SkelMeshBuildOutput.HeadHiddenFaceMap;
 	SkeletalMeshAssemblyOutput.BodyHiddenFaceMap = SkelMeshBuildOutput.BodyHiddenFaceMap;
 
-	FMetaHumanInstanceParameterOutput InstanceParameterOutput;
-	FMetaHumanSkeletalMeshPipelineParameterContext& ParameterContext = InstanceParameterOutput.ParameterContext.InitializeAs<FMetaHumanSkeletalMeshPipelineParameterContext>();
-
-	const TArray<FSkeletalMaterial>& MaterialSections = SkelMeshBuildOutput.Mesh->GetMaterials();
-
-	for (int32 SlotIndex = 0; SlotIndex < MaterialSections.Num(); SlotIndex++)
+	FMetaHumanPostAssemblyParameterOutput PostAssemblyParameterOutput;
 	{
-		const FSkeletalMaterial& Section = MaterialSections[SlotIndex];
-		ParameterContext.AvailableSlots.Add(Section.MaterialSlotName);
+		const TArray<FSkeletalMaterial>& MaterialSections = SkelMeshBuildOutput.Mesh->GetMaterials();
+		const FString ItemFriendlyName = Params.BaseItemPath.GetPathEntry(Params.BaseItemPath.GetNumPathEntries() - 1).ToAssetNameString();
+		const UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate FetchSlotName = UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(MaterialSections);
 
-		if (SkeletalMeshAssemblyOutput.OverrideMaterials.Contains(Section.MaterialSlotName))
+		UE::MetaHuman::MaterialUtils::ProcessAssemblyParameters(
+			OverrideMaterials,
+			RuntimeMaterialParameters,
+			ItemFriendlyName,
+			TEXT("SkelMesh"),
+			MaterialSections.Num(),
+			FetchSlotName,
+			UE::MetaHuman::MaterialUtils::MakeFetchSlotMaterialDelegate(MaterialSections),
+			Params.OuterForGeneratedObjects,
+			SkeletalMeshAssemblyOutput.OverrideMaterials,
+			PostAssemblyParameterOutput.Parameters,
+			AssemblyOutput.Metadata);
+
+		if (PostAssemblyParameterOutput.Parameters.IsValid())
 		{
-			// A slot with the same name has already been processed.
-			//
-			// We can only support one slot for each slot name.
-			continue;
-		}
-
-		TObjectPtr<UMaterialInterface> AssemblyMaterial = Section.MaterialInterface;
-
-		const TObjectPtr<UMaterialInterface>* PipelineMaterialOverride = OverrideMaterials.Find(Section.MaterialSlotName);
-		if (PipelineMaterialOverride != nullptr)
-		{
-			AssemblyMaterial = *PipelineMaterialOverride;
-		}
-
-		if (!AssemblyMaterial)
-		{
-			// No material is assigned to this slot
-			continue;
-		}
-
-		bool bNewMaterial = false;
-
-		if (!AssemblyMaterial->IsA<UMaterialInstanceDynamic>())
-		{
-			bNewMaterial = true;
-			AssemblyMaterial = UMaterialInstanceDynamic::Create(AssemblyMaterial, nullptr);
-		}
-
-		UMaterialInstanceDynamic* AssemblyMaterialDynamic = CastChecked<UMaterialInstanceDynamic>(AssemblyMaterial);
-
-		const TArray<FMetaHumanMaterialParameter> MaterialParamsForThisSlot = RuntimeMaterialParameters.FilterByPredicate(
-			[SlotName = Section.MaterialSlotName, SlotIndex](const FMetaHumanMaterialParameter& Parameter)
+			if (const FInstancedPropertyBag* AssemblyParameters = Params.AssemblyParameters.Find(Params.BaseItemPath))
 			{
-				switch (Parameter.SlotTarget)
-				{
-				case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames:
-					return Parameter.SlotNames.Contains(SlotName);
-				case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices:
-					return Parameter.SlotIndices.Contains(SlotIndex);
-				default:
-					return false;
-				}
-			});
+				UE::MetaHuman::MaterialUtils::SetInstanceParameters(
+					RuntimeMaterialParameters,
+					UE::MetaHuman::MaterialUtils::CastMaterialMapToDynamic(SkeletalMeshAssemblyOutput.OverrideMaterials),
+					FetchSlotName,
+					*AssemblyParameters);
 
-		const bool bSuccessful = UE::MetaHuman::MaterialUtils::ParametersToPropertyBag(
-			AssemblyMaterialDynamic,
-			MaterialParamsForThisSlot,
-			InstanceParameterOutput.Parameters);
+				PostAssemblyParameterOutput.Parameters.CopyMatchingValuesByName(*AssemblyParameters);
+			}
 
-		if (!bSuccessful)
-		{
-			continue;
+			AssemblyOutput.PostAssemblyParameters.Edit().Add(Params.BaseItemPath, MoveTemp(PostAssemblyParameterOutput));
 		}
-
-		if (bNewMaterial)
-		{
-			AssemblyOutput.Metadata.Emplace(AssemblyMaterial, TEXT("SkelMesh"), AssemblyMaterial->GetName());
-			AssemblyMaterial->Rename(nullptr, OuterForGeneratedObjects);
-		}
-		ParameterContext.MaterialSlotToMaterialInstance.Add(Section.MaterialSlotName, AssemblyMaterialDynamic);
-		
-		if (AssemblyMaterial != Section.MaterialInterface)
-		{
-			SkeletalMeshAssemblyOutput.OverrideMaterials.Add(Section.MaterialSlotName, AssemblyMaterial);
-		}
-	}
-
-	if (InstanceParameterOutput.Parameters.IsValid())
-	{
-		AssemblyOutput.InstanceParameters.Add(BaseItemPath, MoveTemp(InstanceParameterOutput));
 	}
 
 	OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput));
 }
 
-void UMetaHumanSkeletalMeshPipeline::SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const
+void UMetaHumanSkeletalMeshPipeline::SetPostAssemblyParameters(const FSetPostAssemblyParametersParams& Params, FInstancedStruct& InOutItemAssemblyOutput) const
 {
-	if (!ParameterContext.GetPtr<FMetaHumanSkeletalMeshPipelineParameterContext>())
+	check(Params.ModifiedPostAssemblyParameters.IsValid());
+
+	FMetaHumanSkeletalMeshPipelineAssemblyOutput* SkelMeshAssemblyOutput = InOutItemAssemblyOutput.GetMutablePtr<FMetaHumanSkeletalMeshPipelineAssemblyOutput>();
+	if (!SkelMeshAssemblyOutput)
 	{
-		// Can't do anything without context
+		// Incompatible or incomplete assembly output
 		return;
 	}
 
-	const FMetaHumanSkeletalMeshPipelineParameterContext& SkeletalMeshParameterContext = ParameterContext.Get<FMetaHumanSkeletalMeshPipelineParameterContext>();
+	const USkinnedAsset* MaterialSource = SkelMeshAssemblyOutput->SkelMesh;
+	if (!MaterialSource)
+	{
+		return;
+	}
 
 	UE::MetaHuman::MaterialUtils::SetInstanceParameters(
 		RuntimeMaterialParameters,
-		SkeletalMeshParameterContext.MaterialSlotToMaterialInstance,
-		SkeletalMeshParameterContext.AvailableSlots,
-		Parameters);
+		UE::MetaHuman::MaterialUtils::CastMaterialMapToDynamic(SkelMeshAssemblyOutput->OverrideMaterials),
+		UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(MaterialSource->GetMaterials()),
+		Params.ModifiedPostAssemblyParameters);
 }
 
 TNotNull<const UMetaHumanCharacterPipelineSpecification*> UMetaHumanSkeletalMeshPipeline::GetSpecification() const

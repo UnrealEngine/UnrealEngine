@@ -6,9 +6,9 @@
 #include "MetaHumanPaletteItemPath.h"
 #include "MetaHumanPipelineSlotSelection.h"
 #include "MetaHumanPipelineSlotSelectionData.h"
+#include "MetaHumanPostAssemblyParameterOutputCollection.h"
 
 #include "HAL/IConsoleManager.h"
-#include "MetaHumanParameterMappingTable.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/Object.h"
@@ -25,6 +25,17 @@ enum class EMetaHumanCharacterAssemblyResult : uint8
 	Succeeded,
 	Failed
 };
+
+UENUM(meta = (Bitflags))
+enum class EMetaHumanInstanceParameterOverrideResult : uint8
+{
+	NoParametersWereModified = 0,
+
+	ReassemblyRequiredToApplyNewParameters 	= 1 << 0,
+	PostAssemblyParametersWereModified 		= 1 << 1,
+	UnrecognizedParametersWereStored		= 1 << 2
+};
+ENUM_CLASS_FLAGS(EMetaHumanInstanceParameterOverrideResult)
 
 /** 
  * Determines how pipeline slots that don't have an item selected for them should be handled when 
@@ -176,16 +187,35 @@ public:
 	 */
 	TArray<FMetaHumanPinnedSlotSelection> ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior UnusedSlotBehavior) const;
 
+	// The term Instance Parameters now refers to both Assembly and Post-Assembly Parameters.
+	//
+	// In other words, Assembly and Post-Assembly Parameters are types of Instance Parameter.
+	UE_DEPRECATED(5.8, "There are now two types of Instance Parameters: Assembly Parameters and Post-Assembly Parameters, with corresponding functions")
+	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> GetAssemblyInstanceParameters() const;
+
 	/** 
-	 * Returns the Instance Parameters produced by the last assembly and their original values.
+	 * Returns the Assembly Parameters produced by the last build and their original values.
 	 * 
-	 * Instance Parameters are values that can be set after assembly, such as material parameters.
+	 * Assembly Parameters are values that can be set at assembly time.
 	 * 
-	 * Their actual effect is determined by the Character Pipeline associated with the item at the
-	 * corresponding item path. The parameter output for the empty item path contains the
-	 * Collection Pipeline's parameters.
+	 * Although they come from the build output, this function is provided here for convenience.
+	 * 
+	 * The parameters for the empty item path are the Collection's own parameters.
 	 */
-	const TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& GetAssemblyInstanceParameters() const;
+	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> GetAssemblyParameters() const;
+	
+	/** 
+	 * Returns the Post-Assembly Parameters produced by the last assembly and their original values.
+	 * 
+	 * Post-Assembly Parameters are values that can be set after assembly, such as material 
+	 * parameters. 
+	 * 
+	 * They are strictly a subset of Assembly Parameters. In other words, every Post-Assembly 
+	 * Parameter is also an Assembly Parameter but not vice versa.
+	 * 
+	 * The parameters for the empty item path are the Collection's own parameters.
+	 */
+	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> GetPostAssemblyParameters() const;
 
 	/** 
 	 * Returns the Instance Parameters stored in this instance as overrides.
@@ -216,7 +246,7 @@ public:
 	 * is called after this and a new assembly is created, they will automatically be applied to 
 	 * that assembly and any future assemblies.
 	 */
-	void OverrideInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath, const FInstancedPropertyBag& NewInstanceParameterValues);
+	EMetaHumanInstanceParameterOverrideResult OverrideInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath, const FInstancedPropertyBag& NewInstanceParameterValues);
 
 	/** Functions to clear overridden Instance Parameters */
 	void ClearAllOverriddenInstanceParameters();
@@ -244,7 +274,8 @@ public:
 	mutable FMetaHumanCharacterInstanceUpdatedNative OnInstanceUpdatedNative;
 
 private:
-	void ApplyOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath) const;
+	// Legacy function to support item pipelines still using the deprecated Instance Parameters
+	EMetaHumanInstanceParameterOverrideResult ApplyOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath) const;
 
 	/*
 	 * A structure produced by the Character Pipeline that contains the assets belonging to this
@@ -254,19 +285,19 @@ private:
 	 */
 	UPROPERTY(Transient, DuplicateTransient)
 	FInstancedStruct AssemblyOutput;
-	
-	UPROPERTY(Transient, DuplicateTransient)
-	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> AssemblyInstanceParameters;
 
-	/**
-	 * Opaque data about the instance parameters that only has meaning to the pipeline.
-	 * 
-	 * This is private data that should not be exposed via a public API on this object, to prevent 
-	 * callers from relying on the implementation details of pipelines that may change.
-	 */
+	/** The unmodified set of Post-Assembly Parameters produced by the most recent assembly */
 	UPROPERTY(Transient, DuplicateTransient)
-	TMap<FMetaHumanPaletteItemPath, FInstancedStruct> AssemblyInstanceParameterContext;
-		
+	FMetaHumanPostAssemblyParameterOutputCollection PostAssemblyParametersFromPipeline;
+
+	UE_DEPRECATED(5.8, "This is only used to process the deprecated form of Instance Parameters")
+	UPROPERTY(Transient, DuplicateTransient)
+	TSet<FMetaHumanPaletteItemPath> ItemsUsingDeprecatedInstanceParameters;
+	
+	/** Used by the assembly that's currently in progress */
+	UPROPERTY(Transient, DuplicateTransient)
+	FMetaHumanInstanceParameterCollection CurrentOverriddenAssemblyParameters;
+
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> OverriddenInstanceParameters;
 	

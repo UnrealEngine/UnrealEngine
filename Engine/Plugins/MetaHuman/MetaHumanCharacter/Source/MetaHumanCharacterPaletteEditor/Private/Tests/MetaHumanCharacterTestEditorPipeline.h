@@ -18,13 +18,7 @@ class UMetaHumanCharacterTestEditorPipeline : public UMetaHumanCollectionEditorP
 
 public:
 	// Begin UMetaHumanCharacterEditorPipeline interface
-	virtual void BuildCollection(
-		TNotNull<const UMetaHumanCollection*> Collection,
-		TNotNull<UObject*> OuterForGeneratedAssets,
-		const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
-		const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
-		const FInstancedStruct& BuildInput,
-		const FOnBuildComplete& OnComplete) const override;
+	virtual void BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const override;
 
 	virtual bool CanBuild() const override;
 

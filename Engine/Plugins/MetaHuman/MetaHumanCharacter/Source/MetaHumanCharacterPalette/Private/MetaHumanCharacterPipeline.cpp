@@ -4,14 +4,6 @@
 
 #include "MetaHumanPinnedSlotSelection.h"
 
-FMetaHumanGeneratedAssetMetadata::FMetaHumanGeneratedAssetMetadata(TObjectPtr<UObject> InObject, const FString& InPreferredSubfolderPath, const FString& InPreferredName, bool bInSubfolderIsAbsolute)
-	: Object(InObject)
-	, PreferredSubfolderPath(InPreferredSubfolderPath)
-	, bSubfolderIsAbsolute(bInSubfolderIsAbsolute)
-	, PreferredName(InPreferredName)
-{
-}
-
 void UMetaHumanCharacterPipeline::SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const
 {
 	// Default implementation so that subclasses that don't have instance parameters don't have to implement this

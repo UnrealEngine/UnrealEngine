@@ -15,18 +15,9 @@ UMetaHumanCrowdGroomEditorPipeline::UMetaHumanCrowdGroomEditorPipeline()
 	Specification->BuildInputStruct = FMetaHumanCrowdGroomBuildInput::StaticStruct();
 }
 
-void UMetaHumanCrowdGroomEditorPipeline::BuildItem(
-	const FMetaHumanPaletteItemPath& ItemPath,
-	TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
-	const FInstancedStruct& BuildInput,
-	TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
-	TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
-	FMetaHumanPaletteBuildCacheEntry& BuildCache,
-	EMetaHumanCharacterPaletteBuildQuality Quality,
-	TNotNull<UObject*> OuterForGeneratedObjects,
-	const FOnBuildComplete& OnComplete) const
+void UMetaHumanCrowdGroomEditorPipeline::BuildItem(const FBuildItemParams& Params, const FOnBuildComplete& OnComplete) const
 {
-	if (!BuildInput.GetPtr<FMetaHumanCrowdGroomBuildInput>())
+	if (!Params.BuildInput.GetPtr<FMetaHumanCrowdGroomBuildInput>())
 	{
 		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Build input not provided to Crowd Groom pipeline during build");
 		
@@ -34,20 +25,20 @@ void UMetaHumanCrowdGroomEditorPipeline::BuildItem(
 		return;
 	}
 
-	const UObject* LoadedAsset = WardrobeItem->PrincipalAsset.LoadSynchronous();
+	const UObject* LoadedAsset = Params.WardrobeItem->PrincipalAsset.LoadSynchronous();
 	const UGroomBindingAsset* GroomBinding = Cast<UGroomBindingAsset>(LoadedAsset);
 	if (!GroomBinding)
 	{
-		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd Groom pipeline failed to load Groom {Groom} during build", WardrobeItem->PrincipalAsset.ToString());
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd Groom pipeline failed to load Groom {Groom} during build", Params.WardrobeItem->PrincipalAsset.ToString());
 		
 		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
 		return;
 	}
 
-	const FMetaHumanCrowdGroomBuildInput& GroomBuildInput = BuildInput.Get<FMetaHumanCrowdGroomBuildInput>();
+	const FMetaHumanCrowdGroomBuildInput& GroomBuildInput = Params.BuildInput.Get<FMetaHumanCrowdGroomBuildInput>();
 
 	FMetaHumanPaletteBuiltData BuiltDataResult;
-	FMetaHumanPipelineBuiltData& GroomBuiltData = BuiltDataResult.ItemBuiltData.Add(ItemPath);
+	FMetaHumanPipelineBuiltData& GroomBuiltData = BuiltDataResult.ItemBuiltData.Edit().Add(Params.ItemPath);
 	FMetaHumanCrowdGroomBuildOutput& GroomBuildOutput = GroomBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdGroomBuildOutput>();
 
 	for (const TPair<TSoftObjectPtr<UMetaHumanCharacter>, TObjectPtr<USkeletalMesh>>& Pair : GroomBuildInput.BindingMeshes)
@@ -57,7 +48,7 @@ void UMetaHumanCrowdGroomEditorPipeline::BuildItem(
 			continue;
 		}
 
-		UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, OuterForGeneratedObjects);
+		UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, Params.OuterForGeneratedObjects);
 		CharacterBinding->ClearFlags(RF_Public | RF_Standalone);
 		GroomBuiltData.Metadata.Emplace(CharacterBinding, TEXT("Grooms"), GroomBinding->GetName());
 

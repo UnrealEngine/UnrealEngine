@@ -18,7 +18,7 @@
 
 bool FMetaHumanCollectionBuiltData::IsValid() const
 {
-	return PaletteBuiltData.ItemBuiltData.Num() > 0;
+	return PaletteBuiltData.ItemBuiltData.View().SortedElements.Num() > 0;
 }
 
 UMetaHumanCollection::UMetaHumanCollection()
@@ -150,42 +150,47 @@ void UMetaHumanCollection::Build(
 	SortedPinnedSlotSelections.Sort([](const FMetaHumanPinnedSlotSelection& A, const FMetaHumanPinnedSlotSelection& B) { return A.Selection < B.Selection; });
 
 	TOptional<EMetaHumanBuildStatus> BuildStatus;
-	UObject* OuterForGeneratedObjects = this;
 
-	Pipeline->GetEditorPipeline()->BuildCollection(
-		this,
-		OuterForGeneratedObjects,
-		SortedPinnedSlotSelections,
-		LocalItemsToExclude,
-		BuildInput,
-		UMetaHumanCollectionEditorPipeline::FOnBuildComplete::CreateWeakLambda(this, 
-			[this, OnComplete, SortedPinnedSlotSelections, &BuildStatus](EMetaHumanBuildStatus Status, TSharedPtr<FMetaHumanCollectionBuiltData> InBuiltData)
+	const UMetaHumanCollectionEditorPipeline::FBuildCollectionParams Params
+	{
+		.Collection = this,
+		.OuterForGeneratedAssets = this,
+		.SortedPinnedSlotSelections = SortedPinnedSlotSelections,
+		.SortedItemsToExclude = LocalItemsToExclude,
+		.BuildInput = BuildInput,
+	};
+
+	const UMetaHumanCollectionEditorPipeline::FOnBuildComplete OnBuildCollectionComplete = UMetaHumanCollectionEditorPipeline::FOnBuildComplete::CreateWeakLambda(
+		this, 
+		[this, OnComplete, SortedPinnedSlotSelections, &BuildStatus](EMetaHumanBuildStatus Status, TSharedPtr<FMetaHumanCollectionBuiltData> InBuiltData)
+		{
+			if (InBuiltData.IsValid())
 			{
-				if (InBuiltData.IsValid())
-				{
-					// Note that SortedPinnedSlotSelections may reference UObjects, but is not 
-					// visible to the GC while stored in the lambda capture. This will need to be 
-					// addressed when we make building properly async.
-					InBuiltData->SortedPinnedSlotSelections = SortedPinnedSlotSelections;
+				// Note that SortedPinnedSlotSelections may reference UObjects, but is not 
+				// visible to the GC while stored in the lambda capture. This will need to be 
+				// addressed when we make building properly async.
+				InBuiltData->SortedPinnedSlotSelections = SortedPinnedSlotSelections;
 
-					BuiltData = MoveTemp(*InBuiltData);
+				BuiltData = MoveTemp(*InBuiltData);
 
-					MarkPackageDirty();
-				}
+				MarkPackageDirty();
+			}
 
-				OnComplete.ExecuteIfBound(Status);
+			OnComplete.ExecuteIfBound(Status);
 
-				if (Status == EMetaHumanBuildStatus::Succeeded)
-				{
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					OnPaletteBuilt.Broadcast(Quality);
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			if (Status == EMetaHumanBuildStatus::Succeeded)
+			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				OnPaletteBuilt.Broadcast(Quality);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-					OnCollectionBuilt.Broadcast();
-				}
+				OnCollectionBuilt.Broadcast();
+			}
 
-				BuildStatus = Status;
-			}));
+			BuildStatus = Status;
+		});
+
+	Pipeline->GetEditorPipeline()->BuildCollection(Params, OnBuildCollectionComplete);
 
 	// For now, we rely on BuildCollection completing synchronously.
 	//
@@ -208,8 +213,6 @@ void UMetaHumanCollection::Build(
 void UMetaHumanCollection::ClearBuiltData()
 {
 	BuiltData = FMetaHumanCollectionBuiltData();
-	ItemBuildCache.Empty();
-	PaletteBuildCache = FMetaHumanPaletteBuildCacheEntry();
 	bIsUnpacked = false;
 }
 
@@ -255,7 +258,7 @@ void UMetaHumanCollection::SetDefaultPipeline()
 	}
 }
 
-void UMetaHumanCollection::SetPipeline(TNotNull<UMetaHumanCollectionPipeline*> InPipeline)
+void UMetaHumanCollection::SetPipeline(UMetaHumanCollectionPipeline* InPipeline)
 {		
 	Pipeline = InPipeline;
 
@@ -265,7 +268,7 @@ void UMetaHumanCollection::SetPipeline(TNotNull<UMetaHumanCollectionPipeline*> I
 	//
 	// We could require callers to do this instead, but that is more error prone and doesn't have
 	// any benefits other than being conceptually more correct.
-	if (!Pipeline->GetEditorPipeline())
+	if (Pipeline && !Pipeline->GetEditorPipeline())
 	{
 		Pipeline->SetDefaultEditorPipeline();
 	}
@@ -493,3 +496,12 @@ FString UMetaHumanCollection::GetUnpackFolder() const
 }
 
 #endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+void UMetaHumanCollection::OnItemsModified()
+{
+	// The built data is invalid as soon as any items are modified on the Collection
+	ClearBuiltData();
+}
+
+#endif // WITH_EDITOR

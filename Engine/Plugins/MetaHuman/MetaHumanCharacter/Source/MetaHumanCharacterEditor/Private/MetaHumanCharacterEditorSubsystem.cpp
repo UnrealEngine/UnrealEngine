@@ -53,6 +53,7 @@
 #include "SkelMeshDNAUtils.h"
 #include "DNAUtils.h"
 #include "DNA.h"
+#include "DNAAssetUserData.h"
 #include "Cloud/MetaHumanTextureSynthesisServiceRequest.h"
 #include "Cloud/MetaHumanARServiceRequest.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -1134,12 +1135,12 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 	{
 		if (!bFaceMeshCreatedFromDNA)
 		{
-			OutFaceMesh = GetFaceArchetypeMesh(InCharacter->TemplateType);
+			OutFaceMesh = GetFaceArchetypeMesh(InCharacter->TemplateType, InParams.OuterForGeneratedAssets);
 		}
 
 		if (!bBodyMeshCreatedFromDNA)
 		{
-			OutBodyMesh = GetBodyArchetypeMesh(InCharacter->TemplateType);
+			OutBodyMesh = GetBodyArchetypeMesh(InCharacter->TemplateType, InParams.OuterForGeneratedAssets);
 		}
 	}
 	else
@@ -4598,7 +4599,7 @@ const UMetaHumanCharacterEditorSubsystem::FMetaHumanCharacterIdentityModels& UMe
 	return IdentityModels;
 }
 
-USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType)
+USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType, UObject* OuterForGeneratedAssets)
 {
 	USkeletalMesh* FaceArchetypeMesh = nullptr;
 
@@ -4626,14 +4627,23 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHum
 
 		if (Subsystem->MetaHumanFaceArchetypeMesh)
 		{
-			FaceArchetypeMesh = DuplicateObject(Subsystem->MetaHumanFaceArchetypeMesh, GetTransientPackageAsObject());
+			FaceArchetypeMesh = DuplicateObject(Subsystem->MetaHumanFaceArchetypeMesh, OuterForGeneratedAssets);
+
+			// Duplicate the archetype DNA asset, so that FaceArchetypeMesh has its own
+			if (UDNAAssetUserData* AssetUserData = FaceArchetypeMesh->GetAssetUserData<UDNAAssetUserData>())
+			{
+				if (AssetUserData->DNAAsset)
+				{
+					AssetUserData->DNAAsset = DuplicateObject(AssetUserData->DNAAsset, OuterForGeneratedAssets);
+				}
+			}
 		}
 	}
 
 	return FaceArchetypeMesh;
 }
 
-USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType)
+USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType, UObject* OuterForGeneratedAssets)
 {
 	USkeletalMesh* BodyArchetypeMesh = nullptr;
 
@@ -4660,7 +4670,16 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHum
 		
 		if (Subsystem->MetaHumanBodyArchetypeMesh)
 		{
-			BodyArchetypeMesh = DuplicateObject(Subsystem->MetaHumanBodyArchetypeMesh, GetTransientPackageAsObject());
+			BodyArchetypeMesh = DuplicateObject(Subsystem->MetaHumanBodyArchetypeMesh, OuterForGeneratedAssets);
+
+			// Duplicate the archetype DNA asset, so that BodyArchetypeMesh has its own
+			if (UDNAAssetUserData* AssetUserData = BodyArchetypeMesh->GetAssetUserData<UDNAAssetUserData>())
+			{
+				if (AssetUserData->DNAAsset)
+				{
+					AssetUserData->DNAAsset = DuplicateObject(AssetUserData->DNAAsset, OuterForGeneratedAssets);
+				}
+			}
 		}
 	}
 

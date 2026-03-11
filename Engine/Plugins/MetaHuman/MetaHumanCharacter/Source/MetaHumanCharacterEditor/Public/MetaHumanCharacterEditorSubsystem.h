@@ -829,12 +829,12 @@ public:
 	/**
 	 * Returns the Face Archetype Mesh for the given template type
 	 */
-	static USkeletalMesh* GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType);
+	static USkeletalMesh* GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType, UObject* OuterForGeneratedAssets = GetTransientPackageAsObject());
 
 	/**
 	 * Returns the Body Archetype Mesh for the given template type
 	 */
-	static USkeletalMesh* GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType);
+	static USkeletalMesh* GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType, UObject* OuterForGeneratedAssets = GetTransientPackageAsObject());
 
 	/**
 	 * Returns combined face and body mesh for the given character.

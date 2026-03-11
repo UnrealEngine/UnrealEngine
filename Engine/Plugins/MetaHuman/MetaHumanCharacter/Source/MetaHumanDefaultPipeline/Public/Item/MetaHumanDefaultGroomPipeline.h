@@ -169,7 +169,7 @@ public:
 #endif
 
 protected:
-	virtual void OverrideInitialMaterialValues(TNotNull<UMaterialInstanceDynamic*> InMID, FName InSlotName, int32 SlotIndex) const override;
+	virtual void OverrideInitialMaterialValues(TNotNull<UMaterialInstanceDynamic*> InMID, FName InSlotName) const override;
 
 private:
 #if WITH_EDITOR

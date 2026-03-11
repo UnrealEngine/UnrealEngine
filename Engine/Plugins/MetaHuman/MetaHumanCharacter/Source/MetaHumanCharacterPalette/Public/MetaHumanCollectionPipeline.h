@@ -4,6 +4,9 @@
 
 #include "MetaHumanCharacterPipeline.h"
 
+#include "MetaHumanInstanceParameterCollection.h"
+#include "MetaHumanPostAssemblyParameterOutputCollection.h"
+
 #include "MetaHumanCollectionPipeline.generated.h"
 
 #define UE_API METAHUMANCHARACTERPALETTE_API
@@ -34,31 +37,52 @@ public:
 	 * 
 	 * All entries in SlotSelections are guaranteed to reference valid items in the Collection,
 	 * and AreSlotSelectionsAllowed must have returned true with this set of slot selections.
+	 * 
+	 * AssemblyParameters doesn't have to contain all parameters that were produced by the 
+	 * build stage, it may just be a subset. Pipelines can read the full set of parameters from 
+	 * the built data.
 	 */
-	virtual void AssembleCollection(
-		TNotNull<const UMetaHumanCollection*> Collection,
-		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-		const FInstancedStruct& AssemblyInput,
-		TNotNull<UObject*> OuterForGeneratedObjects,
-		const FOnAssemblyComplete& OnComplete) const
+	struct FAssembleCollectionParams
+	{
+		TNotNull<const UMetaHumanCollection*> Collection;
+		TNotNull<UObject*> OuterForGeneratedObjects;
+		TConstArrayView<FMetaHumanPipelineSlotSelectionData> SlotSelections;
+		FMetaHumanInstanceParameterCollectionView AssemblyParameters;
+		FInstancedStruct AssemblyInput;
+	};
+
+	virtual void AssembleCollection(const FAssembleCollectionParams& Params, const FOnAssemblyComplete& OnComplete) const
 		PURE_VIRTUAL(UMetaHumanCollectionPipeline::AssembleCollection,);
 
-	UE_DEPRECATED(5.8, "Quality is now a property of the Collection. Use the new AssembleCollection overload.")
-	void AssembleCollection(
+	UE_DEPRECATED(5.8, "This overload of AssembleCollection is deprecated")
+	UE_API void AssembleCollection(
 		TNotNull<const UMetaHumanCollection*> Collection,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
 		const FInstancedStruct& AssemblyInput,
 		TNotNull<UObject*> OuterForGeneratedObjects,
-		const FOnAssemblyComplete& OnComplete) const
-	{
-		AssembleCollection(
-			Collection,
-			SlotSelections,
-			AssemblyInput,
-			OuterForGeneratedObjects,
-			OnComplete);
-	}
+		const FOnAssemblyComplete& OnComplete) const;
+
+	/**
+	 * Set Post-Assembly Parameters on the given item path. The empty item path signifies the 
+	 * Collection's own parameters.
+	 * 
+	 * AllPostAssemblyParameters contains the complete set of Post-Assembly Parameters that were 
+	 * produced during assembly and their parameter context. 
+	 * 
+	 * ModifiedPostAssemblyParameters contains any PAPs that have been modified since the last call
+	 * to SetPostAssemblyParameters or the last assembly, whichever was more recent.
+	 * 
+	 * Note that PAPs can only be modified on one item at a time and this function must be called
+	 * after each change. This shouldn't be too restrictive for most use cases and helps to 
+	 * simplify Collection Pipeline implementations.
+	 */
+	UE_API virtual void SetPostAssemblyParameters(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		const FMetaHumanPostAssemblyParameterOutputCollectionView& AllPostAssemblyParameters,
+		const FMetaHumanPaletteItemPath& TargetItemPath,
+		const FInstancedPropertyBag& ModifiedPostAssemblyParameters,
+		FInstancedStruct& InOutCollectionAssemblyOutput) const;
 
 	/**
 	 * Returns an actor class that supports Character Instances targeting this pipeline.
@@ -110,6 +134,41 @@ public:
 	 * for defining a pipeline for each wardrobe item asset.
 	 */
 	UE_API virtual const UMetaHumanItemPipeline* GetFallbackItemPipelineForAssetType(const TSoftClassPtr<UObject>& InAssetClass) const;
+
+protected:
+	/**
+	 * Will be called when setting Post-Assembly Parameters if 
+	 * EMetaHumanAssemblyOutputMappingMethod::CustomReference is specified for the target slot.
+	 * 
+	 * See comments on EMetaHumanAssemblyOutputMappingMethod.
+	 */
+	UE_API virtual FStructView GetItemAssemblyOutputReference(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		const FMetaHumanPostAssemblyParameterOutputCollectionView& AllPostAssemblyParameters,
+		const FMetaHumanPaletteItemPath& TargetItemPath,
+		const FInstancedPropertyBag& ModifiedPostAssemblyParameters,
+		FInstancedStruct& InCollectionAssemblyOutput) const;
+
+	/**
+	 * Will be called when setting Post-Assembly Parameters if 
+	 * EMetaHumanAssemblyOutputMappingMethod::CustomValue is specified for the target slot.
+	 * 
+	 * See comments on EMetaHumanAssemblyOutputMappingMethod.
+	 */
+	UE_API virtual FInstancedStruct GetItemAssemblyOutputValue(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		const FMetaHumanPostAssemblyParameterOutputCollectionView& AllPostAssemblyParameters,
+		const FMetaHumanPaletteItemPath& TargetItemPath,
+		const FInstancedPropertyBag& ModifiedPostAssemblyParameters,
+		const FInstancedStruct& InCollectionAssemblyOutput) const;
+	
+	UE_API virtual void SetItemAssemblyOutputValue(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		const FMetaHumanPostAssemblyParameterOutputCollectionView& AllPostAssemblyParameters,
+		const FMetaHumanPaletteItemPath& TargetItemPath,
+		const FInstancedPropertyBag& ModifiedPostAssemblyParameters,
+		FInstancedStruct&& ItemAssemblyOutput,
+		FInstancedStruct& InOutCollectionAssemblyOutput) const;
 };
 
 #undef UE_API

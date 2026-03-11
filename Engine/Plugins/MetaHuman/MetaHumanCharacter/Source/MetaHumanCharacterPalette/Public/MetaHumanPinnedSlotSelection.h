@@ -20,23 +20,30 @@ struct FMetaHumanPinnedSlotSelection
 	GENERATED_BODY()
 
 public:
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FMetaHumanPinnedSlotSelection() = default;
+	FMetaHumanPinnedSlotSelection(const FMetaHumanPinnedSlotSelection& Other) = default;
+	FMetaHumanPinnedSlotSelection(FMetaHumanPinnedSlotSelection&& Other) = default;
+	FMetaHumanPinnedSlotSelection& operator=(const FMetaHumanPinnedSlotSelection& Other) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	METAHUMANCHARACTERPALETTE_API static bool IsItemPinned(TConstArrayView<FMetaHumanPinnedSlotSelection> SortedSelections, const FMetaHumanPaletteItemPath& ItemPath);
 	METAHUMANCHARACTERPALETTE_API static bool TryGetPinnedItem(TConstArrayView<FMetaHumanPinnedSlotSelection> SortedSelections, const FMetaHumanPaletteItemPath& ItemPath, const FMetaHumanPinnedSlotSelection*& OutPinnedItem);
 
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	FMetaHumanPipelineSlotSelection Selection;
-	
+
+	UE_DEPRECATED(5.8, "There are now two types of Instance Parameters: Assembly Parameters and Post-Assembly Parameters. Only Assembly Parameters are used in this context.")
+	UPROPERTY(EditAnywhere, Category = "Pipeline")
+	FInstancedPropertyBag InstanceParameters;
+
 	/**
-	 * If the pipeline does any baking at build time that would use instance parameters, it should
+	 * If the pipeline does any baking at build time that would use Assembly Parameters, it should
 	 * use these values.
-	 * 
-	 * If the baking is such that the parameters are no longer settable (e.g. material parameters 
-	 * a material that gets baked to a texture at build time), it shouldn't expose these parameters
-	 * as instance parameters during assembly.
 	 * 
 	 * If the parameters are still settable, they will be passed in again after assembly, so 
 	 * pipelines don't have to store this data at build time if they don't do anything with it.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
-	FInstancedPropertyBag InstanceParameters;
+	FInstancedPropertyBag AssemblyParameters;
 };

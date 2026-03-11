@@ -14,16 +14,7 @@ class UMetaHumanCrowdHeadEditorPipeline : public UMetaHumanItemEditorPipeline
 public:
 	UMetaHumanCrowdHeadEditorPipeline();
 
-	virtual void BuildItem(
-		const FMetaHumanPaletteItemPath& ItemPath,
-		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
-		const FInstancedStruct& BuildInput,
-		TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
-		TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
-		FMetaHumanPaletteBuildCacheEntry& BuildCache,
-		EMetaHumanCharacterPaletteBuildQuality Quality,
-		TNotNull<UObject*> OuterForGeneratedObjects,
-		const FOnBuildComplete& OnComplete) const override;
+	virtual void BuildItem(const FBuildItemParams& Params, const FOnBuildComplete& OnComplete) const override;
 
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 

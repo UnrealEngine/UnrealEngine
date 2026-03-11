@@ -46,78 +46,47 @@ public:
 	 * is excluded, BuildItem won't be called at all, so there is no need to search 
 	 * SortedItemsToExclude for this item.
 	 */
-	virtual void BuildItem(
-		const FMetaHumanPaletteItemPath& ItemPath,
-		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
-		const FInstancedStruct& BuildInput,
-		TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
-		TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
-		FMetaHumanPaletteBuildCacheEntry& BuildCache,
-		EMetaHumanCharacterPaletteBuildQuality Quality,
-		TNotNull<UObject*> OuterForGeneratedObjects,
-		const FOnBuildComplete& OnComplete) const
+	struct FBuildItemParams
+	{
+		FMetaHumanPaletteItemPath ItemPath;
+		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem;
+		EMetaHumanCharacterPaletteBuildQuality Quality = EMetaHumanCharacterPaletteBuildQuality::Production;
+		TNotNull<UObject*> OuterForGeneratedObjects;
+		FInstancedStruct BuildInput;
+		TConstArrayView<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections;
+		TConstArrayView<FMetaHumanPaletteItemPath> SortedItemsToExclude;
+	};
+
+	virtual void BuildItem(const FBuildItemParams& Params, const FOnBuildComplete& OnComplete) const
 		PURE_VIRTUAL(UMetaHumanItemEditorPipeline::BuildItem,);
 
 	UE_DEPRECATED(5.8, "TargetPlatform is no longer used at build time. Use the new BuildItem overload.")
-	void BuildItem(
+	UE_API void BuildItem(
 		const FMetaHumanPaletteItemPath& ItemPath,
 		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 		const FInstancedStruct& BuildInput,
-		TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
-		TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
+		TConstArrayView<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+		TConstArrayView<FMetaHumanPaletteItemPath> SortedItemsToExclude,
 		FMetaHumanPaletteBuildCacheEntry& BuildCache,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
 		TNotNull<UObject*> OuterForGeneratedObjects,
-		const FOnBuildComplete& OnComplete) const
-	{
-		BuildItem(
-			ItemPath,
-			WardrobeItem,
-			BuildInput,
-			SortedPinnedSlotSelections,
-			SortedItemsToExclude,
-			BuildCache,
-			Quality,
-			OuterForGeneratedObjects,
-			OnComplete);
-	}
+		const FOnBuildComplete& OnComplete) const;
 
-	UE_API virtual void BuildItemSynchronous(
-		const FMetaHumanPaletteItemPath& ItemPath,
-		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
-		const FInstancedStruct& BuildInput,
-		TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
-		TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
-		FMetaHumanPaletteBuildCacheEntry& BuildCache,
-		EMetaHumanCharacterPaletteBuildQuality Quality,
-		TNotNull<UObject*> OuterForGeneratedObjects,
-		FMetaHumanPaletteBuiltData& OutBuiltData) const;
+	UE_API virtual void BuildItemSynchronous(const FBuildItemParams& Params, FMetaHumanPaletteBuiltData& OutBuiltData) const;
 
 	UE_DEPRECATED(5.8, "TargetPlatform is no longer used at build time. Use the new BuildItemSynchronous overload.")
-	void BuildItemSynchronous(
+	UE_API void BuildItemSynchronous(
 		const FMetaHumanPaletteItemPath& ItemPath,
 		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 		const FInstancedStruct& BuildInput,
-		TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
-		TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
+		TConstArrayView<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+		TConstArrayView<FMetaHumanPaletteItemPath> SortedItemsToExclude,
 		FMetaHumanPaletteBuildCacheEntry& BuildCache,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
 		TNotNull<UObject*> OuterForGeneratedObjects,
-		FMetaHumanPaletteBuiltData& OutBuiltData) const
-	{
-		BuildItemSynchronous(
-			ItemPath,
-			WardrobeItem,
-			BuildInput,
-			SortedPinnedSlotSelections,
-			SortedItemsToExclude,
-			BuildCache,
-			Quality,
-			OuterForGeneratedObjects,
-			OutBuiltData);
-	}
+		FMetaHumanPaletteBuiltData& OutBuiltData) const;
 
 	/** 
 	 * Unpacks the assets contained in the built data for this item and any sub-items.
@@ -130,7 +99,7 @@ public:
 	UE_API virtual bool TryUnpackItemAssets(
 		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 		const FMetaHumanPaletteItemPath& BaseItemPath,
-		TMap<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& ItemBuiltData,
+		FMetaHumanPipelineBuiltDataCollectionMutableView ItemBuiltData,
 		const FString& UnpackFolder,
 		const FTryUnpackObjectDelegate& TryUnpackObjectDelegate) const;
 

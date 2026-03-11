@@ -133,7 +133,7 @@ public:
 	 * Details panels wherever the Collection is visible for editing, and users editing a Pipeline's
 	 * properties from there may be surprised if these edits affect other Collections.
 	 */
-	void SetPipeline(TNotNull<UMetaHumanCollectionPipeline*> InPipeline);
+	void SetPipeline(UMetaHumanCollectionPipeline* InPipeline);
 	
 	/**
 	 * Sets the Pipeline to be an instance of the given class
@@ -263,6 +263,11 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FOnPaletteBuilt OnPaletteBuilt;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+protected:
+#if WITH_EDITOR
+	virtual void OnItemsModified() override;
+#endif // WITH_EDITOR
+
 private:
 	// IMPORTANT: If you're adding a new property that would be considered contents, you *must* update CopyContentsFrom to handle it
 
@@ -284,19 +289,6 @@ private:
 	/** The data produced by the Collection Pipeline during the last successful call to Build. */
 	UPROPERTY(DuplicateTransient)
 	FMetaHumanCollectionBuiltData BuiltData;
-
-#if WITH_EDITORONLY_DATA
-	/**
-	 * A per-item cache that persists between builds.
-	 * 
-	 * There is not guaranteed to be an entry for every item.
-	 */
-	UPROPERTY(DuplicateTransient)
-	TMap<FMetaHumanPaletteItemPath, FMetaHumanPaletteBuildCacheEntry> ItemBuildCache;
-
-	UPROPERTY(DuplicateTransient)
-	FMetaHumanPaletteBuildCacheEntry PaletteBuildCache;
-#endif // WITH_EDITORONLY_DATA
 
 	/** 
 	 * The build quality that will be used by this Collection.

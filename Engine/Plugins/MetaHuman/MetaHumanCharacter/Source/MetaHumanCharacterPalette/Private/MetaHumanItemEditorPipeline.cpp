@@ -10,28 +10,38 @@
 
 #if WITH_EDITOR
 
-void UMetaHumanItemEditorPipeline::BuildItemSynchronous(
+void UMetaHumanItemEditorPipeline::BuildItem(
 	const FMetaHumanPaletteItemPath& ItemPath,
 	TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 	const FInstancedStruct& BuildInput,
-	TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
-	TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
+	TConstArrayView<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+	TConstArrayView<FMetaHumanPaletteItemPath> SortedItemsToExclude,
 	FMetaHumanPaletteBuildCacheEntry& BuildCache,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
+	ITargetPlatform* TargetPlatform,
 	TNotNull<UObject*> OuterForGeneratedObjects,
-	FMetaHumanPaletteBuiltData& OutBuiltData) const
+	const FOnBuildComplete& OnComplete) const
+{
+	const FBuildItemParams Params
+	{
+		.ItemPath = ItemPath,
+		.WardrobeItem = WardrobeItem,
+		.Quality = Quality,
+		.OuterForGeneratedObjects = OuterForGeneratedObjects,
+		.BuildInput = BuildInput,
+		.SortedPinnedSlotSelections = SortedPinnedSlotSelections,
+		.SortedItemsToExclude = SortedItemsToExclude
+	};
+
+	BuildItem(Params, OnComplete);
+}
+
+void UMetaHumanItemEditorPipeline::BuildItemSynchronous(const FBuildItemParams& Params, FMetaHumanPaletteBuiltData& OutBuiltData) const
 {
 	FSharedEventRef Event;
 
 	BuildItem(
-		ItemPath,
-		WardrobeItem,
-		BuildInput,
-		SortedPinnedSlotSelections,
-		SortedItemsToExclude,
-		BuildCache,
-		Quality,
-		OuterForGeneratedObjects,
+		Params,
 		FOnBuildComplete::CreateLambda(
 			[&OutBuiltData, Event](FMetaHumanPaletteBuiltData&& BuiltData)
 			{
@@ -42,10 +52,36 @@ void UMetaHumanItemEditorPipeline::BuildItemSynchronous(
 	Event->Wait();
 }
 
+void UMetaHumanItemEditorPipeline::BuildItemSynchronous(
+	const FMetaHumanPaletteItemPath& ItemPath,
+	TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
+	const FInstancedStruct& BuildInput,
+	TConstArrayView<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+	TConstArrayView<FMetaHumanPaletteItemPath> SortedItemsToExclude,
+	FMetaHumanPaletteBuildCacheEntry& BuildCache,
+	EMetaHumanCharacterPaletteBuildQuality Quality,
+	ITargetPlatform* TargetPlatform,
+	TNotNull<UObject*> OuterForGeneratedObjects,
+	FMetaHumanPaletteBuiltData& OutBuiltData) const
+{
+	const FBuildItemParams Params
+	{
+		.ItemPath = ItemPath,
+		.WardrobeItem = WardrobeItem,
+		.Quality = Quality,
+		.OuterForGeneratedObjects = OuterForGeneratedObjects,
+		.BuildInput = BuildInput,
+		.SortedPinnedSlotSelections = SortedPinnedSlotSelections,
+		.SortedItemsToExclude = SortedItemsToExclude
+	};
+
+	BuildItemSynchronous(Params, OutBuiltData);
+}
+
 bool UMetaHumanItemEditorPipeline::TryUnpackItemAssets(
 	TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 	const FMetaHumanPaletteItemPath& BaseItemPath,
-	TMap<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& ItemBuiltData,
+	FMetaHumanPipelineBuiltDataCollectionMutableView ItemBuiltData,
 	const FString& UnpackFolder,
 	const FTryUnpackObjectDelegate& TryUnpackObjectDelegate) const
 {

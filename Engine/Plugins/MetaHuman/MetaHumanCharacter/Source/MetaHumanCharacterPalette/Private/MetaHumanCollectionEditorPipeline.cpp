@@ -6,6 +6,28 @@
 
 #if WITH_EDITOR
 
+void UMetaHumanCollectionEditorPipeline::BuildCollection(
+	TNotNull<const UMetaHumanCollection*> Collection,
+	TNotNull<UObject*> OuterForGeneratedAssets,
+	const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
+	const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
+	const FInstancedStruct& BuildInput,
+	EMetaHumanCharacterPaletteBuildQuality Quality,
+	ITargetPlatform* TargetPlatform,
+	const FOnBuildComplete& OnComplete) const
+{
+	const FBuildCollectionParams Params
+	{
+		.Collection = Collection,
+		.OuterForGeneratedAssets = OuterForGeneratedAssets,
+		.SortedPinnedSlotSelections = MakeConstArrayView(SortedPinnedSlotSelections),
+		.SortedItemsToExclude = MakeConstArrayView(SortedItemsToExclude),
+		.BuildInput = BuildInput
+	};
+
+	BuildCollection(Params, OnComplete);
+}
+
 bool UMetaHumanCollectionEditorPipeline::BeginCharacterEditorAssemble(TNotNull<UMetaHumanCollection*> InCollection, const FString& InCharacterName)
 {
 	return true;

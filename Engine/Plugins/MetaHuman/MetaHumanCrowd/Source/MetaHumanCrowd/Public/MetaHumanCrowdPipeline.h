@@ -66,12 +66,7 @@ public:
 	virtual UMetaHumanCollectionEditorPipeline* GetMutableEditorPipeline() override;
 #endif
 
-	virtual void AssembleCollection(
-		TNotNull<const UMetaHumanCollection*> Collection,
-		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-		const FInstancedStruct& AssemblyInput,
-		TNotNull<UObject*> OuterForGeneratedObjects,
-		const FOnAssemblyComplete& OnComplete) const override;
+	virtual void AssembleCollection(const FAssembleCollectionParams& Params, const FOnAssemblyComplete& OnComplete) const override;
 
 	virtual bool AreSlotSelectionsAllowed(
 		TNotNull<const UMetaHumanCollection*> Collection,
@@ -90,12 +85,25 @@ public:
 	UE_API static const FName HeadSlotName;
 	UE_API static const FName BodySlotName;
 	UE_API static const FName OutfitsSlotName;
-	UE_API static const FName HairSlotName;
-	UE_API static const FName EyebrowsSlotName;
-	UE_API static const FName EyelashesSlotName;
 	UE_API static const FName TopGarmentSlotName;
 	UE_API static const FName BottomGarmentSlotName;
 	UE_API static const FName ShoesSlotName;
+
+protected:
+	virtual FInstancedStruct GetItemAssemblyOutputValue(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		const FMetaHumanPostAssemblyParameterOutputCollectionView& AllPostAssemblyParameters,
+		const FMetaHumanPaletteItemPath& TargetItemPath,
+		const FInstancedPropertyBag& ModifiedPostAssemblyParameters,
+		const FInstancedStruct& InCollectionAssemblyOutput) const override;
+	
+	virtual void SetItemAssemblyOutputValue(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		const FMetaHumanPostAssemblyParameterOutputCollectionView& AllPostAssemblyParameters,
+		const FMetaHumanPaletteItemPath& TargetItemPath,
+		const FInstancedPropertyBag& ModifiedPostAssemblyParameters,
+		FInstancedStruct&& ItemAssemblyOutput,
+		FInstancedStruct& InOutCollectionAssemblyOutput) const override;
 
 private:
 #if WITH_EDITORONLY_DATA
@@ -104,7 +112,7 @@ private:
 #endif
 
 	/** The specification that this pipeline implements */
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UMetaHumanCharacterPipelineSpecification> Specification;
 
 	UPROPERTY(EditAnywhere, Category = "Character", meta = (MustImplement = "/Script/MetaHumanCharacterPalette.MetaHumanCharacterActorInterface"))

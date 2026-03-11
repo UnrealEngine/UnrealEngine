@@ -7,6 +7,7 @@
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterGeneratedAssets.h"
 #include "MetaHumanCrowdEditorLog.h"
+#include "MetaHumanCrowdEditorUtilities.h"
 #include "MetaHumanWardrobeItem.h"
 
 #include "Engine/SkeletalMesh.h"
@@ -16,21 +17,12 @@ UMetaHumanCrowdHeadEditorPipeline::UMetaHumanCrowdHeadEditorPipeline()
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
 }
 
-void UMetaHumanCrowdHeadEditorPipeline::BuildItem(
-	const FMetaHumanPaletteItemPath& ItemPath,
-	TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
-	const FInstancedStruct& BuildInpmut,
-	TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
-	TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
-	FMetaHumanPaletteBuildCacheEntry& BuildCache,
-	EMetaHumanCharacterPaletteBuildQuality Quality,
-	TNotNull<UObject*> OuterForGeneratedObjects,
-	const FOnBuildComplete& OnComplete) const
+void UMetaHumanCrowdHeadEditorPipeline::BuildItem(const FBuildItemParams& Params, const FOnBuildComplete& OnComplete) const
 {
-	UObject* LoadedAsset = WardrobeItem->PrincipalAsset.LoadSynchronous();
+	UObject* LoadedAsset = Params.WardrobeItem->PrincipalAsset.LoadSynchronous();
 	if (!LoadedAsset)
 	{
-		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd head pipeline failed to load head mesh {Mesh} during build", WardrobeItem->PrincipalAsset.ToString());
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd head pipeline failed to load head mesh {Mesh} during build", Params.WardrobeItem->PrincipalAsset.ToString());
 		
 		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
 		return;
@@ -40,7 +32,7 @@ void UMetaHumanCrowdHeadEditorPipeline::BuildItem(
 	USkeletalMesh* SourceMesh = Cast<USkeletalMesh>(LoadedAsset);
 	if (!Character && !SourceMesh)
 	{
-		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Principal asset {Asset} is not compatible with the Crowd Head Pipeline", WardrobeItem->PrincipalAsset.ToString());
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Principal asset {Asset} is not compatible with the Crowd Head Pipeline", Params.WardrobeItem->PrincipalAsset.ToString());
 		
 		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
 		return;
@@ -56,10 +48,10 @@ void UMetaHumanCrowdHeadEditorPipeline::BuildItem(
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	FMetaHumanCharacterGeneratedAssets GeneratedAssets;
 	if (Character && 
-		(!MetaHumanCharacterEditorSubsystem->TryGenerateCharacterAssets(Character, OuterForGeneratedObjects, Options, GeneratedAssets)
+		(!MetaHumanCharacterEditorSubsystem->TryGenerateCharacterAssets(Character, Params.OuterForGeneratedObjects, Options, GeneratedAssets)
 		|| !GeneratedAssets.FaceMesh))
 	{
-		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd head pipeline failed to generate assets from Character {Character}", WardrobeItem->PrincipalAsset.ToString());
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd head pipeline failed to generate assets from Character {Character}", Params.WardrobeItem->PrincipalAsset.ToString());
 		
 		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
 		return;
@@ -67,7 +59,7 @@ void UMetaHumanCrowdHeadEditorPipeline::BuildItem(
 
 	if (GeneratedAssets.FaceMesh)
 	{
-		FMetaHumanCharacterEditorBuild::StripLODsFromMesh(GeneratedAssets.FaceMesh, { 0 });
+		FMetaHumanCharacterEditorBuild::StripLODsFromMesh(GeneratedAssets.FaceMesh, { 2 });
 	}
 
 	USkeletalMesh* HeadMesh = SourceMesh ? SourceMesh : static_cast<USkeletalMesh*>(GeneratedAssets.FaceMesh);
@@ -75,7 +67,7 @@ void UMetaHumanCrowdHeadEditorPipeline::BuildItem(
 	check(HeadMesh);
 
 	FMetaHumanPaletteBuiltData BuiltDataResult;
-	FMetaHumanPipelineBuiltData& HeadBuiltData = BuiltDataResult.ItemBuiltData.Add(ItemPath);
+	FMetaHumanPipelineBuiltData& HeadBuiltData = BuiltDataResult.ItemBuiltData.Edit().Add(Params.ItemPath);
 	FMetaHumanCrowdHeadBuildOutput& HeadBuildOutput = HeadBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdHeadBuildOutput>();
 
 	HeadBuildOutput.HeadMesh = HeadMesh;

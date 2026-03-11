@@ -11,7 +11,7 @@ UMetaHumanCrowdHeadPipeline::UMetaHumanCrowdHeadPipeline()
 {
 	// Initialize the specification
 	{
-		Specification = CreateDefaultSubobject<UMetaHumanCharacterPipelineSpecification>("Specification");
+		Specification = CreateDefaultSubobject<UMetaHumanCharacterPipelineSpecification>("Specification", /*bTransient*/ true);
 
 		Specification->BuildOutputStruct = FMetaHumanCrowdHeadBuildOutput::StaticStruct();
 		Specification->AssemblyOutputStruct = FMetaHumanCrowdHeadAssemblyOutput::StaticStruct();
@@ -57,15 +57,9 @@ TSubclassOf<UMetaHumanItemEditorPipeline> UMetaHumanCrowdHeadPipeline::GetEditor
 }
 #endif
 
-void UMetaHumanCrowdHeadPipeline::AssembleItem(
-	const FMetaHumanPaletteItemPath& BaseItemPath,
-	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-	const FMetaHumanPaletteBuiltData& ItemBuiltData,
-	const FInstancedStruct& AssemblyInput,
-	TNotNull<UObject*> OuterForGeneratedObjects,
-	const FOnAssemblyComplete& OnComplete) const
+void UMetaHumanCrowdHeadPipeline::AssembleItem(const FAssembleItemParams& Params, const FOnAssemblyComplete& OnComplete) const
 {
-	const FInstancedStruct& BuildOutput = ItemBuiltData.ItemBuiltData[BaseItemPath].BuildOutput;
+	const FInstancedStruct& BuildOutput = Params.ItemBuiltData[Params.BaseItemPath].BuildOutput;
 
 	if (!BuildOutput.GetPtr<FMetaHumanCrowdHeadBuildOutput>())
 	{

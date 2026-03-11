@@ -5,6 +5,12 @@
 #include "AssetRegistry/AssetData.h"
 
 const FName UE::MetaHuman::CharacterPipelineSlots::Character = "Character";
+const FName UE::MetaHuman::CharacterPipelineSlots::Hair = "Hair";
+const FName UE::MetaHuman::CharacterPipelineSlots::Eyebrows = "Eyebrows";
+const FName UE::MetaHuman::CharacterPipelineSlots::Beard = "Beard";
+const FName UE::MetaHuman::CharacterPipelineSlots::Mustache = "Mustache";
+const FName UE::MetaHuman::CharacterPipelineSlots::Eyelashes = "Eyelashes";
+const FName UE::MetaHuman::CharacterPipelineSlots::Peachfuzz = "Peachfuzz";
 
 namespace
 {

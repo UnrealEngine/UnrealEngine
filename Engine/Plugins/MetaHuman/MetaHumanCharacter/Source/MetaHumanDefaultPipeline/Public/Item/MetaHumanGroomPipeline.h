@@ -9,6 +9,7 @@
 
 #include "MetaHumanGroomPipeline.generated.h"
 
+struct FHairGroupsMaterial;
 class UGroomBindingAsset;
 class UGroomComponent;
 class UMaterialInstanceDynamic;
@@ -44,24 +45,12 @@ struct METAHUMANDEFAULTPIPELINE_API FMetaHumanGroomPipelineAssemblyOutput
 	GENERATED_BODY()
 
 public:
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Groom")
 	TObjectPtr<UGroomBindingAsset> Binding;
 
-	UPROPERTY()
+	// Key is slot name
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Groom")
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
-};
-
-USTRUCT()
-struct FMetaHumanGroomPipelineParameterContext
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY()
-	TMap<FName, TObjectPtr<UMaterialInstanceDynamic>> MaterialSlotToMaterialInstance;
-
-	UPROPERTY()
-	TArray<FName> AvailableSlots;
 };
 
 UCLASS(Blueprintable, EditInlineNew)
@@ -78,20 +67,18 @@ public:
 	virtual const UMetaHumanItemEditorPipeline* GetEditorPipeline() const override;
 #endif
 
-	virtual void AssembleItem(
-		const FMetaHumanPaletteItemPath& BaseItemPath,
-		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-		const FMetaHumanPaletteBuiltData& ItemBuiltData,
-		const FInstancedStruct& AssemblyInput,
-		TNotNull<UObject*> OuterForGeneratedObjects,
-		const FOnAssemblyComplete& OnComplete) const override;
+	virtual void AssembleItem(const FAssembleItemParams& Params, const FOnAssemblyComplete& OnComplete) const override;
 
-	virtual void SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const override;
+	virtual void SetPostAssemblyParameters(const FSetPostAssemblyParametersParams& Params, FInstancedStruct& InOutItemAssemblyOutput) const override;
 
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Pipeline")
 	static void ApplyGroomAssemblyOutputToGroomComponent(const FMetaHumanGroomPipelineAssemblyOutput& GroomAssemblyOutput, UGroomComponent* GroomComponent);
+
+	// Internal functions to reduce implementation boilerplate
+	static UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate MakeFetchSlotNameDelegate(TConstArrayView<FHairGroupsMaterial> HairMaterials);
+	static UE::MetaHuman::MaterialUtils::FFetchSlotMaterialDelegate MakeFetchSlotMaterialDelegate(TConstArrayView<FHairGroupsMaterial> HairMaterials);
 
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
@@ -101,7 +88,7 @@ public:
 
 protected:
 	// Allows pipeline to override default material values before they're initialized
-	virtual void OverrideInitialMaterialValues(TNotNull<UMaterialInstanceDynamic*> InMID, FName InSlotName, int32 SlotIndex) const {}
+	virtual void OverrideInitialMaterialValues(TNotNull<UMaterialInstanceDynamic*> InMID, FName InSlotName) const {}
 
 private:
 #if WITH_EDITOR
@@ -113,6 +100,6 @@ private:
 	TObjectPtr<UMetaHumanItemEditorPipeline> EditorPipeline;
 #endif
 
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UMetaHumanCharacterPipelineSpecification> Specification;
 };

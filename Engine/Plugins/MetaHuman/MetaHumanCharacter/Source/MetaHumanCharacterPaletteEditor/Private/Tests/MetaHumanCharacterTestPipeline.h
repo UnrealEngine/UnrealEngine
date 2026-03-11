@@ -35,12 +35,7 @@ public:
 
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override;
 
-	virtual void AssembleCollection(
-		TNotNull<const UMetaHumanCollection*> Collection,
-		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-		const FInstancedStruct& AssemblyInput,
-		TNotNull<UObject*> OuterForGeneratedObjects,
-		const FOnAssemblyComplete& OnComplete) const override;
+	virtual void AssembleCollection(const FAssembleCollectionParams& Params, const FOnAssemblyComplete& OnComplete) const override;
 
 	virtual TSubclassOf<AActor> GetActorClass() const override;
 	// End UMetaHumanCollectionPipeline interface
@@ -51,6 +46,6 @@ public:
 #endif
 
 private:
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UMetaHumanCharacterPipelineSpecification> Specification;
 };

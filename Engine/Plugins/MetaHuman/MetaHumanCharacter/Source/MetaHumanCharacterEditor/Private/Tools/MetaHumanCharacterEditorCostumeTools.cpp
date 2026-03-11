@@ -123,7 +123,8 @@ void UMetaHumanCharacterEditorCostumeTool::UpdateCostumeItems()
 			NewItem->WardrobeItem = Item.WardrobeItem;
 			NewItem->InstanceParameters = MetaHumanInstance->GetCurrentInstanceParametersForItem(ItemPath);
 
-			if (const FInstancedPropertyBag* AssemblyParameters = MetaHumanInstance->GetAssemblyInstanceParameters().Find(ItemPath))
+			TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> AssemblyParams = MetaHumanInstance->GetAssemblyParameters();
+			if (const FInstancedPropertyBag* AssemblyParameters = AssemblyParams.Find(ItemPath))
 			{
 				NewItem->DefaultValues = *AssemblyParameters;
 			}

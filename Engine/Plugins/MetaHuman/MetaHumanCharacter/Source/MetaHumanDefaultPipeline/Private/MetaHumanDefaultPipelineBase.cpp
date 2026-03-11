@@ -17,56 +17,111 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineBase"
 
+const FName UMetaHumanDefaultPipelineBase::OutfitsSlotName = "Outfits";
+const FName UMetaHumanDefaultPipelineBase::TopGarmentSlotName = "Top Garment";
+const FName UMetaHumanDefaultPipelineBase::BottomGarmentSlotName = "Bottom Garment";
+const FName UMetaHumanDefaultPipelineBase::SkeletalMeshSlotName = "SkeletalMesh";
+
 UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 {
 	// Initialize the specification
 	{
-		Specification = CreateDefaultSubobject<UMetaHumanCharacterPipelineSpecification>("Specification");
+		Specification = CreateDefaultSubobject<UMetaHumanCharacterPipelineSpecification>("Specification", /*bTransient*/ true);
 		Specification->AssemblyOutputStruct = FMetaHumanDefaultAssemblyOutput::StaticStruct();
 
 		// Grooms
 		{
 			{
-				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Hair");
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Hair);
 				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
+				Slot.AssemblyInputStruct = FMetaHumanGroomPipelineAssemblyInput::StaticStruct();
+				Slot.AssemblyOutputStruct = FMetaHumanGroomPipelineAssemblyOutput::StaticStruct();
+				Slot.AssemblyOutputMapping = FMetaHumanAssemblyOutputMapping
+				{
+					.Method = EMetaHumanAssemblyOutputMappingMethod::DirectProperty,
+					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, Hair)
+				};
 			}
 
 			{
-				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Eyebrows");
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Eyebrows);
 				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
+				Slot.AssemblyInputStruct = FMetaHumanGroomPipelineAssemblyInput::StaticStruct();
+				Slot.AssemblyOutputStruct = FMetaHumanGroomPipelineAssemblyOutput::StaticStruct();
+				Slot.AssemblyOutputMapping = FMetaHumanAssemblyOutputMapping
+				{
+					.Method = EMetaHumanAssemblyOutputMappingMethod::DirectProperty,
+					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, Eyebrows)
+				};
 			}
 
 			{
-				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Beard");
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Beard);
 				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
+				Slot.AssemblyInputStruct = FMetaHumanGroomPipelineAssemblyInput::StaticStruct();
+				Slot.AssemblyOutputStruct = FMetaHumanGroomPipelineAssemblyOutput::StaticStruct();
+				Slot.AssemblyOutputMapping = FMetaHumanAssemblyOutputMapping
+				{
+					.Method = EMetaHumanAssemblyOutputMappingMethod::DirectProperty,
+					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, Beard)
+				};
 			}
 		
 			{
-				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Mustache");
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Mustache);
 				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
+				Slot.AssemblyInputStruct = FMetaHumanGroomPipelineAssemblyInput::StaticStruct();
+				Slot.AssemblyOutputStruct = FMetaHumanGroomPipelineAssemblyOutput::StaticStruct();
+				Slot.AssemblyOutputMapping = FMetaHumanAssemblyOutputMapping
+				{
+					.Method = EMetaHumanAssemblyOutputMappingMethod::DirectProperty,
+					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, Mustache)
+				};
 			}
 		
 			{
-				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Eyelashes");
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Eyelashes);
 				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
+				Slot.AssemblyInputStruct = FMetaHumanGroomPipelineAssemblyInput::StaticStruct();
+				Slot.AssemblyOutputStruct = FMetaHumanGroomPipelineAssemblyOutput::StaticStruct();
+				Slot.AssemblyOutputMapping = FMetaHumanAssemblyOutputMapping
+				{
+					.Method = EMetaHumanAssemblyOutputMappingMethod::DirectProperty,
+					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, Eyelashes)
+				};
 			}
 				
 			{
-				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Peachfuzz");
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Peachfuzz);
 				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
+				Slot.AssemblyInputStruct = FMetaHumanGroomPipelineAssemblyInput::StaticStruct();
+				Slot.AssemblyOutputStruct = FMetaHumanGroomPipelineAssemblyOutput::StaticStruct();
+				Slot.AssemblyOutputMapping = FMetaHumanAssemblyOutputMapping
+				{
+					.Method = EMetaHumanAssemblyOutputMappingMethod::DirectProperty,
+					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, Peachfuzz)
+				};
 			}
 		}
 
 		// Outfits
 		{
 			{
-				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Outfits");
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(OutfitsSlotName);
+				Slot.BuildOutputStruct = FMetaHumanOutfitPipelineBuildOutput::StaticStruct();
+				Slot.AssemblyInputStruct = FMetaHumanOutfitPipelineAssemblyInput::StaticStruct();
+				Slot.AssemblyOutputStruct = FMetaHumanOutfitPipelineAssemblyOutput::StaticStruct();
+				Slot.AssemblyOutputMapping = FMetaHumanAssemblyOutputMapping
+				{
+					.Method = EMetaHumanAssemblyOutputMappingMethod::ArrayProperty,
+					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, ClothData)
+				};
 				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
 				// This is hidden for now, since the UI doesn't support multi-select. We may expose it later.
 				Slot.bVisibleToUser = false;
@@ -74,24 +129,30 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 			}
 
 			{
-				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Top Garment");
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(TopGarmentSlotName);
 				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
-				Slot.TargetSlot = "Outfits";
+				Slot.TargetSlot = OutfitsSlotName;
 			}
 
 			{
-				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Bottom Garment");
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(BottomGarmentSlotName);
 				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
-				Slot.TargetSlot = "Outfits";
+				Slot.TargetSlot = OutfitsSlotName;
 			}
 		}
 
 		// Skeletal meshes
 		{
 			{
-				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("SkeletalMesh");
-				Slot.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(SkeletalMeshSlotName);
 				Slot.BuildOutputStruct = FMetaHumanSkeletalMeshPipelineBuildOutput::StaticStruct();
+				Slot.AssemblyOutputStruct = FMetaHumanSkeletalMeshPipelineAssemblyOutput::StaticStruct();
+				Slot.AssemblyOutputMapping = FMetaHumanAssemblyOutputMapping
+				{
+					.Method = EMetaHumanAssemblyOutputMappingMethod::ArrayProperty,
+					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, SkeletalMeshData)
+				};
+				Slot.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
 				Slot.bAllowsMultipleSelection = true;
 			}
 		}
@@ -104,20 +165,15 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 	}
 }
 
-void UMetaHumanDefaultPipelineBase::AssembleCollection(
-	TNotNull<const UMetaHumanCollection*> Collection,
-	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-	const FInstancedStruct& AssemblyInput,
-	TNotNull<UObject*> OuterForGeneratedObjects,
-	const FOnAssemblyComplete& OnComplete) const
+void UMetaHumanDefaultPipelineBase::AssembleCollection(const FAssembleCollectionParams& Params, const FOnAssemblyComplete& OnComplete) const
 {
-	if (!Collection->GetBuiltData().IsValid())
+	if (!Params.Collection->GetBuiltData().IsValid())
 	{
 		OnComplete.ExecuteIfBound(FMetaHumanAssemblyOutput());
 		return;
 	}
 
-	const FMetaHumanCollectionBuiltData& BuildOutput = Collection->GetBuiltData();
+	const FMetaHumanCollectionBuiltData& BuildOutput = Params.Collection->GetBuiltData();
 
 	FMetaHumanAssemblyOutput AssemblyOutput;
 	FMetaHumanDefaultAssemblyOutput& AssemblyStruct = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanDefaultAssemblyOutput>();
@@ -127,9 +183,9 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 	{
 		const FName SlotName = UE::MetaHuman::CharacterPipelineSlots::Character;
 		
-		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, SlotName, SelectedCharacterItem))
+		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, SlotName, SelectedCharacterItem))
 		{
-			const FMetaHumanPipelineBuiltData* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(SelectedCharacterItem));
+			const FMetaHumanPipelineBuiltData* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.View().Find(FMetaHumanPaletteItemPath(SelectedCharacterItem));
 
 			if (BuildOutputForSlot
 				&& BuildOutputForSlot->BuildOutput.GetPtr<FMetaHumanCharacterPartOutput>())
@@ -144,7 +200,7 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 	}
 
 	// Same as AssembleMeshPart but for grooms
-	auto AssembleGroomPart = [Collection, &BuildOutput, &SlotSelections, &AssemblyStruct, &AssemblyOutput, OuterForGeneratedObjects](
+	auto AssembleGroomPart = [&Params, &BuildOutput, &AssemblyStruct, &AssemblyOutput](
 		const FName SlotName,
 		FMetaHumanGroomPipelineAssemblyOutput FMetaHumanDefaultAssemblyOutput::* AssemblyOutputMember)
 	{
@@ -152,13 +208,13 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 		check(AssemblyStruct.FaceMesh);
 
 		FMetaHumanPaletteItemKey ItemKey;
-		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, SlotName, ItemKey))
+		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, SlotName, ItemKey))
 		{
 			const FMetaHumanPaletteItemPath ItemPath(ItemKey);
-			if (BuildOutput.PaletteBuiltData.ItemBuiltData.Contains(ItemPath))
+			if (BuildOutput.PaletteBuiltData.ItemBuiltData.View().Contains(ItemPath))
 			{
 				const UMetaHumanItemPipeline* ItemPipeline = nullptr;
-				if (!Collection->TryResolveItemPipeline(ItemPath, ItemPipeline))
+				if (!Params.Collection->TryResolveItemPipeline(ItemPath, ItemPipeline))
 				{
 					ItemPipeline = GetDefault<UMetaHumanGroomPipeline>();
 				}
@@ -169,22 +225,30 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 
 				// TODO: Check that slot and item struct types match
 
+				const UMetaHumanItemPipeline::FAssembleItemParams ItemParams
+				{
+					.BaseItemPath = ItemPath,
+					.OuterForGeneratedObjects = Params.OuterForGeneratedObjects,
+					.ItemBuiltData = BuildOutput.PaletteBuiltData.ItemBuiltData.View().FilterByBasePath(ItemPath),
+					.Quality = Params.Collection->GetQuality(),
+					.AssemblyInput = ItemAssemblyInput,
+					.AssemblyParameters = Params.AssemblyParameters.FilterByBasePath(ItemPath)
+				};
+
 				FMetaHumanAssemblyOutput ItemAssemblyOutput;
-				ItemPipeline->AssembleItemSynchronous(
-					ItemPath,
-					// Sub-item selections not supported yet
-					TArray<FMetaHumanPipelineSlotSelectionData>(),
-					BuildOutput.PaletteBuiltData,
-					ItemAssemblyInput,
-					OuterForGeneratedObjects,
-					ItemAssemblyOutput);
+				ItemPipeline->AssembleItemSynchronous(ItemParams, ItemAssemblyOutput);
 
 				if (const FMetaHumanGroomPipelineAssemblyOutput* GroomAssemblyOutput = ItemAssemblyOutput.PipelineAssemblyOutput.GetPtr<FMetaHumanGroomPipelineAssemblyOutput>())
 				{
 					AssemblyStruct.*AssemblyOutputMember = *GroomAssemblyOutput;
 					
 					AssemblyOutput.Metadata.Append(MoveTemp(ItemAssemblyOutput.Metadata));
+					AssemblyOutput.PostAssemblyParameters.Edit().Append(ItemAssemblyOutput.PostAssemblyParameters.Edit());
+
+					// Support legacy item pipelines for now
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					AssemblyOutput.InstanceParameters.Append(MoveTemp(ItemAssemblyOutput.InstanceParameters));
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 		}
@@ -192,18 +256,18 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 
 	if (AssemblyStruct.FaceMesh)
 	{
-		AssembleGroomPart(TEXT("Hair"), &FMetaHumanDefaultAssemblyOutput::Hair);
-		AssembleGroomPart(TEXT("Eyebrows"), &FMetaHumanDefaultAssemblyOutput::Eyebrows);
-		AssembleGroomPart(TEXT("Beard"), &FMetaHumanDefaultAssemblyOutput::Beard);
-		AssembleGroomPart(TEXT("Mustache"), &FMetaHumanDefaultAssemblyOutput::Mustache);
-		AssembleGroomPart(TEXT("Eyelashes"), &FMetaHumanDefaultAssemblyOutput::Eyelashes);
-		AssembleGroomPart(TEXT("Peachfuzz"), &FMetaHumanDefaultAssemblyOutput::Peachfuzz);
+		AssembleGroomPart(UE::MetaHuman::CharacterPipelineSlots::Hair, &FMetaHumanDefaultAssemblyOutput::Hair);
+		AssembleGroomPart(UE::MetaHuman::CharacterPipelineSlots::Eyebrows, &FMetaHumanDefaultAssemblyOutput::Eyebrows);
+		AssembleGroomPart(UE::MetaHuman::CharacterPipelineSlots::Beard, &FMetaHumanDefaultAssemblyOutput::Beard);
+		AssembleGroomPart(UE::MetaHuman::CharacterPipelineSlots::Mustache, &FMetaHumanDefaultAssemblyOutput::Mustache);
+		AssembleGroomPart(UE::MetaHuman::CharacterPipelineSlots::Eyelashes, &FMetaHumanDefaultAssemblyOutput::Eyelashes);
+		AssembleGroomPart(UE::MetaHuman::CharacterPipelineSlots::Peachfuzz, &FMetaHumanDefaultAssemblyOutput::Peachfuzz);
 	}
 
 	// Finds all item paths for the given slot name
-	auto GetItemPaths = [this, &SlotSelections](const FName& SlotName)
+	auto GetItemKeys = [this, &SlotSelections = Params.SlotSelections](const FName& SlotName)
 	{
-		TArray<FMetaHumanPaletteItemPath> ItemPaths;
+		TArray<FMetaHumanPaletteItemKey> ItemKeys;
 
 		if (const FMetaHumanCharacterPipelineSlot* FoundSlot = Specification->Slots.Find(SlotName))
 		{
@@ -211,14 +275,14 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 			{
 				Algo::TransformIf(
 					SlotSelections,
-					ItemPaths,
+					ItemKeys,
 					[SlotName](const FMetaHumanPipelineSlotSelectionData& Selection)
 					{
 						return Selection.Selection.SlotName == SlotName;
 					},
 					[](const FMetaHumanPipelineSlotSelectionData& Selection)
 					{
-						return FMetaHumanPaletteItemPath(Selection.Selection.SelectedItem);
+						return Selection.Selection.SelectedItem;
 					});
 			}
 			else
@@ -227,26 +291,28 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 
 				if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, SlotName, ItemKey))
 				{
-					ItemPaths.Add(FMetaHumanPaletteItemPath(ItemKey));
+					ItemKeys.Add(ItemKey);
 				}
 			}
 		}
-		return ItemPaths;
+		return ItemKeys;
 	};
 
 	// Handle Outfits slot
 	{
-		const TArray<FMetaHumanPaletteItemPath> ItemPaths = GetItemPaths("Outfits");
+		const TArray<FMetaHumanPaletteItemKey> ItemKeys = GetItemKeys(OutfitsSlotName);
 
-		for (const FMetaHumanPaletteItemPath& ItemPath : ItemPaths)
+		for (const FMetaHumanPaletteItemKey& ItemKey : ItemKeys)
 		{
-			const FMetaHumanPipelineBuiltData* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.Find(ItemPath);
+			const FMetaHumanPaletteItemPath ItemPath(ItemKey);
+
+			const FMetaHumanPipelineBuiltData* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.View().Find(ItemPath);
 
 			if (BuildOutputForSlot
 				&& BuildOutputForSlot->BuildOutput.GetPtr<FMetaHumanOutfitPipelineBuildOutput>())
 			{
 				const UMetaHumanItemPipeline* ItemPipeline = nullptr;
-				if (!Collection->TryResolveItemPipeline(ItemPath, ItemPipeline))
+				if (!Params.Collection->TryResolveItemPipeline(ItemPath, ItemPipeline))
 				{
 					ItemPipeline = GetDefault<UMetaHumanOutfitPipeline>();
 				}
@@ -257,22 +323,31 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 
 				// TODO: Check that slot and item struct types match
 
+				const UMetaHumanItemPipeline::FAssembleItemParams ItemParams
+				{
+					.BaseItemPath = ItemPath,
+					.OuterForGeneratedObjects = Params.OuterForGeneratedObjects,
+					.ItemBuiltData = BuildOutput.PaletteBuiltData.ItemBuiltData.View().FilterByBasePath(ItemPath),
+					.Quality = Params.Collection->GetQuality(),
+					.AssemblyInput = ItemAssemblyInput,
+					.AssemblyParameters = Params.AssemblyParameters.FilterByBasePath(ItemPath)
+				};
+
 				FMetaHumanAssemblyOutput ItemAssemblyOutput;
-				ItemPipeline->AssembleItemSynchronous(
-					ItemPath,
-					// Sub-item selections not supported yet
-					TArray<FMetaHumanPipelineSlotSelectionData>(),
-					BuildOutput.PaletteBuiltData,
-					ItemAssemblyInput,
-					OuterForGeneratedObjects,
-					ItemAssemblyOutput);
+				ItemPipeline->AssembleItemSynchronous(ItemParams, ItemAssemblyOutput);
 
 				if (const FMetaHumanOutfitPipelineAssemblyOutput* OutfitAssemblyOutput = ItemAssemblyOutput.PipelineAssemblyOutput.GetPtr<FMetaHumanOutfitPipelineAssemblyOutput>())
 				{
-					AssemblyStruct.ClothData.Add(*OutfitAssemblyOutput);
+					const int32 ClothDataIndex = AssemblyStruct.ClothData.Add(*OutfitAssemblyOutput);
 
 					AssemblyOutput.Metadata.Append(MoveTemp(ItemAssemblyOutput.Metadata));
+					AssemblyOutput.PostAssemblyParameters.Edit().Append(ItemAssemblyOutput.PostAssemblyParameters.Edit());
+					AssemblyOutput.PostAssemblyParameters.Edit().FindOrAdd(ItemPath).PipelineAssemblyOutputArrayIndex = ClothDataIndex;
+
+					// Support legacy item pipelines for now
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					AssemblyOutput.InstanceParameters.Append(MoveTemp(ItemAssemblyOutput.InstanceParameters));
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 		}
@@ -280,11 +355,13 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 
 	// Assemble Skeletal Mesh clothing
 	{
-		const TArray<FMetaHumanPaletteItemPath> ItemPaths = GetItemPaths("SkeletalMesh");
+		const TArray<FMetaHumanPaletteItemKey> ItemKeys = GetItemKeys(SkeletalMeshSlotName);
 
-		for (const FMetaHumanPaletteItemPath& ItemPath : ItemPaths)
+		for (const FMetaHumanPaletteItemKey& ItemKey : ItemKeys)
 		{
-			const FMetaHumanPipelineBuiltData* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.Find(ItemPath);
+			const FMetaHumanPaletteItemPath ItemPath(ItemKey);
+			
+			const FMetaHumanPipelineBuiltData* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.View().Find(ItemPath);
 
 			if (!BuildOutputForSlot)
 			{
@@ -299,33 +376,37 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 				}
 
 				const UMetaHumanItemPipeline* ItemPipeline = nullptr;
-				if (!Collection->TryResolveItemPipeline(ItemPath, ItemPipeline))
+				if (!Params.Collection->TryResolveItemPipeline(ItemPath, ItemPipeline))
 				{
 					ItemPipeline = GetDefault<UMetaHumanSkeletalMeshPipeline>();
 				}
 
-				FInstancedStruct ItemAssemblyInput;
-				FMetaHumanSkeletalMeshPipelineAssemblyInput& SkeletalMeshAssemblyInput = ItemAssemblyInput.InitializeAs<FMetaHumanSkeletalMeshPipelineAssemblyInput>();
-
 				// TODO: Check that slot and item struct types match
 
-				FMetaHumanAssemblyOutput ItemAssemblyOutput;
-				ItemPipeline->AssembleItemSynchronous(
-					ItemPath,
-					// Sub-item selections not supported yet
-					TArray<FMetaHumanPipelineSlotSelectionData>(),
-					BuildOutput.PaletteBuiltData,
-					ItemAssemblyInput,
-					OuterForGeneratedObjects,
-					ItemAssemblyOutput);
+				const UMetaHumanItemPipeline::FAssembleItemParams ItemParams
+				{
+					.BaseItemPath = ItemPath,
+					.OuterForGeneratedObjects = Params.OuterForGeneratedObjects,
+					.ItemBuiltData = BuildOutput.PaletteBuiltData.ItemBuiltData.View().FilterByBasePath(ItemPath),
+					.Quality = Params.Collection->GetQuality(),
+					.AssemblyParameters = Params.AssemblyParameters.FilterByBasePath(ItemPath)
+				};
 
+				FMetaHumanAssemblyOutput ItemAssemblyOutput;
+				ItemPipeline->AssembleItemSynchronous(ItemParams, ItemAssemblyOutput);
 
 				if (const FMetaHumanSkeletalMeshPipelineAssemblyOutput* SkeletalMeshAssemblyOutput = ItemAssemblyOutput.PipelineAssemblyOutput.GetPtr<FMetaHumanSkeletalMeshPipelineAssemblyOutput>())
 				{
-					AssemblyOutput.Metadata.Append(MoveTemp(ItemAssemblyOutput.Metadata));
-					AssemblyOutput.InstanceParameters.Append(MoveTemp(ItemAssemblyOutput.InstanceParameters));
+					const int32 SkeletalMeshDataIndex = AssemblyStruct.SkeletalMeshData.Add(*SkeletalMeshAssemblyOutput);
 
-					AssemblyStruct.SkeletalMeshData.Add(*SkeletalMeshAssemblyOutput);
+					AssemblyOutput.Metadata.Append(MoveTemp(ItemAssemblyOutput.Metadata));
+					AssemblyOutput.PostAssemblyParameters.Edit().Append(ItemAssemblyOutput.PostAssemblyParameters.Edit());
+					AssemblyOutput.PostAssemblyParameters.Edit().FindOrAdd(ItemPath).PipelineAssemblyOutputArrayIndex = SkeletalMeshDataIndex;
+
+					// Support legacy item pipelines for now
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					AssemblyOutput.InstanceParameters.Append(MoveTemp(ItemAssemblyOutput.InstanceParameters));
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 		}

@@ -230,36 +230,36 @@ void FMetaHumanMaterialBakingOptions::RefreshTextureResolutionsOverrides()
 
 UMetaHumanDefaultEditorPipelineBase::UMetaHumanDefaultEditorPipelineBase()
 {
-	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
+	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification", /*bTransient*/ true);
 	Specification->BuildInputStruct = FMetaHumanBuildInputBase::StaticStruct();
 
 	{
-		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd("Hair");
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Hair);
 		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
 	}
 
 	{
-		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd("Eyebrows");
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Eyebrows);
 		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
 	}
 
 	{
-		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd("Beard");
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Beard);
 		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
 	}
 		
 	{
-		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd("Mustache");
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Mustache);
 		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
 	}
 		
 	{
-		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd("Eyelashes");
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Eyelashes);
 		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
 	}
 				
 	{
-		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd("Peachfuzz");
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Peachfuzz);
 		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
 	}
 
@@ -267,15 +267,9 @@ UMetaHumanDefaultEditorPipelineBase::UMetaHumanDefaultEditorPipelineBase()
 	BodySkeleton = FSoftObjectPath(FMetaHumanCommonDataUtils::GetCharacterPluginBodySkeletonPath());
 }
 
-void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
-	TNotNull<const UMetaHumanCollection*> CharacterPalette,
-	TNotNull<UObject*> OuterForGeneratedAssets,
-	const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
-	const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
-	const FInstancedStruct& BuildInput,
-	const FOnBuildComplete& OnComplete) const
+void UMetaHumanDefaultEditorPipelineBase::BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const
 {
-	const EMetaHumanCharacterPaletteBuildQuality Quality = CharacterPalette->GetQuality();
+	const EMetaHumanCharacterPaletteBuildQuality Quality = Params.Collection->GetQuality();
 
 	const FText SlowTaskMessage = Quality == EMetaHumanCharacterPaletteBuildQuality::Preview
 		? LOCTEXT("BuildSlowTaskMessage_Preview", "Assembling Character for preview...")
@@ -283,7 +277,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 	FScopedSlowTask SlowTask(1, SlowTaskMessage);
 	SlowTask.MakeDialog();
 
-	check(CharacterPalette->GetEditorPipeline() == this);
+	check(Params.Collection->GetEditorPipeline() == this);
 
 	// Some UObjects generated during the build are only referenced from the built data, and during
 	// texture baking we force garbage collection to save memory, so the built data is temporarily 
@@ -301,14 +295,14 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 	FMetaHumanBuildInputBase Input;
 	{
-		const FMetaHumanBuildInputBase* InputPtr = BuildInput.GetPtr<FMetaHumanBuildInputBase>();
+		const FMetaHumanBuildInputBase* InputPtr = Params.BuildInput.GetPtr<FMetaHumanBuildInputBase>();
 		if (InputPtr)
 		{
 			Input = *InputPtr;
 		}
 	}
 
-	if (!CharacterPalette->GetPipeline()->GetSpecification()->IsValid())
+	if (!Params.Collection->GetPipeline()->GetSpecification()->IsValid())
 	{
 		FMessageLog(UE::MetaHuman::MessageLogName).Error()
 			->AddToken(FTextToken::Create(LOCTEXT("PipelineSpecInvalid", "The MetaHuman Character Pipeline's specification is invalid. This usually means there's an issue with the configuration of the pipeline slots.")));
@@ -344,7 +338,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 	TMap<FMetaHumanPaletteItemKey, FCharacterPipelineData>& CharacterPipelineData = CharacterPipelineDataMap->Map;
 	const bool bCanResizeOutfits = CanResizeOutfits();
 
-	for (const FMetaHumanCharacterPaletteItem& Item : CharacterPalette->GetItems())
+	for (const FMetaHumanCharacterPaletteItem& Item : Params.Collection->GetItems())
 	{
 		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
 		const FMetaHumanPaletteItemKey ItemKey(Item.GetItemKey());
@@ -354,7 +348,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 		if (Item.SlotName != UE::MetaHuman::CharacterPipelineSlots::Character
 			|| !Character
-			|| SortedItemsToExclude.Contains(ItemPath))
+			|| Params.SortedItemsToExclude.Contains(ItemPath))
 		{
 			continue;
 		}
@@ -403,7 +397,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 			};
 
 			FMetaHumanCharacterGeneratedAssets GeneratedAssets;
-			if (MetaHumanCharacterEditorSubsystem->TryGenerateCharacterAssets(Character, OuterForGeneratedAssets, Options, GeneratedAssets))
+			if (MetaHumanCharacterEditorSubsystem->TryGenerateCharacterAssets(Character, Params.OuterForGeneratedAssets, Options, GeneratedAssets))
 			{
 				FCharacterPipelineData& PipelineData = CharacterPipelineData.Add(ItemKey);
 				PipelineData.FaceMesh = GeneratedAssets.FaceMesh;
@@ -430,8 +424,8 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 				PipelineData.FaceMaterialChangesPerLOD.AddZeroed(PipelineData.FaceMesh->GetLODNum());
 
-				TNotNull<USkeleton*> GeneratedFaceSkeleton = GenerateSkeleton(GeneratedAssets, FaceSkeleton.LoadSynchronous(), TEXT("Face"), OuterForGeneratedAssets);
-				TNotNull<USkeleton*> GeneratedBodySkeleton = GenerateSkeleton(GeneratedAssets, BodySkeleton.LoadSynchronous(), TEXT("Body"), OuterForGeneratedAssets);
+				TNotNull<USkeleton*> GeneratedFaceSkeleton = GenerateSkeleton(GeneratedAssets, FaceSkeleton.LoadSynchronous(), TEXT("Face"), Params.OuterForGeneratedAssets);
+				TNotNull<USkeleton*> GeneratedBodySkeleton = GenerateSkeleton(GeneratedAssets, BodySkeleton.LoadSynchronous(), TEXT("Body"), Params.OuterForGeneratedAssets);
 
 				GeneratedAssets.FaceMesh->SetSkeleton(GeneratedFaceSkeleton);
 				GeneratedAssets.BodyMesh->SetSkeleton(GeneratedBodySkeleton);
@@ -494,20 +488,20 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		}
 	}
 
-	const FString TextureOutputFolder = FPackageName::GetLongPackagePath(CharacterPalette->GetUnpackFolder() / TEXT("Textures"));
+	const FString TextureOutputFolder = FPackageName::GetLongPackagePath(Params.Collection->GetUnpackFolder() / TEXT("Textures"));
 
 	ProcessGroomAndClothSlots(
-		CharacterPalette,
+		Params.Collection,
 		*BuiltData,
-		SortedPinnedSlotSelections,
-		SortedItemsToExclude,
+		Params.SortedPinnedSlotSelections,
+		Params.SortedItemsToExclude,
 		Quality,
-		OuterForGeneratedAssets,
+		Params.OuterForGeneratedAssets,
 		TextureOutputFolder,
 		CharacterPipelineData);
 
 	// Process Character slots
-	for (const FMetaHumanCharacterPaletteItem& Item : CharacterPalette->GetItems())
+	for (const FMetaHumanCharacterPaletteItem& Item : Params.Collection->GetItems())
 	{
 		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
 		const FMetaHumanPaletteItemKey ItemKey(Item.GetItemKey());
@@ -515,7 +509,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 		if (Item.SlotName == NAME_None
 			|| !PrincipalAsset
-			|| SortedItemsToExclude.Contains(ItemPath))
+			|| Params.SortedItemsToExclude.Contains(ItemPath))
 		{
 			continue;
 		}
@@ -597,7 +591,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 					}
 				}
 
-				auto TryRemoveHiddenGeometry = [&OnComplete](
+				auto TryRemoveHiddenGeometry = [&OnComplete = OnComplete](
 					USkeletalMesh* Mesh,
 					const TArray<UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture>& HiddenFaceMaps,
 					TConstArrayView<FName> MaterialSlotsToProcess)
@@ -691,7 +685,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 				if (bBakeMaterials)
 				{
-					if (!ProcessBakedMaterials(TextureOutputFolder, *BuiltData, GeneratedAssets, OuterForGeneratedAssets, PipelineData))
+					if (!ProcessBakedMaterials(TextureOutputFolder, *BuiltData, GeneratedAssets, Params.OuterForGeneratedAssets, PipelineData))
 					{
 						OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 						return;
@@ -737,7 +731,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 						UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 							BodyPostProcessAnimBP,
 							GeneratedAssets.BodyMesh,
-							OuterForGeneratedAssets,
+							Params.OuterForGeneratedAssets,
 							BodyProperties.BodyRigLogicUnpackProperties.bUnpackFingerHalfRotationsToControlRig,
 							HalfRotationSolvers,
 							OutGeneratedRigLogicAssets
@@ -758,7 +752,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 							BodyPostProcessAnimBP,
 							GeneratedAssets.BodyMesh,
 							BodyProperties.BodyRigLogicUnpackProperties.ControlRig,
-							OuterForGeneratedAssets,
+							Params.OuterForGeneratedAssets,
 							BodyProperties.BodyRigLogicUnpackProperties.bUnpackFingerHalfRotationsToControlRig,
 							HalfRotationSolvers
 						);
@@ -796,7 +790,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 			if (BuildOutput.IsValid())
 			{
-				BuiltData->PaletteBuiltData.ItemBuiltData.Add(FMetaHumanPaletteItemPath(Item.GetItemKey()), MoveTemp(ItemBuiltData));
+				BuiltData->PaletteBuiltData.ItemBuiltData.Edit().Add(FMetaHumanPaletteItemPath(Item.GetItemKey()), MoveTemp(ItemBuiltData));
 			}
 		}
 	}
@@ -828,7 +822,7 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 			Algo::Transform(GeneratedAssets.Metadata, GCGuardObjects, &FMetaHumanGeneratedAssetMetadata::Object);
 
 			// Add any built data that have been created up to this point
-			for (const TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& ItemBuildDataPair : BuiltData.PaletteBuiltData.ItemBuiltData)
+			for (const FMetaHumanPipelineBuiltDataCollectionPair& ItemBuildDataPair : BuiltData.PaletteBuiltData.ItemBuiltData.View().SortedElements)
 			{
 				if (const FMetaHumanOutfitPipelineBuildOutput* OutfitOutputStruct = ItemBuildDataPair.Value.BuildOutput.GetPtr<FMetaHumanOutfitPipelineBuildOutput>())
 				{
@@ -1011,8 +1005,8 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 	TNotNull<const UMetaHumanCollection*> CharacterCollection, 
 	FMetaHumanCollectionBuiltData& BuiltData,
-	const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
-	const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
+	TConstArrayView<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+	TConstArrayView<FMetaHumanPaletteItemPath> SortedItemsToExclude,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
 	TNotNull<UObject*> OuterForGeneratedAssets,
 	const FString& TextureOutputFolder,
@@ -1196,28 +1190,29 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 
 			GroomBuildInput.FaceLODs = LODProperties.FaceLODs;
 
-			FMetaHumanPaletteBuildCacheEntry BuildCache;// TODO = CharacterCollection->ItemBuildCache.FindOrAdd(ItemPath);
 			FMetaHumanPaletteBuiltData ItemBuiltData;
 
 			const TArrayView<const FMetaHumanPinnedSlotSelection> PinnedSlotSelectionsForItem = 
 				UMetaHumanCharacterPipeline::FilterPinnedSlotSelectionsToItem(SortedPinnedSlotSelections, ItemPath);
 
 			const TArrayView<const FMetaHumanPaletteItemPath> ItemsToExcludeForItem = UMetaHumanCharacterPipeline::FilterItemPaths(SortedItemsToExclude, ItemPath);
+			
+			const UMetaHumanItemEditorPipeline::FBuildItemParams ItemParams
+			{
+				.ItemPath = ItemPath,
+				.WardrobeItem = Item.WardrobeItem,
+				.Quality = Quality,
+				.OuterForGeneratedObjects = OuterForGeneratedAssets,
+				.BuildInput = BuildInput,
+				.SortedPinnedSlotSelections = PinnedSlotSelectionsForItem,
+				.SortedItemsToExclude = ItemsToExcludeForItem
+			};
 
-			ItemEditorPipeline->BuildItemSynchronous(
-				ItemPath,
-				Item.WardrobeItem,
-				BuildInput,
-				PinnedSlotSelectionsForItem,
-				ItemsToExcludeForItem,
-				BuildCache,
-				Quality,
-				OuterForGeneratedAssets,
-				ItemBuiltData);
+			ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
 
 			if (ItemBuiltData.ContainsOnlyValidBuildOutputForItem(ItemPath))
 			{
-				if (!ItemBuiltData.ItemBuiltData[ItemPath].BuildOutput.GetScriptStruct()->IsChildOf(ItemOutputStruct))
+				if (!ItemBuiltData.ItemBuiltData.View()[ItemPath].BuildOutput.GetScriptStruct()->IsChildOf(ItemOutputStruct))
 				{
 					// The item produced a struct that isn't compatible with the struct its 
 					// specification said it would produce.
@@ -1238,7 +1233,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					if (bGenerateFollicleMaps
 						&& FollicleChannelMapping.Contains(Item.SlotName))
 					{
-						const FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = BuiltData.PaletteBuiltData.ItemBuiltData[ItemPath].BuildOutput.Get<FMetaHumanGroomPipelineBuildOutput>();
+						const FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = BuiltData.PaletteBuiltData.ItemBuiltData.View()[ItemPath].BuildOutput.Get<FMetaHumanGroomPipelineBuildOutput>();
 
 						UGroomAsset* Groom = nullptr;
 						if (GroomBuildOutput.Bindings.Num() > 0
@@ -1267,7 +1262,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 								PinnedBakedGroomMaterialArray,
 								PinnedBakedGroomLODToMaterial,
 								Item.SlotName,
-								PinnedItem->InstanceParameters,
+								PinnedItem->AssemblyParameters,
 								bHideHair,
 								FirstLODBaked);
 
@@ -1314,7 +1309,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 									FaceMaterials,
 									LODToMaterial,
 									Item.SlotName,
-									PinnedItem->InstanceParameters,
+									PinnedItem->AssemblyParameters,
 									bHideHair,
 									FirstLODBaked);
 
@@ -1354,176 +1349,92 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 				continue;
 			}
 
-			// Generate a fitted version of this cloth for each Character
-			for (TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
+			const TArrayView<const FMetaHumanPinnedSlotSelection> PinnedSlotSelectionsForItem = 
+				UMetaHumanCharacterPipeline::FilterPinnedSlotSelectionsToItem(SortedPinnedSlotSelections, ItemPath);
+
+			const TArrayView<const FMetaHumanPaletteItemPath> ItemsToExcludeForItem = UMetaHumanCharacterPipeline::FilterItemPaths(SortedItemsToExclude, ItemPath);
+
+			FInstancedStruct BuildInput;
+			FMetaHumanOutfitPipelineBuildInput& OutfitBuildInput = BuildInput.InitializeAs<FMetaHumanOutfitPipelineBuildInput>();
 			{
-				FName AutoSelectedSourceSize;
-				TArray<FName> AvailableSourceSizes;
-
-				// Try to fit this cloth to the Character's body
-				UChaosOutfitAsset* ClothForCharacter = nullptr;
-				if (bCanResizeOutfits
-					&& Pair.Value.MergedHeadAndBody)
+				if (bCanResizeOutfits)
 				{
-					UChaosOutfitAsset* FittedOutfit = NewObject<UChaosOutfitAsset>(OuterForGeneratedAssets);
-					FittedOutfit->SetDataflow(CostumeProperties.OutfitResizeDataflowAsset);
-
-					FDataflowVariableOverrides& FittedOutfitVariableOverrides = FittedOutfit->GetDataflowInstance().GetVariableOverrides();
-
-					FittedOutfitVariableOverrides.OverrideVariableObject(UE::MetaHuman::Private::OutfitResize_TargetBodyPropertyName, Pair.Value.MergedHeadAndBody);
-					FittedOutfitVariableOverrides.OverrideVariableObject(UE::MetaHuman::Private::OutfitResize_ResizableOutfitPropertyName, ClothAsset);
-
-					FittedOutfitVariableOverrides.OverrideVariableBool("TransferSkinWeights", Pair.Value.bTransferSkinWeights);
-					FittedOutfitVariableOverrides.OverrideVariableBool("GenerateLOD0Only", !Pair.Value.bTransferSkinWeights);
-					FittedOutfitVariableOverrides.OverrideVariableBool("StripSimMesh", Pair.Value.bStripSimMesh);
-			
-					
-					const FMetaHumanPinnedSlotSelection* PinnedSelection = nullptr;
-					if (FMetaHumanPinnedSlotSelection::TryGetPinnedItem(SortedPinnedSlotSelections, ItemPath, PinnedSelection))
-					{
-						auto OverrideBoolVariable = [PinnedSelection, &FittedOutfitVariableOverrides](const FName& VariableName)
-						{
-							TValueOrError<bool, EPropertyBagResult> Value = PinnedSelection->InstanceParameters.GetValueBool(VariableName);
-							if (Value.HasValue())
-							{
-								FittedOutfitVariableOverrides.OverrideVariableBool(VariableName, Value.GetValue());
-							}
-						};
-
-						OverrideBoolVariable(TEXT("PruneSkinWeights"));
-						OverrideBoolVariable(TEXT("RelaxSkinWeights"));
-						OverrideBoolVariable(TEXT("HammerSkinWeights"));
-						OverrideBoolVariable(TEXT("ClampSkinWeights"));
-						OverrideBoolVariable(TEXT("NormalizeSkinWeights"));
-						OverrideBoolVariable(TEXT("ResizeUVs"));
-						OverrideBoolVariable(TEXT("CustomRegionResizing"));
-												
-						{
-							// Important: Result must be stored in a local variable here to keep 
-							// the FString alive.
-							//
-							// Chaining TryGetValue directly onto GetValueString will result in the
-							// FString being deleted and a dangling pointer being returned.
-							TValueOrError<FString, EPropertyBagResult> Result = PinnedSelection->InstanceParameters.GetValueString("SourceSizeOverride");
-							const FString* VarPtr = Result.TryGetValue();
-							if (VarPtr != nullptr)
-							{
-								FittedOutfitVariableOverrides.OverrideVariableName("OverrideBodySizeName", **VarPtr);
-							}
-						}
-					}
-
-					FittedOutfit->GetDataflowInstance().UpdateOwnerAsset(true);
-
-					{
-						const UE::Chaos::OutfitAsset::FCollectionOutfitConstFacade OutfitFacade(ClothAsset->GetOutfitCollection());
-						if (OutfitFacade.IsValid())
-						{
-							const int32 ClosestBodySize = OutfitFacade.FindClosestBodySize(*Pair.Value.MergedHeadAndBody);
-							AutoSelectedSourceSize = *OutfitFacade.GetBodySizeName(ClosestBodySize);
-						}
-
-						for (int32 BodySizeIndex = 0; BodySizeIndex < OutfitFacade.GetNumBodySizes(); BodySizeIndex++)
-						{
-							AvailableSourceSizes.Add(*OutfitFacade.GetBodySizeName(BodySizeIndex));
-						}
-					}
-
-					ClothForCharacter = FittedOutfit;
+					OutfitBuildInput.OutfitResizeDataflowAsset = CostumeProperties.OutfitResizeDataflowAsset;
 				}
 
-				if (!ClothForCharacter)
+				OutfitBuildInput.TargetBodyPropertyName = UE::MetaHuman::Private::OutfitResize_TargetBodyPropertyName;
+				OutfitBuildInput.ResizableOutfitPropertyName = UE::MetaHuman::Private::OutfitResize_ResizableOutfitPropertyName;
+
+				OutfitBuildInput.CharacterData.Reserve(CharacterPipelineData.Num());
+				for (TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
 				{
-					// Failed to fit the cloth, so pass through the original cloth -- it may not need fitting
-					ClothForCharacter = ClothAsset;
-				}
-
-				FMetaHumanOutfitGeneratedAssets* OutfitGeneratedAssets = nullptr;
-
-				if (Quality == EMetaHumanCharacterPaletteBuildQuality::Production)
-				{
-					USkeletalMesh* SkeletalMesh = NewObject<USkeletalMesh>(OuterForGeneratedAssets);
-
-					// For Production quality, we bake to meshes, because Outfits can't yet be cooked
-					if (ClothForCharacter->ExportToSkeletalMesh(*SkeletalMesh))
-					{
-						SkeletalMesh->SetSkeleton(Pair.Value.BodyMesh->GetSkeleton());
-
-						OutfitGeneratedAssets = &OutfitOutputStruct.CharacterAssets.Add(Pair.Key);
-						OutfitGeneratedAssets->OutfitMesh = SkeletalMesh;
-					}
-				}
-				else
-				{
-					OutfitGeneratedAssets = &OutfitOutputStruct.CharacterAssets.Add(Pair.Key);
-					OutfitGeneratedAssets->Outfit = ClothForCharacter;
-					OutfitGeneratedAssets->CombinedBodyMesh = Pair.Value.MergedHeadAndBody;
-				}
-
-				if (OutfitGeneratedAssets)
-				{
-					OutfitGeneratedAssets->AvailableSourceSizes = AvailableSourceSizes;
-					OutfitGeneratedAssets->AutoSelectedSourceSize = AutoSelectedSourceSize;
-
-					if (const UMetaHumanOutfitEditorPipeline* OutfitEditorPipeline = Cast<UMetaHumanOutfitEditorPipeline>(ItemEditorPipeline))
-					{
-						// When we move this code to the outfit editor pipeline, Head/BodyHiddenFaceMap should come from the build output,
-						// and could be different per character, as it will eventually depend on the body measurements.
-
-						if (FMetaHumanPinnedSlotSelection::IsItemPinned(SortedPinnedSlotSelections, ItemPath))
+					OutfitBuildInput.CharacterData.Add(Pair.Key,
+						FMetaHumanOutfitPipelineBuildCharacterData
 						{
-							if (OutfitEditorPipeline->HeadHiddenFaceMapTexture.Texture)
-							{
-								if (OutfitEditorPipeline->HeadHiddenFaceMapTexture.Texture->Source.IsValid())
-								{
-									Pair.Value.HeadHiddenFaceMaps.Add(OutfitEditorPipeline->HeadHiddenFaceMapTexture);
-									if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
-									{
-										// Set the hidden face mask for the preview only
-										OutfitGeneratedAssets->HeadHiddenFaceMap = OutfitEditorPipeline->HeadHiddenFaceMapTexture;
-									}
-								}
-								else
-								{
-									UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Warning, "Hidden face map {Texture} from Wardrobe Item {WardrobeItem} has no source data and can't be used",
-										OutfitEditorPipeline->HeadHiddenFaceMapTexture.Texture->GetPathName(), Item.WardrobeItem->GetPathName());
-								}
-							}
-						
-							if (OutfitEditorPipeline->BodyHiddenFaceMapTexture.Texture)
-							{
-								if (OutfitEditorPipeline->BodyHiddenFaceMapTexture.Texture->Source.IsValid())
-								{
-									Pair.Value.BodyHiddenFaceMaps.Add(OutfitEditorPipeline->BodyHiddenFaceMapTexture);
-									if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
-									{
-										// Set the hidden face mask for the preview only
-										OutfitGeneratedAssets->BodyHiddenFaceMap = OutfitEditorPipeline->BodyHiddenFaceMapTexture;
-									}
-								}
-								else
-								{
-									UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Warning, "Hidden face map {Texture} from Wardrobe Item {WardrobeItem} has no source data and can't be used",
-										OutfitEditorPipeline->BodyHiddenFaceMapTexture.Texture->GetPathName(), Item.WardrobeItem->GetPathName());
-								}
-							}
-						}
-					}
+							.MergedHeadAndBody = Pair.Value.MergedHeadAndBody,
+							.bTransferSkinWeights = Pair.Value.bTransferSkinWeights,
+							.bGenerateLOD0Only = !Pair.Value.bTransferSkinWeights,
+							.bStripSimMesh = Pair.Value.bStripSimMesh,
+							.SkeletonForOutputMesh = Pair.Value.BodyMesh->GetSkeleton()
+						});
 				}
 			}
 
-			FMetaHumanPipelineBuiltData& ItemBuildOutput = BuiltData.PaletteBuiltData.ItemBuiltData.Add(FMetaHumanPaletteItemPath(Item.GetItemKey()));
-			ItemBuildOutput.SlotName = Item.SlotName;
-			ItemBuildOutput.BuildOutput = MoveTemp(PartOutput);
+			const UMetaHumanItemEditorPipeline::FBuildItemParams ItemParams
+			{
+				.ItemPath = ItemPath,
+				.WardrobeItem = Item.WardrobeItem,
+				.Quality = Quality,
+				.OuterForGeneratedObjects = OuterForGeneratedAssets,
+				.BuildInput = BuildInput,
+				.SortedPinnedSlotSelections = PinnedSlotSelectionsForItem,
+				.SortedItemsToExclude = ItemsToExcludeForItem
+			};
+
+			FMetaHumanPaletteBuiltData ItemBuiltData;
+			ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
+			
+			if (ItemBuiltData.ContainsOnlyValidBuildOutputForItem(ItemPath))
+			{
+				// When building for production quality, hidden face maps will be baked onto the mesh
+				if (Quality == EMetaHumanCharacterPaletteBuildQuality::Production
+					&& FMetaHumanPinnedSlotSelection::IsItemPinned(SortedPinnedSlotSelections, ItemPath))
+				{
+					FInstancedStruct& ItemBuildOutput = ItemBuiltData.ItemBuiltData.MutableView()[ItemPath].BuildOutput;
+					FMetaHumanOutfitPipelineBuildOutput* OutfitBuildOutput = ItemBuildOutput.GetMutablePtr<FMetaHumanOutfitPipelineBuildOutput>();
+					if (OutfitBuildOutput)
+					{
+						for (TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
+						{
+							if (FMetaHumanOutfitGeneratedAssets* OutfitGeneratedAssets = OutfitBuildOutput->CharacterAssets.Find(Pair.Key))
+							{
+								if (OutfitGeneratedAssets->HeadHiddenFaceMap.Texture)
+								{
+									Pair.Value.HeadHiddenFaceMaps.Add(OutfitGeneratedAssets->HeadHiddenFaceMap);
+										
+									// Remove this map from the build output because it will be
+									// baked onto the mesh and will have no purpose after this.
+									OutfitGeneratedAssets->HeadHiddenFaceMap.Texture = nullptr;
+								}
+								
+								if (OutfitGeneratedAssets->BodyHiddenFaceMap.Texture)
+								{
+									Pair.Value.BodyHiddenFaceMaps.Add(OutfitGeneratedAssets->BodyHiddenFaceMap);
+										
+									// Remove this map from the build output because it will be
+									// baked onto the mesh and will have no purpose after this.
+									OutfitGeneratedAssets->BodyHiddenFaceMap.Texture = nullptr;
+								}
+							}
+						}
+					}
+				}
+
+				BuiltData.PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
+			}
 		}
 		else if (USkeletalMesh* MeshAsset = Cast<USkeletalMesh>(PrincipalAsset))
 		{
-			// Handle hidden face maps, etc, for skeletal mesh clothing. In future this will be done by the Skeletal Mesh Pipeline.
-
-			FInstancedStruct PartOutput;
-			FMetaHumanSkeletalMeshPipelineBuildOutput& SkelMeshOutputStruct = PartOutput.InitializeAs<FMetaHumanSkeletalMeshPipelineBuildOutput>();
-			SkelMeshOutputStruct.Mesh = MeshAsset;
-
 			if (!ItemPipeline)
 			{
 				ItemPipeline = GetDefault<UMetaHumanSkeletalMeshPipeline>();
@@ -1535,63 +1446,59 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 				// Can't build this item without an editor pipeline
 				UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to build item containing {PrincipalAsset}: No item editor pipeline found for {ItemPipeline}", 
 					GetFullNameSafe(PrincipalAsset), GetFullNameSafe(ItemPipeline));
-
 				continue;
 			}
 
-			if (const UMetaHumanSkeletalMeshEditorPipeline* SkelMeshEditorPipeline = Cast<UMetaHumanSkeletalMeshEditorPipeline>(ItemEditorPipeline))
+			const TArrayView<const FMetaHumanPinnedSlotSelection> PinnedSlotSelectionsForItem = 
+				UMetaHumanCharacterPipeline::FilterPinnedSlotSelectionsToItem(SortedPinnedSlotSelections, ItemPath);
+
+			const TArrayView<const FMetaHumanPaletteItemPath> ItemsToExcludeForItem = UMetaHumanCharacterPipeline::FilterItemPaths(SortedItemsToExclude, ItemPath);
+
+			const UMetaHumanItemEditorPipeline::FBuildItemParams ItemParams
 			{
-				if (FMetaHumanPinnedSlotSelection::IsItemPinned(SortedPinnedSlotSelections, ItemPath))
+				.ItemPath = ItemPath,
+				.WardrobeItem = Item.WardrobeItem,
+				.Quality = Quality,
+				.OuterForGeneratedObjects = OuterForGeneratedAssets,
+				.SortedPinnedSlotSelections = PinnedSlotSelectionsForItem,
+				.SortedItemsToExclude = ItemsToExcludeForItem
+			};
+
+			FMetaHumanPaletteBuiltData ItemBuiltData;
+			ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
+
+			if (ItemBuiltData.ContainsOnlyValidBuildOutputForItem(ItemPath))
+			{
+				// When building for production quality, hidden face maps will be baked onto the mesh
+				if (Quality == EMetaHumanCharacterPaletteBuildQuality::Production
+					&& FMetaHumanPinnedSlotSelection::IsItemPinned(SortedPinnedSlotSelections, ItemPath))
 				{
-					if (SkelMeshEditorPipeline->HeadHiddenFaceMapTexture.Texture)
+					FInstancedStruct& ItemBuildOutput = ItemBuiltData.ItemBuiltData.MutableView()[ItemPath].BuildOutput;
+					FMetaHumanSkeletalMeshPipelineBuildOutput* SkelMeshBuildOutput = ItemBuildOutput.GetMutablePtr<FMetaHumanSkeletalMeshPipelineBuildOutput>();
+					if (SkelMeshBuildOutput)
 					{
-						if (SkelMeshEditorPipeline->HeadHiddenFaceMapTexture.Texture->Source.IsValid())
+						for (TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
 						{
-							for (TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
+							if (SkelMeshBuildOutput->HeadHiddenFaceMap.Texture)
 							{
-								Pair.Value.HeadHiddenFaceMaps.Add(SkelMeshEditorPipeline->HeadHiddenFaceMapTexture);
+								Pair.Value.HeadHiddenFaceMaps.Add(SkelMeshBuildOutput->HeadHiddenFaceMap);
 							}
+								
+							if (SkelMeshBuildOutput->BodyHiddenFaceMap.Texture)
+							{
+								Pair.Value.BodyHiddenFaceMaps.Add(SkelMeshBuildOutput->BodyHiddenFaceMap);
+							}
+						}
 
-							if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
-							{
-								// Set the hidden face mask for the preview only
-								SkelMeshOutputStruct.HeadHiddenFaceMap = SkelMeshEditorPipeline->HeadHiddenFaceMapTexture;
-							}
-						}
-						else
-						{
-							UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Warning, "Hidden face map {Texture} from Wardrobe Item {WardrobeItem} has no source data and can't be used",
-								SkelMeshEditorPipeline->HeadHiddenFaceMapTexture.Texture->GetPathName(), Item.WardrobeItem->GetPathName());
-						}
-					}
-
-					if (SkelMeshEditorPipeline->BodyHiddenFaceMapTexture.Texture)
-					{
-						if (SkelMeshEditorPipeline->BodyHiddenFaceMapTexture.Texture->Source.IsValid())
-						{
-							for (TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
-							{
-								Pair.Value.BodyHiddenFaceMaps.Add(SkelMeshEditorPipeline->BodyHiddenFaceMapTexture);
-							}
-
-							if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
-							{
-								// Set the hidden face mask for the preview only
-								SkelMeshOutputStruct.BodyHiddenFaceMap = SkelMeshEditorPipeline->BodyHiddenFaceMapTexture;
-							}
-						}
-						else
-						{
-							UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Warning, "Hidden face map {Texture} from Wardrobe Item {WardrobeItem} has no source data and can't be used",
-								SkelMeshEditorPipeline->BodyHiddenFaceMapTexture.Texture->GetPathName(), Item.WardrobeItem->GetPathName());
-						}
+						// Remove these maps from the build output because they'll be baked onto 
+						// the mesh and will have no purpose after this.
+						SkelMeshBuildOutput->HeadHiddenFaceMap.Texture = nullptr;
+						SkelMeshBuildOutput->BodyHiddenFaceMap.Texture = nullptr;
 					}
 				}
-			}
 
-			FMetaHumanPipelineBuiltData& ItemBuildOutput = BuiltData.PaletteBuiltData.ItemBuiltData.Add(FMetaHumanPaletteItemPath(Item.GetItemKey()));
-			ItemBuildOutput.SlotName = Item.SlotName;
-			ItemBuildOutput.BuildOutput = MoveTemp(PartOutput);
+				BuiltData.PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
+			}
 		}
 	}
 
@@ -1873,7 +1780,7 @@ void UMetaHumanDefaultEditorPipelineBase::UnpackCollectionAssets(
 	// assets to the same path.
 	TSet<FString> UnpackedAssetPaths;
 
-	for (TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& Item : CollectionBuiltData.PaletteBuiltData.ItemBuiltData)
+	for (const FMetaHumanPipelineBuiltDataCollectionPair& Item : CollectionBuiltData.PaletteBuiltData.ItemBuiltData.View().SortedElements)
 	{
 		// Only process items directly owned by the collection, i.e. not sub-items
 		if (!Item.Key.IsDirectChildPathOf(FMetaHumanPaletteItemPath::Collection))
@@ -1994,7 +1901,7 @@ void UMetaHumanDefaultEditorPipelineBase::UnpackCollectionAssets(
 					ResolvedItem.WardrobeItem,
 					Item.Key,
 					// TODO: Filter this to just the built data belonging to this item and its sub-items
-					CollectionBuiltData.PaletteBuiltData.ItemBuiltData,
+					CollectionBuiltData.PaletteBuiltData.ItemBuiltData.MutableView(),
 					UnpackFolder,
 					FTryUnpackObjectDelegate::CreateWeakLambda(this, 
 						[this, Collection, &UnpackedAssetPaths](TNotNull<UObject*> Object, FString& InOutAssetPath)

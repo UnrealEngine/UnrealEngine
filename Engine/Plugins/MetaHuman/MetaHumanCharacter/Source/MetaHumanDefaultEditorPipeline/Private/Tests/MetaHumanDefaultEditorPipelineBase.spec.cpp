@@ -148,32 +148,34 @@ void FMetaHumanDefaultEditorPipelineBaseTest::Define()
 			// Guard transient objects from GC since texture baking triggers GC
 			TGCObjectsScopeGuard<UObject> GCGuard({ Collection, GeneratedOuter });
 
-			CollectionPipeline->GetEditorPipeline()->BuildCollection(
-				Collection,
-				GeneratedOuter,
-				Collection->GetDefaultInstance()->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty),
-				TArray<FMetaHumanPaletteItemPath>(),
-				FInstancedStruct(),
-				UMetaHumanDefaultEditorPipelineBase::FOnBuildComplete::CreateLambda(
-					[this, CollectionPipeline](EMetaHumanBuildStatus BuildStatus, TSharedPtr<FMetaHumanCollectionBuiltData> BuiltData)
+			const TArray<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections = Collection->GetDefaultInstance()->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty);
+			const UMetaHumanCollectionEditorPipeline::FBuildCollectionParams Params
+			{
+				.Collection = Collection,
+				.OuterForGeneratedAssets = GeneratedOuter,
+				.SortedPinnedSlotSelections = SortedPinnedSlotSelections
+			};
+
+			const UMetaHumanCollectionEditorPipeline::FOnBuildComplete OnBuildCollectionComplete = UMetaHumanDefaultEditorPipelineBase::FOnBuildComplete::CreateLambda(
+				[this, CollectionPipeline](EMetaHumanBuildStatus BuildStatus, TSharedPtr<FMetaHumanCollectionBuiltData> BuiltData)
+				{
+					TestEqual(TEXT("Character built successful"), BuildStatus, EMetaHumanBuildStatus::Succeeded);
+
+					bool bCharacterPartOutputFound = false;
+					for (const FMetaHumanPipelineBuiltDataCollectionPair& ItemBuildDataPair : BuiltData->PaletteBuiltData.ItemBuiltData.View().SortedElements)
 					{
-						TestEqual(TEXT("Character built successful"), BuildStatus, EMetaHumanBuildStatus::Succeeded);
-
-						bool bCharacterPartOutputFound = false;
-						for (const TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& ItemBuildDataPair : BuiltData->PaletteBuiltData.ItemBuiltData)
+						if (const FMetaHumanCharacterPartOutput* CharacterPartOutput = ItemBuildDataPair.Value.BuildOutput.GetPtr<FMetaHumanCharacterPartOutput>())
 						{
-							if (const FMetaHumanCharacterPartOutput* CharacterPartOutput = ItemBuildDataPair.Value.BuildOutput.GetPtr<FMetaHumanCharacterPartOutput>())
-							{
-								bCharacterPartOutputFound = true;
-								ValidateCharacterPartOutput(*CharacterPartOutput, CastChecked<UMetaHumanDefaultEditorPipelineBase>(CollectionPipeline->GetEditorPipeline()));
-							}
-
+							bCharacterPartOutputFound = true;
+							ValidateCharacterPartOutput(*CharacterPartOutput, CastChecked<UMetaHumanDefaultEditorPipelineBase>(CollectionPipeline->GetEditorPipeline()));
 						}
 
-						TestTrue(TEXT("Build output contains Character Part"), bCharacterPartOutputFound);
+					}
 
-					}));
+					TestTrue(TEXT("Build output contains Character Part"), bCharacterPartOutputFound);
+				});
 
+			CollectionPipeline->GetEditorPipeline()->BuildCollection(Params, OnBuildCollectionComplete);
 		});
 }
 

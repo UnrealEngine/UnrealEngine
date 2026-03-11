@@ -305,12 +305,17 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingInstanceParamete
 	const FMetaHumanPaletteEditorItemInstanceParameters& EditedParameters = InstanceParameterWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items[*ArrayIndexPtr];
 	
 	// TODO: Override only the property that has changed
-	PreviewInstance->OverrideInstanceParameters(EditedParameters.ItemPath, EditedParameters.InstanceParameters);
+	const EMetaHumanInstanceParameterOverrideResult OverrideResult = PreviewInstance->OverrideInstanceParameters(EditedParameters.ItemPath, EditedParameters.InstanceParameters);
 	bInstanceHasUnappliedEdits = true;
 
 	if (!IsCollectionEditable() && bShouldAutoApplyInstanceEdits)
 	{
 		ApplyEditsToAsset();
+	}
+
+	if (EnumHasAnyFlags(OverrideResult, EMetaHumanInstanceParameterOverrideResult::ReassemblyRequiredToApplyNewParameters))
+	{
+		UpdatePreview();
 	}
 }
 
@@ -676,12 +681,19 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMet
 
 	// Populate instance parameter details view
 	{
-		for (const TPair<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& Pair : PreviewInstance->GetAssemblyInstanceParameters())
+		for (const FMetaHumanPipelineSlotSelectionData& SlotSelectionData : PreviewInstance->GetSlotSelectionData())
 		{
-			FMetaHumanPaletteEditorItemInstanceParameters& ItemParameters = InstanceParameterWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items.AddDefaulted_GetRef();
+			const FMetaHumanPaletteItemPath ItemPath = SlotSelectionData.Selection.GetSelectedItemPath();
+			FInstancedPropertyBag ItemInstanceParameters = PreviewInstance->GetCurrentInstanceParametersForItem(ItemPath);
 
-			ItemParameters.ItemPath = Pair.Key;
-			ItemParameters.InstanceParameters = PreviewInstance->GetCurrentInstanceParametersForItem(Pair.Key);
+			if (ItemInstanceParameters.IsValid())
+			{
+				FMetaHumanPaletteEditorItemInstanceParameters& ItemParameters = 
+					InstanceParameterWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items.AddDefaulted_GetRef();
+
+				ItemParameters.ItemPath = ItemPath;
+				ItemParameters.InstanceParameters = MoveTemp(ItemInstanceParameters);
+			}
 		}
 		
 		if (ItemInstanceParametersDetailsView)

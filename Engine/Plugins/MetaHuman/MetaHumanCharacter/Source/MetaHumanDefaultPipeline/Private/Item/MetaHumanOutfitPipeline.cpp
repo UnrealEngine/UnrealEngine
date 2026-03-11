@@ -19,7 +19,7 @@ UMetaHumanOutfitPipeline::UMetaHumanOutfitPipeline()
 {
 	// Initialize the specification
 	{
-		Specification = CreateDefaultSubobject<UMetaHumanCharacterPipelineSpecification>("Specification");
+		Specification = CreateDefaultSubobject<UMetaHumanCharacterPipelineSpecification>("Specification", /*bTransient*/ true);
 
 		Specification->BuildOutputStruct = FMetaHumanOutfitPipelineBuildOutput::StaticStruct();
 		Specification->AssemblyInputStruct = FMetaHumanOutfitPipelineAssemblyInput::StaticStruct();
@@ -66,15 +66,9 @@ TSubclassOf<UMetaHumanItemEditorPipeline> UMetaHumanOutfitPipeline::GetEditorPip
 }
 #endif
 
-void UMetaHumanOutfitPipeline::AssembleItem(
-	const FMetaHumanPaletteItemPath& BaseItemPath,
-	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-	const FMetaHumanPaletteBuiltData& ItemBuiltData,
-	const FInstancedStruct& AssemblyInput,
-	TNotNull<UObject*> OuterForGeneratedObjects,
-	const FOnAssemblyComplete& OnComplete) const
+void UMetaHumanOutfitPipeline::AssembleItem(const FAssembleItemParams& Params, const FOnAssemblyComplete& OnComplete) const
 {
-	const FInstancedStruct& BuildOutput = ItemBuiltData.ItemBuiltData[BaseItemPath].BuildOutput;
+	const FInstancedStruct& BuildOutput = Params.ItemBuiltData[Params.BaseItemPath].BuildOutput;
 
 	if (!BuildOutput.GetPtr<FMetaHumanOutfitPipelineBuildOutput>())
 	{
@@ -84,7 +78,7 @@ void UMetaHumanOutfitPipeline::AssembleItem(
 		return;
 	}
 
-	if (!AssemblyInput.GetPtr<FMetaHumanOutfitPipelineAssemblyInput>())
+	if (!Params.AssemblyInput.GetPtr<FMetaHumanOutfitPipelineAssemblyInput>())
 	{
 		UE_LOGFMT(LogMetaHumanDefaultPipeline, Error, "Assembly input not provided to Outfit pipeline during assembly");
 		
@@ -92,7 +86,7 @@ void UMetaHumanOutfitPipeline::AssembleItem(
 		return;
 	}
 
-	const FMetaHumanOutfitPipelineAssemblyInput& OutfitAssemblyInput = AssemblyInput.Get<FMetaHumanOutfitPipelineAssemblyInput>();
+	const FMetaHumanOutfitPipelineAssemblyInput& OutfitAssemblyInput = Params.AssemblyInput.Get<FMetaHumanOutfitPipelineAssemblyInput>();
 	const FMetaHumanOutfitGeneratedAssets* SelectedCharacterOutfit = BuildOutput.Get<FMetaHumanOutfitPipelineBuildOutput>().CharacterAssets.Find(OutfitAssemblyInput.SelectedCharacter);
 
 	if (!SelectedCharacterOutfit)
@@ -110,198 +104,75 @@ void UMetaHumanOutfitPipeline::AssembleItem(
 	OutfitAssemblyOutput.HeadHiddenFaceMap = SelectedCharacterOutfit->HeadHiddenFaceMap;
 	OutfitAssemblyOutput.BodyHiddenFaceMap = SelectedCharacterOutfit->BodyHiddenFaceMap;
 
-	FMetaHumanInstanceParameterOutput InstanceParameterOutput;
-	// TODO: Could initialize this only if there are parameters
-	FMetaHumanOutfitPipelineParameterContext& ParameterContext = InstanceParameterOutput.ParameterContext.InitializeAs<FMetaHumanOutfitPipelineParameterContext>();
-
 	const USkinnedAsset* MaterialSource = OutfitAssemblyOutput.Outfit ? static_cast<USkinnedAsset*>(OutfitAssemblyOutput.Outfit) : static_cast<USkinnedAsset*>(OutfitAssemblyOutput.OutfitMesh);
 	if (MaterialSource)
 	{
-		GenerateInstanceParameters(
-			MaterialSource,
-			OuterForGeneratedObjects,
-			InstanceParameterOutput.Parameters,
-			ParameterContext,
+		FMetaHumanPostAssemblyParameterOutput PostAssemblyParameterOutput;
+
+		const TArray<FSkeletalMaterial>& MaterialSections = MaterialSource->GetMaterials();
+		const FString ItemFriendlyName = Params.BaseItemPath.GetPathEntry(Params.BaseItemPath.GetNumPathEntries() - 1).ToAssetNameString();
+		const UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate FetchSlotName = UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(MaterialSections);
+
+		UE::MetaHuman::MaterialUtils::ProcessAssemblyParameters(
+			OverrideMaterials,
+			RuntimeMaterialParameters,
+			ItemFriendlyName,
+			TEXT("Clothing"),
+			MaterialSections.Num(),
+			FetchSlotName,
+			UE::MetaHuman::MaterialUtils::MakeFetchSlotMaterialDelegate(MaterialSections),
+			Params.OuterForGeneratedObjects,
 			OutfitAssemblyOutput.OverrideMaterials,
+			PostAssemblyParameterOutput.Parameters,
 			AssemblyOutput.Metadata);
-	}
 
-	// Set up outfit fitting parameters
-	{
-		auto SetBoolParameters = [](FInstancedPropertyBag& InOutPropertyBag, const FName& InPropertyName, bool bInValue)
+		if (PostAssemblyParameterOutput.Parameters.IsValid())
 		{
-			InOutPropertyBag.AddProperty(InPropertyName, EPropertyBagPropertyType::Bool);
-			InOutPropertyBag.SetValueBool(InPropertyName, bInValue);
-		};
-
-		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("PruneSkinWeights"), true);
-		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("RelaxSkinWeights"), true);
-		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("HammerSkinWeights"), true);
-		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("ClampSkinWeights"), true);
-		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("NormalizeSkinWeights"), true);
-		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("ResizeUVs"), true);
-		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("CustomRegionResizing"), true);
-
-		{
-			const FName PropertyName = "AutoSelectedSourceSize";
-			const FPropertyBagPropertyDesc PropertyDesc(PropertyName, EPropertyBagContainerType::None, EPropertyBagPropertyType::Name, nullptr, CPF_Edit | CPF_EditConst);
-			InstanceParameterOutput.Parameters.AddProperties({ PropertyDesc });
-			InstanceParameterOutput.Parameters.SetValueName(PropertyName, SelectedCharacterOutfit->AutoSelectedSourceSize);
-		}
-
-		{
-			const FName SourceSizeOverrideName = "SourceSizeOverride";
-			FPropertyBagPropertyDesc SourceSizeOverrideDesc(SourceSizeOverrideName, EPropertyBagContainerType::None, EPropertyBagPropertyType::String, nullptr, CPF_Edit);
-
-#if WITH_EDITOR
+			if (const FInstancedPropertyBag* AssemblyParameters = Params.AssemblyParameters.Find(Params.BaseItemPath))
 			{
-				// Generate a temporary enum to hold the names of the available sizes for display to the user
-				TArray<TPair<FName, int64>> AvailableSizes;
-				AvailableSizes.Reserve(SelectedCharacterOutfit->AvailableSourceSizes.Num());
-				for (FName AvailableSize : SelectedCharacterOutfit->AvailableSourceSizes)
-				{
-					AvailableSizes.Add(TPair<FName, int64>(AvailableSize, AvailableSizes.Num()));
-				}
+				UE::MetaHuman::MaterialUtils::SetInstanceParameters(
+					RuntimeMaterialParameters,
+					UE::MetaHuman::MaterialUtils::CastMaterialMapToDynamic(OutfitAssemblyOutput.OverrideMaterials),
+					FetchSlotName,
+					*AssemblyParameters);
 
-				UEnum* SourceSizesEnum = NewObject<UEnum>(OuterForGeneratedObjects);
-				SourceSizesEnum->SetEnums(AvailableSizes, UEnum::ECppForm::Regular, UEnum::EUnderlyingType::uint8, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::Yes);
-
-				// Ensure the editor displays the exact names and not generated friendly names
-				for (const TPair<FName, int64>& AvailableSize : AvailableSizes)
-				{
-					SourceSizesEnum->SetMetaData(TEXT("DisplayName"), *AvailableSize.Key.ToString(), static_cast<int32>(AvailableSize.Value));
-				}
-				 
-				// Use the generated enum as the entries of a dropdown, instead of making this a free text field
-				SourceSizeOverrideDesc.SetMetaData("Enum", SourceSizesEnum->GetPathName());
-
-				// Add a hidden property to hold a hard reference to the generated enum
-				{
-					const FName PropertyName = "SourceSizeOverrideEnum_Hidden";
-					const FPropertyBagPropertyDesc PropertyDesc(PropertyName, EPropertyBagContainerType::None, EPropertyBagPropertyType::Object, UEnum::StaticClass(), CPF_None);
-					InstanceParameterOutput.Parameters.AddProperties({ PropertyDesc });
-					InstanceParameterOutput.Parameters.SetValueObject(PropertyName, SourceSizesEnum);
-				}
+				PostAssemblyParameterOutput.Parameters.CopyMatchingValuesByName(*AssemblyParameters);
 			}
-#endif // WITH_EDITOR
 
-			InstanceParameterOutput.Parameters.AddProperties({ SourceSizeOverrideDesc });
+			AssemblyOutput.PostAssemblyParameters.Edit().Add(Params.BaseItemPath, MoveTemp(PostAssemblyParameterOutput));
 		}
 	}
 			
-	if (InstanceParameterOutput.Parameters.IsValid())
-	{
-		AssemblyOutput.InstanceParameters.Add(BaseItemPath, MoveTemp(InstanceParameterOutput));
-	}
-
 	OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput));
 }
 
-void UMetaHumanOutfitPipeline::SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const
+void UMetaHumanOutfitPipeline::SetPostAssemblyParameters(const FSetPostAssemblyParametersParams& Params, FInstancedStruct& InOutItemAssemblyOutput) const
 {
-	if (!ParameterContext.GetPtr<FMetaHumanOutfitPipelineParameterContext>())
+	check(Params.ModifiedPostAssemblyParameters.IsValid());
+
+	FMetaHumanOutfitPipelineAssemblyOutput* OutfitAssemblyOutput = InOutItemAssemblyOutput.GetMutablePtr<FMetaHumanOutfitPipelineAssemblyOutput>();
+	if (!OutfitAssemblyOutput)
 	{
-		// Can't do anything without context
+		// Incompatible or incomplete assembly output
 		return;
 	}
 
-	const FMetaHumanOutfitPipelineParameterContext& OutfitParameterContext = ParameterContext.Get<FMetaHumanOutfitPipelineParameterContext>();
+	const USkinnedAsset* MaterialSource = OutfitAssemblyOutput->Outfit ? static_cast<USkinnedAsset*>(OutfitAssemblyOutput->Outfit) : static_cast<USkinnedAsset*>(OutfitAssemblyOutput->OutfitMesh);
+	if (!MaterialSource)
+	{
+		return;
+	}
 
 	UE::MetaHuman::MaterialUtils::SetInstanceParameters(
 		RuntimeMaterialParameters,
-		OutfitParameterContext.MaterialSlotToMaterialInstance,
-		OutfitParameterContext.AvailableSlots,
-		Parameters);
+		UE::MetaHuman::MaterialUtils::CastMaterialMapToDynamic(OutfitAssemblyOutput->OverrideMaterials),
+		UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(MaterialSource->GetMaterials()),
+		Params.ModifiedPostAssemblyParameters);
 }
 
 TNotNull<const UMetaHumanCharacterPipelineSpecification*> UMetaHumanOutfitPipeline::GetSpecification() const
 {
 	return Specification;
-}
-
-void UMetaHumanOutfitPipeline::GenerateInstanceParameters(
-	TNotNull<const USkinnedAsset*> MaterialSource,
-	TNotNull<UObject*> OuterForGeneratedObjects,
-	FInstancedPropertyBag& OutInstanceParameters,
-	FMetaHumanOutfitPipelineParameterContext& OutParameterContext,
-	TMap<FName, TObjectPtr<UMaterialInterface>>& OutOverrideMaterials,
-	TArray<FMetaHumanGeneratedAssetMetadata>& OutNewMaterialMetadata) const
-{
-	const TArray<FSkeletalMaterial>& MaterialSections = MaterialSource->GetMaterials();
-
-	for (int32 SlotIndex = 0; SlotIndex < MaterialSections.Num(); ++SlotIndex)
-	{
-		const FSkeletalMaterial& Section = MaterialSections[SlotIndex];
-		OutParameterContext.AvailableSlots.Add(Section.MaterialSlotName);
-
-		if (OutOverrideMaterials.Contains(Section.MaterialSlotName))
-		{
-			// A slot with the same name has already been processed.
-			//
-			// We can only support one slot for each slot name.
-			continue;
-		}
-
-		TObjectPtr<UMaterialInterface> AssemblyMaterial = Section.MaterialInterface;
-
-		const TObjectPtr<UMaterialInterface>* PipelineMaterialOverride = OverrideMaterials.Find(Section.MaterialSlotName);
-		if (PipelineMaterialOverride != nullptr)
-		{
-			AssemblyMaterial = *PipelineMaterialOverride;
-		}
-
-		if (!AssemblyMaterial)
-		{
-			// No material is assigned to this slot
-			continue;
-		}
-
-		bool bNewMaterial = false;
-
-		if (!AssemblyMaterial->IsA<UMaterialInstanceDynamic>())
-		{
-			bNewMaterial = true;
-			AssemblyMaterial = UMaterialInstanceDynamic::Create(AssemblyMaterial, nullptr);
-		}
-
-		UMaterialInstanceDynamic* AssemblyMaterialDynamic = CastChecked<UMaterialInstanceDynamic>(AssemblyMaterial);
-
-		const TArray<FMetaHumanMaterialParameter> MaterialParamsForThisSlot = RuntimeMaterialParameters.FilterByPredicate(
-			[SlotName = Section.MaterialSlotName, SlotIndex](const FMetaHumanMaterialParameter& Parameter)
-			{
-				switch (Parameter.SlotTarget)
-				{
-				case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames:
-					return Parameter.SlotNames.Contains(SlotName);
-				case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices:
-					return Parameter.SlotIndices.Contains(SlotIndex);
-				default:
-					return false;
-				}
-			});
-
-		const bool bSuccessful = UE::MetaHuman::MaterialUtils::ParametersToPropertyBag(
-			AssemblyMaterialDynamic,
-			MaterialParamsForThisSlot,
-			OutInstanceParameters);
-
-		if (!bSuccessful)
-		{
-			continue;
-		}
-
-		if (bNewMaterial)
-		{
-			OutNewMaterialMetadata.Emplace(AssemblyMaterial, TEXT("Clothing"), AssemblyMaterial->GetName());
-			AssemblyMaterial->Rename(nullptr, OuterForGeneratedObjects);
-		}
-		OutParameterContext.MaterialSlotToMaterialInstance.Add(Section.MaterialSlotName, AssemblyMaterialDynamic);
-
-		if (AssemblyMaterial != Section.MaterialInterface)
-		{
-			OutOverrideMaterials.Add(Section.MaterialSlotName, AssemblyMaterial);
-		}
-	}
 }
 
 void UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(const FMetaHumanOutfitPipelineAssemblyOutput& InOutfitAssemblyOutput, UChaosClothComponent* InClothComponent)
