@@ -5,7 +5,7 @@
 #include "MVVM/AnimationMixerLayoutHelpers.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneAnimationMixerLayer.h"
-#include "MovieSceneAnimTransitionSectionBase.h"
+#include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "MVVM/DecorationModelStorageExtension.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/ViewModels/TrackRowModel.h"
@@ -341,10 +341,15 @@ TOptional<FAnimMixerDropPreview> FAnimationMixerTrackModel::ComputeDropPreview(c
 		return TOptional<FAnimMixerDropPreview>();
 	}
 
-	// Transition sections cannot be moved vertically - they must stay on the same row as from/to sections
+	// Some sections cannot be moved vertically - they must stay on the same row as from/to sections
 	for (UMovieSceneSection* Section : *Context.DraggedSections)
 	{
-		if (Section && Section->IsA<UMovieSceneAnimTransitionSectionBase>())
+		// Skeletal animation sections do not implement the mixer item interface, but are still draggable
+		const UMovieSceneSkeletalAnimationSection* SkeletalAnimationSection = Cast<UMovieSceneSkeletalAnimationSection>(Section);
+
+		// If the section is not a skeletal animation section, check to see if it is a mixer item that supports dragging.
+		const IMovieSceneAnimationMixerItemInterface* MixerItem = Cast<IMovieSceneAnimationMixerItemInterface>(Section);
+		if (!SkeletalAnimationSection && (!MixerItem || !MixerItem->SupportsVerticalDragging()))
 		{
 			return TOptional<FAnimMixerDropPreview>();
 		}

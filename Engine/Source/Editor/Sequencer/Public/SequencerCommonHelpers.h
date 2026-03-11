@@ -156,9 +156,9 @@ public:
 	/**
 	 * Populates a menu with "Add Decoration" entries for compatible decorations.
 	 */
-	static void BuildDecorationMenu(
-		FMenuBuilder& MenuBuilder,
-		UMovieSceneDecorationContainerObject* DecorationContainer);
+	static void BuildDecorationMenu(FMenuBuilder& MenuBuilder
+		, UMovieSceneDecorationContainerObject* DecorationContainer
+		, TWeakPtr<ISequencer> InSequencer);
 };
 
 #undef LOCTEXT_NAMESPACE

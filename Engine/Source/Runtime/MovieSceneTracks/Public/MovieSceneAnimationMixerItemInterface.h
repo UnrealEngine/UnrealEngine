@@ -34,4 +34,10 @@ public:
 
 	/** Icon for add menu entry (default: no icon) */
 	virtual FSlateIcon GetIcon() const { return FSlateIcon(); }
+
+	/** If this item supports vertical dragging within the mixer */
+	virtual bool SupportsVerticalDragging() const { return true; }
+
+	/* Some items such as decorations and transitions are not added through the section add menu */
+	virtual bool IsVisibleInAddSectionMenu() const { return true; }
 };

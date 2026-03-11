@@ -20,6 +20,8 @@
 #include "MVVM/ViewModels/TrackModelLayoutBuilder.h"
 #include "MVVM/ViewModels/ViewDensity.h"
 #include "SSequencer.h"
+#include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
+#include "MVVM/Views/ViewUtilities.h"
 
 #define LOCTEXT_NAMESPACE "DecorationOutlinerModel"
 
@@ -38,6 +40,15 @@ FDecorationOutlinerModel::FDecorationOutlinerModel(UMovieSceneTrack* InParentTra
 
 FDecorationOutlinerModel::~FDecorationOutlinerModel()
 {
+	if (UMovieSceneSignedObject* SignedObject = Cast<UMovieSceneSignedObject>(WeakDecoration.Get()))
+	{
+		SignedObject->OnSignatureChanged().Remove(SignatureChangedHandle);
+	}
+}
+
+void FDecorationOutlinerModel::OnDecorationSignatureChanged()
+{
+	bDecorationSignatureChanged = true;
 }
 
 bool FDecorationOutlinerModel::NeedsReconstruct() const
@@ -54,6 +65,11 @@ bool FDecorationOutlinerModel::NeedsReconstruct() const
 		{
 			return true;
 		}
+	}
+
+	if (IMovieSceneSectionProviderDecoration* SectionProviderDecoration = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
+	{
+		return SectionProviderDecoration->ConsumeStructureChanged();
 	}
 
 	return false;
@@ -297,9 +313,40 @@ FOutlinerSizing FDecorationOutlinerModel::GetOutlinerSizing() const
 	return FOutlinerSizing(Height);
 }
 
-TSharedPtr<SWidget> FDecorationOutlinerModel::CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams,
-																						const FName& InColumnName)
+TSharedRef<SWidget> FDecorationOutlinerModel::BuildAddDecorationSubMenu(TSharedPtr<FEditorViewModel> Editor) const
 {
+	FMenuBuilder MenuBuilder(true, nullptr);
+	const TObjectPtr<UObject> Decoration = WeakDecoration.Get();
+
+	const TSharedPtr<FSequencerEditorViewModel> SequencerEditor = Editor->CastThisShared<FSequencerEditorViewModel>();
+	if (!SequencerEditor)
+	{
+		return MenuBuilder.MakeWidget();
+	}
+
+	if (Decoration)
+	{
+		UMovieSceneDecorationContainerObject* DecorationContainer = Decoration->GetTypedOuter<UMovieSceneDecorationContainerObject>();
+		SequencerHelpers::BuildDecorationMenu(MenuBuilder, DecorationContainer, SequencerEditor->GetSequencer());
+	}
+
+	return  MenuBuilder.MakeWidget();
+}
+
+TSharedPtr<SWidget> FDecorationOutlinerModel::CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName)
+{
+	if (InColumnName == FCommonOutlinerNames::Add)
+	{
+		return MakeAddButton(
+			LOCTEXT("AddModifier", "Modifier"),
+			FOnGetContent::CreateSP(
+				this,
+				&FDecorationOutlinerModel::BuildAddDecorationSubMenu,
+				InParams.Editor
+				),
+				InParams.Editor
+			);
+	}
 	if (TrackEditor)
 	{
 		const FBuildColumnWidgetParams Params(SharedThis(this), InParams);

@@ -20,6 +20,7 @@
 #include "MovieSceneAnimationMixerItemInterface.h"
 #include "MovieSceneAnimationMixerLayer.h"
 #include "MovieSceneAnimationMixerTrack.h"
+#include "MovieSceneAnimMixerMaskSection.h"
 #include "MovieSceneTrack.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
 #include "MVVM/Extensions/ITrackExtension.h"
@@ -943,10 +944,14 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 		{
 			It.RemoveCurrent();
 		}
-		else if (Class->IsChildOf(UMovieSceneAnimTransitionSectionBase::StaticClass()))
+		else
 		{
-			// Transition sections are created via context menu, not the add menu
-			It.RemoveCurrent();
+			IMovieSceneAnimationMixerItemInterface* MixerItem = Cast<IMovieSceneAnimationMixerItemInterface>(Class->GetDefaultObject());
+			if (MixerItem && !MixerItem->IsVisibleInAddSectionMenu())
+			{
+				// Transition sections are created via context menu, not the add menu, and decoration owned sections are added in the decoration menu
+				It.RemoveCurrent();
+			}
 		}
 	}
 
@@ -1091,20 +1096,20 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 		UMovieSceneAnimationMixerLayer* Layer = MixerTrack->GetLayer(LayerExtension->GetRowIndex());
 		if (Layer)
 		{
-			SequencerHelpers::BuildDecorationMenu(MenuBuilder, Layer);
+			SequencerHelpers::BuildDecorationMenu(MenuBuilder, Layer, Sequencer);
 
 			// For single-section layers, also show decorations compatible with the section
 			TArray<UMovieSceneSection*> LayerSections = Layer->GetSections();
 			if (LayerSections.Num() == 1 && LayerSections[0])
 			{
-				SequencerHelpers::BuildDecorationMenu(MenuBuilder, LayerSections[0]);
+				SequencerHelpers::BuildDecorationMenu(MenuBuilder, LayerSections[0], Sequencer);
 			}
 		}
 	}
 	else
 	{
 		// Track-level: add decorations to the track
-		SequencerHelpers::BuildDecorationMenu(MenuBuilder, MixerTrack);
+		SequencerHelpers::BuildDecorationMenu(MenuBuilder, MixerTrack, Sequencer);
 	}
 
 	return MenuBuilder.MakeWidget();

@@ -364,7 +364,7 @@ TSharedPtr<SWidget> FMovieSceneTrackEditor::BuildOutlinerEditWidget(const FGuid&
 			// Add decoration entries if track supports decorations
 			if (bHasDecorations)
 			{
-				SequencerHelpers::BuildDecorationMenu(MenuBuilder, Track);
+				SequencerHelpers::BuildDecorationMenu(MenuBuilder, Track, WeakSequencer);
 			}
 
 			return MenuBuilder.MakeWidget();

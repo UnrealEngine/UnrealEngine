@@ -8,6 +8,7 @@
 #include "MovieSceneAnimationMixerLayer.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneRootMotionTargetDecoration.h"
+#include "MovieSceneAnimationMaskDecoration.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
@@ -51,6 +52,8 @@ void FMovieSceneAnimMixerModule::StartupModule()
 	// Register Root Motion Settings decoration as compatible with Skeletal Animation Sections
 	IMovieSceneModule::Get().RegisterCompatibleDecoration(UMovieSceneSkeletalAnimationSection::StaticClass(), UMovieSceneRootMotionSettingsDecoration::StaticClass());
 
+	IMovieSceneModule::Get().RegisterCompatibleDecoration(UMovieSceneAnimationMixerLayer::StaticClass(), UMovieSceneAnimationMaskDecoration::StaticClass());
+
 	IModularFeatures::Get().RegisterModularFeature(IAnimGraphRuntime_SequencerMixerTargetConnector::GetModularFeatureName(), this);
 }
 
@@ -58,6 +61,7 @@ void FMovieSceneAnimMixerModule::ShutdownModule()
 {
 	IMovieSceneModule::Get().UnregisterCompatibleDecoration(UMovieSceneAnimationMixerTrack::StaticClass(), UMovieSceneRootMotionTargetDecoration::StaticClass());
 	IMovieSceneModule::Get().UnregisterCompatibleDecoration(UMovieSceneSkeletalAnimationSection::StaticClass(), UMovieSceneRootMotionSettingsDecoration::StaticClass());
+	IMovieSceneModule::Get().UnregisterCompatibleDecoration(UMovieSceneAnimationMixerLayer::StaticClass(), UMovieSceneAnimationMaskDecoration::StaticClass());
 
 	IModularFeatures::Get().UnregisterModularFeature(IAnimGraphRuntime_SequencerMixerTargetConnector::GetModularFeatureName(), this);
 }

@@ -92,6 +92,10 @@ public:
 	//~ IMovieSceneAnimationMixerItemInterface
 	virtual FColor GetMixerItemTint() const override { return TransitionTintColor; }
 
+	virtual bool SupportsVerticalDragging() const override { return false; }
+
+	virtual bool IsVisibleInAddSectionMenu() const override {return false; }
+
 	//~ UMovieSceneSection interface
 	virtual EMovieSceneChannelProxyType CacheChannelProxy() override final;
 

@@ -1191,7 +1191,7 @@ bool SequencerHelpers::HasOutlinerVisibleDecorations(const UMovieSceneDecoration
 
 void SequencerHelpers::BuildDecorationMenu(
 	FMenuBuilder& MenuBuilder,
-	UMovieSceneDecorationContainerObject* DecorationContainer)
+	UMovieSceneDecorationContainerObject* DecorationContainer, TWeakPtr<ISequencer> InSequencer)
 {
 	if (!DecorationContainer)
 	{
@@ -1210,13 +1210,16 @@ void SequencerHelpers::BuildDecorationMenu(
 	{
 		for (UClass* DecorationClass : CompatibleDecorations)
 		{
-			bool bAlreadyExists = DecorationContainer->GetDecorations().ContainsByPredicate(
+			const TObjectPtr<UObject>* ExistingDecoration = DecorationContainer->GetDecorations().FindByPredicate(
 				[DecorationClass](const TObjectPtr<UObject>& Existing)
 				{
 					return Existing && Existing->GetClass() == DecorationClass;
 				});
 
-			if (!bAlreadyExists)
+			IMovieSceneSectionProviderDecoration* SectionProvider = ExistingDecoration ? Cast<IMovieSceneSectionProviderDecoration>(ExistingDecoration->Get()) : nullptr;
+			const bool bSupportsMultipleSections = SectionProvider ? SectionProvider->SupportsMultipleSections() : false;
+
+			if (!ExistingDecoration)
 			{
 				MenuBuilder.AddMenuEntry(
 					DecorationClass->GetDisplayNameText(),
@@ -1232,6 +1235,50 @@ void SequencerHelpers::BuildDecorationMenu(
 						UObject* NewDecoration = NewObject<UObject>(
 							DecorationContainer, DecorationClass, NAME_None, RF_Transactional);
 						DecorationContainer->AddDecoration(NewDecoration);
+					}))
+				);
+			}
+			else if (bSupportsMultipleSections)
+			{
+				MenuBuilder.AddMenuEntry(
+					DecorationClass->GetDisplayNameText(),
+					DecorationClass->GetToolTipText(),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda([DecorationContainer, DecorationClass, SectionProvider, InSequencer]()
+					{
+						FScopedTransaction Transaction(
+							FText::Format(NSLOCTEXT("SequencerHelpers", "AddDecorationSection", "Add {0}"),
+							DecorationClass->GetDisplayNameText()));
+
+						TSharedPtr<ISequencer> Sequencer = InSequencer.IsValid() ? InSequencer.Pin() : nullptr;
+						if (!Sequencer)
+						{
+							return;
+						}
+
+						FQualifiedFrameTime CurrentTime = Sequencer->GetLocalTime();
+						FFrameNumber PlaybackEnd = UE::MovieScene::DiscreteExclusiveUpper(Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange());
+
+						DecorationContainer->Modify();
+						UMovieSceneSection* NewSection = SectionProvider->CreateNewSection();
+						if (Sequencer->GetInfiniteKeyAreas() && NewSection->GetSupportsInfiniteRange())
+						{
+							NewSection->SetRange(TRange<FFrameNumber>::All());
+						}
+						else
+						{
+							FFrameNumber NewSectionRangeEnd = PlaybackEnd;
+							if (PlaybackEnd <= CurrentTime.Time.FrameNumber)
+							{
+								const FAnimatedRange ViewRange = Sequencer->GetViewRange();
+								const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
+								NewSectionRangeEnd = (ViewRange.GetUpperBoundValue() * TickResolution).FloorToFrame();
+							}
+
+							NewSection->SetRange(TRange<FFrameNumber>(CurrentTime.Time.FrameNumber, NewSectionRangeEnd));
+						}
+						SectionProvider->AddSection(NewSection);
+						DecorationContainer->MarkAsChanged();
 					}))
 				);
 			}

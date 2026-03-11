@@ -37,13 +37,14 @@ public:
 		, ITrackAreaExtension
 		, ILockableExtension
 		, IDeletableExtension
-		, ITopLevelChannelHolderExtension);
+		, ITopLevelChannelHolderExtension)
 
 	UE_API explicit FDecorationOutlinerModel(UMovieSceneTrack* InParentTrack, UMovieSceneDecorationContainerObject* InDecorationContainer, UObject* InDecoration);
 	UE_API virtual ~FDecorationOutlinerModel() override;
 
 	/* FViewModel Interface */
-	UE_API virtual void OnConstruct() override;
+	UE_API void OnDecorationSignatureChanged();
+	virtual void OnConstruct() override;
 
 	/* FOutlinerItemModel */
 	UE_API virtual void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
@@ -51,7 +52,8 @@ public:
 
 	/* IOutlinerExtension */
 	UE_API virtual FOutlinerSizing GetOutlinerSizing() const override;
-	UE_API virtual TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
+	UE_API TSharedRef<SWidget> BuildAddDecorationSubMenu(TSharedPtr<FEditorViewModel> EditorViewModel) const;
+	virtual TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
 	UE_API virtual FText GetLabel() const override;
 
 	/* ISectionOwnerExtension */
@@ -73,7 +75,7 @@ public:
 	UE_API virtual ELockableLockState GetLockState() const override;
 	UE_API virtual void SetIsLocked(bool bIsLocked) override;
 
-	UE_API TWeakObjectPtr<UMovieSceneDecorationContainerObject> GetDecorationContainer() const { return WeakDecorationContainer; }
+	TWeakObjectPtr<UMovieSceneDecorationContainerObject> GetDecorationContainer() const { return WeakDecorationContainer; }
 
 	// Get the decoration object this model represents. Used for sidebar property display.
 	UE_API UObject* GetDecoration() const;
@@ -104,6 +106,12 @@ private:
 	// Tracks channel models added to section models so they can be removed during cleanup.
 	TArray<TWeakViewModelPtr<FChannelModel>> TrackedChannelModels;
 
+	// Handle for this decoration's on signature changed delegate.
+	FDelegateHandle SignatureChangedHandle;
+
+	bool bDecorationSignatureChanged = false;
+
+	FGuid DecorationSignature;
 };
 
 #undef UE_API

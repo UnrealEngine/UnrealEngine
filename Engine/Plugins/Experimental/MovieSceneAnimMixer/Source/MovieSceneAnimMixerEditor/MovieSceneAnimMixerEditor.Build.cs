@@ -14,6 +14,9 @@ namespace UnrealBuildTool.Rules
 					"AnimGraphRuntime", 
 					"Core",
 					"CoreUObject",
+					"SequencerCore",
+					"Sequencer",
+					"MovieSceneAnimMixer",
 				}
 			);
 			

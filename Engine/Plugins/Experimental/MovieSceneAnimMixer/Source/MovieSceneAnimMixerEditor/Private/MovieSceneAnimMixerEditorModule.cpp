@@ -214,6 +214,9 @@ namespace UE::MovieScene
 
 		RootMotionSettingsDecorationEditor = MakeUnique<UE::Sequencer::FRootMotionSettingsDecorationEditor>();
 		IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), RootMotionSettingsDecorationEditor.Get());
+
+		AnimMaskingDecorationEditor = MakeUnique<FMovieSceneAnimationMaskDecorationEditor>();
+		IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), AnimMaskingDecorationEditor.Get());
 	}
 
 	void FMovieSceneAnimMixerEditorModule::ShutdownModule()
@@ -227,6 +230,10 @@ namespace UE::MovieScene
 		if (RootMotionTargetDecorationEditor)
 		{
 			IModularFeatures::Get().UnregisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), RootMotionTargetDecorationEditor.Get());
+		}
+		if (AnimMaskingDecorationEditor)
+		{
+			IModularFeatures::Get().UnregisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), AnimMaskingDecorationEditor.Get());
 		}
 
 		// Unregister target menu providers

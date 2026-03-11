@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "IAnimGraph_SequencerMixerTargetConnector.h"
 #include "Modules/ModuleInterface.h"
+#include "MovieSceneAnimMixerEditor/MovieSceneAnimationMaskDecorationEditor.h"
 
 class FAutomaticTargetMenuProvider;
 class FAnimInstanceTargetMenuProvider;
@@ -42,6 +43,7 @@ namespace UE::MovieScene
 		// Decoration editors
 		TUniquePtr<UE::Sequencer::FRootMotionTargetDecorationEditor> RootMotionTargetDecorationEditor;
 		TUniquePtr<UE::Sequencer::FRootMotionSettingsDecorationEditor> RootMotionSettingsDecorationEditor;
+		TUniquePtr<Sequencer::FMovieSceneAnimationMaskDecorationEditor> AnimMaskingDecorationEditor;
 	};
 }
 
