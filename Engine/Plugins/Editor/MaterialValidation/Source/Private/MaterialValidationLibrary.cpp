@@ -1583,7 +1583,7 @@ static FString FormatComponentMask(uint32 InValue)
 static const TCHAR* GInheritedValueString = TEXT("[Inherited]");
 
 /** Add an entry to InOutDiffs if old and new string values differ. */
-static void AddDiffIfChanged(FName InName, EMaterialInstanceColumnType InCategory, FString const& InOldValue, FString const& InNewValue, TArray<FMaterialInstancePropertyDiff>& InOutDiffs)
+static void AddDiffIfChanged(FName InName, EMaterialPropertyCategory InCategory, FString const& InOldValue, FString const& InNewValue, TArray<FMaterialInstancePropertyDiff>& InOutDiffs)
 {
 	if (InOldValue != InNewValue)
 	{
@@ -1601,7 +1601,7 @@ static void BuildStaticPropertyDiff(
 	{
 		AddDiffIfChanged(
 			StaticPropertyInfo.PropertyName,
-			EMaterialInstanceColumnType::StaticProperty,
+			EMaterialPropertyCategory::StaticProperty,
 			StaticPropertyInfo.GetPropertyValueAsStringFunction(InOld),
 			StaticPropertyInfo.GetPropertyValueAsStringFunction(InNew),
 			InOutDiffs);
@@ -1622,7 +1622,7 @@ static void BuildStaticPropertyDiff(
 		const bool bNewInherited = !StaticPropertyInfo.GetIsPropertyModifiedFunction(InNewOverrideFlags);
 		AddDiffIfChanged(
 			StaticPropertyInfo.PropertyName,
-			EMaterialInstanceColumnType::StaticProperty,
+			EMaterialPropertyCategory::StaticProperty,
 			bOldInherited ? GInheritedValueString : StaticPropertyInfo.GetPropertyValueAsStringFunction(InOld),
 			bNewInherited ? GInheritedValueString : StaticPropertyInfo.GetPropertyValueAsStringFunction(InNew),
 			InOutDiffs);
@@ -1640,7 +1640,7 @@ static void BuildUsageFlagDiff(
 		const FName UsageName(*UMaterialInterface::GetUsageName((EMaterialUsage)Index));
 		const FString OldValue = (InOld.UsageFlags & (1u << Index)) != 0 ? TEXT("1") : TEXT("0");
 		const FString NewValue = (InNew.UsageFlags & (1u << Index)) != 0 ? TEXT("1") : TEXT("0");
-		AddDiffIfChanged(UsageName, EMaterialInstanceColumnType::UsageFlag, OldValue, NewValue, InOutDiffs);
+		AddDiffIfChanged(UsageName, EMaterialPropertyCategory::UsageFlag, OldValue, NewValue, InOutDiffs);
 	}
 }
 
@@ -1657,7 +1657,7 @@ static void BuildUsageFlagDiff(
 		const FName UsageName(*UMaterialInterface::GetUsageName((EMaterialUsage)Index));
 		const FString OldValue = !(InOldOverrideFlags.Override_UsageFlags & (1u << Index)) ? GInheritedValueString : (InOld.UsageFlags & (1u << Index)) != 0 ? TEXT("1") : TEXT("0");
 		const FString NewValue = !(InNewOverrideFlags.Override_UsageFlags & (1u << Index)) ? GInheritedValueString : (InNew.UsageFlags & (1u << Index)) != 0 ? TEXT("1") : TEXT("0");
-		AddDiffIfChanged(UsageName, EMaterialInstanceColumnType::UsageFlag, OldValue, NewValue, InOutDiffs);
+		AddDiffIfChanged(UsageName, EMaterialPropertyCategory::UsageFlag, OldValue, NewValue, InOutDiffs);
 	}
 }
 
@@ -1672,7 +1672,7 @@ static void BuildStaticSwitchDiff(
 	{
 		const FString OldValue = GetPackedBit(InOld, Index) ? TEXT("1") : TEXT("0");
 		const FString NewValue = GetPackedBit(InNew, Index) ? TEXT("1") : TEXT("0");
-		AddDiffIfChanged(InStaticSwitchNames[Index], EMaterialInstanceColumnType::StaticSwitch, OldValue, NewValue, InOutDiffs);
+		AddDiffIfChanged(InStaticSwitchNames[Index], EMaterialPropertyCategory::StaticSwitch, OldValue, NewValue, InOutDiffs);
 	}
 }
 
@@ -1689,7 +1689,7 @@ static void BuildStaticSwitchDiff(
 	{
 		const FString OldValue = !GetPackedBit(InOldOverrideMask, Index) ? GInheritedValueString : GetPackedBit(InOld, Index) ? TEXT("1") : TEXT("0");
 		const FString NewValue = !GetPackedBit(InNewOverrideMask, Index) ? GInheritedValueString : GetPackedBit(InNew, Index) ? TEXT("1") : TEXT("0");
-		AddDiffIfChanged(InStaticSwitchNames[Index], EMaterialInstanceColumnType::StaticSwitch, OldValue, NewValue, InOutDiffs);
+		AddDiffIfChanged(InStaticSwitchNames[Index], EMaterialPropertyCategory::StaticSwitch, OldValue, NewValue, InOutDiffs);
 	}
 }
 
@@ -1704,7 +1704,7 @@ static void BuildComponentMaskDiff(
 	{
 		const FString OldValue = FormatComponentMask(GetPackedNibble(InOld, Index));
 		const FString NewValue = FormatComponentMask(GetPackedNibble(InNew, Index));
-		AddDiffIfChanged(InComponentMaskNames[Index], EMaterialInstanceColumnType::ComponentMask, OldValue, NewValue, InOutDiffs);
+		AddDiffIfChanged(InComponentMaskNames[Index], EMaterialPropertyCategory::ComponentMask, OldValue, NewValue, InOutDiffs);
 	}
 }
 
@@ -1721,7 +1721,7 @@ static void BuildComponentMaskDiff(
 	{
 		const FString OldValue = !GetPackedNibble(InOldOverrideMask, Index) ? GInheritedValueString : FormatComponentMask(GetPackedNibble(InOld, Index));
 		const FString NewValue = !GetPackedNibble(InNewOverrideMask, Index) ? GInheritedValueString : FormatComponentMask(GetPackedNibble(InNew, Index));
-		AddDiffIfChanged(InComponentMaskNames[Index], EMaterialInstanceColumnType::ComponentMask, OldValue, NewValue, InOutDiffs);
+		AddDiffIfChanged(InComponentMaskNames[Index], EMaterialPropertyCategory::ComponentMask, OldValue, NewValue, InOutDiffs);
 	}
 }
 
@@ -1801,19 +1801,19 @@ void UMaterialValidationLibrary::GetMaterialProperties(FMaterialDatabaseAssetHie
 
 	for (MaterialValidationLibrary::FMaterialInstanceStaticPropertyInfo const& StaticPropertyInfo : MaterialValidationLibrary::StaticPropertyInfos)
 	{
-		OutProperties.Add({ .Id = StaticPropertyInfo.PropertyId, .Name = StaticPropertyInfo.PropertyName, .Category = EMaterialInstanceColumnType::StaticProperty });
+		OutProperties.Add({ .Id = StaticPropertyInfo.PropertyId, .Name = StaticPropertyInfo.PropertyName, .Category = EMaterialPropertyCategory::StaticProperty });
 	}
 	for (int32 Index = 0; Index < MATUSAGE_MAX; ++Index)
 	{
-		OutProperties.Add({ .Id = MaterialValidationLibrary::UsageFlagPropertyIds[Index], .Name = FName(*UMaterialInterface::GetUsageName((EMaterialUsage)Index)), .Category = EMaterialInstanceColumnType::UsageFlag});
+		OutProperties.Add({ .Id = MaterialValidationLibrary::UsageFlagPropertyIds[Index], .Name = FName(*UMaterialInterface::GetUsageName((EMaterialUsage)Index)), .Category = EMaterialPropertyCategory::UsageFlag});
 	}
 	for (const FName Name : InInfo.StaticSwitchNames)
 	{
-		OutProperties.Add({ .Id = Name, .Name = Name, .Category = EMaterialInstanceColumnType::StaticSwitch});
+		OutProperties.Add({ .Id = Name, .Name = Name, .Category = EMaterialPropertyCategory::StaticSwitch});
 	}
 	for (const FName Name : InInfo.ComponentMaskNames)
 	{
-		OutProperties.Add({ .Id = Name, .Name = Name, .Category = EMaterialInstanceColumnType::ComponentMask });
+		OutProperties.Add({ .Id = Name, .Name = Name, .Category = EMaterialPropertyCategory::ComponentMask });
 	}
 }
 	

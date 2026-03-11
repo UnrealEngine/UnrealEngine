@@ -8,7 +8,7 @@ struct FMaterialValidationAssetData_MaterialInstance;
 
 /** Enumeration of material instance property types. */
 UENUM(BlueprintType)
-enum class EMaterialInstanceColumnType : uint8
+enum class EMaterialPropertyCategory : uint8
 {
 	Default,
 	StaticProperty,
@@ -64,7 +64,7 @@ struct FMaterialDatabaseAssetPropertyDesc
 	FName Name;
 	/** Category for the property. */
 	UPROPERTY(BlueprintReadOnly, Category = Material)
-	EMaterialInstanceColumnType Category = EMaterialInstanceColumnType::Default;
+	EMaterialPropertyCategory Category = EMaterialPropertyCategory::Default;
 };
 
 /** Description of a resolved material value in the material asset database. */
@@ -92,7 +92,7 @@ struct FMaterialInstancePropertyDiff
 	FName PropertyName;
 	/** Category for the property. */
 	UPROPERTY(BlueprintReadOnly, Category = Material)
-	EMaterialInstanceColumnType Category = EMaterialInstanceColumnType::Default;
+	EMaterialPropertyCategory Category = EMaterialPropertyCategory::Default;
 	/** String representation of the value in the old revision. "[Inherited]" if not overridden. */
 	UPROPERTY(BlueprintReadOnly, Category = Material)
 	FString OldValue;
