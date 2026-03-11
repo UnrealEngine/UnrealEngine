@@ -11,7 +11,6 @@
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterGeneratedAssets.h"
 #include "MetaHumanCollection.h"
-#include "MetaHumanCrowdEditorUtilities.h"
 #include "MetaHumanCrowdPipeline.h"
 #include "MetaHumanItemEditorPipeline.h"
 

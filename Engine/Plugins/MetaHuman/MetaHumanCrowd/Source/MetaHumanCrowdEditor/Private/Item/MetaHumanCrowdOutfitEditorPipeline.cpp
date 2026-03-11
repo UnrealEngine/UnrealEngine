@@ -5,7 +5,6 @@
 #include "Item/MetaHumanCrowdOutfitPipeline.h"
 #include "Item/MetaHumanOutfitPipeline.h"
 #include "MetaHumanCrowdEditorLog.h"
-#include "MetaHumanCrowdEditorUtilities.h"
 #include "MetaHumanWardrobeItem.h"
 
 #include "ChaosOutfitAsset/OutfitAsset.h"

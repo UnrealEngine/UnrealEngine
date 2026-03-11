@@ -7,7 +7,6 @@
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterGeneratedAssets.h"
 #include "MetaHumanCrowdEditorLog.h"
-#include "MetaHumanCrowdEditorUtilities.h"
 #include "MetaHumanWardrobeItem.h"
 
 #include "Engine/SkeletalMesh.h"
