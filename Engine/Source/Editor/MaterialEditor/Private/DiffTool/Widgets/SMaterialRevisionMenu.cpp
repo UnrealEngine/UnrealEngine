@@ -190,7 +190,7 @@ void SMaterialRevisionMenu::MakeDiffMenu(UToolMenu* Menu)
 							{
 								if (Obj &&
 									!(Obj->HasAnyFlags(RF_Transient) || Obj->GetPackage() == GetTransientPackage()) &&
-									(Obj->IsA<UMaterial>() || Obj->IsA<UMaterialFunction>()))
+									(Obj->IsA<UMaterialInterface>() || Obj->IsA<UMaterialFunction>()))
 								{
 									MaterialObj = Obj;
 									break;
