@@ -43,6 +43,7 @@ namespace UE::MovieScene
 		ComponentRegistry->NewComponentType(&Target, TEXT("Mixed Animation Target"));
 		ComponentRegistry->NewComponentType(&Task, TEXT("Mixed Animation Task"));
 		ComponentRegistry->NewComponentType(&MixerTask, TEXT("Mixed Animation Mixer Task"));
+		ComponentRegistry->NewComponentType(&BlendProviderData, TEXT("Mixed Animation Blend Provider Data"));
 		ComponentRegistry->NewComponentType(&RootMotionSettings, TEXT("Root Motion Settings"));
 		ComponentRegistry->NewComponentType(&MeshComponent, TEXT("Mixed Animation Mesh Component"));
 		ComponentRegistry->NewComponentType(&MixerRootMotion, TEXT("Root Motion"));
@@ -63,6 +64,7 @@ namespace UE::MovieScene
 		ComponentRegistry->Factories.DuplicateChildComponent(Target);
 		ComponentRegistry->Factories.DuplicateChildComponent(Task);
 		ComponentRegistry->Factories.DuplicateChildComponent(MixerTask);
+		ComponentRegistry->Factories.DuplicateChildComponent(BlendProviderData);
 		ComponentRegistry->Factories.DuplicateChildComponent(RootMotionSettings);
 		ComponentRegistry->Factories.DuplicateChildComponent(MeshComponent);
 		ComponentRegistry->Factories.DuplicateChildComponent(MixerRootMotion);

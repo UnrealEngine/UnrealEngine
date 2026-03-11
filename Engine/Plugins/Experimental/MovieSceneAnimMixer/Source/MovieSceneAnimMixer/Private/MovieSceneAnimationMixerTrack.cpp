@@ -15,10 +15,13 @@
 #include "MovieSceneAnimationTrackDecoration.h"
 #include "MovieSceneAnimationMixerLayer.h"
 #include "MovieScene.h"
+#include "MovieSceneAnimMixerMaskSection.h"
+#include "Decorations/IMovieSceneSectionProviderDecoration.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneTrack.h"
 #include "AnimMixerBakeEvaluation.h"
 #include "MovieSceneRootMotionSection.h"
+#include "Compilation/MovieSceneEvaluationTreePopulationRules.h"
 
 #define LOCTEXT_NAMESPACE "MovieSceneAnimationMixerTrack"
 
@@ -328,6 +331,23 @@ bool UMovieSceneAnimationMixerTrack::SupportsType(TSubclassOf<UMovieSceneSection
 	}
 	return Super::SupportsType(SectionClass)
 		|| SectionClass.Get()->ImplementsInterface(UMovieSceneAnimationMixerItemInterface::StaticClass());
+}
+
+bool UMovieSceneAnimationMixerTrack::PopulateEvaluationTree(TMovieSceneEvaluationTree<FMovieSceneTrackEvaluationData>& OutData) const
+{
+	UE::MovieScene::FEvaluationTreePopulationRules::HighPassPerRow(AnimationSections, OutData);
+
+	for (const UMovieSceneAnimationMixerLayer* Layer : GetLayers())
+	{
+		for (UObject* Decoration : Layer->GetDecorations())
+		{
+			if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
+			{
+				UE::MovieScene::FEvaluationTreePopulationRules::Blended(SectionProvider->GetSections(), OutData);
+			}
+		}
+	}
+	return true;
 }
 
 bool UMovieSceneAnimationMixerTrack::FixRowIndices()
@@ -947,10 +967,144 @@ EMovieSceneSectionMovedResult UMovieSceneAnimationMixerTrack::OnSectionMoved(UMo
 
 EMovieSceneTrackEasingSupportFlags UMovieSceneAnimationMixerTrack::SupportsEasing(FMovieSceneSupportsEasingParams& Params) const
 {
+	if (Params.ForSection && Params.ForSection->IsA(UMovieSceneAnimMixerMaskSection::StaticClass()))
+	{
+		return EMovieSceneTrackEasingSupportFlags::All;
+	}
 	// Disable manual easing since the mixer track uses transition sections for blending
 	// instead of per-section easing. This prevents users from accidentally setting up
 	// easing that would conflict with transition blends.
 	return EMovieSceneTrackEasingSupportFlags::None;
+}
+
+void UMovieSceneAnimationMixerTrack::UpdateEasing()
+{
+	// Update easing on a per-section basis. Skeletal animations are handled by transitions within a layer, easing is only applied to sections within
+	// section provider decorations.
+
+	for (TObjectPtr<UMovieSceneAnimationMixerLayer> Layer : Layers)
+	{
+		if (!Layer)
+		{
+			continue;
+		}
+		for (TObjectPtr<UObject> Decoration : Layer.Get()->GetDecorations())
+		{
+			if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
+			{
+				TArrayView<TObjectPtr<UMovieSceneSection>> Sections = SectionProvider->GetSections();
+				int32 MaxRowIndex = 0;
+				TArray<UMovieSceneSection*> RowSections;
+				for (TObjectPtr<UMovieSceneSection> Section : Sections)
+				{
+					MaxRowIndex = FMath::Max(MaxRowIndex, Section->GetRowIndex());
+				}
+				for (int32 RowIndex = 0; RowIndex <= MaxRowIndex; ++RowIndex)
+				{
+					RowSections.Reset();
+					for (TObjectPtr<UMovieSceneSection> Section : Sections)
+					{
+						if (Section && Section->GetRowIndex() == RowIndex)
+						{
+							RowSections.Add(Section);
+						}
+					}
+					for (int32 SectionIndex = 0; SectionIndex < RowSections.Num(); ++SectionIndex)
+					{
+						UMovieSceneSection* CurrentSection = RowSections[SectionIndex];
+
+						FMovieSceneSupportsEasingParams SupportsEasingParams(CurrentSection);
+						EMovieSceneTrackEasingSupportFlags EasingFlags = SupportsEasing(SupportsEasingParams);
+
+						// Auto-deactivate manual easing if we lost the ability to use it.
+						if (!EnumHasAllFlags(EasingFlags, EMovieSceneTrackEasingSupportFlags::ManualEaseIn))
+						{
+							CurrentSection->Easing.bManualEaseIn = false;
+						}
+						if (!EnumHasAllFlags(EasingFlags, EMovieSceneTrackEasingSupportFlags::ManualEaseOut))
+						{
+							CurrentSection->Easing.bManualEaseOut = false;
+						}
+
+						if (!EnumHasAllFlags(EasingFlags, EMovieSceneTrackEasingSupportFlags::AutomaticEasing))
+						{
+							if (CurrentSection->Easing.AutoEaseInDuration != 0 || CurrentSection->Easing.AutoEaseOutDuration != 0)
+							{
+								CurrentSection->Modify();
+
+								CurrentSection->Easing.AutoEaseInDuration = 0;
+								CurrentSection->Easing.AutoEaseOutDuration = 0;
+							}
+							continue;
+						}
+
+						// Check overlaps with exclusive ranges so that sections can butt up against each other
+						UMovieSceneTrack* OuterTrack = CurrentSection->GetTypedOuter<UMovieSceneTrack>();
+						int32 MaxEaseIn = 0;
+						int32 MaxEaseOut = 0;
+						bool bIsEntirelyUnderlapped = false;
+
+						TRange<FFrameNumber> CurrentSectionRange = CurrentSection->GetRange();
+						for (int32 OtherIndex = 0; OtherIndex < RowSections.Num(); ++OtherIndex)
+						{
+							if (OtherIndex == SectionIndex)
+							{
+								continue;
+							}
+
+							UMovieSceneSection* Other = RowSections[OtherIndex];
+							TRange<FFrameNumber> OtherSectionRange = Other->GetRange();
+
+							if (!OtherSectionRange.HasLowerBound() && !OtherSectionRange.HasUpperBound())
+							{
+								// If we're testing against an infinite range we want to use the PlayRange of the sequence
+								// instead so that blends stop at the end of a clip instead of a quarter of the length.
+								UMovieScene* OuterScene = OuterTrack->GetTypedOuter<UMovieScene>();
+								OtherSectionRange = OuterScene->GetPlaybackRange();
+							}
+
+							bIsEntirelyUnderlapped = bIsEntirelyUnderlapped || OtherSectionRange.Contains(CurrentSectionRange);
+
+							// Check the lower bound of the current section against the other section's upper bound
+							const bool bSectionRangeContainsOtherUpperBound = !OtherSectionRange.GetUpperBound().IsOpen() && !CurrentSectionRange.GetLowerBound().IsOpen() && CurrentSectionRange.Contains(OtherSectionRange.GetUpperBoundValue());
+							const bool bSectionRangeContainsOtherLowerBound = !OtherSectionRange.GetLowerBound().IsOpen() && !CurrentSectionRange.GetUpperBound().IsOpen() && CurrentSectionRange.Contains(OtherSectionRange.GetLowerBoundValue());
+							if (bSectionRangeContainsOtherUpperBound && !bSectionRangeContainsOtherLowerBound)
+							{
+								const int32 Difference = UE::MovieScene::DiscreteSize(TRange<FFrameNumber>(CurrentSectionRange.GetLowerBound(), OtherSectionRange.GetUpperBound()));
+								MaxEaseIn = FMath::Max(MaxEaseIn, Difference);
+							}
+
+							if (bSectionRangeContainsOtherLowerBound &&!bSectionRangeContainsOtherUpperBound)
+							{
+								const int32 Difference = UE::MovieScene::DiscreteSize(TRange<FFrameNumber>(OtherSectionRange.GetLowerBound(), CurrentSectionRange.GetUpperBound()));
+								MaxEaseOut = FMath::Max(MaxEaseOut, Difference);
+							}
+						}
+
+						const bool  bIsFinite = CurrentSectionRange.HasLowerBound() && CurrentSectionRange.HasUpperBound();
+						const int32 MaxSize   = bIsFinite ? UE::MovieScene::DiscreteSize(CurrentSectionRange) : TNumericLimits<int32>::Max();
+
+						if (MaxEaseOut == 0 && MaxEaseIn == 0 && bIsEntirelyUnderlapped)
+						{
+							MaxEaseOut = MaxEaseIn = MaxSize / 4;
+						}
+
+						// Only modify the section if the ease in or out times have actually changed
+						MaxEaseIn  = FMath::Clamp(MaxEaseIn, 0, MaxSize);
+						MaxEaseOut = FMath::Clamp(MaxEaseOut, 0, MaxSize);
+
+						if (CurrentSection->Easing.AutoEaseInDuration != MaxEaseIn || CurrentSection->Easing.AutoEaseOutDuration != MaxEaseOut)
+						{
+							CurrentSection->Modify();
+
+							CurrentSection->Easing.AutoEaseInDuration  = MaxEaseIn;
+							CurrentSection->Easing.AutoEaseOutDuration = MaxEaseOut;
+						}
+					}
+				}
+			}
+		}
+	}
 }
 
 #if WITH_EDITORONLY_DATA

@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreTypes.h"
 #include "UObject/Interface.h"
 #include "IMovieSceneSectionProviderDecoration.generated.h"
 
@@ -27,4 +26,27 @@ public:
 
 	/** Returns the sections provided by this decoration */
 	virtual TArrayView<TObjectPtr<UMovieSceneSection>> GetSections() = 0;
+
+	virtual bool SupportsMultipleSections() { return false; }
+
+	virtual UMovieSceneSection* CreateNewSection() { return nullptr; }
+
+	virtual void AddSection(UMovieSceneSection* InSection) {}
+
+	virtual void RemoveSection(UMovieSceneSection& SectionToRemove) {}
+
+#if WITH_EDITOR
+	void MarkStructureChanged() { bStructureDirty = true; }
+
+	bool ConsumeStructureChanged ()
+	{
+		const bool bWasDirty = bStructureDirty;
+		bStructureDirty = false;
+		return bWasDirty;
+	}
+
+private:
+	// Have sections been added or removed, and not reflected in the UI?
+	bool bStructureDirty = false;
+#endif
 };

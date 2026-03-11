@@ -52,6 +52,8 @@
 #include "MovieSceneAnimTransitionSectionBase.h"
 #include "EvaluationVM/Tasks/TransitionEvaluationTask.h"
 #include "EntitySystem/MovieSceneInstanceRegistry.h"
+#include "MovieSceneAnimationMaskDecoration.h"
+#include "MovieSceneAnimationMixerLayer.h"
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerSystem)
 
 namespace UE::MovieScene
@@ -581,7 +583,15 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 				}
 				else
 				{
-					Program->AppendTask(FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Make(MixerEntry->PoseWeight));
+					if (MixerEntry->BlendTask.IsValid())
+					{
+						Program->AppendTaskPtr(MixerEntry->BlendTask.Pin());
+						MixerEntry->BlendTask = nullptr;
+					}
+					else
+					{
+						Program->AppendTask(FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Make(MixerEntry->PoseWeight));
+					}
 				}
 			}
 		}
@@ -632,6 +642,64 @@ namespace UE::MovieScene
 					MixerEntry->BoneMatchTransform.Reset();
 				}
 			}
+		}
+	};
+
+	struct FGatherBlendTasks
+	{
+		TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, TWeakPtr<FMovieSceneAnimMixerEntry>>* EntriesByLayer;
+
+		FGatherBlendTasks(TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, TWeakPtr<FMovieSceneAnimMixerEntry>>* InEntriesByLayer)
+			: EntriesByLayer(InEntriesByLayer)
+		{
+		}
+		~FGatherBlendTasks()
+		{
+		}
+		void ForEachEntity(TObjectPtr<UMovieSceneAnimationMixerLayer> MixerLayer, const TInstancedStruct<FMovieSceneAnimMixerBlendProviderData>& BlendData, const double* WeightAndEasing) const
+		{
+			const double Weight = WeightAndEasing ? *WeightAndEasing : 1.0f;
+			for (TObjectPtr<UObject> DecorationPtr : MixerLayer.Get()->GetDecorations())
+			{
+				if (IAnimMixerBlendProviderDecoration* BlendProviderDecoration = Cast<IAnimMixerBlendProviderDecoration>(DecorationPtr))
+				{
+					if (FMovieSceneAnimMixerBlendProvider* BlendProvider = BlendProviderDecoration->GetBlendProvider())
+					{
+						BlendProvider->RegisterTaskData(BlendData, Weight);
+					}
+				}
+			}
+		}
+		void PostTask()
+		{
+			TArray<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>> MixerLayers;
+			EntriesByLayer->GetKeys(MixerLayers);
+			for (TWeakObjectPtr<UMovieSceneAnimationMixerLayer> MixerLayerKey : MixerLayers)
+			{
+				const TWeakPtr<FMovieSceneAnimMixerEntry>* Entry = EntriesByLayer->Find(MixerLayerKey);
+
+				const UMovieSceneAnimationMixerLayer* MixerLayer = MixerLayerKey.Get();
+				if (!MixerLayer)
+				{
+					continue;
+				}
+				for (TObjectPtr<UObject> DecorationPtr : MixerLayer->GetDecorations())
+				{
+					if (IAnimMixerBlendProviderDecoration* BlendProviderDecoration = Cast<IAnimMixerBlendProviderDecoration>(DecorationPtr))
+					{
+						if (FMovieSceneAnimMixerBlendProvider* BlendProvider = BlendProviderDecoration->GetBlendProvider())
+						{
+							if (Entry && Entry->IsValid() && BlendProvider)
+							{
+								Entry->Pin()->BlendTask = BlendProvider->GetBlendTask();
+								// Only one blend task per provider. The first blend provider is the one to be used.
+								break;
+							}
+						}
+					}
+				}
+			}
+			MixerLayers.Reset();
 		}
 	};
 
@@ -1204,6 +1272,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 		.ReadOptional(AnimMixerComponents->RootMotionSettings)
 		.ReadOptional(AnimMixerComponents->MirrorTable)
 		.ReadOptional(AnimMixerComponents->EntityOwner)
+		.ReadOptional(AnimMixerComponents->MixerLayer)
 		.FilterAll({ BuiltInComponents->Tags.NeedsLink})
 		.Iterate_PerEntity( &Linker->EntityManager,
 		[this, &NewMixers, BuiltInComponents, AnimMixerComponents]
@@ -1218,7 +1287,8 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 			const FMovieSceneSkeletalAnimationComponentData* SkelAnimData,
 			const FMovieSceneRootMotionSettings* RootMotionSettings,
 			const TObjectPtr<UMirrorDataTable>* OptMirrorDataTable,
-			const FObjectKey* EntityOwner)
+			const FObjectKey* EntityOwner,
+			const TObjectPtr<UMovieSceneAnimationMixerLayer>* MixerLayer)
 			{
 				// For new entities, we 'resolve' the animation target so if 'Automatic' is picked we choose the right one automatically.
 				Target = ResolveAnimationTarget(BoundObjectKey, Target, SkelAnimData);
@@ -1242,6 +1312,11 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 				}
 
 				FMovieSceneAnimMixerEntry* Entry = InOutMixerEntry.Get();
+
+				if (MixerLayer && MixerLayer->Get())
+				{
+					EntriesByLayer.Add(*MixerLayer, InOutMixerEntry);
+				}
 
 				Entry->InstanceHandle = InstanceHandle;
 				Entry->EntityID = EntityID;
@@ -1482,6 +1557,12 @@ void UMovieSceneAnimMixerSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnti
 		.FilterNone({BuiltInComponents->Tags.NeedsUnlink, BuiltInComponents->Tags.Ignored})
 		.Schedule_PerEntity<FUpdateTaskEntities>(&Linker->EntityManager, TaskScheduler);
 
+	FTaskID BlendFinderTask = FEntityTaskBuilder()
+		.Read(AnimMixerComponents->MixerLayer)
+		.Read(AnimMixerComponents->BlendProviderData)
+		.ReadOptional(BuiltInComponents->WeightAndEasingResult)
+		.FilterNone({BuiltInComponents->Tags.NeedsLink, BuiltInComponents->Tags.Ignored})
+		.Schedule_PerEntity<FGatherBlendTasks>(&Linker->EntityManager, TaskScheduler, &EntriesByLayer);
 
 	// For each mixer, build the evaluation program task list.
 	FTaskID MixTask = FEntityTaskBuilder()
@@ -1492,6 +1573,7 @@ void UMovieSceneAnimMixerSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnti
 		.Schedule_PerEntity<FEvaluateAnimMixers>(&Linker->EntityManager, TaskScheduler, &Mixers, &RootMotionByObject, Linker, this);
 
 	TaskScheduler->AddPrerequisite(UpdateTask, MixTask);
+	TaskScheduler->AddPrerequisite(BlendFinderTask, MixTask);
 }
 
 void UMovieSceneAnimMixerSystem::OnCleanTaggedGarbage()

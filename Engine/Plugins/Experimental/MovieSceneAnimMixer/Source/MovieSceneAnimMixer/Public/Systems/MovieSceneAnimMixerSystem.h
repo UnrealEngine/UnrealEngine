@@ -14,6 +14,7 @@
 #include "MovieSceneAnimMixerSystem.generated.h"
 
 class UMovieSceneAnimationMixerTrack;
+class UMovieSceneAnimationMixerLayer;
 struct FMovieSceneSkeletalAnimationComponentData;
 struct FAnimNextEvaluationTask;
 
@@ -29,6 +30,7 @@ struct FMovieSceneAnimMixerEntry
 
 	TWeakPtr<FMovieSceneAnimMixer> WeakMixer;
 	TSharedPtr<FAnimNextEvaluationTask> EvalTask;
+	TWeakPtr<FAnimNextEvaluationTask> BlendTask;
 	/** Shared pointer to the root motion for this entry if it came from a FMovieSceneRootMotionSettings on a mixer
 	 * @note: Only to be used for lifetime management to keep FMovieSceneAnimMixer::WeakRootMotion alive!
 	 *        This may be null even if the result of the mix still has root motion */
@@ -187,6 +189,9 @@ private:
 
 	// Map of animation mixers
 	TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>> Mixers;
+
+	// Map of animation mixers by layer.
+	TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, TWeakPtr<FMovieSceneAnimMixerEntry>> EntriesByLayer;
 
 	// Map of Root Motion data for each object
 	TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>> RootMotionByObject;

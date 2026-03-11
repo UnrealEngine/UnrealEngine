@@ -11,6 +11,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "EvaluationVM/EvaluationTask.h"
 #include "AnimSequencerInstanceProxy.h"
+#include "MovieSceneAnimMixerBlendProvider.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
 #include "Channels/MovieSceneInterpolation.h"
 
@@ -38,6 +39,7 @@ namespace UE::MovieScene
 		TComponentTypeID<TInstancedStruct<FMovieSceneMixedAnimationTarget>> Target;
 		TComponentTypeID<TSharedPtr<FAnimNextEvaluationTask>> Task;
 		TComponentTypeID<TSharedPtr<FAnimNextEvaluationTask>> MixerTask;
+		TComponentTypeID<TInstancedStruct<FMovieSceneAnimMixerBlendProviderData>> BlendProviderData;
 		TComponentTypeID<TSharedPtr<FMovieSceneAnimMixerEntry>> MixerEntry;
 		TComponentTypeID<FMovieSceneRootMotionSettings> RootMotionSettings;
 		TComponentTypeID<EMovieSceneRootMotionDestination> RootDestination;

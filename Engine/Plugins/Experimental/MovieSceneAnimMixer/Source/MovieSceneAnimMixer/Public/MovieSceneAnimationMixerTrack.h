@@ -12,6 +12,7 @@
 #include "MovieSceneMixedAnimationTarget.h"
 #include "MovieSceneNameableTrack.h"
 #include "MovieSceneAnimationMixerItemInterface.h"
+#include "Channels/MovieSceneObjectPathChannel.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Tracks/MovieSceneCommonAnimationTrack.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
@@ -182,13 +183,14 @@ class UMovieSceneAnimationMixerTrack
 
 public:
 
-	UMovieSceneAnimationMixerTrack(const FObjectInitializer& Init);
+	MOVIESCENEANIMMIXER_API UMovieSceneAnimationMixerTrack(const FObjectInitializer& Init);
 
 	virtual bool FixRowIndices() override;
 	virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;
 
 	//~ IMovieSceneTrackVirtualAPI interface
 	virtual void RemoveSection(UMovieSceneSection& Section) override;
+	virtual bool PopulateEvaluationTree(TMovieSceneEvaluationTree<FMovieSceneTrackEvaluationData>& OutData) const override;
 
 	virtual void OnSectionAddedImpl(UMovieSceneSection* Secton) override;
 	virtual void OnSectionRemovedImpl(UMovieSceneSection* Section) override;
@@ -196,6 +198,8 @@ public:
 	virtual EMovieSceneSectionMovedResult OnSectionMoved(UMovieSceneSection& Section, const FMovieSceneSectionMovedParams& Params) override;
 #endif
 	virtual EMovieSceneTrackEasingSupportFlags SupportsEasing(FMovieSceneSupportsEasingParams& Params) const override;
+
+	virtual void UpdateEasing() override;
 
 	MOVIESCENEANIMMIXER_API virtual UMovieSceneSection* AddNewAnimationOnRow(FFrameNumber KeyTime, UAnimSequenceBase* AnimSequence, int32 RowIndex) override;
 	MOVIESCENEANIMMIXER_API virtual void AddSectionWithAutoRow(UMovieSceneSection* Section) override;
