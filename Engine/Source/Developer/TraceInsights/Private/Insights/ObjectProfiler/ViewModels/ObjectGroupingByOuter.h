@@ -28,7 +28,7 @@ private:
 	TSharedPtr<FObjectNode> AddObject(FObjectNode& ObjNode) const;
 	TSharedPtr<FCustomTableTreeNode> CreateObjectGroupNode(FObjectNode& ObjNode) const;
 
-	bool bCreateChildrenSubGroups = true;
+	bool bCreateChildrenSubGroups = false;
 	mutable FTableTreeNode* ParentGroupPtr = nullptr;
 	mutable TArray<TSharedPtr<FObjectNode>> ObjectNodes;
 };

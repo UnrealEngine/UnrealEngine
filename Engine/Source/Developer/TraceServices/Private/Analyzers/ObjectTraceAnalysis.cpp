@@ -264,7 +264,7 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 
 			if (StructureSize != 0)
 			{
-				Object->FlagsEx |= EObjectInfoFlags::IsStruct;
+				Object->FlagsEx |= EObjectInfoFlags::IsStruct | EObjectInfoFlags::IsField;
 			}
 		}
 		else

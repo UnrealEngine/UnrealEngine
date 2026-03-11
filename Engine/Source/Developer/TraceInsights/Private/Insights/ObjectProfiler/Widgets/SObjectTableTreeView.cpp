@@ -327,11 +327,6 @@ void SObjectTableTreeView::InternalCreateGroupings()
 				const FName ColumnId = Grouping->As<FTreeNodeGroupingByUniqueValue>().GetColumnId();
 				return (ColumnId == FObjectTableColumns::ObjectIdColumnId);
 			}
-			else if (Grouping->Is<FTreeNodeGroupingByPathBreakdown>())
-			{
-				const FName ColumnId = Grouping->As<FTreeNodeGroupingByPathBreakdown>().GetColumnId();
-				return (ColumnId == FObjectTableColumns::ObjectNameColumnId);
-			}
 			return false;
 		});
 
@@ -437,19 +432,37 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 						const TraceServices::FObjectInfo* Object = Snapshot->GetObject(ObjectId);
 						if (Object && Object->Id == ObjectId)
 						{
-							TSharedPtr<FObjectNode> ObjectNode = MakeShared<FObjectNode>(ObjectTable, *Object);
+							TSharedPtr<FObjectNode> ObjectNode;
+							if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsPackage))
+							{
+								auto PackageNode = MakeShared<FPackageObjectNode>(ObjectTable, *Object);
+								Packages.Add(PackageNode);
+								ObjectNode = PackageNode;
+							}
+							else if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsClass))
+							{
+								auto ClassNode = MakeShared<FClassObjectNode>(ObjectTable, *Object);
+								Classes.Add(ClassNode);
+								ObjectNode = ClassNode;
+							}
+							else if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsStruct))
+							{
+								UE_LOGF(LogObjectProfiler, Log, "[Obj] UStruct %u \"%ls\"", Object->Id, Object->Name);
+								auto StructNode = MakeShared<FStructObjectNode>(ObjectTable, *Object);
+								ObjectNode = StructNode;
+							}
+							else if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsField))
+							{
+								UE_LOGF(LogObjectProfiler, Log, "[Obj] UField %u \"%ls\"", Object->Id, Object->Name);
+								auto FieldNode = MakeShared<FFieldObjectNode>(ObjectTable, *Object);
+								ObjectNode = FieldNode;
+							}
+							else
+							{
+								ObjectNode = MakeShared<FObjectNode>(ObjectTable, *Object);
+							}
 							ObjectNodes[ObjectId] = ObjectNode;
 							++ValidObjectCount;
-
-							if (ObjectNode->IsClass())
-							{
-								Classes.Add(ObjectNode);
-							}
-
-							if (ObjectNode->IsPackage())
-							{
-								Packages.Add(ObjectNode);
-							}
 						}
 					}
 

@@ -28,17 +28,27 @@ const FName FObjectTableColumns::OuterNameColumnId("OuterName");
 const FName FObjectTableColumns::OuterIdColumnId("OuterId");
 const FName FObjectTableColumns::PackageNameColumnId("PackageName");
 const FName FObjectTableColumns::PackageIdColumnId("PackageId");
+
+const FName FObjectTableColumns::PackageUniqueIdColumnId("PackageUniqueId");
+const FName FObjectTableColumns::PackagePathColumnId("PackagePath");
+
 const FName FObjectTableColumns::ObjectFlagsColumnId("ObjectFlags");
+
 const FName FObjectTableColumns::ObjectPathColumnId("ObjectPath");
 const FName FObjectTableColumns::VersePathColumnId("VersePath");
+
+const FName FObjectTableColumns::SuperIdColumnId("SuperId");
+const FName FObjectTableColumns::InheritanceSuperIdColumnId("InheritanceSuperId");
 const FName FObjectTableColumns::StructureSizeColumnId("StructureSize");
+
 const FName FObjectTableColumns::SystemMemorySizeColumnId("SystemMemorySize");
 const FName FObjectTableColumns::InclSystemMemorySizeColumnId("InclSystemMemorySize");
 const FName FObjectTableColumns::VideoMemorySizeColumnId("VideoMemorySize");
 const FName FObjectTableColumns::InclVideoMemorySizeColumnId("InclVideoMemorySize");
 const FName FObjectTableColumns::EstimatedSizeColumnId("EstimatedSize");
-const FName FObjectTableColumns::InclEstimatedSizeColumnId("InclEstimatedSize");
 const FName FObjectTableColumns::ImpactColumnId("Impact");
+const FName FObjectTableColumns::InclEstimatedSizeColumnId("InclEstimatedSize");
+
 const FName FObjectTableColumns::ReferencesColumnId("References");
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -259,7 +269,7 @@ void FObjectTable::AddDefaultColumns()
 		//TSharedRef<IFilterValueConverter> Converter = MakeShared<FMemoryFilterValueConverter>();
 		//Column.SetValueConverter(Converter);
 
-		//Column.SetAggregation(ETableColumnAggregation::None);
+		Column.SetAggregation(ETableColumnAggregation::None);
 
 		AddColumn(ColumnRef);
 	}
@@ -525,7 +535,7 @@ void FObjectTable::AddDefaultColumns()
 		AddColumn(ColumnRef);
 	}
 	//////////////////////////////////////////////////
-	// Package Id Column
+	// Outer Package Object Id Column
 	{
 		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::PackageIdColumnId);
 		FTableColumn& Column = *ColumnRef;
@@ -533,8 +543,8 @@ void FObjectTable::AddDefaultColumns()
 		Column.SetIndex(ColumnIndex++);
 
 		Column.SetShortName(LOCTEXT("PackageIdColumnName", "Package Id"));
-		Column.SetTitleName(LOCTEXT("PackageIdColumnTitle", "Package Id"));
-		Column.SetDescription(LOCTEXT("PackageIdColumnDesc", "The id of the UPackage of the current UObject instance"));
+		Column.SetTitleName(LOCTEXT("PackageIdColumnTitle", "Package Object Id"));
+		Column.SetDescription(LOCTEXT("PackageIdColumnDesc", "The object id of the outer package of the current object instance"));
 
 		Column.SetFlags(ETableColumnFlags::CanBeHidden |
 						ETableColumnFlags::CanBeFiltered);
@@ -573,6 +583,116 @@ void FObjectTable::AddDefaultColumns()
 
 		//TSharedRef<IFilterValueConverter> Converter = MakeShared<FMemoryFilterValueConverter>();
 		//Column.SetValueConverter(Converter);
+
+		Column.SetAggregation(ETableColumnAggregation::SameValue);
+
+		AddColumn(ColumnRef);
+	}
+	//////////////////////////////////////////////////
+	// Package Unique Id Column (UPackage)
+	{
+		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::PackageUniqueIdColumnId);
+		FTableColumn& Column = *ColumnRef;
+
+		Column.SetIndex(ColumnIndex++);
+
+		Column.SetShortName(LOCTEXT("PackageUniqueIdColumnName", "Package UId"));
+		Column.SetTitleName(LOCTEXT("PackageUniqueIdColumnTitle", "Package Unique Id"));
+		Column.SetDescription(LOCTEXT("PackageUniqueIdColumnDesc", "The unique id of a UPackage object"));
+
+		Column.SetFlags(ETableColumnFlags::CanBeHidden |
+						ETableColumnFlags::CanBeFiltered);
+
+		Column.SetHorizontalAlignment(HAlign_Left);
+		Column.SetInitialWidth(60.0f);
+
+		Column.SetDataType(ETableCellDataType::Int64);
+
+		class FValueGetter : public FAggregatedValueGetter
+		{
+		public:
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
+			{
+				if (Node.Is<FPackageObjectNode>())
+				{
+					const FPackageObjectNode& PackageNode = Node.As<FPackageObjectNode>();
+					const uint64 PackageUniqueId = PackageNode.GetPackageId();
+					return FTableCellValue(int64(PackageUniqueId));
+				}
+				return TOptional<FTableCellValue>();
+			}
+		};
+		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FValueGetter>();
+		Column.SetValueGetter(Getter);
+
+		class FValueFormatter : public FTableCellValueFormatter
+		{
+		public:
+			virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override
+			{
+				return InValue.IsSet() ?
+					FText::FromString(FString::Printf(TEXT("0x%llX"), static_cast<uint64>(InValue.GetValue().Int64))) :
+					FText::GetEmpty();
+			}
+		};
+		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FValueFormatter>();
+		Column.SetValueFormatter(Formatter);
+
+		TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByInt64Value>(ColumnRef);
+		Column.SetValueSorter(Sorter);
+		Column.SetInitialSortMode(EColumnSortMode::Descending);
+
+		//TSharedRef<IFilterValueConverter> Converter = MakeShared<FMemoryFilterValueConverter>();
+		//Column.SetValueConverter(Converter);
+
+		Column.SetAggregation(ETableColumnAggregation::None);
+
+		AddColumn(ColumnRef);
+	}
+	//////////////////////////////////////////////////
+	// Package Path Column (UPackage)
+	{
+		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::PackagePathColumnId);
+		FTableColumn& Column = *ColumnRef;
+
+		Column.SetIndex(ColumnIndex++);
+
+		Column.SetShortName(LOCTEXT("PackagePathColumnName", "Package Path"));
+		Column.SetTitleName(LOCTEXT("PackagePathColumnTitle", "Package Path"));
+		Column.SetDescription(LOCTEXT("PackagePathColumnDesc", "The path of a UPackage object"));
+
+		Column.SetFlags(ETableColumnFlags::CanBeHidden |
+						ETableColumnFlags::CanBeFiltered);
+
+		Column.SetHorizontalAlignment(HAlign_Left);
+		Column.SetInitialWidth(120.0f);
+
+		Column.SetDataType(ETableCellDataType::CString);
+
+		class FValueGetter : public FAggregatedValueGetter
+		{
+		public:
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
+			{
+				if (Node.Is<FPackageObjectNode>())
+				{
+					const FPackageObjectNode& PackageNode = Node.As<FPackageObjectNode>();
+					if (PackageNode.GetPath())
+					{
+						return FTableCellValue(PackageNode.GetPath());
+					}
+				}
+				return TOptional<FTableCellValue>();
+			}
+		};
+		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FValueGetter>();
+		Column.SetValueGetter(Getter);
+
+		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FCStringValueFormatterAsText>();
+		Column.SetValueFormatter(Formatter);
+
+		TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByCStringValue>(ColumnRef);
+		Column.SetValueSorter(Sorter);
 
 		Column.SetAggregation(ETableColumnAggregation::SameValue);
 
@@ -732,6 +852,114 @@ void FObjectTable::AddDefaultColumns()
 		AddColumn(ColumnRef);
 	}
 	//////////////////////////////////////////////////
+	// Super Id Column (UStruct and UClass)
+	{
+		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::SuperIdColumnId);
+		FTableColumn& Column = *ColumnRef;
+
+		Column.SetIndex(ColumnIndex++);
+
+		Column.SetShortName(LOCTEXT("SuperIdColumnName", "Super Id"));
+		Column.SetTitleName(LOCTEXT("SuperIdColumnTitle", "Super Id"));
+		Column.SetDescription(LOCTEXT("SuperIdColumnDesc", "The id of the super class/struct"));
+
+		Column.SetFlags(ETableColumnFlags::CanBeHidden |
+						ETableColumnFlags::CanBeFiltered);
+
+		Column.SetHorizontalAlignment(HAlign_Left);
+		Column.SetInitialWidth(60.0f);
+
+		Column.SetDataType(ETableCellDataType::Int64);
+
+		class FValueGetter : public FAggregatedValueGetter
+		{
+		public:
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
+			{
+				if (Node.Is<FStructObjectNode>())
+				{
+					const FStructObjectNode& StructNode = Node.As<FStructObjectNode>();
+					const uint32 Id = StructNode.GetSuperId();
+					if (Id != uint32(-1))
+					{
+						return FTableCellValue(int64(Id));
+					}
+				}
+				return TOptional<FTableCellValue>();
+			}
+		};
+		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FValueGetter>();
+		Column.SetValueGetter(Getter);
+
+		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FInt64ValueFormatterAsNumber>();
+		Column.SetValueFormatter(Formatter);
+
+		TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByInt64Value>(ColumnRef);
+		Column.SetValueSorter(Sorter);
+		Column.SetInitialSortMode(EColumnSortMode::Descending);
+
+		//TSharedRef<IFilterValueConverter> Converter = MakeShared<FMemoryFilterValueConverter>();
+		//Column.SetValueConverter(Converter);
+
+		Column.SetAggregation(ETableColumnAggregation::SameValue);
+
+		AddColumn(ColumnRef);
+	}
+	//////////////////////////////////////////////////
+	// Inheritance Super Id Column (UStruct and UClass)
+	{
+		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::InheritanceSuperIdColumnId);
+		FTableColumn& Column = *ColumnRef;
+
+		Column.SetIndex(ColumnIndex++);
+
+		Column.SetShortName(LOCTEXT("InheritanceSuperIdColumnName", "Inh. Super Id"));
+		Column.SetTitleName(LOCTEXT("InheritanceSuperIdColumnTitle", "Inheritance Super Id"));
+		Column.SetDescription(LOCTEXT("InheritanceSuperIdColumnDesc", "The id of the super class/struct (inheritance)"));
+
+		Column.SetFlags(ETableColumnFlags::CanBeHidden |
+						ETableColumnFlags::CanBeFiltered);
+
+		Column.SetHorizontalAlignment(HAlign_Left);
+		Column.SetInitialWidth(60.0f);
+
+		Column.SetDataType(ETableCellDataType::Int64);
+
+		class FValueGetter : public FAggregatedValueGetter
+		{
+		public:
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
+			{
+				if (Node.Is<FStructObjectNode>())
+				{
+					const FStructObjectNode& StructNode = Node.As<FStructObjectNode>();
+					const uint32 Id = StructNode.GetInheritanceSuperId();
+					if (Id != uint32(-1))
+					{
+						return FTableCellValue(int64(Id));
+					}
+				}
+				return TOptional<FTableCellValue>();
+			}
+		};
+		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FValueGetter>();
+		Column.SetValueGetter(Getter);
+
+		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FInt64ValueFormatterAsNumber>();
+		Column.SetValueFormatter(Formatter);
+
+		TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByInt64Value>(ColumnRef);
+		Column.SetValueSorter(Sorter);
+		Column.SetInitialSortMode(EColumnSortMode::Descending);
+
+		//TSharedRef<IFilterValueConverter> Converter = MakeShared<FMemoryFilterValueConverter>();
+		//Column.SetValueConverter(Converter);
+
+		Column.SetAggregation(ETableColumnAggregation::SameValue);
+
+		AddColumn(ColumnRef);
+	}
+	//////////////////////////////////////////////////
 	// Structure Size Column
 	{
 		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::StructureSizeColumnId);
@@ -757,10 +985,10 @@ void FObjectTable::AddDefaultColumns()
 		public:
 			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.Is<FObjectNode>())
+				if (Node.Is<FStructObjectNode>())
 				{
-					const FObjectNode& ObjectNode = Node.As<FObjectNode>();
-					return FTableCellValue(int64(ObjectNode.GetStructureSize()));
+					const FStructObjectNode& StructNode = Node.As<FStructObjectNode>();
+					return FTableCellValue(int64(StructNode.GetStructureSize()));
 				}
 				return TOptional<FTableCellValue>();
 			}
@@ -1072,93 +1300,6 @@ void FObjectTable::AddDefaultColumns()
 		AddColumn(ColumnRef);
 	}
 	//////////////////////////////////////////////////
-	// Inclusive Estimated Size Column
-	{
-		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::InclEstimatedSizeColumnId);
-		FTableColumn& Column = *ColumnRef;
-
-		Column.SetIndex(ColumnIndex++);
-
-		Column.SetShortName(LOCTEXT("InclEstimatedSizeColumnName", "Incl. Estimated Size"));
-		Column.SetTitleName(LOCTEXT("InclEstimatedSizeColumnTitle", "Inclusive Estimated Size (MiB)"));
-		Column.SetDescription(LOCTEXT("InclEstimatedSizeColumnDesc", "The total estimated memory size (including references), in MiB"));
-
-		Column.SetFlags(ETableColumnFlags::CanBeHidden |
-						ETableColumnFlags::CanBeFiltered |
-						ETableColumnFlags::IsDynamic);
-
-		Column.SetHorizontalAlignment(HAlign_Right);
-		Column.SetInitialWidth(60.0f);
-
-		Column.SetDataType(ETableCellDataType::Int64);
-
-		class FValueGetter : public FAggregatedValueGetter
-		{
-		public:
-			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
-			{
-				if (Node.Is<FObjectNode>())
-				{
-					const FObjectNode& ObjectNode = Node.As<FObjectNode>();
-					return FTableCellValue(static_cast<int64>(ObjectNode.GetInclusiveEstimatedSize()));
-				}
-				return TOptional<FTableCellValue>();
-			}
-		};
-		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FValueGetter>();
-		Column.SetValueGetter(Getter);
-
-		class FEstimatedSizeFormatter : public FTableCellValueFormatter
-		{
-		public:
-			virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override
-			{
-				if (InValue.IsSet())
-				{
-					const int64 Size = InValue.GetValue().Int64;
-					if (Size > 0)
-					{
-						int64 SizeMB = Size / (1024 * 1024);
-						if (SizeMB == 0)
-						{
-							return LOCTEXT("LessThan1MB", "< 1 MiB");
-						}
-						return FText::Format(LOCTEXT("EstimatedSizeFmt", "{0} MiB"), FText::AsNumber(SizeMB));
-					}
-				}
-				return FText::GetEmpty();
-			}
-			virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override
-			{
-				if (InValue.IsSet())
-				{
-					const int64 Size = InValue.GetValue().Int64;
-					if (Size == 0)
-					{
-						return FText::GetEmpty(); // LOCTEXT("ZeroMB", "0");
-					}
-					FNumberFormattingOptions Options;
-					Options.MaximumFractionalDigits = 2;
-					return FText::Format(LOCTEXT("EstimatedSizeTooltipFmt", "{0} ({1} bytes)"),
-						FText::AsMemory(Size, &Options),
-						FText::AsNumber(Size));
-				}
-				return FText::GetEmpty();
-			}
-		};
-
-		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FEstimatedSizeFormatter>();
-		Column.SetValueFormatter(Formatter);
-
-		TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByInt64Value>(ColumnRef);
-		Column.SetValueSorter(Sorter);
-		Column.SetInitialSortMode(EColumnSortMode::Descending);
-
-		Column.SetAggregation(ETableColumnAggregation::None);
-
-		AddColumn(ColumnRef);
-	}
-	//////////////////////////////////////////////////
 	// Impact Column
 	{
 		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::ImpactColumnId);
@@ -1171,8 +1312,8 @@ void FObjectTable::AddDefaultColumns()
 		Column.SetDescription(LOCTEXT("ImpactColumnDesc", "The impact (percentage) of estimated memory size"));
 
 		Column.SetFlags(ETableColumnFlags::CanBeHidden |
-						ETableColumnFlags::CanBeFiltered |
-						ETableColumnFlags::IsDynamic);
+			ETableColumnFlags::CanBeFiltered |
+			ETableColumnFlags::IsDynamic);
 
 		Column.SetHorizontalAlignment(HAlign_Right);
 		Column.SetInitialWidth(60.0f);
@@ -1258,6 +1399,93 @@ void FObjectTable::AddDefaultColumns()
 		Column.SetValueFormatter(Formatter);
 
 		TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByDoubleValue>(ColumnRef);
+		Column.SetValueSorter(Sorter);
+		Column.SetInitialSortMode(EColumnSortMode::Descending);
+
+		Column.SetAggregation(ETableColumnAggregation::None);
+
+		AddColumn(ColumnRef);
+	}
+	//////////////////////////////////////////////////
+	// Inclusive Estimated Size Column
+	{
+		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::InclEstimatedSizeColumnId);
+		FTableColumn& Column = *ColumnRef;
+
+		Column.SetIndex(ColumnIndex++);
+
+		Column.SetShortName(LOCTEXT("InclEstimatedSizeColumnName", "Incl. Estimated Size"));
+		Column.SetTitleName(LOCTEXT("InclEstimatedSizeColumnTitle", "Inclusive Estimated Size (MiB)"));
+		Column.SetDescription(LOCTEXT("InclEstimatedSizeColumnDesc", "The total estimated memory size (including references), in MiB"));
+
+		Column.SetFlags(ETableColumnFlags::CanBeHidden |
+						ETableColumnFlags::CanBeFiltered |
+						ETableColumnFlags::IsDynamic);
+
+		Column.SetHorizontalAlignment(HAlign_Right);
+		Column.SetInitialWidth(60.0f);
+
+		Column.SetDataType(ETableCellDataType::Int64);
+
+		class FValueGetter : public FAggregatedValueGetter
+		{
+		public:
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
+			{
+				if (Node.Is<FObjectNode>())
+				{
+					const FObjectNode& ObjectNode = Node.As<FObjectNode>();
+					return FTableCellValue(static_cast<int64>(ObjectNode.GetInclusiveEstimatedSize()));
+				}
+				return TOptional<FTableCellValue>();
+			}
+		};
+		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FValueGetter>();
+		Column.SetValueGetter(Getter);
+
+		class FEstimatedSizeFormatter : public FTableCellValueFormatter
+		{
+		public:
+			virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override
+			{
+				if (InValue.IsSet())
+				{
+					const int64 Size = InValue.GetValue().Int64;
+					if (Size > 0)
+					{
+						int64 SizeMB = Size / (1024 * 1024);
+						if (SizeMB == 0)
+						{
+							return LOCTEXT("LessThan1MB", "< 1 MiB");
+						}
+						return FText::Format(LOCTEXT("EstimatedSizeFmt", "{0} MiB"), FText::AsNumber(SizeMB));
+					}
+				}
+				return FText::GetEmpty();
+			}
+			virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override
+			{
+				if (InValue.IsSet())
+				{
+					const int64 Size = InValue.GetValue().Int64;
+					if (Size == 0)
+					{
+						return FText::GetEmpty(); // LOCTEXT("ZeroMB", "0");
+					}
+					FNumberFormattingOptions Options;
+					Options.MaximumFractionalDigits = 2;
+					return FText::Format(LOCTEXT("EstimatedSizeTooltipFmt", "{0} ({1} bytes)"),
+						FText::AsMemory(Size, &Options),
+						FText::AsNumber(Size));
+				}
+				return FText::GetEmpty();
+			}
+		};
+
+		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FEstimatedSizeFormatter>();
+		Column.SetValueFormatter(Formatter);
+
+		TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByInt64Value>(ColumnRef);
 		Column.SetValueSorter(Sorter);
 		Column.SetInitialSortMode(EColumnSortMode::Descending);
 

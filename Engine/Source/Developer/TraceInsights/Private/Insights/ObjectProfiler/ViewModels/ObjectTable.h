@@ -25,17 +25,27 @@ struct FObjectTableColumns
 	static const FName OuterIdColumnId;
 	static const FName PackageNameColumnId;
 	static const FName PackageIdColumnId;
+
+	static const FName PackageUniqueIdColumnId;
+	static const FName PackagePathColumnId;
+
 	static const FName ObjectFlagsColumnId;
+
 	static const FName ObjectPathColumnId;
 	static const FName VersePathColumnId;
+	
+	static const FName SuperIdColumnId;
+	static const FName InheritanceSuperIdColumnId;
 	static const FName StructureSizeColumnId;
+
 	static const FName SystemMemorySizeColumnId;
 	static const FName InclSystemMemorySizeColumnId;
 	static const FName VideoMemorySizeColumnId;
 	static const FName InclVideoMemorySizeColumnId;
 	static const FName EstimatedSizeColumnId;
-	static const FName InclEstimatedSizeColumnId;
 	static const FName ImpactColumnId;
+	static const FName InclEstimatedSizeColumnId;
+
 	static const FName ReferencesColumnId;
 };
 

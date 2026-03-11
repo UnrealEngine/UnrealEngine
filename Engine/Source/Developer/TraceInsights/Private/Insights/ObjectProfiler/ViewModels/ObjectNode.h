@@ -39,11 +39,7 @@ private:
 	enum class EInternalFlags
 	{
 		None = 0,
-		IsField = 1 << 0,
-		IsStruct = 1 << 1,
-		IsClass = 1 << 2,
-		IsPackage = 1 << 3,
-		IsMissing = 1 << 4, // missing intermediate node in the Outer hierarchy
+		IsMissing = 1 << 0, // missing intermediate node in the Outer hierarchy
 	};
 
 public:
@@ -69,6 +65,8 @@ public:
 	uint32 GetClassId() const { return ClassId; }
 	uint32 GetOuterId() const { return OuterId; }
 
+	uint32 GetObjectFlags() const { return ObjectFlags; }
+
 	TSharedPtr<FObjectNode> GetClass() const { return Class.Pin(); }
 	TSharedPtr<FObjectNode> GetOuter() const { return Outer.Pin(); }
 
@@ -78,9 +76,7 @@ public:
 	const TCHAR* GetObjectPath() const { return *ObjectPath; }
 	const TCHAR* GetVersePath() const { return VersePath; }
 
-	uint32 GetObjectFlags() const { return ObjectFlags; }
-
-	int32 GetStructureSize() const { return StructureSize; }
+	virtual int32 GetStructureSize() const { return 0; }
 
 	int64 GetSystemMemorySize() const { return SystemMemorySize; }
 	int64 GetVideoMemorySize() const { return VideoMemorySize; }
@@ -90,19 +86,16 @@ public:
 	int64 GetInclusiveVideoMemorySize() const { return InclVideoMemorySize; }
 	int64 GetInclusiveEstimatedSize() const { return InclSystemMemorySize + InclVideoMemorySize; }
 
-	uint32 GetNumReferences() const { return 0; } // TODO
+	virtual uint32 GetNumReferences() const { return 0; }
 
-	bool IsField() const { return (uint32(InternalFlags) & uint32(EInternalFlags::IsField)) != 0; }
-	bool IsStruct() const { return (uint32(InternalFlags) & uint32(EInternalFlags::IsStruct)) != 0; }
-	bool IsClass() const { return (uint32(InternalFlags) & uint32(EInternalFlags::IsClass)) != 0; }
-	bool IsPackage() const { return (uint32(InternalFlags) & uint32(EInternalFlags::IsPackage)) != 0; }
 	bool IsMissing() const { return (uint32(InternalFlags) & uint32(EInternalFlags::IsMissing)) != 0; }
 
-private:
-	void SetIsField() { InternalFlags = EInternalFlags(uint32(InternalFlags) | uint32(EInternalFlags::IsField)); }
-	void SetIsStruct() { InternalFlags = EInternalFlags(uint32(InternalFlags) | uint32(EInternalFlags::IsStruct)); }
-	void SetIsClass() { InternalFlags = EInternalFlags(uint32(InternalFlags) | uint32(EInternalFlags::IsClass)); }
-	void SetIsPackage() { InternalFlags = EInternalFlags(uint32(InternalFlags) | uint32(EInternalFlags::IsPackage)); }
+	virtual bool IsField() const { return false; }
+	virtual bool IsStruct() const { return false; }
+	virtual bool IsClass() const { return false; }
+	virtual bool IsPackage() const { return false; }
+
+protected:
 	void SetIsMissing() { InternalFlags = EInternalFlags(uint32(InternalFlags) | uint32(EInternalFlags::IsMissing)); }
 	void ResetIsMissing() { InternalFlags = EInternalFlags(uint32(InternalFlags) & ~uint32(EInternalFlags::IsMissing)); }
 
@@ -115,22 +108,117 @@ private:
 	uint32 ClassId = uint32(-1);
 	uint32 OuterId = uint32(-1);
 
+	uint32 ObjectFlags = 0;
+
 	TWeakPtr<FObjectNode> Class;
 	TWeakPtr<FObjectNode> Outer;
 
-	const TCHAR* ObjectName = nullptr;
-	const TCHAR* VersePath = nullptr;
+	const TCHAR* ObjectName = nullptr; // persistent string (session lifetime)
+	const TCHAR* VersePath = nullptr; // persistent string (session lifetime)
 	FString ObjectPath;
 
-	uint32 ObjectFlags = 0;
-
-	int32 StructureSize = 0; // for UStruct and UClass
 	int64 SystemMemorySize = 0;
 	int64 VideoMemorySize = 0;
 	int64 InclSystemMemorySize = 0;
 	int64 InclVideoMemorySize = 0;
 
 	EInternalFlags InternalFlags = EInternalFlags::None;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FFieldObjectNode : public FObjectNode
+{
+	friend class SObjectTableTreeView;
+
+	INSIGHTS_DECLARE_RTTI(FFieldObjectNode, FObjectNode)
+
+public:
+	/** Initialization constructor for the UField node. */
+	explicit FFieldObjectNode(TWeakPtr<FObjectTable> InParentTable, const TraceServices::FObjectInfo& ObjectInfo);
+
+	explicit FFieldObjectNode(const FFieldObjectNode& Clone);
+
+	virtual const FSlateBrush* GetIcon() const override;
+	virtual FLinearColor GetIconColor() const override;
+
+	virtual bool IsField() const override { return true; }
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FStructObjectNode : public FFieldObjectNode
+{
+	friend class SObjectTableTreeView;
+
+	INSIGHTS_DECLARE_RTTI(FStructObjectNode, FFieldObjectNode)
+
+public:
+	/** Initialization constructor for the UStruct node. */
+	explicit FStructObjectNode(TWeakPtr<FObjectTable> InParentTable, const TraceServices::FObjectInfo& ObjectInfo);
+
+	explicit FStructObjectNode(const FStructObjectNode& Clone);
+
+	virtual const FSlateBrush* GetIcon() const override;
+	virtual FLinearColor GetIconColor() const override;
+
+	virtual bool IsStruct() const override { return true; }
+
+	uint32 GetSuperId() const { return SuperId; }
+	uint32 GetInheritanceSuperId() const { return InheritanceSuperId; }
+	virtual int32 GetStructureSize() const override { return StructureSize; }
+
+private:
+	uint32 SuperId = uint32(-1);
+	uint32 InheritanceSuperId = uint32(-1);
+	int32 StructureSize = 0;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FClassObjectNode : public FStructObjectNode
+{
+	friend class SObjectTableTreeView;
+
+	INSIGHTS_DECLARE_RTTI(FClassObjectNode, FStructObjectNode)
+
+	virtual const FSlateBrush* GetIcon() const override;
+	virtual FLinearColor GetIconColor() const override;
+
+	virtual bool IsClass() const override { return true; }
+
+public:
+	/** Initialization constructor for the UClass node. */
+	explicit FClassObjectNode(TWeakPtr<FObjectTable> InParentTable, const TraceServices::FObjectInfo& ObjectInfo);
+
+	explicit FClassObjectNode(const FClassObjectNode& Clone);
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FPackageObjectNode : public FObjectNode
+{
+	friend class SObjectTableTreeView;
+
+	INSIGHTS_DECLARE_RTTI(FPackageObjectNode, FObjectNode)
+
+public:
+	/** Initialization constructor for the UPackage node. */
+	explicit FPackageObjectNode(TWeakPtr<FObjectTable> InParentTable, const TraceServices::FObjectInfo& ObjectInfo);
+
+	explicit FPackageObjectNode(const FPackageObjectNode& Clone);
+
+	virtual const FSlateBrush* GetIcon() const override;
+	virtual FLinearColor GetIconColor() const override;
+
+	virtual bool IsPackage() const override { return true; }
+
+	uint64 GetPackageId() const { return PackageId; }
+	const TCHAR* GetPath() const { return Path; }
+
+private:
+	uint64 PackageId = 0;
+	const TCHAR* Path = nullptr; // persistent string (session lifetime)
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
