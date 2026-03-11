@@ -63,7 +63,7 @@ namespace uba
 				writer.WriteString(applicationOverride);
 			else
 				writer.WriteString(applicationStr);
-			writer.WriteString(argumentsStr);
+			writer.WriteLongString(argumentsStr, 1000);
 			writer.WriteString(workingDirStr);
 			writer.WriteString(logFileStr);
 			// ignore breadcrumbs here
@@ -77,7 +77,7 @@ namespace uba
 		{
 			descriptionStr = reader.ReadString();
 			applicationStr = reader.ReadString();
-			argumentsStr = reader.ReadString();
+			argumentsStr = reader.ReadLongString();
 			workingDirStr = reader.ReadString();
 			logFileStr = reader.ReadString();
 			// ignore breadcrumbs here
