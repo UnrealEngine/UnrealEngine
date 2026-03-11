@@ -17,6 +17,7 @@
 #include "Toolkits/IToolkitHost.h"
 #include "UObject/StrongObjectPtrTemplates.h"
 #include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STableRow.h"
 
 
 namespace UE::Subsonic
@@ -101,9 +102,17 @@ namespace UE::Subsonic
 			// If it points to an action, inserts before the given action.
 			FSubsonicEventActionDefinition* InsertAction(const FHandleVariant& InHandleVariant);
 
+			// Moves an action to the position relative to TargetAction per the given DropZone.
+			void MoveDroppedAction(const FActionHandle& SourceAction, const FHandleVariant& HandleVariant, EItemDropZone DropZone);
+
 			void BuildTransport();
 
 			void ExecutePreviewEvent(const FEventHandle& EventHandle);
+
+			using SHandleVariantTableRow = STableRow<TSharedPtr<FHandleVariant>>;
+
+			// Currently, only supports actions. Could support dragging and ordering events in specialized view sorted by user-defined index in the future.
+			TSharedRef<SHandleVariantTableRow> InitDraggableEventRow(TSharedPtr<FHandleVariant> HandleVariant, const TSharedRef<STableViewBase>& TableView);
 
 			TSharedRef<ITableRow> OnEventTree_GenerateRow(TSharedPtr<FHandleVariant> HandleVariant, const TSharedRef<STableViewBase>& TableView);
 			void OnEventTree_RowSelected(TSharedPtr<FHandleVariant> HandleVariant, ESelectInfo::Type SelectInfo);
