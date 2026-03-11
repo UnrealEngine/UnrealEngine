@@ -24,7 +24,7 @@ namespace AutoRTFM
 // Key             - the data type used as a key for push / pop.
 // InlineTaskCount - the number of tasks that can be allocated before a performing heap allocations.
 template <typename TaskType, typename KeyType = const void*>
-class TTaskArray
+class AUTORTFM_DISABLE TTaskArray
 {
 	struct FEntry
 	{
