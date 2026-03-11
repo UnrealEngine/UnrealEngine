@@ -5651,10 +5651,34 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 	}
 
 	RequestedTransition.Reset();
+	
+	// Transition() can TriggerTransitions() in a loop when a sub-frame completes.
+	// We do not want to evaluate the transition from that sub-frame.
+	const bool bTriggerTransitionsFromSubtreeCompletion = TriggerTransitionsFromFrameIndex.IsSet();
+	const int32 EndFrameIndex = TriggerTransitionsFromFrameIndex.Get(Exec.ActiveFrames.Num() - 1);
+	check(Exec.ActiveFrames.IsValidIndex(EndFrameIndex));
 
-	check(CurrentlyProcessedBroadcastedDelegates.IsEmpty());
-	CurrentlyProcessedBroadcastedDelegates = Storage.StealBroadcastedDelegates();
-	ON_SCOPE_EXIT{ CurrentlyProcessedBroadcastedDelegates.Empty(); };
+	TriggerTransitionsFromFrameIndex.Reset();
+
+	if (!bTriggerTransitionsFromSubtreeCompletion)
+	{
+		check(CurrentlyProcessedBroadcastedDelegates.IsEmpty());
+		CurrentlyProcessedBroadcastedDelegates = Storage.StealBroadcastedDelegates();
+	}
+
+	ON_SCOPE_EXIT
+	{
+		if (TriggerTransitionsFromFrameIndex.IsSet() == false)
+		{
+			CurrentlyProcessedBroadcastedDelegates.Empty();
+						
+			// All events have had the change to be reacted to, clear the event queue (if this instance owns it).
+			if (InstanceData.IsOwningEventQueue() && EventQueue)
+			{
+				EventQueue->ClearEventsForCurrentTransitionProcessingPhase();
+			}
+		}
+	};
 
 	//
 	// Process transition requests
@@ -5739,10 +5763,6 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 		const bool bHasEvents = EventQueue && EventQueue->HasEvents();
 		const bool bHasBroadcastedDelegates = !CurrentlyProcessedBroadcastedDelegates.IsEmpty();
 
-		// Transition() can TriggerTransitions() in a loop when a sub-frame completes.
-		//We do not want to evaluate the transition from that sub-frame.
-		const int32 EndFrameIndex = TriggerTransitionsFromFrameIndex.Get(Exec.ActiveFrames.Num() - 1);
-		TriggerTransitionsFromFrameIndex.Reset();
 		for (int32 FrameIndex = EndFrameIndex; FrameIndex >= 0; FrameIndex--)
 		{
 			FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
@@ -6012,12 +6032,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 		}
-	}
-
-	// All events have had the change to be reacted to, clear the event queue (if this instance owns it).
-	if (InstanceData.IsOwningEventQueue() && EventQueue)
-	{
-		EventQueue->ClearEventsForCurrentTransitionProcessingPhase();
 	}
 
 	//

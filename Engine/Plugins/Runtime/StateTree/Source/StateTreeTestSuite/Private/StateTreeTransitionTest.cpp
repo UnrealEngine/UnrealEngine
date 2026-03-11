@@ -2797,6 +2797,111 @@ struct FStateTreeTest_TransitionTypes : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionTypes, "System.StateTree.Transition.Types");
 
+/*
+ * Test state selection triggered by trantiions of different types can always access events.
+ */
+struct FStateTreeTest_TransitionToRequiredEventState : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// Root
+		//   A1 -> OnTick Transition to A3
+		//   A2 -> OnComplete Transition to A4
+		//   (Required Event To Enter) A3 -> On Complete Transition to A2
+		//   (Required Event To Enter) A4 
+
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		const FGameplayTag TagA3 = GetTestTag1();
+		const FGameplayTag TagA4 = GetTestTag2();
+
+		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+
+		UStateTreeState& StateA1 = Root.AddChildState(FName("A1"));
+		{
+			TStateTreeEditorNode<FTestTask_Stand>& TaskA1 = StateA1.AddTask<FTestTask_Stand>(FName("TaskA1"));
+			TaskA1.GetNode().TicksToCompletion = 100;
+		}
+
+		UStateTreeState& StateA2 = Root.AddChildState(FName("A2"));
+
+		UStateTreeState& StateA3 = Root.AddChildState(FName("A3"));
+		{
+			StateA3.bHasRequiredEventToEnter = true;
+			StateA3.RequiredEventToEnter.Tag = TagA3;
+		}
+
+		UStateTreeState& StateA4 = Root.AddChildState(FName("A4"));
+		{
+			StateA4.bHasRequiredEventToEnter = true;
+			StateA4.RequiredEventToEnter.Tag = TagA4;
+		}
+
+		StateA1.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &StateA3);
+		StateA2.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &StateA4);
+		StateA3.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &StateA2);
+
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE("StateTree should get compiled", bResult);
+		}
+
+		FStateTreeInstanceData InstanceData;
+		const FStateTreeEventQueue& EventQueue = InstanceData.GetStorage().GetEventQueue();
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		const bool bInitSucceeded = Exec.IsValid();
+		AITEST_TRUE("StateTree should be initialized", bInitSucceeded);
+
+		EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+		{
+			Status = Exec.Start();
+			AITEST_TRUE("State Tree should be running", Status == EStateTreeRunStatus::Running);
+			AITEST_TRUE("Active states should be [Root, A1]", Exec.ExpectInActiveStates("Root", "A1"));
+			AITEST_TRUE(TEXT("Event Queue should be empty"), EventQueue.GetEventsView().IsEmpty());
+
+			Exec.LogClear();
+		}
+
+		{
+			Exec.SendEvent(TagA3);
+
+			Status = Exec.Tick(0.1f);
+			AITEST_TRUE("State Tree should be running", Status == EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Active states should be [Root, A3]"), Exec.ExpectInActiveStates("Root", "A3"));
+			AITEST_TRUE(TEXT("Event Queue should be empty"), EventQueue.GetEventsView().IsEmpty());
+			
+			Exec.LogClear();
+		}
+
+		{
+			Status = Exec.Tick(0.1f);
+			AITEST_TRUE("State Tree should be running", Status == EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Active states should be [Root, A2]"), Exec.ExpectInActiveStates("Root", "A2"));
+			AITEST_TRUE(TEXT("Event Queue should be empty"), EventQueue.GetEventsView().IsEmpty());
+
+			Exec.LogClear();
+		}
+
+		{
+			Exec.SendEvent(TagA4);
+			
+			Status = Exec.Tick(0.1f);
+			AITEST_TRUE("State Tree should be running", Status == EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Active states should be [Root, A4]"), Exec.ExpectInActiveStates("Root", "A4"));
+			AITEST_TRUE(TEXT("Event Queue should be empty"), EventQueue.GetEventsView().IsEmpty());
+
+			Exec.LogClear();
+		}
+
+		Exec.Stop();
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionToRequiredEventState, "System.StateTree.Transition.RequiredEvent");
 
 } // namespace UE::StateTree::Tests
 

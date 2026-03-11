@@ -2234,6 +2234,160 @@ struct FStateTreeTest_AutoCompletedLinkedAsset : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_AutoCompletedLinkedAsset, "System.StateTree.LinkedAsset.AutoCompleted");
 
+/*
+ * Test for when a subtree completes, events for current transition processing phase are correctly retained.
+ */
+struct FStateTreeTest_EventTransitionInParentTree : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// MainTree
+		//   Root
+		//     State1 (LinkedAsset -> LATree) OnEvent(Tag1) -> State2
+		//     State2
+		//
+		// LATree
+		//   LARoot OnTick(Critical) -> Succeeded
+
+		FStateTreeCompilerLog Log;
+
+		UStateTree& LATree = NewStateTree();
+		{
+			UStateTreeEditorData& LAEditorData = *Cast<UStateTreeEditorData>(LATree.EditorData);
+
+			UStateTreeState& LARoot = LAEditorData.AddSubTree("LARoot");
+			FStateTreeTransition& LATransition = LARoot.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::Succeeded);
+			LATransition.Priority = EStateTreeTransitionPriority::Critical;
+
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(LATree);
+			AITEST_TRUE(TEXT("LATree should get compiled"), bResult);
+		}
+
+		UStateTree& MainTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(MainTree.EditorData);
+
+			UStateTreeState& Root = EditorData.AddSubTree("Root");
+
+			UStateTreeState& State1 = Root.AddChildState("State1", EStateTreeStateType::LinkedAsset);
+			UStateTreeState& State2 = Root.AddChildState("State2");
+
+			State1.SetLinkedStateAsset(&LATree);
+			State1.AddTransition(EStateTreeTransitionTrigger::OnEvent, GetTestTag1(), EStateTreeTransitionType::GotoState, &State2);
+
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(MainTree);
+			AITEST_TRUE(TEXT("MainTree should get compiled"), bResult);
+		}
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(MainTree, MainTree, InstanceData);
+		const bool bInitSucceeded = Exec.IsValid();
+		AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+		{
+			EStateTreeRunStatus Status = Exec.Start();
+			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Active states should be Root/State1/LARoot"), Exec.ExpectInActiveStates("Root", "State1", "LARoot"));
+			Exec.LogClear();
+		}
+
+		{
+			Exec.SendEvent(GetTestTag1());
+
+			EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Active states should be Root/State2"), Exec.ExpectInActiveStates("Root", "State2"));
+			Exec.LogClear();
+		}
+
+		Exec.Stop();
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_EventTransitionInParentTree, "System.StateTree.LinkedAsset.EventTransitionInParentTree");
+
+/*
+ * Test for when a subtree completes, broadcasted delegates in parent frame are correctly retained.
+ */
+struct FStateTreeTest_DelegateTransitionInParentTree : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// MainTree
+		//   Root [BroadcastDelegateTask] OnDelegate -> State2
+		//     State1 (LinkedAsset -> LATree)
+		//     State2
+		//
+		// LATree
+		//   LARoot OnTick -> Succeeded (Critical)
+
+		FStateTreeCompilerLog Log;
+
+		UStateTree& LATree = NewStateTree();
+		{
+			UStateTreeEditorData& LAEditorData = *Cast<UStateTreeEditorData>(LATree.EditorData);
+
+			UStateTreeState& LARoot = LAEditorData.AddSubTree("LARoot");
+			FStateTreeTransition& LATransition = LARoot.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::Succeeded);
+			LATransition.Priority = EStateTreeTransitionPriority::Critical;
+
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(LATree);
+			AITEST_TRUE(TEXT("LATree should get compiled"), bResult);
+		}
+
+		UStateTree& MainTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(MainTree.EditorData);
+
+			UStateTreeState& Root = EditorData.AddSubTree("Root");
+			TStateTreeEditorNode<FTestTask_BroadcastDelegate>& BroadcastTask = Root.AddTask<FTestTask_BroadcastDelegate>("BroadcastTask");
+
+			UStateTreeState& State1 = Root.AddChildState("State1", EStateTreeStateType::LinkedAsset);
+			State1.SetLinkedStateAsset(&LATree);
+
+			UStateTreeState& State2 = Root.AddChildState("State2");
+
+			FStateTreeTransition& DelegateTransition = Root.AddTransition(EStateTreeTransitionTrigger::OnDelegate, EStateTreeTransitionType::GotoState, &State2);
+
+			EditorData.AddPropertyBinding(
+				FPropertyBindingPath(BroadcastTask.ID, GET_MEMBER_NAME_CHECKED(FTestTask_BroadcastDelegate_InstanceData, OnTickDelegate)),
+				FPropertyBindingPath(DelegateTransition.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener)));
+
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(MainTree);
+			AITEST_TRUE(TEXT("MainTree should get compiled"), bResult);
+		}
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(MainTree, MainTree, InstanceData);
+		const bool bInitSucceeded = Exec.IsValid();
+		AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+		{
+			EStateTreeRunStatus Status = Exec.Start();
+			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Active states should be Root/State1/LARoot"), Exec.ExpectInActiveStates("Root", "State1", "LARoot"));
+			Exec.LogClear();
+		}
+
+		{
+			EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Active states should be Root/State2"), Exec.ExpectInActiveStates("Root", "State2"));
+			Exec.LogClear();
+		}
+
+		Exec.Stop();
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_DelegateTransitionInParentTree, "System.StateTree.LinkedAsset.DelegateTransitionInParentTree");
+
 } // namespace UE::StateTree::Tests
 
 UE_ENABLE_OPTIMIZATION_SHIP
