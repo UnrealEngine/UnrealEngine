@@ -80,8 +80,7 @@ namespace JobDriver.Execution
 
 				if (managedWorkspaces.Count > 0 && perforceWorkspaces.Count > 0)
 				{
-					_logger.LogInformation("Agent contains a mix of workspace materializers:\n{ManagedWorkspaces}\n{PerforceWorkspaces}",
-						managedWorkspaces, perforceWorkspaces);
+					_logger.LogInformation("Agent contains a mix of workspace materializers");
 				}
 
 				foreach (RpcAgentWorkspace raw in managedWorkspaces)
