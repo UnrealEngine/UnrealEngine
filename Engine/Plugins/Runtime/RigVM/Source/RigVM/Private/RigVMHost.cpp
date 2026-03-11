@@ -177,9 +177,11 @@ void URigVMHost::PostLoad()
 	{
 		if (VM != nullptr)
 		{
+			// Ensure the VM has been fully loaded as we depend on it
+			VM->ConditionalPostLoad();
+
 			if (HasAnyFlags(RF_ClassDefaultObject))
 			{
-				VM->ConditionalPostLoad();
 				InitializeCDOVM();
 			}
 
