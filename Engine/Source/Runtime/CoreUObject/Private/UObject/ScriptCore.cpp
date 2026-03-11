@@ -3165,7 +3165,7 @@ void UObject::ProcessContextOpcode( FFrame& Stack, RESULT_DECL, bool bCanFailSil
 					? FText::Format(
 						LOCTEXT("AccessNoneUClassContext", "Accessed None trying to read {2} property {0} in {1}"),
 						FText::FromString(Stack.MostRecentProperty->GetName()),
-						FText::FromString(Stack.MostRecentProperty->GetOwner<UClass>()->GetName()),
+						FText::FromString(Stack.MostRecentProperty->GetOwner<UClass>()->GetPathName()),
 						FText::FromString(Stack.MostRecentProperty->HasAllPropertyFlags(CPF_Virtual)?"(virtual)":"(real)"))
 					: FText::Format(
 						LOCTEXT("AccessNoneContext", "Accessed None trying to read {1} property {0} in not an UClass"),

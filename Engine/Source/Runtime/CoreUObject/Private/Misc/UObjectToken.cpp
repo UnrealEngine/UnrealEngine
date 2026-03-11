@@ -27,7 +27,7 @@ FUObjectToken::FUObjectToken( const UObject* InObject,  const FText& InLabelOver
 		}
 		else if ( InObject )
 		{
-			CachedText = FText::FromString( InObject->GetName() );
+			CachedText = FText::FromString( InObject->GetPathName() );
 		}
 		else
 		{
