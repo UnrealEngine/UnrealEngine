@@ -26,6 +26,7 @@
 
 	<Option Name="SymbolServerPath" DefaultValue="" Description="A shared symbols server for your office, debugging shipped builds."/>
 	
+	<Option Name="CookerTestTargetPlatforms" DefaultValue="Win64+Mac+Linux" Description="Platforms permitted for running the cooker tests. The final set of platforms will be determined as the intersection of CookerTestTargetPlatforms and TargetPlatforms." />
 	<Option Name="RunAllCookTests" DefaultValue="false" Description="To run all cook tests"/>
 	<Option Name="RunCookOnTheFlyTest" DefaultValue="$(RunAllCookTests)" Description="To run cook on the fly test"/>
 	<Option Name="RunCookByTheBookTest" DefaultValue="$(RunAllCookTests)" Description="To run cook by the book test"/>
@@ -56,6 +57,7 @@
 	<Property Name="NetworkPublishRootOverride" Value="" />
 	<Property Name="NetworkReportRootOverride" Value="" />
 	<Property Name="WithInterchangeWorker" Value="true" />
+	<Property Name="CookerTestList" Value="" />
 
 	<!-- If a build machine, turn off all defaults. Settings should be specified via the website UI -->
 	<Do If="$(IsBuildMachine)">
@@ -66,33 +68,27 @@
 		<Property Name="DefaultTargetTestList" Value="" />
 	</Do>
 
-	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.CookOnTheFly(Map=L_Expanse)" If="$(RunCookOnTheFlyTest)" />
-	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.CookByTheBook(Map=L_Expanse)" If="$(RunCookByTheBookTest)" />
-	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.FastCookByTheBook(Map=L_Expanse)" If="$(RunFastCookByTheBookTest)" />
-	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.ColdCookByTheBook(Map=L_Expanse)" If="$(RunColdCookByTheBookTest)" />
-	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.CookByTheBookCacheSettings(Map=L_Expanse)" If="$(RunCookByTheBookCacheSettingsTest)" />
-	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.UnversionedCookByTheBook(Map=L_Expanse)" If="$(RunUnversionedCookByTheBookTest)" />
-	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.IterativeCookByTheBook" If="$(RunIterativeCookByTheBookTest)" />
-	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.InterruptedCookByTheBook" If="$(RunInterruptedCookByTheBookTest)" />
-	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.CookSinglePackageByTheBook(Map=L_Expanse, WorldPartitionMap)" If="$(RunCookSinglePackageByTheBookTest)" />
-	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.CookSinglePackageByTheBook(Map=L_ShooterGym)" If="$(RunCookSinglePackageByTheBookTest)" />
-	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.IncrementalCookByTheBook(Map=L_Expanse)" If="$(RunIncrementalCookByTheBookTest)" />
+	<Property Name="CookerTestList" Value="$(CookerTestList)+UE.CookOnTheFly(Map=L_Expanse)" If="$(RunCookOnTheFlyTest)" />
+	<Property Name="CookerTestList" Value="$(CookerTestList)+UE.CookByTheBook(Map=L_Expanse)" If="$(RunCookByTheBookTest)" />
+	<Property Name="CookerTestList" Value="$(CookerTestList)+UE.FastCookByTheBook(Map=L_Expanse)" If="$(RunFastCookByTheBookTest)" />
+	<Property Name="CookerTestList" Value="$(CookerTestList)+UE.ColdCookByTheBook(Map=L_Expanse)" If="$(RunColdCookByTheBookTest)" />
+	<Property Name="CookerTestList" Value="$(CookerTestList)+UE.CookByTheBookCacheSettings(Map=L_Expanse)" If="$(RunCookByTheBookCacheSettingsTest)" />
+	<Property Name="CookerTestList" Value="$(CookerTestList)+UE.UnversionedCookByTheBook(Map=L_Expanse)" If="$(RunUnversionedCookByTheBookTest)" />
+	<Property Name="CookerTestList" Value="$(CookerTestList)+UE.IterativeCookByTheBook" If="$(RunIterativeCookByTheBookTest)" />
+	<Property Name="CookerTestList" Value="$(CookerTestList)+UE.InterruptedCookByTheBook" If="$(RunInterruptedCookByTheBookTest)" />
+	<Property Name="CookerTestList" Value="$(CookerTestList)+UE.CookSinglePackageByTheBook(Map=L_Expanse, WorldPartitionMap)" If="$(RunCookSinglePackageByTheBookTest)" />
+	<Property Name="CookerTestList" Value="$(CookerTestList)+UE.CookSinglePackageByTheBook(Map=L_ShooterGym)" If="$(RunCookSinglePackageByTheBookTest)" />
+	<Property Name="CookerTestList" Value="$(CookerTestList)+UE.IncrementalCookByTheBook(Map=L_Expanse)" If="$(RunIncrementalCookByTheBookTest)" />
+	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+$(CookerTestList)" />
 	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+LyraTest.StartElimination" If="$(RunEliminationTest)" />
 	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.TargetAutomation(RunTest=Group:Project)" If="$(RunProjectTests) Or $(RunAllGameTests)" />
 	<Property Name="DefaultEditorTestList" Value="$(DefaultEditorTestList)+UE.EditorAutomation(RunTest=Group:Project)" If="$(RunProjectTests)" />
 
+	<!-- Cooker tests launch -->
 	<Include Script="$(RootDir)/Engine/Build/Graph/Tasks/Inc/TestConfigs.xml" />
-	<Expand Name="AllowTestOnPlatforms" TestName="UE.CookOnTheFly(Map=L_Expanse)" Platforms="Win64" />
-	<Expand Name="AllowTestOnPlatforms" TestName="UE.CookByTheBook(Map=L_Expanse)" Platforms="Win64" />
-	<Expand Name="AllowTestOnPlatforms" TestName="UE.FastCookByTheBook(Map=L_Expanse)" Platforms="Win64" />
-	<Expand Name="AllowTestOnPlatforms" TestName="UE.ColdCookByTheBook(Map=L_Expanse)" Platforms="Win64" />
-	<Expand Name="AllowTestOnPlatforms" TestName="UE.CookByTheBookCacheSettings(Map=L_Expanse)" Platforms="Win64" />
-	<Expand Name="AllowTestOnPlatforms" TestName="UE.UnversionedCookByTheBook(Map=L_Expanse)" Platforms="Win64" />
-	<Expand Name="AllowTestOnPlatforms" TestName="UE.IterativeCookByTheBook" Platforms="Win64" />
-	<Expand Name="AllowTestOnPlatforms" TestName="UE.InterruptedCookByTheBook" Platforms="Win64" />
-	<Expand Name="AllowTestOnPlatforms" TestName="UE.CookSinglePackageByTheBook(Map=L_Expanse, WorldPartitionMap)" Platforms="Win64" />
-	<Expand Name="AllowTestOnPlatforms" TestName="UE.CookSinglePackageByTheBook(Map=L_ShooterGym)" Platforms="Win64" />
-	<Expand Name="AllowTestOnPlatforms" TestName="UE.IncrementalCookByTheBook(Map=L_Expanse)" Platforms="Win64" />
+	<ForEach Name="CookerTest" Values="$(CookerTestList)" Separator="+">
+		<Expand Name="AllowTestOnPlatforms" TestName="$(CookerTest)" Platforms="$(CookerTestTargetPlatforms)" />
+	</ForEach>
 
 	<!-- -noentitlements is needed for macOS Lyra: currently Gauntlet doesn't work with sandboxing on macOS !-->
 	<!-- and this prevents the app from getting the sandbox entitlement added. !-->
