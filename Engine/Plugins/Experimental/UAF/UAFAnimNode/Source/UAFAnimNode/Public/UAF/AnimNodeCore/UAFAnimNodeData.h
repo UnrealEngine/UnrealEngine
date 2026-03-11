@@ -26,13 +26,13 @@ namespace UE::UAF
 		virtual ~FUAFAnimNodeData() = default;
 	
 		// Creates a new node instance based on the current node data
-		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const;
+		[[nodiscard]] UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const;
 
 		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node data
-		template<typename InterfaceType> InterfaceType* GetInterface();
-		template<typename InterfaceType> const InterfaceType* GetInterface() const;
+		template<typename InterfaceType> [[nodiscard]] InterfaceType* GetInterface();
+		template<typename InterfaceType> [[nodiscard]] const InterfaceType* GetInterface() const;
 
-		virtual void* GetInterface(FUAFAnimNodeDataInterfaceId Id);
+		[[nodiscard]] virtual void* GetInterface(FUAFAnimNodeDataInterfaceId Id);
 	};
 
 	//////////////////////////////////////////////////////////////////////////

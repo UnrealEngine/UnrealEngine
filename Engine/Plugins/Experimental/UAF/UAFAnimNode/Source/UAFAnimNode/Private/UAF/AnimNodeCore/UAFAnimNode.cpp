@@ -21,7 +21,10 @@ namespace UE::UAF
 
 	void FUAFAnimNode::Reset()
 	{
+#if DO_CHECK
 		checkf(Parent == nullptr, TEXT("Attempting to reset a node that has a parent."));
+		checkf(!HasPreUpdated(), TEXT("Attempted to reset a node after PreUpdate has been called. It has already updated and queued its work."));
+#endif
 
 		// Detach our children and reset everything
 		for (const FUAFAnimNodePtr& Child : Children)
@@ -68,6 +71,10 @@ namespace UE::UAF
 
 	bool FUAFAnimNode::RemoveChild(const FUAFAnimNodePtr& Child)
 	{
+#if DO_CHECK
+		checkf(!HasPreUpdated(), TEXT("Attempted to remove a child after PreUpdate has been called. Its children have already updated and queued their work."));
+#endif
+
 		if (!Child)
 		{
 			// Cannot remove unknown child
@@ -90,6 +97,10 @@ namespace UE::UAF
 
 	void FUAFAnimNode::RemoveChildAt(int32 ChildIndex)
 	{
+#if DO_CHECK
+		checkf(!HasPreUpdated(), TEXT("Attempted to remove a child after PreUpdate has been called. Its children have already updated and queued their work."));
+#endif
+
 		if (FUAFAnimNodePtr& Child = Children[ChildIndex])
 		{
 			Child->Parent = nullptr;
@@ -104,6 +115,10 @@ namespace UE::UAF
 
 		if (FUAFAnimNodePtr& PrevChild = Children[ChildIndex])
 		{
+#if DO_CHECK
+			checkf(!HasPreUpdated(), TEXT("Attempted to replace a child after PreUpdate has been called. Its children have already updated and queued their work."));
+#endif
+
 			PrevChild->Parent = nullptr;
 		}
 
@@ -130,6 +145,11 @@ namespace UE::UAF
 	{
 		FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
 		checkf(UpdateContext != nullptr, TEXT("Attempting to destroy an anim node without a live update context is not allowed."));
+
+#if DO_CHECK
+		checkf(!HasPreUpdated(), TEXT("Attempted to destroy an anim node after PreUpdate has been called. It has already updated and queued its work."));
+		bIsPendingDestroy = true;
+#endif
 
 		// We queue ourself for destruction to avoid recursive tear down
 		UpdateContext->QueueForDestruction(this);

@@ -22,7 +22,7 @@ struct FUAFGraphFactoryAssetAnimNodeFactory
 public:
 
 	// Create a UAFAnimNode instance from the supplied Struct
-	static UAFANIMNODE_API FUAFAnimNodePtr CreateUAFAnimNodeFromObject(TConstStructView<FUAFGraphFactoryAsset>, FUAFAnimGraphUpdateContext& Context);
+	[[nodiscard]] static UAFANIMNODE_API FUAFAnimNodePtr CreateUAFAnimNodeFromObject(TConstStructView<FUAFGraphFactoryAsset>, FUAFAnimGraphUpdateContext& Context);
 	
 	// Asset initializer
 	using FAssetInitializer = TFunction<FUAFAnimNodePtr(TConstStructView<FUAFGraphFactoryAsset>, FUAFAnimGraphUpdateContext& Context)>;

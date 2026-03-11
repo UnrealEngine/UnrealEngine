@@ -32,7 +32,6 @@ namespace UE::UAF
 
 		// We prohibit creating an anim node without an update context
 		FUAFAnimNode() = delete;
-		FUAFAnimNode(FUAFAnimGraphUpdateContext& UpdateContext);
 
 		// Resets this node to its initial state
 		// This must be called when a node is re-used
@@ -40,31 +39,31 @@ namespace UE::UAF
 		UE_API void Reset();
 
 		// Returns the child at the specified index
-		const FUAFAnimNodePtr& GetChildAt(int32 ChildIndex) const;
+		[[nodiscard]] const FUAFAnimNodePtr& GetChildAt(int32 ChildIndex) const;
 
 		// Returns the first child
-		const FUAFAnimNodePtr& GetFirstChild() const;
+		[[nodiscard]] const FUAFAnimNodePtr& GetFirstChild() const;
 
 		// Returns the node's parent
-		FUAFAnimNode* GetParent() const;
+		[[nodiscard]] FUAFAnimNode* GetParent() const;
 
 		// Returns the number of children held by this node
-		int32 GetNumChildren() const;
+		[[nodiscard]] int32 GetNumChildren() const;
 
 		// Returns whether or not this node holds children
-		bool HasChildren() const;
+		[[nodiscard]] bool HasChildren() const;
 
 		// Returns the list of children held by this node
-		const TArray<FUAFAnimNodePtr, TInlineAllocator<2>>& GetChildren() const;
+		[[nodiscard]] const TArray<FUAFAnimNodePtr, TInlineAllocator<2>>& GetChildren() const;
 
 		// Returns the current total weight factoring in all inherited blend weights
-		float GetTotalWeight() const;
+		[[nodiscard]] float GetTotalWeight() const;
 
 		// Sets the total weight
 		void SetTotalWeight(float Weight);
 
 		// Returns whether or not we are blending out
-		bool IsBlendingOut() const;
+		[[nodiscard]] bool IsBlendingOut() const;
 
 		// Sets whether or not we are blending out
 		void SetIsBlendingOut(bool bIsBlendingOut);
@@ -72,26 +71,35 @@ namespace UE::UAF
 		// Returns whether or not we are newly relevant
 		// A node is newly relevant the first time it updates
 		// If you wish to re-use a node after it has fully blended out, you must first reset it
-		bool IsNewlyRelevant() const;
+		[[nodiscard]] bool IsNewlyRelevant() const;
 
 		// Returns the AnimOp to perform before our children evaluate theirs
-		FUAFAnimOp* GetPreAnimOp();
-		const FUAFAnimOp* GetPreAnimOp() const;
+		[[nodiscard]] FUAFAnimOp* GetPreAnimOp();
+		[[nodiscard]] const FUAFAnimOp* GetPreAnimOp() const;
 
 		// Returns the AnimOp to perform after our children evaluate theirs
-		FUAFAnimOp* GetPostAnimOp();
-		const FUAFAnimOp* GetPostAnimOp() const;
+		[[nodiscard]] FUAFAnimOp* GetPostAnimOp();
+		[[nodiscard]] const FUAFAnimOp* GetPostAnimOp() const;
 
 		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node data
-		template<typename InterfaceType> InterfaceType* GetInterface();
-		template<typename InterfaceType> const InterfaceType* GetInterface() const;
-		virtual void* GetInterface(FUAFAnimNodeInterfaceId Id);
+		template<typename InterfaceType> [[nodiscard]] InterfaceType* GetInterface();
+		template<typename InterfaceType> [[nodiscard]] const InterfaceType* GetInterface() const;
+		[[nodiscard]] virtual void* GetInterface(FUAFAnimNodeInterfaceId Id);
 
 		// Called when garbage collection requests hard/strong object references
 		// @see UObject::AddReferencedObjects
 		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
+#if DO_CHECK
+		// Tests the debug update counters to determine if Pre/PostUpdate has been called or not yet
+		[[nodiscard]] bool HasPreUpdated() const;
+		[[nodiscard]] bool HasPostUpdated() const;
+#endif
+
 	protected:
+		// Only derived types can construct an anim node
+		explicit FUAFAnimNode(FUAFAnimGraphUpdateContext& UpdateContext);
+
 		// Only a friend or derived type can call the destructor to ensure FUAFAnimNodePtr is used for lifetime management
 		UE_API virtual ~FUAFAnimNode();
 
@@ -103,6 +111,7 @@ namespace UE::UAF
 		// This function is responsible for updating topology (e.g. managing children) and advancing time/phase
 		// Called during the update pass before children have been queued and traversed
 		// When choosing whether to use PreUpdate or PostUpdate, favor the former when possible
+		// This is 'protected' to ensure that no one attempts to manually update untyped nodes.
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext);
 
 		// Main update entry point for node instances
@@ -110,6 +119,7 @@ namespace UE::UAF
 		// Called during the update pass after children have been queued and traversed
 		// Note that it is not possible to change the PreAnimOp while in PostUpdate as it has already been queued
 		// When choosing whether to use PreUpdate or PostUpdate, favor the former when possible
+		// This is 'protected' to ensure that no one attempts to manually update untyped nodes.
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext);
 
 		// Adds a new child to this node and returns its index
@@ -179,8 +189,12 @@ namespace UE::UAF
 		// Whether or not InitializeAs<T>(..) has been called
 		bool bIsInitialized : 1 = false;
 
-		// Whether or not we are within PostUpdate(..)
-		bool bIsInPostUpdate : 1 = false;
+		// Whether or not the last reference was released and we have been queued for destruction
+		mutable bool bIsPendingDestroy : 1 = false;
+
+		// Debug counters used to enforce invariants
+		uint32 PreUpdateCounter = 0;
+		uint32 PostUpdateCounter = 0;
 #endif
 
 		// The number of references currently held on this node
@@ -227,6 +241,20 @@ namespace UE::UAF
 	{
 	}
 
+#if DO_CHECK
+	inline bool FUAFAnimNode::HasPreUpdated() const
+	{
+		// The counter is updated to match after PreUpdate is called
+		return PreUpdateCounter == FUAFAnimGraphUpdateContext::GetCurrentFromTLS()->GetUpdateCounter();
+	}
+
+	inline bool FUAFAnimNode::HasPostUpdated() const
+	{
+		// The counter is updated to match after PostUpdate is called
+		return PostUpdateCounter == FUAFAnimGraphUpdateContext::GetCurrentFromTLS()->GetUpdateCounter();
+	}
+#endif
+
 	inline const FUAFAnimNodePtr& FUAFAnimNode::GetChildAt(int32 ChildIndex) const
 	{
 		return Children[ChildIndex];
@@ -264,6 +292,10 @@ namespace UE::UAF
 
 	inline void FUAFAnimNode::SetTotalWeight(float Weight)
 	{
+#if DO_CHECK
+		checkf(!HasPreUpdated(), TEXT("Attempted to set the total weight after PreUpdate has been called. The weight has already propagated down towards its children."));
+#endif
+
 		TotalWeight = FMath::Clamp(Weight, 0.0f, 1.0f);
 	}
 
@@ -274,6 +306,10 @@ namespace UE::UAF
 
 	inline void FUAFAnimNode::SetIsBlendingOut(bool bInIsBlendingOut)
 	{
+#if DO_CHECK
+		checkf(!HasPreUpdated(), TEXT("Attempted to set the blending out flag after PreUpdate has been called. The blending out flag has already propagated down towards its children."));
+#endif
+
 		bIsBlendingOut = bInIsBlendingOut;
 	}
 
@@ -295,7 +331,7 @@ namespace UE::UAF
 	inline void FUAFAnimNode::SetPreAnimOp(FUAFAnimOp* AnimOp)
 	{
 #if DO_CHECK
-		checkf(!bIsInPostUpdate, TEXT("SetPreAnimOp cannot be called during PostUpdate because its op has already been queued"));
+		checkf(PreAnimOp == nullptr || !HasPreUpdated(), TEXT("Attempted to set the pre-AnimOp after PreUpdate has been called. The previous AnimOp has already been queued."));
 #endif
 
 		PreAnimOp = AnimOp;
@@ -313,6 +349,10 @@ namespace UE::UAF
 
 	inline void FUAFAnimNode::SetPostAnimOp(FUAFAnimOp* AnimOp)
 	{
+#if DO_CHECK
+		checkf(PostAnimOp == nullptr || !HasPostUpdated(), TEXT("Attempted to set the post-AnimOp after PostUpdate has been called. The previous AnimOp has already been queued."));
+#endif
+
 		PostAnimOp = AnimOp;
 	}
 
@@ -355,37 +395,6 @@ namespace UE::UAF
 		constexpr bool bAddRef = false;
 		return FUAFAnimNodePtr(new AnimNodeType(UpdateContext, Forward<ArgTypes>(Args)...), bAddRef);
 	}
-
-
-	// Helper to manage inlined owned AnimNodes
-	template <class AnimNodeType>
-	class TUAFInlineAnimNode
-	{
-	public:
-		TUAFInlineAnimNode(FUAFAnimGraphUpdateContext& Context) :  Node(Context)
-		{
-			// Add a reference we never remove, so ref counted pointers will never delete this inline instance
-			Node.AddRef();
-		}
-		
-		AnimNodeType* Get()
-		{
-			return &Node;
-		}
-
-		AnimNodeType* operator-> ()
-		{
-			return &Node;
-		}
-		
-		const AnimNodeType* operator-> () const
-		{
-			return &Node;
-		}
-		
-	private:	
-		AnimNodeType Node;
-	};
 }
 
 #undef UE_API

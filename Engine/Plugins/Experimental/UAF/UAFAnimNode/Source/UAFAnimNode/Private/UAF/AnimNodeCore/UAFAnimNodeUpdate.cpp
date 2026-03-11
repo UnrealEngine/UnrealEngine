@@ -54,6 +54,11 @@ namespace UE::UAF
 
 		// A thread local pointer to the latest update context
 		static thread_local FUAFAnimGraphUpdateContext* GCurrentUpdateContext = nullptr;
+
+#if DO_CHECK
+		// Debug counter used to enforce invariants
+		static std::atomic<uint32> GCurrentAnimNodeUpdateCounter = 1;
+#endif
 	}
 
 	FUAFAnimGraphUpdateContext::FUAFAnimGraphUpdateContext(UObject* InHostObject, FUAFAssetInstance* InVariablesOwner, FUAFAnimNodeReferenceCollector& InGCReferences, float InDeltaTime)
@@ -64,6 +69,16 @@ namespace UE::UAF
 		, DeltaTime(InDeltaTime)
 	{
 		Private::GCurrentUpdateContext = this;
+
+#if DO_CHECK
+		UpdateCounter = Private::GCurrentAnimNodeUpdateCounter.fetch_add(1, std::memory_order_relaxed);
+
+		if (UpdateCounter == 0)
+		{
+			// We wrapped around, skip 0 since it is the default value when nodes are constructed
+			UpdateCounter = Private::GCurrentAnimNodeUpdateCounter.fetch_add(1, std::memory_order_relaxed);
+		}
+#endif
 	}
 
 	FUAFAnimGraphUpdateContext::~FUAFAnimGraphUpdateContext()
@@ -73,6 +88,11 @@ namespace UE::UAF
 		while (!NodesPendingDestruction.IsEmpty())
 		{
 			FUAFAnimNode* Node = NodesPendingDestruction.Pop(EAllowShrinking::No);
+
+#if DO_CHECK
+			check(Node->bIsPendingDestroy);
+#endif
+
 			delete Node;
 		}
 
@@ -120,8 +140,16 @@ namespace UE::UAF
 
 			if (Entry->DesiredStep == EUAFUpdateStep::PreUpdate)
 			{
+#if DO_CHECK
+				checkf(CurrentNode->PreUpdateCounter == CurrentNode->PostUpdateCounter, TEXT("Pre/Post update counters mismatch."));
+#endif
+
 				// Call PreUpdate before our children have the chance to update
 				CurrentNode->PreUpdate(UpdateContext);
+
+#if DO_CHECK
+				CurrentNode->PreUpdateCounter = UpdateContext.GetUpdateCounter();
+#endif
 
 				// Append the AnimOps that need to execute before those of our children
 				// PreAnimOps are uncommon
@@ -141,7 +169,7 @@ namespace UE::UAF
 				for (int32 ChildIndex = NumChildren - 1; ChildIndex >= 0; --ChildIndex)
 				{
 					const FUAFAnimNodePtr& Child = Children[ChildIndex];
-					if (!Child)
+					if (!Child) [[unlikely]]
 					{
 						// Skip null entries
 						continue;
@@ -184,16 +212,13 @@ namespace UE::UAF
 			}
 			else
 			{
-#if DO_CHECK
-				CurrentNode->bIsInPostUpdate = true;
-#endif
-
 				// We've already visited this node once, time to post-update
 				CurrentNode->PostUpdate(UpdateContext);
 
 #if DO_CHECK
 				checkf(CurrentNode->ReferenceCount != 0, TEXT("The last reference to this node was removed during the traversal."));
-				CurrentNode->bIsInPostUpdate = false;
+				CurrentNode->PostUpdateCounter = UpdateContext.GetUpdateCounter();
+				checkf(CurrentNode->PreUpdateCounter == CurrentNode->PostUpdateCounter, TEXT("Pre/Post update counters mismatch."));
 #endif
 
 				// Append the AnimOps that need to execute after those of our children

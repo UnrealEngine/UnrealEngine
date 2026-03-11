@@ -12,6 +12,6 @@ namespace UE::UAF
 		static constexpr FUAFAnimNodeDataInterfaceId InterfaceId = FUAFAnimNodeDataInterfaceId::MakeFromString(TEXT("IUAFAnimNodeDataHasAsset"));
 
 		virtual ~IUAFAnimNodeDataHasAsset() = default;
-		virtual UObject* GetAsset() const = 0;
+		[[nodiscard]] virtual UObject* GetAsset() const = 0;
 	};
 }

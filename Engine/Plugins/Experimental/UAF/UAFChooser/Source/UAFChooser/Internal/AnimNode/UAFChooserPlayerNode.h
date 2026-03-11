@@ -10,6 +10,7 @@
 #include "EvaluationVM/EvaluationProgram.h"
 #include "Graph/RigUnit_AnimNextBase.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFInlineAnimNode.h"
 #include "UAF/AnimNodes/UAFBlendStack.h"
 #include "UAF/AnimNodeCore/UAFTransitionNodeData.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDataHasAsset.h"

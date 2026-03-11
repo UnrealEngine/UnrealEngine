@@ -55,7 +55,12 @@ namespace UE::UAF
 
 		// Returns how much time should the update pass advance by
 		[[nodiscard]] float GetDeltaTime() const;
-	
+
+#if DO_CHECK
+		// Debug counter used to enforce invariants
+		[[nodiscard]] uint32 GetUpdateCounter() const;
+#endif
+
 	private:
 		void QueueForDestruction(FUAFAnimNode* AnimNode);
 
@@ -69,6 +74,11 @@ namespace UE::UAF
 		TArray<FUAFAnimNode*> NodesPendingDestruction;
 
 		float DeltaTime = 0.0f;
+
+#if DO_CHECK
+		// Debug counter used to enforce invariants
+		uint32 UpdateCounter = 0;
+#endif
 
 		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
 		friend FUAFAnimNode;
@@ -158,6 +168,13 @@ namespace UE::UAF
 	{
 		return DeltaTime;
 	}
+
+#if DO_CHECK
+	inline uint32 FUAFAnimGraphUpdateContext::GetUpdateCounter() const
+	{
+		return UpdateCounter;
+	}
+#endif
 
 	inline const TArray<FUAFAnimOp*>& FUAFEvaluateValuesArgs::GetAnimOps() const
 	{

@@ -20,7 +20,7 @@ struct FUAFAnimNodeFactory
 public:
 
 	// Create a UAFAnimNode instance from the supplied Object
-	static UAFANIMNODE_API FUAFAnimNodePtr CreateUAFAnimNodeFromObject(UObject* Object, FUAFAnimGraphUpdateContext& Context);
+	[[nodiscard]] static UAFANIMNODE_API FUAFAnimNodePtr CreateUAFAnimNodeFromObject(UObject* Object, FUAFAnimGraphUpdateContext& Context);
 
 	// Asset initializer
 	using FAssetInitializer = TFunction<FUAFAnimNodePtr(UObject*, FUAFAnimGraphUpdateContext& Context)>;

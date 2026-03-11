@@ -8,7 +8,6 @@
 #include "Module/UAFNotifyDispatcherComponent.h"
 #include "UAF/UAFSkeletonUserData.h"
 #include "UAFLogging.h"
-#include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeTrace.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 
