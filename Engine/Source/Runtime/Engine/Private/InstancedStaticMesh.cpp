@@ -4054,7 +4054,14 @@ bool UInstancedStaticMeshComponent::RemoveInstanceInternal(int32 InstanceIndex, 
 	// RemoveAt() behavior, since there was no explicit contract about how instance indices can move around.
 	const bool bUseRemoveAtSwap = bForceRemoveAtSwap || bSupportRemoveAtSwap || CVarISMForceRemoveAtSwap.GetValueOnGameThread() != 0;
 
-	if (PerInstanceSMData.IsValidIndex(InstanceIndex))
+	// When InstanceAlreadyRemoved, the entry has already been removed from PerInstanceSMData
+	// (e.g., by the property editor), so the index may be past the end of the already-shrunk
+	// array. Account for this by checking against the original (pre-removal) count.
+	const bool bValidInstance = InstanceAlreadyRemoved
+		? (InstanceIndex >= 0 && InstanceIndex <= PerInstanceSMData.Num())
+		: PerInstanceSMData.IsValidIndex(InstanceIndex);
+
+	if (bValidInstance)
 	{
 		if (bUseRemoveAtSwap)
 		{
@@ -4064,7 +4071,7 @@ bool UInstancedStaticMeshComponent::RemoveInstanceInternal(int32 InstanceIndex, 
 		{
 			PrimitiveInstanceDataManager.RemoveAt(InstanceIndex);
 		}
-		
+
 		// remove instance
 		if (!InstanceAlreadyRemoved)
 		{
@@ -4103,6 +4110,13 @@ bool UInstancedStaticMeshComponent::RemoveInstanceInternal(int32 InstanceIndex, 
 					FullNavigationUpdate();
 				}
 			}
+		}
+		else if (NumCustomDataFloats > 0)
+		{
+			// When the instance was already removed (e.g., by the property editor), only PerInstanceSMData
+			// was updated; PerInstanceSMCustomData still contains the stale entry and must be cleaned up.
+			// Use ordered removal to match the ordered removal performed on PerInstanceSMData by the caller.
+			PerInstanceSMCustomData.RemoveAt(InstanceIndex * NumCustomDataFloats, NumCustomDataFloats);
 		}
 	}
 
