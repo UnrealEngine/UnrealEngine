@@ -1281,13 +1281,15 @@ void UDeviceProfileManager::LoadProfiles()
 				ITargetPlatform* Platform = TargetPlatforms[PlatformIndex];
 
 				// Set TextureLODSettings
-				UTextureLODSettings* TextureLODSettingsObj = FindProfile(Platform->CookingDeviceProfileName(), false);
-				checkf(TextureLODSettingsObj, TEXT("No TextureLODSettings found for %s"), *Platform->CookingDeviceProfileName());
+				UDeviceProfile * DP = FindProfile(Platform->CookingDeviceProfileName(), false);
+				checkf(DP, TEXT("No Device Profile found for %s"), *Platform->CookingDeviceProfileName());
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
 				// disable redirect if we are using this for cooking.
-				TextureLODSettingsObj->SetPreviewTextureGroupRedirect(nullptr);
+				DP->SetPreviewTextureGroupRedirect(nullptr);
 #endif
+
+				const UTextureLODSettings* TextureLODSettingsObj = DP->GetTextureLODSettings();
 
 				Platform->RegisterTextureLODSettings(TextureLODSettingsObj);
 			}

@@ -537,12 +537,3 @@ ETextureMipLoadOptions UTextureLODSettings::GetMipLoadOptions(const UTexture* Te
 		return TextureLODGroups[Texture->LODGroup].MipLoadOptions;
 	}
 }
-
-#if ALLOW_OTHER_PLATFORM_CONFIG
-void UTextureLODSettings::SetPreviewTextureGroupRedirect(UTextureLODSettings* InPreviewTextureGroupRedirect)
-{
-	//@todo CBTLDP : why is this here? move to DeviceProfile?
-
-	PreviewTextureGroupRedirect = InPreviewTextureGroupRedirect;
-}
-#endif

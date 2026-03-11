@@ -69,18 +69,26 @@ void UDeviceProfile::GatherParentCVarInformationRecursively(OUT TMap<FString, FS
 	}
 }
 
-// @todo CBTLDP : fixme : this casts away const
+
+#if ALLOW_OTHER_PLATFORM_CONFIG
+ENGINE_API void UDeviceProfile::SetPreviewTextureGroupRedirect(const UTextureLODSettings* InPreviewTextureGroupRedirect)
+{
+	PreviewTextureGroupRedirect = InPreviewTextureGroupRedirect;
+}
+#endif
+
 UTextureLODSettings* UDeviceProfile::GetTextureLODSettings() const
 {
+	const UTextureLODSettings * Ret = this; // inheritance
+	
 #if ALLOW_OTHER_PLATFORM_CONFIG
-	UTextureLODSettings* PreviewTextureGroup = GetPreviewTextureGroupRedirect();
-	if (PreviewTextureGroup != nullptr)
+	if ( PreviewTextureGroupRedirect )
 	{
-		return PreviewTextureGroup;
+		Ret = PreviewTextureGroupRedirect;
 	}
 #endif
 
-	return const_cast<UDeviceProfile*>(this); // inheritance
+	return const_cast<UTextureLODSettings *>(Ret);
 }
 
 UDeviceProfile* UDeviceProfile::GetParentProfile(bool bIncludeDefaultObject) const
