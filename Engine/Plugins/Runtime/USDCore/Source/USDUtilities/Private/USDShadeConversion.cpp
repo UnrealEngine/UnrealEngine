@@ -925,7 +925,7 @@ namespace UE::UsdShadeConversion::Private
 				return GetVec3ParameterValue(Source, SourceName, DefaultValue, OutValue, Group);
 			}
 			// Has a value directly on the port
-			else if (InputName != UnrealIdentifiers::Normal)
+			else
 			{
 				FLinearColor DiffuseColor = DefaultValue;
 
