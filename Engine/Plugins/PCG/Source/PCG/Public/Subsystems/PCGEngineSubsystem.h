@@ -50,28 +50,12 @@ public:
 		requires std::is_base_of_v<IPCGGraphExecutionSource, SourceType> && std::is_base_of_v<FPCGDefaultExecutionSourceParams, ParamsType>
 	SourceType* CreateExecutionSource(const ParamsType& InParams)
 	{
-		if (!InParams.GraphInterface)
-		{
-			return nullptr;
-		}
-
-		SourceType* NewSource = NewObject<SourceType>(this);
-		NewSource->Initialize(InParams);
-
-		if (InParams.bFireAndForgetExecution)
-		{
-			GraphExecutions.Emplace(NewSource, InParams.GenerationCallback);
-			NewSource->Generate();
-		}
-
-		return NewSource;
+		return IPCGBaseSubsystem::CreateExecutionSource<SourceType, ParamsType>(InParams, this);
 	}
 
 	PCG_API void GenerateGraph(const FPCGGenerateGraphParams& InParams);
 
 	PCG_API virtual void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType) override;
-
-	PCG_API virtual void OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus) override;
 #endif // WITH_EDITOR
 
 protected:
@@ -81,14 +65,4 @@ protected:
 	PCG_API virtual TStatId GetStatId() const override;
 	virtual bool IsTickableInEditor() const { return true; }
 	//~ END FTickableGameObject Interface
-
-#if WITH_EDITOR
-	struct FGraphExecution
-	{
-		TObjectPtr<UPCGDefaultExecutionSource> ExecutionSource;
-		FPCGOnEditorGenerationDone GenerationCallback;
-	};
-
-	TArray<FGraphExecution> GraphExecutions;
-#endif // WITH_EDITOR
 };

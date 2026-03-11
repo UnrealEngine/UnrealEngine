@@ -25,11 +25,7 @@ void UPCGEngineSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollec
 
 	UPCGEngineSubsystem* This = Cast<UPCGEngineSubsystem>(InThis);
 	check(This);
-
-	for (FGraphExecution& GraphExecution : This->GraphExecutions)
-	{
-		Collector.AddReferencedObject(GraphExecution.ExecutionSource);
-	}
+	This->IPCGBaseSubsystem::AddReferencedObjects(Collector);
 }
 
 void UPCGEngineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -59,35 +55,6 @@ void UPCGEngineSubsystem::NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType 
 	}
 
 	IPCGBaseSubsystem::NotifyGraphChanged(InGraph, ChangeType);
-}
-
-void UPCGEngineSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus)
-{
-	IPCGBaseSubsystem::OnPCGSourceGenerationDone(InExecutionSource, InStatus);
-
-	UPCGDefaultExecutionSource* ExecutionSource = Cast<UPCGDefaultExecutionSource>(InExecutionSource);
-	if (!ExecutionSource)
-	{
-		return;
-	}
-
-	const int32 Index = GraphExecutions.IndexOfByPredicate([ExecutionSource](const FGraphExecution& GraphExecution) { return ExecutionSource == GraphExecution.ExecutionSource.Get(); });
-
-	if (Index != INDEX_NONE)
-	{
-		FGraphExecution& GraphExecution = GraphExecutions[Index];
-		GraphExecution.GenerationCallback.ExecuteIfBound(ExecutionSource, InStatus);
-		GraphExecutions.RemoveAtSwap(Index);
-
-		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
-		{
-			PCGEditorModule->ClearExecutionMetadata(ExecutionSource);
-		}
-
-		// Mark source as invalid, request GC (non-blocking)
-		ExecutionSource->MarkAsGarbage();
-		GEngine->ForceGarbageCollection(true);
-	}
 }
 
 void UPCGEngineSubsystem::GenerateGraph(const FPCGGenerateGraphParams& InParams)

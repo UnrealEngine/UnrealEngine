@@ -3,9 +3,11 @@
 #include "Subsystems/IPCGBaseSubsystem.h"
 
 #include "PCGComponent.h"
+#include "PCGDefaultExecutionSource.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
 #include "PCGTrackingManager.h"
+#include "Editor/IPCGEditorModule.h"
 #include "Graph/PCGGraphCache.h"
 #include "Graph/PCGGraphCompiler.h"
 #include "Graph/PCGGraphExecutor.h"
@@ -200,6 +202,14 @@ void IPCGBaseSubsystem::ClearOutputData(FPCGTaskId TaskId)
 }
 
 #if WITH_EDITOR
+void IPCGBaseSubsystem::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	for (FGraphExecution& GraphExecution : GraphExecutions)
+	{
+		Collector.AddReferencedObject(GraphExecution.ExecutionSource);
+	}
+}
+
 void IPCGBaseSubsystem::NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType)
 {
 	if (GraphExecutor)
@@ -270,6 +280,30 @@ uint32 IPCGBaseSubsystem::GetGraphCacheEntryCount(IPCGElement* InElement) const
 void IPCGBaseSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus)
 {
 	OnPCGSourceGenerationDoneDelegate.Broadcast(this, InExecutionSource, InStatus);
+
+	UPCGDefaultExecutionSource* ExecutionSource = Cast<UPCGDefaultExecutionSource>(InExecutionSource);
+	if (!ExecutionSource)
+	{
+		return;
+	}
+
+	const int32 Index = GraphExecutions.IndexOfByPredicate([ExecutionSource](const FGraphExecution& GraphExecution) { return ExecutionSource == GraphExecution.ExecutionSource.Get(); });
+
+	if (Index != INDEX_NONE)
+	{
+		FGraphExecution& GraphExecution = GraphExecutions[Index];
+		GraphExecution.GenerationCallback.Broadcast(this, ExecutionSource, InStatus);
+		GraphExecutions.RemoveAtSwap(Index);
+
+		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+		{
+			PCGEditorModule->ClearExecutionMetadata(ExecutionSource);
+		}
+
+		// Mark source as invalid, request GC (non-blocking)
+		ExecutionSource->MarkAsGarbage();
+		GEngine->ForceGarbageCollection(true);
+	}
 }
 
 void IPCGBaseSubsystem::SetDisableClearResults(bool bInDisableClearResults)

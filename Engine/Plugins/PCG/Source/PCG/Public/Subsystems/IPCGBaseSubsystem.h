@@ -13,20 +13,21 @@
 
 #include "IPCGBaseSubsystem.generated.h"
 
-class UPCGComputeGraph;
-class UPCGData;
-class UPCGGraph;
-
 class IPCGBaseSubsystem;
 class IPCGElement;
 class IPCGGraphCache;
 class FPCGGraphCompiler;
 class FPCGGraphExecutor;
+class UPCGComputeGraph;
+class UPCGData;
+class UPCGDefaultExecutionSource;
+class UPCGGraph;
+class UPCGSettings;
+class UWorld;
 struct FPCGDataCollection;
 struct FPCGScheduleGenericParams;
 struct FPCGStack;
-class UPCGSettings;
-class UWorld;
+struct FPCGDefaultExecutionSourceParams;
 
 #if WITH_EDITOR
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FPCGOnPCGSourceGenerationDone, IPCGBaseSubsystem*, IPCGGraphExecutionSource*, EPCGGenerationStatus);
@@ -118,6 +119,38 @@ public:
 
 	FPCGOnPCGSourceGenerationDone& GetOnPCGSourceGenerationDone() { return OnPCGSourceGenerationDoneDelegate; }
 	FPCGOnPCGSourceUnregistered& GetOnPCGSourceUnregistered() { return OnPCGSourceUnregisteredDelegate; }
+
+	/** Creates an execution source from the params and optionally tracks its lifetime and generation. Note this call is NOT THREADSAFE and as such this should be called only from the game thread. */
+	template<typename SourceType, typename ParamsType>
+		requires std::is_base_of_v<IPCGGraphExecutionSource, SourceType>
+	SourceType* CreateExecutionSource(const ParamsType& InParams, UObject* Outer)
+	{
+		check(IsInGameThread());
+		if (!InParams.GraphInterface || !Outer)
+		{
+			return nullptr;
+		}
+
+		SourceType* NewSource = NewObject<SourceType>(Outer);
+		NewSource->Initialize(InParams);
+
+		if (InParams.bFireAndForgetExecution)
+		{
+			FPCGOnPCGSourceGenerationDone GenerationCallbackWrapper;
+			if (InParams.GenerationCallback.IsBound())
+			{
+				GenerationCallbackWrapper.AddLambda([GenerationCallback = InParams.GenerationCallback](IPCGBaseSubsystem*, IPCGGraphExecutionSource* Source, EPCGGenerationStatus Status)
+				{
+					GenerationCallback.ExecuteIfBound(Source, Status);
+				});
+			}
+
+			GraphExecutions.Emplace(NewSource, GenerationCallbackWrapper);
+			NewSource->Generate();
+		}
+
+		return NewSource;
+	}
 #endif // WITH_EDITOR
 	
 protected:
@@ -135,6 +168,16 @@ protected:
 
 #if WITH_EDITOR
 	PCG_API void SetDisableClearResults(bool bInDisableClearResults);
+
+	PCG_API void AddReferencedObjects(FReferenceCollector& Collector);
+
+	struct FGraphExecution
+	{
+		TObjectPtr<UPCGDefaultExecutionSource> ExecutionSource;
+		FPCGOnPCGSourceGenerationDone GenerationCallback;
+	};
+
+	TArray<FGraphExecution> GraphExecutions;
 
 	FPCGOnPCGSourceGenerationDone OnPCGSourceGenerationDoneDelegate;
 	FPCGOnPCGSourceUnregistered OnPCGSourceUnregisteredDelegate;

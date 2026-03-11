@@ -47,6 +47,7 @@ public:
 #endif
 
 protected:
+	friend class IPCGBaseSubsystem;
 	friend class FPCGEditor;
 	friend class FPCGGraphExecutor;
 	friend class SPCGEditorGraphDebugObjectTree;
