@@ -63,7 +63,7 @@ void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> In
 	}
 
 	if (auto ToolsetRegistrySubsystem =
-			UToolsetRegistrySubsystem::Get(TEXT("IsToolsetClassRegistered"));
+			UToolsetRegistrySubsystem::Get(TEXT("UnregisterToolsetClass"));
 		ToolsetRegistrySubsystem.HasValue())
 	{
 		FString ToolsetName =
@@ -75,10 +75,6 @@ void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> In
 			UE_LOG(LogToolsetRegistry, Display, TEXT("Unregistering Toolset %s"), *ToolsetName);
 			ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.UnregisterToolset(Handler);
 		}
-	}
-	else
-	{
-		UE_LOG(LogToolsetRegistry, Error, TEXT("AIToolsetRegistrySubsystem unavailable"));
 	}
 }
 
