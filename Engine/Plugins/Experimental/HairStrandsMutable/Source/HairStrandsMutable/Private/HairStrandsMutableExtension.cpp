@@ -119,7 +119,13 @@ void UHairStrandsMutableExtension::OnCustomizableObjectInstanceUsageUpdated(UCus
 		
 		GroomComponent->AttachToComponent(AttachParent, FAttachmentTransformRules::KeepRelativeTransform);
 		GroomComponent->PrecachePSOs();
-		GroomComponent->RegisterComponent();
+	
+		AActor* MyOwner = GroomComponent->GetOwner();
+		UWorld* MyOwnerWorld = (MyOwner ? MyOwner->GetWorld() : nullptr);
+		if (MyOwnerWorld) // Avoid ensure when registering on Movie Sequence Template actors.
+		{
+			GroomComponent->RegisterComponent();
+		}
 
 		UpdateGroomComponents.Add(GroomComponent);
 	}
