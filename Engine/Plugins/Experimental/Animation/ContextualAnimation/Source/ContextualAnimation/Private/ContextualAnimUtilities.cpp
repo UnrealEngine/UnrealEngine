@@ -314,15 +314,15 @@ void UContextualAnimUtilities::GetStartAndEndTimeForWarpSection(const UAnimSeque
 	}
 }
 
-void UContextualAnimUtilities::GetStartAndEndTimeForWarpSection(const UAnimSequenceBase* Animation, int32 WarpSectionIndex, float& OutStartTime, float& OutEndTime)
+FName UContextualAnimUtilities::GetStartAndEndTimeForWarpSection(const UAnimSequenceBase* Animation, int32 DesiredWarpSectionOrdinal, float& OutStartTime, float& OutEndTime)
 {
 	OutStartTime = 0.f;
 	OutEndTime = 0.f;
 
-	if (Animation && WarpSectionIndex >= 0)
+	if (Animation && DesiredWarpSectionOrdinal >= 0)
 	{
-		FName LastWarpTargetName = NAME_None;
-		int32 LastWarpSectionIndex = INDEX_NONE;
+		FName CurrentSectionName = NAME_None;
+		int32 CurrentSectionOrdinal = INDEX_NONE;
 
 		for (int32 Idx = 0; Idx < Animation->Notifies.Num(); Idx++)
 		{
@@ -335,42 +335,52 @@ void UContextualAnimUtilities::GetStartAndEndTimeForWarpSection(const UAnimSeque
 					if (WarpTargetName != NAME_None)
 					{
 						// First valid warping window. Initialize everything
-						if (LastWarpSectionIndex == INDEX_NONE)
+						if (CurrentSectionOrdinal == INDEX_NONE)
 						{
-							LastWarpTargetName = WarpTargetName;
-							OutStartTime = NotifyEvent.GetTriggerTime();
-							OutEndTime = NotifyEvent.GetEndTriggerTime();
-							LastWarpSectionIndex = 0;
-						}
-						// If we hit another warping window but the sync point is the same as the previous, update SyncTime.
-						// This is to deal with cases where a first short window is used to face the alignment point and a second one to perform the rest of the warp
-						else if (WarpTargetName == LastWarpTargetName)
-						{
+							CurrentSectionName = WarpTargetName;
+							CurrentSectionOrdinal = 0;
 							OutStartTime = NotifyEvent.GetTriggerTime();
 							OutEndTime = NotifyEvent.GetEndTriggerTime();
 						}
-						// If we hit another warping window but with a different sync point name means that we have hit the first window of another warping section
+						// Same section (e.g. a rotation window followed by the main warp window).
+						// Keep the earliest start time, extend end time to cover all sub-windows.
+						else if (WarpTargetName == CurrentSectionName)
+						{
+							OutEndTime = FMath::Max(OutEndTime, NotifyEvent.GetEndTriggerTime());
+						}
+						// Different warp target name means we've hit the first window of a new warp section
 						else
 						{
-							// If we haven't reached the desired WarpSection yet. Update control vars and keep moving
-							if (WarpSectionIndex > LastWarpSectionIndex)
-							{
-								LastWarpTargetName = WarpTargetName;
-								OutStartTime = NotifyEvent.GetTriggerTime();
-								OutEndTime = NotifyEvent.GetEndTriggerTime();
-								LastWarpSectionIndex++;
-							}
-							// Otherwise, stop here and return the value of the last window we found
-							else
+							// We already found the desired section and this is a different one, so we're done
+							// Note this assumes notifies are grouped. E.g, we don't have A B A
+							if (CurrentSectionOrdinal == DesiredWarpSectionOrdinal)
 							{
 								break;
 							}
+
+							// Haven't reached the desired section yet. Advance to this new section and keep going.
+							CurrentSectionName = WarpTargetName;
+							CurrentSectionOrdinal++;
+							OutStartTime = NotifyEvent.GetTriggerTime();
+							OutEndTime = NotifyEvent.GetEndTriggerTime();
 						}
 					}
 				}
 			}
 		}
+
+		// Requested ordinal was beyond the number of sections found
+		if (CurrentSectionOrdinal != DesiredWarpSectionOrdinal)
+		{
+			OutStartTime = 0.f;
+			OutEndTime = 0.f;
+			return NAME_None;
+		}
+
+		return CurrentSectionName;
 	}
+
+	return NAME_None;
 }
 
 void UContextualAnimUtilities::GenerateAlignmentTrack(const UContextualAnimSceneAsset& SceneAsset, const FContextualAnimSceneBinding& InBinding, const FContextualAnimSceneBindings& InBindings, FContextualAnimAlignmentTrackContainer& Container)

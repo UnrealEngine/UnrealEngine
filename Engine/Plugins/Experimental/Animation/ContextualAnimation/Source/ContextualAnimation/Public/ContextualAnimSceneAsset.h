@@ -306,7 +306,9 @@ public:
 	inline bool ShouldPrecomputeAlignmentTracks() const { return bPrecomputeAlignmentTracks; }
 	inline bool ShouldIgnoreClientMovementErrorChecksAndCorrection() const { return bIgnoreClientMovementErrorChecksAndCorrection; }
 	inline bool ShouldDisableMovementReplicationForSimulatedProxy() const { return bDisableMovementReplicationForSimulatedProxy; }
-		
+	inline bool ShouldFindIdealAnimStartTime() const { return bFindIdealAnimStartTime; }
+	inline float GetFindIdealStartTimeMargin() const { return FindIdealStartTimeMargin; }
+
 	const TArray<FContextualAnimAttachmentParams>& GetAttachmentParams() const { return AttachmentParams; }
 
 	const FContextualAnimAttachmentParams* GetAttachmentParamsForRole(FName Role) const
@@ -441,6 +443,20 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (DisplayName = "IK Target Params"))
 	FContextualAnimIKTargetParams IKTargetParams;
+
+	/** 
+	 * Whether to find ideal start time for the interaction based on the distance from the actor to the warp target in the animation and the actual distance in game.
+	 * Effectively skipping the portion of the 'approach-motion' the actor doesn't need. 
+	 */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bFindIdealAnimStartTime = false;
+
+	/**
+	 * Time (in seconds) reserved at the end of the warp window to ensure motion warping has enough room to reach the target.
+	 * The ideal start time search will not go beyond (WarpEndTime - FindIdealStartTimeMargin).
+	 */ 
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "bFindIdealAnimStartTime", EditConditionHides))
+	float FindIdealStartTimeMargin = 0.2f;
 
 	/** Whether to ignore movement error checks and corrections during the interaction for player characters */
 	UPROPERTY(EditAnywhere, Category = "Settings", AdvancedDisplay)

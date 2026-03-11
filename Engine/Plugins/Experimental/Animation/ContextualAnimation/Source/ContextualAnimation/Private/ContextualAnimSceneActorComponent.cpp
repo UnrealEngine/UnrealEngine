@@ -765,6 +765,74 @@ bool UContextualAnimSceneActorComponent::TransitionSingleActor(int32 SectionIdx,
 	return TransitionSingleActor(SectionIdx, AnimSetIdx, {});
 }
 
+float UContextualAnimSceneActorComponent::FindIdealStartTime(const FContextualAnimSceneBindings& InBindings, const FContextualAnimSceneBinding& Binding, const TArray<FContextualAnimWarpPoint>& WarpPoints) const
+{
+	float IdealStartTime = 0.f;
+
+	const UContextualAnimSceneAsset* Asset = InBindings.GetSceneAsset();
+	if (Asset && Binding.GetAnimation() && WarpPoints.Num() > 0)
+	{
+		// Get the end time for the first warp section in the animation
+		// This is our hard upper bound since we need to give some chance to motion warping to run
+		float WarpStartTime, WarpEndTime;
+		FName WarpTargetName = UContextualAnimUtilities::GetStartAndEndTimeForWarpSection(Binding.GetAnimation(), 0, WarpStartTime, WarpEndTime);
+
+		// Find the warp point that matches the warp target name from the animation
+		const FContextualAnimWarpPoint* WarpPoint = WarpPoints.FindByPredicate([WarpTargetName](const FContextualAnimWarpPoint& Item) { return Item.Name == WarpTargetName; });
+		if (WarpPoint == nullptr)
+		{
+			UE_LOG(LogContextualAnim, Verbose, TEXT("FindIdealStartTime: No warp point found for WarpTargetName: %s Actor: %s Animation: %s"),
+				*WarpTargetName.ToString(), *GetNameSafe(GetOwner()), *GetNameSafe(Binding.GetAnimation()));
+			return IdealStartTime;
+		}
+
+		// Early out if there is no enough room for motion warping to run
+		const float MaxSearchTime = WarpEndTime - Asset->GetFindIdealStartTimeMargin();
+		if (MaxSearchTime <= 0.f)
+		{
+			return IdealStartTime;
+		}
+
+		// Calculate where the animation expects the character to be at T=0 and at sync time, both relative to the warp point
+		const FVector AnimStartLocation = Asset->GetAlignmentTransform(Binding, InBindings, WarpTargetName, 0.f).GetLocation();
+		const FVector AnimSyncLocation = Asset->GetAlignmentTransform(Binding, InBindings, WarpTargetName, WarpEndTime).GetLocation();
+
+		// Actor's actual position relative to the warp point
+		const FVector ActorLocationRelative = GetOwner()->GetActorTransform().GetRelativeTransform(WarpPoint->Transform).GetLocation();
+
+		// Distance from the start location to the warp target in the animation
+		const float PerfectDistSq = FVector::DistSquared2D(AnimStartLocation, AnimSyncLocation);
+
+		// Distance from where the actor actually is in game to the warp target
+		const float ActualDistSq = FVector::DistSquared2D(ActorLocationRelative, AnimSyncLocation);
+
+		// Actor is closer than the full authored approach distance. 
+		// Find the time in the animation where the remaining distance to the target matches the actor's actual distance.
+		if (ActualDistSq < PerfectDistSq)
+		{
+			const float SampleInterval = 1.f / 30.f;
+
+			for (float Time = 0.f; Time <= MaxSearchTime; Time += SampleInterval)
+			{
+				const FVector FrameLocation = Asset->GetAlignmentTransform(Binding, InBindings, WarpPoint->Name, Time).GetLocation();
+				const float FrameDistSq = FVector::DistSquared2D(FrameLocation, AnimSyncLocation);
+
+				if (FrameDistSq <= ActualDistSq)
+				{
+					IdealStartTime = Time;
+					break;
+				}
+			}
+		}
+
+		UE_LOG(LogContextualAnim, Verbose, TEXT("IdealStartTime: %.3f (MaxSearch: %.3f) ActualDist: %.1f PerfectDist: %.1f Actor: %s Animation: %s AnimStartLoc: %s AnimSyncLoc: %s ActorLocRelative: %s"),
+			IdealStartTime, MaxSearchTime, FMath::Sqrt(ActualDistSq), FMath::Sqrt(PerfectDistSq),
+			*GetNameSafe(GetOwner()), *GetNameSafe(Binding.GetAnimation()), *AnimStartLocation.ToString(), *AnimSyncLocation.ToString(), *ActorLocationRelative.ToString());
+	}
+
+	return IdealStartTime;
+}
+
 bool UContextualAnimSceneActorComponent::StartContextualAnimScene(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
 	UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::StartContextualAnim Actor: %s"),
@@ -782,7 +850,16 @@ bool UContextualAnimSceneActorComponent::StartContextualAnimScene(const FContext
 			TArray<FContextualAnimWarpPoint> WarpPoints;
 			CalculateWarpPointsForBindings(InBindings, OwnerBinding->GetSectionIdx(), OwnerBinding->GetAnimSetIdx(), WarpPoints);
 
-			JoinScene(InBindings, WarpPoints, ExternalWarpTargets);
+			// Finds ideal start time based on the distance from the actor to the warp target in the animation and the actual distance in game.
+			// Note this time is computed from the initiator's position and all other actors use the same value to stay in sync.
+			float IdealStartTime = 0.f;
+			const UContextualAnimSceneAsset* Asset = InBindings.GetSceneAsset();
+			if (Asset && Asset->ShouldFindIdealAnimStartTime())
+			{
+				IdealStartTime = FindIdealStartTime(InBindings, *OwnerBinding, WarpPoints);
+			}
+
+			JoinScene(InBindings, WarpPoints, ExternalWarpTargets, IdealStartTime);
 
 			for (const FContextualAnimSceneBinding& Binding : InBindings)
 			{
@@ -790,7 +867,7 @@ bool UContextualAnimSceneActorComponent::StartContextualAnimScene(const FContext
 				{
 					if (UContextualAnimSceneActorComponent* Comp = Binding.GetSceneActorComponent())
 					{
-						Comp->JoinScene(InBindings, WarpPoints, ExternalWarpTargets);
+						Comp->JoinScene(InBindings, WarpPoints, ExternalWarpTargets, IdealStartTime);
 					}
 				}
 			}
@@ -798,6 +875,7 @@ bool UContextualAnimSceneActorComponent::StartContextualAnimScene(const FContext
 			RepBindings.Bindings = InBindings;
 			RepBindings.WarpPoints = MoveTemp(WarpPoints);
 			RepBindings.ExternalWarpTargets = ExternalWarpTargets;
+			RepBindings.StartTime = IdealStartTime;
 			RepBindings.IncrementRepCounter();
 
 			MARK_PROPERTY_DIRTY_FROM_NAME(UContextualAnimSceneActorComponent, RepBindings, this);
@@ -942,7 +1020,7 @@ void UContextualAnimSceneActorComponent::OnRep_Bindings()
 		if (ensureAlways(OwnerBinding))
 		{
 			// Join the scene (start playing animation, etc.)
-			JoinScene(RepBindings.Bindings, RepBindings.WarpPoints, RepBindings.ExternalWarpTargets);
+			JoinScene(RepBindings.Bindings, RepBindings.WarpPoints, RepBindings.ExternalWarpTargets, RepBindings.StartTime);
 
 			// RepBindings is only replicated from the initiator of the action.
 			// So now we have to tell everyone else involved in the interaction to join us
@@ -957,7 +1035,7 @@ void UContextualAnimSceneActorComponent::OnRep_Bindings()
 					if (ensureMsgf(Comp, TEXT("%-21s UContextualAnimSceneActorComponent::OnRep_Bindings Actor: %s Current UContextualAnimSceneActorComponent INVALID"),
 						*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(Binding.GetActor())))
 					{
-						Comp->JoinScene(RepBindings.Bindings, RepBindings.WarpPoints, RepBindings.ExternalWarpTargets);
+						Comp->JoinScene(RepBindings.Bindings, RepBindings.WarpPoints, RepBindings.ExternalWarpTargets, RepBindings.StartTime);
 					}
 				}
 			}
@@ -1106,7 +1184,7 @@ void UContextualAnimSceneActorComponent::OnLeftScene()
 	// This function will be removed
 }
 
-void UContextualAnimSceneActorComponent::JoinScene(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint> WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
+void UContextualAnimSceneActorComponent::JoinScene(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint> WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets, float StartTime)
 {
 	if (Bindings.IsValid())
 	{
@@ -1123,7 +1201,7 @@ void UContextualAnimSceneActorComponent::JoinScene(const FContextualAnimSceneBin
 		Bindings = InBindings;
 
 		UAnimSequenceBase* AnimationSequence = Binding->GetAnimation();
-		PlayAnimation_Internal(AnimationSequence, 0.f, Bindings.ShouldBindingSyncAnimation(*Binding));
+		PlayAnimation_Internal(AnimationSequence, StartTime, Bindings.ShouldBindingSyncAnimation(*Binding));
 
 		AddOrUpdateWarpTargets(Binding->GetSectionIdx(), Binding->GetAnimSetIdx(), WarpPoints, ExternalWarpTargets);
 

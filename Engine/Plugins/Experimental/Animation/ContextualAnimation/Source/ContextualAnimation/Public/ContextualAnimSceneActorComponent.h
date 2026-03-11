@@ -77,12 +77,16 @@ struct FContextualAnimRepBindingsData : public FContextualAnimRepData
 	UPROPERTY()
 	TArray<FContextualAnimWarpTarget> ExternalWarpTargets;
 
+	UPROPERTY()
+	float StartTime = 0.f;
+
 	void Reset()
 	{
 		RepCounter = 0;
 		Bindings.Reset();
 		WarpPoints.Reset();
 		ExternalWarpTargets.Reset();
+		StartTime = 0.f;
 	}
 };
 
@@ -341,7 +345,7 @@ protected:
 	// @TODO: These two functions are going to replace OnJoinedScene and OnLeftScene
 	// main different is that these new functions are taking care of animation playback too
 
-	UE_API void JoinScene(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint> WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+	UE_API void JoinScene(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint> WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets, float StartTime = 0.f);
 
 	UE_API virtual void OnJoinScene(const FContextualAnimSceneBinding& Binding);
 
@@ -377,6 +381,13 @@ protected:
 	UE_API virtual void OnTransitionSingleActor(const FContextualAnimSceneBinding& Binding, int32 SectionIdx, int32 AnimSetIdx);
 
 	UE_API virtual void OtherActorLeftScene(AActor& Actor);
+
+	/** 
+	 * Finds ideal start time for the interaction based on the distance from the actor to the warp target in the animation and the actual distance in game. 
+	 * Effectively skipping the portion of the 'approach-motion' the actor doesn't need.
+     * Returns 0 if the actor is far enough to play the full animation from the beginning.
+	 */
+	float FindIdealStartTime(const FContextualAnimSceneBindings& InBindings, const FContextualAnimSceneBinding& Binding, const TArray<FContextualAnimWarpPoint>& WarpPoints) const;
 
 private:
 
