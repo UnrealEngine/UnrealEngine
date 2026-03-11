@@ -3402,58 +3402,6 @@ namespace Audio
 		return *MainSubmix;
 	}
 
-	void FMixerDevice::RegisterSubmixBufferListener(ISubmixBufferListener* InSubmixBufferListener, USoundSubmix* InSubmix)
-	{
-		DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.RegisterSubmixBufferListener"), STAT_RegisterSubmixBufferListener, STATGROUP_AudioThreadCommands);
-
-		const bool bUseMaster = InSubmix == nullptr;
-		const TWeakObjectPtr<USoundSubmix> SubmixPtr(InSubmix);
-
-		auto RegisterLambda = [this, InSubmixBufferListener, bUseMaster, SubmixPtr]()
-		{
-			CSV_SCOPED_TIMING_STAT(Audio, RegisterSubmixBufferListener);
-
-			FMixerSubmixPtr FoundSubmix = bUseMaster
-				? GetMasterSubmix().Pin()
-				: GetSubmixInstance(SubmixPtr.Get()).Pin();
-
-			// Submix is not currently registered, so add this listener to a pending list for this submix
-			if (!bUseMaster && !FoundSubmix.IsValid() && SubmixPtr.IsValid())
-			{
-
-				FString SubmixName = SubmixPtr->GetPathName();
-				if (SubmixBufferListenerForceRegistrationCVar)
-				{
-					RegisterSoundSubmix(SubmixPtr.Get(), true /* bInit */);
-					FoundSubmix = GetSubmixInstance(SubmixPtr.Get()).Pin();
-					
-					UE_LOG(LogAudioMixer, Warning, TEXT("Submix '%s' force-enabled by Submix Buffer Listener '%s' due to CVar 'au.SubmixBufferListenerForceRegistration'."
-						"Please disable the CVar and manually ensure the submix is registered before registering the submix buffer listener."), *SubmixPtr->GetName(), *InSubmixBufferListener->GetListenerName());
-				}
-				else
-				{
-					UE_LOG(LogAudioMixer, Display, TEXT("Submix '%s' not currently loaded, Submix buffer listener '%s' added to pending list."), *SubmixName, *InSubmixBufferListener->GetListenerName());
-					if (!PendingSubmixBufferListeners.Contains(SubmixName))
-					{
-						PendingSubmixBufferListeners.Add(SubmixName, TMap<FString, TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe>>());
-					}
-					TMap<FString, TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe>>& PendingMap = PendingSubmixBufferListeners[SubmixName];
-					PendingMap.Add(InSubmixBufferListener->GetListenerName(), InSubmixBufferListener->AsShared());
-				}
-
-			}
-
-			if (FoundSubmix.IsValid())
-			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				FoundSubmix->RegisterBufferListener(InSubmixBufferListener);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			}
-		};
-
-		FAudioThread::RunCommandOnAudioThread(MoveTemp(RegisterLambda));
-	}
-
 	void FMixerDevice::RegisterSubmixBufferListener(TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe> InSubmixBufferListener, USoundSubmix& InSubmix)
 	{
 		DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.RegisterSubmixBufferListener"), STAT_RegisterSubmixBufferListener, STATGROUP_AudioThreadCommands);
@@ -3507,44 +3455,6 @@ namespace Audio
 
 		UE_LOG(LogAudioMixer, Display, TEXT("Sending SubmixBufferListener '%s' register command..."), *ListenerName);
 		FAudioThread::RunCommandOnAudioThread(MoveTemp(RegisterLambda));
-	}
-
-	void FMixerDevice::UnregisterSubmixBufferListener(ISubmixBufferListener* InSubmixBufferListener, USoundSubmix* InSubmix)
-	{
-		DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.UnregisterSubmixBufferListener"), STAT_UnregisterSubmixBufferListener, STATGROUP_AudioThreadCommands);
-
-		const bool bUseMaster = InSubmix == nullptr;
-		const TWeakObjectPtr<USoundSubmix> SubmixPtr(InSubmix);
-
-		auto UnregisterLambda = [this, InSubmixBufferListener, bUseMaster, SubmixPtr]()
-		{
-			CSV_SCOPED_TIMING_STAT(Audio, UnregisterSubmixBufferListener);
-
-			FMixerSubmixPtr FoundSubmix = bUseMaster
-				? GetMasterSubmix().Pin()
-				: GetSubmixInstance(SubmixPtr.Get()).Pin();
-
-			if (SubmixPtr.IsValid())
-			{
-				if (PendingSubmixBufferListeners.Contains(SubmixPtr->GetPathName()))
-				{
-					PendingSubmixBufferListeners[SubmixPtr->GetPathName()].Remove(InSubmixBufferListener->GetListenerName());
-				}
-			}
-				
-			if (FoundSubmix.IsValid())
-			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				FoundSubmix->UnregisterBufferListener(InSubmixBufferListener);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			}
-			else
-			{
-				UE_LOG(LogAudioMixer, Display, TEXT("Submix buffer listener not unregistered. Submix not loaded."));
-			}
-		};
-
-		FAudioThread::RunCommandOnAudioThread(MoveTemp(UnregisterLambda));
 	}
 
 	void FMixerDevice::UnregisterSubmixBufferListener(TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe> InSubmixBufferListener, USoundSubmix& InSubmix)

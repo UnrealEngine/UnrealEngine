@@ -168,12 +168,6 @@ public:
 		return RawHandle.DoesClockExist();
 	}
 
-	UE_DEPRECATED(5.1, "This function should not be called directly, and the original functionality has been moved into FQuartzTickable")
-	virtual void ProcessCommand(const Audio::FQuartzQuantizedCommandDelegateData& Data) override {}
-
-	UE_DEPRECATED(5.1, "This function should not be called directly, and the original functionality has been moved into FQuartzTickable")
-	virtual void ProcessCommand(const Audio::FQuartzMetronomeDelegateData& Data) override {};
-
 	AUDIOMIXER_API bool GetCurrentTickRate(const UObject* WorldContextObject, Audio::FQuartzClockTickRate& OutTickRate) const;
 
 private:

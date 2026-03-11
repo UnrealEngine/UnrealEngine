@@ -2329,24 +2329,10 @@ namespace Audio
 		bIsRecording = true;
 	}
 
-	void FMixerSubmix::RegisterBufferListener(ISubmixBufferListener* BufferListener)
-	{
-		FScopeLock Lock(&BufferListenerCriticalSection);
-		check(BufferListener);
-		BufferListenerPtrs.AddUnique(BufferListener->AsShared());
-	}
-
 	void FMixerSubmix::RegisterBufferListener(TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe> BufferListener)
 	{
 		FScopeLock Lock(&BufferListenerCriticalSection);
 		BufferListenerPtrs.AddUnique(BufferListener);
-	}
-
-	void FMixerSubmix::UnregisterBufferListener(ISubmixBufferListener* BufferListener)
-	{
-		FScopeLock Lock(&BufferListenerCriticalSection);
-		check(BufferListener);
-		BufferListenerPtrs.Remove(BufferListener->AsShared());
 	}
 
 	void FMixerSubmix::UnregisterBufferListener(TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe> BufferListener)

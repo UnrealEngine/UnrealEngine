@@ -266,15 +266,9 @@ namespace Audio
 		AUDIOMIXER_API void ResumeRecordingOutput();
 
 		// Register buffer listener with this submix
-		// Unregister buffer listener with this submix
-
-		UE_DEPRECATED(5.4, "This function is deprecated. Use RegisterBufferListener version that is provided a shared reference to a listener.")
-		AUDIOMIXER_API void RegisterBufferListener(ISubmixBufferListener* BufferListener);
-		
-		UE_DEPRECATED(5.4, "This function is deprecated. Use UnregisterBufferListener version that is provided a shared reference to a listener.")
-		AUDIOMIXER_API void UnregisterBufferListener(ISubmixBufferListener* BufferListener);
-
 		AUDIOMIXER_API void RegisterBufferListener(TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe> BufferListener);
+
+		// Unregister buffer listener with this submix
 		AUDIOMIXER_API void UnregisterBufferListener(TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe> BufferListener);
 
 		// Starts envelope following with the given attack time and release time
