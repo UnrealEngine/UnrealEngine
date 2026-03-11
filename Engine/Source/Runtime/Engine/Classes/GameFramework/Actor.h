@@ -17,6 +17,10 @@
 #include "Net/Core/Misc/NetSubObjectRegistry.h"
 #include "Engine/ReplicatedState.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/RemoteObjectTypes.h"
+#endif
+
 #include <atomic>
 
 #if WITH_EDITOR
@@ -2326,6 +2330,21 @@ public:
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
 	ENGINE_API virtual bool IsMigrationRoot() const override;
+
+	/**
+	 * Returns the server this actor should live on for push migration (ownership change).
+	 * Override for class-specific behavior (e.g., Controller follows Pawn).
+	 * Default:
+	 *  - If the Actor is local and movable, use GetPreferredServerDelegate for game-specific implementation.
+	 *  - Otherwise, report the current owner server (no change).
+	 */
+	ENGINE_API virtual FRemoteServerId GetPreferredRemoteServer() const;
+
+	/**
+	 * Static delegate for plugins or games to provide an implementation (typically a spatial-partition-based server lookup).
+	 * Called by the default GetPreferredRemoteServer() implementation.
+	 */
+	static ENGINE_API TDelegate<FRemoteServerId(const AActor*)> GetPreferredServerDelegate;
 #endif
 	ENGINE_API virtual void BeginDestroy() override;
 #if !UE_STRIP_DEPRECATED_PROPERTIES

@@ -25,6 +25,10 @@
 #include "GameDelegates.h"
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/RemoteObject.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayerCameraManager)
 
 DEFINE_LOG_CATEGORY_STATIC(LogPlayerCameraManager, Log, All);
@@ -682,6 +686,29 @@ void APlayerCameraManager::Destroyed()
 
 	Super::Destroyed();
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+FRemoteServerId APlayerCameraManager::GetPreferredRemoteServer() const
+{
+	if (!AutoRTFM::IsClosed() && PCOwner.GetResidence() == EResidence::Remote)
+	{
+		// We are outside of a transaction (probably push migration step) and the
+		// PCOwner is already on another server - that IS its preferred server
+		FRemoteServerId PCServerId = UE::RemoteObject::Handle::GetOwnerServerId(PCOwner.GetRemoteId());
+		if (PCServerId.IsValid())
+		{
+			return PCServerId;
+		}
+	}
+	else if (APlayerController* LocalPC = PCOwner.Get())
+	{
+		return LocalPC->GetPreferredRemoteServer();
+	}
+	
+	// No PCOwner — stay where we are (don't use spatial delegate, our location is not meaningful)
+	return UE::RemoteObject::Handle::GetOwnerServerId(this);
+}
+#endif
 
 void APlayerCameraManager::InitializeFor(APlayerController* PC)
 {

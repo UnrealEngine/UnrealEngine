@@ -77,6 +77,7 @@
 #include "AutoRTFM.h"
 #include "UObject/UObjectMigrationContext.h"
 #include "UObject/RemoteExecutor.h"
+#include "UObject/RemoteObject.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayerController)
@@ -6870,6 +6871,14 @@ void ANoPawnPlayerController::ServerEnableReplicationToConnection_Implementation
 
 	bEnableReplicationToConnection = bEnable;
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+FRemoteServerId ANoPawnPlayerController::GetPreferredRemoteServer() const
+{
+	// NoPawnPlayerControllers are server-specific & never migrate servers
+	return UE::RemoteObject::Handle::GetOwnerServerId(this);
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE
 

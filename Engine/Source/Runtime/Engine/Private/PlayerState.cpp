@@ -11,6 +11,10 @@
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/Prioritization/NetObjectPrioritizer.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/RemoteObject.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayerState)
 
 APlayerState::APlayerState(const FObjectInitializer& ObjectInitializer)
@@ -229,6 +233,28 @@ void APlayerState::Reset()
 	SetScore(0);
 	ForceNetUpdate();
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+FRemoteServerId APlayerState::GetPreferredRemoteServer() const
+{
+	if (!AutoRTFM::IsClosed() && PawnPrivate.GetResidence() == EResidence::Remote)
+	{
+		// We are not in a transaction (probably during push migration) and our Pawn is non-local
+		// So the Pawn must have already migrated, choose that server.
+		FRemoteServerId PawnServerId = UE::RemoteObject::Handle::GetOwnerServerId(PawnPrivate.GetRemoteId());
+		if (PawnServerId.IsValid())
+		{
+			return PawnServerId;
+		}
+	}
+	else if (APawn* LocalPawn = PawnPrivate.Get())
+	{
+		return LocalPawn->GetPreferredRemoteServer();
+	}
+	// No Pawn — stay where we are (don't use spatial delegate, we have no location)
+	return UE::RemoteObject::Handle::GetOwnerServerId(this);
+}
+#endif
 
 FString APlayerState::GetHumanReadableName() const
 {

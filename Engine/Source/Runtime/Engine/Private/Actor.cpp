@@ -65,6 +65,7 @@
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 #include "UObject/RemoteExecutor.h"
+#include "UObject/RemoteObject.h"
 #include "UObject/RemoteObjectTransfer.h"
 #include "UObject/UObjectMigrationContext.h"
 #endif
@@ -1257,6 +1258,9 @@ void AActor::PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph)
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 
+// Initialize the static delegate
+decltype(AActor::GetPreferredServerDelegate) AActor::GetPreferredServerDelegate;
+
 static USceneComponent* FixupNativeActorComponents(AActor* Actor);
 
 void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
@@ -1297,14 +1301,13 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
 	if (MigrationContext.MigrationSide == EObjectMigrationSide::Send)
 	{
-		EObjectMigrationSendType MigrationSendType = MigrationContext.GetObjectMigrationSendType(this);
-		UE_LOG(LogActor, Verbose, TEXT("%hs: Send %s (LocalSrvId: %s. DstSrvId: %s. HasOwnership: %d. MigrationType: %s)"), __func__, *GetName(), *LocalServerId.ToString(), *MigrationContext.RemoteServerId.ToString(), bHasOwnership, ToString(MigrationSendType));
 		ensureMsgf(MigrationContext.RemoteServerId != LocalServerId, TEXT("%hs: Sending Object %s from %s to %s but destination is the same as the Local Server Id."), __func__, *GetName(), *LocalServerId.ToString(), *MigrationContext.RemoteServerId.ToString());
 
 		// Remove the actor and it's sub-objects from the network id cache since these objects are now considered remote. It's assumed that the
 		// network id cache will borrow any objects that are not in the cache but are considered remote.
 		//
 		// Loan is an exception because the server is still retaining ownership of this object and can still be dereferenced.
+		const EObjectMigrationSendType MigrationSendType = MigrationContext.GetObjectMigrationSendType(this);
 		if (MigrationSendType != EObjectMigrationSendType::Loan)
 		{
 			GetWorld()->GetNetDriver()->RemoveObjectFromNetworkIdCache(this);
@@ -1362,9 +1365,6 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 	}
 	else if (MigrationContext.MigrationSide == EObjectMigrationSide::Receive)
 	{
-		EObjectMigrationRecvType MigrationRecvType = MigrationContext.GetObjectMigrationRecvType(this);
-		UE_LOG(LogActor, Verbose, TEXT("%hs: Recv %s (LocalSrvId: %s. FromSrvId: %s. HasOwnership: %d. MigrationType: %s)"), __func__, *GetName(), *LocalServerId.ToString(), *MigrationContext.RemoteServerId.ToString(), bHasOwnership, ToString(MigrationRecvType));
-
 		// Build up the list of Components we have again (even if we previously owned this object, it could have been mutated)
 		EAddComponentForReplicationBehavior AddComponentForRepType = EAddComponentForReplicationBehavior::NeverAdd;
 		
@@ -1393,6 +1393,7 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		}
 
 		// If we're being passed ownership, register us with the global systems
+		const EObjectMigrationRecvType MigrationRecvType = MigrationContext.GetObjectMigrationRecvType(this);
 		if (MigrationRecvType == EObjectMigrationRecvType::AssignedOwnership)
 		{
 			ensureMsgf(!bActorIsBeingDestroyed, TEXT("We do not want to be assigned ownership of Actors that have already been destroyed. We do not yet know what to do with it."));
@@ -1459,6 +1460,31 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 bool AActor::IsMigrationRoot() const
 {
 	return true;
+}
+
+FRemoteServerId AActor::GetPreferredRemoteServer() const
+{
+	if (GetPreferredServerDelegate.IsBound())
+	{
+		// Only use spatial lookup if the actor has a local, valid, movable root component.
+		// Access RootComponent TObjectPtr without dereferencing — GetResidence() and
+		// nullptr checks are non-dereferencing. Only call .Get() once confirmed Local.
+		if (RootComponent.GetResidence() == EResidence::Local)
+		{
+			// Using a BP-generated default scene root.  This happens when a C++ class in inherited in Blueprint
+			// and no other components are added.  So we want to treat these actors as having no root component
+			// because they effectively have no transform thus should not be migrated.
+			const bool bBlueprintHasRootComponent = (RootComponent.GetFName() != USceneComponent::GetDefaultSceneRootVariableName());
+
+			USceneComponent* Root = RootComponent.Get();
+			if (Root && Root->IsRegistered() && Root->Mobility == EComponentMobility::Movable
+				&& bBlueprintHasRootComponent)
+			{
+				return GetPreferredServerDelegate.Execute(this);
+			}
+		}
+	}
+	return UE::RemoteObject::Handle::GetOwnerServerId(this);
 }
 
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE

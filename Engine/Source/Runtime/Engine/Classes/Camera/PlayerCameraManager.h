@@ -562,6 +562,9 @@ public:
 	ENGINE_API virtual void Destroyed() override;
 	ENGINE_API virtual void DisplayDebug(class UCanvas* Canvas, const FDebugDisplayInfo& DebugDisplay, float& YL, float& YPos) override;
 	ENGINE_API virtual void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) override;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API virtual FRemoteServerId GetPreferredRemoteServer() const override;
+#endif
 	//~ End AActor Interface
 
 	/** Static.  Plays an in-world camera shake that affects all nearby players, with radial distance-based attenuation.

@@ -22,6 +22,10 @@
 #include "GameFramework/PlayerState.h"
 #include "ObjectTrace.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/RemoteObject.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Controller)
 
 DEFINE_LOG_CATEGORY(LogController);
@@ -607,6 +611,31 @@ void AController::Destroyed()
 	Super::Destroyed();
 }
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+FRemoteServerId AController::GetPreferredRemoteServer() const
+{
+	TObjectPtr<APawn> PawnPtr = GetPawn();  // TObjectPtr by value, no auto-pull
+	if (!AutoRTFM::IsClosed() && PawnPtr.GetResidence() == EResidence::Remote)
+	{
+		// We are outside of a transaction (probably push migration step) and the
+		// Pawn is already on another server — that IS its preferred server
+		FRemoteServerId PawnServerId = UE::RemoteObject::Handle::GetOwnerServerId(PawnPtr.GetRemoteId());
+		if (PawnServerId.IsValid())
+		{
+			return PawnServerId;
+		}
+	}
+	else if (APawn* LocalPawn = PawnPtr.Get())
+	{
+		// Pawn is local — ask where it WANTS to be
+		return LocalPawn->GetPreferredRemoteServer();
+	}
+
+	// No Pawn — stay where we are (don't use spatial delegate; controllers
+	// without pawns have no meaningful location to determine preferred server)
+	return UE::RemoteObject::Handle::GetOwnerServerId(this);
+}
+#endif
 
 void AController::CleanupPlayerState()
 {

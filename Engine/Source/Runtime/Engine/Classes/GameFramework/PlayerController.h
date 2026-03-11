@@ -2384,6 +2384,9 @@ public:
 	virtual void PostInitializeComponents() override;
 	virtual class AActor* GetViewTarget() const override;
 	virtual class UNetConnection* GetNetConnection() const override;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API virtual FRemoteServerId GetPreferredRemoteServer() const override;
+#endif
 
 	/** Set a view target position for use in replication relevancy. */
 	UFUNCTION(Server, Unreliable)
