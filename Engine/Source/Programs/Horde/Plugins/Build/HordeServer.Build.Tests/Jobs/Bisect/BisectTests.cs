@@ -26,6 +26,7 @@ namespace HordeServer.Tests.Jobs.Bisect
 	public class BisectTests : BuildTestSetup
 	{
 		[TestMethod]
+		[Ignore("Bisection is disabled via feature flag (DisableBisection)")]
 		public async Task TestStatesAsync()
 		{
 			(IJob failedJob, IGraph graph) = await SetupBisectionTestAsync();
