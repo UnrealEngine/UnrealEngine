@@ -2825,7 +2825,6 @@ void FAnimationViewportClient::UpdateAudioListener() const
 			ListenerTransform.SetLocation(ViewLocation);
 
 			AudioDevice->SetListener(ViewportWorld, 0, ListenerTransform, 0.0f);
-			UE_LOGFMT(LogAnimation, Log, "Animation Viewport {Index}, {Transform}", ViewIndex, ListenerTransform.ToHumanReadableString());
 		}
 	}
 }
