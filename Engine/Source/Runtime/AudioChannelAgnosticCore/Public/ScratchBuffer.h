@@ -7,8 +7,7 @@
 namespace Audio
 {
 	template <typename T>
-	UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-	class TScratchBuffer
+	class UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux") TScratchBuffer
 	{
 	public:
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS

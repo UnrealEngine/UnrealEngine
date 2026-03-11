@@ -13,12 +13,14 @@ namespace Audio
 	class FChannelTypeFamily;
 	class FSimpleAllocBase;
 
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	
 	class FChannelAgnosticType
 	{
 	public:
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		AUDIOCHANNELAGNOSTICCORE_API static FSimpleAllocBase& GetDefaultAllocator();
-
+	
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		AUDIOCHANNELAGNOSTICCORE_API explicit FChannelAgnosticType(const TRetainedRef<const FChannelTypeFamily> InType, const int32 InNumFrames, FSimpleAllocBase* InAllocator = &GetDefaultAllocator());
 
@@ -50,21 +52,17 @@ namespace Audio
 		[[nodiscard]]
 		TArrayView<const float> GetChannel(const int32 InChannelIndex) const
 		{
-			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS					
 			check(InChannelIndex >= 0 && InChannelIndex < NumChannelsPrivate);
 			const TArrayView<const float> AllChannels = Buffer.GetView();
 			return MakeArrayView(AllChannels.GetData() + (NumFramesPrivate * InChannelIndex), NumFramesPrivate);
-			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS					
 		}
 		
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		[[nodiscard]]
 		TArrayView<float> GetChannel(const int32 InChannelIndex)
 		{
-			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS			
 			const TArrayView<const float> ConstView = std::as_const(*this).GetChannel(InChannelIndex);
 			return MakeArrayView<float>(const_cast<float*>(ConstView.GetData()), ConstView.Num());
-			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS			
 		}
 
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
@@ -72,7 +70,7 @@ namespace Audio
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		AUDIOCHANNELAGNOSTICCORE_API bool IsA(const FName& InTypeName) const;
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		AUDIOCHANNELAGNOSTICCORE_API FName GetTypeName() const;
+		AUDIOCHANNELAGNOSTICCORE_API const FName& GetTypeName() const;
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		const FChannelTypeFamily& GetType() const { return *Type; }
 
@@ -110,4 +108,6 @@ namespace Audio
 		int32 NumFramesPrivate = 0;
 		int32 NumChannelsPrivate = 0;
 	};
+
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 }

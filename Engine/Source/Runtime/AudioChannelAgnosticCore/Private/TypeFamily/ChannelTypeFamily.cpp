@@ -95,6 +95,7 @@ namespace Audio
 				
 				// Rebuild lookups.
 				BuildDiscreteBitmaskLookupMap();
+				return true;
 			}
 			return false;
 		}
@@ -301,6 +302,14 @@ namespace Audio
 				0, BaseCat, TEXT("Soundfield Format"),
 				false,
 				true));
+		
+		Registry.RegisterType(
+		TEXT("Cat:Composite"),
+		MakeUnique<FCompositeChannelTypeFamily>(
+			TEXT("Cat:Composite"),
+			BaseCat,
+			TEXT("Composite Format"),
+			false));
 	}
 	
 	void UnregisterCatBaseClassesWithChannelRegistry(IChannelTypeRegistry& Registry)
@@ -309,6 +318,7 @@ namespace Audio
 		Registry.UnregisterType(TEXT("Cat"));
 		Registry.UnregisterType(TEXT("Cat:Discrete"));
 		Registry.UnregisterType(TEXT("Cat:Soundfield"));
+		Registry.UnregisterType(TEXT("Cat:Composite"));
 	}
 	
 }

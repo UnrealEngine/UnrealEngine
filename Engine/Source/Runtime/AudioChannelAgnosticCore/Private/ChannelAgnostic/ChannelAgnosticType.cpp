@@ -20,7 +20,7 @@ namespace Audio
 	
 	FChannelAgnosticType::FChannelAgnosticType(const TRetainedRef<const FChannelTypeFamily> InType, const int32 InNumFrames, const int32 InNumChannels, FSimpleAllocBase* InAllocator)
 		: Buffer(InNumFrames * InNumChannels, InAllocator)
-		, Type(&InType.Get())
+		, Type(&InType.Get()) // FChannelTypeFamily objects are registry-owned with static lifetime; raw pointer is safe and enables copyability.
 		, NumFramesPrivate(InNumFrames)
 		, NumChannelsPrivate(InNumChannels)
 	{
@@ -42,7 +42,7 @@ namespace Audio
 		return Type->IsA(InTypeName);
 	}
 	
-	FName FChannelAgnosticType::GetTypeName() const
+	const FName& FChannelAgnosticType::GetTypeName() const
 	{
 		check(Type);
 		return Type->GetName();

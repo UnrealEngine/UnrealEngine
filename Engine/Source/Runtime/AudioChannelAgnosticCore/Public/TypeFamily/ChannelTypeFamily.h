@@ -335,15 +335,15 @@ namespace Audio
 		TUniquePtr<IPanner> Panner;	// Just one for now.
 	};
 
-	// Soundfield 
-	class FSoundfieldChannelTypeFamily : public FChannelTypeFamily 
+	// Soundfield
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	class FSoundfieldChannelTypeFamily : public FChannelTypeFamily
 	{
 	public:
 		UE_NONCOPYABLE(FSoundfieldChannelTypeFamily);
 		using Super = FChannelTypeFamily;
-		
-		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		
+
+
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		static FName GetFamilyTypeName()
 		{
@@ -372,20 +372,19 @@ namespace Audio
 			InVisitor.Visit(*this);
 		}
 		
-		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS		
 	private:
 		int32 Order = 0;
 	};
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
-	
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	class FCompositeChannelTypeFamily : public FChannelTypeFamily
 	{
 	public:
 		UE_NONCOPYABLE(FCompositeChannelTypeFamily);
 
 		using Super = FChannelTypeFamily;
-		
-		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS		
+
 
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		static FName GetFamilyTypeName()
@@ -395,8 +394,9 @@ namespace Audio
 		}
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		explicit FCompositeChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const bool bIsParentsDefault)
-			: Super(InUniqueName, GetFamilyTypeName(), 0, InParentType, InFriendlyName, bIsParentsDefault, false)
-		{}
+			: Super(InUniqueName, GetFamilyTypeName(), /* Placeholder, NumChannels=1 */ 1, InParentType, InFriendlyName, bIsParentsDefault, false)
+		{
+		}
 	
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		int32 NumTypes() const
@@ -427,18 +427,17 @@ namespace Audio
 			InVisitor.Visit(*this);
 		}
 		
-		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-		
 	protected:
 		TArray<FContainedType> Types;
 	};
-	
-	
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+
 	// Channel type registry.
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	class IChannelTypeRegistry : public ITypeFamilyRegistry
 	{
 	public:
-		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS				
 		
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")			
 		const FChannelTypeFamily* FindChannel(const FName InName) const
@@ -492,10 +491,10 @@ namespace Audio
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")	
 		virtual TArray<TSharedRef<const FChannelTypeFamily>> FindAllFamily(const FName InFamilyName) const = 0;		
 
-		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	};
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
-	UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")		
+	UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 	AUDIOCHANNELAGNOSTICCORE_API IChannelTypeRegistry& GetChannelRegistry();
 	
 	UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")	

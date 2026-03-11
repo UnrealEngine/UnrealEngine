@@ -46,8 +46,7 @@ namespace Audio
 	}
 		
 	template<typename TFromType>
-	UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-	struct TFromVisitor final : IChannelTypeVisitor
+	struct UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux") TFromVisitor final : IChannelTypeVisitor
 	{
 		const TFromType& FromType;
 		const ChannelAgnosticTranscoder::FGetTranscoderParams& Params;

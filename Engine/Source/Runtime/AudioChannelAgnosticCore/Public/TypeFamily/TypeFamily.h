@@ -54,9 +54,9 @@ namespace Audio
 			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS			
 		}
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		FName GetName() const { return Name; }
+		const FName& GetName() const { return Name; }
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		FString GetFriendlyName() const { return FriendlyName; }
+		const FString& GetFriendlyName() const { return FriendlyName; }
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		const FTypeFamily* GetParent() const { return Parent; }
 	};

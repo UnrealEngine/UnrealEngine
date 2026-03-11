@@ -36,13 +36,15 @@ namespace Audio
 			{
 			case EChannelTranscodeMethod::ChannelDrop:
 				{
-					return [&InSrcType,&InDstType](TArrayView<const float*> SrcChannels, TArrayView<float*> DstChannels, const int32 NumFrames)
+					const TArray<FDiscreteChannelTypeFamily::FSpeaker> SrcOrder = InSrcType.GetSpeakerOrder();
+					const TArray<FDiscreteChannelTypeFamily::FSpeaker> DstOrder = InDstType.GetSpeakerOrder();
+					const int32 NumSrcChannels = InSrcType.NumChannels();
+					const int32 NumDstChannels = InDstType.NumChannels();
+					return [SrcOrder, DstOrder, NumSrcChannels, NumDstChannels](TArrayView<const float*> SrcChannels, TArrayView<float*> DstChannels, const int32 NumFrames)
 						{
-							checkSlow(DstChannels.Num() == NumFrames);
-							// Copy everything destination wants, and nothing else.
-							const TArray<FDiscreteChannelTypeFamily::FSpeaker>& SrcOrder = InSrcType.GetSpeakerOrder();
-							const TArray<FDiscreteChannelTypeFamily::FSpeaker>& DstOrder = InDstType.GetSpeakerOrder();
-							const int32 NumDstChannels = InDstType.NumChannels();	
+							checkSlow(SrcChannels.Num() == NumSrcChannels);
+							checkSlow(DstChannels.Num() == NumDstChannels);
+							// Copy everything destination wants, and nothing else.	
 							for (int32 i = 0; i < NumDstChannels; ++i)
 							{
 								const FName DstSpeaker = DstOrder[i].ID;
@@ -131,7 +133,7 @@ namespace Audio
 				const FDiscreteChannelTypeFamily::FSpeaker& Speaker = Order[i];
 			
 				TArray<float>& GainArray = AllChannelGainArrays[i];
-				GainArray.SetNum(InFromType.NumChannels());
+				GainArray.SetNumZeroed(InFromType.NumChannels());
 
 				// Skip LFE.
 				if (Order[i].ID == LexToName(ESpeakerShortNames::LFE))
@@ -176,8 +178,8 @@ namespace Audio
 			const int32 NumChannelsToCopy = FMath::Min(InToType.NumChannels(), InFromType.NumChannels());
 			return [NumChannelsToCopy](TArrayView<const float*> InSrc, TArrayView<float*> InDst, const int32 NumFrames)
 				{
-					checkSlow(InSrc.Num() <= NumChannelsToCopy);
-					checkSlow(InDst.Num() <= NumChannelsToCopy);
+					checkSlow(InSrc.Num() >= NumChannelsToCopy);
+					checkSlow(InDst.Num() >= NumChannelsToCopy);
 					// Copy as many channels as destination will hold.
 					for (int32 i = 0; i < NumChannelsToCopy; ++i)
 					{
@@ -259,11 +261,17 @@ namespace Audio
 			const TArrayView<const ESpeakerShortNames>& InNewOrder,
 			TArray<float>& OutGains)
 		{
+			check(InOldOrder.Num() >= InNumInputChannels && InOldOrder.Num() >= InNumOutputChannels);
 			// Channels not found in new order will be zeroed.
 			OutGains.SetNumZeroed(InNumOutputChannels*InNumInputChannels);
 		
 			// Lookup (old->new).
-			int32 Lookup[static_cast<int32>(ESpeakerShortNames::NumChannels)] = { INDEX_NONE };
+			int32 Lookup[static_cast<int32>(ESpeakerShortNames::NumChannels)];
+			for (int32& L : Lookup) 
+			{ 
+				L = INDEX_NONE; 
+			}
+			
 			for (int32 i = 0; i < InOldOrder.Num(); ++i)
 			{
 				Lookup[static_cast<int32>(InOldOrder[i])] = InNewOrder.IndexOfByKey(InOldOrder[i]);
@@ -300,35 +308,84 @@ namespace Audio
 	// Static speakers can generate a matrix of speaker gains and cache that to avoid running the panner everytime.
 	bool MakeGainMatrixFrom(const FDiscreteChannelTypeFamily& InSrc, const FDiscreteChannelTypeFamily& InDst, TArray<float>& OutMatrix)
 	{
+		// Example: Stereo -> Mono. 
+		// Receiving VBAP, has only a single speaker FC and thus returns 100% gain.
+		// IN   OUT
+		//      FC 
+		// FL  [ 0 ]
+		// FR  [ 0 ]
+				
+		TSet<FName> MixedChannels;
+		const int32 NumDstChannels = InDst.NumChannels();
+		const int32 NumSrcChannels = InSrc.NumChannels();
+		OutMatrix.SetNumZeroed(NumSrcChannels*NumDstChannels);										
+		const TArray<FDiscreteChannelTypeFamily::FSpeaker>& SrcOrder = InSrc.GetSpeakerOrder();
+
+		// See if there's a panner defined, use that.
+		// Sometimes when there's no spatializable channels this will return false.
 		if (const IDiscretePanner* Panner = ChannelAgnosticTranscoder::ChoosePanner(InSrc, InDst))
 		{
-			const int32 DstChannels = InDst.NumChannels();
-			const int32 SrcChannels = InSrc.NumChannels();
-			OutMatrix.SetNumZeroed(SrcChannels*DstChannels);
-
-			const TArray<FDiscreteChannelTypeFamily::FSpeaker>& Order = InSrc.GetSpeakerOrder();
-		
 			// For each src channel, create row vector of gains for each dst channel.
-			TArray<float> SpeakerGains;
-			SpeakerGains.SetNumZeroed(DstChannels);
-			for (int32 i = 0; i < SrcChannels; ++i)
+			for (int32 SrcIndex = 0; SrcIndex < NumSrcChannels; ++SrcIndex)
 			{
-				IDiscretePanner::FOutputParams Results;
-				IDiscretePanner::FInputParams Params { .AzimuthDegrees = Order[i].AzimuthDegrees, .ElevationDegrees = Order[i].ElevationDegrees };
-				if (Panner->ComputeGains(Params,Results) )
+				const FDiscreteChannelTypeFamily::FSpeaker& SrcSpeaker = SrcOrder[SrcIndex];
+				const IDiscretePanner::FInputParams Params { 
+					.AzimuthDegrees = SrcSpeaker.AzimuthDegrees, 
+					.ElevationDegrees = SrcSpeaker.ElevationDegrees,
+					.bAllowAzimuthMirroring = true
+				};
+				IDiscretePanner::FOutputParams Output;
+				if (Panner->ComputeGains(Params,Output) )
 				{
-					// Copy results into gain array.
-					for (int32 j = 0; j < Results.Results.Num(); ++j)
+					const int32 RowOffset = SrcIndex * NumDstChannels;
+					if (Output.Results.Num() > 0)
 					{
-						if (const int32 DstChannelIndex = Results.Results[j].ChannelIndex; DstChannelIndex != INDEX_NONE)
+						MixedChannels.Add(SrcSpeaker.ID);
+					}
+
+					// Copy results into gain array.
+					for (int32 i = 0; i < Output.Results.Num(); ++i)
+					{
+						const IDiscretePanner::FPanResult& Result = Output.Results[i];
+						if (const int32 DstChannelIndex = Result.ChannelIndex; DstChannelIndex != INDEX_NONE)
 						{
-							OutMatrix[i*DstChannels+DstChannelIndex] = Results.Results[j].Gain;
+							OutMatrix[RowOffset + DstChannelIndex] = Result.Gain;
 						}
 					}
 				}
 			}
-			return true;
 		}
-		return false;
+		
+		// Non-spatialized channels will need to be copied over verbatim. (LFE, Centre).
+		if (MixedChannels.Num() != InSrc.NumChannels())
+		{
+			for (int32 SrcIndex = 0; SrcIndex < NumSrcChannels; ++SrcIndex) 
+			{
+				const int32 RowOffset = SrcIndex * NumDstChannels;						
+				const FDiscreteChannelTypeFamily::FSpeaker& SrcSpeaker = SrcOrder[SrcIndex];
+				if (MixedChannels.Contains(SrcSpeaker.ID))
+				{
+					continue;
+				}
+			
+				// Not spatialized at SOURCE and didn't mix it as part of the above panner. 
+				if (!SrcSpeaker.bIsSpatialized)
+				{
+					// Find destination match or alias.
+					if (const int32 IndexOf = InDst.GetSpeakerOrder().IndexOfByPredicate(
+						[&SrcSpeaker](const FDiscreteChannelTypeFamily::FSpeaker& In) -> bool
+							{
+								return In.ID == SrcSpeaker.ID;
+							}); IndexOf != INDEX_NONE)
+					{
+						OutMatrix[RowOffset + IndexOf] = 1.0f;	
+						MixedChannels.Add(SrcSpeaker.ID);
+					}
+				}
+			}
+		}
+		
+		// A non-empty result is usable. 
+		return !MixedChannels.IsEmpty();
 	}
 }
