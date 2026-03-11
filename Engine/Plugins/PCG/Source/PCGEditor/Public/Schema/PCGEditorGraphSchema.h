@@ -12,6 +12,7 @@
 
 #include "PCGEditorGraphSchema.generated.h"
 
+class UPCGBaseSubgraphSettings;
 enum class EPCGElementType : uint8;
 
 class IAssetReferenceFilter;
@@ -37,8 +38,11 @@ public:
 	PCGEDITOR_API void GetPaletteActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const;
 
 	// Return the element type filtering for the current editor. By default it is all.
-	virtual EPCGElementType GetElementTypeFiltering() const { return EPCGElementType::All; };
+	virtual EPCGElementType GetElementTypeFiltering() const { return EPCGElementType::All; }
 
+	// Returns the settings class to use when creating a subgraph node. Override in derived schemas to provide a custom subgraph settings class.
+	PCGEDITOR_API virtual TSubclassOf<UPCGBaseSubgraphSettings> GetSubgraphSettingsClass() const;
+	
 	// Return the graph customization for this editor. By default it is the one provided by the graph.
 	PCGEDITOR_API virtual const FPCGGraphEditorCustomization& GetGraphEditorCustomization(const UEdGraph* InEdGraph) const;
 

@@ -647,8 +647,10 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewSubgraphElement::MakeGraphNode(UPCG
 	
 	if (!bInCreateLoop)
 	{
-		NewPCGNode = PCGGraph->AddNodeOfType(UPCGSubgraphSettings::StaticClass(), DefaultNodeSettings);
-		UPCGSubgraphSettings* DefaultSubgraphSettings = CastChecked<UPCGSubgraphSettings>(DefaultNodeSettings);
+		const UPCGEditorGraphSchema* PCGSchema = CastChecked<UPCGEditorGraphSchema>(InEditorGraph->GetSchema());
+		
+		NewPCGNode = PCGGraph->AddNodeOfType(PCGSchema->GetSubgraphSettingsClass(), DefaultNodeSettings);
+		UPCGBaseSubgraphSettings* DefaultSubgraphSettings = CastChecked<UPCGBaseSubgraphSettings>(DefaultNodeSettings);
 		DefaultSubgraphSettings->SetSubgraph(InGraph);
 	}
 	else

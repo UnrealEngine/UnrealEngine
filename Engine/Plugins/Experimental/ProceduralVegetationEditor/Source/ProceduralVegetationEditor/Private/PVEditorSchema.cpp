@@ -15,6 +15,11 @@ EPCGElementType UPVEditorSchema::GetElementTypeFiltering() const
 	return EPCGElementType::Native;
 }
 
+TSubclassOf<UPCGBaseSubgraphSettings> UPVEditorSchema::GetSubgraphSettingsClass() const
+{
+	return UPVSubgraphSettings::StaticClass();
+}
+
 const FPCGGraphEditorCustomization& UPVEditorSchema::GetGraphEditorCustomization(const UEdGraph* InEdGraph) const
 {
 	static const FPCGGraphEditorCustomization GraphEditorCustomization

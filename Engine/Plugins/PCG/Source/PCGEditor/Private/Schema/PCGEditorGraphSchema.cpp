@@ -62,6 +62,11 @@ void UPCGEditorGraphSchema::GetPaletteActions(FGraphActionMenuBuilder& ActionMen
 	GetGraphActions(ActionMenuBuilder, ActionFilter, /*bIsContextual=*/false);
 }
 
+TSubclassOf<UPCGBaseSubgraphSettings> UPCGEditorGraphSchema::GetSubgraphSettingsClass() const
+{
+	return UPCGSubgraphSettings::StaticClass();
+}
+
 const FPCGGraphEditorCustomization& UPCGEditorGraphSchema::GetGraphEditorCustomization(const UEdGraph* InEdGraph) const
 {
 	static const FPCGGraphEditorCustomization Default{};
