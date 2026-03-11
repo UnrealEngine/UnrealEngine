@@ -214,23 +214,33 @@ namespace UE::Dataflow
 		
 			return LoadObject<UStaticMesh>(nullptr, Path);
 		}
+
+		UStaticMesh* GetDataflowPlane()
+		{
+			const FStringView Path = TEXT("/Engine/EditorMeshes/Dataflow/SM_Dataflow_Plane.SM_Dataflow_Plane");
+
+			return LoadObject<UStaticMesh>(nullptr, Path);
+		}
 	}
 
 	namespace RenderMaterial
 	{
-		UMaterialInterface* GetDataflowColorMaterial()
+		UMaterialInterface* GetDataflowColorMaterial(const bool bTwoSided)
 		{
-			const FStringView Path = TEXT("/Engine/EditorMaterials/Dataflow/M_Dataflow_Color.M_Dataflow_Color");
+			const FStringView Path = bTwoSided
+				? TEXT("/Engine/EditorMaterials/Dataflow/M_Dataflow_Color_TwoSided.M_Dataflow_Color_TwoSided")
+				: TEXT("/Engine/EditorMaterials/Dataflow/M_Dataflow_Color.M_Dataflow_Color");
 
 			return LoadObject<UMaterialInterface>(nullptr, Path);
 		}
 
-		UMaterialInterface* GetDataflowColorWireframeMaterial()
+		UMaterialInterface* GetDataflowColorWireframeMaterial(const bool bTwoSided)
 		{
-			const FStringView Path = TEXT("/Engine/EditorMaterials/Dataflow/M_Dataflow_Color_Wireframe.M_Dataflow_Color_Wireframe");
+			const FStringView Path = bTwoSided
+				? TEXT("/Engine/EditorMaterials/Dataflow/M_Dataflow_Color_Wireframe_TwoSided.M_Dataflow_Color_Wireframe_TwoSided")
+				: TEXT("/Engine/EditorMaterials/Dataflow/M_Dataflow_Color_Wireframe.M_Dataflow_Color_Wireframe");
 
 			return LoadObject<UMaterialInterface>(nullptr, Path);
 		}
 	}
 }
-

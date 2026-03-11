@@ -100,12 +100,13 @@ namespace UE::Dataflow
 	{
 		UE_API UStaticMesh* GetDataflowBox();
 		UE_API UStaticMesh* GetDataflowSphere();
+		UE_API UStaticMesh* GetDataflowPlane();
 	}
 
 	namespace RenderMaterial
 	{
-		UE_API UMaterialInterface* GetDataflowColorMaterial();
-		UE_API UMaterialInterface* GetDataflowColorWireframeMaterial();
+		UE_API UMaterialInterface* GetDataflowColorMaterial(const bool bTwoSided = false);
+		UE_API UMaterialInterface* GetDataflowColorWireframeMaterial(const bool bTwoSided = false);
 	}
 }
 
