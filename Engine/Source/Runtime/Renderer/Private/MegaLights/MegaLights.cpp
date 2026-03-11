@@ -56,7 +56,9 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDownsampleMode(
 static TAutoConsoleVariable<int32> CVarMegaLightsNumSamplesPerPixel(
 	TEXT("r.MegaLights.NumSamplesPerPixel"),
 	4,
-	TEXT("Number of samples per pixel. Supported values: 2, 4 and 16."),
+	TEXT("Number of samples per downsampled pixel for the opaque lighting pass.\n")
+	TEXT("Final number of samples depends also on the downsampling mode.\n")
+	TEXT("Supported values: 1, 2 and 4."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -302,7 +304,9 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolumeHZBOcclusionTest(
 static TAutoConsoleVariable<int32> CVarMegaLightsVolumeNumSamplesPerVoxel(
 	TEXT("r.MegaLights.Volume.NumSamplesPerVoxel"),
 	2,
-	TEXT("Number of samples (shadow rays) per half-res voxel. Supported values: 2 and 4."),
+	TEXT("Number of samples per downsampled voxel for the volume lighting pass.\n")
+	TEXT("Final number of samples depends also on the downsampling mode.\n")
+	TEXT("Supported values: 2 and 4."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -436,7 +440,9 @@ static TAutoConsoleVariable<int32> CVarMegaLightsHairStrandsDownsampleMode(
 static TAutoConsoleVariable<int32> CVarMegaLightsNumSamplesPerPixelHairStrands(
 	TEXT("r.MegaLights.HairStrands.NumSamplesPerPixel"),
 	4,
-	TEXT("Number of samples per pixel with hair strands. Supported values: 2, 4 and 16."),
+	TEXT("Number of samples per downsampled pixel for the hair strands lighting pass.\n")
+	TEXT("Final number of samples depends also on the downsampling mode.\n")
+	TEXT("Supported values: 1, 2 and 4."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -739,17 +745,17 @@ namespace MegaLights
 
 	FIntPoint GetNumSamplesPerPixel2d(int32 NumSamplesPerPixel1d)
 	{
-		if (NumSamplesPerPixel1d >= 16)
-		{
-			return FIntPoint(4, 4);
-		}
-		else if (NumSamplesPerPixel1d >= 4)
+		if (NumSamplesPerPixel1d >= 4)
 		{
 			return FIntPoint(2, 2);
 		}
-		else
+		else if (NumSamplesPerPixel1d >= 2)
 		{
 			return FIntPoint(2, 1);
+		}
+		else
+		{
+			return FIntPoint(1, 1);
 		}
 	}
 
