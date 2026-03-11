@@ -657,13 +657,14 @@ bool FMassArchetypeData::HasSparseElementForEntity(TNotNull<const UScriptStruct*
 void* FMassArchetypeData::GetMutableFragmentDataForEntityChecked(TNotNull<const UScriptStruct*> FragmentType, const FMassEntityHandle EntityHandle)
 {
 	void* ReturnPtr = GetMutableFragmentDataForEntity(FragmentType, EntityHandle);
-	checkf(ReturnPtr, TEXT("Entity %s has neither a regular nor a sparse fragment of type %s"), *EntityHandle.DebugGetDescription(), *FragmentType->GetName())
+	checkf(ReturnPtr, TEXT("Entity %s has neither a regular nor a sparse fragment of type %s"), *EntityHandle.DebugGetDescription(), *FragmentType->GetName());
 	return ReturnPtr;
 }
 
 const void* FMassArchetypeData::GetFragmentDataForEntityChecked(TNotNull<const UScriptStruct*> FragmentType, const FMassEntityHandle EntityHandle) const
 {
-	// ugly but internal, so :shrug:
+	// const delegates to mutable variant via const_cast to avoid code duplication. Safe because
+	// the mutable accessor's return value is not written through in the const call path.
 	return const_cast<FMassArchetypeData*>(this)->GetMutableFragmentDataForEntityChecked(FragmentType, EntityHandle);
 }
 
@@ -671,25 +672,23 @@ void* FMassArchetypeData::GetMutableFragmentDataForEntity(TNotNull<const UScript
 {
 	checkf(UE::Mass::IsA<FMassFragment>(FragmentType), TEXT("%s is not a fragment type"), *FragmentType->GetName());
 
-	if (UE::Mass::IsSparse(FragmentType) == false)
+	if (const int32* FragmentIndex = FragmentIndexMap.Find(FragmentType))
 	{
-		if (const int32* FragmentIndex = FragmentIndexMap.Find(FragmentType))
-		{
-			FMassRawEntityInChunkData InternalIndex = MakeEntityHandle(EntityHandle.Index);
-			// failing the below Find means given entity's archetype is missing given FragmentType
-			return GetFragmentData(*FragmentIndex, InternalIndex);
-		}
+		FMassRawEntityInChunkData InternalIndex = MakeEntityHandle(EntityHandle.Index);
+		// failing the below Find means given entity's archetype is missing given FragmentType
+		return GetFragmentData(*FragmentIndex, InternalIndex);
 	}
-	
-	// Might be sparse element
+
+	// Not in the regular fragment map - look it up as a sparse fragment.
 	// Note that it's fine to return the pointer from the resulting view, since worst-case-scenario
-	// it returns an invalid FStructView, which will result in this function returning nullptr.
-	return GetMutableSparseElementDataForEntity(FragmentType, EntityHandle).GetMemory();
+	// it returns a default-constructed FStructView whose GetMemory() returns nullptr.
+	return UE::Mass::IsSparse(FragmentType) ? GetMutableSparseElementDataForEntity(FragmentType, EntityHandle).GetMemory() : nullptr;
 }
 
 const void* FMassArchetypeData::GetFragmentDataForEntity(TNotNull<const UScriptStruct*> FragmentType, const FMassEntityHandle EntityHandle) const
 {
-	// ugly but internal, so :shrug:
+	// const delegates to mutable variant via const_cast to avoid code duplication. Safe because
+	// the mutable accessor's return value is not written through in the const call path.
 	return const_cast<FMassArchetypeData*>(this)->GetMutableFragmentDataForEntity(FragmentType, EntityHandle);
 }
 

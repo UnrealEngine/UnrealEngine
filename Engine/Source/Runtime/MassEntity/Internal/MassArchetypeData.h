@@ -486,8 +486,11 @@ public:
 	FStructView AddSparseElementToEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType);
 	/** Works with all sparse element types (fragments and tags). */
 	void RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType);
+	/** Removes all sparse elements indicated by SparseElementsBitSet from the given entity. Works with all sparse element types (fragments and tags). */
 	void RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle, const FMassElementBitSet& SparseElementsBitSet);
-	/** Expects non-tag sparse element type. Will assert if the assumption is broken. */
+	/** Expects non-tag sparse element type. Will assert if the assumption is broken.
+	 * @todo this method is const but returns mutable data (const doesn't propagate through the SparseElementsStorage
+	 * raw pointer indirection). Consider making non-const to match GetMutableFragmentDataForEntity's convention. */
 	FStructView GetMutableSparseElementDataForEntity(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle) const;
 	/** Expects non-tag sparse element type. Will assert if the assumption is broken. */
 	FConstStructView GetSparseElementDataForEntity(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle) const;
@@ -553,7 +556,8 @@ public:
 	int32 CompactEntities(const double TimeAllowed);
 
 	/**
-	 * Moves the entity from this archetype to another, will only copy all matching fragment types
+	 * Moves the entity from this archetype to another, will only copy all matching fragment types.
+	 * Uses an internally-cached fragment index mapping for the source->target archetype pair.
 	 * @param Entity is the entity to move
 	 * @param NewArchetype the archetype to move to
 	 * @param SharedFragmentValuesOverride if provided will override all given Entity's shared fragment values
