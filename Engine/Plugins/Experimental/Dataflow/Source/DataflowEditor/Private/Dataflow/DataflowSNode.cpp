@@ -453,9 +453,13 @@ FReply SDataflowEdNode::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, 
 				FSourceCodeNavigation::NavigateToStruct(Node->TypedScriptStruct());
 			}
 		}
-		else
+		else 
 		{
-			Node->OnDoubleClicked();
+			if (DataflowInterface)
+			{
+				TSharedPtr<UE::Dataflow::FContext> ContextPtr = DataflowInterface->GetDataflowContext();
+				Node->OnDoubleClicked(ContextPtr.Get());
+			}
 		}
 	}
 	

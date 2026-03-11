@@ -2,10 +2,22 @@
 
 #include "GuidesToJointsNode.h"
 
+#include "Framework/Notifications/NotificationManager.h"
 #include "GeometryCollection/Facades/CollectionCurveFacade.h"
 #include "GeometryCollection/Facades/CollectionVertexBoneWeightsFacade.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
 #include "StaticToSkeletalMeshConverter.h"
 #include "SkeletalMeshAttributes.h"
+#include "Serialization/ObjectWriter.h"
+#include "Serialization/ObjectReader.h"
+#include "SkinnedAssetCompiler.h"
+#include "Widgets/Notifications/SNotificationList.h"
+
+#if WITH_EDITOR
+#include "Editor.h"		// For GEditor
+#include "Subsystems/AssetEditorSubsystem.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GuidesToJointsNode)
 
@@ -25,13 +37,16 @@ FDataflowGuidesToJointsNode::FDataflowGuidesToJointsNode(const UE::Dataflow::FNo
 {
 	RegisterInputConnection(&Collection);
 	RegisterInputConnection(&CurveSelection);
-	RegisterInputConnection(&RootBone);
+	RegisterInputConnection(&ParentBone);
+	RegisterInputConnection(&BoneBaseName);
 	RegisterInputConnection(&SkeletalMeshAssetPath);
 	RegisterInputConnection(&SkeletonAssetPath);
 	RegisterInputConnection(&BaseSkeletalMesh);
 
 	RegisterOutputConnection(&SkeletalMeshAsset);
 	RegisterOutputConnection(&SkeletonAsset);
+
+	BoneBaseName.Value = TEXT("Curve");
 }
 
 void FDataflowGuidesToJointsNode::Evaluate(UE::Dataflow::FContext& Context) const
@@ -171,33 +186,10 @@ int32 FDataflowGuidesToJointsNode::GetRefSkeletonRootIndex(const FReferenceSkele
 
 void FDataflowGuidesToJointsNode::ClearSkeleton(USkeleton* InOutSkeleton) const
 {
-	// clear the existing skeleton data 
-	const TArray<FMeshBoneInfo>& BoneInfos = InOutSkeleton->GetReferenceSkeleton().GetRefBoneInfo();
-	if (BoneInfos.Num())
-	{
-		// loop so we remove all roots 
-		const int32 RootIndex = GetRefSkeletonRootIndex(InOutSkeleton->GetReferenceSkeleton());
-		if (RootIndex != INDEX_NONE)
-		{
-			// cannot remove the root so we need to get the children and remove them one by one 
-			TArray<int32> ChildBoneIndices;
-			InOutSkeleton->GetReferenceSkeleton().GetDirectChildBones(RootIndex, ChildBoneIndices);
-			TArray<FName> ChildBoneNames;
-			ChildBoneNames.Reserve(ChildBoneIndices.Num());
-			for (const int32 ChildBoneIndex : ChildBoneIndices)
-			{
-				ChildBoneNames.Add(InOutSkeleton->GetReferenceSkeleton().GetBoneName(ChildBoneIndex));
-			}
-
-			{ // scope for modifier 
-				FReferenceSkeletonModifier Edit(InOutSkeleton);
-				for (const FName ChildBoneName : ChildBoneNames)
-				{
-					Edit.Remove(ChildBoneName, /* bRemoveChildren */ true);
-				}
-			}
-		}
-	}
+	// to fully clear a skeleton we need to const cast the reference skeleton 
+	FReferenceSkeleton& RefSkeleton = const_cast<FReferenceSkeleton&>(InOutSkeleton->GetReferenceSkeleton());
+	RefSkeleton.Empty();
+	RefSkeleton.RebuildRefSkeleton(InOutSkeleton, true);
 }
 
 namespace DataflowGuidesToJointsNode::Private
@@ -248,46 +240,47 @@ void FDataflowGuidesToJointsNode::UpdateSkeleton(UE::Dataflow::FContext& Context
 {
 	ClearSkeleton(InOutSkeleton);
 
-	// Get root node , search the base skeletal mesh, if not found create one 
-	const FString BoneToUseAsRoot = GetValue(Context, &RootBone);
+	// Get Parent node , search the base skeletal mesh, if not found create one 
+	const FString InParentBone = GetValue(Context, &ParentBone);
+	const FString InBoneBaseName = GetValue(Context, &BoneBaseName);
 	const TObjectPtr<const USkeletalMesh> InBaseSkeletalMesh = GetValue(Context, &BaseSkeletalMesh);
 
-	int32 RootBoneIndex = INDEX_NONE;
-	FTransform RootBoneTransform = FTransform::Identity;
+	int32 InParentBoneIndex = INDEX_NONE;
+	FTransform InParentBoneTransform = FTransform::Identity;
 	if (IsValid(InBaseSkeletalMesh))
 	{
 		// initialize the skeleton with the ref skeleton
 		const FReferenceSkeleton& RefSkeleton = InBaseSkeletalMesh->GetRefSkeleton();
 		InitializeSkeletonFromRefSkeleton(RefSkeleton, InOutSkeleton);
 
-		RootBoneIndex = RefSkeleton.FindRawBoneIndex(FName(BoneToUseAsRoot));
-		if (RootBoneIndex == INDEX_NONE)
+		InParentBoneIndex = RefSkeleton.FindRawBoneIndex(FName(InParentBone));
+		if (InParentBoneIndex == INDEX_NONE)
 		{
-			const FText InfoMessage = FText::Format(LOCTEXT("InvalidRootBoneName", "Bone {0} does not exists in Skeletal mesh {1}, use the actual root bone if present"), FText::FromString(BoneToUseAsRoot), FText::FromString(InBaseSkeletalMesh->GetPathName()));
+			const FText InfoMessage = FText::Format(LOCTEXT("InvalidParentBoneName", "Bone {0} does not exists in Skeletal mesh {1}, use the actual root bone if present"), FText::FromString(InParentBone), FText::FromString(InBaseSkeletalMesh->GetPathName()));
 			Context.Info(InfoMessage, this);
 		}
 		else
 		{
-			RootBoneTransform = RefSkeleton.GetBoneAbsoluteTransform(RootBoneIndex);
+			InParentBoneTransform = RefSkeleton.GetBoneAbsoluteTransform(InParentBoneIndex);
 		}
 	}
 
 	FReferenceSkeletonModifier Edit(InOutSkeleton);
 
 	// Add a root if we haven't found one yet 
-	if (RootBoneIndex == INDEX_NONE)
+	if (InParentBoneIndex == INDEX_NONE)
 	{
-		RootBoneIndex = GetRefSkeletonRootIndex(InOutSkeleton->GetReferenceSkeleton());
-		if (RootBoneIndex == INDEX_NONE)
+		InParentBoneIndex = GetRefSkeletonRootIndex(InOutSkeleton->GetReferenceSkeleton());
+		if (InParentBoneIndex == INDEX_NONE)
 		{
 			static const FName DefaultRootBoneName(TEXT("root"));
 			FMeshBoneInfo BoneInfo(DefaultRootBoneName, DefaultRootBoneName.ToString(), INDEX_NONE);
 			Edit.Add(BoneInfo, FTransform::Identity, false/*bAllowMultipleRoots*/);
-			RootBoneIndex = Edit.FindBoneIndex(DefaultRootBoneName);
+			InParentBoneIndex = Edit.FindBoneIndex(DefaultRootBoneName);
 		}
 		else
 		{
-			RootBoneTransform = InOutSkeleton->GetReferenceSkeleton().GetBoneAbsoluteTransform(RootBoneIndex);
+			InParentBoneTransform = InOutSkeleton->GetReferenceSkeleton().GetBoneAbsoluteTransform(InParentBoneIndex);
 		}
 	}
 
@@ -311,23 +304,36 @@ void FDataflowGuidesToJointsNode::UpdateSkeleton(UE::Dataflow::FContext& Context
 				CurvesFacade.GetCurvePointPositions(CurveIndex, CurvePoints);
 
 				// Now add to the skeleton
-				FTransform BoneParentTransform = RootBoneTransform;
-				int32 BoneParentIndex = RootBoneIndex;
+				FTransform BoneParentTransform = InParentBoneTransform;
+				int32 BoneParentIndex = InParentBoneIndex;
 				const int32 NumPoints = CurvePoints.Num();
 				for (int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
 				{
-					const FString BoneNameStr = FString::Format(TEXT("Curve_{0}_{1}"), { FString::FromInt(CurveIndex), FString::FromInt(PointIndex) });
+					const FString BoneNameStr = FString::Format(TEXT("{0}_{1}_{2}"), { InBoneBaseName, FString::FromInt(CurveIndex), FString::FromInt(PointIndex) });
+					const FName UniqueBoneName = GenerateUniqueBoneName(FName(BoneNameStr), Edit.GetReferenceSkeleton());
 					const FVector BonePosition = FVector(CurvePoints[PointIndex]);
 					const FTransform AbsoluteBoneTransform(BonePosition);
 					const FTransform LocalBoneTransform = AbsoluteBoneTransform.GetRelativeTransform(BoneParentTransform);
-					FMeshBoneInfo BoneInfo(FName(BoneNameStr), BoneNameStr, BoneParentIndex);
+					FMeshBoneInfo BoneInfo(UniqueBoneName, UniqueBoneName.ToString(), BoneParentIndex);
 					Edit.Add(BoneInfo, LocalBoneTransform, false);
-					BoneParentIndex = Edit.FindBoneIndex(FName(BoneNameStr));
+					BoneParentIndex = Edit.FindBoneIndex(UniqueBoneName);
 					BoneParentTransform = AbsoluteBoneTransform;
 				}
 			}
 		}
 	}
+}
+
+FName FDataflowGuidesToJointsNode::GenerateUniqueBoneName(FName BaseName, const FReferenceSkeleton& RefSkeleton) const
+{
+	FName UniqueName = BaseName;
+	int32 BoneIndex = RefSkeleton.FindRawBoneIndex(UniqueName);
+	while (BoneIndex != INDEX_NONE)
+	{
+		UniqueName.SetNumber(UniqueName.GetNumber() + 1);
+		BoneIndex = RefSkeleton.FindRawBoneIndex(UniqueName);
+	}
+	return UniqueName;
 }
 
 void FDataflowGuidesToJointsNode::UpdateSkeletalMesh(UE::Dataflow::FContext& Context, USkeletalMesh* InOutSkeletalMesh, USkeleton* InOutSkeleton) const
@@ -338,52 +344,137 @@ void FDataflowGuidesToJointsNode::UpdateSkeletalMesh(UE::Dataflow::FContext& Con
 		// Make sure that we create non-transient assets
 		InOutSkeletalMesh->ClearFlags(RF_Transient);
 
+		bool bIsCopied = false;
+		if (bCopyGeometryFromBaseSkeletalMesh)
+		{
+			if (const TObjectPtr<USkeletalMesh> InBaseSkeletalMesh = GetValue(Context, &BaseSkeletalMesh))
+			{
+				TArray<uint8> Buffer;
+				 
+				FObjectWriter Writer(Buffer);
+				InBaseSkeletalMesh->Serialize(Writer);
+
+				FObjectReader Reader(Buffer);
+				InOutSkeletalMesh->Serialize(Reader);
+
+				InOutSkeletalMesh->SetSkeleton(InBaseSkeletalMesh->GetSkeleton());
+				InOutSkeletalMesh->SetRefSkeleton(InBaseSkeletalMesh->GetRefSkeleton());
+				InOutSkeletalMesh->CalculateInvRefMatrices();
+				InOutSkeletalMesh->SetMaterials(InBaseSkeletalMesh->GetMaterials());
+
+				// make sure tyhe render data is up to date 
+				const FSkeletalMeshModel* SrcModel = InBaseSkeletalMesh->GetImportedModel();
+				FSkeletalMeshModel* DstModel = InOutSkeletalMesh->GetImportedModel();
+				if (SrcModel && DstModel)
+				{
+					DstModel->LODModels.Empty();
+					for (int32 LODIdx = 0; LODIdx < SrcModel->LODModels.Num(); LODIdx++)
+					{
+						FSkeletalMeshLODModel* NewLODModel = new FSkeletalMeshLODModel();
+						FSkeletalMeshLODModel::CopyStructure(NewLODModel, &SrcModel->LODModels[LODIdx]);
+						DstModel->LODModels.Add(NewLODModel);
+					}
+				}
+
+				InOutSkeletalMesh->Build();
+#if WITH_EDITOR
+				FSkinnedAssetCompilingManager::Get().FinishCompilation({ InOutSkeletalMesh });
+#endif
+				bIsCopied = true;
+			}
+		}
+
 		InOutSkeletalMesh->SetSkeleton(InOutSkeleton);
+		InOutSkeletalMesh->SetRefSkeleton(InOutSkeleton->GetReferenceSkeleton());
+		InOutSkeletalMesh->CalculateInvRefMatrices();
 
-		FMeshDescription MeshDescription;
-		const FVertexID VId0 = MeshDescription.CreateVertex();
-		const FVertexID VId1 = MeshDescription.CreateVertex();
-		const FVertexID VId2 = MeshDescription.CreateVertex();
-		const int32 VInst0 = MeshDescription.CreateVertexInstance(VId0);
-		const int32 VInst1 = MeshDescription.CreateVertexInstance(VId1);
-		const int32 VInst2 = MeshDescription.CreateVertexInstance(VId2);
-		TVertexAttributesRef<FVector3f> Positions = MeshDescription.GetVertexPositions();
-		Positions[VId0] = FVector3f(0.0f, 0.0f, 0.0f);
-		Positions[VId1] = FVector3f(0.1f, 0.0f, 0.0f);
-		Positions[VId2] = FVector3f(0.1f, 0.1f, 0.0f);
-		const FPolygonGroupID PolyGroupID = MeshDescription.CreatePolygonGroup();
-		MeshDescription.CreateTriangle(PolyGroupID, { VInst0, VInst1, VInst2 });
-		
-		// add bone weights information
-		FSkeletalMeshAttributes SkeletalMeshAttributes{ MeshDescription };
-		SkeletalMeshAttributes.Register(/*bKeepExistingAttribute*/true);
-		FSkinWeightsVertexAttributesRef VertexSkinWeights = SkeletalMeshAttributes.GetVertexSkinWeights();
-		UE::AnimationCore::FBoneWeights Weights;
-		Weights.SetBoneWeight(0, 1.0f);
-		VertexSkinWeights.Set(VId0, Weights);
-		VertexSkinWeights.Set(VId1, Weights);
-		VertexSkinWeights.Set(VId2, Weights);
+		if (!bIsCopied)
+		{
+			FMeshDescription MeshDescription;
+			const FVertexID VId0 = MeshDescription.CreateVertex();
+			const FVertexID VId1 = MeshDescription.CreateVertex();
+			const FVertexID VId2 = MeshDescription.CreateVertex();
+			const int32 VInst0 = MeshDescription.CreateVertexInstance(VId0);
+			const int32 VInst1 = MeshDescription.CreateVertexInstance(VId1);
+			const int32 VInst2 = MeshDescription.CreateVertexInstance(VId2);
+			TVertexAttributesRef<FVector3f> Positions = MeshDescription.GetVertexPositions();
+			Positions[VId0] = FVector3f(0.0f, 0.0f, 0.0f);
+			Positions[VId1] = FVector3f(0.1f, 0.0f, 0.0f);
+			Positions[VId2] = FVector3f(0.1f, 0.1f, 0.0f);
+			const FPolygonGroupID PolyGroupID = MeshDescription.CreatePolygonGroup();
+			MeshDescription.CreateTriangle(PolyGroupID, { VInst0, VInst1, VInst2 });
 
-		TArray<const FMeshDescription*> MeshDescriptions = { &MeshDescription };
-		// Update the skeletal mesh from the description
-		FStaticToSkeletalMeshConverter::FInitializationParams Parameters;
-		//Parameters.Materials = SkeletalMaterials;
-		Parameters.bRecomputeNormals = true;
-		Parameters.bRecomputeTangents = false;
+			// add bone weights information
+			FSkeletalMeshAttributes SkeletalMeshAttributes{ MeshDescription };
+			SkeletalMeshAttributes.Register(/*bKeepExistingAttribute*/true);
+			FSkinWeightsVertexAttributesRef VertexSkinWeights = SkeletalMeshAttributes.GetVertexSkinWeights();
+			UE::AnimationCore::FBoneWeights Weights;
+			Weights.SetBoneWeight(0, 1.0f);
+			VertexSkinWeights.Set(VId0, Weights);
+			VertexSkinWeights.Set(VId1, Weights);
+			VertexSkinWeights.Set(VId2, Weights);
 
-		FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
-			InOutSkeletalMesh,
-			MeshDescriptions,
-			InOutSkeleton->GetReferenceSkeleton(),
-			Parameters);
+			TArray<const FMeshDescription*> MeshDescriptions = { &MeshDescription };
+			// Update the skeletal mesh from the description
+			FStaticToSkeletalMeshConverter::FInitializationParams Parameters;
+			//Parameters.Materials = SkeletalMaterials;
+			Parameters.bRecomputeNormals = true;
+			Parameters.bRecomputeTangents = false;
+
+			FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
+				InOutSkeletalMesh,
+				MeshDescriptions,
+				InOutSkeleton->GetReferenceSkeleton(),
+				Parameters);
+
+		}
 
 		// update the relationship between the asset
 		InOutSkeleton->SetPreviewMesh(InOutSkeletalMesh);
 		InOutSkeleton->RecreateBoneTree(InOutSkeletalMesh);
 	}
+
+	// make sure the new bones are properly referenced in the skeletal mesh LODs
+	if (InOutSkeletalMesh->GetImportedModel())
+	{
+		for (FSkeletalMeshLODModel& LODModel : InOutSkeletalMesh->GetImportedModel()->LODModels)
+		{
+			USkeletalMesh::CalculateRequiredBones(LODModel, InOutSkeletalMesh->GetRefSkeleton(), nullptr);
+		}
+	}
+
 	InOutSkeletalMesh->InvalidateDeriveDataCacheGUID();
-	//InOutSkeletalMesh->InitResources();
+	InOutSkeletalMesh->InitResources();
 	InOutSkeletalMesh->PostEditChange();
+
+	// final rebuild for good measure 
+	InOutSkeletalMesh->Build();
+#if WITH_EDITOR
+	FSkinnedAssetCompilingManager::Get().FinishCompilation({ InOutSkeletalMesh });
+#endif
 }
+
+#if WITH_EDITOR
+void FDataflowGuidesToJointsNode::OnDoubleClicked(UE::Dataflow::FContext* Context) const
+{
+	if (Context)
+	{
+		const FString& InAssetPath = GetValue(*Context, &SkeletalMeshAssetPath);
+		if (TObjectPtr<USkeletalMesh> LoadedSkeletalMesh = ::LoadObject<USkeletalMesh>(nullptr, InAssetPath))
+		{
+			if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+			{
+				AssetEditorSubsystem->OpenEditorForAssets({ LoadedSkeletalMesh });
+			}
+		}
+		else
+		{
+			FNotificationInfo NotificationInfo(LOCTEXT("SkeletalMeshEditorFailedNoAsset", "Failed to open SkeletalMesh Editor : No Skeletal Mesh Asset"));
+			NotificationInfo.ExpireDuration = 5.0f;
+			FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+		}
+	}
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

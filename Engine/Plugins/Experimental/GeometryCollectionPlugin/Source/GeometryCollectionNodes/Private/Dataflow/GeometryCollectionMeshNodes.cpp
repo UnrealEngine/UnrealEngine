@@ -589,6 +589,8 @@ FSplitDataflowMeshDataflowNode::FSplitDataflowMeshDataflowNode(const UE::Dataflo
 	RegisterOutputConnection(&MaterialArray);
 }
 
+/////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FSplitDataflowMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
@@ -611,6 +613,29 @@ void FSplitDataflowMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 		SetValue(Context, Materials, &MaterialArray);
 	}
 }
+
+void FSplitDataflowMeshDataflowNode::OnRenderOutput(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup, const TArray<UPrimitiveComponent*>& RenderComponents) const
+{
+	if (RenderGroup == TEXT("Surface") && OutputName == TEXT("Mesh"))
+	{
+		if (UDataflowMesh* const InDataflowMesh = GetValue(Context, &InMesh))
+		{
+			const TArray<TObjectPtr<UMaterialInterface>>& Materials = InDataflowMesh->GetMaterials();
+			for (UPrimitiveComponent* Component : RenderComponents)
+			{
+				if (Component)
+				{
+					for (int32 MatIndex = 0; MatIndex < Materials.Num(); ++MatIndex)
+					{
+						Component->SetMaterial(MatIndex, Materials[MatIndex]);
+					}
+				}
+			}
+		}
+	}
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////////////
 
 FDuplicateMeshUVChannelNode::FDuplicateMeshUVChannelNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
@@ -980,7 +1005,7 @@ void FMeshProcessorDataflowNodeBase::ApplyParametersToBlueprintInstance(UE::Data
 }
 
 #if WITH_EDITOR
-void FMeshProcessorDataflowNodeBase::OnDoubleClicked() const
+void FMeshProcessorDataflowNodeBase::OnDoubleClicked(UE::Dataflow::FContext* Context) const
 {
 	if (!MeshProcessor)
 	{
