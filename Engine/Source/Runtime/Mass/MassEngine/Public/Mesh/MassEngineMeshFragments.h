@@ -154,28 +154,12 @@ struct FMassRenderStaticMeshFragment : public FMassFragment
 	GENERATED_BODY()
 
 	UE_API FMassRenderStaticMeshFragment();
-	UE_API explicit FMassRenderStaticMeshFragment(TNotNull<FStaticMeshSceneProxyDesc*> InStaticMeshSceneProxyDesc);
-	UE_API ~FMassRenderStaticMeshFragment();
-	FMassRenderStaticMeshFragment(const FMassRenderStaticMeshFragment& Other) = delete;
-	FMassRenderStaticMeshFragment(FMassRenderStaticMeshFragment&& Other);
-
-	FMassRenderStaticMeshFragment& operator=(const FMassRenderStaticMeshFragment& Other) = delete;
-	FMassRenderStaticMeshFragment& operator=(FMassRenderStaticMeshFragment&& Other) = delete;
+	UE_API explicit FMassRenderStaticMeshFragment(const TSharedRef<FStaticMeshSceneProxyDesc>& InStaticMeshSceneProxyDesc);
 
 	UStaticMesh* GetStaticMesh();
 	const UStaticMesh* GetStaticMesh() const;
 
-	FStaticMeshSceneProxyDesc* StaticMeshSceneProxyDesc = nullptr;
-	bool bOwnProxyDesc : 1 = false;
-};
-
-template<>
-struct TStructOpsTypeTraits<FMassRenderStaticMeshFragment> : TStructOpsTypeTraitsBase2<FMassRenderStaticMeshFragment>
-{
-	enum
-	{
-		WithCopy = false,
-	};
+	TSharedPtr<FStaticMeshSceneProxyDesc> StaticMeshSceneProxyDesc = nullptr;
 };
 
 template<>
@@ -236,16 +220,7 @@ struct FMassRenderISMFragment : public FMassFragment
 	GENERATED_BODY()
 
 	FMassRenderISMFragment();
-	explicit FMassRenderISMFragment(TNotNull<FInstancedStaticMeshSceneProxyDesc*> InInstancedStaticMeshSceneProxyDesc);
-	~FMassRenderISMFragment();
-
-	FMassRenderISMFragment(const FMassRenderISMFragment& Other) = delete;
-	FMassRenderISMFragment(FMassRenderISMFragment&& Other);
-
-	FMassRenderISMFragment& operator=(const FMassRenderISMFragment& Other) = delete;
-	FMassRenderISMFragment& operator=(FMassRenderISMFragment&& Other) = delete;
-
-	//FMassRenderISMFragment(FMassRenderISMFragment& Other);
+	explicit FMassRenderISMFragment(const TSharedRef<FInstancedStaticMeshSceneProxyDesc>& InInstancedStaticMeshSceneProxyDesc);
 
 	UStaticMesh* GetStaticMesh();
 	const UStaticMesh* GetStaticMesh() const;
@@ -257,18 +232,8 @@ struct FMassRenderISMFragment : public FMassFragment
 	TArray<float> PerInstanceSMCustomData;
 	TArray<FInstancedStaticMeshRandomSeed> AdditionalRandomSeeds;
 
-	FInstancedStaticMeshSceneProxyDesc* InstancedStaticMeshSceneProxyDesc = nullptr;
+	TSharedPtr<FInstancedStaticMeshSceneProxyDesc> InstancedStaticMeshSceneProxyDesc = nullptr;
 	int32 InstancingRandomSeed = 0;
-	uint8 bOwnProxyDesc : 1 = false;
-};
-
-template<>
-struct TStructOpsTypeTraits<FMassRenderISMFragment> : TStructOpsTypeTraitsBase2<FMassRenderISMFragment>
-{
-	enum
-	{
-		WithCopy = false,
-	};
 };
 
 template<>

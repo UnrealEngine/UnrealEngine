@@ -25,6 +25,8 @@ namespace UE::MassEngine::Mesh
 		InitializePrimitiveFragmentsFromComponent(Component, TransformFragment, RenderPrimitiveFragment);
 
 		const UStaticMeshComponent* StaticMeshComponent = CastChecked<const UStaticMeshComponent>(Component);
+
+		checkf(RenderStaticMeshFragment.StaticMeshSceneProxyDesc.IsValid(), TEXT("Expecting a valid scene proxy desc"));
 		RenderStaticMeshFragment.StaticMeshSceneProxyDesc->InitializeFromStaticMeshComponent(StaticMeshComponent);
 
 		UStaticMesh* StaticMesh = RenderStaticMeshFragment.StaticMeshSceneProxyDesc->StaticMesh;
@@ -68,13 +70,9 @@ namespace UE::MassEngine::Mesh
 	{
 		InitializePrimitiveFragmentsFromComponent(Component, TransformFragment, RenderPrimitiveFragment);
 
-		if (!RenderISMFragment.InstancedStaticMeshSceneProxyDesc)
-		{
-			RenderISMFragment.InstancedStaticMeshSceneProxyDesc = new FInstancedStaticMeshSceneProxyDesc();
-			RenderISMFragment.bOwnProxyDesc = true;
-		}
-
 		const UInstancedStaticMeshComponent* ISMComponent = CastChecked<const UInstancedStaticMeshComponent>(Component);
+
+		checkf(RenderISMFragment.InstancedStaticMeshSceneProxyDesc.IsValid(), TEXT("Expecting a valid scene proxy desc"));
 		RenderISMFragment.InstancedStaticMeshSceneProxyDesc->InitializeFromStaticMeshComponent(ISMComponent);
 
 		RenderISMFragment.InstancedStaticMeshSceneProxyDesc->bCollisionEnabled = !!RenderISMFragment.InstancedStaticMeshSceneProxyDesc->bCollisionEnabled && !ISMComponent->bDisableCollision;

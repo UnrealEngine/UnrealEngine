@@ -33,13 +33,7 @@ struct FMassRenderStateFragment : public FMassFragment
 	GENERATED_BODY()
 
 	FMassRenderStateFragment() = default;
-	~FMassRenderStateFragment();
 	void DestroyRenderStateHelper();
-	FMassRenderStateFragment(const FMassRenderStateFragment& Other) = delete;
-	FMassRenderStateFragment(FMassRenderStateFragment&& Other);
-
-	FMassRenderStateFragment& operator=(const FMassRenderStateFragment& Other) = delete;
-	FMassRenderStateFragment& operator=(FMassRenderStateFragment&& Other) = delete;
 
 	template<typename T = FMassRenderStateHelper>
 	const T& GetRenderStateHelper() const requires TIsDerivedFrom<T, FMassRenderStateHelper>::Value
@@ -61,23 +55,14 @@ struct FMassRenderStateFragment : public FMassFragment
 	T* CreateRenderStateHelper(TArgs&&... InArgs) requires TIsDerivedFrom<T, FMassRenderStateHelper>::Value
 	{
 		checkf(!RenderStateHelper, TEXT("Render State Helper already exist"));
-		T* CreatedRenderState = new T(Forward<TArgs>(InArgs)...);
+		TSharedPtr<T> CreatedRenderState = MakeShared<T>(Forward<TArgs>(InArgs)...);
 		RenderStateHelper = CreatedRenderState;
-		return CreatedRenderState;
+		return CreatedRenderState.Get();
 	}
 
 private:
-	FMassRenderStateHelper* RenderStateHelper = nullptr;
+	TSharedPtr<FMassRenderStateHelper> RenderStateHelper = nullptr;
 
-};
-
-template<>
-struct TStructOpsTypeTraits<FMassRenderStateFragment> : TStructOpsTypeTraitsBase2<FMassRenderStateFragment>
-{
-	enum
-	{
-		WithCopy = false,
-	};
 };
 
 template<>

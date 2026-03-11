@@ -17,32 +17,13 @@ FMassStaticMeshFragment::FMassStaticMeshFragment(TNotNull<const UStaticMesh*> In
 }
 
 FMassRenderStaticMeshFragment::FMassRenderStaticMeshFragment()
-	: StaticMeshSceneProxyDesc(new FStaticMeshSceneProxyDesc())
-	, bOwnProxyDesc(true)
+	: StaticMeshSceneProxyDesc(MakeShared<FStaticMeshSceneProxyDesc>())
 {
 }
 
-FMassRenderStaticMeshFragment::FMassRenderStaticMeshFragment(TNotNull<FStaticMeshSceneProxyDesc*> InStaticMeshSceneProxyDesc)
+FMassRenderStaticMeshFragment::FMassRenderStaticMeshFragment(const TSharedRef<FStaticMeshSceneProxyDesc>& InStaticMeshSceneProxyDesc)
 	: StaticMeshSceneProxyDesc(InStaticMeshSceneProxyDesc)
-	, bOwnProxyDesc(false)
 {
-}
-
-FMassRenderStaticMeshFragment::~FMassRenderStaticMeshFragment()
-{
-	if (bOwnProxyDesc)
-	{
-		delete StaticMeshSceneProxyDesc;
-	}
-}
-
-FMassRenderStaticMeshFragment::FMassRenderStaticMeshFragment(FMassRenderStaticMeshFragment&& Other)
-	: FMassFragment(MoveTemp(Other))
-	, StaticMeshSceneProxyDesc(Other.StaticMeshSceneProxyDesc)
-	, bOwnProxyDesc(Other.bOwnProxyDesc)
-{
-	Other.bOwnProxyDesc = false;
-	Other.StaticMeshSceneProxyDesc = nullptr;
 }
 
 UStaticMesh* FMassRenderStaticMeshFragment::GetStaticMesh()
@@ -71,39 +52,13 @@ EMouseCursor::Type HTypeElementHandleHitProxy::GetMouseCursor()
 // FMassRenderISMFragment
 //----------------------------------------------------------------------//
 FMassRenderISMFragment::FMassRenderISMFragment()
-	: InstancedStaticMeshSceneProxyDesc(new FInstancedStaticMeshSceneProxyDesc())
-	, bOwnProxyDesc(true)
+	: InstancedStaticMeshSceneProxyDesc(MakeShared<FInstancedStaticMeshSceneProxyDesc>())
 {
 }
 
-FMassRenderISMFragment::FMassRenderISMFragment(TNotNull<FInstancedStaticMeshSceneProxyDesc*> InInstancedStaticMeshSceneProxyDesc)
+FMassRenderISMFragment::FMassRenderISMFragment(const TSharedRef<FInstancedStaticMeshSceneProxyDesc>& InInstancedStaticMeshSceneProxyDesc)
 	: InstancedStaticMeshSceneProxyDesc(InInstancedStaticMeshSceneProxyDesc)
-	, bOwnProxyDesc(false)
 {
-}
-
-FMassRenderISMFragment::~FMassRenderISMFragment()
-{
-	if (bOwnProxyDesc)
-	{
-		delete InstancedStaticMeshSceneProxyDesc;
-	}
-}
-
-FMassRenderISMFragment::FMassRenderISMFragment(FMassRenderISMFragment&& Other)
-: FMassFragment(MoveTemp(Other))
-#if WITH_EDITORONLY_DATA
-, PerInstanceHitProxy(MoveTemp(Other.PerInstanceHitProxy))
-#endif // WITH_EDITORONLY_DATA
-, PerInstanceSMData(MoveTemp(Other.PerInstanceSMData))
-, PerInstanceSMCustomData(MoveTemp(Other.PerInstanceSMCustomData))
-, AdditionalRandomSeeds(MoveTemp(Other.AdditionalRandomSeeds))
-, InstancedStaticMeshSceneProxyDesc(Other.InstancedStaticMeshSceneProxyDesc)
-, InstancingRandomSeed(Other.InstancingRandomSeed)
-, bOwnProxyDesc(Other.bOwnProxyDesc)
-{
-	Other.bOwnProxyDesc = false;
-	Other.InstancedStaticMeshSceneProxyDesc = nullptr;
 }
 
 UStaticMesh* FMassRenderISMFragment::GetStaticMesh()

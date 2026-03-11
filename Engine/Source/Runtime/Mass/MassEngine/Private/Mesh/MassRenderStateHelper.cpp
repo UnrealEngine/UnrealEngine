@@ -8,26 +8,12 @@
 #include "MassSignalSubsystem.h"
 #include "Mesh/MassEngineMeshFragments.h"
 
-
-FMassRenderStateFragment::~FMassRenderStateFragment()
-{
-	DestroyRenderStateHelper();
-}
-
 // ----------------------------------------------------------------------//
 // FMassRenderStateFragment
 //----------------------------------------------------------------------//
 void FMassRenderStateFragment::DestroyRenderStateHelper()
 {
-	delete RenderStateHelper;
 	RenderStateHelper = nullptr;
-}
-
-FMassRenderStateFragment::FMassRenderStateFragment(FMassRenderStateFragment&& Other)
-	: FMassFragment(std::move(Other))
-    , RenderStateHelper(Other.RenderStateHelper)
-{
-	Other.RenderStateHelper = nullptr;
 }
 
 // ----------------------------------------------------------------------//
