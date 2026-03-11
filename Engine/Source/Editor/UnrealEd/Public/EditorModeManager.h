@@ -573,11 +573,6 @@ public:
 	/** End New TRS Gizmo interface */
 	
 protected:
-	/** 
-	 * Delegate handlers
-	 **/
-	UNREALED_API void OnEditorSelectionChanged(UObject* NewSelection);
-	UNREALED_API void OnEditorSelectNone();
 
 
 	/** Handles the notification when a world is going through GC to clean up any modes pending deactivation. */
