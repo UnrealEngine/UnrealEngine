@@ -5205,7 +5205,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FReadBuffer::WaitUntilSizeAvail
 				return false;
 			}
 			bIsDecrypterGood = BlockDecrypter->GetState() == ElectraCDM::ECDMState::Ready;
-			if (bIsDecrypterGood)
+			if (bIsDecrypterGood && BlockDecrypterHandle)
 			{
 				ElectraCDM::FMediaCDMSampleInfo si;
 				si.IV = BlockDecrypterIV;
