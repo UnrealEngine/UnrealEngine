@@ -327,36 +327,7 @@ namespace uba
 		m_session.CancelAllProcesses();
 	}
 
-	void Scheduler::SkipAllQueued()
-	{
-		Vector<ProcessStartInfo2*> skipped;
-		SCOPED_FUTEX(m_processEntriesLock, lock);
-		for (auto& entry : m_processEntries)
-		{
-			if (entry.runStatus == RunStatus_QueuedForRun && (entry.cacheStatus == CacheStatus_QueuedForTest || entry.cacheStatus == CacheStatus_Failed))
-			{
-				entry.cacheStatus = CacheStatus_Failed;
-				entry.runStatus = RunStatus_Skipped;
-				skipped.push_back(entry.info);
-			}
-		}
-		lock.Leave();
-		for (auto pi : skipped)
-			SkipProcess(*pi);
-	}
-
-	void Scheduler::SetMaxLocalProcessors(u32 maxLocalProcessors)
-	{
-		m_maxLocalProcessors = maxLocalProcessors;
-		m_updateThreadWakeup.Set();
-	}
-
-	void Scheduler::SetAllowDisableRemoteExecution(bool allow)
-	{
-		m_allowDisableRemoteExecution = allow;
-	}
-
-	u32 Scheduler::EnqueueProcess(const EnqueueProcessInfo& info)
+	Scheduler::ProcessEntry Scheduler::CreateProcessEntry(const EnqueueProcessInfo& info)
 	{
 		u8* ki = nullptr;
 		if (info.knownInputsCount)
@@ -404,10 +375,7 @@ namespace uba
 				processConfig->GetValueAsBool(canDetour, TC("CanDetour"));
 			}
 		}
-
-		SCOPED_FUTEX(m_processEntriesLock, lock);
-		u32 index = u32(m_processEntries.size());
-		auto& entry = m_processEntries.emplace_back();
+		ProcessEntry entry;
 		entry.info = info2;
 		entry.dependencies = dep;
 		entry.dependencyCount = info.dependencyCount;
@@ -417,6 +385,46 @@ namespace uba
 		entry.canExecuteRemotely = canExecuteRemotely;
 		entry.canCrossArchitecture = canCrossArchitecture;
 		entry.canCrossPlatform = canCrossPlatform;
+		return entry;
+	}
+
+
+	void Scheduler::SkipAllQueued()
+	{
+		Vector<ProcessStartInfo2*> skipped;
+		SCOPED_FUTEX(m_processEntriesLock, lock);
+		for (auto& entry : m_processEntries)
+		{
+			if (entry.runStatus == RunStatus_QueuedForRun && (entry.cacheStatus == CacheStatus_QueuedForTest || entry.cacheStatus == CacheStatus_Failed))
+			{
+				entry.cacheStatus = CacheStatus_Failed;
+				entry.runStatus = RunStatus_Skipped;
+				skipped.push_back(entry.info);
+			}
+		}
+		lock.Leave();
+		for (auto pi : skipped)
+			SkipProcess(*pi);
+	}
+
+	void Scheduler::SetMaxLocalProcessors(u32 maxLocalProcessors)
+	{
+		m_maxLocalProcessors = maxLocalProcessors;
+		m_updateThreadWakeup.Set();
+	}
+
+	void Scheduler::SetAllowDisableRemoteExecution(bool allow)
+	{
+		m_allowDisableRemoteExecution = allow;
+	}
+
+	u32 Scheduler::EnqueueProcess(const EnqueueProcessInfo& info)
+	{
+		ProcessEntry entry = CreateProcessEntry(info);
+
+		SCOPED_FUTEX(m_processEntriesLock, lock);
+		u32 index = u32(m_processEntries.size());
+		m_processEntries.emplace_back(entry);
 		lock.Leave();
 
 		++m_totalProcesses;
@@ -425,6 +433,26 @@ namespace uba
 
 		m_updateThreadWakeup.Set();
 		return index;
+	}
+
+	u32 Scheduler::EnqueueSuspendedProcess()
+	{
+		SCOPED_FUTEX(m_processEntriesLock, lock);
+		UBA_ASSERT(!m_cancelled);
+		u32 index = u32(m_processEntries.size());
+		auto& entry = m_processEntries.emplace_back();
+		entry.runStatus = RunStatus_Suspended;
+		entry.cacheStatus = CacheStatus_Suspended;
+		++m_totalProcesses;
+		UpdateQueueCounter(1);
+		return index;
+	}
+	void Scheduler::ResumeQueuedProcess(u32 index, const EnqueueProcessInfo& info)
+	{
+		ProcessEntry entry = CreateProcessEntry(info);
+		SCOPED_FUTEX(m_processEntriesLock, lock);
+		m_processEntries[index] = entry;
+		m_updateThreadWakeup.Set();
 	}
 
 	u32 Scheduler::GetTotalProcesses()
@@ -876,7 +904,7 @@ namespace uba
 				return i;
 			}
 
-			if (cacheStatus == CacheStatus_Testing)
+			if (cacheStatus == CacheStatus_Suspended || cacheStatus == CacheStatus_Testing)
 				continue;
 
 			UBA_ASSERT(cacheStatus == CacheStatus_QueuedForDownload);
@@ -904,11 +932,11 @@ namespace uba
 			auto runStatus = entry.runStatus;
 
 			// Check if we can move search starting point forward
-			if (runStatus != RunStatus_QueuedForRun)
+			if (runStatus > RunStatus_QueuedForRun)
 			{
 				if (allFinished)
 				{
-					if (runStatus != RunStatus_Running)
+					if (runStatus > RunStatus_Running)
 						m_processEntriesRunStart = i;
 					else
 						allFinished = false;

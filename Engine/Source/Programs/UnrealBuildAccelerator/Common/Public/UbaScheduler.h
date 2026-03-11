@@ -91,6 +91,9 @@ namespace uba
 
 		u32 EnqueueProcess(const EnqueueProcessInfo& info); // Returns index of process. Index is a rolling number
 
+		u32 EnqueueSuspendedProcess(); // Can be used to put entries in the queue early in order to calculate process info afterwards
+		void ResumeQueuedProcess(u32 index, const EnqueueProcessInfo& info); // Resume process queued with EnqueueSuspended
+
 		u32 GetTotalProcesses();
 		void GetStats(u32& outQueued, u32& outActiveLocal, u32& outActiveRemote, u32& outFinished); // This is not "threadsafe".. which means that you are not guaranteed to get the exact correct state.
 
@@ -113,6 +116,7 @@ namespace uba
 
 		enum RunStatus : u8
 		{
+			RunStatus_Suspended,
 			RunStatus_QueuedForRun,
 			RunStatus_Running,
 			RunStatus_Success,
@@ -122,6 +126,7 @@ namespace uba
 
 		enum CacheStatus : u8
 		{
+			CacheStatus_Suspended,
 			CacheStatus_QueuedForTest,
 			CacheStatus_Testing,
 			CacheStatus_QueuedForDownload,
@@ -132,6 +137,8 @@ namespace uba
 
 		UBA_NOINLINE void ThreadLoop();
 
+		struct ProcessEntry;
+		ProcessEntry CreateProcessEntry(const EnqueueProcessInfo& info);
 		void SkipAllQueued();
 		bool ProcessReturned(Process& process, bool isLocal);
 		void HandleCacheMissed(u32 processIndex);
