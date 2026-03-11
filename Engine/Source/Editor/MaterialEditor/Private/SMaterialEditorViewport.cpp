@@ -355,12 +355,7 @@ void SMaterialEditor3DPreviewViewport::RefreshViewport()
 
 bool SMaterialEditor3DPreviewViewport::SetPreviewAsset(UObject* InAsset)
 {
-	if (!MaterialEditorPtr.IsValid() || !InAsset)
-	{
-		return false;
-	}
-
-	if (!MaterialEditorPtr.Pin()->ApproveSetPreviewAsset(InAsset))
+	if (MaterialEditorPtr.IsValid() && !MaterialEditorPtr.Pin()->ApproveSetPreviewAsset(InAsset))
 	{
 		//If an invalid object is selected, revert usage to default asset.
 		if (UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
@@ -371,6 +366,12 @@ bool SMaterialEditor3DPreviewViewport::SetPreviewAsset(UObject* InAsset)
 		{
 			InAsset = GUnrealEd->GetThumbnailManager()->EditorSphere;
 		}
+	}
+
+	if (InAsset == nullptr)
+	{
+		// No change
+		return true;
 	}
 
 	// This should never occur since we are comparing a mesh against a component...
