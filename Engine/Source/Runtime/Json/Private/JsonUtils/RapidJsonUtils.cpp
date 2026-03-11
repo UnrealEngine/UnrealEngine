@@ -8,6 +8,15 @@ namespace UE::Json
 
 const constexpr uint32 DefaultParseFlags = rapidjson::ParseFlag::kParseTrailingCommasFlag;
 
+TOptional<FStringView> GetStringValue(const FValue& Value)
+{
+	if (Value.IsString())
+	{
+		return ValueAsStringView(Value);
+	}
+	return {};
+}
+
 TOptional<bool> GetBoolField(FConstObject Object, const TCHAR* FieldName)
 {
 	FValue::ConstMemberIterator It = Object.FindMember(FieldName);
@@ -83,7 +92,7 @@ TOptional<FStringView> GetStringField(FConstObject Object, const TCHAR* FieldNam
 		return {};
 	}
 
-	return FStringView(It->value.GetString(), It->value.GetStringLength());
+	return ValueAsStringView(It->value);
 }
 
 bool HasField(FConstObject Object, const TCHAR* FieldName)

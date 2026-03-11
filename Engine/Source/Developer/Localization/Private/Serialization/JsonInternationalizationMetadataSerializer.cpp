@@ -32,7 +32,7 @@ TSharedPtr<FLocMetadataValue> JsonValueToLocMetaDataValue(const UE::Json::FValue
 
 		case rapidjson::kStringType:
 		{
-			return MakeShared<FLocMetadataValueString>(FString(FStringView(JsonValue.GetString(), JsonValue.GetStringLength())));
+			return MakeShared<FLocMetadataValueString>(FString(UE::Json::ValueAsStringView(JsonValue)));
 		}
 
 		case rapidjson::kArrayType:
@@ -61,7 +61,7 @@ TSharedPtr<FLocMetadataValue> JsonValueToLocMetaDataValue(const UE::Json::FValue
 			{
 				if (TSharedPtr<FLocMetadataValue> MetadataValue = JsonValueToLocMetaDataValue(ValueIter.value))
 				{
-					MetadataSubObject->SetField(FString(FStringView(ValueIter.name.GetString(), ValueIter.name.GetStringLength())), MetadataValue);
+					MetadataSubObject->SetField(FString(UE::Json::ValueAsStringView(ValueIter.name)), MetadataValue);
 				}
 			}
 			return MakeShared<FLocMetadataValueObject>(MoveTemp(MetadataSubObject));
