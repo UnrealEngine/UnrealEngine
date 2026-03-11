@@ -262,7 +262,8 @@ void UAnimDetailsProxyManager::OnControlRigControlAdded(UControlRig* ControlRig,
 void UAnimDetailsProxyManager::OnControlRigSelectionChanged(UControlRig* ControlRig, const FRigElementKey& RigElementKey, const bool bIsSelected)
 {
 	FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
-	if (EditMode && !EditMode->AreEditingControlRigDirectly())
+	const bool bInNotChangingSelection = AnimDetailsSelection && !AnimDetailsSelection->IsAnimLayersChangingSelection();
+	if (EditMode && !EditMode->AreEditingControlRigDirectly() && bInNotChangingSelection)
 	{
 		RequestUpdateProxies();
 	}
@@ -271,7 +272,8 @@ void UAnimDetailsProxyManager::OnControlRigSelectionChanged(UControlRig* Control
 void UAnimDetailsProxyManager::OnSequencerSelectionChanged(TArray<FGuid> ObjectGuids)
 {
 	// Don't update proxies if anim layers is changing selection. Instead let the selection object override its selection.
-	if (AnimDetailsSelection && !AnimDetailsSelection->IsAnimLayersChangingSelection())
+	const bool bInNotChangingSelection = AnimDetailsSelection && !AnimDetailsSelection->IsAnimLayersChangingSelection();
+	if (bInNotChangingSelection)
 	{
 		RequestUpdateProxies();
 	}

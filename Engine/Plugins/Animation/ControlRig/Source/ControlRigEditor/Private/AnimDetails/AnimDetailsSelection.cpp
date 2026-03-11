@@ -426,6 +426,10 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 		return;
 	}
 
+	// SetTreeSelection causes FSequencerSelectionSyncer::OnCurveEditorSelectionChanged to propagate the selection to Sequencer.
+	// That invokes UAnimDetailsProxyManager::OnSequencerSelectionChanged, which in turn invokes us recursively. Prevent that.
+	const TGuardValue<bool> Guard(bIsAnimLayersChangingSelection, true);
+	
 	// The user is doing an explicit selection on channels, so we want to clear any previous implicity child selection
 	CurveEditor->SetTreeSelection({});
 
