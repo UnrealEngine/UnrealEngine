@@ -142,8 +142,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
 
 protected:
-	// @todo note for reviewers - I could use an opinion if having a virtual function per-command would be a more 
-	// preferable way of asking commands if there's anything to do.
 	bool bHasWork = false;
 	EMassCommandOperationType OperationType = EMassCommandOperationType::None;
 
