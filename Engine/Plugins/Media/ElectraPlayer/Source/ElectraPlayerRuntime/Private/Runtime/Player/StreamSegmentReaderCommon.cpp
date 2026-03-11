@@ -5243,6 +5243,12 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FReadBuffer::WaitUntilSizeAvail
 			DecryptedDataBuffer.Abort();
 			return true;
 		}
+		// Have all data decrypted already?
+		if (DecryptedDataBuffer.GetEOD() && !BlockDecrypterHandle)
+		{
+			return true;
+		}
+
 		// Decrypt
 		FScopeLock lock(ReceiveBuffer->GetLock());
 		int64 SourceSizeAvail = ReceiveBuffer->GetLinearReadSize();
