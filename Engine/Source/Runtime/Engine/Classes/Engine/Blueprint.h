@@ -504,7 +504,7 @@ public:
 	EBlueprintCompileMode CompileMode;
 
 	/** The current status of this blueprint */
-	UPROPERTY(transient)
+	UPROPERTY(transient, Category=BlueprintOptions, BlueprintReadOnly)
 	TEnumAsByte<enum EBlueprintStatus> Status;
 
 	/** Overrides the BP's display name in the editor UI */

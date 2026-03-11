@@ -584,14 +584,16 @@ void UBlueprintEditorLibrary::UpgradeOperatorNodes(UBlueprint* Blueprint)
 	}
 }
 
-void UBlueprintEditorLibrary::CompileBlueprint(UBlueprint* Blueprint)
+bool UBlueprintEditorLibrary::CompileBlueprint(UBlueprint* Blueprint)
 {
-	if (Blueprint)
+	if (!Blueprint)
 	{
-		// Skip saving this to avoid possible tautologies when saving and allow the user to manually save
-		EBlueprintCompileOptions Flags = EBlueprintCompileOptions::SkipSave;
-		FKismetEditorUtilities::CompileBlueprint(Blueprint, Flags);
+		return false;
 	}
+	// Skip saving this to avoid possible tautologies when saving and allow the user to manually save
+	EBlueprintCompileOptions Flags = EBlueprintCompileOptions::SkipSave;
+	FKismetEditorUtilities::CompileBlueprint(Blueprint, Flags);
+	return Blueprint->Status != BS_Error;
 }
 
 UEdGraph* UBlueprintEditorLibrary::AddFunctionGraph(UBlueprint* Blueprint, const FString& FuncName)

@@ -153,9 +153,11 @@ public:
 	* Compiles the given blueprint. 
 	*
 	* @param Blueprint	Blueprint to compile
+	* 
+	* @return True if compilation succeeded with no errors
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
-	static UE_API void CompileBlueprint(UBlueprint* Blueprint);
+	static UE_API bool CompileBlueprint(UBlueprint* Blueprint);
 
 	/**
 	* Adds a function to the given blueprint
