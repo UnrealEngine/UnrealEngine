@@ -47,6 +47,9 @@
 #include <nls/functions/SubtractFunction.h>
 #include <nls/functions/PointPointConstraintFunction.h>
 #include <nls/geometry/Mesh.h>
+#include <nls/geometry/TriangleBending.h>
+#include <nls/geometry/VertexLaplacian.h>
+#include <nrr/landmarks/LandmarkConstraints2D.h>
 
 #include <Eigen/src/Core/Matrix.h>
 #include <carbon/io/JsonIO.h>
@@ -496,6 +499,352 @@ std::shared_ptr<BodyLogic<T>> PoseLogicFromString(const std::vector<std::string>
     return logic;
 }
 
+void AddKeypointConstraints(
+    Cost<float>& cost,
+    const DiffDataMatrix<float, 3, -1>& vertices,
+    const std::vector<std::pair<int, Eigen::Vector3f>>& keypointCorrespondences,
+    const Eigen::VectorXf& vertexMask,
+    float weight,
+    int maxVertexIndex = -1,
+    const std::string& tag = "keypoints")
+{
+    if (keypointCorrespondences.empty() || weight <= 0.0f)
+    {
+        return;
+    }
+
+    std::vector<std::pair<int, Eigen::Vector3f>> filtered;
+    if (maxVertexIndex >= 0)
+    {
+        for (const auto& kp : keypointCorrespondences)
+        {
+            if (kp.first >= 0 && kp.first < maxVertexIndex)
+            {
+                filtered.push_back(kp);
+            }
+        }
+    }
+    const auto& keypoints = (maxVertexIndex >= 0) ? filtered : keypointCorrespondences;
+    if (keypoints.empty())
+    {
+        return;
+    }
+
+    const int numKeypoints = static_cast<int>(keypoints.size());
+    Eigen::VectorXi keypointIndices(numKeypoints);
+    Eigen::Matrix<float, 3, -1> keypointTargets(3, numKeypoints);
+    Vector<float> keypointWeights = Vector<float>::Ones(numKeypoints);
+
+    const bool hasMask = vertexMask.size() > 0;
+    for (int i = 0; i < numKeypoints; ++i)
+    {
+        keypointIndices[i] = keypoints[i].first;
+        keypointTargets.col(i) = keypoints[i].second;
+        if (hasMask && keypointIndices[i] < vertexMask.size())
+        {
+            keypointWeights[i] = vertexMask[keypointIndices[i]];
+        }
+    }
+
+    cost.Add(PointPointConstraintFunction<float, 3>::Evaluate(
+                 vertices, keypointIndices, keypointTargets, keypointWeights, weight),
+        1.0f, tag);
+}
+
+void AddJointConstraints(
+    Cost<float>& cost,
+    const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& worldMatrices,
+    const Eigen::Matrix<float, -1, -1, Eigen::RowMajor>& worldMatricesJacobian,
+    const std::vector<std::pair<int, Eigen::Vector3f>>& jointCorrespondences,
+    const Eigen::VectorXf& jointMask,
+    float weight)
+{
+    if (jointCorrespondences.empty() || weight <= 0.0f)
+    {
+        return;
+    }
+
+    const int numJointConstraints = static_cast<int>(jointCorrespondences.size());
+    Eigen::VectorXf jointResiduals(numJointConstraints * 3);
+    auto jointJacobian = std::make_shared<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>>(
+        numJointConstraints * 3, worldMatricesJacobian.cols());
+
+    for (int i = 0; i < numJointConstraints; ++i)
+    {
+        const int jointIndex = jointCorrespondences[i].first;
+        if (jointIndex >= 0 && jointIndex < static_cast<int>(worldMatrices.size()))
+        {
+            const Eigen::Vector3f jointPos = worldMatrices[jointIndex].translation();
+            const Eigen::Vector3f targetPos = jointCorrespondences[i].second;
+            float jointWeight = weight;
+            if (jointMask.size() > 0 && jointIndex < static_cast<int>(jointMask.size()))
+            {
+                jointWeight *= jointMask[jointIndex];
+            }
+            jointResiduals.segment<3>(i * 3) = jointWeight * (jointPos - targetPos);
+
+            if (worldMatricesJacobian.rows() >= (jointIndex + 1) * 12)
+            {
+                const int baseRow = jointIndex * 12;
+                jointJacobian->row(i * 3 + 0) = jointWeight * worldMatricesJacobian.row(baseRow + 9);
+                jointJacobian->row(i * 3 + 1) = jointWeight * worldMatricesJacobian.row(baseRow + 10);
+                jointJacobian->row(i * 3 + 2) = jointWeight * worldMatricesJacobian.row(baseRow + 11);
+            }
+        }
+    }
+    cost.Add(DiffData<float>(jointResiduals, std::make_shared<DenseJacobian<float>>(jointJacobian, 0)), 1.0f, "joints");
+}
+
+void AddViewport2DJointConstraints(
+    Cost<float>& cost,
+    const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& worldMatrices,
+    const Eigen::Matrix<float, -1, -1, Eigen::RowMajor>& worldMatricesJacobian,
+    const Eigen::Matrix4f& projectionMatrix,
+    const std::vector<Constraint2D>& constraints2D,
+    const Eigen::VectorXf& jointMask,
+    float weight,
+    const std::string& tag)
+{
+    int numJointConstraints = 0;
+    for (const auto& c : constraints2D)
+    {
+        if (c.isJoint && c.index >= 0 && c.index < static_cast<int>(worldMatrices.size()))
+        {
+            ++numJointConstraints;
+        }
+    }
+    if (numJointConstraints == 0)
+    {
+        return;
+    }
+
+    Eigen::VectorXf residuals2D(numJointConstraints * 2);
+    std::shared_ptr<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>> jacobian2D;
+
+    const bool hasJointJacobian = worldMatricesJacobian.cols() > 0;
+    if (hasJointJacobian)
+    {
+        jacobian2D = std::make_shared<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>>(
+            numJointConstraints * 2, worldMatricesJacobian.cols());
+        jacobian2D->setZero();
+    }
+
+    int constraintIdx = 0;
+    for (const auto& c : constraints2D)
+    {
+        if (!c.isJoint || c.index < 0 || c.index >= static_cast<int>(worldMatrices.size()))
+        {
+            continue;
+        }
+
+        const Eigen::Vector3f pos3D = worldMatrices[c.index].translation();
+        const Eigen::Vector4f clipPos = projectionMatrix * Eigen::Vector4f(pos3D.x(), pos3D.y(), pos3D.z(), 1.0f);
+        const float w = clipPos.w();
+        if (w <= 0.0f)
+        {
+            residuals2D.segment<2>(constraintIdx * 2).setZero();
+            ++constraintIdx;
+            continue;
+        }
+
+        const Eigen::Vector2f screenPos(clipPos.x() / w, clipPos.y() / w);
+        float constraintWeight = c.weight * weight;
+        if (jointMask.size() > 0 && c.index < static_cast<int>(jointMask.size()))
+        {
+            constraintWeight *= jointMask[c.index];
+        }
+        residuals2D.segment<2>(constraintIdx * 2) = constraintWeight * (screenPos - c.screenPosition);
+
+        if (jacobian2D)
+        {
+            const float w2 = w * w;
+            Eigen::Matrix<float, 2, 3> dScreen_dPos3D;
+            dScreen_dPos3D.row(0) = (projectionMatrix.row(0).head<3>() * w - clipPos.x() * projectionMatrix.row(3).head<3>()) / w2;
+            dScreen_dPos3D.row(1) = (projectionMatrix.row(1).head<3>() * w - clipPos.y() * projectionMatrix.row(3).head<3>()) / w2;
+
+            const int baseRow = c.index * 12;
+            if (worldMatricesJacobian.rows() >= baseRow + 12)
+            {
+                Eigen::Matrix<float, 3, -1> dPos3D_dParams(3, worldMatricesJacobian.cols());
+                dPos3D_dParams.row(0) = worldMatricesJacobian.row(baseRow + 9);
+                dPos3D_dParams.row(1) = worldMatricesJacobian.row(baseRow + 10);
+                dPos3D_dParams.row(2) = worldMatricesJacobian.row(baseRow + 11);
+
+                jacobian2D->row(constraintIdx * 2 + 0) = constraintWeight * (dScreen_dPos3D.row(0) * dPos3D_dParams);
+                jacobian2D->row(constraintIdx * 2 + 1) = constraintWeight * (dScreen_dPos3D.row(1) * dPos3D_dParams);
+            }
+        }
+        ++constraintIdx;
+    }
+
+    if (jacobian2D)
+    {
+        cost.Add(DiffData<float>(residuals2D, std::make_shared<DenseJacobian<float>>(jacobian2D, 0)), 1.0f, tag);
+    }
+    else
+    {
+        cost.Add(DiffData<float>(residuals2D), 1.0f, tag);
+    }
+}
+
+void AddViewport2DVertexConstraints(
+    Cost<float>& cost,
+    const DiffDataMatrix<float, 3, -1>& vertices,
+    const Eigen::Matrix4f& projectionMatrix,
+    const std::vector<Constraint2D>& constraints2D,
+    const Eigen::VectorXf& vertexMask,
+    float weight,
+    int maxVertexIndex = -1,
+    const std::string& tag = "constraints_2d_vertices")
+{
+    const int numVertices = static_cast<int>(vertices.Cols());
+    const int vertexLimit = (maxVertexIndex >= 0) ? maxVertexIndex : numVertices;
+
+    int numVertexConstraints = 0;
+    for (const auto& c : constraints2D)
+    {
+        if (!c.isJoint && c.index >= 0 && c.index < vertexLimit)
+        {
+            ++numVertexConstraints;
+        }
+    }
+    if (numVertexConstraints == 0)
+    {
+        return;
+    }
+
+    Eigen::VectorXf residuals2D(numVertexConstraints * 2);
+    std::shared_ptr<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>> jacobian2D;
+
+    const bool hasVertexJacobian = vertices.HasJacobian();
+    const int numParams = hasVertexJacobian ? vertices.Jacobian().Cols() : 0;
+    jacobian2D = std::make_shared<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>>(
+        numVertexConstraints * 2, numParams);
+    jacobian2D->setZero();
+
+    int constraintIdx = 0;
+    for (const auto& c : constraints2D)
+    {
+        if (c.isJoint || c.index < 0 || c.index >= vertexLimit)
+        {
+            continue;
+        }
+
+        const Eigen::Vector3f pos3D = vertices.Matrix().col(c.index);
+        const Eigen::Vector4f clipPos = projectionMatrix * Eigen::Vector4f(pos3D.x(), pos3D.y(), pos3D.z(), 1.0f);
+        const float w = clipPos.w();
+        if (w <= 0.0f)
+        {
+            residuals2D.segment<2>(constraintIdx * 2).setZero();
+            ++constraintIdx;
+            continue;
+        }
+
+        const Eigen::Vector2f screenPos(clipPos.x() / w, clipPos.y() / w);
+        float constraintWeight = c.weight * weight;
+        if (vertexMask.size() > 0 && c.index < static_cast<int>(vertexMask.size()))
+        {
+            constraintWeight *= vertexMask[c.index];
+        }
+        residuals2D.segment<2>(constraintIdx * 2) = constraintWeight * (screenPos - c.screenPosition);
+
+        if (hasVertexJacobian)
+        {
+            const float w2 = w * w;
+            Eigen::Matrix<float, 2, 3> dScreen_dPos3D;
+            dScreen_dPos3D.row(0) = (projectionMatrix.row(0).head<3>() * w - clipPos.x() * projectionMatrix.row(3).head<3>()) / w2;
+            dScreen_dPos3D.row(1) = (projectionMatrix.row(1).head<3>() * w - clipPos.y() * projectionMatrix.row(3).head<3>()) / w2;
+
+            const int baseRow = c.index * 3;
+            Eigen::Matrix<float, 3, -1> dPos3D_dParams(3, numParams);
+            for (int r = 0; r < 3; ++r)
+            {
+                const Eigen::SparseVector<float> row = vertices.Jacobian().Row(baseRow + r);
+                dPos3D_dParams.row(r).setZero();
+                for (Eigen::SparseVector<float>::InnerIterator it(row); it; ++it)
+                {
+                    dPos3D_dParams(r, static_cast<int>(it.index())) = it.value();
+                }
+            }
+
+            jacobian2D->row(constraintIdx * 2 + 0) = constraintWeight * (dScreen_dPos3D.row(0) * dPos3D_dParams);
+            jacobian2D->row(constraintIdx * 2 + 1) = constraintWeight * (dScreen_dPos3D.row(1) * dPos3D_dParams);
+        }
+        ++constraintIdx;
+    }
+
+    if (jacobian2D)
+    {
+        cost.Add(DiffData<float>(residuals2D, std::make_shared<DenseJacobian<float>>(jacobian2D, 0)), 1.0f, tag);
+    }
+    else
+    {
+        cost.Add(DiffData<float>(residuals2D), 1.0f, tag);
+    }
+}
+
+void AddViewport2DConstraints(
+    Cost<float>& cost,
+    const DiffDataMatrix<float, 3, -1>& vertices,
+    const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>* worldMatrices,
+    const Eigen::Matrix<float, -1, -1, Eigen::RowMajor>* worldMatricesJacobian,
+    const std::vector<ViewportConstraints2D>& viewportConstraints2D,
+    const Eigen::VectorXf& vertexMask,
+    const Eigen::VectorXf& jointMask,
+    float weight,
+    int maxVertexIndex = -1)
+{
+    for (size_t viewportIdx = 0; viewportIdx < viewportConstraints2D.size(); ++viewportIdx)
+    {
+        const auto& [projectionMatrix, constraints2D] = viewportConstraints2D[viewportIdx];
+        if (constraints2D.empty() || projectionMatrix.isIdentity())
+        {
+            continue;
+        }
+
+        const std::string viewportSuffix = "_v" + std::to_string(viewportIdx);
+
+        if (worldMatrices && worldMatricesJacobian)
+        {
+            AddViewport2DJointConstraints(
+                cost, *worldMatrices, *worldMatricesJacobian,
+                projectionMatrix, constraints2D, jointMask, weight,
+                "constraints_2d_joints" + viewportSuffix);
+        }
+
+        AddViewport2DVertexConstraints(
+            cost, vertices, projectionMatrix, constraints2D,
+            vertexMask, weight, maxVertexIndex,
+            "constraints_2d_vertices" + viewportSuffix);
+    }
+}
+
+void AddLandmark2DConstraints(
+    Cost<float>& cost,
+    const DiffDataMatrix<float, 3, -1>& vertices,
+    const Eigen::Matrix<float, 3, -1>& normals,
+    const LandmarkConstraints2D<float>* landmarkConstraints,
+    float weight)
+{
+    if (!landmarkConstraints || weight <= 0.0f)
+    {
+        return;
+    }
+    cost.Add(landmarkConstraints->Evaluate(vertices, normals), weight, true);
+}
+	
+void UpdateLandmarkConstraintsConfig(LandmarkConstraints2D<float>* landmarkConstraints, const BodyShapeEditor::SolveConfiguration& options)
+{
+	if (landmarkConstraints)
+	{
+		Configuration currentConfig = landmarkConstraints->GetConfiguration();
+		currentConfig["landmarksWeight"] = options.weights.landmark2D;
+		currentConfig["innerLipWeight"] = options.weights.innerLip;
+		currentConfig["curveResampling"] = options.curveResampling;
+		landmarkConstraints->SetConfiguration(currentConfig);
+	}
+}
+
 } // namespace
 
 struct BodyShapeEditor::State::Private
@@ -726,6 +1075,7 @@ struct BodyShapeEditor::Private
     std::shared_ptr<BodyGeometry<float>> combinedBodyArchetypeRigGeometry;
     std::vector<Eigen::VectorX<std::uint16_t>> jointGroupInputIndices;
     std::vector<Eigen::VectorX<std::uint16_t>> jointGroupOutputIndices;
+    std::vector<Eigen::VectorX<std::uint16_t>> jointGroupLODs;
     std::string ModelVersion;
     std::vector<BodyMeasurement> Constraints;
     std::vector<std::pair<std::vector<std::string>, std::vector<std::string>>> solveSteps;
@@ -1367,6 +1717,8 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
     const auto& keypointCorrespondences = target.keypointCorrespondences;
     const auto& jointCorrespondences = target.jointCorrespondences;
     const auto& viewportConstraints2D = target.viewportConstraints2D;
+    auto* landmarkConstraints2D = target.landmarkConstraints2D.get();
+    UpdateLandmarkConstraintsConfig(landmarkConstraints2D, options);
 
     auto poseGeometry = m->rigGeometry->Clone();
     auto poseLogic = m->poseLogic->Clone();
@@ -1668,256 +2020,18 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
                 cost.Add(std::move(collisionCost), options.weights.collision, "collision");
             }
 
-            if (!keypointCorrespondences.empty())
-            {
-                const int numKeypoints = static_cast<int>(keypointCorrespondences.size());
-                Eigen::VectorXi keypointIndices(numKeypoints);
-                Eigen::Matrix<float, 3, -1> keypointTargets(3, numKeypoints);
-                Vector<float> keypointWeights = Vector<float>::Ones(numKeypoints);
+            AddKeypointConstraints(cost, geometryState->Vertices(), keypointCorrespondences,
+                options.vertexMask, options.weights.keypoint);
 
-                const bool hasMask = options.vertexMask.size() > 0;
-                for (int i = 0; i < numKeypoints; ++i)
-                {
-                    keypointIndices[i] = keypointCorrespondences[i].first;
-                    keypointTargets.col(i) = keypointCorrespondences[i].second;
-                    if (hasMask && keypointIndices[i] < options.vertexMask.size())
-                    {
-                        keypointWeights[i] = options.vertexMask[keypointIndices[i]];
-                    }
-                }
+            AddJointConstraints(cost, geometryState->GetWorldMatrices(), geometryState->GetWorldMatricesJacobian(),
+                jointCorrespondences, options.jointMask, options.weights.joint);
 
-                cost.Add(PointPointConstraintFunction<float, 3>::Evaluate(
-                             geometryState->Vertices(),
-                             keypointIndices,
-                             keypointTargets,
-                             keypointWeights,
-                             options.weights.keypoint),
-                    1.0f, "keypoints");
-            }
+            AddViewport2DConstraints(cost, geometryState->Vertices(),
+                &geometryState->GetWorldMatrices(), &geometryState->GetWorldMatricesJacobian(),
+                viewportConstraints2D, options.vertexMask, options.jointMask, options.weights.constraint2D);
 
-            if (!jointCorrespondences.empty())
-            {
-                const auto& worldMatrices = geometryState->GetWorldMatrices();
-                const auto& worldMatricesJacobian = geometryState->GetWorldMatricesJacobian();
-                const int numJointConstraints = static_cast<int>(jointCorrespondences.size());
-
-                Eigen::VectorXf jointResiduals(numJointConstraints * 3);
-                std::shared_ptr<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>> jointJacobian;
-
-
-                jointJacobian = std::make_shared<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>>(
-                    numJointConstraints * 3, worldMatricesJacobian.cols());
-
-                for (int i = 0; i < numJointConstraints; ++i)
-                {
-                    const int jointIndex = jointCorrespondences[i].first;
-                    if (jointIndex >= 0 && jointIndex < static_cast<int>(worldMatrices.size()))
-                    {
-                        const Eigen::Vector3f jointPos = worldMatrices[jointIndex].translation();
-                        const Eigen::Vector3f targetPos = jointCorrespondences[i].second;
-                        float jointWeight = options.weights.joint;
-                        if (options.jointMask.size() > 0 && jointIndex < static_cast<int>(options.jointMask.size()))
-                        {
-                            jointWeight *= options.jointMask[jointIndex];
-                        }
-                        jointResiduals.segment<3>(i * 3) = jointWeight * (jointPos - targetPos);
-
-                        if (jointJacobian && worldMatricesJacobian.rows() >= (jointIndex + 1) * 12)
-                        {
-                            const int baseRow = jointIndex * 12;
-                            jointJacobian->row(i * 3 + 0) = jointWeight * worldMatricesJacobian.row(baseRow + 9);
-                            jointJacobian->row(i * 3 + 1) = jointWeight * worldMatricesJacobian.row(baseRow + 10);
-                            jointJacobian->row(i * 3 + 2) = jointWeight * worldMatricesJacobian.row(baseRow + 11);
-                        }
-                    }
-                }
-                cost.Add(DiffData<float>(jointResiduals, std::make_shared<DenseJacobian<float>>(jointJacobian, 0)), 1.0f, "joints");
-            }
-
-            // Process 2D constraints from all viewports
-            for (size_t viewportIdx = 0; viewportIdx < viewportConstraints2D.size(); ++viewportIdx)
-            {
-                const auto& [projectionMatrix, constraints2D] = viewportConstraints2D[viewportIdx];
-                if (constraints2D.empty() || projectionMatrix.isIdentity())
-                {
-                    continue;
-                }
-
-                const auto& worldMatrices = geometryState->GetWorldMatrices();
-                const auto& worldMatricesJacobian = geometryState->GetWorldMatricesJacobian();
-                const DiffDataMatrix<float, 3, -1>& vertices = geometryState->Vertices();
-
-                const int numVertices = static_cast<int>(vertices.Cols());
-
-                const std::string viewportSuffix = "_v" + std::to_string(viewportIdx);
-
-                int numJointConstraints = 0;
-                int numVertexConstraints = 0;
-                for (const auto& c : constraints2D)
-                {
-                    if (c.isJoint )
-                    {
-                        if(c.index >= 0 && c.index < static_cast<int>(worldMatrices.size()))
-                        {
-                            ++numJointConstraints;
-                        }
-                    } else {
-                        if(c.index >= 0 && c.index < static_cast<int>(vertices.Cols()))
-                        {
-                            ++numVertexConstraints;
-                        }
-                    }
-                }
-
-                if (numJointConstraints > 0)
-                {
-                    Eigen::VectorXf residuals2D(numJointConstraints * 2);
-                    std::shared_ptr<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>> jacobian2D;
-
-                    const bool hasJointJacobian = worldMatricesJacobian.cols() > 0;
-                    if (hasJointJacobian)
-                    {
-                        jacobian2D = std::make_shared<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>>(
-                            numJointConstraints * 2, worldMatricesJacobian.cols());
-                        jacobian2D->setZero();
-                    }
-
-                    int constraintIdx = 0;
-                    for (const auto& c : constraints2D)
-                    {
-                        if (!c.isJoint || c.index < 0 || c.index >= static_cast<int>(worldMatrices.size()))
-                        {
-                            continue;
-                        }
-
-                        const Eigen::Vector3f pos3D = worldMatrices[c.index].translation();
-
-                        // Project to normalized device coordinates
-                        const Eigen::Vector4f clipPos = projectionMatrix * Eigen::Vector4f(pos3D.x(), pos3D.y(), pos3D.z(), 1.0f);
-                        const float w = clipPos.w();
-                        if (w <= 0.0f)
-                        {
-                            residuals2D.segment<2>(constraintIdx * 2).setZero();
-                            ++constraintIdx;
-                            continue;
-                        }
-
-                        const Eigen::Vector2f screenPos(clipPos.x() / w, clipPos.y() / w);
-                        float weight = c.weight * options.weights.constraint2D;
-                        if (options.jointMask.size() > 0 && c.index < static_cast<int>(options.jointMask.size()))
-                        {
-                            weight *= options.jointMask[c.index];
-                        }
-                        residuals2D.segment<2>(constraintIdx * 2) = weight * (screenPos - c.screenPosition);
-
-                        if (jacobian2D)
-                        {
-                            const float w2 = w * w;
-                            Eigen::Matrix<float, 2, 3> dScreen_dPos3D;
-                            dScreen_dPos3D.row(0) = (projectionMatrix.row(0).head<3>() * w - clipPos.x() * projectionMatrix.row(3).head<3>()) / w2;
-                            dScreen_dPos3D.row(1) = (projectionMatrix.row(1).head<3>() * w - clipPos.y() * projectionMatrix.row(3).head<3>()) / w2;
-
-                            const int baseRow = c.index * 12;
-                            if (worldMatricesJacobian.rows() >= baseRow + 12)
-                            {
-                                Eigen::Matrix<float, 3, -1> dPos3D_dParams(3, worldMatricesJacobian.cols());
-                                dPos3D_dParams.row(0) = worldMatricesJacobian.row(baseRow + 9);
-                                dPos3D_dParams.row(1) = worldMatricesJacobian.row(baseRow + 10);
-                                dPos3D_dParams.row(2) = worldMatricesJacobian.row(baseRow + 11);
-
-                                jacobian2D->row(constraintIdx * 2 + 0) = weight * (dScreen_dPos3D.row(0) * dPos3D_dParams);
-                                jacobian2D->row(constraintIdx * 2 + 1) = weight * (dScreen_dPos3D.row(1) * dPos3D_dParams);
-                            }
-                        }
-                        ++constraintIdx;
-                    }
-
-                    if (jacobian2D)
-                    {
-                        cost.Add(DiffData<float>(residuals2D, std::make_shared<DenseJacobian<float>>(jacobian2D, 0)), 1.0f, "constraints_2d_joints" + viewportSuffix);
-                    }
-                    else
-                    {
-                        cost.Add(DiffData<float>(residuals2D), 1.0f, "constraints_2d_joints" + viewportSuffix);
-                    }
-                }
-
-                if (numVertexConstraints > 0)
-                {
-                    Eigen::VectorXf residuals2D(numVertexConstraints * 2);
-                    std::shared_ptr<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>> jacobian2D;
-
-                    const bool hasVertexJacobian = vertices.HasJacobian();
-                    const int numParams = hasVertexJacobian ? vertices.Jacobian().Cols() : 0;
-                    {
-                        jacobian2D = std::make_shared<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>>(
-                            numVertexConstraints * 2, numParams);
-                        jacobian2D->setZero();
-                    }
-
-                    int constraintIdx = 0;
-                    for (const auto& c : constraints2D)
-                    {
-                        if (c.isJoint || c.index < 0 || c.index >= numVertices)
-                        {
-                            continue;
-                        }
-
-                        const Eigen::Vector3f pos3D = vertices.Matrix().col(c.index);
-
-                        const Eigen::Vector4f clipPos = projectionMatrix * Eigen::Vector4f(pos3D.x(), pos3D.y(), pos3D.z(), 1.0f);
-                        const float w = clipPos.w();
-                        if (w <= 0.0f)
-                        {
-                            residuals2D.segment<2>(constraintIdx * 2).setZero();
-                            ++constraintIdx;
-                            continue;
-                        }
-
-                        const Eigen::Vector2f screenPos(clipPos.x() / w, clipPos.y() / w);
-                        float weight = c.weight * options.weights.constraint2D;
-                        if (options.vertexMask.size() > 0 && c.index < static_cast<int>(options.vertexMask.size()))
-                        {
-                            weight *= options.vertexMask[c.index];
-                        }
-                        residuals2D.segment<2>(constraintIdx * 2) = weight * (screenPos - c.screenPosition);
-
-                        // Compute Jacobian via chain rule: d(screen)/d(params) = d(screen)/d(pos3D) * d(pos3D)/d(params)
-                        if (jacobian2D && hasVertexJacobian)
-                        {
-                            const float w2 = w * w;
-                            Eigen::Matrix<float, 2, 3> dScreen_dPos3D;
-                            dScreen_dPos3D.row(0) = (projectionMatrix.row(0).head<3>() * w - clipPos.x() * projectionMatrix.row(3).head<3>()) / w2;
-                            dScreen_dPos3D.row(1) = (projectionMatrix.row(1).head<3>() * w - clipPos.y() * projectionMatrix.row(3).head<3>()) / w2;
-
-                            const int baseRow = c.index * 3;
-                            Eigen::Matrix<float, 3, -1> dPos3D_dParams(3, numParams);
-                            for (int r = 0; r < 3; ++r)
-                            {
-                                const Eigen::SparseVector<float> row = vertices.Jacobian().Row(baseRow + r);
-                                dPos3D_dParams.row(r).setZero();
-                                for (Eigen::SparseVector<float>::InnerIterator it(row); it; ++it)
-                                {
-                                    dPos3D_dParams(r, it.index()) = it.value();
-                                }
-                            }
-
-                            jacobian2D->row(constraintIdx * 2 + 0) = weight * (dScreen_dPos3D.row(0) * dPos3D_dParams);
-                            jacobian2D->row(constraintIdx * 2 + 1) = weight * (dScreen_dPos3D.row(1) * dPos3D_dParams);
-                        }
-                        ++constraintIdx;
-                    }
-
-                    if (jacobian2D)
-                    {
-                        cost.Add(DiffData<float>(residuals2D, std::make_shared<DenseJacobian<float>>(jacobian2D, 0)), 1.0f, "constraints_2d_vertices" + viewportSuffix);
-                    }
-                    else
-                    {
-                        cost.Add(DiffData<float>(residuals2D), 1.0f, "constraints_2d_vertices" + viewportSuffix);
-                    }
-                }
-            }
+            AddLandmark2DConstraints(cost, geometryState->Vertices(),
+                poseGeometryMesh.VertexNormals(), landmarkConstraints2D, options.weights.landmark2D);
 
             cost.Add(gwm * guiControls, 1.0f, "gui_regularization", false);
 
@@ -2001,6 +2115,8 @@ void BodyShapeEditor::SolveFace(
     const Mesh<float>& targetMesh = *target.targetMesh;
     const auto& keypointCorrespondences = target.keypointCorrespondences;
     const auto& viewportConstraints2D = target.viewportConstraints2D;
+    auto* landmarkConstraints2D = target.landmarkConstraints2D.get();
+	UpdateLandmarkConstraintsConfig(landmarkConstraints2D, options);
 
     std::unique_ptr<ICPConstraints<float>> icpConstraints;
     if (options.useICP)
@@ -2041,7 +2157,56 @@ void BodyShapeEditor::SolveFace(
     {
         icpConstraints->SetupCorrespondences(currentMesh.Vertices(), currentMesh.VertexNormals());
     }
-    
+
+    const bool useFaceBending = options.face.bending > 0.0f;
+    const bool useFaceLaplacian = options.face.laplacian > 0.0f;
+    const bool useSeamLaplacian = options.face.seamLaplacian > 0.0f;
+
+    TriangleBending<float> faceBending;
+    VertexLaplacian<float> faceLaplacian;
+    VertexLaplacian<float> seamLaplacian;
+    if (useFaceBending || useFaceLaplacian || useSeamLaplacian)
+    {
+        const auto& allTriangles = m->meshTriangles[0];
+        std::vector<Eigen::Vector3i> faceTriList;
+        for (int i = 0; i < allTriangles.cols(); ++i)
+        {
+            const auto& tri = allTriangles.col(i);
+            if (tri[0] < m->numFaceVertices && tri[1] < m->numFaceVertices && tri[2] < m->numFaceVertices)
+            {
+                faceTriList.push_back(tri);
+            }
+        }
+        Eigen::Matrix<int, 3, -1> faceTriangles(3, faceTriList.size());
+        for (int i = 0; i < static_cast<int>(faceTriList.size()); ++i)
+        {
+            faceTriangles.col(i) = faceTriList[i];
+        }
+
+        const Eigen::Matrix<float, 3, -1>& baseVerts = m->facePatchBlendModel->BaseVertices();
+        if (useFaceBending)
+        {
+            faceBending.SetTopology(faceTriangles);
+            faceBending.SetRestPose(baseVerts);
+        }
+        if (useFaceLaplacian)
+        {
+            Mesh<float> faceMesh;
+            faceMesh.SetTriangles(faceTriangles);
+            faceMesh.SetVertices(baseVerts);
+            faceMesh.Triangulate();
+            faceLaplacian.SetRestPose(faceMesh);
+        }
+        if (useSeamLaplacian)
+        {
+            Mesh<float> fullMesh;
+            fullMesh.SetTriangles(allTriangles);
+            fullMesh.SetVertices(bodySkinnedVertices);
+            fullMesh.Triangulate();
+            seamLaplacian.SetRestPose(fullMesh);
+        }
+    }
+
     int iteration = 0;
     std::function<Cost<float>(Context<float>*)> faceCostFunction = [&](Context<float>* context)
     {
@@ -2092,132 +2257,31 @@ void BodyShapeEditor::SolveFace(
             cost.Add(std::move(icpCost), 1.0f);
         }
 
-        // Keypoint constraints for face vertices
-        if (!keypointCorrespondences.empty() && options.weights.keypoint > 0.0f)
+        AddKeypointConstraints(cost, finalVerticesDiff, keypointCorrespondences,
+            Eigen::VectorXf(), options.weights.keypoint, m->numFaceVertices, "face_keypoints");
+
+        AddViewport2DConstraints(cost, finalVerticesDiff, nullptr, nullptr,
+            viewportConstraints2D, Eigen::VectorXf(), Eigen::VectorXf(),
+            options.weights.constraint2D, m->numFaceVertices);
+
+        AddLandmark2DConstraints(cost, finalVerticesDiff,
+            currentMesh.VertexNormals(), landmarkConstraints2D, options.weights.landmark2D);
+
+        if (useFaceBending)
         {
-            std::vector<std::pair<int, Eigen::Vector3f>> faceKeypoints;
-            for (const auto& kp : keypointCorrespondences)
-            {
-                if (kp.first < m->numFaceVertices)
-                {
-                    faceKeypoints.push_back(kp);
-                }
-            }
-
-            if (!faceKeypoints.empty())
-            {
-                const int numFaceKp = static_cast<int>(faceKeypoints.size());
-                Eigen::VectorXi faceKeypointIndices(numFaceKp);
-                Eigen::Matrix<float, 3, -1> faceKeypointTargets(3, numFaceKp);
-                Vector<float> faceKeypointWeights = Vector<float>::Ones(numFaceKp);
-
-                for (int i = 0; i < numFaceKp; ++i)
-                {
-                    faceKeypointIndices[i] = faceKeypoints[i].first;
-                    faceKeypointTargets.col(i) = faceKeypoints[i].second;
-                }
-
-                cost.Add(PointPointConstraintFunction<float, 3>::Evaluate(
-                             finalVerticesDiff,
-                             faceKeypointIndices,
-                             faceKeypointTargets,
-                             faceKeypointWeights,
-                             options.weights.keypoint),
-                    1.0f, "face_keypoints");
-            }
+            cost.Add(faceBending.EvaluateDihedral(faceVertices, options.face.bending), 1.0f, "face_bending");
         }
-
-        // 2D constraints for face vertices
-        for (size_t viewportIdx = 0; viewportIdx < viewportConstraints2D.size(); ++viewportIdx)
+        if (useFaceLaplacian)
         {
-            const auto& [projectionMatrix, constraints2D] = viewportConstraints2D[viewportIdx];
-            if (constraints2D.empty() || projectionMatrix.isIdentity())
-            {
-                continue;
-            }
-
-            // Count face vertex constraints
-            int numFaceVertexConstraints = 0;
-            for (const auto& c : constraints2D)
-            {
-                if (!c.isJoint && c.index >= 0 && c.index < m->numFaceVertices)
-                {
-                    ++numFaceVertexConstraints;
-                }
-            }
-
-            if (numFaceVertexConstraints > 0)
-            {
-                Eigen::VectorXf residuals2D(numFaceVertexConstraints * 2);
-                std::shared_ptr<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>> jacobian2D;
-
-                const bool hasVertexJacobian = finalVerticesDiff.HasJacobian();
-                const int numParams = hasVertexJacobian ? finalVerticesDiff.Jacobian().Cols() : 0;
-                if (hasVertexJacobian)
-                {
-                    jacobian2D = std::make_shared<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>>(
-                        numFaceVertexConstraints * 2, numParams);
-                    jacobian2D->setZero();
-                }
-
-                int constraintIdx = 0;
-                for (const auto& c : constraints2D)
-                {
-                    if (c.isJoint || c.index < 0 || c.index >= m->numFaceVertices)
-                    {
-                        continue;
-                    }
-
-                    const Eigen::Vector3f pos3D = finalVerticesDiff.Matrix().col(c.index);
-
-                    const Eigen::Vector4f clipPos = projectionMatrix * Eigen::Vector4f(pos3D.x(), pos3D.y(), pos3D.z(), 1.0f);
-                    const float w = clipPos.w();
-                    if (w <= 0.0f)
-                    {
-                        residuals2D.segment<2>(constraintIdx * 2).setZero();
-                        ++constraintIdx;
-                        continue;
-                    }
-
-                    const Eigen::Vector2f screenPos(clipPos.x() / w, clipPos.y() / w);
-                    const float weight = c.weight * options.weights.constraint2D;
-                    residuals2D.segment<2>(constraintIdx * 2) = weight * (screenPos - c.screenPosition);
-
-                    if (jacobian2D && hasVertexJacobian)
-                    {
-                        const float w2 = w * w;
-                        Eigen::Matrix<float, 2, 3> dScreen_dPos3D;
-                        dScreen_dPos3D.row(0) = (projectionMatrix.row(0).head<3>() * w - clipPos.x() * projectionMatrix.row(3).head<3>()) / w2;
-                        dScreen_dPos3D.row(1) = (projectionMatrix.row(1).head<3>() * w - clipPos.y() * projectionMatrix.row(3).head<3>()) / w2;
-
-                        const int baseRow = c.index * 3;
-                        Eigen::Matrix<float, 3, -1> dPos3D_dParams(3, numParams);
-                        for (int r = 0; r < 3; ++r)
-                        {
-                            const Eigen::SparseVector<float> row = finalVerticesDiff.Jacobian().Row(baseRow + r);
-                            dPos3D_dParams.row(r).setZero();
-                            for (Eigen::SparseVector<float>::InnerIterator it(row); it; ++it)
-                            {
-                                dPos3D_dParams(r, static_cast<int>(it.index())) = it.value();
-                            }
-                        }
-
-                        jacobian2D->row(constraintIdx * 2 + 0) = weight * (dScreen_dPos3D.row(0) * dPos3D_dParams);
-                        jacobian2D->row(constraintIdx * 2 + 1) = weight * (dScreen_dPos3D.row(1) * dPos3D_dParams);
-                    }
-                    ++constraintIdx;
-                }
-
-                const std::string viewportSuffix = "_v" + std::to_string(viewportIdx);
-                if (jacobian2D)
-                {
-                    cost.Add(DiffData<float>(residuals2D, std::make_shared<DenseJacobian<float>>(jacobian2D, 0)), 1.0f, "face_2d" + viewportSuffix);
-                }
-                else
-                {
-                    cost.Add(DiffData<float>(residuals2D), 1.0f, "face_2d" + viewportSuffix);
-                }
-            }
+            Eigen::Matrix<float, 3, -1> offsetMatrix = faceVertices.Matrix() - baseVertices;
+            DiffDataMatrix<float, 3, -1> faceOffsets(offsetMatrix, faceVertices.JacobianPtr());
+            cost.Add(faceLaplacian.EvaluateLaplacianOnOffsets(faceOffsets, options.face.laplacian), 1.0f, "face_laplacian");
+        }
+        if (useSeamLaplacian)
+        {
+            Eigen::Matrix<float, 3, -1> fullOffsetMatrix = finalVertices - bodySkinnedVertices;
+            DiffDataMatrix<float, 3, -1> fullOffsets(fullOffsetMatrix, finalVerticesDiff.JacobianPtr());
+            cost.Add(seamLaplacian.EvaluateLaplacianOnOffsets(fullOffsets, options.face.seamLaplacian), 1.0f, "seam_laplacian");
         }
 
         // Neck seam constraint
@@ -2267,6 +2331,7 @@ bool BodyShapeEditor::SaveSolverConfiguration(const SolveConfiguration& config, 
         weights.Insert("keypoint", JsonElement(config.weights.keypoint));
         weights.Insert("joint", JsonElement(config.weights.joint));
         weights.Insert("constraint2D", JsonElement(config.weights.constraint2D));
+        weights.Insert("landmark2D", JsonElement(config.weights.landmark2D));
         weights.Insert("collision", JsonElement(config.weights.collision));
 
         JsonElement regularization(JsonElement::JsonType::Object);
@@ -2282,6 +2347,7 @@ bool BodyShapeEditor::SaveSolverConfiguration(const SolveConfiguration& config, 
         refinement.Insert("laplacian", JsonElement(config.refinement.laplacian));
         refinement.Insert("bending", JsonElement(config.refinement.bending));
         refinement.Insert("strain", JsonElement(config.refinement.strain));
+        refinement.Insert("vertexWeight", JsonElement(config.refinement.vertexWeight));
         refinement.Insert("vertexIterations", JsonElement(config.refinement.vertexIterations));
         refinement.Insert("vertexReg", JsonElement(config.refinement.vertexReg));
         refinement.Insert("vertexEpsilon", JsonElement(config.refinement.vertexEpsilon));
@@ -2305,6 +2371,9 @@ bool BodyShapeEditor::SaveSolverConfiguration(const SolveConfiguration& config, 
         JsonElement faceSettings(JsonElement::JsonType::Object);
         faceSettings.Insert("modelRegularization", JsonElement(config.face.modelRegularization));
         faceSettings.Insert("patchSmoothness", JsonElement(config.face.patchSmoothness));
+        faceSettings.Insert("laplacian", JsonElement(config.face.laplacian));
+        faceSettings.Insert("bending", JsonElement(config.face.bending));
+        faceSettings.Insert("seamLaplacian", JsonElement(config.face.seamLaplacian));
         faceSettings.Insert("iterations", JsonElement(config.face.iterations));
         json.Insert("face", std::move(faceSettings));
 
@@ -2351,6 +2420,7 @@ bool BodyShapeEditor::LoadSolverConfiguration(SolveConfiguration& config, const 
             if (weights.Contains("keypoint")) config.weights.keypoint = weights["keypoint"].Get<float>();
             if (weights.Contains("joint")) config.weights.joint = weights["joint"].Get<float>();
             if (weights.Contains("constraint2D")) config.weights.constraint2D = weights["constraint2D"].Get<float>();
+            if (weights.Contains("landmark2D")) config.weights.landmark2D = weights["landmark2D"].Get<float>();
             if (weights.Contains("collision")) config.weights.collision = weights["collision"].Get<float>();
 
             if (weights.Contains("laplacian")) config.refinement.laplacian = weights["laplacian"].Get<float>();
@@ -2373,6 +2443,7 @@ bool BodyShapeEditor::LoadSolverConfiguration(SolveConfiguration& config, const 
             if (refinement.Contains("laplacian")) config.refinement.laplacian = refinement["laplacian"].Get<float>();
             if (refinement.Contains("bending")) config.refinement.bending = refinement["bending"].Get<float>();
             if (refinement.Contains("strain")) config.refinement.strain = refinement["strain"].Get<float>();
+            if (refinement.Contains("vertexWeight")) config.refinement.vertexWeight = refinement["vertexWeight"].Get<float>();
             if (refinement.Contains("vertexIterations")) config.refinement.vertexIterations = refinement["vertexIterations"].Get<int>();
             if (refinement.Contains("vertexReg")) config.refinement.vertexReg = refinement["vertexReg"].Get<float>();
             if (refinement.Contains("vertexEpsilon")) config.refinement.vertexEpsilon = refinement["vertexEpsilon"].Get<float>();
@@ -2398,6 +2469,9 @@ bool BodyShapeEditor::LoadSolverConfiguration(SolveConfiguration& config, const 
             const JsonElement& face = json["face"];
             if (face.Contains("modelRegularization")) config.face.modelRegularization = face["modelRegularization"].Get<float>();
             if (face.Contains("patchSmoothness")) config.face.patchSmoothness = face["patchSmoothness"].Get<float>();
+            if (face.Contains("laplacian")) config.face.laplacian = face["laplacian"].Get<float>();
+            if (face.Contains("bending")) config.face.bending = face["bending"].Get<float>();
+            if (face.Contains("seamLaplacian")) config.face.seamLaplacian = face["seamLaplacian"].Get<float>();
             if (face.Contains("iterations")) config.face.iterations = face["iterations"].Get<int>();
         }
 
@@ -2743,6 +2817,11 @@ void BodyShapeEditor::RefineVertices(
                     solveConfig.vertexMask.size(), numVertices);
     }
 
+    const auto& keypointCorrespondences = target.keypointCorrespondences;
+    const auto& viewportConstraints2D = target.viewportConstraints2D;
+    auto* landmarkConstraints2D = target.landmarkConstraints2D.get();
+	UpdateLandmarkConstraintsConfig(landmarkConstraints2D, solveConfig);
+
     std::function<Cost<float>(Context<float>*)> vertexCostFunction = [&](Context<float>* ctx)
     {
         Cost<float> cost;
@@ -2760,8 +2839,18 @@ void BodyShapeEditor::RefineVertices(
                      allIndices,
                      initialTargetPositions,
                      fitWeights,
-                     0.5f),
+                     refinementSettings.vertexWeight),
                 1.0f, "vertex_correspondence");
+
+        AddKeypointConstraints(cost, deformedVertices, keypointCorrespondences,
+            solveConfig.vertexMask, solveConfig.weights.keypoint);
+
+        AddViewport2DConstraints(cost, deformedVertices, nullptr, nullptr,
+            viewportConstraints2D, solveConfig.vertexMask, Eigen::VectorXf(),
+            solveConfig.weights.constraint2D);
+
+        AddLandmark2DConstraints(cost, deformedVertices,
+            poseGeometryMesh.VertexNormals(), landmarkConstraints2D, solveConfig.weights.landmark2D);
 
         cost.Add(vertexDefModel.EvaluateModelConstraints(ctx), 1.0f);
 
@@ -2969,6 +3058,7 @@ void BodyShapeEditor::Init(std::shared_ptr<BodyLogic<float>> bodyLogic,
     {
         m->jointGroupInputIndices = CombinedBodyRigLogic->GetJointGroupInputIndices();
         m->jointGroupOutputIndices = CombinedBodyRigLogic->GetJointGroupOutputIndices();
+        m->jointGroupLODs = CombinedBodyRigLogic->GetJointGroupLODs();
     }
 
     m->localIndices.clear();
@@ -3779,7 +3869,7 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
         if (state->m->ModelVersion != m->ModelVersion)
         {
             FitToTargetOptions options;
-            auto previousPCA = state->m->GuiControls;
+        	auto previousPCA = state->m->GuiControls;
             SolveForTemplateMesh(*state, vertices, options);
             SetNeutralMesh(*state, vertices);
             SetNeutralJointsTranslations(*state, jointPositions);
@@ -4254,8 +4344,11 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
         auto rbfMatrix = m->rbfPCA.calculateResult(State.m->GuiControls(m->globalIndices));
         for (std::uint16_t jg = 0; jg < m->jointGroupInputIndices.size(); ++jg)
         {
+            assert(jg < m->jointGroupOutputIndices.size());
+            assert(jg < m->jointGroupLODs.size());
             const auto& inputIndices = m->jointGroupInputIndices[jg];
             const auto& outputIndices = m->jointGroupOutputIndices[jg];
+            const auto& lods = m->jointGroupLODs[jg];
             std::vector<float> values;
             values.reserve(inputIndices.size() * outputIndices.size());
             for (const auto oi : outputIndices)
@@ -4270,6 +4363,9 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
                 }
             }
             InOutDnaWriter->setJointGroupValues(jg, values.data(), static_cast<std::uint32_t>(values.size()));
+            InOutDnaWriter->setJointGroupInputIndices(jg, inputIndices.data(), static_cast<std::uint16_t>(inputIndices.size()));
+            InOutDnaWriter->setJointGroupOutputIndices(jg, outputIndices.data(), static_cast<std::uint16_t>(outputIndices.size()));
+            InOutDnaWriter->setJointGroupLODs(jg, lods.data(), static_cast<std::uint16_t>(lods.size()));
         }
     }
 }

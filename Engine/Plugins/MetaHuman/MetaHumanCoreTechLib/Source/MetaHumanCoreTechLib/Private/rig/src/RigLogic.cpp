@@ -1902,6 +1902,12 @@ const std::vector<Eigen::VectorX<std::uint16_t>>& RigLogic<T>::GetJointGroupOutp
 }
 
 template <typename T>
+const std::vector<Eigen::VectorX<std::uint16_t>>& RigLogic<T>::GetJointGroupLODs() const
+{
+    return m->jointGroupOutputRowsPerLOD;
+}
+
+template <typename T>
 void RigLogic<T>::SaveJointDeltas(dna::Writer* writer) const
 {
     if (!writer)

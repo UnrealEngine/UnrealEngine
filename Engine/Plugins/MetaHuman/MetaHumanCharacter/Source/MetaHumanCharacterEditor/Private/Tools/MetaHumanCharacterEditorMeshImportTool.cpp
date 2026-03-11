@@ -273,7 +273,7 @@ FMetaHumanCharacterTargetMeshKey UMetaHumanCharacterEditorMeshImportToolProperti
 void UMetaHumanCharacterEditorMeshImportToolProperties::TrackFace()
 {
 	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
-	if (!OwnerTool->ContourMechanic->TrackFaceInCurrentView())
+	if (!OwnerTool->ContourMechanic->TrackFaceInCurrentView(MeshOffset))
 	{
 		DisplayError(LOCTEXT("FailedToTrackFaceLandmarks", "Failed to Track Face Contour Landmarks"));
 	}
@@ -411,6 +411,11 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 	constexpr bool bEstimateJointsFromMesh = false;
 	TArray<float> StartingHeadModelCoefficients;
 	UMetaHumanCharacterEditorSubsystem::Get()->GetFaceModelCoefficients(MetaHumanCharacter, StartingHeadModelCoefficients);
+	
+	FMinimalViewInfo CameraViewInfo;
+	FIntPoint ImageSize;
+	TMap<FString, FTrackingPoints> CurveTrackingPoints;
+	OwnerTool->ContourMechanic->GetTrackingResults(CameraViewInfo, ImageSize, CurveTrackingPoints);
 		
 	TMap<int32, FVector3f> KeyPointCorrespondences = GetKeyPointCorrespondencesFromCharacter();
 	FConformTargetParams ConformTargetParams{
@@ -419,6 +424,8 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 		.BodyVertexIndices = TargetBodyVertexIndices,
 		.BodyJointRotations = TargetBodyJointRotations,
 		.KeyPointTargets = KeyPointCorrespondences,
+		.CameraViewInfo = CameraViewInfo,
+		.ImageSize = ImageSize,
 		.bEstimateBodyJointsFromMesh = bEstimateJointsFromMesh,
 		.HeadVertices = TargetHeadVertices,
 		.HeadVertexIndices = TargetHeadVertexIndices,
@@ -426,6 +433,9 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 		.bAutoSolve = bIsAutoSolve,
 		.BodyConformSolveSettings = BodySolveSettings
 	};
+	
+
+	ConformTargetParams.CurveTrackingPoints = CurveTrackingPoints;
 	
 	if (bDisableBodySolve)
 	{

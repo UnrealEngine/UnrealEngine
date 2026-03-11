@@ -21,13 +21,6 @@ MultiCameraSetup<float> ScaledCameras(const MultiCameraSetup<float>& cameras, fl
 
 std::vector<MultiCameraSetup<float>> ScaledCamerasPerFrame(const MultiCameraSetup<float>& cameras, const std::vector<float>& scales);
 
-std::shared_ptr<const LandmarkInstance<float, 2>> CreateLandmarkInstanceForCamera(const std::map<std::string, FaceTrackingLandmarkData>& perCameraLandmarkData,
-                                                                                  const std::map<std::string, std::vector<std::string>>& curvesToMerge,
-                                                                                  const MetaShapeCamera<float>& camera);
-
-std::shared_ptr<const LandmarkInstance<float, 3>> Create3dLandmarkInstance(const std::map<std::string, const FaceTrackingLandmarkData>& landmarkData,
-                                                                           const std::map<std::string, std::vector<std::string>>& curvesToMerge);
-
 std::pair<std::vector<Eigen::VectorX<float>>, std::vector<std::shared_ptr<const Mesh<float>>>> CollectDepthmapsAsMeshes(
     const std::vector<std::shared_ptr<FrameInputData>>& frameData);
 

@@ -5522,7 +5522,9 @@ TObjectPtr<UPhysicsAsset> UMetaHumanCharacterEditorSubsystem::CreatePhysicsAsset
 	TObjectPtr<UPhysicsAsset> PhysicsArchetype = FMetaHumanCharacterSkelMeshUtils::GetBodyArchetypePhysicsAsset(InCharacter->TemplateType);
 	TObjectPtr<UPhysicsAsset> PhysicsAsset = DuplicateObject(PhysicsArchetype, InOuter, AssetName);
 
-	UpdatePhysicsAssetFromBodyState(PhysicsAsset, InBodyState);
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MakeShared<FMetaHumanCharacterBodyIdentity::FState>(*InBodyState);
+	BodyState->SetEvaluatePose(false);
+	UpdatePhysicsAssetFromBodyState(PhysicsAsset, BodyState.ToSharedRef());
 	return PhysicsAsset;
 }
 

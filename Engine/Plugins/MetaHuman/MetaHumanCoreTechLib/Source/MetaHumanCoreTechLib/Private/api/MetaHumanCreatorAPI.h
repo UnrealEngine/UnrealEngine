@@ -26,6 +26,7 @@ class BoundedIOStream;
 namespace TITAN_NAMESPACE
 {
 template <class T> class PatchBlendModel;
+template <class T> class MeshLandmarks;
 }
 
 namespace TITAN_API_NAMESPACE
@@ -87,6 +88,9 @@ public:
 
     //! @returns the face-only PatchBlendModel (reduced to face mesh vertices only, no teeth/eyes)
     std::shared_ptr<TITAN_NAMESPACE::PatchBlendModel<float>> TITAN_API GetFacePatchBlendModel() const;
+	
+	//! @returns the landmarks used for face landmark tracking 
+    std::shared_ptr<TITAN_NAMESPACE::MeshLandmarks<float>> TITAN_API GetFaceTrackingLandmarks() const;
 
     bool TITAN_API Evaluate(const State& State, float* OutVertices) const;
 

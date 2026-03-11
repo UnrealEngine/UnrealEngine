@@ -3,6 +3,7 @@
 #include "MetaHumanCreatorBodyAPI.h"
 #include "resourceloader/MetaHumanFileResourceLoader.h"
 #include "resourceloader/MetaHumanResourceLoaderHub.h"
+#include "Internals/LandmarkInstanceUtils.h"
 #include <Common.h>
 
 #include <bodyshapeeditor/BodyShapeEditor.h>
@@ -10,9 +11,12 @@
 #include <rig/RigGeometry.h>
 #include <rig/CombinedBodyJointLodMapping.h>
 #include <dna/BinaryStreamWriter.h>
+#include <nls/geometry/MetaShapeCamera.h>
 #include <nrr/MeshLandmarks.h>
 #include <nrr/PatchBlendModel.h>
 #include <nrr/VertexWeights.h>
+#include <nrr/landmarks/LandmarkConstraints2D.h>
+#include <nrr/landmarks/LandmarkInstance.h>
 #include <carbon/io/JsonIO.h>
 #include <carbon/io/Utils.h>
 #include <carbon/utils/StringUtils.h>
@@ -51,6 +55,8 @@ struct MetaHumanCreatorBodyAPI::Private
 	std::map<std::string, VertexWeights<float>> maskPresets;
 
     std::map<std::string, std::vector<PhysicsVolumeDefinition>> physicsBodiesVolumes;
+	
+	std::shared_ptr<MeshLandmarks<float>> faceTrackingLandmarks;
     
     mutable struct MeshQuery
     {
@@ -118,7 +124,7 @@ static std::vector<int> LoadRegionVertexIndices(const std::string& RegionLandmar
 
     return vertexIndices;
 }
-
+	
 static bool LoadJsonMask(VertexWeights<float>& output, const JsonElement& masksJson, const std::string& maskName, int numVertices)
 {
     if (masksJson.Contains(maskName))
@@ -240,6 +246,7 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
     const std::string& RegionLandmarksPath,
     const std::string& PipelinePresetsPath,
     std::shared_ptr<PatchBlendModel<float>> FacePatchBlendModel,
+    std::shared_ptr<MeshLandmarks<float>> FaceTrackingLandmarks,
     int numThreads)
 {
     try
@@ -318,6 +325,7 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
         std::sort(APIInstance->m->presetNames.begin(), APIInstance->m->presetNames.end());
 
         APIInstance->SetFacePatchBlendModel(FacePatchBlendModel);
+    	APIInstance->m->faceTrackingLandmarks = FaceTrackingLandmarks;
     	
     	APIInstance->m->pipelinePresetsJsonFilepath = PipelinePresetsPath;
     	const JsonElement pipelinePresetsJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(PipelinePresetsPath);
@@ -981,6 +989,7 @@ BodyShapeEditor::SolveConfiguration SolveOptionToBSESolveConfig(const MetaHumanC
     bseSolveConfiguration.weights.regularization.shapeControls = options.regularizationLocalControls;
     bseSolveConfiguration.weights.regularization.proportionsControls = options.regularizationLocalControls;
     bseSolveConfiguration.weights.regularization.pose = options.regularizationPose;
+	bseSolveConfiguration.weights.landmark2D = options.icpLandmarksWeight;
     bseSolveConfiguration.iterations = options.iterations;
     bseSolveConfiguration.innerIterations = options.innerIterations;
     bseSolveConfiguration.minIterations = options.minIterations;
@@ -996,12 +1005,32 @@ BodyShapeEditor::SolveConfiguration SolveOptionToBSESolveConfig(const MetaHumanC
     return bseSolveConfiguration;
 }
 
+std::shared_ptr<LandmarkConstraints2D<float>> CreateLandmarkConstraints2D(const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks, const MetaShapeCamera<float>& camera, const MeshLandmarks<float>* meshLandmarks)
+{
+    if (meshLandmarks)
+    {
+        std::shared_ptr<LandmarkConstraints2D<float>> landmarkConstraint = std::make_shared<LandmarkConstraints2D<float>>();
+
+        std::shared_ptr<const LandmarkInstance<float, 2>> landmarkInstance = CreateLandmarkInstanceForCamera(faceLandmarks, {}, camera);
+        std::pair<TITAN_NAMESPACE::LandmarkInstance<float, 2>, Camera<float>> targetLandmarks;
+        targetLandmarks.first = *landmarkInstance;
+        targetLandmarks.second = Camera(camera);
+
+        landmarkConstraint->SetMeshLandmarks(*meshLandmarks);
+        landmarkConstraint->SetTargetLandmarks({targetLandmarks});
+        return landmarkConstraint;
+    }
+    return nullptr;
+}
+
 bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
        const ArbitraryFitSolveOptions& options,
        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
        const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
        av::ConstArrayView<float> jointRotations,
        const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
+       const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
+       const MetaShapeCamera<float>& cameraView,
        IterationFunc iterationFunc) const
 {
     try
@@ -1031,6 +1060,7 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
     	}
         solveTarget.targetMesh = TargetMesh;
         solveTarget.keypointCorrespondences = keyPointCorrespondences;
+    	solveTarget.landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
 
         BodyShapeEditor::SolveConfiguration bseSolveConfiguration = SolveOptionToBSESolveConfig(options);
 
@@ -1050,35 +1080,7 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
     			return false;
     		}
     	}
-    	
-   //  	std::vector<BodyShapeEditor::SolveStep> pipelineToRun;
-   //  	if (!options.pipelineOverride.empty()) 
-   //  	{
-   //  		if (m->pipelines.contains(options.pipelineOverride))
-   //  		{
-   //  			pipelineToRun = m->pipelines[options.pipelineOverride];
-   //  		}
-   //  		else
-   //  		{
-   //  			LOG_ERROR("Failed to find pipeline override {}", options.pipelineOverride);
-   //  			return false;
-   //  		}
-   //  	}
-   //  	else
-   //  	{
-   //  		pipelineToRun = m->pipelines["default"];
-   //  	}
-   //  	
-   //  	m->ptr.RunPipeline(*newState,
-			// solveTarget,
-			// bseSolveConfiguration,
-			// pipelineToRun,
-			// m->solverConfigPresets,
-			// m->maskPresets,
-			// m->controlGroups,
-			// iterationBodyCallback);
-        
-
+  
 		m->ptr.SolveForArbitraryMeshWithICP(*newState,
 			solveTarget,
 			bseSolveConfiguration,
@@ -1106,6 +1108,8 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
        const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
        const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
+       const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
+	   const MetaShapeCamera<float>& cameraView,
        IterationFunc iterationFunc) const
 {
     try
@@ -1131,6 +1135,7 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
         SolveTarget solveTarget;
         solveTarget.targetMesh = TargetMesh;
         solveTarget.keypointCorrespondences = keyPointCorrespondences;
+    	solveTarget.landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
 
         BodyShapeEditor::SolveConfiguration bseSolveConfiguration = SolveOptionToBSESolveConfig(options);
 
@@ -1174,7 +1179,9 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
 bool MetaHumanCreatorBodyAPI::RefineVertices(State& state, 
     const RefinementSettings& refinementSettings,
     const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, 
-    const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices) const
+    const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
+    const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
+	const MetaShapeCamera<float>& cameraView) const
 {
     try
     {
@@ -1196,6 +1203,7 @@ bool MetaHumanCreatorBodyAPI::RefineVertices(State& state,
 
         SolveTarget solveTarget;
         solveTarget.targetMesh = TargetMesh;
+    	solveTarget.landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
 
         auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
         m->ptr.RefineVertices(*newState, solveTarget, solveConfig);
@@ -1216,6 +1224,8 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
        const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
        const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
+       const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
+	   const MetaShapeCamera<float>& cameraView,
        IterationFunc iterationFunc) const
 {
     try
@@ -1250,6 +1260,7 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
     	}
         solveTarget.targetMesh = TargetMesh;
         solveTarget.keypointCorrespondences = keyPointCorrespondences;
+    	solveTarget.landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
 
         BodyShapeEditor::SolveConfiguration bseSolveConfiguration = SolveOptionToBSESolveConfig(options);
 

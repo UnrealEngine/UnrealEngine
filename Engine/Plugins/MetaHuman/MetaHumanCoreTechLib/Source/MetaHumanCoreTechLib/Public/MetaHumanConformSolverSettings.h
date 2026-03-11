@@ -31,6 +31,9 @@ struct FBodyConformSolveSettings
 
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
 	float IcpKeyPointWeight = 1.0f;
+	
+	UPROPERTY(EditAnywhere, Category = "Body Solve")
+	float IcpLandmarksWeight = 0.1f;
 
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
 	float IcpSearchTolerance = 20.0f;

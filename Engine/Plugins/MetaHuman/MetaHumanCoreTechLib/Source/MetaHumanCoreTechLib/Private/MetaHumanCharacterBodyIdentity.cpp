@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCharacterBodyIdentity.h"
+#include "MetaHumanCharacterIdentity.h"
 #include "MetaHumanCoreTechLibGlobals.h"
-
 #include "MetaHumanCreatorBodyAPI.h"
+#include "MetaHumanCreatorAPI.h"
+#include "MetaHumanConformTargetParams.h"
 #include "MetaHumanCommonDataUtils.h"
 #include "terse/archives/binary/InputArchive.h"
 #include "terse/archives/binary/OutputArchive.h"
 #include <nls/math/Math.h>
+#include <nls/geometry/MetaShapeCamera.h>
 #include <rig/BodyGeometry.h>
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -16,13 +19,10 @@
 #include "Serialization/JsonSerializer.h"
 #include "dna/Reader.h"
 #include "MetaHumanRigEvaluatedState.h"
+#include "Kismet/GameplayStatics.h"
 
 #include <string>
 #include <vector>
-
-#include "MetaHumanCharacterIdentity.h"
-#include "MetaHumanConformTargetParams.h"
-#include "MetaHumanCreatorAPI.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacterBodyIdentity)
 
@@ -65,6 +65,115 @@ namespace UE::MetaHuman
 		return Eigen::Map<const Eigen::Matrix3Xi>((const int*)InVertexIndices.GetData(), 3, InVertexIndices.Num() / 3);
 	}
 	
+	TITAN_NAMESPACE::MetaShapeCamera<float> GetMetaShapeCamera(
+	  const FMinimalViewInfo& InViewInfo,
+	  const FIntPoint& InImageSize,
+	  const FString& InCameraName)
+	{
+		using namespace TITAN_NAMESPACE;
+
+		MetaShapeCamera<float> MetaShapeCamera;
+
+		if (InImageSize.X <= 0 || InImageSize.Y <= 0)
+		{
+			UE_LOG(LogMetaHumanCoreTechLib, Warning, TEXT("Error in setting viewport camera. Invalid image size"));
+			return MetaShapeCamera;
+		}
+		
+		if (InViewInfo.FOV <= 0)
+		{
+			UE_LOG(LogMetaHumanCoreTechLib, Warning, TEXT("Error in setting viewport camera. Invalid FOV"));
+			return MetaShapeCamera;
+		}
+
+		MetaShapeCamera.SetLabel(TCHAR_TO_UTF8(*InCameraName));
+		MetaShapeCamera.SetWidth(InImageSize.X);
+		MetaShapeCamera.SetHeight(InImageSize.Y);
+		
+		const float ImageWidth = static_cast<float>(InImageSize.X);
+		const float ImageHeight = static_cast<float>(InImageSize.Y);
+
+		const float HorizontalFOVRadians = FMath::DegreesToRadians(InViewInfo.FOV);
+		const float AspectRatio = ImageWidth / ImageHeight;
+		const float FxNormalized = 1.0f / FMath::Tan(HorizontalFOVRadians * 0.5f);
+		const float FyNormalized = FxNormalized * AspectRatio;
+	
+		const float Cx = ImageWidth * 0.5f;
+		const float Cy = ImageHeight * 0.5f;	
+		const float Fx = FxNormalized * Cx;
+		const float Fy = FyNormalized * Cy;
+
+		Eigen::Matrix3f Intrinsics = Eigen::Matrix3f::Identity();
+		Intrinsics(0, 0) = Fx;
+		Intrinsics(1, 1) = -Fy;
+		Intrinsics(0, 2) = Cx;
+		Intrinsics(1, 2) = Cy;
+		MetaShapeCamera.SetIntrinsics(Intrinsics);
+
+
+		FMatrix UEViewMatrix, UEProjectionMatrix, ViewProjectionMatrix;
+		UGameplayStatics::GetViewProjectionMatrix(InViewInfo, UEViewMatrix, UEProjectionMatrix, ViewProjectionMatrix);
+	
+		Affine<float, 3, 3> Extrinsics;
+		Eigen::Vector3f CameraTranslation(UEViewMatrix.M[3][0], UEViewMatrix.M[3][1], UEViewMatrix.M[3][2]);	
+		Extrinsics.SetTranslation(CameraTranslation);
+	
+		Eigen::Matrix3f UERotation;
+		for (int r = 0; r < 3; r++)
+		{
+			for (int c = 0; c < 3; c++)
+			{
+				UERotation(r, c) = UEViewMatrix.M[c][r]; // transpose row to column
+			}
+		}
+	
+		Eigen::Matrix3f CoordTransformMatrix;
+		CoordTransformMatrix <<	1, 0, 0,   // X_ue = X_dna
+								0, 0, 1,   // Y_ue = Z_dna
+								0, 1, 0;   // Z_ue = Y_dna
+	
+		Eigen::Matrix3f CameraRotation = UERotation * CoordTransformMatrix;
+		Extrinsics.SetLinear(CameraRotation);
+		MetaShapeCamera.SetExtrinsics(Extrinsics);
+
+		return MetaShapeCamera;
+	}
+	
+	std::map<std::string, TITAN_API_NAMESPACE::FaceTrackingLandmarkData> GetFaceTrackingLandmarkData(const TMap<FString, FTrackingPoints>& InTrackingContours)
+	{
+		std::map<std::string, TITAN_API_NAMESPACE::FaceTrackingLandmarkData> FaceLandmarkData;
+		
+		for (const TPair<FString, FTrackingPoints>& CurveTrackingPoints : InTrackingContours)
+		{
+			std::string curveName = TCHAR_TO_UTF8(*CurveTrackingPoints.Key);
+			const TArray<FVector2D>& TrackingPoints = CurveTrackingPoints.Value.TrackingPoints;
+		
+			std::vector<float> ComponentValues;
+			ComponentValues.reserve(TrackingPoints.Num() * 2);
+
+			for (const FVector2D& Point : TrackingPoints)
+			{
+				ComponentValues.push_back(Point.X);
+				ComponentValues.push_back(Point.Y);
+			}
+
+			FaceLandmarkData[curveName] = TITAN_API_NAMESPACE::FaceTrackingLandmarkData::Create(ComponentValues.data(), nullptr, TrackingPoints.Num(), 2);
+		}
+		
+		return FaceLandmarkData;
+	}
+	
+	std::vector<std::pair<int, Eigen::Vector3f>> GetKeypointCorrespondences(const TMap<int32, FVector3f>& InKeypointCorrespondences)
+	{
+		std::vector<std::pair<int, Eigen::Vector3f>> KeypointCorrespondences;
+		for (const TPair<int32, FVector3f>& KeyTargetPair : InKeypointCorrespondences)
+		{
+			int Index = KeyTargetPair.Key;
+			Eigen::Vector3f TargetPos(KeyTargetPair.Value[0], KeyTargetPair.Value[2], KeyTargetPair.Value[1]);
+			KeypointCorrespondences.push_back({Index, TargetPos});
+		}
+		return KeypointCorrespondences;
+	}
 }
 
 struct FMetaHumanCharacterBodyIdentity::FImpl
@@ -135,11 +244,13 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	FString SolvePipelinesPath = InModelPath + TEXT("/pipeline_presets.json");
 
 	std::shared_ptr<TITAN_NAMESPACE::PatchBlendModel<float>> FacePatchBlendModel = nullptr;
+	std::shared_ptr<TITAN_NAMESPACE::MeshLandmarks<float>> FaceTrackingLandmarks = nullptr;
 	if (InFaceIdentity)
 	{
 		if (const TITAN_API_NAMESPACE::MetaHumanCreatorAPI* MHCAPI = InFaceIdentity->GetMHCAPIPtr())
 		{
 			FacePatchBlendModel = MHCAPI->GetFacePatchBlendModel();
+			FaceTrackingLandmarks = MHCAPI->GetFaceTrackingLandmarks();
 		}
 	}
 
@@ -155,6 +266,7 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 		TCHAR_TO_UTF8(*RegionsLandmarksPath),
 		TCHAR_TO_UTF8(*SolvePipelinesPath),
 		FacePatchBlendModel,
+		FaceTrackingLandmarks,
 		-1);
 
 	TMap<EMetaHumanBodyType, int32> BodyTypeLegacyIndexMap;
@@ -915,6 +1027,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 	options.enforceAnatomicalPose = SolveSettings.bEnforceAnatomicalPose;
 	options.icpGeometryWeight = SolveSettings.IcpGeometryWeight;
 	options.icpKeyPointWeight = SolveSettings.IcpKeyPointWeight;
+	options.icpLandmarksWeight = SolveSettings.IcpLandmarksWeight;
 	options.icpSearchTolerance = SolveSettings.IcpSearchTolerance;
 	options.icpNormalCompatibility = SolveSettings.IcpNormalCompatibility;
 	options.iterations = SolveSettings.Iterations;
@@ -958,14 +1071,11 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 
 		Impl->MeshConformIterationDelegate.Broadcast(IterationState, BindPoseMatrices, InIterationCount, bIsFaceIteration);
 	};
-	
-	std::vector<std::pair<int, Eigen::Vector3f>> keyPointCorrespondences;
-	for (const TPair<int32, FVector3f>& KeyTargetPair : ConformTargetParams.KeyPointTargets)
-	{
-		int Index = KeyTargetPair.Key;
-		Eigen::Vector3f TargetPos(KeyTargetPair.Value[0], KeyTargetPair.Value[2], KeyTargetPair.Value[1]);
-		keyPointCorrespondences.push_back({Index, TargetPos});
-	}
+
+	// Collect data from target params
+	std::vector<std::pair<int, Eigen::Vector3f>> KeyPointCorrespondences = UE::MetaHuman::GetKeypointCorrespondences(ConformTargetParams.KeyPointTargets);
+	TITAN_NAMESPACE::MetaShapeCamera<float> ViewportCamera = UE::MetaHuman::GetMetaShapeCamera(ConformTargetParams.CameraViewInfo, ConformTargetParams.ImageSize, "Front");
+	std::map<std::string, TITAN_API_NAMESPACE::FaceTrackingLandmarkData> FaceLandmarks = UE::MetaHuman::GetFaceTrackingLandmarkData(ConformTargetParams.CurveTrackingPoints);
 
 	if (ConformTargetParams.bAutoSolve)
 	{
@@ -980,7 +1090,9 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 				options,
 				UE::MetaHuman::GetEigenVertices(BodyVerticesDNASpace),
 				UE::MetaHuman::GetEigenVertexIndices(ConformTargetParams.BodyVertexIndices),
-				keyPointCorrespondences,
+				KeyPointCorrespondences,
+				FaceLandmarks,
+				ViewportCamera,
 				IterationUpdate))
 				{
 					return false;
@@ -994,7 +1106,9 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 				options,
 				UE::MetaHuman::GetEigenVertices(HeadVerticesDNASpace),
 				UE::MetaHuman::GetEigenVertexIndices(ConformTargetParams.HeadVertexIndices),
-				keyPointCorrespondences,
+				KeyPointCorrespondences,
+				FaceLandmarks,
+				ViewportCamera,
 				IterationUpdate))
 			{
 				return false;
@@ -1004,14 +1118,16 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 		{
 			const bool bIsHeadOnly = ConformTargetParams.TargetPartsType == ETargetPartsType::HeadOnly;
 			std::string pipelineName = bIsHeadOnly ? TCHAR_TO_UTF8(*SolveSettings.HeadPipelineName) : TCHAR_TO_UTF8(*SolveSettings.PipelineName);
-
+	
 			if (!Impl->MHCBodyAPI->PipelineFitToArbitraryTarget(
 				*NewBodyState,
 				pipelineName,
 				options,
 				UE::MetaHuman::GetEigenVertices(bIsHeadOnly ? HeadVerticesDNASpace : BodyVerticesDNASpace),
 				UE::MetaHuman::GetEigenVertexIndices(bIsHeadOnly ? ConformTargetParams.HeadVertexIndices : ConformTargetParams.BodyVertexIndices),
-				keyPointCorrespondences,
+				KeyPointCorrespondences,
+				FaceLandmarks,
+				ViewportCamera,
 				IterationUpdate))
 			{
 				return false;
@@ -1030,7 +1146,9 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 												UE::MetaHuman::GetEigenVertices(BodyVerticesDNASpace),
 												UE::MetaHuman::GetEigenVertexIndices(ConformTargetParams.BodyVertexIndices),
 												{JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())},
-												keyPointCorrespondences,
+												KeyPointCorrespondences,
+												FaceLandmarks,
+												ViewportCamera,
 												IterationUpdate))
 				{
 					return false;
@@ -1049,7 +1167,9 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 													options, 
 													UE::MetaHuman::GetEigenVertices(bIsCombined ? BodyVerticesDNASpace :  HeadVerticesDNASpace),
 													UE::MetaHuman::GetEigenVertexIndices(bIsCombined ? ConformTargetParams.BodyVertexIndices : ConformTargetParams.HeadVertexIndices),
-													keyPointCorrespondences,
+													KeyPointCorrespondences,
+													FaceLandmarks,
+													ViewportCamera,
 													IterationUpdate))
 				{
 					return false;

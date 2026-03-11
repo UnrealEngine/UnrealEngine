@@ -85,7 +85,7 @@ public:
 	bool bUseGrayMaterialOnMesh = false;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
-	bool bShowFacialTracking = false;
+	bool bShowFacialTracking = true;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bUseGrayMaterialOnMesh==true", EditConditionHides))
 	float MeshTranslucency = 0.6f;

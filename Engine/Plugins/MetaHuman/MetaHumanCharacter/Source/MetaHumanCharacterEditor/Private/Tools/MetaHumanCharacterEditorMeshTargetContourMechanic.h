@@ -24,7 +24,9 @@ public:
 	void Initialize(TObjectPtr<UMetaHumanCharacter> InMetaHumanCharacter,
 		TObjectPtr<UMetaHumanCharacterEditorMeshImportTargetScene> InMeshTargetScene);
 	
-	bool TrackFaceInCurrentView();
+	bool TrackFaceInCurrentView(const FVector& InMeshOffset);
+	void GetTrackingResults(FMinimalViewInfo& OutCameraTransform, FIntPoint& OutImageSize, TMap<FString, FTrackingPoints>& OutCurvePoints) const;
+	
 	void Clear();
 	
 	void UpdateComponentTransform();
@@ -63,6 +65,12 @@ protected:
 	UPROPERTY()
 	TMap<FString, TObjectPtr<USplineComponent>> ContourSplines;
 	
+	UPROPERTY()
+	FMinimalViewInfo CapturedViewInfo;
+	
+	UPROPERTY()
+	FVector CapturedMeshOffset;
+
 	TMap<FString, TArray<FVector2D>> TrackingContours;
 	TMap<FString, TArray<FVector>> TrackingContours3D;
 	FTransform TargetComponentTransform;

@@ -530,6 +530,9 @@ struct MetaHumanCreatorAPI::Private
 
     //! region neighbourhood
     std::vector<std::vector<bool>> isRegionNeighbor;
+	
+	//! face tracking landmarks
+	std::shared_ptr<MeshLandmarks<float>> faceTrackingLandmarks;
 
     //! mesh search struct
     mutable struct MeshQuery
@@ -711,6 +714,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
     	const std::string AssetGenerationConfigPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "asset_generation.binary");
     	const std::string inputSkinningWeightsConfigJsonFilename = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "skinningWeightsConfig.json");
     	const std::string boundsConfigFilename = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "bounds_config.json");
+    	const std::string faceTrackingLandmarksFilename = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "face_landmarks.json");
 
         std::shared_ptr<MetaHumanCreatorAPI> mhcApi(new MetaHumanCreatorAPI);
 
@@ -1232,6 +1236,13 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             }
         }
 
+    	// Load face tracking landmarks
+        mhcApi->m->faceTrackingLandmarks = std::make_shared<MeshLandmarks<float>>();
+        if (FMetaHumanFileResourceLoader::ResourceExists(faceTrackingLandmarksFilename))
+        {
+            mhcApi->m->faceTrackingLandmarks->Load(faceTrackingLandmarksFilename, rigGeometry->GetMesh(faceMeshIndex));
+        }
+
         return mhcApi;
     }
     catch (const std::exception& e)
@@ -1284,6 +1295,11 @@ Eigen::Matrix<int, 3, -1> MetaHumanCreatorAPI::GetLod0TriangleIndices() const
 std::shared_ptr<PatchBlendModel<float>> MetaHumanCreatorAPI::GetFacePatchBlendModel() const
 {
     return m->facePatchBlendModel;
+}
+
+std::shared_ptr<MeshLandmarks<float>> MetaHumanCreatorAPI::GetFaceTrackingLandmarks() const
+{
+	return m->faceTrackingLandmarks;
 }
 
 int MetaHumanCreatorAPI::GetNeckRegionIndex() const

@@ -6,6 +6,7 @@
 #include "Internals/ReferenceAligner.h"
 #include "Internals/FrameInputData.h"
 #include "Internals/OpenCVCamera2MetaShapeCamera.h"
+#include "Internals/LandmarkInstanceUtils.h"
 #include <nls/serialization/CameraSerialization.h>
 #include <carbon/utils/TaskThreadPool.h>
 #include <Common.h>

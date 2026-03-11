@@ -7,6 +7,7 @@
 #include "Containers/Map.h"        
 #include "Math/Vector.h"          
 #include "MetaHumanConformSolverSettings.h"
+#include "Camera/CameraTypes.h"
 
 #include "MetaHumanConformTargetParams.generated.h"
 
@@ -17,6 +18,15 @@ enum class ETargetPartsType
 	BodyOnly,
 	HeadOnly,
 	HeadAndBody
+};
+
+USTRUCT()
+struct FTrackingPoints
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FVector2D> TrackingPoints;
 };
 
 /**
@@ -41,7 +51,16 @@ struct FConformTargetParams
 
 	UPROPERTY()
 	TMap<int32, FVector3f> KeyPointTargets;
-
+	
+	UPROPERTY()
+	TMap<FString, FTrackingPoints> CurveTrackingPoints;
+	
+	UPROPERTY()
+	FMinimalViewInfo CameraViewInfo;
+	
+	UPROPERTY()
+	FIntPoint ImageSize;
+	
 	UPROPERTY()
 	bool bEstimateBodyJointsFromMesh = false;
 	
@@ -69,6 +88,7 @@ struct FConformTargetParams
 	UPROPERTY()
 	FBodyConformSolveSettings BodyConformSolveSettings;
 };
+
 
 USTRUCT()
 struct FRefinementTargetParams

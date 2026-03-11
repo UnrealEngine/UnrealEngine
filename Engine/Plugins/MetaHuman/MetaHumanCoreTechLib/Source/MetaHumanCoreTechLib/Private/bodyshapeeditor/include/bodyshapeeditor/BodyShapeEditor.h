@@ -29,8 +29,8 @@ class JsonElement;
 struct Constraint2D
 {
     Eigen::Vector2f screenPosition;  // Normalized screen coords [-1,1]
-    int index;                        // Joint or vertex index
-    bool isJoint; 
+    int index = -1;                        // Joint or vertex index
+    bool isJoint = false;
     float weight = 1.0f;
 };
 
@@ -38,12 +38,14 @@ struct Constraint2D
 using ViewportConstraints2D = std::pair<Eigen::Matrix4f, std::vector<Constraint2D>>;
 
 template <class T> class Mesh;
+template <class T> class LandmarkConstraints2D;
 
 struct SolveTarget {
     std::shared_ptr<const Mesh<float>> targetMesh;
     std::vector<std::pair<int, Eigen::Vector3f>> keypointCorrespondences;
     std::vector<std::pair<int, Eigen::Vector3f>> jointCorrespondences;
     std::vector<ViewportConstraints2D> viewportConstraints2D;
+    std::shared_ptr<LandmarkConstraints2D<float>> landmarkConstraints2D;
 
     bool HasTargetMesh() const { return targetMesh != nullptr; }
 };
@@ -140,6 +142,8 @@ public:
             float keypoint = 0.0f;
             float joint = 10.0f;
             float constraint2D = 8.67f;
+            float landmark2D = 0.01f;
+        	float innerLip = 0.01f;
             float collision = 0.0f;
             struct {
                 float globalControls = 0.086f;
@@ -153,6 +157,7 @@ public:
             float laplacian = 0.0f;
             float bending = 0.0f;
             float strain = 0.053f;
+            float vertexWeight = 0.5f;
 
             int vertexIterations = 2;
             float vertexReg = 1e-4f;
@@ -166,6 +171,7 @@ public:
         bool usePoint2Surface = true;
         float icpSearchTolerance = 20.0f;
         float icpNormalCompatibility = 0.92f;
+    	int curveResampling = 5;
 
         int iterations = 9;
         int innerIterations = 1;
@@ -180,6 +186,9 @@ public:
         struct FaceSettings {
             float modelRegularization = 0.01f;
             float patchSmoothness = 0.001f;
+            float laplacian = 0.0f;
+            float bending = 0.0f;
+            float seamLaplacian = 0.0f;
             int iterations = 3;
         } face;
 

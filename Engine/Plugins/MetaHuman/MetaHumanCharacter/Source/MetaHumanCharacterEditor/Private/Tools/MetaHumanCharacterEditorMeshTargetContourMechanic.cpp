@@ -83,7 +83,7 @@ void UMeshTargetContourMechanic::Initialize(TObjectPtr<UMetaHumanCharacter> InMe
 	MeshTargetScene = InMeshTargetScene;
 }
 
-bool UMeshTargetContourMechanic::TrackFaceInCurrentView()
+bool UMeshTargetContourMechanic::TrackFaceInCurrentView(const FVector& InMeshOffset)
 {
 	FViewCameraState ViewState;
 	GetParentTool()->GetToolManager()->GetContextQueriesAPI()->GetCurrentViewState(ViewState);
@@ -138,6 +138,7 @@ bool UMeshTargetContourMechanic::TrackFaceInCurrentView()
 		if (TrackingContourData.ContainsData())
 		{
 			Set2DContourData(TrackingContourData);
+			CapturedMeshOffset = InMeshOffset;
 		}
 		else
 		{
@@ -153,6 +154,20 @@ bool UMeshTargetContourMechanic::TrackFaceInCurrentView()
 	}
 	
 	return true;
+}
+
+void UMeshTargetContourMechanic::GetTrackingResults(FMinimalViewInfo& OutViewInfo, FIntPoint& OutImageSize, TMap<FString, FTrackingPoints>& OutCurvePoints) const
+{
+	OutViewInfo = CapturedViewInfo;
+	OutViewInfo.Location = OutViewInfo.Location - CapturedMeshOffset;
+	OutImageSize = FIntPoint(DefaultTrackingImageWidth, DefaultTrackingImageHeight);
+
+	for (const TPair<FString, TArray<FVector2D>>& TrackingContour : TrackingContours)
+	{
+		FTrackingPoints Points;
+		Points.TrackingPoints = TrackingContour.Value;
+		OutCurvePoints.Add(TrackingContour.Key, Points);
+	}
 }
 
 void UMeshTargetContourMechanic::Set2DContourData(const FFrameTrackingContourData& InTrackingContourData)
@@ -176,6 +191,9 @@ void UMeshTargetContourMechanic::ProjectTo3DPoints()
 	SceneCaptureComponent->GetCameraView(0.0f, ViewInfo);
 	const float Aspect = (float)SceneCaptureComponent->TextureTarget->SizeX / (float)SceneCaptureComponent->TextureTarget->SizeY;
 	ViewInfo.AspectRatio = Aspect;
+	
+	CapturedViewInfo = ViewInfo;
+	
 	FMatrix ViewMatrix, ProjectionMatrix, ViewProjectionMatrix;
 	UGameplayStatics::GetViewProjectionMatrix(ViewInfo, ViewMatrix, ProjectionMatrix, ViewProjectionMatrix);
 	FMatrix InvViewProjMatrix = ViewProjectionMatrix.Inverse();
@@ -310,6 +328,14 @@ void UMeshTargetContourMechanic::UpdateComponentTransform()
 void UMeshTargetContourMechanic::Render(IToolsContextRenderAPI* InRenderAPI)
 {
 	Super::Render(InRenderAPI);
+	
+	// Check camera moved
+	FViewCameraState ViewCameraState = InRenderAPI->GetCameraState();
+	if (!CapturedViewInfo.Location.Equals(ViewCameraState.Position))
+		return;
+		
+	if (!CapturedViewInfo.Rotation.Quaternion().Equals(ViewCameraState.Orientation))
+		return;
 
 	if (FPrimitiveDrawInterface* PDI = InRenderAPI->GetPrimitiveDrawInterface())
 	{
