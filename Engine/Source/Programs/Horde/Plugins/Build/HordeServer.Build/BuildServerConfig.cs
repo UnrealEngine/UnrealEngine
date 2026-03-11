@@ -81,6 +81,11 @@ namespace HordeServer
 		public string? DeviceReportChannel { get; set; }
 
 		/// <summary>
+		/// Whether to disable bisection tasks
+		/// </summary>
+		public bool DisableBisection { get; set; } = true;
+
+		/// <summary>
 		/// Whether to run scheduled jobs.
 		/// </summary>
 		public bool DisableSchedules { get; set; }

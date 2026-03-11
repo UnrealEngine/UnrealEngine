@@ -416,11 +416,8 @@ const StepOperations: React.FC<{ jobDetails: JobDetailsV2, stepId: string }> = o
 
    const canRunDisabled = !step?.allowRetry || !!step.retriedByUserInfo || !!jobData.abortedByUserInfo || !jobDetails.template?.canRun || tempStorageExpired;
    const canTryFix = jobDetails.template?.allowPreflights && !!jobDetails.template?.canRun;
-   let canBisect = (step.outcome === JobStepOutcome.Failure || step.outcome === JobStepOutcome.Warnings) && !!jobDetails.template?.allowPreflights && !!jobDetails.template?.canRun;
-
-   if (getSiteConfig().environment === "production") {
-      canBisect = false;
-   }
+   // Bisection is currently disabled via feature flag
+   const canBisect = false;
 
    const opsList: IContextualMenuItem[] = [];
 

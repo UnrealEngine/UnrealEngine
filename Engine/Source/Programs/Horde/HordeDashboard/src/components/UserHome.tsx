@@ -1036,6 +1036,9 @@ const bisectionHandler = new BisectionHandler();
 
 const BisectionPanel: React.FC = observer(() => {
 
+   // Bisection is currently disabled via feature flag
+   return null;
+
    const { hordeClasses } = getHordeStyling();
 
    useEffect(() => {

@@ -25,10 +25,11 @@ namespace HordeServer.Jobs.Bisect
 		readonly IGraphCollection _graphCollection;
 		readonly ICommitService _commitService;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
+		readonly BuildServerConfig _staticConfig;
 		readonly ILogger _logger;
 		readonly ITicker _ticker;
 
-		public BisectService(IBisectTaskCollection bisectTaskCollection, IJobCollection jobCollection, IJobStepRefCollection jobStepRefCollection, ITemplateCollectionInternal templateCollection, IGraphCollection graphCollection, ICommitService commitService, IOptionsMonitor<BuildConfig> buildConfig, IClock clock, ILogger<BisectService> logger)
+		public BisectService(IBisectTaskCollection bisectTaskCollection, IJobCollection jobCollection, IJobStepRefCollection jobStepRefCollection, ITemplateCollectionInternal templateCollection, IGraphCollection graphCollection, ICommitService commitService, IOptionsMonitor<BuildConfig> buildConfig, BuildServerConfig staticConfig, IClock clock, ILogger<BisectService> logger)
 		{
 			_bisectTaskCollection = bisectTaskCollection;
 			_jobCollection = jobCollection;
@@ -37,6 +38,7 @@ namespace HordeServer.Jobs.Bisect
 			_graphCollection = graphCollection;
 			_commitService = commitService;
 			_buildConfig = buildConfig;
+			_staticConfig = staticConfig;
 			_logger = logger;
 			_ticker = clock.AddSharedTicker<BisectService>(TimeSpan.FromMinutes(1.0), TickAsync, logger);
 		}
@@ -55,6 +57,11 @@ namespace HordeServer.Jobs.Bisect
 
 		async ValueTask TickAsync(CancellationToken cancellationToken)
 		{
+			if (_staticConfig.DisableBisection)
+			{
+				return;
+			}
+
 			BuildConfig buildConfig = _buildConfig.CurrentValue;
 			await foreach (IBisectTask bisectTask in _bisectTaskCollection.FindActiveAsync(cancellationToken))
 			{

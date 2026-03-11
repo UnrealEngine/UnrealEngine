@@ -176,6 +176,9 @@ JobDetailsV2.registerDataView("StepBisectionView", (details: JobDetailsV2) => ne
 
 export const BisectionPanel: React.FC<{ jobDetails: JobDetailsV2, stepId?: string }> = observer(({ jobDetails, stepId }) => {
 
+   // Bisection is currently disabled via feature flag
+   return null;
+
    const dataView = jobDetails.getDataView<StepBisectionView>("StepBisectionView");
 
    const { hordeClasses } = getHordeStyling();
