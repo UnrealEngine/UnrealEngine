@@ -349,7 +349,7 @@ FText UK2Node_SpawnActorFromClass::GetNodeTitle(ENodeTitleType::Type TitleType) 
 bool UK2Node_SpawnActorFromClass::IsCompatibleWithGraph(const UEdGraph* TargetGraph) const 
 {
 	UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(TargetGraph);
-	const UClass* Class = Blueprint ? Blueprint->GeneratedClass : nullptr;
+	const UClass* Class = Blueprint ? Blueprint->GeneratedClass.Get() : nullptr;
 	return Super::IsCompatibleWithGraph(TargetGraph) &&
 		(	!Blueprint || 
 			(FBlueprintEditorUtils::FindUserConstructionScript(Blueprint) != TargetGraph && Class && Class->GetDefaultObject()->ImplementsGetWorld()));
