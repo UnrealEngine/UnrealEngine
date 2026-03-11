@@ -4367,6 +4367,25 @@ FValueRef FEmitter::SubstrateSlab(const FSubstrateSlabDesc& Desc)
 	return EmitPrototype(*this, Prototype);
 }
 
+FValueRef FEmitter::SubstrateToon(const FSubstrateToonDesc& Desc)
+{
+	FSubstrateToon Prototype = MakePrototype<FSubstrateToon>(FType::MakeSubstrateData());
+
+	Prototype.Normal = Desc.Normal;
+	Prototype.ToonProfileId = Desc.ToonProfileId;
+	Prototype.BaseColor = Desc.BaseColor;
+	Prototype.Metallic = Desc.Metallic;
+	Prototype.Specular = Desc.Specular;
+	Prototype.Roughness = Desc.Roughness;
+	Prototype.EmissiveColor = Desc.EmissiveColor;
+	Prototype.PatternUVs = Desc.PatternUVs;
+	Prototype.IsAtBottom = Desc.IsAtBottom;
+	Prototype.LocalBasisIndex = Desc.LocalBasisIndex;
+
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+	return EmitPrototype(*this, Prototype);
+}
+
 FValueRef FEmitter::SubstrateHorizontalMixing(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves)
 {
 	FSubstrateHorizontalMixing Prototype = MakePrototype<FSubstrateHorizontalMixing>(FType::MakeSubstrateData());

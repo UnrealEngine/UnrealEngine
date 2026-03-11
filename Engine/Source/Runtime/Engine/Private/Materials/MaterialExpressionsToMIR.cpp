@@ -271,6 +271,8 @@
 #include "ColorManagement/ColorSpace.h"
 #include "SubstrateTranslatorCommon.h"
 #include "Engine/SubsurfaceProfile.h"
+#include "Engine/SpecularProfile.h"
+#include "Engine/ToonProfile.h"
 
 #include "PostProcess/PostProcessMaterialInputs.h"
 
@@ -5932,6 +5934,20 @@ static FValueRef FinalizeBSDFAndPromoteToOperatorIfNeeded(MIR::FEmitter& Em, FSu
 	return BSDF;
 }
 
+static FValueRef CreateSubsurfaceProfileParameter(MIR::FEmitter& Em, USubsurfaceProfile* InProfile)
+{
+	check(InProfile);
+	const FName SubsurfaceProfileParameterName = SubsurfaceProfile::CreateSubsurfaceProfileParameterName(InProfile);
+	const FValueRef SSSProfileCodeArg = Em.CastToFloat(Em.NamedPrimitiveUniform(SubsurfaceProfileParameterName, Em.ConstantFloat(0.0f)), 1);
+	return SSSProfileCodeArg;
+}
+
+static FValueRef CreateDefaultSubsurfaceProfileParameter(MIR::FEmitter& Em)
+{
+	const FValueRef SSSProfileCodeArg = Em.CastToFloat(Em.NamedPrimitiveUniform(SubsurfaceProfile::GetSubsurfaceProfileParameterName(), Em.ConstantFloat(0.0f)), 1);
+	return SSSProfileCodeArg;
+}
+
 void UMaterialExpressionSubstrateSlabBSDF::Build(MIR::FEmitter& Em)
 {
 	// SUBSTRATE_TODO make this similar to UMaterialExpressionSubstrateSlabBSDF::Compile
@@ -5942,61 +5958,26 @@ void UMaterialExpressionSubstrateSlabBSDF::Build(MIR::FEmitter& Em)
 	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
 
-#if 0
-	int32 SSSProfileCodeChunk = INDEX_NONE;
-	FName SubsurfaceProfileParameterName;
+	FValueRef SubsurfaceProfileArg;
 	if (SubstrateOperator.Has(ESubstrateBsdfFeature::SSS) && SubsurfaceProfile)
 	{
-		SubsurfaceProfileParameterName = SubsurfaceProfile::CreateSubsurfaceProfileParameterName(SubsurfaceProfile);
+		SubsurfaceProfileArg = CreateSubsurfaceProfileParameter(Em, SubsurfaceProfile);
 	}
 	else
 	{
-		SubsurfaceProfileParameterName = SubsurfaceProfile::GetSubsurfaceProfileParameterName();
+		SubsurfaceProfileArg = CreateDefaultSubsurfaceProfileParameter(Em);
 	}
-	Em.PreshaderParameter(MIR::FType::MakeScalar(MIR::EScalarKind::Float), EPreshader2Opcode::Abs, MIR::FValueRef::, )
 
-	//	FPreshaderParameter
-	//	PRESHADER2_OP(SparseVolumeTextureUniform)
-
-		// FValueRef FEmitter::PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload)
-
-		/*
-		const UE::Shader::EValueType UniformType = URuntimeVirtualTexture::GetUniformParameterType(UniformIndex);
-		Uniforms[UniformIndex] = Em.PreshaderParameter(
-			MIR::FType::FromShaderType(UniformType), EPreshader2Opcode::RuntimeVirtualTextureUniform,
-			TextureObjects[0], MIR::FPreshaderParameterPayload{ .UniformIndex = UniformIndex });
-		*/
-	// SUBSTRATE_TODO implement
-	//SubstrateTranslatorData->SubstrateThicknessStackGetThicknessCode()
-	//SubstrateTranslatorData->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis)
-
-/*
-	int32 SSSProfileCodeChunk = INDEX_NONE;
-	if (SubstrateOperator.Has(ESubstrateBsdfFeature::SSS) && SubsurfaceProfile)
-	{
-		SSSProfileCodeChunk = CreateSubsurfaceProfileParameter(Compiler, SubsurfaceProfile);
-	}
-	else
-	{
-		SSSProfileCodeChunk = CreateDefaultSubsurfaceProfileParameter(Compiler);
-	}
-*/
-#else
-	FValueRef SubsurfaceProfileArg = Em.ConstantFloat(0.0f); // SUBSTRATE_TODO
-#endif
-
-#if 0
-/*
-	int32 SpecularProfileCodeChunk = INDEX_NONE;
+	FValueRef SpecularProfileArg = Em.ConstantFloat(0.0f);
 	if (SubstrateOperator.Has(ESubstrateBsdfFeature::SpecularProfile))
 	{
 		const FName SpecularProfileParameterName = SpecularProfile::CreateSpecularProfileParameterName(SpecularProfile);
-		SpecularProfileCodeChunk = Compiler->ForceCast(Compiler->ScalarParameter(SpecularProfileParameterName, 1.0f), MCT_Float1);
+		SpecularProfileArg = Em.CastToFloat(Em.NamedPrimitiveUniform(SpecularProfileParameterName, Em.ConstantFloat(0.0f)), 1);
 	}
-*/
-#else
-	FValueRef SpecularProfileArg = Em.ConstantFloat(0.0f); // SUBSTRATE_TODO
-#endif
+	else
+	{
+		SpecularProfileArg = Em.ConstantFloat(0.0f);
+	}
 
 	const float DefaultSpecular = 0.5f;
 	const float DefaultF0 = DielectricSpecularToF0(DefaultSpecular);
@@ -6089,7 +6070,7 @@ void UMaterialExpressionSubstrateSlabBSDF::Build(MIR::FEmitter& Em)
 	}
 	if (!SubstrateOperator.Has(ESubstrateBsdfFeature::SpecularProfile))
 	{
-		SpecularProfileArg = Em.ConstantFloat(float(INDEX_NONE));
+		SpecularProfileArg = Em.ConstantFloat(0.0f);
 	}
 
 	const bool bIsAtTheBottomOfTopology = SubstrateOperator.bIsBottom > 0;
@@ -6149,16 +6130,15 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
 
+	FValueRef SubsurfaceProfileIdArg;
 	if (bHasSSS && SSSProfile != nullptr)
 	{
-		check(false);	// SUBSTRATE TODO implemnent
-		//	SSSProfileCodeChunk = CreateSubsurfaceProfileParameter(Compiler, SSSProfile);
+		SubsurfaceProfileIdArg = CreateSubsurfaceProfileParameter(Em, SSSProfile);
 	}
-	//else
-	//{
-	//	SSSProfileCodeChunk = CreateDefaultSubsurfaceProfileParameter(Compiler);SUBSTRATE_TODO
-	//}
-	FValueRef SubsurfaceProfileIdArg = Em.ConstantFloat(0.0f);
+	else
+	{
+		SubsurfaceProfileIdArg = CreateDefaultSubsurfaceProfileParameter(Em);
+	}
 
 
 	// We also cannot ignore the tangent when using the default Tangent because GetTangentBasis
@@ -6331,7 +6311,7 @@ void UMaterialExpressionSubstrateSimpleClearCoatBSDF::Build(MIR::FEmitter& Em)
 	FValueRef FuzzRoughnessArg = Em.ConstantFloat(0.5f);
 	FValueRef GlintValueArg = Em.ConstantFloat(1.0f);
 	FValueRef GlintUVArg = Em.ConstantFloat2(FVector2f(0.0f, 0.0f));
-	FValueRef SpecularProfileArg = Em.ConstantFloat(float(INDEX_NONE));
+	FValueRef SpecularProfileArg = Em.ConstantFloat(0.0);
 	FValueRef SubSurfaceTypeArg = Em.ConstantFloat(float(MSS_None));
 
 	const bool bIsAtTheBottomOfTopology = SubstrateOperator.bIsBottom > 0;
@@ -6576,6 +6556,55 @@ void UMaterialExpressionSubstrateUnlitBSDF::Build(MIR::FEmitter& Em)
 		NormalArg);
 
 	FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, UnlitBSDF);
+}
+
+void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
+{
+	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
+
+	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Material, Normal);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, nullptr);
+	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
+	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
+
+	FValueRef ToonProfileIdArg;
+	if (ToonProfile != nullptr)
+	{
+ 		const FName ToonProfileParameterName = ToonProfile::CreateToonProfileParameterName(ToonProfile);
+		ToonProfileIdArg = Em.CastToFloat(Em.NamedPrimitiveUniform(ToonProfileParameterName, Em.ConstantFloat(0.0f)), 1);
+	}
+	else
+	{
+		ToonProfileIdArg = Em.ConstantFloat(0.0f);
+	}
+
+	FValueRef BaseColorArg = CompileWithDefaultFloat3(Em, BaseColor, 0.18f, 0.18f, 0.18f);
+	FValueRef MetallicArg = CompileWithDefaultFloat1(Em, Metallic, 0.0f);
+	FValueRef SpecularArg = CompileWithDefaultFloat1(Em, Specular, 0.5f);
+	FValueRef RoughnessArg = CompileWithDefaultFloat1(Em, Roughness, 0.5f);
+	FValueRef EmissiveColorArg = CompileWithDefaultFloat3(Em, EmissiveColor, 0.0f, 0.0f, 0.0f);
+	FValueRef PatternUVsArg = CompileWithDefaultFloat2(Em, PatternUVs, 0.0f, 0.0f);
+
+	const bool bIsAtTheBottomOfTopology = SubstrateOperator.bIsBottom > 0;
+	MIR::FSubstrateToonDesc SubstrateToonDesc = {
+			NormalArg,
+			ToonProfileIdArg,
+			BaseColorArg,
+			MetallicArg,
+			SpecularArg,
+			RoughnessArg,
+			EmissiveColorArg,
+			PatternUVsArg,
+			bIsAtTheBottomOfTopology ? Em.ConstantTrue() : Em.ConstantFalse(),
+			SharedLocalBasisIndexMacroArg };
+
+	FValueRef ToonBSDF = Em.SubstrateToon(SubstrateToonDesc);
+
+	FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, ToonBSDF);
+
 }
 
 void UMaterialExpressionSubstrateLightFunction::Build(MIR::FEmitter& Em)

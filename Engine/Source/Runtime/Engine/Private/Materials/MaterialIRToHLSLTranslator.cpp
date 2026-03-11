@@ -463,6 +463,7 @@ struct FEntryPointCodeGen
 			case MIR::VK_SubstrateDefaultSlab: LowerSubstrateDefaultSlab(static_cast<const MIR::FSubstrateDefaultSlab*>(Instr)); break;
 			case MIR::VK_SubstrateSlab: LowerSubstrateSlab(static_cast<const MIR::FSubstrateSlab*>(Instr)); break;
 			case MIR::VK_SubstrateShadingModels: LowerSubstrateShadingModel(static_cast<const MIR::FSubstrateShadingModels*>(Instr)); break;
+			case MIR::VK_SubstrateToon: LowerSubstrateToon(static_cast<const MIR::FSubstrateToon*>(Instr)); break;
 			case MIR::VK_SubstrateHorizontalMixing: LowerSubstrateHorizontalMixing(static_cast<const MIR::FSubstrateHorizontalMixing*>(Instr)); break;
 			case MIR::VK_SubstrateVerticalLayering: LowerSubstrateVerticalLayering(static_cast<const MIR::FSubstrateVerticalLayering*>(Instr)); break;
 			case MIR::VK_SubstrateCoverageWeight: LowerSubstrateCoverageWeight(static_cast<const MIR::FSubstrateCoverageWeight*>(Instr)); break;
@@ -1831,7 +1832,7 @@ struct FEntryPointCodeGen
 		Printer << LowerValue(SubstrateParameter->F90) << TEXTVIEW(",");
 		Printer << LowerValue(SubstrateParameter->Roughness) << TEXTVIEW(",");
 		Printer << LowerValue(SubstrateParameter->Anisotropy) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->SSSProfileId) << TEXTVIEW(",");
+		Printer << TEXT("ExtractSubsurfaceProfileInt(") << LowerValue(SubstrateParameter->SSSProfileId) << TEXTVIEW("),");
 		Printer << TEXTVIEW("false") << TEXTVIEW(","); // bSupportDefaultSSSProfile
 		Printer << LowerValue(SubstrateParameter->SSSMFP) << TEXTVIEW(",");
 		Printer << LowerValue(SubstrateParameter->SSSMFPScale) << TEXTVIEW(",");
@@ -1868,7 +1869,7 @@ struct FEntryPointCodeGen
 		Printer << LowerValue(SubstrateParameter->Roughness) << TEXTVIEW(",");
 		Printer << LowerValue(SubstrateParameter->Anisotropy) << TEXTVIEW(",");
 		Printer << LowerValue(SubstrateParameter->SubSurfaceColor) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->SubSurfaceProfileId) << TEXTVIEW(",");
+		Printer << TEXT("ExtractSubsurfaceProfileInt(") << LowerValue(SubstrateParameter->SubSurfaceProfileId) << TEXTVIEW("),");
 		Printer << LowerValue(SubstrateParameter->ClearCoat) << TEXTVIEW(",");
 		Printer << LowerValue(SubstrateParameter->ClearCoatRoughness) << TEXTVIEW(",");
 		Printer << LowerValue(SubstrateParameter->EmissiveColor) << TEXTVIEW(",");
@@ -1886,6 +1887,22 @@ struct FEntryPointCodeGen
 		Printer << LowerValue(SubstrateParameter->CustomTangent) << TEXTVIEW(",");
 		Printer << LowerValue(SubstrateParameter->BasisIndexMacro) << TEXTVIEW(",");
 		Printer << LowerValue(SubstrateParameter->ClearCoat_BasisIndexMacro) << TEXTVIEW(",");
+		Printer << GetSharedLocalBasesTypes(SubstrateParameter->bFullySimplifiedInstruction);
+		Printer << EndArgs;
+	}
+
+	void LowerSubstrateToon(const MIR::FSubstrateToon* SubstrateParameter)
+	{
+		Printer << TEXTVIEW("GetSubstrateToonBSDF");
+		Printer << BeginArgs;
+		Printer << LowerValue(SubstrateParameter->ToonProfileId) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->BaseColor) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->Metallic) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->Specular) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->Roughness) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->EmissiveColor) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->PatternUVs) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->LocalBasisIndex) << TEXTVIEW(",");
 		Printer << GetSharedLocalBasesTypes(SubstrateParameter->bFullySimplifiedInstruction);
 		Printer << EndArgs;
 	}
@@ -2106,6 +2123,7 @@ struct FEntryPointCodeGen
 			case MIR::VK_SubstratePromoteToOperator:
 			case MIR::VK_SubstrateSlab:
 			case MIR::VK_SubstrateShadingModels:
+			case MIR::VK_SubstrateToon:
 				return false;
 			case MIR::VK_Extern:
 				return (static_cast<const MIR::FExtern*>(Instr)->GetInfo().Flags & MIR::EExternFlags::Inline) != MIR::EExternFlags::None;
@@ -2474,6 +2492,7 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const FMater
 	OutEnvironment.SetDefine(TEXT("MATERIAL_COMPUTE_FOG_PER_PIXEL"), Material->ComputeFogPerPixel());
 	OutEnvironment.SetDefine(TEXT("MATERIAL_FULLY_ROUGH"), false);
 	OutEnvironment.SetDefine(TEXT("MATERIAL_USES_ANISOTROPY"), CompilationOutput.bUsesAnisotropy);
+	OutEnvironment.SetDefine(TEXT("MATERIAL_USES_SPECULAR_PROFILE"), EnumHasAnyFlags(CompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::SpecularProfile) && Substrate::IsSpecularProfileEnabled(ShaderPlatform));
 	OutEnvironment.SetDefine(TEXT("MATERIAL_NEURAL_POST_PROCESS"), (CompilationOutput.bUsedWithNeuralNetworks || Material->IsUsedWithNeuralNetworks()) && Material->IsPostProcessMaterial());
 	OutEnvironment.SetDefine(TEXT("NUM_VIRTUALTEXTURE_SAMPLES"), CompilationOutput.UniformExpressionSet.GetVTStacks().Num());
 	OutEnvironment.SetDefine(TEXT("NUM_VIRTUALTEXTURE_FEEDBACK_REQUESTS"), CompilationOutput.NumVirtualTextureFeedbackRequests);

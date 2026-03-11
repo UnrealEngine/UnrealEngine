@@ -73,6 +73,7 @@ enum EValueKind
 	VK_SubstrateDefaultSlab,
 	VK_SubstrateSlab,
 	VK_SubstrateShadingModels,
+	VK_SubstrateToon,
 	VK_SubstrateHorizontalMixing,
 	VK_SubstrateVerticalLayering,
 	VK_SubstrateCoverageWeight,
@@ -1179,6 +1180,22 @@ struct FSubstrateShadingModels : TInstruction<VK_SubstrateShadingModels, 24>
 	FValue* ClearCoat_BasisIndexMacro;
 
 	bool bHasDynamicShadingModels;
+	bool bFullySimplifiedInstruction;
+};
+
+struct FSubstrateToon : TInstruction<VK_SubstrateToon, 10> 
+{
+	FValue* Normal;
+	FValue* ToonProfileId;
+	FValue* BaseColor;
+	FValue* Metallic;
+	FValue* Specular;
+	FValue* Roughness;
+	FValue* EmissiveColor;
+	FValue* PatternUVs;
+	FValue* IsAtBottom;
+	FValue* LocalBasisIndex;
+
 	bool bFullySimplifiedInstruction;
 };
 

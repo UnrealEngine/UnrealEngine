@@ -259,6 +259,20 @@ struct FSubstrateSlabDesc
 	FValueRef LocalBasisIndex;
 };
 
+struct FSubstrateToonDesc
+{
+	FValueRef Normal;
+	FValueRef ToonProfileId;
+	FValueRef BaseColor;
+	FValueRef Metallic;
+	FValueRef Specular;
+	FValueRef Roughness;
+	FValueRef EmissiveColor;
+	FValueRef PatternUVs;
+	FValueRef IsAtBottom;
+	FValueRef LocalBasisIndex;
+};
+
 // The FEmitter is a helper object responsible for emitting MIR values and instructions.
 // It is primarily used within UMaterialExpression::Build() implementations to lower the
 // high-level semantics of a material expression into corresponding lower-level MIR nodes.
@@ -828,6 +842,9 @@ public:
 
 	// Create a SubstrateData representing a Slab BSDF.
 	FValueRef SubstrateSlab(const FSubstrateSlabDesc& Desc);
+
+	// Create a SubstrateData representing a Toon BSDF.
+	FValueRef SubstrateToon(const FSubstrateToonDesc& Desc);
 
 	// Get the SubstrateData resulting from the horizontal mixing of the Background and Foreground SubstrateData.
 	FValueRef SubstrateHorizontalMixing(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);

@@ -42,6 +42,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_SubstrateDefaultSlab: return TEXT("SubstrateDefaultSlab");
 		case VK_SubstrateSlab: return TEXT("SubstrateSlab");
 		case VK_SubstrateShadingModels: return TEXT("SubstrateShadingModel");
+		case VK_SubstrateToon: return TEXT("SubstrateToon");
 		case VK_SubstrateHorizontalMixing: return TEXT("SubstrateHorizontalMixing");
 		case VK_SubstrateVerticalLayering: return TEXT("SubstrateVerticalLayering");
 		case VK_SubstrateCoverageWeight: return TEXT("SubstrateCoverageWeight");
@@ -119,6 +120,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_SubstrateDefaultSlab: return sizeof(FSubstrateDefaultSlab);
 		case VK_SubstrateSlab: return sizeof(FSubstrateSlab);
 		case VK_SubstrateShadingModels: return sizeof(FSubstrateShadingModels);
+		case VK_SubstrateToon: return sizeof(FSubstrateToon);
 		case VK_SubstrateHorizontalMixing: return sizeof(FSubstrateHorizontalMixing);
 		case VK_SubstrateVerticalLayering: return sizeof(FSubstrateVerticalLayering);
 		case VK_SubstrateCoverageWeight: return sizeof(FSubstrateCoverageWeight);
@@ -234,6 +236,12 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		{
 			auto This = static_cast<const FSubstrateShadingModels*>(this);
 			return { &This->BaseColor, FSubstrateShadingModels::NumStaticUses };
+		}
+
+		case VK_SubstrateToon:
+		{
+			auto This = static_cast<const FSubstrateToon*>(this);
+			return { &This->Normal, FSubstrateToon::NumStaticUses };
 		}
 
 		case VK_SubstrateHorizontalMixing:
