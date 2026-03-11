@@ -38,17 +38,15 @@ public:
 	/** Tag used to filter records from the recording. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "LearningAgents")
 	FGameplayTag RecordingFilterTag;
-
 };
 
-/** The configurable settings for the training process. */
+/** The hyperparameters for the imitation learning training process. */
 USTRUCT(BlueprintType, Category = "LearningAgents")
-struct FLearningAgentsImitationTrainerTrainingSettings
+struct FLearningAgentsImitationTrainerHyperparameters
 {
 	GENERATED_BODY()
 
 public:
-
 	/** The number of iterations to run before ending training. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "1", UIMin = "1"))
 	int32 NumberOfIterations = 1000000;
@@ -64,6 +62,14 @@ public:
 	/** The number of iterations to train before updating the learning rate. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "1", UIMin = "1"))
 	int32 LearningRateDecayStepSize = 1000;
+
+	/**
+	 * Whether to embed dataset normalizations into encoder and decoder networks. 
+	 * This is recommended to set to true to stabilize trainings.
+	 * <Important> The normalization option in action/observation schemas must be set to one of the "auto" options.
+	 */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents")
+	bool bEmbedNormalizationsInWeights = false;
 
 	/**
 	 * Amount of weight decay to apply to the network. Larger values encourage network weights to be smaller but too
@@ -109,10 +115,12 @@ public:
 	/** The seed used for any random sampling the trainer will perform, e.g. for weight initialization. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0", UIMin = "0"))
 	int32 RandomSeed = 1234;
+};
 
-	/** The device to train on. */
-	UPROPERTY(EditAnywhere, Category = "LearningAgents")
-	ELearningAgentsTrainingDevice Device = ELearningAgentsTrainingDevice::CPU;
+USTRUCT(BlueprintType, Category = "LearningAgents")
+struct FLearningAgentsImitationLearningLoggingSettings
+{
+	GENERATED_BODY()
 
 	/**
 	 * If true, TensorBoard logs will be emitted to the intermediate directory.
@@ -125,7 +133,7 @@ public:
 
 	/** If true, snapshots of the trained networks will be emitted to the intermediate directory. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
-	bool bSaveSnapshots = false;
+	bool bSaveSnapshots = true;
 
 	/** If bSaveSnapshots is true, the snapshots will be saved at an interval defined by the specified number of iterations. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "1", UIMin = "1"))
@@ -138,6 +146,50 @@ public:
 	/** The URI of the MLflow Tracking Server to log to. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
 	FString MLflowTrackingUri = "";
+};
+
+/** Validation settings for the imitation learning training process. */
+USTRUCT(BlueprintType, Category = "LearningAgents")
+struct FLearningAgentsImitationLearningValidationSettings
+{
+	GENERATED_BODY()
+
+	/** 
+	 * Whether to perform a blocking check to ensure that the interactor's observation schema is a valid subset of the recording asset's observation schema JSON description.
+	 * For example, this option can be left off to allow different observation encoding options in the interactor than that specified at recording time.
+	 * However, we recommend to keep this check unless you are confident of handling schema compatibility on your own.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	bool bCheckObservationSchemaCompatibility = true;
+
+	/** 
+	 * Whether to perform a blocking check to ensure that the interactor's action schema is a valid subset of the recording asset's action schema JSON description.
+	 * For example, this option can be left off to allow different action encoding options in the interactor than that specified at recording time.
+	 * However, we recommend to keep this check unless you are confident of handling schema compatibility on your own.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	bool bCheckActionSchemaCompatibility = true;
+};
+
+/** The configurable settings for the imitation learning training process. */
+USTRUCT(BlueprintType, Category = "LearningAgents")
+struct FLearningAgentsImitationTrainerTrainingSettings
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	FLearningAgentsImitationTrainerHyperparameters Hyperparameters;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	FLearningAgentsImitationLearningLoggingSettings LoggingSettings;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	FLearningAgentsImitationLearningValidationSettings ValidationSettings;
+
+	/** The device to train on. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	ELearningAgentsTrainingDevice Device = ELearningAgentsTrainingDevice::GPU;
 
 	/** Should evaluation run during the training process. Currently not used in Python */
 	UPROPERTY(VisibleDefaultsOnly, Category = "LearningAgents")

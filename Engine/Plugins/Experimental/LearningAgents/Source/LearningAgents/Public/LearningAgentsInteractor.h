@@ -33,7 +33,7 @@ class ULearningAgentsInteractor : public ULearningAgentsManagerListener
 	GENERATED_BODY()
 
 public:
-
+	
 	// These constructors/destructors are needed to make forward declarations happy
 	UE_API ULearningAgentsInteractor();
 	UE_API ULearningAgentsInteractor(FVTableHelper& Helper);
