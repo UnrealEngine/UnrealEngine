@@ -28,6 +28,7 @@
 #include "Modules/ModuleManager.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
+#include "Layers/Columns/LayersColumns.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "TedsOutlinerModule"
@@ -154,6 +155,7 @@ FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerCo
 		FTypedElementClassTypeInfoColumn::StaticStruct(),
 		FLevelColumn::StaticStruct(), // PackageShortName
 		FTedsActorMobilityColumn::StaticStruct(),
+		FEditorDataStorageActorLayersColumn::StaticStruct(),
 		FTedsActorSocketColumn::StaticStruct(),
 		FUObjectIdNameColumn::StaticStruct(),
 		FAlertColumn::StaticStruct(),
@@ -194,7 +196,7 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 	const FQueryDescription OutlinerQueryDescription =
 		Select()
 		.Where()
-			.All<FTypedElementUObjectColumn, FTypedElementWorldColumn>()
+			.All<FTypedElementUObjectColumn, FTypedElementLabelColumn, FTypedElementWorldColumn>()
 			.None<FHideRowFromUITag>()
 		.Compile();
 
