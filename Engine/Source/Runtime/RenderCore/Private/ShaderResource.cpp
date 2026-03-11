@@ -487,12 +487,12 @@ void FShaderMapResource::Release()
 
 void FShaderMapResource::ReleaseShaders()
 {
+	// Note that this function must not reset the RHIShaders pointer nor NumRHIShaders. This will be destroyed automatically in the destructor.
+	// This function could also be used by a subclass to releases its RHI shaders to allow them to be re-created after they have been moved to a new shader library when the old one was unmounted.
+	FScopeLock ScopeLock(&RHIShadersCreationGuard);
+
 	if (bAtLeastOneRHIShaderCreated)
 	{
-		// Note that this function must not reset the RHIShaders pointer nor NumRHIShaders. This will be destroyed automatically in the destructor.
-		// This function could also be used by a subclass to releases its RHI shaders to allow them to be re-created after they have been moved to a new shader library when the old one was unmounted.
-		FScopeLock ScopeLock(&RHIShadersCreationGuard);
-
 		int NumReleaseShaders = 0;
 
 		for (uint32 Idx = 0; Idx < NumRHIShaders; ++Idx)
