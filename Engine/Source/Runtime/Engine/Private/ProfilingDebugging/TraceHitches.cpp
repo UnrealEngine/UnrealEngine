@@ -15,7 +15,7 @@
 	#define UE_SNAPSHOTHITCHES_ENABLED !UE_BUILD_SHIPPING
 #endif
 
-#if UE_SNAPSHOTHITCHES_ENABLED
+#if UE_SNAPSHOTHITCHES_ENABLED && STATS
 
 static class FTraceHitches : private FSelfRegisteringExec
 {
@@ -106,4 +106,4 @@ private:
 	
 } GTraceHitechesCmd;
 
-#endif //UE_SNAPSHOTHITCHES_ENABLED
+#endif //UE_SNAPSHOTHITCHES_ENABLED && STATS
