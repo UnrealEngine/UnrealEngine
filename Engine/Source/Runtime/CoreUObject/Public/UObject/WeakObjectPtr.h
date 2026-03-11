@@ -217,6 +217,16 @@ public:
 	 */
 	COREUOBJECT_API class UObject* Get(/*bool bEvenIfGarbage = false*/) const;
 
+	/** Operators for direct access to Get() */
+	UE_REWRITE UObject& operator*() const
+	{
+		return *Get();
+	}
+	UE_REWRITE UObject* operator->() const
+	{
+		return Get();
+	}
+
 	/** Dereference the weak pointer even if it is marked as Garbage or Unreachable */
 	COREUOBJECT_API class UObject* GetEvenIfUnreachable() const;
 
