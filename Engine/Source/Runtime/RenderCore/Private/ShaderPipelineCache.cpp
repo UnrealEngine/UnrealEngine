@@ -37,6 +37,11 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("# Pipelines Pre-Compiled"), STAT_PreCompileShad
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Total Batches Pre-Compiled"), STAT_PreCompileBatchTotal, STATGROUP_PipelineStateCache);
 DECLARE_DWORD_COUNTER_STAT(TEXT("# Batches Pre-Compiled"), STAT_PreCompileBatchNum, STATGROUP_PipelineStateCache);
 
+DECLARE_DWORD_COUNTER_STAT(TEXT("Graphic PSOs Compiled"), STAT_GraphicPSOsCompiled, STATGROUP_PipelineStateCache);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Graphic PSOs Skipped"), STAT_GraphicPSOsSkipped, STATGROUP_PipelineStateCache);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Compute PSOs Compiled"), STAT_ComputePSOsCompiled, STATGROUP_PipelineStateCache);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Compute PSOs Skipped"), STAT_ComputePSOsSkipped, STATGROUP_PipelineStateCache);
+
 namespace FShaderPipelineCacheConstants
 {
 	static TCHAR const* SectionHeading = TEXT("ShaderPipelineCache.CacheFile");
@@ -182,6 +187,17 @@ static TAutoConsoleVariable<int32> CVarPSOFileCacheOnlyOpenUserCache(
 																TEXT("If > 0, only the user cache file will be opened, and the static file cache will not be opened. Defaults to 0."),
 																ECVF_ReadOnly
                                                                 );
+
+static int32 GPSOPrecacheIncludeMode = 2;
+static FAutoConsoleVariableRef CVarPSOFileCachePSOPrecacheIncludeMode(
+	TEXT("r.ShaderPipelineCache.PSOPrecacheIncludeMode"),
+	GPSOPrecacheIncludeMode,
+	TEXT("Defines which PSOs from the file cache are compiled depending on the PSOPrecacheResult which is stored during collection:\n") \
+	TEXT("0: Include all PSOs independent of PSO precache result\n") \
+	TEXT("1: Only include PSOs which were not successfully compiled with PSO precaching (Missed, Untracked & TooLate)\n") \
+	TEXT("2: Same as 1, but always precache all PSOs coming from global shaders (default)"),
+	ECVF_ReadOnly
+);
 
 static bool GetShaderPipelineCacheSaveBoundPSOLog()
 {
@@ -1036,6 +1052,31 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 			return bGlobalShader && FShaderCodeLibrary::ContainsShaderCode(Hash, GlobalLibraryName);
 		};
 
+		auto ShouldCompilePSO = [PSO](bool bGlobalShader)
+		{
+			// Check if we should skip compiling this PSO due to PSO precaching state
+			if (GPSOPrecacheIncludeMode > 0)
+			{
+				bool bIsPrecached = PSO.PSOPrecacheResult == EPSOPrecacheResult::Complete;
+
+				// Include all global shaders when mode > 1
+				if (GPSOPrecacheIncludeMode > 1)
+				{
+					if (bIsPrecached && !bGlobalShader)
+					{
+						return false;
+					}
+				}
+				// Otherwise ignore all PSOs which are precached correctly
+				else if (bIsPrecached)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		};
+
 		if(FPipelineCacheFileFormatPSO::DescriptorType::Graphics == PSO.Type)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FShaderPipelineCache::PrecompileGraphics);
@@ -1147,31 +1188,42 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 				}
 #endif
 			}
-			// Use SetGraphicsPipelineState to call down into PipelineStateCache and also handle the fallback case used by OpenGL.
-			// we lose track of our PSO precompile jobs through here. they may not be RHI dependencies and could persist beyond the next tick.
-			// GetNumActivePipelinePrecompileTasks() is tracking non-rhi dependent precompiles.
-			// It's being used for rate limiting and ensuring tasks are done before calling OnPrecompilationComplete delegate.
-			if (UsePSOPrecachingThreadPool())
-			{	
-				// Remove file cache flag because it's going over precaching code path				
-				GraphicsInitializer.bFromPSOFileCache = false;
-				GraphicsInitializer.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(GraphicsInitializer);
 
-				static FString BundledGlobalGraphicsPSOCollectorName = TEXT("BundledGlobalGraphicsPSO");
-				static FString BundledMeshPassGraphicsPSOCollectorName = TEXT("BundledMeshPassGraphicsPSO");
+			if (ShouldCompilePSO(bOnlyGlobalShaders))
+			{
+				// Use SetGraphicsPipelineState to call down into PipelineStateCache and also handle the fallback case used by OpenGL.
+				// we lose track of our PSO precompile jobs through here. they may not be RHI dependencies and could persist beyond the next tick.
+				// GetNumActivePipelinePrecompileTasks() is tracking non-rhi dependent precompiles.
+				// It's being used for rate limiting and ensuring tasks are done before calling OnPrecompilationComplete delegate.
+				if (UsePSOPrecachingThreadPool())
+				{
+					// Remove file cache flag because it's going over precaching code path				
+					GraphicsInitializer.bFromPSOFileCache = false;
+					GraphicsInitializer.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(GraphicsInitializer);
 
-				// Async compile requests
-				FPSOPrecacheRequestParams PrecacheRequestParams;
-				PrecacheRequestParams.PrecachePriority = bOnlyGlobalShaders ? EPSOPrecachePriority::High : EPSOPrecachePriority::Medium;
-				PrecacheRequestParams.InMemoryMode = bOnlyGlobalShaders ? EPSOPrecacheInMemoryMode::Cached : EPSOPrecacheInMemoryMode::Uncached;
-				PrecacheRequestParams.CollectorName = bOnlyGlobalShaders ? *BundledGlobalGraphicsPSOCollectorName : *BundledMeshPassGraphicsPSOCollectorName;
-				PipelineStateCache::PrecacheGraphicsPipelineState(GraphicsInitializer, PrecacheRequestParams);
+					static FString BundledGlobalGraphicsPSOCollectorName = TEXT("BundledGlobalGraphicsPSO");
+					static FString BundledMeshPassGraphicsPSOCollectorName = TEXT("BundledMeshPassGraphicsPSO");
+
+					// Async compile requests
+					FPSOPrecacheRequestParams PrecacheRequestParams;
+					PrecacheRequestParams.PrecachePriority = bOnlyGlobalShaders ? EPSOPrecachePriority::High : EPSOPrecachePriority::Medium;
+					PrecacheRequestParams.InMemoryMode = bOnlyGlobalShaders ? EPSOPrecacheInMemoryMode::Cached : EPSOPrecacheInMemoryMode::Uncached;
+					PrecacheRequestParams.CollectorName = bOnlyGlobalShaders ? *BundledGlobalGraphicsPSOCollectorName : *BundledMeshPassGraphicsPSOCollectorName;
+					PipelineStateCache::PrecacheGraphicsPipelineState(GraphicsInitializer, PrecacheRequestParams);
+				}
+				else
+				{
+					QUICK_SCOPE_CYCLE_COUNTER(STAT_FShaderPipelineCache_SetGraphicsPipelineState);
+					SetGraphicsPipelineState(RHICmdList, GraphicsInitializer, 0, EApplyRendertargetOption::DoNothing, false);
+				}
+
+				INC_DWORD_STAT(STAT_GraphicPSOsCompiled);
 			}
 			else
 			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_FShaderPipelineCache_SetGraphicsPipelineState);
-				SetGraphicsPipelineState(RHICmdList, GraphicsInitializer, 0, EApplyRendertargetOption::DoNothing, false);
+				INC_DWORD_STAT(STAT_GraphicPSOsSkipped);
 			}
+
 			bOk = true;
 		}
 		else if(FPipelineCacheFileFormatPSO::DescriptorType::Compute == PSO.Type)
@@ -1185,26 +1237,36 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 				{
 					bool bIsGlobalShader = IsGlobalShader(true, PSO.ComputeDesc.ComputeShader);
 
-					FComputePipelineStateInitializer ComputeInitializer(ComputeShaderRef);
-					if (UsePSOPrecachingThreadPool())
-					{									
-						static FString BundledGlobalComputePSOCollectorName = TEXT("BundledGlobalComputePSO");
-						static FString BundledMeshPassComputePSOCollectorName = TEXT("BundledMeshPassComputePSO");
+					if (ShouldCompilePSO(bIsGlobalShader))
+					{
+						FComputePipelineStateInitializer ComputeInitializer(ComputeShaderRef);
+						if (UsePSOPrecachingThreadPool())
+						{
+							static FString BundledGlobalComputePSOCollectorName = TEXT("BundledGlobalComputePSO");
+							static FString BundledMeshPassComputePSOCollectorName = TEXT("BundledMeshPassComputePSO");
 						
-						FPSOPrecacheRequestParams PrecacheRequestParams;
-						PrecacheRequestParams.PrecachePriority = bIsGlobalShader ? EPSOPrecachePriority::High : EPSOPrecachePriority::Medium;
-						PrecacheRequestParams.InMemoryMode = bIsGlobalShader ? EPSOPrecacheInMemoryMode::Cached : EPSOPrecacheInMemoryMode::Uncached;
-						PrecacheRequestParams.CollectorName = bIsGlobalShader ? *BundledGlobalComputePSOCollectorName : *BundledMeshPassComputePSOCollectorName;
+							FPSOPrecacheRequestParams PrecacheRequestParams;
+							PrecacheRequestParams.PrecachePriority = bIsGlobalShader ? EPSOPrecachePriority::High : EPSOPrecachePriority::Medium;
+							PrecacheRequestParams.InMemoryMode = bIsGlobalShader ? EPSOPrecacheInMemoryMode::Cached : EPSOPrecacheInMemoryMode::Uncached;
+							PrecacheRequestParams.CollectorName = bIsGlobalShader ? *BundledGlobalComputePSOCollectorName : *BundledMeshPassComputePSOCollectorName;
 
-						PipelineStateCache::PrecacheComputePipelineState(ComputeInitializer, PrecacheRequestParams);
-						bOk = true;
+							PipelineStateCache::PrecacheComputePipelineState(ComputeInitializer, PrecacheRequestParams);
+							bOk = true;
+						}
+						else
+						{
+							ComputeInitializer.bFromPSOFileCache = true;
+
+							FComputePipelineState* ComputeResult = PipelineStateCache::GetAndOrCreateComputePipelineState(RHICmdList, ComputeInitializer);
+							bOk = ComputeResult != nullptr;
+						}
+
+						INC_DWORD_STAT(STAT_ComputePSOsCompiled);
 					}
 					else
 					{
-						ComputeInitializer.bFromPSOFileCache = true;
-
-						FComputePipelineState* ComputeResult = PipelineStateCache::GetAndOrCreateComputePipelineState(RHICmdList, ComputeInitializer);
-						bOk = ComputeResult != nullptr;
+						INC_DWORD_STAT(STAT_ComputePSOsSkipped);
+						bOk = true;
 					}
 				}
 			}

@@ -8,6 +8,7 @@
 #include "Containers/StringView.h"
 #include "RHI.h"
 #include "RHIShaderBindingLayout.h"
+#include "PipelineStateCache.h"
 
 DECLARE_STATS_GROUP(TEXT("ShaderPipelineCache"),STATGROUP_PipelineStateCache, STATCAT_Advanced);
 
@@ -213,6 +214,7 @@ struct FPipelineCacheFileFormatPSO
 	ComputeDescriptor ComputeDesc;
 	GraphicsDescriptor GraphicsDesc;
 	FPipelineFileCacheRayTracingDesc RayTracingDesc;
+	EPSOPrecacheResult PSOPrecacheResult = EPSOPrecacheResult::Unknown;
 
 #if PSO_COOKONLY_DATA
 	uint64 UsageMask;
@@ -230,8 +232,8 @@ struct FPipelineCacheFileFormatPSO
 	friend RHI_API uint32 GetTypeHash(const FPipelineCacheFileFormatPSO &Key);
 	friend RHI_API FArchive& operator<<( FArchive& Ar, FPipelineCacheFileFormatPSO& Info );
 	
-	static bool Init(FPipelineCacheFileFormatPSO& PSO, FComputePipelineStateInitializer const& Init);
-	static bool Init(FPipelineCacheFileFormatPSO& PSO, FGraphicsPipelineStateInitializer const& Init);
+	static bool Init(FPipelineCacheFileFormatPSO& PSO, FComputePipelineStateInitializer const& Init, EPSOPrecacheResult PSOPrecacheResult);
+	static bool Init(FPipelineCacheFileFormatPSO& PSO, FGraphicsPipelineStateInitializer const& Init, EPSOPrecacheResult PSOPrecacheResult);
 	static bool Init(FPipelineCacheFileFormatPSO & PSO, FPipelineFileCacheRayTracingDesc const& Desc);
 
 	RHI_API static void SortVertexElements(FVertexDeclarationElementList& VertexElements);

@@ -96,12 +96,13 @@ enum class EPipelineCacheFileFormatVersions : uint32
 	AddingDepthBounds = 28,
 	AddRTPSOShaderBindingLayout = 29,
 	VariableRateShading = 30,
+	PSOPrecacheResult = 31,
 };
 
 const uint64 FPipelineCacheFileFormatMagic = 0x5049504543414348; // PIPECACH
 const uint64 FPipelineCacheTOCFileFormatMagic = 0x544F435354415232; // TOCSTAR2
 const uint64 FPipelineCacheEOFFileFormatMagic = 0x454F462D4D41524B; // EOF-MARK
-const RHI_API uint32 FPipelineCacheFileFormatCurrentVersion = (uint32)EPipelineCacheFileFormatVersions::VariableRateShading;
+const RHI_API uint32 FPipelineCacheFileFormatCurrentVersion = (uint32)EPipelineCacheFileFormatVersions::PSOPrecacheResult;
 const int32  FPipelineCacheGraphicsDescPartsNum = 67; // parser will expect this number of parts in a description string
 
 /**
@@ -129,11 +130,11 @@ static TAutoConsoleVariable<int32> CVarPSOFileCacheReportPSO(
 														   ECVF_Default | ECVF_RenderThreadSafe
 														   );
 
-static int32 GPSOExcludePrecachePSOsInFileCache = 1;
+static int32 GPSOExcludePrecachePSOsInFileCache = 0;
 static FAutoConsoleVariableRef CVarPSOFileCacheExcludePrecachePSO(
 														   TEXT("r.ShaderPipelineCache.ExcludePrecachePSO"),
 														   GPSOExcludePrecachePSOsInFileCache,
-														   TEXT("1 excludes saving runtime-precached graphics & compute PSOs in the file cache which were successfully precached (default), 0 includes all of them. Excluding precached PSOs requires PSO precaching to be enabled."),
+														   TEXT("1 excludes saving runtime-precached graphics & compute PSOs in the file cache which were successfully precached, 0 includes all of them (default). Excluding precached PSOs requires PSO precaching to be enabled."),
 														   ECVF_ReadOnly
 														   );
 
@@ -970,7 +971,9 @@ FString FPipelineCacheFileFormatPSO::ToStringReadable() const
 	TReadableStringBuilder Builder;
 
 	Builder << TEXT("PSO hash ");
-	Builder << GetTypeHash(*this);
+	Builder << GetTypeHash(*this);	
+	Builder << TEXT(" PSOPrecacheResult ");
+	Builder << LexToString(PSOPrecacheResult);
 #if PSO_COOKONLY_DATA
 	Builder << TEXT(" mask ");
 	Builder << UsageMask;
@@ -1241,7 +1244,10 @@ bool FPipelineCacheFileFormatPSO::Verify() const
 /*friend*/ FArchive& operator<<( FArchive& Ar, FPipelineCacheFileFormatPSO& Info )
 {
 	Ar << Info.Type;
-	
+	if (Ar.GameNetVer() >= (uint32)EPipelineCacheFileFormatVersions::PSOPrecacheResult)
+	{
+		Ar << Info.PSOPrecacheResult;
+	}
 #if PSO_COOKONLY_DATA
 	/* Ignore: Ar << Info.UsageMask; during serialization */
 	/* Ignore: Ar << Info.BindCoun during  serialization*/
@@ -1420,11 +1426,13 @@ FPipelineCacheFileFormatPSO::FPipelineCacheFileFormatPSO()
 {
 }
 
-/*static*/ bool FPipelineCacheFileFormatPSO::Init(FPipelineCacheFileFormatPSO& PSO, FComputePipelineStateInitializer const& Init)
+/*static*/ bool FPipelineCacheFileFormatPSO::Init(FPipelineCacheFileFormatPSO& PSO, FComputePipelineStateInitializer const& Init, EPSOPrecacheResult PSOPrecacheResult)
 {
 	check(Init.ComputeShader != nullptr);
 
 	PSO.Type = DescriptorType::Compute;
+	PSO.PSOPrecacheResult = PSOPrecacheResult;
+
 #if PSO_COOKONLY_DATA
 	PSO.UsageMask = 0;
 	PSO.BindCount = 0;
@@ -1444,11 +1452,13 @@ FPipelineCacheFileFormatPSO::FPipelineCacheFileFormatPSO()
 	return bOK;
 }
 
-/*static*/ bool FPipelineCacheFileFormatPSO::Init(FPipelineCacheFileFormatPSO& PSO, FGraphicsPipelineStateInitializer const& Init)
+/*static*/ bool FPipelineCacheFileFormatPSO::Init(FPipelineCacheFileFormatPSO& PSO, FGraphicsPipelineStateInitializer const& Init, EPSOPrecacheResult PSOPrecacheResult)
 {
 	bool bOK = true;
 	
 	PSO.Type = DescriptorType::Graphics;
+	PSO.PSOPrecacheResult = PSOPrecacheResult;
+
 #if PSO_COOKONLY_DATA
 	PSO.UsageMask = 0;
 	PSO.BindCount = 0;
@@ -1596,6 +1606,8 @@ bool FPipelineCacheFileFormatPSO::operator==(const FPipelineCacheFileFormatPSO& 
 	{
 		bSame = Type == Other.Type;
 
+		// ignore pso precache result for equals op
+
 #if PSO_COOKONLY_DATA
 		/* Ignore: [UsageMask == UsageMask] in this test. */
 		/* Ignore: [BindCount == BindCount] in this test. */
@@ -1658,7 +1670,7 @@ bool FPipelineCacheFileFormatPSO::operator==(const FPipelineCacheFileFormatPSO& 
 }
 
 FPipelineCacheFileFormatPSO::FPipelineCacheFileFormatPSO(const FPipelineCacheFileFormatPSO& Other)
-: Type(Other.Type)
+: Type(Other.Type), PSOPrecacheResult(Other.PSOPrecacheResult)
 #if PSO_COOKONLY_DATA
 , UsageMask(Other.UsageMask)
 , BindCount(Other.BindCount)
@@ -1696,6 +1708,7 @@ FPipelineCacheFileFormatPSO& FPipelineCacheFileFormatPSO::operator=(const FPipel
 	if(this != &Other)
 	{
 		Type = Other.Type;
+		PSOPrecacheResult = Other.PSOPrecacheResult;
 #if PSO_COOKONLY_DATA
 		UsageMask = Other.UsageMask;
 		BindCount = Other.BindCount;
@@ -3566,7 +3579,7 @@ void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPi
 			if(PSOUsage == nullptr)
 			{
 				FPipelineCacheFileFormatPSO NewEntry;
-				bool bOK = FPipelineCacheFileFormatPSO::Init(NewEntry, Initializer);
+				bool bOK = FPipelineCacheFileFormatPSO::Init(NewEntry, Initializer, PSOPrecacheResult);
 				check(bOK);
 					
 				uint32 PSOHash = GetTypeHash(NewEntry);
@@ -3659,7 +3672,7 @@ void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FComputePipe
 				if(PSOUsage == nullptr)
 				{
 					FPipelineCacheFileFormatPSO NewEntry;
-					bool bOK = FPipelineCacheFileFormatPSO::Init(NewEntry, Initializer);
+					bool bOK = FPipelineCacheFileFormatPSO::Init(NewEntry, Initializer, PSOPrecacheResult);
 					check(bOK);
 					
 					uint32 PSOHash = GetTypeHash(NewEntry);
@@ -3835,7 +3848,7 @@ void FPipelineFileCacheManager::RegisterPSOCompileFailure(uint32 RunTimeHash, FG
 			if(PSOUsage == nullptr)
 			{
 				FPipelineCacheFileFormatPSO ShouldBeExistingEntry;
-				bool bOK = FPipelineCacheFileFormatPSO::Init(ShouldBeExistingEntry, Initializer);
+				bool bOK = FPipelineCacheFileFormatPSO::Init(ShouldBeExistingEntry, Initializer, EPSOPrecacheResult::Untracked);
 				check(bOK);
 					
 				uint32 PSOHash = GetTypeHash(ShouldBeExistingEntry);
