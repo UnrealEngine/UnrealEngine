@@ -810,6 +810,14 @@ void UGameEngine::OnGameWindowClosed(const TSharedRef<SWindow>& WindowBeingClose
 		SceneViewport->bCrashOnDestruction = false; // TEMP: Check for premature destruction
 		SceneViewport.Reset();
 	}
+	// TEMP - BEGIN: Check for premature destruction
+#if !UE_BUILD_SHIPPING
+	else
+	{
+		UE_LOGF(LogViewport, Fatal, "FSceneViewport is missing somehow.");
+	}
+#endif
+	// TEMP - END: Check for premature destruction
 }
 
 void UGameEngine::OnGameWindowMoved_SavePosition(const TSharedRef<SWindow>& WindowBeingMoved, int32 SaveWinPosIndex)

@@ -79,7 +79,11 @@ FSceneViewport::FSceneViewport( FViewportClient* InViewportClient, TSharedPtr<SV
 
 FSceneViewport::~FSceneViewport()
 {
-	ensureAlwaysMsgf(!bCrashOnDestruction, TEXT("Freeing FSceneViewport too early.")); // TEMP: Check for premature destruction
+	// TEMP - BEGIN: Check for premature destruction
+#if !UE_BUILD_SHIPPING
+	UE_CLOGF(bCrashOnDestruction, LogViewport, Fatal, "Freeing FSceneViewport too early.");
+#endif
+	// TEMP - END: Check for premature destruction
 	Destroy();
 	// Wait for resources to be deleted
 	FlushRenderingCommands();
