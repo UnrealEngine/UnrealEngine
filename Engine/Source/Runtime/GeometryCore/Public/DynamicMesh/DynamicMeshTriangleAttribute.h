@@ -159,11 +159,16 @@ public:
 
 
 	/** Initialize the attribute values with InitialValue, and resize to the parent mesh's max triangle ID */
-	void Initialize(AttribValueType InitialValue = (AttribValueType)0)
+	void Initialize(AttribValueType InitialValue)
 	{
 		check(ParentMesh != nullptr);
 		AttribValues.Resize(ParentMesh->MaxTriangleID() * AttribDimension);
 		AttribValues.Fill(InitialValue);
+	}
+
+	void Initialize()
+	{
+		Initialize(GetDefaultAttributeValue());
 	}
 
 	void SetNewValue(int NewTriangleID, const AttribValueType* Data)
@@ -397,7 +402,7 @@ public:
 
 	virtual AttribValueType GetDefaultAttributeValue()
 	{
-		return (AttribValueType)0;
+		return AttribValueType();
 	}
 
 	inline void ResizeAttribStoreIfNeeded(int TriangleID)
@@ -473,6 +478,33 @@ public:
 		return true;
 	}
 
+	/**
+	* Check validity of attribute
+	* 
+	* @param bAllowNonmanifold Accept non-manifold topology as valid. Note that this should almost always be true for attributes; non-manifold overlays are generally valid.
+	* @param FailMode Desired behavior if mesh is found invalid
+	*/
+	virtual bool CheckValidity(bool bAllowNonmanifold, EValidityCheckFailMode FailMode) const override
+	{
+		// just check that the values buffer is big enough
+		if (!ParentMesh || ParentMesh->MaxTriangleID() < 0 || static_cast<size_t>(ParentMesh->MaxTriangleID())*AttribDimension > AttribValues.Num())
+		{
+			switch (FailMode)
+			{
+			case EValidityCheckFailMode::Check:
+				check(false);
+				return false;
+			case EValidityCheckFailMode::Ensure:
+				ensure(false);
+				return false;
+			default:
+				return false;
+			}
+		}
+
+		return true;
+	}
+	
 	/**
 	 * Serialization operator for TDynamicMeshTriangleAttribute.
 	 *
@@ -631,6 +663,30 @@ public:
 	}
 };
 
+template<typename AttribValueType>
+class TDynamicMeshSingleTriangleAttribute : public TDynamicMeshTriangleAttribute<AttribValueType, 1>
+{
+	using BaseType = TDynamicMeshTriangleAttribute<AttribValueType, 1>;
+	
+public:
+	TDynamicMeshSingleTriangleAttribute() = default;
+
+	TDynamicMeshSingleTriangleAttribute(FDynamicMesh3* ParentMeshIn, bool bAutoInit = true)
+		: BaseType(ParentMeshIn, bAutoInit)
+	{}
+
+	inline AttribValueType GetValue(int TriangleID) const
+	{
+		return this->AttribValues[TriangleID];
+	}
+	
+	inline void SetValue(int TriangleID, const AttribValueType& Value)
+	{
+		this->AttribValues[TriangleID] = Value;
+	}
+};
+
+using FDynamicMeshTriangleLabelAttribute = TDynamicMeshSingleTriangleAttribute<FName>;
 
 } // end namespace UE::Geometry
 } // end namespace UE

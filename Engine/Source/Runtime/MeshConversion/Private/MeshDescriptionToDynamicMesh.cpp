@@ -177,6 +177,11 @@ struct FMorphTargetAttribCopyInfo
 	FDynamicMeshMorphTargetAttribute* DynaMeshAttribRef = nullptr;
 };
 
+struct FTriangleLabelAttribCopyInfo
+{
+	TTriangleAttributesConstRef<FName> MeshDescAttribRef;
+	FDynamicMeshTriangleLabelAttribute* DynaMeshAttribRef = nullptr;
+};
 
 void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDynamicMesh3& MeshOut, bool bCopyTangents )
 {
@@ -432,6 +437,8 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 
 	TArray<FSkinWeightsAttribCopyInfo> SkinWeightAttribs;
 	TArray<FMorphTargetAttribCopyInfo> MorphTargetAttribs;
+	TArray<FTriangleLabelAttribCopyInfo> TriangleLabelAttributes;
+	
 	if (!bDisableAttributes)
 	{
 		MeshOut.EnableAttributes(); // by default 1-UV layer and 1-normal layer
@@ -532,6 +539,20 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 				BoneColorAttrib = MeshOut.Attributes()->GetBoneColors();
 			}
 		}
+		
+		// find triangle label attribs
+		const TAttributesSet<FTriangleID>& TriAttribsSet = MeshIn->TriangleAttributes();
+		TriAttribsSet.ForEach([&TriAttribsSet, &TriangleLabelAttributes, &MeshOut](const FName AttributeName, auto AttributesRef)
+		{
+			if (FSkeletalMeshAttributes::IsReservedAttributeName(AttributeName)) return;
+
+			if (TriAttribsSet.template HasAttributeOfType<FName>(AttributeName))
+			{
+				FDynamicMeshTriangleLabelAttribute* NewTriangleLabelAttrib = new FDynamicMeshTriangleLabelAttribute(&MeshOut);
+				MeshOut.Attributes()->AttachTriangleLabelAttribute(AttributeName, NewTriangleLabelAttrib);
+				TriangleLabelAttributes.Add({TriAttribsSet.GetAttributesRef<FName>(AttributeName), NewTriangleLabelAttrib});
+			}
+		});
 	}
 
 
@@ -948,6 +969,23 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 				}
 			});
 			Pending.Add(MoveTemp(PolygroupTask));
+		}
+
+		// initialize triangle labels
+		for (const FTriangleLabelAttribCopyInfo& TriLabelAttrInfo: TriangleLabelAttributes)
+		{
+			auto TriangleLabelTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&, TriLabelAttrInfo]()
+			{
+				if (ensure(TriLabelAttrInfo.DynaMeshAttribRef))
+				{
+					for (int32 tid : MeshOut.TriangleIndicesItr())
+					{
+						FTriangleID SourceTriangleID = TriIDMap[tid];
+						TriLabelAttrInfo.DynaMeshAttribRef->SetValue(tid, TriLabelAttrInfo.MeshDescAttribRef.Get(SourceTriangleID));
+					}
+				}
+			});
+			Pending.Add(MoveTemp(TriangleLabelTask));
 		}
 
 		// initialize weight layers

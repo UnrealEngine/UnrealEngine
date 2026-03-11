@@ -371,6 +371,29 @@ public:
 		return MaterialIDAttrib.Get();
 	}
 
+	/** Triangle Label attributes */
+	
+	/*
+	 * Attaches and registers the triangle label attribute with a given name.
+	 * If an attribute with this name already exists, the existing attribute will be deleted.
+	*/
+	UE_INTERNAL GEOMETRYCORE_API void AttachTriangleLabelAttribute(FName InName, FDynamicMeshTriangleLabelAttribute* InAttribute);
+
+	/* Remove a triangle label attribute matching the given name. */
+	UE_INTERNAL GEOMETRYCORE_API void RemoveTriangleLabelAttribute(FName InName);
+
+	/* Remove all triangle label attributes */
+	UE_INTERNAL GEOMETRYCORE_API void RemoveAllTriangleLabelAttributes();
+
+	/* Returns true if the list of triangle label attributes includes the given name. */
+	UE_INTERNAL bool HasTriangleLabelAttribute(FName InName) const;
+	
+	/* Returns a pointer to the triangle label attribute of the given name or null ptr if it does not exist */
+	UE_INTERNAL GEOMETRYCORE_API FDynamicMeshTriangleLabelAttribute* FindTriangleLabelAttribute(FName InName) const;
+	
+	/* Returns the existing triangle label attributes. */
+	UE_INTERNAL GEOMETRYCORE_API const TMap<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>& GetTriangleLabelAttributes() const;
+	
 	/** Skin weights */
 
 	/// Create a new skin weights attribute with a given skin weights profile name. If an attribute already exists with
@@ -651,6 +674,9 @@ protected:
 
 	TIndirectArray<FDynamicMeshWeightAttribute> WeightLayers;
 	TIndirectArray<FDynamicMeshPolygroupAttribute> PolygroupLayers;
+	
+	using TriangleLabelAttributeMap = TMap<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>;
+	TriangleLabelAttributeMap TriangleLabelAttributes;
 
 	using SkinWeightAttributesMap = TMap<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>;
 	SkinWeightAttributesMap SkinWeightAttributes;

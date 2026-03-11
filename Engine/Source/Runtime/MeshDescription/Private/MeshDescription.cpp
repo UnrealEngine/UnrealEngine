@@ -175,6 +175,7 @@ void FMeshDescription::Serialize(FArchive& BaseAr)
 	Ar.UsingCustomVersion(FReleaseObjectVersion::GUID);
 	Ar.UsingCustomVersion(FEditorObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	if (Ar.IsLoading() && Ar.CustomVer(FReleaseObjectVersion::GUID) < FReleaseObjectVersion::MeshDescriptionNewSerialization)
 	{
@@ -2046,7 +2047,8 @@ TConstArrayView<FGuid> FMeshDescriptionBulkData::GetMeshDescriptionCustomVersion
 		FEditorObjectVersion::GUID,
 		FReleaseObjectVersion::GUID,
 		FEnterpriseObjectVersion::GUID,
-		FUE5MainStreamObjectVersion::GUID
+		FUE5MainStreamObjectVersion::GUID,
+		FFortniteMainBranchObjectVersion::GUID
 	};
 	return MakeArrayView(Versions);
 }
@@ -2057,6 +2059,7 @@ void FMeshDescriptionBulkData::Serialize( FArchive& Ar, UObject* Owner )
 	Ar.UsingCustomVersion( FReleaseObjectVersion::GUID );
 	Ar.UsingCustomVersion( FEnterpriseObjectVersion::GUID );
 	Ar.UsingCustomVersion( FUE5MainStreamObjectVersion::GUID );
+	Ar.UsingCustomVersion( FFortniteMainBranchObjectVersion::GUID );
 
 	// Make sure to serialize only actual data
 	if (Ar.ShouldSkipBulkData() || Ar.IsObjectReferenceCollector())

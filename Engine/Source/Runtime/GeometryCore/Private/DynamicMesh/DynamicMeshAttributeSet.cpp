@@ -77,6 +77,13 @@ void FDynamicMeshAttributeSet::Copy(const FDynamicMeshAttributeSet& Copy)
 
 	ResetRegisteredAttributes();
 
+	TriangleLabelAttributes.Reset();
+	for (const TPair<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>& AttribPair: Copy.TriangleLabelAttributes)
+	{
+		AttachTriangleLabelAttribute(AttribPair.Key,
+			static_cast<FDynamicMeshTriangleLabelAttribute*>(AttribPair.Value->MakeCopy(ParentMesh)));
+	}
+	
 	SkinWeightAttributes.Reset();
 	for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : Copy.SkinWeightAttributes)
 	{
@@ -181,6 +188,13 @@ void FDynamicMeshAttributeSet::CompactCopy(const FCompactMaps& CompactMaps, cons
 
 	ResetRegisteredAttributes();
 
+	TriangleLabelAttributes.Reset();
+	for (const TPair<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>& AttribPair: Copy.TriangleLabelAttributes)
+	{
+		AttachTriangleLabelAttribute(AttribPair.Key,
+			static_cast<FDynamicMeshTriangleLabelAttribute *>(AttribPair.Value->MakeCompactCopy(CompactMaps, ParentMesh)));
+	}
+	
 	SkinWeightAttributes.Reset();
 	for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : Copy.SkinWeightAttributes)
 	{
@@ -244,7 +258,12 @@ void FDynamicMeshAttributeSet::Append(const FDynamicMeshAttributeSet& ToAppend, 
 	{
 		AppendHelper(PolygroupLayers[Idx], Idx < ToAppend.NumPolygroupLayers() ? ToAppend.GetPolygroupLayer(Idx) : nullptr);
 	}
-
+	
+	for (TPair<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>& AttribPair: TriangleLabelAttributes)
+	{
+		AppendHelper(*AttribPair.Value, ToAppend.FindTriangleLabelAttribute(AttribPair.Key));
+	}
+	
 	for (int Idx = 0; Idx < NumWeightLayers(); ++Idx)
 	{
 		AppendHelper(WeightLayers[Idx], Idx < ToAppend.NumWeightLayers() ? ToAppend.GetWeightLayer(Idx) : nullptr);
@@ -335,6 +354,11 @@ void FDynamicMeshAttributeSet::AppendDefaulted(const FDynamicMesh3::FAppendInfo&
 	{
 		AppendHelper(WeightLayers[Idx]);
 	}
+	
+	for (const TPair<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>& AttribPair : TriangleLabelAttributes)
+	{
+		AppendHelper(*AttribPair.Value);
+	}
 
 	for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : SkinWeightAttributes)
 	{
@@ -384,7 +408,12 @@ void FDynamicMeshAttributeSet::CompactInPlace(const FCompactMaps& CompactMaps)
 	{
 		PolygroupLayers[GroupIdx].CompactInPlace(CompactMaps);
 	}
-
+	
+	for (auto& [AttrName, TriangleLabelAttr]: TriangleLabelAttributes)
+	{
+		TriangleLabelAttr->CompactInPlace(CompactMaps);
+	}
+	
 	for (int WeightLayerIdx = 0; WeightLayerIdx < NumWeightLayers(); ++WeightLayerIdx)
 	{
 		WeightLayers[WeightLayerIdx].CompactInPlace(CompactMaps);
@@ -510,12 +539,18 @@ void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttrib
 	if (bClearExisting)
 	{
 		// discard existing
+		TriangleLabelAttributes.Reset();
 		SkinWeightAttributes.Reset();
 		MorphTargetAttributes.Reset();
 		GenericAttributes.Reset();
 		ResetRegisteredAttributes();
 
 		// register new attributes by name
+		for (const TPair<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>& AttribPair: ToMatch.TriangleLabelAttributes)
+		{
+			AttachTriangleLabelAttribute(AttribPair.Key, 
+				static_cast<FDynamicMeshTriangleLabelAttribute *>(AttribPair.Value->MakeNew(ParentMesh)));
+		}
 		for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : ToMatch.SkinWeightAttributes)
 		{
 			AttachSkinWeightsAttribute(AttribPair.Key,
@@ -536,11 +571,21 @@ void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttrib
 		// get rid of any attributes in current SkinWeights and Generic sets that are not in ToMatch
 		if (bDiscardExtraAttributes)
 		{
+			TriangleLabelAttributeMap ExistingTriangleLabels = MoveTemp(TriangleLabelAttributes);
 			SkinWeightAttributesMap ExistingSkinWeights = MoveTemp(SkinWeightAttributes);
 			GenericAttributesMap ExistingGenericAttributes = MoveTemp(GenericAttributes);
+			TriangleLabelAttributes.Reset();
 			SkinWeightAttributes.Reset();
 			GenericAttributes.Reset();
+			
 			ResetRegisteredAttributes();
+			for (TPair<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>& AttribPair : ExistingTriangleLabels)
+			{
+				if ( ToMatch.TriangleLabelAttributes.Contains(AttribPair.Key) )
+				{
+					AttachTriangleLabelAttribute(AttribPair.Key, AttribPair.Value.Release());
+				}
+			}
 			for (TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : ExistingSkinWeights)
 			{
 				if ( ToMatch.SkinWeightAttributes.Contains(AttribPair.Key) )
@@ -557,6 +602,16 @@ void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttrib
 			}
 		}
 
+		// add any new triangle label attribute that did not previously exist
+		for (const TPair<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>& AttribPair : ToMatch.TriangleLabelAttributes)
+		{
+			if (!TriangleLabelAttributes.Contains(AttribPair.Key))
+			{
+				AttachTriangleLabelAttribute(AttribPair.Key,
+					static_cast<FDynamicMeshTriangleLabelAttribute *>(AttribPair.Value->MakeNew(ParentMesh)));	
+			}
+		}
+		
 		// add any new SkinWeight attributes that did not previously exist
 		for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : ToMatch.SkinWeightAttributes)
 		{
@@ -616,6 +671,11 @@ void FDynamicMeshAttributeSet::Reparent(FDynamicMesh3* NewParent)
 	for (int WeightLayerIdx = 0; WeightLayerIdx < NumWeightLayers(); ++WeightLayerIdx)
 	{
 		WeightLayers[WeightLayerIdx].Reparent(NewParent);
+	}
+	
+	for (const TPair<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>& AttribPair : TriangleLabelAttributes)
+	{
+		AttribPair.Value.Get()->Reparent(NewParent);
 	}
 
 	for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : SkinWeightAttributes)
@@ -873,6 +933,52 @@ void FDynamicMeshAttributeSet::EnableMaterialID()
 void FDynamicMeshAttributeSet::DisableMaterialID()
 {
 	MaterialIDAttrib.Reset();
+}
+
+void FDynamicMeshAttributeSet::AttachTriangleLabelAttribute(FName InName, FDynamicMeshTriangleLabelAttribute* InAttribute)
+{
+	RemoveTriangleLabelAttribute(InName);
+
+	// Ensure proper ownership.
+	InAttribute->Reparent(ParentMesh);
+	InAttribute->SetName(InName);
+	TriangleLabelAttributes.Add(InName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>(InAttribute));
+
+	RegisterExternalAttribute(InAttribute);
+}
+
+void FDynamicMeshAttributeSet::RemoveTriangleLabelAttribute(FName InName)
+{
+	if (TriangleLabelAttributes.Contains(InName))
+	{
+		UnregisterExternalAttribute(TriangleLabelAttributes[InName].Get());
+		TriangleLabelAttributes.Remove(InName);
+	}
+}
+
+void FDynamicMeshAttributeSet::RemoveAllTriangleLabelAttributes()
+{
+	for (const auto&[Name, AttrUniquePtr]: TriangleLabelAttributes)
+	{
+		UnregisterExternalAttribute(AttrUniquePtr.Get());
+	}
+	TriangleLabelAttributes.Reset();
+}
+
+bool FDynamicMeshAttributeSet::HasTriangleLabelAttribute(FName InName) const
+{
+	return TriangleLabelAttributes.Contains(InName);
+}
+
+FDynamicMeshTriangleLabelAttribute* FDynamicMeshAttributeSet::FindTriangleLabelAttribute(FName InName) const
+{
+	const TUniquePtr<FDynamicMeshTriangleLabelAttribute>* Found = TriangleLabelAttributes.Find(InName);
+	return Found && Found->IsValid() ? Found->Get() : nullptr;
+}
+	
+const FDynamicMeshAttributeSet::TriangleLabelAttributeMap& FDynamicMeshAttributeSet::GetTriangleLabelAttributes() const
+{
+	return TriangleLabelAttributes;
 }
 
 void FDynamicMeshAttributeSet::AttachSkinWeightsAttribute(FName InProfileName, FDynamicMeshVertexSkinWeightsAttribute* InAttribute)
@@ -1161,6 +1267,12 @@ void FDynamicMeshAttributeSet::OnNewTriangle(int TriangleID, bool bInserted)
 		int32 NewGroup = 0;
 		PolygroupLayer.SetNewValue(TriangleID, &NewGroup);
 	}
+
+	const FName NewLabel = NAME_None;
+	for (auto &[Name, TriangleLabelAttr]: TriangleLabelAttributes)
+	{
+		TriangleLabelAttr->SetNewValue(TriangleID, &NewLabel);
+	}
 }
 
 
@@ -1180,7 +1292,11 @@ void FDynamicMeshAttributeSet::OnRemoveTriangle(int TriangleID)
 	{
 		ColorLayer->OnRemoveTriangle(TriangleID);
 	}
-
+	
+	for (auto &[Name, TriangleLabelAttr]: TriangleLabelAttributes)
+	{
+		TriangleLabelAttr->OnRemoveTriangle(TriangleID);
+	}
 }
 
 void FDynamicMeshAttributeSet::OnReverseTriOrientation(int TriangleID)
@@ -1231,6 +1347,11 @@ void FDynamicMeshAttributeSet::OnSplitEdge(const FDynamicMesh3::FEdgeSplitInfo& 
 	{
 		WeightLayer.OnSplitEdge(SplitInfo);
 	}
+	
+	for (auto& [Name, TriangleLabelAttr] : TriangleLabelAttributes)
+	{
+		TriangleLabelAttr->OnSplitEdge(SplitInfo);
+	}
 }
 
 void FDynamicMeshAttributeSet::OnFlipEdge(const FDynamicMesh3::FEdgeFlipInfo & flipInfo)
@@ -1262,6 +1383,11 @@ void FDynamicMeshAttributeSet::OnFlipEdge(const FDynamicMesh3::FEdgeFlipInfo & f
 	for (FDynamicMeshWeightAttribute& WeightLayer : WeightLayers)
 	{
 		WeightLayer.OnFlipEdge(flipInfo);
+	}
+	
+	for (auto& [Name, TriangleLabelAttr] : TriangleLabelAttributes)
+	{
+		TriangleLabelAttr->OnFlipEdge(flipInfo);
 	}
 }
 
@@ -1296,6 +1422,11 @@ void FDynamicMeshAttributeSet::OnCollapseEdge(const FDynamicMesh3::FEdgeCollapse
 	{
 		WeightLayer.OnCollapseEdge(collapseInfo);
 	}
+	
+	for (auto& [Name, TriangleLabelAttr] : TriangleLabelAttributes)
+	{
+		TriangleLabelAttr->OnCollapseEdge(collapseInfo);
+	}
 }
 
 void FDynamicMeshAttributeSet::OnPokeTriangle(const FDynamicMesh3::FPokeTriangleInfo & pokeInfo)
@@ -1327,6 +1458,11 @@ void FDynamicMeshAttributeSet::OnPokeTriangle(const FDynamicMesh3::FPokeTriangle
 	for (FDynamicMeshWeightAttribute& WeightLayer : WeightLayers)
 	{
 		WeightLayer.OnPokeTriangle(pokeInfo);
+	}
+	
+	for (auto& [Name, TriangleLabelAttr] : TriangleLabelAttributes)
+	{
+		TriangleLabelAttr->OnPokeTriangle(pokeInfo);
 	}
 }
 
@@ -1360,6 +1496,11 @@ void FDynamicMeshAttributeSet::OnMergeEdges(const FDynamicMesh3::FMergeEdgesInfo
 	{
 		WeightLayer.OnMergeEdges(mergeInfo);
 	}
+	
+	for (auto& [Name, TriangleLabelAttr] : TriangleLabelAttributes)
+	{
+		TriangleLabelAttr->OnMergeEdges(mergeInfo);
+	}
 }
 
 void FDynamicMeshAttributeSet::OnMergeVertices(const DynamicMeshInfo::FMergeVerticesInfo& MergeInfo)
@@ -1391,6 +1532,11 @@ void FDynamicMeshAttributeSet::OnMergeVertices(const DynamicMeshInfo::FMergeVert
 	for (FDynamicMeshWeightAttribute& WeightLayer : WeightLayers)
 	{
 		WeightLayer.OnMergeVertices(MergeInfo);
+	}
+	
+	for (auto& [Name, TriangleLabelAttr] : TriangleLabelAttributes)
+	{
+		TriangleLabelAttr->OnMergeVertices(MergeInfo);
 	}
 }
 
@@ -1424,6 +1570,11 @@ void FDynamicMeshAttributeSet::OnSplitVertex(const DynamicMeshInfo::FVertexSplit
 	{
 		WeightLayer.OnSplitVertex(SplitInfo, TrianglesToUpdate);
 	}
+	
+	for (auto& [Name, TriangleLabelAttr] : TriangleLabelAttributes)
+	{
+		TriangleLabelAttr->OnSplitVertex(SplitInfo, TrianglesToUpdate);
+	}
 }
 
 bool FDynamicMeshAttributeSet::IsSameAs(const FDynamicMeshAttributeSet& Other, bool bIgnoreDataLayout) const
@@ -1431,7 +1582,8 @@ bool FDynamicMeshAttributeSet::IsSameAs(const FDynamicMeshAttributeSet& Other, b
 	if (UVLayers.Num() != Other.UVLayers.Num() ||
 		NormalLayers.Num() != Other.NormalLayers.Num() ||
 		PolygroupLayers.Num() != Other.PolygroupLayers.Num() ||
-		WeightLayers.Num() != Other.WeightLayers.Num())
+		WeightLayers.Num() != Other.WeightLayers.Num() ||
+		TriangleLabelAttributes.Num() != Other.TriangleLabelAttributes.Num())
 	{
 		return false;
 	}
@@ -1492,6 +1644,23 @@ bool FDynamicMeshAttributeSet::IsSameAs(const FDynamicMeshAttributeSet& Other, b
 		}
 	}
 
+	if (!TriangleLabelAttributes.IsEmpty())
+	{
+		for (const auto&[Name, LabelAttribute]: TriangleLabelAttributes)
+		{
+			const TUniquePtr<FDynamicMeshTriangleLabelAttribute>* Found = Other.TriangleLabelAttributes.Find(Name);
+			const FDynamicMeshTriangleLabelAttribute* OtherLabelAttribute = Found ? Found->Get() : nullptr;
+			if (!OtherLabelAttribute)
+			{
+				return false;
+			}
+			if (!LabelAttribute->IsSameAs(*OtherLabelAttribute, bIgnoreDataLayout))
+			{
+				return false;
+			}
+		}
+	}
+	
 	if (SkinWeightAttributes.Num() != Other.SkinWeightAttributes.Num())
 	{
 		return false;
@@ -1635,6 +1804,163 @@ void SerializeLayers(TIndirectArray<LayerType>& Layers, FArchive& Ar, const FCom
 		Layers[Index].Serialize(Ar, CompactMaps, bUseCompression);
 	}
 }
+	
+void SerializeLabels(FArchive& Ar, FDynamicMeshTriangleLabelAttribute& Labels)
+{
+	enum class EIndexSize : uint8 { U8 = 0, U16 = 1, U32 = 2 };
+	
+	if (Ar.IsLoading())
+	{
+		// read names count
+		uint32 NumNames = 0;
+		Ar << NumNames;
+		
+		constexpr uint32 ArrayMax = static_cast<uint32>(std::numeric_limits<TArray<FName>::SizeType>::max());
+		if (!ensure(NumNames <= ArrayMax))
+		{
+			Ar.SetError();
+			return;
+		}
+		
+		if (NumNames == 0)
+		{
+			return;
+		}
+		
+		// ret unique names
+		uint32 NumUniqueNames = 0;
+		Ar << NumUniqueNames;
+		
+		if (!ensure(NumUniqueNames <= ArrayMax))
+		{
+			Ar.SetError();
+			return;
+		}
+		
+		TArray<FName> UniqueNames;
+		UniqueNames.Reserve(NumUniqueNames);
+		
+		for (uint32 Index = 0; Index < NumUniqueNames; ++Index)
+		{
+			FString NameStr;
+			Ar << NameStr;
+			UniqueNames.Add(FName(NameStr));
+		}
+
+		// single FName so assign the same for all triangles
+		// or all names are unique so just assign them 
+		if (NumUniqueNames == 1 || NumUniqueNames == NumNames)
+		{
+			const bool bSingle = NumUniqueNames == 1;	
+			for (uint32 Index = 0; Index < NumNames; ++Index)
+			{
+				Labels.SetValue(Index, bSingle ? UniqueNames[0] : UniqueNames[Index]);
+			}
+			return;
+		}
+
+		// read index size
+		EIndexSize IndexSize = EIndexSize::U8;
+		Ar << IndexSize;
+
+		// read indices relative to UniqueNames 
+		for (uint32 Index = 0; Index < NumNames; ++Index)
+		{
+			uint32 NameIndex = 0;
+			if (IndexSize == EIndexSize::U8)
+			{
+				uint8 v = 0;
+				Ar << v;
+				NameIndex = v;
+			}
+			else if (IndexSize == EIndexSize::U16)
+			{
+				uint16 v = 0;
+				Ar << v;
+				NameIndex = v;
+			}
+			else
+			{
+				Ar << NameIndex;
+			}
+
+			if (ensure(UniqueNames.IsValidIndex(NameIndex)))
+			{
+				Labels.SetValue(Index, UniqueNames[NameIndex]);
+			}
+		}
+	}
+	else
+	{
+		// write names count
+		uint32 NumNames = Labels.GetParentMesh()->MaxTriangleID();
+		Ar << NumNames;
+		
+		if (NumNames == 0)
+		{
+			return;
+		}
+		
+		// get unique names
+		TMap<FName, uint32> NameToIndex;
+		TArray<FString> UniqueNames;
+		TArray<uint32> NameIndices;
+		NameIndices.Init(0, NumNames);
+
+		for (uint32 Index = 0; Index < NumNames; ++Index)
+		{
+			const FName Name = Labels.GetValue(Index);
+			if (const uint32* Found = NameToIndex.Find(Name))
+			{
+				NameIndices[Index] = *Found;
+			}
+			else
+			{
+				NameIndices[Index] = UniqueNames.Num();
+				NameToIndex.Add(Name, UniqueNames.Num());
+				UniqueNames.Emplace(Name.ToString());
+			}
+		}
+		
+		// write unique count and names
+		uint32 NumUniqueNames = UniqueNames.Num();
+		Ar << NumUniqueNames;
+		for (uint32 Index = 0; Index < NumUniqueNames; ++Index)
+		{
+			Ar << UniqueNames[Index];
+		}
+		
+		// single FName or all names are unique so nothing else to do
+		if (NumUniqueNames == 1 || NumUniqueNames == NumNames)
+		{
+			return;
+		}
+
+		// choose a convenient index size and write it
+		EIndexSize IndexSize = (NumUniqueNames <= MAX_uint8) ? EIndexSize::U8 : (NumUniqueNames <= MAX_uint16) ? EIndexSize::U16 : EIndexSize::U32;
+		Ar << IndexSize;
+
+		// write indices relative to UniqueNames 
+		for (uint32 Index = 0; Index < NumNames; ++Index)
+		{
+			if (IndexSize == EIndexSize::U8)
+			{
+				uint8 v = static_cast<uint8>(NameIndices[Index]);
+				Ar << v;
+			}
+			else if (IndexSize == EIndexSize::U16)
+			{
+				uint16 v = static_cast<uint16>(NameIndices[Index]);
+				Ar << v;
+			}
+			else
+			{
+				Ar << NameIndices[Index];
+			}
+		}
+	}
+}
+
 } // namespace FDynamicMeshAttributeSet_Local
 
 void FDynamicMeshAttributeSet::Serialize(FArchive& Ar, const FCompactMaps* CompactMaps, bool bUseCompression)
@@ -1849,6 +2175,54 @@ void FDynamicMeshAttributeSet::Serialize(FArchive& Ar, const FCompactMaps* Compa
 		}
 	}
 	
+	const bool bSerializeTriangleLabels = !Ar.IsLoading() ||
+			Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::DynamicMeshAttributesTriangleLabels;
+	if (bSerializeTriangleLabels)
+	{		
+		int32 NumTriangleLabelAttributes = TriangleLabelAttributes.Num();
+		Ar << NumTriangleLabelAttributes;
+		
+		FNameAsStringProxyArchive ProxyArchive(Ar);
+		
+		if (Ar.IsLoading())
+		{
+			RemoveAllTriangleLabelAttributes();
+
+			for (int32 Index = 0; Index < NumTriangleLabelAttributes; ++Index)
+			{
+				FName Key;
+				ProxyArchive << Key;
+
+				bool IsValid;
+				Ar << IsValid;
+
+				if (IsValid)
+				{
+					TUniquePtr<FDynamicMeshTriangleLabelAttribute>& Value =
+						TriangleLabelAttributes.Emplace(Key, new FDynamicMeshTriangleLabelAttribute(ParentMesh));
+					SerializeLabels(Ar, *Value.Get());
+					Value->SetName(Key);
+					RegisterExternalAttribute(Value.Get());
+				}
+			}
+		}
+		else
+		{
+			for (TriangleLabelAttributeMap::TIterator It(TriangleLabelAttributes); It; ++It)
+			{
+				ProxyArchive << It.Key();
+
+				const TUniquePtr<FDynamicMeshTriangleLabelAttribute>& Value = It.Value();
+				bool bIsValid = Value.IsValid();
+				Ar << bIsValid;
+				if (bIsValid)
+				{
+					SerializeLabels(Ar, *Value.Get());
+				}
+			}
+		}	
+	}
+	
 	//Ar << GenericAttributes; // TODO
 }
 
@@ -1884,6 +2258,11 @@ SIZE_T FDynamicMeshAttributeSet::GetByteCount() const
 	for (const FDynamicMeshWeightAttribute& WeightLayer : WeightLayers)
 	{
 		ByteCount += WeightLayer.GetByteCount();
+	}
+	
+	for (const TPair<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>& TriangleLabelAttribute: TriangleLabelAttributes)
+	{
+		ByteCount += TriangleLabelAttribute.Value->GetByteCount();
 	}
 
 	for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& SkinWeightAttribute : SkinWeightAttributes)
@@ -1974,7 +2353,20 @@ bool FDynamicMeshAttributeSet::CheckValidity(bool bAllowNonmanifold, EValidityCh
 	{
 		bValid = GetWeightLayer(WeightLayerIndex)->CheckValidity(bAllowNonmanifold, FailMode) && bValid;
 	}
+	
+	for (const TPair<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>& Pair : TriangleLabelAttributes)
+	{
+		if (Pair.Value)
+		{
+			bValid = Pair.Value->CheckValidity(bAllowNonmanifold, FailMode) && bValid;
 
+			// If non-null, triangle label attributes are in the RegisteredAttributes array
+			int32 FoundIndex;
+			const bool bFound = RegisteredAttributes.Find(Pair.Value.Get(), FoundIndex);
+			bValid = bFound && bValid;
+		}
+	}
+	
 	for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& Pair : SkinWeightAttributes)
 	{
 		if (Pair.Value)

@@ -781,5 +781,8 @@ FORTNITE_MAIN_VERSION(EnumUnderlyingType, 255)
 // Composite layer name deprecation
 FORTNITE_MAIN_VERSION(Composite_LayerNameDeprecation, 256)
 
+// FDynamicMeshAttributeSet has triangle labels
+FORTNITE_MAIN_VERSION(DynamicMeshAttributesTriangleLabels, 257)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
