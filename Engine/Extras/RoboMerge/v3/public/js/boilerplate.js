@@ -1213,7 +1213,7 @@ function postRenderNameCell_Node(nameCell, nodeData, includeCollapseControls, co
 		
 		const name = getDisplayName(nodeData)
 		collapseLink = $('<a role="button" data-toggle="collapse" title="Show/Hide Edges">').appendTo(nameHeader)
-		collapseLink.attr('data-target', '#' + getNodeEdgesRowId(nodeData.bot, name))
+		collapseLink.attr('data-target', '#' + getNodeEdgesRowId(nodeData.bot, nodeData.def.name))
 
 		let icon = $('<i class="fas fa-lg">').appendTo(collapseLink)
 		

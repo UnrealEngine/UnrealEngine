@@ -128,6 +128,7 @@ const nodeOptionFieldsPrototype = {
 	uniqueBranch: false,
 
 	graphNodeColor: '',
+	displayName: '',
 
 	additionalSlackChannelForBlockages: '',
 	postMessagesToAdditionalChannelOnly: false,
