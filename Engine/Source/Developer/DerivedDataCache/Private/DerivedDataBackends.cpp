@@ -1075,7 +1075,7 @@ struct Private::FBackendDebugMissState
 
 FBackendDebugOptions::FBackendDebugOptions()
 {
-	SimulateMissState.Get() = MakePimpl<Private::FBackendDebugMissState>();
+	SimulateMissState = MakePimpl<Private::FBackendDebugMissState>();
 }
 
 /**

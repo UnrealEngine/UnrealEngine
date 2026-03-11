@@ -11,7 +11,6 @@
 #include "DerivedDataLegacyCacheStore.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Stats/Stats.h"
-#include "Templates/DontCopy.h"
 #include "Templates/PimplPtr.h"
 
 class FDerivedDataCacheUsageStats;
@@ -58,7 +57,7 @@ struct FBackendDebugOptions
 	FCacheKeyFilter SimulateMissFilter;
 
 	/** State for simulated misses. */
-	TDontCopy<TPimplPtr<Private::FBackendDebugMissState>> SimulateMissState;
+	TPimplPtr<Private::FBackendDebugMissState> SimulateMissState;
 
 	FBackendDebugOptions();
 
