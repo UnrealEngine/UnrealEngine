@@ -844,23 +844,35 @@ void FSequenceUpdater_Hierarchical::Update(TSharedRef<const FSharedPlaybackState
 			const UMovieSceneCondition* Condition = SubData->WeakCondition.Get();
 			if (Condition)
 			{
+				// The condition's director BP belongs to the parent sequence (the one
+				// containing the sub-section), so resolve the parent's root-relative ID
+				// for use in director instance lookup during condition evaluation.
+				FMovieSceneSequenceID ConditionOwnerSequenceID = RootOverrideSequenceID;
+				if (const FMovieSceneSequenceHierarchyNode* SubNode = RootOverrideHierarchy->FindNode(Entry.SequenceID))
+				{
+					if (SubNode->ParentID != MovieSceneSequenceID::Root)
+					{
+						ConditionOwnerSequenceID = RootOverridePath.ResolveChildSequenceID(SubNode->ParentID);
+					}
+				}
+
 				// If we're able to cache the condition result, then it should be cached above when its entity got processed- retrieve that value.
 				// Otherwise, test it again.
 				if (Condition->CanCacheResult(SharedPlaybackState))
 				{
-					if (bool* ConditionResult = CachedConditionResults.Find(Condition->ComputeCacheKey(FGuid(), RootOverrideSequenceID, SharedPlaybackState, FindObject<UMovieSceneSubSection>(CompiledDataManager->GetEntryRef(RootCompiledDataID).GetSequence(), *SubData->SectionPath.ToString()))))
+					if (bool* ConditionResult = CachedConditionResults.Find(Condition->ComputeCacheKey(FGuid(), ConditionOwnerSequenceID, SharedPlaybackState, FindObject<UMovieSceneSubSection>(CompiledDataManager->GetEntryRef(RootCompiledDataID).GetSequence(), *SubData->SectionPath.ToString()))))
 					{
 						if (*ConditionResult == false)
 						{
 							bSubSequenceConditionFailed = true;
 						}
 					}
-					else if (!Condition->EvaluateCondition(FGuid(), RootOverrideSequenceID, SharedPlaybackState))
+					else if (!Condition->EvaluateCondition(FGuid(), ConditionOwnerSequenceID, SharedPlaybackState))
 					{
 						bSubSequenceConditionFailed = true;
 					}
 				}
-				else if (!Condition->EvaluateCondition(FGuid(), RootOverrideSequenceID, SharedPlaybackState))
+				else if (!Condition->EvaluateCondition(FGuid(), ConditionOwnerSequenceID, SharedPlaybackState))
 				{
 					bSubSequenceConditionFailed = true;
 				}
