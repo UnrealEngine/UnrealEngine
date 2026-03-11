@@ -37,9 +37,19 @@ public class CommonLaunchExtensions : ModuleRules
 		{
 			RuntimeDependencies.Add("$(EngineDir)/Binaries/Win64/crashpad_handler.exe");
 			RuntimeDependencies.Add("$(EngineDir)/Binaries/Win64/zen.exe");
-			RuntimeDependencies.Add("$(EngineDir)/Binaries/Win64/zen.pdb");
+
+			if (System.IO.Directory.Exists(System.IO.Path.Combine(EngineDirectory, "Binaries", "Win64", "zen.pdb")))
+			{
+				RuntimeDependencies.Add("$(EngineDir)/Binaries/Win64/zen.pdb");
+			}
+
 			RuntimeDependencies.Add("$(EngineDir)/Binaries/Win64/zenserver.exe");
-			RuntimeDependencies.Add("$(EngineDir)/Binaries/Win64/zenserver.pdb");
+
+			if (System.IO.Directory.Exists(System.IO.Path.Combine(EngineDirectory, "Binaries", "Win64", "zenserver.pdb")))
+			{
+				RuntimeDependencies.Add("$(EngineDir)/Binaries/Win64/zenserver.pdb");
+			}
+
 			RuntimeDependencies.Add("$(EngineDir)/Binaries/DotNET/OidcToken/win-x64/OidcToken.exe");
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux)
