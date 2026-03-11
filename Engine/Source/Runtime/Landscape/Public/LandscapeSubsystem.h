@@ -226,7 +226,7 @@ public:
 	// runs per-tick edge fixup on ALL landscape groups in the subsystem
 	void TickEdgeFixup();
 
-	FLandscapeGroup* GetLandscapeGroupForProxy(ALandscapeProxy* Proxy);
+	FLandscapeGroup* GetLandscapeGroupForProxy(TObjectPtr<ALandscapeProxy> Proxy);
 	FLandscapeGroup* GetLandscapeGroupForComponent(ULandscapeComponent* Component);
 
 	LANDSCAPE_API void ForEachLandscapeInfo(TFunctionRef<bool(ULandscapeInfo*)> ForEachLandscapeInfoFunc) const;
