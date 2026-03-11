@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AudioUnknown.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/ScopeTryLock.h"
@@ -168,6 +169,15 @@ private:
 		static FName MyClassName = #FClassName; \
 		return MyClassName; \
 	} \
+	static FName GetInterfaceId() { return GetAudioProxyTypeName(); } \
+	virtual void* QueryInterface(const FName InterfaceId) override \
+	{ \
+		if (InterfaceId == GetAudioProxyTypeName()) \
+		{ \
+			return this; \
+		} \
+		return IProxyData::QueryInterface(InterfaceId); \
+	} \
 	static constexpr bool bWasAudioProxyClassImplemented = true; \
 	friend class ::Audio::IProxyData; \
 	friend class ::Audio::TProxyData<FClassName>;
@@ -182,20 +192,20 @@ namespace Audio
 	/*
 	 * Base class that allows us to typecheck proxy data before downcasting it in debug builds.
 	*/
-	class IProxyData
+	class IProxyData : public IUnknown
 	{
 	private:
 		FName ProxyTypeName;
 	public:
 		virtual ~IProxyData() = default;
 
-		template<typename ProxyType>
-		bool CheckTypeCast() const
+		// IUnknown.
+		using IUnknown::QueryInterface;
+		virtual void* QueryInterface(const FName InterfaceId) override 
 		{
-			const FName DestinationTypeName = ProxyType::GetAudioProxyTypeName();
-			return ensureAlwaysMsgf(ProxyTypeName == DestinationTypeName, TEXT("Tried to downcast type %s to %s!"), *ProxyTypeName.ToString(), *DestinationTypeName.ToString());
+			return nullptr;	
 		}
-
+					
 		FName GetProxyTypeName() const
 		{
 			return ProxyTypeName;
@@ -205,32 +215,24 @@ namespace Audio
 		ProxyType& GetAs()
 		{
 			static_assert(std::is_base_of_v<IProxyData, ProxyType>, "Tried to downcast IProxyInitData to an unrelated type!");
-			if (CheckTypeCast<ProxyType>())
-			{
-				return static_cast<ProxyType&>(*this);
-			}
-			else
-			{
-				// This is an illegal cast, and is considered a fatal error.
-				checkNoEntry();
-				return *((ProxyType*)0x1);
-			}
+			ProxyType* Result = static_cast<ProxyType*>(QueryInterface(ProxyType::GetAudioProxyTypeName()));
+			checkf(Result, TEXT("Tried to downcast type %s to %s!"), *GetProxyTypeName().ToString(), *ProxyType::GetAudioProxyTypeName().ToString());
+			return *Result;
 		}
 
 		template<typename ProxyType>
 		const ProxyType& GetAs() const
 		{
 			static_assert(std::is_base_of_v<IProxyData, ProxyType>, "Tried to downcast IProxyInitData to an unrelated type!");
-			if (CheckTypeCast<ProxyType>())
-			{
-				return static_cast<const ProxyType&>(*this);
-			}
-			else
-			{
-				// This is an illegal cast, and is considered a fatal error.
-				checkNoEntry();
-				return *((ProxyType*)0x1);
-			}
+			const ProxyType* Result = static_cast<const ProxyType*>(QueryInterface(ProxyType::GetAudioProxyTypeName()));
+			checkf(Result, TEXT("Tried to downcast type %s to %s!"), *GetProxyTypeName().ToString(), *ProxyType::GetAudioProxyTypeName().ToString());
+			return *Result;
+		}
+
+		template<typename ProxyType>
+		bool CheckTypeCast() const
+		{
+			return QueryInterface(ProxyType::GetAudioProxyTypeName()) != nullptr;
 		}
 
 		IProxyData(FName InProxyTypeName)
