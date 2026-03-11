@@ -57,6 +57,9 @@ namespace UE::BandwidthManager
 		int32 BandwidthAllocationForPriority = 0;
 		uint8 NumberOfServicesAtPriority = 0;
 	};
+
+	// Conversion value for Kb to bytes
+	constexpr int32 KilobitsToBytesConversionValue = 1000 / 8;
 }
 
 struct FManagedService
@@ -94,9 +97,6 @@ public:
 	// --- Singleton access ---
 	UE_API static FDownlinkBandwidthManager& Get();
 
-	// --- CVar Enabled Check ---
-	UE_API static bool IsEnabled();
-
 	// --- Lifecycle (called by module) ---
 	void Initialize();
 	void Shutdown();
@@ -108,8 +108,8 @@ public:
 		bool StartActive = false,
 		FOnBandwidthUpdate&& Callback = nullptr);
 
-	// Removes service from manager considerations
-	UE_API void UnregisterMonitoredService(const UE::BandwidthManager::FServiceHandleID& ServiceID);
+	// Removes service from manager considerations and invalidates ServiceID after
+	UE_API void UnregisterMonitoredService(UE::BandwidthManager::FServiceHandleID& ServiceID);
 
 	// Determines if service should be considered for distribution
 	UE_API void SetActivationForService(const UE::BandwidthManager::FServiceHandleID& ServiceID, bool ActiveState);
@@ -119,10 +119,12 @@ public:
 
 	// Ways for the game to communicate back or check to see what priority distribution pattern the manager is in
 	UE_API void SetDistributionGameplayState(UE::BandwidthManager::EBandwidthDistributionPriorityState State);
-	UE::BandwidthManager::EBandwidthDistributionPriorityState GetDistributionGameplayState() const { return CurrentGameplayPriorityState; };
-
+	
 	// Sets the bandwidth Cap for the Manager to distribute across all services
 	UE_API void SetIncomingBandwidthCap(int32 InKbps);
+
+	// Sets the Gameplay bandwidth for the Manager to reserve during the gameplay state
+	void SetGameplayBandwidthCap(int32 InKbps) { ReservedGameplayBandwidthKbps = InKbps; };
 
 private:
 	// Called once per frame/tick to apply an updated allotment based on active services
@@ -137,6 +139,9 @@ private:
 	// Helper function to get priority based on CurrentGameplayPriority
 	UE::BandwidthManager::EBandwidthPriority GetPriorityValueForService(const FManagedService& MonitoredService) const;
 
+	// Helper function to get the current available bandwidth to distribute based on gameplay state
+	int32 GetCurrentMaxAvailableBandwidthInBytes();
+
 	// Allows for logging output of FDownlinkBandwidthManager, enabled via CVarDLBWEnableBandwidthLogging
 	void Log();
 
@@ -150,6 +155,9 @@ private:
 
 	// The hard cap used for determining bandwidth distribution
 	int32 CapKbps = 0;
+
+	// The amount of bandwidth to reserve during gameplay
+	int32 ReservedGameplayBandwidthKbps = 10000;
 
 	// Incrementing Handle value for external services to track their FManagedService data within the manager
 	int32 NextServiceId = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;

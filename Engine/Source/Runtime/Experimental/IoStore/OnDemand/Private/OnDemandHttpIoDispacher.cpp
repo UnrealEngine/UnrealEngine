@@ -350,6 +350,13 @@ static FAutoConsoleVariableRef CVar_IaxHttpForceInitialConnectionCheck(
 	TEXT("When true the IAX dispatcher will be forced to attempt to connect to at least one hostgroup before servicing requests")
 );
 
+bool GUseDownlinkBandwidthManager = false;
+static FAutoConsoleVariableRef CVar_UseDLBWManager(
+	TEXT("iax.UseDLBWManager"),
+	GUseDownlinkBandwidthManager,
+	TEXT("Toggle state for whether or not the HttpDispatcher will use the Downlink Bandwidth Manager.")
+);
+
 ////////////////////////////////////////////////////////////////////////////////
 int32 CalculateRequestQueueLengthMax()
 {
@@ -377,7 +384,7 @@ int32 GetHttpRateLimitKiBPerSecond()
 	}
 #endif // UE_ALLOW_DISABLE_HTTP_LIMITS
 
-	return (FDownlinkBandwidthManager::IsEnabled()) ? DLBWHttpRateLimitKiBPerSecond.load() : GIasHttpRateLimitKiBPerSecond;
+	return (GUseDownlinkBandwidthManager) ? DLBWHttpRateLimitKiBPerSecond.load() : GIasHttpRateLimitKiBPerSecond;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1436,6 +1443,9 @@ FHttpDispatcher::~FHttpDispatcher()
 		OnRecreateHttpClientHandle.Reset();
 	}
 
+	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
+	DBManager.UnregisterMonitoredService(BandwidthManagerServiceHandle);
+
 	Thread.Reset();
 }
 
@@ -1447,34 +1457,14 @@ bool FHttpDispatcher::Init()
 			WakeUp->Trigger();
 		});
 
-	if (FDownlinkBandwidthManager::IsEnabled())
-	{
-		FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-		UE::BandwidthManager::FManagedServiceConfigurableData BandwidthConfig;
-		BandwidthConfig.ComparisonValue = MakeShared<int32>(GIasHttpRateLimitKiBPerSecond);
-		BandwidthConfig.IdleGameplayPriority = UE::BandwidthManager::EBandwidthPriority::HighPriority;
-		BandwidthConfig.InGameplayPriority = UE::BandwidthManager::EBandwidthPriority::LowPriority;
-
-		BandwidthManagerServiceHandle = DBManager.RegisterMonitoredService(TEXT("HttpDispatcher"), BandwidthConfig, true,
-			[](int32 AllottedBandwidthKbps) 
-			{
-				// 1 Kilobyte is equal to (1000 / 1024) kibibytes
-				DLBWHttpRateLimitKiBPerSecond = static_cast<int32>((float)AllottedBandwidthKbps * (1000.0f / 1024.0f));
-			});
-	}
-
+	// Sets an initial value in case of delay for bandwidth manager registration
+	DLBWHttpRateLimitKiBPerSecond = static_cast<int32>(GIasHttpRateLimitKiBPerSecond);
 	return TryCreateHttpClient();
 }
 
 uint32 FHttpDispatcher::Run()
 {
 	check(HttpClient.IsValid());
-
-	if (FDownlinkBandwidthManager::IsEnabled())
-	{
-		FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-		DBManager.SetActivationForService(BandwidthManagerServiceHandle, true);
-	}
 
 	if (GIaxHttpForceInitialConnectionCheck)
 	{
@@ -1502,6 +1492,28 @@ uint32 FHttpDispatcher::Run()
 
 	for (;;)
 	{
+		if (GUseDownlinkBandwidthManager && BandwidthManagerServiceHandle == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
+		{
+			FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
+			UE::BandwidthManager::FManagedServiceConfigurableData BandwidthConfig;
+			BandwidthConfig.ComparisonValue = MakeShared<int32>(GIasHttpRateLimitKiBPerSecond);
+			BandwidthConfig.IdleGameplayPriority = UE::BandwidthManager::EBandwidthPriority::HighPriority;
+			BandwidthConfig.InGameplayPriority = UE::BandwidthManager::EBandwidthPriority::LowPriority;
+
+			BandwidthManagerServiceHandle = DBManager.RegisterMonitoredService(TEXT("HttpDispatcher"), BandwidthConfig, true,
+				[this](int32 AllottedBandwidthKbps)
+				{
+					// 1 Kilobyte is equal to (1000 / 1024) kibibytes
+					constexpr float KilobyteToKibibyte = (1000.0f / 1024.0f);
+					DLBWHttpRateLimitKiBPerSecond = static_cast<int32>((float)AllottedBandwidthKbps * KilobyteToKibibyte);
+				});
+		}
+		else if (GUseDownlinkBandwidthManager)
+		{
+			FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
+			DBManager.SetActivationForService(BandwidthManagerServiceHandle, true);
+		}
+
 		UpdateThreadPriorityIfNeeded();
 
 		Tick();
@@ -1548,7 +1560,7 @@ void FHttpDispatcher::Stop()
 		WakeUp->Trigger();
 	}
 
-	if (FDownlinkBandwidthManager::IsEnabled())
+	if (GUseDownlinkBandwidthManager)
 	{
 		FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
 		DBManager.SetActivationForService(BandwidthManagerServiceHandle, false);
@@ -1557,11 +1569,8 @@ void FHttpDispatcher::Stop()
 
 void FHttpDispatcher::Exit()
 {
-	if (FDownlinkBandwidthManager::IsEnabled())
-	{
-		FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-		DBManager.UnregisterMonitoredService(BandwidthManagerServiceHandle);
-	}
+	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
+	DBManager.UnregisterMonitoredService(BandwidthManagerServiceHandle);
 }
 
 void FHttpDispatcher::Tick()

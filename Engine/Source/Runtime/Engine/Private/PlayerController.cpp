@@ -67,6 +67,7 @@
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "PBDRigidsSolver.h"
 #include "PhysicsEngine/PhysicsSettings.h"
+#include "DownlinkBandwidthManager.h"
 
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
@@ -1436,6 +1437,10 @@ void APlayerController::OnActorChannelOpen(FInBunch& InBunch, UNetConnection* Co
 		{
 			// main connection PlayerController
 			Connection->HandleClientPlayer(this, Connection); 
+
+			// sets the reserved bandwidth on the bandwidth manager for gameplay in Kbps
+			FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
+			DBManager.SetGameplayBandwidthCap(Connection->Driver->MaxInternetClientRate / UE::BandwidthManager::KilobitsToBytesConversionValue);
 		}
 		else
 		{

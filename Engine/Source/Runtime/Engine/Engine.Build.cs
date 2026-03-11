@@ -174,6 +174,7 @@ public class Engine : ModuleRules
 				"IoStoreOnDemand",
 				"HTTP",
 				"GeometryCore",
+				"DownlinkBandwidthManager",
 			}
 		);
 
