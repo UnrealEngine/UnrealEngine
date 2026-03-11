@@ -138,7 +138,15 @@ namespace UnrealBuildTool
 				string? accessToken = firstConfig.HordeToken;
 
 				ServiceCollection services = new();
-				services.AddLogging(builder => builder.AddEpicDefault());
+				services.AddLogging(builder =>
+				{
+					builder.AddEpicDefault();
+					if (firstConfig.VerboseAuthLogging)
+					{
+						builder.AddFilter("EpicGames.OIDC", LogLevel.Debug);
+						builder.AddFilter("EpicGames.Horde.Auth", LogLevel.Debug);
+					}
+				});
 				services.AddHorde(options =>
 				{
 					options.ServerUrl = serverUrl;

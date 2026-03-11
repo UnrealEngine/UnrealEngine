@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 
 namespace EpicGames.OIDC;
 
@@ -17,16 +18,18 @@ public sealed class HttpOidcAuthHandler : DelegatingHandler
 	/// <summary>
 	/// Constructor
 	/// </summary>
-	public HttpOidcAuthHandler(HttpMessageHandler innerHandler, IOidcAuthState authState, HttpOidcAuthHandlerConfig config)
+	public HttpOidcAuthHandler(HttpMessageHandler innerHandler, IOidcAuthState authState, HttpOidcAuthHandlerConfig config, ILogger<HttpOidcAuthHandler>? logger = null)
 		: base(innerHandler)
 	{
 		_authState = authState;
 		_config = config;
+		_logger = logger;
 		_allowInteractiveLogin = new(_config.AllowInteractiveLoginHeaderKey);
 	}
 
 	private readonly IOidcAuthState _authState;
 	private readonly HttpOidcAuthHandlerConfig _config;
+	private readonly ILogger<HttpOidcAuthHandler>? _logger;
 	private readonly HttpRequestOptionsKey<bool> _allowInteractiveLogin;
 
 	/// <inheritdoc/>
@@ -55,8 +58,14 @@ public sealed class HttpOidcAuthHandler : DelegatingHandler
 
 			if (response.StatusCode != HttpStatusCode.Unauthorized || attempt >= _config.MaxAttempts)
 			{
+				if (response.StatusCode == HttpStatusCode.Unauthorized && attempt >= _config.MaxAttempts)
+				{
+					_logger?.LogWarning("Received HTTP 401 from {Uri} after {Attempts} attempt(s). Auth failed.", request.RequestUri, attempt + 1);
+				}
 				return response;
 			}
+
+			_logger?.LogWarning("Received HTTP 401 from {Uri}. Invalidating token and retrying (attempt {Attempt}/{MaxAttempts}).", request.RequestUri, attempt + 1, _config.MaxAttempts);
 
 			// Mark this access token as invalid.
 			if (accessToken != null)
@@ -68,6 +77,7 @@ public sealed class HttpOidcAuthHandler : DelegatingHandler
 			string? nextAccessToken = await _authState.GetAccessTokenAsync(allowInteractiveLogin, cancellationToken);
 			if (String.Equals(accessToken, nextAccessToken, StringComparison.Ordinal))
 			{
+				_logger?.LogWarning("New access token is identical to the invalidated one. Cannot recover auth for {Uri}.", request.RequestUri);
 				return response;
 			}
 

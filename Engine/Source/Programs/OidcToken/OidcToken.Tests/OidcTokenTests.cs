@@ -65,7 +65,6 @@ namespace OidcToken.Tests
 				CallBase = true
 			};
 			tokenStoreMock.Setup(store => store.AddRefreshToken(It.Is(providerName, StringComparer.InvariantCultureIgnoreCase), It.Is(mockRefreshToken, StringComparer.InvariantCultureIgnoreCase))).CallBase().Verifiable(Times.Once);
-			tokenStoreMock.Setup(store => store.Save()).CallBase().Verifiable(Times.Once);
 
 			string tempOutputFileName = Path.GetTempFileName();
 			try
@@ -134,7 +133,6 @@ namespace OidcToken.Tests
 				CallBase = true
 			};
 			tokenStoreMock.Setup(store => store.AddRefreshToken(It.Is(providerName, StringComparer.InvariantCultureIgnoreCase), It.IsAny<string>())).CallBase().Verifiable(Times.Never);
-			tokenStoreMock.Setup(store => store.Save()).CallBase().Verifiable(Times.Never);
 
 			const string loginResultErrorMessage = "failed to login";
 
@@ -223,7 +221,6 @@ namespace OidcToken.Tests
 				CallBase = true
 			};
 			tokenStoreMock.Setup(store => store.AddRefreshToken(It.Is(providerName, StringComparer.InvariantCultureIgnoreCase), It.IsAny<string>())).CallBase().Verifiable(Times.Once);
-			tokenStoreMock.Setup(store => store.Save()).CallBase().Verifiable(Times.Once);
 
 			string mockAccessToken = "access-token";
 			string mockRefreshToken = "refresh-token";

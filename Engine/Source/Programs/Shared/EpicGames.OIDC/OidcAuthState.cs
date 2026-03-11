@@ -138,6 +138,7 @@ public sealed class OidcAuthState(
 		{
 			if (TryGetCurrentAuthState(out AuthState? authState) && Equals(authState.TokenInfo?.AccessToken, accessToken))
 			{
+				_logger.LogInformation("Access token invalidated (likely received HTTP 401). Will attempt to acquire a new token.");
 				_currentAuthResult = null;
 			}
 		}
@@ -286,13 +287,17 @@ public sealed class OidcAuthState(
 			}
 			catch (Exception ex)
 			{
-				_logger.LogTrace(ex, "Unable to get access token; attempting login: {Message}", ex.Message);
+				_logger.LogWarning(ex, "Unable to get access token for provider '{Provider}': {Message}", oidcProvider, ex.Message);
 			}
 		}
 		if (result == null && interactive)
 		{
-			_logger.LogInformation("Logging in to provider '{Provider}'...", oidcProvider);
+			_logger.LogWarning("No valid access token obtained for provider '{Provider}'. Starting interactive login (browser).", oidcProvider);
 			result = await _oidcTokenManager.LoginAsync(oidcProvider, cancellationToken);
+		}
+		else if (result == null)
+		{
+			_logger.LogWarning("No valid access token obtained for provider '{Provider}' and interactive login is disabled.", oidcProvider);
 		}
 
 		return new AuthState(_clock, result, interactive);

@@ -238,11 +238,19 @@ namespace UnrealBuildTool
 		public int CacheDesiredConnectionCount { get; set; } = 1;
 
 		/// <summary>
-		/// Set which platform the agents requested should have. If not set, default will be host platform 
+		/// Set which platform the agents requested should have. If not set, default will be host platform
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaAgentPlatform")]
 		[XmlConfigFile(Category = "Horde", Name = "AgentPlatform")]
 		public string? AgentPlatform { get; set; }
+
+		/// <summary>
+		/// When true, enables verbose OIDC auth logging for diagnostics
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaVerboseAuthLogging")]
+		[XmlConfigFile(Category = "Horde", Name = "VerboseAuthLogging")]
+		[CommandLine("-UBAHordeVerboseAuthLogging")]
+		public bool VerboseAuthLogging { get; set; } = true;
 	}
 
 	#region Extension methods

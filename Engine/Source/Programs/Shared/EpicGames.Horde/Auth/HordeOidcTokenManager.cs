@@ -8,12 +8,15 @@ using System.Threading.Tasks;
 using EpicGames.Horde.Server;
 using EpicGames.OIDC;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace EpicGames.Horde.Auth;
 
 internal sealed class HordeOidcTokenManager(
 	HordeAuthConfigProvider hordeAuthConfigProvider,
-	ITokenStore tokenStore
+	ITokenStore tokenStore,
+	ILogger<HordeOidcTokenManager>? logger = null,
+	ILoggerFactory? loggerFactory = null
 ) : IOidcTokenManager
 {
 	public async Task<IOidcTokenInfo> GetAccessToken(string providerIdentifier, CancellationToken cancellationToken)
@@ -51,12 +54,14 @@ internal sealed class HordeOidcTokenManager(
 			return new AnonymousOidcTokenInfo();
 		}
 
+		_logger?.LogDebug("Interactive login requested for OIDC provider '{Provider}'. A browser window will open.", providerIdentifier);
 		OidcTokenManager oidcTokenManager = CreateOidcTokenManager(providerIdentifier, authConfig);
 		return await oidcTokenManager.LoginAsync(providerIdentifier, cancellationToken);
 	}
 
 	public async Task<IOidcTokenInfo?> TryGetAccessToken(string providerIdentifier, CancellationToken cancellationToken)
 	{
+		_logger?.LogDebug("Requesting access token for provider '{Provider}'.", providerIdentifier);
 		GetAuthConfigResponse authConfig = await _hordeAuthConfigProvider.GetAuthConfigResponseAsync(cancellationToken);
 
 		if (authConfig.Method == AuthMethod.Anonymous)
@@ -70,6 +75,8 @@ internal sealed class HordeOidcTokenManager(
 
 	private readonly HordeAuthConfigProvider _hordeAuthConfigProvider = hordeAuthConfigProvider;
 	private readonly ITokenStore _tokenStore = tokenStore;
+	private readonly ILogger<HordeOidcTokenManager>? _logger = logger;
+	private readonly ILoggerFactory? _loggerFactory = loggerFactory;
 
 	private OidcTokenManager CreateOidcTokenManager(string providerIdentifier, GetAuthConfigResponse authConfig)
 	{
@@ -85,6 +92,8 @@ internal sealed class HordeOidcTokenManager(
 			throw new Exception("Provider identifier mismatch");
 		}
 
+		_logger?.LogDebug("Creating new OidcTokenManager for provider '{Provider}' (note: in-memory token cache is not preserved across calls).", oidcProvider);
+
 		Dictionary<string, string?> values = [];
 		values[$"Providers:{oidcProvider}:DisplayName"] = oidcProvider;
 		values[$"Providers:{oidcProvider}:ServerUri"] = authConfig.ServerUrl;
@@ -99,6 +108,6 @@ internal sealed class HordeOidcTokenManager(
 		builder.AddInMemoryCollection(values);
 		IConfiguration configuration = builder.Build();
 
-		return OidcTokenManager.CreateTokenManager(configuration, _tokenStore, [oidcProvider]);
+		return OidcTokenManager.CreateTokenManager(configuration, _tokenStore, [oidcProvider], _loggerFactory);
 	}
 }

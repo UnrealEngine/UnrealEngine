@@ -9,7 +9,7 @@ using System.Text;
 
 namespace EpicGames.OIDC
 {
-	public sealed class MacOSTokenStore : ITokenStore
+	internal sealed class MacOSTokenStore : ITokenStore
 	{
 		public MacOSTokenStore()
 		{
@@ -29,13 +29,9 @@ namespace EpicGames.OIDC
 			return true;
 		}
 
-		public void AddRefreshToken(string providerIdentifier, string refreshToken)
+		public void AddRefreshToken(string oidcProvider, string refreshToken)
 		{
-			KeychainHelper.AddKeychainItem(refreshToken, providerIdentifier);
-		}
-
-		public void Save()
-		{
+			KeychainHelper.AddKeychainItem(refreshToken, oidcProvider);
 		}
 
 		public void Dispose()
