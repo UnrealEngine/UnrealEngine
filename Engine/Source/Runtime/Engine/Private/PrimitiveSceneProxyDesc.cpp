@@ -216,8 +216,7 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 	HiddenEditorViews = InComponent->GetHiddenEditorViews();
 	OverlayColor = InComponent->OverlayColor;
 #endif
-	bUsePSOPrecacheFallbackMaterial = InComponent->GetPSOPrecacheComponentData().UsePSOPrecacheFallbackMaterial();
-
+	
 	AdditionalStatObjectPtr = InComponent->AdditionalStatObject();
 	StatId = AdditionalStatObjectPtr ? AdditionalStatObjectPtr->GetStatID(true) : InComponent->GetStatID(true);
 
@@ -225,6 +224,8 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 	RuntimeVirtualTextures = MakeArrayView(const_cast<URuntimeVirtualTexture**>(VirtualTextures.GetData()), VirtualTextures.Num());
 	VirtualTextureRenderPassType = InComponent->GetVirtualTextureRenderPassType();
 	VirtualTextureMainPassMaxDrawDistance = InComponent->GetVirtualTextureMainPassMaxDrawDistance();
+
+	SetPSOPrecacheComponentData(InComponent->GetPSOPrecacheComponentData());
 
 #if MESH_DRAW_COMMAND_STATS
 	MeshDrawCommandStatsCategory = InComponent->GetMeshDrawCommandStatsCategory();
@@ -238,4 +239,16 @@ void FPrimitiveSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& Out
 	check(AsComponent);
 
 	return AsComponent->GetUsedMaterials(OutMaterials, bGetDebugMaterials);
+}
+
+void FPrimitiveSceneProxyDesc::SetPSOPrecacheComponentData(const FPSOPrecacheComponentData& PSOPrecacheComponentData)
+{
+#if UE_WITH_PSO_PRECACHING	
+	bUsePSOPrecacheFallbackMaterial = PSOPrecacheComponentData.UsePSOPrecacheFallbackMaterial();
+	check(!PSOPrecacheComponentData.UsePSOPrecacheFallbackMaterial() || !PSOPrecacheComponentData.GetMaterialPSOPrecacheRequestIDs().IsEmpty());
+	if (ShouldBoostPSOPrecachePriorityOnDraw() && PSOPrecacheComponentData.IsPSOPrecaching())
+	{
+		MaterialPSOPrecacheRequestIDsToBoostOnDraw = PSOPrecacheComponentData.GetMaterialPSOPrecacheRequestIDs();
+	}
+#endif // UE_WITH_PSO_PRECACHING
 }

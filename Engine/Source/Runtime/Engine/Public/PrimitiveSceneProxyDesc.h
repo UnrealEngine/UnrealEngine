@@ -132,6 +132,10 @@ struct FPrimitiveSceneProxyDesc
 
 	ERHIFeatureLevel::Type FeatureLevel;
 
+#if UE_WITH_PSO_PRECACHING
+	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDsToBoostOnDraw;
+#endif // UE_WITH_PSO_PRECACHING
+
 #if MESH_DRAW_COMMAND_STATS
 	FName MeshDrawCommandStatsCategory;
 #endif
@@ -323,6 +327,8 @@ struct FPrimitiveSceneProxyDesc
 #endif
 
 	ENGINE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const;
+
+	ENGINE_API void SetPSOPrecacheComponentData(const FPSOPrecacheComponentData& PrecacheComponentData);
 
 	UE_DEPRECATED(5.6, "Use FPrimitiveSceneProxyDesc::IsFirstPersonRelevant() instead.")
 	bool IsStaticMeshFirstPersonRelevant() const

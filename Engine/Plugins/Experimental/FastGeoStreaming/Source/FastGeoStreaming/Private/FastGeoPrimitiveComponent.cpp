@@ -275,7 +275,11 @@ void FFastGeoPrimitiveComponent::InitializeSceneProxyDescDynamicProperties()
 	SceneProxyDesc.FeatureLevel = SceneProxyDesc.Scene->GetFeatureLevel();
 	TArray<URuntimeVirtualTexture*> const& VirtualTextures = GetRuntimeVirtualTextures();
 	SceneProxyDesc.RuntimeVirtualTextures = MakeArrayView(const_cast<URuntimeVirtualTexture**>(VirtualTextures.GetData()), VirtualTextures.Num());
-	SceneProxyDesc.bUsePSOPrecacheFallbackMaterial = UsePSOPrecacheFallbackMaterial();
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	SceneProxyDesc.SetPSOPrecacheComponentData(PSOPrecacheComponentData);
+#endif // !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+
 #if MESH_DRAW_COMMAND_STATS
 	static FName NAME_FastGeoPrimitiveComponent(TEXT("FastGeoPrimitiveComponent"));
 	SceneProxyDesc.MeshDrawCommandStatsCategory = NAME_FastGeoPrimitiveComponent;

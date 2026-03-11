@@ -612,15 +612,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 #if UE_WITH_PSO_PRECACHING
-	if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InProxyDesc.Component))
-	{
-		FPSOPrecacheComponentData& PSOPrecacheComponentData = PrimitiveComponent->GetPSOPrecacheComponentData();
-		check(!PSOPrecacheComponentData.UsePSOPrecacheFallbackMaterial() || !PSOPrecacheComponentData.GetMaterialPSOPrecacheRequestIDs().IsEmpty());
-		if (ShouldBoostPSOPrecachePriorityOnDraw() && PSOPrecacheComponentData.IsPSOPrecaching())
-		{
-			SetPSORequestsToBoostOnDraw(PSOPrecacheComponentData.GetMaterialPSOPrecacheRequestIDs());
-		}
-	}
+	PSOPrecacheRequestsToBoostOnDraw = InProxyDesc.MaterialPSOPrecacheRequestIDsToBoostOnDraw;
 #endif
 
 	// FirstPerson primitives won't properly work with most shadow solutions, so just disable them here to give a smoother user experience out of the box.
@@ -1851,11 +1843,6 @@ void FPrimitiveSceneProxy::BoostPrecachedPSORequestsOnDraw()
 		TArray<FMaterialPSOPrecacheRequestID> LocalPSOPrecacheRequestsToBoostOnDraw = MoveTemp(PSOPrecacheRequestsToBoostOnDraw);
 		BoostPSOPriorityOnDraw(LocalPSOPrecacheRequestsToBoostOnDraw);
 	}
-}
-
-void FPrimitiveSceneProxy::SetPSORequestsToBoostOnDraw(const TArray<FMaterialPSOPrecacheRequestID>& PSORequestsToBoostOnDrawIN)
-{
-	PSOPrecacheRequestsToBoostOnDraw = PSORequestsToBoostOnDrawIN;
 }
 #endif // UE_WITH_PSO_PRECACHING
 

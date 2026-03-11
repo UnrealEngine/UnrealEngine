@@ -1235,7 +1235,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if UE_WITH_PSO_PRECACHING
 	ENGINE_API void BoostPrecachedPSORequestsOnDraw();
-	ENGINE_API void SetPSORequestsToBoostOnDraw(const TArray<FMaterialPSOPrecacheRequestID>& PSORequestsToBoostOnDrawIN);
 #endif
 
 protected:

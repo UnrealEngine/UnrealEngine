@@ -1057,10 +1057,7 @@ void FPrimitiveSceneInfo::RemoveCachedNaniteMaterialBins()
 	}
 
 	// Primitive doesn't care about pending static mesh updates anymore
-	if (auto MaterialsExtension = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
-	{
-		MaterialsExtension->ClearPendingRequestStaticMeshUpdate(this);
-	}
+	Scene->ClearPendingRequestStaticMeshUpdate(this);
 
 	bNaniteRasterBinsRenderCustomDepth = false;
 }
@@ -1967,6 +1964,20 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene, TArrayView<FPrimitiveSceneIn
 			}
 		}
 	}
+
+#if UE_WITH_PSO_PRECACHING
+	{
+		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_BoostAlwaysVisibleProxyPSOs, FColor::Silver);
+		for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
+		{
+			// If proxy is always visible then boost right now, because won't go over relevance path and won't be boosted otherwise
+			if (SceneInfo->Proxy->IsAlwaysVisible())
+			{
+				SceneInfo->Proxy->BoostPrecachedPSORequestsOnDraw();
+			}
+		}
+	}
+#endif // UE_WITH_PSO_PRECACHING
 }
 
 void FPrimitiveSceneInfo::RemoveStaticMeshes()
