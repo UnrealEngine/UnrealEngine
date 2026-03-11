@@ -287,7 +287,7 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 
 				FManagedArrayCollection OutCollection;
 		
-				FPVGrower::Grow(SkeletonCollection, GrowerParams, OutCollection);
+				FPVGrower::Grow(SkeletonCollection, GrowerParams, OutCollection, Settings->bUseSplitPoints);
 			
 				UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 				OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
@@ -304,7 +304,7 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 			FManagedArrayCollection OutCollection;
 		
 			FPVSeedPoint SeedPoint;
-			FPVGrower::Grow(SeedPoint, GrowerParams, OutCollection);
+			FPVGrower::Grow(SeedPoint, GrowerParams, OutCollection, Settings->bUseSplitPoints);
 			
 			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));

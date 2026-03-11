@@ -15,23 +15,23 @@ struct FPVPointGravityAttribute;
 
 struct FPVGrower
 {
-	static void Grow(const FPVSeedPoint& SeedPoint, const FPVGrowerParams& InGrowerParams, FManagedArrayCollection& InCollection);
-	
-	static void Grow(const FManagedArrayCollection& InCollection, const FPVGrowerParams& InGrowerParams, FManagedArrayCollection& Collection);
+	static void Grow(const FPVSeedPoint& SeedPoint, const FPVGrowerParams& InGrowerParams, FManagedArrayCollection& InCollection, bool bUseSplitPoints = true);
+
+	static void Grow(const FManagedArrayCollection& InCollection, const FPVGrowerParams& InGrowerParams, FManagedArrayCollection& Collection, bool bUseSplitPoints = true);
 
 	static void FillCollection(FManagedArrayCollection& Collection, UPVGrowerData* Skeleton);
-	
-	static void FillFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton);
-	
+
+	static void FillFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton, bool bUseSplitPoints = true);
+
 	static void FillPointsFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton);
-	
-	static void FillBranchesFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton);
+
+	static void FillBranchesFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton, bool bUseSplitPoints = true);
 
 	static float RandomValue(uint32 Seed);
 
 	static void InitializeGrowth(const FPVGrowerParams& InGrowerParams, const FPVSeedPoint& SeedPoint, UPVGrowerData* Skeleton);
 	
-	static void InitializeGrowth(const FManagedArrayCollection& InCollection, UPVGrowerData* Skeleton);
+	static void InitializeGrowth(const FManagedArrayCollection& InCollection, UPVGrowerData* Skeleton, bool bUseSplitPoints = true);
 
 	static void IterateGrowthCycles(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton);
 
