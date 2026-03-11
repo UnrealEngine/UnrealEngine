@@ -173,12 +173,13 @@ namespace uba
 		return false;
 	}
 
-	void Logger::Logf(LogEntryType type, const tchar* format, ...)
+	Logger& Logger::Logf(LogEntryType type, const tchar* format, ...)
 	{
 		va_list arg;
 		va_start(arg, format);
 		LogArg(type, format, arg);
 		va_end(arg);
+		return *this;
 	}
 
 	void Logger::LogArg(LogEntryType type, const tchar* format, va_list& args)

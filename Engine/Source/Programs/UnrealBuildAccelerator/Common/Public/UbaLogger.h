@@ -37,7 +37,7 @@ namespace uba
 		Logger& Info(const tchar* format, ...);
 		Logger& Detail(const tchar* format, ...);
 		Logger& Debug(const tchar* format, ...);
-		void Logf(LogEntryType type, const tchar* format, ...);
+		Logger& Logf(LogEntryType type, const tchar* format, ...);
 		void LogArg(LogEntryType type, const tchar* format, va_list& args);
 		void Log(LogEntryType type, const StringView& str);
 
