@@ -11,6 +11,7 @@
 #include "MaterialValidationLibrary.h"
 #include "MaterialValidationLibraryTypes.h"
 #include "Misc/NotifyHook.h"
+#include "Misc/TextFilterExpressionEvaluator.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyCustomizationHelpers.h"  
 #include "PropertyEditorModule.h"
@@ -421,9 +422,12 @@ public:
 	{
 		FilteredRows.Reset();
 
+		FTextFilterExpressionEvaluator Filter(ETextFilterExpressionEvaluatorMode::BasicString);
+		Filter.SetFilterText(FText::FromString(SearchText));
+
 		for (const TSharedPtr<FMaterialStats>& Row : AllRows)
 		{
-			if (SearchText.IsEmpty() || Row->AssetPath.ToString().Contains(SearchText, ESearchCase::IgnoreCase))
+			if (SearchText.IsEmpty() || Filter.TestTextFilter(FBasicStringFilterExpressionContext(Row->AssetPath.ToString())))
 			{
 				FilteredRows.Add(Row);
 			}
@@ -1235,9 +1239,12 @@ protected:
 
 		TSet<uint32> PermutationHashesSeen;
 
+		FTextFilterExpressionEvaluator Filter(ETextFilterExpressionEvaluatorMode::BasicString);
+		Filter.SetFilterText(FText::FromString(RowSearchText));
+
 		for (const TSharedPtr<FMaterialInstanceRowData>& Row : AllRows)
 		{
-			if (RowSearchText.IsEmpty() || Row->AssetPath.ToString().Contains(RowSearchText, ESearchCase::IgnoreCase))
+			if (RowSearchText.IsEmpty() || Filter.TestTextFilter(FBasicStringFilterExpressionContext(Row->AssetPath.ToString())))
 			{
 				if (bUniqueInstances)
 				{
