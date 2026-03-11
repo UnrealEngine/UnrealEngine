@@ -28,7 +28,7 @@ void UMassVelocityRandomizerTrait::BuildTemplate(FMassEntityTemplateBuildContext
 UMassRandomVelocityInitializer::UMassRandomVelocityInitializer()
 	: EntityQuery(*this)
 {
-	ObservedType = FMassVelocityFragment::StaticStruct();
+	ObservedTypes.Add(FMassVelocityFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Add;
 	RandomStream.Initialize(UE::Mass::Utils::GenerateRandomSeed());
 }

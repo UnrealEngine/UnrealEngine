@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MassProcessor.h"
+#include "MassObserverProcessor.h"
 #include "MassEntityQuery.h"
 #include "MassEntityTypes.h"
 #include "MassEntityManager.h"
@@ -624,5 +625,46 @@ struct FMassTestProcessingPhaseManager : public FMassProcessingPhaseManager
 };
 
 } // namespace UE::Mass::Testing
+
+/**
+ * Minimal concrete multi-type observer processor for unit tests.
+ * Counts invocations of Execute() to verify deduplication guarantees.
+ * bAutoRegisterWithObserverRegistry is set to false in the constructor so that the CDO
+ * produced during module init does not attempt to contact UMassObserverRegistry.
+ */
+UCLASS(MinimalAPI)
+class UMassTestCompositeObserverProcessor : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+public:
+	UMassTestCompositeObserverProcessor()
+	{
+		bAutoRegisterWithObserverRegistry = false;
+		QueryBasedPruning = EMassQueryBasedPruning::Never;
+	}
+
+	int32 ExecuteCallCount = 0;
+
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override
+	{
+		++ExecuteCallCount;
+	}
+
+	/** Sets the observed types list directly for test configuration. */
+	void SetObservedTypesForTest(std::initializer_list<const UScriptStruct*> Types)
+	{
+		ObservedTypes.Reset(static_cast<int32>(Types.size()));
+		for (const UScriptStruct* T : Types)
+		{
+			ObservedTypes.Add(T);
+		}
+	}
+
+	/** Sets the observed operation flags directly for test configuration. */
+	void SetObservedOperationsForTest(const EMassObservedOperationFlags InFlags)
+	{
+		ObservedOperations = InFlags;
+	}
+};
 
 #undef UE_API

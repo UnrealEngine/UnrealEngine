@@ -28,7 +28,7 @@
 UMassZoneGraphLocationInitializer::UMassZoneGraphLocationInitializer()
 	: EntityQuery(*this)
 {
-	ObservedType = FMassZoneGraphLaneLocationFragment::StaticStruct();
+	ObservedTypes.Add(FMassZoneGraphLaneLocationFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Add;
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 }

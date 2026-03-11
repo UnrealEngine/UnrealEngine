@@ -20,7 +20,7 @@
 UMassZoneGraphAnnotationTagsInitializer::UMassZoneGraphAnnotationTagsInitializer()
 	: EntityQuery(*this)
 {
-	ObservedType = FMassZoneGraphAnnotationFragment::StaticStruct();
+	ObservedTypes.Add(FMassZoneGraphAnnotationFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Add;
 }
 

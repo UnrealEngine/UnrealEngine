@@ -104,7 +104,7 @@ UMassStateTreeFragmentDestructor::UMassStateTreeFragmentDestructor()
 	: EntityQuery(*this)
 {
 	ExecutionFlags = static_cast<uint8>(UE::MassStateTree::ExecutionFlags);
-	ObservedType = FMassStateTreeInstanceFragment::StaticStruct();
+	ObservedTypes.Add(FMassStateTreeInstanceFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	bRequiresGameThreadExecution = true;
 }

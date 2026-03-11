@@ -1950,7 +1950,7 @@ FMassEntityQuery& UTypedElementQueryObserverCallbackAdapterProcessorBase::GetQue
 
 const UScriptStruct* UTypedElementQueryObserverCallbackAdapterProcessorBase::GetObservedType() const
 {
-	return ObservedType;
+	return GetSingleObservedType();
 }
 
 EMassObservedOperationFlags UTypedElementQueryObserverCallbackAdapterProcessorBase::GetObservedOperations() const
@@ -1979,8 +1979,9 @@ bool UTypedElementQueryObserverCallbackAdapterProcessorBase::ConfigureQueryCallb
 
 	bRequiresGameThreadExecution = Query.Description.Callback.ExecutionMode == EExecutionMode::GameThread;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::Editor);
-	
-	ObservedType = const_cast<UScriptStruct*>(Query.Description.Callback.MonitoredType);
+
+	ObservedTypes.Reset();
+	ObservedTypes.Add(Query.Description.Callback.MonitoredType);
 	
 	switch (Query.Description.Callback.Type)
 	{

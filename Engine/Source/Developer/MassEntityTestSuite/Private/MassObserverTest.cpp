@@ -1022,6 +1022,204 @@ IMPLEMENT_AI_INSTANT_TEST(FMoveToAnotherArchetype_SingleEntity, "System.Mass.Obs
 //};
 //IMPLEMENT_AI_INSTANT_TEST(FMoveToAnotherArchetype_SingleEntity, "System.Mass.Observer.Recursive");
 
+//----------------------------------------------------------------------//
+// Multi-type observer processor tests
+//----------------------------------------------------------------------//
+
+/**
+ * Registers the same UMassTestProcessorBase instance for two fragment types (Float Add and Int Add).
+ * Moving an entity from EmptyArchetype to FloatsIntsArchetype adds both fragments in a single composition
+ * change, which produces one HandleElementsImpl call with both types in ObservedTypesOverlap.
+ * The deduplication set in HandleElementsImpl must prevent Execute from firing twice.
+ */
+struct FCompositeObserver_DeduplicationTwoTypes : FEntityTestBase
+{
+	int32 ExecuteCallCount = 0;
+	UMassTestProcessorBase* ObserverProcessor = nullptr;
+
+	virtual bool SetUp() override
+	{
+		if (!FEntityTestBase::SetUp())
+		{
+			return false;
+		}
+		ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+		// Override ExecutionFunction so we count raw Execute() invocations, not per-chunk calls.
+		ObserverProcessor->ExecutionFunction = [ExecuteCountPtr = &ExecuteCallCount](FMassEntityManager&, FMassExecutionContext&)
+		{
+			++(*ExecuteCountPtr);
+		};
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		// Register the same processor instance for both Float and Int addition.
+		ObserverManager.AddObserverInstance(FTestFragment_Float::StaticStruct(), EMassObservedOperationFlags::Add, ObserverProcessor);
+		ObserverManager.AddObserverInstance(FTestFragment_Int::StaticStruct(), EMassObservedOperationFlags::Add, ObserverProcessor);
+
+		// Moving EmptyArchetype -> FloatsIntsArchetype adds both Float and Int simultaneously.
+		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
+		EntityManager->MoveEntityToAnotherArchetype(Entity, FloatsIntsArchetype);
+
+		AITEST_EQUAL(TEXT("Observer Execute should fire exactly once even though two observed types were added simultaneously"), ExecuteCallCount, 1);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCompositeObserver_DeduplicationTwoTypes, "System.Mass.Observer.CompositeObserver.DeduplicationTwoTypes");
+
+/**
+ * Registers the same processor for Float Add and Int Add, but the composition change only touches Float
+ * (entity already owns Int). Verifies that Execute fires exactly once — once for the Float pipeline,
+ * and not additionally for Int (which is absent from ObservedTypesOverlap).
+ */
+struct FCompositeObserver_PartialTypeMatch : FEntityTestBase
+{
+	int32 ExecuteCallCount = 0;
+	UMassTestProcessorBase* ObserverProcessor = nullptr;
+
+	virtual bool SetUp() override
+	{
+		if (!FEntityTestBase::SetUp())
+		{
+			return false;
+		}
+		ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+		ObserverProcessor->ExecutionFunction = [ExecuteCountPtr = &ExecuteCallCount](FMassEntityManager&, FMassExecutionContext&)
+		{
+			++(*ExecuteCountPtr);
+		};
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		ObserverManager.AddObserverInstance(FTestFragment_Float::StaticStruct(), EMassObservedOperationFlags::Add, ObserverProcessor);
+		ObserverManager.AddObserverInstance(FTestFragment_Int::StaticStruct(), EMassObservedOperationFlags::Add, ObserverProcessor);
+
+		// Entity starts in IntsArchetype (already has Int). Moving to FloatsIntsArchetype only adds Float,
+		// so only the Float pipeline is visited in HandleElementsImpl.
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, 1, Entities);
+		AITEST_EQUAL(TEXT("Observer Execute should fire exactly once, for the initial type"), ExecuteCallCount, 1);
+		ExecuteCallCount = 0;
+
+		EntityManager->MoveEntityToAnotherArchetype(Entities[0], FloatsIntsArchetype);
+
+		AITEST_EQUAL(TEXT("Observer Execute should fire exactly once, for the single new type"), ExecuteCallCount, 1);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCompositeObserver_PartialTypeMatch, "System.Mass.Observer.CompositeObserver.PartialTypeMatch");
+
+/**
+ * Creates a UMassTestCompositeObserverProcessor, sets ObservedTypes = {Float, Int} and
+ * ObservedOperations = Add, then registers it via the generalized
+ * AddObserverInstance(UMassObserverProcessor*) API. Verifies that the processor ends up in
+ * both type pipelines and that Execute fires exactly once when both types are added simultaneously.
+ */
+struct FCompositeObserver_BaseApiAddObserver : FEntityTestBase
+{
+	UMassTestCompositeObserverProcessor* CompositeProcessor = nullptr;
+
+	virtual bool SetUp() override
+	{
+		if (!FEntityTestBase::SetUp())
+		{
+			return false;
+		}
+		CompositeProcessor = NewTestProcessor<UMassTestCompositeObserverProcessor>(EntityManager);
+		CompositeProcessor->SetObservedTypesForTest({ FTestFragment_Float::StaticStruct(), FTestFragment_Int::StaticStruct() });
+		CompositeProcessor->SetObservedOperationsForTest(EMassObservedOperationFlags::Add);
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		// Register via the generalized base class overload.
+		ObserverManager.AddObserverInstance(CompositeProcessor);
+
+		// Adding both Float and Int simultaneously should trigger exactly one Execute.
+		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
+		EntityManager->MoveEntityToAnotherArchetype(Entity, FloatsIntsArchetype);
+
+		AITEST_EQUAL(TEXT("Composite observer registered via base API should execute exactly once"), CompositeProcessor->ExecuteCallCount, 1);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCompositeObserver_BaseApiAddObserver, "System.Mass.Observer.CompositeObserver.BaseApiAddObserver");
+
+/**
+ * Verifies that RemoveObserverInstance(UMassObserverProcessor*) unregisters the multi-type processor
+ * from all type pipelines it was registered in, so that subsequent composition changes no longer
+ * trigger Execute.
+ */
+struct FCompositeObserver_BaseApiRemoveObserver : FEntityTestBase
+{
+	UMassTestCompositeObserverProcessor* CompositeProcessor = nullptr;
+
+	virtual bool SetUp() override
+	{
+		if (!FEntityTestBase::SetUp())
+		{
+			return false;
+		}
+		CompositeProcessor = NewTestProcessor<UMassTestCompositeObserverProcessor>(EntityManager);
+		CompositeProcessor->SetObservedTypesForTest({ FTestFragment_Float::StaticStruct(), FTestFragment_Int::StaticStruct() });
+		CompositeProcessor->SetObservedOperationsForTest(EMassObservedOperationFlags::Add);
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		ObserverManager.AddObserverInstance(CompositeProcessor);
+
+		// First move: observer should fire.
+		const FMassEntityHandle Entity1 = EntityManager->CreateEntity(EmptyArchetype);
+		EntityManager->MoveEntityToAnotherArchetype(Entity1, FloatsIntsArchetype);
+		AITEST_EQUAL(TEXT("Observer should fire once before removal"), CompositeProcessor->ExecuteCallCount, 1);
+
+		// Remove from all type pipelines via the base API.
+		ObserverManager.RemoveObserverInstance(CompositeProcessor);
+
+		// Second move: observer should NOT fire.
+		const FMassEntityHandle Entity2 = EntityManager->CreateEntity(EmptyArchetype);
+		EntityManager->MoveEntityToAnotherArchetype(Entity2, FloatsIntsArchetype);
+		AITEST_EQUAL(TEXT("Observer should not fire after removal"), CompositeProcessor->ExecuteCallCount, 1);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCompositeObserver_BaseApiRemoveObserver, "System.Mass.Observer.CompositeObserver.BaseApiRemoveObserver");
+
+/**
+ * Verifies that GetObservedTypes() on UMassTestCompositeObserverProcessor returns exactly the types
+ * that were configured via SetObservedTypesForTest().
+ */
+struct FCompositeObserver_GetObservedTypes : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UMassTestCompositeObserverProcessor* Proc = NewTestProcessor<UMassTestCompositeObserverProcessor>(EntityManager);
+
+		AITEST_EQUAL(TEXT("Freshly created composite observer should have no observed types"), Proc->GetObservedTypes().Num(), 0);
+
+		Proc->SetObservedTypesForTest({ FTestFragment_Float::StaticStruct(), FTestFragment_Int::StaticStruct(), FTestTag_A::StaticStruct() });
+
+		AITEST_EQUAL(TEXT("Composite observer should report 3 observed types"), Proc->GetObservedTypes().Num(), 3);
+		AITEST_TRUE(TEXT("First observed type should be Float"), Proc->GetObservedTypes()[0] == FTestFragment_Float::StaticStruct());
+		AITEST_TRUE(TEXT("Second observed type should be Int"), Proc->GetObservedTypes()[1] == FTestFragment_Int::StaticStruct());
+		AITEST_TRUE(TEXT("Third observed type should be Tag_A"), Proc->GetObservedTypes()[2] == FTestTag_A::StaticStruct());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCompositeObserver_GetObservedTypes, "System.Mass.Observer.CompositeObserver.GetObservedTypes");
+
 } // UE::Mass::Test::Observers
 
 UE_ENABLE_OPTIMIZATION_SHIP

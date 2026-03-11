@@ -24,18 +24,20 @@ void UMassRelationObserver::InitializeInternal(UObject& Owner, const TSharedRef<
 
 void UMassRelationObserver::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	check(ObservedType);
-	checkf(UE::Mass::IsA<FMassFragment>(ObservedType) || UE::Mass::IsA<FMassTag>(ObservedType)
+	checkf(!ObservedTypes.IsEmpty(), TEXT("ObservedTypes must be populated before ConfigureQueries is called"));
+	const UScriptStruct* PrimaryObservedType = GetSingleObservedTypeChecked();
+	check(PrimaryObservedType);
+	checkf(UE::Mass::IsA<FMassFragment>(PrimaryObservedType) || UE::Mass::IsA<FMassTag>(PrimaryObservedType)
 		, TEXT("Only tags and fragments are valid observed types for RelationObservers. Received %s")
-		, *ObservedType->GetName());
+		, *PrimaryObservedType->GetName());
 
-	if (UE::Mass::IsA<FMassTag>(ObservedType))
+	if (UE::Mass::IsA<FMassTag>(PrimaryObservedType))
 	{
-		EntityQuery.AddTagRequirement(*ObservedType, EMassFragmentPresence::All);
+		EntityQuery.AddTagRequirement(*PrimaryObservedType, EMassFragmentPresence::All);
 	}
-	else // UE::Mass::IsA<FMassFragment>(ObservedType)
+	else // UE::Mass::IsA<FMassFragment>(PrimaryObservedType)
 	{
-		EntityQuery.AddRequirement(ObservedType, ObservedTypeAccess);
+		EntityQuery.AddRequirement(PrimaryObservedType, ObservedTypeAccess);
 	}
 
 	if (bAutoAddRelationFragmentRequirement || bAutoAddRelationTagRequirement)
@@ -46,7 +48,7 @@ void UMassRelationObserver::ConfigureQueries(const TSharedRef<FMassEntityManager
 		if (bAutoAddRelationTagRequirement)
 		{
 			const TNotNull<const UScriptStruct*> RelationTag = RelationData.Traits.GetRelationTagType();
-			if (RelationTag != ObservedType)
+			if (RelationTag != PrimaryObservedType)
 			{
 				EntityQuery.AddTagRequirement(*RelationTag, EMassFragmentPresence::All);
 			}
@@ -55,7 +57,7 @@ void UMassRelationObserver::ConfigureQueries(const TSharedRef<FMassEntityManager
 		if (bAutoAddRelationFragmentRequirement)
 		{
 			const TNotNull<const UScriptStruct*> RelationFragmentType = RelationData.Traits.RelationFragmentType;
-			if (UE::Mass::IsA<FMassFragment>(RelationFragmentType) && RelationFragmentType != ObservedType)
+			if (UE::Mass::IsA<FMassFragment>(RelationFragmentType) && RelationFragmentType != PrimaryObservedType)
 			{
 				EntityQuery.AddRequirement(RelationFragmentType, RelationFragmentAccessType, EMassFragmentPresence::All);
 			}
@@ -63,13 +65,14 @@ void UMassRelationObserver::ConfigureQueries(const TSharedRef<FMassEntityManager
 	}
 
 	DebugDescription = FString::Printf(TEXT("RelationType: %s ObservedType: %s Operation: %s")
-		, *RelationTypeHandle.ToString(), *ObservedType->GetName()
+		, *RelationTypeHandle.ToString(), *PrimaryObservedType->GetName()
 		, *LexToString(ObservedOperations));
 }
 
 bool UMassRelationObserver::ConfigureRelationObserver(UE::Mass::FTypeHandle InRegisteredTypeHandle, const UE::Mass::FRelationTypeTraits& Traits)
 {
-	ObservedType = &const_cast<UScriptStruct&>(*Traits.RelationFragmentType);
+	ObservedTypes.Reset();
+	ObservedTypes.Add(Traits.RelationFragmentType);
 	RelationTypeHandle = InRegisteredTypeHandle;
 	return true;
 }
@@ -97,7 +100,7 @@ void UMassRelationEntityCreation::Execute(FMassEntityManager& EntityManager, FMa
 	};
 
 	TArray<FRelationInstanceRegistration> RelationInstances;
-	EntityQuery.ForEachEntityChunk(Context, [&RelationInstances, ObservedType = ObservedType](FMassExecutionContext& ExecutionContext)
+	EntityQuery.ForEachEntityChunk(Context, [&RelationInstances, ObservedType = GetSingleObservedTypeChecked()](FMassExecutionContext& ExecutionContext)
 	{
 		TConstArrayView<FMassRelationFragment> RelationFragments = ExecutionContext.GetFragmentView<FMassRelationFragment>(ObservedType);
 		for (FMassExecutionContext::FEntityIterator EntityIt = ExecutionContext.CreateEntityIterator(); EntityIt; ++EntityIt)
@@ -142,7 +145,7 @@ void UMassRelationEntityDestruction::Execute(FMassEntityManager& EntityManager, 
 {
 	TArray<TPair<FMassEntityHandle, FMassEntityHandle>> EntitiesToClearOut;
 
-	EntityQuery.ForEachEntityChunk(Context, [&EntitiesToClearOut, ObservedType = ObservedType](FMassExecutionContext& ExecutionContext)
+	EntityQuery.ForEachEntityChunk(Context, [&EntitiesToClearOut, ObservedType = GetSingleObservedTypeChecked()](FMassExecutionContext& ExecutionContext)
 	{
 		TConstArrayView<FMassRelationFragment> RelationFragments = ExecutionContext.GetFragmentView<FMassRelationFragment>(ObservedType);
 		for (FMassExecutionContext::FEntityIterator EntityIt = ExecutionContext.CreateEntityIterator(); EntityIt; ++EntityIt)
@@ -218,14 +221,15 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 
 	// note there we're deliberately not calling Super::ConfigureRelationObserver, since we're going to observe role-specific elements
 	RelationTypeHandle = InRegisteredTypeHandle;
+	ObservedTypes.Reset();
 	if (Traits.RoleTraits[RoleAsIndex].Element)
 	{
-		ObservedType = Traits.RoleTraits[RoleAsIndex].Element;
+		ObservedTypes.Add(Traits.RoleTraits[RoleAsIndex].Element);
 	}
 	else
 	{
 		TNotNull<const UScriptStruct*> RelationTypeTag = RelationTypeHandle.GetScriptStruct();
-		ObservedType = RelationTypeTag;
+		ObservedTypes.Add(RelationTypeTag);
 	}
 
 	switch (Traits.RoleTraits[RoleAsIndex].DestructionPolicy)

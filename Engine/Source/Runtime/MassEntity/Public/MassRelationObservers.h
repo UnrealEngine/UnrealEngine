@@ -33,7 +33,7 @@ protected:
 
 	FMassEntityQuery EntityQuery;
 	UE::Mass::FTypeHandle RelationTypeHandle;
-	/** Relevant only when ObservedType is a fragment */
+	/** Relevant only when the primary observed type is a fragment */
 	EMassFragmentAccess ObservedTypeAccess = EMassFragmentAccess::ReadWrite;
 	EMassFragmentAccess RelationFragmentAccessType = EMassFragmentAccess::ReadWrite;
 	bool bAutoAddRelationFragmentRequirement = true;

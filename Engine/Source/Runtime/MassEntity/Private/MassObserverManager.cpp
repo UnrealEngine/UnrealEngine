@@ -477,11 +477,33 @@ void FMassObserverManager::HandleElementsImpl(UE::Mass::FProcessingContext& Proc
 	// @todo maybe we could make this type configurable, so that project-specific code can extend it? 
 	FMassObserverExecutionContext& RuntimeObserverContext = ProcessingContext.AuxData.InitializeAs<FMassObserverExecutionContext>(MoveTemp(ObserverContext));
 
+	using UE::Mass::ObserverManager::Tweakables::InlineAllocatorElementsForOverlapTypes;
+
+	// Prevent the same instance from executing more than once per batch.
+	// Multi-type observer processors appear in multiple type pipelines;
+	// without this guard Execute() would fire once per matched type.
+	// Linear scan is intentional: typical element count is 3-15,
+	// well below the crossover point where hashing would win.
+	TArray<UMassProcessor*, TInlineAllocator<InlineAllocatorElementsForOverlapTypes>> SeenProcessors;
+	TArray<UMassProcessor*, TInlineAllocator<InlineAllocatorElementsForOverlapTypes>> NewProcessors;
+
 	for (UE::Mass::ObserverManager::FObserverContextIterator ContextIterator(RuntimeObserverContext); ContextIterator; ++ContextIterator)
 	{
 		FMassRuntimePipeline& Pipeline = (*HandlersContainer).FindChecked(RuntimeObserverContext.GetCurrentType());
 
-		UE::Mass::Executor::RunProcessorsView(Pipeline.GetMutableProcessors(), ProcessingContext, EntityCollections);
+		NewProcessors.Reset();
+		for (UMassProcessor* Proc : Pipeline.GetMutableProcessors())
+		{
+			if (!SeenProcessors.Contains(Proc))
+			{
+				NewProcessors.Add(Proc);
+				SeenProcessors.Add(Proc);
+			}
+		}
+		if (NewProcessors.Num() > 0)
+		{
+			UE::Mass::Executor::RunProcessorsView(NewProcessors, ProcessingContext, EntityCollections);
+		}
 	}
 }
 
@@ -526,7 +548,18 @@ void FMassObserverManager::AddObserverInstance(const UScriptStruct& ElementType,
 
 void FMassObserverManager::AddObserverInstance(TNotNull<UMassObserverProcessor*> ObserverProcessor)
 {
-	AddObserverInstance(ObserverProcessor->GetObservedTypeChecked(), ObserverProcessor->GetObservedOperations(), ObserverProcessor);
+	for (const UScriptStruct* Type : ObserverProcessor->GetObservedTypes())
+	{
+		AddObserverInstance(Type, ObserverProcessor->GetObservedOperations(), ObserverProcessor);
+	}
+}
+
+void FMassObserverManager::RemoveObserverInstance(TNotNull<UMassObserverProcessor*> ObserverProcessor)
+{
+	for (const UScriptStruct* Type : ObserverProcessor->GetObservedTypes())
+	{
+		RemoveObserverInstance(Type, ObserverProcessor->GetObservedOperations(), ObserverProcessor);
+	}
 }
 
 void FMassObserverManager::RemoveObserverInstance(TNotNull<const UScriptStruct*> ElementType, const EMassObservedOperationFlags OperationFlags, TNotNull<UMassProcessor*> ObserverProcessor)

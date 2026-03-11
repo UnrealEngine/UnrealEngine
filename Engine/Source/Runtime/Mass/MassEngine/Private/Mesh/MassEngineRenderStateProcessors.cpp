@@ -170,7 +170,7 @@ UMassDestroyRenderStateProcessor::UMassDestroyRenderStateProcessor()
 	: EntityQuery(*this)
 {
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
-	ObservedType = FMassRenderStateFragment::StaticStruct();
+	ObservedTypes.Add(FMassRenderStateFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	bRequiresGameThreadExecution = true; // @todo revisit if the execution is required on game thread
 }

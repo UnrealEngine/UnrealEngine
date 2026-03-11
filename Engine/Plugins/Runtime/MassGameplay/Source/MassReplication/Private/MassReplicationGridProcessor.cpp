@@ -132,7 +132,7 @@ void UMassReplicationGridProcessor::Execute(FMassEntityManager& EntityManager, F
 UMassReplicationGridRemoverProcessor::UMassReplicationGridRemoverProcessor()
 	: EntityQuery(*this)
 {
-	ObservedType = FMassReplicationGridCellLocationFragment::StaticStruct();
+	ObservedTypes.Add(FMassReplicationGridCellLocationFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 }

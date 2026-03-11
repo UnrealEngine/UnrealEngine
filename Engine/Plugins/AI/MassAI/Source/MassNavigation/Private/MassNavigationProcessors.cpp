@@ -123,7 +123,7 @@ void UMassNavigationSmoothHeightProcessor::Execute(FMassEntityManager& EntityMan
 UMassMoveTargetFragmentInitializer::UMassMoveTargetFragmentInitializer()
 	: InitializerQuery(*this)
 {
-	ObservedType = FMassMoveTargetFragment::StaticStruct();
+	ObservedTypes.Add(FMassMoveTargetFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Add;
 }
 
@@ -275,7 +275,7 @@ void UMassNavigationObstacleGridProcessor::Execute(FMassEntityManager& EntityMan
 UMassNavigationObstacleRemoverProcessor::UMassNavigationObstacleRemoverProcessor()
 	: EntityQuery(*this)
 {
-	ObservedType = FMassNavigationObstacleGridCellLocationFragment::StaticStruct();
+	ObservedTypes.Add(FMassNavigationObstacleGridCellLocationFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 }

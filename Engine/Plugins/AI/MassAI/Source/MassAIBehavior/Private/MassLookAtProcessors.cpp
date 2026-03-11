@@ -668,7 +668,7 @@ void UMassLookAtTargetGridProcessor::Execute(FMassEntityManager& EntityManager, 
 UMassLookAtTargetRemoverProcessor::UMassLookAtTargetRemoverProcessor()
 	: Query(*this)
 {
-	ObservedType = FMassLookAtTargetFragment::StaticStruct();
+	ObservedTypes.Add(FMassLookAtTargetFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllNetModes);
 }
@@ -699,7 +699,7 @@ void UMassLookAtTargetRemoverProcessor::Execute(FMassEntityManager& EntityManage
 UMassLookAtRequestInitializer::UMassLookAtRequestInitializer()
 	: Query(*this)
 {
-	ObservedType = FMassLookAtRequestFragment::StaticStruct();
+	ObservedTypes.Add(FMassLookAtRequestFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Add;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::Client | EProcessorExecutionFlags::Standalone);
 }
@@ -735,7 +735,7 @@ void UMassLookAtRequestInitializer::Execute(FMassEntityManager& EntityManager, F
 UMassLookAtRequestDeinitializer::UMassLookAtRequestDeinitializer()
 	: Query(*this)
 {
-	ObservedType = FMassLookAtRequestFragment::StaticStruct();
+	ObservedTypes.Add(FMassLookAtRequestFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::Client | EProcessorExecutionFlags::Standalone);
 }

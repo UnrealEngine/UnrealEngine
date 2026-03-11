@@ -382,7 +382,7 @@ UMassReplicationEntityDestructionObserver::UMassReplicationEntityDestructionObse
 	: EntityQuery(*this)
 {
 	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::Server);
-	ObservedType = FMassReplicatedAgentFragment::StaticStruct();
+	ObservedTypes.Add(FMassReplicatedAgentFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::DestroyEntity;
 
 	// Make sure we can only run in Game Thread to sync properly with UMassReplicationProcessor

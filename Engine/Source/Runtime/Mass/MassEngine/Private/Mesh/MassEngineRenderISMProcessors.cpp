@@ -391,7 +391,7 @@ UMassRemoveInstanceAndDestroyISMRenderStateProcessor::UMassRemoveInstanceAndDest
 	: EntityQuery(*this)
 {
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
-	ObservedType = FMassRenderISMInstanceFragment::StaticStruct();
+	ObservedTypes.Add(FMassRenderISMInstanceFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	bRequiresGameThreadExecution = true; // @todo revisit if the execution is required on game thread
 }

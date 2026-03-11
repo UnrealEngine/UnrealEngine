@@ -27,7 +27,7 @@ namespace UE::UAF::Mass
 UMassUAFInitializer::UMassUAFInitializer()
 	: EntityQuery(*this)
 {
-	ObservedType = FMassUAFFragment::StaticStruct();
+	ObservedTypes.Add(FMassUAFFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Add;
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 	bRequiresGameThreadExecution = false;
@@ -143,7 +143,7 @@ void UMassAnimPoseDebugProcessor::Execute(FMassEntityManager& EntityManager, FMa
 UMassUAFDestructor::UMassUAFDestructor()
 	: EntityQuery(*this)
 {
-	ObservedType = FMassUAFFragment::StaticStruct();
+	ObservedTypes.Add(FMassUAFFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 	bRequiresGameThreadExecution = false;

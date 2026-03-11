@@ -26,7 +26,7 @@ UAssignDebugVisProcessor::UAssignDebugVisProcessor()
 
 	// Always set the observed type and operations even if WITH_MASSGAMEPLAY_DEBUG is 0
 	// since the processor may still be registered even if it won't do anything.
-	ObservedType = FSimDebugVisFragment::StaticStruct();
+	ObservedTypes.Add(FSimDebugVisFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Add;
 
 #if WITH_MASSGAMEPLAY_DEBUG

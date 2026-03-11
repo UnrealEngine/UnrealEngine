@@ -425,7 +425,7 @@ void UMassSmartObjectTimedBehaviorProcessor::Execute(FMassEntityManager& EntityM
 UMassSmartObjectUserFragmentDeinitializer::UMassSmartObjectUserFragmentDeinitializer()
 	: EntityQuery(*this)
 {
-	ObservedType = FMassSmartObjectUserFragment::StaticStruct();
+	ObservedTypes.Add(FMassSmartObjectUserFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 }

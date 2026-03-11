@@ -16,7 +16,7 @@ UMassNetworkIDFragmentInitializer::UMassNetworkIDFragmentInitializer()
 	: EntityQuery(*this)
 {
 	ExecutionFlags = (int32)(EProcessorExecutionFlags::Standalone | EProcessorExecutionFlags::Server);
-	ObservedType = FMassNetworkIDFragment::StaticStruct();
+	ObservedTypes.Add(FMassNetworkIDFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Add;
 }
 

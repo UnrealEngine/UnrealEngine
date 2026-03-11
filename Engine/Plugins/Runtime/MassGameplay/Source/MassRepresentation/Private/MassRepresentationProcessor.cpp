@@ -455,7 +455,7 @@ void UMassVisualizationProcessor::Execute(FMassEntityManager& InEntityManager, F
 UMassRepresentationFragmentDestructor::UMassRepresentationFragmentDestructor()
 	: EntityQuery(*this)
 {
-	ObservedType = FMassRepresentationFragment::StaticStruct();
+	ObservedTypes.Add(FMassRepresentationFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 	bRequiresGameThreadExecution = true; // due to FMassRepresentationSubsystemSharedFragment.RepresentationSubsystem use
