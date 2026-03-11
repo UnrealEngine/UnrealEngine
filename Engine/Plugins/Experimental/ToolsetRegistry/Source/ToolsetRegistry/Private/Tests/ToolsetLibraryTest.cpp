@@ -4,6 +4,7 @@
 #include "JsonObjectConverter.h"
 #include "Misc/AutomationTest.h"
 
+#include "Animation/AnimNode_Root.h"
 #include "Tests/BlueprintLibraryToolsetTest.h"
 #include "ToolsetJsonTest.h"
 #include "ToolsetRegistry/JsonConversion.h"
@@ -22,7 +23,7 @@ void FToolsetLibrarySpec::Define()
 
 	It("Generates schema from properties.", [this]()
 	{
-		FString PropertiesJson = UToolsetLibrary::ListClassProperties(
+		FString PropertiesJson = UToolsetLibrary::ListStructProperties(
 			UToolsetJsonTestObject::StaticClass());
 		TSharedPtr<FJsonObject> JsonObject = JsonStringToJsonObject(PropertiesJson);
 		TestTrue("Schema", JsonObject.IsValid());
@@ -76,6 +77,13 @@ void FToolsetLibrarySpec::Define()
 		TArray<UClass*> Subclasses = UToolsetLibrary::GetDerivedClasses(
 			UToolsetDefinition::StaticClass());
 		TestTrue("Subclass", Subclasses.Contains(UFakeToolset::StaticClass()));
+	});
+
+	It("Gets substructs of a struct.", [this]()
+	{
+		TArray<UScriptStruct*> Substructs = UToolsetLibrary::GetDerivedStructs(
+			FAnimNode_Base::StaticStruct());
+		TestTrue("Subclass", Substructs.Contains(FAnimNode_Root::StaticStruct()));
 	});
 }
 

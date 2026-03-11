@@ -17,11 +17,11 @@ class UToolsetLibrary : public UBlueprintFunctionLibrary
 public:
 	/*
 	 * Returns the Blueprint visible properties in the class as JSON Schema.
-	 * @param Class The class to extract properties from.
+	 * @param Struct The struct to extract properties from.
 	 * @return A JSON Schema formatted string that describes the properties.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static FString ListClassProperties(UClass* Class);
+	static FString ListStructProperties(UStruct* Struct);
 
 	/*
 	 * Returns the values of the requested properties.
@@ -43,11 +43,21 @@ public:
 
 	/*
 	 * Returns the list of subclasses that derive from a class.
+	 * Uses the Asset Registry to find native and BP subclasses.
 	 * @param BaseClass The class to get subclasses from.
 	 * @return The list of native and BP classes that derive from the base class.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static TArray<UClass*> GetDerivedClasses(UClass* BaseClass);
+
+	/*
+	 * Returns the list of substructs that derive from a struct.
+	 * Iterates all loaded UScriptStruct objects to find matching substructs.
+	 * @param BaseStruct The struct to get substructs from.
+	 * @return The list of loaded structs that derive from the base struct.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static TArray<UScriptStruct*> GetDerivedStructs(UScriptStruct* BaseStruct);
 };
 
 // Provides workarounds for the lack of async tool call support. Once we have that,

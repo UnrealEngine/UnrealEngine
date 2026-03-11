@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
+#include "UObject/UObjectIterator.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "UnrealClient.h"
@@ -15,15 +16,15 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetLibrary)
 
-FString UToolsetLibrary::ListClassProperties(UClass* Class)
+FString UToolsetLibrary::ListStructProperties(UStruct* Struct)
 {
-	if (!Class)
+	if (!Struct)
 	{
 		return FString();
 	}
 	FString JsonProperties;
 	TSharedPtr<FJsonObject> ClassSchema =
-		UE::ToolsetRegistry::Internal::ToolsetJson::StructToJsonSchema(Class, true);
+		UE::ToolsetRegistry::Internal::ToolsetJson::StructToJsonSchema(Struct, true);
 	const TSharedPtr<FJsonObject>* ClassProperties = nullptr;
 	if (ClassSchema->TryGetObjectField(TEXT("properties"), ClassProperties))
 	{
@@ -91,12 +92,10 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 
 TArray<UClass*> UToolsetLibrary::GetDerivedClasses(UClass* BaseClass)
 {
-	if (!BaseClass)
-	{
-		return TArray<UClass*>();
-	}
+	check(BaseClass);
 
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	FAssetRegistryModule& AssetRegistryModule =
+		FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
 
 	TSet<FTopLevelAssetPath> DerivedNames;
@@ -122,6 +121,22 @@ TArray<UClass*> UToolsetLibrary::GetDerivedClasses(UClass* BaseClass)
 		}
 	}
 	return DerivedClasses;
+}
+
+TArray<UScriptStruct*> UToolsetLibrary::GetDerivedStructs(UScriptStruct* BaseStruct)
+{
+	check(BaseStruct);
+
+	TArray<UScriptStruct*> DerivedStructs;
+	for (TObjectIterator<UScriptStruct> It; It; ++It)
+	{
+		UScriptStruct* Struct = *It;
+		if (Struct != BaseStruct && Struct->IsChildOf(BaseStruct))
+		{
+			DerivedStructs.Add(Struct);
+		}
+	}
+	return DerivedStructs;
 }
 
 FString UToolsetLibraryTemp::ScreenshotPath(const FString& Filename)
