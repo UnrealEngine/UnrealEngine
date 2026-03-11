@@ -29,17 +29,17 @@ namespace UE::Editor::DataStorage
 		Storage = GetMutableDataStorageFeature<DataStorage::ICoreProvider>(StorageFeatureName);
 
 		OtherFiltersCategory = MakeShared<FFilterCategory>(LOCTEXT("OtherFilters", "Other Filters"), LOCTEXT("OtherFiltersToolTip", "Other Filters"));
-		for (FTedsFilterData FilterData : InArgs._Filters)
+		for (const TSharedPtr<FTedsFilter>& Filter : InArgs._Filters)
 		{
-			if (!FilterData.FilterCategory)
+			if (Filter)
 			{
-				FilterData.FilterCategory = OtherFiltersCategory;
+				if (!Filter->GetCategory())
+				{
+					Filter->SetCategory(OtherFiltersCategory);
+				}
+				Filter->SetTedsFilterBar(STedsFilterBarRef);
+				Args._CustomFilters.Add(Filter.ToSharedRef());
 			}
-			Args._CustomFilters.Add(MakeShared<DataStorage::FTedsFilter>(FilterData, STedsFilterBarRef));
-		}
-		for (UClass* ClassFilter : InArgs._ClassFilters)
-		{
-			Args._CustomFilters.Add(MakeShared<DataStorage::FTedsFilter>(ClassFilter, OtherFiltersCategory, STedsFilterBarRef));
 		}
 		
 		if(ensureMsgf(InArgs._OutFilteredNode && InArgs._InFilterableRowNode, TEXT("In the TEDSFilterBar, a valid Row Node must be passed in to search on and a valid Out Node pointer must be given")))
@@ -63,27 +63,32 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	TSharedRef<FTedsFilter> STedsFilterBar::AddFilter(FTedsFilterData& InFilterData)
+	TSharedPtr<FTedsFilter> STedsFilterBar::AddFilter(const TSharedPtr<FTedsFilter> InFilter)
 	{
-		if (!InFilterData.FilterCategory)
+		if (ensureMsgf(InFilter, TEXT("The given TedsFilter was invalid and cannot be added.")))
 		{
-			InFilterData.FilterCategory = OtherFiltersCategory;
-		}
-		
-		if (const TSharedPtr<FFilterBase<FTedsRowHandle&>> FoundFilter = GetFilter(InFilterData.FilterName.ToString()))
-		{
-			// If we did find an existing filter with that name, delete the old version so we can overwrite it
-			DeleteFilter(InFilterData.FilterName);
-		}
+			if (!InFilter->GetCategory())
+			{
+				InFilter->SetCategory(OtherFiltersCategory);
+			}
+			
+			if (const TSharedPtr<FFilterBase<FTedsRowHandle&>> FoundFilter = GetFilter(InFilter->GetName()))
+			{
+				// If we did find an existing filter with that name, delete the old version so we can overwrite it
+				DeleteFilter(InFilter->GetIdentifier());
+			}
 
-		const TSharedRef<FTedsFilter> FilterToAdd = MakeShared<FTedsFilter>(InFilterData, SharedThis(this));
-		SBasicFilterBar<FTedsRowHandle&>::AddFilter(FilterToAdd);
-		return FilterToAdd;
+			InFilter->SetTedsFilterBar(SharedThis(this));
+
+			SBasicFilterBar<FTedsRowHandle&>::AddFilter(InFilter.ToSharedRef());
+			return InFilter;
+		}
+		return nullptr;
 	}
 
-	void STedsFilterBar::AddFilters(const TArray<FTedsFilterData>& InFiltersData)
+	void STedsFilterBar::AddFilters(const TArray<TSharedPtr<FTedsFilter>>& InFilters)
 	{
-		for (FTedsFilterData FilterData : InFiltersData)
+		for (const TSharedPtr<FTedsFilter>& FilterData : InFilters)
 		{
 			AddFilter(FilterData);
 		}
@@ -122,14 +127,14 @@ namespace UE::Editor::DataStorage
 		CommonSectionFilters = InFilters;
 	}
 
-	void STedsFilterBar::ReplaceFilters(const TArray<FTedsFilterData>& InFilters, const bool bPersistFilterStates /*= true*/)
+	void STedsFilterBar::ReplaceFilters(const TArray<TSharedPtr<FTedsFilter>>& InFilters, const bool bPersistFilterStates /*= true*/)
 	{
 		// Find all current filters on the filter bar and which ones are active so that state can be persisted if 
 		// filters with the same name are re-added
 		TMap<FString, bool> PreviousFilterStates;
 		if (bPersistFilterStates)
 		{
-			for(TSharedRef<SFilter> FilterOnBar : Filters)
+			for(const TSharedRef<SFilter>& FilterOnBar : Filters)
 			{
 				PreviousFilterStates.Add(FilterOnBar->GetFilterName(), FilterOnBar->IsEnabled());
 			}
@@ -138,16 +143,18 @@ namespace UE::Editor::DataStorage
 		DeleteAllFilters();
 
 		// Add the new given filters
-		for (FTedsFilterData FilterData : InFilters)
+		for (const TSharedPtr<FTedsFilter>& Filter : InFilters)
 		{
-			const TSharedRef<FTedsFilter> NewFilter = AddFilter(FilterData);
-			if (const bool* FilterState = PreviousFilterStates.Find(NewFilter->GetName()))
+			if (const TSharedPtr<FTedsFilter> NewFilter = AddFilter(Filter))
 			{
-				const TSharedRef<SFilter> AddedFilter = AddFilterToBar(NewFilter);
-				if (*FilterState) // Enabled defaults to false when a filter is created so only perform if we need to enable
+				if (const bool* FilterState = PreviousFilterStates.Find(NewFilter->GetName()))
 				{
-					AddedFilter->SetEnabled(true);
-					SetFrontendFilterActive(NewFilter, true);
+					const TSharedRef<SFilter> AddedFilter = AddFilterToBar(NewFilter.ToSharedRef());
+					if (*FilterState) // Enabled defaults to false when a filter is created so only perform if we need to enable
+					{
+						AddedFilter->SetEnabled(true);
+						SetFrontendFilterActive(NewFilter.ToSharedRef(), true);
+					}
 				}
 			}
 		}

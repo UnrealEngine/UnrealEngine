@@ -7,7 +7,7 @@
 #include <type_traits>
 #include "Filters/FilterBase.h"
 #include "SceneOutlinerPublicTypes.h"
-#include "DataStorage/Queries/Description.h"
+#include "TedsFilter.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
 namespace UE::Editor::Outliner
@@ -15,7 +15,7 @@ namespace UE::Editor::Outliner
 	using namespace UE::Editor::DataStorage::Queries;
 	class FTedsOutlinerImpl;
 		
-	class FTedsOutlinerFilter : public FFilterBase<SceneOutliner::FilterBarType>
+	class FTedsOutlinerFilter : public FTedsFilterBase<SceneOutliner::FilterBarType>
 	{
 		friend class FTedsOutlinerImpl;
 		
@@ -125,43 +125,10 @@ namespace UE::Editor::Outliner
 		 */
 		TEDSOUTLINER_API FTedsOutlinerFilter(const UClass* InClass, const TSharedPtr<FFilterCategory>& InCategory = nullptr, const bool bInteractiveFilter = true);
 
-		virtual ~FTedsOutlinerFilter() override = default;
-
-		void SetCategory(const TSharedPtr<FFilterCategory>& InCategory);
-		
-		bool IsClassFilter() const { return bIsClassFilter; }
-
 		bool IsInteractiveFilter() const { return bInteractiveFilter; }
-		
-		/** Returns the system name for this filter */
-		virtual TEDSOUTLINER_API FString GetName() const override;
-
-		/** Returns the human-readable name for this filter */
-		virtual TEDSOUTLINER_API FText GetDisplayName() const override;
-
-		/** Returns the tooltip for this filter, shown in the filters menu */
-		virtual TEDSOUTLINER_API FText GetToolTipText() const override;
-
-		/** Returns the color this filter button will be when displayed as a button */
-		virtual TEDSOUTLINER_API FLinearColor GetColor() const override;
-
-		/** Returns the name of the icon to use in menu entries */
-		virtual TEDSOUTLINER_API FName GetIconName() const override;
-
-		/** If true, the filter will be active in the FilterBar when it is inactive in the UI (i.e the filter pill is grayed out) */
-		virtual TEDSOUTLINER_API bool IsInverseFilter() const override;
 
 		/** Notification that the filter became active or inactive */
 		virtual TEDSOUTLINER_API void ActiveStateChanged(bool bActive) override;
-
-		/** Called when the right-click context menu is being built for this filter */
-		virtual TEDSOUTLINER_API void ModifyContextMenu(FMenuBuilder& MenuBuilder) override;
-		
-		/** Can be overriden for custom FilterBar subclasses to save settings, currently not implemented in any generic Filter Bar */
-		virtual TEDSOUTLINER_API void SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const override;
-
-		/** Can be overridden for custom FilterBar subclasses to load settings, currently not implemented in any generic Filter Bar */
-		virtual TEDSOUTLINER_API void LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) override;
 		
 		/** Returns whether the specified Item passes the Filter's restrictions */
 		virtual TEDSOUTLINER_API bool PassesFilter(SceneOutliner::FilterBarType InItem ) const override;
@@ -169,17 +136,10 @@ namespace UE::Editor::Outliner
 	protected:
 		/** Sets a SceneOutlinerImpl to be used by this Filter */
 		void SetSceneOutlinerImpl(const TSharedPtr<FTedsOutlinerImpl>& InTedsOutlinerImpl);
-	
-		FName FilterName;
-		FText FilterDisplayName;
-		FText FilterToolTip;
-		FName FilterIconName;
-
-		const bool bIsClassFilter;
+		
 		const bool bInteractiveFilter;
 
 		TWeakPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
-		TVariant<QueryHandle, TQueryFunction<bool>> FilterQuery;
 	};
 } // namespace UE::Editor::Outliner
 

@@ -102,7 +102,6 @@ namespace UE::Editor::DataStorage
 					.OutFilteredNode(&FilterNode)
 					.CommonSectionFilters(InArgs._CommonSectionFilters)
 					.Filters(InArgs._Filters)
-					.ClassFilters(InArgs._ClassFilters)
 					.UseSectionsForCategories(InArgs._UseSectionsForCategories)
 					.OnPostFiltersChanged_Lambda([this]()
 					{
@@ -284,19 +283,19 @@ namespace UE::Editor::DataStorage
 		return HierarchyViewer->IsSelectedExclusively(InRow);
 	}
 
-	void STedsCompositeHierarchyViewer::AddFilter(FTedsFilterData& InFilterData) const
+	void STedsCompositeHierarchyViewer::AddFilter(const TSharedPtr<FTedsFilter> InFilter) const
 	{
 		if (FilterBar)
 		{
-			FilterBar->AddFilter(InFilterData);
+			FilterBar->AddFilter(InFilter);
 		}
 	}
 
-	void STedsCompositeHierarchyViewer::AddFilters(const TArray<FTedsFilterData>& InFiltersData) const
+	void STedsCompositeHierarchyViewer::AddFilters(const TArray<TSharedPtr<FTedsFilter>>& InFilter) const
 	{
 		if (FilterBar)
 		{
-			FilterBar->AddFilters(InFiltersData);
+			FilterBar->AddFilters(InFilter);
 		}
 	}
 
@@ -324,7 +323,7 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	void STedsCompositeHierarchyViewer::ReplaceFilters(const TArray<FTedsFilterData>& InFilters, const bool bPersistFilterStates /*= true*/) const
+	void STedsCompositeHierarchyViewer::ReplaceFilters(const TArray<TSharedPtr<FTedsFilter>>& InFilters, const bool bPersistFilterStates /*= true*/) const
 	{
 		if (FilterBar)
 		{

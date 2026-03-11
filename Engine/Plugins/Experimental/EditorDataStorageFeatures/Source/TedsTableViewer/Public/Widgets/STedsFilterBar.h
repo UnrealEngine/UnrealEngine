@@ -50,11 +50,8 @@ namespace UE::Editor::DataStorage
 			/** The filter results node that will contain the filtered rows */
 			SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>*, OutFilteredNode)
 
-			/** Array of filters to add to the filter bar *AND Filters */
-			SLATE_ARGUMENT(TArray<FTedsFilterData>, Filters)
-		
-			/** Array of class filters to add to the filter bar *OR Filters */
-			SLATE_ARGUMENT(TArray<UClass*>, ClassFilters)
+			/** Array of filters to add to the filter bar */
+			SLATE_ARGUMENT(TArray<TSharedPtr<FTedsFilter>>, Filters)
 			
 			/** Array of filter names to also add to the 'common filters' section (section at the top of the menu) */
             SLATE_ARGUMENT(TArray<FName>, CommonSectionFilters)
@@ -82,10 +79,10 @@ namespace UE::Editor::DataStorage
 		/** Override tick so that filters are only recompiled once if multiple were added at once */
 		UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
-		/** Add an array of new Filters to the menu post-initialization, will overwrite any filters with the same name */
-		UE_API TSharedRef<FTedsFilter> AddFilter(FTedsFilterData& InFilterData);
 		/** Add a new Filter to the menu post-initialization, will overwrite any filters with the same name */
-		UE_API void AddFilters(const TArray<FTedsFilterData>& InFiltersData);
+		UE_API TSharedPtr<FTedsFilter> AddFilter(const TSharedPtr<FTedsFilter> InFilter);
+		/** Add an array of new Filters to the menu post-initialization, will overwrite any filters with the same name */
+		UE_API void AddFilters(const TArray<TSharedPtr<FTedsFilter>>& InFilters);
 		/** Remove a Filter from the menu and remove any place it may be referenced */
 		UE_API void DeleteFilter(const FName& InFilterName);
 		/** Remove all Filters from the menu and all references */
@@ -97,7 +94,7 @@ namespace UE::Editor::DataStorage
 		 * Remove all filters and replace them with a new array of filters with an option to persist their state (is pinned & is active) for new
 		 * filters with the same FName identifier
 		 */
-		UE_API void ReplaceFilters(const TArray<FTedsFilterData>& InFilters, const bool bPersistFilterStates = true);
+		UE_API void ReplaceFilters(const TArray<TSharedPtr<FTedsFilter>>& InFilters, const bool bPersistFilterStates = true);
 		
 		// Add an external query description to the FilterBar
 		UE_API void AddExternalQuery(const FName& QueryName, const QueryHandle& InQueryHandle);

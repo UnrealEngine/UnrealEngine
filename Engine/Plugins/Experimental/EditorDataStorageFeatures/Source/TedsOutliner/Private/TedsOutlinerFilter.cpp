@@ -16,16 +16,9 @@ namespace UE::Editor::Outliner
 {
 FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName, 
 	const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery, const bool bInteractiveFilter)
-	: FFilterBase(InCategory)
-	, FilterName(InFilterName)
-	, FilterDisplayName(InFilterDisplayName)
-	, FilterToolTip(InFilterToolTip)
-	, FilterIconName(InFilterIconName)
-	, bIsClassFilter(false)
+	: FTedsFilterBase(InFilterName, InFilterDisplayName, InFilterToolTip, InFilterIconName, InCategory, InFilterQuery)
 	, bInteractiveFilter(bInteractiveFilter)
-{
-	FilterQuery.Set<QueryHandle>(Helpers::CheckValidFilterQueryHandle(InFilterQuery) ? InFilterQuery : InvalidQueryHandle);
-}
+{}
 
 FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery,
 	const bool bInteractiveFilter)
@@ -36,16 +29,9 @@ FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText&
 FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, 
 	const FName& InFilterIconName, const TSharedPtr<FFilterCategory>& InCategory, const TQueryFunction<bool>& InFilterQuery,
 	const bool bInteractiveFilter)
-	: FFilterBase(InCategory)
-	, FilterName(InFilterName)
-	, FilterDisplayName(InFilterDisplayName)
-	, FilterToolTip(InFilterToolTip)
-	, FilterIconName(InFilterIconName)
-	, bIsClassFilter(false)
+	: FTedsFilterBase(InFilterName, InFilterDisplayName, InFilterToolTip, InFilterIconName, InCategory, InFilterQuery)
 	, bInteractiveFilter(bInteractiveFilter)
-{
-	FilterQuery.Set<TQueryFunction<bool>>(InFilterQuery);
-}
+{}
 
 FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const TQueryFunction<bool>& InFilterQuery,
 	const bool bInteractiveFilter)
@@ -54,62 +40,13 @@ FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText&
 {}
 
 FTedsOutlinerFilter::FTedsOutlinerFilter(const UClass* InClass, const TSharedPtr<FFilterCategory>& InCategory, const bool bInteractiveFilter)
-	: FFilterBase(InCategory)
-	, FilterName(InClass->GetFName())
-	, FilterDisplayName(InClass->GetDisplayNameText())
-	, FilterToolTip(FText::Format(LOCTEXT("FilterClassTooltip", "Filter by {0}"), InClass->GetDisplayNameText()))
-	, FilterIconName(FSlateIconFinder::FindIconForClass(InClass).GetStyleName())
-	, bIsClassFilter(true)
+	: FTedsFilterBase(InClass, InCategory)
 	, bInteractiveFilter(bInteractiveFilter)
-{
-	FilterQuery.Set<TQueryFunction<bool>>(
-		Queries::BuildQueryFunction<bool>([InClass](TQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementClassTypeInfoColumn> TypeInfoColumns)
-		{
-			Context.ForEachRow([&Result, InClass](const FTypedElementClassTypeInfoColumn& TypeInfoColumn)
-			{
-				Result.Add(TypeInfoColumn.TypeInfo->IsChildOf(InClass));
-			}, TypeInfoColumns);
-		}));
-}
+{}
 
 void FTedsOutlinerFilter::SetSceneOutlinerImpl(const TSharedPtr<FTedsOutlinerImpl>& InTedsOutlinerImpl)
 {
 	TedsOutlinerImpl = InTedsOutlinerImpl;
-}
-
-void FTedsOutlinerFilter::SetCategory(const TSharedPtr<FFilterCategory>& InCategory)
-{
-	FilterCategory = InCategory;
-}
-	
-FString FTedsOutlinerFilter::GetName() const
-{
-	return FilterName.ToString();
-}
-
-FText FTedsOutlinerFilter::GetDisplayName() const
-{
-	return FilterDisplayName;
-}
-
-FText FTedsOutlinerFilter::GetToolTipText() const
-{
-	return FilterToolTip;
-}
-
-FLinearColor FTedsOutlinerFilter::GetColor() const
-{
-	return FLinearColor();	
-}
-
-FName FTedsOutlinerFilter::GetIconName() const
-{
-	return FilterIconName;
-}
-
-bool FTedsOutlinerFilter::IsInverseFilter() const
-{
-	return false;
 }
 
 void FTedsOutlinerFilter::ActiveStateChanged(bool bActive)
@@ -151,21 +88,6 @@ void FTedsOutlinerFilter::ActiveStateChanged(bool bActive)
 			}
 		}
 	}
-}
-
-void FTedsOutlinerFilter::ModifyContextMenu(FMenuBuilder& MenuBuilder)
-{
-	
-}
-
-void FTedsOutlinerFilter::SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const
-{
-	
-}
-
-void FTedsOutlinerFilter::LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString)
-{
-	
 }
 
 bool FTedsOutlinerFilter::PassesFilter(SceneOutliner::FilterBarType InItem) const

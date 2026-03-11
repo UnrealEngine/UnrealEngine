@@ -652,8 +652,8 @@ TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSett
 		LOCTEXT("MeshPartitionFilterCategory_Tooltip","Filters related to the Mesh Partition")
 	);
 	
-	TArray<UE::Editor::DataStorage::FTedsFilterData> Filters;
-	
+	TArray<TSharedPtr<DataStorage::FTedsFilter>> Filters;
+
 	{
 		TQueryFunction<bool> FilterQuery = 
 			BuildQueryFunction<bool>([](TQueryContext<SingleRowInfo> Context)
@@ -665,16 +665,14 @@ TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSett
 				return false;
 			});
 
-		UE::Editor::DataStorage::FTedsFilterData Filter(
+		Filters.Add(MakeShared<DataStorage::FTedsFilter>(
 			FName(TEXT("ActorBoundsFilter")),
 			LOCTEXT("ActorBoundsFilter", "Filter By Actor Bounds"),
 			LOCTEXT("ActorBoundsFilter_Tooltip", "Use the selected Actor's bonuds to filter only those modifiers affecting that region."),
 			FName(),
 			MeshPartitionFilterCategory,
 			FilterQuery
-			);
-
-		Filters.Add(Filter);
+			));
 	}
 
 
@@ -698,7 +696,7 @@ TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSett
 					OnOutlinerSelectionChanged(SelectInfo);
 				})
 			.EmptyRowsMessage(LOCTEXT("MegaMeshSettings_NoRows", "No modifiers found for this Mesh Partition instance.")))
-		.Filters(Filters)
+			.Filters(Filters)
 		;
 
 	ReferenceView->ExpandAll();
