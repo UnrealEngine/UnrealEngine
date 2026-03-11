@@ -1136,6 +1136,19 @@ bool FPerforceConnection::IsValidConnection()
 	return bEstablishedConnection && !P4Client.Dropped();
 }
 
+bool FPerforceConnection::IsIgnored(const FString& InFile)
+{
+	if (Ignore* P4Ignore = P4Client.GetIgnore())
+	{
+		const StrPtr& IgnoreFile = P4Client.GetIgnoreFile();
+		const StrBuf File(FROM_TCHAR(*InFile, bIsUnicode));
+
+		return P4Ignore->Reject(File, IgnoreFile, nullptr) != 0;
+	}
+
+	return false;
+}
+
 void FPerforceConnection::Disconnect()
 {
 	Error P4Error;

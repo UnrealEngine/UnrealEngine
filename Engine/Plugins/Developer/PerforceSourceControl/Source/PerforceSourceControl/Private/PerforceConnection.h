@@ -117,6 +117,9 @@ public:
 	/** Returns true if connection is currently active */
 	bool IsValidConnection();
 
+	/** Returns true if file is ignored through p4ignore */
+	bool IsIgnored(const FString& InFile);
+
 	/** If the connection is valid, disconnect from the server */
 	void Disconnect();
 

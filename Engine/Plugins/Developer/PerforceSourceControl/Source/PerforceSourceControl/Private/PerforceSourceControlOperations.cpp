@@ -45,6 +45,15 @@ static FAutoConsoleVariableRef CVarAlwaysBranchFilesOnCopy(
 	TEXT("Use legacy behavior of always branching a file in perforce when copying."),
 	ECVF_Default
 );
+
+bool GParseIgnores = false;
+static FAutoConsoleVariableRef CVarParseIgnores(
+	TEXT("p4.ParseIgnores"),
+	GParseIgnores,
+	TEXT("Use p4ignore behavior to exclude files from revision control consideration."),
+	ECVF_Default
+);
+
 }
 
 template<typename Type>
@@ -2020,6 +2029,22 @@ bool FPerforceUpdateStatusWorker::Execute(FPerforceSourceControlCommand& InComma
 			RemoveRedundantErrors(InCommand, TEXT("' is not under client's root '"));
 			RemoveRedundantErrors(InCommand, TEXT(" - file(s) not in client view"), false);
 			RemoveRedundantErrors(InCommand, TEXT(" - protected namespace - access denied"), false);
+
+			// Parse ignores for files that landed in NotInDepot as 'fstat' output does not differentiate between NotInDepot vs Ignore.
+			if (GParseIgnores)
+			{
+				for (FPerforceSourceControlState& State : OutStates)
+				{
+					if (State.State == EPerforceState::NotInDepot)
+					{
+						const bool bIsIgnored = Connection.IsIgnored(State.GetFilename());
+						if (bIsIgnored)
+						{
+							State.State = EPerforceState::Ignore;
+						}
+					}
+				}
+			}
 		}
 		else
 		{

@@ -7,4 +7,5 @@
 THIRD_PARTY_INCLUDES_START
 #include <p4/clientapi.h>
 #include <p4/i18napi.h>
+#include <p4/ignore.h>
 THIRD_PARTY_INCLUDES_END
