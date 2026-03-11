@@ -328,6 +328,8 @@ public:
 
 	int32 RefCount = 0;
 
+	bool bInput = false;
+
 	int32 GetBudNumber() const { return Bud.BudNumber; }
 };
 

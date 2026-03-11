@@ -139,6 +139,22 @@ void UPVGrowerData::RemovePoint(TObjectPtr<UPVGrowerPrimitive> Primitive, int32 
 		{
 			RemovePoint(Point);
 		}
+		else if (Primitive)
+		{
+			// Point is shared with another primitive (e.g. inserted as a source bud via
+			// InsertBranchBud). Sever the bidirectional neighbor links between Point and
+			// every point that belongs to this Primitive: remove Point from Neighbor->Neighbors
+			// AND remove Neighbor from Point->Neighbors so the graph stays consistent.
+			Point->Neighbors.RemoveAll([&](TObjectPtr<UPVGrowerPoint> Neighbor)
+			{
+				if (Neighbor && Neighbor->Primitive == Primitive)
+				{
+					Neighbor->Neighbors.Remove(Point);
+					return true;
+				}
+				return false;
+			});
+		}
 	}
 	else
 	{
