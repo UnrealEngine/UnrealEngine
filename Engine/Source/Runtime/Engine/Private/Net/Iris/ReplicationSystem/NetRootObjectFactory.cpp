@@ -14,8 +14,6 @@
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/ObjectNetSerializer.h"
 
-#include "UObject/Package.h"
-
 #include "Net/DataBunch.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetRootObjectFactory)
@@ -107,7 +105,7 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 		return InstantiateResult;
 	}
 
-	UObject* DynamicRootObject = NewObject<UObject>(GetTransientPackage(), Template->GetClass(), NAME_None, RF_NoFlags, Template);
+	UObject* DynamicRootObject = NewObject<UObject>(GetTransientPackageAsObject(), Template->GetClass(), NAME_None, RF_NoFlags, Template);
 
 	FInstantiateResult Result
 	{ 
