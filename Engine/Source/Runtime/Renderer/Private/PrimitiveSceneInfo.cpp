@@ -1054,10 +1054,13 @@ void FPrimitiveSceneInfo::RemoveCachedNaniteMaterialBins()
 		NanitePassRasterBins.Reset();
 		NanitePassShadingBins.Reset();
 		NaniteMaterialSlots[MeshPassIndex].Reset();
-	}
-
+	} 
+	
 	// Primitive doesn't care about pending static mesh updates anymore
-	Scene->ClearPendingRequestStaticMeshUpdate(this);
+	if (auto MaterialsExtension = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
+	{
+		MaterialsExtension->ClearPendingRequestStaticMeshUpdate(this);
+	}
 
 	bNaniteRasterBinsRenderCustomDepth = false;
 }
