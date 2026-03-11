@@ -194,6 +194,86 @@ bool FTexture2DAsyncCompileCancelation::RunTest(const FString& Parameters)
 	return true;
 }
 
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTexture2DMissingPreEditChange, "System.Engine.Texture2D.MissingPreEditChange", TestFlags)
+bool FTexture2DMissingPreEditChange::RunTest(const FString& Parameters)
+{
+	constexpr int32 TextureSize = 2 * 1024;
+	constexpr int32 NumIteration = 3;
+
+	auto DoTest =
+		[this](bool bVirtualStreaming)
+		{
+			double CompilationTime = 0.0;
+
+			for (int32 Iteration = 0; Iteration < NumIteration; ++Iteration)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DMissingPreEditChange::Iteration);
+
+				UTexture2D* TestTexture = nullptr;
+
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DAsyncCompileCancelation::CreateTransient);
+					TestTexture = UTexture2D::CreateTransient(TextureSize, TextureSize);
+				}
+
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DMissingPreEditChange::PreEditChange);
+					TestTexture->PreEditChange(nullptr);
+				}
+
+				TestTexture->VirtualTextureStreaming = bVirtualStreaming;
+
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DMissingPreEditChange::WriteSource);
+					TestTexture->Source.Init(TextureSize, TextureSize, 1, 1, TSF_BGRA8);
+					int32* Data = (int32*)TestTexture->Source.LockMip(0);
+
+					ParallelFor(TextureSize * TextureSize, [&](int32 Index) { Data[Index] = FMath::Rand(); });
+
+					TestTexture->Source.UnlockMip(0);
+				}
+
+				// This will start a build async
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DMissingPreEditChange::PostEditChange);
+					TestTexture->PostEditChange();
+				}
+				
+				// Overwrite source again without calling PreEditChange, this should log some errors
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DAsyncCompileCancelation::OverwriteWriteSource);
+					TestTexture->Source.Init(TextureSize, TextureSize, 1, 1, TSF_BGRA8);
+					int32* Data = (int32*)TestTexture->Source.LockMip(0);
+
+					ParallelFor(TextureSize * TextureSize, [&](int32 Index) { Data[Index] = FMath::Rand(); });
+
+					TestTexture->Source.UnlockMip(0);
+				}
+
+				FAssetCompilingManager::Get().FinishCompilationForObjects({ TestTexture });
+				
+				TWeakObjectPtr<UTexture> WeakPtr(TestTexture);
+
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DMissingPreEditChange::GC);
+					CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				}
+
+				TestFalse(TEXT("There shouldn't be anything preventing the texture from being GCed during async compilation"), WeakPtr.IsValid());
+			}
+		};
+
+	AddExpectedMessage(TEXT("missing call to PreEditChange"), EAutomationExpectedErrorFlags::Contains, 0 /* Must be seen at least once for the test to pass*/);
+	{
+		// Normal and VT textures have different cancelation points
+		DoTest(false /*bVirtualStreaming*/);
+		DoTest(true  /*bVirtualStreaming*/);
+	}
+
+	return true;
+}
+
 #endif
 
 } // namespace Texture2DTest

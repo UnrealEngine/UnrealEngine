@@ -111,17 +111,19 @@ private:
 	void UpdateCompilationNotification();
 
 	bool GetCurrentPriority(UTexture* InTexture, EQueuedWorkPriority& OutPriority);
-	void PostCompilation(UTexture* Texture);
+	[[nodiscard]] bool PostCompilation(UTexture* Texture);
 	void PostCompilation(TArrayView<UTexture* const> InCompiledTextures);
 
 	void ProcessDeferredRequests();
 
 
 	FString CurrentPostCompilationDDCKey;
-	UTexture* CurrentPostCompilationTexture = nullptr;
 	double LastReschedule = 0.0f;
 	bool bHasShutdown = false;
 	bool bIsRoutingPostCompilation = false;
+	bool bIsRoutingPostCompilationError = false;
+	UTexture* PostCompilationTexture = nullptr;
+
 	UE::TConsumeAllMpmcQueue<TWeakObjectPtr<UTexture>> DeferredRebuildRequestQueue;
 	TArray<TSet<TWeakObjectPtr<UTexture>>> RegisteredTextureBuckets;
 	TUniquePtr<FAsyncCompilationNotification> Notification;
