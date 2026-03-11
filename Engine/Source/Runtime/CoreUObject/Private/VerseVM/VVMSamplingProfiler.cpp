@@ -30,12 +30,12 @@ public:
 		{
 			Sampler = new FSamplingProfiler();
 			SetSamplingProfiler(Sampler);
-			UE_LOGF(LogVerseVM, Log, "Created Verse sampling profiler");
+			UE_LOG(LogVerseVM, Log, TEXT("Created Verse sampling profiler"));
 		}
 		if (!Sampler)
 		{
 			static const TCHAR* ErrNoProfiler = TEXT("Could not create Verse sampling profiler");
-			UE_LOGF(LogVerseVM, Warning, "%ls", ErrNoProfiler);
+			UE_LOG(LogVerseVM, Warning, TEXT("%s"), ErrNoProfiler);
 			if (OutReason)
 			{
 				*OutReason = ErrNoProfiler;
@@ -55,12 +55,12 @@ public:
 
 		if (bNewState)
 		{
-			UE_LOGF(LogVerseVM, Log, "Starting Verse sampling profiler");
+			UE_LOG(LogVerseVM, Log, TEXT("Starting Verse sampling profiler"));
 			Sampler->Start();
 		}
 		else
 		{
-			UE_LOGF(LogVerseVM, Log, "Stopping Verse sampling profiler");
+			UE_LOG(LogVerseVM, Log, TEXT("Stopping Verse sampling profiler"));
 			Sampler->Stop();
 		}
 	}
@@ -349,23 +349,23 @@ void FSamplingProfiler::Dump(uint32 MaxFuncPrints, uint32 MaxCallstackPrints, ui
 		});
 
 		uint32 NumFuncs = 0;
-		UE_LOGF(LogVerseVM, Display, "\n");
-		UE_LOGF(LogVerseVM, Display, "----------------------------------\n");
-		UE_LOGF(LogVerseVM, Display, "Top Functions (TotalHits=%llu TotalCycles=%llu)\n", TotalHits, TotalCycles);
+		UE_LOG(LogVerseVM, Display, TEXT("\n"));
+		UE_LOG(LogVerseVM, Display, TEXT("----------------------------------\n"));
+		UE_LOG(LogVerseVM, Display, TEXT("Top Functions (TotalHits=%u TotalCycles=%u)\n"), TotalHits, TotalCycles);
 		for (TPair<VUniqueString*, uint32>& Pair : FuncsToHits)
 		{
 			uint32 NumCallstacks = 0;
 			uint32 NumByteCodes = 0;
 
 			uint64 Cycles = FuncsToCycles.FindChecked(Pair.Key);
-			UE_LOGF(LogVerseVM, Display, "%ls Hits=%u (%.2f%%) Cycles=%llu (%.2f%%)",
+			UE_LOG(LogVerseVM, Display, TEXT("%s Hits=%u (%.2f%%) Cycles=%u (%.2f%%)"),
 				*Pair.Key->AsString(),
 				Pair.Value,
 				((double)Pair.Value / (double)TotalHits) * 100.00,
 				Cycles,
 				((double)Cycles / (double)TotalCycles) * 100.00);
 
-			UE_LOGF(LogVerseVM, Display, "	Top Callstacks:");
+			UE_LOG(LogVerseVM, Display, TEXT("	Top Callstacks:"));
 			TSet<FVerseSample*> FuncSamples = FuncsToSamples.FindChecked(Pair.Key);
 			FuncSamples.Sort([](const FVerseSample A, const FVerseSample B) {
 				return A.Hits > B.Hits;
@@ -378,23 +378,23 @@ void FSamplingProfiler::Dump(uint32 MaxFuncPrints, uint32 MaxCallstackPrints, ui
 				{
 					if (bFirst)
 					{
-						UE_LOGF(LogVerseVM, Display, "	%ls Hits=%u (%.2f%%)",
+						UE_LOG(LogVerseVM, Display, TEXT("	%s Hits=%u (%.2f%%)"),
 							*Call->AsString(),
 							FuncSample->Hits,
 							((double)FuncSample->Hits / (double)Pair.Value) * 100.00);
 					}
 					else
 					{
-						UE_LOGF(LogVerseVM, Display, "	%ls", *Call->AsString());
+						UE_LOG(LogVerseVM, Display, TEXT("	%s"), *Call->AsString());
 					}
 					bFirst = false;
 				}
 				if (++NumCallstacks >= MaxCallstackPrints)
 				{
-					UE_LOGF(LogVerseVM, Display, "	...");
+					UE_LOG(LogVerseVM, Display, TEXT("	..."));
 					break;
 				}
-				UE_LOGF(LogVerseVM, Display, "");
+				UE_LOG(LogVerseVM, Display, TEXT(""));
 			}
 
 			TMap<TPair</*bytecodeoffset*/ uint32, /*line*/ uint32>, uint32> BytecodeHits;
@@ -409,25 +409,25 @@ void FSamplingProfiler::Dump(uint32 MaxFuncPrints, uint32 MaxCallstackPrints, ui
 				return A > B;
 			});
 
-			UE_LOGF(LogVerseVM, Display, "	Top Bytecodes:");
+			UE_LOG(LogVerseVM, Display, TEXT("	Top Bytecodes:"));
 			for (auto& BytecodePair : BytecodeHits)
 			{
-				UE_LOGF(LogVerseVM, Display, "	bc#%u/line#%u Hits=%u", BytecodePair.Key.Key, BytecodePair.Key.Value, BytecodePair.Value);
+				UE_LOG(LogVerseVM, Display, TEXT("	bc#%u/line#%u Hits=%u"), BytecodePair.Key.Key, BytecodePair.Key.Value, BytecodePair.Value);
 				if (++NumByteCodes >= MaxBytecodePrints)
 				{
-					UE_LOGF(LogVerseVM, Display, "	...");
+					UE_LOG(LogVerseVM, Display, TEXT("	..."));
 					break;
 				}
 			}
 
 			if (++NumFuncs >= MaxFuncPrints)
 			{
-				UE_LOGF(LogVerseVM, Display, "...");
+				UE_LOG(LogVerseVM, Display, TEXT("..."));
 				break;
 			}
 		}
-		UE_LOGF(LogVerseVM, Display, "\n");
-		UE_LOGF(LogVerseVM, Display, "----------------------------------\n");
+		UE_LOG(LogVerseVM, Display, TEXT("\n"));
+		UE_LOG(LogVerseVM, Display, TEXT("----------------------------------\n"));
 	}
 }
 

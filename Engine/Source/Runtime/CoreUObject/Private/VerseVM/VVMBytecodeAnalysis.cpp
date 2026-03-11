@@ -783,13 +783,13 @@ struct FRegisterAllocator
 
 		if (false)
 		{
-			UE_LOGF(LogVerseVM, Display, "OldSize: %u NewSize: %u", Procedure.NumRegisters, MaxRegister + 1);
+			UE_LOG(LogVerseVM, Display, TEXT("OldSize: %u NewSize: %u"), Procedure.NumRegisters, MaxRegister + 1);
 			if (true)
 			{
-				UE_LOGF(LogVerseVM, Display, "Allocation:");
+				UE_LOG(LogVerseVM, Display, TEXT("Allocation:"));
 				for (uint32 I = 0; I < Procedure.NumRegisters; ++I)
 				{
-					UE_LOGF(LogVerseVM, Display, "\tr%u->r%u", I, RegisterAssignments[I].Index);
+					UE_LOG(LogVerseVM, Display, TEXT("\tr%u->r%u"), I, RegisterAssignments[I].Index);
 				}
 			}
 		}

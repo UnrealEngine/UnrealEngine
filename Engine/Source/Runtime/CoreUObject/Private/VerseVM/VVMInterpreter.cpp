@@ -783,13 +783,13 @@ class AUTORTFM_DISABLE FInterpreter
 
 		if (State.PC == &StopInterpreterSentry)
 		{
-			UE_LOGF(LogVerseVM, Display, "StoppingExecution, encountered StopInterpreterSentry");
+			UE_LOG(LogVerseVM, Display, TEXT("StoppingExecution, encountered StopInterpreterSentry"));
 			return;
 		}
 
 		if (State.PC == &ThrowRuntimeErrorSentry)
 		{
-			UE_LOGF(LogVerseVM, Display, "StoppingExecution, encountered ThrowRuntimeErrorSentry");
+			UE_LOG(LogVerseVM, Display, TEXT("StoppingExecution, encountered ThrowRuntimeErrorSentry"));
 			return;
 		}
 
@@ -811,7 +811,7 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 
 		ExecutionTrace += TEXT(")");
-		UE_LOGF(LogVerseVM, Display, "%ls", *ExecutionTrace);
+		UE_LOG(LogVerseVM, Display, TEXT("%s"), *ExecutionTrace);
 	}
 
 	template <typename CaptureType>
@@ -832,7 +832,7 @@ class AUTORTFM_DISABLE FInterpreter
 		ExecutionTrace += TEXT("(");
 		ExecutionTrace += TraceInputs(Captures);
 		ExecutionTrace += TEXT(")");
-		UE_LOGF(LogVerseVM, Display, "%ls", *ExecutionTrace);
+		UE_LOG(LogVerseVM, Display, TEXT("%s"), *ExecutionTrace);
 	}
 
 	void EndTrace(bool bSuspended, bool bFailed)
@@ -879,7 +879,7 @@ class AUTORTFM_DISABLE FInterpreter
 			ExecutionTrace += TEXT("|Failed");
 		}
 
-		UE_LOGF(LogVerseVM, Display, "%ls", *ExecutionTrace);
+		UE_LOG(LogVerseVM, Display, TEXT("%s"), *ExecutionTrace);
 
 		State = CurrentState;
 	}
@@ -905,7 +905,7 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			ExecutionTrace += TEXT("|Failed");
 		}
-		UE_LOGF(LogVerseVM, Display, "%ls", *ExecutionTrace);
+		UE_LOG(LogVerseVM, Display, TEXT("%s"), *ExecutionTrace);
 	}
 
 	static void AddSuspension(FAllocationContext Context, VSuspension*& SuspensionQueue, VSuspension* Suspension)
@@ -5510,7 +5510,7 @@ class AUTORTFM_DISABLE FInterpreter
 	BEGIN_OP_CASE(Tracepoint)
 	{
 		VUniqueString& Name = *Op.Name.Get();
-		UE_LOGF(LogVerseVM, Display, "Hit tracepoint: %ls", *Name.AsString());
+		UE_LOG(LogVerseVM, Display, TEXT("Hit tracepoint: %s"), *Name.AsString());
 	}
 	END_OP_CASE(Tracepoint)
 
@@ -6631,14 +6631,14 @@ public:
 
 		if (ShouldTrace())
 		{
-			UE_LOGF(LogVerseVM, Display, "\n");
+			UE_LOG(LogVerseVM, Display, TEXT("\n"));
 		}
 
 		if constexpr (DoStats)
 		{
-			UE_LOGF(LogVerseVM, Display, "Num Transactions: %lf", TotalNumFailureContexts);
-			UE_LOGF(LogVerseVM, Display, "Num Reuses: %lf", NumReuses);
-			UE_LOGF(LogVerseVM, Display, "Hit rate: %lf", NumReuses / TotalNumFailureContexts);
+			UE_LOG(LogVerseVM, Display, TEXT("Num Transactions: %lf"), TotalNumFailureContexts);
+			UE_LOG(LogVerseVM, Display, TEXT("Num Reuses: %lf"), NumReuses);
+			UE_LOG(LogVerseVM, Display, TEXT("Hit rate: %lf"), NumReuses / TotalNumFailureContexts);
 		}
 
 		return {Result, Result == FOpResult::Return ? ReturnSlot.Get(Context) : VValue()};
@@ -6738,7 +6738,7 @@ public:
 
 		if (ShouldTrace())
 		{
-			UE_LOGF(LogVerseVM, Display, "\n");
+			UE_LOG(LogVerseVM, Display, TEXT("\n"));
 		}
 
 		// TODO: `spawn->native function` calls are not filling in the 'native return value' which causes failure to be returned from the VNI glue.
@@ -6762,8 +6762,8 @@ public:
 
 		if (ShouldTrace())
 		{
-			UE_LOGF(LogVerseVM, Display, "");
-			UE_LOGF(LogVerseVM, Display, "Resuming:");
+			UE_LOG(LogVerseVM, Display, TEXT(""));
+			UE_LOG(LogVerseVM, Display, TEXT("Resuming:"));
 		}
 
 		Task.Resume(Context);
@@ -6822,8 +6822,8 @@ public:
 
 		if (ShouldTrace())
 		{
-			UE_LOGF(LogVerseVM, Display, "");
-			UE_LOGF(LogVerseVM, Display, "Unwinding:");
+			UE_LOG(LogVerseVM, Display, TEXT(""));
+			UE_LOG(LogVerseVM, Display, TEXT("Unwinding:"));
 		}
 
 		Task.Resume(Context);
