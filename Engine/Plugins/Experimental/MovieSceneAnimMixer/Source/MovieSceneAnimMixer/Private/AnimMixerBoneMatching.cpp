@@ -44,26 +44,27 @@ static FTransform ComputeMatchOffset(
 		FQuat SecBoneQuat = SectionBoneCS.GetRotation();
 		UnderlyingBoneQuat.EnforceShortestArcWith(SecBoneQuat);
 
-		// Decompose the delta between the two quaternions to Euler (the delta is small, avoiding gimbal lock),
-		// zero unmatched axes, and recompose.
-		FQuat FullDelta = SecBoneQuat.Inverse() * UnderlyingBoneQuat;
-		FullDelta.Normalize();
-		FVector DeltaEuler = EulerFromQuat(FullDelta, RotationOrder);
+		// Decompose both rotations to Euler, use SetClosestToMe to avoid
+		// winding ambiguity, then selectively copy unmatched axes.
+		FRotator UnderlyingRotation(FRotator::MakeFromEuler(EulerFromQuat(UnderlyingBoneQuat, RotationOrder)));
+		FRotator SecBoneRotation(FRotator::MakeFromEuler(EulerFromQuat(SecBoneQuat, RotationOrder)));
+		SecBoneRotation.SetClosestToMe(UnderlyingRotation);
 
 		if (!Settings.bMatchRotationZ)
 		{
-			DeltaEuler.Z = 0.0;
+			UnderlyingRotation.Yaw = SecBoneRotation.Yaw;
 		}
 		if (!Settings.bMatchRotationY)
 		{
-			DeltaEuler.Y = 0.0;
+			UnderlyingRotation.Pitch = SecBoneRotation.Pitch;
 		}
 		if (!Settings.bMatchRotationX)
 		{
-			DeltaEuler.X = 0.0;
+			UnderlyingRotation.Roll = SecBoneRotation.Roll;
 		}
 
-		DeltaRot = QuatFromEuler(DeltaEuler, RotationOrder);
+		FQuat AdjustedUnderlyingQuat = QuatFromEuler(UnderlyingRotation.Euler(), RotationOrder);
+		DeltaRot = SecBoneQuat.Inverse() * AdjustedUnderlyingQuat;
 		DeltaRot.Normalize();
 	}
 

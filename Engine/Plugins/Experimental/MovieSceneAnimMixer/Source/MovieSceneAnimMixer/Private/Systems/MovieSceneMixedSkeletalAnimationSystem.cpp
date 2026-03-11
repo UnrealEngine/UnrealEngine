@@ -436,35 +436,56 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::UAF::FEvaluationVM&
 			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, Keyframe.Pose, bUseRawData);
 
 			// Legacy root motion override: the common animation track pre-computes root motion
-			// transforms and passes them in via RootMotionOverride. Apply the override to the
-			// appropriate bone and store it as the RootTransformAttribute directly. This sets
-			// the attribute so FAnimNextExtractRootMotionTask (which runs later) will skip
-			// re-extraction.
+			// transforms and passes them in via RootMotionOverride.
 			if (AnimationData.RootMotionOverride.IsSet())
 			{
-				int32 PoseIndex = INDEX_NONE;
 				if (!AnimationData.RootMotionOverride->bBlendFirstChildOfRoot)
 				{
-					PoseIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+					// Standard root motion: apply the override to bone 0 and store it
+					// as the RootTransformAttribute so FAnimNextExtractRootMotionTask
+					// (which should not be created for legacy overrides) is not needed.
+					const int32 PoseIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+					if (PoseIndex != INDEX_NONE)
+					{
+						Keyframe.Pose.LocalTransformsView[PoseIndex] = AnimationData.RootMotionOverride->RootMotion;
+					}
+
+					FTransformAnimationAttribute* RootMotionAttribute = Keyframe.Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
+					FFloatAnimationAttribute* RootMotionWeight = Keyframe.Attributes.FindOrAdd<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
+					RootMotionAttribute->Value = AnimationData.RootMotionOverride->RootMotion;
+					RootMotionWeight->Value = 1.f;
+
+					const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+					if (RootIndex != INDEX_NONE)
+					{
+						Keyframe.Pose.LocalTransformsView[RootIndex] = FTransform::Identity;
+					}
 				}
 				else if (AnimationData.RootMotionOverride->ChildBoneIndex != INDEX_NONE)
 				{
-					PoseIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(AnimationData.RootMotionOverride->ChildBoneIndex);
-				}
-				if (PoseIndex != INDEX_NONE)
-				{
-					Keyframe.Pose.LocalTransformsView[PoseIndex] = AnimationData.RootMotionOverride->RootMotion;
-				}
+					// Blend-first-child-of-root: the pre-computed transform targets a
+					// child bone, not the root. Apply the override to the child bone.
+					// The root bone's animated value is extracted separately as root
+					// motion so SwapRootBone still works (the old code path applied
+					// SwapRootBone independently after setting the child bone).
+					const int32 ChildPoseIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(AnimationData.RootMotionOverride->ChildBoneIndex);
+					if (ChildPoseIndex != INDEX_NONE)
+					{
+						Keyframe.Pose.LocalTransformsView[ChildPoseIndex] = AnimationData.RootMotionOverride->RootMotion;
+					}
 
-				FTransformAnimationAttribute* RootMotionAttribute = Keyframe.Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
-				FFloatAnimationAttribute* RootMotionWeight = Keyframe.Attributes.FindOrAdd<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
-				RootMotionAttribute->Value = AnimationData.RootMotionOverride->RootMotion;
-				RootMotionWeight->Value = 1.f;
+					// Extract the root bone's animated value as root motion and zero
+					// it, mirroring what SwapRootBone did in the old code path.
+					const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+					if (RootIndex != INDEX_NONE)
+					{
+						FTransformAnimationAttribute* RootMotionAttribute = Keyframe.Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
+						FFloatAnimationAttribute* RootMotionWeight = Keyframe.Attributes.FindOrAdd<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
+						RootMotionAttribute->Value = Keyframe.Pose.LocalTransformsView[RootIndex];
+						RootMotionWeight->Value = 1.f;
 
-				const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
-				if (RootIndex != INDEX_NONE)
-				{
-					Keyframe.Pose.LocalTransformsView[RootIndex] = FTransform::Identity;
+						Keyframe.Pose.LocalTransformsView[RootIndex] = FTransform::Identity;
+					}
 				}
 			}
 #if WITH_EDITOR

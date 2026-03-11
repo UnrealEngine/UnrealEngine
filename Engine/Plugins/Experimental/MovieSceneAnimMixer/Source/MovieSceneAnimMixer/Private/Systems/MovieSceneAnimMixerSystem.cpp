@@ -348,7 +348,11 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 			}
 
 			bool bNeedsMirror = (WrapEntry->MirrorTable != nullptr);
-			bool bNeedsExtraction = WrapEntry->RootMotionSettings.IsSet();
+			// Skip extraction when a legacy root motion override is active -
+			// Execute() handles the override inline and no separate extraction
+			// from the pose is needed.
+			bool bNeedsExtraction = WrapEntry->RootMotionSettings.IsSet()
+				&& !WrapEntry->RootMotionSettings->bHasRootMotionOverride;
 			TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> SpaceTask;
 			if (!Filter.bSkipRootMotionConversion)
 			{
@@ -539,8 +543,10 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 
 			// Extract root motion from the pose into a RootTransformAttribute.
 			// This runs after eval and mirror, before space conversion.
-			// Skipped for transitions (already handled in mini-programs).
-			if (MixerEntry->RootMotionSettings.IsSet() && !MixerEntry->bIsTransition)
+			// Skipped for transitions (already handled in mini-programs) and
+			// for legacy root motion overrides (handled inline by Execute()).
+			if (MixerEntry->RootMotionSettings.IsSet() && !MixerEntry->bIsTransition
+				&& !MixerEntry->RootMotionSettings->bHasRootMotionOverride)
 			{
 				Program->AppendTask(FAnimNextExtractRootMotionTask::Make(
 					MixerEntry->RootMotionSettings->RootMotionSource));
