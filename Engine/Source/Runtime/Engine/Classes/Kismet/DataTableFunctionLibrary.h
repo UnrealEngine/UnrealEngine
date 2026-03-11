@@ -60,6 +60,14 @@ class UDataTableFunctionLibrary : public UBlueprintFunctionLibrary
 	static ENGINE_API bool AddSimpleCurveToTable(UCurveTable* CurveTable, FName RowName);
 
 	/**
+	 * Returns the names of the rows in the curve table.
+	 * @param CurveTable The Curve Table to query
+	 * @return A list of names of rows.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "DataTable")
+	static ENGINE_API TArray<FName> GetCurveTableRowNames(UCurveTable* CurveTable);
+
+	/**
 	 * Adds a simple curve to a curve table.
 	 * @param CurveTable The Curve Table to modify
 	 * @param RowName The name of the row to modify
@@ -78,7 +86,16 @@ class UDataTableFunctionLibrary : public UBlueprintFunctionLibrary
 	 * @return True if the operation was successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "DataTable")
-	static ENGINE_API bool AddKey(UCurveTable* CurveTable, FName RowName, float InTime, float InValue);
+	static ENGINE_API bool AddCurveTableKey(UCurveTable* CurveTable, FName RowName, float InTime, float InValue);
+
+	/**
+	 * Returns a list of keys in a row of a SimpleCurve table.
+	 * @param CurveTable The Curve Table to query.
+	 * @param RowName The name of the row to query.
+	 * @return The list of keys in the curve, or empty if the curve doesn't exist.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "DataTable")
+	static ENGINE_API TArray<FSimpleCurveKey> GetCurveTableKeys(UCurveTable* CurveTable, FName RowName);
 
 	/**
 	 * Removes a curve from a curve table.

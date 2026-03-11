@@ -64,6 +64,16 @@ bool UDataTableFunctionLibrary::AddSimpleCurveToTable(UCurveTable* CurveTable, F
 	return true;
 }
 
+TArray<FName> UDataTableFunctionLibrary::GetCurveTableRowNames(UCurveTable* CurveTable)
+{
+	TArray<FName> RowNames;
+	if (CurveTable)
+	{
+		CurveTable->GetRowMap().GetKeys(RowNames);
+	}
+	return RowNames;
+}
+
 bool UDataTableFunctionLibrary::SetCurveTableRowDefault(UCurveTable* CurveTable, FName RowName, float DefaultValue)
 {
 	if (!CurveTable)
@@ -80,7 +90,7 @@ bool UDataTableFunctionLibrary::SetCurveTableRowDefault(UCurveTable* CurveTable,
 	return true;
 }
 
-bool UDataTableFunctionLibrary::AddKey(UCurveTable* CurveTable, FName RowName, float InTime, float InValue)
+bool UDataTableFunctionLibrary::AddCurveTableKey(UCurveTable* CurveTable, FName RowName, float InTime, float InValue)
 {
 	if (!CurveTable)
 	{
@@ -94,6 +104,21 @@ bool UDataTableFunctionLibrary::AddKey(UCurveTable* CurveTable, FName RowName, f
 	}
 	Curve->AddKey(InTime, InValue);
 	return true;
+}
+
+TArray<FSimpleCurveKey> UDataTableFunctionLibrary::GetCurveTableKeys(UCurveTable* CurveTable, FName RowName)
+{
+	TArray<FSimpleCurveKey> Keys;
+	if (CurveTable && CurveTable->GetCurveTableMode() == ECurveTableMode::SimpleCurves)
+	{
+		FString Context;
+		FSimpleCurve* Curve = CurveTable->FindSimpleCurve(RowName, Context);
+		if (Curve)
+		{
+			Keys = Curve->Keys;
+		}
+	}
+	return Keys;
 }
 
 bool UDataTableFunctionLibrary::RemoveCurveTableRow(UCurveTable* CurveTable, FName RowName)
