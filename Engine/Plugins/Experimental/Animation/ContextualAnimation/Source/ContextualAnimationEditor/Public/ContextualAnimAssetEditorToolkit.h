@@ -55,8 +55,10 @@ private:
 	void FillToolbar(FToolBarBuilder& ToolbarBuilder);
 
 	TSharedRef<SWidget> BuildSectionsMenu();
+	TSharedRef<SWidget> BuildAnimSetMenu();
 
 	void ShowNewAnimSetDialog();
+	void AddAnimSetToActiveSection();
 
 	TSharedPtr<SContextualAnimViewport> ViewportWidget;
 
