@@ -954,29 +954,29 @@ public:
 			return GetInlineElements();
 		}
 
-		void ResizeAllocation(SizeType CurrentNum, SizeType NewMax,SIZE_T NumBytesPerElement)
+		void ResizeAllocation(SizeType CurrentNum, SizeType NewMax, SIZE_T NumBytesPerElement)
 		{
 			// Make sure the number of live elements is still withing the allocation since we only memmove, not destruct
 			checkSlow(CurrentNum <= NewMax);
 
 			// Check if the new allocation will fit in the inline data area.
-			if(NewMax <= NumInlineElements)
+			if (NewMax <= NumInlineElements)
 			{
 				// If the old allocation wasn't in the inline data area, relocate it into the inline data area.
-				if(SecondaryData.GetAllocation())
+				if (SecondaryData.GetAllocation())
 				{
 					RelocateConstructItems<ElementType>((void*)InlineData, (ElementType*)SecondaryData.GetAllocation(), CurrentNum);
 
 					// Free the old indirect allocation.
-					SecondaryData.ResizeAllocation(0,0,NumBytesPerElement);
+					SecondaryData.ResizeAllocation(0, 0, NumBytesPerElement);
 				}
 			}
 			else
 			{
-				if(!SecondaryData.GetAllocation())
+				if (!SecondaryData.GetAllocation())
 				{
 					// Allocate new indirect memory for the data.
-					SecondaryData.ResizeAllocation(0,NewMax,NumBytesPerElement);
+					SecondaryData.ResizeAllocation(0, NewMax, NumBytesPerElement);
 
 					// Move the data out of the inline data area into the new allocation.
 					RelocateConstructItems<ElementType>((void*)SecondaryData.GetAllocation(), GetInlineElements(), CurrentNum);
@@ -989,6 +989,41 @@ public:
 			}
 		}
 
+		void ResizeAllocation(SizeType CurrentNum, SizeType NewMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement)
+		{
+			// Make sure the number of live elements is still withing the allocation since we only memmove, not destruct
+			checkSlow(CurrentNum <= NewMax);
+
+			// Check if the new allocation will fit in the inline data area.
+			if (NewMax <= NumInlineElements)
+			{
+				// If the old allocation wasn't in the inline data area, relocate it into the inline data area.
+				if (SecondaryData.GetAllocation())
+				{
+					RelocateConstructItems<ElementType>((void*)InlineData, (ElementType*)SecondaryData.GetAllocation(), CurrentNum);
+
+					// Free the old indirect allocation.
+					SecondaryData.ResizeAllocation(0, 0, NumBytesPerElement, AlignmentOfElement);
+				}
+			}
+			else
+			{
+				if (!SecondaryData.GetAllocation())
+				{
+					// Allocate new indirect memory for the data.
+					SecondaryData.ResizeAllocation(0, NewMax, NumBytesPerElement, AlignmentOfElement);
+
+					// Move the data out of the inline data area into the new allocation.
+					RelocateConstructItems<ElementType>((void*)SecondaryData.GetAllocation(), GetInlineElements(), CurrentNum);
+				}
+				else
+				{
+					// Reallocate the indirect data for the new size.
+					SecondaryData.ResizeAllocation(CurrentNum, NewMax, NumBytesPerElement, AlignmentOfElement);
+				}
+			}
+		}
+
 		UE_FORCEINLINE_HINT SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
 		{
 			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
@@ -996,12 +1031,26 @@ public:
 				NumInlineElements :
 				SecondaryData.CalculateSlackReserve(NewMax, NumBytesPerElement);
 		}
+		UE_FORCEINLINE_HINT SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
+		{
+			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
+			return NewMax <= NumInlineElements ?
+				NumInlineElements :
+				SecondaryData.CalculateSlackReserve(NewMax, NumBytesPerElement, AlignmentOfElement);
+		}
 		UE_FORCEINLINE_HINT SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
 			return NewMax <= NumInlineElements ?
 				NumInlineElements :
 				SecondaryData.CalculateSlackShrink(NewMax, CurrentMax, NumBytesPerElement);
+		}
+		UE_FORCEINLINE_HINT SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
+		{
+			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
+			return NewMax <= NumInlineElements ?
+				NumInlineElements :
+				SecondaryData.CalculateSlackShrink(NewMax, CurrentMax, NumBytesPerElement, AlignmentOfElement);
 		}
 		UE_FORCEINLINE_HINT SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
@@ -1012,6 +1061,16 @@ public:
 			return NewMax <= NumInlineElements ?
 				NumInlineElements :
 				SecondaryData.CalculateSlackGrow(NewMax, CurrentMax <= NumInlineElements ? 0 : CurrentMax, NumBytesPerElement);
+		}
+		UE_FORCEINLINE_HINT SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
+		{
+			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
+			// Also, when computing slack growth, don't count inline elements -- the slack algorithm has a special
+			// case to save memory on the initial heap allocation, versus subsequent reallocations, and we don't
+			// want the inline elements to be treated as if they were the first heap allocation.
+			return NewMax <= NumInlineElements ?
+				NumInlineElements :
+				SecondaryData.CalculateSlackGrow(NewMax, CurrentMax <= NumInlineElements ? 0 : CurrentMax, NumBytesPerElement, AlignmentOfElement);
 		}
 
 		SIZE_T GetAllocatedSize(SizeType CurrentMax, SIZE_T NumBytesPerElement) const
@@ -1066,6 +1125,7 @@ public:
 template <uint32 NumInlineElements, int IndexSize, typename SecondaryAllocator>
 struct TAllocatorTraits<TSizedInlineAllocator<NumInlineElements, IndexSize, SecondaryAllocator>> : TAllocatorTraitsBase<TSizedInlineAllocator<NumInlineElements, IndexSize, SecondaryAllocator>>
 {
+	enum { SupportsElementAlignment = TAllocatorTraits<SecondaryAllocator>::SupportsElementAlignment };
 	enum { SupportsSlackTracking = true };
 };
 
