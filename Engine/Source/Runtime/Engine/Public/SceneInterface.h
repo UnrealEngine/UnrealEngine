@@ -74,6 +74,7 @@ struct FExponentialHeightFogDynamicState;
 struct FPrimitiveSceneDesc;
 struct FInstancedStaticMeshSceneDesc;
 struct FLightSceneDesc;
+struct FPrimitiveUniformShaderParametersBuilder;
 
 enum EBasePassDrawListType
 {
@@ -339,9 +340,15 @@ public:
 	virtual void InvalidateLumenSurfaceCache_GameThread(UPrimitiveComponent* Component) {}
 
 	/** 
-	 * Retrieves primitive uniform shader parameters that are internal to the renderer.
+	 * Retrieves primitive uniform shader parameters that are internal to the renderer. 
+	 * NOTE: prefer BuildPrimitiveUniformShaderParameters_RenderThread since it is more efficient and general.
 	 */
-	virtual void GetPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool& bHasPrecomputedVolumetricLightmap, FMatrix& PreviousLocalToWorld, int32& SingleCaptureIndex, bool& OutputVelocity) const {}
+	virtual void GetPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool& bHasPrecomputedVolumetricLightmap, FMatrix& PreviousLocalToWorld, int32& SingleCaptureIndex, bool& OutputVelocity) const = 0;
+
+	/**
+	 * Sets up primitive uniform shader parameters that are internal to the renderer.
+	 */
+	virtual void BuildPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPrimitiveUniformShaderParametersBuilder& Builder) const = 0;
 	 
 	/** 
 	 * Updates the transform of a light which has already been added to the scene. 

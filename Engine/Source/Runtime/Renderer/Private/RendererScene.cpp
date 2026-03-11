@@ -124,6 +124,8 @@
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
 #endif
+#include "PrimitiveUniformShaderParametersBuilder.h"
+#include "PrimitiveSceneShaderData.h"
 
 #define VALIDATE_PRIMITIVE_PACKED_INDEX 0
 
@@ -3400,6 +3402,9 @@ void FSceneVelocityData::StartFrame(FScene* Scene)
 void FScene::GetPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool& bHasPrecomputedVolumetricLightmap, FMatrix& PreviousLocalToWorld, int32& SingleCaptureIndex, bool& bOutputVelocity) const 
 {
 	SCOPED_NAMED_EVENT(GetPrimitiveUniformShaderParameters_RenderThread, FColor::Yellow);
+
+	// NOTE: The logic here is duplicated in BuildPrimitiveUniformShaderParameters_RenderThread since that allows reordering the logic to avoid transform copies & needlessly setting Builder.PreviousLocalToWorld - which avoids 
+	//       a matrix inverse.
 	const FMatrix LocalToWorld = PrimitiveSceneInfo->Proxy->GetLocalToWorld();
 	PreviousLocalToWorld = LocalToWorld;
 	bOutputVelocity = false;
@@ -3415,6 +3420,39 @@ void FScene::GetPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSc
 	// Get index if proxy exists, otherwise fall back to index 0 which will contain the default black cubemap
 	SingleCaptureIndex = PrimitiveSceneInfo->CachedReflectionCaptureProxy ? PrimitiveSceneInfo->CachedReflectionCaptureProxy->SortedCaptureIndex : 0;
 }
+
+void FScene::BuildPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPrimitiveUniformShaderParametersBuilder& Builder) const
+{
+	const FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo->Proxy;
+
+	const FMatrix LocalToWorld = Proxy->GetLocalToWorld();
+
+	bool bOutputVelocity = Proxy->AlwaysHasVelocity() || (Proxy->IsNaniteMesh() && Proxy->IsSkinnedMesh());
+	const bool bHasPrecomputedVolumetricLightmap = VolumetricLightmapSceneData.HasData();
+
+	// Get index if proxy exists, otherwise fall back to index 0 which will contain the default black cubemap
+	const int32 SingleCaptureIndex = PrimitiveSceneInfo->CachedReflectionCaptureProxy ? PrimitiveSceneInfo->CachedReflectionCaptureProxy->SortedCaptureIndex : 0;
+
+	Builder.LocalToWorld(LocalToWorld)
+			.SingleCaptureIndex(SingleCaptureIndex)
+			.UseVolumetricLightmap(bHasPrecomputedVolumetricLightmap);
+
+	// Only set up previous transform if we actually have one.
+	if (const FMatrix* RESTRICT PreviousLocalToWorld = VelocityData.GetComponentPreviousLocalToWorld(PrimitiveSceneInfo->PrimitiveComponentId))
+	{
+		Builder.PreviousLocalToWorld(*PreviousLocalToWorld);
+		bOutputVelocity = bOutputVelocity || !LocalToWorld.Equals(*PreviousLocalToWorld, 0.0001f);
+	}
+
+	Builder.OutputVelocity(bOutputVelocity)
+			.LightmapDataIndex(PrimitiveSceneInfo->GetLightmapDataOffset())
+			.InstanceSceneDataOffset(PrimitiveSceneInfo->GetInstanceSceneDataOffset())
+			.NumInstanceSceneDataEntries(PrimitiveSceneInfo->GetNumInstanceSceneDataEntries())
+			.InstancePayloadDataOffset(PrimitiveSceneInfo->GetInstancePayloadDataOffset())
+			.InstancePayloadDataStride(PrimitiveSceneInfo->GetInstancePayloadDataStride())
+			.PersistentPrimitiveIndex(PrimitiveSceneInfo->GetPersistentIndex().Index);
+}
+
 
 bool DoesPlatformNeedLocalLightPrimitiveInteraction(EShaderPlatform ShaderPlatform)
 {
@@ -6807,6 +6845,16 @@ public:
 	virtual void UpdateDecalFadeOutTime(UDecalComponent* Decal) override {};
 	virtual void UpdateDecalFadeInTime(UDecalComponent* Decal) override {};
 	virtual void BatchUpdateDecals(TArray<FDeferredDecalUpdateParams>&& UpdateParams) override {}
+	virtual void GetPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool& bHasPrecomputedVolumetricLightmap, FMatrix& PreviousLocalToWorld, int32& SingleCaptureIndex, bool& OutputVelocity) const override 
+	{
+		PreviousLocalToWorld = FMatrix::Identity; 
+		SingleCaptureIndex = 0;
+		bHasPrecomputedVolumetricLightmap = OutputVelocity = false;
+	}
+	virtual void BuildPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPrimitiveUniformShaderParametersBuilder& Builder) const override 
+	{
+		Builder.Defaults();
+	};
 
 	/** Updates the transform of a light which has already been added to the scene. */
 	virtual void UpdateLightTransform(ULightComponent* Light) override {}

@@ -1285,6 +1285,13 @@ protected:
 	 */
 	ENGINE_API void EnableGPUSceneSupportFlags();
 
+private:
+	/**
+	 * Internally used function that sets up the parameters that are not handled by the Scene BuildPrimitiveUniformShaderParameters_RenderThread implementations.
+     * In general, this should not be expanded on, as the data representation should be kept internal in the renderer.
+	 */
+	ENGINE_API void BuildUniformShaderParametersInternal(FPrimitiveUniformShaderParametersBuilder& Builder) const;
+
 public:
 	TSharedPtr<int32, ESPMode::ThreadSafe> SimpleStreamableAssetManagerIndex = MakeShared<int32, ESPMode::ThreadSafe>(INDEX_NONE);
 	

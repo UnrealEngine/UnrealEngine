@@ -736,22 +736,15 @@ void FPrimitiveSceneProxy::UpdateUniformBuffer(FRHICommandList& RHICmdList)
 
 void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderParametersBuilder &Builder) const
 {
-	bool bHasPrecomputedVolumetricLightmap;
-	FMatrix PreviousLocalToWorld;
-	int32 SingleCaptureIndex;
-	bool bOutputVelocity;
+	Builder = FPrimitiveUniformShaderParametersBuilder{}.Defaults();
+	// 1. Set up parameters that depend on the proxy.
+	BuildUniformShaderParametersInternal(Builder);
+	// 2. Set up those that depend on renderer internal representations.
+	Scene->BuildPrimitiveUniformShaderParameters_RenderThread(PrimitiveSceneInfo, Builder);
+}
 
-	Scene->GetPrimitiveUniformShaderParameters_RenderThread(
-		PrimitiveSceneInfo,
-		bHasPrecomputedVolumetricLightmap,
-		PreviousLocalToWorld,
-		SingleCaptureIndex,
-		bOutputVelocity
-	);
-
-	bOutputVelocity |= AlwaysHasVelocity();
-	bOutputVelocity |= (IsNaniteMesh() && IsSkinnedMesh());
-
+void FPrimitiveSceneProxy::BuildUniformShaderParametersInternal(FPrimitiveUniformShaderParametersBuilder& Builder) const
+{
 	FBoxSphereBounds PreSkinnedLocalBounds;
 	GetPreSkinnedLocalBounds(PreSkinnedLocalBounds);
 
@@ -764,28 +757,21 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 #endif
 
 	// Update the uniform shader parameters.
-	Builder = FPrimitiveUniformShaderParametersBuilder{}
-		.Defaults()
-			.LocalToWorld(LocalToWorld)
-			.PreviousLocalToWorld(PreviousLocalToWorld)
-			.ActorWorldPosition(ActorPosition)
+	Builder.ActorWorldPosition(ActorPosition)
 			.WorldBounds(Bounds)
 			.LocalBounds(LocalBounds)
 			.PreSkinnedLocalBounds(PreSkinnedLocalBounds)
 			.ReceivesDecals(bReceivesDecals)
-			.OutputVelocity(bOutputVelocity)
 			.EvaluateWorldPositionOffset(EvaluateWorldPositionOffset() && AnyMaterialHasWorldPositionOffset())
 			.MaxWorldPositionOffsetExtent(GetMaxWorldPositionOffsetExtent())
 			.HasAlwaysEvaluateWPOMaterials(AnyMaterialAlwaysEvaluatesWorldPositionOffset())
 			.MinMaxMaterialDisplacement(GetMinMaxMaterialDisplacement())
 			.LightingChannelMask(GetLightingChannelMask())
 			.LightmapUVIndex(GetLightMapCoordinateIndex())
-			.SingleCaptureIndex(SingleCaptureIndex)
 			.CustomPrimitiveData(GetCustomPrimitiveData())
 			.HasRayTracingRepresentation(bHasRayTracingRepresentation)
 			.HasCapsuleRepresentation(HasDynamicIndirectShadowCasterRepresentation())
 			.UseSingleSampleShadowFromStationaryLights(UseSingleSampleShadowFromStationaryLights())
-			.UseVolumetricLightmap(bHasPrecomputedVolumetricLightmap)
 			.CastContactShadow(CastsContactShadow())
 			.CastHiddenShadow(CastsHiddenShadow())
 			.CastShadow(CastsDynamicShadow())
@@ -813,16 +799,6 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 			.MaterialCacheDescriptor(GetMaterialCacheDescriptor())
 			.IsFirstPerson(IsFirstPerson())
 			.AnimationMinScreenSize(GetAnimationMinScreenSize());
-
-	if (PrimitiveSceneInfo != nullptr)
-	{
-		Builder.LightmapDataIndex(PrimitiveSceneInfo->GetLightmapDataOffset())
-			.InstanceSceneDataOffset(PrimitiveSceneInfo->GetInstanceSceneDataOffset())
-			.NumInstanceSceneDataEntries(PrimitiveSceneInfo->GetNumInstanceSceneDataEntries())
-			.InstancePayloadDataOffset(PrimitiveSceneInfo->GetInstancePayloadDataOffset())
-			.InstancePayloadDataStride(PrimitiveSceneInfo->GetInstancePayloadDataStride())
-			.PersistentPrimitiveIndex(PrimitiveSceneInfo->GetPersistentIndex().Index);
-	}
 
 	if (IsNaniteMesh())
 	{

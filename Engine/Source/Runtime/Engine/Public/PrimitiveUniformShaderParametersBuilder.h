@@ -332,23 +332,24 @@ public:
 			// Also use double precision to calculate WorldToPreviousWorld to prevent precision issues at far distances
 
 			FMatrix LocalToRelativeWorld = FDFMatrix::MakeToRelativeWorldMatrixDouble(PositionHigh, AbsoluteLocalToWorld);
-			FMatrix PrevLocalToRelativeWorld = FDFMatrix::MakeClampedToRelativeWorldMatrixDouble(PositionHigh, AbsolutePreviousLocalToWorld);
 
 			FMatrix RelativeWorldToLocal = LocalToRelativeWorld.Inverse();
 
 			Parameters.LocalToRelativeWorld = FMatrix44f(LocalToRelativeWorld);
 			Parameters.RelativeWorldToLocal = FMatrix44f(RelativeWorldToLocal);
-			Parameters.WorldToPreviousWorld = FMatrix44f(RelativeWorldToLocal * PrevLocalToRelativeWorld);
 
 			if (bHasPreviousLocalToWorld)
 			{
+				FMatrix PrevLocalToRelativeWorld = FDFMatrix::MakeClampedToRelativeWorldMatrixDouble(PositionHigh, AbsolutePreviousLocalToWorld);
 				Parameters.PreviousLocalToRelativeWorld = FMatrix44f(PrevLocalToRelativeWorld);
 				Parameters.PreviousRelativeWorldToLocal = FMatrix44f(PrevLocalToRelativeWorld.Inverse());
+				Parameters.WorldToPreviousWorld = FMatrix44f(RelativeWorldToLocal * PrevLocalToRelativeWorld);
 			}
 			else
 			{
 				Parameters.PreviousLocalToRelativeWorld = Parameters.LocalToRelativeWorld;
 				Parameters.PreviousRelativeWorldToLocal = Parameters.RelativeWorldToLocal;
+				Parameters.WorldToPreviousWorld = FMatrix44f::Identity;
 			}
 		}
 
