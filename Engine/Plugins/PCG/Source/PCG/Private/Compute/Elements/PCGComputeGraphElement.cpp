@@ -14,6 +14,7 @@
 #include "Elements/PCGStaticMeshSpawnerKernel.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Graph/PCGGraphCompiler.h"
+#include "Graph/PCGGraphExecutor.h"
 #include "Helpers/PCGHelpers.h"
 #include "Subsystems/IPCGBaseSubsystem.h"
 
@@ -92,6 +93,16 @@ FPCGComputeGraphContext::~FPCGComputeGraphContext()
 bool FPCGComputeGraphContext::HasPendingAsyncOperations() const
 {
 	return !ProvidersWithBufferExports.IsEmpty();
+}
+
+bool FPCGComputeGraphContext::ResolveComputeGraph(const UPCGGraph* InGraph, uint32 GridSize, uint32 InComputeGraphIndex)
+{
+	if (TSharedPtr<FPCGGraphExecutor> Executor = GetGraphExecutor().Pin())
+	{
+		ComputeGraph = Executor->GetCompiler()->GetComputeGraph(InGraph, GridSize, InComputeGraphIndex);
+	}
+
+	return ComputeGraph != nullptr;
 }
 
 void FPCGComputeGraphContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
@@ -182,9 +193,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			Context->GenerationGridSize = Source->GetExecutionState().GetGenerationGridSize();
 		}
 		
-		Context->ComputeGraph = Context->GetComputeGraph(DynamicSubgraph ? DynamicSubgraph : TopGraph, Context->GenerationGridSize, ComputeGraphIndex);
-
-		if (!Context->ComputeGraph)
+		if (!Context->ResolveComputeGraph(DynamicSubgraph ? DynamicSubgraph : TopGraph, Context->GenerationGridSize, ComputeGraphIndex))
 		{
 #if WITH_EDITOR
 			// Normally emitted when a graph compilation is flushed while generation in progress.

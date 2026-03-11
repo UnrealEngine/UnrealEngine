@@ -301,9 +301,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API bool GetOutputData(FPCGTaskId InTaskId, FPCGDataCollection& OutData);
 	UE_API void ClearOutputData(FPCGTaskId InTaskId);
 
-	/** Retrieves a compiled compute graph from the executor that scheduled this task. */
-	UE_API UPCGComputeGraph* GetComputeGraph(const UPCGGraph* InGraph, uint32 GridSize, uint32 ComputeGraphIndex) const;
-
 	UE_API bool IsCacheEnabled();
 	UE_API void StoreInCache(const FPCGStoreInCacheParams& Params, const FPCGDataCollection& InOutput);
 	UE_API bool GetFromCache(const FPCGGetFromCacheParams& Params, FPCGDataCollection& OutOutput) const;
@@ -325,6 +322,8 @@ protected:
 	virtual void* GetUnsafeExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }
 	
 	UE_API void InitializeGraphExecutor(FPCGContext* InContext);
+
+	TWeakPtr<FPCGGraphExecutor> GetGraphExecutor() { return GraphExecutor; }
 
 private:
 	template<class T, typename... Args>

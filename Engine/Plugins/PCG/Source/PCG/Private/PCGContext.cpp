@@ -730,16 +730,6 @@ void FPCGContext::ClearOutputData(FPCGTaskId InTaskId)
 	}
 }
 
-UPCGComputeGraph* FPCGContext::GetComputeGraph(const UPCGGraph* InGraph, uint32 GridSize, uint32 ComputeGraphIndex) const
-{
-	if (TSharedPtr<FPCGGraphExecutor> Executor = GraphExecutor.Pin())
-	{
-		return Executor->GetCompiler()->GetComputeGraph(InGraph, GridSize, ComputeGraphIndex);
-	}
-
-	return nullptr;
-}
-
 void FPCGContext::InitializeGraphExecutor(FPCGContext* InContext)
 {
 	check(InContext);

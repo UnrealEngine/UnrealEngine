@@ -174,9 +174,10 @@ bool FPCGGPUGraphTestRunner::Execute(const FPCGGPUGraphTestRunnerParams& Params,
 		}
 	}
 
-	if (Executor->IsAnyGraphCurrentlyExecuting())
+	if (!Params.Test->TestFalse(TEXT("All generation should be complete"), Executor->IsAnyGraphCurrentlyExecuting()))
 	{
 		Executor->CancelAll();
+		return false;
 	}
 
 	return true;

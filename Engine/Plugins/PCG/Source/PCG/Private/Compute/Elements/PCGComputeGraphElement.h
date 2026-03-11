@@ -42,6 +42,9 @@ public:
 
 	bool HasPendingAsyncOperations() const;
 
+	/** Resolves and assigns ComputeGraph from the executor's compiler cache. Returns true if the graph was found. */
+	bool ResolveComputeGraph(const UPCGGraph* InGraph, uint32 GridSize, uint32 InComputeGraphIndex);
+
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
 
