@@ -1051,4 +1051,9 @@ void USplineModifier::SetFalloffBoundsMultiplier(float InFalloffBoundsMultiplier
 
 	FalloffBoundsMultiplier = FMath::Max(1.0, InFalloffBoundsMultiplier);
 }
+void USplineModifier::SetInteriorSmoothMode(ESplineModifierInteriorSmoothMode InInteriorSmoothMode)
+{
+	InteriorSmoothMode = InInteriorSmoothMode;
+}
+
 } // namespace UE::MeshPartition

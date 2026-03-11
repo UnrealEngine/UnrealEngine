@@ -136,6 +136,14 @@ public:
 	}
 	UE_API void SetFalloffBoundsMultiplier(float InFalloffBoundsMultiplier);
 
+	ESplineModifierInteriorSmoothMode GetInteriorSmoothMode() const
+	{
+		return InteriorSmoothMode;
+	}
+	UE_API void SetInteriorSmoothMode(ESplineModifierInteriorSmoothMode InInteriorSmoothMode);
+
+
+
 private:
 
 	friend class FSplineSoftObjectPointerDetails;
