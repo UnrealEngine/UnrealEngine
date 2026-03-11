@@ -93,15 +93,6 @@ class UOnlineHotfixManager :
 {
 	GENERATED_BODY()
 
-public:
-
-	// Whether to reapply all hotfixes every time they're rechecked (for debugging).
-#if UE_BUILD_SHIPPING
-	static constexpr bool bAlwaysReapplyHotfixes = false;
-#else
-	static bool bAlwaysReapplyHotfixes;
-#endif
-
 protected:
 	/** The online interface to use for downloading the hotfix files */
 	IOnlineTitleFilePtr OnlineTitleFile;

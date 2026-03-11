@@ -63,14 +63,6 @@ static TAutoConsoleVariable<bool> CVarEmptyDynamicHotfixContentsOnNewHotfix(
 	TEXT("If true clear out the existing values for DynamicHotfixContents when a new hotfix is processed. When set to false only remove the files which were removed since the last hotfix."),
 	ECVF_Default);
 
-#if !UE_BUILD_SHIPPING
-/* static */ bool UOnlineHotfixManager::bAlwaysReapplyHotfixes = false;
-
-static FAutoConsoleVariableRef CVarAlwaysReapplyHotfixes(
-	TEXT("hotfix.AlwaysReapply"),
-	UOnlineHotfixManager::bAlwaysReapplyHotfixes,
-	TEXT("Whether hotfixes should be downloaded and reapplied on every check, for debugging"));
-#endif // !UE_BUILD_SHIPPING
 
 class FPakFileVisitor : public IPlatformFile::FDirectoryVisitor
 {
@@ -682,7 +674,7 @@ void UOnlineHotfixManager::BuildHotfixFileListDeltas()
 	for (const FCloudFileHeader& CurrentHeader : HotfixFileList)
 	{
 		bool bFoundMatch = LastHotfixFileList.Contains(CurrentHeader);
-		if (!bFoundMatch || bAlwaysReapplyHotfixes)
+		if (!bFoundMatch)
 		{
 			// All NEW or CHANGED ini files will be added to the process list
 			ChangedHotfixFileList.Add(CurrentHeader);
@@ -1061,14 +1053,6 @@ FConfigBranch* UOnlineHotfixManager::GetBranch(const FString& IniName)
 	// find the branch by basename or full filename
 	FConfigBranch* Branch = GConfig->FindBranch(*StrippedIniNameNoExtension, StrippedIniNameNoExtension);
 	
-	if (!Branch)
-	{
-		// Find branch for game feature plugin config hotfixes.
-#define FIND_BRANCH(BranchName) if (!Branch && StrippedIniNameNoExtension.EndsWith(FString(#BranchName))) { Branch = GConfig->FindBranch(FName(#BranchName), FString()); }
-		ENUMERATE_KNOWN_INI_FILES(FIND_BRANCH)
-#undef FIND_BRANCH
-	}
-
 	return Branch;
 }
 
