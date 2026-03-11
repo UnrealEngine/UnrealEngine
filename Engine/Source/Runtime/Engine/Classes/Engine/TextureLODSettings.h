@@ -271,6 +271,6 @@ public:
 	}
 
 private:
-	UTextureLODSettings* PreviewTextureGroupRedirect;
+	UTextureLODSettings* PreviewTextureGroupRedirect = nullptr;  // @todo CBTLDP : why is this a member here and not a static or global ?
 #endif
 };

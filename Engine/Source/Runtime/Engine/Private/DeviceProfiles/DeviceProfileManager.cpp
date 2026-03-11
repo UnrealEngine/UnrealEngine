@@ -1363,6 +1363,8 @@ void UDeviceProfileManager::SetPreviewDeviceProfile(UDeviceProfile* DeviceProfil
 		PreviewModeTag = "UnknownPreviewMode";
 	}
 	
+	UE_LOGF(LogDeviceProfileManager, Log, "SetPreviewDeviceProfile Start : %ls %ls", *(DeviceProfile->GetName()), *(PreviewModeTag.ToString()) );
+
 	RestorePreviewDeviceProfile(PreviewModeTag);
 
 	PreviewDeviceProfile = DeviceProfile;
@@ -1390,6 +1392,9 @@ void UDeviceProfileManager::SetPreviewDeviceProfile(UDeviceProfile* DeviceProfil
 	IConsoleManager::Get().CallAllConsoleVariableSinks();
 
 	PreviewDeviceProfileChangedDelegate.Broadcast();
+	
+	UE_LOGF(LogDeviceProfileManager, Log, "SetPreviewDeviceProfile End : %ls %ls", *(DeviceProfile->GetName()), *(PreviewModeTag.ToString()) );
+
 }
 
 

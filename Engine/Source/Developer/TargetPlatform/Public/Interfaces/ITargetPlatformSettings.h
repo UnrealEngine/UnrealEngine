@@ -303,6 +303,11 @@ public:
 	 * Gets the texture LOD settings used by this platform.
 	 *
 	 * @return A texture LOD settings structure.
+	 *
+	 * This should generally be equal to :
+	 *	const UTextureLODSettings* LODSettings = UDeviceProfileManager::Get().FindProfile(TargetPlatform->CookingDeviceProfileName())->GetTextureLODSettings();
+	 * It is cached by RegisterTextureLODSettings()
+	 *
 	 */
 	virtual const class UTextureLODSettings& GetTextureLODSettings() const = 0;
 

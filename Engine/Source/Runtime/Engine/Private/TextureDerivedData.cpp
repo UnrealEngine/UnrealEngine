@@ -1471,7 +1471,7 @@ static void GetBuildSettingsForTargetPlatform(
 
 	check(TargetPlatform != NULL);
 
-	const UTextureLODSettings* LODSettings = (UTextureLODSettings*)UDeviceProfileManager::Get().FindProfile(TargetPlatform->PlatformName());
+	const UTextureLODSettings* LODSettings = UDeviceProfileManager::Get().FindProfile(TargetPlatform->CookingDeviceProfileName())->GetTextureLODSettings();
 	FTextureBuildSettings SourceBuildSettings;
 	FTexturePlatformData::FTextureEncodeResultMetadata SourceMetadata;
 	GetTextureBuildSettings(Texture, *LODSettings, *TargetPlatform, InEncodeSpeed, SourceBuildSettings, &SourceMetadata);
@@ -4577,7 +4577,7 @@ void UTexture::GetTargetPlatformBuildSettings(const ITargetPlatform* TargetPlatf
 		return;
 	}
 
-	const UTextureLODSettings* LODSettings = (UTextureLODSettings*)UDeviceProfileManager::Get().FindProfile(TargetPlatform->PlatformName());
+	const UTextureLODSettings* LODSettings = UDeviceProfileManager::Get().FindProfile(TargetPlatform->CookingDeviceProfileName())->GetTextureLODSettings();
 	FTextureBuildSettings SourceBuildSettings;
 	FTexturePlatformData::FTextureEncodeResultMetadata SourceMetadata;
 	GetTextureBuildSettings(*this, *LODSettings, *TargetPlatform, EncodeSpeed, SourceBuildSettings, &SourceMetadata);

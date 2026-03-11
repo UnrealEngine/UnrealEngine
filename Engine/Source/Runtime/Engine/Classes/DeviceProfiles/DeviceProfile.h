@@ -20,6 +20,11 @@ DECLARE_DELEGATE(FOnCVarsUpdated);
 UCLASS(config=DeviceProfiles, perObjectConfig, MinimalAPI)
 class UDeviceProfile : public UTextureLODSettings
 {
+	/** do NOT cast to UTextureLODSettings !
+	use GetTextureLODSettings() instead !
+	@todo CBTLDP : remove the public inheritance, hold TextureLODSettings as member instead?
+	**/
+
 	GENERATED_UCLASS_BODY()
 
 	/** The type of this profile, I.e. IOS, Windows, PS4 etc */

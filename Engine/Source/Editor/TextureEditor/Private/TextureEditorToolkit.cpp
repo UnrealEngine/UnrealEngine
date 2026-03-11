@@ -749,7 +749,8 @@ void FTextureEditorToolkit::PopulateQuickInfo( )
 												TextureDescription.GetLinearMipSizesInBytes(TextureExtendedData.MipSizesInBytes);
 											}
 
-											const UTextureLODSettings* LODSettings = (UTextureLODSettings*)UDeviceProfileManager::Get().FindProfile(TargetPlatform->PlatformName());
+											const UTextureLODSettings* LODSettings = 
+												UDeviceProfileManager::Get().FindProfile(TargetPlatform->CookingDeviceProfileName())->GetTextureLODSettings();
 											int32 FirstMipToSerialize = LODSettings->CalculateLODBias(
 												TextureDescription.TopMipSizeX, TextureDescription.TopMipSizeY, Texture->MaxTextureSize, 
 												Texture->LODGroup, Texture->LODBias, 0, Texture->MipGenSettings, false, Texture->IsStreamable());

@@ -117,6 +117,9 @@ public:
 	 * @param bCreateProfileOnFail - Whether to create the profile from config if the object doesn't exist yet.
 	 * @param OptionalPlatformName - The platform name to use for loading.
 	 * @return The found profile.
+	 *
+	 * NOTE: when finding a profile for a TargetPlatform, use TargetPlatform->CookingDeviceProfileName()
+	 *   do NOT use TargetPlatform->PlatformName() or ->IniPlatformName()
 	 */
 	ENGINE_API UDeviceProfile* FindProfile(const FString& ProfileName, bool bCreateProfileOnFail = true, FName OptionalPlatformName = FName());
 

@@ -6511,19 +6511,81 @@ static void SaveShaderPlatformAsDisabled(FPreviewPlatformInfo& PreviewPlatform)
 	Settings->PreviewShaderPlatformFriendlyName = PreviewPlatform.GetFriendlyName();
 }
 
+static void PreviewPlatformChangePre()
+{
+	// We're changing global platform config; make sure async ops are not running
+
+	// Wait for pending load requests.
+	FlushAsyncLoading();
+
+	// Need to block on all in-progress asset builds as we may be changing their config	
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	
+	// Stop any texture streaming in progress :
+	UTexture::CancelPendingTextureStreaming();
+	
+	FlushRenderingCommands();
+}
+
+static void PreviewPlatformChangePost()
+{
+	// scope for RegisterTextureLODSettings ; @todo CBTLDP : remove when possible
+	{
+		// Need to update the cached TextureLODSettings in TargetPlatform with RegisterTextureLODSettings
+
+		const UTextureLODSettings * TLS_DP = UDeviceProfileManager::Get().GetActiveProfile()->GetTextureLODSettings();
+
+		ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
+		ITargetPlatform* TargetPlatform = TPM->GetRunningTargetPlatform();
+		//const UTextureLODSettings & TLS_TP = TargetPlatform->GetTextureLODSettings();
+		
+		// Alternate way to get DP : (should be used when cooking)
+		//  during interactive editor run, this should == TLS_DP
+		UTextureLODSettings * TLS_DP2 = UDeviceProfileManager::Get().FindProfile(TargetPlatform->CookingDeviceProfileName())->GetTextureLODSettings();
+
+		check( TLS_DP == TLS_DP2 );
+
+		TargetPlatform->RegisterTextureLODSettings(TLS_DP);
+
+		// after Register, TP->GetTextureLODSettings is equal to the DP way
+		check( &(TargetPlatform->GetTextureLODSettings()) == TLS_DP );
+	}
+
+	{
+		// TextureLODSettings and platform cvars may have changed
+		//	need to notify all textures
+		//	don't do this until all changes are done
+		// We didn't do a PreEdit on all textures; rather we did a system-wide Wait at the start of this function
+	
+		for( TObjectIterator<UTexture> It; It; ++It )
+		{
+			UTexture* Texture = *It;
+			if ( Texture->GetTextureClass() == ETextureClass::RenderTarget )
+			{
+				// @todo CBTLDP : why?
+				continue;
+			}
+
+			Texture->PostEditChange();
+		}
+	}
+}
+
 void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPlatform, bool bSaveSettings)
 {
 	// Get the requested preview platform, make sure it is valid.
 	EShaderPlatform ShaderPlatform = NewPreviewPlatform.ShaderPlatform;
 	if (ShaderPlatform == GMaxRHIShaderPlatform)
 	{
-		UE_LOG(LogEditor, Log, TEXT("Disable Preview Platform"));
+		UE_LOG(LogEditor, Display, TEXT("Disable Preview Platform"));
 	}
 	else
 	{
-		UE_LOG(LogEditor, Log, TEXT("Set Preview Platform: %s"), 
+		UE_LOG(LogEditor, Display, TEXT("Set Preview Platform: %s"), 
 			*NewPreviewPlatform.GetFriendlyName().ToString());
 	}
+	
+	PreviewPlatformChangePre();
 
 	check(FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform));
 	ERHIFeatureLevel::Type MaxFeatureLevel = NewPreviewPlatform.PreviewShaderFormatName != NAME_None ? (ERHIFeatureLevel::Type)GetMaxSupportedFeatureLevel(ShaderPlatform) : ERHIFeatureLevel::SM5;
@@ -6612,7 +6674,8 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 	}
 
 	Scalability::ChangeScalabilityPreviewPlatform(PreviewPlatform.GetEffectivePreviewPlatformName(), GetActiveShaderPlatform());
-
+	
+	// this sets TextureLODSettings and platform CVars :
 	UDeviceProfileManager::Get().RestorePreviewDeviceProfile();
 
 	UStaticMesh::OnLodStrippingQualityLevelChanged(nullptr);
@@ -6624,6 +6687,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 		{
 			if (UDeviceProfile* DP = UDeviceProfileManager::Get().FindProfile(PreviewPlatform.DeviceProfileName.ToString(), false))
 			{
+				// this sets TextureLODSettings and platform CVars :
 				UDeviceProfileManager::Get().SetPreviewDeviceProfile(DP);
 			}
 		}
@@ -6631,12 +6695,16 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 
 	Scalability::ApplyCachedQualityLevels();
 
+	PreviewPlatformChangePost();
+	
 	PreviewPlatformChanged.Broadcast();
 
 	if (bSaveSettings)
 	{
 		SaveEditorShaderPlatformPreview();
 	}
+	
+	UE_LOG(LogEditor, Display, TEXT("Done with Preview Platform"));
 }
 
 void UEditorEngine::ToggleFeatureLevelPreview()
@@ -6645,7 +6713,7 @@ void UEditorEngine::ToggleFeatureLevelPreview()
 		!PreviewPlatform.bPreviewFeatureLevelActive ? TEXT("ON") : TEXT("OFF"),
 		*PreviewPlatform.GetFriendlyName().ToString());
 
-	FlushRenderingCommands();
+	PreviewPlatformChangePre();
 
 	PreviewPlatform.bPreviewFeatureLevelActive ^= 1;
 
@@ -6694,6 +6762,8 @@ void UEditorEngine::ToggleFeatureLevelPreview()
 	Scalability::ApplyCachedQualityLevels();
 	OnEffectivePreviewShaderPlatformChange();
 
+	PreviewPlatformChangePost();
+	
 	PreviewPlatformChanged.Broadcast();
 
 	UStaticMesh::OnLodStrippingQualityLevelChanged(nullptr);
@@ -6773,6 +6843,9 @@ void UEditorEngine::LoadEditorShaderPlatformPreview()
 		{
 			PreviewShaderPlatformName = *(LexToString(GShaderPlatformForFeatureLevel[Settings->PreviewFeatureLevel]));
 		}
+
+		UE_LOG(LogExit, Display, TEXT("LoadEditorShaderPlatformPreview: %s %s"), *PreviewShaderPlatformName.ToString(), *Settings->PreviewPlatformName.ToString() );
+
 		SetPreviewPlatform(FPreviewPlatformInfo(
 			(ERHIFeatureLevel::Type)Settings->PreviewFeatureLevel, 
 			ShaderPlatformToPreview, 

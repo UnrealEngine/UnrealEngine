@@ -69,6 +69,7 @@ void UDeviceProfile::GatherParentCVarInformationRecursively(OUT TMap<FString, FS
 	}
 }
 
+// @todo CBTLDP : fixme : this casts away const
 UTextureLODSettings* UDeviceProfile::GetTextureLODSettings() const
 {
 #if ALLOW_OTHER_PLATFORM_CONFIG
@@ -79,7 +80,7 @@ UTextureLODSettings* UDeviceProfile::GetTextureLODSettings() const
 	}
 #endif
 
-	return (UTextureLODSettings*)this;
+	return const_cast<UDeviceProfile*>(this); // inheritance
 }
 
 UDeviceProfile* UDeviceProfile::GetParentProfile(bool bIncludeDefaultObject) const
