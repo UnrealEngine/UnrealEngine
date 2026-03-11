@@ -17,6 +17,7 @@
 #include "NaniteSceneProxy.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "SceneInterface.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
@@ -299,6 +300,19 @@ void FFastGeoInstancedStaticMeshComponent::OnAsyncCreatePhysicsStateEnd_GameThre
 void FFastGeoInstancedStaticMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
 {
 	FFastGeoComponent::OnAsyncDestroyPhysicsStateBegin_GameThread();
+
+	// UnRegisterForCollisionEvents on game thread before going async.
+	// TermBody skips UnRegister when called from a worker thread (see FBodyInstance::TermBody contract).
+	if (BodyInstance.bNotifyRigidBodyCollision)
+	{
+		if (UFastGeoSurrogateComponent* SurrogateComponent = GetSurrogateComponent())
+		{
+			if (FPhysScene* PhysScene = GetPhysicsScene())
+			{
+				PhysScene->UnRegisterForCollisionEvents(SurrogateComponent);
+			}
+		}
+	}
 
 	// Move InstanceBodies in AsyncDestroyPhysicsStatePayload
 	check(AsyncDestroyPhysicsStatePayload.IsEmpty());

@@ -1490,17 +1490,19 @@ void FPhysScene_Chaos::RemoveFromComponentMaps(IPhysicsProxyBase* InObject)
 	const TWeakObjectPtr<UPrimitiveComponent>* ComponentWeak = PhysicsProxyToComponentMap.Find(InObject);
 	if (ComponentWeak)
 	{
-		if (TObjectPtr<UPrimitiveComponent> Component = ComponentWeak->Get(true))
+		// Pin() safely resolves the weak pointer (FGCScopeGuard internally), unlike Get() which is not safe off game thread.
+		// The strong reference is not retained - ComponentKey is used as a map key only, never dereferenced.
+		if (UPrimitiveComponent* ComponentKey = Cast<UPrimitiveComponent>(ComponentWeak->Pin(true).Get()))
 		{
-			PendingMigratedPhysicsStateByComponent.Remove(Component.Get());
+			PendingMigratedPhysicsStateByComponent.Remove(ComponentKey);
 
-			TArray<IPhysicsProxyBase*>* ProxyArray = ComponentToPhysicsProxyMap.Find(Component.Get());
+			TArray<IPhysicsProxyBase*>* ProxyArray = ComponentToPhysicsProxyMap.Find(ComponentKey);
 			if (ProxyArray)
 			{
 				ProxyArray->RemoveSingleSwap(InObject, EAllowShrinking::No);
 				if (ProxyArray->Num() == 0)
 				{
-					ComponentToPhysicsProxyMap.Remove(Component.Get());
+					ComponentToPhysicsProxyMap.Remove(ComponentKey);
 				}
 			}
 		}

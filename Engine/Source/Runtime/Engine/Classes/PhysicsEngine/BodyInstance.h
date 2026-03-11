@@ -76,6 +76,17 @@ struct FBodyInstancePhysicsCreationInputs
 	// Cached complex materials and masks
 	TArray<UPhysicalMaterial*> ResolvedComplexMaterials;
 	TArray<FPhysicalMaterialMaskParams> ResolvedComplexMasks;
+
+	// Pre-computed collision filter data (avoids OwnerComponent/SourceObject weak ptr access on worker thread)
+	FBodyCollisionData ResolvedCollisionData;
+
+	// Pre-computed initial velocity for InitDynamicProperties (avoids OwnerComponent dereference on worker thread)
+	FVector ResolvedInitialLinearVelocity = FVector::ZeroVector;
+	bool bResolvedComponentAwake = false;
+
+	// Cached owner component pointer for use as a map key ONLY.
+	// Do NOT dereference - use only for AddToComponentMaps / RegisterForCollisionEvents.
+	UPrimitiveComponent* OwnerComponentMapKey = nullptr;
 };
 
 #ifndef CHAOS_DEBUG_NAME
@@ -825,7 +836,10 @@ public:
 	ENGINE_API int32 GetAllShapes_AssumesLocked(TArray<FPhysicsShapeHandle>& OutShapes) const;
 
 	/**
-	 * Terminates the body, releasing resources
+	 * Terminates the body, releasing resources.
+	 * Can be called from a worker thread IF:
+	 * - UnRegisterForCollisionEvents was already called on the game thread (or bNotifyRigidBodyCollision is false)
+	 * - The caller has exclusive ownership of this FBodyInstance (e.g., ISM bodies moved to async payload)
 	 * @param bNeverDeferRelease In some cases orphaned actors can have their internal release deferred. If this isn't desired this flag will override that behavior
 	 */
 	ENGINE_API void TermBody(bool bNeverDeferRelease = false);
@@ -838,8 +852,6 @@ public:
 
 	private:
 		FPhysicsActorHandle ActorHandle;
-		TWeakObjectPtr<class UPrimitiveComponent> OwnerComponent;
-		bool bNotifyRigidBodyCollision;
 
 		friend struct FBodyInstance;
 	};
@@ -1544,11 +1556,22 @@ private:
 
 public:
 	// Resolved Inputs used by physics state creation (currently only used by async mode)
-	ENGINE_API const FBodyInstancePhysicsCreationInputsPtr& CachePhysicsCreationInputs(IPhysicsBodyInstanceOwner* BodyInstanceOwner);
+	ENGINE_API const FBodyInstancePhysicsCreationInputsPtr& CachePhysicsCreationInputs(UPrimitiveComponent* InOwnerComponent, IPhysicsBodyInstanceOwner* InBodyInstanceOwner = nullptr);
 	void ClearCachedPhysicsCreationInputs() { PhysicsCreationInputs.Reset(); }
 	const FBodyInstancePhysicsCreationInputsPtr& GetPhysicsCreationInputs() const { return PhysicsCreationInputs; }
 
+	/**
+	 * Returns the cached physics creation inputs when called from a worker thread (not game thread, not parallel game thread).
+	 * Returns nullptr on the game thread or if no cache is available.
+	 * Use this to safely branch between cached data (off-GT) and live data (on-GT).
+	 */
+	const FBodyInstancePhysicsCreationInputs* GetAsyncPhysicsCreationInputs() const;
+
 private:
+
+	/** Static version of BuildBodyFilterData taking explicit parameters (avoids weak ptr dereference, used for pre-computation and off-GT calls) */
+	static ENGINE_API void BuildBodyFilterData(const FBodyInstance* InInstance, UPrimitiveComponent* InOwnerComp, UObject* InSourceObj, UBodySetup* InSetup, FBodyCollisionFilterData& OutFilterData, const int32 InShapeIndex = INDEX_NONE);
+
 	FBodyInstancePhysicsCreationInputsPtr PhysicsCreationInputs;
 };
 

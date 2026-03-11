@@ -932,7 +932,7 @@ FBodyInstance* FFastGeoPrimitiveComponent::GetBodyInstance(FName BoneName, bool 
 void FFastGeoPrimitiveComponent::OnAsyncCreatePhysicsStateBegin_GameThread()
 {
 	BodyInstanceOwner.Initialize(this);
-	BodyInstance.CachePhysicsCreationInputs(&BodyInstanceOwner);
+	BodyInstance.CachePhysicsCreationInputs(GetSurrogateComponent(), &BodyInstanceOwner);
 	BodyInstanceOwner.Uninitialize();
 
 	Super::OnAsyncCreatePhysicsStateBegin_GameThread();
