@@ -102,6 +102,11 @@ public:
 protected:
 	virtual const FLiveLinkSubjectFrameData& GetFrameSnapshot() const override { return FrameSnapshot; }
 	friend class FLiveLinkClient;
+
+public:
+	UE_API virtual bool EvaluateFrame(TSubclassOf<ULiveLinkRole> InDesiredRole, FLiveLinkSubjectFrameData& OutFrame) override;
+
+protected:
 	//~ End ILiveLinkSubject Interface
 
 	//~Begin ITimedDataSource Interface
@@ -323,6 +328,9 @@ private:
 
 	/** Used to protect access to translators, preprocessors and interpolation processors since they can be set and accessed in different threads. */
 	mutable FCriticalSection SettingsCriticalSection;
+
+	/** Read-write lock to protect FrameSnapshot access. Allows multiple concurrent readers (EvaluateFrame_AnyThread) but exclusive writer access (Update). */
+	mutable FRWLock FrameSnapshotRWLock;
 };
 
 #undef UE_API
