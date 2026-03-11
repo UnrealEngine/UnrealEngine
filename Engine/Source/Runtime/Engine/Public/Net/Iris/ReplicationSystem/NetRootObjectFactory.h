@@ -55,6 +55,7 @@ class UNetRootObjectFactory : public UNetObjectFactory
 public:
 
 	ENGINE_API static FName GetFactoryName();
+	ENGINE_API static float GetDefaultNetUpdateFrequency();
 
 public:
 

@@ -177,6 +177,7 @@ void FNetRootObjectAdapter::StartReplication(ULevel* Level)
 		UObjectReplicationBridge::FRootObjectReplicationParams Params 
 		{
 			.bUseClassConfigDynamicFilter = false,
+			.PollFrequency = UNetRootObjectFactory::GetDefaultNetUpdateFrequency(),
 		};
 
 		if (bIsNotRouted)

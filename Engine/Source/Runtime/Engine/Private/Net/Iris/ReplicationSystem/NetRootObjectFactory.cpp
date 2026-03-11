@@ -29,6 +29,11 @@ namespace UE::Net::Private
 		TEXT("The default net update frequency of objects using the NetRootObjectFactory."));
 }
 
+float UNetRootObjectFactory::GetDefaultNetUpdateFrequency()
+{
+	return UE::Net::Private::DefaultRootObjectNetUpdateFrequency;
+}
+
 FName UNetRootObjectFactory::GetFactoryName()
 {
 	return UE::Net::Private::RootObjectFactoryName;
