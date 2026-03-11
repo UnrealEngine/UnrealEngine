@@ -5,6 +5,38 @@
 
 namespace PV::AttributesHelper
 {
+	template<typename... TAttributeViews>
+	bool ValidateAttributeCollection(TAttributeViews... Attributes)
+	{
+		TMap<FName, int32> GroupSizes;
+		GroupSizes.Reserve(sizeof...(TAttributeViews));
+
+		bool bIsValid = true;
+		auto AddEntry = [&GroupSizes, &bIsValid](auto Attr)
+		{
+			if (!Attr.IsValid())
+			{
+				bIsValid = false;
+				return;
+			}
+
+			const FName GroupName = std::remove_reference_t<decltype(Attr)>::GroupName;
+			const int32 Size = Attr.Num();
+			if (const int32* ExistingSize = GroupSizes.Find(GroupName))
+			{
+				bIsValid &= (*ExistingSize == Size);
+			}
+			else
+			{
+				GroupSizes.Add(GroupName, Size);
+			}
+		};
+
+		(AddEntry(Attributes), ...);
+
+		return bIsValid;
+	}
+
 	struct FComputeBudNumbersAttributes
 	{
 		FPointBudNumberAttributeView PointBudNumber;
@@ -28,9 +60,7 @@ namespace PV::AttributesHelper
 
 		bool IsValid() const
 		{
-			return PointBudNumber.IsValid()
-				&& BranchSourceBudNumber.IsValid()
-				&& BranchPoints.IsValid();
+			return ValidateAttributeCollection(PointBudNumber, BranchSourceBudNumber, BranchPoints);
 		}
 	};
 
@@ -70,11 +100,7 @@ namespace PV::AttributesHelper
 
 		bool IsValid() const
 		{
-			return PointNjordPixelIndex.IsValid()
-				&& BranchPoints.IsValid()
-				&& BranchParentNumber.IsValid()
-				&& BranchNumber.IsValid()
-				&& BranchChildren.IsValid();
+			return ValidateAttributeCollection(PointNjordPixelIndex, BranchPoints, BranchParentNumber, BranchNumber, BranchChildren);
 		}
 	};
 
@@ -122,13 +148,7 @@ namespace PV::AttributesHelper
 
 		bool IsValid() const
 		{
-			return PointLengthFromRoot.IsValid()
-				&& PointLengthFromSeed.IsValid()
-				&& PointPosition.IsValid()
-				&& BranchPoints.IsValid()
-				&& BranchParentNumber.IsValid()
-				&& BranchNumber.IsValid()
-				&& BranchChildren.IsValid();
+			return ValidateAttributeCollection(PointLengthFromRoot, PointLengthFromSeed, PointPosition, BranchPoints, BranchParentNumber, BranchNumber, BranchChildren);
 		}
 	};
 
@@ -170,12 +190,7 @@ namespace PV::AttributesHelper
 
 		bool IsValid() const
 		{
-			return BudDevelopment.IsValid()
-				&& PointPlantGradient.IsValid()
-				&& BranchPoints.IsValid()
-				&& BranchParentNumber.IsValid()
-				&& BranchParents.IsValid()
-				&& BranchNumber.IsValid();
+			return ValidateAttributeCollection(BudDevelopment, PointPlantGradient, BranchPoints, BranchParentNumber, BranchParents, BranchNumber);
 		}
 	};
 
@@ -221,13 +236,7 @@ namespace PV::AttributesHelper
 
 		bool IsValid() const
 		{
-			return BudDirection.IsValid()
-				&& PointPosition.IsValid()
-				&& PointLengthFromRoot.IsValid()
-				&& BranchChildren.IsValid()
-				&& BranchParentNumber.IsValid()
-				&& BranchNumber.IsValid()
-				&& BranchPoints.IsValid();
+			return ValidateAttributeCollection(BudDirection, PointPosition, PointLengthFromRoot, BranchChildren, BranchParentNumber, BranchNumber, BranchPoints);
 		}
 	};
 
@@ -241,7 +250,7 @@ namespace PV::AttributesHelper
 
 		bool IsValid() const
 		{
-			return BudHormoneLevels && PointPlantGradient;
+			return ValidateAttributeCollection(BudHormoneLevels, PointPlantGradient);
 		}
 	};
 
@@ -300,16 +309,7 @@ namespace PV::AttributesHelper
 
 		bool IsValid() const
 		{
-			return PointGroundGradient
-				&& PointScaleGradient.IsValid()
-				&& PointPlantGradient.IsValid()
-				&& PointBranchGradient.IsValid()
-				&& PointLengthFromRoot.IsValid()
-				&& PointScale.IsValid()
-				&& BranchPoints.IsValid()
-				&& BranchParentNumber.IsValid()
-				&& BranchNumber.IsValid()
-				&& BranchChildren.IsValid();
+			return ValidateAttributeCollection(PointGroundGradient, PointScaleGradient, PointPlantGradient, PointBranchGradient, PointLengthFromRoot, PointScale, BranchPoints, BranchParentNumber, BranchNumber, BranchChildren);
 		}
 	};
 
@@ -341,7 +341,7 @@ namespace PV::AttributesHelper
 		{
 		}
 
-		bool IsValid() const { return PointGroundGradient && PointLengthFromRoot; }
+		bool IsValid() const { return ValidateAttributeCollection(PointGroundGradient, PointLengthFromRoot); }
 	};
 
 	PROCEDURALVEGETATION_API extern void ComputePointGroundGradient(const FComputePointGroundGradientAttributes& InAttributes);
@@ -371,7 +371,7 @@ namespace PV::AttributesHelper
 		{
 		}
 
-		bool IsValid() const { return PointScaleGradient && PointScale; }
+		bool IsValid() const { return ValidateAttributeCollection(PointScaleGradient, PointScale); }
 	};
 
 	PROCEDURALVEGETATION_API extern void ComputePointScaleGradient(const FComputePointScaleGradientAttributes& InAttributes);
@@ -423,12 +423,7 @@ namespace PV::AttributesHelper
 
 		bool IsValid() const
 		{
-			return PointPlantGradient
-				&& PointBranchGradient
-				&& BranchPoints
-				&& BranchParentNumber
-				&& BranchNumber
-				&& BranchChildren;
+			return ValidateAttributeCollection(PointPlantGradient, PointBranchGradient, BranchPoints, BranchParentNumber, BranchNumber, BranchChildren);
 		}
 	};
 
@@ -470,12 +465,7 @@ namespace PV::AttributesHelper
 
 		bool IsValid() const
 		{
-			return BudStatus
-				&& BranchPoints
-				&& BranchParentNumber
-				&& BranchNumber
-				&& BranchChildren
-				&& PointLengthFromRoot;
+			return ValidateAttributeCollection(BudStatus, BranchPoints, BranchParentNumber, BranchNumber, BranchChildren, PointLengthFromRoot);
 		}
 	};
 
@@ -531,15 +521,7 @@ namespace PV::AttributesHelper
 
 		bool IsValid() const
 		{
-			return BudLateralMeristem
-				&& PointPosition
-				&& PointScale
-				&& PointLengthFromRoot
-				&& BudDirection
-				&& BranchPoints
-				&& BranchParentNumber
-				&& BranchChildren
-				&& BranchNumber;
+			return ValidateAttributeCollection(BudLateralMeristem, PointPosition, PointScale, PointLengthFromRoot, BudDirection, BranchPoints, BranchParentNumber, BranchChildren, BranchNumber);
 		}
 	};
 
@@ -578,27 +560,57 @@ namespace PV::AttributesHelper
 
 		bool IsValid() const
 		{
-			return BranchParentNumber.IsValid()
-				&& BranchNumber.IsValid()
-				&& BranchChildren.IsValid()
-				&& BranchHierarchyNumber.IsValid();
+			return ValidateAttributeCollection(BranchParentNumber, BranchNumber, BranchChildren, BranchHierarchyNumber);
 		}
 	};
 
 	// Re-computes the BranchHierarchyNumber attribute given an already existing branch hierarchy.
 	PROCEDURALVEGETATION_API extern void ComputeBranchHierarchyNumbers(const FComputeBranchHierarchyNumberAttributes& InAttributes);
 
-	// This function ensures all points have a valid point scale by walking the point hierarchy
-	// and finding points with missing point scales. It then interpolates the missing point scales
-	// using the point scale of the parent/child points.
-	PROCEDURALVEGETATION_API extern void InterpolatePointsScales(
-		PV::FPointScaleAttributeView PointScaleAttribute,
-		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
-		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
-		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute
-	);
+	struct FComputeSmoothedPointScalesAttributes
+	{
+		PV::FPointScaleAttributeView PointScale;
+		PV::FPointLengthFromRootAttributeConstView PointLengthFromRoot;
+		PV::FBranchPointsAttributeConstView BranchPoints;
+		PV::FBranchParentNumberAttributeConstView BranchParentNumber;
+		PV::FBranchChildrenAttributeConstView BranchChildren;
+		PV::FBranchNumberAttributeConstView BranchNumber;
+
+		FComputeSmoothedPointScalesAttributes(
+			PV::FPointScaleAttributeView InPointScale,
+			PV::FPointLengthFromRootAttributeConstView InPointLengthFromRoot,
+			PV::FBranchPointsAttributeConstView InBranchPoints,
+			PV::FBranchParentNumberAttributeConstView InBranchParentNumber,
+			PV::FBranchChildrenAttributeConstView InBranchChildren,
+			PV::FBranchNumberAttributeConstView InBranchNumber)
+			: PointScale(InPointScale)
+			, PointLengthFromRoot(InPointLengthFromRoot)
+			, BranchPoints(InBranchPoints)
+			, BranchParentNumber(InBranchParentNumber)
+			, BranchChildren(InBranchChildren)
+			, BranchNumber(InBranchNumber)
+		{
+		}
+
+		FComputeSmoothedPointScalesAttributes(FManagedArrayCollection& InCollection)
+			: PointScale(PV::FPointScaleAttribute::FindAttribute(InCollection))
+			, PointLengthFromRoot(PV::FPointLengthFromRootAttribute::FindAttribute(InCollection))
+			, BranchPoints(PV::FBranchPointsAttribute::FindAttribute(InCollection))
+			, BranchParentNumber(PV::FBranchParentNumberAttribute::FindAttribute(InCollection))
+			, BranchChildren(PV::FBranchChildrenAttribute::FindAttribute(InCollection))
+			, BranchNumber(PV::FBranchNumberAttribute::FindAttribute(InCollection))
+		{
+		}
+
+		bool IsValid() const
+		{
+			return ValidateAttributeCollection(PointScale, PointLengthFromRoot, BranchPoints, BranchParentNumber, BranchChildren, BranchNumber);
+		}
+	};
+
+	// Smooths the existing point scales across the branch hierarchy and writes the results back to the PointScale attribute.
+	// Expects the PointScale attribute to already contain valid scale values prior to calling this function.
+	PROCEDURALVEGETATION_API extern void ComputeSmoothedPointScales(const FComputeSmoothedPointScalesAttributes& InAttributes);
 
 	struct FSplitFusedPointsAttributes
 	{
@@ -652,27 +664,29 @@ namespace PV::AttributesHelper
 
 		bool IsValid() const
 		{
-			return BranchParentNumber.IsValid()
-				&& BranchNumber.IsValid()
-				&& BranchPoints.IsValid()
-				&& PointPosition.IsValid()
-				&& PointLengthFromRoot.IsValid()
-				&& PointLengthFromSeed.IsValid()
-				&& PointScaleGradient.IsValid()
-				&& PointHullGradient.IsValid()
-				&& PointMainTrunkGradient.IsValid()
-				&& PointGroundGradient.IsValid()
-				&& PointScale.IsValid()
-				&& BudDirection.IsValid()
-				&& BudStatus.IsValid()
-				&& BudLateralMeristem.IsValid()
-				&& PointBranchGradient.IsValid()
-				&& BudHormoneLevels.IsValid()
-				&& PointPlantGradient.IsValid()
-				&& PointBudNumber.IsValid()
-				&& PointNjordPixelIndex.IsValid()
-				&& BudLightDetected.IsValid()
-				&& BudDevelopment.IsValid();
+			return ValidateAttributeCollection(
+				BranchParentNumber,
+				BranchNumber,
+				BranchPoints,
+				PointPosition.GetConstView(),
+				PointLengthFromRoot.GetConstView(),
+				PointLengthFromSeed.GetConstView(),
+				PointScaleGradient.GetConstView(),
+				PointHullGradient.GetConstView(),
+				PointMainTrunkGradient.GetConstView(),
+				PointGroundGradient.GetConstView(),
+				PointScale.GetConstView(),
+				BudDirection.GetConstView(),
+				BudStatus.GetConstView(),
+				BudLateralMeristem.GetConstView(),
+				PointBranchGradient.GetConstView(),
+				BudHormoneLevels.GetConstView(),
+				PointPlantGradient.GetConstView(),
+				PointBudNumber.GetConstView(),
+				PointNjordPixelIndex.GetConstView(),
+				BudLightDetected.GetConstView(),
+				BudDevelopment.GetConstView()
+			);
 		}
 	};
 
@@ -738,30 +752,32 @@ namespace PV::AttributesHelper
 
 		bool IsValid() const
 		{
-			return PointPosition.IsValid()
-				&& BranchPoints.IsValid()
-				&& BranchParentNumber.IsValid()
-				&& BranchParents.IsValid()
-				&& BranchNumber.IsValid()
-				&& BranchChildren.IsValid()
-				&& BranchHierarchyNumber.IsValid()
-				&& BranchPlantNumber.IsValid()
-				&& PointScale.IsValid()
-				&& PointBudNumber.IsValid()
-				&& BranchSourceBudNumber.IsValid()
-				&& PointNjordPixelIndex.IsValid()
-				&& PointLengthFromRoot.IsValid()
-				&& PointLengthFromSeed.IsValid()
-				&& BudDirection.IsValid()
-				&& BudLightDetected.IsValid()
-				&& BudLateralMeristem.IsValid()
-				&& PointGroundGradient.IsValid()
-				&& PointScaleGradient.IsValid()
-				&& PointPlantGradient.IsValid()
-				&& PointBranchGradient.IsValid()
-				&& BudDevelopment.IsValid()
-				&& BudHormoneLevels.IsValid()
-				&& BudStatus.IsValid();
+			return ValidateAttributeCollection(
+				PointPosition,
+				BranchPoints,
+				BranchParentNumber,
+				BranchParents,
+				BranchNumber,
+				BranchChildren,
+				BranchHierarchyNumber,
+				BranchPlantNumber,
+				PointScale,
+				PointBudNumber,
+				BranchSourceBudNumber,
+				PointNjordPixelIndex,
+				PointLengthFromRoot,
+				PointLengthFromSeed,
+				BudDirection,
+				BudLightDetected,
+				BudLateralMeristem,
+				PointGroundGradient,
+				PointScaleGradient,
+				PointPlantGradient,
+				PointBranchGradient,
+				BudDevelopment,
+				BudHormoneLevels,
+				BudStatus
+			);
 		}
 	};
 

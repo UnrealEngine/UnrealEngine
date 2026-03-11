@@ -564,75 +564,101 @@ void PV::AttributesHelper::ComputeBranchHierarchyNumbers(const FComputeBranchHie
 	);
 }
 
-void PV::AttributesHelper::InterpolatePointsScales(
-	PV::FPointScaleAttributeView PointScaleAttribute,
-	PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
-	PV::FBranchPointsAttributeConstView BranchPointsAttribute,
-	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-	PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
-	PV::FBranchNumberAttributeConstView BranchNumberAttribute
-)
+void PV::AttributesHelper::ComputeSmoothedPointScales(const FComputeSmoothedPointScalesAttributes& InAttributes)
 {
 	using namespace PV::PlantTraversalHelper;
 
-	RecursiveWalkBranches(
-		BranchParentNumberAttribute,
-		BranchChildrenAttribute,
-		BranchNumberAttribute,
-		[&](int32 BranchIndex)->EForEachResult
+	const bool bHasFusedPoints = PV::PlantTraversalHelper::HasFusedPoints(InAttributes.BranchPoints, InAttributes.BranchParentNumber, InAttributes.BranchNumber);
+
+	RecursiveWalkBranches<int32>(
+		InAttributes.BranchParentNumber,
+		InAttributes.BranchChildren,
+		InAttributes.BranchNumber,
+		INDEX_NONE,
+		[&](int32 BranchIndex, int32& ParentBranch)->EForEachResult
 		{
-			const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+			const TArray<int32>& BranchPoints = InAttributes.BranchPoints[BranchIndex];
+			const bool bIsRootBranch = ParentBranch == INDEX_NONE;
+			const bool bShouldSkipFirstPoint = bHasFusedPoints && !bIsRootBranch;
 
-			float CurrentPointScale = PointScaleAttribute[BranchPoints.Last()];
-			float CurrentLengthFromRoot = PointLengthFromRootAttribute[BranchPoints.Last()];
+			int32 StartIndex = bShouldSkipFirstPoint ? 1 : 0;
 
-			for (int32 i = BranchPoints.Num() - 1; i >= 0; --i)
+			float CurrentPointScale = InAttributes.PointScale[BranchPoints[StartIndex]];
+			float CurrentLengthFromRoot = InAttributes.PointLengthFromRoot[BranchPoints[StartIndex]];
+			if (CurrentPointScale <= 0)
+			{
+				for (int32 i = StartIndex; i < BranchPoints.Num(); ++i)
+				{
+					const float PointScale = InAttributes.PointScale[BranchPoints[i]];
+					if (PointScale > 0)
+					{
+						CurrentPointScale = PointScale;
+						CurrentLengthFromRoot = InAttributes.PointLengthFromRoot[BranchPoints[i]];
+						for (int32 j = StartIndex; j < i; ++j)
+						{
+							InAttributes.PointScale[BranchPoints[j]] = CurrentPointScale;
+						}
+						StartIndex = i;
+						break;
+					}
+				}
+			}
+
+			const float TipTargetScale = 0.01f;
+			const float TipLengthFromRoot = InAttributes.PointLengthFromRoot[BranchPoints.Last()];
+			constexpr float MaxTaperRateMultiplier = 3.0f;
+
+			int32 BranchPointIndex = StartIndex;
+			while (BranchPointIndex < BranchPoints.Num() - 1)
 			{
 				float NextValidScale = -1;
 				float NextValidScale_LengthFromRoot = -1;
 				int32 NextValidScale_Index = INDEX_NONE;
 
-				for (int32 j = i - 1; j >= 0; --j)
+				for (int32 i = BranchPointIndex + 1; i < BranchPoints.Num(); ++i)
 				{
-					const int32 PointIndex = BranchPoints[j];
-					const float PointScale = PointScaleAttribute[PointIndex];
-					if (PointScale > 0)
+					const int32 PointIndex = BranchPoints[i];
+					const float PointScale = InAttributes.PointScale[PointIndex];
+					if (PointScale > 0 && PointScale <= CurrentPointScale)
 					{
-						NextValidScale = PointScale;
-						NextValidScale_LengthFromRoot = PointLengthFromRootAttribute[PointIndex];
-						NextValidScale_Index = j;
-						break;
+						const float CandidateLengthFromRoot = InAttributes.PointLengthFromRoot[PointIndex];
+						const float RemainingLength = FMath::Max(TipLengthFromRoot - CurrentLengthFromRoot, UE_SMALL_NUMBER);
+						const float DistToCandidate = FMath::Max(CandidateLengthFromRoot - CurrentLengthFromRoot, UE_SMALL_NUMBER);
+						const float ExpectedTaperRate = (CurrentPointScale - TipTargetScale) / RemainingLength;
+						const float ImpliedTaperRate = (CurrentPointScale - PointScale) / DistToCandidate;
+						if (ImpliedTaperRate <= MaxTaperRateMultiplier * ExpectedTaperRate)
+						{
+							NextValidScale = PointScale;
+							NextValidScale_LengthFromRoot = CandidateLengthFromRoot;
+							NextValidScale_Index = i;
+							break;
+						}
 					}
 				}
 
 				if (NextValidScale_Index == INDEX_NONE)
 				{
-					for (int32 j = i - 1; j >= 0; --j)
-					{
-						PointScaleAttribute[BranchPoints[j]] = CurrentPointScale;
-					}
-					break;
+					NextValidScale = 0.01f;
+					NextValidScale_Index = BranchPoints.Num() - 1;
+					NextValidScale_LengthFromRoot = InAttributes.PointLengthFromRoot[BranchPoints[NextValidScale_Index]];
+					InAttributes.PointScale[BranchPoints[NextValidScale_Index]] = NextValidScale;
 				}
 
-				if (NextValidScale_Index == i - 1)
+				for (int32 i = BranchPointIndex + 1; i < NextValidScale_Index; ++i)
 				{
-					CurrentPointScale = PointScaleAttribute[BranchPoints[NextValidScale_Index]];
-					continue;
-				}
-
-				for (int32 j = i - 1; j >= NextValidScale_Index; --j)
-				{
-					const int32 PointIndex = BranchPoints[j];
-					const float PointLengthFromRoot = PointLengthFromRootAttribute[PointIndex];
+					const int32 PointIndex = BranchPoints[i];
+					const float PointLengthFromRoot = InAttributes.PointLengthFromRoot[PointIndex];
 					const float Alpha = FMath::GetMappedRangeValueClamped(FVector2D(CurrentLengthFromRoot, NextValidScale_LengthFromRoot), FVector2D(0, 1), PointLengthFromRoot);
 					const float PointScale = FMath::Lerp(CurrentPointScale, NextValidScale, Alpha);
-					PointScaleAttribute[PointIndex] = PointScale;
+					InAttributes.PointScale[PointIndex] = PointScale;
 				}
 
 				CurrentPointScale = NextValidScale;
 				CurrentLengthFromRoot = NextValidScale_LengthFromRoot;
-				i = NextValidScale_Index + 1;
+				BranchPointIndex = NextValidScale_Index;
 			}
+
+			ParentBranch = BranchIndex;
 
 			return EForEachResult::Continue;
 		}
@@ -741,14 +767,14 @@ bool PV::AttributesHelper::RecomputeAllGrowthDataAttributes(const FRecomputeGrow
 
 	ComputeBudLightDetected(InAttributes.BudLightDetected);
 
-	InterpolatePointsScales(
+	ComputeSmoothedPointScales({
 		InAttributes.PointScale,
 		InAttributes.PointLengthFromRoot,
 		InAttributes.BranchPoints,
 		InAttributes.BranchParentNumber,
 		InAttributes.BranchChildren,
 		InAttributes.BranchNumber
-	);
+	});
 
 	ComputeBudLateralMeristem({
 		InAttributes.BudLateralMeristem,
