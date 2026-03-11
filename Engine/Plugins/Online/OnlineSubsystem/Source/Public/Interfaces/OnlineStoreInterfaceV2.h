@@ -272,4 +272,10 @@ public:
 	 * @return offer if found or null
 	 */
 	virtual TSharedPtr<FOnlineStoreOffer> GetOffer(const FUniqueOfferId& OfferId) const = 0;
+
+	/**
+	* Return store country if it has been fetched.
+	*/
+	virtual FString GetStoreCountry() const { return ""; }
+
 };

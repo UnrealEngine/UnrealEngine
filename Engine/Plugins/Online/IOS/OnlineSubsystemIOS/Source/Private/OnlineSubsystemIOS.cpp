@@ -181,7 +181,9 @@ bool FOnlineSubsystemIOS::Init()
 		{
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS		// tvOS & VisionOS ONLY support AppStore
 			EMarketplaceType CurrentMarketplace = FMarketplaceKitModule::GetCurrentTypeStatic();
-			if (CurrentMarketplace == EMarketplaceType::AppStore || CurrentMarketplace == EMarketplaceType::TestFlight)
+			if (CurrentMarketplace == EMarketplaceType::AppStore || 
+				CurrentMarketplace == EMarketplaceType::TestFlight ||
+				CurrentMarketplace == EMarketplaceType::Marketplace)
 #endif
 			{
 				StoreV2Interface = MakeShareable(new FOnlineStoreIOS(this));
@@ -201,6 +203,12 @@ bool FOnlineSubsystemIOS::Init()
 		}
 
 		InitAppStoreHelper();
+		
+		if (StoreV2Interface)
+		{
+			// Initialize the store country
+			StoreV2Interface->QueryStoreCountry();
+		}
 	}
 
 	return bSuccessfullyStartedUp;

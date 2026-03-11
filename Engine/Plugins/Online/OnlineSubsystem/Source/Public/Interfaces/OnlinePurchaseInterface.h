@@ -252,6 +252,13 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnUnexpectedPurchaseReceipt, const FUniqueN
 typedef FOnUnexpectedPurchaseReceipt::FDelegate FOnUnexpectedPurchaseReceiptDelegate;
 
 /**
+* If the underlying store supports it,
+* delegate which is executed when external purchase token request completes
+*/
+DECLARE_DELEGATE_TwoParams(FOnRequestExternalPurchaseTokenComplete, bool /*bWasSuccessful*/, FString /*Output*/);
+
+
+/**
  * IOnlinePurchase - Interface for IAP (In App Purchases) services
  */
 class IOnlinePurchase
@@ -357,6 +364,14 @@ public:
 	 */
 	virtual void ShowAlternativeBillingInformationDialog(const FOnShowAlternativeBillingInformationDialogComplete& Delegate) {}
 
+	
+	/**
+	* If the underlying IAP service supports external purchase tokens, request external purchase token
+	*
+	* @param Delegate completion callback
+	*/
+	virtual void RequestExternalPurchaseToken(const FOnRequestExternalPurchaseTokenComplete& Delegate) const { Delegate.ExecuteIfBound(false, ""); }
+	
 	/**
 	 * Delegate fired when the local system tells us of a new completed purchase we may not have initiated in-game.
 	 * Use this to know about new pending receipts in instances the local client did not start a purchase,

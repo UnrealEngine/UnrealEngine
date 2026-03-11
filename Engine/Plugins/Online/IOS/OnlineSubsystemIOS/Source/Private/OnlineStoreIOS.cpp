@@ -321,6 +321,31 @@ SKProduct* FOnlineStoreIOS::GetSKProductByOfferId(const FUniqueOfferId& OfferId)
 	return nil;
 }
 
+void FOnlineStoreIOS::QueryStoreCountry()
+{
+	TWeakPtr<FOnlineStoreIOS> WeakThis = AsWeak();
+	[StoreKit2 getCountry: ^ (NSString* _Nonnull Country)
+	{
+		if (TSharedPtr<FOnlineStoreIOS> SharedThis = WeakThis.Pin())
+		{
+			const FString CountryString(Country);
+			SharedThis->StoreCountry = CountryString;
+			SharedThis->bIsStoreCountryInitialized.Store(true);
+		}
+	}];
+}
+
+FString FOnlineStoreIOS::GetStoreCountry() const
+{
+	if (bIsStoreCountryInitialized.Load())
+	{
+		return StoreCountry;
+	}
+	
+	UE_LOG_ONLINE_STOREV2(Warning, TEXT("Attempting to get store country before it is initialized!"));
+	return "";
+}
+
 #if !UE_BUILD_SHIPPING
 class FStoreExec : public FSelfRegisteringExec
 {

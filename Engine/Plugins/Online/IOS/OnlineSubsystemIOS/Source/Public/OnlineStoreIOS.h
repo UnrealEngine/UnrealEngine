@@ -30,6 +30,7 @@ public:
 	virtual void QueryOffersById(const FUniqueNetId& UserId, const TArray<FUniqueOfferId>& OfferIds, const FOnQueryOnlineStoreOffersComplete& Delegate) override;
 	virtual void GetOffers(TArray<FOnlineStoreOfferRef>& OutOffers) const override;
 	virtual TSharedPtr<FOnlineStoreOffer> GetOffer(const FUniqueOfferId& OfferId) const override;
+	virtual FString GetStoreCountry() const override;
 
 	// FOnlineStoreIOS
 
@@ -57,6 +58,11 @@ public:
      * Method used internally by FOnlineSubsystemIOS to notify that QueryOffers request finished. Not meant to be called by user code
      */
     void OnProductsRequestResponse(SKProductsResponse* Response, const FOnQueryOnlineStoreOffersComplete& CompletionDelegate);
+
+	/**
+	 * Starts an async request to get the store kit country
+	 */
+	void QueryStoreCountry();
 
 private:
 	
@@ -105,6 +111,9 @@ private:
 
 	/** Is a query already in flight */
 	bool bIsQueryInFlight;
+	
+	FString StoreCountry;
+	TAtomic<bool> bIsStoreCountryInitialized = false;
 	
 	/** Reference to the parent subsystem */
 	FOnlineSubsystemIOS* Subsystem;

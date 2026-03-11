@@ -121,6 +121,14 @@ void FMarketplaceKitModule::GetCurrentTypeAsync(TFunction<void(EMarketplaceType 
 	}];
 }
 
+void FMarketplaceKitModule::RequestCTTokenAsync(TDelegate<void(bool Success, FString Output)> Callback)
+{
+	[AppDistributorWrapper requestCTToken:^(BOOL Success, NSString * _Nonnull Output)
+	{
+		Callback.ExecuteIfBound(Success, Output);
+	}];
+}
+
 void FMarketplaceKitModule::GetCurrentType(EMarketplaceType& OutType, FString& OutName)
 {
 	CacheValue();

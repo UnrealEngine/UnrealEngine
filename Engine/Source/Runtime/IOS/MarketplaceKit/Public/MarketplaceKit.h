@@ -27,6 +27,7 @@ public:
 	virtual bool SupportsDynamicReloading() override;
 
 	void GetCurrentTypeAsync(TFunction<void(EMarketplaceType Type, const FString& Name)> Callback);
+	static void RequestCTTokenAsync(TDelegate<void(bool Success, FString Output)> Callback);
 
 	/* Returns the MarketplaceType, and BundleId */
 	void GetCurrentType(EMarketplaceType& OutType, FString& OutName);

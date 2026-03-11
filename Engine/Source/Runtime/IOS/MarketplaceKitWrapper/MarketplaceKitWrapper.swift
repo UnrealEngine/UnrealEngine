@@ -4,6 +4,7 @@ import Foundation
 #if canImport(MarketplaceKit)
 import MarketplaceKit
 #endif
+import os
 
 @objc
 enum AppDistributorType : Int
@@ -39,6 +40,53 @@ enum AppDistributorType : Int
 			{
 				CompletionHandler(Distributor, Name)
 			}
+		}
+	}
+	
+	private static let log = Logger(subsystem: "com.epicgames.FortniteGame", category: "MarketplaceKitWrapper")
+
+	public static func requestCTToken(_ completionHandler: @escaping (Bool, String) -> Void)
+	{
+		Task
+		{
+#if canImport(MarketplaceKit)
+			
+			let result : (Bool, String)
+			
+			if #available(iOS 26.0, *)
+			{
+				do 
+				{
+					// Retrieve a token for a possible purchase.
+					let token = try await TransactionReporting.token(for: .coreTechnology)
+					result = (true, token)
+				} 
+				catch let error as MarketplaceKitError 
+				{
+					log.error("MarketplaceKit error retrieving CT Token: \(error.localizedDescription, privacy: .public)")
+					result = (false, error.localizedDescription)
+				}
+				catch
+				{ 
+					log.error("Unexpected error retrieving CT Token: \(error, privacy: .public)")
+					result = (false, String(describing: error))
+				}
+			}
+			else
+			{
+				result = (false, "IOS 26.0 not available")
+			}
+			
+			DispatchQueue.main.async 
+			{
+				completionHandler(result.0, result.1)
+			}
+#else
+			DispatchQueue.main.async 
+			{
+				completionHandler(false, "MarketplaceKit not imported")
+			}
+#endif
 		}
 	}
 }

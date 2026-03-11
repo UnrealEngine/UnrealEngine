@@ -17,6 +17,10 @@
 
 #include "IOS/IOSAsyncTask.h"
 
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+#include "MarketplaceKit.h"
+#endif // !PLATFORM_TVOS && !PLATFORM_VISIONOS
+
 #define LOCTEXT_NAMESPACE "OnlineSubsystemIOS"
 
 namespace OnlinePurchaseIOSPrivate
@@ -874,6 +878,13 @@ TSharedRef<FPurchaseReceipt> FOnlinePurchaseIOS::GenerateReceipt(const FPurchase
 	
 	return Receipt;
 }
+
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+void FOnlinePurchaseIOS::RequestExternalPurchaseToken(const FOnRequestExternalPurchaseTokenComplete& Delegate) const
+{
+	FMarketplaceKitModule::RequestCTTokenAsync(Delegate);
+}
+#endif // !PLATFORM_TVOS && !PLATFORM_VISIONOS
 
 #undef LOCTEXT_NAMESPACE
 
