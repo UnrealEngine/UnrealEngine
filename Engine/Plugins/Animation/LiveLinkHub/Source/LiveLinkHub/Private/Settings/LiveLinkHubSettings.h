@@ -58,6 +58,9 @@ public:
 	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category="LiveLinkHub")
 	int32 PlaybackMaxBufferRangeHistory = 25;
 	
+	UPROPERTY(EditAnywhere, Config, Category = "LiveLinkHub")
+	bool bAllowModifyingSourceSettingsInPlayback = false;
+
 	/** Which project settings sections to display when opening the settings viewer. */
 	UPROPERTY(config)
 	TArray<FName> ProjectSettingsToDisplay;

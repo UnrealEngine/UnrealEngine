@@ -365,7 +365,7 @@ private:
 	bool IsSourcePanelReadOnly() const
 	{
 		FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
-		return LiveLinkHubModule.GetPlaybackController()->IsInPlayback() || LiveLinkHubModule.GetRecordingController()->IsRecording();
+		return (LiveLinkHubModule.GetPlaybackController()->IsInPlayback() && !GetDefault<ULiveLinkHubSettings>()->bAllowModifyingSourceSettingsInPlayback) || LiveLinkHubModule.GetRecordingController()->IsRecording();
 	}
 
 	/** Returns the name of the active session. */
