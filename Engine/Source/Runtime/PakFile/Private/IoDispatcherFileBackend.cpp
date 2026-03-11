@@ -32,7 +32,7 @@
 
 //PRAGMA_DISABLE_OPTIMIZATION
 
-float GFileIoStoreUnmountTimeoutSeconds = 0.0;
+float GFileIoStoreUnmountTimeoutSeconds = 5.0;
 static FAutoConsoleVariableRef CVar_FileIoStoreUnmountTimeoutSeconds(
 	TEXT("iostore.UnmountTimeoutSeconds"),
 	GFileIoStoreUnmountTimeoutSeconds,
