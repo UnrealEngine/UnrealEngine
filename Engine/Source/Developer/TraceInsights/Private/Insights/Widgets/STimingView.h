@@ -336,6 +336,11 @@ public:
 	virtual void PreventThrottling() override;
 	virtual void AddOverlayWidget(const TSharedRef<SWidget>& InWidget) override;
 
+	virtual const TArray<TUniquePtr<ITimingEventRelation>>& GetCurrentRelations() const override { return CurrentRelations; }
+	virtual TArray<TUniquePtr<ITimingEventRelation>>& EditCurrentRelations() override { return CurrentRelations; }
+	virtual void AddRelation(TUniquePtr<ITimingEventRelation>& Relation) override { CurrentRelations.Add(MoveTemp(Relation)); }
+	virtual void ClearRelations() override;
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	// The callback should return 'true' to continue the enumeration.
@@ -429,11 +434,6 @@ public:
 	bool IsFilterByEventType(const uint64 EventType) const;
 
 	const TSharedPtr<FBaseTimingTrack> GetTrackAt(float InPosX, float InPosY) const;
-
-	const TArray<TUniquePtr<ITimingEventRelation>>& GetCurrentRelations() const { return CurrentRelations; }
-	TArray<TUniquePtr<ITimingEventRelation>>& EditCurrentRelations() { return CurrentRelations; }
-	void AddRelation(TUniquePtr<ITimingEventRelation>& Relation) { CurrentRelations.Add(MoveTemp(Relation)); }
-	void ClearRelations();
 
 	TSharedPtr<FUICommandList> GetCommandList() { return CommandList; }
 

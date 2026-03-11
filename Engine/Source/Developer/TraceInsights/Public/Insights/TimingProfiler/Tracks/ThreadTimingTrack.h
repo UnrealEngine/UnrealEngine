@@ -12,7 +12,7 @@ namespace UE::Insights::TimingProfiler
 
 class FThreadTimingTrack : public FTimingEventsTrack
 {
-	INSIGHTS_DECLARE_RTTI(FThreadTimingTrack, FTimingEventsTrack)
+	INSIGHTS_DECLARE_RTTI(FThreadTimingTrack, FTimingEventsTrack, TRACEINSIGHTS_API)
 
 public:
 	explicit FThreadTimingTrack() {}
