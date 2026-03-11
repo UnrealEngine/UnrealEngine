@@ -1,36 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Float R11G11B10 max
-#define INVALID_LIGHTING half3(65024.0, 65024.0, 64512.0)
+#pragma once 
 
-bool IsLightingValid(half3 V)
-{
-	return !all(V == INVALID_LIGHTING);
-}
-
-half3 LumenRGBToYCoCg(half3 RGB)
-{
-	half Y  = dot(RGB, half3( 0.25, 0.5, 0.25));
-	half Co = dot(RGB, half3( 0.5, 0, -0.5));
-	half Cg = dot(RGB, half3(-0.25, 0.5, -0.25));
-	
-	half3 YCoCg = half3(Y, Co, Cg);
-	return YCoCg;
-}
-
-half3 LumenYCoCgToRGB(half3 YCoCg)
-{
-	half Y  = YCoCg.x;
-	half Co = YCoCg.y;
-	half Cg = YCoCg.z;
-
-	half R = Y + Co - Cg;
-	half G = Y + Cg;
-	half B = Y - Co - Cg;
-
-	half3 RGB = half3(R, G, B);
-	return RGB;
-}
+#include "../StochasticLighting/StochasticLightingCommon.ush"
 
 float3 LumenRGBToYCoCgSafe(float3 RGB)
 {
@@ -81,17 +53,6 @@ float3 DenoiserSpaceToRGB(float3 V)
 	}
 
 	return V;
-}
-
-// Packing into an UNorm float
-half PackNumFramesAccumulated(half X)
-{
-	return X / 32.0;
-}
-
-half UnpackNumFramesAccumulated(half X)
-{
-	return X * 32.0;
 }
 
 uint GetMaxFramesAccumulated(uint MaxFrames, float Roughness)

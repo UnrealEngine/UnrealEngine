@@ -52,7 +52,6 @@
 
 #include "../BlueNoise.ush"
 #include "MegaLightsShading.ush"
-#include "../Lumen/LumenReflectionDenoiserCommon.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 
 // For now, allow register spilling when Substrate is enabled, until we reduce register usage

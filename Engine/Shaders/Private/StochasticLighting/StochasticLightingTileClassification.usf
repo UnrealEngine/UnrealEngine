@@ -388,6 +388,110 @@ float4 ComputeUpsampleWeights(uint2 GroupThreadId, uint2 ScreenCoord, float2 Scr
 	}
 #endif
 
+float4 ConvertFromDeviceZ4(float4 DeviceZ4)
+{
+	float4 V;
+	V.x = ConvertFromDeviceZ(DeviceZ4.x);
+	V.y = ConvertFromDeviceZ(DeviceZ4.y);
+	V.z = ConvertFromDeviceZ(DeviceZ4.z);
+	V.w = ConvertFromDeviceZ(DeviceZ4.w);
+	return V;
+}
+
+// 2x2 bilinear taps stored in one bool4 like this:
+// x y
+// z w
+struct FHistoryTaps4
+{
+	bool4 Quad;
+
+	void Init()
+	{
+		Quad = true;
+	}
+
+	void SetBilinear(bool4 bValid)
+	{
+		Quad = bValid;
+	}
+
+	void TestBilinear(bool4 bValid)
+	{
+		Quad = and(Quad, bValid);
+	}
+
+	bool4 GetBilinear()
+	{
+		return Quad;
+	}
+};
+
+// 12 taps stored in 4 x bool3
+// 12 used for the Catmull-Rom approximation
+// Center 4 used for the 2x2 bilinear filter
+//    0x | 1x
+// 0y 0z | 1y 1z
+// -------------
+// 2x 2y | 3x 3y
+//    2z | 3z
+struct FHistoryTaps12
+{
+	bool3 Quad0;
+	bool3 Quad1;
+	bool3 Quad2;
+	bool3 Quad3;
+
+	void Init()
+	{
+		Quad0 = true;
+		Quad1 = true;
+		Quad2 = true;
+		Quad3 = true;
+	}
+
+	void SetBicubic(bool3 bValid0, bool3 bValid1, bool3 bValid2, bool3 bValid3)
+	{
+		Quad0 = bValid0;
+		Quad1 = bValid1;
+		Quad2 = bValid2;
+		Quad3 = bValid3;
+	}
+
+	void TestBicubic(bool3 bValid0, bool3 bValid1, bool3 bValid2, bool3 bValid3)
+	{
+		Quad0 = and(Quad0, bValid0);
+		Quad1 = and(Quad1, bValid1);
+		Quad2 = and(Quad2, bValid2);
+		Quad3 = and(Quad3, bValid3);
+	}
+
+	void SetBilinear(bool4 bValid)
+	{
+		Quad0.z = bValid.x;
+		Quad1.y = bValid.y;
+		Quad2.y = bValid.z;
+		Quad3.x = bValid.w;
+	}
+	
+	void TestBilinear(bool4 bValid)
+	{
+		Quad0.z = and(Quad0.z, bValid.x);
+		Quad1.y = and(Quad1.y, bValid.y);
+		Quad2.y = and(Quad2.y, bValid.z);
+		Quad3.x = and(Quad3.x, bValid.w);
+	}
+
+	bool4 GetBilinear()
+	{
+		return bool4(Quad0.z, Quad1.y, Quad2.y, Quad3.x);
+	}
+
+	bool IsBicubicValid()
+	{
+		return all(and(and(and(Quad0, Quad1), Quad2), Quad3));
+	}
+};
+
 /**
  * Load GBuffer data once and transform it for subsequent lighting passes
  * This includes full res depth and normal copy for opaque before it gets overwritten by water or other translucency writing depth
@@ -432,6 +536,7 @@ void StochasticLightingTileClassificationMarkCS(
 		Info.bIsHair = Material.bIsHair;
 		Info.bHasBackfaceDiffuse = Material.bHasBackfaceDiffuse;
 		RWNormalTexture[Coord.SvPosition] = PackNormalAndShadingInfo(Info);
+
 		#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
 		RWClosureTexture[Coord.SvPosition] = Material.GetClosureCount();
 		#endif
@@ -783,83 +888,89 @@ void StochasticLightingTileClassificationMarkCS(
 
 			if (bHistoryWasOnScreen)
 			{
+				// Check 12 texels for a 12-tap Catmull-Rom approximation done in 5 bilinear taps
+				//   C | C
+				// C C | C C
+				// ---------
+				// C C | C C
+				//   C | C
+
+				// If any tap is invalid then fallback to a 2x2 bilinear filter with per tap weighting
+				//     | 
+				//   B | B
+				// ---------
+				//   B | B
+				//     |
+
+				// All of this is done using 4 gathers:
+				//    0x | 1x
+				// 0y 0z | 1y 1z
+				// -------------
+				// 2x 2y | 3x 3y
+				//    2z | 3z
+
 				float2 HistoryGatherUV = (HistoryScreenCoord + 1.0f) * HistoryBufferSizeAndInvSize.zw;
+				float2 HistoryGatherUVQuad0 = (HistoryScreenCoord + float2(0.0f, 0.0f)) * HistoryBufferSizeAndInvSize.zw;
+				float2 HistoryGatherUVQuad1 = (HistoryScreenCoord + float2(2.0f, 0.0f)) * HistoryBufferSizeAndInvSize.zw;
+				float2 HistoryGatherUVQuad2 = (HistoryScreenCoord + float2(0.0f, 2.0f)) * HistoryBufferSizeAndInvSize.zw;
+				float2 HistoryGatherUVQuad3 = (HistoryScreenCoord + float2(2.0f, 2.0f)) * HistoryBufferSizeAndInvSize.zw;
 
-				float4 HistorySampleSceneDepth4 = DepthHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
-				HistorySampleSceneDepth4.x = ConvertFromDeviceZ(HistorySampleSceneDepth4.x);
-				HistorySampleSceneDepth4.y = ConvertFromDeviceZ(HistorySampleSceneDepth4.y);
-				HistorySampleSceneDepth4.z = ConvertFromDeviceZ(HistorySampleSceneDepth4.z);
-				HistorySampleSceneDepth4.w = ConvertFromDeviceZ(HistorySampleSceneDepth4.w);
+				// Lumen always uses 2x2 bilinear
+				FHistoryTaps4 LumenTaps;
+				LumenTaps.Init();
 
-				float ReprojectedSceneDepth = ConvertFromDeviceZ(HistoryScreenPosition.z);
+				// MegaLights uses Catmull-Rom and bilinear
+				FHistoryTaps12 MegaLightsTaps;
+				MegaLightsTaps.Init();
 
-				float4 DistanceToHistoryValue;
+				// Depth test
 				{
-				#define PLANE_DISOCCLUSION_WEIGHTS 0
-				#define EXPAND_HISTORY_DISTANCE_THRESHOLD_FOR_JITTER !PLANE_DISOCCLUSION_WEIGHTS
-
-				#if PLANE_DISOCCLUSION_WEIGHTS
-					float3 PrevTranslatedPrevWorldPosition = mul(float4(GetScreenPositionForProjectionType(HistoryScreenPosition.xy, ReprojectedSceneDepth), ReprojectedSceneDepth, 1), View.PrevScreenToTranslatedWorld).xyz;
-					float4 PrevTranslatedPrevScenePlane = float4(Material.WorldNormalForPositionBias, dot(PrevTranslatedPrevWorldPosition, Material.WorldNormalForPositionBias));
-
-					float2 HistoryGatherUV00 = HistoryGatherUV + HistoryBufferSizeAndInvSize.zw * float2(-0.5, -0.5);
-					float2 HistoryGatherUV10 = HistoryGatherUV + HistoryBufferSizeAndInvSize.zw * float2(+0.5, -0.5);
-					float2 HistoryGatherUV01 = HistoryGatherUV + HistoryBufferSizeAndInvSize.zw * float2(-0.5, +0.5);
-					float2 HistoryGatherUV11 = HistoryGatherUV + HistoryBufferSizeAndInvSize.zw * float2(+0.5, +0.5);
-
-					float2 HistoryScreenPosition00 = (HistoryGatherUV00 - HistoryScreenPositionScaleBias.wz) / HistoryScreenPositionScaleBias.xy;
-					float3 PrevTranslatedHistoryWorldPosition00 = mul(float4(GetScreenPositionForProjectionType(HistoryScreenPosition00, HistorySampleSceneDepth4.x), HistorySampleSceneDepth4.x, 1), View.PrevScreenToTranslatedWorld).xyz;
-					DistanceToHistoryValue.x = abs(dot(float4(PrevTranslatedHistoryWorldPosition00, -1), PrevTranslatedPrevScenePlane));
-
-					float2 HistoryScreenPosition10 = (HistoryGatherUV10.x - HistoryScreenPositionScaleBias.wz) / HistoryScreenPositionScaleBias.xy;
-					float3 PrevTranslatedHistoryWorldPosition10 = mul(float4(GetScreenPositionForProjectionType(HistoryScreenPosition10, HistorySampleSceneDepth4.y), HistorySampleSceneDepth4.y, 1), View.PrevScreenToTranslatedWorld).xyz;
-					DistanceToHistoryValue.y = abs(dot(float4(PrevTranslatedHistoryWorldPosition10, -1), PrevTranslatedPrevScenePlane));
-
-					float2 HistoryScreenPosition01 = (HistoryGatherUV01 - HistoryScreenPositionScaleBias.wz) / HistoryScreenPositionScaleBias.xy;
-					float3 PrevTranslatedHistoryWorldPosition01 = mul(float4(GetScreenPositionForProjectionType(HistoryScreenPosition01, HistorySampleSceneDepth4.z), HistorySampleSceneDepth4.z, 1), View.PrevScreenToTranslatedWorld).xyz;
-					DistanceToHistoryValue.z = abs(dot(float4(PrevTranslatedHistoryWorldPosition01, -1), PrevTranslatedPrevScenePlane));
-
-					float2 HistoryScreenPosition11 = (HistoryGatherUV11 - HistoryScreenPositionScaleBias.wz) / HistoryScreenPositionScaleBias.xy;
-					float3 PrevTranslatedHistoryWorldPosition11 = mul(float4(GetScreenPositionForProjectionType(HistoryScreenPosition11.xy, HistorySampleSceneDepth4.w), HistorySampleSceneDepth4.w, 1), View.PrevScreenToTranslatedWorld).xyz;
-					DistanceToHistoryValue.w = abs(dot(float4(PrevTranslatedHistoryWorldPosition11, -1), PrevTranslatedPrevScenePlane));
-				#else
-					DistanceToHistoryValue = abs(HistorySampleSceneDepth4 - ReprojectedSceneDepth);
-				#endif
-				}
-
-				const float3 V = normalize(-TranslatedWorldPosition);
-				const float NoV = dot(Material.WorldNormalForPositionBias, V);
-
-				half4 LumenDepthWeights;
-				{
-					float LumenDisocclusionDistanceThreshold = Material.bHasBackfaceDiffuse ? LumenHistoryDistanceThresholdForFoliage : LumenHistoryDistanceThreshold;
-					LumenDisocclusionDistanceThreshold *= lerp(0.5f, 1.5f, RandomScalar);
-				#if EXPAND_HISTORY_DISTANCE_THRESHOLD_FOR_JITTER
 					const float3 V = normalize(-TranslatedWorldPosition);
+					const float NoV = dot(Material.WorldNormalForPositionBias, V);
+
+					// #TODO: try plane depth weighting again?
 					// Raise the threshold at grazing angles to compensate for TAA jitter causing a depth mismatch dependent on the angle
 					// This also introduces some ghosting around characters, needs a better solution
-					LumenDisocclusionDistanceThreshold /= max(0.1, NoV); 
-				#endif
-					LumenDepthWeights = select(DistanceToHistoryValue >= ReprojectedSceneDepth * LumenDisocclusionDistanceThreshold, half(0.0), half(1.0));
+					float ReprojectedSceneDepth = ConvertFromDeviceZ(HistoryScreenPosition.z);
+					float LumenDisocclusionDistanceThreshold = Material.bHasBackfaceDiffuse ? LumenHistoryDistanceThresholdForFoliage : LumenHistoryDistanceThreshold;
+					LumenDisocclusionDistanceThreshold *= lerp(0.5f, 1.5f, RandomScalar);
+
+					float LumenDepthTreshold = ReprojectedSceneDepth * LumenDisocclusionDistanceThreshold / max(0.1, NoV);
+					float MegaLightsDepthTreshold = ReprojectedSceneDepth * MegaLightsHistoryDistanceThreshold / max(0.1, NoV);
+
+					#if REPROJECT_MEGALIGHTS
+					{
+						// MegaLights needs a bicubic filter
+						float3 HistorySampleSceneDepthQuad0 = ConvertFromDeviceZ4(DepthHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad0).wzxy).yzw;
+						float3 HistorySampleSceneDepthQuad1 = ConvertFromDeviceZ4(DepthHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad1).wzxy).xzw;
+						float3 HistorySampleSceneDepthQuad2 = ConvertFromDeviceZ4(DepthHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad2).wzxy).xyw;
+						float3 HistorySampleSceneDepthQuad3 = ConvertFromDeviceZ4(DepthHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad3).wzxy).xyz;
+
+						LumenTaps.SetBilinear(bool4(
+							abs(HistorySampleSceneDepthQuad0.z - ReprojectedSceneDepth) < LumenDepthTreshold,
+							abs(HistorySampleSceneDepthQuad1.y - ReprojectedSceneDepth) < LumenDepthTreshold,
+							abs(HistorySampleSceneDepthQuad2.y - ReprojectedSceneDepth) < LumenDepthTreshold,
+							abs(HistorySampleSceneDepthQuad3.x - ReprojectedSceneDepth) < LumenDepthTreshold));
+
+						MegaLightsTaps.SetBicubic(
+							abs(HistorySampleSceneDepthQuad0 - ReprojectedSceneDepth) < MegaLightsDepthTreshold,
+							abs(HistorySampleSceneDepthQuad1 - ReprojectedSceneDepth) < MegaLightsDepthTreshold,
+							abs(HistorySampleSceneDepthQuad2 - ReprojectedSceneDepth) < MegaLightsDepthTreshold,
+							abs(HistorySampleSceneDepthQuad3 - ReprojectedSceneDepth) < MegaLightsDepthTreshold);
+					}
+					#else
+					{
+						// Lumen only uses a bilinear filter
+						float4 HistorySampleSceneDepth4 = ConvertFromDeviceZ4(DepthHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy);
+
+						LumenTaps.SetBilinear(abs(HistorySampleSceneDepth4 - ReprojectedSceneDepth) < LumenDepthTreshold);
+					}
+					#endif
 				}
 
-				half4 MegaLightsDepthWeights = select(DistanceToHistoryValue >= ReprojectedSceneDepth * MegaLightsHistoryDistanceThreshold / max(0.1, NoV), half(0.0), half(1.0));
-
-				// Any history neighbor depth valid bit for GenerateLightSamplesCS
-				MegaLightsPackedPixelData.SetAnyHistoryDepthValid(any(MegaLightsDepthWeights > 0.01));
-
-				half4 HistoryWeights = half4(
-					(1 - HistoryBilinearWeights.y) * (1 - HistoryBilinearWeights.x),
-					(1 - HistoryBilinearWeights.y) * HistoryBilinearWeights.x,
-					HistoryBilinearWeights.y * (1 - HistoryBilinearWeights.x),
-					HistoryBilinearWeights.y * HistoryBilinearWeights.x);
-
-				half4 LumenHistoryWeights = HistoryWeights * LumenDepthWeights;
-				half4 MegaLightsHistoryWeights = HistoryWeights * MegaLightsDepthWeights;
-
+				// Normal test
 				#if HISTORY_REJECT_BASED_ON_NORMAL
 				{
-					// UnpackNormalAndShadingInfo(Texture2DSampleLevel(DiffuseIndirectNormalHistory, GlobalPointClampedSampler, InUV, 0)).Normal
 					float4 NormalR = NormalAndShadingInfoHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
 					float4 NormalG = NormalAndShadingInfoHistory.GatherGreen(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
 					float4 NormalB = NormalAndShadingInfoHistory.GatherBlue(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
@@ -869,32 +980,31 @@ void StochasticLightingTileClassificationMarkCS(
 					const float3 HistoryNormal01 = UnpackNormalAndShadingInfo(float4(NormalR.z, NormalG.z, NormalB.z, 0)).Normal;
 					const float3 HistoryNormal11 = UnpackNormalAndShadingInfo(float4(NormalR.w, NormalG.w, NormalB.w, 0)).Normal;
 
-					const float4 HistoryNormalWeights = select(float4(
-						dot(HistoryNormal00, Material.WorldNormalForPositionBias),
-						dot(HistoryNormal10, Material.WorldNormalForPositionBias),
-						dot(HistoryNormal01, Material.WorldNormalForPositionBias),
-						dot(HistoryNormal11, Material.WorldNormalForPositionBias)) < LumenHistoryNormalCosThreshold, half(0.0), half(1.0));
-
-					LumenHistoryWeights *= HistoryNormalWeights;
+					LumenTaps.TestBilinear(bool4(
+						dot(HistoryNormal00, Material.WorldNormalForPositionBias) >= LumenHistoryNormalCosThreshold,
+						dot(HistoryNormal10, Material.WorldNormalForPositionBias) >= LumenHistoryNormalCosThreshold,
+						dot(HistoryNormal01, Material.WorldNormalForPositionBias) >= LumenHistoryNormalCosThreshold,
+						dot(HistoryNormal11, Material.WorldNormalForPositionBias) >= LumenHistoryNormalCosThreshold));
 				}
 				#endif
 
+				// Material test
+				// For front layer we don't do material based rejection since these checks are not relevant
+				// and on top of that NormalAndShadingInfoHistory is actually the previous frame FrontLayerTranslucency.GBufferA
+				// so the ShadingInfoHistory is not even available.
+				// We use the raw FrontLayerTranslucency.GBufferA as history to be able to check validity (.w > 0) in VSM's GeneratePageFlagsFromPixels.  
+				#if !FRONT_LAYER_TRANSLUCENCY
 				{
-#if FRONT_LAYER_TRANSLUCENCY
-					// For front layer we don't do material based rejection since these checks are not relevant
-					// and on top of that NormalAndShadingInfoHistory is actually the previous frame FrontLayerTranslucency.GBufferA
-					// so the ShadingInfoHistory is not even available.
-					// We use the raw FrontLayerTranslucency.GBufferA as history to be able to check validity (.w > 0) in VSM's GeneratePageFlagsFromPixels.  
-#else
 					const float4 PackedW = NormalAndShadingInfoHistory.GatherAlpha(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
 
 					// Reject based on the foliage material flag (bHasBackfaceDiffuse)
-					const bool4 bHasBackfaceDiffuse = bool4(
+					const bool4 bHasBackfaceDiffuse4 = bool4(
 						UnpackNormalAndShadingInfo(float4(0, 0, 0, PackedW.x)).bHasBackfaceDiffuse,
 						UnpackNormalAndShadingInfo(float4(0, 0, 0, PackedW.y)).bHasBackfaceDiffuse,
 						UnpackNormalAndShadingInfo(float4(0, 0, 0, PackedW.z)).bHasBackfaceDiffuse,
 						UnpackNormalAndShadingInfo(float4(0, 0, 0, PackedW.w)).bHasBackfaceDiffuse);
-					LumenHistoryWeights *= select(Material.bHasBackfaceDiffuse.xxxx == bHasBackfaceDiffuse, half(1.0), half(0.0));
+
+					LumenTaps.TestBilinear(Material.bHasBackfaceDiffuse.xxxx == bHasBackfaceDiffuse4);
 
 					// If shading info history is available, used it to only fetch compatible pixels.
 					// For now only hair pixel are filtered out as their shading model is too different from the others
@@ -903,33 +1013,64 @@ void StochasticLightingTileClassificationMarkCS(
 						UnpackNormalAndShadingInfo(float4(0, 0, 0, PackedW.y)).bIsHair,
 						UnpackNormalAndShadingInfo(float4(0, 0, 0, PackedW.z)).bIsHair,
 						UnpackNormalAndShadingInfo(float4(0, 0, 0, PackedW.w)).bIsHair);
-					MegaLightsHistoryWeights *= select(Material.bIsHair.xxxx == bIsHair4, half(1.0), half(0.0));
-#endif
 
-				#if REPROJECT_MEGALIGHTS
-					// History might have invalid lighting pixels. Only use history lighting if it has valid data.
-					half4 FramesAccumulatedHistory4 = MegaLightsNumFramesAccumulatedHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
-					MegaLightsHistoryWeights = select(FramesAccumulatedHistory4 > 0.0, MegaLightsHistoryWeights, 0.0);
-
-					// Use Closure count as discriminent to avoid reusing history data of pixels with different material topology
-					// Concretely, this removes haloing artifact at materials' boundary
-					#if USE_CLOSURECOUNT_HISTORY_REJECTION
-					const uint4 PackedClosureCount = ClosureHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
-					MegaLightsHistoryWeights *= select(Material.ClosureCount == PackedClosureCount, half(1.0), half(0.0));
-					#endif
-				#endif
+					// Cheaper bilinear test is fine here as a bit wrong samples on a bicubic filter edges don't cause large artifacts
+					MegaLightsTaps.TestBilinear(Material.bIsHair.xxxx == bIsHair4.x);
 				}
+				#endif
+
+                // History might have invalid lighting pixels. Only use history lighting if it has valid data.
+                #if REPROJECT_MEGALIGHTS
+                {
+					float3 HistoryFramesAccumulatedQuad0 = MegaLightsNumFramesAccumulatedHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad0).wzxy.yzw;
+					float3 HistoryFramesAccumulatedQuad1 = MegaLightsNumFramesAccumulatedHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad1).wzxy.xzw;
+					float3 HistoryFramesAccumulatedQuad2 = MegaLightsNumFramesAccumulatedHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad2).wzxy.xyw;
+					float3 HistoryFramesAccumulatedQuad3 = MegaLightsNumFramesAccumulatedHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad3).wzxy.xyz;
+
+					MegaLightsTaps.TestBicubic(
+						HistoryFramesAccumulatedQuad0 > 0.0f,
+						HistoryFramesAccumulatedQuad1 > 0.0f,
+						HistoryFramesAccumulatedQuad2 > 0.0f,
+						HistoryFramesAccumulatedQuad3 > 0.0f);
+				}
+				#endif
+
+				// Use Closure count as discriminant to avoid reusing history data of pixels with different material topology
+				// Concretely, this removes haloing artifact at materials' boundary
+				#if REPROJECT_MEGALIGHTS && USE_CLOSURECOUNT_HISTORY_REJECTION
+				{
+					const uint4 PackedClosureCount = ClosureHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
+					MegaLightsTaps.TestBilinear(Material.ClosureCount == PackedClosureCount);
+				}
+				#endif
 
 				#if PERMUTATION_OVERFLOW_TILE
 				{
 					const uint4 PackedClosureCount = ClosureHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
-					LumenHistoryWeights *= select(Coord.ClosureIndex < PackedClosureCount, half(1.0), half(0.0));
+					LumenTaps.TestBilinear(Coord.ClosureIndex < PackedClosureCount);
 				}
 				#endif
 
-				// History neighbor valid mask for ScreenProbeTemporalReprojectionCS and DenoiserTemporalCS
-				LumenPackedPixelData.SetHistorySampleValidity(LumenHistoryWeights > 0.01);
-				MegaLightsPackedPixelData.SetHistorySampleValidity(MegaLightsHistoryWeights > 0.01);
+				MegaLightsPackedPixelData.SetBicubicFootprintValid(MegaLightsTaps.IsBicubicValid());
+
+				// Output a 2x2 bilinear history mask for ScreenProbeTemporalReprojectionCS and DenoiserTemporalCS
+				{
+					bool4 LumenTapValid4 = LumenTaps.GetBilinear();
+					bool4 MegaLigthsTapValid4 = MegaLightsTaps.GetBilinear();
+
+					// Don't interpolate from low quality history taps, as this this overweight those taps after weight renormalization and cause artifacts
+					half4 HistoryWeights = half4(
+						(1 - HistoryBilinearWeights.y) * (1 - HistoryBilinearWeights.x),
+						(1 - HistoryBilinearWeights.y) * HistoryBilinearWeights.x,
+						HistoryBilinearWeights.y * (1 - HistoryBilinearWeights.x),
+						HistoryBilinearWeights.y * HistoryBilinearWeights.x);
+
+					LumenTapValid4 = and(LumenTapValid4, HistoryWeights > 0.01);
+					MegaLigthsTapValid4 = and(MegaLigthsTapValid4, HistoryWeights > 0.01);
+
+					LumenPackedPixelData.SetHistorySampleValidity(LumenTapValid4);
+					MegaLightsPackedPixelData.SetHistorySampleValidity(MegaLigthsTapValid4);
+				}
 			}
 		}
 

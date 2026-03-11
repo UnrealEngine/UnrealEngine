@@ -332,7 +332,7 @@ void GenerateLightSamplesCS(
 					FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
 					uint EncodedHistoryScreenCoord = EncodedHistoryScreenCoordTexture[ScreenCoord];
 
-					bHasValidHistory = PackedPixelData.AnyHistoryDepthValid();
+					bHasValidHistory = PackedPixelData.AnyHistoryValid();
 
 					float4 Decoded = DecodeHistoryScreenCoord(EncodedHistoryScreenCoord, HistoryScreenCoordDecodeShift, HistorySubPixelGridSizeAndInvSize.zw);
 					PrevScreenCoord = uint2(Decoded.xy);

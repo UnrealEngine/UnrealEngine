@@ -14,7 +14,6 @@
 #include "MegaLights.ush"
 #include "MegaLightsMaterial.ush"
 #include "MegaLightsTileClassification.ush"
-#include "../Lumen/LumenReflectionDenoiserCommon.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 
 Texture2D<uint> MegaLightsTileBitmask;

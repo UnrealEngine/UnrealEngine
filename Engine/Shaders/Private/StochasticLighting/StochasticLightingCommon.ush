@@ -170,12 +170,12 @@ struct FMegaLightsPackedPixelData
 		return (Packed & (1u << 6)) != 0;
 	}
 
-	void SetAnyHistoryDepthValid(bool bAnyValid)
+	void SetBicubicFootprintValid(bool bAnyValid)
 	{
 		Packed |= bAnyValid ? 1u << 7 : 0;
 	}
 
-	bool AnyHistoryDepthValid()
+	bool IsBicubicFootprintValid()
 	{
 		return (Packed & (1u << 7)) != 0;
 	}
@@ -185,3 +185,46 @@ struct FMegaLightsPackedPixelData
 		return Packed != MEGALIGHTS_INVALID_PACKED_PIXEL_DATA;
 	}
 };
+
+// Float R11G11B10 max
+#define INVALID_LIGHTING half3(65024.0, 65024.0, 64512.0)
+
+bool IsLightingValid(half3 V)
+{
+	return !all(V == INVALID_LIGHTING);
+}
+
+half3 LumenRGBToYCoCg(half3 RGB)
+{
+	half Y  = dot(RGB, half3( 0.25, 0.5, 0.25));
+	half Co = dot(RGB, half3( 0.5, 0, -0.5));
+	half Cg = dot(RGB, half3(-0.25, 0.5, -0.25));
+	
+	half3 YCoCg = half3(Y, Co, Cg);
+	return YCoCg;
+}
+
+half3 LumenYCoCgToRGB(half3 YCoCg)
+{
+	half Y  = YCoCg.x;
+	half Co = YCoCg.y;
+	half Cg = YCoCg.z;
+
+	half R = Y + Co - Cg;
+	half G = Y + Cg;
+	half B = Y - Co - Cg;
+
+	half3 RGB = half3(R, G, B);
+	return RGB;
+}
+
+// Packing into an UNorm float
+half PackNumFramesAccumulated(half X)
+{
+	return X / 32.0;
+}
+
+half UnpackNumFramesAccumulated(half X)
+{
+	return X * 32.0;
+}

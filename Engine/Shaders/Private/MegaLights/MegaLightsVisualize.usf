@@ -7,8 +7,8 @@
 #include "../StochasticLighting/StochasticLightingVisualize.ush"
 #include "../Visualization.ush"
 #include "../Lumen/LumenTracingCommon.ush"
-#include "../Lumen/LumenReflectionDenoiserCommon.ush"
 #include "../ReflectionEnvironmentShared.ush"
+#include "../StochasticLighting/StochasticLightingCommon.ush"
 
 uint VisualizeMode;
 uint2 InputViewSize;

@@ -361,7 +361,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 
 		NumFramesAccumulated = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, PF_R8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("MegaLights.NumFramesAccumulated"));
+			InputType == EMegaLightsInput::FrontLayerTranslucency ? TEXT("MegaLights.FrontLayer.NumFramesAccumulated") : TEXT("MegaLights.NumFramesAccumulated"));
 
 		if (bDebug || bVisualize)
 		{

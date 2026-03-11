@@ -14,8 +14,8 @@
 #include "MegaLights.ush"
 #include "MegaLightsMaterial.ush"
 #include "MegaLightsTileClassification.ush"
-#include "../Lumen/LumenReflectionDenoiserCommon.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
+#include "../TextureSampling.ush"
 
 #ifdef DenoiserTemporalCS
 
@@ -322,17 +322,40 @@ void DenoiserTemporalCS(
 					bool bAnyHistoryNeighborValid = true;
 					if (bAnyHistoryNeighborValid)
 					{
-						half3 DiffuseLightingHistory = 0.0;
-						DiffuseLightingHistory.x = dot(DiffuseLightingHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
-						DiffuseLightingHistory.y = dot(DiffuseLightingHistoryTexture.GatherGreen(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
-						DiffuseLightingHistory.z = dot(DiffuseLightingHistoryTexture.GatherBlue(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
-						DiffuseLightingHistory = DiffuseLightingHistory / dot(HistoryWeights, half(1.0));
+						half3 DiffuseLightingHistory = 0.0f;
+						half3 SpecularLightingHistory = 0.0f;
 
-						half3 SpecularLightingHistory = 0.0;
-						SpecularLightingHistory.x = dot(SpecularLightingHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
-						SpecularLightingHistory.y = dot(SpecularLightingHistoryTexture.GatherGreen(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
-						SpecularLightingHistory.z = dot(SpecularLightingHistoryTexture.GatherBlue(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
-						SpecularLightingHistory = SpecularLightingHistory / dot(HistoryWeights, half(1.0));
+						if (PackedPixelData.IsBicubicFootprintValid())
+						{
+							float2 HistoryUV = (HistoryScreenCoord + 0.5f + HistoryBilinearWeights) * View.BufferSizeAndInvSize.zw;
+							FCatmullRomSamples Samples = GetBicubic2DCatmullRomSamples(HistoryUV, HistoryBufferSizeAndInvSize.xy, HistoryBufferSizeAndInvSize.zw);
+
+							DiffuseLightingHistory = 0.0f;
+							for (uint SampleIndex = 0; SampleIndex < Samples.Count; ++SampleIndex)
+							{
+								DiffuseLightingHistory += DiffuseLightingHistoryTexture.SampleLevel(GlobalBilinearClampedSampler, Samples.UV[SampleIndex], 0) * Samples.Weight[SampleIndex];
+							}
+							DiffuseLightingHistory *= Samples.FinalMultiplier;
+
+							SpecularLightingHistory = 0.0f;
+							for (uint SampleIndex = 0; SampleIndex < Samples.Count; ++SampleIndex)
+							{
+								SpecularLightingHistory += SpecularLightingHistoryTexture.SampleLevel(GlobalBilinearClampedSampler, Samples.UV[SampleIndex], 0) * Samples.Weight[SampleIndex];
+							}
+							SpecularLightingHistory *= Samples.FinalMultiplier;
+						}	
+						else
+						{
+							DiffuseLightingHistory.x = dot(DiffuseLightingHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
+							DiffuseLightingHistory.y = dot(DiffuseLightingHistoryTexture.GatherGreen(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
+							DiffuseLightingHistory.z = dot(DiffuseLightingHistoryTexture.GatherBlue(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
+							DiffuseLightingHistory = DiffuseLightingHistory / dot(HistoryWeights, half(1.0));
+
+							SpecularLightingHistory.x = dot(SpecularLightingHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
+							SpecularLightingHistory.y = dot(SpecularLightingHistoryTexture.GatherGreen(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
+							SpecularLightingHistory.z = dot(SpecularLightingHistoryTexture.GatherBlue(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
+							SpecularLightingHistory = SpecularLightingHistory / dot(HistoryWeights, half(1.0));
+						}
 
 						half4 LightingMomentsHistory = 0.0;
 						LightingMomentsHistory.x = dot(LightingMomentsHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);

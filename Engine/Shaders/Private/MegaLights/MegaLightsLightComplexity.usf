@@ -458,7 +458,7 @@ void MegaLightsSortLightsForDisplayCS(
 		FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
 		uint EncodedHistoryScreenCoord = EncodedHistoryScreenCoordTexture[ScreenCoord];
 
-		bool bHasValidHistory = PackedPixelData.AnyHistoryDepthValid();
+		bool bHasValidHistory = PackedPixelData.AnyHistoryValid();
 
 		uint2 VisTileCoord00;
 		float2 BilinearDistance;

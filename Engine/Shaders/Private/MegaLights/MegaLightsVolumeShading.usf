@@ -6,7 +6,6 @@
 #include "../ComputeShaderUtils.ush"
 #include "MegaLights.ush"
 #include "MegaLightsVolume.ush"
-#include "../Lumen/LumenReflectionDenoiserCommon.ush"
 #include "../StochasticLighting/StochasticLightingUpsample.ush"
 
 float VolumeMinSampleWeight;
