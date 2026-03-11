@@ -26,6 +26,8 @@ static int32 Chaos_SoftBodyCollision_ISPC_ParallelBatchSize = 128;
 FAutoConsoleVariableRef CVarChaosSoftBodyCollisionISPCParallelBatchSize(TEXT("p.Chaos.SoftBodyCollision.ISPC.ParallelBatchSize"), Chaos_SoftBodyCollision_ISPC_ParallelBatchSize, TEXT("Parallel batch size for ISPC"));
 #endif
 
+DECLARE_CYCLE_STAT(TEXT("Chaos PBD Collision Constraint Apply"), STAT_ChaosPBDCollisionConstraintApply, STATGROUP_Chaos);
+
 namespace Chaos::Softs {
 
 	namespace Private
@@ -51,7 +53,7 @@ namespace Chaos::Softs {
 			return true;
 		}
 
-		static void ApplyFriction(FSolverVec3& P, const FSolverVec3& X, const FSolverVec3& NormalWorld, const FSolverReal MaxFrictionCorrection, const FSolverReal Dt, const FSolverVec3& CollisionX, const FSolverVec3& CollisionV, const FSolverVec3& CollisionW, FSolverVec3& ColliderVelocityAtPoint)
+		static void ApplyFrictionAndReturnVelocity(FSolverVec3& P, const FSolverVec3& X, const FSolverVec3& NormalWorld, const FSolverReal MaxFrictionCorrection, const FSolverReal Dt, const FSolverVec3& CollisionX, const FSolverVec3& CollisionV, const FSolverVec3& CollisionW, FSolverVec3& ColliderVelocityAtPoint)
 		{
 			const FSolverVec3 VectorToPoint = P - CollisionX;
 			ColliderVelocityAtPoint = CollisionV + FSolverVec3::CrossProduct(CollisionW, VectorToPoint);
@@ -70,12 +72,150 @@ namespace Chaos::Softs {
 		static void ApplyFriction(FSolverVec3& P, const FSolverVec3& X, const FSolverVec3& NormalWorld, const FSolverReal MaxFrictionCorrection, const FSolverReal Dt, const FSolverVec3& CollisionX, const FSolverVec3& CollisionV, const FSolverVec3& CollisionW)
 		{
 			FSolverVec3 ColliderVelocityAtPoint;
-			ApplyFriction(P, X, NormalWorld, MaxFrictionCorrection, Dt, CollisionX, CollisionV, CollisionW, ColliderVelocityAtPoint);
+			ApplyFrictionAndReturnVelocity(P, X, NormalWorld, MaxFrictionCorrection, Dt, CollisionX, CollisionV, CollisionW, ColliderVelocityAtPoint);
 		}
 
 		// Defined in PerParticlePBDCollisionConstraint.cpp
 		extern void ReflectOneSidedCollision(const FSolverVec3& P, const FSolverVec3& OneSidedPlaneNormal, const FSolverVec3& SplitOrigin, FSolverReal& Penetration, FSolverVec3& ImplicitNormal);
+
+		template<bool bWithFriction>
+		static inline bool ApplySimpleCCD(
+			const FSolverCollisionParticlesRange& CollisionParticlesRange,
+			const int32 CollisionIndex,
+			const FSolverRigidTransform3& LastCollisionTransform,
+			const FSolverVec3& X,
+			const FSolverReal Thickness,
+			[[maybe_unused]] const FSolverReal FrictionCoefficient,
+			[[maybe_unused]] const FSolverReal Dt,
+			FSolverVec3& P,
+			FSolverVec3& NormalWorld,
+			FSolverVec3& ContactWorld,
+			FSolverReal& Penetration)
+		{
+			const FSolverRigidTransform3 Frame(CollisionParticlesRange.GetX(CollisionIndex), CollisionParticlesRange.R(CollisionIndex));
+			const FVec3 StartPoint(LastCollisionTransform.InverseTransformPositionNoScale(X));  // Geometry operates in FReal
+			const FVec3 EndPoint(Frame.InverseTransformPositionNoScale(P));
+
+			const FImplicitObjectPtr& Geometry = CollisionParticlesRange.GetGeometry(CollisionIndex);
+			const Pair<FVec3, bool> PointPair = Geometry->FindClosestIntersection(StartPoint, EndPoint, (FReal)Thickness);
+
+			if (PointPair.Second)
+			{
+				const FSolverVec3 Normal = FSolverVec3(Geometry->Normal(PointPair.First));
+				NormalWorld = Frame.TransformVectorNoScale(Normal);
+				ContactWorld = Frame.TransformPositionNoScale(UE::Math::TVector<FSolverReal>(PointPair.First));
+
+				const FSolverVec3 Direction = ContactWorld - P;
+				Penetration = FMath::Max((FSolverReal)0., FSolverVec3::DotProduct(NormalWorld, Direction)) + (FSolverReal)UE_THRESH_POINT_ON_PLANE;
+
+				P += Penetration * NormalWorld;
+
+				if constexpr (bWithFriction)
+				{
+					// Friction
+					const FSolverVec3 CollisionV = CollisionParticlesRange.V(CollisionIndex);
+					const FSolverVec3 CollisionX = CollisionParticlesRange.X(CollisionIndex);
+					const FSolverVec3 CollisionW = CollisionParticlesRange.W(CollisionIndex);
+					Private::ApplyFriction(P, X, NormalWorld, Penetration * FrictionCoefficient, Dt, CollisionX, CollisionV, CollisionW);
+				}
+				return true;
+			}
+			return false;
+		}
 	}
+
+// Helper function to call ApplySimpleCCD and return data to ISPC
+extern "C" void ApplySimpleCCDNoFriction(
+	const uint8* CollisionParticlesRange,
+	const int32 CollisionIndex,
+	const FSolverRigidTransform3& LastCollisionTransform,
+	const FSolverReal* XSoa,
+	const FSolverReal Thickness,
+	FSolverReal* PSoa,
+	const int32 ProgramCount,
+	const int32 Mask)
+{
+	for (int32 Index = 0; Index < ProgramCount; ++Index)
+	{
+		if (Mask & (1 << Index))
+		{
+			const FSolverVec3 X(
+				XSoa[Index],
+				XSoa[Index + ProgramCount],
+				XSoa[Index + 2 * ProgramCount]);
+			FSolverVec3 P(
+				PSoa[Index],
+				PSoa[Index + ProgramCount],
+				PSoa[Index + 2 * ProgramCount]);
+			constexpr bool bWithFriction = false;
+			FSolverVec3 Normal;
+			FSolverVec3 Contact;
+			FSolverReal Penetration;
+			Private::ApplySimpleCCD<bWithFriction>(
+				*(const FSolverCollisionParticlesRange*)CollisionParticlesRange,
+				CollisionIndex,
+				LastCollisionTransform,
+				X,
+				Thickness,
+				(FSolverReal)0., // No friction, no FrictionCoefficient needed
+				(FSolverReal)0., // No friction, no Dt needed
+				P,
+				Normal,
+				Contact,
+				Penetration);
+			PSoa[Index] = P.X;
+			PSoa[Index + ProgramCount] = P.Y;
+			PSoa[Index + 2 * ProgramCount] = P.Z;
+		}
+	}
+}
+
+extern "C" void ApplySimpleCCDWithFriction(
+	const uint8* CollisionParticlesRange,
+	const int32 CollisionIndex,
+	const FSolverRigidTransform3& LastCollisionTransform,
+	const FSolverReal* XSoa,
+	const FSolverReal Thickness,
+	const FSolverReal FrictionCoefficient,
+	const FSolverReal Dt,
+	FSolverReal* PSoa,
+	const int32 ProgramCount,
+	const int32 Mask)
+{
+	for (int32 Index = 0; Index < ProgramCount; ++Index)
+	{
+		if (Mask & (1 << Index))
+		{
+			const FSolverVec3 X(
+				XSoa[Index],
+				XSoa[Index + ProgramCount],
+				XSoa[Index + 2 * ProgramCount]);
+			FSolverVec3 P(
+				PSoa[Index],
+				PSoa[Index + ProgramCount],
+				PSoa[Index + 2 * ProgramCount]);
+			constexpr bool bWithFriction = true;
+			FSolverVec3 Normal;
+			FSolverVec3 Contact;
+			FSolverReal Penetration;
+			Private::ApplySimpleCCD<bWithFriction>(
+				*(const FSolverCollisionParticlesRange*)CollisionParticlesRange,
+				CollisionIndex,
+				LastCollisionTransform,
+				X,
+				Thickness,
+				FrictionCoefficient,
+				Dt,
+				P,
+				Normal,
+				Contact,
+				Penetration);
+			PSoa[Index] = P.X;
+			PSoa[Index + ProgramCount] = P.Y;
+			PSoa[Index + 2 * ProgramCount] = P.Z;
+		}
+	}
+}
 
 // Helper function to call PhiWithNormal and return data to ISPC
 extern "C" void GetPhiWithNormalCollisionParticleRange(const uint8 * CollisionParticlesRange, const FSolverReal * InV, FSolverReal * Normal, FSolverReal * Phi, const int32 i, const int32 ProgramCount, const int32 Mask)
@@ -125,14 +265,14 @@ void FPBDSoftBodyCollisionConstraintBase::ApplyWithPlanarConstraints(FSolverPart
 			}
 			else
 			{
-				ApplyInternalCCD<true, false>(Particles, Dt, CollisionParticles);
+				ApplyInternalCCD<false, true>(Particles, Dt, CollisionParticles);
 			}
 		}
 		else
 		{
 			if (bLockAndWriteContacts)
 			{
-				ApplyInternalCCD<false, true>(Particles, Dt, CollisionParticles);
+				ApplyInternalCCD<true, false>(Particles, Dt, CollisionParticles);
 			}
 			else
 			{
@@ -334,14 +474,14 @@ void FPBDSoftBodyCollisionConstraintBase::Apply(FSolverParticlesRange& Particles
 			}
 			else
 			{
-				ApplyInternalCCD<true, false>(Particles, Dt, CollisionParticles);
+				ApplyInternalCCD<false, true>(Particles, Dt, CollisionParticles);
 			}
 		}
 		else
 		{
 			if (bLockAndWriteContacts)
 			{
-				ApplyInternalCCD<false, true>(Particles, Dt, CollisionParticles);
+				ApplyInternalCCD<true, false>(Particles, Dt, CollisionParticles);
 			}
 			else
 			{
@@ -422,9 +562,12 @@ void FPBDSoftBodyCollisionConstraintBase::ApplySimpleInternal(FSolverParticlesRa
 			{
 				return;
 			}
+			const FSolverReal InnerCollisionThicknessValue = InnerCollisionThickness.HasWeightMap() ? InnerCollisionThickness[Index] : (FSolverReal)InnerCollisionThickness;
 
 			for (const FSolverCollisionParticlesRange& CollisionParticlesRange : CollisionParticles)
 			{
+				const TConstArrayView<FSolverRigidTransform3> CollisionTransforms = CollisionParticlesRange.GetConstArrayView(LastCollisionTransforms);
+
 				for (int32 CollisionIndex = 0; CollisionIndex < CollisionParticlesRange.GetRangeSize(); ++CollisionIndex)
 				{
 					const FImplicitObjectPtr& Geometry = CollisionParticlesRange.GetGeometry(CollisionIndex);
@@ -439,7 +582,8 @@ void FPBDSoftBodyCollisionConstraintBase::ApplySimpleInternal(FSolverParticlesRa
 					FVec3 ImplicitNormalReal;
 					const FSolverReal Phi = (FSolverReal)Geometry->PhiWithNormal(RigidSpacePosition, ImplicitNormalReal);
 					FSolverVec3 ImplicitNormal(ImplicitNormalReal);
-					FSolverReal Penetration = SoftBodyCollisionThickness + CollisionThickness - Phi;
+					const FSolverReal Thickness = SoftBodyCollisionThickness + CollisionThickness;
+					FSolverReal Penetration = Thickness - Phi;
 					if (Penetration > (FSolverReal)0.)
 					{
 						// Split capsules always push out in the OneSidedPlaneNormal direction.
@@ -450,6 +594,36 @@ void FPBDSoftBodyCollisionConstraintBase::ApplySimpleInternal(FSolverParticlesRa
 							{
 								Private::ReflectOneSidedCollision(FSolverVec3(RigidSpacePosition), Capsule.GetOneSidedPlaneNormalf(), Capsule.GetOriginf(), Penetration, ImplicitNormal);
 							}
+						}
+
+						// Fallback to CCD when the penetration is deep enough to cause large projection errors
+						if (InnerCollisionThicknessValue > (FSolverReal)0. && Penetration > InnerCollisionThicknessValue)
+						{
+							FSolverVec3 NormalWorld;
+							FSolverVec3 ContactWorld;
+							if (Private::ApplySimpleCCD<bWithFriction>(
+								CollisionParticlesRange,
+								CollisionIndex,
+								CollisionTransforms[CollisionIndex],
+								X[Index],
+								Thickness,
+								FrictionCoefficient,
+								Dt,
+								PAndInvM[Index].P,
+								NormalWorld,
+								ContactWorld,
+								Penetration))
+							{
+								if constexpr (bLockAndWriteContacts)
+								{
+									FScopeLock Lock(&DebugMutex);
+									CollisionParticlesRange.GetArrayView(*CollisionParticleCollided)[CollisionIndex] = true;
+									Contacts->Emplace(ContactWorld);
+									Normals->Emplace(NormalWorld);
+									Phis->Emplace(Penetration);
+								}
+							}
+							continue;
 						}
 
 						const FSolverVec3 NormalWorld = Frame.TransformVector(ImplicitNormal);
@@ -475,7 +649,16 @@ void FPBDSoftBodyCollisionConstraintBase::ApplySimpleInternal(FSolverParticlesRa
 						if constexpr (bWithFriction)
 						{
 							FSolverVec3 ColliderVelocityAtPoint;
-							Private::ApplyFriction(PAndInvM[Index].P, X[Index], NormalWorld, Penetration * FrictionCoefficient, Dt, CollisionParticlesRange.X(CollisionIndex), CollisionParticlesRange.W(CollisionIndex), ColliderVelocityAtPoint);
+							Private::ApplyFrictionAndReturnVelocity(
+								PAndInvM[Index].P,
+								X[Index],
+								NormalWorld,
+								Penetration * FrictionCoefficient,
+								Dt,
+								CollisionParticlesRange.X(CollisionIndex),
+								CollisionParticlesRange.V(CollisionIndex),
+								CollisionParticlesRange.W(CollisionIndex),
+								ColliderVelocityAtPoint);
 
 							if constexpr (bGeneratePlanarConstraints)
 							{
@@ -567,11 +750,11 @@ void FPBDSoftBodyCollisionConstraintBase::ApplyComplexInternal(FSolverParticlesR
 								if (ColliderBoneData->MappedBoneIndices.IsValidIndex(StrongestBone))
 								{
 									const int32 MappedIndex = ColliderBoneData->MappedBoneIndices[StrongestBone];
-									Private::ApplyFriction(PAndInvM[Index].P, X[Index], NormalWorld, Penetration * FrictionCoefficient, Dt, ColliderBoneData->X[MappedIndex], ColliderBoneData->V[MappedIndex], ColliderBoneData->W[MappedIndex], ColliderVelocityAtPoint);
+									Private::ApplyFrictionAndReturnVelocity(PAndInvM[Index].P, X[Index], NormalWorld, Penetration * FrictionCoefficient, Dt, ColliderBoneData->X[MappedIndex], ColliderBoneData->V[MappedIndex], ColliderBoneData->W[MappedIndex], ColliderVelocityAtPoint);
 								}
 								else
 								{
-									Private::ApplyFriction(PAndInvM[Index].P, X[Index], NormalWorld, Penetration * FrictionCoefficient, Dt, CollisionX, CollisionV, CollisionW, ColliderVelocityAtPoint);
+									Private::ApplyFrictionAndReturnVelocity(PAndInvM[Index].P, X[Index], NormalWorld, Penetration * FrictionCoefficient, Dt, CollisionX, CollisionV, CollisionW, ColliderVelocityAtPoint);
 								}
 
 								if constexpr (bGeneratePlanarConstraints)
@@ -634,7 +817,7 @@ void FPBDSoftBodyCollisionConstraintBase::ApplyComplexInternal(FSolverParticlesR
 								}
 
 								FSolverVec3 ColliderVelocityAtPoint;
-								Private::ApplyFriction(PAndInvM[Index].P, X[Index], NormalWorld, Penetration * FrictionCoefficient, Dt, CollisionX, CollisionV, CollisionW, ColliderVelocityAtPoint);
+								Private::ApplyFrictionAndReturnVelocity(PAndInvM[Index].P, X[Index], NormalWorld, Penetration * FrictionCoefficient, Dt, CollisionX, CollisionV, CollisionW, ColliderVelocityAtPoint);
 
 								if (bGeneratePlanarConstraints)
 								{
@@ -868,6 +1051,7 @@ void FPBDSoftBodyCollisionConstraintBase::ApplySimpleInternalISPC(FSolverParticl
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPBDSoftBodyCollisionConstraint_ApplySimpleInternalISPC);
+	SCOPE_CYCLE_COUNTER(STAT_ChaosPBDCollisionConstraintApply);
 
 	check(bRealTypeCompatibleWithISPC);
 
@@ -933,6 +1117,10 @@ void FPBDSoftBodyCollisionConstraintBase::ApplySimpleInternalISPC(FSolverParticl
 				}
 				else
 				{
+					const bool bHasInnerCollisionThickness = (InnerCollisionThickness.GetWeightedValue() != FSolverVec2::ZeroVector);
+					const bool bHasInnerCollisionThicknessWeightMap = bHasInnerCollisionThickness && InnerCollisionThickness.HasWeightMap();
+
+					const TConstArrayView<FSolverRigidTransform3> CollisionTransforms = CollisionParticlesRange.GetConstArrayView(LastCollisionTransforms);
 					if (bWithFriction)
 					{
 						ispc::ApplyPerParticleSimpleCollisionFastFriction(
@@ -942,8 +1130,11 @@ void FPBDSoftBodyCollisionConstraintBase::ApplySimpleInternalISPC(FSolverParticl
 							(const ispc::FVector3f*)CollisionParticlesRange.XArray().GetData(),
 							(const ispc::FVector3f*)CollisionParticlesRange.GetW().GetData(),
 							(const ispc::FVector4f*)CollisionParticlesRange.GetR().GetData(),
+							(const ispc::FTransform3f*)CollisionTransforms.GetData(),
 							FrictionCoefficient,
 							SoftBodyCollisionThickness + CollisionThickness,
+							bHasInnerCollisionThickness ? InnerCollisionThickness.GetTable().GetData() : nullptr,
+							bHasInnerCollisionThicknessWeightMap ? InnerCollisionThickness.GetIndices().GetData() : nullptr,
 							(const uint8*)&CollisionParticlesRange,
 							(const uint8*)CollisionParticlesRange.GetAllGeometry().GetData(),
 							sizeof(FImplicitObject),
@@ -961,7 +1152,10 @@ void FPBDSoftBodyCollisionConstraintBase::ApplySimpleInternalISPC(FSolverParticl
 							(const ispc::FVector3f*)Particles.XArray().GetData(),
 							(const ispc::FVector3f*)CollisionParticlesRange.XArray().GetData(),
 							(const ispc::FVector4f*)CollisionParticlesRange.GetR().GetData(),
+							(const ispc::FTransform3f*)CollisionTransforms.GetData(),
 							SoftBodyCollisionThickness + CollisionThickness,
+							bHasInnerCollisionThickness ? InnerCollisionThickness.GetTable().GetData() : nullptr,
+							bHasInnerCollisionThicknessWeightMap ? InnerCollisionThickness.GetIndices().GetData() : nullptr,
 							(const uint8*)&CollisionParticlesRange,
 							(const uint8*)CollisionParticlesRange.GetAllGeometry().GetData(),
 							sizeof(FImplicitObject),
@@ -1273,6 +1467,53 @@ void FPBDSoftBodyCollisionConstraintBase::UpdateLinearSystem(const FSolverPartic
 			LinearSystem.AddSymmetricForceDerivative(Particles, &DfDx, nullptr, Index, Index, Dt);
 		}
 	});
+}
+
+FPBDSoftBodyCollisionConstraint::FPBDSoftBodyCollisionConstraint(
+	const TArray<FSolverRigidTransform3>& InLastCollisionTransforms,
+	const FCollectionPropertyConstFacade& PropertyCollection,
+	FSolverReal InMeshScale,
+	TArray<bool>* InCollisionParticleCollided,
+	TArray<FSolverVec3>* InContacts,
+	TArray<FSolverVec3>* InNormals,
+	TArray<FSolverReal>* InPhis,
+	const TMap<FParticleRangeIndex, FPBDComplexColliderBoneData>& InComplexBoneData,
+	const TMap<FString, TConstArrayView<float>>& WeightMaps)
+	: Base(InLastCollisionTransforms,
+		InMeshScale* GetCollisionThickness(PropertyCollection, DefaultCollisionThickness),
+		GetFrictionCoefficient(PropertyCollection, DefaultFrictionCoefficient),
+		GetUseCCD(PropertyCollection, false),
+		GetProximityStiffness(PropertyCollection, DefaultProximityStiffness),
+		InCollisionParticleCollided, InContacts, InNormals, InPhis,
+		GetSoftBodyCollisionThickness(PropertyCollection, DefaultSoftBodyCollisionThickness),
+		GetEnableSimpleColliders(PropertyCollection, true),
+		GetEnableComplexColliders(PropertyCollection, true),
+		GetUsePlanarConstraintForSimpleColliders(PropertyCollection, bDefaultUsePlanarConstraintForSimpleColliders),
+		GetUsePlanarConstraintForComplexColliders(PropertyCollection, bDefaultUsePlanarConstraintForComplexColliders),
+		InComplexBoneData)
+	, MeshScale(InMeshScale)
+	, CollisionThicknessIndex(PropertyCollection)
+	, SoftBodyCollisionThicknessIndex(PropertyCollection)
+	, FrictionCoefficientIndex(PropertyCollection)
+	, UseCCDIndex(PropertyCollection)
+	, ProximityStiffnessIndex(PropertyCollection)
+	, EnableSimpleCollidersIndex(PropertyCollection)
+	, UsePlanarConstraintForSimpleCollidersIndex(PropertyCollection)
+	, EnableComplexCollidersIndex(PropertyCollection)
+	, UsePlanarConstraintForComplexCollidersIndex(PropertyCollection)
+{
+	// Initialize the base class InnerCollisionThickness map
+	const FSolverVec2 WeightedValue(GetWeightedFloatInnerCollisionThickness(PropertyCollection, FSolverVec2::ZeroVector));
+	if (WeightedValue.X > (FSolverReal)0. || WeightedValue.Y > (FSolverReal)0.)
+	{
+		const FString WeighMapString = GetInnerCollisionThicknessString(PropertyCollection, InnerCollisionThicknessName.ToString());
+		const TConstArrayView<FRealSingle>& WeightMap = WeightMaps.FindRef(WeighMapString);
+		InnerCollisionThickness = FPBDWeightMap(
+			WeightedValue * MeshScale,
+			WeightMap,
+			WeightMap.Num());
+		InnerCollisionThickness.ApplyValues();
+	}
 }
 
 void FPBDSoftBodyCollisionConstraint::SetProperties(const FCollectionPropertyConstFacade& PropertyCollection)

@@ -16,12 +16,17 @@ FChaosClothAssetSimulationCollisionConfigNode::FChaosClothAssetSimulationCollisi
 	RegisterInputConnection(&ClothCollisionThicknessImported.WeightMap)
 		.SetCanHidePin(true)
 		.SetPinIsHidden(true);
+	RegisterInputConnection(&InnerCollisionThickness.WeightMap)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FChaosClothAssetSimulationCollisionConfigNode::AddProperties(FPropertyHelper& PropertyHelper) const
 {
 	PropertyHelper.SetPropertyBool(this, &bUseCCD);
+	PropertyHelper.SetPropertyWeighted(this, &InnerCollisionThickness);
+
 	PropertyHelper.SetProperty(this, &ProximityStiffness);
 	
 	PropertyHelper.SetFabricProperty(FName(TEXT("CollisionThickness")), CollisionThicknessImported,

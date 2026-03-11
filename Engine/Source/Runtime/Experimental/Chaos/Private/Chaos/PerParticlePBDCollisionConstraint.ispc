@@ -722,6 +722,28 @@ static inline void ApplyFriction(FVector3f& P, const FVector3f& X, const FVector
 	ApplyFriction(P, X, NormalWorld, MaxFrictionCorrection, Dt, CollisionX, CollisionV, CollisionW, ColliderVelocityAtPoint);
 }
 
+extern "C" unmasked void ApplySimpleCCDNoFriction(
+	const uniform uint8* uniform CollisionParticlesRange,
+	const uniform int CollisionIndex,
+	const uniform FTransform3f& LastCollisionTransform,
+	const uniform float* uniform X,
+	const uniform float uniform Thickness,
+	uniform float* uniform P,
+	const uniform int ProgramCount, 
+	const uniform int Mask);
+
+extern "C" unmasked void ApplySimpleCCDWithFriction(
+	const uniform uint8* uniform CollisionParticlesRange,
+	const uniform int CollisionIndex,
+	const uniform FTransform3f& LastCollisionTransform,
+	const uniform float* uniform X,
+	const uniform float uniform Thickness,
+	const uniform float uniform FrictionCoefficient,
+	const uniform float Dt,
+	uniform float* uniform P,
+	const uniform int ProgramCount, 
+	const uniform int Mask);
+
 extern "C" unmasked void GetPhiWithNormal(const uniform uint8 *uniform CollisionParticles, const uniform float *uniform V, uniform float *uniform Normal, uniform float *uniform Phi, const uniform int i, const uniform int ProgramCount, const uniform int Mask);
 extern "C" unmasked void GetPhiWithNormalCollisionParticleRange(const uniform uint8 *uniform CollisionParticlesRange, const uniform float *uniform V, uniform float *uniform Normal, uniform float *uniform Phi, const uniform int i, const uniform int ProgramCount, const uniform int Mask);
 
@@ -933,8 +955,11 @@ export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f Partic
 													const uniform FVector3f CollisionX[],
 													const uniform FVector3f CollisionW[],
 													const uniform FVector4f CollisionR[],
+													const uniform FTransform3f LastCollisionTransforms[],
 													const uniform float PerGroupFriction,
 													const uniform float PerGroupThickness,
+													const uniform float *uniform InnerThicknessTable,
+													const uniform uint8 *uniform InnerThicknessIndices,
 													const uniform uint8 *uniform CollisionParticlesRange,
 													const uniform uint8 *uniform Geometry,
 													const uniform int SizeofFImplicitObject,
@@ -945,64 +970,252 @@ export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f Partic
 													const uniform int OuterParticleBatchBegin,
 													const uniform int OuterParticleBatchEnd)
 {
-	foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+	const uniform bool bHasInnerThickness = (InnerThicknessTable != NULL);
+	if(bHasInnerThickness)
 	{
-		const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
-		varying FVector3f P;
-		varying float IM;
-		UnzipPandInvM(PandInvM, P, IM);
-
-		if(all(IM == 0))
+		const uniform bool bHasInnerThicknessWeighmap = (InnerThicknessIndices != NULL);
+		if(bHasInnerThicknessWeighmap)
 		{
-			continue;
+			foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+			{
+				const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+				varying FVector3f P;
+				varying float IM;
+				UnzipPandInvM(PandInvM, P, IM);
+
+				if(all(IM == 0))
+				{
+					continue;
+				}
+
+				varying uint8 InnerThicknessIndex = InnerThicknessIndices[Index];
+				#pragma ignore warning(perf)
+				varying float InnerThickness = InnerThicknessTable[InnerThicknessIndex];
+
+				for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
+				{
+					const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
+					const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
+					const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
+					const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
+
+					if(!IsSimpleCollider(Type))
+					{
+						continue;
+					}
+
+					// InverseTransformPosition. Can skip Scale calculation because it is 1 for xyz.
+					const FVector3f TranslatedVec = P - CollisionX[i];
+					const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
+					const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
+					FVector3f Normal;
+					float Penetration;
+			
+					uniform int IMMask = 0;
+					if(IM != 0)
+					{
+						IMMask = lanemask();
+					}
+
+					if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+					{
+						const uniform int Mask = IMMask & lanemask();
+						if(Mask != 0)  // Do not call c++ when there is no work to do
+						{
+							float Phi = 0.f;
+							GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, Mask);
+							Penetration = PerGroupThickness - Phi;
+						}
+					}
+
+					const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
+
+					if(Penetration > InnerThickness)
+					{
+						const uniform int Mask = IMMask & lanemask();
+						if (Mask != 0)  // Do not call c++ when there is no work to do
+						{
+							ApplySimpleCCDWithFriction(
+								CollisionParticlesRange,
+								i,
+								LastCollisionTransforms[i],
+								(uniform float* uniform)&X,
+								PerGroupThickness,
+								PerGroupFriction,
+								Dt,
+								(uniform float *uniform)&P,
+								programCount,
+								Mask);
+						}
+					}
+					else if(Penetration > 0.0f)
+					{
+						// TransformVector. Scale is 1 so that part can be removed.
+						const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR[i], Normal);
+						P = P + (Penetration * NormalWorld);
+
+						ApplyFriction(P, X, NormalWorld, Penetration * PerGroupFriction, Dt, CollisionX[i], CollisionV[i], CollisionW[i]);
+					}
+				}
+
+				if(IM != 0)
+				{
+					VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
+				}
+			}
 		}
-
-		for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
+		else  // No weight map
 		{
-			const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
-			const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
-			const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
-			const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
+			uniform float InnerThickness = InnerThicknessTable[0];
 
-			if(!IsSimpleCollider(Type))
+			foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+			{
+				const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+				varying FVector3f P;
+				varying float IM;
+				UnzipPandInvM(PandInvM, P, IM);
+
+				if(all(IM == 0))
+				{
+					continue;
+				}
+
+				for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
+				{
+					const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
+					const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
+					const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
+					const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
+
+					if(!IsSimpleCollider(Type))
+					{
+						continue;
+					}
+
+					// InverseTransformPosition. Can skip Scale calculation because it is 1 for xyz.
+					const FVector3f TranslatedVec = P - CollisionX[i];
+					const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
+					const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
+					FVector3f Normal;
+					float Penetration;
+			
+					uniform int IMMask = 0;
+					if(IM != 0)
+					{
+						IMMask = lanemask();
+					}
+
+					if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+					{
+						const uniform int Mask = IMMask & lanemask();
+						if(Mask != 0)  // Do not call c++ when there is no work to do
+						{
+							float Phi = 0.f;
+							GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, Mask);
+							Penetration = PerGroupThickness - Phi;
+						}
+					}
+
+					const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
+
+					if(Penetration > InnerThickness)
+					{
+						const uniform int Mask = IMMask & lanemask();
+						if (Mask != 0)  // Do not call c++ when there is no work to do
+						{
+							ApplySimpleCCDWithFriction(
+								CollisionParticlesRange,
+								i,
+								LastCollisionTransforms[i],
+								(uniform float* uniform)&X,
+								PerGroupThickness,
+								PerGroupFriction,
+								Dt,
+								(uniform float *uniform)&P,
+								programCount,
+								Mask);
+						}
+					}
+					else if(Penetration > 0.0f)
+					{
+						// TransformVector. Scale is 1 so that part can be removed.
+						const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR[i], Normal);
+						P = P + (Penetration * NormalWorld);
+
+						ApplyFriction(P, X, NormalWorld, Penetration * PerGroupFriction, Dt, CollisionX[i], CollisionV[i], CollisionW[i]);
+					}
+				}
+
+				if(IM != 0)
+				{
+					VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
+				}
+			}
+		}
+	}
+	else  // No inner thickness
+	{
+		foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+		{
+			const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+			varying FVector3f P;
+			varying float IM;
+			UnzipPandInvM(PandInvM, P, IM);
+
+			if(all(IM == 0))
 			{
 				continue;
 			}
 
-			// InverseTransformPosition. Can skip Scale calculation because it is 1 for xyz.
-			const FVector3f TranslatedVec = P - CollisionX[i];
-			const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
-			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
-			FVector3f Normal;
-			float Penetration;
-			
-			if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+			for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
 			{
-				uniform int IMMask;
-				if(IM != 0)
+				const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
+				const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
+				const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
+				const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
+
+				if(!IsSimpleCollider(Type))
 				{
-					IMMask = lanemask();
+					continue;
 				}
-				
-				float Phi;
-				GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
-				Penetration = PerGroupThickness - Phi;
+
+				// InverseTransformPosition. Can skip Scale calculation because it is 1 for xyz.
+				const FVector3f TranslatedVec = P - CollisionX[i];
+				const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
+				const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
+				FVector3f Normal;
+				float Penetration;	
+
+				if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+				{
+					uniform int IMMask = 0;
+					if(IM != 0)
+					{
+						IMMask = lanemask();
+					}
+					if(IMMask != 0)  // Do not call c++ when there is no work to do
+					{
+						float Phi = 0.f;
+						GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
+						Penetration = PerGroupThickness - Phi;
+					}
+				}
+
+				if(Penetration > 0.0f)
+				{
+					// TransformVector. Scale is 1 so that part can be removed.
+					const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR[i], Normal);
+					P = P + (Penetration * NormalWorld);
+
+					const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
+					ApplyFriction(P, X, NormalWorld, Penetration * PerGroupFriction, Dt, CollisionX[i], CollisionV[i], CollisionW[i]);
+				}
 			}
 
-			if(Penetration > 0.0f)
+			if(IM != 0)
 			{
-				// TransformVector. Scale is 1 so that part can be removed.
-				const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR[i], Normal);
-				P = P + (Penetration * NormalWorld);
-
-				const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
-				ApplyFriction(P, X, NormalWorld, Penetration * PerGroupFriction, Dt, CollisionX[i], CollisionV[i], CollisionW[i]);
+				VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
 			}
-		}
-
-		if(IM != 0)
-		{
-			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
 		}
 	}
 }
@@ -1353,7 +1566,10 @@ export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f Particle
 												const uniform FVector3f ParticlesX[],
 												const uniform FVector3f CollisionX[],
 												const uniform FVector4f CollisionR[],
+												const uniform FTransform3f LastCollisionTransforms[],
 												const uniform float PerGroupThickness,
+												const uniform float *uniform InnerThicknessTable,
+												const uniform uint8 *uniform InnerThicknessIndices,
 												const uniform uint8 *uniform CollisionParticlesRange,
 												const uniform uint8 *uniform Geometry,
 												const uniform int SizeofFImplicitObject,
@@ -1363,62 +1579,240 @@ export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f Particle
 												const uniform int OuterParticleBatchBegin,
 												const uniform int OuterParticleBatchEnd)
 {
-
-	foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+	const uniform bool bHasInnerThickness = (InnerThicknessTable != NULL);
+	if(bHasInnerThickness)
 	{
-		const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
-		varying FVector3f P;
-		varying float IM;
-		UnzipPandInvM(PandInvM, P, IM);
-
-		if(all(IM == 0))
+		const uniform bool bHasInnerThicknessWeighmap = (InnerThicknessIndices != NULL);
+		if(bHasInnerThicknessWeighmap)
 		{
-			continue;
+			foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+			{
+				const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+				varying FVector3f P;
+				varying float IM;
+				UnzipPandInvM(PandInvM, P, IM);
+
+				if(all(IM == 0))
+				{
+					continue;
+				}
+
+				varying uint8 InnerThicknessIndex = InnerThicknessIndices[Index];
+				#pragma ignore warning(perf)
+				varying float InnerThickness = InnerThicknessTable[InnerThicknessIndex];
+
+				for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
+				{
+					const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
+					const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
+					const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
+					const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
+
+					if(!IsSimpleCollider(Type))
+					{
+						continue;
+					}
+
+					// InverseTransformPosition. Can skip Scale calculation because it is 1 for xyz.
+					const FVector3f TranslatedVec = P - CollisionX[i];
+					const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
+					const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
+					FVector3f Normal;
+					float Penetration;
+
+					uniform int IMMask = 0;
+					if(IM != 0)
+					{
+						IMMask = lanemask();
+					}
+			
+					if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+					{
+						const uniform int Mask = IMMask & lanemask();
+						if(Mask != 0)  // Do not call c++ when there is no work to do
+						{
+							float Phi;
+							GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, Mask);
+							Penetration = PerGroupThickness - Phi;
+						}
+					}
+
+					if(Penetration > InnerThickness)
+					{
+						const uniform int Mask = IMMask & lanemask();
+						if (Mask != 0)  // Do not call c++ when there is no work to do
+						{
+							const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
+							ApplySimpleCCDNoFriction(
+								CollisionParticlesRange,
+								i,
+								LastCollisionTransforms[i],
+								(uniform float *uniform)&X,
+								PerGroupThickness,
+								(uniform float *uniform)&P,
+								programCount,
+								Mask);
+						}
+					}
+					else if(Penetration > 0.0f)
+					{
+						// TransformVector. Scale is 1 so that part can be removed.
+						const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR[i], Normal);
+						P = P + (Penetration * NormalWorld);
+					}
+				}
+
+				if(IM != 0)
+				{
+					VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
+				}
+			}
 		}
-
-		for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
+		else  // No weight map
 		{
-			const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
-			const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
-			const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
-			const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
+			uniform float InnerThickness = InnerThicknessTable[0];
 
-			if(!IsSimpleCollider(Type))
+			foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+			{
+				const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+				varying FVector3f P;
+				varying float IM;
+				UnzipPandInvM(PandInvM, P, IM);
+
+				if(all(IM == 0))
+				{
+					continue;
+				}
+
+				for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
+				{
+					const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
+					const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
+					const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
+					const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
+
+					if(!IsSimpleCollider(Type))
+					{
+						continue;
+					}
+
+					// InverseTransformPosition. Can skip Scale calculation because it is 1 for xyz.
+					const FVector3f TranslatedVec = P - CollisionX[i];
+					const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
+					const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
+					FVector3f Normal;
+					float Penetration;
+
+					uniform int IMMask = 0;
+					if(IM != 0)
+					{
+						IMMask = lanemask();
+					}
+			
+					if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+					{
+						const uniform int Mask = IMMask & lanemask();
+						if(Mask != 0)  // Do not call c++ when there is no work to do
+						{
+							float Phi;
+							GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, Mask);
+							Penetration = PerGroupThickness - Phi;
+						}
+					}
+
+					if(Penetration > InnerThickness)
+					{
+						const uniform int Mask = IMMask & lanemask();
+						if (Mask != 0)  // Do not call c++ when there is no work to do
+						{
+							const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
+							ApplySimpleCCDNoFriction(
+								CollisionParticlesRange,
+								i,
+								LastCollisionTransforms[i],
+								(uniform float *uniform)&X,
+								PerGroupThickness,
+								(uniform float *uniform)&P,
+								programCount,
+								Mask);
+						}
+					}
+					else if(Penetration > 0.0f)
+					{
+						// TransformVector. Scale is 1 so that part can be removed.
+						const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR[i], Normal);
+						P = P + (Penetration * NormalWorld);
+					}
+				}
+
+				if(IM != 0)
+				{
+					VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
+				}
+			}
+		}
+	}
+	else  // No inner thickness
+	{
+		foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+		{
+			const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+			varying FVector3f P;
+			varying float IM;
+			UnzipPandInvM(PandInvM, P, IM);
+
+			if(all(IM == 0))
 			{
 				continue;
 			}
 
-			// InverseTransformPosition. Can skip Scale calculation because it is 1 for xyz.
-			const FVector3f TranslatedVec = P - CollisionX[i];
-			const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
-			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
-			FVector3f Normal;
-			float Penetration;
-			
-			if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+			for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
 			{
-				uniform int IMMask;
-				if(IM != 0)
+				const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
+				const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
+				const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
+				const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
+
+				if(!IsSimpleCollider(Type))
 				{
-					IMMask = lanemask();
+					continue;
 				}
-				
-				float Phi;
-				GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
-				Penetration = PerGroupThickness - Phi;
+
+				// InverseTransformPosition. Can skip Scale calculation because it is 1 for xyz.
+				const FVector3f TranslatedVec = P - CollisionX[i];
+				const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
+				const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
+				FVector3f Normal;
+				float Penetration;
+
+			
+				if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+				{
+					uniform int IMMask = 0;
+					if(IM != 0)
+					{
+						IMMask = lanemask();
+					}
+					if(IMMask != 0)  // Do not call c++ when there is no work to do
+					{
+						float Phi;
+						GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
+						Penetration = PerGroupThickness - Phi;
+					}
+				}
+
+				if(Penetration > 0.0f)
+				{
+					// TransformVector. Scale is 1 so that part can be removed.
+					const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR[i], Normal);
+					P = P + (Penetration * NormalWorld);
+				}
 			}
 
-			if(Penetration > 0.0f)
+			if(IM != 0)
 			{
-				// TransformVector. Scale is 1 so that part can be removed.
-				const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR[i], Normal);
-				P = P + (Penetration * NormalWorld);
+				VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
 			}
-		}
-
-		if(IM != 0)
-		{
-			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
 		}
 	}
 }

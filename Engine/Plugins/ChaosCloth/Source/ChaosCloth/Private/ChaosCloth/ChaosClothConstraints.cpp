@@ -1568,7 +1568,8 @@ void FClothConstraints::CreateCollisionConstraint(
 			CollisionContacts,
 			CollisionNormals,
 			CollisionPhis,
-			ComplexBoneData
+			ComplexBoneData,
+			WeightMaps
 			);
 		++NumCollisionConstraintRules;
 		++NumUpdateLinearSystemCollisionsRules;

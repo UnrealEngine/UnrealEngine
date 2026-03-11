@@ -1,15 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Chaos/CollectionPropertyFacade.h"
 #include "Chaos/Core.h"
 #include "Chaos/PBDKinematicTriangleMeshCollisions.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
+#include "Chaos/PBDWeightMap.h"
 #include "Chaos/PBDPlanarConstraints.h"
 #include "Chaos/SoftsSolverCollisionParticles.h"
 #include "Chaos/SoftsSolverCollisionParticlesRange.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
-#include "Chaos/CollectionPropertyFacade.h"
 
 #if !defined(CHAOS_PER_PARTICLE_COLLISION_ISPC_ENABLED_DEFAULT)
 #define CHAOS_PER_PARTICLE_COLLISION_ISPC_ENABLED_DEFAULT 1
@@ -59,6 +60,7 @@ public:
 		const TMap<FParticleRangeIndex, FPBDComplexColliderBoneData>& InComplexBoneData = TMap<FParticleRangeIndex, FPBDComplexColliderBoneData>()
 		)
 		: LastCollisionTransforms(InLastCollisionTransforms)
+		, InnerCollisionThickness(FSolverVec2::ZeroVector)
 		, CollisionThickness(InCollisionThickness)
 		, SoftBodyCollisionThickness(InSoftBodyCollisionThickness)
 		, FrictionCoefficient(InFrictionCoefficient)
@@ -115,6 +117,7 @@ private:
 
 protected:
 	const TArray<FSolverRigidTransform3>& LastCollisionTransforms; // Used by CCD
+	FPBDWeightMap InnerCollisionThickness;
 	FSolverReal CollisionThickness;
 	FSolverReal SoftBodyCollisionThickness;
 	FSolverReal FrictionCoefficient;
@@ -174,7 +177,7 @@ public:
 	static constexpr FSolverReal DefaultFrictionCoefficient = (FSolverReal)0.8;
 	static constexpr FSolverReal DefaultProximityStiffness = (FSolverReal)100.;
 
-	FPBDSoftBodyCollisionConstraint(
+	CHAOS_API FPBDSoftBodyCollisionConstraint(
 		const TArray<FSolverRigidTransform3>& InLastCollisionTransforms,
 		const FCollectionPropertyConstFacade& PropertyCollection,
 		FSolverReal InMeshScale,
@@ -182,31 +185,8 @@ public:
 		TArray<FSolverVec3>* InContacts = nullptr,
 		TArray<FSolverVec3>* InNormals = nullptr,
 		TArray<FSolverReal>* InPhis = nullptr,
-		const TMap<FParticleRangeIndex, FPBDComplexColliderBoneData>& InComplexBoneData = TMap<FParticleRangeIndex, FPBDComplexColliderBoneData>())
-		: Base(InLastCollisionTransforms,
-			InMeshScale* GetCollisionThickness(PropertyCollection, DefaultCollisionThickness),
-			GetFrictionCoefficient(PropertyCollection, DefaultFrictionCoefficient),
-			GetUseCCD(PropertyCollection, false),
-			GetProximityStiffness(PropertyCollection, DefaultProximityStiffness),
-			InCollisionParticleCollided, InContacts, InNormals, InPhis,
-			GetSoftBodyCollisionThickness(PropertyCollection, DefaultSoftBodyCollisionThickness),
-			GetEnableSimpleColliders(PropertyCollection, true),
-			GetEnableComplexColliders(PropertyCollection, true),
-			GetUsePlanarConstraintForSimpleColliders(PropertyCollection, bDefaultUsePlanarConstraintForSimpleColliders),
-			GetUsePlanarConstraintForComplexColliders(PropertyCollection, bDefaultUsePlanarConstraintForComplexColliders),
-			InComplexBoneData
-		)
-		, MeshScale(InMeshScale)
-		, CollisionThicknessIndex(PropertyCollection)
-		, SoftBodyCollisionThicknessIndex(PropertyCollection)
-		, FrictionCoefficientIndex(PropertyCollection)
-		, UseCCDIndex(PropertyCollection)
-		, ProximityStiffnessIndex(PropertyCollection)
-		, EnableSimpleCollidersIndex(PropertyCollection)
-		, UsePlanarConstraintForSimpleCollidersIndex(PropertyCollection)
-		, EnableComplexCollidersIndex(PropertyCollection)
-		, UsePlanarConstraintForComplexCollidersIndex(PropertyCollection)
-	{}
+		const TMap<FParticleRangeIndex, FPBDComplexColliderBoneData>& InComplexBoneData = TMap<FParticleRangeIndex, FPBDComplexColliderBoneData>(),
+		const TMap<FString, TConstArrayView<float>>& WeightMaps = TMap<FString, TConstArrayView<float>>());
 
 	CHAOS_API void SetProperties(const FCollectionPropertyConstFacade& PropertyCollection);
 
@@ -222,6 +202,8 @@ private:
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(UsePlanarConstraintForSimpleColliders, bool);
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(EnableComplexColliders, bool);
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(UsePlanarConstraintForComplexColliders, bool);
+
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(InnerCollisionThickness, float);
 };
 
 }  // End namespace Chaos::Softs

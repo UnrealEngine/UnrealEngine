@@ -64,6 +64,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Collision Properties", Meta = (InteractorName = "UseCCD"))
 	bool bUseCCD = false;
 
+	/**
+	 * Experimental feature, use at your own risk.
+	 * Improve collision behavior by running the CCD code path, but only where particles penetration exceeds the given inner thickness value.
+	 * This is using a faster collision code path than CCD, but unlike CCD it does not resolve fast moving objects.
+	 * Use an inner thickness that is about a few centimeters to start with, up to a quarter of your collider diameter for best results.
+	 * If the inner thickness is too large (e.g. more than half the collider's diameter), the CCD code path won't ever be activated.
+	 * This property can be used in conjunction with a weight map to selectively allow certain particles to use the extra calculations or to locally adjust the effect.
+	 * Set both the low and high values to 0 to disable.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Collision Properties", DisplayName = "Inner Collision Thickness (Experimental)", Meta = (UIMin = "0", UIMax = "10", ClampMin = "0", EditCondition = "bUseCCD == false"))
+	FChaosClothAssetWeightedValueNonAnimatable InnerCollisionThickness = { 0.f, 0.f, TEXT("InnerCollisionThickness"), false };
 
 	UE_DEPRECATED(5.6, "Use FrictionCoefficientWeighted instead.")
 	UPROPERTY()
