@@ -1121,7 +1121,16 @@ struct FEvaluateBaseControlRigs
 		{
 			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(BoundObject))
 			{
-				if (UControlRigLayerInstance* AnimInstance = Cast<UControlRigLayerInstance>(SkeletalMeshComponent->GetAnimInstance()))
+				UControlRigLayerInstance* AnimInstance = Cast<UControlRigLayerInstance>(SkeletalMeshComponent->GetAnimInstance());
+				if (!AnimInstance)
+				{
+					// The ControlRigLayerInstance may have been destroyed by pre-animated state
+					// restoration during PostInstantiation (e.g. when skeletal animation entities
+					// are unlinked after a BakeToControlRig operation). Re-bind to recreate it.
+					FControlRigBindingHelper::BindToSequencerInstance(ControlRig);
+					AnimInstance = Cast<UControlRigLayerInstance>(SkeletalMeshComponent->GetAnimInstance());
+				}
+				if (AnimInstance)
 				{
 					float Weight = InOutBaseEvalData.Section->EvaluateEasing(InOutBaseEvalData.WarpedTime);
 					if (EnumHasAllFlags(InOutBaseEvalData.Section->TransformMask.GetChannels(), EMovieSceneTransformChannel::Weight))
