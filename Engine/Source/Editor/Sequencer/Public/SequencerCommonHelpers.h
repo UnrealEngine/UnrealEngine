@@ -11,8 +11,10 @@
 
 #define LOCTEXT_NAMESPACE "SequencerHelpers"
 
+class FPropertyPath;
 class FSequencer;
 class IKeyArea;
+class IPropertyHandle;
 class ISequencer;
 class UMovieSceneDecorationContainerObject;
 class UMovieSceneSection;
@@ -159,6 +161,11 @@ public:
 	static void BuildDecorationMenu(FMenuBuilder& MenuBuilder
 		, UMovieSceneDecorationContainerObject* DecorationContainer
 		, TWeakPtr<ISequencer> InSequencer);
+
+	/*
+	 * Build an FPropertyPath from an IPropertyHandle. 
+	 */
+	static FPropertyPath PropertyHandleToPropertyPath(const IPropertyHandle& InPropertyHandle);
 };
 
 #undef LOCTEXT_NAMESPACE

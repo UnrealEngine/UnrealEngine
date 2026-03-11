@@ -36,6 +36,7 @@
 #include "MovieSceneSequence.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "PropertyEditorModule.h"
+#include "PropertyHandle.h"
 #include "PropertyPermissionList.h"
 #include "SSequencer.h"
 #include "Sequencer.h"
@@ -1285,4 +1286,31 @@ void SequencerHelpers::BuildDecorationMenu(
 		}
 	}
 	MenuBuilder.EndSection();
+}
+
+FPropertyPath SequencerHelpers::PropertyHandleToPropertyPath(const IPropertyHandle& InPropertyHandle)
+{
+	TSharedRef<const IPropertyHandle> CurrentHandle = InPropertyHandle.AsShared();
+	TSharedPtr<const IPropertyHandle> ParentHandle = CurrentHandle->GetParentHandle();
+
+	TArray<FPropertyInfo> PropertyInfos;
+	if (CurrentHandle->GetProperty())
+	{
+		PropertyInfos.Emplace(CurrentHandle->GetProperty(), CurrentHandle->GetArrayIndex());
+	}
+
+	while (ParentHandle.IsValid() && ParentHandle->GetProperty())
+	{
+		PropertyInfos.Emplace(ParentHandle->GetProperty(), ParentHandle->GetArrayIndex());
+		CurrentHandle = ParentHandle.ToSharedRef();
+		ParentHandle = ParentHandle->GetParentHandle();
+	}
+
+	FPropertyPath PropertyPath;
+	for (const FPropertyInfo& PropertyInfo : ReverseIterate(PropertyInfos))
+	{
+		PropertyPath.AddProperty(PropertyInfo);
+	}
+
+	return PropertyPath;
 }
