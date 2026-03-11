@@ -66,9 +66,12 @@ void UInstancedActorsRepresentationActorManagement::SetActorEnabled(const EMassA
 		if (Actor.GetActorEnableCollision())
 		{
 			// Deferring this as there is a callback internally that could end up doing things outside of the game thread and will fire checks(Chaos mostly)
-			CommandBuffer.PushCommand<FMassDeferredSetCommand>([&Actor](FMassEntityManager&)
+			CommandBuffer.PushCommand<FMassDeferredSetCommand>([WeakActor = TWeakObjectPtr<AActor>(&Actor)](FMassEntityManager&)
 				{
-					Actor.SetActorEnableCollision(true);
+					if (AActor* ActorPtr = WeakActor.Get())
+					{
+						ActorPtr->SetActorEnableCollision(true);
+					}
 				});
 		}
 
