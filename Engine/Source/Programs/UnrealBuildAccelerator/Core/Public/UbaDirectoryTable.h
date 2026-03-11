@@ -265,8 +265,11 @@ namespace uba
 					if (parentDir.parseOffset != parentDir.tableOffset)
 					{
 						SCOPED_WRITE_LOCK(parentDir.lock, lock);
-						PopulateDirectoryRecursive(ancestorHasher, parentDir.tableOffset, parentDir.parseOffset, parentDir.files);
-						parentDir.parseOffset = parentDir.tableOffset;
+						if (parentDir.parseOffset != parentDir.tableOffset)
+						{
+							PopulateDirectoryRecursive(ancestorHasher, parentDir.tableOffset, parentDir.parseOffset, parentDir.files);
+							parentDir.parseOffset = parentDir.tableOffset;
+						}
 					}
 
 					SCOPED_READ_LOCK(parentDir.lock, lock);
