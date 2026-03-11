@@ -62,9 +62,9 @@ UDNA* UDNAImporter::ImportDNAWithPrompt(TArray<USkeletalMesh*> SkeletalMeshes)
 	}
 }
 
-bool UDNAImporter::ImportDNAAutomated(const FString FileName, USkeletalMesh* SkeletalMesh)
+bool UDNAImporter::ImportDNAAutomated(const FString FileName, USkeletalMesh* SkeletalMesh, bool bReplaceExisting /* = false*/)
 {
-	UDNA* ImportedDNA = ImportDNA(FileName, SkeletalMesh);
+	UDNA* ImportedDNA = ImportDNA(FileName, SkeletalMesh, bReplaceExisting);
 	if (ImportedDNA)
 	{
 		SkeletalMesh->RemoveUserDataOfClass(UDNAAsset::StaticClass());
@@ -80,12 +80,12 @@ bool UDNAImporter::ImportDNAAutomated(const FString FileName, USkeletalMesh* Ske
 	return false;
 }
 
-UDNA* UDNAImporter::ImportDNA(const FString Filename, USkeletalMesh* SkeletalMesh)
+UDNA* UDNAImporter::ImportDNA(const FString Filename, USkeletalMesh* SkeletalMesh, bool bReplaceExisting /* = false*/)
 {
-	
 	UDNAAssetImportFactory* DNAFactory = NewObject<UDNAAssetImportFactory>(UDNAAssetImportFactory::StaticClass());
 	// We get the package of the first of selected SkeletalMeshes
 	FString ImportPackagePath = FPackageName::GetLongPackagePath(SkeletalMesh->GetOutermost()->GetName());
+	FAssetToolsModule& AssetToolsModule = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools");
 
 	FString AssetName = FPaths::GetBaseFilename(Filename);
 
@@ -93,14 +93,38 @@ UDNA* UDNAImporter::ImportDNA(const FString Filename, USkeletalMesh* SkeletalMes
 	FString PathToCheck = FString::Printf(TEXT("%s/%s.%s"), *ImportPackagePath, *AssetName, *AssetName);
 	FAssetData ExistingData = FAssetRegistryModule::GetRegistry().GetAssetByObjectPath(PathToCheck);
 	
-
-	// If we have an existing asset with same name (Skeletal Mesh for example) we should add DNA suffix or create unique name
+	// If we have an existing asset with same name (Skeletal Mesh for example) we should add DNA suffix or create unique name if we don't want to replace existing DNA
 	if (ExistingData.IsValid())
-	{ 
-		FString BasePackageName = ImportPackagePath/AssetName;
-		FString PackageName;
-		FAssetToolsModule& AssetToolsModule = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools");
-		AssetToolsModule.Get().CreateUniqueAssetName(BasePackageName, TEXT("_DNA"), PackageName, AssetName);
+	{
+		// Check if the existing asset is already a DNA Asset
+		if (ExistingData.GetClass()->IsChildOf(UDNA::StaticClass()))
+		{
+			if (!bReplaceExisting)
+			{
+				FString BasePackageName = ImportPackagePath / AssetName;
+				FString PackageName;
+				
+				AssetToolsModule.Get().CreateUniqueAssetName(BasePackageName, TEXT(""), PackageName, AssetName);
+			}
+		}
+		else
+		{
+			// Asset exists but is not a DNA
+			FString DNAAssetName = AssetName + TEXT("_DNA");
+			FString DNAPathToCheck = FString::Printf(TEXT("%s/%s.%s"), *ImportPackagePath, *DNAAssetName, *DNAAssetName);
+			FAssetData ExistingDNAData = FAssetRegistryModule::GetRegistry().GetAssetByObjectPath(DNAPathToCheck);
+
+			if (ExistingDNAData.IsValid() && bReplaceExisting)
+			{
+				AssetName = DNAAssetName;
+			}
+			else
+			{
+				FString BasePackageName = ImportPackagePath / DNAAssetName;
+				FString PackageName;
+				AssetToolsModule.Get().CreateUniqueAssetName(BasePackageName, TEXT(""), PackageName, AssetName);
+			}
+		}
 	}
 
 	TStrongObjectPtr<UAssetImportTask> ImportTask(NewObject<UAssetImportTask>(this));
@@ -108,7 +132,7 @@ UDNA* UDNAImporter::ImportDNA(const FString Filename, USkeletalMesh* SkeletalMes
 	ImportTask->DestinationPath = ImportPackagePath;
 	ImportTask->DestinationName = AssetName;
 	ImportTask->bAutomated = true;
-	ImportTask->bReplaceExisting = true;
+	ImportTask->bReplaceExisting = bReplaceExisting;
 	ImportTask->Factory = DNAFactory;
 
 	FAssetToolsModule::GetModule().Get().ImportAssetTasks({ ImportTask.Get()});
@@ -120,6 +144,44 @@ UDNA* UDNAImporter::ImportDNA(const FString Filename, USkeletalMesh* SkeletalMes
 	}
 
 	return nullptr;
+}
+
+void UDNAImporter::ExportDNA(UDNA* DNAToExport, const FString FolderForExport)
+{
+	if(!DNAToExport)
+	{
+		UE_LOGF(LogDNAImporter, Error, "DNA asset provided for export isn't valid.");
+		return;
+	}
+
+	FString FileName = FPaths::MakeValidFileName(DNAToExport->GetName());
+	const FString Extension = TEXT(".dna");
+	const FString FullExportPath = FPaths::Combine(FolderForExport, FileName + Extension);
+
+	FText Message;
+	FText DNAName = FText::FromString(DNAToExport->GetName());
+	bool bWritingDNAToFileDone = false;
+
+	if (!FolderForExport.IsEmpty() && IFileManager::Get().DirectoryExists(*FolderForExport))
+	{
+		WriteDNAToFile(DNAToExport->GetDNAReader().Get(), EDNADataLayer::All, FullExportPath);
+
+		Message = FText::Format(LOCTEXT("DNA_ExportMessageSuccess", "DNA Asset {0} successfuly exported!"), DNAName);
+		bWritingDNAToFileDone = true;
+	}
+	else
+	{
+		Message = FText::Format(LOCTEXT("DNA_ExportMessageFailed", "DNA Asset {0} failed to export! Folder or DNA provided aren't valid."), DNAName);
+	}
+
+	FNotificationInfo Info(Message);
+	Info.ExpireDuration = 3.0f;
+	Info.bUseLargeFont = false;
+	TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+	if (Notification.IsValid())
+	{
+		Notification->SetCompletionState(bWritingDNAToFileDone ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
+	}
 }
 
 bool UDNAImporter::ConvertFromLegacyAssetUserData(USkeletalMesh* SkeletalMesh)
@@ -209,9 +271,9 @@ void UDNAImporter::ReimportDNA(UDNA* ReimportDNA)
 	}
 }
 
-void UDNAImporter::ExportDNA(UDNA* ExportDNA)
+void UDNAImporter::ExportDNAWithPrompt(UDNA* DNAToExport)
 {
-	if(!ExportDNA)
+	if(!DNAToExport)
 	{
 		const FText Message = LOCTEXT("DNA_ExportFailedInvalidDNA", "Invalid DNA for export!");
 		UE_LOGFMT(LogDNAImporter, Error, "{}", *Message.ToString());
@@ -233,37 +295,7 @@ void UDNAImporter::ExportDNA(UDNA* ExportDNA)
 
 		if (bPicked)
 		{
-			FString FileName = FPaths::MakeValidFileName(ExportDNA->GetName());
-			const FString Extension = TEXT(".dna");
-			const FString FullExportPath = FPaths::Combine(ChosenFolder, FileName + Extension);
-
-
-			if (ExportDNA && !ChosenFolder.IsEmpty())
-			{
-				WriteDNAToFile(ExportDNA->GetDNAReader().Get(), EDNADataLayer::All, FullExportPath);
-			}
-
-			FText Message;
-			FText DNAName = FText::FromString(ExportDNA->GetName());
-			bool IsExported = IFileManager::Get().FileExists(*FullExportPath);
-
-			if(IsExported)
-			{
-				Message = FText::Format(LOCTEXT("DNA_ExportMessageSuccess", "DNA Asset {0} successfuly exported!"), DNAName);
-			}
-			else
-			{
-				Message = FText::Format(LOCTEXT("DNA_ExportMessageFail", "DNA Asset {0} failed to be exported. "), DNAName);
-			}
-
-			FNotificationInfo Info(Message);
-			Info.ExpireDuration = 3.0f;
-			Info.bUseLargeFont = false;
-			TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
-			if (Notification.IsValid())
-			{
-				Notification->SetCompletionState(IsExported? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
-			}
+			ExportDNA(DNAToExport, ChosenFolder);
 		}
 	}
 }

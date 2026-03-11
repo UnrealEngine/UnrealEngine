@@ -109,6 +109,11 @@ TObjectPtr<class UDNAAsset> GetDNAAssetFromFile(const FString& InFilePath, UObje
 TObjectPtr<class UDNA> ReadDNAAssetFromFile(const FString& InFilePath, UObject* InOuter, EDNADataLayer InLayer)
 {
 	UDNA* DNAAsset = nullptr;
+	if (InOuter == nullptr)
+	{
+		InOuter = GetTransientPackage();
+	}
+
 	TArray<uint8> DNADataAsBuffer;
 	if (FFileHelper::LoadFileToArray(DNADataAsBuffer, *InFilePath))
 	{

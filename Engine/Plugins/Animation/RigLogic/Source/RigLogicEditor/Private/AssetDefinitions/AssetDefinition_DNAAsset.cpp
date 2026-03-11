@@ -43,7 +43,7 @@ namespace MenuExtention_SkelMeshDNAAsset
 
 		UDNAImporter* DNAImporter = NewObject<UDNAImporter>();
 
-		DNAImporter->ExportDNA(DNAAsset);
+		DNAImporter->ExportDNAWithPrompt(DNAAsset);
 	}
 
 	static void ExecuteDNAConversion(const UContentBrowserAssetContextMenuContext* InCBContext)

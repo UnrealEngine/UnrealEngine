@@ -16,24 +16,43 @@ void UDNAImporterLibrary::ImportSkeletalMeshDNA(const FString FileName, UObject*
 {
 	// Clean the path if needed
 	FString CleanedFileName = FileName.TrimStartAndEnd();
-
-	// Convert to absolute if needed (relative to project dir)
-	if (FPaths::IsRelative(CleanedFileName))
+	FPaths::MakeStandardFilename(CleanedFileName);
+	CleanedFileName = FPaths::ConvertRelativePathToFull(CleanedFileName);
+          
+	if(!IFileManager::Get().FileExists(*CleanedFileName))
 	{
-		CleanedFileName = FPaths::ConvertRelativePathToFull(CleanedFileName);
+		UE_LOGF(LogDNAImporterLibrary, Error, "DNA File doesn't exist.");
+		return;
 	}
-
-	FPaths::MakeStandardFilename(CleanedFileName);           
-	FPaths::CollapseRelativeDirectories(CleanedFileName);    
 
 	TStrongObjectPtr<UDNAImporter> DNAImporter(NewObject<UDNAImporter>());
 
 	if (!DNAImporter->ImportDNAAutomated(CleanedFileName, Cast<USkeletalMesh>(Mesh)))
 	{
-		const FText Message = LOCTEXT("DNAImportFromSkeletalMeshMenuFail", "Importing of DNA failed");
-		UE_LOG(LogDNAImporterLibrary, Error, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogDNAImporterLibrary, Error, "Importing of DNA failed.");
 	}
 
+}
+
+void UDNAImporterLibrary::ImportAndAttachDNA(const FString FileName, USkeletalMesh* Mesh, bool bReplaceExisting)
+{
+	// Clean the path if needed
+	FString CleanedFileName = FileName.TrimStartAndEnd();
+	FPaths::MakeStandardFilename(CleanedFileName);
+	CleanedFileName = FPaths::ConvertRelativePathToFull(CleanedFileName);
+
+	if (!IFileManager::Get().FileExists(*CleanedFileName))
+	{
+		UE_LOGF(LogDNAImporterLibrary, Error, "DNA File doesn't exist.");
+		return;
+	}
+
+	TStrongObjectPtr<UDNAImporter> DNAImporter(NewObject<UDNAImporter>());
+
+	if (!DNAImporter->ImportDNAAutomated(CleanedFileName, Mesh, bReplaceExisting))
+	{
+		UE_LOGF(LogDNAImporterLibrary, Error, "Importing of DNA failed.");
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

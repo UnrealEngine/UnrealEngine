@@ -92,6 +92,9 @@ namespace MenuExtention_DNAAsset
 
 		if (PipeAsset)
 		{
+			PipeAsset->CommonSkeletalMeshesAndAnimationsProperties->Skeleton = nullptr;
+			PipeAsset->CommonSkeletalMeshesAndAnimationsProperties->bAddCurveMetadataToSkeleton = true;
+
 			FSoftObjectPath AssetPipeline = FSoftObjectPath(PipeAsset);
 			ImportAssetParameters.OverridePipelines.Add(AssetPipeline);
 		}

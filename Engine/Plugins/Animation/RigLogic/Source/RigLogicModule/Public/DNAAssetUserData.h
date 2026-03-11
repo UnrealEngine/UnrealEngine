@@ -15,7 +15,7 @@ class UDNA;
 class USkeletalMesh;
 
 
-UCLASS()
+UCLASS(MinimalAPI, BlueprintType, meta = (DisplayName = "MetaHuman DNA Data"))
 class UDNAAssetUserData: public UAssetUserData 
 {
 	GENERATED_BODY()

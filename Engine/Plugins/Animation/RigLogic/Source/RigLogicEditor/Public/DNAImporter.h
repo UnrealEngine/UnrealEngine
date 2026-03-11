@@ -7,6 +7,7 @@
 #include "DNAImporter.generated.h"
 
 class USkeletalMesh;
+class UDNA;
 
 UCLASS(BlueprintType)
 class UDNAImporter : public UObject
@@ -18,37 +19,32 @@ public:
 	/** 
 	* Importing DNA asset with prompt for choosing a DNA file from disk 
 	*/
-	UFUNCTION(CallInEditor, BlueprintCallable, Category = "DNAImporter")
 	UDNA* ImportDNAWithPrompt(TArray<USkeletalMesh*> SkeletalMeshes);
 
 	/**
 	* Importing DNA asset automatically from sent file and SkeletalMesh provided
 	*/
-	UFUNCTION(CallInEditor, BlueprintCallable, Category = "DNAImporter")
-	bool ImportDNAAutomated(const FString FileName, USkeletalMesh* SkeletalMesh);
+	bool ImportDNAAutomated(const FString FileName, USkeletalMesh* SkeletalMesh, bool bReplaceExisting = true);
 
 	/**
 	* Creating a DNA Asset from legacy DNA Asset User Data that should exist on Skeletal Mesh
 	*/
-	UFUNCTION(CallInEditor, BlueprintCallable, Category = "DNAImporter")
 	bool ConvertFromLegacyAssetUserData(USkeletalMesh* SkeletalMesh);
 
 	/**
 	* Reimporting DNA asset provided
 	*/
-	UFUNCTION(CallInEditor, BlueprintCallable, Category = "DNAImporter")
 	void ReimportDNA(UDNA* ReimportDNA);
 
 	/**
 	* Export DNA asset to choosen folder
 	*/
-	UFUNCTION(CallInEditor, BlueprintCallable, Category = "DNAImporter")
-	void ExportDNA(UDNA* ExportDNA);
+	void ExportDNAWithPrompt(UDNA* DNAToExport);
 
+	void ExportDNA(UDNA* DNAToExport, const FString FolderToExportTo);
 
 private:
 
 	FString PromptForDNAImportFile();
-	UDNA* ImportDNA(const FString Filename, USkeletalMesh* SkeletalMesh);
-
+	UDNA* ImportDNA(const FString Filename, USkeletalMesh* SkeletalMesh, bool bReplaceExisting = true);
 };
