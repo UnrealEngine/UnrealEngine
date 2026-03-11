@@ -53,7 +53,19 @@ void ULiveLinkBroadcastComponent::PostEditChangeProperty(struct FPropertyChanged
 		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkBroadcastComponent, Role)
 		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkBroadcastComponent, AllowedCurveNames)
 		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkBroadcastComponent, AllowedBoneNames);
-	
+
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkBroadcastComponent, bEnable))
+	{
+		if (!bEnable && bRemoveSubjectWhenDisabled)
+		{
+			ULiveLinkBroadcastSubsystem* BroadcastSubsystem = GEngine->GetEngineSubsystem<ULiveLinkBroadcastSubsystem>();
+			BroadcastSubsystem->RemoveSubject(SubjectKey);
+		}
+		else
+		{
+			MarkDirty();
+		}
+	}
 }
 
 void ULiveLinkBroadcastComponent::OnObjectModified(UObject* ModifiedObject)
@@ -124,11 +136,7 @@ void ULiveLinkBroadcastComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	{
 		if (SubjectName == NAME_None)
 		{
-#if WITH_EDITOR
-			SubjectName = *GetTypedOuter<AActor>()->GetActorLabel();
-#else
-			SubjectName = GetTypedOuter<AActor>()->GetFName();
-#endif
+			SubjectName = *GetTypedOuter<AActor>()->GetActorNameOrLabel();
 		}
 
 		CachedResolvedObject = SourceMesh.GetComponent(GetOwner());
@@ -141,6 +149,21 @@ void ULiveLinkBroadcastComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	}
 
 	BroadcastFrameData();
+}
+
+void ULiveLinkBroadcastComponent::SetEnabled(bool bInEnabled)
+{
+	bEnable = bInEnabled;
+
+	if (bRemoveSubjectWhenDisabled && !bEnable)
+	{
+		ULiveLinkBroadcastSubsystem* BroadcastSubsystem = GEngine->GetEngineSubsystem<ULiveLinkBroadcastSubsystem>();
+		BroadcastSubsystem->RemoveSubject(SubjectKey);
+	}
+	else
+	{
+		MarkDirty();
+	}
 }
 
 void ULiveLinkBroadcastComponent::InitiateLiveLink()

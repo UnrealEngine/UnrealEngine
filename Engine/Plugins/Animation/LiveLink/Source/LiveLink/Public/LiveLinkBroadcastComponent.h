@@ -59,6 +59,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Live Link Broadcast", meta=(ToolTip="Curve data will be added to the broadcast data if listed here"))
 	TArray<FName> AllowedCurveNames;
 
+	/** Whether the livelink subject should be removed when broadcasting is disabled. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Live Link Broadcast")
+	bool bRemoveSubjectWhenDisabled = false;
+
 	//~ UActorComponent interface
 	UE_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -67,6 +71,9 @@ public:
 	{
 		bIsDirty = true;
 	}
+
+	/** Sets whether this component should broadcast live link data. */
+	UE_API void SetEnabled(bool bInEnabled);
 
 private:
 	/** Creates the rebroadcast source if it doesn't exist. */
