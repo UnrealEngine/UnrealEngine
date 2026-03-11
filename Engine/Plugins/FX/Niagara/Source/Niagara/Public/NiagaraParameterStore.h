@@ -1124,7 +1124,8 @@ struct FNiagaraParameterDirectBinding<UObject*>
 			LayoutVersion = BoundStore->GetLayoutVersion();
 
 			check(BoundVariable.GetType().IsUObject());
-			UObjectOffset = BoundStore->IndexOf(DestVariable);
+			const FNiagaraVariableWithOffset* VariableWithOffset = BoundStore->FindParameterVariable(DestVariable, true);
+			UObjectOffset = VariableWithOffset && VariableWithOffset->IsUObject() && !VariableWithOffset->IsDataInterface() ? VariableWithOffset->Offset : INDEX_NONE;
 			TObjectPtr<UObject> Ret = BoundStore->GetUObject(UObjectOffset);
 			return Ret;
 		}

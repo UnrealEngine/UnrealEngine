@@ -113,7 +113,7 @@ public:
 	FNiagaraUserParameterBinding LODIndexUserParameter;
 
 	/** Mesh parameter binding can be either an Actor (in which case we find the component), static mesh component or a static mesh. */
-	UPROPERTY(EditAnywhere, Category = "Mesh")
+	UPROPERTY(EditAnywhere, Category = "Mesh", meta = (AdditionalAllowedClasses="/Script/Engine.StaticMesh"))
 	FNiagaraUserParameterBinding MeshParameterBinding;
 
 	/** When attached to an Instanced Static Mesh, which instance should be read from. */

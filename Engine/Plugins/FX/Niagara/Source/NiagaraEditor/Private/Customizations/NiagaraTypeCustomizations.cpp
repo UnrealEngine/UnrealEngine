@@ -1048,10 +1048,29 @@ TArray<FName> FNiagaraUserParameterBindingCustomization::GetNames() const
 
 	if (IsValid() && TargetUserParameterBinding)
 	{
+		// Build list of allowed types
+		TArray<FNiagaraTypeDefinition> AllowedTypes;
+		AllowedTypes.Add(TargetUserParameterBinding->Parameter.GetType());
+		{
+			TArray<FString> AdditionalAllowedClasses;
+			const FString& AdditionalAllowedClassesMetadata = PropertyHandle->GetProperty()->GetMetaData(TEXT("AdditionalAllowedClasses"));
+			if (!AdditionalAllowedClassesMetadata.IsEmpty())
+			{
+				AdditionalAllowedClassesMetadata.ParseIntoArray(AdditionalAllowedClasses, TEXT(","), true);
+				for (const FString& AllowedClass : AdditionalAllowedClasses)
+				{
+					if ( UClass* Class = FindObject<UClass>(nullptr, *AllowedClass) )
+					{
+						AllowedTypes.Add(FNiagaraTypeDefinition(Class));
+					}
+				}
+			}
+		}
+
 		UNiagaraSystem* BaseSystem = BaseSystemWeakPtr.Get();
 		for (const FNiagaraVariable Var : BaseSystem->GetExposedParameters().ReadParameterVariables())
 		{
-			if (FNiagaraParameterUtilities::IsUserParameter(Var) && Var.GetType() == TargetUserParameterBinding->Parameter.GetType())
+			if (FNiagaraParameterUtilities::IsUserParameter(Var) && AllowedTypes.Contains(Var.GetType()))
 			{
 				Names.AddUnique(Var.GetName());
 			}
