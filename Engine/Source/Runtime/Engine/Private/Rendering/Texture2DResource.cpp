@@ -50,7 +50,6 @@ FTexture2DResource::FTexture2DResource(UTexture2D* InOwner, const FTexture2DReso
 	, ResourceMem(InOwner->ResourceMem)
 	, ProxiedResource(InProxiedResource)
 {
-	TextureReferenceRHI = InOwner->TextureReference.TextureReferenceRHI;
 	CacheSamplerStateInitializer(InOwner);
 }
 
