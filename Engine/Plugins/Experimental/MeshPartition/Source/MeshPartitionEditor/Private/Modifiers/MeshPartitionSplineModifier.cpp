@@ -1042,4 +1042,13 @@ void USplineModifier::SetMeshedInteriorNumTriTarget(double InMeshedInteriorNumTr
 	MeshedInteriorNumTriTarget = FMath::Max(1.0, InMeshedInteriorNumTriTarget);
 }
 
+void USplineModifier::SetFalloffBoundsMultiplier(float InFalloffBoundsMultiplier)
+{
+	if (!FMath::IsFinite(InFalloffBoundsMultiplier))
+	{
+		return;
+	}
+
+	FalloffBoundsMultiplier = FMath::Max(1.0, InFalloffBoundsMultiplier);
+}
 } // namespace UE::MeshPartition

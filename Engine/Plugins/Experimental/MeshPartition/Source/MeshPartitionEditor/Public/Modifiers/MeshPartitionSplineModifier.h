@@ -130,6 +130,12 @@ public:
 	}
 	UE_API void SetMeshedInteriorNumTriTarget(double InMeshedInteriorNumTriTarget);
 
+	float GetFalloffBoundsMultiplier() const 
+	{
+		return FalloffBoundsMultiplier;
+	}
+	UE_API void SetFalloffBoundsMultiplier(float InFalloffBoundsMultiplier);
+
 private:
 
 	friend class FSplineSoftObjectPointerDetails;
