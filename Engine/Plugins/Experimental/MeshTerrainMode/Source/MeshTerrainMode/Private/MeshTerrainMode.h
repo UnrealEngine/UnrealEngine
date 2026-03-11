@@ -63,6 +63,8 @@ public:
 
 	virtual bool GetPivotForOrbit(FVector& OutPivot) const override;
 
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
+
 	/*
 	 * focus events
 	 */
