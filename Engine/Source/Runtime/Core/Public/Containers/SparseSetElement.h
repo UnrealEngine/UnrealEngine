@@ -2,13 +2,14 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/SetUtilities.h"
 #include "Serialization/StructuredArchive.h"
 #include <initializer_list>
 #include <type_traits>
 
 template<typename InElementType, bool bTypeLayout>
-class TSparseSetElementBase
+class AUTORTFM_INFER TSparseSetElementBase
 {
 public:
 	typedef InElementType ElementType;
@@ -41,7 +42,7 @@ public:
 };
 
 template<typename InElementType>
-class TSparseSetElementBase<InElementType, true>
+class AUTORTFM_INFER TSparseSetElementBase<InElementType, true>
 {
 	DECLARE_INLINE_TYPE_LAYOUT(TSparseSetElementBase, NonVirtual);
 public:
@@ -76,7 +77,7 @@ public:
 
 /** An element in the set. */
 template <typename InElementType>
-class TSparseSetElement : public TSparseSetElementBase<InElementType, THasTypeLayout<InElementType>::Value>
+class AUTORTFM_INFER TSparseSetElement : public TSparseSetElementBase<InElementType, THasTypeLayout<InElementType>::Value>
 {
 	using Super = TSparseSetElementBase<InElementType, THasTypeLayout<InElementType>::Value>;
 public:

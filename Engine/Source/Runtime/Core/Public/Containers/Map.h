@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 
+#include "AutoRTFM/Defines.h"
 #include "Algo/Reverse.h"
 #include "Containers/ContainerElementTypeCompatibility.h"
 #include "Containers/Set.h"
@@ -55,7 +56,7 @@ public:
 
 /** An initializer type for keys that's passed to the pair set when adding a new key. */
 template <typename KeyInitType>
-class TKeyInitializer
+class AUTORTFM_INFER TKeyInitializer
 {
 public:
 	std::conditional_t<std::is_rvalue_reference_v<KeyInitType>, KeyInitType&, KeyInitType> Key;
@@ -75,7 +76,7 @@ public:
 
 /** Defines how the map's pairs are hashed. */
 template<typename KeyType, typename ValueType, bool bInAllowDuplicateKeys>
-struct TDefaultMapKeyFuncs : BaseKeyFuncs<TPair<KeyType, ValueType>, KeyType, bInAllowDuplicateKeys>
+struct AUTORTFM_INFER TDefaultMapKeyFuncs : BaseKeyFuncs<TPair<KeyType, ValueType>, KeyType, bInAllowDuplicateKeys>
 {
 	typedef typename TTypeTraits<KeyType>::ConstPointerType KeyInitType;
 	typedef const TPairInitializer<typename TTypeTraits<KeyType>::ConstInitType, typename TTypeTraits<ValueType>::ConstInitType>& ElementInitType;

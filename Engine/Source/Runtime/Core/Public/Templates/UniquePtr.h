@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/IsArray.h"
@@ -24,7 +25,7 @@
 // https://en.cppreference.com/w/cpp/memory/unique_ptr/~unique_ptr
 
 template <typename T>
-struct TDefaultDelete
+struct AUTORTFM_INFER TDefaultDelete
 {
 	DECLARE_INLINE_TYPE_LAYOUT(TDefaultDelete, NonVirtual);
 
@@ -103,7 +104,7 @@ struct TDefaultDelete<T[]>
 };
 
 template <typename T, typename Deleter = TDefaultDelete<T>>
-class TUniquePtr : private Deleter
+class AUTORTFM_INFER TUniquePtr : private Deleter
 {
 	DECLARE_INLINE_TYPE_LAYOUT_EXPLICIT_BASES(TUniquePtr, NonVirtual, Deleter);
 
@@ -496,7 +497,7 @@ public:
 };
 
 template <typename T, typename Deleter>
-class TUniquePtr<T[], Deleter> : private Deleter
+class AUTORTFM_INFER TUniquePtr<T[], Deleter> : private Deleter
 {
 	template <typename OtherT, typename OtherDeleter>
 	friend class TUniquePtr;
