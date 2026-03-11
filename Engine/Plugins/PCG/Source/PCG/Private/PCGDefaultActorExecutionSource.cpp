@@ -11,18 +11,25 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDefaultActorExecutionSource)
 
 FPCGDefaultActorExecutionState::FPCGDefaultActorExecutionState(UPCGDefaultActorExecutionSource* InSource)
-	: FPCGDefaultExecutionState(InSource)
+	: FPCGDefaultWorldObjectExecutionState(InSource)
 {
 }
 
 FString FPCGDefaultActorExecutionState::GetDebugName() const
 {
-	return FString(TEXT("PCGDefaultActorExecutionSource - "))
+	if (AActor* Actor = GetActor())
+	{
+		return FString(TEXT("PCGDefaultActorExecutionSource - "))
 #if WITH_EDITOR
-		+ FString(GetActor() ? GetActor()->GetActorLabel() : TEXT("Unknown actor"));
+			+ Actor->GetActorLabel();
 #else
-		+ FString(GetActor() ? GetActor()->GetName() : TEXT("Unknown actor"));
+			+ Actor->GetName();
 #endif
+	}
+	else
+	{
+		return FPCGDefaultWorldObjectExecutionState::GetDebugName();
+	}
 }
 
 UPCGData* FPCGDefaultActorExecutionState::GetSelfData() const
@@ -36,7 +43,7 @@ UPCGData* FPCGDefaultActorExecutionState::GetSelfData() const
 		}
 	}
 
-	return FPCGDefaultExecutionState::GetSelfData();
+	return FPCGDefaultWorldObjectExecutionState::GetSelfData();
 }
 
 void FPCGDefaultActorExecutionState::ExecutePreGraph(FPCGContext* Context)
@@ -73,7 +80,7 @@ void FPCGDefaultActorExecutionState::ExecutePreGraph(FPCGContext* Context)
 			{
 				SelfData = const_cast<UPCGData*>(Output.Collection.TaggedData[0].Data.Get());
 			}
-			
+
 			PCGSubsystem->SetSelfPCGData(GetTypedSource()->CurrentGenerationTask, SelfData);
 		}
 	}
@@ -87,25 +94,13 @@ FTransform FPCGDefaultActorExecutionState::GetTransform() const
 	}
 	else
 	{
-		return FPCGDefaultExecutionState::GetTransform();
+		return FPCGDefaultWorldObjectExecutionState::GetTransform();
 	}
 }
 
 UObject* FPCGDefaultActorExecutionState::GetTarget() const
 {
 	return GetActor();
-}
-
-UWorld* FPCGDefaultActorExecutionState::GetWorld() const
-{
-	if (AActor* Actor = GetActor())
-	{
-		return Actor->GetWorld();
-	}
-	else
-	{
-		return FPCGDefaultExecutionState::GetWorld();
-	}
 }
 
 bool FPCGDefaultActorExecutionState::HasAuthority() const
@@ -116,7 +111,7 @@ bool FPCGDefaultActorExecutionState::HasAuthority() const
 	}
 	else
 	{
-		return FPCGDefaultExecutionState::HasAuthority();
+		return FPCGDefaultWorldObjectExecutionState::HasAuthority();
 	}
 }
 
@@ -128,7 +123,7 @@ FBox FPCGDefaultActorExecutionState::GetBounds() const
 	}
 	else
 	{
-		return FPCGDefaultExecutionState::GetBounds();
+		return FPCGDefaultWorldObjectExecutionState::GetBounds();
 	}
 }
 
@@ -140,7 +135,7 @@ FBox FPCGDefaultActorExecutionState::GetLocalSpaceBounds() const
 	}
 	else
 	{
-		return FPCGDefaultExecutionState::GetLocalSpaceBounds();
+		return FPCGDefaultWorldObjectExecutionState::GetLocalSpaceBounds();
 	}
 }
 
@@ -152,16 +147,16 @@ UPCGDefaultActorExecutionSource::UPCGDefaultActorExecutionSource()
 
 void UPCGDefaultActorExecutionSource::Initialize(const FPCGDefaultActorExecutionSourceParams& InParams)
 {
-	Super::Initialize(InParams);
+	UPCGDefaultExecutionSource::Initialize(InParams);
 	SetActor(InParams.Actor);
 }
 
 void UPCGDefaultActorExecutionSource::SetActor(AActor* InActor)
 {
-	Actor = InActor;
+	SetWorldObject(InActor);
 }
 
 AActor* UPCGDefaultActorExecutionSource::GetActor()
 {
-	return Actor.Get();
+	return Cast<AActor>(GetWorldObject());
 }

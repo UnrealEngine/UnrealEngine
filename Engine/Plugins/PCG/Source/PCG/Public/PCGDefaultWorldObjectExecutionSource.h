@@ -1,0 +1,52 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "PCGDefaultExecutionSource.h"
+#include "PCGManagedResourceContainer.h"
+
+#include "PCGDefaultWorldObjectExecutionSource.generated.h"
+
+class FPCGDefaultWorldObjectExecutionState;
+
+struct FPCGDefaultWorldObjectExecutionSourceParams : public FPCGDefaultExecutionSourceParams
+{
+	UObject* WorldObject = nullptr;
+};
+
+UCLASS(MinimalAPI)
+class UPCGDefaultWorldObjectExecutionSource : public UPCGDefaultExecutionSource
+{
+	friend FPCGDefaultWorldObjectExecutionState;
+
+	GENERATED_BODY()
+	
+public:
+	PCG_API UPCGDefaultWorldObjectExecutionSource();
+	PCG_API void Initialize(const FPCGDefaultWorldObjectExecutionSourceParams& InParams);
+	UObject* GetWorldObject() { return WorldObject.Get(); }
+	void SetWorldObject(UObject* InWorldObject) { WorldObject = InWorldObject; }
+
+private:
+	TWeakObjectPtr<UObject> WorldObject = nullptr;
+};
+
+class FPCGDefaultWorldObjectExecutionState : public FPCGDefaultExecutionState
+{
+public:
+	FPCGDefaultWorldObjectExecutionState() = default;
+	explicit FPCGDefaultWorldObjectExecutionState(UPCGDefaultWorldObjectExecutionSource* InSource);
+
+	PCG_API virtual FString GetDebugName() const override;
+	PCG_API virtual UWorld* GetWorld() const override;
+	virtual FPCGManagedResourceContainer* GetManagedResourceContainer() override { return &ManagedResourceContainer; }
+	virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() override { return &ManagedResourcesLock; }
+
+protected:
+	UPCGDefaultWorldObjectExecutionSource* GetTypedSource() const { return CastChecked<UPCGDefaultWorldObjectExecutionSource>(GetSource()); }
+	UObject* GetWorldObject() const { return GetTypedSource()->GetWorldObject(); }
+
+private:
+	FPCGManagedResourceContainer ManagedResourceContainer;
+	mutable FTransactionallySafeCriticalSection ManagedResourcesLock;
+};
