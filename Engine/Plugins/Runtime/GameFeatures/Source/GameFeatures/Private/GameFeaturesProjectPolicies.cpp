@@ -21,6 +21,17 @@ namespace UE::GameFeatures
 	}
 }
 
+
+EGameFeaturesProjectPoliciesThreadSafetyVersion UGameFeaturesProjectPolicies::GetThreadSafetyVersion() const
+{
+	if (   GetClass() == UGameFeaturesProjectPolicies::StaticClass()
+		|| GetClass() == UDefaultGameFeaturesProjectPolicies::StaticClass())
+	{
+		return EGameFeaturesProjectPoliciesThreadSafetyVersion::Initial;
+	}
+	return EGameFeaturesProjectPoliciesThreadSafetyVersion::None;
+}
+
 void UDefaultGameFeaturesProjectPolicies::InitGameFeatureManager()
 {
 	UE_LOG(LogGameFeatures, Log, TEXT("Scanning for built-in game feature plugins"));
@@ -88,7 +99,7 @@ bool UGameFeaturesProjectPolicies::GetGameFeaturePluginURL(const TSharedRef<IPlu
 	const FString& PluginDescriptorFilename = Plugin->GetDescriptorFileName();
 	if (!PluginDescriptorFilename.IsEmpty())
 	{
-		if (GetDefault<UGameFeaturesSubsystemSettings>()->IsValidGameFeaturePlugin(FPaths::ConvertRelativePathToFull(PluginDescriptorFilename)))
+		if (GetDefault<UGameFeaturesSubsystemSettings>()->IsValidGameFeaturePlugin(PluginDescriptorFilename))
 		{
 			OutPluginURL = UGameFeaturesSubsystem::GetPluginURL_FileProtocol(PluginDescriptorFilename);
 		}

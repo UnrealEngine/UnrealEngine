@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/TransactionallySafeRecursiveMutex.h"
 #include "UObject/PrimaryAssetId.h"
 #include "GameFeaturesSubsystem.h"
 
@@ -27,6 +28,19 @@ enum class EStreamingAssetInstallMode : uint8
 	Full, // stream in all data
 };
 
+// Specification of thread safety contract for a class derived from UGameFeaturesProjectPolicies.
+// @see UGameFeaturesProjectPolicies::GetThreadSafetyVersion
+enum class EGameFeaturesProjectPoliciesThreadSafetyVersion
+{
+	// No methods are threadsafe, default for derived classes
+	None = 0, 
+	// Initial version when this enum was added. The follow methods must be callable from any thread:
+	//	ShouldReadPluginDetails
+	// 	GetGameFeaturePluginURL
+	//  IsPluginAllowed
+	Initial,
+};
+
 // This class allows project-specific rules to be implemented for game feature plugins.
 // Create a subclass and choose it in Project Settings .. Game Features
 UCLASS(MinimalAPI)
@@ -40,6 +54,23 @@ public:
 
 	// Called when the game feature manager is shut down
 	virtual void ShutdownGameFeatureManager() { }
+
+	/**
+	 * Returns which methods of this class may be called from any thread.
+	 * The methods which must be callable from any thread for each version are marked as such in this file.
+	 * Derived classes should return the maximum value of the enum when they were written.
+	 * The base implementation returns the maximum current version if this is not a derived class.
+	 *
+	 * Specifically, implementations should expect that these methods may be called concurrently with calls 
+	 * the game makes into UGameFeaturesSubsystem, and during the subsystem's own ticks.
+	 * The subsystem makes no particular guarantees about avoid reentrancy if these methods call into UGameFeaturesSubsystem.
+	 * e.g. if the implementation of IsPluginAllowed calls into the subsystem, the subsystem may call back into another method such as
+	 * GetGameFeaturePluginURL. The possibility of priority inversion / deadlocks should be considered.
+	 *
+	 * Note that no implementation needs to support methods being called concurrently with InitGameFeatureManager
+	 * or ShutdownGameFeatureManager unless otherwise specified.
+	 */
+	UE_API virtual EGameFeaturesProjectPoliciesThreadSafetyVersion GetThreadSafetyVersion() const;
 
 	// Called to determined the expected state of a plugin under the WhenLoading conditions.
 	UE_API virtual bool WillPluginBeCooked(const FString& PluginFilename, const FGameFeaturePluginDetails& PluginDetails) const;
@@ -61,25 +92,53 @@ public:
 	// This defaults to true for the first few frames of a normal game or editor, but can be overridden.
 	UE_API virtual bool IsLoadingStartupPlugins() const;
 
-	// Called to determine the plugin URL for a given known Plugin. Can be used if the policy wants to deliver non file based URLs.
+	/**
+	  * Called to determine the plugin URL for a given known Plugin. Can be used if the policy wants to deliver non file based URLs.
+	  *
+	  * THREAD SAFETY: Should be threadsafe for EGameFeaturesProjectPoliciesThreadSafetyVersion::Initial
+	  */
 	UE_API virtual bool GetGameFeaturePluginURL(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL) const;
 
 	UE_DEPRECATED(5.6, "Replaced with IsPluginAllowed(PluginURL, OutReason).")
 	virtual bool IsPluginAllowed(const FString& PluginURL) const { return true; }
-	// Called to determine if a plugin is allowed to be loaded or not
-	// (e.g., when doing a fast cook a game might want to disable some or all game feature plugins)
+
+	/**
+	  * Called to determine if a plugin is allowed to be loaded or not
+	  * (e.g., when doing a fast cook a game might want to disable some or all game feature plugins)
+	  *
+	  * THREAD SAFETY: Should be threadsafe for EGameFeaturesProjectPoliciesThreadSafetyVersion::Initial
+	  */
 	virtual bool IsPluginAllowed(const FString& PluginURL, FString* OutReason) const 
 	{ 
 		if (OutReason)
 		{
-			OutReason = {};
+			*OutReason = {};
 		}
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return IsPluginAllowed(PluginURL); 
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	// Return true if a uplugin's details should be read and false if it should be skipped. Skipped plugins will not be processed as GFPs and skipped as though they didn't exist. Useful to limit the number of uplugin files opened for perf reasons
+	/**
+	  * Called to determine if a plugin is allowed to be loaded or not.
+	  * (e.g., when doing a fast cook a game might want to disable some or all game feature plugins)
+	  * New version that provides plugin details when they are already available to avoid re-entrant calls.
+	  * Prior version is not yet deprecated.
+	  *
+	  * THREAD SAFETY: Should be threadsafe for EGameFeaturesProjectPoliciesThreadSafetyVersion::Initial
+	  */
+	virtual bool IsPluginAllowed(const FString& PluginURL, const FGameFeaturePluginDetails* InDetails, FString* OutReason) const 
+	{ 
+		return IsPluginAllowed(PluginURL, OutReason); 
+	}
+
+	/**
+	  * Return true if a uplugin's details should be read and false if it should be skipped.
+	  * Skipped plugins will not be processed as GFPs and skipped as though they didn't exist.
+	  * Useful to limit the number of uplugin files opened for perf reasons.
+	  *
+	  * THREAD SAFETY: Should be threadsafe for EGameFeaturesProjectPoliciesThreadSafetyVersion::Initial
+	  */
 	virtual bool ShouldReadPluginDetails(const FString& PluginDescriptorFilename) const { return true; }
 
 	// Return true if a plugin should be allowed to register if it doesn't have a GameFeatureData. Useful in cases where you want to allow the content of certain plugins to not exist.
@@ -119,6 +178,10 @@ public:
 	 * @param - bEvenIfDoesntExist - when true will return the name of bundle we are looking for without checking if it exists or not.
 	 */
 	UE_API virtual FString GetOptionalInstallBundleName(FStringView PluginName, bool bEvenIfDoesntExist = false);
+
+protected:
+	/** This mutex can be used by derived classes for broad mutual exclusion */
+	UE::FTransactionallySafeRecursiveMutex Mutex;
 };
 
 // This is a default implementation that immediately processes all game feature plugins the based on
