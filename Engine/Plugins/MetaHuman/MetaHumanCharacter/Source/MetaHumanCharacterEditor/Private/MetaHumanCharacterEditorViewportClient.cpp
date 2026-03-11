@@ -961,6 +961,16 @@ void FMetaHumanCharacterViewportClient::ShowBodyBinormalsOnCharacter(const bool 
 	Invalidate();
 }
 
+void FMetaHumanCharacterViewportClient::HandleCameraFocusRequest(UMetaHumanCharacter* InCharacter, EMetaHumanCharacterCameraFrame InFrameToFocus)
+{
+	if (WeakCharacter.Get() != InCharacter)
+	{
+		return;
+	}
+
+	FocusOnSelectedFrame(InFrameToFocus, /*bInRotate*/ false);
+}
+
 void FMetaHumanCharacterViewportClient::MouseMove(FViewport* InViewport, int32 X, int32 Y)
 {
 	FEditorViewportClient::MouseMove(InViewport, X, Y);

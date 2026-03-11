@@ -237,6 +237,7 @@ DECLARE_DELEGATE_OneParam(FOnStudioLightRotationChanged, float InRotation);
 DECLARE_DELEGATE_OneParam(FOnStudioBackgroundColorChanged, const FLinearColor& InBackgroundColor)
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAsyncMeshConformIteration, const FMetaHumanRigEvaluatedState& /*BodyVerticesAndNormals*/, const FMetaHumanRigEvaluatedState& /*FaceVerticesAndNormals*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnAsyncMeshConformCompleted, bool bSuccess);
+DECLARE_DELEGATE_TwoParams(FOnCameraFocusRequested, UMetaHumanCharacter* /*Character*/, EMetaHumanCharacterCameraFrame /*FrameToFocus*/);
 
 /**
  * Helper struct used to hold a data needed for each character being edited
@@ -385,6 +386,9 @@ struct FMetaHumanCharacterEditorData
 
 	// Delegate used for preview material change used in Import Tool
 	FSimpleMulticastDelegate OnPreviewMaterialChangedFromGrayDelegate;
+
+	//Delegate used for focusing camera on MH Character
+	FOnCameraFocusRequested CameraFocusRequestedDelegate;
 };
 
 /** 
@@ -1961,6 +1965,8 @@ public:
 	FOnStudioBackgroundColorChanged& OnBackgroundColorChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	FSimpleMulticastDelegate& OnPreviewMaterialChangedFromGray(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+	FOnCameraFocusRequested& OnCameraFocusRequested(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	/*
 	* !!!!DEPRECATED!!!!

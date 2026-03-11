@@ -23,6 +23,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorBlendToolPanel"
 
@@ -749,7 +750,24 @@ void SMetaHumanCharacterEditorBlendToolPanel::OnPresetsDirectoriesChanged()
 
 FReply SMetaHumanCharacterEditorBlendToolPanel::OnCameraFocusButtonPressed(bool bShouldFocusFace)
 {
-	//Implement focus on face or body here!
+	UMetaHumanCharacter* Character = CharacterWeakPtr.Get();
+	if (!Character)
+	{
+		return FReply::Handled();
+	}
+
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	if (!MetaHumanCharacterEditorSubsystem)
+	{
+		return FReply::Handled();
+	}
+
+	const EMetaHumanCharacterCameraFrame FrameToFocus = bShouldFocusFace
+		? EMetaHumanCharacterCameraFrame::Face
+		: EMetaHumanCharacterCameraFrame::Body;
+
+	MetaHumanCharacterEditorSubsystem->OnCameraFocusRequested(Character).ExecuteIfBound(Character, FrameToFocus);
+
 	return FReply::Handled();
 }
 

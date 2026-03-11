@@ -65,6 +65,9 @@ public:
 
 	void ShowFaceBinormalsOnCharacter(const bool InShowFaceBinormals);
 	void ShowBodyBinormalsOnCharacter(const bool InShowBodyBinormals);
+
+	void HandleCameraFocusRequest(UMetaHumanCharacter* InCharacter, EMetaHumanCharacterCameraFrame InFrameToFocus);
+
 private:
 
 	void FocusOnFace(float InDistanceScale, const FVector& InOffset, bool bInInstant);

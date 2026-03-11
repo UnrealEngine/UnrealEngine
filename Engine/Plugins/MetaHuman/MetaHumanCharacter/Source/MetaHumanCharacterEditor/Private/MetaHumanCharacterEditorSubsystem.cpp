@@ -6060,6 +6060,12 @@ FSimpleMulticastDelegate& UMetaHumanCharacterEditorSubsystem::OnPreviewMaterialC
 	return CharacterDataMap[InCharacter]->OnPreviewMaterialChangedFromGrayDelegate;
 }
 
+FOnCameraFocusRequested& UMetaHumanCharacterEditorSubsystem::OnCameraFocusRequested(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	check(CharacterDataMap.Contains(InCharacter));
+	return CharacterDataMap[InCharacter]->CameraFocusRequestedDelegate;
+}
+
 void UMetaHumanCharacterEditorSubsystem::UpdateLightingEnvironment(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterEnvironment InLightingEnvironment) const
 {
 	check(CharacterDataMap.Contains(InCharacter));

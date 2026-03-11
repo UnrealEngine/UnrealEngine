@@ -415,6 +415,7 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 	TSharedPtr<SEditorViewport> ViewportWidget = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(ViewportTabContent->GetFirstViewport());
 	MHCViewportClient->SetViewportWidget(ViewportWidget);
 	
+	MetaHumanCharacterSubsystem->OnCameraFocusRequested(MetaHumanCharacter).BindSP(MHCViewportClient, &FMetaHumanCharacterViewportClient::HandleCameraFocusRequest);
 
 	// Load all of the lighting environments which are represented as streaming levels
 	TArray<FSoftObjectPath> LightingScenarioPaths =
