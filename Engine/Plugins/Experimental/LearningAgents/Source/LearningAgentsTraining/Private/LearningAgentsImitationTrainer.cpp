@@ -28,7 +28,6 @@ TSharedRef<FJsonObject> FLearningAgentsImitationTrainerTrainingSettings::AsJsonC
 	ConfigObject->SetNumberField(TEXT("LearningRate"), Hyperparameters.LearningRate);
 	ConfigObject->SetNumberField(TEXT("LearningRateDecay"), Hyperparameters.LearningRateDecay);
 	ConfigObject->SetNumberField(TEXT("LearningRateDecayStepSize"), Hyperparameters.LearningRateDecayStepSize);
-	ConfigObject->SetBoolField(TEXT("EmbedNormalizationsInWeights"), Hyperparameters.bEmbedNormalizationsInWeights);
 	ConfigObject->SetNumberField(TEXT("WeightDecay"), Hyperparameters.WeightDecay);
 	ConfigObject->SetNumberField(TEXT("BatchSize"), Hyperparameters.BatchSize);
 	ConfigObject->SetNumberField(TEXT("Window"), Hyperparameters.Window);
@@ -483,7 +482,9 @@ TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateTrainerConfig(con
 	// Add Imitation Specific Config Entries
 	ConfigObject->SetObjectField(TEXT("BehaviorCloningSettings"), TrainingSettings.AsJsonConfig());
 	ConfigObject->SetObjectField(TEXT("PolicySettings"), Policy->AsJsonConfig());
-	ConfigObject->SetNumberField(TEXT("MemoryStateNum"), Policy->GetMemoryStateSize());
+	
+	// Add Normalization Choice
+	ConfigObject->SetBoolField(TEXT("EmbedNormalizationsInWeights"), TrainingSettings.bEmbedNormalizationsInWeights);
 
 	// Add Training Workflow Config Entries
 	ConfigObject->SetStringField(TEXT("Device"), UE::Learning::Trainer::GetDeviceString(UE::Learning::Agents::GetTrainingDevice(TrainingSettings.Device)));

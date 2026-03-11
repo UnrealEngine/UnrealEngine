@@ -64,14 +64,6 @@ public:
 	int32 LearningRateDecayStepSize = 1000;
 
 	/**
-	 * Whether to embed dataset normalizations into encoder and decoder networks. 
-	 * This is recommended to set to true to stabilize trainings.
-	 * <Important> The normalization option in action/observation schemas must be set to one of the "auto" options.
-	 */
-	UPROPERTY(EditAnywhere, Category = "LearningAgents")
-	bool bEmbedNormalizationsInWeights = false;
-
-	/**
 	 * Amount of weight decay to apply to the network. Larger values encourage network weights to be smaller but too
 	 * large a value can cause the network weights to collapse to all zeros.
 	 */
@@ -191,9 +183,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
 	ELearningAgentsTrainingDevice Device = ELearningAgentsTrainingDevice::GPU;
 
+	/**
+	 * Whether to embed dataset normalizations into encoder and decoder networks. 
+	 * This is recommended to set to true to stabilize trainings.
+	 * <Important> The normalization option in action/observation schemas must be set to one of the "auto" options.
+	 */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents")
+	bool bEmbedNormalizationsInWeights = false;
+
 	/** Should evaluation run during the training process. Currently not used in Python */
 	UPROPERTY(VisibleDefaultsOnly, Category = "LearningAgents")
-	bool bRunEvaluation = true;
+	bool bRunEvaluation = false;
 
 	/** How much data should be used for evaluation. Currently not used in Python */
 	UPROPERTY(VisibleDefaultsOnly, Category = "LearningAgents", meta = (ClampMin = "0.0", UIMin = "0.0", ClampMax = "1.0", UIMax = "1.0", EditCondition = "bRunEvaluation"))

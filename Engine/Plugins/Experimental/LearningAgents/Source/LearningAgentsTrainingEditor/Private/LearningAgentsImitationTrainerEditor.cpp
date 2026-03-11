@@ -11,8 +11,15 @@ ALearningAgentsImitationTrainerEditor::ALearningAgentsImitationTrainerEditor() {
 
 void ALearningAgentsImitationTrainerEditor::StartTraining()
 {
-	SetupTraining();
-	
+	if (ULearningAgentsImitationTrainer* Trainer = Cast<ULearningAgentsImitationTrainer>(SetupTraining()))
+	{
+		LearningAgentsImitationTrainer = Trainer;
+	}
+	else
+	{
+		LearningAgentsImitationTrainer = nullptr;
+	}
+
 	if (!LearningAgentsImitationTrainer)
 	{
 		UE_LOG(LogLearning, Error, TEXT("%s: Training has failed. Invalid imitation trainer. Was the imitation trainer set with SetupTraining?"), *GetName());

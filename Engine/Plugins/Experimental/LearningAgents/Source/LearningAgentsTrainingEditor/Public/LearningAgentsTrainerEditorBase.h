@@ -22,8 +22,8 @@ public:
 	ALearningAgentsTrainerEditorBase();
 
 	/** Setup the imitation trainer with necessary components in blueprints. */
-	UFUNCTION(BlueprintImplementableEvent, Category = "LearningAgents")
-	void SetupTraining();
+	UFUNCTION(BlueprintImplementableEvent, Category = "LearningAgents", meta = (ReturnDisplayName = "Trainer"))
+	ULearningAgentsManagerListener* SetupTraining();
 
 	/** Start training. */
 	virtual void StartTraining() PURE_VIRTUAL(ALearningAgentsTrainerEditorBase::StartTraining);

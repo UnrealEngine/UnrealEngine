@@ -77,14 +77,6 @@ public:
 	float ObservationNoiseScale = 0.0f;
 
 	/**
-	 * Whether to embed dataset normalizations into encoder and decoder networks. 
-	 * This is recommended to set to true to stabilize trainings.
-	 * <Important> The normalization option in action/observation schemas must be set to one of the "auto" options.
-	 */
-	UPROPERTY(EditAnywhere, Category = "LearningAgents")
-	bool bEmbedNormalizationsInWeights = false;
-
-	/**
 	 * Whether to perform latent normalization. If true, then we sample from a gaussian fitted to the latent distribution instead of N(0, 1).
 	 */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
@@ -164,6 +156,14 @@ public:
 	/** The device to train on. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
 	ELearningAgentsTrainingDevice Device = ELearningAgentsTrainingDevice::GPU;
+
+	/**
+	 * Whether to embed dataset normalizations into encoder and decoder networks. 
+	 * This is recommended to set to true to stabilize trainings.
+	 * <Important> The normalization option in action/observation schemas must be set to one of the "auto" options.
+	 */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents")
+	bool bEmbedNormalizationsInWeights = false;
 
 	UE_API TSharedRef<FJsonObject> AsJsonConfig() const;
 };

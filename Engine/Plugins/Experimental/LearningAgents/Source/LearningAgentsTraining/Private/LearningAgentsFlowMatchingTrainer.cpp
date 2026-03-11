@@ -32,7 +32,6 @@ TSharedRef<FJsonObject> FLearningAgentsFlowMatchingTrainerTrainingSettings::AsJs
 
 	ConfigObject->SetNumberField(TEXT("ObservationNoiseScale"), Hyperparameters.ObservationNoiseScale);
 	ConfigObject->SetBoolField(TEXT("NormalizeLatents"), Hyperparameters.bNormalizeLatents);
-	ConfigObject->SetBoolField(TEXT("EmbedNormalizationsInWeights"), Hyperparameters.bEmbedNormalizationsInWeights);
 	ConfigObject->SetNumberField(TEXT("Seed"), Hyperparameters.RandomSeed);
 
 	ConfigObject->SetBoolField(TEXT("SaveSnapshots"), LoggingSettings.bSaveSnapshots);
@@ -471,6 +470,8 @@ TSharedRef<FJsonObject> ULearningAgentsFlowMatchingTrainer::CreateTrainerConfig(
 
 	ConfigObject->SetObjectField(TEXT("FlowMatchingTrainingSettings"), TrainingSettings.AsJsonConfig());
 	ConfigObject->SetObjectField(TEXT("FlowMatchingSettings"), Model->AsJsonConfig());
+
+	ConfigObject->SetBoolField(TEXT("EmbedNormalizationsInWeights"), TrainingSettings.bEmbedNormalizationsInWeights);
 
 	ConfigObject->SetStringField(TEXT("Device"), UE::Learning::Trainer::GetDeviceString(UE::Learning::Agents::GetTrainingDevice(TrainingSettings.Device)));
 	ConfigObject->SetBoolField(TEXT("UseTensorBoard"), TrainingSettings.LoggingSettings.bUseTensorboard);

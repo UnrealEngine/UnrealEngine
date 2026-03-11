@@ -12,7 +12,14 @@ ALearningAgentsFlowMatchingTrainerEditor::ALearningAgentsFlowMatchingTrainerEdit
 
 void ALearningAgentsFlowMatchingTrainerEditor::StartTraining()
 {
-	SetupTraining();
+	if (ULearningAgentsFlowMatchingTrainer* Trainer = Cast<ULearningAgentsFlowMatchingTrainer>(SetupTraining()))
+	{
+		LearningAgentsFlowMatchingTrainer = Trainer;
+	}
+	else
+	{
+		LearningAgentsFlowMatchingTrainer = nullptr;
+	}
 
 	if (!LearningAgentsFlowMatchingTrainer)
 	{
