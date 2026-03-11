@@ -7,8 +7,6 @@
 
 #include "Module/AnimNextModuleInstance.h"
 #include "Graph/AnimNextAnimationGraph.h"
-#include "EvaluationVM/EvaluationVM.h"
-#include "TraitInterfaces/IEvaluate.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 

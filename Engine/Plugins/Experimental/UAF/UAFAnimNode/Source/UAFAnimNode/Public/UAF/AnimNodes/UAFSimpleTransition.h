@@ -4,11 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "AlphaBlend.h"
-#include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/IUAFTransitionNode.h"
 #include "UAF/AnimNodeCore/IUAFTransitionContainerNode.h"
 #include "UAF/AnimNodeCore/UAFTransitionNodeData.h"
+#include "UAF/AnimOps/UAFBlendTwoAnimOp.h"
 
 #include "UAFSimpleTransition.generated.h"
 
@@ -70,7 +70,7 @@ namespace UE::UAF
 		float TimeRemaining = 0.0f;
 		bool bNestedTransitionComplete = false;
 
-		TSharedPtr<FAnimNextBlendTwoKeyframesTask> BlendAnimOp;
+		FUAFBlendTwoAnimOp BlendAnimOp;
 	};
 
 	//////////////////////////////////////////////////////////////////////////

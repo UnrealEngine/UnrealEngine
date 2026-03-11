@@ -3,11 +3,11 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 
 #include "Animation/AnimCurveUtils.h"
-#include "EvaluationVM/EvaluationVM.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Misc/MemStack.h"
-#include "TraitInterfaces/IEvaluate.h"	// for UseAbstractSkeletonRuntime()
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
+#include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 
@@ -89,16 +89,17 @@ namespace UE::UAF
 		NodesPendingDestruction.Push(AnimNode);
 	}
 
-	FEvaluationProgram UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode)
+	TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode)
 	{
 		using namespace Private;
 
-		SCOPED_NAMED_EVENT(AnimNode_Update, FColor::Orange);
-
-		FEvaluationProgram EvaluationProgram;
+		SCOPED_NAMED_EVENT(AnimNode_UpdateGraph, FColor::Orange);
 
 		FMemStack& MemStack = FMemStack::Get();
 		FMemMark Mark(MemStack);
+
+		TArray<FUAFAnimOp*, TMemStackAllocator<>> AnimOps;
+		AnimOps.Reserve(32);
 
 		// Our root always has full weight
 		RootNode.SetTotalWeight(1.0f);
@@ -124,9 +125,9 @@ namespace UE::UAF
 
 				// Append the AnimOps that need to execute before those of our children
 				// PreAnimOps are uncommon
-				if (const TSharedPtr<FAnimNextEvaluationTask>& AnimOp = CurrentNode->GetPreAnimOp()) [[unlikely]]
+				if (FUAFAnimOp* AnimOp = CurrentNode->GetPreAnimOp()) [[unlikely]]
 				{
-					EvaluationProgram.AppendTaskPtr(AnimOp);
+					AnimOps.Add(AnimOp);
 				}
 
 				// Leave our entry on top of the stack, we'll need to call PostUpdate once the children
@@ -191,14 +192,15 @@ namespace UE::UAF
 				CurrentNode->PostUpdate(UpdateContext);
 
 #if DO_CHECK
+				checkf(CurrentNode->ReferenceCount != 0, TEXT("The last reference to this node was removed during the traversal."));
 				CurrentNode->bIsInPostUpdate = false;
 #endif
 
 				// Append the AnimOps that need to execute after those of our children
 				// PostAnimOps are common
-				if (const TSharedPtr<FAnimNextEvaluationTask>& AnimOp = CurrentNode->GetPostAnimOp()) [[likely]]
+				if (FUAFAnimOp* AnimOp = CurrentNode->GetPostAnimOp()) [[likely]]
 				{
-					EvaluationProgram.AppendTaskPtr(AnimOp);
+					AnimOps.Add(AnimOp);
 				}
 #if DO_CHECK
 				else
@@ -225,169 +227,196 @@ namespace UE::UAF
 		// Now that the root has updated, it is no longer newly relevant
 		RootNode.bIsNewlyRelevant = false;
 
-		return EvaluationProgram;
+		return TArray<FUAFAnimOp*>(AnimOps);	// Copy with an exact size
 	}
 
-	TArray<FUAFSyncContributor> EvaluateSyncContributors(const FEvaluationProgram& EvaluationProgram)
-	{
-		// TODO: Use AnimOps to compute our phase contributors, we'll need them for the next update
-		return TArray<FUAFSyncContributor>();
-	}
-
-	TArray<FUAFNotify> EvaluateNotifies(const FEvaluationProgram& EvaluationProgram)
-	{
-		// TODO: Use AnimOps to compute our notifies
-		return TArray<FUAFNotify>();
-	}
-
-	FUAFEvaluateValuesArgs::FUAFEvaluateValuesArgs(const FReferencePose& InReferencePose, int32 InLOD, const FEvaluationProgram& InEvaluationProgram)
+	FUAFEvaluateValuesArgs::FUAFEvaluateValuesArgs(UAbstractSkeletonSetBinding& InSkeletonSetBinding, FName InSkeletonSetName, USkeletalMesh* InSkeletalMesh, int32 InLOD, const TArray<FUAFAnimOp*>& InAnimOps, const FReferencePose& InReferencePose)
 		: ReferencePose(InReferencePose)
-		, EvaluationProgram(InEvaluationProgram)
+		, AnimOps(InAnimOps)
+		, SkeletonSetBinding(&InSkeletonSetBinding)
+		, SkeletalMesh(InSkeletalMesh)
+		, SkeletonSetName(InSkeletonSetName)
 		, LOD(InLOD)
 	{
 	}
 
 	void EvaluateValues(const FUAFEvaluateValuesArgs& Args, FAnimNextGraphLODPose& OutputValues)
 	{
-		const FEvaluationProgram& EvaluationProgram = Args.GetEvaluationProgram();
-		const FReferencePose& RefPose = Args.GetReferencePose();
+		SCOPED_NAMED_EVENT(AnimNode_EvaluateValues, FColor::Orange);
+
+		const UE::UAF::FReferencePose& RefPose = Args.GetReferencePose();
+		const TArray<FUAFAnimOp*>& AnimOps = Args.GetAnimOps();
 		const int32 LOD = Args.GetLOD();
-
-		SCOPED_NAMED_EVENT(AnimNode_ExecuteEvaluationProgram, FColor::Orange);
-
 		UAbstractSkeletonSetBinding* Binding = Args.GetSkeletonSetBinding();
 		FName SetName = Args.GetSkeletonSetName();
 		USkeletalMesh* SkeletalMesh = Args.GetSkeletalMesh();
 
-		FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, Binding, SkeletalMesh, SetName, LOD);
-		bool bHasValidOutput = false;
+		FUAFAnimOpValueEvaluator Evaluator(Binding, SkeletalMesh, SetName, LOD);
 
-		if (!EvaluationProgram.IsEmpty())
+		TUAFStack<FValueBundleCoWRef>& EvaluationStack = Evaluator.GetEvaluationStack();
+
+		for (FUAFAnimOp* AnimOp : AnimOps)
 		{
-			EvaluationProgram.Execute(EvaluationVM);
-
-			TUniquePtr<FValueBundle> Collection;
-			if (UseAbstractSkeletonRuntime() && EvaluationVM.PopValue(ATTRIBUTE_STACK_NAME, Collection))
+			if (EvaluationStack.Num() < AnimOp->GetNumInputs()) [[unlikely]]
 			{
-				if (!Collection->IsEmpty())
+				UE_LOG(LogAnimation, Warning, TEXT("Too few inputs provided, AnimOp will be skipped."));
+				continue;
+			}
+
+			AnimOp->EvaluateValues(Evaluator);
+		}
+
+		const FValueSpace ExpectedValueSpace(EValueSpaceType::Local);
+		const FValueBundle* BundleToConvert = nullptr;
+
+		if (!EvaluationStack.IsEmpty()) [[likely]]
+		{
+			if (EvaluationStack.Num() > 1) [[unlikely]]
+			{
+				UE_LOG(LogAnimation, Warning, TEXT("Value evaluation produced too many results, first one will be used."));
+			}
+
+			const FValueBundleCoWRef* OutputBundleRef = EvaluationStack.Peek();
+			const FValueBundle& OutputBundle = OutputBundleRef->Get();
+			
+			if (!OutputBundle.IsEmpty()) [[likely]]
+			{
+				if (OutputBundle.GetValueSpace() == ExpectedValueSpace) [[likely]]
 				{
-					// Attributes should no longer be attached to bones in UAF
-					// Attributes should have unique names instead
-					// Attach to root for now for backwards compatibility
-					const FCompactPoseBoneIndex RootCompactPoseBoneIndex(0);
-
-					// Bound value maps
-					for (auto It = Collection->GetBoundValueMaps().CreateIterator(); It; ++It)
-					{
-						const FBoundValueMap* Map = It.GetMap();
-						const FAttributeTypedSetPtr& TypedSet = Map->GetTypedSet();
-
-						if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Cast<FBoneTransformAnimationAttribute>(Map))
-						{
-							const int32 NumPoseLODBones = OutputValues.LODPose.GetNumBones();
-
-							for (int32 LODBoneIndex = 0; LODBoneIndex < NumPoseLODBones; ++LODBoneIndex)
-							{
-								const int32 SkeletonBoneIndex = RefPose.GetSkeletonBoneIndexFromLODBoneIndex(LODBoneIndex);
-								const FAttributeBindingIndex BoneBindingIndex = FAttributeBindingIndex(FSkeletonPoseBoneIndex(SkeletonBoneIndex));
-								check(BoneBindingIndex.IsValid());
-
-								const FAttributeSetIndex BoneSetIndex = TypedSet->GetIndex(BoneBindingIndex);
-								if (BoneSetIndex.IsValid())
-								{
-									OutputValues.LODPose.LocalTransformsView[LODBoneIndex] = (*BoneTransforms)[BoneSetIndex].Value;
-								}
-								else
-								{
-									// This bone isn't present with the current named set, use the bind pose value instead
-									OutputValues.LODPose.LocalTransformsView[LODBoneIndex] = RefPose.GetRefPoseTransform(LODBoneIndex);
-								}
-							}
-						}
-						else if (const TBoundValueMap<FFloatAnimationAttribute>* Floats = Cast<FFloatAnimationAttribute>(Map))
-						{
-							const auto GetNameFromIndex = [&TypedSet](int32 CurveIndex)
-								{
-									return TypedSet->GetName(FAttributeSetIndex(CurveIndex));
-								};
-
-							const auto GetValueFromIndex = [Floats](int32 CurveIndex)
-								{
-									return (*Floats)[FAttributeSetIndex(CurveIndex)].Value;
-								};
-
-							// Convert float set attributes into curves
-							UE::Anim::FCurveUtils::BuildSorted(OutputValues.Curves, Floats->Num(), GetNameFromIndex, GetValueFromIndex);
-						}
-						else
-						{
-							// Everything else
-							const UScriptStruct* ValueType = Map->GetValueType();
-							const int32 NumAttributes = Map->Num();
-
-							for (FAttributeSetIndex SetIndex(0); SetIndex < NumAttributes; ++SetIndex)
-							{
-								const UE::Anim::FAttributeId AttributeId(TypedSet->GetName(SetIndex), RootCompactPoseBoneIndex);
-
-								uint8* AttributePtr = OutputValues.Attributes.FindOrAdd(ValueType, AttributeId);
-
-								Map->GetValueWithGetter(SetIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
-									{
-										ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
-									});
-							}
-						}
-					}
-
-					// Unbound value maps
-					for (auto It = Collection->GetUnboundValueMaps().CreateConstIterator(); It; ++It)
-					{
-						const FUnboundValueMap* Map = It.GetMap();
-						const UScriptStruct* ValueType = Map->GetValueType();
-						const int32 NumValues = Map->Num();
-
-						for (int32 ValueIndex = 0; ValueIndex < NumValues; ++ValueIndex)
-						{
-							const UE::Anim::FAttributeId AttributeId(Map->GetName(ValueIndex), RootCompactPoseBoneIndex);
-
-							uint8* AttributePtr = OutputValues.Attributes.FindOrAdd(ValueType, AttributeId);
-
-							Map->GetValueWithGetter(ValueIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
-								{
-									ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
-								});
-						}
-					}
+					BundleToConvert = &OutputBundle;
 				}
 				else
 				{
-					// Nothing was produced, populate with bind pose
-					FKeyframeState ReferenceKeyframe = EvaluationVM.MakeReferenceKeyframe(false);
-					OutputValues.LODPose.CopyFrom(ReferenceKeyframe.Pose);
-					OutputValues.Curves.CopyFrom(ReferenceKeyframe.Curves);
-					OutputValues.Attributes.CopyFrom(ReferenceKeyframe.Attributes);
+					UE_LOG(LogAnimation, Warning, TEXT("Value evaluation produced a result not in local space, the bind pose will be used."));
 				}
-
-				bHasValidOutput = true;
 			}
-
-			TUniquePtr<FKeyframeState> EvaluatedKeyframe;
-			if (!bHasValidOutput && EvaluationVM.PopValue(KEYFRAME_STACK_NAME, EvaluatedKeyframe))
+			else
 			{
-				OutputValues.LODPose.CopyFrom(EvaluatedKeyframe->Pose);
-				OutputValues.Curves.CopyFrom(EvaluatedKeyframe->Curves);
-				OutputValues.Attributes.CopyFrom(EvaluatedKeyframe->Attributes);
-				bHasValidOutput = true;
+				UE_LOG(LogAnimation, Warning, TEXT("Value evaluation produced an empty result, the bind pose will be used."));
 			}
 		}
 
-		if (!bHasValidOutput)
+		FValueBundleStack DefaultValueBundle;
+		if (BundleToConvert == nullptr)
 		{
-			// We need to output a valid pose, generate one
-			FKeyframeState ReferenceKeyframe = EvaluationVM.MakeReferenceKeyframe(false);
-			OutputValues.LODPose.CopyFrom(ReferenceKeyframe.Pose);
-			OutputValues.Curves.CopyFrom(ReferenceKeyframe.Curves);
-			OutputValues.Attributes.CopyFrom(ReferenceKeyframe.Attributes);
+			DefaultValueBundle.InitWithValueSpace(ExpectedValueSpace);
+			BundleToConvert = &DefaultValueBundle;
 		}
+
+		// Attributes should no longer be attached to bones in UAF
+		// Attributes should have unique names instead
+		// Attach to root for now for backwards compatibility
+		const FCompactPoseBoneIndex RootCompactPoseBoneIndex(0);
+
+		// Bound value maps
+		for (auto It = BundleToConvert->GetBoundValueMaps().CreateConstIterator(); It; ++It)
+		{
+			const FBoundValueMap* Map = It.GetMap();
+			const FAttributeTypedSetPtr& TypedSet = Map->GetTypedSet();
+
+			if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Cast<FBoneTransformAnimationAttribute>(Map))
+			{
+				const int32 NumPoseLODBones = OutputValues.LODPose.GetNumBones();
+
+				for (int32 LODBoneIndex = 0; LODBoneIndex < NumPoseLODBones; ++LODBoneIndex)
+				{
+					const int32 SkeletonBoneIndex = RefPose.GetSkeletonBoneIndexFromLODBoneIndex(LODBoneIndex);
+					const FAttributeBindingIndex BoneBindingIndex = FAttributeBindingIndex(FSkeletonPoseBoneIndex(SkeletonBoneIndex));
+					check(BoneBindingIndex.IsValid());
+
+					const FAttributeSetIndex BoneSetIndex = TypedSet->GetIndex(BoneBindingIndex);
+					if (BoneSetIndex.IsValid())
+					{
+						OutputValues.LODPose.LocalTransformsView[LODBoneIndex] = (*BoneTransforms)[BoneSetIndex].Value;
+					}
+					else
+					{
+						// This bone isn't present with the current named set, use the bind pose value instead
+						OutputValues.LODPose.LocalTransformsView[LODBoneIndex] = RefPose.GetRefPoseTransform(LODBoneIndex);
+					}
+				}
+			}
+			else if (const TBoundValueMap<FFloatAnimationAttribute>* Floats = Cast<FFloatAnimationAttribute>(Map))
+			{
+				const auto GetNameFromIndex = [&TypedSet](int32 CurveIndex)
+					{
+						return TypedSet->GetName(FAttributeSetIndex(CurveIndex));
+					};
+
+				const auto GetValueFromIndex = [Floats](int32 CurveIndex)
+					{
+						return (*Floats)[FAttributeSetIndex(CurveIndex)].Value;
+					};
+
+				// Convert float set attributes into curves
+				UE::Anim::FCurveUtils::BuildSorted(OutputValues.Curves, Floats->Num(), GetNameFromIndex, GetValueFromIndex);
+			}
+			else
+			{
+				// Everything else
+				const UScriptStruct* ValueType = Map->GetValueType();
+				const int32 NumAttributes = Map->Num();
+
+				for (FAttributeSetIndex SetIndex(0); SetIndex < NumAttributes; ++SetIndex)
+				{
+					const UE::Anim::FAttributeId AttributeId(TypedSet->GetName(SetIndex), RootCompactPoseBoneIndex);
+
+					uint8* AttributePtr = OutputValues.Attributes.FindOrAdd(ValueType, AttributeId);
+
+					Map->GetValueWithGetter(SetIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
+						{
+							ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
+						});
+				}
+			}
+		}
+
+		// Unbound value maps
+		for (auto It = BundleToConvert->GetUnboundValueMaps().CreateConstIterator(); It; ++It)
+		{
+			const FUnboundValueMap* Map = It.GetMap();
+			const UScriptStruct* ValueType = Map->GetValueType();
+			const int32 NumValues = Map->Num();
+
+			for (int32 ValueIndex = 0; ValueIndex < NumValues; ++ValueIndex)
+			{
+				const UE::Anim::FAttributeId AttributeId(Map->GetName(ValueIndex), RootCompactPoseBoneIndex);
+
+				uint8* AttributePtr = OutputValues.Attributes.FindOrAdd(ValueType, AttributeId);
+
+				Map->GetValueWithGetter(ValueIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
+					{
+						ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
+					});
+			}
+		}
+	}
+
+	TArray<FAnimNotifyEventReference> EvaluateNotifies(const TArray<FUAFAnimOp*>& AnimOps)
+	{
+		SCOPED_NAMED_EVENT(AnimNode_EvaluateNotifies, FColor::Orange);
+
+		FUAFAnimOpNotifyEvaluator Evaluator;
+
+		for (FUAFAnimOp* AnimOp : AnimOps)
+		{
+			if (!AnimOp->HasEvaluateNotifies()) [[likely]]
+			{
+				// We skip AnimOps that don't implement EvaluateNotifies since most of them don't
+				continue;
+			}
+
+			AnimOp->EvaluateNotifies(Evaluator);
+		}
+
+		return Evaluator.GetNotifies();
+	}
+
+	TArray<FUAFSyncContributor> EvaluateSyncContributors(const TArray<FUAFAnimOp*>& AnimOps)
+	{
+		SCOPED_NAMED_EVENT(AnimNode_EvaluateSyncContributors, FColor::Orange);
+
+		// TODO: Use AnimOps to compute our phase contributors, we'll need them for the next update
+		return TArray<FUAFSyncContributor>();
 	}
 }

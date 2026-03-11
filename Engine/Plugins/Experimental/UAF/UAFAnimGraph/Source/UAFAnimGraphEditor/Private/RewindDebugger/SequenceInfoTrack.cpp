@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequenceInfoTrack.h"
 
@@ -352,9 +352,22 @@ bool FSequenceInfoTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObje
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
-		return true;
+		if (const FAnimNextAnimGraphProvider* AnimNextAnimGraphProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FAnimNextAnimGraphProvider>("AnimNextAnimGraphProvider"))
+		{
+			uint64 InstanceId = 0;
+			AnimNextAnimGraphProvider->EnumerateEvaluationGraphs(InObjectId.GetMainId(), [&InstanceId](uint64 GraphId)
+				{
+					InstanceId = GraphId;
+				});
+
+			if (const FEvaluationProgramData* Data = AnimNextAnimGraphProvider->GetEvaluationProgramData(InstanceId))
+			{
+				return Data->EvaluationProgramTimeline.GetEventCount() != 0;
+			}
+		}
 	}
 
+	// We don't have any evaluation tasks
 	return false;
 }
 }

@@ -8,7 +8,7 @@ namespace UnrealBuildTool.Rules
 		{
 			bAllowUETypesInNamespaces = true;
 			
-			PublicDependencyModuleNames.AddRange(new string[] { "UAF"});
+			PublicDependencyModuleNames.AddRange(new string[] { "UAF" });
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
@@ -18,6 +18,7 @@ namespace UnrealBuildTool.Rules
 					"ControlRig",
 					"Engine",
 					"UAFAnimGraph",
+					"TraceLog",
 				}
 			);
 			

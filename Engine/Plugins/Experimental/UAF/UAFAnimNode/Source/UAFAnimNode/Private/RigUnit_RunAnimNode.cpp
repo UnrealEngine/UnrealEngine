@@ -2,15 +2,14 @@
 
 #include "AnimNode/RigUnit_RunAnimNode.h"
 
+#include "Engine/SkeletalMesh.h"
+#include "Graph/UAFSystemOutputComponent.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Module/UAFNotifyDispatcherComponent.h"
 #include "UAF/UAFSkeletonUserData.h"
 #include "UAFLogging.h"
-#include "EvaluationVM/EvaluationVM.h"
-#include "EvaluationVM/Tasks/PushAnimSequenceKeyframe.h"
-#include "Graph/UAFAnimGraphTrace.h"
-#include "Graph/UAFSystemOutputComponent.h"
-#include "TraitInterfaces/IEvaluate.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeTrace.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_RunAnimNode)
@@ -89,34 +88,46 @@ FRigUnit_RunAnimNode_Execute()
 
 	if (WorkData.AnimNodeInstance)
 	{
-		FEvaluationProgram EvaluationProgram = UpdateGraph(Context, *WorkData.AnimNodeInstance);
+		const TArray<FUAFAnimOp*> AnimOpList = UpdateGraph(Context, *WorkData.AnimNodeInstance);
 
-		TRACE_UAF_EVALUATIONPROGRAM_WITHOWNER(EvaluationProgram, ModuleInstance, ModuleInstance.GetObject());
-
-		// TODO: Once update pass is done, use AnimOps to compute our phase contributors, we'll need them for the next update
-		// TODO: Use AnimOps to compute our notifies
+		UAF_TRACE_ANIMOPS(AnimOpList, ModuleInstance, ModuleInstance.GetObject());
 
 		// Use AnimOps to compute our pose
 		{
-			FUAFEvaluateValuesArgs EvaluateArgs(RefPose, DesiredLOD, EvaluationProgram);
+			FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetComponent<FUAFSystemOutputComponent>();
 
-			if (UseAbstractSkeletonRuntime())
-			{
-				FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetComponent<FUAFSystemOutputComponent>();
-		
-				USkeletalMesh* SkeletalMesh = OutputPoseComponent.GetSkeletalMesh();
-				check(SkeletalMesh);
-				
-				USkeleton* Skeleton = const_cast<USkeleton*>(RefPose.GetSkeletonAsset());
-				check(Skeleton);
-				
-				TNonNullPtr<UUAFSkeletonUserData> UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
-				UAbstractSkeletonSetBinding* Binding = UserData->GetSetBinding();
+			USkeletalMesh* SkeletalMesh = OutputPoseComponent.GetSkeletalMesh();
+			check(SkeletalMesh);
 
-				EvaluateArgs.SetSkeletonSet(Binding, SkeletalMesh, AttributeSet);
-			}
+			USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
+			check(Skeleton);
+
+			TNonNullPtr<UUAFSkeletonUserData> UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
+
+			UAbstractSkeletonSetBinding* Binding = UserData->GetSetBinding();
+
+			FUAFEvaluateValuesArgs EvaluateArgs(*Binding, AttributeSet, SkeletalMesh, DesiredLOD, AnimOpList, RefPose);
 
 			EvaluateValues(EvaluateArgs, Result);
 		}
+
+		// Now that everything has updated and we've computed our values, we know for certain every blend weight
+		
+		// Use AnimOps to evaluate our notifies
+		{
+			TArray<FAnimNotifyEventReference> Notifies = EvaluateNotifies(AnimOpList);
+
+			// Ensure we have a handler component on the module
+			(void)ModuleInstance.GetComponent<FUAFNotifyDispatcherComponent>();
+
+			auto NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
+			NotifyDispatchEvent->Notifies = MoveTemp(Notifies);
+			NotifyDispatchEvent->Weight = 1.0f;
+
+			ModuleInstance.QueueOutputTraitEvent(NotifyDispatchEvent);
+		}
+
+		// Evaluate sync contributors now while the AnimOps are ready, they will be used in the next update
+		EvaluateSyncContributors(AnimOpList);
 	}
 }

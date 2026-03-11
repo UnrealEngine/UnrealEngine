@@ -3,11 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "EvaluationVM/Tasks/PushAnimSequenceKeyframe.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeData.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDataHasAsset.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+#include "UAF/AnimOps/UAFDecompressAnimSequenceAnimOp.h"
 #include "Animation/AnimSequence.h"
 #include "Factory/AnimAssetParams.h" // for EAnimAssetLoopMode
 
@@ -32,6 +32,9 @@ namespace UE::UAF
 		/** Whether to use the asset's default looping behavior or force an override. */
 		UPROPERTY(EditAnywhere, Category = "Data")
 		EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto;
+
+		UPROPERTY(EditAnywhere, Category = "Data")
+		float StartTime = 0.0f;
 
 		// FUAFAnimNodeData impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
@@ -60,15 +63,7 @@ namespace UE::UAF
 		UE_API virtual ETypeAdvanceAnim GetTimeAdvanceResult() const override;
 
 	private:
-		/** Delta time range required for root motion extraction **/
-		FDeltaTimeRecord DeltaTimeRecord;
-		float CurrentTime = 0.0f;
-
-		TObjectPtr<const UAnimSequence> Sequence;
-		ETypeAdvanceAnim TimeAdvanceResult = ETAA_Default;
-		bool bIsLooping;
-
-		TSharedPtr<FAnimNextAnimSequenceKeyframeTask> ExtractAnimOp;
+		FUAFDecompressAnimSequenceAnimOp DecompressAnimOp;
 	};
 }
 

@@ -2,8 +2,8 @@
 
 #include "UAF/AnimNodes/UAFSimpleTransition.h"
 
-#include "EvaluationVM/Tasks/PushReferenceKeyframe.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimOps/UAFNullAnimOp.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFSimpleTransition)
 
@@ -35,8 +35,9 @@ namespace UE::UAF
 
 			InSource->SetIsBlendingOut(true);
 
-			BlendAnimOp = MakeShared<FAnimNextBlendTwoKeyframesTask>();
-			SetPostAnimOp(BlendAnimOp);
+			BlendAnimOp.SetDebugOwner(this);
+
+			SetPostAnimOp(&BlendAnimOp);
 		}
 		else if (InTarget)
 		{
@@ -54,7 +55,7 @@ namespace UE::UAF
 			AddChild(nullptr);
 			AddChild(nullptr);
 
-			SetPostAnimOp(MakeShared<FAnimNextPushReferenceKeyframeTask>());
+			SetPostAnimOp(FUAFNullAnimOp::Get());
 
 			Duration = 0.0f;
 			TimeRemaining = 0.0f;
@@ -120,7 +121,7 @@ namespace UE::UAF
 				GetChildAt(SourceChildIndex)->SetTotalWeight(CurrentWeight * SourceWeight);
 				GetChildAt(TargetChildIndex)->SetTotalWeight(CurrentWeight * TargetWeight);
 
-				BlendAnimOp->InterpolationAlpha = TargetWeight;
+				BlendAnimOp.SetInterpolationAlpha(TargetWeight);
 			}
 		}
 	}

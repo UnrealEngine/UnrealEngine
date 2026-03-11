@@ -3,18 +3,61 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "TraitInterfaces/IUpdate.h"
-#include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "HistoryCollectorTraitData.h"
-#include "../HistoryCollectorTrait.h"
+#include "PoseSearch/PoseSearchHistory.h"
+#include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+
 #include "UAFPoseHistoryNode.generated.h"
 
 namespace UE::UAF
 {
 	
 struct FUAFPoseHistoryNodeData;
-	
+
+USTRUCT()
+struct FUAFHistoryCollectorPreAnimOp : public FUAFAnimOp
+{
+	GENERATED_BODY()
+	UAF_DECLARE_ANIMOP(FUAFHistoryCollectorPreAnimOp)
+
+	FUAFHistoryCollectorPreAnimOp();
+
+	virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
+
+	TSharedPtr<UE::PoseSearch::FGenerateTrajectoryPoseHistory> PoseHistory;
+};
+
+USTRUCT()
+struct FUAFHistoryCollectorPostAnimOp : public FUAFAnimOp
+{
+	GENERATED_BODY()
+	UAF_DECLARE_ANIMOP(FUAFHistoryCollectorPostAnimOp)
+
+	FUAFHistoryCollectorPostAnimOp();
+
+	virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
+
+	TSharedPtr<UE::PoseSearch::FGenerateTrajectoryPoseHistory> PoseHistory;
+	bool bStoreScales = false;
+	float DeltaTime = 0.f;
+	TWeakObjectPtr<const UObject> HostObject;
+
+#if WITH_EDITORONLY_DATA
+	TWeakObjectPtr<const UObject> AnimContext;
+#endif // WITH_EDITORONLY_DATA
+
+	int32 PoseCount = 0;
+	float SamplingInterval = 0.f;
+	float RootBoneRecoveryTime = 0.f;
+	float RootBoneTranslationRecoveryRatio = 0.f;
+	float RootBoneRotationRecoveryRatio = 0.f;
+
+	// @todo: minimize allocations
+	TArray<FBoneReference> CollectedBones;
+	TArray<FName> CollectedCurves;
+};
+
 struct FUAFPoseHistoryNode : public FUAFAnimNode
 {
 	FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseHistoryNodeData* InData);
@@ -24,10 +67,11 @@ struct FUAFPoseHistoryNode : public FUAFAnimNode
 	virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 
 private:
-	FHistoryCollectorTrait::FInstanceData InstanceData;
+	TSharedPtr<UE::PoseSearch::FGenerateTrajectoryPoseHistory> PoseHistory;
 	
-	TSharedPtr<FAnimNextHistoryCollectorPreEvaluateTask> PreEvaluateAnimOp;
-	TSharedPtr<FAnimNextHistoryCollectorTask> PostEvaluateTask;
+	FUAFHistoryCollectorPreAnimOp PreAnimOp;
+	FUAFHistoryCollectorPostAnimOp PostAnimOp;
+
 	const FUAFPoseHistoryNodeData* Data = nullptr;
 };
 

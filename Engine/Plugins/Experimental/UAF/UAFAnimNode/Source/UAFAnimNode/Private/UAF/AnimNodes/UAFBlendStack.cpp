@@ -2,27 +2,25 @@
 
 #include "UAF/AnimNodes/UAFBlendStack.h"
 
-#include "EvaluationVM/EvaluationVM.h"
-#include "EvaluationVM/Tasks/PushReferenceKeyframe.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/IUAFTransitionNode.h"
 #include "UAF/AnimNodes/UAFSimpleTransition.h"
+#include "UAF/AnimOps/UAFNullAnimOp.h"
 
 namespace UE::UAF
 {
-	struct FUAFTransitionNodeData;
-	
 FUAFBlendStack::FUAFBlendStack(FUAFAnimGraphUpdateContext& Context)
 	: FUAFAnimNode(Context)
 {
 	InitializeAs<FUAFBlendStack>(Context);
+
 	// Reserve a child entry
 	AddChild(nullptr);
 }
 
 void FUAFBlendStack::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
-	SCOPED_NAMED_EVENT(AnimNode_BlendStack_Update, FColor::Red);
+	SCOPED_NAMED_EVENT(AnimNode_BlendStack_PreUpdate, FColor::Red);
 
 	PruneTransitions();
 
@@ -31,8 +29,6 @@ void FUAFBlendStack::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 
 void FUAFBlendStack::PruneTransitions()
 {
-	SCOPED_NAMED_EVENT(AnimNode_BlendStackBase_PreUpdate, FColor::Red);
-
 	if (bTransitionCompleted)
 	{
 		if (const FUAFAnimNodePtr& Child = GetChild())
@@ -47,6 +43,7 @@ void FUAFBlendStack::PruneTransitions()
 				}
 			}
 		}
+
 		bTransitionCompleted = false;
 	}
 }
@@ -85,8 +82,8 @@ void FUAFBlendStack::ValidateSingleChild()
 	}
 	else if (!GetPostAnimOp())
 	{
-		// We have no valid child, we'll output the bind pose
-		SetPostAnimOp(MakeShared<FAnimNextPushReferenceKeyframeTask>());
+		// We have no valid child, we'll output an empty AnimOp
+		SetPostAnimOp(FUAFNullAnimOp::Get());
 	}
 }
 

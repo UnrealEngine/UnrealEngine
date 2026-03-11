@@ -3,13 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "EvaluationVM/EvaluationProgram.h"
 #include "LODPose.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 
 #define UE_API UAFANIMNODE_API
 
 struct FAnimNextGraphLODPose;
+struct FAnimNotifyEventReference;
 struct FRigUnit_RunAnimNode;
 struct FUAFAssetInstance;
 class UAbstractSkeletonSetBinding;
@@ -22,7 +21,13 @@ namespace UE::UAF
 	}
 
 	class FUAFAnimNode;
+	class FUAFAnimNodeReferenceCollector;
+	class FUAFAnimNotifyCollector;
+	struct FUAFAnimOp;
+}
 
+namespace UE::UAF
+{
 	/**
 	 * FUAFAnimGraphUpdateContext
 	 *
@@ -37,19 +42,19 @@ namespace UE::UAF
 		UE_API ~FUAFAnimGraphUpdateContext();
 
 		// Returns the current update context in use on this thread or nullptr if none are within our current scope
-		UE_API static FUAFAnimGraphUpdateContext* GetCurrentFromTLS();
+		[[nodiscard]] UE_API static FUAFAnimGraphUpdateContext* GetCurrentFromTLS();
 	
 		// Returns the UAF asset that owns the shared variables
-		FUAFAssetInstance* GetVariablesOwner();
+		[[nodiscard]] FUAFAssetInstance* GetVariablesOwner();
 
 		// Returns the object that hosts the current graph
-		UObject* GetHostObject();
+		[[nodiscard]] UObject* GetHostObject();
 
 		// Returns a reference collector for anim nodes that need exposure to GC
-		FUAFAnimNodeReferenceCollector& GetGCReferences();
+		[[nodiscard]] FUAFAnimNodeReferenceCollector& GetGCReferences();
 
 		// Returns how much time should the update pass advance by
-		float GetDeltaTime() const;
+		[[nodiscard]] float GetDeltaTime() const;
 	
 	private:
 		void QueueForDestruction(FUAFAnimNode* AnimNode);
@@ -65,58 +70,47 @@ namespace UE::UAF
 
 		float DeltaTime = 0.0f;
 
-		friend UE_API FEvaluationProgram UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
+		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
 		friend FUAFAnimNode;
 	};
 
 	// Updates the specified animation graph and advances time forward
 	// This populates a list of AnimOps
-	UE_API FEvaluationProgram UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
+	UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
 
-	// Encapsulates a phase synchronization contributor
-	struct FUAFSyncContributor
-	{
-		// TODO
-	};
-
-	// Evaluates the specified AnimOps to produce a list of phase synchronization contributors
-	UE_API TArray<FUAFSyncContributor> EvaluateSyncContributors(const FEvaluationProgram& EvaluationProgram);
-
-	// Encapsulates a UAF notify
-	struct FUAFNotify
-	{
-		// TODO
-	};
-
-	// Evaluates the specified AnimOps to produce a list of notifies
-	UE_API TArray<FUAFNotify> EvaluateNotifies(const FEvaluationProgram& EvaluationProgram);
-
+	/**
+	 * FUAFEvaluateValuesArgs
+	 *
+	 * Contains the necessary machinery for evaluating a list of AnimOps to produce a set of output values.
+	 */
 	class FUAFEvaluateValuesArgs
 	{
 	public:
 		UE_NONCOPYABLE(FUAFEvaluateValuesArgs);	// We disallow copy/move semantics
 
-		UE_API FUAFEvaluateValuesArgs(const FReferencePose& ReferencePose, int32 LOD, const FEvaluationProgram& EvaluationProgram);
+		UE_API FUAFEvaluateValuesArgs(UAbstractSkeletonSetBinding& SkeletonSetBinding, FName SkeletonSetName, USkeletalMesh* SkeletalMesh, int32 LOD, const TArray<FUAFAnimOp*>& AnimOps, const FReferencePose& ReferencePose);
 
-		const FEvaluationProgram& GetEvaluationProgram() const { return EvaluationProgram; }
-		const FReferencePose& GetReferencePose() const { return ReferencePose; }
-		int32 GetLOD() const { return LOD; }
+		// Returns the list of AnimOps used to produce our output values
+		[[nodiscard]] const TArray<FUAFAnimOp*>& GetAnimOps() const;
 
-		// Only set if the new abstract skeleton runtime is enabled
-		UAbstractSkeletonSetBinding* GetSkeletonSetBinding() const { return SkeletonSetBinding; }
-		FName GetSkeletonSetName() const { return SkeletonSetName; }
-		USkeletalMesh* GetSkeletalMesh() const { return SkeletalMesh; }
+		// Returns the reference pose used to produce our output values
+		[[nodiscard]] const FReferencePose& GetReferencePose() const;
+
+		// Returns the current LOD used to produce our output values
+		[[nodiscard]] int32 GetLOD() const;
+
+		// Returns the abstract skeleton set binding asset used to produce our output values
+		[[nodiscard]] UAbstractSkeletonSetBinding* GetSkeletonSetBinding() const;
+
+		// Returns the abstract skeleton set name used to produce our output values
+		[[nodiscard]] FName GetSkeletonSetName() const;
+
+		// Returns the skeletal mesh used to produce our output values
+		[[nodiscard]] USkeletalMesh* GetSkeletalMesh() const;
 
 	private:
-		void SetSkeletonSet(UAbstractSkeletonSetBinding* InSkeletonSetBinding, USkeletalMesh* InSkeletalMesh, FName InSkeletonSetName)
-		{
-			SkeletonSetBinding = InSkeletonSetBinding;
-			SkeletonSetName = InSkeletonSetName;
-			SkeletalMesh = InSkeletalMesh;
-		}
-
 		const FReferencePose& ReferencePose;
-		const FEvaluationProgram& EvaluationProgram;
+		const TArray<FUAFAnimOp*>& AnimOps;
 
 		UAbstractSkeletonSetBinding* SkeletonSetBinding = nullptr;
 		USkeletalMesh* SkeletalMesh = nullptr;
@@ -129,6 +123,18 @@ namespace UE::UAF
 
 	// Evaluates the specified AnimOps to produce our value bundle (pose, curves, attributes, etc)
 	UE_API void EvaluateValues(const FUAFEvaluateValuesArgs& Args, FAnimNextGraphLODPose& OutputValues);
+
+	// Evaluates the specified AnimOps to produce a list of notifies
+	UE_API TArray<FAnimNotifyEventReference> EvaluateNotifies(const TArray<FUAFAnimOp*>& AnimOps);
+
+	// Encapsulates a phase synchronization contributor
+	struct FUAFSyncContributor
+	{
+		// TODO
+	};
+
+	// Evaluates the specified AnimOps to produce a list of phase synchronization contributors
+	UE_API TArray<FUAFSyncContributor> EvaluateSyncContributors(const TArray<FUAFAnimOp*>& AnimOps);
 
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
@@ -151,6 +157,36 @@ namespace UE::UAF
 	inline float FUAFAnimGraphUpdateContext::GetDeltaTime() const
 	{
 		return DeltaTime;
+	}
+
+	inline const TArray<FUAFAnimOp*>& FUAFEvaluateValuesArgs::GetAnimOps() const
+	{
+		return AnimOps;
+	}
+
+	inline const FReferencePose& FUAFEvaluateValuesArgs::GetReferencePose() const
+	{
+		return ReferencePose;
+	}
+
+	inline int32 FUAFEvaluateValuesArgs::GetLOD() const
+	{
+		return LOD;
+	}
+
+	inline UAbstractSkeletonSetBinding* FUAFEvaluateValuesArgs::GetSkeletonSetBinding() const
+	{
+		return SkeletonSetBinding;
+	}
+
+	inline FName FUAFEvaluateValuesArgs::GetSkeletonSetName() const
+	{
+		return SkeletonSetName;
+	}
+
+	inline USkeletalMesh* FUAFEvaluateValuesArgs::GetSkeletalMesh() const
+	{
+		return SkeletalMesh;
 	}
 }
 

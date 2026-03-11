@@ -6,7 +6,9 @@
 #include "EvaluationVM/EvaluationProgram.h"
 #include "Templates/RefCounting.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceId.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimOpCore/UAFAnimOp.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -73,10 +75,12 @@ namespace UE::UAF
 		bool IsNewlyRelevant() const;
 
 		// Returns the AnimOp to perform before our children evaluate theirs
-		const TSharedPtr<FAnimNextEvaluationTask>& GetPreAnimOp() const;
+		FUAFAnimOp* GetPreAnimOp();
+		const FUAFAnimOp* GetPreAnimOp() const;
 
 		// Returns the AnimOp to perform after our children evaluate theirs
-		const TSharedPtr<FAnimNextEvaluationTask>& GetPostAnimOp() const;
+		FUAFAnimOp* GetPostAnimOp();
+		const FUAFAnimOp* GetPostAnimOp() const;
 
 		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node data
 		template<typename InterfaceType> InterfaceType* GetInterface();
@@ -124,12 +128,12 @@ namespace UE::UAF
 
 		// Sets the AnimOp to perform before our children evaluate theirs
 		// When choosing whether to use PreAnimOp or PostAnimOp, favor the latter when possible
-		void SetPreAnimOp(TSharedPtr<FAnimNextEvaluationTask> AnimOp);
+		void SetPreAnimOp(FUAFAnimOp* AnimOp);
 
 		// Sets the AnimOp to perform after our children evaluate theirs
 		// When choosing whether to use PreAnimOp or PostAnimOp, favor the latter when possible
 		// Must be used by leaf nodes to produce an output
-		void SetPostAnimOp(TSharedPtr<FAnimNextEvaluationTask> AnimOp);
+		void SetPostAnimOp(FUAFAnimOp* AnimOp);
 
 	private:
 		// Increments the reference count
@@ -153,8 +157,8 @@ namespace UE::UAF
 		TArray<FUAFAnimNodePtr, TInlineAllocator<2>> Children;
 
 		// The AnimOps to perform before and after our children evaluate theirs
-		TSharedPtr<FAnimNextEvaluationTask> PreAnimOp;
-		TSharedPtr<FAnimNextEvaluationTask> PostAnimOp;
+		FUAFAnimOp* PreAnimOp = nullptr;
+		FUAFAnimOp* PostAnimOp = nullptr;
 
 		// The current total weight factoring in all inherited blend weights
 		// Nodes with a single child will automatically propagate this value
@@ -184,7 +188,7 @@ namespace UE::UAF
 		// We are always created with one reference
 		mutable uint8 ReferenceCount = 1;
 
-		friend UE_API FEvaluationProgram UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
+		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
 		friend FUAFAnimGraphUpdateContext;
 		friend FUAFAnimNodePtr;
 		
@@ -278,12 +282,17 @@ namespace UE::UAF
 		return bIsNewlyRelevant;
 	}
 
-	inline const TSharedPtr<FAnimNextEvaluationTask>& FUAFAnimNode::GetPreAnimOp() const
+	inline FUAFAnimOp* FUAFAnimNode::GetPreAnimOp()
 	{
 		return PreAnimOp;
 	}
 
-	inline void FUAFAnimNode::SetPreAnimOp(TSharedPtr<FAnimNextEvaluationTask> AnimOp)
+	inline const FUAFAnimOp* FUAFAnimNode::GetPreAnimOp() const
+	{
+		return PreAnimOp;
+	}
+
+	inline void FUAFAnimNode::SetPreAnimOp(FUAFAnimOp* AnimOp)
 	{
 #if DO_CHECK
 		checkf(!bIsInPostUpdate, TEXT("SetPreAnimOp cannot be called during PostUpdate because its op has already been queued"));
@@ -292,12 +301,17 @@ namespace UE::UAF
 		PreAnimOp = AnimOp;
 	}
 
-	inline const TSharedPtr<FAnimNextEvaluationTask>& FUAFAnimNode::GetPostAnimOp() const
+	inline FUAFAnimOp* FUAFAnimNode::GetPostAnimOp()
 	{
 		return PostAnimOp;
 	}
 
-	inline void FUAFAnimNode::SetPostAnimOp(TSharedPtr<FAnimNextEvaluationTask> AnimOp)
+	inline const FUAFAnimOp* FUAFAnimNode::GetPostAnimOp() const
+	{
+		return PostAnimOp;
+	}
+
+	inline void FUAFAnimNode::SetPostAnimOp(FUAFAnimOp* AnimOp)
 	{
 		PostAnimOp = AnimOp;
 	}
