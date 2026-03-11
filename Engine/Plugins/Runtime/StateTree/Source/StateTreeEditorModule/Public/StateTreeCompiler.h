@@ -129,6 +129,8 @@ private:
 	
 	void CreateBindingSourceStructsForNode(const FStateTreeEditorNode& EditorNode, const FStateTreeBindableStructDesc& InstanceDesc);
 
+	const FString& GetStatePath(int32 StateIndex) const;
+
 private:
 	FStateTreeCompilerLog& Log;
 	TObjectPtr<UStateTree> StateTree = nullptr;
@@ -137,13 +139,22 @@ private:
 	TMap<FGuid, int32> IDToState;
 	TMap<FGuid, int32> IDToTransition;
 	TMap<FGuid, const FStateTreeDataView > IDToStructValue;
+	TMap<FStateTreeStateHandle, int32> StateHandleToFrameIndex;
+	TMultiMap<FGuid, const FPropertyBindingBinding*> BindingsByTargetStructID;
 	TArray<TObjectPtr<UStateTreeState>> SourceStates;
+	TArray<FString> StatePaths;
 
 	TArray<FInstancedStruct> Nodes;
 	TArray<FInstancedStruct> InstanceStructs;
 	TArray<FInstancedStruct> SharedInstanceStructs;
 	TArray<FInstancedStruct> EvaluationScopeStructs;
 	TArray<FInstancedStruct> ExecutionRuntimeStructs;
+
+	/**
+	 * Number of binding in the editor data.
+	 * Used to check that pointer in BindingsByTargetStructID are valid.
+	 */
+	int32 EditorBindingsNum = 0;
 	
 	/** Cached result of MakeCompletionTasksMask for global tasks. Indicates where state tasks should start. */
 	int32 GlobalTaskEndBit = 0;
