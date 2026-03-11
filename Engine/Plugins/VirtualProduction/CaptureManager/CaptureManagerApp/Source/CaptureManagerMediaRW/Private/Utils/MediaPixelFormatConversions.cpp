@@ -118,14 +118,17 @@ TArray<uint8> ConvertI420ToBGRA(const UE::CaptureManager::FMediaTextureSample* I
 	uint32 Channels = GetNumberOfChannels(OutputFormat);
 
 	TArray<uint8> NewBuffer;
-	NewBuffer.SetNumUninitialized(InSample->Stride * InSample->Dimensions.Y * Channels);
+	NewBuffer.SetNumUninitialized(InSample->Dimensions.X * InSample->Dimensions.Y * Channels);
 
 	uint32 StrideY = InSample->Stride;
 	uint32 StrideUV = InSample->Stride / 2;
-	int32 BGRAStride = InSample->Stride * Channels;
 
-	uint32 YPlaneSize = StrideY * InSample->Dimensions.Y;
-	uint32 UPlaneSize = StrideUV * (InSample->Dimensions.Y / 2);
+	int32 BGRAStride = InSample->Dimensions.X * Channels;
+
+	int32 BufferHeight = (InSample->Buffer.Num() * 2) / (InSample->Stride * 3);
+
+	uint32 YPlaneSize = StrideY * BufferHeight;
+	uint32 UPlaneSize = StrideUV * (BufferHeight / 2);
 	uint32 VPlaneSize = InSample->Buffer.Num() - (YPlaneSize + UPlaneSize);
 
 	const TArrayView<const uint8> YPlane = MakeArrayView(InSample->Buffer.GetData(), YPlaneSize);
@@ -164,12 +167,15 @@ TArray<uint8> ConvertNV12ToBGRA(const UE::CaptureManager::FMediaTextureSample* I
 	uint32 Channels = GetNumberOfChannels(OutputFormat);
 
 	TArray<uint8> NewBuffer;
-	NewBuffer.SetNumUninitialized(InSample->Stride * InSample->Dimensions.Y * Channels);
+	NewBuffer.SetNumUninitialized(InSample->Dimensions.X * InSample->Dimensions.Y * Channels);
 
 	uint32 StrideY = InSample->Stride;
-	int32 BGRAStride = InSample->Stride * Channels;
 
-	uint32 YPlaneSize = StrideY * InSample->Dimensions.Y;
+	int32 BGRAStride = InSample->Dimensions.X * Channels;
+
+	int32 BufferHeight = (InSample->Buffer.Num() * 2) / (InSample->Stride * 3);
+
+	uint32 YPlaneSize = StrideY * BufferHeight;
 	uint32 UVPlaneSize = InSample->Buffer.Num() - YPlaneSize;
 
 	const TArrayView<const uint8> YPlane = MakeArrayView(InSample->Buffer.GetData(), YPlaneSize);
@@ -208,10 +214,10 @@ TArray<uint8> ConvertYUY2ToBGRA(const UE::CaptureManager::FMediaTextureSample* I
 	uint32 Channels = GetNumberOfChannels(OutputFormat);
 
 	TArray<uint8> NewBuffer;
-	NewBuffer.SetNumUninitialized(InSample->Stride * InSample->Dimensions.Y * Channels);
+	NewBuffer.SetNumUninitialized(InSample->Dimensions.X * InSample->Dimensions.Y * Channels);
 
 	int32 YUY2Stride = InSample->Stride * 2;
-	int32 BGRAStride = InSample->Stride * Channels;
+	int32 BGRAStride = InSample->Dimensions.X * Channels;
 
 	ParallelFor(InSample->Dimensions.Y, [&NewBuffer, YUY2Stride, BGRAStride, InSample](int32 Y) mutable
 	{
@@ -327,14 +333,17 @@ TArray<FColor> UEConvertI420ToBGRA(const UE::CaptureManager::FMediaTextureSample
 	EMediaTexturePixelFormat OutputFormat = EMediaTexturePixelFormat::U8_BGRA;
 
 	TArray<FColor> NewBuffer;
-	NewBuffer.SetNumUninitialized(InSample->Stride * InSample->Dimensions.Y);
+	NewBuffer.SetNumUninitialized(InSample->Dimensions.X * InSample->Dimensions.Y);
 
 	uint32 StrideY = InSample->Stride;
 	uint32 StrideUV = InSample->Stride / 2;
-	int32 BGRAStride = InSample->Stride;
 
-	uint32 YPlaneSize = StrideY * InSample->Dimensions.Y;
-	uint32 UPlaneSize = StrideUV * (InSample->Dimensions.Y / 2);
+	int32 BGRAStride = InSample->Dimensions.X;
+
+	int32 BufferHeight = (InSample->Buffer.Num() * 2) / (InSample->Stride * 3);
+
+	uint32 YPlaneSize = StrideY * BufferHeight;
+	uint32 UPlaneSize = StrideUV * (BufferHeight / 2);
 	uint32 VPlaneSize = InSample->Buffer.Num() - (YPlaneSize + UPlaneSize);
 
 	const TArrayView<const uint8> YPlane = MakeArrayView(InSample->Buffer.GetData(), YPlaneSize);
@@ -369,12 +378,15 @@ TArray<FColor> UEConvertNV12ToBGRA(const UE::CaptureManager::FMediaTextureSample
 	EMediaTexturePixelFormat OutputFormat = EMediaTexturePixelFormat::U8_BGRA;
 
 	TArray<FColor> NewBuffer;
-	NewBuffer.SetNumUninitialized(InSample->Stride * InSample->Dimensions.Y);
+	NewBuffer.SetNumUninitialized(InSample->Dimensions.X * InSample->Dimensions.Y);
 
 	uint32 StrideY = InSample->Stride;
-	int32 BGRAStride = InSample->Stride;
+	
+	int32 BGRAStride = InSample->Dimensions.X;
 
-	uint32 YPlaneSize = StrideY * InSample->Dimensions.Y;
+	int32 BufferHeight = (InSample->Buffer.Num() * 2) / (InSample->Stride * 3);
+
+	uint32 YPlaneSize = StrideY * BufferHeight;
 	uint32 UVPlaneSize = InSample->Buffer.Num() - YPlaneSize;
 
 	const TArrayView<const uint8> YPlane = MakeArrayView(InSample->Buffer.GetData(), YPlaneSize);
@@ -408,10 +420,11 @@ TArray<FColor> UEConvertYUY2ToBGRA(const UE::CaptureManager::FMediaTextureSample
 	EMediaTexturePixelFormat OutputFormat = EMediaTexturePixelFormat::U8_BGRA;
 
 	TArray<FColor> NewBuffer;
-	NewBuffer.SetNumUninitialized(InSample->Stride * InSample->Dimensions.Y);
+	NewBuffer.SetNumUninitialized(InSample->Dimensions.X * InSample->Dimensions.Y);
 
 	int32 YUY2Stride = InSample->Stride * 2;
-	int32 BGRAStride = InSample->Stride;
+
+	int32 BGRAStride = InSample->Dimensions.X;
 
 	ParallelFor(InSample->Dimensions.Y, [&NewBuffer, YUY2Stride, BGRAStride, InSample](int32 Y) mutable
 	{
