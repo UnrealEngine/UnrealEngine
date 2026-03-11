@@ -1069,8 +1069,9 @@ void FPVGrower::ApicalGrowthCycle(const FPVGrowerParams& InGrowerParams, TArray<
 			RandomApicalAngle = RandomApicalAngle * 0.017453;
 			float RandomSeedLocal = Sprout->Bud.BudNumber + InGrowerParams.RandomSeed + 28776;
 			FRandomStream RandomStream(RandomSeedLocal);
-			float RandomValue = RandomStream.FRand();
-			NextApicalDirection = SampleDirectionCone(NextApicalDirection, RandomApicalAngle, RandomValue, RandomValue);
+			float RandomX = RandomStream.FRand();
+			float RandomY = RandomStream.FRand();
+			NextApicalDirection = SampleDirectionCone(NextApicalDirection, RandomApicalAngle, RandomX, RandomY);
 			
 
 			//Apical Phototropism
@@ -1170,8 +1171,8 @@ FVector FPVGrower::SampleDirectionCone(const FVector &Direction, float AngleInRa
 	//Dir = FVector(-Dir.X, Dir.Z, Dir)
 
 	FVector Up = NormalizeDirection;
-	FVector Right = NormalizeDirection.RotateAngleAxis(90,FVector::ForwardVector);//FVector::CrossProduct(FVector::RightVector, Up);
-	FVector Forward = FVector::CrossProduct(Up, Right);
+	FVector Forward, Right;
+	Up.FindBestAxisVectors(Forward, Right);
 
 	FVector Result = Dir.X * Forward + Dir.Y * Right + Dir.Z * Up;
 	return Result.GetSafeNormal();
@@ -1305,9 +1306,10 @@ void FPVGrower::AxillaryGrowthCycle(const FPVGrowerParams& InGrowerParams, TArra
 
 				//Adjust Directions for phototropism
 				FRandomStream RandomStream(i + 298);
-				float Random = RandomStream.FRand();
+				float RandomX = RandomStream.FRand();
+				float RandomY = RandomStream.FRand();
 				RotationAngle = FMath::DegreesToRadians(RandomAngleLocal.Axillary);
-				FVector AdjustedDirection = SampleDirectionCone(BaseApicalDirection,RotationAngle,Random, Random);
+				FVector AdjustedDirection = SampleDirectionCone(BaseApicalDirection,RotationAngle,RandomX, RandomY);
 				AdjustedDirection = FMath::Lerp(AdjustedDirection,PhototropicDirection,PhototropismLocal.Axillary);
 				AdjustedDirection.Normalize();
 
@@ -1425,8 +1427,9 @@ void FPVGrower::SetApicalDirectionForCodominantSprout(const FPVGrowerParams& InG
     auto ApicalRandomAngle = FMath::DegreesToRadians(RandomAngleLocal.Apical);
     float RandomSeedLocal = Bud.BudNumber + InGrowerParams.RandomSeed + 28776;
 	FRandomStream RandomStream(RandomSeedLocal);
-	float RandomValue = RandomStream.FRand();
-    FVector NextApicalDirection = SampleDirectionCone(Bud.Direction.Apical, ApicalRandomAngle, RandomValue, RandomValue);
+	float RandomX = RandomStream.FRand();
+	float RandomY = RandomStream.FRand();
+    FVector NextApicalDirection = SampleDirectionCone(Bud.Direction.Apical, ApicalRandomAngle, RandomX, RandomY);
 	NextApicalDirection = FMath::Lerp(NextApicalDirection,LightDirection,PhototropismLocal.Apical);
 	NextApicalDirection.Normalize();
     
