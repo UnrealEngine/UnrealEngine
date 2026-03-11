@@ -155,7 +155,11 @@ void FRigDispatch_GetUserData::Execute(FRigVMExtendedExecuteContext& InContext, 
 				const FString CPPType = RigVMTypeUtils::GetCPPTypeFromProperty(PropertyResult);
 				const FRigVMRegistry& Registry = FRigVMRegistry::Get();
 				const TRigVMTypeIndex ResultTypeIndex = Registry.GetTypeIndexFromCPPType(CPPType);
-				const TRigVMTypeIndex UserDataTypeIndex = Registry.GetTypeIndexFromCPPType(UserData->GetCPPType().ToString());
+
+				// Object type will be null for non-uobjects. We deal with this in PostProcessCPPType
+				UObject* CPPObjectType = RigVMTypeUtils::GetCPPTypeObjectFromProperty(UserData->GetProperty());
+				const FString UserDataCPPType = RigVMTypeUtils::PostProcessCPPType(UserData->GetCPPType().ToString(), CPPObjectType);
+				const TRigVMTypeIndex UserDataTypeIndex = Registry.GetTypeIndexFromCPPType(UserDataCPPType);
 
 				if(Registry.CanMatchTypes(ResultTypeIndex, UserDataTypeIndex, true))
 #endif
