@@ -472,11 +472,16 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	bool StringView::Contains(tchar c) const
+	bool StringView::Contains(tchar c, u32* outPos) const
 	{
 		for (const tchar* i = data, *e = data + count; i!=e; ++i)
-			if (*i == c)
-				return true;
+		{
+			if (*i != c)
+				continue;
+			if (outPos)
+				*outPos = u32(i - data);
+			return true;
+		}
 		return false;
 	}
 
