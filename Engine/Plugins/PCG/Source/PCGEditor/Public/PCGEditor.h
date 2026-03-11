@@ -252,7 +252,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FReply OnSpawnNodeByShortcut(FInputChord InChord, const FVector2D& InPosition, UPCGEditorGraph* InGraph);
 	PCGEDITOR_API FReply OnSpawnNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UPCGEditorGraph* InGraph);
 
-	FActionMenuContent OnCreateActionMenuContent(UEdGraph* InGraph, const FVector2f& Location, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed OnMenuClosed);
+	FActionMenuContent OnCreateActionMenu(UEdGraph* InGraph, const FVector2f& Location, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed OnMenuClosed);
+
+	/** Returns whether contextual menu filtering should be applied. */
+	PCGActionsHelpers::ECompatibilityMask GetContextualCompatibilityMask() const;
 
 	/** Can determinism be tested on the current graph */
 	bool CanRunDeterminismGraphTest() const;
@@ -391,6 +394,13 @@ private:
 	void OnToggleDebug();
 	/** Whether selected nodes are being debugged or not */
 	ECheckBoxState GetDebugCheckState() const;
+
+	/** Called when the contextual menu filtering toggle is changed. */
+	void OnContextualFilteringChanged(ECheckBoxState NewState, const TWeakPtr<SGraphEditorActionMenu> WeakActionMenu, PCGActionsHelpers::ECompatibilityMask AffectedMask);
+
+	/** Whether the contextual menu filtering is enabled or not. */
+	bool IsContextualFilteringEnabled(PCGActionsHelpers::ECompatibilityMask AffectedMask) const;
+	ECheckBoxState IsContextualFilteringChecked(PCGActionsHelpers::ECompatibilityMask AffectedMask) const;
 
 	/** Enable node debug state for selected nodes and disable for others */
 	void OnDebugOnlySelected();
@@ -636,4 +646,7 @@ private:
 
 	/** Factory that spawns graph editors; used to look up all tabs spawned by it. */
 	TWeakPtr<FDocumentTabFactory> DocumentTabFactory;
+
+	/** Contextual menu filter toggle state variable. Starts as compatible only to show more likely choices. */
+	PCGActionsHelpers::ECompatibilityMask ContextualActionMask = PCGActionsHelpers::ECompatibilityMask::Compatible;
 };

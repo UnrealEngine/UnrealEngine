@@ -10,6 +10,8 @@
 #include "ConnectionDrawingPolicy.h"
 #include "StructUtils/PropertyBag.h"
 
+#include "Data/Registry/PCGDataTypeCommon.h"
+
 #include "PCGEditorGraphSchema.generated.h"
 
 class UPCGBaseSubgraphSettings;
@@ -17,6 +19,20 @@ enum class EPCGElementType : uint8;
 
 class IAssetReferenceFilter;
 class UPCGEditorGraph;
+
+namespace PCGActionsHelpers
+{
+	enum class ECompatibilityMask
+	{
+		NoMask = 0,
+		Compatible = 1 << std::underlying_type_t<EPCGDataTypeCompatibilityResult>(EPCGDataTypeCompatibilityResult::Compatible),
+		Filter = 1 << std::underlying_type_t<EPCGDataTypeCompatibilityResult>(EPCGDataTypeCompatibilityResult::RequireFilter),
+		Conversion = 1 << std::underlying_type_t<EPCGDataTypeCompatibilityResult>(EPCGDataTypeCompatibilityResult::RequireConversion),
+		// note: SubtypeNotCompatible isn't used yet, but we'll keep it here for completeness
+		SubtypeNotCompatible = 1 << std::underlying_type_t<EPCGDataTypeCompatibilityResult>(EPCGDataTypeCompatibilityResult::TypeCompatibleSubtypeNotCompatible)
+	};
+	ENUM_CLASS_FLAGS(ECompatibilityMask);
+}
 
 struct FPCGActionsFilter
 {

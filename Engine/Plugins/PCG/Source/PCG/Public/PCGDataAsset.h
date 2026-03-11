@@ -71,6 +71,9 @@ public:
 	PCG_API TArray<FPCGPinProperties> GetPins() const;
 
 	static PCG_API PCGDataAsset::FGetAssetDataOutput GetAssetRegistryData(const TSoftObjectPtr<UPCGDataAsset>& InSoftAsset, const bool bShouldLoadAsset);
+#if WITH_EDITOR
+	static PCG_API PCGDataAsset::FGetAssetDataOutput GetAssetRegistryData(const FAssetData& AssetData);
+#endif // WITH_EDITOR
 
 	/** Contains direct data owned by this data asset */
 	UPROPERTY(BlueprintReadWrite, VisibleAnywhere, Category = Data, meta = (NoResetToDefault))

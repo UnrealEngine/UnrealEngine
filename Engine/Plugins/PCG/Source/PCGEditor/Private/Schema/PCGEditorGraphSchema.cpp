@@ -6,6 +6,7 @@
 #include "PCGDataAsset.h"
 #include "PCGEdge.h"
 #include "PCGGraph.h"
+#include "PCGModule.h"
 #include "PCGPin.h"
 #include "PCGSubgraph.h"
 #include "Elements/PCGCollapseElement.h"
@@ -28,6 +29,7 @@
 #include "Nodes/PCGEditorGraphNodeReroute.h"
 #include "Schema/PCGEditorGraphSchemaActions.h"
 
+#include "Algo/AnyOf.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/BlueprintSupport.h"
@@ -44,6 +46,87 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEditorGraphSchema)
 
 #define LOCTEXT_NAMESPACE "PCGEditorGraphSchema"
+
+namespace PCGActionsHelpers
+{
+	bool IsValid(const EPCGDataTypeCompatibilityResult Result, const ECompatibilityMask Mask)
+	{
+		const bool bIsValid = PCGDataTypeCompatibilityResult::IsValid(Result);
+
+		if (!bIsValid || Mask == ECompatibilityMask::NoMask)
+		{
+			return bIsValid;
+		}
+		else
+		{
+			return !!(Mask & static_cast<ECompatibilityMask>(1 << std::underlying_type_t<EPCGDataTypeCompatibilityResult>(Result)));
+		}
+	}
+
+	ECompatibilityMask GetPinAndCompatibilityMask(const UEdGraphPin* Pin, const UPCGEditorGraph* PCGEdGraph, const UPCGPin*& OutPin)
+	{
+		const UEdGraphNode* Node = Pin ? Pin->GetOwningNode() : nullptr;
+		const UPCGEditorGraphNodeBase* EditorNode = Cast<UPCGEditorGraphNodeBase>(Node);
+		const UPCGNode* PCGNode = EditorNode ? EditorNode->GetPCGNode() : nullptr;
+		OutPin = (Pin && PCGNode) ? (Pin->Direction == EGPD_Output ? PCGNode->GetOutputPin(Pin->PinName) : PCGNode->GetInputPin(Pin->PinName)) : nullptr;
+
+		const FPCGEditor* PCGEditor = PCGEdGraph ? PCGEdGraph->GetEditor().Pin().Get() : nullptr;
+		return PCGEditor ? PCGEditor->GetContextualCompatibilityMask() : ECompatibilityMask::NoMask;
+	}
+
+	bool HasCompatiblePins(const UPCGPin* Pin, const TArray<FPCGPinProperties>& PinProps, ECompatibilityMask CompatibilityMask)
+	{
+		if (!Pin || CompatibilityMask == ECompatibilityMask::NoMask)
+		{
+			// Not super relevant here because we don't have enough information to filter against.
+			return true;
+		}
+
+		if (Pin->IsOutputPin())
+		{
+			bool bHasRequiredPins = Algo::AnyOf(PinProps, [](const FPCGPinProperties& Props) { return Props.IsRequiredPin(); });
+
+			return Algo::AnyOf(PinProps, [Pin, bHasRequiredPins, CompatibilityMask](const FPCGPinProperties& Props)
+				{
+					return (!Props.IsAdvancedPin() &&
+						(!bHasRequiredPins || Props.IsRequiredPin()) &&
+						IsValid(FPCGModule::GetConstDataTypeRegistry().IsCompatible(Pin->GetCurrentTypesID(), Props.AllowedTypes), CompatibilityMask));
+				});
+		}
+		else
+		{
+			return Algo::AnyOf(PinProps, [Pin, CompatibilityMask](const FPCGPinProperties& Props) { return IsValid(FPCGModule::GetConstDataTypeRegistry().IsCompatible(Props.AllowedTypes, Pin->GetCurrentTypesID()), CompatibilityMask); });
+		}
+	}
+
+	bool IsCompatibleSettings(const UPCGSettings* Settings, const UPCGPin* Pin, ECompatibilityMask CompatibilityMask)
+	{
+		if (!Settings || !Pin || CompatibilityMask == ECompatibilityMask::NoMask)
+		{
+			// Not super relevant here because we either don't have settings (so there's nothing to be compatible with) or don't have enough information to filter against.
+			return true;
+		}
+
+		return HasCompatiblePins(Pin, Pin->IsOutputPin() ? Settings->InputPinProperties() : Settings->OutputPinProperties(), CompatibilityMask);
+	}
+
+	bool IsCompatibleType(const UPCGPin* Pin, FPCGDataTypeIdentifier AllowedTypes, ECompatibilityMask CompatibilityMask)
+	{
+		if (!Pin)
+		{
+			return true;
+		}
+
+		if (Pin->IsOutputPin())
+		{
+			return IsValid(FPCGModule::GetConstDataTypeRegistry().IsCompatible(Pin->GetCurrentTypesID(), { AllowedTypes }), CompatibilityMask);
+		}
+		else
+		{
+			return IsValid(FPCGModule::GetConstDataTypeRegistry().IsCompatible({ AllowedTypes }, Pin->GetCurrentTypesID()), CompatibilityMask);
+		}
+	}
+}
 
 FPCGActionsFilter::FPCGActionsFilter(const UEdGraph* InEdGraph, EPCGElementType InElementFilterType, FPCGGraphEditorCustomization InCustomization)
 	: FilterType(InElementFilterType)
@@ -410,6 +493,10 @@ void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& Act
 		}
 	}
 
+	const UEdGraphPin* Pin = ActionMenuBuilder.FromPin;
+	const UPCGPin* PCGPin = nullptr;
+	PCGActionsHelpers::ECompatibilityMask CompatibilityMask = PCGActionsHelpers::GetPinAndCompatibilityMask(Pin, ActionFilter.Graph, PCGPin);
+
 	for (UClass* SettingsClass : SettingsClasses)
 	{
 		if (const UPCGSettings* PCGSettings = SettingsClass->GetDefaultObject<UPCGSettings>())
@@ -421,6 +508,12 @@ void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& Act
 				const FText Description = PCGSettings->GetNodeTooltipText();
 
 				if (!ActionFilter.Accepts(Category))
+				{
+					continue;
+				}
+
+				//@todo_pcg: we might want to treat different preconfigured settings as having different compatibility states
+				if(!PCGActionsHelpers::IsCompatibleSettings(PCGSettings, PCGPin, CompatibilityMask))
 				{
 					continue;
 				}
@@ -463,7 +556,11 @@ void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& Act
 
 	const FText UserParameterCategory = LOCTEXT("UserParametersCategoryName", "Graph Parameters");
 
-	if (ActionFilter.Accepts(UserParameterCategory))
+	// @todo_pcg review usage of the compatible call also for specific subtypes, but might need more info from the user parameters
+	// Add getters only when it's an input pin (or no pin), and if we have filtering, don't show them if the pin isn't compatible with attribute sets.
+	if ((!Pin || Pin->Direction == EGPD_Input) && 
+		PCGActionsHelpers::IsCompatibleType(PCGPin, EPCGDataType::Param, CompatibilityMask) &&
+		ActionFilter.Accepts(UserParameterCategory))
 	{
 		const UPCGEditorGraph* Graph = ActionFilter.Graph;
 		const UPCGGraph* PCGGraph = Graph ? const_cast<UPCGEditorGraph*>(Graph)->GetPCGGraph() : nullptr;
@@ -722,7 +819,17 @@ void UPCGEditorGraphSchema::GetNamedRerouteUsageActions(FGraphActionMenuBuilder&
 
 void UPCGEditorGraphSchema::GetDataAssetActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const
 {
-	PCGEditorUtils::ForEachPCGAssetData([&ActionMenuBuilder, &ActionFilter](const FAssetData& AssetData)
+	// Early out if the 'from pin' is an output pin - it's not common to pass data to a load asset node.
+	// @todo_pcg: it is possible to have the input be a param data for the 'from input' mode so we probably should consider this
+	if (ActionMenuBuilder.FromPin && ActionMenuBuilder.FromPin->Direction == EGPD_Output)
+	{
+		return;
+	}
+
+	const UPCGPin* PCGPin = nullptr;
+	PCGActionsHelpers::ECompatibilityMask CompatibilityMask = PCGActionsHelpers::GetPinAndCompatibilityMask(ActionMenuBuilder.FromPin, ActionFilter.Graph, PCGPin);
+
+	PCGEditorUtils::ForEachPCGAssetData([&ActionMenuBuilder, &ActionFilter, PCGPin, CompatibilityMask](const FAssetData& AssetData)
 	{
 		const bool bExposeToLibrary = AssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UPCGDataAsset, bExposeToLibrary));
 		if (bExposeToLibrary)
@@ -735,6 +842,16 @@ void UPCGEditorGraphSchema::GetDataAssetActions(FGraphActionMenuBuilder& ActionM
 			if (!ActionFilter.Accepts(Category))
 			{
 				return true;
+			}
+
+			// @todo_pcg : If there is a pin, check against the cached pins, if they were properly set
+			if (CompatibilityMask != PCGActionsHelpers::ECompatibilityMask::NoMask && PCGPin)
+			{
+				PCGDataAsset::FGetAssetDataOutput AssetDataOutput = UPCGDataAsset::GetAssetRegistryData(AssetData);
+				if (AssetDataOutput.CachedPins.bHasCachedPins && !PCGActionsHelpers::HasCompatiblePins(PCGPin, AssetDataOutput.CachedPins.CachedPins, CompatibilityMask))
+				{
+					return true;
+				}
 			}
 
 			const FSoftClassPath SettingsClassPath = FSoftClassPath(AssetData.GetTagValueRef<FString>(GET_MEMBER_NAME_CHECKED(UPCGDataAsset, SettingsClass)));

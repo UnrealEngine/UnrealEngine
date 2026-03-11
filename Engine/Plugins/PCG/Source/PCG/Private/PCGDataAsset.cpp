@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PCGDataAsset.h"
 
@@ -69,7 +69,15 @@ PCGDataAsset::FGetAssetDataOutput UPCGDataAsset::GetAssetRegistryData(const TSof
 #if WITH_EDITOR
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 	const FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(InSoftAsset.ToSoftObjectPath());
+	return GetAssetRegistryData(AssetData);
+#else // !WITH_EDITOR
+	return {};
+#endif // WITH_EDITOR
+}
 
+#if WITH_EDITOR
+PCGDataAsset::FGetAssetDataOutput UPCGDataAsset::GetAssetRegistryData(const FAssetData& AssetData)
+{
 	if (const UClass* AssetClass = AssetData.GetClass(); AssetClass && AssetClass->IsChildOf(UPCGDataAsset::StaticClass()))
 	{
 		PCGDataAsset::FGetAssetDataOutput Result =
@@ -93,7 +101,7 @@ PCGDataAsset::FGetAssetDataOutput UPCGDataAsset::GetAssetRegistryData(const TSof
 		{
 			// Initialize it with the default value.
 			Result.Color.Emplace(FLinearColor::White);
-			
+
 			TempString.Reset();
 			AssetData.GetTagValue<FString>(GET_MEMBER_NAME_CHECKED(UPCGDataAsset, Color), TempString);
 			if (!TempString.IsEmpty())
@@ -104,7 +112,7 @@ PCGDataAsset::FGetAssetDataOutput UPCGDataAsset::GetAssetRegistryData(const TSof
 
 		return Result;
 	}
-#endif // WITH_EDITOR
 
 	return {};
 }
+#endif // WITH_EDITOR

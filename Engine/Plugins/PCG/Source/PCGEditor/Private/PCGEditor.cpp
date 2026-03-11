@@ -1790,7 +1790,7 @@ FReply FPCGEditor::OnSpawnNodeByShortcut(FInputChord InChord, const FVector2f& I
 	}
 }
 
-FActionMenuContent FPCGEditor::OnCreateActionMenuContent(UEdGraph* InGraph, const FVector2f& Location, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed OnMenuClosed)
+FActionMenuContent FPCGEditor::OnCreateActionMenu(UEdGraph* InGraph, const FVector2f& Location, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed OnMenuClosed)
 {
 	TSharedRef<SGraphEditorActionMenu> Menu = SNew(SGraphEditorActionMenu)
 		.GraphObj(InGraph)
@@ -1804,7 +1804,136 @@ FActionMenuContent FPCGEditor::OnCreateActionMenuContent(UEdGraph* InGraph, cons
 				return SNew(SPCGGraphActionWidget, Data);
 			}));
 
-	return FActionMenuContent(Menu, Menu->GetFilterTextBox());
+	// No need for the contextual menu options if it is not dragged from pin(s).
+	if (InDraggedPins.IsEmpty())
+	{
+		return FActionMenuContent(Menu, Menu->GetFilterTextBox());
+	}
+
+	TSharedRef<SWidget> MenuWithOptions =
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(4, 4, 4, 0)
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Fill)
+			.AutoWidth()
+			.Padding(0)
+			[
+				SNew(STextBlock)
+				.Text_Lambda([this]()
+				{
+					return IsContextualFilteringEnabled(PCGActionsHelpers::ECompatibilityMask::Compatible) ? LOCTEXT("PCGAllNodesShown", "Compatible Nodes") : LOCTEXT("PCGOnlyCompatibleNodesShown", "All Nodes");
+				})
+			]
+			+SHorizontalBox::Slot()
+			.FillWidth(1)
+			.HAlign(HAlign_Center)
+			.Padding(0)
+			[
+				// Left blank to separate the text from the buttons
+				SNullWidget::NullWidget
+			]
+			+SHorizontalBox::Slot()
+			.VAlign(VAlign_Fill)
+			.HAlign(HAlign_Right)
+			.AutoWidth()
+			.Padding(0)
+			[
+				SNew(SCheckBox)
+				.ToolTipText(LOCTEXT("PCGShowContextual", "Show contextual nodes only, e.g. nodes that can be connected directly."))
+				.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox"))
+				.OnCheckStateChanged(FOnCheckStateChanged::CreateSP(this, &FPCGEditor::OnContextualFilteringChanged, Menu.ToWeakPtr(), PCGActionsHelpers::ECompatibilityMask::Compatible))
+				.IsChecked(TAttribute<ECheckBoxState>::CreateSP(this, &FPCGEditor::IsContextualFilteringChecked, PCGActionsHelpers::ECompatibilityMask::Compatible))
+				.Padding(FMargin(2.0f, 0))
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("PCGContextualMenuActivated", "Contextual"))
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Fill)
+			.HAlign(HAlign_Right)
+			.AutoWidth()
+			.Padding(0)
+			[
+				// Accept filters
+				SNew(SCheckBox)
+				.ToolTipText(LOCTEXT("PCGAcceptFiltering", "Show nodes that would apply a filter"))
+				.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox"))
+				.OnCheckStateChanged(FOnCheckStateChanged::CreateSP(this, &FPCGEditor::OnContextualFilteringChanged, Menu.ToWeakPtr(), PCGActionsHelpers::ECompatibilityMask::Filter))
+				.IsChecked(TAttribute<ECheckBoxState>::CreateSP(this, &FPCGEditor::IsContextualFilteringChecked, PCGActionsHelpers::ECompatibilityMask::Filter))
+				.IsEnabled(TAttribute<bool>::CreateSP(this, &FPCGEditor::IsContextualFilteringEnabled, PCGActionsHelpers::ECompatibilityMask::Compatible))
+				.Padding(FMargin(2.0f, 0))
+				[
+					SNew(SImage)
+					.Image(FPCGEditorStyle::Get().GetBrush(PCGEditorStyleConstants::NodeFilter))
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Fill)
+			.HAlign(HAlign_Right)
+			.AutoWidth()
+			.Padding(0)
+			[
+				// Accept conversions
+				SNew(SCheckBox)
+				.ToolTipText(LOCTEXT("PCGAcceptConversion", "Show nodes that would apply a conversion"))
+				.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox"))
+				.OnCheckStateChanged(FOnCheckStateChanged::CreateSP(this, &FPCGEditor::OnContextualFilteringChanged, Menu.ToWeakPtr(), PCGActionsHelpers::ECompatibilityMask::Conversion))
+				.IsChecked(TAttribute<ECheckBoxState>::CreateSP(this, &FPCGEditor::IsContextualFilteringChecked, PCGActionsHelpers::ECompatibilityMask::Conversion))
+				.IsEnabled(TAttribute<bool>::CreateSP(this, &FPCGEditor::IsContextualFilteringEnabled, PCGActionsHelpers::ECompatibilityMask::Compatible))
+				.Padding(FMargin(2.0f, 0))
+				[
+					SNew(SImage)
+					.Image(FPCGEditorStyle::Get().GetBrush(PCGEditorStyleConstants::NodeConvert))
+				]
+			]
+		]
+		+ SVerticalBox::Slot()
+		.Padding(0)
+		.AutoHeight()
+		[
+			Menu
+		];
+
+	return FActionMenuContent(MenuWithOptions, Menu->GetFilterTextBox());
+}
+
+PCGActionsHelpers::ECompatibilityMask FPCGEditor::GetContextualCompatibilityMask() const
+{
+	// Behavior note: there is compatibility at all unless the Compatible flag is enabled, hence why we return NoMask when this happens.
+	return !!(ContextualActionMask & PCGActionsHelpers::ECompatibilityMask::Compatible) ? ContextualActionMask : PCGActionsHelpers::ECompatibilityMask::NoMask;
+}
+
+void FPCGEditor::OnContextualFilteringChanged(ECheckBoxState NewState, const TWeakPtr<SGraphEditorActionMenu> WeakActionMenu, PCGActionsHelpers::ECompatibilityMask AffectedMask)
+{
+	if (NewState == ECheckBoxState::Checked)
+	{
+		ContextualActionMask |= AffectedMask;
+	}
+	else
+	{
+		ContextualActionMask &= ~AffectedMask;
+	}
+
+	if (TSharedPtr<SGraphEditorActionMenu> ActionMenu = WeakActionMenu.Pin())
+	{
+		ActionMenu->RefreshAllActions();
+	}
+}
+
+bool FPCGEditor::IsContextualFilteringEnabled(PCGActionsHelpers::ECompatibilityMask AffectedMask) const
+{
+	return !!(ContextualActionMask & AffectedMask);
+}
+
+ECheckBoxState FPCGEditor::IsContextualFilteringChecked(PCGActionsHelpers::ECompatibilityMask AffectedMask) const
+{
+	return IsContextualFilteringEnabled(AffectedMask) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 void FPCGEditor::OnCollapseNodesInSubgraph(bool bCollapseToEmbeddedSubgraph)
@@ -3099,7 +3228,7 @@ TSharedRef<SGraphEditor> FPCGEditor::CreateGraphEditorWidget(TSharedPtr<FTabInfo
 	InEvents.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &FPCGEditor::OnNodeTitleCommitted);
 	InEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &FPCGEditor::OnNodeDoubleClicked);
 	InEvents.OnSpawnNodeByShortcutAtLocation = SGraphEditor::FOnSpawnNodeByShortcutAtLocation::CreateSP(this, &FPCGEditor::OnSpawnNodeByShortcut, InGraph);
-	InEvents.OnCreateActionMenuAtLocation = SGraphEditor::FOnCreateActionMenuAtLocation::CreateSP(this, &FPCGEditor::OnCreateActionMenuContent);
+	InEvents.OnCreateActionMenuAtLocation = SGraphEditor::FOnCreateActionMenuAtLocation::CreateSP(this, &FPCGEditor::OnCreateActionMenu);
 
 	TSharedRef<SGraphEditor> GraphWidget = SNew(SGraphEditor)
 		.AdditionalCommands(GraphEditorCommands)
