@@ -1766,7 +1766,7 @@ public:
 				)
 			);
 
-		InitAssetEditor(Mode, InitToolkitHost, GetToolkitFName(), Layout, true /*bCreateDefaultStandaloneMenu*/, false /*bCreateDefaultToolbar*/, EditGroup);
+		InitAssetEditor(Mode, InitToolkitHost, GetToolkitFName(), Layout, true /*bCreateDefaultStandaloneMenu*/, true /*bCreateDefaultToolbar*/, EditGroup);
 	}
 
 	/** Apply selected material to the material instances table. */
