@@ -985,12 +985,14 @@ namespace HordeServer.Streams
 		/// Client id to use to request a new token
 		/// </summary>
 		[Required]
+		[ResolveSecret]
 		public string ClientId { get; set; } = String.Empty;
 
 		/// <summary>
 		/// Client secret to request a new access token
 		/// </summary>
 		[Required]
+		[ResolveSecret]
 		public string ClientSecret { get; set; } = String.Empty;
 
 		/// <summary>
