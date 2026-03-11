@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "PCGPin.h"
 
+class IPVRenderSettings;
 class SCollectionSpreadSheetWidget;
 class UPCGNode;
 class UPVBaseSettings;
@@ -12,7 +13,8 @@ class UPVBaseSettings;
 namespace PV::Graph
 {
 	UPVBaseSettings* GetNodeSettings(const UPCGNode* InNode);
-
+	IPVRenderSettings* GetRenderSettings(const UPCGNode* InNode);
+	
 	UPCGPin* GetInPinFromNode(UPCGNode* InNode);
 	UPCGPin* GetOutPinFromNode(UPCGNode* InNode);
 	UPCGPin* GetUpstreamPin(UPCGPin* InPin);

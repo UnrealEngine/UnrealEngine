@@ -13,6 +13,29 @@ UPCGGraphInterface* UPVSubgraphSettings::GetSubgraphInterface() const
 	return SubgraphInstance->GetGraph();
 }
 
+void FPVSubgraphElement::PostExecuteInternal(FPCGContext* InContext) const
+{
+	FPCGSubgraphElement::PostExecuteInternal(InContext);
+
+#if WITH_EDITORONLY_DATA
+	const UPVSubgraphSettings* Settings = InContext->GetInputSettings<UPVSubgraphSettings>();
+	check(Settings);
+
+	for (FPCGTaggedData& OutputData : InContext->OutputData.TaggedData)
+	{
+		if (OutputData.Data && OutputData.Data.IsA<UPVData>())
+		{
+			if (const UPVData* ProceduralVegetationData = Cast<UPVData>(OutputData.Data))
+			{
+				FPVDebugSettings DebugSettings = ProceduralVegetationData->GetDebugSettings();
+				DebugSettings.VisualizationSettings = Settings->GetDebugVisualizationSettings().VisualizationSettings;
+				ProceduralVegetationData->SetDebugSettings(MoveTemp(DebugSettings));
+			}
+		}
+	}
+#endif
+}
+
 #if WITH_EDITOR
 void UPVSubgraphSettings::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -39,6 +62,15 @@ UPVSubgraphSettings::UPVSubgraphSettings(const FObjectInitializer& InObjectIniti
 }
 
 
+#if WITH_EDITOR
+void UPVSubgraphSettings::SetCurrentRenderType(TArray<EPVRenderType> InRenderTypes)
+{
+	Visualization.CurrentRenderType = InRenderTypes;
+
+	PostEditChange();
+}
+#endif
+
 UPCGNode* UPVSubgraphSettings::CreateNode() const
 {
 	return NewObject<UPCGSubgraphNode>();
@@ -59,12 +91,24 @@ FString UPVSubgraphSettings::GetAdditionalTitleInformation() const
 
 FPCGElementPtr UPVSubgraphSettings::CreateElement() const
 {
-	return MakeShared<FPCGSubgraphElement>();
+	return MakeShared<FPVSubgraphElement>();
 }
 
 void UPVSubgraphSettings::SetSubgraphInternal(UPCGGraphInterface* InGraph)
 {
-	SubgraphInstance->GraphInstance->SetGraph(InGraph);
+	if (UProceduralVegetationGraph* ProceduralVegetationGraph = Cast<UProceduralVegetationGraph>(InGraph))
+	{
+		UProceduralVegetation* ProceduralVegetation = NewObject<UProceduralVegetation>(InGraph);
+		ProceduralVegetation->SetGraph(ProceduralVegetationGraph);
+	
+		SubgraphInstance->ProceduralVegetation = ProceduralVegetation;
+		SubgraphInstance->GraphInstance->SetGraph(InGraph);
+	}	
+	else
+	{
+		SubgraphInstance->ProceduralVegetation = nullptr;
+		SubgraphInstance->GraphInstance->SetGraph(nullptr);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

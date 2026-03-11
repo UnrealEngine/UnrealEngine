@@ -897,7 +897,7 @@ void SPVEditorViewport::OnVisualizationModeChanged(EPVVisualizationMode InMode)
 	}
 }
 
-void SPVEditorViewport::OnNodeInspectionChanged(UPVBaseSettings* InSettings)
+void SPVEditorViewport::OnNodeInspectionChanged(IPVRenderSettings* InSettings)
 {
 	SupportedRenderTypes = InSettings->GetSupportedRenderTypes();
 	CurrentVisualizationMode = EPVVisualizationMode::Default;

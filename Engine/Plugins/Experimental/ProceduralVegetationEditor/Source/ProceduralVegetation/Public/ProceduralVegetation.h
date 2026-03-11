@@ -69,6 +69,7 @@ public:
 	virtual UPCGGraphInterface* GetGraph() override { return Graph; }
 	virtual const UPCGGraphInterface* GetGraph() const override { return Graph; }
 
+	void SetGraph(UProceduralVegetationGraph* InGraph) { Graph = InGraph; };
 	void CreateGraph(const UProceduralVegetationGraph* InGraph = nullptr);
 
 #if WITH_EDITOR

@@ -20,6 +20,19 @@ namespace PV::Graph
 			: nullptr;
 	}
 
+	IPVRenderSettings* GetRenderSettings(const UPCGNode* InNode)
+	{
+		if (InNode && InNode->GetSettings())
+		{
+			if (InNode->GetSettings()->Implements<UPVRenderSettings>())
+			{
+				return Cast<IPVRenderSettings>(InNode->GetSettings());
+			}
+		}
+
+		return nullptr;
+	}
+
 	UPCGPin* GetInPinFromNode(UPCGNode* InNode)
 	{
 		return InNode

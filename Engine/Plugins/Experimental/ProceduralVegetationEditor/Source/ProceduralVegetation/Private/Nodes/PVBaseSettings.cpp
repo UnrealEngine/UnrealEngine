@@ -21,7 +21,7 @@ UPVBaseSettings::UPVBaseSettings()
 #if WITH_EDITOR
 void UPVBaseSettings::SetCurrentRenderType(TArray<EPVRenderType> InRenderTypes)
 {
-	CurrentRenderType = InRenderTypes;
+	Visualization.CurrentRenderType = InRenderTypes;
 
 	PostEditChange();
 }

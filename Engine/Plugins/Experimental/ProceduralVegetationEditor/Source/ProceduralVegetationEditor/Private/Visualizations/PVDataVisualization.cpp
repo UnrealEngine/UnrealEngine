@@ -76,14 +76,22 @@ void FPVDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGS
 {
 	return;
 }
- 
+
 FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
 {
-	return [this, WeakData=TWeakObjectPtr<const UPVData>(Cast<UPVData>(Data)), WeakSettings = TWeakObjectPtr<const UPVBaseSettings>(Cast<UPVBaseSettings>(SettingsInterface))](
+	return [this, WeakData=TWeakObjectPtr<const UPVData>(Cast<UPVData>(Data)), WeakSettings = TWeakObjectPtr<const UObject>(Cast<UObject>(SettingsInterface))](
 		FPCGSceneSetupParams& InOutParams)
 	{
+		const IPVRenderSettings* RenderSettings = nullptr;
+
+		if (WeakSettings.IsValid() && WeakSettings->Implements<UPVRenderSettings>())
+		{
+			RenderSettings = Cast<IPVRenderSettings>(WeakSettings);
+		}
+			
 		check(InOutParams.Scene)
-		if (!WeakData.IsValid() || !WeakSettings.IsValid())
+			
+		if (!WeakData.IsValid() || RenderSettings == nullptr)
 		{
 			UE_LOG(LogProceduralVegetationDataVisualization, Error, TEXT("Failed to setup data viewport, the data was lost or invalid."));
 			return;
@@ -111,7 +119,7 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
  
 		FBoxSphereBounds Bounds(ForceInit);
  
-		for (const EPVRenderType& RenderType : WeakSettings->GetCurrentRenderTypes())
+		for (const EPVRenderType& RenderType : RenderSettings->GetCurrentRenderTypes())
 		{
 			if (RenderMap.Contains(RenderType))
 			{
@@ -125,7 +133,7 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 			}
 		}
 
-		for (const auto& [MeshObject, Transform] : WeakSettings->GetViewportObjects())
+		for (const auto& [MeshObject, Transform] : RenderSettings->GetViewportObjects())
 		{
 			if (UStaticMesh* Mesh = Cast<UStaticMesh>(MeshObject))
 			{
@@ -138,7 +146,7 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 			}
 		}
 
-		if (PV::Utilities::DebugModeEnabled() && WeakSettings->bDebug)
+		if (PV::Utilities::DebugModeEnabled() && RenderSettings->IsDebug())
 		{
 			FPVDebugVisualizer::DrawDebugVisualizations(WeakData->GetDebugSettings().VisualizationSettings, WeakData->GetCollection(), InOutParams);
 			FPVDebugVisualizer::DrawLoopDebug(WeakData->GetDebugSettings().LoopDebugVisualizationSettings, WeakData->GetDebugSettings().bAutoFocusLoopDebug, InOutParams);
@@ -189,7 +197,7 @@ void FPVDataVisualization::MeshRenderer(const UPVData* Data, const FManagedArray
 		}
 	}
 }
- 
+
 void FPVDataVisualization::SkeletonRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
                                                       FBoxSphereBounds& OutBounds)
 {

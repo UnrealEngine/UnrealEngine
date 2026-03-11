@@ -12,6 +12,8 @@
 
 #include "SPVEditorViewport.generated.h"
 
+class IPVRenderSettings;
+
 UENUM()
 enum class EPVVisualizationMode : uint8
 {
@@ -76,7 +78,7 @@ public:
 	FToolMenuEntry CreateSettingsToolbarMenu();
 	FToolMenuEntry CreateVisualizationModeToolbarMenu();
 
-	void OnNodeInspectionChanged(UPVBaseSettings* InSettings);
+	void OnNodeInspectionChanged(IPVRenderSettings* InSettings);
 	void ClearNodeInspection();
 
 	void SetOverlayText(const FText& CurrentlyLockedNodeName = FText::GetEmpty());
@@ -124,7 +126,7 @@ private:
 
 	TArray<EPVRenderType> SupportedRenderTypes;
 	EPVVisualizationMode CurrentVisualizationMode = EPVVisualizationMode::Default;
-	TObjectPtr<UPVBaseSettings> InspectedNodeSettings = nullptr;
+	IPVRenderSettings* InspectedNodeSettings = nullptr;
 
 	void OnVisualizationModeChanged(EPVVisualizationMode InMode);
 

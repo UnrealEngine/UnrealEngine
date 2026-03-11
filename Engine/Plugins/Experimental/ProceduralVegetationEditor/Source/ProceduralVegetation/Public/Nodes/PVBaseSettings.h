@@ -3,12 +3,13 @@
 
 #include "CoreMinimal.h"
 #include "PCGSettings.h"
+#include "PVRenderSettings.h"
 #include "DataTypes/PVData.h"
 #include "Helpers/PVUtilities.h"
 #include "PVBaseSettings.generated.h"
 
 UCLASS(BlueprintType, Abstract, HideCategories=(Debug, AssetInfo), ClassGroup = (Procedural))
-class UPVBaseSettings : public UPCGSettings
+class UPVBaseSettings : public UPCGSettings, public IPVRenderSettings
 {
 	GENERATED_BODY()
 
@@ -19,14 +20,15 @@ public:
 	bool bLockInspection = false;
 	
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
-	virtual TArray<EPVRenderType> GetDefaultRenderType() const { return TArray<EPVRenderType>(); }
-	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const { return GetDefaultRenderType(); }
-	virtual TArray<EPVRenderType> GetCurrentRenderTypes() const { return CurrentRenderType; }
-	virtual TMap<UObject*, FTransform> GetViewportObjects() const { return TMap<UObject*, FTransform>(); }
-	virtual void SetCurrentRenderType(TArray<EPVRenderType> InRenderTypes);
+	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray<EPVRenderType>(); }
+	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const override { return GetDefaultRenderType(); }
+	virtual TArray<EPVRenderType> GetCurrentRenderTypes() const override { return Visualization.CurrentRenderType; }
+	virtual TMap<UObject*, FTransform> GetViewportObjects() const override { return TMap<UObject*, FTransform>(); }
+	virtual void SetCurrentRenderType (TArray<EPVRenderType> InRenderTypes) override;
 	
-	const FPVDebugSettings& GetDebugVisualizationSettings() const { return DebugVisualizationSettings; }
-
+	virtual const FPVDebugSettings& GetDebugVisualizationSettings() const override { return Visualization.DebugSettings; }
+	virtual bool IsDebug() const override { return bDebug; }
+	
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
@@ -46,17 +48,9 @@ public:
 #endif
 
 protected:
-
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta=(EditCondition = "bDebug", EditConditionHides))
-	FPVDebugSettings DebugVisualizationSettings;
-#endif
-
-private:
-
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
-	TArray<EPVRenderType> CurrentRenderType;
+	FPVSettingsVisualization Visualization;
 #endif
 };
 

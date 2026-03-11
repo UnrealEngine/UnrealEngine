@@ -179,6 +179,18 @@ struct FPVVisualizationCollection
 	TArray<FPVVisualizationSettings> VisualizationSettings;
 };
 
+USTRUCT()
+struct FPVSettingsVisualization
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta=(EditConditionHides))
+	FPVDebugSettings DebugSettings;
+
+	UPROPERTY()
+	TArray<EPVRenderType> CurrentRenderType;
+};
+
 UCLASS(BlueprintType, ClassGroup = (Procedural))
 class PROCEDURALVEGETATION_API UPVData : public UPCGSpatialData
 {

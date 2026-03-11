@@ -1,0 +1,33 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UObject/Interface.h"
+#include "PVRenderSettings.generated.h"
+
+struct FPVDebugSettings;
+enum class EPVRenderType : uint8;
+
+UINTERFACE(MinimalAPI)
+class UPVRenderSettings : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class IPVRenderSettings
+{
+	GENERATED_BODY()
+	
+public:
+
+#if WITH_EDITOR
+	virtual TArray<EPVRenderType> GetDefaultRenderType() const = 0;
+	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const = 0;
+	virtual TArray<EPVRenderType> GetCurrentRenderTypes() const = 0;
+	virtual TMap<UObject*, FTransform> GetViewportObjects() const = 0; 
+	virtual void SetCurrentRenderType(TArray<EPVRenderType> InRenderTypes) = 0;
+	virtual const FPVDebugSettings& GetDebugVisualizationSettings() const = 0;
+
+	virtual bool IsDebug() const = 0;
+#endif
+};

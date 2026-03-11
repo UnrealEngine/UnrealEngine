@@ -93,6 +93,8 @@ void FPVEditor::Initialize(
 	UPCGEngineSubsystem* Subsystem = GEngine->GetEngineSubsystem<UPCGEngineSubsystem>();
 	check(Subsystem);
 
+	Subsystem->GetOnPCGSourceGenerationDone().AddRaw(this, &FPVEditor::OnGraphExecuted);
+	
 	const FPCGDefaultExecutionSourceParams Params
 	{
 		.GraphInterface = ProceduralVegetationGraph
@@ -188,6 +190,11 @@ void FPVEditor::OnClose()
 
 	GetInspectionDataManager().OnInspectedStackChangedDelegate.RemoveAll(this);
 
+	if (UPCGEngineSubsystem* Subsystem = GEngine->GetEngineSubsystem<UPCGEngineSubsystem>())
+	{
+		Subsystem->GetOnPCGSourceGenerationDone().RemoveAll(this);
+	}
+
 	FPCGEditor::OnClose();
 
 	if (ExecutionSource)
@@ -251,7 +258,11 @@ void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)
 	}
 
 	const UPVBaseSettings* InspectionSettings = GetNodeSettings(GetNodeBeingInspected());
-	if (!InspectionSettings || !InspectionSettings->bLockInspection)
+	const IPVRenderSettings* IRenderSettings = GetRenderSettings(GetNodeBeingInspected());
+
+	bool bInspectionLocked = InspectionSettings && InspectionSettings->bLockInspection;
+	
+	if (!IRenderSettings || !bInspectionLocked)
 	{
 		ChangeNodeInspection(GetFirstSelectedEdNode());
 	}
@@ -453,11 +464,14 @@ const UPVData* FPVEditor::GetDataFromPin(const UPCGPin* InPin)
 	return PVData;
 }
 
-void FPVEditor::OnNodeInspected(const FPCGStack& InPCGStack)
+void FPVEditor::OnGraphExecuted(IPCGBaseSubsystem* InSubsystem, IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InGenerationStatus)
 {
 	UpdateInspectedCollection();
 	UpdateStats();
+}
 
+void FPVEditor::OnNodeInspected(const FPCGStack& InPCGStack)
+{
 	if (NodeBeingInspected)
 	{
 		if (UPVEditorMode* const EditorMode = GetEditorMode())
@@ -479,7 +493,7 @@ void FPVEditor::ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode)
 		return;
 	}
 
-	if (UPVBaseSettings* Settings = GetNodeSettings(InNode->GetPCGNode()))
+	if (IPVRenderSettings* Settings = GetRenderSettings(InNode->GetPCGNode()))
 	{
 		if (EditorViewport.IsValid())
 		{

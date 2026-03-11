@@ -32,7 +32,7 @@ UPVTexture2DImporterSettings::UPVTexture2DImporterSettings()
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> TextureVisualizationMaterialRef(TEXT("/Script/Engine.Material'/Engine/Engine_MI_Shaders/M_Shader_SimpleTranslucent.M_Shader_SimpleTranslucent'"));
 	TextureVisualizationMaterial = TextureVisualizationMaterialRef.Object;
 
-	FPVVisualizationSettings& BranchHierarchyVisualization = DebugVisualizationSettings.VisualizationSettings.AddDefaulted_GetRef();
+	FPVVisualizationSettings& BranchHierarchyVisualization = Visualization.DebugSettings.VisualizationSettings.AddDefaulted_GetRef();
 	BranchHierarchyVisualization.DebugType = EPVDebugType::Custom;
 	BranchHierarchyVisualization.bShowAnchorPoints = false;
 	BranchHierarchyVisualization.bDrawPointAsMesh = false;
@@ -40,7 +40,7 @@ UPVTexture2DImporterSettings::UPVTexture2DImporterSettings()
 	BranchHierarchyVisualization.CustomGroupToFilter = PVImportNames::BranchHierarchyGroup;
 	BranchHierarchyVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Curve;
 
-	FPVVisualizationSettings& PixelSamplingVisualization = DebugVisualizationSettings.VisualizationSettings.AddDefaulted_GetRef();
+	FPVVisualizationSettings& PixelSamplingVisualization = Visualization.DebugSettings.VisualizationSettings.AddDefaulted_GetRef();
 	PixelSamplingVisualization.DebugType = EPVDebugType::Custom;
 	PixelSamplingVisualization.bShowAnchorPoints = false;
 	PixelSamplingVisualization.bDrawPointAsMesh = false;

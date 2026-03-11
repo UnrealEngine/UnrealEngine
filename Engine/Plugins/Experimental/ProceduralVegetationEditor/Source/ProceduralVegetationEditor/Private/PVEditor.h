@@ -74,6 +74,9 @@ private:
 
 	const UPVData* GetDataFromPin(const UPCGPin* InPin);
 
+	void OnGraphExecuted(IPCGBaseSubsystem* InSubsystem, IPCGGraphExecutionSource* InExecutionSource,
+	EPCGGenerationStatus InGenerationStatus);
+
 	void OnNodeInspected(const FPCGStack& InPCGStack);
 
 	void ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode);
