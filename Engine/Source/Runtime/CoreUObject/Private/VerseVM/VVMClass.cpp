@@ -1701,7 +1701,7 @@ VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue
 			}
 			if (Entry.Value.Get().IsCellOfType<VAccessor>())
 			{
-				UE_LOG(LogVerseVM, Warning, TEXT("`FromJSON` does not support constructing via accessors yet! Instead, set the member the accessor accesses."));
+				UE_LOGF(LogVerseVM, Warning, "`FromJSON` does not support constructing via accessors yet! Instead, set the member the accessor accesses.");
 				bFail = true;
 				return;
 			}

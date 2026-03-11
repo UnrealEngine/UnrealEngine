@@ -630,7 +630,7 @@ V_NO_SANITIZE_ADDRESS void FContextImpl::MarkConservativeStack()
 	size_t NumMarked = NumMarkedAfter - NumMarkedBefore;
 	if (NumMarked)
 	{
-		UE_LOG(LogVerseGC, Verbose, TEXT("Conservatively marked %zu cells in %p"), NumMarked, this);
+		UE_LOGF(LogVerseGC, Verbose, "Conservatively marked %zu cells in %p", NumMarked, this);
 	}
 }
 
@@ -872,7 +872,7 @@ void FContextImpl::StartComputationWatchdog()
 				if (bVerseIsRunning && !HasDebugger() && VerseHangDetection::IsComputationLimitExceeded(StartTime))
 				{
 					RequestRuntimeError();
-					UE_LOG(LogVerseVM, Log, TEXT("Current top-level transaction has exceeded its maximum running time. Possible infinite loop or excessive computation."));
+					UE_LOGF(LogVerseVM, Log, "Current top-level transaction has exceeded its maximum running time. Possible infinite loop or excessive computation.");
 				}
 			}
 		};

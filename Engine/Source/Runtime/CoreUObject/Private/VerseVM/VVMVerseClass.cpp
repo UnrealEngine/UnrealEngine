@@ -1409,7 +1409,7 @@ bool UVerseClass::ValidateSubobjectArchetypes(UObject* InObject, UObject* InArch
 						FString SubArchetypePath = SubArchetype ? SubArchetype->GetPathName() : FString();
 						FString ExpectedSubArchetypePath = ExpectedSubArchetype->GetPathName();
 
-						UE_LOG(LogSolGeneratedClass, Display, TEXT("Incorrectly named Verse sub-object: '%s', expected name: '%s' (path: '%s', archetype path: '%s', expected archetype path: '%s')"),
+						UE_LOGF(LogSolGeneratedClass, Display, "Incorrectly named Verse sub-object: '%ls', expected name: '%ls' (path: '%ls', archetype path: '%ls', expected archetype path: '%ls')",
 							*Subobject->GetName(), CanonicalSubobjectNameCStr, *Subobject->GetPathName(), *SubArchetypePath, *ExpectedSubArchetypePath);
 
 						bIsValid = false;

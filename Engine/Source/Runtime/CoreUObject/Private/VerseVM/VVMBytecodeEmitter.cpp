@@ -152,7 +152,7 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 	if (CVarDumpBytecode.GetValueOnAnyThread())
 	{
 		FString PrintedProcedure = PrintProcedure(Context, Procedure);
-		UE_LOG(LogVerseVM, Display, TEXT("Disassembly:\n%s"), *PrintedProcedure);
+		UE_LOGF(LogVerseVM, Display, "Disassembly:\n%ls", *PrintedProcedure);
 	}
 
 	return Procedure;
