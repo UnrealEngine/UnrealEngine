@@ -61,7 +61,7 @@ public:
 	using FactoryConstIterator = TFactoryIterator<const UEditorDataStorageFactory, const UEditorDataStorage>;
 
 public:
-	~UEditorDataStorage() override = default;
+	~UEditorDataStorage() override;
 	
 	UE_API void Initialize();
 	UE_API void PostInitialize();
@@ -93,6 +93,7 @@ public:
 	UE_API virtual UE::Editor::DataStorage::TableHandle RegisterTable(
 		UE::Editor::DataStorage::TableHandle SourceTable, TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name) override;
 	UE_API virtual UE::Editor::DataStorage::TableHandle FindTable(const FName& Name) override;
+	UE_API virtual bool IsTableValid(UE::Editor::DataStorage::TableHandle Table) const override;
 
 	UE_API virtual UE::Editor::DataStorage::RowHandle ReserveRow() override;
 	UE_API virtual void BatchReserveRows(int32 Count, TFunctionRef<void(UE::Editor::DataStorage::RowHandle)> ReservationCallback) override;

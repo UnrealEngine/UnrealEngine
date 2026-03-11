@@ -2,6 +2,7 @@
 
 #include "TypedElementDatabaseCompatibility.h"
 
+#include <cinttypes>
 #include <utility>
 #include "Algo/Unique.h"
 #include "Async/UniqueLock.h"
@@ -23,8 +24,6 @@
 #include "TypedElementDataStorageProfilingMacros.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementDatabaseCompatibility)
-
-DEFINE_LOG_CATEGORY_STATIC(LogTedsCompat, Log, All);
 
 namespace UE::Editor::DataStorage::Private
 {
@@ -98,10 +97,16 @@ namespace UE::Editor::DataStorage::Private
 
 thread_local UE::Editor::DataStorage::FObjectCompatibilityImmediateScope* UEditorDataStorageCompatibility::ImmediateModeTracker = nullptr;
 
+UEditorDataStorageCompatibility::~UEditorDataStorageCompatibility()
+{
+	UE_LOGF(LogEditorDataStorage, Log, "Destroyed TEDS Compatibility.");
+}
+
 void UEditorDataStorageCompatibility::Initialize(UEditorDataStorage* InStorage)
 {
 	using namespace UE::Editor::DataStorage;
 
+	UE_LOGF(LogEditorDataStorage, Log, "Initializing TEDS Compatibility.");
 	checkf(InStorage, TEXT("TEDS Compatibility is being initialized with an invalid storage target."));
 	
 	FScopedExclusiveLock Lock(EGlobalLockScope::Public);
@@ -120,6 +125,8 @@ void UEditorDataStorageCompatibility::Initialize(UEditorDataStorage* InStorage)
 	ObjectReinstancedDelegateHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddUObject(this, &UEditorDataStorageCompatibility::OnObjectReinstanced);
 	
 	PostGcUnreachableAnalysisHandle = FCoreUObjectDelegates::PostReachabilityAnalysis.AddUObject(this, &UEditorDataStorageCompatibility::OnPostGcUnreachableAnalysis);
+
+	UE_LOGF(LogEditorDataStorage, Log, "Initialized TEDS Compatibility.");
 }
 
 void UEditorDataStorageCompatibility::PostInitialize(UEditorDataStorage* InStorage)
@@ -129,6 +136,8 @@ void UEditorDataStorageCompatibility::PostInitialize(UEditorDataStorage* InStora
 void UEditorDataStorageCompatibility::Deinitialize()
 {
 	using namespace UE::Editor::DataStorage;
+
+	UE_LOGF(LogEditorDataStorage, Log, "De-initializing TEDS Compatibility.");
 
 	FScopedExclusiveLock Lock(EGlobalLockScope::Public);
 
@@ -146,6 +155,17 @@ void UEditorDataStorageCompatibility::Deinitialize()
 
 	Environment.Reset();
 	Storage = nullptr;
+	
+	ObjectRegistrationFilters.Reset();
+	ObjectToRowDialiasers.Reset();
+	TypeToTableMap.Reset();
+	ObjectAddedCallbackList.Reset();
+	PreObjectRemovedCallbackList.Reset();
+
+	StandardUObjectTable = InvalidTableHandle;
+	StandardExternalObjectTable = InvalidTableHandle;
+
+	UE_LOGF(LogEditorDataStorage, Log, "De-initialized TEDS Compatibility.");
 }
 
 void UEditorDataStorageCompatibility::RegisterRegistrationFilter(ObjectRegistrationFilter Filter)
@@ -169,14 +189,19 @@ void UEditorDataStorageCompatibility::RegisterTypeTableAssociation(
 {
 	using namespace UE::Editor::DataStorage;
 	
-	if (Private::bUseCommandBuffer)
+	if (Storage)
 	{
-		QueuedCommands.AddCommand(UE::Editor::DataStorage::FRegisterTypeTableAssociation{ .TypeInfo = TypeInfo, .Table = Table });
-	}
-	else
-	{
-		FScopedExclusiveLock Lock(EGlobalLockScope::Public);
-		TypeToTableMap.Add(TypeInfo, Table);
+		checkf(Storage->IsTableValid(Table), TEXT("Attempting to associate invalid table %" PRIu64 " with object type %s"),
+			Table, TypeInfo.IsValid() ? *TypeInfo->GetName() : TEXT("<unknown>"));
+		if (Private::bUseCommandBuffer)
+		{
+			QueuedCommands.AddCommand(UE::Editor::DataStorage::FRegisterTypeTableAssociation{ .TypeInfo = TypeInfo, .Table = Table });
+		}
+		else
+		{
+			FScopedExclusiveLock Lock(EGlobalLockScope::Public);
+			TypeToTableMap.Add(TypeInfo, Table);
+		}
 	}
 }
 
@@ -1046,7 +1071,7 @@ void UEditorDataStorageCompatibility::TickPendingCommands()
 		{
 			TEDS_EVENT_SCOPE(TEXT("Compatibility Tick - Logging"))
 			FString CommandsAsString = FRecordCommands::PrintToString(PendingCommands, Private::PrintCompatCommandBuffer == 2);
-			UE_LOG(LogTedsCompat, Log, TEXT("Pending Commands:\n%s%u Nops"), 
+			UE_LOG(LogEditorDataStorage, Log, TEXT("Pending Commands:\n%s%u Nops"),
 				*CommandsAsString, PendingCommands.GetCommandCount<FNopCommand>());
 		}
 
@@ -1062,7 +1087,7 @@ void UEditorDataStorageCompatibility::TickPendingUObjectRegistration()
 
 	// Thread safe because it's only called from functions that already lock.
 	
-	if (!UObjectsPendingRegistration.IsEmpty())
+	if (Storage && !UObjectsPendingRegistration.IsEmpty())
 	{
 		UObjectsPendingRegistration.ProcessEntries(*Storage, *this,
 			[this](UE::Editor::DataStorage::RowHandle Row, const TWeakObjectPtr<UObject>& Object)
@@ -1078,7 +1103,7 @@ void UEditorDataStorageCompatibility::TickPendingExternalObjectRegistration()
 
 	// Thread safe because it's only called from functions that already lock.
 
-	if (!ExternalObjectsPendingRegistration.IsEmpty())
+	if (Storage && !ExternalObjectsPendingRegistration.IsEmpty())
 	{
 		ExternalObjectsPendingRegistration.ProcessEntries(*Storage, *this,
 			[this](UE::Editor::DataStorage::RowHandle Row, const ExternalObjectRegistration& Object)

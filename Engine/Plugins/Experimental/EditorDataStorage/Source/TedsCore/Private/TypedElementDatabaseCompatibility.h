@@ -41,7 +41,7 @@ class UEditorDataStorageCompatibility
 	friend struct UE::Editor::DataStorage::FPatchData;
 	friend struct UE::Editor::DataStorage::FPrepareCommands;
 public:
-	~UEditorDataStorageCompatibility() override = default;
+	~UEditorDataStorageCompatibility() override;
 
 	UE_API void Initialize(UEditorDataStorage* InStorage);
 	UE_API void PostInitialize(UEditorDataStorage* InStorage);

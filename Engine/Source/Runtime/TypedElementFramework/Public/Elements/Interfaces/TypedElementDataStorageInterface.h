@@ -109,8 +109,11 @@ public:
 	template<TColumnType... Columns>
 	TableHandle RegisterTable(TableHandle SourceTable, const FName& Name);
 
-	/** Returns a previously created table with the provided name or TypedElementInvalidTableHandle if not found. */
+	/** Returns a previously created table with the provided name or InvalidTableHandle if not found. */
 	virtual TableHandle FindTable(const FName& Name) = 0;
+
+	/** Checks if the provided table handle is pointing to a valid table. A table handle of value `InvalidTableHandle` is considered invalid. */
+	virtual bool IsTableValid(TableHandle Table) const = 0;
 	
 	/**
 	 * @section Row management
