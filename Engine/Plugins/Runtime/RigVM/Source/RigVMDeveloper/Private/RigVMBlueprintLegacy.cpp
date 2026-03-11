@@ -882,7 +882,8 @@ TArray<FRigVMGraphVariableDescription> URigVMBlueprint::GetAssetVariables() cons
 		{
 			if (const FProperty* Property = GeneratedClass->FindPropertyByName(NewVariable.Name))
 			{
-				if (const URigVMHost* CDO = Cast<URigVMHost>(GeneratedClass->GetDefaultObject(true)))
+				const bool bCreateCDO = !IsAsyncLoading();
+				if (const URigVMHost* CDO = Cast<URigVMHost>(GeneratedClass->GetDefaultObject(bCreateCDO))) 
 				{
 					if (const void* PropertyAddr = Property->ContainerPtrToValuePtr<void>(CDO))
 					{
