@@ -98,9 +98,9 @@ public:
 	void OnHttpDisconnected() IAS_STATISTICS_IMPL()
 
 	// From HTTP I/O dispatcher
-	void OnHttpEnqueued(EHttpRequestType Type) IAS_STATISTICS_IMPL()
-	void OnHttpDequeued(EHttpRequestType Type, bool bWasCanceled) IAS_STATISTICS_IMPL()
-	void OnHttpStarted() IAS_STATISTICS_IMPL()
+	void OnHttpEnqueued(EHttpRequestType Type, uint64 RangeSize) IAS_STATISTICS_IMPL()
+	void OnHttpDequeued(EHttpRequestType Type, uint64 RangeSize, bool bWasCanceled) IAS_STATISTICS_IMPL()
+	void OnHttpStarted(EHttpRequestType Type) IAS_STATISTICS_IMPL()
 	void OnHttpCompleted(EHttpRequestType Type, uint32 StatusCode, uint64 BodySize, uint64 DurationMs, uint32 RetryCount, int8 CDNCacheStatus, bool bCanceled) IAS_STATISTICS_IMPL()
 	void OnHttpDecodeError(EHttpRequestType Type) IAS_STATISTICS_IMPL()
 	void OnHttpOnRemovedPending(EHttpRequestType Type) IAS_STATISTICS_IMPL()
