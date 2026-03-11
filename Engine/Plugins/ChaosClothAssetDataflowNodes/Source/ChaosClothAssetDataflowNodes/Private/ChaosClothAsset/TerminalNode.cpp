@@ -67,16 +67,18 @@ namespace UE::Chaos::ClothAsset::Private
 		return Checksum;
 	}
 
-	bool PropertyKeysAndSolverTypesMatch(const TArray<TSharedRef<const FManagedArrayCollection>>& Collections0, const TArray<TSharedRef<const FManagedArrayCollection>>& Collections1)
+	bool ArePropertiesPreserved(const TArray<TSharedRef<const FManagedArrayCollection>>& Collections0, const TArray<TSharedRef<const FManagedArrayCollection>>& Collections1, bool& bNeedsReset)
 	{
+		using namespace ::Chaos::Softs;
+		bNeedsReset = false;
 		if (Collections0.Num() != Collections1.Num())
 		{
 			return false;
 		}
 		for (int32 LODIndex = 0; LODIndex < Collections0.Num(); ++LODIndex)
 		{
-			::Chaos::Softs::FCollectionPropertyConstFacade Property0(Collections0[LODIndex].ToSharedPtr());
-			::Chaos::Softs::FCollectionPropertyConstFacade Property1(Collections1[LODIndex].ToSharedPtr());
+			FCollectionPropertyConstFacade Property0(Collections0[LODIndex].ToSharedPtr());
+			FCollectionPropertyConstFacade Property1(Collections1[LODIndex].ToSharedPtr());
 			if (Property0.Num() != Property1.Num())
 			{
 				return false;
@@ -86,6 +88,20 @@ namespace UE::Chaos::ClothAsset::Private
 				if (Property0.GetKeyName(PropertyIndex) != Property1.GetKeyName(PropertyIndex))
 				{
 					return false;
+				}
+				if (Property0.IsIntrinsic(PropertyIndex) || Property1.IsIntrinsic(PropertyIndex))
+				{
+					if (!FCollectionPropertyConstFacade::AreValuesEqual(Property0, Property1, PropertyIndex))
+					{
+						return false;  // Intrinsic property change needs full rebuild
+					}
+				}
+				if (!Property0.IsAnimatable(PropertyIndex) || !Property1.IsAnimatable(PropertyIndex))
+				{
+					if (!FCollectionPropertyConstFacade::AreValuesEqual(Property0, Property1, PropertyIndex))
+					{
+						bNeedsReset = true;  // Non animatable property change needs hard reset
+					}
 				}
 			}
 		}
@@ -125,7 +141,9 @@ void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, U
 		ClothColllectionChecksum = Private::CalculateClothChecksum(InClothCollections);
 		bClothCollectionChecksumValid = InClothCollections.Num() > 0;
 
-		if (bPreviousChecksumsValid && PreviousChecksum == ClothColllectionChecksum && Private::PropertyKeysAndSolverTypesMatch(InClothCollections, ClothCollections))
+		bool bNeedsReset;
+		if (bPreviousChecksumsValid && PreviousChecksum == ClothColllectionChecksum &&
+			Private::ArePropertiesPreserved(InClothCollections, ClothCollections, bNeedsReset))
 		{
 			// Cloth and property keys match. Just update property values.
 			check(InClothCollections.Num() == ClothCollections.Num());
@@ -138,7 +156,7 @@ void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, U
 				ClothCollections[LODIndex] = MoveTemp(ClothCollection);
 			}
 
-			ClothAsset->SetClothCollections(MoveTemp(ClothCollections));
+			ClothAsset->SetClothCollections(MoveTemp(ClothCollections), bNeedsReset);
 
 			// Asset must be resaved
 			ClothAsset->MarkPackageDirty();
@@ -323,7 +341,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		ClothColllectionChecksum = Private::CalculateClothChecksum(InClothCollections);
 		bClothCollectionChecksumValid = InClothCollections.Num() > 0;
 
-		if (bPreviousChecksumsValid && PreviousChecksum == ClothColllectionChecksum && Private::PropertyKeysAndSolverTypesMatch(InClothCollections, RefClothCollections))
+		bool bNeedsReset;
+		if (bPreviousChecksumsValid && PreviousChecksum == ClothColllectionChecksum &&
+			Private::ArePropertiesPreserved(InClothCollections, RefClothCollections, bNeedsReset))
 		{
 			// Cloth and property keys match. Just update property values.
 			TArray<TSharedRef<const FManagedArrayCollection>> ClothCollections = RefClothCollections;  // Copy on write
@@ -337,7 +357,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				ClothCollections[LODIndex] = MoveTemp(ClothCollection);
 			}
 
-			ClothAsset->SetClothCollections(MoveTemp(ClothCollections));
+			ClothAsset->SetClothCollections(MoveTemp(ClothCollections), bNeedsReset);
 
 			// Asset must be resaved
 			ClothAsset->MarkPackageDirty();

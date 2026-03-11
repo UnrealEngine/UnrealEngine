@@ -301,6 +301,21 @@ namespace Chaos::Softs
 			return Hash;
 		}
 
+		/** Return whether two properties from different facades have the same values regardless of their names or types. */
+		static bool AreValuesEqual(const FCollectionPropertyConstFacade& Facade, int32 KeyIndex, const FCollectionPropertyConstFacade& Other, int32 OtherKeyIndex)
+		{
+			return
+				Facade.GetLowValue<FVector3f>(KeyIndex) == Other.GetLowValue<FVector3f>(OtherKeyIndex) &&
+				Facade.GetHighValue<FVector3f>(KeyIndex) == Other.GetHighValue<FVector3f>(OtherKeyIndex) &&
+				Facade.GetStringValue(KeyIndex) == Other.GetStringValue(OtherKeyIndex) &&
+				EnumOnlyContainsFlags(Facade.GetFlags(KeyIndex) ^ Other.GetFlags(OtherKeyIndex), ECollectionPropertyFlags::Dirty | ECollectionPropertyFlags::StringDirty);
+		}
+
+		/** Return whether two properties from different facades and sharing the same key index have the same values regardless of their names or types. */
+		static bool AreValuesEqual(const FCollectionPropertyConstFacade& Facade, const FCollectionPropertyConstFacade& Other, int32 KeyIndex)
+		{
+			return AreValuesEqual(Facade, KeyIndex, Other, KeyIndex);
+		}
 
 	protected:
 		// No init constructor for FCollectionPropertyFacade

@@ -92,12 +92,16 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	/** Set new Cloth Collections for this Cloth Asset. */
-	UE_API void SetClothCollections(TArray<TSharedRef<const FManagedArrayCollection>>&& InClothCollections);
+	/**
+	 * Set new Cloth Collections for this Cloth Asset.
+	 * @param InClothCollections The source managed array collections to set to the asset.
+	 * @param bReregisterComponents Whether to reregister all components using this asset. This is the safe way to hard reset all simulations.
+	 */
+	UE_API void SetClothCollections(TArray<TSharedRef<const FManagedArrayCollection>>&& InClothCollections, bool bReregisterComponents = false);
 
 	/**
 	 * Rebuild this asset from the specified managed array collection data.
-	 * @param InClothCollections The source managed array collection to build/rebuild the asset with.
+	 * @param InClothCollections The source managed array collections to build/rebuild the asset with.
 	 * @param InOutTransitionCache The LOD transition cache to speed up the build process, if available.
 	 * @param ErrorText The headline error text if any error occurs, an empty text otherwise.
 	 * @param VerboseText The verbose description of the error if any.

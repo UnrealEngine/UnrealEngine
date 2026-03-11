@@ -507,7 +507,7 @@ void UChaosClothAsset::CalculateBounds()
 }
 #endif
 
-void UChaosClothAsset::SetClothCollections(TArray<TSharedRef<const FManagedArrayCollection>>&& InClothCollections)
+void UChaosClothAsset::SetClothCollections(TArray<TSharedRef<const FManagedArrayCollection>>&& InClothCollections, bool bReregisterComponents)
 {
 	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection, ESkinnedAssetAsyncPropertyLockType::WriteOnly);
 
@@ -515,7 +515,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ClothCollections = MoveTemp(InClothCollections);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	OnPropertyChanged();
+	OnPropertyChanged(bReregisterComponents);
 }
 
 void UChaosClothAsset::Build(

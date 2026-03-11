@@ -729,8 +729,11 @@ bool UChaosClothAssetBase::ExportToSkeletalMesh(USkeletalMesh& SkeletalMesh) con
 }
 #endif  // #if WITH_EDITOR
 
-void UChaosClothAssetBase::OnPropertyChanged() const
+void UChaosClothAssetBase::OnPropertyChanged(const bool bReregisterComponents) const
 {
+	// Context will go out of scope, causing the components to be re-registered, but only when bReregisterComponents is true
+	const FMultiComponentReregisterContext MultiComponentReregisterContext(bReregisterComponents ? GetDependentComponents() : TArray<UActorComponent*>());
+
 	// Update cloth components properties
 	for (TObjectIterator<UChaosClothComponent> ObjectIterator; ObjectIterator; ++ObjectIterator)
 	{

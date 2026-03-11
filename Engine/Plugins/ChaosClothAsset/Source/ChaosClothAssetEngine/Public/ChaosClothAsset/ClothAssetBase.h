@@ -279,7 +279,7 @@ public:
 
 protected:
 	/** Update all properties for components currently using this asset. */
-	UE_API void OnPropertyChanged() const;
+	UE_API void OnPropertyChanged(const bool bReregisterComponents = false) const;
 
 	/** Update all components currently using this asset. */
 	UE_API void OnAssetChanged(const bool bReregisterComponents = true) const;
