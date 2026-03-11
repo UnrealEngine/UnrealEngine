@@ -1797,6 +1797,7 @@ bool ReThrowPythonError(FString* OutError)
 
 void CollectGarbage(int32 Generations)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(PyUtil::CollectGarbage);
 	if (Generations == 2)
 	{
 		// The C API hardcodes Generations == 2 
