@@ -3367,7 +3367,6 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 	bool bLatestIsReplicationPaused = Bunch.bIsReplicationPaused != 0;
 	if (bLatestIsReplicationPaused != IsReplicationPaused())
 	{
-		Actor->OnReplicationPausedChanged(bLatestIsReplicationPaused);
 		SetReplicationPaused(bLatestIsReplicationPaused);
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -3675,16 +3674,7 @@ int64 UActorChannel::ReplicateActor()
 
 	if (OpenPacketId.First != INDEX_NONE && NetViewers.Num() > 0)
 	{
-		bool bNewPaused = true;
-
-		for (const FNetViewer& NetViewer : NetViewers)
-		{
-			if (!Actor->IsReplicationPausedForConnection(NetViewer))
-			{
-				bNewPaused = false;
-				break;
-			}
-		}
+		bool bNewPaused = false;
 
 		const bool bOldPaused = IsReplicationPaused();
 

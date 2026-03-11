@@ -639,13 +639,6 @@ void AActor::PreSave(FObjectPreSaveContext ObjectSaveContext)
 }
 
 #if WITH_EDITOR
-void AActor::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void AActor::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
@@ -3032,15 +3025,6 @@ void AActor::ForceNetUpdate()
 			}
 		}
 	}
-}
-
-bool AActor::IsReplicationPausedForConnection(const FNetViewer& ConnectionOwnerNetViewer)
-{
-	return false;
-}
-
-void AActor::OnReplicationPausedChanged(bool bIsReplicationPaused)
-{
 }
 
 void AActor::SetNetDormancy(ENetDormancy NewDormancy)

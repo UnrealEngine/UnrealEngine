@@ -393,12 +393,6 @@ public:
 	}
 
 #if WITH_EDITOR
-	/** Deprecated for a non virtual version. */
-	UE_DEPRECATED(5.4, "Call IsInEditLevelInstanceHierarchy/IsInEditLevelInstance instead.")
-	virtual bool IsInEditingLevelInstance() const
-	{
-		return IsInEditLevelInstance();
-	}
 
 	/** If true, the actor belongs to a level instance which is currently in an edit mode: edit or property override edit */
 	bool IsInAnyEditLevelInstance() const
@@ -846,14 +840,6 @@ public:
 	/** Dormancy setting for actor to take itself off of the replication list without being destroyed on clients. */
 	UPROPERTY(BlueprintReadOnly, EditDefaultsOnly, Category=Replication)
 	TEnumAsByte<enum ENetDormancy> NetDormancy;
-
-	/** Gives the actor a chance to pause replication to a player represented by the passed in actor - only called on server */
-	UE_DEPRECATED(5.3, "Replication pausing is deprecated.")
-	ENGINE_API virtual bool IsReplicationPausedForConnection(const FNetViewer& ConnectionOwnerNetViewer);
-
-	/** Called on the client when the replication paused value is changed */
-	UE_DEPRECATED(5.3, "Replication pausing is deprecated.")
-	ENGINE_API virtual void OnReplicationPausedChanged(bool bIsReplicationPaused);
 
 	/** Controls how to handle spawning this actor in a situation where it's colliding with something else. "Default" means AlwaysSpawn here. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Actor)
@@ -2366,8 +2352,6 @@ public:
 #if WITH_EDITOR
 	ENGINE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	ENGINE_API virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const;
 	ENGINE_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const;
@@ -2673,8 +2657,10 @@ public:
 	ENGINE_API virtual AActor* GetSceneOutlinerParent() const;
 
 	/** Returns the actor package that should be used in the scene outliner */
+#if !UE_STRIP_DEPRECATED_PROPERTIES 
 	UE_DEPRECATED(5.6, "Please use GetSceneOutlinerItemPackage or GetSceneOutlinerTopParentPackage instead.")
 	ENGINE_API virtual UPackage* GetSceneOutlinerPackage() const;
+#endif
 
 	/** Returns the actor item package that should be used in the scene outliner */
 	ENGINE_API virtual UPackage* GetSceneOutlinerItemPackage() const;
@@ -2684,10 +2670,6 @@ public:
 
 	/** Called before editor copy, true allow export */
 	virtual bool ShouldExport() { return true; }
-
-	/** Called before editor paste, true allow import */
-	UE_DEPRECATED(5.2, "Use the override that takes a StringView instead")
-	virtual bool ShouldImport(FString* ActorPropString, bool IsMovingLevel) { return ActorPropString ? ShouldImport(FStringView(*ActorPropString), IsMovingLevel) : ShouldImport(FStringView(), IsMovingLevel); }
 
 	/** Called before editor paste, true allow import */
 	virtual bool ShouldImport(FStringView ActorPropString, bool IsMovingLevel) { return true; }
@@ -3266,10 +3248,6 @@ public:
 	/** Debug rendering to visualize the component tree for this actor. */
 	ENGINE_API void DrawDebugComponents(FColor const& BaseColor=FColor::White) const;
 
-	
-	UE_DEPRECATED(5.3, "Use MarkComponentsAsGarbage instead.")
-	virtual void MarkComponentsAsPendingKill() { MarkComponentsAsGarbage(); }
-
 	/** Called to mark all components as garbage when the actor is being destroyed
 	 *
 	 *  @param bModify if True, Modify will be called on actor before marking components
@@ -3472,6 +3450,7 @@ protected:
 	 */
 	ENGINE_API virtual void OnStopReplicationForIris(const FOnStopReplicationParams&);
 
+#if !UE_STRIP_DEPRECATED_PROPERTIES 
 	/**
 	* Called for all Actors set to replicate during BeginPlay, It will also be called if SetReplicates(true) is called and the object is not already replicating
 	*/
@@ -3490,6 +3469,8 @@ protected:
 	*/
 	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Do not call directly override FillReplicationParams instead to provide custom parameters.")
 	void BeginReplication(const FActorReplicationParams& Params) {}
+	
+#endif
 
 	/**
 	 * Pushes the owning NetConnection for the actor and all of its children to the replication system.

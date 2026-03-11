@@ -1092,12 +1092,14 @@ AActor* AActor::GetSceneOutlinerParent() const
 	return GetAttachParentActor();
 }
 
+#if !UE_STRIP_DEPRECATED_PROPERTIES 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UPackage* AActor::GetSceneOutlinerPackage() const
 {
 	return GetSceneOutlinerItemPackage();
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
 
 UPackage* AActor::GetSceneOutlinerItemPackage() const
 {
