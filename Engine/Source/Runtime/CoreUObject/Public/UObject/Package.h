@@ -20,6 +20,7 @@
 #include "Misc/SecureHash.h"
 #include "Misc/WorldCompositionUtility.h"
 #include "Serialization/CustomVersion.h"
+#include "Tasks/Task.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
@@ -1147,6 +1148,23 @@ public:
 	*/
 	COREUOBJECT_API FMetaData& GetMetaData();
 #endif
+
+	/**
+	* Save one specific object asynchronously (along with any objects it references contained within the same Outer) into an Unreal package.
+	*
+	* @param	InPackage		the package to save the asset into
+	* @param	InAsset			the asset that should be saved into the package
+	* @param	Filename		the name to use for the new package file
+	* @param	SaveArgs		Extended arguments to control the save
+	* @see		FSavePackageContext
+	*
+	* @return	A task containing a FSavePackageResultStruct enum value with the result of saving a package as well as extra data
+	*
+	* @note         Some tasks might need to execute on the gamethread. If the engine isn't ticking, it might be required
+        *               to pump the gamethread task queue manually. (i.e. FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread) or similar).
+	*/
+	COREUOBJECT_API static UE::Tasks::TTask<FSavePackageResultStruct> SaveAsync(UPackage* InPackage, UObject* InAsset, const TCHAR* InFilename,
+		const FSavePackageArgs& SaveArgs);
 
 	/**
 	* Save one specific object (along with any objects it references contained within the same Outer) into an Unreal package.
