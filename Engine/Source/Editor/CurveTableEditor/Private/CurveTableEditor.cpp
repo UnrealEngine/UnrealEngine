@@ -239,7 +239,7 @@ class FCurveTableEditorItem : public ICurveEditorTreeItem,  public TSharedFromTh
 			const UCurveTable* Table = RowHandle.CurveTable.Get();
 			UCurveTable* RawTable = const_cast<UCurveTable*>(Table);
 
-			TUniquePtr<FRealCurveModel> NewCurveModel = MakeUnique<FRealCurveModel>(RowHandle.GetCurve(), RawTable);
+			TUniquePtr<FRealCurveModel> NewCurveModel = MakeUnique<FRealCurveModel>(RowHandle, RawTable);
 			NewCurveModel->SetShortDisplayName(DisplayName);
 
 			OutCurveModels.Add(MoveTemp(NewCurveModel));
