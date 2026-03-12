@@ -8,6 +8,7 @@
 #include "UObject/UObjectIterator.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/PropertyAccessUtil.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "UnrealClient.h"
 
 #include "ToolsetRegistry/JsonConversion.h"
@@ -16,7 +17,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetLibrary)
 
-FString UToolsetLibrary::ListStructProperties(UStruct* Struct)
+FString UToolsetLibrary::ListStructProperties(UStruct* Struct, bool bUserVisiblePropertiesOnly)
 {
 	if (!Struct)
 	{
@@ -24,7 +25,7 @@ FString UToolsetLibrary::ListStructProperties(UStruct* Struct)
 	}
 	FString JsonProperties;
 	TSharedPtr<FJsonObject> ClassSchema =
-		UE::ToolsetRegistry::Internal::ToolsetJson::StructToJsonSchema(Struct, true);
+		UE::ToolsetRegistry::Internal::ToolsetJson::StructToJsonSchema(Struct, bUserVisiblePropertiesOnly);
 	const TSharedPtr<FJsonObject>* ClassProperties = nullptr;
 	if (ClassSchema->TryGetObjectField(TEXT("properties"), ClassProperties))
 	{
@@ -39,16 +40,32 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 {
 	check(Object);
 	TSharedPtr<FJsonObject> PropertyData = MakeShared<FJsonObject>();
+	TArray<FString> InaccessibleProperties;
 	for (const auto& PropertyName : PropertyNames)
 	{
-		FProperty* Property = Object->GetClass()->FindPropertyByName(PropertyName);
-		if(Property)
+		FProperty* Property = PropertyAccessUtil::FindPropertyByName(PropertyName, Object->GetClass());
+		if (!Property)
 		{
-			PropertyData->SetField(
-				PropertyName.ToString(),
-				UE::ToolsetRegistry::Internal::ToolsetJson::PropertyToJsonData(
-					Property, Property->ContainerPtrToValuePtr<void>(Object)));
+			InaccessibleProperties.Add(PropertyName.ToString());
+			continue;
 		}
+		const EPropertyAccessResultFlags AccessResult = PropertyAccessUtil::CanGetPropertyValue(Property);
+		if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
+		{
+			InaccessibleProperties.Add(PropertyName.ToString());
+			continue;
+		}
+		PropertyData->SetField(
+			PropertyName.ToString(),
+			UE::ToolsetRegistry::Internal::ToolsetJson::PropertyToJsonData(
+				Property, Property->ContainerPtrToValuePtr<void>(Object)));
+	}
+	if (!InaccessibleProperties.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("GetObjectProperties on '%s' (%s): the following properties could not be read: %s"),
+			*Object->GetPathName(), *Object->GetClass()->GetName(),
+			*FString::Join(InaccessibleProperties, TEXT(", "))));
 	}
 	return UE::ToolsetRegistry::Internal::JsonToString(PropertyData.ToSharedRef());
 }
@@ -60,34 +77,49 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		return false;
 	}
 
-	bool AllPropertiesSet = false;
 	TSharedPtr<FJsonObject> PropertyData =
 		UE::ToolsetRegistry::Internal::JsonStringToJsonObject(PropertiesJson);
-	if (PropertyData.IsValid())
+	if (!PropertyData.IsValid())
 	{
-		AllPropertiesSet = true;
-		const UClass* ObjectClass = Object->GetClass();
-		for (const auto& Pair : PropertyData->Values)
-		{
-			const auto& Key = Pair.Key;
-			FProperty* Property = ObjectClass->FindPropertyByName(FName(Key));
-			if (Property)
-			{
-				TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = PropertyAccessUtil::BuildBasicChangeNotify(
-					Property, Object, EPropertyAccessChangeNotifyMode::Always, EPropertyChangeType::ValueSet);
-				PropertyAccessUtil::EmitPreChangeNotify(ChangeNotify.Get(), false);
-				void* SettingsPropPtr = Property->ContainerPtrToValuePtr<void>(Object);
-				UE::ToolsetRegistry::Internal::ToolsetJson::JsonDataToProperty(
-					PropertyData->TryGetField(Key), Property, SettingsPropPtr);
-				PropertyAccessUtil::EmitPostChangeNotify(ChangeNotify.Get(), false);
-			}
-			else
-			{
-				AllPropertiesSet = false;
-			}
-		}
+		return false;
 	}
-	return AllPropertiesSet;
+
+	const UClass* ObjectClass = Object->GetClass();
+	const bool bObjectIsTemplate = PropertyAccessUtil::IsObjectTemplate(Object);
+	TArray<FString> InaccessibleProperties;
+	for (const auto& Pair : PropertyData->Values)
+	{
+		const auto& Key = Pair.Key;
+		FProperty* Property = PropertyAccessUtil::FindPropertyByName(FName(Key), ObjectClass);
+		if (!Property)
+		{
+			InaccessibleProperties.Add(*Key);
+			continue;
+		}
+		const EPropertyAccessResultFlags AccessResult = PropertyAccessUtil::CanSetPropertyValue(
+			Property, PropertyAccessUtil::EditorReadOnlyFlags, bObjectIsTemplate);
+		if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
+		{
+			InaccessibleProperties.Add(*Key);
+			continue;
+		}
+		TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = PropertyAccessUtil::BuildBasicChangeNotify(
+			Property, Object, EPropertyAccessChangeNotifyMode::Always, EPropertyChangeType::ValueSet);
+		PropertyAccessUtil::EmitPreChangeNotify(ChangeNotify.Get(), false);
+		void* SettingsPropPtr = Property->ContainerPtrToValuePtr<void>(Object);
+		UE::ToolsetRegistry::Internal::ToolsetJson::JsonDataToProperty(
+			PropertyData->TryGetField(Key), Property, SettingsPropPtr);
+		PropertyAccessUtil::EmitPostChangeNotify(ChangeNotify.Get(), false);
+	}
+	if (!InaccessibleProperties.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("SetObjectProperties on '%s' (%s): the following properties could not be set: %s"),
+			*Object->GetPathName(), *Object->GetClass()->GetName(),
+			*FString::Join(InaccessibleProperties, TEXT(", "))));
+		return false;
+	}
+	return true;
 }
 
 TArray<UClass*> UToolsetLibrary::GetDerivedClasses(UClass* BaseClass)

@@ -19,8 +19,21 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	bool VisibleProperty;
 
+	// No CPF_Edit/BlueprintVisible/BlueprintAssignable → AccessProtected for both get and set.
 	UPROPERTY()
 	bool HiddenProperty;
+
+	// CPF_Edit | CPF_EditConst → accessible for get, ReadOnly for set.
+	UPROPERTY(VisibleAnywhere, Category="ToolsetTest")
+	bool ReadOnlyProperty;
+
+	// CPF_Edit | CPF_DisableEditOnInstance → accessible for get, CannotEditInstance on non-templates.
+	UPROPERTY(EditDefaultsOnly, Category="ToolsetTest")
+	bool DefaultsOnlyProperty;
+
+	// CPF_Edit | CPF_DisableEditOnTemplate → accessible for get, CannotEditTemplate on templates (CDOs).
+	UPROPERTY(EditInstanceOnly, Category="ToolsetTest")
+	bool InstanceOnlyProperty;
 
 	UFUNCTION(BlueprintCallable, Category = "Main")
 	void TestDefault(

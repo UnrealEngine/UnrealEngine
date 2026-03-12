@@ -63,6 +63,28 @@ void FToolsetLibrarySpec::Define()
 		TestTrue("SetProp", TestObject->VisibleProperty);
 	});
 
+	It("GetObjectProperties omits missing properties from result.", [this]()
+	{
+		UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
+		TestObject->VisibleProperty = true;
+		FString PropertiesJson = UToolsetLibrary::GetObjectProperties(
+			TestObject, { FName("visibleProperty"), FName("doesNotExist") });
+		TSharedPtr<FJsonObject> JsonObject = JsonStringToJsonObject(PropertiesJson);
+		TestTrue("Accessible property is present", JsonObject->HasField(TEXT("visibleProperty")));
+		TestFalse("Missing property is absent", JsonObject->HasField(TEXT("doesNotExist")));
+	});
+
+	It("GetObjectProperties omits access-protected properties from result.", [this]()
+	{
+		UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
+		TestObject->VisibleProperty = true;
+		FString PropertiesJson = UToolsetLibrary::GetObjectProperties(
+			TestObject, { FName("visibleProperty"), FName("hiddenProperty") });
+		TSharedPtr<FJsonObject> JsonObject = JsonStringToJsonObject(PropertiesJson);
+		TestTrue("Accessible property is present", JsonObject->HasField(TEXT("visibleProperty")));
+		TestFalse("Protected property is absent", JsonObject->HasField(TEXT("hiddenProperty")));
+	});
+
 	It("Returns false when setting values on non-existent properties.", [this]()
 	{
 		UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
@@ -70,6 +92,43 @@ void FToolsetLibrarySpec::Define()
 		JsonObject->SetBoolField(TEXT("doesNotExist"), true);
 		FString PropertiesJson = JsonToString(JsonObject.ToSharedRef());
 		TestFalse("SetProp", UToolsetLibrary::SetObjectProperties(TestObject, PropertiesJson));
+	});
+
+	It("Returns false when setting access-protected properties.", [this]()
+	{
+		UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
+		TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+		JsonObject->SetBoolField(TEXT("hiddenProperty"), true);
+		TestFalse("SetProp", UToolsetLibrary::SetObjectProperties(TestObject, JsonToString(JsonObject.ToSharedRef())));
+		TestFalse("Property not modified", TestObject->HiddenProperty);
+	});
+
+	It("Returns false when setting read-only properties.", [this]()
+	{
+		UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
+		TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+		JsonObject->SetBoolField(TEXT("readOnlyProperty"), true);
+		TestFalse("SetProp", UToolsetLibrary::SetObjectProperties(TestObject, JsonToString(JsonObject.ToSharedRef())));
+		TestFalse("Property not modified", TestObject->ReadOnlyProperty);
+	});
+
+	It("Returns false when setting defaults-only properties on instances.", [this]()
+	{
+		UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
+		TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+		JsonObject->SetBoolField(TEXT("defaultsOnlyProperty"), true);
+		TestFalse("SetProp", UToolsetLibrary::SetObjectProperties(TestObject, JsonToString(JsonObject.ToSharedRef())));
+		TestFalse("Property not modified", TestObject->DefaultsOnlyProperty);
+	});
+
+	It("Returns false when setting instance-only properties on templates.", [this]()
+	{
+		UToolsetJsonTestObject* TestObject =
+			UToolsetJsonTestObject::StaticClass()->GetDefaultObject<UToolsetJsonTestObject>();
+		TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+		JsonObject->SetBoolField(TEXT("instanceOnlyProperty"), true);
+		TestFalse("SetProp", UToolsetLibrary::SetObjectProperties(TestObject, JsonToString(JsonObject.ToSharedRef())));
+		TestFalse("Property not modified", TestObject->InstanceOnlyProperty);
 	});
 
 	It("Gets subclasses of a class.", [this]()

@@ -16,12 +16,21 @@ class UToolsetLibrary : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 public:
 	/*
-	 * Returns the Blueprint visible properties in the class as JSON Schema.
+	 * Returns the properties of a struct as JSON Schema.
+	 * By default only returns user-visible (Blueprint-accessible) properties.
+	 *
+	 * WARNING: bUserVisiblePropertiesOnly=false bypasses all visibility filtering and returns
+	 * every non-deprecated property on the struct. Only use this when you know that all struct
+	 * properties should be exposed. For example, DataTable row structs where every field is a
+	 * data column regardless of its Blueprint visibility flags.
+	 *
 	 * @param Struct The struct to extract properties from.
+	 * @param bUserVisiblePropertiesOnly When true (default), only Blueprint-accessible properties
+	 *        are included. When false, all non-deprecated properties are returned.
 	 * @return A JSON Schema formatted string that describes the properties.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static FString ListStructProperties(UStruct* Struct);
+	static FString ListStructProperties(UStruct* Struct, bool bUserVisiblePropertiesOnly = true);
 
 	/*
 	 * Returns the values of the requested properties.
