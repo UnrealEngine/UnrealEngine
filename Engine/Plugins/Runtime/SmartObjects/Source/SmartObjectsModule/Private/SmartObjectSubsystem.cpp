@@ -1613,6 +1613,23 @@ bool USmartObjectSubsystem::MarkSlotAsFree(const FSmartObjectClaimHandle& ClaimH
 	return bOutReleased;
 }
 
+bool USmartObjectSubsystem::ReadInstanceData(const FSmartObjectHandle& Handle, TFunctionRef<void(FConstSmartObjectView)> Function) const
+{
+	bool bExecuted = false;
+	ExecuteOnValidatedRuntime(Handle,
+		[Function, &Handle, &bExecuted](const FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			FConstSmartObjectView ConstInstanceView(Handle, SmartObjectRuntime);
+			if (ConstInstanceView.IsValid())
+			{
+				Function(ConstInstanceView);
+				bExecuted = true;
+			}
+		}, __FUNCTION__);
+
+	return bExecuted;
+}
+
 ESmartObjectSlotState USmartObjectSubsystem::GetSlotState(const FSmartObjectSlotHandle SlotHandle) const
 {
 	ESmartObjectSlotState OutSlotState = ESmartObjectSlotState::Invalid;

@@ -732,6 +732,16 @@ public:
 	}
 
 	/**
+	 * Executes the provided function if a valid const view can be created for the provided handle.
+	 * In a multithreaded scenario, the method will prevent the instance from being modified
+	 * during the execution of the function.
+	 * @param Handle Handle to a smart object.
+	 * @param Function Function to execute if a valid view can be created
+	 * @return Whether the instance was found, was valid, and the function was called
+	 */
+	SMARTOBJECTSMODULE_API bool ReadInstanceData(const FSmartObjectHandle& Handle, TFunctionRef<void(FConstSmartObjectView)> Function) const;
+
+	/**
 	* Returns the state of the given smart object Slot handle.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="SmartObject")

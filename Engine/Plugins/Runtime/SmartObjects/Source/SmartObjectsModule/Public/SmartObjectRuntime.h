@@ -482,6 +482,73 @@ public:
 };
 
 USTRUCT()
+struct FConstSmartObjectView
+{
+	GENERATED_BODY()
+
+public:
+	FConstSmartObjectView() = default;
+
+	bool IsValid() const
+	{
+		return Handle.IsValid() && Runtime;
+	}
+
+	/**
+	 * Returns a reference to the definition of the instance's parent object.
+	 * Method will fail a check if called on an invalid view.
+	 * @note The definition fragment is always created and assigned when creating an entity associated to an instance
+	 * so a valid view is guaranteed to be able to provide it.
+	 */
+	const USmartObjectDefinition& GetSmartObjectDefinition() const
+	{
+		checkf(IsValid(), TEXT("Definition can only be accessed through a valid SmartObjectView"));
+		return Runtime->GetDefinition();
+	}
+
+	/**
+	 * @return true if the object is enabled.
+	 * Method will fail a check if called on an invalid view
+	 * */
+	bool IsEnabled() const
+	{
+		checkf(IsValid(), TEXT("Enabled can only be accessed through a valid SmartObjectView"));
+		return Runtime->IsEnabled();
+	}
+
+	/** 
+	 * @return runtime gameplay tags of the instance.
+	 * Method will fail a check if called on an invalid view
+	 */
+	const FGameplayTagContainer& GetTags() const
+	{
+		checkf(IsValid(), TEXT("Tags can only be accessed through a valid SmartObjectView"));
+		return Runtime->GetTags();
+	}
+
+	/** 
+	 * @return the world transform.
+	 * Method will fail a check if called on an invalid view
+	 */
+	FTransform GetWorldTransform() const
+	{
+		checkf(IsValid(), TEXT("WorldTransform can only be accessed through a valid SmartObjectView"));
+		return Runtime->GetTransform();
+	}
+
+protected:
+	friend class USmartObjectSubsystem;
+
+	FConstSmartObjectView(const FSmartObjectHandle& InHandle, const FSmartObjectRuntime& InRuntime)
+		: Handle(InHandle)
+		, Runtime(&InRuntime)
+	{}
+
+	FSmartObjectHandle Handle;
+	const FSmartObjectRuntime* Runtime = nullptr;
+};
+
+USTRUCT()
 struct FConstSmartObjectSlotView
 {
 	GENERATED_BODY()
@@ -509,7 +576,7 @@ public:
 		static_assert(TIsDerivedFrom<T, FSmartObjectSlotStateData>::IsDerived,
 			"Given struct doesn't represent a valid runtime data type. Make sure to inherit from FSmartObjectSlotStateData or one of its child-types.");
 
-		checkf(Slot, TEXT("StateData can only be accessed through a valid SlotView"));
+		checkf(IsValid(), TEXT("StateData can only be accessed through a valid SlotView"));
 
 		const T* Item = nullptr;
 		for (FConstStructView Data : Slot->GetStateData())
@@ -534,7 +601,7 @@ public:
 		static_assert(TIsDerivedFrom<T, FSmartObjectSlotStateData>::IsDerived,
 			"Given struct doesn't represent a valid runtime data type. Make sure to inherit from FSmartObjectSlotStateData or one of its child-types.");
 
-		checkf(Slot, TEXT("StateData can only be accessed through a valid SlotView"));
+		checkf(IsValid(), TEXT("StateData can only be accessed through a valid SlotView"));
 
 		for (FConstStructView Data : Slot->GetStateData())
 		{
@@ -555,7 +622,7 @@ public:
 	 */
 	const USmartObjectDefinition& GetSmartObjectDefinition() const
 	{
-		checkf(Runtime, TEXT("Definition can only be accessed through a valid SlotView"));
+		checkf(IsValid(), TEXT("Definition can only be accessed through a valid SlotView"));
 		return Runtime->GetDefinition();
 	}
 
@@ -565,7 +632,7 @@ public:
 	 */
 	const FSmartObjectSlotDefinition& GetDefinition() const
 	{
-		checkf(Runtime, TEXT("Definition can only be accessed through a valid SlotView"));
+		checkf(IsValid(), TEXT("Definition can only be accessed through a valid SlotView"));
 		return Runtime->GetDefinition().GetSlot(SlotHandle.GetSlotIndex());
 	}
 
@@ -603,28 +670,28 @@ public:
 	/** @return the claim state of the slot. */
 	ESmartObjectSlotState GetState() const
 	{
-		checkf(Slot, TEXT("State can only be accessed through a valid SlotView"));
+		checkf(IsValid(), TEXT("State can only be accessed through a valid SlotView"));
 		return Slot->GetState();
 	}
 
 	/** @return true of the slot can be claimed. */
 	bool CanBeClaimed(ESmartObjectClaimPriority ClaimPriority) const
 	{
-		checkf(Slot, TEXT("Claim can only be accessed through a valid SlotView"));
+		checkf(IsValid(), TEXT("Claim can only be accessed through a valid SlotView"));
 		return Slot->CanBeClaimed(ClaimPriority);
 	}
 
 	/** @return true if the slot and the object is enabled. */
 	bool IsEnabled() const
 	{
-		checkf(Slot, TEXT("Enabled can only be accessed through a valid SlotView"));
+		checkf(IsValid(), TEXT("Enabled can only be accessed through a valid SlotView"));
 		return Slot->IsEnabled();
 	}
 	
 	/** @return runtime gameplay tags of the slot. */
 	const FGameplayTagContainer& GetTags() const
 	{
-		checkf(Slot, TEXT("Tags can only be accessed through a valid SlotView"));
+		checkf(IsValid(), TEXT("Tags can only be accessed through a valid SlotView"));
 		return Slot->GetTags();
 	}
 
@@ -640,7 +707,7 @@ public:
 	 */
 	FConstStructView GetUserData() const
 	{
-		checkf(Slot, TEXT("UserData can only be accessed through a valid SlotView"));
+		checkf(IsValid(), TEXT("UserData can only be accessed through a valid SlotView"));
 		return Slot->GetUserData();
 	}
 
@@ -657,15 +724,15 @@ public:
 protected:
 	friend class USmartObjectSubsystem;
 
-	FConstSmartObjectSlotView(const FSmartObjectSlotHandle InSlotHandle, const FSmartObjectRuntime& InRuntime, const FSmartObjectRuntimeSlot& InSlot)
+	FConstSmartObjectSlotView(const FSmartObjectSlotHandle& InSlotHandle, const FSmartObjectRuntime& InRuntime, const FSmartObjectRuntimeSlot& InSlot)
 		: SlotHandle(InSlotHandle)
 		, Runtime(&InRuntime)
 		, Slot(&InSlot)
 	{}
 
 	FSmartObjectSlotHandle SlotHandle;
-	const FSmartObjectRuntime* Runtime;
-	const FSmartObjectRuntimeSlot* Slot;
+	const FSmartObjectRuntime* Runtime = nullptr;
+	const FSmartObjectRuntimeSlot* Slot = nullptr;
 };
 
 USTRUCT()
