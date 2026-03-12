@@ -13,6 +13,7 @@
 #endif // WITH_EDITOR
 
 #define UE_API AUDIOINSIGHTS_API
+#define MUTE_SOLO_ENABLED WITH_EDITOR && ENABLE_AUDIO_DEBUG
 
 struct FSignalFlowNodeDetailFilterSettings;
 
@@ -143,6 +144,20 @@ namespace UE::Audio::Insights
 		bool NodeDetailsExpanderArrowIsEnabled() const;
 		bool SendLabelsAreVisible() const;
 
+#if MUTE_SOLO_ENABLED
+		void ToggleMute();
+		void ToggleSolo();
+
+		struct FMuteSoloStates
+		{
+			bool bIsMuted = false;
+			bool bIsSoloed = false;
+		};
+
+		FMuteSoloStates GetMuteSoloState() const;
+		bool IsMuteSoloAvailableForNode() const;
+#endif // MUTE_SOLO_ENABLED
+
 		TSharedPtr<FSignalFlowDashboardEntry> Entry;
 		TAttribute<FVector2d> PositionInGraph;
 		TAttribute<float> XPos;
@@ -161,6 +176,11 @@ namespace UE::Audio::Insights
 		FOnSignalFlowNodeContextMenuOpened OnOpenContextMenu;
 		TAttribute<bool> GraphIsDraggingToMove;
 #endif // WITH_EDITOR
+
+#if MUTE_SOLO_ENABLED
+		FName AssetFName;
+		FString AssetString;
+#endif // MUTE_SOLO_ENABLED
 
 		FVector2d CachedPositionInGraph = FVector2d::Zero();
 		FSignalFlowEntryKey NodeEntryKey;

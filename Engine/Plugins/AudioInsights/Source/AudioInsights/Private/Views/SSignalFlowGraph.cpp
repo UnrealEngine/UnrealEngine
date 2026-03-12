@@ -24,6 +24,10 @@
 #include "Layout/WidgetPath.h"
 #endif // WITH_EDITOR
 
+#if MUTE_SOLO_ENABLED
+#include "Audio/AudioDebug.h"
+#endif // MUTE_SOLO_ENABLED
+
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
 namespace UE::Audio::Insights
@@ -304,6 +308,20 @@ namespace UE::Audio::Insights
 		}
 
 		NodeEntryKey = Entry->GetSignalFlowEntryKey();
+
+#if MUTE_SOLO_ENABLED
+		const FSoftObjectPath AssetPath(Entry->Name);
+		if (AssetPath.IsValid())
+		{
+			AssetString = AssetPath.GetAssetName();
+			AssetFName = AssetPath.GetAssetFName();
+		}
+		else
+		{
+			AssetString = Entry->Name;
+			AssetFName = FName(Entry->Name);
+		}
+#endif // MUTE_SOLO_ENABLED
 
 		ChildSlot
 		[
@@ -725,6 +743,60 @@ namespace UE::Audio::Insights
 				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				.Clipping(EWidgetClipping::ClipToBounds)
 			]
+
+#if MUTE_SOLO_ENABLED
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(SCheckBox)
+				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("SoundDashboard.MuteSoloButton"))
+				.Visibility_Lambda([this]()
+				{
+					return IsMuteSoloAvailableForNode() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.IsChecked(ECheckBoxState::Unchecked)
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState)
+				{
+					ToggleMute();
+				})
+				[
+					SNew(SImage)
+					.Image(FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Mute").GetIcon())
+					.ToolTipText(LOCTEXT("SignalFlowGraph_MuteNode", "Mute this node.\nMute will apply to all instances of an asset."))
+					.ColorAndOpacity_Lambda([this]()
+					{
+						return GetMuteSoloState().bIsMuted ? FStyleColors::Foreground : FStyleColors::White25;
+					})
+				]
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+			[
+				SNew(SCheckBox)
+				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("SoundDashboard.MuteSoloButton"))
+				.Visibility_Lambda([this]()
+				{
+					return IsMuteSoloAvailableForNode() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.IsChecked(ECheckBoxState::Unchecked)
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState)
+				{
+					ToggleSolo();
+				})
+				[
+					SNew(SImage)
+					.Image(FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Solo").GetIcon())
+					.ToolTipText(LOCTEXT("SignalFlowGraph_SoloNode", "Solo this node.\nSolo will apply to all instances of an asset."))
+					.ColorAndOpacity_Lambda([this]()
+					{
+						return GetMuteSoloState().bIsSoloed ? FStyleColors::Foreground : FStyleColors::White25;
+					})
+				]
+			]
+#endif // MUTE_SOLO_ENABLED
 		
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -973,6 +1045,44 @@ namespace UE::Audio::Insights
 
 		return false;
 	}
+
+#if MUTE_SOLO_ENABLED
+	void SSignalFlowGraphNode::ToggleMute()
+	{
+		if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
+		{
+			AudioDeviceManager->GetDebugger().ToggleMuteSoundWave(AssetFName);
+		}
+	}
+
+	void SSignalFlowGraphNode::ToggleSolo()
+	{
+		if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
+		{
+			AudioDeviceManager->GetDebugger().ToggleSoloSoundWave(AssetFName);
+		}
+	}
+
+	SSignalFlowGraphNode::FMuteSoloStates SSignalFlowGraphNode::GetMuteSoloState() const
+	{
+		FMuteSoloStates MuteSoloStates;
+		if (Entry.IsValid())
+		{
+			if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
+			{
+				FString Reason;
+				AudioDeviceManager->GetDebugger().QuerySoloMuteSoundWave(AssetString, MuteSoloStates.bIsSoloed, MuteSoloStates.bIsMuted, Reason);
+			}
+		}
+
+		return MuteSoloStates;
+	}
+
+	bool SSignalFlowGraphNode::IsMuteSoloAvailableForNode() const
+	{
+		return NodeEntryKey.EntryType == ESignalFlowEntryType::SoundSource;
+	}
+#endif // MUTE_SOLO_ENABLED
 
 	void SSignalFlowGraphSendLabel::Construct(const SSignalFlowGraphSendLabel::FArguments& InArgs)
 	{
