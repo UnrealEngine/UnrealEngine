@@ -248,8 +248,6 @@ namespace Metasound::Frontend
 			const FName TransmitterID = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("TransmitterID");
 			const FName AudioMixerNumOutputFrames = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("AudioMixerNumOutputFrames");
 			const FName AudioMixerSampleRate = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("AudioMixerSampleRate");
-			const FName AudioMixerNumChannels = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("AudioMixerNumChannels");
-			const FName SourceFormatName = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("SourceFormatName");
 		}
 
 		Audio::FParameterInterfacePtr CreateInterface(const UClass& InClass)
@@ -315,12 +313,6 @@ namespace Metasound::Frontend
 							LOCTEXT("AudioMixerSampleRateDescription", "The sample rate of the audio mixer."),
 							FName(), 
 							Environment::AudioMixerSampleRate
-						},
-						{
-							LOCTEXT("SourceFormatNameDisplayName", "Source Format"),
-							LOCTEXT("SourceFormatNameDescription", "The \'Source\' channel agnostic format of the graph"),
-							GetMetasoundDataTypeName<FString>(),	// <-- TODO: Metasound can't support FName parameters, so we must pass as a string.
-							Environment::SourceFormatName
 						}
 					};
 				}

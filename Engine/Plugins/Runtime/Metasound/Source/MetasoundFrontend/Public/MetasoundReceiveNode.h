@@ -142,10 +142,7 @@ namespace Metasound
 
 				if (bHasNotReceivedData)
 				{
-					if constexpr (std::is_copy_assignable<TDataType>::value)
-					{
-						*OutputData = *DefaultData;
-					}
+					*OutputData = *DefaultData;
 					bHasNewData = true;
 				}
 
@@ -157,10 +154,7 @@ namespace Metasound
 
 			void Reset(const IOperator::FResetParams& InParams)
 			{
-				if constexpr (std::is_copy_assignable<TDataType>::value)
-				{
-					*OutputData = *DefaultData;
-				}
+				*OutputData = *DefaultData;
 				bHasNotReceivedData = true;
 			}
 

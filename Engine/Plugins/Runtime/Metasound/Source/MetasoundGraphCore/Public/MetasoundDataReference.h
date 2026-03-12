@@ -235,6 +235,7 @@ namespace Metasound
 		TDataReference(EDataRefShouldConstruct InToken, ArgTypes&&... Args) requires(CIsPolymorphicAndAbstract<DataType> && CHasFactoryFunction<DataType, ArgTypes...>)
 			: ObjectReference(DataType::CreateNew(Forward<ArgTypes>(Args)...))
 		{
+			/* TODO: Re-enable once all poly types define CreateNew */ // static_assert(CHasFactoryFunction<DataType, ArgTypes...>);
 		}
 
 		typedef TSharedRef<DataType, ESPMode::NotThreadSafe> FRefType;
@@ -269,6 +270,7 @@ namespace Metasound
 		template <typename... ArgTypes>
 		static TDataReference<DataType> CreateNew(ArgTypes&&... Args) requires (CIsPolymorphicAndAbstract<DataType> && CHasFactoryFunction<DataType, ArgTypes...>)
 		{
+			/* TODO: Re-enable once all poly types define CreateNew */ // static_assert(CHasFactoryFunction<DataType, ArgTypes...>);
 			return TDataReference<DataType>(EDataRefShouldConstruct::NewObject, Forward<ArgTypes>(Args)...);
 		}
 
@@ -409,6 +411,7 @@ namespace Metasound
 		template <typename... ArgTypes>
 		static TDataValueReference<DataType> CreateNew(ArgTypes&&... Args) requires (CIsPolymorphicAndAbstract<DataType> && CHasFactoryFunction<DataType, ArgTypes...>)
 		{
+			/* TODO: Re-enable once all poly types define CreateNew */ // static_assert(CHasFactoryFunction<DataType, ArgTypes...>);
 			return TDataValueReference<DataType>(EDataRefShouldConstruct::NewObject, Forward<ArgTypes>(Args)...);
 		}
 
@@ -555,6 +558,7 @@ namespace Metasound
 		template <typename... ArgTypes>
 		static TDataWriteReference<DataType> CreateNew(ArgTypes&&... Args) requires (CIsPolymorphicAndAbstract<DataType> && CHasFactoryFunction<DataType, ArgTypes...>)
 		{
+			/* TODO: Re-enable once all poly types define CreateNew */ // static_assert(CHasFactoryFunction<DataType, ArgTypes...>);
 			return TDataWriteReference<DataType>(EDataRefShouldConstruct::NewObject, Forward<ArgTypes>(Args)...);
 		}
 
@@ -684,6 +688,7 @@ namespace Metasound
 		template <typename... ArgTypes>
 		static TDataReadReference<DataType> CreateNew(ArgTypes&&... Args) requires (CIsPolymorphicAndAbstract<DataType> && CHasFactoryFunction<DataType, ArgTypes...>)
 		{
+			/* TODO: Re-enable once all poly types define CreateNew */ // static_assert(CHasFactoryFunction<DataType, ArgTypes...>);
 			return TDataReadReference<DataType>(EDataRefShouldConstruct::NewObject, Forward<ArgTypes>(Args)...);
 		}
 
