@@ -25,7 +25,7 @@ enum class EChaosClothAssetRemeshSelectionSource : uint8
 };
 
 /** Remesh the cloth surface(s) to get the specified mesh resolution(s).
- *  NOTE: Weight Maps, Skinning Data, Self Collision Spheres, and Long Range Attachment Constraints will be reconstructed on the output mesh, however all other Selections will be removed
+ *  NOTE: Accessory Meshes, Weight Maps, Skinning Data, Self Collision Spheres, and Long Range Attachment Constraints will be reconstructed on the output mesh, however all other Selections will be removed
  */
 USTRUCT(Meta = (DataflowCloth))
 struct FChaosClothAssetRemeshNode_v2 : public FDataflowNode
