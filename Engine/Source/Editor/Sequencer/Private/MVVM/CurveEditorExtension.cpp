@@ -3,7 +3,7 @@
 #include "MVVM/CurveEditorExtension.h"
 
 #include "CurveEditor/SequencerCurveEditorApp.h"
-#include "Filters/ViewModels/Linking/ILinkedFilterViewModel.h"
+#include "Filters/Linking/Mode/ILinkedFilterViewModel.h"
 #include "FrameNumberDetailsCustomization.h"
 #include "Framework/Docking/TabManager.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"

@@ -3,9 +3,9 @@
 #include "SequencerEditorViewModelImpl.h"
 
 #include "Filters/FilterConfigIdentifiers.h"
-#include "Filters/ViewModels/Linking/LinkedFilterFactoryViewModel.h"
-#include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
-#include "Filters/ViewModels/Linking/MakeLinkedFilterViewModelArgs.h"
+#include "Filters/Linking/Mode/LinkedFilterFactoryViewModel.h"
+#include "Filters/Linking/Mode/LinkedFilterViewModel.h"
+#include "Filters/Linking/Mode/MakeLinkedFilterViewModelArgs.h"
 #include "LinkedFilteringMediator.h"
 #include "Sequencer.h"
 

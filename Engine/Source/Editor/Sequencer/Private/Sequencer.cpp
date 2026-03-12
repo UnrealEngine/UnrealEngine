@@ -192,7 +192,7 @@
 #include "CurveEditor/SequencerCurveEditorApp.h"
 #include "Decorations/MovieSceneMuteSoloDecoration.h"
 #include "Filters/SequencerTrackFilterCommands.h"
-#include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
+#include "Filters/Linking/Mode/LinkedFilterViewModel.h"
 #include "MVVM/ViewModels/LinkedFilteringMediator.h"
 #include "MVVM/ViewModels/SequencerEditorViewModelImpl.h"
 #include "TrackEditors/TimeWarpTrackEditor.h"

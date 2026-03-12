@@ -3,7 +3,7 @@
 #include "LinkedFilterFactoryViewModel.h"
 
 #include "LinkedFilterViewModel.h"
-#include "Filters/ViewModels/Linking/MakeLinkedFilterViewModelArgs.h"
+#include "Filters/Linking/Mode/MakeLinkedFilterViewModelArgs.h"
 
 namespace UE::Sequencer
 {

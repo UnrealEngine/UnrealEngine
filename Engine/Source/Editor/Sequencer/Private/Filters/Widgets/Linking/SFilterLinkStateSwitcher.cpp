@@ -2,7 +2,7 @@
 
 #include "SFilterLinkStateSwitcher.h"
 
-#include "Filters/ViewModels/Linking/ILinkedFilterViewModel.h"
+#include "Filters/Linking/Mode/ILinkedFilterViewModel.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 
 namespace UE::Sequencer

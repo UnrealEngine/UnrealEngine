@@ -2,7 +2,7 @@
 
 #include "SLinkedFilteringToggleButton.h"
 
-#include "Filters/ViewModels/Linking/ILinkedFilterViewModel.h"
+#include "Filters/Linking/Mode/ILinkedFilterViewModel.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
 

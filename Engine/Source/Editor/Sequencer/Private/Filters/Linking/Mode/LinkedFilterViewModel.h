@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Filters/ViewModels/ScopedFilterBarUsage.h"
-#include "Filters/ViewModels/Linking/ILinkedFilterViewModel.h"
+#include "Filters/Evaluation/ScopedFilterBarUsage.h"
+#include "Filters/Linking/Mode/ILinkedFilterViewModel.h"
 #include "Templates/SharedPointer.h"
 
 class FSequencer;

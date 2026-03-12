@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Filters/ViewModels/Linking/FilterAreaManager.h"
+#include "Filters/Linking/FilterAreaManager.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 

@@ -7,7 +7,7 @@
 #include "CurveEditor/Widgets/Tree/SCurveTreeContent.h"
 #include "CurveEditor/Widgets/Tree/SOldCurveTreeContent.h"
 #include "Filters/SCurveEditorFilterPanel.h"
-#include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
+#include "Filters/Linking/Mode/LinkedFilterViewModel.h"
 #include "Filters/Widgets/Linking/SFilterBarSwitcher.h"
 #include "HAL/IConsoleManager.h"
 #include "IPropertyRowGenerator.h"

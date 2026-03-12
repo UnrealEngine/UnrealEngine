@@ -2,7 +2,7 @@
 
 #include "LinkedFilteringViewUtils.h"
 
-#include "Filters/ViewModels/Linking/ILinkedFilterViewModel.h"
+#include "Filters/Linking/Mode/ILinkedFilterViewModel.h"
 #include "Misc/ConsoleVariables.h"
 #include "Templates/SharedPointer.h"
 

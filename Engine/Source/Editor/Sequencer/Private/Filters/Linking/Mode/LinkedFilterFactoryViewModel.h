@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Filters/SequencerFilterBar.h"
-#include "Filters/ViewModels/Linking/ILinkedFilterFactoryViewModel.h"
+#include "Filters/Linking/Mode/ILinkedFilterFactoryViewModel.h"
 #include "HAL/Platform.h"
 
 namespace UE::Sequencer

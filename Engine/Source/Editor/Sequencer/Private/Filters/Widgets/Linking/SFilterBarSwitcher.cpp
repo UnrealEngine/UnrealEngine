@@ -5,7 +5,7 @@
 #include "Sequencer.h"
 #include "SFilterLinkStateSwitcher.h"
 #include "Filters/Widgets/SSequencerFilterBar.h"
-#include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
+#include "Filters/Linking/Mode/LinkedFilterViewModel.h"
 
 namespace UE::Sequencer
 {

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CurveEditor/Views/CurveEditorWidgetOwner.h"
-#include "Filters/ViewModels/Linking/FilterAreaManager.h"
+#include "Filters/Linking/FilterAreaManager.h"
 #include "Integration/CurveEditorCommandBinder.h"
 #include "Integration/Selection/SelectionSyncRootLogic.h"
 #include "Templates/SharedPointer.h"

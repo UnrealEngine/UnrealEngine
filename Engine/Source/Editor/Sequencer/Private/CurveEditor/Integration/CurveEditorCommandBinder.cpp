@@ -4,8 +4,8 @@
 
 #include "CurveEditor.h"
 #include "Filters/SequencerTrackFilterCommands.h"
-#include "Filters/ViewModels/Linking/FilterAreaManager.h"
-#include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
+#include "Filters/Linking/FilterAreaManager.h"
+#include "Filters/Linking/Mode/LinkedFilterViewModel.h"
 #include "ISequencer.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"

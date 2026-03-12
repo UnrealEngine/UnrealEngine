@@ -4,7 +4,7 @@
 
 #include "CurveEditor.h"
 #include "CurveEditor/Views/CurveEditorWidgetOwner.h"
-#include "Filters/ViewModels/Linking/ILinkedFilterViewModel.h"
+#include "Filters/Linking/Mode/ILinkedFilterViewModel.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/SharedViewModelData.h"

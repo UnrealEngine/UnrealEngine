@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerNodeTree.h"
+
+#include "Filters/Evaluation/FilterEvaluator.h"
 #include "Filters/SequencerFilterBar.h"
 #include "MVVM/ViewModels/ViewModelHierarchy.h"
 #include "MVVM/Selection/Selection.h"
@@ -41,7 +43,6 @@
 #include "SequencerLog.h"
 #include "SequencerCommonHelpers.h"
 #include "SSequencer.h"
-#include "Filters/ViewModels/FilterEvaluator.h"
 
 FSequencerNodeTree::~FSequencerNodeTree()
 {

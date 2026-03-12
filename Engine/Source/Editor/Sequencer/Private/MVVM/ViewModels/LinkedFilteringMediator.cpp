@@ -5,8 +5,8 @@
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "Filters/Utils/LinkedFilteringViewUtils.h"
-#include "Filters/ViewModels/Linking/ILinkedFilterViewModel.h"
-#include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
+#include "Filters/Linking/Mode/ILinkedFilterViewModel.h"
+#include "Filters/Linking/Mode/LinkedFilterViewModel.h"
 #include "SequencerNodeTree.h"
 #include "Filters/FilterConfigIdentifiers.h"
 

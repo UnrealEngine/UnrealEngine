@@ -3,7 +3,7 @@
 #include "LinkedFilterViewModel.h"
 
 #include "Filters/SequencerFilterBar.h"
-#include "Filters/ViewModels/FilterEvaluator.h"
+#include "Filters/Evaluation/FilterEvaluator.h"
 
 namespace UE::Sequencer
 {
