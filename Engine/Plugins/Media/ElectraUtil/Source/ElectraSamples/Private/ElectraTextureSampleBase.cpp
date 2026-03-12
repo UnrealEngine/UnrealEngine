@@ -22,9 +22,11 @@ static TOptional<FTimecode> CreateTimecodeFromMPEGDefinition(TOptional<FFrameRat
 {
 	if (InMPEGTimecode->timing_info_present_flag)
 	{
-		const FTimespan ts(Electra::FTimeValue(InMPEGTimecode->clockTimestamp, InMPEGTimecode->time_scale).GetAsTimespan());
+		const double TotalSeconds = Electra::FTimeValue(InMPEGTimecode->clockTimestamp, InMPEGTimecode->time_scale).GetAsSeconds();
 		OutFramerate = FFrameRate(InMPEGTimecode->time_scale, InMPEGTimecode->num_units_in_tick);
-		return FTimecode::FromTimespan(ts, OutFramerate.GetValue(), InMPEGTimecode->ct_type > 1, false);
+		const FFrameTime FrameTime = OutFramerate.GetValue().AsFrameTime(TotalSeconds);
+		const bool bDropFrame = InMPEGTimecode->ct_type > 1;
+		return FTimecode::FromFrameTime(FrameTime, OutFramerate.GetValue(), bDropFrame);
 	}
 	return TOptional<FTimecode>();
 }
