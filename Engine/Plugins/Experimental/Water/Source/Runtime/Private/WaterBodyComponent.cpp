@@ -1781,6 +1781,13 @@ void UWaterBodyComponent::PostLoad()
 
 	DeprecateData();
 
+#if WITH_EDITORONLY_DATA
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::WaterBodyPhysicalMaterialPropertyRemoval)
+	{
+		SetPhysMaterialOverride(PhysicalMaterial_DEPRECATED);
+	}
+#endif // WITH_EDITORONLY_DATA
+
 	if ((IsComponentPSOPrecachingEnabled() && RHISupportsManualVertexFetch(GMaxRHIShaderPlatform)))
 	{
 		FPSOPrecacheParams PrecachePSOParams;
@@ -1846,7 +1853,7 @@ void UWaterBodyComponent::PostLoad()
 		}
 		bNotifyModifiedPackage = true;
 	}
-	
+
 	if (GetLinkerCustomVersion(FWaterCustomVersion::GUID) < FWaterCustomVersion::RebuildWaterMeshDataTSetChange)
 	{
 		UpdateWaterBodyRenderData();
@@ -1891,11 +1898,6 @@ void UWaterBodyComponent::DeprecateData()
 	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::WaterBodyStaticMeshComponents)
 	{
 		WaterStaticMeshMaterial = WaterLODMaterial_DEPRECATED;
-	}
-
-	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::WaterBodyPhysicalMaterialPropertyRemoval)
-	{
-		SetPhysMaterialOverride(PhysicalMaterial_DEPRECATED);
 	}
 #endif // WITH_EDITORONLY_DATA
 }
