@@ -89,6 +89,11 @@ bool FIKRetargetPreviewPropOp::Initialize(
 	for (int32 PropIdx = 0; PropIdx < Settings.PreviewProps.Num(); PropIdx++)
 	{
 		FPreviewPropsData& PreviewData = Settings.PreviewProps[PropIdx];
+		if (!PreviewData.ShowProp)
+		{
+			continue;
+		}
+		
 		if ((!PreviewData.PropStaticMeshAsset && !PreviewData.PropSkeletalMeshAsset) || PreviewData.SourceAttachBone.BoneName == NAME_None)
 		{
 			continue;

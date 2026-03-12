@@ -53,6 +53,11 @@ struct FPreviewPropsData
 	GENERATED_BODY()
 
 // #if WITH_EDITORONLY_DATA
+
+	// Prop mesh to anim sequence is looping
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	bool ShowProp = true;
+	
 	// Prop mesh to preview
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
 	TObjectPtr<UStaticMesh> PropStaticMeshAsset;

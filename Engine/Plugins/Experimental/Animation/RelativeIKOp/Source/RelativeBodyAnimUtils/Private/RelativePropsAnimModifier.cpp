@@ -454,7 +454,6 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 					
 					FTransform AttachBoneTransform = UAnimPoseExtensions::GetBonePose(AnimPose, PropAttachBones[PropsIdx], EAnimPoseSpaces::World);
 					FTransform PropsLocalToWorld = PropAttachTfms[PropsIdx] * AttachBoneTransform;
-					const FPositionVertexBuffer& PositionVertexBuffer = PropsData[PropsIdx].GetPositionVertexBuffer();
 					
 					if (PropsData[PropsIdx].PropSkeletalMeshAsset && PropsData[PropsIdx].PropAnimSequence)
 					{
@@ -571,12 +570,15 @@ void URelativePropsAnimModifier::GetPropsVertices(TArray<TArray<FVector3f>>& Pro
 		
 		const FTransform AttachBoneTransform = UAnimPoseExtensions::GetBonePose(AnimPose, PropAttachBones[PropsIdx], EAnimPoseSpaces::World);
 		
-		const FPositionVertexBuffer& PositionVertexBuffer = PropsData[PropsIdx].GetPositionVertexBuffer();
-		
-		int32 NumVerts = PositionVertexBuffer.GetNumVertices();
+		// const FPositionVertexBuffer& PositionVertexBuffer = PropsData[PropsIdx].GetPositionVertexBuffer();
+		// int32 NumVerts = PositionVertexBuffer.GetNumVertices();
+		const FMeshDescription* MeshDescriptionPtr = PropsData[PropsIdx].GetMeshDescription(0);
+		const int32 NumVerts = MeshDescriptionPtr->Vertices().Num();
+
 		for (int32 i = 0; i < NumVerts; ++i)
 		{
-			FVector LocalPos = PropAttachTfms[PropsIdx].TransformPosition(FVector(PositionVertexBuffer.VertexPosition(i)));
+			// FVector LocalPos = PropAttachTfms[PropsIdx].TransformPosition(FVector(PositionVertexBuffer.VertexPosition(i)));
+			FVector LocalPos = PropAttachTfms[PropsIdx].TransformPosition(FVector(MeshDescriptionPtr->GetVertexPosition(i)));
 			PropsVLocations[PropsIdx].Add(FVector3f(AttachBoneTransform.TransformPosition(LocalPos)));
 		}
 	}
