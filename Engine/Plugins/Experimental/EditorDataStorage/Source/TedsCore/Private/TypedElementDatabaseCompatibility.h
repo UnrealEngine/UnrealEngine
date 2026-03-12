@@ -178,6 +178,7 @@ private:
 			UE::Editor::DataStorage::TableHandle Table;
 		};
 		TArray<FEntry> Entries;
+		TArray<FEntry> ProcessingEntries;
 
 	public:
 		void Add(UE::Editor::DataStorage::RowHandle ReservedRowHandle, AddressType Address);
