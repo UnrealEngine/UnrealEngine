@@ -49,7 +49,7 @@ namespace Audio
 				}
 			}
 
-			return (Num > 0) ? Accum /= Num : InGate;
+			return (Num > 0) ? Accum /= Num : 0.0f;
 		}
 
 		float CalculateGatedLoudnessFromHistory(const TCircularBuffer<float>& InHistory, int32 InStartIndex, int32 InEndIndex, int32 InStride)
