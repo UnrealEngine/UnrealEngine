@@ -943,7 +943,7 @@ public:
 
 		if (bUseDiskOverflowStore)
 		{
-			IFileManager::Get().MakeDirectory(*InParentConstructor->Configuration.BackingStoreDirectory);
+			IFileManager::Get().MakeDirectory(*InParentConstructor->Configuration.BackingStoreDirectory, true);
 			BackingStoreFileHandle.Reset(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*BackingStoreFileName, false, true));
 		}
 
