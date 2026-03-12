@@ -20,7 +20,6 @@
 #include "Engine/Canvas.h"
 #include "Animation/AnimInstance.h"
 #include "Engine/DamageEvents.h"
-#include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Character)
 
@@ -212,16 +211,6 @@ void ACharacter::CacheInitialMeshOffset(FVector MeshRelativeLocation, FRotator M
 UPawnMovementComponent* ACharacter::GetMovementComponent() const
 {
 	return CharacterMovement;
-}
-
-const FMovementBaseInterfaceData* ACharacter::GetMovementBaseInterfaceData() const
-{
-	return &BasedMovement.MovementBaseInterfaceData;
-}
-
-FMovementBaseInterfaceData* ACharacter::GetMovementBaseInterfaceData_Mutable()
-{
-	return &BasedMovement.MovementBaseInterfaceData;
 }
 
 
@@ -574,15 +563,9 @@ void ACharacter::ApplyDamageMomentum(float DamageTaken, FDamageEvent const& Dama
 
 void ACharacter::ClearCrossLevelReferences()
 {
-	if(BasedMovement.MovementBaseInterfaceData.IsValid())
+	if( BasedMovement.MovementBase != nullptr && GetOutermost() != BasedMovement.MovementBase->GetOutermost() )
 	{
-		const UObject* BodyInstanceOwnerSourceObject = BasedMovement.MovementBaseInterfaceData.GetMovementBaseObject();
-		const UPackage* BodyInstanceOwnerOuterMost = BodyInstanceOwnerSourceObject ? BodyInstanceOwnerSourceObject->GetOutermost() : nullptr;
-		if (GetOutermost() != BodyInstanceOwnerOuterMost)
-		{
-			FMovementBaseInterfaceData* DummyMovementBasePointer = nullptr;
-			SetBase(DummyMovementBasePointer);
-		}
+		SetBase( nullptr );
 	}
 
 	Super::ClearCrossLevelReferences();
@@ -609,7 +592,6 @@ namespace MovementBaseUtility
 
 	void AddTickDependency(FTickFunction& BasedObjectTick, UPrimitiveComponent* NewBase)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (NewBase && MovementBaseUtility::UseRelativeLocation(NewBase))
 		{
 			if (NewBase->PrimaryComponentTick.bCanEverTick)
@@ -636,12 +618,10 @@ namespace MovementBaseUtility
 				}
 			}
 		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void RemoveTickDependency(FTickFunction& BasedObjectTick, UPrimitiveComponent* OldBase)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (OldBase && MovementBaseUtility::UseRelativeLocation(OldBase))
 		{
 			BasedObjectTick.RemovePrerequisite(OldBase, OldBase->PrimaryComponentTick);
@@ -660,12 +640,10 @@ namespace MovementBaseUtility
 				}
 			}
 		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FVector GetMovementBaseVelocity(const UPrimitiveComponent* MovementBase, const FName BoneName)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FVector BaseVelocity = FVector::ZeroVector;
 		if (MovementBaseUtility::IsDynamicBase(MovementBase))
 		{
@@ -702,12 +680,10 @@ namespace MovementBaseUtility
 		}
 		
 		return BaseVelocity;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FVector GetMovementBaseTangentialVelocity(const UPrimitiveComponent* MovementBase, const FName BoneName, const FVector& WorldLocation)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (MovementBaseUtility::IsDynamicBase(MovementBase))
 		{
 			if (const FBodyInstance* BodyInstance = MovementBase->GetBodyInstance(BoneName))
@@ -726,7 +702,6 @@ namespace MovementBaseUtility
 				}
 			}			
 		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		
 		return FVector::ZeroVector;
 	}
@@ -768,9 +743,7 @@ namespace MovementBaseUtility
 	{
 		FVector OutLocation;
 		FQuat OutQuat;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const bool bResult = GetMovementBaseTransform(MovementBase, BoneName, OutLocation, OutQuat);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		OutLocationWorldSpace = FTransform(OutQuat, OutLocation).TransformPositionNoScale(LocalLocation);
 		return bResult;
 	}
@@ -779,9 +752,7 @@ namespace MovementBaseUtility
 	{
 		FVector OutLocation;
 		FQuat OutQuat;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const bool bResult = GetMovementBaseTransform(MovementBase, BoneName, OutLocation, OutQuat);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		OutLocalLocation = FTransform(OutQuat, OutLocation).InverseTransformPositionNoScale(WorldSpaceLocation);
 		return bResult;
 	}
@@ -790,9 +761,7 @@ namespace MovementBaseUtility
 	{
 		FVector IgnoredLocation;
 		FQuat OutQuat;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const bool bResult = GetMovementBaseTransform(MovementBase, BoneName, IgnoredLocation, OutQuat);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		OutDirectionWorldSpace = OutQuat.RotateVector(LocalDirection);
 		return bResult;
 	}
@@ -801,404 +770,49 @@ namespace MovementBaseUtility
 	{
 		FVector IgnoredLocation;
 		FQuat OutQuat;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		const bool bResult = GetMovementBaseTransform(MovementBase, BoneName, IgnoredLocation, OutQuat);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		OutLocalDirection = OutQuat.UnrotateVector(WorldSpaceDirection);
-		return bResult;
-	}
-
-	bool IsDynamicBase(const FMovementBaseInterfaceData* MovementBase)
-	{
-		return (MovementBase && MovementBase->IsValid() && MovementBase->GetBodyInstanceOwner()->IsPhysicsOwnerMovable());
-	}
-
-	bool IsSimulatedBase(const FMovementBaseInterfaceData* MovementBase)
-	{
-		return (MovementBase && MovementBase->IsValid() && MovementBase->GetBodyInstanceOwner()->IsPhysicsOwnerSimulatingPhysics());
-	}
-
-	void AddTickDependency(FTickFunction& BasedObjectTick, FMovementBaseInterfaceData* MovementBase)
-	{
-		// Todo: Eventually convert this to not use PrimitiveComponents
-		if (MovementBase)
-		{
-			UPrimitiveComponent* NewBase = Cast<UPrimitiveComponent>(MovementBase->PhysicsObjectOwner.Get());
-		
-			if (NewBase && MovementBaseUtility::UseRelativeLocation(MovementBase))
-			{
-				if (NewBase->PrimaryComponentTick.bCanEverTick)
-				{
-					BasedObjectTick.AddPrerequisite(NewBase, NewBase->PrimaryComponentTick);
-				}
-
-				AActor* NewBaseOwner = NewBase->GetOwner();
-				if (NewBaseOwner)
-				{
-					if (NewBaseOwner->PrimaryActorTick.bCanEverTick)
-					{
-						BasedObjectTick.AddPrerequisite(NewBaseOwner, NewBaseOwner->PrimaryActorTick);
-					}
-
-					// @TODO: We need to find a more efficient way of finding all ticking components in an actor.
-					for (UActorComponent* Component : NewBaseOwner->GetComponents())
-					{
-						// Dont allow a based component (e.g. a particle system) to push us into a different tick group
-						if (Component && Component->PrimaryComponentTick.bCanEverTick && Component->PrimaryComponentTick.TickGroup <= BasedObjectTick.TickGroup)
-						{
-							BasedObjectTick.AddPrerequisite(Component, Component->PrimaryComponentTick);
-						}
-					}
-				}
-			}
-		}
-	}
-
-	void RemoveTickDependency(FTickFunction& BasedObjectTick, FMovementBaseInterfaceData* MovementBase)
-	{
-		// Todo: Eventually convert this to not use PrimitiveComponents
-		if (MovementBase)
-		{
-			UPrimitiveComponent* OldBase = Cast<UPrimitiveComponent>(MovementBase->PhysicsObjectOwner.Get());
-		
-			if (OldBase && MovementBaseUtility::UseRelativeLocation(MovementBase))
-			{
-				BasedObjectTick.RemovePrerequisite(OldBase, OldBase->PrimaryComponentTick);
-				AActor* OldBaseOwner = OldBase->GetOwner();
-				if (OldBaseOwner)
-				{
-					BasedObjectTick.RemovePrerequisite(OldBaseOwner, OldBaseOwner->PrimaryActorTick);
-
-					// @TODO: We need to find a more efficient way of finding all ticking components in an actor.
-					for (UActorComponent* Component : OldBaseOwner->GetComponents())
-					{
-						if (Component && Component->PrimaryComponentTick.bCanEverTick)
-						{
-							BasedObjectTick.RemovePrerequisite(Component, Component->PrimaryComponentTick);
-						}
-					}
-				}
-			}
-		}
-	}
-
-	FVector GetMovementBaseVelocity(const FMovementBaseInterfaceData* MovementBase, const FName BoneName)
-	{
-		FVector BaseVelocity = FVector::ZeroVector;
-		if (IsDynamicBase(MovementBase))
-		{
-			if (BoneName != NAME_None)
-			{
-				if (const FBodyInstance* BodyInstance = MovementBase->GetBodyInstanceOwner()->GetBodyInstance(BoneName))
-				{
-					BaseVelocity = BodyInstance->GetUnrealWorldVelocity();
-					return BaseVelocity;
-				}
-			}
-
-			BaseVelocity = MovementBase->GetBodyInstanceOwner()->GetPhysicsOwnerVelocity();
-			if (BaseVelocity.IsZero())
-			{
-				// Fall back to actor's Root component
-				const AActor* Owner = Cast<const AActor>(MovementBase->GetMovementBaseObjectOwner());
-				if (Owner)
-				{
-					// Component might be moved manually (not by simulated physics or a movement component), see if the root component of the actor has a velocity.
-					BaseVelocity = Owner->GetVelocity();
-				}
-			}
-
-			// Fall back to physics velocity.
-			if (BaseVelocity.IsZero())
-			{
-				if (const FBodyInstance* BodyInstance = MovementBase->GetBodyInstanceOwner()->GetBodyInstance())
-				{
-					BaseVelocity = BodyInstance->GetUnrealWorldVelocity();
-				}
-			}
-		}
-		
-		return BaseVelocity;
-	}
-
-	FVector GetMovementBaseTangentialVelocity(const FMovementBaseInterfaceData* MovementBase, const FName BoneName, const FVector& WorldLocation)
-	{
-		if (IsDynamicBase(MovementBase))
-		{
-			if (const FBodyInstance* BodyInstance = MovementBase->GetBodyInstanceOwner()->GetBodyInstance(BoneName))
-			{
-				const FVector BaseAngVelInRad = BodyInstance->GetUnrealWorldAngularVelocityInRadians();
-				if (!BaseAngVelInRad.IsNearlyZero())
-				{
-					FVector BaseLocation;
-					FQuat BaseRotation;
-					if (GetMovementBaseTransform(MovementBase, BoneName, BaseLocation, BaseRotation))
-					{
-						const FVector RadialDistanceToBase = WorldLocation - BaseLocation;
-						const FVector TangentialVel = BaseAngVelInRad ^ RadialDistanceToBase;
-						return TangentialVel;
-					}
-				}
-			}
-			
-			const FBodyInstance* BodyInstance = MovementBase->GetBodyInstanceOwner()->GetBodyInstance();
-			const FVector BaseAngVelInRad = BodyInstance ? BodyInstance->GetUnrealWorldAngularVelocityInRadians() : FVector::ZeroVector;
-			if (!BaseAngVelInRad.IsNearlyZero())
-			{
-				FVector BaseLocation;
-				FQuat BaseRotation;
-				if (GetMovementBaseTransform(MovementBase, BoneName, BaseLocation, BaseRotation))
-				{
-					const FVector RadialDistanceToBase = WorldLocation - BaseLocation;
-					const FVector TangentialVel = BaseAngVelInRad ^ RadialDistanceToBase;
-					return TangentialVel;
-				}
-			}
-		}
-		
-		return FVector::ZeroVector;
-	}
-
-	bool GetMovementBaseTransform(const FMovementBaseInterfaceData* MovementBase, const FName BoneName, FVector& OutLocation, FQuat& OutQuat)
-	{
-		if (MovementBase && MovementBase->IsValid())
-		{
-			bool bGotTransformOfIntendedBone = true;
-
-			if (BoneName != NAME_None)
-			{
-				// Check if this socket or bone exists (DoesSocketExist checks for either, as does requesting the transform).
-				if (MovementBase->GetBodyInstanceOwner()->DoesSocketExistOnPhysicsOwner(BoneName))
-				{
-					const FTransform BodyOwnerSocketTransform = MovementBase->GetBodyInstanceOwner()->GetPhysicsOwnerSocketTransform(BoneName);
-					OutLocation = BodyOwnerSocketTransform.GetLocation();
-					OutQuat = BodyOwnerSocketTransform.GetRotation();
-					return true;
-				}
-				else
-				{
-					UE_LOG(LogCharacter, Warning, TEXT("GetMovementBaseTransform(): Invalid bone or socket '%s' for PrimitiveComponent base %s. Falling back to base's root transform."), *BoneName.ToString(), *GetPathNameSafe(MovementBase->GetMovementBaseObject()));
-					bGotTransformOfIntendedBone = false;
-				}
-			}
-			
-			// No bone supplied
-			OutLocation = MovementBase->GetBodyInstanceOwner()->GetPhysicsOwnerTransform().GetLocation();
-			OutQuat = MovementBase->GetBodyInstanceOwner()->GetPhysicsOwnerTransform().GetRotation();
-			return bGotTransformOfIntendedBone;
-		}
-
-		// nullptr MovementBase
-		OutLocation = FVector::ZeroVector;
-		OutQuat = FQuat::Identity;
-		return false;
-	}
-
-	bool TransformLocationToWorld(const FMovementBaseInterfaceData* MovementBase, const FName BoneName, const FVector& LocalLocation, FVector& OutLocationWorldSpace)
-	{
-		FVector OutLocation;
-		FQuat OutQuat;
-		const bool bResult = GetMovementBaseTransform(MovementBase, BoneName, OutLocation, OutQuat);
-		OutLocationWorldSpace = FTransform(OutQuat, OutLocation).TransformPositionNoScale(LocalLocation);
-		return bResult;
-	}
-
-	bool TransformLocationToLocal(const FMovementBaseInterfaceData* MovementBase, const FName BoneName, const FVector& WorldSpaceLocation, FVector& OutLocalLocation)
-	{
-		FVector OutLocation;
-		FQuat OutQuat;
-		const bool bResult = GetMovementBaseTransform(MovementBase, BoneName, OutLocation, OutQuat);
-		OutLocalLocation = FTransform(OutQuat, OutLocation).InverseTransformPositionNoScale(WorldSpaceLocation);
-		return bResult;
-	}
-
-	bool TransformDirectionToWorld(const FMovementBaseInterfaceData* MovementBase, const FName BoneName, const FVector& LocalDirection, FVector& OutDirectionWorldSpace)
-	{
-		FVector IgnoredLocation;
-		FQuat OutQuat;
-		const bool bResult = GetMovementBaseTransform(MovementBase, BoneName, IgnoredLocation, OutQuat);
-		OutDirectionWorldSpace = OutQuat.RotateVector(LocalDirection);
-		return bResult;
-	}
-
-	bool TransformDirectionToLocal(const FMovementBaseInterfaceData* MovementBase, const FName BoneName, const FVector& WorldSpaceDirection, FVector& OutLocalDirection)
-	{
-		FVector IgnoredLocation;
-		FQuat OutQuat;
 		const bool bResult = GetMovementBaseTransform(MovementBase, BoneName, IgnoredLocation, OutQuat);
 		OutLocalDirection = OutQuat.UnrotateVector(WorldSpaceDirection);
 		return bResult;
 	}
 
-	bool DoesMovementBaseDataMatch(const FMovementBaseInterfaceData* MovementBaseDataA, const FMovementBaseInterfaceData* MovementBaseDataB)
-	{
-		// if they're both null, they match
-		if (MovementBaseDataA == nullptr && MovementBaseDataB == nullptr)
-		{
-			return true;
-		}
-		
-		// if only one is null, they don't match
-		if (MovementBaseDataA == nullptr || MovementBaseDataB == nullptr)
-		{
-			return false;
-		}
-		
-		// Compare actual values
-		if (MovementBaseDataA && MovementBaseDataB)
-		{
-			return *MovementBaseDataA == *MovementBaseDataB;
-		}
-		
-		return false;
-	}
-
-	bool IsMovementBaseDataValid(const FMovementBaseInterfaceData* MovementBaseData)
-	{
-		return MovementBaseData && MovementBaseData->IsValid();
-	}
-	
-	FMovementBaseInterfaceData GetMovementBaseDataFromPhysicsOwner(UObject* PhysicsObjectOwner)
-	{
-		/* TODO NS Movement Base Review Notes:
- 		 * This is where we have to build up a IPhysicsBodyInstanceOwner interface from a PhysicsObjectOwner.
- 		 * This is needed as IPhysicsBodyInstanceOwner isn't a UInterface so we need to instead replicate the PhysicsObjectOwner UObject and gather the rest of the info we need.
- 		 * Which goes something like this:
- 		 *  - First we need the Physics Handle (in order to get IPhysicsBodyInstanceOwner) - No good way to do this besides the IPhysicsComponent and UPrimitiveComponent route.
- 		 *	  We also don't 100% need a physics handle. For instance, SG IPhysicsBodyInstanceOwnerResolver only has one body instance to point to so we just point to that rather
- 		 *	  than using the handle to find something.
- 		 *	- Now that we have the struct built we can use helper functions that use the struct or the IPhysicsBodyInstanceOwner directly through the struct
- 		 *
- 		 *	Overall, this is a lot of work to just build up the relevant data needed to make a MovementBaseData struct so I question if it's preferable. This can be avoided by
- 		 *	just implementing functionality through a specific MovementBase UInterface but that requires adding that very specific interface to SG objects and Actor components
- 		 *	so I want to balance complexity vs adding interfaces to solve every problem. IPhysicsBodyInstanceOwner avoids this problem as it's fairly broad and can be used
- 		 *	for other things than just movement bases.
- 		 *
- 		 */
-		FMovementBaseInterfaceData ReturnMovementBaseData;
-		
-		if (PhysicsObjectOwner)
-		{
-			IPhysicsBodyInstanceOwner* BodyInstanceOwner = nullptr;
-			// TODO NS: Should we just implement IPhysicsBodyInstanceOwnerResolver on UPrimitiveComponent too? Avoid this specific check
-			if (UPrimitiveComponent* PhysicsObjectOwnerAsPrimitiveComponent = Cast<UPrimitiveComponent>(PhysicsObjectOwner))
-			{
-				BodyInstanceOwner = PhysicsObjectOwnerAsPrimitiveComponent;
-			}
-
-			if (IPhysicsBodyInstanceOwnerResolver* PhysicsObjectOwnerResolver = Cast<IPhysicsBodyInstanceOwnerResolver>(PhysicsObjectOwner))
-			{
-				Chaos::FConstPhysicsObjectHandle PhysicsObject = nullptr;
-				if (const IPhysicsComponent* PhysicsComponent = Cast<IPhysicsComponent>(PhysicsObjectOwner))
-				{
-					// Todo: Pass along some sort of ID so we can get something useful for objects owning multiple physics objects
-					PhysicsObject = PhysicsComponent->GetPhysicsObjectById(0);
-				}
-				
-				BodyInstanceOwner = PhysicsObjectOwnerResolver->ResolvePhysicsBodyInstanceOwner(PhysicsObject);
-			}
-			
-			ReturnMovementBaseData.Set(PhysicsObjectOwner, BodyInstanceOwner);
-		}
-		
-		return ReturnMovementBaseData;
-	}
-
-	FMovementBaseInterfaceData GetMovementBaseDataFromHitResult(const FHitResult* HitResult)
-	{
-		FMovementBaseInterfaceData ReturnMovementBaseData;
-
-		if (HitResult)
-		{
-			const IPhysicsBodyInstanceOwner* BodyInstanceOwner = nullptr;
-			// TODO NS: Should we just implement IPhysicsBodyInstanceOwnerResolver on UPrimitiveComponent too? Avoid this specific check
-			if (UPrimitiveComponent* PhysicsObjectOwnerAsPrimitiveComponent = Cast<UPrimitiveComponent>(HitResult->PhysicsObjectOwner.Get()))
-			{
-				BodyInstanceOwner = PhysicsObjectOwnerAsPrimitiveComponent;
-			}
-		
-			if (!BodyInstanceOwner)
-			{
-				BodyInstanceOwner = IPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwnerFromHitResult(*HitResult);
-			}
-			
-			ReturnMovementBaseData.Set(HitResult->PhysicsObjectOwner.Get(), BodyInstanceOwner);
-			
-			// Fall back to using UPrimitiveComponent Component in hit result if we didn't get anything valid from Physics Object and Component is set
-			if (!ReturnMovementBaseData.IsValid() && HitResult->Component.IsValid())
-			{
-				ReturnMovementBaseData = FMovementBaseInterfaceData(HitResult->Component.Get());
-			}
-		}
-		
-		return ReturnMovementBaseData;
-	}
 }
 
 
 /**	Change the Pawn's base. */
 void ACharacter::SetBase( UPrimitiveComponent* NewBaseComponent, const FName InBoneName, bool bNotifyPawn )
 {
-	FMovementBaseInterfaceData MovementBaseInterfaceData(NewBaseComponent);
-	SetBase(&MovementBaseInterfaceData, InBoneName, bNotifyPawn);
-}
-
-void ACharacter::SetBase(FMovementBaseInterfaceData* MovementBaseInterfaceData, const FName InBoneName, bool bNotifyPawn)
-{
 	// If NewBaseComponent is nullptr, ignore bone name.
-	const FName BoneName = (MovementBaseInterfaceData ? InBoneName : NAME_None);
+	const FName BoneName = (NewBaseComponent ? InBoneName : NAME_None);
 
 	// See what changed.
-	const bool bBaseChanged = MovementBaseInterfaceData ? (MovementBaseInterfaceData->GetBodyInstanceOwner() != BasedMovement.MovementBaseInterfaceData.GetBodyInstanceOwner()) : BasedMovement.MovementBaseInterfaceData.IsValid();
+	const bool bBaseChanged = (NewBaseComponent != BasedMovement.MovementBase);
 	const bool bBoneChanged = (BoneName != BasedMovement.BoneName);
 
 	if (bBaseChanged || bBoneChanged)
 	{
 		// Verify no recursion.
-		if (MovementBaseInterfaceData && MovementBaseInterfaceData->IsValid())
+		APawn* Loop = (NewBaseComponent ? Cast<APawn>(NewBaseComponent->GetOwner()) : nullptr);
+		while (Loop)
 		{
-			APawn* Loop = Cast<APawn>(MovementBaseInterfaceData->GetMovementBaseObjectOwner());
-			while (Loop)
+			if (Loop == this)
 			{
-				if (Loop == this)
-				{
-					UE_LOG(LogCharacter, Warning, TEXT(" SetBase failed! Recursion detected. Pawn %s already based on %s."), *GetName(), *MovementBaseInterfaceData->PhysicsObjectOwner->GetName());
-					return;
-				}
-				
-				bool bValidMovementBase = false;
-				if (const FMovementBaseInterfaceData* LoopMovementBaseData = Loop->GetMovementBaseInterfaceData())
-				{
-					if (LoopMovementBaseData->IsValid())
-					{
-						Loop = Cast<APawn>(LoopMovementBaseData->GetMovementBaseObjectOwner());
-						bValidMovementBase = true;
-					}
-				}
-				
-				if (!bValidMovementBase)
-				{
-					break;
-				}
+				UE_LOG(LogCharacter, Warning, TEXT(" SetBase failed! Recursion detected. Pawn %s already based on %s."), *GetName(), *NewBaseComponent->GetName());
+				return;
+			}
+			if (UPrimitiveComponent* LoopBase =	Loop->GetMovementBase())
+			{
+				Loop = Cast<APawn>(LoopBase->GetOwner());
+			}
+			else
+			{
+				break;
 			}
 		}
 
 		// Set base.
-		FMovementBaseInterfaceData OldMovementBaseInterfaceData = BasedMovement.MovementBaseInterfaceData;
+		UPrimitiveComponent* OldBase = BasedMovement.MovementBase;
+		BasedMovement.MovementBase = NewBaseComponent;
 		BasedMovement.BoneName = BoneName;
-		if (MovementBaseInterfaceData)
-		{
-			BasedMovement.MovementBaseInterfaceData = *MovementBaseInterfaceData;
-		}
-		else
-		{
-			BasedMovement.MovementBaseInterfaceData.Clear();
-		}
-		
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		BasedMovement.MovementBase = MovementBaseInterfaceData ? Cast<UPrimitiveComponent>(BasedMovement.MovementBaseInterfaceData.PhysicsObjectOwner) : nullptr;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		
 		if (bBaseChanged)
 		{
 			// Increment base ID.
@@ -1207,18 +821,18 @@ void ACharacter::SetBase(FMovementBaseInterfaceData* MovementBaseInterfaceData, 
 
 		if (CharacterMovement)
 		{
-			const bool bBaseIsSimulating = MovementBaseUtility::IsSimulatedBase(&BasedMovement.MovementBaseInterfaceData);
+			const bool bBaseIsSimulating = MovementBaseUtility::IsSimulatedBase(NewBaseComponent);
 			if (bBaseChanged)
 			{
-				MovementBaseUtility::RemoveTickDependency(CharacterMovement->PrimaryComponentTick, &OldMovementBaseInterfaceData);
+				MovementBaseUtility::RemoveTickDependency(CharacterMovement->PrimaryComponentTick, OldBase);
 				// We use a special post physics function if simulating, otherwise add normal tick prereqs.
 				if (!bBaseIsSimulating)
 				{
-					MovementBaseUtility::AddTickDependency(CharacterMovement->PrimaryComponentTick, &BasedMovement.MovementBaseInterfaceData);
+					MovementBaseUtility::AddTickDependency(CharacterMovement->PrimaryComponentTick, NewBaseComponent);
 				}
 			}
 
-			if (BasedMovement.MovementBaseInterfaceData.IsValid())
+			if (NewBaseComponent)
 			{
 				// Update OldBaseLocation/Rotation as those were referring to a different base
 				// ... but not when handling replication for proxies (since they are going to copy this data from the replicated values anyway)
@@ -1240,15 +854,14 @@ void ACharacter::SetBase(FMovementBaseInterfaceData* MovementBaseInterfaceData, 
 			}
 
 			const ENetRole LocalRole = GetLocalRole();
-			const UObject* MovementBaseSourceObject = BasedMovement.MovementBaseInterfaceData.GetMovementBaseObject();
 			if (LocalRole == ROLE_Authority || LocalRole == ROLE_AutonomousProxy)
 			{
-				BasedMovement.bServerHasBaseComponent = (BasedMovement.MovementBaseInterfaceData.GetBodyInstanceOwner() != nullptr); // Also set on autonomous proxies for nicer debugging.
-				UE_LOG(LogCharacter, Verbose, TEXT("Setting base on %s for '%s' to '%s'"), LocalRole == ROLE_Authority ? TEXT("Server") : TEXT("AutoProxy"), *GetName(), *GetFullNameSafe(MovementBaseSourceObject));
+				BasedMovement.bServerHasBaseComponent = (BasedMovement.MovementBase != nullptr); // Also set on autonomous proxies for nicer debugging.
+				UE_LOG(LogCharacter, Verbose, TEXT("Setting base on %s for '%s' to '%s'"), LocalRole == ROLE_Authority ? TEXT("Server") : TEXT("AutoProxy"), *GetName(), *GetFullNameSafe(NewBaseComponent));
 			}
 			else
 			{
-				UE_LOG(LogCharacter, Verbose, TEXT("Setting base on Client for '%s' to '%s'"), *GetName(), *GetFullNameSafe(MovementBaseSourceObject));
+				UE_LOG(LogCharacter, Verbose, TEXT("Setting base on Client for '%s' to '%s'"), *GetName(), *GetFullNameSafe(NewBaseComponent));
 			}
 
 		}
@@ -1467,13 +1080,13 @@ void ACharacter::DisplayDebug(UCanvas* Canvas, const FDebugDisplayInfo& DebugDis
 		FIndenter PhysicsIndent(Indent);
 
 		FString BaseString;
-		if ( CharacterMovement == nullptr || !BasedMovement.MovementBaseInterfaceData.IsValid() )
+		if ( CharacterMovement == nullptr || BasedMovement.MovementBase == nullptr )
 		{
 			BaseString = "Not Based";
 		}
 		else
 		{
-			BaseString = BasedMovement.MovementBaseInterfaceData.GetBodyInstanceOwner()->IsPhysicsObjectWorldGeometry() ? "World Geometry" : BasedMovement.MovementBaseInterfaceData.GetMovementBaseObject()->GetName();
+			BaseString = BasedMovement.MovementBase->IsWorldGeometry() ? "World Geometry" : BasedMovement.MovementBase->GetName();
 			BaseString = FString::Printf(TEXT("Based On %s"), *BaseString);
 		}
 		
@@ -1672,38 +1285,30 @@ void ACharacter::OnRep_ReplicatedBasedMovement()
 	FGuardValue_Bitfield(bInBaseReplication, true);
 
 	const FBasedMovementInfo& RepBasedMovement = GetReplicatedBasedMovement();
-	FMovementBaseInterfaceData RepMovementBaseInterfaceData = MovementBaseUtility::GetMovementBaseDataFromPhysicsOwner(RepBasedMovement.MovementBaseInterfaceData.PhysicsObjectOwner.Get());
-	
-	const bool bBaseChanged = (BasedMovement.MovementBaseInterfaceData != RepMovementBaseInterfaceData || BasedMovement.BoneName != RepBasedMovement.BoneName);
+	const bool bBaseChanged = (BasedMovement.MovementBase != RepBasedMovement.MovementBase || BasedMovement.BoneName != RepBasedMovement.BoneName);
 	if (bBaseChanged)
 	{
 		// Even though we will copy the replicated based movement info, we need to use SetBase() to set up tick dependencies and trigger notifications.
-		SetBase(&RepMovementBaseInterfaceData, RepBasedMovement.BoneName);
+		SetBase(RepBasedMovement.MovementBase, RepBasedMovement.BoneName);
 	}
 
 	// Make sure to use the values of relative location/rotation etc from the server.
 	BasedMovement = RepBasedMovement;
-	BasedMovement.MovementBaseInterfaceData = RepMovementBaseInterfaceData;
-	ReplicatedBasedMovement.MovementBaseInterfaceData = RepMovementBaseInterfaceData;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	BasedMovement.MovementBase = RepBasedMovement.MovementBase;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-	if (BasedMovement.HasRelativeLocation())
+	if (RepBasedMovement.HasRelativeLocation())
 	{
 		// Update transform relative to movement base
 		const FVector OldLocation = GetActorLocation();
 		const FQuat OldRotation = GetActorQuat();
-		MovementBaseUtility::GetMovementBaseTransform(&BasedMovement.MovementBaseInterfaceData, BasedMovement.BoneName, CharacterMovement->OldBaseLocation, CharacterMovement->OldBaseQuat);
+		MovementBaseUtility::GetMovementBaseTransform(RepBasedMovement.MovementBase, RepBasedMovement.BoneName, CharacterMovement->OldBaseLocation, CharacterMovement->OldBaseQuat);
 		const FTransform BaseTransform(CharacterMovement->OldBaseQuat, CharacterMovement->OldBaseLocation);
-		const FVector NewLocation = BaseTransform.TransformPositionNoScale(BasedMovement.Location);
+		const FVector NewLocation = BaseTransform.TransformPositionNoScale(RepBasedMovement.Location);
 		FRotator NewRotation;
 
-		if (BasedMovement.HasRelativeRotation())
+		if (RepBasedMovement.HasRelativeRotation())
 		{
 			// Relative location, relative rotation
-			NewRotation = (FRotationMatrix(BasedMovement.Rotation) * FQuatRotationMatrix(CharacterMovement->OldBaseQuat)).Rotator();
+			NewRotation = (FRotationMatrix(RepBasedMovement.Rotation) * FQuatRotationMatrix(CharacterMovement->OldBaseQuat)).Rotator();
 			
 			if (CharacterMovement->ShouldRemainVertical())
 			{
@@ -1714,7 +1319,7 @@ void ACharacter::OnRep_ReplicatedBasedMovement()
 		else
 		{
 			// Relative location, absolute rotation
-			NewRotation = BasedMovement.Rotation;
+			NewRotation = RepBasedMovement.Rotation;
 		}
 
 		// When position or base changes, movement mode will need to be updated. This assumes rotation changes don't affect that.
@@ -1922,19 +1527,18 @@ bool ACharacter::CanUseRootMotionRepMove(const FSimulatedRootMotionReplicatedMov
 
 bool ACharacter::RestoreReplicatedMove(const FSimulatedRootMotionReplicatedMove& RootMotionRepMove)
 {
+	UPrimitiveComponent* ServerBase = RootMotionRepMove.RootMotion.MovementBase;
 	const FName ServerBaseBoneName = RootMotionRepMove.RootMotion.MovementBaseBoneName;
 
-	FMovementBaseInterfaceData ServerMovementBaseInterfaceData = MovementBaseUtility::GetMovementBaseDataFromPhysicsOwner(RootMotionRepMove.RootMotion.PhysicsObjectOwner);
-	
 	// Relative Position
 	if( RootMotionRepMove.RootMotion.bRelativePosition )
 	{
 		bool bSuccess = false;
-		if( MovementBaseUtility::UseRelativeLocation(&ServerMovementBaseInterfaceData) )
+		if( MovementBaseUtility::UseRelativeLocation(ServerBase) )
 		{
 			FVector BaseLocation;
 			FQuat BaseRotation;
-			MovementBaseUtility::GetMovementBaseTransform(&ServerMovementBaseInterfaceData, ServerBaseBoneName, BaseLocation, BaseRotation);
+			MovementBaseUtility::GetMovementBaseTransform(ServerBase, ServerBaseBoneName, BaseLocation, BaseRotation);
 			const FTransform BaseTransform(BaseRotation, BaseLocation);
 			
 			const FVector ServerLocation = BaseTransform.TransformPositionNoScale(RootMotionRepMove.RootMotion.Location);
@@ -1967,7 +1571,7 @@ bool ACharacter::RestoreReplicatedMove(const FSimulatedRootMotionReplicatedMove&
 	}
 
 	CharacterMovement->bJustTeleported = true;
-	SetBase(&ServerMovementBaseInterfaceData, ServerBaseBoneName);
+	SetBase( ServerBase, ServerBaseBoneName );
 
 	return true;
 }
@@ -1999,11 +1603,8 @@ void ACharacter::PostNetReceiveLocationAndRotation()
 {
 	if(GetLocalRole() == ROLE_SimulatedProxy)
 	{
-		const FBasedMovementInfo& RepBasedMovement = GetReplicatedBasedMovement();
-		FMovementBaseInterfaceData RepMovementBaseInterfaceData = MovementBaseUtility::GetMovementBaseDataFromPhysicsOwner(RepBasedMovement.MovementBaseInterfaceData.PhysicsObjectOwner.Get());
-		
 		// Don't change transform if using relative position (it should be nearly the same anyway, or base may be slightly out of sync)
-		if (!MovementBaseUtility::UseRelativeLocation(&RepMovementBaseInterfaceData))
+		if (!GetReplicatedBasedMovement().HasRelativeLocation())
 		{
 			const FRepMovement& ConstRepMovement = GetReplicatedMovement();
 			const FVector OldLocation = GetActorLocation();
@@ -2034,10 +1635,7 @@ void ACharacter::PreReplication( IRepChangedPropertyTracker & ChangedPropertyTra
 		RepRootMotionRef.bRelativeRotation = BasedMovement.HasRelativeRotation();
 		RepRootMotionRef.Location			= RepRootMotionRef.bRelativePosition ? BasedMovement.Location : FRepMovement::RebaseOntoZeroOrigin(GetActorLocation(), GetWorld()->OriginLocation);
 		RepRootMotionRef.Rotation			= RepRootMotionRef.bRelativeRotation ? BasedMovement.Rotation : GetActorRotation();
-		RepRootMotionRef.PhysicsObjectOwner = BasedMovement.MovementBaseInterfaceData.PhysicsObjectOwner.Get();
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		RepRootMotionRef.MovementBase = BasedMovement.MovementBase;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		RepRootMotionRef.MovementBase		= BasedMovement.MovementBase;
 		RepRootMotionRef.MovementBaseBoneName = BasedMovement.BoneName;
 		if (RootMotionMontageInstance)
 		{
@@ -2369,29 +1967,25 @@ void ACharacter::ClientAckGoodMove_Implementation(float TimeStamp)
 // ClientAdjustPosition
 void ACharacter::ClientAdjustPosition_Implementation(float TimeStamp, FVector NewLoc, FVector NewVel, UPrimitiveComponent* NewBase, FName NewBaseBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode)
 {
-	FMovementBaseInterfaceData NewMovementBaseData(NewBase);
-	GetCharacterMovement()->ClientAdjustPosition_Implementation(TimeStamp, NewLoc, NewVel, &NewMovementBaseData, NewBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
+	GetCharacterMovement()->ClientAdjustPosition_Implementation(TimeStamp, NewLoc, NewVel, NewBase, NewBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
 }
 
 // ClientVeryShortAdjustPosition
 void ACharacter::ClientVeryShortAdjustPosition_Implementation(float TimeStamp, FVector NewLoc, UPrimitiveComponent* NewBase, FName NewBaseBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode)
 {
-	FMovementBaseInterfaceData NewMovementBaseData(NewBase);
-	GetCharacterMovement()->ClientVeryShortAdjustPosition_Implementation(TimeStamp, NewLoc, &NewMovementBaseData, NewBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
+	GetCharacterMovement()->ClientVeryShortAdjustPosition_Implementation(TimeStamp, NewLoc, NewBase, NewBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
 }
 
 // ClientAdjustRootMotionPosition
 void ACharacter::ClientAdjustRootMotionPosition_Implementation(float TimeStamp, float ServerMontageTrackPosition, FVector ServerLoc, FVector_NetQuantizeNormal ServerRotation, float ServerVelZ, UPrimitiveComponent* ServerBase, FName ServerBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode)
 {
-	FMovementBaseInterfaceData ServerMovementBaseData(ServerBase);
-	GetCharacterMovement()->ClientAdjustRootMotionPosition_Implementation(TimeStamp, ServerMontageTrackPosition, ServerLoc, ServerRotation, ServerVelZ, &ServerMovementBaseData, ServerBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
+	GetCharacterMovement()->ClientAdjustRootMotionPosition_Implementation(TimeStamp, ServerMontageTrackPosition, ServerLoc, ServerRotation, ServerVelZ, ServerBase, ServerBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
 }
 
 // ClientAdjustRootMotionSourcePosition
 void ACharacter::ClientAdjustRootMotionSourcePosition_Implementation(float TimeStamp, FRootMotionSourceGroup ServerRootMotion, bool bHasAnimRootMotion, float ServerMontageTrackPosition, FVector ServerLoc, FVector_NetQuantizeNormal ServerRotation, float ServerVelZ, UPrimitiveComponent* ServerBase, FName ServerBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode)
 {
-	FMovementBaseInterfaceData ServerMovementBaseData(ServerBase);
-	GetCharacterMovement()->ClientAdjustRootMotionSourcePosition_Implementation(TimeStamp, ServerRootMotion, bHasAnimRootMotion, ServerMontageTrackPosition, ServerLoc, ServerRotation, ServerVelZ, &ServerMovementBaseData, ServerBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
+	GetCharacterMovement()->ClientAdjustRootMotionSourcePosition_Implementation(TimeStamp, ServerRootMotion, bHasAnimRootMotion, ServerMontageTrackPosition, ServerLoc, ServerRotation, ServerVelZ, ServerBase, ServerBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
 }
 
 void ACharacter::FillAsyncInput(FCharacterAsyncInput& Input) const

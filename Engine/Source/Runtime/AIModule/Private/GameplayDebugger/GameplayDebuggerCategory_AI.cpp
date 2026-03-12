@@ -159,9 +159,9 @@ void FGameplayDebuggerCategory_AI::CollectData(APlayerController* OwnerPC, AActo
 		UCharacterMovementComponent* CharMovementComp = MyChar ? MyChar->GetCharacterMovement() : nullptr;
 		if (CharMovementComp)
 		{
-			const FMovementBaseInterfaceData* MovementBaseData = MyPawn->GetMovementBaseInterfaceData();
-			const UObject* FloorObject = MovementBaseData && MovementBaseData->IsValid() ? MovementBaseData->GetMovementBaseObjectOwner() : nullptr;
-			DataPack.MovementBaseInfo = MovementBaseData && MovementBaseData->GetMovementBaseObject() ? FString::Printf(TEXT("%s.%s"), *GetNameSafe(FloorObject), *MovementBaseData->GetMovementBaseObject()->GetName()) : FString("None");
+			UPrimitiveComponent* FloorComponent = MyPawn->GetMovementBase();
+			AActor* FloorActor = FloorComponent ? FloorComponent->GetOwner() : nullptr;
+			DataPack.MovementBaseInfo = FloorComponent ? FString::Printf(TEXT("%s.%s"), *GetNameSafe(FloorActor), *FloorComponent->GetName()) : FString("None");
 			DataPack.MovementModeInfo = CharMovementComp->GetMovementName();
 		}
 
@@ -351,9 +351,9 @@ void FGameplayDebuggerCategory_AI::DrawData(APlayerController* OwnerPC, FGamepla
 			// and we do want to display client-side data here as well, so we bend the rules a bit and gather and display data instantly here
 			if (const UCharacterMovementComponent* CharMovementComp = MyChar ? MyChar->GetCharacterMovement() : nullptr)
 			{
-				const FMovementBaseInterfaceData* MovementBaseData = MyChar->GetMovementBaseInterfaceData();
-				const UObject* FloorObject = MovementBaseData && MovementBaseData->IsValid() ? MovementBaseData->GetMovementBaseObjectOwner() : nullptr;
-				const FString ClientMovementBaseInfo = MovementBaseData && MovementBaseData->GetMovementBaseObject() ? FString::Printf(TEXT("%s.%s"), *GetNameSafe(FloorObject), *MovementBaseData->GetMovementBaseObject()->GetName()) : FString("None");
+				const UPrimitiveComponent* FloorComponent = MyChar->GetMovementBase();
+				const AActor* FloorActor = FloorComponent ? FloorComponent->GetOwner() : nullptr;
+				const FString ClientMovementBaseInfo = FloorComponent ? FString::Printf(TEXT("%s.%s"), *GetNameSafe(FloorActor), *FloorComponent->GetName()) : FString("None");
 				const FString ClientMovementModeInfo = CharMovementComp->GetMovementName();
 
 				CanvasContext.Printf(TEXT("(Client) Movement Mode: {yellow}%s{white}, Base: {yellow}%s"), *ClientMovementModeInfo, *ClientMovementBaseInfo);

@@ -18,7 +18,6 @@
 #include "GameFramework/PhysicsVolume.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
-#include "ObjectCacheContext.h"
 #include "GameFramework/GameNetworkManager.h"
 #include "GameFramework/Character.h"
 #include "Components/CapsuleComponent.h"
@@ -27,15 +26,11 @@
 #include "AI/Navigation/AvoidanceManager.h"
 #include "Components/BrushComponent.h"
 #include "PBDRigidsSolver.h"
-#include "Chaos/ChaosUserEntity.h"
 #include "Engine/NetworkObjectList.h"
 #include "Net/PerfCountersHelpers.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
-#include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
-#include "PhysicsEngine/PhysicsObjectExternalInterface.h"
-#include "Runtime/Experimental/Chaos/Private/Chaos/PhysicsObjectInternal.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMovementComponent)
 
@@ -487,7 +482,6 @@ namespace CharacterMovementCVars
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 }
 
-extern ENGINE_API FString GPlayInEditorContextString;
 
 /**
  * Helper to change mesh bone updates within a scope.
@@ -1190,16 +1184,15 @@ FVector UCharacterMovementComponent::GetImpartedMovementBaseVelocity() const
 	FVector Result = FVector::ZeroVector;
 	if (CharacterOwner)
 	{
-		const FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData();
-		
-		if (MovementBaseUtility::IsDynamicBase(MovementBaseInterfaceData))
+		UPrimitiveComponent* MovementBase = CharacterOwner->GetMovementBase();
+		if (MovementBaseUtility::IsDynamicBase(MovementBase))
 		{
-			FVector BaseVelocity = MovementBaseUtility::GetMovementBaseVelocity(MovementBaseInterfaceData, CharacterOwner->GetBasedMovement().BoneName);
+			FVector BaseVelocity = MovementBaseUtility::GetMovementBaseVelocity(MovementBase, CharacterOwner->GetBasedMovement().BoneName);
 			
 			if (bImpartBaseAngularVelocity)
 			{
 				const FVector CharacterBasePosition = (UpdatedComponent->GetComponentLocation() + CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * GetGravityDirection());
-				const FVector BaseTangentialVel = MovementBaseUtility::GetMovementBaseTangentialVelocity(MovementBaseInterfaceData, CharacterOwner->GetBasedMovement().BoneName, CharacterBasePosition);
+				const FVector BaseTangentialVel = MovementBaseUtility::GetMovementBaseTangentialVelocity(MovementBase, CharacterOwner->GetBasedMovement().BoneName, CharacterBasePosition);
 				BaseVelocity += BaseTangentialVel;
 			}
 
@@ -1324,8 +1317,7 @@ void UCharacterMovementComponent::SetDefaultMovementMode()
 		SetMovementMode(DefaultLandMovementMode);
 
 		// Avoid 1-frame delay if trying to walk but walking fails at this location.
-		const FMovementBaseInterfaceData* MovementBaseData = GetMovementBaseInterfaceData();
-		if (MovementMode == MOVE_Walking && !(MovementBaseData && MovementBaseData->IsValid()))
+		if (MovementMode == MOVE_Walking && GetMovementBase() == NULL)
 		{
 			SetGravitySpaceZ(Velocity, SavedVelocityZ); // Prevent temporary walking state from zeroing Z velocity.
 			SetMovementMode(MOVE_Falling);
@@ -1462,8 +1454,7 @@ void UCharacterMovementComponent::OnMovementModeChanged(EMovementMode PreviousMo
 
 		if (!IsFalling() || bStayBasedInAir == false)
 		{
-			FMovementBaseInterfaceData EmptyMovementBaseData;
-			SetBase(&EmptyMovementBaseData);
+			SetBase(NULL);
 		}
 
 		if (MovementMode == MOVE_None)
@@ -1916,9 +1907,8 @@ void UCharacterMovementComponent::SimulatedTick(float DeltaSeconds)
 				DrawDebugCoordinateSystem(GetWorld(), CharacterOwner->GetMesh()->GetComponentLocation() + FVector(0,0,1), NewRotation, 50.f, false);
 				DrawDebugLine(GetWorld(), OldLocation, NewLocation, FColor::Red, false, 10.f);
 
-				const FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData();
 				UE_LOG(LogRootMotion, Log,  TEXT("UCharacterMovementComponent::SimulatedTick DeltaMovement Translation: %s, Rotation: %s, MovementBase: %s"),
-					*(NewLocation - OldLocation).ToCompactString(), *(NewRotation - OldRotation).GetNormalized().ToCompactString(), *GetNameSafe(MovementBaseInterfaceData ? MovementBaseInterfaceData->GetMovementBaseObject() : nullptr));
+					*(NewLocation - OldLocation).ToCompactString(), *(NewRotation - OldRotation).GetNormalized().ToCompactString(), *GetNameSafe(CharacterOwner->GetMovementBase()) );
 			}
 			#endif
 #endif // !(UE_BUILD_SHIPPING)
@@ -2202,11 +2192,8 @@ void UCharacterMovementComponent::SimulateMovement(float DeltaSeconds)
 		return;
 	}
 
-	const FBasedMovementInfo& RepBasedMovement = CharacterOwner->GetReplicatedBasedMovement();
-	FMovementBaseInterfaceData RepMovementBaseInterfaceData = MovementBaseUtility::GetMovementBaseDataFromPhysicsOwner(RepBasedMovement.MovementBaseInterfaceData.PhysicsObjectOwner.Get());
-	
 	// If base is not resolved on the client, we should not try to simulate at all
-	if (!RepMovementBaseInterfaceData.IsValid() && CharacterOwner->GetReplicatedBasedMovement().bServerHasBaseComponent)
+	if (CharacterOwner->GetReplicatedBasedMovement().IsBaseUnresolved())
 	{
 		UE_LOG(LogCharacterMovement, Verbose, TEXT("Base for simulated character '%s' is not resolved on client, skipping SimulateMovement"), *CharacterOwner->GetName());
 		return;
@@ -2311,7 +2298,7 @@ void UCharacterMovementComponent::SimulateMovement(float DeltaSeconds)
 
 				// Possible for dynamic movement bases, particularly those that align to slopes while the character does not, to encroach the character.
 				// Check to see if we can resolve the penetration in those cases, and if so find the floor.
-				if (CurrentFloor.HitResult.bStartPenetrating && MovementBaseUtility::IsDynamicBase(GetMovementBaseInterfaceData()))
+				if (CurrentFloor.HitResult.bStartPenetrating && MovementBaseUtility::IsDynamicBase(GetMovementBase()))
 				{
 					// Follows PhysWalking approach for encroachment on floor tests
 					FHitResult Hit(CurrentFloor.HitResult);
@@ -2396,48 +2383,25 @@ void UCharacterMovementComponent::SimulateMovement(float DeltaSeconds)
 
 UPrimitiveComponent* UCharacterMovementComponent::GetMovementBase() const
 {
-	const FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData();
-	return MovementBaseInterfaceData ? Cast<UPrimitiveComponent>(MovementBaseInterfaceData->GetMovementBaseObject()) : nullptr;
+	return CharacterOwner ? CharacterOwner->GetMovementBase() : NULL;
 }
 
-UObject* UCharacterMovementComponent::GetMovementBaseObject() const
-{
-	const FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData();
-	return MovementBaseInterfaceData ? MovementBaseInterfaceData->GetMovementBaseObject() : nullptr;
-}
-
-const FMovementBaseInterfaceData* UCharacterMovementComponent::GetMovementBaseInterfaceData() const
-{
-	return CharacterOwner ? CharacterOwner->GetMovementBaseInterfaceData() : nullptr;
-}
-
-FMovementBaseInterfaceData* UCharacterMovementComponent::GetMovementBaseInterfaceData_Mutable()
-{
-	return CharacterOwner ? CharacterOwner->GetMovementBaseInterfaceData_Mutable() : nullptr;
-}
-
-void UCharacterMovementComponent::SetBase(FMovementBaseInterfaceData* MovementBaseInterfaceData, const FName BoneName, bool bNotifyActor)
+void UCharacterMovementComponent::SetBase( UPrimitiveComponent* NewBase, FName BoneName, bool bNotifyActor )
 {
 	// prevent from changing Base while server is NavWalking (no Base in that mode), so both sides are in sync
 	// otherwise it will cause problems with position smoothing
 
 	if (CharacterOwner && !bIsNavWalkingOnServer)
 	{
-		if (bBaseOnAttachmentRoot && MovementBaseInterfaceData && MovementBaseInterfaceData->IsValid() && BoneName == NAME_None)
+		if (bBaseOnAttachmentRoot && NewBase != nullptr && BoneName == NAME_None)
 		{
-			// TODO: Support bBaseOnAttachmentRoot for UObjects
-			if (UPrimitiveComponent* MovementBaseAsPrimitiveComponent = Cast<UPrimitiveComponent>(MovementBaseInterfaceData->PhysicsObjectOwner))
+			// The attachment root might not be a PrimitiveComponent so check first
+			if (UPrimitiveComponent* NewRootBase = Cast<UPrimitiveComponent>(NewBase->GetAttachmentRoot()))
 			{
-				// The attachment root might not be a PrimitiveComponent so check first
-				if (UPrimitiveComponent* NewRootBase = Cast<UPrimitiveComponent>(MovementBaseAsPrimitiveComponent->GetAttachmentRoot()))
-				{
-					FMovementBaseInterfaceData MovementBaseDataAsPrimitive(NewRootBase);
-					MovementBaseInterfaceData->Set(MovementBaseDataAsPrimitive.PhysicsObjectOwner.Get(), MovementBaseDataAsPrimitive.GetBodyInstanceOwner());
-				}
+				NewBase = NewRootBase;
 			}
 		}
-		
-		CharacterOwner->SetBase(MovementBaseInterfaceData, MovementBaseInterfaceData && MovementBaseInterfaceData->IsValid() ? BoneName : NAME_None, bNotifyActor);
+		CharacterOwner->SetBase(NewBase, NewBase ? BoneName : NAME_None, bNotifyActor);
 	}
 }
 
@@ -2446,17 +2410,14 @@ void UCharacterMovementComponent::SetBaseFromFloor(const FFindFloorResult& Floor
 	if (FloorResult.IsWalkableFloor())
 	{
 		const FFindFloorResult InitialFloor = FloorResult;
-
-		FMovementBaseInterfaceData MovementBaseInterfaceData = MovementBaseUtility::GetMovementBaseDataFromHitResult(&FloorResult.HitResult);
-		
-		SetBase(&MovementBaseInterfaceData, FloorResult.HitResult.BoneName);
+		SetBase(FloorResult.HitResult.GetComponent(), FloorResult.HitResult.BoneName);
 
 		// Support valid hit results that don't return a PrimitiveComponent.
 		// SetBase will clear the floor in those cases, but we should keep the valid floor.
 		// SetBase also never keeps the base when bIsNavWalkingOnServer, so don't bother keeping the floor there.
 		if (CharacterMovementCVars::bRestoreFloorWhenMissingBaseComponent)
 		{
-			if (!MovementBaseUtility::IsMovementBaseDataValid(GetMovementBaseInterfaceData()) && !bIsNavWalkingOnServer)
+			if (GetMovementBase() == nullptr && !bIsNavWalkingOnServer)
 			{
 				CurrentFloor = InitialFloor;
 			}
@@ -2464,7 +2425,7 @@ void UCharacterMovementComponent::SetBaseFromFloor(const FFindFloorResult& Floor
 	}
 	else
 	{
-		SetBase(static_cast<FMovementBaseInterfaceData*>(nullptr));
+		SetBase(nullptr);
 	}
 }
 
@@ -2472,11 +2433,11 @@ void UCharacterMovementComponent::MaybeUpdateBasedMovement(float DeltaSeconds)
 {
 	bDeferUpdateBasedMovement = false;
 
-	FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData_Mutable();
-	if (MovementBaseUtility::UseRelativeLocation(MovementBaseInterfaceData))
+	UPrimitiveComponent* MovementBase = CharacterOwner->GetMovementBase();
+	if (MovementBaseUtility::UseRelativeLocation(MovementBase))
 	{
 		// Need to see if anything we're on is simulating physics or has a parent that is.		
-		if (!MovementBaseUtility::IsSimulatedBase(MovementBaseInterfaceData))
+		if (!MovementBaseUtility::IsSimulatedBase(MovementBase))
 		{
 			bDeferUpdateBasedMovement = false;
 			UpdateBasedMovement(DeltaSeconds);
@@ -2484,7 +2445,7 @@ void UCharacterMovementComponent::MaybeUpdateBasedMovement(float DeltaSeconds)
 			if (PostPhysicsTickFunction.IsTickFunctionEnabled())
 			{
 				PostPhysicsTickFunction.SetTickFunctionEnable(false);
-				MovementBaseUtility::AddTickDependency(PrimaryComponentTick, MovementBaseInterfaceData);
+				MovementBaseUtility::AddTickDependency(PrimaryComponentTick, MovementBase);
 			}
 		}
 		else
@@ -2495,7 +2456,7 @@ void UCharacterMovementComponent::MaybeUpdateBasedMovement(float DeltaSeconds)
 			if (!PostPhysicsTickFunction.IsTickFunctionEnabled())
 			{
 				PostPhysicsTickFunction.SetTickFunctionEnable(true);
-				MovementBaseUtility::RemoveTickDependency(PrimaryComponentTick, MovementBaseInterfaceData);
+				MovementBaseUtility::RemoveTickDependency(PrimaryComponentTick, MovementBase);
 			}
 
 			if (CharacterMovementCVars::BasedMovementMode == 2)
@@ -2530,17 +2491,15 @@ void UCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
 		return;
 	}
 
-	const FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData();
-	
-	if (!MovementBaseUtility::UseRelativeLocation(MovementBaseInterfaceData))
+	const UPrimitiveComponent* MovementBase = CharacterOwner->GetMovementBase();
+	if (!MovementBaseUtility::UseRelativeLocation(MovementBase))
 	{
 		return;
 	}
 
-	if (!MovementBaseUtility::IsMovementBaseDataValid(MovementBaseInterfaceData))
+	if (!IsValid(MovementBase) || !IsValid(MovementBase->GetOwner()))
 	{
-		FMovementBaseInterfaceData EmptyMovementBaseData;
-		SetBase(&EmptyMovementBaseData);
+		SetBase(NULL);
 		return;
 	}
 
@@ -2552,7 +2511,7 @@ void UCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
 
 	FQuat NewBaseQuat;
 	FVector NewBaseLocation;
-	if (!MovementBaseUtility::GetMovementBaseTransform(MovementBaseInterfaceData, CharacterOwner->GetBasedMovement().BoneName, NewBaseLocation, NewBaseQuat))
+	if (!MovementBaseUtility::GetMovementBaseTransform(MovementBase, CharacterOwner->GetBasedMovement().BoneName, NewBaseLocation, NewBaseQuat))
 	{
 		return;
 	}
@@ -2644,7 +2603,7 @@ void UCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
 			AActor* MovementBaseRootActor = nullptr;
 			if (bIgnoreBaseActor)
 			{
-				MovementBaseRootActor = Cast<AActor>(MovementBaseInterfaceData->GetBodyInstanceOwner()->GetPhysicsOwnerAttachmentRoot());
+				MovementBaseRootActor = MovementBase->GetAttachmentRootActor();
 				UpdatedPrimitive->IgnoreActorWhenMoving(MovementBaseRootActor, true);
 				MoveComponentFlags |= MOVECOMP_CheckBlockingRootActorInIgnoreList; // Hit actors during MoveUpdatedComponent will have their root actor compared with the ignored actors array 
 			}
@@ -2674,8 +2633,7 @@ void UCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
 			}
 		}
 
-		const FBodyInstance* MovementBaseBodyInstance = MovementBaseInterfaceData && MovementBaseInterfaceData->IsValid() ? MovementBaseInterfaceData->GetBodyInstanceOwner()->GetBodyInstance() : nullptr;
-		if (MovementBaseBodyInstance && MovementBaseBodyInstance->IsInstanceSimulatingPhysics() && CharacterOwner->GetMesh())
+		if (MovementBase->IsSimulatingPhysics() && CharacterOwner->GetMesh())
 		{
 			CharacterOwner->GetMesh()->ApplyDeltaToAllPhysicsTransforms(DeltaPosition, DeltaQuat);
 		}
@@ -2688,13 +2646,12 @@ void UCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
 		FFindFloorResult OutFloorResult;
 		ComputeFloorDist(PawnLocation, StayBasedInAirHeight, StayBasedInAirHeight, OutFloorResult, CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleRadius(), NULL);
 
-		FMovementBaseInterfaceData FoundMovementBaseData = MovementBaseUtility::GetMovementBaseDataFromHitResult(&OutFloorResult.HitResult);
-		if (!FoundMovementBaseData.IsValid() || FoundMovementBaseData.GetBodyInstanceOwner()->GetPhysicsOwnerAttachmentRoot() != MovementBaseInterfaceData->GetBodyInstanceOwner()->GetPhysicsOwnerAttachmentRoot())
+		UPrimitiveComponent* HitComponent = OutFloorResult.HitResult.Component.Get();
+		if (!HitComponent || HitComponent->GetAttachmentRoot() != MovementBase->GetAttachmentRoot())
 		{
 			// New or no base under the character
 			ApplyImpartedMovementBaseVelocity();
-			FMovementBaseInterfaceData EmptyMovementBaseData;
-			SetBase(&EmptyMovementBaseData);
+			SetBase(NULL);
 			return;
 		}
 	}
@@ -3055,10 +3012,9 @@ void UCharacterMovementComponent::PerformMovement(float DeltaSeconds)
 				// Show resulting delta move.
 				DrawDebugLine(MyWorld, OldLocation, ResultingLocation, FColor::Red, false, 10.f);
 
-				const FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData();
 				// Log details.
 				UE_LOG(LogRootMotion, Warning,  TEXT("PerformMovement Resulting DeltaMove Translation: %s, Rotation: %s, MovementBase: %s"),
-					*(ResultingLocation - OldLocation).ToCompactString(), *(ResultingRotation - OldActorRotation).GetNormalized().ToCompactString(), *GetNameSafe(MovementBaseInterfaceData ? MovementBaseInterfaceData->GetMovementBaseObject() : nullptr));
+					*(ResultingLocation - OldLocation).ToCompactString(), *(ResultingRotation - OldActorRotation).GetNormalized().ToCompactString(), *GetNameSafe(CharacterOwner->GetMovementBase()) );
 
 				const FVector RMTranslation = RootMotionParams.GetRootMotionTransform().GetTranslation();
 				const FRotator RMRotation = RootMotionParams.GetRootMotionTransform().GetRotation().Rotator();
@@ -3189,17 +3145,17 @@ void UCharacterMovementComponent::SaveBaseLocation()
 		return;
 	}
 
-	const FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData();
-	if (MovementBaseInterfaceData && MovementBaseInterfaceData->IsValid())
+	const UPrimitiveComponent* MovementBase = CharacterOwner->GetMovementBase();
+	if (MovementBase)
 	{
 		// Read transforms into OldBaseLocation, OldBaseQuat. Do this regardless of whether the object is movable, since mobility can change.
-		MovementBaseUtility::GetMovementBaseTransform(MovementBaseInterfaceData, CharacterOwner->GetBasedMovement().BoneName, OldBaseLocation, OldBaseQuat);
+		MovementBaseUtility::GetMovementBaseTransform(MovementBase, CharacterOwner->GetBasedMovement().BoneName, OldBaseLocation, OldBaseQuat);
 
-		if (MovementBaseUtility::UseRelativeLocation(MovementBaseInterfaceData))
+		if (MovementBaseUtility::UseRelativeLocation(MovementBase))
 		{
 			// Relative Location
 			FVector RelativeLocation;
-			MovementBaseUtility::TransformLocationToLocal(MovementBaseInterfaceData, CharacterOwner->GetBasedMovement().BoneName, UpdatedComponent->GetComponentLocation(), RelativeLocation);
+			MovementBaseUtility::TransformLocationToLocal(MovementBase, CharacterOwner->GetBasedMovement().BoneName, UpdatedComponent->GetComponentLocation(), RelativeLocation);
 
 			// Rotation
 			if (bIgnoreBaseRotation)
@@ -3891,7 +3847,7 @@ void UCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, 
 	const bool bVelocityOverMax = IsExceedingMaxSpeed(MaxSpeed);
 	
 	// Only apply braking if there is no acceleration, or we are over our max speed and need to slow down to it.
-	if ((bZeroAcceleration && bZeroRequestedAcceleration) || (bVelocityOverMax && RequestedSpeed < MaxSpeed))
+	if ((bZeroAcceleration && bZeroRequestedAcceleration) || bVelocityOverMax)
 	{
 		const FVector OldVelocity = Velocity;
 
@@ -5100,11 +5056,10 @@ void UCharacterMovementComponent::PhysFalling(float deltaTime, int32 Iterations)
 				FVector Delta = ComputeSlideVector(Adjusted, 1.f - Hit.Time, OldHitNormal, Hit);
 
 				// Compute velocity after deflection (only gravity component for RootMotion)
-				FMovementBaseInterfaceData HitMovementBaseInterfaceData(MovementBaseUtility::GetMovementBaseDataFromHitResult(&Hit));
-				
-				if (CharacterMovementCVars::UseTargetVelocityOnImpact && !Velocity.IsNearlyZero() && MovementBaseUtility::IsSimulatedBase(&HitMovementBaseInterfaceData))
+				const UPrimitiveComponent* HitComponent = Hit.GetComponent();
+				if (CharacterMovementCVars::UseTargetVelocityOnImpact && !Velocity.IsNearlyZero() && MovementBaseUtility::IsSimulatedBase(HitComponent))
 				{
-					const FVector ContactVelocity = MovementBaseUtility::GetMovementBaseVelocity(&HitMovementBaseInterfaceData, NAME_None) + MovementBaseUtility::GetMovementBaseTangentialVelocity(&HitMovementBaseInterfaceData, NAME_None, Hit.ImpactPoint);
+					const FVector ContactVelocity = MovementBaseUtility::GetMovementBaseVelocity(HitComponent, NAME_None) + MovementBaseUtility::GetMovementBaseTangentialVelocity(HitComponent, NAME_None, Hit.ImpactPoint);
 					const FVector NewVelocity = Velocity - Hit.ImpactNormal * FVector::DotProduct(Velocity - ContactVelocity, Hit.ImpactNormal);
 					Velocity = HasAnimRootMotion() || CurrentRootMotion.HasOverrideVelocityWithIgnoreZAccumulate() ? ProjectToGravityFloor(Velocity) + GetGravitySpaceComponentZ(NewVelocity) : NewVelocity;
 				}
@@ -5392,12 +5347,6 @@ bool UCharacterMovementComponent::CheckFall(const FFindFloorResult& OldFloor, co
 	return false;
 }
 
-void UCharacterMovementComponent::RevertMove(const FVector& OldLocation, UPrimitiveComponent* OldBase, const FVector& InOldBaseLocation, const FFindFloorResult& OldFloor, bool bFailMove)
-{
-	FMovementBaseInterfaceData OldMovementBaseInterfaceData(OldBase);
-	RevertMove(OldLocation, &OldMovementBaseInterfaceData, InOldBaseLocation, OldFloor, bFailMove);
-}
-
 void UCharacterMovementComponent::StartFalling(int32 Iterations, float remainingTime, float timeTick, const FVector& Delta, const FVector& subLoc)
 {
 	// start falling 
@@ -5426,7 +5375,7 @@ void UCharacterMovementComponent::StartFalling(int32 Iterations, float remaining
 }
 
 
-void UCharacterMovementComponent::RevertMove(const FVector& OldLocation, FMovementBaseInterfaceData* OldMovementBaseInterfaceData, const FVector& PreviousBaseLocation, const FFindFloorResult& OldFloor, bool bFailMove)
+void UCharacterMovementComponent::RevertMove(const FVector& OldLocation, UPrimitiveComponent* OldBase, const FVector& PreviousBaseLocation, const FFindFloorResult& OldFloor, bool bFailMove)
 {
 	//UE_LOG(LogCharacterMovement, Log, TEXT("RevertMove from %f %f %f to %f %f %f"), CharacterOwner->Location.X, CharacterOwner->Location.Y, CharacterOwner->Location.Z, OldLocation.X, OldLocation.Y, OldLocation.Z);
 	UpdatedComponent->SetWorldLocation(OldLocation, false, nullptr, GetTeleportType());
@@ -5434,20 +5383,19 @@ void UCharacterMovementComponent::RevertMove(const FVector& OldLocation, FMoveme
 	//UE_LOG(LogCharacterMovement, Log, TEXT("Now at %f %f %f"), CharacterOwner->Location.X, CharacterOwner->Location.Y, CharacterOwner->Location.Z);
 	bJustTeleported = false;
 	// if our previous base couldn't have moved or changed in any physics-affecting way, restore it
-	if (MovementBaseUtility::IsMovementBaseDataValid(OldMovementBaseInterfaceData) && 
-		(!MovementBaseUtility::IsDynamicBase(OldMovementBaseInterfaceData) ||
-		 (!OldMovementBaseInterfaceData->GetBodyInstanceOwner()->IsPhysicsOwnerMovable()) ||
-		 (OldMovementBaseInterfaceData->GetBodyInstanceOwner()->GetPhysicsOwnerTransform().GetLocation() == PreviousBaseLocation)
+	if (IsValid(OldBase) && 
+		(!MovementBaseUtility::IsDynamicBase(OldBase) ||
+		 (OldBase->Mobility == EComponentMobility::Static) ||
+		 (OldBase->GetComponentLocation() == PreviousBaseLocation)
 		)
 	   )
 	{
-		SetBase(OldMovementBaseInterfaceData, OldFloor.HitResult.BoneName);
+		SetBase(OldBase, OldFloor.HitResult.BoneName);
 		CurrentFloor = OldFloor;
 	}
 	else
 	{
-		FMovementBaseInterfaceData EmptyMovementBaseData;
-		SetBase(&EmptyMovementBaseData);
+		SetBase(NULL);
 	}
 
 	if ( bFailMove )
@@ -5566,11 +5514,7 @@ void UCharacterMovementComponent::MoveAlongFloor(const FVector& InVelocity, floa
 
 		if (Hit.IsValidBlockingHit())
 		{
-			const FMovementBaseInterfaceData* MovementBaseData = GetMovementBaseInterfaceData();
-			const UObject* MovementBaseObject = MovementBaseData ? GetMovementBaseInterfaceData()->PhysicsObjectOwner.Get() : nullptr;
-			if (CanStepUp(Hit) || 
-				(Hit.PhysicsObjectOwner.Get() == MovementBaseObject) || 
-				(Hit.Component.Get() == MovementBaseObject))
+			if (CanStepUp(Hit) || (CharacterOwner->GetMovementBase() != nullptr && Hit.HitObjectHandle == CharacterOwner->GetMovementBase()->GetOwner()))
 			{
 				// hit a barrier, try to step up
 				const FVector PreStepUpLocation = UpdatedComponent->GetComponentLocation();
@@ -5671,8 +5615,8 @@ void UCharacterMovementComponent::PhysWalking(float deltaTime, int32 Iterations)
 #endif
 		
 		// Save current values
-		FMovementBaseInterfaceData* OldMovementBaseInterfaceData = GetMovementBaseInterfaceData_Mutable();
-		const FVector PreviousBaseLocation = OldMovementBaseInterfaceData && OldMovementBaseInterfaceData->IsValid() ? OldMovementBaseInterfaceData->GetBodyInstanceOwner()->GetPhysicsOwnerTransform().GetLocation() : FVector::ZeroVector;
+		UPrimitiveComponent * const OldBase = GetMovementBase();
+		const FVector PreviousBaseLocation = (OldBase != NULL) ? OldBase->GetComponentLocation() : FVector::ZeroVector;
 		const FVector OldLocation = UpdatedComponent->GetComponentLocation();
 		const FFindFloorResult OldFloor = CurrentFloor;
 
@@ -5757,7 +5701,7 @@ void UCharacterMovementComponent::PhysWalking(float deltaTime, int32 Iterations)
 			if ( !NewDelta.IsZero() )
 			{
 				// first revert this move
-				RevertMove(OldLocation, OldMovementBaseInterfaceData, PreviousBaseLocation, OldFloor, false);
+				RevertMove(OldLocation, OldBase, PreviousBaseLocation, OldFloor, false);
 
 				// avoid repeated ledge moves if the first one fails
 				bTriedLedgeMove = true;
@@ -5772,7 +5716,7 @@ void UCharacterMovementComponent::PhysWalking(float deltaTime, int32 Iterations)
 			{
 				// see if it is OK to jump
 				// @todo collision : only thing that can be problem is that oldbase has world collision on
-				bool bMustJump = bZeroDelta || (!MovementBaseUtility::IsMovementBaseDataValid(OldMovementBaseInterfaceData) || (!CollisionEnabledHasQuery(OldMovementBaseInterfaceData->GetBodyInstanceOwner()->GetCollisionEnabled()) && MovementBaseUtility::IsDynamicBase(OldMovementBaseInterfaceData)));
+				bool bMustJump = bZeroDelta || (OldBase == NULL || (!OldBase->IsQueryCollisionEnabled() && MovementBaseUtility::IsDynamicBase(OldBase)));
 				if ( (bMustJump || !bCheckedFall) && CheckFall(OldFloor, CurrentFloor.HitResult, Delta, OldLocation, remainingTime, timeTick, Iterations, bMustJump) )
 				{
 					return;
@@ -5780,7 +5724,7 @@ void UCharacterMovementComponent::PhysWalking(float deltaTime, int32 Iterations)
 				bCheckedFall = true;
 
 				// revert this move
-				RevertMove(OldLocation, OldMovementBaseInterfaceData, PreviousBaseLocation, OldFloor, true);
+				RevertMove(OldLocation, OldBase, PreviousBaseLocation, OldFloor, true);
 				remainingTime = 0.f;
 				break;
 			}
@@ -5825,7 +5769,7 @@ void UCharacterMovementComponent::PhysWalking(float deltaTime, int32 Iterations)
 			// See if we need to start falling.
 			if (!CurrentFloor.IsWalkableFloor() && !CurrentFloor.HitResult.bStartPenetrating)
 			{
-				const bool bMustJump = bJustTeleported || bZeroDelta || (!MovementBaseUtility::IsMovementBaseDataValid(OldMovementBaseInterfaceData) || (!CollisionEnabledHasQuery(OldMovementBaseInterfaceData->GetBodyInstanceOwner()->GetCollisionEnabled()) && MovementBaseUtility::IsDynamicBase(OldMovementBaseInterfaceData)));
+				const bool bMustJump = bJustTeleported || bZeroDelta || (OldBase == NULL || (!OldBase->IsQueryCollisionEnabled() && MovementBaseUtility::IsDynamicBase(OldBase)));
 				if ((bMustJump || !bCheckedFall) && CheckFall(OldFloor, CurrentFloor.HitResult, Delta, OldLocation, remainingTime, timeTick, Iterations, bMustJump) )
 				{
 					return;
@@ -6518,14 +6462,15 @@ void UCharacterMovementComponent::OnTeleported()
 	UpdateFloorFromAdjustment();
 
 	// Validate it. We don't want to pop down to walking mode from very high off the ground, but we'd like to keep walking if possible.
-	const FMovementBaseInterfaceData* OldMovementBaseInterfaceData = GetMovementBaseInterfaceData();
-	const bool bOldMovementBaseValid = OldMovementBaseInterfaceData && OldMovementBaseInterfaceData->IsValid();
+	UPrimitiveComponent* OldBase = CharacterOwner->GetMovementBase();
+	UPrimitiveComponent* NewBase = NULL;
 	bool bUseNewBase = false;
-	if ((bOldMovementBaseValid || CharacterMovementCVars::bRestoreFloorWhenMissingBaseComponent) && CurrentFloor.IsWalkableFloor() && CurrentFloor.FloorDist <= MAX_FLOOR_DIST && GetGravitySpaceZ(Velocity) <= 0.f)
+	
+	if ((OldBase || CharacterMovementCVars::bRestoreFloorWhenMissingBaseComponent) && CurrentFloor.IsWalkableFloor() && CurrentFloor.FloorDist <= MAX_FLOOR_DIST && GetGravitySpaceZ(Velocity) <= 0.f)
 	{
 		// Close enough to land or just keep walking.
-		const FMovementBaseInterfaceData NewMovementBaseInterfaceData = MovementBaseUtility::GetMovementBaseDataFromHitResult(&CurrentFloor.HitResult);
-		bUseNewBase = NewMovementBaseInterfaceData.IsValid() || CharacterMovementCVars::bRestoreFloorWhenMissingBaseComponent;
+		NewBase = CurrentFloor.HitResult.Component.Get();
+		bUseNewBase = (NewBase != nullptr) || CharacterMovementCVars::bRestoreFloorWhenMissingBaseComponent;
 	}
 	else
 	{
@@ -6542,7 +6487,7 @@ void UCharacterMovementComponent::OnTeleported()
 			SetMovementMode(DefaultWaterMovementMode);
 		}
 	}
-	else if (!CurrentFloor.IsWalkableFloor() || (bOldMovementBaseValid && !bUseNewBase))
+	else if (!CurrentFloor.IsWalkableFloor() || (OldBase && !bUseNewBase))
 	{
 		if (!bWasFalling && MovementMode != MOVE_Flying && MovementMode != MOVE_Custom)
 		{
@@ -6976,15 +6921,6 @@ bool UCharacterMovementComponent::IsWalkable(const FHitResult& Hit) const
 		const FWalkableSlopeOverride& SlopeOverride = HitComponent->GetWalkableSlopeOverride();
 		TestWalkableZ = SlopeOverride.ModifyWalkableFloorZ(TestWalkableZ);
 	}
-	else
-	{
-		FMovementBaseInterfaceData MovementBaseData = MovementBaseUtility::GetMovementBaseDataFromHitResult(&Hit);
-		if (MovementBaseData.IsValid())
-		{
-			const FWalkableSlopeOverride& SlopeOverride = MovementBaseData.GetBodyInstanceOwner()->GetWalkableSlopeOverride();
-			TestWalkableZ = SlopeOverride.ModifyWalkableFloorZ(TestWalkableZ);
-		}
-	}
 
 	// Can't walk on this surface if it is too steep.
 	if (ImpactNormalZ < TestWalkableZ)
@@ -7212,22 +7148,20 @@ void UCharacterMovementComponent::FindFloor(const FVector& CapsuleLocation, FFin
 		else
 		{
 			// Force floor check if base has collision disabled or if it does not block us.
-			const FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData();
-			
-			const bool bHasValidMovementBase = MovementBaseInterfaceData && MovementBaseInterfaceData->IsValid();
-			const AActor* BaseActor = bHasValidMovementBase ? Cast<const AActor>(MovementBaseInterfaceData->GetMovementBaseObject()) : nullptr;
+			UPrimitiveComponent* MovementBase = CharacterOwner->GetMovementBase();
+			const AActor* BaseActor = MovementBase ? MovementBase->GetOwner() : NULL;
 			const ECollisionChannel CollisionChannel = UpdatedComponent->GetCollisionObjectType();
 
-			if (bHasValidMovementBase)
+			if (MovementBase != NULL)
 			{
-				MutableThis->bForceNextFloorCheck = !CollisionEnabledHasQuery(MovementBaseInterfaceData->GetBodyInstanceOwner()->GetCollisionEnabled())
-				|| MovementBaseInterfaceData->GetBodyInstanceOwner()->GetCollisionResponseToChannel(CollisionChannel) != ECR_Block
-				|| MovementBaseUtility::IsDynamicBase(MovementBaseInterfaceData);
+				MutableThis->bForceNextFloorCheck = !MovementBase->IsQueryCollisionEnabled()
+				|| MovementBase->GetCollisionResponseToChannel(CollisionChannel) != ECR_Block
+				|| MovementBaseUtility::IsDynamicBase(MovementBase);
 			}
 
 			const bool IsActorBasePendingKill = BaseActor && !IsValid(BaseActor);
 
-			if ( !bForceNextFloorCheck && !IsActorBasePendingKill && bHasValidMovementBase)
+			if ( !bForceNextFloorCheck && !IsActorBasePendingKill && MovementBase )
 			{
 				//UE_LOG(LogCharacterMovement, Log, TEXT("%s SKIP check for floor"), *CharacterOwner->GetName());
 				OutFloorResult = CurrentFloor;
@@ -7747,12 +7681,6 @@ bool UCharacterMovementComponent::StepUp(const FVector& GravDir, const FVector& 
 	return true;
 }
 
-void UCharacterMovementComponent::SetBase(UPrimitiveComponent* NewBase, const FName BoneName, bool bNotifyActor)
-{
-	FMovementBaseInterfaceData MovementBaseInterfaceData(NewBase);
-	SetBase(&MovementBaseInterfaceData, BoneName, bNotifyActor);
-}
-
 void UCharacterMovementComponent::HandleImpact(const FHitResult& Impact, float TimeSlice, const FVector& MoveDelta)
 {
 	SCOPE_CYCLE_COUNTER(STAT_CharHandleImpact);
@@ -7961,12 +7889,11 @@ void UCharacterMovementComponent::DisplayDebug(UCanvas* Canvas, const FDebugDisp
 
 	APhysicsVolume * PhysicsVolume = GetPhysicsVolume();
 
-	const FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData();
-	const UObject* BodyInstanceSourceObject = MovementBaseInterfaceData && MovementBaseInterfaceData->GetBodyInstanceOwner() ? MovementBaseInterfaceData->GetBodyInstanceOwner()->GetSourceObject() : nullptr;
-	const UObject* BodyInstanceSourceObjectOwner = MovementBaseInterfaceData && MovementBaseInterfaceData->GetBodyInstanceOwner() ? MovementBaseInterfaceData->GetBodyInstanceOwner()->GetSourceObjectOwner() : nullptr;
+	const UPrimitiveComponent* BaseComponent = CharacterOwner->GetMovementBase();
+	const AActor* BaseActor = BaseComponent ? BaseComponent->GetOwner() : NULL;
 
 	T = FString::Printf(TEXT("%s In physicsvolume %s on base %s component %s gravity %f"), *GetMovementName(), (PhysicsVolume ? *PhysicsVolume->GetName() : TEXT("None")),
-		(BodyInstanceSourceObjectOwner ? *BodyInstanceSourceObjectOwner->GetName() : TEXT("None")), (BodyInstanceSourceObject ? *BodyInstanceSourceObject->GetName() : TEXT("None")), GetGravityZ());
+		(BaseActor ? *BaseActor->GetName() : TEXT("None")), (BaseComponent ? *BaseComponent->GetName() : TEXT("None")), GetGravityZ());
 	DisplayDebugManager.DrawString(T);
 }
 
@@ -9023,8 +8950,7 @@ void UCharacterMovementComponent::ReplicateMoveToServer(float DeltaTime, const F
 
 		UE_CLOG(CharacterOwner && UpdatedComponent, LogNetPlayerMovement, VeryVerbose, TEXT("ClientMove Time %f Acceleration %s Velocity %s Position %s Rotation %s DeltaTime %f Mode %s MovementBase %s.%s (Dynamic:%d) DualMove? %d"),
 			NewMove->TimeStamp, *NewMove->Acceleration.ToString(), *Velocity.ToString(), *UpdatedComponent->GetComponentLocation().ToString(), *UpdatedComponent->GetComponentRotation().ToCompactString(), NewMove->DeltaTime, *GetMovementName(),
-			*GetNameSafe(NewMove->EndMovementBaseInterfaceData.GetMovementBaseObject()), *NewMove->EndBoneName.ToString(),
-			MovementBaseUtility::IsDynamicBase(&NewMove->EndMovementBaseInterfaceData) ? 1 : 0, ClientData->PendingMove.IsValid() ? 1 : 0);
+			*GetNameSafe(NewMove->EndBase.Get()), *NewMove->EndBoneName.ToString(), MovementBaseUtility::IsDynamicBase(NewMove->EndBase.Get()) ? 1 : 0, ClientData->PendingMove.IsValid() ? 1 : 0);
 
 		
 		bool bSendServerMove = true;
@@ -9175,10 +9101,9 @@ void UCharacterMovementComponent::CallServerMove
 	NewMove->GetPackedAngles(ClientYawPitchINT, ClientRollBYTE);
 
 	// Determine if we send absolute or relative location
-	UPrimitiveComponent* ClientMovementBase = Cast<UPrimitiveComponent>(NewMove->EndMovementBaseInterfaceData.PhysicsObjectOwner.Get());
-	
+	UPrimitiveComponent* ClientMovementBase = NewMove->EndBase.Get();
 	const FName ClientBaseBone = NewMove->EndBoneName;
-	const FVector SendLocation = MovementBaseUtility::UseRelativeLocation(&NewMove->EndMovementBaseInterfaceData) ? NewMove->SavedRelativeLocation : FRepMovement::RebaseOntoZeroOrigin(NewMove->SavedLocation, this);
+	const FVector SendLocation = MovementBaseUtility::UseRelativeLocation(ClientMovementBase) ? NewMove->SavedRelativeLocation : FRepMovement::RebaseOntoZeroOrigin(NewMove->SavedLocation, this);
 
 	// send old move if it exists
 	if (OldMove)
@@ -9776,7 +9701,9 @@ void FCharacterNetworkMoveData::ClientFillNetworkMoveData(const FSavedMove_Chara
 	MovementMode = ClientMove.EndPackedMovementMode;
 
 	// Determine if we send absolute or relative location
-	const bool bSendBaseRelativeLocation     = MovementBaseUtility::UseRelativeLocation(&ClientMove.EndMovementBaseInterfaceData);
+	UPrimitiveComponent* ClientMovementBase = ClientMove.EndBase.Get();
+
+	const bool bSendBaseRelativeLocation     = MovementBaseUtility::UseRelativeLocation(ClientMovementBase);
 	const bool bSendBaseRelativeAcceleration = CharacterMovementCVars::NetUseBaseRelativeAcceleration && bSendBaseRelativeLocation;
 
 	const FVector SendLocation     = bSendBaseRelativeLocation ? ClientMove.SavedRelativeLocation : FRepMovement::RebaseOntoZeroOrigin(ClientMove.SavedLocation, ClientMove.CharacterOwner->GetCharacterMovement());
@@ -9787,18 +9714,12 @@ void FCharacterNetworkMoveData::ClientFillNetworkMoveData(const FSavedMove_Chara
 
 	if (bSendBaseRelativeLocation || bSendBaseRelativeAcceleration)
 	{
-		MovementBasePhysicsObjectOwner = ClientMove.EndMovementBaseInterfaceData.PhysicsObjectOwner.Get();
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		MovementBase = ClientMove.EndBase.Get();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		MovementBase = ClientMovementBase;
 		MovementBaseBoneName = ClientMove.EndBoneName;
 	}
 	else
 	{
-		MovementBasePhysicsObjectOwner = nullptr;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		MovementBase = nullptr;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		MovementBaseBoneName = NAME_None;
 	}
 }
@@ -9822,14 +9743,11 @@ bool FCharacterNetworkMoveData::Serialize(UCharacterMovementComponent& Character
 	ControlRotation.NetSerialize(Ar, PackageMap, bLocalSuccess);
 
 	SerializeOptionalValue<uint8>(bIsSaving, Ar, CompressedMoveFlags, 0);
-		SerializeOptionalValue<TObjectPtr<UObject>>(bIsSaving, Ar, MovementBasePhysicsObjectOwner, nullptr);
+
+		SerializeOptionalValue<UPrimitiveComponent*>(bIsSaving, Ar, MovementBase, nullptr);
 		SerializeOptionalValue<FName>(bIsSaving, Ar, MovementBaseBoneName, NAME_None);
 		SerializeOptionalValue<uint8>(bIsSaving, Ar, MovementMode, MOVE_Walking);
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MovementBase = Cast<UPrimitiveComponent>(MovementBasePhysicsObjectOwner.Get());
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
 	return !Ar.IsError();
 }
 
@@ -9950,12 +9868,10 @@ void UCharacterMovementComponent::ServerMove_PerformMovement(const FCharacterNet
 	
 	FVector ClientAccel = MoveData.Acceleration;
 
-	FMovementBaseInterfaceData MovementBaseInterfaceData = MovementBaseUtility::GetMovementBaseDataFromPhysicsOwner(MoveData.MovementBasePhysicsObjectOwner);
-	
 	// Convert the move's acceleration to worldspace if necessary
-	if (CharacterMovementCVars::NetUseBaseRelativeAcceleration && MovementBaseUtility::IsDynamicBase(&MovementBaseInterfaceData))
+	if (CharacterMovementCVars::NetUseBaseRelativeAcceleration && MovementBaseUtility::IsDynamicBase(MoveData.MovementBase))
 	{
-		MovementBaseUtility::TransformDirectionToWorld(&MovementBaseInterfaceData, MoveData.MovementBaseBoneName, MoveData.Acceleration, ClientAccel);
+		MovementBaseUtility::TransformDirectionToWorld(MoveData.MovementBase, MoveData.MovementBaseBoneName, MoveData.Acceleration, ClientAccel);
 	}
 
 	const uint8 ClientMoveFlags = MoveData.CompressedMoveFlags;
@@ -10027,13 +9943,13 @@ void UCharacterMovementComponent::ServerMove_PerformMovement(const FCharacterNet
 
 		UE_CLOG(CharacterOwner && UpdatedComponent, LogNetPlayerMovement, VeryVerbose, TEXT("ServerMove Time %f Acceleration %s Velocity %s Position %s Rotation %s GravityDirection %s DeltaTime %f Mode %s MovementBase %s.%s (Dynamic:%d)"),
 			ClientTimeStamp, *ClientAccel.ToString(), *Velocity.ToString(), *UpdatedComponent->GetComponentLocation().ToString(), *UpdatedComponent->GetComponentRotation().ToCompactString(), *GravityDirection.ToCompactString(), DeltaTime, *GetMovementName(),
-			*GetNameSafe(MovementBaseInterfaceData.GetMovementBaseObject()), *CharacterOwner->GetBasedMovement().BoneName.ToString(), MovementBaseUtility::IsDynamicBase(&MovementBaseInterfaceData) ? 1 : 0);
+			*GetNameSafe(GetMovementBase()), *CharacterOwner->GetBasedMovement().BoneName.ToString(), MovementBaseUtility::IsDynamicBase(GetMovementBase()) ? 1 : 0);
 	}
 
 	// Validate move only after old and first dual portion, after all moves are completed.
 	if (MoveData.NetworkMoveType == FCharacterNetworkMoveData::ENetworkMoveType::NewMove)
 	{
-		ServerMoveHandleClientError(ClientTimeStamp, DeltaTime, ClientAccel, MoveData.Location, &MovementBaseInterfaceData, MoveData.MovementBaseBoneName, MoveData.MovementMode);
+		ServerMoveHandleClientError(ClientTimeStamp, DeltaTime, ClientAccel, MoveData.Location, MoveData.MovementBase, MoveData.MovementBaseBoneName, MoveData.MovementMode);
 	}
 }
 
@@ -10041,9 +9957,7 @@ void UCharacterMovementComponent::ServerMove_PerformMovement(const FCharacterNet
 ///// DEPRECATED /////
 void UCharacterMovementComponent::ServerMove(float TimeStamp, FVector_NetQuantize10 InAccel, FVector_NetQuantize100 ClientLoc, uint8 CompressedMoveFlags, uint8 ClientRoll, uint32 View, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode)
 {
-	// Making a new FMovementBaseInterfaceData struct so we can use non-deprecated functions - we could also just disable deprecation warnings here too, since the function is deprecated itself
-	const FMovementBaseInterfaceData MovementBaseInterfaceData(ClientMovementBase);
-	if (MovementBaseUtility::IsDynamicBase(&MovementBaseInterfaceData))
+	if (MovementBaseUtility::IsDynamicBase(ClientMovementBase))
 	{
 		//UE_LOG(LogCharacterMovement, Log, TEXT("ServerMove: base %s"), *ClientMovementBase->GetName());
 		CharacterOwner->ServerMove(TimeStamp, InAccel, ClientLoc, CompressedMoveFlags, ClientRoll, View, ClientMovementBase, ClientBaseBoneName, ClientMovementMode);
@@ -10143,21 +10057,15 @@ void UCharacterMovementComponent::ServerMove_Implementation(
 		MoveAutonomous(TimeStamp, DeltaTime, MoveFlags, Accel);
 	}
 
-	FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData_Mutable();
 	UE_CLOG(CharacterOwner && UpdatedComponent, LogNetPlayerMovement, VeryVerbose, TEXT("ServerMove Time %f Acceleration %s Velocity %s Position %s Rotation %s DeltaTime %f Mode %s MovementBase %s.%s (Dynamic:%d)"),
 			TimeStamp, *Accel.ToString(), *Velocity.ToString(), *UpdatedComponent->GetComponentLocation().ToString(), *UpdatedComponent->GetComponentRotation().ToCompactString(), DeltaTime, *GetMovementName(),
-			*GetNameSafe(MovementBaseInterfaceData ? MovementBaseInterfaceData->GetMovementBaseObject() : nullptr), *CharacterOwner->GetBasedMovement().BoneName.ToString(), MovementBaseUtility::IsDynamicBase(MovementBaseInterfaceData) ? 1 : 0);
+			*GetNameSafe(GetMovementBase()), *CharacterOwner->GetBasedMovement().BoneName.ToString(), MovementBaseUtility::IsDynamicBase(GetMovementBase()) ? 1 : 0);
 
-	ServerMoveHandleClientError(TimeStamp, DeltaTime, Accel, ClientLoc, MovementBaseInterfaceData, ClientBaseBoneName, ClientMovementMode);
+	ServerMoveHandleClientError(TimeStamp, DeltaTime, Accel, ClientLoc, ClientMovementBase, ClientBaseBoneName, ClientMovementMode);
 }
 
-void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& RelativeClientLocation, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode)
-{
-	FMovementBaseInterfaceData ClientMovementBaseInterfaceData(ClientMovementBase);
-	ServerMoveHandleClientError(ClientTimeStamp, DeltaTime, Accel, RelativeClientLocation, &ClientMovementBaseInterfaceData, ClientBaseBoneName, ClientMovementMode);
-}
 
-void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& RelativeClientLoc, FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode)
+void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& RelativeClientLoc, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode)
 {
 	if (!ShouldUsePackedMovementRPCs())
 	{
@@ -10184,9 +10092,9 @@ void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeSt
 
 	// Offset may be relative to base component
 	FVector ClientLoc = RelativeClientLoc;
-	if (MovementBaseUtility::UseRelativeLocation(ClientMovementBaseInterfaceData))
+	if (MovementBaseUtility::UseRelativeLocation(ClientMovementBase))
 	{
-		MovementBaseUtility::TransformLocationToWorld(ClientMovementBaseInterfaceData, ClientBaseBoneName, RelativeClientLoc, ClientLoc);
+		MovementBaseUtility::TransformLocationToWorld(ClientMovementBase, ClientBaseBoneName, RelativeClientLoc, ClientLoc);
 	}
 	else
 	{
@@ -10197,7 +10105,7 @@ void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeSt
 
 	// Client may send a null movement base when walking on bases with no relative location (to save bandwidth).
 	// In this case don't check movement base in error conditions, use the server one (which avoids an error based on differing bases). Position will still be validated.
-	if (!MovementBaseUtility::IsMovementBaseDataValid(ClientMovementBaseInterfaceData))
+	if (ClientMovementBase == nullptr)
 	{
 		TEnumAsByte<EMovementMode> NetMovementMode(MOVE_None);
 		TEnumAsByte<EMovementMode> NetGroundMode(MOVE_None);
@@ -10205,15 +10113,15 @@ void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeSt
 		UnpackNetworkMovementMode(ClientMovementMode, NetMovementMode, NetCustomMode, NetGroundMode);
 		if (NetMovementMode == MOVE_Walking)
 		{
-			ClientMovementBaseInterfaceData = GetMovementBaseInterfaceData_Mutable();
+			ClientMovementBase = CharacterOwner->GetBasedMovement().MovementBase;
 			ClientBaseBoneName = CharacterOwner->GetBasedMovement().BoneName;
 		}
 	}
 
 	// If base location is out of sync on server and client, changing base can result in a jarring correction.
 	// So in the case that the base has just changed on server or client, server trusts the client (within a threshold)
+	UPrimitiveComponent* MovementBase = CharacterOwner->GetMovementBase();
 	FName MovementBaseBoneName = CharacterOwner->GetBasedMovement().BoneName;
-	const FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData();
 	const bool bServerIsFalling = IsFalling();
 	const bool bClientIsFalling = ClientMovementMode == MOVE_Falling;
 	const bool bServerJustLanded = bLastServerIsFalling && !bServerIsFalling;
@@ -10279,15 +10187,16 @@ void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeSt
 		// Check for lift-off, going from walking to falling.
 		// Note that if bStayBasedInAir is enabled we can't rely on the walking to falling transition, instead run logic on the first tick after clearing the MovementBase
 		const bool bCanLiftOffFromBase = bStayBasedInAir
-			? !MovementBaseUtility::IsMovementBaseDataValid(MovementBaseInterfaceData) && LastMovementBaseInterfaceData.IsValid() // If we keep the base while in air, consider lift-off if base gets set to null and we had a base last tick
+			? !MovementBase && LastServerMovementBase.Get() // If we keep the base while in air, consider lift-off if base gets set to null and we had a base last tick
 			: bLastServerIsWalking; // If walking last tick, we were can consider lift-off logic
 
 		if (bServerIsFalling && bCanLiftOffFromBase && !bTeleportedSinceLastUpdate)
 		{
 			float ClientForwardFactor = 1.f;
-			if (LastMovementBaseInterfaceData.IsValid() && MovementBaseUtility::IsDynamicBase(&LastMovementBaseInterfaceData) && MaxWalkSpeed > UE_KINDA_SMALL_NUMBER)
+			UPrimitiveComponent* LastServerMovementBasePtr = LastServerMovementBase.Get();
+			if (IsValid(LastServerMovementBasePtr) && MovementBaseUtility::IsDynamicBase(LastServerMovementBasePtr) && MaxWalkSpeed > UE_KINDA_SMALL_NUMBER)
 			{
-				const FVector LastBaseVelocity = MovementBaseUtility::GetMovementBaseVelocity(&LastMovementBaseInterfaceData, LastServerMovementBaseBoneName);
+				const FVector LastBaseVelocity = MovementBaseUtility::GetMovementBaseVelocity(LastServerMovementBasePtr, LastServerMovementBaseBoneName);
 				RelativeVelocity = Velocity - LastBaseVelocity;
 				const FVector BaseDirection = ProjectToGravityFloor(LastBaseVelocity).GetSafeNormal();
 				const FVector RelativeDirection = RelativeVelocity * (1.f / MaxWalkSpeed);
@@ -10295,10 +10204,10 @@ void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeSt
 				ClientForwardFactor = FMath::Clamp(FVector::DotProduct(BaseDirection, RelativeDirection), 0.f, 1.f);
 
 				// To improve position syncing, use old base for take-off
-				if (MovementBaseUtility::UseRelativeLocation(&LastMovementBaseInterfaceData))
+				if (MovementBaseUtility::UseRelativeLocation(LastServerMovementBasePtr))
 				{
 					// Relative Location
-					MovementBaseUtility::TransformLocationToLocal(&LastMovementBaseInterfaceData, LastServerMovementBaseBoneName, UpdatedComponent->GetComponentLocation(), RelativeLocation);
+					MovementBaseUtility::TransformLocationToLocal(LastServerMovementBasePtr, LastServerMovementBaseBoneName, UpdatedComponent->GetComponentLocation(), RelativeLocation);
 					bUseLastBase = true;
 				}
 			}
@@ -10370,19 +10279,16 @@ void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeSt
 	// Compute the client error from the server's position
 	// If client has accumulated a noticeable positional error, correct them.
 	bNetworkLargeClientCorrection = ServerData->bForceClientUpdate;
-	if (ServerData->bForceClientUpdate || (!bFallingWithinAcceptableError && ServerCheckClientError(ClientTimeStamp, DeltaTime, Accel, ClientLoc, RelativeClientLoc, ClientMovementBaseInterfaceData, ClientBaseBoneName, ClientMovementMode)))
+	if (ServerData->bForceClientUpdate || (!bFallingWithinAcceptableError && ServerCheckClientError(ClientTimeStamp, DeltaTime, Accel, ClientLoc, RelativeClientLoc, ClientMovementBase, ClientBaseBoneName, ClientMovementMode)))
 	{
 		ServerData->PendingAdjustment.NewVel = Velocity;
-		ServerData->PendingAdjustment.NewMovementBasePhysicsObjectOwner = MovementBaseInterfaceData ? MovementBaseInterfaceData->PhysicsObjectOwner.Get() : nullptr;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		ServerData->PendingAdjustment.NewBase = CharacterOwner->GetBasedMovement().MovementBase;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		ServerData->PendingAdjustment.NewBase = MovementBase;
 		ServerData->PendingAdjustment.NewBaseBoneName = MovementBaseBoneName;
 		ServerData->PendingAdjustment.NewLoc = FRepMovement::RebaseOntoZeroOrigin(ServerLoc, this);
 		ServerData->PendingAdjustment.NewRot = UpdatedComponent->GetComponentRotation();
 		ServerData->PendingAdjustment.GravityDirection = GravityDirection;
 
-		ServerData->PendingAdjustment.bBaseRelativePosition = (bDeferServerCorrectionsWhenFalling && bUseLastBase) || MovementBaseUtility::UseRelativeLocation(MovementBaseInterfaceData);
+		ServerData->PendingAdjustment.bBaseRelativePosition = (bDeferServerCorrectionsWhenFalling && bUseLastBase) || MovementBaseUtility::UseRelativeLocation(MovementBase);
 		ServerData->PendingAdjustment.bBaseRelativeVelocity = false;
 		
 		// Relative location?
@@ -10391,10 +10297,7 @@ void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeSt
 			if (bDeferServerCorrectionsWhenFalling && bUseLastBase)
 			{
 				ServerData->PendingAdjustment.NewVel = RelativeVelocity;
-				ServerData->PendingAdjustment.NewMovementBasePhysicsObjectOwner = LastMovementBaseInterfaceData.PhysicsObjectOwner.Get();
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				ServerData->PendingAdjustment.NewBase = LastServerMovementBase.Get();
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				ServerData->PendingAdjustment.NewBaseBoneName = LastServerMovementBaseBoneName;
 				ServerData->PendingAdjustment.NewLoc = RelativeLocation;
 			}
@@ -10406,7 +10309,7 @@ void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeSt
 					// Store world velocity converted to local space of movement base
 					ServerData->PendingAdjustment.bBaseRelativeVelocity = true;
 					const FVector CurrentVelocity = ServerData->PendingAdjustment.NewVel;
-					MovementBaseUtility::TransformDirectionToLocal(MovementBaseInterfaceData, MovementBaseBoneName, CurrentVelocity, ServerData->PendingAdjustment.NewVel);
+					MovementBaseUtility::TransformDirectionToLocal(MovementBase, MovementBaseBoneName, CurrentVelocity, ServerData->PendingAdjustment.NewVel);
 				}
 			}
 			
@@ -10419,8 +10322,7 @@ void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeSt
 		if (CharacterMovementCVars::NetShowCorrections != 0)
 		{
 			const FVector LocDiff = UpdatedComponent->GetComponentLocation() - ClientLoc;
-			const UObject* MovementBaseObject = MovementBaseInterfaceData ? MovementBaseInterfaceData->GetMovementBaseObject() : nullptr;
-			const FString BaseString = MovementBaseObject ? MovementBaseObject->GetPathName(MovementBaseObject->GetOutermost()) : TEXT("None");
+			const FString BaseString = MovementBase ? MovementBase->GetPathName(MovementBase->GetOutermost()) : TEXT("None");
 			UE_LOG(LogNetPlayerMovement, Warning, TEXT("*** Server: Error for %s at Time=%.3f is %3.3f LocDiff(%s) ClientLoc(%s) ServerLoc(%s) Base: %s Bone: %s Accel(%s) Velocity(%s)"),
 				*GetNameSafe(CharacterOwner), ClientTimeStamp, LocDiff.Size(), *LocDiff.ToString(), *ClientLoc.ToString(), *UpdatedComponent->GetComponentLocation().ToString(), *BaseString, *ServerData->PendingAdjustment.NewBaseBoneName.ToString(), *Accel.ToString(), *Velocity.ToString());
 			const float DebugLifetime = CharacterMovementCVars::NetCorrectionLifetime;
@@ -10441,10 +10343,10 @@ void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeSt
 	}
 	else
 	{
-		if (ServerShouldUseAuthoritativePosition(ClientTimeStamp, DeltaTime, Accel, ClientLoc, RelativeClientLoc, ClientMovementBaseInterfaceData, ClientBaseBoneName, ClientMovementMode))
+		if (ServerShouldUseAuthoritativePosition(ClientTimeStamp, DeltaTime, Accel, ClientLoc, RelativeClientLoc, ClientMovementBase, ClientBaseBoneName, ClientMovementMode))
 		{
 			const FVector LocDiff = UpdatedComponent->GetComponentLocation() - ClientLoc;
-			if (!LocDiff.IsZero() || ClientMovementMode != PackNetworkMovementMode() || GetMovementBaseInterfaceData() != ClientMovementBaseInterfaceData || (CharacterOwner && CharacterOwner->GetBasedMovement().BoneName != ClientBaseBoneName))
+			if (!LocDiff.IsZero() || ClientMovementMode != PackNetworkMovementMode() || GetMovementBase() != ClientMovementBase || (CharacterOwner && CharacterOwner->GetBasedMovement().BoneName != ClientBaseBoneName))
 			{
 				// Just set the position. On subsequent moves we will resolve initially overlapping conditions.
 				UpdatedComponent->SetWorldLocation(ClientLoc, false);
@@ -10453,7 +10355,7 @@ void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeSt
 				ApplyNetworkMovementMode(ClientMovementMode);
 
 				// Update base and floor at new location.
-				SetBase(ClientMovementBaseInterfaceData, ClientBaseBoneName);
+				SetBase(ClientMovementBase, ClientBaseBoneName);
 				UpdateFloorFromAdjustment();
 
 				// Even if base has not changed, we need to recompute the relative offsets (since we've moved).
@@ -10476,10 +10378,7 @@ void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeSt
 
 	ServerData->bForceClientUpdate = false;
 
-	LastMovementBaseInterfaceData = MovementBaseInterfaceData;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	LastServerMovementBase = CharacterOwner->GetBasedMovement().MovementBase;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	LastServerMovementBase = MovementBase;
 	LastServerMovementBaseBoneName = MovementBaseBoneName;
 	bLastClientIsFalling = bClientIsFalling;
 	bLastServerIsFalling = bServerIsFalling;
@@ -10487,12 +10386,6 @@ void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeSt
 }
 
 bool UCharacterMovementComponent::ServerCheckClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode)
-{
-	FMovementBaseInterfaceData ClientMovementBaseInterfaceData(ClientMovementBase);
-	return ServerCheckClientError(ClientTimeStamp, DeltaTime, Accel, ClientWorldLocation, RelativeClientLocation, &ClientMovementBaseInterfaceData, ClientBaseBoneName, ClientMovementMode);
-}
-
-bool UCharacterMovementComponent::ServerCheckClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode)
 {
 	// Check location difference against global setting
 	if (!bIgnoreClientMovementErrorChecksAndCorrection)
@@ -10507,7 +10400,7 @@ bool UCharacterMovementComponent::ServerCheckClientError(float ClientTimeStamp, 
 		}
 #endif
 
-		if (ServerExceedsAllowablePositionError(ClientTimeStamp, DeltaTime, Accel, ClientWorldLocation, RelativeClientLocation, ClientMovementBaseInterfaceData, ClientBaseBoneName, ClientMovementMode))
+		if (ServerExceedsAllowablePositionError(ClientTimeStamp, DeltaTime, Accel, ClientWorldLocation, RelativeClientLocation, ClientMovementBase, ClientBaseBoneName, ClientMovementMode))
 		{
 			return true;
 		}
@@ -10536,14 +10429,8 @@ bool UCharacterMovementComponent::ServerCheckClientError(float ClientTimeStamp, 
 	return false;
 }
 
+
 bool UCharacterMovementComponent::ServerExceedsAllowablePositionError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode)
-{
-	FMovementBaseInterfaceData ClientMovementBaseInterfaceData(ClientMovementBase);
-	return ServerExceedsAllowablePositionError(ClientTimeStamp, DeltaTime, Accel, ClientWorldLocation, RelativeClientLocation, &ClientMovementBaseInterfaceData, ClientBaseBoneName, ClientMovementMode);
-}
-
-
-bool UCharacterMovementComponent::ServerExceedsAllowablePositionError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode)
 {
 	// Check for disagreement in movement mode
 	const uint8 CurrentPackedMovementMode = PackNetworkMovementMode();
@@ -10567,12 +10454,6 @@ bool UCharacterMovementComponent::ServerExceedsAllowablePositionError(float Clie
 
 bool UCharacterMovementComponent::ServerShouldUseAuthoritativePosition(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode)
 {
-	FMovementBaseInterfaceData ClientMovementBaseInterfaceData(ClientMovementBase);
-	return ServerShouldUseAuthoritativePosition(ClientTimeStamp, DeltaTime, Accel, ClientWorldLocation, RelativeClientLocation, &ClientMovementBaseInterfaceData, ClientBaseBoneName, ClientMovementMode);
-}
-
-bool UCharacterMovementComponent::ServerShouldUseAuthoritativePosition(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode)
-{
 	if (bServerAcceptClientAuthoritativePosition)
 	{
 		return true;
@@ -10594,9 +10475,7 @@ bool UCharacterMovementComponent::ServerMove_Validate(float TimeStamp, FVector_N
 
 void UCharacterMovementComponent::ServerMoveDual(float TimeStamp0, FVector_NetQuantize10 InAccel0, uint8 PendingFlags, uint32 View0, float TimeStamp, FVector_NetQuantize10 InAccel, FVector_NetQuantize100 ClientLoc, uint8 NewFlags, uint8 ClientRoll, uint32 View, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode)
 {
-	// Making a new FMovementBaseInterfaceData struct so we can use non-deprecated functions - we could also just disable deprecation warnings here too, since the function is deprecated itself
-	const FMovementBaseInterfaceData MovementBaseInterfaceData(ClientMovementBase);
-	if (MovementBaseUtility::IsDynamicBase(&MovementBaseInterfaceData))
+	if (MovementBaseUtility::IsDynamicBase(ClientMovementBase))
 	{
 		//UE_LOG(LogCharacterMovement, Log, TEXT("ServerMoveDual: base %s"), *ClientMovementBase->GetName());
 		CharacterOwner->ServerMoveDual(TimeStamp0, InAccel0, PendingFlags, View0, TimeStamp, InAccel, ClientLoc, NewFlags, ClientRoll, View, ClientMovementBase, ClientBaseBoneName, ClientMovementMode);
@@ -10716,7 +10595,7 @@ void UCharacterMovementComponent::UpdateFloorFromAdjustment()
 	// If base is now NULL, presumably we are no longer walking. If we had a valid floor but don't find one now, we'll likely start falling.
 	// Try to keep the floor valid if we are walking without a movement base (but not NavWalking, see SetBase).
 	const bool bFindFloorIfOnGround = (CharacterMovementCVars::bRestoreFloorWhenMissingBaseComponent && IsMovingOnGround() && !bIsNavWalkingOnServer);
-	if (MovementBaseUtility::IsMovementBaseDataValid(GetMovementBaseInterfaceData()) || bFindFloorIfOnGround)
+	if (CharacterOwner->GetMovementBase() || bFindFloorIfOnGround)
 	{
 		FindFloor(UpdatedComponent->GetComponentLocation(), CurrentFloor, false);
 	}
@@ -10855,7 +10734,7 @@ void FCharacterMoveResponseDataContainer::ServerFillResponseData(const UCharacte
 	if (!PendingAdjustment.bAckGoodMove)
 	{
 		bHasRotation = CharacterMovement.ShouldCorrectRotation();
-		bHasBase = (PendingAdjustment.NewMovementBasePhysicsObjectOwner != nullptr);
+		bHasBase = (PendingAdjustment.NewBase != nullptr);
 		if (const ACharacter* CharacterOwner = CharacterMovement.GetCharacterOwner())
 		{
 			bRootMotionMontageCorrection = CharacterOwner->IsPlayingNetworkedRootMotionMontage();
@@ -10901,18 +10780,13 @@ bool FCharacterMoveResponseDataContainer::Serialize(UCharacterMovementComponent&
 			ClientAdjustment.NewRot = FRotator::ZeroRotator;
 		}
 
-		SerializeOptionalValue<TObjectPtr<UObject>>(bIsSaving, Ar, ClientAdjustment.NewMovementBasePhysicsObjectOwner, nullptr);
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		SerializeOptionalValue<TObjectPtr<UPrimitiveComponent>>(bIsSaving, Ar, ClientAdjustment.NewBase, nullptr);
+#else
+		SerializeOptionalValue<UPrimitiveComponent*>(bIsSaving, Ar, ClientAdjustment.NewBase, nullptr);
+#endif
 		SerializeOptionalValue<FName>(bIsSaving, Ar, ClientAdjustment.NewBaseBoneName, NAME_None);
 		SerializeOptionalValue<uint8>(bIsSaving, Ar, ClientAdjustment.MovementMode, MOVE_Walking);
-		
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		ClientAdjustment.NewBase = Cast<UPrimitiveComponent>(ClientAdjustment.NewMovementBasePhysicsObjectOwner.Get());
-#else
-		ClientAdjustment.NewBase = Cast<UPrimitiveComponent>(ClientAdjustment.NewMovementBasePhysicsObjectOwner.Get());
-#endif
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 		Ar.SerializeBits(&ClientAdjustment.bBaseRelativePosition, 1);
 		Ar.SerializeBits(&ClientAdjustment.bBaseRelativeVelocity, 1);
 
@@ -10950,8 +10824,6 @@ void UCharacterMovementComponent::ClientHandleMoveResponse(const FCharacterMoveR
 	}
 	else
 	{
-		FMovementBaseInterfaceData MovementBaseInterfaceDataFromClientAdjustment = MovementBaseUtility::GetMovementBaseDataFromPhysicsOwner(MoveResponse.ClientAdjustment.NewMovementBasePhysicsObjectOwner);
-		
 		// Wrappers to old RPC handlers, to maintain compatibility. If overrides need additional serialized data, they can access GetMoveResponseDataContainer()
 		if (MoveResponse.bRootMotionSourceCorrection)
 		{
@@ -10965,7 +10837,7 @@ void UCharacterMovementComponent::ClientHandleMoveResponse(const FCharacterMoveR
 					MoveResponse.ClientAdjustment.NewLoc,
 					MoveResponse.RootMotionRotation,
 					GetGravitySpaceZ(MoveResponse.ClientAdjustment.NewVel),
-					&MovementBaseInterfaceDataFromClientAdjustment,
+					MoveResponse.ClientAdjustment.NewBase,
 					MoveResponse.ClientAdjustment.NewBaseBoneName,
 					MoveResponse.bHasBase,
 					MoveResponse.ClientAdjustment.bBaseRelativePosition,
@@ -10980,7 +10852,7 @@ void UCharacterMovementComponent::ClientHandleMoveResponse(const FCharacterMoveR
 				MoveResponse.ClientAdjustment.NewLoc,
 				MoveResponse.RootMotionRotation,
 				GetGravitySpaceZ(MoveResponse.ClientAdjustment.NewVel),
-				&MovementBaseInterfaceDataFromClientAdjustment,
+				MoveResponse.ClientAdjustment.NewBase,
 				MoveResponse.ClientAdjustment.NewBaseBoneName,
 				MoveResponse.bHasBase,
 				MoveResponse.ClientAdjustment.bBaseRelativePosition,
@@ -10992,7 +10864,7 @@ void UCharacterMovementComponent::ClientHandleMoveResponse(const FCharacterMoveR
 				MoveResponse.ClientAdjustment.TimeStamp,
 				MoveResponse.ClientAdjustment.NewLoc,
 				MoveResponse.ClientAdjustment.NewVel,
-				&MovementBaseInterfaceDataFromClientAdjustment,
+				MoveResponse.ClientAdjustment.NewBase,
 				MoveResponse.ClientAdjustment.NewBaseBoneName,
 				MoveResponse.bHasBase,
 				MoveResponse.ClientAdjustment.bBaseRelativePosition,
@@ -11075,11 +10947,7 @@ void UCharacterMovementComponent::SendClientAdjustment()
 			}
 			else
 			{
-				// Filling out a UPrimitiveComponent from the movement base struct for old functionality
 				const bool bIsPlayingNetworkedRootMotionMontage = CharacterOwner->IsPlayingNetworkedRootMotionMontage();
-				UPrimitiveComponent* MovementBase = Cast<UPrimitiveComponent>(ServerData->PendingAdjustment.NewMovementBasePhysicsObjectOwner.Get());
-				const bool bHasMovementBase = MovementBase != nullptr;
-				
 				if (CurrentRootMotion.HasActiveRootMotionSources())
 				{
 					FRotator Rotation = ServerData->PendingAdjustment.NewRot.GetNormalized();
@@ -11093,9 +10961,9 @@ void UCharacterMovementComponent::SendClientAdjustment()
 						ServerData->PendingAdjustment.NewLoc,
 						CompressedRotation,
 						GetGravitySpaceZ(ServerData->PendingAdjustment.NewVel),
-						MovementBase,
+						ServerData->PendingAdjustment.NewBase,
 						ServerData->PendingAdjustment.NewBaseBoneName,
-						bHasMovementBase,
+						ServerData->PendingAdjustment.NewBase != NULL,
 						ServerData->PendingAdjustment.bBaseRelativePosition,
 						ServerData->PendingAdjustment.MovementMode
 					);
@@ -11111,9 +10979,9 @@ void UCharacterMovementComponent::SendClientAdjustment()
 						ServerData->PendingAdjustment.NewLoc,
 						CompressedRotation,
 						GetGravitySpaceZ(ServerData->PendingAdjustment.NewVel),
-						MovementBase,
+						ServerData->PendingAdjustment.NewBase,
 						ServerData->PendingAdjustment.NewBaseBoneName,
-						bHasMovementBase,
+						ServerData->PendingAdjustment.NewBase != NULL,
 						ServerData->PendingAdjustment.bBaseRelativePosition,
 						ServerData->PendingAdjustment.MovementMode
 					);
@@ -11124,9 +10992,9 @@ void UCharacterMovementComponent::SendClientAdjustment()
 					(
 						ServerData->PendingAdjustment.TimeStamp,
 						ServerData->PendingAdjustment.NewLoc,
-						MovementBase,
+						ServerData->PendingAdjustment.NewBase,
 						ServerData->PendingAdjustment.NewBaseBoneName,
-						bHasMovementBase,
+						ServerData->PendingAdjustment.NewBase != NULL,
 						ServerData->PendingAdjustment.bBaseRelativePosition,
 						ServerData->PendingAdjustment.MovementMode
 					);
@@ -11138,9 +11006,9 @@ void UCharacterMovementComponent::SendClientAdjustment()
 						ServerData->PendingAdjustment.TimeStamp,
 						ServerData->PendingAdjustment.NewLoc,
 						ServerData->PendingAdjustment.NewVel,
-						MovementBase,
+						ServerData->PendingAdjustment.NewBase,
 						ServerData->PendingAdjustment.NewBaseBoneName,
-						bHasMovementBase,
+						ServerData->PendingAdjustment.NewBase != NULL,
 						ServerData->PendingAdjustment.bBaseRelativePosition,
 						ServerData->PendingAdjustment.MovementMode
 					);
@@ -11160,18 +11028,11 @@ void UCharacterMovementComponent::ClientVeryShortAdjustPosition(float TimeStamp,
 	CharacterOwner->ClientVeryShortAdjustPosition(TimeStamp, NewLoc, NewBase, NewBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
 }
 
-
-void UCharacterMovementComponent::ClientVeryShortAdjustPosition_Implementation(float TimeStamp, FVector NewLoc, UPrimitiveComponent* NewBase, FName NewBaseBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode)
-{
-	FMovementBaseInterfaceData NewMovementBaseInterfaceData(NewBase);
-	ClientVeryShortAdjustPosition_Implementation(TimeStamp, NewLoc, &NewMovementBaseInterfaceData, NewBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
-}
-
 void UCharacterMovementComponent::ClientVeryShortAdjustPosition_Implementation
 	(
 	float TimeStamp,
 	FVector NewLoc,
-	FMovementBaseInterfaceData* NewMovementBaseInterfaceData,
+	UPrimitiveComponent* NewBase,
 	FName NewBaseBoneName,
 	bool bHasBase,
 	bool bBaseRelativePosition,
@@ -11180,8 +11041,7 @@ void UCharacterMovementComponent::ClientVeryShortAdjustPosition_Implementation
 {
 	if (HasValidData())
 	{
-		UPrimitiveComponent* MovementBase = NewMovementBaseInterfaceData ? Cast<UPrimitiveComponent>(NewMovementBaseInterfaceData->PhysicsObjectOwner.Get()) : nullptr;
-		ClientAdjustPosition(TimeStamp, NewLoc, FVector::ZeroVector, MovementBase, NewBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
+		ClientAdjustPosition(TimeStamp, NewLoc, FVector::ZeroVector, NewBase, NewBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
 	}
 }
 
@@ -11191,19 +11051,12 @@ void UCharacterMovementComponent::ClientAdjustPosition(float TimeStamp, FVector 
 	CharacterOwner->ClientAdjustPosition(TimeStamp, NewLoc, NewVel, NewBase, NewBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
 }
 
-
-void UCharacterMovementComponent::ClientAdjustPosition_Implementation(float TimeStamp, FVector NewLoc, FVector NewVel, UPrimitiveComponent* NewBase, FName NewBaseBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode, TOptional<FRotator> OptionalRotation)
-{
-	FMovementBaseInterfaceData NewMovementBaseInterfaceData(NewBase);
-	ClientAdjustPosition_Implementation(TimeStamp, NewLoc, NewVel, &NewMovementBaseInterfaceData, NewBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode, OptionalRotation);
-}
-
 void UCharacterMovementComponent::ClientAdjustPosition_Implementation
 	(
 	float TimeStamp,
 	FVector NewLocation,
 	FVector NewVelocity,
-	FMovementBaseInterfaceData* NewMovementBaseInterfaceData,
+	UPrimitiveComponent* NewBase,
 	FName NewBaseBoneName,
 	bool bHasBase,
 	bool bBaseRelativePosition,
@@ -11221,13 +11074,13 @@ void UCharacterMovementComponent::ClientAdjustPosition_Implementation
 	check(ClientData);
 	
 	// Make sure the base actor exists on this client.
-	const bool bUnresolvedBase = bHasBase && !MovementBaseUtility::IsMovementBaseDataValid(NewMovementBaseInterfaceData);
+	const bool bUnresolvedBase = bHasBase && (NewBase == NULL);
 	if (bUnresolvedBase)
 	{
 		if (bBaseRelativePosition)
 		{
 			UE_LOG(LogNetPlayerMovement, Warning, TEXT("ClientAdjustPosition_Implementation could not resolve the new relative movement base actor, ignoring server correction! Client currently at world location %s on base %s"),
-				*UpdatedComponent->GetComponentLocation().ToString(), *GetNameSafe(NewMovementBaseInterfaceData ? NewMovementBaseInterfaceData->GetMovementBaseObject() : nullptr));
+				*UpdatedComponent->GetComponentLocation().ToString(), *GetNameSafe(GetMovementBase()));
 			return;
 		}
 		else
@@ -11253,7 +11106,7 @@ void UCharacterMovementComponent::ClientAdjustPosition_Implementation
 	//  Received Location is relative to dynamic base
 	if (bBaseRelativePosition)
 	{
-		MovementBaseUtility::TransformLocationToWorld(NewMovementBaseInterfaceData, NewBaseBoneName, NewLocation, WorldShiftedNewLocation); // TODO: error handling if returns false	
+		MovementBaseUtility::TransformLocationToWorld(NewBase, NewBaseBoneName, NewLocation, WorldShiftedNewLocation); // TODO: error handling if returns false	
 	}
 	else
 	{
@@ -11266,7 +11119,7 @@ void UCharacterMovementComponent::ClientAdjustPosition_Implementation
 	{
 		// Convert Relative Velocity -> World Velocity
 		const FVector CurrentVelocity = NewVelocity;
-		MovementBaseUtility::TransformDirectionToWorld(NewMovementBaseInterfaceData, NewBaseBoneName, CurrentVelocity, NewVelocity);
+		MovementBaseUtility::TransformDirectionToWorld(NewBase, NewBaseBoneName, CurrentVelocity, NewVelocity);
 	}
 
 	// Fall back to the last-known good rotation if the server didn't send one
@@ -11278,7 +11131,7 @@ void UCharacterMovementComponent::ClientAdjustPosition_Implementation
 	}
 
 	// Trigger event
-	OnClientCorrectionReceived(*ClientData, TimeStamp, WorldShiftedNewLocation, NewVelocity, NewMovementBaseInterfaceData, NewBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode, DefaultGravityDirection);
+	OnClientCorrectionReceived(*ClientData, TimeStamp, WorldShiftedNewLocation, NewVelocity, NewBase, NewBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode, DefaultGravityDirection);
 
 	// Trust the server's positioning.
 	if (UpdatedComponent)
@@ -11296,34 +11149,35 @@ void UCharacterMovementComponent::ClientAdjustPosition_Implementation
 	Velocity = NewVelocity;
 
 	// Trust the server's movement mode
+	UPrimitiveComponent* PreviousBase = CharacterOwner->GetMovementBase();
 	ApplyNetworkMovementMode(ServerMovementMode);
 
 	// Set base component
-	FMovementBaseInterfaceData FinalMovementBaseInterfaceData = NewMovementBaseInterfaceData;
+	UPrimitiveComponent* FinalBase = NewBase;
 	FName FinalBaseBoneName = NewBaseBoneName;
 	if (bUnresolvedBase)
 	{
-		check(!FinalMovementBaseInterfaceData.IsValid());
+		check(NewBase == NULL);
 		check(!bBaseRelativePosition);
 		
 		// We had an unresolved base from the server
 		// If walking, we'd like to continue walking if possible, to avoid falling for a frame, so try to find a base where we moved to.
-		if (MovementBaseUtility::IsMovementBaseDataValid(GetMovementBaseInterfaceData()) && UpdatedComponent)
+		if (PreviousBase && UpdatedComponent)
 		{
 			FindFloor(UpdatedComponent->GetComponentLocation(), CurrentFloor, false);
 			if (CurrentFloor.IsWalkableFloor())
 			{
-				FinalMovementBaseInterfaceData = MovementBaseUtility::GetMovementBaseDataFromHitResult(&CurrentFloor.HitResult);
+				FinalBase = CurrentFloor.HitResult.Component.Get();
 				FinalBaseBoneName = CurrentFloor.HitResult.BoneName;
 			}
 			else
 			{
-				FinalMovementBaseInterfaceData.Clear();
+				FinalBase = nullptr;
 				FinalBaseBoneName = NAME_None;
 			}
 		}
 	}
-	SetBase(&FinalMovementBaseInterfaceData, FinalBaseBoneName);
+	SetBase(FinalBase, FinalBaseBoneName);
 
 	// Update floor at new location
 	UpdateFloorFromAdjustment();
@@ -11348,12 +11202,6 @@ void UCharacterMovementComponent::ClientAdjustRootMotionPosition(float TimeStamp
 
 void UCharacterMovementComponent::OnClientCorrectionReceived(FNetworkPredictionData_Client_Character& ClientData, float TimeStamp, FVector NewLocation, FVector NewVelocity, UPrimitiveComponent* NewBase, FName NewBaseBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode, FVector ServerGravityDirection)
 {
-	FMovementBaseInterfaceData NewMovementBaseInterfaceData(NewBase);
-	OnClientCorrectionReceived(ClientData, TimeStamp, NewLocation, NewVelocity, &NewMovementBaseInterfaceData, NewBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode, ServerGravityDirection);
-}
-
-void UCharacterMovementComponent::OnClientCorrectionReceived(FNetworkPredictionData_Client_Character& ClientData, float TimeStamp, FVector NewLocation, FVector NewVelocity, FMovementBaseInterfaceData* NewMovementBaseInterfaceData, FName NewBaseBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode, FVector ServerGravityDirection)
-{
 #if CSV_PROFILER_STATS
 	const bool bIsRecordingDetailedCsvStats = FCsvProfiler::Get()->IsCategoryEnabled(CSV_CATEGORY_INDEX(CharacterMovementDetailed));
 	if (bIsRecordingDetailedCsvStats)
@@ -11373,8 +11221,7 @@ void UCharacterMovementComponent::OnClientCorrectionReceived(FNetworkPredictionD
 	{
 		const FVector ClientLocAtCorrectedMove = ClientData.LastAckedMove.IsValid() ? ClientData.LastAckedMove->SavedLocation : UpdatedComponent->GetComponentLocation();
 		const FVector LocDiff = ClientLocAtCorrectedMove - NewLocation;
-		const UObject* MovementBaseObject = NewMovementBaseInterfaceData ? NewMovementBaseInterfaceData->GetMovementBaseObject() : nullptr;
-		const FString NewBaseString = MovementBaseUtility::IsMovementBaseDataValid(NewMovementBaseInterfaceData) ? MovementBaseObject->GetPathName(MovementBaseObject->GetOutermost()) : TEXT("None");
+		const FString NewBaseString = NewBase ? NewBase->GetPathName(NewBase->GetOutermost()) : TEXT("None");
 		UE_LOG(LogNetPlayerMovement, Warning, TEXT("*** Client: Error for %s at Time=%.3f is %3.3f LocDiff(%s) ClientLoc(%s) ServerLoc(%s) NewBase: %s NewBone: %s ClientVel(%s) ServerVel(%s) SavedMoves %d"),
 			   *GetNameSafe(CharacterOwner), TimeStamp, LocDiff.Size(), *LocDiff.ToString(), *ClientLocAtCorrectedMove.ToString(), *NewLocation.ToString(), *NewBaseString, *NewBaseBoneName.ToString(), *Velocity.ToString(), *NewVelocity.ToString(), ClientData.SavedMoves.Num());
 		const float DebugLifetime = CharacterMovementCVars::NetCorrectionLifetime;
@@ -11405,11 +11252,6 @@ void UCharacterMovementComponent::OnClientCorrectionReceived(FNetworkPredictionD
 #endif //ROOT_MOTION_DEBUG
 }
 
-void UCharacterMovementComponent::ClientAdjustRootMotionPosition_Implementation(float TimeStamp, float ServerMontageTrackPosition, FVector ServerLoc, FVector_NetQuantizeNormal ServerRotation, float ServerVelZ, UPrimitiveComponent* ServerBase, FName ServerBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode)
-{
-	FMovementBaseInterfaceData ServerMovementBaseInterfaceData(ServerBase);
-	ClientAdjustRootMotionPosition_Implementation(TimeStamp, ServerMontageTrackPosition, ServerLoc, ServerRotation, ServerVelZ, &ServerMovementBaseInterfaceData, ServerBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
-}
 
 void UCharacterMovementComponent::ClientAdjustRootMotionPosition_Implementation(
 	float TimeStamp,
@@ -11417,7 +11259,7 @@ void UCharacterMovementComponent::ClientAdjustRootMotionPosition_Implementation(
 	FVector ServerLoc,
 	FVector_NetQuantizeNormal ServerRotation,
 	float ServerVelZ,
-	FMovementBaseInterfaceData* ServerMovementBaseInterfaceData,
+	UPrimitiveComponent * ServerBase,
 	FName ServerBaseBoneName,
 	bool bHasBase,
 	bool bBaseRelativePosition,
@@ -11429,7 +11271,7 @@ void UCharacterMovementComponent::ClientAdjustRootMotionPosition_Implementation(
 	}
 
 	// Call ClientAdjustPosition first. This will Ack the move if it's not outdated.
-	ClientAdjustPosition_Implementation(TimeStamp, ServerLoc, ServerVelZ * -GetGravityDirection(), ServerMovementBaseInterfaceData, ServerBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
+	ClientAdjustPosition_Implementation(TimeStamp, ServerLoc, ServerVelZ * -GetGravityDirection(), ServerBase, ServerBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
 	
 	FNetworkPredictionData_Client_Character* ClientData = GetPredictionData_Client_Character();
 	check(ClientData);
@@ -11445,7 +11287,7 @@ void UCharacterMovementComponent::ClientAdjustRootMotionPosition_Implementation(
 	CharacterOwner->SetActorRotation(DecompressedRot);
 	const FVector ServerLocation(FRepMovement::RebaseOntoLocalOrigin(ServerLoc, UpdatedComponent));
 	UE_LOG(LogRootMotion, Log,  TEXT("ClientAdjustRootMotionPosition_Implementation TimeStamp: %f, ServerMontageTrackPosition: %f, ServerLocation: %s, ServerRotation: %s, ServerVelZ: %f, ServerBase: %s"),
-		TimeStamp, ServerMontageTrackPosition, *ServerLocation.ToCompactString(), *DecompressedRot.ToCompactString(), ServerVelZ, *GetNameSafe(ServerMovementBaseInterfaceData ? ServerMovementBaseInterfaceData->GetMovementBaseObject() : nullptr));
+		TimeStamp, ServerMontageTrackPosition, *ServerLocation.ToCompactString(), *DecompressedRot.ToCompactString(), ServerVelZ, *GetNameSafe(ServerBase) );
 
 #if 0
 	// DEBUG - get some insight on where errors came from
@@ -11483,12 +11325,6 @@ void UCharacterMovementComponent::ClientAdjustRootMotionSourcePosition(float Tim
 	CharacterOwner->ClientAdjustRootMotionSourcePosition(TimeStamp, ServerRootMotion, bHasAnimRootMotion, ServerMontageTrackPosition, ServerLoc, ServerRotation, ServerVelZ, ServerBase, ServerBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
 }
 
-void UCharacterMovementComponent::ClientAdjustRootMotionSourcePosition_Implementation(float TimeStamp, FRootMotionSourceGroup ServerRootMotion, bool bHasAnimRootMotion, float ServerMontageTrackPosition, FVector ServerLoc, FVector_NetQuantizeNormal ServerRotation, float ServerVelZ, UPrimitiveComponent* ServerBase, FName ServerBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode)
-{
-	FMovementBaseInterfaceData ServerMovementBaseInterfaceData(ServerBase);
-	ClientAdjustRootMotionSourcePosition_Implementation(TimeStamp, ServerRootMotion, bHasAnimRootMotion, ServerMontageTrackPosition, ServerLoc, ServerRotation, ServerVelZ, &ServerMovementBaseInterfaceData, ServerBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
-}
-
 void UCharacterMovementComponent::ClientAdjustRootMotionSourcePosition_Implementation(
 	float TimeStamp,
 	FRootMotionSourceGroup ServerRootMotion,
@@ -11497,7 +11333,7 @@ void UCharacterMovementComponent::ClientAdjustRootMotionSourcePosition_Implement
 	FVector ServerLoc,
 	FVector_NetQuantizeNormal ServerRotation,
 	float ServerVelZ,
-	FMovementBaseInterfaceData* ServerMovementBaseInterfaceData,
+	UPrimitiveComponent * ServerBase,
 	FName ServerBaseBoneName,
 	bool bHasBase,
 	bool bBaseRelativePosition,
@@ -11518,7 +11354,7 @@ void UCharacterMovementComponent::ClientAdjustRootMotionSourcePosition_Implement
 #endif
 
 	// Call ClientAdjustPosition first. This will Ack the move if it's not outdated.
-	ClientAdjustPosition_Implementation(TimeStamp, ServerLoc, ServerVelZ * -GetGravityDirection(), ServerMovementBaseInterfaceData, ServerBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
+	ClientAdjustPosition_Implementation(TimeStamp, ServerLoc, ServerVelZ * -GetGravityDirection(), ServerBase, ServerBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode);
 	
 	FNetworkPredictionData_Client_Character* ClientData = GetPredictionData_Client_Character();
 	check(ClientData);
@@ -11534,7 +11370,7 @@ void UCharacterMovementComponent::ClientAdjustRootMotionSourcePosition_Implement
 	CharacterOwner->SetActorRotation(DecompressedRot);
 	const FVector ServerLocation(FRepMovement::RebaseOntoLocalOrigin(ServerLoc, UpdatedComponent));
 	UE_LOG(LogRootMotion, Log,  TEXT("ClientAdjustRootMotionSourcePosition_Implementation TimeStamp: %f, NumRootMotionSources: %d, ServerLocation: %s, ServerRotation: %s, ServerVelZ: %f, ServerBase: %s"),
-		TimeStamp, ServerRootMotion.RootMotionSources.Num(), *ServerLocation.ToCompactString(), *DecompressedRot.ToCompactString(), ServerVelZ, *GetNameSafe(ServerMovementBaseInterfaceData ? ServerMovementBaseInterfaceData->GetMovementBaseObject() : nullptr));
+		TimeStamp, ServerRootMotion.RootMotionSources.Num(), *ServerLocation.ToCompactString(), *DecompressedRot.ToCompactString(), ServerVelZ, *GetNameSafe(ServerBase) );
 
 	// Handle AnimRootMotion correction
 	if (bHasAnimRootMotion)
@@ -12666,10 +12502,7 @@ void FSavedMove_Character::Clear()
 	StartBaseRotation = FQuat::Identity;
 	StartCapsuleRadius = 0.f;
 	StartCapsuleHalfHeight = 0.f;
-	StartMovementBaseInterfaceData.Clear();
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	StartBase = nullptr;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	StartBoneName = NAME_None;
 	StartActorOverlapCounter = 0;
 	StartComponentOverlapCounter = 0;
@@ -12689,10 +12522,7 @@ void FSavedMove_Character::Clear()
 	AccelMag = 0.0f;
 	AccelNormal = FVector::ZeroVector;
 
-	EndMovementBaseInterfaceData.Clear();
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	EndBase = nullptr;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	EndBoneName = NAME_None;
 	EndActorOverlapCounter = 0;
 	EndComponentOverlapCounter = 0;
@@ -12767,10 +12597,8 @@ void FSavedMove_Character::SetInitialPosition(ACharacter* Character)
 	StartLocation = Character->GetActorLocation();
 	StartRotation = Character->GetActorRotation();
 	StartVelocity = Character->GetCharacterMovement()->Velocity;
-	StartMovementBaseInterfaceData = Character->GetBasedMovement().MovementBaseInterfaceData;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	StartBase = Character->GetBasedMovement().MovementBase;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UPrimitiveComponent* const MovementBase = Character->GetMovementBase();
+	StartBase = MovementBase;
 	StartBaseRotation = FQuat::Identity;
 	StartFloor = Character->GetCharacterMovement()->CurrentFloor;
 	CustomTimeDilation = Character->CustomTimeDilation;
@@ -12778,11 +12606,11 @@ void FSavedMove_Character::SetInitialPosition(ACharacter* Character)
 	StartActorOverlapCounter = Character->NumActorOverlapEventsCounter;
 	StartComponentOverlapCounter = UPrimitiveComponent::GlobalOverlapEventsCounter;
 
-	if (MovementBaseUtility::UseRelativeLocation(&StartMovementBaseInterfaceData))
+	if (MovementBaseUtility::UseRelativeLocation(MovementBase))
 	{
 		StartRelativeLocation = Character->GetBasedMovement().Location;
 		FVector StartBaseLocation_Unused;
-		MovementBaseUtility::GetMovementBaseTransform(&StartMovementBaseInterfaceData, StartBoneName, StartBaseLocation_Unused, StartBaseRotation);
+		MovementBaseUtility::GetMovementBaseTransform(MovementBase, StartBoneName, StartBaseLocation_Unused, StartBaseRotation);
 	}
 
 	// Attachment state
@@ -12829,20 +12657,18 @@ void FSavedMove_Character::PostUpdate(ACharacter* Character, FSavedMove_Characte
 		}
 #endif
 		// Movement base and base-relative movement
-		EndMovementBaseInterfaceData = Character->GetBasedMovement().MovementBaseInterfaceData;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		EndBase = Character->GetBasedMovement().MovementBase;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		UPrimitiveComponent* const MovementBase = Character->GetMovementBase();
+		EndBase = MovementBase;
 		EndBoneName = Character->GetBasedMovement().BoneName;
-		if (MovementBaseUtility::UseRelativeLocation(&EndMovementBaseInterfaceData))
+		if (MovementBaseUtility::UseRelativeLocation(MovementBase))
 		{
 			SavedRelativeLocation = Character->GetBasedMovement().Location;
 		}
 
 		// Save off movement base-relative acceleration if needed
-		if (CharacterMovementCVars::NetUseBaseRelativeAcceleration && MovementBaseUtility::IsDynamicBase(&EndMovementBaseInterfaceData))
+		if (CharacterMovementCVars::NetUseBaseRelativeAcceleration && MovementBaseUtility::IsDynamicBase(MovementBase))
 		{
-			MovementBaseUtility::TransformDirectionToLocal(&EndMovementBaseInterfaceData, EndBoneName, Acceleration, SavedRelativeAcceleration);
+			MovementBaseUtility::TransformDirectionToLocal(EndBase.Get(), EndBoneName, Acceleration, SavedRelativeAcceleration);
 		}
 
 		// Attachment state
@@ -12966,10 +12792,11 @@ FVector FSavedMove_Character::GetRevertedLocation() const
 		return AttachParent->GetSocketTransform(StartAttachSocketName).TransformPosition(StartAttachRelativeLocation);
 	}
 
-	if (MovementBaseUtility::UseRelativeLocation(&StartMovementBaseInterfaceData))
+	const UPrimitiveComponent* MovementBase = StartBase.Get();
+	if (MovementBaseUtility::UseRelativeLocation(MovementBase))
 	{
 		FVector WorldSpacePosition;
-		MovementBaseUtility::TransformLocationToWorld(&StartMovementBaseInterfaceData, StartBoneName, StartRelativeLocation, WorldSpacePosition);
+		MovementBaseUtility::TransformLocationToWorld(MovementBase, StartBoneName, StartRelativeLocation, WorldSpacePosition);
 		return WorldSpacePosition;
 	}
 
@@ -13118,10 +12945,10 @@ bool FSavedMove_Character::CanCombineWith(const FSavedMovePtr& NewMovePtr, AChar
 		return false;
 	}
 
-	const FMovementBaseInterfaceData* OldMovementBaseInterfaceData = &StartMovementBaseInterfaceData;
-	const FMovementBaseInterfaceData* NewMovementBaseInterfaceData = &NewMove->StartMovementBaseInterfaceData;
-	const bool bDynamicBaseOld = MovementBaseUtility::IsDynamicBase(OldMovementBaseInterfaceData);
-	const bool bDynamicBaseNew = MovementBaseUtility::IsDynamicBase(NewMovementBaseInterfaceData);
+	const UPrimitiveComponent* OldBasePtr = StartBase.Get();
+	const UPrimitiveComponent* NewBasePtr = NewMove->StartBase.Get();
+	const bool bDynamicBaseOld = MovementBaseUtility::IsDynamicBase(OldBasePtr);
+	const bool bDynamicBaseNew = MovementBaseUtility::IsDynamicBase(NewBasePtr);
 
 	// Change between static/dynamic requires separate moves (position sent as world vs relative)
 	if (bDynamicBaseOld != bDynamicBaseNew)
@@ -13133,7 +12960,7 @@ bool FSavedMove_Character::CanCombineWith(const FSavedMovePtr& NewMovePtr, AChar
 	const bool bPreventOnStaticBaseChange = (CharacterMovementCVars::NetEnableMoveCombiningOnStaticBaseChange == 0);
 	if (bPreventOnStaticBaseChange || (bDynamicBaseOld || bDynamicBaseNew))
 	{
-		if (OldMovementBaseInterfaceData != NewMovementBaseInterfaceData)
+		if (OldBasePtr != NewBasePtr)
 		{
 			return false;
 		}
@@ -13236,8 +13063,7 @@ void FSavedMove_Character::CombineWith(const FSavedMove_Character* OldMove, ACha
 	
 	CharMovement->Velocity = OldMove->StartVelocity;
 
-	FMovementBaseInterfaceData OldMovementBaseInterfaceData = OldMove->StartMovementBaseInterfaceData;
-	CharMovement->SetBase(&OldMovementBaseInterfaceData, OldMove->StartBoneName);
+	CharMovement->SetBase(OldMove->StartBase.Get(), OldMove->StartBoneName);
 	CharMovement->CurrentFloor = OldMove->StartFloor;
 
 	// Now that we have reverted to the old position, prepare a new move from that position,
@@ -13402,7 +13228,7 @@ void UCharacterMovementComponent::FlushServerMoves()
 
 			UE_CLOG(CharacterOwner && UpdatedComponent, LogNetPlayerMovement, Verbose, TEXT("ClientMove (Flush) Time %f Acceleration %s Velocity %s Position %s DeltaTime %f Mode %s MovementBase %s.%s (Dynamic:%d) DualMove? %d"),
 				NewMove->TimeStamp, *NewMove->Acceleration.ToString(), *Velocity.ToString(), *UpdatedComponent->GetComponentLocation().ToString(), NewMove->DeltaTime, *GetMovementName(),
-				*GetNameSafe(NewMove->EndMovementBaseInterfaceData.GetMovementBaseObject()), *NewMove->EndBoneName.ToString(), MovementBaseUtility::IsDynamicBase(&NewMove->EndMovementBaseInterfaceData) ? 1 : 0, ClientData->PendingMove.IsValid() ? 1 : 0);
+				*GetNameSafe(NewMove->EndBase.Get()), *NewMove->EndBoneName.ToString(), MovementBaseUtility::IsDynamicBase(NewMove->EndBase.Get()) ? 1 : 0, ClientData->PendingMove.IsValid() ? 1 : 0);
 
 			if (ShouldUsePackedMovementRPCs())
 			{
@@ -13663,7 +13489,7 @@ void UCharacterMovementComponent::FillAsyncInput(const FVector& InputVector, FCh
 
 	FCachedMovementBaseAsyncData& MovementBaseData = AsyncInput.MovementBaseAsyncData;
 	
-	UPrimitiveComponent* MovementBase = Cast<UPrimitiveComponent>(GetMovementBaseObject());
+	UPrimitiveComponent* MovementBase = GetMovementBase();
 	MovementBaseData.CachedMovementBase = MovementBase;
 	MovementBaseData.OldBaseQuat = OldBaseQuat;
 	MovementBaseData.OldBaseLocation = OldBaseLocation;
@@ -13671,13 +13497,10 @@ void UCharacterMovementComponent::FillAsyncInput(const FVector& InputVector, FCh
 	{
 		MovementBaseData.bMovementBaseIsValidCached = true;
 		MovementBaseData.bMovementBaseOwnerIsValidCached = true;
-		
-		// Todo: eventually switch async code to use new FMovementBaseInterfaceData struct properly rather than converting here
-		const FMovementBaseInterfaceData MovementBaseInterfaceData(MovementBase);
-		MovementBaseData.bMovementBaseUsesRelativeLocationCached = MovementBaseUtility::UseRelativeLocation(&MovementBaseInterfaceData);
-		MovementBaseData.bMovementBaseIsSimulatedCached = MovementBaseUtility::IsSimulatedBase(&MovementBaseInterfaceData);
-		MovementBaseData.bMovementBaseIsDynamicCached = MovementBaseUtility::IsDynamicBase(&MovementBaseInterfaceData);
-		MovementBaseData.bIsBaseTransformValid = MovementBaseUtility::GetMovementBaseTransform(&MovementBaseInterfaceData, CharacterOwner->GetBasedMovement().BoneName, MovementBaseData.BaseLocation, MovementBaseData.BaseQuat);
+		MovementBaseData.bMovementBaseUsesRelativeLocationCached = MovementBaseUtility::UseRelativeLocation(MovementBase);
+		MovementBaseData.bMovementBaseIsSimulatedCached = MovementBaseUtility::IsSimulatedBase(MovementBase);
+		MovementBaseData.bMovementBaseIsDynamicCached = MovementBaseUtility::IsDynamicBase(MovementBase);
+		MovementBaseData.bIsBaseTransformValid = MovementBaseUtility::GetMovementBaseTransform(MovementBase, CharacterOwner->GetBasedMovement().BoneName, MovementBaseData.BaseLocation, MovementBaseData.BaseQuat);
 	}
 	else
 	{

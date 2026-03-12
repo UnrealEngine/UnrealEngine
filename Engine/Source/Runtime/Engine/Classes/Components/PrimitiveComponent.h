@@ -285,7 +285,7 @@ DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_TwoParams( FComponentEndTouchOverSigna
  * ShapeComponents generate geometry that is used for collision detection but are not rendered, while StaticMeshComponents and SkeletalMeshComponents contain pre-built geometry that is rendered, but can also be used for collision detection.
  */
 UCLASS(abstract, HideCategories=(Mobility, VirtualTexture), ShowCategories=(PhysicsVolume), MinimalAPI)
-class UPrimitiveComponent : public USceneComponent, public INavRelevantInterface, public IInterface_AsyncCompilation, public IPhysicsComponent, public FRenderAssetOwnerStreamingState, public IPhysicsBodyInstanceOwner, public IPhysicsBodyInstanceOwnerResolver
+class UPrimitiveComponent : public USceneComponent, public INavRelevantInterface, public IInterface_AsyncCompilation, public IPhysicsComponent, public FRenderAssetOwnerStreamingState, public IPhysicsBodyInstanceOwner
 {
 	GENERATED_BODY()
 	UE_DECLARE_COMPONENT_ACTOR_INTERFACE(PrimitiveComponent)
@@ -1596,7 +1596,7 @@ public:
 
 	/** Returns the slope override struct for this component. */
 	UFUNCTION(BlueprintPure, Category="Physics")
-	ENGINE_API virtual const struct FWalkableSlopeOverride& GetWalkableSlopeOverride() const override;
+	ENGINE_API const struct FWalkableSlopeOverride& GetWalkableSlopeOverride() const;
 
 	/** Sets a new slope override for this component instance. */
 	UFUNCTION(BlueprintCallable, Category="Physics")
@@ -3178,10 +3178,6 @@ public:
 	ENGINE_API virtual Chaos::FPhysicsObjectId GetIdFromGTParticle(Chaos::FGeometryParticle* Particle) const override;
 	//~ End IPhysicsComponent Interface.
 
-	//~Begin IPhysicsBodyInstanceOwnerResolver
-	ENGINE_API virtual IPhysicsBodyInstanceOwner* ResolvePhysicsBodyInstanceOwner(Chaos::FConstPhysicsObjectHandle PhysicsObject) override;
-	//~End IPhysicsBodyInstanceOwnerResolver
-	
 	//~ Begin IPhysicsBodyInstanceOwner Interface.
 
 	/** Whether the physics is static for this component. */
@@ -3197,9 +3193,6 @@ public:
 	/** Returns the source UObject of this body instance owner. */
 	virtual UObject* GetSourceObject() const override { return const_cast<UPrimitiveComponent*>(this); }
 
-	/** Returns the owner of the source UObject of this body instance owner. */
-	ENGINE_API virtual UObject* GetSourceObjectOwner() const override;
-
 	/** Returns the transform of this body instance owner. */
 	virtual FTransform GetPhysicsOwnerTransform() const override { return GetComponentTransform(); }
 
@@ -3212,26 +3205,6 @@ public:
 	/** Returns the body instance owner mesh material. */
 	ENGINE_API virtual UMaterialInterface* GetPhysicsMaterialBase() const override;
 
-	/** Whether this body instance owner is movable or not. On UPrimitiveComponents this checks the Mobility type property. */
-	ENGINE_API virtual bool IsPhysicsOwnerMovable() const override;
-	
-	/** Whether this body instance owner is simulating physics or not */
-	ENGINE_API virtual bool IsPhysicsOwnerSimulatingPhysics() const override;
-	
-	/** Gets the body instance owner velocity. Since this is a UPrimitiveComponent we will also check component velocity. */
-	ENGINE_API virtual FVector GetPhysicsOwnerVelocity() const override;
-	
-	/** Returns the attachment root of the body instance owner if it exists */
-	ENGINE_API virtual UObject* GetPhysicsOwnerAttachmentRoot() const override;
-	
-	/** Whether this body instance is world geometry or not */
-	ENGINE_API virtual bool IsPhysicsObjectWorldGeometry() const override;
-	
-	ENGINE_API virtual FTransform GetPhysicsOwnerSocketTransform(FName InSocketName) const override;
-	
-	/** Checks for a socket on the body instance owner */
-	ENGINE_API virtual bool DoesSocketExistOnPhysicsOwner(FName InSocketName) const override;
-	
 	//~ End IPhysicsBodyInstanceOwner Interface.
 
 	/** Wheter the component is relevant for first person */

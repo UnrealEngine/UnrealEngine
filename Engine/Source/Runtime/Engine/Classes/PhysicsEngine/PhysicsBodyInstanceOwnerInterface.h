@@ -65,17 +65,9 @@ public:
 	/** Returns the source UObject of this body instance owner. */
 	virtual UObject* GetSourceObject() const = 0;
 
-	/** Returns the owner of the source object for the body instance */
-	virtual UObject* GetSourceObjectOwner() const = 0;
-	
 	/** Returns the transform of this body instance owner. */
 	virtual FTransform GetPhysicsOwnerTransform() const = 0;
 
-	/** 
-	 * Get world-space socket transform of the socket matching InSocketName. 
-	 */
-	virtual FTransform GetPhysicsOwnerSocketTransform(FName InSocketName) const = 0;
-	
 	/** Returns the channel that the body instance owner belongs to. */
 	virtual ECollisionChannel GetCollisionObjectType() const = 0;
 
@@ -88,29 +80,8 @@ public:
 	/** Gets the response type given a specific channel. */
 	virtual ECollisionResponse GetCollisionResponseToChannel(ECollisionChannel Channel) const = 0;
 
-	/** Returns the slope override struct for this physics body instance. */
-	virtual const struct FWalkableSlopeOverride& GetWalkableSlopeOverride() const = 0;
-	
 	/** Returns a physics object corresponding to the specified Id. */
 	virtual Chaos::FPhysicsObject* GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const = 0;
-
-	/** Returns true if the body instance owner is movable */
-	virtual bool IsPhysicsOwnerMovable() const = 0;
-	
-	/** Returns true if the body instance owner simulating physics */
-	virtual bool IsPhysicsOwnerSimulatingPhysics() const = 0;
-
-	/** Returns velocity of body instance owner. It is often the velocity of the body instance unless overriden by another system like movement */
-	virtual FVector GetPhysicsOwnerVelocity() const = 0;
-
-	/** Get the attachment root of the body instance owner object */
-	virtual UObject* GetPhysicsOwnerAttachmentRoot() const = 0;
-	
-	/** Returns true if this body instance should be considered world geometry */
-	virtual bool IsPhysicsObjectWorldGeometry() const = 0;
-	
-	/** Checks if a socket of the name passed in exists on the object owning the body instance */
-	virtual bool DoesSocketExistOnPhysicsOwner(FName InSocketName) const = 0;
 
 	/** Returns all physics objects associated to the physics body instance owner. */
 	virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const = 0;

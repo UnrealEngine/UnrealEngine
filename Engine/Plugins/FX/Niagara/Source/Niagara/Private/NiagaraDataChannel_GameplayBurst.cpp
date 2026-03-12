@@ -186,13 +186,11 @@ bool FNDCGameplayBurstAttachmentSettings::UseAttachedPathForComponent(const USce
 	//Check the owners speed to check to auto attach to moving components/actors.
 	if (SpeedThreshold >= 0.0f)
 	{
-		const UPrimitiveComponent* ConstPrimComp = Cast<const UPrimitiveComponent>(Component);
-		UPrimitiveComponent* PrimComp = const_cast<UPrimitiveComponent*>(ConstPrimComp);
-		const FMovementBaseInterfaceData MovementBaseData(PrimComp);
+		const UPrimitiveComponent* PrimComp = Cast<const UPrimitiveComponent>(Component);
 		//If the searching component is not a Niagara component then we can bail out immediately for static objects without ever searching our PerComponentData map.
-		if (MovementBaseUtility::IsDynamicBase(&MovementBaseData))
+		if (MovementBaseUtility::IsDynamicBase(PrimComp))
 		{
-			FVector BaseVel = MovementBaseUtility::GetMovementBaseVelocity(&MovementBaseData, NAME_None);
+			FVector BaseVel = MovementBaseUtility::GetMovementBaseVelocity(PrimComp, NAME_None);
 			if (BaseVel.SquaredLength() >= (SpeedThreshold * SpeedThreshold))
 			{
 				return true;
@@ -203,10 +201,9 @@ bool FNDCGameplayBurstAttachmentSettings::UseAttachedPathForComponent(const USce
 		if (AttachParent)
 		{
 			// Check the attached parent for movement.
-			if (UPrimitiveComponent* PrimitiveComponentBase = Cast<UPrimitiveComponent>(AttachParent->GetRootComponent()))
+			if (const UPrimitiveComponent* PrimitiveComponentBase = Cast<const UPrimitiveComponent>(AttachParent->GetRootComponent()))
 			{
-				const FMovementBaseInterfaceData AttachParentMovementBaseData(PrimitiveComponentBase);
-				FVector BaseVel = MovementBaseUtility::GetMovementBaseVelocity(&AttachParentMovementBaseData, NAME_None);
+				FVector BaseVel = MovementBaseUtility::GetMovementBaseVelocity(PrimitiveComponentBase, NAME_None);
 				if (BaseVel.SquaredLength() >= (SpeedThreshold * SpeedThreshold))
 				{
 					return true;

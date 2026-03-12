@@ -1621,16 +1621,6 @@ Chaos::FPhysicsObjectId UPrimitiveComponent::GetIdFromGTParticle(Chaos::FGeometr
 	return 0;
 }
 
-IPhysicsBodyInstanceOwner* UPrimitiveComponent::ResolvePhysicsBodyInstanceOwner(Chaos::FConstPhysicsObjectHandle PhysicsObject)
-{
-	return this;
-}
-
-UObject* UPrimitiveComponent::GetSourceObjectOwner() const
-{
-	return GetOwner();
-}
-
 UPhysicalMaterial* UPrimitiveComponent::GetPhysicsMaterialOverride() const
 {
 	return BodyInstance.GetPhysMaterialOverride();
@@ -1639,49 +1629,6 @@ UPhysicalMaterial* UPrimitiveComponent::GetPhysicsMaterialOverride() const
 UMaterialInterface* UPrimitiveComponent::GetPhysicsMaterialBase() const
 {
 	return IsA<UMeshComponent>() ? GetMaterial(0) : nullptr;
-}
-
-bool UPrimitiveComponent::IsPhysicsOwnerMovable() const
-{
-	return Mobility == EComponentMobility::Movable;
-}
-
-bool UPrimitiveComponent::IsPhysicsOwnerSimulatingPhysics() const
-{
-	bool bBaseIsSimulatingPhysics = false;
-	const USceneComponent* AttachParentComponent = this;
-	while (!bBaseIsSimulatingPhysics && AttachParentComponent)
-	{
-		bBaseIsSimulatingPhysics = AttachParentComponent->IsSimulatingPhysics();
-		AttachParentComponent = AttachParentComponent->GetAttachParent();
-	}
-	
-	return bBaseIsSimulatingPhysics;
-}
-
-FVector UPrimitiveComponent::GetPhysicsOwnerVelocity() const
-{
-	return GetComponentVelocity();
-}
-
-UObject* UPrimitiveComponent::GetPhysicsOwnerAttachmentRoot() const
-{
-	return GetAttachmentRoot();
-}
-
-bool UPrimitiveComponent::IsPhysicsObjectWorldGeometry() const
-{
-	return IsWorldGeometry();
-}
-
-FTransform UPrimitiveComponent::GetPhysicsOwnerSocketTransform(FName InSocketName) const
-{
-	return GetSocketTransform(InSocketName);
-}
-
-bool UPrimitiveComponent::DoesSocketExistOnPhysicsOwner(FName InSocketName) const
-{
-	return DoesSocketExist(InSocketName);
 }
 
 #undef LOCTEXT_NAMESPACE
