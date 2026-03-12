@@ -24,15 +24,7 @@ namespace Audio
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		AUDIOCHANNELAGNOSTICCORE_API static bool ChannelIdToShortMixerChannels(const TArray<FName>& InIds, TArray<ESpeakerShortNames>& OutShortNames);
 				
-		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")		
 		static AUDIOCHANNELAGNOSTICCORE_API void Interleave(const FChannelAgnosticType& In, TArrayView<float> Out);
-
-		/**
-		 * Finds a discrete channel type family matching the given number of channels,
-		 * using the standard AudioMixer channel layouts.
-		 * @return Discrete channel type family, or null if no match found.
-		 */
-		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		AUDIOCHANNELAGNOSTICCORE_API static TSharedPtr<const FDiscreteChannelTypeFamily> FindDiscreteFormatFromNumChannels(const int32 InNumChannels);
 	};
 }
