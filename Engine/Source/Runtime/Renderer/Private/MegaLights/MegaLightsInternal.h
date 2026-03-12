@@ -229,7 +229,8 @@ namespace MegaLights
 		const FVolumeLightSampleParameters* VolumeLightSampleParameters,
 		const FTraceStats* VolumeTraceStats,
 		EMegaLightsInput InputType,
-		bool bDebug
+		bool bDebug,
+		ERDGPassFlags ComputePassFlags
 	);
 
 	FTraceStats RayTraceVolumeLightSamples(
@@ -390,25 +391,27 @@ public:
 	void RayTrace(
 		const FVirtualShadowMapArray& VirtualShadowMapArray,
 		const FBoxSphereBounds& FirstPersonWorldSpaceRepresentationViewBounds,
-		uint32 ShadingPassIndex);
+		uint32 ShadingPassIndex,
+		ERDGPassFlags ComputePassFlags);
 
 	void VolumeRayTrace(ERDGPassFlags ComputePassFlags);
 
 	void Resolve(
 		FRDGTextureRef OutputColorTarget,
 		FMegaLightsVolume* MegaLightsVolume,
-		uint32 ShadingPassIndex);
+		uint32 ShadingPassIndex,
+		ERDGPassFlags ComputePassFlags);
 
 	FMegaLightsVolume VolumeResolve(ERDGPassFlags ComputePassFlags);
 
-	void DenoiseLighting(FRDGTextureRef OutputColorTarget);
+	void DenoiseLighting(FRDGTextureRef OutputColorTarget, ERDGPassFlags ComputePassFlags);
 
 	bool HasValidLightSamplingCostEstimate() const;
 	void Visualize(FScreenPassTexture Output, int32 VisualizeMode, int32 VisualizeTileIndex, uint32 NumOverviewTilesPerRow);
 	void VisualizeLightComplexity(const FScreenPassRenderTarget& OutputSceneColor, const FScreenPassTexture& InputSceneColor);
 
-	void DispatchDebugTileClassificationPasses();
-	void DispatchVisualizeLightsPasses();
+	void DispatchDebugTileClassificationPasses(ERDGPassFlags ComputePassFlags);
+	void DispatchVisualizeLightsPasses(ERDGPassFlags ComputePassFlags);
 
 	bool AreSamplesGenerated() const
 	{

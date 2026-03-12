@@ -329,7 +329,7 @@ class FDenoiserSpatialCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FDenoiserSpatialCS, "/Engine/Private/MegaLights/MegaLightsDenoiserSpatial.usf", "DenoiserSpatialCS", SF_Compute);
 
-void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
+void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget, ERDGPassFlags ComputePassFlags)
 {
 	// Demodulated lighting components with second luminance moments stored in alpha channel for temporal variance tracking
 	// This will be passed to the next frame
@@ -410,6 +410,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("ClearTemporalAccumulation"),
+				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
 				TileIndirectArgs,
@@ -457,6 +458,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("Temporal Filter"),
+				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
 				GroupCount);
@@ -498,6 +500,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("Spatial Filter"),
+			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			GroupCount);

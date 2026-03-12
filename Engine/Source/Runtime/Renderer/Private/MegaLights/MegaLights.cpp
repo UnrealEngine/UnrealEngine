@@ -1562,7 +1562,11 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsParameters.ViewUniformBuffer = View.ViewUniformBuffer;
 		MegaLightsParameters.Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 		MegaLightsParameters.SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
-		MegaLightsParameters.SceneTexturesStruct = SceneTextures.UniformBuffer;
+		MegaLightsParameters.SceneTexturesStruct = CreateSceneTextureUniformBuffer(
+			GraphBuilder,
+			&SceneTextures,
+			View.GetFeatureLevel(),
+			ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::GBuffers);
 		MegaLightsParameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		MegaLightsParameters.HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
 		MegaLightsParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
@@ -1764,7 +1768,11 @@ void FMegaLightsViewContext::SetupStageTwo(
 	const FFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBufferParameters = GetFrontLayerTranslucencyGBufferParameters(FrontLayerTranslucencyData ? *FrontLayerTranslucencyData : FFrontLayerTranslucencyData());
 
 	MegaLightsParameters.SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
-	MegaLightsParameters.SceneTexturesStruct = SceneTextures.UniformBuffer;
+	MegaLightsParameters.SceneTexturesStruct = CreateSceneTextureUniformBuffer(
+		GraphBuilder,
+		&SceneTextures,
+		View.GetFeatureLevel(),
+		ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::GBuffers);
 	MegaLightsParameters.HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
 	MegaLightsParameters.LightingChannelParameters = GetSceneLightingChannelParameters(GraphBuilder, View, LightingChannelsTexture);
 
@@ -1958,7 +1966,8 @@ void FMegaLightsViewContext::MarkVSMPages(
 void FMegaLightsViewContext::RayTrace(
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	const FBoxSphereBounds& FirstPersonWorldSpaceRepresentationBounds,
-	uint32 ShadingPassIndex)
+	uint32 ShadingPassIndex,
+	ERDGPassFlags ComputePassFlags)
 {
 	const bool bDebugPass = (bDebug || MegaLights::IsVisualizeRaysEnabled()) && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, View.GetShaderPlatform());
 	const bool bTraceVolumeRays = !bVolumeRaysTraced || ShadingPassIndex > 0;
@@ -1990,7 +1999,8 @@ void FMegaLightsViewContext::RayTrace(
 		bTraceVolumeRays ? &VolumeLightSampleParameters : nullptr,
 		bTraceVolumeRays ? nullptr : &VolumeTraceStats,
 		InputType,
-		bDebugPass
+		bDebugPass,
+		ComputePassFlags
 	);
 
 	bVolumeRaysTraced = true;
@@ -2275,7 +2285,8 @@ static void RenderMegaLightsViewContext(
 	const FBoxSphereBounds& FirstPersonWorldSpaceRepresentationBounds,
 	FRDGTextureRef LightingChannelsTexture,
 	FMegaLightsVolume* MegaLightsVolume,
-	FRDGTextureRef OutputColorTarget)
+	FRDGTextureRef OutputColorTarget,
+	ERDGPassFlags ComputePassFlags)
 {
 	check(ViewContext.AreSamplesGenerated());
 
@@ -2288,28 +2299,30 @@ static void RenderMegaLightsViewContext(
 		// We've already generated sample 0 separately, but following passes need new samples
 		if (ShadingPassIndex > 0)
 		{
-			ViewContext.TileClassificationMark(ShadingPassIndex, ERDGPassFlags::Compute);
+			ViewContext.TileClassificationMark(ShadingPassIndex, ComputePassFlags);
 
-			ViewContext.GenerateSamples(LightingChannelsTexture, ShadingPassIndex, ERDGPassFlags::Compute);
+			ViewContext.GenerateSamples(LightingChannelsTexture, ShadingPassIndex, ComputePassFlags);
 
-			ViewContext.GenerateVolumeSamples(ERDGPassFlags::Compute);
+			ViewContext.GenerateVolumeSamples(ComputePassFlags);
 		}
 						
 		ViewContext.RayTrace(
 			VirtualShadowMapArray,
 			FirstPersonWorldSpaceRepresentationBounds,
-			ShadingPassIndex);
+			ShadingPassIndex,
+			ComputePassFlags);
 
 		ViewContext.Resolve(
 			OutputColorTarget,
 			MegaLightsVolume,
-			ShadingPassIndex);
+			ShadingPassIndex,
+			ComputePassFlags);
 	}
 
-	ViewContext.DispatchDebugTileClassificationPasses();
-	ViewContext.DispatchVisualizeLightsPasses();
+	ViewContext.DispatchDebugTileClassificationPasses(ComputePassFlags);
+	ViewContext.DispatchVisualizeLightsPasses(ComputePassFlags);
 
-	ViewContext.DenoiseLighting(OutputColorTarget);
+	ViewContext.DenoiseLighting(OutputColorTarget, ComputePassFlags);
 }
 
 void FDeferredShadingSceneRenderer::RenderMegaLights(
@@ -2348,7 +2361,8 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(
 				FirstPersonWorldSpaceRepresentationBounds,
 				LightingChannelsTexture,
 				&View.GetOwnMegaLightsVolume(),
-				SceneTextures.Color.Target);
+				SceneTextures.Color.Target,
+				ERDGPassFlags::Compute);
 		}
 
 		if (bHairStrands)
@@ -2362,7 +2376,8 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(
 				FirstPersonWorldSpaceRepresentationBounds,
 				LightingChannelsTexture, 
 				nullptr /*MegaLightsVolume*/, 
-				View.HairStrandsViewData.VisibilityData.SampleLightingTexture);
+				View.HairStrandsViewData.VisibilityData.SampleLightingTexture,
+				ERDGPassFlags::Compute);
 		}
 	}
 }
@@ -2408,7 +2423,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
 
 		ViewContextFrontLayerTranslucency.SetupStageTwo(nullptr, LumenFrameTemporaries, ComputePassFlags);
 
-		ViewContextFrontLayerTranslucency.GenerateSamples(nullptr, 0 /* ShadingPassIndex */, ComputePassFlags);
+		ViewContextFrontLayerTranslucency.GenerateSamples(nullptr, /* ShadingPassIndex */ 0, ComputePassFlags);
 
 		View.FrontLayerTranslucency.bDirectLightingEnabled = true;
 		View.FrontLayerTranslucency.DirectLighting = GraphBuilder.CreateTexture(ViewContextFrontLayerTranslucency.GetFrontLayerTranslucencyTextureDesc(), TEXT("MegaLightsFrontLayerTranslucency"));
@@ -2420,7 +2435,8 @@ void FDeferredShadingSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
 			FirstPersonWorldSpaceRepresentationBounds,
 			nullptr,
 			nullptr /*MegaLightsVolume*/,
-			View.FrontLayerTranslucency.DirectLighting);
+			View.FrontLayerTranslucency.DirectLighting,
+			ComputePassFlags);
 	}
 }
 

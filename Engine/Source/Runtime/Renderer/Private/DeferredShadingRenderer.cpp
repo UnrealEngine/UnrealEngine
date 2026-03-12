@@ -3319,6 +3319,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		GraphBuilder.FlushSetupQueue();
 
+		TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
+
 		if (bRenderDeferredLighting)
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, RenderDeferredLighting, "RenderDeferredLighting");
@@ -3326,8 +3328,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_Lighting);
 			SCOPED_NAMED_EVENT(RenderLighting, FColor::Emerald);
-
-			TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
 
 			RenderDiffuseIndirectAndAmbientOcclusion(
 				GraphBuilder,
@@ -3379,6 +3379,43 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}
 
 			RenderTranslucencyLightingVolume(GraphBuilder, TranslucencyLightingVolumeTextures, SortedLightSet);
+		}
+
+		const bool bShouldRenderTranslucency = !bHasRayTracedOverlay && ShouldRenderTranslucency();
+
+		// Union of all translucency view render flags.
+		ETranslucencyView TranslucencyViewsToRender = bShouldRenderTranslucency ? GetTranslucencyViews(Views) : ETranslucencyView::None;
+
+		FFrontLayerTranslucencyData FrontLayerTranslucencyData;
+		if (!bHasRayTracedOverlay && TranslucencyViewsToRender != ETranslucencyView::None)
+		{
+			RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderTranslucency);
+			SCOPED_NAMED_EVENT(RenderTranslucency, FColor::Emerald);
+			SCOPE_CYCLE_COUNTER(STAT_TranslucencyDrawTime);
+
+			RDG_EVENT_SCOPE(GraphBuilder, "FrontLayerTranslucency");
+
+			// Lumen / MegaLights / VSM translucency front layer
+			FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, MegaLightsContext, false /*VSM page marking*/);
+
+			if (FrontLayerTranslucencyData.IsValid())
+			{
+				StochasticLightingFrontLayerTranslucencyTileClassificationMark(GraphBuilder, SceneTextures, FrontLayerTranslucencyData, ERDGPassFlags::AsyncCompute);
+			}
+
+			if (MegaLightsContext.IsValid())
+			{
+				RenderMegaLightsFrontLayerTranslucency(GraphBuilder, MegaLightsContext, LumenFrameTemporaries, FrontLayerTranslucencyData, ERDGPassFlags::AsyncCompute);
+			}
+		}
+
+		if (bRenderDeferredLighting)
+		{
+			RDG_EVENT_SCOPE_STAT(GraphBuilder, RenderDeferredLighting, "RenderDeferredLighting");
+			RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderLighting);
+
+			SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_Lighting);
+			SCOPED_NAMED_EVENT(RenderLighting, FColor::Emerald);
 
 			// Do DiffuseIndirectComposite after Lights so that async Lumen work can overlap
 			RenderDiffuseIndirectAndAmbientOcclusion(
@@ -3482,11 +3519,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				}
 			}
 		}
-
-		const bool bShouldRenderTranslucency = !bHasRayTracedOverlay && ShouldRenderTranslucency();
-
-		// Union of all translucency view render flags.
-		ETranslucencyView TranslucencyViewsToRender = bShouldRenderTranslucency ? GetTranslucencyViews(Views) : ETranslucencyView::None;
 
 		FTranslucencyPassResourcesMap TranslucencyResourceMap(Views.Num());
 
@@ -3659,7 +3691,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		// Draw translucency.
 		FRDGTextureMSAA TranslucencySharedDepthTexture;
-		FFrontLayerTranslucencyData FrontLayerTranslucencyData;
 		if (!bHasRayTracedOverlay && TranslucencyViewsToRender != ETranslucencyView::None)
 		{
 			RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderTranslucency);
@@ -3670,19 +3701,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			// Raytracing doesn't need the distortion effect.
 			const bool bShouldRenderDistortion = TranslucencyViewsToRender != ETranslucencyView::RayTracing && ShouldRenderDistortion();
-
-			// Lumen / MegaLights / VSM translucency front layer
-			FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, MegaLightsContext, false /*VSM page marking*/);
-
-			if (FrontLayerTranslucencyData.IsValid())
-			{
-				StochasticLightingFrontLayerTranslucencyTileClassificationMark(GraphBuilder, SceneTextures, FrontLayerTranslucencyData, ERDGPassFlags::Compute);
-			}
-
-			if (MegaLightsContext.IsValid())
-			{
-				RenderMegaLightsFrontLayerTranslucency(GraphBuilder, MegaLightsContext, LumenFrameTemporaries, FrontLayerTranslucencyData, ERDGPassFlags::Compute);
-			}
 
 #if RHI_RAYTRACING
 			if (EnumHasAnyFlags(TranslucencyViewsToRender, ETranslucencyView::RayTracing))

@@ -940,9 +940,9 @@ FMegaLightsVolume FMegaLightsViewContext::ShadeVolumeLightSamples(uint32 Shading
 void FMegaLightsViewContext::Resolve(
 	FRDGTextureRef OutputColorTarget,
 	FMegaLightsVolume* MegaLightsVolume,
-	uint32 ShadingPassIndex)
+	uint32 ShadingPassIndex,
+	ERDGPassFlags ComputePassFlags)
 {
-	ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute;
 	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, View.GetShaderPlatform());
 	const bool bResolveVolumeLighting = MegaLightsVolume != nullptr && (!bVolumeLightingResolved || ShadingPassIndex > 0);
 

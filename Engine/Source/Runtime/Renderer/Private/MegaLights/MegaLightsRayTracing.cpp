@@ -1850,10 +1850,10 @@ void MegaLights::RayTraceLightSamples(
 	const FVolumeLightSampleParameters* VolumeLightSampleParameters,
 	const FTraceStats* VolumeTraceStats,
 	EMegaLightsInput InputType,
-	bool bDebug)
+	bool bDebug,
+	ERDGPassFlags ComputePassFlags)
 {
 	const bool bTraceStats = CVarMegaLightsDebugTraceStats.GetValueOnRenderThread();
-	ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute;
 
 	const FScene* Scene = static_cast<const FScene*>(ViewFamily.Scene);
 #if RHI_RAYTRACING
@@ -2039,7 +2039,7 @@ void MegaLights::RayTraceLightSamples(
 						PassParameters,
 						CompactedTraceParameters.IndirectArgs,
 						(int32)MegaLights::ECompactedTraceIndirectArgs::NumTracesDiv32,
-						ERDGPassFlags::Compute);
+						ComputePassFlags);
 				}
 				else
 				{
@@ -2052,7 +2052,7 @@ void MegaLights::RayTraceLightSamples(
 						PassParameters->CompactedTraceParameters.IndirectArgs,
 						(int32)MegaLights::ECompactedTraceIndirectArgs::NumTraces,
 						/*bUseMinimalPayload*/ MaterialMode != EMaterialMode::AHS,
-						ERDGPassFlags::Compute);
+						ComputePassFlags);
 				}
 			}
 

@@ -586,7 +586,7 @@ static void ProcessDumpLightDataReadback(TConstArrayView<uint8> FrozenLightData,
 	UE_LOG(LogRenderer, Log, TEXT("%s"), *DumpOutputStr);
 }
 
-void FMegaLightsViewContext::DispatchDebugTileClassificationPasses()
+void FMegaLightsViewContext::DispatchDebugTileClassificationPasses(ERDGPassFlags ComputePassFlags)
 {
 	if (DebugTileClassificationMode != 0 && ((DebugTileClassificationMode - 1) / 2) == (uint32)InputType)
 	{
@@ -605,13 +605,14 @@ void FMegaLightsViewContext::DispatchDebugTileClassificationPasses()
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("Debug"),
+			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			GroupCount);
 	}
 }
 
-void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
+void FMegaLightsViewContext::DispatchVisualizeLightsPasses(ERDGPassFlags ComputePassFlags)
 {
 	if (VisualizeLightComplexityTarget != EMegaLightsDebugTarget::None && View.ForwardLightingResources.ForwardLightUniformParameters)
 	{
@@ -769,6 +770,7 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("SortLightsForDisplay"),
+				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
 				FIntVector(1, 1, 1));
@@ -793,6 +795,7 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("IntersectDisplayedLights"),
+				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
 				FIntVector(1, 1, 1));
@@ -822,6 +825,7 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("DisplayLights"),
+				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
 				FIntVector(1, 1, 1));
@@ -841,6 +845,7 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("EstimateLightSamplingCost"),
+				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
 				FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FMegaLightsEstimateLightSamplingCostCS::GetGroupSize()));
