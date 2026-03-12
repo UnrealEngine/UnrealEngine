@@ -40,10 +40,24 @@ namespace uba
 			FileInfo& info = insres.first->second;
 			if (!insres.second)
 			{
-				if (info.name && IsMemoryHandle(info.name) && !mappedFileName.Equals(info.name, false)) // Mapped file has been re-mapped.
+				if (!info.name)
+					continue;
+				if (IsMemoryHandle(info.name) && !mappedFileName.Equals(info.name, false)) // Mapped file has been re-mapped.
 				{
-					UBA_ASSERTF(!info.memoryFile, TC("Mapped file %s has changed mapping (%s to %s) while being in use"), info.originalName, info.name, mappedFileName.data);
-					info.name = m_memoryBlock.Strdup(mappedFileName).data;
+					if (!IsMemoryHandle(mappedFileName.data))
+					{
+						info.name = m_memoryBlock.Strdup(mappedFileName).data;
+						info.size = size;
+						//UBA_ASSERT(!info.isFileMap);
+						info.isFileMap = false;
+					}
+					else
+					{
+						UBA_ASSERTF(!info.memoryFile, TC("Mapped file %s has changed mapping (%s to %s) while being in use"), info.originalName, info.name, mappedFileName.data);
+						info.name = m_memoryBlock.Strdup(mappedFileName).data;
+						UBA_ASSERTF(size != InvalidValue, TC("File mapping of %s (%s)"), info.name, mappedFileName.data);
+						info.size = size;
+					}
 				}
 				continue;
 			}
