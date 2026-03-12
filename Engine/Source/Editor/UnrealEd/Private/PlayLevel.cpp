@@ -367,6 +367,12 @@ void UEditorEngine::EndPlayMap()
 		}
 	}
 
+	// We perform subsystem cleanup before removing the world contexts
+	for (const FName& OnlineIdentifier : OnlineIdentifiers)
+	{
+		UOnlineEngineInterface::Get()->PIEEndCleanup(OnlineIdentifier);	
+	}
+
 	// Only remove from list after all PIE worlds have been torn down, to prevent callbacks from trying to access removed worldcontexts
 	for (int32 WorldIdx = WorldList.Num() - 1; WorldIdx >= 0; --WorldIdx)
 	{

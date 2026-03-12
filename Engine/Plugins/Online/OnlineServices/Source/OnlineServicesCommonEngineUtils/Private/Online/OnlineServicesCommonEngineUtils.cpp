@@ -17,9 +17,12 @@ UWorld* GetWorldForOnline(FName InstanceName)
 #if WITH_EDITOR
 	if (InstanceName.ToString() != LexToString(UE::Online::EOnlineServices::Default) && InstanceName != NAME_None)
 	{
-		FWorldContext& WorldContext = GEngine->GetWorldContextFromHandleChecked(InstanceName);
-		check(WorldContext.WorldType == EWorldType::Game || WorldContext.WorldType == EWorldType::PIE);
-		World = WorldContext.World();
+		// The world context is not guaranteed to always be valid (e.g: PIE teardown)
+		if (const FWorldContext* WorldContext = GEngine->GetWorldContextFromHandle(InstanceName))
+		{
+			check(WorldContext->WorldType == EWorldType::Game || WorldContext->WorldType == EWorldType::PIE);
+			World = WorldContext->World();
+		}
 	}
 	else
 #endif
