@@ -60,7 +60,8 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FSpecularProfileCopyCS, FGlobalShader);
 
 	class FProcedural : SHADER_PERMUTATION_BOOL("PERMUTATION_PROCEDURAL");
-	using FPermutationDomain = TShaderPermutationDomain<FProcedural>;
+	class FComponentCount : SHADER_PERMUTATION_SPARSE_INT("PERMUTATION_COMPONENT_COUNT", 3, 4);
+	using FPermutationDomain = TShaderPermutationDomain<FProcedural, FComponentCount>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_TEXTURE(Texture2D, SourceTexture)
@@ -96,7 +97,8 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FSpecularProfileConvolveCS, FGlobalShader);
 
 	class FReadWriteOnArray : SHADER_PERMUTATION_BOOL("PERMUTATION_READ_WRITE_ON_ARRAY");
-	using FPermutationDomain = TShaderPermutationDomain<FReadWriteOnArray>;
+	class FComponentCount : SHADER_PERMUTATION_SPARSE_INT("PERMUTATION_COMPONENT_COUNT", 3, 4);
+	using FPermutationDomain = TShaderPermutationDomain<FReadWriteOnArray, FComponentCount>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, SampleCount)
@@ -109,7 +111,12 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsSpecularProfileSupport(Parameters.Platform);
+		if (IsSpecularProfileSupport(Parameters.Platform))
+		{
+			const FPermutationDomain PermutationVector(Parameters.PermutationId);
+			return !IsOpenGLPlatform(Parameters.Platform) || !PermutationVector.Get<FReadWriteOnArray>();
+		}
+		return false;
 	}
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -375,6 +382,8 @@ IPooledRenderTarget* FSpecularProfileTextureManager::GetAtlasTexture(FRDGBuilder
 			(bR11G11B10TypedLoadSupported ? PF_FloatR11G11B10 : PF_FloatRGBA) :
 			(bR11G11B10Supported ? PF_FloatR11G11B10 : PF_FloatRGBA);
 
+		const int32 ComponentCount = GPixelFormats[Format].NumComponents;
+
 		FPooledRenderTargetDesc Desc(FPooledRenderTargetDesc::Create2DArrayDesc(FIntPoint(Resolution, Resolution), Format, FClearValueBinding::None, TexCreate_None, TexCreate_UAV | TexCreate_ShaderResource, false, LayerCount * SUBSTRATE_SPECULAR_PROFILE_ENTRY_COUNT));
 		GRenderTargetPool.FindFreeElement(RHICmdList, Desc, GSpecularProfileTextureAtlas, TEXT("SpecularProfileTexture"));
 		const auto GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
@@ -432,6 +441,7 @@ IPooledRenderTarget* FSpecularProfileTextureManager::GetAtlasTexture(FRDGBuilder
 
 			FSpecularProfileCopyCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FSpecularProfileCopyCS::FProcedural>(Data.IsProcedural());
+			PermutationVector.Set<FSpecularProfileCopyCS::FComponentCount>(ComponentCount);
 			TShaderMapRef<FSpecularProfileCopyCS> Shader(GlobalShaderMap, PermutationVector);
 			FComputeShaderUtils::AddPass(GraphBuilder, 
 				RDG_EVENT_NAME("SpecularProfile::CopyTexture"), 
@@ -472,6 +482,7 @@ IPooledRenderTarget* FSpecularProfileTextureManager::GetAtlasTexture(FRDGBuilder
 
 			FSpecularProfileConvolveCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FSpecularProfileConvolveCS::FReadWriteOnArray>(PassParameters->SourceTexture == nullptr);
+			PermutationVector.Set<FSpecularProfileConvolveCS::FComponentCount>(ComponentCount);
 			TShaderMapRef<FSpecularProfileConvolveCS> Shader(GlobalShaderMap, PermutationVector);
 			FComputeShaderUtils::AddPass(GraphBuilder, 
 				RDG_EVENT_NAME("SpecularProfile::Convolve"), 
