@@ -6,6 +6,7 @@
 #include "Algo/RemoveIf.h"
 #include "CoreGlobals.h"
 #include "HAL/FileManager.h"
+#include "Math/GuardedInt.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackagePath.h"
 #include "Misc/PackageSegment.h"
@@ -563,7 +564,8 @@ bool FPackageTrailer::TryLoad(FArchive& Ar)
 	Ar << Header.PayloadsDataLength;
 
 	// The header and the payloads should not exceed the remaining data in the archive
-	if (PackageTrailerOffset + Header.HeaderLength + Header.PayloadsDataLength > (uint64)Ar.TotalSize())
+	const FGuardedInt64 FinalTrailerBytePos = FGuardedInt64(PackageTrailerOffset) + Header.HeaderLength + FGuardedInt64(Header.PayloadsDataLength);
+	if (FinalTrailerBytePos.InvalidOrGreaterThan(Ar.TotalSize()))
 	{
 		Ar.SetError();
 		return false;
