@@ -125,6 +125,7 @@
 	DETOURED_FUNCTION(VirtualAlloc) \
 	DETOURED_FUNCTION(GetQueuedCompletionStatusEx) \
 	DETOURED_FUNCTION(GetSecurityInfo) \
+	DETOURED_FUNCTION(PathSearchAndQualifyW) \
 	DETOURED_FUNCTIONS_KERNELBASE_DEBUG \
 
 #define DETOURED_FUNCTIONS_KERNEL32 \
@@ -257,6 +258,11 @@
 	DETOURED_FUNCTION(SetConsoleTextAttribute) \
 	DETOURED_FUNCTION(SetConsoleTitleW) \
 	DETOURED_FUNCTION(CreateConsoleScreenBuffer) \
+	DETOURED_FUNCTION(OpenProcess) \
+	DETOURED_FUNCTION(AddVectoredExceptionHandler) \
+	DETOURED_FUNCTION(RemoveVectoredExceptionHandler) \
+	DETOURED_FUNCTION(RaiseFailFastException) \
+	DETOURED_FUNCTION(SetErrorMode) \
 	DETOURED_FUNCTION(CreateProcessAsUserW) \
 	DETOURED_FUNCTION(SetConsoleCtrlHandler) \
 	DETOURED_FUNCTION(GetConsoleOutputCP) \
@@ -269,8 +275,6 @@
 	DETOURED_FUNCTION(GetFileAttributesA) \
 	DETOURED_FUNCTION(GetFileAttributesExA) \
 	DETOURED_FUNCTION_X64(LoadLibraryW) \
-	DETOURED_FUNCTION(SetDllDirectoryW) \
-	DETOURED_FUNCTION(GetDllDirectoryW) \
 	DETOURED_FUNCTION(GetModuleBaseNameA) \
 	DETOURED_FUNCTION(GetModuleBaseNameW) \
 	DETOURED_FUNCTION(SetUnhandledExceptionFilter) \
@@ -292,8 +296,12 @@
 	DETOURED_FUNCTION(GetEnvironmentVariableW) \
 	DETOURED_FUNCTION(GetEnvironmentVariableA) \
 	DETOURED_FUNCTION(GetEnvironmentStringsW) \
+	DETOURED_FUNCTION(GetTempPathW) \
 	DETOURED_FUNCTION(ExpandEnvironmentStringsW) \
+	DETOURED_FUNCTION(FindFirstFileNameW) \
 	DETOURED_FUNCTION(GetTempFileNameW) \
+	DETOURED_FUNCTION(GetTempPathA) \
+	DETOURED_FUNCTION(GetTempFileNameA) \
 	DETOURED_FUNCTION(CreateDirectoryExW) \
 	DETOURED_FUNCTION(CreateEventW) \
 	DETOURED_FUNCTION(CreateEventExW) \
@@ -313,23 +321,18 @@
 	DETOURED_FUNCTION(GetNamedPipeHandleStateW) \
 	DETOURED_FUNCTION(GetNamedPipeServerProcessId) \
 	DETOURED_FUNCTION(GetNamedPipeServerSessionId) \
-	DETOURED_FUNCTION(DecryptFileW) \
-	DETOURED_FUNCTION(DecryptFileA) \
-	DETOURED_FUNCTION(EncryptFileW) \
-	DETOURED_FUNCTION(EncryptFileA) \
-	DETOURED_FUNCTION(OpenEncryptedFileRawW) \
-	DETOURED_FUNCTION(OpenEncryptedFileRawA) \
 	DETOURED_FUNCTION(OpenFileById) \
 	DETOURED_FUNCTION(OpenFileMappingA) \
 	DETOURED_FUNCTION(GetMappedFileNameW) \
 	DETOURED_FUNCTION(IsProcessorFeaturePresent) \
 	DETOURED_FUNCTION(UnmapViewOfFile2) \
-	DETOURED_FUNCTION(GetComputerNameA) \
 	DETOURED_FUNCTION(GetModuleHandleW) \
 	DETOURED_FUNCTION(GetStartupInfoW) \
 	DETOURED_FUNCTION(GetSystemInfo) \
 	DETOURED_FUNCTION(GetSystemTimeAsFileTime) \
 	DETOURED_FUNCTION(GetLargePageMinimum) \
+	DETOURED_FUNCTION(UrlCreateFromPathW) \
+	DETOURED_FUNCTION(PathCreateFromUrlW) \
 	//DETOURED_FUNCTION(VirtualFree) \
 	//DETOURED_FUNCTION(BaseThreadInitThunk) \
 	//DETOURED_FUNCTION(VirtualAllocEx) \
@@ -339,6 +342,11 @@
 	//DETOURED_FUNCTION(CreateFileMappingNumaW)
 
 #define DETOURED_FUNCTIONS_KERNEL32_DEBUG \
+	DETOURED_FUNCTION(SetDllDirectoryW) \
+	DETOURED_FUNCTION(GetDllDirectoryW) \
+	DETOURED_FUNCTION(TerminateJobObject) \
+	DETOURED_FUNCTION(GetComputerNameA) \
+	DETOURED_FUNCTION(GetShortPathNameA) \
 
 #define DETOURED_FUNCTIONS_NTDLL_DEBUG \
 	DETOURED_FUNCTION(RtlAllocateHeap) \
@@ -378,6 +386,16 @@
 	//DETOURED_FUNCTION(_wsopen_s) \
 	//DETOURED_FUNCTION(_fileno)
 
+// Advapi32.dll
+/*
+DETOURED_FUNCTION(DecryptFileW) \
+DETOURED_FUNCTION(DecryptFileA) \
+DETOURED_FUNCTION(EncryptFileW) \
+DETOURED_FUNCTION(EncryptFileA) \
+DETOURED_FUNCTION(OpenEncryptedFileRawW) \
+DETOURED_FUNCTION(OpenEncryptedFileRawA) \
+*/
+
 #if UBA_USE_MIMALLOC
 #define DETOURED_FUNCTIONS_MEMORY_DEBUG \
 	DETOURED_FUNCTION(_aligned_msize) \
@@ -398,7 +416,6 @@ extern "C" {
 	using PALPC_PORT_ATTRIBUTES = void*;
 	using PALPC_MESSAGE_ATTRIBUTES = void*;
 	using PPORT_MESSAGE = void*;
-	enum FS_INFORMATION_CLASS {};
 	NTSTATUS NTAPI NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FsInformation, ULONG Length, FS_INFORMATION_CLASS FsInformationClass);
 	NTSTATUS NTAPI NtQueryFullAttributesFile(POBJECT_ATTRIBUTES ObjectAttributes, PVOID Attributes);
 	NTSTATUS NTAPI NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation, ULONG Length, FILE_INFORMATION_CLASS FileInformationClass);

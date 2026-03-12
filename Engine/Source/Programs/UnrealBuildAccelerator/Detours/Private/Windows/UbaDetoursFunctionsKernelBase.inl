@@ -2,6 +2,15 @@
 
 #define UBA_ASSERT_ON_DETOURED_STD_PIPE 0 // Errors on clang on llvm-symbolizer.exe.. needs investigation
 
+static inline BOOL SetLastErrorFromNtStatus(NTSTATUS status)
+{
+	if (status)
+		SetLastError(RtlNtStatusToDosError(status));
+	else
+		SetLastError(ERROR_SUCCESS);
+	return status == 0;
+}
+
 DWORD Local_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWORD cchBuffer)
 {
 	SCOPED_WRITE_LOCK(g_longPathNameCacheLock, lock);
@@ -641,6 +650,16 @@ DWORD Detoured_GetSecurityInfo(HANDLE handle, SE_OBJECT_TYPE ObjectType, SECURIT
 
 	DEBUG_LOG_TRUE(L"GetSecurityInfo", L"");
 	return True_GetSecurityInfo(handle, ObjectType, SecurityInfo, ppsidOwner, ppsidGroup, ppDacl, ppSacl, ppSecurityDescriptor);
+}
+
+BOOL Detoured_PathSearchAndQualifyW(LPCWSTR pszPath, LPWSTR pszBuf, UINT cchBuf)
+{
+	FixPath2(pszPath, TStrlen(pszPath), g_virtualWorkingDir.data, g_virtualWorkingDir.count, pszBuf, cchBuf, nullptr);
+	DEBUG_LOG_DETOURED(L"PathSearchAndQualifyW", L"(%ls) -> %s (%s)", pszPath, ToString(true), pszBuf);
+	return true;
+	//BOOL res = True_PathSearchAndQualifyW(pszPath, pszBuf, cchBuf);
+	//DEBUG_LOG_TRUE(L"PathSearchAndQualifyW", L"(%ls) -> %s (%s)", pszPath, ToString(res), pszBuf);
+	//return res;
 }
 
 BOOL Detoured_InitializeSynchronizationBarrier(LPSYNCHRONIZATION_BARRIER lpBarrier, LONG lTotalThreads, LONG lSpinCount)
@@ -2893,7 +2912,8 @@ HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalNam
 				path = lastSlash + 1;
 		u64 pathLen = wcslen(path);
 		StringBuffer<512> tempBuf;
-		Rpc_GetFullFileName(path, pathLen, tempBuf, false);
+		if (g_runningRemote)
+			Rpc_GetFullFileName(path, pathLen, tempBuf, false);
 
 		if (HMODULE r = Recursive_LoadLibraryExW(ToView(path), importedModule.name, dwFlags, additionalLoads, visitedModules))
 			additionalLoads.push_back(r);
@@ -4136,11 +4156,25 @@ LPWCH Detoured_GetEnvironmentStringsW()
 	return res;
 }
 
+DWORD Detoured_GetTempPathW(DWORD nBufferLength, LPWSTR lpBuffer)
+{
+	DETOURED_CALL(GetTempPathW);
+	DWORD res = True_GetTempPathW(nBufferLength, lpBuffer);
+	DEBUG_LOG_TRUE(L"GetTempPathW", L"%s -> %u", lpBuffer, res);
+	return res;
+}
 DWORD Detoured_ExpandEnvironmentStringsW(LPCWSTR lpSrc, LPWSTR lpDst, DWORD nSize)
 {
 	DETOURED_CALL(ExpandEnvironmentStringsW);
 	DEBUG_LOG_TRUE(L"ExpandEnvironmentStringsW", L"%ls", lpSrc);
 	return True_ExpandEnvironmentStringsW(lpSrc, lpDst, nSize);
+}
+
+HANDLE Detoured_FindFirstFileNameW(LPCWSTR lpFileName, DWORD dwFlags, LPDWORD StringLength, PWSTR LinkName)
+{
+	DETOURED_CALL(FindFirstFileNameW);
+	DEBUG_LOG_TRUE(L"FindFirstFileNameW", L"%ls", lpFileName);
+	return True_FindFirstFileNameW(lpFileName, dwFlags, StringLength, LinkName);
 }
 
 UINT Detoured_GetTempFileNameW(LPCWSTR lpPathName, LPCWSTR lpPrefixString, UINT uUnique, LPTSTR lpTempFileName)
@@ -4150,6 +4184,28 @@ UINT Detoured_GetTempFileNameW(LPCWSTR lpPathName, LPCWSTR lpPrefixString, UINT 
 	return True_GetTempFileNameW(lpPathName, lpPrefixString, uUnique, lpTempFileName);
 }
 
+DWORD Detoured_GetShortPathNameA(LPCSTR lpszLongPath, LPSTR lpszShortPath, DWORD cchBuffer)
+{
+	DETOURED_CALL(GetShortPathNameA);
+	DWORD res = True_GetShortPathNameA(lpszLongPath, lpszShortPath, cchBuffer);
+	DEBUG_LOG_TRUE(L"GetShortPathNameA", L"%hs (%u) -> %u (%hs)", lpszLongPath, cchBuffer, res, res ? lpszShortPath : "error");
+	return res;
+}
+
+DWORD Detoured_GetTempPathA(DWORD nBufferLength, LPSTR lpBuffer)
+{
+	DETOURED_CALL(GetTempPathA);
+	DEBUG_LOG_TRUE(L"GetTempPathA", L"");
+	return True_GetTempPathA(nBufferLength, lpBuffer);
+}
+
+UINT Detoured_GetTempFileNameA(LPCSTR lpPathName, LPCSTR lpPrefixString, UINT uUnique, LPSTR lpTempFileName)
+{
+	DETOURED_CALL(GetTempFileNameA);
+	DEBUG_LOG_TRUE(L"GetTempFileNameA", L"");
+	return True_GetTempFileNameA(lpPathName, lpPrefixString, uUnique, lpTempFileName);
+}
+
 BOOL Detoured_CreateDirectoryExW(LPCWSTR lpTemplateDirectory, LPCWSTR lpNewDirectory, LPSECURITY_ATTRIBUTES lpSecurityAttributes)
 {
 	DETOURED_CALL(CreateDirectoryExW);
@@ -4157,6 +4213,7 @@ BOOL Detoured_CreateDirectoryExW(LPCWSTR lpTemplateDirectory, LPCWSTR lpNewDirec
 	return True_CreateDirectoryExW(lpTemplateDirectory, lpNewDirectory, lpSecurityAttributes);
 }
 
+/*
 BOOL Detoured_DecryptFileW(LPCWSTR lpFileName, DWORD dwReserved)
 {
 	DETOURED_CALL(DecryptFileW);
@@ -4198,7 +4255,7 @@ DWORD Detoured_OpenEncryptedFileRawA(LPCSTR lpFileName, ULONG ulFlags, PVOID* pv
 	DEBUG_LOG_TRUE(L"OpenEncryptedFileRawA", L"");
 	return True_OpenEncryptedFileRawA(lpFileName, ulFlags, pvContext);
 }
-
+*/
 HANDLE Detoured_OpenFileById(HANDLE hFile, LPFILE_ID_DESCRIPTOR lpFileID, DWORD dwDesiredAccess, DWORD dwShareMode, LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwFlags)
 {
 	DETOURED_CALL(OpenFileById);
@@ -4261,7 +4318,9 @@ BOOL Detoured_CreatePipe(PHANDLE hReadPipe, PHANDLE hWritePipe, LPSECURITY_ATTRI
 {
 	DETOURED_CALL(CreatePipe);
 	DEBUG_LOG_TRUE(L"CreatePipe", L"");
-	return True_CreatePipe(hReadPipe, hWritePipe, lpPipeAttributes, nSize);
+	bool res = True_CreatePipe(hReadPipe, hWritePipe, lpPipeAttributes, nSize);
+	DEBUG_LOG_TRUE(L"CreatePipe", L"(POST) %llu %llu -> %s", u64(*hReadPipe), u64(*hWritePipe), ToString(res));
+	return res;
 }
 
 
@@ -4510,6 +4569,43 @@ HANDLE Detoured_CreateConsoleScreenBuffer(DWORD dwDesiredAccess, DWORD dwShareMo
 	return True_CreateConsoleScreenBuffer(dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwFlags, lpScreenBufferData);
 }
 
+HANDLE Detoured_OpenProcess(DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dwProcessId)
+{
+	DETOURED_CALL(OpenProcess);
+	HANDLE h = True_OpenProcess(dwDesiredAccess, bInheritHandle, dwProcessId);
+	DEBUG_LOG_TRUE(L"OpenProcess", L"%u -> %llu", dwProcessId, u64(h));
+	return h;
+}
+
+PVOID Detoured_AddVectoredExceptionHandler(ULONG First, PVECTORED_EXCEPTION_HANDLER Handler)
+{
+	DEBUG_LOG_TRUE(L"AddVectoredExceptionHandler", L"");
+	return nullptr;
+}
+
+ULONG Detoured_RemoveVectoredExceptionHandler(PVOID Handle)
+{
+	DEBUG_LOG_TRUE(L"RemoveVectoredExceptionHandler", L"");
+	return 0;
+}
+
+VOID Detoured_RaiseFailFastException(PEXCEPTION_RECORD pExceptionRecord, PCONTEXT pContextRecord, DWORD dwFlags)
+{
+	DEBUG_LOG_TRUE(L"RaiseFailFastException", L"");
+	return True_RaiseFailFastException(pExceptionRecord, pContextRecord, dwFlags);
+}
+
+BOOL Detoured_TerminateJobObject(HANDLE hJob, UINT uExitCode)
+{
+	DEBUG_LOG_TRUE(L"TerminateJobObject", L"");
+	return True_TerminateJobObject(hJob, uExitCode);
+}
+
+UINT Detoured_SetErrorMode(UINT uMode)
+{
+	DEBUG_LOG_TRUE(L"SetErrorMode", L"%u", uMode);
+	return True_SetErrorMode(uMode);
+}
 BOOL Detoured_CreateProcessAsUserW(HANDLE hToken, LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
 	DETOURED_CALL(CreateProcessAsUserW);
@@ -4676,6 +4772,18 @@ BOOL Detoured_PathIsDirectoryEmptyW(LPCWSTR pszPath)
 	auto res = True_PathIsDirectoryEmptyW(pszPath);
 	DEBUG_LOG_TRUE(L"PathIsDirectoryEmptyW", L"(%ls) -> %u", pszPath, res);
 	return res;
+}
+
+void Detoured_UrlCreateFromPathW(PCWSTR pszPath, PWSTR pszUrl, DWORD* pcchUrl, DWORD dwFlags)
+{
+	DEBUG_LOG_TRUE(L"UrlCreateFromPathW", L"(%ls)", pszPath);
+	True_UrlCreateFromPathW(pszPath, pszUrl, pcchUrl, dwFlags);
+}
+
+void Detoured_PathCreateFromUrlW(PCWSTR pszUrl, PWSTR pszPath, DWORD* pcchPath, DWORD dwFlags)
+{
+	DEBUG_LOG_TRUE(L"PathCreateFromUrlW", L"(%ls)", pszUrl);
+	True_PathCreateFromUrlW(pszUrl, pszPath, pcchPath, dwFlags);
 }
 
 HRESULT Detoured_SHCreateStreamOnFileW(LPCWSTR pszFile, DWORD grfMode, IStream** ppstm)
