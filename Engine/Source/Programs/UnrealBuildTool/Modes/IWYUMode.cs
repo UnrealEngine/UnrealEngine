@@ -803,6 +803,13 @@ namespace UnrealBuildTool
 						bool isHeader = !isCpp && info.File.EndsWith(".h", StringComparison.Ordinal);
 						bool isGeneratedHeader = isHeader && (info.File.EndsWith(".generated.h", StringComparison.Ordinal) || info.File.EndsWith(".gen.h", StringComparison.Ordinal));
 
+						// Set Source on regular headers so they pass the Source != null check in IsValidForUpdate
+						// and get processed by UpdateFile. Generated headers intentionally keep Source null.
+						if (isHeader && !isGeneratedHeader)
+						{
+							info.Source = IWYUFile;
+						}
+
 						lock (Infos)
 						{
 							if (!Infos.TryAdd(info.File, info))
@@ -821,10 +828,7 @@ namespace UnrealBuildTool
 
 						if (isGeneratedHeader)
 						{
-							if (generatedHeaders == null)
-							{
-								generatedHeaders = new();
-							}
+							generatedHeaders ??= new();
 
 							generatedHeaders.Add(info);
 						}
@@ -1219,6 +1223,8 @@ namespace UnrealBuildTool
 			// If we have built .gen.cpp it means that it is not inlined in another cpp file
 			// And we need to promote the includes needed to the header since we can never modify the .gen.cpp file
 			Logger.LogInformation($"Transferring needed includes from .gen.cpp to owning file...");
+
+			// Safe to parallelize: each .gen.cpp resolves to a unique IncluderInfo
 			Parallel2.ForEach(GeneratedCppInfos, entry =>
 			{
 				IWYUInfo GeneratedCpp = entry.Item1;
@@ -2138,6 +2144,12 @@ namespace UnrealBuildTool
 						else
 						{
 							// Scan the already added includes to prevent additional adds.
+							int EndIndex = IndexOfDeprecateScope;
+							while (EndIndex < NewLines.Count && NewLines[EndIndex] != "#endif")
+							{
+								LinesRemoved.Remove(NewLines[EndIndex]);
+								EndIndex++;
+							}
 						}
 
 						NewLines.InsertRange(IndexOfDeprecateScope, LinesRemoved);
@@ -2202,24 +2214,23 @@ namespace UnrealBuildTool
 				return 0;
 			}
 
-			List<System.Diagnostics.Process> P4Processes = new();
+			List<Process> P4Processes = new();
 
-			Action<string> AddP4Process = (Arguments) =>
+			void AddP4Process(string Arguments)
 			{
-				System.Diagnostics.Process Process = new System.Diagnostics.Process();
-				System.Diagnostics.ProcessStartInfo StartInfo = new System.Diagnostics.ProcessStartInfo();
-				Process.StartInfo.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;
+				Process Process = new Process();
+				Process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
 				Process.StartInfo.CreateNoWindow = true;
 				Process.StartInfo.FileName = "p4.exe";
 				Process.StartInfo.Arguments = Arguments;
 				Process.Start();
 				P4Processes.Add(Process);
-			};
+			}
 
-			Func<bool> WaitForP4 = () =>
+			bool WaitForP4()
 			{
 				bool P4Success = true;
-				foreach (System.Diagnostics.Process P4Process in P4Processes)
+				foreach (Process P4Process in P4Processes)
 				{
 					P4Process.WaitForExit();
 					if (P4Process.ExitCode != 0)
@@ -2231,7 +2242,7 @@ namespace UnrealBuildTool
 				}
 				P4Processes.Clear();
 				return P4Success;
-			};
+			}
 
 			if (!bNoP4)
 			{
@@ -2472,7 +2483,7 @@ namespace UnrealBuildTool
 				return -1;
 			});
 
-			Func<long, string> PrettySize = (Size) =>
+			string PrettySize(long Size)
 			{
 				if (Size > 1024 * 1024)
 				{
@@ -2485,7 +2496,7 @@ namespace UnrealBuildTool
 				}
 
 				return Size + "b";
-			};
+			}
 
 			int PrintCount = 20;
 

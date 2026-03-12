@@ -92,6 +92,10 @@ namespace UnrealBuildTool
         /// <inheritdoc/>
         public override string NormalizeCommandLinePath(FileSystemReference Reference, CppRootPaths RootPath)
 		{
+			if (RootPath.GetVfsOverlayPath(Reference, out string? VfsPath))
+			{
+				return VfsPath;
+			}
 			return Reference.FullName.Replace('\\', '/');
 		}
 
@@ -254,7 +258,8 @@ namespace UnrealBuildTool
 			FileItem fileItem = base.GetCompileArguments_FileType(CompileEnvironment, SourceFile, OutputDir, Arguments, CompileAction, CompileResult);
 
 			Arguments.Add($"-Xiwyu --write_json_path=\"{fileItem.AbsolutePath.Replace('\\', '/')}\"");
-			if (SourceFile.HasExtension(".cpp"))
+			bool bIsHeaderCpp = SourceFile.HasExtension(".cpp") && SourceFile.Name.EndsWith(".h.cpp", StringComparison.Ordinal);
+			if (SourceFile.HasExtension(".cpp") && !bIsHeaderCpp)
 			{
 				if (CompileEnvironment.FileInlineSourceMap.TryGetValue(SourceFile, out HashSet<FileItem>? InlinedFiles))
 				{
@@ -277,7 +282,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				// We want to build header files first
+				// We want to build header files (and .h.cpp wrappers) first
 				CompileAction.bIsHighPriority = true;
 				Arguments.Add($"-Xiwyu --check_also=*/{SourceFile.Location.GetFileNameWithoutAnyExtensions()}.generated.h");
 			}

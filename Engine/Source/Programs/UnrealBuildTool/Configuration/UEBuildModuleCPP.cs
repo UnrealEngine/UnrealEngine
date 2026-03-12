@@ -1216,18 +1216,8 @@ namespace UnrealBuildTool
 				List<FileItem> HeaderFileItems = GetCompilableHeaders(InputFiles, CppCompileEnvironment);
 				if (HeaderFileItems.Count > 0)
 				{
-					CppCompileEnvironment HeaderCompileEnvironment;
-
-					if (Target.bIWYU)
-					{
-						// We want to use CppCompileEnvironment with shared rsp etc in iwyu case
-						HeaderCompileEnvironment = new CppCompileEnvironment(CppCompileEnvironment);
-					}
-					else
-					{
-						HeaderCompileEnvironment = new CppCompileEnvironment(ModuleCompileEnvironment);
-						HeaderCompileEnvironment.bUseUnity = false;
-					}
+					CppCompileEnvironment HeaderCompileEnvironment = new(CppCompileEnvironment);
+					HeaderCompileEnvironment.bUseUnity = false;
 
 					DirectoryReference HeaderIntermediateDirectory = DirectoryReference.Combine(IntermediateDirectory, "H");
 					CreateHeaderForDefinitions(HeaderCompileEnvironment, HeaderIntermediateDirectory, "h", Graph);
@@ -1240,28 +1230,20 @@ namespace UnrealBuildTool
 						List<FileItem> HeadersToCompile = new();
 						foreach (FileItem Header in HeaderFileItems.Where(x => x.Directory == ParentDir))
 						{
-							if (Target.bIWYU)
+							string IncludeFileString = Header.AbsolutePath;
+							if (HeaderCompileEnvironment.RootPaths.GetVfsOverlayPath(Header.Location, out string? VfsPath))
 							{
-								// IWYU needs the actual headers as main file input
-								HeadersToCompile.Add(Header);
+								IncludeFileString = VfsPath;
 							}
-							else
+							else if (Header.Location.IsUnderDirectory(Unreal.RootDirectory))
 							{
-								string IncludeFileString = Header.AbsolutePath;
-								if (HeaderCompileEnvironment.RootPaths.GetVfsOverlayPath(Header.Location, out string? VfsPath))
-								{
-									IncludeFileString = VfsPath;
-								}
-								else if (Header.Location.IsUnderDirectory(Unreal.RootDirectory))
-								{
-									IncludeFileString = Header.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
-								}
+								IncludeFileString = Header.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
+							}
 
-								List<string> GeneratedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(Header.Name, IncludeFileString);
-								FileItem GeneratedHeaderCpp = FileItem.GetItemByFileReference(FileReference.Combine(HeaderSubIntermediateDirectory, $"{Header.Name}.cpp"));
-								Graph.CreateIntermediateTextFile(GeneratedHeaderCpp, GeneratedHeaderCppContents);
-								HeadersToCompile.Add(GeneratedHeaderCpp);
-							}
+							List<string> GeneratedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(Header.Name, IncludeFileString);
+							FileItem GeneratedHeaderCpp = FileItem.GetItemByFileReference(FileReference.Combine(HeaderSubIntermediateDirectory, $"{Header.Name}.cpp"));
+							Graph.CreateIntermediateTextFile(GeneratedHeaderCpp, GeneratedHeaderCppContents);
+							HeadersToCompile.Add(GeneratedHeaderCpp);
 						}
 
 						// Add the compile actions
