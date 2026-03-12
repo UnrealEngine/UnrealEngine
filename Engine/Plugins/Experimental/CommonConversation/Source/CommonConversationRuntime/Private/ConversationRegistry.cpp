@@ -188,11 +188,19 @@ void UConversationRegistry::GameFeatureStateModified()
 
 void UConversationRegistry::OnGameFeatureActivated(const UGameFeatureData* GameFeatureData, const FString& PluginURL)
 {
+	if (bWaitForDependenciesGraphFlush)
+	{
+		return;
+	}
 	GameFeatureStateModified();
 }
 
 void UConversationRegistry::OnGameFeatureDeactivating(const UGameFeatureData* GameFeatureData, FGameFeatureDeactivatingContext& Context, const FString& PluginURL)
 {
+	if (bWaitForDependenciesGraphFlush)
+	{
+		return;
+	}
 	GameFeatureStateModified();
 }
 
@@ -324,6 +332,20 @@ TArray<FGuid> UConversationRegistry::GetOutputLinkGUIDs(const UConversationDatab
 	}
 
 	return Result;
+}
+
+void UConversationRegistry::FlushBuildDependenciesGraph()
+{
+	if (bWaitForDependenciesGraphFlush)
+	{
+		GameFeatureStateModified();
+		bWaitForDependenciesGraphFlush = false;
+	}
+}
+
+void UConversationRegistry::SetWaitDependenciesGraphToFlush(bool bWaitToFlush)
+{
+	bWaitForDependenciesGraphFlush = bWaitToFlush;
 }
 
 UConversationDatabase* UConversationRegistry::GetConversationFromNodeGUID(const FGuid& NodeGUID) const
