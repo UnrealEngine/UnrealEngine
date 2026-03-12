@@ -1115,7 +1115,20 @@ void UObject::BeginDestroy()
 	// Remove from linker's export table.
 	SetLinker( NULL, INDEX_NONE );
 
-	LowLevelRename(NAME_None);
+	// Remove from the internal hash tables
+	// The object was hashed in the open (see UObjectBase constructor calling UObjectBase::AddObject) so we need to unhash it in the open too.
+	// There's two places that can call this function:
+	// - GC which always runs in the open
+	// - Constructing an object on top of an existing object (may be run in the closed) where the object is first destroyed (here) and then re-constucted (this is where UObjectBase::AddObject is being called again)
+	// Aborting the reconstuction will always leave the object in a hashed state so no need for an OnAbort handler
+	UE_AUTORTFM_OPEN
+	{
+#if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
+		((UObject*)this)->ResetStatID(); // reset the stat id since this thing is about to be destroyed
+#endif
+		UnhashObject(this);
+	};
+
 	// Remove any associated external package, at this point
 	SetExternalPackage(nullptr);
 
