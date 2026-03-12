@@ -41,7 +41,7 @@ using namespace UE::Sequencer;
 int32 FSequencerFilterBar::InstanceCount = 0;
 
 FSequencerFilterBar::FSequencerFilterBar(FFilterBarInitArgs InArgs)
-	: Sequencer(InArgs.Sequencer)
+	: Sequencer(*InArgs.Sequencer)
 	, CommandList(MakeShared<FUICommandList>())
 	, ClassTypeCategory(MakeShared<FFilterCategory>(LOCTEXT("ActorTypeFilterCategory", "Actor Type Filters"), FText()))
 	, ComponentTypeCategory(MakeShared<FFilterCategory>(LOCTEXT("ObjectTypeFilterCategory", "Object Type Filters"), FText()))

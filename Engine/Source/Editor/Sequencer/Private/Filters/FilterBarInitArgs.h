@@ -2,9 +2,10 @@
 
 #pragma once
 
-#include "FilterBarFlags.h"
 #include "Containers/UnrealString.h"
+#include "FilterBarFlags.h"
 #include "HAL/Platform.h"
+#include "Misc/NotNull.h"
 
 class FSequencer;
 
@@ -14,7 +15,7 @@ namespace UE::Sequencer
 struct FFilterBarInitArgs
 {
 	/** The Sequencer this filter bar is interacting with */
-	FSequencer& Sequencer;
+	TNotNull<FSequencer*> Sequencer;
 	
 	/**
 	 * Used for per filter bar instance config.
@@ -27,7 +28,7 @@ struct FFilterBarInitArgs
 	EFilterFlags Flags = EFilterFlags::None;
 
 	explicit FFilterBarInitArgs(FSequencer& InSequencer UE_LIFETIMEBOUND, const FString& InSubIdentifier, EFilterFlags InFlags = EFilterFlags::None)
-		: Sequencer(InSequencer)
+		: Sequencer(&InSequencer)
 		, SubIdentifier(InSubIdentifier)
 		, Flags(InFlags)
 	{}
