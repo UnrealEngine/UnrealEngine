@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#define USE_HAIR_COMPLEX_TRANSMITTANCE 1
-#define SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE 1
 // For now only Substrate Format=0 uses this path, which does not support Special complex classification
 #define SUBSTRATE_COMPLEXSPECIALPATH 0
+
+#define SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE 1
+#define USE_HAIR_COMPLEX_TRANSMITTANCE 1
 
 #include "../Common.ush"
 #include "../LightGridCommon.ush"
@@ -529,7 +530,7 @@ void StochasticLightingTileClassificationMarkCS(
 #if COPY_DEPTH_AND_NORMAL
 	if (Coord.ClosureIndex == 0)
 	{
-		RWDepthTexture[Coord.SvPosition] = ConvertToDeviceZ(Material.SceneDepth);
+		RWDepthTexture[Coord.SvPosition] = Material.DeviceZ;
 
 		FNormalAndShadingInfo Info;
 		Info.Normal = Material.WorldNormalForPositionBias;
@@ -859,7 +860,7 @@ void StochasticLightingTileClassificationMarkCS(
 			}
 			#endif
 
-			const float DeviceZ = ConvertToDeviceZ(Material.SceneDepth);
+			const float DeviceZ = Material.DeviceZ;
 
 			#if FRONT_LAYER_TRANSLUCENCY
 				// We don't have velocity for front layer translucency currently

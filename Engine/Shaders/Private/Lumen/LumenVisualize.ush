@@ -64,7 +64,7 @@ void LumenVisualizationFinalize(
 		}
 		
 		// Add sky as a background
-		if (Material.SceneDepth > 1e6)
+		if (Material.DeviceZ == 0.0)
 		{
 			FinalColor.rgb = VisualizeTonemap(EvaluateSkyRadiance(CameraVector));
 		}

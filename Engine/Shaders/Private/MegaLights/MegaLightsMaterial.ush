@@ -34,66 +34,14 @@ Texture2D FrontLayerTranslucencySceneDepth;
 Texture2D FrontLayerTranslucencyGBufferA;
 Texture2D FrontLayerTranslucencyGBufferB;
 Texture2D FrontLayerTranslucencyGBufferC;
-
-FGBufferData GetFrontLayerTranslucencyGBufferData(float2 ScreenUV, out float Opacity, out uint LightingChannelMask)
-{
-	float2 PixelPos = trunc(ScreenUV * View.BufferSizeAndInvSize.xy * View.BufferToSceneTextureScale.xy);
-	float DeviceDepth = FrontLayerTranslucencySceneDepth[PixelPos].x;
-	float4 NormalRoughnessEncoded = FrontLayerTranslucencyGBufferA[PixelPos];
-
-	float4 BaseColorEncoded = FrontLayerTranslucencyGBufferB[PixelPos];
-
-	float3 BaseColor = DecodeBaseColor(BaseColorEncoded.rgb);
-
-	uint PackedA = (uint)floor(saturate(BaseColorEncoded.a) * 255.0 + 0.5);
-    Opacity = (PackedA & 0x7Fu) / 127.0f;
-
-	uint2 GBufferC = (uint2)floor(saturate(FrontLayerTranslucencyGBufferC[PixelPos].rg) * 255.0 + 0.5);
-	float Specular = (GBufferC.r & 0x7Fu) / 127.0f;
-	float Metallic = (GBufferC.g & 0x7Fu) / 127.0f;
-
-	LightingChannelMask = 
-		(((PackedA    >> 7) & 0x1) << 0) |
-		(((GBufferC.r >> 7) & 0x1) << 1) |
-		(((GBufferC.g >> 7) & 0x1) << 2);
-
-	FGBufferData GBuffer = (FGBufferData) 0;
-	GBuffer.ShadingModelID = NormalRoughnessEncoded.w > 0.0f && BaseColorEncoded.a > 0.0f ? SHADINGMODELID_DEFAULT_LIT : SHADINGMODELID_UNLIT;
-	GBuffer.WorldNormal = DecodeNormal(NormalRoughnessEncoded.xyz);
-	GBuffer.BaseColor = BaseColor;
-	GBuffer.Roughness = saturate((NormalRoughnessEncoded.w * 65535.0f - 1.0f) / 65534.0f); // We remove the 1/65535 tag from encoded roughness
-	GBuffer.Specular = Specular;
-	GBuffer.Metallic = Metallic;
-	GBuffer.Depth = ConvertFromDeviceZ(DeviceDepth);
-	GBuffer.GBufferAO = 1;
-	GBuffer.CustomData = 0;
-	GBuffer.IndirectIrradiance = 1.0f;
-	GBuffer.PrecomputedShadowFactors = 1;
-	GBuffer.PerObjectGBufferData = 0u;
-
-	// derived from BaseColor, Metalness, Specular
-	{
-		GBuffer.SpecularColor = ComputeF0(GBuffer.Specular, GBuffer.BaseColor, GBuffer.Metallic);
-
-		GBuffer.DiffuseColor = GBuffer.BaseColor - GBuffer.BaseColor * GBuffer.Metallic;
-		GBuffer.DiffuseColor *= Opacity; // Apply opacity to diffuse color for thin translucency
-		
-		#if USE_DEVELOPMENT_SHADERS
-		{
-			// this feature is only needed for development/editor - we can compile it out for a shipping build (see r.CompileShadersForDevelopment cvar help)
-			GBuffer.DiffuseColor = GBuffer.DiffuseColor * View.DiffuseOverrideParameter.www + View.DiffuseOverrideParameter.xyz;
-			GBuffer.SpecularColor = GBuffer.SpecularColor * View.SpecularOverrideParameter.w + View.SpecularOverrideParameter.xyz;
-		}
-		#endif //USE_DEVELOPMENT_SHADERS
-	}
-
-	return GBuffer;
-}
 #endif
 
 struct FMegaLightsMaterial
 {
-	float  Depth;
+	// DeviceZ isn't the same as ConvertToDeviceZ(Depth) due to a small fudge factor preventing divide by zero
+	float DeviceZ;
+	float Depth;
+
 	float3 WorldNormal;
 	float3 WorldNormalForPositionBias;
 	float  Roughness;
@@ -136,14 +84,6 @@ struct FMegaLightsMaterial
 		return bIsComplexSpecial;
 	}
 
-	void SetDepth(float In)
-	{
-		Depth = In;
-		#if !SUBSTRATE_ENABLED || SUBSTRATE_GBUFFER_FORMAT==0
-		GBuffer.Depth = In;
-		#endif
-	}
-
 	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 	FGBufferData GBuffer;
 	uint MacroGroupId;
@@ -177,6 +117,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	const float PixelCoverage = min(HairStrands.HairCoverageTexture.Load(PixelCoord), 1);
 
 	FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
+	Out.DeviceZ = HairDeviceZ;
 	Out.Depth = ConvertFromDeviceZ(HairDeviceZ);
 	Out.bIsValid = HairDeviceZ > 0 && NodeDesc.Count > 0 && PixelCoverage > 0 && SampleIt < NodeDesc.Count;
 
@@ -203,6 +144,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 			Out.bNeedsComplexTransmittance = true;
 			Out.WorldNormal  	= GBuffer.WorldNormal;
 			Out.WorldNormalForPositionBias = GBuffer.WorldNormal;
+			Out.Depth        	= Sample.Depth;
 			Out.Depth        	= GBuffer.Depth;
 			Out.Roughness    	= GBuffer.Roughness;
 			Out.DiffuseColor 	= GBuffer.DiffuseColor;
@@ -224,9 +166,55 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 }
 #elif INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 {
-	float Opacity;
-	uint LightingChannelMask;
-	FGBufferData GBuffer = GetFrontLayerTranslucencyGBufferData(ScreenUV, Opacity, LightingChannelMask);
+	float2 PixelPos = trunc(ScreenUV * View.BufferSizeAndInvSize.xy * View.BufferToSceneTextureScale.xy);
+	float DeviceZ = FrontLayerTranslucencySceneDepth[PixelPos].x;
+
+	float4 NormalRoughnessEncoded = FrontLayerTranslucencyGBufferA[PixelPos];
+	float4 BaseColorEncoded = FrontLayerTranslucencyGBufferB[PixelPos];
+	float3 BaseColor = DecodeBaseColor(BaseColorEncoded.rgb);
+
+	uint PackedA = (uint)floor(saturate(BaseColorEncoded.a) * 255.0 + 0.5);
+	float Opacity = (PackedA & 0x7Fu) / 127.0f;
+
+	uint2 GBufferC = (uint2)floor(saturate(FrontLayerTranslucencyGBufferC[PixelPos].rg) * 255.0 + 0.5);
+	float Specular = (GBufferC.r & 0x7Fu) / 127.0f;
+	float Metallic = (GBufferC.g & 0x7Fu) / 127.0f;
+
+	uint LightingChannelMask = 
+		(((PackedA    >> 7) & 0x1) << 0) |
+		(((GBufferC.r >> 7) & 0x1) << 1) |
+		(((GBufferC.g >> 7) & 0x1) << 2);
+
+	FGBufferData GBuffer = (FGBufferData) 0;
+	GBuffer.ShadingModelID = NormalRoughnessEncoded.w > 0.0f && BaseColorEncoded.a > 0.0f ? SHADINGMODELID_DEFAULT_LIT : SHADINGMODELID_UNLIT;
+	GBuffer.WorldNormal = DecodeNormal(NormalRoughnessEncoded.xyz);
+	GBuffer.BaseColor = BaseColor;
+	GBuffer.Roughness = saturate((NormalRoughnessEncoded.w * 65535.0f - 1.0f) / 65534.0f); // We remove the 1/65535 tag from encoded roughness
+	GBuffer.Specular = Specular;
+	GBuffer.Metallic = Metallic;
+	GBuffer.Depth = ConvertFromDeviceZ(DeviceZ);
+	GBuffer.GBufferAO = 1;
+	GBuffer.CustomData = 0;
+	GBuffer.IndirectIrradiance = 1.0f;
+	GBuffer.PrecomputedShadowFactors = 1;
+	GBuffer.PerObjectGBufferData = 0u;
+
+	// derived from BaseColor, Metalness, Specular
+	{
+		GBuffer.SpecularColor = ComputeF0(GBuffer.Specular, GBuffer.BaseColor, GBuffer.Metallic);
+
+		GBuffer.DiffuseColor = GBuffer.BaseColor - GBuffer.BaseColor * GBuffer.Metallic;
+		GBuffer.DiffuseColor *= Opacity; // Apply opacity to diffuse color for thin translucency
+		
+		#if USE_DEVELOPMENT_SHADERS
+		{
+			// this feature is only needed for development/editor - we can compile it out for a shipping build (see r.CompileShadersForDevelopment cvar help)
+			GBuffer.DiffuseColor = GBuffer.DiffuseColor * View.DiffuseOverrideParameter.www + View.DiffuseOverrideParameter.xyz;
+			GBuffer.SpecularColor = GBuffer.SpecularColor * View.SpecularOverrideParameter.w + View.SpecularOverrideParameter.xyz;
+		}
+		#endif //USE_DEVELOPMENT_SHADERS
+	}
+
 	GBuffer.Roughness = max(GBuffer.Roughness, View.MinRoughness);
 	const bool bIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
 
@@ -248,7 +236,8 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	Out.bNeedsComplexTransmittance = false;
 	Out.WorldNormal = GBuffer.WorldNormal;
 	Out.WorldNormalForPositionBias = GBuffer.WorldNormal;
-	Out.Depth = GBuffer.Depth;
+	Out.DeviceZ = DeviceZ;
+	Out.Depth = ConvertFromDeviceZ(DeviceZ);
 	Out.Roughness = GBuffer.Roughness;
 	Out.DiffuseColor = GBuffer.DiffuseColor;
 	Out.SpecularColor = GBuffer.SpecularColor;
@@ -270,7 +259,8 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 		FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
 		Out.WorldNormal = SampledMaterial.WorldNormal;
 		Out.WorldNormalForPositionBias = SampledMaterial.WorldNormal;
-		Out.Depth = ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(ScreenCoord, 0)).r);
+		Out.DeviceZ = LookupDeviceZ(ScreenCoord);
+		Out.Depth = ConvertFromDeviceZ(Out.DeviceZ);
 		Out.Roughness = SampledMaterial.Roughness;
 		Out.bAllowSpatialFilter = SampledMaterial.bAllowSpatialFilter;
 		Out.LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
@@ -300,7 +290,8 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 		FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
 		Out.WorldNormal = TopLayerData.WorldNormal;
 		Out.WorldNormalForPositionBias = TopLayerData.WorldNormal;
-		Out.Depth = ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(ScreenCoord, 0)).r);
+		Out.DeviceZ = LookupDeviceZ(ScreenCoord);
+		Out.Depth = ConvertFromDeviceZ(DeviceZ);
 		Out.Roughness = TopLayerData.Roughness;
 		Out.bAllowSpatialFilter = true;
 		Out.LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
@@ -381,6 +372,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 }
 #elif INPUT_TYPE == INPUT_TYPE_GBUFFER
 {
+	float DeviceZ = LookupDeviceZ(ScreenUV);
 	FGBufferData GBuffer = GetGBufferData(ScreenUV);
 	GBuffer.Roughness = max(GBuffer.Roughness, View.MinRoughness);
 	const bool bIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
@@ -404,7 +396,8 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	Out.bNeedsComplexTransmittance = GBuffer.ShadingModelID == SHADINGMODELID_HAIR && ShouldUseHairComplexTransmittance(GBuffer);
 	Out.WorldNormal = GBuffer.WorldNormal;
 	Out.WorldNormalForPositionBias = GBuffer.WorldNormal;
-	Out.Depth = GBuffer.Depth;
+	Out.DeviceZ = DeviceZ;
+	Out.Depth = ConvertFromDeviceZ(DeviceZ);
 	Out.Roughness = GBuffer.Roughness;
 	Out.DiffuseColor = GBuffer.DiffuseColor;
 	Out.SpecularColor = GBuffer.SpecularColor;
