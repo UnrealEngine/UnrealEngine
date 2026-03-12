@@ -290,12 +290,37 @@ void FMegaMeshTessellateBackgroundOp::ApplyModifications(MeshPartition::FMeshVie
 
 	FDynamicMesh3& SubMesh = InMeshView.GetSubmeshMutable();
 
+	const FDynamicMeshWeightAttribute* DensityWeightLayer = nullptr;
+	if (bUseDensityWeightChannel)
+	{
+		if (const FDynamicMeshAttributeSet* const Attribs = SubMesh.Attributes())
+		{
+			for (int32 Idx = 0; Idx < Attribs->NumWeightLayers(); ++Idx)
+			{
+				if (Attribs->GetWeightLayer(Idx)->GetName() == DensityWeightChannelName)
+				{
+					DensityWeightLayer = Attribs->GetWeightLayer(Idx);
+				}
+			}
+		}
+	}
+
 	TSet<int32> InsideTriangles;
-	for (int32 VertexID = 0; VertexID < SubMesh.VertexCount(); ++VertexID)
+	for (int32 VertexID : SubMesh.VertexIndicesItr())
 	{
 		const FVector3d LocalPosition = ModifierTransform.InverseTransformPosition(InTransform.TransformPosition(SubMesh.GetVertex(VertexID)));
 		if (LocalBounds.IsInside(LocalPosition))
 		{
+			// don't add vertex if weight is at/below threshold
+			if (bUseWeightThreshold && DensityWeightLayer)
+			{
+				float Value;
+				DensityWeightLayer->GetValue(VertexID, &Value);
+				if (Value <= MinWeightThreshold)
+				{
+					continue;
+				}
+			}
 			for (const int32 TriIndex : SubMesh.VtxTrianglesItr(VertexID))
 			{
 				InsideTriangles.Add(TriIndex);

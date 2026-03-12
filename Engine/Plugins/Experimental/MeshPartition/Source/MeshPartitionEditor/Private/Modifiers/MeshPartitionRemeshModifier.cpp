@@ -237,6 +237,8 @@ void URemeshModifierBase::GatherDependencies(MeshPartition::IDependencyInterface
 	Dependencies += bUseDensityWeightChannel;
 	Dependencies += DensityWeightChannelName;
 	Dependencies += RelativeDensity;
+	Dependencies += bUseWeightThreshold;
+	Dependencies += MinWeightThreshold;
 
 	Dependencies += TessellationMethod;
 	Dependencies += bUseTargetEdgeLength;
@@ -328,6 +330,8 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> URemeshModifier::CreateBa
 		Op->bUseDensityWeightChannel = bUseDensityWeightChannel;
 		Op->DensityWeightChannelName = DensityWeightChannelName;
 		Op->RelativeDensity = RelativeDensity;
+		Op->bUseWeightThreshold = bUseWeightThreshold;
+		Op->MinWeightThreshold = MinWeightThreshold;
 
 		OutOp = Op;
 	}
@@ -352,6 +356,8 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> URemeshModifier::CreateBa
 		Op->bUseDensityWeightChannel = bUseDensityWeightChannel;
 		Op->DensityWeightChannelName = DensityWeightChannelName;
 		Op->RelativeDensity = RelativeDensity;
+		Op->bUseWeightThreshold = bUseWeightThreshold;
+		Op->MinWeightThreshold = MinWeightThreshold;
 
 		OutOp = Op;
 	}

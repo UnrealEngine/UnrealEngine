@@ -33,6 +33,8 @@ namespace UE::MeshPartition
 		bool bUseDensityWeightChannel = false;
 		MeshPartition::FChannelName DensityWeightChannelName;
 		float RelativeDensity;
+		bool bUseWeightThreshold = false;
+		float MinWeightThreshold = 0.f;
 
 	protected:
 
@@ -49,7 +51,7 @@ namespace UE::MeshPartition
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("32385a18-2c4c-4520-b793-08863e786a1d"));
+			static FGuid VersionKey(TEXT("20d6f04f-c4e8-41e4-8479-d621a86ee652"));
 			return VersionKey;
 		}
 

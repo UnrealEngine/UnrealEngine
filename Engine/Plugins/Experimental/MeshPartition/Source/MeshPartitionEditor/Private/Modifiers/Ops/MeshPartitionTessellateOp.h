@@ -26,6 +26,8 @@ public:
 	bool bUseDensityWeightChannel = false;
 	MeshPartition::FChannelName DensityWeightChannelName;
 	float RelativeDensity;
+	bool bUseWeightThreshold = false;
+	float MinWeightThreshold = 0.f;
 
 	bool bVertexSmoothing;
 	double SmoothingStrength;
@@ -52,7 +54,7 @@ public:
 	// Generate a new random guid before submitting any code changes to the op
 	static FGuid GetCodeVersionKey()
 	{
-		static FGuid VersionKey(TEXT("f5483f27-0e8e-4483-bc02-f14f471b41e6"));
+		static FGuid VersionKey(TEXT("6d90ac8e-ffb2-4d02-a952-f618ac512f60"));
 		return VersionKey;
 	}
 

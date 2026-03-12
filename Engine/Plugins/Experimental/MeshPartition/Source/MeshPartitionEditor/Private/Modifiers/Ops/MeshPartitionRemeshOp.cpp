@@ -274,6 +274,27 @@ namespace UE::MeshPartition
 			VertInCoverage.Add(Vid, bInCoverage);
 			return bInCoverage;
 		};
+		const FDynamicMeshWeightAttribute* DensityWeightLayer = nullptr;
+		if (bUseDensityWeightChannel)
+		{
+			if (const FDynamicMeshAttributeSet* const Attribs = Submesh.Attributes())
+			{
+				for (int32 Idx = 0; Idx < Attribs->NumWeightLayers(); ++Idx)
+				{
+					if (Attribs->GetWeightLayer(Idx)->GetName() == DensityWeightChannelName)
+					{
+						DensityWeightLayer = Attribs->GetWeightLayer(Idx);
+					}
+				}
+			}
+		}
+		// helper lambda to be called only if the weight layer is in use
+		auto VertAtBelowThreshold = [this, DensityWeightLayer](int32 VID)
+		{
+			float Value;
+			DensityWeightLayer->GetValue(VID, &Value);
+			return (Value <= MinWeightThreshold);
+		};
 
 		for (int32 Tid : Submesh.TriangleIndicesItr())
 		{
@@ -281,6 +302,14 @@ namespace UE::MeshPartition
 			if (!IsVertInCoverage(TriVids.A) || !IsVertInCoverage(TriVids.B) || !IsVertInCoverage(TriVids.C))
 			{
 				// One of the verts is not inside coverage
+				continue;
+			}
+			// if we have a weight threshold and all weights are at/below threshold, skip the tri
+			if (bUseWeightThreshold && DensityWeightLayer &&
+				VertAtBelowThreshold(TriVids.A) &&
+				VertAtBelowThreshold(TriVids.B) &&
+				VertAtBelowThreshold(TriVids.C))
+			{
 				continue;
 			}
 

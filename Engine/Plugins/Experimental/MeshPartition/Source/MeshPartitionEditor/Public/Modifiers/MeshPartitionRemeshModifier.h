@@ -254,6 +254,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength", UIMin = "-2.0", UIMax = "2.0"))
 	float RelativeDensity = 0.f;
 
+	// Whether to only change the mesh where weight values are above the MinWeightThreshold
+	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength"))
+	bool bUseWeightThreshold = false;
+
+	// Min weight threshold below which the mesh will not be changed
+	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "bUseWeightThreshold && (CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength)", UIMin = "0.0", UIMax = "1.0"))
+	float MinWeightThreshold = 0.01f;
+
 	/** When true, draws a box showing affected volume in editor */
 	UPROPERTY(EditAnywhere, Category = "Modifier|ModifierSettings", meta = (DisplayName = "Local Bounds"))
 	bool bDrawAffectedBox = true;
