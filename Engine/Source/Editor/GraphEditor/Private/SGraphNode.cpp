@@ -590,7 +590,7 @@ void SGraphNode::MoveTo( const FVector2f& NewPosition, FNodeSet& NodeFilter, boo
 			NodeFilter.Add( SharedThis( this ) );
 			GraphNode->Modify(bMarkDirty);
 			GraphNode->SetPosition(NewPosition);
-			Invalidate(EInvalidateWidgetReason::Layout);
+			Invalidate(EInvalidateWidgetReason::RenderTransform);
 		}
 	}
 }
