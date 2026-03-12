@@ -6,6 +6,49 @@
 
 namespace UE::ApvMedia
 {
+	const TCHAR* GetApvErrorString(int32 InError)
+	{
+		switch (InError)
+		{
+		case OAPV_ERR:
+			return TEXT("Generic Error");
+		case OAPV_ERR_INVALID_ARGUMENT:
+			return TEXT("Invalid argument");
+		case OAPV_ERR_OUT_OF_MEMORY:
+			return TEXT("Out of memory");
+		case OAPV_ERR_REACHED_MAX:
+			return TEXT("reached max");
+		case OAPV_ERR_UNSUPPORTED:
+			return TEXT("Unsupported operation");
+		case OAPV_ERR_UNEXPECTED:
+			return TEXT("Unexpected error");
+		case OAPV_ERR_UNSUPPORTED_COLORSPACE:
+			return TEXT("Unsupported color space");
+		case OAPV_ERR_MALFORMED_BITSTREAM:
+			return TEXT("Malformed bitstream");
+		case OAPV_ERR_OUT_OF_BS_BUF:
+			return TEXT("Bitstream buffer too small");
+		case OAPV_ERR_NOT_FOUND:
+			return TEXT("Not found");
+		case OAPV_ERR_FAILED_SYSCALL:
+			return TEXT("System call failed");
+		case OAPV_ERR_INVALID_PROFILE:
+			return TEXT("Invalid profile");
+		case OAPV_ERR_INVALID_LEVEL:
+			return TEXT("Invalid level");
+		case OAPV_ERR_INVALID_WIDTH:
+			return TEXT("Invalid width");
+		case OAPV_ERR_INVALID_HEIGHT:
+			return TEXT("Invalid height");
+		case OAPV_ERR_INVALID_QP:
+			return TEXT("Invalid QP");
+		case OAPV_ERR_INVALID_FAMILY:
+			return TEXT("Invalid Family Number");
+		default:
+			return TEXT("Unknown error");
+		}
+	}
+
 	FApvImageBitmap::FApvImageBitmap()
 		: ReferenceCount(0)
 	{

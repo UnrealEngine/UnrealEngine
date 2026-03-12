@@ -199,7 +199,7 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(const FTmvMediaFrameTimeInfo&
 	int32 EncodeResult = oapve_encode(EncoderContext->eid, &InputFrames, EncoderContext->mid, &BitStream, &EncodeStat, &DummyFrames);
 	if (OAPV_FAILED(EncodeResult))
 	{
-		UE_LOG(LogApvMedia, Error, TEXT("Failed to encode frame: Error %d"), EncodeResult);
+		UE_LOG(LogApvMedia, Error, TEXT("Failed to encode frame: Error %s (%d)"), UE::ApvMedia::GetApvErrorString(EncodeResult), EncodeResult);
 		return ETmvMediaEncoderResult::Fail;
 	}
 

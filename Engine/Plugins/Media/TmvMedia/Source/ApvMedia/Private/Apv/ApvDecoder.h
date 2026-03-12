@@ -7,6 +7,9 @@
 
 namespace UE::ApvMedia
 {
+	/** Returns the error string corresponding to the error code (OAPV_ERR_...) to use for error reporting. */
+	const TCHAR* GetApvErrorString(int32 InError);
+	
 	/**
 	 * Utility wrapper for the decoding image buffer. 
 	 */
