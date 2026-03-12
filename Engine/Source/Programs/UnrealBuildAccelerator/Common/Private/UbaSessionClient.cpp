@@ -378,7 +378,7 @@ namespace uba
 		ProcessStartInfoHolder& startInfo = process.m_startInfo;
 		outRealWorkingDir = m_processWorkingDir.data;
 
-		StringView application = startInfo.applicationStr;
+		StringView application = ToView(startInfo.application); 
 		
 		if (application.StartsWith(TC("ubacopy")))
 			return true;
