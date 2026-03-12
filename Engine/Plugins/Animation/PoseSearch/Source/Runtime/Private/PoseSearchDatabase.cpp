@@ -54,11 +54,15 @@ static FAutoConsoleVariableRef CVarMotionMatchCompareAgainstBruteForce(TEXT("a.M
 static bool GVarMotionMatchValidateKNNSearch = false;
 static FAutoConsoleVariableRef CVarMotionMatchValidateKNNSearch(TEXT("a.MotionMatch.ValidateKNNSearch"), GVarMotionMatchValidateKNNSearch, TEXT("Validate KNN search"));
 
-// Experimental, this feature might be removed without warning, not for production use
 static bool GVarMotionMatchProfileMaxHeapKNNSearch = false;
 static FAutoConsoleVariableRef CVarMotionMatchProfileMaxHeapKNNSearch(TEXT("a.MotionMatch.ProfileMaxHeapKNNSearch"), GVarMotionMatchProfileMaxHeapKNNSearch, TEXT("Profile MaxHeap KNN Search"));
 
 #endif
+
+#if WITH_EDITOR
+static bool GVarMotionMatchRequestAsyncBuildIndexOnPostLoad = true;
+static FAutoConsoleVariableRef CVarMotionMatchRequestAsyncBuildIndexOnPostLoad(TEXT("a.MotionMatch.RequestAsyncBuildIndexOnPostLoad"), GVarMotionMatchRequestAsyncBuildIndexOnPostLoad, TEXT("Request AsyncBuildIndex On Database PostLoad. If false "));
+#endif // WITH_EDITOR
 
 // Experimental, this feature might be removed without warning, not for production use
 static int32 GVarMotionMatchDebugWeightGroupID = 0;
@@ -1134,8 +1138,9 @@ void UPoseSearchDatabase::PostLoad()
 	UpdateCachedProperties();
 
 #if WITH_EDITOR
+
 	// Delay indexing until BeginCacheForCookedPlatformData when running a CookCommandlet
-	if (!IsRunningCookCommandlet())
+	if (GVarMotionMatchRequestAsyncBuildIndexOnPostLoad && !IsRunningCookCommandlet())
 	{
 		ERequestAsyncBuildFlag Flag = ERequestAsyncBuildFlag::NewRequest;
 #if WITH_ENGINE
