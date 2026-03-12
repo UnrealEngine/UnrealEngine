@@ -94,7 +94,7 @@ void FCalibratedMapProcessor::Update()
 			FDerivedDistortionDataJobArgs PendingJob;
 
 			//Consume Pending job that was peeked
-			check(PendingJobs.Dequeue(PendingJob));
+			verify(PendingJobs.Dequeue(PendingJob));
 
 			NewJob->Output.Reset();
 			NewJob->Output.Focus = PendingJob.Focus;

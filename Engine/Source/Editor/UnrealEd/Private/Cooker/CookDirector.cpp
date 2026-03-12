@@ -1639,7 +1639,7 @@ void FCookDirector::TickWorkerShutdowns(ECookDirectorThread TickThread)
 			AbortWorker(NewShutdown->GetWorkerId(), TickThread);
 			{
 				FScopeLock CommunicationScopeLock(&CommunicationLock);
-				check(ShuttingDownWorkers.FindOrAdd(NewShutdown).IsValid()); // Abort worker should have set the value
+				verify(ShuttingDownWorkers.FindOrAdd(NewShutdown).IsValid()); // Abort worker should have set the value
 			}
 			LocalRemoteWorkers.Emplace(NewShutdown);
 		}

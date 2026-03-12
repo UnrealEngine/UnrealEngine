@@ -88,7 +88,7 @@ namespace UE::RivermaxCore::Private
 				{
 					FDeviceInfo& NewDevice = DevicesCache.FindOrAdd(DeviceIPHash);
 					NewDevice.DeviceIP = Device.InterfaceAddress;
-					check(FIPv4Address::Parse(NewDevice.DeviceIP, NewDevice.Address));
+					verify(FIPv4Address::Parse(NewDevice.DeviceIP, NewDevice.Address));
 					NewDevice.AddressTokens[0] = NewDevice.Address.A;
 					NewDevice.AddressTokens[1] = NewDevice.Address.B;
 					NewDevice.AddressTokens[2] = NewDevice.Address.C;

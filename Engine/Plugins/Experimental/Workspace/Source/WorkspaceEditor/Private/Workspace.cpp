@@ -163,7 +163,7 @@ bool UWorkspace::RemoveAsset(const FAssetData& InAsset, bool bSetupUndoRedo, boo
 	if (EntryIndex != INDEX_NONE)
 	{
 		UWorkspaceAssetEntry* EntryToRemove = AssetEntries[EntryIndex];		
-		check(AssetEntries.Remove(EntryToRemove) == 1);
+		verify(AssetEntries.Remove(EntryToRemove) == 1);
 		EntryToRemove->MarkAsGarbage();
 		EntryToRemove->MarkPackageDirty();
 		

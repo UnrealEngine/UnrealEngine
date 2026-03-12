@@ -151,7 +151,7 @@ FPoseData* FPoseDataContainer::FindOrAddPoseData(FName PoseName)
 	if (PoseIndex == INDEX_NONE)
 	{
 		PoseIndex = PoseFNames.Add(PoseName);
-		check(PoseIndex == Poses.AddZeroed(1));
+		verify(PoseIndex == Poses.AddZeroed(1));
 	}
 
 	return &Poses[PoseIndex];

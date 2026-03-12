@@ -5408,8 +5408,8 @@ void UAnimSequence::ReleaseResidency(const ITargetPlatform* InPlatform, uint32 I
 		KeyHash = ResidencyReferencerHashes.FindChecked(InReferencerHash);
 
 		// Remove entry from both maps
-		check(ResidencyReferencerHashes.Remove(InReferencerHash) == 1);
-		check(PlatformHashToReferencers.Remove(KeyHash, InReferencerHash) == 1);
+		verify(ResidencyReferencerHashes.Remove(InReferencerHash) == 1);
+		verify(PlatformHashToReferencers.Remove(KeyHash, InReferencerHash) == 1);
 		
 		// Check if there are any references left
 		PlatformHashToReferencers.MultiFind(KeyHash, ReferencerHashes);

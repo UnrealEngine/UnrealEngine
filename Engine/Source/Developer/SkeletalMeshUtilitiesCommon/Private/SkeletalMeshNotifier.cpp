@@ -51,11 +51,11 @@ FSkeletalMeshNotifierBindScope::~FSkeletalMeshNotifierBindScope()
 {
 	if (DelegateToRemoveFromNotifierA.IsValid() && NotifierA.IsValid())
 	{
-		check(NotifierA.Pin()->Delegate().Remove(DelegateToRemoveFromNotifierA));
+		verify(NotifierA.Pin()->Delegate().Remove(DelegateToRemoveFromNotifierA));
 	}
 
 	if (DelegateToRemoveFromNotifierB.IsValid() && NotifierB.IsValid())
 	{
-		check(NotifierB.Pin()->Delegate().Remove(DelegateToRemoveFromNotifierB));
+		verify(NotifierB.Pin()->Delegate().Remove(DelegateToRemoveFromNotifierB));
 	}
 }
