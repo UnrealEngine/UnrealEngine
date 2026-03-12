@@ -1447,10 +1447,28 @@ namespace UE::Audio::Insights
 			return;
 		}
 
+		const FSignalFlowTraceProvider::FDeviceData* DeviceData = Provider->FindFilteredDeviceData();
+		if (DeviceData == nullptr)
+		{
+			return;
+		}
+
 		if (SelectedItem.IsValid())
 		{
-			XPosFocusNodeEntryKey = SelectedItem->GetSignalFlowEntryKey();
-			CreateFilteredNodeGraph(*Provider, SelectedItem, false /*bAddAllNodes*/);
+			const FSignalFlowEntryKey SelectedEntryKey = SelectedItem->GetSignalFlowEntryKey();
+
+			// Check that the selected item still exists in the device data - if not we need to clear the selection first
+			if (DeviceData->Contains(SelectedEntryKey))
+			{
+				// Selection is valid, begin filtering the graph
+				XPosFocusNodeEntryKey = SelectedEntryKey;
+				CreateFilteredNodeGraph(*Provider, SelectedItem, false /*bAddAllNodes*/);
+			}
+			else
+			{
+				// Reset the selection - this will refresh the graph again
+				SetNewSelection(nullptr);
+			}
 		}
 		else
 		{
