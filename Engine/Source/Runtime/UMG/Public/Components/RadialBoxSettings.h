@@ -31,12 +31,17 @@ struct FRadialBoxSettings
 	UPROPERTY(EditAnywhere, Category = "Items", meta = (EditCondition = "bDistributeItemsEvenly", ClampMin = 0, ClampMax = 360))
 	float SectorCentralAngle;
 
+	/** How much space to leave between the widgets and the edge of the panel */
+	UPROPERTY(EditAnywhere, Category = "Items", meta = (ClampMin = 0))
+	float MarginSize;
+
 	FRadialBoxSettings()
 		: StartingAngle(0.f)
 		, bDistributeItemsEvenly(true)
 		, bClockwiseOrder(false)
 		, AngleBetweenItems(0.f)
 		, SectorCentralAngle(360.f)
+		, MarginSize(0.f)
 	{
 	}
 };

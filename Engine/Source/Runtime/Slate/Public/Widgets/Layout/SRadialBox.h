@@ -41,6 +41,7 @@ public:
 		, _AngleBetweenItems(0.f)
 		, _SectorCentralAngle(360.f)
 		, _bClockwiseOrder(false)
+		, _MarginSize(0.f)
 		{
 			_Visibility = EVisibility::SelfHitTestInvisible;
 		}
@@ -68,6 +69,9 @@ public:
 
 		/** If true children will be arranged in a clockwise order from starting angle  */
 		SLATE_ARGUMENT(bool, bClockwiseOrder)
+
+		/** How much space to leave between the widgets and the edge of the panel */
+		SLATE_ARGUMENT(float, MarginSize)
 
 	SLATE_END_ARGS()
 
@@ -102,6 +106,7 @@ public:
 	void SetDistributeItemsEvenly(bool bInDistributeItemsEvenly) { bDistributeItemsEvenly = bInDistributeItemsEvenly; }
 	void SetClockwiseOrder(bool bInClockwiseOrder) { bClockwiseOrder = bInClockwiseOrder; }
 	SLATE_API void SetSectorCentralAngle(float InSectorCentralAngle);
+	void SetMarginSize(float InMarginSize) { MarginSize = InMarginSize; }
 
 	SLATE_API void SetUseAllottedWidth(bool bInUseAllottedWidth);
 
@@ -132,6 +137,9 @@ private:
 
 	/** If true children will be arranged in a clockwise order from starting angle  */
 	bool bClockwiseOrder;
+
+	/** How much space to leave between the widgets and the edge of the panel */
+	float MarginSize;
 
 	class FChildArranger;
 	friend class SRadialBox::FChildArranger;

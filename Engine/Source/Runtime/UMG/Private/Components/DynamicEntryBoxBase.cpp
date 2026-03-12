@@ -229,6 +229,7 @@ void UDynamicEntryBoxBase::SetRadialSettings(const FRadialBoxSettings& InSetting
 		StaticCastSharedPtr<SRadialBox>(MyPanelWidget)->SetClockwiseOrder(InSettings.bClockwiseOrder);
 		StaticCastSharedPtr<SRadialBox>(MyPanelWidget)->SetAngleBetweenItems(InSettings.AngleBetweenItems);
 		StaticCastSharedPtr<SRadialBox>(MyPanelWidget)->SetSectorCentralAngle(InSettings.SectorCentralAngle);
+		StaticCastSharedPtr<SRadialBox>(MyPanelWidget)->SetMarginSize(InSettings.MarginSize);
 	}
 }
 
@@ -287,6 +288,7 @@ TSharedRef<SWidget> UDynamicEntryBoxBase::RebuildWidget()
 			.StartingAngle(RadialBoxSettings.StartingAngle)
 			.bDistributeItemsEvenly(RadialBoxSettings.bDistributeItemsEvenly)
 			.bClockwiseOrder(RadialBoxSettings.bClockwiseOrder)
+			.MarginSize(RadialBoxSettings.MarginSize)
 			.AngleBetweenItems(RadialBoxSettings.AngleBetweenItems)
 			.SectorCentralAngle(RadialBoxSettings.SectorCentralAngle);
 		break;
