@@ -228,7 +228,7 @@ namespace UnrealBuildTool
 				{
 					return null;
 				}
-				if (_hordeSessionTasks.Length < i)
+				if (i >= _hordeSessionTasks.Length)
 				{
 					return null;
 				}
