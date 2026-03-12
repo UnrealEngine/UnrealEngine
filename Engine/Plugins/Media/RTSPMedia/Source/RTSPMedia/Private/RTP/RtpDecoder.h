@@ -16,6 +16,7 @@
 #include "Templates/SharedPointer.h"
 
 class IElectraDecoder;
+class IElectraDecoderBitstreamInfo;
 class IElectraDecoderBitstreamProcessor;
 class IElectraCodecFactory;
 class IElectraDecoderVideoOutput;
@@ -102,6 +103,7 @@ private:
 	// Decoding State
 	TArray<uint8> FrameBuffer;
 	TUniquePtr<FSdpSession> SdpSession;
+	TQueue<TSharedPtr<IElectraDecoderBitstreamInfo, ESPMode::ThreadSafe>> BitstreamInfoQueue;
 	uint32 VideoClockRate = 90000;
 	bool bWaitForIDRFrame = true;
 
