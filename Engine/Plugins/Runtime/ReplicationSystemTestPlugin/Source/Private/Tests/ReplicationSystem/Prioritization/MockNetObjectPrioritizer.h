@@ -7,7 +7,7 @@
 #include "Iris/ReplicationSystem/RepTag.h"
 #include "MockNetObjectPrioritizer.generated.h"
 
-namespace UE::Net::Private
+namespace UE::Net
 {
 	typedef uint32 FInternalNetRefIndex;
 }
@@ -56,14 +56,14 @@ public:
 	inline const FFunctionCallStatus& GetFunctionCallStatus() const { return CallStatus; }
 	inline void ResetFunctionCallStatus() { CallStatus = FFunctionCallStatus({}); }
 
-	float GetPriority(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const;
+	float GetPriority(UE::Net::FInternalNetRefIndex ObjectIndex) const;
 
 protected:
 	virtual void Init(FNetObjectPrioritizerInitParams& Params) override;
 	virtual void Deinit() override {}
-	virtual void OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex) override;
-	virtual bool AddObject(uint32 ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params) override;
-	virtual void RemoveObject(uint32 ObjectIndex, const FNetObjectPrioritizationInfo& Info) override;
+	virtual void OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex) override;
+	virtual bool AddObject(UE::Net::FInternalNetRefIndex ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params) override;
+	virtual void RemoveObject(UE::Net::FInternalNetRefIndex ObjectIndex, const FNetObjectPrioritizationInfo& Info) override;
 	virtual void UpdateObjects(FNetObjectPrioritizerUpdateParams&) override;
 	virtual void Prioritize(FNetObjectPrioritizationParams&) override;
 
@@ -74,8 +74,8 @@ private:
 	FFunctionCallSetup CallSetup;
 	UE::Net::FNetBitArray AddedIndices;
 	SIZE_T AddedCount;
-	TMap<uint32, UPTRINT> ObjectToPriorityOffset;
-	TMap<uint32, float> ObjectToPriority;
+	TMap<UE::Net::FInternalNetRefIndex, UPTRINT> ObjectToPriorityOffset;
+	TMap<UE::Net::FInternalNetRefIndex, float> ObjectToPriority;
 
 	static constexpr float DefaultPriority = 1.0f;
 };

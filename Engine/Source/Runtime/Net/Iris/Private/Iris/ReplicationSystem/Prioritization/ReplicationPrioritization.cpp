@@ -102,7 +102,7 @@ public:
 
 	struct FPerPrioritizerInfo
 	{
-		TChunkedArrayWithChunkManagement<uint32, MaxObjectCountPerBatch*sizeof(uint32)> ObjectIndices;
+		TChunkedArrayWithChunkManagement<FInternalNetRefIndex, MaxObjectCountPerBatch*sizeof(uint32)> ObjectIndices;
 	};
 
 	explicit FPrioritizerBatchHelper(uint32 PrioritizerCount)
@@ -221,7 +221,7 @@ public:
 
 	struct FPerPrioritizerInfo
 	{
-		uint32* ObjectIndices;
+		FInternalNetRefIndex* ObjectIndices;
 		uint32 ObjectCount;
 
 		FReplicationInstanceProtocol const** InstanceProtocols;
@@ -277,7 +277,7 @@ private:
 		}
 	}
 
-	TArray<uint32> ObjectIndicesStorage;
+	TArray<UE::Net::FInternalNetRefIndex> ObjectIndicesStorage;
 	TArray<const FReplicationInstanceProtocol*> InstanceProtocolsStorage;
 	const FNetRefHandleManager* NetRefHandleManager;
 };
@@ -384,7 +384,7 @@ void FReplicationPrioritization::OnMaxInternalNetRefIndexIncreased(FInternalNetR
 	}
 }
 
-void FReplicationPrioritization::SetStaticPriority(uint32 ObjectIndex, float NewPrio)
+void FReplicationPrioritization::SetStaticPriority(FInternalNetRefIndex ObjectIndex, float NewPrio)
 {
 	if (!ensureMsgf(NewPrio >= 0.0f, TEXT("Trying to set invalid priority %f"), NewPrio))
 	{
@@ -411,7 +411,7 @@ void FReplicationPrioritization::SetStaticPriority(uint32 ObjectIndex, float New
 	}
 }
 
-bool FReplicationPrioritization::SetPrioritizer(uint32 ObjectIndex, FNetObjectPrioritizerHandle NewPrioritizer)
+bool FReplicationPrioritization::SetPrioritizer(FInternalNetRefIndex ObjectIndex, FNetObjectPrioritizerHandle NewPrioritizer)
 {
 	if (!ensureMsgf(NewPrioritizer != InvalidNetObjectPrioritizerHandle, TEXT("%s"), TEXT("Call SetStaticPriority if you want to use a static priority for the object.")))
 	{
@@ -674,16 +674,16 @@ void FReplicationPrioritization::UpdatePrioritiesForNewAndDeletedObjects()
 		DefaultPriorities[ObjectIndex] = DefaultPriority;
 	};
 
-	TArray<uint32> NewIndices;
-	TFunction<void(uint32)> DoNothing = [](uint32 ObjectIndex){};
-	TFunction<void(uint32)> AddIndexAndClearFromNewPriority = [&NewIndices, this](uint32 ObjectIndex)
+	TArray<FInternalNetRefIndex> NewIndices;
+	TFunction<void(FInternalNetRefIndex)> DoNothing = [](FInternalNetRefIndex ObjectIndex){};
+	TFunction<void(FInternalNetRefIndex)> AddIndexAndClearFromNewPriority = [&NewIndices, this](FInternalNetRefIndex ObjectIndex)
 	{
 		NewIndices.Add(ObjectIndex);
 		// Prevent the same index from being added twice
 		this->ObjectsWithNewStaticPriority.ClearBit(ObjectIndex);
 	};
 
-	TFunction<void(uint32)> ForEachNewObject = (ConnectionCount > 0 ? AddIndexAndClearFromNewPriority : DoNothing);
+	TFunction<void(FInternalNetRefIndex)> ForEachNewObject = (ConnectionCount > 0 ? AddIndexAndClearFromNewPriority : DoNothing);
 	if (ConnectionCount > 0)
 	{
 		NewIndices.Reserve(FMath::Min(1024U, MaxInternalNetRefIndex));
@@ -697,7 +697,7 @@ void FReplicationPrioritization::UpdatePrioritiesForNewAndDeletedObjects()
 
 		if (ConnectionCount > 0)
 		{
-			ObjectsWithNewStaticPriority.ForAllSetBits([this, &NewIndices](uint32 ObjectIndex)
+			ObjectsWithNewStaticPriority.ForAllSetBits([this, &NewIndices](FInternalNetRefIndex ObjectIndex)
 			{ 
 				NewIndices.Add(ObjectIndex); 
 			});
@@ -710,7 +710,7 @@ void FReplicationPrioritization::UpdatePrioritiesForNewAndDeletedObjects()
 	// Copy the priorities for the new objects to each connection
 	if (NewIndices.Num() > 0 && ConnectionCount > 0)
 	{
-		const TArrayView<uint32> ObjectIndices = MakeArrayView(NewIndices);
+		const TArrayView<FInternalNetRefIndex> ObjectIndices = MakeArrayView(NewIndices);
 		for (FPerConnectionInfo& ConnectionInfo : ConnectionInfos)
 		{
 			if (!ConnectionInfo.IsValid)
@@ -718,7 +718,7 @@ void FReplicationPrioritization::UpdatePrioritiesForNewAndDeletedObjects()
 				continue;
 			}
 
-			for (const uint32 ObjectIndex : ObjectIndices)
+			for (const FInternalNetRefIndex ObjectIndex : ObjectIndices)
 			{
 				ConnectionInfo.Priorities[ObjectIndex] = DefaultPriorities[ObjectIndex];
 			}
@@ -825,7 +825,7 @@ void FReplicationPrioritization::SetHighPriorityOnViewTargets(const TArrayView<f
 	for (FNetHandle NetHandle : ViewTargets)
 	{
 		const FInternalNetRefIndex ViewTargetInternalIndex = NetRefHandleManager->GetInternalIndexFromNetHandle(NetHandle);
-		if (ViewTargetInternalIndex != FNetRefHandleManager::InvalidInternalIndex)
+		if (ViewTargetInternalIndex != InvalidInternalNetRefIndex)
 		{
 			Priorities[ViewTargetInternalIndex] = ViewTargetHighPriority;
 		}
@@ -842,7 +842,7 @@ void FReplicationPrioritization::NotifyPrioritizersOfDirtyObjects(const FNetBitA
 	FUpdateDirtyObjectsBatchHelper BatchHelper(NetRefHandleManager, PrioritizerInfos.Num());
 
 	constexpr SIZE_T MaxBatchObjectCount = FUpdateDirtyObjectsBatchHelper::Constants::MaxObjectCountPerBatch;
-	uint32 ObjectIndices[MaxBatchObjectCount];
+	FInternalNetRefIndex ObjectIndices[MaxBatchObjectCount];
 
 	const uint32 BitCount = ~0U;
 	for (uint32 ObjectCount, StartIndex = 0; (ObjectCount = DirtyObjectsThisFrame.GetSetBitIndices(StartIndex, BitCount, ObjectIndices, MaxBatchObjectCount)) > 0; )
@@ -857,7 +857,7 @@ void FReplicationPrioritization::NotifyPrioritizersOfDirtyObjects(const FNetBitA
 	}
 }
 
-void FReplicationPrioritization::BatchNotifyPrioritizersOfDirtyObjects(FUpdateDirtyObjectsBatchHelper& BatchHelper, uint32* ObjectIndices, uint32 ObjectCount)
+void FReplicationPrioritization::BatchNotifyPrioritizersOfDirtyObjects(FUpdateDirtyObjectsBatchHelper& BatchHelper, FInternalNetRefIndex* ObjectIndices, uint32 ObjectCount)
 {
 	BatchHelper.PrepareBatch(ObjectIndices, ObjectCount, ObjectIndexToPrioritizer.GetData());
 

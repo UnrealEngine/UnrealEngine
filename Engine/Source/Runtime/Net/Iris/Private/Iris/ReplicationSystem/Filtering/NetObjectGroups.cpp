@@ -192,7 +192,7 @@ bool FNetObjectGroups::Contains(FNetObjectGroupHandle GroupHandle, FInternalNetR
 
 void FNetObjectGroups::AddToGroup(FNetObjectGroupHandle GroupHandle, FInternalNetRefIndex InternalIndex)
 {
-	if (InternalIndex == FNetRefHandleManager::InvalidInternalIndex) 
+	if (InternalIndex == InvalidInternalNetRefIndex) 
 	{
 		return;
 	}
@@ -228,7 +228,7 @@ void FNetObjectGroups::AddToGroup(FNetObjectGroupHandle GroupHandle, FInternalNe
 
 void FNetObjectGroups::RemoveFromGroup(FNetObjectGroupHandle GroupHandle, FInternalNetRefIndex InternalIndex)
 {
-	if (InternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (InternalIndex == InvalidInternalNetRefIndex)
 	{
 		return;
 	}

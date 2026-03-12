@@ -205,7 +205,7 @@ public:
 	}
 #endif // UE_SUPPORT_PARALLEL_IRIS
 
-void RemoveFromAllGroups(UE::Net::Private::FInternalNetRefIndex ObjectInternalIndex);
+void RemoveFromAllGroups(UE::Net::FInternalNetRefIndex ObjectInternalIndex);
 
 private:
 	FReplicationProtocolManager ReplicationProtocolManager;

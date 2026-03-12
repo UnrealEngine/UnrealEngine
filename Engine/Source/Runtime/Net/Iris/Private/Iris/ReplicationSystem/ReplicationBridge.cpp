@@ -15,6 +15,7 @@
 
 #include "Iris/ReplicationSystem/ChangeMaskCache.h"
 #include "Iris/ReplicationSystem/LegacyPushModel.h"
+#include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
 #include "Iris/ReplicationSystem/NetRefHandleManagerTypes.h"
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
 #include "Iris/ReplicationSystem/ReplicationFragmentInternal.h"
@@ -160,7 +161,7 @@ void UReplicationBridge::Deinitialize()
 	// Detach all replicated instances that have not yet been destroyed as part of shutting down the rest of the game.
 	NetRefHandleManager->GetAssignedInternalIndices().ForAllSetBits([this](uint32 InternalObjectIndex) 
 	{
-		if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+		if (InternalObjectIndex == InvalidInternalNetRefIndex)
 		{
 			return;
 		}
@@ -233,7 +234,7 @@ void UReplicationBridge::InternalAttachInstanceToNetRefHandle(FNetRefHandle RefH
 	}
 }
 
-void UReplicationBridge::InternalDetachInstanceFromNetRefHandle(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, bool bUnBindInstanceProtocol)
+void UReplicationBridge::InternalDetachInstanceFromNetRefHandle(UE::Net::FInternalNetRefIndex InternalObjectIndex, bool bUnBindInstanceProtocol)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -250,12 +251,12 @@ void UReplicationBridge::InternalDetachInstanceFromNetRefHandle(UE::Net::Private
 	}
 }
 
-void UReplicationBridge::InternalDestroyNetObject(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)
+void UReplicationBridge::InternalDestroyNetObject(UE::Net::FInternalNetRefIndex InternalObjectIndex)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
-	if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (InternalObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -271,7 +272,7 @@ void UReplicationBridge::InternalDestroyNetObject(UE::Net::Private::FInternalNet
 	NetRefHandleManager->DestroyNetObjectByIndex(InternalObjectIndex);
 }
 
-void UReplicationBridge::InternalStartDestroyLocalObject(UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex, EEndReplicationFlags EndReplicationFlags)
+void UReplicationBridge::InternalStartDestroyLocalObject(UE::Net::FInternalNetRefIndex InternalReplicationIndex, EEndReplicationFlags EndReplicationFlags)
 {
 	UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalStartDestroyLocalObject for %s | EndReplicationFlags: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalReplicationIndex), *LexToString(EndReplicationFlags));
 
@@ -307,7 +308,7 @@ void UReplicationBridge::InternalStartDestroyLocalObject(UE::Net::Private::FInte
 	InternalStartDestroyLocalSubObjects(InternalReplicationIndex, EndReplicationFlags);
 }
 
-void UReplicationBridge::InternalFinishDestroyLocalObject(UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex, EEndReplicationFlags EndReplicationFlags)
+void UReplicationBridge::InternalFinishDestroyLocalObject(UE::Net::FInternalNetRefIndex InternalReplicationIndex, EEndReplicationFlags EndReplicationFlags)
 {
 	// If the object are a member of any groups we need to remove it to make sure that we update filtering
 	GetReplicationSystem()->GetReplicationSystemInternal()->RemoveFromAllGroups(InternalReplicationIndex);
@@ -321,10 +322,10 @@ void UReplicationBridge::InternalFinishDestroyLocalObject(UE::Net::Private::FInt
 
 void UReplicationBridge::DestroyLocalNetHandle(FNetRefHandle Handle, EEndReplicationFlags EndReplicationFlags)
 {
-	using namespace UE::Net::Private;
+	using namespace UE::Net;
 
 	const FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(Handle);
-	if (InternalReplicationIndex != FNetRefHandleManager::InvalidInternalIndex)
+	if (InternalReplicationIndex != InvalidInternalNetRefIndex)
 	{
 		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("DestroyLocalNetHandle for %s | EndReplicationFlags: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), *LexToString(EndReplicationFlags));
 		InternalStartDestroyLocalObject(InternalReplicationIndex, EndReplicationFlags);
@@ -384,12 +385,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
-void UReplicationBridge::InternalStartDestroyLocalSubObjects(UE::Net::Private::FInternalNetRefIndex OwnerInternalIndex, EEndReplicationFlags Flags)
+void UReplicationBridge::InternalStartDestroyLocalSubObjects(UE::Net::FInternalNetRefIndex OwnerInternalIndex, EEndReplicationFlags Flags)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	// Destroy SubObjects
-	if (OwnerInternalIndex != FNetRefHandleManager::InvalidInternalIndex)
+	if (OwnerInternalIndex != InvalidInternalNetRefIndex)
 	{
 		for (FInternalNetRefIndex SubObjectInternalIndex : NetRefHandleManager->GetChildSubObjects(OwnerInternalIndex))
 		{
@@ -403,12 +405,13 @@ void UReplicationBridge::InternalStartDestroyLocalSubObjects(UE::Net::Private::F
 	}
 }
 
-void UReplicationBridge::InternalFinishDestroyLocalSubObjects(UE::Net::Private::FInternalNetRefIndex OwnerInternalIndex, EEndReplicationFlags Flags)
+void UReplicationBridge::InternalFinishDestroyLocalSubObjects(UE::Net::FInternalNetRefIndex OwnerInternalIndex, EEndReplicationFlags Flags)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	// Destroy SubObjects
-	if (OwnerInternalIndex != FNetRefHandleManager::InvalidInternalIndex)
+	if (OwnerInternalIndex != InvalidInternalNetRefIndex)
 	{
 		for (FInternalNetRefIndex SubObjectInternalIndex : NetRefHandleManager->GetChildSubObjects(OwnerInternalIndex))
 		{
@@ -419,11 +422,12 @@ void UReplicationBridge::InternalFinishDestroyLocalSubObjects(UE::Net::Private::
 	}
 }
 
-void UReplicationBridge::InternalRequestAsyncStopReplication(UE::Net::Private::FInternalNetRefIndex ObjectInternalIndex, EEndReplicationFlags EndReplicationFlags)
+void UReplicationBridge::InternalRequestAsyncStopReplication(UE::Net::FInternalNetRefIndex ObjectInternalIndex, EEndReplicationFlags EndReplicationFlags)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
-	if (ObjectInternalIndex != FNetRefHandleManager::InvalidInternalIndex && NetRefHandleManager->IsScopableIndex(ObjectInternalIndex))
+	if (ObjectInternalIndex != InvalidInternalNetRefIndex && NetRefHandleManager->IsScopableIndex(ObjectInternalIndex))
 	{
 		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("%hs: %s | EndFlags: %s"), __FUNCTION__, *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), ToCStr(LexToString(EndReplicationFlags)));
 
@@ -450,6 +454,7 @@ void UReplicationBridge::InternalRequestAsyncStopReplication(UE::Net::Private::F
 
 void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndReplicationFlags EndReplicationFlags)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	if (!IsReplicatedHandle(Handle))
@@ -552,7 +557,7 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 			return;
 		}
 
-		if (InternalReplicationIndex != FNetRefHandleManager::InvalidInternalIndex && EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::SkipPendingEndReplicationValidation))
+		if (InternalReplicationIndex != InvalidInternalNetRefIndex && EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::SkipPendingEndReplicationValidation))
 		{
 			NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).bPendingEndReplication = 1U;
 		}
@@ -656,7 +661,7 @@ void UReplicationBridge::UpdateHandlesPendingEndReplication()
 	CSV_CUSTOM_STAT(Iris, NumHandlesPendingEndRepliction, (float)HandlesPendingEndReplication.Num(), ECsvCustomStatOp::Set);
 }
 
-void UReplicationBridge::AddPendingEndReplication(FNetRefHandle Handle, UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EEndReplicationFlags DestroyFlags, EPendingEndReplicationImmediate Immediate)
+void UReplicationBridge::AddPendingEndReplication(FNetRefHandle Handle, UE::Net::FInternalNetRefIndex InternalObjectIndex, EEndReplicationFlags DestroyFlags, EPendingEndReplicationImmediate Immediate)
 {
 	if (ensure(EnumHasAnyFlags(DestroyFlags, EEndReplicationFlags::Flush | EEndReplicationFlags::TearOff | EEndReplicationFlags::AllowAsyncStopReplication)))
 	{
@@ -690,7 +695,7 @@ bool UReplicationBridge::RestartOrStopObjectPendingAsyncStopReplication(FNetRefH
 		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("RestartOrStopObjectPendingAsyncStopReplication: %s ForceStop: %u Flags:%s"), *PrintObjectFromNetRefHandle(Handle), bForceStopReplication ? 1U : 0U, *LexToString(HandlesPendingEndReplication[Index].EndReplicationFlags));
 
 		const uint32 InternalObjectIndex = NetRefHandleManager->GetInternalIndex(HandlesPendingEndReplication[Index].Handle);
-		if (InternalObjectIndex != FNetRefHandleManager::InvalidInternalIndex)
+		if (InternalObjectIndex != InvalidInternalNetRefIndex)
 		{
 			FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex);
 			
@@ -732,12 +737,12 @@ bool UReplicationBridge::RestartOrStopObjectPendingAsyncStopReplication(FNetRefH
 	return Index == INDEX_NONE;
 }
 
-void UReplicationBridge::InternalFlushStateData(UE::Net::FNetSerializationContext& SerializationContext, UE::Net::Private::FChangeMaskCache& ChangeMaskCache, UE::Net::FNetBitStreamWriter& ChangeMaskWriter, UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)
+void UReplicationBridge::InternalFlushStateData(UE::Net::FNetSerializationContext& SerializationContext, UE::Net::Private::FChangeMaskCache& ChangeMaskCache, UE::Net::FNetBitStreamWriter& ChangeMaskWriter, UE::Net::FInternalNetRefIndex InternalObjectIndex)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
-	if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (InternalObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -774,14 +779,14 @@ void UReplicationBridge::InternalFlushStateData(UE::Net::FNetSerializationContex
 	}
 }
 
-void UReplicationBridge::InternalFlushStateData(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)
+void UReplicationBridge::InternalFlushStateData(UE::Net::FInternalNetRefIndex InternalObjectIndex)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	IRIS_PROFILER_SCOPE(InternalFlushStateData);
 
-	if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (InternalObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -824,7 +829,7 @@ void UReplicationBridge::InternalTearOff(FNetRefHandle Handle)
 	IRIS_PROFILER_SCOPE(InternalTearOff);
 
 	const uint32 InternalObjectIndex = NetRefHandleManager->GetInternalIndex(Handle);
-	if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (InternalObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -874,7 +879,7 @@ void UReplicationBridge::InternalTearOff(FNetRefHandle Handle)
 		FChangeMaskCache::FCachedInfo& Info = ChangeMaskCache.AddEmptyChangeMaskForObject(InternalObjectIndex);
 		// If we are a subobject we must also mark owner as dirty.
 		const uint32 SubObjectOwnerIndex = ObjectData.SubObjectRootIndex;
-		if (SubObjectOwnerIndex != FNetRefHandleManager::InvalidInternalIndex) 
+		if (SubObjectOwnerIndex != InvalidInternalNetRefIndex) 
 		{
 			ChangeMaskCache.AddSubObjectOwnerDirty(SubObjectOwnerIndex);
 		}			
@@ -910,10 +915,11 @@ void UReplicationBridge::InternalTearOff(FNetRefHandle Handle)
 
 bool UReplicationBridge::IsReplicatedHandle(FNetRefHandle Handle) const
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	const FInternalNetRefIndex InternalObjectIndex = NetRefHandleManager->GetInternalIndex(Handle);
-	if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (InternalObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return false;
 	}
@@ -1025,7 +1031,7 @@ const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& UReplicationBridge::GetA
 	return ContainerGroups;
 }
 
-void UReplicationBridge::DestroyGlobalNetHandle(UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex)
+void UReplicationBridge::DestroyGlobalNetHandle(UE::Net::FInternalNetRefIndex InternalReplicationIndex)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -1037,7 +1043,7 @@ void UReplicationBridge::DestroyGlobalNetHandle(UE::Net::Private::FInternalNetRe
 	}
 }
 
-void UReplicationBridge::ClearNetPushIds(UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex)
+void UReplicationBridge::ClearNetPushIds(UE::Net::FInternalNetRefIndex InternalReplicationIndex)
 {
 #if WITH_PUSH_MODEL
 	using namespace UE::Net;

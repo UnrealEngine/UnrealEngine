@@ -3,27 +3,34 @@
 #include "Iris/ReplicationSystem/NetBlob/NetRPC.h"
 
 #include "HAL/IConsoleManager.h"
-#include "Iris/Core/BitTwiddling.h"
+
 #include "Net/Core/Trace/NetDebugName.h"
 #include "Net/Core/Trace/NetTrace.h"
 #include "Net/Core/Misc/NetContext.h"
+
+#include "Iris/Core/BitTwiddling.h"
+#include "Iris/Core/IrisLog.h"
+#include "Iris/Core/IrisProfiler.h"
+
 #include "Iris/ReplicationSystem/NetBlob/NetRPCHandler.h"
+
+#include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
 #include "Iris/ReplicationSystem/ObjectReferenceCache.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
-#include "Iris/Serialization/NetReferenceCollector.h"
 #include "Iris/ReplicationSystem/ReplicationOperations.h"
 #include "Iris/ReplicationSystem/ReplicationOperationsInternal.h"
 #include "Iris/ReplicationSystem/ReplicationProtocol.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
+
 #include "Iris/Serialization/InternalNetSerializationContext.h"
+#include "Iris/Serialization/NetBitStreamUtil.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
+#include "Iris/Serialization/NetReferenceCollector.h"
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/ObjectNetSerializer.h"
-#include "Iris/Serialization/NetBitStreamUtil.h"
-#include "Iris/Core/IrisLog.h"
-#include "Iris/Core/IrisProfiler.h"
+
 #include "Containers/ArrayView.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "UObject/CoreNetContext.h"
@@ -520,7 +527,7 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 		const FNetRefHandle RootObjectNetRefHandle = NetObjectReference.GetRefHandle();
 		const FInternalNetRefIndex InternalIndex = NetRefHandleManager.GetInternalIndex(RootObjectNetRefHandle);
 
-		ensureMsgf(InternalIndex != FNetRefHandleManager::InvalidInternalIndex, TEXT("Processing NetRPC for an object before it's internal index was assigned. NetRefHandle: %s | Instance: %s"),
+		ensureMsgf(InternalIndex != InvalidInternalNetRefIndex, TEXT("Processing NetRPC for an object before it's internal index was assigned. NetRefHandle: %s | Instance: %s"),
 			*RootObjectNetRefHandle.ToString(), *GetNameSafe(Object));
 
 		// If the object stopped replicating locally, discard all received RPCs so they don't get executed.
@@ -720,13 +727,13 @@ static UObject* NetRPC_GetRootObject(FNetSerializationContext& Context, const FN
 	
 	FNetRefHandle OwnerRefHandle = ObjectReference.GetRefHandle();
 	const FInternalNetRefIndex InternalIndex = NetRefHandleManager.GetInternalIndex(OwnerRefHandle);
-	if (!ensureMsgf(InternalIndex != FNetRefHandleManager::InvalidInternalIndex, TEXT("Unable to find InternalIndex for object reference %s"), ToCStr(ObjectReference.ToString())))
+	if (!ensureMsgf(InternalIndex != InvalidInternalNetRefIndex, TEXT("Unable to find InternalIndex for object reference %s"), ToCStr(ObjectReference.ToString())))
 	{
 		return nullptr;
 	}
 
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager.GetReplicatedObjectDataNoCheck(InternalIndex);
-	if (ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex)
 	{
 		const FNetRefHandleManager::FReplicatedObjectData& RootObjectData = NetRefHandleManager.GetReplicatedObjectDataNoCheck(ObjectData.SubObjectRootIndex);
 		OwnerRefHandle = RootObjectData.RefHandle;
@@ -812,4 +819,4 @@ static FString NetRPC_GetDebugObjectRefName(FNetSerializationContext& Context, c
 	return FString::Printf(TEXT("%s (%s)"), *GetNameSafe(ObjectPtr), *ObjectReference.ToString());
 }
 
-}
+} // end namespace UE::Net::Private

@@ -8,9 +8,13 @@
 #include "Containers/SparseArray.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 
-namespace UE::Net::Private
+namespace UE::Net
 {
 	typedef uint32 FInternalNetRefIndex;
+}
+
+namespace UE::Net::Private
+{
 	typedef int8 FLifeTimeConditionStorage;
 }
 
@@ -36,7 +40,7 @@ class FNetDependencyData
 public:
 	FNetDependencyData();
 
-	typedef TArray<FInternalNetRefIndex, TInlineAllocator<8>> FInternalNetRefIndexArray;
+	typedef TArray<FInternalNetRefIndex, TInlineAllocator<8>> FInternalNetIndexArray;
 	typedef TArray<FLifeTimeConditionStorage, TInlineAllocator<8>> FSubObjectConditionalsArray;
 	typedef TArray<FDependentObjectInfo, TInlineAllocator<8>> FDependentObjectInfoArray;
 	typedef TArray<FInternalNetRefIndex, TInlineAllocator<8>> FCreationDependentInfoArray;
@@ -52,7 +56,7 @@ public:
 	};
 
 	template<EArrayType TypeIndex>
-	FInternalNetRefIndexArray& GetOrCreateInternalIndexArray(FInternalNetRefIndex InternalIndex)
+	FInternalNetIndexArray& GetOrCreateInternalIndexArray(FInternalNetRefIndex InternalIndex)
 	{
 		static_assert(TypeIndex != EArrayType::Count, "Invalid array type index");
 		return GetOrCreateInternalIndexArray(InternalIndex, TypeIndex);
@@ -83,9 +87,9 @@ public:
 
 	FSubObjectConditionalsArray& GetOrCreateSubObjectConditionalsArray(FInternalNetRefIndex InternalIndex);
 
-	FInternalNetRefIndexArray& GetOrCreateInternalChildSubObjectsArray(FInternalNetRefIndex InternalIndex, FSubObjectConditionalsArray*& OutSubObjectConditionals);
+	FInternalNetIndexArray& GetOrCreateInternalChildSubObjectsArray(FInternalNetRefIndex InternalIndex, FSubObjectConditionalsArray*& OutSubObjectConditionals);
 
-	bool GetInternalChildSubObjectAndConditionalArrays(FInternalNetRefIndex InternalIndex, FInternalNetRefIndexArray*& OutChildSubObjectsArray, FSubObjectConditionalsArray*& OutSubObjectConditionals)
+	bool GetInternalChildSubObjectAndConditionalArrays(FInternalNetRefIndex InternalIndex, FInternalNetIndexArray*& OutChildSubObjectsArray, FSubObjectConditionalsArray*& OutSubObjectConditionals)
 	{
 		const FDependencyInfo* Entry = DependencyInfos.Find(InternalIndex);
 		const uint32 ArrayIndex = Entry ? Entry->ArrayIndices[ChildSubObjects] : FDependencyInfo::InvalidCacheIndex;
@@ -158,7 +162,7 @@ public:
 	}
 
 	template<EArrayType TypeIndex>
-	FInternalNetRefIndexArray* GetInternalIndexArray(FInternalNetRefIndex InternalIndex)
+	FInternalNetIndexArray* GetInternalIndexArray(FInternalNetRefIndex InternalIndex)
 	{
 		static_assert(TypeIndex != EArrayType::Count, "Invalid array type index");
 		const FDependencyInfo* Entry = DependencyInfos.Find(InternalIndex);
@@ -199,14 +203,14 @@ private:
 	};
 
 private:
-	FInternalNetRefIndexArray& GetOrCreateInternalIndexArray(FInternalNetRefIndex InternalIndex, EArrayType Type);
+	FInternalNetIndexArray& GetOrCreateInternalIndexArray(FInternalNetRefIndex InternalIndex, EArrayType Type);
 	FDependencyInfo& GetOrCreateCacheEntry(FInternalNetRefIndex InternalIndex);
 	
 	// Map to track the replicated objects with subObjects or dependencies
 	TMap<FInternalNetRefIndex, FDependencyInfo> DependencyInfos;
 
 	// Storage for DependentObjects and SubObjects
-	TSparseArray<FInternalNetRefIndexArray> DependentObjectsStorage;
+	TSparseArray<FInternalNetIndexArray> DependentObjectsStorage;
 
 	// Storage for SubObject conditionals
 	TSparseArray<FSubObjectConditionalsArray> SubObjectConditionalsStorage;
@@ -222,4 +226,4 @@ private:
 
 };
 
-}
+} // end namespace UE::Net::Private

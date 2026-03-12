@@ -115,8 +115,8 @@ FTestNetObjectPrioritizerFixture::FPrioritizationResult FTestNetObjectPrioritize
 			for (UTestPrioritizationWithWorldLocationObject* Object : WorldLocObjects)
 			{
 				float Priority = 0.0f;
-				Private::FInternalNetRefIndex NetRefIndex = NetRefHandleManager.GetInternalIndex(Object->NetRefHandle);
-				if (NetRefIndex != Private::FNetRefHandleManager::InvalidInternalIndex)
+				FInternalNetRefIndex NetRefIndex = NetRefHandleManager.GetInternalIndex(Object->NetRefHandle);
+				if (NetRefIndex != InvalidInternalNetRefIndex)
 				{
 					Priority = Priorities[NetRefIndex];
 				}
@@ -167,8 +167,8 @@ FTestNetObjectPrioritizerFixture::FPrioritizationResult FTestNetObjectPrioritize
 			for (const FNetRefHandle& NetRefHandle : NetRefHandles)
 			{
 				float Priority = 0.0f;
-				Private::FInternalNetRefIndex NetRefIndex = NetRefHandleManager.GetInternalIndex(NetRefHandle);
-				if (NetRefIndex != Private::FNetRefHandleManager::InvalidInternalIndex)
+				FInternalNetRefIndex NetRefIndex = NetRefHandleManager.GetInternalIndex(NetRefHandle);
+				if (NetRefIndex != InvalidInternalNetRefIndex)
 				{
 					Priority = Priorities[NetRefIndex];
 				}
@@ -262,8 +262,8 @@ FNetObjectPrioritizerImage FTestNetObjectPrioritizerFixture::Visualize(FNetObjec
 					for (UTestPrioritizationWithWorldLocationObject* Object : WorldLocObjects)
 					{
 						float Priority = 0.0f;
-						Private::FInternalNetRefIndex NetRefIndex = NetRefHandleManager.GetInternalIndex(Object->NetRefHandle);
-						if (NetRefIndex != Private::FNetRefHandleManager::InvalidInternalIndex)
+						FInternalNetRefIndex NetRefIndex = NetRefHandleManager.GetInternalIndex(Object->NetRefHandle);
+						if (NetRefIndex != InvalidInternalNetRefIndex)
 						{
 							Priority = Priorities[NetRefIndex];
 						}

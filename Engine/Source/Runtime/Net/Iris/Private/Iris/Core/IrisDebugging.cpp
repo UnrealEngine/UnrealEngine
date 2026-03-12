@@ -57,7 +57,7 @@ namespace IrisDebugHelperInternal
 			}
 		}));
 
-	static UE::Net::Private::FInternalNetRefIndex GIrisDebugInternalIndex = UE::Net::Private::FNetRefHandleManager::InvalidInternalIndex;
+	static UE::Net::FInternalNetRefIndex GIrisDebugInternalIndex = InvalidInternalNetRefIndex;
 	static FAutoConsoleCommand NetIrisDebugNetInternalIndex(
 		TEXT("Net.Iris.DebugNetInternalIndex"),
 		TEXT("Specify an internal index that we will break on (or none to turn off)."),
@@ -120,7 +120,7 @@ bool BreakOnRPCName(FName RPCName)
 }
 
 
-bool BreakOnInternalNetRefIndex(UE::Net::Private::FInternalNetRefIndex InternalIndex)
+bool BreakOnInternalNetRefIndex(UE::Net::FInternalNetRefIndex InternalIndex)
 {
 	if (IrisDebugHelperInternal::GIrisDebugInternalIndex != 0 && IrisDebugHelperInternal::GIrisDebugInternalIndex == InternalIndex)
 	{
@@ -131,7 +131,7 @@ bool BreakOnInternalNetRefIndex(UE::Net::Private::FInternalNetRefIndex InternalI
 	return false;
 }
 
-UE::Net::Private::FInternalNetRefIndex GetDebugInternalNetRefIndex()
+UE::Net::FInternalNetRefIndex GetDebugInternalNetRefIndex()
 {
 	return IrisDebugHelperInternal::GIrisDebugInternalIndex;
 }
@@ -170,7 +170,7 @@ void SetIrisDebugRPCName(const ANSICHAR* NameBuffer)
 	}
 }
 
-void SetIrisDebugInternalNetRefIndex(UE::Net::Private::FInternalNetRefIndex InternalIndex)
+void SetIrisDebugInternalNetRefIndex(UE::Net::FInternalNetRefIndex InternalIndex)
 {
 	IrisDebugHelperInternal::GIrisDebugInternalIndex = InternalIndex;
 }
@@ -182,7 +182,7 @@ void SetIrisDebugInternalNetRefIndexViaNetHandle(FNetRefHandle RefHandle)
 	if (!RefHandle.IsValid())
 	{
 		IrisDebugHelperInternal::GIrisDebugNetRefHandle = RefHandle;
-		IrisDebugHelperInternal::GIrisDebugInternalIndex = FNetRefHandleManager::InvalidInternalIndex;
+		IrisDebugHelperInternal::GIrisDebugInternalIndex = InvalidInternalNetRefIndex;
 		return;
 	}
 
@@ -212,7 +212,7 @@ void SetIrisDebugInternalNetRefIndexViaObject(UObject* Instance)
 	if (!Instance)
 	{
 		IrisDebugHelperInternal::GIrisDebugNetRefHandle = FNetRefHandle();
-		IrisDebugHelperInternal::GIrisDebugInternalIndex = FNetRefHandleManager::InvalidInternalIndex;
+		IrisDebugHelperInternal::GIrisDebugInternalIndex = InvalidInternalNetRefIndex;
 		return;
 	}
 
@@ -437,7 +437,7 @@ FNetReplicatedObjectDebugInfo DebugNetRefHandleById(uint64 NetRefHandleId, uint3
 			const FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
 			FNetRefHandle IncompleteHandle = FNetRefHandleManager::MakeNetRefHandle(NetRefHandleId, ReplicationSystemId);
 			const uint32 InternalNetRefIndex = Info.InternalNetRefIndex = NetRefHandleManager.GetInternalIndex(IncompleteHandle);
-			if (InternalNetRefIndex != FNetRefHandleManager::InvalidInternalIndex)
+			if (InternalNetRefIndex != InvalidInternalNetRefIndex)
 			{
 				const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager.GetReplicatedObjectDataNoCheck(InternalNetRefIndex);
 				if (ObjectData.RefHandle == IncompleteHandle)
@@ -469,7 +469,7 @@ FNetReplicatedObjectDebugInfo DebugInternalNetRefIndex(uint32 InternalIndex, uin
 		if (ReplicationSystem)
 		{
 			const FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
-			if (InternalIndex != FNetRefHandleManager::InvalidInternalIndex)
+			if (InternalIndex != InvalidInternalNetRefIndex)
 			{
 				FNetRefHandle ObjectHandle = NetRefHandleManager.GetNetRefHandleFromInternalIndex(InternalIndex);
 				const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager.GetReplicatedObjectDataNoCheck(InternalIndex);

@@ -56,7 +56,7 @@ void UNetObjectFilter::Deinit()
 	NetRefHandleManager = nullptr;
 }
 
-void UNetObjectFilter::MaxInternalNetRefIndexIncreased(UE::Net::Private::FInternalNetRefIndex MaxInternalIndex, TArrayView<FNetObjectFilteringInfo> NewFilterInfoView)
+void UNetObjectFilter::MaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex MaxInternalIndex, TArrayView<FNetObjectFilteringInfo> NewFilterInfoView)
 {
 	FilteredObjects.SetNumBits(MaxInternalIndex);
 	
@@ -91,7 +91,7 @@ void UNetObjectFilter::PostFilter(FNetObjectPostFilteringParams&)
 {
 }
 
-FNetObjectFilteringInfo* UNetObjectFilter::GetFilteringInfo(uint32 ObjectIndex)
+FNetObjectFilteringInfo* UNetObjectFilter::GetFilteringInfo(UE::Net::FInternalNetRefIndex ObjectIndex)
 {
 	// Only allow retrieving infos for objects handled by this instance.
 	if (!IsObjectFiltered(ObjectIndex))
@@ -102,7 +102,7 @@ FNetObjectFilteringInfo* UNetObjectFilter::GetFilteringInfo(uint32 ObjectIndex)
 	return &FilteringInfos[ObjectIndex];
 }
 
-uint32 UNetObjectFilter::GetObjectIndex(UE::Net::FNetRefHandle NetRefHandle) const
+UE::Net::FInternalNetRefIndex UNetObjectFilter::GetObjectIndex(UE::Net::FNetRefHandle NetRefHandle) const
 {
 	return NetRefHandleManager->GetInternalIndex(NetRefHandle);
 }

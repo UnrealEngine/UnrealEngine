@@ -1,17 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Iris/ReplicationSystem/NetBlob/NetBlobManager.h"
+
 #include "HAL/IConsoleManager.h"
+
 #include "Iris/ReplicationSystem/NetBlob/NetObjectBlobHandler.h"
 #include "Iris/ReplicationSystem/NetBlob/NetRPCHandler.h"
 #include "Iris/ReplicationSystem/NetBlob/PartialNetObjectAttachmentHandler.h"
+
 #include "Iris/ReplicationSystem/ReplicationConnections.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/ReplicationWriter.h"
+#include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
+
 #include "Iris/Core/NetObjectReference.h"
 #include "Iris/Core/IrisLog.h"
+
 #include "Net/Core/Trace/NetDebugName.h"
 
 namespace UE::Net::Private
@@ -320,12 +326,12 @@ bool FNetBlobManager::GetRootObjectIndicesFromHandle(FNetRefHandle RootObjectRef
 	}
 
 	const FInternalNetRefIndex ObjectIndex = NetRefHandleManager->GetInternalIndex(RootObjectRefHandle);
-	if (ObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return false;
 	}
 
-	checkf(NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex).SubObjectRootIndex == FNetRefHandleManager::InvalidInternalIndex, TEXT("Object %s (index:%u) (netref:%s) is not a rootobject"),
+	checkf(NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex).SubObjectRootIndex == InvalidInternalNetRefIndex, TEXT("Object %s (index:%u) (netref:%s) is not a rootobject"),
 		*GetNameSafe(NetRefHandleManager->GetReplicatedObjectInstance(ObjectIndex)), ObjectIndex, ToCStr(RootObjectRefHandle.ToString()));
 
 	OutRootObjectIndex = ObjectIndex;
@@ -341,20 +347,20 @@ bool FNetBlobManager::GetRootObjectAndSubObjectIndicesFromSubObjectHandle(FNetRe
 	}
 
 	const FInternalNetRefIndex ObjectIndex = NetRefHandleManager->GetInternalIndex(SubObjectRefHandle);
-	if (ObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return false;
 	}
 
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
 
-	checkf(ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex, TEXT("SubObject %s (index:%u) (netref:%s) does not have a rootobject"),
+	checkf(ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex, TEXT("SubObject %s (index:%u) (netref:%s) does not have a rootobject"),
 		*GetNameSafe(NetRefHandleManager->GetReplicatedObjectInstance(ObjectIndex)), ObjectIndex, ToCStr(SubObjectRefHandle.ToString()));
 
 	OutRootObjectIndex = ObjectData.SubObjectRootIndex;
 	OutSubObjectIndex = ObjectIndex;
 
-	return OutRootObjectIndex != FNetRefHandleManager::InvalidInternalIndex;
+	return OutRootObjectIndex != InvalidInternalNetRefIndex;
 }
 
 bool FNetBlobManager::GetRootObjectAndSubObjectIndicesFromAnyHandle(FNetRefHandle AnyRefHandle, FInternalNetRefIndex& OutRootObjectIndex, FInternalNetRefIndex& OutSubObjectIndex) const
@@ -365,14 +371,14 @@ bool FNetBlobManager::GetRootObjectAndSubObjectIndicesFromAnyHandle(FNetRefHandl
 	}
 
 	const FInternalNetRefIndex ObjectIndex = NetRefHandleManager->GetInternalIndex(AnyRefHandle);
-	if (ObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return false;
 	}
 
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
 	// If it's a sub object
-	if (ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex)
 	{
 		OutRootObjectIndex = ObjectData.SubObjectRootIndex;
 		OutSubObjectIndex = ObjectIndex;
@@ -381,7 +387,7 @@ bool FNetBlobManager::GetRootObjectAndSubObjectIndicesFromAnyHandle(FNetRefHandl
 	else
 	{
 		OutRootObjectIndex = ObjectIndex;
-		OutSubObjectIndex = FNetRefHandleManager::InvalidInternalIndex;
+		OutSubObjectIndex = InvalidInternalNetRefIndex;
 	}
 
 	return true;
@@ -594,7 +600,7 @@ void FNetBlobManager::FNetObjectAttachmentSendQueue::PrepareProcessQueue(FReplic
 		uint32 CurrentEntryIndex = 0U;
 		for (const FNetObjectAttachmentQueueEntry& Entry : MakeArrayView(AttachmentQueue))
 		{
-			const uint32 TargetInternalObjectIndex = Entry.SubObjectIndex != FNetRefHandleManager::InvalidInternalIndex ? Entry.SubObjectIndex : Entry.OwnerIndex;
+			const uint32 TargetInternalObjectIndex = Entry.SubObjectIndex != InvalidInternalNetRefIndex ? Entry.SubObjectIndex : Entry.OwnerIndex;
 
 			const bool bIsAttachmentToObjectGoingOutOfScope = !ScopableObjects.GetBit(TargetInternalObjectIndex) && PrevScopableObjects.GetBit(TargetInternalObjectIndex);
 			if (bIsAttachmentToObjectGoingOutOfScope)

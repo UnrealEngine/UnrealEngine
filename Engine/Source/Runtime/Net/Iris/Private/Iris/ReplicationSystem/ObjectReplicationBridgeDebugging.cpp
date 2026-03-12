@@ -256,7 +256,7 @@ FString PrintNetObject(FNetRefHandleManager* NetRefHandleManager, FInternalNetRe
 	UObject* ObjectPtr = NetRefHandleManager->GetReplicatedObjectInstance(ObjectIndex);
 
 	return FString::Printf(TEXT("%s %s (InternalIndex: %u) (%s)"), 
-		(NetObjectData.SubObjectRootIndex == FNetRefHandleManager::InvalidInternalIndex) ? TEXT("RootObject"):TEXT("SubObject"),
+		(NetObjectData.SubObjectRootIndex == InvalidInternalNetRefIndex) ? TEXT("RootObject"):TEXT("SubObject"),
 		*GetNameSafe(ObjectPtr), ObjectIndex, *NetRefHandle.ToString()
 	);
 }

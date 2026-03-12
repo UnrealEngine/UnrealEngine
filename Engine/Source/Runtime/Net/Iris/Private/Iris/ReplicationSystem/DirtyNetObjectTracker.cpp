@@ -166,7 +166,7 @@ void FDirtyNetObjectTracker::ApplyGlobalDirtyObjectList()
 				const FNetHandle NetHandle = Element.Key;
 
 				const FInternalNetRefIndex NetObjectIndex = NetRefHandleManager->GetInternalIndexFromNetHandle(NetHandle);
-				if (NetObjectIndex != FNetRefHandleManager::InvalidInternalIndex)
+				if (NetObjectIndex != InvalidInternalNetRefIndex)
 				{
 					// Update changemasks based on rep-indices marked dirty
 					const FGlobalDirtyNetObjectTracker::FDirtyPropertyStorage& DirtyPropertyData = Element.Value;
@@ -197,7 +197,7 @@ void FDirtyNetObjectTracker::ApplyGlobalDirtyObjectList()
 		for (FNetHandle NetHandle : GlobalDirtyNetObjects)
 		{
 			const FInternalNetRefIndex NetObjectIndex = NetRefHandleManager->GetInternalIndexFromNetHandle(NetHandle);
-			if (NetObjectIndex != FNetRefHandleManager::InvalidInternalIndex)
+			if (NetObjectIndex != InvalidInternalNetRefIndex)
 			{
 				DirtyNetObjects.SetBit(NetObjectIndex);
 			}
@@ -274,7 +274,7 @@ void FDirtyNetObjectTracker::MarkNetObjectDirty(FInternalNetRefIndex NetObjectIn
 	checkf(bIsExternalAccessAllowed, TEXT("Cannot mark objects dirty while the bitarray is locked for modifications."));
 #endif
 
-	if (NetObjectIndex >= NetObjectIdCount || NetObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (NetObjectIndex >= NetObjectIdCount || NetObjectIndex == InvalidInternalNetRefIndex)
 	{
 		UE_LOG(LogIrisDirtyTracker, Warning, TEXT("FDirtyNetObjectTracker::MarkNetObjectDirty received invalid NetObjectIndex: %u | Max: %u"), NetObjectIndex, NetObjectIdCount);
 		return;

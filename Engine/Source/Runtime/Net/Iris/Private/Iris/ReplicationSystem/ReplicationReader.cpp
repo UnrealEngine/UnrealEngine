@@ -197,7 +197,7 @@ private:
 
 struct FReplicationReader::FDispatchObjectInfo
 {
-	FInternalNetRefIndex InternalIndex = FNetRefHandleManager::InvalidInternalIndex;
+	FInternalNetRefIndex InternalIndex = InvalidInternalNetRefIndex;
 	FChangeMaskStorageOrPointer ChangeMaskOrPointer;
 	bool bIsInitialState : 1 = false;
 	bool bHasState : 1 = false;
@@ -298,7 +298,7 @@ private:
 //------------------------------------------------------------------------
 
 FReplicationReader::FReplicatedObjectInfo::FReplicatedObjectInfo()
-: InternalIndex(FNetRefHandleManager::InvalidInternalIndex)
+: InternalIndex(InvalidInternalNetRefIndex)
 , Value(0U)
 {
 	FMemory::Memzero(StoredBaselines);
@@ -521,7 +521,7 @@ uint32 FReplicationReader::ReadRootObjectsPendingDestroy(FNetSerializationContex
 		{
 			// Resolve handle and destroy using bridge
 			const FInternalNetRefIndex InternalIndex = NetRefHandleManager->GetInternalIndex(IncompleteHandle);
-			if (InternalIndex != FNetRefHandleManager::InvalidInternalIndex)
+			if (InternalIndex != InvalidInternalNetRefIndex)
 			{
 				UE_NET_TRACE_SET_SCOPE_OBJECTID(DestroyedObjectScope, IncompleteHandle);
 
@@ -1259,7 +1259,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 			const FNetRefHandle IncompleteOwnerHandle = BatchHandle;
 				
 			FInternalNetRefIndex RootObjectInternalIndex = NetRefHandleManager->GetInternalIndex(IncompleteOwnerHandle);
-			if (Reader.IsOverflown() || RootObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+			if (Reader.IsOverflown() || RootObjectInternalIndex == InvalidInternalNetRefIndex)
 			{
 				UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Invalid subobjectowner handle. %s"), ToCStr(IncompleteOwnerHandle.ToString()));
 				const FName& NetError = (Reader.IsOverflown() ? GNetError_BitStreamOverflow : GNetError_InvalidNetHandle);
@@ -1344,7 +1344,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 			// If we get back an invalid internal index then either the object has been deleted or there's bitstream corruption.
 			InternalIndex = NetRefHandleManager->GetInternalIndex(IncompleteHandle);
 
-			if (InternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+			if (InternalIndex == InvalidInternalNetRefIndex)
 			{
 				if (!EnumHasAnyFlags(ReplicatedDestroyHeaderFlags, EReplicatedDestroyHeaderFlags::IsSubObject))
 				{
@@ -2074,7 +2074,7 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 		const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(Info.InternalIndex);
 
 		// Before starting a potentially new batch we want to flush rpc's and legacy callbacks belonging to the previous batch
-		const FInternalNetRefIndex RootInternalIndex = ObjectData.SubObjectRootIndex == FNetRefHandleManager::InvalidInternalIndex ? Info.InternalIndex : ObjectData.SubObjectRootIndex;
+		const FInternalNetRefIndex RootInternalIndex = ObjectData.SubObjectRootIndex == InvalidInternalNetRefIndex ? Info.InternalIndex : ObjectData.SubObjectRootIndex;
 		if (RootInternalIndex != LastDispatchedRootInternalIndex && NumObjectsPendingPostDistpatch)
 		{
 			FlushPostDispatchForBatch();
@@ -2094,7 +2094,7 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 		// For SubObjects we call this method after applying state data for the owner, in order to remain backwards compatible.
 		if (Info.bShouldCallSubObjectCreatedFromReplication)
 		{
-			if (ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex)
+			if (ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex)
 			{
 				FBridgeSerialization::SubObjectCreatedFromReplication(ReplicationBridge, ObjectData.SubObjectRootIndex, ObjectData.RefHandle);
 			}
@@ -2681,7 +2681,7 @@ void FReplicationReader::ProcessQueuedBatches()
 
 				// End replication for object
 				const uint32 InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandleToEndReplication);
-				if (InternalIndex != FNetRefHandleManager::InvalidInternalIndex)
+				if (InternalIndex != InvalidInternalNetRefIndex)
 				{
 					constexpr bool bTearOff = false;
 					EndReplication(InternalIndex, bTearOff, bShouldDestroyInstance, CloseReason, DetachReason);
@@ -3215,7 +3215,7 @@ FString FReplicationReader::PrintObjectInfo(FInternalNetRefIndex ObjectIndex, FN
 	TStringBuilder<512> InfoBuilder;
 
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
-	const bool bIsSubObject = ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex;
+	const bool bIsSubObject = ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex;
 	InfoBuilder.Appendf(TEXT("Status info: 0x%llx (%s)"), ObjectInfo->Value, bIsSubObject?TEXT("SubObject"):TEXT("RootObject"));
 
 	const FInternalNetRefIndex RootInternalIndex = bIsSubObject ? ObjectData.SubObjectRootIndex : ObjectIndex;

@@ -330,7 +330,7 @@ UNetObjectFactory* UObjectReplicationBridge::GetNetFactory(UE::Net::FNetObjectFa
 	return nullptr;
 }
 
-void UObjectReplicationBridge::OnMaxInternalNetRefIndexIncreased(UE::Net::Private::FInternalNetRefIndex NewMaxInternalIndex)
+void UObjectReplicationBridge::OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex)
 {
 	PollFrequencyLimiter->OnMaxInternalNetRefIndexIncreased(NewMaxInternalIndex);
 	ObjectsWithObjectReferences.SetNumBits(NewMaxInternalIndex);
@@ -481,7 +481,7 @@ void UObjectReplicationBridge::RemoveDestructionInfosForGroup(UE::Net::FNetObjec
 		// Destroy NetObjects and remove from WorldLocations
 		for (const TPair<FNetRefHandle, UE::Net::Private::FStaticDestructionInfo>& It : StaticObjectsPendingDestroy)
 		{
-			const UE::Net::Private::FInternalNetRefIndex InternalObjectIndex = It.Value.InternalReplicationIndex;
+			const UE::Net::FInternalNetRefIndex InternalObjectIndex = It.Value.InternalReplicationIndex;
 			NetRefHandleManager->DestroyNetObjectByIndex(InternalObjectIndex);
 			WorldLocations.RemoveObjectInfoCache(InternalObjectIndex);
 		}
@@ -490,12 +490,12 @@ void UObjectReplicationBridge::RemoveDestructionInfosForGroup(UE::Net::FNetObjec
 	}
 }
 
-void UObjectReplicationBridge::RemoveDestructionInfo(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)
+void UObjectReplicationBridge::RemoveDestructionInfo(UE::Net::FInternalNetRefIndex InternalObjectIndex)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
-	if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (InternalObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -538,7 +538,7 @@ void UObjectReplicationBridge::ReadAndExecuteDestructionInfoFromRemote(FReplicat
 	
 	// Look if this object has an internal index assigned. If it doesn't have one it's because it was never replicated to the client before
 	const FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(ReferenceToDestroy.GetRefHandle());
-	if (InternalReplicationIndex != FNetRefHandleManager::InvalidInternalIndex)
+	if (InternalReplicationIndex != InvalidInternalNetRefIndex)
 	{
 		NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).bPendingEndReplication = 1U;
 	}
@@ -587,7 +587,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::GetReplicatedRefHandle(FNetHand
 
 	// If the object is replicated by the owning ReplicationSystem the internal handle should be valid.
 	FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndexFromNetHandle(Handle);
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == InvalidInternalNetRefIndex)
 	{
 		return FNetRefHandle::GetInvalid();
 	}
@@ -1068,12 +1068,12 @@ UE::Net::EDetachReason ConvertDetachReasonFromInternalToPublic(UE::Net::Private:
 	return EDetachReason::Stopped;
 }
 
-void UObjectReplicationBridge::DestroyNetObjectFromRemote(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason, UE::Net::Private::EInternalDetachReason InternalDetachReason)
+void UObjectReplicationBridge::DestroyNetObjectFromRemote(UE::Net::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason, UE::Net::Private::EInternalDetachReason InternalDetachReason)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
-	if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (InternalObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -1166,6 +1166,7 @@ void UObjectReplicationBridge::SetSubObjectDormancyStatus(FNetRefHandle SubObjec
 
 void UObjectReplicationBridge::SetSubObjectNetCondition(FNetRefHandle SubObjectRefHandle, ELifetimeCondition Condition)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	// We assume that we can store the condition in an int8;
@@ -1209,6 +1210,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::GetRootObjectOfSubObject(FNetRe
 
 void UObjectReplicationBridge::AddDependentObject(FNetRefHandle ParentHandle, FNetRefHandle DependentHandle, UE::Net::EDependentObjectSchedulingHint SchedulingHint)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
@@ -1230,6 +1232,7 @@ void UObjectReplicationBridge::AddDependentObject(FNetRefHandle ParentHandle, FN
 
 void UObjectReplicationBridge::RemoveDependentObject(FNetRefHandle ParentHandle, FNetRefHandle DependentHandle)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("RemoveDependentObject Removing dependent object %s from parent %s"), *DependentHandle.ToString(), *ParentHandle.ToString());
@@ -1241,7 +1244,7 @@ void UObjectReplicationBridge::RemoveDependentObject(FNetRefHandle ParentHandle,
 	LocalNetRefHandleManager.RemoveDependentObject(ParentHandle, DependentHandle);
 
 	const FInternalNetRefIndex DependentInternalIndex = LocalNetRefHandleManager.GetInternalIndex(DependentHandle);
-	if (DependentInternalIndex != FNetRefHandleManager::InvalidInternalIndex)
+	if (DependentInternalIndex != InvalidInternalNetRefIndex)
 	{
 		FReplicationFiltering& Filtering = ReplicationSystemInternal->GetFiltering();
 		Filtering.NotifyRemovedDependentObject(DependentInternalIndex);
@@ -1279,7 +1282,7 @@ void UObjectReplicationBridge::RemoveCreationDependencyLink(FNetRefHandle Parent
 	LocalNetRefHandleManager.RemoveCreationDependency(Parent, Child);
 }
 
-bool UObjectReplicationBridge::WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle, UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)
+bool UObjectReplicationBridge::WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle, UE::Net::FInternalNetRefIndex InternalObjectIndex)
 {
 	UE_IRIS_PARALLEL_EXPR(FScopeLock ScopeLock(&WriteNetRefHandleCreationCS));
 	using namespace UE::Net;
@@ -1347,7 +1350,7 @@ bool UObjectReplicationBridge::CacheNetRefHandleCreationInfo(FNetRefHandle Handl
 	}
 
 	const FInternalNetRefIndex ObjectIndex = NetRefHandleManager->GetInternalIndex(Handle);
-	if (ObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectIndex == InvalidInternalNetRefIndex)
 	{
 		UE_LOG_BRIDGEID(LogIris, Error, TEXT("CacheNetRefHandleCreationInfo cannot cache creation info for %s: no internal index assigned to it"), *Handle.ToString());
 		ensureMsgf(false, TEXT("CacheNetRefHandleCreationInfo cannot cache creation info for %s: no internal index assigned to it"), *Handle.ToString());
@@ -1660,7 +1663,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 			const FInternalNetRefIndex RootObjectIndex = DestroyedObjectData.SubObjectRootIndex;
 
-			if (RootObjectIndex != FNetRefHandleManager::InvalidInternalIndex)
+			if (RootObjectIndex != InvalidInternalNetRefIndex)
 			{
 				DestroyContext.RootObject = NetRefHandleManager->GetReplicatedObjectInstance(RootObjectIndex);
 				DestroyContext.RootObjectHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(RootObjectIndex);
@@ -1693,13 +1696,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
-void UObjectReplicationBridge::DetachSubObjectInstancesFromRemote(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags)
+void UObjectReplicationBridge::DetachSubObjectInstancesFromRemote(UE::Net::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	ensure(UE::Net::IsUsingNewDetachAPI() == false);
 
-	if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (InternalObjectIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -1994,7 +1998,7 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 	return CreateResult;
 }
 
-void UObjectReplicationBridge::SubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated)
+void UObjectReplicationBridge::SubObjectCreatedFromReplication(UE::Net::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -2005,7 +2009,7 @@ void UObjectReplicationBridge::SubObjectCreatedFromReplication(UE::Net::Private:
 	Factory->SubObjectCreatedFromReplication(NetRefHandleManager->GetNetRefHandleFromInternalIndex(RootObjectIndex), SubObjectCreated);
 }
 
-void UObjectReplicationBridge::PostApplyInitialState(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)
+void UObjectReplicationBridge::PostApplyInitialState(UE::Net::FInternalNetRefIndex InternalObjectIndex)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -2167,6 +2171,7 @@ UObjectReplicationBridge::FInstancePreUpdateFunction UObjectReplicationBridge::G
 
 void UObjectReplicationBridge::ForcePollObject(FNetRefHandle Handle)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	if (!Handle.IsValid())
@@ -2179,7 +2184,7 @@ void UObjectReplicationBridge::ForcePollObject(FNetRefHandle Handle)
 	const FNetRefHandleManager& LocalNetRefHandleManager = GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager();
 
 	const FInternalNetRefIndex ObjectIndex = LocalNetRefHandleManager.GetInternalIndex(Handle);
-	if (ObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -2449,9 +2454,9 @@ void UObjectReplicationBridge::ReconcileNewSubObjects(UE::Net::FNetBitArrayView 
 		}
 
 		const FInternalNetRefIndex RootObjectIndex = LocalNetRefHandleManager.GetRootObjectInternalIndexOfSubObject(SubObjectIndex);
-		if (UNLIKELY(RootObjectIndex == FNetRefHandleManager::InvalidInternalIndex))
+		if (UNLIKELY(RootObjectIndex == InvalidInternalNetRefIndex))
 		{
-			ensureMsgf(RootObjectIndex != FNetRefHandleManager::InvalidInternalIndex, TEXT("SubObject %s (Index:%u) had invalid RootObjectIndex"), *GetNameSafe(LocalNetRefHandleManager.GetReplicatedObjectInstance(SubObjectIndex)), SubObjectIndex);
+			ensureMsgf(RootObjectIndex != InvalidInternalNetRefIndex, TEXT("SubObject %s (Index:%u) had invalid RootObjectIndex"), *GetNameSafe(LocalNetRefHandleManager.GetReplicatedObjectInstance(SubObjectIndex)), SubObjectIndex);
 			return;
 		}
 
@@ -2480,7 +2485,7 @@ void UObjectReplicationBridge::ReconcileNewSubObjects(UE::Net::FNetBitArrayView 
 	FNetBitArrayView::ForAllSetBits(GlobalScopeList, CurrentFrameScopeList, FNetBitArrayView::AndNotOp, HandleNewSubObject);
 }
 
-void UObjectReplicationBridge::ForceUpdateWorldLocation(FNetRefHandle NetRefHandle, UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)
+void UObjectReplicationBridge::ForceUpdateWorldLocation(FNetRefHandle NetRefHandle, UE::Net::FInternalNetRefIndex InternalObjectIndex)
 {
 	using namespace UE::Net;
 
@@ -2598,13 +2603,14 @@ void UObjectReplicationBridge::UpdateInstancesWorldLocation()
 
 void UObjectReplicationBridge::SetPollWithObject(FNetRefHandle ObjectToPollWithHandle, FNetRefHandle ObjectHandle)
 {
-	const UE::Net::Private::FInternalNetRefIndex PollWithInternalReplicationIndex = NetRefHandleManager->GetInternalIndex(ObjectToPollWithHandle);
-	const UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(ObjectHandle);
+	const UE::Net::FInternalNetRefIndex PollWithInternalReplicationIndex = NetRefHandleManager->GetInternalIndex(ObjectToPollWithHandle);
+	const UE::Net::FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(ObjectHandle);
 	PollFrequencyLimiter->SetPollWithObject(PollWithInternalReplicationIndex, InternalReplicationIndex);
 }
 
 bool UObjectReplicationBridge::GetObjectWantsToBeDormant(FNetRefHandle Handle) const
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	const FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
@@ -2626,7 +2632,7 @@ void UObjectReplicationBridge::SetObjectWantsToBeDormant(FNetRefHandle Handle, b
 	FNetRefHandleManager& LocalNetRefHandleManager = GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager();
 
 	const FInternalNetRefIndex InternalObjectIndex = LocalNetRefHandleManager.GetInternalIndex(Handle);
-	if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (InternalObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -2663,7 +2669,7 @@ void UObjectReplicationBridge::NetFlushDormantObject(FNetRefHandle Handle)
 	FNetRefHandleManager& LocalNetRefHandleManager = GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager();
 
 	const FInternalNetRefIndex InternalObjectIndex = LocalNetRefHandleManager.GetInternalIndex(Handle);
-	if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (InternalObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -3394,7 +3400,7 @@ uint8 UObjectReplicationBridge::ConvertPollFrequencyIntoFrames(float PollFrequen
 	return static_cast<uint8>(FMath::Clamp<uint32>(FramesBetweenUpdatesForObject, 0U, UE::Net::Private::FObjectPollFrequencyLimiter::GetMaxPollingFrames()));
 }
 
-float UObjectReplicationBridge::GetPollFrequencyOfRootObject(UE::Net::Private::FInternalNetRefIndex RootObjectIndex) const
+float UObjectReplicationBridge::GetPollFrequencyOfRootObject(UE::Net::FInternalNetRefIndex RootObjectIndex) const
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -3458,7 +3464,7 @@ void UObjectReplicationBridge::SetPollFrequency(FNetRefHandle RefHandle, float P
 	const FNetRefHandleManager& LocalNetRefHandleManager = ReplicationSystemInternal->GetNetRefHandleManager();
 
 	FInternalNetRefIndex RootObjectIndex = LocalNetRefHandleManager.GetInternalIndex(RefHandle);
-	if (RootObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (RootObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -3486,7 +3492,7 @@ void UObjectReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandl
 	
 
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == InvalidInternalNetRefIndex)
 	{
 		UE_LOG_BRIDGEID(LogIris, Warning, TEXT("OnProtocolMismatchReported from Connection:%s for %s. But object has no InternalIndex."), *PrintConnectionInfo(ConnectionId), *RefHandle.ToString());
 		return;
@@ -3576,7 +3582,7 @@ void UObjectReplicationBridge::OnErrorBitstreamCorrupted(FNetRefHandle RefHandle
 	using namespace UE::Net::Private;
 
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == InvalidInternalNetRefIndex)
 	{
 		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Bitstream corruption from unmapped handle: %s. Reported by client: %s."), *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
 	}
@@ -3594,7 +3600,7 @@ void UObjectReplicationBridge::OnErrorCannotReplicateObject(FNetRefHandle RefHan
 	using namespace UE::Net::Private;
 
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == InvalidInternalNetRefIndex)
 	{
 		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Client cannot replicate unmapped handle: %s. Reported by client: %s."), *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
 	}
@@ -3624,7 +3630,7 @@ void UObjectReplicationBridge::OnErrorBlockedByAsyncLoading(FNetRefHandle RefHan
 
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
 
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == InvalidInternalNetRefIndex)
 	{
 		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Replication Blocked by AsyncLoading for unmapped handle: %s. Client: %s"), *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
 	}
@@ -3659,7 +3665,7 @@ void UObjectReplicationBridge::OnErrorBlockedByParents(FNetRefHandle RefHandle, 
 	// A client cannot instantiate the Object because it has been waiting on the creation parents to be spawned for too long (default is 30secs)
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
 	
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == InvalidInternalNetRefIndex)
 	{
 		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Client cannot spawn unmapped object: %s. Reported by client: %s"), *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
 	}

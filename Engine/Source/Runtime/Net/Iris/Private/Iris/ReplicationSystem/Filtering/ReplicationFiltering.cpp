@@ -13,6 +13,7 @@
 #include "Iris/Core/IrisLog.h"
 #include "Iris/Core/IrisLogUtils.h"
 #include "Iris/Core/IrisProfiler.h"
+#include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
 #include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ReplicationConnections.h"
 #include "Iris/ReplicationSystem/ReplicationProtocol.h"
@@ -97,7 +98,7 @@ public:
 
 	struct FPerFilterInfo
 	{
-		uint32* ObjectIndices = nullptr;
+		UE::Net::FInternalNetRefIndex* ObjectIndices = nullptr;
 		uint32 ObjectCount = 0;
 	};
 
@@ -117,11 +118,11 @@ public:
 		}
 	}
 
-	void PrepareBatch(const uint32* ObjectIndices, uint32 ObjectCount, const TArray<uint8>& FilterIndices)
+	void PrepareBatch(const UE::Net::FInternalNetRefIndex* ObjectIndices, uint32 ObjectCount, const TArray<uint8>& FilterIndices)
 	{
 		ResetBatch();
 
-		for (const uint32 ObjectIndex : MakeArrayView(ObjectIndices, ObjectCount))
+		for (const UE::Net::FInternalNetRefIndex ObjectIndex : MakeArrayView(ObjectIndices, ObjectCount))
 		{
 			const uint8 FilterIndex = FilterIndices[ObjectIndex];
 			if (FilterIndex == InvalidDynamicFilterIndex)
@@ -495,7 +496,7 @@ bool FReplicationFiltering::SetFilter(FInternalNetRefIndex ObjectIndex, FNetObje
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
 	const TNetChunkedArray<uint8*>& ReplicatedObjectsStateBuffers = NetRefHandleManager->GetReplicatedObjectStateBuffers();
 	// Let subobjects be filtered like their owners.
-	if (bWantsToUseDynamicFilter && (ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex))
+	if (bWantsToUseDynamicFilter && (ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex))
 	{
 		UE_LOG(LogIrisFiltering, Warning, TEXT("Cannot set dynamic filters on subobjects. Filter change for %s is ignored"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex));
 		return false;
@@ -510,11 +511,23 @@ bool FReplicationFiltering::SetFilter(FInternalNetRefIndex ObjectIndex, FNetObje
 		this->FreePerObjectInfoForObject(ObjIndex);
 	};
 
-	auto TrySetDynamicFilter = [this, &ObjectData, &ReplicatedObjectsStateBuffers, FilterConfigProfile](uint32 ObjIndex, uint32 FilterIndex)
+	const FInternalNetRefIndexManager NetRefIndexManager(*NetRefHandleManager);
+
+	auto TrySetDynamicFilter = [this, &ObjectData, &ReplicatedObjectsStateBuffers, FilterConfigProfile, NetRefIndexManager](uint32 ObjIndex, uint32 FilterIndex)
 	{
 		FNetObjectFilteringInfo& NetObjectFilteringInfo = this->NetObjectFilteringInfos[ObjIndex];
 		NetObjectFilteringInfo = {};
-		FNetObjectFilterAddObjectParams AddParams = { .OutInfo=NetObjectFilteringInfo, .ProfileName=FilterConfigProfile, .InstanceProtocol=ObjectData.InstanceProtocol, .Protocol=ObjectData.Protocol, .StateBuffer=ReplicatedObjectsStateBuffers[ObjIndex] };
+		
+		FNetObjectFilterAddObjectParams AddParams
+		{ 
+			.OutInfo = NetObjectFilteringInfo,
+			.ProfileName = FilterConfigProfile,
+			.InstanceProtocol = ObjectData.InstanceProtocol,
+			.Protocol = ObjectData.Protocol,
+			.NetRefIndexManager = NetRefIndexManager,
+			.StateBuffer = ReplicatedObjectsStateBuffers[ObjIndex] 
+		};
+
 		FFilterInfo& FilterInfo = this->DynamicFilterInfos[FilterIndex];
 		if (FilterInfo.Filter->AddObject(ObjIndex, AddParams))
 		{
@@ -705,7 +718,7 @@ void FReplicationFiltering::InitNewConnections()
 		this->SetPerConnectionListsSize(ConnectionInfo, CurrentMaxInternalindex);
 
 		ConnectionInfo.ConnectionFilteredObjects.Copy(ScopableInternalIndices);
-		ConnectionInfo.ConnectionFilteredObjects.ClearBit(FNetRefHandleManager::InvalidInternalIndex);
+		ConnectionInfo.ConnectionFilteredObjects.ClearBit(InvalidInternalNetRefIndex);
 
 		// Update group exclusion filtering
 		{
@@ -928,7 +941,7 @@ void FReplicationFiltering::UpdateObjectsInScope()
 		uint32* ObjectsWithOwnerFilterStorage = ObjectsWithOwnerFilter.GetDataChecked(WordCountForObjectBitArrays);
 		uint32* ObjectsExemptFromHysteresisStorage = HysteresisState.ObjectsExemptFromHysteresis.GetDataChecked(WordCountForObjectBitArrays);
 		const FNetBitArrayView SubObjectInternalIndices = NetRefHandleManager->GetSubObjectInternalIndicesView();
-		uint32 PrevParentIndex = FNetRefHandleManager::InvalidInternalIndex;
+		uint32 PrevParentIndex = InvalidInternalNetRefIndex;
 		for (uint32 WordIt = 0, WordEndIt = ModifiedWordIndex; WordIt != WordEndIt; ++WordIt)
 		{
 			const uint32 WordIndex = ModifiedWords[WordIt];
@@ -978,7 +991,7 @@ void FReplicationFiltering::UpdateObjectsInScope()
 					const uint32 ObjectIndex = BitOffset + FPlatformMath::CountTrailingZeros(LeastSignificantBit);
 					const uint32 ParentIndex = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex).SubObjectRootIndex;
 					
-					if (ParentIndex == PrevParentIndex || ParentIndex == FNetRefHandleManager::InvalidInternalIndex)
+					if (ParentIndex == PrevParentIndex || ParentIndex == InvalidInternalNetRefIndex)
 					{
 						continue;
 					}
@@ -1276,6 +1289,8 @@ void FReplicationFiltering::PreUpdateDynamicFiltering()
 {
 	IRIS_PROFILER_SCOPE(FReplicationFiltering_PreUpdateDynamicFiltering);
 
+	const FInternalNetRefIndexManager NetRefIndexManager(*NetRefHandleManager);
+
 	// Give filters a chance to prepare for filtering. It's only called if any object has the filter set.
 	{
 		for (FFilterInfo& Info : DynamicFilterInfos)
@@ -1285,9 +1300,12 @@ void FReplicationFiltering::PreUpdateDynamicFiltering()
 				continue;
 			}
 
-			FNetObjectPreFilteringParams PreFilteringParams;
-			PreFilteringParams.FilteringInfos = MakeArrayView(NetObjectFilteringInfos);
-			PreFilteringParams.ValidConnections = MakeNetBitArrayView(ValidConnections);
+			FNetObjectPreFilteringParams PreFilteringParams
+			{
+				.ValidConnections = MakeNetBitArrayView(ValidConnections),
+				.FilteringInfos = MakeArrayView(NetObjectFilteringInfos),
+				.NetRefIndexManager = NetRefIndexManager,
+			};
 			Info.Filter->PreFilter(PreFilteringParams);
 		}
 	}
@@ -1508,6 +1526,8 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 	TArray<uint32> FilteredOutByHysteresisObjects;
 	FilteredOutByHysteresisObjects.Reserve(256);
 
+	const FInternalNetRefIndexManager NetRefIndexManager(*NetRefHandleManager);
+
 	// For circular dependency detection/avoidance when retrieving dependent object filter status.
 	TSet<FInternalNetRefIndex> VisitedDependentObjects;
 	VisitedDependentObjects.Reserve(32);
@@ -1570,7 +1590,8 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 					.StateBuffers = nullptr,
 					.ConnectionId = ConnId,
 					.View = Connections->GetReplicationView(ConnId),
-					.GroupFilteredOutObjects = ReplicationSystem->GetReplicationSystemInternal()->GetFiltering().GetGroupFilteredOutObjects(ConnId)
+					.GroupFilteredOutObjects = ReplicationSystem->GetReplicationSystemInternal()->GetFiltering().GetGroupFilteredOutObjects(ConnId),
+					.NetRefIndexManager = NetRefIndexManager,
 				};
 
 				// Execute the filter here
@@ -2000,8 +2021,10 @@ void FReplicationFiltering::NotifyFiltersOfDirtyObjects()
 	FUpdateDirtyObjectsBatchHelper BatchHelper(NetRefHandleManager, DynamicFilterInfos);
 
 	constexpr SIZE_T MaxBatchObjectCount = FUpdateDirtyObjectsBatchHelper::Constants::MaxObjectCountPerBatch;
-	uint32 ObjectIndices[MaxBatchObjectCount];
+	UE::Net::FInternalNetRefIndex ObjectIndices[MaxBatchObjectCount];
 
+	// Find up to 512 dirty objects to update every iteration.
+	// Their InternalIndex will get added to ObjectIndices and passed to the filter.
 	const uint32 BitCount = ~0U;
 	for (uint32 ObjectCount, StartIndex = 0; (ObjectCount = DirtyObjectsThisFrame.GetSetBitIndices(StartIndex, BitCount, ObjectIndices, MaxBatchObjectCount)) > 0; )
 	{
@@ -2015,7 +2038,7 @@ void FReplicationFiltering::NotifyFiltersOfDirtyObjects()
 	}
 }
 
-void FReplicationFiltering::BatchNotifyFiltersOfDirtyObjects(FUpdateDirtyObjectsBatchHelper& BatchHelper, const uint32* DirtyObjectIndices, uint32 ObjectCount)
+void FReplicationFiltering::BatchNotifyFiltersOfDirtyObjects(FUpdateDirtyObjectsBatchHelper& BatchHelper, const UE::Net::FInternalNetRefIndex* DirtyObjectIndices, uint32 ObjectCount)
 {
 	BatchHelper.PrepareBatch(DirtyObjectIndices, ObjectCount, ObjectIndexToDynamicFilterIndex);
 
@@ -3069,7 +3092,7 @@ bool FReplicationFiltering::IsValidDynamicFilter(uint32 FilterIndex) const
 		&& DynamicFilterInfos[FilterIndex].Filter != nullptr;
 }
 
-void FReplicationFiltering::RemoveFromDynamicFilter(uint32 ObjectIndex, uint32 FilterIndex)
+void FReplicationFiltering::RemoveFromDynamicFilter(UE::Net::FInternalNetRefIndex ObjectIndex, uint32 FilterIndex)
 {
 	UE_LOG(LogIrisFiltering, Verbose, TEXT("RemoveFromDynamicFilter removing %s from Dynamic Filter %s"), 
 		*NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), *GetFilterName(FNetObjectFilterHandleUtil::MakeDynamicFilterHandle(ObjectIndexToDynamicFilterIndex[ObjectIndex])).ToString());
@@ -3260,7 +3283,7 @@ bool FReplicationFiltering::HasSubObjectInScopeWithFilteredOutRootObject(FNetBit
 	Objects.ForAllSetBits([this, &Objects, &bReturnValue](uint32 ObjectIndex)
 		{
 			const FNetRefHandleManager::FReplicatedObjectData& ReplicatedObjectData = this->NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
-			if (ReplicatedObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex)
+			if (ReplicatedObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex)
 			{
 				if (!Objects.GetBit(ReplicatedObjectData.SubObjectRootIndex))
 				{
@@ -3268,7 +3291,7 @@ bool FReplicationFiltering::HasSubObjectInScopeWithFilteredOutRootObject(FNetBit
 					ensureMsgf(Objects.GetBit(ReplicatedObjectData.SubObjectRootIndex), TEXT("Root index %u is not in scope for subobject %u"), ReplicatedObjectData.SubObjectRootIndex, ObjectIndex);
 				}
 			}
-			if (ReplicatedObjectData.SubObjectParentIndex != FNetRefHandleManager::InvalidInternalIndex)
+			if (ReplicatedObjectData.SubObjectParentIndex != InvalidInternalNetRefIndex)
 			{
 				if (!Objects.GetBit(ReplicatedObjectData.SubObjectParentIndex))
 				{

@@ -12,11 +12,14 @@ enum ELifetimeCondition : int;
 namespace UE::Net
 {
 	enum class EReplicationCondition : uint32;
+
+	typedef uint32 FInternalNetRefIndex;
+
 	struct FReplicationProtocol;
+
 	namespace Private
 	{
 		class FDeltaCompressionBaselineInvalidationTracker;
-		typedef uint32 FInternalNetRefIndex;
 		class FNetRefHandleManager;
 		class FReplicationConnections;
 		class FNetObjectGroups;

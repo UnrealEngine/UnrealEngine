@@ -13,10 +13,10 @@
 
 namespace UE::Net
 {
+	typedef uint32 FInternalNetRefIndex;
+
 	namespace Private
 	{
-		typedef uint32 FInternalNetRefIndex;
-
 		class FNetRefHandleManager;
 	}
 }

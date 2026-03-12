@@ -6,7 +6,7 @@
 #include "Containers/Array.h"
 #include "Net/Core/NetBitArray.h"
 
-namespace UE::Net::Private
+namespace UE::Net
 {
 	typedef uint32 FInternalNetRefIndex;
 }

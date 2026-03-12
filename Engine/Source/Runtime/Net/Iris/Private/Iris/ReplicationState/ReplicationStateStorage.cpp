@@ -47,7 +47,7 @@ void FReplicationStateStorage::Deinit()
 #endif
 }
 
-void FReplicationStateStorage::OnMaxInternalNetRefIndexIncreased(UE::Net::Private::FInternalNetRefIndex NewMaxInternalIndex)
+void FReplicationStateStorage::OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex)
 {
 	ObjectIndexToObjectInfoIndex.SetNumZeroed(NewMaxInternalIndex);
 }

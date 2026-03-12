@@ -75,10 +75,10 @@ uint16 UNetObjectGridFilter::GetFrameCountBeforeCulling(FName ProfileName) const
 	return FrameCount;
 }
 
-bool UNetObjectGridFilter::AddObject(uint32 ObjectIndex, FNetObjectFilterAddObjectParams& Params)
+bool UNetObjectGridFilter::AddObject(UE::Net::FInternalNetRefIndex ObjectNetIndex, FNetObjectFilterAddObjectParams& Params)
 {
 	// We only support objects that registered a world location
-	const bool bHasLocation = BuildObjectInfo(ObjectIndex, Params);
+	const bool bHasLocation = BuildObjectInfo(ObjectNetIndex, Params);
 
 	if (!bHasLocation)
 	{
@@ -92,32 +92,32 @@ bool UNetObjectGridFilter::AddObject(uint32 ObjectIndex, FNetObjectFilterAddObje
 
 	FPerObjectInfo& PerObjectInfo = ObjectInfos[InfoIndex];
 
-	PerObjectInfo.ObjectIndex = ObjectIndex;
+	PerObjectInfo.ObjectIndex = ObjectNetIndex;
 	PerObjectInfo.FrameCountBeforeCulling = GetFrameCountBeforeCulling(Params.ProfileName);
 
 	if (!AddCellInfoForObject(ObjectLocationInfo, Params.InstanceProtocol))
 	{
 		// Too big an object. We expect it to be costly to move it across cells.
-		UE_LOG(LogIris, Warning, TEXT("ReplicatedObject %s cull distance %f is above the max %f. Object will become always relevant instead"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), PerObjectInfo.GetCullDistance(), MaxNetCullDistance);
-		RemoveObject(ObjectIndex, ObjectLocationInfo);
+		UE_LOG(LogIris, Warning, TEXT("ReplicatedObject %s cull distance %f is above the max %f. Object will become always relevant instead"), *NetRefHandleManager->PrintObjectFromIndex(ObjectNetIndex), PerObjectInfo.GetCullDistance(), MaxNetCullDistance);
+		RemoveObject(ObjectNetIndex, ObjectLocationInfo);
 		return false;
 	}
 
 	return true;
 }
 
-void UNetObjectGridFilter::RemoveObject(uint32 ObjectIndex, const FNetObjectFilteringInfo& Info)
+void UNetObjectGridFilter::RemoveObject(UE::Net::FInternalNetRefIndex ObjectNetIndex, const FNetObjectFilteringInfo& Info)
 {
 	// Remove the object from connection lists
 	for (FPerConnectionInfo& ConnectionInfo : PerConnectionInfos)
 	{
-		ConnectionInfo.RecentObjectFrameCount.Remove(ObjectIndex);
+		ConnectionInfo.RecentObjectFrameCount.Remove(ObjectNetIndex);
 	}
 
 	const FObjectLocationInfo& ObjectLocationInfo = static_cast<const FObjectLocationInfo&>(Info);
 	RemoveCellInfoForObject(ObjectLocationInfo);
 
-	OnObjectRemoved(ObjectIndex);
+	OnObjectRemoved(ObjectNetIndex);
 
 	const uint32 InfoIndex = ObjectLocationInfo.GetInfoIndex();
 	FreeObjectInfo(InfoIndex);
@@ -201,7 +201,7 @@ void UNetObjectGridFilter::Filter(FNetObjectFilteringParams& Params)
 		{
 			if (FCellObjects* Objects = Cells.Find(CellAndTimestamp.Cell))
 			{
-				for (const uint32 ObjectIndex : Objects->ObjectIndices)
+				for (const UE::Net::FInternalNetRefIndex ObjectIndex : Objects->ObjectIndices)
 				{
 					const FObjectLocationInfo& ObjectLocationInfo = static_cast<const FObjectLocationInfo&>(Params.FilteringInfos[ObjectIndex]);
 					const FPerObjectInfo& PerObjectInfo = ObjectInfos[ObjectLocationInfo.GetInfoIndex()];
@@ -308,7 +308,7 @@ bool UNetObjectGridFilter::AddCellInfoForObject(const FObjectLocationInfo& Objec
 		PerObjectInfo.CellBox = NewCellBox;
 	}
 
-	const uint32 ObjectIndex = PerObjectInfo.ObjectIndex;
+	const UE::Net::FInternalNetRefIndex ObjectIndex = PerObjectInfo.ObjectIndex;
 
 	// Add object to new cells.
 	{
@@ -333,7 +333,7 @@ void UNetObjectGridFilter::RemoveCellInfoForObject(const FObjectLocationInfo& Ob
 	FPerObjectInfo& PerObjectInfo = ObjectInfos[ObjectLocationInfo.GetInfoIndex()];
 
 	const FCellBox CellBox = PerObjectInfo.CellBox;
-	const uint32 ObjectIndex = PerObjectInfo.ObjectIndex;
+	const UE::Net::FInternalNetRefIndex ObjectIndex = PerObjectInfo.ObjectIndex;
 
 	// Remove object from cells.
 	{
@@ -367,7 +367,7 @@ void UNetObjectGridFilter::UpdateCellInfoForObject(const FObjectLocationInfo& Ob
 
 	if (NewCellBox != PrevCellBox)
 	{
-		const uint32 ObjectIndex = PerObjectInfo.ObjectIndex;
+		const UE::Net::FInternalNetRefIndex ObjectIndex = PerObjectInfo.ObjectIndex;
 		PerObjectInfo.CellBox = NewCellBox;
 
 		// Special case for disjoint cells

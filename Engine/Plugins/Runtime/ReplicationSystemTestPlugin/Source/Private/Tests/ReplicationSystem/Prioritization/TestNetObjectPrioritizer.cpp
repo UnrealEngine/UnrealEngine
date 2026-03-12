@@ -455,7 +455,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, NativeIrisObjectGetsPri
 	ReplicationSystem->NetUpdate(FakeDeltaTime);
 	ReplicationSystem->PostSendUpdate();
 
-	UE::Net::Private::FInternalNetRefIndex InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandle);
+	UE::Net::FInternalNetRefIndex InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandle);
 	const float Priority = MockNetObjectPrioritizer->GetPriority(InternalIndex);
 	UE_NET_ASSERT_EQ(Priority, ObjectPriority);
 }
@@ -482,7 +482,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, NativeIrisObjectGetsUpd
 	ReplicationSystem->NetUpdate(FakeDeltaTime);
 	ReplicationSystem->PostSendUpdate();
 
-	UE::Net::Private::FInternalNetRefIndex InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandle);
+	UE::Net::FInternalNetRefIndex InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandle);
 	const float Priority = MockNetObjectPrioritizer->GetPriority(InternalIndex);
 	UE_NET_ASSERT_EQ(Priority, UpdatedPriority);
 }
@@ -506,7 +506,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, ObjectGetsPriorityFromS
 	ReplicationSystem->NetUpdate(FakeDeltaTime);
 	ReplicationSystem->PostSendUpdate();
 
-	UE::Net::Private::FInternalNetRefIndex InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandle);
+	UE::Net::FInternalNetRefIndex InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandle);
 	const float Priority = MockNetObjectPrioritizer->GetPriority(InternalIndex);
 	UE_NET_ASSERT_EQ(Priority, ObjectPriority);
 }
@@ -533,7 +533,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, ObjectGetsUpdatedPriori
 	ReplicationSystem->NetUpdate(FakeDeltaTime);
 	ReplicationSystem->PostSendUpdate();
 
-	UE::Net::Private::FInternalNetRefIndex InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandle);
+	UE::Net::FInternalNetRefIndex InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandle);
 	const float Priority = MockNetObjectPrioritizer->GetPriority(InternalIndex);
 	UE_NET_ASSERT_EQ(Priority, UpdatedPriority);
 }

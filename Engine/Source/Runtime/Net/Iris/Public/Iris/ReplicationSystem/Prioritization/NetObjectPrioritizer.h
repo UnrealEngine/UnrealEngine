@@ -9,9 +9,12 @@
 
 struct FNetObjectPrioritizationInfo;
 class UReplicationSystem;
+
 namespace UE::Net
 {
 	typedef uint32 FNetObjectPrioritizerHandle;
+	typedef uint32 FInternalNetRefIndex;
+
 	struct FReplicationInstanceProtocol;
 	struct FReplicationProtocol;
 	struct FReplicationView;
@@ -42,15 +45,17 @@ constexpr FNetObjectPrioritizerHandle DefaultSpatialNetObjectPrioritizerHandle =
   */
 struct FNetObjectPrioritizationParams
 {
+	//TODO: this should be a TConstArrayView
 	/** 
 	 * The indices for the objects that are being prioritized. Will only contain objects
 	 * which have been added to the prioritizer and have dirty properties or are in need of resending.
 	 */
-	const uint32* ObjectIndices;
+	const UE::Net::FInternalNetRefIndex* ObjectIndices;
 
 	/** The number of objects to prioritize. */
 	uint32 ObjectCount;
 
+	//TODO: This should be a TArrayView
 	/** Priorities for all objects. Index using ObjectIndices[0..ObjectCount-1]. */
 	float* Priorities;
 
@@ -131,8 +136,9 @@ struct FNetObjectPrioritizerAddObjectParams
 /** Parameters passed to the prioritizer's UpdateObjects() call. */
 struct FNetObjectPrioritizerUpdateParams
 {
+	//TODO: this should be a TConstArrayView
 	/** Indices of the updated objects. */
-	const uint32* ObjectIndices;
+	const UE::Net::FInternalNetRefIndex* ObjectIndices;
 	/** The number of objects that have been updated. */
 	uint32 ObjectCount;
 
@@ -166,7 +172,7 @@ public:
 	virtual void Deinit() PURE_VIRTUAL(Deinit)
 
 	/** Called when the maximum InternalNetRefIndex increased and we need to realloc our lists */
-	virtual void OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex) PURE_VIRTUAL(OnMaxInternalNetRefIndexIncreased);
+	virtual void OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex) PURE_VIRTUAL(OnMaxInternalNetRefIndexIncreased);
 
 	/** A new connection has been added. An opportunity for the prioritizer to allocate per connection info. */
 	IRISCORE_API virtual void AddConnection(uint32 ConnectionId);
@@ -175,10 +181,10 @@ public:
 	IRISCORE_API virtual void RemoveConnection(uint32 ConnectionId);
 
 	/** A new object want to use this prioritizer. Opportunity to cache some information for it. The info struct passed has been zeroed. */
-	virtual bool AddObject(uint32 ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params) PURE_VIRTUAL(AddObject, return false;)
+	virtual bool AddObject(UE::Net::FInternalNetRefIndex ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params) PURE_VIRTUAL(AddObject, return false;)
 
 	/** An object do no longer want to use this prioritizer. */
-	virtual void RemoveObject(uint32 ObjectIndex, const FNetObjectPrioritizationInfo& Info) PURE_VIRTUAL(RemoveObject,)
+	virtual void RemoveObject(UE::Net::FInternalNetRefIndex ObjectIndex, const FNetObjectPrioritizationInfo& Info) PURE_VIRTUAL(RemoveObject,)
 
 	/** A set of objects used by this prioritizer have been updated. An opportunity for the prioritizer to update cached data. */
 	virtual void UpdateObjects(FNetObjectPrioritizerUpdateParams&) PURE_VIRTUAL(UpdateObjects,)

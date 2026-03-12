@@ -7,7 +7,7 @@
 #include "Net/Core/NetBitArray.h"
 #include "MockNetObjectFilter.generated.h"
 
-namespace UE::Net::Private
+namespace UE::Net
 {
 	typedef uint32 FInternalNetRefIndex;
 }
@@ -68,11 +68,11 @@ public:
 protected:
 	virtual void OnInit(const FNetObjectFilterInitParams&) override;
 	virtual void OnDeinit() override;
-	virtual void OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex) override;
+	virtual void OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex) override;
 	virtual void AddConnection(uint32 ConnectionId) override;
 	virtual void RemoveConnection(uint32 ConnectionId) override;
-	virtual bool AddObject(uint32 ObjectIndex, FNetObjectFilterAddObjectParams&) override;
-	virtual void RemoveObject(uint32 ObjectIndex, const FNetObjectFilteringInfo&) override;
+	virtual bool AddObject(UE::Net::FInternalNetRefIndex ObjectIndex, FNetObjectFilterAddObjectParams&) override;
+	virtual void RemoveObject(UE::Net::FInternalNetRefIndex ObjectIndex, const FNetObjectFilteringInfo&) override;
 	virtual void UpdateObjects(FNetObjectFilterUpdateParams&) override;
 	virtual void PreFilter(FNetObjectPreFilteringParams&) override;
 	virtual void Filter(FNetObjectFilteringParams&) override;
@@ -101,7 +101,7 @@ class UMockNetObjectFilterWithCondition : public UMockNetObjectFilter
 protected:
 
 	virtual void OnInit(const FNetObjectFilterInitParams&) override;
-	virtual bool AddObject(uint32 ObjectIndex, FNetObjectFilterAddObjectParams&) override;
+	virtual bool AddObject(UE::Net::FInternalNetRefIndex ObjectIndex, FNetObjectFilterAddObjectParams&) override;
 	virtual void Filter(FNetObjectFilteringParams&) override;
 
 private:

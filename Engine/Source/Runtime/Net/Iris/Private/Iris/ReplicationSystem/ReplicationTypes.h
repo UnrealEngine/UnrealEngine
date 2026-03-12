@@ -10,7 +10,7 @@
 
 class UReplicationSystem;
 
-namespace UE::Net::Private
+namespace UE::Net
 {
 	typedef uint32 FInternalNetRefIndex;
 }

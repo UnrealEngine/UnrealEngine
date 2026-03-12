@@ -2,10 +2,15 @@
 
 #pragma once
 #include "CoreTypes.h"
+
+#include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
+
 #include "Iris/ReplicationSystem/NetBlob/NetBlob.h"
 #include "Iris/ReplicationSystem/NetBlob/NetBlobHandlerManager.h"
-#include "Iris/ReplicationSystem/NetRefHandleManager.h" // For FInternalNetRefIndex
+
+#include "Net/Core/NetBitArray.h"
+
 #include "UObject/StrongObjectPtr.h"
 
 class UNetBlobHandler;
@@ -13,9 +18,12 @@ class UNetObjectBlobHandler;
 class UPartialNetObjectAttachmentHandler;
 class UPartialNetObjectAttachmentHandlerConfig;
 class UNetRPCHandler;
+
 namespace UE::Net
 {
 	class FNetObjectReference;
+
+	typedef uint32 FInternalNetRefIndex;
 
 	namespace Private
 	{
@@ -97,8 +105,8 @@ private:
 		// The object the RPC will be applied to.
 		FNetObjectReference TargetRef;
 
-		FInternalNetRefIndex RootObjectIndex = FNetRefHandleManager::InvalidInternalIndex;
-		FInternalNetRefIndex SubObjectIndex = FNetRefHandleManager::InvalidInternalIndex;
+		FInternalNetRefIndex RootObjectIndex = InvalidInternalNetRefIndex;
+		FInternalNetRefIndex SubObjectIndex = InvalidInternalNetRefIndex;
 	};
 	bool GetRPCOwner(FRPCOwner& OutOwnerInfo, const FSendRPCContext& Context) const;
 

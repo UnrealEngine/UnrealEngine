@@ -291,7 +291,7 @@ bool FReplicationWriter::IsInReplicatingState(FInternalNetRefIndex ObjectInterna
 		return false;
 	}
 
-	// We let InvalidInternalIndex be accessed because it has an object state too.
+	// We let InvalidInternalNetRefIndex be accessed because it has an object state too.
 	const FReplicationInfo& Info = GetReplicationInfo(ObjectInternalIndex);
 	const EReplicatedObjectState CurrentState = Info.GetState();
 	
@@ -309,7 +309,7 @@ bool FReplicationWriter::QueueNetObjectAttachments(FInternalNetRefIndex OwnerInt
 		return false;
 	}
 
-	const uint32 TargetIndex = SubObjectInternalIndex != FNetRefHandleManager::InvalidInternalIndex ? SubObjectInternalIndex : OwnerInternalIndex;
+	const uint32 TargetIndex = SubObjectInternalIndex != InvalidInternalNetRefIndex ? SubObjectInternalIndex : OwnerInternalIndex;
 	const bool bTargetObjectInScope = ObjectsInScope.GetBit(TargetIndex);
 	if (!bTargetObjectInScope && !Parameters.bAllowSendingAttachmentsToObjectsNotInScope)
 	{
@@ -624,7 +624,7 @@ void FReplicationWriter::StartReplication(uint32 InternalIndex)
 	if (Info.IsSubObject)
 	{
 		const uint32 RootObjectInternalIndex = NetRefHandleManager->GetRootObjectInternalIndexOfSubObject(InternalIndex);
-		if (ensure(RootObjectInternalIndex != FNetRefHandleManager::InvalidInternalIndex))
+		if (ensure(RootObjectInternalIndex != InvalidInternalNetRefIndex))
 		{
 			FReplicationInfo& OwnerInfo = ReplicatedObjects[RootObjectInternalIndex];
 			if (ensureMsgf(OwnerInfo.GetState() != EReplicatedObjectState::Invalid && OwnerInfo.GetState() < EReplicatedObjectState::PendingDestroy, 
@@ -1822,7 +1822,7 @@ void FReplicationWriter::HandleDroppedRecord<FReplicationWriter::EReplicatedObje
 			if (Info.IsSubObject)
 			{
 				const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
-				if (ensure(ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex))
+				if (ensure(ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex))
 				{
 					ParentInternalIndex = ObjectData.SubObjectRootIndex;
 					MarkObjectDirty(ParentInternalIndex, "DroppedWaitOnDestroy2");
@@ -2579,7 +2579,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 		{
 			const FHugeObjectSendQueue& HugeObjectSendQueueForDebug = OOBWriteAttachmentType == ENetObjectAttachmentType::HugeObject ? HugeObjectSendQueue : DebugObjectSendQueue;
 			const FInternalNetRefIndex HugeObjectInternalIndex = HugeObjectSendQueueForDebug.GetRootObjectInternalIndexForTrace();
-			if (HugeObjectInternalIndex != FNetRefHandleManager::InvalidInternalIndex)
+			if (HugeObjectInternalIndex != InvalidInternalNetRefIndex)
 			{
 				NetRefHandleForTraceScope = NetRefHandleManager->GetReplicatedObjectDataNoCheck(HugeObjectInternalIndex).RefHandle;
 			}
@@ -3408,7 +3408,7 @@ FReplicationWriter::EWriteStatus FReplicationWriter::PrepareAndSendHugeObjectPay
 		
 		FBatchInfo HugeObjectBatchInfo;
 		HugeObjectBatchInfo.Type = EBatchInfoType::HugeObject;
-		HugeObjectBatchInfo.ParentInternalIndex = FNetRefHandleManager::InvalidInternalIndex;
+		HugeObjectBatchInfo.ParentInternalIndex = InvalidInternalNetRefIndex;
 
 		const FWriteObjectTraits WriteHugeObjectInfo({.bWriteAttachments = 1U, .OOBWriteAttachmentType = (uint32)ENetObjectAttachmentType::HugeObject});
 		const EWriteObjectStatus HugeObjectStatus = WriteObjectInBatch(Context, ObjectIndexForOOBAttachment, WriteHugeObjectInfo, HugeObjectBatchInfo);
@@ -4896,7 +4896,7 @@ bool FReplicationWriter::FHugeObjectSendQueue::IsObjectInQueue(FInternalNetRefIn
 		 return TailNode->GetValue().RootObjectInternalIndex;
 	 }
 
-	return FNetRefHandleManager::InvalidInternalIndex;
+	return InvalidInternalNetRefIndex;
  }
 
 void FReplicationWriter::FHugeObjectSendQueue::AckObjects(TFunctionRef<void (const FHugeObjectContext& Context)> AckHugeObject)

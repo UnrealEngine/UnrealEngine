@@ -14,12 +14,13 @@ class UReplicationSystem;
 namespace UE::Net
 {
 	class FNetBitArrayView;
+	
+	typedef uint32 FInternalNetRefIndex;
+
 	namespace Private
 	{
 		class FNetRefHandleManager;
 		class FReplicationConnections;
-
-		typedef uint32 FInternalNetRefIndex;
 	}
 
 	// For testing
@@ -50,8 +51,8 @@ public:
 
 	void Prioritize(const FNetBitArrayView& ConnectionsToSend, const FNetBitArrayView& DirtyObjectsThisFrame);
 
-	void SetStaticPriority(uint32 ObjectIndex, float Prio);
-	bool SetPrioritizer(uint32 ObjectIndex, FNetObjectPrioritizerHandle Prioritizer);
+	void SetStaticPriority(FInternalNetRefIndex ObjectIndex, float Prio);
+	bool SetPrioritizer(FInternalNetRefIndex ObjectIndex, FNetObjectPrioritizerHandle Prioritizer);
 	FNetObjectPrioritizerHandle GetPrioritizerHandle(const FName PrioritizerName) const;
 	UNetObjectPrioritizer* GetPrioritizer(const FName PrioritizerName) const;
 
@@ -74,7 +75,7 @@ private:
 	void PrioritizeForConnection(uint32 ConnId, FPrioritizerBatchHelper& BatchHelper, FNetBitArrayView Objects);
 	void SetHighPriorityOnViewTargets(const TArrayView<float>& Priorities, const FReplicationView& View);
 	void NotifyPrioritizersOfDirtyObjects(const FNetBitArrayView& DirtyObjectsThisFrame);
-	void BatchNotifyPrioritizersOfDirtyObjects(FUpdateDirtyObjectsBatchHelper& BatchHelper, uint32* ObjectIndices, uint32 ObjectCount);
+	void BatchNotifyPrioritizersOfDirtyObjects(FUpdateDirtyObjectsBatchHelper& BatchHelper, FInternalNetRefIndex* ObjectIndices, uint32 ObjectCount);
 	void InitPrioritizers();
 
 private:

@@ -78,13 +78,13 @@ const TCHAR* LexToString(EInternalDetachReason DetachReason)
 
 static bool IsValidIndex(FInternalNetRefIndex InternalIndex)
 {
-	return InternalIndex != FNetRefHandleManager::InvalidInternalIndex;
+	return InternalIndex != InvalidInternalNetRefIndex;
 }
 
 FNetRefHandleManager::FNetRefHandleManager(FReplicationProtocolManager& InReplicationProtocolManager)
 	: ReplicationProtocolManager(InReplicationProtocolManager)
 {
-	static_assert(InvalidInternalIndex == 0, "FNetRefHandleManager::InvalidInternalIndex has an unexpected value");
+	static_assert(InvalidInternalNetRefIndex == 0, "InvalidInternalNetRefIndex has an unexpected value");
 }
 
 void FNetRefHandleManager::Init(const FInitParams& InitParams)
@@ -104,10 +104,10 @@ void FNetRefHandleManager::Init(const FInitParams& InitParams)
 
 	ReplicationSystemId = InitParams.ReplicationSystemId;
 
-	// Must be a minimum of 1 to account for InvalidInternalIndex.
+	// Must be a minimum of 1 to account for InvalidInternalNetRefIndex.
 	uint32 PreAllocatedNetChunkedArrayCount = FMath::Clamp(InitParams.NetChunkedArrayCount, 1U, MaxActiveObjectCount);
 
-	// Calculate the highest internal index possible with the current preallocated buffers. Must be a minimum of 0 to support InvalidInternalIndex.
+	// Calculate the highest internal index possible with the current preallocated buffers. Must be a minimum of 0 to support InvalidInternalNetRefIndex.
 	HighestNetChunkedArrayInternalIndex = PreAllocatedNetChunkedArrayCount - 1;
 
 	// Initialize NetObjectList configs
@@ -123,8 +123,8 @@ void FNetRefHandleManager::Init(const FInitParams& InitParams)
 	ReplicatedObjectStateBuffers = TNetChunkedArray<uint8*>(PreAllocatedNetChunkedArrayCount, EInitMemory::Zero);
 	ReplicatedInstances = TNetChunkedArray<TObjectPtr<UObject>>(PreAllocatedNetChunkedArrayCount, EInitMemory::Zero);
 
-	// For convenience we initialize ReplicatedObjectData for InvalidInternalIndex so that GetReplicatedObjectDataNoCheck returns something useful.
-	ReplicatedObjectData[InvalidInternalIndex].Reset();
+	// For convenience we initialize ReplicatedObjectData for InvalidInternalNetRefIndex so that GetReplicatedObjectDataNoCheck returns something useful.
+	ReplicatedObjectData[InvalidInternalNetRefIndex].Reset();
 
 	// Init all NetBitArrays here
 	{
@@ -181,7 +181,7 @@ FInternalNetRefIndex FNetRefHandleManager::GrowNetObjectLists()
 	// We already are at the max, return InvalidIndex and abort.
 	if (CurrentMaxInternalNetRefIndex >= MaxActiveObjectCount)
 	{
-		return InvalidInternalIndex;
+		return InvalidInternalNetRefIndex;
 	}
 
     CurrentMaxInternalNetRefIndex += InternalNetRefIndexGrowSize;
@@ -257,7 +257,7 @@ uint64 FNetRefHandleManager::GetNextNetRefHandleSerial(uint64 HandleId) const
 FInternalNetRefIndex FNetRefHandleManager::GetNextFreeInternalIndex() const
 {
 	const uint32 NextFreeIndex = AssignedInternalIndices.FindFirstZero();
-	return NextFreeIndex != FNetBitArray::InvalidIndex ? NextFreeIndex : InvalidInternalIndex;
+	return NextFreeIndex != FNetBitArray::InvalidIndex ? NextFreeIndex : InvalidInternalNetRefIndex;
 }
 
 FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRefHandle NetRefHandle, const FNetHandle GlobalHandle, const FCreateNetObjectParams& Params)
@@ -266,7 +266,7 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 	{
 		UE_LOG(LogIris, Error, TEXT("NetRefHandleManager: Maximum active object count reached (%d/%d)."), ActiveObjectCount, MaxActiveObjectCount);
 		ensureMsgf(false, TEXT("NetRefHandleManager: Maximum active object count reached (%d/%d)."), ActiveObjectCount, MaxActiveObjectCount);
-		return InvalidInternalIndex;
+		return InvalidInternalNetRefIndex;
 	}
 
 	// Verify that the handle is free
@@ -274,7 +274,7 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 	{
 		UE_LOG(LogIris, Error, TEXT("NetRefHandleManager::InternalCreateNetObject %s already exists"), *NetRefHandle.ToString());
 		ensureMsgf(false, TEXT("NetRefHandleManager::InternalCreateNetObject %s already exists"), *NetRefHandle.ToString());
-		return InvalidInternalIndex;
+		return InvalidInternalNetRefIndex;
 	}
 
 	// Verify that we are not trying to StartRepliation for an object using the same NetRefHandle as one that is pending destroy.
@@ -288,7 +288,7 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 				{
 					UE_LOG(LogIris, Error, TEXT("NetRefHandleManager::InternalCreateNetObject Cannot create NetObject %s for object already replicated as %s marked for destroy. Only supported if using AsyncStopReplication."), *NetRefHandle.ToString(), *PrintObjectFromIndex(PendingDestroyInfo.InternalIndex));
 					ensureMsgf(false, TEXT("NetRefHandleManager::InternalCreateNetObject Cannot create NetObject %s for object marked for destroy. Only supported if using AsyncStopReplication."), *NetRefHandle.ToString());
-					return InvalidInternalIndex;
+					return InvalidInternalNetRefIndex;
 				}
 				else
 				{
@@ -302,15 +302,15 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 	uint32 InternalIndex = GetNextFreeInternalIndex();
 
 	// Try to grow the NetObjectLists if no more indexes are available.
-	if (InternalIndex == InvalidInternalIndex)
+	if (InternalIndex == InvalidInternalNetRefIndex)
 	{
 		InternalIndex = GrowNetObjectLists();
 
 		// If we could not grow anymore, kill the process now. The system cannot replicate objects anymore and the game behavior is undefined.
-		if (InternalIndex == InvalidInternalIndex)
+		if (InternalIndex == InvalidInternalNetRefIndex)
 		{
 			UE_LOG(LogIris, Fatal, TEXT("NetRefHandleManager: Hit the maximum limit of active replicated objects: %u. Aborting since we cannot replicate %s"), MaxActiveObjectCount, Params.ReplicationProtocol->DebugName->Name);
-			return InvalidInternalIndex;
+			return InvalidInternalNetRefIndex;
 		}
 	}
 
@@ -368,7 +368,7 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 
 void FNetRefHandleManager::AttachInstanceProtocol(FInternalNetRefIndex InternalIndex, const FReplicationInstanceProtocol* InstanceProtocol, UObject* Instance)
 {
-	if (ensure((InternalIndex != InvalidInternalIndex) && InstanceProtocol))
+	if (ensure((InternalIndex != InvalidInternalNetRefIndex) && InstanceProtocol))
 	{
 		FReplicatedObjectData& Data = ReplicatedObjectData[InternalIndex];
 		Data.InstanceProtocol = InstanceProtocol;
@@ -383,7 +383,7 @@ void FNetRefHandleManager::AttachInstanceProtocol(FInternalNetRefIndex InternalI
 
 const FReplicationInstanceProtocol* FNetRefHandleManager::DetachInstanceProtocol(FInternalNetRefIndex InternalIndex)
 {
-	if (ensure(InternalIndex != InvalidInternalIndex))
+	if (ensure(InternalIndex != InvalidInternalNetRefIndex))
 	{
 		FReplicatedObjectData& Data = ReplicatedObjectData[InternalIndex];
 		const FReplicationInstanceProtocol* InstanceProtocol = Data.InstanceProtocol;
@@ -402,7 +402,7 @@ const FReplicationInstanceProtocol* FNetRefHandleManager::DetachInstanceProtocol
 
 bool FNetRefHandleManager::HasInstanceProtocol(FInternalNetRefIndex InternalIndex) const
 {
-	check(InternalIndex == InvalidInternalIndex || AssignedInternalIndices.GetBit(InternalIndex));
+	check(InternalIndex == InvalidInternalNetRefIndex || AssignedInternalIndices.GetBit(InternalIndex));
 	return ReplicatedObjectData[InternalIndex].InstanceProtocol != nullptr;
 }
 
@@ -440,7 +440,7 @@ FNetRefHandle FNetRefHandleManager::CreateNetObject(FNetRefHandle WantedHandle, 
 	FNetRefHandle NetRefHandle = WantedHandle;
 
 	const FInternalNetRefIndex InternalIndex = InternalCreateNetObject(NetRefHandle, GlobalHandle, Params);
-	if (InternalIndex != InvalidInternalIndex)
+	if (InternalIndex != InvalidInternalNetRefIndex)
 	{
 		FReplicatedObjectData& Data = ReplicatedObjectData[InternalIndex];
 
@@ -481,7 +481,7 @@ FNetRefHandle FNetRefHandleManager::CreateNetObjectFromRemote(FNetRefHandle Want
 	FNetRefHandle NetRefHandle = MakeNetRefHandle(WantedHandle.GetId(), ReplicationSystemId);
 
 	const FInternalNetRefIndex InternalIndex = InternalCreateNetObject(NetRefHandle, FNetHandle(), Params);
-	if (InternalIndex != InvalidInternalIndex)
+	if (InternalIndex != InvalidInternalNetRefIndex)
 	{
 		FReplicatedObjectData& Data = ReplicatedObjectData[InternalIndex];
 
@@ -545,7 +545,7 @@ void FNetRefHandleManager::InternalDestroyNetObject(FInternalNetRefIndex Interna
 	}
 	
 	// If this is a RootObject, remove all subobjects from the list
-	if (FNetDependencyData::FInternalNetRefIndexArray* SubObjectArray = SubObjects.GetInternalIndexArray<FNetDependencyData::EArrayType::SubObjects>(InternalIndex))
+	if (FNetDependencyData::FInternalNetIndexArray* SubObjectArray = SubObjects.GetInternalIndexArray<FNetDependencyData::EArrayType::SubObjects>(InternalIndex))
 	{
 		for (FInternalNetRefIndex SubObjectInternalIndex : *SubObjectArray)
 		{
@@ -554,13 +554,13 @@ void FNetRefHandleManager::InternalDestroyNetObject(FInternalNetRefIndex Interna
 		SubObjectArray->Reset(0U);
 	}
 	// Clear ChildSubObjectArray
-	if (FNetDependencyData::FInternalNetRefIndexArray* ChildSubObjectArray = SubObjects.GetInternalIndexArray<FNetDependencyData::EArrayType::ChildSubObjects>(InternalIndex))
+	if (FNetDependencyData::FInternalNetIndexArray* ChildSubObjectArray = SubObjects.GetInternalIndexArray<FNetDependencyData::EArrayType::ChildSubObjects>(InternalIndex))
 	{
 		ChildSubObjectArray->Reset(0U);
 	}
 
 	// If we are a subobject remove from owner and hierarchical parents
-	if (Data.SubObjectRootIndex != InvalidInternalIndex)
+	if (Data.SubObjectRootIndex != InvalidInternalNetRefIndex)
 	{
 		InternalRemoveSubObject(Data.SubObjectRootIndex, InternalIndex);
 	}
@@ -765,8 +765,8 @@ bool FNetRefHandleManager::AddSubObject(FNetRefHandle ParentObjectHandle, FNetRe
 	const FInternalNetRefIndex ParentObjectInternalIndex = GetInternalIndex(ParentObjectHandle);
 	const FInternalNetRefIndex SubObjectInternalIndex = GetInternalIndex(SubObjectHandle);
 
-	const bool bIsValidParent = ensure(ParentObjectInternalIndex != InvalidInternalIndex);
-	const bool bIsValidSubObject = ensure(SubObjectInternalIndex != InvalidInternalIndex);
+	const bool bIsValidParent = ensure(ParentObjectInternalIndex != InvalidInternalNetRefIndex);
+	const bool bIsValidSubObject = ensure(SubObjectInternalIndex != InvalidInternalNetRefIndex);
 
 	if (!bIsValidParent || !bIsValidSubObject)
 	{
@@ -780,7 +780,7 @@ bool FNetRefHandleManager::AddSubObject(FNetRefHandle ParentObjectHandle, FNetRe
 	UE_NET_TRACE_SUBOBJECT(RootObjectHandle, SubObjectHandle);
 #endif
 
-	const FInternalNetRefIndex RelativeOtherSubObjectInternalIndex = EnumHasAnyFlags(Flags, EAddSubObjectFlags::InsertAtStartOrAfterOther) ? GetInternalIndex(RelativeOtherSubObjectHandle) : InvalidInternalIndex;
+	const FInternalNetRefIndex RelativeOtherSubObjectInternalIndex = EnumHasAnyFlags(Flags, EAddSubObjectFlags::InsertAtStartOrAfterOther) ? GetInternalIndex(RelativeOtherSubObjectHandle) : InvalidInternalNetRefIndex;
 	return InternalAddSubObject(RootObjectInternalIndex, ParentObjectInternalIndex, SubObjectInternalIndex, RelativeOtherSubObjectInternalIndex, Flags);
 }
 
@@ -789,13 +789,13 @@ bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectI
 	using namespace UE::Net::Private;
 
 	FReplicatedObjectData& SubObjectData = GetReplicatedObjectDataNoCheck(SubObjectInternalIndex);
-	if (!ensureMsgf(SubObjectData.SubObjectRootIndex == InvalidInternalIndex, TEXT("FNetRefHandleManager::AddSubObject %s is already marked as a subobject"), ToCStr(SubObjectData.RefHandle.ToString())))
+	if (!ensureMsgf(SubObjectData.SubObjectRootIndex == InvalidInternalNetRefIndex, TEXT("FNetRefHandleManager::AddSubObject %s is already marked as a subobject"), ToCStr(SubObjectData.RefHandle.ToString())))
 	{
 		return false;
 	}
 
 	// Add the subobject to the RootObject, this array contains all subobjects associated with the root in the order they are added
-	FNetDependencyData::FInternalNetRefIndexArray& SubObjectArray = SubObjects.GetOrCreateInternalIndexArray<FNetDependencyData::SubObjects>(RootObjectInternalIndex);
+	FNetDependencyData::FInternalNetIndexArray& SubObjectArray = SubObjects.GetOrCreateInternalIndexArray<FNetDependencyData::SubObjects>(RootObjectInternalIndex);
 	SubObjectArray.Add(SubObjectInternalIndex);
 	
 	SubObjectData.SubObjectRootIndex = RootObjectInternalIndex;
@@ -805,7 +805,7 @@ bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectI
 
 	FInternalNetRefIndex ParentOfSubObjectIndex = RootObjectInternalIndex;
 	
-	if (OptionalParentSubObjectInternalIndex != InvalidInternalIndex && OptionalParentSubObjectInternalIndex != RootObjectInternalIndex)
+	if (OptionalParentSubObjectInternalIndex != InvalidInternalNetRefIndex && OptionalParentSubObjectInternalIndex != RootObjectInternalIndex)
 	{
 		// Make sure the non-rootobject Parent is a subobject of the same RootObject
 		const bool bIsValidOuter = SubObjectArray.Contains(OptionalParentSubObjectInternalIndex);
@@ -817,7 +817,7 @@ bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectI
 
 	// Add the subobject to its Parent's list which is what we use to define replication order.
 	FNetDependencyData::FSubObjectConditionalsArray* SubObjectConditionalsArray = nullptr;
-	FNetDependencyData::FInternalNetRefIndexArray& ChildSubObjectArray = SubObjects.GetOrCreateInternalChildSubObjectsArray(ParentOfSubObjectIndex, SubObjectConditionalsArray);
+	FNetDependencyData::FInternalNetIndexArray& ChildSubObjectArray = SubObjects.GetOrCreateInternalChildSubObjectsArray(ParentOfSubObjectIndex, SubObjectConditionalsArray);
 
 	if (EnumHasAnyFlags(Flags, EAddSubObjectFlags::InsertAtStart))
 	{
@@ -831,7 +831,7 @@ bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectI
 	else if (EnumHasAnyFlags(Flags, EAddSubObjectFlags::InsertAtStartOrAfterOther))
 	{
 		// Insert the object right after the other one, or at the start if it wasn't in the list
-		const int32 RelativeIndex = RelativeOtherSubObjectInternalIndex != FNetRefHandleManager::InvalidInternalIndex ? ChildSubObjectArray.Find(RelativeOtherSubObjectInternalIndex) : INDEX_NONE;
+		const int32 RelativeIndex = RelativeOtherSubObjectInternalIndex != InvalidInternalNetRefIndex ? ChildSubObjectArray.Find(RelativeOtherSubObjectInternalIndex) : INDEX_NONE;
 		const int32 InsertIndex = (RelativeIndex == INDEX_NONE) ? 0 : (RelativeIndex + 1);
 
 		ChildSubObjectArray.Insert(SubObjectInternalIndex, InsertIndex);
@@ -865,7 +865,7 @@ bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectI
 void FNetRefHandleManager::InternalRemoveSubObject(FInternalNetRefIndex RootObjectInternalIndex, FInternalNetRefIndex SubObjectInternalIndex, bool bRemoveFromSubObjectArray)
 {
 	// both must be valid
-	if (RootObjectInternalIndex == InvalidInternalIndex || SubObjectInternalIndex == InvalidInternalIndex)
+	if (RootObjectInternalIndex == InvalidInternalNetRefIndex || SubObjectInternalIndex == InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -876,15 +876,15 @@ void FNetRefHandleManager::InternalRemoveSubObject(FInternalNetRefIndex RootObje
 	if (bRemoveFromSubObjectArray)
 	{
 		// Remove subobject from the root object's list
-		if (FNetDependencyData::FInternalNetRefIndexArray* SubObjectArray = SubObjects.GetInternalIndexArray<FNetDependencyData::EArrayType::SubObjects>(RootObjectInternalIndex))
+		if (FNetDependencyData::FInternalNetIndexArray* SubObjectArray = SubObjects.GetInternalIndexArray<FNetDependencyData::EArrayType::SubObjects>(RootObjectInternalIndex))
 		{
 			SubObjectArray->Remove(SubObjectInternalIndex);
 		}
 
 		// Remove subobject from the parent's list
-		if (SubObjectData.SubObjectParentIndex != InvalidInternalIndex)
+		if (SubObjectData.SubObjectParentIndex != InvalidInternalNetRefIndex)
 		{
-			FNetDependencyData::FInternalNetRefIndexArray* ChildSubObjectArray;
+			FNetDependencyData::FInternalNetIndexArray* ChildSubObjectArray;
 			FNetDependencyData::FSubObjectConditionalsArray* SubObjectConditionsArray;
 
 			if (SubObjects.GetInternalChildSubObjectAndConditionalArrays(SubObjectData.SubObjectParentIndex, ChildSubObjectArray, SubObjectConditionsArray))
@@ -909,8 +909,8 @@ void FNetRefHandleManager::InternalRemoveSubObject(FInternalNetRefIndex RootObje
 		ObjectsWithDirtyCreationDependencies.SetBit(SubObjectInternalIndex);
 	}
 
-	SubObjectData.SubObjectRootIndex = InvalidInternalIndex;
-	SubObjectData.SubObjectParentIndex = InvalidInternalIndex;
+	SubObjectData.SubObjectRootIndex = InvalidInternalNetRefIndex;
+	SubObjectData.SubObjectParentIndex = InvalidInternalNetRefIndex;
 
 	SetIsSubObject(SubObjectInternalIndex, false);
 }
@@ -920,10 +920,10 @@ void FNetRefHandleManager::RemoveSubObject(FNetRefHandle Handle)
 	FInternalNetRefIndex SubObjectInternalIndex = GetInternalIndex(Handle);
 	checkSlow(SubObjectInternalIndex);
 
-	if (SubObjectInternalIndex != InvalidInternalIndex)
+	if (SubObjectInternalIndex != InvalidInternalNetRefIndex)
 	{
 		const FInternalNetRefIndex RootObjectInternalIndex = ReplicatedObjectData[SubObjectInternalIndex].SubObjectRootIndex;
-		if (RootObjectInternalIndex != InvalidInternalIndex)
+		if (RootObjectInternalIndex != InvalidInternalNetRefIndex)
 		{
 			InternalRemoveSubObject(RootObjectInternalIndex, SubObjectInternalIndex);
 		}
@@ -932,12 +932,12 @@ void FNetRefHandleManager::RemoveSubObject(FNetRefHandle Handle)
 
 bool FNetRefHandleManager::SetSubObjectNetCondition(FInternalNetRefIndex SubObjectInternalIndex, FLifeTimeConditionStorage SubObjectCondition, bool& bOutWasModified)
 {
-	if (ensure(SubObjectInternalIndex != InvalidInternalIndex))
+	if (ensure(SubObjectInternalIndex != InvalidInternalNetRefIndex))
 	{
 		const FInternalNetRefIndex SubObjectParentIndex = ReplicatedObjectData[SubObjectInternalIndex].SubObjectParentIndex;
-		if (ensure(SubObjectParentIndex != InvalidInternalIndex))
+		if (ensure(SubObjectParentIndex != InvalidInternalNetRefIndex))
 		{
-			FNetDependencyData::FInternalNetRefIndexArray* SubObjectsArray;
+			FNetDependencyData::FInternalNetIndexArray* SubObjectsArray;
 			FNetDependencyData::FSubObjectConditionalsArray* SubObjectConditionals;
 			
 			if (SubObjects.GetInternalChildSubObjectAndConditionalArrays(SubObjectParentIndex, SubObjectsArray, SubObjectConditionals))
@@ -993,7 +993,7 @@ FNetRefHandle FNetRefHandleManager::GetRootObjectOfAnyObject(FNetRefHandle NetRe
 FNetRefHandle FNetRefHandleManager::GetRootObjectOfSubObject(FNetRefHandle SubObjectRefHandle) const
 {
 	const FInternalNetRefIndex SubObjectInternalIndex = GetInternalIndex(SubObjectRefHandle);
-	const FInternalNetRefIndex OwnerInternalIndex = IsValidIndex(SubObjectInternalIndex) ? ReplicatedObjectData[SubObjectInternalIndex].SubObjectRootIndex : InvalidInternalIndex;
+	const FInternalNetRefIndex OwnerInternalIndex = IsValidIndex(SubObjectInternalIndex) ? ReplicatedObjectData[SubObjectInternalIndex].SubObjectRootIndex : InvalidInternalNetRefIndex;
 
 	return IsValidIndex(OwnerInternalIndex) ? ReplicatedObjectData[OwnerInternalIndex].RefHandle : FNetRefHandle();
 }
@@ -1007,7 +1007,7 @@ FInternalNetRefIndex FNetRefHandleManager::GetRootObjectInternalIndexOfAnyObject
 
 FInternalNetRefIndex FNetRefHandleManager::GetRootObjectInternalIndexOfSubObject(FInternalNetRefIndex SubObjectIndex) const
 {
-	// If InvalidInternalIndex is passed we can rely on that data being default initialized so it will return InvalidInternalIndex too.
+	// If InvalidInternalNetRefIndex is passed we can rely on that data being default initialized so it will return InvalidInternalNetRefIndex too.
 	return ReplicatedObjectData[SubObjectIndex].SubObjectRootIndex;
 }
 
@@ -1024,8 +1024,8 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 	FInternalNetRefIndex ParentInternalIndex = GetInternalIndex(ParentRefHandle);
 	FInternalNetRefIndex DependentObjectInternalIndex = GetInternalIndex(DependentObjectRefHandle);
 
-	const bool bIsValidOwner = ensure(ParentInternalIndex != InvalidInternalIndex);
-	const bool bIsValidDependentObject = ensure(DependentObjectInternalIndex != InvalidInternalIndex);
+	const bool bIsValidOwner = ensure(ParentInternalIndex != InvalidInternalNetRefIndex);
+	const bool bIsValidDependentObject = ensure(DependentObjectInternalIndex != InvalidInternalNetRefIndex);
 
 	if (!(bIsValidOwner && bIsValidDependentObject))
 	{
@@ -1055,7 +1055,7 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 	}
 
 	FNetDependencyData::FDependentObjectInfoArray& ParentDependentObjectsArray = SubObjects.GetOrCreateDependentObjectInfoArray(ParentInternalIndex);
-	FNetDependencyData::FInternalNetRefIndexArray& DependentParentObjectArray = SubObjects.GetOrCreateInternalIndexArray<FNetDependencyData::DependentParentObjects>(DependentObjectInternalIndex);
+	FNetDependencyData::FInternalNetIndexArray& DependentParentObjectArray = SubObjects.GetOrCreateInternalIndexArray<FNetDependencyData::DependentParentObjects>(DependentObjectInternalIndex);
 	
 	// Make sure parent didn't set the child as a dependent already
 	{
@@ -1107,7 +1107,7 @@ void FNetRefHandleManager::RemoveDependentObject(FNetRefHandle DependentHandle)
 {
 	FInternalNetRefIndex DependentInternalIndex = GetInternalIndex(DependentHandle);
 
-	if (DependentInternalIndex != InvalidInternalIndex)
+	if (DependentInternalIndex != InvalidInternalNetRefIndex)
 	{
 		InternalRemoveAllDependencies(DependentInternalIndex);
 	}
@@ -1137,7 +1137,7 @@ void FNetRefHandleManager::RemoveCreationDependency(FNetRefHandle Parent, FNetRe
 
 bool FNetRefHandleManager::InternalAddCreationDependency(FInternalNetRefIndex ParentIndex, FInternalNetRefIndex ChildIndex)
 {
-	if (ParentIndex == InvalidInternalIndex || ChildIndex == InvalidInternalIndex)
+	if (ParentIndex == InvalidInternalNetRefIndex || ChildIndex == InvalidInternalNetRefIndex)
 	{
 		ensureMsgf(false, TEXT("AddCreationDependency failed due to invalid reference. Parent: %s | Child: %s"), *PrintObjectFromIndex(ParentIndex), *PrintObjectFromIndex(ChildIndex));
 		return false;
@@ -1176,7 +1176,7 @@ bool FNetRefHandleManager::InternalAddCreationDependency(FInternalNetRefIndex Pa
 
 void FNetRefHandleManager::InternalRemoveCreationDependency(FInternalNetRefIndex ParentIndex, FInternalNetRefIndex ChildIndex)
 {
-	if (ParentIndex == InvalidInternalIndex || ChildIndex == InvalidInternalIndex)
+	if (ParentIndex == InvalidInternalNetRefIndex || ChildIndex == InvalidInternalNetRefIndex)
 	{
 		ensureMsgf(false, TEXT("RemoveCreationDependency failed due to invalid reference. Parent: %s | Child: %s"), *PrintObjectFromIndex(ParentIndex), *PrintObjectFromIndex(ChildIndex));
 		return;
@@ -1248,7 +1248,7 @@ void FNetRefHandleManager::InternalRemoveDependentObject(FInternalNetRefIndex Pa
 {
 	if (EnumHasAnyFlags(Flags, ERemoveDependentObjectFlags::RemoveFromDependentParentObjects))
 	{
-		if (FNetDependencyData::FInternalNetRefIndexArray* ParentObjectArray = SubObjects.GetInternalIndexArray<FNetDependencyData::DependentParentObjects>(DependentInternalIndex))
+		if (FNetDependencyData::FInternalNetIndexArray* ParentObjectArray = SubObjects.GetInternalIndexArray<FNetDependencyData::DependentParentObjects>(DependentInternalIndex))
 		{
 			ParentObjectArray->Remove(ParentInternalIndex);
 			if (ParentObjectArray->Num() == 0)
@@ -1284,7 +1284,7 @@ void FNetRefHandleManager::InternalRemoveDependentObject(FInternalNetRefIndex Pa
 void FNetRefHandleManager::InternalRemoveAllDependencies(FInternalNetRefIndex DependentInternalIndex)
 {
 	// Remove from all parents
-	if (FNetDependencyData::FInternalNetRefIndexArray* ParentObjectArray = SubObjects.GetInternalIndexArray<FNetDependencyData::DependentParentObjects>(DependentInternalIndex))
+	if (FNetDependencyData::FInternalNetIndexArray* ParentObjectArray = SubObjects.GetInternalIndexArray<FNetDependencyData::DependentParentObjects>(DependentInternalIndex))
 	{
 		for (FInternalNetRefIndex ParentInternalIndex : *ParentObjectArray)
 		{
@@ -1346,7 +1346,7 @@ void FNetRefHandleManager::RemoveDependentObject(FNetRefHandle ParentHandle, FNe
 	FInternalNetRefIndex ParentInternalIndex = GetInternalIndex(ParentHandle);
 	FInternalNetRefIndex DependentInternalIndex = GetInternalIndex(DependentHandle);
 
-	if ((ParentInternalIndex == InvalidInternalIndex) || (DependentInternalIndex == InvalidInternalIndex))
+	if ((ParentInternalIndex == InvalidInternalNetRefIndex) || (DependentInternalIndex == InvalidInternalNetRefIndex))
 	{
 		return;
 	}
@@ -1387,7 +1387,7 @@ bool FNetRefHandleManager::AddingDependencyWouldCreateCircularDependency(FIntern
 void FNetRefHandleManager::SetIsDebugObject(FNetRefHandle Handle)
 {
 	FInternalNetRefIndex ObjectInternalIndex = GetInternalIndex(Handle);
-	if (ObjectInternalIndex != InvalidInternalIndex && ensureMsgf(ReplicatedObjectRefCount[ObjectInternalIndex] == 0U, TEXT("SetIsDebugObject can only be called before we have started to replicate an object. %s"), *PrintObjectFromIndex(ObjectInternalIndex)))
+	if (ObjectInternalIndex != InvalidInternalNetRefIndex && ensureMsgf(ReplicatedObjectRefCount[ObjectInternalIndex] == 0U, TEXT("SetIsDebugObject can only be called before we have started to replicate an object. %s"), *PrintObjectFromIndex(ObjectInternalIndex)))
 	{
 		ReplicatedObjectData[ObjectInternalIndex].bIsDebugObject = 1U;
 	}
@@ -1395,7 +1395,7 @@ void FNetRefHandleManager::SetIsDebugObject(FNetRefHandle Handle)
 
 void FNetRefHandleManager::SetShouldPropagateChangedStates(FInternalNetRefIndex ObjectInternalIndex, bool bShouldPropagateChangedStates)
 {
-	if (ObjectInternalIndex != InvalidInternalIndex)
+	if (ObjectInternalIndex != InvalidInternalNetRefIndex)
 	{
 		if (bShouldPropagateChangedStates)
 		{
@@ -1427,7 +1427,7 @@ void FNetRefHandleManager::AddReferencedObjects(FReferenceCollector& Collector)
 
 void FNetRefHandleManager::StoreCachedCreationInfo(FInternalNetRefIndex InternalIndex, TUniquePtr<FNetObjectCreationHeader>&& Header)
 {
-	if (InternalIndex != InvalidInternalIndex)
+	if (InternalIndex != InvalidInternalNetRefIndex)
 	{
 		FReplicatedObjectData& ObjectData = GetReplicatedObjectDataNoCheck(InternalIndex);
 		ObjectData.bHasCachedCreationInfo = 1U;
@@ -1437,7 +1437,7 @@ void FNetRefHandleManager::StoreCachedCreationInfo(FInternalNetRefIndex Internal
 
 void FNetRefHandleManager::ClearCachedCreationInfo(FInternalNetRefIndex InternalIndex)
 {
-	if (InternalIndex != InvalidInternalIndex)
+	if (InternalIndex != InvalidInternalNetRefIndex)
 	{
 		FReplicatedObjectData& ObjectData = GetReplicatedObjectDataNoCheck(InternalIndex);
 		ObjectData.bHasCachedCreationInfo = 0U;
@@ -1535,7 +1535,7 @@ void FNetRefHandleManager::OnPostSendUpdate()
 
 FString FNetRefHandleManager::PrintObjectFromIndex(FInternalNetRefIndex ObjectIndex) const
 {
-	if (ObjectIndex != InvalidInternalIndex)
+	if (ObjectIndex != InvalidInternalNetRefIndex)
 	{
 		const bool bIsIndexAssigned = AssignedInternalIndices.GetBit(ObjectIndex);
 		if (!bIsIndexAssigned)
@@ -1547,7 +1547,7 @@ FString FNetRefHandleManager::PrintObjectFromIndex(FInternalNetRefIndex ObjectIn
 		const FReplicatedObjectData& ObjectData = GetReplicatedObjectDataNoCheck(ObjectIndex);
 		const FNetRefHandle NetRefHandle = ObjectData.RefHandle;
 
-		if (ObjectData.SubObjectRootIndex == InvalidInternalIndex)
+		if (ObjectData.SubObjectRootIndex == InvalidInternalNetRefIndex)
 		{
 			return FString::Printf(TEXT("RootObject %s (InternalIndex: %u) (%s) Protocol: (%s)"), *GetNameSafe(ReplicatedInstances[ObjectIndex]), ObjectIndex, *NetRefHandle.ToString(), ObjectData.Protocol->DebugName->Name);
 		}
@@ -1568,7 +1568,7 @@ FString FNetRefHandleManager::PrintObjectFromIndex(FInternalNetRefIndex ObjectIn
 FString FNetRefHandleManager::PrintObjectFromNetRefHandle(FNetRefHandle ObjectHandle) const
 { 
 	const FInternalNetRefIndex ObjectIndex = GetInternalIndex(ObjectHandle);
-	if (ObjectIndex != InvalidInternalIndex)
+	if (ObjectIndex != InvalidInternalNetRefIndex)
 	{
 		return PrintObjectFromIndex(ObjectIndex);
 	}

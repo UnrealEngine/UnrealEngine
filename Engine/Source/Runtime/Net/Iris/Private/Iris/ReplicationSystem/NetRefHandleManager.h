@@ -15,6 +15,8 @@
 #include "Iris/IrisConstants.h"
 
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
+
+#include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
 #include "Iris/ReplicationSystem/NetDependencyData.h"
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
@@ -44,8 +46,6 @@ namespace UE::Net
 
 namespace UE::Net::Private
 {
-
-typedef uint32 FInternalNetRefIndex;
 
 enum class EAddSubObjectFlags : uint32
 {
@@ -88,8 +88,6 @@ consteval uint32 GetCloseReasonBits()
 class FNetRefHandleManager
 {
 public:
-	// We will never assign InvalidInternalIndex
-	enum { InvalidInternalIndex = 0U };
 
 	// We need to store some internal data for Replicated objects
 	// $TODO: This should be split up into separate array according to usage patterns, it is getting a bit too large
@@ -116,10 +114,10 @@ public:
 		uint8* ReceiveStateBuffer = nullptr;
 		
 		/** Subobjects only: Internal index of the RootObject of this subobject */
-		FInternalNetRefIndex SubObjectRootIndex = InvalidInternalIndex;
+		FInternalNetRefIndex SubObjectRootIndex = InvalidInternalNetRefIndex;
 		
 		/** Subobjects only: Internal index of the ParentObject of this subobject */
-		FInternalNetRefIndex SubObjectParentIndex = InvalidInternalIndex;
+		FInternalNetRefIndex SubObjectParentIndex = InvalidInternalNetRefIndex;
 
 		/** SubObjects only: Determine if child subobjects should replicate before or after parent */
 		uint16 bReplicateChildSubObjectsAfterParent : 1U = 0;
@@ -151,10 +149,10 @@ public:
 		EInternalDetachReason InternalDetachReason = EInternalDetachReason::Normal;
 
 		/** Returns true if this is a root object */
-		bool IsRootObject() const { return SubObjectRootIndex == InvalidInternalIndex; }
+		bool IsRootObject() const { return SubObjectRootIndex == InvalidInternalNetRefIndex; }
 	
 		/** Returns true if this is a SubObject */
-		bool IsSubObject() const { return SubObjectRootIndex != InvalidInternalIndex; }
+		bool IsSubObject() const { return SubObjectRootIndex != InvalidInternalNetRefIndex; }
 
 		/** Returns true if this is a child dependent object  */
 		bool IsDependentObject() const { return bIsDependentObject; }
@@ -319,7 +317,7 @@ public:
 	// If InternalIndex is a root object or invalid it will be returned. If it's a subobject then its root object index will be returned.
 	FInternalNetRefIndex GetRootObjectInternalIndexOfAnyObject(FInternalNetRefIndex InternalIndex) const;
 
-	// If SubObjectIndex is valid and a subobject then its root object index is returned, otherwise InvalidInternalIndex is returned.
+	// If SubObjectIndex is valid and a subobject then its root object index is returned, otherwise InvalidInternalNetRefIndex is returned.
 	FInternalNetRefIndex GetRootObjectInternalIndexOfSubObject(FInternalNetRefIndex SubObjectIndex) const;
 
 	bool SetSubObjectNetCondition(FInternalNetRefIndex SubObjectInternalIndex, FLifeTimeConditionStorage SubObjectCondition, bool& bOutWasModified);
@@ -502,7 +500,7 @@ private:
 
 	uint64 GetNextNetRefHandleSerial(uint64 HandleIndex) const;
 
-	// Get the next free internal index, returns InvalidInternalIndex if a free one cannot be found
+	// Get the next free internal index, returns InvalidInternalNetRefIndex if a free one cannot be found
 	FInternalNetRefIndex GetNextFreeInternalIndex() const;
 
 	bool InternalAddSubObject(FInternalNetRefIndex RootObjectInternalIndex, FInternalNetRefIndex ParentSubObjectInternalIndex, FInternalNetRefIndex SubObjectInternalIndex, FInternalNetRefIndex RelativeOtherSubObjectInternalIndex, EAddSubObjectFlags Flags);
@@ -516,7 +514,7 @@ private:
 
 	/**
 	 * Grow the NetObjectLists to fit more internal indexes.
-	 * Returns the newest available index if the increase worked or InvalidInternalIndex if we hit the maximum.
+	 * Returns the newest available index if the increase worked or InvalidInternalNetRefIndex if we hit the maximum.
 	 */
 	FInternalNetRefIndex GrowNetObjectLists();
 
@@ -677,13 +675,13 @@ const FNetRefHandleManager::FReplicatedObjectData& FNetRefHandleManager::GetRepl
 FInternalNetRefIndex FNetRefHandleManager::GetInternalIndex(FNetRefHandle Handle) const
 {
 	const FInternalNetRefIndex* InternalIndex = RefHandleToInternalIndex.Find(Handle);
-	return InternalIndex ? *InternalIndex : FNetRefHandleManager::InvalidInternalIndex;
+	return InternalIndex ? *InternalIndex : InvalidInternalNetRefIndex;
 }
 
 FInternalNetRefIndex FNetRefHandleManager::GetInternalIndexFromNetHandle(FNetHandle Handle) const
 {
 	const FInternalNetRefIndex* InternalIndex = NetHandleToInternalIndex.Find(Handle);
-	return InternalIndex ? *InternalIndex : FNetRefHandleManager::InvalidInternalIndex;
+	return InternalIndex ? *InternalIndex : InvalidInternalNetRefIndex;
 }
 
 FNetRefHandle FNetRefHandleManager::GetNetRefHandleFromInternalIndex(FInternalNetRefIndex InternalIndex) const
@@ -709,7 +707,7 @@ EIrisAsyncLoadingPriority FNetRefHandleManager::GetIrisAsyncLoadingPriority(FInt
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = GetReplicatedObjectDataNoCheck(InternalIndex);
 	
 	// If it's a subobject, take the priority of the RootObject
-	if (ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex)
 	{
 		return GetReplicatedObjectDataNoCheck(ObjectData.SubObjectRootIndex).IrisAsyncLoadingPriority;
 	}
@@ -724,7 +722,7 @@ bool FNetRefHandleManager::IsNetRefHandleAssigned(FNetRefHandle Handle) const
 
 bool FNetRefHandleManager::IsLocal(FInternalNetRefIndex InternalIndex) const
 {
-	return (InternalIndex != InvalidInternalIndex) && (ReplicatedObjectStateBuffers[InternalIndex] != nullptr);
+	return (InternalIndex != InvalidInternalNetRefIndex) && (ReplicatedObjectStateBuffers[InternalIndex] != nullptr);
 }
 
 bool FNetRefHandleManager::IsLocalNetRefHandle(FNetRefHandle Handle) const
@@ -746,7 +744,7 @@ bool FNetRefHandleManager::IsRemoteNetRefHandle(FNetRefHandle Handle) const
 bool FNetRefHandleManager::IsRootObject(FNetRefHandle Handle) const
 {
 	const uint32 InternalIndex = GetInternalIndex(Handle);
-	return (InternalIndex != InvalidInternalIndex) ? IsRootObject(InternalIndex) : false;
+	return (InternalIndex != InvalidInternalNetRefIndex) ? IsRootObject(InternalIndex) : false;
 }
 
 uint32 FNetRefHandleManager::GetOriginalDestroyedStartupObjectIndex(FInternalNetRefIndex InternalIndex) const

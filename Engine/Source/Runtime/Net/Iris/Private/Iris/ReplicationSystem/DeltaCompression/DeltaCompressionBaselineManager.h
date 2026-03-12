@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Net/Core/NetBitArray.h"
 #include "Iris/IrisConfig.h"
+#include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
 #include "Iris/ReplicationSystem/DeltaCompression/DeltaCompressionBaseline.h"
 #include "Iris/ReplicationSystem/DeltaCompression/DeltaCompressionBaselineStorage.h"
 #include "Misc/TransactionallySafeRWLock.h"
@@ -20,7 +21,6 @@ namespace UE::Net::Private
 {
 	struct FChangeMaskCache;
 	class FDeltaCompressionBaselineInvalidationTracker;
-	typedef uint32 FInternalNetRefIndex;
 	class FNetRefHandleManager;
 	class FReplicationConnections;
 	class FScopedBaselineAccess;
@@ -67,7 +67,7 @@ public:
 	void Deinit();
 
 	/** Called when the maximum InternalNetRefIndex increased and we need to realloc our lists */
-	void OnMaxInternalNetRefIndexIncreased(UE::Net::Private::FInternalNetRefIndex NewMaxInternalIndex);
+	void OnMaxInternalNetRefIndexIncreased(FInternalNetRefIndex NewMaxInternalIndex);
 
 	void PreSendUpdate(FDeltaCompressionBaselineManagerPreSendUpdateParams& UpdateParams);
 	void PostSendUpdate(FDeltaCompressionBaselineManagerPostSendUpdateParams& UpdateParams);
@@ -112,9 +112,6 @@ private:
 	{
 		InvalidObjectInfoIndex = 0,
 		InvalidBaselineStateInfoIndex = 0,
-
-		// Must match NetRefHandleManager::InvalidInternalIndex
-		InvalidInternalIndex = 0,
 
 		ObjectInfoGrowCount = 128,
 	};
@@ -305,7 +302,7 @@ inline const FDeltaCompressionBaselineManager::FPerObjectInfo* FDeltaCompression
 
 inline FDeltaCompressionBaselineManager::FPerObjectInfo* FDeltaCompressionBaselineManager::GetPerObjectInfoForObject(uint32 ObjectIndex)
 {
-	checkSlow(ObjectIndex != InvalidInternalIndex);
+	checkSlow(ObjectIndex != InvalidInternalNetRefIndex);
 	checkSlow(ObjectIndex < (uint32)ObjectIndexToObjectInfoIndex.Num());
 
 	const ObjectInfoIndexType InfoIndex = ObjectIndexToObjectInfoIndex[ObjectIndex];
@@ -319,7 +316,7 @@ inline FDeltaCompressionBaselineManager::FPerObjectInfo* FDeltaCompressionBaseli
 
 inline const FDeltaCompressionBaselineManager::FPerObjectInfo* FDeltaCompressionBaselineManager::GetPerObjectInfoForObject(uint32 ObjectIndex) const
 {
-	checkSlow(ObjectIndex != InvalidInternalIndex);
+	checkSlow(ObjectIndex != InvalidInternalNetRefIndex);
 	checkSlow(ObjectIndex < (uint32)ObjectIndexToObjectInfoIndex.Num());
 
 	const ObjectInfoIndexType InfoIndex = ObjectIndexToObjectInfoIndex[ObjectIndex];

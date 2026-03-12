@@ -55,7 +55,7 @@ UE_NET_TEST_FIXTURE(FDirtyNetObjectTrackerTestFixture, CannotMarkInvalidObjectAs
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIrisDirtyTracker, ELogVerbosity::Error);
 
-	MarkNetObjectStateDirty(ReplicationSystemId, FNetRefHandleManager::InvalidInternalIndex);
+	MarkNetObjectStateDirty(ReplicationSystemId, InvalidInternalNetRefIndex);
 	MarkNetObjectStateDirty(ReplicationSystemId, NetObjectIndexRangeEnd + 1);
 
 	FDirtyObjectsAccessor DirtyObjectsAccessor(*DirtyNetObjectTracker);

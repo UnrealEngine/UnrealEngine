@@ -9,17 +9,22 @@
 #include "NetObjectFilter.generated.h"
 
 struct FNetObjectFilteringInfo;
+
 class UReplicationSystem;
+
 namespace UE::Net
 {
 	typedef uint32 FNetObjectFilterHandle;
+	typedef uint32 FInternalNetRefIndex;
+
 	struct FReplicationInstanceProtocol;
 	struct FReplicationProtocol;
+
 	class FNetRefHandle;
+	class FInternalNetRefIndexManager;
 
 	namespace Private
 	{
-		typedef uint32 FInternalNetRefIndex;
 		class FNetRefHandleManager;
 	}
 }
@@ -72,6 +77,9 @@ struct FNetObjectFilteringParams
 
 	/** List of objects that have been filtered out by groups for the ConnectionId */
 	const UE::Net::FNetBitArrayView GroupFilteredOutObjects;
+
+	/** Gives access to some Iris internal bitarrays exposing status flags for each netobject */
+	const UE::Net::FInternalNetRefIndexManager& NetRefIndexManager;
 };
 
 /**
@@ -84,6 +92,9 @@ struct FNetObjectPreFilteringParams
 
 	/** FilteringInfos for all objects. Index using the set bit indices in FilteredObjects. */
 	TArrayView<const FNetObjectFilteringInfo> FilteringInfos;
+
+	/** Gives access to some Iris internal bitarrays exposing status flags for each netobject */
+	const UE::Net::FInternalNetRefIndexManager& NetRefIndexManager;
 };
 
 /**
@@ -134,7 +145,7 @@ public:
 	/** The maximum number of replicated objects in the system. */
 	uint32 AbsoluteMaxNetObjectCount = 0;
 	/** The current maximum replicated objects referenced by an index (may grow at runtime). */
-	uint32 CurrentMaxInternalIndex = 0;
+	UE::Net::FInternalNetRefIndex CurrentMaxInternalIndex = 0;
 	/** The maximum number of connections in the system. */
 	uint32 MaxConnectionCount = 0;
 };
@@ -153,6 +164,9 @@ struct FNetObjectFilterAddObjectParams
 	/** The FReplicationProtocol which describes the internal state data. */
 	const UE::Net::FReplicationProtocol* Protocol;
 
+	/** Gives access to some Iris internal bitarrays exposing status flags for each netobject */
+	const UE::Net::FInternalNetRefIndexManager& NetRefIndexManager;
+
 	/**
 	 * One can retrieve relevant information from the object state buffer using the FReplicationProtocol.
 	 * Note that this is the internal network representation of the data which is stored in quantized form.
@@ -164,8 +178,9 @@ struct FNetObjectFilterAddObjectParams
 /** Parameters passed to the filter's UpdateObjects() call. */
 struct FNetObjectFilterUpdateParams
 {
+	//TODO: This should be a TConstArrayView
 	/** Indices of the updated objects. */
-	const uint32* ObjectIndices = nullptr;
+	const UE::Net::FInternalNetRefIndex* ObjectIndices = nullptr;
 	/** The number of objects that have been updated. */
 	uint32 ObjectCount = 0;
 
@@ -182,7 +197,7 @@ public:
 	IRISCORE_API void Init(const FNetObjectFilterInitParams& Params);
 	IRISCORE_API void Deinit();
 
-	IRISCORE_API void MaxInternalNetRefIndexIncreased(UE::Net::Private::FInternalNetRefIndex MaxInternalIndex, TArrayView<FNetObjectFilteringInfo> NewFilterInfoView);
+	IRISCORE_API void MaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex MaxInternalIndex, TArrayView<FNetObjectFilteringInfo> NewFilterInfoView);
 	
 	/** A new connection has been added. An opportunity for the filter to allocate per connection info. */
 	IRISCORE_API virtual void AddConnection(uint32 ConnectionId);
@@ -191,10 +206,10 @@ public:
 	IRISCORE_API virtual void RemoveConnection(uint32 ConnectionId);
 
 	/** A new object want to use this filter. Opportunity to cache some information for it. The info struct passed has been zeroed. Must be overriden. */
-	virtual bool AddObject(uint32 ObjectIndex, FNetObjectFilterAddObjectParams&) PURE_VIRTUAL(AddObject, return false;)
+	virtual bool AddObject(UE::Net::FInternalNetRefIndex ObjectIndex, FNetObjectFilterAddObjectParams&) PURE_VIRTUAL(AddObject, return false;)
 
 	/** An object no longer wants to use this filter. */
-	virtual void RemoveObject(uint32 ObjectIndex, const FNetObjectFilteringInfo&) PURE_VIRTUAL(RemoveObject,)
+	virtual void RemoveObject(UE::Net::FInternalNetRefIndex ObjectIndex, const FNetObjectFilteringInfo&) PURE_VIRTUAL(RemoveObject,)
 
 	/** A set of objects using this filter are dirty since the last update. An opportunity for the filter to update cached data. */
 	IRISCORE_API virtual void UpdateObjects(FNetObjectFilterUpdateParams&);
@@ -247,16 +262,16 @@ protected:
 	virtual void OnDeinit() PURE_VIRTUAL(OnDeinit);
 
 	/** Called when the maximum InternalNetRefIndex increased and we need to realloc our lists */
-	virtual void OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex) PURE_VIRTUAL(OnMaxInternalNetRefIndexIncreased);
+	virtual void OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex) PURE_VIRTUAL(OnMaxInternalNetRefIndexIncreased);
 
 	/* Returns the filtering info for this object if it's handled by this filter, nullptr otherwise. */
-	IRISCORE_API FNetObjectFilteringInfo* GetFilteringInfo(uint32 ObjectIndex);
+	IRISCORE_API FNetObjectFilteringInfo* GetFilteringInfo(UE::Net::FInternalNetRefIndex ObjectIndex);
 
-	/* Returns the object index for the given NetRefHandle */
-	IRISCORE_API uint32 GetObjectIndex(UE::Net::FNetRefHandle NetRefHandle) const;
+	/* Returns the internal net ref index for the given NetRefHandle */
+	IRISCORE_API UE::Net::FInternalNetRefIndex GetObjectIndex(UE::Net::FNetRefHandle NetRefHandle) const;
 
 	/* Returns true if the object is assigned to be filtered by this filter.*/
-	inline bool IsObjectFiltered(uint32 ObjectIndex) const;
+	inline bool IsObjectFiltered(UE::Net::FInternalNetRefIndex ObjectIndex) const;
 
 	/** Adds traits. */
 	inline void AddFilterTraits(ENetFilterTraits Traits);
@@ -277,7 +292,7 @@ private:
 	TArrayView<FNetObjectFilteringInfo> FilteringInfos; 
 };
 
-inline bool UNetObjectFilter::IsObjectFiltered(uint32 ObjectIndex) const
+inline bool UNetObjectFilter::IsObjectFiltered(UE::Net::FInternalNetRefIndex ObjectIndex) const
 {
 	return ObjectIndex < FilteredObjects.GetNumBits() && FilteredObjects.IsBitSet(ObjectIndex);
 }

@@ -39,7 +39,7 @@ void FWorldLocations::PostSendUpdate()
 	ObjectsWithDirtyInfo.ClearAllBits();
 }
 
-void FWorldLocations::OnMaxInternalNetRefIndexIncreased(UE::Net::Private::FInternalNetRefIndex NewMaxInternalIndex)
+void FWorldLocations::OnMaxInternalNetRefIndexIncreased(FInternalNetRefIndex NewMaxInternalIndex)
 {
 	ValidInfoIndexes.SetNumBits(NewMaxInternalIndex);
 	ObjectsWithDirtyInfo.SetNumBits(NewMaxInternalIndex);
@@ -47,7 +47,7 @@ void FWorldLocations::OnMaxInternalNetRefIndexIncreased(UE::Net::Private::FInter
 	StorageIndexes.SetNum(NewMaxInternalIndex);
 }
 
-void FWorldLocations::InitObjectInfoCache(UE::Net::Private::FInternalNetRefIndex ObjectIndex)
+void FWorldLocations::InitObjectInfoCache(FInternalNetRefIndex ObjectIndex)
 {
 	if (ValidInfoIndexes.IsBitSet(ObjectIndex))
 	{
@@ -73,7 +73,7 @@ void FWorldLocations::InitObjectInfoCache(UE::Net::Private::FInternalNetRefIndex
 	StorageIndexes[ObjectIndex] = AvailableSlot;
 }
 
-void FWorldLocations::RemoveObjectInfoCache(UE::Net::Private::FInternalNetRefIndex ObjectIndex)
+void FWorldLocations::RemoveObjectInfoCache(FInternalNetRefIndex ObjectIndex)
 {
 	if (!ValidInfoIndexes.IsBitSet(ObjectIndex))
 	{
@@ -94,7 +94,7 @@ void FWorldLocations::RemoveObjectInfoCache(UE::Net::Private::FInternalNetRefInd
 	ReservedStorageSlot.ClearBit(StorageIndex);
 }
 
-void FWorldLocations::SetObjectInfo(UE::Net::Private::FInternalNetRefIndex ObjectIndex, const FVector& Location, const float NetCullDistance)
+void FWorldLocations::SetObjectInfo(FInternalNetRefIndex ObjectIndex, const FVector& Location, const float NetCullDistance)
 {
 	ensure(!bLockdownDirtyList);
 
@@ -120,7 +120,7 @@ void FWorldLocations::SetObjectInfo(UE::Net::Private::FInternalNetRefIndex Objec
 	ObjectsWithDirtyInfo.OrBitValue(ObjectIndex, bHasInfoChanged);
 }
 
-bool FWorldLocations::SetCullDistanceOverride(UE::Net::Private::FInternalNetRefIndex ObjectIndex, float CullDistance)
+bool FWorldLocations::SetCullDistanceOverride(FInternalNetRefIndex ObjectIndex, float CullDistance)
 {
 	ensure(!bLockdownDirtyList);
 
@@ -145,7 +145,7 @@ bool FWorldLocations::SetCullDistanceOverride(UE::Net::Private::FInternalNetRefI
 	return false;
 }
 
-bool FWorldLocations::ClearCullDistanceOverride(UE::Net::Private::FInternalNetRefIndex ObjectIndex)
+bool FWorldLocations::ClearCullDistanceOverride(FInternalNetRefIndex ObjectIndex)
 {
 	ensure(!bLockdownDirtyList);
 

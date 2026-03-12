@@ -2,12 +2,18 @@
 
 #pragma once
 
-#include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
-#include "Iris/IrisConfig.h"
-#include "Net/Core/NetBitArray.h"
 #include "Containers/ChunkedArray.h"
+
+#include "Iris/IrisConfig.h"
+#include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
+#include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
+
+#include "Net/Core/NetBitArray.h"
+
 #include "Math/Vector.h"
+
 #include "UObject/StrongObjectPtr.h"
+
 #include "NetObjectGridFilter.generated.h"
 
 namespace UE::Net
@@ -87,15 +93,15 @@ protected:
 	// UNetObjectFilter interface
 	IRISCORE_API virtual void OnInit(const FNetObjectFilterInitParams&) override;
 	IRISCORE_API virtual void OnDeinit() override;
-	IRISCORE_API virtual void OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex) override;
+	IRISCORE_API virtual void OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex) override;
 	IRISCORE_API virtual void AddConnection(uint32 ConnectionId) override;
 	IRISCORE_API virtual void RemoveConnection(uint32 ConnectionId) override;
-	IRISCORE_API virtual bool AddObject(uint32 ObjectIndex, FNetObjectFilterAddObjectParams&) override;
-	IRISCORE_API virtual void RemoveObject(uint32 ObjectIndex, const FNetObjectFilteringInfo&) override;
+	IRISCORE_API virtual bool AddObject(UE::Net::FInternalNetRefIndex ObjectNetIndex, FNetObjectFilterAddObjectParams&) override;
+	IRISCORE_API virtual void RemoveObject(UE::Net::FInternalNetRefIndex ObjectNetIndex, const FNetObjectFilteringInfo&) override;
 	IRISCORE_API virtual void PreFilter(FNetObjectPreFilteringParams&) override;
 	IRISCORE_API virtual void Filter(FNetObjectFilteringParams&) override;
 	IRISCORE_API virtual void PostFilter(FNetObjectPostFilteringParams&) override;
-	IRISCORE_API virtual FString PrintDebugInfoForObject(const FDebugInfoParams& Params, uint32 ObjectIndex) const override;
+	IRISCORE_API virtual FString PrintDebugInfoForObject(const FDebugInfoParams& Params, UE::Net::FInternalNetRefIndex ObjectNetIndex) const override;
 
 protected:
 	struct FObjectLocationInfo : public FNetObjectFilteringInfo
@@ -138,7 +144,7 @@ protected:
 	{
 		FVector Position = FVector::ZeroVector;
 		FCellBox CellBox;
-		uint32 ObjectIndex = 0U;
+		UE::Net::FInternalNetRefIndex ObjectIndex = UE::Net::InvalidInternalNetRefIndex;
 		uint16 FrameCountBeforeCulling = 0U;
 
 		float GetCullDistance() const
@@ -172,10 +178,10 @@ protected:
 	virtual void UpdateObjectInfo(FPerObjectInfo& PerObjectInfo, const FObjectLocationInfo& ObjectLocationInfo, const UE::Net::FReplicationInstanceProtocol* InstanceProtocol) {}
 
 	/** Build the data needed to properly filter this object. */
-	virtual bool BuildObjectInfo(uint32 ObjectIndex, FNetObjectFilterAddObjectParams& Params) { return false; }
+	virtual bool BuildObjectInfo(UE::Net::FInternalNetRefIndex ObjectNetIndex, FNetObjectFilterAddObjectParams& Params) { return false; }
 
 	/** Callback when an object is removed from the grid. Useful to cleanup data tied to the object. */
-	virtual void OnObjectRemoved(uint32 ObjectIndex) {}
+	virtual void OnObjectRemoved(UE::Net::FInternalNetRefIndex ObjectNetIndex) {}
 
 private:
 
@@ -198,7 +204,7 @@ private:
 
 	struct FCellObjects
 	{
-		TSet<uint32> ObjectIndices;
+		TSet<UE::Net::FInternalNetRefIndex> ObjectIndices;
 	};
 
 	struct FCellAndTimestamp
@@ -219,7 +225,7 @@ private:
 		TArray<FCellAndTimestamp, TInlineAllocator<32>> RecentCells;
 		
 		// Objects that have been recently visible to the connection and the frame countdown.
-		TMap<uint32, uint16> RecentObjectFrameCount;
+		TMap<UE::Net::FInternalNetRefIndex, uint16> RecentObjectFrameCount;
 	};
 
 	/** Aggregator for stats */

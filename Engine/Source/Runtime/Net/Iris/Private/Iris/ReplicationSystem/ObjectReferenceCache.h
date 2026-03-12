@@ -19,13 +19,16 @@ namespace UE::Net
 	class FStringTokenStore;
 	class FNetTokenStore;
 	class FNetSerializationContext;
+	
 	struct FObjectNetSerializerQuantizedReferenceStorage;
+
+	typedef uint32 FInternalNetRefIndex;
+
 	namespace Private
 	{
 		class FNetRefHandleManager;
 		class FNetExportContext;
 		struct FPendingBatchHolder;
-		typedef uint32 FInternalNetRefIndex;
 	}
 }
 

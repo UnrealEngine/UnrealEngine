@@ -21,12 +21,13 @@ struct FNetObjectFilterDefinition;
 namespace UE::Net
 {
 	typedef uint32 FNetObjectFilterHandle;
+	typedef uint32 FInternalNetRefIndex;
+
 	namespace Private
 	{
 		class FNetRefHandleManager;
 		class FNetObjectGroups;
 		class FReplicationConnections;
-		typedef uint32 FInternalNetRefIndex;
 	}
 }
 
@@ -306,10 +307,10 @@ private:
 	uint32 GetOwningConnectionIfDirty(uint32 ObjectIndex) const;
 
 	bool IsValidDynamicFilter(uint32 FilterIndex) const;
-	void RemoveFromDynamicFilter(uint32 ObjectIndex, uint32 FilterIndex);
+	void RemoveFromDynamicFilter(UE::Net::FInternalNetRefIndex ObjectIndex, uint32 FilterIndex);
 
 	void NotifyFiltersOfDirtyObjects();
-	void BatchNotifyFiltersOfDirtyObjects(FUpdateDirtyObjectsBatchHelper& BatchHelper, const uint32* ObjectIndices, uint32 ObjectCount);
+	void BatchNotifyFiltersOfDirtyObjects(FUpdateDirtyObjectsBatchHelper& BatchHelper, const UE::Net::FInternalNetRefIndex* ObjectIndices, uint32 ObjectCount);
 
 	/** Returns all the filtering infos. */
 	TArrayView<FNetObjectFilteringInfo> GetNetObjectFilteringInfos();

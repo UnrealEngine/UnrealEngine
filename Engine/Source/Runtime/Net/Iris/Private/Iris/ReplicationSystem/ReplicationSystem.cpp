@@ -1357,8 +1357,8 @@ void UReplicationSystem::SetReplicationView(uint32 ConnectionId, const UE::Net::
 
 void UReplicationSystem::SetStaticPriority(FNetRefHandle Handle, float Priority)
 {
-	const UE::Net::Private::FInternalNetRefIndex ObjectInternalIndex = Impl->ReplicationSystemInternal.GetNetRefHandleManager().GetInternalIndex(Handle);
-	if (ObjectInternalIndex == UE::Net::Private::FNetRefHandleManager::InvalidInternalIndex)
+	const UE::Net::FInternalNetRefIndex ObjectInternalIndex = Impl->ReplicationSystemInternal.GetNetRefHandleManager().GetInternalIndex(Handle);
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -1368,6 +1368,7 @@ void UReplicationSystem::SetStaticPriority(FNetRefHandle Handle, float Priority)
 
 bool UReplicationSystem::SetPrioritizer(FNetRefHandle Handle, UE::Net::FNetObjectPrioritizerHandle Prioritizer)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	if (!Handle.IsValid())
@@ -1377,7 +1378,7 @@ bool UReplicationSystem::SetPrioritizer(FNetRefHandle Handle, UE::Net::FNetObjec
 
 	FReplicationSystemInternal& ReplicationSystemInternal = Impl->ReplicationSystemInternal;
 	const FInternalNetRefIndex ObjectInternalIndex = ReplicationSystemInternal.GetNetRefHandleManager().GetInternalIndex(Handle);
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return false;
 	}
@@ -1506,7 +1507,7 @@ bool UReplicationSystem::IsRelevantForConnection(FNetRefHandle Handle, uint32 Co
 
 	const FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager.GetInternalIndex(Handle);
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return false;
 	}
@@ -1644,12 +1645,13 @@ bool UReplicationSystem::IsNetRefHandleAssigned(FNetRefHandle Handle) const
 
 const UE::Net::FReplicationProtocol* UReplicationSystem::GetReplicationProtocol(FNetRefHandle Handle) const
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
 
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager.GetInternalIndex(Handle);
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return nullptr;
 	}
@@ -1677,6 +1679,7 @@ void UReplicationSystem::DestroyFilter(const FName Name)
 
 void UReplicationSystem::SetOwningNetConnection(FNetRefHandle Handle, uint32 ConnectionId)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
@@ -1688,7 +1691,7 @@ void UReplicationSystem::SetOwningNetConnection(FNetRefHandle Handle, uint32 Con
 		return;
 	}
 
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -1702,11 +1705,12 @@ void UReplicationSystem::SetOwningNetConnection(FNetRefHandle Handle, uint32 Con
 
 uint32 UReplicationSystem::GetOwningNetConnection(FNetRefHandle Handle) const
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager.GetInternalIndex(Handle);
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return UE::Net::InvalidConnectionId;
 	}
@@ -1717,11 +1721,12 @@ uint32 UReplicationSystem::GetOwningNetConnection(FNetRefHandle Handle) const
 
 bool UReplicationSystem::SetFilter(FNetRefHandle Handle, UE::Net::FNetObjectFilterHandle Filter, FName FilterConfigProfile /*= NAME_None*/)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager.GetInternalIndex(Handle);
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return false;
 	}
@@ -1862,6 +1867,9 @@ UE::Net::FNetObjectGroupHandle UReplicationSystem::CreateGroup(FName GroupName)
 
 void UReplicationSystem::AddToGroup(FNetObjectGroupHandle GroupHandle, FNetRefHandle Handle)
 {
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
 	// Early out if this is invalid group
 	if (!ensure(IsValidGroup(GroupHandle)))
 	{
@@ -1869,8 +1877,6 @@ void UReplicationSystem::AddToGroup(FNetObjectGroupHandle GroupHandle, FNetRefHa
 	}
 
 	LLM_SCOPE_BYTAG(Iris);
-
-	using namespace UE::Net::Private;
 
 	FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager.GetInternalIndex(Handle);
@@ -1881,7 +1887,7 @@ void UReplicationSystem::AddToGroup(FNetObjectGroupHandle GroupHandle, FNetRefHa
 		return;
 	}
 
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -1895,13 +1901,14 @@ void UReplicationSystem::AddToGroup(FNetObjectGroupHandle GroupHandle, FNetRefHa
 
 void UReplicationSystem::RemoveFromGroup(FNetObjectGroupHandle GroupHandle, FNetRefHandle Handle)
 {
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
 	// Early out if this is invalid group
 	if (!ensure(IsValidGroup(GroupHandle)))
 	{
 		return;
 	}
-
-	using namespace UE::Net::Private;
 
 	FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager.GetInternalIndex(Handle);
@@ -1911,7 +1918,7 @@ void UReplicationSystem::RemoveFromGroup(FNetObjectGroupHandle GroupHandle, FNet
 		return;
 	}
 
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -1925,6 +1932,7 @@ void UReplicationSystem::RemoveFromGroup(FNetObjectGroupHandle GroupHandle, FNet
 
 void UReplicationSystem::RemoveFromAllGroups(FNetRefHandle Handle)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
@@ -1935,13 +1943,14 @@ void UReplicationSystem::RemoveFromAllGroups(FNetRefHandle Handle)
 
 bool UReplicationSystem::IsInGroup(FNetObjectGroupHandle GroupHandle, FNetRefHandle Handle) const
 {
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
 	// Early out if this is invalid group
 	if (!IsValidGroup(GroupHandle))
 	{
 		return false;
 	}
-
-	using namespace UE::Net::Private;
 
 	const FNetObjectGroups& Groups = Impl->ReplicationSystemInternal.GetGroups();
 	const FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
@@ -2120,11 +2129,12 @@ void UReplicationSystem::SetGroupFilterStatus(FNetObjectGroupHandle GroupHandle,
 
 bool UReplicationSystem::SetReplicationConditionConnectionFilter(FNetRefHandle Handle, UE::Net::EReplicationCondition Condition, uint32 ConnectionId, bool bEnable)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager.GetInternalIndex(Handle);
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return false;
 	}
@@ -2141,11 +2151,12 @@ bool UReplicationSystem::SetReplicationConditionConnectionFilter(FNetRefHandle H
 
 bool UReplicationSystem::SetReplicationCondition(FNetRefHandle Handle, UE::Net::EReplicationCondition Condition, bool bEnable)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager.GetInternalIndex(Handle);
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return false;
 	}
@@ -2156,12 +2167,13 @@ bool UReplicationSystem::SetReplicationCondition(FNetRefHandle Handle, UE::Net::
 
 void UReplicationSystem::SetDeltaCompressionStatus(FNetRefHandle Handle, UE::Net::ENetObjectDeltaCompressionStatus Status)
 {
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	FReplicationSystemInternal& InternalSys = Impl->ReplicationSystemInternal;
 	FNetRefHandleManager& NetRefHandleManager = InternalSys.GetNetRefHandleManager();
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager.GetInternalIndex(Handle);
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -2244,8 +2256,8 @@ const UE::Net::FWorldLocations& UReplicationSystem::GetWorldLocations() const
 
 void UReplicationSystem::SetCullDistanceOverride(FNetRefHandle Handle, float CullDistance)
 {
-	const UE::Net::Private::FInternalNetRefIndex ObjectInternalIndex = Impl->ReplicationSystemInternal.GetNetRefHandleManager().GetInternalIndex(Handle);
-	if (ObjectInternalIndex == UE::Net::Private::FNetRefHandleManager::InvalidInternalIndex)
+	const UE::Net::FInternalNetRefIndex ObjectInternalIndex = Impl->ReplicationSystemInternal.GetNetRefHandleManager().GetInternalIndex(Handle);
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -2263,8 +2275,8 @@ void UReplicationSystem::SetCullDistanceOverride(FNetRefHandle Handle, float Cul
 
 void UReplicationSystem::ClearCullDistanceOverride(FNetRefHandle Handle)
 {
-	const UE::Net::Private::FInternalNetRefIndex ObjectInternalIndex = Impl->ReplicationSystemInternal.GetNetRefHandleManager().GetInternalIndex(Handle);
-	if (ObjectInternalIndex == UE::Net::Private::FNetRefHandleManager::InvalidInternalIndex)
+	const UE::Net::FInternalNetRefIndex ObjectInternalIndex = Impl->ReplicationSystemInternal.GetNetRefHandleManager().GetInternalIndex(Handle);
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -2278,8 +2290,8 @@ void UReplicationSystem::ClearCullDistanceOverride(FNetRefHandle Handle)
 
 float UReplicationSystem::GetCullDistance(FNetRefHandle Handle, float DefaultValue) const
 {
-	const UE::Net::Private::FInternalNetRefIndex ObjectInternalIndex = Impl->ReplicationSystemInternal.GetNetRefHandleManager().GetInternalIndex(Handle);
-	if (ObjectInternalIndex == UE::Net::Private::FNetRefHandleManager::InvalidInternalIndex)
+	const UE::Net::FInternalNetRefIndex ObjectInternalIndex = Impl->ReplicationSystemInternal.GetNetRefHandleManager().GetInternalIndex(Handle);
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return DefaultValue;
 	}

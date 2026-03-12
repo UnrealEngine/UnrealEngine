@@ -60,7 +60,7 @@ protected:
 	void VerifyObjectFilterStatus(FNetRefHandle Handle, uint32 ConnectionId, bool bExpectedReplicationAllowed)
 	{
 		const uint32 InternalIndex = Server->GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager().GetInternalIndex(Handle);
-		UE_NET_ASSERT_NE((uint32)FNetRefHandleManager::InvalidInternalIndex, InternalIndex);
+		UE_NET_ASSERT_NE((uint32)InvalidInternalNetRefIndex, InternalIndex);
 
 		// Verify expected filter status
 		const FNetBitArrayView ObjectGroupFilter = ServerFiltering->GetGroupFilteredOutObjects(ConnectionId);
@@ -459,7 +459,7 @@ UE_NET_TEST_FIXTURE(FTestGroupsFixture, GroupFilterTestObjectListViaTrait)
 	const FNetRefHandle ServerHandle = ServerObject0->NetRefHandle;
 	
 	const uint32 ServerInternalIndex = Server->GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager().GetInternalIndex(ServerHandle);
-	UE_NET_ASSERT_NE((uint32)FNetRefHandleManager::InvalidInternalIndex, ServerInternalIndex);
+	UE_NET_ASSERT_NE((uint32)InvalidInternalNetRefIndex, ServerInternalIndex);
 
 	// Create groups
 	FNetObjectGroupHandle GroupHandle0 = Server->ReplicationSystem->CreateGroup(NAME_None);
@@ -529,7 +529,7 @@ UE_NET_TEST_FIXTURE(FTestGroupsFixture, GroupFilterTestObjectListViaMembership)
 	const FNetRefHandle ServerHandle = ServerObject0->NetRefHandle;
 
 	const uint32 ServerInternalIndex = Server->GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager().GetInternalIndex(ServerHandle);
-	UE_NET_ASSERT_NE((uint32)FNetRefHandleManager::InvalidInternalIndex, ServerInternalIndex);
+	UE_NET_ASSERT_NE((uint32)InvalidInternalNetRefIndex, ServerInternalIndex);
 
 	// Create groups
 	FNetObjectGroupHandle GroupHandle0 = Server->ReplicationSystem->CreateGroup(NAME_None);
