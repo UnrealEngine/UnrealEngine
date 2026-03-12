@@ -529,6 +529,9 @@ UDataStreamManager::EWriteResult UDataStreamManager::FImpl::WriteData(UE::Net::F
 		}
 	}
 
+	// Suppress clang analyzer false positive about Context retaining reference to ExportScope's member.
+	// The FExportScope destructor restores the original ExportContext before this return.
+	UE_CLANG_SUPPRESS
 	return CombinedWriteResult;
 }
 
