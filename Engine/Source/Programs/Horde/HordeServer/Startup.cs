@@ -998,8 +998,8 @@ namespace HordeServer
 			}
 			
 			app.UseReverseProxyDetection();
-			app.UseMiddleware<ExceptionLoggingMiddleware>();
 			app.UseExceptionHandler("/api/v1/exception");
+			app.UseMiddleware<ExceptionLoggingMiddleware>();
 
 			DirectoryReference dashboardDir = DirectoryReference.Combine(ServerApp.AppDir, "DashboardApp");
 			if (DirectoryReference.Exists(dashboardDir))

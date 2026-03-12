@@ -37,7 +37,7 @@ namespace HordeServer.Server
 			}
 			catch (Exception ex)
 			{
-				logger.LogError(ex, "Unhandled exception for {Method} {Path} {TraceId}", context.Request.Method, context.Request.Path, context.TraceIdentifier);
+				logger.LogError(ex, "Unhandled exception for {Method} {Path}: {ExceptionMessage}", context.Request.Method, context.Request.Path, ex.Message);
 				context.Items[LoggedContextKey] = true;
 				throw;
 			}
