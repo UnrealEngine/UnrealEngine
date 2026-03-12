@@ -394,45 +394,103 @@ namespace EpicGames.ProjectStore
 		}
 
 		/// <inheritdoc />
-		public async Task<List<BuildContents>> ListBuildContentsAsync(StringId bucketId, CbObjectId buildId, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
+		public async Task<BuildContents> ListBuildContentsAsync(StringId bucketId, CbObjectId buildId, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
 		{
-			Uri uri = new($"{_options.Value.Host}/api/v2/builds/{GetCurrentNamespace(optionsOverride)}/{bucketId}/{buildId}");
-			string cmdline = $"builds ls --cloud-url={uri} --quiet";
-			// TODO: we need a way to ask this to get written to file
-			int exitCode = await RunZenCliAsync(cmdline, cancellationToken: cancellationToken);
-
-			EnsureZenExitCodeSuccess(exitCode);
-
-			// TODO: we need structured output from zen for this listing
-
-			Dictionary<string, FileDescription> files = [];
-			/*foreach (string line in stdout)
+			string? ns = GetCurrentNamespace(optionsOverride);
+			if (ns == null)
 			{
-				string[] segments = line.Split('\t');
-				string fileName = segments[0];
-				ulong rawSize = UInt64.Parse(segments[1]);
-				IoHash rawHash = IoHash.Parse(segments[2]);
+				throw new Exception("Unable to determine namespace, so unable to list contents");
+			}
 
-				// TODO: Attributes are missing from zen output
-				files.Add(fileName, new FileDescription
+			string? hostString = optionsOverride?.OverrideHost ?? optionsOverride?.DefaultHost ?? _options.Value.Host;
+			if (String.IsNullOrEmpty(hostString))
+			{
+				throw new ArgumentException("Expected host option to be set either in the global config or the per invocation options override to be able to list contents");
+			}
+			Uri host = new(hostString, UriKind.Absolute);
+			Uri uri = new(host,$"/api/v2/builds/{ns}/{bucketId}/{buildId}");
+
+			string tempOutputFile = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+			tempOutputFile = Path.ChangeExtension(tempOutputFile, "cbo");
+
+			CbObject o;
+			try
+			{
+				string cmdline = $"builds ls --cloud-url={uri} --result-path \"{tempOutputFile}\"";
+				int exitCode = await RunZenCliAsync(cmdline, optionsOverride: optionsOverride, cancellationToken: cancellationToken);
+
+				EnsureZenExitCodeSuccess(exitCode);
+
+				byte[] b = await File.ReadAllBytesAsync(tempOutputFile, cancellationToken);
+				o = new(b);
+			}
+			finally
+			{
+				if (File.Exists(tempOutputFile))
 				{
-					RawSize = rawSize,
-					RawHash = rawHash,
-					Attributes = 0,
-					Mode = 0
-				});
-			}*/
-			List<BuildContents> contents =
-			[
-				new BuildContents
-				{
-					Parts = new Dictionary<string, PartContents>
-					{
-						{ "default", new PartContents() { PartName = "default", TotalSize = 0, Files = files } }
-					}
+					File.Delete(tempOutputFile);
 				}
-			];
-			return contents;
+			}
+
+			CbField parts = o["parts"];
+			if (parts.Equals(CbField.Empty))
+			{
+				throw new Exception("Failed to parse output file when listing content, unable to find parts field");
+			}
+
+			Dictionary<string, PartContents> partsDict = [];
+
+			foreach (CbField part in parts.AsArray())
+			{
+				Dictionary<string, FileDescription> foundFiles = [];
+
+				CbObject objectPart = part.AsObject();
+				CbObjectId partId = objectPart["id"].AsObjectId();
+				string partName = objectPart["partName"].AsString();
+				ulong partSize = 0;
+
+				foreach (CbField files in objectPart["files"].AsArray())
+				{
+					CbObject filesObject = files.AsObject();
+					string path = filesObject["path"].AsString();
+
+					CbField attributesField = filesObject.Find("attributes");
+					int attributes = 0;
+					if (!attributesField.Equals(CbField.Empty))
+					{
+						attributes = attributesField.AsInt32();
+					}
+
+					CbField modeField = filesObject.Find("mode");
+					int mode = 0;
+					if (!modeField.Equals(CbField.Empty))
+					{
+						mode = modeField.AsInt32();
+					}
+					ulong rawSize = filesObject["rawSize"].AsUInt64();
+
+					IoHash rawHash = IoHash.Zero;
+
+					CbField rawHashField = filesObject.Find("rawHash");
+					if (!rawHashField.Equals(CbField.Empty))
+					{
+						// zen builds ls does not currently output the raw hash but will in a future release so making this optional for now
+						rawHash = rawHashField.AsHash();
+					}
+					partSize += rawSize;
+					foundFiles.Add(path, new FileDescription {Attributes = attributes, RawHash = rawHash, Mode = mode, RawSize = rawSize});
+				}
+
+				partsDict.Add(partName, new PartContents
+				{
+					PartId = partId,
+					PartName = partName,
+					TotalSize = partSize,
+					Files = foundFiles
+				});
+			}
+
+			return new BuildContents { Parts = partsDict };
 		}
 
 		private void EnsureZenExitCodeSuccess(int exitCode)

@@ -67,12 +67,17 @@ namespace EpicGames.ProjectStore
 	/// <summary>
 	/// The contents available for a part
 	/// </summary>
-	public readonly record struct PartContents(string PartName, ulong TotalSize, Dictionary<string, FileDescription> Files)
+	public readonly record struct PartContents(string PartName, CbObjectId PartId, ulong TotalSize, Dictionary<string, FileDescription> Files)
 	{
 		/// <summary>
 		/// The name of the part
 		/// </summary>
 		public required string PartName { get; init; } = PartName;
+
+		/// <summary>
+		/// The id of the part, usually used in apis to uniquely identify this part
+		/// </summary>
+		public CbObjectId PartId { get; init; } = PartId;
 
 		/// <summary>
 		/// The total uncompressed size of the part
@@ -365,7 +370,7 @@ namespace EpicGames.ProjectStore
 		/// <param name="optionsOverride">Optional per invocation overrides of options</param>		
 		/// <param name="cancellationToken">A cancellation token</param>
 		/// <returns></returns>
-		Task<List<BuildContents>> ListBuildContentsAsync(StringId bucketId, CbObjectId buildId, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default);
+		Task<BuildContents> ListBuildContentsAsync(StringId bucketId, CbObjectId buildId, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Override the configuration of this instance of cloud storage, mostly useful if you get configuration from another source then the default inis / environment variables
