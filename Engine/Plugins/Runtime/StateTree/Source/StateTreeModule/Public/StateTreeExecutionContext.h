@@ -1236,7 +1236,12 @@ protected:
 	 * Test the completed state transitions.
 	 * @return if the transition is valid and should be entered.
 	 */
-	UE_API bool TriggerTransitions();
+	struct FTriggerTransitionsInternalArgs
+	{
+		TOptional<int32> CompletedSubtreeParentFrameIndex;
+	};
+
+	UE_API bool TriggerTransitions(const FTriggerTransitionsInternalArgs Args = FTriggerTransitionsInternalArgs());
 
 	UE_DEPRECATED(5.7, "Use ForceTransition")
 	/** Create a new transition result from a recorded transition result. It will fail if the recorded transition is malformed. */
@@ -1594,13 +1599,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.7, "Use RequestedTransition instead.")
 	/** Structure describing the origin of the state transition that caused the state change. */
 	FStateTreeTransitionSource NextTransitionSource;
+
+	UE_DEPRECATED(5.8, "No longer used.")
+	TOptional<int32> TriggerTransitionsFromFrameIndex;
 #endif 
 
 	/** Current selected transition. */
 	TUniquePtr<FRequestTransitionResult> RequestedTransition;
-
-	/** When set, start the transitions loop from TriggerTransitionsFromFrameIndex. */
-	TOptional<int32> TriggerTransitionsFromFrameIndex;
 
 	/** Current broadcasted delegates we're processing. */
 	TArray<FStateTreeDelegateDispatcher> CurrentlyProcessedBroadcastedDelegates;

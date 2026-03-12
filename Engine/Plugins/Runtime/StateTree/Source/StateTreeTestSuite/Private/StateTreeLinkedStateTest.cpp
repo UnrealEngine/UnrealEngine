@@ -2388,6 +2388,231 @@ struct FStateTreeTest_DelegateTransitionInParentTree : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_DelegateTransitionInParentTree, "System.StateTree.LinkedAsset.DelegateTransitionInParentTree");
 
+/*
+ * Test for subtrees of deep hierarchy complete one after another.
+ */
+struct FStateTreeTest_DeepSubtreeChain : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// MainTree
+		//   Root
+		//     State1 (LinkedAsset -> LA1) OnCompleted -> GotoState State2
+		//     State2
+		//
+		// LA1
+		//   LA1Root (LinkedAsset -> LA2) OnCompleted -> Succeeded
+		//
+		// LA2
+		//   LA2Root (LinkedAsset -> LA3) OnTick -> Succeeded
+		//
+		// LA3
+		//   LA3Root (LinkedAsset -> LA4) OnCompleted -> Succeeded
+		//
+		// LA4
+		//   LA4Root (LinkedAsset -> LA5) OnTick -> Succeeded
+		//
+		// LA5
+		//   LA5Root (LinkedAsset -> LA6) OnCompleted -> Succeeded
+		//
+		// LA6
+		//   LA6Root (LinkedAsset -> LA7) OnTick -> Succeeded
+		//
+		// LA7
+		//   LA7Root (LinkedAsset -> LA8) OnCompleted -> Succeeded
+		//
+		// LA8
+		//   LA8Root OnTick -> Succeeded
+		//
+		// LA9
+		//   LA9Root (LinkedAsset -> LA10) OnCompleted -> Succeeded
+		//
+		// LA10
+		//   LA10Root OnTick -> Succeeded
+
+		FStateTreeCompilerLog Log;
+
+		bool bLinkedAssetCompilationSucceeded = false;
+
+		auto CreateLinkedAssetTree = [this, &Log, &bLinkedAssetCompilationSucceeded](const auto* RootName, const bool bUseOnTick, UStateTree* NextTree = nullptr) -> UStateTree&
+		{
+			UStateTree& Tree = NewStateTree();
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(Tree.EditorData);
+				
+			UStateTreeState& Root = EditorData.AddSubTree(RootName, EStateTreeStateType::State);
+			if (NextTree)
+			{
+				Root.Type = EStateTreeStateType::LinkedAsset;
+				Root.SetLinkedStateAsset(NextTree);
+			}
+
+			const EStateTreeTransitionTrigger Trigger = bUseOnTick ? EStateTreeTransitionTrigger::OnTick : EStateTreeTransitionTrigger::OnStateCompleted;
+			FStateTreeTransition& Transition = Root.AddTransition(Trigger, EStateTreeTransitionType::Succeeded);
+
+			FStateTreeCompiler Compiler(Log);
+			bLinkedAssetCompilationSucceeded = Compiler.Compile(Tree);
+
+			return Tree;
+		};
+
+		UStateTree& LA10Tree = CreateLinkedAssetTree("LA10Root", true);
+		AITEST_TRUE(TEXT("LinkedAsset Tree should get compiled"), bLinkedAssetCompilationSucceeded);
+
+		UStateTree& LA9Tree = CreateLinkedAssetTree("LA9Root", false, &LA10Tree);
+		AITEST_TRUE(TEXT("LinkedAsset Tree should get compiled"), bLinkedAssetCompilationSucceeded);
+
+		UStateTree& LA8Tree = CreateLinkedAssetTree("LA8Root", true, &LA9Tree);
+		AITEST_TRUE(TEXT("LinkedAsset Tree should get compiled"), bLinkedAssetCompilationSucceeded);
+
+		UStateTree& LA7Tree = CreateLinkedAssetTree("LA7Root", false, &LA8Tree);
+		AITEST_TRUE(TEXT("LinkedAsset Tree should get compiled"), bLinkedAssetCompilationSucceeded);
+
+		UStateTree& LA6Tree = CreateLinkedAssetTree("LA6Root", true, &LA7Tree);
+		AITEST_TRUE(TEXT("LinkedAsset Tree should get compiled"), bLinkedAssetCompilationSucceeded);
+
+		UStateTree& LA5Tree = CreateLinkedAssetTree("LA5Root", false, &LA6Tree);
+		AITEST_TRUE(TEXT("LinkedAsset Tree should get compiled"), bLinkedAssetCompilationSucceeded);
+
+		UStateTree& LA4Tree = CreateLinkedAssetTree("LA4Root", true, &LA5Tree);
+		AITEST_TRUE(TEXT("LinkedAsset Tree should get compiled"), bLinkedAssetCompilationSucceeded);
+
+		UStateTree& LA3Tree = CreateLinkedAssetTree("LA3Root", false, &LA4Tree);
+		AITEST_TRUE(TEXT("LinkedAsset Tree should get compiled"), bLinkedAssetCompilationSucceeded);
+
+		UStateTree& LA2Tree = CreateLinkedAssetTree("LA2Root", true, &LA3Tree);
+		AITEST_TRUE(TEXT("LinkedAsset Tree should get compiled"), bLinkedAssetCompilationSucceeded);
+
+		UStateTree& LA1Tree = CreateLinkedAssetTree("LA1Root", false, &LA2Tree);
+		AITEST_TRUE(TEXT("LinkedAsset Tree should get compiled"), bLinkedAssetCompilationSucceeded);
+
+		UStateTree& MainTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(MainTree.EditorData);
+			UStateTreeState& Root = EditorData.AddSubTree("Root");
+
+			UStateTreeState& State1 = Root.AddChildState("State1", EStateTreeStateType::LinkedAsset);
+			UStateTreeState& State2 = Root.AddChildState("State2");
+
+			State1.SetLinkedStateAsset(&LA1Tree);
+			State1.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &State2);
+
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(MainTree);
+			AITEST_TRUE(TEXT("MainTree should get compiled"), bResult);
+		}
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(MainTree, MainTree, InstanceData);
+		const bool bInitSucceeded = Exec.IsValid();
+		AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+		{
+			EStateTreeRunStatus Status = Exec.Start();
+			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Active states should be Root/State1/LA1Root/.../LA10Root"),
+				Exec.ExpectInActiveStates("Root", "State1", "LA1Root", "LA2Root", "LA3Root", "LA4Root", "LA5Root", "LA6Root", "LA7Root", "LA8Root", "LA9Root", "LA10Root"));
+			Exec.LogClear();
+		}
+
+		{
+			EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Active states should be Root/State2"),
+				Exec.ExpectInActiveStates("Root", "State2"));
+			Exec.LogClear();
+		}
+
+		Exec.Stop();
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_DeepSubtreeChain, "System.StateTree.LinkedAsset.DeepSubtreeChain");
+
+
+/*
+ * Test that a LinkedAsset state can reselect itself when the linked tree completes.
+ * The OnStateCompleted transition goes back to itself, causing the linked tree to re-enter each cycle.
+ */
+struct FStateTreeTest_LinkedAssetReselectOnCompletion : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// MainTree
+		//   Root
+		//     LinkedState (LinkedAsset -> LATree) [OnCompleted -> GotoState LinkedState (reselect)]
+		//
+		// LATree
+		//   LARoot [OnCompleted -> Succeeded]
+
+		FStateTreeCompilerLog Log;
+
+		// LATree
+		UStateTree& LATree = NewStateTree();
+		{
+			UStateTreeEditorData& LAEditorData = *Cast<UStateTreeEditorData>(LATree.EditorData);
+
+			UStateTreeState& LARoot = LAEditorData.AddSubTree("LARoot");
+			LARoot.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::Succeeded);
+
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(LATree);
+			AITEST_TRUE(TEXT("LATree should get compiled"), bResult);
+		}
+
+		// MainTree
+		UStateTree& MainTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(MainTree.EditorData);
+
+			UStateTreeState& Root = EditorData.AddSubTree("Root");
+			UStateTreeState& LinkedState = Root.AddChildState("LinkedState", EStateTreeStateType::LinkedAsset);
+			LinkedState.SetLinkedStateAsset(&LATree);
+			LinkedState.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &LinkedState);
+
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(MainTree);
+			AITEST_TRUE(TEXT("MainTree should get compiled"), bResult);
+		}
+
+		const TCHAR* EnterStateStr = TEXT("EnterState");
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(MainTree, MainTree, InstanceData);
+		const bool bInitSucceeded = Exec.IsValid();
+		AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+		// Start: enter Root/LinkedState/LARoot
+		{
+			const EStateTreeRunStatus Status = Exec.Start();
+			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Active states should be Root/LinkedState/LARoot"), Exec.ExpectInActiveStates("Root", "LinkedState", "LARoot"));
+			Exec.LogClear();
+		}
+
+		// Tick 1: LATask completes -> LATree succeeds -> LinkedState reselects itself -> LATask re-enters
+		{
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick 1 should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Active states should be Root/LinkedState/LARoot after reselect"), Exec.ExpectInActiveStates("Root", "LinkedState", "LARoot"));
+			Exec.LogClear();
+		}
+
+		// Tick 2: Same cycle again
+		{
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick 2 should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Active states should still be Root/LinkedState/LARoot"), Exec.ExpectInActiveStates("Root", "LinkedState", "LARoot"));
+			Exec.LogClear();
+		}
+
+		Exec.Stop();
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_LinkedAssetReselectOnCompletion, "System.StateTree.LinkedAsset.ReselectOnCompletion");
+
 } // namespace UE::StateTree::Tests
 
 UE_ENABLE_OPTIMIZATION_SHIP

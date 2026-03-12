@@ -1966,9 +1966,6 @@ void FStateTreeExecutionContext::TickTriggerTransitionsInternal()
 		return;
 	}
 
-	// Reset the completed subframe counter (for unit-test that do not recreate an execution context between each tick)
-	TriggerTransitionsFromFrameIndex.Reset();
-
 	// The state selection is repeated up to MaxIteration time. This allows failed EnterState() to potentially find a new state immediately.
 	// This helps event driven StateTrees to not require another event/tick to find a suitable state.
 	static constexpr int32 MaxIterations = 5;
@@ -5626,7 +5623,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-bool FStateTreeExecutionContext::TriggerTransitions()
+bool FStateTreeExecutionContext::TriggerTransitions(const FTriggerTransitionsInternalArgs Args)
 {
 	//1. Process transition requests. Keep the single request with the highest priority.
 	//2. Process tick/event/delegate transitions and tasks. TriggerTransitions, from bottom to top.
@@ -5651,26 +5648,20 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 	}
 
 	RequestedTransition.Reset();
-	
-	// Transition() can TriggerTransitions() in a loop when a sub-frame completes.
-	// We do not want to evaluate the transition from that sub-frame.
-	const bool bTriggerTransitionsFromSubtreeCompletion = TriggerTransitionsFromFrameIndex.IsSet();
-	const int32 EndFrameIndex = TriggerTransitionsFromFrameIndex.Get(Exec.ActiveFrames.Num() - 1);
 
-	TriggerTransitionsFromFrameIndex.Reset();
-
-	if (!bTriggerTransitionsFromSubtreeCompletion)
+	if (!Args.CompletedSubtreeParentFrameIndex.IsSet())
 	{
 		check(CurrentlyProcessedBroadcastedDelegates.IsEmpty());
 		CurrentlyProcessedBroadcastedDelegates = Storage.StealBroadcastedDelegates();
 	}
 
+	bool bTransitionsTriggeredFromSubtreeCompletion = false;
 	ON_SCOPE_EXIT
 	{
-		if (TriggerTransitionsFromFrameIndex.IsSet() == false)
+		if (!bTransitionsTriggeredFromSubtreeCompletion)
 		{
 			CurrentlyProcessedBroadcastedDelegates.Empty();
-						
+
 			// All events have had the change to be reacted to, clear the event queue (if this instance owns it).
 			if (InstanceData.IsOwningEventQueue() && EventQueue)
 			{
@@ -5762,6 +5753,9 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 		const bool bHasEvents = EventQueue && EventQueue->HasEvents();
 		const bool bHasBroadcastedDelegates = !CurrentlyProcessedBroadcastedDelegates.IsEmpty();
 
+		// Transition() can TriggerTransitions() in a loop when a sub-frame completes.
+		// We do not want to evaluate the transition from that sub-frame.
+		const int32 EndFrameIndex = Args.CompletedSubtreeParentFrameIndex.Get(Exec.ActiveFrames.Num() - 1);
 		for (int32 FrameIndex = EndFrameIndex; FrameIndex >= 0; FrameIndex--)
 		{
 			FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
@@ -6265,13 +6259,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				Exec.bHasPendingCompletedState = true;
 				Exec.LastTickStatus = RunStatus;
 
-				// Clear the transition and return that no transition took place.
-				// Since the LastTickStatus != running, the transition loop will try another transition
-				// now starting from the linked parent state. If we run out of retires in the selection loop (e.g. very deep hierarchy)
-				// we will continue on next tick.
-				TriggerTransitionsFromFrameIndex = ParentFrameIndex;
-				RequestedTransition.Reset();
-				return false;
+				Storage.ResetTemporaryInstances();
+
+				// now starting from the linked parent state.
+				bTransitionsTriggeredFromSubtreeCompletion = true;
+				return TriggerTransitions({ .CompletedSubtreeParentFrameIndex = ParentFrameIndex });
 			}
 		}
 	}
