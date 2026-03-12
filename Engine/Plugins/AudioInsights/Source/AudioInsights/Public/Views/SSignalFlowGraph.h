@@ -272,13 +272,26 @@ namespace UE::Audio::Insights
 	private:
 		int32 OnPaintConnections(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
 
+		int32 PaintConnectionToNode(const FGeometry& AllottedGeometry,
+									FSlateWindowElementList& OutDrawElements,
+									int32 LayerId,
+									const TSharedPtr<FSignalFlowDashboardEntry>& SenderEntry,
+									const SSignalFlowGraphNode& SenderNode,
+									const SSignalFlowGraphNode& ReceiverNode,
+									const FBox2D& LocalBoundsBox,
+									const FVector2D& ViewportPosInGraph,
+									const float SendLevel,
+									const int32 SendLabelIndex,
+									const bool bIsSourceBusConnection) const;
+
 		int32 AnimateWire(const FGeometry& AllottedGeometry,
 							FSlateWindowElementList& OutDrawElements,
 							int32 LayerId,
 							const TSharedPtr<FSignalFlowDashboardEntry>& Entry,
 							const FVector2D& ConnectionStartPos,
 							const FVector2D& ConnectionEndPos,
-							const float SendLevel) const;
+							const float SendLevel,
+							const bool bIsSourceBusConnection) const;
 
 		void CollectAmplitudeConnectionPoints(const float Amplitude,
 												const FVector2D& ConnectionStartPos,

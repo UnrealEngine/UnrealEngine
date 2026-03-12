@@ -93,6 +93,9 @@ namespace UE::Audio::Insights
 		TArray<FSignalFlowEntryKey> FilteredInputs;
 		TArray<FSignalFlowEntryKey> FilteredOutputs;
 
+		TArray<FSignalFlowEntryKey> FilteredLinkedSoundSources;
+		TOptional<FSignalFlowEntryKey> FilteredLinkedSourceBus;
+
 		float XPos = 0.0f;
 
 	private:
