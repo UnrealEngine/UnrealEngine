@@ -1061,9 +1061,9 @@ namespace uba
 		}
 	}
 
-	void NetworkServer::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck)
+	void NetworkServer::AddWork(WorkFunction&& work, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck)
 	{
-		m_additionalWorkQueue.Enqueue(work, count, desc, color, priority, bottleneck, m_workTracker != nullptr);
+		m_additionalWorkQueue.Enqueue(std::move(work), count, desc, color, priority, bottleneck, m_workTracker != nullptr);
 
 		SCOPED_FUTEX(m_availableWorkersLock, lock2);
 		if (!m_workersEnabled)

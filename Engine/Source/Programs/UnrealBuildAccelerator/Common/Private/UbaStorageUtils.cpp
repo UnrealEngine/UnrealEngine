@@ -115,7 +115,7 @@ namespace uba
 				workerCount = Min(workCount, workManager->GetWorkerCount()-1); // We are a worker ourselves
 				workerCount = Min(workerCount, MaxWorkItemsPerAction2); // Cap this to not starve other things
 				rec->refCount += workerCount;
-				workManager->AddWork(work, workerCount, TC("CalculateKey"));
+				workManager->AddWork(WorkFunction(work), workerCount, TC("CalculateKey"));
 			}
 
 			{
@@ -1208,7 +1208,7 @@ namespace uba
 		workerCount = Min(workerCount, MaxWorkItemsPerAction2);
 
 		rec.refCount = workerCount + 1; // We need to keep refcount up 1 to make sure it is not deleted before we read rec->written
-		m_workManager.AddWork(work, workerCount-1, TC("Compress")); // We are a worker ourselves
+		m_workManager.AddWork(WorkFunction(work), workerCount-1, TC("Compress")); // We are a worker ourselves
 		{
 			TrackWorkScope tws;
 			work({tws});
@@ -1447,7 +1447,7 @@ namespace uba
 			u32 workerCount = Min(workCount, m_workManager.GetWorkerCount() - 1); // We are a worker ourselves
 			workerCount = Min(workerCount, MaxWorkItemsPerAction2); // Cap this to not starve other things
 			rec->refCount += workerCount;
-			m_workManager.AddWork(work, workerCount, TC("DecompressMemToMem"));
+			m_workManager.AddWork(WorkFunction(work), workerCount, TC("DecompressMemToMem"));
 
 			TimerScope ts(stats.decompressToMem);
 			{

@@ -815,7 +815,7 @@ namespace uba
 						if (parseDefines)
 							work({tracker});
 						else
-							m_workManager.AddWork(work, 1, TC("CrawlIncludes"), ColorWork, WorkPriority_Low, &m_bottleneck);
+							m_workManager.AddWork(std::move(work), 1, TC("CrawlIncludes"), ColorWork, WorkPriority_Low, &m_bottleneck);
 					}
 				}
 				else if (parseDefines && strncmp(it, "define", 6) == 0)

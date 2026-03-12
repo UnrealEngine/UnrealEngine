@@ -2384,6 +2384,7 @@ namespace uba
 	Storage& Session::GetStorage() { return m_storage; }
 	MutableLogger& Session::GetLogger() { return m_logger; }
 	LogWriter& Session::GetLogWriter() { return m_logger.m_writer; }
+	WorkManager& Session::GetWorkManager() { return m_workManager; }
 	Trace& Session::GetTrace() { return m_trace; }
 
 	const ApplicationRules* Session::GetRules(const ProcessStartInfo& si)

@@ -82,10 +82,11 @@ namespace uba
 		}
 	}
 
-	void WorkQueue::Enqueue(const WorkFunction& func, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck, bool trackWork)
+	void WorkQueue::Enqueue(WorkFunction&& func, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck, bool trackWork)
 	{
 		UBA_ASSERT(*desc);
 		SCOPED_FUTEX(lock, lk);
+		u32 lastIndex = count - 1;
 		for (u32 i = 0; i != count; ++i)
 		{
 			Work* work;
@@ -98,7 +99,12 @@ namespace uba
 				work = new Work();
 		
 			work->next = nullptr;
-			work->func = func;
+
+			if (i == lastIndex)
+				work->func = std::move(func);
+			else
+				work->func = func;
+
 			work->bottleneck = bottleneck;
 			if (trackWork)
 				work->desc = desc;
@@ -268,9 +274,9 @@ namespace uba
 	}
 
 
-	void WorkManagerImpl::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck)
+	void WorkManagerImpl::AddWork(WorkFunction&& work, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck)
 	{
-		m_workQueue.Enqueue(work, count, desc, color, priority, bottleneck, m_workTracker.load());
+		m_workQueue.Enqueue(std::move(work), count, desc, color, priority, bottleneck, m_workTracker.load());
 
 		SCOPED_FUTEX(m_availableWorkersLock, lock2);
 		while (count--)
