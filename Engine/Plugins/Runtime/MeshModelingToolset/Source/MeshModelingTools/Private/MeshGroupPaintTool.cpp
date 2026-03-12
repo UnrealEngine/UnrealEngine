@@ -36,6 +36,7 @@
 #include "SceneView.h"
 #include "ToolTargetManager.h"
 #include "ToolBuilderUtil.h"
+#include "Changes/MeshTriangleLabelChange.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshGroupPaintTool)
 
@@ -150,6 +151,8 @@ void UMeshGroupPaintTool::Setup()
 	// initialize brush radius range interval, brush properties
 	UMeshSculptToolBase::InitializeBrushSizeRange(Bounds);
 
+	FilterProperties = NewObject<UGroupPaintBrushFilterProperties>(this);
+	
 	// Set up control points mechanic
 	PolyLassoMechanic = NewObject<UPolyLassoMarqueeMechanic>(this);
 	PolyLassoMechanic->Setup(this);
@@ -158,6 +161,7 @@ void UMeshGroupPaintTool::Setup()
 	PolyLassoMechanic->OnDrawPolyLassoFinished.AddUObject(this, &UMeshGroupPaintTool::OnPolyLassoFinished);
 
 	PolygroupLayerProperties = NewObject<UPolygroupLayersProperties>(this);
+	PolygroupLayerProperties->bSupportLabels = true;
 	PolygroupLayerProperties->RestoreProperties(this, TEXT("MeshGroupPaintTool"));
 	PolygroupLayerProperties->InitializeGroupLayers(GetSculptMesh());
 	PolygroupLayerProperties->WatchProperty(PolygroupLayerProperties->ActiveGroupLayer, [&](FName) { OnSelectedGroupLayerChanged(); });
@@ -165,7 +169,6 @@ void UMeshGroupPaintTool::Setup()
 	AddToolPropertySource(PolygroupLayerProperties);
 
 	// initialize other properties
-	FilterProperties = NewObject<UGroupPaintBrushFilterProperties>(this);
 	FilterProperties->WatchProperty(FilterProperties->SubToolType,
 		[this](EMeshGroupPaintInteractionType NewType) { UpdateSubToolType(NewType); });
 	FilterProperties->WatchProperty(FilterProperties->BrushSize,
@@ -175,7 +178,7 @@ void UMeshGroupPaintTool::Setup()
 	FilterProperties->RestoreProperties(this);
 	FilterProperties->BrushSize = UMeshSculptToolBase::BrushProperties->BrushSize.AdaptiveSize;
 	FilterProperties->bHitBackFaces = UMeshSculptToolBase::BrushProperties->bHitBackFaces;
-	FilterProperties->SetGroup = ActiveGroupSet->MaxGroupID;
+	FilterProperties->SetGroup = IsPaintingLabel() ? LabelAdapter->GetMaxGroupID() : ActiveGroupSet->MaxGroupID;
 	AddToolPropertySource(FilterProperties);
 
 	InitializeIndicator();
@@ -234,7 +237,7 @@ void UMeshGroupPaintTool::Setup()
 	// force colors update... ?
 	DynamicMeshComponent->SetTriangleColorFunction([this](const FDynamicMesh3* Mesh, int TriangleID)
 	{
-		return GetColorForGroup(ActiveGroupSet->GetGroup(TriangleID));
+		return GetColorForGroup(GetGroup(TriangleID));
 	});
 
 	// disable view properties
@@ -370,12 +373,12 @@ void UMeshGroupPaintTool::OnBeginStroke(const FRay& WorldRay)
 
 	if (PaintBrushOpProperties)
 	{
-		PaintBrushOpProperties->Group = FilterProperties->SetGroup;
+		PaintBrushOpProperties->Group = GetGroupToSet();
 		PaintBrushOpProperties->bOnlyPaintUngrouped = FilterProperties->bOnlySetUngrouped;
 	}
 	if (EraseBrushOpProperties)
 	{
-		EraseBrushOpProperties->Group = FilterProperties->EraseGroup;
+		EraseBrushOpProperties->Group = GetGroupToErase();
 		EraseBrushOpProperties->bOnlyEraseCurrent = FilterProperties->bOnlyEraseCurrent;
 	}
 
@@ -415,6 +418,7 @@ void UMeshGroupPaintTool::OnCancelStroke()
 {
 	GetActiveBrushOp()->CancelStroke();
 	ActiveGroupEditBuilder.Reset();
+	ActiveLabelEditBuilder.Reset();
 	bDrawGroupsDataValid = false;
 }
 
@@ -423,7 +427,7 @@ void UMeshGroupPaintTool::UpdateROI(const FSculptBrushStamp& BrushStamp)
 {
 	SCOPE_CYCLE_COUNTER(GroupPaintTool_UpdateROI);
 
-	int32 SetGroupID = GetInEraseStroke() ? FilterProperties->EraseGroup : FilterProperties->SetGroup;
+	const int32 SetGroupID = GetInEraseStroke() ? GetGroupToErase() : GetGroupToSet();
 
 	const FVector3d& BrushPos = BrushStamp.LocalFrame.Origin;
 	const FDynamicMesh3* Mesh = GetSculptMesh();
@@ -515,16 +519,17 @@ void UMeshGroupPaintTool::UpdateROI(const FSculptBrushStamp& BrushStamp)
 		TSet<int32> FillGroups;
 		for (int32 tid : TriangleROI)
 		{
-			if (ActiveGroupSet->GetGroup(tid) != SetGroupID)
+			const int32 Group = GetGroup(tid);
+			if (Group != SetGroupID)
 			{
 				StartROI.Add(tid);
-				FillGroups.Add(ActiveGroupSet->GetGroup(tid));
+				FillGroups.Add(Group);
 			}
 		}
 		FMeshConnectedComponents::GrowToConnectedTriangles(Mesh, StartROI, TriangleROI, &TempROIBuffer,
 			[&](int t1, int t2)
 		{
-			return (FillGroups.Contains(ActiveGroupSet->GetGroup(t2)));
+			return FillGroups.Contains(GetGroup(t2));
 		});
 	}
 
@@ -630,7 +635,7 @@ bool UMeshGroupPaintTool::SyncMeshWithGroupBuffer(FDynamicMesh3* Mesh)
 	for ( int32 k = 0; k < NumT; ++k)
 	{
 		int TriIdx = ROITriangleBuffer[k];
-		int32 CurGroupID = ActiveGroupSet->GetGroup(TriIdx);
+		const int32 CurGroupID = GetGroup(TriIdx);
 		if (FrozenGroups.Contains(CurGroupID))		// skip frozen groups
 		{
 			continue;
@@ -638,8 +643,18 @@ bool UMeshGroupPaintTool::SyncMeshWithGroupBuffer(FDynamicMesh3* Mesh)
 
 		if (ROIGroupBuffer[k] != CurGroupID)
 		{
-			ActiveGroupEditBuilder->SaveTriangle(TriIdx, CurGroupID, ROIGroupBuffer[k]);
-			ActiveGroupSet->SetGroup(TriIdx, ROIGroupBuffer[k], *Mesh);
+			if (IsPaintingLabel())
+			{
+				ActiveLabelEditBuilder->SaveTriangle(TriIdx,
+					LabelAdapter->GetValueFromGroup(CurGroupID),
+					LabelAdapter->GetValueFromGroup(ROIGroupBuffer[k]));
+			}
+			else
+			{
+				ActiveGroupEditBuilder->SaveTriangle(TriIdx, CurGroupID, ROIGroupBuffer[k]);
+			}
+			
+			SetGroup(TriIdx, ROIGroupBuffer[k], *Mesh);
 			//ActiveVertexChange->UpdateVertexColor(VertIdx, OrigColor, NewColor);
 			NumModified++;
 		}
@@ -725,7 +740,7 @@ void UMeshGroupPaintTool::OnPolyLassoFinished(const FCameraPolyLasso& Lasso, boo
 		return;
 	}
 
-	int32 SetGroupID = GetInEraseStroke() ? FilterProperties->EraseGroup : FilterProperties->SetGroup;
+	const int32 SetGroupID = GetInEraseStroke() ? GetGroupToErase() : GetGroupToSet();
 	SetTrianglesToGroupID(FaceSelection.AsSet(), SetGroupID, GetInEraseStroke());
 }
 
@@ -739,7 +754,7 @@ void UMeshGroupPaintTool::SetTrianglesToGroupID(const TSet<int32>& Triangles, in
 	TempROIBuffer.SetNum(0, EAllowShrinking::No);
 	for (int32 tid : Triangles)
 	{
-		int32 CurGroupID = ActiveGroupSet->GetGroup(tid);
+		int32 CurGroupID = GetGroup(tid);
 		if (CurGroupID == ToGroupID || FrozenGroups.Contains(CurGroupID))		// skip frozen groups
 		{
 			continue;
@@ -748,7 +763,7 @@ void UMeshGroupPaintTool::SetTrianglesToGroupID(const TSet<int32>& Triangles, in
 		{
 			continue;
 		}
-		if (bIsErase && FilterProperties->bOnlyEraseCurrent && CurGroupID != FilterProperties->SetGroup)
+		if (bIsErase && FilterProperties->bOnlyEraseCurrent && CurGroupID != GetGroupToSet())
 		{
 			continue;
 		}
@@ -764,12 +779,12 @@ void UMeshGroupPaintTool::SetTrianglesToGroupID(const TSet<int32>& Triangles, in
 		TempROIBuffer = MoveTemp(VisibleTriangles);
 	}
 
-	ActiveGroupEditBuilder->SaveTriangles(TempROIBuffer);
+	SaveTriangleEdits();
 	for (int32 tid : TempROIBuffer)
 	{
-		ActiveGroupSet->SetGroup(tid, ToGroupID, *GetSculptMesh());
+		SetGroup(tid, ToGroupID, *GetSculptMesh());
 	}
-	ActiveGroupEditBuilder->SaveTriangles(TempROIBuffer);
+	SaveTriangleEdits();
 
 	DynamicMeshComponent->FastNotifyTriangleVerticesUpdated(TempROIBuffer, EMeshRenderAttributeFlags::VertexColors);
 	GetToolManager()->PostInvalidation();
@@ -946,6 +961,15 @@ void UMeshGroupPaintTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* Rende
 	FVector3d LocalEyePosition(CurTargetTransform.InverseTransformPosition((FVector3d)CamState.Position));
 
 	FDynamicMesh3* Mesh = GetSculptMesh();
+	
+	auto GetGroupString = [GroupIdLayer = ActiveGroupSet.Get(), GroupLabelAdapter = LabelAdapter.Get()](int CursorHitTID)
+	{
+		if (GroupLabelAdapter)
+		{
+			return FString::Printf(TEXT("('%s')"), *GroupLabelAdapter->GetValue(CursorHitTID).ToString());
+		}
+		return FString::Printf(TEXT("%d"), GroupIdLayer->GetTriangleGroup(CursorHitTID));
+	};
 
 	// draw the group number for the group under the cursor
 	if (FilterProperties->bShowHitGroup)
@@ -953,10 +977,9 @@ void UMeshGroupPaintTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* Rende
 		int CursorHitTID = Octree.FindNearestHitObject(FRay3d(LocalEyePosition, Normalized(HoverStamp.LocalFrame.Origin - LocalEyePosition)));
 		if (Mesh->IsTriangle(CursorHitTID))
 		{
-			int32 GroupID = ActiveGroupSet->GetTriangleGroup(CursorHitTID);
 			FVector2D CursorPixelPos;
 			SceneView->WorldToPixel(HoverStamp.WorldFrame.Origin, CursorPixelPos);
-			FString CursorString = FString::Printf(TEXT("%d"), GroupID);
+			const FString CursorString = GetGroupString(CursorHitTID);
 			Canvas->DrawShadowedString(CursorPixelPos.X / (double)DPIScale, CursorPixelPos.Y / (double)DPIScale, *CursorString, UseFont, FLinearColor::White);
 		}
 	}
@@ -966,7 +989,14 @@ void UMeshGroupPaintTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* Rende
 	{
 		if (bDrawGroupsDataValid == false)
 		{
-			GroupVisualizationCache.UpdateGroupInfo_ConnectedComponents(*Mesh, *ActiveGroupSet);
+			if (IsPaintingLabel())
+			{
+				GroupVisualizationCache.UpdateGroupInfo_ConnectedComponents(*Mesh, *LabelAdapter);
+			}
+			else
+			{
+				GroupVisualizationCache.UpdateGroupInfo_ConnectedComponents(*Mesh, *ActiveGroupSet);
+			}
 			bDrawGroupsDataValid = true;
 		}
 		for (const FGroupVisualizationCache::FGroupInfo& GroupInfo : GroupVisualizationCache)
@@ -1030,10 +1060,14 @@ void UMeshGroupPaintTool::OnTick(float DeltaTime)
 		{
 			if (GetSculptMesh()->IsTriangle(GetBrushTriangleID()))
 			{
-				int32 HitGroupID = ActiveGroupSet->GetGroup(GetBrushTriangleID());
+				const int32 HitGroupID = GetGroup(GetBrushTriangleID());
 				if (bPendingPickGroup)
 				{
 					FilterProperties->SetGroup = HitGroupID;
+					if (IsPaintingLabel())
+					{
+						FilterProperties->SetLabel = LabelAdapter->GetValueFromGroup(HitGroupID);
+					}
 					NotifyOfPropertyChangeByTool(FilterProperties);
 				}
 				else if (bPendingToggleFreezeGroup)
@@ -1087,7 +1121,7 @@ void UMeshGroupPaintTool::OnTick(float DeltaTime)
 
 void UMeshGroupPaintTool::AllocateNewGroupAndSetAsCurrentAction()
 {
-	FilterProperties->SetGroup = ActiveGroupSet->MaxGroupID;
+	FilterProperties->SetGroup = IsPaintingLabel() ? LabelAdapter->GetMaxGroupID() : ActiveGroupSet->MaxGroupID;
 	NotifyOfPropertyChangeByTool(FilterProperties);
 }
 
@@ -1122,7 +1156,7 @@ void UMeshGroupPaintTool::ToggleFrozenGroup(int32 FreezeGroupID)
 	TempROIBuffer.SetNum(0, EAllowShrinking::No);
 	for (int32 tid : Mesh->TriangleIndicesItr())
 	{
-		int32 TriGroupID = ActiveGroupSet->GetGroup(tid);
+		int32 TriGroupID = GetGroup(tid);
 		if (TriGroupID == FreezeGroupID)
 		{
 			TempROIBuffer.Add(tid);
@@ -1141,10 +1175,10 @@ void UMeshGroupPaintTool::FreezeOtherGroups(int32 KeepGroupID)
 	TempROIBuffer.SetNum(0, EAllowShrinking::No);
 	for (int32 tid : Mesh->TriangleIndicesItr())
 	{
-		int32 GroupID = ActiveGroupSet->GetGroup(tid);
+		int32 GroupID = GetGroup(tid);
 		if ( GroupID != 0 && GroupID != KeepGroupID)
 		{
-			FrozenGroups.AddUnique(ActiveGroupSet->GetGroup(tid));
+			FrozenGroups.AddUnique(GetGroup(tid));
 			TempROIBuffer.Add(tid);
 		}
 	}
@@ -1160,7 +1194,7 @@ void UMeshGroupPaintTool::ClearAllFrozenGroups()
 	TempROIBuffer.SetNum(0, EAllowShrinking::No);
 	for (int32 tid : Mesh->TriangleIndicesItr())
 	{
-		if ( FrozenGroups.Contains(ActiveGroupSet->GetGroup(tid)) )
+		if ( FrozenGroups.Contains(GetGroup(tid)) )
 		{
 			TempROIBuffer.Add(tid);
 		}
@@ -1194,21 +1228,21 @@ void UMeshGroupPaintTool::GrowCurrentGroupAction()
 {
 	BeginChange();
 
-	int32 CurrentGroupID = FilterProperties->SetGroup;
+	const int32 CurrentGroupID = GetGroupToSet();
 	const FDynamicMesh3* Mesh = DynamicMeshComponent->GetMesh();
 	FMeshFaceSelection InitialSelection(Mesh);
-	InitialSelection.Select([&](int32 tid) { return ActiveGroupSet->GetGroup(tid) == CurrentGroupID; });
+	InitialSelection.Select([&](int32 tid) { return GetGroup(tid) == CurrentGroupID; });
 	FMeshFaceSelection ExpandSelection(InitialSelection);
-	ExpandSelection.ExpandToOneRingNeighbours([&](int32 tid) { return FrozenGroups.Contains(ActiveGroupSet->GetGroup(tid)) == false; });
+	ExpandSelection.ExpandToOneRingNeighbours([&](int32 tid) { return FrozenGroups.Contains(GetGroup(tid)) == false; });
 	TempROIBuffer.SetNum(0, EAllowShrinking::No);
 	ExpandSelection.SetDifference(InitialSelection, TempROIBuffer);
 
-	ActiveGroupEditBuilder->SaveTriangles(TempROIBuffer);
+	SaveTriangleEdits();
 	for (int32 tid : TempROIBuffer)
 	{
-		ActiveGroupSet->SetGroup(tid, CurrentGroupID, *GetSculptMesh());
+		SetGroup(tid, CurrentGroupID, *GetSculptMesh());
 	}
-	ActiveGroupEditBuilder->SaveTriangles(TempROIBuffer);
+	SaveTriangleEdits();
 
 	DynamicMeshComponent->FastNotifyTriangleVerticesUpdated(TempROIBuffer, EMeshRenderAttributeFlags::VertexColors);
 	GetToolManager()->PostInvalidation();
@@ -1220,22 +1254,22 @@ void UMeshGroupPaintTool::ShrinkCurrentGroupAction()
 {
 	BeginChange();
 
-	int32 CurrentGroupID = FilterProperties->SetGroup;
+	const int32 CurrentGroupID = GetGroupToSet();
 	const FDynamicMesh3* Mesh = DynamicMeshComponent->GetMesh();
 	FMeshFaceSelection InitialSelection(Mesh);
-	InitialSelection.Select([&](int32 tid) { return ActiveGroupSet->GetGroup(tid) == CurrentGroupID; });
+	InitialSelection.Select([&](int32 tid) { return GetGroup(tid) == CurrentGroupID; });
 	FMeshFaceSelection ContractSelection(InitialSelection);
 	ContractSelection.ContractBorderByOneRingNeighbours();
 	TempROIBuffer.SetNum(0, EAllowShrinking::No);
 	InitialSelection.SetDifference(ContractSelection, TempROIBuffer);
 
-	ActiveGroupEditBuilder->SaveTriangles(TempROIBuffer);
+	SaveTriangleEdits();
 	for (int32 tid : TempROIBuffer)
 	{
 		// todo: could probably guess boundary groups here...
-		ActiveGroupSet->SetGroup(tid, 0, *GetSculptMesh());
+		SetGroup(tid, 0, *GetSculptMesh());
 	}
-	ActiveGroupEditBuilder->SaveTriangles(TempROIBuffer);
+	SaveTriangleEdits();
 
 	DynamicMeshComponent->FastNotifyTriangleVerticesUpdated(TempROIBuffer, EMeshRenderAttributeFlags::VertexColors);
 	GetToolManager()->PostInvalidation();
@@ -1247,23 +1281,23 @@ void UMeshGroupPaintTool::ClearCurrentGroupAction()
 {
 	BeginChange();
 
-	int32 CurrentGroupID = FilterProperties->SetGroup;
+	const int32 CurrentGroupID = GetGroupToSet();
 	const FDynamicMesh3* Mesh = DynamicMeshComponent->GetMesh();
 	TempROIBuffer.SetNum(0, EAllowShrinking::No);
 	for (int32 tid : Mesh->TriangleIndicesItr())
 	{
-		if (ActiveGroupSet->GetGroup(tid) == CurrentGroupID)
+		if (GetGroup(tid) == CurrentGroupID)
 		{
 			TempROIBuffer.Add(tid);
 		}
 	}
 
-	ActiveGroupEditBuilder->SaveTriangles(TempROIBuffer);
+	SaveTriangleEdits();
 	for (int32 tid : TempROIBuffer)
 	{
-		ActiveGroupSet->SetGroup(tid, 0, *GetSculptMesh());
+		SetGroup(tid, 0, *GetSculptMesh());
 	}
-	ActiveGroupEditBuilder->SaveTriangles(TempROIBuffer);
+	SaveTriangleEdits();
 
 	DynamicMeshComponent->FastNotifyTriangleVerticesUpdated(TempROIBuffer, EMeshRenderAttributeFlags::VertexColors);
 	GetToolManager()->PostInvalidation();
@@ -1275,24 +1309,24 @@ void UMeshGroupPaintTool::FloodFillCurrentGroupAction()
 {
 	BeginChange();
 
-	int32 SetGroupID = FilterProperties->SetGroup;
+	const int32 SetGroupID = GetGroupToSet();
 	const FDynamicMesh3* Mesh = DynamicMeshComponent->GetMesh();
 	TempROIBuffer.SetNum(0, EAllowShrinking::No);
 	for (int32 tid : Mesh->TriangleIndicesItr())
 	{
-		int32 GroupID = ActiveGroupSet->GetGroup(tid);
+		const int32 GroupID = GetGroup(tid);
 		if (GroupID == 0 && GroupID != SetGroupID && FrozenGroups.Contains(GroupID) == false)
 		{
 			TempROIBuffer.Add(tid);
 		}
 	}
 
-	ActiveGroupEditBuilder->SaveTriangles(TempROIBuffer);
+	SaveTriangleEdits();
 	for (int32 tid : TempROIBuffer)
 	{
-		ActiveGroupSet->SetGroup(tid, SetGroupID, *GetSculptMesh());
+		SetGroup(tid, SetGroupID, *GetSculptMesh());
 	}
-	ActiveGroupEditBuilder->SaveTriangles(TempROIBuffer);
+	SaveTriangleEdits();
 
 	DynamicMeshComponent->FastNotifyTriangleVerticesUpdated(TempROIBuffer, EMeshRenderAttributeFlags::VertexColors);
 	GetToolManager()->PostInvalidation();
@@ -1308,18 +1342,18 @@ void UMeshGroupPaintTool::ClearAllGroupsAction()
 	TempROIBuffer.SetNum(0, EAllowShrinking::No);
 	for (int32 tid : Mesh->TriangleIndicesItr())
 	{
-		if (ActiveGroupSet->GetGroup(tid) != 0)
+		if (GetGroup(tid) != 0)
 		{
 			TempROIBuffer.Add(tid);
 		}
 	}
 
-	ActiveGroupEditBuilder->SaveTriangles(TempROIBuffer);
+	SaveTriangleEdits();
 	for (int32 tid : TempROIBuffer)
 	{
-		ActiveGroupSet->SetGroup(tid, 0, *GetSculptMesh());
+		SetGroup(tid, 0, *GetSculptMesh());
 	}
-	ActiveGroupEditBuilder->SaveTriangles(TempROIBuffer);
+	SaveTriangleEdits();
 
 	DynamicMeshComponent->FastNotifyTriangleVerticesUpdated(TempROIBuffer, EMeshRenderAttributeFlags::VertexColors);
 	GetToolManager()->PostInvalidation();
@@ -1334,32 +1368,77 @@ void UMeshGroupPaintTool::ClearAllGroupsAction()
 //
 void UMeshGroupPaintTool::BeginChange()
 {
-	check(ActiveGroupEditBuilder == nullptr);
-	ActiveGroupEditBuilder = MakeUnique<FDynamicMeshGroupEditBuilder>(ActiveGroupSet.Get());
+	check(ActiveGroupEditBuilder == nullptr && ActiveLabelEditBuilder == nullptr);
+	
+	if (IsPaintingLabel())
+	{
+		ActiveLabelEditBuilder = MakeUnique<FDynamicMeshTriangleLabelEditBuilder>(LabelAdapter.Get());
+	}
+	else
+	{
+		ActiveGroupEditBuilder = MakeUnique<FDynamicMeshGroupEditBuilder>(ActiveGroupSet.Get());
+	}
+
 	LongTransactions.Open(LOCTEXT("GroupPaintChange", "Group Stroke"), GetToolManager());
 }
 
 void UMeshGroupPaintTool::EndChange()
 {
-	check(ActiveGroupEditBuilder);
+	check(ActiveGroupEditBuilder || ActiveLabelEditBuilder);
 
-	TUniquePtr<FDynamicMeshGroupEdit> EditResult = ActiveGroupEditBuilder->ExtractResult();
-	ActiveGroupEditBuilder = nullptr;
-
-	TUniquePtr<TWrappedToolCommandChange<FMeshPolygroupChange>> NewChange = MakeUnique<TWrappedToolCommandChange<FMeshPolygroupChange>>();
-	NewChange->WrappedChange = MakeUnique<FMeshPolygroupChange>(MoveTemp(EditResult));
-	NewChange->BeforeModify = [this](bool bRevert)
+	static const FText Description = LOCTEXT("GroupPaintChange", "Group Stroke");
+	if (ActiveLabelEditBuilder)
 	{
-		this->WaitForPendingUndoRedoUpdate();
-	};
+		TUniquePtr<FDynamicMeshTriangleLabelEdit> EditResult = ActiveLabelEditBuilder->ExtractResult();
+		ActiveLabelEditBuilder = nullptr;
 
-	GetToolManager()->EmitObjectChange(DynamicMeshComponent, MoveTemp(NewChange), LOCTEXT("GroupPaintChange", "Group Stroke"));
+		TUniquePtr<TWrappedToolCommandChange<FMeshTriangleLabelChange>> NewChange = MakeUnique<TWrappedToolCommandChange<FMeshTriangleLabelChange>>();
+		NewChange->WrappedChange = MakeUnique<FMeshTriangleLabelChange>(MoveTemp(EditResult));
+		NewChange->BeforeModify = [this](bool bRevert)
+		{
+			this->WaitForPendingUndoRedoUpdate();
+		};
+
+		GetToolManager()->EmitObjectChange(DynamicMeshComponent, MoveTemp(NewChange), Description);
+	}
+	else
+	{
+		TUniquePtr<FDynamicMeshGroupEdit> EditResult = ActiveGroupEditBuilder->ExtractResult();
+		ActiveGroupEditBuilder = nullptr;
+
+		TUniquePtr<TWrappedToolCommandChange<FMeshPolygroupChange>> NewChange = MakeUnique<TWrappedToolCommandChange<FMeshPolygroupChange>>();
+		NewChange->WrappedChange = MakeUnique<FMeshPolygroupChange>(MoveTemp(EditResult));
+		NewChange->BeforeModify = [this](bool bRevert)
+			{
+				this->WaitForPendingUndoRedoUpdate();
+			};
+
+		GetToolManager()->EmitObjectChange(DynamicMeshComponent, MoveTemp(NewChange), Description);
+	}
+	
 	LongTransactions.Close(GetToolManager());
 
 	// debug groups are invalid now
 	bDrawGroupsDataValid = false;
 }
 
+void UMeshGroupPaintTool::SaveTriangleEdits() const
+{
+	if (IsPaintingLabel())
+	{
+		if (ensure(ActiveLabelEditBuilder))
+		{
+			ActiveLabelEditBuilder->SaveTriangles(TempROIBuffer);
+		}
+	}
+	else
+	{
+		if (ensure(ActiveGroupEditBuilder))
+		{
+			ActiveGroupEditBuilder->SaveTriangles(TempROIBuffer);
+		}
+	}
+}
 
 void UMeshGroupPaintTool::WaitForPendingUndoRedoUpdate()
 {
@@ -1421,6 +1500,25 @@ void UMeshGroupPaintTool::PrecomputeFilterData()
 	});
 }
 
+int32 UMeshGroupPaintTool::GetGroup(const int32 TriangleID) const
+{
+	return IsPaintingLabel() ? LabelAdapter->GetGroup(TriangleID) : ActiveGroupSet->GetGroup(TriangleID);
+}
+
+void UMeshGroupPaintTool::SetGroup(const int32 TriangleID, const int32 GroupID, FDynamicMesh3& Mesh) const
+{
+	return IsPaintingLabel() ? LabelAdapter->SetGroup(TriangleID, GroupID, Mesh) : ActiveGroupSet->SetGroup(TriangleID, GroupID, Mesh);
+}
+
+int32 UMeshGroupPaintTool::GetGroupToSet() const
+{
+	return IsPaintingLabel() ? LabelAdapter->GetGroupFromValue(FilterProperties->SetLabel) : FilterProperties->SetGroup;
+}
+
+int32 UMeshGroupPaintTool::GetGroupToErase() const
+{
+	return IsPaintingLabel() ? LabelAdapter->GetGroupFromValue(FilterProperties->EraseLabel) : FilterProperties->EraseGroup;
+}
 
 void UMeshGroupPaintTool::OnSelectedGroupLayerChanged()
 {
@@ -1455,17 +1553,37 @@ void UMeshGroupPaintTool::OnSelectedGroupLayerChanged()
 
 void UMeshGroupPaintTool::UpdateActiveGroupLayer()
 {
+	ActiveGroupSet.Reset();
+	LabelAdapter.Reset();
+	FilterProperties->bPaintingLabels = false;
+	
+	FDynamicMesh3* Mesh = GetSculptMesh();
+	
 	if (PolygroupLayerProperties->HasSelectedPolygroup() == false)
 	{
-		ActiveGroupSet = MakeUnique<UE::Geometry::FPolygroupSet>(GetSculptMesh());
+		ActiveGroupSet = MakeUnique<FPolygroupSet>(Mesh);
 	}
 	else
 	{
 		FName SelectedName = PolygroupLayerProperties->ActiveGroupLayer;
-		FDynamicMeshPolygroupAttribute* FoundAttrib = UE::Geometry::FindPolygroupLayerByName(*GetSculptMesh(), SelectedName);
-		ensureMsgf(FoundAttrib, TEXT("Selected Attribute Not Found! Falling back to Default group layer."));
-		ActiveGroupSet = MakeUnique<UE::Geometry::FPolygroupSet>(GetSculptMesh(), FoundAttrib);
+		FDynamicMeshPolygroupAttribute* FoundAttrib = FindPolygroupLayerByName(*Mesh, SelectedName);
+		if (!FoundAttrib)
+		{
+			if (FDynamicMeshTriangleLabelAttribute* Labels = FindTriangleLabelLayerByName(*Mesh, SelectedName))
+			{
+				LabelAdapter = MakeShared<FTriangleLabelAdapter>(Mesh, Labels);
+				FilterProperties->bPaintingLabels = true;
+			}
+		}
+		
+		if (!LabelAdapter.IsValid())
+		{
+			ensureMsgf(FoundAttrib, TEXT("Selected Attribute Not Found! Falling back to Default group layer."));
+			ActiveGroupSet = MakeUnique<FPolygroupSet>(Mesh, FoundAttrib);
+		}
 	}
+	
+	FilterProperties->bPaintingLabels = IsPaintingLabel();
 
 	// need to reset everything here...
 	FrozenGroups.Reset();
@@ -1525,11 +1643,11 @@ void UMeshGroupPaintTool::ApplyAction(EMeshGroupPaintToolActions ActionType)
 		break;
 
 	case EMeshGroupPaintToolActions::FreezeCurrent:
-		ToggleFrozenGroup(FilterProperties->SetGroup);
+		ToggleFrozenGroup(GetGroupToSet());
 		break;
 
 	case EMeshGroupPaintToolActions::FreezeOthers:
-		FreezeOtherGroups(FilterProperties->SetGroup);
+		FreezeOtherGroups(GetGroupToSet());
 		break;
 
 	case EMeshGroupPaintToolActions::GrowCurrent:

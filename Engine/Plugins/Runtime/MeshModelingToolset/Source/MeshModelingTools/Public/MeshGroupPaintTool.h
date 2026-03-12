@@ -26,9 +26,14 @@
 
 #define UE_API MESHMODELINGTOOLS_API
 
+class FDynamicMeshTriangleLabelEditBuilder;
 class UMeshElementsVisualizer;
 class UGroupEraseBrushOpProps;
 class UGroupPaintBrushOpProps;
+namespace UE::Geometry
+{
+	class FTriangleLabelAdapter;
+}
 
 DECLARE_STATS_GROUP(TEXT("GroupPaintTool"), STATGROUP_GroupPaintTool, STATCAT_Advanced);
 DECLARE_CYCLE_STAT(TEXT("GroupPaintTool_UpdateROI"), GroupPaintTool_UpdateROI, STATGROUP_GroupPaintTool);
@@ -144,17 +149,27 @@ public:
 		HideEditConditionToggle, EditConditionHides, EditCondition = "SubToolType != EMeshGroupPaintInteractionType::PolyLasso"))
 	bool bHitBackFaces = true;
 
-	/** The group that will be assigned to triangles */
-	UPROPERTY(EditAnywhere, Category = ActionType, meta = (UIMin = 0, ClampMin = 0, Delta = 1, LinearDeltaSensitivity = 50))
+	/** The group index that will be assigned to triangles */
+	UPROPERTY(EditAnywhere, Category = ActionType, meta = (UIMin = 0, ClampMin = 0, Delta = 1, LinearDeltaSensitivity = 50,
+		HideEditConditionToggle, EditConditionHides, EditCondition = "bPaintingLabels == false"))
 	int32 SetGroup = 1;
+	
+	/** The group label that will be assigned to triangles */
+	UPROPERTY(EditAnywhere, Category = ActionType, meta = (HideEditConditionToggle, EditConditionHides, EditCondition = bUseLabel))
+	FName SetLabel = NAME_None;
 
 	/** If true, only triangles with no group assigned will be painted */
 	UPROPERTY(EditAnywhere, Category = ActionType)
 	bool bOnlySetUngrouped = false;
 
-	/** Group to set as Erased value */
-	UPROPERTY(EditAnywhere, Category = ActionType, meta = (UIMin = 0, ClampMin = 0, Delta = 1, LinearDeltaSensitivity = 50))
+	/** Group index to set as Erased value */
+	UPROPERTY(EditAnywhere, Category = ActionType, meta = (UIMin = 0, ClampMin = 0, Delta = 1, LinearDeltaSensitivity = 50,
+		HideEditConditionToggle, EditConditionHides, EditCondition = "bPaintingLabels == false"))
 	int32 EraseGroup = 0;
+	
+	/** Group label to set as Erased value */
+	UPROPERTY(EditAnywhere, Category = ActionType, meta = (HideEditConditionToggle, EditConditionHides, EditCondition = bUseLabel))
+	FName EraseLabel = NAME_None;
 
 	/** When enabled, only the current group configured in the Paint brush is erased */
 	UPROPERTY(EditAnywhere, Category = ActionType)
@@ -189,6 +204,10 @@ public:
 	/** Display the Group ID for all visible groups in the mesh */
 	UPROPERTY(EditAnywhere, Category = Visualization)
 	bool bShowAllGroups = false;
+	
+	/** whether the user is painting labels */
+	UPROPERTY()
+	bool bPaintingLabels = false;
 };
 
 
@@ -421,7 +440,20 @@ protected:
 	UE_API void OnDynamicMeshComponentChanged();
 	FDelegateHandle OnDynamicMeshComponentChangedHandle;
 
+	int32 GetGroup(const int32 TriangleID) const;
+	void SetGroup(const int32 TriangleID, const int32 GroupID, FDynamicMesh3& Mesh) const;
+	
+	int32 GetGroupToSet() const;
+	int32 GetGroupToErase() const;
+	
 	TUniquePtr<UE::Geometry::FPolygroupSet> ActiveGroupSet;
+	TSharedPtr<UE::Geometry::FTriangleLabelAdapter> LabelAdapter;
+	
+	bool IsPaintingLabel() const
+	{
+		return LabelAdapter.IsValid();
+	}
+	
 	UE_API void OnSelectedGroupLayerChanged();
 	UE_API void UpdateActiveGroupLayer();
 
@@ -466,8 +498,10 @@ protected:
 	UE_API bool SyncMeshWithGroupBuffer(FDynamicMesh3* Mesh);
 
 	TUniquePtr<FDynamicMeshGroupEditBuilder> ActiveGroupEditBuilder;
+	TUniquePtr<FDynamicMeshTriangleLabelEditBuilder> ActiveLabelEditBuilder;
 	UE_API void BeginChange();
 	UE_API void EndChange();
+	UE_API void SaveTriangleEdits() const;
 
 	TArray<int32> FrozenGroups;
 	UE_API void ToggleFrozenGroup(int32 GroupID);

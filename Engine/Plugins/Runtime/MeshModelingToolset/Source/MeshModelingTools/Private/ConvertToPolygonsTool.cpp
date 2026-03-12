@@ -25,6 +25,7 @@
 #include "Selection/GeometrySelectionVisualization.h"
 #include "PropertySets/GeometrySelectionVisualizationProperties.h"
 #include "ToolTargetManager.h"
+#include "Polygroups/GroupSetAdapter.h"
 
 #include "Polygroups/PolygroupsGenerator.h"
 
@@ -33,6 +34,12 @@
 using namespace UE::Geometry;
 
 #define LOCTEXT_NAMESPACE "UConvertToPolygonsTool"
+
+namespace UE::PolygroupUtilLocals
+{
+	const TCHAR* NewLayer = TEXT("Create New...");
+	const TCHAR* DefaultLayer = TEXT("Default");
+}
 
 /*
  * ToolBuilder
@@ -77,7 +84,7 @@ public:
 	// input mesh
 	TSharedPtr<FSharedConstDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;
 	// input polygroups, if available
-	TSharedPtr<FPolygroupSet, ESPMode::ThreadSafe> SourcePolyGroups;
+	TSharedPtr<ITriangleGroupSetAdapter, ESPMode::ThreadSafe> SourcePolyGroups;
 
 	// result
 	FPolygroupsGenerator Generator;
@@ -104,7 +111,7 @@ public:
 			if (!ensure(SourcePolyGroups.IsValid())) return;
 			for (int32 tid : ResultMesh->TriangleIndicesItr())
 			{
-				ResultMesh->SetTriangleGroup(tid, SourcePolyGroups->GetTriangleGroup(tid));
+				ResultMesh->SetTriangleGroup(tid, SourcePolyGroups->GetGroup(tid));
 			}
 			return;
 		}
@@ -345,6 +352,7 @@ void UConvertToPolygonsTool::Setup()
 
 	// add group layer picking property set for source groups
 	CopyFromLayerProperties = NewObject<UPolygroupLayersProperties>(this);
+	CopyFromLayerProperties->bSupportLabels = true;
 	CopyFromLayerProperties->InitializeGroupLayers(OriginalDynamicMesh.Get());
 	CopyFromLayerProperties->WatchProperty(CopyFromLayerProperties->ActiveGroupLayer, [&](FName) { OnSelectedFromGroupLayerChanged(); });
 	AddToolPropertySource(CopyFromLayerProperties);
@@ -353,17 +361,55 @@ void UConvertToPolygonsTool::Setup()
 
 	// add picker for output group layer
 	Settings->OptionsList.Reset();
-	Settings->OptionsList.Add(TEXT("Default"));		// always have standard group
-	if (OriginalDynamicMesh->Attributes())
+	Settings->OptionsList.Add(UE::PolygroupUtilLocals::DefaultLayer);		// always have standard group
+	if (FDynamicMeshAttributeSet* Attributes = OriginalDynamicMesh->Attributes())
 	{
-		for (int32 k = 0; k < OriginalDynamicMesh->Attributes()->NumPolygroupLayers(); k++)
+		for (int32 k = 0; k < Attributes->NumPolygroupLayers(); k++)
 		{
-			FName Name = OriginalDynamicMesh->Attributes()->GetPolygroupLayer(k)->GetName();
+			FName Name = Attributes->GetPolygroupLayer(k)->GetName();
+			Settings->OptionsList.Add(Name.ToString());
+		}
+		for (const auto&[Name, LayerAttr]: Attributes->GetTriangleLabelAttributes())
+		{
 			Settings->OptionsList.Add(Name.ToString());
 		}
 	}
-	Settings->OptionsList.Add(TEXT("Create New..."));
-	Settings->WatchProperty(Settings->GroupLayer, [&](FName NewName) { Settings->bShowNewLayerName = (NewName == TEXT("Create New...")); });
+	
+	Settings->OptionsList.Add(UE::PolygroupUtilLocals::NewLayer);
+	
+	Settings->WatchProperty(Settings->GroupLayer, [&](FName NewName)
+	{
+		Settings->bShowNewLayerName = (NewName == UE::PolygroupUtilLocals::NewLayer);
+		
+		if (NewName == UE::PolygroupUtilLocals::DefaultLayer)
+		{
+			Settings->LayerType = EPerTriangleAttributeType::Integer;
+		}
+		else if (NewName != UE::PolygroupUtilLocals::NewLayer)
+		{
+			if (FDynamicMeshAttributeSet* Attributes = OriginalDynamicMesh->Attributes())
+			{
+				bool bPolygroupFound = false;
+				for (int32 k = 0; k < Attributes->NumPolygroupLayers(); k++)
+				{
+					if (Attributes->GetPolygroupLayer(k)->GetName() == NewName)
+					{
+						Settings->LayerType = EPerTriangleAttributeType::Integer;
+						bPolygroupFound = true;
+						break;
+					}
+				}
+		
+				if (!bPolygroupFound)
+				{
+					if (Attributes->FindTriangleLabelAttribute(NewName))
+					{
+						Settings->LayerType = EPerTriangleAttributeType::Label;
+					}
+				}
+			}
+		}
+	});
 
 	if (bUsingSelection)
 	{
@@ -422,12 +468,12 @@ void UConvertToPolygonsTool::UpdateOpParameters(FConvertToPolygonsOp& ConvertToP
 		ConvertToPolygonsOp.InitialGroupID = OriginalDynamicMesh->MaxGroupID();
 	}
 
-	if (ActiveFromGroupSet.IsValid())
+	if (ActiveFromGroupSetAdapter.IsValid())
 	{
-		ConvertToPolygonsOp.SourcePolyGroups = ActiveFromGroupSet;
+		ConvertToPolygonsOp.SourcePolyGroups = ActiveFromGroupSetAdapter;
 		if (bUsingSelection)
 		{
-			ConvertToPolygonsOp.InitialGroupID = ActiveFromGroupSet->MaxGroupID;
+			ConvertToPolygonsOp.InitialGroupID = ActiveFromGroupSetAdapter->GetMaxGroupID();
 		}
 	}
 
@@ -463,56 +509,9 @@ void UConvertToPolygonsTool::OnShutdown(EToolShutdownType ShutdownType)
 			FDynamicMesh3* DynamicMeshResult = Result.Mesh.Get();
 			if (ensure(DynamicMeshResult != nullptr))
 			{
-				if (Settings->GroupLayer != TEXT("Default"))
+				if (Settings->GroupLayer != UE::PolygroupUtilLocals::DefaultLayer)
 				{
-					FDynamicMesh3 UseResultMesh = *OriginalDynamicMesh;
-					if (UseResultMesh.HasAttributes() == false)
-					{
-						UseResultMesh.EnableAttributes();
-					}
-
-					// if we want to write to any layer other than default, we have to find or create it
-					FDynamicMeshPolygroupAttribute* UseAttribLayer = nullptr;
-					if (Settings->GroupLayer == TEXT("Create New..."))
-					{
-						// append new group layer and set it's name
-						int32 TargetLayerIdx = UseResultMesh.Attributes()->NumPolygroupLayers();
-						UseResultMesh.Attributes()->SetNumPolygroupLayers(TargetLayerIdx + 1);
-						UseAttribLayer = UseResultMesh.Attributes()->GetPolygroupLayer(TargetLayerIdx);
-						FString UseUniqueName = UE::Geometry::MakeUniqueGroupLayerName(UseResultMesh, Settings->NewLayerName);
-						UseAttribLayer->SetName( FName(UseUniqueName) );
-					}
-					else
-					{
-						UseAttribLayer = UE::Geometry::FindPolygroupLayerByName(UseResultMesh, Settings->GroupLayer);
-					}
-
-					if (UseAttribLayer)
-					{
-						// copy the generated groups from the Op output mesh (stored in primary groups) to the target layer
-						if (bUsingSelection)
-						{
-							for (int32 tid : *SelectionTriangleROI)
-							{
-								int32 GroupID = DynamicMeshResult->GetTriangleGroup(OriginalSubmesh->MapTriangleToSubmesh(tid));
-								UseAttribLayer->SetValue(tid, GroupID);
-							}
-						}
-						else
-						{
-							for (int32 tid : UseResultMesh.TriangleIndicesItr())
-							{
-								UseAttribLayer->SetValue(tid, DynamicMeshResult->GetTriangleGroup(tid));
-							}
-						}
-						UE::ToolTarget::CommitDynamicMeshUpdate(Target, UseResultMesh, true);
-					}
-					else
-					{
-						// If we can't find or create the layer (which should not be possible) the tool is going to do nothing,
-						// this is the safest option at this point
-						UE_LOG(LogGeometry, Warning, TEXT("Output group layer missing?"));
-					}
+					DoUpdateMeshAttribute(*DynamicMeshResult);
 				}
 				else
 				{
@@ -586,14 +585,23 @@ void UConvertToPolygonsTool::UpdateFromGroupLayer()
 	{
 		if (CopyFromLayerProperties->HasSelectedPolygroup() == false)
 		{
-			ActiveFromGroupSet = MakeShared<UE::Geometry::FPolygroupSet, ESPMode::ThreadSafe>(&ReadMesh);
+			ActiveFromGroupSetAdapter = MakeShared<FPolygroupLayerAdapter, ESPMode::ThreadSafe>(&ReadMesh, nullptr);
 		}
 		else
 		{
-			FName SelectedName = CopyFromLayerProperties->ActiveGroupLayer;
-			const FDynamicMeshPolygroupAttribute* FoundAttrib = UE::Geometry::FindPolygroupLayerByName(ReadMesh, SelectedName);
+			const FName SelectedName = CopyFromLayerProperties->ActiveGroupLayer;
+			const FDynamicMeshPolygroupAttribute* FoundAttrib = FindPolygroupLayerByName(ReadMesh, SelectedName);
+			if (!FoundAttrib)
+			{
+				if (const FDynamicMeshTriangleLabelAttribute* Labels = FindTriangleLabelLayerByName(ReadMesh, SelectedName))
+				{
+					ActiveFromGroupSetAdapter = MakeShared<FTriangleReadOnlyLabelAdapter>(&ReadMesh, Labels);
+					return;
+				}
+			}
+			
 			ensureMsgf(FoundAttrib, TEXT("Selected Attribute Not Found! Falling back to Default group layer."));
-			ActiveFromGroupSet = MakeShared<UE::Geometry::FPolygroupSet, ESPMode::ThreadSafe>(&ReadMesh, FoundAttrib);
+			ActiveFromGroupSetAdapter = MakeShared<FPolygroupLayerAdapter, ESPMode::ThreadSafe>(&ReadMesh, FoundAttrib);
 		}
 	});
 }
@@ -643,6 +651,122 @@ void UConvertToPolygonsTool::UpdateVisualization()
 	});
 }
 
+void UConvertToPolygonsTool::DoUpdateMeshAttribute(const FDynamicMesh3& InMesh) const
+{
+	if (Settings->GroupLayer == UE::PolygroupUtilLocals::DefaultLayer)
+	{
+		return;
+	}
+
+	FDynamicMesh3 UseResultMesh = *OriginalDynamicMesh;
+	if (UseResultMesh.HasAttributes() == false)
+	{
+		UseResultMesh.EnableAttributes();
+	}
+
+	switch(Settings->LayerType)
+	{
+	case EPerTriangleAttributeType::Integer:
+	{
+		// if we want to write to any layer other than default, we have to find or create it
+		FDynamicMeshPolygroupAttribute* UseAttribLayer = nullptr;
+		if (Settings->GroupLayer == UE::PolygroupUtilLocals::NewLayer)
+		{
+			// append new group layer and set it's name
+			int32 TargetLayerIdx = UseResultMesh.Attributes()->NumPolygroupLayers();
+			UseResultMesh.Attributes()->SetNumPolygroupLayers(TargetLayerIdx + 1);
+			UseAttribLayer = UseResultMesh.Attributes()->GetPolygroupLayer(TargetLayerIdx);
+			FString UseUniqueName = MakeUniqueGroupLayerName(UseResultMesh, Settings->NewLayerName);
+			UseAttribLayer->SetName( FName(UseUniqueName) );
+		}
+		else
+		{
+			UseAttribLayer = FindPolygroupLayerByName(UseResultMesh, Settings->GroupLayer);
+		}
+
+		if (UseAttribLayer)
+		{
+			// copy the generated groups from the Op output mesh (stored in primary groups) to the target layer
+			if (bUsingSelection)
+			{
+				for (int32 tid : *SelectionTriangleROI)
+				{
+					int32 GroupID = InMesh.GetTriangleGroup(OriginalSubmesh->MapTriangleToSubmesh(tid));
+					UseAttribLayer->SetValue(tid, GroupID);
+				}
+			}
+			else
+			{
+				for (int32 tid : UseResultMesh.TriangleIndicesItr())
+				{
+					UseAttribLayer->SetValue(tid, InMesh.GetTriangleGroup(tid));
+				}
+			}
+			UE::ToolTarget::CommitDynamicMeshUpdate(Target, UseResultMesh, true);
+		}
+		else
+		{
+			// If we can't find or create the layer (which should not be possible) the tool is going to do nothing,
+			// this is the safest option at this point
+			UE_LOG(LogGeometry, Warning, TEXT("Output group layer missing?"));
+		}
+		return;
+	}
+	case EPerTriangleAttributeType::Label:
+	{
+		// if we want to write to any layer other than default, we have to find or create it
+		FDynamicMeshTriangleLabelAttribute* LabelLayer = [&UseResultMesh, LayerName = Settings->GroupLayer, NewName = Settings->NewLayerName]
+		{
+			if (LayerName == UE::PolygroupUtilLocals::NewLayer)
+			{
+				FName NewAttrName(NewName);
+				int32 NumberCounter = 0;	
+				while (UseResultMesh.Attributes()->FindTriangleLabelAttribute(NewAttrName))
+				{
+					NewAttrName.SetNumber(NumberCounter++);
+				}
+				FDynamicMeshTriangleLabelAttribute* NewAttr = new FDynamicMeshTriangleLabelAttribute(&UseResultMesh);
+				UseResultMesh.Attributes()->AttachTriangleLabelAttribute(NewAttrName, NewAttr);
+				return NewAttr;
+			}
+			
+			return UseResultMesh.Attributes()->FindTriangleLabelAttribute(LayerName);
+		}();
+
+		if (LabelLayer)
+		{
+			FTriangleLabelAdapter LabelAdapter(&UseResultMesh, LabelLayer);
+						
+			// copy the generated groups from the Op output mesh (stored in primary groups) to the target layer
+			if (bUsingSelection)
+			{
+				for (int32 tid : *SelectionTriangleROI)
+				{
+					int32 GroupID = InMesh.GetTriangleGroup(OriginalSubmesh->MapTriangleToSubmesh(tid));
+					LabelAdapter.SetGroup(tid, GroupID);
+				}
+			}
+			else
+			{
+				for (int32 tid : UseResultMesh.TriangleIndicesItr())
+				{
+					LabelAdapter.SetGroup(tid, InMesh.GetTriangleGroup(tid));
+				}
+			}
+			UE::ToolTarget::CommitDynamicMeshUpdate(Target, UseResultMesh, true);
+		}
+		else
+		{
+			// If we can't find or create the layer (which should not be possible) the tool is going to do nothing,
+			// this is the safest option at this point
+			UE_LOG(LogGeometry, Warning, TEXT("Output group layer missing?"));
+		}
+		return;
+	}
+	default:
+		break;
+	}
+}
 
 
 #undef LOCTEXT_NAMESPACE

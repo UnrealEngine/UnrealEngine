@@ -43,6 +43,10 @@ public:
 	UE_API void SetSelectedFromPolygroupIndex(int32 Index);
 
 	UE_API UE::Geometry::FPolygroupLayer GetSelectedLayer(const FDynamicMesh3& FromMesh);
+	
+	// whether triangle label attributes should be added to the group layers list
+	UPROPERTY(meta = (TransientToolProperty))
+	bool bSupportLabels = false;
 };
 
 #undef UE_API

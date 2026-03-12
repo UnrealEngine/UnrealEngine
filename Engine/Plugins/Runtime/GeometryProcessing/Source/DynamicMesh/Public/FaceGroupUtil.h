@@ -8,6 +8,7 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMeshEditor.h"
 #include "Polygroups/PolygroupSet.h"
+PREDECLARE_USE_GEOMETRY_CLASS(ITriangleGroupSetAdapter);
 
 #define UE_API DYNAMICMESH_API
 
@@ -130,6 +131,18 @@ public:
 	UE_API void UpdateGroupInfo_ConnectedComponents(
 		const FDynamicMesh3& SourceMesh,
 		const FPolygroupSet& GroupSet,
+		bool bParallel = true);
+	
+	/**
+	 * Update the GroupInfo array by finding group-connected components.
+	 * Note that this may result in multiple GroupInfo items with the same GroupID, if they are not connected-components.
+	 * Computing connected components is somewhat expensive. In addition, for each component, if it is more
+	 * than 2 triangles it will be "eroded" down a single triangle to determine the group "center", also somewhat expensive.
+	 * This step can be computed in parallel if bParallel is true.
+	 */
+	UE_API void UpdateGroupInfo_ConnectedComponents(
+		const FDynamicMesh3& SourceMesh,
+		const ITriangleGroupSetAdapter& Adapter,
 		bool bParallel = true);
 
 public:
