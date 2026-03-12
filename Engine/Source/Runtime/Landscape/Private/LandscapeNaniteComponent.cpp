@@ -285,7 +285,7 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 				// Mesh Export Version, expressed as a GUID string.  Change this if any of the mesh building code here changes.
 				// NOTE: this does not invalidate the outer cache where we check if nanite meshes need to be rebuilt on load/cook.
 				// it only invalidates the MeshExport DDC cache here.
-				static const char* MeshExportVersion = "070c6830-8d06-42a3-f43e-0709bc41a5a9";
+				static const char* MeshExportVersion = "9078e1b4-26a7-9ee6-4f84-9d23fe80937f";
 
 				FSHA1 Hasher;
 				check(PLATFORM_LITTLE_ENDIAN); // not sure if NewProxyContentId byte order is platform agnostic or not
