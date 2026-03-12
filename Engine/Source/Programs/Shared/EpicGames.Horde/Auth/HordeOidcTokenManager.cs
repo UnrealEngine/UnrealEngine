@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -28,7 +29,7 @@ internal sealed class HordeOidcTokenManager(
 			return new AnonymousOidcTokenInfo();
 		}
 
-		OidcTokenManager oidcTokenManager = CreateOidcTokenManager(providerIdentifier, authConfig);
+		OidcTokenManager oidcTokenManager = GetOrCreateOidcTokenManager(providerIdentifier, authConfig);
 		return await oidcTokenManager.GetAccessToken(providerIdentifier, cancellationToken);
 	}
 
@@ -41,7 +42,7 @@ internal sealed class HordeOidcTokenManager(
 			return OidcStatus.Connected;
 		}
 
-		OidcTokenManager oidcTokenManager = CreateOidcTokenManager(providerIdentifier, authConfig);
+		OidcTokenManager oidcTokenManager = GetOrCreateOidcTokenManager(providerIdentifier, authConfig);
 		return await oidcTokenManager.GetStatusForProvider(providerIdentifier, cancellationToken);
 	}
 
@@ -55,7 +56,7 @@ internal sealed class HordeOidcTokenManager(
 		}
 
 		_logger?.LogDebug("Interactive login requested for OIDC provider '{Provider}'. A browser window will open.", providerIdentifier);
-		OidcTokenManager oidcTokenManager = CreateOidcTokenManager(providerIdentifier, authConfig);
+		OidcTokenManager oidcTokenManager = GetOrCreateOidcTokenManager(providerIdentifier, authConfig);
 		return await oidcTokenManager.LoginAsync(providerIdentifier, cancellationToken);
 	}
 
@@ -69,7 +70,7 @@ internal sealed class HordeOidcTokenManager(
 			return new AnonymousOidcTokenInfo();
 		}
 
-		OidcTokenManager oidcTokenManager = CreateOidcTokenManager(providerIdentifier, authConfig);
+		OidcTokenManager oidcTokenManager = GetOrCreateOidcTokenManager(providerIdentifier, authConfig);
 		return await oidcTokenManager.TryGetAccessToken(providerIdentifier, cancellationToken);
 	}
 
@@ -77,6 +78,12 @@ internal sealed class HordeOidcTokenManager(
 	private readonly ITokenStore _tokenStore = tokenStore;
 	private readonly ILogger<HordeOidcTokenManager>? _logger = logger;
 	private readonly ILoggerFactory? _loggerFactory = loggerFactory;
+	private readonly ConcurrentDictionary<string, OidcTokenManager> _cachedManagers = new(StringComparer.OrdinalIgnoreCase);
+
+	private OidcTokenManager GetOrCreateOidcTokenManager(string providerIdentifier, GetAuthConfigResponse authConfig)
+	{
+		return _cachedManagers.GetOrAdd(providerIdentifier, _ => CreateOidcTokenManager(providerIdentifier, authConfig));
+	}
 
 	private OidcTokenManager CreateOidcTokenManager(string providerIdentifier, GetAuthConfigResponse authConfig)
 	{
@@ -92,7 +99,7 @@ internal sealed class HordeOidcTokenManager(
 			throw new Exception("Provider identifier mismatch");
 		}
 
-		_logger?.LogDebug("Creating new OidcTokenManager for provider '{Provider}' (note: in-memory token cache is not preserved across calls).", oidcProvider);
+		_logger?.LogDebug("Creating OidcTokenManager for provider '{Provider}'.", oidcProvider);
 
 		Dictionary<string, string?> values = [];
 		values[$"Providers:{oidcProvider}:DisplayName"] = oidcProvider;

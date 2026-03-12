@@ -15,6 +15,7 @@ using System.Threading.Tasks;
 using IdentityModel.Client;
 using IdentityModel.OidcClient;
 using IdentityModel.OidcClient.Results;
+using EpicGames.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -737,51 +738,22 @@ namespace EpicGames.OIDC
 		/// </summary>
 		protected virtual async Task<IDisposable> AcquireRefreshLockAsync(CancellationToken cancellationToken)
 		{
-			Mutex mutex = new(false, @"Global\OidcRefreshLock");
-			TimeSpan timeout = TimeSpan.FromSeconds(LockAcquireTimeoutSeconds);
+			using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(LockAcquireTimeoutSeconds));
+			using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
 			Stopwatch sw = Stopwatch.StartNew();
-			bool acquired;
+			IDisposable handle;
 			try
 			{
-				acquired = await Task.Run(() => mutex.WaitOne(timeout), cancellationToken);
+				handle = await SingleInstanceMutex.AcquireAsync(@"Global\OidcRefreshLock", linkedCts.Token);
 			}
-			catch (AbandonedMutexException)
+			catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
 			{
-				// Previous holder crashed — we now own the mutex.
-				acquired = true;
-			}
-			catch
-			{
-				mutex.Dispose();
-				throw;
-			}
-
-			if (!acquired)
-			{
-				mutex.Dispose();
 				throw new TimeoutException($"Timed out after {LockAcquireTimeoutSeconds}s waiting to acquire OIDC refresh lock.");
 			}
 
 			_logger?.LogInformation("Acquired refresh lock for '{Name}' (waited {Elapsed}ms).", _name, sw.ElapsedMilliseconds);
-			return new MutexReleaser(mutex);
-		}
-
-		private sealed class MutexReleaser : IDisposable
-		{
-			private Mutex? _mutex;
-
-			public MutexReleaser(Mutex mutex) => _mutex = mutex;
-
-			public void Dispose()
-			{
-				if (_mutex != null)
-				{
-					_mutex.ReleaseMutex();
-					_mutex.Dispose();
-					_mutex = null;
-				}
-			}
+			return handle;
 		}
 
 		private async Task<OidcTokenInfo?> TryDoRefreshTokenAsync(string refreshToken, CancellationToken cancellationToken)
@@ -866,7 +838,7 @@ namespace EpicGames.OIDC
 
 		public async Task<IOidcTokenInfo?> TryGetAccessTokenAsync(CancellationToken cancellationToken)
 		{
-			// Presence check - reads fresh from store
+			// Unlocked fast-path check; authoritative read happens inside lock below
 			if (!_tokenStore.TryGetRefreshToken(_name, out string? refreshToken) || String.IsNullOrEmpty(refreshToken))
 			{
 				_logger?.LogDebug("No refresh token for provider '{Name}'.", _name);
