@@ -242,6 +242,20 @@ FRigUnit_HierarchySetPhysicsBodyMovementType_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchySetPhysicsBodyEnableCCD_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigPhysicsBodyComponent* Component = GetBody(ExecuteContext.Hierarchy, PhysicsBodyComponentKey))
+	{
+		Component->BodyData.bEnableCCD = bEnableCCD;
+	}
+}
+
+//======================================================================================================================
 FRigUnit_HierarchySetPhysicsBodyCollisionType_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();

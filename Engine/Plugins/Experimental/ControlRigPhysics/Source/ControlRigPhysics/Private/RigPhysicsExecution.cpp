@@ -541,6 +541,7 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 			BodyData.CollisionType =
 				SkeletalBodySetup->CollisionReponse == EBodyCollisionResponse::BodyCollision_Enabled ?
 				ECollisionEnabled::PhysicsOnly : ECollisionEnabled::NoCollision;
+			BodyData.bEnableCCD = SkeletalBodySetup->DefaultInstance.bUseCCD;
 
 			if (bNeedBodyAsHelper)
 			{
@@ -849,6 +850,7 @@ FRigUnit_HierarchyImportCollisionFromPhysicsAsset_Execute()
 			BodyData.CollisionType =
 				SkeletalBodySetup->CollisionReponse == EBodyCollisionResponse::BodyCollision_Enabled ?
 				ECollisionEnabled::PhysicsOnly : ECollisionEnabled::NoCollision;
+			BodyData.bEnableCCD = SkeletalBodySetup->DefaultInstance.bUseCCD;
 
 			// Add the component
 			FRigComponentKey PhysicsBodyComponentKey = Controller->AddComponent(
@@ -899,5 +901,19 @@ FRigUnit_GetPhysicsSolverSpaceData_Execute()
 				Gravity = SimulationSpaceData.Gravity;
 			}
 		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetPhysicsSolverAllowCCD_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
+	{
+		SolverComponent->SolverSettings.bAllowCCD = bAllowCCD;
 	}
 }

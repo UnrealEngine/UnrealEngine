@@ -149,6 +149,7 @@ FPhysicsControlModifierData Interpolate(
 	INTERPOLATE_PARAM(PhysicsBlendWeight);
 	SELECT_PARAM(KinematicTargetSpace);
 	SELECT_PARAM(bUpdateKinematicFromSimulation);
+	SELECT_PARAM(bEnableCCD);
 	return Output;
 }
 
@@ -163,6 +164,7 @@ FPhysicsControlModifierSparseData Interpolate(
 	INTERPOLATE_PARAM(PhysicsBlendWeight);
 	SELECT_PARAM(KinematicTargetSpace);
 	SELECT_PARAM(bUpdateKinematicFromSimulation);
+	SELECT_PARAM(bEnableCCD);
 
 	SET_ENABLED_PARAM(MovementType);
 	SET_ENABLED_PARAM(CollisionType);
@@ -170,6 +172,7 @@ FPhysicsControlModifierSparseData Interpolate(
 	SET_ENABLED_PARAM(PhysicsBlendWeight);
 	SET_ENABLED_PARAM(KinematicTargetSpace);
 	SET_ENABLED_PARAM(bUpdateKinematicFromSimulation);
+	SET_ENABLED_PARAM(bEnableCCD);
 	return Output;
 }
 
@@ -216,6 +219,7 @@ void FPhysicsControlModifierData::UpdateFromSparseData(const FPhysicsControlModi
 	SET_SPARSE_DATA(PhysicsBlendWeight);
 	SET_SPARSE_DATA(KinematicTargetSpace);
 	SET_SPARSE_DATA(bUpdateKinematicFromSimulation);
+	SET_SPARSE_DATA(bEnableCCD);
 }
 
 //======================================================================================================================
@@ -261,6 +265,10 @@ FArchive& operator <<(FArchive& Ar, FPhysicsControlModifierData& Data)
 		Ar << Data.KinematicTargetSpace;
 	}
 	Ar << Data.bUpdateKinematicFromSimulation;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::EnableCCD)
+	{
+		Ar << Data.bEnableCCD;
+	}
 	return Ar;
 }
 

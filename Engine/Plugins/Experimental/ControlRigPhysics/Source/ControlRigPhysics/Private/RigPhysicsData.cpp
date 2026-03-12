@@ -299,6 +299,12 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsSolverSettings& Data)
 	Ar << Data.bUseLinearJointSolver;
 	Ar << Data.bSolveJointPositionsLast;
 	Ar << Data.bUseManifolds;
+
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigAllowCCD)
+	{
+		Ar << Data.bAllowCCD;
+	}
+
 	Ar << Data.PositionThresholdForReset;
 	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigSpeedThresholdForReset)
 	{

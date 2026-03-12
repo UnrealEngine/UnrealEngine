@@ -539,6 +539,35 @@ struct FRigUnit_HierarchySetPhysicsBodyDamping : public FRigUnit_PhysicsBaseMuta
 };
 
 /**
+ * Enable/disable CCD. Note that this can be expensive, so disable it when not needed!
+ * Requires CCD to be allowed in the solver.
+ */
+USTRUCT(meta = (DisplayName = "Set Physics Body Enable CCD", Varying))
+struct FRigUnit_HierarchySetPhysicsBodyEnableCCD : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetPhysicsBodyEnableCCD()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Physics Body to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	// Enable / disable CCD. Note that this can be expensive, so disable it when not needed!
+	// Requires CCD to be allowed in the solver.
+	UPROPERTY(meta = (Input))
+	bool bEnableCCD = false;
+};
+
+
+/**
  * This will add a force (or impulse, torque, velocity change etc) to the body. The force record 
  * will be stored in the physics body component, and then applied next time the solver is stepped, 
  * after which the record will be cleared.

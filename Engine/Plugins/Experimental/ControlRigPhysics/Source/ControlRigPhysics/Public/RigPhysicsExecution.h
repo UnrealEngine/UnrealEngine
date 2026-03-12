@@ -527,4 +527,30 @@ struct FRigUnit_GetPhysicsSolverSpaceData : public FRigUnit_PhysicsBase
 	FVector Gravity = FVector::ZeroVector;
 };
 
+/**
+ * Enables/disables support for CCD in the solver
+ */
+USTRUCT(meta = (DisplayName = "Set Physics Solver Allow CCD", Varying))
+struct FRigUnit_HierarchySetPhysicsSolverAllowCCD : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetPhysicsSolverAllowCCD()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Physics Solver to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// Whether or not the solver allows CCD to be used. CCD also needs to be enabled on individual bodies
+	UPROPERTY(meta = (Input))
+	bool bAllowCCD = false;
+};
+
 #undef UE_API

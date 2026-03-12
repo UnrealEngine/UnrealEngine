@@ -536,6 +536,12 @@ struct FRigPhysicsSolverSettings
 	UPROPERTY(EditAnywhere, Category = CollisionSettings)
 	bool bUseManifolds = true;
 
+	/**
+	 * Allows the solver to use the EnableCCD setting on the bodies
+	 */
+	UPROPERTY(EditAnywhere, Category = CollisionSettings)
+	bool bAllowCCD = false;
+
 	// If any object in the simulation exceeds this distance from the simulation origin, we will
 	// reset the pose and velocity of the entire simulation. This is to detect problems/explosions.
 	// Disabled when the value is zero.

@@ -40,6 +40,8 @@ struct FPhysicsControlObjectVersion
 		RemoveSkeletalAnimationVelocityMultiplier,
 		RemoveUseSkeletalAnimation,
 		ControlRigShapeData,
+		EnableCCD,
+		ControlRigAllowCCD,
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

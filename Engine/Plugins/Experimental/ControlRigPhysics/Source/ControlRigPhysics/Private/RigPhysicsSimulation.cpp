@@ -1889,6 +1889,7 @@ void FRigPhysicsSimulation::StepSimulation(
 	Chaos::FCollisionDetectorSettings CollisionDetectorSettings = Simulation->GetCollisionDetectorSettings();
 	CollisionDetectorSettings.BoundsVelocityInflation = SolverSettings.BoundsVelocityMultiplier;
 	CollisionDetectorSettings.MaxVelocityBoundsExpansion = SolverSettings.MaxVelocityBoundsExpansion;
+	CollisionDetectorSettings.bAllowCCD = SolverSettings.bAllowCCD;
 	Simulation->SetCollisionDetectorSettings(CollisionDetectorSettings);
 
 	// This gets reset to 100 after every simulation step!

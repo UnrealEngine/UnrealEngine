@@ -148,6 +148,8 @@ void UpdateBodyFromModifierData(
 			ModifierData.MovementType != EPhysicsMovementType::Simulated);
 	}
 
+	ActorHandle.SetCCDEnabled(ModifierData.bEnableCCD);
+
 	// Note that the actual kinematic targets will be set separately, since they need to be set
 	// for all kinematics whether or not they were under a modifier.
 

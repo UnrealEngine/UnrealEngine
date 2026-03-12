@@ -745,6 +745,25 @@ namespace ImmediatePhysics_Chaos
 		return Handle()->CenterOfMass();
 	}
 
+	void FActorHandle::SetCCDEnabled(bool bEnable)
+	{
+		using namespace Chaos;
+		if (FPBDRigidParticleHandle* Dynamic = ParticleHandle->CastToRigidParticle())
+		{
+			Dynamic->SetCCDEnabled(bEnable);
+		}
+	}
+
+	bool FActorHandle::GetCCDEnabled() const
+	{
+		using namespace Chaos;
+		if (FPBDRigidParticleHandle* Dynamic = ParticleHandle->CastToRigidParticle())
+		{
+			return Dynamic->CCDEnabled();
+		}
+		return false;
+	}
+
 	int32 FActorHandle::GetLevel() const
 	{
 		return Level;

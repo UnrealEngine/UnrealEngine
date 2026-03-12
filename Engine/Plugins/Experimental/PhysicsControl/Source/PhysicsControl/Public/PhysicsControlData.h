@@ -155,13 +155,15 @@ struct FPhysicsControlModifierSparseData
 		const float                               InGravityMultiplier = 1.0f,
 		const float                               InPhysicsBlendWeight = 1.0f,
 		const EPhysicsControlKinematicTargetSpace InKinematicTargetSpace = EPhysicsControlKinematicTargetSpace::OffsetInBoneSpace,
-		const bool                                InUpdateKinematicFromSimulation = true)
+		const bool                                InUpdateKinematicFromSimulation = true,
+		const bool                                InEnableCCD = false)
 		: MovementType(InMovementType)
 		, CollisionType(InCollisionType)
 		, GravityMultiplier(InGravityMultiplier)
 		, PhysicsBlendWeight(InPhysicsBlendWeight)
 		, KinematicTargetSpace(InKinematicTargetSpace)
 		, bUpdateKinematicFromSimulation(InUpdateKinematicFromSimulation)
+		, bEnableCCD(InEnableCCD)
 		// The flags
 		, bEnableMovementType(true)
 		, bEnableCollisionType(true)
@@ -169,6 +171,7 @@ struct FPhysicsControlModifierSparseData
 		, bEnablePhysicsBlendWeight(true)
 		, bEnableKinematicTargetSpace(true)
 		, bEnablebUpdateKinematicFromSimulation(true)
+		, bEnablebEnableCCD(true)
 	{
 	}
 
@@ -213,6 +216,13 @@ struct FPhysicsControlModifierSparseData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (editcondition = "bEnablebUpdateKinematicFromSimulation"))
 	uint8 bUpdateKinematicFromSimulation : 1;
 
+	/**
+	 * Enable/disable CCD. Note that this can be expensive, so disable it when not needed! 
+	 * Requires CCD to be allowed in the solver.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (editcondition = "bEnablebEnableCCD"))
+	uint8 bEnableCCD : 1;
+
 	UPROPERTY(EditAnywhere, Category = PhysicsControl, meta = (InlineEditConditionToggle))
 	uint8 bEnableMovementType : 1;
 
@@ -230,6 +240,9 @@ struct FPhysicsControlModifierSparseData
 
 	UPROPERTY(EditAnywhere, Category = PhysicsControl, meta = (InlineEditConditionToggle))
 	uint8 bEnablebUpdateKinematicFromSimulation : 1;
+
+	UPROPERTY(EditAnywhere, Category = PhysicsControl, meta = (InlineEditConditionToggle))
+	uint8 bEnablebEnableCCD : 1;
 };
 
 // Specifies a space for queries, forces etc
@@ -260,13 +273,15 @@ struct FPhysicsControlModifierData
 		const float                               InGravityMultiplier = 1.0f,
 		const float                               InPhysicsBlendWeight = 1.0f,
 		const EPhysicsControlKinematicTargetSpace InKinematicTargetSpace = EPhysicsControlKinematicTargetSpace::OffsetInBoneSpace,
-		const bool                                InUpdateKinematicFromSimulation = true)
+		const bool                                InUpdateKinematicFromSimulation = true,
+		const bool                                InEnableCCD = false)
 		: MovementType(InMovementType)
 		, CollisionType(InCollisionType)
 		, KinematicTargetSpace(InKinematicTargetSpace)
 		, GravityMultiplier(InGravityMultiplier)
 		, PhysicsBlendWeight(InPhysicsBlendWeight)
 		, bUpdateKinematicFromSimulation(InUpdateKinematicFromSimulation)
+		, bEnableCCD(InEnableCCD)
 	{
 	}
 
@@ -314,6 +329,13 @@ struct FPhysicsControlModifierData
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	bool bUpdateKinematicFromSimulation;
+
+	/**
+	 * Enable/disable CCD. Note that this can be expensive, so disable it when not needed!
+	 * Requires CCD to be allowed in the solver.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
+	bool bEnableCCD;
 };
 
 /**

@@ -208,6 +208,12 @@ namespace ImmediatePhysics_Chaos
 		/** Get the actor-space centre of mass offset (location only) */
 		ENGINE_API FVector GetLocalCoMLocation() const;
 
+		/** Enable/disable CCD */
+		ENGINE_API void SetCCDEnabled(bool bEnable);
+
+		/** returns whether CCD is enabled for the particle */
+		ENGINE_API bool GetCCDEnabled() const;
+
 		ENGINE_API Chaos::FGeometryParticleHandle* GetParticle();
 		ENGINE_API const Chaos::FGeometryParticleHandle* GetParticle() const;
 
