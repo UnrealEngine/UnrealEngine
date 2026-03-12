@@ -141,7 +141,7 @@ void UEditorValidator_MaterialPermutation::PostAssetValidation(TArray<TSharedRef
 				if (bIsInGroupPath)
 				{
 					NumShaders -= UMaterialValidationLibrary::GetShaderCount(Group, BaseMaterial);
-					NumShaders += UMaterialValidationLibrary::GetModifiedShaderCount(Group, BaseMaterial, MutableView(ModifiedObjects));
+					NumShaders += UMaterialValidationLibrary::GetModifiedShaderCount(Group, BaseMaterial, MutableView(ModifiedObjects), {}, false /*bForceLoadObjects*/);
 				}
 			}
 		}

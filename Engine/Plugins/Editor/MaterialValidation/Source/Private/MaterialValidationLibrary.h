@@ -110,17 +110,25 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	/**
 	 * Get the number of shaders used by all permutations of a base material taking into account local changes in the materials.
 	 *
-	 * @param	InGroup				The group to use.
-	 * @param	InMaterial			The base material to evaluate.
-	 * @param	InModifiedObjects	The array of material and material instance objects that need evaluating with their local changes.
-	 * 
-	 * @returns	The total number of shaders. This value is the best estimate that we can give without triggering asset loads.
+	 * @param	InGroup					The group to use.
+	 * @param	InMaterial				The base material to evaluate.
+	 * @param	InModifiedObjects		An array of loaded material objects that should be used instead of the corresponding stored database values when evaluating permutations.
+	 * @param	InReplacementObjects	An array of loaded material objects in sync with InModifiedObjects. When the corresponding array item exists and is valid it is used to replace 
+	 *									the object in InModifiedObjects when evaluation permutations. This can be used to evaluate the impact of using a different object.
+	 * @param	bForceLoadObjects		When true, any hierarchy asset not already in memory is synchronously loaded from disk.
+	 *
+	 * @returns	The total number of shaders. This value is the best estimate that we can give without triggering asset loads if bForceLoad=false.
 	 */
-	UFUNCTION(BlueprintCallable, Category = Material)
-	static int32 GetModifiedShaderCount(UMaterialValidationGroup const* InGroup, UMaterial* InMaterial, TArray<UMaterialInterface*>& InModifiedObjects);
+	UFUNCTION(BlueprintCallable, Category = Material, meta = (AutoCreateRefTerm = "InReplacementObjects"))
+	static int32 GetModifiedShaderCount(
+		UMaterialValidationGroup const* InGroup, 
+		UMaterial* InMaterial, 
+		TArray<UMaterialInterface*> const& InModifiedObjects,
+		TArray<UMaterialInterface*> const& InReplacementObjects,
+		bool bForceLoadObjects = false);
 
-	/** 
-	 * Get all of the material instance data for a single material hierarchy. 
+	/**
+	 * Get all of the material instance data for a single material hierarchy.
 	 *
 	 * @param	InGroup				The group to use.
 	 * @param	InBaseMaterialPath	The path of the base material to evaluate.

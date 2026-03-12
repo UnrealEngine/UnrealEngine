@@ -1141,18 +1141,45 @@ int32 UMaterialValidationLibrary::GetShaderCount(UMaterialValidationGroup const*
 	return MaterialDesc != nullptr ? MaterialDesc->NumShadersTotal : 0;
 }
 
-int32 UMaterialValidationLibrary::GetModifiedShaderCount(UMaterialValidationGroup const* InGroup, UMaterial* InBaseMaterial, TArray<UMaterialInterface*>& InModifiedObjects)
+int32 UMaterialValidationLibrary::GetModifiedShaderCount(
+	UMaterialValidationGroup const* InGroup, 
+	UMaterial* InBaseMaterial, 
+	TArray<UMaterialInterface*> const& InModifiedObjects,
+	TArray<UMaterialInterface*> const& InReplacementObjects,
+	bool bForceLoadObjects)
 {
 	if (InGroup == nullptr || InBaseMaterial == nullptr)
 	{
 		return 0;
 	}
 
-	// Get paths to modified objects for lookup.
-	TMap<FSoftObjectPath, UMaterialInterface*> ModifiedObjectPaths;
-	for (UMaterialInterface* Object : InModifiedObjects)
+	// Build a map from the canonical object path used in the database to the modified object entries.
+	TMap<FSoftObjectPath, int32> ModifiedObjectPaths;
+	for (int32 Index = 0; Index < InModifiedObjects.Num(); ++Index)
 	{
-		ModifiedObjectPaths.Add(FSoftObjectPath(Object), Object);
+		ModifiedObjectPaths.Add(FSoftObjectPath(InModifiedObjects[Index]), Index);
+	}
+	// Helper to find the modified entry from the path.
+	auto GetModifiedObject = [&](FSoftObjectPath const& InPath) -> UMaterialInterface*
+	{
+		if (int32 const* FoundIndex = ModifiedObjectPaths.Find(InPath))
+		{
+			UMaterialInterface* ModifiedObject = InModifiedObjects.IsValidIndex(*FoundIndex) ? InModifiedObjects[*FoundIndex] : nullptr;
+			UMaterialInterface* ReplacementObject = InReplacementObjects.IsValidIndex(*FoundIndex) ? InReplacementObjects[*FoundIndex] : nullptr;
+			return ReplacementObject != nullptr ? ReplacementObject : ModifiedObject;
+		}
+		return nullptr;
+	};
+
+	UMaterial* BaseMaterial = InBaseMaterial;
+
+	// Find any replacement for the base material.
+	const int32 ModifiedObjectIndex = InModifiedObjects.Find(InBaseMaterial);
+	const bool bIsBaseMaterialInModified = ModifiedObjectIndex != INDEX_NONE;
+	if (InReplacementObjects.IsValidIndex(ModifiedObjectIndex))
+	{
+		UMaterial* Replacement = Cast<UMaterial>(InReplacementObjects[ModifiedObjectIndex]);
+		BaseMaterial = Replacement != nullptr ? Replacement : BaseMaterial;
 	}
 
 	TArray<FString> SearchPaths;
@@ -1160,18 +1187,18 @@ int32 UMaterialValidationLibrary::GetModifiedShaderCount(UMaterialValidationGrou
 	MaterialValidationLibrary::GetSearchPaths(*InGroup, SearchPaths, ExcludePaths);
 
 	MaterialValidationLibrary::FMaterialPermutationData PermutationData;
-	BuildPermutationData(*InBaseMaterial, PermutationData);
+	BuildPermutationData(*BaseMaterial, PermutationData);
 
 	FMaterialValidationAssetData_Material MaterialAssetDataFromObject;
-	GetAssetData(*InBaseMaterial, PermutationData, MaterialAssetDataFromObject);
+	GetAssetData(*BaseMaterial, PermutationData, MaterialAssetDataFromObject);
 
 	// Get the material asset data stored on the group.
 	// But evaluate from the material if the material is modified or if it is not found in the group.
-	const FSoftObjectPath  BaseMaterialSoftObjectPath(InBaseMaterial);
+	const FSoftObjectPath BaseMaterialSoftObjectPath(InBaseMaterial);
 	FMaterialValidationDesc const* MaterialDesc = MaterialValidationLibrary::FindMaterialDescFromSoftObjectPath(*InGroup, BaseMaterialSoftObjectPath);
 
 	FMaterialValidationAssetData_Material MaterialAssetData;
-	if (MaterialDesc == nullptr || InModifiedObjects.Contains(InBaseMaterial))
+	if (MaterialDesc == nullptr || bIsBaseMaterialInModified || bForceLoadObjects)
 	{
 		MaterialAssetData = MaterialAssetDataFromObject;
 	}
@@ -1185,7 +1212,7 @@ int32 UMaterialValidationLibrary::GetModifiedShaderCount(UMaterialValidationGrou
 	// So instead we approximate the change by only looking at the shader delta on the base material.
 	if (MaterialDesc != nullptr && MaterialDesc->AssetData.StaticPropertyLayoutHash != MaterialAssetDataFromObject.StaticPropertyLayoutHash)
 	{
-		const int32 NumShadersBase = MaterialValidationLibrary::GetNumShaderTypes(*InBaseMaterial);
+		const int32 NumShadersBase = MaterialValidationLibrary::GetNumShaderTypes(*BaseMaterial);
 		return MaterialDesc->NumShadersTotal + (NumShadersBase - MaterialDesc->NumShadersBase) * (1 + MaterialDesc->PermutationHashes.Num());
 	}
 
@@ -1208,7 +1235,7 @@ int32 UMaterialValidationLibrary::GetModifiedShaderCount(UMaterialValidationGrou
 	}
 
 	// Initialize the shader count and unique hash array.
-	int32 NumShaders = MaterialValidationLibrary::GetNumShaderTypes(*InBaseMaterial);
+	int32 NumShaders = MaterialValidationLibrary::GetNumShaderTypes(*BaseMaterial);
 	TArray<uint32> PermutationHashes;
 	PermutationHashes.Add(MaterialAssetData.PermutationHash);
 
@@ -1218,8 +1245,12 @@ int32 UMaterialValidationLibrary::GetModifiedShaderCount(UMaterialValidationGrou
 		const int32 CurrentDepth = HierarchyDepths[Index];
 		FString PackagePath = MaterialValidationLibrary::AddPackagePathExtension(PackageNames[Index]);
 		FSoftObjectPath SoftObjectPackagePath = MaterialValidationLibrary::ConvertStringPathToSoftObjectPath(PackagePath);
-		UMaterialInterface** FoundModifiedObject = ModifiedObjectPaths.Find(SoftObjectPackagePath);
-		UMaterialInstanceConstant* MaterialInstance = FoundModifiedObject ? Cast<UMaterialInstanceConstant>(*FoundModifiedObject) : nullptr;
+		UMaterialInstanceConstant* MaterialInstance = Cast<UMaterialInstanceConstant>(GetModifiedObject(SoftObjectPackagePath));
+		
+		if (MaterialInstance == nullptr && bForceLoadObjects)
+		{
+			MaterialInstance = TSoftObjectPtr<UMaterialInstanceConstant>(SoftObjectPackagePath).LoadSynchronous();
+		}
 
 		FMaterialValidationAssetData_MaterialInstance AssetData;
 		const bool bValidAssetData = MaterialValidationLibrary::GetMaterialInstanceAssetData(PackagePath, MaterialInstance, MaterialDesc, PermutationData, AssetData);
@@ -1250,13 +1281,7 @@ int32 UMaterialValidationLibrary::GetModifiedShaderCount(UMaterialValidationGrou
 		Child.PermutationHash = MaterialValidation::BuildPermutationHash(Child.StaticProperties, Child.StaticSwitchOverrideValues, Child.ComponentMaskOverrideValues, Child.MaterialLayerHash);
 		if (!PermutationHashes.Contains(Child.PermutationHash))
 		{
-			// If we don't have the material instance loaded then create a transient version.
-			if (MaterialInstance == nullptr)
-			{
-				MaterialInstance = MaterialValidationLibrary::CreateMaterialInstance(*InBaseMaterial, Child);
-			}
-
-			NumShaders += MaterialValidationLibrary::GetNumShaderTypes(*MaterialInstance);
+			NumShaders += MaterialValidationLibrary::GetNumShaderTypes(*MaterialValidationLibrary::CreateMaterialInstance(*BaseMaterial, Child));
 			PermutationHashes.Add(Child.PermutationHash);
 		}
 	}
@@ -1264,8 +1289,8 @@ int32 UMaterialValidationLibrary::GetModifiedShaderCount(UMaterialValidationGrou
 	return NumShaders;
 }
 
-/** 
- * Note there is quite a bit of duplication with GetModifiedShaderCount() in this function. 
+/**
+ * Note there is quite a bit of duplication with GetModifiedShaderCount() in this function.
  * It might be good to consolidate on a single material instance visitor that can do arbitrary work?
  */
 void UMaterialValidationLibrary::GetMaterialHierarchyInfo(UMaterialValidationGroup const* InGroup, FSoftObjectPath const& InBaseMaterialPath, FMaterialDatabaseAssetHierarchyInfo& OutInfo)
