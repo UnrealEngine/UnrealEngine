@@ -1652,8 +1652,7 @@ void FNiagaraSystemInstance::InitDataInterfaces()
 						Interface->SetUsedWithGPUScript(true);
 						if(FNiagaraDataInterfaceProxy* Proxy = Interface->GetProxy())
 						{
-							// We need to store the name of each DI source variable here so that we can look it up later when looking for the iteration interface.
-							Proxy->SourceDIName = Var.GetName();
+							Proxy->SetSourceDIName(Var.GetName());
 						}
 					}
 					else if (bIsCPUScript)

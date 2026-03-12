@@ -78,27 +78,27 @@ void FNiagaraComputeExecutionContext::InitParams(UNiagaraScript* InGPUComputeScr
 
 bool FNiagaraComputeExecutionContext::IsOutputStage(FNiagaraDataInterfaceProxy* DIProxy, uint32 SimulationStageIndex) const
 {
-	if (DIProxy && !DIProxy->SourceDIName.IsNone())
+	if (DIProxy && !DIProxy->GetSourceDIName().IsNone())
 	{		
-		return SimStageExecData->SimStageMetaData[SimulationStageIndex].OutputDestinations.Contains(DIProxy->SourceDIName);
+		return SimStageExecData->SimStageMetaData[SimulationStageIndex].OutputDestinations.Contains(DIProxy->GetSourceDIName());
 	}
 	return false;
 }
 
 bool FNiagaraComputeExecutionContext::IsInputStage(FNiagaraDataInterfaceProxy* DIProxy, uint32 SimulationStageIndex) const
 {
-	if (DIProxy && !DIProxy->SourceDIName.IsNone())
+	if (DIProxy && !DIProxy->GetSourceDIName().IsNone())
 	{
-		return SimStageExecData->SimStageMetaData[SimulationStageIndex].InputDataInterfaces.Contains(DIProxy->SourceDIName);
+		return SimStageExecData->SimStageMetaData[SimulationStageIndex].InputDataInterfaces.Contains(DIProxy->GetSourceDIName());
 	}
 	return false;
 }
 
 bool FNiagaraComputeExecutionContext::IsIterationStage(FNiagaraDataInterfaceProxy* DIProxy, uint32 SimulationStageIndex) const
 {
-	if (DIProxy && !DIProxy->SourceDIName.IsNone())
+	if (DIProxy && !DIProxy->GetSourceDIName().IsNone())
 	{
-		return SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationSourceType == ENiagaraIterationSource::DataInterface && (SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationDataInterface == DIProxy->SourceDIName);
+		return SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationSourceType == ENiagaraIterationSource::DataInterface && (SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationDataInterface == DIProxy->GetSourceDIName());
 	}
 	return false;
 }
@@ -113,7 +113,7 @@ FNiagaraDataInterfaceProxyRW* FNiagaraComputeExecutionContext::FindIterationInte
 
 	for (FNiagaraDataInterfaceProxyRW* Proxy : InProxies)
 	{
-		if (Proxy->SourceDIName == SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationDataInterface)
+		if (Proxy->GetSourceDIName() == SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationDataInterface)
 		{
 			return Proxy;
 		}

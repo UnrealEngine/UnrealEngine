@@ -20,6 +20,25 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraDataInterface"
 
+void FNiagaraDataInterfaceProxy::SetSourceDIName(FName InName)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (SourceDIName == InName)
+	{
+		return;
+	}
+	SourceDIName = InName;
+
+	ENQUEUE_RENDER_COMMAND(SetProxySourceDIName)
+	(
+		[this, InName](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			SourceDIName_RT = InName;
+		}
+	);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 void FNDIStageTickHandler::Init(ENiagaraScriptUsage ScriptUsage, const FNiagaraScriptRuntimeData* ScriptRuntimeData, FNiagaraSystemInstance* Instance)
 {
 	check(ScriptRuntimeData);

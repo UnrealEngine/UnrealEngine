@@ -674,7 +674,7 @@ bool UNiagaraDataInterfaceRasterizationGrid3D::GetFunctionHLSL(const FNiagaraDat
 						val = 0;
 
 						int NewValue = IntValue > 0 ? 2147483647 : -2147483648;
-						{OutputIntGrid}[Index] = In_Value;
+						{OutputIntGrid}[Index] = NewValue;
 					}
 				}
 			}
@@ -891,9 +891,9 @@ bool UNiagaraDataInterfaceRasterizationGrid3D::InitPerInstanceData(void* PerInst
 	InstanceData->NumTiles.Y = NumTilesY;
 	InstanceData->NumTiles.Z = NumTilesZ;
 
-	if (NumAttribChannelsFound == 0 && !Proxy->SourceDIName.IsNone())
+	if (NumAttribChannelsFound == 0 && !Proxy->GetSourceDIName().IsNone())
 	{
-		UE_LOG(LogNiagara, Log, TEXT("Zero attributes defined on %s"), *Proxy->SourceDIName.ToString());
+		UE_LOG(LogNiagara, Log, TEXT("Zero attributes defined on %s"), *Proxy->GetSourceDIName().ToString());
 	}
 
 //	check(InstanceData->NumTiles.X > 0);
@@ -1021,7 +1021,7 @@ bool UNiagaraDataInterfaceRasterizationGrid3D::PerInstanceTickPostSimulate(void*
 
 		if (InstanceData->TotalNumAttributes <= 0)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Invalid number of attributes defined on %s... max is %d, num defined is %d"), *Proxy->SourceDIName.ToString(), MaxAttributes, InstanceData->TotalNumAttributes);
+			UE_LOG(LogNiagara, Warning, TEXT("Invalid number of attributes defined on %s... max is %d, num defined is %d"), *Proxy->GetSourceDIName().ToString(), MaxAttributes, InstanceData->TotalNumAttributes);
 			return false;
 		}
 

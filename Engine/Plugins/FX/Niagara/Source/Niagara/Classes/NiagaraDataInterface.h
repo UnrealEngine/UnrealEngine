@@ -405,9 +405,6 @@ struct FNiagaraDataInterfaceProxy
 	virtual int32 PerInstanceDataPassedToRenderThreadSize() const = 0;
 	virtual void ConsumePerInstanceDataFromGameThread(void* PerInstanceData, const FNiagaraSystemInstanceID& Instance) { check(false); }
 
-	// #todo(dmp): move all of this stuff to the RW interface to keep it out of here?
-	FName SourceDIName;
-
 	// New data interface path
 	virtual void ResetData(const FNDIGpuComputeResetContext& Context) { }
 	virtual void PreStage(const FNDIGpuComputePreStageContext& Context) {}
@@ -422,9 +419,25 @@ struct FNiagaraDataInterfaceProxy
 
 	virtual FNiagaraDataInterfaceProxyRW* AsIterationProxy() { return nullptr; }
 
+	inline FName GetSourceDIName() const
+	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return IsInGameThread() || IsInParallelGameThread() ? SourceDIName : SourceDIName_RT;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	void SetSourceDIName(FName InName);
+
 #if NIAGARA_VALIDATE_NDIPROXY_REFS
 	std::atomic<int32> ProxyTickRefs;
 #endif
+
+	// #todo(dmp): move all of this stuff to the RW interface to keep it out of here?
+	UE_DEPRECATED(5.8, "Please update your API to use the get API to read SourceDIName")
+	FName SourceDIName;
+
+private:
+	FName SourceDIName_RT;
 };
 
 //////////////////////////////////////////////////////////////////////////
