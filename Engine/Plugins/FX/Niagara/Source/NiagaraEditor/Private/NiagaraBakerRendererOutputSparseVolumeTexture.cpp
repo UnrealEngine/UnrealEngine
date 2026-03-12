@@ -363,7 +363,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 		UE_LOG(LogNiagaraBaker, Error, TEXT("Cannot EndInitialize on creating SVT"));
 	}
 
-	SVTAsset->PostLoad();
+	SVTAsset->ConditionalPostLoad();
 
 	// make a second pass over the data and loop it
 	if (OutputVolumeTexture->bEnableLoopedOutput)
@@ -679,7 +679,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 			UE_LOG(LogNiagaraBaker, Error, TEXT("Cannot EndInitialize on creating looped SVT"));
 		}
 
-		LoopedSVTAsset->PostLoad();
+		LoopedSVTAsset->ConditionalPostLoad();
 	}
 }
 

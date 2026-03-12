@@ -743,7 +743,7 @@ void FNiagaraBakerRenderer::RenderSparseVolumeTexture(UTextureRenderTarget2D* Re
 		SVTPreviewComponent->OverrideMaterials.Add(DuplicateMat);
 
 		SVTPreviewComponent->bIssueBlockingRequests = true;
-		SVTPreviewComponent->PostLoad();
+		SVTPreviewComponent->ConditionalPostLoad();
 
 		SVTPreviewScene = MakeShareable(new FAdvancedPreviewScene(FPreviewScene::ConstructionValues()));
 		SVTPreviewScene->SetFloorVisibility(false);
