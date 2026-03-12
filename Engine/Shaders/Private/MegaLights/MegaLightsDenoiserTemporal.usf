@@ -39,7 +39,7 @@ Texture2D<half3> DiffuseLightingHistoryTexture;
 Texture2D<half3> SpecularLightingHistoryTexture;
 Texture2D<half4> LightingMomentsHistoryTexture;
 Texture2D<UNORM float> NumFramesAccumulatedHistoryTexture;
-Texture2D<uint> EncodedHistoryScreenCoordTexture;
+Texture2D<uint2> EncodedHistoryScreenCoordTexture;
 Texture2D<uint> PackedPixelDataTexture;
 
 // 2^(-NumMantissaBits)
@@ -266,7 +266,7 @@ void DenoiserTemporalCS(
 		}
 
 		FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
-		uint EncodedHistoryScreenCoord = EncodedHistoryScreenCoordTexture[ScreenCoord];
+		uint2 EncodedHistoryScreenCoord = EncodedHistoryScreenCoordTexture[ScreenCoord];
 		
 		half NumFramesAccumulated = 0.0;
 		half4 VisualizeTemporalFilter = 0.0;

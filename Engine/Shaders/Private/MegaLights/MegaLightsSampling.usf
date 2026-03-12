@@ -75,7 +75,7 @@ RWTexture2D<uint> RWLightSamples;
 RWTexture2D<uint> RWLightSampleRays;
 
 Texture2D<uint> PackedPixelDataTexture;
-Texture2D<uint> EncodedHistoryScreenCoordTexture;
+Texture2D<uint2> EncodedHistoryScreenCoordTexture;
 Texture2D MegaLightsDepthHistory;
 float4 HistorySubPixelGridSizeAndInvSize;
 uint2 HistoryScreenCoordDecodeShift;
@@ -330,7 +330,7 @@ void GenerateLightSamplesCS(
 				if (bGuideByHistory)
 				{
 					FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
-					uint EncodedHistoryScreenCoord = EncodedHistoryScreenCoordTexture[ScreenCoord];
+					uint2 EncodedHistoryScreenCoord = EncodedHistoryScreenCoordTexture[ScreenCoord];
 
 					bHasValidHistory = PackedPixelData.AnyHistoryValid();
 

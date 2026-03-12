@@ -39,15 +39,14 @@ FNormalAndShadingInfo UnpackNormalAndShadingInfo(float4 In)
 	return Out;
 }
 
-uint EncodeHistoryScreenCoord(float2 HistoryScreenCoord, float2 SubPixelGridSize)
+uint2 EncodeHistoryScreenCoord(float2 HistoryScreenCoord, float2 SubPixelGridSize)
 {
-	float2 EncodeCoord = clamp(HistoryScreenCoord * SubPixelGridSize + 0.5f, 0.0f, 65535.0f);
-	return (uint(EncodeCoord.y) << 16) | uint(EncodeCoord.x);
+	uint2 EncodeCoord = clamp(HistoryScreenCoord * SubPixelGridSize + 0.5f, 0.0f, 65535.0f);
+	return EncodeCoord;
 }
 
-float4 DecodeHistoryScreenCoord(uint Encoded, uint2 HistoryScreenCoordShift, float2 InvSubPixelGridSize)
+float4 DecodeHistoryScreenCoord(uint2 EncodeCoord, uint2 HistoryScreenCoordShift, float2 InvSubPixelGridSize)
 {
-	uint2 EncodeCoord = uint2(Encoded & 0xFFFF, Encoded >> 16);
 	uint2 HistoryScreenCoord = EncodeCoord >> HistoryScreenCoordShift;
 	uint2 SubPixelCoord = EncodeCoord - (HistoryScreenCoord << HistoryScreenCoordShift);
 	float2 BilinearWeights = float2(SubPixelCoord) * InvSubPixelGridSize;

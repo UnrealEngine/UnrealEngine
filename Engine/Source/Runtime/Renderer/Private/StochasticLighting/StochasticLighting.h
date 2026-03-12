@@ -50,7 +50,7 @@ namespace StochasticLighting
 	};
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FHistoryScreenParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, EncodedHistoryScreenCoordTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint2>, EncodedHistoryScreenCoordTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PackedPixelDataTexture)
 		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
 		SHADER_PARAMETER(FVector4f, HistoryUVMinMax)

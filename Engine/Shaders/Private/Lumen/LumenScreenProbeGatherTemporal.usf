@@ -96,7 +96,7 @@ Texture2DArray<TShortRangeAOPacked> ShortRangeAOHistory;
 Texture2DArray<float3> ShortRangeGIHistory;
 Texture2DArray HistoryFastUpdateMode_NumFramesAccumulated;
 
-Texture2D<uint> EncodedHistoryScreenCoordTexture;
+Texture2D<uint2> EncodedHistoryScreenCoordTexture;
 Texture2DArray<uint> PackedPixelDataTexture;
 
 float4 HistoryBufferSizeAndInvSize;
@@ -213,7 +213,7 @@ struct Bilinear
 
 Bilinear GetBilinearFilter(uint2 ScreenCoord)
 {
-	uint Encoded = EncodedHistoryScreenCoordTexture[ScreenCoord];
+	uint2 Encoded = EncodedHistoryScreenCoordTexture[ScreenCoord];
 	float4 Decoded = DecodeHistoryScreenCoord(Encoded, HistoryScreenCoordDecodeShift, HistorySubPixelGridSizeAndInvSize.zw);
 
 	Bilinear Result;

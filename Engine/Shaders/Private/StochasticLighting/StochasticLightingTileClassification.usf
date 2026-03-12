@@ -35,7 +35,7 @@ RWTexture2D<float4> RWNormalTexture;
 RWTexture2D<uint> RWClosureTexture;
 RWTexture2DArray<uint> RWLumenTileBitmask;
 RWTexture2D<uint> RWMegaLightsTileBitmask;
-RWTexture2D<uint> RWEncodedHistoryScreenCoord;
+RWTexture2D<uint2> RWEncodedHistoryScreenCoord;
 RWTexture2DArray<uint> RWLumenPackedPixelData;
 RWTexture2D<uint> RWMegaLightsPackedPixelData;
 
@@ -878,7 +878,7 @@ void StochasticLightingTileClassificationMarkCS(
 				HistoryScreenUV = clamp(HistoryScreenUV, HistoryGatherUVMinMax.xy, HistoryGatherUVMinMax.zw);
 				HistoryScreenCoord = HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f;
 
-				uint Encoded = EncodeHistoryScreenCoord(HistoryScreenCoord, HistorySubPixelGridSizeAndInvSize.xy);
+				uint2 Encoded = EncodeHistoryScreenCoord(HistoryScreenCoord, HistorySubPixelGridSizeAndInvSize.xy);
 				RWEncodedHistoryScreenCoord[ScreenCoord] = Encoded;
 				
 				float4 Decoded = DecodeHistoryScreenCoord(Encoded, HistoryScreenCoordDecodeShift, HistorySubPixelGridSizeAndInvSize.zw);

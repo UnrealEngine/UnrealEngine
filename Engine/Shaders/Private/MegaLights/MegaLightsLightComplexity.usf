@@ -208,7 +208,7 @@ void LoadSortedLightInfo(uint SortedIndex, out uint OutForwardLightIndex, out fl
 #pragma warning(disable:7203) // Allow register spilling
 
 Texture2D<uint> PackedPixelDataTexture;
-Texture2D<uint> EncodedHistoryScreenCoordTexture;
+Texture2D<uint2> EncodedHistoryScreenCoordTexture;
 StructuredBuffer<uint> VisibleLightHashHistory;
 
 float4 HistorySubPixelGridSizeAndInvSize;
@@ -456,7 +456,7 @@ void MegaLightsSortLightsForDisplayCS(
 		VisSampleWeights = float4(1.0, 0.0, 0.0, 0.0);
 	#else
 		FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
-		uint EncodedHistoryScreenCoord = EncodedHistoryScreenCoordTexture[ScreenCoord];
+		uint2 EncodedHistoryScreenCoord = EncodedHistoryScreenCoordTexture[ScreenCoord];
 
 		bool bHasValidHistory = PackedPixelData.AnyHistoryValid();
 
