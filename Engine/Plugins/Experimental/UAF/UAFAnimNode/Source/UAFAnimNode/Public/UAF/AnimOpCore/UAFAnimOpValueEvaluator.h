@@ -4,8 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "UAF/AnimOpCore/UAFAnimOpEvaluator.h"
-#include "UAF/AnimOpCore/UAFCoWRef.h"
 #include "UAF/Attributes/AttributeBindingData.h"
+#include "UAF/UAFCoWRef.h"
 #include "UAF/ValueRuntime/Transformers/Transformer.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 

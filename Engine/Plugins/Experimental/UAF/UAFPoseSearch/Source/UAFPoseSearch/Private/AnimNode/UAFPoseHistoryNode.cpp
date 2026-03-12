@@ -6,7 +6,6 @@
 #include "UAFAssetInstance.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
-#include "UAF/AnimOpCore/UAFStack.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
 #include "UAF/Attributes/EngineAttributes.h"
 

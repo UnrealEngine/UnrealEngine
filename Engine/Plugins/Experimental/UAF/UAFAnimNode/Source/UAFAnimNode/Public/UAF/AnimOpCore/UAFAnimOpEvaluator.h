@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UAF/AnimOpCore/UAFStack.h"
+#include "UAF/UAFStack.h"
 
 #define UE_API UAFANIMNODE_API
 

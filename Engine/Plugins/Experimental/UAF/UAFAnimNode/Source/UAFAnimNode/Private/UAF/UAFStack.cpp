@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UAF/AnimOpCore/UAFStack.h"
+#include "UAF/UAFStack.h"
 
 namespace UE::UAF
 {
