@@ -969,11 +969,14 @@ void FPVGrower::SetAxialElongation(TArray<UPVGrowerPoint*> Sprouts, const FPVAxi
 		uint32 NumTriggered = Sprout->Bud.Status.NumTriggered;
 		FPVAxialParams AxialElongationLocal = InAxialParams;
 
-		float Elongation = AxialElongationLocal.Elongation;
+		float Elongation = AxialElongationLocal.Elongation * AxialElongationLocal.ChildScale;
 
-		if (Generation > 1)
+		if (Sprout->Bud.Status.ApicalMeristem == 1 || Sprout->Bud.Status.Codominant == 1)
 		{
-			Elongation = AxialElongationLocal.Elongation * AxialElongationLocal.ChildScale;
+			if (Generation == 1)
+			{
+				Elongation = AxialElongationLocal.Elongation;
+			}
 		}
 
 		if (Sprout->Bud.Status.ApicalMeristem == 1)
@@ -1001,6 +1004,8 @@ void FPVGrower::SetAxialElongation(TArray<UPVGrowerPoint*> Sprouts, const FPVAxi
 
 		float SeedPScaleRatio = FMath::Lerp(1, Sprout->SeedInfo.PScaleRatio, AxialElongationLocal.SeedScaleEffect);
 
+		Sprout->NextAxialElongations.Empty();
+		
 		for (uint32 i=0; i < NumTriggered; i++)
 		{
 			int32 RandomSeedLocal = InRandomSeed + 2997 + Sprout->Bud.BudNumber + i;

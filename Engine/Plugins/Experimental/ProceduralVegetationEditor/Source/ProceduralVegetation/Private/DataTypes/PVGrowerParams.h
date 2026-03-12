@@ -52,7 +52,7 @@ struct FPVAxialParams
 	UPROPERTY(EditAnywhere , Category = "AxialElongation" , meta=(UIMin=0.0f, UIMax=1.0f))
 	float SeedScaleEffect = 1.0f;
 
-	UPROPERTY(EditAnywhere , Category = "AxialElongation" , meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY()
 	float GibberellicAcid = 0.0f;
 
 	UPROPERTY(EditAnywhere , Category = "Gibberellic Acid Controls" , meta=(UIMin=0.0f, UIMax=1.0f))
@@ -423,42 +423,45 @@ enum class EPVAbscissionMode : uint8
 };
 
 USTRUCT()
-struct FPVSenescenceParams
+struct FPVAgeSenescenceParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "Senescence" , meta=(UIMin=1, UIMax=50))
+	UPROPERTY(EditAnywhere , Category = "Age Senescence" , meta=(UIMin=1, UIMax=50))
+	int Threshold = 20;
+
+	UPROPERTY(EditAnywhere , Category = "Age Senescence")
+	EPVAbscissionMode Mode = EPVAbscissionMode::Kill;
+
+	UPROPERTY(EditAnywhere , Category = "Age Senescence" , meta=(UIMin=1, UIMax=50, EditCondition = "Mode == EPVAbscissionMode::Kill"))
 	int AbscissionMin = 1;
 
-	UPROPERTY(EditAnywhere , Category = "Senescence" , meta=(UIMin=1, UIMax=50))
+	UPROPERTY(EditAnywhere , Category = "Age Senescence" , meta=(UIMin=1, UIMax=50, EditCondition = "Mode == EPVAbscissionMode::Kill"))
 	int AbscissionMax = 5;
 
-	UPROPERTY(EditAnywhere , Category = "Senescence" , meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Age Senescence" , meta=(UIMin=0.0f, UIMax=1.0f, EditCondition = "Mode == EPVAbscissionMode::Degrade"))
+	float DegradationAmount = 0;
+
+	UPROPERTY(EditAnywhere , Category = "Age Senescence" , meta=(UIMin=0.0f, UIMax=1.0f))
 	float ScaleRetention = 0;
 };
 
 USTRUCT()
-struct FPVAgeSenescenceParams : public FPVSenescenceParams
+struct FPVLightSenescenceParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "Senescence" , meta=(UIMin=1, UIMax=50))
-	int Threshold = 20;
-
-	UPROPERTY(EditAnywhere , Category = "Senescence")
-	EPVAbscissionMode Mode = EPVAbscissionMode::Kill;
-
-	UPROPERTY(EditAnywhere , Category = "SenescenceSettings" , meta=(UIMin=0.0f, UIMax=1.0f))
-	float DegradationAmount = 0;
-};
-
-USTRUCT()
-struct FPVLightSenescenceParams : public FPVSenescenceParams
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere , Category = "Senescence" , meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Light Senescence" , meta=(UIMin=0.0f, UIMax=1.0f))
 	float Threshold = 0.33f;
+
+	UPROPERTY(EditAnywhere , Category = "Light Senescence" , meta=(UIMin=1, UIMax=50))
+	int AbscissionMin = 1;
+
+	UPROPERTY(EditAnywhere , Category = "Light Senescence" , meta=(UIMin=1, UIMax=50))
+	int AbscissionMax = 5;
+	
+	UPROPERTY(EditAnywhere , Category = "Light Senescence" , meta=(UIMin=0.0f, UIMax=1.0f))
+	float ScaleRetention = 0;
 };
 
 USTRUCT()
