@@ -2792,6 +2792,20 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugin(const TSharedRef<IPlug
 				}
 			}
 
+			EGameFeaturePluginState MaximumState = EGameFeaturePluginState::Active;
+			switch (BehaviorOptions.MaximumState)
+			{
+			case EGameFeatureTargetState::Installed:	MaximumState = EGameFeaturePluginState::Installed;	break;
+			case EGameFeatureTargetState::Registered:	MaximumState = EGameFeaturePluginState::Registered;	break;
+			case EGameFeatureTargetState::Loaded:		MaximumState = EGameFeaturePluginState::Loaded;		break;
+			case EGameFeatureTargetState::Active:		MaximumState = EGameFeaturePluginState::Active;		break;
+			}
+			// If this state machine already existed and was in a state the behavior options disallow, log an error
+			UE_CLOGFMT(bFoundExisting && StateMachine->StateProperties.CurrentState > MaximumState,
+				LogGameFeatures, Error, "Attempted to limit builtin GFP {PluginName} to state {MaximumState} but it was already in a higher state {CurrentState}",
+				Plugin->GetName(), MaximumState, StateMachine->StateProperties.CurrentState);
+			StateMachine->StateProperties.MaximumState = MaximumState;
+
 			EBuiltInAutoState InitialAutoState = (BehaviorOptions.AutoStateOverride != EBuiltInAutoState::Invalid) ? 
 				BehaviorOptions.AutoStateOverride : PluginDetails->BuiltInAutoState;
 			if (InitialAutoState < EBuiltInAutoState::Registered && IsRunningCookCommandlet())
@@ -2946,7 +2960,18 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginsInternal(TArray<TShare
 	}
 
 	const int32 NumPluginsToLoad = Plugins.Num();
-	UE_LOG(LogGameFeatures, Log, TEXT("Loading %i builtins. %s"), NumPluginsToLoad, AmortizeRate > 0 ? TEXT("Amortized") : TEXT("Not Amortized"));
+	UE_LOGFMT(LogGameFeatures, Log, "Loading {Num} BuiltIn GameFeaturePlugins. {Amortized}. {Plugins}.",
+		NumPluginsToLoad,
+		AmortizeRate > 0 ? TEXT("Amortized") : TEXT("Not Amortized"),
+		[&Plugins]()
+		{
+			TArray<FString> Names;
+			for (const TSharedRef<IPlugin>& Plugin : Plugins)
+			{
+				Names.Add(Plugin->GetName());
+			}
+			return Names;
+		}());
 
 	// Sort the plugins so we can more accurately track how long it takes to load rather than have inconsistent dependency timings.
 	TArray<TSharedRef<IPlugin>> Dependencies;
@@ -4296,8 +4321,20 @@ void UGameFeaturesSubsystem::ChangeGameFeatureDestination(UGameFeaturePluginStat
 	ChangeGameFeatureDestination(Machine, FGameFeatureProtocolOptions(), StateRange, CompleteDelegate);
 }
 
-void UGameFeaturesSubsystem::ChangeGameFeatureDestination(UGameFeaturePluginStateMachine* Machine, const FGameFeatureProtocolOptions& InProtocolOptions, const FGameFeaturePluginStateRange& StateRange, FGameFeaturePluginChangeStateComplete CompleteDelegate)
+void UGameFeaturesSubsystem::ChangeGameFeatureDestination(UGameFeaturePluginStateMachine* Machine, const FGameFeatureProtocolOptions& InProtocolOptions, const FGameFeaturePluginStateRange& InStateRange, FGameFeaturePluginChangeStateComplete CompleteDelegate)
 {
+	// Limit destination to allowed maximum. If requested minimum is beyond that we fail, if requested maximum is beyond it we simply clamp.
+	if (InStateRange.MinState > Machine->StateProperties.MaximumState)
+	{
+		UE_LOGFMT(LogGameFeatures, Warning, "Ignoring request to change game feature {PluginName} destination to {DestinationRange} because maximum state is {MaximumState}",
+			GetGameFeatureName(Machine), InStateRange, Machine->StateProperties.MaximumState);
+		CompleteDelegate.ExecuteIfBound(UE::GameFeatures::FResult(MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::UnreachableState)));
+		return;
+	}
+
+	FGameFeaturePluginStateRange StateRange{ InStateRange.MinState, FMath::Min(Machine->StateProperties.MaximumState, InStateRange.MaxState)};
+	UE_CLOGFMT(StateRange != InStateRange, LogGameFeatures, Log, "Limited state transition for GFP {Name} to maximum state {MaximumState}", GetGameFeatureName(Machine), Machine->StateProperties.MaximumState);
+
 	const bool bSetDestination = SetDestination(Machine, StateRange,
 		FGameFeatureStateTransitionComplete::CreateUObject(this, &ThisClass::ChangeGameFeatureTargetStateComplete, CompleteDelegate));
 
@@ -4425,6 +4462,7 @@ bool UGameFeaturesSubsystem::FindOrCreatePluginDependencyStateMachines(const FSt
 			// Dependency may not be a GFP and so will have an empty URL but not have an error
 			if (DependencyURL.IsEmpty())
 			{
+				UE_LOGFMT(LogGameFeatures, Verbose, "Skipping dependency {DependencyName} of plugin {Plugin} as it is not a GFP/has no URL", PluginDependency.PluginName, InStateProperties.PluginName);
 				continue;
 			}
 

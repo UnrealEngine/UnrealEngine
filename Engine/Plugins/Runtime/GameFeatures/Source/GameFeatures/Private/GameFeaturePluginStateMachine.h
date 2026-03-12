@@ -311,6 +311,9 @@ inline bool operator>(const FGameFeaturePluginStateRange& StateRange, EGameFeatu
 	return StateRange.MinState > State;
 }
 
+void SerializeForLog(FCbWriter& Writer, FGameFeaturePluginStateRange InRange);
+
+
 struct FInstallBundlePluginProtocolMetaData
 {
 	FInstallBundlePluginProtocolMetaData() = default;
@@ -357,6 +360,11 @@ struct FGameFeaturePluginStateMachineProperties
 
 	/** Current state of the state machine. Should not be modified by states themselves, only by UpdateStateMachine or FStateMachineExecutor */
 	EGameFeaturePluginState CurrentState = EGameFeaturePluginState::Uninitialized;
+
+	/** Maximum allowed state for this plugin to reach.
+	 * e.g. some plugins may only be allowed to reach Registered in the editor for their assets to be worked on, but they cannot be activated in PIE. 
+	 */
+	EGameFeaturePluginState MaximumState = EGameFeaturePluginState::Active;
 	
 	/** Whether this GFP is in the queue in FStateMachineExecutor */
 	bool bQueuedForUpdate = false;

@@ -30,6 +30,7 @@
 #include "Misc/EnumRange.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/WildcardString.h"
 #include "Algo/Accumulate.h"
@@ -771,6 +772,16 @@ namespace UE::GameFeatures
 	};
 }
 
+void SerializeForLog(FCbWriter& Writer, FGameFeaturePluginStateRange InRange)
+{
+	Writer.BeginObject();
+	Writer.AddString(ANSITEXTVIEW("$type"), ANSITEXTVIEW("GameFeaturePluginStateRange"));
+	Writer.AddString(ANSITEXTVIEW("$format"), ANSITEXTVIEW("({MinState}, {MaxState})"));
+	Writer << ANSITEXTVIEW("MinState") << InRange.MinState;
+	Writer << ANSITEXTVIEW("MaxState") <<  InRange.MaxState;
+	Writer.EndObject();
+}
+
 void FGameFeaturePluginStateStatus::SetTransition(EGameFeaturePluginState InTransitionToState)
 {
 	TransitionToState = InTransitionToState;
@@ -1051,7 +1062,16 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 
 			bRequestedDependencies = true;
 
-			UE_CLOG(Dependencies.Num() > 0, LogGameFeatures, Verbose, TEXT("Found %i dependencies for %s"), Dependencies.Num(), *StateProperties.PluginName);
+			UE_CLOGFMT(Dependencies.Num() > 0, LogGameFeatures, Verbose, "Found {Count} dependencies for {PluginName} : {Dependencies}", 
+				Dependencies.Num(), StateProperties.PluginName,
+				[&](){
+					TArray<FString> DependencyNames;
+					for (UGameFeaturePluginStateMachine* SM : Dependencies)
+					{
+						DependencyNames.Add(SM->StateProperties.PluginName);
+					}
+					return DependencyNames;
+				}());
 
 			const bool bAllowAsyncLoading = AllowAsyncLoading();
 			RemainingDependencies.Reserve(Dependencies.Num());
@@ -4474,15 +4494,43 @@ bool UGameFeaturesSubsystem::SetDestination(UGameFeaturePluginStateMachine* This
 	bool bDestinationSet = false;
 	bool bDestinationChanged = false;
 
+#if !UE_BUILD_SHIPPING
+	ON_SCOPE_EXIT
+	{
+		if (bDestinationChanged && GetPluginDebugStateEnabled(GetPluginURL(This)))
+		{
+			PLATFORM_BREAK();
+		}
+	};
+#endif
+
+
 	if (!InDestination.IsValid())
 	{
 		// Invalid range
+		return false;
 	}
 	else if (This->StateProperties.CurrentState == EGameFeaturePluginState::Terminal && !InDestination.Contains(EGameFeaturePluginState::Terminal))
 	{
-		// Can't tranistion away from terminal state
+		// Can't transition away from terminal state
+		return false;
 	}
-	else if (!IsRunning(This))
+
+	// Limit destination to allowed maximum. If requested minimum is beyond that we fail, if requested maximum is beyond it we simply clamp.
+	if (InDestination.MinState > This->StateProperties.MaximumState)
+	{
+		UE_LOGFMT(LogGameFeatures, Warning, "Ignoring request to change game feature destination to {DestinationRange} because maximum state is {MaximumState}",
+			InDestination, This->StateProperties.MaximumState);
+		return false;
+	}
+
+	if (InDestination.MaxState > This->StateProperties.MaximumState)
+	{
+		InDestination.MaxState = This->StateProperties.MaximumState;
+		UE_LOGFMT(LogGameFeatures, Log, "Limited state transition for GFP {Name} to maximum state {MaximumState}", GetGameFeatureName(This), This->StateProperties.MaximumState);
+	}
+
+	if (!IsRunning(This))
 	{
 		// Not running so any new range is acceptable
 
@@ -4586,13 +4634,6 @@ bool UGameFeaturesSubsystem::SetDestination(UGameFeaturePluginStateMachine* This
 	{
 		// The requested state range is completely outside the the current state range so reject the request
 	}
-
-#if !UE_BUILD_SHIPPING
-	if (bDestinationChanged && GetPluginDebugStateEnabled(GetPluginURL(This)))
-	{
-		PLATFORM_BREAK();
-	}
-#endif
 
 	return bDestinationSet;
 }

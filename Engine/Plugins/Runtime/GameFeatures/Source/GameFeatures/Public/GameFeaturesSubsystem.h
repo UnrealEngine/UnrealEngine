@@ -305,6 +305,9 @@ struct FBuiltInGameFeaturePluginBehaviorOptions
 {
 	EBuiltInAutoState AutoStateOverride = EBuiltInAutoState::Invalid;
 
+	/** Maximum state this plugin is allowed to reach */
+	EGameFeatureTargetState MaximumState = EGameFeatureTargetState::Active;
+
 	/** Force this GFP to load synchronously even if async loading is allowed */
 	bool bForceSyncLoading = false;
 
