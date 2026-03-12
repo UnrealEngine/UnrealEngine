@@ -13,12 +13,6 @@ class FWorldPartitionActorDesc;
 
 struct FActorDescContainerInitParams
 {
-	UE_DEPRECATED(5.4, "Use constructor with no UWorld param instead")
-	FActorDescContainerInitParams(UWorld* InWorld, FName InPackageName)
-		: PackageName(InPackageName)
-		, ContainerName(InPackageName.ToString())
-	{}
-
 	FActorDescContainerInitParams(FName InPackageName)
 		: PackageName(InPackageName)
 		, ContainerName(InPackageName.ToString())

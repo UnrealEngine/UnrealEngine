@@ -3,11 +3,12 @@
 
 #if WITH_EDITOR
 #include "CoreMinimal.h"
+#include "Misc/Guid.h"
 #include "Templates/OverrideVoidReturnInvoker.h"
-#include "WorldPartition/WorldPartitionActorDescView.h"
+#include "WorldPartition/WorldPartitionActorDesc.h"
 
 template <class Type>
-class TActorDescViewMap
+class UE_DEPRECATED(5.8, "This class is not used anymore") TActorDescViewMap
 {
 	friend class FWorldPartitionStreamingGenerator;
 

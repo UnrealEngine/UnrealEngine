@@ -301,15 +301,6 @@ public:
 		FTransform Transform = FTransform::Identity;
 		EContainerClusterMode ClusterMode;
 		TMap<FActorContainerID, TSet<FGuid>> FilteredActors;
-
-		UE_DEPRECATED(5.4, "Use FLoadedContainerInstance instead")
-		ULevel* LoadedLevel = nullptr;
-
-		UE_DEPRECATED(5.4, "Use FLoadedContainerInstance instead")
-		bool bSupportsPartialEditorLoading = false;
-
-		UE_DEPRECATED(5.4, "Use ContainerInstance instead")
-		const UActorDescContainer* Container = nullptr;
 	};
 
 	virtual ~FWorldPartitionActorDesc() = default;
@@ -391,103 +382,10 @@ public:
 	{
 		return GetTypeHash(Key.Guid);
 	}
-
+	
 	//~ Begin Deprecation
 	UE_DEPRECATED(5.1, "SetIsSpatiallyLoadedRaw is deprecated and should not be used.")
 	inline void SetIsSpatiallyLoadedRaw(bool bNewIsSpatiallyLoaded) { bIsSpatiallyLoaded = bNewIsSpatiallyLoaded; }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.2, "GetOrigin is deprecated.")
-	inline FVector GetOrigin() const { return GetBounds().GetCenter(); }
-
-	UE_DEPRECATED(5.2, "GetBounds is deprecated, GetEditorBounds or GetRuntimeBounds should be used instead.")
-	FBox GetBounds() const { return GetEditorBounds(); }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.2, "ShouldValidateRuntimeGrid is deprecated and should not be used")
-	virtual bool ShouldValidateRuntimeGrid() const { return true; }
-
-	UE_DEPRECATED(5.3, "GetLevelPackage is deprecated use GetChildContainerPackage instead")
-	virtual FName GetLevelPackage() const { return GetChildContainerPackage(); }
-
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance::HasResolvedDataLayerInstanceNames")
-	inline bool HasResolvedDataLayerInstanceNames() const { return false; }
-
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance::GetDataLayerInstanceNames")
-	TArray<FName> GetDataLayerInstanceNames() const { return TArray<FName>(); }
-
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance::SetDataLayerInstanceNames")
-	inline void SetDataLayerInstanceNames(const TArray<FName>& InDataLayerInstanceNames) { }
-
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance::IsRuntimeRelevant instead")
-	virtual bool IsRuntimeRelevant(const FActorContainerID& InContainerID) const { return false; }
-		
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance::IsEditorRelevant instead")
-	virtual bool IsEditorRelevant() const { return false; }
-		
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::GetUnloadedReason")
-	FText GetUnloadedReason() const { return FText(); }
-
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::SetUnloadedReason")
-	void SetUnloadedReason(FText* InUnloadedReason) { }
-
-	UE_DEPRECATED(5.4, "Use IsChildContainerInstance instead")
-	virtual bool IsContainerInstance() const { return false; }
-
-	UE_DEPRECATED(5.4, "Use GetChildContainerPackage instead")
-	virtual FName GetContainerPackage() const { return NAME_None; }
-
-	UE_DEPRECATED(5.4, "Use GetChildContainerFilterType instead")
-	virtual EWorldPartitionActorFilterType GetContainerFilterType() const { return EWorldPartitionActorFilterType::None; }
-
-	UE_DEPRECATED(5.4, "Use GetChildContainerFilter instead")
-	virtual const FWorldPartitionActorFilter* GetContainerFilter() const { return nullptr; }
-
-	UE_DEPRECATED(5.4, "Use GetChildContainerInstance instead")
-	virtual bool GetContainerInstance(FContainerInstance& OutContainerInstance) const { return false; }
-
-	UE_DEPRECATED(5.4, "Use SetContainer without World param")
-	virtual void SetContainer(UActorDescContainer* InContainer, UWorld* InWorldContext)	{ }
-
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::IsLoaded")
-	bool IsLoaded(bool bEvenIfPendingKill=false) const { return false; }
-	
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::GetActor")
-	AActor* GetActor(bool bEvenIfPendingKill=true, bool bEvenIfUnreachable=false) const { return nullptr; }
-
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::GetActor")
-	TWeakObjectPtr<AActor>* GetActorPtr(bool bEvenIfPendingKill = true, bool bEvenIfUnreachable = false) const { return nullptr; }
-
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::Load")
-	AActor* Load() const { return nullptr;}
-
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::Unload")
-	virtual void Unload() {}
-
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance")
-	void TransformInstance(const FString& From, const FString& To) {}
-
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version instead")
-	virtual void CheckForErrors(IStreamingGenerationErrorHandler* ErrorHandler) const {}
-
-protected:
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::IncSoftRefCount")
-	inline uint32 IncSoftRefCount() const { return 0; }
-
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::DecSoftRefCount")
-	inline uint32 DecSoftRefCount() const { return 0; }
-	
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::IncHardRefCount")
-	inline uint32 IncHardRefCount() const { return 0;}
-	
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::DecHardRefCount")
-	inline uint32 DecHardRefCount() const { return 0;}
-	
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::GetSoftRefCount")
-	inline uint32 GetSoftRefCount() const { return 0; }
-	
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::GetHardRefCount")
-	inline uint32 GetHardRefCount() const { return 0; }
 	//~ End Deprecation
 	
 public:

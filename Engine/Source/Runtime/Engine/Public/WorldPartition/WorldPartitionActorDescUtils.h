@@ -72,11 +72,9 @@ struct FWorldPartitionActorDescUtils
 	/**
 	 * Appends the actor's actor descriptor data into the provided asset registry tags.
 	 * @param InActor		The actor that will append its actor descriptor.
-	 * @param OutTags		Output tags to output into.
+	 * @param Context		Context to output into.
 	 */
 	static ENGINE_API void AppendAssetDataTagsFromActor(const AActor* InActor, FAssetRegistryTagsContext Context);
-	UE_DEPRECATED(5.4, "Call the version that takes FAssetRegistryTagsContext instead.")
-	static ENGINE_API void AppendAssetDataTagsFromActor(const AActor* InActor, TArray<UObject::FAssetRegistryTag>& OutTags);
 
 	/** 
 	 * Return the actor descriptor data.
@@ -115,12 +113,6 @@ struct FWorldPartitionActorDescUtils
 	 * @param InActorDescInstance	Actor descriptor instance that will get its actor pointer updated.
 	 */
 	static ENGINE_API void ReplaceActorDescriptorPointerFromActor(const AActor* InOldActor, AActor* InNewActor, FWorldPartitionActorDescInstance* InActorDescInstance);
-
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version instead")
-	static void ReplaceActorDescriptorPointerFromActor(const AActor* InOldActor, AActor* InNewActor, FWorldPartitionActorDesc* InActorDesc) {}
-
-	UE_DEPRECATED(5.3, "Use FWorldPartitionHelpers::FixupRedirectedAssetPath instead")
-	static ENGINE_API bool FixupRedirectedAssetPath(FName& InOutAssetPath);
 
 	static ENGINE_API UClass* GetNativeClassFromClassName(FName InClassName);
 };
