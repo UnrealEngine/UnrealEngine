@@ -662,6 +662,8 @@ $ UBASentryUrl : Sentry URL to send box data to. Optional.
 
 $ AgentPlatform : Set which platform the agents requested should have. If not set, default will be host platform
 
+$ VerboseAuthLogging : When true, enables verbose OIDC auth logging for diagnostics
+
 ### XGE
 
 $ bAllowOverVpn : When set to false, XGE will not be enabled when running connected to the coordinator over VPN. Configure VPN-assigned subnets via the VpnSubnets parameter.
