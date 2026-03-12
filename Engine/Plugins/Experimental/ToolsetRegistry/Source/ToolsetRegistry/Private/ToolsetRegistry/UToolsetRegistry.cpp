@@ -62,8 +62,7 @@ void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> In
 		return;
 	}
 
-	if (auto ToolsetRegistrySubsystem =
-			UToolsetRegistrySubsystem::Get(TEXT("UnregisterToolsetClass"));
+	if (auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get();
 		ToolsetRegistrySubsystem.HasValue())
 	{
 		FString ToolsetName =
