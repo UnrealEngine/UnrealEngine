@@ -107179,6 +107179,7 @@
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/tests/toolsets/core/test_material.py" Hash="7a2820bb157b55fc9e006b0f3b30e944d7c6892b" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/tests/toolsets/core/test_material_instance.py" Hash="59ce7417c8a63bd273618ac9cb9a1c0a0960fede" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/tests/toolsets/core/test_object.py" Hash="1e92c688d8cd43810fc6f1bb0c0de53aa2abc4f7" />
+    <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/tests/toolsets/core/test_primitive.py" Hash="66647a4b80f084d0accd03694fed546622f91329" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/tests/toolsets/core/test_programmatic.py" Hash="d81cdfc833a29999620f6d2d2dbf03d7d54a97ad" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/tests/toolsets/core/test_scene.py" Hash="71e31b5109fcd597842fa43e4aef17c37b1cccbb" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/tests/toolsets/core/test_static_mesh.py" Hash="b73f8176106b7d069c08299df16034f045379088" />
@@ -107187,7 +107188,7 @@
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/tests/wrap_tool_call.py" Hash="2628a8c82ff6e86a622a67fa39da0428be660491" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/tool_call.py" Hash="b76d4d356803da532d77ef635d8dfad472a55321" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/__init__.py" Hash="6110e9821effc6b81e591d90960cc41fb02c4998" />
-    <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/core/__init__.py" Hash="97419fd849f7fa0700fac08e58f452a66a75769e" />
+    <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/core/__init__.py" Hash="4d05e0b843a1f258db2f2142e5d353138fef22cb" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/core/actor.py" Hash="ce993fcfa190a68e151f449bb94049ba870e5b76" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/core/asset.py" Hash="c837a974b0a9b5f232f99d34a618f9f54ecfa16f" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/core/blueprint.py" Hash="4f7886c27dda142ded81d19a91c43cd52418663d" />
@@ -107197,8 +107198,9 @@
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/core/material.py" Hash="22ac3de37146a748bcd1511f2e784c580c7601e0" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/core/material_instance.py" Hash="047353e9160e4c4d0946d39481af2a22f1337da0" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/core/object.py" Hash="6c241ec0d70f522aa0dfc0880f64b61149d50fd2" />
+    <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/core/primitive.py" Hash="438f5420d830e4adb08d07e07f8181d3ad0645c7" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/core/programmatic.py" Hash="0701f26d5cf26a2c09677a1ae7e4a48861bd0e21" />
-    <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/core/scene.py" Hash="118913f80517784cfad1bc86cfef28ba15ad8565" />
+    <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/core/scene.py" Hash="79a38d5463713a18ec0cf71540933aaac5633593" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/core/static_mesh.py" Hash="dc84eb7d038bcdc85e5e4780ceacc7a02cb432f9" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/core/texture.py" Hash="ecf5715230dbc730eb58b809d11734aa00e80690" />
     <File Name="Engine/Plugins/Experimental/ToolsetRegistry/Content/Python/toolset_registry/toolsets/core/transform.py" Hash="eddc5e3048cb81285f0ef7a783e57b5ed2682263" />
@@ -154366,7 +154368,6 @@
     <Blob Hash="1185345dfa757c1f50afe6f6ceb01ca3d6218c3f" Size="631" PackHash="2400e45549042dc9b299d098843c00742b67e4ce" PackOffset="1949102" />
     <Blob Hash="11868e1766c4611f2ffeb51fb90a3be48efe9e60" Size="12608" PackHash="44fa99ff4dbcd308257fbc1e454528b54605e540" PackOffset="1564630" />
     <Blob Hash="1188730c34f2588ccd335f98ad2dea84f1e4b64e" Size="21880" PackHash="87f9081b839dd50b50677f943504b49c75f21983" PackOffset="526460" />
-    <Blob Hash="118913f80517784cfad1bc86cfef28ba15ad8565" Size="21634" PackHash="ffa9919d31f8f51af58b7e861ac4cf3bb2ee8f7e" PackOffset="14525" />
     <Blob Hash="118951664a6b7faf141b9412918afdb732c3a66f" Size="256" PackHash="a384e7cc0c6a025e3d3659d4449987914e225459" PackOffset="371979" />
     <Blob Hash="1189cdea352b18817673ee31c40cacaade472c81" Size="3804" PackHash="2546407d61261b69f5766ff057ac374b3c6f6b2a" PackOffset="2090384" />
     <Blob Hash="118a82f82eebb7d4d8daa8b2b183483c6ad2b8f1" Size="46352" PackHash="b2314a2c50bcaea29d7d4b7084592bd261a634c9" PackOffset="991664" />
@@ -172281,6 +172282,7 @@
     <Blob Hash="438b6a00b58ae8a33ed6fe033de30a4c3e2f0523" Size="260624" PackHash="978e4e7976c5ad13882e32e6172c661967b0f86a" PackOffset="648080" />
     <Blob Hash="438cb34fe7898f93c9c52dece789a1e6e9c30871" Size="3778" PackHash="0249f17c019ad4b339bd57653755da921da17763" PackOffset="1658857" />
     <Blob Hash="438cbe022299f942fa1fdd96ed7a16cd8346489a" Size="298760" PackHash="ece3065cf6e5e4e85d0f794f3efe985776059a38" PackOffset="287504" />
+    <Blob Hash="438f5420d830e4adb08d07e07f8181d3ad0645c7" Size="4969" PackHash="62632160191d7b4f5f8cd2eb1f5bc83cefa6c615" PackOffset="5977" />
     <Blob Hash="4391e3d3e01c6203f6adc7304c6a78b570316872" Size="7934" PackHash="3fec5a782d6306669fffb0f0e1705a3e77719bd5" PackOffset="800795" />
     <Blob Hash="4392405177c707d872ce80f8d17e0141e3b70271" Size="1591" PackHash="580d18257611b4389738f0cd68956902016f6a75" PackOffset="230417" />
     <Blob Hash="4392568fdb7f5e5ab84310c2b9a4f74d35f0fc62" Size="35258" PackHash="4d949c48d23f1f7e7620e0179e1fd360f2efc6e9" PackOffset="1044028" />
@@ -175722,6 +175724,7 @@
     <Blob Hash="4d031cd01d99298129862e643d7d898f33e6def0" Size="7327" PackHash="ab3d993f79975671cc4d365c43c1ad5a27c71c15" PackOffset="7318" />
     <Blob Hash="4d03928543e53b8669197fe0bb07b19155573f5b" Size="272656" PackHash="08bda4491904eae5ffd510e1a70aa11ad33394ee" PackOffset="1759352" />
     <Blob Hash="4d04c1da4951230684b8197641be2cbcd1bbbf71" Size="2484" PackHash="87f9081b839dd50b50677f943504b49c75f21983" PackOffset="569244" />
+    <Blob Hash="4d05e0b843a1f258db2f2142e5d353138fef22cb" Size="1479" PackHash="62632160191d7b4f5f8cd2eb1f5bc83cefa6c615" PackOffset="4498" />
     <Blob Hash="4d067a461625d42ecc2aeb4e1d6db4b27f5a4542" Size="23314" PackHash="80c2b29799dc5373dcc3ed0c2f56d2e39cc9bf80" PackOffset="916724" />
     <Blob Hash="4d06ce8aa9b2cd566562e5829083841934548fcb" Size="1580" PackHash="c96aa92732df270332fe275731b594ed94ccd957" PackOffset="1047548" />
     <Blob Hash="4d0779a2ca8aa2115f1b443d9adda9337903ff92" Size="1005" PackHash="61e2129a73fd7736ad1679a7b9817028dea3c8ca" PackOffset="1928487" />
@@ -184809,6 +184812,7 @@
     <Blob Hash="6660cfde6af13b67a026109be9c291b6269ec008" Size="9229" PackHash="a59a07b4baff35e7e3f4b6b062c843b014be71cb" PackOffset="423744" />
     <Blob Hash="6661de7f9ec28967ac69d2fe41f59b3c5167c181" Size="7358" PackHash="eb9008b94edcf43877a73a16bcab3a1aa5b5f5dc" PackOffset="1835341" />
     <Blob Hash="6664265a76ffa19e5f5fa6a9bbea260834d153ac" Size="2930" PackHash="b7ee497b6ae8ccf2502100c8378309985d43ed1b" PackOffset="1745" />
+    <Blob Hash="66647a4b80f084d0accd03694fed546622f91329" Size="4490" PackHash="62632160191d7b4f5f8cd2eb1f5bc83cefa6c615" PackOffset="8" />
     <Blob Hash="6664a677e74b934bd1bf4c7f58cea2c6b72fddea" Size="18480" PackHash="3e0bb21e2a80c6ecae21a1c62330e655e64dbc2c" PackOffset="995648" />
     <Blob Hash="6664c41ac30cfa3fa0dc6503d538af473d53418a" Size="7576" PackHash="3b2acf18a573189ae22ca52f01fd59c3f1f95dbd" PackOffset="622193" />
     <Blob Hash="666532ff4f0765af638411d7ad1094f303131313" Size="16136" PackHash="0b11f2228ece0ca03d61f756ee78582b0fa40d2b" PackOffset="1320776" />
@@ -191839,6 +191843,7 @@
     <Blob Hash="79a0aa6843bd5dc9898b97ce43e4f0bf348eba8b" Size="1171" PackHash="b82dede9842ce814fdf1bc109f359aad41fdaa7e" PackOffset="1126205" />
     <Blob Hash="79a1dff1b67bc5ae76e853bf67528ec93a8648a4" Size="73182" PackHash="f29419bac5e0658f29a8574c2f69cef8dc2822a3" PackOffset="567701" />
     <Blob Hash="79a331d17e096c26294dc38b557af0e32892e35f" Size="40712" PackHash="eb427c27ae0c23a97eb05451ade2d2b0890605b3" PackOffset="907432" />
+    <Blob Hash="79a38d5463713a18ec0cf71540933aaac5633593" Size="16416" PackHash="62632160191d7b4f5f8cd2eb1f5bc83cefa6c615" PackOffset="10946" />
     <Blob Hash="79a51206b50b19ba22505df5d1150e49ea3d2fad" Size="39918" PackHash="9cd3459d4ee6218289e28d0b1f64e5db59c7d794" PackOffset="8" />
     <Blob Hash="79a55c08545b2a10c2f7b3d771690c9db189f852" Size="30310000" PackHash="21e46a50797ddb3ce4aa67cd17280999cb0ee279" PackOffset="8" />
     <Blob Hash="79a5de34673f1af0b0277a8c2d3cabbcbaf9d847" Size="30802" PackHash="abb49097013de9073bc6e9586b95ca3ae74646c5" PackOffset="1837797" />
@@ -202509,7 +202514,6 @@
     <Blob Hash="973df40d0464bce10eb5991806d9990b65ab0f82" Size="1219" PackHash="5de66bb7c2516ca89b472980b0a58ed9e0bfae1b" PackOffset="786963" />
     <Blob Hash="973eb59c41e2455b403dfb05d14574a06f4b972e" Size="1872" PackHash="b82dede9842ce814fdf1bc109f359aad41fdaa7e" PackOffset="727638" />
     <Blob Hash="973f1786f7a1e823ca89185192485dce91ac81d4" Size="7654" PackHash="756780d7aaf03c78b9d2aab46815727141752d5f" PackOffset="120062" />
-    <Blob Hash="97419fd849f7fa0700fac08e58f452a66a75769e" Size="1396" PackHash="2acb1571327b5eff6bf1c261b956535a10b8bb9b" PackOffset="6362" />
     <Blob Hash="9741dc6b337dacfb5596b3ab1c9994cc44bd572f" Size="104720" PackHash="6a51e2073d49e9b76d850fc7813f8f58ee628480" PackOffset="1740352" />
     <Blob Hash="9741df65390b3e7e70e15a5cd77c58387929c2d2" Size="3128" PackHash="16e421c9204b08586edd8de93b93b19fb10644ea" PackOffset="1555372" />
     <Blob Hash="9742e01eaa069461079e75a3fa5729f7cca2b270" Size="17941" PackHash="cea6bc5a47170491ecff7ca6a631e842c5fc7874" PackOffset="19946" />
@@ -245441,6 +245445,7 @@
     <Pack Hash="62571d95283aca6ffd4328aa0792ffea25263a0e" Size="2092304" CompressedSize="623482" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="6258a9bfcbf698682c543611ad07181c28a5e2a8" Size="1926256" CompressedSize="1064538" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="625aa3f1fa739d8cf743255551375c75053fa2ca" Size="8571" CompressedSize="3015" RemotePath="UnrealEngine-38389921" />
+    <Pack Hash="62632160191d7b4f5f8cd2eb1f5bc83cefa6c615" Size="27362" CompressedSize="5626" RemotePath="UnrealEngine-51691921" />
     <Pack Hash="62644a5982a92aa09e555034b4fe7f5c6acc7a0d" Size="18577688" CompressedSize="6672911" RemotePath="UnrealEngine-48322403" />
     <Pack Hash="62687621740d10a5fa5b52e6b54868f1d27620b4" Size="1689754" CompressedSize="1581618" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="626cd640ca6117aaf135adfa80b206651f478e35" Size="21005" CompressedSize="3823" RemotePath="UnrealEngine-25328963" />
