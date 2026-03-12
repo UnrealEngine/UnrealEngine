@@ -53,8 +53,20 @@ namespace UE::UAF
 		// Returns a reference collector for anim nodes that need exposure to GC
 		[[nodiscard]] FUAFAnimNodeReferenceCollector& GetGCReferences();
 
-		// Returns how much time should the update pass advance by
+		// Returns how much time should the update pass advance by factoring in the current play rate scaling
 		[[nodiscard]] float GetDeltaTime() const;
+
+		// Returns how much time should the update pass advance by
+		[[nodiscard]] float GetUpdateDeltaTime() const;
+
+		// Returns the currently applied play rate when computing the delta time
+		[[nodiscard]] float GetPlayRate() const;
+
+		// Pushes a new play rate scale on top of the stack
+		void PushPlayRate(float PlayRate);
+
+		// Pops the most recent play rate scale from the top of the stack
+		void PopPlayRate();
 
 #if DO_CHECK
 		// Debug counter used to enforce invariants
@@ -69,11 +81,21 @@ namespace UE::UAF
 		UObject* HostObject = nullptr;
 		FUAFAssetInstance* VariablesOwner = nullptr;
 
+		// A stack of previous play rates
+		TArray<float> PreviousPlayRateStack;
+
+		// The currently active play rate
+		float CurrentPlayRate = 1.0f;
+
+		// The delta time as currently scaled by the play rate
+		float DeltaTime = 0.0f;
+
+		// The unscaled delta time used by the update pass
+		float UpdateDeltaTime = 0.0f;
+
 		FUAFAnimNodeReferenceCollector& GCReferences;
 
 		TArray<FUAFAnimNode*> NodesPendingDestruction;
-
-		float DeltaTime = 0.0f;
 
 #if DO_CHECK
 		// Debug counter used to enforce invariants
@@ -167,6 +189,16 @@ namespace UE::UAF
 	inline float FUAFAnimGraphUpdateContext::GetDeltaTime() const
 	{
 		return DeltaTime;
+	}
+
+	inline float FUAFAnimGraphUpdateContext::GetUpdateDeltaTime() const
+	{
+		return UpdateDeltaTime;
+	}
+
+	inline float FUAFAnimGraphUpdateContext::GetPlayRate() const
+	{
+		return CurrentPlayRate;
 	}
 
 #if DO_CHECK

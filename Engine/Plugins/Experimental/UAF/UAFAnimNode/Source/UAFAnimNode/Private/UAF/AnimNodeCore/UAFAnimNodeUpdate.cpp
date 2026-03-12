@@ -65,8 +65,9 @@ namespace UE::UAF
 		: PreviousContext(Private::GCurrentUpdateContext)
 		, HostObject(InHostObject)
 		, VariablesOwner(InVariablesOwner)
-		, GCReferences(InGCReferences)
 		, DeltaTime(InDeltaTime)
+		, UpdateDeltaTime(InDeltaTime)
+		, GCReferences(InGCReferences)
 	{
 		Private::GCurrentUpdateContext = this;
 
@@ -83,6 +84,8 @@ namespace UE::UAF
 
 	FUAFAnimGraphUpdateContext::~FUAFAnimGraphUpdateContext()
 	{
+		checkf(PreviousPlayRateStack.IsEmpty(), TEXT("A play rate was pushed and not popped."));
+
 		// Destroy any nodes that are pending destruction
 		// Note that this may queue up more nodes for destruction to avoid recursion
 		while (!NodesPendingDestruction.IsEmpty())
@@ -102,6 +105,29 @@ namespace UE::UAF
 	FUAFAnimGraphUpdateContext* FUAFAnimGraphUpdateContext::GetCurrentFromTLS()
 	{
 		return Private::GCurrentUpdateContext;
+	}
+
+	void FUAFAnimGraphUpdateContext::PushPlayRate(float PlayRate)
+	{
+		// Save our current play rate
+		PreviousPlayRateStack.Push(CurrentPlayRate);
+
+		// Combine the current play rate with the new one
+		CurrentPlayRate *= PlayRate;
+
+		// Update our delta time based on the new play rate
+		DeltaTime = UpdateDeltaTime * CurrentPlayRate;
+	}
+
+	void FUAFAnimGraphUpdateContext::PopPlayRate()
+	{
+		checkf(!PreviousPlayRateStack.IsEmpty(), TEXT("Attempting to pop a play rate when none was pushed."));
+
+		// Restore our previous play rate
+		CurrentPlayRate = PreviousPlayRateStack.Pop(EAllowShrinking::No);
+
+		// Update our delta time based on the new play rate
+		DeltaTime = UpdateDeltaTime * CurrentPlayRate;
 	}
 
 	void FUAFAnimGraphUpdateContext::QueueForDestruction(FUAFAnimNode* AnimNode)

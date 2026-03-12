@@ -1,0 +1,45 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNode.h"
+
+#include "UAFScalePlayRate.generated.h"
+
+#define UE_API UAFANIMNODE_API
+
+namespace UE::UAF
+{
+	// Anim node shared data for scaling the play rate of a child
+	USTRUCT(DisplayName = "Scale Play Rate")
+	struct FUAFScalePlayRateData : public FUAFAnimNodeData
+	{
+		GENERATED_BODY()
+
+		UPROPERTY(EditAnywhere, Category = "Data")
+		TInstancedStruct<FUAFAnimNodeData> Child;
+
+		UPROPERTY(EditAnywhere, Category = "Data")
+		float PlayRateMultiplier = 1.0f;
+
+		// FUAFAnimNodeData impl
+		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+	};
+
+	// Anim node instance for scaling the play rate of a child
+	struct FUAFScalePlayRate : public FUAFAnimNode
+	{
+		UE_API FUAFScalePlayRate(FUAFAnimGraphUpdateContext& Context, const FUAFScalePlayRateData& InData);
+
+		// FUAFAnimNode impl
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
+
+	private:
+		float PlayRateMultiplier = 1.0f;
+	};
+}
+
+#undef UE_API
