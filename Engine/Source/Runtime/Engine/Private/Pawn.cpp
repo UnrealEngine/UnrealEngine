@@ -22,6 +22,7 @@
 #include "DisplayDebugHelpers.h"
 #include "Engine/InputDelegateBinding.h"
 #include "Interfaces/NetworkPredictionInterface.h"
+#include "Interfaces/MovementBaseInterface.h"
 #include "GameFramework/PlayerState.h"
 #include "Components/PawnNoiseEmitterComponent.h"
 #include "GameFramework/GameNetworkManager.h"
@@ -222,8 +223,18 @@ void APawn::PawnStartFire(uint8 FireModeNum) {}
 
 AActor* APawn::GetMovementBaseActor(const APawn* Pawn)
 {
-	UPrimitiveComponent* MovementBase = (Pawn ? Pawn->GetMovementBase() : nullptr);
-	return (MovementBase ? MovementBase->GetOwner() : nullptr);
+	return Cast<AActor>(GetMovementBaseOwner(Pawn));
+}
+
+UObject* APawn::GetMovementBaseOwner(const APawn* Pawn)
+{
+	const FMovementBaseInterfaceData* MovementBaseInterfaceData = (Pawn ? Pawn->GetMovementBaseInterfaceData() : nullptr);
+	if (MovementBaseInterfaceData && MovementBaseInterfaceData->IsValid())
+	{
+		return MovementBaseInterfaceData->GetMovementBaseObjectOwner();
+	}
+	
+	return nullptr;
 }
 
 bool APawn::CanBeBaseForCharacter(class APawn* APawn) const
@@ -1236,12 +1247,14 @@ void APawn::PostNetReceiveLocationAndRotation()
 
 bool APawn::IsBasedOnActor(const AActor* Other) const
 {
-	UPrimitiveComponent * MovementBase = GetMovementBase();
-	AActor* MovementBaseActor = MovementBase ? MovementBase->GetOwner() : nullptr;
-
-	if (MovementBaseActor && MovementBaseActor == Other)
+	const FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData();
+	if (MovementBaseInterfaceData && MovementBaseInterfaceData->IsValid())
 	{
-		return true;
+		const AActor* MovementBaseActor = Cast<AActor>(MovementBaseInterfaceData->GetBodyInstanceOwner()->GetSourceObjectOwner());
+		if (MovementBaseActor && MovementBaseActor == Other)
+		{
+			return true;
+		}
 	}
 
 	return Super::IsBasedOnActor(Other);
@@ -1262,11 +1275,14 @@ bool APawn::IsNetRelevantFor(const AActor* RealViewer, const AActor* ViewTarget,
 	}
 	else
 	{
-		UPrimitiveComponent* MovementBase = GetMovementBase();
-		AActor* BaseActor = MovementBase ? MovementBase->GetOwner() : nullptr;
-		if ( MovementBase && BaseActor && GetMovementComponent() && ((Cast<const USkeletalMeshComponent>(MovementBase)) || (BaseActor == GetOwner())) )
+		const FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData();
+		if (MovementBaseInterfaceData && MovementBaseInterfaceData->IsValid())
 		{
-			return BaseActor->IsNetRelevantFor(RealViewer, ViewTarget, SrcLocation);
+			AActor* BaseActor = Cast<AActor>(MovementBaseInterfaceData->GetMovementBaseObjectOwner());
+			if (BaseActor && GetMovementComponent() && ((Cast<const USkeletalMeshComponent>(MovementBaseInterfaceData->GetMovementBaseObject())) || (BaseActor == GetOwner())) )
+			{
+				return BaseActor->IsNetRelevantFor(RealViewer, ViewTarget, SrcLocation);
+			}
 		}
 	}
 

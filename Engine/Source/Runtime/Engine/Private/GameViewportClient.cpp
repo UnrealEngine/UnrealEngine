@@ -3719,9 +3719,9 @@ void UGameViewportClient::ToggleShowCollision()
 			if (PC != NULL && PC->GetPawn() != NULL)
 			{
 				PC->ClientMessage(FString::Printf(TEXT("!!!! Player Pawn %s Collision Info !!!!"), *PC->GetPawn()->GetName()));
-				if (PC->GetPawn()->GetMovementBase())
+				if (const UObject* MovementBaseObject = PC->GetPawn()->GetMovementBaseObject())
 				{
-					PC->ClientMessage(FString::Printf(TEXT("Base %s"), *PC->GetPawn()->GetMovementBase()->GetName()));
+					PC->ClientMessage(FString::Printf(TEXT("Base %s"), *MovementBaseObject->GetName()));
 				}
 				TSet<AActor*> TouchingActors;
 				PC->GetPawn()->GetOverlappingActors(TouchingActors);

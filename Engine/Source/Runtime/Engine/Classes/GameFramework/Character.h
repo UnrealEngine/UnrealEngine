@@ -15,6 +15,7 @@
 #include "GameFramework/CharacterMovementReplication.h"
 #include "Animation/AnimationAsset.h"
 #include "GameFramework/RootMotionSource.h"
+#include "Interfaces/MovementBaseInterface.h"
 #include "Character.generated.h"
 
 class ACharacter;
@@ -48,6 +49,15 @@ struct FRepRootMotionMontage
 {
 	GENERATED_USTRUCT_BODY()
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FRepRootMotionMontage() = default;
+	~FRepRootMotionMontage() = default;
+	FRepRootMotionMontage(const FRepRootMotionMontage&) = default;
+	FRepRootMotionMontage(FRepRootMotionMontage&&) = default;
+	FRepRootMotionMontage& operator=(const FRepRootMotionMontage&) = default;
+	FRepRootMotionMontage& operator=(FRepRootMotionMontage&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	/** Animation providing Root Motion */
 	UPROPERTY()
 	TObjectPtr<UAnimSequenceBase> Animation = nullptr;
@@ -77,9 +87,14 @@ struct FRepRootMotionMontage
 	FRotator Rotation = FRotator(0.f);
 
 	/** Movement Relative to Base */
-	UPROPERTY()
+	UE_DEPRECATED(5.8, "This property has been deprecated. Please use PhysicsObjectOwner instead and use that to create a FMovementBaseInterfaceData. See ACharacter::OnRep_ReplicatedBasedMovement() for an example of this.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage="Please use PhysicsObjectOwner instead and use that to create a FMovementBaseInterfaceData."))
 	TObjectPtr<UPrimitiveComponent> MovementBase = nullptr;
 
+	/** PhysicsObjectOwner for BodyInstance used as movement base */
+	UPROPERTY()
+	TObjectPtr<UObject> PhysicsObjectOwner = nullptr;
+	
 	/** Bone on the MovementBase, if a skeletal mesh. */
 	UPROPERTY()
 	FName MovementBaseBoneName;
@@ -131,44 +146,112 @@ struct FSimulatedRootMotionReplicatedMove
 /** MovementBaseUtility provides utilities for working with movement bases, for which we may need relative positioning info. */
 namespace MovementBaseUtility
 {
+	// Start deprecated movement base utility functions
 	/** Determine whether MovementBase can possibly move. */
+	UE_DEPRECATED(5.8, "MovementBaseUtility functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
 	ENGINE_API bool IsDynamicBase(const UPrimitiveComponent* MovementBase);
 
 	/** Determine whether MovementBase is simulating or attached to a simulating object. */
+	UE_DEPRECATED(5.8, "MovementBaseUtility functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
 	ENGINE_API bool IsSimulatedBase(const UPrimitiveComponent* MovementBase);
 
 	/** Determine if we should use relative positioning when based on a component (because it may move). */
+	UE_DEPRECATED(5.8, "MovementBaseUtility functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
 	inline bool UseRelativeLocation(const UPrimitiveComponent* MovementBase)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return IsDynamicBase(MovementBase);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	
+	/** Ensure that BasedObjectTick ticks after NewBase */
+	UE_DEPRECATED(5.8, "MovementBaseUtility functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
+	ENGINE_API void AddTickDependency(FTickFunction& BasedObjectTick, UPrimitiveComponent* NewBase);
+
+	/** Remove tick dependency of BasedObjectTick on OldBase */
+	UE_DEPRECATED(5.8, "MovementBaseUtility functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
+	ENGINE_API void RemoveTickDependency(FTickFunction& BasedObjectTick, UPrimitiveComponent* OldBase);
+
+	/** Get the velocity of the given component, first checking the ComponentVelocity and falling back to the physics velocity if necessary. */
+	UE_DEPRECATED(5.8, "MovementBaseUtility functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
+	ENGINE_API FVector GetMovementBaseVelocity(const UPrimitiveComponent* MovementBase, const FName BoneName);
+
+	/** Get the tangential velocity at WorldLocation for the given component. */
+	UE_DEPRECATED(5.8, "MovementBaseUtility functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
+	ENGINE_API FVector GetMovementBaseTangentialVelocity(const UPrimitiveComponent* MovementBase, const FName BoneName, const FVector& WorldLocation);
+
+	/** Get the transform (local-to-world) for the given MovementBase, optionally at the location of a bone. Returns false if MovementBase is nullptr, or if BoneName is not a valid bone. */
+	UE_DEPRECATED(5.8, "MovementBaseUtility functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
+	ENGINE_API bool GetMovementBaseTransform(const UPrimitiveComponent* MovementBase, const FName BoneName, FVector& OutLocation, FQuat& OutQuat);
+
+	/** Convert a local location to a world location for a given MovementBase. Returns false if MovementBase is nullptr, or if BoneName is not a valid bone. Scaling is ignored. */
+	UE_DEPRECATED(5.8, "MovementBaseUtility functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
+	ENGINE_API bool TransformLocationToWorld(const UPrimitiveComponent* MovementBase, const FName BoneName, const FVector& LocalLocation, FVector& OutLocationWorldSpace);
+
+	/** Convert a world location to a local location for a given MovementBase, optionally at the location of a bone. Returns false if MovementBase is nullptr, or if BoneName is not a valid bone. Scaling is ignored. */
+	UE_DEPRECATED(5.8, "MovementBaseUtility functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
+	ENGINE_API bool TransformLocationToLocal(const UPrimitiveComponent* MovementBase, const FName BoneName, const FVector& WorldSpaceLocation, FVector& OutLocalLocation);
+
+	/** Convert a local direction to a world direction for a given MovementBase. Returns false if MovementBase is nullptr, or if BoneName is not a valid bone. Scaling is ignored. */
+	UE_DEPRECATED(5.8, "MovementBaseUtility functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
+	ENGINE_API bool TransformDirectionToWorld(const UPrimitiveComponent* MovementBase, const FName BoneName, const FVector& LocalDirection, FVector& OutDirectionWorldSpace);
+
+	/** Convert a world direction to a local direction for a given MovementBase, optionally relative to the orientation of a bone. Returns false if MovementBase is nullptr, or if BoneName is not a valid bone. Scaling is ignored. */
+	UE_DEPRECATED(5.8, "MovementBaseUtility functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
+	ENGINE_API bool TransformDirectionToLocal(const UPrimitiveComponent* MovementBase, const FName BoneName, const FVector& WorldSpaceDirection, FVector& OutLocalDirection);
+	// End deprecated movement base utility functions
+
+
+	/** Determine whether MovementBase can possibly move. */
+	ENGINE_API bool IsDynamicBase(const FMovementBaseInterfaceData* MovementBase);
+
+	/** Determine whether MovementBase is simulating or attached to a simulating object. */
+	ENGINE_API bool IsSimulatedBase(const FMovementBaseInterfaceData* MovementBase);
+
+	/** Ensure that BasedObjectTick ticks after NewBase */
+	ENGINE_API void AddTickDependency(FTickFunction& BasedObjectTick, FMovementBaseInterfaceData* MovementBase);
+
+	/** Remove tick dependency of BasedObjectTick on OldBase */
+	ENGINE_API void RemoveTickDependency(FTickFunction& BasedObjectTick, FMovementBaseInterfaceData* MovementBase);
+	
+	/** Determine if we should use relative positioning when based on a component (because it may move). */
+	inline bool UseRelativeLocation(const FMovementBaseInterfaceData* MovementBase)
 	{
 		return IsDynamicBase(MovementBase);
 	}
 
-	/** Ensure that BasedObjectTick ticks after NewBase */
-	ENGINE_API void AddTickDependency(FTickFunction& BasedObjectTick, UPrimitiveComponent* NewBase);
+	/** Get the velocity of the MovementBase, first checking the ComponentVelocity and falling back to the physics velocity if necessary. */
+	ENGINE_API FVector GetMovementBaseVelocity(const FMovementBaseInterfaceData* MovementBase, const FName BoneName);
 
-	/** Remove tick dependency of BasedObjectTick on OldBase */
-	ENGINE_API void RemoveTickDependency(FTickFunction& BasedObjectTick, UPrimitiveComponent* OldBase);
-
-	/** Get the velocity of the given component, first checking the ComponentVelocity and falling back to the physics velocity if necessary. */
-	ENGINE_API FVector GetMovementBaseVelocity(const UPrimitiveComponent* MovementBase, const FName BoneName);
-
-	/** Get the tangential velocity at WorldLocation for the given component. */
-	ENGINE_API FVector GetMovementBaseTangentialVelocity(const UPrimitiveComponent* MovementBase, const FName BoneName, const FVector& WorldLocation);
-
+	/** Get the tangential velocity at WorldLocation for the MovementBase. */
+	ENGINE_API FVector GetMovementBaseTangentialVelocity(const FMovementBaseInterfaceData* MovementBase, const FName BoneName, const FVector& WorldLocation);
+	
 	/** Get the transform (local-to-world) for the given MovementBase, optionally at the location of a bone. Returns false if MovementBase is nullptr, or if BoneName is not a valid bone. */
-	ENGINE_API bool GetMovementBaseTransform(const UPrimitiveComponent* MovementBase, const FName BoneName, FVector& OutLocation, FQuat& OutQuat);
+	ENGINE_API bool GetMovementBaseTransform(const FMovementBaseInterfaceData* MovementBase, const FName BoneName, FVector& OutLocation, FQuat& OutQuat);
 
 	/** Convert a local location to a world location for a given MovementBase. Returns false if MovementBase is nullptr, or if BoneName is not a valid bone. Scaling is ignored. */
-	ENGINE_API bool TransformLocationToWorld(const UPrimitiveComponent* MovementBase, const FName BoneName, const FVector& LocalLocation, FVector& OutLocationWorldSpace);
+	ENGINE_API bool TransformLocationToWorld(const FMovementBaseInterfaceData* MovementBase, const FName BoneName, const FVector& LocalLocation, FVector& OutLocationWorldSpace);
 
 	/** Convert a world location to a local location for a given MovementBase, optionally at the location of a bone. Returns false if MovementBase is nullptr, or if BoneName is not a valid bone. Scaling is ignored. */
-	ENGINE_API bool TransformLocationToLocal(const UPrimitiveComponent* MovementBase, const FName BoneName, const FVector& WorldSpaceLocation, FVector& OutLocalLocation);
+	ENGINE_API bool TransformLocationToLocal(const FMovementBaseInterfaceData* MovementBase, const FName BoneName, const FVector& WorldSpaceLocation, FVector& OutLocalLocation);
 
 	/** Convert a local direction to a world direction for a given MovementBase. Returns false if MovementBase is nullptr, or if BoneName is not a valid bone. Scaling is ignored. */
-	ENGINE_API bool TransformDirectionToWorld(const UPrimitiveComponent* MovementBase, const FName BoneName, const FVector& LocalDirection, FVector& OutDirectionWorldSpace);
+	ENGINE_API bool TransformDirectionToWorld(const FMovementBaseInterfaceData* MovementBase, const FName BoneName, const FVector& LocalDirection, FVector& OutDirectionWorldSpace);
 
 	/** Convert a world direction to a local direction for a given MovementBase, optionally relative to the orientation of a bone. Returns false if MovementBase is nullptr, or if BoneName is not a valid bone. Scaling is ignored. */
-	ENGINE_API bool TransformDirectionToLocal(const UPrimitiveComponent* MovementBase, const FName BoneName, const FVector& WorldSpaceDirection, FVector& OutLocalDirection);
+	ENGINE_API bool TransformDirectionToLocal(const FMovementBaseInterfaceData* MovementBase, const FName BoneName, const FVector& WorldSpaceDirection, FVector& OutLocalDirection);
+
+	/** Returns true if movement base data passed in matches. Even if both are invalid. */
+	ENGINE_API bool DoesMovementBaseDataMatch(const FMovementBaseInterfaceData* MovementBaseDataA, const FMovementBaseInterfaceData* MovementBaseDataB);
+	
+	/** Returns true if MovementBaseData is valid (both not null and underlying FMovementBaseInterfaceData::IsValid check) */
+	ENGINE_API bool IsMovementBaseDataValid(const FMovementBaseInterfaceData* MovementBaseData);
+	
+	/** Returns FMovementBaseInterfaceData with movement base data extracted from the PhysicsObjectOwner passed in. */
+	ENGINE_API FMovementBaseInterfaceData GetMovementBaseDataFromPhysicsOwner(UObject* PhysicsObjectOwner);
+
+	/** Returns FMovementBaseInterfaceData with movement base data extracted from the HitResult passed in. */
+	ENGINE_API FMovementBaseInterfaceData GetMovementBaseDataFromHitResult(const FHitResult* HitResult);
 }
 
 /** Struct to hold information about the "base" object the character is standing on. */
@@ -177,6 +260,15 @@ struct FBasedMovementInfo
 {
 	GENERATED_USTRUCT_BODY()
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FBasedMovementInfo() = default;
+	~FBasedMovementInfo() = default;
+	FBasedMovementInfo(const FBasedMovementInfo&) = default;
+	FBasedMovementInfo(FBasedMovementInfo&&) = default;
+	FBasedMovementInfo& operator=(const FBasedMovementInfo&) = default;
+	FBasedMovementInfo& operator=(FBasedMovementInfo&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	/** Unique (within a reasonable timespan) ID of the base component. Can be used to detect changes in the base when the pointer can't replicate, eg during fast shared replication. */
 	UPROPERTY()
 	uint16 BaseID = 0;
@@ -198,7 +290,8 @@ struct FBasedMovementInfo
 	FName BoneName;
 
 	/** Component we are based on */
-	UPROPERTY()
+	UE_DEPRECATED(5.8, "This property has been deprecated. Please use MovementBaseInterfaceData instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage="Use MovementBaseInterfaceData instead."))
 	TObjectPtr<UPrimitiveComponent> MovementBase = nullptr;
 
 	/** Location relative to MovementBase. Only valid if HasRelativeLocation() is true. */
@@ -209,10 +302,14 @@ struct FBasedMovementInfo
 	UPROPERTY()
 	FRotator Rotation = FRotator(0.f);
 
+	/** Struct containing Movement base functionality and relevant data for the UObject we are based on */
+	UPROPERTY()
+	FMovementBaseInterfaceData MovementBaseInterfaceData;
+	
 	/** Is location relative? */
 	inline bool HasRelativeLocation() const
 	{
-		return MovementBaseUtility::UseRelativeLocation(MovementBase);
+		return MovementBaseUtility::UseRelativeLocation(&MovementBaseInterfaceData);
 	}
 
 	/** Is rotation relative or absolute? It can only be relative if location is also relative. */
@@ -224,7 +321,7 @@ struct FBasedMovementInfo
 	/** Return true if the client should have MovementBase, but it hasn't replicated (possibly component has not streamed in). */
 	inline bool IsBaseUnresolved() const
 	{
-		return (MovementBase == nullptr) && bServerHasBaseComponent;
+		return (!MovementBaseInterfaceData.IsValid()) && bServerHasBaseComponent;
 	}
 };
 
@@ -415,7 +512,11 @@ public:
 #endif
 
 	/** Sets the component the Character is walking on, used by CharacterMovement walking movement to be able to follow dynamic objects. */
+	UE_DEPRECATED(5.8, "Movement base functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
 	ENGINE_API virtual void SetBase(UPrimitiveComponent* NewBase, const FName BoneName = NAME_None, bool bNotifyActor=true);
+
+	/** Sets the component the Character is walking on, used by CharacterMovement walking movement to be able to follow dynamic objects. */
+	ENGINE_API virtual void SetBase(FMovementBaseInterfaceData* MovementBaseInterfaceData, const FName BoneName = NAME_None, bool bNotifyActor=true);
 	
 	/**
 	 * Cache mesh offset from capsule. This is used as the target for network smoothing interpolation, when the mesh is offset with lagged smoothing.
@@ -692,7 +793,14 @@ public:
 	//~ Begin APawn Interface.
 	ENGINE_API virtual void PostInitializeComponents() override;
 	ENGINE_API virtual UPawnMovementComponent* GetMovementComponent() const override;
-	virtual UPrimitiveComponent* GetMovementBase() const override final { return BasedMovement.MovementBase; }
+	
+	UE_DEPRECATED(5.8, "GetMovementBase is deprecated. Use GetMovementBaseObject or GetMovementBaseInterfaceData instead.")
+	virtual UPrimitiveComponent* GetMovementBase() const override final { return Cast<UPrimitiveComponent>(GetMovementBaseObject()); }
+	
+	virtual UObject* GetMovementBaseObject() const override final { return BasedMovement.MovementBaseInterfaceData.GetMovementBaseObject(); }
+	ENGINE_API virtual const FMovementBaseInterfaceData* GetMovementBaseInterfaceData() const override final;
+	ENGINE_API virtual FMovementBaseInterfaceData* GetMovementBaseInterfaceData_Mutable() override final;
+	
 	ENGINE_API virtual float GetDefaultHalfHeight() const override;
 	ENGINE_API virtual void TurnOff() override;
 	ENGINE_API virtual void Restart() override;

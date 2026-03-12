@@ -135,3 +135,54 @@ UBodySetup* FFastGeoPhysicsBodyInstanceOwner::GetPhysicsBodySetup() const
 	check(OwnerContainer.IsValid());
 	return OwnerComponent->GetBodySetup();
 }
+
+UObject* FFastGeoPhysicsBodyInstanceOwner::GetSourceObjectOwner() const
+{
+	check(OwnerContainer.IsValid());
+	return OwnerComponent->GetOwner();
+}
+
+FTransform FFastGeoPhysicsBodyInstanceOwner::GetPhysicsOwnerSocketTransform(FName InSocketName) const
+{
+	return FTransform::Identity;
+}
+
+bool FFastGeoPhysicsBodyInstanceOwner::IsPhysicsOwnerMovable() const
+{
+	// FastGeo doesn't support movables
+	return false;
+}
+
+bool FFastGeoPhysicsBodyInstanceOwner::IsPhysicsOwnerSimulatingPhysics() const
+{
+	check(OwnerContainer.IsValid());
+	return OwnerComponent->BodyInstance.IsInstanceSimulatingPhysics();
+}
+
+FVector FFastGeoPhysicsBodyInstanceOwner::GetPhysicsOwnerVelocity() const
+{
+	// FastGeo doesn't support movables so return empty vector
+	return FVector::ZeroVector;
+}
+
+UObject* FFastGeoPhysicsBodyInstanceOwner::GetPhysicsOwnerAttachmentRoot() const
+{
+	check(OwnerContainer.IsValid());
+	return OwnerComponent->GetSourceObject();
+}
+
+bool FFastGeoPhysicsBodyInstanceOwner::IsPhysicsObjectWorldGeometry() const
+{
+	return true;
+}
+
+bool FFastGeoPhysicsBodyInstanceOwner::DoesSocketExistOnPhysicsOwner(FName InSocketName) const
+{
+	return false;
+}
+
+const FWalkableSlopeOverride& FFastGeoPhysicsBodyInstanceOwner::GetWalkableSlopeOverride() const
+{
+	check(OwnerContainer.IsValid());
+	return OwnerComponent->BodyInstance.GetWalkableSlopeOverride();
+}
