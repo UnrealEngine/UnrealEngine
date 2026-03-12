@@ -3565,6 +3565,10 @@ private:
 							SetHWBundleParameters(Dispatch.Parameters_PS, ScratchAllocator, FirstRasterizerPass.RasterPixelShader, Parameters, bUsingSharedParameters, ViewInfo, FirstRasterizerPass.PixelMaterialProxy, *FirstRasterizerPass.PixelMaterial, Group, MakeArrayView(RasterizerPasses), FeatureLevel, true, bBindless);
 
 							Dispatch.PipelineInitializer = GraphicsPSOInit;
+
+						#if PLATFORM_USE_FALLBACK_PSO
+							Dispatch.PipelineState = nullptr; // only PipelineInitializer is needed
+						#else // PLATFORM_USE_FALLBACK_PSO
 							Dispatch.PipelineState = FirstRasterizerPass.bUseWorkGraphHW ? nullptr : FindGraphicsPipelineState(Dispatch.PipelineInitializer);
 							if (Dispatch.PipelineState == nullptr && !(FirstRasterizerPass.bUseWorkGraphHW && GraphicsPSOInit.BoundShaderState.GetWorkGraphShader()))
 							{
@@ -3579,6 +3583,7 @@ private:
 									continue;
 								}
 							}
+						#endif // PLATFORM_USE_FALLBACK_PSO
 						}
 					};
 
@@ -3780,6 +3785,9 @@ private:
 							}
 						#endif
 
+						#if PLATFORM_USE_FALLBACK_PSO
+							Dispatch.PipelineState = nullptr; // only Shader is needed
+						#else // PLATFORM_USE_FALLBACK_PSO
 							Dispatch.PipelineState = Dispatch.Shader != nullptr ? FindComputePipelineState(Dispatch.Shader) : nullptr;
 							if (Dispatch.Shader != nullptr && Dispatch.PipelineState == nullptr)
 							{
@@ -3794,6 +3802,7 @@ private:
 									continue;
 								}
 							}
+						#endif // PLATFORM_USE_FALLBACK_PSO
 						}
 					};
 
