@@ -212,7 +212,7 @@ namespace UE::UAF
 
 	// Constructs a new anim node of the specified type with the provided arguments and returns a smart pointer to it
 	template<class AnimNodeType, typename... ArgTypes>
-	FUAFAnimNodePtr MakeAnimNode(FUAFAnimGraphUpdateContext& UpdateContext, ArgTypes... Args);
+	FUAFAnimNodePtr MakeAnimNode(FUAFAnimGraphUpdateContext& UpdateContext, ArgTypes&&... Args);
 
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
@@ -389,7 +389,7 @@ namespace UE::UAF
 	}
 
 	template<class AnimNodeType, typename... ArgTypes>
-	inline FUAFAnimNodePtr MakeAnimNode(FUAFAnimGraphUpdateContext& UpdateContext, ArgTypes... Args)
+	inline FUAFAnimNodePtr MakeAnimNode(FUAFAnimGraphUpdateContext& UpdateContext, ArgTypes&&... Args)
 	{
 		// No need to increment the reference, it initializes to 1 already for us
 		constexpr bool bAddRef = false;
