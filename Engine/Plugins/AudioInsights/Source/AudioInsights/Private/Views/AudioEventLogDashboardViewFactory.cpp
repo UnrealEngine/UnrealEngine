@@ -686,62 +686,6 @@ namespace UE::Audio::Insights
 				
 			]
 
-			// Cache stats
-			+ SHorizontalBox::Slot()
-			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			[
-				SNew(STextBlock)
-				.Justification(ETextJustify::Center)
-				.ColorAndOpacity(StatTitleColor)
-				.Text(LOCTEXT("AudioEventLog_CacheStats_Title", "Cache Size: "))
-			]
-
-			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			[
-				SNew(STextBlock)
-				.Justification(ETextJustify::Center)
-				.Text_Lambda([]()
-				{
-					FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
-					const float CacheSizeMb = static_cast<float>(CacheManager.GetUsedCacheSize()) / 1000000.0f;
-					const float MaxCacheSizeMb = static_cast<float>(CacheManager.GetMaxCacheSize()) / 1000000.0f;
-
-					return FText::Format(LOCTEXT("AudioEventLog_CacheStats_Memory", "{0} / {1}")
-										, FText::AsNumber(CacheSizeMb, FSlateStyle::Get().GetMemoryFormat())
-										, FSlateStyle::Get().FormatMemoryAsMegabytes(MaxCacheSizeMb));
-				})
-			]
-
-			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			[
-				SNew(STextBlock)
-				.Justification(ETextJustify::Center)
-				.ColorAndOpacity(StatTitleColor)
-				.Text(LOCTEXT("AudioEventLog_CacheStats_Duration", " : Duration: "))
-			]
-
-			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			[
-				SNew(STextBlock)
-				.Justification(ETextJustify::Center)
-				.Text_Lambda([]()
-				{
-					FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
-					const float CacheDuration = CacheManager.GetCacheDuration();
-
-					return FText::Format(LOCTEXT("AudioEventLog_CacheStats_DurationValue", "{0}s")
-										, FText::AsNumber(CacheDuration, FSlateStyle::Get().GetShortTimeFormat()));
-				})
-			]
-
 			// Clear log Button
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
