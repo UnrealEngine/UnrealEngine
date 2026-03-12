@@ -101,6 +101,7 @@ namespace AudioWidgets
 		Teardown();
 
 		LKFSSettings = TStrongObjectPtr(NewObject<ULKFSSettings>());
+		LKFSSettings->IntegratedLoudnessDuration = 1800.0f; // 30 minutes
 		LKFSSettings->bCalculateOverallLoudnessRange = true;
 
 		TruePeakSettings = TStrongObjectPtr(NewObject<UMeterSettings>());
@@ -263,7 +264,7 @@ namespace AudioWidgets
 		{
 			{
 				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterRackUnitSettings, LongTermLoudness),
-				.DisplayName = LOCTEXT("LongTermLoudnessDisplayName", "Long Term"),
+				.DisplayName = LOCTEXT("IntegratedLoudnessDisplayName", "Integrated"),
 				.MeterMetric = EAudioMeterMetric::Loudness,
 				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return (LatestLoudnessResults.IsSet()) ? TOptional<float>(LatestLoudnessResults->GatedLoudness) : NullOpt; }),
 				.bShowValue = true,

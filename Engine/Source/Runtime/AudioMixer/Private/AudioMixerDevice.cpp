@@ -503,6 +503,7 @@ namespace Audio
 	void FMixerDevice::InitializeMainSubmixLKFSAnalyzer(int32 InSampleRate, int32 InNumChannels)
 	{
 		FLKFSAnalyzerSettings LKFSAnalyzerSettings;
+		LKFSAnalyzerSettings.IntegratedLoudnessDuration = 1800.0f; // 30 minutes
 		LKFSAnalyzerSettings.bCalculateOverallLoudnessRange = true;
 
 		MainSubmixLKFSAnalyzer = MakeUnique<FLKFSAnalyzer>(InNumChannels, static_cast<float>(InSampleRate), LKFSAnalyzerSettings);

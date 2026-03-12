@@ -120,7 +120,7 @@ namespace UE::Audio::Insights
 		{
 			{
 				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, LongTermLoudness),
-				.DisplayName = LOCTEXT("LongTermLoudnessDisplayName", "Long Term"),
+				.DisplayName = LOCTEXT("IntegratedLoudnessDisplayName", "Integrated"),
 				.MeterMetric = EAudioMeterMetric::Loudness,
 				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return LoudnessMeterResults.LongTermLoudness; }),
 				.bShowValue = true,
