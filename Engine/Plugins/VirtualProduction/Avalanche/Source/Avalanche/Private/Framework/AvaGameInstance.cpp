@@ -397,9 +397,15 @@ TStatId UAvaGameInstance::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UAvaGameInstance, STATGROUP_Tickables)
 }
 
+bool UAvaGameInstance::IsTickableInEditor() const
+{
+	return true;
+}
+
 UWorld* UAvaGameInstance::GetTickableGameObjectWorld() const
 {
-	return PlayWorld;
+	// Explicitly set this to null as the game instance should tick outside of the PlayWorld ticking.
+	return nullptr;
 }
 
 ULocalPlayer* UAvaGameInstance::CreateInitialPlayer(FString& OutError)

@@ -28,6 +28,9 @@ public:
 protected:
 	void Setup();
 
+	/** Gets the world to tick with from the behavior instances */
+	void DetermineTickWorld();
+
 	//~ Begin IAvaTransitionExecutor
 	virtual TArray<const FAvaTransitionBehaviorInstance*> GetBehaviorInstances(const FAvaTransitionLayerComparator& InComparator) const;
 	virtual void ForEachBehaviorInstance(TFunctionRef<void(const FAvaTransitionBehaviorInstance&)> InCallable) const override;
@@ -41,6 +44,7 @@ protected:
 	virtual bool IsTickable() const override;
 	virtual bool IsTickableInEditor() const override { return true; }
 	virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Conditional; }
+	virtual UWorld* GetTickableGameObjectWorld() const override;
 	//~ End FTickableGameObject
 
 	//~ Begin FGCObject
@@ -53,6 +57,12 @@ private:
 	void ForEachInstance(TFunctionRef<void(const FAvaTransitionBehaviorInstance&)> InFunc) const;
 
 	void ConditionallyFinishBehaviors();
+
+	/** 
+	 * First valid world context found.
+	 * The transition will tick with this World Tick if valid.
+	 */
+	TWeakObjectPtr<UWorld> WorldWeak;
 
 	TArray<FAvaTransitionBehaviorInstance> Instances;
 

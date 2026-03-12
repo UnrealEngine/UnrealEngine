@@ -122,6 +122,7 @@ protected:
 	//~ End FTickableObjectBase
 
 	//~ Begin FTickableGameObject
+	UE_API virtual bool IsTickableInEditor() const override;
 	UE_API virtual UWorld* GetTickableGameObjectWorld() const override;
 	//~ End FTickableGameObject
 

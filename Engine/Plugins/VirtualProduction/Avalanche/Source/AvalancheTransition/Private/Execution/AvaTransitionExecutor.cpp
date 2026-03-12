@@ -8,6 +8,8 @@
 #include "AvaTransitionSubsystem.h"
 #include "AvaTransitionTree.h"
 #include "Behavior/IAvaTransitionBehavior.h"
+#include "Engine/Engine.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Execution/AvaTransitionExecutorBuilder.h"
 #include "Misc/EnumerateRange.h"
@@ -49,6 +51,8 @@ void FAvaTransitionExecutor::Setup()
 			InInstance.SetLogContext(ContextName);
 			InInstance.Setup();
 		});
+
+	DetermineTickWorld();
 
 	struct FLayerInfo
 	{
@@ -147,6 +151,53 @@ void FAvaTransitionExecutor::Setup()
 	}
 }
 
+void FAvaTransitionExecutor::DetermineTickWorld()
+{
+	WorldWeak.Reset();
+
+	TArray<UWorld*, TInlineAllocator<1>> CandidateWorlds;
+
+	// Gather all candidate worlds from the instances
+	ForEachInstance(
+		[&CandidateWorlds](FAvaTransitionBehaviorInstance& InInstance)
+		{
+			const FAvaTransitionScene* const TransitionScene = InInstance.GetTransitionContext().GetTransitionScene();
+			if (!TransitionScene)
+			{
+				return;
+			}
+			const ULevel* const Level = TransitionScene->GetLevel();
+			if (!Level)
+			{
+				return;
+			}
+			if (UWorld* const World = Level->GetWorld())
+			{
+				CandidateWorlds.AddUnique(World);
+			}
+		});
+
+	if (CandidateWorlds.IsEmpty())
+	{
+		return;
+	}
+
+	if (GEngine)
+	{
+		for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+		{
+			if (CandidateWorlds.Contains(WorldContext.World()))
+			{
+				WorldWeak = WorldContext.World();
+				return;
+			}
+		}
+	}
+
+	// Fallback, no world in the list was found, use the first candidate.
+	WorldWeak = CandidateWorlds[0];
+}
+
 void FAvaTransitionExecutor::Start()
 {
 	if (!ensureAlways(!IsRunning()))
@@ -234,6 +285,11 @@ void FAvaTransitionExecutor::Tick(float InDeltaSeconds)
 bool FAvaTransitionExecutor::IsTickable() const
 {
 	return IsRunning();
+}
+
+UWorld* FAvaTransitionExecutor::GetTickableGameObjectWorld() const
+{
+	return WorldWeak.Get();
 }
 
 FString FAvaTransitionExecutor::GetReferencerName() const
