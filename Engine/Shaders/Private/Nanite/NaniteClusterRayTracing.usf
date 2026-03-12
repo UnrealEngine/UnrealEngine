@@ -860,24 +860,27 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 	Print(Context, TEXT("- CLAS: "));
 	Newline(Context);
 
+	const float CLASPoolAllocationSizeKB = CLASPoolAllocationSize / 1024.0f;
+	const float CLASBufferSizeKB = CLASBufferSize / 1024.0f;
+
 	const int CLASNumFreeAllocations = max(CLASAllocator[0] - 1, 0);
-	const int CLASAllocatedSize = (CLASPoolSize - CLASNumFreeAllocations) * CLASPoolAllocationSize;
-	const int CLASActualSize = CLASSizeSum[0];
-	const int CLASWaste = CLASAllocatedSize - CLASActualSize;
-	const float CLASWasteFactor = float(CLASWaste) / CLASAllocatedSize;
+	const float CLASAllocatedSizeKB = (CLASPoolSize - CLASNumFreeAllocations) * CLASPoolAllocationSizeKB;
+	const float CLASActualSizeKB = CLASSizeSum[0] / 1024.0f;
+	const float CLASWasteKB = CLASAllocatedSizeKB - CLASActualSizeKB;
+	const float CLASWasteFactor = (CLASAllocatedSizeKB > 0.0f) ? (CLASWasteKB / CLASAllocatedSizeKB) : 0.0f;
 
 	Print(Context, TEXT("    - Allocated Size: "));
-	Print(Context, CLASAllocatedSize / 1024.0f / 1024.0f, InitFontColor(ColorMapTurbo(float(CLASAllocatedSize) / CLASBufferSize) * 0.8 + 0.2), 6, 2);
+	Print(Context, CLASAllocatedSizeKB / 1024.0f, InitFontColor(ColorMapTurbo(CLASAllocatedSizeKB / CLASBufferSizeKB) * 0.8 + 0.2), 6, 2);
 	Print(Context, TEXT(" MB"));
 	Newline(Context);
 
 	Print(Context, TEXT("    - Buffer Size:    "));
-	Print(Context, CLASBufferSize / 1024.0f / 1024.0f, FontWhite, 6, 2);
+	Print(Context, CLASBufferSizeKB / 1024.0f, FontWhite, 6, 2);
 	Print(Context, TEXT(" MB"));
 	Newline(Context);
 
 	Print(Context, TEXT("    - Actual Size:    "));
-	Print(Context, CLASActualSize / 1024.0f / 1024.0f, InitFontColor(ColorMapTurbo(float(CLASAllocatedSize) / CLASBufferSize) * 0.5 + 0.5), 6, 2);
+	Print(Context, CLASActualSizeKB / 1024.0f, InitFontColor(ColorMapTurbo(CLASAllocatedSizeKB / CLASBufferSizeKB) * 0.5 + 0.5), 6, 2);
 	Print(Context, TEXT(" MB"));
 	Newline(Context);
 
@@ -923,26 +926,28 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 	Newline(Context);
 	// ---------------------------------------
 
-	const int BLASAllocatedSize = BLASAllocator[0];
-	const int BLASActualSize = BLASSizeSum[0];
-	const int BLASWaste = BLASAllocatedSize - BLASActualSize;
-	const float BLASWasteFactor = float(BLASWaste) / BLASAllocatedSize;
+	const float BLASBufferSizeKB = BLASBufferSize / 1024.0f;
+
+	const float BLASAllocatedSizeKB = BLASAllocator[0] / 1024.0f;
+	const float BLASActualSizeKB = BLASSizeSum[0] / 1024.0f;
+	const float BLASWasteKB = BLASAllocatedSizeKB - BLASActualSizeKB;
+	const float BLASWasteFactor = (BLASAllocatedSizeKB > 0.0f) ? (BLASWasteKB / BLASAllocatedSizeKB) : 0.0f;
 
 	Print(Context, TEXT("- BLAS: "));
 	Newline(Context);
 
 	Print(Context, TEXT("    - Allocated Size: "));
-	Print(Context, BLASAllocatedSize / 1024.0f / 1024.0f, InitFontColor(ColorMapTurbo(float(BLASAllocatedSize) / BLASBufferSize) * 0.8 + 0.2), 6, 2);
+	Print(Context, BLASAllocatedSizeKB / 1024.0f, InitFontColor(ColorMapTurbo(BLASAllocatedSizeKB / BLASBufferSizeKB) * 0.8 + 0.2), 6, 2);
 	Print(Context, TEXT(" MB"));
 	Newline(Context);
 
 	Print(Context, TEXT("    - Buffer Size:    "));
-	Print(Context, BLASBufferSize / 1024.0f / 1024.0f, FontWhite, 6, 2);
+	Print(Context, BLASBufferSizeKB / 1024.0f, FontWhite, 6, 2);
 	Print(Context, TEXT(" MB"));
 	Newline(Context);
 
 	Print(Context, TEXT("    - Actual Size:    "));
-	Print(Context, BLASActualSize / 1024.0f / 1024.0f, InitFontColor(ColorMapTurbo(float(BLASAllocatedSize) / BLASBufferSize) * 0.5 + 0.5), 6, 2);
+	Print(Context, BLASActualSizeKB / 1024.0f, InitFontColor(ColorMapTurbo(BLASAllocatedSizeKB / BLASBufferSizeKB) * 0.5 + 0.5), 6, 2);
 	Print(Context, TEXT(" MB"));
 	Newline(Context);
 
