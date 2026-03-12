@@ -502,7 +502,7 @@ namespace uba
 
 		StringBuffer<> fullPath;
 
-		StringView fileView = file ? ToView(file) : {};
+		StringView fileView = ToView(file ? file : TC(""));
 		StringView ext;
 
 		#if PLATFORM_WINDOWS
