@@ -835,10 +835,13 @@ UE::Cook::FCookDependency UE::Private::BlueprintDependencies::RecordCookDependen
 {
 	if(!BP->ParentClass || 
 		!BP->GeneratedClass ||
-		!BP->GeneratedClass->IsChildOf(UObject::StaticClass()))
+		!BP->GeneratedClass->IsChildOf(UObject::StaticClass()) ||
+		(BP->Status == BS_Error || BP->Status == BS_Unknown))
 	{
 		// blueprints without classes - malformed or some
-		// kind of utility blueprint, ignore them
+		// kind of utility blueprint or in the error state, ignore them
+		// blueprints in error state may not be able to report all of their
+		// dependencies (e.g. because they've gone missing)
 		return UE::Cook::FCookDependency::Function(
 			UE_COOK_DEPENDENCY_FUNCTION_CALL(NotCacheable), FCbFieldIterator());
 	}
