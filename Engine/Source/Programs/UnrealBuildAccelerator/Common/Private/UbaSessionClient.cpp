@@ -470,7 +470,14 @@ namespace uba
 	{
 		TrackWorkScope tws(m_client, AsView(TC("ReadModules")), ColorWork);
 
-		StackBinaryReader<SendMaxSize> reader;
+		#if PLATFORM_MAC // Stack overflow on mac
+		u8* mem = new u8[SendMaxSize];
+		auto g = MakeGuard([mem]() { delete[] mem; });
+		#else
+		u8 mem[SendMaxSize];
+		#endif
+		BinaryReader reader(mem, 0, SendMaxSize);
+
 		{
 			StackBinaryWriter<1024> writer;
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetApplication, writer);
