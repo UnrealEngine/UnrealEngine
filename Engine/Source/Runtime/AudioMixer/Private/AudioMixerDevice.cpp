@@ -492,6 +492,7 @@ namespace Audio
 				.SampleRate = static_cast<float>(InSampleRate),
 				.NumChannels = InNumChannels,
 				.AttackTimeMsec = 0.0f,
+				.ReleaseTimeMsec = 0.0f,
 				.Mode = EPeakMode::TruePeak,
 				.bIsAnalog = false,
 			});

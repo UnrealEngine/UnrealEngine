@@ -410,7 +410,7 @@ namespace Audio
 				}
 
 				const float MaxAbsValue = VectorReduceMax(VectorAbs(Accumulators));
-				OutBuffer[SampleIndex] = MaxAbsValue;
+				OutBuffer[SampleIndex] = FMath::Max(FMath::Abs(InputSample), MaxAbsValue);
 
 				const uint32 HistoryWriteIndex = (PrevHistoryWriteIndex + 1) & HistoryIndexMask;
 				ChannelSignalHistory[HistoryWriteIndex] = InputSample;

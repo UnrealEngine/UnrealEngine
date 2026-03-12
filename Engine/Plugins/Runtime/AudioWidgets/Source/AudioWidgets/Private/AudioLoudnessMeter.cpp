@@ -107,6 +107,7 @@ namespace AudioWidgets
 		TruePeakSettings->PeakMode = EMeterPeakType::TruePeak;
 		TruePeakSettings->bIsAnalog = false;
 		TruePeakSettings->MeterAttackTime = 0;
+		TruePeakSettings->MeterReleaseTime = 0;
 
 		AudioDeviceId = InAudioDeviceId;
 
@@ -144,7 +145,7 @@ namespace AudioWidgets
 			}
 		}
 
-		LatestOverallTruePeakMeterResultsDelegateHandle.Reset();
+		PerChannelMeterResultsNativeDelegateHandle.Reset();
 		TruePeakAnalyzer.Reset();
 
 		LatestOverallLKFSResultsDelegateHandle.Reset();
@@ -202,21 +203,21 @@ namespace AudioWidgets
 	void FAudioLoudnessMeter::CreateTruePeakAnalyzer()
 	{
 		ensure(!TruePeakAnalyzer.IsValid());
-		ensure(!LatestOverallTruePeakMeterResultsDelegateHandle.IsValid());
+		ensure(!PerChannelMeterResultsNativeDelegateHandle.IsValid());
 
 		TruePeakAnalyzer = TStrongObjectPtr(NewObject<UMeterAnalyzer>());
 		TruePeakAnalyzer->Settings = TruePeakSettings.Get();
-		LatestOverallTruePeakMeterResultsDelegateHandle = TruePeakAnalyzer->OnLatestOverallMeterResultsNative.AddRaw(this, &FAudioLoudnessMeter::OnTruePeakOutput);
+		PerChannelMeterResultsNativeDelegateHandle = TruePeakAnalyzer->OnPerChannelMeterResultsNative.AddRaw(this, &FAudioLoudnessMeter::OnTruePeakOutput);
 	}
 
 	void FAudioLoudnessMeter::ReleaseTruePeakAnalyzer()
 	{
-		if (ensure(TruePeakAnalyzer.IsValid() && LatestOverallTruePeakMeterResultsDelegateHandle.IsValid()))
+		if (ensure(TruePeakAnalyzer.IsValid() && PerChannelMeterResultsNativeDelegateHandle.IsValid()))
 		{
-			TruePeakAnalyzer->OnLatestOverallMeterResultsNative.Remove(LatestOverallTruePeakMeterResultsDelegateHandle);
+			TruePeakAnalyzer->OnPerChannelMeterResultsNative.Remove(PerChannelMeterResultsNativeDelegateHandle);
 		}
 
-		LatestOverallTruePeakMeterResultsDelegateHandle.Reset();
+		PerChannelMeterResultsNativeDelegateHandle.Reset();
 		TruePeakAnalyzer.Reset();
 	}
 
@@ -528,14 +529,29 @@ namespace AudioWidgets
 		}
 	}
 
-	void FAudioLoudnessMeter::OnTruePeakOutput(UMeterAnalyzer* InMeterAnalyzer, const FMeterResults& InMeterResults)
+	void FAudioLoudnessMeter::OnTruePeakOutput(UMeterAnalyzer* InMeterAnalyzer, int32 InChannelIndex, const TArray<FMeterResults>& InMeterResultsArray)
 	{
-		if (InMeterAnalyzer == TruePeakAnalyzer.Get())
+		if (InMeterAnalyzer != TruePeakAnalyzer.Get())
 		{
-			LatestTruePeakResults = InMeterResults;
-			
-			LoudnessMeterMaxResults.TruePeakDb = FMath::Max<float>(LoudnessMeterMaxResults.TruePeakDb, InMeterResults.MeterValue);
+			return;
 		}
+
+		const FMeterResults* MaxResult = Algo::MaxElementBy(InMeterResultsArray, &FMeterResults::MeterValue);
+		if (!MaxResult)
+		{
+			return;
+		}
+
+		if (InChannelIndex == 0)
+		{
+			LatestTruePeakResults = *MaxResult;
+		}
+		else if (MaxResult->MeterValue > LatestTruePeakResults->MeterValue)
+		{
+			LatestTruePeakResults = *MaxResult;
+		}
+
+		LoudnessMeterMaxResults.TruePeakDb = FMath::Max(LoudnessMeterMaxResults.TruePeakDb, MaxResult->MeterValue);
 	}
 
 	FTimespan FAudioLoudnessMeter::GetAnalysisTime() const

@@ -60,7 +60,7 @@ namespace AudioWidgets
 		void InitLoudnessMeterWidgetView(const FAudioAnalyzerRackUnitConstructParams& Params);
 
 		void OnLoudnessOutput(ULKFSAnalyzer* InLKFSAnalyzer, const FLKFSResults& InLoudnessResults);
-		void OnTruePeakOutput(UMeterAnalyzer* InMeterAnalyzer, const FMeterResults& InMeterResults);
+		void OnTruePeakOutput(UMeterAnalyzer* InMeterAnalyzer, int32 InChannelIndex, const TArray<FMeterResults>& InMeterResultsArray);
 
 		FTimespan GetAnalysisTime() const;
 		FReply HandleResetButtonClicked();
@@ -87,7 +87,7 @@ namespace AudioWidgets
 		TStrongObjectPtr<UMeterSettings> TruePeakSettings;
 
 		/** Handle for results delegate for true peak analyzer. */
-		FDelegateHandle LatestOverallTruePeakMeterResultsDelegateHandle;
+		FDelegateHandle PerChannelMeterResultsNativeDelegateHandle;
 
 		/** Most recent results from the true peak analyzer. */
 		TOptional<FMeterResults> LatestTruePeakResults;
