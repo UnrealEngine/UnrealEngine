@@ -363,29 +363,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Add the given project to the DepondsOn project list.
-		/// </summary>
-		/// <param name="InProjectFile">The project this project is dependent on</param>
-		public void AddDependsOnProject(ProjectFile InProjectFile)
-		{
-			// Make sure that it doesn't exist already
-			bool AlreadyExists = false;
-			foreach (ProjectFile ExistingDependentOn in DependsOnProjects)
-			{
-				if (ExistingDependentOn == InProjectFile)
-				{
-					AlreadyExists = true;
-					break;
-				}
-			}
-
-			if (AlreadyExists == false)
-			{
-				DependsOnProjects.Add(InProjectFile);
-			}
-		}
-
-		/// <summary>
 		/// Writes a project file to disk
 		/// </summary>
 		/// <param name="InPlatforms">The platforms to write the project files for</param>
@@ -560,11 +537,6 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set of unique preprocessor definitions
 		/// </summary>
-		readonly HashSet<string> KnownIntelliSensePreprocessorDefinitions = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
-
-		/// <summary>
-		/// Projects that this project is dependent on
-		/// </summary>
-		public readonly List<ProjectFile> DependsOnProjects = new List<ProjectFile>();
+		private readonly HashSet<string> KnownIntelliSensePreprocessorDefinitions = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
 	}
 }

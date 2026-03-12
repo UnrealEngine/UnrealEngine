@@ -7,14 +7,10 @@ using System.Linq;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using Microsoft.VisualStudio.SolutionPersistence.Model;
-using Microsoft.VisualStudio.SolutionPersistence.Serializer;
 using UnrealBuildBase;
 using UnrealBuildTool.ProjectFiles.VisualStudio;
 
@@ -481,41 +477,33 @@ namespace UnrealBuildTool
 
 				AddAutomationProjects(AllGameProjects, Logger);
 
-				// All projects must be C# here - if they're not, this is a bug and should be fixed.
-				IEnumerable<VCSharpProjectFile> CSharpProjects = AllProjectFiles.Cast<VCSharpProjectFile>();
-				List<string> SolutionConfigurations =
-				[.. CSharpProjects
-					.SelectMany(x => x.Configurations)
-					.Distinct(StringComparer.OrdinalIgnoreCase)
-					// VS will order the solution configurations alphabetically
-					.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
-				];
-
 				using (Timeline.ScopeEvent("Writing automation project files", Logger))
 				{
+					// All projects must be C# here - if they're not, this is a bug and should be fixed.
+					IEnumerable<VCSharpProjectFile> CSharpProjects = AllProjectFiles.Cast<VCSharpProjectFile>();
+					List<string> SolutionConfigurations =
+					[.. CSharpProjects
+						.SelectMany(x => x.Configurations)
+						.Distinct(StringComparer.OrdinalIgnoreCase)
+						// VS will order the solution configurations alphabetically
+						.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+					];
+					List<VisualStudioSolutionProjectParams> SolutionCombinations =
+					[..
+						SolutionConfigurations.Select(x => new VisualStudioSolutionProjectParams(x, "Any CPU"))
+					];
 					string SolutionFileName = $"Automation_{PrimaryProjectName}.sln";
-					VisualStudioSolutionBuilder SolutionBuilder = new(RootFolder, AllProjectFiles, Logger);
+					FileReference SlnFilePath = FileReference.Combine(PrimaryProjectPath, SolutionFileName);
+					FileReference SlnxFilePath = SlnFilePath.ChangeExtension(".slnx");
 
-					SolutionBuilder.WritePreamble(Settings.ProjectFileFormat);
-					SolutionBuilder.WriteProjectFolders();
-					SolutionBuilder.WriteProjects();
+					AutomationVisualStudioSolutionBuilder Builder = new(SlnFilePath.Directory, RootFolder, SolutionCombinations, Logger);
+					string slnContents = Builder.BuildSolution(Settings.ProjectFileFormat, forSlnx: false);
+					string slnxContents = Builder.BuildSolution(Settings.ProjectFileFormat, forSlnx: true);
 
-					SolutionBuilder.WriteGlobalStart();
-					SolutionBuilder.WriteSolutionConfigurationPlatformsForCSharpOnlySolution(SolutionConfigurations);
-					SolutionBuilder.WriteProjectConfigurationPlatformsForCSharpOnlySolution(SolutionConfigurations);
-					SolutionBuilder.WriteSolutionProperties();
-					SolutionBuilder.WriteNestedProjects();
-					SolutionBuilder.WriteGlobalEnd();
-
-					FileReference SolutionFilePath = FileReference.Combine(PrimaryProjectPath, SolutionFileName);
-					Logger.LogInformation("Writing '{SolutionPath}'...", SolutionFilePath);
-					bool success = WriteFileIfChanged(SolutionFilePath.FullName, SolutionBuilder.ToString(), Logger);
-
-					// Generate a slnx for VS2026 until properly supported
-					if (success && Environment.Version.Major >= 10)
-					{
-						ConvertSolutionFileToSlnx(SolutionFileName, SolutionFilePath, Logger).Wait();
-					}
+					Logger.LogInformation("Writing '{SolutionPath}'...", SlnFilePath);
+					_ = WriteFileIfChanged(SlnFilePath.FullName, slnContents, Logger);
+					Logger.LogInformation("Writing '{SolutionPath}'...", SlnxFilePath);
+					_ =WriteFileIfChanged(SlnxFilePath.FullName, slnxContents, Logger);
 				}
 			}
 			finally
@@ -526,47 +514,6 @@ namespace UnrealBuildTool
 				OtherProjectFiles.Clear();
 				OtherProjectFiles.AddRange(OriginalOtherProjectFiles);
 				AllProjectFilesModified = true;
-			}
-		}
-
-		/// <summary>
-		/// Used to sort VC solution config names along with the config and platform values
-		/// </summary>
-		public class VCSolutionConfigCombination
-		{
-			/// <summary>
-			/// Visual Studio solution configuration name for this config+platform
-			/// </summary>
-			public string VCSolutionConfigAndPlatformName;
-
-			/// <summary>
-			/// Configuration name
-			/// </summary>
-			public UnrealTargetConfiguration Configuration;
-
-			/// <summary>
-			/// Platform name
-			/// </summary>
-			public UnrealTargetPlatform Platform;
-
-			/// <summary>
-			/// The target type
-			/// </summary>
-			public TargetType TargetConfigurationName;
-
-			/// <summary>
-			/// The target architecture
-			/// </summary>
-			public UnrealArch? Architecture;
-
-			public override string ToString()
-			{
-				return String.Format("{0}={1} {2} {3}{4}", VCSolutionConfigAndPlatformName, Configuration, Platform, TargetConfigurationName, Architecture != null ? " " + Architecture : String.Empty);
-			}
-
-			public VCSolutionConfigCombination(string VCSolutionConfigAndPlatformName)
-			{
-				this.VCSolutionConfigAndPlatformName = VCSolutionConfigAndPlatformName;
 			}
 		}
 
@@ -793,89 +740,56 @@ namespace UnrealBuildTool
 
 			string SolutionFileName = PrimaryProjectName + ".sln";
 
-			// Setup solution file content
-			VisualStudioSolutionBuilder SolutionBuilder = new(RootFolder, AllProjectFiles, Logger);
+			// Clone the root folder as we want to add visualizers to it for VS specifically.
+			PrimaryProjectFolder RootFolderClone = new(RootFolder);
 
-			SolutionBuilder.WritePreamble(Settings.ProjectFileFormat);
+			// Get the path to the visualizers file. Try to make it relative to the solution directory, but fall back to a full path if it's a foreign project.
+			FileReference VisualizersFile = FileReference.Combine(Unreal.EngineDirectory, "Extras", "VisualStudioDebugging", "Unreal.natvis");
+			FileReference VisualizersStepFile = FileReference.Combine(Unreal.EngineDirectory, "Extras", "VisualStudioDebugging", "Unreal.natstepfilter");
+			FileReference VisualizersJustMyCodeFile = FileReference.Combine(Unreal.EngineDirectory, "Extras", "VisualStudioDebugging", "Unreal.natjmc");
 
-			// Solution folders, files and project entries
-			{
-				SolutionBuilder.WriteProjectFolders();
-
-				// Get the path to the visualizers file. Try to make it relative to the solution directory, but fall back to a full path if it's a foreign project.
-				FileReference VisualizersFile = FileReference.Combine(Unreal.EngineDirectory, "Extras", "VisualStudioDebugging", "Unreal.natvis");
-				FileReference VisualizersStepFile = FileReference.Combine(Unreal.EngineDirectory, "Extras", "VisualStudioDebugging", "Unreal.natstepfilter");
-				FileReference VisualizersJustMyCodeFile = FileReference.Combine(Unreal.EngineDirectory, "Extras", "VisualStudioDebugging", "Unreal.natjmc");
-
-				// Add the visualizers at the solution level. Doesn't seem to be picked up from a makefile project in VS2017 15.8.5.
-				PrimaryProjectFolder visualizers = new PrimaryProjectFolder(this, "Visualizers");
-				visualizers.Files.AddRange([
-					VisualizersFile.MakeRelativeTo(PrimaryProjectPath),
+			// Add the visualizers at the solution level
+			PrimaryProjectFolder visualizers = RootFolderClone.AddSubFolder("Visualizers");
+			visualizers.Files.AddRange([
+				VisualizersFile.MakeRelativeTo(PrimaryProjectPath),
 					VisualizersStepFile.MakeRelativeTo(PrimaryProjectPath),
 					VisualizersJustMyCodeFile.MakeRelativeTo(PrimaryProjectPath),
 				]);
-				SolutionBuilder.WriteProjectStart(
-					VisualStudioSolutionBuilder.SolutionFolderGuid,
-					"Visualizers",
-					"Visualizers",
-					Guid.Parse("1CCEC849-CC72-4C59-8C36-2F7C38706D4C")
-				);
-				SolutionBuilder.WriteProjectSolutionItems(visualizers);
-				SolutionBuilder.WriteProjectEnd();
-
-				SolutionBuilder.WriteProjects();
-			}
 
 			// Solution configuration platforms. This is just a list of all of the platforms and configurations that
 			// appear in Visual Studio's build configuration selector.
-			List<VCSolutionConfigCombination> SolutionConfigCombinations;
-
-			// The "Global" section has source control, solution configurations, project configurations,
-			// preferences, and project hierarchy data
-			{
-				SolutionBuilder.WriteGlobalStart();
-				{
-					HashSet<UnrealTargetPlatform> PlatformsValidForProjects;
-					CollectSolutionConfigurations(SupportedConfigurations, SupportedPlatforms, AllProjectFiles, bMakeProjectPerTarget,
-						out PlatformsValidForProjects, out SolutionConfigCombinations);
-
-					SolutionBuilder.WriteSolutionConfigurationPlatforms(SolutionConfigCombinations);
-
-					// Embed UnrealVS section, which is parsed by that VSPackage (Extension) to know how to handle this solution
-					SolutionBuilder.WriteUnrealVs(PlatformsValidForProjects);
-
-					// Assign each project's "project configuration" to our "solution platform + configuration" pairs.  This
-					// also sets up which projects are actually built when building the solution.
-					bool DebugPredicate(MSBuildProjectFile Project) => Settings.bBuildUBTInDebug && Project == UBTProject;
-					SolutionBuilder.WriteProjectConfigurationPlatforms(SolutionConfigCombinations, PlatformProjectGenerators, DebugPredicate);
-
-					SolutionBuilder.WriteSolutionProperties();
-
-					SolutionBuilder.WriteNestedProjects();
-				}
-
-				SolutionBuilder.WriteGlobalEnd();
-			}
+			List<VisualStudioPrimarySolutionProjectParams> ProjectParamsList;
+			HashSet<UnrealTargetPlatform> PlatformsValidForProjects;
+				CollectSolutionConfigurations(SupportedConfigurations, SupportedPlatforms, AllProjectFiles, bMakeProjectPerTarget,
+					out PlatformsValidForProjects, out ProjectParamsList);
+			bool DebugPredicate(MSBuildProjectFile Project) => Settings.bBuildUBTInDebug && Project == UBTProject;
 
 			// Save the solution file
-			if (bSuccess)
-			{
-				FileReference SolutionFilePath = FileReference.Combine(PrimaryProjectPath, SolutionFileName);
-				Logger.LogInformation("Writing '{SolutionPath}'...", SolutionFilePath);
-				bSuccess = WriteFileIfChanged(SolutionFilePath.FullName, SolutionBuilder.ToString(), Logger);
+			FileReference SlnFilePath = FileReference.Combine(PrimaryProjectPath, SolutionFileName);
+			FileReference SlnxFilePath = SlnFilePath.ChangeExtension(".slnx");
+			PrimaryVisualStudioSolutionBuilder Builder = new(
+				SlnFilePath.Directory,
+				RootFolderClone,
+				ProjectParamsList,
+				PlatformProjectGenerators,
+				[.. PlatformsValidForProjects],
+				DebugPredicate,
+				Logger
+			);
 
-				// Generate a slnx for VS2026 until properly supported
-				if (bSuccess && Settings.ProjectFileFormat == VCProjectFileFormat.VisualStudio2026 && Environment.Version.Major >= 10)
-				{
-					bSuccess = ConvertSolutionFileToSlnx(SolutionFileName, SolutionFilePath, Logger).GetAwaiter().GetResult();
-				}
-			}
+			string slnContents = Builder.BuildSolution(Settings.ProjectFileFormat, forSlnx: false);
+			string slnxContents = Builder.BuildSolution(Settings.ProjectFileFormat, forSlnx: true);
+
+			Logger.LogInformation("Writing '{SolutionPath}'...", SlnFilePath);
+			bSuccess &= WriteFileIfChanged(SlnFilePath.FullName, slnContents, Logger);
+			Logger.LogInformation("Writing '{SolutionPath}'...", SlnxFilePath);
+			bSuccess &= WriteFileIfChanged(SlnxFilePath.FullName, slnxContents, Logger);
 
 			// Save a solution config file which selects the development editor configuration by default.
 			// .suo file writable only on Windows, requires ole32
 			if (bSuccess && Settings.bWriteSolutionOptionFile && OperatingSystem.IsWindows())
 			{
-				WriteSolutionOptionFile(SolutionFileName, SolutionConfigCombinations);
+				WriteSolutionOptionFile(SolutionFileName, ProjectParamsList);
 			}
 
 			if (bSuccess && Settings.bVsConfigFile && OperatingSystem.IsWindows())
@@ -886,58 +800,8 @@ namespace UnrealBuildTool
 			return bSuccess;
 		}
 
-		private async Task<bool> ConvertSolutionFileToSlnx(string SolutionFileName, FileReference SolutionFilePath, ILogger Logger)
-		{
-			FileReference TempSolutionFilePath = FileReference.Combine(new DirectoryReference(Path.GetTempPath()), SolutionFileName);
-			FileReference.Copy(SolutionFilePath, TempSolutionFilePath, true);
-			using ManagedProcessGroup group = new();
-			using ManagedProcess process = new(
-				group,
-				Unreal.DotnetPath.FullName,
-				$"sln migrate \"{TempSolutionFilePath}\"",
-				TempSolutionFilePath.Directory.FullName,
-				null,
-				System.Diagnostics.ProcessPriorityClass.Normal
-			);
-			process.ReadAllLines();
-			await process.WaitForExitAsync();
-			bool bSuccess = process.ExitCode == 0;
-			if (bSuccess)
-			{
-				FileReference TempSlnxFilePath = TempSolutionFilePath.ChangeExtension(".slnx");
-				string contents = await FileReference.ReadAllTextAsync(TempSlnxFilePath);
-
-				// Visual Studio marks UE .slnx files with vcxproj files as dirty, as the `dotnet sln migrate` command doesn't include project GUIDs.
-				// We add them in here.
-				List<VCProjectFile> vcProjectFiles = [.. AllProjectFiles.OfType<VCProjectFile>()];
-				if (vcProjectFiles.Count != 0)
-				{
-					SolutionModel solutionModel = await SolutionSerializers.SlnXml.OpenAsync(TempSlnxFilePath.FullName, CancellationToken.None);
-					foreach (MSBuildProjectFile projectFile in vcProjectFiles)
-					{
-						SolutionProjectModel project = solutionModel.SolutionProjects.Single(x =>
-							FileReference.Combine(SolutionFilePath.Directory, x.FilePath) == projectFile.ProjectFilePath);
-						project.Id = projectFile.ProjectGUID;
-					}
-
-					using MemoryStream memoryStream = new();
-					await SolutionSerializers.SlnXml.SaveAsync(memoryStream, solutionModel, CancellationToken.None);
-					UTF8Encoding encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-					contents = encoding.GetString(memoryStream.GetBuffer());
-				}
-
-				FileReference SlnxFilePath = SolutionFilePath.ChangeExtension(".slnx");
-				Logger.LogInformation("Writing '{SolutionPath}'...", SlnxFilePath);
-				bSuccess = WriteFileIfChanged(SlnxFilePath.FullName, contents, Logger);
-				FileReference.Delete(TempSolutionFilePath);
-				FileReference.Delete(TempSlnxFilePath);
-			}
-
-			return bSuccess;
-		}
-
 		[SupportedOSPlatform("windows")]
-		private void WriteSolutionOptionFile(string SolutionFileName, List<VCSolutionConfigCombination> SolutionConfigCombinations)
+		private void WriteSolutionOptionFile(string SolutionFileName, List<VisualStudioPrimarySolutionProjectParams> SolutionVcxProjectParamsList)
 		{
 			// Figure out the filename for the SUO file. VS will automatically import the options from earlier versions if necessary.
 			FileReference SolutionOptionsFileName = Settings.ProjectFileFormat switch
@@ -955,15 +819,15 @@ namespace UnrealBuildTool
 				VCSolutionOptions Options = new VCSolutionOptions(Settings.ProjectFileFormat);
 
 				// Set the default configuration and startup project
-				VCSolutionConfigCombination? DefaultConfig = SolutionConfigCombinations.Find(x =>
-					x.Configuration == UnrealTargetConfiguration.Development &&
-					x.Platform == UnrealTargetPlatform.Win64 &&
-					(x.Architecture == null || x.Architecture == UnrealArch.X64) &&
-					(bMakeProjectPerTarget || x.TargetConfigurationName == TargetType.Editor));
+				VisualStudioPrimarySolutionProjectParams? DefaultConfig = SolutionVcxProjectParamsList.Find(x =>
+					x.ProjectConfiguration == UnrealTargetConfiguration.Development &&
+					x.ProjectPlatform == UnrealTargetPlatform.Win64 &&
+					(x.ProjectArchitecture == null || x.ProjectArchitecture == UnrealArch.X64) &&
+					(bMakeProjectPerTarget || x.ProjectTargetType == TargetType.Editor));
 				if (DefaultConfig != null)
 				{
 					List<VCBinarySetting> Settings = new List<VCBinarySetting>();
-					Settings.Add(new VCBinarySetting("ActiveCfg", DefaultConfig.VCSolutionConfigAndPlatformName));
+					Settings.Add(new VCBinarySetting("ActiveCfg", DefaultConfig.SolutionConfigurationAndPlatform));
 					if (DefaultProject != null)
 					{
 						Settings.Add(new VCBinarySetting("StartupProject", ((MSBuildProjectFile)DefaultProject).ProjectGUID.ToString("B")));
@@ -1002,10 +866,10 @@ namespace UnrealBuildTool
 
 		public static void CollectSolutionConfigurations(List<UnrealTargetConfiguration> AllConfigurations,
 			List<UnrealTargetPlatform> AllPlatforms, List<ProjectFile> AllProjectFiles, bool bMakeProjectPerTarget,
-			out HashSet<UnrealTargetPlatform> OutValidPlatforms, out List<VCSolutionConfigCombination> OutSolutionConfigs)
+			out HashSet<UnrealTargetPlatform> OutValidPlatforms, out List<VisualStudioPrimarySolutionProjectParams> OutSolutionVcxProjectParamsList)
 		{
 			OutValidPlatforms = new HashSet<UnrealTargetPlatform>();
-			OutSolutionConfigs = new List<VCSolutionConfigCombination>();
+			OutSolutionVcxProjectParamsList = new List<VisualStudioPrimarySolutionProjectParams>();
 			Dictionary<string, Tuple<UnrealTargetConfiguration, Tuple<ProjectTarget, TargetType>>> SolutionConfigurationsValidForProjects = new();
 
 			foreach (UnrealTargetConfiguration CurConfiguration in AllConfigurations)
@@ -1060,7 +924,7 @@ namespace UnrealBuildTool
 					{
 						ProjectTarget ProjectTarget = SolutionConfigKeyValue.Value.Item2.Item1;
 
-						void AddSolutionConfig(UnrealArch? Arch, List<VCSolutionConfigCombination> OutSolutionConfigs, bool ForceArchSuffix = false)
+						void AddSolutionConfig(UnrealArch? Arch, List<VisualStudioPrimarySolutionProjectParams> OutSolutionConfigs, bool ForceArchSuffix = false)
 						{
 							// e.g.  "Development|Win64 = Development|Win64"
 							string SolutionConfigName = SolutionConfigKeyValue.Key;
@@ -1077,37 +941,30 @@ namespace UnrealBuildTool
 
 							string SolutionConfigAndPlatformPair = SolutionConfigName + "|" + SolutionPlatformName;
 							OutSolutionConfigs.Add(
-								new VCSolutionConfigCombination(SolutionConfigAndPlatformPair)
-								{
-									Configuration = Configuration,
-									Platform = CurPlatform,
-									TargetConfigurationName = TargetType,
-									Architecture = Arch
-								}
-							);
+								new VisualStudioPrimarySolutionProjectParams(SolutionConfigName, SolutionPlatformName, Configuration, CurPlatform, TargetType, Arch));
 						}
 
 						UnrealArchitectures? Architectures = GetPlatformArchitecturesToGenerate(BuildPlatform, ProjectTarget);
 						if (Architectures == null)
 						{
-							AddSolutionConfig(null, OutSolutionConfigs);
+							AddSolutionConfig(null, OutSolutionVcxProjectParamsList);
 						}
 						else
 						{
 							if (BuildPlatform.ArchitectureConfig.Mode == UnrealArchitectureMode.SingleTargetLinkSeparately && BuildPlatform.Platform == UnrealTargetPlatform.Android)
 							{
-								AddSolutionConfig(null, OutSolutionConfigs);
+								AddSolutionConfig(null, OutSolutionVcxProjectParamsList);
 
 								foreach (UnrealArch Arch in BuildPlatform.ArchitectureConfig.AllSupportedArchitectures.Architectures)
 								{
-									AddSolutionConfig(Arch, OutSolutionConfigs, true);
+									AddSolutionConfig(Arch, OutSolutionVcxProjectParamsList, true);
 								}
 							}
 							else
 							{
 								foreach (UnrealArch Arch in Architectures.Architectures)
 								{
-									AddSolutionConfig(Arch, OutSolutionConfigs);
+									AddSolutionConfig(Arch, OutSolutionVcxProjectParamsList);
 								}
 							}
 						}
@@ -1116,11 +973,11 @@ namespace UnrealBuildTool
 			}
 
 			// Sort the list of solution platform strings alphabetically (Visual Studio prefers it)
-			OutSolutionConfigs.Sort(
-				new Comparison<VCSolutionConfigCombination>(
+			OutSolutionVcxProjectParamsList.Sort(
+				new Comparison<VisualStudioPrimarySolutionProjectParams>(
 					(x, y) =>
 					{
-						return String.Compare(x.VCSolutionConfigAndPlatformName, y.VCSolutionConfigAndPlatformName,
+						return String.Compare(x.SolutionConfigurationAndPlatform, y.SolutionConfigurationAndPlatform,
 							StringComparison.OrdinalIgnoreCase);
 					}
 				)

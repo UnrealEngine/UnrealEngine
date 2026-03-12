@@ -2,372 +2,252 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using static UnrealBuildTool.VCProjectFileGenerator;
+using Microsoft.VisualStudio.SolutionPersistence.Model;
+using Microsoft.VisualStudio.SolutionPersistence.Serializer;
 
 namespace UnrealBuildTool.ProjectFiles.VisualStudio;
 
-internal sealed class VisualStudioSolutionBuilder
+internal abstract class VisualStudioSolutionBuilder<TProjectParams> where TProjectParams : VisualStudioSolutionProjectParams
 {
-	public VisualStudioSolutionBuilder(PrimaryProjectFolder rootFolder, List<ProjectFile> allProjectFiles, ILogger logger)
+	public VisualStudioSolutionBuilder(
+		DirectoryReference solutionDirectory,
+		PrimaryProjectFolder rootFolder,
+		IReadOnlyList<TProjectParams> solutionCombinations,
+		ILogger logger)
 	{
+		_solutionDirectory = solutionDirectory;
 		_rootFolder = rootFolder;
+		_solutionCombinations = [.. solutionCombinations];
+		_solutionConfigurations = [.. solutionCombinations.Select(x => x.SolutionConfiguration).Distinct()];
+		_solutionPlatforms = [.. solutionCombinations.Select(x => x.SolutionPlatform).Distinct()];
 		_logger = logger;
-		_allProjectFiles = [.. allProjectFiles.OfType<MSBuildProjectFile>()];
-		_projectFolderGuids = GenerateProjectFolderGuids();
 	}
 
-	// This the GUID that Visual Studio uses to identify a solution folder
-	public const string SolutionFolderGuid = "{2150E333-8FDC-42A3-9474-1A3956D46DE8}";
-
-	public static string FormatGuid(Guid guid) => guid.ToString("B").ToUpperInvariant();
-
-	public void WritePreamble(VCProjectFileFormat format)
+	public string BuildSolution(VCProjectFileFormat format, bool forSlnx)
 	{
-		// Solution file header. Note that a leading newline is required for file type detection to work correctly in the shell.
+		SolutionModel solution = new();
 
-		_sb.AppendLine("Microsoft Visual Studio Solution File, Format Version 12.00");
-
-		switch (format)
+		if (!forSlnx)
 		{
-			case VCProjectFileFormat.VisualStudio2022:
-				_sb.AppendLine("# Visual Studio Version 17");
-				_sb.AppendLine("VisualStudioVersion = 17.0.31314.256");
-				break;
-			case VCProjectFileFormat.VisualStudio2026:
-				_sb.AppendLine("# Visual Studio Version 18");
-				_sb.AppendLine("VisualStudioVersion = 18.0.11205.157");
-				break;
-			default:
-				throw new BuildException("Unexpected ProjectFileFormat '{0}'", format);
-		}
+#pragma warning disable CS0618 // Write HideSolutionNode for legacy compatibility.
+			solution.VisualStudioProperties.HideSolutionNode = false;
+#pragma warning restore CS0618
+			solution.VisualStudioProperties.MinimumVersion = new(10, 0, 40219, 1);
 
-		_sb.AppendLine("MinimumVisualStudioVersion = 10.0.40219.1");
-	}
-
-	public void WriteProjectStart(string typeGuid, string name, string path, Guid guid)
-	{
-		string guidString = FormatGuid(guid);
-		_sb.AppendLine($"Project(\"{typeGuid}\") = \"{name}\", \"{path}\", \"{guidString}\"");
-	}
-
-	public void WriteProjectEnd()
-	{
-		_sb.AppendLine("EndProject");
-	}
-
-	public void WriteProjectFolders()
-	{
-		IEnumerable<PrimaryProjectFolder> allSolutionFolders = _projectFolderGuids.Keys.OrderBy(folder => folder.FolderName).ThenBy(folder => _projectFolderGuids[folder]);
-		foreach (PrimaryProjectFolder folder in allSolutionFolders)
-		{
-			Guid guid = _projectFolderGuids[folder];
-
-			WriteProjectStart(SolutionFolderGuid, folder.FolderName, folder.FolderName, guid);
-			WriteProjectSolutionItems(folder);
-			WriteProjectEnd();
-		}
-	}
-
-	public void WriteProjects()
-	{
-		// Project files
-		foreach (MSBuildProjectFile project in _allProjectFiles)
-		{
-			// Visual Studio uses different GUID types depending on the project type
-			string typeGuid = project.ProjectTypeGUID;
-
-			// NOTE: The project name in the solution doesn't actually *have* to match the project file name on disk. However,
-			// we prefer it when it does match so we use the actual file name here.
-			string name = project.ProjectFilePath.GetFileNameWithoutExtension();
-			string relativePath = project.ProjectFilePath.MakeRelativeTo(ProjectFileGenerator.PrimaryProjectPath);
-
-			WriteProjectStart(typeGuid, name, relativePath, project.ProjectGUID);
-
-			if (!project.IsStubProject)
+			switch (format)
 			{
-				if (project.DependsOnProjects.Count > 0)
-				{
-					_sb.AppendLine("\tProjectSection(ProjectDependencies) = postProject");
-
-					// Setup any addition dependencies this project has
-					foreach (MSBuildProjectFile dependsOnProject in project.DependsOnProjects.Cast<MSBuildProjectFile>())
-					{
-						string dependsOnProjectGuid = FormatGuid(dependsOnProject.ProjectGUID);
-						_sb.AppendLine($"\t\t{dependsOnProjectGuid} = {dependsOnProjectGuid}");
-					}
-
-					_sb.AppendLine("\tEndProjectSection");
-				}
-			}
-
-			WriteProjectEnd();
-		}
-	}
-
-	public void WriteGlobalStart()
-	{
-		_sb.AppendLine("Global");
-	}
-
-	public void WriteGlobalEnd()
-	{
-		_sb.AppendLine("EndGlobal");
-	}
-
-	public void WriteSolutionConfigurationPlatforms(List<VCSolutionConfigCombination> solutionConfigCombinations)
-	{
-		_sb.AppendLine("	GlobalSection(SolutionConfigurationPlatforms) = preSolution");
-
-		HashSet<string> AppendedSolutionConfigAndPlatformNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-		foreach (VCSolutionConfigCombination SolutionConfigCombination in solutionConfigCombinations)
-		{
-			// We alias "Game" and "Program" to both have the same solution configuration, so we're careful not to add the same combination twice.
-			if (!AppendedSolutionConfigAndPlatformNames.Contains(SolutionConfigCombination.VCSolutionConfigAndPlatformName))
-			{
-				_sb.AppendLine($"		{SolutionConfigCombination.VCSolutionConfigAndPlatformName} = {SolutionConfigCombination.VCSolutionConfigAndPlatformName}");
-				AppendedSolutionConfigAndPlatformNames.Add(SolutionConfigCombination.VCSolutionConfigAndPlatformName);
+				case VCProjectFileFormat.VisualStudio2022:
+					solution.VisualStudioProperties.OpenWith = "Visual Studio Version 17";
+					solution.VisualStudioProperties.Version = new(17, 0, 31314, 256);
+					break;
+				case VCProjectFileFormat.VisualStudio2026:
+					solution.VisualStudioProperties.OpenWith = "Visual Studio Version 18";
+					solution.VisualStudioProperties.Version = new(18, 0, 11205, 157);
+					break;
+				default:
+					throw new BuildException("Unexpected ProjectFileFormat '{0}'", format);
 			}
 		}
 
-		_sb.AppendLine("	EndGlobalSection");
-	}
-
-	public void WriteProjectConfigurationPlatforms(
-		List<VCSolutionConfigCombination> solutionConfigCombinations,
-		PlatformProjectGeneratorCollection platformProjectGenerators,
-		Predicate<MSBuildProjectFile> debugPredicate)
-	{
-		_sb.AppendLine("	GlobalSection(ProjectConfigurationPlatforms) = postSolution");
-
-		foreach (MSBuildProjectFile project in _allProjectFiles)
+		foreach (string platform in _solutionPlatforms)
 		{
-			foreach (VCSolutionConfigCombination solutionConfigCombination in solutionConfigCombinations)
-			{
-				// Get the context for the current solution context
-				MSBuildProjectContext? projectContext = project.GetMatchingProjectContext(
-					solutionConfigCombination.TargetConfigurationName,
-					solutionConfigCombination.Configuration,
-					solutionConfigCombination.Platform,
-					platformProjectGenerators,
-					solutionConfigCombination.Architecture,
-					_logger
-				);
-
-				if (projectContext == null)
-				{
-					continue;
-				}
-
-				// Override the configuration to build for UBT
-				if (debugPredicate(project))
-				{
-					projectContext.ConfigurationName = "Debug";
-				}
-
-				// Write the solution mapping (e.g.  "{4232C52C-680F-4850-8855-DC39419B5E9B}.Debug|iOS.ActiveCfg = iOS_Debug|Win32")
-				string guid = FormatGuid(project.ProjectGUID);
-				string configAndPlatformName = solutionConfigCombination.VCSolutionConfigAndPlatformName;
-
-				_sb.AppendLine($"		{guid}.{configAndPlatformName}.ActiveCfg = {projectContext.Name}");
-				if (projectContext.bBuildByDefault)
-				{
-					_sb.AppendLine($"		{guid}.{configAndPlatformName}.Build.0 = {projectContext.Name}");
-					if (projectContext.bDeployByDefault)
-					{
-						_sb.AppendLine($"		{guid}.{configAndPlatformName}.Deploy.0 = {projectContext.Name}");
-					}
-				}
-			}
+			solution.AddPlatform(platform.ToString());
 		}
 
-		_sb.AppendLine("	EndGlobalSection");
-	}
-
-	public void WriteSolutionConfigurationPlatformsForCSharpOnlySolution(List<string> solutionConfigurations)
-	{
-		_sb.AppendLine("	GlobalSection(SolutionConfigurationPlatforms) = preSolution");
-
-		foreach (string solutionConfiguration in solutionConfigurations)
+		foreach (string configuration in _solutionConfigurations)
 		{
-			string combination = $"{solutionConfiguration}|Any CPU";
-			_sb.AppendLine($"		{combination} = {combination}");
+			solution.AddBuildType(configuration);
 		}
 
-		_sb.AppendLine("	EndGlobalSection");
-	}
+		AddUnrealVS(solution);
 
-	public void WriteProjectConfigurationPlatformsForCSharpOnlySolution(List<string> solutionConfigurations)
-	{
-		_sb.AppendLine("	GlobalSection(ProjectConfigurationPlatforms) = postSolution");
+		Queue<(PrimaryProjectFolder folder, string path)> folders = new();
 
-		foreach (VCSharpProjectFile project in _allProjectFiles.Cast<VCSharpProjectFile>())
-		{
-			foreach (string solutionConfiguration in solutionConfigurations)
-			{
-				MSBuildProjectContext projectContext = project.GetMatchingProjectContextForCSharp(bPreferBuildByDefault: true, solutionConfiguration);
-
-				// Write the solution mapping (e.g.  "{4232C52C-680F-4850-8855-DC39419B5E9B}.Debug|iOS.ActiveCfg = iOS_Debug|Win32")
-				string guid = FormatGuid(project.ProjectGUID);
-				string configAndPlatformName = $"{solutionConfiguration}|Any CPU";
-
-				_sb.AppendLine($"		{guid}.{configAndPlatformName}.ActiveCfg = {projectContext.Name}");
-				if (projectContext.bBuildByDefault)
-				{
-					_sb.AppendLine($"		{guid}.{configAndPlatformName}.Build.0 = {projectContext.Name}");
-					if (projectContext.bDeployByDefault)
-					{
-						_sb.AppendLine($"		{guid}.{configAndPlatformName}.Deploy.0 = {projectContext.Name}");
-					}
-				}
-			}
-		}
-
-		_sb.AppendLine("	EndGlobalSection");
-	}
-
-	public void WriteUnrealVs(HashSet<UnrealTargetPlatform> validPlatforms)
-	{
-		const string UnrealVSGuid = "ddbf523f-7eb6-4887-bd51-85a714ff87eb";
-		string validPlatformsString = String.Join(";", validPlatforms.Select(platform => platform.ToString()));
-
-		_sb.AppendLine("\t# UnrealVS Section");
-		_sb.AppendLine($"\tGlobalSection({UnrealVSGuid}) = preSolution");
-		_sb.AppendLine($"\t\tAvailablePlatforms={validPlatformsString}");
-		_sb.AppendLine("\tEndGlobalSection");
-	}
-
-	public void WriteSolutionProperties()
-	{
-		// HideSolutionNode sets whether or not the top-level solution entry is completely hidden in the UI.
-		// We don't want that, as we need users to be able to right click on the solution tree item.
-		_sb.AppendLine("	GlobalSection(SolutionProperties) = preSolution");
-		_sb.AppendLine("		HideSolutionNode = FALSE");
-		_sb.AppendLine("	EndGlobalSection");
-	}
-
-	public void WriteNestedProjects()
-	{
-		_sb.AppendLine("	GlobalSection(NestedProjects) = preSolution");
-
-		// Every entry in this section is in the format "Guid1 = Guid2".  Guid1 is the child project (or solution
-		// filter)'s GUID, and Guid2 is the solution filter directory to parent the child project (or solution
-		// filter) to. This sets up the hierarchical solution explorer tree for all solution folders and projects.
-
-		void FolderProcessorFunction(List<PrimaryProjectFolder> localFolders)
-		{
-			foreach (PrimaryProjectFolder folder in localFolders)
-			{
-				if (!_projectFolderGuids.TryGetValue(folder, out Guid folderGuid))
-				{
-					continue;
-				}
-
-				string folderGuidString = FormatGuid(_projectFolderGuids[folder]);
-
-				foreach (MSBuildProjectFile childProject in folder.ChildProjects)
-				{
-					if (_allProjectFiles.Contains(childProject))
-					{
-						//	e.g. "{BF6FB09F-A2A6-468F-BE6F-DEBE07EAD3EA} = {C43B6BB5-3EF0-4784-B896-4099753BCDA9}"
-						_sb.AppendLine($"		{FormatGuid(childProject.ProjectGUID)} = {folderGuidString}");
-					}
-				}
-
-				foreach (PrimaryProjectFolder subFolder in folder.SubFolders)
-				{
-					// if this folder has no projects anywhere under it then skip it
-					if (_projectFolderGuids.TryGetValue(subFolder, out Guid subFolderGuid))
-					{
-						//	e.g. "{BF6FB09F-A2A6-468F-BE6F-DEBE07EAD3EA} = {C43B6BB5-3EF0-4784-B896-4099753BCDA9}"
-						_sb.AppendLine($"		{FormatGuid(subFolderGuid)} = {folderGuidString}");
-					}
-				}
-
-				// Recurse into subfolders
-				FolderProcessorFunction(folder.SubFolders);
-			}
-		}
-
-		FolderProcessorFunction(_rootFolder.SubFolders);
-
-		_sb.AppendLine("	EndGlobalSection");
-	}
-
-	/// <summary>
-	/// Add any files that are inlined right inside the solution folder
-	/// </summary>
-	public void WriteProjectSolutionItems(PrimaryProjectFolder folder)
-	{
-		if (folder.Files.Count > 0)
-		{
-			_sb.AppendLine("	ProjectSection(SolutionItems) = preProject");
-			foreach (string CurFile in folder.Files)
-			{
-				// Syntax is:  <relative file path> = <relative file path>
-				_sb.AppendLine("		" + CurFile + " = " + CurFile);
-			}
-			_sb.AppendLine("	EndProjectSection");
-		}
-	}
-
-	private bool FolderHasAnyProjects(PrimaryProjectFolder ProjectFolder)
-	{
-		foreach (MSBuildProjectFile ChildProject in ProjectFolder.ChildProjects)
-		{
-			if (_allProjectFiles.Contains(ChildProject))
-			{
-				return true;
-			}
-		}
-
-		foreach (PrimaryProjectFolder SubFolder in ProjectFolder.SubFolders)
-		{
-			if (FolderHasAnyProjects(SubFolder))
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	private Dictionary<PrimaryProjectFolder, Guid> GenerateProjectFolderGuids()
-	{
-		Dictionary<PrimaryProjectFolder, Guid> guids = [];
+		AddProjectsAndItems(solution, null, _rootFolder, !forSlnx);
 		foreach (PrimaryProjectFolder folder in _rootFolder.SubFolders)
 		{
-			GenerateProjectFolderGuids("UE5", folder, guids);
+			folders.Enqueue((folder, $"/{folder.FolderName}/"));
 		}
-		return guids;
+
+		while (folders.Count > 0)
+		{
+			(PrimaryProjectFolder folder, string path) = folders.Dequeue();
+			SolutionFolderModel solutionFolder = solution.AddFolder(path);
+			if (!forSlnx)
+			{
+				// Legacy compatibility: Set the ID of the generated folder.
+				if (path == "/Visualizers/")
+				{
+					solutionFolder.Id = Guid.Parse("1CCEC849-CC72-4C59-8C36-2F7C38706D4C");
+				}
+				else
+				{
+					solutionFolder.Id = VCProjectFileGenerator.MakeMd5Guid($"UE5{path[..^1]}");
+				}
+			}
+
+			AddProjectsAndItems(solution, solutionFolder, folder, !forSlnx);
+
+			foreach (PrimaryProjectFolder childFolder in folder.SubFolders)
+			{
+				folders.Enqueue((childFolder, $"{path}{childFolder.FolderName}/"));
+			}
+		}
+
+		solution.DistillProjectConfigurations();
+
+		using MemoryStream memoryStream = new();
+		UTF8Encoding encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+		if (forSlnx)
+		{
+			SolutionSerializers.SlnXml.SaveAsync(memoryStream, solution, CancellationToken.None).Wait();
+		}
+		else
+		{
+			SolutionSerializers.SlnFileV12.SaveAsync(memoryStream, solution, CancellationToken.None).Wait();
+		}
+
+		return encoding.GetString(memoryStream.ToArray());
 	}
 
-	private void GenerateProjectFolderGuids(
-		string parentPath,
-		PrimaryProjectFolder folder,
-		Dictionary<PrimaryProjectFolder, Guid> guids)
+	private void AddProjectsAndItems(SolutionModel solution, SolutionFolderModel? solutionFolder, PrimaryProjectFolder folder, bool setID)
 	{
-		if (!FolderHasAnyProjects(folder))
+		foreach (ProjectFile projectFile in folder.ChildProjects)
 		{
-			return;
+			// Cast must be valid here, there is a bug further up if not.
+			MSBuildProjectFile msBuildProjectFile = (MSBuildProjectFile)projectFile;
+			string relativeProjectPath = projectFile.ProjectFilePath.MakeRelativeTo(_solutionDirectory);
+			SolutionProjectModel project = solution.AddProject(relativeProjectPath, folder: solutionFolder);
+			// To prevent the solution from being marked dirty, always set the ID if it's a C++ project.
+			if (projectFile is VCProjectFile || setID)
+			{
+				project.Id = msBuildProjectFile.ProjectGUID;
+			}
+
+			foreach (TProjectParams combination in _solutionCombinations)
+			{
+				string solutionConfiguration = combination.SolutionConfiguration;
+				string solutionPlatform = combination.SolutionPlatform;
+				MSBuildProjectContext? projectContext = GetContextForProject(msBuildProjectFile, combination);
+
+				if (projectContext is null)
+				{
+					continue;
+				}
+
+				AdjustProjectContext(projectContext, msBuildProjectFile);
+
+				// Only set these if they're not the default values.
+				if (!String.Equals(projectContext.ConfigurationName, solutionConfiguration, StringComparison.Ordinal))
+				{
+					project.AddProjectConfigurationRule(new(BuildDimension.BuildType, solutionConfiguration, solutionPlatform, projectContext.ConfigurationName));
+				}
+				if (!String.Equals(projectContext.PlatformName, solutionPlatform, StringComparison.Ordinal))
+				{
+					project.AddProjectConfigurationRule(new(BuildDimension.Platform, solutionConfiguration, solutionPlatform, projectContext.PlatformName));
+				}
+				if (!projectContext.bBuildByDefault)
+				{
+					project.AddProjectConfigurationRule(new(BuildDimension.Build, solutionConfiguration, solutionPlatform, "false"));
+				}
+				if (projectContext.bDeployByDefault)
+				{
+					project.AddProjectConfigurationRule(new(BuildDimension.Deploy, solutionConfiguration, solutionPlatform, "true"));
+				}
+			}
 		}
 
-		string path = String.Format("{0}/{1}", parentPath, folder.FolderName);
-		guids[folder] = MakeMd5Guid(path);
-
-		foreach (PrimaryProjectFolder subFolder in folder.SubFolders)
+		if (solutionFolder is not null)
 		{
-			GenerateProjectFolderGuids(path, subFolder, guids);
+			foreach (string item in folder.Files)
+			{
+				solutionFolder.AddFile(item);
+			}
 		}
 	}
 
-	public override string ToString() => _sb.ToString();
+	protected virtual void AddUnrealVS(SolutionModel solution)
+	{
+	}
 
-	private readonly StringBuilder _sb = new();
+	protected virtual void AdjustProjectContext(MSBuildProjectContext projectContext, MSBuildProjectFile projectFile)
+	{
+	}
+
+	protected abstract MSBuildProjectContext? GetContextForProject(MSBuildProjectFile projectFile, TProjectParams projectParams);
+
+	private readonly DirectoryReference _solutionDirectory;
 	private readonly PrimaryProjectFolder _rootFolder;
-	private readonly ILogger _logger;
-	private readonly List<MSBuildProjectFile> _allProjectFiles;
-	private readonly Dictionary<PrimaryProjectFolder, Guid> _projectFolderGuids;
+	private readonly ImmutableArray<TProjectParams> _solutionCombinations;
+	private readonly ImmutableArray<string> _solutionConfigurations;
+	private readonly ImmutableArray<string> _solutionPlatforms;
+	protected readonly ILogger _logger;
+}
+
+internal sealed class PrimaryVisualStudioSolutionBuilder : VisualStudioSolutionBuilder<VisualStudioPrimarySolutionProjectParams>
+{
+	public PrimaryVisualStudioSolutionBuilder(
+		DirectoryReference solutionDirectory,
+		PrimaryProjectFolder rootFolder,
+		IReadOnlyList<VisualStudioPrimarySolutionProjectParams> solutionProjectParams,
+		PlatformProjectGeneratorCollection platformProjectGeneratorCollection,
+		IReadOnlyList<UnrealTargetPlatform> unrealVSPlatforms,
+		Predicate<MSBuildProjectFile> debugPredicate,
+		ILogger logger
+	) : base(solutionDirectory, rootFolder, solutionProjectParams, logger)
+	{
+		_platformProjectGeneratorCollection = platformProjectGeneratorCollection;
+		_debugPredicate = debugPredicate;
+		_unrealVSPlatformsString = String.Join(";", unrealVSPlatforms.Select(platform => platform.ToString()));
+	}
+
+	protected override void AddUnrealVS(SolutionModel solution)
+	{
+		const string UnrealVSGuid = "ddbf523f-7eb6-4887-bd51-85a714ff87eb";
+		SolutionPropertyBag unrealVSProperties = solution.AddProperties(UnrealVSGuid);
+		unrealVSProperties.Add("AvailablePlatforms", _unrealVSPlatformsString);
+	}
+
+	protected override void AdjustProjectContext(MSBuildProjectContext projectContext, MSBuildProjectFile projectFile)
+	{
+		if (_debugPredicate(projectFile))
+		{
+			projectContext.ConfigurationName = "Debug";
+		}
+	}
+
+	protected override MSBuildProjectContext? GetContextForProject(MSBuildProjectFile projectFile, VisualStudioPrimarySolutionProjectParams projectParams)
+	{
+		return projectFile.GetMatchingProjectContext(projectParams, _platformProjectGeneratorCollection, _logger);
+	}
+
+	private readonly PlatformProjectGeneratorCollection _platformProjectGeneratorCollection;
+	private readonly Predicate<MSBuildProjectFile> _debugPredicate;
+	private readonly string _unrealVSPlatformsString;
+
+}
+
+internal sealed class AutomationVisualStudioSolutionBuilder(
+	DirectoryReference solutionDirectory,
+	PrimaryProjectFolder rootFolder,
+	IReadOnlyList<VisualStudioSolutionProjectParams> solutionProjectParams,
+	ILogger logger
+) : VisualStudioSolutionBuilder<VisualStudioSolutionProjectParams>(solutionDirectory, rootFolder, solutionProjectParams, logger)
+{
+	protected override MSBuildProjectContext? GetContextForProject(MSBuildProjectFile projectFile, VisualStudioSolutionProjectParams projectParams)
+	{
+		if (projectFile is not VCSharpProjectFile cSharpProjectFile)
+		{
+			throw new ArgumentException($"{nameof(AutomationVisualStudioSolutionBuilder)} only supports C# projects.");
+		}
+
+		return cSharpProjectFile.GetMatchingProjectContextForCSharp(bPreferBuildByDefault: true, projectParams.SolutionConfiguration);
+	}
 }

@@ -8,6 +8,7 @@ using System.Xml;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
+using UnrealBuildTool.ProjectFiles.VisualStudio;
 
 namespace UnrealBuildTool;
 
@@ -183,15 +184,12 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 
 	/// <inheritdoc/>
 	public override MSBuildProjectContext? GetMatchingProjectContext(
-		TargetType SolutionTarget,
-		UnrealTargetConfiguration SolutionConfiguration,
-		UnrealTargetPlatform SolutionPlatform,
+		VisualStudioPrimarySolutionProjectParams SolutionCombination,
 		PlatformProjectGeneratorCollection PlatformProjectGenerators,
-		UnrealArch? Architecture,
 		ILogger Logger)
 	{
-		bool bPreferBuildByDefault = SolutionTarget == TargetType.Game || SolutionTarget == TargetType.Editor;
-		return GetMatchingProjectContextForCSharp(bPreferBuildByDefault, SolutionConfiguration.ToString());
+		bool bPreferBuildByDefault = SolutionCombination.ProjectTargetType is TargetType.Game or TargetType.Editor;
+		return GetMatchingProjectContextForCSharp(bPreferBuildByDefault, SolutionCombination.SolutionConfiguration);
 	}
 
 	public MSBuildProjectContext GetMatchingProjectContextForCSharp(

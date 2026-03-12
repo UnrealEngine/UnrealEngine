@@ -14,6 +14,7 @@ using EpicGames.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
+using UnrealBuildTool.ProjectFiles.VisualStudio;
 using static UnrealBuildTool.PlatformProjectGenerator;
 
 namespace UnrealBuildTool
@@ -174,14 +175,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get the project context for the given solution context
 		/// </summary>
-		/// <param name="SolutionTarget">The solution target type</param>
-		/// <param name="SolutionConfiguration">The solution configuration</param>
-		/// <param name="SolutionPlatform">The solution platform</param>
+		/// <param name="SolutionProjectParams">The solution project params to get a context for</param>
 		/// <param name="PlatformProjectGenerators">Set of platform project generators</param>
-		/// <param name="Architecture">The target architecture</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <returns>Project context matching the given solution context</returns>
-		public abstract MSBuildProjectContext? GetMatchingProjectContext(TargetType SolutionTarget, UnrealTargetConfiguration SolutionConfiguration, UnrealTargetPlatform SolutionPlatform, PlatformProjectGeneratorCollection PlatformProjectGenerators, UnrealArch? Architecture, ILogger Logger);
+		public abstract MSBuildProjectContext? GetMatchingProjectContext(
+			VisualStudioPrimarySolutionProjectParams SolutionProjectParams,
+			PlatformProjectGeneratorCollection PlatformProjectGenerators,
+			ILogger Logger);
 
 		/// <summary>
 		/// Checks to see if the specified solution platform and configuration is able to map to this project
@@ -326,7 +327,10 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override MSBuildProjectContext? GetMatchingProjectContext(TargetType SolutionTarget, UnrealTargetConfiguration SolutionConfiguration, UnrealTargetPlatform SolutionPlatform, PlatformProjectGeneratorCollection PlatformProjectGenerators, UnrealArch? Architecture, ILogger Logger)
+		public override MSBuildProjectContext? GetMatchingProjectContext(
+			VisualStudioPrimarySolutionProjectParams ProjectParams,
+			PlatformProjectGeneratorCollection PlatformProjectGenerators,
+			ILogger Logger)
 		{
 			// Stub projects always build in the same configuration
 			if (IsStubProject)
@@ -350,12 +354,12 @@ namespace UnrealBuildTool
 			bool IsProgramProject = ProjectTargets.Any() && ProjectTargets[0].TargetRules != null && ProjectTargets[0].TargetRules!.Type == TargetType.Program;
 			{
 				// Get the target type we expect to find for this project
-				TargetType TargetConfigurationName = SolutionTarget;
+				TargetType TargetConfigurationName = ProjectParams.ProjectTargetType;
 				if (IsProgramProject)
 				{
 					TargetConfigurationName = TargetType.Program;
 				}
-				else if (SolutionTarget == TargetType.Program)
+				else if (ProjectParams.ProjectTargetType == TargetType.Program)
 				{
 					TargetConfigurationName = TargetType.Game;
 				}
@@ -365,7 +369,7 @@ namespace UnrealBuildTool
 				List<Project> MatchingProjectTargets = new List<Project>();
 				foreach (Project ProjectTarget in ProjectTargets)
 				{
-					if (VCProjectFile.IsValidProjectPlatformAndConfiguration(ProjectTarget, SolutionPlatform, SolutionConfiguration))
+					if (VCProjectFile.IsValidProjectPlatformAndConfiguration(ProjectTarget, ProjectParams.ProjectPlatform, ProjectParams.ProjectConfiguration))
 					{
 						if (ProjectTarget.TargetRules != null)
 						{
@@ -385,7 +389,7 @@ namespace UnrealBuildTool
 				}
 
 				// Always allow SCW and UnrealLighmass to build in editor configurations
-				if (MatchingProjectTargets.Count == 0 && SolutionTarget == TargetType.Editor && SolutionPlatform == UnrealTargetPlatform.Win64)
+				if (MatchingProjectTargets.Count == 0 && ProjectParams.ProjectTargetType == TargetType.Editor && ProjectParams.ProjectPlatform == UnrealTargetPlatform.Win64)
 				{
 					foreach (Project ProjectTarget in ProjectTargets)
 					{
@@ -401,7 +405,12 @@ namespace UnrealBuildTool
 				// Make sure there's only one matching project target
 				if (MatchingProjectTargets.Count > 1)
 				{
-					throw new BuildException("Not expecting more than one target for project {0} to match solution configuration {1} {2} {3}", ProjectFilePath, SolutionTarget, SolutionConfiguration, SolutionPlatform);
+					throw new BuildException(
+						"Not expecting more than one target for project {0} to match solution configuration {1} {2} {3}",
+						ProjectFilePath,
+						ProjectParams.ProjectTargetType,
+						ProjectParams.ProjectConfiguration,
+						ProjectParams.ProjectPlatform);
 				}
 
 				// If we found a matching project, get matching configuration
@@ -411,14 +420,14 @@ namespace UnrealBuildTool
 					Project MatchingProjectTarget = MatchingProjectTargets[0];
 
 					// If the project wants to always build in "Development", regardless of what the solution configuration is set to, then we'll do that here.
-					UnrealTargetConfiguration ProjectConfiguration = SolutionConfiguration;
-					if (MatchingProjectTarget.ForceDevelopmentConfiguration && SolutionTarget != TargetType.Game)
+					UnrealTargetConfiguration ProjectConfiguration = ProjectParams.ProjectConfiguration;
+					if (MatchingProjectTarget.ForceDevelopmentConfiguration && ProjectParams.ProjectTargetType != TargetType.Game)
 					{
 						ProjectConfiguration = UnrealTargetConfiguration.Development;
 					}
 
 					// Get the matching project configuration
-					UnrealTargetPlatform ProjectPlatform = SolutionPlatform;
+					UnrealTargetPlatform ProjectPlatform = ProjectParams.ProjectPlatform;
 					if (IsStubProject)
 					{
 						if (ProjectConfiguration != UnrealTargetConfiguration.Unknown)
@@ -436,7 +445,7 @@ namespace UnrealBuildTool
 						}
 
 						ProjectConfigAndTargetCombination? Combination = ProjectConfigAndTargetCombinations.FirstOrDefault(
-							ProjectPlatform == UnrealTargetPlatform.Android && Architecture == null ?
+							ProjectPlatform == UnrealTargetPlatform.Android && ProjectParams.ProjectArchitecture == null ?
 								// Match first preferred Architecture if none is provided
 								Combination =>
 									Combination.Platform == ProjectPlatform &&
@@ -446,7 +455,7 @@ namespace UnrealBuildTool
 									Combination.Platform == ProjectPlatform &&
 									Combination.Configuration == ProjectConfiguration &&
 									Combination.ProjectTarget == MatchingProjectTarget &&
-									Combination.Architecture == Architecture);
+									Combination.Architecture == ProjectParams.ProjectArchitecture);
 
 						if (Combination == null)
 						{
@@ -472,13 +481,13 @@ namespace UnrealBuildTool
 							SupportedPlatforms = new List<UnrealTargetPlatform>();
 							SupportedPlatforms.AddRange(MatchingProjectTarget.SupportedPlatforms);
 						}
-						if (SupportedPlatforms == null || SupportedPlatforms.Contains(SolutionPlatform))
+						if (SupportedPlatforms == null || SupportedPlatforms.Contains(ProjectParams.ProjectPlatform))
 						{
 							bBuildByDefault = true;
 
-							PlatformProjectGenerator? ProjGen = PlatformProjectGenerators.GetPlatformProjectGenerator(SolutionPlatform, true);
+							PlatformProjectGenerator? ProjGen = PlatformProjectGenerators.GetPlatformProjectGenerator(ProjectParams.ProjectPlatform, true);
 							if (MatchingProjectTarget.ProjectDeploys ||
-								((ProjGen != null) && (ProjGen.GetVisualStudioDeploymentEnabled(new VSSettings(ProjectPlatform, ProjectConfiguration, ProjectFileFormat, Architecture)) == true)))
+								((ProjGen != null) && (ProjGen.GetVisualStudioDeploymentEnabled(new VSSettings(ProjectPlatform, ProjectConfiguration, ProjectFileFormat, ProjectParams.ProjectArchitecture)) == true)))
 							{
 								bDeployByDefault = true;
 							}

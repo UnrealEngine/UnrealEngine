@@ -46,6 +46,22 @@ namespace UnrealBuildTool
 			FolderName = InitFolderName;
 		}
 
+		/// <summary>
+		/// Deep clone a primary project folder.
+		/// </summary>
+		/// <param name="Other">The folder to clone.</param>
+		/// <remarks>
+		/// Not all project files are necessarily immutable, so check your use-case carefully.
+		/// </remarks>
+		public PrimaryProjectFolder(PrimaryProjectFolder Other)
+		{
+			OwnerProjectFileGenerator = Other.OwnerProjectFileGenerator;
+			FolderName = Other.FolderName;
+			SubFolders.AddRange(Other.SubFolders.Select(x => new PrimaryProjectFolder(x)));
+			ChildProjects.AddRange(Other.ChildProjects);
+			Files.AddRange(Other.Files);
+		}
+
 		/// Name of this folder
 		public string FolderName
 		{

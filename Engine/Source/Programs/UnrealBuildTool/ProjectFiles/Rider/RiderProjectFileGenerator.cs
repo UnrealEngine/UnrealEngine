@@ -6,6 +6,7 @@ using System.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
+using UnrealBuildTool.ProjectFiles.VisualStudio;
 
 namespace UnrealBuildTool
 {
@@ -520,21 +521,21 @@ namespace UnrealBuildTool
 			try
 			{
 				HashSet<UnrealTargetPlatform> ValidPlatforms;
-				List<VCProjectFileGenerator.VCSolutionConfigCombination> ValidSolutionConfigs;
+				List<VisualStudioPrimarySolutionProjectParams> VcxSolutionProjectParamList;
 				VCProjectFileGenerator.CollectSolutionConfigurations(SupportedConfigurations,
-					SupportedPlatforms, AllProjectFiles, bMakeProjectPerTarget, out ValidPlatforms, out ValidSolutionConfigs);
+					SupportedPlatforms, AllProjectFiles, bMakeProjectPerTarget, out ValidPlatforms, out VcxSolutionProjectParamList);
 				FileReference OutputFile = GetRiderProjectLocation("root.json");
 				DirectoryReference.CreateDirectory(OutputFile.Directory);
 				using (JsonWriter Writer = new JsonWriter(OutputFile))
 				{
 					Writer.WriteObjectStart();
 					Writer.WriteArrayStart("ConfigurationsAndPlatforms");
-					foreach (VCProjectFileGenerator.VCSolutionConfigCombination Config in ValidSolutionConfigs)
+					foreach (VisualStudioPrimarySolutionProjectParams Params in VcxSolutionProjectParamList)
 					{
 						Writer.WriteObjectStart();
-						Writer.WriteValue("Configuration", Config.Configuration.ToString());
-						Writer.WriteValue("Platform", Config.Platform.ToString());
-						Writer.WriteValue("Target", Config.TargetConfigurationName.ToString());
+						Writer.WriteValue("Configuration", Params.ProjectConfiguration.ToString());
+						Writer.WriteValue("Platform", Params.ProjectPlatform.ToString());
+						Writer.WriteValue("Target", Params.ProjectTargetType.ToString());
 						Writer.WriteObjectEnd();
 					}
 
