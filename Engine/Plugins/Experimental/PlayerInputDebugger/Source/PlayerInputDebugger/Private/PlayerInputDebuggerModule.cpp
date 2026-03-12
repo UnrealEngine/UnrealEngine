@@ -9,6 +9,8 @@
 #include "Modules/ModuleManager.h"
 #include "ToolMenus.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "WorkspaceMenuStructure.h"
+#include "WorkspaceMenuStructureModule.h"
 
 #define LOCTEXT_NAMESPACE "FPlayerInputDebuggerModule"
 
@@ -37,25 +39,15 @@ void FPlayerInputDebuggerModule::RegisterMenus()
 {
 	FToolMenuOwnerScoped OwnerScoped("PlayerInputDebugger");
 
+	const IWorkspaceMenuStructure& MenuStructure = WorkspaceMenu::GetMenuStructure();
+
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
 		PlayerInputDebuggerTabName,
 		FOnSpawnTab::CreateRaw(this, &FPlayerInputDebuggerModule::SpawnTab))
 		.SetDisplayName(LOCTEXT("TabTitle", "Player Input Debugger"))
-		.SetMenuType(ETabSpawnerMenuType::Hidden);
-
-	if (UToolMenu* ToolsMenu = UToolMenus::Get()->ExtendMenu("MainFrame.MainMenu.Tools"))
-	{
-		FToolMenuSection& Section = ToolsMenu->FindOrAddSection("Debugging", LOCTEXT("DebuggingSection", "Debugging"));
-		Section.AddMenuEntry(
-			"PlayerInputDebugger",
-			LOCTEXT("MenuEntryLabel", "Player Input Debugger"),
-			LOCTEXT("MenuEntryTooltip", "Open the Player Input Debugger window to inspect input events, connected devices, and Enhanced Input state."),
-			FSlateIcon(),
-			FExecuteAction::CreateLambda([]()
-			{
-				FGlobalTabmanager::Get()->TryInvokeTab(FName("PlayerInputDebugger"));
-			}));
-	}
+		.SetTooltipText(LOCTEXT("TabTooltip", "Open the Player Input Debugger window to inspect input events, connected devices, and Enhanced Input state."))
+		.SetGroup(MenuStructure.GetDeveloperToolsDebugCategory())
+		.SetIcon(FSlateIcon("EnhancedInputEditor", "EnhancedInputIcon_Small"));
 }
 
 TSharedRef<SDockTab> FPlayerInputDebuggerModule::SpawnTab(const FSpawnTabArgs& Args)

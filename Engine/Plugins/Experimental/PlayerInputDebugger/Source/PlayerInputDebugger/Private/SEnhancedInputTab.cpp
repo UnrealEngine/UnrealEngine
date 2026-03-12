@@ -4,11 +4,14 @@
 
 #include "EnhancedActionKeyMapping.h"
 #include "EnhancedInputSubsystems.h"
+#include "GameplayTagContainer.h"
 #include "EnhancedPlayerInput.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "UObject/UObjectIterator.h"
+#include "Editor.h"
 #include "Engine/LocalPlayer.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Styling/AppStyle.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
@@ -16,6 +19,8 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SHyperlink.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
@@ -58,6 +63,38 @@ static FSlateColor GetTriggerEventColor(uint8 Ordinal)
 	}
 }
 
+static const FHyperlinkStyle& GetYellowHyperlinkStyle()
+{
+	static const FHyperlinkStyle Style = []()
+	{
+		FHyperlinkStyle S = FAppStyle::Get().GetWidgetStyle<FHyperlinkStyle>("Hyperlink");
+		S.SetTextStyle(FTextBlockStyle(S.TextStyle)
+			.SetColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.8f, 0.2f))));
+		return S;
+	}();
+	return Style;
+}
+
+static void OpenAssetEditor(TWeakObjectPtr<const UObject> WeakAsset)
+{
+	const UObject* Asset = WeakAsset.Get();
+	if (!Asset || !GEditor) { return; }
+
+	const FString PathName = Asset->GetPathName();
+
+	UObject* MutableAsset = FindObject<UObject>(nullptr, *PathName);
+	if (!MutableAsset)
+	{
+		MutableAsset = LoadObject<UObject>(nullptr, *PathName);
+	}
+	if (!MutableAsset) { return; }
+
+	if (UAssetEditorSubsystem* Sub = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+	{
+		Sub->OpenEditorForAsset(MutableAsset);
+	}
+}
+
 class SEnhancedInputContextHeaderRow : public SMultiColumnTableRow<TSharedPtr<FEnhancedInputDisplayItem>>
 {
 public:
@@ -88,6 +125,18 @@ public:
 
 		if (ColumnName == TEXT("Context"))
 		{
+			if (Item->WeakAsset.IsValid())
+			{
+				TWeakObjectPtr<const UObject> WeakIMC = Item->WeakAsset;
+				return SNew(SHyperlink)
+					.Text(Item->ContextName)
+					.Style(&GetYellowHyperlinkStyle())
+					.ToolTipText(LOCTEXT("OpenIMCTooltip", "Click to open this Input Mapping Context in the asset editor"))
+					.OnNavigate(FSimpleDelegate::CreateLambda([WeakIMC]()
+					{
+						OpenAssetEditor(WeakIMC);
+					}));
+			}
 			return SNew(STextBlock)
 				.Text(Item->ContextName)
 				.Font(FAppStyle::GetFontStyle("BoldFont"))
@@ -131,10 +180,6 @@ public:
 			LOCTEXT("TECompleted", "Completed"),
 		};
 
-		const FText StateName = TriggerEventNames.IsValidIndex(Item->TriggerEventOrdinal)
-			? TriggerEventNames[Item->TriggerEventOrdinal]
-			: FText::AsNumber(Item->TriggerEventOrdinal);
-
 		// Priority and Context columns are blank for action rows
 		if (ColumnName == TEXT("Priority") || ColumnName == TEXT("Context"))
 		{
@@ -143,6 +188,17 @@ public:
 
 		if (ColumnName == TEXT("Action"))
 		{
+			if (Item->WeakAsset.IsValid())
+			{
+				TWeakObjectPtr<const UObject> WeakAction = Item->WeakAsset;
+				return SNew(SHyperlink)
+					.Text(Item->ActionName)
+					.ToolTipText(LOCTEXT("OpenActionTooltip", "Click to open this Input Action in the asset editor"))
+					.OnNavigate(FSimpleDelegate::CreateLambda([WeakAction]()
+					{
+						OpenAssetEditor(WeakAction);
+					}));
+			}
 			return SNew(STextBlock)
 				.Text(Item->ActionName)
 				.Font(FAppStyle::GetFontStyle("NormalFont"));
@@ -158,17 +214,178 @@ public:
 
 		if (ColumnName == TEXT("State"))
 		{
+			TWeakPtr<FEnhancedInputDisplayItem> WeakItem = Item;
 			return SNew(STextBlock)
-				.Text(StateName)
-				.Font(FAppStyle::GetFontStyle("NormalFont"))
-				.ColorAndOpacity(GetTriggerEventColor(Item->TriggerEventOrdinal));
+				.Text_Lambda([WeakItem]() -> FText
+				{
+					if (TSharedPtr<FEnhancedInputDisplayItem> Pinned = WeakItem.Pin())
+					{
+						return TriggerEventNames.IsValidIndex(Pinned->TriggerEventOrdinal)
+							? TriggerEventNames[Pinned->TriggerEventOrdinal]
+							: FText::AsNumber(Pinned->TriggerEventOrdinal);
+					}
+					return FText::GetEmpty();
+				})
+				.ColorAndOpacity_Lambda([WeakItem]() -> FSlateColor
+				{
+					if (TSharedPtr<FEnhancedInputDisplayItem> Pinned = WeakItem.Pin())
+					{
+						return GetTriggerEventColor(Pinned->TriggerEventOrdinal);
+					}
+					return FSlateColor(FLinearColor(0.8f, 0.8f, 0.8f));
+				})
+				.Font(FAppStyle::GetFontStyle("NormalFont"));
 		}
 
 		if (ColumnName == TEXT("Value"))
 		{
+			TWeakPtr<FEnhancedInputDisplayItem> WeakItem = Item;
 			return SNew(STextBlock)
-				.Text(Item->ValueText)
+				.Text_Lambda([WeakItem]() -> FText
+				{
+					if (TSharedPtr<FEnhancedInputDisplayItem> Pinned = WeakItem.Pin())
+					{
+						return Pinned->ValueText;
+					}
+					return FText::GetEmpty();
+				})
 				.Font(FAppStyle::GetFontStyle("NormalFont"));
+		}
+
+		return SNew(STextBlock).Text(FText::GetEmpty());
+	}
+
+private:
+	TSharedPtr<FEnhancedInputDisplayItem> Item;
+};
+
+// Sub-row displayed directly below each IMC header showing input mode filter settings and registration tracking.
+class SEnhancedInputModeInfoRow : public SMultiColumnTableRow<TSharedPtr<FEnhancedInputDisplayItem>>
+{
+public:
+	SLATE_BEGIN_ARGS(SEnhancedInputModeInfoRow) {}
+		SLATE_ARGUMENT(TSharedPtr<FEnhancedInputDisplayItem>, Item)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
+	{
+		Item = InArgs._Item;
+		SMultiColumnTableRow<TSharedPtr<FEnhancedInputDisplayItem>>::Construct(
+			FSuperRowType::FArguments().Padding(FMargin(2.f, 1.f)),
+			InOwnerTableView
+		);
+	}
+
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
+	{
+		check(Item.IsValid());
+
+		static const FLinearColor LabelColor(0.5f, 0.5f, 0.5f);
+		static const FLinearColor ValueColor(0.8f, 0.8f, 0.8f);
+		static const FLinearColor PassesColor(0.2f, 0.85f, 0.2f);
+		static const FLinearColor FilteredColor(0.9f, 0.55f, 0.1f);
+
+		const EMappingContextInputModeFilterOptions FilterOptions =
+			static_cast<EMappingContextInputModeFilterOptions>(Item->FilterOptionsOrdinal);
+		const EMappingContextRegistrationTrackingMode RegMode =
+			static_cast<EMappingContextRegistrationTrackingMode>(Item->RegTrackingModeOrdinal);
+
+		// Helper: small dimmed label + normal value side by side
+		auto MakeLabelValue = [&](FText Label, FText Value, FLinearColor ValueCol) -> TSharedRef<SWidget>
+		{
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 4.f, 0.f)
+				[
+					SNew(STextBlock)
+					.Text(Label)
+					.Font(FAppStyle::GetFontStyle("SmallFont"))
+					.ColorAndOpacity(LabelColor)
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(Value)
+					.Font(FAppStyle::GetFontStyle("SmallFont"))
+					.ColorAndOpacity(ValueCol)
+				];
+		};
+
+		if (ColumnName == TEXT("Priority"))
+		{
+			return SNew(STextBlock).Text(FText::GetEmpty());
+		}
+
+		if (ColumnName == TEXT("Context"))
+		{
+			FText FilterModeText;
+			switch (FilterOptions)
+			{
+			case EMappingContextInputModeFilterOptions::UseCustomQuery:
+				FilterModeText = LOCTEXT("FilterCustom",  "Custom Query");   break;
+			case EMappingContextInputModeFilterOptions::DoNotFilter:
+				FilterModeText = LOCTEXT("FilterDisabled","Don't Filter");   break;
+			default:
+				FilterModeText = LOCTEXT("FilterDefault", "Project Default"); break;
+			}
+			return MakeLabelValue(LOCTEXT("FilterLabel", "Filter:"), FilterModeText, ValueColor);
+		}
+
+		if (ColumnName == TEXT("Action"))
+		{
+			return MakeLabelValue(LOCTEXT("QueryLabel", "Query:"), Item->ModeQueryText, ValueColor);
+		}
+
+		if (ColumnName == TEXT("Key"))
+		{
+			return SNew(STextBlock).Text(FText::GetEmpty());
+		}
+
+		if (ColumnName == TEXT("State"))
+		{
+			// Show whether this IMC passes the current EI subsystem input mode filter.
+			// Uses TAttribute lambdas so the widget survives per-frame structural comparisons.
+			TWeakPtr<FEnhancedInputDisplayItem> WeakItem = Item;
+			return SNew(STextBlock)
+				.Text_Lambda([WeakItem]() -> FText
+				{
+					if (TSharedPtr<FEnhancedInputDisplayItem> Pinned = WeakItem.Pin())
+					{
+						const EMappingContextInputModeFilterOptions F =
+							static_cast<EMappingContextInputModeFilterOptions>(Pinned->FilterOptionsOrdinal);
+						if (F == EMappingContextInputModeFilterOptions::DoNotFilter || !Pinned->bShouldApplyModeFilter)
+						{
+							return LOCTEXT("ModeNA", "—");
+						}
+						return Pinned->bPassesModeFilter
+							? LOCTEXT("ModePasses",   "Passes")
+							: LOCTEXT("ModeFiltered", "Filtered");
+					}
+					return FText::GetEmpty();
+				})
+				.ColorAndOpacity_Lambda([WeakItem]() -> FSlateColor
+				{
+					if (TSharedPtr<FEnhancedInputDisplayItem> Pinned = WeakItem.Pin())
+					{
+						const EMappingContextInputModeFilterOptions F =
+							static_cast<EMappingContextInputModeFilterOptions>(Pinned->FilterOptionsOrdinal);
+						if (F == EMappingContextInputModeFilterOptions::DoNotFilter || !Pinned->bShouldApplyModeFilter)
+						{
+							return FSlateColor(LabelColor);
+						}
+						return FSlateColor(Pinned->bPassesModeFilter ? PassesColor : FilteredColor);
+					}
+					return FSlateColor(LabelColor);
+				})
+				.Font(FAppStyle::GetFontStyle("SmallFont"))
+				.ToolTipText(LOCTEXT("ModeFilterTooltip", "Whether this IMC passes the current Enhanced Input subsystem input mode filter"));
+		}
+
+		if (ColumnName == TEXT("Value"))
+		{
+			FText RegText = (RegMode == EMappingContextRegistrationTrackingMode::CountRegistrations)
+				? LOCTEXT("RegCount",     "Count Regs")
+				: LOCTEXT("RegUntracked", "Untracked");
+			return MakeLabelValue(LOCTEXT("RegLabel", "Reg:"), RegText, ValueColor);
 		}
 
 		return SNew(STextBlock).Text(FText::GetEmpty());
@@ -367,11 +584,31 @@ void SEnhancedInputTab::Construct(const FArguments& InArgs)
 			.ListItemsSource(&DisplayItems)
 			.OnGenerateRow(this, &SEnhancedInputTab::OnGenerateRow)
 			.HeaderRow(HeaderRow)
-			.SelectionMode(ESelectionMode::None)
+			.SelectionMode(ESelectionMode::Single)
+			.OnSelectionChanged_Lambda([this](TSharedPtr<FEnhancedInputDisplayItem> Item, ESelectInfo::Type)
+			{
+				SelectedItem = Item;
+				RebuildDetails();
+			})
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+			[
+				SNew(SBox)
+				.MaxDesiredHeight(200.f)
+				[
+					SAssignNew(DetailsBox, SBox)
+				]
+			]
 		]
 	];
 
 	RebuildFilterTagsWidget();
+	RebuildDetails();
 }
 
 void SEnhancedInputTab::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -519,122 +756,182 @@ void SEnhancedInputTab::RebuildFilterTagsWidget()
 
 void SEnhancedInputTab::RebuildDisplayItems()
 {
-	DisplayItems.Empty();
+	// Build candidate items into a local array first.
+	TArray<TSharedPtr<FEnhancedInputDisplayItem>> NewItems;
 
 	APlayerController* PC = WeakPC.Get();
-	if (!PC)
-	{
-		ListView->RequestListRefresh();
-		return;
-	}
+	ULocalPlayer* LP = PC ? PC->GetLocalPlayer() : nullptr;
+	UEnhancedInputLocalPlayerSubsystem* EIS = LP
+		? LP->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+	UEnhancedPlayerInput* PlayerInput = EIS ? EIS->GetPlayerInput() : nullptr;
 
-	ULocalPlayer* LP = PC->GetLocalPlayer();
-	if (!LP)
+	if (PlayerInput)
 	{
-		ListView->RequestListRefresh();
-		return;
-	}
-
-	UEnhancedInputLocalPlayerSubsystem* EIS = LP->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
-	if (!EIS)
-	{
-		ListView->RequestListRefresh();
-		return;
-	}
-
-	UEnhancedPlayerInput* PlayerInput = EIS->GetPlayerInput();
-	if (!PlayerInput)
-	{
-		ListView->RequestListRefresh();
-		return;
-	}
-
-	// Collect and sort contexts by priority (highest first).
-	TArray<TPair<const UInputMappingContext*, int32>> SortedContexts;
-	for (TObjectIterator<UInputMappingContext> ContextIt; ContextIt; ++ContextIt)
-	{
-		const UInputMappingContext* IMC = *ContextIt;
-		int32 Priority = -1;
-		if (IMC && EIS->HasMappingContext(IMC, Priority))
+		// Collect and sort contexts by priority (highest first).
+		TArray<TPair<UInputMappingContext*, int32>> SortedContexts;
+		for (TObjectIterator<UInputMappingContext> ContextIt; ContextIt; ++ContextIt)
 		{
-			SortedContexts.Emplace(IMC, Priority);
-		}
-	}
-	SortedContexts.Sort([](const TPair<const UInputMappingContext*, int32>& A,
-	                       const TPair<const UInputMappingContext*, int32>& B)
-	{
-		return A.Value > B.Value;
-	});
-
-	for (const TPair<const UInputMappingContext*, int32>& ContextPair : SortedContexts)
-	{
-		const UInputMappingContext* IMC = ContextPair.Key;
-		const int32 Priority = ContextPair.Value;
-
-		// Apply context filter: only active when at least one slot holds a valid IMC.
-		// Null/unset slots are ignored so partially-filled filter lists don't hide everything.
-		const bool bHasValidFilter = FilterContexts.ContainsByPredicate(
-			[](const TWeakObjectPtr<UInputMappingContext>& W) { return W.IsValid(); });
-		if (bHasValidFilter)
-		{
-			const bool bPassesFilter = FilterContexts.ContainsByPredicate(
-				[IMC](const TWeakObjectPtr<UInputMappingContext>& W) { return W.Get() == IMC; });
-			if (!bPassesFilter)
+			UInputMappingContext* IMC = *ContextIt;
+			int32 Priority = -1;
+			if (IMC && EIS->HasMappingContext(IMC, Priority))
 			{
-				continue;
+				SortedContexts.Emplace(IMC, Priority);
 			}
 		}
-
-		// Context header row
-		TSharedPtr<FEnhancedInputDisplayItem> Header = MakeShared<FEnhancedInputDisplayItem>();
-		Header->bIsHeader = true;
-		Header->ContextName = FText::FromString(IMC->GetName());
-		Header->Priority = Priority;
-		DisplayItems.Add(MoveTemp(Header));
-
-		// One row per key mapping — collect into a local array so we can sort before committing.
-		TArray<TSharedPtr<FEnhancedInputDisplayItem>> ContextRows;
-		for (const FEnhancedActionKeyMapping& Mapping : IMC->GetMappings())
+		SortedContexts.Sort([](const TPair<UInputMappingContext*, int32>& A,
+		                       const TPair<UInputMappingContext*, int32>& B)
 		{
-			if (!Mapping.Action || Mapping.bShouldBeIgnored)
-			{
-				continue;
-			}
-
-			const FInputActionInstance* Instance = PlayerInput->FindActionInstanceData(Mapping.Action);
-
-			TSharedPtr<FEnhancedInputDisplayItem> Row = MakeShared<FEnhancedInputDisplayItem>();
-			Row->bIsHeader = false;
-			Row->ActionName = FText::FromString(Mapping.Action->GetName());
-			Row->BoundKey = Mapping.Key;
-
-			if (Instance)
-			{
-				Row->TriggerEventOrdinal = static_cast<uint8>(Instance->GetTriggerEvent());
-				Row->ValueText = FText::FromString(Instance->GetValue().ToString());
-			}
-			else
-			{
-				Row->TriggerEventOrdinal = 0; // ETriggerEvent::None
-				Row->ValueText = LOCTEXT("NoValue", "-");
-			}
-
-			ContextRows.Add(MoveTemp(Row));
-		}
-
-		// Sort by action name so all mappings for the same action are adjacent.
-		ContextRows.Sort([](const TSharedPtr<FEnhancedInputDisplayItem>& A, const TSharedPtr<FEnhancedInputDisplayItem>& B)
-		{
-			return A->ActionName.CompareTo(B->ActionName) < 0;
+			return A.Value > B.Value;
 		});
 
-		for (TSharedPtr<FEnhancedInputDisplayItem>& Row : ContextRows)
+		for (const TPair<UInputMappingContext*, int32>& ContextPair : SortedContexts)
 		{
-			DisplayItems.Add(MoveTemp(Row));
+			UInputMappingContext* IMC = ContextPair.Key;
+			const int32 Priority = ContextPair.Value;
+
+			// Apply context filter.
+			const bool bHasValidFilter = FilterContexts.ContainsByPredicate(
+				[](const TWeakObjectPtr<UInputMappingContext>& W) { return W.IsValid(); });
+			if (bHasValidFilter)
+			{
+				const bool bPassesFilter = FilterContexts.ContainsByPredicate(
+					[IMC](const TWeakObjectPtr<UInputMappingContext>& W) { return W.Get() == IMC; });
+				if (!bPassesFilter)
+				{
+					continue;
+				}
+			}
+
+			// Context header row
+			TSharedPtr<FEnhancedInputDisplayItem> Header = MakeShared<FEnhancedInputDisplayItem>();
+			Header->bIsHeader = true;
+			Header->ContextName = FText::FromString(IMC->GetName());
+			Header->Priority = Priority;
+			Header->WeakAsset = IMC;
+			NewItems.Add(MoveTemp(Header));
+
+			// Input mode info row
+			{
+				TSharedPtr<FEnhancedInputDisplayItem> InfoRow = MakeShared<FEnhancedInputDisplayItem>();
+				InfoRow->bIsInputModeInfo = true;
+				InfoRow->WeakAsset = IMC;
+
+				const EMappingContextInputModeFilterOptions FilterOptions = IMC->GetInputModeFilterOptions();
+				InfoRow->FilterOptionsOrdinal   = static_cast<uint8>(FilterOptions);
+				InfoRow->RegTrackingModeOrdinal = static_cast<uint8>(IMC->GetRegistrationTrackingMode());
+				InfoRow->bShouldApplyModeFilter = IMC->ShouldFilterMappingByInputMode();
+
+				if (FilterOptions == EMappingContextInputModeFilterOptions::UseCustomQuery)
+				{
+					const FGameplayTagQuery Query = IMC->GetInputModeQuery();
+					InfoRow->ModeQueryText = Query.IsEmpty()
+						? LOCTEXT("ModeQueryEmpty",   "(empty)")
+						: FText::FromString(Query.GetDescription());
+				}
+				else if (FilterOptions == EMappingContextInputModeFilterOptions::UseProjectDefaultQuery)
+				{
+					InfoRow->ModeQueryText = LOCTEXT("ModeQueryDefault", "(project default)");
+				}
+				else
+				{
+					InfoRow->ModeQueryText = LOCTEXT("ModeQueryNone", "—");
+				}
+
+				if (InfoRow->bShouldApplyModeFilter)
+				{
+					InfoRow->bPassesModeFilter = IMC->GetInputModeQuery().Matches(EIS->GetInputMode());
+				}
+
+				NewItems.Add(MoveTemp(InfoRow));
+			}
+
+			// Action mapping rows
+			TArray<TSharedPtr<FEnhancedInputDisplayItem>> ContextRows;
+			for (const FEnhancedActionKeyMapping& Mapping : IMC->GetMappings())
+			{
+				if (!Mapping.Action || Mapping.bShouldBeIgnored)
+				{
+					continue;
+				}
+
+				const FInputActionInstance* Instance = PlayerInput->FindActionInstanceData(Mapping.Action);
+
+				TSharedPtr<FEnhancedInputDisplayItem> Row = MakeShared<FEnhancedInputDisplayItem>();
+				Row->bIsHeader = false;
+				Row->ActionName = FText::FromString(Mapping.Action->GetName());
+				Row->BoundKey = Mapping.Key;
+				Row->WeakAsset = Mapping.Action.Get();
+
+				if (Instance)
+				{
+					Row->TriggerEventOrdinal = static_cast<uint8>(Instance->GetTriggerEvent());
+					Row->ValueText = FText::FromString(Instance->GetValue().ToString());
+				}
+				else
+				{
+					Row->TriggerEventOrdinal = 0;
+					Row->ValueText = LOCTEXT("NoValue", "-");
+				}
+
+				ContextRows.Add(MoveTemp(Row));
+			}
+
+			ContextRows.Sort([](const TSharedPtr<FEnhancedInputDisplayItem>& A,
+			                    const TSharedPtr<FEnhancedInputDisplayItem>& B)
+			{
+				return A->ActionName.CompareTo(B->ActionName) < 0;
+			});
+
+			for (TSharedPtr<FEnhancedInputDisplayItem>& Row : ContextRows)
+			{
+				NewItems.Add(MoveTemp(Row));
+			}
 		}
 	}
 
-	ListView->RequestListRefresh();
+	// Structural comparison: only rebuild the widget tree (RequestListRefresh) when the set of
+	// IMCs, actions, or their structural fields changes. If only live values changed
+	// (trigger state, current value, filter pass status), update the existing items in-place —
+	// the row widgets read those via TAttribute lambdas and will repaint automatically.
+	// This keeps the SHyperlink widgets alive so click events can actually fire.
+	bool bStructureChanged = (NewItems.Num() != DisplayItems.Num());
+	if (!bStructureChanged)
+	{
+		for (int32 i = 0; i < NewItems.Num() && !bStructureChanged; ++i)
+		{
+			const FEnhancedInputDisplayItem& N = *NewItems[i];
+			const FEnhancedInputDisplayItem& D = *DisplayItems[i];
+			bStructureChanged =
+				N.bIsHeader              != D.bIsHeader              ||
+				N.bIsInputModeInfo       != D.bIsInputModeInfo       ||
+				N.Priority               != D.Priority               ||
+				N.BoundKey               != D.BoundKey               ||
+				N.FilterOptionsOrdinal   != D.FilterOptionsOrdinal   ||
+				N.RegTrackingModeOrdinal != D.RegTrackingModeOrdinal ||
+				N.WeakAsset              != D.WeakAsset              ||
+				N.ContextName.ToString() != D.ContextName.ToString() ||
+				N.ActionName.ToString()  != D.ActionName.ToString()  ||
+				N.ModeQueryText.ToString() != D.ModeQueryText.ToString();
+		}
+	}
+
+	if (bStructureChanged)
+	{
+		DisplayItems = MoveTemp(NewItems);
+		ListView->RequestListRefresh();
+	}
+	else
+	{
+		// Patch live fields in-place; TAttribute lambdas in the row widgets will repaint.
+		for (int32 i = 0; i < NewItems.Num(); ++i)
+		{
+			DisplayItems[i]->TriggerEventOrdinal    = NewItems[i]->TriggerEventOrdinal;
+			DisplayItems[i]->ValueText              = NewItems[i]->ValueText;
+			DisplayItems[i]->bShouldApplyModeFilter = NewItems[i]->bShouldApplyModeFilter;
+			DisplayItems[i]->bPassesModeFilter      = NewItems[i]->bPassesModeFilter;
+		}
+		// No RequestListRefresh — existing row widgets survive, hyperlinks remain clickable.
+	}
 }
 
 TSharedRef<ITableRow> SEnhancedInputTab::OnGenerateRow(TSharedPtr<FEnhancedInputDisplayItem> Item, const TSharedRef<STableViewBase>& OwnerTable)
@@ -645,8 +942,201 @@ TSharedRef<ITableRow> SEnhancedInputTab::OnGenerateRow(TSharedPtr<FEnhancedInput
 			.Item(Item);
 	}
 
+	if (Item->bIsInputModeInfo)
+	{
+		return SNew(SEnhancedInputModeInfoRow, OwnerTable)
+			.Item(Item);
+	}
+
 	return SNew(SEnhancedInputRow, OwnerTable)
 		.Item(Item);
+}
+
+void SEnhancedInputTab::RebuildDetails()
+{
+	if (!DetailsBox.IsValid()) { return; }
+
+	if (!SelectedItem.IsValid())
+	{
+		DetailsBox->SetContent(
+			SNew(SBox).Padding(FMargin(8.f))
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("NoSelection", "Select a row to view details."))
+				.ColorAndOpacity(FLinearColor(0.5f, 0.5f, 0.5f))
+			]
+		);
+		return;
+	}
+
+	TSharedRef<SScrollBox> ScrollBox = SNew(SScrollBox);
+
+	auto MakeRow = [](FText Label, TSharedRef<SWidget> Value) -> TSharedRef<SWidget>
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(Label)
+				.ColorAndOpacity(FLinearColor(0.6f, 0.6f, 0.6f))
+				.MinDesiredWidth(160.f)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				Value
+			];
+	};
+
+	auto AddRow = [&](FText Label, TSharedRef<SWidget> Value)
+	{
+		ScrollBox->AddSlot().Padding(FMargin(8.f, 3.f))[ MakeRow(MoveTemp(Label), Value) ];
+	};
+
+	auto AddTextRow = [&](FText Label, FText Value, FLinearColor Color = FLinearColor(0.9f, 0.9f, 0.9f))
+	{
+		AddRow(MoveTemp(Label), SNew(STextBlock).Text(MoveTemp(Value)).ColorAndOpacity(Color));
+	};
+
+	auto MakeAssetWidget = [](FText Name, TWeakObjectPtr<const UObject> WeakAsset) -> TSharedRef<SWidget>
+	{
+		if (WeakAsset.IsValid())
+		{
+			return SNew(SHyperlink)
+				.Text(Name)
+				.Style(&GetYellowHyperlinkStyle())
+				.OnNavigate(FSimpleDelegate::CreateLambda([WeakAsset]()
+				{
+					OpenAssetEditor(WeakAsset);
+				}));
+		}
+		return SNew(STextBlock).Text(Name).ColorAndOpacity(FLinearColor(0.9f, 0.9f, 0.9f));
+	};
+
+	if (SelectedItem->bIsHeader || SelectedItem->bIsInputModeInfo)
+	{
+		const UInputMappingContext* IMC = Cast<const UInputMappingContext>(SelectedItem->WeakAsset.Get());
+
+		// Name + hyperlink
+		const FText DisplayName = IMC
+			? FText::FromString(IMC->GetName())
+			: (SelectedItem->bIsHeader ? SelectedItem->ContextName : LOCTEXT("UnknownIMC", "(unknown)"));
+		AddRow(LOCTEXT("DetailIMCName", "Context:"), MakeAssetWidget(DisplayName, SelectedItem->WeakAsset));
+
+		if (IMC)
+		{
+			AddTextRow(LOCTEXT("DetailIMCPath", "Full Path:"),
+				FText::FromString(IMC->GetPathName()),
+				FLinearColor(0.5f, 0.5f, 0.5f));
+		}
+
+		if (SelectedItem->bIsHeader)
+		{
+			AddTextRow(LOCTEXT("DetailIMCPriority", "Priority:"), FText::AsNumber(SelectedItem->Priority));
+		}
+
+		if (IMC)
+		{
+			// Filter mode
+			const EMappingContextInputModeFilterOptions FilterOptions = IMC->GetInputModeFilterOptions();
+			FText FilterText;
+			switch (FilterOptions)
+			{
+			case EMappingContextInputModeFilterOptions::UseCustomQuery:
+				FilterText = LOCTEXT("FilterCustom",   "Custom Query");    break;
+			case EMappingContextInputModeFilterOptions::DoNotFilter:
+				FilterText = LOCTEXT("FilterDisabled", "Don't Filter");    break;
+			default:
+				FilterText = LOCTEXT("FilterDefault",  "Project Default"); break;
+			}
+			AddTextRow(LOCTEXT("DetailFilterMode", "Filter Mode:"), FilterText);
+
+			// Mode query
+			FText QueryText;
+			if (FilterOptions == EMappingContextInputModeFilterOptions::UseCustomQuery)
+			{
+				const FGameplayTagQuery Query = IMC->GetInputModeQuery();
+				QueryText = Query.IsEmpty()
+					? LOCTEXT("QueryEmpty", "(empty)")
+					: FText::FromString(Query.GetDescription());
+			}
+			else if (FilterOptions == EMappingContextInputModeFilterOptions::UseProjectDefaultQuery)
+			{
+				QueryText = LOCTEXT("QueryDefault", "(project default)");
+			}
+			else
+			{
+				QueryText = LOCTEXT("QueryNA", "—");
+			}
+			AddTextRow(LOCTEXT("DetailModeQuery", "Mode Query:"), QueryText, FLinearColor(0.7f, 0.7f, 0.7f));
+
+			// Passes filter
+			if (IMC->ShouldFilterMappingByInputMode())
+			{
+				APlayerController* PC = WeakPC.Get();
+				ULocalPlayer* LP = PC ? PC->GetLocalPlayer() : nullptr;
+				UEnhancedInputLocalPlayerSubsystem* EIS = LP
+					? LP->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+				if (EIS)
+				{
+					const bool bPasses = IMC->GetInputModeQuery().Matches(EIS->GetInputMode());
+					AddTextRow(LOCTEXT("DetailPassesFilter", "Passes Filter:"),
+						bPasses ? LOCTEXT("PassesYes", "Yes") : LOCTEXT("PassesNo", "No"),
+						bPasses ? FLinearColor(0.2f, 0.85f, 0.2f) : FLinearColor(0.9f, 0.55f, 0.1f));
+				}
+			}
+			else
+			{
+				AddTextRow(LOCTEXT("DetailPassesFilter", "Passes Filter:"),
+					LOCTEXT("PassesNA", "—"), FLinearColor(0.5f, 0.5f, 0.5f));
+			}
+
+			// Registration tracking
+			const EMappingContextRegistrationTrackingMode RegMode = IMC->GetRegistrationTrackingMode();
+			AddTextRow(LOCTEXT("DetailRegTracking", "Reg Tracking:"),
+				RegMode == EMappingContextRegistrationTrackingMode::CountRegistrations
+					? LOCTEXT("RegCount",     "Count Registrations")
+					: LOCTEXT("RegUntracked", "Untracked"));
+		}
+	}
+	else
+	{
+		// Action row details
+		AddRow(LOCTEXT("DetailActionName", "Action:"),
+			MakeAssetWidget(SelectedItem->ActionName, SelectedItem->WeakAsset));
+
+		if (SelectedItem->WeakAsset.IsValid())
+		{
+			AddTextRow(LOCTEXT("DetailActionPath", "Full Path:"),
+				FText::FromString(SelectedItem->WeakAsset->GetPathName()),
+				FLinearColor(0.5f, 0.5f, 0.5f));
+		}
+
+		AddTextRow(LOCTEXT("DetailBoundKey", "Bound Key:"),
+			FText::FromString(SelectedItem->BoundKey.ToString()),
+			FLinearColor(0.7f, 0.7f, 0.7f));
+
+		static const TArray<FText> TriggerEventNames =
+		{
+			LOCTEXT("TENone",      "None"),
+			LOCTEXT("TETriggered", "Triggered"),
+			LOCTEXT("TEStarted",   "Started"),
+			LOCTEXT("TEOngoing",   "Ongoing"),
+			LOCTEXT("TECanceled",  "Canceled"),
+			LOCTEXT("TECompleted", "Completed"),
+		};
+		const FText StateName = TriggerEventNames.IsValidIndex(SelectedItem->TriggerEventOrdinal)
+			? TriggerEventNames[SelectedItem->TriggerEventOrdinal]
+			: FText::AsNumber(SelectedItem->TriggerEventOrdinal);
+
+		AddRow(LOCTEXT("DetailTriggerState", "Trigger State:"),
+			SNew(STextBlock)
+			.Text(StateName)
+			.ColorAndOpacity(GetTriggerEventColor(SelectedItem->TriggerEventOrdinal)));
+
+		AddTextRow(LOCTEXT("DetailCurrentValue", "Current Value:"), SelectedItem->ValueText);
+	}
+
+	DetailsBox->SetContent(ScrollBox);
 }
 
 #undef LOCTEXT_NAMESPACE

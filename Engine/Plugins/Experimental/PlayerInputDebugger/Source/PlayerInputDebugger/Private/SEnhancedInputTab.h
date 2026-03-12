@@ -10,20 +10,32 @@
 class UInputMappingContext;
 class SEditableTextBox;
 
-// A single row in the Enhanced Input display: either a context header or an action mapping row.
+// A single row in the Enhanced Input display: a context header, an IMC mode info row, or an action mapping row.
 struct FEnhancedInputDisplayItem
 {
 	bool bIsHeader = false;
+	bool bIsInputModeInfo = false;
 
 	// Header fields
 	FText ContextName;
 	int32 Priority = 0;
+
+	// Input mode info row fields (appears once per IMC, directly after its header)
+	// Enums stored as uint8 to avoid pulling InputMappingContext.h into this header.
+	uint8 FilterOptionsOrdinal = 0;    // EMappingContextInputModeFilterOptions
+	uint8 RegTrackingModeOrdinal = 0;  // EMappingContextRegistrationTrackingMode
+	FText ModeQueryText;
+	bool bShouldApplyModeFilter = false;  // False when DoNotFilter or global filtering is disabled
+	bool bPassesModeFilter = false;       // Only meaningful when bShouldApplyModeFilter is true
 
 	// Action mapping row fields
 	FText ActionName;
 	FKey BoundKey;
 	uint8 TriggerEventOrdinal = 0;  // ETriggerEvent stored as uint8 to avoid including InputAction.h in header
 	FText ValueText;
+
+	// Asset reference for hyperlink navigation and details panel (IMC for headers/info rows, IA for action rows).
+	TWeakObjectPtr<const UObject> WeakAsset;
 };
 
 // Tab showing active Enhanced Input mapping contexts, their actions, bound keys,
@@ -48,6 +60,7 @@ private:
 	// Context filter helpers
 	void RemoveFilterContext(int32 Index);
 	void RebuildFilterTagsWidget();
+	void RebuildDetails();
 
 	TWeakObjectPtr<APlayerController> WeakPC;
 	TArray<TSharedPtr<FEnhancedInputDisplayItem>> DisplayItems;
@@ -59,4 +72,8 @@ private:
 
 	// Mappable Key Profiles section
 	TSharedPtr<SEditableTextBox> ProfileIdInput;
+
+	// Selection and details panel
+	TSharedPtr<FEnhancedInputDisplayItem> SelectedItem;
+	TSharedPtr<SBox> DetailsBox;
 };

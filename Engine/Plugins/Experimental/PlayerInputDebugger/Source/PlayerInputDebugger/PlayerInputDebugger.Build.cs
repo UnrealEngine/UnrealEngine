@@ -15,20 +15,22 @@ public class PlayerInputDebugger : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"ApplicationCore",
+				"CommonInput",
+				"CommonUI",
 				"Core",
 				"CoreUObject",
 				"Engine",
 				"EnhancedInput",
+				"GameplayTags",
+				"InputCore",
+				"PropertyEditor",
 				"Slate",
 				"SlateCore",
 				"ToolMenus",
-				"UnrealEd",
-				"InputCore",
-				"ApplicationCore",
-				"PropertyEditor",
-				"CommonUI",
-				"CommonInput",
 				"UMG",
+				"UnrealEd",
+				"WorkspaceMenuStructure",
 			});
 	}
 }
