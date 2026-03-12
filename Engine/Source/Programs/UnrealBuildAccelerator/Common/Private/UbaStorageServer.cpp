@@ -108,7 +108,7 @@ namespace uba
 					m_waitEntries.erase(actualKey);
 			});
 
-		if (HasCasFile(actualKey))
+		if (HasCasFile(actualKey, nullptr, false, false))
 			return true;
 
 		u64 startTime = GetTime();
@@ -604,7 +604,8 @@ namespace uba
 
 
 				CasEntry* casEntryPtr = nullptr;
-				bool has = HasCasFile(casKey, &casEntryPtr); // HasCasFile writes deferred cas entries if in queue. Also increase CasEntry refcount
+				bool allowFail = false;
+				bool has = HasCasFile(casKey, &casEntryPtr, false, allowFail); // HasCasFile writes deferred cas entries if in queue. Also increase CasEntry refcount
 
 				todoRemoveMe(3);
 
@@ -1013,7 +1014,8 @@ namespace uba
 					{
 						deferredLock.Leave();
 						casEntryLock.Leave();
-						if (HasCasFile(casKey))
+						bool allowFail = true; // We can afford to fail here since we are about to receive the cas file
+						if (HasCasFile(casKey, nullptr, false, allowFail))
 						{
 							writer.WriteU16(u16(~0));
 							writer.WriteBool(m_traceStore);

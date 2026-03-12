@@ -1357,7 +1357,7 @@ namespace uba
 			TimerScope createCasTs(stats.createCas);
 			StorageImpl::CasEntry* casEntry;
 
-			if (m_storage.HasCasFile(casKey, &casEntry, m_useMappingForCreatedCas))
+			if (m_storage.HasCasFile(casKey, &casEntry, m_useMappingForCreatedCas, false))
 			{
 				createCasTs.Leave();
 

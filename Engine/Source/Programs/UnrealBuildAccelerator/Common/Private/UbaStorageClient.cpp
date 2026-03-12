@@ -896,7 +896,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageClient::HasCasFile(const CasKey& casKey, CasEntry** out, bool useMapping)
+	bool StorageClient::HasCasFile(const CasKey& casKey, CasEntry** out, bool useMapping, bool allowFail)
 	{
 		CasKey localKey = AsCompressed(casKey, false);
 		SCOPED_READ_LOCK(m_localStorageFilesLock, lock);
@@ -915,7 +915,7 @@ namespace uba
 			}
 		}
 		lock.Leave();
-		return StorageImpl::HasCasFile(casKey, out);
+		return StorageImpl::HasCasFile(casKey, out, useMapping, allowFail);
 	}
 
 	bool StorageClient::StoreCasFileClient(CasKey& out, StringKey fileNameKey, const tchar* fileName, SharedMemoryHandle memoryHandle, u64 memoryOffset, u64 fileSize, const tchar* hint, bool keepMappingInMemory, bool storeCompressed)

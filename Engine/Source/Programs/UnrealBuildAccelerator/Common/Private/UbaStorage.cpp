@@ -401,7 +401,7 @@ namespace uba
 		return w.CompressToFile(out.storedSize, from, readHandle, readMem, fileSize, to, header, headerSize, lastWriteTime, m_tempPath.data);
 	}
 
-	bool StorageImpl::WriteCasFileNoCheck(WriteCasResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed, bool useMapping)
+	bool StorageImpl::WriteCasFileNoCheck(WriteCasResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed, bool useMapping, DeferredSource* deferredSource, bool allowFail)
 	{
 		StorageStats& stats = Stats();
 		TimerScope ts(stats.createCas);
@@ -434,33 +434,33 @@ namespace uba
 			}
 		}
 
-		// Returns the number of failed open file attempts. If this is equal to maxOpenFileAttempts no file has been opened successfully.
-		auto TryOpenFileSequentialRead = [this](const tchar* fileName, FileHandle& outHandle, int maxOpenFileAttempts) -> int
-			{
-				UBA_ASSERT(maxOpenFileAttempts > 0);
-				int numFailedOpenFileAttempts = 0;
-				while (!OpenFileSequentialRead(m_logger, fileName, outHandle) && ++numFailedOpenFileAttempts < maxOpenFileAttempts)
-				{
-					// Delay next attempt for 100 milliseconds to open the file in case of a race condition
-					Sleep(100);
-				}
-				return numFailedOpenFileAttempts;
-			};
-
 		FileHandle readHandle;
 		constexpr int maxOpenFileAttempts = 5;
-		if (int numFailedOpenFileAttempts = TryOpenFileSequentialRead(fileName, readHandle, maxOpenFileAttempts))
-		{
-			if (numFailedOpenFileAttempts == maxOpenFileAttempts)
-				return m_logger.Error(TC("[WriteCasFileNoCheck] Failed to open file %s for read (%s)"), fileName, LastErrorToText().data);
-			else
-				m_logger.Warning(TC("[WriteCasFileNoCheck] First attempts (%d) to open file %s for read failed; This may indicate a race condition"), numFailedOpenFileAttempts, fileName);
-		}
+		int numFailedOpenFileAttempts = 0;
+
+		while (!OpenFileSequentialRead(m_logger, fileName, readHandle) && ++numFailedOpenFileAttempts < maxOpenFileAttempts)
+			Sleep(100); // Delay next attempt for 100 milliseconds to open the file in case of a race condition
+
+		if (numFailedOpenFileAttempts == maxOpenFileAttempts)
+			return m_logger.Logf(allowFail?LogEntryType_Info:LogEntryType_Error, TC("[WriteCasFileNoCheck] Failed to open file %s for read (%s)"), fileName, LastErrorToText().data).ToFalse();
+
 		auto fileGuard = MakeGuard([&](){ CloseFile(fileName, readHandle); });
 
-		u64 readFileSize = 0;
-		if (!uba::GetFileSizeEx(readFileSize, readHandle))
-			return m_logger.Error(TC("[WriteCasFileNoCheck] GetFileSize failed for %s (%s)"), fileName, LastErrorToText().data);
+		if (numFailedOpenFileAttempts)
+			m_logger.Warning(TC("[WriteCasFileNoCheck] First attempts (%d) to open file %s for read failed; This may indicate a race condition"), numFailedOpenFileAttempts, fileName);
+
+		FileBasicInformation basicInfo;
+		if (!GetFileBasicInformationByHandle(basicInfo, m_logger, fileName, readHandle, false))
+			return m_logger.Error(TC("[WriteCasFileNoCheck] GetFileBasicInformationByHandle failed for %s (%s)"), fileName, LastErrorToText().data);
+	
+		if (deferredSource && deferredSource->lastWriteTime != basicInfo.lastWriteTime)
+		{
+			m_logger.Warning(TC("[WriteCasFileNoCheck] Last write time has changed since %s was deferred for cas creation."), fileName);
+			if (allowFail)
+				return false;
+		}
+		u64 readFileSize = basicInfo.size;
+
 		out.sourceStoredSize = readFileSize;
 
 		bool readIsCompressed = false;
@@ -545,7 +545,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageImpl::WriteCasFile(WriteCasResult& out, const tchar* fileName, const CasKey& casKey, bool useMapping)
+	bool StorageImpl::WriteCasFile(WriteCasResult& out, const tchar* fileName, const CasKey& casKey, bool useMapping, DeferredSource* deferredSource, bool allowFail)
 	{
 		UBA_ASSERT(IsCompressed(casKey) == m_storeCompressed);
 		StringBuffer<> casFile;
@@ -559,7 +559,7 @@ namespace uba
 		if (CaseInsensitiveFs)
 			temp.MakeLower();
 		StringKey fileNameKey = ToStringKey(temp);
-		return WriteCasFileNoCheck(out, fileNameKey, fileName, casKey, casFile.data, IsCompressed(casKey), useMapping);
+		return WriteCasFileNoCheck(out, fileNameKey, fileName, casKey, casFile.data, IsCompressed(casKey), useMapping, deferredSource, allowFail);
 	}
 
 	void StorageImpl::CasEntryAccessed(const CasKey& casKey)
@@ -765,7 +765,7 @@ namespace uba
 		casEntry.exists = false;
 
 		WriteCasResult res;
-		if (!WriteCasFileNoCheck(res, fileNameKey, fileName, casKey, casFile.data, IsCompressed(casKey), false))
+		if (!WriteCasFileNoCheck(res, fileNameKey, fileName, casKey, casFile.data, IsCompressed(casKey), false, nullptr, false))
 			return false;
 		casEntry.memoryHandle = res.memoryHandle;
 		casEntry.memoryOffset = res.memoryOffset;
@@ -2120,7 +2120,7 @@ namespace uba
 		return false;
 	}
 
-	bool StorageImpl::HasCasFile(const CasKey& casKey, CasEntry** out, bool useMapping)
+	bool StorageImpl::HasCasFile(const CasKey& casKey, CasEntry** out, bool useMapping, bool allowFail)
 	{
 		SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
 		auto it = m_casLookup.find(casKey);
@@ -2190,8 +2190,8 @@ namespace uba
 
 		casEntry.verified = true;
 		WriteCasResult res;
-		if (!WriteCasFile(res, deferredCreation.data, casKey, useMapping))
-			return m_logger.Error(TC("Failed to write deferred cas %s (%s)"), CasKeyString(casKey).str, deferredCreation.data);
+		if (!WriteCasFile(res, deferredCreation.data, casKey, useMapping, &sourceIt->second, allowFail))
+			return m_logger.Logf(allowFail?LogEntryType_Info:LogEntryType_Error, TC("Failed to write deferred cas %s (%s)"), CasKeyString(casKey).str, deferredCreation.data).ToFalse();
 
 		dccGuard.Execute();
 
@@ -2272,7 +2272,7 @@ namespace uba
 		if (!fileName)
 			return false;
 		WriteCasResult res;
-		if (!WriteCasFile(res, fileName, casKey, false))
+		if (!WriteCasFile(res, fileName, casKey, false, nullptr, false))
 			return false;
 		casEntry.exists = true;
 		casEntryLock.Leave();
@@ -2470,7 +2470,7 @@ namespace uba
 		while (true)
 		{
 			CasEntry* casEntryPtr = nullptr;
-			if (!HasCasFile(actualKey, &casEntryPtr))
+			if (!HasCasFile(actualKey, &casEntryPtr, false, false))
 			{
 				if (!testCompressed)
 				{
@@ -2798,7 +2798,7 @@ namespace uba
 		CasKey key = findIt->second.key;
 		m_logger.Logf(IsDebug ? LogEntryType_Warning : LogEntryType_Info, TC("Flush cas creation of file %s at %s (This should be rare)"), CasKeyString(key).str, fileName);
 		deferredLock.Leave();
-		HasCasFile(key);
+		HasCasFile(key, nullptr, false, false);
 	}
 	/*
 	void StorageImpl::PushStats(StorageStats* stats)
