@@ -164,6 +164,10 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<SVerticalBox> ActiveEntryMenusContainer;
 
+		TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> ActiveOwnerObjectsListView;
+		TArray<TSharedPtr<FSignalFlowDashboardEntry>> ActiveOwnerObjects;
+		int32 ActiveOwnerObjectsSlotIndex = INDEX_NONE;
+
 		TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> ActiveSourcesListView;
 		TArray<TSharedPtr<FSignalFlowDashboardEntry>> ActiveSources;
 		int32 ActiveSourcesSlotIndex = INDEX_NONE;

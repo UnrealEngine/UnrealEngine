@@ -84,6 +84,10 @@ struct FSignalFlowEntryTypeListExpansionSettings
 {
 	GENERATED_BODY()
 
+	/** Toggles expansion of the left hand Active Owner Objects menu. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bShowActiveOwnerObjects = false;
+
 	/** Toggles expansion of the left hand Active Sources menu. */
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
 	bool bShowActiveSources = true;
