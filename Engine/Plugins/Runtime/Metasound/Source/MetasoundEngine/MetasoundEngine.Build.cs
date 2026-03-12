@@ -26,7 +26,8 @@ namespace UnrealBuildTool.Rules
 					"AudioMixer",
 					"MetasoundGraphCore",
 					"MetasoundGenerator",
-					"SignalProcessing"
+					"SignalProcessing",
+					"AudioChannelAgnosticCore"
 				}
 			);
 
