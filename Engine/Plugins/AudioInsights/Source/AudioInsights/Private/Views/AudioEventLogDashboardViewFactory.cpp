@@ -1267,14 +1267,12 @@ namespace UE::Audio::Insights
 		if (AutoStopCachingMode == EAutoStopCachingMode::OnInspect)
 		{
 			AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
-			bAutoScroll = false;
 		}
 		else if (AutoStopCachingMode == EAutoStopCachingMode::WhenInLastChunk)
 		{
 			if (TimestampIsInChunkMarkedToDelete(InTimeMarker))
 			{
 				AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
-				bAutoScroll = false;
 			}
 			else if (AudioInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus() != ECacheAndProcess::None)
 			{
