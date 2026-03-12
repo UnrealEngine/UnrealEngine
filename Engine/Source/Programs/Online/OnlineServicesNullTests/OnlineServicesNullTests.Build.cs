@@ -10,7 +10,7 @@ public class OnlineServicesNullTests : TestModuleRules
 		TestMetadata = new Metadata();
 		TestMetadata.TestName = "OnlineServicesNullTests";
 		TestMetadata.TestShortName = "OnlineServicesNull";
-		TestMetadata.ReportType = "xml";
+		TestMetadata.ReportType = "testdata";
 		TestMetadata.StagesWithProjectFile = true;
 
 		// Ensure LowLevelTestsRunner adds Engine/CoreUObject/ApplicationCore to its PrivateDependencyModuleNames.

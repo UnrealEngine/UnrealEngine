@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using Gauntlet;
 using System;
 using System.Linq;
 using System.Text.RegularExpressions;

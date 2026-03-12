@@ -10,7 +10,7 @@ public class ToolMenusTests : TestModuleRules
 			TestMetadata = new Metadata();
 			TestMetadata.TestName = "ToolMenus";
 			TestMetadata.TestShortName = "ToolMenus";
-			TestMetadata.ReportType = "xml";
+			TestMetadata.ReportType = "testdata";
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Linux);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Mac);
 

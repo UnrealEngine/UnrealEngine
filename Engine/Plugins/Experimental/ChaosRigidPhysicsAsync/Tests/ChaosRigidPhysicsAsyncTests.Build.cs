@@ -11,7 +11,7 @@ public class ChaosRigidPhysicsAsyncTests : TestModuleRules
 			TestMetadata = new Metadata();
 			TestMetadata.TestName = "ChaosRigidPhysicsAsyncTests";
 			TestMetadata.TestShortName = "ChaosRigidPhysicsAsyncTests";
-			TestMetadata.ReportType = "xml";
+			TestMetadata.ReportType = "testdata";
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Linux);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Mac);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Android);

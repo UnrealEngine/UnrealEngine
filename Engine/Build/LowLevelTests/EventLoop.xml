@@ -3,6 +3,6 @@
   <Option Name="RunEventLoopTests" DefaultValue="" Description="Run EventLoop Tests" />
   <Property Name="TestNames" Value="$(TestNames);EventLoop" />
   <Extend Name="RunAllTests">
-    <Expand Name="DeployAndTest" Platform="Win64" TestName="EventLoop" ShortName="EventLoop" TargetName="EventLoopUnitTests" BinaryRelativePath="Engine\Binaries" ReportType="console" />
+    <Expand Name="DeployAndTest" Platform="Win64" TestName="EventLoop" ShortName="EventLoop" TargetName="EventLoopUnitTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" />
   </Extend>
 </BuildGraph>

@@ -10,7 +10,7 @@ public class FoundationTests : TestModuleRules
 			TestMetadata = new Metadata();
 			TestMetadata.TestName = "Foundation";
 			TestMetadata.TestShortName = "Foundation";
-			TestMetadata.ReportType = "xml";
+			TestMetadata.ReportType = "testdata";
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Linux);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Mac);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Android);

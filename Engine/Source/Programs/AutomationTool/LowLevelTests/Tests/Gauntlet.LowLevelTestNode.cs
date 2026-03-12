@@ -40,7 +40,7 @@ namespace LowLevelTests
 		public string DefaultCommandLine;
 		private string ArtifactPath;
 
-		public override string Name { get { return "LowLevelTest"; } }
+		public override string Name { get { return Context != null ? Context.Options.TestApp : "LowLevelTest"; } }
 
 		public override float MaxDuration { protected set; get; }
 
@@ -263,7 +263,8 @@ namespace LowLevelTests
 					LowLevelTestResult = TestResult.Failed;
 					ExitReason = $"Process exited with exit code {ExitCode}";
 				}
-				else if (ReportCopied.HasValue && !ReportCopied.Value)
+				
+				if (ReportCopied.HasValue && !ReportCopied.Value)
 				{
 					LowLevelTestResult = TestResult.Failed;
 					ExitReason = "Unable to read test report";
@@ -301,8 +302,42 @@ namespace LowLevelTests
 						else
 						{
 							LowLevelTestResult = TestResult.Failed;
-							ExitReason = "Tests failed according to xml report";
+							ExitReason = $"Tests failed according to {ReportType} report";
 						}
+					}
+					else if (ReportType == "testdata")
+					{
+						LowLevelTestsJsonTestDataParser LowLevelTestsJsonTestDataParser = new LowLevelTestsJsonTestDataParser(ReportContents);
+						if (LowLevelTestsJsonTestDataParser.HasPassed())
+						{
+							LowLevelTestResult = TestResult.Passed;
+							ExitReason = "Tests passed";
+						}
+						else
+						{
+							LowLevelTestResult = TestResult.Failed;
+							ExitReason = $"Tests failed according to {ReportType} report";
+						}
+
+						MinimalHordeReportGenerator ReportGenerator = new MinimalHordeReportGenerator(
+							new RoleReportData()
+							{
+								Configuration = Context.RoleContext.Configuration,
+								Platform = Context.RoleContext.Platform,
+								RoleType = "Client",
+								SessionStartTime = SessionStartTime,
+								TargetDevice = TestInstance.Device,
+								InitializationEvents = new System.Collections.Generic.List<UnrealTestEvent>(),
+								ClosureEvents = new System.Collections.Generic.List<UnrealTestEvent>()
+							});
+						ITestReport Report = ReportGenerator.GenerateReport(Context.Options.HordeTestDataKey, this, ReportPath, null);
+						ReportGenerator.SubmitToHorde(Report, Name, string.Empty, Context.Options.HordeTestDataKey);
+					}
+					else
+					{
+						LowLevelTestResult = TestResult.Failed;
+						ExitReason = $"Unknown report type {Context.Options.ReportType}";
+						Log.Error(ExitReason);
 					}
 				}
 				else // ReportPath == null
@@ -328,10 +363,6 @@ namespace LowLevelTests
 					Log.Info(ExitMessage);
 				}
 			}
-			catch
-			{
-				throw;
-			} 
 			finally 
 			{ 
 				foreach (ILowLevelTestsExtension LowLevelTestsExtension in Context.BuildInfo.LowLevelTestsExtensions)

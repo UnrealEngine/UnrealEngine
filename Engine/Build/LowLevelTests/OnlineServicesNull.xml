@@ -6,8 +6,8 @@
   <Option Name="RunOnlineServicesNullTests" DefaultValue="" Description="Run Online Services Null Tests" />
   <Property Name="TestNames" Value="$(TestNames);OnlineServicesNull" />
   <Extend Name="RunAllTests">
-    <Expand Name="DeployAndTest" Platform="Win64" TestName="OnlineServicesNull" ShortName="OnlineServicesNull" StagesWithProjectFile="True" TargetName="OnlineServicesNullTests" BinaryRelativePath="Engine\Binaries" ReportType="xml" ExtraArgs="-dumpiniloads" Tags="~[StringProcessing]" />
-    <Expand Name="DeployAndTest" Platform="Linux" TestName="OnlineServicesNull" ShortName="OnlineServicesNull" StagesWithProjectFile="True" TargetName="OnlineServicesNullTests" BinaryRelativePath="Engine\Binaries" ReportType="xml" ExtraArgs="-dumpiniloads" Tags="~[StringProcessing]" />
+    <Expand Name="DeployAndTest" Platform="Win64" TestName="OnlineServicesNull" ShortName="OnlineServicesNull" StagesWithProjectFile="True" TargetName="OnlineServicesNullTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraArgs="-dumpiniloads" Tags="~[StringProcessing]" />
+    <Expand Name="DeployAndTest" Platform="Linux" TestName="OnlineServicesNull" ShortName="OnlineServicesNull" StagesWithProjectFile="True" TargetName="OnlineServicesNullTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraArgs="-dumpiniloads" Tags="~[StringProcessing]" />
     <!-- <Expand Name="DeployAndTest" Platform="Mac" TestName="OnlineServicesNull" ShortName="OnlineServicesNull" StagesWithProjectFile="True" TargetName="OnlineServicesNullTests" BinaryRelativePath="Engine\Binaries" ReportType="xml" ExtraArgs="-dumpiniloads" Tags="~[StringProcessing]" ExtraCompilationArgs="-ProgramArchitecture=x64" /> -->
     <!-- Currently needs test framework support, leave out from running on Horde for now. -->
     <!-- <Expand Name="DeployAndTest" Platform="IOS" TestName="OnlineServicesNull" ShortName="OnlineServicesNull" StagesWithProjectFile="True" TargetName="OnlineServicesNullTests" BinaryRelativePath="Engine\Binaries" ReportType="xml" PlatformGauntletArgs="~[StringProcessing]" ExtraArgs="-dumpiniloads" Tags="~[StringProcessing]" RunUnsupported="True" /> -->

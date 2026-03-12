@@ -43,7 +43,12 @@ namespace LowLevelTests
 				ContextOptions.Build = Path.Combine(Globals.UnrealRootDir, ContextOptions.Build);
 			}
 
-			return RunTests(ContextOptions);
+			var Result = RunTests(ContextOptions);
+
+			Gauntlet.Horde.GenerateStepSummary();
+			Gauntlet.Horde.GenerateJobSummary();
+
+			return Result;
 		}
 
 		public ExitCode RunTests(LowLevelTestExecutorOptions ContextOptions)
@@ -190,6 +195,9 @@ namespace LowLevelTests
 		public bool CaptureOutput;
 
 		public Type BuildSourceType { get; protected set; }
+
+		[AutoParam]
+		public string HordeTestDataKey = "";
 
 		[AutoParam(UnrealTargetConfiguration.Development)]
 		public UnrealTargetConfiguration Configuration;

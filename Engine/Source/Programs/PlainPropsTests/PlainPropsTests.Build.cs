@@ -10,7 +10,7 @@ public class PlainPropsTests : TestModuleRules
 			TestMetadata = new Metadata();
 			TestMetadata.TestName = "PlainProps";
 			TestMetadata.TestShortName = "PlainProps";
-			TestMetadata.ReportType = "xml";
+			TestMetadata.ReportType = "testdata";
 			TestMetadata.Deactivated = true;
 			//TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Linux);
 			//TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Mac);

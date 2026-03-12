@@ -10,7 +10,7 @@ public class MathCoreTests : TestModuleRules
 			TestMetadata = new Metadata();
 			TestMetadata.TestName = "MathCore";
 			TestMetadata.TestShortName = "MathCore";
-			TestMetadata.ReportType = "xml";
+			TestMetadata.ReportType = "testdata";
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Linux);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Mac);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Android);

@@ -487,7 +487,8 @@ namespace UnrealBuildTool
 			/// </summary>
 			public string TestShortName { get; set; }
 
-			private string ReportTypePrivate = "console";
+			// Default to JSON test data output
+			private string ReportTypePrivate = "testdata";
 			/// <summary>
 			/// Type of Catch2 report, defaults to console.
 			/// </summary>

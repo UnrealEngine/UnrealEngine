@@ -3,6 +3,6 @@
   <Option Name="RunPlainPropsTests" DefaultValue="" Description="Run PlainProps Tests" />
   <Property Name="TestNames" Value="$(TestNames);PlainProps" />
   <Extend Name="RunAllTests">
-    <Expand Name="DeployAndTest" Platform="Win64" Deactivated="True" TestName="PlainProps" ShortName="PlainProps" TargetName="PlainPropsTests" BinaryRelativePath="Engine\Binaries" ReportType="xml" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Win64" Deactivated="True" TestName="PlainProps" ShortName="PlainProps" TargetName="PlainPropsTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
   </Extend>
 </BuildGraph>
