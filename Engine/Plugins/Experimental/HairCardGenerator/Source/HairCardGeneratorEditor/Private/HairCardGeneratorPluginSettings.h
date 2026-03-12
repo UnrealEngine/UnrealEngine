@@ -98,6 +98,14 @@ enum class EHairCardGenerationSettingsCategories : uint8
 				| (uint8)EHairCardGenerationPipeline::ImportTextures,
 };
 
+namespace HairCardSettings_Helpers
+{
+	HAIRCARDGENERATOREDITOR_API FString GetGroomDirectoryForHairCards(TObjectPtr<const UGroomAsset> GroomAsset);
+	HAIRCARDGENERATOREDITOR_API FString GetGroomNameForHairCards(TObjectPtr<const UGroomAsset> GroomAsset);
+	HAIRCARDGENERATOREDITOR_API FString GetDefaultBaseNameForHairCards(TObjectPtr<const UGroomAsset> GroomAsset, int LODIndex, const FString& DefaultName);
+	HAIRCARDGENERATOREDITOR_API FString GetDefaultDestinationPathForHairCards(TObjectPtr<const UGroomAsset> GroomAsset, int LODIndex, 
+						const FString& DefaultDirectory, const FString& DefaultName);
+}
 
 /**
  * Self contained hair card generation settings. Separated/Duplicated from the 
@@ -185,11 +193,11 @@ public:
 
 	void SetSource(TObjectPtr<UGroomAsset> SourceObject, int32 GenLODIndex = 0, int32 PhysGroupIndex = 0);
 	// Load last-run values for options from card source description or defaults if no last-run info
-	void ResetFromSourceDescription(const FHairGroupsCardsSourceDescription& SourceDesc);
+	void ResetFromSourceDescription(const FHairGroupsCardsSourceDescription& SourceDesc, const FString& DefaultDirectory, const FString& DefaultName);
 	// Load settings from Json file if one exists
-	bool ResetFromSettingsJson();
+	bool ResetFromSettingsJson(const FString& DefaultDirectory, const FString& DefaultName);
 	// Load default values for all options
-	void ResetToDefault();
+	void ResetToDefault(const FString& DefaultDirectory, const FString& DefaultName);
 	void ResetFilterGroupSettingsToDefault(int FilterGroupIndex);
 
 	// UI Hooks for adding/removing settings groups

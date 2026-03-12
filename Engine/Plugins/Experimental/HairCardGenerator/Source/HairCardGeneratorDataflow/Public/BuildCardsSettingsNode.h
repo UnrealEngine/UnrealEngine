@@ -11,6 +11,15 @@
 
 #include "BuildCardsSettingsNode.generated.h"
 
+/** Default parameters for hair cards generation */
+namespace UE::HairCardsGen::Private
+{
+	static constexpr int32 NumClumps = 800;
+	static constexpr int32 NumFlyaways = 100;
+	static constexpr int32 NumTriangles = 45000;
+	static constexpr int32 NumTextures = 100;
+}
+
 USTRUCT()
 struct FGroomCardsSettings
 {
@@ -72,19 +81,19 @@ struct FGroomFilterSettings
 
 	// Total number of cards to generate for this LOD settings
 	UPROPERTY(EditAnywhere, Category="Groom Cards", meta=(ClampMin="1", ClampMax="100000", DisplayName = "Num Clumps"))
-	int32 NumClumps = 800;
+	int32 NumClumps = UE::HairCardsGen::Private::NumClumps;
 
 	// Maximum number of cards to assign to flyaway strands
 	UPROPERTY(EditAnywhere, Category="Groom Cards", meta=(ClampMin="0", ClampMax="1000"))
-	int32 NumFlyaways = 100;
+	int32 NumFlyaways = UE::HairCardsGen::Private::NumFlyaways;
 
 	// Total number of triangles to generate for this LOD settings
 	UPROPERTY(EditAnywhere, Category="Groom Cards", meta=(ClampMin="1", ClampMax="100000"))
-	int32 NumTriangles = 45000;
+	int32 NumTriangles = UE::HairCardsGen::Private::NumTriangles;
 
 	// Total number of textures to generate for this LOD settings
 	UPROPERTY(EditAnywhere, Category="Groom Cards")
-	int32 NumTextures = 100;
+	int32 NumTextures = UE::HairCardsGen::Private::NumTextures;
 
 	// Card group names that will belong to the filter group settings
 	UPROPERTY(EditAnywhere, Category="Groom Cards")
@@ -142,7 +151,7 @@ struct FGroomGenerationSettings
 	UPROPERTY(EditAnywhere, Category="Groom Cards")
 	int32 GroupIndex = 0;
 
-	// Lisdt of filter settings to use for that generation
+	// List of filter settings to use for that generation
 	UPROPERTY(EditAnywhere, Category="Groom Cards")
 	TArray<FGroomFilterSettings> FilterSettings;
 
@@ -172,6 +181,7 @@ private:
 	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override {return true;}
 	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
 #endif
+	virtual void OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent) override;
 	//~ End FDataflowNode interface
 
 	/** Groom asset to build the cards settings from */
@@ -189,5 +199,13 @@ private:
 	/** List of filter settings to override */
 	UPROPERTY(EditAnywhere, Category = "Groom Cards")
 	TArray<FGroomGenerationSettings> GenerationSettings;
+	
+	// Assets directory path used when generating the mesh/textures
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Groom Cards")
+	FString AssetsDirectoryPath = "";
+	
+	// Assets base name used when generating the mesh/textures
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Groom Cards")
+	FString AssetsBaseName = "";
 };
 

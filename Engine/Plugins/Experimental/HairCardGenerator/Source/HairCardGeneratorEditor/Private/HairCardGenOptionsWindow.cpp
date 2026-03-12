@@ -720,7 +720,7 @@ FReply SHairCardGenOptionsWindow::OnCancelClick()
 
 FReply SHairCardGenOptionsWindow::OnResetToDefaultClick() const
 {
-	SettingsObject->ResetToDefault();
+	SettingsObject->ResetToDefault(FString(), FString());
 	DetailsView->SetObject(SettingsObject, true);
 	return FReply::Handled();
 }

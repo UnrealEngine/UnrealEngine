@@ -94,9 +94,6 @@ int FJsonHelper::GetIntFieldDefault(const TSharedPtr<FJsonObject>& Json, const F
  *****************************************************************************/
 namespace HairCardSettings_Helpers
 {
-    FString GetDefaultBaseNameForHairCards(TObjectPtr<const UGroomAsset> GroomAsset, int LODIndex);
-    FString GetDefaultPathForHairCards(TObjectPtr<const UGroomAsset> GroomAsset, int LODIndex);
-
 	void ResetSettingsFromTemplate(TObjectPtr<UObject> SettingsObject, TObjectPtr<const UObject> TemplateObject);
 	uint8 PipelineSettingsDiff(TObjectPtr<const UObject> SettingsObject, TObjectPtr<UObject> DiffObject);
 	bool IsWriteableSettingsProperty(FProperty* Property);
@@ -107,14 +104,18 @@ namespace HairCardSettings_Helpers
 /// @param GroomAsset The groom asset cards will be generated for
 /// @param LODIndex The LOD index for card generation (TODO: This should be removed when multi-lod supported)
 /// @return Base name for generated data (e.g. assets and intermediate data)
-FString HairCardSettings_Helpers::GetDefaultBaseNameForHairCards(TObjectPtr<const UGroomAsset> GroomAsset, int LODIndex)
+FString HairCardSettings_Helpers::GetDefaultBaseNameForHairCards(TObjectPtr<const UGroomAsset> GroomAsset, int LODIndex, const FString& DefaultName)
 {
     const UHairCardGeneratorEditorSettings* ConfigSettings = GetDefault<UHairCardGeneratorEditorSettings>();
 
     FFormatNamedArguments FormatArgs;
-    if (GroomAsset)
+	if (!DefaultName.IsEmpty())
+	{
+		FormatArgs.Add(TEXT("groom_name"), FText::FromString(DefaultName));
+	}
+	else if (GroomAsset)
     {
-        FormatArgs.Add(TEXT("groom_name"), FText::FromString(GroomAsset->GetName()));
+        FormatArgs.Add(TEXT("groom_name"), FText::FromString(GetGroomNameForHairCards(GroomAsset)));
     }
     FormatArgs.Add(TEXT("lod"), LODIndex);
 
@@ -126,23 +127,27 @@ FString HairCardSettings_Helpers::GetDefaultBaseNameForHairCards(TObjectPtr<cons
 /// @param GroomAsset The groom asset cards will be generated for
 /// @param LODIndex The LOD index for card generation (TODO: This should be removed when multi-lod supported)
 /// @return Content path for generated hair card assets
-FString HairCardSettings_Helpers::GetDefaultPathForHairCards(TObjectPtr<const UGroomAsset> GroomAsset, int LODIndex)
+FString HairCardSettings_Helpers::GetDefaultDestinationPathForHairCards(TObjectPtr<const UGroomAsset> GroomAsset, int LODIndex, const FString& DefaultDirectory, const FString& DefaultName)
 {
-    const UHairCardGeneratorEditorSettings* ConfigSettings = GetDefault<UHairCardGeneratorEditorSettings>();
+	const UHairCardGeneratorEditorSettings* ConfigSettings = GetDefault<UHairCardGeneratorEditorSettings>();
 
-    FFormatNamedArguments FormatArgs;
-    if (GroomAsset)
+	FFormatNamedArguments FormatArgs;
+	if (!DefaultDirectory.IsEmpty())
+	{
+		FormatArgs.Add(TEXT("groom_dir"), FText::FromString(DefaultDirectory));
+	}
+	else
+	{
+		FormatArgs.Add(TEXT("groom_dir"), FText::FromString(GetGroomDirectoryForHairCards(GroomAsset)));
+	}
+	
+	if (!DefaultName.IsEmpty())
+	{
+		FormatArgs.Add(TEXT("groom_name"), FText::FromString(DefaultName));
+	}
+	else if (GroomAsset)
     {
-        FString PackageRoot, PackagePath, PackageName;
-        FPackageName::SplitLongPackageName(FPackageName::ObjectPathToPackageName(GroomAsset->GetPathName()),
-            PackageRoot, PackagePath, PackageName);
-
-        FormatArgs.Add(TEXT("groom_dir"), FText::FromString(PackageRoot + PackagePath));
-        FormatArgs.Add(TEXT("groom_name"), FText::FromString(GroomAsset->GetName()));
-    }
-    else
-    {
-        FormatArgs.Add(TEXT("groom_dir"), FText::FromString(FPaths::ProjectContentDir()));
+        FormatArgs.Add(TEXT("groom_name"), FText::FromString(GetGroomNameForHairCards(GroomAsset)));
     }
     FormatArgs.Add(TEXT("lod"), LODIndex);
 
@@ -151,6 +156,24 @@ FString HairCardSettings_Helpers::GetDefaultPathForHairCards(TObjectPtr<const UG
     FPaths::RemoveDuplicateSlashes(DirPath);
 
     return DirPath;
+}
+
+FString HairCardSettings_Helpers::GetGroomDirectoryForHairCards(TObjectPtr<const UGroomAsset> GroomAsset)
+{
+	if (GroomAsset)
+	{
+		FString PackageRoot, PackagePath, PackageName;
+		FPackageName::SplitLongPackageName(FPackageName::ObjectPathToPackageName(GroomAsset->GetPathName()),
+			PackageRoot, PackagePath, PackageName);
+		
+		return PackageRoot + PackagePath;
+	}
+	return FPaths::ProjectContentDir();
+}
+
+FString HairCardSettings_Helpers::GetGroomNameForHairCards(TObjectPtr<const UGroomAsset> GroomAsset)
+{
+	return GroomAsset ? GroomAsset->GetName() : FString();
 }
 
 void HairCardSettings_Helpers::ResetSettingsFromTemplate(TObjectPtr<UObject> SettingsObject, TObjectPtr<const UObject> TemplateObject)
@@ -325,7 +348,7 @@ void UHairCardGeneratorPluginSettings::SetSource(TObjectPtr<UGroomAsset> InSourc
 	GenerateForGroomGroup = PhysGroupIndex;
 }
 
-void UHairCardGeneratorPluginSettings::ResetFromSourceDescription(const FHairGroupsCardsSourceDescription& SourceDesc)
+void UHairCardGeneratorPluginSettings::ResetFromSourceDescription(const FHairGroupsCardsSourceDescription& SourceDesc, const FString& DefaultDirectory, const FString& DefaultName)
 {
 	TObjectPtr<const UHairCardGeneratorPluginSettings> LastSettings = Cast<UHairCardGeneratorPluginSettings>(SourceDesc.GenerationSettings);
 
@@ -346,8 +369,8 @@ void UHairCardGeneratorPluginSettings::ResetFromSourceDescription(const FHairGro
 	}
 	else
 	{
-		BaseFilename = HairCardSettings_Helpers::GetDefaultBaseNameForHairCards(GroomAsset, LODIndex);
-		DestinationPath.Path = HairCardSettings_Helpers::GetDefaultPathForHairCards(GroomAsset, LODIndex);
+		BaseFilename = HairCardSettings_Helpers::GetDefaultBaseNameForHairCards(GroomAsset, LODIndex, DefaultName);
+		DestinationPath.Path = HairCardSettings_Helpers::GetDefaultDestinationPathForHairCards(GroomAsset, LODIndex, DefaultDirectory, DefaultName);
 	}
 
 	TArray<int32> CardGroupCount;
@@ -373,13 +396,13 @@ void UHairCardGeneratorPluginSettings::ResetFromSourceDescription(const FHairGro
 	PostResetUpdates();
 }
 
-bool UHairCardGeneratorPluginSettings::ResetFromSettingsJson()
+bool UHairCardGeneratorPluginSettings::ResetFromSettingsJson(const FString& DefaultDirectory, const FString& DefaultName)
 {
 	// HACK: Need to bootstrap base filename and intermediate path in order to get json path
 	if ( BaseFilename.IsEmpty() )
 	{
-		BaseFilename = HairCardSettings_Helpers::GetDefaultBaseNameForHairCards(GroomAsset, LODIndex);
-		DestinationPath.Path = HairCardSettings_Helpers::GetDefaultPathForHairCards(GroomAsset, LODIndex);
+		BaseFilename = HairCardSettings_Helpers::GetDefaultBaseNameForHairCards(GroomAsset, LODIndex, DefaultName);
+		DestinationPath.Path = HairCardSettings_Helpers::GetDefaultDestinationPathForHairCards(GroomAsset, LODIndex, DefaultDirectory, DefaultName);
 		UpdateOutputPaths();
 		UpdateParentInfo();
 	}
@@ -395,13 +418,13 @@ bool UHairCardGeneratorPluginSettings::ResetFromSettingsJson()
 }
 
 
-void UHairCardGeneratorPluginSettings::ResetToDefault()
+void UHairCardGeneratorPluginSettings::ResetToDefault(const FString& DefaultDirectory, const FString& DefaultName)
 {
 	TObjectPtr<UHairCardGeneratorPluginSettings> DefaultSettings = UHairCardGeneratorPluginSettings::StaticClass()->GetDefaultObject<UHairCardGeneratorPluginSettings>();
 	HairCardSettings_Helpers::ResetSettingsFromTemplate(this, DefaultSettings);
 
-	BaseFilename = HairCardSettings_Helpers::GetDefaultBaseNameForHairCards(GroomAsset, LODIndex);
-	DestinationPath.Path = HairCardSettings_Helpers::GetDefaultPathForHairCards(GroomAsset, LODIndex);
+	BaseFilename = HairCardSettings_Helpers::GetDefaultBaseNameForHairCards(GroomAsset, LODIndex, DefaultName);
+	DestinationPath.Path = HairCardSettings_Helpers::GetDefaultDestinationPathForHairCards(GroomAsset, LODIndex, DefaultDirectory, DefaultName);
 
 	TArray<int32> CardGroupCount;
 	HairCardSettings_Helpers::GetStrandCardGroupInfo(GroomAsset, CardGroupIds, CardGroupCount);
@@ -1138,7 +1161,7 @@ void UHairCardGeneratorPluginSettings::PostEditChangeProperty(FPropertyChangedEv
 	{
 		if (BaseFilename.IsEmpty())
 		{
-			BaseFilename = HairCardSettings_Helpers::GetDefaultBaseNameForHairCards(GroomAsset, LODIndex);
+			BaseFilename = HairCardSettings_Helpers::GetDefaultBaseNameForHairCards(GroomAsset, LODIndex, FString());
 		}
 		else
 		{
@@ -1146,7 +1169,7 @@ void UHairCardGeneratorPluginSettings::PostEditChangeProperty(FPropertyChangedEv
 			BaseFilename = ObjectTools::SanitizeInvalidChars(BaseFilename, INVALID_OBJECTNAME_CHARACTERS TEXT("\\"));
 		}
 
-		if ( !ResetFromSettingsJson() )
+		if ( !ResetFromSettingsJson(FString(), FString()) )
 		{
 			UpdateOutputPaths();
 		}
@@ -1158,7 +1181,7 @@ void UHairCardGeneratorPluginSettings::PostEditChangeProperty(FPropertyChangedEv
 	{
 		if (DestinationPath.Path.IsEmpty())
 		{
-			DestinationPath.Path = HairCardSettings_Helpers::GetDefaultPathForHairCards(GroomAsset, LODIndex);
+			DestinationPath.Path = HairCardSettings_Helpers::GetDefaultDestinationPathForHairCards(GroomAsset, LODIndex, FString(), FString());
 		}
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UHairCardGeneratorPluginSettings, bReduceCardsFromPreviousLOD) 

@@ -22,7 +22,7 @@ struct FCardsTextureSettings
 
 	// Total number of textures to generate for this LOD settings
 	UPROPERTY(EditAnywhere, Category="Groom Cards")
-	int32 NumTextures = 100;
+	int32 NumTextures = UE::HairCardsGen::Private::NumTextures;
 };
 
 /** Generate the cards texture for final rendering */

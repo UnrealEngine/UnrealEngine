@@ -94,7 +94,8 @@ namespace HairCardGeneratorEditor_Impl
 {
 	static TObjectPtr<UGroomAsset> ParseGroomAssetArg(const TArray<FString>& Args, bool bOptional);
 	static FHairGroupsCardsSourceDescription* FindCardSourceDescription(TObjectPtr<UGroomAsset> Groom, int32 LODIndex);
-	static TObjectPtr<UHairCardGeneratorPluginSettings> CreateGroomSettingsLast(TObjectPtr<UGroomAsset> Groom, const FHairGroupsCardsSourceDescription& SourceDesc);
+	static TObjectPtr<UHairCardGeneratorPluginSettings> CreateGroomSettingsLast(TObjectPtr<UGroomAsset> Groom, const FHairGroupsCardsSourceDescription& SourceDesc, 
+		const FString& DefaultDirectory = "", const FString& DefaultName = "");
 
 	static void DbgCmdCacheGroom(const TArray<FString>& Args);
 
@@ -136,7 +137,7 @@ bool FHairCardGeneratorUtils::BuildGenerationSettings(const bool bQuerySettings,
 	GenerationSettings = CardGenController->GetGroomSettings(NewGroomAsset, CardsDesc.LODIndex);
 	if ( !GenerationSettings )
 	{
-		GenerationSettings = HairCardGeneratorEditor_Impl::CreateGroomSettingsLast(NewGroomAsset, CardsDesc);
+		GenerationSettings = HairCardGeneratorEditor_Impl::CreateGroomSettingsLast(NewGroomAsset, CardsDesc, AdvancedOptions.DefaultDirectory, AdvancedOptions.DefaultName);
 	}
 	else
 	{
@@ -576,17 +577,18 @@ static FHairGroupsCardsSourceDescription* HairCardGeneratorEditor_Impl::FindCard
 	return nullptr;
 }
 
-static TObjectPtr<UHairCardGeneratorPluginSettings> HairCardGeneratorEditor_Impl::CreateGroomSettingsLast(TObjectPtr<UGroomAsset> Groom, const FHairGroupsCardsSourceDescription& SourceDesc)
+static TObjectPtr<UHairCardGeneratorPluginSettings> HairCardGeneratorEditor_Impl::CreateGroomSettingsLast(TObjectPtr<UGroomAsset> Groom, 
+	const FHairGroupsCardsSourceDescription& SourceDesc, const FString& DefaultDirectory, const FString& DefaultName)
 {
 	TObjectPtr<UHairCardGeneratorPluginSettings> NewSettings = NewObject<UHairCardGeneratorPluginSettings>(/*Outer =*/Groom);
 	NewSettings->SetSource(Groom, SourceDesc.LODIndex, SourceDesc.GroupIndex);
-	NewSettings->ResetToDefault();
+	NewSettings->ResetToDefault(DefaultDirectory, DefaultName);
 
 	// First try to reset from Json file (then fallback to previous settings if they exist)
-	if ( NewSettings->ResetFromSettingsJson() )
+	if ( NewSettings->ResetFromSettingsJson(DefaultDirectory, DefaultName) )
 		return NewSettings;
 
-	NewSettings->ResetFromSourceDescription(SourceDesc);
+	NewSettings->ResetFromSourceDescription(SourceDesc, DefaultDirectory, DefaultName);
 	return NewSettings;
 }
 

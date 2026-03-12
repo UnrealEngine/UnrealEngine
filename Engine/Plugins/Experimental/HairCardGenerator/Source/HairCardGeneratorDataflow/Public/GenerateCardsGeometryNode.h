@@ -22,7 +22,7 @@ struct FCardsGeometrySettings
 
 	// Total number of triangles to generate for this LOD settings
 	UPROPERTY(EditAnywhere, Category="Groom Cards", meta=(ClampMin="1", ClampMax="100000"))
-	int32 NumTriangles = 45000;
+	int32 NumTriangles = UE::HairCardsGen::Private::NumTriangles;
 };
 
 /** Generate the geometry used to build the cards from the strands */

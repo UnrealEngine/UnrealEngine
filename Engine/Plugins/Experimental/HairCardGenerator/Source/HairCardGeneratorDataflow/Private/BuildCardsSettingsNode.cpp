@@ -61,6 +61,25 @@ FBuildCardsSettingsNode::FBuildCardsSettingsNode(const UE::Dataflow::FNodeParame
 	RegisterOutputConnection(&CardsSettings);
 }
 
+void FBuildCardsSettingsNode::OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FBuildCardsSettingsNode, GenerationSettings) || 
+		InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FBuildCardsSettingsNode, GroomAsset))
+	{
+		if (UGroomAsset* LocalAsset = GetValue<TObjectPtr<UGroomAsset>>(Context, &GroomAsset))
+		{
+			if (AssetsDirectoryPath.IsEmpty())
+			{
+				AssetsDirectoryPath = HairCardSettings_Helpers::GetGroomDirectoryForHairCards(LocalAsset);
+			}
+			if (AssetsBaseName.IsEmpty())
+			{
+				AssetsBaseName = HairCardSettings_Helpers::GetGroomNameForHairCards(LocalAsset);
+			}
+		}
+	}
+}
+
 void FBuildCardsSettingsNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<FManagedArrayCollection>(&Collection))
@@ -113,11 +132,13 @@ void FBuildCardsSettingsNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 					AdvancedOptions.AtlasSize = static_cast<uint8>(LocalSettings.AdvancedOptions.AtlasSize);
 					AdvancedOptions.ReserveTextureSpaceLOD = LocalSettings.AdvancedOptions.ReserveTextureSpaceLOD;
 					AdvancedOptions.bUseGroomAssetStrandWidth = LocalSettings.AdvancedOptions.bUseGroomAssetStrandWidth;
+					AdvancedOptions.DefaultDirectory = AssetsDirectoryPath;
+					AdvancedOptions.DefaultName= AssetsBaseName;
 				
 					OutputSettings.AddDefaulted();
 					FHairCardGeneratorUtils::BuildGenerationSettings(false, LocalAsset, *CardsDescriptionPtr,
 						OutputSettings.Last().GenerationSettings, OutputSettings.Last().GenerationFlags, OutputSettings.Last().PipelineFlags, AdvancedOptions);
-
+					
 					if(!LocalSettings.FilterSettings.IsEmpty())
 					{
 						TArray<TArray<FName>> FilterCardGroups;

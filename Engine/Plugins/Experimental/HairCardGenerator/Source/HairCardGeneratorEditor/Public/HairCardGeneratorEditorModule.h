@@ -31,6 +31,12 @@ struct HAIRCARDGENERATOREDITOR_API FCardsGenerationAdvancedOptions
 
 	// Use strand width
 	bool bUseGroomAssetStrandWidth = true;
+	
+	// Default directory to be used if defined
+	FString DefaultDirectory = "";
+	
+	// Default name to be used if defined
+	FString DefaultName = "";
 };
 
 /** FHairCardGeneratorUtils has static interface functions to be used in other modules */
