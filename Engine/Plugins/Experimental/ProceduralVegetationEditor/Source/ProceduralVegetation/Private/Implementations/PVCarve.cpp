@@ -8,6 +8,38 @@
 #include "Facades/PVPointFacade.h"
 #include "Facades/PVTreeFacade.h"
 
+namespace
+{
+	static void MarkSubtreeForRemoval(
+		const int32 BranchIndex,
+		const PV::Facades::FBranchFacade& BranchFacadeSource,
+		const PV::Facades::FFoliageFacade& FoliageFacadeSource,
+		const TMap<int32, int32>& BranchNumbersToBranchIDs,
+		TArray<bool>& BranchesToRemove,
+		TArray<bool>& PointsToRemove,
+		TArray<bool>& FoliageInstancesToRemove)
+	{
+		BranchesToRemove[BranchIndex] = true;
+		for (const int32& P : BranchFacadeSource.GetPoints(BranchIndex))
+		{
+			PointsToRemove[P] = true;
+		}
+		for (const int32& FId : FoliageFacadeSource.GetFoliageEntryIdsForBranch(BranchIndex))
+		{
+			FoliageInstancesToRemove[FId] = true;
+		}
+
+		for (const int32& ChildBranchNumber : BranchFacadeSource.GetChildren(BranchIndex))
+		{
+			const int32* ChildIndexPtr = BranchNumbersToBranchIDs.Find(ChildBranchNumber);
+			if (ChildIndexPtr && !BranchesToRemove[*ChildIndexPtr])
+			{
+				MarkSubtreeForRemoval(*ChildIndexPtr, BranchFacadeSource, FoliageFacadeSource,
+					BranchNumbersToBranchIDs, BranchesToRemove, PointsToRemove, FoliageInstancesToRemove);
+			}
+		}
+	}
+}
 
 void FPVCarve::ApplyCarve(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceCollection,
                           const ECarveBasis CarveBasis, const float Carve)
@@ -278,42 +310,15 @@ void FPVCarve::CarveFromTop(FManagedArrayCollection& OutCollection, const FManag
 				continue;
 			}
 
-			// Remove all branches, child branches and foliage instances beyond last point
+			// Remove all branches in the subtree beyond the last kept point
 			for (const int32& BranchNumber : BranchFacadeSource.GetChildren(BranchIndex))
 			{
 				if (BranchNumbersToLengthFromRoots.Contains(BranchNumber) && BranchNumbersToLengthFromRoots[BranchNumber] > PointFacadeSource.
 					GetLengthFromRoot(BranchPoints[EndIndex]))
 				{
 					const int32 Index = BranchNumbersToBranchIDs[BranchNumber];
-					BranchesToRemove[Index] = true;
-					for (const int32& P : BranchFacadeSource.GetPoints(Index))
-					{
-						PointsToRemove[P] = true;
-					}
-					for (const int32& FId : FoliageFacadeSource.GetFoliageEntryIdsForBranch(Index))
-					{
-						FoliageInstancesToRemove[FId] = true;
-					}
-
-					const TArray<int32>& BranchChildren = BranchFacadeSource.GetChildren(Index);
-					for (int32 k = 0; k < BranchChildren.Num(); ++k)
-					{
-						if (!BranchNumbersToBranchIDs.Contains(BranchChildren[k]))
-						{
-							continue;
-						}
-
-						const int32 ChildIndex = BranchNumbersToBranchIDs[BranchChildren[k]];
-						BranchesToRemove[ChildIndex] = true;
-						for (const int32& P : BranchFacadeSource.GetPoints(ChildIndex))
-						{
-							PointsToRemove[P] = true;
-						}
-						for (const int32& FId : FoliageFacadeSource.GetFoliageEntryIdsForBranch(ChildIndex))
-						{
-							FoliageInstancesToRemove[FId] = true;
-						}
-					}
+					MarkSubtreeForRemoval(Index, BranchFacadeSource, FoliageFacadeSource,
+						BranchNumbersToBranchIDs, BranchesToRemove, PointsToRemove, FoliageInstancesToRemove);
 				}
 			}
 
@@ -429,41 +434,14 @@ void FPVCarve::CarveFromBottom(FManagedArrayCollection& OutCollection, const FMa
 		}
 		EndIndex--;
 
-		// Remove all branches, child branches and foliage instances before current point
+		// Remove all branches in the subtree before current point
 		for (const int32& BranchNumber : BranchFacadeSource.GetChildren(TrunkIndex))
 		{
 			if (BranchNumbersToLengthFromRoots.Contains(BranchNumber) && BranchNumbersToLengthFromRoots[BranchNumber] < CarveLengthFromRoot)
 			{
 				const int32 Index = BranchNumbersToBranchIDs[BranchNumber];
-				BranchesToRemove[Index] = true;
-				for (const int32& P : BranchFacadeSource.GetPoints(Index))
-				{
-					PointsToRemove[P] = true;
-				}
-				for (const int32& FId : FoliageFacadeSource.GetFoliageEntryIdsForBranch(Index))
-				{
-					FoliageInstancesToRemove[FId] = true;
-				}
-
-				const TArray<int32>& BranchChildren = BranchFacadeSource.GetChildren(Index);
-				for (int32 k = 0; k < BranchChildren.Num(); ++k)
-				{
-					if (!BranchNumbersToBranchIDs.Contains(BranchChildren[k]))
-					{
-						continue;
-					}
-
-					const int32 ChildIndex = BranchNumbersToBranchIDs[BranchChildren[k]];
-					BranchesToRemove[ChildIndex] = true;
-					for (const int32& P : BranchFacadeSource.GetPoints(ChildIndex))
-					{
-						PointsToRemove[P] = true;
-					}
-					for (const int32& FId : FoliageFacadeSource.GetFoliageEntryIdsForBranch(ChildIndex))
-					{
-						FoliageInstancesToRemove[FId] = true;
-					}
-				}
+				MarkSubtreeForRemoval(Index, BranchFacadeSource, FoliageFacadeSource,
+					BranchNumbersToBranchIDs, BranchesToRemove, PointsToRemove, FoliageInstancesToRemove);
 			}
 		}
 
