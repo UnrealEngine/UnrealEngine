@@ -1566,17 +1566,32 @@ TMap<FName, SDetailsView::FSection> SDetailsView::GetAllSections() const
 
 	TMap<FName, SDetailsView::FSection> AllSections;
 
+	// Only include a category if it has children in the tree.
+	// Permission-list filtering removes items from the tree entirely (not just visually), so a category
+	// with no allowed properties will have no children. We use bInIgnoreVisibility=true so that
+	// search/section filtering (which hides but doesn't remove items) doesn't affect this check.
+	TArray<FName> LayoutCategories;
+	auto AddCategoryIfNotEmpty = [&LayoutCategories](const TSharedRef<IDetailTreeNode>& CategoryNode)
+	{
+		TArray<TSharedRef<IDetailTreeNode>> Children;
+		const bool bInIgnoreVisibility = true;
+		CategoryNode->GetChildren(Children, bInIgnoreVisibility);
+		if (!Children.IsEmpty())
+		{
+			LayoutCategories.Add(CategoryNode->GetNodeName());
+		}
+	};
+
 	// for every category, check every base struct and find the associated section
 	// if one exists, add it to the set of valid section names
 	// we fetch the list of categories from the layouts since AllTreeNodes gets filtered
-	TArray<FName> LayoutCategories;
 	for (const FDetailLayoutData& Layout : DetailLayouts)
 	{
 		for (const TSharedRef<FDetailTreeNode>& TreeNode : Layout.DetailLayout->GetAllRootTreeNodes())
 		{
 			if (TreeNode->GetNodeType() == EDetailNodeType::Category)
 			{
-				LayoutCategories.Add(TreeNode->GetNodeName());
+				AddCategoryIfNotEmpty(TreeNode);
 			}
 			else if (TreeNode->GetNodeType() == EDetailNodeType::Object)
 			{
@@ -1587,7 +1602,7 @@ TMap<FName, SDetailsView::FSection> SDetailsView::GetAllSections() const
 				{
 					if (RootObjectChild->GetNodeType() == EDetailNodeType::Category)
 					{
-						LayoutCategories.Add(RootObjectChild->GetNodeName());
+						AddCategoryIfNotEmpty(RootObjectChild);
 					}
 				}
 			}
@@ -1597,7 +1612,7 @@ TMap<FName, SDetailsView::FSection> SDetailsView::GetAllSections() const
 	for (const TSharedPtr<FComplexPropertyNode>& RootPropertyNode : RootPropertyNodes)
 	{
 		const UStruct* RootBaseStruct = RootPropertyNode->GetBaseStructure();
-		
+
 		for (const FName& Category : LayoutCategories)
 		{
 			TArray<TSharedPtr<FPropertySection>> SectionsForCategory = PropertyModule.FindSectionsForCategory(RootBaseStruct, Category);
