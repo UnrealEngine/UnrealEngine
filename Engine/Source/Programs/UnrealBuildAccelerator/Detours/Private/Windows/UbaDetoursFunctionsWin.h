@@ -3,7 +3,7 @@
 #pragma once
 
 #include "UbaPlatform.h"
-#include <winternl.h>
+#include "UbaWinTypes.h"
 #include <tlhelp32.h>
 #include <psapi.h>
 #include <io.h>
@@ -442,36 +442,6 @@ extern "C" {
 DETOURED_FUNCTIONS
 #undef DETOURED_FUNCTION
 
-
-struct FILE_DIRECTORY_INFORMATION {
-  ULONG         NextEntryOffset;
-  ULONG         FileIndex;
-  LARGE_INTEGER CreationTime;
-  LARGE_INTEGER LastAccessTime;
-  LARGE_INTEGER LastWriteTime;
-  LARGE_INTEGER ChangeTime;
-  LARGE_INTEGER EndOfFile;
-  LARGE_INTEGER AllocationSize;
-  ULONG         FileAttributes;
-  ULONG         FileNameLength;
-  WCHAR         FileName[1];
-};
-
-struct FILE_FULL_DIR_INFORMATION {
-	ULONG         NextEntryOffset;
-	ULONG         FileIndex;
-	LARGE_INTEGER CreationTime;
-	LARGE_INTEGER LastAccessTime;
-	LARGE_INTEGER LastWriteTime;
-	LARGE_INTEGER ChangeTime;
-	LARGE_INTEGER EndOfFile;
-	LARGE_INTEGER AllocationSize;
-	ULONG         FileAttributes;
-	ULONG         FileNameLength;
-	ULONG         EaSize;
-	WCHAR         FileName[1];
-};
-
 struct FILE_RENAME_INFORMATION {
     union {
         BOOLEAN ReplaceIfExists;  // FileRenameInformation
@@ -494,14 +464,6 @@ struct FILE_IS_REMOTE_DEVICE_INFORMATION {
 	struct FILE_NAME_INFORMATION {
 	ULONG FileNameLength;
 	WCHAR FileName[1];
-	};
-
-	struct FILE_BASIC_INFORMATION {
-	LARGE_INTEGER CreationTime;
-	LARGE_INTEGER LastAccessTime;
-	LARGE_INTEGER LastWriteTime;
-	LARGE_INTEGER ChangeTime;
-	DWORD FileAttributes;
 	};
 
 	struct FILE_STANDARD_INFORMATION {
