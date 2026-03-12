@@ -4,12 +4,12 @@
 #include "RenderTraceProvider.h"
 #include "RenderTraceAnalyzer.h"
 
-DEFINE_LOG_CATEGORY(LogRenderTrace);
-
 namespace UE
 {
 namespace RenderTraceInsights
 {
+
+DEFINE_LOG_CATEGORY(LogRenderTrace);
 
 FName FRenderTraceModule::ModuleName("TraceModule_RenderTrace");
 

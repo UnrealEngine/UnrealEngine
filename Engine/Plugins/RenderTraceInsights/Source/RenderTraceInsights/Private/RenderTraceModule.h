@@ -4,12 +4,12 @@
 
 #include "TraceServices/ModuleService.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogRenderTrace, Log, All);
-
 namespace UE
 {
 namespace RenderTraceInsights
 {
+
+DECLARE_LOG_CATEGORY_EXTERN(LogRenderTrace, Log, All);
 
 class FRenderTraceModule : public TraceServices::IModule
 {
