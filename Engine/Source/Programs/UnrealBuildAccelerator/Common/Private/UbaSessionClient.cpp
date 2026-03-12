@@ -378,17 +378,16 @@ namespace uba
 		ProcessStartInfoHolder& startInfo = process.m_startInfo;
 		outRealWorkingDir = m_processWorkingDir.data;
 
-		const tchar* application = startInfo.application;
-		StringView applicationView = ToView(application);
+		StringView application = startInfo.applicationStr;
 		
-		if (applicationView.StartsWith(TC("ubacopy")))
+		if (application.StartsWith(TC("ubacopy")))
 			return true;
 
 		#if PLATFORM_LINUX
-		//if (applicationView.EndsWith(TStrlen(startInfo.application), "/sh")) // For some reason the local shell application on the helpers hang (need to investigate aws shell application)
+		//if (application.EndsWith(TStrlen(startInfo.application), "/sh")) // For some reason the local shell application on the helpers hang (need to investigate aws shell application)
 		//	return true;
 		#elif PLATFORM_WINDOWS
-		if (applicationView.Equals(TCV("cmd.exe")) || applicationView.EndsWith(TCV("\\cmd.exe"))) // We want to use local cmd.exe.. wine does not support kernel calls called by windows 11's cmd.exe for example
+		if (application.Equals(TCV("cmd.exe")) || application.EndsWith(TCV("\\cmd.exe"))) // We want to use local cmd.exe.. wine does not support kernel calls called by windows 11's cmd.exe for example
 		{
 			outRealApplication.Clear().Append(m_systemPath).Append(TCV("\\System32\\cmd.exe"));
 			return true;
@@ -400,7 +399,7 @@ namespace uba
 		bool isAbsolute = IsAbsolutePath(startInfo.application);
 
 		SCOPED_FUTEX(m_handledApplicationEnvironmentsLock, environmentslock);
-		auto insres = m_handledApplicationEnvironments.try_emplace(application);
+		auto insres = m_handledApplicationEnvironments.try_emplace(application.data);
 		environmentslock.Leave();
 
 		ApplicationEnvironment& appEnv = insres.first->second;
@@ -419,11 +418,11 @@ namespace uba
 
 		List<ModuleInfo> modules;
 		StringBuffer<512> virtualApplication;
-		if (!ReadModules(modules, virtualApplication, process.GetId(), application))
+		if (!ReadModules(modules, virtualApplication, process.GetId(), application, startInfo.workingDirStr))
 			return false;
 
 		StringBuffer<MaxPath> applicationDir;
-		applicationDir.AppendDir(application);
+		applicationDir.AppendDir(modules.begin()->name.c_str());
 		KeyToString keyStr(ToStringKeyLower(applicationDir));
 
 		Atomic<bool> success = true;
@@ -454,7 +453,7 @@ namespace uba
 		if (!success)
 			return false;
 		
-		outRealApplication.Append(m_sessionBinDir).Append(keyStr).Append(PathSeparator).AppendFileName(application);
+		outRealApplication.Append(m_sessionBinDir).Append(keyStr).Append(PathSeparator).AppendFileName(application.data);
 		appEnv.realApplication = outRealApplication.data;
 
 		if (!isAbsolute)
@@ -467,16 +466,17 @@ namespace uba
 		return true;
 	}
 
-	bool SessionClient::ReadModules(List<ModuleInfo>& outModules, StringBufferBase& outVirtualApplication, u32 processId, const tchar* application)
+	bool SessionClient::ReadModules(List<ModuleInfo>& outModules, StringBufferBase& outVirtualApplication, u32 processId, StringView application, StringView workingDir)
 	{
 		TrackWorkScope tws(m_client, AsView(TC("ReadModules")), ColorWork);
 
-		StackBinaryReader<16*1024> reader;
+		StackBinaryReader<SendMaxSize> reader;
 		{
-			StackBinaryWriter<256> writer;
+			StackBinaryWriter<1024> writer;
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetApplication, writer);
 			writer.WriteBool(IsLinux);
 			writer.WriteString(application);
+			writer.WriteString(workingDir);
 			if (!msg.Send(reader, m_stats.getApplicationMsg))
 				return false;
 		}
@@ -484,7 +484,7 @@ namespace uba
 		u32 serverSystemPathLen = reader.ReadU32();
 		u32 moduleCount = reader.ReadU32();
 		if (moduleCount == 0)
-			return m_logger.Error(TC("Application %s not found"), application);
+			return m_logger.Error(TC("Application %s not found"), application.data);
 
 		while (moduleCount--)
 		{
@@ -855,7 +855,7 @@ namespace uba
 
 		if (!sendDelete)
 		{
-			if (!m_allowMemoryMaps && isTemp)
+			if (isTemp && (!m_allowMemoryMaps || !msg.process.m_startInfo.rules->KeepInMemory(msg.fileName, m_tempPath, true, true)))
 			{
 				out.result = uba::DeleteFileW(msg.fileName.data);
 				out.errorCode = GetLastError();

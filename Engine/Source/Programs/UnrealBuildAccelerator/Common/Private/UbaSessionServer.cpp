@@ -1231,11 +1231,21 @@ namespace uba
 		bool isClientLinux = reader.ReadBool();
 		StringBuffer<> applicationName;
 		reader.ReadString(applicationName);
+		StringBuffer<> workingDir;
+		reader.ReadString(workingDir);
 
 		#if UBA_TEST_LINUX_HELPING_WINDOWS
 		if (isClientLinux && applicationName.Equals(TCV("/usr/bin/gcc")))
 			applicationName.Clear().Append(TCV("d:\\temp\\gcc"));
 		#endif
+
+		if (!IsAbsolutePath(applicationName.data))
+		{
+			StringBuffer<> temp;
+			if (!SearchPathForFile(m_logger, temp, applicationName.data, workingDir, {}))
+				return false;
+			applicationName.Clear().Append(temp);
+		}
 
 		StringKey applicationKey = ToStringKeyLower(applicationName);
 
@@ -1483,6 +1493,7 @@ namespace uba
 			if (startInfo.trackInputs)
 			{
 				u64 bytes = GetStringWriteSize(destination.data, destination.count);
+				SCOPED_WRITE_LOCK(m_receivedFilesLock, lock); // Abuse of existsing lock (could use its own lock but not worth it)
 				u64 prevSize = process->m_trackedOutputs.size();
 				process->m_trackedOutputs.resize(prevSize + bytes);
 				BinaryWriter w2(process->m_trackedOutputs.data(), prevSize, prevSize + bytes);
@@ -1707,19 +1718,34 @@ namespace uba
 			RemoteProcess* process = DequeueProcess(session, sessionId, connectionInfo.GetId());
 			if (process == nullptr)
 				break;
-			auto& startInfo = process->m_startInfo;
 
-			StringBuffer<> applicationOverride;
-
-			if (isClientCrossArchitecture || isClientCrossPlatform)
-			{
-				auto returnProcess = [&]()
+			auto returnProcess = [&]()
 				{
 					m_queuedRemoteProcesses.push_front({process});
 					if (m_remoteProcessReturnedEvent)
 						m_remoteProcessReturnedEvent(*process);
 				};
-			
+
+			auto& startInfo = process->m_startInfo;
+
+			if (!IsAbsolutePath(startInfo.application))
+			{
+				StringBuffer<> temp;
+				if (!SearchPathForFile(m_logger, temp, startInfo.application, startInfo.workingDirStr, {}))
+				{
+					// TODO: This should be seen as a failed process
+					m_logger.Error(TC("BAD PATH TO APPLICATION %s"), startInfo.application);
+					returnProcess();
+					continue;
+				}
+				startInfo.applicationStr = temp.ToString();
+				startInfo.application = startInfo.applicationStr.data();
+			}
+
+			StringBuffer<> applicationOverride;
+
+			if (isClientCrossArchitecture || isClientCrossPlatform)
+			{
 				if ((!process->m_canCrossArchitecture && isClientCrossArchitecture) || (!process->m_canCrossPlatform && isClientCrossPlatform))
 				{
 					// There is a risk cross architecture client dequeues another client's process that is not cross architecture
