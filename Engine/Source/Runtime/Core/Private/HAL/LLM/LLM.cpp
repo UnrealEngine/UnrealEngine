@@ -6919,6 +6919,7 @@ static bool CalculateCodeOrContentColumns(TLLMMap<CsvWriter::FColumnKey, CsvWrit
 		if (!ColumnData.bInitialized)
 		{
 			ColumnData.bInitialized = true;
+			ColumnData.Index = Columns.Num() - 1;
 			bUpdatedColumns = true;
 		}
 		ColumnData.Size += CurrentSize;
@@ -7132,9 +7133,17 @@ bool FLLMCsvWriter::UpdateColumns(FLLMGlobals& LLMRef, const FTrackerTagSizeMap&
 		{
 			bUpdated = true;
 			ColumnData.bInitialized = true;
+			ColumnData.Index = Columns.Num() - 1;
 		}
 		// ColumnData.Size is unused when !bRecordingCodeOrContent, because we already have
 		// the accumulated value in TagSizes and do not need to accumulate a sum.
+	}
+	if (bUpdated)
+	{
+		Columns.ValueSort([](const CsvWriter::FColumnData& A, const CsvWriter::FColumnData& B)
+			{
+				return A.Index < B.Index;
+			});
 	}
 	return bUpdated;
 }
@@ -7232,17 +7241,16 @@ void FLLMCsvWriter::AddRow(FLLMGlobals& LLMRef, const FTrackerTagSizeMap& TagSiz
 		WriteTag(TagToReadFromForUntagged);
 	}
 
-	if (bRecordingCodeOrContent)
+	for (TPair<CsvWriter::FColumnKey, CsvWriter::FColumnData>& Pair : Columns)
 	{
-		for (TPair<CsvWriter::FColumnKey, CsvWriter::FColumnData>& Pair : Columns)
+		if (Pair.Key.CodeOrContentTag)
 		{
 			WriteValue(Pair.Value.Size);
 		}
-	}
-
-	for (TPair<CsvWriter::FColumnKey, CsvWriter::FColumnData>& Pair : Columns)
-	{
-		WriteTag(Pair.Key.SystemsTag);
+		else
+		{
+			WriteTag(Pair.Key.SystemsTag);
+		}
 	}
 	Write(TEXTVIEW("\n"));
 
@@ -7503,7 +7511,14 @@ void FLLMCsvProfilerWriter::Publish(FLLMGlobals& LLMRef, const FTrackerTagSizeMa
 
 	if (bRecordingCodeOrContent)
 	{
-		CalculateCodeOrContentColumns(Columns, Tracker, LLMRef, LLMRef.ActiveTagsToAllocationGroup, LLMRef.AllocationGroupsMutex);
+		bool bUpdated = CalculateCodeOrContentColumns(Columns, Tracker, LLMRef, LLMRef.ActiveTagsToAllocationGroup, LLMRef.AllocationGroupsMutex);
+		if (bUpdated)
+		{
+			Columns.ValueSort([](const CsvWriter::FColumnData& A, const CsvWriter::FColumnData& B)
+				{
+					return A.Index < B.Index;
+				});
+		}
 
 		for (const TPair<CsvWriter::FColumnKey, CsvWriter::FColumnData>& KVPair : Columns)
 		{

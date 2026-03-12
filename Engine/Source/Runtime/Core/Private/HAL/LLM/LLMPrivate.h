@@ -45,6 +45,7 @@ struct FColumnKey
 struct FColumnData
 {
 	int64 Size = 0;
+	int32 Index = 0;
 	bool bInitialized = false;
 };
 
