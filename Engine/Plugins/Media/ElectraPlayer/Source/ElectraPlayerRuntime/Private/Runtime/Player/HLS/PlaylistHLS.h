@@ -721,6 +721,14 @@ private:
 			FTimeValue SuggestedPresentationDelay;
 			bool bIsReplay = false;
 			bool bIsStaticEvent = false;
+			void Reset()
+			{
+				BaseStartTime.SetToInvalid();
+				OriginalBaseTimeOffset.SetToInvalid();
+				SuggestedPresentationDelay.SetToInvalid();
+				bIsReplay = false;
+				bIsStaticEvent = false;
+			}
 		};
 		FReplayEvent ReplayEvent;
 	};
