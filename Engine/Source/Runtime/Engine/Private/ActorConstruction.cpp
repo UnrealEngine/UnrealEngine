@@ -467,6 +467,9 @@ void AActor::RerunConstructionScripts()
 
 			if (RootComponent != nullptr)
 			{
+				// ComponentToWorld must be up-to-date for the detach below, and to get OldTransform
+				RootComponent->UpdateComponentToWorld();
+
 				// Do not need to detach if root component is not going away
 				if (RootComponent->GetAttachParent() != nullptr && RootComponent->IsCreatedByConstructionScript())
 				{
@@ -483,9 +486,6 @@ void AActor::RerunConstructionScripts()
 					RootComponent->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 				}
 
-				// Update component transform and remember it so it can be reapplied to any new root component which exists after construction.
-				// (Component transform may be stale if we are here following an Undo)
-				RootComponent->UpdateComponentToWorld();
 				OldTransform = RootComponent->GetComponentTransform();
 				OldTransformRotationCache = RootComponent->GetRelativeRotationCache();
 			}
