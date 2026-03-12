@@ -1495,6 +1495,10 @@ namespace uba
 			Sleep(1);
 			dirLock.Enter();
 		}
+		
+		if (dir.parseOffset == 2) // Invalid directory, don't need to register this
+			return 0;
+
 		UBA_ASSERTF(dir.parseOffset == 1, TC("Registering deleted file %s with unexpect dir.parseOffset %u "), fileName.data, dir.parseOffset);
 
 		if (fileNameKey == StringKeyZero)
@@ -3644,13 +3648,13 @@ namespace uba
 
 	bool Session::GetFullFileName(GetFullFileNameResponse& out, const GetFullFileNameMessage& msg)
 	{
-		UBA_ASSERTF(false, TC("SHOULD NOT HAPPEN (only remote).. %s"), msg.fileName.data);
+		UBA_ASSERTF(false, TC("SHOULD NOT HAPPEN (only remote).. %s (%s)"), msg.fileName.data, msg.process.m_startInfo.GetDescription());
 		return false;
 	}
 
 	bool Session::GetLongPathName(GetLongPathNameResponse& out, const GetLongPathNameMessage& msg)
 	{
-		UBA_ASSERTF(false, TC("SHOULD NOT HAPPEN (only remote).. %s"), msg.fileName.data);
+		UBA_ASSERTF(false, TC("SHOULD NOT HAPPEN (only remote).. %s (%s)"), msg.fileName.data, msg.process.m_startInfo.GetDescription());
 		return false;
 	}
 
