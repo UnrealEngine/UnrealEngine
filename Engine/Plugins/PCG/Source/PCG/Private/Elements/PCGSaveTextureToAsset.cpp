@@ -124,11 +124,29 @@ bool FPCGSaveTextureToAssetElement::ExecuteInternal(FPCGContext* InContext) cons
 			},
 			Context);
 
-		// Initialize exported texture with the readback data.
-		ExportedTexture->Source.Init(Context->ReadbackWidth, Context->ReadbackHeight, /*NewNumSlices=*/1, /*NewNumMips=*/1, TSF_BGRA8, Context->RawReadbackData);
-		ExportedTexture->UpdateResource();
+		if (ExportedTexture)
+		{
+			// Initialize exported texture with the readback data.
+			ExportedTexture->Source.Init(Context->ReadbackWidth, Context->ReadbackHeight, /*NewNumSlices=*/1, /*NewNumMips=*/1, TSF_BGRA8, Context->RawReadbackData);
+			ExportedTexture->UpdateResource();
 
-		Context->ExportedTexture = ExportedTexture;
+			Context->ExportedTexture = ExportedTexture;
+		}
+		else
+		{
+			if (Settings->ExporterParams.AssetPath.IsEmpty() || Settings->ExporterParams.AssetName.IsEmpty())
+			{
+				PCGLog::LogErrorOnGraph(LOCTEXT("CreateAssetFailedNoParams", "Failed to create texture asset. Invalid asset path or name was provided."), InContext);
+			}
+			else
+			{
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("CreateAssetFailedWithParams", "Failed to create texture asset at path '{0}' with name '{1}'."),
+					FText::FromString(Settings->ExporterParams.AssetPath),
+					FText::FromString(Settings->ExporterParams.AssetName)), InContext);
+			}
+
+			return true;
+		}
 	}
 
 	if (Context->ExportedTexture->HasPendingInitOrStreaming())
