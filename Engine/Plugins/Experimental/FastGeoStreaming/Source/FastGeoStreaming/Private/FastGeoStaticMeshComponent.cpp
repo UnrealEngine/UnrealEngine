@@ -132,12 +132,9 @@ const Nanite::FResources* FFastGeoStaticMeshComponentBase::GetNaniteResources() 
 
 UBodySetup* FFastGeoStaticMeshComponentBase::GetBodySetup() const
 {
-	if (!IsInGameThread())
+	if (const FBodyInstancePhysicsCreationInputs* Cached = BodyInstance.GetAsyncPhysicsCreationInputs())
 	{
-		if (BodyInstance.GetPhysicsCreationInputs().IsValid())
-		{
-			return BodyInstance.GetPhysicsCreationInputs()->ResolvedBodySetup;
-		}
+		return Cached->ResolvedBodySetup;
 	}
 
 	return GetStaticMesh() ? GetStaticMesh()->GetBodySetup() : nullptr;

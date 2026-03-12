@@ -1555,17 +1555,18 @@ private:
 
 
 public:
-	// Resolved Inputs used by physics state creation (currently only used by async mode)
+	// Cache resolved Inputs used by physics state creation (currently only used by async mode)
 	ENGINE_API const FBodyInstancePhysicsCreationInputsPtr& CachePhysicsCreationInputs(UPrimitiveComponent* InOwnerComponent, IPhysicsBodyInstanceOwner* InBodyInstanceOwner = nullptr);
+	
+	// Clear cached physics creation inputs
 	void ClearCachedPhysicsCreationInputs() { PhysicsCreationInputs.Reset(); }
-	const FBodyInstancePhysicsCreationInputsPtr& GetPhysicsCreationInputs() const { return PhysicsCreationInputs; }
 
 	/**
 	 * Returns the cached physics creation inputs when called from a worker thread (not game thread, not parallel game thread).
 	 * Returns nullptr on the game thread or if no cache is available.
 	 * Use this to safely branch between cached data (off-GT) and live data (on-GT).
 	 */
-	const FBodyInstancePhysicsCreationInputs* GetAsyncPhysicsCreationInputs() const;
+	ENGINE_API const FBodyInstancePhysicsCreationInputs* GetAsyncPhysicsCreationInputs() const;
 
 private:
 
