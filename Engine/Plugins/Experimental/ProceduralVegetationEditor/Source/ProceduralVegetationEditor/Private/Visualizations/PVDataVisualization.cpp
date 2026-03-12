@@ -202,6 +202,11 @@ void FPVDataVisualization::SkeletonRenderer(const UPVData* Data, const FManagedA
                                                       FBoxSphereBounds& OutBounds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::SkeletonRenderer);
+
+	if (!PV::Utilities::IsValidGrowthData(InCollection))
+	{
+		return;
+	}
  
 	const TObjectPtr<UPVSkeletonVisualizerComponent> VisualizerComponent = NewObject<UPVSkeletonVisualizerComponent>(
 		GetTransientPackage(), NAME_None, RF_Transient);

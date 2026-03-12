@@ -34,7 +34,7 @@ namespace PV::Utilities
 	int32 PROCEDURALVEGETATION_API GetMeshTriangles(const FString InMeshPath);
 	FLinearColor PROCEDURALVEGETATION_API GetRandomHueColor(float Alpha);
 
-	bool IsValidGrowthData(const FManagedArrayCollection& Collection);
+	bool PROCEDURALVEGETATION_API IsValidGrowthData(const FManagedArrayCollection& Collection);
 
 	template <typename T>
 	TArray<T> LerpArrayElements(const TArray<T>& InArray1, const TArray<T>& InArray2, const float Alpha);

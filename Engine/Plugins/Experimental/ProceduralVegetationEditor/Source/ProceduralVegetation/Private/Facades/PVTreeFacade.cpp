@@ -6,6 +6,8 @@
 #include "Facades/PVFoliageFacade.h"
 #include "Facades/PVMetaInfoFacade.h"
 #include "Facades/PVPointFacade.h"
+#include "Helpers/PVAttributesHelper.h"
+#include "Helpers/PVPlantTraversalHelper.h"
 
 #include "GeometryCollection/ManagedArrayAccessor.h"
 
@@ -392,6 +394,30 @@ namespace PV::Facades
 				for (int32 Index = 0; Index < PointFacade.GetElementCount(); ++Index)
 				{
 					VisualizationValues[Index] = PointFacade.GetBudHormoneLevels(Index)[5];
+				}
+				break;
+			}
+		case ESkeletonVisualizationModes::BranchGeneration:
+			{
+				const PV::FBranchPointsAttributeConstView       BranchPointsAttribute       = PV::FBranchPointsAttribute::FindAttribute(Collection);
+				const PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::FindAttribute(Collection);
+				const PV::FBranchNumberAttributeConstView       BranchNumberAttribute       = PV::FBranchNumberAttribute::FindAttribute(Collection);
+				const PV::FBranchParentsAttributeConstView      BranchParentsAttribute      = PV::FBranchParentsAttribute::FindAttribute(Collection);
+				if (PV::AttributesHelper::ValidateAttributeCollection(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute, BranchParentsAttribute))
+				{
+					const bool bHasFusedPoints = PV::PlantTraversalHelper::HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute);
+					for (int32 BranchIndex = 0; BranchIndex < BranchParentsAttribute.Num(); ++BranchIndex)
+					{
+						const int32 GenerationNumber = BranchParentsAttribute[BranchIndex].Num();
+						const bool bIsTrunk = PV::PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex);
+						const int32 StartIndex = bHasFusedPoints && !bIsTrunk ? 1 : 0;
+
+						const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+						for (int32 BranchPointIndex = StartIndex; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
+						{
+							VisualizationValues[BranchPoints[BranchPointIndex]] = GenerationNumber;
+						}
+					}
 				}
 				break;
 			}

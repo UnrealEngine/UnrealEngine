@@ -27,7 +27,8 @@ enum class ESkeletonVisualizationModes : uint8
 	Radical UMETA(Category="Auxin"),
 	Ethylene UMETA(Category="Ethlyene"),
 	AuxinRetention UMETA(Category="Ethlyene"),
-	Cytokinin UMETA(Category="Cytokinin")
+	Cytokinin UMETA(Category="Cytokinin"),
+	BranchGeneration UMETA(Category="Debug")
 };
 
 namespace PV::Facades

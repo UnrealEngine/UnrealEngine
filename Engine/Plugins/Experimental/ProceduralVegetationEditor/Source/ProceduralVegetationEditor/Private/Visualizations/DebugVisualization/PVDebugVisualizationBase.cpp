@@ -652,7 +652,8 @@ void FPVDebugVisualizationBase::DrawAttributes(FVisualizerDrawContext& InContext
 
 	if (PointsToDraw.Num() > 0)
 	{
-		if (VisualizationSettings.bDrawPointAsMesh)
+		const bool bCanDrawAsMeshPoints = VisualizationSettings.VisualizationMode != EPVDebugValueVisualizationMode::ColorRamp;
+		if (VisualizationSettings.bDrawPointAsMesh && bCanDrawAsMeshPoints)
 		{
 			DrawAsMeshPoints(GetOrCreatePointComponent(InContext.SceneSetupParams), PointsToDraw);
 		}
