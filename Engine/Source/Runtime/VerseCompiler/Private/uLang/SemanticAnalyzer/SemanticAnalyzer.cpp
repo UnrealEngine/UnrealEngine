@@ -20655,6 +20655,7 @@ private:
     //-------------------------------------------------------------------------------------------------
     void ReplaceMapping(const CExpressionBase& OldAstNode, CExpressionBase& NewAstNode)
     {
+        NewAstNode.Effects |= OldAstNode.Effects;
         const Vst::Node* VstNode = OldAstNode.GetMappedVstNode();
         if (VstNode)
         {
