@@ -1457,6 +1457,11 @@ public:
 	{
 		return true;
 	}
+
+	FStringView GetMimeType() const override
+	{
+		return FStringView(TEXT("image/png"));
+	}
 };
 
 
@@ -1555,6 +1560,11 @@ public:
 	bool IsLosslessCompression() const override
 	{
 		return false;
+	}
+
+	FStringView GetMimeType() const override
+	{
+		return FStringView(TEXT("image/jpeg"));
 	}
 };
 

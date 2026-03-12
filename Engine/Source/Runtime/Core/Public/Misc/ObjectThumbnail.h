@@ -53,6 +53,11 @@ public:
 	 * @return true if compression is lossless
 	 */
 	virtual bool IsLosslessCompression() const = 0;
+
+	/**
+	 * Get the mime type of the underlying compressed data
+	 */
+	virtual FStringView GetMimeType() const = 0;
 };
 
 

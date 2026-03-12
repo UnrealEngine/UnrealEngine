@@ -19,8 +19,11 @@ public class SemanticSearch : ModuleRules
 				"Core",
 				"CoreUObject",
 				"DerivedDataCache",
+				"Engine",
 				"HTTP",
+				"ImageCore",
 				"Json",
+				"UnrealEd",
 			});
 
 	}

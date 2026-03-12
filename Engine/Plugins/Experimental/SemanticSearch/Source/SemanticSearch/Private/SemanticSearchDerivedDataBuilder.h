@@ -36,8 +36,9 @@ struct FCaptionDerivedData
 
 class FSemanticSearchBuildCacheTask : public DerivedData::FRequestOwner
 {
-	FSemanticSearchBuildCacheTask(const FAssetData& InAssetData, TSharedRef<IAssetProcessor>&& InAssetProcessor);
-	FSemanticSearchBuildCacheTask(FAssetData&& InAssetData, TSharedRef<IAssetProcessor>&& InAssetProcessor);
+public:
+	FSemanticSearchBuildCacheTask(const FAssetData& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor);
+	FSemanticSearchBuildCacheTask(FAssetData&& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor);
 
 	void GetEmbeddingData(TUniqueFunction<void (FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage)>&& InOnDataAvailable);
 	void GetCaptionData(TUniqueFunction<void (FCaptionDerivedData&& CaptionData, FString&& ErrorMessage)>&& InOnDataAvailable);

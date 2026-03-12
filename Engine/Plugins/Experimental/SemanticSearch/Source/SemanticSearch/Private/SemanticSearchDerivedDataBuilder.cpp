@@ -41,21 +41,21 @@ DerivedData::ECachePolicy GetCachePolicy()
 {
 	using namespace DerivedData;
 	// We will need to revisit the non deterministic part of that if we are to cook the embedding data in a cook editor at some point.
-	return ECachePolicy::Default | ECachePolicy::NonDeterministic | ECachePolicy::KeepAlive;
+	return ECachePolicy::Default | ECachePolicy::NonDeterministic;
 }
 
-FSemanticSearchBuildCacheTask::FSemanticSearchBuildCacheTask(const FAssetData& InAssetData, TSharedRef<IAssetProcessor>&& InAssetProcessor)
+FSemanticSearchBuildCacheTask::FSemanticSearchBuildCacheTask(const FAssetData& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor)
 	: DerivedData::FRequestOwner(DerivedData::EPriority::Low)
 	, Asset(MakeShared<FAssetData>(InAssetData))
-	, AssetProcessor(MoveTemp(InAssetProcessor))
+	, AssetProcessor(InAssetProcessor)
 	, AssetKey(GenerateCacheKey())
 {
 }
 
-FSemanticSearchBuildCacheTask::FSemanticSearchBuildCacheTask(FAssetData&& InAssetData, TSharedRef<IAssetProcessor>&& InAssetProcessor)
+FSemanticSearchBuildCacheTask::FSemanticSearchBuildCacheTask(FAssetData&& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor)
 	: DerivedData::FRequestOwner(DerivedData::EPriority::Low)
 	, Asset(MakeShared<FAssetData>(MoveTemp(InAssetData)))
-	, AssetProcessor(MoveTemp(InAssetProcessor))
+	, AssetProcessor(InAssetProcessor)
 	, AssetKey(GenerateCacheKey())
 {
 }
@@ -149,7 +149,11 @@ DerivedData::FCacheKey FSemanticSearchBuildCacheTask::GenerateCacheKey() const
 	static FGuid SemanticSearchDerivedDataGuid(TEXT("A3D4A6CE-B6C0-4E41-ABC5-B4C2999D0095"));
 	FMemoryHasherBlake3 HashWriter;
 	HashWriter << SemanticSearchDerivedDataGuid;
-	AssetProcessor->GenerateAssetHash(*Asset, HashWriter);
+	if (!AssetProcessor->GenerateAssetHash(*Asset, HashWriter))
+	{
+		// Invalid Key Generation
+		return DerivedData::FCacheKey{};
+	}
 
 	// Todo we need to make the embedding provider part of the key
 
@@ -176,7 +180,8 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 						{
 							if (Caption.ErrorMessage.IsEmpty())
 							{
-								EmbeddingProvider->GenerateEmbeddingAsync(Caption.Caption, [this, UsedCaption = MoveTemp(Caption)](FEmbeddingResponse&& Embedding) mutable
+								FString CaptionString = Caption.Caption;
+								EmbeddingProvider->GenerateEmbeddingAsync(CaptionString, [this, UsedCaption = MoveTemp(Caption)](FEmbeddingResponse&& Embedding) mutable
 									{
 										if (Embedding.ErrorMessage.IsEmpty())
 										{
@@ -214,15 +219,15 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 												DerivedData::GetCache().Put(
 													{ PutRequest },
 													*this,
-													[this](DerivedData::FCachePutResponse&& Response)
+													[AssetPtr = Asset](DerivedData::FCachePutResponse&& Response)
 													{
 														if (Response.Status == EStatus::Ok)
 														{
-															UE_LOGF(LogSemanticSearch, Log, "Successfully stored semantic data in DDC for: %ls", *Asset->GetObjectPathString());
+															UE_LOGF(LogSemanticSearch, Log, "Successfully stored semantic data in DDC for: %ls", *AssetPtr->GetObjectPathString());
 														}
 														else
 														{
-															UE_LOGF(LogSemanticSearch, Warning, "Failed to store data in DDC for: %ls (%ls)", *Asset->GetObjectPathString(), *WriteToString<256>(Response.Status));
+															UE_LOGF(LogSemanticSearch, Warning, "Failed to store data in DDC for: %ls (%ls)", *AssetPtr->GetObjectPathString(), *WriteToString<256>(Response.Status));
 														}
 													});
 
@@ -264,8 +269,33 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 
 void FSemanticSearchBuildCacheTask::BroadcastQueuedRequests(FEmbeddingDerivedData&& EmbeddingData, FCaptionDerivedData&& CaptionData, FString&& ErrorMessage)
 {
-	FWriteScopeLock WriteLock(IsBuildingDerivedDataLock);
-	bIsBuildingDerivedData = false;
+	TArray<TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)>, TInlineAllocator<4>> EmbeddingRequests;
+	TArray<TUniqueFunction<void(FCaptionDerivedData&&, FString&&)>, TInlineAllocator<4>> CaptionRequests;
+
+	{
+		FWriteScopeLock WriteLock(IsBuildingDerivedDataLock);
+		bIsBuildingDerivedData = false;
+
+		// Grab Embedding Requests
+		{
+			TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)> Callback;
+			while (QueuedEmbeddingRequests.Dequeue(Callback))
+			{
+				EmbeddingRequests.Add(MoveTemp(Callback));
+			}
+		}
+
+
+		// Grab Caption Request
+		{
+			TUniqueFunction<void(FCaptionDerivedData&&, FString&&)> Callback;
+			while (QueuedCaptionRequests.Dequeue(Callback))
+			{
+				CaptionRequests.Add(MoveTemp(Callback));
+			}
+		}
+	}
+
 
 	FString CopiedErrorMessage;
 	FString* ErrorMessageToUse = &ErrorMessage;
@@ -274,14 +304,15 @@ void FSemanticSearchBuildCacheTask::BroadcastQueuedRequests(FEmbeddingDerivedDat
 	{
 		FEmbeddingDerivedData CopiedEmbeddingData;
 		FEmbeddingDerivedData* EmbeddingDataToUse = &EmbeddingData;
+		int32 Count = 0;
 
-		TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)> Callback;
-		while (QueuedEmbeddingRequests.Dequeue(Callback))
+		for (TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)>& Callback : EmbeddingRequests)
 		{
+			++Count;
 			if (Callback)
 			{
 				bool bSwapCurrentToCopied = false;
-				if (!QueuedEmbeddingRequests.IsEmpty())
+				if (Count < EmbeddingRequests.Num())
 				{
 					bSwapCurrentToCopied = true;
 					CopiedEmbeddingData = *EmbeddingDataToUse;
@@ -303,19 +334,19 @@ void FSemanticSearchBuildCacheTask::BroadcastQueuedRequests(FEmbeddingDerivedDat
 		}
 	}
 
-
 	// Broadcast Caption Request
 	{
 		FCaptionDerivedData CopiedCaptionData;
 		FCaptionDerivedData* CaptionDataToUse = &CaptionData;
+		int32 Count = 0;
 
-		TUniqueFunction<void(FCaptionDerivedData&&, FString&&)> Callback;
-		while (QueuedCaptionRequests.Dequeue(Callback))
+		for (TUniqueFunction<void(FCaptionDerivedData&&, FString&&)>& Callback : CaptionRequests)
 		{
+			++Count;
 			if (Callback)
 			{
 				bool bSwapCurrentToCopied = false;
-				if (!QueuedCaptionRequests.IsEmpty())
+				if (Count < CaptionRequests.Num())
 				{
 					bSwapCurrentToCopied = true;
 					CopiedCaptionData = *CaptionDataToUse;
