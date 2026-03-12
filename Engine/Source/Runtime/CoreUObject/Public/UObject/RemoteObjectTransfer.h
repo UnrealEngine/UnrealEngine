@@ -290,7 +290,7 @@ namespace UE::RemoteObject::Transfer
 
 	extern COREUOBJECT_API const FRemoteServerId DatabaseId;
 
-	COREUOBJECT_API void InitRemoteObjectTransfer();
+	COREUOBJECT_API void InitRemoteObjectTransfer(class FRemoteExecutor* Executor);
 
 	/**
 	* Returns object data that has not yet been deserialized on this server to their respective owners

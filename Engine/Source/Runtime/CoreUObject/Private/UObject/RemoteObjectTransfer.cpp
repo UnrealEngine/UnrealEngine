@@ -128,7 +128,7 @@ public:
 	FRemoteWorkPriority RequestPriority;
 };
 
-class FRemoteObjectTransferQueue : public FRemoteSubsystem<FRemoteObjectRequest>
+class FRemoteObjectTransferQueue : public FRemoteSubsystem<FRemoteObjectTransferQueue, FRemoteObjectRequest>
 {
 	// these are objects that we have outstanding requests for (across all requests)
 	TArray<FPendingObjectRequest> PendingObjectRequests;
@@ -954,8 +954,6 @@ public:
 	}
 };
 
-FRemoteObjectTransferQueue GTransferQueue;
-
 TRefCountPtr<FTransactionalMigrationData> StoreMigratedObjectData(FRemoteObjectData& ObjectData, FUObjectMigrationContext& MigrationContext)
 {
 	using namespace UE::RemoteObject::Serialization;
@@ -1003,9 +1001,10 @@ TRefCountPtr<FTransactionalMigrationData> StoreMigratedObjectData(FRemoteObjectD
 
 	checkf(RootStub->MigratedData == MigratedData, TEXT("Data migrated for %s was not correctly stored in its stub"), *RootStub->Id.ToString());
 
-	for (int32 RequestIndex = 0; RequestIndex < GTransferQueue.GetRequestCount(); RequestIndex++)
+	FRemoteObjectTransferQueue* TransferQueue = FRemoteObjectTransferQueue::Instance;
+	for (int32 RequestIndex = 0; RequestIndex < TransferQueue->GetRequestCount(); RequestIndex++)
 	{
-		FRemoteObjectRequest* ExistingRequest = GTransferQueue.GetRequestByIndex(RequestIndex);
+		FRemoteObjectRequest* ExistingRequest = TransferQueue->GetRequestByIndex(RequestIndex);
 
 		for (FRemoteObjectId SerializedId : MigratedData->Data)
 		{
@@ -1180,9 +1179,10 @@ UObject* PostMigrateObjectsFromMigratedData(FTransactionalMigrationData& InOutMi
 	// if so, we can now update the canonical root id
 	FRemoteObjectId RootObjectRemoteId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(ReceivedObjects[0]);
 
-	for (int32 RequestIndex = 0; RequestIndex < GTransferQueue.GetRequestCount(); RequestIndex++)
+	FRemoteObjectTransferQueue* TransferQueue = FRemoteObjectTransferQueue::Instance;
+	for (int32 RequestIndex = 0; RequestIndex < TransferQueue->GetRequestCount(); RequestIndex++)
 	{
-		FRemoteObjectRequest* ExistingRequest = GTransferQueue.GetRequestByIndex(RequestIndex);
+		FRemoteObjectRequest* ExistingRequest = TransferQueue->GetRequestByIndex(RequestIndex);
 
 		for (FRemoteObjectId SubObjectId : ReceivedObjectRemoteIds)
 		{
@@ -1302,6 +1302,7 @@ void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Cur
 		return;
 	}
 
+	FRemoteObjectTransferQueue* TransferQueue = FRemoteObjectTransferQueue::Instance;
 #if !UE_AUTORTFM
 	{
 		FRemoteServerId LastKnownResidentServerId;
@@ -1309,34 +1310,34 @@ void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Cur
 		{
 			LastKnownResidentServerId = Stub->ResidentServerId;
 		}
-		GTransferQueue.SendRemoteObjectRequest(FRemoteWorkPriority(), ObjectId, LastKnownResidentServerId, FRemoteServerId::GetLocalServerId());
+		TransferQueue->SendRemoteObjectRequest(FRemoteWorkPriority(), ObjectId, LastKnownResidentServerId, FRemoteServerId::GetLocalServerId());
 	}
 #else
-	checkf(GTransferQueue.ActiveRequest, TEXT("Attempting to access remote object %s but we are outside of a transaction"), *ObjectId.ToString());
+	checkf(TransferQueue->ActiveRequest, TEXT("Attempting to access remote object %s but we are outside of a transaction"), *ObjectId.ToString());
 
 	// ensure the request is added in the Open so after we abort it is preserved
 	UE_AUTORTFM_OPEN
 	{
 		// check bInMultiServerCommit here to ensure the UsedObjects list doesn't 
 		// accidentally mutate during the actual multi-server commit process
-		if (!GTransferQueue.bInMultiServerCommit && !GTransferQueue.ActiveRequest->UsedObjects.Contains(ObjectId))
+		if (!TransferQueue->bInMultiServerCommit && !TransferQueue->ActiveRequest->UsedObjects.Contains(ObjectId))
 		{
-			GTransferQueue.ActiveRequest->UsedObjects.Add(ObjectId);
+			TransferQueue->ActiveRequest->UsedObjects.Add(ObjectId);
 
-			OnObjectTouchedDelegate.Broadcast(GTransferQueue.ActiveRequest->RequestId, ObjectId);
+			OnObjectTouchedDelegate.Broadcast(TransferQueue->ActiveRequest->RequestId, ObjectId);
 		}
 
 		// add it to the active request's list of required objects
 		bool bAlreadyAdded = false;
-		GTransferQueue.ActiveRequest->RequiredObjects.Add(ObjectId, &bAlreadyAdded);
+		TransferQueue->ActiveRequest->RequiredObjects.Add(ObjectId, &bAlreadyAdded);
 
 		if (!bAlreadyAdded)
 		{
 			// does any other existing request also require this object? if so, try to
 			// grab the cached canonical id from them
-			for (int32 RequestIndex = 0; RequestIndex < GTransferQueue.GetRequestCount(); RequestIndex++)
+			for (int32 RequestIndex = 0; RequestIndex < TransferQueue->GetRequestCount(); RequestIndex++)
 			{
-				FRemoteObjectRequest* ExistingRequest = GTransferQueue.GetRequestByIndex(RequestIndex);
+				FRemoteObjectRequest* ExistingRequest = TransferQueue->GetRequestByIndex(RequestIndex);
 
 				if (FRemoteObjectId* FoundRequiredRemoteObjectID = ExistingRequest->RequiredObjects.Find(ObjectId))
 				{
@@ -1344,8 +1345,8 @@ void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Cur
 
 					if (CanonicalRootObjectId)
 					{
-						GTransferQueue.ActiveRequest->RequiredObjectsCanonicalRootByObjectID.Add(ObjectId, *CanonicalRootObjectId);
-						GTransferQueue.ActiveRequest->RequiredObjectsCanonicalRoots.Add(*CanonicalRootObjectId);
+						TransferQueue->ActiveRequest->RequiredObjectsCanonicalRootByObjectID.Add(ObjectId, *CanonicalRootObjectId);
+						TransferQueue->ActiveRequest->RequiredObjectsCanonicalRoots.Add(*CanonicalRootObjectId);
 						break;
 					}
 				}
@@ -1380,29 +1381,35 @@ void TouchResidentObject(UObject* Object)
 		return;
 	}
 
-	// check bInMultiServerCommit here to ensure the UsedObjects list doesn't 
-	// accidentally mutate during the actual multi-server commit process
-	if (GTransferQueue.bInMultiServerCommit)
+	FRemoteObjectTransferQueue* TransferQueue = FRemoteObjectTransferQueue::Instance;
+
+	if (!TransferQueue)
 	{
 		return;
 	}
 
-	if (AutoRTFM::IsClosed() && GTransferQueue.ActiveRequest)
+	// check bInMultiServerCommit here to ensure the UsedObjects list doesn't 
+	// accidentally mutate during the actual multi-server commit process
+	if (TransferQueue->bInMultiServerCommit)
+	{
+		return;
+	}
+
+	if (AutoRTFM::IsClosed() && TransferQueue->ActiveRequest)
 	{
 		UE_AUTORTFM_OPEN
 		{
 			const FRemoteObjectId ObjectId(Object);
 
 			bool bAlreadyInUsedObjectsList = false;
-			GTransferQueue.ActiveRequest->UsedObjects.Add(ObjectId, &bAlreadyInUsedObjectsList);
+			TransferQueue->ActiveRequest->UsedObjects.Add(ObjectId, &bAlreadyInUsedObjectsList);
 
 			if (!bAlreadyInUsedObjectsList)
 			{
-				OnObjectTouchedDelegate.Broadcast(GTransferQueue.ActiveRequest->RequestId, ObjectId);
+				OnObjectTouchedDelegate.Broadcast(TransferQueue->ActiveRequest->RequestId, ObjectId);
 			}
 
-
-			GTransferQueue.ActiveRequest->NewRequiredObject = ObjectId;
+			TransferQueue->ActiveRequest->NewRequiredObject = ObjectId;
 		};
 	}
 }
@@ -1461,7 +1468,7 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 	}
 
 	FMigrateSendParams SendRemoteObjectParams = { .MigrationContext = MigrationContext, .ObjectData = ObjectData };
-	GTransferQueue.SendRemoteObject(SendRemoteObjectParams);
+	FRemoteObjectTransferQueue::Instance->SendRemoteObject(SendRemoteObjectParams);
 
 	checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to migrate object %s to PeerId:%s"), *FRemoteServerId::GetLocalServerId().ToString(), *UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object).ToString(), *DestinationServerId.ToString());
 
@@ -1503,9 +1510,10 @@ void RegisterRemoteObjectId(FRemoteObjectId Id, FRemoteServerId ResidentServerId
 
 void GetAllBorrowedObjects(TArray<FRemoteObjectId>& OutBorrowedObjectIds)
 {
-	check(GTransferQueue.ActiveRequest);
+	FRemoteObjectTransferQueue* TransferQueue = FRemoteObjectTransferQueue::Instance;
+	check(TransferQueue->ActiveRequest);
 
-	for (const FRemoteObjectId& Id : GTransferQueue.ActiveRequest->UsedObjects)
+	for (const FRemoteObjectId& Id : TransferQueue->ActiveRequest->UsedObjects)
 	{
 		if (!UE::RemoteObject::Handle::IsOwned(Id))
 		{
@@ -1522,7 +1530,7 @@ void MigrateObjectToRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Desti
 
 void MigrateObjectToRemoteServerWithExplicitPriority(FRemoteWorkPriority RequestPriority, FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId)
 {
-	GTransferQueue.RequestObjectMigration(RequestPriority, ObjectId, DestinationServerId);
+	FRemoteObjectTransferQueue::Instance->RequestObjectMigration(RequestPriority, ObjectId, DestinationServerId);
 }
 
 int32 ReturnObjectDataToOwnedServers()
@@ -1566,18 +1574,20 @@ void OnObjectDataReceived(FRemoteServerId OwnerServerId, FRemoteObjectId ObjectI
 	MigrationContext.CacheObjectStatus(Data);
 	FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
 
-	GTransferQueue.FulfillReceiveRequest(Data, MigrationContext);
+	FRemoteObjectTransferQueue::Instance->FulfillReceiveRequest(Data, MigrationContext);
 }
 
 void OnObjectDataDenied(FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId)
 {
 	check(!AutoRTFM::IsClosed());
-	GTransferQueue.DenyReceiveRequest(ObjectId);
+	FRemoteObjectTransferQueue::Instance->DenyReceiveRequest(ObjectId);
 }
 
-void InitRemoteObjectTransfer()
+void InitRemoteObjectTransfer(FRemoteExecutor* Executor)
 {
-	UE::RemoteExecutor::RegisterRemoteSubsystem(&GTransferQueue);
+	FRemoteObjectTransferQueue* Queue = new FRemoteObjectTransferQueue();
+	FRemoteObjectTransferQueue::Instance = Queue;
+	UE::RemoteExecutor::RegisterRemoteSubsystem(Executor, Queue);
 }
 
 } // namespace UE::RemoteObject::Transfer

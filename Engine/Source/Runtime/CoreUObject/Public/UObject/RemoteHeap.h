@@ -73,8 +73,10 @@ public:
 	FRemoteWorkPriority RequestPriority;
 };
 
-class FRemoteHeap : public FRemoteSubsystem<FRemoteHeapRequest>
+class FRemoteHeap : public FRemoteSubsystem<FRemoteHeap, FRemoteHeapRequest>
 {
+	using FRemoteSubsystem::FRemoteSubsystem;
+
 	TArray<SRemoteHeapLineEntry> HeapLines;
 
 	// this is a list of heap lines that we have locally that 
@@ -86,8 +88,7 @@ class FRemoteHeap : public FRemoteSubsystem<FRemoteHeapRequest>
 	TArray<FRemoteHeapLineRequest> PendingLineRequests;
 
 public:
-	static FRemoteHeap& GetInstance();
-	void Initialize();
+	static void CreateInstance(class FRemoteExecutor* Executor, FRemoteServerId LocalServerId);
 
 	const TCHAR* NameForDebug() final { return TEXT("RemoteHeap"); }
 	void BeginRequest() final;

@@ -282,8 +282,6 @@ void InitRemoteObjects()
 		InitServerId();
 	}
 
-	UE::RemoteObject::Transfer::InitRemoteObjectTransfer();
-
 	if (!UE::RemoteObject::Transfer::RemoteObjectTransferDelegate.IsBound())
 	{
 		UE::RemoteObject::Transfer::RemoteObjectTransferDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::SaveObjectToDisk);
@@ -309,11 +307,6 @@ void InitRemoteObjects()
 	if (!UE::RemoteObject::Transfer::RestoreRemoteObjectDataDelegate.IsBound())
 	{
 		UE::RemoteObject::Transfer::RestoreRemoteObjectDataDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::LoadObjectFromDisk);
-	}
-
-	if (!UE::RemoteExecutor::FetchNextDeferredRPCDelegate.IsBound())
-	{
-		UE::RemoteExecutor::FetchNextDeferredRPCDelegate.BindStatic([]() { return TOptional<TTuple<FName, FRemoteWorkPriority, bool, TUniqueFunction<void(void)>>>(); });
 	}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE

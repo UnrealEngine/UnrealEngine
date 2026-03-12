@@ -28,8 +28,6 @@ const uint64 RemoteHeapLineMask = ~(RemoteHeapLineSize-1ull);
 	DEFINE_REMOTE_HEAP_DELEGATE(UE::RemoteHeapDeallocateDelegate);
 #undef DEFINE_REMOTE_HEAP_DELEGATE
 
-UE::FRemoteHeap GRemoteHeap;
-
 static uint64 RemoteHeapGetBaseAddressForServerId(FRemoteServerId ServerId)
 {
 	uint64 ServerIdNum = ServerId.GetIdNumber();
@@ -52,95 +50,99 @@ void RemoteHeapRedirectedLoad(void* DestPointer, uint64_t Size, uint64_t SourceA
 {
 	switch(Size)
 	{
-	case 8: *(uint64*)DestPointer = GRemoteHeap.RemoteHeapRead8(SourceAddress); break;
-	case 4: *(uint32*)DestPointer = GRemoteHeap.RemoteHeapRead4(SourceAddress); break;
-	case 2: *(uint16*)DestPointer = GRemoteHeap.RemoteHeapRead2(SourceAddress); break;
-	case 1: *(uint8*)DestPointer = GRemoteHeap.RemoteHeapRead1(SourceAddress); break;
-	default: GRemoteHeap.RemoteHeapRead(DestPointer, Size, SourceAddress); break;
+	case 8: *(uint64*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead8(SourceAddress); break;
+	case 4: *(uint32*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead4(SourceAddress); break;
+	case 2: *(uint16*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead2(SourceAddress); break;
+	case 1: *(uint8*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead1(SourceAddress); break;
+	default: FRemoteHeap::Instance->RemoteHeapRead(DestPointer, Size, SourceAddress); break;
 	}
 }
 
 void RemoteHeapRedirectedLoad8(void* DestPointer, uint64_t SourceAddress)
 {
-	*(uint64*)DestPointer = GRemoteHeap.RemoteHeapRead8(SourceAddress);
+	*(uint64*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead8(SourceAddress);
 }
 
 void RemoteHeapRedirectedLoad4(void* DestPointer, uint64_t SourceAddress)
 {
-	*(uint32*)DestPointer = GRemoteHeap.RemoteHeapRead4(SourceAddress);
+	*(uint32*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead4(SourceAddress);
 }
 
 void RemoteHeapRedirectedLoad2(void* DestPointer, uint64_t SourceAddress)
 {
-	*(uint16*)DestPointer = GRemoteHeap.RemoteHeapRead2(SourceAddress);
+	*(uint16*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead2(SourceAddress);
 }
 
 void RemoteHeapRedirectedLoad1(void* DestPointer, uint64_t SourceAddress)
 {
-	*(uint8*)DestPointer = GRemoteHeap.RemoteHeapRead1(SourceAddress);
+	*(uint8*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead1(SourceAddress);
 }
 
 void RemoteHeapRedirectedStore(uint64_t DestAddress, uint64_t Size, const void* SourcePointer)
 {
 	switch(Size)
 	{
-	case 8: GRemoteHeap.RemoteHeapWrite8(DestAddress, *(uint64*)SourcePointer); break;
-	case 4: GRemoteHeap.RemoteHeapWrite4(DestAddress, *(uint32*)SourcePointer); break;
-	case 2: GRemoteHeap.RemoteHeapWrite2(DestAddress, *(uint16*)SourcePointer); break;
-	case 1: GRemoteHeap.RemoteHeapWrite1(DestAddress, *(uint8*)SourcePointer); break;
-	default: GRemoteHeap.RemoteHeapWrite(DestAddress, Size, SourcePointer); break;
+	case 8: FRemoteHeap::Instance->RemoteHeapWrite8(DestAddress, *(uint64*)SourcePointer); break;
+	case 4: FRemoteHeap::Instance->RemoteHeapWrite4(DestAddress, *(uint32*)SourcePointer); break;
+	case 2: FRemoteHeap::Instance->RemoteHeapWrite2(DestAddress, *(uint16*)SourcePointer); break;
+	case 1: FRemoteHeap::Instance->RemoteHeapWrite1(DestAddress, *(uint8*)SourcePointer); break;
+	default: FRemoteHeap::Instance->RemoteHeapWrite(DestAddress, Size, SourcePointer); break;
 	}
 }
 
 void RemoteHeapRedirectedStore8(uint64_t DestAddress, const void* SourcePointer)
 {
-	GRemoteHeap.RemoteHeapWrite8(DestAddress, *(uint64*)SourcePointer);
+	FRemoteHeap::Instance->RemoteHeapWrite8(DestAddress, *(uint64*)SourcePointer);
 }
 
 void RemoteHeapRedirectedStore4(uint64_t DestAddress, const void* SourcePointer)
 {
-	GRemoteHeap.RemoteHeapWrite4(DestAddress, *(uint32*)SourcePointer);
+	FRemoteHeap::Instance->RemoteHeapWrite4(DestAddress, *(uint32*)SourcePointer);
 }
 
 void RemoteHeapRedirectedStore2(uint64_t DestAddress, const void* SourcePointer)
 {
-	GRemoteHeap.RemoteHeapWrite2(DestAddress, *(uint16*)SourcePointer);
+	FRemoteHeap::Instance->RemoteHeapWrite2(DestAddress, *(uint16*)SourcePointer);
 }
 
 void RemoteHeapRedirectedStore1(uint64_t DestAddress, const void* SourcePointer)
 {
-	GRemoteHeap.RemoteHeapWrite1(DestAddress, *(uint8*)SourcePointer);
+	FRemoteHeap::Instance->RemoteHeapWrite1(DestAddress, *(uint8*)SourcePointer);
 }
 
-FRemoteHeap& FRemoteHeap::GetInstance()
+void FRemoteHeap::CreateInstance(FRemoteExecutor* Executor, FRemoteServerId LocalServerId)
 {
-	return GRemoteHeap;
-}
+	FRemoteHeap* Heap = new FRemoteHeap(LocalServerId);
+	Instance = Heap;
 
-void FRemoteHeap::Initialize()
-{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	RemoteExecutor::RegisterRemoteSubsystem(this);
+	RemoteExecutor::RegisterRemoteSubsystem(Executor, Heap);
 
-	uint64 LocalServerHeapBaseAddress = RemoteHeapGetBaseAddressForServerId(FRemoteServerId::GetLocalServerId());
+	uint64 LocalServerHeapBaseAddress = RemoteHeapGetBaseAddressForServerId(LocalServerId);
 
 	pas_range heap_range = pas_range_create(LocalServerHeapBaseAddress, LocalServerHeapBaseAddress + RemoteHeapSizePerServer);
 	jit_heap_add_fresh_memory(heap_range);
 
-	AutoRTFM::FHeapRedirectCallbacks Callbacks;
-	// the address space is encoded as the bottom nibble of the top byte
-	Callbacks.AddressSpace = (RemoteHeapBaseAddress >> 56) & 0x0F;
-	Callbacks.RedirectedLoad = &RemoteHeapRedirectedLoad;
-	Callbacks.RedirectedLoad8 = &RemoteHeapRedirectedLoad8;
-	Callbacks.RedirectedLoad4 = &RemoteHeapRedirectedLoad4;
-	Callbacks.RedirectedLoad2 = &RemoteHeapRedirectedLoad2;
-	Callbacks.RedirectedLoad1 = &RemoteHeapRedirectedLoad1;
-	Callbacks.RedirectedStore = &RemoteHeapRedirectedStore;
-	Callbacks.RedirectedStore8 = &RemoteHeapRedirectedStore8;
-	Callbacks.RedirectedStore4 = &RemoteHeapRedirectedStore4;
-	Callbacks.RedirectedStore2 = &RemoteHeapRedirectedStore2;
-	Callbacks.RedirectedStore1 = &RemoteHeapRedirectedStore1;
-	AutoRTFM::RegisterHeapRedirectCallbacks(Callbacks);
+	// Register the heap redirect callbacks once (they route through FRemoteHeap::Instance)
+	static bool bCallbacksRegistered = false;
+	if (!bCallbacksRegistered)
+	{
+		AutoRTFM::FHeapRedirectCallbacks Callbacks;
+		// the address space is encoded as the bottom nibble of the top byte
+		Callbacks.AddressSpace = (RemoteHeapBaseAddress >> 56) & 0x0F;
+		Callbacks.RedirectedLoad = &RemoteHeapRedirectedLoad;
+		Callbacks.RedirectedLoad8 = &RemoteHeapRedirectedLoad8;
+		Callbacks.RedirectedLoad4 = &RemoteHeapRedirectedLoad4;
+		Callbacks.RedirectedLoad2 = &RemoteHeapRedirectedLoad2;
+		Callbacks.RedirectedLoad1 = &RemoteHeapRedirectedLoad1;
+		Callbacks.RedirectedStore = &RemoteHeapRedirectedStore;
+		Callbacks.RedirectedStore8 = &RemoteHeapRedirectedStore8;
+		Callbacks.RedirectedStore4 = &RemoteHeapRedirectedStore4;
+		Callbacks.RedirectedStore2 = &RemoteHeapRedirectedStore2;
+		Callbacks.RedirectedStore1 = &RemoteHeapRedirectedStore1;
+		AutoRTFM::RegisterHeapRedirectCallbacks(Callbacks);
+		bCallbacksRegistered = true;
+	}
 
 	UE_LOG(LogRemoteHeap, Display, TEXT("FRemoteHeap Initialized: BaseAddress %llx"), LocalServerHeapBaseAddress);
 #endif
@@ -359,7 +361,7 @@ void FRemoteHeap::TickRequest()
 					{
 						// send a request and bump the priority
 						PendingRequest->RequestPriority = HighestPriorityRequest->Priority;
-						RemoteHeapRequestLineDelegate.Execute(Address, ExpectedOwnerServerId, PendingRequest->RequestPriority, FRemoteServerId::GetLocalServerId());
+						RemoteHeapRequestLineDelegate.Execute(Address, ExpectedOwnerServerId, PendingRequest->RequestPriority, LocalServerId);
 					}
 				}
 			}
@@ -370,7 +372,7 @@ void FRemoteHeap::TickRequest()
 				PendingRequest->Address = Address;
 				PendingRequest->RequestPriority = HighestPriorityRequest->Priority;
 
-				RemoteHeapRequestLineDelegate.Execute(Address, ExpectedOwnerServerId, PendingRequest->RequestPriority, FRemoteServerId::GetLocalServerId());
+				RemoteHeapRequestLineDelegate.Execute(Address, ExpectedOwnerServerId, PendingRequest->RequestPriority, LocalServerId);
 			}
 		}
 	}
@@ -833,7 +835,7 @@ void* FRemoteHeap::RemoteHeapAllocate(uint64 Size)
 
 	while(LineAddressCursor < LineAddressEnd)
 	{
-		SRemoteHeapLineEntry& NewHeapLine = HeapLines.Emplace_GetRef();
+		SRemoteHeapLineEntry& NewHeapLine = FRemoteHeap::Instance->HeapLines.Emplace_GetRef();
 		NewHeapLine.BaseAddress = LineAddressCursor;
 		NewHeapLine.State = ERemoteHeapLineState::Exclusive;
 		NewHeapLine.Data.SetNum(RemoteHeapLineSize);
@@ -860,9 +862,9 @@ void FRemoteHeap::RemoteHeapDeallocate(void* Ptr)
 
 	FRemoteServerId OwnerServer = RemoteHeapGetOwnerServerId(Address);
 
-	UE_AUTORTFM_ONCOMMIT(Ptr, Address, OwnerServer)
+	UE_AUTORTFM_ONCOMMIT(this, Ptr, Address, OwnerServer)
 	{
-		if (OwnerServer == FRemoteServerId::GetLocalServerId())
+		if (OwnerServer == LocalServerId)
 		{
 			UE_LOG(LogRemoteHeap, Verbose, TEXT("RemoteHeapDeallocate (local): %llx"), Address);
 			jit_heap_deallocate((void*)Ptr);
@@ -879,43 +881,43 @@ void FRemoteHeap::RemoteHeapDeallocate(void* Ptr)
 
 void RemoteHeapOnLineReceived(uint64 Address, const TArray<uint8>& Data)
 {
-	GRemoteHeap.OnLineReceived(Address, Data);
+	FRemoteHeap::Instance->OnLineReceived(Address, Data);
 }
 
 void RemoteHeapOnLineRequested(uint64 Address, FRemoteWorkPriority Priority, FRemoteServerId Destination)
 {
-	GRemoteHeap.OnLineRequested(Address, Priority, Destination);
+	FRemoteHeap::Instance->OnLineRequested(Address, Priority, Destination);
 }
 
 void RemoteHeapDeallocate(uint64 Address)
 {
-	GRemoteHeap.RemoteHeapDeallocate((void*)Address);
+	FRemoteHeap::Instance->RemoteHeapDeallocate((void*)Address);
 }
 
 void FRemoteHeapAllocator::ForAnyElementType::ResizeAllocation(FRemoteHeapAllocator::SizeType CurrentNum, FRemoteHeapAllocator::SizeType NewMax, FRemoteHeapAllocator::SizeType NumBytesPerElement)
 {
 	if (NewMax == 0)
 	{
-		GRemoteHeap.RemoteHeapDeallocate(Allocation);
+		FRemoteHeap::Instance->RemoteHeapDeallocate(Allocation);
 		Allocation = nullptr;
 	}
 	else
 	{
-		void* NewMemory = GRemoteHeap.RemoteHeapAllocate(NewMax * NumBytesPerElement);
-		
+		void* NewMemory = FRemoteHeap::Instance->RemoteHeapAllocate(NewMax * NumBytesPerElement);
+
 		if (CurrentNum != 0)
 		{
 			FMemory::Memcpy(NewMemory, Allocation, CurrentNum * NumBytesPerElement); //-V575
 		}
 
-		GRemoteHeap.RemoteHeapDeallocate(Allocation);
+		FRemoteHeap::Instance->RemoteHeapDeallocate(Allocation);
 		Allocation = NewMemory;
 	}
 }
 
 FRemoteHeapAllocator::ForAnyElementType::~ForAnyElementType()
 {
-	GRemoteHeap.RemoteHeapDeallocate(Allocation);
+	FRemoteHeap::Instance->RemoteHeapDeallocate(Allocation);
 	Allocation = nullptr;
 }
 

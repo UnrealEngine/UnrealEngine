@@ -26,17 +26,7 @@ static FAutoConsoleVariableRef CVarRemoteExecutorAllowSpeculationMode(
 
 namespace UE::RemoteExecutor
 {
-// Prevent us from having to match this definition to the declartion in the header just to initialize the delegate
 #define DEFINE_REMOTE_EXECUTOR_DELEGATE(x) decltype(x) x
-	DEFINE_REMOTE_EXECUTOR_DELEGATE(TickNetworkDelegate);
-	DEFINE_REMOTE_EXECUTOR_DELEGATE(BeginMultiServerCommitDelegate);
-	DEFINE_REMOTE_EXECUTOR_DELEGATE(ReadyMultiServerCommitDelegate);
-	DEFINE_REMOTE_EXECUTOR_DELEGATE(AbandonMultiServerCommitDelegate);
-	DEFINE_REMOTE_EXECUTOR_DELEGATE(EndMultiServerCommitDelegate);
-	DEFINE_REMOTE_EXECUTOR_DELEGATE(ReadyRemoteMultiServerCommitDelegate);
-	DEFINE_REMOTE_EXECUTOR_DELEGATE(AbortRemoteMultiServerCommitDelegate);
-	DEFINE_REMOTE_EXECUTOR_DELEGATE(FetchNextDeferredRPCDelegate);
-
 	DEFINE_REMOTE_EXECUTOR_DELEGATE(OnTransactionQueuedDelegate);
 	DEFINE_REMOTE_EXECUTOR_DELEGATE(OnTransactionStartingDelegate);
 	DEFINE_REMOTE_EXECUTOR_DELEGATE(OnTransactionCompletedDelegate);
@@ -135,10 +125,45 @@ class FRemoteExecutor
 	uint32 IterationsSinceNetworkPump = 0;
 
 public:
+	FRemoteServerId LocalServerId;
+	FRemoteExecutorDelegates* Delegates = nullptr;
+	int32 SpeculationModeScopeCount = 0;
+
+	FRemoteExecutor() = default;
+
+	FRemoteExecutor(FRemoteServerId InLocalServerId, FRemoteExecutorDelegates* InDelegates)
+		: LocalServerId(InLocalServerId)
+		, Delegates(InDelegates)
+	{
+	}
+
+	~FRemoteExecutor()
+	{
+		for (FRemoteSubsystemBase* Subsystem : Subsystems)
+		{
+			delete Subsystem;
+		}
+		Subsystems.Empty();
+	}
+
+	FRemoteServerId GetLocalServerId() const { return LocalServerId; }
+
+	bool HasPendingWork() const
+	{
+		return PendingWorks.Num() > 0
+			|| PendingMigrationWorks.Num() > 0
+			|| PendingWorkLists.Num() > 0
+			|| ActiveRemoteMultiServerCommitRequestId.IsValid();
+	}
+
 	FRemoteExecutorWork* ExecutingWork = nullptr;
 
 	// Pump the network next chance we get
 	bool bShouldPumpNetwork = false;
+
+	// When true, ExecutePendingWork breaks out of its outer loop after each iteration,
+	// allowing the caller to pump other executors before continuing.
+	bool bSingleStepModeForTesting = false;
 
 	// These should only ever be accessed in an AUTORTFM_OPEN scope
 	UE::RemoteExecutor::ERemoteExecutorAbortReason AbortReason = UE::RemoteExecutor::ERemoteExecutorAbortReason::Unspecified;
@@ -159,6 +184,22 @@ public:
 	void RegisterSubsystem(FRemoteSubsystemBase* Subsystem)
 	{
 		Subsystems.Add(Subsystem);
+	}
+
+	void ActivateSubsystemsForTesting()
+	{
+		for (FRemoteSubsystemBase* Subsystem : Subsystems)
+		{
+			Subsystem->ActivateForTesting();
+		}
+	}
+
+	void DeactivateSubsystemsForTesting()
+	{
+		for (FRemoteSubsystemBase* Subsystem : Subsystems)
+		{
+			Subsystem->DeactivateForTesting();
+		}
 	}
 
 	FRemoteTransactionId GenerateNextTransactionId()
@@ -229,7 +270,7 @@ private:
 				// pump the network, reset our state variables
 				IterationsSinceNetworkPump = 0;
 				bShouldPumpNetwork = false;
-				UE::RemoteExecutor::TickNetworkDelegate.ExecuteIfBound();
+				Delegates->TickNetworkDelegate.ExecuteIfBound();
 			}
 		}
 	};
@@ -298,7 +339,7 @@ public:
 			if (!GRemoteExecutorNewNetPumpBehavior)
 			{
 				// pump the network
-				UE::RemoteExecutor::TickNetworkDelegate.ExecuteIfBound();
+				Delegates->TickNetworkDelegate.ExecuteIfBound();
 			}
 
 			// check if we're actively servicing a remote multi-server commit
@@ -320,7 +361,7 @@ public:
 				if (GRemoteExecutorNewNetPumpBehavior)
 				{
 					IterationsSinceNetworkPump = 0;
-					UE::RemoteExecutor::TickNetworkDelegate.ExecuteIfBound();
+					Delegates->TickNetworkDelegate.ExecuteIfBound();
 				}
 
 				continue;
@@ -355,11 +396,19 @@ public:
 
 			ExecutePendingWork(PendingMigrationWorks, LastStallPrintTime);
 			ExecutePendingWork(PendingWorks, LastStallPrintTime);
+
+			if (bSingleStepModeForTesting)
+			{
+				break;
+			}
 		}
 
-		PendingWorkLists.Empty();
-		AbortReason = UE::RemoteExecutor::ERemoteExecutorAbortReason::Unspecified;
-		AbortReasonDescription.Reset();
+		if (!HasPendingWork())
+		{
+			PendingWorkLists.Empty();
+			AbortReason = UE::RemoteExecutor::ERemoteExecutorAbortReason::Unspecified;
+			AbortReasonDescription.Reset();
+		}
 	}
 
 private:
@@ -564,7 +613,7 @@ private:
 								// signal to the relevant servers that they need to help us do a multi-server commit
 								UE_AUTORTFM_OPEN
 								{
-									UE::RemoteExecutor::BeginMultiServerCommitDelegate.ExecuteIfBound(ExecutingWork->RequestId, ExecutingWork->Priority, MultiServerCommitRemoteServers);
+									Delegates->BeginMultiServerCommitDelegate.ExecuteIfBound(ExecutingWork->RequestId, ExecutingWork->Priority, MultiServerCommitRemoteServers);
 								};
 
 								// ask each subsystem to send any necessary data as part of this commit
@@ -582,7 +631,7 @@ private:
 								{
 									// tell each server that we're done sending commit data and we are waiting for them
 									// to respond with whether they are ready or we need to abort and retry
-									UE::RemoteExecutor::ReadyMultiServerCommitDelegate.ExecuteIfBound(ExecutingWork->RequestId, MultiServerCommitRemoteServers);
+									Delegates->ReadyMultiServerCommitDelegate.ExecuteIfBound(ExecutingWork->RequestId, MultiServerCommitRemoteServers);
 								};
 
 								// tick the network until everything is ready
@@ -638,7 +687,7 @@ private:
 												}
 
 												// aborted, tell all servers to abandon this commit
-												UE::RemoteExecutor::AbandonMultiServerCommitDelegate.ExecuteIfBound(ExecutingWork->RequestId, MultiServerCommitRemoteServers);
+												Delegates->AbandonMultiServerCommitDelegate.ExecuteIfBound(ExecutingWork->RequestId, MultiServerCommitRemoteServers);
 
 												MultiServerCommitRequestId = FRemoteTransactionId::Invalid();
 												MultiServerCommitReadyServers.Reset();
@@ -668,7 +717,7 @@ private:
 
 									UE_AUTORTFM_OPEN
 									{
-										UE::RemoteExecutor::TickNetworkDelegate.ExecuteIfBound();
+										Delegates->TickNetworkDelegate.ExecuteIfBound();
 									};
 								}
 
@@ -684,7 +733,7 @@ private:
 								UE_AUTORTFM_OPEN
 								{
 									// tell each server that we are committed and they should commit
-									UE::RemoteExecutor::EndMultiServerCommitDelegate.ExecuteIfBound(ExecutingWork->RequestId, MultiServerCommitRemoteServers);
+									Delegates->EndMultiServerCommitDelegate.ExecuteIfBound(ExecutingWork->RequestId, MultiServerCommitRemoteServers);
 								};
 							};
 						});
@@ -704,7 +753,7 @@ private:
 							*AbortReasonDescription);
 
 					bWorkTransactionAborted = true;
-					OnTransactionAbortedDelegate.Broadcast(RequestId, ExecutingWork->ExecutionAttempts, AbortReasonDescription);
+					UE::RemoteExecutor::OnTransactionAbortedDelegate.Broadcast(RequestId, ExecutingWork->ExecutionAttempts, AbortReasonDescription);
 
 					if (AbortReason == ERemoteExecutorAbortReason::AbandonWork) // -V547
 					{
@@ -796,15 +845,23 @@ private:
 	}	
 };
 
-FRemoteExecutor GRemoteExecutor;
+FRemoteExecutorDelegates GDefaultDelegates;
+FRemoteExecutor* GRemoteExecutor = nullptr;
 
 void ExecuteTransactionalInternal(FName WorkName, FRemoteWorkPriority InWorkPriority, const TFunctionRef<void(void)>& InWork)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	check(!AutoRTFM::IsClosed());
 
-	GRemoteExecutor.EnqueueWork(WorkName, InWorkPriority, true, INDEX_NONE, [&InWork]() { InWork(); });
-	UE::RemoteExecutor::ExecutePendingWork();
+	if (GRemoteExecutor)
+	{
+		GRemoteExecutor->EnqueueWork(WorkName, InWorkPriority, true, INDEX_NONE, [&InWork]() { InWork(); });
+		UE::RemoteExecutor::ExecutePendingWork();
+	}
+	else
+	{
+		InWork();
+	}
 #else
 	InWork();
 #endif
@@ -812,53 +869,95 @@ void ExecuteTransactionalInternal(FName WorkName, FRemoteWorkPriority InWorkPrio
 
 namespace UE::RemoteExecutor
 {
-int32 SpeculationModeScopeCount = 0;
+FRemoteExecutor* CreateRemoteExecutor(FRemoteServerId LocalServerId, FRemoteExecutorDelegates* Delegates)
+{
+	GRemoteExecutor = new FRemoteExecutor(LocalServerId, Delegates);
+	return GRemoteExecutor;
+}
+
+void DestroyRemoteExecutor(FRemoteExecutor* Executor)
+{
+	if (GRemoteExecutor == Executor)
+	{
+		GRemoteExecutor = nullptr;
+	}
+
+	delete Executor;
+}
+
+void SetRemoteExecutorForTesting(FRemoteExecutor* Executor)
+{
+	if (GRemoteExecutor)
+	{
+		GRemoteExecutor->DeactivateSubsystemsForTesting();
+	}
+
+	GRemoteExecutor = Executor;
+	if (GRemoteExecutor)
+	{
+		GRemoteExecutor->ActivateSubsystemsForTesting();
+	}
+}
+
+void SetSingleStepModeForTesting(bool bEnable)
+{
+	check(GRemoteExecutor);
+	GRemoteExecutor->bSingleStepModeForTesting = bEnable;
+}
 
 FSpeculationExecutionScope::FSpeculationExecutionScope()
 {
-	if (GRemoteExecutorAllowSpeculationMode)
+	if (GRemoteExecutor && GRemoteExecutorAllowSpeculationMode)
 	{
-		++SpeculationModeScopeCount;
+		++GRemoteExecutor->SpeculationModeScopeCount;
 	}
 }
 
 FSpeculationExecutionScope::~FSpeculationExecutionScope()
 {
-	if (GRemoteExecutorAllowSpeculationMode)
+	if (GRemoteExecutor)
 	{
-		--SpeculationModeScopeCount;
-		check(SpeculationModeScopeCount >= 0);
-	}
-	else
-	{
-		SpeculationModeScopeCount = 0;
-	}
+		if (GRemoteExecutorAllowSpeculationMode)
+		{
+			--GRemoteExecutor->SpeculationModeScopeCount;
+			check(GRemoteExecutor->SpeculationModeScopeCount >= 0);
+		}
+		else
+		{
+			GRemoteExecutor->SpeculationModeScopeCount = 0;
+		}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	if (SpeculationModeScopeCount == 0)
-	{
-		if (GRemoteExecutor.ExecutingWork && GRemoteExecutor.ExecutingWork->NumAbortsRequested)
+		if (GRemoteExecutor->SpeculationModeScopeCount == 0)
 		{
-			AutoRTFM::AbortTransaction();
+			if (GRemoteExecutor->ExecutingWork && GRemoteExecutor->ExecutingWork->NumAbortsRequested)
+			{
+				AutoRTFM::AbortTransaction();
+			}
 		}
-	}
 #endif
+	}
+}
+
+bool IsRemoteExecutorActive()
+{
+	return GRemoteExecutor != nullptr;
 }
 
 bool IsSpeculationMode()
 {
-	check(SpeculationModeScopeCount >= 0);
-	return GRemoteExecutorAllowSpeculationMode && (SpeculationModeScopeCount > 0);
+	check(GRemoteExecutor && GRemoteExecutor->SpeculationModeScopeCount >= 0);
+	return GRemoteExecutor && GRemoteExecutorAllowSpeculationMode && (GRemoteExecutor->SpeculationModeScopeCount > 0);
 }
 
-void RegisterRemoteSubsystem(FRemoteSubsystemBase* Subsystem)
+void RegisterRemoteSubsystem(FRemoteExecutor* Executor, FRemoteSubsystemBase* Subsystem)
 {
-	GRemoteExecutor.RegisterSubsystem(Subsystem);
+	Executor->RegisterSubsystem(Subsystem);
 }
 
 void NotifyNetworkIsWaiting()
 {
-	GRemoteExecutor.bShouldPumpNetwork = true;
+	GRemoteExecutor->bShouldPumpNetwork = true;
 }
 
 void AbortCurrentTransaction(EAbortTransactionBehavior AbortBehavior, ERemoteExecutorAbortReason AbortReason, FStringView AbortDescription)
@@ -867,10 +966,10 @@ void AbortCurrentTransaction(EAbortTransactionBehavior AbortBehavior, ERemoteExe
 
 	UE_AUTORTFM_OPEN
 	{
-		GRemoteExecutor.AbortReason = AbortReason;
-		GRemoteExecutor.AbortReasonDescription = AbortDescription;
+		GRemoteExecutor->AbortReason = AbortReason;
+		GRemoteExecutor->AbortReasonDescription = AbortDescription;
 
-		FRemoteExecutorWork* CurrentWorkItem = GRemoteExecutor.ExecutingWork;
+		FRemoteExecutorWork* CurrentWorkItem = GRemoteExecutor->ExecutingWork;
 		if (ensure(CurrentWorkItem))
 		{
 			CurrentWorkItem->NumAbortsRequested++;
@@ -899,12 +998,17 @@ void AbortTransactionAndAbandonWork(FStringView Description)
 
 void TransactionRequiresMultiServerCommit(FStringView Description)
 {
-	if (GRemoteExecutor.ExecutingWork && !GRemoteExecutor.ExecutingWork->bRequiresMultiServerCommit)
+	if (!GRemoteExecutor)
 	{
-		GRemoteExecutor.ExecutingWork->bRequiresMultiServerCommit = true;
-		GRemoteExecutor.ExecutingWork->RequiresMultiServerCommitReason = Description;
+		return;
+	}
 
-		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("TransactionRequiresMultiServerCommit ACTIVATED because: %s"), *GRemoteExecutor.ExecutingWork->RequiresMultiServerCommitReason);
+	if (GRemoteExecutor->ExecutingWork && !GRemoteExecutor->ExecutingWork->bRequiresMultiServerCommit)
+	{
+		GRemoteExecutor->ExecutingWork->bRequiresMultiServerCommit = true;
+		GRemoteExecutor->ExecutingWork->RequiresMultiServerCommitReason = Description;
+
+		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("TransactionRequiresMultiServerCommit ACTIVATED because: %s"), *GRemoteExecutor->ExecutingWork->RequiresMultiServerCommitReason);
 	}
 }
 
@@ -913,26 +1017,26 @@ void BeginRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId
 	bool bAcceptRequest = false;
 	bool bAbortLocalCommit = false;
 
-	if (GRemoteExecutor.ActiveRemoteMultiServerCommitRequestId.IsValid())
+	if (GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId.IsValid())
 	{
-		if (GRemoteExecutor.bActiveRemoteMultiServerCommitReady)
+		if (GRemoteExecutor->bActiveRemoteMultiServerCommitReady)
 		{
 			// we already told the remote server that we are READY, so we are locked in for a moment until we finish
 			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("BeginRemoteMultiServerCommit %s from %s %s DENYING because we are already READY with remote multi-server commit %s %s"),
 				*RequestId.ToString(),
 				*ServerId.ToString(),
 				*RequestPriority.ToString(),
-				*GRemoteExecutor.ActiveRemoteMultiServerCommitRequestId.ToString(),
-				*GRemoteExecutor.ActiveRemoteMultiServerCommitPriority.ToString());
+				*GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId.ToString(),
+				*GRemoteExecutor->ActiveRemoteMultiServerCommitPriority.ToString());
 		}
-		else if (IsHigherPriority(RequestPriority, GRemoteExecutor.ActiveRemoteMultiServerCommitPriority))
+		else if (IsHigherPriority(RequestPriority, GRemoteExecutor->ActiveRemoteMultiServerCommitPriority))
 		{
 			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("BeginRemoteMultiServerCommit %s from %s %s ACCEPTING because our remote multi-server commit %s is lower priority %s"),
 				*RequestId.ToString(),
 				*ServerId.ToString(),
 				*RequestPriority.ToString(),
-				*GRemoteExecutor.ActiveRemoteMultiServerCommitRequestId.ToString(),
-				*GRemoteExecutor.ActiveRemoteMultiServerCommitPriority.ToString());
+				*GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId.ToString(),
+				*GRemoteExecutor->ActiveRemoteMultiServerCommitPriority.ToString());
 
 			bAcceptRequest = true;
 		}
@@ -942,22 +1046,22 @@ void BeginRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId
 				*RequestId.ToString(),
 				*ServerId.ToString(),
 				*RequestPriority.ToString(),
-				*GRemoteExecutor.ActiveRemoteMultiServerCommitRequestId.ToString(),
-				*GRemoteExecutor.ActiveRemoteMultiServerCommitPriority.ToString());
+				*GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId.ToString(),
+				*GRemoteExecutor->ActiveRemoteMultiServerCommitPriority.ToString());
 		}
 	}
-	else if (GRemoteExecutor.MultiServerCommitRequestId.IsValid())
+	else if (GRemoteExecutor->MultiServerCommitRequestId.IsValid())
 	{
 		// we are in a local multi-server commit - should we abort it in favor of this remote one?
-		check(GRemoteExecutor.ExecutingWork);
-		if (IsHigherPriority(RequestPriority, GRemoteExecutor.ExecutingWork->Priority))
+		check(GRemoteExecutor->ExecutingWork);
+		if (IsHigherPriority(RequestPriority, GRemoteExecutor->ExecutingWork->Priority))
 		{
 			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("BeginRemoteMultiServerCommit %s from %s %s ACCEPTING because our local multi-server commit %s is lower priority %s"),
 				*RequestId.ToString(),
 				*ServerId.ToString(),
 				*RequestPriority.ToString(),
-				*GRemoteExecutor.MultiServerCommitRequestId.ToString(),
-				*GRemoteExecutor.ExecutingWork->Priority.ToString());
+				*GRemoteExecutor->MultiServerCommitRequestId.ToString(),
+				*GRemoteExecutor->ExecutingWork->Priority.ToString());
 
 			bAcceptRequest = true;
 			bAbortLocalCommit = true;
@@ -968,8 +1072,8 @@ void BeginRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId
 				*RequestId.ToString(),
 				*ServerId.ToString(),
 				*RequestPriority.ToString(),
-				*GRemoteExecutor.MultiServerCommitRequestId.ToString(),
-				*GRemoteExecutor.ExecutingWork->Priority.ToString());
+				*GRemoteExecutor->MultiServerCommitRequestId.ToString(),
+				*GRemoteExecutor->ExecutingWork->Priority.ToString());
 		}
 	}
 	else
@@ -987,36 +1091,36 @@ void BeginRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId
 	if (bAcceptRequest)
 	{
 		// do we have to first abandon one we're working on?
-		if (GRemoteExecutor.ActiveRemoteMultiServerCommitRequestId.IsValid())
+		if (GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId.IsValid())
 		{
-			AbortRemoteMultiServerCommitDelegate.Execute(GRemoteExecutor.ActiveRemoteMultiServerCommitRequestId, GRemoteExecutor.ActiveRemoteMultiServerCommitServerId);
+			GRemoteExecutor->Delegates->AbortRemoteMultiServerCommitDelegate.Execute(GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId, GRemoteExecutor->ActiveRemoteMultiServerCommitServerId);
 
-			GRemoteExecutor.ActiveRemoteMultiServerCommitServerId = FRemoteServerId{};
-			GRemoteExecutor.ActiveRemoteMultiServerCommitRequestId = FRemoteTransactionId::Invalid();
-			GRemoteExecutor.ActiveRemoteMultiServerCommitPriority = FRemoteWorkPriority{};
-			GRemoteExecutor.bActiveRemoteMultiServerCommitReady = false;
-			GRemoteExecutor.ActiveRemoteMultiServerCommitDeferredActions.Reset();
+			GRemoteExecutor->ActiveRemoteMultiServerCommitServerId = FRemoteServerId{};
+			GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId = FRemoteTransactionId::Invalid();
+			GRemoteExecutor->ActiveRemoteMultiServerCommitPriority = FRemoteWorkPriority{};
+			GRemoteExecutor->bActiveRemoteMultiServerCommitReady = false;
+			GRemoteExecutor->ActiveRemoteMultiServerCommitDeferredActions.Reset();
 		}
 
-		check(!GRemoteExecutor.ActiveRemoteMultiServerCommitServerId.IsValid());
-		check(!GRemoteExecutor.ActiveRemoteMultiServerCommitRequestId.IsValid());
-		check(!GRemoteExecutor.ActiveRemoteMultiServerCommitPriority.IsValid());
-		check(!GRemoteExecutor.bActiveRemoteMultiServerCommitReady);
-		check(GRemoteExecutor.ActiveRemoteMultiServerCommitDeferredActions.Num() == 0);
+		check(!GRemoteExecutor->ActiveRemoteMultiServerCommitServerId.IsValid());
+		check(!GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId.IsValid());
+		check(!GRemoteExecutor->ActiveRemoteMultiServerCommitPriority.IsValid());
+		check(!GRemoteExecutor->bActiveRemoteMultiServerCommitReady);
+		check(GRemoteExecutor->ActiveRemoteMultiServerCommitDeferredActions.Num() == 0);
 
-		GRemoteExecutor.ActiveRemoteMultiServerCommitServerId = ServerId;
-		GRemoteExecutor.ActiveRemoteMultiServerCommitRequestId = RequestId;
-		GRemoteExecutor.ActiveRemoteMultiServerCommitPriority = RequestPriority;
+		GRemoteExecutor->ActiveRemoteMultiServerCommitServerId = ServerId;
+		GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId = RequestId;
+		GRemoteExecutor->ActiveRemoteMultiServerCommitPriority = RequestPriority;
 	}
 	else
 	{
-		AbortRemoteMultiServerCommitDelegate.Execute(RequestId, ServerId);
+		GRemoteExecutor->Delegates->AbortRemoteMultiServerCommitDelegate.Execute(RequestId, ServerId);
 	}
 
 	if (bAbortLocalCommit)
 	{
 		// we can't immediately abort the transaction, set this flag for it to properly shut down gracefully
-		GRemoteExecutor.bMultiServerCommitRequiresAbort = true;
+		GRemoteExecutor->bMultiServerCommitRequiresAbort = true;
 	}
 }
 
@@ -1024,33 +1128,33 @@ void EndRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId R
 {
 	UE_LOG(LogRemoteExec, VeryVerbose, TEXT("EndRemoteMultiServerCommit : %s %s"), *ServerId.ToString(), *RequestId.ToString());
 
-	check(GRemoteExecutor.ActiveRemoteMultiServerCommitServerId == ServerId);
-	check(GRemoteExecutor.ActiveRemoteMultiServerCommitRequestId == RequestId);
+	check(GRemoteExecutor->ActiveRemoteMultiServerCommitServerId == ServerId);
+	check(GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId == RequestId);
 
-	for (TUniqueFunction<void()>& DeferredAction : GRemoteExecutor.ActiveRemoteMultiServerCommitDeferredActions)
+	for (TUniqueFunction<void()>& DeferredAction : GRemoteExecutor->ActiveRemoteMultiServerCommitDeferredActions)
 	{
 		DeferredAction();
 	}
 
-	GRemoteExecutor.ActiveRemoteMultiServerCommitServerId = FRemoteServerId{};
-	GRemoteExecutor.ActiveRemoteMultiServerCommitRequestId = FRemoteTransactionId::Invalid();
-	GRemoteExecutor.ActiveRemoteMultiServerCommitPriority = FRemoteWorkPriority{};
-	GRemoteExecutor.bActiveRemoteMultiServerCommitReady = false;
-	GRemoteExecutor.ActiveRemoteMultiServerCommitDeferredActions.Reset();
+	GRemoteExecutor->ActiveRemoteMultiServerCommitServerId = FRemoteServerId{};
+	GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId = FRemoteTransactionId::Invalid();
+	GRemoteExecutor->ActiveRemoteMultiServerCommitPriority = FRemoteWorkPriority{};
+	GRemoteExecutor->bActiveRemoteMultiServerCommitReady = false;
+	GRemoteExecutor->ActiveRemoteMultiServerCommitDeferredActions.Reset();
 }
 
 void AbandonRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId RequestId)
 {
-	if ((GRemoteExecutor.ActiveRemoteMultiServerCommitServerId == ServerId) &&
-		GRemoteExecutor.ActiveRemoteMultiServerCommitRequestId == RequestId)
+	if ((GRemoteExecutor->ActiveRemoteMultiServerCommitServerId == ServerId) &&
+		GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId == RequestId)
 	{
 		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("AbandonRemoteMultiServerCommit : %s %s"), *ServerId.ToString(), *RequestId.ToString());
 
-		GRemoteExecutor.ActiveRemoteMultiServerCommitServerId = FRemoteServerId{};
-		GRemoteExecutor.ActiveRemoteMultiServerCommitRequestId = FRemoteTransactionId::Invalid();
-		GRemoteExecutor.ActiveRemoteMultiServerCommitPriority = FRemoteWorkPriority{};
-		GRemoteExecutor.bActiveRemoteMultiServerCommitReady = false;
-		GRemoteExecutor.ActiveRemoteMultiServerCommitDeferredActions.Reset();
+		GRemoteExecutor->ActiveRemoteMultiServerCommitServerId = FRemoteServerId{};
+		GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId = FRemoteTransactionId::Invalid();
+		GRemoteExecutor->ActiveRemoteMultiServerCommitPriority = FRemoteWorkPriority{};
+		GRemoteExecutor->bActiveRemoteMultiServerCommitReady = false;
+		GRemoteExecutor->ActiveRemoteMultiServerCommitDeferredActions.Reset();
 	}
 	else
 	{
@@ -1062,12 +1166,12 @@ void EnqueueRemoteMultiServerCommitAction(FRemoteServerId ServerId, FRemoteTrans
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	// THIS has to sit in a holding pen...
-	if ((GRemoteExecutor.ActiveRemoteMultiServerCommitServerId == ServerId) &&
-		GRemoteExecutor.ActiveRemoteMultiServerCommitRequestId == RequestId)
+	if ((GRemoteExecutor->ActiveRemoteMultiServerCommitServerId == ServerId) &&
+		GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId == RequestId)
 	{
 		UE_LOG(LogRemoteExec, Verbose, TEXT("EnqueueRemoteMultiServerCommitAction Enqueueing action from %s request %s"), *ServerId.ToString(), *RequestId.ToString());
 
-		GRemoteExecutor.ActiveRemoteMultiServerCommitDeferredActions.Add(MoveTemp(Action));
+		GRemoteExecutor->ActiveRemoteMultiServerCommitDeferredActions.Add(MoveTemp(Action));
 	}
 	else
 	{
@@ -1080,57 +1184,69 @@ void EnqueueRemoteMultiServerCommitAction(FRemoteServerId ServerId, FRemoteTrans
 
 void ReadyMultiServerCommitResponse(FRemoteServerId ServerId, FRemoteTransactionId RequestId)
 {
-	if (GRemoteExecutor.MultiServerCommitRequestId == RequestId)
+	if (GRemoteExecutor->MultiServerCommitRequestId == RequestId)
 	{
 		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("ReadyMultiServerCommitResponse got ready server: %s"), *ServerId.ToString());
-		GRemoteExecutor.MultiServerCommitReadyServers.Add(ServerId);
+		GRemoteExecutor->MultiServerCommitReadyServers.Add(ServerId);
 	}
 	else
 	{
-		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("ReadyMultiServerCommitResponse ignoring %s because we are working on %s"), *RequestId.ToString(), *GRemoteExecutor.MultiServerCommitRequestId.ToString());
+		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("ReadyMultiServerCommitResponse ignoring %s because we are working on %s"), *RequestId.ToString(), *GRemoteExecutor->MultiServerCommitRequestId.ToString());
 	}
 }
 
 void AbortMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId RequestId)
 {
-	if (GRemoteExecutor.MultiServerCommitRequestId == RequestId)
+	if (GRemoteExecutor->MultiServerCommitRequestId == RequestId)
 	{
 		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("AbortMultiServerCommit got valid: %s"), *RequestId.ToString());
-		GRemoteExecutor.bMultiServerCommitRequiresAbort = true;
-		GRemoteExecutor.MultiServerCommitReadyServers.Add(ServerId);
+		GRemoteExecutor->bMultiServerCommitRequiresAbort = true;
+		GRemoteExecutor->MultiServerCommitReadyServers.Add(ServerId);
 	}
 	else
 	{
-		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("AbortMultiServerCommit ignoring %s because we are working on %s"), *RequestId.ToString(), *GRemoteExecutor.MultiServerCommitRequestId.ToString());
+		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("AbortMultiServerCommit ignoring %s because we are working on %s"), *RequestId.ToString(), *GRemoteExecutor->MultiServerCommitRequestId.ToString());
 	}
 }
 
 void ReadyRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId RequestId)
 {
-	if ((GRemoteExecutor.ActiveRemoteMultiServerCommitServerId == ServerId) &&
-		(GRemoteExecutor.ActiveRemoteMultiServerCommitRequestId == RequestId))
+	if ((GRemoteExecutor->ActiveRemoteMultiServerCommitServerId == ServerId) &&
+		(GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId == RequestId))
 	{
 		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("ReadyRemoteMultiServerCommit %s from %s"), *RequestId.ToString(), *ServerId.ToString());
 
-		check(!GRemoteExecutor.bActiveRemoteMultiServerCommitReady);
-		GRemoteExecutor.bActiveRemoteMultiServerCommitReady = true;
+		check(!GRemoteExecutor->bActiveRemoteMultiServerCommitReady);
+		GRemoteExecutor->bActiveRemoteMultiServerCommitReady = true;
 
 		// if everything passed OK we need to send a message back saying we're ready
 		// TODO: this is where we'll need to hook code in that verifies everything
 		// we received is able to be accepted
-		ReadyRemoteMultiServerCommitDelegate.Execute(RequestId, ServerId);
+		GRemoteExecutor->Delegates->ReadyRemoteMultiServerCommitDelegate.Execute(RequestId, ServerId);
 	}
 }
 
 FRemoteWorkPriority CreateRootWorkPriority()
 {
-	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId::GetLocalServerId(), GRemoteExecutor.GenerateNextTransactionId());
+	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId(), GRemoteExecutor->GenerateNextTransactionId());
 	return RootWorkPriority;
 }
 
 void ExecutePendingWork()
 {
-	GRemoteExecutor.ExecutePendingWork();
+	if (GRemoteExecutor)
+	{
+		GRemoteExecutor->ExecutePendingWork();
+	}
+}
+
+bool HasPendingWork()
+{
+	if (GRemoteExecutor)
+	{
+		return GRemoteExecutor->HasPendingWork();
+	}
+	return false;
 }
 
 void ExecuteTransactionalWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, const TFunctionRef<void(void)>& Work)
@@ -1140,14 +1256,28 @@ void ExecuteTransactionalWithExplicitPriority(FName WorkName, FRemoteWorkPriorit
 
 void ExecuteTransactional(FName WorkName, const TFunctionRef<void(void)>& Work)
 {
-	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId::GetLocalServerId(), GRemoteExecutor.GenerateNextTransactionId());
-	ExecuteTransactionalWithExplicitPriority(WorkName, RootWorkPriority, Work);
+	if (GRemoteExecutor)
+	{
+		FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId(), GRemoteExecutor->GenerateNextTransactionId());
+		ExecuteTransactionalWithExplicitPriority(WorkName, RootWorkPriority, Work);
+	}
+	else
+	{
+		Work();
+	}
 }
 
 void EnqueueWorkWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, bool bIsTransactional, TUniqueFunction<void(void)>&& InWork)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
-	GRemoteExecutor.EnqueueWork(WorkName, WorkPriority, bIsTransactional, INDEX_NONE, MoveTemp(InWork));
+	if (GRemoteExecutor)
+	{
+		GRemoteExecutor->EnqueueWork(WorkName, WorkPriority, bIsTransactional, INDEX_NONE, MoveTemp(InWork));
+	}
+	else
+	{
+		InWork();
+	}
 #else
 	InWork();
 #endif
@@ -1155,34 +1285,70 @@ void EnqueueWorkWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPri
 
 void EnqueueWork(FName WorkName, bool bIsTransactional, TUniqueFunction<void(void)>&& InWork)
 {
-	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId::GetLocalServerId(), GRemoteExecutor.GenerateNextTransactionId());
-	EnqueueWorkWithExplicitPriority(WorkName, RootWorkPriority, bIsTransactional, MoveTemp(InWork));
+	if (GRemoteExecutor)
+	{
+		FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId(), GRemoteExecutor->GenerateNextTransactionId());
+		EnqueueWorkWithExplicitPriority(WorkName, RootWorkPriority, bIsTransactional, MoveTemp(InWork));
+	}
+	else
+	{
+		InWork();
+	}
 }
 
 void EnqueueMigrationWork(FName WorkName, TUniqueFunction<void(void)>&& InWork)
 {
-	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId::GetLocalServerId(), GRemoteExecutor.GenerateNextTransactionId(), ERemoteWorkType::Migration);
-	EnqueueWorkWithExplicitPriority(WorkName, RootWorkPriority, /*bIsTransactional=*/ true, MoveTemp(InWork));
+	if (GRemoteExecutor)
+	{
+		FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId(), GRemoteExecutor->GenerateNextTransactionId(), ERemoteWorkType::Migration);
+		EnqueueWorkWithExplicitPriority(WorkName, RootWorkPriority, /*bIsTransactional=*/ true, MoveTemp(InWork));
+	}
+	else
+	{
+		InWork();
+	}
 }
 
 
 void EnqueueWorkListWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, bool bIsTransactional, TArray<TUniqueFunction<void(void)>>&& InWorkList)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	GRemoteExecutor.EnqueueWorkList(WorkName, WorkPriority, bIsTransactional, MoveTemp(InWorkList));
-#else
+	if (GRemoteExecutor)
+	{
+		GRemoteExecutor->EnqueueWorkList(WorkName, WorkPriority, bIsTransactional, MoveTemp(InWorkList));
+	}
+	else
+	{
+#endif
 	for(int32 WorkIndex = 0; WorkIndex < InWorkList.Num(); WorkIndex++)
 	{
 		const TUniqueFunction<void(void)>& Work = InWorkList[WorkIndex];
 		Work();
+	}
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	}
 #endif
 }
 
 void EnqueueWorkList(FName WorkName, bool bIsTransactional, TArray<TUniqueFunction<void(void)>>&& InWorkList)
 {
-	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId::GetLocalServerId(), GRemoteExecutor.GenerateNextTransactionId());
-	EnqueueWorkListWithExplicitPriority(WorkName, RootWorkPriority, bIsTransactional, MoveTemp(InWorkList));
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (GRemoteExecutor)
+	{
+		FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId(), GRemoteExecutor->GenerateNextTransactionId());
+		EnqueueWorkListWithExplicitPriority(WorkName, RootWorkPriority, bIsTransactional, MoveTemp(InWorkList));
+	}
+	else
+	{
+#endif
+	for(int32 WorkIndex = 0; WorkIndex < InWorkList.Num(); WorkIndex++)
+	{
+		const TUniqueFunction<void(void)>& Work = InWorkList[WorkIndex];
+		Work();
+	}
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	}
+#endif
 }
 
 } // namespace UE::RemoteExecutor

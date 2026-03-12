@@ -109,11 +109,15 @@ class FRemoteSubsystemBase
 {
 protected:
 	TArray<TTuple<FRemoteTransactionId, void*>> Requests;
+	FRemoteServerId LocalServerId;
 
 public:
 
 	FRemoteSubsystemBase() = default;
+	explicit FRemoteSubsystemBase(FRemoteServerId InLocalServerId) : LocalServerId(InLocalServerId) {}
 	virtual ~FRemoteSubsystemBase() = default;
+
+	FRemoteServerId GetLocalServerId() const { return LocalServerId; }
 
 	int32 GetRequestCount() const { return Requests.Num(); }
 
@@ -122,6 +126,9 @@ public:
 	virtual void DestroyRequest(FRemoteTransactionId RequestId) = 0;
 	virtual void SetActiveRequest(FRemoteTransactionId RequestId) = 0;
 	virtual void ClearActiveRequest() = 0;
+
+	virtual void ActivateForTesting() = 0;
+	virtual void DeactivateForTesting() = 0;
 
 	// for subsystem implementor to override:
 	virtual const TCHAR* NameForDebug() = 0;
@@ -138,10 +145,32 @@ public:
 	virtual void EndRequest(bool bTransactionCommitted) = 0;
 };
 
-template<typename RequestType>
+template<typename SubsystemType, typename RequestType>
 class FRemoteSubsystem : public FRemoteSubsystemBase
 {
 public:
+	using FRemoteSubsystemBase::FRemoteSubsystemBase;
+
+	static inline SubsystemType* Instance = nullptr;
+
+	~FRemoteSubsystem()
+	{
+		if (Instance == this)
+		{
+			Instance = nullptr;
+		}
+	}
+
+	void ActivateForTesting() final
+	{
+		Instance = static_cast<SubsystemType*>(this);
+	}
+
+	void DeactivateForTesting() final
+	{
+		Instance = nullptr;
+	}
+
 	RequestType* ActiveRequest = nullptr;
 
 	RequestType* GetRequestByIndex(int32 RequestIndex) const
@@ -209,6 +238,20 @@ public:
 	}
 };
 
+class FRemoteExecutor;
+
+struct FRemoteExecutorDelegates
+{
+	// Protocol delegates
+	TDelegate<void()> TickNetworkDelegate;
+	TDelegate<void(FRemoteTransactionId, FRemoteWorkPriority, const TArray<FRemoteServerId>&)> BeginMultiServerCommitDelegate;
+	TDelegate<void(FRemoteTransactionId, const TArray<FRemoteServerId>&)> ReadyMultiServerCommitDelegate;
+	TDelegate<void(FRemoteTransactionId, const TArray<FRemoteServerId>&)> AbandonMultiServerCommitDelegate;
+	TDelegate<void(FRemoteTransactionId, const TArray<FRemoteServerId>&)> EndMultiServerCommitDelegate;
+	TDelegate<void(FRemoteTransactionId, FRemoteServerId)> ReadyRemoteMultiServerCommitDelegate;
+	TDelegate<void(FRemoteTransactionId, FRemoteServerId)> AbortRemoteMultiServerCommitDelegate;
+};
+
 namespace UE::RemoteExecutor
 {
 	enum class EAbortTransactionBehavior : uint8
@@ -242,19 +285,6 @@ namespace UE::RemoteExecutor
 		COREUOBJECT_API ~FSpeculationExecutionScope();
 	};
 
-
-	/** Delegate that pumps the network and executes RPC handlers */
-	extern COREUOBJECT_API TDelegate<void()> TickNetworkDelegate;
-	extern COREUOBJECT_API TDelegate<void(FRemoteTransactionId, FRemoteWorkPriority, const TArray<FRemoteServerId>&)> BeginMultiServerCommitDelegate;
-	extern COREUOBJECT_API TDelegate<void(FRemoteTransactionId, const TArray<FRemoteServerId>&)> ReadyMultiServerCommitDelegate;
-	extern COREUOBJECT_API TDelegate<void(FRemoteTransactionId, const TArray<FRemoteServerId>&)> AbandonMultiServerCommitDelegate;
-	extern COREUOBJECT_API TDelegate<void(FRemoteTransactionId, const TArray<FRemoteServerId>&)> EndMultiServerCommitDelegate;
-	extern COREUOBJECT_API TDelegate<void(FRemoteTransactionId, FRemoteServerId)> ReadyRemoteMultiServerCommitDelegate;
-	extern COREUOBJECT_API TDelegate<void(FRemoteTransactionId, FRemoteServerId)> AbortRemoteMultiServerCommitDelegate;
-
-	/** Fetch the next deferred RPC request **/
-	extern COREUOBJECT_API TDelegate<TOptional<TTuple<FName, FRemoteWorkPriority, bool, TUniqueFunction<void(void)>>>(void)> FetchNextDeferredRPCDelegate;
-
 	/** Delegate executed when a transaction is queued in the executor for execution */
 	extern COREUOBJECT_API TMulticastDelegate<void(FRemoteTransactionId, FName)> OnTransactionQueuedDelegate;
 
@@ -273,8 +303,19 @@ namespace UE::RemoteExecutor
 	extern COREUOBJECT_API TDelegate<void(FName /*Text*/)> OnRegionBeginDelegate;
 	extern COREUOBJECT_API TDelegate<void(const FString& /*Text*/)> OnRegionEndDelegate;
 
+	COREUOBJECT_API FRemoteExecutor* CreateRemoteExecutor(
+		FRemoteServerId LocalServerId,
+		FRemoteExecutorDelegates* Delegates);
+
+	COREUOBJECT_API void DestroyRemoteExecutor(FRemoteExecutor* Executor);
+
+	COREUOBJECT_API void SetRemoteExecutorForTesting(FRemoteExecutor* Executor);
+	COREUOBJECT_API void SetSingleStepModeForTesting(bool bEnable);
+	
+	COREUOBJECT_API bool IsRemoteExecutorActive();
+
 	COREUOBJECT_API bool IsSpeculationMode();
-	COREUOBJECT_API void RegisterRemoteSubsystem(FRemoteSubsystemBase* Subsystem);
+	COREUOBJECT_API void RegisterRemoteSubsystem(FRemoteExecutor* Executor, FRemoteSubsystemBase* Subsystem);
 
 	/** Notify the executor that the network is waiting (we should tick it next chance we get) */
 	COREUOBJECT_API void NotifyNetworkIsWaiting();
@@ -287,6 +328,7 @@ namespace UE::RemoteExecutor
 	COREUOBJECT_API void EnqueueWorkListWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, bool bIsTransactional, TArray<TUniqueFunction<void(void)>>&& WorkList);
 	COREUOBJECT_API void EnqueueWorkList(FName WorkName, bool bIsTransactional, TArray<TUniqueFunction<void(void)>>&& WorkList);
 	COREUOBJECT_API void ExecutePendingWork();
+	COREUOBJECT_API bool HasPendingWork();
 
 	COREUOBJECT_API void AbortCurrentTransaction(EAbortTransactionBehavior AbortBehavior, ERemoteExecutorAbortReason AbortReason, FStringView AbortDescription);
 
