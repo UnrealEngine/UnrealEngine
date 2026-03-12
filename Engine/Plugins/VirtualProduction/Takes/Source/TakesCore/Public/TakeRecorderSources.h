@@ -9,6 +9,8 @@
 #include "Misc/FrameRate.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "Serializers/MovieSceneManifestSerialization.h"
+#include "TakeRecorderSpawnableBehavior.h"
+
 #include "TakeRecorderSources.generated.h"
 
 #define UE_API TAKESCORE_API
@@ -23,6 +25,7 @@ struct FTakeRecorderSourcesSettings
 	bool bStartAtCurrentTimecode;
 	bool bRecordSourcesIntoSubSequences;
 	bool bRecordToPossessable;
+	ETakeRecorderSpawnableOverwriteBehavior SpawnableOverwriteBehavior;
 	bool bSaveRecordedAssets;
 	bool bAutoLock;
 	bool bRemoveRedundantTracks;
@@ -221,6 +224,8 @@ public:
 	FQualifiedFrameTime GetCachedFrameTime() const { return CachedFrameTime; }
 
 private:
+	static UE_API ULevelSequence* FindExistingSubSequence(const ULevelSequence* InRootSequence, const FString& InSubSequenceAssetName);
+	
 	/**
 	 * Renders stat text that displays the current list of active take recorder sources.  The take recorder can now operate without a panel and this
 	 * gives users a way to view the current sources list outside of the panel.

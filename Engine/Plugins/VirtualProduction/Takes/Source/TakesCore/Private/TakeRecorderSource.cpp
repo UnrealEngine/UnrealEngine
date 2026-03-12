@@ -23,6 +23,11 @@ void UTakeRecorderSource::PostEditChangeProperty(FPropertyChangedEvent& Property
 }
 #endif
 
+bool UTakeRecorderSource::OverwriteExistingTrackData() const
+{
+	return true;
+}
+
 const FSlateBrush* UTakeRecorderSource::GetDisplayIconImpl() const
 {
 	return FSlateIconFinder::FindCustomIconBrushForClass(GetClass(), TEXT("ClassThumbnail"));

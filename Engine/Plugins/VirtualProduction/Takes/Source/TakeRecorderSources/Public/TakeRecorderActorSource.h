@@ -51,6 +51,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Actor Source")
 	ETakeRecorderActorRecordType RecordType;
 
+	/**
+	 * Should recording this actor as a spawnable overwrite existing spawnables or not.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Actor Source")
+	ETakeRecorderSpawnableOverwriteBehavior SpawnableOverwriteBehavior;
+	
 	/** 
 	 * Whether to ensure that the parent hierarchy is also recorded. If recording to possessable and the parent is not recorded, 
 	 * the recorded transforms will be in local space since the child will still be attached to the parent in the level after 
@@ -157,6 +163,7 @@ public:
 	virtual FMovieSceneSequenceID GetSequenceID() const override { return TargetSequenceID; }
 	UE_API virtual const IMovieSceneTrackRecorderHost* AsTrackRecorderHost() const override;
 	UE_API virtual bool IsActorSourceForActor(const AActor* Actor) const override;
+	UE_API virtual bool OverwriteExistingTrackData() const override;
 	// ~UTakeRecorderSource Interface
 
 	/** Set the Target actor that we are going to record. Will reset the Recorded Property Map to defaults. */
@@ -282,8 +289,6 @@ protected:
 	UE_API FTransform GetRecordedActorAnimationInitialRootTransform(class AActor* OtherActor) const override;
 	/** Returns the root level sequence being recorded into */
 	ULevelSequence* GetRootLevelSequence() const override { return RootLevelSequence; };
-	/** Returns if an actor is possesable. */
-	UE_API virtual bool IsOtherActorPossessable(AActor* InActor) const override;
 	// ~IMovieSceneTrackRecorderHost Interface
 	
 	/** Initializes an instance of the specified class if we don't already have it in our Settings array. */

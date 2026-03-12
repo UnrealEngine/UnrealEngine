@@ -178,6 +178,13 @@ public:
 	 */
 	virtual bool CanAddSource(UTakeRecorderSources* InSources) const { return true; }
 
+	/**
+	 * Whether this source should overwrite existing track data, or leave it, or potentially create new data.
+	 * This is primarily used in response to Spawnables, such as we if we want to overwrite subsequence data
+	 * or clear existing data in non-subsequence tracks.
+	 */
+	UE_API virtual bool OverwriteExistingTrackData() const;
+
 public:
 
 	/**

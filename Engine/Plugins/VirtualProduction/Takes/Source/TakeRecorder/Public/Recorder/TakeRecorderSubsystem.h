@@ -116,6 +116,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
 	UE_API virtual void RevertChanges() override;
 	
+	/** If we are using an existing sequence as a base or recording into an existing one. */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
+	UE_API virtual bool IsRecordingUsingExistingSequence() const override;
+	
 	// ~Begin Sources
 	/** Add a source by a source class. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder, meta = (DeterminesOutputType = "InSourceClass"))

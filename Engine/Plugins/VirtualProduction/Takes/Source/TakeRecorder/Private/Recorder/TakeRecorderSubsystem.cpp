@@ -85,6 +85,11 @@ void UTakeRecorderSubsystem::RevertChanges()
 	Implementation->RevertChanges();
 }
 
+bool UTakeRecorderSubsystem::IsRecordingUsingExistingSequence() const
+{
+	return Implementation->IsRecordingUsingExistingSequence();
+}
+
 UTakeRecorderSource* UTakeRecorderSubsystem::AddSource(const TSubclassOf<UTakeRecorderSource> InSourceClass)
 {
 	return Implementation->AddSource(InSourceClass);

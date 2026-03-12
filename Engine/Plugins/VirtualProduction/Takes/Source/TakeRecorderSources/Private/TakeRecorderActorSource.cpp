@@ -49,6 +49,7 @@
 #include "Tracks/MovieSceneSpawnTrack.h"
 #endif
 #include "NamingTokens/TakeRecorderNamingTokensContext.h"
+#include "Recorder/TakeRecorderSubsystem.h"
 #include "SequencerUtilities.h"
 #include "TakeRecorderSourcesModule.h"
 #include "TakeRecorderTimeProcessing.h"
@@ -247,10 +248,16 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 	UMovieScene* MovieScene = TargetLevelSequence->GetMovieScene();
 
 	// Look to see if the movie scene already has our object binding in it (which is common if we're recording a new take) so we can
-	// replace the data that was already there.
+	// replace the data that was already there...
 	CachedObjectBindingGuid = ResolveActorFromSequence(ActorToRecord, TargetLevelSequence);
-	CleanExistingDataFromSequence(CachedObjectBindingGuid, *TargetLevelSequence);
-		
+	
+	// ... but don't clear existing data if we're recording into an existing take as a spawnable. We want the original object, and its recorded data,
+	// to persist throughout this new recording.
+	if (OverwriteExistingTrackData())
+	{
+		CleanExistingDataFromSequence(CachedObjectBindingGuid, *TargetLevelSequence);
+	}
+	
 	// Initialize the header for this actor in the Manifest Serializer for streaming data capture.
 	FName SerializedType("Actor");
 	FActorFileHeader Header(ObjectBindingName, ActorToRecord->GetActorLabel(), SerializedType, ActorToRecord->GetClass()->GetPathName(), false);
@@ -1849,6 +1856,39 @@ bool UTakeRecorderActorSource::IsActorSourceForActor(const AActor* Actor) const
 #endif
 }
 
+bool UTakeRecorderActorSource::OverwriteExistingTrackData() const
+{
+	const UTakeRecorderSubsystem* TakeRecorderSubsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>();
+	check(TakeRecorderSubsystem);
+	if (!TakeRecorderSubsystem->IsRecordingUsingExistingSequence() || GetRecordToPossessable())
+	{
+		// If we're creating a completely new recording or using possessables we always want to overwrite.
+		
+		return true;
+	}
+	
+	switch (SpawnableOverwriteBehavior)
+	{
+	case ETakeRecorderSpawnableOverwriteBehavior::OverwriteLegacy:
+		return true;
+
+	case ETakeRecorderSpawnableOverwriteBehavior::CreateNew:
+		return false;
+
+	case ETakeRecorderSpawnableOverwriteBehavior::ProjectDefault:
+		if (const UTakeRecorderSources* SourcesList = GetTypedOuter<UTakeRecorderSources>())
+		{
+			return SourcesList->GetSettings().SpawnableOverwriteBehavior == ETakeRecorderSpawnableOverwriteBehavior::OverwriteLegacy;
+		}
+		break;
+
+	default:
+		break;
+	}
+
+	return Super::OverwriteExistingTrackData();
+}
+
 void UTakeRecorderActorSource::SetSourceActor(TSoftObjectPtr<AActor> InTarget)
 {
 	Target = InTarget;
@@ -1886,11 +1926,6 @@ bool UTakeRecorderActorSource::GetRecordToPossessable() const
 void UTakeRecorderActorSource::SetIsTemporarySource(bool bValue)
 {
 	bIsTemporarySource = bValue;
-}
-
-bool UTakeRecorderActorSource::IsOtherActorPossessable(AActor* InActor) const
-{
-	return TakeRecorderSourcesUtils::IsActorPossessable(this, InActor);
 }
 
 void UTakeRecorderActorSource::InitializeFactorySettingsObject(TSubclassOf<UMovieSceneTrackRecorderSettings> InClass)

@@ -156,6 +156,8 @@ void UTakeRecorderSubsystemImplementation::SetTargetSequence(const FTakeRecorder
 	
 	TransientPreset = AllocateTransientPreset();
 	
+	bRecordingUsingExistingSequence = false;
+	
 	// Copy the base preset into the transient preset if it was provided.
 	// We do this first so that anything that asks for its Level Sequence
 	// on construction gets the right one
@@ -165,6 +167,7 @@ void UTakeRecorderSubsystemImplementation::SetTargetSequence(const FTakeRecorder
 	}
 	else if (InData.BaseSequence)
 	{
+		bRecordingUsingExistingSequence = true;
 		TransientPreset->CopyFrom(InData.BaseSequence);
 
 		ULevelSequence* LevelSequence = TransientPreset->GetLevelSequence();
@@ -188,6 +191,7 @@ void UTakeRecorderSubsystemImplementation::SetTargetSequence(const FTakeRecorder
 	}
 	else if (InData.RecordIntoSequence)
 	{
+		bRecordingUsingExistingSequence = true;
 		SetRecordIntoLevelSequence(InData.RecordIntoSequence);
 	}
 	else if (InData.SequenceToView)
@@ -382,7 +386,10 @@ void UTakeRecorderSubsystemImplementation::ResetToPendingTake()
 	{
 		LastRecordedLevelSequence = SuppliedLevelSequence;
 	}
-
+	
+	// We purposely don't reset bRecordingUsingExistingSequence here, because the pending take may still be considered recorded over and
+	// certain workflows from the panel rely on this. ClearPendingTake may be called if we want to reset bRecordingUsingExistingSequence.
+	
 	SuppliedLevelSequence = nullptr;
 	RecordIntoLevelSequence = nullptr;
 	
@@ -391,6 +398,8 @@ void UTakeRecorderSubsystemImplementation::ResetToPendingTake()
 
 void UTakeRecorderSubsystemImplementation::ClearPendingTake()
 {
+	bRecordingUsingExistingSequence = false;
+	
 	if (IsReviewing())
 	{
 		LastRecordedLevelSequence = SuppliedLevelSequence;
@@ -433,6 +442,11 @@ void UTakeRecorderSubsystemImplementation::RevertChanges()
 	TransientPreset->Modify();
 	TransientPreset->CopyFrom(PresetOrigin);
 	TransientPreset->GetOutermost()->SetDirtyFlag(false);
+}
+
+bool UTakeRecorderSubsystemImplementation::IsRecordingUsingExistingSequence() const
+{
+	return GetTakeRecorderMode() == ETakeRecorderMode::RecordIntoSequence || bRecordingUsingExistingSequence;
 }
 
 UTakeRecorderSource* UTakeRecorderSubsystemImplementation::AddSource(const TSubclassOf<UTakeRecorderSource> InSourceClass)

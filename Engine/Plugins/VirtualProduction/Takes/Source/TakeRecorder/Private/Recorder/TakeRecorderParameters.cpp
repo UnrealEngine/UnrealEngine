@@ -31,8 +31,10 @@ FTakeRecorderProjectParameters::FTakeRecorderProjectParameters()
 	, bRecordTimecode(false)
 	, bRecordSourcesIntoSubSequences(false)
 	, bRecordToPossessable(false)
+	, SpawnableOverwriteBehavior(ETakeRecorderSpawnableOverwriteBehavior::CreateNew)
 	, bShowNotifications(true)
-{}
+{
+}
 
 FString FTakeRecorderProjectParameters::GetResolvedRootTakeSaveDir() const
 {

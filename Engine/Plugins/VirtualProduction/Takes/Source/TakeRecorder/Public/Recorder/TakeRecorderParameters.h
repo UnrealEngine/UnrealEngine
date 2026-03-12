@@ -5,6 +5,7 @@
 #include "UObject/Object.h"
 #include "Engine/EngineTypes.h"
 #include "MovieSceneFwd.h"
+#include "TakeRecorderSpawnableBehavior.h"
 #include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
 #include "TakeRecorderParameters.generated.h"
 
@@ -144,6 +145,10 @@ struct FTakeRecorderProjectParameters
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Take Recorder")
 	bool bRecordToPossessable;
 
+	/** If spawnables should be overwritten during record. */
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Take Recorder", meta = (ValidEnumValues = "OverwriteLegacy, CreateNew"))
+	ETakeRecorderSpawnableOverwriteBehavior SpawnableOverwriteBehavior;
+	
 	/** List of property names for which movie scene tracks will always record. */
 	UPROPERTY(config, EditAnywhere, Category = "Take Recorder")
 	TArray<FTakeRecorderTrackSettings> DefaultTracks;

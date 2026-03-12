@@ -194,9 +194,4 @@ public:
 
 	/**/
 	virtual FMovieSceneSequenceID GetSequenceID() const = 0;
-	
-	/** 
-	 * If the given actor is possessable.
-	 */
-	virtual bool IsOtherActorPossessable(AActor* InActor) const { return false; }
 };

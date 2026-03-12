@@ -48,6 +48,7 @@ public:
 	virtual void ClearPendingTake() override;
 	virtual UTakePreset* GetPendingTake() const override;
 	virtual void RevertChanges() override;
+	virtual bool IsRecordingUsingExistingSequence() const override;
 	virtual UTakeRecorderSource* AddSource(const TSubclassOf<UTakeRecorderSource> InSourceClass) override;
 	virtual void RemoveSource(UTakeRecorderSource* InSource) override;
 	virtual void ClearSources() override;
@@ -190,4 +191,7 @@ private:
 
 	/** If SetTargetSequence has been called, and we're fully initialized. */
 	bool bHasTargetSequenceBeenSet = false;
+	
+	/** Helps determine if we are recording into an existing take or using one as a base. */
+	bool bRecordingUsingExistingSequence = false;
 };

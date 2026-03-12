@@ -92,38 +92,6 @@ namespace TakeRecorderSourcesUtils
 
 		return false;
 	}
-	
-	/** If an actor is configured to be possessable. */
-	static bool IsActorPossessable(const UTakeRecorderActorSource* InSource, AActor* Actor)
-	{
-		check(InSource);
-		
-		if (InSource->Target == Actor && InSource->GetRecordToPossessable())
-		{
-			return true;
-		}
-
-		const UTakeRecorderSources* OwningSources = CastChecked<UTakeRecorderSources>(InSource->GetOuter());
-		for (UTakeRecorderSource* Source : OwningSources->GetSources())
-		{
-			if (const UTakeRecorderActorSource* ActorSource = Cast<UTakeRecorderActorSource>(Source))
-			{
-				if (ActorSource->bEnabled && ActorSource->Target.Get() == Actor && ActorSource->GetRecordToPossessable())
-				{
-					return true;
-				}
-			}
-		}
-
-		// Fallback to global settings in the event the actor doesn't have a source for it. This is what will be used
-		// to create the actor source in the future anyway, if needed.
-		if (const UTakeRecorderSources* Sources = InSource->GetTypedOuter<UTakeRecorderSources>())
-		{
-			return Sources->GetSettings().bRecordToPossessable;
-		}
-		
-		return false;
-	}
 
 	static bool IsActorRecordable(const AActor* Actor)
 	{

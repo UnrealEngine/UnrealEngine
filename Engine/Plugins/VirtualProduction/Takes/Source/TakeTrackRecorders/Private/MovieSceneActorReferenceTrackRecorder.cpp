@@ -253,40 +253,26 @@ FMovieSceneActorReferenceKey UMovieSceneActorReferenceTrackRecorder::ActorToRefe
 		
 		FMovieSceneObjectBindingID Binding;
 		
-		const TOptional<FMovieSceneSpawnableAnnotation> Spawnable = FMovieSceneSpawnableAnnotation::Find(InActor);
-		if (Spawnable.IsSet())
+		ULevelSequence* TargetLevelSequence = OwningTakeRecorderSource->GetLevelSequence(InActor);
+		if (ensure(TargetLevelSequence))
 		{
-			// @TODO: This pathway is designed for spawnables when recording over an existing recording, but hasn't been fully implemented yet.
-			FText OutError;
-			if (const TSharedPtr<ISequencer> SequencerPtr = TakesUtils::OpenSequencer(RootLevelSequence, &OutError))
+			FGuid ParentActorId = TakesUtils::ResolveActorFromSequence(InActor, TargetLevelSequence);
+			if (!ParentActorId.IsValid())
 			{
-				// Check whether the spawnable is underneath the current sequence, if so, we can remap it to a local sequence ID
-				Binding = UE::MovieScene::FRelativeObjectBindingID(SequencerPtr->GetFocusedTemplateID(), Spawnable->SequenceID, Spawnable->ObjectBindingID, *SequencerPtr);
+				UTakeRecorderSources* Sources = TargetLevelSequence->FindOrAddMetaData<UTakeRecorderSources>();
+				TargetLevelSequence = Sources->AddSourceForActorBinding(InActor, TargetLevelSequence);
+				check(TargetLevelSequence);
+				ParentActorId = TakesUtils::ResolveActorFromSequence(InActor, TargetLevelSequence);
 			}
-		}
-		else
-		{
-			ULevelSequence* TargetLevelSequence = OwningTakeRecorderSource->GetLevelSequence(InActor);
-			if (ensure(TargetLevelSequence))
+		
+			// Actor reference tracks should always be able to find a valid guid -- all sources must be established by this point.
+			if (ensure(ParentActorId.IsValid()))
 			{
-				FGuid ParentActorId = TakesUtils::ResolveActorFromSequence(InActor, TargetLevelSequence);
-				if (!ParentActorId.IsValid())
-				{
-					UTakeRecorderSources* Sources = TargetLevelSequence->FindOrAddMetaData<UTakeRecorderSources>();
-					TargetLevelSequence = Sources->AddSourceForActorBinding(InActor, TargetLevelSequence);
-					check(TargetLevelSequence);
-					ParentActorId = TakesUtils::ResolveActorFromSequence(InActor, TargetLevelSequence);
-				}
-			
-				// Actor reference tracks should always be able to find a valid guid -- all sources must be established by this point.
-				if (ensure(ParentActorId.IsValid()))
-				{
-					const FMovieSceneSequenceID TargetSequenceID = OwningTakeRecorderSource->GetLevelSequenceID(InActor);
-					const FMovieSceneSequenceID ThisSequenceID   = OwningTakeRecorderSource->GetSequenceID();
-			
-					// Setup binding relative to a target sequence, which may or may not be the root sequence, so we can support references in subsequences.
-					Binding = UE::MovieScene::FRelativeObjectBindingID(ThisSequenceID, TargetSequenceID, ParentActorId, OwningTakeRecorderSource->GetRootLevelSequence());
-				}
+				const FMovieSceneSequenceID TargetSequenceID = OwningTakeRecorderSource->GetLevelSequenceID(InActor);
+				const FMovieSceneSequenceID ThisSequenceID   = OwningTakeRecorderSource->GetSequenceID();
+		
+				// Setup binding relative to a target sequence, which may or may not be the root sequence, so we can support references in subsequences.
+				Binding = UE::MovieScene::FRelativeObjectBindingID(ThisSequenceID, TargetSequenceID, ParentActorId, OwningTakeRecorderSource->GetRootLevelSequence());
 			}
 		}
 

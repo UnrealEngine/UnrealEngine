@@ -228,6 +228,7 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 			// is using which sub-sequence so that we can push the correct sequence for all points of the Source's recording lifecycle.
 			if (Settings.bRecordSourcesIntoSubSequences && Source->SupportsSubscenes())
 			{
+				const FString SubSequenceAssetName = ObjectTools::SanitizeObjectName(Source->GetSubsceneAssetName(InRootSequence));
 				const FString BaseSubSequenceTrackName = ObjectTools::SanitizeObjectName(Source->GetSubsceneTrackName(InRootSequence));
 				FString SubSequenceTrackName = BaseSubSequenceTrackName;
 				
@@ -247,8 +248,6 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 					while (bTrackNameAlreadyUsed);
 				}
 				
-				const FString& SubSequenceAssetName = ObjectTools::SanitizeObjectName(Source->GetSubsceneAssetName(InRootSequence));
-
 				TargetSequence = CreateSubSequenceForSource(InRootSequence, SubSequenceTrackName, SubSequenceAssetName, Settings);
 
 				// If there's already a Subscene Track for our sub-sequence we need to remove that track before create a new one. No data is lost in this process as the
@@ -256,14 +255,22 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 				const FString SequenceName = FPaths::GetBaseFilename(TargetSequence->GetPathName());
 				UMovieSceneSubTrack* SubsceneTrack = nullptr;
 
-				for (UMovieSceneTrack* Track : InRootSequence->GetMovieScene()->GetTracks())
+				if (Source->OverwriteExistingTrackData())
 				{
-					if (Track->IsA<UMovieSceneSubTrack>())
+					for (UMovieSceneTrack* Track : InRootSequence->GetMovieScene()->GetTracks())
 					{
-						if (Track->GetDisplayName().ToString() == SubSequenceTrackName)
+						if (Track->IsA<UMovieSceneSubTrack>())
 						{
-							SubsceneTrack = CastChecked<UMovieSceneSubTrack>(Track);
-							SubsceneTrack->RemoveAllAnimationData();
+							// TODO: Need something other than DisplayName to track this.
+							// Do we want to increment the name count when not overwriting?
+							if (Track->GetDisplayName().ToString() == SubSequenceTrackName)
+							{
+								SubsceneTrack = CastChecked<UMovieSceneSubTrack>(Track);
+								SubsceneTrack->RemoveAllAnimationData();
+								// Currently, we only expect 1 copy at most. If we want to overwrite all copies
+								// there needs to be additional logic to clean out other tracks.
+								break;
+							}
 						}
 					}
 				}
@@ -682,6 +689,24 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 	}
 }
 
+ULevelSequence* UTakeRecorderSources::FindExistingSubSequence(const ULevelSequence* InRootSequence, const FString& InSubSequenceAssetName)
+{
+	if (const UMovieSceneSubTrack* SubTrack = InRootSequence->GetMovieScene()->FindTrack<UMovieSceneSubTrack>())
+	{
+		// Look at each section in the track to see if it has the same name as our new SubSequence name.
+		for (UMovieSceneSection* Section : SubTrack->GetAllSections())
+		{
+			const UMovieSceneSubSection* SubSection = CastChecked<UMovieSceneSubSection>(Section);
+			if (FPaths::GetBaseFilename(SubSection->GetSequence()->GetPathName()) == InSubSequenceAssetName)
+			{
+				return CastChecked<ULevelSequence>(SubSection->GetSequence());
+			}
+		}
+	}
+
+	return nullptr;
+}
+
 ULevelSequence* UTakeRecorderSources::CreateSubSequenceForSource(ULevelSequence* InRootSequence, const FString& SubSequenceTrackName,
 	const FString& SubSequenceAssetName, const FTakeRecorderSourcesSettings& InSettings)
 {
@@ -689,27 +714,16 @@ ULevelSequence* UTakeRecorderSources::CreateSubSequenceForSource(ULevelSequence*
 
 	// We want to sanitize the object names because sometimes they come from names with spaces and other invalid characters in them.
 	const FString& SequenceDirectory = FPaths::GetPath(InRootSequence->GetPathName());
-	const FString& SequenceName = FPaths::GetBaseFilename(InRootSequence->GetPathName());
+	FString SequenceName = FPaths::GetBaseFilename(InRootSequence->GetPathName());
 
 	// We need to check the Root Sequence to see if they already have a sub-sequence with this name so that we duplicate the right
 	// sequence and re-use that, instead of just making a new blank sequence every time. This will help in cases where they've done a recording, 
 	// modified a sub-sequence and want to record from that setup. Each source will individually remove any old data inside the Sub Sequence
 	// so we don't have to worry about any data the user added via Sequencer unrelated to what they recorded.
-	ULevelSequence* ExistingSubSequence = nullptr;
-	UMovieSceneSubTrack* SubTrack = InRootSequence->GetMovieScene()->FindTrack<UMovieSceneSubTrack>();
-	if (SubTrack)
+	ULevelSequence* ExistingSubSequence = FindExistingSubSequence(InRootSequence, SubSequenceAssetName);
+	if (ExistingSubSequence)
 	{
-		// Look at each section in the track to see if it has the same name as our new SubSequence name.
-		for (UMovieSceneSection* Section : SubTrack->GetAllSections())
-		{
-			UMovieSceneSubSection* SubSection = CastChecked<UMovieSceneSubSection>(Section);
-			if (FPaths::GetBaseFilename(SubSection->GetSequence()->GetPathName()) == SubSequenceAssetName)
-			{
-				UE_LOG(LogTakesCore, Log, TEXT("Found existing sub-section for source %s, duplicating sub-section for recording into."), *SubSequenceAssetName);
-				ExistingSubSequence = CastChecked<ULevelSequence>(SubSection->GetSequence());
-				break;
-			}
-		}
+		UE_LOG(LogTakesCore, Log, TEXT("Found existing sub-section for source %s, duplicating sub-section for recording into."), *SubSequenceAssetName);
 	}
 	
 	FString SubSequenceDirectory;

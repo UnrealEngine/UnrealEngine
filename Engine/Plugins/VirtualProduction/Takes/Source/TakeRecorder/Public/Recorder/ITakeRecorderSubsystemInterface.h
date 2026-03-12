@@ -37,6 +37,7 @@ public:
 	virtual void ClearPendingTake() = 0;
 	virtual UTakePreset* GetPendingTake() const = 0;
 	virtual void RevertChanges() = 0;
+	virtual bool IsRecordingUsingExistingSequence() const = 0;
 	
 	// ~Begin Sources
 	virtual UTakeRecorderSource* AddSource(const TSubclassOf<UTakeRecorderSource> InSourceClass) = 0;
