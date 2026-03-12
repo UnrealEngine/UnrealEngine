@@ -443,7 +443,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 			if (!ChangelistResultErrorsText.IsEmpty())
 			{
 				Contents->AddSlot()
-				.AutoHeight()
+				.FillHeight(1.f)
 				.Padding(FMargin(5))
 				[
 					SNew(SHorizontalBox)
@@ -467,7 +467,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 			if (!ChangelistResultWarningsText.IsEmpty())
 			{
 				Contents->AddSlot()
-				.AutoHeight()
+				.FillHeight(1.f)
 				.Padding(FMargin(5))
 				[
 					SNew(SHorizontalBox)
