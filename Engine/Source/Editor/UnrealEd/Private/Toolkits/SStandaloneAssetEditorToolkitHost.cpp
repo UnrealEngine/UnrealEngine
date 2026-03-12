@@ -181,6 +181,7 @@ void SStandaloneAssetEditorToolkitHost::RestoreFromLayout( const TSharedRef<FTab
 
 	const TSharedRef<SDockTab> HostTab = HostTabPtr.Pin().ToSharedRef();
 	HostTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(this, &SStandaloneAssetEditorToolkitHost::OnTabClosed));
+	HostTab->SetOnTabRelocated(FSimpleDelegate::CreateSP(this, &SStandaloneAssetEditorToolkitHost::OnTabRelocated));
 
 	// Let the manager handle some logic on the Areas before destroying
 	MyTabManager->CloseAllAreas();
@@ -474,7 +475,7 @@ FReply SStandaloneAssetEditorToolkitHost::OnKeyDown( const FGeometry& MyGeometry
 }
 
 
-void SStandaloneAssetEditorToolkitHost::OnTabClosed(TSharedRef<SDockTab> TabClosed) const
+void SStandaloneAssetEditorToolkitHost::OnTabClosed(TSharedRef<SDockTab> TabClosed)
 {
 	check(TabClosed == HostTabPtr.Pin());
 
@@ -482,30 +483,78 @@ void SStandaloneAssetEditorToolkitHost::OnTabClosed(TSharedRef<SDockTab> TabClos
 
 	MyTabManager->SetMenuMultiBox(nullptr, nullptr);
 	
-	if(HostedAssetEditorToolkit.IsValid())
+	SaveTabLocation();
+}
+
+void SStandaloneAssetEditorToolkitHost::OnTabRelocated()
+{
+	SaveTabLocation();
+}
+
+void SStandaloneAssetEditorToolkitHost::SaveTabLocation() const
+{
+	if (!HostedAssetEditorToolkit.IsValid())
 	{
-		const TArray<UObject*>* const ObjectsBeingEdited = HostedAssetEditorToolkit->GetObjectsCurrentlyBeingEdited();
-		if(ObjectsBeingEdited)
+		return;
+	}
+
+	const TSharedPtr<SDockTab> HostTab = HostTabPtr.Pin();
+	if (!HostTab.IsValid())
+	{
+		return;
+	}
+
+	const TArray<UObject*>* const ObjectsBeingEdited = HostedAssetEditorToolkit->GetObjectsCurrentlyBeingEdited();
+	if (!ObjectsBeingEdited)
+	{
+		return;
+	}
+
+	bool bConfigChanged = false;
+	const bool IsDockedAssetEditor = HostTab->HasSiblingTab(FName("DockedToolkit"), false/*TreatIndexNoneAsWildcard*/);
+	const EAssetEditorToolkitTabLocation AssetEditorToolkitTabLocation = (IsDockedAssetEditor) ? EAssetEditorToolkitTabLocation::Docked : EAssetEditorToolkitTabLocation::Standalone;
+	for (const UObject* ObjectBeingEdited : *ObjectsBeingEdited)
+	{
+		// Only record assets that have a valid saved package
+		UPackage* const Package = ObjectBeingEdited->GetOutermost();
+		if (Package && Package->GetFileSize())
 		{
-			const bool IsDockedAssetEditor = TabClosed->HasSiblingTab(FName("DockedToolkit"), false/*TreatIndexNoneAsWildcard*/);
-			const EAssetEditorToolkitTabLocation AssetEditorToolkitTabLocation = (IsDockedAssetEditor) ? EAssetEditorToolkitTabLocation::Docked : EAssetEditorToolkitTabLocation::Standalone;
-			for(const UObject* ObjectBeingEdited : *ObjectsBeingEdited)
+			GConfig->SetInt(
+				TEXT("AssetEditorToolkitTabLocation"),
+				*ObjectBeingEdited->GetPathName(),
+				static_cast<int32>(AssetEditorToolkitTabLocation),
+				GEditorPerProjectIni
+			);
+
+			bConfigChanged = true;
+		}
+	}
+
+	if (!bConfigChanged)
+	{
+		return;
+	}
+
+	// Only write this section to disk to avoid loosing last tab position on crash
+	if (const FConfigFile* ConfigFile = GConfig->FindConfigFile(GEditorPerProjectIni))
+	{
+		const FConfigSection* Section = ConfigFile->FindSection(TEXT("AssetEditorToolkitTabLocation"));
+		if (Section && ConfigFile->Branch)
+		{
+			FString IniPath = ConfigFile->Branch->IniPath;
+			FConfigSection SectionCopy = *Section;
+
+			// Avoid editor freeze since config flush happens on main thread...
+			Async(EAsyncExecution::ThreadPool, [IniPath, SectionCopy = MoveTemp(SectionCopy)]()
 			{
-				// Only record assets that have a valid saved package
-				UPackage* const Package = ObjectBeingEdited->GetOutermost();
-				if(Package && Package->GetFileSize())
-				{
-					GConfig->SetInt(
-						TEXT("AssetEditorToolkitTabLocation"), 
-						*ObjectBeingEdited->GetPathName(), 
-						static_cast<int32>(AssetEditorToolkitTabLocation), 
-						GEditorPerProjectIni
-						);
-				}
-			}
+				FConfigFile DiskFile;
+				DiskFile.Read(IniPath);
+				FConfigSection* MutableSection = const_cast<FConfigSection*>(DiskFile.FindOrAddConfigSection(TEXT("AssetEditorToolkitTabLocation")));
+				*MutableSection = SectionCopy;
+				DiskFile.Write(IniPath);
+			});
 		}
 	}
 }
-
 
 #undef LOCTEXT_NAMESPACE
