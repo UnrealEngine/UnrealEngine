@@ -19,6 +19,14 @@
 #include "h264/VideoDecoderH264_JavaWrapper_Android.h"
 
 /*********************************************************************************************************************/
+
+#include "HAL/IConsoleManager.h"
+namespace PlatformElectraDecodersAndroid
+{
+extern TAutoConsoleVariable<bool> CVarElectraDecoderAndroidRebasePTS;
+}
+
+/*********************************************************************************************************************/
 #define ENABLE_DETAILED_LOG 0
 #if ENABLE_DETAILED_LOG
 #define DETAILLOG UE_LOG
@@ -167,6 +175,7 @@ private:
 		FInputAccessUnit AccessUnit;
 		TMap<FString, FVariant> AdditionalOptions;
 		TSharedPtr<ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet, ESPMode::ThreadSafe> SPS;
+		int64 DecoderPTS = -1;
 	};
 
 	enum class EDecodeState
@@ -209,6 +218,7 @@ private:
 	TSharedPtr<IElectraH264VideoDecoderAndroidJava, ESPMode::ThreadSafe> DecoderInstance;
 	IElectraH264VideoDecoderAndroidJava::FDecoderInformation DecoderInfo;
 	EDecodeState DecodeState = EDecodeState::Decoding;
+	TOptional<int64> DecoderPTSOffset;
 	int64 LastPushedPresentationTime = -1;
 	bool bDidSendEOS = false;
 	bool bNewDecoderRequired = false;
@@ -374,6 +384,7 @@ bool FElectraVideoDecoderH264_Android::ResetToCleanStart()
 	CurrentOutput.Reset();
 	InDecoderInput.Empty();
 	DecodeState = EDecodeState::Decoding;
+	DecoderPTSOffset.Reset();
 	LastPushedPresentationTime = -1;
 	bDidSendEOS = false;
 
@@ -434,6 +445,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderH264_Android::DecodeAccessUni
 		bTriggerReplay = true;
 		CurrentOutput.Reset();
 		InDecoderInput.Empty();
+		DecoderPTSOffset.Reset();
 		LastPushedPresentationTime = -1;
 		bNewDecoderRequired = true;
 	}
@@ -462,8 +474,20 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderH264_Android::DecodeAccessUni
 		int32 InputBufferIndex = DecoderInstance->DequeueInputBuffer(0);
 		if (InputBufferIndex >= 0)
 		{
-			// Android decoders need the PTS in microseconds
-			int64 PTS = InInputAccessUnit.PTS.GetTicks() / 10;
+			// The decoder could have issues when the PTS is large as is common in a Live stream.
+			// We rebase it to work around this issue.
+			int64 PTSTicks = InInputAccessUnit.PTS.GetTicks();
+			if (!DecoderPTSOffset.IsSet())
+			{
+				DecoderPTSOffset = PlatformElectraDecodersAndroid::CVarElectraDecoderAndroidRebasePTS.GetValueOnAnyThread() ? PTSTicks : 0;
+				DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH264::DecodeAccessUnit() - Rebase PTS offset %lld"), (long long int)DecoderPTSOffset.GetValue());
+			}
+			PTSTicks -= DecoderPTSOffset.GetValue();
+			// Also the decoder internally truncates nanoseconds to microseconds which it then
+			// sticks onto the decoded output, so we cannot use the PTS as a "user value".
+			// We truncate the value ourselves to account for this.
+			PTSTicks /= 10;		// Convert from HNS to microseconds
+
 			int32 Result = 0;
 			// If this is a sync sample we prepend the CSD. While this is not necessary on a running stream we need to have the CSD
 			// on the first frame and it is easier to prepend it to all IDR frames when seeking etc.
@@ -477,22 +501,24 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderH264_Android::DecodeAccessUni
 				}
 
 				TArray<uint8> CSD = ElectraDecodersUtil::GetVariantValueUInt8Array(InAdditionalOptions, TEXT("csd"));
-				Result = DecoderInstance->QueueInputBuffer(InputBufferIndex, CSD.GetData(), CSD.Num(), InInputAccessUnit.Data, InInputAccessUnit.DataSize, PTS);
+				Result = DecoderInstance->QueueInputBuffer(InputBufferIndex, CSD.GetData(), CSD.Num(), InInputAccessUnit.Data, InInputAccessUnit.DataSize, PTSTicks);
 			}
 			else
 			{
-				Result = DecoderInstance->QueueInputBuffer(InputBufferIndex, nullptr, 0, InInputAccessUnit.Data, InInputAccessUnit.DataSize, PTS);
+				Result = DecoderInstance->QueueInputBuffer(InputBufferIndex, nullptr, 0, InInputAccessUnit.Data, InInputAccessUnit.DataSize, PTSTicks);
 			}
-			DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH264::DecodeAccessUnit() - queue input %lld, 0x%x"), (long long int)InInputAccessUnit.PTS.GetTicks(), InInputAccessUnit.Flags);
+			DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH264::DecodeAccessUnit() - queue input %lld (%lld), 0x%x"), (long long int)PTSTicks, (long long int)InInputAccessUnit.PTS.GetTicks(), InInputAccessUnit.Flags);
 			if (Result == 0)
 			{
-				LastPushedPresentationTime = PTS;
+				LastPushedPresentationTime = PTSTicks;
 
 				// Add to the list of inputs passed to the decoder.
 				TSharedPtr<FDecoderInput, ESPMode::NotThreadSafe> In(new FDecoderInput);
 				In->AdditionalOptions = InAdditionalOptions;
 				In->AccessUnit = InInputAccessUnit;
 				In->SPS = CurrentSPS;
+				In->DecoderPTS = PTSTicks;
+
 				// Zero the input pointer and size in the copy. That data is not owned by us and it's best not to have any
 				// values here that would lead us to think that we do.
 				In->AccessUnit.Data = nullptr;
@@ -573,6 +599,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderH264_Android::Flush()
 	}
 	CurrentOutput.Reset();
 	InDecoderInput.Empty();
+	DecoderPTSOffset.Reset();
 	LastPushedPresentationTime = -1;
 	bDidSendEOS = false;
 	DecodeState = EDecodeState::Decoding;
@@ -915,8 +942,7 @@ FElectraVideoDecoderH264_Android::EConvertResult FElectraVideoDecoderH264_Androi
 	TSharedPtr<FDecoderInput, ESPMode::NotThreadSafe> In;
 	for(int32 nInDec=0; nInDec<InDecoderInput.Num(); ++nInDec)
 	{
-		// Decoder timestamps are in microseconds, so we need to compare as that.
-		if (InDecoderInput[nInDec]->AccessUnit.PTS / 10 == InInfo.PresentationTimestamp)
+		if (InDecoderInput[nInDec]->DecoderPTS == InInfo.PresentationTimestamp)
 		{
 			In = InDecoderInput[nInDec];
 			InDecoderInput.RemoveAt(nInDec);
@@ -937,14 +963,14 @@ FElectraVideoDecoderH264_Android::EConvertResult FElectraVideoDecoderH264_Androi
 	// If this is a replay frame or a frame that will not be output, we do not need to set it up and merely release the buffer immediately.
 	if ((In->AccessUnit.Flags & (EElectraDecoderFlags::IsReplaySample | EElectraDecoderFlags::DoNotOutput)) != EElectraDecoderFlags::None)
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH264::ConvertDecoderOutput() - Discard replay output %lld, 0x%x"), (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
+		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH264::ConvertDecoderOutput() - Discard output %lld (%lld), 0x%x"), (long long int)In->DecoderPTS, (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
 		if (DecoderInstance.IsValid())
 		{
 			DecoderInstance->ReleaseOutputBuffer(InInfo.BufferIndex, InInfo.ValidCount, false, -1);
 		}
 		return EConvertResult::Success;
 	}
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH264::ConvertDecoderOutput() - Convert output %lld, 0x%x"), (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
+	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH264::ConvertDecoderOutput() - Convert output %lld (%lld), 0x%x"), (long long int)In->DecoderPTS, (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
 
 	TSharedPtr<FElectraVideoDecoderOutputH264_Android, ESPMode::ThreadSafe> NewOutput = MakeShared<FElectraVideoDecoderOutputH264_Android>();
 	NewOutput->PTS = In->AccessUnit.PTS;

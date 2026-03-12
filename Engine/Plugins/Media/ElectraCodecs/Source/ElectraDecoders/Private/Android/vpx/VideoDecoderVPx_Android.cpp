@@ -19,6 +19,14 @@
 #include "vpx/VideoDecoderVPx_JavaWrapper_Android.h"
 
 /*********************************************************************************************************************/
+
+#include "HAL/IConsoleManager.h"
+namespace PlatformElectraDecodersAndroid
+{
+extern TAutoConsoleVariable<bool> CVarElectraDecoderAndroidRebasePTS;
+}
+
+/*********************************************************************************************************************/
 #define ENABLE_DETAILED_LOG 0
 #if ENABLE_DETAILED_LOG
 #define DETAILLOG UE_LOG
@@ -174,6 +182,7 @@ private:
 		TMap<FString, FVariant> AdditionalOptions;
 		ElectraDecodersUtil::VPxVideo::FVP8UncompressedHeader HdrVP8;
 		ElectraDecodersUtil::VPxVideo::FVP9UncompressedHeader HdrVP9;
+		int64 DecoderPTS = -1;
 	};
 
 	enum class EDecodeState
@@ -212,6 +221,7 @@ private:
 	TSharedPtr<IElectraVPxVideoDecoderAndroidJava, ESPMode::ThreadSafe> DecoderInstance;
 	IElectraVPxVideoDecoderAndroidJava::FDecoderInformation DecoderInfo;
 	EDecodeState DecodeState = EDecodeState::Decoding;
+	TOptional<int64> DecoderPTSOffset;
 	int64 LastPushedPresentationTime = -1;
 	bool bDidSendEOS = false;
 	bool bNewDecoderRequired = false;
@@ -359,6 +369,7 @@ bool FElectraVideoDecoderVPx_Android::ResetToCleanStart()
 	CurrentOutput.Reset();
 	InDecoderInput.Empty();
 	DecodeState = EDecodeState::Decoding;
+	DecoderPTSOffset.Reset();
 	LastPushedPresentationTime = -1;
 	bDidSendEOS = false;
 
@@ -409,6 +420,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderVPx_Android::DecodeAccessUnit
 		bTriggerReplay = true;
 		CurrentOutput.Reset();
 		InDecoderInput.Empty();
+		DecoderPTSOffset.Reset();
 		LastPushedPresentationTime = -1;
 		bNewDecoderRequired = true;
 	}
@@ -456,24 +468,36 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderVPx_Android::DecodeAccessUnit
 		int32 InputBufferIndex = DecoderInstance->DequeueInputBuffer(0);
 		if (InputBufferIndex >= 0)
 		{
-			// Android decoders need the PTS in microseconds
-			int64 PTS = InInputAccessUnit.PTS.GetTicks() / 10;
+			// The decoder could have issues when the PTS is large as is common in a Live stream.
+			// We rebase it to work around this issue.
+			int64 PTSTicks = InInputAccessUnit.PTS.GetTicks();
+			if (!DecoderPTSOffset.IsSet())
+			{
+				DecoderPTSOffset = PlatformElectraDecodersAndroid::CVarElectraDecoderAndroidRebasePTS.GetValueOnAnyThread() ? PTSTicks : 0;
+				DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::DecodeAccessUnit() - Rebase PTS offset %lld"), (long long int)DecoderPTSOffset.GetValue());
+			}
+			PTSTicks -= DecoderPTSOffset.GetValue();
+			// Also the decoder internally truncates nanoseconds to microseconds which it then
+			// sticks onto the decoded output, so we cannot use the PTS as a "user value".
+			// We truncate the value ourselves to account for this.
+			PTSTicks /= 10;		// Convert from HNS to microseconds
+
 			int32 Result = 0;
 			// If this is a sync sample we prepend the CSD. While this is not necessary on a running stream we need to have the CSD
 			// on the first frame and it is easier to prepend it to all IDR frames when seeking etc.
 			if ((InInputAccessUnit.Flags & EElectraDecoderFlags::IsSyncSample) != EElectraDecoderFlags::None)
 			{
 				TArray<uint8> CSD = ElectraDecodersUtil::GetVariantValueUInt8Array(InAdditionalOptions, TEXT("csd"));
-				Result = DecoderInstance->QueueInputBuffer(InputBufferIndex, CSD.GetData(), CSD.Num(), InInputAccessUnit.Data, InInputAccessUnit.DataSize, PTS);
+				Result = DecoderInstance->QueueInputBuffer(InputBufferIndex, CSD.GetData(), CSD.Num(), InInputAccessUnit.Data, InInputAccessUnit.DataSize, PTSTicks);
 			}
 			else
 			{
-				Result = DecoderInstance->QueueInputBuffer(InputBufferIndex, nullptr, 0, InInputAccessUnit.Data, InInputAccessUnit.DataSize, PTS);
+				Result = DecoderInstance->QueueInputBuffer(InputBufferIndex, nullptr, 0, InInputAccessUnit.Data, InInputAccessUnit.DataSize, PTSTicks);
 			}
-			DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::DecodeAccessUnit() - queue input %lld, 0x%x"), (long long int)InInputAccessUnit.PTS.GetTicks(), InInputAccessUnit.Flags);
+			DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::DecodeAccessUnit() - queue input %lld (%lld), 0x%x"), (long long int)PTSTicks, (long long int)InInputAccessUnit.PTS.GetTicks(), InInputAccessUnit.Flags);
 			if (Result == 0)
 			{
-				LastPushedPresentationTime = PTS;
+				LastPushedPresentationTime = PTSTicks;
 
 				// Add to the list of inputs passed to the decoder.
 				TSharedPtr<FDecoderInput, ESPMode::NotThreadSafe> In(new FDecoderInput);
@@ -481,6 +505,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderVPx_Android::DecodeAccessUnit
 				In->AccessUnit = InInputAccessUnit;
 				In->HdrVP8 = HdrVP8;
 				In->HdrVP9 = HdrVP9;
+				In->DecoderPTS = PTSTicks;
 				// Zero the input pointer and size in the copy. That data is not owned by us and it's best not to have any
 				// values here that would lead us to think that we do.
 				In->AccessUnit.Data = nullptr;
@@ -561,6 +586,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderVPx_Android::Flush()
 	}
 	CurrentOutput.Reset();
 	InDecoderInput.Empty();
+	DecoderPTSOffset.Reset();
 	LastPushedPresentationTime = -1;
 	bDidSendEOS = false;
 	DecodeState = EDecodeState::Decoding;
@@ -881,8 +907,7 @@ FElectraVideoDecoderVPx_Android::EConvertResult FElectraVideoDecoderVPx_Android:
 	TSharedPtr<FDecoderInput, ESPMode::NotThreadSafe> In;
 	for(int32 nInDec=0; nInDec<InDecoderInput.Num(); ++nInDec)
 	{
-		// Decoder timestamps are in microseconds, so we need to compare as that.
-		if (InDecoderInput[nInDec]->AccessUnit.PTS / 10 == InInfo.PresentationTimestamp)
+		if (InDecoderInput[nInDec]->DecoderPTS == InInfo.PresentationTimestamp)
 		{
 			In = InDecoderInput[nInDec];
 			InDecoderInput.RemoveAt(nInDec);
@@ -898,14 +923,14 @@ FElectraVideoDecoderVPx_Android::EConvertResult FElectraVideoDecoderVPx_Android:
 	// If this is a replay frame or a frame that will not be output, we do not need to set it up and merely release the buffer immediately.
 	if ((In->AccessUnit.Flags & (EElectraDecoderFlags::IsReplaySample | EElectraDecoderFlags::DoNotOutput)) != EElectraDecoderFlags::None)
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::ConvertDecoderOutput() - Discard replay output %lld, 0x%x"), (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
+		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::ConvertDecoderOutput() - Discard output %lld (%lld), 0x%x"), (long long int)In->DecoderPTS, (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
 		if (DecoderInstance.IsValid())
 		{
 			DecoderInstance->ReleaseOutputBuffer(InInfo.BufferIndex, InInfo.ValidCount, false, -1);
 		}
 		return EConvertResult::Success;
 	}
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::ConvertDecoderOutput() - Convert output %lld, 0x%x"), (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
+	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::ConvertDecoderOutput() - Convert output %lld (%lld), 0x%x"), (long long int)In->DecoderPTS, (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
 
 	IElectraVPxVideoDecoderAndroidJava::FOutputFormatInfo Info;
 	if (!DecoderInstance.IsValid() || DecoderInstance->GetOutputFormatInfo(Info, InInfo.BufferIndex) != 0)

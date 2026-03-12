@@ -8,9 +8,19 @@
 #include "vpx/VPx_VideoDecoder_Android.h"
 #include "aac/AAC_AudioDecoder_Android.h"
 
+#include "HAL/IConsoleManager.h"
+
+
 namespace PlatformElectraDecodersAndroid
 {
 	static TArray<TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe>> Factories;
+
+	TAutoConsoleVariable<bool> CVarElectraDecoderAndroidRebasePTS(
+		TEXT("ElectraDecoders.AndroidRebasePTS"),
+		true,
+		TEXT("Rebase PTS to zero for Android decoders.\n")
+		TEXT(" true: rebase so values start at 0, false use original values"),
+		ECVF_Default);
 }
 
 

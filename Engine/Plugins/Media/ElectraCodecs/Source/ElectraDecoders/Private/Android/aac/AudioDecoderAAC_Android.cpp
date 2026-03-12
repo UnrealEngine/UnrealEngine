@@ -15,6 +15,14 @@
 #include "AudioDecoderAAC_JavaWrapper_Android.h"
 
 /*********************************************************************************************************************/
+
+#include "HAL/IConsoleManager.h"
+namespace PlatformElectraDecodersAndroid
+{
+extern TAutoConsoleVariable<bool> CVarElectraDecoderAndroidRebasePTS;
+}
+
+/*********************************************************************************************************************/
 #define ENABLE_DETAILED_LOG 0
 #if ENABLE_DETAILED_LOG
 #define DETAILLOG UE_LOG
@@ -108,6 +116,7 @@ private:
 	{
 		FInputAccessUnit AccessUnit;
 		TMap<FString, FVariant> AdditionalOptions;
+		int64 DecoderPTS = -1;
 	};
 
 	enum class EDecodeState
@@ -133,6 +142,7 @@ private:
 	TSharedPtr<FElectraAudioDecoderOutputAAC_Android, ESPMode::ThreadSafe> CurrentOutput;
 
 	TSharedPtr<IElectraAACAudioDecoderAndroidJava, ESPMode::ThreadSafe> DecoderInstance;
+	TOptional<int64> DecoderPTSOffset;
 	int64 LastPushedPresentationTimeUs = 0;
 	bool bDidEnqueueInputBuffer = false;
 	IElectraAACAudioDecoderAndroidJava::FOutputFormatInfo CurrentOutputFormatInfo;
@@ -249,6 +259,7 @@ bool FElectraAudioDecoderAAC_Android::ResetToCleanStart()
 	DecodeState = EDecodeState::Decoding;
 	bDidSendEOS = false;
 	bIsOutputFormatInfoValid = false;
+	DecoderPTSOffset.Reset();
 	LastPushedPresentationTimeUs = 0;
 	bDidEnqueueInputBuffer = false;
 
@@ -311,17 +322,32 @@ IElectraDecoder::EDecoderError FElectraAudioDecoderAAC_Android::DecodeAccessUnit
 		int32 InputBufferIndex = DecoderInstance->DequeueInputBuffer(0);
 		if (InputBufferIndex >= 0)
 		{
-			DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::DecodeAccessUnit() - queue input %lld"), (long long int)InInputAccessUnit.PTS.GetTicks());
-			int32 Result = DecoderInstance->QueueInputBuffer(InputBufferIndex, InInputAccessUnit.Data, InInputAccessUnit.DataSize, InInputAccessUnit.PTS.GetTicks());
+			// The decoder could have issues when the PTS is large as is common in a Live stream.
+			// We rebase it to work around this issue.
+			int64 PTSTicks = InInputAccessUnit.PTS.GetTicks();
+			if (!DecoderPTSOffset.IsSet())
+			{
+				DecoderPTSOffset = PlatformElectraDecodersAndroid::CVarElectraDecoderAndroidRebasePTS.GetValueOnAnyThread() ? PTSTicks : 0;
+				DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::DecodeAccessUnit() - Rebase PTS offset %lld"), (long long int)DecoderPTSOffset.GetValue());
+			}
+			PTSTicks -= DecoderPTSOffset.GetValue();
+			// Also the decoder internally truncates nanoseconds to microseconds which it then
+			// sticks onto the decoded output, so we cannot use the PTS as a "user value".
+			// We truncate the value ourselves to account for this.
+			PTSTicks /= 10;		// Convert from HNS to microseconds
+
+			DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::DecodeAccessUnit() - queue input %lld (%lld)"), (long long int)PTSTicks, (long long int)InInputAccessUnit.PTS.GetTicks());
+			int32 Result = DecoderInstance->QueueInputBuffer(InputBufferIndex, InInputAccessUnit.Data, InInputAccessUnit.DataSize, PTSTicks);
 			if (Result == 0)
 			{
 				bDidEnqueueInputBuffer = true;
-				LastPushedPresentationTimeUs = InInputAccessUnit.PTS.GetTicks();
+				LastPushedPresentationTimeUs = PTSTicks;
 
 				// Add to the list of inputs passed to the decoder.
 				FDecoderInput In;
 				In.AdditionalOptions = InAdditionalOptions;
 				In.AccessUnit = InInputAccessUnit;
+				In.DecoderPTS = PTSTicks;
 				InDecoderInput.Emplace(MoveTemp(In));
 				InDecoderInput.Sort([](const FDecoderInput& e1, const FDecoderInput& e2)
 				{
@@ -399,6 +425,7 @@ IElectraDecoder::EDecoderError FElectraAudioDecoderAAC_Android::Flush()
 	DecodeState = EDecodeState::Decoding;
 	InDecoderInput.Empty();
 	CurrentOutput.Reset();
+	DecoderPTSOffset.Reset();
 	LastPushedPresentationTimeUs = 0;
 	bDidSendEOS = false;
 	bDidEnqueueInputBuffer = false;
