@@ -38,6 +38,15 @@ public:
 	virtual int32 GetNumMaterials() const override;
 	virtual UMaterialInterface* GetMaterial(int32 Index) const override;
 	virtual UBodySetup* GetPhysicsBodySetup() const override;
+	virtual UObject* GetSourceObjectOwner() const override;
+	virtual FTransform GetPhysicsOwnerSocketTransform(FName InSocketName) const override;
+	virtual bool IsPhysicsOwnerMovable() const override;
+	virtual bool IsPhysicsOwnerSimulatingPhysics() const override;
+	virtual FVector GetPhysicsOwnerVelocity() const override;
+	virtual UObject* GetPhysicsOwnerAttachmentRoot() const override;
+	virtual bool IsPhysicsObjectWorldGeometry() const override;
+	virtual bool DoesSocketExistOnPhysicsOwner(FName InSocketName) const override;
+	virtual const FWalkableSlopeOverride& GetWalkableSlopeOverride() const override;
 	//~ End IPhysicsBodyInstanceOwner interface
 
 private:

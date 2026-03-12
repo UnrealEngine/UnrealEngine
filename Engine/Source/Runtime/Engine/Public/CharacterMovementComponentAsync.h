@@ -242,6 +242,7 @@ public:
 // Don't read into this part too much it needs to be changed.
 struct FCachedMovementBaseAsyncData
 {
+	// TODO: Convert this to use new FMovementBaseInterfaceData struct
 	// data derived from movement base
 	UPrimitiveComponent* CachedMovementBase; // Do not access, this was input movement base, only here so I could ensure when it changed.
 	

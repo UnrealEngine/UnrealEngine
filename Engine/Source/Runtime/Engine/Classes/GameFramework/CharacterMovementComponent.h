@@ -20,6 +20,7 @@
 #include "GameFramework/CharacterMovementReplication.h"
 #include "Interfaces/NetworkPredictionInterface.h"
 #include "CharacterMovementComponentAsync.h"
+#include "Interfaces/MovementBaseInterface.h"
 #include "CharacterMovementComponent.generated.h"
 
 class ACharacter;
@@ -902,7 +903,11 @@ public:
 	TEnumAsByte<enum EMovementMode> DefaultWaterMovementMode;
 
 	/** Accessor to the Last Server Movement Base, only relevant during server update*/
-	UPrimitiveComponent* GetLastServerMovementBase() const { return LastServerMovementBase.Get(); };
+	UE_DEPRECATED(5.8, "Movement functions using UPrimitiveComponents have been deprecated (GetLastServerMovementBase included). Use GetLastServerMovementBaseInterfaceData instead.")
+	UPrimitiveComponent* GetLastServerMovementBase() const { return Cast<UPrimitiveComponent>(LastMovementBaseInterfaceData.PhysicsObjectOwner.Get()); }
+
+	/** Accessor to the Last Server Movement Base Interface Data, only relevant during server update*/
+	const FMovementBaseInterfaceData* GetLastServerMovementBaseInterfaceData() const { return &LastMovementBaseInterfaceData; }
 
 private:
 	/**
@@ -914,7 +919,11 @@ private:
 	TEnumAsByte<enum EMovementMode> GroundMovementMode;
 
 	/** Remember last server movement base so we can detect mounts/dismounts and respond accordingly. */
+	UE_DEPRECATED(5.8, "This property has been deprecated. Please use LastMovementBaseInterfaceData instead.")
 	TWeakObjectPtr<UPrimitiveComponent> LastServerMovementBase = nullptr;
+	
+	/** Remember last server movement base interface data so we can detect mounts/dismounts and respond accordingly. */
+	FMovementBaseInterfaceData LastMovementBaseInterfaceData;
 
 public:
 	/**
@@ -1381,9 +1390,20 @@ public:
 	ENGINE_API virtual void AdjustFloorHeight();
 
 	/** Return PrimitiveComponent we are based on (standing and walking on). */
-	UFUNCTION(BlueprintCallable, Category="Pawn|Components|CharacterMovement")
+	UE_DEPRECATED(5.8, "GetMovementBase has been deprecated. Use GetMovementBaseObject cast if necessary instead.")
+	UFUNCTION(BlueprintCallable, Category="Pawn|Components|CharacterMovement", meta=(DeprecatedFunction="Note", DeprecationMessage="GetMovementBase has been deprecated. Use GetMovementBaseObject cast if necessary instead."))
 	ENGINE_API UPrimitiveComponent* GetMovementBase() const;
 
+	/** Return Uobject we are based on (standing and walking on). */
+	UFUNCTION(BlueprintCallable, Category="Pawn|Components|CharacterMovement")
+	ENGINE_API UObject* GetMovementBaseObject() const;
+	
+	/** Returns struct containing references and functionality for UObject we're using as a MovementBase. Uses CharacterOwner to get relevant movement base data */
+	ENGINE_API const FMovementBaseInterfaceData* GetMovementBaseInterfaceData() const;
+	
+	/** Returns mutable struct containing references and functionality for UObject we're using as a MovementBase. Uses CharacterOwner to get relevant movement base data */
+	ENGINE_API FMovementBaseInterfaceData* GetMovementBaseInterfaceData_Mutable();
+	
 	/** Update or defer updating of position based on Base movement */
 	ENGINE_API virtual void MaybeUpdateBasedMovement(float DeltaSeconds);
 
@@ -1576,7 +1596,12 @@ public:
 	ENGINE_API virtual bool StepUp(const FVector& GravDir, const FVector& Delta, const FHitResult &Hit, FStepDownResult* OutStepDownResult = NULL);
 
 	/** Update the base of the character, which is the PrimitiveComponent we are standing on. */
+	UE_DEPRECATED(5.8, "Movement functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
 	ENGINE_API virtual void SetBase(UPrimitiveComponent* NewBase, const FName BoneName = NAME_None, bool bNotifyActor=true);
+	
+	// TODO NS: Should this be a pointer?
+	/** Update the base of the character, which is the Object we are standing on. */
+	ENGINE_API virtual void SetBase(FMovementBaseInterfaceData* MovementBaseInterfaceData, const FName BoneName = NAME_None, bool bNotifyActor=true);
 
 	/**
 	 * Update the base of the character, using the given floor result if it is walkable, or null if not. Calls SetBase().
@@ -1816,11 +1841,14 @@ public:
 	/** Check if pawn is falling */
 	ENGINE_API virtual bool CheckFall(const FFindFloorResult& OldFloor, const FHitResult& Hit, const FVector& Delta, const FVector& OldLocation, float remainingTime, float timeTick, int32 Iterations, bool bMustJump);
 	
+	UE_DEPRECATED(5.8, "Movement functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
+	ENGINE_API void RevertMove(const FVector& OldLocation, UPrimitiveComponent* OldBase, const FVector& InOldBaseLocation, const FFindFloorResult& OldFloor, bool bFailMove);
+
 	/** 
 	 *  Revert to previous position OldLocation, return to being based on OldBase.
 	 *  if bFailMove, stop movement and notify controller
 	 */	
-	ENGINE_API void RevertMove(const FVector& OldLocation, UPrimitiveComponent* OldBase, const FVector& InOldBaseLocation, const FFindFloorResult& OldFloor, bool bFailMove);
+	ENGINE_API void RevertMove(const FVector& OldLocation, FMovementBaseInterfaceData* OldMovementBaseInterfaceData, const FVector& InOldBaseLocation, const FFindFloorResult& OldFloor, bool bFailMove);
 
 	/** Perform rotation over deltaTime */
 	ENGINE_API virtual void PhysicsRotation(float DeltaTime);
@@ -2379,29 +2407,43 @@ protected:
 	 */
 	ENGINE_API virtual void CallServerMovePacked(const FSavedMove_Character* NewMove, const FSavedMove_Character* PendingMove, const FSavedMove_Character* OldMove);
 
+	UE_DEPRECATED(5.8, "Movement functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
+	ENGINE_API virtual void ServerMoveHandleClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& RelativeClientLocation, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode);
+	
 	/**
 	 * Have the server check if the client is outside an error tolerance, and queue a client adjustment if so.
 	 * If either GetPredictionData_Server_Character()->bForceClientUpdate or ServerCheckClientError() are true, the client adjustment will be sent.
 	 * RelativeClientLocation will be a relative location if MovementBaseUtility::UseRelativePosition(ClientMovementBase) is true, or a world location if false.
 	 * @see ServerCheckClientError()
 	 */
-	ENGINE_API virtual void ServerMoveHandleClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& RelativeClientLocation, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode);
+	ENGINE_API virtual void ServerMoveHandleClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& RelativeClientLocation, FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode);
+
+
+	UE_DEPRECATED(5.8, "Movement functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
+	ENGINE_API virtual bool ServerCheckClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode);
 
 	/**
 	 * Check for Server-Client disagreement in position or other movement state important enough to trigger a client correction.
 	 * @see ServerMoveHandleClientError()
 	 */
-	ENGINE_API virtual bool ServerCheckClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode);
+	ENGINE_API virtual bool ServerCheckClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode);
+
+	
+	UE_DEPRECATED(5.8, "Movement functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
+	ENGINE_API virtual bool ServerExceedsAllowablePositionError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode);
 
 	/**
 	 * Check position error within ServerCheckClientError(). Set bNetworkLargeClientCorrection to true if the correction should be prioritized (delayed less in SendClientAdjustment).
 	 */
-	ENGINE_API virtual bool ServerExceedsAllowablePositionError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode);
+	ENGINE_API virtual bool ServerExceedsAllowablePositionError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode);
+
+	UE_DEPRECATED(5.8, "Movement functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
+	ENGINE_API virtual bool ServerShouldUseAuthoritativePosition(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode);
 
 	/**
 	 * If ServerCheckClientError() does not find an error, this determines if the server should also copy the client's movement params rather than keep the server sim result.
 	 */
-	ENGINE_API virtual bool ServerShouldUseAuthoritativePosition(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode);
+	ENGINE_API virtual bool ServerShouldUseAuthoritativePosition(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode);
 
 	/* Process a move at the given time stamp, given the compressed flags representing various events that occurred (ie jump). */
 	ENGINE_API virtual void MoveAutonomous( float ClientTimeStamp, float DeltaTime, uint8 CompressedFlags, const FVector& NewAccel);
@@ -2518,17 +2560,29 @@ public:
 	/* If no client adjustment is needed after processing received ServerMove(), ack the good move so client can remove it from SavedMoves */
 	ENGINE_API virtual void ClientAckGoodMove_Implementation(float TimeStamp);
 
-	/* Replicate position correction to client, associated with a timestamped servermove.  Client will replay subsequent moves after applying adjustment. */
+	UE_DEPRECATED(5.8, "Movement functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
 	ENGINE_API virtual void ClientAdjustPosition_Implementation(float TimeStamp, FVector NewLoc, FVector NewVel, UPrimitiveComponent* NewBase, FName NewBaseBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode, TOptional<FRotator> OptionalRotation = TOptional<FRotator>());
+	
+	/* Replicate position correction to client, associated with a timestamped servermove.  Client will replay subsequent moves after applying adjustment. */
+	ENGINE_API virtual void ClientAdjustPosition_Implementation(float TimeStamp, FVector NewLoc, FVector NewVel, FMovementBaseInterfaceData* NewMovementBaseInterfaceData, FName NewBaseBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode, TOptional<FRotator> OptionalRotation = TOptional<FRotator>());
 
-	/* Bandwidth saving version, when velocity is zeroed */
+	UE_DEPRECATED(5.8, "Movement functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
 	ENGINE_API virtual void ClientVeryShortAdjustPosition_Implementation(float TimeStamp, FVector NewLoc, UPrimitiveComponent* NewBase, FName NewBaseBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode);
 
-	/* Replicate position correction to client when using root motion for movement. (animation root motion specific) */
+	/* Bandwidth saving version, when velocity is zeroed */
+	ENGINE_API virtual void ClientVeryShortAdjustPosition_Implementation(float TimeStamp, FVector NewLoc, FMovementBaseInterfaceData* NewMovementBaseInterfaceData, FName NewBaseBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode);
+
+	UE_DEPRECATED(5.8, "Movement functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
 	ENGINE_API virtual void ClientAdjustRootMotionPosition_Implementation(float TimeStamp, float ServerMontageTrackPosition, FVector ServerLoc, FVector_NetQuantizeNormal ServerRotation, float ServerVelZ, UPrimitiveComponent* ServerBase, FName ServerBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode);
 
-	/* Replicate root motion source correction to client when using root motion for movement. */
+	/* Replicate position correction to client when using root motion for movement. (animation root motion specific) */
+	ENGINE_API virtual void ClientAdjustRootMotionPosition_Implementation(float TimeStamp, float ServerMontageTrackPosition, FVector ServerLoc, FVector_NetQuantizeNormal ServerRotation, float ServerVelZ, FMovementBaseInterfaceData* ServerMovementBaseInterfaceData, FName ServerBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode);
+
+	UE_DEPRECATED(5.8, "Movement functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
 	ENGINE_API virtual void ClientAdjustRootMotionSourcePosition_Implementation(float TimeStamp, FRootMotionSourceGroup ServerRootMotion, bool bHasAnimRootMotion, float ServerMontageTrackPosition, FVector ServerLoc, FVector_NetQuantizeNormal ServerRotation, float ServerVelZ, UPrimitiveComponent* ServerBase, FName ServerBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode);
+	
+	/* Replicate root motion source correction to client when using root motion for movement. */
+	ENGINE_API virtual void ClientAdjustRootMotionSourcePosition_Implementation(float TimeStamp, FRootMotionSourceGroup ServerRootMotion, bool bHasAnimRootMotion, float ServerMontageTrackPosition, FVector ServerLoc, FVector_NetQuantizeNormal ServerRotation, float ServerVelZ, FMovementBaseInterfaceData* ServerMovementBaseInterfaceData, FName ServerBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode);
 
 	/**
 	 * Handle movement data after it's unpacked from the ServerMovePacked_ServerReceive() call.
@@ -2624,8 +2678,11 @@ public:
 
 protected:
 
-	/** Event notification when client receives correction data from the server, before applying the data. Base implementation logs relevant data and draws debug info if "p.NetShowCorrections" is not equal to 0. */
+	UE_DEPRECATED(5.8, "Movement functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
 	ENGINE_API virtual void OnClientCorrectionReceived(class FNetworkPredictionData_Client_Character& ClientData, float TimeStamp, FVector NewLocation, FVector NewVelocity, UPrimitiveComponent* NewBase, FName NewBaseBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode, FVector ServerGravityDirection);
+
+	/** Event notification when client receives correction data from the server, before applying the data. Base implementation logs relevant data and draws debug info if "p.NetShowCorrections" is not equal to 0. */
+	ENGINE_API virtual void OnClientCorrectionReceived(class FNetworkPredictionData_Client_Character& ClientData, float TimeStamp, FVector NewLocation, FVector NewVelocity, FMovementBaseInterfaceData* NewMovementBaseInterfaceData, FName NewBaseBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode, FVector ServerGravityDirection);
 
 	/**
 	 * Set custom struct used for client to server move RPC serialization.
@@ -2960,7 +3017,9 @@ public:
 	FQuat StartBaseRotation;	// rotation of the base component (or bone), only saved if it can move.
 	float StartCapsuleRadius;
 	float StartCapsuleHalfHeight;
+	UE_DEPRECATED(5.8, "This property has been deprecated. Please use StartMovementBaseInterfaceData instead.")
 	TWeakObjectPtr<UPrimitiveComponent> StartBase;
+	FMovementBaseInterfaceData StartMovementBaseInterfaceData;
 	FName StartBoneName;
 	uint32 StartActorOverlapCounter;
 	uint32 StartComponentOverlapCounter;
@@ -2976,7 +3035,9 @@ public:
 	FVector SavedRelativeLocation;
 	FVector SavedRelativeAcceleration;
 	FRotator SavedControlRotation;
+	UE_DEPRECATED(5.8, "This property has been deprecated. Please use EndMovementBaseInterfaceData instead.")
 	TWeakObjectPtr<UPrimitiveComponent> EndBase;
+	FMovementBaseInterfaceData EndMovementBaseInterfaceData;
 	FName EndBoneName;
 	uint32 EndActorOverlapCounter;
 	uint32 EndComponentOverlapCounter;

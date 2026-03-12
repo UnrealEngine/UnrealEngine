@@ -103,6 +103,7 @@ public:
 		OldMove
 	};
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FCharacterNetworkMoveData()
 		: NetworkMoveType(ENetworkMoveType::NewMove)
 		, TimeStamp(0.f)
@@ -112,12 +113,18 @@ public:
 		, CompressedMoveFlags(0)
 		, MovementMode(0)
 		, MovementBase(nullptr)
+		, MovementBasePhysicsObjectOwner(nullptr)
 		, MovementBaseBoneName(NAME_None)
 	{
 	}
 	
 	virtual ~FCharacterNetworkMoveData() = default;
-
+	FCharacterNetworkMoveData(const FCharacterNetworkMoveData&) = default;
+	FCharacterNetworkMoveData(FCharacterNetworkMoveData&&) = default;
+	FCharacterNetworkMoveData& operator=(const FCharacterNetworkMoveData&) = default;
+	FCharacterNetworkMoveData& operator=(FCharacterNetworkMoveData&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	/**
 	 * Given a FSavedMove_Character from UCharacterMovementComponent, fill in data in this struct with relevant movement data.
 	 * Note that the instance of the FSavedMove_Character is likely a custom struct of a derived struct of your own, if you have added your own saved move data.
@@ -145,7 +152,11 @@ public:
 	uint8 CompressedMoveFlags;
 
 	uint8 MovementMode;
+
+	UE_DEPRECATED(5.8, "This property has been deprecated. Please use MovementBasePhysicsObjectOwner instead and use that to create a FMovementBaseInterfaceData. See UCharacterMovementComponent::ServerMove_PerformMovement for an example of this.")
 	class UPrimitiveComponent* MovementBase;
+
+	TObjectPtr<UObject> MovementBasePhysicsObjectOwner;
 	FName MovementBaseBoneName;
 };
 
@@ -250,6 +261,7 @@ struct FClientAdjustment
 {
 public:
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FClientAdjustment()
 		: TimeStamp(0.f)
 		, DeltaTime(0.f)
@@ -258,6 +270,7 @@ public:
 		, NewRot(ForceInitToZero)
 		, GravityDirection(FVector::DownVector)
 		, NewBase(NULL)
+		, NewMovementBasePhysicsObjectOwner(nullptr)
 		, NewBaseBoneName(NAME_None)
 		, bAckGoodMove(false)
 		, bBaseRelativePosition(false)
@@ -266,6 +279,14 @@ public:
 	{
 	}
 
+	~FClientAdjustment() = default;
+	FClientAdjustment(const FClientAdjustment&) = default;
+	FClientAdjustment(FClientAdjustment&&) = default;
+	FClientAdjustment& operator=(const FClientAdjustment&) = default;
+	FClientAdjustment& operator=(FClientAdjustment&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	
 	float TimeStamp;
 	float DeltaTime;
 	FVector NewLoc; // Note: if bBaseRelativePosition is set, this is a relative location to the Movement base.
@@ -274,10 +295,14 @@ public:
 	FVector GravityDirection;
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+	UE_DEPRECATED(5.8, "This property has been deprecated. Please use NewMovementBasePhysicsObjectOwner instead and use that to create a FMovementBaseInterfaceData. See UCharacterMovementComponent::ClientHandleMoveResponse for an example of this.")
 	TObjectPtr<UPrimitiveComponent> NewBase;
 #else
+	UE_DEPRECATED(5.8, "This property has been deprecated. Please use NewMovementBasePhysicsObjectOwner instead and use that to create a FMovementBaseInterfaceData. See UCharacterMovementComponent::ClientHandleMoveResponse for an example of this.")
 	UPrimitiveComponent* NewBase;
 #endif
+	
+	TObjectPtr<UObject> NewMovementBasePhysicsObjectOwner;
 	FName NewBaseBoneName;
 	bool bAckGoodMove;
 	bool bBaseRelativePosition;
@@ -294,7 +319,10 @@ public:
 			Archive << NewVel;
 			Archive << NewRot;
 			Archive << GravityDirection;
-			Archive << NewBase;
+			Archive << NewMovementBasePhysicsObjectOwner;
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			NewBase = Cast<UPrimitiveComponent>(NewMovementBasePhysicsObjectOwner.Get());
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Archive << NewBaseBoneName;
 			Archive.SerializeBits(&bAckGoodMove, 1);
 			Archive.SerializeBits(&bBaseRelativePosition, 1);
