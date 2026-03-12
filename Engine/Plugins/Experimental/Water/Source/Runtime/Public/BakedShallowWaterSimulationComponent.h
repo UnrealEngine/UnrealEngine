@@ -216,7 +216,10 @@ class UShallowWaterSimulationDataSparse : public UShallowWaterSimulationDataBase
 	GENERATED_BODY()
 
 public:
-		
+
+	/** Block size for sparse storage (16x16 cells per block) */
+	static constexpr int32 BlockSize = 16;
+
 	/** Raw grid data */
 	UPROPERTY()
 	TArray<uint16> BlockValues;
@@ -297,7 +300,6 @@ public:
 		}}
 	}
 private:
-	static constexpr int32 BlockSize = 16;
 	static constexpr int32 DataSizeInBytes = 4;
 	static constexpr int32 BlockSizeInBytes = BlockSize * BlockSize * 4;
 };
