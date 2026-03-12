@@ -1422,6 +1422,12 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 
 	ViewFamily.DebugDPIScale = GetDPIScale();
 
+	// Setup final resolution multiplier used by system relying on the final pixel size. Only used by the high resolution screenshot
+	if (GIsHighResScreenshot)
+	{
+		ViewFamily.FinalResolutionScale = GetHighResScreenshotConfig().ResolutionMultiplier;
+	}
+
 #if WITH_EDITOR
 	if (GIsEditor && ViewFamily.SupportsScreenPercentage())
 	{

@@ -2491,6 +2491,11 @@ public:
 	/** DPI scale to be used for debugging font. */
 	float DebugDPIScale = 1.0f;
 
+	/** Scale between the current rendering resolution and the final output resolution.
+	 *  Used e.g. by high-res tiled screenshot capture where individual tiles are rendered
+	 *  at a smaller resolution and composited into a larger final image */
+	float FinalResolutionScale = 1.0f;
+
 	/** Editor setting to allow designers to override the automatic expose. 0:Automatic, following indices: -4 .. +4 */
 	FExposureSettings ExposureSettings;
 

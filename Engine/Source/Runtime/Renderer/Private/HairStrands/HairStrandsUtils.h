@@ -19,7 +19,8 @@ FMinHairRadiusAtDepth1 ComputeMinStrandRadiusAtDepth1(
 	const float FOV,
 	const uint32 SampleCount,
 	const float OverrideStrandHairRasterizationScale,
-	const float OrthoWidth = 0.0f);
+	const float OrthoWidth = 0.0f,
+	const float FinalResolutionScale = 1.0f);
 
 FIntRect ComputeProjectedScreenRect(const FBox& B, const FViewInfo& View);
 

@@ -125,14 +125,12 @@ FMinHairRadiusAtDepth1 ComputeMinStrandRadiusAtDepth1(
 	const float FOV,
 	const uint32 SampleCount,
 	const float OverrideStrandHairRasterizationScale,
-	const float OrthoWidth)
+	const float OrthoWidth,
+	const float FinalResolutionScale)
 {
-	FIntPoint Resolution = InResolution;
-	if (GIsHighResScreenshot)
-	{
-		Resolution.X = GScreenshotResolutionX;
-		Resolution.Y = GScreenshotResolutionY;
-	}
+	FIntPoint Resolution;
+	Resolution.X = FMath::CeilToInt32(InResolution.X * FinalResolutionScale);
+	Resolution.Y = FMath::CeilToInt32(InResolution.Y * FinalResolutionScale);
 
 	auto InternalMinRadiusAtDepth1 = [Resolution, FOV, SampleCount, OrthoWidth](float RasterizationScale)
 	{

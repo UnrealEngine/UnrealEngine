@@ -4905,6 +4905,12 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 		}
 	}
 
+	// Setup final resolution multiplier used by system relying on the final pixel size. Only used by the high resolution screenshot
+	if (GIsHighResScreenshot)
+	{
+		ViewFamily.FinalResolutionScale = GetHighResScreenshotConfig().ResolutionMultiplier;
+	}
+
 	FSceneView* View = nullptr;
 
 	// Stereo rendering
