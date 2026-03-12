@@ -23,6 +23,7 @@
 #include "ParameterCollection.h"
 #include "RenderUtils.h"
 #include "ShaderCore.h"
+#include "ShaderCompiler.h"
 
 #if WITH_EDITOR
 
@@ -574,7 +575,15 @@ struct FEntryPointCodeGen
 		if ((ExternArg->GetInfo().Flags & MIR::EExternFlags::ZeroDifferentials) != MIR::EExternFlags::None)
 		{
 			check(ExternDifferential->Type.IsPrimitive());
-			Printer << ExternDifferential->Type << TEXT("(0)");
+			if (ExternDifferential->Type.IsDouble())
+			{
+				// Example: WSPromote((MaterialFloat3)0)
+				Printer << TEXT("WSPromote((") << ExternDifferential->Type.GetPrimitive().ToScalarKind(MIR::EScalarKind::Float) << TEXT(")0)");
+			}
+			else
+			{
+				Printer << TEXT('(') << ExternDifferential->Type << TEXT(")0");
+			}
 			return;
 		}
 
@@ -586,12 +595,12 @@ struct FEntryPointCodeGen
 
 	void LowerTextureUniform(const MIR::FTextureUniform* TextureUniform)
 	{
-		Printer << TEXTVIEW("Material.") << LowerTextureMaterialType(TextureUniform->Texture->GetMaterialType(), true) << TEXTVIEW("_") << TextureUniform->Analysis_UniformIndex;
+		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureMaterialType(TextureUniform->Texture->GetMaterialType(), true) << TEXTVIEW("_") << TextureUniform->Analysis_UniformIndex;
 	}
 
 	void LowerVirtualTextureUniform(const MIR::FVirtualTextureUniform* VirtualTextureUniform)
 	{
-		Printer << TEXTVIEW("Material.") << LowerTextureMaterialType(MCT_TextureVirtual, true) << TEXTVIEW("_") << VirtualTextureUniform->Analysis_UniformIndex;
+		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureMaterialType(MCT_TextureVirtual, true) << TEXTVIEW("_") << VirtualTextureUniform->Analysis_UniformIndex;
 	}
 
 	void EmitPreshaderBufferReadDoubleVector(uint32 GlobalComponentOffset, int32 SourceComponents, int32 UsedComponents)
@@ -602,6 +611,7 @@ struct FEntryPointCodeGen
 
 		// Index of the float4 slot.
 		const uint32 BufferSlotIndex = GlobalComponentOffset / 4;
+		const TCHAR* UBName = GetMaterialUBName();
 
 		if (UsedComponents == 1)
 		{
@@ -619,40 +629,40 @@ struct FEntryPointCodeGen
 		{
 		case 1:
 			// Emit two individual components
-			Printer << TEXTVIEW("(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].") << Components[GlobalComponentOffset % 4];
-			Printer << TEXTVIEW(", Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].") << Components[GlobalComponentOffset % 4 + 1] << TEXTVIEW("))");
+			Printer << TEXTVIEW("(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].") << Components[GlobalComponentOffset % 4];
+			Printer << TEXTVIEW(", ") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].") << Components[GlobalComponentOffset % 4 + 1] << TEXTVIEW("))");
 			break;
 		case 2:
 			// Emit XY and ZW, or just X and Z
-			Printer << TEXTVIEW("(Material.PreshaderBuffer[") << BufferSlotIndex << (UsedComponents == 2 ? TEXTVIEW("].xy") : TEXTVIEW("].x"));
-			Printer << TEXTVIEW(", Material.PreshaderBuffer[") << BufferSlotIndex << (UsedComponents == 2 ? TEXTVIEW("].zw))") : TEXTVIEW("].z))"));
+			Printer << TEXTVIEW("(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << (UsedComponents == 2 ? TEXTVIEW("].xy") : TEXTVIEW("].x"));
+			Printer << TEXTVIEW(", ") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << (UsedComponents == 2 ? TEXTVIEW("].zw))") : TEXTVIEW("].z))"));
 			break;
 		case 3:
 			if (UsedComponents == 3)
 			{
 				// Emit XYZ and float3(W, XY)
-				Printer << TEXTVIEW("(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].xyz");
-				Printer << TEXTVIEW(", float3(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].w");
-				Printer << TEXTVIEW(", Material.PreshaderBuffer[") << BufferSlotIndex + 1 << TEXTVIEW("].xy)))");
+				Printer << TEXTVIEW("(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].xyz");
+				Printer << TEXTVIEW(", float3(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].w");
+				Printer << TEXTVIEW(", ") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex + 1 << TEXTVIEW("].xy)))");
 			}
 			else if (UsedComponents == 2)
 			{
 				// Emit XY and float2(W, X)
-				Printer << TEXTVIEW("(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].xy");
-				Printer << TEXTVIEW(", float2(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].w");
-				Printer << TEXTVIEW(", Material.PreshaderBuffer[") << BufferSlotIndex + 1 << TEXTVIEW("].x)))");
+				Printer << TEXTVIEW("(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].xy");
+				Printer << TEXTVIEW(", float2(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].w");
+				Printer << TEXTVIEW(", ") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex + 1 << TEXTVIEW("].x)))");
 			}
 			else
 			{
 				// Emit X and W
-				Printer << TEXTVIEW("(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].x");
-				Printer << TEXTVIEW(", Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].w))");
+				Printer << TEXTVIEW("(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].x");
+				Printer << TEXTVIEW(", ") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].w))");
 			}
 			break;
 		case 4:
 			// Emit used components
-			Printer << TEXTVIEW("(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].") << ComponentSubsets[UsedComponents - 1];
-			Printer << TEXTVIEW(", Material.PreshaderBuffer[") << BufferSlotIndex + 1 << TEXTVIEW("].") << ComponentSubsets[UsedComponents - 1] << TEXTVIEW("))");
+			Printer << TEXTVIEW("(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].") << ComponentSubsets[UsedComponents - 1];
+			Printer << TEXTVIEW(", ") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex + 1 << TEXTVIEW("].") << ComponentSubsets[UsedComponents - 1] << TEXTVIEW("))");
 			break;
 		}
 	}
@@ -672,7 +682,7 @@ struct FEntryPointCodeGen
 			Printer << TEXTVIEW("asint(");
 		}
 
-		Printer << TEXTVIEW("Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("]");
+		Printer << GetMaterialUBName() << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("]");
 
 		if (NumComponents < 4)
 		{
@@ -1487,16 +1497,16 @@ struct FEntryPointCodeGen
 			// The wrap/clamp/mirror operation is handled in the shader explicitly.
 			// This generates: GetMaterialSharedSampler(Material.VirtualTexturePhysical_<VirtualTextureIndex>Sampler, <SharedSamplerName>)
 			FStringView SharedSamplerName = TextureRead->bUseAnisoSampler ? TEXTVIEW("View.SharedBilinearAnisoClampedSampler") : TEXTVIEW("View.SharedBilinearClampedSampler");
-			Printer << TEXTVIEW("GetMaterialSharedSampler(Material.VirtualTexturePhysical_") << VirtualTextureIndex << TEXTVIEW("Sampler, ") << SharedSamplerName << TEXTVIEW(")");
+			Printer << TEXTVIEW("GetMaterialSharedSampler(") << GetMaterialUBName() << TEXTVIEW(".VirtualTexturePhysical_") << VirtualTextureIndex << TEXTVIEW("Sampler, ") << SharedSamplerName << TEXTVIEW(")");
 		}
 		else
 		{
-			Printer << TEXTVIEW("Material.VirtualTexturePhysical_") << VirtualTextureIndex << TEXTVIEW("Sampler");
+			Printer << GetMaterialUBName() << TEXTVIEW(".VirtualTexturePhysical_") << VirtualTextureIndex << TEXTVIEW("Sampler");
 		}
 
 		Printer << ListSeparator << LowerValue(TextureRead->VTPageTable)
 			<< ListSeparator << VTPageTableResult->VTPageTableIndex
-			<< ListSeparator << TEXTVIEW("VTUniform_Unpack(") << TEXTVIEW("Material.VTPackedUniform[") << VirtualTextureIndex << TEXTVIEW("]") << TEXTVIEW(")")
+			<< ListSeparator << TEXTVIEW("VTUniform_Unpack(") << GetMaterialUBName() << TEXTVIEW(".VTPackedUniform[") << VirtualTextureIndex << TEXTVIEW("]") << TEXTVIEW(")")
 			<< EndArgs;
 	}
 
@@ -1806,6 +1816,12 @@ struct FEntryPointCodeGen
 		Printer << TEXT('_') << ParamIndex;
 	}
 	
+	// Returns the name of the material uniform buffer for the current stage.
+	const TCHAR* GetMaterialUBName() const
+	{
+		return CurrentStage == MIR::Stage_Vertex ? TEXT("__Material_UB_VS__") : TEXT("__Material_UB__");
+	}
+
 	void LowerSubstrateDefaultSlab(const MIR::FSubstrateDefaultSlab* SubstrateParameter)
 	{
 		Printer << TEXTVIEW("GetInitialisedSubstrateData()");
@@ -2256,43 +2272,58 @@ static void GenerateCustomFunctionsHLSL(const FMaterialIRModule* Module, TMap<FS
 			Printer << TEXTVIEW("#include \"") << Include << TEXT('\"') << NewLine;
 		}
 
-		// Write the custom function signature, for example "C5_MyCustomNode".
-		// - 'C' is only a "namespace" for custom functions
-		// - '5' is a unique id used to disambiguate distinct custom functions with the same name.
-		Printer << Function->ReturnType << TEXTVIEW(" C") << Function->UniqueId << TEXT('_') << Function->Name << BeginArgs << TEXT("FMaterialPixelParameters Parameters");
-			
-		// Write the parameter declarations
-		for (uint16 i = 0; i < Function->NumParameters; ++i)
+		// Emit one overload per stage so that the correct Parameters type (FMaterialVertexParameters vs
+		// FMaterialPixelParameters) is used. When a function is called from multiple stages, HLSL overload
+		// resolution at the call site picks the right overload based on the type of 'Parameters' in scope.
+		const MIR::EStage Stages[] = { MIR::Stage_Vertex, MIR::Stage_Pixel }; // Compute still uses FMaterialPixelParameters
+		for (int StageIndex = 0; StageIndex < UE_ARRAY_COUNT(Stages); ++StageIndex)
 		{
-			Printer << TEXTVIEW(", ");
+			MIR::EStage Stage = Stages[StageIndex];
+			if (!MIR::IsStageInMask(Stage, Function->Analysis_CallStageMask))
+			{
+				continue;
+			}
 
-			// Print the io keyword
-			Printer << (i < Function->NumInputOnlyParams ? TEXTVIEW("")
-			: i < Function->NumInputAndOutputParams ? TEXTVIEW("inout ")
-			: TEXTVIEW("out "));
+			// Write the custom function signature, for example "C5_MyCustomNode".
+			// - 'C' is only a "namespace" for custom functions
+			// - '5' is a unique id used to disambiguate distinct custom functions with the same name.
+			Printer << Function->ReturnType << TEXTVIEW(" C") << Function->UniqueId << TEXT('_') << Function->Name << BeginArgs;
+			Printer << (Stage == MIR::Stage_Vertex ? TEXTVIEW("FMaterialVertexParameters") : TEXTVIEW("FMaterialPixelParameters"));
+			Printer << TEXTVIEW(" Parameters");
 
-			// Type and name
-			Printer << Function->Parameters[i].Type << TEXT(' ') << *Function->Parameters[i].Name.ToString();
+			// Write the parameter declarations
+			for (uint16 i = 0; i < Function->NumParameters; ++i)
+			{
+				Printer << TEXTVIEW(", ");
+
+				// Print the io keyword
+				Printer << (i < Function->NumInputOnlyParams ? TEXTVIEW("")
+				: i < Function->NumInputAndOutputParams ? TEXTVIEW("inout ")
+				: TEXTVIEW("out "));
+
+				// Type and name
+				Printer << Function->Parameters[i].Type << TEXT(' ') << *Function->Parameters[i].Name.ToString();
+			}
+
+			Printer << EndArgs << OpenBlock;
+
+			// If the function does not contain a "return" keyword, add one.
+			bool bContainsReturn = Function->Code.Contains(TEXT("return"));
+			if (!bContainsReturn)
+			{
+				Printer << TEXTVIEW("return") << NewLine;
+			}
+
+			// Write the function code
+			Printer << Function->Code << NewLine;
+
+			if (!bContainsReturn)
+			{
+				Printer << TEXT(';');
+			}
+
+			Printer << NewLine << CloseBlock << NewLine << NewLine;
 		}
-
-		Printer << EndArgs << OpenBlock;
-			
-		// If the function does not contain a "return" keyword, add one.
-		bool bContainsReturn = Function->Code.Contains(TEXT("return"));
-		if (!bContainsReturn)
-		{
-			Printer << TEXTVIEW("return") << NewLine;
-		}
-			
-		// Write the function code
-		Printer << Function->Code << NewLine;
-
-		if (!bContainsReturn)
-		{
-			Printer << TEXT(';');
-		}
-
-		Printer << NewLine << CloseBlock << NewLine << NewLine;
 	}
 
 	OutParameters.Add(TEXT("custom_functions"), MoveTemp(Printer.Buffer));
@@ -2367,12 +2398,36 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 	// user_scene_texture_remap
 	OutParameters.Add(TEXT("user_scene_texture_remap"), UE::MaterialTranslatorUtils::GenerateUserSceneTextureRemapHLSLDefines(Module->GetCompilationOutput()));
 	
-	if (Substrate::IsSubstrateEnabled())
 	{
-		// No one else write to uniform_material_expressions so no need to search before append.
-		OutParameters.Add(TEXT("uniform_material_expressions"), SubstrateData.TreeHLSL);
-		// SUBSTRATE_TODO also add in there DescriptionStringCommentForDebug
-	}  
+		FString UniformMaterialExpressions = TEXT("#define __Material_UB__ Material" HLSL_LINE_TERMINATOR);
+		if (UseMaterialVSUniformBuffer())
+		{
+			UniformMaterialExpressions += TEXT(
+				"#if (VERTEXSHADER || MESHSHADER || (SHADER_USES_ONLY_VERTEX_DATA && SHADER_SUPPORTS_MATERIAL_VS_UB))" HLSL_LINE_TERMINATOR
+				"#define __Material_UB_VS__ MaterialVS" HLSL_LINE_TERMINATOR
+				"#define USE_MATERIAL_VS_UB 1" HLSL_LINE_TERMINATOR
+				"#else" HLSL_LINE_TERMINATOR
+				"#define __Material_UB_VS__ Material" HLSL_LINE_TERMINATOR
+				"#define USE_MATERIAL_VS_UB 0" HLSL_LINE_TERMINATOR
+				"#endif" HLSL_LINE_TERMINATOR);
+		}
+		else
+		{
+			// When we want to compile a Nanite compute shader which is also calling SF_Vertex level 
+			// functions, we actually remap __Material_UB_VS__ to the generic Material UB. 
+			// Since the indices are the same for VS-accessed uniforms, we only need to replace the UB name
+			UniformMaterialExpressions += TEXT("#define __Material_UB_VS__ Material" HLSL_LINE_TERMINATOR);
+			UniformMaterialExpressions += TEXT("#define USE_MATERIAL_VS_UB 0" HLSL_LINE_TERMINATOR);
+		}
+
+		if (Substrate::IsSubstrateEnabled())
+		{
+			UniformMaterialExpressions += SubstrateData.TreeHLSL;
+			// SUBSTRATE_TODO also add in there DescriptionStringCommentForDebug
+		}
+
+		OutParameters.Add(TEXT("uniform_material_expressions"), MoveTemp(UniformMaterialExpressions));
+	}
 }
 
 static const TCHAR* GetShadingModelParameterName(EMaterialShadingModel InModel)
@@ -2625,13 +2680,14 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const FMater
 	for (int32 VTStackIndex = 0; VTStackIndex < CompilationOutput.UniformExpressionSet.GetVTStacks().Num(); ++VTStackIndex)
 	{
 		const FMaterialVirtualTextureStack& VTStack = CompilationOutput.UniformExpressionSet.GetVTStack(VTStackIndex);
+		const TCHAR* UniformUBName = (VTStack.ShaderFrequencyMask & (1ULL << ((uint64)SF_Vertex))) ? TEXT("__Material_UB_VS__") : TEXT("__Material_UB__");
 
 		// Setup page table defines to map each VT stack to either 1 or 2 page table textures, depending on how many layers it uses
-		FString PageTableValue = FString::Printf(TEXT("Material.VirtualTexturePageTable0_%d"), VTStackIndex);
+		FString PageTableValue = FString::Printf(TEXT("%s.VirtualTexturePageTable0_%d"), UniformUBName, VTStackIndex);
 		OutEnvironment.SetDefine(*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"), VTStackIndex), *PageTableValue);
 
 		// Setup page table uniform defines.
-		FString PageTableUniformValue = FString::Printf(TEXT("Material.VTPackedPageTableUniform[%d*2], Material.VTPackedPageTableUniform[%d*2+1]"), VTStackIndex, VTStackIndex);
+		FString PageTableUniformValue = FString::Printf(TEXT("%s.VTPackedPageTableUniform[%d*2], %s.VTPackedPageTableUniform[%d*2+1]"), UniformUBName, VTStackIndex, UniformUBName, VTStackIndex);
 		OutEnvironment.SetDefine(*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d"), VTStackIndex), *PageTableUniformValue);
 	}
 

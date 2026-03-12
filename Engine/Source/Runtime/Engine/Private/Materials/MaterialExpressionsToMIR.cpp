@@ -2693,11 +2693,9 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 		FValueRef Zero = Em.ConstantZero(MIR::EScalarKind::Float);
 		InputValue = Em.Vector3(Zero, Zero, InputValue);
 	}
-	else
-	{
-		InputValue = Em.CastToVector(InputValue, 3);
-	}
-
+	
+	// Cast the input value to a float3 then make sure it's valid.
+	InputValue = Em.CastToVector(InputValue, 3);
 	if (!InputValue.IsValid())
 	{
 		return InputValue.ToPoison();
@@ -3462,7 +3460,7 @@ static FValueRef EmitActorOrObjectPosition(MIR::FEmitter& Em, EActorOrObjectPosi
 		{
 			if (Printer.Differential != MIR::EExternDifferential::None)
 			{
-				Printer << (bIsAbsolute ? TEXTVIEW("WSPromote(MaterialFloat3(0))") : TEXTVIEW("MaterialFloat3(0)"));
+				Printer << (bIsAbsolute ? TEXTVIEW("WSPromote((MaterialFloat3)0)") : TEXTVIEW("(MaterialFloat3)0"));
 				return;
 			}
 			// Get<Previous><Actor|Object><Translated>WorldPosition(Parameters)
@@ -4565,7 +4563,7 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 	UE_MIR_CHECKPOINT(Em); // Make sure checks above did not fail
 
 	// Declare the HLSL function with the description we generated
-	const MIR::FFunction* Func = Em.FunctionHLSL(FuncDesc);
+	MIR::FFunction* Func = Em.FunctionHLSL(FuncDesc);
 	
 	UE_MIR_CHECKPOINT(Em); // To guarantee a function was succesfully emitted.
 

@@ -175,6 +175,9 @@ public:
 	// Returns the list of material parameter collections used by this material.
 	TConstArrayView<UMaterialParameterCollection*> GetParameterCollections() const { return ParameterCollections; }
 
+	// Adds an HLSL function in the module.
+	void AddFunctionHLSL(const MIR::FFunctionHLSL* Function);
+
 	// Returns the array of HLSL-defined user-functions in the module.
 	TConstArrayView<const MIR::FFunctionHLSL*> GetFunctionHLSLs() const { return FunctionHLSLs; };
 

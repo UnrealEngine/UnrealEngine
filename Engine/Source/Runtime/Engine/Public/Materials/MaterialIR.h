@@ -973,7 +973,7 @@ struct FSetVertexInterpolator : TInstruction<VK_SetVertexInterpolator, 1>
 };
 
 // Kind of user-specified function.
-enum class FFunctionKind
+enum class FFunctionKind : uint8
 {
 	HLSL,
 };
@@ -986,6 +986,10 @@ struct FFunctionParameter
 	
 	// The parameter type.
 	FType Type;
+
+	bool operator==(const FFunctionParameter&) const = default;
+
+	friend uint32 GetTypeHash(const FFunctionParameter& F);
 };
 
 // Maximum number of parameters a user function can have.
@@ -996,6 +1000,9 @@ struct FFunction
 {
 	// The kind of function this is.
 	FFunctionKind Kind;
+
+	// Mask of stages this function is called in.
+	EStageMask Analysis_CallStageMask;
 
 	// This function's name (could be used as identifier).
 	FStringView Name;
@@ -1032,6 +1039,8 @@ struct FFunction
 
 	// Whether this function equals specified (they have the same data).
 	bool Equals(const FFunction* Other) const;
+
+	friend uint32 GetTypeHash(const FFunction& F);
 };
 
 // Describes an HLSL preprocessor define, .e.g "#define MyDefine 123"
@@ -1044,6 +1053,11 @@ struct FFunctionHLSLDefine
 	FStringView Value;
 
 	bool operator==(const FFunctionHLSLDefine& Other) const = default;
+
+	friend uint32 GetTypeHash(const FFunctionHLSLDefine& D)
+	{
+		return HashCombine(GetTypeHash(D.Name), GetTypeHash(D.Value));
+	}
 };
 
 // A user-function defined with user-provided HLSL code.
@@ -1060,13 +1074,15 @@ struct FFunctionHLSL : FFunction
 
 	// Whether this function equals specified (they have the same data).
 	bool Equals(const FFunctionHLSL* Other) const;
+
+	friend uint32 GetTypeHash(const FFunctionHLSL& F);
 };
 
 // A call instruction to a user-function.
 struct FCall : TInstruction<VK_Call, 0>
 {
 	// The user-function to call.
-	const FFunction* Function;
+	FFunction* Function;
 
 	// The arguments to pass to the function parameters.
 	FValue* Arguments[MaxNumFunctionParameters];

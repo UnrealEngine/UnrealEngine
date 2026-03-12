@@ -390,6 +390,23 @@ static void SetVertexInterpolator_Analyze(FMaterialIRValueAnalyzer& Analyzer, MI
 	}
 }
 
+static void Call_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FCall* Call)
+{
+	if (Call->Function->UniqueId == 0)
+	{
+		const MIR::FFunctionHLSL* FunctionHLSL = static_cast<const MIR::FFunctionHLSL*>(Call->Function);
+		Analyzer.Module->AddFunctionHLSL(FunctionHLSL);
+		uint32 UniqueId = Analyzer.Module->GetFunctionHLSLs().Num();
+		check(UniqueId <= UINT16_MAX);
+		Call->Function->UniqueId = UniqueId;
+	}
+}
+
+static void Call_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FCall* Call, MIR::EStage Stage)
+{
+	Call->Function->Analysis_CallStageMask |= MIR::StageToMask(Stage);
+}
+
 static void RecurseMarkPreshaderTemp(MIR::FValue* Value)
 {
 	for (MIR::FValue* Use : Value->GetUses())
@@ -650,6 +667,7 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 		EXPAND_CASE(Extern);
 		EXPAND_CASE(GetVertexInterpolator);
 		EXPAND_CASE(SetVertexInterpolator);
+		EXPAND_CASE(Call);
 		default: break;
 	}
 
@@ -679,6 +697,7 @@ void FMaterialIRValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage St
 		EXPAND_CASE(Extern);
 		EXPAND_CASE(VTPageTableRead);
 		EXPAND_CASE(HardwarePartialDerivative);
+		EXPAND_CASE(Call);
 		default: break;
 	}
 

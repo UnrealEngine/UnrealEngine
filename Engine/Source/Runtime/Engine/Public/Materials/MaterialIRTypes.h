@@ -291,6 +291,8 @@ struct FType
 	bool operator==(FType Other) const;
 	bool operator!=(FType Other) const { return !operator==(Other); }
 
+	friend uint32 GetTypeHash(const FType& T);
+
 private:
 	union
 	{

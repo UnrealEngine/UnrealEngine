@@ -338,6 +338,27 @@ bool FType::operator==(FType Other) const
 	}
 }
 
+uint32 GetTypeHash(const FType& T)
+{
+	uint32 Hash = ::GetTypeHash((uint32)T.Kind);
+	if (T.Kind == ETypeKind::Primitive)
+	{
+		static_assert(sizeof(FPrimitive) == sizeof(uint32));
+		union
+		{
+			FPrimitive Primitive;
+			uint32     Uint;
+		} Test;
+		Test.Primitive = T.Primitive;
+		Hash = HashCombine(Hash,::GetTypeHash(Test.Uint));
+	}
+	else if (T.Kind == ETypeKind::Aggregate)
+	{
+		Hash = HashCombine(Hash, ::GetTypeHash(T.Aggregate));
+	}
+	return Hash;
+}
+
 } // namespace MIR
 
 #endif // #if WITH_EDITOR

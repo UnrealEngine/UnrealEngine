@@ -913,6 +913,11 @@ void FStageSwitch::SetArgs(FValue* PixelStageArg, FValue* OtherStagesArg)
 	}
 }
 
+uint32 GetTypeHash(const FFunctionParameter& F)
+{
+	return HashCombine(GetTypeHash(F.Name), GetTypeHash(F.Type));
+}
+
 bool FFunction::Equals(const FFunction* Other) const
 {
 	return Kind == Other->Kind
@@ -921,7 +926,36 @@ bool FFunction::Equals(const FFunction* Other) const
 		&& NumInputOnlyParams == Other->NumInputOnlyParams
 		&& NumInputAndOutputParams == Other->NumInputAndOutputParams
 		&& NumParameters == Other->NumParameters
-		&& FMemory::Memcmp(Parameters, Other->Parameters, NumParameters * sizeof(FFunctionParameter)) == 0;
+		&& CompareItems(Parameters, Other->Parameters, NumParameters);
+}
+
+uint32 GetTypeHash(const FFunction& F)
+{
+	uint32 Hash = GetTypeHash(F.Name);
+	Hash = HashCombine(Hash, ::GetTypeHash((uint8)F.Kind));
+	Hash = HashCombine(Hash, ::GetTypeHash(F.NumInputOnlyParams));
+	Hash = HashCombine(Hash, ::GetTypeHash(F.NumInputAndOutputParams));
+	Hash = HashCombine(Hash, ::GetTypeHash(F.NumParameters));
+	Hash = HashCombine(Hash, GetTypeHash(F.ReturnType));
+	Hash = HashCombine(Hash, ArrayViewHash(TConstArrayView<FFunctionParameter>{ F.Parameters, F.NumParameters }));
+	return Hash;
+}
+
+bool FFunctionHLSL::Equals(const FFunctionHLSL* Other) const
+{
+	return FFunction::Equals(Other)
+		&& Code == Other->Code
+		&& MIR::ArrayViewEquals(Defines, Other->Defines)
+		&& MIR::ArrayViewEquals(Includes, Other->Includes);
+}
+
+uint32 GetTypeHash(const FFunctionHLSL& F)
+{
+	uint32 Hash = GetTypeHash(static_cast<const FFunction&>(F));
+	Hash = HashCombine(Hash, GetTypeHash(F.Code));
+	Hash = HashCombine(Hash, ArrayViewHash(F.Defines));
+	Hash = HashCombine(Hash, ArrayViewHash(F.Includes));
+	return Hash;
 }
 
 int32 FPrimitiveUniform::Analysis_NumComponents() const

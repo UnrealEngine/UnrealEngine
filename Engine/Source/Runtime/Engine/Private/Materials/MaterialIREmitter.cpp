@@ -2947,13 +2947,6 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 		return Poison();
 	}
 
-	// Branching on material attributes isn't supported yet.
-	if (CommonType.AsAggregate() == MaterialAttributesAggregate::Get())
-	{
-		Error(TEXT("Dynamic branching on MaterialAttributes is not yet supported due to the Normal attribute being evaluated before all other attributes. Branching on any other user defined aggregate is supported."));
-		return Poison();
-	}
-
 	True = Cast(True, CommonType);
 	False = Cast(False, CommonType);
 	if (!True || !False)
@@ -4175,14 +4168,14 @@ FValueRef FEmitter::VertexInterpolator(FValueRef VertexValue)
 	}
 
 	// Create the set/get pair of vertex interpolator instructions
-	FSetVertexInterpolator* SetInstr = EmitNew<FSetVertexInterpolator>(*this, FType::MakeVoid());
-	SetInstr->Arg = VertexValue;
+	FSetVertexInterpolator SetInstrProto = MakePrototype<FSetVertexInterpolator>(FType::MakeVoid());
+	SetInstrProto.Arg = VertexValue;
 
-	FGetVertexInterpolator* GetInstr = EmitNew<FGetVertexInterpolator>(*this, VertexValue->Type);
-	GetInstr->SetSubgraphProperties(EGraphProperties::PixelStageOnly);
-	GetInstr->SetInstr = SetInstr;
+	FGetVertexInterpolator GetInstrProto = MakePrototype<FGetVertexInterpolator>(VertexValue->Type);
+	GetInstrProto.SetSubgraphProperties(EGraphProperties::PixelStageOnly);
+	GetInstrProto.SetInstr = EmitPrototype(*this, SetInstrProto)->As<FSetVertexInterpolator>();
 
-	return GetInstr;
+	return EmitPrototype(*this, GetInstrProto);
 }
 
 static void SetFunctionFromDesc(FFunction& Function, FFunctionKind Kind, const FFunctionDesc& Desc)
@@ -4193,7 +4186,7 @@ static void SetFunctionFromDesc(FFunction& Function, FFunctionKind Kind, const F
 	Function.NumInputAndOutputParams = Desc.NumInputOnlyParams + Desc.NumInputOutputParams;
 	Function.NumParameters = Function.NumInputAndOutputParams + Desc.NumOutputOnlyParams;
 	Function.ReturnType = Desc.ReturnType;
- 
+
 	// Copy over the parameter declarations from the description to the function prototype
 	for (uint32 i = 0; i < Function.NumParameters; ++i)
 	{
@@ -4201,7 +4194,7 @@ static void SetFunctionFromDesc(FFunction& Function, FFunctionKind Kind, const F
 	} 
 }
 
-const FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
+FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
 {
 	check(Desc.GetNumParameters() <= MIR::MaxNumFunctionParameters);
 
@@ -4210,22 +4203,30 @@ const FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
 	Prototype.Code = Desc.Code;
 	Prototype.Defines = Desc.Defines;
 	Prototype.Includes = Desc.Includes;
-	
+
+	// Return existing function if an equivalent one was already emitted.
+	if (FFunctionHLSL* const* Found = FunctionHLSLSet.Find(&Prototype))
+	{
+		return *Found;
+	}
+
 	// Create the new MIR HLSL function instance and set it up
 	FFunctionHLSL* Function = new (FPrivate::Allocate(*this, sizeof(FFunctionHLSL), alignof(FFunctionHLSL))) FFunctionHLSL { Prototype };
 	Function->Name = Module->InternString(Function->Name);
 	Function->Code = Module->InternString(Desc.Code);
 	Function->Defines = MakeArrayCopy(*this, Desc.Defines);
 	Function->Includes = MakeArrayCopy(*this, Desc.Includes);
-	Function->UniqueId = Module->FunctionHLSLs.Num();
 
-	// Add it to the module list
-	Module->FunctionHLSLs.Push(Function);
-
+	FunctionHLSLSet.Add(Function);
 	return Function;
 }
 
-FValueRef FEmitter::Call(const FFunction* Function, TConstArrayView<FValueRef> InputArguments)
+uint32 FEmitter::FFunctionHLSLKeyFuncs::GetKeyHash(const FFunctionHLSL* Key)
+{
+	return GetTypeHash(*Key);
+}
+
+FValueRef FEmitter::Call(FFunction* Function, TConstArrayView<FValueRef> InputArguments)
 {
 	if (!Function)
 	{
@@ -4624,34 +4625,6 @@ FValueRef FEmitter::EmitPrototype_Internal(const FValue& Value)
 bool FEmitter::FValueKeyFuncs::Matches(KeyInitType A, KeyInitType B)
 {
 	return A->Equals(B);
-}
-
-static uint32 HashBytes(const void* InPtr, uint32 Size)
-{
-	check((uintptr_t)InPtr % 4 == 0); // Require the pointer to be 4-byte aligned
-
-	uint32 Hash = 0;
-
-	const uint32* WordPtr = (const uint32*)InPtr;
-	uint32 NumWords = Size / 4;
-	for (uint32 i = 0; i < NumWords; ++i)
-	{
-		Hash = HashCombineFast(Hash, WordPtr[i]);
-	}
-
-	const uint8* EndPtr = (const uint8*)(WordPtr + NumWords);
-
-	uint32 End = 0;
-	switch (Size % 4)
-	{
-		case 3: End |= uint32(EndPtr[2]) << 16; // fallthrough
-		case 2: End |= uint32(EndPtr[1]) << 8;  // fallthrough
-		case 1: End |= uint32(EndPtr[0]);       // fallthrough
-			Hash = HashCombineFast(Hash, End);
-		default: break;
-	}
-
-	return Hash;
 }
 
 uint32 FEmitter::FValueKeyFuncs::GetKeyHash(KeyInitType Key)

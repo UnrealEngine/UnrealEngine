@@ -116,6 +116,11 @@ int32 FMaterialIRModule::FindOrAddParameterCollection(UMaterialParameterCollecti
 	return CollectionIndex;
 }
 
+void FMaterialIRModule::AddFunctionHLSL(const MIR::FFunctionHLSL* Function)
+{
+	FunctionHLSLs.Add(Function);
+}
+
 void FMaterialIRModule::AddShadingModel(EMaterialShadingModel InShadingModel)
 {
 	ShadingModelsFromCompilation.AddShadingModel(InShadingModel);
@@ -125,5 +130,6 @@ bool FMaterialIRModule::IsMaterialPropertyUsed(EMaterialProperty InProperty) con
 {
 	return PropertyValues[InProperty] && !PropertyValues[InProperty]->EqualsConstant(FMaterialAttributeDefinitionMap::GetDefaultValue(InProperty));
 }
+
 
 #endif // #if WITH_EDITOR

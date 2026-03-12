@@ -748,11 +748,11 @@ public:
 
 	// Defines a user-specified HLSL function to embed in the generated HLSL when generated IR Module is translated to HLSL.
 	// This will create a local function with the specified description. You can issue calls to the returned functions using the Call() API.
-	const FFunction* FunctionHLSL(const FFunctionHLSLDesc& Desc);
+	FFunction* FunctionHLSL(const FFunctionHLSLDesc& Desc);
 
 	// Emits a call to a specified user function using specified input arguments.
 	// Note that the InputArguments must provide an argument for *all* function input parameters (that is including the input-output ones).
-	FValueRef Call(const FFunction* Function, TConstArrayView<FValueRef> InputArguments);
+	FValueRef Call(FFunction* Function, TConstArrayView<FValueRef> InputArguments);
 
 	// Emits an instruction that retrieves the output parameter value from a function call.
 	FValueRef CallParameterOutput(FValueRef Call, uint32 ParameterIndex);
@@ -950,6 +950,16 @@ private:
 	// values, explointing the strict SSA data-flow paradigm of MIR to efficiently reuse
 	// calculations.
 	TSet<FValue*, FValueKeyFuncs> ValueSet{};
+
+	// Key funcs for deduplicating HLSL functions by content.
+	struct FFunctionHLSLKeyFuncs : DefaultKeyFuncs<const FFunctionHLSL*>
+	{
+		static bool Matches(const FFunctionHLSL* A, const FFunctionHLSL* B) { return A->Equals(B); }
+		static uint32 GetKeyHash(const FFunctionHLSL* Key);
+	};
+
+	// The set of unique HLSL functions emitted so far, used to deduplicate identical function definitions.
+	TSet<FFunctionHLSL*, FFunctionHLSLKeyFuncs> FunctionHLSLSet{};
 
 	friend FMaterialIRModuleBuilder;
 	friend FMaterialIRModuleBuilderImpl;
