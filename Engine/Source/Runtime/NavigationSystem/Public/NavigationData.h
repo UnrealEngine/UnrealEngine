@@ -556,8 +556,8 @@ protected:
 	// game-time config
 	//----------------------------------------------------------------------//
 	
-	/** By default navigation will skip the first update after being successfully loaded
-	*  setting bForceRebuildOnLoad to false can override this behavior */
+	/** By default, navigation will skip the first update after being successfully loaded.
+	*  Setting bForceRebuildOnLoad to true can override this behavior. */
 	UPROPERTY(config, EditAnywhere, Category = Runtime)
 	uint32 bForceRebuildOnLoad : 1;
 
