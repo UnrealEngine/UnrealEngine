@@ -107,6 +107,20 @@ void UDataDrivenConsoleVariableSettings::PostInitProperties()
 	}
 }
 
+void UDataDrivenConsoleVariableSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
+{
+	Super::PostReloadConfig(PropertyThatWasLoaded);
+
+	// Re-register all CVars after a config reload (e.g. from a plugin INI dynamic layer).
+	// PostInitProperties only runs once at construction, so new entries added via plugin INIs
+	// would otherwise never have Register() called on them.
+	// Register() is safe to call on already-registered CVars since it skips creation if the CVar exists.
+	for (FDataDrivenConsoleVariable& CVar : CVarsArray)
+	{
+		CVar.Register();
+	}
+}
+
 void UDataDrivenConsoleVariableSettings::OnDataDrivenChange(IConsoleVariable* CVar)
 {
 	if (GEngine != nullptr)

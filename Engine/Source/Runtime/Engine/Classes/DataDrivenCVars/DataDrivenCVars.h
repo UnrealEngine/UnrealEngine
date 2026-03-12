@@ -98,6 +98,7 @@ public:
 
 	//~ Begin UObject Interface
 	ENGINE_API virtual void PostInitProperties() override;
+	ENGINE_API virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
 
 #if WITH_EDITOR
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
