@@ -18,8 +18,3 @@ class UAssetDefinition_MaterialValidationGroup : public UAssetDefinitionDefault
 	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
 	virtual EAssetCommandResult PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const override;
 };
-
-namespace MaterialValidation
-{
-	TSharedRef<SWidget> GenerateAssetPathWidget(FSoftObjectPath InAssetPath, FSlateColor InColor);
-}

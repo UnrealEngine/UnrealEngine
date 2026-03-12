@@ -3,13 +3,14 @@
 #include "MaterialValidationToolkit.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
-#include "Hash/xxhash.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Hash/xxhash.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialValidationGroup.h"
 #include "MaterialValidationGroupDiff.h"
 #include "MaterialValidationLibrary.h"
 #include "MaterialValidationLibraryTypes.h"
+#include "MaterialValidationToolkitShared.h"
 #include "Misc/NotifyHook.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Modules/ModuleManager.h"
@@ -30,8 +31,74 @@
 
 namespace MaterialValidation {
 
-/** Global shared value to track user selected width of asset name columns. */
-static float GAssetNameColumnWidth = 700.f;
+float GAssetNameColumnWidth = 700.f;
+
+const FText GEmptyText = FText::FromString("-");
+const FText GUnknownText = FText::FromString("?");
+
+FSlateColor GetDeltaColor(int32 InDelta)
+{
+	if (InDelta > 0)
+	{
+		return FSlateColor(FLinearColor(1.f, 0.4f, 0.4f));
+	}
+	else if (InDelta < 0)
+	{
+		return FSlateColor(FLinearColor(0.4f, 1.f, 0.4f));
+	}
+	return FSlateColor::UseForeground();
+}
+
+FText GetTextSignedInt(int32 Value)
+{
+	return (Value > 0) ? FText::Format(LOCTEXT("PositiveNumberFormat", "+{0}"), FText::AsNumber(Value)) : FText::AsNumber(Value);
+}
+
+TSharedRef<SWidget> GenerateAssetPathWidget(FSoftObjectPath InAssetPath, FSlateColor InColor)
+{
+	const FAssetData AssetData = IAssetRegistry::Get()->GetAssetByObjectPath(InAssetPath);
+	const EVisibility BrowseVisibility = AssetData.IsValid() ? EVisibility::Visible : EVisibility::Hidden;
+
+	return SNew(SBox)
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+						.Text(FText::FromString(InAssetPath.ToString()))
+						.ToolTipText(FText::FromString(InAssetPath.ToString()))
+						.ColorAndOpacity(InColor)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.0f, 0.0f)
+				[
+					SNew(SBox)
+						.Visibility(BrowseVisibility)
+						[
+							PropertyCustomizationHelpers::MakeBrowseButton(
+								FSimpleDelegate::CreateLambda([AssetData]()
+									{
+										const FModifierKeysState KeyState = FSlateApplication::Get().GetModifierKeys();
+										if (KeyState.IsAltDown())
+										{
+											GEditor->EditObject(AssetData.GetAsset());
+										}
+										else
+										{
+											GEditor->SyncBrowserToObjects({ AssetData });
+										}
+									}),
+								LOCTEXT("BrowseTooltip", "Browse to Asset in Content Browser"))
+						]
+				]
+		];
+}
 
 /** A data table entry describing a UMaterial. */
 struct FMaterialStats
@@ -181,53 +248,6 @@ public:
 static TSharedPtr<SExperimentsTable> CreateExperimentsTable()
 {
 	return SNew(SExperimentsTable);
-}
-
-/** Helper function to create an SWidget for AssetPath with text and a browse button. */
-TSharedRef<SWidget> GenerateAssetPathWidget(FSoftObjectPath InAssetPath, FSlateColor InColor)
-{
-	const FAssetData AssetData = IAssetRegistry::Get()->GetAssetByObjectPath(InAssetPath);
-	const EVisibility BrowseVisibility = AssetData.IsValid() ? EVisibility::Visible : EVisibility::Hidden;
-
-	return SNew(SBox)
-		.HAlign(HAlign_Fill)
-		.VAlign(VAlign_Center)
-		[
-			SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-						.Text(FText::FromString(InAssetPath.ToString()))
-						.ToolTipText(FText::FromString(InAssetPath.ToString()))
-						.ColorAndOpacity(InColor)
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(4.0f, 0.0f)
-				[
-					SNew(SBox)
-					.Visibility(BrowseVisibility)
-					[
-						PropertyCustomizationHelpers::MakeBrowseButton(
-							FSimpleDelegate::CreateLambda([AssetData]()
-							{
-								const FModifierKeysState KeyState = FSlateApplication::Get().GetModifierKeys();
-								if (KeyState.IsAltDown())
-								{
-									GEditor->EditObject(AssetData.GetAsset());
-								}
-								else
-								{
-									GEditor->SyncBrowserToObjects({ AssetData });
-								}
-							}),
-							LOCTEXT("BrowseTooltip", "Browse to Asset in Content Browser"))
-					]
-				]
-		];
 }
 
 /** A slate container of a data table entry describing a UMaterial. */
@@ -1598,8 +1618,8 @@ static void UpdateMaterialInstanceTables(
 
 } // namespace MaterialValidation
 
-/** 
- * AssetEditorToolkit for UMaterialValidationGroup. 
+/**
+ * AssetEditorToolkit for UMaterialValidationGroup.
  * This sets up the tabs for showing various table views of the data in the group.
  */
 class FMaterialValidationToolkit : public FAssetEditorToolkit, public FGCObject, public FNotifyHook
@@ -1610,14 +1630,14 @@ class FMaterialValidationToolkit : public FAssetEditorToolkit, public FGCObject,
 	/** Menu category for the toolkit tabs. */
 	TSharedPtr<class FWorkspaceItem> WorkspaceMenuCategory;
 
-	TSharedPtr<MaterialValidation::SExperimentsTable> ExperimentsTable;
-
 	/** Standard details panel view. */
-	TSharedPtr<class IDetailsView> DetailsView;
+	TSharedPtr<IDetailsView> DetailsView;
 	/** Material table widget. */
-	TSharedPtr<MaterialValidation::SMaterialTable> MaterialTable;
+	TSharedPtr<SWidget> MaterialTable;
 	/** Material instance table widget. */
 	TSharedPtr<MaterialValidation::SMaterialInstanceTable> MaterialInstanceTable;
+	/** Experiments table widget. */
+	TSharedPtr<MaterialValidation::SExperimentsTable> ExperimentsTable;
 
 	// Toolkit tabs are referenced by FName.
 	static const FName TabId_Details;

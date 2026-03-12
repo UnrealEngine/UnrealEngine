@@ -8,7 +8,7 @@
 #include "MaterialValidationGroup.h"
 #include "MaterialValidationLibrary.h"
 #include "MaterialValidationLibraryTypes.h"
-#include "MaterialValidationToolkit.h"
+#include "MaterialValidationToolkitShared.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Input/SButton.h"
@@ -23,32 +23,6 @@
 #define LOCTEXT_NAMESPACE "MaterialValidation"
 
 namespace MaterialValidation {
-
-/** Value to track user selected width of asset name columns. */
-static float GAssetNameColumnWidth_GroupDiff = 700.f;
-
-/** Get color to use according to whether cost delta is positive, negative or neutral. */
-static FSlateColor GetDeltaColor(int32 InDelta)
-{
-	if (InDelta > 0)
-	{
-		return FSlateColor(FLinearColor(1.f, 0.4f, 0.4f));
-	}
-	if (InDelta < 0)
-	{
-		return FSlateColor(FLinearColor(0.4f, 1.f, 0.4f));
-	}
-	return FSlateColor::UseForeground();
-}
-
-/** Return FText that formats the number with a positive/negative sign. */
-static FText GetTextSignedInt(int32 Value)
-{
-	return (Value > 0) ? FText::Format(LOCTEXT("PositiveNumberFormat", "+{0}"),	FText::AsNumber(Value)) : FText::AsNumber(Value);
-}
-
-static const FText GEmptyText = FText::FromString("-");
-static const FText GUnknownText = FText::FromString("?");
 
 /** Per-material row data for the material diff table. Holds the counts and deltas from both snapshots. */
 struct FMaterialDiffStats
@@ -315,14 +289,14 @@ private:
 				.HAlignHeader(HAlign_Center).HAlignCell(HAlign_Left)
 				.DefaultLabel(LOCTEXT("DiffAssetPath", "Asset Path"))
 				.OnSort(this, &SMaterialDiffTable::OnColumnSortModeChanged)
-				.ManualWidth(GAssetNameColumnWidth_GroupDiff)
+				.ManualWidth(GAssetNameColumnWidth)
 				.ManualWidth_Lambda([this]() 
 				{
-					return GAssetNameColumnWidth_GroupDiff;
+					return GAssetNameColumnWidth;
 				})
 				.OnWidthChanged_Lambda([this](float NewWidth) 
 				{
-					GAssetNameColumnWidth_GroupDiff = NewWidth;
+					GAssetNameColumnWidth = NewWidth;
 				})
 			+ MakeSortableCol(FMaterialDiffStats::ColumnId_ShaderDelta, LOCTEXT("ShaderDelta", "Shaders (Delta)"))
 			+ MakeSortableCol(FMaterialDiffStats::ColumnId_InstanceDelta, LOCTEXT("InstanceDelta", "Instances (Delta)"))
@@ -635,19 +609,19 @@ public:
 						SNew(SHeaderRow)
 						+ SHeaderRow::Column(SMaterialInstanceDiffTreeRow::ColAssetPath)
 							.HAlignHeader(HAlign_Center)
-							.ManualWidth(GAssetNameColumnWidth_GroupDiff)
+							.ManualWidth(GAssetNameColumnWidth)
 							.ManualWidth_Lambda([this]()
 							{
-								return GAssetNameColumnWidth_GroupDiff;
+								return GAssetNameColumnWidth;
 							})
 							.OnWidthChanged_Lambda([this](float NewWidth)
 							{
-								GAssetNameColumnWidth_GroupDiff = NewWidth;
+								GAssetNameColumnWidth = NewWidth;
 							})
 							.HeaderContent()
 							[
 								SNew(SBox)
-								.WidthOverride(TAttribute<FOptionalSize>::CreateLambda([]() -> FOptionalSize { return GAssetNameColumnWidth_GroupDiff; }))
+								.WidthOverride(TAttribute<FOptionalSize>::CreateLambda([]() -> FOptionalSize { return GAssetNameColumnWidth; }))
 								[
 									SNew(SButton)
 									.ButtonStyle(FAppStyle::Get(), "NoBorder")
