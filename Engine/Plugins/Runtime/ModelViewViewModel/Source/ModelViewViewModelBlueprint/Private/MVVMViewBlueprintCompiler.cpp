@@ -963,7 +963,7 @@ void FMVVMViewBlueprintCompiler::CreateRequiredProperties(const FWidgetBlueprint
 			SourceContext->Type = FCompilerBindingSource::EType::ViewModel;
 			SourceContext->bIsOptional = ViewModelContext.bOptional;
 
-			if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Manual || ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Ancestors)
+			if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Manual || ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Context)
 			{
 				SourceContext->bIsOptional = true;
 			}
@@ -2570,7 +2570,7 @@ void FMVVMViewBlueprintCompiler::PreCompileViewModelCreatorContexts(UWidgetBluep
 			}
 		}
 
-		if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Manual || ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Ancestors)
+		if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Manual || ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Context)
 		{
 		}
 		else if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::CreateInstance)
@@ -2857,7 +2857,7 @@ void FMVVMViewBlueprintCompiler::CompileSources(const FCompiledBindingLibraryCom
 			CompiledSourceCreator.Resolver = Resolver;
 			ensure(bIsOptional == ViewModelContext.bOptional);
 		}
-		else if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Ancestors)
+		else if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Context)
 		{
 			ensure(bCanBeSet == false);
 			ensure(bIsOptional == true);

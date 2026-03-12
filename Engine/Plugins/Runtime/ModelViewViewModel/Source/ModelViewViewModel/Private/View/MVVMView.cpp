@@ -353,35 +353,32 @@ void UMVVMView::InitializeSourceParentBinding(FMVVMView_SourceKey SourceKey)
 
 	if (ClassSource.IsParentContextReference())
 	{
-		const TPair<const UMVVMView*, FMVVMView_SourceKey> ParentInfo = ClassSource.GetParentSupplyingSourceClass(GetUserWidget());
-		if (const UMVVMView* ParentView = ParentInfo.Key)
+		FMVVMViewClass_Source::FParentSourceInfo ParentInfo = ClassSource.GetParentSupplyingSourceClass(GetUserWidget());
+		if (ParentInfo.ParentView && ParentInfo.ParentUserWidget)
 		{
-			if (UUserWidget* ParentWidget = ParentView->GetOuterUUserWidget())
-			{
-				const FMVVMView_SourceKey ParentSourcKey = ParentInfo.Value;
-				const FMVVMViewClass_Source& ParentClassSource = ParentView->GetViewClass()->GetSource(ParentSourcKey.GetIndex());
+			const FMVVMView_SourceKey ParentSourceKey = ParentInfo.ParentSourceKey;
+			const FMVVMViewClass_Source& ParentClassSource = ParentInfo.ParentView->GetViewClass()->GetSource(ParentInfo.ParentSourceKey.GetIndex());
 
-				TWeakObjectPtr<const UMVVMView> WeakView = ParentView;
-				UE::FieldNotification::FFieldMulticastDelegate::FDelegate Delegate = UE::FieldNotification::FFieldMulticastDelegate::FDelegate::CreateWeakLambda(this, [this, SourceKey, ParentSourcKey, WeakView](UObject*, UE::FieldNotification::FFieldId)
+			TWeakObjectPtr<const UMVVMView> WeakView = ParentInfo.ParentView;
+			UE::FieldNotification::FFieldMulticastDelegate::FDelegate Delegate = UE::FieldNotification::FFieldMulticastDelegate::FDelegate::CreateWeakLambda(this, [this, SourceKey, ParentSourceKey, WeakView](UObject*, UE::FieldNotification::FFieldId)
+				{
+					if (const UMVVMView* ParentView = WeakView.Get())
 					{
-						if (const UMVVMView* ParentView = WeakView.Get())
-						{
-							SetSourceInternal(FMVVMViewClass_SourceKey(SourceKey.GetIndex()), ParentView->GetSource(ParentSourcKey).Source, true);
-						}
-					});
+						SetSourceInternal(FMVVMViewClass_SourceKey(SourceKey.GetIndex()), ParentView->GetSource(ParentSourceKey).Source, true);
+					}
+				});
 
-				ParentWidget->GetFieldNotificationDescriptor();
+			ParentInfo.ParentUserWidget->GetFieldNotificationDescriptor();
 
-				// This is a big of a hack. The VM variable is not marked as field notify and we don't want it to be, but we also don't want to add bespoke
-				// notification logic. We always know that there will be at least one field notify in a user widget (UWidget has a few) and field notifies
-				// use the index to enable callbacks then the names to filter them. Adding this will enable all calbacks bound to index 0 (which may be multiple)
-				// and get called for any callbacks that share the name, regardless of index. If there happens to be a duplicate name in the delegates, then
-				// it likely just means that some callbacks are firing off more than they should, i.e. being notified of a change when there wasn't any,
-				// so there should be very low risk to this.
-				//
-				// If any of this changes make sure to also update UMVVMView::InitializeSourceInternal and UMVVMView::UninitializeSourceParentBinding
-				ParentWidget->AddFieldValueChangedDelegate(UE::FieldNotification::FFieldId(ParentClassSource.GetName(), 0), MoveTemp(Delegate));
-			}
+			// This is a big of a hack. The VM variable is not marked as field notify and we don't want it to be, but we also don't want to add bespoke
+			// notification logic. We always know that there will be at least one field notify in a user widget (UWidget has a few) and field notifies
+			// use the index to enable callbacks then the names to filter them. Adding this will enable all calbacks bound to index 0 (which may be multiple)
+			// and get called for any callbacks that share the name, regardless of index. If there happens to be a duplicate name in the delegates, then
+			// it likely just means that some callbacks are firing off more than they should, i.e. being notified of a change when there wasn't any,
+			// so there should be very low risk to this.
+			//
+			// If any of this changes make sure to also update UMVVMView::InitializeSourceInternal and UMVVMView::UninitializeSourceParentBinding
+			ParentInfo.ParentUserWidget->AddFieldValueChangedDelegate(UE::FieldNotification::FFieldId(ParentClassSource.GetName(), 0), MoveTemp(Delegate));
 		}
 	}
 }
@@ -394,13 +391,10 @@ void UMVVMView::UninitializeSourceParentBinding(FMVVMView_SourceKey SourceKey)
 	if (ClassSource.IsParentContextReference())
 	{
 		// See comment in UMVVMView::InitializeSourceParentBinding for why we do this
-		const TPair<const UMVVMView*, FMVVMView_SourceKey> ParentInfo = ClassSource.GetParentSupplyingSourceClass(GetUserWidget());
-		if (const UMVVMView* ParentView = ParentInfo.Key)
+		FMVVMViewClass_Source::FParentSourceInfo ParentInfo = ClassSource.GetParentSupplyingSourceClass(GetUserWidget());
+		if (ParentInfo.ParentView && ParentInfo.ParentUserWidget)
 		{
-			if (UUserWidget* ParentWidget = ParentView->GetOuterUUserWidget())
-			{
-				ParentWidget->RemoveAllFieldValueChangedDelegates(this);
-			}
+			ParentInfo.ParentUserWidget->RemoveAllFieldValueChangedDelegates(this);
 		}
 	}
 }

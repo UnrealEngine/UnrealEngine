@@ -279,8 +279,22 @@ public:
 	/** Returns the viewmodel inside the global viewmodel collection. */
 	MODELVIEWVIEWMODEL_API TScriptInterface<INotifyFieldValueChanged> GetGlobalCollectionViewModel(UUserWidget* UserWidget) const;
 
+	// Helper struct to provide info about where context data is coming from
+	struct FParentSourceInfo
+	{
+		// Parent view info will only be set if a parent widget was found that has the same class/name in it's view
+		const UMVVMView* ParentView = nullptr;
+		FMVVMView_SourceKey ParentSourceKey;
+
+		// Parent User Widget will always be valid if Source is valid or if the ParentView is valid
+		UUserWidget* ParentUserWidget = nullptr;
+
+		// May be valid or not if the parent view is found, otherwise will only be valid if and external source was provided
+		UObject* Source = nullptr;
+	};
+
 	/** Get the parent vm view that has a matching vm class source */
-	TPair<const UMVVMView*, FMVVMView_SourceKey> GetParentSupplyingSourceClass(UUserWidget* UserWidget) const;
+	FParentSourceInfo GetParentSupplyingSourceClass(UUserWidget* UserWidget) const;
 
 	/** The expected class of the source. */
 	UClass* GetSourceClass() const

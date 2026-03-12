@@ -28,8 +28,8 @@ enum class EMVVMBlueprintViewModelContextCreationType : uint8
 	PropertyPath,
 	// The viewmodel will be fetched by evaluating the resolver object.
 	Resolver,
-	// The viewmodel will be fetched from any parent view that contains the same class and name
-	Ancestors,
+	// The viewmodel will be fetched from any local context provider, can also be set manually
+	Context,
 };
 
 namespace UE::MVVM

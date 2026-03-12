@@ -2945,6 +2945,15 @@ UUserWidgetExtension* UUserWidget::AddExtension(TSubclassOf<UUserWidgetExtension
 	return Extension;
 }
 
+UUserWidgetExtension* UUserWidget::GetOrAddExtension(TSubclassOf<UUserWidgetExtension> InExtensionType)
+{
+	if (UUserWidgetExtension* ExistingExtension = GetExtension(InExtensionType))
+	{
+		return ExistingExtension;
+	}
+	return AddExtension(InExtensionType);
+}
+
 void UUserWidget::RemoveExtension(UUserWidgetExtension* InExtension)
 {
 	if (InExtension)
