@@ -291,6 +291,9 @@ FCacheStoreHierarchy::~FCacheStoreHierarchy()
 		if (Node.AsyncCache != Node.Cache)
 		{
 			delete Node.AsyncCache;
+			// Deleting Node.Cache below can access Node.AsyncCache if it calls RemoveNotSafe.
+			// Assign it here as if this was a native-async node.
+			Node.AsyncCache = Node.Cache;
 		}
 		delete Node.Cache;
 
