@@ -360,15 +360,16 @@ namespace UE::Audio::Insights
 		};
 
 		TSet<FSignalFlowEntryKey> RemovedKeys;
+		TSet<FSignalFlowEntryKey> NewBuses;
 
 		ProcessMessageQueue<FAudioBusStartMessage>(TraceMessages.BusStartMessages, 
 		[this](const FAudioBusStartMessage& Msg) 
 		{ 
 			return CreateAudioBusEntry(Msg); 
 		},
-		[this](const FAudioBusStartMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+		[this, &NewBuses](const FAudioBusStartMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
 		{
-			ProcessNewBusEntry(Msg, OutEntry);
+			ProcessNewBusEntry(Msg, OutEntry, NewBuses);
 		});
 
 		ProcessMessageQueue<FAudioBusStartMessage>(TraceMessages.BusIsAlivePingMessages, 
@@ -376,9 +377,9 @@ namespace UE::Audio::Insights
 		{
 			return CreateAudioBusEntry(Msg);
 		},
-		[this](const FAudioBusStartMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+		[this, &NewBuses](const FAudioBusStartMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
 		{
-			ProcessNewBusEntry(Msg, OutEntry);
+			ProcessNewBusEntry(Msg, OutEntry, NewBuses);
 		});
 
 		ProcessMessageQueue<FAudioBusStopMessage>(TraceMessages.BusStopMessages, GetBusEntry,
@@ -501,9 +502,9 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		if (!RemovedKeys.IsEmpty())
+		if (!RemovedKeys.IsEmpty() || !NewBuses.IsEmpty())
 		{
-			RemoveInputs(RemovedKeys);
+			TidyConnections(RemovedKeys, NewBuses);
 			bForceGraphRefresh = true;
 		}
 
@@ -614,6 +615,7 @@ namespace UE::Audio::Insights
 	{
 		TSet<FSignalFlowEntryKey> ActiveEntries;
 		TSet<FSignalFlowEntryKey> RemovedKeys;
+		TSet<FSignalFlowEntryKey> NewBuses;
 
 		const FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
 
@@ -625,12 +627,12 @@ namespace UE::Audio::Insights
 		/*
 		 * Audio Buses
 		*/
-		CacheManager.IterateOverRange<FAudioBusStartMessage>(AudioBusMessageNames::Start, RangeCheckStart, TimeMarker, [this, &ActiveEntries](const FAudioBusStartMessage& Msg)
+		CacheManager.IterateOverRange<FAudioBusStartMessage>(AudioBusMessageNames::Start, RangeCheckStart, TimeMarker, [this, &ActiveEntries, &NewBuses](const FAudioBusStartMessage& Msg)
 		{
 			TSharedPtr<FSignalFlowDashboardEntry>* Entry = CreateAudioBusEntry(Msg, &ActiveEntries);
 			if (Entry && Entry->IsValid())
 			{
-				ProcessNewBusEntry(Msg, Entry);
+				ProcessNewBusEntry(Msg, Entry, NewBuses);
 			}
 		});
 
@@ -758,9 +760,9 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		if (!RemovedKeys.IsEmpty())
+		if (!RemovedKeys.IsEmpty() || !NewBuses.IsEmpty())
 		{
-			RemoveInputs(RemovedKeys);
+			TidyConnections(RemovedKeys, NewBuses);
 			bForceGraphRefresh = true;
 		}
 
@@ -1099,7 +1101,7 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FSignalFlowTraceProvider::ProcessNewBusEntry(const FAudioBusStartMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+	void FSignalFlowTraceProvider::ProcessNewBusEntry(const FAudioBusStartMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry, TSet<FSignalFlowEntryKey>& OutNewBuses)
 	{
 		if (OutEntry && OutEntry->IsValid())
 		{
@@ -1107,6 +1109,8 @@ namespace UE::Audio::Insights
 			EntryRef.Name = Msg.Name;
 			EntryRef.IconName = FSignalFlowTraceProviderPrivate::AudioBusIconName;
 			EntryRef.Timestamp = Msg.Timestamp;
+
+			OutNewBuses.Add(EntryRef.GetSignalFlowEntryKey());
 		}
 	}
 
@@ -1136,6 +1140,17 @@ namespace UE::Audio::Insights
 			FSignalFlowDashboardEntry& EntryRef = *OutEntry->Get();
 			EntryRef.Name = Msg.Name;
 			EntryRef.IconName = FSignalFlowTraceProviderPrivate::GetSourceIconName(Msg.EntryType);
+
+			if (Msg.SourceBusID != INDEX_NONE)
+			{
+				EntryRef.LinkedSourceBus = FSignalFlowEntryKey(Msg.DeviceId, ESignalFlowEntryType::AudioBus, Msg.SourceBusID);
+
+				const TSharedPtr<FSignalFlowDashboardEntry>* FoundBusEntry = FindDeviceEntry(Msg.DeviceId, EntryRef.LinkedSourceBus.GetValue());
+				if (FoundBusEntry && FoundBusEntry->IsValid())
+				{
+					(*FoundBusEntry)->LinkedSoundSources.Add(EntryRef.GetSignalFlowEntryKey());
+				}
+			}
 
 			TSharedPtr<FSignalFlowDashboardEntry>* OwnerObjectEntry = CreateOwnerEntry(Msg, OutActiveEntriesTracker);
 			if (OwnerObjectEntry && OwnerObjectEntry->IsValid())
@@ -1200,8 +1215,9 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FSignalFlowTraceProvider::RemoveInputs(const TSet<FSignalFlowEntryKey>& RemovedKeys)
+	void FSignalFlowTraceProvider::TidyConnections(const TSet<FSignalFlowEntryKey>& RemovedKeys, const TSet<FSignalFlowEntryKey>& NewBuses)
 	{
+		// Iterate over the device data map - remove old inputs and ensure we have connections between source buses and soung sources
 		for (auto& [DeviceID, Entries] : DeviceDataMap)
 		{
 			for (auto& [EntryKey, Entry] : Entries)
@@ -1211,7 +1227,35 @@ namespace UE::Audio::Insights
 					continue;
 				}
 
+				// Clean up old inputs
 				for (auto Itr = Entry->Inputs.CreateIterator(); Itr; ++Itr)
+				{
+					if (RemovedKeys.Contains(*Itr))
+					{
+						Itr.RemoveCurrent();
+					}
+				}
+
+				// Ensure source buses are linked
+				if (Entry->LinkedSourceBus.IsSet())
+				{
+					const FSignalFlowEntryKey SourceBusEntryKey = Entry->LinkedSourceBus.GetValue();
+					if (RemovedKeys.Contains(SourceBusEntryKey))
+					{
+						Entry->LinkedSourceBus.Reset();
+					}
+					else if (NewBuses.Contains(SourceBusEntryKey))
+					{
+						const TSharedPtr<FSignalFlowDashboardEntry>* SourceBusEntry = FindDeviceEntry(DeviceID, SourceBusEntryKey);
+						if (SourceBusEntry && SourceBusEntry->IsValid())
+						{
+							(*SourceBusEntry)->LinkedSoundSources.Add(EntryKey);
+						}
+					}
+				}
+
+				// Ensure stale linked sound sources are removed
+				for (auto Itr = Entry->LinkedSoundSources.CreateIterator(); Itr; ++Itr)
 				{
 					if (RemovedKeys.Contains(*Itr))
 					{

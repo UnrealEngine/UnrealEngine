@@ -34,6 +34,7 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundWaveStart)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorIconName)
+	UE_TRACE_EVENT_FIELD(int32, SourceBusID)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Audio, SoundWaveIsAlivePing)
@@ -45,6 +46,7 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundWaveIsAlivePing)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorIconName)
+	UE_TRACE_EVENT_FIELD(int32, SourceBusID)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Audio, SoundWaveStop)
@@ -122,6 +124,16 @@ namespace Audio
 			}
 		}
 		
+		int32 GetSourceBusID(const TObjectPtr<USoundWave> WaveData)
+		{
+			if (WaveData && WaveData->bIsSourceBus)
+			{
+				const TObjectPtr<USoundSourceBus> SoundSourceBus = CastChecked<USoundSourceBus>(WaveData);
+				return SoundSourceBus->AudioBus ? SoundSourceBus->AudioBus->GetUniqueID() : WaveData->GetUniqueID();
+			}
+
+			return INDEX_NONE;
+		}
 	} // namespace MixerSourcePrivate
 
 	namespace ModulationUtils
@@ -1906,6 +1918,8 @@ namespace Audio
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 	void FMixerSource::SendSoundWaveStartTraceMessage() const
 	{
+		using namespace MixerSourcePrivate;
+
 		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 		if (bChannelEnabled && WaveInstance && WaveInstance->WaveData && WaveInstance->ActiveSound && WaveInstance->SoundClass)
 		{
@@ -1914,6 +1928,7 @@ namespace Audio
 			{
 				const FString SoundWaveBaseAssetName = Audio::Trace::Util::GetSoundBaseAssetName(SoundWaveObjectPtr->GetClass());
 				const FString OwnerActorLabel = Audio::Trace::Util::GetOwnerActorLabel(*WaveInstance->ActiveSound);
+				const int32 SourceBusID = GetSourceBusID(WaveInstance->WaveData);
 
 				UE_TRACE_LOG(Audio, SoundWaveStart, AudioChannel)
 					<< SoundWaveStart.DeviceId(AudioDevice->DeviceID)
@@ -1923,7 +1938,8 @@ namespace Audio
 					<< SoundWaveStart.AssetPath(*SoundWaveObjectPtr->GetPathName())
 					<< SoundWaveStart.SoundClassName(*SoundWaveBaseAssetName)
 					<< SoundWaveStart.ActorLabel(*OwnerActorLabel)
-					<< SoundWaveStart.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(*WaveInstance->ActiveSound).ToString());
+					<< SoundWaveStart.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(*WaveInstance->ActiveSound).ToString())
+					<< SoundWaveStart.SourceBusID(SourceBusID);
 			}
 		}
 	}
@@ -1943,6 +1959,8 @@ namespace Audio
 
 	void FMixerSource::UpdateIsAlivePingTraceMessage() const
 	{
+		using namespace MixerSourcePrivate;
+
 		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 
 		if (bChannelEnabled && WaveInstance && WaveInstance->IsPlaying() && WaveInstance->WaveData && WaveInstance->ActiveSound && WaveInstance->SoundClass)
@@ -1956,6 +1974,7 @@ namespace Audio
 				{
 					const FString SoundWaveBaseAssetName = Audio::Trace::Util::GetSoundBaseAssetName(SoundWaveObjectPtr->GetClass());
 					const FString OwnerActorLabel = Audio::Trace::Util::GetOwnerActorLabel(*WaveInstance->ActiveSound);
+					const int32 SourceBusID = GetSourceBusID(WaveInstance->WaveData);
 
 					UE_TRACE_LOG(Audio, SoundWaveIsAlivePing, AudioChannel)
 						<< SoundWaveIsAlivePing.DeviceId(AudioDevice->DeviceID)
@@ -1965,7 +1984,8 @@ namespace Audio
 						<< SoundWaveIsAlivePing.AssetPath(*SoundWaveObjectPtr->GetPathName())
 						<< SoundWaveIsAlivePing.SoundClassName(*SoundWaveBaseAssetName)
 						<< SoundWaveIsAlivePing.ActorLabel(*OwnerActorLabel)
-						<< SoundWaveIsAlivePing.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(*WaveInstance->ActiveSound).ToString());
+						<< SoundWaveIsAlivePing.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(*WaveInstance->ActiveSound).ToString())
+						<< SoundWaveIsAlivePing.SourceBusID(SourceBusID);
 				}
 			}
 		}

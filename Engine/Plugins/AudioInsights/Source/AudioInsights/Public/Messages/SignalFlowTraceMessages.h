@@ -152,6 +152,9 @@ namespace UE::Audio::Insights
 		TSet<FSignalFlowEntryKey> Inputs;
 		TSortedMap<FSignalFlowEntryKey, FSignalFlowOutputData> Outputs;
 
+		TOptional<FSignalFlowEntryKey> LinkedSourceBus;
+		TSet<FSignalFlowEntryKey> LinkedSoundSources;
+
 		TCircularBuffer<float> AmplitudeDataRange;
 		int32 AmplitudeWriteIndex = 0;
 

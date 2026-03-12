@@ -125,6 +125,7 @@ namespace UE::Audio::Insights
 		{
 			WaveInstancePlayOrder = InContext.EventData.GetValue<uint32>("PlayOrder");
 			ActiveSoundPlayOrder = InContext.EventData.GetValue<uint32>("ActiveSoundPlayOrder");
+			SourceBusID = InContext.EventData.GetValue<int32>("SourceBusID", INDEX_NONE);
 
 			InContext.EventData.GetString("ActorIconName", ActorIconName);
 		}
@@ -135,6 +136,7 @@ namespace UE::Audio::Insights
 
 		uint32 WaveInstancePlayOrder = INDEX_NONE;
 		FString ActorIconName;
+		int32 SourceBusID = INDEX_NONE;
 	};
 
 	struct FSoundWaveIsAlivePingMessage : public FSoundWaveStartMessage
