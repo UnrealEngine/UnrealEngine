@@ -72,6 +72,7 @@ static FAutoConsoleVariableRef CVarD3D12SubmissionMaxExecuteBatchSizeAsync(
 	TEXT("The valid range is 1 to INT_MAX inclusive. Values less than 1 will be clamped to 1"),
 	ECVF_RenderThreadSafe);
 
+static HRESULT GGPUD3DResult{};
 static std::atomic<int> GGPUCrashDetected = false;
 
 class FD3D12Thread final : private FRunnable
@@ -968,13 +969,14 @@ void FD3D12DynamicRHI::ProcessInterruptQueueUntil(FGraphEvent* GraphEvent)
 	}
 }
 
-void FD3D12DynamicRHI::ProcessInterruptQueueOnGPUCrash()
+void FD3D12DynamicRHI::ProcessInterruptQueueOnGPUCrash(HRESULT D3DResult)
 {
 	// This function will not return.
 
 	// We know this function was called due to a GPU crash, so let the thread know.
-	GGPUCrashDetected.store(true, std::memory_order_release);
-	
+	GGPUD3DResult = D3DResult;
+	GGPUCrashDetected.store(true);
+
 	if (InterruptThread)
 	{
 		// Since we have an interrupt thread, allow it to process the GPU crash.
@@ -1066,7 +1068,7 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 		HRESULT DeviceRemovedReason = Queue.Device->GetDevice()->GetDeviceRemovedReason();
 		if (DeviceRemovedReason != S_OK)
 		{
-			TerminateOnGPUCrash();
+			TerminateOnGPUCrash(NullOpt);
 		}
 	};
 
@@ -1240,11 +1242,11 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 		CheckForDeviceRemoved(CurrentQueue);
 	});
 
-	if (GGPUCrashDetected.load(std::memory_order_relaxed))
+	if (GGPUCrashDetected.load())
 	{
 		// If this was set by ProcessInterruptQueueOnGPUCrash, we know a crash was detected, so process it immediately. We can't always rely on
 		// queue processing to catch it, as GetDeviceRemovedReason sometimes returns S_OK despite an earlier API call having reported a lost device.
-		TerminateOnGPUCrash();
+		TerminateOnGPUCrash(GGPUD3DResult);
 	}
 
 	return Result;

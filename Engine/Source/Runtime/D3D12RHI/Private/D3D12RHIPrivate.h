@@ -187,7 +187,7 @@ public:
 
 private:
 	// Calls OutputGpuCrashReport, and also forces a quit.
-	void TerminateOnGPUCrash();
+	void TerminateOnGPUCrash(TOptional<HRESULT> D3DResult);
 
 	/** Texture pool size */
 	int64 RequestedTexturePoolSize;
@@ -257,7 +257,7 @@ public:
 	void ProcessInterruptQueueUntil(FGraphEvent* GraphEvent);
 
 	// Called when the GPU has crashed. This function will not return.
-	void ProcessInterruptQueueOnGPUCrash();
+	void ProcessInterruptQueueOnGPUCrash(HRESULT D3DResult);
 
 	struct FD3D12TimingArray : public TArray<TUniquePtr<FD3D12Timing>, TInlineAllocator<GD3D12MaxNumQueues>>
 	{

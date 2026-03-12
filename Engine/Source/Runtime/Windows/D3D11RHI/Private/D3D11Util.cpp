@@ -131,6 +131,16 @@ static void TerminateOnDeviceRemoved(HRESULT D3DResult, ID3D11Device* Direct3DDe
 {
 	if (D3DResult == DXGI_ERROR_DEVICE_REMOVED)
 	{
+		FGenericCrashContext::SetEngineData(TEXT("GPUCrash.D3DResult"), FString::FromInt(D3DResult));
+		if (Direct3DDevice)
+		{
+			const HRESULT hRes = Direct3DDevice->GetDeviceRemovedReason();
+			if (hRes != S_OK)
+			{
+				FGenericCrashContext::SetEngineData(TEXT("GPUCrash.D3DDeviceRemovedReason"), FString::FromInt(hRes));
+			}
+		}
+
 	#if NV_AFTERMATH
 		TArray<UE::RHICore::Nvidia::Aftermath::FCrashResult> AftermathResults;
 		UE::RHICore::Nvidia::Aftermath::OnGPUCrash(AftermathResults);
@@ -145,7 +155,7 @@ static void TerminateOnDeviceRemoved(HRESULT D3DResult, ID3D11Device* Direct3DDe
 		// Report the GPU crash which will raise the exception
 		ReportGPUCrash(TEXT("GPU Crash dump Triggered"), nullptr);
 
-		GIsGPUCrashed = true;		
+		GIsGPUCrashed = true;
 		if (Direct3DDevice)
 		{
 			HRESULT hRes = Direct3DDevice->GetDeviceRemovedReason();
@@ -160,7 +170,7 @@ static void TerminateOnDeviceRemoved(HRESULT D3DResult, ID3D11Device* Direct3DDe
 			case DXGI_ERROR_INVALID_CALL:			Reason = TEXT("INVALID_CALL"); break;
 			case S_OK:								Reason = TEXT("S_OK"); break;
 			}
-			
+
 			// We currently don't support removed devices because FTexture2DResource can't recreate its RHI resources from scratch.
 			// We would also need to recreate the viewport swap chains from scratch.			
 			UE_LOG(LogD3D11RHI, Fatal, TEXT("Unreal Engine is exiting due to D3D device being lost. (Error: 0x%X - '%s')"), hRes, Reason);

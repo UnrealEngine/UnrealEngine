@@ -979,8 +979,29 @@ void FD3D12DynamicRHI::OutputGPUCrashReport(FTextBuilder& ErrorMessage)
 #endif
 }
 
-void FD3D12DynamicRHI::TerminateOnGPUCrash()
+void FD3D12DynamicRHI::TerminateOnGPUCrash(TOptional<HRESULT> D3DResult)
 {
+	// Include the D3D HRESULT that alerted the application of the GPU crash and the device removal reason, if present.
+	// In some cases, such as when the runtime signals the device is lost through fence values, there is no HRESULT
+	// but there might be a device removal reason.
+	if (D3DResult.IsSet())
+	{
+		FGenericCrashContext::SetEngineData(TEXT("GPUCrash.D3DResult"), FString::FromInt(*D3DResult));
+	}
+
+	TConstArrayView<FD3D12Device*> Devices = GetAdapter().GetDevices();
+	for (FD3D12Device* Device : Devices)
+	{
+		HRESULT Reason = Device->GetDevice()->GetDeviceRemovedReason();
+		if (Reason != S_OK)
+		{
+			FGenericCrashContext::SetEngineData(TEXT("GPUCrash.D3DDeviceRemovedReason"), FString::FromInt(Reason));
+
+			// Just include one device's removal reason in the crash report payload.
+			break;
+		}
+	}
+
 #if WITH_NVAPI_RAYTRACING_VALIDATION
 	FlushRaytracingValidationMessages();
 #endif
@@ -1064,7 +1085,7 @@ void FD3D12DynamicRHI::HandleFailedD3D12Result(HRESULT D3DResult, ID3D12Device* 
 			}
 
 			// This function does not return.
-			TerminateOnGPUCrash();
+			TerminateOnGPUCrash(D3DResult);
 		}
 		else
 		{
@@ -1074,7 +1095,7 @@ void FD3D12DynamicRHI::HandleFailedD3D12Result(HRESULT D3DResult, ID3D12Device* 
 
 			// The interrupt thread must be the one to handle DXGI_ERROR_DEVICE_REMOVED etc.
 			// This function does not return.
-			ProcessInterruptQueueOnGPUCrash();
+			ProcessInterruptQueueOnGPUCrash(D3DResult);
 		}
 	}
 	else
