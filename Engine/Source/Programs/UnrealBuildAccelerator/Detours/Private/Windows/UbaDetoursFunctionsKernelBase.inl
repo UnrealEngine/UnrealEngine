@@ -845,15 +845,19 @@ BOOL Detoured_DeviceIoControl(HANDLE hDevice, DWORD dwIoControlCode, LPVOID lpIn
 			if (dwIoControlCode == FSCTL_GET_REPARSE_POINT)
 			{
 				//UBA_ASSERTF(false, TC("FSCTL_GET_REPARSE_POINT"));
-				return STATUS_NOT_A_REPARSE_POINT;
+				return ERROR_NOT_A_REPARSE_POINT;
 			}
 			else if (dwIoControlCode == FSCTL_SET_SPARSE)
 			{
 				UBA_ASSERTF(false, TC("FSCTL_SET_SPARSE"));
 			}
+			else if (dwIoControlCode == FILE_DEVICE_MASS_STORAGE)
+			{
+				return ERROR_INVALID_FUNCTION;
+			}
 			else
 			{
-				UBA_ASSERTF(false, TC("DeviceIoControl on detoured handle with code %u"), dwIoControlCode);
+				UBA_ASSERTF(false, TC("DeviceIoControl on detoured handle with code %u (%s)"), dwIoControlCode, HandleToName(hDevice));
 			}
 		}
 		trueHandle = h.trueHandle;
@@ -3580,24 +3584,6 @@ BOOL Detoured_CreateProcessA(LPCSTR lpApplicationName, LPSTR lpCommandLine, LPSE
 	return Detoured_CreateProcessW(lpApplicationNameW, lpCommandLineW, lpProcessAttributes, lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment, lpCurrentDirectoryW, &lpStartupInfoW, lpProcessInformation);
 }
 
-void Detoured_ExitProcess(UINT uExitCode)
-{
-	// Can't log this one
-	DETOURED_CALL(ExitProcess);
-	//DEBUG_LOG_TRUE(L"ExitProcess", L"(%u)", uExitCode);
-
-	{
-		CloseCaches();
-		SendExitMessage((DWORD)uExitCode, GetTime());
-		PostDeinit();
-	}
-
-#if UBA_DEBUG_LOG_ENABLED
-	FlushDebugLog();
-#endif
-	True_ExitProcess(uExitCode);
-}
-
 BOOL Detoured_TerminateProcess(HANDLE hProcess, UINT uExitCode)
 {
 	DETOURED_CALL(TerminateProcess);
@@ -4544,6 +4530,11 @@ SIZE_T Detoured_GetLargePageMinimum()
 //	UBA_ASSERT(!isDetouredHandle(hFile));
 //	return True_CreateFileMappingNumaW(hFile, lpFileMappingAttributes, flProtect, dwMaximumSizeHigh, dwMaximumSizeLow, lpName, nndPreferred);
 //}
+
+void Detoured_ExitProcess(UINT uExitCode)
+{
+	return True_ExitProcess(uExitCode);
+}
 
 LPSTR Detoured_GetCommandLineA()
 {

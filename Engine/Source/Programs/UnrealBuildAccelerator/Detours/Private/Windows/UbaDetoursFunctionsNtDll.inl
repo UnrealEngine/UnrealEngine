@@ -77,7 +77,7 @@ NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLO
 		auto& dh = asDetouredHandle(FileHandle);
 		if (dh.fileObject->fileInfo->memoryFile)
 		{
-			if (FsInformationClass == 4) // FileFsDeviceInformation
+			if (FsInformationClass == FileFsDeviceInformation)
 			{
 				auto& info = *(FILE_FS_DEVICE_INFORMATION*)FsInformation;
 				info.DeviceType = FILE_DEVICE_FILE_SYSTEM;
@@ -88,7 +88,7 @@ NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLO
 		TrueHandle = dh.trueHandle;
 		if (TrueHandle == INVALID_HANDLE_VALUE)
 		{
-			if (FsInformationClass == 1) // FileFsVolumeInformation
+			if (FsInformationClass == FileFsVolumeInformation)
 			{
 				// TODO This code path is here to handle nodejs queries..
 				
@@ -109,7 +109,7 @@ NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLO
 	}
 	else if (isListDirectoryHandle(FileHandle))
 	{
-		if (FsInformationClass == 4) // FileFsDeviceInformation
+		if (FsInformationClass == FileFsDeviceInformation)
 		{
 			auto& info = *(FILE_FS_DEVICE_INFORMATION*)FsInformation;
 			info.DeviceType = FILE_DEVICE_FILE_SYSTEM;
@@ -119,7 +119,7 @@ NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLO
 		UBA_ASSERTF(false, L"NtQueryVolumeInformationFile called in ListDirectoryHandle using class %u which is not implemented (%ls)", FsInformationClass, HandleToName(FileHandle));
 	}
 	auto res = True_NtQueryVolumeInformationFile(TrueHandle, IoStatusBlock, FsInformation, Length, FsInformationClass);
-	DEBUG_LOG_TRUE(L"NtQueryVolumeInformationFile", L"%llu (%ls) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+	DEBUG_LOG_TRUE(L"NtQueryVolumeInformationFile", L"%llu (class %u) (%ls) -> %ls", uintptr_t(FileHandle), FsInformationClass, HandleToName(FileHandle), ToString(res).data);
 	return res;
 }
 
@@ -129,14 +129,14 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 	if (isListDirectoryHandle(FileHandle))
 	{
 		auto& listHandle = asListDirectoryHandle(FileHandle);
-		if (FileInformationClass == 51) // FileIsRemoteDeviceInformation
+		if (FileInformationClass == FileIsRemoteDeviceInformation)
 		{
 			auto& info = *(FILE_IS_REMOTE_DEVICE_INFORMATION*)FileInformation;
 			info.IsRemote = FALSE;
 			DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileIsRemoteDeviceInformation) %llu (%ls) -> Success", uintptr_t(FileHandle), HandleToName(FileHandle));
 			return STATUS_SUCCESS;
 		}
-		else if (FileInformationClass == 59) // FileIdInformation
+		else if (FileInformationClass == FileIdInformation)
 		{
 			auto& info = *(FILE_ID_INFORMATION*)FileInformation;
 			if (listHandle.dir.tableOffset != InvalidTableOffset)
@@ -159,7 +159,7 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 			return STATUS_SUCCESS;
 		}
 		/*
-		else if (FileInformationClass == 9) // FileNameInformation
+		else if (FileInformationClass == FileNameInformation)
 		{
 			auto& info = *(FILE_NAME_INFORMATION*)FileInformation;
 			u32 nameLen = u32(wcslen(listHandle.name));
@@ -189,7 +189,7 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 
 		if (TrueHandle == INVALID_HANDLE_VALUE)
 		{
-			if (FileInformationClass == 18) // FileAllInformation 
+			if (FileInformationClass == FileAllInformation)
 			{
 				UBA_ASSERT(dh.dirTableOffset != ~0u);
 				DirectoryTable::EntryInformation entryInfo;
@@ -209,9 +209,10 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 				info.StandardInformation.DeletePending = false;
 				info.StandardInformation.Directory = false;
 				info.InternalInformation.IndexNumber.QuadPart = entryInfo.fileIndex;
+				DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileAllInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
 				return STATUS_SUCCESS;
 			}
-			if (FileInformationClass == 34) // FileNetworkOpenInformation
+			if (FileInformationClass == FileNetworkOpenInformation)
 			{
 				UBA_ASSERT(dh.dirTableOffset != ~0u);
 				DirectoryTable::EntryInformation entryInfo;
@@ -230,6 +231,7 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 					fileSize = entryInfo.size;
 				info.EndOfFile.QuadPart = fileSize;
 				info.FileAttributes = entryInfo.attributes;
+				DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileNetworkOpenInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
 				return STATUS_SUCCESS;
 			}
 
@@ -490,7 +492,7 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 	{
 		DetouredHandle& h = asDetouredHandle(FileHandle);
 
-		if (FileInformationClass == 10) // FileRenameInformation 
+		if (FileInformationClass == FileRenameInformation)
 		{
 			// We can end up in here through MoveFileEx
 			auto& info = *(FILE_RENAME_INFORMATION*)FileInformation;
@@ -617,6 +619,22 @@ NTSTATUS NTAPI Detoured_NtCreateSection(PHANDLE SectionHandle, ACCESS_MASK Desir
 		UBA_ASSERTF(FileHandle != INVALID_HANDLE_VALUE, L"NtCreateSection does not support detoured handles without backing file (%s)", HandleToName(FileHandle));
 	}
 	return True_NtCreateSection(SectionHandle, DesiredAccess, ObjectAttributes, MaximumSize, SectionPageProtection, AllocationAttributes, FileHandle);
+}
+
+VOID NTAPI Detoured_RtlExitUserProcess(NTSTATUS ExitStatus)
+{
+	// Can't log this one
+	DETOURED_CALL(ExitProcess);
+	//DEBUG_LOG_TRUE(L"RtlExitUserProcess", L"(%u)", uExitCode);
+
+	CloseCaches();
+	SendExitMessage((DWORD)ExitStatus, GetTime());
+	PostDeinit();
+	#if UBA_DEBUG_LOG_ENABLED
+	FlushDebugLog();
+	#endif
+
+	True_RtlExitUserProcess(ExitStatus);
 }
 
 bool g_checkRtlHeap = true;
@@ -1808,6 +1826,24 @@ NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUT
 	return True_NtReadFile(FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
 }
 
+NTSTATUS NTAPI Detoured_NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus)
+{
+	/*
+	DEBUG_LOG_TRUE(L"NtTerminateProcess", L"");
+	
+	{
+		CloseCaches();
+		SendExitMessage((DWORD)0, GetTime());
+		PostDeinit();
+	}
+
+#if UBA_DEBUG_LOG_ENABLED
+	FlushDebugLog();
+#endif
+	*/
+	return True_NtTerminateProcess(ProcessHandle, ExitStatus);
+}
+
 NTSTATUS NTAPI Detoured_NtAlpcCreatePort(PHANDLE PortHandle, POBJECT_ATTRIBUTES ObjectAttributes, PALPC_PORT_ATTRIBUTES PortAttributes)
 {
 	//DEBUG_LOG_TRUE(L"NtAlpcCreatePort", L"");
@@ -1913,6 +1949,5 @@ NTSTATUS Detoured_RtlDosPathNameToNtPathName_U_WithStatus(PCWSTR dos_path, PUNIC
 	//DEBUG_LOG_TRUE(L"Detoured_RtlDosPathNameToNtPathName_U_WithStatus", L"-> %s", ToString(res).data);
 	return res;
 }
-
 
 #endif
