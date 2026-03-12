@@ -82,6 +82,8 @@ namespace Metasound
 				METASOUNDFRONTEND_API const extern FName TransmitterID;
 				METASOUNDFRONTEND_API const extern FName AudioMixerNumOutputFrames;
 				METASOUNDFRONTEND_API const extern FName AudioMixerSampleRate;
+				METASOUNDFRONTEND_API const extern FName AudioMixerNumChannels;
+				METASOUNDFRONTEND_API const extern FName SourceFormatName;
 			}
 
 			METASOUNDFRONTEND_API const FMetasoundFrontendVersion& GetVersion();

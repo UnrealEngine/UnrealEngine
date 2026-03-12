@@ -9,6 +9,7 @@
 #include "MetasoundConverterNodeRegistrationMacro.h"
 #include "MetasoundDataFactory.h"
 #include "MetasoundDataReference.h"
+#include "MetasoundPolymorphic.h"
 #include "MetasoundDataReferenceMacro.h"
 #include "MetasoundEnum.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
@@ -430,7 +431,7 @@ namespace Metasound::Frontend
 
 				void InitLiteralAssignmentFunction()
 				{
-					if constexpr (std::is_copy_assignable_v<TDataType> && bIsParsable)
+					if constexpr (std::is_copy_assignable_v<TDataType> && bIsParsable && !std::is_abstract<TDataType>::value)
 					{
 						this->LiteralAssignmentFunction = [](const FOperatorSettings& InOperatorSettings, const FLiteral& InLiteral, const FAnyDataReference& OutDataRef)
 						{
@@ -735,7 +736,7 @@ namespace Metasound::Frontend
 
 				virtual TOptional<FAnyDataReference> CreateDataReference(EDataReferenceAccessType InAccessType, const FLiteral& InLiteral, const FOperatorSettings& InOperatorSettings) const override
 				{
-					if constexpr (bIsParsable)
+					if constexpr (bIsParsable && !std::is_abstract<TDataType>::value)
 					{
 						switch (InAccessType)
 						{
@@ -800,12 +801,12 @@ namespace Metasound::Frontend
 		 * @return True on success, false on failure.
 		 */
 		template<typename TDataType, ELiteralType PreferredArgType>
-		bool RegisterDataTypeArrayWithFrontend(const FModuleInfo& InModuleInfo)
+		bool RegisterDataTypeArrayWithFrontend(const FModuleInfo& InModuleInfo) 
 		{
 			using namespace MetasoundDataTypeRegistrationPrivate;
 			using TArrayType = TArray<TDataType>;
 
-			if constexpr (TEnableAutoArrayTypeRegistration<TDataType>::Value)
+			if constexpr (TEnableAutoArrayTypeRegistration<TDataType>::Value && !CIsPolymorphicAndAbstract<TDataType>)
 			{
 				bool bSuccess = RegisterDataTypeWithFrontendInternal<TArrayType, TLiteralArrayEnum<PreferredArgType>::Value>(InModuleInfo);
 				bSuccess = bSuccess && RegisterArrayNodes<TArrayType>(InModuleInfo);
@@ -823,7 +824,7 @@ namespace Metasound::Frontend
 		{
 			using namespace MetasoundDataTypeRegistrationPrivate;
 
-			if constexpr (TEnableAutoArrayTypeRegistration<TDataType>::Value)
+			if constexpr (TEnableAutoArrayTypeRegistration<TDataType>::Value && !CIsPolymorphicAndAbstract<TDataType>)
 			{
 				using TArrayType = TArray<TDataType>;
 
@@ -975,5 +976,14 @@ namespace Metasound
 #define REGISTER_METASOUND_DATATYPE(DataType, DataTypeName, ...) \
 	DEFINE_METASOUND_DATA_TYPE(DataType, DataTypeName); \
 	ENQUEUE_METASOUND_DATATYPE_REGISTRATION_COMMAND(DataType, DataTypeName, ##__VA_ARGS__)
+
+// Helper macro for disabling auto array registration
+#define DISABLE_METASOUND_ARRAYS_FOR_TYPE(TYPENAME)\
+	template<>\
+	struct TEnableAutoArrayTypeRegistration<TYPENAME>\
+	{\
+		static constexpr bool Value = false;\
+	};
+
 
 #undef UE_API
