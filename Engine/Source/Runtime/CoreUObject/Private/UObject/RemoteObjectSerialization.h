@@ -7,7 +7,7 @@
 namespace UE::RemoteObject::Handle { struct FRemoteObjectStub; }
 
 #ifndef UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING
-#define UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING 0
+#define UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING (!(UE_BUILD_SHIPPING || UE_BUILD_TEST) && !NO_LOGGING)
 #endif
 
 namespace UE::RemoteObject::Serialization
