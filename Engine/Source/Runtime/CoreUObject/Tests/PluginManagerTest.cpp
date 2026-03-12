@@ -16,6 +16,7 @@
 #include "UObject/Class.h"
 #include "Tests/WarnFilterScope.h"
 #include "UObject/FastReferenceCollector.h"
+#include "Containers/Ticker.h"
 
 
 namespace UE::CoreUObject::Private
@@ -187,6 +188,7 @@ namespace UE::CoreUObject::Private::Tests
 			});
 		FText Reason;
 		CHECK(PluginManager.UnmountExplicitlyLoadedPlugin(TEXT("MyTestPlugin"), &Reason));
+		FTSTicker::GetCoreTicker().Tick(0.01);
 		CHECK(!FPackageName::MountPointExists(TEXT("/MyTestPlugin")));
 		CHECK(PluginPackageName != PluginPackage->GetFName()); //package should have been renamed.
 		CHECK(PluginPackage->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
@@ -235,6 +237,7 @@ namespace UE::CoreUObject::Private::Tests
 
 		FText Reason;
 		CHECK(PluginManager.UnmountExplicitlyLoadedPlugin(TEXT("MyTestPlugin"), &Reason));
+		FTSTicker::GetCoreTicker().Tick(0.01);
 		CHECK(!FPackageName::MountPointExists(TEXT("/MyTestPlugin")));
 		CHECK(!FindObject<UObjectPtrTestClass>(AssetPath));
 	}
