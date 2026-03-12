@@ -2847,6 +2847,9 @@ void FStarshipEditorStyle::FStyle::SetupNewViewportToolbarStyles()
 			
 		Set("ViewportToolbar.TransformTools", TransformToolsParent);
 		Set("ViewportToolbar.TransformTools.Raised", RaisedTransformTools);
+
+		// Reuse the same styling as the base ViewportToolbar for Raised.SplitToggleButton
+		Set("ViewportToolbar.TransformTools.Raised.SplitToggleButton", GetWidgetStyle<FCheckBoxStyle>("ViewportToolbar.Raised.SplitToggleButton"));
 	}
 
 	// Special styling for warnings.
