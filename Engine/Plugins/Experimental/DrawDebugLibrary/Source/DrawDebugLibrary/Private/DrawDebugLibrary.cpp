@@ -13,6 +13,7 @@
 #include "Components/SkinnedMeshComponent.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "RigVM/Public/RigVMCore/RigVMDrawInterface.h"
+#include "Engine/StaticMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DrawDebugLibrary)
 
@@ -1511,6 +1512,39 @@ void UDrawDebugLibrary::DrawDebugBox(const FDebugDrawer& Drawer, const FVector& 
 		}, LineStyle, bDepthTest);
 }
 
+void UDrawDebugLibrary::DrawDebugBoxStruct(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const FBox& Box)
+{
+	FVector V[8];
+	Box.GetVertices(V);
+
+	for (int32 Idx = 0; Idx < 8; Idx++)
+	{
+		V[Idx] = Location + Rotation.RotateVector(V[Idx]);
+	}
+
+	DrawDebugLinesPairsArrayView(Drawer, {
+		{ V[4], V[3] },
+		{ V[3], V[0] },
+		{ V[0], V[2] },
+		{ V[2], V[4] },
+
+		{ V[7], V[5] },
+		{ V[5], V[1] },
+		{ V[1], V[6] },
+		{ V[6], V[7] },
+
+		{ V[4], V[7] },
+		{ V[3], V[5] },
+		{ V[0], V[1] },
+		{ V[2], V[6] },
+		}, LineStyle, bDepthTest);
+}
+
+void UDrawDebugLibrary::DrawDebugBoxSphereBounds(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const FBoxSphereBounds& Bounds)
+{
+	DrawDebugBoxStruct(Drawer, Location, Rotation, LineStyle, bDepthTest, FBox::BuildAABB(Bounds.Origin, Bounds.BoxExtent));
+}
+
 void UDrawDebugLibrary::DrawDebugSphere(
 	const FDebugDrawer& Drawer,
 	const FVector& Location,
@@ -2429,6 +2463,13 @@ void UDrawDebugLibrary::DrawDebugPoseFromArrayViews(const FDebugDrawer& Drawer, 
 	}
 }
 
+void UDrawDebugLibrary::DrawDebugStaticMeshBoundingBox(const FDebugDrawer& Drawer, const UStaticMesh* StaticMesh, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest)
+{
+	if (StaticMesh)
+	{
+		DrawDebugBoxSphereBounds(Drawer, Location, Rotation, LineStyle, bDepthTest, StaticMesh->GetBounds());
+	}
+}
 
 void UDrawDebugLibrary::DrawDebugVelocities(const FDebugDrawer& Drawer, const TArray<FVector>& Locations, const TArray<FVector>& Velocities, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float DrawVelocityLineScale)
 {
