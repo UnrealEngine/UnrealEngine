@@ -96,4 +96,4 @@ namespace UE::Mass::Debug
 		}
 #endif // WITH_MASSENTITY_DEBUG
 	};
-}
+} // namespace UE::Mass::Debug

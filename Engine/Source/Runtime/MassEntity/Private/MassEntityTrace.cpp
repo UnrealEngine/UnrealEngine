@@ -123,6 +123,9 @@ enum class FFragmentType : uint8
 	SharedFragment
 };
 
+//----------------------------------------------------------------//
+//  FMassTrace
+//----------------------------------------------------------------//
 void FMassTrace::QueryCreated(const FMassEntityQuery* Query)
 {
 	UE_TRACE_LOG(MassTrace, QueryCreated, MassChannel)
@@ -157,6 +160,9 @@ void FMassTrace::QueryArchetypeAdded(const FMassEntityQuery* Query, const FMassA
 	}
 }
 
+//----------------------------------------------------------------//
+//  FMassTrace::FScopedQueryForEachTrace
+//----------------------------------------------------------------//
 FMassTrace::FScopedQueryForEachTrace::FScopedQueryForEachTrace(const FMassEntityQuery* InQuery)
 	: Query(InQuery)
 	, ArchetypeCount(0)

@@ -14,7 +14,7 @@ namespace UE::Mass::ObserverManager
 			static TSharedRef<FObserverLock> DummyObserverLock = MakeShareable(new FObserverLock());
 			return DummyObserverLock;
 		}
-	} // Private
+	} // namespace Private
 
 	//-----------------------------------------------------------------------------
 	// FObserverLock
@@ -115,4 +115,4 @@ namespace UE::Mass::ObserverManager
 
 		return true;
 	}
-} // UE::Mass::ObserverManager
+} // namespace UE::Mass::ObserverManager

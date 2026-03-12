@@ -34,7 +34,7 @@ private:
 	FOutputDevice* ActiveOutputDevice = nullptr;
 };
 
-} //UE::Mass::ErrorReporting
+} // namespace UE::Mass::ErrorReporting
 
 UENUM()
 enum class EMassFragmentAccess : uint8

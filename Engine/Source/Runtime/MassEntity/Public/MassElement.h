@@ -218,7 +218,7 @@ namespace UE::Mass
 	DECLARE_NEWTYPEBITSET(FConstSharedFragmentBitSet, FMassConstSharedFragment, EElementType::ConstSharedFragment);
 
 	#undef DECLARE_NEWTYPEBITSET
-}
+} // namespace UE::Mass
 
 using FMassElementBitSet = UE::Mass::FElementBitSet;
 using FMassFragmentBitSet = UE::Mass::FFragmentBitSet;

@@ -463,7 +463,7 @@ struct FMassDebugger
 namespace UE::Mass::Debug
 {
 	MASSENTITY_API extern UWorld* GetDebugDrawWorld(const FMassExecutionContext& Context);
-}
+} // namespace UE::Mass::Debug
 
 #define MASS_IF_ENTITY_DEBUGGED(a, b) false
 #define MASS_BREAK_IF_ENTITY_DEBUGGED(a, b)

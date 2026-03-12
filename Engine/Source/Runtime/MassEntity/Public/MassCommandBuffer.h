@@ -43,7 +43,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	{
 	};
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
+} // namespace UE::Mass::Deprecation
 
 #define ASSERT_EXECUTE_DEPRECATION(CommandType) \
 		static_assert(!UE::Mass::Deprecation::TOverridesExecute<CommandType>::value, "Mass Commands: CONST Execute function is deprecated in 5.7 and will be removed by 5.9. Use Run instead.");

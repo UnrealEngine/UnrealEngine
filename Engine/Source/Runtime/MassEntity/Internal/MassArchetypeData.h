@@ -148,7 +148,7 @@ namespace UE::Mass
 		};
 		FElementCounter SparseElementTypesCount;
 	};
-}
+} // namespace UE::Mass
 
 /** This type represents a single chunk within an archetype */
 struct FMassArchetypeChunk

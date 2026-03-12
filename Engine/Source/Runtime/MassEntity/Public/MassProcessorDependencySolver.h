@@ -14,7 +14,7 @@ class UMassProcessor;
 namespace UE::Mass
 {
 	struct FTypeManager;
-}
+} // namespace UE::Mass
 
 namespace EMassAccessOperation
 {

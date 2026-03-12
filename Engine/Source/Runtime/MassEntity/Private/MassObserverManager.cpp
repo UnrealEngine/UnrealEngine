@@ -22,7 +22,7 @@ namespace UE::Mass::ObserverManager
 	{
 		// Used as a template parameter for TInlineAllocator that we use when gathering UScriptStruct* of the observed types to process.
 		constexpr int InlineAllocatorElementsForOverlapTypes = 8;
-	} // Tweakables
+	} // namespace Tweakables
 
 	bool bCoalesceBufferedNotifications = false;
 
@@ -80,7 +80,7 @@ namespace UE::Mass::ObserverManager
 				}
 			}
 		};
-	} // Private
+	} // namespace Private
 
 	struct FDeprecationHelper
 	{
@@ -167,7 +167,7 @@ namespace UE::Mass::ObserverManager
 	private:
 		FMassObserverExecutionContext& RuntimeContext;
 	};
-} // UE::Mass::ObserverManager
+} // namespace UE::Mass::ObserverManager
 
 //----------------------------------------------------------------------//
 // FMassObserversMap

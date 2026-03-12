@@ -34,7 +34,7 @@ FScopedOutputDevice::~FScopedOutputDevice()
 	GOutputDevice = ActiveOutputDevice;
 }
 
-} // UE::Mass::ErrorReporting
+} // namespace UE::Mass::ErrorReporting
 
 namespace UE::Mass::Private
 {
@@ -74,7 +74,7 @@ namespace UE::Mass::Private
 			}
 		}
 	}
-}
+} // namespace UE::Mass::Private
 
 //-----------------------------------------------------------------------------
 // FMassSubsystemRequirements

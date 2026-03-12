@@ -37,4 +37,4 @@ namespace UE::Mass
 			break;
 		}
 	}
-}
+} // namespace UE::Mass

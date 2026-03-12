@@ -199,4 +199,4 @@ namespace UE::Mass
 		 */
 		FMassArchetypeEntityCollection::EDuplicatesHandling CollectionCreationDuplicatesHandling = FMassArchetypeEntityCollection::NoDuplicates;
 	};
-}
+} // namespace UE::Mass

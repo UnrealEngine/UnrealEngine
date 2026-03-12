@@ -28,7 +28,7 @@ namespace UE::Mass
 	struct FQueryExecutor;
 	struct FProcessingQueue;
 	struct FQueuedProcessor;
-}
+} // namespace UE::Mass
 
 enum class EProcessorCompletionStatus : uint8
 {

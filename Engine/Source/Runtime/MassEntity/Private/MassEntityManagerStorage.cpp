@@ -685,4 +685,4 @@ namespace UE::Mass
 			&& GenerationId == Other.GenerationId
 			&& bIsAllocated == Other.bIsAllocated;
 	}
-}
+} // namespace UE::Mass

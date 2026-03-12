@@ -33,7 +33,7 @@ namespace UE::Mass::Tweakables
 		{TEXT("mass.MakePrePhysicsTickFunctionHighPriority"), bMakePrePhysicsTickFunctionHighPriority, TEXT("Whether to make the PrePhysics tick function high priority - can minimise GameThread waits by starting parallel work as soon as possible")},
 		{TEXT("mass.UseProcessingQueue"), bUseProcessingQueue, TEXT("Enable MassProcessingQueue for executing processing phases.")},
 	};
-}
+} // namespace UE::Mass::Tweakables
 
 namespace UE::Mass::Private
 {
@@ -46,7 +46,7 @@ namespace UE::Mass::Private
 		ETickingGroup::TG_PostPhysics,	// EMassProcessingPhase::PostPhysics
 		ETickingGroup::TG_LastDemotable, // EMassProcessingPhase::FrameEnd
 	};
-} // UE::Mass::Private
+} // namespace UE::Mass::Private
 
 //----------------------------------------------------------------------//
 //  FMassProcessingPhase

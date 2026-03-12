@@ -86,7 +86,7 @@ namespace UE::Mass::Command
 			RequiresUniqueHandling = false
 		};
 	};
-};
+}; // namespace UE::Mass::Command
 
 struct FMassBatchedCommand
 {

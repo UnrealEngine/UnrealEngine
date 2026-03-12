@@ -33,10 +33,10 @@ namespace UE::Mass
 		struct FCreationNotificationHandle;
 		struct FObserverLock;
 		struct FCreationContext;
-	}
-}
+	} // namespace ObserverManager
+} // namespace UE::Mass
 
-/** 
+/**
  * A wrapper type for a TMap to support having array-of-maps UPROPERTY members in FMassObserverManager
  */
 USTRUCT()

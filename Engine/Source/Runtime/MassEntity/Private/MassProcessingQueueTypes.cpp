@@ -26,7 +26,7 @@ namespace UE::Mass::Tweakables
 		{TEXT("mass.ProcessingQueue.FullLogging"), bFullLogging, TEXT("Log Everything...")},
 		{TEXT("mass.ProcessingQueue.LockLogging"), bLockLogging, TEXT("Log All lock operations...")},
 	};
-}
+} // namespace UE::Mass::Tweakables
 
 static inline const TCHAR* MassThreadTag(bool bMain)
 {
@@ -795,7 +795,7 @@ namespace UE::Mass
 		QueuedProcessor->DebugCurrentProcessorWorker = this;
 #endif
 	}
-}
+} // namespace UE::Mass
 
 #undef CHECK_THREAD_CONSISTENCY
 #undef LOG_PROC_WORKER

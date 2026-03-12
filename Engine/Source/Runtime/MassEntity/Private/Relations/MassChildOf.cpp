@@ -55,8 +55,8 @@ namespace UE::Mass
 		{
 			static FChildOfRelationTypeInitializer BuildInRelationHandlesInitializer;
 		}
-	}
-}
+	} // namespace Relations
+} // namespace UE::Mass
 
 //-----------------------------------------------------------------------------
 // UMassRelationEntityCreation

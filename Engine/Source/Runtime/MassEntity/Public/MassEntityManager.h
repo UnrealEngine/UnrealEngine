@@ -49,18 +49,18 @@ namespace UE::Mass
 	namespace Private
 	{
 		struct FEntityStorageInitializer;
-	}
+	} // namespace Private
 	namespace ObserverManager
 	{
 		struct FObserverLock;
 		struct FCreationContext;
-	}
+	} // namespace ObserverManager
 
 	template<typename T>
 	concept CStructType = TIsDerivedFrom<Clean<T>, FInstancedStruct>::Value
 		|| TIsDerivedFrom<Clean<T>, FStructView>::Value
 		|| TIsDerivedFrom<Clean<T>, FConstStructView>::Value;
-}
+} // namespace UE::Mass
 
 // use REQUESTED_MASS_CONCURRENT_RESERVE=0 in your project's Build.cs file to disable concurrent storage
 // NOTE that it will always be enabled in WITH_EDITOR since editor code requires it. 
@@ -78,9 +78,9 @@ namespace UE::Mass
 #else
 	using FStorageType = FSingleThreadedEntityStorage;
 #endif //WITH_MASS_CONCURRENT_RESERVE
-}
+} // namespace UE::Mass
 
-/** 
+/**
  * The type responsible for hosting Entities managing Archetypes.
  * Entities are stored as FEntityData entries in a chunked array. 
  * Each valid entity is assigned to an Archetype that stored fragments associated with a given entity at the moment. 

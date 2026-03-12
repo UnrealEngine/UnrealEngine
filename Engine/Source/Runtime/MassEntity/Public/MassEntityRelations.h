@@ -16,7 +16,7 @@ class UMassObserverProcessor;
 namespace UE::Mass
 {
 	struct FRelationManager;
-}
+} // namespace UE::Mass
 
 namespace UE::Mass::Relations
 {
@@ -172,7 +172,7 @@ namespace UE::Mass::Relations
 		FString DebugInFix;
 #endif // WITH_MASSENTITY_DEBUG
 	};
-}
+} // namespace UE::Mass::Relations
 
 //-----------------------------------------------------------------------------
 // Relation types
@@ -338,6 +338,6 @@ namespace UE::Mass
 
 	template<typename T>
 	concept CRelation = TIsDerivedFrom<typename TRemoveReference<T>::Type, FMassRelation>::Value;
-};
+} // namespace UE::Mass
 
 #undef UE_API

@@ -23,4 +23,4 @@ namespace UE::Mass
 				})
 	{	
 	}
-}
+} // namespace UE::Mass

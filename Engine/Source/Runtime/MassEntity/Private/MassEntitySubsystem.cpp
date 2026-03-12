@@ -35,7 +35,7 @@ namespace UE::Mass::Private
 			}
 		};
 	}
-}
+} // namespace UE::Mass::Private
 
 //-----------------------------------------------------------------------------
 // UMassEntitySubsystem

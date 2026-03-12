@@ -55,7 +55,7 @@ namespace UE::Mass
 				, std::conditional_t<CConstSharedFragment<T>, FMassConstSharedFragment
 				, void>>>>>;
 		};
-	}
+	} // namespace Private
 
 	template<typename T>
 	using TElementType = typename Private::TElementTypeHelper<T>::Type;
@@ -66,7 +66,7 @@ namespace UE::Mass
 		constexpr bool bIsSparse = CSparse<typename TRemoveReference<T>::Type>;
 		return bIsSparse;
 	}
-}
+} // namespace UE::Mass
 
 // Provides two targeted static_assert checks instead of the single combined CFragment concept check.
 // The first failing assert gives the user a clear, specific error message rather than the full

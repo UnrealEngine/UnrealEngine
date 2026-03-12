@@ -12,7 +12,7 @@ namespace UE::Mass::Relations
 {
 	struct FRelationTypeTraits;
 	enum class ERelationRole : uint8;
-}
+} // namespace UE::Mass::Relations
 
 UCLASS(MinimalAPI)
 class UMassRelationObserver : public UMassObserverProcessor

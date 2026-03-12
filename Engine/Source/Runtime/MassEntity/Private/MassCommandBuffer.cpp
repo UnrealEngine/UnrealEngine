@@ -64,7 +64,7 @@ namespace UE::Mass::Command
 		}
 	}
 #endif
-} // UE::Mass::Command
+} // namespace UE::Mass::Command
 
 //-----------------------------------------------------------------------------
 // FMassBatchedCommand

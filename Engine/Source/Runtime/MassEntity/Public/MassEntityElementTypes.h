@@ -131,4 +131,4 @@ namespace UE::Mass
 	{
 		return Struct->IsChildOf(FMassSparseFragment::StaticStruct()) || Struct->IsChildOf(FMassSparseTag::StaticStruct());
 	}
-}
+} // namespace UE::Mass

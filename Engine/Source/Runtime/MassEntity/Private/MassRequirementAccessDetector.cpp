@@ -12,7 +12,7 @@ namespace UE::Mass::Private
 	
 	FAutoConsoleVariableRef CVarTrackRequirementsAccess(TEXT("mass.debug.TrackRequirementsAccess"), bTrackRequirementsAccess
 		, TEXT("Enables Mass processing debugging mode where we monitor thread-safety of query requirements access."));
-}
+} // namespace UE::Mass::Private
 
 void FMassRequirementAccessDetector::Initialize()
 {
@@ -76,6 +76,6 @@ namespace UE::Mass::Debug
 	{
 		EntityManager->GetRequirementAccessDetector().ReleaseAccess(Query);
 	}
-}
+} // namespace UE::Mass::Debug
 
 #endif // WITH_MASSENTITY_DEBUG

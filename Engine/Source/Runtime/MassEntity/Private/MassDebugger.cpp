@@ -1743,6 +1743,6 @@ namespace UE::Mass::Debug
 	{
 		return Context.GetWorld();
 	}
-}
+} // namespace UE::Mass::Debug
 
 #endif // WITH_MASSENTITY_DEBUG

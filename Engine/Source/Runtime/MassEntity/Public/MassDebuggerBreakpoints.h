@@ -389,7 +389,7 @@ namespace UE::Mass::Debug
 		{
 		};
 	};
-}
+} // namespace UE::Mass::Debug
 
 #define MASS_BREAKPOINT(...)	\
 		do { } while (0)

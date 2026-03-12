@@ -34,7 +34,7 @@ namespace UE::Mass::Debug
 		};
 	}
 
-}
+} // namespace UE::Mass::Debug
 
 // change to 1 to enable more detailed processing tasks logging
 #if 0
@@ -43,8 +43,8 @@ namespace UE::Mass::Debug
 #define PROCESSOR_TASK_LOG(...) 
 #endif // 0
 
-#else 
-#define PROCESSOR_TASK_LOG(...) 
+#else
+#define PROCESSOR_TASK_LOG(...)
 #endif // WITH_MASSENTITY_DEBUG
 
 class FMassProcessorTask

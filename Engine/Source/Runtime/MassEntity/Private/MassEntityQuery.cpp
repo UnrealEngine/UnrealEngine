@@ -31,7 +31,7 @@ namespace UE::Mass::Tweakables
 			{	TEXT("mass.AllowQueryParallelFor"), bAllowParallelExecution, TEXT("Controls whether EntityQueries are allowed to utilize ParallelFor construct"), ECVF_Cheat }
 		};
 	}
-}
+} // namespace UE::Mass::Tweakables
 
 //-----------------------------------------------------------------------------
 // FScopedEntityQueryContext

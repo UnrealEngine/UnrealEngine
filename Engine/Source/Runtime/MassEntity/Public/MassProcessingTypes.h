@@ -58,7 +58,7 @@ struct FMassProcessingContext_DEPRECATED
 namespace UE::Mass
 {
 	struct FProcessingContext;
-}
+} // namespace UE::Mass
 using FMassProcessingContext = UE::Mass::FProcessingContext;
 
 /** 

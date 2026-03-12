@@ -10,7 +10,7 @@ namespace UE::Mass::Private
 	{
 		return *(reinterpret_cast<TSubclassOf<T>*>(&SubsystemClass));
 	}
-}
+} // namespace UE::Mass::Private
 
 //-----------------------------------------------------------------------------
 // FMassSubsystemAccess

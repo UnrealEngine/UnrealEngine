@@ -68,7 +68,7 @@ namespace UE::Mass
 		No,
 		Yes
 	};
-}
+} // namespace UE::Mass
 
 /** The type summarily describing a composition of an entity or an archetype. It contains information on both the
  *  fragments and tags */
@@ -936,7 +936,7 @@ namespace UE::Mass
 		TArray<FType> FragmentInstances;
 	};
 
-} // UE::Mass
+} // namespace UE::Mass
 
 
 struct FMassArchetypeCreationParams

@@ -476,6 +476,6 @@ inline FSparseElementIterator FSparseElementsStorage::CreateElementIterator(TNot
 	return TypePool ? FSparseElementIterator(*TypePool) : FSparseElementIterator();
 }
 
-}
+} // namespace UE::Mass
 
 #undef UE_API

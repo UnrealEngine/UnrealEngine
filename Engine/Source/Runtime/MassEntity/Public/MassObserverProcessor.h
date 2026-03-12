@@ -11,7 +11,7 @@
 namespace UE::Mass::ObserverManager
 {
 	struct FObserverContextIterator;
-}
+} // namespace UE::Mass::ObserverManager
 
 /**
  * Instances of the type will be fed into FMassRuntimePipeline.AuxData and at execution time will

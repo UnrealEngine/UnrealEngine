@@ -62,7 +62,7 @@ namespace UE::Mass::Private
 		return ElementType->IsChildOf(FMassSparseFragment::StaticStruct())
 			|| ElementType->IsChildOf(FMassSparseTag::StaticStruct());
 	}
-}
+} // namespace UE::Mass::Private
 
 //-----------------------------------------------------------------------------
 // FMassEntityManager
@@ -176,7 +176,7 @@ namespace UE::Mass::Private
 		
 		FMassEntityManager::FEntityStorageContainerType* EntityStorage = nullptr;
 	};
-}
+} // namespace UE::Mass::Private
 
 void FMassEntityManager::Initialize(const FMassEntityManagerStorageInitParams& InitializationParams)
 {

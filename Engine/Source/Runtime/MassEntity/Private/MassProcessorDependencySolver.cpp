@@ -127,7 +127,7 @@ namespace UE::Mass::Private
 				ECVF_Default)
 		};
 	}
-}
+} // namespace UE::Mass::Private
 
 //----------------------------------------------------------------------//
 //  FMassExecutionRequirements

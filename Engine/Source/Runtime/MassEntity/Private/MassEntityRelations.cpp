@@ -42,7 +42,7 @@ namespace UE::Mass
 		return FString::Printf(TEXT("[%s] %s [%s]"), *A.DebugGetDescription(), *DebugInFix, *B.DebugGetDescription());
 	}
 #endif // WITH_MASSENTITY_DEBUG
-}
+} // namespace UE::Mass
 
 //-----------------------------------------------------------------------------
 // FMassRelationRoleInstanceHandle

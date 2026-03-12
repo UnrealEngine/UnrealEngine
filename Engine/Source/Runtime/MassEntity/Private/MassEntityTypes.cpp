@@ -213,7 +213,7 @@ namespace UE::Mass::Private
 
 		return true;
 	}
-}
+} // namespace UE::Mass::Private
 
 bool FMassArchetypeSharedFragmentValues::HasSameValues(const FMassArchetypeSharedFragmentValues& Other) const
 {

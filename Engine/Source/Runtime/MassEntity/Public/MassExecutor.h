@@ -10,7 +10,7 @@ struct FMassRuntimePipeline;
 namespace UE::Mass
 {
 	struct FProcessingContext;
-}
+} // namespace UE::Mass
 struct FMassEntityHandle;
 struct FMassArchetypeEntityCollection;
 class UMassProcessor;
@@ -53,4 +53,4 @@ namespace UE::Mass::Executor
 	UE_DEPRECATED(5.6, "lvalue flavor of TriggerParallelTasks has been deprevate. Use the rvalue version.")
 	MASSENTITY_API FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContext& ProcessingContext, TFunction<void()> OnDoneNotification
 		, ENamedThreads::Type CurrentThread = ENamedThreads::GameThread);
-};
+} // namespace UE::Mass::Executor

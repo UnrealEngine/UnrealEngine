@@ -308,6 +308,6 @@ namespace UE::Mass
 	{
 		return FTypeHandle(InTypeKey);
 	}
-}
+} // namespace UE::Mass
 
 #undef UE_API

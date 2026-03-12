@@ -27,7 +27,7 @@ namespace UE::Mass::Tweakables
 		{TEXT("mass.ProcessingQueue.MaxProcessorWorkers"), MaxProcessorWorkerCount, TEXT("Max number of concurrent Processor Workers")},
 		{TEXT("mass.ProcessingQueue.MaxChunkWorkers"), MaxChunkWorkerCount, TEXT("Max number of concurrent Chunk Workers")},
 	};
-}
+} // namespace UE::Mass::Tweakables
 
 namespace UE::Mass
 {
@@ -682,7 +682,7 @@ namespace UE::Mass
 			}
 		}
 	}
-}
+} // namespace UE::Mass
 
 #undef MASS_PROCESSING_QUEUE_LOGGING
 #undef REUSE_CHUNK_QUEUE_ENTRIES

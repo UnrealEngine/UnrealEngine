@@ -154,4 +154,4 @@ namespace UE::Mass
 	{
 		return UE::Mass::IsA<FMassRelation>(RelationOrElementType) && TypeDataMap.Contains(FTypeHandle(RelationOrElementType));
 	}
-}
+} // namespace UE::Mass
