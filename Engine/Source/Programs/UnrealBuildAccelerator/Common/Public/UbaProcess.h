@@ -163,10 +163,10 @@ namespace uba
 		Atomic<bool> m_cancelAllowed = true;
 		Atomic<bool> m_cancelled = false;
 		Atomic<bool> m_hasExited = false;
+		Atomic<bool> m_parentReportedExit = false;
 		MessageType m_firstMessageError = MessageType_None;
 		bool m_runningRemote = false;
 		bool m_gotExitMessage = false;
-		bool m_parentReportedExit = false;
 		bool m_detourEnabled = true;
 		bool m_isArmBinary = false;
 		TString m_realApplication;

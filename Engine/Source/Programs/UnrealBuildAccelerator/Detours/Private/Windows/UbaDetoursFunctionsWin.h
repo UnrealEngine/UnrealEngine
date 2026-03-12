@@ -129,6 +129,7 @@
 
 #define DETOURED_FUNCTIONS_KERNEL32 \
 	DETOURED_FUNCTION(AssignProcessToJobObject) \
+	DETOURED_FUNCTION(SetInformationJobObject) \
 	DETOURED_FUNCTION(RegisterWaitForSingleObject) \
 	DETOURED_FUNCTION(CreateFileMappingA) \
 	DETOURED_FUNCTION(GetExitCodeProcess) \

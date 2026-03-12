@@ -398,6 +398,9 @@ namespace uba
 					err.Appendf(TC(" (GetExitCodeProcess returned 0x%x (%s Size: %llu, CasKey: %s)"), exitCode, m_realApplication.c_str(), imageInfo.fileSize, CasKeyString(imageInfo.key).str);
 			}
 
+				if (m_parentReportedExit)
+					return false;
+					
 			if (err.IsEmpty())
 			{
 				// Ok, this is a bit hacky putting this here.. but theory is that process could have exited and exit message is still in the shared memory
@@ -1421,10 +1424,12 @@ namespace uba
 
 		if (nativeProcessHandle)
 		{
-			DuplicateHandle((HANDLE)m_nativeProcessHandle, nativeProcessHandle, GetCurrentProcess(), (HANDLE*)&process.m_nativeProcessHandle, 0, false, DUPLICATE_SAME_ACCESS);
+			if (!DuplicateHandle((HANDLE)m_nativeProcessHandle, nativeProcessHandle, GetCurrentProcess(), (HANDLE*)&process.m_nativeProcessHandle, 0, false, DUPLICATE_SAME_ACCESS))
+				return CancelWithError(m_session.m_logger.Error(TC("Failed to duplicate handle for child process")));
 			if (!process.m_nativeProcessHandle || process.m_nativeProcessHandle == InvalidProcHandle)
 				return CancelWithError(m_session.m_logger.Error(TC("Failed to duplicate handle for child process")));
-			DuplicateHandle((HANDLE)m_nativeProcessHandle, nativeThreadHandle, GetCurrentProcess(), &process.m_nativeThreadHandle, 0, false, DUPLICATE_SAME_ACCESS);
+			if (!DuplicateHandle((HANDLE)m_nativeProcessHandle, nativeThreadHandle, GetCurrentProcess(), &process.m_nativeThreadHandle, 0, false, DUPLICATE_SAME_ACCESS))
+				return CancelWithError(m_session.m_logger.Error(TC("Failed to duplicate handle for child thread")));
 			if (!process.m_nativeThreadHandle || process.m_nativeThreadHandle == INVALID_HANDLE_VALUE)
 				return CancelWithError(m_session.m_logger.Error(TC("Failed to duplicate handle for child thread")));
 			process.m_nativeProcessId = nativeProcessId;
@@ -1460,6 +1465,7 @@ namespace uba
 
 	bool ProcessImpl::HandleExitChildProcess(BinaryReader& reader, BinaryWriter& writer)
 	{
+		// TODO: Should this traverse down? This is used for when child processes are terminated through job being closed. used by node.exe (building chrome)
 		u32 nativeProcessId = reader.ReadU32();
 		for (auto& child : m_childProcesses)
 		{
@@ -1469,7 +1475,6 @@ namespace uba
 			process.m_parentReportedExit = true;
 			return true;
 		}
-		UBA_ASSERT(false);
 		return true;
 	}
 
@@ -1529,6 +1534,15 @@ namespace uba
 
 		AtomicMax(m_processStats.detoursMemory, stats.detoursMemory.load());
 		AtomicMax(m_processStats.peakMemory, stats.peakMemory.load());
+
+		// Traverse children that has been tagged to be exited. This is a for-now solution until we found use cases where parent process
+		// kills job object before it exits itself
+		for (auto& child : m_childProcesses)
+		{
+			auto& process = *(ProcessImpl*)child.m_process;
+			if (process.m_parentReportedExit)
+				process.Cancel();
+		}
 
 		return false;
 	}
@@ -2486,7 +2500,7 @@ namespace uba
 		if (cancel)
 		{
 			if (!TerminateProcess(handle, ProcessCancelExitCode))
-				logger.Info(TC("TerminateProcess for process %llu (%s) failed when cancelling (%s)"), u64(handle), m_startInfo.GetDescription(), LastErrorToText().data);
+				logger.Info(TC("TerminateProcess for process %llu (%s) failed when cancelling (%s)%s"), u64(handle), m_startInfo.GetDescription(), LastErrorToText().data, (m_parentReportedExit ? TC("(ParentReportedExit)") : TC("")));
 			DWORD res = WaitForSingleObject(handle, 1000); // On windows this should return in milliseconds. On wine it might take a little while. We need to wait to make sure process is reaped
 			if (res == WAIT_FAILED)
 				logger.Info(TC("WaitForSingleObject for process %llu (%s) failed when cancelling (%s)"), u64(handle), m_startInfo.GetDescription(), LastErrorToText().data);
@@ -2509,7 +2523,7 @@ namespace uba
 						const tchar* gotMessage = m_gotExitMessage ? TC("Got") : TC("Did not get");
 						logger.Info(TC("WaitForSingleObject timed out after 120 seconds waiting for process %llu (%s) to exit (Exit code %u, %s ExitMessage and wrote %u files. Runtime: %s). Will terminate and wait again"), u64(handle), m_startInfo.GetDescription(), m_nativeProcessExitCode, gotMessage, u32(m_shared.writtenFiles.size()), TimeToText(GetTime() - m_startTime).str);
 						if (!TerminateProcess(handle, m_nativeProcessExitCode))
-							logger.Info(TC("TerminateProcess for process %llu (%s) failed when waiting timed out (%s)"), u64(handle), m_startInfo.GetDescription(), LastErrorToText().data);
+							logger.Info(TC("TerminateProcess for process %llu (%s) failed when waiting timed out (%s)%s"), u64(handle), m_startInfo.GetDescription(), LastErrorToText().data, (m_parentReportedExit ? TC("(ParentReportedExit)") : TC("")));
 						continue;
 					}
 					logger.Error(TC("WaitForSingleObject failed while waiting for process %llu (%s) to exit even after terminating it (%s)"), u64(handle), m_startInfo.GetDescription(), LastErrorToText().data);
