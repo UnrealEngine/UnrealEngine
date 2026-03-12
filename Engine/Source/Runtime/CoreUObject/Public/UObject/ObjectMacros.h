@@ -99,9 +99,10 @@ enum ESaveFlags
 {
 	SAVE_None						= 0x00000000,	///< No flags
 	SAVE_NoError					= 0x00000001,	///< Don't generate errors on save
-	SAVE_FromAutosave				= 0x00000002,   ///< Used to indicate this save was initiated automatically
+	SAVE_FromAutosave				= 0x00000002,	///< Used to indicate this save was initiated automatically
 	SAVE_KeepDirty					= 0x00000004,	///< Do not clear the dirty flag when saving
-	SAVE_KeepGUID UE_DEPRECATED(5.6, "KeepPackageGUIDOnSave is no longer supported, because package save no longer records arbitrary guids but instead records a hash of the package's bytes - PackageSavedHash.") = 0x00000008,
+	SAVE_KeepPersistentGUID			= 0x00000008,	///< Do not replace the persistent GUID when saving a package to a different path. This is potentially dangerous as it could result in duplicate GUIDs and so should only be used in cases
+													///< where we know that the resulting package is temporary or will eventually replace the original package file.
 	SAVE_Async						= 0x00000010,	///< Save to a memory writer, then actually write to disk async
 	SAVE_Unversioned_Native			= 0x00000020,	///< Save all versions as zero. Upon load this is changed to the current version. This is only reasonable to use with full cooked builds for distribution.
 	SAVE_CutdownPackage				= 0x00000040,	///< Saving cutdown packages in a temp location WITHOUT renaming the package.
@@ -113,10 +114,10 @@ enum ESaveFlags
 	SAVE_CompareLinker UE_DEPRECATED(5.6, "Comparing Linkers is no longer used. Contact Epic if you need this functionality.") = 0x00001000,
 	SAVE_BulkDataByReference		= 0x00002000,	///< When saving to a different file than the package's LoadedPath, point bulkdata in the new file to be loaded from the original file.
 	SAVE_Unversioned_Properties		= 0x00004000,	///< Properties are saved without property name information, and are saved/loaded in the order of the current binary.
-													///This is only reasonable to use with full cooked builds for distribution, or with a domain that selects the payload matching a given version externally.
+													///< This is only reasonable to use with full cooked builds for distribution, or with a domain that selects the payload matching a given version externally.
 	SAVE_Optional					= 0x00008000,	///< Indicate that we to save optional exports. This flag is only valid while cooking. Optional exports are filtered if not specified during cooking. 
-	SAVE_AllowTimeout				= 0x00010000,   ///< If present, if SavePackage is blocked by an asynchronous operation, it will quickly fail with ESavePackageResult::Timeout, otherwise it will wait for a while and then fail with ESavePackageResult::Error.
-	SAVE_RehydratePayloads			= 0x00020000,   ///< Any virtualized payloads in the package should be pulled and stored locally in the package file during the save
+	SAVE_AllowTimeout				= 0x00010000,	///< If present, if SavePackage is blocked by an asynchronous operation, it will quickly fail with ESavePackageResult::Timeout, otherwise it will wait for a while and then fail with ESavePackageResult::Error.
+	SAVE_RehydratePayloads			= 0x00020000,	///< Any virtualized payloads in the package should be pulled and stored locally in the package file during the save
 	SAVE_CookSoftPackageReferences	= 0x00040000,	///< Indicate that we want to save soft package references for cooked packages
 	SAVE_Unversioned = SAVE_Unversioned_Native | SAVE_Unversioned_Properties,
 };

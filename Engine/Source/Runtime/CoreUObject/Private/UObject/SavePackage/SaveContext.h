@@ -885,6 +885,11 @@ public:
 		return (SaveArgs.SaveFlags & ESaveFlags::SAVE_RehydratePayloads) != 0;
 	}
 
+	bool ShouldKeepPersistentGUID() const
+	{
+		return IsProceduralSave() || IsFromAutoSave() || (SaveArgs.SaveFlags & ESaveFlags::SAVE_KeepPersistentGUID) != 0;
+	}
+
 	bool GetPostSaveRootRequired() const
 	{
 		return bPostSaveRootRequired;

@@ -290,10 +290,10 @@ FORCEINLINE void EnsurePackageLocalization(UPackage* InPackage)
 void PreSavePackage(FSaveContext& SaveContext)
 {
 #if WITH_EDITOR
-	// if the in memory package filename is different the filename we are saving it to,
-	// regenerate a new persistent id for it.
+	// If the in memory package filename is different the filename we are saving it to and if the save context allows for it,
+	// regenerate a new persistent id for the package.
 	UPackage* Package = SaveContext.GetPackage();
-	if (!SaveContext.IsProceduralSave() && !SaveContext.IsFromAutoSave() && !Package->GetLoadedPath().IsEmpty() && Package->GetLoadedPath() != SaveContext.GetTargetPackagePath())
+	if (!SaveContext.ShouldKeepPersistentGUID() && !Package->GetLoadedPath().IsEmpty() && Package->GetLoadedPath() != SaveContext.GetTargetPackagePath())
 	{
 		Package->SetPersistentGuid(FGuid::NewGuid());
 	}
