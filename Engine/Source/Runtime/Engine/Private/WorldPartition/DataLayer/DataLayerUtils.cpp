@@ -8,6 +8,7 @@
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/DataLayer/WorldDataLayersActorDesc.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
+#include "WorldPartition/DataLayer/ExternalDataLayerInstance.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "Algo/AllOf.h"
 
@@ -251,6 +252,25 @@ bool FDataLayerUtils::AreDataLayerTypesCompatible(EDataLayerType ParentDataLayer
 		return false;
 	}
 	return true;
+}
+
+bool FDataLayerUtils::IsClientOnlyFromDataLayers(const TArray<const UDataLayerInstance*>& InCellDataLayerInstances)
+{
+	if (!InCellDataLayerInstances.Num())
+	{
+		return false;
+	}
+
+	return Algo::AllOf(InCellDataLayerInstances, [bHasMultipleDataLayers = InCellDataLayerInstances.Num() > 1](const UDataLayerInstance* DataLayerInstance)
+	{
+		// When an EDL is mixed with other data layers, skip its IsClientOnly() check
+		// as long as it is not server-only (i.e. its load filter is None or ClientOnly).
+		if (bHasMultipleDataLayers && DataLayerInstance->IsA<UExternalDataLayerInstance>())
+		{
+			return !DataLayerInstance->IsServerOnly();
+		}
+		return DataLayerInstance->IsClientOnly();
+	});
 }
 
 #undef LOCTEXT_NAMESPACE

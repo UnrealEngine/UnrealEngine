@@ -71,6 +71,16 @@ public:
 	static ENGINE_API bool FindDataLayerByShortName(const UDataLayerManager* InDataLayerManager, const FString& InShortName, TSet<UDataLayerInstance*>& OutDataLayerInstances);
 
 	static ENGINE_API bool AreDataLayerTypesCompatible(EDataLayerType ParentDataLayerType, EDataLayerType ChildDataLayerType, bool bIsParentExternalDataLayer, FText* OutReason = nullptr);
+
+	/**
+	 * Returns true if a cell should be considered client-only based on its data layer instances.
+	 * When the list contains a mix of External Data Layer (EDL) and regular data layers,
+	 * the EDL is skipped as long as it is not server-only (i.e. its load filter is None or ClientOnly).
+	 * Only the regular data layers are tested via IsClientOnly().
+	 * When the list contains a single entry (EDL or regular), its IsClientOnly() value is used directly.
+	 * At most one EDL is expected in the list.
+	 */
+	static ENGINE_API bool IsClientOnlyFromDataLayers(const TArray<const UDataLayerInstance*>& InCellDataLayerInstances);
 #endif
 
 	static FString GetSanitizedDataLayerShortName(FString InShortName)

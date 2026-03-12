@@ -28,6 +28,7 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/DataLayer/DataLayerUtils.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
+#include "WorldPartition/DataLayer/ExternalDataLayerInstance.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerManager.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceNames.h"
 #include "WorldPartition/DataLayer/WorldDataLayersActorDesc.h"
@@ -1480,20 +1481,27 @@ class FWorldPartitionStreamingGenerator
 				// Validate that all runtime data layers have the same DataLayerLoadFilter
 				auto AreDataLayersLoadFilterValid = [this, GetDataLayerLoadFilter](const FStreamingGenerationActorDescView& ActorDescView)
 				{
-					TArrayView<const FName> DataLayers = ActorDescView.GetRuntimeDataLayerInstanceNames().GetNonExternalDataLayers();
-					if (DataLayers.Num() > 1)
+					const FDataLayerInstanceNames& RuntimeDLNames = ActorDescView.GetRuntimeDataLayerInstanceNames();
+					TArray<const UDataLayerInstance*> RuntimeDataLayerInstances = GetRuntimeDataLayerInstances(RuntimeDLNames.ToArray());
+
+					if (RuntimeDataLayerInstances.Num() > 1)
 					{
-						TArray<const UDataLayerInstance*> RuntimeDataLayerInstances = GetRuntimeDataLayerInstances(TArray<FName>(DataLayers));
-						if (RuntimeDataLayerInstances.Num() > 1)
+						TOptional<EDataLayerLoadFilter> LoadFilter;
+						for (const UDataLayerInstance* DataLayerInstance : RuntimeDataLayerInstances)
 						{
-							EDataLayerLoadFilter LoadFilter = GetDataLayerLoadFilter(RuntimeDataLayerInstances[0]);
-							for (int32 Index = 1; Index < RuntimeDataLayerInstances.Num(); ++Index)
+							EDataLayerLoadFilter Current = GetDataLayerLoadFilter(DataLayerInstance);
+							// Skip EDL if its load filter is None (doesn't constrain filtering)
+							if (DataLayerInstance->IsA<UExternalDataLayerInstance>() && Current == EDataLayerLoadFilter::None)
 							{
-								EDataLayerLoadFilter Current = GetDataLayerLoadFilter(RuntimeDataLayerInstances[Index]);
-								if (LoadFilter != Current)
-								{
-									return false;
-								}
+								continue;
+							}
+							if (!LoadFilter.IsSet())
+							{
+								LoadFilter = Current;
+							}
+							else if (LoadFilter.GetValue() != Current)
+							{
+								return false;
 							}
 						}
 					}
