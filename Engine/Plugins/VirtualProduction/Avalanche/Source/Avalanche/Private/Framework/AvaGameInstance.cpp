@@ -22,11 +22,6 @@
 UAvaGameInstance::FOnAvaGameInstanceEvent UAvaGameInstance::OnEndPlay;
 UAvaGameInstance::FOnAvaGameInstanceEvent UAvaGameInstance::OnRenderTargetReady;
 
-UAvaGameInstance::UAvaGameInstance()
-	: FTickableGameObject(ETickableTickType::Never) // Register tickable when it is needed
-{
-}
-
 UAvaGameInstance* UAvaGameInstance::Create(UObject* InOuter)
 {
 	checkf(IsInGameThread(), TEXT("Motion Design Game Instance creation can only happen in Game Thread"));
@@ -149,9 +144,6 @@ bool UAvaGameInstance::BeginPlayWorld(const FAvaInstancePlaySettings& InWorldPla
 	}
 #endif // WITH_EDITOR
 
-	// Register game instance to tick
-	SetTickableTickType(ETickableTickType::Always);
-
 	PlayWorld->BeginPlay();
 
 	FCoreDelegates::OnEndFrame.AddUObject(this, &UAvaGameInstance::OnEndFrameTick);
@@ -247,41 +239,6 @@ void UAvaGameInstance::EditorTick(float InDeltaSeconds)
 }
 #endif // WITH_EDITOR
 
-void UAvaGameInstance::TickInternal(float InDeltaSeconds)
-{
-	// Skip if world not playing, or it has already ticked this frame
-	if (!bWorldPlaying || TickedFrame == GFrameCounter)
-	{
-		return;
-	}
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(UAvaGameInstance::Tick);
-	TickedFrame = GFrameCounter;
-
-	if (!PlayWorld)
-	{
-		RequestEndPlayWorld(/*bForceImmediate*/false);
-		return;
-	}
-
-	ViewportClient->Tick(InDeltaSeconds);
-	Viewport->Draw();
-
-	if (!bIsRenderTargetReady)
-	{
-		if (!RenderTargetFence.IsValid())
-		{
-			RenderTargetFence = MakeUnique<FRenderCommandFence>();
-			RenderTargetFence->BeginFence();
-		}
-		else
-		{
-			bIsRenderTargetReady = RenderTargetFence->IsFenceComplete();
-			OnRenderTargetReady.Broadcast(this, PlayingChannelName);
-		}
-	}
-}
-
 void UAvaGameInstance::UnloadWorld(bool bInShutdown)
 {
 	if (bWorldPlaying)
@@ -318,10 +275,10 @@ void UAvaGameInstance::UnloadWorld(bool bInShutdown)
 
 void UAvaGameInstance::EndPlayWorld()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAvaGameInstance::EndPlayWorld);
+
 	bWorldPlaying = false;
 	bRequestEndPlayWorld = false;
-
-	SetTickableTickType(ETickableTickType::Never);
 
 #if WITH_EDITOR
 	if (GEditor)
@@ -363,6 +320,37 @@ void UAvaGameInstance::EndPlayWorld()
 
 void UAvaGameInstance::OnEndFrameTick()
 {
+	// Skip if world not playing, or it has already ticked this frame
+	if (!bWorldPlaying)
+	{
+		return;
+	}
+
+	if (!PlayWorld)
+	{
+		RequestEndPlayWorld(/*bForceImmediate*/false);
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAvaGameInstance::OnEndFrameTick);
+
+	const double DeltaTime = FAppTime::GetDeltaTime();
+	ViewportClient->Tick(DeltaTime);
+	Viewport->Draw();
+
+	if (!bIsRenderTargetReady)
+	{
+		if (!RenderTargetFence.IsValid())
+		{
+			RenderTargetFence = MakeUnique<FRenderCommandFence>();
+			RenderTargetFence->BeginFence();
+		}
+		else
+		{
+			bIsRenderTargetReady = RenderTargetFence->IsFenceComplete();
+			OnRenderTargetReady.Broadcast(this, PlayingChannelName);
+		}
+	}
 	if (bRequestEndPlayWorld)
 	{
 		EndPlayWorld();
@@ -385,21 +373,6 @@ void UAvaGameInstance::OnEnginePreExit()
 		const FAudioDeviceHandle EmptyHandle;
 		PlayWorld->SetAudioDevice(EmptyHandle);
 	}
-}
-
-void UAvaGameInstance::Tick(float InDeltaSeconds)
-{
-	TickInternal(InDeltaSeconds);
-}
-
-TStatId UAvaGameInstance::GetStatId() const
-{
-	RETURN_QUICK_DECLARE_CYCLE_STAT(UAvaGameInstance, STATGROUP_Tickables)
-}
-
-UWorld* UAvaGameInstance::GetTickableGameObjectWorld() const
-{
-	return PlayWorld;
 }
 
 ULocalPlayer* UAvaGameInstance::CreateInitialPlayer(FString& OutError)

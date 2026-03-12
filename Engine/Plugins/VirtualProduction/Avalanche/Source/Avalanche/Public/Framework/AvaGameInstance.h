@@ -25,13 +25,11 @@ struct FAvaInstancePlaySettings
 };
 
 UCLASS(MinimalAPI, DisplayName = "Motion Design Game Instance")
-class UAvaGameInstance : public UGameInstance, public FTickableGameObject
+class UAvaGameInstance : public UGameInstance
 {
 	GENERATED_BODY()
 
 public:
-	UE_API UAvaGameInstance();
-
 	/**
 	 * Creates a new Motion Design Game instance from the given Motion Design Template Asset.
 	 * Supported asset types: UWorld (Level).
@@ -116,15 +114,6 @@ protected:
 	UE_API void OnEndFrameTick();
 	UE_API void OnEnginePreExit();
 
-	//~ Begin FTickableObjectBase
-	UE_API virtual void Tick(float InDeltaSeconds) override;
-	UE_API virtual TStatId GetStatId() const override;
-	//~ End FTickableObjectBase
-
-	//~ Begin FTickableGameObject
-	UE_API virtual UWorld* GetTickableGameObjectWorld() const override;
-	//~ End FTickableGameObject
-
 	//~ Begin UGameInstance
 	UE_API virtual ULocalPlayer* CreateInitialPlayer(FString& OutError) override;
 	//~ End UGameInstance
@@ -155,9 +144,6 @@ protected:
 
 	/** Render command fence to ensure the render target has been rendered. */
 	TUniquePtr<FRenderCommandFence> RenderTargetFence;
-
-	/** Last frame that was ticked */
-	uint64 TickedFrame = 0;
 
 	/** Handle to delegate for EnginePreExit event. */
 	FDelegateHandle EnginePreExitHandle;
