@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "FilterBarInitArgs.h"
 #include "Filters/CustomTextFilters.h"
 #include "Filters/FilterBarDelegates.h"
 #include "Filters/ISequencerTrackFilters.h"
@@ -10,6 +11,8 @@
 
 class FSequencer;
 class FSequencerTrackFilter;
+class FSequencerTrackFilterCollection;
+class FSequencerTrackFilterMenu;
 class FSequencerTrackFilter_CustomText;
 class FSequencerTrackFilter_Group;
 class FSequencerTrackFilter_HideIsolate;
@@ -17,19 +20,14 @@ class FSequencerTrackFilter_Level;
 class FSequencerTrackFilter_Modified;
 class FSequencerTrackFilter_Selected;
 class FSequencerTrackFilter_Text;
-class FSequencerTrackFilterCollection;
-class FSequencerTrackFilterMenu;
 class FUICommandList;
 class SComboButton;
 class SFilterBarIsolateHideShow;
 class SSequencerFilterBar;
 class SSequencerSearchBox;
 enum class EFilterBarLayout : uint8;
-
-namespace UE::Sequencer
-{
-class IOutlinerExtension;
-}
+namespace UE::Sequencer { class IOutlinerExtension; }
+namespace UE::Sequencer { struct FFilterBarInitArgs; }
 
 enum class ESequencerFilterChange : uint8
 {
@@ -47,13 +45,7 @@ public:
 	DECLARE_EVENT_TwoParams(FSequencerFilterBar, FSequencerFiltersChanged, const ESequencerFilterChange /*InChangeType*/, const TSharedRef<FSequencerTrackFilter>& /*InFilter*/);
 	DECLARE_EVENT_TwoParams(FSequencerFilterBar, FSequencerCustomTextFiltersChanged, const ESequencerFilterChange /*InChangeType*/, const TSharedRef<FSequencerTrackFilter_CustomText>& /*InFilter*/);
 	
-	/** 
-	 * @param InSequencer The owning Sequencer instance.
-	 * @param InSubIdentifier Sub-identifier that affects the result of FSequencerFilterBar::GetIdentifier. 
-	 *		This is relevant for saving per-filter bar instance config.
-	 * @see FSequencerFilterBarConfig, USequencerSettings::FindTrackFilterBar
-	 */
-	explicit FSequencerFilterBar(FSequencer& InSequencer, FString InSubIdentifier);
+	explicit FSequencerFilterBar(UE::Sequencer::FFilterBarInitArgs InArgs);
 	virtual ~FSequencerFilterBar() override;
 
 	void BindCommands();
@@ -303,6 +295,9 @@ private:
 	 * @see FSequencerFilterBarConfig, USequencerSettings::FindTrackFilterBar, FSequencerFilterBar::GetIdentifier.
 	 */
 	const FString SubIdentifier;
+	
+	/** Affects how filtering is performed. */
+	const UE::Sequencer::EFilterFlags Flags;
 	
 	/** @return Gets the selected IOutlinerExtensions, or all of them if nothing is selected. */
 	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetSelectedTracksOrAll() const;

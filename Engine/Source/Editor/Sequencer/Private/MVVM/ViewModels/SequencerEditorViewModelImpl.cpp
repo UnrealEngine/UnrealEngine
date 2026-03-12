@@ -34,14 +34,19 @@ void FSequencerEditorViewModelImpl::InitLinkedFiltering()
 	// For now, filtering will default to linked mode. For linked mode, we specify no sub-identifier: that causes FSequencerFilterBar to continue 
 	// using the old config entry, which would be SequencerSettings->GetName(), e.g. "LevelSequencerEditor".
 	const TCHAR* ConfigId = ConfigIds::LinkedConfigSubId;
+	// Linked filter state should be affected by the USequencerSettings::bIncludePinnedInFilter setting.
+	constexpr EFilterFlags LinkedFilterFlags = EFilterFlags::PinnedItemsCanSkipFiltering;
+	
 	LinkedFilterFactory = MakeShared<FLinkedFilterFactoryViewModel>(
 		*Sequencer,
-		MakeShared<FSequencerFilterBar>(*Sequencer, ConfigId),
+		MakeShared<FSequencerFilterBar>(FFilterBarInitArgs(*Sequencer, ConfigId, LinkedFilterFlags)),
 		Sequencer->GetNodeTree()->GetFilterEvaluator()
 		);
 	
+	// The unlinked filter state for the Outliner should also be affected by the USequencerSettings::bIncludePinnedInFilter setting.
+	constexpr EFilterFlags UnlinkedFilterFlags = EFilterFlags::PinnedItemsCanSkipFiltering;
 	SequenceFilterInstanceViewModel = LinkedFilterFactory->MakeFilteringModelImpl(
-		FMakeLinkedFilterViewModelArgs(ConfigIds::Sequencer_InstancedConfigSubId)
+		FMakeLinkedFilterViewModelArgs(ConfigIds::Sequencer_InstancedConfigSubId, UnlinkedFilterFlags)
 		);
 	FilterMediator = MakeShared<FLinkedFilteringMediator>(Sequencer, SequenceFilterInstanceViewModel.ToSharedRef());
 }

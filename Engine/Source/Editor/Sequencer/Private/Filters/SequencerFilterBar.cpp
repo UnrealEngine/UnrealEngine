@@ -2,6 +2,7 @@
 
 #include "Filters/SequencerFilterBar.h"
 
+#include "FilterBarInitArgs.h"
 #include "Filters/Filters/SequencerTrackFilter_Keyed.h"
 #include "Filters/Filters/SequencerTrackFilter_Condition.h"
 #include "Filters/Filters/SequencerTrackFilter_CustomText.h"
@@ -39,8 +40,8 @@ using namespace UE::Sequencer;
 
 int32 FSequencerFilterBar::InstanceCount = 0;
 
-FSequencerFilterBar::FSequencerFilterBar(FSequencer& InSequencer, FString InSubIdentifier)
-	: Sequencer(InSequencer)
+FSequencerFilterBar::FSequencerFilterBar(FFilterBarInitArgs InArgs)
+	: Sequencer(InArgs.Sequencer)
 	, CommandList(MakeShared<FUICommandList>())
 	, ClassTypeCategory(MakeShared<FFilterCategory>(LOCTEXT("ActorTypeFilterCategory", "Actor Type Filters"), FText()))
 	, ComponentTypeCategory(MakeShared<FFilterCategory>(LOCTEXT("ObjectTypeFilterCategory", "Object Type Filters"), FText()))
@@ -55,7 +56,8 @@ FSequencerFilterBar::FSequencerFilterBar(FSequencer& InSequencer, FString InSubI
 	, SelectedFilter(MakeShared<FSequencerTrackFilter_Selected>(*this, MiscCategory))
 	, ModifiedFilter(MakeShared<FSequencerTrackFilter_Modified>(*this, MiscCategory))
 	, FilterData(FString())
-	, SubIdentifier(MoveTemp(InSubIdentifier))
+	, SubIdentifier(MoveTemp(InArgs.SubIdentifier))
+	, Flags(InArgs.Flags)
 {
 	InstanceCount++;
 
@@ -1477,7 +1479,7 @@ bool FSequencerFilterBar::FilterNodesRecursive(const bool bInHasActiveFilter, co
 	}
 
 	// Pinning overrides all other filters
-	if (!SequencerSettings->GetIncludePinnedInFilter())
+	if (EnumHasAnyFlags(Flags, EFilterFlags::PinnedItemsCanSkipFiltering) && !SequencerSettings->GetIncludePinnedInFilter())
 	{
 		const TSharedPtr<IPinnableExtension> Pinnable = InStartNode.AsModel()->FindAncestorOfType<IPinnableExtension>(true);
 		if (Pinnable.IsValid() && Pinnable->IsPinned())

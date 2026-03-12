@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
+#include "Filters/FilterBarFlags.h"
 
 namespace UE::Sequencer
 {
@@ -19,8 +20,17 @@ struct FMakeLinkedFilterViewModelArgs
 	 */
 	FString ConfigSubIdentifier;
 	
-	explicit FMakeLinkedFilterViewModelArgs(FString InConfigSubIdentifier)
+	/** 
+	 * The filter flags to use for the unlinked filter bar.
+	 * 
+	 * By default, unlinked filter state should not be affected by the USequencerSettings::bIncludePinnedInFilter setting, so you likely don't want 
+	 * to set PinnedItemsCanSkipFiltering. 
+	 */
+	EFilterFlags UnlinkedFilterFlags = EFilterFlags::None;
+	
+	explicit FMakeLinkedFilterViewModelArgs(FString InConfigSubIdentifier, EFilterFlags InFilterFlags = EFilterFlags::None)
 		: ConfigSubIdentifier(MoveTemp(InConfigSubIdentifier))
+		, UnlinkedFilterFlags(InFilterFlags)
 		{}
 };
 } // namespace UE::Sequencer
