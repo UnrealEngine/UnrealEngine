@@ -912,7 +912,10 @@ void FStateTreeBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWi
 		{
 			TArray<UObject*> OuterObjects;
 			InPropertyHandle->GetOuterObjects(OuterObjects);
-			checkf(OuterObjects.Num() == 1, TEXT("Paste binding is only allowed on single selected object!"));
+			if (OuterObjects.Num() != 1)
+			{
+				return false;
+			}
 
 			constexpr UScriptStruct* TargetType = nullptr;
 			UE::StateTreeEditor::ImportTextAsClipboardEditorData(TargetType, Cast<UStateTreeEditorData>(InBindingsOwner), UE::StateTree::PropertyBinding::FindStateOrEditorDataOwner(OuterObjects[0]), OutClipboard, bInProcessBuffer);
