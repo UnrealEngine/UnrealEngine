@@ -14,10 +14,6 @@
 #include "Interfaces/IEditorMainFrameProvider.h"
 #include "Interfaces/IHomeScreenProvider.h"
 
-class SWebBrowser;
-class IWebBrowserWindow;
-class UHomeScreenWeb;
-
 /** 
  * Utility class, which hooks into the editor's home screen tab and
  * supply it with its own settings if it is the higher priority provider
@@ -371,15 +367,6 @@ private:
 
 	// Set to true if we are in the middle of recreating the default layout because a previous load attempt failed
 	bool bIsReCreatingDefaultLayoutAsFallback = false;
-
-	// Bridge object for browser navigation
-	TStrongObjectPtr<UHomeScreenWeb> WebObject = nullptr;
-
-	// Web browser window instance
-	TSharedPtr<IWebBrowserWindow> WebBrowserWindow = nullptr;
-
-	// Web browser widget instance
-	TSharedPtr<SWebBrowser> WebBrowser = nullptr;
 
 	// Holds the tab manager that manages the HomeScreen tab.
 	TSharedPtr<FTabManager> HomeScreenTabManager = nullptr;

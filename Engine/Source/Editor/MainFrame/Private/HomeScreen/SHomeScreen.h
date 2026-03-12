@@ -13,12 +13,14 @@
 #include "Widgets/SNullWidget.h"
 #include "Widgets/SWidget.h"
 
+class SBox;
 class SButton;
 class SCheckBox;
 class SComboButton;
 class SDockTab;
 class SVerticalBox;
 class SWebBrowser;
+class UHomeScreenWeb;
 template <typename ItemType> class STileView;
 
 class SHomeScreen : public SCompoundWidget
@@ -43,10 +45,14 @@ public:
 	virtual ~SHomeScreen() override;
 
 	/** Constructs the HomeScreen widget */
-	void Construct(const FArguments& InArgs, const TSharedPtr<SWebBrowser> InWebBrowser, const TWeakObjectPtr<UHomeScreenWeb> InWebObject);
+	void Construct(const FArguments& InArgs);
 
 	/** Used when the HomeScreen tab becomes visible to start the internet connection check or to stop it when it goes in the background */
 	void OnTabForegrounded(TSharedPtr<SDockTab> NewForegroundTab, TSharedPtr<SDockTab> BackgroundTab);
+
+	//~ Begin SWidget
+	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	//~ End SWidget
 
 private:
 	/** Opens the Create Project dialog */
@@ -93,6 +99,9 @@ private:
 
 	/** Creates social media buttons */
 	void CreateSocialMediaButtons(TSharedPtr<SButton>& OutButton, FString InLink, const FSlateBrush* InImage);
+
+	/** Creates the webbrowser widget if not initialized yet */
+	void CreateWebBrowserWidgetIfNeeded();
 
 	/** Creates the content widget for the combo button menu */
 	TSharedRef<SWidget> CreateComboButtonMenuContentWidget();
@@ -190,11 +199,14 @@ private:
 	/** Selection for autoload project combo box */
 	EAutoLoadProject AutoLoadProjectComboBoxSelection;
 
-	/** WebBrowser widget passed down from the MainFrameModule */
+	/** Web browser lazy-loading container */
+	TSharedPtr<SBox> WebBrowserContainer;
+
+	/** Web browser widget instance */
 	TSharedPtr<SWebBrowser> WebBrowser;
-	
-	/** WebBrowser object passed down from the MainFrameModule */
-	TWeakObjectPtr<UHomeScreenWeb> WebObject;
+
+	/** Bridge object for browser navigation */
+	TStrongObjectPtr<UHomeScreenWeb> WebObject;
 
 	/** HomeScreen start up setting getter */
 	FOnGetStartupSetting OnGetStartupSettingDelegate;

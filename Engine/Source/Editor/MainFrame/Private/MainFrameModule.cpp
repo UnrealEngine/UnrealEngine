@@ -40,14 +40,10 @@
 #include "HomeScreen/HomeScreenWeb.h"
 #include "HomeScreen/SHomeScreen.h" 
 #include "Internationalization/Culture.h"
-#include "IWebBrowserSingleton.h"
-#include "IWebBrowserWindow.h"
 #include "Menus/SettingsMenu.h"
 #include "Settings/EditorStyleSettings.h"
 #include "Settings/HomeScreenSettings.h"
-#include "SWebBrowser.h"
 #include "ToolMenus.h"
-#include "WebBrowserModule.h"
 #include "Widgets/Docking/SDockTab.h"
 
 DEFINE_LOG_CATEGORY(LogMainFrame);
@@ -1031,9 +1027,6 @@ void FMainFrameModule::ShutdownModule( )
 	}
 
 	// Clean up static object/widget used for the HomeScreen Tab
-	WebObject.Reset();
-	WebBrowserWindow.Reset();
-	WebBrowser.Reset();
 	HomeScreenTabManager.Reset();
 
 	// Unregister HomeScreen tab on shutdown
@@ -1290,94 +1283,7 @@ TSharedRef<SDockTab> FMainFrameModule::SpawnHomeScreenWindow(const FSpawnTabArgs
 
 TSharedRef<SWidget> FMainFrameModule::CreateHomeScreenWidget(const TSharedPtr<SDockTab>& InParentDockTab, FHomeScreenWidgetSettings InSettings)
 {
-	if (!WebObject.IsValid())
-	{
-		WebObject = TStrongObjectPtr(NewObject<UHomeScreenWeb>());
-	}
-
-	if (!WebBrowserWindow.IsValid())
-	{
-		IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
-		if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
-		{
-			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("WebBrowserModuleNotAvailable", "Failed to load the plugin. Please enable Web WebBrowserWindow in the plugin manager to use the Web Panels."));
-			return SNullWidget::NullWidget;
-		}
-
-		IWebBrowserSingleton* WebBrowserSingleton = WebBrowserModule.GetSingleton();
-
-		FCreateBrowserWindowSettings WindowSettings;
-		WindowSettings.InitialURL = TEXT("about:blank");
-		WindowSettings.bUseTransparency = true;
-		WindowSettings.BrowserFrameRate = 60;
-
-		WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
-		if (!WebBrowserWindow.IsValid())
-		{
-			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("WebBrowserWindowCreationIssue", "Failed to create the web browser window."));
-			return SNullWidget::NullWidget;
-		}
-		
-		WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
-		WebBrowserWindow->OnCreateWindow().BindLambda([](const TWeakPtr<IWebBrowserWindow>& InNewBrowserWindowWeak, const TWeakPtr<IWebBrowserPopupFeatures>& PopupFeatures)
-		{
-			if (const TSharedPtr<IWebBrowserWindow> NewBrowserWindow = InNewBrowserWindowWeak.Pin())
-			{
-				// Initialize a dialog
-				auto DialogMainWindow = SNew(SWindow)
-					.Title(FText::FromString(TEXT("Chrome Debugging Tools")))
-					.ClientSize(FVector2D(700, 700))
-					.SupportsMaximize(true)
-					.SupportsMinimize(true)
-					[
-						SNew(SVerticalBox)
-
-						+ SVerticalBox::Slot()
-						.HAlign(HAlign_Fill)
-						.VAlign(VAlign_Fill)
-						[
-							SNew(SWebBrowser, NewBrowserWindow.ToSharedRef())
-						]
-					];
-				FSlateApplication::Get().AddWindow(DialogMainWindow);
-				return true;
-			}
-			return false;
-		});
-	}
-
-	auto ShowThrobber = [this]()
-		{
-			if (WebBrowser.IsValid())
-			{
-				WebBrowser->ShowThrobber();
-			}
-		};
-
-	auto HideThrobber = [this]()
-		{
-			if (WebBrowser.IsValid())
-			{
-				WebBrowser->HideThrobber();
-			}
-		};
-
-	if (!WebBrowser.IsValid())
-	{
-		SAssignNew(WebBrowser, SWebBrowser, WebBrowserWindow)
-		.OnLoadStarted_Lambda(ShowThrobber)
-		.OnLoadError_Lambda(HideThrobber)
-		.OnLoadCompleted_Lambda(HideThrobber)
-		.ShowControls(false)
-		.SupportsTransparency(true)
-		.ShowAddressBar(false);
-
-		constexpr bool bIsPermanent = true;
-		WebBrowser->BindUObject(TEXT("uebridge"), WebObject.Get(), bIsPermanent);
-		WebBrowserWindow->Reload();
-	}
-
-	return SNew(SHomeScreen, WebBrowser, TWeakObjectPtr(WebObject.Get()))
+	return SNew(SHomeScreen)
 		.SectionLinks(InSettings.SectionLinks)
 		.ResourceCommunityEntries(InSettings.ResourcesEntries)
 		.AlwaysShowRecentList(InSettings.bAlwaysShowRecentList)

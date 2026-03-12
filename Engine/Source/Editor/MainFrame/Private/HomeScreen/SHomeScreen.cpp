@@ -16,6 +16,7 @@
 #include "HomeScreenWeb.h"
 #include "HttpModule.h"
 #include "HttpRetrySystem.h"
+#include "IWebBrowserSingleton.h"
 #include "IWebBrowserWindow.h"
 #include "MainFrameModule.h"
 #include "ProjectDescriptor.h"
@@ -26,6 +27,7 @@
 #include "TimerManager.h"
 #include "ToolMenus.h"
 #include "UnrealEdGlobals.h"
+#include "WebBrowserModule.h"
 #include "Internationalization/Culture.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
@@ -68,10 +70,8 @@ SHomeScreen::~SHomeScreen()
 	RegisterOnDestructedAnalyticEvent();
 }
 
-void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrowser> InWebBrowser, const TWeakObjectPtr<UHomeScreenWeb> InWebObject)
+void SHomeScreen::Construct(const FArguments& InArgs)
 {
-	WebBrowser = InWebBrowser;
-	WebObject = InWebObject;
 	SectionLinks = InArgs._SectionLinks;
 	OnGetStartupSettingDelegate = InArgs._OnGetStartupSetting;
 
@@ -90,13 +90,6 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 		FHomeScreenLoadAtStartupSetting& LoadAtStartupSetting = OnGetStartupSettingDelegate.Execute();
 		LoadAtStartupSetting.OnLoadAtStartupChanged().AddSP(this, &SHomeScreen::OnLoadAtStartupSettingChanged);
 		AutoLoadProjectComboBoxSelection = LoadAtStartupSetting.GetOnLoadAtStartup() ? EAutoLoadProject::LastProject : EAutoLoadProject::HomeScreen;
-	}
-
-	if (WebObject.IsValid())
-	{
-		WebObject->OnNavigationChanged().AddSP(this, &SHomeScreen::OnNavigateToSection);
-		WebObject->OnTutorialProjectRequested().AddSP(this, &SHomeScreen::OnOpenGettingStartedProject);
-		WebObject->OnOpenLink().AddSP(this, &SHomeScreen::OnWebLinkClicked);
 	}
 
 	bHasProjectsOnMachine = InArgs._AlwaysShowRecentList || HasAlreadyLatestEngineProject();
@@ -129,6 +122,9 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 	CreateSocialMediaButtons(YouTubeButton, TEXT("https://www.youtube.com/c/unrealengine"), FAppStyle::GetBrush("SocialMedia.YouTube"));
 	CreateSocialMediaButtons(TwitchButton, TEXT("https://www.twitch.tv/unrealengine"), FAppStyle::GetBrush("SocialMedia.Twitch"));
 	CreateSocialMediaButtons(InstagramButton, TEXT("https://www.instagram.com/unrealengine/"), FAppStyle::GetBrush("SocialMedia.Instagram"));
+
+	// WebBrowser (delay-loaded)
+	SAssignNew(WebBrowserContainer, SBox);
 
 	ChildSlot
 	[
@@ -543,13 +539,13 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 					+ SVerticalBox::Slot()
 					.FillHeight(1.f)
 					[
-						WebBrowser.ToSharedRef()
+						WebBrowserContainer.ToSharedRef()
 					]
 				]
 
 				+ SWidgetSwitcher::Slot()
 				[
-					WebBrowser.ToSharedRef()
+					WebBrowserContainer.ToSharedRef()
 				]
 			]
 		]
@@ -567,10 +563,13 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 				OutButton.ToSharedRef()
 			];
 	}
+}
 
-	// Skip the analytics when selecting the first section during the construction of the widget
-	constexpr bool bSkipAnalytics = true;
-	OnMainHomeSectionChanged(ECheckBoxState::Checked, MainHomeSelection, bSkipAnalytics);
+void SHomeScreen::Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	CreateWebBrowserWidgetIfNeeded();
+
+	SCompoundWidget::Tick(InAllottedGeometry, InCurrentTime, InDeltaTime);
 }
 
 void SHomeScreen::OnTabForegrounded(TSharedPtr<SDockTab> NewForegroundTab, TSharedPtr<SDockTab> BackgroundTab)
@@ -828,6 +827,94 @@ void SHomeScreen::CreateSocialMediaButtons(TSharedPtr<SButton>& OutButton, FStri
 			SNew(SImage)
 			.Image(InImage)
 			.ColorAndOpacity(this, &SHomeScreen::GetResourceAndSocialMediaButtonColor, OutButton));
+}
+
+void SHomeScreen::CreateWebBrowserWidgetIfNeeded()
+{
+	// WebBrowser already created or failed to create, early exit
+	// Note that we check WebObject instead of WebBrowser to avoid showing error messages repeatedly in case the WebBrowserModule initialization or WebBrowser creation fails
+	if (WebObject.IsValid())
+	{
+		return;
+	}
+
+	WebObject = TStrongObjectPtr(NewObject<UHomeScreenWeb>());
+	WebObject->OnNavigationChanged().AddSP(this, &SHomeScreen::OnNavigateToSection);
+	WebObject->OnTutorialProjectRequested().AddSP(this, &SHomeScreen::OnOpenGettingStartedProject);
+	WebObject->OnOpenLink().AddSP(this, &SHomeScreen::OnWebLinkClicked);
+
+	if (!IWebBrowserModule::Get().IsWebModuleAvailable())
+	{
+		WebBrowserContainer->SetContent(
+			SNew(STextBlock)
+			.Text(LOCTEXT("WebBrowserModuleNotAvailable", "Failed to load the web browser module, can't display web content!"))
+			.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
+			.Justification(ETextJustify::Center)
+		);
+		return;
+	}
+
+	IWebBrowserSingleton* WebBrowserSingleton = IWebBrowserModule::Get().GetSingleton();
+
+	FCreateBrowserWindowSettings WindowSettings;
+	WindowSettings.bUseTransparency = true;
+	TSharedPtr<IWebBrowserWindow> WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
+	if (!WebBrowserWindow.IsValid())
+	{
+		WebBrowserContainer->SetContent(
+			SNew(STextBlock)
+			.Text(LOCTEXT("WebBrowserWindowCreationIssue", "Failed to create the web browser window, can't display web content!"))
+			.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
+			.Justification(ETextJustify::Center)
+		);
+		return;
+	}
+
+#if !UE_BUILD_SHIPPING
+	WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
+	WebBrowserWindow->OnCreateWindow().BindSPLambda(this, [](const TWeakPtr<IWebBrowserWindow>& InNewBrowserWindowWeak, const TWeakPtr<IWebBrowserPopupFeatures>& PopupFeatures)
+		{
+			if (const TSharedPtr<IWebBrowserWindow> NewBrowserWindow = InNewBrowserWindowWeak.Pin())
+			{
+				// Initialize a dialog
+				auto DialogMainWindow = SNew(SWindow)
+					.Title(FText::FromString(TEXT("Chrome Debugging Tools")))
+					.ClientSize(FVector2D(700, 700))
+					.SupportsMaximize(true)
+					.SupportsMinimize(true)
+					[
+						SNew(SVerticalBox)
+
+						+ SVerticalBox::Slot()
+						.HAlign(HAlign_Fill)
+						.VAlign(VAlign_Fill)
+						[
+							SNew(SWebBrowser, NewBrowserWindow.ToSharedRef())
+						]
+					];
+				FSlateApplication::Get().AddWindow(DialogMainWindow);
+				return true;
+			}
+			return false;
+		});
+#endif
+
+	SAssignNew(WebBrowser, SWebBrowser, WebBrowserWindow)
+		.OnLoadStarted(FSimpleDelegate::CreateSPLambda(this, [this]() { WebBrowser->ShowThrobber(); }))
+		.OnLoadError(FSimpleDelegate::CreateSPLambda(this, [this]() { WebBrowser->HideThrobber(); }))
+		.OnLoadCompleted(FSimpleDelegate::CreateSPLambda(this, [this]() { WebBrowser->HideThrobber(); }))
+		.ShowControls(false)
+		.SupportsTransparency(true)
+		.ShowAddressBar(false);
+
+	WebBrowserContainer->SetContent(WebBrowser.ToSharedRef());
+
+	constexpr bool bIsPermanent = true;
+	WebBrowser->BindUObject(TEXT("uebridge"), WebObject.Get(), bIsPermanent);
+
+	// Skip the analytics when selecting the first section during the construction of the widget
+	constexpr bool bSkipAnalytics = true;
+	OnMainHomeSectionChanged(ECheckBoxState::Checked, MainHomeSelection, bSkipAnalytics);
 }
 
 TSharedRef<SWidget> SHomeScreen::CreateComboButtonMenuContentWidget()
