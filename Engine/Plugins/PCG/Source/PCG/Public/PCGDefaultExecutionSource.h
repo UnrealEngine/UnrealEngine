@@ -12,6 +12,9 @@ class UPCGDefaultExecutionSource;
 class UPCGGraph;
 class UPCGGraphInstance;
 class UPCGGraphInterface;
+struct FPCGDataCollection;
+
+DECLARE_DELEGATE_OneParam(FPCGGenerationPostProcessCallback, const FPCGDataCollection&);
 
 class FPCGDefaultExecutionState : public IPCGGraphExecutionState
 {
@@ -32,6 +35,9 @@ public:
 	PCG_API virtual void Cancel() override;
 	PCG_API virtual bool IsGenerating() const override;
 	PCG_API virtual IPCGGraphExecutionSource* GetOriginalSource() const override;
+
+	void SetPostProcessCallback(FPCGGenerationPostProcessCallback InCallback) { PostProcessCallback = MoveTemp(InCallback); }
+	PCG_API void OnPostProcess(const FPCGDataCollection& InDataCollection);
 
 #if WITH_EDITOR
 	PCG_API virtual const PCGUtils::FExtraCapture& GetExtraCapture() const override;
@@ -54,6 +60,7 @@ protected:
 
 private:
 	UPCGDefaultExecutionSource* Source = nullptr;
+	FPCGGenerationPostProcessCallback PostProcessCallback;
 };
 
 struct FPCGDefaultExecutionSourceParams
@@ -64,6 +71,8 @@ struct FPCGDefaultExecutionSourceParams
 
 	/** Optional callback when generation completes. */
 	FPCGOnEditorGenerationDone GenerationCallback;
+	/** Optional callback to process graph execution results, before the Generation Done callback. */
+	FPCGGenerationPostProcessCallback PostProcessCallback;
 };
 
 UCLASS(MinimalAPI)

@@ -117,6 +117,11 @@ FPCGGraphExecutionInspection& FPCGDefaultExecutionState::GetInspection()
 }
 #endif // WITH_EDITOR
 
+void FPCGDefaultExecutionState::OnPostProcess(const FPCGDataCollection& InDataCollection)
+{
+	PostProcessCallback.ExecuteIfBound(InDataCollection);
+}
+
 void UPCGDefaultExecutionSource::SetGraphInterface(UPCGGraphInterface* InGraphInterface)
 {
 	if (InGraphInterface == GraphInterface)
@@ -207,6 +212,8 @@ void UPCGDefaultExecutionSource::Generate()
 						return true;
 					}
 
+					This->State->OnPostProcess(InContext->InputData);
+
 					This->CurrentGenerationTask = InvalidPCGTaskId;
 					if (WeakSubsystem.IsValid())
 					{
@@ -218,8 +225,9 @@ void UPCGDefaultExecutionSource::Generate()
 					return true;
 				},
 				/*InExecutionSource=*/this,
-				/*InExecutionDependencies=*/{GenerationTaskId},
-				/*InDataDependencies=*/{},
+				/*InExecutionDependencies=*/{},
+				// Implementation note: here we're taking the generation task as a data dependency to have data passed in the callback, because we'll need it for the post process.
+				/*InDataDependencies=*/{GenerationTaskId},
 				/*bSupportBasePointDataInput=*/true
 			};
 			
@@ -259,6 +267,7 @@ void UPCGDefaultExecutionSource::Initialize(const FPCGDefaultExecutionSourcePara
 {
 	SetGraphInterface(InParams.GraphInterface);
 	SetSeed(InParams.Seed);
+	State->SetPostProcessCallback(InParams.PostProcessCallback);
 }
 
 void UPCGDefaultExecutionSource::SetSeed(int32 InSeed)
