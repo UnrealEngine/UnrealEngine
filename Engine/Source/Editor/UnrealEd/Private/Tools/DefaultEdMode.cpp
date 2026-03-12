@@ -2,6 +2,7 @@
 
 #include "Tools/DefaultEdMode.h"
 
+#include "EditorModeManager.h"
 #include "EditorModes.h"
 #include "Textures/SlateIcon.h"
 #include "LevelEditorViewport.h"
@@ -59,7 +60,12 @@ class FAssetEdModeWidgetHelper : public FLegacyEdModeWidgetHelper
 public:
 	virtual bool ShouldDrawWidget() const override
 	{
-		return true;
+		if (Owner && Owner->SelectionHasSceneComponent())
+		{
+			return true;
+		}
+
+		return false;
 	}
 	
 	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
