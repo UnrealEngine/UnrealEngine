@@ -31,6 +31,7 @@ bool	Writer_WriteSnapshotTo(const ANSICHAR*, uint32);
 bool	Writer_SendSnapshotTo(const ANSICHAR*, uint32, uint32);
 bool	Writer_IsTracing();
 bool	Writer_IsTracingTo(uint32 (&OutSessionGuid)[4], uint32 (&OutTraceGuid)[4]);
+bool	Writer_IsTailing();
 bool	Writer_Stop();
 uint32	Writer_GetThreadId();
 void	Writer_Panic();
@@ -188,6 +189,12 @@ bool IsTracing()
 bool IsTracingTo(uint32 (&OutSessionGuid)[4], uint32 (&OutTraceGuid)[4])
 {
 	return Private::Writer_IsTracingTo(OutSessionGuid, OutTraceGuid);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool IsTailing()
+{
+	return Private::Writer_IsTailing();
 }
 
 ////////////////////////////////////////////////////////////////////////////////

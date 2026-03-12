@@ -379,6 +379,13 @@ UE_TRACE_API bool	IsTracing() UE_TRACE_IMPL(false);
 UE_TRACE_API bool	IsTracingTo(uint32 (&OutSessionGuid)[4], uint32 (&OutTraceGuid)[4]) UE_TRACE_IMPL(false);
 
 /**
+* Checks if TraceLog is currently using the Tail Buffer, which means that trace events are being cached in memory and
+* could be dumped into a file at any time.
+* @return True if the TailBuffer is active, false if not
+*/
+UE_TRACE_API bool	IsTailing() UE_TRACE_IMPL(false);
+
+/**
  * Stops current output if any is active.This will fail there is no active output or if there is already a queued
  * output to be started.
  * @return True if any output was stopped, false if no output was active or there is a queued output to be started.
