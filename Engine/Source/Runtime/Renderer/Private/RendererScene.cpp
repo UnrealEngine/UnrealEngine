@@ -2732,7 +2732,7 @@ void FScene::AddHairStrands(FHairStrandsInstance* Proxy)
 {
 	if (Proxy)
 	{
-		const int32 PackedIndex = HairStrandsSceneData.RegisteredProxies.Add(Proxy);
+		const int32 PackedIndex = HairStrandsSceneData.RegisteredProxies.Add(TRefCountPtr<FHairStrandsInstance>(Proxy));
 		Proxy->RegisteredIndex = PackedIndex;
 	}
 }
@@ -2749,8 +2749,7 @@ void FScene::RemoveHairStrands(FHairStrandsInstance* Proxy)
 		Proxy->RegisteredIndex = -1;
 		if (HairStrandsSceneData.RegisteredProxies.IsValidIndex(ProxyIndex))
 		{
-			FHairStrandsInstance* Other = HairStrandsSceneData.RegisteredProxies[ProxyIndex];
-			Other->RegisteredIndex = ProxyIndex;
+			HairStrandsSceneData.RegisteredProxies[ProxyIndex]->RegisteredIndex = ProxyIndex;
 		}
 	}
 }

@@ -3505,9 +3505,9 @@ void ProcessHairStrandsBookmark(
 			DebugInstances.Append(Parameters.CullingResults.VisibleInAnyViews_Strands);
 			DebugInstances.Append(Parameters.CullingResults.VisibleInAnyViews_CardsOrMeshes_Primary);
 			DebugInstances.Append(Parameters.CullingResults.VisibleInAnyViews_CardsOrMeshes_Shadow);
-			DebugInstances.Sort([](const FHairStrandsInstance& A, const FHairStrandsInstance& B)
+			DebugInstances.Sort([](const TRefCountPtr<FHairStrandsInstance>& A, const TRefCountPtr<FHairStrandsInstance>& B)
 			{
-				return A.RegisteredIndex < B.RegisteredIndex;
+				return A->RegisteredIndex < B->RegisteredIndex;
 			});
 			Instances = &DebugInstances;
 		}

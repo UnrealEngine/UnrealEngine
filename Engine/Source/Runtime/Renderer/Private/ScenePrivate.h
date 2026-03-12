@@ -1862,7 +1862,10 @@ public:
 class FHairStrandsSceneData
 {
 public:
-	TArray<FHairStrandsInstance*> RegisteredProxies;
+	// Ref-counted to guarantee instances stay alive while registered in the scene,
+	// preventing use-after-free when the game thread destroys groom components
+	// while the render thread is still accessing instances (e.g., during Sequencer scrubbing).
+	TArray<TRefCountPtr<FHairStrandsInstance>> RegisteredProxies;
 	FHairTransientResources* TransientResources = nullptr;
 };
 

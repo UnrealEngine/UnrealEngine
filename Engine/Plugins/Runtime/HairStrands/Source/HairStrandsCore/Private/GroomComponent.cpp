@@ -627,14 +627,15 @@ public:
 	{
 		FPrimitiveSceneProxy::CreateRenderThreadResources(RHICmdList);
 
-		// Register the data to the scene
+		// Register the data to the scene. AddHairStrands takes a raw pointer 
+		// but internally registers it as TRefCountPtr which keeps the instance 
+		// alive while it is registered in the scene.
 		FSceneInterface& LocalScene = GetScene();
 		for (TRefCountPtr<FHairGroupInstance>& Instance : HairGroupInstances)
 		{
 			if (Instance->IsValid() || Instance->Strands.ClusterResource)
 			{
 				check(Instance->HairGroupPublicData != nullptr);
-				Instance->AddRef();
 				Instance->Debug.Proxy = this;
 				LocalScene.AddHairStrands(Instance);
 			}
@@ -650,7 +651,9 @@ public:
 	{
 		FPrimitiveSceneProxy::DestroyRenderThreadResources();
 
-		// Unregister the data to the scene
+		// Unregister the data from the scene. RemoveHairStrands releases the 
+		// scene's TRefCountPtr, which may destroy the instance if this was 
+		// the last reference.
 		FSceneInterface& LocalScene = GetScene();
 		for (TRefCountPtr<FHairGroupInstance>& Instance : HairGroupInstances)
 		{
@@ -658,7 +661,6 @@ public:
 			{
 				LocalScene.RemoveHairStrands(Instance);
 				Instance->Debug.Proxy = nullptr;
-				Instance->Release();
 			}
 		}
 	}

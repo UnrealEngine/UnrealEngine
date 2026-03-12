@@ -229,7 +229,7 @@ struct FHairStrandsInstance : public FRefCountedObject
 	virtual const FHairGroupPublicData* GetHairData() const { return nullptr; }
 	virtual const EHairGeometryType GetHairGeometry() const { return EHairGeometryType::NoneGeometry; }
 };
-typedef TArray<FHairStrandsInstance*> FHairStrandsInstances;
+typedef TArray<TRefCountPtr<FHairStrandsInstance>> FHairStrandsInstances;
 
 class FHairGroupPublicData
 {

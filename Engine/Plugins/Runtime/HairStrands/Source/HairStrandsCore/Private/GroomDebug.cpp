@@ -823,7 +823,7 @@ static void AddHairDebugPrintInstancePass(
 	Infos.Reserve(InstanceCount);
 	for (uint32 InstanceIndex = 0; InstanceIndex < InstanceCount; ++InstanceIndex)
 	{
-		const FHairGroupInstance* Instance = static_cast<const FHairGroupInstance*>(Instances[InstanceIndex]);
+		const FHairGroupInstance* Instance = static_cast<const FHairGroupInstance*>(Instances[InstanceIndex].GetReference());
 
 		// Collect InstanceNames
 		InstanceNames.Add(*Instance->Debug.GroomAssetName, InstanceIndex);
