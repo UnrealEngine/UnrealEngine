@@ -14,8 +14,16 @@
 #include "RHIGraphicsUAVTests.h"
 #include "RHIAllocatorTests.h"
 #include "RHIBindlessTests.h"
+#include "RHIShaderBundleTests.h"
 
 #define LOCTEXT_NAMESPACE "FRHITestsModule"
+
+static FString GRHITestFilter;
+
+bool ShouldRunRHITest(const TCHAR* Name)
+{
+	return GRHITestFilter.IsEmpty() || FCString::Stristr(Name, *GRHITestFilter);
+}
 
 static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 {
@@ -121,6 +129,15 @@ static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 		RUN_TEST(RHIBindlessTests::Test_DescriptorRange(RHICmdList));
 	}
 
+	// ------------------------------------------------
+	// Shader Bundles
+	// ------------------------------------------------
+	{
+		RUN_TEST(FRHIShaderBundleTests::Test_ComputeShaderBundle(RHICmdList));
+		RUN_TEST(FRHIShaderBundleTests::Test_GraphicsShaderBundle_MSPS(RHICmdList));
+		RUN_TEST(FRHIShaderBundleTests::Test_GraphicsShaderBundle_VSPS(RHICmdList));
+	}
+
 	// @todo - add more tests
 	return bResult;
 }
@@ -133,8 +150,15 @@ void FRHITestsModule::StartupModule()
 
 void FRHITestsModule::RunAllTests()
 {
-	if (FParse::Param(FCommandLine::Get(), TEXT("rhiunittest")))
+	// -rhiunittest runs all tests; -rhiunittest=Filter runs only matching tests
+	const TCHAR* CommandLine = FCommandLine::Get();
+	GRHITestFilter.Empty();
+	if (FParse::Param(CommandLine, TEXT("rhiunittest")) || FParse::Value(CommandLine, TEXT("rhiunittest="), GRHITestFilter))
 	{
+		if (!GRHITestFilter.IsEmpty())
+		{
+			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("RHI test filter: '%s'"), *GRHITestFilter);
+		}
 		if (RunOnRenderThreadSynchronous(RunTests_RenderThread))
 		{
 			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("RHI unit tests completed. All tests passed."));
