@@ -668,11 +668,20 @@ void FLumenSceneData::RemovePrimitiveGroupCullingInfo(FLumenPrimitiveGroup& Prim
 	}
 }
 
-void FLumenSceneData::UpdatePrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, const FRenderBounds& NewWorldBounds, bool bForcePrimitiveLevel)
+void FLumenSceneData::UpdatePrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, const FRenderBounds& NewWorldBounds, bool bForcePrimitiveLevel, bool bAdditive)
 {
 	check(!bForcePrimitiveLevel || PrimitiveGroup.InstanceCullingInfoIndex >= 0);
 	FLumenPrimitiveGroupCullingInfo& CullingInfo = GetPrimitiveGroupCullingInfo(PrimitiveGroup, bForcePrimitiveLevel);
-	CullingInfo.WorldSpaceBoundingBox = NewWorldBounds;
+	
+	if (bAdditive)
+	{
+		CullingInfo.WorldSpaceBoundingBox += NewWorldBounds;
+	}
+	else
+	{
+		CullingInfo.WorldSpaceBoundingBox = NewWorldBounds;
+	}
+
 	if (!bForcePrimitiveLevel)
 	{
 		CullingInfo.bVisible = PrimitiveGroup.MeshCardsIndex >= 0;

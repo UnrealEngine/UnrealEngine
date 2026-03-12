@@ -1182,14 +1182,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 						PrimitiveGroup.SetHasValidMeshCards(true);
 						PrimitiveGroup.AddPrimitive(ScenePrimitiveInfo);
 
-						FBox WorldSpaceBoundingBox;
-						WorldSpaceBoundingBox.Init();
-						for (const FPrimitiveSceneInfo* PrimitiveInfoInGroup : PrimitiveGroup.GetPrimitives())
-						{
-							WorldSpaceBoundingBox += PrimitiveInfoInGroup->Proxy->GetBounds().GetBox();
-						}
-
-						LumenSceneData->UpdatePrimitiveGroupCullingInfo(PrimitiveGroup, WorldSpaceBoundingBox);
+						LumenSceneData->UpdatePrimitiveGroupCullingInfo(PrimitiveGroup, SceneProxy->GetBounds().GetBox(), false /*bForcePrimitiveLevel*/, true /*bAdditive*/);
 					}
 					else
 					{
