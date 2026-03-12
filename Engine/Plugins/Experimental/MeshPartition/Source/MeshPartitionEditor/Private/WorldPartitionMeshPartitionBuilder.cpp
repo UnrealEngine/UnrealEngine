@@ -119,13 +119,13 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 		return false;
 	}
 
-	TArray<FGuid> AllMegaMeshGuidsInWorld;
-	DescriptorCache->UpdateCacheForAllMegaMeshesInWorld(InWorld, &AllMegaMeshGuidsInWorld);
+	TArray<FGuid> AllMeshPartitionGuidsInWorld;
+	DescriptorCache->UpdateCacheForAllMeshPartitionsInWorld(InWorld, &AllMeshPartitionGuidsInWorld);
 
 	// The BuildKey is a unique identifier to tag all compiled sections built by this build execution (allowing us to remove old ones).
 	const FGuid BuildKey = FGuid::NewGuid();
 
-	UE_LOG(LogMegaMeshEditor, Display, TEXT("Build for World %s (%d Mesh Partitions, BuildKey %.8s)"), *InWorld->GetName(), AllMegaMeshGuidsInWorld.Num(), *BuildKey.ToString());
+	UE_LOG(LogMegaMeshEditor, Display, TEXT("Build for World %s (%d Mesh Partitions, BuildKey %.8s)"), *InWorld->GetName(), AllMeshPartitionGuidsInWorld.Num(), *BuildKey.ToString());
 
 	CompiledSectionActorDescGuidsToKeep.Empty();
 	TotalBuiltCompiledSections = 0;
@@ -136,7 +136,7 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 	UE_LOG(LogMegaMeshEditor, Display, TEXT("[%i / %i] Initializing compiled sections build..."), 0, TotalNumberOfSectionsToBuild);
 	
 	// For each MegaMesh in the world
-	for (const FGuid& MegaMeshGUID  : AllMegaMeshGuidsInWorld)
+	for (const FGuid& MegaMeshGUID  : AllMeshPartitionGuidsInWorld)
 	{
 		// Use FWorldPartitionReference to ensure the AMeshPartition actor is loaded, then invoke BuildMegaMesh on it
 		FWorldPartitionReference MegaMeshActorRef(WorldPartition.Get(), MegaMeshGUID);

@@ -41,17 +41,20 @@ public:
 	FName GetBuildVariantName() const { return BuildVariantName; }
 };
 
+// stores all of the descriptors relevant to a specific AMeshPartition actor, as well as the FModifierGrouping for each build variant
 struct FCachedDescriptors
 {
 	// NOTE: this struct is copy-on-write so it is thread-safe after construction (as long as you hold a TSharedPtr to it)
 
 public:
-	FCachedDescriptors(const AMeshPartition* InMegaMesh);
-	FCachedDescriptors(const AMeshPartition* InMegaMesh, TConstArrayView<MeshPartition::FModifierDesc> InAllModifiersSorted, TArray<FCompiledSectionDescriptor>&& InCompiledSections);
+	FCachedDescriptors(const AMeshPartition* InMeshPartition, TConstArrayView<MeshPartition::FModifierDesc> InAllModifiersSorted, TArray<FCompiledSectionDescriptor>&& InCompiledSections);
 
 private:
-	FGuid MegaMeshGuid;
-	TSoftObjectPtr<const AMeshPartition> MegaMesh;
+	// actor GUID of the mesh partition actor
+	FGuid MeshPartitionGUID;
+
+	// object path of the mesh partition actor
+	TSoftObjectPtr<const AMeshPartition> MeshPartitionActor;
 
 	// group containing all existing modifiers (including both base and non-base modifiers)
 	MeshPartition::FModifierGroup AllModifiersGroup;
@@ -99,14 +102,19 @@ public:
 		return TConstArrayView<MeshPartition::FModifierGroup>();
 	}
 
-	FSoftObjectPath GetMegaMeshPath() const
+	const FSoftObjectPath& GetMeshPartitionPath() const
 	{
-		return MegaMesh.GetUniqueID();
+		return MeshPartitionActor.GetUniqueID();
 	}
 
-	FGuid GetMegaMeshGUID() const
+	const FGuid& GetMeshPartitionGUID() const
 	{
-		return MegaMeshGuid;
+		return MeshPartitionGUID;
+	}
+
+	const AMeshPartition* GetMeshPartitionActor() const
+	{
+		return MeshPartitionActor.Get();
 	}
 
 	void ForAllBuildVariants(TFunctionRef<bool(const MeshPartition::FModifierGrouping&)> InFunc) const;
@@ -115,22 +123,22 @@ public:
 struct FModifierDescriptorCache
 {
 public:
-	// returns an array of the mega mesh guids that exist in the world
-	void UpdateCacheForAllMegaMeshesInWorld(UWorld* World, TArray<FGuid>* OutAllMegaMeshGuidsInWorld = nullptr);
+	// returns an array of the mesh partition guids that exist in the world
+	void UpdateCacheForAllMeshPartitionsInWorld(UWorld* World, TArray<FGuid>* OutAllMeshPartitionGuidsInWorld = nullptr);
 
-	TSharedPtr<MeshPartition::FCachedDescriptors> GetCachedDescriptors(const AMeshPartition* MegaMesh);
-	TSharedPtr<MeshPartition::FCachedDescriptors> GetCachedDescriptorsByPath(FSoftObjectPath MegaMeshPath);
-	TSharedPtr<MeshPartition::FCachedDescriptors> GetCachedDescriptorsByGuid(FGuid MegaMeshGUID);
+	TSharedPtr<MeshPartition::FCachedDescriptors> GetCachedDescriptors(const AMeshPartition* MeshPartition);
+	TSharedPtr<MeshPartition::FCachedDescriptors> GetCachedDescriptorsByPath(FSoftObjectPath MeshPartitionPath);
+	TSharedPtr<MeshPartition::FCachedDescriptors> GetCachedDescriptorsByGuid(FGuid MeshPartitionGUID);
 
 	void ForAllCachedDescriptors(TFunctionRef<bool(const FSoftObjectPath&, const TSharedPtr<MeshPartition::FCachedDescriptors>&)> InFunc) const;
 
 private:
-	void AddMegaMeshToGuidMap(const AMeshPartition* MegaMesh);
+	void AddMeshPartitionToGuidMap(const AMeshPartition* MeshPartition);
 
 private:
-	// Mapping from MegaMeshGuid (ActorGuid of AMeshPartition actor) to the soft object (path) pointer to the AMeshPartition.  Populated by cached megameshes.
+	// Mapping from MeshPartitionGuid (ActorGuid of AMeshPartition actor) to the soft object (path) pointer to the AMeshPartition.  Populated by cached mesh partitions.
 	// This can have multiple entries -- for example when a world is duplicated, like when PIE, the same GUID maps to a new object path.
-	TMultiMap<FGuid, FSoftObjectPath> GuidToMegaMesh;
+	TMultiMap<FGuid, FSoftObjectPath> GuidToMeshPartitionPath;
 
 	// mapping storing the cached descriptors for each mega mesh actor
 	TMap<FSoftObjectPath, TSharedPtr<MeshPartition::FCachedDescriptors>> CachedDescriptors;

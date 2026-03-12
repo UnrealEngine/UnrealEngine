@@ -34,7 +34,7 @@ namespace UE::MeshPartition
 		// in editor worlds, update the descriptor cache immediately
 		if (InWorld->IsEditorWorld())
 		{
-			DescriptorCache->UpdateCacheForAllMegaMeshesInWorld(InWorld);
+			DescriptorCache->UpdateCacheForAllMeshPartitionsInWorld(InWorld);
 		}
 		else
 		{
@@ -60,11 +60,11 @@ namespace UE::MeshPartition
 				if (!MeshPartitionAllCachedDescriptors.IsValid())
 				{
 					UE_LOG(LogMegaMeshEditor, Verbose, TEXT("Ran without descriptors cached for MeshPartition '%s', attempting to update the cache in the current world"), *MeshPartition->GetActorNameOrLabel());
-					DescriptorCache->UpdateCacheForAllMegaMeshesInWorld(InWorld);
+					DescriptorCache->UpdateCacheForAllMeshPartitionsInWorld(InWorld);
 					MeshPartitionAllCachedDescriptors = DescriptorCache->GetCachedDescriptors(MeshPartition);
 					check(MeshPartitionAllCachedDescriptors.IsValid());
 				}
-				check(MeshPartitionAllCachedDescriptors->GetMegaMeshGUID() == MeshPartition->GetActorGuid());
+				check(MeshPartitionAllCachedDescriptors->GetMeshPartitionGUID() == MeshPartition->GetActorGuid());
 
 				TArray<FName> BuildVariantNames;
 				switch (UpdateMode)
@@ -290,7 +290,7 @@ namespace UE::MeshPartition
 		{
 			BuildInfo.BuildKey = InBuildKey;
 			BuildInfo.SetMegaMeshDefinition(&InMeshPartitionDefinition);
-			BuildInfo.MegaMeshGUID = InAllMeshPartitionDescriptors->GetMegaMeshGUID();
+			BuildInfo.MegaMeshGUID = InAllMeshPartitionDescriptors->GetMeshPartitionGUID();
 			BuildInfo.BuildVariantName = InTargetGrouping.GetBuildVariantName();
 			{	// hash the build variant
 				FDependencyHash DepdendencyHash;
@@ -298,7 +298,7 @@ namespace UE::MeshPartition
 				BuildInfo.BuildVariantHash = DepdendencyHash.GetDependentDataHash();
 			}
 			// Note: get the path from the descriptor ref, because it will be the original path (not the PIE temporary path)
-			BuildInfo.MegaMeshPath = InAllMeshPartitionDescriptors->GetMegaMeshPath();
+			BuildInfo.MegaMeshPath = InAllMeshPartitionDescriptors->GetMeshPartitionPath();
 		}
 
 		// Note: this includes compiled sections that are not for our specific build variant
@@ -306,7 +306,7 @@ namespace UE::MeshPartition
 
 		if (InAssetRegistry.IsGathering())
 		{
-			UE_LOG(LogMegaMeshEditor, Log, TEXT("AssetRegistry is not complete, forcing synchronous scan of the MegaMesh related assets"));
+			UE_LOG(LogMegaMeshEditor, Log, TEXT("AssetRegistry is not complete, forcing synchronous scan of the MeshPartition related assets"));
 
 			// force the AssetRegistry to complete scanning on the packages we care about
 			TArray<FName> PackageNamesToQuery;
@@ -513,7 +513,7 @@ namespace UE::MeshPartition
 			const FMeshPartitionUpdater& MeshPartitionUpdater = Pair.Value;
 
 			UE_LOG(LogMegaMeshEditor, Verbose, TEXT("  -- MeshPartition '%s' : %d out of date, %d non-target build variant, %d reused, %d placeholders created"),
-				*MeshPartitionUpdater.AllCachedDescriptors->GetMegaMeshPath().ToString(),
+				*MeshPartitionUpdater.AllCachedDescriptors->GetMeshPartitionPath().ToString(),
 				MeshPartitionUpdater.RemovedOutOfDate,
 				MeshPartitionUpdater.RemovedNonTargetBuildVariant,
 				MeshPartitionUpdater.ReusedCompiledSections,
@@ -631,8 +631,8 @@ namespace UE::MeshPartition
 			const FMeshPartitionUpdater& MeshPartitionUpdater = Pair.Value;
 			TSet<int32> CompiledSectionIndicesReported;
 
-			FGuid MegaMeshGuid = MeshPartitionUpdater.AllCachedDescriptors->GetMegaMeshGUID();
-			AMeshPartition** LoadedActor = LoadedMeshPartitions.Find(MegaMeshGuid);
+			FGuid MeshPartitionGuid = MeshPartitionUpdater.AllCachedDescriptors->GetMeshPartitionGUID();
+			AMeshPartition** LoadedActor = LoadedMeshPartitions.Find(MeshPartitionGuid);
 
 			FString LoadedActorPath;
 			FString LoadedActorLabel;
@@ -714,7 +714,7 @@ namespace UE::MeshPartition
 						*BuildVariantName.ToString(), SectionBaseCount, TotalBaseCount, *LoadedString, *StatusString, *DetailsString);
 				};
 
-			UE_LOG(LogMegaMeshEditor, Warning, TEXT("%s %s (GUID: %s)"), *LoadedActorLabel, *LoadedActorPath, *MegaMeshGuid.ToString());
+			UE_LOG(LogMegaMeshEditor, Warning, TEXT("%s %s (GUID: %s)"), *LoadedActorLabel, *LoadedActorPath, *MeshPartitionGuid.ToString());
 
 			// iterate variants
 			for (const TPair<FName, FBuildVariantUpdater>& Pair2 : MeshPartitionUpdater.BuildVariantUpdaters)

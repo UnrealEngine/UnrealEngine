@@ -51,7 +51,7 @@ void FSeparateWorldBuilder::InitializeToBuildOutOfWorldPackage(const FString& In
 
 	if (BuilderPackage == nullptr)
 	{
-		BuilderPackage = CreatePackage(TEXT("/Temp/MegaMeshBuilderPackage"));
+		BuilderPackage = CreatePackage(TEXT("/Temp/MeshPartitionBuilderPackage"));
 	}
 	ensure(BuilderPackage);
 
@@ -83,11 +83,11 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 
 	MeshPartition::FCompiledSectionBuildInfo BuildInfo = CompiledSection->GetBuildInfo();
 
-	// Get the megamesh definition.  Note that the compiled section is in a streaming cell, and it's parent megamesh may not be loaded
+	// Get the mesh partition definition.  Note that the compiled section is in a streaming cell, and it's parent mesh partition may not be loaded
 	// So instead we make sure to grab the definition from the path stored on the buildinfo
-	FSoftObjectPath MegaMeshDefinitionPath(BuildInfo.MegaMeshDefinitionPath);
-	TSoftObjectPtr<UMeshPartitionDefinition> MegaMeshDefinition(MegaMeshDefinitionPath);
-	UMeshPartitionDefinition* Definition = MegaMeshDefinition.Get();
+	FSoftObjectPath MeshPartitionDefinitionPath(BuildInfo.MegaMeshDefinitionPath);
+	TSoftObjectPtr<UMeshPartitionDefinition> MeshPartitionDefinition(MeshPartitionDefinitionPath);
+	UMeshPartitionDefinition* Definition = MeshPartitionDefinition.Get();
 	if (Definition == nullptr)
 	{
 		Definition = UMeshPartitionDefinition::StaticClass()->GetDefaultObject<UMeshPartitionDefinition>();
@@ -103,7 +103,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 		// We search by GUID because the path can be modified by PIE
 		TSharedPtr<const MeshPartition::FCachedDescriptors> Descriptors = DescriptorCache->GetCachedDescriptorsByGuid(BuildInfo.MegaMeshGUID);
 
-		FSoftObjectPath MeshPartitionActorPath = Descriptors->GetMegaMeshPath();
+		FSoftObjectPath MeshPartitionActorPath = Descriptors->GetMeshPartitionPath();
 
 		// build the section group that corresponds to these base modifiers (after first fixing the PIE path names..)
 		MeshPartition::EditorUtils::FPIEPathFixer& PIEPathFixer = UMeshPartitionEditorSubsystem::GetPIEPathFixer();
@@ -114,7 +114,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 		MeshPartition::FModifierGroup ModifierGroup = Descriptors->BuildModifierGroupForBaseModifierPaths(BuildInfo.BaseModifierPaths);
 
 		// find the mesh partition actor by GUID (NOTE: we can't find it by path, unless we use the PIE world path, otherwise it will get the mesh partition actor in the main editor world)
-		FGuid MeshPartitionActorGUID = Descriptors->GetMegaMeshGUID();
+		FGuid MeshPartitionActorGUID = Descriptors->GetMeshPartitionGUID();
 		const AMeshPartition* MeshPartitionActor = nullptr;
 		for (AMeshPartition* MeshPartition : TActorRange<AMeshPartition>(CompiledSectionWorld))
 		{
