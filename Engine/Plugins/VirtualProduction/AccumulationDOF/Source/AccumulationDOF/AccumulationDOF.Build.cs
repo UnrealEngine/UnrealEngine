@@ -20,6 +20,10 @@ public class AccumulationDOF : ModuleRules
 			{
 				"CinematicCamera",
 				"Core",
+				"Engine",
+				"MovieRenderPipelineCore",
+				"Slate",
+				"SlateCore",
 			}
 		);
 
@@ -29,7 +33,6 @@ public class AccumulationDOF : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"ImageWriteQueue",
-				"MovieRenderPipelineCore",
 				"MovieRenderPipelineRenderPasses",
 				"Projects",
 				"RenderCore",
@@ -37,5 +40,10 @@ public class AccumulationDOF : ModuleRules
 				"RHI",
 			}
 		);
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("PropertyEditor");
+		}
 	}
 }

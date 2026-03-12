@@ -12,4 +12,7 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
+private:
+	/** The name that will be given to the DOF pass that's provided to the pass factory in MRG's deferred renderer. */
+	static const FName MRGPassFactoryPassName;
 };

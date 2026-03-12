@@ -2,11 +2,100 @@
 
 #include "Graph/Nodes/MovieGraphDeferredPassNode.h"
 
+#include "Graph/MovieGraphDataTypes.h"
 #include "Graph/Renderers/MovieGraphDeferredPass.h"
 #include "MoviePipelineTelemetry.h"
 #include "MoviePipelineUtils.h"
+#include "MovieRenderPipelineCoreModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphDeferredPassNode)
+
+FCriticalSection UMovieGraphDeferredRenderPassNode::PassInstanceFactoriesCS;
+TArray<UMovieGraphDeferredRenderPassNode::FNamedPassFactory> UMovieGraphDeferredRenderPassNode::PassInstanceFactories;
+
+void UMovieGraphDeferredRenderPassNode::RegisterPassInstanceFactory(FName InName, FPassInstanceFactory InFactory)
+{
+	FScopeLock Lock(&PassInstanceFactoriesCS);
+
+	// Replace existing factory with the same name, or add new
+	for (FNamedPassFactory& Existing : PassInstanceFactories)
+	{
+		if (Existing.Name == InName)
+		{
+			Existing.Factory = MoveTemp(InFactory);
+			return;
+		}
+	}
+	PassInstanceFactories.Add({ InName, MoveTemp(InFactory) });
+}
+
+void UMovieGraphDeferredRenderPassNode::UnregisterPassInstanceFactory(FName InName)
+{
+	FScopeLock Lock(&PassInstanceFactoriesCS);
+
+	PassInstanceFactories.RemoveAll([InName](const FNamedPassFactory& Entry)
+	{
+		return Entry.Name == InName;
+	});
+}
+
+void UMovieGraphDeferredRenderPassNode::SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData)
+{
+	for (const FMovieGraphRenderPassLayerData& LayerData : InSetupData.Layers)
+	{
+		TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> RendererInstance;
+		FName WinningFactory;
+
+		// Query registered factories — first non-null result wins
+		{
+			FScopeLock Lock(&PassInstanceFactoriesCS);
+
+			for (const FNamedPassFactory& Entry : PassInstanceFactories)
+			{
+				if (!Entry.Factory)
+				{
+					continue;
+				}
+
+				FPassInstanceFactoryContext Context{LayerData, InSetupData.Renderer.Get(), InSetupData.EvaluatedConfig};
+				TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> Override =
+					Entry.Factory(Context);
+
+				if (!Override)
+				{
+					continue;
+				}
+
+				if (RendererInstance)
+				{
+					// Conflict: multiple factories want to override this layer
+					UE_LOG(LogMovieRenderPipeline, Warning,
+						TEXT("Deferred pass factory conflict for layer '%s': "
+							 "'%s' was already selected, ignoring '%s'. "
+							 "Multiple plugins are trying to override the deferred renderer for the same layer."),
+						*LayerData.LayerName, *WinningFactory.ToString(), *Entry.Name.ToString());
+				}
+				else
+				{
+					RendererInstance = MoveTemp(Override);
+					WinningFactory = Entry.Name;
+				}
+			}
+		}
+
+		// Fall back to default deferred pass
+		if (!RendererInstance)
+		{
+			RendererInstance = CreateInstance();
+		}
+
+		if (RendererInstance)
+		{
+			RendererInstance->Setup(InSetupData.Renderer, this, LayerData);
+			CurrentInstances.Add(MoveTemp(RendererInstance));
+		}
+	}
+}
 
 TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> UMovieGraphDeferredRenderPassNode::CreateInstance() const
 {

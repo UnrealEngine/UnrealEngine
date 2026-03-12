@@ -17,7 +17,7 @@ class UTexture2D;
  *
  * Attach to a CineCameraActor to configure DOF rendering settings for:
  * - Movie Render Queue (via AccumulationDOF pass)
- * - Editor viewport preview (Level Viewport >> Scalabilty & Performance >> Accumulation DOF)
+ * - Editor viewport preview (Level Viewport >> Scalability & Performance >> Accumulation DOF)
  */
 UCLASS(Blueprintable, ClassGroup = (Rendering), meta = (BlueprintSpawnableComponent, DisplayName = "Accumulation DOF"))
 class ACCUMULATIONDOF_API UAccumulationDOFComponent : public UActorComponent
@@ -25,6 +25,10 @@ class ACCUMULATIONDOF_API UAccumulationDOFComponent : public UActorComponent
 	GENERATED_BODY()
 
 public:
+	UAccumulationDOFComponent()
+	{
+		bAutoActivate = true;
+	}
 
 	/**
 	 * Specifies the number of aperture samples to render (use more for better quality, but will take more time).
@@ -41,6 +45,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accumulation Depth of Field",
 		meta = (DisplayName = "DOF Splat Size", ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	float DOFSplatSize = 0.125f;
+
+	/** Enable motion blur on the accumulated DOF result. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accumulation Depth of Field")
+	bool bEnableMotionBlur = false;
 
 	/** Aperture sampling pattern. Hexaweb is generally preferred but Vogel Spirals are pretty good too. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accumulation Depth of Field", AdvancedDisplay)
@@ -119,5 +127,4 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Monochromatic Aberrations", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.0"))
 	float ComaAberration = 0.0f;
-
 };

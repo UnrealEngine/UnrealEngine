@@ -1,9 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
 #include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
 #include "MoviePipelineDeferredPasses.h"
 #include "MovieGraphDeferredPassNode.generated.h"
+
+class UMovieGraphEvaluatedConfig;
 
 #define UE_API MOVIERENDERPIPELINERENDERPASSES_API
 
@@ -22,6 +25,38 @@ public:
 	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 	UE_API virtual void ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext) override;
 
+	/** Context provided to pass instance factories during setup. */
+	struct FPassInstanceFactoryContext
+	{
+		const FMovieGraphRenderPassLayerData& LayerData;
+		UMovieGraphDefaultRenderer* Renderer = nullptr;
+		UMovieGraphEvaluatedConfig* EvaluatedConfig = nullptr;
+	};
+
+	/**
+	 * Factory function type for plugins that want to override deferred pass instance creation.
+	 * Called once per layer during setup. Return a valid instance to override the default
+	 * FMovieGraphDeferredPass, or nullptr to decline (fall back to next factory or default).
+	 *
+	 * Note: If multiple plugins register factories that claim the same layer, a warning
+	 * is logged. The first registered factory that returns a non-null pass wins.
+	 */
+	using FPassInstanceFactory = TFunction<TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>(
+		const FPassInstanceFactoryContext& /*InContext*/)>;
+
+	/**
+	 * Register a named factory that can override pass instance creation. This is used to tweak the
+	 * behavior of the Deferred Renderer node. Use sparingly; generally, creating a new node is the
+	 * best approach.
+	 * @param InName     Unique name identifying the pass instance factory.
+	 *                   If a factory with this name is already registered, it is replaced.
+	 * @param InFactory  The factory function.
+	 */
+	static UE_API void RegisterPassInstanceFactory(FName InName, FPassInstanceFactory InFactory);
+
+	/** Unregister a previously registered factory by name. */
+	static UE_API void UnregisterPassInstanceFactory(FName InName);
+
 #if WITH_EDITOR
 	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
 	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
@@ -29,6 +64,7 @@ public:
 
 protected:
 	// UMovieGraphRenderPassNode Interface
+	UE_API virtual void SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData) override;
 	UE_API virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const override;
 	UE_API virtual bool GetWriteAllSamples() const override;
 	UE_API virtual TArray<FMoviePipelinePostProcessPass> GetAdditionalPostProcessMaterials() const override;
@@ -215,6 +251,23 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "High Resolution Tiling", meta = (EditCondition = "bOverride_bPageToSystemMemory"))
 	bool bPageToSystemMemory;
+
+private:
+	/** Information identifying a registered pass instance factory. */
+	struct FNamedPassFactory
+	{
+		/** The name of the pass instance factory. */
+		FName Name;
+		
+		/** The function that will create the pass instance factory. */
+		FPassInstanceFactory Factory;
+	};
+
+	/** Protects mutations to PassInstanceFactories. */
+	static FCriticalSection PassInstanceFactoriesCS;
+
+	/** The pass instance factories that have been registered. */
+	static TArray<FNamedPassFactory> PassInstanceFactories;
 };
 
 #undef UE_API

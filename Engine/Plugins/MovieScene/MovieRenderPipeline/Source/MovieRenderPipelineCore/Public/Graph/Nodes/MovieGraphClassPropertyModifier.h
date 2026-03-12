@@ -18,38 +18,38 @@ struct FMovieGraphPropertyReference
 	GENERATED_BODY()
 
 public:
-	FMovieGraphPropertyReference() = default;
+	UE_API FMovieGraphPropertyReference() = default;
 
 	/**
 	 * Providing the FProperty is optional. Providing it just bypasses the lookup of the FProperty that will occur if only the property name and
 	 * class/component are provided.
 	 */
-	FMovieGraphPropertyReference(
+	UE_API FMovieGraphPropertyReference(
 		const TObjectPtr<UClass>& InPropertyClass,
 		const TSubclassOf<UActorComponent>& InComponentClass,
 		const FName& InPropertyName,
 		FProperty* InProperty = nullptr);
 
 	/** Gets the value type of the referenced property. */
-	EMovieGraphValueType GetValueType() const;
+	UE_API EMovieGraphValueType GetValueType() const;
 
 	/** Gets the value type object of the referenced property (for objects, structs, and enums). */
-	UObject* GetValueTypeObject() const;
+	UE_API UObject* GetValueTypeObject() const;
 
 	/** Gets the FProperty that backs this property reference. */
-	FProperty* GetProperty() const;
+	UE_API FProperty* GetProperty() const;
 
 	/** Gets the name of the property that this reference refers to. */
-	FName GetPropertyName() const;
+	UE_API FName GetPropertyName() const;
 
 	/** Gets the actor class that this property exists in. If the property exists in a component, this is the class that the component belongs to. */
-	TSubclassOf<AActor> GetPropertyClass() const;
+	UE_API TSubclassOf<AActor> GetPropertyClass() const;
 
 	/** Gets the class of the component that the property exists in. Can be nullptr if the property does not exist in a component. */
-	TSubclassOf<UActorComponent> GetComponentClass() const;
+	UE_API TSubclassOf<UActorComponent> GetComponentClass() const;
 
 	/** Determines if this property reference points to a valid property. */
-	bool IsValidProperty() const;
+	UE_API bool IsValidProperty() const;
 
 	// Called by TStructOpsTypeTraits
 	void PostSerialize(const FArchive& Ar);
@@ -113,7 +113,7 @@ class UMovieGraphPropertyModifier final : public UMovieGraphCollectionModifier
 	GENERATED_BODY()
 
 public:
-	UMovieGraphPropertyModifier();
+	UE_API UMovieGraphPropertyModifier();
 
 	//~ Begin UMovieGraphModifierBase Interface
 	UE_API virtual void ApplyModifier(const UWorld* World) override;

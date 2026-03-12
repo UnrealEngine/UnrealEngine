@@ -348,6 +348,7 @@ struct FMovieGraphRenderPassSetupData
 {
 	TWeakObjectPtr<class UMovieGraphDefaultRenderer> Renderer;
 	TArray<FMovieGraphRenderPassLayerData> Layers;
+	TObjectPtr<UMovieGraphEvaluatedConfig> EvaluatedConfig;
 };
 
 

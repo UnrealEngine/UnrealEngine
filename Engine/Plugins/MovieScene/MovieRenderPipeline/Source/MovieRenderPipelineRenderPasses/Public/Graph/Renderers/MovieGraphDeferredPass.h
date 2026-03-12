@@ -28,11 +28,55 @@ namespace UE::MovieGraph::Rendering
 		UE_API virtual UMovieGraphImagePassBaseNode* GetParentNode(UMovieGraphEvaluatedConfig* InConfig) const override;
 		UE_API virtual bool ShouldDiscardOutput(const TSharedRef<FSceneViewFamilyContext>& InFamily, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const override;
 		// End FMovieGraphImagePassBase
-			
+
 	protected:
+		/** Data about the resolution and camera that can be used in the next render. */
+		struct FResolutionAndCameraInfo
+		{
+			float OverscanFraction = 0.f;
+			float CameraAspectRatio = 0.f;
+			bool bRenderAllCameras = false;
+			DefaultRenderer::FCameraInfo CameraInfo;
+			FIntPoint BackbufferResolution;
+			FIntPoint AccumulatorResolution;
+			FIntRect AccumulatorResolutionCropRect;
+			FIntPoint TileSize;
+		};
+
+		/** Result of CreateConfiguredView() — contains the fully configured ViewFamily, View, FViewFamilyInitData, and FSceneViewInitOptions. */
+		struct FCreateViewResult
+		{
+			explicit FCreateViewResult(const TSharedRef<FSceneViewFamilyContext> InViewFamily);
+
+			TSharedRef<FSceneViewFamilyContext> ViewFamily;
+			FSceneView* View = nullptr;
+			FViewFamilyInitData ViewFamilyInitData;
+			FSceneViewInitOptions SceneViewInitOptions;
+		};
+
 		UE_API bool HasRenderResourceParametersChanged(const FIntPoint& AccumulatorResolution, const FIntPoint& BackbufferResolution) const;
 		UE_API virtual void PostRendererSubmission(const UE::MovieGraph::FMovieGraphSampleState& InSampleState, const UE::MovieGraph::DefaultRenderer::FRenderTargetInitParams& InRenderTargetInitParams, FCanvas& InCanvas, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const override;
 		UE_API virtual FSceneViewStateInterface* GetSceneViewState(UMovieGraphImagePassBaseNode* ParentNodeThisFrame, int32_t TileX, int32_t TileY);
+
+		/** Provides the resolution and camera information that should be used for the next render. */
+		UE_API FResolutionAndCameraInfo GetResolutionAndCameraInfo(UMovieGraphEvaluatedConfig* InEvaluatedConfig) const;
+
+		/**
+		 * Encapsulates the shared view creation pipeline: GetSceneViewState -> CreateSceneViewFamily ->
+		 * CreateViewInitOptions -> CalculateProjectionMatrix -> ModifyProjectionMatrixForTiling ->
+		 * CreateSceneView -> ApplyMovieGraphOverrides. Used by both the base Render() and derived passes.
+		 */
+		UE_API FCreateViewResult CreateConfiguredView(
+			UE::MovieGraph::DefaultRenderer::FCameraInfo& InOutCameraInfo,
+			const FViewFamilyInitData& InViewFamilyInitData,
+			const FIntPoint& InBackbufferResolution,
+			const FIntPoint& InAccumulatorResolution,
+			UMovieGraphImagePassBaseNode* InParentNode,
+			const int32 TileX,
+			const int32 TileY);
+
+		/** Computes the projection matrix jitter amount for the current sample. Override to provide a custom jitter. */
+		UE_API virtual FVector2D ComputeProjectionMatrixJitter(const FVector2D& InDefaultJitter, const FIntPoint& InBackbufferResolution) const;
 
 	protected:
 		FMovieGraphRenderPassLayerData LayerData;
@@ -66,6 +110,7 @@ namespace UE::MovieGraph::Rendering
 
 		// Track the last Accumulator resolution we used, so that we can detect when it is changed and log that information.
 		FIntPoint PrevAccumulatorResolution;
+
 		// Track the last backbuffer resolution we used, so that we can detect when it is changed and log that information.
 		FIntPoint PrevBackbufferResolution;
 	}; 
