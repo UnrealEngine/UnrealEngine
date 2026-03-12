@@ -98,4 +98,11 @@ namespace Metasound
 	DECLARE_METASOUND_POLY_TYPE(FCompositeChannelAgnosticType,	Metasound::FChannelAgnosticType, true);
 	DECLARE_METASOUND_POLY_TYPE(FDiscreteChannelAgnosticType,	Metasound::FChannelAgnosticType, true);
 	DECLARE_METASOUND_POLY_TYPE(FSoundfieldChannelAgnosticType,	Metasound::FChannelAgnosticType, true);
+
+	// Disable auto-generated array nodes. CAT types are polymorphic/abstract and
+	// should not expose array variants in the MetaSound editor.
+	template<> struct TEnableAutoArrayTypeRegistration<FChannelAgnosticType> { static constexpr bool Value = false; };
+	template<> struct TEnableAutoArrayTypeRegistration<FCompositeChannelAgnosticType> { static constexpr bool Value = false; };
+	template<> struct TEnableAutoArrayTypeRegistration<FDiscreteChannelAgnosticType> { static constexpr bool Value = false; };
+	template<> struct TEnableAutoArrayTypeRegistration<FSoundfieldChannelAgnosticType> { static constexpr bool Value = false; };
 }
