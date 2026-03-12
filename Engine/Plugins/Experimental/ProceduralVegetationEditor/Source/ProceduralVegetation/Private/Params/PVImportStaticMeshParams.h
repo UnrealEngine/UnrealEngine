@@ -39,7 +39,10 @@ struct FPVImportStaticMeshParams
 	UPROPERTY(EditAnywhere, Category = "Visualization")
 	bool bShowFoundBranchCurves = true;
 
-	UPROPERTY(EditAnywhere, Category = "Debug State")
+	UPROPERTY(EditAnywhere, Category = "DebugSettings")
+	bool bUseSplitPoints = false;
+
+	UPROPERTY(EditAnywhere, Category = "DebugSettings")
 	EPVImportStaticMeshDebugState DebugState = EPVImportStaticMeshDebugState::None;
 };
 

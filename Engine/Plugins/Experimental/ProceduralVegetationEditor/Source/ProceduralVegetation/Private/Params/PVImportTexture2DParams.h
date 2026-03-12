@@ -74,6 +74,9 @@ struct FPVImportTexture2DParams
 	float MaxTipAngleSearchDist = 0.005;
 
 	UPROPERTY(EditAnywhere, Category = "DebugSettings")
+	bool bUseSplitPoints = false;
+
+	UPROPERTY(EditAnywhere, Category = "DebugSettings")
 	EPVImportTexture2DDebugState DebugState = EPVImportTexture2DDebugState::None;
 };
 
