@@ -7,7 +7,6 @@
 #include "MetasoundLiteral.h"
 #include "MetasoundOperatorSettings.h"
 #include "MetasoundVertexData.h"
-#include "MetasoundPolymorphic.h"
 
 namespace Metasound
 {
@@ -45,23 +44,13 @@ namespace Metasound
 
 		bool RequiresDelayedDataCopy() const
 		{
-			if constexpr (TPolymorphicTraits<DataType>::bIsPolymorphic)
-			{
-				return false; // Polymorphic types do not support delayed data copy.
-			}
-			else
-			{
-				return DelayedDataReference.IsSet() && DataReference.IsSet();
-			}
+			return DelayedDataReference.IsSet() && DataReference.IsSet();
 		}
 
 		void CopyReferencedData()
 		{
-			if constexpr (!TPolymorphicTraits<DataType>::bIsPolymorphic)
-			{
-				check(RequiresDelayedDataCopy());
-				*(*DelayedDataReference) = *(*DataReference);
-			}
+			check(RequiresDelayedDataCopy());
+			*(*DelayedDataReference) = *(*DataReference);
 		}
 
 		void SetDataReference(FReadReference InDataReference)
@@ -114,13 +103,10 @@ namespace Metasound
 
 		void Reset(const FOperatorSettings& InOperatorSettings)
 		{
-			if constexpr (!TPolymorphicTraits<DataType>::bIsPolymorphic)
+			if (DelayedDataReference.IsSet())
 			{
-				if (DelayedDataReference.IsSet())
-				{
-					FWriteReference DelayedWritable = *DelayedDataReference;
-					*DelayedWritable = TDataTypeLiteralFactory<DataType>::CreateExplicitArgs(InOperatorSettings, Literal);
-				}
+				FWriteReference DelayedWritable = *DelayedDataReference;
+				*DelayedWritable = TDataTypeLiteralFactory<DataType>::CreateExplicitArgs(InOperatorSettings, Literal);
 			}
 		}
 
