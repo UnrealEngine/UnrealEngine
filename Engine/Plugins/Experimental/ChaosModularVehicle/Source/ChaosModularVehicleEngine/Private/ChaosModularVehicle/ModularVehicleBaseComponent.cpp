@@ -134,6 +134,15 @@ void UModularVehicleBaseComponent::ProduceInput(int32 PhysicsStep, int32 NumStep
 		AsyncInput->Proxy = GetPhysicsProxy();
 		AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.KeepAwake = bKeepVehicleAwake;
 
+		AsyncInput->PhysicsInputs.CurrentTimeDilation = 1.0f;
+		if (GetWorld())
+		{
+			if (AWorldSettings* WorldSettings = GetWorld()->GetWorldSettings())
+			{
+				AsyncInput->PhysicsInputs.CurrentTimeDilation = FMath::Max(WorldSettings->GetEffectiveTimeDilation(), SMALL_NUMBER);
+			}
+		}
+
 		// All control inputs
 		AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.Container = InputsContainer;
 
@@ -1032,27 +1041,35 @@ void UModularVehicleBaseComponent::ParallelUpdate(const Chaos::FCreatedModules& 
 							}
 						}
 					}
-				}
 				
-				// extract/cache some generally useful values as we go as trying to locate this data later requires a search
-				if (PVehicleOutput->SimTreeOutputData[I]->IsSimType<Chaos::FTransmissionSimModule>())
-				{
-					// if there is more than one transmission then the last one will inform us of the current gear
-					CurrentGear = static_cast<Chaos::FTransmissionOutputData*>(PVehicleOutput->SimTreeOutputData[I])->CurrentGear;
+					// extract/cache some generally useful values as we go as trying to locate this data later requires a search
+					if (PVehicleOutput->SimTreeOutputData[I]->IsSimType<Chaos::FTransmissionSimModule>())
+					{
+						// if there is more than one transmission then the last one will inform us of the current gear
+						CurrentGear = static_cast<Chaos::FTransmissionOutputData*>(PVehicleOutput->SimTreeOutputData[I])->CurrentGear;
+					}
+					else if (PVehicleOutput->SimTreeOutputData[I]->IsSimType<Chaos::FEngineSimModule>())
+					{
+						// if there is more than one engine then the last one will inform us of the engine RPM
+						Chaos::FEngineOutputData* Engine = static_cast<Chaos::FEngineOutputData*>(CurrentOutput->VehicleSimOutput.SimTreeOutputData[I]);
+
+						EngineRPM = Engine->RPM;
+						EngineTorque = Engine->Torque;
+					}
 				}
-				else if (PVehicleOutput->SimTreeOutputData[I]->IsSimType<Chaos::FEngineSimModule>())
-				{
-					// if there is more than one engine then the last one will inform us of the engine RPM
-					Chaos::FEngineOutputData* Engine = static_cast<Chaos::FEngineOutputData*>(CurrentOutput->VehicleSimOutput.SimTreeOutputData[I]);
 
-					EngineRPM = Engine->RPM;
-					EngineTorque = Engine->Torque;
-				}
-
-
+				// Pass animation data to final location in ModuleAnimationSetups, which is used by the animation instance
 				if (Chaos::FSimOutputData* ModuleOutput = PVehicleOutput->SimTreeOutputData[I])
 				{
-					const Chaos::FSimModuleAnimationData& AnimData = ModuleOutput->AnimationData;
+					FTransform NewTransform = FTransform::Identity;
+					if (ClusterUnionComponent)
+					{
+						NewTransform = ClusterUnionComponent->GetComponentToWorld();
+					}
+
+					Chaos::FSimModuleAnimationData AnimData;
+					ModuleOutput->GetFinalAnimDataGameThread(NewTransform, AnimData);
+
 					int Index = AnimData.AnimationSetupIndex;
 					if ((Index >= 0) && (Index < ModuleAnimationSetups.Num()))
 					{

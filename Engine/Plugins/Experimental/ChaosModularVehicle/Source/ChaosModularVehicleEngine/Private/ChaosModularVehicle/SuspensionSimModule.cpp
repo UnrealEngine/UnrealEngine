@@ -42,16 +42,23 @@ using namespace Chaos;
 		SpringDisplacement = Setup().MaxLength - DisplacementInput;
 	}
 
-	void FSuspensionSimModule::GetWorldRaycastLocation(const FTransform& BodyTransform, float WheelRadius, FSpringTrace& OutTrace)
+	void FSuspensionSimModule::GetWorldTraceEndpoints(float DeltaSeconds, const FTransform& BodyTransform, const FVector& Velocity, float WheelRadius, FSpringTrace& OutTrace) const
 	{
 		FVector LocalDirection = Setup().SuspensionAxis;
 		FVector Local = GetParentRelativeTransform().GetLocation(); // change to just a vector and GetLocalLocation
 		FVector WorldLocation = BodyTransform.TransformPosition(Local);
 		FVector WorldDirection = BodyTransform.TransformVector(LocalDirection);
 
+		FVector MovementExpansion = FVector::ZeroVector;
+		// time dilation only an issue when time is slowed down
+		if (CurrentTimeDilation < 1.0f)
+		{
+			float Amount = FMath::Abs(WorldDirection.Dot(Velocity));
+			MovementExpansion += WorldDirection * (Amount * DeltaSeconds / CurrentTimeDilation);
+		}
+
 		OutTrace.Start = WorldLocation - WorldDirection * (Setup().MaxRaise);
-		OutTrace.End = WorldLocation + WorldDirection * (Setup().MaxDrop + WheelRadius);
-		float TraceLength = OutTrace.Start.Z - OutTrace.End.Z;
+		OutTrace.End = WorldLocation + WorldDirection * (Setup().MaxDrop + WheelRadius) + MovementExpansion;
 	}
 
 	void FSuspensionSimModule::OnConstruction_External(const Chaos::FPhysicsObjectHandle& PhysicsObject)
@@ -69,10 +76,12 @@ using namespace Chaos;
 	void FSuspensionSimModule::Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem)
 	{
 		{
+			CurrentTimeDilation = FMath::Max(Inputs.CurrentTimeDilation, SMALL_NUMBER);
 			float ForceIntoSurface = 0.0f;
 			if (SpringDisplacement > 0)
 			{
 				float Damping = Setup().SpringDamping;
+				DeltaTime = FMath::Max(DeltaTime, SMALL_NUMBER);
 				SpringSpeed = (LastDisplacement - SpringDisplacement) / DeltaTime;
 
 				float StiffnessForce = SpringDisplacement * Setup().SpringRate;
@@ -224,6 +233,14 @@ using namespace Chaos;
 			SpringDisplacementVector = -Sim->Setup().SuspensionAxis * Sim->SpringDisplacement + Sim->GetAnimationOffset();
 			SpringSpeed = Sim->SpringSpeed;
 			ImpactNormal = Sim->GetImpactNormal();
+
+			// Required to recalculate suspension length on the game thread (post physics integration) so it looks correct visually
+			ImpactPosition = Sim->GetTargetPosition();
+			ModuleLocalPosition = Sim->GetParentRelativeTransform().GetLocation();
+			LocalSuspensionAxis = Sim->Setup().SuspensionAxis;
+			MaxRaise = Sim->Setup().MaxRaise;
+			MaxDrop = Sim->Setup().MaxDrop;
+			bWheelHit = Sim->IsWheelInContact();
 		}
 	}
 
@@ -237,6 +254,36 @@ using namespace Chaos;
 		SpringDisplacement = FMath::Lerp(Current.SpringDisplacement, Next.SpringDisplacement, Alpha);
 		SpringSpeed = FMath::Lerp(Current.SpringSpeed, Next.SpringSpeed, Alpha);
 		ImpactNormal = FMath::Lerp(Current.ImpactNormal, Next.ImpactNormal, Alpha);
+
+		ImpactPosition = Next.ImpactPosition;
+		ModuleLocalPosition = FMath::Lerp(Current.ModuleLocalPosition, Next.ModuleLocalPosition, Alpha);
+		LocalSuspensionAxis = FMath::Lerp(Current.LocalSuspensionAxis, Next.LocalSuspensionAxis, Alpha);
+		MaxRaise = FMath::Lerp(Current.MaxRaise, Next.MaxRaise, Alpha);
+		MaxDrop = FMath::Lerp(Current.MaxDrop, Next.MaxDrop, Alpha);
+		bWheelHit = Next.bWheelHit;
+
+	}
+
+
+	void FSuspensionOutputData::GetFinalAnimDataGameThread(const FTransform& NewTransform, Chaos::FSimModuleAnimationData& AnimDataOut)
+	{
+		FSimOutputData::GetFinalAnimDataGameThread(NewTransform, AnimDataOut);
+
+		FVector WorldLocation = NewTransform.TransformPosition(ModuleLocalPosition);
+		FVector WorldDirection = NewTransform.TransformVector(LocalSuspensionAxis);
+		FVector NewStart = WorldLocation - WorldDirection * (MaxRaise);
+		FVector NewEnd = ImpactPosition;
+		float Length = FVector::DotProduct(NewStart - NewEnd, WorldDirection);
+		Length = FMath::Clamp(Length, -(MaxDrop+MaxRaise), 0);
+		FVector Movement = -LocalSuspensionAxis * (Length + MaxRaise);
+
+		if (!bWheelHit)
+		{
+			Movement = LocalSuspensionAxis * MaxDrop;
+		}
+
+		AnimDataOut.AnimFlags = EAnimationFlags::AnimatePosition;
+		AnimDataOut.AnimationLocOffset = Movement;
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

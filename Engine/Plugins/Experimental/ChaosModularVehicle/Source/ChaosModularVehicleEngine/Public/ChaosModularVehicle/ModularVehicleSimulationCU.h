@@ -101,7 +101,7 @@ public:
 
 	UE_API void ApplyDeferredForces(IPhysicsProxyBase* Proxy);
 
-	UE_API void PerformAdditionalSimWork(UWorld* InWorld, const FModularVehicleAsyncInput& InputData, IPhysicsProxyBase* Proxy, Chaos::FAllInputs& AllInputs);
+	UE_API void PerformAdditionalSimWork(float DeltaSeconds, UWorld* InWorld, const FModularVehicleAsyncInput& InputData, IPhysicsProxyBase* Proxy, Chaos::FAllInputs& AllInputs);
 
 	UE_API void FillOutputState(FModularVehicleAsyncOutput& Output);
 

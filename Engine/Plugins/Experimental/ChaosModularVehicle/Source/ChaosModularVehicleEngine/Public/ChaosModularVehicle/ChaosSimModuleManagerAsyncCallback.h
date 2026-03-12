@@ -240,6 +240,7 @@ struct FPhysicsModularVehicleInputs
 		, TraceParams()
 		, TraceCollisionResponse()
 		, TraceType(ETraceType::Raycast)
+		, CurrentTimeDilation(1.0f)
 	{
 	}
 	mutable FNetworkModularVehicleInputs NetworkInputs;
@@ -248,6 +249,7 @@ struct FPhysicsModularVehicleInputs
 	mutable FCollisionResponseContainer TraceCollisionResponse;
 	mutable ETraceType TraceType;
 	mutable FGameStateInputs StateInputs;
+	mutable float CurrentTimeDilation;
 };
 
 /**

@@ -144,11 +144,12 @@ void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaS
 		SimInputData.ControlInputs = &InputInterface;
 		SimInputData.StateInputs = &StateInterface;
 		SimInputData.bKeepVehicleAwake = InputData.PhysicsInputs.NetworkInputs.VehicleInputs.KeepAwake;
+		SimInputData.CurrentTimeDilation = InputData.PhysicsInputs.CurrentTimeDilation;
 
 
 		if(SimModuleTree->GetSimTreeProcessingOrder() != ESimTreeProcessingOrder::ManualOverride)
 		{
-			PerformAdditionalSimWork(InWorld, InputData, Proxy, SimInputData);
+			PerformAdditionalSimWork(DeltaSeconds, InWorld, InputData, Proxy, SimInputData);
 		}
 		// run the dynamics simulation, engine, suspension, wheels, aerofoils etc.
 		SimModuleTree->Simulate(DeltaSeconds, SimInputData, Proxy, RootParticle);
@@ -213,7 +214,7 @@ void FModularVehicleSimulation::CacheRootParticle(IPhysicsProxyBase* Proxy)
 	}
 }
 
-void FModularVehicleSimulation::PerformAdditionalSimWork(UWorld* InWorld, const FModularVehicleAsyncInput& InputData, IPhysicsProxyBase* Proxy, Chaos::FAllInputs& AllInputs)
+void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWorld* InWorld, const FModularVehicleAsyncInput& InputData, IPhysicsProxyBase* Proxy, Chaos::FAllInputs& AllInputs)
 {
 	using namespace Chaos;
 	check(Proxy);
@@ -242,6 +243,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(UWorld* InWorld, const 
 	{
 		FRigidTransform3 ClusterWorldTM = FRigidTransform3(RootParticle->GetX(), RootParticle->GetR());
 		AllInputs.VehicleWorldTransform = ClusterWorldTM;
+		FVector ClusterVelocity = RootParticle->GetV();
 		
 		const TArray<FSimModuleTree::FSimModuleNode>& ModuleArray = SimModuleTree->GetSimulationModuleTree();
 		
@@ -267,7 +269,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(UWorld* InWorld, const 
 							WheelRadius = Wheel->GetWheelRadius();
 						}
 					}
-					Suspension->GetWorldRaycastLocation(ClusterWorldTM, WheelRadius, OutTrace);
+					Suspension->GetWorldTraceEndpoints(DeltaSeconds, ClusterWorldTM, ClusterVelocity, WheelRadius, OutTrace);
 					FVector TraceStart = OutTrace.Start;
 					FVector TraceEnd = OutTrace.End;
 					Box += TraceStart;
@@ -371,7 +373,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(UWorld* InWorld, const 
 						}
 					}
 
-					Suspension->GetWorldRaycastLocation(ClusterWorldTM, WheelRadius, OutTrace);
+					Suspension->GetWorldTraceEndpoints(DeltaSeconds, ClusterWorldTM, ClusterVelocity, WheelRadius, OutTrace);
 
 					FVector TraceStart = OutTrace.Start;
 					FVector TraceEnd = OutTrace.End;
