@@ -48,24 +48,24 @@ struct FMassEntityView
 
 	FMassEntityHandle GetEntity() const	{ return Entity; }
 
-	/** will fail a check if the viewed entity doesn't have the given fragment */	
+	/** will fail a check if the viewed entity doesn't have the given fragment */
 	template<typename T>
 	T& GetFragmentData() const
 	{
 		static_assert(!UE::Mass::CTag<T>,
 			"Given struct doesn't represent a valid fragment type but a tag. Use HasTag instead.");
-		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
+		MASS_STATIC_CHECK_FRAGMENT(T);
 
 		return *((T*)GetFragmentPtrChecked(*T::StaticStruct()));
 	}
-		
+
 	/** if the viewed entity doesn't have the given fragment the function will return null */
 	template<typename T>
 	T* GetFragmentDataPtr() const
 	{
 		static_assert(!UE::Mass::CTag<T>,
 			"Given struct doesn't represent a valid fragment type but a tag. Use HasTag instead.");
-		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
+		MASS_STATIC_CHECK_FRAGMENT(T);
 
 		return (T*)GetFragmentPtr(*T::StaticStruct());
 	}

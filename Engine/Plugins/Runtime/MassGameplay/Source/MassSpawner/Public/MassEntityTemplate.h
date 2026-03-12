@@ -129,7 +129,7 @@ struct FMassEntityTemplateData
 	template<typename T>
 	void AddFragment()
 	{
-		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
+		MASS_STATIC_CHECK_FRAGMENT(T);
 		Composition.GetElementsBitSet().Add<T>();
 	}
 
@@ -166,7 +166,7 @@ struct FMassEntityTemplateData
 	template<typename T>
 	T& AddFragment_GetRef()
 	{
-		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
+		MASS_STATIC_CHECK_FRAGMENT(T);
 		if (!Composition.GetElementsBitSet().Contains<T>())
 		{
 			Composition.GetElementsBitSet().Add<T>();
@@ -183,7 +183,7 @@ struct FMassEntityTemplateData
 	template<typename T>
 	T* GetMutableFragment()
 	{
-		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
+		MASS_STATIC_CHECK_FRAGMENT(T);
 		FInstancedStruct* Fragment = InitialFragmentValues.FindByPredicate(FStructTypeEqualOperator(T::StaticStruct()));
 		return Fragment ? &Fragment->template GetMutable<T>() : (T*)nullptr;
 	}

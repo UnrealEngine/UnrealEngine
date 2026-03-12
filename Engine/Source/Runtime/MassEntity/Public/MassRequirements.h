@@ -247,7 +247,7 @@ struct FMassFragmentRequirements
 		checkf(FragmentRequirements.FindByPredicate([](const FMassFragmentRequirementDescription& Item) { return Item.StructType == T::StaticStruct(); }) == nullptr
 			, TEXT("Duplicated requirements are not supported. %s already present"), *T::StaticStruct()->GetName());
 
-		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
+		MASS_STATIC_CHECK_FRAGMENT(T);
 
 		if constexpr (UE::Mass::CSparse<T>)
 		{
@@ -659,7 +659,7 @@ struct FMassFragmentRequirements
 	template<UE::Mass::CFragment T, typename TLinkFragment = FMassEntityLinkFragment>
 	FMassFragmentRequirements& AddLinkedEntityRequirement(const EMassFragmentAccess AccessMode)
 	{
-		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
+		MASS_STATIC_CHECK_FRAGMENT(T);
 		return AddLinkedEntityRequirement(T::StaticStruct(), AccessMode, TLinkFragment::StaticStruct());
 	}
 
@@ -709,7 +709,7 @@ struct FMassFragmentRequirements
 	template<UE::Mass::CFragment T>
 	FMassFragmentRequirements& AddIndirectFragmentRequirement(const EMassFragmentAccess AccessMode)
 	{
-		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
+		MASS_STATIC_CHECK_FRAGMENT(T);
 		return AddIndirectFragmentRequirement(T::StaticStruct(), AccessMode);
 	}
 
