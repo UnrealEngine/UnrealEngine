@@ -733,6 +733,14 @@ private:
 
 	FIndexAllocator IndexAllocator;
 	TUniquePtr<FOpQueue> OpQueue;
+
+	// Protects OpQueue pointer lifetime for concurrent producer access.
+	// Producers (Create/Update/Release) take a shared lock to ensure the queue
+	// is not swapped out mid-Enqueue. PopFromQueue takes an exclusive lock to
+	// swap the queue. The MPSC queue handles concurrent enqueues; this lock
+	// only protects the pointer, not the individual enqueue operations.
+	FRWLock OpQueueLock;
+
 	FOpStream OpStream;
 	FSlotRegistry SlotRegistry;
 	FBackend* Backend = nullptr;

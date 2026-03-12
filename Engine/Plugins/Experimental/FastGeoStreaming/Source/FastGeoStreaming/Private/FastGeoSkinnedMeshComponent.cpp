@@ -178,18 +178,20 @@ void FFastGeoSkinnedMeshComponentBase::DestroyMeshObject()
 {
 	if (MeshObject)
 	{
+		// ReleaseResources is safe from any thread (MPSC queues, ENQUEUE_RENDER_COMMAND).
+		MeshObject->ReleaseResources();
+
+		// BeginCleanup must be called from the game thread or parallel game thread.
 		if (IsInGameThread() || IsInParallelGameThread())
 		{
-			MeshObject->ReleaseResources();
 			BeginCleanup(MeshObject);
 		}
 		else
 		{
-			// MeshObject->ReleaseResources() needs to be called from the game thread
-			AsyncTask(ENamedThreads::GameThread, [MeshObject = MeshObject]()
+			FSkeletalMeshObject* MeshObjectToCleanup = MeshObject;
+			AsyncTask(ENamedThreads::GameThread, [MeshObjectToCleanup]()
 			{
-				MeshObject->ReleaseResources();
-				BeginCleanup(MeshObject);
+				BeginCleanup(MeshObjectToCleanup);
 			});
 		}
 

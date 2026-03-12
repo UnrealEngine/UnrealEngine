@@ -9,7 +9,10 @@
 #if WITH_STATE_STREAM
 #define SKELETAL_MESH_UPDATER_CHECK_THREAD_ACCESS check(IsInParallelRenderingThread());
 #else
-#define SKELETAL_MESH_UPDATER_CHECK_THREAD_ACCESS check(IsInGameThread() || IsInParallelGameThread());
+// Producers (Create/Update/Release) and PopFromQueue are synchronized via OpQueueLock (FRWLock).
+// Producers take a shared lock; PopFromQueue takes an exclusive lock.
+// No thread restriction needed - generic workers can safely produce ops.
+#define SKELETAL_MESH_UPDATER_CHECK_THREAD_ACCESS
 #endif
 
 
@@ -216,6 +219,9 @@ FSkeletalMeshUpdateHandle FSkeletalMeshUpdateChannel::Create(FSkeletalMeshObject
 	Op.Type = FOp::EType::Add;
 	Op.Data_Add.MeshObject = MeshObject;
 
+	// Shared lock: prevents PopFromQueue from swapping the OpQueue pointer while we enqueue.
+	// Multiple producers can enqueue concurrently (MPSC queue + atomics are thread-safe).
+	FReadScopeLock ReadLock(OpQueueLock);
 	check(OpQueue);
 	OpQueue->Queue.Enqueue(Op);
 	OpQueue->NumAdds.fetch_add(1, std::memory_order_relaxed);
@@ -233,10 +239,14 @@ void FSkeletalMeshUpdateChannel::Release(FSkeletalMeshUpdateHandle&& Handle)
 	Op.HandleIndex = Handle.Index;
 	Op.Type = FOp::EType::Remove;
 
-	check(OpQueue);
-	OpQueue->Queue.Enqueue(Op);
-	OpQueue->NumRemoves.fetch_add(1, std::memory_order_relaxed);
-	OpQueue->Num.fetch_add(1, std::memory_order_relaxed);
+	{
+		// Shared lock: prevents PopFromQueue from swapping the OpQueue pointer while we enqueue.
+		FReadScopeLock ReadLock(OpQueueLock);
+		check(OpQueue);
+		OpQueue->Queue.Enqueue(Op);
+		OpQueue->NumRemoves.fetch_add(1, std::memory_order_relaxed);
+		OpQueue->Num.fetch_add(1, std::memory_order_relaxed);
+	}
 
 	IndexAllocator.Free(Handle.Index);
 
@@ -255,6 +265,8 @@ void FSkeletalMeshUpdateChannel::Update(const FSkeletalMeshUpdateHandle& Handle,
 	Op.Type = FOp::EType::Update;
 	Op.Data_Update.MeshDynamicData = MeshDynamicData;
 
+	// Shared lock: prevents PopFromQueue from swapping the OpQueue pointer while we enqueue.
+	FReadScopeLock ReadLock(OpQueueLock);
 	check(OpQueue);
 	OpQueue->Queue.Enqueue(Op);
 	OpQueue->NumUpdates.fetch_add(1, std::memory_order_relaxed);
@@ -263,13 +275,20 @@ void FSkeletalMeshUpdateChannel::Update(const FSkeletalMeshUpdateHandle& Handle,
 
 void FSkeletalMeshUpdateChannel::Shutdown()
 {
+	// Exclusive lock: waits for all producers to finish before nulling the queue.
+	FWriteScopeLock WriteLock(OpQueueLock);
 	OpQueue = nullptr;
 }
 
 TUniquePtr<FSkeletalMeshUpdateChannel::FOpQueue> FSkeletalMeshUpdateChannel::PopFromQueue()
 {
 	SKELETAL_MESH_UPDATER_CHECK_THREAD_ACCESS
-	if (OpQueue->Num.load(std::memory_order_relaxed) == 0)
+
+	// Exclusive lock: waits for all producers to finish enqueuing before swapping the queue.
+	// Without this, a producer could be mid-Enqueue on the old queue when it's passed to
+	// the render thread for Close(), losing the op.
+	FWriteScopeLock WriteLock(OpQueueLock);
+	if (!OpQueue || OpQueue->Num.load(std::memory_order_relaxed) == 0)
 	{
 		return {};
 	}
