@@ -25,11 +25,11 @@ namespace HordeServer.Jobs.Bisect
 		readonly IGraphCollection _graphCollection;
 		readonly ICommitService _commitService;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
-		readonly BuildServerConfig _staticConfig;
+		readonly IOptions<BuildServerConfig> _staticConfig;
 		readonly ILogger _logger;
 		readonly ITicker _ticker;
 
-		public BisectService(IBisectTaskCollection bisectTaskCollection, IJobCollection jobCollection, IJobStepRefCollection jobStepRefCollection, ITemplateCollectionInternal templateCollection, IGraphCollection graphCollection, ICommitService commitService, IOptionsMonitor<BuildConfig> buildConfig, BuildServerConfig staticConfig, IClock clock, ILogger<BisectService> logger)
+		public BisectService(IBisectTaskCollection bisectTaskCollection, IJobCollection jobCollection, IJobStepRefCollection jobStepRefCollection, ITemplateCollectionInternal templateCollection, IGraphCollection graphCollection, ICommitService commitService, IOptionsMonitor<BuildConfig> buildConfig, IOptions<BuildServerConfig> staticConfig, IClock clock, ILogger<BisectService> logger)
 		{
 			_bisectTaskCollection = bisectTaskCollection;
 			_jobCollection = jobCollection;
@@ -57,7 +57,7 @@ namespace HordeServer.Jobs.Bisect
 
 		async ValueTask TickAsync(CancellationToken cancellationToken)
 		{
-			if (_staticConfig.DisableBisection)
+			if (_staticConfig.Value.DisableBisection)
 			{
 				return;
 			}

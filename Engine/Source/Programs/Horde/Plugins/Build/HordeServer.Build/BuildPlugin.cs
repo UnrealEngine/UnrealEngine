@@ -203,10 +203,7 @@ namespace HordeServer
 			if (_serverInfo.IsRunModeActive(RunMode.Worker) && !_serverInfo.ReadOnlyMode)
 			{
 				services.AddHostedService<AgentReportService>();
-				if (!_staticConfig.DisableBisection)
-				{
-					services.AddHostedService<BisectService>();
-				}
+				services.AddHostedService<BisectService>();
 				services.AddHostedService(provider => provider.GetRequiredService<IssueService>());
 				services.AddHostedService<IssueReportService>();
 				services.AddHostedService<IssueTagService>();
