@@ -6,6 +6,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Hash/xxhash.h"
 #include "Materials/MaterialInterface.h"
+#include "MaterialValidationChangelistTab.h"
 #include "MaterialValidationGroup.h"
 #include "MaterialValidationGroupDiff.h"
 #include "MaterialValidationLibrary.h"
@@ -687,12 +688,12 @@ static TSharedRef<SWidget> GenerateWidgetForStaticProperty(TSharedPtr<FMaterialI
 	else if constexpr(TIsFloatingPoint<ReturnType>::Value)
 	{
 		static const FNumberFormattingOptions FormatOptions = FNumberFormattingOptions().SetMaximumFractionalDigits(6);
-		return SNew(STextBlock).Text(FText::AsNumber((*GetterPtr)(*RowItem), &FormatOptions)).ColorAndOpacity(GetColor((*ModifiedGetterPtr)(*RowItem)));;
+		return SNew(STextBlock).Text(FText::AsNumber((*GetterPtr)(*RowItem), &FormatOptions)).ColorAndOpacity(GetColor((*ModifiedGetterPtr)(*RowItem)));
 	}
 	else
 	{
 		static const FNumberFormattingOptions FormatOptions = FNumberFormattingOptions().SetUseGrouping(false);
-		return SNew(STextBlock).Text(FText::AsNumber((*GetterPtr)(*RowItem), &FormatOptions)).ColorAndOpacity(GetColor((*ModifiedGetterPtr)(*RowItem)));;
+		return SNew(STextBlock).Text(FText::AsNumber((*GetterPtr)(*RowItem), &FormatOptions)).ColorAndOpacity(GetColor((*ModifiedGetterPtr)(*RowItem)));
 	}
 }
 
@@ -904,7 +905,7 @@ static int32 GetComponentMaskIndexFromColumnId(FName InColumnId, FMaterialInstan
 	return IndexPtr != nullptr ? *IndexPtr : INDEX_NONE;
 }
 
-/** Sort row data based on the given static componenent mask parameter index. */
+/** Sort row data based on the given static component mask parameter index. */
 static void SortByComponentMask(TArray<TSharedPtr<FMaterialInstanceRowData>>& InArray, int32 InIndex, bool bInSortModifer)
 {
 	if (InIndex < 0)
@@ -1491,10 +1492,10 @@ static void UpdateMaterialInstanceTables(
 		}
 
 		// Build additional type-specific hash columns
-		Columns.Add(MakeShared<FMaterialInstanceColumnData>(CategoryHashIds[(int32)EMaterialPropertyCategory::StaticProperty], LOCTEXT("Tookkit_StaticPropertyHash","Static Property Hash"), EMaterialPropertyCategory::StaticProperty));
-		Columns.Add(MakeShared<FMaterialInstanceColumnData>(CategoryHashIds[(int32)EMaterialPropertyCategory::UsageFlag], LOCTEXT("Tookkit_UsageHash","Usage Hash"), EMaterialPropertyCategory::UsageFlag));
-		Columns.Add(MakeShared<FMaterialInstanceColumnData>(CategoryHashIds[(int32)EMaterialPropertyCategory::StaticSwitch], LOCTEXT("Tookkit_StaticSwitchHash","Static Switch Hash"), EMaterialPropertyCategory::StaticSwitch));
-		Columns.Add(MakeShared<FMaterialInstanceColumnData>(CategoryHashIds[(int32)EMaterialPropertyCategory::ComponentMask], LOCTEXT("Tookkit_ComponentMaskHash","Component Mask Hash"), EMaterialPropertyCategory::ComponentMask));
+		Columns.Add(MakeShared<FMaterialInstanceColumnData>(CategoryHashIds[(int32)EMaterialPropertyCategory::StaticProperty], LOCTEXT("Toolkit_StaticPropertyHash","Static Property Hash"), EMaterialPropertyCategory::StaticProperty));
+		Columns.Add(MakeShared<FMaterialInstanceColumnData>(CategoryHashIds[(int32)EMaterialPropertyCategory::UsageFlag], LOCTEXT("Toolkit_UsageHash","Usage Hash"), EMaterialPropertyCategory::UsageFlag));
+		Columns.Add(MakeShared<FMaterialInstanceColumnData>(CategoryHashIds[(int32)EMaterialPropertyCategory::StaticSwitch], LOCTEXT("Toolkit_StaticSwitchHash","Static Switch Hash"), EMaterialPropertyCategory::StaticSwitch));
+		Columns.Add(MakeShared<FMaterialInstanceColumnData>(CategoryHashIds[(int32)EMaterialPropertyCategory::ComponentMask], LOCTEXT("Toolkit_ComponentMaskHash","Component Mask Hash"), EMaterialPropertyCategory::ComponentMask));
 
 		// Build the rest of the columns
 		for (int32 PropertyIndex = 2; PropertyIndex < (int32)EMaterialInstanceStaticProperties::Count; ++PropertyIndex)
@@ -1638,12 +1639,15 @@ class FMaterialValidationToolkit : public FAssetEditorToolkit, public FGCObject,
 	TSharedPtr<MaterialValidation::SMaterialInstanceTable> MaterialInstanceTable;
 	/** Experiments table widget. */
 	TSharedPtr<MaterialValidation::SExperimentsTable> ExperimentsTable;
+	/** Changelists tab widget. */
+	TSharedPtr<SWidget> ChangelistsTab;
 
 	// Toolkit tabs are referenced by FName.
 	static const FName TabId_Details;
 	static const FName TabId_Materials;
 	static const FName TabId_MaterialInstances;
 	static const FName TabId_Experiments;
+	static const FName TabId_Changelists;
 
 public:
 	// Begin FGCObject overrides.
@@ -1702,6 +1706,11 @@ public:
 			.SetDisplayName(LOCTEXT("Toolkit_ExperimentsTab_DisplayName", "Experiments"))
 			.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.StatsViewer"));
+
+		InTabManager->RegisterTabSpawner(TabId_Changelists, FOnSpawnTab::CreateSP(this, &FMaterialValidationToolkit::SpawnChangelistsTab))
+			.SetDisplayName(LOCTEXT("Toolkit_ChangelistsTab_DisplayName", "Changelists"))
+			.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.StatsViewer"));
 	}
 
 	virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override
@@ -1711,6 +1720,7 @@ public:
 		InTabManager->UnregisterTabSpawner(TabId_Materials);
 		InTabManager->UnregisterTabSpawner(TabId_MaterialInstances);
 		InTabManager->UnregisterTabSpawner(TabId_Experiments);
+		InTabManager->UnregisterTabSpawner(TabId_Changelists);
 	}
 	// End FAssetEditorToolkit overrides.
 
@@ -1750,6 +1760,15 @@ public:
 			];
 	}
 
+	TSharedRef<SDockTab> SpawnChangelistsTab(FSpawnTabArgs const& Args)
+	{
+		return SNew(SDockTab)
+			.Label(LOCTEXT("Toolkit_Changelists_Label", "Changelists"))
+			[
+				ChangelistsTab.ToSharedRef()
+			];
+	}
+
 	/** Populate the toolkit layout. */
 	void Initialize(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UMaterialValidationGroup* InGroup)
 	{
@@ -1767,8 +1786,9 @@ public:
 
 		MaterialInstanceTable = MaterialValidation::CreateMaterialInstanceTable();
 		ExperimentsTable = MaterialValidation::CreateExperimentsTable();
+		ChangelistsTab = MaterialValidation::CreateChangelistTab();
 
-		const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("MaterialValidationGroupLayout_v5")
+		const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("MaterialValidationGroupLayout_v7")
 			->AddArea
 			(
 				FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal)
@@ -1779,7 +1799,8 @@ public:
 						->AddTab(TabId_Details, ETabState::OpenedTab)
 						->SetForegroundTab(TabId_Details))
 					->Split(FTabManager::NewStack()
-						->AddTab(TabId_Materials, ETabState::OpenedTab))
+						->AddTab(TabId_Materials, ETabState::OpenedTab)
+						->AddTab(TabId_Changelists, ETabState::ClosedTab))
 					->Split(FTabManager::NewStack()
 						->AddTab(TabId_MaterialInstances, ETabState::ClosedTab)
 						->AddTab(TabId_Experiments, ETabState::ClosedTab))
@@ -1812,6 +1833,7 @@ const FName FMaterialValidationToolkit::TabId_Details("MainTab");
 const FName FMaterialValidationToolkit::TabId_Materials("MaterialsTab");
 const FName FMaterialValidationToolkit::TabId_MaterialInstances("MaterialInstancesTab");
 const FName FMaterialValidationToolkit::TabId_Experiments("ExperimentsTab");
+const FName FMaterialValidationToolkit::TabId_Changelists("ChangelistsTab");
 
 FText UAssetDefinition_MaterialValidationGroup::GetAssetDisplayName() const 
 {

@@ -20,6 +20,7 @@ namespace UnrealBuildTool.Rules
 				"RHI",
 				"Slate",
 				"SlateCore",
+				"SourceControl",
 				"UnrealEd",
 			});
 		}
