@@ -610,12 +610,20 @@ public:
 
 	FDynamicMeshAttributeBase* GetAttachedAttribute(FName AttribName)
 	{
-		return GenericAttributes[AttribName].Get();
+		if (TUniquePtr<FDynamicMeshAttributeBase>* AttribPtrPtr = GenericAttributes.Find(AttribName))
+		{
+			return AttribPtrPtr->Get();
+		}
+		return nullptr;
 	}
 
 	const FDynamicMeshAttributeBase* GetAttachedAttribute(FName AttribName) const
 	{
-		return GenericAttributes[AttribName].Get();
+		if (const TUniquePtr<FDynamicMeshAttributeBase>* AttribPtrPtr = GenericAttributes.Find(AttribName))
+		{
+			return AttribPtrPtr->Get();
+		}
+		return nullptr;
 	}
 	int NumAttachedAttributes() const
 	{
