@@ -196,6 +196,7 @@ namespace UE::Cook
 	class FShaderLibraryCookArtifact;
 	class FSoftGCHistory;
 	class FStallDetector;
+	class FValidationCookArtifact;
 	class FWorkerRequestsLocal;
 	class FWorkerRequestsRemote;
 	class ICookOnTheFlyRequestManager;
@@ -1071,6 +1072,8 @@ private:
 	void AddFlexPathToCook(TArray<FName>& InOutFilesToCook, TMap<FName, UE::Cook::FInstigator>& InOutInstigators,
 		const FString& InFlexPath, const UE::Cook::FInstigator& Instigator) const;
 
+	void RegisterValidationCookArtifact();
+
 	/** Return the name to use for the project's global shader library */
 	FString GetProjectShaderLibraryName() const;
 
@@ -1744,6 +1747,7 @@ private:
 
 	TArray<TRefCountPtr<UE::Cook::ICookArtifact>> CookArtifacts;
 	UE::Cook::FGlobalCookArtifact* GlobalArtifact = nullptr;
+	UE::Cook::FValidationCookArtifact* ValidationArtifact = nullptr;
 
 	/**
 	 * Heap of Pollables to tick, ordered by NextTimeSeconds.

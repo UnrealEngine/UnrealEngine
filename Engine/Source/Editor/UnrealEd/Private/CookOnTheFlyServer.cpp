@@ -52,6 +52,7 @@
 #include "Cooker/PackageTracker.h"
 #include "Cooker/ShaderLibraryCooking.h"
 #include "Cooker/StallDetector.h"
+#include "Cooker/ValidationCookArtifact.h"
 #include "Cooker/WorkerRequestsLocal.h"
 #include "Cooker/WorkerRequestsRemote.h"
 #include "CookerSettings.h"
@@ -3256,6 +3257,11 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 
 	if (ValidateSourcePackage(PackageData, LoadedPackage) == EDataValidationResult::Invalid)
 	{
+		if (ValidationArtifact)
+		{
+			ValidationArtifact->MarkPackageRequiresFullValidation(LoadedPackage->GetFName());
+		}
+
 		if (EnumHasAnyFlags(CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::ValidationErrorsAreFatal))
 		{
 			UE_LOG(LogCook, Error, TEXT("%s failed validation"), *LoadedPackage->GetName());
@@ -3419,6 +3425,11 @@ EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPack
 		{
 			const FString ExternalActorsPathForWorld = ULevel::GetExternalActorsPath(Package);
 			AssetRegistry->GetAssetsByPath(*ExternalActorsPathForWorld, ExternalObjects, /*bRecursive*/true, /*bIncludeOnlyOnDiskAssets*/true);
+
+			if (ValidationArtifact)
+			{
+				ValidationArtifact->FilterExternalActorsToValidate(Package->GetFName(), ExternalObjects);
+			}
 		}
 
 		FMessageLogScopedOverride AssetCheckLogOverride(UE::DataValidation::MessageLogName);
@@ -8388,6 +8399,22 @@ void UCookOnTheFlyServer::AddFileToCook( TArray<FName>& InOutFilesToCook,
 	}
 }
 
+void UCookOnTheFlyServer::RegisterValidationCookArtifact()
+{
+	if (ValidationArtifact)
+	{
+		UnregisterArtifact(ValidationArtifact);
+		ValidationArtifact = nullptr;
+	}
+
+	check(!ValidationArtifact);
+	ValidationArtifact = new UE::Cook::FValidationCookArtifact(*this);
+	TRefCountPtr<UE::Cook::ICookArtifact> RefCounter(ValidationArtifact);
+	RegisterArtifact(ValidationArtifact);
+	// We keep a raw pointer and rely on RegisterArtifact holding the reference.
+	check(RefCounter.GetRefCount() > 1);
+}
+
 const TCHAR* GCookRequestUsageMessage = TEXT(
 	"By default, the cooker does not cook any packages. Packages must be requested by one of the following methods.\n"
 	"All transitive dependencies of a requested package are also cooked. Packages can be specified by LocalFilename/Filepath\n"
@@ -11096,6 +11123,7 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	SelectSessionPlatforms(BeginContext);
 	UE::Cook::FDelegates::ConfigureCookSession.Broadcast(*this);
 	CalculateGlobalDependenciesHashes();
+	RegisterValidationCookArtifact();
 	RegisterShaderLibraryIncrementalCookArtifact(BeginContext);
 	LoadBeginCookIncrementalFlags(BeginContext);
 
