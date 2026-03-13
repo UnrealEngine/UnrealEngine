@@ -158,10 +158,10 @@ uint GetPriorityBucketIndex(FLumenCardData Card, FLumenCardPageData CardPage, ui
 	{
 		const uint LastUsedHighResFrameIndex = CardPageHighResLastUsedBuffer[CardPageIndex];
 
-		// Override update rate for cards used recently
+		// Override update rate for high-res (mirror reflections) cards used recently
 		if (LastUsedHighResFrameIndex + 2 >= SurfaceCacheUpdateFrameIndex && LastUsedHighResFrameIndex <= SurfaceCacheUpdateFrameIndex)
 		{
-			UpdateSpeed = 2.0f;
+			UpdateSpeed = 4.0;
 		}
 	}
 	#endif
