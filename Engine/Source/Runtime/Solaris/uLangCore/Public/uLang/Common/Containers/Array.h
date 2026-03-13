@@ -4,6 +4,7 @@
 
 #include "uLang/Common/Algo/Sort.h"
 #include "uLang/Common/Algo/StableSort.h"
+#include "uLang/Common/Containers/HashTraits.h"
 #include "uLang/Common/Memory/Allocator.h"
 #include "uLang/Common/Memory/MemoryOps.h"
 #include "uLang/Common/Misc/MathUtils.h"

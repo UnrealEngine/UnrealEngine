@@ -515,29 +515,22 @@ CTupleType& CSemanticProgram::GetOrCreateTupleType(CTupleType::ElementArray&& El
 CTupleType& CSemanticProgram::GetOrCreateTupleType(CTupleType::ElementArray&& Elements, int32_t FirstNamedIndex)
 {
     ULANG_ASSERT(FirstNamedIndex >= 0 && FirstNamedIndex <= Elements.Num());
+
     if (!Elements.Num())
     {
         return _EmptyTupleType;
     }
 
-    const CTypeBase* FirstElementType = Elements[0];
-    CTupleType* PreexistingTupleType = FirstElementType->_TupleTypesStartingWithThisType.FindByPredicate([&Elements, FirstNamedIndex](const CTupleType* TupleType)->bool
-    {
-        return TupleType->GetElements() == Elements && TupleType->GetFirstNamedIndex() == FirstNamedIndex;
-    });
+	for (const CTypeBase* Element : Elements)
+	{
+		ULANG_ASSERTF(Element, "Unexpected null element type for tuple type");
+	}
 
-    if (PreexistingTupleType)
-    {
-        return *PreexistingTupleType;
-    }
+	const CTypeBase* const FirstElementType = Elements[0];
 
-    for (const CTypeBase* Element : Elements)
-    {
-        ULANG_ASSERTF(Element, "Unexpected null element type for tuple type");
-    }
+	CTypeBase::CUniqueTupleTypeWithPointeeEquality Temp(*this, Move(Elements), FirstNamedIndex);
 
-    const int32_t TypeIndex = FirstElementType->_TupleTypesStartingWithThisType.AddNew(*this, Move(Elements), FirstNamedIndex);
-    return *FirstElementType->_TupleTypesStartingWithThisType[TypeIndex];
+	return FirstElementType->_TupleTypesStartingWithThisType.FindOrInsert(Move(Temp));
 }
 
 CNamedType& CSemanticProgram::GetOrCreateNamedType(CSymbol Name, const CTypeBase* ValueType, bool HasValue)
@@ -558,37 +551,21 @@ CNamedType& CSemanticProgram::GetOrCreateNamedType(CSymbol Name, const CTypeBase
 
 const CFunctionType& CSemanticProgram::GetOrCreateFunctionType(
     const CTypeBase& ParamsType,
-    const CTypeBase& InReturnType,
+    const CTypeBase& ReturnType,
     SEffectSet Effects,
     bool bClosed,
     TArray<const CTypeVariable*> TypeVariables,
     bool bImplicitlySpecialized)
 {
-    const CFunctionType* PreexistingFuncType = ParamsType._FunctionTypesWithThisParameterType.FindByPredicate([&](const CFunctionType* FuncType)
-    {
-        return
-            FuncType->GetEffects() == Effects && 
-            FuncType->IsClosed() == bClosed &&
-            &FuncType->GetParamsType() == &ParamsType &&
-            &FuncType->GetReturnType() == &InReturnType &&
-            FuncType->GetTypeVariables() == TypeVariables &&
-            FuncType->ImplicitlySpecialized() == bImplicitlySpecialized;
-    });
+	CTypeBase::CUniqueFunctionTypeWithPointeeEquality Temp(*this,
+		ParamsType,
+		ReturnType,
+		Effects,
+		bClosed,
+		Move(TypeVariables),
+		bImplicitlySpecialized);
 
-    if (PreexistingFuncType)
-    {
-        return *PreexistingFuncType;
-    }
-
-    const int32_t TypeIndex = ParamsType._FunctionTypesWithThisParameterType.AddNew(
-        *this,
-        ParamsType,
-        InReturnType,
-        Effects,
-        bClosed,
-        Move(TypeVariables),
-        bImplicitlySpecialized);
-    return *ParamsType._FunctionTypesWithThisParameterType[TypeIndex];
+	return ParamsType._FunctionTypesWithThisParameterType.FindOrInsert(Move(Temp));
 }
 
 const CIntType& CSemanticProgram::GetOrCreateConstrainedIntType(FIntOrNegativeInfinity Min, FIntOrPositiveInfinity Max)

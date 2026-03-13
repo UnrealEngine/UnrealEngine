@@ -208,8 +208,22 @@ public:
 private:
     friend class CSemanticProgram;
     CSemanticProgram& _Program;
-    mutable TURefArray<CTupleType> _TupleTypesStartingWithThisType;
-    mutable TURefArray<CFunctionType> _FunctionTypesWithThisParameterType;
+
+    // We introduce a custom type that just contains a unique pointer to tuple types,
+    // but compares on the pointee rather than the pointer. While we could use `TURefSet`,
+    // that requires us to deeply copy the contents of `CTupleType` to provide a `Key`,
+    // which includes a `TArray`. Yuck! Much faster to just introduce a new type.
+    struct CUniqueTupleTypeWithPointeeEquality;
+
+    mutable TSet<CUniqueTupleTypeWithPointeeEquality> _TupleTypesStartingWithThisType;
+
+    // We introduce a custom type that just contains a unique pointer to function types,
+    // but compares on the pointee rather than the pointer. While we could use `TURefSet`,
+    // that requires us to deeply copy the contents of `CFunctionType` to provide a `Key`,
+    // which includes a `TArray`. Yuck! Much faster to just introduce a new type.
+    struct CUniqueFunctionTypeWithPointeeEquality;
+
+    mutable TSet<CUniqueFunctionTypeWithPointeeEquality> _FunctionTypesWithThisParameterType;
 };
 
 /// A normal type: a head normal form of types where the head is not a parametric type instantiation.
@@ -1434,6 +1448,89 @@ private:
     double _MaxInclusive;
     int64_t _MinRanking;
     int64_t _MaxRanking;
+};
+
+struct CTypeBase::CUniqueTupleTypeWithPointeeEquality final
+{
+    template<typename... CtorArgsType>
+    CUniqueTupleTypeWithPointeeEquality(CtorArgsType&&... CtorArgs) :
+        Payload(TUPtr<CTupleType>::New(uLang::ForwardArg<CtorArgsType>(CtorArgs)...)) {
+    }
+
+    operator CTupleType& () const
+    {
+        return *Payload;
+    }
+
+    bool operator==(const CUniqueTupleTypeWithPointeeEquality& Other) const
+    {
+        return
+            Other.Payload->GetElements() == Payload->GetElements() &&
+            Other.Payload->GetFirstNamedIndex() == Payload->GetFirstNamedIndex();
+    }
+
+    friend uint32_t GetTypeHash(const CUniqueTupleTypeWithPointeeEquality& TupleType)
+    {
+        uint32_t SmooshedHash = TupleType.Payload->GetFirstNamedIndex();
+
+        for (const CTypeBase* const Element : TupleType.Payload->GetElements())
+        {
+            SmooshedHash = HashCombineFast(SmooshedHash, GetTypeHash(Element));
+        }
+
+        return SmooshedHash;
+    }
+
+private:
+    TUPtr<CTupleType> Payload;
+};
+
+struct CTypeBase::CUniqueFunctionTypeWithPointeeEquality final
+{
+    template<typename... CtorArgsType>
+    CUniqueFunctionTypeWithPointeeEquality(CtorArgsType&&... CtorArgs) :
+        Payload(TUPtr<CFunctionType>::New(uLang::ForwardArg<CtorArgsType>(CtorArgs)...)) {
+    }
+
+    operator CFunctionType& () const
+    {
+        return *Payload;
+    }
+
+    bool operator==(const CUniqueFunctionTypeWithPointeeEquality& Other) const
+    {
+        return
+            Other.Payload->GetEffects() == Payload->GetEffects() &&
+            Other.Payload->IsClosed() == Payload->IsClosed() &&
+            &Other.Payload->GetParamsType() == &Payload->GetParamsType() &&
+            &Other.Payload->GetReturnType() == &Payload->GetReturnType() &&
+            Other.Payload->GetTypeVariables() == Payload->GetTypeVariables() &&
+            Other.Payload->ImplicitlySpecialized() == Payload->ImplicitlySpecialized();
+    }
+
+    friend uint32_t GetTypeHash(const CUniqueFunctionTypeWithPointeeEquality& FunctionType)
+    {
+        const uint32_t Hashes[] = {
+            GetTypeHash(FunctionType.Payload->GetEffects()),
+            GetTypeHash(FunctionType.Payload->IsClosed()),
+            GetTypeHash(&FunctionType.Payload->GetParamsType()),
+            GetTypeHash(&FunctionType.Payload->GetReturnType()),
+            GetTypeHash(FunctionType.Payload->GetTypeVariables()),
+            GetTypeHash(FunctionType.Payload->ImplicitlySpecialized()),
+        };
+
+        uint32_t SmooshedHash = 0;
+
+        for (const uint32_t Hash : Hashes)
+        {
+            SmooshedHash = HashCombineFast(SmooshedHash, Hash);
+        }
+
+        return SmooshedHash;
+    }
+    
+private:
+    TUPtr<CFunctionType> Payload;
 };
 
 template <typename T, typename U>
