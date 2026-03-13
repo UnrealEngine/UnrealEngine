@@ -460,7 +460,7 @@ namespace EDynamicGlobalIlluminationMethod
 		Lumen,
 
 		/** Standalone Screen Space Global Illumination.  Low cost, but limited by screen space information. */
-		ScreenSpace UMETA(DisplayName="Screen Space (Beta)"),
+		ScreenSpace UMETA(DisplayName="Screen Space (Deprecated)"),
 
 		/** Use a plugin for Global Illumination */
 		Plugin UMETA(DisplayName="Plugin"),

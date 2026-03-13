@@ -536,6 +536,13 @@ void FDeferredShadingSceneRenderer::CommitIndirectLightingState()
 			{
 				DiffuseIndirectMethod = EDiffuseIndirectMethod::SSGI;
 				DiffuseIndirectDenoiser = IScreenSpaceDenoiser::GetDenoiserMode(CVarDiffuseIndirectDenoiser);
+
+				static bool bHasWarnedSSGIDeprecated = false;
+				if (!bHasWarnedSSGIDeprecated)
+				{
+					bHasWarnedSSGIDeprecated = true;
+					UE_LOG(LogRenderer, Warning, TEXT("Screen Space Global Illumination (SSGI) is deprecated (from 5.8) and will be removed in a future release. Please migrate to Lumen Global Illumination."));
+				}
 			}
 			else if (ShouldRenderPluginGlobalIllumination(View))
 			{

@@ -53,33 +53,38 @@ static TAutoConsoleVariable<int32> CVarSSRCompute(
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarSSGILeakFreeReprojection(
+	FCVarDeprecationArgs{ TEXT("5.8") },
 	TEXT("r.SSGI.LeakFreeReprojection"), 1,
-	TEXT("Whether use a more expensive but leak free reprojection of previous frame's scene color.\n"),
+	TEXT("[DEPRECATED] Whether use a more expensive but leak free reprojection of previous frame's scene color.\n"),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarSSGIQuality(
 	TEXT("r.SSGI.Quality"), 4,
-	TEXT("Quality setting to control number of ray shot with SSGI, between 1 and 4 (defaults to 4).\n"),
+	TEXT("[DEPRECATED] Quality setting to control number of ray shot with SSGI, between 1 and 4 (defaults to 4).\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarSSGIMinimumLuminance(
+	FCVarDeprecationArgs{ TEXT("5.8") },
 	TEXT("r.SSGI.MinimumLuminance"), 0.5f,
-	TEXT(""),
+	TEXT("[DEPRECATED] "),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarSSGIRejectUncertainRays(
+	FCVarDeprecationArgs{ TEXT("5.8") },
 	TEXT("r.SSGI.RejectUncertainRays"), 1,
-	TEXT("Rejects the screen space ray if it was uncertain due to going behind screen geometry."),
+	TEXT("[DEPRECATED] Rejects the screen space ray if it was uncertain due to going behind screen geometry."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarSSGITerminateCertainRay(
+	FCVarDeprecationArgs{ TEXT("5.8") },
 	TEXT("r.SSGI.TerminateCertainRay"), 1,
-	TEXT("Optimisations that if the screen space ray is certain and didn't find any geometry, don't fallback on otehr tracing technic."),
+	TEXT("[DEPRECATED] Optimisations that if the screen space ray is certain and didn't find any geometry, don't fallback on otehr tracing technic."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarSSGISkyDistance(
+	FCVarDeprecationArgs{ TEXT("5.8") },
 	TEXT("r.SSGI.SkyDistance"), 10000000,
-	TEXT("Distance of the sky in KM."),
+	TEXT("[DEPRECATED] Distance of the sky in KM."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 
