@@ -216,6 +216,9 @@ namespace Audio
 		/** Checks to see if submix is valid.  Submix can be considered invalid if the OwningSubmix
 		  * pointer is stale.
 		  */
+		AUDIOMIXER_API bool IsOwnerValid() const;
+
+		UE_DEPRECATED(5.8, "Use IsOwnerValid() instead, to avoid confusion with TSharedPtr::IsValid().")
 		AUDIOMIXER_API bool IsValid() const;
 
 		// Function which processes audio.

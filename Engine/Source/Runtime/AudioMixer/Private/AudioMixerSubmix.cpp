@@ -1216,6 +1216,11 @@ namespace Audio
 		CommandQueue.Enqueue(MoveTemp(Command));
 	}
 
+	bool FMixerSubmix::IsOwnerValid() const
+	{
+		return OwningSubmixObject.IsValid();
+	}
+
 	bool FMixerSubmix::IsValid() const
 	{
 		return OwningSubmixObject.IsValid();
@@ -1425,7 +1430,7 @@ namespace Audio
 
 				// Owning submix can become invalid prior to BeginDestroy being called if object is
 				// forcibly deleted in editor, so submix validity (in addition to pointer validity) is checked before processing
-				if (ChildSubmix.IsValid() && ChildSubmix->IsValid())
+				if (ChildSubmix.IsValid() && ChildSubmix->IsOwnerValid())
 				{
 					ChildSubmix->ProcessAudio(InputBuffer);
 

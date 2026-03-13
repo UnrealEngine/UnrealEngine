@@ -1455,7 +1455,7 @@ namespace Audio
 				{
 					FMixerSubmixWeakPtr CurrReturnSubmixWeakPtr = MixerDevice->GetSubmixInstance(ReturnSubmix);
 					FMixerSubmixPtr CurrReturnSubmixPtr = CurrReturnSubmixWeakPtr.Pin();
-					while (CurrReturnSubmixPtr && CurrReturnSubmixPtr->IsValid())
+					while (CurrReturnSubmixPtr && CurrReturnSubmixPtr->IsOwnerValid())
 					{
 						ReturnSubmixAncestors.Add(CurrReturnSubmixPtr->GetId());
 
@@ -1471,7 +1471,7 @@ namespace Audio
 		FMixerSubmixWeakPtr CurrSubmixWeakPtr = MixerDevice->GetSubmixInstance(WaveInstance->SoundSubmix);
 		FMixerSubmixPtr CurrSubmixPtr = CurrSubmixWeakPtr.Pin();
 		// Check the submix and all its parents in the graph for active modulation
-		while (CurrSubmixPtr && CurrSubmixPtr->IsValid())
+		while (CurrSubmixPtr && CurrSubmixPtr->IsOwnerValid())
 		{
 			// Matching ID means the external spatializer has returned to the submix graph at this point,
 			// so we no longer need to manually apply volume modulation

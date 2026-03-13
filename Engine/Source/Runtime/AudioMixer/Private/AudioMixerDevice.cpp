@@ -817,7 +817,7 @@ namespace Audio
 	{
 		ensure(IsInAudioThread());
 
-		if (!InSubmix || !InSubmix->IsValid())
+		if (!InSubmix || !InSubmix->IsOwnerValid())
 		{
 			return;
 		}
@@ -833,7 +833,7 @@ namespace Audio
 	{
 		ensure(IsInAudioThread());
 
-		if (!InSubmix || !InSubmix->IsValid() || !InSubmix->bIsEnvelopeFollowing)
+		if (!InSubmix || !InSubmix->IsOwnerValid() || !InSubmix->bIsEnvelopeFollowing)
 		{
 			return;
 		}
@@ -3410,23 +3410,18 @@ namespace Audio
 
 		const TWeakObjectPtr<USoundSubmix> SubmixPtr(&InSubmix);
 
-		// Pass the name vs. reconciling it inline with the command lambda, as occasionally
-		// deprecated submix buffer listeners are not constructed as a shared pointer and
-		// therefore getting destroyed before the lambda is executed on the AudioThread.
-		// This means no name is provided and thus not apparent who the caller is. If
-		// the Buffer Listener is invalid here, at least the callstack will show the
-		// requesting client directly.
-		const FString ListenerName = InSubmixBufferListener->GetListenerName();
-		auto RegisterLambda = [this, InSubmixBufferListener, ListenerName, SubmixPtr]()
+		auto RegisterLambda = [this, InSubmixBufferListener, SubmixPtr]()
 		{
 			CSV_SCOPED_TIMING_STAT(Audio, RegisterSubmixBufferListener);
 
 			FMixerSubmixPtr FoundSubmix = GetSubmixInstance(SubmixPtr.Get()).Pin();
+			const FString& ListenerName = InSubmixBufferListener->GetListenerName();
 
 			// Submix is not currently registered
 			if (!FoundSubmix.IsValid() && SubmixPtr.IsValid())
 			{
-				FString SubmixName = SubmixPtr->GetPathName();
+				const FString SubmixName = SubmixPtr->GetPathName();
+
 				if (SubmixBufferListenerForceRegistrationCVar)
 				{
 					RegisterSoundSubmix(SubmixPtr.Get(), true /* bInit */);
@@ -3455,7 +3450,7 @@ namespace Audio
 			}
 		};
 
-		UE_LOG(LogAudioMixer, Display, TEXT("Sending SubmixBufferListener '%s' register command..."), *ListenerName);
+		UE_LOG(LogAudioMixer, Display, TEXT("Sending SubmixBufferListener '%s' register command..."), *InSubmixBufferListener->GetListenerName());
 		FAudioThread::RunCommandOnAudioThread(MoveTemp(RegisterLambda));
 	}
 
