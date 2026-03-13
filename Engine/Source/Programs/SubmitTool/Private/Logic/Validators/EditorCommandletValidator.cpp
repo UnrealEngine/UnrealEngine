@@ -69,6 +69,11 @@ bool FEditorCommandletValidator::Validate(const FString& InCLDescription, const 
 			EditorArguments += FString::Printf(TEXT(" -UserDir=\"%s\""), *TempUserDir);
 		}
 
+		if (CorrelationId.IsValid())
+		{
+			EditorArguments += FString::Printf(TEXT(" -SubmitToolCorrelationId=\"%s\""), *CorrelationId.ToString());
+		}
+
 		bProcessesStarted |= QueueProcess(EditorParametersSet.Key, EditorParametersSet.Value.EditorExePath, EditorArguments);
 	}
 

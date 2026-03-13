@@ -26,6 +26,7 @@ FValidatorBase::FValidatorBase(const FName& InNameId, const FSubmitToolParameter
 {
 	ParseDefinition(InDefinition);
 	ValidatorName = Definition->CustomName.IsEmpty() ? ValidatorNameID.ToString() : Definition->CustomName;
+	CorrelationId = FGuid::NewGuid();
 }
 
 void FValidatorBase::ParseDefinition(const FString& InDefinition)
@@ -77,6 +78,7 @@ void FValidatorBase::StartValidation()
 	FailureReason = EFailureReason::None;
 	ErrorListCache.Reset();
 	WarningListCache.Reset();
+	CorrelationId = FGuid::NewGuid();
 
 	const TSharedPtr<FChangelistService>& ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
 	const TSharedPtr<FTagService>& TagService = ServiceProvider.Pin()->GetService<FTagService>();
@@ -185,6 +187,7 @@ void FValidatorBase::StartValidation()
 				UE_LOG(LogValidators, Log, TEXT("[%s] Skipping Files because they were already validated in a previous execution:\n%s"), *GetValidatorName(), *FileList);
 			}
 
+			UE_LOG(LogValidators, Log, TEXT("[%s] CorrelationId: %s"), *GetValidatorName(), *CorrelationId.ToString());
 			if (!Validate(ChangelistService->GetCLDescription(), FilteredFiles, TagService->GetTagsArray()))
 			{
 				if(FailureReason == EFailureReason::None)
@@ -415,7 +418,8 @@ const TArray<FAnalyticsEventAttribute> FValidatorBase::GetTelemetryAttributes() 
 		TEXT("Errors"), ProcessMessagesForTelemetry(ErrorListCache),
 		TEXT("Warnings"), ProcessMessagesForTelemetry(WarningListCache),
 		TEXT("NumErrors"), ErrorListCache.Num(),
-		TEXT("NumWarnings"), WarningListCache.Num()
+		TEXT("NumWarnings"), WarningListCache.Num(),
+		TEXT("CorrelationId"), CorrelationId.ToString()
 	);
 }
 

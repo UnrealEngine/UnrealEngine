@@ -238,6 +238,8 @@ public:
 	FOnValidatorFinished OnValidationFinished;
 	FOnLockdownIdsChanged OnLockdownIdsChanged;
 
+	FGuid CorrelationId; // Automatically set to a new GUID each time before Validate is called
+
 protected:
 	FName ValidatorNameID;
 	FString ValidatorName;
