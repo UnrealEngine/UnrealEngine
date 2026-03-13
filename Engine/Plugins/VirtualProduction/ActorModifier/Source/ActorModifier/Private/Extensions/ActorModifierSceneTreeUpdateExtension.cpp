@@ -6,6 +6,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "Utilities/ActorModifierActorUtils.h"
 
 FActorModifierSceneTreeUpdateExtension::FOnGetSceneTreeResolver FActorModifierSceneTreeUpdateExtension::OnGetSceneTreeResolverDelegate;
@@ -197,7 +198,7 @@ void FActorModifierSceneTreeUpdateExtension::OnWorldActorDestroyed(AActor* InAct
 	}
 
 	// Delay check from one tick to make sure actor is no longer attached
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [this](float InDeltaSeconds)->bool
+	UActorModifierCoreSubsystem::GetModifierTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [this](float InDeltaSeconds)->bool
 	{
 		CheckTrackedActorsUpdate();
 		return false;

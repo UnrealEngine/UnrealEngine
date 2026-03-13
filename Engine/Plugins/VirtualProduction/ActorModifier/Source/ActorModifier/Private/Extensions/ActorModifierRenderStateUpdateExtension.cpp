@@ -5,6 +5,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "Containers/Ticker.h"
 #include "Modifiers/ActorModifierCoreBase.h"
+#include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "Utilities/ActorModifierActorUtils.h"
 
 FActorModifierRenderStateUpdateExtension::FActorModifierRenderStateUpdateExtension(IActorModifierRenderStateUpdateHandler* InExtensionHandler)
@@ -126,7 +127,7 @@ void FActorModifierRenderStateUpdateExtension::OnRenderStateDirty(UActorComponen
 
 	// Execute on next tick otherwise visibility data might not be up to date
 	TWeakObjectPtr<AActor> ActorDirtyWeak(ActorDirty);
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [this, ActorDirtyWeak](float InDeltaSeconds)->bool
+	UActorModifierCoreSubsystem::GetModifierTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [this, ActorDirtyWeak](float InDeltaSeconds)->bool
 	{
 		AActor* ActorDirty = ActorDirtyWeak.Get();
 

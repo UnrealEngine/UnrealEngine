@@ -23,6 +23,11 @@ void UAvaSceneSubsystem::RegisterSceneInterface(ULevel* InLevel, IAvaSceneInterf
 	SceneInterfaces.Add(InLevel, InSceneInterface);
 }
 
+FTSTicker& UAvaSceneSubsystem::GetTicker()
+{
+	return Ticker;
+}
+
 IAvaSceneInterface* UAvaSceneSubsystem::GetSceneInterface() const
 {
 	if (UWorld* const World = GetWorld())
@@ -74,4 +79,20 @@ bool UAvaSceneSubsystem::DoesSupportWorldType(const EWorldType::Type InWorldType
 {
 	const bool bDisallowedWorld = UE::Ava::Private::GUnsupportedWorlds.Contains(InWorldType);
 	return !bDisallowedWorld;
+}
+
+bool UAvaSceneSubsystem::IsTickableInEditor() const
+{
+	return true;
+}
+
+void UAvaSceneSubsystem::Tick(float InDeltaTime)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAvaSceneSubsystem::Tick);
+	Ticker.Tick(InDeltaTime);
+}
+
+TStatId UAvaSceneSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UAvaSceneSubsystem, STATGROUP_Tickables);
 }

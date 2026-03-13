@@ -4,6 +4,7 @@
 
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
+#include "AvaSceneSubsystem.h"
 #include "AvaShapeActor.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Containers/Ticker.h"
@@ -55,7 +56,8 @@ namespace UE::Private::AvaShape
 			if (UDynamicMesh* Mesh = MeshComponent->GetDynamicMesh())
 			{
 				const bool bIsSaving = UE::IsSavingPackage(InContext->GetPackage());
-				Mesh->EditMesh(InFunctor, InChangeType, InAttributeChangeType, !bIsSaving ? bInBroadcastChangeEvent : false);
+				const bool bSkipBroadcastChangeEvents = bIsSaving || !bInBroadcastChangeEvent;
+				Mesh->EditMesh(InFunctor, InChangeType, InAttributeChangeType, bSkipBroadcastChangeEvents);
 				return true;
 			}
 		}
@@ -377,41 +379,28 @@ void UAvaShapeDynamicMeshBase::RunUpdate()
 
 	MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpdateInProgress;
 
-	auto ExecUpdate = [this]()->bool
+	auto ExecUpdate = [this](float=0.f)->bool
 	{
-		UDynamicMeshComponent* DynamicMeshComponent = GetShapeMeshComponent();
-
-		if (IsValid(this)
-			&& IsValid(DynamicMeshComponent)
-			&& !HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed | RF_ClassDefaultObject))
+		if (UDynamicMeshComponent* DynamicMeshComponent = GetShapeMeshComponent())
 		{
-			if (UE::IsSavingPackage(this))
-			{
-				return false;
-			}
-
 			FActorModifierCoreScopedLock ModifierLock(UActorModifierCoreSubsystem::Get()->GetActorModifierStack(GetShapeActor()));
-
 			UpdateMesh();
 			DynamicMeshComponent->NotifyMeshModified();
 			MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpToDate;
 			OnMeshUpdateFinished();
+			return false; // one time off
 		}
-
+		MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpdateRequired;
 		return true;
 	};
 
 	if (GetRunAsync())
 	{
-		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, ExecUpdate](float)
-		{
-			// execute next tick if failed
-			return !ExecUpdate();
-		}));
+		GetTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, ExecUpdate));
 	}
-	else if (!ExecUpdate())
+	else
 	{
-		MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpdateRequired;
+		ExecUpdate();
 	}
 }
 
@@ -739,6 +728,19 @@ void UAvaShapeDynamicMeshBase::OnMeshUpdateFinished()
 		// Mark stack dirty to re-execute it
 		ShapeModifierStack->MarkModifierDirty();
 	}
+}
+
+FTSTicker& UAvaShapeDynamicMeshBase::GetTicker() const
+{
+	if (const UWorld* const World = GetWorld())
+	{
+		if (UAvaSceneSubsystem* const SceneSubsystem = World->GetSubsystem<UAvaSceneSubsystem>())
+		{
+			return SceneSubsystem->GetTicker();
+		}
+	}
+	UE_LOG(LogAvaDynamicMesh, Verbose, TEXT("No valid Motion Design Scene Subsystem was found to retrieve ticker. Defaulting to Core Ticker."));
+	return FTSTicker::GetCoreTicker();
 }
 
 FAvaShapeMesh* UAvaShapeDynamicMeshBase::GetMesh(int32 MeshIndex)

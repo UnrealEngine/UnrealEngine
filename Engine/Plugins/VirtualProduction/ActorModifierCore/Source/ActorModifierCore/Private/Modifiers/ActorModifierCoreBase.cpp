@@ -351,14 +351,12 @@ bool UActorModifierCoreBase::MarkModifierDirty(bool bExecute)
 
 bool UActorModifierCoreBase::IsModifierEnabled() const
 {
-	if (const UActorModifierCoreStack* Stack = GetModifierStack())
+	if (!bModifierEnabled)
 	{
-		if (!Stack->IsModifierEnabled())
-		{
-			return false;
-		}
+		return false;
 	}
-	return bModifierEnabled;
+	const UActorModifierCoreStack* Stack = GetModifierStack();
+	return !Stack || Stack->IsModifierEnabled();
 }
 
 void UActorModifierCoreBase::ProcessLockFunction(TFunctionRef<void()> InFunction)

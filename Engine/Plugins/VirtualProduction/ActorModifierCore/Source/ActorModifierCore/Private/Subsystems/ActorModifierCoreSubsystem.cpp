@@ -29,6 +29,7 @@ UActorModifierCoreSubsystem::FOnModifierClassRegistered UActorModifierCoreSubsys
 UActorModifierCoreSubsystem::FOnModifierStackRegistered UActorModifierCoreSubsystem::OnModifierStackRegisteredDelegate;
 UActorModifierCoreSubsystem::FOnModifierStackRegistered UActorModifierCoreSubsystem::OnModifierStackUnregisteredDelegate;
 UActorModifierCoreSubsystem::FOnModifierReplaced UActorModifierCoreSubsystem::OnModifierReplacedDelegate;
+FTSTicker UActorModifierCoreSubsystem::ModifierTicker;
 
 UActorModifierCoreSubsystem::UActorModifierCoreSubsystem()
 	: UEngineSubsystem()
@@ -42,6 +43,11 @@ UActorModifierCoreSubsystem* UActorModifierCoreSubsystem::Get()
 		return GEngine->GetEngineSubsystem<UActorModifierCoreSubsystem>();
 	}
 	return nullptr;
+}
+
+FTSTicker& UActorModifierCoreSubsystem::GetModifierTicker()
+{
+	return ModifierTicker;
 }
 
 void UActorModifierCoreSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -65,6 +71,8 @@ void UActorModifierCoreSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 
 void UActorModifierCoreSubsystem::Deinitialize()
 {
+	ModifierTicker.Reset();
+
 	// create a copy to avoid issue with iterator and removal
 	TArray<FName> ModifierNames;
 	ModifiersMetadata.GetKeys(ModifierNames);
@@ -536,6 +544,27 @@ void UActorModifierCoreSubsystem::GetSortedModifiers(const TSet<UActorModifierCo
 
 		return bSortOrder;
 	});
+}
+
+ETickableTickType UActorModifierCoreSubsystem::GetTickableTickType() const
+{
+	return ETickableTickType::Always;
+}
+
+bool UActorModifierCoreSubsystem::IsTickableInEditor() const
+{
+	return true;
+}
+
+void UActorModifierCoreSubsystem::Tick(float InDeltaTime)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorModifierCoreSubsystem::Tick);
+	ModifierTicker.Tick(InDeltaTime);
+}
+
+TStatId UActorModifierCoreSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UActorModifierCoreSubsystem, STATGROUP_Tickables);
 }
 
 bool UActorModifierCoreSubsystem::MoveModifiers(const TArray<UActorModifierCoreBase*>& InModifiers, UActorModifierCoreStack* InStack, FActorModifierCoreStackMoveOp& InMoveOp) const

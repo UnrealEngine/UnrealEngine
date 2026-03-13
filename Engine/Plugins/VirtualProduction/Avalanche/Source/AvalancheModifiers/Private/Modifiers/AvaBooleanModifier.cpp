@@ -16,6 +16,7 @@
 #include "Profilers/AvaBooleanModifierProfiler.h"
 #include "Shared/AvaBooleanModifierShared.h"
 #include "Shared/ActorModifierVisibilityShared.h"
+#include "Subsystems/ActorModifierCoreSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "AvaBooleanModifier"
 
@@ -171,7 +172,7 @@ void UAvaBooleanModifier::OnTransformUpdated(AActor* InActor, bool bInParentMove
 	}
 
 	// Delay to let the transform update propagate to attachment tree
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, bInParentMoved, InActor](float InDelta)
+	UActorModifierCoreSubsystem::GetModifierTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, bInParentMoved, InActor](float InDelta)
 	{
 		// Check if colliding modifiers will be affected by this move
 		for (const TWeakObjectPtr<UAvaBooleanModifier>& CollidingModifierWeak : CollidingModifiers)

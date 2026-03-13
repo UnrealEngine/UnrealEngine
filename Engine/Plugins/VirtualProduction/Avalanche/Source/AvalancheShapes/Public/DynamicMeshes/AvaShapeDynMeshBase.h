@@ -15,6 +15,7 @@
 #include "AvaShapeDynMeshBase.generated.h"
 
 class AAvaShapeActor;
+class FTSTicker;
 class UDynamicMeshComponent;
 class UStaticMesh;
 struct FAvaShapeParametricMaterial;
@@ -419,6 +420,9 @@ protected:
 	TArray<FAvaSnapPoint> LocalSnapPoints;
 
 private:
+	/** Gets the ticker to use for shapes */
+	FTSTicker& GetTicker() const;
+
 	FAvaShapeMesh* GetMesh(int32 MeshIndex);
 
 	/** Update render state (materials) */
