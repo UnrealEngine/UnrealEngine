@@ -168,7 +168,7 @@ private:
 
 	UE_API void OnFinishedChangingDynamicBindingProperties(const FPropertyChangedEvent& ChangeEvent, TSharedPtr<FStructOnScope> ValueStruct);
 
-	UE_API UObject* GetFirstBoundObject();
+	UE_API UObject* GetFirstBoundObject(FGuid InGuid);
 
 protected:
 
