@@ -21,6 +21,8 @@
 #include "DataflowEditorTools/DataflowEditorWeightMapPaintTool.h"
 #include "DataflowEditorTools/DataflowEditorVertexAttributePaintTool.h"
 #include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
+#include "Dataflow/DataflowSelectionToolNode.h"
+#include "DataflowEditorTools/DataflowMeshSelectionTool.h"
 
 #include "Dataflow/DataflowInstanceDetails.h"
 
@@ -332,6 +334,10 @@ void FDataflowEditorModule::StartupModule()
 	ToolRegistry.AddNodeToToolMapping(FDataflowCollectionEditSkeletonBonesNode::StaticType(), 
 		NewObject<UDataflowEditorEditSkeletonBonesToolBuilder>(), Actions,
 		FSlateIcon(FName("DataflowEditorStyle"), FName("Dataflow.EditSkeletonBones")), LOCTEXT("AddSkeletonEditNodeButtonText", "Edit Skeleton Bones"));
+
+	ToolRegistry.AddNodeToToolMapping(FDataflowSelectionToolNode::StaticType(),
+		NewObject<UDataflowMeshSelectionToolBuilder>(), Actions,
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.StrictBoxSelect"), LOCTEXT("AddSelectionNodeButtonText", "Selection"));
 		
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCorrectSkinWeightsNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowGetSkinningSelectionNode);
@@ -400,6 +406,7 @@ void FDataflowEditorModule::ShutdownModule()
 	ToolRegistry.RemoveNodeToToolMapping(FDataflowCollectionAddScalarVertexPropertyNode::StaticType());
 	ToolRegistry.RemoveNodeToToolMapping(FDataflowCollectionEditSkinWeightsNode::StaticType());
 	ToolRegistry.RemoveNodeToToolMapping(FDataflowCollectionEditSkeletonBonesNode::StaticType());
+	ToolRegistry.RemoveNodeToToolMapping(FDataflowSelectionToolNode::StaticType());
 
 	UE::Dataflow::FDataflowConstructionVisualizationRegistry& ConstructionVisualizationRegistry = UE::Dataflow::FDataflowConstructionVisualizationRegistry::GetInstance();
 	ConstructionVisualizationRegistry.DeregisterVisualization(UE::Dataflow::FMeshStatsConstructionVisualization::Name);
