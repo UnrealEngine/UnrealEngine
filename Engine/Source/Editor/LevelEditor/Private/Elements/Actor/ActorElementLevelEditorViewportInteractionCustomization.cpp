@@ -16,7 +16,12 @@
 
 void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationStarted(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode)
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InElementWorldHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElementWorldHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogTemp, Warning, "FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationStarted: Failed to resolve actor from element handle");
+		return;
+	}
 
 	// Notify that this actor is beginning to move
 	GEditor->BroadcastBeginObjectMovement(*Actor);
@@ -32,7 +37,12 @@ void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulation
 
 void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, const EAxisList::Type InDragAxis, const FInputDeviceState& InInputState, const FTransform& InDeltaTransform, const FVector& InPivotLocation)
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InElementWorldHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElementWorldHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogTemp, Warning, "FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate: Failed to resolve actor from element handle");
+		return;
+	}
 
 	GEditor->NoteActorMovement();
 
@@ -63,7 +73,12 @@ void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulation
 
 void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationStopped(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, const ETypedElementViewportInteractionGizmoManipulationType InManipulationType)
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InElementWorldHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElementWorldHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogTemp, Warning, "FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationStopped: Failed to resolve actor from element handle");
+		return;
+	}
 
 	if (InManipulationType != ETypedElementViewportInteractionGizmoManipulationType::Drag)
 	{
@@ -89,7 +104,7 @@ void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulation
 
 void FActorElementLevelEditorViewportInteractionCustomization::PostGizmoManipulationStopped(TArrayView<const FTypedElementHandle> InElementHandles, const UE::Widget::EWidgetMode InWidgetMode)
 {
-	TArray<AActor*> MovedActors = ActorElementDataUtil::GetActorsFromHandlesChecked(InElementHandles);
+	TArray<AActor*> MovedActors = ActorElementDataUtil::GetActorsFromHandles(InElementHandles);
 	GEditor->BroadcastActorsMoved(MovedActors);
 }
 

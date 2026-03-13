@@ -15,7 +15,12 @@
 
 void FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipulationStarted(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode)
 {
-	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandleChecked(InElementWorldHandle);
+	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InElementWorldHandle);
+	if (!Component)
+	{
+		UE_LOGF(LogTemp, Warning, "FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipulationStarted: Failed to resolve component from element handle");
+		return;
+	}
 
 	if (USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
 	{
@@ -34,7 +39,12 @@ void FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipula
 
 void FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, const EAxisList::Type InDragAxis, const FInputDeviceState& InInputState, const FTransform& InDeltaTransform, const FVector& InPivotLocation)
 {
-	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandleChecked(InElementWorldHandle);
+	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InElementWorldHandle);
+	if (!Component)
+	{
+		UE_LOGF(LogTemp, Warning, "FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate: Failed to resolve component from element handle");
+		return;
+	}
 
 	if (USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
 	{
@@ -69,7 +79,12 @@ void FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipula
 
 void FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipulationStopped(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, const ETypedElementViewportInteractionGizmoManipulationType InManipulationType)
 {
-	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandleChecked(InElementWorldHandle);
+	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InElementWorldHandle);
+	if (!Component)
+	{
+		UE_LOGF(LogTemp, Warning, "FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipulationStopped: Failed to resolve component from element handle");
+		return;
+	}
 
 	if (InManipulationType != ETypedElementViewportInteractionGizmoManipulationType::Drag)
 	{

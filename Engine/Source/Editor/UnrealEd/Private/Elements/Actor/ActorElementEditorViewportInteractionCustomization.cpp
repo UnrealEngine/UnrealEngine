@@ -18,8 +18,13 @@ void FActorElementEditorViewportInteractionCustomization::GizmoManipulationStart
 	const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle,
 	const UE::Widget::EWidgetMode InWidgetMode)
 {
-	AActor* RootActor = ActorElementDataUtil::GetActorFromHandleChecked(InElementWorldHandle);
-	
+	AActor* RootActor = ActorElementDataUtil::GetActorFromHandle(InElementWorldHandle);
+	if (!RootActor)
+	{
+		UE_LOGF(LogTemp, Warning, "FActorElementEditorViewportInteractionCustomization::GizmoManipulationStarted: Failed to resolve actor from element handle");
+		return;
+	}
+
 	FTypedElementViewportInteractionCustomization::GizmoManipulationStarted(InElementWorldHandle, InWidgetMode);
 
 	TArray<AActor*> AffectedActors;
@@ -49,8 +54,13 @@ void FActorElementEditorViewportInteractionCustomization::GizmoManipulationStart
 
 void FActorElementEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, const EAxisList::Type InDragAxis, const FInputDeviceState& InInputState, const FTransform& InDeltaTransform, const FVector& InPivotLocation)
 {
-	AActor* RootActor = ActorElementDataUtil::GetActorFromHandleChecked(InElementWorldHandle);
-	
+	AActor* RootActor = ActorElementDataUtil::GetActorFromHandle(InElementWorldHandle);
+	if (!RootActor)
+	{
+		UE_LOGF(LogTemp, Warning, "FActorElementEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate: Failed to resolve actor from element handle");
+		return;
+	}
+
 	TArray<AActor*> AffectedActors;
 	AffectedActors.Add(RootActor);
 	
@@ -202,8 +212,13 @@ void FActorElementEditorViewportInteractionCustomization::GizmoManipulationStopp
 	FTypedElementViewportInteractionCustomization::GizmoManipulationStopped(
 		InElementWorldHandle, InWidgetMode, InManipulationType);
 
-	AActor* RootActor = ActorElementDataUtil::GetActorFromHandleChecked(InElementWorldHandle);
-	
+	AActor* RootActor = ActorElementDataUtil::GetActorFromHandle(InElementWorldHandle);
+	if (!RootActor)
+	{
+		UE_LOGF(LogTemp, Warning, "FActorElementEditorViewportInteractionCustomization::GizmoManipulationStopped: Failed to resolve actor from element handle");
+		return;
+	}
+
 	TArray<AActor*> AffectedActors;
 	AffectedActors.Add(RootActor);
 	
@@ -220,7 +235,12 @@ void FActorElementEditorViewportInteractionCustomization::GizmoManipulationStopp
 
 void FActorElementEditorViewportInteractionCustomization::MirrorElement(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const FVector& InMirrorScale, const FVector& InPivotLocation)
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InElementWorldHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElementWorldHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogTemp, Warning, "FActorElementEditorViewportInteractionCustomization::MirrorElement: Failed to resolve actor from element handle");
+		return;
+	}
 
 	Actor->Modify();
 	Actor->EditorApplyMirror(InMirrorScale, InPivotLocation);

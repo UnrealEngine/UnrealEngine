@@ -38,7 +38,11 @@ private:
  
 	virtual void SetElementImpl(const FTypedElementHandle& InElementHandle) override
 	{
-		AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InElementHandle);
+		AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElementHandle);
+		if (!Actor)
+		{
+			UE_LOGF(LogTemp, Warning, "FActorElementTransactedElement::SetElementImpl: Failed to resolve actor from element handle");
+		}
 		ActorPtr = Actor;
 	}
  

@@ -64,7 +64,12 @@ FTypedElementHandle FActorElementLevelEditorSelectionCustomization::GetSelection
 
 void FActorElementLevelEditorSelectionCustomization::GetNormalizedElements(const TTypedElement<ITypedElementSelectionInterface>& InElementSelectionHandle, FTypedElementListConstRef InSelectionSet, const FTypedElementSelectionNormalizationOptions& InNormalizationOptions, FTypedElementListRef OutNormalizedElements)
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InElementSelectionHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElementSelectionHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogActorLevelEditorSelection, Warning, "GetNormalizedElements: Failed to resolve actor from element handle");
+		return;
+	}
 
 	if (InSelectionSet->HasElementsOfType(NAME_Components))
 	{
@@ -113,7 +118,12 @@ bool IsActorReachable(const AActor* Actor)
 
 bool FActorElementLevelEditorSelectionCustomization::CanSelectActorElement(const TTypedElement<ITypedElementSelectionInterface>& InActorSelectionHandle, const FTypedElementSelectionOptions& InSelectionOptions) const
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InActorSelectionHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InActorSelectionHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogActorLevelEditorSelection, Warning, "CanSelectActorElement: Failed to resolve actor from element handle");
+		return false;
+	}
 
 	// Bail if global selection is locked, or this actor cannot be edited or selected
 	if (GEdSelectionLock || !Actor->IsEditable() || !Actor->IsSelectable())
@@ -165,7 +175,12 @@ bool FActorElementLevelEditorSelectionCustomization::CanSelectActorElement(const
 
 bool FActorElementLevelEditorSelectionCustomization::CanDeselectActorElement(const TTypedElement<ITypedElementSelectionInterface>& InActorSelectionHandle, const FTypedElementSelectionOptions& InSelectionOptions) const
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InActorSelectionHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InActorSelectionHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogActorLevelEditorSelection, Warning, "CanDeselectActorElement: Failed to resolve actor from element handle");
+		return true;
+	}
 
 	// Bail if global selection is locked
 	if (GEdSelectionLock)
@@ -189,7 +204,12 @@ bool FActorElementLevelEditorSelectionCustomization::CanDeselectActorElement(con
 
 bool FActorElementLevelEditorSelectionCustomization::SelectActorElement(const TTypedElement<ITypedElementSelectionInterface>& InActorSelectionHandle, FTypedElementListRef InSelectionSet, const FTypedElementSelectionOptions& InSelectionOptions)
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InActorSelectionHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InActorSelectionHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogActorLevelEditorSelection, Warning, "SelectActorElement: Failed to resolve actor from element handle");
+		return false;
+	}
 
 	if (const IToolkitHost* ToolkitHostPtr = GetToolkitHost())
 	{
@@ -262,7 +282,12 @@ bool FActorElementLevelEditorSelectionCustomization::SelectActorElement(const TT
 
 bool FActorElementLevelEditorSelectionCustomization::DeselectActorElement(const TTypedElement<ITypedElementSelectionInterface>& InActorSelectionHandle, FTypedElementListRef InSelectionSet, const FTypedElementSelectionOptions& InSelectionOptions)
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InActorSelectionHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InActorSelectionHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogActorLevelEditorSelection, Warning, "DeselectActorElement: Failed to resolve actor from element handle");
+		return false;
+	}
 
 	if (const IToolkitHost* ToolkitHostPtr = GetToolkitHost())
 	{

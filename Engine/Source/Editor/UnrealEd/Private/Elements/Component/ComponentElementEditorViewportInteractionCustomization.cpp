@@ -14,7 +14,12 @@
 
 bool FComponentElementEditorViewportInteractionCustomization::GetGizmoPivotLocation(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, FVector& OutPivotLocation)
 {
-	const UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandleChecked(InElementWorldHandle);
+	const UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InElementWorldHandle);
+	if (!Component)
+	{
+		UE_LOGF(LogTemp, Warning, "FComponentElementEditorViewportInteractionCustomization::GetGizmoPivotLocation: Failed to resolve component from element handle");
+		return false;
+	}
 
 	if (const USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
 	{
@@ -33,7 +38,12 @@ bool FComponentElementEditorViewportInteractionCustomization::GetGizmoPivotLocat
 
 void FComponentElementEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, const EAxisList::Type InDragAxis, const FInputDeviceState& InInputState, const FTransform& InDeltaTransform, const FVector& InPivotLocation)
 {
-	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandleChecked(InElementWorldHandle);
+	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InElementWorldHandle);
+	if (!Component)
+	{
+		UE_LOGF(LogTemp, Warning, "FComponentElementEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate: Failed to resolve component from element handle");
+		return;
+	}
 
 	if (USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
 	{
