@@ -53,7 +53,7 @@ void FUAFSequenceTraceInfoCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 
 // Copied from SAnimNotifyPanel
 // Todo: find common place for this to live
-FLinearColor GenerateColorFromName(FName Name)
+static FLinearColor GenerateColorFromName(FName Name)
 {
 	constexpr uint8 Saturation = 255;
 	constexpr uint8 Luminosity = 255;
