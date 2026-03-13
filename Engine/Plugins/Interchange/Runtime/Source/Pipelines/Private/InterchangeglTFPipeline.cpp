@@ -193,15 +193,13 @@ UInterchangeMaterialInstanceFactoryNode* UGLTFPipelineSettings::BuildMaterialIns
 
 	FString MaterialFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ShaderGraphNode->GetUniqueID());
 
-	// Check the search location of the material, if under root, then we shouldn't replace the material factory node and just take the existing one
+	// Check the search location of the material, if no search location is specified, attribute "SearchLocation" is not set,
+	// then we shouldn't replace the material factory node and just take the existing one
 	if (UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode = Cast<UInterchangeBaseMaterialFactoryNode>(NodeContainer->GetFactoryNode(MaterialFactoryNodeUid)))
 	{
-		if (EInterchangeMaterialSearchLocation SearchLocation; MaterialFactoryNode->GetInt32Attribute(TEXT("SearchLocation"), reinterpret_cast<int32&>(SearchLocation)))
+		if (MaterialFactoryNode->HasAttribute(UE::Interchange::FAttributeKey(TEXT("SearchLocation"))))
 		{
-			if (SearchLocation != EInterchangeMaterialSearchLocation::DoNotSearch)
-			{
-				return nullptr;
-			}
+			return nullptr;
 		}
 	}
 

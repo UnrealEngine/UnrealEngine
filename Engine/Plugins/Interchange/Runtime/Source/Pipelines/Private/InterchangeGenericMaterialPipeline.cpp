@@ -274,11 +274,6 @@ namespace UE::Interchange::InterchangeGenericMaterialPipeline::Private
 
 	UMaterialInterface* FindExistingMaterialFromSearchLocation(const FString& MaterialFullName, const FString& ContentPath, EInterchangeMaterialSearchLocation SearchLocation)
 	{
-		if (SearchLocation == EInterchangeMaterialSearchLocation::DoNotSearch)
-		{
-			return nullptr;
-		}
-
 		//Search in memory
 		UMaterialInterface* FoundMaterial = nullptr;
 		//We search only in memory for search in local folder.
@@ -619,6 +614,21 @@ UInterchangeGenericMaterialPipeline::UInterchangeGenericMaterialPipeline()
 	SparseVolumeTexturePipeline = CreateDefaultSubobject<UInterchangeSparseVolumeTexturePipeline>("SparseVolumeTexturePipeline");
 }
 
+void UInterchangeGenericMaterialPipeline::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	Ar.UsingCustomVersion(FInterchangeCustomVersion::GUID);
+	if (Ar.IsLoading())
+	{
+		if (Ar.CustomVer(FInterchangeCustomVersion::GUID) < FInterchangeCustomVersion::AdditionOfReuseExistingMaterialsBool)
+		{
+			UpdateSearchLocationProperty();
+		}
+	}
+
+}
+
 FString UInterchangeGenericMaterialPipeline::GetPipelineCategory(UClass* AssetClass)
 {
 	return TEXT("Materials");
@@ -641,6 +651,8 @@ void UInterchangeGenericMaterialPipeline::PreDialogCleanup(const FName PipelineS
 	{
 		SaveSettings(PipelineStackName);
 	}
+
+	UpdateSearchLocationProperty();
 }
 
 bool UInterchangeGenericMaterialPipeline::IsSettingsAreValid(TOptional<FText>& OutInvalidReason) const
@@ -682,7 +694,7 @@ void UInterchangeGenericMaterialPipeline::AdjustSettingsForContext(const FInterc
 	{
 		bImportMaterials = false;
 		HideCategories.Add(UInterchangeGenericMaterialPipeline::GetPipelineCategory(nullptr));
-		SearchLocation = EInterchangeMaterialSearchLocation::DoNotSearch;
+		bReuseExistingMaterials = false;
 	}
 
 	if (UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter())
@@ -1132,56 +1144,67 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 
 		bool bEnableFactoryNode = bCombinedImportMaterials;
 
-		// Note: Even if import materials is fully disabled we still want to search for existing materials to use,
-		// and even potentially re-enable the node if we're reimporting
-		FString MaterialName = BaseMaterialFactoryNode->GetDisplayLabel();
-		if (UMaterialInterface* ExistingMaterial = FindExistingMaterialFromSearchLocation(MaterialName, ContentBasePath, SearchLocation))
+		if (bReuseExistingMaterials)
 		{
-			// Add the search location to notify other pipelines what to do about assets.
-			BaseMaterialFactoryNode->AddInt32Attribute(TEXT("SearchLocation"), int32(SearchLocation));
-			BaseMaterialFactoryNode->SetCustomReferenceObject(ExistingMaterial);
-
-			const bool bIsReimport = CacheContextParam.ReimportAsset != nullptr;
-
-			// We're reimporting the existing material we found: Enable the factory node if we can.
-			// TODO: Can this potentially lead to issues, since the existing material to reimport is discovered by name and search location?
-			if (bIsReimport && CacheContextParam.ReimportAsset == ExistingMaterial)
+			FString MaterialName = BaseMaterialFactoryNode->GetDisplayLabel();
+			if (UMaterialInterface* ExistingMaterial = FindExistingMaterialFromSearchLocation(MaterialName, ContentBasePath, SearchLocation))
 			{
-				const bool bIsMaterial = BaseMaterialFactoryNode->IsA<UInterchangeMaterialFactoryNode>()
-											&& ExistingMaterial->IsA<UMaterial>();
+				// Add the search location to notify other pipelines what to do about assets.
+				BaseMaterialFactoryNode->AddInt32Attribute(TEXT("SearchLocation"), int32(SearchLocation));
+				BaseMaterialFactoryNode->SetCustomReferenceObject(ExistingMaterial);
 
-				const bool bIsMaterialinstance = BaseMaterialFactoryNode->IsA<UInterchangeMaterialInstanceFactoryNode>()
-					&& ExistingMaterial->IsA<UMaterialInstance>();
+				const bool bIsReimport = CacheContextParam.ReimportAsset != nullptr;
 
-
-				// Reimport can only be done on material instances
-				bEnableFactoryNode = !bIsMaterial && bIsMaterialinstance;
-			}
-#if WITH_EDITORONLY_DATA
-			// This is a scene reimport of a material instance
-			// check whether or not it is a reimport of the current material instance factory node 
-			else if (bIsReimport && CacheContextParam.ReimportAsset->IsA<UInterchangeSceneImportAsset>() && ExistingMaterial->IsA<UMaterialInstance>())
-			{
-				// Skip it if it is not a reimport of the current material instance factory node
-				bEnableFactoryNode = false;
-
-				if (const UInterchangeAssetImportData* AssetImportData = Cast<UInterchangeAssetImportData>(ExistingMaterial->AssetImportData))
+				// We're reimporting the existing material we found: Enable the factory node if we can.
+				// TODO: Can this potentially lead to issues, since the existing material to reimport is discovered by name and search location?
+				if (bIsReimport && CacheContextParam.ReimportAsset == ExistingMaterial)
 				{
-					const UInterchangeSceneImportAsset* SceneImportAsset = Cast<UInterchangeSceneImportAsset>(CacheContextParam.ReimportAsset);
-					if (SceneImportAsset->AssetImportData)
+					const bool bIsMaterial = BaseMaterialFactoryNode->IsA<UInterchangeMaterialFactoryNode>()
+						&& ExistingMaterial->IsA<UMaterial>();
+
+					const bool bIsMaterialInstance = BaseMaterialFactoryNode->IsA<UInterchangeMaterialInstanceFactoryNode>()
+						&& ExistingMaterial->IsA<UMaterialInstance>();
+
+
+					// Reimport can only be done on material instances
+					bEnableFactoryNode = !bIsMaterial && bIsMaterialInstance;
+				}
+#if WITH_EDITORONLY_DATA
+				// This is a scene reimport of a material instance
+				// check whether or not it is a reimport of the current material instance factory node 
+				else if (bIsReimport && CacheContextParam.ReimportAsset->IsA<UInterchangeSceneImportAsset>() && ExistingMaterial->IsA<UMaterialInstance>())
+				{
+					// Skip it if it is not a reimport of the current material instance factory node
+					bEnableFactoryNode = false;
+
+					if (const UInterchangeAssetImportData* AssetImportData = Cast<UInterchangeAssetImportData>(ExistingMaterial->AssetImportData))
 					{
-						bEnableFactoryNode = AssetImportData->GetFirstFilename().Equals(SceneImportAsset->AssetImportData->GetFirstFilename());
+						const UInterchangeSceneImportAsset* SceneImportAsset = Cast<UInterchangeSceneImportAsset>(CacheContextParam.ReimportAsset);
+						if (SceneImportAsset->AssetImportData)
+						{
+							bEnableFactoryNode = AssetImportData->GetFirstFilename().Equals(SceneImportAsset->AssetImportData->GetFirstFilename());
+						}
 					}
 				}
-			}
 #endif
-			else
-			{
-				// Disabling the factory node here is important so that we don't overwrite the existing asset.
-				// The existing material will still actually be used for the import's material assignments and etc.
-				bEnableFactoryNode = false;
+				else
+				{
+					// Disabling the factory node here is important so that we don't overwrite the existing asset.
+					// The existing material will still actually be used for the import's material assignments and etc.
+					bEnableFactoryNode = false;
+				}
+
+				BaseMaterialFactoryNode->SetCustomIsMaterialImportEnabled(bEnableFactoryNode);
+				BaseMaterialFactoryNode->SetEnabled(bEnableFactoryNode);
+
+				if (!bEnableFactoryNode)
+				{
+					continue;
+				}
 			}
 		}
+
+		bEnableFactoryNode &= bCreateNewMaterials;
 
 		BaseMaterialFactoryNode->SetCustomIsMaterialImportEnabled(bEnableFactoryNode);
 		BaseMaterialFactoryNode->SetEnabled(bEnableFactoryNode);

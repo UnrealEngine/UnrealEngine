@@ -627,23 +627,27 @@ namespace UE::Interchange::Private
 
 		//Material Options
 		DestinationData->bImportMaterials = GenericAssetPipeline->MaterialPipeline->bImportMaterials;
-		switch (GenericAssetPipeline->MaterialPipeline->SearchLocation)
+		if (!GenericAssetPipeline->MaterialPipeline->bReuseExistingMaterials)
 		{
-		case EInterchangeMaterialSearchLocation::Local:
-			DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::Local;
-			break;
-		case EInterchangeMaterialSearchLocation::UnderParent:
-			DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::UnderParent;
-			break;
-		case EInterchangeMaterialSearchLocation::UnderRoot:
-			DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::UnderRoot;
-			break;
-		case EInterchangeMaterialSearchLocation::AllAssets:
-			DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::AllAssets;
-			break;
-		case EInterchangeMaterialSearchLocation::DoNotSearch:
 			DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::DoNotSearch;
-			break;
+		}
+		else
+		{
+			switch (GenericAssetPipeline->MaterialPipeline->SearchLocation)
+			{
+			case EInterchangeMaterialSearchLocation::Local:
+				DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::Local;
+				break;
+			case EInterchangeMaterialSearchLocation::UnderParent:
+				DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::UnderParent;
+				break;
+			case EInterchangeMaterialSearchLocation::UnderRoot:
+				DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::UnderRoot;
+				break;
+			case EInterchangeMaterialSearchLocation::AllAssets:
+				DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::AllAssets;
+				break;
+			}
 		}
 
 		if (GenericAssetPipeline->MaterialPipeline->ParentMaterial.IsAsset())
@@ -819,6 +823,7 @@ namespace UE::Interchange::Private
 
 		//Material Options
 		GenericAssetPipeline->MaterialPipeline->bImportMaterials = FbxImportUI->bImportMaterials;
+		GenericAssetPipeline->MaterialPipeline->bReuseExistingMaterials = true;
 		switch (FbxImportUI->TextureImportData->MaterialSearchLocation)
 		{
 			case EMaterialSearchLocation::Local:
@@ -834,7 +839,12 @@ namespace UE::Interchange::Private
 				GenericAssetPipeline->MaterialPipeline->SearchLocation = EInterchangeMaterialSearchLocation::AllAssets;
 				break;
 			case EMaterialSearchLocation::DoNotSearch:
-				GenericAssetPipeline->MaterialPipeline->SearchLocation = EInterchangeMaterialSearchLocation::DoNotSearch;
+				{
+					GenericAssetPipeline->MaterialPipeline->bReuseExistingMaterials = false;
+				}
+				break;
+			default:
+				ensure(false);
 				break;
 		}
 		if (FbxImportUI->TextureImportData->BaseMaterialName.IsAsset())

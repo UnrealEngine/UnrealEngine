@@ -19,6 +19,9 @@ struct FInterchangeCustomVersion
 		// The change that implemented the previous version had to be backed out to fix a serialization issue
 		MultipleAllocationsPerAttributeInStorageFixed,
 
+		// Replaced 'DoNotSearch' Material's search location enum value with a boolean property
+		AdditionOfReuseExistingMaterialsBool,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
