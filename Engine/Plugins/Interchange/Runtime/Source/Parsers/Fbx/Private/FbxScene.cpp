@@ -838,7 +838,8 @@ namespace UE
 			}
 
 			void FFbxScene::AddRigidAnimation(FbxNode* Node
-				, FbxAnimStack* AnimationStack
+				, const FbxScene* SDKScene
+				, const int32& AnimationIndex
 				, const UInterchangeSceneNode* UnrealNode
 				, UInterchangeBaseNodeContainer& NodeContainer
 				, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts) const
@@ -846,6 +847,8 @@ namespace UE
 				FbxAnimCurveNode* TranlsationCurveNode = nullptr;
 				FbxAnimCurveNode* RotationCurveNode = nullptr;
 				FbxAnimCurveNode* ScaleCurveNode = nullptr;
+
+				FbxAnimStack* AnimationStack = (FbxAnimStack*)SDKScene->GetSrcObject<FbxAnimStack>(AnimationIndex);
 
 				FbxProperty Property = Node->GetFirstProperty();
 				while (Property.IsValid())
@@ -902,7 +905,7 @@ namespace UE
 				{
 					TOptional<FString> PayloadKey;
 
-					FFbxAnimation::AddRigidTransformAnimation(Parser, Node, TranlsationCurveNode, RotationCurveNode, ScaleCurveNode, PayloadContexts, PayloadKey);
+					FFbxAnimation::AddRigidTransformAnimation(Parser, Node, AnimationIndex, TranlsationCurveNode, RotationCurveNode, ScaleCurveNode, PayloadContexts, PayloadKey);
 
 					if (PayloadKey.IsSet())
 					{
@@ -1178,10 +1181,8 @@ namespace UE
 						}
 					}
 
-					FbxAnimStack* CurrentAnimationStack = (FbxAnimStack*)SDKScene->GetSrcObject<FbxAnimStack>(AnimationIndex);
-					AddRigidAnimation(Node, CurrentAnimationStack, UnrealNode, NodeContainer, PayloadContexts);
+					AddRigidAnimation(Node, SDKScene, AnimationIndex, UnrealNode, NodeContainer, PayloadContexts);
 				}
-			
 
 				const int32 ChildCount = Node->GetChildCount();
 				for (int32 ChildIndex = 0; ChildIndex < ChildCount; ++ChildIndex)

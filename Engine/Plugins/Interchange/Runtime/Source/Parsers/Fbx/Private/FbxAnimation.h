@@ -122,6 +122,7 @@ namespace UE::Interchange::Private
 
 		static void AddRigidTransformAnimation(FFbxParser& Parser
 			, FbxNode* Node
+			, const int32& AnimationIndex
 			, FbxAnimCurveNode* TranslationCurveNode
 			, FbxAnimCurveNode* RotationCurveNode
 			, FbxAnimCurveNode* ScaleCurveNode

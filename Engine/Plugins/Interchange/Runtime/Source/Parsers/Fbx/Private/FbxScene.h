@@ -81,7 +81,8 @@ namespace UE
 				T* CreateUnrealSceneNodeInternal(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeName, const FString& NodeUID, const FString& ParentNodeUID);
 
 				void AddRigidAnimation(FbxNode* Node
-					, FbxAnimStack* AnimationStack
+					, const FbxScene* SDKScene
+					, const int32& AnimationIndex
 					, const UInterchangeSceneNode* UnrealNode
 					, UInterchangeBaseNodeContainer& NodeContainer
 					, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts) const;

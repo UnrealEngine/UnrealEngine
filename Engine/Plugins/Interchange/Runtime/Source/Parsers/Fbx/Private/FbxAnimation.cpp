@@ -896,13 +896,15 @@ namespace UE::Interchange::Private
 
 	void FFbxAnimation::AddRigidTransformAnimation(FFbxParser& Parser
 		, FbxNode* Node
+		, const int32& AnimationIndex
 		, FbxAnimCurveNode* TranslationCurveNode
 		, FbxAnimCurveNode* RotationCurveNode
 		, FbxAnimCurveNode* ScaleCurveNode
 		, TMap<FString, TSharedPtr<FPayloadContextBase>>& PayloadContexts
 		, TOptional<FString>& OutPayloadKey)
 	{
-		const FString PayLoadKey = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(Node) + TEXT("_RigidAnimationPayloadKey");
+		const FString PayloadKeySuffix = FString::Printf(TEXT("_RigidAnimationPayloadKey_%d"), AnimationIndex);
+		const FString PayLoadKey = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(Node) + PayloadKeySuffix;
 		if (ensure(!PayloadContexts.Contains(PayLoadKey)))
 		{
 			TSharedPtr<FAnimationPayloadContext> AnimPayload = MakeShared<FAnimationPayloadContext>();
