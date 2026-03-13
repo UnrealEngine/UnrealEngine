@@ -12,6 +12,7 @@
 #include "SignalFlowEditorCommands.h"
 #include "Styling/StyleColors.h"
 #include "Views/SignalFlowNodes.h"
+#include "Views/SSignalFlowGraphStyle.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"

@@ -1,0 +1,64 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Math/MathFwd.h"
+#include "Messages/SignalFlowEntryKey.h"
+#include "Misc/Optional.h"
+#include "Types/SlateEnums.h"
+
+struct FLinearColor;
+struct FNumberFormattingOptions;
+struct FSlateColor;
+struct FSlateRoundedBoxBrush;
+
+class FText;
+
+namespace UE::Audio::Insights
+{
+	struct FSignalFlowDashboardEntry;
+
+	namespace SSignalFlowGraphStyle
+	{
+		const FSlateRoundedBoxBrush& GetNodeRoundedBoxBrush();
+		float GetNodeMaxHeight(const int32 NumParamsVisible, const bool bShowNodeDetails);
+		FSlateColor GetNodeAccentColor(const ESignalFlowEntryType NodeType);
+		FLinearColor GetConnectionColor(const float AmplitudeValue, const float WireSplineAmplitudePowerFactor, const bool bIsSourceBusConnection);
+		FVector2d GetSplineStartDirection(const EOrientation Orientation, const bool bIsSourceBusConnection);
+		FVector2d GetSplineEndDirection(const EOrientation Orientation, const bool bIsSourceBusConnection);
+		TOptional<float> GetNodeDetailParamValue(const TSharedPtr<FSignalFlowDashboardEntry>& Entry, const ESignalFlowNodeDetailParam ParamType);
+		FSlateColor GetNodeDetailParamColor(const ESignalFlowNodeDetailParam ParamType);
+		FText GetNodeDetailDisplayName(const ESignalFlowNodeDetailParam ParamType);
+		const FNumberFormattingOptions* GetNodeDetailNumberFormat(const ESignalFlowNodeDetailParam ParamType);
+
+		constexpr float NodeMaxWidth = 256.0f;
+
+		constexpr float NodeRoundedBrushRadius = 12.0f;
+
+		constexpr float SplineRadiusFlowingForwards = 80.0f;
+		constexpr float SplineRadiusFlowingBackwards = 600.0f;
+		constexpr float SplineThicknessScalarMin = 1.0f;
+		constexpr float SplineThicknessDefault = 1.5f;
+		constexpr float SplineAnimatedWireThickness = 3.0f;
+		constexpr float SplineThicknessMin = 1.0f;
+		constexpr float SplineAnimPointsPerUnit = 0.2f;
+
+		constexpr float SelectedNodeBorderThickness = 3.0f;
+		constexpr float NodeBorderThickness = 2.0f;
+
+		constexpr float NodeBorderPadding = 12.0f;
+		constexpr float NodeDetailVerticalPadding = 8.0f;
+		constexpr float NodeDetailIndentationPadding = 20.0f;
+		constexpr float LargeBetweenNodesPadding = 48.0f;
+		constexpr float SmallBetweenNodePadding = 8.0f;
+
+		constexpr float SendLabelVerticalWidth = 20.0f;
+		constexpr float SendLabelPadding = 8.0f;
+
+		constexpr float AnimationSpeed = 15.0f;
+		constexpr float DefaultZoomScale = 1.0f;
+		constexpr float ZoomStepFactor = 0.1f;
+		constexpr float MinZoomScale = 0.5f;
+		constexpr float MaxZoomScale = 2.0f;
+		constexpr float ScrollAnimInRangeThreshold = (1.e-2f);
+	}
+} // namespace UE::Audio::Insights
