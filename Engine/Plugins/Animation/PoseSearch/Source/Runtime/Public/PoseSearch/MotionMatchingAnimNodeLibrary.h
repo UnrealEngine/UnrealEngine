@@ -83,7 +83,7 @@ public:
 
 	// Override current blend settings for motion matching. Note that any pinned parameters will stomp this override on the next update.
 	UFUNCTION(BlueprintCallable, Category = "Animation|MotionMatching", meta = (BlueprintThreadSafe, DisplayName = "Override Motion Matching Blend Settings"))
-	static UE_API void OverrideMotionMatchingBlendSettings(const FMotionMatchingAnimNodeReference& MotionMatchingNode, const FMotionMatchingBlueprintBlendSettings& BlendSettings, bool& bIsResultValid);
+	static UE_API void OverrideMotionMatchingBlendSettings(const FMotionMatchingAnimNodeReference& MotionMatchingNode, const FMotionMatchingBlueprintBlendSettings& BlendSettings);
 
 	/**
 	 * Set the database to search on the motion matching node. This overrides the Database property on the motion matching node.

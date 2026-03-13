@@ -80,15 +80,17 @@ void UMotionMatchingAnimNodeLibrary::GetMotionMatchingBlendSettings(const FMotio
 		BlendSettings.BlendProfile = MotionMatchingNodePtr->BlendProfile;
 		BlendSettings.BlendTime = MotionMatchingNodePtr->BlendTime;
 		BlendSettings.bUseInertialBlend = MotionMatchingNodePtr->bUseInertialBlend;
+		bIsResultValid = true;
 	}
 	else
 	{
 		BlendSettings = FMotionMatchingBlueprintBlendSettings();
+		bIsResultValid = false;
 		UE_LOGF(LogPoseSearch, Warning, "UMotionMatchingAnimNodeLibrary::GetMotionMatchingBlendSettings called on an invalid context or with an invalid type");
 	}
 }
 
-void UMotionMatchingAnimNodeLibrary::OverrideMotionMatchingBlendSettings(const FMotionMatchingAnimNodeReference& MotionMatchingNode, const FMotionMatchingBlueprintBlendSettings& BlendSettings, bool& bIsResultValid)
+void UMotionMatchingAnimNodeLibrary::OverrideMotionMatchingBlendSettings(const FMotionMatchingAnimNodeReference& MotionMatchingNode, const FMotionMatchingBlueprintBlendSettings& BlendSettings)
 {
 	if (FAnimNode_MotionMatching* MotionMatchingNodePtr = MotionMatchingNode.GetAnimNodePtr<FAnimNode_MotionMatching>())
 	{
