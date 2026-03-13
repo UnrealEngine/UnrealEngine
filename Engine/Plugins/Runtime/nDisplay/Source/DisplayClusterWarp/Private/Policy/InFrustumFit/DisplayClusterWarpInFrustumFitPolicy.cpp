@@ -239,8 +239,8 @@ void FDisplayClusterWarpInFrustumFitPolicy::OnUpdateDisplayDeviceMeshAndMaterial
 
 	// Process only viewports with a projection policy based on the warpblend interface.
 	TSharedPtr<IDisplayClusterWarpBlend, ESPMode::ThreadSafe> WarpBlend;
-	IDisplayClusterViewport* InViewport = InViewportPreview.GetViewport();
-	if (!InViewport || !InViewport->GetProjectionPolicy().IsValid() || !InViewport->GetProjectionPolicy()->GetWarpBlendInterface(WarpBlend))
+	TSharedPtr<IDisplayClusterViewport, ESPMode::ThreadSafe> OwningViewport = InViewportPreview.GetOwningViewport();
+	if (!OwningViewport .IsValid()|| !OwningViewport->GetProjectionPolicy().IsValid() || !OwningViewport->GetProjectionPolicy()->GetWarpBlendInterface(WarpBlend))
 	{
 		return;
 	}

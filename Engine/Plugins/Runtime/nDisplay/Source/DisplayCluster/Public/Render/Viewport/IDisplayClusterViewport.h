@@ -18,6 +18,7 @@
 
 class UCameraComponent;
 class UWorld;
+class FSceneViewStateReference;
 struct FMinimalViewInfo;
 struct FOpenColorIOColorConversionSettings;
 
@@ -167,6 +168,15 @@ public:
 
 	/** Get viewport contexts */
 	virtual const TArray<FDisplayClusterViewport_Context>& GetContexts() const = 0;
+
+	/**
+	 * Returns the ViewState for the specified viewport context, creating it if necessary.
+	 *
+	 * @param InContextNum Eye context index for this viewport.
+	 *
+	 * @return Shared pointer to the corresponding ViewState, or nullptr if ViewState usage is not allowed for this viewport.
+	 */
+	virtual TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> GetOrCreateViewState(uint32 InContextNum) = 0;
 
 	/** Get clipping planes used by this viewport
 	 * 

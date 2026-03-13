@@ -60,13 +60,20 @@ void FDisplayClusterViewport::CleanupViewState()
 	}
 }
 
-FSceneViewStateInterface* FDisplayClusterViewport::GetViewState(uint32 ViewIndex)
+TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> FDisplayClusterViewport::GetOrCreateViewState(uint32 ViewIndex)
 {
 	if(!ShouldUseViewStates())
 	{
 		// Release ViewState resources if they are not used for rendering.
 		ViewStates.Empty();
 
+		return nullptr;
+	}
+
+	// Do not create or access ViewState for ViewIndex outside the configured range.
+	const uint32 MaxViewIndex = FMath::Max(0, Configuration->GetRenderFrameSettings().GetViewPerViewportAmount());
+	if (ViewIndex >= MaxViewIndex)
+	{
 		return nullptr;
 	}
 
@@ -89,5 +96,5 @@ FSceneViewStateInterface* FDisplayClusterViewport::GetViewState(uint32 ViewIndex
 		ViewStates[ViewIndex]->Allocate(FeatureLevel);
 	}
 
-	return ViewStates[ViewIndex]->GetReference();
+	return ViewStates[ViewIndex];
 }

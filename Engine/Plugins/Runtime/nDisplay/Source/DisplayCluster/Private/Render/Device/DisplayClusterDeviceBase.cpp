@@ -318,7 +318,8 @@ FSceneViewStateInterface* FDisplayClusterDeviceBase::GetExternalViewState(const 
 		uint32 ViewportContextNum = 0;
 		if (FDisplayClusterViewport* ViewportPtr = ViewportManager->ImplFindViewport(StereoViewIndex, &ViewportContextNum))
 		{
-			return ViewportPtr->GetViewState(ViewportContextNum);
+			TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> ViewState = ViewportPtr->GetOrCreateViewState(ViewportContextNum);
+			return ViewState.IsValid() ? ViewState->GetReference() : nullptr;
 		}
 
 		UE_LOG(LogDisplayClusterRender, Warning, TEXT("Viewport StereoViewIndex='%i' not found"), StereoViewIndex);

@@ -11,7 +11,7 @@ class FCanvas;
 /**
 * Viewport manager preview rendering interface
 */
-class IDisplayClusterViewportManagerPreview
+class DISPLAYCLUSTER_API IDisplayClusterViewportManagerPreview
 {
 public:
 	virtual ~IDisplayClusterViewportManagerPreview() = default;

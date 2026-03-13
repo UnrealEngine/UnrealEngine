@@ -185,6 +185,8 @@ public:
 		return Contexts;
 	}
 
+	virtual TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> GetOrCreateViewState(uint32 InContextNum) override;
+
 	virtual const IDisplayClusterViewport_CustomPostProcessSettings& GetViewport_CustomPostProcessSettings() const override
 	{
 		check(IsInGameThread());
@@ -444,9 +446,6 @@ public:
 
 	/** Sets viewport configuration data. */
 	void SetViewportConfigurationData(const UDisplayClusterConfigurationViewport* InConfigurationData);
-
-	/** Support view states for preview. */
-	class FSceneViewStateInterface* GetViewState(uint32 ViewIndex);
 
 	/** Cleanup view states. */
 	void CleanupViewState();

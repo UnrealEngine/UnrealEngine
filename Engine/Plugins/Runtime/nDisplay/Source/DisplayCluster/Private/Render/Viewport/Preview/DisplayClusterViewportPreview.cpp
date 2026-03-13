@@ -27,9 +27,14 @@ FDisplayClusterViewportPreview::~FDisplayClusterViewportPreview()
 	Release();
 }
 
+TSharedPtr<IDisplayClusterViewport, ESPMode::ThreadSafe> FDisplayClusterViewportPreview::GetOwningViewport() const
+{
+	return OwningViewportWeakPtr.Pin();
+}
+
 void FDisplayClusterViewportPreview::Initialize(FDisplayClusterViewport& InViewport)
 {
-	ViewportWeakPtr = InViewport.AsShared();
+	OwningViewportWeakPtr = InViewport.AsShared();
 }
 
 void FDisplayClusterViewportPreview::Release()
@@ -37,10 +42,12 @@ void FDisplayClusterViewportPreview::Release()
 	PreviewRTT.Reset();
 	RuntimeFlags = EDisplayClusterViewportPreviewFlags::None;
 
-	FDisplayClusterViewport* InViewport = GetViewportImpl();
-	PreviewMesh.Release(InViewport);
-	PreviewEditableMesh.Release(InViewport);
-	}
+	// Keeps a reference to the owning viewport so that it is not deleted within this logic.
+	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> OwningViewport = OwningViewportWeakPtr.Pin();
+
+	PreviewMesh.Release(OwningViewport.Get());
+	PreviewEditableMesh.Release(OwningViewport.Get());
+}
 
 void FDisplayClusterViewportPreview::Update(TSet<const UMeshComponent*>& MeshComponentsVisited)
 {
@@ -66,14 +73,16 @@ void FDisplayClusterViewportPreview::Update(TSet<const UMeshComponent*>& MeshCom
 		return;
 	}
 
-	FDisplayClusterViewport* Viewport = GetViewportImpl();	
+	// Keeps a reference to the owning viewport so that it is not deleted within this logic.
+	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> OwningViewport = OwningViewportWeakPtr.Pin();
+
 	UDisplayClusterCameraComponent* ViewPointComponent = nullptr;
 	UDisplayClusterDisplayDeviceBaseComponent* DisplayDeviceComponent = nullptr;
 
-	if (Viewport)
+	if (OwningViewport.IsValid())
 	{
-		ViewPointComponent = Viewport->GetViewPointCameraComponent(EDisplayClusterRootActorType::Configuration);
-		DisplayDeviceComponent = Viewport->GetDisplayDeviceComponent(Configuration->GetPreviewSettings().DisplayDeviceRootActorType);
+		ViewPointComponent = OwningViewport->GetViewPointCameraComponent(EDisplayClusterRootActorType::Configuration);
+		DisplayDeviceComponent = OwningViewport->GetDisplayDeviceComponent(Configuration->GetPreviewSettings().DisplayDeviceRootActorType);
 	}
 	
 	// Utility function to update both PreviewMesh and PreviewEditableMesh
@@ -89,7 +98,7 @@ void FDisplayClusterViewportPreview::Update(TSet<const UMeshComponent*>& MeshCom
 				MeshType = EDisplayClusterDisplayDeviceMeshType::DefaultMesh;
 			}
 
-			PreviewMeshObj.Update(Viewport, DisplayDeviceComponent, ViewPointComponent);
+			PreviewMeshObj.Update(OwningViewport.Get(), DisplayDeviceComponent, ViewPointComponent);
 
 			// Update Runtime Flags
 			if (PreviewMeshObj.HasAnyFlag(EDisplayClusterViewportPreviewMeshFlags::HasDeletedMaterialInstance | EDisplayClusterViewportPreviewMeshFlags::HasChangedMaterialInstance))
@@ -143,21 +152,13 @@ void FDisplayClusterViewportPreview::Update(TSet<const UMeshComponent*>& MeshCom
 	);
 }
 
-IDisplayClusterViewport* FDisplayClusterViewportPreview::GetViewport() const
-{
-	return GetViewportImpl();
-}
-
-FDisplayClusterViewport* FDisplayClusterViewportPreview::GetViewportImpl() const
-{
-	return ViewportWeakPtr.IsValid() ? ViewportWeakPtr.Pin().Get() : nullptr;
-}
-
 TSharedPtr<FDisplayClusterViewportResource, ESPMode::ThreadSafe> FDisplayClusterViewportPreview::GetOutputPreviewTargetableResources() const
 {
-	if (FDisplayClusterViewport* InViewport = GetViewportImpl())
+	// Keeps a reference to the owning viewport so that it is not deleted within this logic.
+	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> OwningViewport = OwningViewportWeakPtr.Pin();
+	if (OwningViewport.IsValid())
 	{
-		const TArray<TSharedPtr<FDisplayClusterViewportResource, ESPMode::ThreadSafe>>& PreviewResources = InViewport->GetViewportResources(EDisplayClusterViewportResource::OutputPreviewTargetableResources);
+		const TArray<TSharedPtr<FDisplayClusterViewportResource, ESPMode::ThreadSafe>>& PreviewResources = OwningViewport->GetViewportResources(EDisplayClusterViewportResource::OutputPreviewTargetableResources);
 		if (!PreviewResources.IsEmpty())
 		{
 			return PreviewResources[0];

@@ -22,15 +22,20 @@
 ////////////////////////////////////////////////////////////////////////////////////////
 // FDisplayClusterViewportPreview
 ////////////////////////////////////////////////////////////////////////////////////////
-FSceneView* FDisplayClusterViewportPreview::CalcSceneView(FSceneViewFamilyContext& InOutViewFamily, uint32 InContextNum)
+FSceneView* FDisplayClusterViewportPreview::CalcSceneView(FSceneViewFamilyContext& InOutViewFamily, uint32 InContextNum,
+	TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>& OutViewState)
 {
-	FDisplayClusterViewport* InViewport = GetViewportImpl();
-	if (!InViewport || !InViewport->GetContexts().IsValidIndex(InContextNum))
+	// Reset the output ViewState before attempting to create a new scene view.
+	OutViewState.Reset();
+
+	// Keeps a reference to the owning viewport so that it is not deleted within this logic.
+	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> OwningViewport = OwningViewportWeakPtr.Pin();
+	if (!OwningViewport.IsValid() || !OwningViewport->GetContexts().IsValidIndex(InContextNum))
 	{
 		return nullptr;
 	}
 
-	const FDisplayClusterViewport_Context& InViewportContext = InViewport->GetContexts()[InContextNum];
+	const FDisplayClusterViewport_Context& InViewportContext = OwningViewport->GetContexts()[InContextNum];
 
 	const float MaxViewDistance = 1000000;
 	const bool bUseSceneColorTexture = false;
@@ -42,9 +47,9 @@ FSceneView* FDisplayClusterViewportPreview::CalcSceneView(FSceneViewFamilyContex
 	FVector StereoViewLocation;
 	FRotator ViewRotation;
 
-	if (CalculateStereoViewOffset(*InViewport, InContextNum, ViewRotation, ViewLocation, StereoViewLocation))
+	if (CalculateStereoViewOffset(OwningViewport.ToSharedRef(), InContextNum, ViewRotation, ViewLocation, StereoViewLocation))
 	{
-		FMatrix ProjectionMatrix = GetStereoProjectionMatrix(*InViewport, InContextNum);
+		FMatrix ProjectionMatrix = GetStereoProjectionMatrix(*OwningViewport, InContextNum);
 
 		FMatrix ViewRotationMatrix = FInverseRotationMatrix(ViewRotation);
 		ViewRotationMatrix = ViewRotationMatrix * FMatrix(
@@ -61,7 +66,10 @@ FSceneView* FDisplayClusterViewportPreview::CalcSceneView(FSceneViewFamilyContex
 		ViewInitOptions.SetViewRectangle(ViewRect);
 		ViewInitOptions.ViewFamily = &InOutViewFamily;
 
-		ViewInitOptions.SceneViewStateInterface = InViewport->GetViewState(InContextNum);
+		// Keeps a reference to the ViewState so that it is not destroyed before rendering is complete.
+		OutViewState = OwningViewport->GetOrCreateViewState(InContextNum);
+		ViewInitOptions.SceneViewStateInterface = OutViewState.IsValid() ? OutViewState->GetReference() : nullptr;
+
 		ViewInitOptions.ViewActor = ViewOwner;
 
 		ViewInitOptions.ViewOrigin = StereoViewLocation;
@@ -95,27 +103,27 @@ FSceneView* FDisplayClusterViewportPreview::CalcSceneView(FSceneViewFamilyContex
 		// The code below is based on the code from ULocalPlayer.
 		{
 			// ERenderPass::Start
-		View->StartFinalPostprocessSettings(ViewLocation);
-			InViewport->GetViewport_CustomPostProcessSettings().ApplyCustomPostProcess(InViewport, InContextNum, IDisplayClusterViewport_CustomPostProcessSettings::ERenderPass::Start, View->FinalPostProcessSettings);
+			View->StartFinalPostprocessSettings(ViewLocation);
+			OwningViewport->GetViewport_CustomPostProcessSettings().ApplyCustomPostProcess(OwningViewport.Get(), InContextNum, IDisplayClusterViewport_CustomPostProcessSettings::ERenderPass::Start, View->FinalPostProcessSettings);
 
 			// ERenderPass::Override
-		FPostProcessSettings OverridePostProcessingSettings;
-		float OverridePostProcessBlendWeight = 1.0f;
-			if (InViewport->GetViewport_CustomPostProcessSettings().ApplyCustomPostProcess(InViewport, InContextNum, IDisplayClusterViewport_CustomPostProcessSettings::ERenderPass::Override, OverridePostProcessingSettings, &OverridePostProcessBlendWeight))
-		{
-			View->OverridePostProcessSettings(OverridePostProcessingSettings, OverridePostProcessBlendWeight);
-		}
+			FPostProcessSettings OverridePostProcessingSettings;
+			float OverridePostProcessBlendWeight = 1.0f;
+			if (OwningViewport->GetViewport_CustomPostProcessSettings().ApplyCustomPostProcess(OwningViewport.Get(), InContextNum, IDisplayClusterViewport_CustomPostProcessSettings::ERenderPass::Override, OverridePostProcessingSettings, &OverridePostProcessBlendWeight))
+			{
+				View->OverridePostProcessSettings(OverridePostProcessingSettings, OverridePostProcessBlendWeight);
+			}
 
 			// ERenderPass::Final
-			InViewport->GetViewport_CustomPostProcessSettings().ApplyCustomPostProcess(InViewport, InContextNum, IDisplayClusterViewport_CustomPostProcessSettings::ERenderPass::Final, View->FinalPostProcessSettings);
-		View->EndFinalPostprocessSettings(ViewInitOptions);
+			OwningViewport->GetViewport_CustomPostProcessSettings().ApplyCustomPostProcess(OwningViewport.Get(), InContextNum, IDisplayClusterViewport_CustomPostProcessSettings::ERenderPass::Final, View->FinalPostProcessSettings);
+			View->EndFinalPostprocessSettings(ViewInitOptions);
 		}
 
 		FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl();
-		if (ViewportManager && InViewport->GetContexts().IsValidIndex(InContextNum))
+		if (ViewportManager && OwningViewport->GetContexts().IsValidIndex(InContextNum))
 		{
 			// Configure FDisplayClusterViewportManagerViewPointExtension for this viewport.
-			ViewportManager->SetCurrentStereoViewIndexForViewPointExtension(InViewport->GetContexts()[InContextNum].StereoViewIndex);
+			ViewportManager->SetCurrentStereoViewIndexForViewPointExtension(OwningViewport->GetContexts()[InContextNum].StereoViewIndex);
 		}
 
 		// Setup view extension for this view
@@ -155,7 +163,7 @@ FMatrix FDisplayClusterViewportPreview::GetStereoProjectionMatrix(FDisplayCluste
 }
 
 bool FDisplayClusterViewportPreview::CalculateStereoViewOffset(
-	FDisplayClusterViewport& InViewport,
+	const TSharedRef<FDisplayClusterViewport, ESPMode::ThreadSafe>& InViewport,
 	const uint32 InContextNum,
 	FRotator& ViewRotation,
 	FVector& ViewLocation,
@@ -165,7 +173,7 @@ bool FDisplayClusterViewportPreview::CalculateStereoViewOffset(
 
 	// Obtaining the internal viewpoint for a given viewport with stereo eye offset distance.
 	FMinimalViewInfo ViewInfo;
-	if (!InViewport.SetupViewPoint(InContextNum, ViewInfo))
+	if (!InViewport->SetupViewPoint(InContextNum, ViewInfo))
 	{
 		return false;
 	}
@@ -176,11 +184,11 @@ bool FDisplayClusterViewportPreview::CalculateStereoViewOffset(
 	// Obtaining the offset of the stereo eye and the values of the projection clipping plane for the given viewport was moved inside CalculateView().
 	// Perform view calculations on a policy side
 	StereoViewLocation = ViewInfo.Location;
-	if (!InViewport.CalculateView(InContextNum, StereoViewLocation, ViewRotation, Configuration->GetWorldToMeters()))
+	if (!InViewport->CalculateView(InContextNum, StereoViewLocation, ViewRotation, Configuration->GetWorldToMeters()))
 	{
 		if (CanShowLogMsgOnce(EDisplayClusterViewportPreviewShowLogMsgOnce::CalculateViewIsFailed))
 		{
-			UE_LOG(LogDisplayClusterViewport, Verbose, TEXT("Couldn't compute preview parameters for Viewport %s, ViewIdx: %d"), *InViewport.GetId(), InContextNum);
+			UE_LOG(LogDisplayClusterViewport, Verbose, TEXT("Couldn't compute preview parameters for Viewport %s, ViewIdx: %d"), *InViewport->GetId(), InContextNum);
 		}
 
 		return false;
