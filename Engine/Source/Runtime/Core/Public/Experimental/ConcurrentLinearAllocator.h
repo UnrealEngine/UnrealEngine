@@ -76,7 +76,7 @@ class TBlockAllocationCache
 
 	inline static void* SwapBlock(void* NewBlock)
 	{
-		static thread_local FTLSCleanup Tls;
+		UE_MODULE_SAFE_THREAD_LOCAL(FTLSCleanup, Tls);
 		void* Ret = Tls.Block;
 		Tls.Block = NewBlock;
 		return Ret;
@@ -324,7 +324,7 @@ class TLinearAllocatorBase
 				ASAN_POISON_MEMORY_REGION( Header + 1, BlockAllocationTag::BlockSize - sizeof(FBlockHeader) );
 			}
 
-			static thread_local FTLSCleanup Cleanup;
+			UE_MODULE_SAFE_THREAD_LOCAL(FTLSCleanup, Cleanup);
 			new (&Cleanup) FTLSCleanup{ Header };
 		}
 	}
@@ -370,7 +370,7 @@ public:
 #endif
 		}
 
-		static thread_local FBlockHeader* Header;
+		UE_MODULE_SAFE_THREAD_LOCAL(FBlockHeader*, Header);
 		if (Header == nullptr)
 		{
 		AllocateNewBlock:
@@ -386,7 +386,7 @@ public:
 					ASAN_POISON_MEMORY_REGION( Header + 1, BlockAllocationTag::BlockSize - sizeof(FBlockHeader) );
 				}
 
-				static thread_local FTLSCleanup Cleanup;
+				UE_MODULE_SAFE_THREAD_LOCAL(FTLSCleanup, Cleanup);
 				new (&Cleanup) FTLSCleanup{ Header };
 			}
 			else

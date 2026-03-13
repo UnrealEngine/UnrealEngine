@@ -30,8 +30,19 @@ public:
 		: Value(InValue)
 	{ }
 
+	/** Constructor. */
+	TTlsAutoCleanupValue(T&& InValue)
+		: Value(MoveTemp(InValue))
+	{ }
+
 	/** Gets the value. */
 	T Get() const
+	{
+		return Value;
+	}
+
+	/** Gets the value. */
+	T& Get()
 	{
 		return Value;
 	}
