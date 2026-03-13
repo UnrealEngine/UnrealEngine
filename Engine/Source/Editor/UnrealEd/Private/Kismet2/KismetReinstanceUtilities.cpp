@@ -35,6 +35,7 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/VerseValueProperty.h"
+#include "UObject/InstanceDataObjectUtils.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
 #include "Serialization/FindObjectReferencers.h"
 #include "Serialization/ArchiveReplaceObjectAndStructPropertyRef.h"
@@ -411,6 +412,12 @@ struct FReplaceReferenceHelper
 		if (Root == nullptr)
 		{
 			Root = Container;
+		}
+
+		// loose subobjects need to be reinstanced too so iterate the IDO instead if it exists so we can include loose subobjects references
+		if (UObject* FoundIdo = UE::FPropertyBagRepository::Get().FindInstanceDataObject(Container))
+		{
+			Container = FoundIdo;
 		}
 
 		const UClass* ContainerClass = Container->GetClass();
@@ -2838,6 +2845,21 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 					if ((OldObject->IsDefaultSubobject() || OldObject->HasAnyFlags(RF_DefaultSubObject)) && InOldToNewClassMap.Contains(OldObject->GetOuter()->GetClass()))
 					{
 						continue;
+					}
+
+					// with IDOs, it's possible for a loose subobject to become non-loose again which the above condition would've missed.
+					// that object will be part of the new archetype however so we want to skip reinstancing it here because the outer will handle that.
+					if (UE::IsInstanceDataObjectSupportEnabled(OldObject))
+					{
+						if (UClass*const* NewOuterClass = InOldToNewClassMap.Find(OldObject->GetOuter()->GetClass()))
+						{
+							// if this subobject is in the outer's CDO, we can assume that it will be handled when the outer is reinstanced
+							UObject* NewOuterCDO = (*NewOuterClass)->GetDefaultObject();
+							if (StaticFindObjectFast(UObject::StaticClass(), NewOuterCDO, OldObject->GetFName()))
+							{
+								continue;
+							}
+						}
 					}
 
 					AActor* OldActor = Cast<AActor>(OldObject);

@@ -1807,10 +1807,8 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 #if WITH_EDITORONLY_DATA
 					// Handle the sub object shadowing serialization,
 					// do not skip this property if loading into a unknown property or into a placeholder
-					// When loading into the IDO, we should only consider the unknown properties.
-					// (IDO are serializing properties using bImpersonateProperties(true) but they are not necessary unknown)
 					else if (Tag.OverrideOperation == EOverriddenPropertyOperation::SubObjectsShadowing && 
-						(!SerializeContext->bImpersonateProperties || !UE::IsSerializingUnknownData(UnderlyingArchive, Property)))
+						(!SerializeContext->bImpersonateProperties ))
 					{
 						UnderlyingArchive.Seek(StartOfProperty + Tag.Size);
 						bAdvanceProperty = true;
