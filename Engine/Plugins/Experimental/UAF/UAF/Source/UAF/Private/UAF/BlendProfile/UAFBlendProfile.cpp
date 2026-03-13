@@ -223,13 +223,6 @@ void UUAFBlendProfile::GetAssetRegistryTags(FAssetRegistryTagsContext Context) c
 {
 	Super::GetAssetRegistryTags(Context);
 
-	if (Table)
-	{
-		const FHierarchyTable_TableType_Skeleton& TableMetadata = Table->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
-
-		Context.AddTag( FAssetRegistryTag("Skeleton", FAssetData(TableMetadata.Skeleton).ToSoftObjectPath().ToString(), FAssetRegistryTag::TT_Alphabetical) );
-	}
-
 	using namespace UE::UAF;
 	
 	Context.AddTag(FAssetRegistryTag(

@@ -88,7 +88,7 @@ private:
 	void HandleSkeletonHierarchyChanged();
 #endif // WITH_EDITOR
 
-	UPROPERTY(VisibleAnywhere, Category = Default)
+	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = Default)
 	TObjectPtr<USkeleton> Skeleton;
 
 	friend class UUAFBlendProfileFactory;

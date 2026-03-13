@@ -207,18 +207,6 @@ void UUAFBlendMask::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	Super::PreSave(ObjectSaveContext);
 }
 
-void UUAFBlendMask::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
-{
-	Super::GetAssetRegistryTags(Context);
-
-	if (Table)
-	{
-		const FHierarchyTable_TableType_Skeleton& TableMetadata = Table->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
-
-		Context.AddTag( FAssetRegistryTag("Skeleton", FAssetData(TableMetadata.Skeleton).ToSoftObjectPath().ToString(), FAssetRegistryTag::TT_Alphabetical) );
-	}
-}
-
 void UUAFBlendMask::SetSkeleton(TObjectPtr<USkeleton> InSkeleton)
 {
 	if (Skeleton)

@@ -32,7 +32,6 @@ public:
 #if WITH_EDITOR
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #endif
 	// End UObject
 
@@ -66,7 +65,7 @@ private:
 	void HandleSkeletonHierarchyChanged();
 #endif // WITH_EDITOR
 
-	UPROPERTY(VisibleAnywhere, Category = Default)
+	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = Default)
 	TObjectPtr<USkeleton> Skeleton;
 
 	friend class UUAFBlendMaskFactory;
