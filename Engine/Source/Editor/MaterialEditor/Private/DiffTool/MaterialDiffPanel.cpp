@@ -2,6 +2,7 @@
 
 #include "DiffTool/MaterialDiffPanel.h"
 
+#include "Components/MeshComponent.h"
 #include "EdGraphUtilities.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "GraphDiffControl.h"
@@ -379,6 +380,11 @@ void FMaterialDiffPanel::SetViewportToDisplay()
 
 	SAssignNew(Preview3DViewport, SMaterialEditor3DPreviewViewport)
 		.PreviewMaterial(MaterialGraph->Material);
+
+	if (Preview3DViewport->PreviewMeshComponent != nullptr)
+	{
+		Preview3DViewport->GetViewportClient()->FocusViewportOnBox(Preview3DViewport->PreviewMeshComponent->Bounds.GetBox(), true);
+	}
 
 	// See FMaterialEditor::InitMaterialEditor
 	if (MaterialGraph->MaterialFunction && MaterialGraph->Material)
