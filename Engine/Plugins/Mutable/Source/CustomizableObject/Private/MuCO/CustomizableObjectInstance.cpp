@@ -3180,6 +3180,41 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 	{
 		TMap<const UClass*, TArray<UAssetUserData*>> AssetUserDataByType; 
 		
+		// Hack. Get the Anim Slot data from the first LOD.
+		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
+		{
+			const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
+
+			if (!LOD->Mesh)
+			{
+				continue;
+			}
+			
+			if (LOD->Mesh->GameplayTags.Num() || LOD->Mesh->AnimationSlots.Num())
+			{
+				UCustomizableObjectInstanceUserData* AssetUserData = NewObject<UCustomizableObjectInstanceUserData>(SkeletalMesh, NAME_None, RF_Public | RF_Transactional);
+					
+				for (const FName& GameplayTag : LOD->Mesh->GameplayTags)
+				{
+					AssetUserData->AnimationGameplayTag.AddTag(FGameplayTag::RequestGameplayTag(GameplayTag, false));
+				}
+
+				for (const TPair<FName, UE::Mutable::Private::TPassthroughObjectPtr<UClass>>& Pair : LOD->Mesh->AnimationSlots)
+				{
+					FCustomizableObjectAnimationSlot Slot;
+					Slot.Name = Pair.Key;
+					Slot.AnimInstance = Pair.Value.Get();
+
+					AssetUserData->AnimationSlots.Add(Slot);
+				}	
+				
+				TArray<UAssetUserData*>& Result = AssetUserDataByType.FindOrAdd(AssetUserData->GetClass(), {});
+				Result.AddUnique(AssetUserData);
+			}
+
+			break;
+		}
+		
 		// Hack. Get the asset user data from the first LOD.
 		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 		{
@@ -3226,43 +3261,6 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 					SkeletalMesh->AddAssetUserData(NewAssetUserData);
 				}
 			}
-		}
-	}
-	
-	// Anim Slots
-	{
-		// Hack. Get the Anim Slot data from the first LOD.
-		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
-		{
-			const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-
-			if (!LOD->Mesh)
-			{
-				continue;
-			}
-			
-			if (LOD->Mesh->GameplayTags.Num() || LOD->Mesh->AnimationSlots.Num())
-			{
-				UCustomizableObjectInstanceUserData* UserData = NewObject<UCustomizableObjectInstanceUserData>(SkeletalMesh, NAME_None, RF_Public | RF_Transactional);
-					
-				for (const FName& GameplayTag : LOD->Mesh->GameplayTags)
-				{
-					UserData->AnimationGameplayTag.AddTag(FGameplayTag::RequestGameplayTag(GameplayTag, false));
-				}
-
-				for (const TPair<FName, UE::Mutable::Private::TPassthroughObjectPtr<UClass>>& Pair : LOD->Mesh->AnimationSlots)
-				{
-					FCustomizableObjectAnimationSlot Slot;
-					Slot.Name = Pair.Key;
-					Slot.AnimInstance = Pair.Value.Get();
-
-					UserData->AnimationSlots.Add(Slot);
-				}	
-				
-				SkeletalMesh->AddAssetUserData(UserData);
-			}
-
-			break;
 		}
 	}
 	

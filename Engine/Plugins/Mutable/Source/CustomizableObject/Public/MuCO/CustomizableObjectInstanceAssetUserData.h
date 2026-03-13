@@ -38,7 +38,9 @@ public:
 	/** Sets the list of tags for this instance. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API void SetAnimationGameplayTags(const FGameplayTagContainer& InstanceTags);
-	
+
+	CUSTOMIZABLEOBJECT_API virtual bool Merge(const TNotNull<UAssetUserData*> Other) override;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = CustomizableObjectInstance)
 	FGameplayTagContainer AnimationGameplayTag;
 
