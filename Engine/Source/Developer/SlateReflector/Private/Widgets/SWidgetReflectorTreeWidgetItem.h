@@ -67,7 +67,7 @@ protected:
 		return WidgetInfo->GetTint();
 	}
 
-	void HandleHyperlinkNavigate();
+	void HandleHyperlinkNavigate(bool bAttemptClassDebug);
 
 private:
 

@@ -197,15 +197,47 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 	}
 	else if (ColumnName == NAME_WidgetInfo )
 	{
-		return SNew(SBox)
+		TSharedRef<SHorizontalBox> Info = SNew(SHorizontalBox);
+
+#if WITH_EDITOR
+		if (UUserWidget* SourceObject = Cast<UUserWidget>(WidgetInfo->GetWidgetSourceObject()))
+		{
+			UClass* SourceClass = SourceObject->GetClass();
+
+			Info->AddSlot()
+				.AutoWidth()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(2.0f, 0.0f))
+				[
+					SNew(SHyperlink)
+					.Text(SourceClass->GetDisplayNameText())
+					.OnNavigate(this, &SReflectorTreeWidgetItem::HandleHyperlinkNavigate, /* Attempt class debug */ true)
+				];
+
+			Info->AddSlot()
+				.AutoWidth()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("Source_In", "in"))
+				];
+		}
+#endif
+			
+		Info->AddSlot()
+			.AutoWidth()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
 			.Padding(FMargin(2.0f, 0.0f))
 			[
 				SNew(SHyperlink)
 				.Text(WidgetInfo->GetWidgetReadableLocation())
-				.OnNavigate(this, &SReflectorTreeWidgetItem::HandleHyperlinkNavigate)
+				.OnNavigate(this, &SReflectorTreeWidgetItem::HandleHyperlinkNavigate, /* Attempt class debug */ false)
 			];
+
+		return Info;
 	}
 	else if (ColumnName == NAME_Visibility )
 	{
@@ -315,23 +347,26 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-void SReflectorTreeWidgetItem::HandleHyperlinkNavigate()
+void SReflectorTreeWidgetItem::HandleHyperlinkNavigate(bool bAttemptClassDebug)
 {
 #if WITH_EDITOR
 	bool bHasOpenedAsset = false;
 
-	if (UUserWidget* SourceObject = Cast<UUserWidget>(WidgetInfo->GetWidgetSourceObject()))
+	if (bAttemptClassDebug)
 	{
-		UClass* SourceClass = SourceObject->GetClass();
-
-		if (SourceClass->ClassGeneratedBy)
+		if (UUserWidget* SourceObject = Cast<UUserWidget>(WidgetInfo->GetWidgetSourceObject()))
 		{
-			OnAccessAsset.Execute(SourceClass->ClassGeneratedBy);
-			bHasOpenedAsset = true;
+			UClass* SourceClass = SourceObject->GetClass();
 
-			if (OnAccessDebugObject.IsBound())
+			if (SourceClass->ClassGeneratedBy)
 			{
-				OnAccessDebugObject.Execute(SourceObject);
+				OnAccessAsset.Execute(SourceClass->ClassGeneratedBy);
+				bHasOpenedAsset = true;
+
+				if (OnAccessDebugObject.IsBound())
+				{
+					OnAccessDebugObject.Execute(SourceObject);
+				}
 			}
 		}
 	}

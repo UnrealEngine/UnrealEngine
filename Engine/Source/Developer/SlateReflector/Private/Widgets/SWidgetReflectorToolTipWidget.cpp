@@ -10,6 +10,10 @@
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
+#if WITH_EDITOR
+#include "Blueprint/UserWidget.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "SReflectorToolTipWidget"
 
 const FText SReflectorToolTipWidget::TrueText = LOCTEXT("True", "True");
@@ -127,6 +131,24 @@ void SReflectorToolTipWidget::Construct( const FArguments& InArgs )
 			GridPanel
 		];
 	}
+}
+
+FText SReflectorToolTipWidget::GetWidgetsSourceName() const
+{
+#if WITH_EDITOR
+	if (UUserWidget* SourceObject = Cast<UUserWidget>(WidgetInfo->GetWidgetSourceObject()))
+	{
+		UClass* SourceClass = SourceObject->GetClass();
+
+		return FText::Format(
+			LOCTEXT("WidgetTypeInAsset", "{0} in {1}"),
+			FText::FromString(SourceClass->ClassGeneratedBy->GetName()),
+			WidgetInfo->GetWidgetReadableLocation()
+		);
+	}
+#endif
+
+	return WidgetInfo->GetWidgetReadableLocation();
 }
 
 FText SReflectorToolTipWidget::GetLiveAttributeName() const

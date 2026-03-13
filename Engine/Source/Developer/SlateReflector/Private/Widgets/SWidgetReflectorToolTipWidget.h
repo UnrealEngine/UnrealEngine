@@ -29,10 +29,7 @@ public:
 
 private:
 
-	FText GetWidgetsSourceName() const
-	{
-		return WidgetInfo->GetWidgetReadableLocation();
-	}
+	FText GetWidgetsSourceName() const;
 
 	FText GetWidgetsDesiredSize() const
 	{
