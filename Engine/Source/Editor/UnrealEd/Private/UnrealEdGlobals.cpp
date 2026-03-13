@@ -260,7 +260,7 @@ int32 EditorInit( IEngineLoop& EngineLoop )
 	FActorFolders::Get();
 	if (!Internal::EditorModeToolsSingleton.IsValid())
 	{
-		Internal::EditorModeToolsSingleton = MakeShared<FEditorModeTools>();
+		Internal::EditorModeToolsSingleton = MakeShared<Internal::FLevelEditorModeTools>();
 	}
 
 	// Initialize the misc editor
