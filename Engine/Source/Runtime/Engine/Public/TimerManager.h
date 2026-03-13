@@ -494,6 +494,9 @@ private:
 	AUTORTFM_DISABLE ENGINE_API void RemoveTimer(FTimerHandle Handle);
 	ENGINE_API bool WillRemoveTimerAssert(FTimerHandle Handle) const;
 
+	/** Check for expired timers that are pending destruction, and destroy them */
+	ENGINE_API void RemoveExpiredTimers();
+
 #if UE_AUTORTFM
 	/**
 	 * Registers an on-commit and on-abort handler to transactionally commit or
