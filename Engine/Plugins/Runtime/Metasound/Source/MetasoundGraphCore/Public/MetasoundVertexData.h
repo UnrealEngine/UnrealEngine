@@ -240,7 +240,7 @@ namespace Metasound
 			void Set(const DataReferenceType& InDataReference)
 			{
 				PRAGMA_DISABLE_INTERNAL_WARNINGS
-				check(Metasound::IsCastable(Vertex.DataTypeName, InDataReference.GetDataTypeName()));
+				check(Metasound::IsCastable(InDataReference.GetDataTypeName(), Vertex.DataTypeName));
 				PRAGMA_ENABLE_INTERNAL_WARNINGS
 				
 				Data.Emplace(InDataReference);

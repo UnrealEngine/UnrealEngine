@@ -3,9 +3,12 @@
 #pragma once
 
 #include "MetasoundDataTypeGetTraits.h"
+#include "Concepts/DerivedFrom.h"
 
 namespace Metasound
 {
+	class FOperatorSettings;
+
 	template<typename T>
 	struct TPolymorphicTraits
 	{
@@ -20,6 +23,56 @@ namespace Metasound
 		FName BaseTypeName = NAME_None;
 		bool bIsPolymorphic = false;
 	};
+
+	template<typename DataType>
+	concept CIsPolymorphic = TPolymorphicTraits<DataType>::bIsPolymorphic;
+
+	template<typename DataType>
+	concept CIsNotPolymorphic = !TPolymorphicTraits<DataType>::bIsPolymorphic;
+
+	template<typename DataType>
+	concept CIsPolymorphicAndAbstract = TPolymorphicTraits<DataType>::bIsPolymorphic && TPolymorphicTraits<DataType>::bIsAbstract;
+
+	template<typename DataType, typename... ArgTypes>
+	concept CHasFactoryFunction = requires(ArgTypes&&... Args)
+	{
+		{ DataType::CreateNew(Forward<ArgTypes>(Args)...) } -> UE::CDerivedFrom<TSharedRef<DataType, ESPMode::NotThreadSafe>>;
+	};
+
+	// Checks if the Constructor is public and accessible (std::is_constructable does not do that).
+	template <class DataType, class... ArgTypes>
+	concept CHasPublicConstructor =
+	requires(ArgTypes&&... Args)
+	{
+		requires std::is_constructible_v<DataType, ArgTypes...>;
+		::new DataType(Forward<ArgTypes>(Args)...);
+	};
+
+	template<typename DataType>
+	concept CHasFactoryFunctionWithSettings = CHasFactoryFunction<DataType, const FOperatorSettings&>;
+	template<typename DataType, typename... ArgTypes>
+	concept CHasFactoryFunctionWithSettingsAndArgs = CHasFactoryFunction<DataType, const FOperatorSettings&, ArgTypes...>;
+	template<typename DataType, typename... ArgTypes>
+	concept CHasFactoryFunctionWithArgs = CHasFactoryFunction<DataType, ArgTypes...>;
+	template<typename DataType>
+	concept CHasFactoryFunctionDefaultConstruction = CHasFactoryFunction<DataType>;
+
+	template <typename T>
+	concept CHasPolymorphicTypeGetter =
+	requires(const T& t)
+	{
+		{ t.GetDataTypeName() } -> UE::CSameAs<const FName&>;
+	};
+
+	template <typename T>
+	concept CHasPolymorphicTypeIdGetter =
+	requires(const T& t)
+	{
+		{ t.GetDataTypeId() } -> UE::CSameAs<const void*>;
+	};
+
+	template <typename T>
+	concept CHasPolymorphicTypeFunctions = CHasPolymorphicTypeIdGetter<T> && CHasPolymorphicTypeGetter<T>;
 
 	class FPolyRegistry
 	{
@@ -63,9 +116,9 @@ namespace Metasound
 			{
 				Info.BaseTypeName = NAME_None;
 			}
-			PRAGMA_DISABLE_INTERNAL_WARNINGS			
+			PRAGMA_DISABLE_INTERNAL_WARNINGS
 			FPolyRegistry::Get().Register(Info);
-			PRAGMA_ENABLE_INTERNAL_WARNINGS			
+			PRAGMA_ENABLE_INTERNAL_WARNINGS
 		}
 	};
 
@@ -74,8 +127,8 @@ namespace Metasound
 
 	UE_EXPERIMENTAL(5.7, "Metasound Polymorphism is still under development")
 	METASOUNDGRAPHCORE_API bool IsCastable(const FName InType, const FName InPotentialBase);
-	
-	
+
+
 }
 
 #define DECLARE_METASOUND_POLY_TYPE(TYPE, BASE, IS_ABSTRACT)\
@@ -83,8 +136,11 @@ namespace Metasound
 	struct Metasound::TPolymorphicTraits<TYPE>\
 	{\
 		static constexpr bool bIsPolymorphic = true;\
-		static constexpr bool bIsAbstract = IS_ABSTRACT;\
+		static constexpr bool bIsAbstract = IS_ABSTRACT || TIsAbstract<TYPE>::Value;\
 		using BaseType = BASE;\
+		/* TODO: Re-enable once all poly types define CreateNew + GetDataTypeName/GetDataTypeId */\
+		/* static_assert((CHasFactoryFunctionWithSettings<TYPE> && bIsAbstract && bIsPolymorphic) || !bIsAbstract, "Abstract Types Must Define a Factory Function 'CreateNew'"); */\
+		/* static_assert(CHasPolymorphicTypeFunctions<TYPE>); */\
 	};
 
 #define REGISTER_METASOUND_POLY_TYPE(T) static Metasound::TPolyRegistrar<T> UE_JOIN(GPolyReg,__COUNTER__);
