@@ -12696,7 +12696,7 @@ bool URigVMController::PromotePinToVariable(const FString& InPinPath, bool bCrea
 		return false;
 	}
 
-	const bool bSuccess = PromotePinToVariable(Pin, bCreateVariableNode, InNodePosition, bSetupUndoRedo);
+	const bool bSuccess = PromotePinToVariable(Pin, false, bCreateVariableNode, InNodePosition, bSetupUndoRedo);
 	if (bSuccess && bPrintPythonCommand)
 	{
 		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
@@ -12712,7 +12712,45 @@ bool URigVMController::PromotePinToVariable(const FString& InPinPath, bool bCrea
 	return bSuccess;
 }
 
-bool URigVMController::PromotePinToVariable(URigVMPin* InPin, bool bCreateVariableNode, const FVector2D& InNodePosition, bool bSetupUndoRedo)
+bool URigVMController::PromotePinToLocalVariable(const FString& InPinPath, bool bCreateVariableNode, const FVector2D& InNodePosition, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	URigVMPin* Pin = Graph->FindPin(InPinPath);
+	if (Pin == nullptr)
+	{
+		ReportErrorf(TEXT("Cannot find pin '%s'."), *InPinPath);
+		return false;
+	}
+
+	const bool bSuccess = PromotePinToVariable(Pin, true, bCreateVariableNode, InNodePosition, bSetupUndoRedo);
+	if (bSuccess && bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+		
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), 
+			FString::Printf(TEXT("asset.get_controller_by_name('%s').promote_pin_to_local_variable('%s', %s, %s)"),
+			*GraphName,
+			*GetSchema()->GetSanitizedPinPath(InPinPath),
+			(bCreateVariableNode) ? TEXT("True") : TEXT("False"),
+			*RigVMPythonUtils::Vector2DToPythonString(InNodePosition)));
+	}
+	
+	return bSuccess;
+}
+
+bool URigVMController::PromotePinToVariable(URigVMPin* InPin, bool bCreateLocalVariable, bool bCreateVariableNode, const FVector2D& InNodePosition, bool bSetupUndoRedo)
 {
 	if (!bIsTransacting && !IsGraphEditable())
 	{
@@ -12750,16 +12788,25 @@ bool URigVMController::PromotePinToVariable(URigVMPin* InPin, bool bCreateVariab
 	}
 	else
 	{
-		if (!UnitNodeCreatedContext.GetCreateExternalVariableDelegate().IsBound())
-		{
-			return false;
-		}
-
+		FName VariableName;
 		VariableForPin = InPin->ToExternalVariable();
-		FName VariableName = UnitNodeCreatedContext.GetCreateExternalVariableDelegate().Execute(VariableForPin, InPin->GetDefaultValue());
-		if (VariableName.IsNone())
+		if (bCreateLocalVariable)
 		{
-			return false;
+			const FRigVMGraphVariableDescription VariableDescription = AddLocalVariable(VariableForPin.GetName(),VariableForPin.GetExtendedCPPType().ToString(), VariableForPin.GetCPPTypeObject(), InPin->GetDefaultValue());
+			VariableName = VariableDescription.Name;
+		}
+		else
+		{
+			if (!UnitNodeCreatedContext.GetCreateExternalVariableDelegate().IsBound())
+			{
+				return false;
+			}
+
+			VariableName = UnitNodeCreatedContext.GetCreateExternalVariableDelegate().Execute(VariableForPin, InPin->GetDefaultValue());
+			if (VariableName.IsNone())
+			{
+				return false;
+			}
 		}
 
 		VariableForPin = GetVariableByName(VariableName);

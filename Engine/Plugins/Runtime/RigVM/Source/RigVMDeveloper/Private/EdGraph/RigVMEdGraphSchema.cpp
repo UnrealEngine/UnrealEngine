@@ -342,101 +342,24 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToVariable::PerformAction(UEdGrap
 		bLocalVariable ?
 		LOCTEXT("GraphEd_PromoteToLocalVariable", "Promote Pin To Local Variable") :
 		LOCTEXT("GraphEd_PromoteToVariable", "Promote Pin To Variable"));
+	
 
+	bool bSuccess = false;
 	if(bLocalVariable)
 	{
-		const FRigVMGraphVariableDescription VariableDescription = Controller->AddLocalVariable(
-			*ModelPin->GetPinPath(),
-			ModelPin->GetCPPType(),
-			ModelPin->GetCPPTypeObject(),
-			ModelPin->GetDefaultValue(),
-			true,
-			true
-		);
-
-		VariableName = VariableDescription.Name;
+		bSuccess = Controller->PromotePinToLocalVariable(ModelPin->GetPinPath(), true, FDeprecateSlateVector2D(Location), true, true);
 	}
 	else
 	{
-		Blueprint->GetObject()->Modify();
-
-		FString DefaultValue = ModelPin->GetDefaultValue();
-		if(!DefaultValue.IsEmpty())
-		{
-			if(UScriptStruct* ScriptStruct = Cast<UScriptStruct>(ModelPin->GetCPPTypeObject()))
-			{
-				if(ScriptStruct == TBaseStructure<FVector2D>::Get())
-				{
-					FVector2D Value = FVector2D::ZeroVector;
-					ScriptStruct->ImportText(*DefaultValue, &Value, nullptr, PPF_None, nullptr, FString());
-					DefaultValue = Value.ToString();
-				}
-				if(ScriptStruct == TBaseStructure<FVector>::Get())
-				{
-					FVector Value = FVector::ZeroVector;
-					ScriptStruct->ImportText(*DefaultValue, &Value, nullptr, PPF_None, nullptr, FString());
-					DefaultValue = Value.ToString();
-				}
-				if(ScriptStruct == TBaseStructure<FQuat>::Get())
-				{
-					FQuat Value = FQuat::Identity;
-					ScriptStruct->ImportText(*DefaultValue, &Value, nullptr, PPF_None, nullptr, FString());
-					DefaultValue = Value.ToString();
-				}
-				if(ScriptStruct == TBaseStructure<FRotator>::Get())
-				{
-					FRotator Value = FRotator::ZeroRotator;
-					ScriptStruct->ImportText(*DefaultValue, &Value, nullptr, PPF_None, nullptr, FString());
-					DefaultValue = Value.ToString();
-				}
-				if(ScriptStruct == TBaseStructure<FTransform>::Get())
-				{
-					FTransform Value = FTransform::Identity;
-					ScriptStruct->ImportText(*DefaultValue, &Value, nullptr, PPF_None, nullptr, FString());
-					DefaultValue = Value.ToString();
-				}
-			}
-		}
-
-		FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(
-			FGuid::NewGuid(),
-			FromPin->GetFName(),
-			ModelPin->GetCPPType(),
-			ModelPin->GetCPPTypeObject(),
-			false,
-			false);
-		
-		VariableName = Blueprint->AddHostMemberVariableFromExternal(
-			ExternalVariable,
-			DefaultValue
-		);
+		bSuccess = Controller->PromotePinToVariable(ModelPin->GetPinPath(), true, FDeprecateSlateVector2D(Location), true, true);
 	}
 
-	if(!VariableName.IsNone())
+	if(bSuccess)
 	{
-		const URigVMNode* ModelNode = Controller->AddVariableNode(
-			VariableName,
-			ModelPin->GetCPPType(),
-			ModelPin->GetCPPTypeObject(),
-			FromPin->Direction == EGPD_Input,
-			ModelPin->GetDefaultValue(),
-			FDeprecateSlateVector2D(Location),
-			FString(),
-			true,
-			true
-		);
-
-		if(ModelNode)
+		TArray<URigVMPin*> SourcePins = ModelPin->GetLinkedSourcePins();
+		if (!SourcePins.IsEmpty())
 		{
-			if(FromPin->Direction == EGPD_Input)
-			{
-				Controller->AddLink(ModelNode->FindPin(TEXT("Value")), ModelPin, true);
-			}
-			else
-			{
-				Controller->AddLink(ModelPin, ModelNode->FindPin(TEXT("Value")), true);
-			}
-			return RigGraph->FindNodeForModelNodeName(ModelNode->GetFName());
+			return RigGraph->FindNodeForModelNodeName(SourcePins[0]->GetNode()->GetFName());
 		}
 	}
 	
