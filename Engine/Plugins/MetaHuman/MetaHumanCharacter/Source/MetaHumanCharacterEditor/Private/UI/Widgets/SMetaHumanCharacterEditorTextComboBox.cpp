@@ -28,7 +28,7 @@ void SMetaHumanCharacterEditorTextComboBox::Construct(const SMetaHumanCharacterE
 		];
 }
 
-void SMetaHumanCharacterEditorTextComboBox::SetSelectedItem(const int8 InIdx)
+void SMetaHumanCharacterEditorTextComboBox::SetSelectedItem(const int32 InIdx)
 {
 	if (ComboBox.IsValid() && InIdx >= 0 && InIdx < ComboBoxOptions.Num())
 	{

@@ -11,7 +11,7 @@ class SMetaHumanCharacterEditorTextComboBox : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, int32)
-	DECLARE_DELEGATE_OneParam(FOnSelectionChangedItem, FString)
+	DECLARE_DELEGATE_OneParam(FOnSelectionChangedItem, const FString&)
 
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorTextComboBox) {}
 
@@ -29,7 +29,7 @@ public:
 	/** Constructs the widget. */
 	void Construct(const typename SMetaHumanCharacterEditorTextComboBox::FArguments& InArgs, const TArray<TSharedPtr<FString>>& InComboBoxOptions, const TSharedPtr<FString>& InInitiallySelectedItem);
 
-	void SetSelectedItem(const int8 InIdx);
+	void SetSelectedItem(const int32 InIdx);
 
 	void SetOptions(const TArray<TSharedPtr<FString>>& InComboBoxOptions);
 

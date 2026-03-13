@@ -238,6 +238,7 @@ DECLARE_DELEGATE_OneParam(FOnStudioBackgroundColorChanged, const FLinearColor& I
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAsyncMeshConformIteration, const FMetaHumanRigEvaluatedState& /*BodyVerticesAndNormals*/, const FMetaHumanRigEvaluatedState& /*FaceVerticesAndNormals*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnAsyncMeshConformCompleted, bool bSuccess);
 DECLARE_DELEGATE_TwoParams(FOnCameraFocusRequested, UMetaHumanCharacter* /*Character*/, EMetaHumanCharacterCameraFrame /*FrameToFocus*/);
+DECLARE_DELEGATE_OneParam(FOnViewportToolbarRenderingQualityProfileChange, int32);
 
 /**
  * Helper struct used to hold a data needed for each character being edited
@@ -389,6 +390,9 @@ struct FMetaHumanCharacterEditorData
 
 	//Delegate used for focusing camera on MH Character
 	FOnCameraFocusRequested CameraFocusRequestedDelegate;
+
+	// Delegate used for rendering quality update from viewport toolbar.
+	FOnViewportToolbarRenderingQualityProfileChange OnViewportToolbarRenderingQualityProfileChange;
 };
 
 /** 
@@ -1968,6 +1972,8 @@ public:
 
 	FOnCameraFocusRequested& OnCameraFocusRequested(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
+	FOnViewportToolbarRenderingQualityProfileChange& OnViewportToolbarRenderingQualityProfileChange(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
 	/*
 	* !!!!DEPRECATED!!!!
 	* USE NotifyLightingEnvironmentChanged
@@ -2014,4 +2020,10 @@ public:
 	 * Updates character actor groom components to always use cards instead of strands.
 	 */
 	void UpdateAlwaysUseHairCardsOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool bInAlwaysUseHairCards);
+
+
+	/**
+	 * Used for rendering quality profile update from viewport toolbar, signals an update to editor toolkit
+	*/
+	void NotifyViewportToolbarRenderingQualityProfileChange(TNotNull<UMetaHumanCharacter*> InCharacter, const int32 InIndex) const;
 };
