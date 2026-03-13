@@ -1353,14 +1353,14 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsTraces(
 	ERDGPassFlags ComputePassFlags)
 {
 	FRDGBufferRef CompactedTraceTexelData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), SampleBufferSize.X * SampleBufferSize.Y),
-		TEXT("MegaLightsParameters.CompactedTraceTexelData"));
+		MEGALIGHTS_RESOURCE_NAME("CompactedTraceTexelData"));
 
 	FRDGBufferRef CompactedTraceTexelAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1),
-		TEXT("MegaLightsParameters.CompactedTraceTexelAllocator"));
+		MEGALIGHTS_RESOURCE_NAME("CompactedTraceTexelAllocator"));
 
 	FRDGBufferRef CompactedTraceTexelIndirectArgs = GraphBuilder.CreateBuffer(
 		FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>((int32)ECompactedTraceIndirectArgs::MAX),
-		TEXT("MegaLights.CompactedTraceTexelIndirectArgs"));
+		MEGALIGHTS_RESOURCE_NAME("CompactedTraceTexelIndirectArgs"));
 
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(CompactedTraceTexelAllocator, PF_R32_UINT), 0, ComputePassFlags);
 
@@ -1430,10 +1430,10 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsVolumeTraces(
 	ERDGPassFlags ComputePassFlags)
 {
 	FRDGBufferRef CompactedTraceTexelData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), VolumeSampleBufferSize.X * VolumeSampleBufferSize.Y * VolumeSampleBufferSize.Z),
-		TEXT("MegaLightsParameters.CompactedVolumeTraceTexelData"));
+		TEXT("MegaLights.CompactedVolumeTraceTexelData"));
 
 	FRDGBufferRef CompactedTraceTexelAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1),
-		TEXT("MegaLightsParameters.CompactedVolumeTraceTexelAllocator"));
+		TEXT("MegaLights.CompactedVolumeTraceTexelAllocator"));
 
 	FRDGBufferRef CompactedTraceTexelIndirectArgs = GraphBuilder.CreateBuffer(
 		FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>((int32)ECompactedTraceIndirectArgs::MAX),
@@ -2174,7 +2174,7 @@ void MegaLights::RayTraceLightSamples(
 
 		FRDGBufferRef NullIndirectArgs = GraphBuilder.CreateBuffer(
 			FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>((int32)ECompactedTraceIndirectArgs::MAX),
-			TEXT("MegaLights.NullIndirectArgs"));
+			MEGALIGHTS_RESOURCE_NAME("NullIndirectArgs"));
 
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(NullIndirectArgs, PF_R32_UINT), 0, ComputePassFlags);
 

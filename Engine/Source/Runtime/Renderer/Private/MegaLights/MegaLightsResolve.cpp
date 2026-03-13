@@ -675,7 +675,7 @@ void FMegaLightsViewContext::InitVolumeVisibleLightHash(ERDGPassFlags ComputePas
 {
 	if (bVolumeEnabled && bVolumeGuideByHistory)
 	{
-		VolumeVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeVisibleLightHashBufferSize), TEXT("MegaLights.Volume.VisibleLightHash"));
+		VolumeVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeVisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("Volume.VisibleLightHash"));
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VolumeVisibleLightHash), 0, ComputePassFlags);
 	}
 
@@ -683,7 +683,7 @@ void FMegaLightsViewContext::InitVolumeVisibleLightHash(ERDGPassFlags ComputePas
 	{
 		for (uint32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
 		{
-			TranslucencyVolumeVisibleLightHash[CascadeIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TranslucencyVolumeVisibleLightHashBufferSize), TEXT("MegaLights.TranslucencyVolume.VisibleLightHash"));
+			TranslucencyVolumeVisibleLightHash[CascadeIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TranslucencyVolumeVisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("TranslucencyVolume.VisibleLightHash"));
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(TranslucencyVolumeVisibleLightHash[CascadeIndex]), 0, ComputePassFlags);
 		}
 	}
@@ -754,7 +754,7 @@ void FMegaLightsViewContext::FilterVolumeVisibleLightHash(ERDGPassFlags ComputeP
 {
 	if (bVolumeEnabled && bVolumeGuideByHistory && CVarMegaLightsVolumeGuideByHistoryFilter.GetValueOnRenderThread())
 	{
-		FRDGBufferRef VolumeFilteredVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeVisibleLightHashBufferSize), TEXT("MegaLights.Volume.FilteredVisibleLightHash"));
+		FRDGBufferRef VolumeFilteredVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeVisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("Volume.FilteredVisibleLightHash"));
 
 		FVolumeFilterVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeFilterVisibleLightHashCS::FParameters>();
 		PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(VolumeFilteredVisibleLightHash);
@@ -783,7 +783,7 @@ void FMegaLightsViewContext::FilterVolumeVisibleLightHash(ERDGPassFlags ComputeP
 	{
 		for (uint32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
 		{
-			FRDGBufferRef TranslucencyVolumeFilteredVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TranslucencyVolumeVisibleLightHashBufferSize), TEXT("MegaLights.TranslucencyVolume.FilteredVisibleLightHash"));
+			FRDGBufferRef TranslucencyVolumeFilteredVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TranslucencyVolumeVisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("TranslucencyVolume.FilteredVisibleLightHash"));
 
 			FVolumeFilterVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeFilterVisibleLightHashCS::FParameters>();
 			PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(TranslucencyVolumeFilteredVisibleLightHash);
@@ -820,7 +820,7 @@ FMegaLightsVolume FMegaLightsViewContext::ShadeVolumeLightSamples(uint32 Shading
 		{
 			VolumeResolvedLighting = GraphBuilder.CreateTexture(
 				FRDGTextureDesc::Create3D(VolumetricFogParamaters.ResourceGridSizeInt, AccumulatedRGBLightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),
-				TEXT("MegaLights.Volume.ResolvedLighting"));
+				MEGALIGHTS_RESOURCE_NAME("Volume.ResolvedLighting"));
 		}
 
 		FVolumeShadeLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeShadeLightSamplesCS::FParameters>();
@@ -870,10 +870,10 @@ FMegaLightsVolume FMegaLightsViewContext::ShadeVolumeLightSamples(uint32 Shading
 			{
 				TranslucencyVolumeResolvedLightingAmbient[CascadeIndex] = GraphBuilder.CreateTexture(
 					FRDGTextureDesc::Create3D(TranslucencyVolumeBufferSize, AccumulatedRGBALightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),
-					TEXT("MegaLights.TranslucencyVolume.ResolvedLightingAmbient"));
+					MEGALIGHTS_RESOURCE_NAME("TranslucencyVolume.ResolvedLightingAmbient"));
 				TranslucencyVolumeResolvedLightingDirectional[CascadeIndex] = GraphBuilder.CreateTexture(
 					FRDGTextureDesc::Create3D(TranslucencyVolumeBufferSize, AccumulatedRGBALightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),
-					TEXT("MegaLights.TranslucencyVolume.ResolvedLightingDirectional"));
+					MEGALIGHTS_RESOURCE_NAME("TranslucencyVolume.ResolvedLightingDirectional"));
 			}
 
 			const FViewInfo::FTranslucencyVolumeMarkData& VolumeMarkData = View.TranslucencyVolumeMarkData[CascadeIndex];
@@ -952,7 +952,7 @@ void FMegaLightsViewContext::Resolve(
 	{
 		HairTransmittanceMaskTexture = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(DonwnsampledSampleBufferSize, PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("MegaLights.HairTransmittance"));
+			MEGALIGHTS_RESOURCE_NAME("HairTransmittance"));
 
 		FMegaLightHairTransmittanceCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMegaLightHairTransmittanceCS::FParameters>();
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
@@ -985,30 +985,30 @@ void FMegaLightsViewContext::Resolve(
 	{
 		ResolvedDiffuseLighting = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, AccumulatedRGBLightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("MegaLights.ResolvedDiffuseLighting"));
+			MEGALIGHTS_RESOURCE_NAME("ResolvedDiffuseLighting"));
 
 		ResolvedSpecularLighting = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, AccumulatedRGBLightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("MegaLights.ResolvedSpecularLighting"));
+			MEGALIGHTS_RESOURCE_NAME("ResolvedSpecularLighting"));
 
 		if (bReferenceMode)
 		{
 			TempDiffuseSnapshot = GraphBuilder.CreateTexture(
 				FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, AccumulatedRGBLightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable),
-				TEXT("MegaLights.Reference.DiffuseSnapshot"));
+				MEGALIGHTS_RESOURCE_NAME("Reference.DiffuseSnapshot"));
 
 			TempSpecularSnapshot = GraphBuilder.CreateTexture(
 				FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, AccumulatedRGBLightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable),
-				TEXT("MegaLights.Reference.SpecularSnapshot"));
+				MEGALIGHTS_RESOURCE_NAME("Reference.SpecularSnapshot"));
 		}
 
 		ShadingConfidence = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, AccumulatedConfidenceDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("MegaLights.ShadingConfidence"));
+			MEGALIGHTS_RESOURCE_NAME("ShadingConfidence"));
 	}
 
-	VisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightHashBufferSize), TEXT("MegaLights.VisibleLightHash"));
-	VisibleLightMaskHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightHashBufferSize), TEXT("MegaLights.VisibleLightMaskHash"));
+	VisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("VisibleLightHash"));
+	VisibleLightMaskHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("VisibleLightMaskHash"));
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VisibleLightHash), 0, ComputePassFlags);
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VisibleLightMaskHash), 0, ComputePassFlags);
 
@@ -1176,8 +1176,8 @@ void FMegaLightsViewContext::Resolve(
 
 	if (bGuideByHistory && CVarMegaLightsGuideByHistoryFilter.GetValueOnRenderThread())
 	{
-		FRDGBufferRef FilteredVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightHashBufferSize), TEXT("MegaLights.FilteredVisibleLightHash"));
-		FRDGBufferRef FilteredVisibleLightMaskHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightHashBufferSize), TEXT("MegaLights.FilteredVisibleLightMaskHash"));
+		FRDGBufferRef FilteredVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("FilteredVisibleLightHash"));
+		FRDGBufferRef FilteredVisibleLightMaskHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("FilteredVisibleLightMaskHash"));
 
 		FFilterVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FFilterVisibleLightHashCS::FParameters>();
 		PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(FilteredVisibleLightHash);

@@ -1376,19 +1376,19 @@ void FMegaLightsViewContext::SetupStageOne(
 
 	DownsampledSceneDepth = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("MegaLights.DownsampledSceneDepth"));
+			MEGALIGHTS_RESOURCE_NAME("DownsampledSceneDepth"));
 
 	DownsampledSceneWorldNormal = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("MegaLights.DownsampledSceneWorldNormal"));
+			MEGALIGHTS_RESOURCE_NAME("DownsampledSceneWorldNormal"));
 
 	LightSamples = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(DonwnsampledSampleBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("MegaLights.LightSamples"));
+			MEGALIGHTS_RESOURCE_NAME("LightSamples"));
 
 	LightSampleRays = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(DonwnsampledSampleBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("MegaLights.LightSampleRays"));
+			MEGALIGHTS_RESOURCE_NAME("LightSampleRays"));
 
 	bSpatial  = MegaLights::SupportsSpatialFilter(InputType) && MegaLights::UseSpatialFilter();
 	bTemporal = MegaLights::UseTemporalFilter();
@@ -1762,7 +1762,7 @@ void FMegaLightsViewContext::SetupStageTwo(
 	{
 		LightSamplingCostEstimate = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R16F, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("MegaLights.LightComplexity.LightSamplingCostEstimate"));
+			MEGALIGHTS_RESOURCE_NAME("LightComplexity.LightSamplingCostEstimate"));
 	}
 
 	const FFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBufferParameters = GetFrontLayerTranslucencyGBufferParameters(FrontLayerTranslucencyData ? *FrontLayerTranslucencyData : FFrontLayerTranslucencyData());
@@ -1795,8 +1795,8 @@ void FMegaLightsViewContext::SetupStageTwo(
 	const int32 TileDataStride = MegaLightsParameters.TileDataStride;
 	const int32 DownsampledTileDataStride = MegaLightsParameters.DownsampledTileDataStride;
 
-	TileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileTypeCount), TEXT("MegaLights.TileAllocator"));
-	TileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileDataStride * TileTypeCount), TEXT("MegaLights.TileData"));
+	TileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileTypeCount), MEGALIGHTS_RESOURCE_NAME("TileAllocator"));
+	TileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileDataStride * TileTypeCount), MEGALIGHTS_RESOURCE_NAME("TileData"));
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(TileAllocator), 0, ComputePassFlags);
 
 	DownsampledTileAllocator = TileAllocator;
@@ -1804,8 +1804,8 @@ void FMegaLightsViewContext::SetupStageTwo(
 
 	if (DownsampleFactor.X != 1)
 	{
-		DownsampledTileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileTypeCount), TEXT("MegaLights.DownsampledTileAllocator"));
-		DownsampledTileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), DownsampledTileDataStride * TileTypeCount), TEXT("MegaLights.DownsampledTileData"));
+		DownsampledTileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileTypeCount), MEGALIGHTS_RESOURCE_NAME("DownsampledTileAllocator"));
+		DownsampledTileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), DownsampledTileDataStride * TileTypeCount), MEGALIGHTS_RESOURCE_NAME("DownsampledTileData"));
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DownsampledTileAllocator), 0, ComputePassFlags);
 	}
 
@@ -1906,8 +1906,8 @@ void FMegaLightsViewContext::SetupStageTwo(
 		}
 	}
 
-	TileIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(TileTypeCount), TEXT("MegaLights.TileIndirectArgs"));
-	DownsampledTileIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(TileTypeCount), TEXT("MegaLights.DownsampledTileIndirectArgs"));
+	TileIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(TileTypeCount), MEGALIGHTS_RESOURCE_NAME("TileIndirectArgs"));
+	DownsampledTileIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(TileTypeCount), MEGALIGHTS_RESOURCE_NAME("DownsampledTileIndirectArgs"));
 
 	// Setup indirect args for classified tiles
 	{
@@ -2426,7 +2426,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
 		ViewContextFrontLayerTranslucency.GenerateSamples(nullptr, /* ShadingPassIndex */ 0, ComputePassFlags);
 
 		View.FrontLayerTranslucency.bDirectLightingEnabled = true;
-		View.FrontLayerTranslucency.DirectLighting = GraphBuilder.CreateTexture(ViewContextFrontLayerTranslucency.GetFrontLayerTranslucencyTextureDesc(), TEXT("MegaLightsFrontLayerTranslucency"));
+		View.FrontLayerTranslucency.DirectLighting = GraphBuilder.CreateTexture(ViewContextFrontLayerTranslucency.GetFrontLayerTranslucencyTextureDesc(), TEXT("MegaLights.FrontLayerTranslucency"));
 
 		RenderMegaLightsViewContext(
 			GraphBuilder,

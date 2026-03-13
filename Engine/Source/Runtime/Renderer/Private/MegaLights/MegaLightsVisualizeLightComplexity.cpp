@@ -655,7 +655,7 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses(ERDGPassFlags Compute
 					const uint32 BufferSizeInBytes = (GlobalFrozenDataDwords + LightFrozenDataDwords * MaxNumLightsToSort) * sizeof(uint32);
 					FrozenLightDataBufferOut = GraphBuilder.CreateBuffer(
 						FRDGBufferDesc::CreateByteAddressDesc(BufferSizeInBytes),
-						TEXT("MegaLights.LightComplexity.FrozenLightData"));
+						MEGALIGHTS_RESOURCE_NAME("LightComplexity.FrozenLightData"));
 					bOutputFrozenLightData = true;
 				}
 			}
@@ -686,7 +686,7 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses(ERDGPassFlags Compute
 
 		FRDGBufferRef GeneralPurposeFeedbackBuffer = GraphBuilder.CreateBuffer(
 			FRDGBufferDesc::CreateByteAddressDesc(MegaLightsLightComplexity::GeneralPurposeFeedbackDwords * sizeof(uint32)),
-			TEXT("MegaLights.LightComplexity.GeneralPurposeFeedback"));
+			MEGALIGHTS_RESOURCE_NAME("LightComplexity.GeneralPurposeFeedback"));
 
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(GeneralPurposeFeedbackBuffer), 0);
 
@@ -698,29 +698,29 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses(ERDGPassFlags Compute
 
 			SortedLightInfoBuffer = GraphBuilder.CreateBuffer(
 				FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), BufferSizeInDwords),
-				TEXT("MegaLights.LightComplexity.SortedLightInfo"));
+				MEGALIGHTS_RESOURCE_NAME("LightComplexity.SortedLightInfo"));
 		}
 
 		if (!GeneralPurposeStateBuffer)
 		{
 			GeneralPurposeStateBuffer = GraphBuilder.CreateBuffer(
 				FRDGBufferDesc::CreateByteAddressDesc(MegaLightsLightComplexity::GeneralPurposeStateDwords * sizeof(uint32)),
-				TEXT("MegaLights.LightComplexity.GeneralPurposeState"));
+				MEGALIGHTS_RESOURCE_NAME("LightComplexity.GeneralPurposeState"));
 
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(GeneralPurposeStateBuffer), 0);
 		}
 
 		if (!FrozenLightDataBufferIn)
 		{
-			FrozenLightDataBufferIn = CreateByteAddressBuffer(GraphBuilder, TEXT("MegaLights.LightComplexity.DummyFrozenLightDataIn"), TArray<uint32>({ 0 }));
+			FrozenLightDataBufferIn = CreateByteAddressBuffer(GraphBuilder, MEGALIGHTS_RESOURCE_NAME("LightComplexity.DummyFrozenLightDataIn"), TArray<uint32>({ 0 }));
 		}
 		if (!FrozenLightDataBufferOut)
 		{
-			FrozenLightDataBufferOut = CreateByteAddressBuffer(GraphBuilder, TEXT("MegaLights.LightComplexity.DummyFrozenLightDataOut"), TArray<uint32>({ 0 }));
+			FrozenLightDataBufferOut = CreateByteAddressBuffer(GraphBuilder, MEGALIGHTS_RESOURCE_NAME("LightComplexity.DummyFrozenLightDataOut"), TArray<uint32>({ 0 }));
 		}
 		if (!SortedLightInfoBuffer)
 		{
-			SortedLightInfoBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("MegaLights.LightComplexity.DummySortedLightInfo"), TArray<uint32>({ 0 }));
+			SortedLightInfoBuffer = CreateStructuredBuffer(GraphBuilder, MEGALIGHTS_RESOURCE_NAME("LightComplexity.DummySortedLightInfo"), TArray<uint32>({ 0 }));
 		}
 
 		if (!bUseFrozenLightData && bAnyLightInView)
@@ -777,7 +777,7 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses(ERDGPassFlags Compute
 		}
 
 		const uint32 MaxNumLightsToDisplay = FMath::Max(CVarMegaLightsVisualizeLightComplexityMaxLightsToDisplay.GetValueOnRenderThread(), 0);
-		FRDGBufferRef SelectedLightIndexBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("MegaLights.LightComplexity.SelectedLightIndexBuffer"), TArray<uint32>({ 0 }));
+		FRDGBufferRef SelectedLightIndexBuffer = CreateStructuredBuffer(GraphBuilder, MEGALIGHTS_RESOURCE_NAME("LightComplexity.SelectedLightIndexBuffer"), TArray<uint32>({ 0 }));
 
 		if (bUseFrozenLightData || bAnyLightInView)
 		{

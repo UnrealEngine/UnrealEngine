@@ -10,6 +10,20 @@
 #include "StochasticLighting/StochasticLighting.h"
 #include "Lumen/LumenHardwareRayTracingCommon.h"
 
+#if UE_BUILD_SHIPPING
+#define MEGALIGHTS_RESOURCE_NAME(BaseName) TEXT("MegaLights." BaseName)
+#else
+#define MEGALIGHTS_RESOURCE_NAME(BaseName) \
+    ([](EMegaLightsInput InType) -> const TCHAR* { \
+        switch (InType) { \
+        case EMegaLightsInput::GBuffer:                return TEXT("MegaLights." BaseName); \
+        case EMegaLightsInput::HairStrands:            return TEXT("MegaLights.HairStrands." BaseName); \
+        case EMegaLightsInput::FrontLayerTranslucency: return TEXT("MegaLights.FrontLayerTranslucency." BaseName); \
+        default: checkNoEntry();                       return TEXT("MegaLights." BaseName); \
+        } \
+    })(InputType)
+#endif
+
 BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FHairStrandsViewUniformParameters, HairStrands)
