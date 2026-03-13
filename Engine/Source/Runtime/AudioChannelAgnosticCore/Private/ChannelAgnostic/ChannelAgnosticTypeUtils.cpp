@@ -56,4 +56,14 @@ namespace Audio
 		Audio::Interleave(In.Buffer.GetView(), In.NumChannels(), Out);
 	}
 
+	TSharedPtr<const FDiscreteChannelTypeFamily> FChannelAgnosticUtils::FindDiscreteFormatFromNumChannels(const int32 InNumChannels)
+	{
+		const TOptional<uint32> Mask = FindChannelMaskFromAudioMixerNumChannels(InNumChannels);
+		if (!Mask.IsSet())
+		{
+			return {};
+		}
+		return GetChannelRegistry().FindDiscreteChannelFromBitMask(*Mask);
+	}
+
 }
