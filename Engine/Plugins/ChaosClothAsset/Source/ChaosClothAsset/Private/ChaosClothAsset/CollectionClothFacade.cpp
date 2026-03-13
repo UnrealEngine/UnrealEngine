@@ -1668,7 +1668,6 @@ namespace UE::Chaos::ClothAsset
 	void FCollectionClothFacade::SetDefaults()
 	{
 		GetClothCollection()->SetNumElements(1, ClothCollectionGroup::Lods);
-		SetCopyAllUserAttributesToSimModel(false);
 
 		if (IsValid(EClothCollectionExtendedSchemas::Solvers))
 		{

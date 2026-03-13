@@ -930,6 +930,31 @@ TConstArrayView<int32> FClothingSimulationCloth::GetFaceIntMapByProperty(const F
 	return GetFaceIntMapByName(Solver, PropertyString);
 }
 
+TSet<FString> FClothingSimulationCloth::GetAllVertexSetNames() const
+{
+	TSet<FString> Names;
+	for (const TUniquePtr<FLODData>& Data : LODData)
+	{
+		TSet<FString> LODNames;
+		Data->VertexSets.GetKeys(LODNames);
+		Names.Append(MoveTemp(LODNames));
+	}
+	return Names;
+}
+
+const TSet<int32>* FClothingSimulationCloth::GetVertexSetByName(const FClothingSimulationSolver* Solver, const FString& Name) const
+{
+	const int32 LODIndex = LODIndices.FindChecked(Solver);
+	return LODData.IsValidIndex(LODIndex) ? LODData[LODIndex]->VertexSets.FindRef(Name) : nullptr;
+}
+
+const TSet<int32>* FClothingSimulationCloth::GetVertexSetByProperty(const FClothingSimulationSolver* Solver, const FName& Property) const
+{
+	check(Config);
+	const FString PropertyString = Config->GetProperties(GetLODIndex(Solver)).GetStringValue(Property);
+	return GetVertexSetByName(Solver, PropertyString);
+}
+
 const TArray<TConstArrayView<TTuple<int32, int32, float>>>& FClothingSimulationCloth::GetTethers(const FClothingSimulationSolver* Solver) const
 {
 	const int32 LODIndex = LODIndices.FindChecked(Solver);

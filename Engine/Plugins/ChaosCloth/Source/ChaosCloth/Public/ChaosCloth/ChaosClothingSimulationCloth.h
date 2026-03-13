@@ -135,6 +135,11 @@ namespace Chaos
 		{
 			return GetFaceIntMapByProperty(Solver, FName(Property));
 		}
+		CHAOSCLOTH_API TSet<FString> GetAllVertexSetNames() const;
+		// Return the vertex set of the specified name if available on the current LOD.
+		CHAOSCLOTH_API const TSet<int32>* GetVertexSetByName(const FClothingSimulationSolver* Solver, const FString& Name) const;
+		// Return the vertex set  of the specified property name if it exists and is available on the current LOD.
+		CHAOSCLOTH_API const TSet<int32>* GetVertexSetByProperty(const FClothingSimulationSolver* Solver, const FName& Property) const;
 		CHAOSCLOTH_API FString GetPropertyString(const FClothingSimulationSolver* Solver, const FName& Name) const;
 		// Return the current LOD tethers.
 		CHAOSCLOTH_API const TArray<TConstArrayView<TTuple<int32, int32, float>>>& GetTethers(const FClothingSimulationSolver* Solver) const;

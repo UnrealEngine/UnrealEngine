@@ -92,39 +92,68 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 		// Editor only debug draw function
-		void DebugDrawPhysMeshShaded(FPrimitiveDrawInterface* PDI) const { Visualization.DrawPhysMeshShaded(PDI); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawPhysMeshShaded(FPrimitiveDrawInterface* PDI) const { Visualization.DrawPhysMeshShaded(FClothVisualizationNoGC::FDrawContext(PDI)); }
 #endif  // #if WITH_EDITOR
 
 #if CHAOS_DEBUG_DRAW
 		// Editor & runtime debug draw functions
-		void DebugDrawParticleIndices(FCanvas* Canvas = nullptr, const FSceneView* SceneView = nullptr) const { Visualization.DrawParticleIndices(Canvas, SceneView); }
-		void DebugDrawElementIndices(FCanvas* Canvas = nullptr, const FSceneView* SceneView = nullptr) const { Visualization.DrawElementIndices(Canvas, SceneView); }
-		void DebugDrawMaxDistanceValues(FCanvas* Canvas = nullptr, const FSceneView* SceneView = nullptr) const { Visualization.DrawMaxDistanceValues(Canvas, SceneView); }
-		void DebugDrawLocalSpaceBoneNames(FCanvas* Canvas = nullptr, const FSceneView* SceneView = nullptr) const { Visualization.DrawLocalSpaceBoneNames(Canvas, SceneView); }
-		void DebugDrawPhysMeshWired(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawPhysMeshWired(PDI); }
-		void DebugDrawAnimMeshWired(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawAnimMeshWired(PDI); }
-		void DebugDrawAnimNormals(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawAnimNormals(PDI); }
-		void DebugDrawAnimVelocities(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawAnimVelocities(PDI); }
-		void DebugDrawPointNormals(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawPointNormals(PDI); }
-		void DebugDrawPointVelocities(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawPointVelocities(PDI); }
-		void DebugDrawCollision(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawCollision(PDI); }
-		void DebugDrawBackstops(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawBackstops(PDI); }
-		void DebugDrawBackstopDistances(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawBackstopDistances(PDI); }
-		void DebugDrawMaxDistances(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawMaxDistances(PDI); }
-		void DebugDrawAnimDrive(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawAnimDrive(PDI); }
-		void DebugDrawEdgeConstraint(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawEdgeConstraint(PDI); }
-		void DebugDrawBendingConstraint(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawBendingConstraint(PDI); }
-		void DebugDrawLongRangeConstraint(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawLongRangeConstraint(PDI); }
-		void DebugDrawWindAndPressureForces(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawWindAndPressureForces(PDI); }
-		void DebugDrawWindVelocity(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawWindVelocity(PDI); }
-		void DebugDrawLocalSpace(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawLocalSpace(PDI); }
-		void DebugDrawSelfCollision(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawSelfCollision(PDI); }
-		void DebugDrawSelfIntersection(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawSelfIntersection(PDI); }
-		void DebugDrawBounds(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawBounds(PDI); }
-		void DebugDrawGravity(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawGravity(PDI); }
-		void DebugDrawTeleportReset(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawTeleportReset(PDI); }
-		void DebugDrawExtremlyDeformedEdges(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawExtremlyDeformedEdges(PDI); }
-		void DebugDrawVelocityScale(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawVelocityScale(PDI); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawParticleIndices(FCanvas* Canvas = nullptr, const FSceneView* SceneView = nullptr) const { Visualization.DrawParticleIndices(FClothVisualizationNoGC::FDrawTextsContext(Canvas, SceneView)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawElementIndices(FCanvas* Canvas = nullptr, const FSceneView* SceneView = nullptr) const { Visualization.DrawElementIndices(FClothVisualizationNoGC::FDrawTextsContext(Canvas, SceneView)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawMaxDistanceValues(FCanvas* Canvas = nullptr, const FSceneView* SceneView = nullptr) const { Visualization.DrawMaxDistanceValues(FClothVisualizationNoGC::FDrawTextsContext(Canvas, SceneView)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawLocalSpaceBoneNames(FCanvas* Canvas = nullptr, const FSceneView* SceneView = nullptr) const { Visualization.DrawLocalSpaceBoneNames(FClothVisualizationNoGC::FDrawTextsContext(Canvas, SceneView)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawPhysMeshWired(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawPhysMeshWired(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawAnimMeshWired(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawAnimMeshWired(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawAnimNormals(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawAnimNormals(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawAnimVelocities(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawAnimVelocities(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawPointNormals(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawPointNormals(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawPointVelocities(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawPointVelocities(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawCollision(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawCollision(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawBackstops(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawBackstops(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawBackstopDistances(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawBackstopDistances(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawMaxDistances(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawMaxDistances(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawAnimDrive(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawAnimDrive(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawEdgeConstraint(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawEdgeConstraint(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawBendingConstraint(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawBendingConstraint(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawLongRangeConstraint(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawLongRangeConstraint(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawWindAndPressureForces(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawWindAndPressureForces(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawWindVelocity(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawWindVelocity(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawLocalSpace(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawLocalSpace(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawSelfCollision(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawSelfCollision(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawSelfIntersection(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawSelfIntersection(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawBounds(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawBounds(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawGravity(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawGravity(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawTeleportReset(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawTeleportReset(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawExtremlyDeformedEdges(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawExtremlyDeformedEdges(FClothVisualizationNoGC::FDrawContext(PDI)); }
+		UE_DEPRECATED(5.8, "Call debug draw methods directly from the GetClothVisualization() instead.")
+		void DebugDrawVelocityScale(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawVelocityScale(FClothVisualizationNoGC::FDrawContext(PDI)); }
 #endif  // #if CHAOS_DEBUG_DRAW
 
 		/** Return the visualization object for this simulation. */

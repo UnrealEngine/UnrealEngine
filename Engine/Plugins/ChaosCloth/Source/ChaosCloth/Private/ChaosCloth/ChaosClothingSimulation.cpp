@@ -72,6 +72,8 @@ FAutoConsoleVariableRef CVarClothUseLegacyEvolution(TEXT("p.ChaosCloth.UseLegacy
 #if CHAOS_DEBUG_DRAW
 namespace ClothingSimulationCVar
 {
+	TAutoConsoleVariable<int32> DebugDrawSingleVertex       (TEXT("p.ChaosCloth.DebugDrawSingleVertex"        ), -1,    TEXT("Filter Chaos Cloth debug draw to a single vertex. Default = -1 is no filtering."), ECVF_Cheat);
+	TAutoConsoleVariable<FString> DebugDrawFilterSet        (TEXT("p.ChaosCloth.DebugDrawFilterSet"           ), "",    TEXT("Filter Chaos Cloth debug draw to a named sim vertex set. Default ='' is no filtering."), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawLocalSpace          (TEXT("p.ChaosCloth.DebugDrawLocalSpace"          ), false, TEXT("Whether to debug draw the Chaos Cloth local space"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawBounds              (TEXT("p.ChaosCloth.DebugDrawBounds"              ), false, TEXT("Whether to debug draw the Chaos Cloth bounds"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawGravity             (TEXT("p.ChaosCloth.DebugDrawGravity"             ), false, TEXT("Whether to debug draw the Chaos Cloth gravity acceleration vector"), ECVF_Cheat);
@@ -646,31 +648,39 @@ void FClothingSimulation::Simulate_AnyThread(const IClothingSimulationContext* I
 
 	// Debug draw
 #if CHAOS_DEBUG_DRAW
-	if (ClothingSimulationCVar::DebugDrawLocalSpace          .GetValueOnAnyThread()) { DebugDrawLocalSpace          (); }
-	if (ClothingSimulationCVar::DebugDrawBounds              .GetValueOnAnyThread()) { DebugDrawBounds              (); }
-	if (ClothingSimulationCVar::DebugDrawGravity             .GetValueOnAnyThread()) { DebugDrawGravity             (); }
-	if (ClothingSimulationCVar::DebugDrawPhysMeshWired       .GetValueOnAnyThread()) { DebugDrawPhysMeshWired       (); }
-	if (ClothingSimulationCVar::DebugDrawAnimMeshWired       .GetValueOnAnyThread()) { DebugDrawAnimMeshWired       (); }
-	if (ClothingSimulationCVar::DebugDrawPointVelocities     .GetValueOnAnyThread()) { DebugDrawPointVelocities     (); }
-	if (ClothingSimulationCVar::DebugDrawAnimNormals         .GetValueOnAnyThread()) { DebugDrawAnimNormals         (); }
-	if (ClothingSimulationCVar::DebugDrawAnimVelocities      .GetValueOnAnyThread()) { DebugDrawAnimVelocities      (); }
-	if (ClothingSimulationCVar::DebugDrawPointNormals        .GetValueOnAnyThread()) { DebugDrawPointNormals        (); }
-	if (ClothingSimulationCVar::DebugDrawCollision           .GetValueOnAnyThread()) { DebugDrawCollision           (); }
-	if (ClothingSimulationCVar::DebugDrawBackstops           .GetValueOnAnyThread()) { DebugDrawBackstops           (); }
-	if (ClothingSimulationCVar::DebugDrawBackstopDistances   .GetValueOnAnyThread()) { DebugDrawBackstopDistances   (); }
-	if (ClothingSimulationCVar::DebugDrawMaxDistances        .GetValueOnAnyThread()) { DebugDrawMaxDistances        (); }
-	if (ClothingSimulationCVar::DebugDrawMaxDistanceValues   .GetValueOnAnyThread()) { DebugDrawMaxDistanceValues   (); }
-	if (ClothingSimulationCVar::DebugDrawAnimDrive           .GetValueOnAnyThread()) { DebugDrawAnimDrive           (); }
-	if (ClothingSimulationCVar::DebugDrawEdgeConstraint      .GetValueOnAnyThread()) { DebugDrawEdgeConstraint      (); }
-	if (ClothingSimulationCVar::DebugDrawBendingConstraint   .GetValueOnAnyThread()) { DebugDrawBendingConstraint   (); }
-	if (ClothingSimulationCVar::DebugDrawLongRangeConstraint .GetValueOnAnyThread()) { DebugDrawLongRangeConstraint (); }
-	if (ClothingSimulationCVar::DebugDrawWindForces          .GetValueOnAnyThread()) { DebugDrawWindAndPressureForces(); }
-	if (ClothingSimulationCVar::DebugDrawWindVelocity        .GetValueOnAnyThread()) { DebugDrawWindVelocity        (); }
-	if (ClothingSimulationCVar::DebugDrawSelfCollision       .GetValueOnAnyThread()) { DebugDrawSelfCollision       (); }
-	if (ClothingSimulationCVar::DebugDrawSelfIntersection    .GetValueOnAnyThread()) { DebugDrawSelfIntersection    (); }
-	if (ClothingSimulationCVar::DebugDrawTeleportReset       .GetValueOnAnyThread()) { DebugDrawTeleportReset       (); }
-	if (ClothingSimulationCVar::DebugDrawExtremlyDeformedEdges.GetValueOnAnyThread()) { DebugDrawExtremlyDeformedEdges(); }
-	if (ClothingSimulationCVar::DebugDrawVelocityScale.GetValueOnAnyThread()) { DebugDrawVelocityScale(); }
+	FClothVisualizationNoGC::FDrawContext DrawContext;
+	DrawContext.Filter.SingleVertex = ClothingSimulationCVar::DebugDrawSingleVertex.GetValueOnAnyThread();
+	DrawContext.Filter.VertexSet = ClothingSimulationCVar::DebugDrawFilterSet.GetValueOnAnyThread();
+	FClothVisualizationNoGC::FDrawTextsContext DrawTextsContext;
+	DrawTextsContext.Filter = DrawContext.Filter;
+	
+	if (ClothingSimulationCVar::DebugDrawLocalSpace          .GetValueOnAnyThread()) { Visualization.DrawLocalSpace          (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawBounds              .GetValueOnAnyThread()) { Visualization.DrawBounds              (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawGravity             .GetValueOnAnyThread()) { Visualization.DrawGravity             (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawPhysMeshWired       .GetValueOnAnyThread()) { Visualization.DrawPhysMeshWired       (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawAnimMeshWired       .GetValueOnAnyThread()) { Visualization.DrawAnimMeshWired       (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawPointVelocities     .GetValueOnAnyThread()) { Visualization.DrawPointVelocities     (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawAnimNormals         .GetValueOnAnyThread()) { Visualization.DrawAnimNormals         (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawAnimVelocities      .GetValueOnAnyThread()) { Visualization.DrawAnimVelocities      (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawPointNormals        .GetValueOnAnyThread()) { Visualization.DrawPointNormals        (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawCollision           .GetValueOnAnyThread()) { Visualization.DrawCollision           (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawBackstops           .GetValueOnAnyThread()) { Visualization.DrawBackstops           (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawBackstopDistances   .GetValueOnAnyThread()) { Visualization.DrawBackstopDistances   (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawMaxDistances        .GetValueOnAnyThread()) { Visualization.DrawMaxDistances        (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawMaxDistanceValues   .GetValueOnAnyThread()) { Visualization.DrawMaxDistanceValues   (DrawTextsContext); }
+	if (ClothingSimulationCVar::DebugDrawAnimDrive           .GetValueOnAnyThread()) { Visualization.DrawAnimDrive           (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawEdgeConstraint      .GetValueOnAnyThread()) { Visualization.DrawEdgeConstraint      (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawBendingConstraint   .GetValueOnAnyThread()) { Visualization.DrawBendingConstraint   (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawLongRangeConstraint .GetValueOnAnyThread()) { Visualization.DrawLongRangeConstraint (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawWindForces          .GetValueOnAnyThread()) { Visualization.DrawWindAndPressureForces(DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawWindVelocity        .GetValueOnAnyThread()) { Visualization.DrawWindVelocity        (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawSelfCollision       .GetValueOnAnyThread()) { Visualization.DrawSelfCollision       (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawSelfIntersection    .GetValueOnAnyThread()) { Visualization.DrawSelfIntersection    (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawParticleIndices     .GetValueOnAnyThread()) { Visualization.DrawParticleIndices     (DrawTextsContext); }
+	if (ClothingSimulationCVar::DebugDrawElementIndices      .GetValueOnAnyThread()) { Visualization.DrawElementIndices      (DrawTextsContext); }
+	if (ClothingSimulationCVar::DebugDrawTeleportReset       .GetValueOnAnyThread()) { Visualization.DrawTeleportReset       (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawExtremlyDeformedEdges.GetValueOnAnyThread()) { Visualization.DrawExtremlyDeformedEdges(DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawVelocityScale       .GetValueOnAnyThread()) { Visualization.DrawVelocityScale       (DrawContext); }
 #endif  // #if CHAOS_DEBUG_DRAW
 }
 

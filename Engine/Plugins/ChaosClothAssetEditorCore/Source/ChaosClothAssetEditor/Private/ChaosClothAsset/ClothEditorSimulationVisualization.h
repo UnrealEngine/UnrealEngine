@@ -38,51 +38,25 @@ public:
 
 	// WeightMaps 
 	const FString* GetCurrentlySelectedWeightMap() const { return WeightMapSelection.CurrentlySelectedName.Get(); }
-	void ExtendViewportShowMenuWeightMapSelector(FMenuBuilder& MenuBuilder)
-	{
-		ExtendViewportShowMenuNameSelector(MenuBuilder, WeightMapSelection);
-	}
+	void ExtendViewportShowMenuWeightMapSelector(FMenuBuilder& MenuBuilder);
 	// Morph Targets
 	const FString* GetCurrentlySelectedMorphTarget() const { return MorphTargetSelection.CurrentlySelectedName.Get(); }
-	void ExtendViewportShowMenuMorphTargetSelector(FMenuBuilder& MenuBuilder)
-	{
-		ExtendViewportShowMenuNameSelector(MenuBuilder, MorphTargetSelection);
-	}
+	void ExtendViewportShowMenuMorphTargetSelector(FMenuBuilder& MenuBuilder);
 	// Accessory Meshes
 	const FString* GetCurrentlySelectedAccessoryMesh() const { return AccessoryMeshSelection.CurrentlySelectedName.Get(); }
-	void ExtendViewportShowMenuAccessoryMeshSelector(FMenuBuilder& MenuBuilder)
-	{
-		ExtendViewportShowMenuNameSelector(MenuBuilder, AccessoryMeshSelection);
-	}
+	void ExtendViewportShowMenuAccessoryMeshSelector(FMenuBuilder& MenuBuilder);
+	// DebugFilterSet
+	const FString* GetCurrentlySelectedFilterSetSelection() const { return FilterSetSelection.CurrentlySelectedName.Get(); }
+	void ExtendViewportShowMenuFilterSetSelection(FMenuBuilder& MenuBuilder);
 	// Normals
-	void ExtendViewportShowMenuPointNormalsLength(FMenuBuilder& MenuBuilder)
-	{
-		ExtendViewportShowMenuSpinBox(MenuBuilder, PointNormalLength, 0.f, FLT_MAX, 0.f, 40.f);
-	}
-	void ExtendViewportShowMenuAnimatedNormalsLength(FMenuBuilder& MenuBuilder)
-	{
-		ExtendViewportShowMenuSpinBox(MenuBuilder, AnimatedNormalLength, 0.f, FLT_MAX, 0.f, 40.f);
-	}
-	void ExtendViewportShowMenuAerodynamicsLengthScale(FMenuBuilder& MenuBuilder)
-	{
-		ExtendViewportShowMenuSpinBox(MenuBuilder, AerodynamicsLengthScale, 0.f, FLT_MAX, 0.f, 40.f);
-	}
-	void ExtendViewportShowMenuAccessoryMeshNormalsLength(FMenuBuilder& MenuBuilder)
-	{
-		ExtendViewportShowMenuSpinBox(MenuBuilder, AccessoryMeshNormalLength, 0.f, FLT_MAX, 0.f, 40.f);
-	}
-	void ExtendViewportShowMenuWindVelocityLength(FMenuBuilder& MenuBuilder)
-	{
-		ExtendViewportShowMenuSpinBox(MenuBuilder, WindVelocityLengthScale, 0.f, FLT_MAX, 0.f, 40.f);
-	}
-	void ExtendViewportShowMenuLocalSpaceLengthScale(FMenuBuilder& MenuBuilder)
-	{
-		ExtendViewportShowMenuSpinBox(MenuBuilder, LocalSpaceLengthScale , 0.f, FLT_MAX, 0.f, 40.f);
-	}
-	void ExtendViewportShowMenuVelocityScaleLength(FMenuBuilder& MenuBuilder)
-	{
-		ExtendViewportShowMenuSpinBox(MenuBuilder, VelocityScaleLength, 0.f, FLT_MAX, 0.f, 40.f);
-	}
+	void ExtendViewportShowMenuPointNormalsLength(FMenuBuilder& MenuBuilder);
+	void ExtendViewportShowMenuAnimatedNormalsLength(FMenuBuilder& MenuBuilder);
+	void ExtendViewportShowMenuAerodynamicsLengthScale(FMenuBuilder& MenuBuilder);
+	void ExtendViewportShowMenuAccessoryMeshNormalsLength(FMenuBuilder& MenuBuilder);
+	void ExtendViewportShowMenuWindVelocityLength(FMenuBuilder& MenuBuilder);
+	void ExtendViewportShowMenuLocalSpaceLengthScale(FMenuBuilder& MenuBuilder);
+	void ExtendViewportShowMenuVelocityScaleLength(FMenuBuilder& MenuBuilder);
+	void ExtendViewportShowMenuSingleVertexSelection(FMenuBuilder& MenuBuilder);
 	float GetPointNormalLength() const { return PointNormalLength; }
 	float GetAnimatedNormalLength() const { return AnimatedNormalLength; }
 	float GetAccessoryMeshNormalLength() const { return AccessoryMeshNormalLength; }
@@ -90,6 +64,7 @@ public:
 	float GetWindVelocityLengthScale() const { return WindVelocityLengthScale; }
 	float GetVelocityScaleLength() const { return VelocityScaleLength; }
 	float GetLocalSpaceLengthScale() const { return LocalSpaceLengthScale; }
+	int32 GetSingleVertexSelectionValue() const { return SingleVertexSelection; }
 
 private:
 	struct FNameSelectionData
@@ -106,8 +81,9 @@ private:
 	bool ShouldDisableSimulation() const;
 	/** Show/hide all cloth sections for the specified mesh compoment. */
 	void ShowClothSections(UChaosClothComponent* ClothComponent, bool bIsClothSectionsVisible) const;
-	void ExtendViewportShowMenuSpinBox(FMenuBuilder& MenuBuilder, float& Value, const float MinValue, const float MaxValue, const float MinSliderValue, const float MaxSliderValue);
-	void ExtendViewportShowMenuNameSelector(FMenuBuilder& MenuBuilder, FNameSelectionData& SelectionData);
+	template<typename T>
+	void ExtendViewportShowMenuSpinBox(FMenuBuilder& MenuBuilder, T& Value, const T MinValue, const T MaxValue, const T MinSliderValue, const T MaxSliderValue, const FText& ToolTipText);
+	void ExtendViewportShowMenuNameSelector(FMenuBuilder& MenuBuilder, FNameSelectionData& SelectionData, const FText& ToolTipText);
 
 private:
 	/** Flags used to store the checked status for the visualization options. */
@@ -115,6 +91,7 @@ private:
 	FNameSelectionData WeightMapSelection;
 	FNameSelectionData MorphTargetSelection;
 	FNameSelectionData AccessoryMeshSelection;
+	FNameSelectionData FilterSetSelection;
 	float PointNormalLength = 7.f;
 	float AnimatedNormalLength = 7.f;
 	float AccessoryMeshNormalLength = 7.f;
@@ -122,5 +99,6 @@ private:
 	float WindVelocityLengthScale = .1f;
 	float VelocityScaleLength = .1f;
 	float LocalSpaceLengthScale = 1.f;
+	int32 SingleVertexSelection = 0;
 };
 } // namespace UE::Chaos::ClothAsset
