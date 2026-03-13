@@ -16,6 +16,9 @@
 
 namespace UE::MeshPartition
 {
+
+FName UWaterModifier::InternalWaterWeightChannelName("Water_InternalBlendChannel");
+
 UWaterModifier::UWaterModifier()
 {
 }
@@ -146,13 +149,20 @@ void UWaterModifier::OnWaterBodyChanged(const IWaterBrushActorInterface::FWaterB
 	}
 }
 
-float UWaterModifier::CalculateVertexFalloffHeight(bool bIsInside, float WaterHeight, float DistanceFromSpline, float TargetDepth, float MeshZ, const FWaterBodyHeightmapSettings& HeightmapSettings, const FWaterCurveSettings& CurveSettings)
+float UWaterModifier::CalculateVertexFalloffHeight(float& InOutInternalBlendWeight, bool bIsInside, float WaterHeight, float DistanceFromSpline, float TargetDepth, float MeshZ, const FWaterBodyHeightmapSettings& HeightmapSettings, const FWaterCurveSettings& CurveSettings)
 {
+	float TargetHeight = 0;
+	float TargetInternalWeight = 0;
+	float SourceInternalWeight = InOutInternalBlendWeight;
+	
+	// Find the target water height and weight depending on whether we're inside or outside of the water shape
 	if (bIsInside)
 	{
 		const double Alpha = FMath::Clamp((DistanceFromSpline - CurveSettings.ChannelEdgeOffset) / CurveSettings.CurveRampWidth, 0., 1.0);
 
-		return FMath::Lerp(WaterHeight, WaterHeight - TargetDepth, Alpha);
+		TargetHeight = FMath::Lerp(WaterHeight, WaterHeight - TargetDepth, Alpha);
+		// Inside the water, the weight is above 1
+		TargetInternalWeight = 1.f + Alpha;
 	}
 	else
 	{
@@ -168,8 +178,27 @@ float UWaterModifier::CalculateVertexFalloffHeight(bool bIsInside, float WaterHe
 
 		const double Alpha = FMath::Clamp((DistanceFromSpline - HeightmapSettings.FalloffSettings.EdgeOffset) / FalloffDistance, 0., 1.0);
 
-		return FMath::Lerp(WaterHeight, MeshZ, Alpha);
+		TargetHeight = WaterHeight;
+		// Outside the water, the weight falls off to 0
+		TargetInternalWeight = 1.f-Alpha;
 	}
+	
+	// start at the min of terrain and water target height
+	float ResultHeight = FMath::Min(TargetHeight, MeshZ);
+
+	// if we're in the outer-blend of old water, blend toward the new water's target height
+	if (SourceInternalWeight < 1.f)
+	{
+		ResultHeight = FMath::Lerp(ResultHeight, TargetHeight, 1.f - SourceInternalWeight);
+	}
+	// if we're in the outer-blend of new water, blend toward previous landscape height
+	if (TargetInternalWeight < 1.f)
+	{
+		ResultHeight = FMath::Lerp(ResultHeight, MeshZ, 1.f - TargetInternalWeight);
+	}
+
+	InOutInternalBlendWeight = FMath::Max(SourceInternalWeight, TargetInternalWeight);
+	return ResultHeight;
 }
 
 float UWaterModifier::CalculateVertexWeight(bool bIsInside, float DistanceFromSpline, const FWaterBodyWeightmapSettings& WeightmapSettings)
@@ -180,14 +209,15 @@ float UWaterModifier::CalculateVertexWeight(bool bIsInside, float DistanceFromSp
 
 void UWaterModifier::RegisterWaterWeightmaps(const TMap<FName, FWaterBodyWeightmapSettings>& WeightMaps, FInstanceInfo& Instance)
 {
+	Instance.UsedChannels.Emplace(InternalWaterWeightChannelName);
+	Instance.ReadViewComponents |= EMeshViewComponents::VertexAttributeWeight;
+	Instance.WriteViewComponents |= EMeshViewComponents::VertexAttributeWeight;
+
 	for (const TPair<FName, FWaterBodyWeightmapSettings>& WeightChannelEntry : WeightMaps)
 	{
 		if (!WeightChannelEntry.Key.IsNone())
 		{
 			Instance.UsedChannels.Emplace(WeightChannelEntry.Key);
-			
-			Instance.ReadViewComponents |= EMeshViewComponents::VertexAttributeWeight;
-			Instance.WriteViewComponents |= EMeshViewComponents::VertexAttributeWeight;
 		}
 	}
 }

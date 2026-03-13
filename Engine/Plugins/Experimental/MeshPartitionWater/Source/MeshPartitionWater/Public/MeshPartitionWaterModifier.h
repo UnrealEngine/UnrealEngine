@@ -48,7 +48,7 @@ protected:
 
 	UE_API void OnWaterBodyChanged(const IWaterBrushActorInterface::FWaterBrushActorChangedEventParams& OnBrushActorChanged);
 
-	static UE_API float CalculateVertexFalloffHeight(bool bIsInside, float WaterHeight, float DistanceFromSpline, float TargetHeight, float MeshZ, const FWaterBodyHeightmapSettings& HeightmapSettings, const FWaterCurveSettings& CurveSettings);
+	static UE_API float CalculateVertexFalloffHeight(float& InOutInternalBlendWeight, bool bIsInside, float WaterHeight, float DistanceFromSpline, float TargetHeight, float MeshZ, const FWaterBodyHeightmapSettings& HeightmapSettings, const FWaterCurveSettings& CurveSettings);
 	// helper to calculate basic weightmap alpha (not accounting for ModulationTexture)
 	static UE_API float CalculateVertexWeight(bool bIsInside, float DistanceFromSpline, const FWaterBodyWeightmapSettings& WeightmapSettings);
 	// helper to register water weightmaps
@@ -63,6 +63,9 @@ protected:
 	/* The maximum vertical distance this modifier will affect the terrain */
 	UPROPERTY(EditAnywhere, Category = Terrain)
 	double MaxZDistance = 10000.;
+
+	/* Name of the weight channel used to pass height blend info between overlapping water modifiers */
+	static UE_API FName InternalWaterWeightChannelName;
 };
 } // namespace UE::MeshPartition
 

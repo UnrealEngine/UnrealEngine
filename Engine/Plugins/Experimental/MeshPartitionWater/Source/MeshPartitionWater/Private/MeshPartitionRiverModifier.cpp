@@ -42,7 +42,7 @@ namespace MegaMeshRiverModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("4c892a39-58d9-4061-ab58-e99491aeda9b"));
+			static FGuid VersionKey(TEXT("e766a935-fe59-4997-a2e1-0d33f983ae89"));
 			return VersionKey;
 		}
 
@@ -256,7 +256,13 @@ void MegaMeshRiverModifierLocals::FBackgroundOp::ApplyModifications(MeshPartitio
 			return;
 		}
 
-		const float NewVertexHeight = URiverModifier::CalculateVertexFalloffHeight(bIsInside, RiverHeight, Distance, TargetDepth, MeshVertex.Z, WaterHeightmapSettings, CurveSettings);
+		float InternalWaterWeight = InMeshView.GetVertexAttributeWeight(MeshPartition::URiverModifier::InternalWaterWeightChannelName, VertexIndex);
+
+		const float NewVertexHeight = URiverModifier::CalculateVertexFalloffHeight(
+			InternalWaterWeight, 
+			bIsInside, RiverHeight, Distance, TargetDepth, MeshVertex.Z, WaterHeightmapSettings, CurveSettings);
+
+		InMeshView.SetVertexAttributeWeight(MeshPartition::URiverModifier::InternalWaterWeightChannelName, VertexIndex, InternalWaterWeight);
 
 		for (const TPair<FName, FWaterBodyWeightmapSettings>& NameWt : WeightmapSettings)
 		{
