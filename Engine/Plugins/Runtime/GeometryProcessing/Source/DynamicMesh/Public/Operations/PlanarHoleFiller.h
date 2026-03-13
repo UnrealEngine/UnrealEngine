@@ -40,6 +40,9 @@ public:
 	FVector3d PlaneOrigin;
 	FVector3d PlaneNormal;
 
+	// whether to automatically fill in PrimaryColors on new hole fill triangles
+	bool bAutoFillPrimaryColors = true;
+
 public:
 	/**
 	 *  Construct planar hole filler (projects the hole edges to a plane and fills the hole w/ a general 2D polygon triangulation)

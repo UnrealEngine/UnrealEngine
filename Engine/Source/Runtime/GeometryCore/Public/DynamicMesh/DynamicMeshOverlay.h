@@ -606,6 +606,15 @@ public:
 	 */
 	int GetElementIDAtVertex(int TriangleID, int VertexID) const;
 
+	/**
+	 * Find an element ID associated with the given VertexID
+	 * 
+	 * @param VertexID The vertex ID to search
+	 * @param OutElementID Will be set to the found element ID, or FDynamicMesh3::InvalidID if none found
+	 * @return true if an element ID was found, false otherwise
+	 */
+	bool FindAnyElementIDAtVertex(int32 VertexID, int32& OutElementID) const;
+
 	/** @return true if overlay has any interior seam edges. This requires an O(N) search unless it early-outs. */
 	bool HasInteriorSeamEdges() const;
 
@@ -709,11 +718,12 @@ protected:
  * a specific N-element Vector type to the template, and adds accessor functions
  * that convert between that N-element vector type and the N-element arrays used by TDynamicMeshOverlay.
  */
-template<typename RealType, int ElementSize, typename VectorType>
+template<typename RealType, int ElementSize, typename InVectorType>
 class TDynamicMeshVectorOverlay : public TDynamicMeshOverlay<RealType, ElementSize>
 {
 public:
 	using BaseType = TDynamicMeshOverlay<RealType, ElementSize>;
+	using VectorType = InVectorType;
 
 	TDynamicMeshVectorOverlay()
 		: TDynamicMeshOverlay<RealType, ElementSize>()

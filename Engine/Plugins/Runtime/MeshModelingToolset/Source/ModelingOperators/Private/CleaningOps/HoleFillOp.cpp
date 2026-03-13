@@ -5,6 +5,7 @@
 #include "Operations/PlanarHoleFiller.h"
 #include "Operations/MinimalHoleFiller.h"
 #include "Operations/SmoothHoleFiller.h"
+#include "Operations/HoleFillUtil.h"
 #include "ConstrainedDelaunay2.h"
 #include "CompGeom/PolygonTriangulation.h"
 #include "Selections/MeshConnectedComponents.h"
@@ -207,6 +208,59 @@ bool FHoleFillOp::FillSingleTriangleHole(const FEdgeLoop& Loop, int32& NewGroupI
 		return false;
 	}
 
+	// Pick the overlay elements to use based on neighbors, to minimize added seams. Returns false when neighbors don't share elements along the hole.
+	auto GetOverlayElementsFromNeighbors = [this, &Vertices, &ExistingTriangles, &ExistingEdges]<typename OverlayType>(OverlayType* Overlay, FIndex3i& NewTriangleElements) -> bool
+	{
+		// We're going to try to assign the overlay elements such that the number of overlay seam edges is minimized. If at least 
+		// two of our neighboring triangles have a shared overlay element at one of our vertices, then using the elements
+		// of these two triangles will decrease the number of seam edges because we end up removing two seams and
+		// adding at most one (or none if this was an enclosed hole in a single island).
+
+		// For each of our vertices, get the elements associated with that vertex by the two neighbor triangles. The 
+		// pair we store is (element from previous triangle, element from next triangle).
+		FIndex2i VertElements[3];
+		for (int NeighborIndex = 0; NeighborIndex < 3; ++NeighborIndex)
+		{
+			FIndex3i NeighborTriVids = ResultMesh->GetTriangle(ExistingTriangles[NeighborIndex]);
+			FIndex3i NeighborTriElements = Overlay->GetTriangle(ExistingTriangles[NeighborIndex]);
+
+			// Find our two vids in TriVids, get the corresponding elements in TriElements
+			int VertIndex1 = NeighborIndex;
+			int VertIndex2 = (VertIndex1 + 1) % 3;
+
+			VertElements[VertIndex1].B = NeighborTriElements[IndexUtil::FindTriIndex(Vertices[VertIndex1], NeighborTriVids)];
+			VertElements[VertIndex2].A = NeighborTriElements[IndexUtil::FindTriIndex(Vertices[VertIndex2], NeighborTriVids)];
+		}
+
+		/*
+		 * Imagine going counterclockwise from the bottom left in the triangle below. A and B correspond
+		 * to the element values in VertUVElements. When the two are equal the vertex has a shared element,
+		 * and the adjacent elements need to be on the adjoining sides.
+		 *
+		 *     B.A
+		 *     / \
+		 *   A.---.B
+		 *    B   A
+		 */
+		if (VertElements[0].A == VertElements[0].B)
+		{
+			NewTriangleElements = FIndex3i(VertElements[0].A, VertElements[1].A, VertElements[2].B);
+		}
+		else if (VertElements[1].A == VertElements[1].B)
+		{
+			NewTriangleElements = FIndex3i(VertElements[0].B, VertElements[1].A, VertElements[2].A);
+		}
+		else if (VertElements[2].A == VertElements[2].B)
+		{
+			NewTriangleElements = FIndex3i(VertElements[0].A, VertElements[1].B, VertElements[2].A);
+		}
+		else
+		{
+			return false; // failed to find a clean match, fall back to overlay-type-specific logic
+		}
+		return true;
+	};
+
 	if (ResultMesh->HasAttributes() && ResultMesh->Attributes()->PrimaryUV())
 	{
 		FDynamicMeshUVOverlay* UVOverlay = ResultMesh->Attributes()->PrimaryUV();
@@ -216,55 +270,12 @@ bool FHoleFillOp::FillSingleTriangleHole(const FEdgeLoop& Loop, int32& NewGroupI
 		checkSlow(UVOverlay->IsSeamEdge(ExistingEdges[0]) || !UVOverlay->IsSetTriangle(ExistingTriangles[0]));
 		checkSlow(UVOverlay->IsSeamEdge(ExistingEdges[1]) || !UVOverlay->IsSetTriangle(ExistingTriangles[1]));
 		checkSlow(UVOverlay->IsSeamEdge(ExistingEdges[2]) || !UVOverlay->IsSetTriangle(ExistingTriangles[2]));
+		FIndex3i NewTriangleElements = FIndex3i::Invalid();
 
-		// We're going to try to assign the UVs such that the number of UV seam edges is minimized. If at least 
-		// two of our neighboring triangles have a shared UV element at one of our vertices, then using the elements
-		// of these two triangles will decrease the number of seam edges because we end up removing two seams and
-		// adding at most one (or none if this was an enclosed hole in a single island).
-	
-		// For each of our vertices, get the elements associated with that vertex by the two neighbor triangles. The 
-		// pair we store is (element from previous triangle, element from next triangle).
-		FIndex2i VertUVElements[3];
-		for (int NeighborIndex = 0; NeighborIndex < 3; ++NeighborIndex)
-		{
-			FIndex3i NeighborTriVids = ResultMesh->GetTriangle(ExistingTriangles[NeighborIndex]);
-			FIndex3i NeighborTriElements = UVOverlay->GetTriangle(ExistingTriangles[NeighborIndex]);
-
-			// Find our two vids in TriVids, get the corresponding elements in TriElements
-			int VertIndex1 = NeighborIndex;
-			int VertIndex2 = (VertIndex1 + 1) % 3;
-
-			VertUVElements[VertIndex1].B = NeighborTriElements[IndexUtil::FindTriIndex(Vertices[VertIndex1], NeighborTriVids)];
-			VertUVElements[VertIndex2].A = NeighborTriElements[IndexUtil::FindTriIndex(Vertices[VertIndex2], NeighborTriVids)];
-		}
-
-		FIndex3i NewTriangleElements;
-
-		/*
-		 * Imagine going counterclockwise from the bottom left in the triangle below. A and B correspond
-		 * to the element values in VertUVElements. When the two are equal the vertex has a shared element,
-		 * and the adjacent elements need to be on the adjoining sides.
-		 * 
-		 *     B.A
-		 *     / \
-		 *   A.---.B
-		 *    B   A
-		 */
-		if (VertUVElements[0].A == VertUVElements[0].B)
-		{
-			NewTriangleElements = FIndex3i(VertUVElements[0].A, VertUVElements[1].A, VertUVElements[2].B);
-		}
-		else if (VertUVElements[1].A == VertUVElements[1].B)
-		{
-			NewTriangleElements = FIndex3i(VertUVElements[0].B, VertUVElements[1].A, VertUVElements[2].A);
-		}
-		else if (VertUVElements[2].A == VertUVElements[2].B)
-		{
-			NewTriangleElements = FIndex3i(VertUVElements[0].A, VertUVElements[1].B, VertUVElements[2].A);
-		}
-		else
+		if (!GetOverlayElementsFromNeighbors(UVOverlay, NewTriangleElements))
 		{
 			// Since we didn't have a matching element ID above, at least one of ExistingTriangles[0] or [1] must have set UVs --
+			//  i.e., if they were both unset, then their element IDs would all be -1 and one of the tests for matching element IDs would pass
 			// Pick an arbitrary set UV edge and add a new third UV element
 			int32 NeighborTidToUse = UVOverlay->IsSetTriangle(ExistingTriangles[0]) ? ExistingTriangles[0] : ExistingTriangles[1];
 			SetUVTriangleFromAdjacentTriangle(*UVOverlay, NeighborTidToUse, NewTriangleID, NewTriangleElements);
@@ -281,6 +292,29 @@ bool FHoleFillOp::FillSingleTriangleHole(const FEdgeLoop& Loop, int32& NewGroupI
 			// TODO: undo changes ResultMesh and UVOverlay before returning? 
 			// Or create a totally new triangle with unique UVs and pass that in as a fallback?
 			return false;
+		}
+	}
+
+	if (ResultMesh->HasAttributes() && ResultMesh->Attributes()->HasPrimaryColors())
+	{
+		FDynamicMeshColorOverlay* ColorOverlay = ResultMesh->Attributes()->PrimaryColors();
+		FIndex3i NewTriangleElements = FIndex3i::Invalid();
+
+		// try to fill the color overlay seamlessly from local info
+		if (GetOverlayElementsFromNeighbors(ColorOverlay, NewTriangleElements))
+		{
+			if (NewTriangleElements.A != IndexConstants::InvalidID)
+			{
+				EMeshResult Result = ColorOverlay->SetTriangle(NewTriangleID, NewTriangleElements);
+				ensure(Result == EMeshResult::Ok); // should always succeed, but if it doesn't we will just have some unset colors
+			}
+		}
+		else
+		{
+			// fall back to a standard color overlay fill method, which should at least try to avoid a seam along one edge
+			// (since it stomps IDs to match for each it finds with valid overlay elements, so should avoid seams at least on the last edge it processes)
+			TStaticArray<int32, 3> ExistingEdgesArr{ ExistingEdges.A, ExistingEdges.B, ExistingEdges.C };
+			HoleFillUtil::FillColorOverlay(*ResultMesh, ExistingEdgesArr, TArrayView<int32>(&NewTriangleID, 1));
 		}
 	}
 

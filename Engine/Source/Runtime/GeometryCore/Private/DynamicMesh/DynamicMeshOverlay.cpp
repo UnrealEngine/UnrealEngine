@@ -1048,6 +1048,30 @@ void TDynamicMeshOverlay<RealType, ElementSize>::GetVertexElements(int vid, TArr
 	}
 }
 
+template<typename RealType, int ElementSize>
+bool TDynamicMeshOverlay<RealType, ElementSize>::FindAnyElementIDAtVertex(int32 VertexID, int32& OutElementID) const
+{
+	OutElementID = IndexConstants::InvalidID;
+	for (int TID : ParentMesh->VtxTrianglesItr(VertexID))
+	{
+		if (!IsSetTriangle(TID))
+		{
+			continue;
+		}
+		FIndex3i Triangle = GetTriangle(TID);
+		for (int SubIdx = 0; SubIdx < 3; ++SubIdx)
+		{
+			if (ParentVertices[Triangle[SubIdx]] == VertexID)
+			{
+				OutElementID = Triangle[SubIdx];
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+
 
 
 template<typename RealType, int ElementSize>

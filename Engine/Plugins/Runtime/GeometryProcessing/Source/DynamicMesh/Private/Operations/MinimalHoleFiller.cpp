@@ -2,6 +2,7 @@
 
 #include "Operations/MinimalHoleFiller.h"
 #include "Operations/SimpleHoleFiller.h"
+#include "Operations/HoleFillUtil.h"
 #include "MeshQueries.h"
 
 using namespace UE::Geometry;
@@ -601,6 +602,7 @@ bool FMinimalHoleFiller::Fill(int32 GroupID)
 
 	// do a simple fill
 	FSimpleHoleFiller Simplefill(Mesh, FillLoop);
+	Simplefill.bAutoFillPrimaryColors = false;
 
 	bool bOK = Simplefill.Fill(GroupID);
 	if (bOK == false)
@@ -608,9 +610,18 @@ bool FMinimalHoleFiller::Fill(int32 GroupID)
 		return false;
 	}
 
+	auto FillColors = [this]()
+	{
+		if (bAutoFillPrimaryColors)
+		{
+			HoleFillUtil::FillColorOverlay(*Mesh, FillLoop.Edges, NewTriangles);
+		}
+	};
+
 	if (FillLoop.Vertices.Num() <= 3) 
 	{
-		NewTriangles = Simplefill.NewTriangles;
+		NewTriangles = MoveTemp(Simplefill.NewTriangles);
+		FillColors();
 		return true;
 	}
 
@@ -618,7 +629,8 @@ bool FMinimalHoleFiller::Fill(int32 GroupID)
 	double LoopTotalLength = TMeshQueries<FDynamicMesh3>::TotalEdgeLength(*Mesh, FillLoop.Edges);
 	if (LoopTotalLength < 100.0f*FMathf::ZeroTolerance)
 	{
-		NewTriangles = Simplefill.NewTriangles;
+		NewTriangles = MoveTemp(Simplefill.NewTriangles);
+		FillColors();
 		return true;
 	}
 
@@ -751,5 +763,6 @@ bool FMinimalHoleFiller::Fill(int32 GroupID)
 	RegionOp->BackPropropagate(true);
 	NewTriangles = RegionOp->CurrentBaseTriangles();
 
+	FillColors();
 	return true;
 }

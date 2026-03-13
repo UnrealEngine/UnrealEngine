@@ -39,6 +39,9 @@ public:
 	FEdgeLoop Loop;
 	EFillType FillType = EFillType::TriangleFan;
 
+	// whether to automatically fill in PrimaryColors on new hole fill triangles
+	bool bAutoFillPrimaryColors = true;
+
 	//
 	// Outputs
 	//
@@ -103,6 +106,10 @@ public:
 protected:
 	UE_API bool Fill_Fan(int32 NewGroupID);
 	UE_API bool Fill_EarClip(int32 NewGroupID);
+
+private:
+	// Fill colors on triangles added by the fill, by copying boundary colors
+	UE_API void FillColors();
 };
 
 

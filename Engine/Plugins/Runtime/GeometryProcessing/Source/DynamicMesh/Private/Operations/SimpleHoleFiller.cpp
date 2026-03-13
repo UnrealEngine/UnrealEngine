@@ -3,6 +3,7 @@
 #include "Operations/SimpleHoleFiller.h"
 #include "DynamicMeshEditor.h"
 #include "CompGeom/PolygonTriangulation.h"
+#include "Operations/HoleFillUtil.h"
 
 using namespace UE::Geometry;
 
@@ -30,6 +31,10 @@ bool FSimpleHoleFiller::Fill(int GroupID)
 		}
 		NewTriangles = { NewTID };
 		NewVertex = FDynamicMesh3::InvalidID;
+		if (bAutoFillPrimaryColors)
+		{
+			FillColors();
+		}
 		return true;
 	}
 
@@ -43,6 +48,10 @@ bool FSimpleHoleFiller::Fill(int GroupID)
 	else
 	{
 		bOK = Fill_Fan(GroupID);
+	}
+	if (bOK && bAutoFillPrimaryColors)
+	{
+		FillColors();
 	}
 
 	return bOK;
@@ -107,6 +116,13 @@ bool FSimpleHoleFiller::Fill_EarClip(int GroupID)
 
 	return NewTriangles.Num() == Triangles.Num();
 }
+
+
+void FSimpleHoleFiller::FillColors()
+{
+	HoleFillUtil::FillColorOverlay(*Mesh, Loop.Edges, NewTriangles, NewVertex);
+}
+
 
 bool FSimpleHoleFiller::UpdateAttributes(TArray<FMeshRegionBoundaryLoops::VidOverlayMap<FVector2f>>& VidUVMaps)
 {
