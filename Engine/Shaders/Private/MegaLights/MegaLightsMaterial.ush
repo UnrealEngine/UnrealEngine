@@ -255,12 +255,13 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	if (Substrate.bStochasticLighting)
 	{
 		const FSubstrateSampledMaterial SampledMaterial = UnpackSampledMaterial(Substrate.SampledMaterialTexture[ScreenCoord]);
+		const float DeviceZ = LookupDeviceZ(ScreenCoord);
 
 		FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
 		Out.WorldNormal = SampledMaterial.WorldNormal;
 		Out.WorldNormalForPositionBias = SampledMaterial.WorldNormal;
-		Out.DeviceZ = LookupDeviceZ(ScreenCoord);
-		Out.Depth = ConvertFromDeviceZ(Out.DeviceZ);
+		Out.DeviceZ = DeviceZ;
+		Out.Depth = ConvertFromDeviceZ(DeviceZ);
 		Out.Roughness = SampledMaterial.Roughness;
 		Out.bAllowSpatialFilter = SampledMaterial.bAllowSpatialFilter;
 		Out.LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
@@ -287,10 +288,12 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	#endif // SUBSTRATE_STOCHASTIC_LIGHTING
 	{
 		const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(ScreenCoord, 0)));
+		const float DeviceZ = LookupDeviceZ(ScreenCoord);
+
 		FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
 		Out.WorldNormal = TopLayerData.WorldNormal;
 		Out.WorldNormalForPositionBias = TopLayerData.WorldNormal;
-		Out.DeviceZ = LookupDeviceZ(ScreenCoord);
+		Out.DeviceZ = DeviceZ;
 		Out.Depth = ConvertFromDeviceZ(DeviceZ);
 		Out.Roughness = TopLayerData.Roughness;
 		Out.bAllowSpatialFilter = true;

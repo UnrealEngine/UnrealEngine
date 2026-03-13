@@ -338,9 +338,10 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Stochastic(uint2 InCoord, 
 		if (SampledMaterial.bIsValid)
 		{
 			const FSubstrateIrradianceAndOcclusion IrradianceAO = SubstrateUnpackIrradianceAndOcclusion(SampledMaterial.IrradianceAO);
+			const float DeviceZ = LookupDeviceZ(InCoord);
 			
 			Out.DiffuseAlbedo 					= SampledMaterial.DiffuseAlbedo;
-			Out.DeviceZ							= LookupDeviceZ(InCoord);
+			Out.DeviceZ							= DeviceZ;
 			Out.SceneDepth						= ConvertFromDeviceZ(DeviceZ);
 			Out.WorldNormal						= SampledMaterial.WorldNormal;
 			Out.WorldNormalForPositionBias		= SampledMaterial.WorldNormal;
@@ -399,6 +400,8 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InPixelPos)
 #if SUBSTRATE_GBUFFER_FORMAT==1
 
 	const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(InPixelPos, 0)));
+	const float DeviceZ = LookupDeviceZ(InPixelPos);
+
 	Out.WorldNormal						= TopLayerData.WorldNormal;
 	Out.WorldNormalForPositionBias		= TopLayerData.WorldNormal;
 	Out.Roughness						= TopLayerData.Roughness;
@@ -410,7 +413,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InPixelPos)
 	Out.Anisotropy						= 0;
 	Out.TangentBasis					= float3x3(1, 0, 0, 0, 1, 0, 0, 0, 1);;
 
-	Out.DeviceZ							= LookupDeviceZ(InPixelPos);
+	Out.DeviceZ							= DeviceZ;
 	Out.SceneDepth						= ConvertFromDeviceZ(DeviceZ);
 
 #if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
@@ -478,13 +481,14 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uin
 
 			FSubstrateBSDF BSDF									= UnpackSubstrateBSDFIn(Substrate.MaterialTextureArray, SubstrateAddressing, SubstratePixelHeader);
 			const FSubstrateIrradianceAndOcclusion IrradianceAO	= SubstrateGetIrradianceAndAO(SubstratePixelHeader);
+			const float DeviceZ = LookupDeviceZ(InCoord);
 
 			const bool bIsValid	= InClosureIndex < SubstratePixelHeader.ClosureCount && SubstratePixelHeader.IsSubstrateMaterial();
 			const uint BSDFType = bIsValid ? SubstrateGetBSDFType(BSDF) : SUBSTRATE_BSDF_TYPE_UNLIT;
 
 			Out.DiffuseAlbedo 					= SubstrateGetBSDFDiffuseColor(BSDF);
-			Out.DeviceZ							= LookupDeviceZ(InCoord);
-			Out.SceneDepth						= ConvertFromDeviceZ(Out.DeviceZ);
+			Out.DeviceZ							= DeviceZ;
+			Out.SceneDepth						= ConvertFromDeviceZ(DeviceZ);
 			Out.TangentBasis					= SubstrateGetBSDFSharedBasis(SubstratePixelHeader, BSDF, SubstrateAddressing);
 			Out.WorldNormal						= Out.TangentBasis[2];
 			Out.WorldNormalForPositionBias		= Out.TangentBasis[2];
