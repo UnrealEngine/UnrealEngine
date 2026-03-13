@@ -557,12 +557,9 @@ namespace uba
 				++it;
 				continue;
 			}
-
-			*it = 0;
-
-			if (*lastStart)
+			if (u32 varLen = u32(it - lastStart))
 			{
-				fullPath.Clear().Append(lastStart);
+				fullPath.Clear().Append(lastStart, varLen);
 				if (TestFileExists(TC(" using PATH environment variable")))
 					return true;
 			}
