@@ -482,6 +482,9 @@ void FModelingToolsEditorModeStyle::Initialize()
 		// Icons for selection buttons in PolyEd and TriEd
 		//
 
+		StyleSet->Set("PolyEd.SelectByMarquee", new FSlateVectorImageBrush(StyleSet->RootToCoreContentDir(TEXT("../Editor/Slate/Starship/Common/MarqueeSelectOccluded_16")), Icon20x20));
+		StyleSet->Set("PolyEd.SelectByLasso", new FSlateImageBrush(StyleSet->RootToCoreContentDir(TEXT("../Editor/Slate/Icons/GeneralTools/Lasso_40x.png")), Icon20x20));
+
 		StyleSet->Set("PolyEd.SelectCorners", new IMAGE_BRUSH_SVG("Icons/SelectionVertices", Icon20x20));
 		StyleSet->Set("PolyEd.SelectEdges", new IMAGE_BRUSH_SVG("Icons/SelectionBorderEdges", Icon20x20));
 		StyleSet->Set("PolyEd.SelectFaces", new IMAGE_BRUSH_SVG("Icons/SelectionTriangles3", Icon20x20));

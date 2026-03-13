@@ -99,6 +99,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "AdditionalSelectionOptions|Ortho Viewport Behavior")
 	bool bIgnoreOcclusion = false;
 
+	// When true display toggles buttons to allow switching between various selection drag tools (in the detail customization)
+	bool bDisplaySelectionDragToolsControls = false;
+
 	// Used to avoid showing some of the selection filter buttons in triedit (in the detail customization)
 	bool bDisplayPolygroupReliantControls = true;
 
