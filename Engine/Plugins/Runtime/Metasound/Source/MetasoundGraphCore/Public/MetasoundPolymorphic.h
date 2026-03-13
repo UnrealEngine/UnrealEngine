@@ -138,9 +138,8 @@ namespace Metasound
 		static constexpr bool bIsPolymorphic = true;\
 		static constexpr bool bIsAbstract = IS_ABSTRACT || TIsAbstract<TYPE>::Value;\
 		using BaseType = BASE;\
-		/* TODO: Re-enable once all poly types define CreateNew + GetDataTypeName/GetDataTypeId */\
-		/* static_assert((CHasFactoryFunctionWithSettings<TYPE> && bIsAbstract && bIsPolymorphic) || !bIsAbstract, "Abstract Types Must Define a Factory Function 'CreateNew'"); */\
-		/* static_assert(CHasPolymorphicTypeFunctions<TYPE>); */\
+		static_assert((CHasFactoryFunctionWithSettings<TYPE> && bIsAbstract && bIsPolymorphic) || !bIsAbstract, "Abstract Types Must Define a Factory Function 'CreateNew'"); \
+		static_assert(CHasPolymorphicTypeFunctions<TYPE>);\
 	};
 
 #define REGISTER_METASOUND_POLY_TYPE(T) static Metasound::TPolyRegistrar<T> UE_JOIN(GPolyReg,__COUNTER__);

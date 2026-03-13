@@ -26,25 +26,55 @@ namespace Metasound
 	// A Simple base class
 	struct FMyExampleBaseType
 	{
+		FName TypeName;
+		const void* TypeId=nullptr;
+		
+		// Type Id+Name. (required for references to work).
+		const FName& GetDataTypeName() const { return TypeName; }
+		const void* GetDataTypeId() const { return TypeId; }
+	
+		FMyExampleBaseType(const FName InTypeName, const void* InTypeId) 
+			: TypeName(InTypeName)
+			, TypeId(InTypeId)
+		{}
 		virtual ~FMyExampleBaseType() = default;
 		virtual void DoSomething() const { checkNoEntry(); }	// NOTE: This can't be pure virtual in order to register it with the type system.
+		static TSharedRef<FMyExampleBaseType, ESPMode::NotThreadSafe> CreateNew(const FOperatorSettings&);
 	};
+
 	// 1a. A simple concrete type deriving from the base.
 	struct FConcreteTypeA final : FMyExampleBaseType
 	{
+		static constexpr uint8 Token = 0;
+		explicit FConcreteTypeA(const FOperatorSettings&)
+			: FMyExampleBaseType(TEXT("ConcreteTypeA"), &Token)
+		{}
+		
 		virtual void DoSomething() const override
 		{
-			UE_LOG(LogTemp, Display, TEXT("FConcreteTypeA"));
+			UE_LOG(LogTemp, Display, TEXT("DoSomething 'A' Version: %s"), *GetDataTypeName().ToString());			
 		}
 	};
 	// 1b. A simple concrete type deriving from the base.
 	struct FConcreteTypeB final : FMyExampleBaseType
 	{
+		static constexpr uint8 Token = 0;
+		explicit FConcreteTypeB(const FOperatorSettings&)
+			: FMyExampleBaseType(TEXT("ConcreteTypeB"), &Token)
+		{
+		}
+		
 		virtual void DoSomething() const override
 		{
-			UE_LOG(LogTemp, Display, TEXT("FConcreteTypeB"));
+			UE_LOG(LogTemp, Display, TEXT("DoSomething 'B' Version: %s"), *GetDataTypeName().ToString());
 		}
 	};
+	
+	TSharedRef<FMyExampleBaseType, ESPMode::NotThreadSafe> FMyExampleBaseType::CreateNew(const FOperatorSettings& InSettings)
+	{
+		// Need to make one of the concrete children. The "default" one.
+		return MakeShared<FConcreteTypeA, ESPMode::NotThreadSafe>(InSettings);
+	}
 
 	// Declare the types using the metasound type macros.
 	// This is normally in a header file so you can use it more than once place, but for this example we do it here.
@@ -180,7 +210,7 @@ namespace Metasound
 
 			// As this type is abstract. We need to make one of the base-types. How you handle this is up to you.
 			// Call the CreateNewDerived.
-			return TDataReadReference<FMyExampleBaseType>::CreateNewDerived<FConcreteTypeA>();		// In this case make Type A.
+			return TDataReadReference<FMyExampleBaseType>::CreateNew(InParams.OperatorSettings);		// In this case make Type A.
 		}
 
 		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults) 

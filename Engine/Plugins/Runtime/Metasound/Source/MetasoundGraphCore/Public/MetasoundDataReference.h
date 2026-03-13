@@ -180,34 +180,21 @@ namespace Metasound
 	requires (TPolymorphicTraits<DataType>::bIsPolymorphic)
 	struct TDynamicDataReferencePolicy<DataType>
 	{
-		// Note: CHasPolymorphicTypeFunctions is not required here because the requires-based
-		// fallback overloads below handle types that don't implement GetDataTypeName()/GetDataTypeId().
+		static_assert(CHasPolymorphicTypeFunctions<DataType>, "Dynamic Reference Policy Requires GetDataTypeName+GetDataTypeId functions on DataType");
 
 		template<typename QueryType> bool IsA(const DataType* InOuter) const
 		{
 			return IsChildOfByName(GetDataTypeName(InOuter), GetMetasoundDataTypeName<QueryType>());
 		}
 
-		const FName& GetDataTypeName(const DataType* InOuter) const requires(CHasPolymorphicTypeGetter<DataType>)
+		const FName& GetDataTypeName(const DataType* InOuter) const
 		{
 			return InOuter->GetDataTypeName();
 		}
 
-		// Fallback when type doesn't yet implement GetDataTypeName().
-		const FName& GetDataTypeName(const DataType*) const requires(!CHasPolymorphicTypeGetter<DataType>)
-		{
-			return GetMetasoundDataTypeName<DataType>();
-		}
-
-		const void* GetDataTypeId(const DataType* InOuter) const requires(CHasPolymorphicTypeIdGetter<DataType>)
+		const void* GetDataTypeId(const DataType* InOuter) const
 		{
 			return InOuter->GetDataTypeId();
-		}
-
-		// Fallback when type doesn't yet implement GetDataTypeId().
-		const void* GetDataTypeId(const DataType*) const requires(!CHasPolymorphicTypeIdGetter<DataType>)
-		{
-			return GetMetasoundDataTypeId<DataType>();
 		}
 	};
 
@@ -231,9 +218,10 @@ namespace Metasound
 		}
 
 		template <typename... ArgTypes>
-		TDataReference(EDataRefShouldConstruct InToken, ArgTypes&&... Args) requires(CIsPolymorphicAndAbstract<DataType> && CHasFactoryFunction<DataType, ArgTypes...>)
+		TDataReference(EDataRefShouldConstruct InToken, ArgTypes&&... Args) requires(CIsPolymorphicAndAbstract<DataType>)
 			: ObjectReference(DataType::CreateNew(Forward<ArgTypes>(Args)...))
 		{
+			static_assert(CHasFactoryFunction<DataType, ArgTypes...>);
 		}
 
 		typedef TSharedRef<DataType, ESPMode::NotThreadSafe> FRefType;
@@ -411,8 +399,9 @@ namespace Metasound
 		}
 
 		template <typename... ArgTypes>
-		static TDataValueReference<DataType> CreateNew(ArgTypes&&... Args) requires (CIsPolymorphicAndAbstract<DataType> && CHasFactoryFunction<DataType, ArgTypes...>)
+		static TDataValueReference<DataType> CreateNew(ArgTypes&&... Args) requires (CIsPolymorphicAndAbstract<DataType>)
 		{
+			static_assert(CHasFactoryFunction<DataType, ArgTypes...>);
 			return TDataValueReference<DataType>(EDataRefShouldConstruct::NewObject, Forward<ArgTypes>(Args)...);
 		}
 
@@ -558,8 +547,9 @@ namespace Metasound
 
 		/** This should be used to construct a new DataType object and return this TDataWriteReference as a wrapper around it. */
 		template <typename... ArgTypes>
-		static TDataWriteReference<DataType> CreateNew(ArgTypes&&... Args) requires (CIsPolymorphicAndAbstract<DataType> && CHasFactoryFunction<DataType, ArgTypes...>)
+		static TDataWriteReference<DataType> CreateNew(ArgTypes&&... Args) requires (CIsPolymorphicAndAbstract<DataType>)
 		{
+			static_assert(CHasFactoryFunction<DataType, ArgTypes...>);
 			return TDataWriteReference<DataType>(EDataRefShouldConstruct::NewObject, Forward<ArgTypes>(Args)...);
 		}
 
@@ -687,8 +677,9 @@ namespace Metasound
 		}
 
 		template <typename... ArgTypes>
-		static TDataReadReference<DataType> CreateNew(ArgTypes&&... Args) requires (CIsPolymorphicAndAbstract<DataType> && CHasFactoryFunction<DataType, ArgTypes...>)
+		static TDataReadReference<DataType> CreateNew(ArgTypes&&... Args) requires (CIsPolymorphicAndAbstract<DataType>)
 		{
+			static_assert(CHasFactoryFunction<DataType, ArgTypes...>);
 			return TDataReadReference<DataType>(EDataRefShouldConstruct::NewObject, Forward<ArgTypes>(Args)...);
 		}
 

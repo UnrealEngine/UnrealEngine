@@ -375,20 +375,26 @@ namespace Metasound
 
 			void InitRawAssignmentFunction()
 			{
-				this->RawAssignmentFunction = [](const void* Src, void* Dest)
-					{
-						*(static_cast<FBaseType*>(Dest)) = *(static_cast<const FBaseType*>(Src));
-					};
+				if constexpr (TIsCopyable<CppDataType>::Value)
+				{
+					this->RawAssignmentFunction = [](const void* Src, void* Dest)
+						{
+							*(static_cast<FBaseType*>(Dest)) = *(static_cast<const FBaseType*>(Src));
+						};
+				}
 			}
 
 			void InitLiteralAssignmentFunction()
 			{
-				if  (Info.bIsParsable)
+				if constexpr (TIsCopyable<CppDataType>::Value)
 				{
-					this->LiteralAssignmentFunction = [](const FOperatorSettings& InOperatorSettings, const FLiteral& InLiteral, const FAnyDataReference& OutDataRef)
-						{
-							*OutDataRef.GetWritableValue<FBaseType>() = TDataTypeLiteralFactory<FBaseType>::CreateExplicitArgs(InOperatorSettings, InLiteral);
-						};
+					if (Info.bIsParsable)
+					{
+						this->LiteralAssignmentFunction = [](const FOperatorSettings& InOperatorSettings, const FLiteral& InLiteral, const FAnyDataReference& OutDataRef)
+							{
+								*OutDataRef.GetWritableValue<FBaseType>() = TDataTypeLiteralFactory<FBaseType>::CreateExplicitArgs(InOperatorSettings, InLiteral);
+							};
+					}
 				}
 			}
 
@@ -411,6 +417,8 @@ namespace Metasound
 		
 			virtual TUniquePtr<IDataTypeRegistryEntry> Clone() const override
 			{
+				// The outer reference is cloned, this type is non-copyable.
+				checkNoEntry();
 				return {};
 			}
 		
@@ -692,13 +700,11 @@ namespace Metasound
 																	 const FOperatorSettings& InOperatorSettings) const override
 			{
 				using enum EDataReferenceAccessType;;
-				// Use the CPP types ID. For cat that will mean Derived,Composite,Soundfield.
-				auto ID = GetMetasoundDataTypeId<CppDataType>();
 				switch (InAccessType)
 				{
-				case Read: return  FAnyDataReference(TDataReadReference<FChannelAgnosticType>::CreateNewDerivedAs<CppDataType>(Info.DataTypeName, ID, InOperatorSettings, Info.DataTypeName));
-				case Write: return FAnyDataReference(TDataWriteReference<FChannelAgnosticType>::CreateNewDerivedAs<CppDataType>(Info.DataTypeName, ID, InOperatorSettings, Info.DataTypeName));
-				case Value: return FAnyDataReference(TDataValueReference<FChannelAgnosticType>::CreateNewDerivedAs<CppDataType>(Info.DataTypeName, ID, InOperatorSettings, Info.DataTypeName));
+				case Read: return  FAnyDataReference(TDataReadReference<CppDataType>::CreateNew(InOperatorSettings, Info.DataTypeName));
+				case Write: return FAnyDataReference(TDataWriteReference<CppDataType>::CreateNew(InOperatorSettings, Info.DataTypeName));
+				case Value: return FAnyDataReference(TDataValueReference<CppDataType>::CreateNew(InOperatorSettings, Info.DataTypeName));
 				default:
 					checkNoEntry();
 				}
