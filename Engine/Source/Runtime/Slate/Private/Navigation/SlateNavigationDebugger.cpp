@@ -2,7 +2,7 @@
 
 #include "Navigation/SlateNavigationDebugger.h"
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_NAVIGATION_DEBUGGING
 
 #include "Misc/Paths.h"
 #include "Styling/SlateStyleRegistry.h"
@@ -694,4 +694,4 @@ int32 FSlateNavigationDebugger::Paint(FSlateWindowElementList& OutDrawElements, 
 }
 
 
-#endif // WITH_SLATE_DEBUGGING
+#endif // WITH_SLATE_NAVIGATION_DEBUGGING

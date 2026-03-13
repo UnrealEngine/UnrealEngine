@@ -39,20 +39,10 @@ private:
 #if WITH_SLATE_DEBUGGING
 public:
 	SLATECORE_API virtual void DrawDebug(int32 InLayer, const FGeometry& AllottedGeometry, FSlateWindowElementList& WindowElementList);
+#endif // WITH_SLATE_DEBUGGING
 
 protected:
-	struct FDebuggingText
-	{
-		static FText Valid;
-		static FText NotCompatibleWithUserIndex;
-		static FText DoesNotIntersect;
-		static FText PreviousWidgetIsBetter;
-		static FText NotADescendant;
-		static FText Disabled;
-		static FText ParentDisabled;
-		static FText DoesNotSuportKeyboardFocus;
-	};
-
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 	SLATECORE_API void AddDebugIntermediateResult(const TSharedPtr<const SWidget>& InWidget, const FText Result);
-#endif // WITH_SLATE_DEBUGGING
+#endif
 };

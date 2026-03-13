@@ -14,7 +14,7 @@
 class FArrangedChildren;
 struct FNavigationMethod;
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 namespace HittestGridDebuggingText
 {
 	extern SLATECORE_API const FText Valid;
@@ -26,7 +26,7 @@ namespace HittestGridDebuggingText
 	extern SLATECORE_API const FText ParentDisabled;
 	extern SLATECORE_API const FText DoesNotSuportKeyboardFocus;
 };
-#endif // WITH_SLATE_DEBUGGING
+#endif // WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 
 class ICustomHitTestPath
 {
@@ -152,10 +152,12 @@ public:
 		TArray<FWidgetResult> IntermediateResults;
 	};
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FDebuggingFindNextFocusableWidget, const FHittestGrid* /*HittestGrid*/, const FDebuggingFindNextFocusableWidgetArgs& /*Info*/);
 	static SLATECORE_API FDebuggingFindNextFocusableWidget OnFindNextFocusableWidgetExecuted;
+#endif
 
+#if WITH_SLATE_DEBUGGING
 	SLATECORE_API void LogGrid() const;
 
 	enum class EDisplayGridFlags

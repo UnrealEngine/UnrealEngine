@@ -38,9 +38,9 @@ static FAutoConsoleVariableRef CVarEnableNavigationExperimental(
 	GEnableNavigationExperimental,
 	TEXT("If true, will use experimental navigation system"));
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 FHittestGrid::FDebuggingFindNextFocusableWidget FHittestGrid::OnFindNextFocusableWidgetExecuted;
-#endif //WITH_SLATE_DEBUGGING
+#endif //WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 
 //
 // Helper Functions
@@ -345,7 +345,7 @@ namespace UE::Slate::Private
 	}
 }
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 namespace HittestGridDebuggingText
 {
 	/*extern*/ const FText Valid = LOCTEXT("StateValid", "Valid"); //~ The widget is valid will be consider as the result
@@ -567,7 +567,7 @@ TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidgetDefault(const FArranged
 
 	TSharedPtr<SWidget> Widget = TSharedPtr<SWidget>();
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 	TArray<FDebuggingFindNextFocusableWidgetArgs::FWidgetResult> IntermediateResults;
 	TArray<FDebuggingFindNextFocusableWidgetArgs::FWidgetResult>* IntermediateResultsPtr = OnFindNextFocusableWidgetExecuted.IsBound() ? &IntermediateResults : nullptr;
 #else
@@ -627,7 +627,7 @@ TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidgetDefault(const FArranged
 		break;
 	}
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 	if (IntermediateResultsPtr)
 	{
 		FDebuggingFindNextFocusableWidgetArgs Args{ StartingWidget, Direction, NavigationReply, RuleWidget, UserIndex, Widget , MoveTemp(*IntermediateResultsPtr) };
@@ -667,7 +667,7 @@ TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidgetExperimental(const FArr
 		return TSharedPtr<SWidget>();
 	}
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 	TArray<FDebuggingFindNextFocusableWidgetArgs::FWidgetResult> IntermediateResults;
 	TArray<FDebuggingFindNextFocusableWidgetArgs::FWidgetResult>* IntermediateResultsPtr = OnFindNextFocusableWidgetExecuted.IsBound() ? &IntermediateResults : nullptr;
 #else
@@ -692,13 +692,18 @@ TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidgetExperimental(const FArr
 	FNavigationRoutingParams RoutingParams(StartingWidget.Widget, NextFocusedWidget, this, NavigationReply, UserIndex);
 	NextFocusedWidget = FNavigationRouting::RouteNavigationFocus(RoutingParams);
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 	if (IntermediateResultsPtr)
 	{
 		FDebuggingFindNextFocusableWidgetArgs Args{ StartingWidget, Direction, NavigationReply, RuleWidget, UserIndex, NextFocusedWidget, MoveTemp(*IntermediateResultsPtr) };
 		OnFindNextFocusableWidgetExecuted.Broadcast(this, Args);
 	}
 
+	
+#endif
+
+#if WITH_SLATE_DEBUGGING
+	
 	if (GSlateNavigationDebugging && NavigationMethod.IsValid())
 	{
 		// Duplicate, as this pointer may outlive the navigation method associated with raw instanced struct pointer

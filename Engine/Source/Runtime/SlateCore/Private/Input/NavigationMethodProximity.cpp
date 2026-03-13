@@ -167,8 +167,8 @@ FNavigationMethodProximity::FCellSearchResult FNavigationMethodProximity::FindBe
 				
 		if (!IsOutsideNavigationEdge(Direction, SearchInfo.CurrentSearchRect, CandidateRect))
 		{
-#if WITH_SLATE_DEBUGGING
-			AddDebugIntermediateResult(Candidate, FDebuggingText::DoesNotIntersect);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+			AddDebugIntermediateResult(Candidate, HittestGridDebuggingText::DoesNotIntersect);
 #endif
 			return false;
 		}
@@ -182,8 +182,8 @@ FNavigationMethodProximity::FCellSearchResult FNavigationMethodProximity::FindBe
 		// If this found widget isn't closer then the previously found widget then keep looking.
 		if (CellResult.Widget.IsValid() && Distance >= CellResult.Distance)
 		{
-#if WITH_SLATE_DEBUGGING
-			AddDebugIntermediateResult(Candidate, FDebuggingText::PreviousWidgetIsBetter);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+			AddDebugIntermediateResult(Candidate, HittestGridDebuggingText::PreviousWidgetIsBetter);
 #endif
 			return false;
 		}
@@ -192,8 +192,8 @@ FNavigationMethodProximity::FCellSearchResult FNavigationMethodProximity::FindBe
 		if (!IsParentsEnabled(Candidate.Get()))
 		{
 			DisabledDestinations.Add(Candidate);
-#if WITH_SLATE_DEBUGGING
-			AddDebugIntermediateResult(Candidate, FDebuggingText::ParentDisabled);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+			AddDebugIntermediateResult(Candidate, HittestGridDebuggingText::ParentDisabled);
 #endif
 			return false;
 		}

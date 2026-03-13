@@ -6,18 +6,6 @@
 
 #define LOCTEXT_NAMESPACE "NavigationMethod"
 
-#if WITH_SLATE_DEBUGGING
-
-FText FNavigationMethod::FDebuggingText::Valid = LOCTEXT("StateValid", "Valid"); //~ The widget is valid will be consider as the result
-FText FNavigationMethod::FDebuggingText::NotCompatibleWithUserIndex = LOCTEXT("StateNotCompatibleWithUserIndex", "User Index not compatible"); //~ The widget is not compatible with the requested user index
-FText FNavigationMethod::FDebuggingText::DoesNotIntersect = LOCTEXT("StateDoesNotIntersect", "Does not intersect"); //~ The widget rect is not in the correct direction or is not intersecting with the "swept" rectangle
-FText FNavigationMethod::FDebuggingText::PreviousWidgetIsBetter = LOCTEXT("StatePreviousWidgetIsBetter", "Previous Widget was better"); //~ The widget would be valid but the previous valid is closer
-FText FNavigationMethod::FDebuggingText::NotADescendant = LOCTEXT("StateNotADescendant", "Not a descendant"); //~ We have a non escape boundary condition and the widget isn't a descendant of our boundary
-FText FNavigationMethod::FDebuggingText::Disabled = LOCTEXT("StateNotEnabled", "Disabled"); //~ The widget is not enabled
-FText FNavigationMethod::FDebuggingText::ParentDisabled = LOCTEXT("StateParentNotEnabled", "ParentDisabled"); //~ A parent of the widget is disabled
-FText FNavigationMethod::FDebuggingText::DoesNotSuportKeyboardFocus = LOCTEXT("StateDoesNotSuportKeyboardFocus", "Keyboard focus unsupported"); //~ THe widget does not support keyboard focus
-#endif // WITH_SLATE_DEBUGGING
-
 void FNavigationMethod::Initialize(const FHittestGrid* InHittestGrid, TArray<FDebugWidgetResult>* InIntermediateResultsPtr)
 {
 	HittestGrid = InHittestGrid;
@@ -73,8 +61,8 @@ void FNavigationMethod::ForEachFocusableWidgetsInCell(int32 X, int32 Y, const FN
 
 		if (!HittestGrid->IsCompatibleUserIndex(UserIndex, WidgetData.UserIndex))
 		{
-#if WITH_SLATE_DEBUGGING
-			AddDebugIntermediateResult(Widget, FDebuggingText::NotCompatibleWithUserIndex);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+			AddDebugIntermediateResult(Widget, HittestGridDebuggingText::NotCompatibleWithUserIndex);
 #endif
 			continue;
 		}
@@ -84,32 +72,32 @@ void FNavigationMethod::ForEachFocusableWidgetsInCell(int32 X, int32 Y, const FN
 			&& NavigationReply.GetHandler().IsValid()
 			&& !HittestGrid->IsDescendantOf(NavigationReply.GetHandler().Get(), WidgetData))
 		{
-#if WITH_SLATE_DEBUGGING
-			AddDebugIntermediateResult(Widget, FDebuggingText::NotADescendant);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+			AddDebugIntermediateResult(Widget, HittestGridDebuggingText::NotADescendant);
 #endif
 			continue;
 		}
 
 		if (!Widget->IsEnabled())
 		{
-#if WITH_SLATE_DEBUGGING
-			AddDebugIntermediateResult(Widget, FDebuggingText::Disabled);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+			AddDebugIntermediateResult(Widget, HittestGridDebuggingText::Disabled);
 #endif
 			continue;
 		}
 
 		if (!Widget->SupportsKeyboardFocus())
 		{
-#if WITH_SLATE_DEBUGGING
-			AddDebugIntermediateResult(Widget, FDebuggingText::DoesNotSuportKeyboardFocus);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+			AddDebugIntermediateResult(Widget, HittestGridDebuggingText::DoesNotSuportKeyboardFocus);
 #endif
 			continue;
 		}
 
 		if (DisabledDestinations.Contains(Widget))
 		{
-#if WITH_SLATE_DEBUGGING
-			AddDebugIntermediateResult(Widget, FDebuggingText::ParentDisabled);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+			AddDebugIntermediateResult(Widget, HittestGridDebuggingText::ParentDisabled);
 #endif
 			continue;
 		}
@@ -117,8 +105,8 @@ void FNavigationMethod::ForEachFocusableWidgetsInCell(int32 X, int32 Y, const FN
 		bool bValid = WidgetFunc(Widget);
 		if (bValid)
 		{
-#if WITH_SLATE_DEBUGGING
-			AddDebugIntermediateResult(Widget, FDebuggingText::Valid);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+			AddDebugIntermediateResult(Widget, HittestGridDebuggingText::Valid);
 #endif
 		}
 	}
@@ -132,7 +120,9 @@ void FNavigationMethod::DrawDebug(int32 InLayer, const FGeometry& AllottedGeomet
 	(void)AllottedGeometry;
 	(void)WindowElementList;
 }
+#endif //WITH_SLATE_DEBUGGING
 
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 void FNavigationMethod::AddDebugIntermediateResult(const TSharedPtr<const SWidget>& InWidget, const FText Result) 
 { 
 	if (IntermediateResultsPtr) 
@@ -140,7 +130,6 @@ void FNavigationMethod::AddDebugIntermediateResult(const TSharedPtr<const SWidge
 		IntermediateResultsPtr->Emplace(InWidget, Result); 
 	} 
 }
-
-#endif //WITH_SLATE_DEBUGGING
+#endif //WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 
 #undef LOCTEXT_NAMESPACE

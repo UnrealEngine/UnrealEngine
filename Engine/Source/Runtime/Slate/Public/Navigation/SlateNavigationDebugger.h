@@ -4,7 +4,7 @@
 
 #include "Debugging/SlateDebugging.h"
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_NAVIGATION_DEBUGGING
 #include "Input/HittestGrid.h"
 #include "Styling/SlateStyle.h"
 
@@ -94,4 +94,4 @@ private:
 	void SetListenToHitTestGrid(const bool bBind, TArray<FHittestGrid::FDebuggingFindNextFocusableWidgetArgs>& InContainer, FDelegateHandle& InHandle) const;
 };
 
-#endif // WITH_SLATE_DEBUGGING
+#endif // WITH_SLATE_NAVIGATION_DEBUGGING
