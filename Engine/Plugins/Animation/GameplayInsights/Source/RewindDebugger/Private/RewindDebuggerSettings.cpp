@@ -2,11 +2,25 @@
 
 #include "RewindDebuggerSettings.h"
 
+#include "GameFramework/Actor.h"
 #include "IRewindDebugger.h"
-#include "TraceDataRelayTransport.h"
 #include "Misc/CoreDelegates.h"
+#include "TraceDataRelayTransport.h"
+#include "UObject/SoftObjectPath.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RewindDebuggerSettings)
+
+#define LOCTEXT_NAMESPACE "RewindDebuggerSettings"
+
+URewindDebuggerProjectSettings::URewindDebuggerProjectSettings()
+{
+	SelectorAllowedTypes.Add(FSoftClassPath(AActor::StaticClass()));
+}
+
+FName URewindDebuggerProjectSettings::GetCategoryName() const
+{
+	return FName(TEXT("Plugins"));
+}
 
 URewindDebuggerSettings::URewindDebuggerSettings()
 	: CameraMode(ERewindDebuggerCameraMode::Replay)
@@ -15,22 +29,32 @@ URewindDebuggerSettings::URewindDebuggerSettings()
 	, GameServerDataTransportMode(UE::TraceBasedDebuggers::ETraceTransportMode::Direct)
 	, GameClientDataTransportMode(UE::TraceBasedDebuggers::ETraceTransportMode::Direct)
 {
-	FCoreDelegates::OnPreExit.AddLambda([]()
+	OnPreExitHandle = FCoreDelegates::OnPreExit.AddLambda([]()
 	{
-		Get().SaveConfig();
+		GetMutableDefault<URewindDebuggerSettings>()->SaveConfig();
 	});
+}
+
+URewindDebuggerSettings::~URewindDebuggerSettings()
+{
+	FCoreDelegates::OnPreExit.Remove(OnPreExitHandle);
 }
 
 #if WITH_EDITOR
 
+FText URewindDebuggerProjectSettings::GetSectionDescription() const
+{
+	return LOCTEXT("RewindDebuggerProjectSettingsDescription", "Configure project options for the Rewind Debugger.");
+}
+
 FText URewindDebuggerSettings::GetSectionText() const
 {
-	return NSLOCTEXT("RewindDebugger", "RewindDebuggerSettingsName", "Rewind Debugger");
+	return LOCTEXT("RewindDebuggerSettingsName", "Rewind Debugger");
 }
 
 FText URewindDebuggerSettings::GetSectionDescription() const
 {
-	return NSLOCTEXT("RewindDebugger", "RewindDebuggerSettingsDescription", "Configure options for the Rewind Debugger.");
+	return LOCTEXT("RewindDebuggerSettingsDescription", "Configure user options for the Rewind Debugger.");
 }
 
 #endif
@@ -83,3 +107,4 @@ URewindDebuggerSettings& URewindDebuggerSettings::Get()
 	return *MutableCDO;
 }
 
+#undef LOCTEXT_NAMESPACE

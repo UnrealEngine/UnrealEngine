@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SRewindDebugger.h"
 #include "ActorPickerMode.h"
@@ -22,6 +22,7 @@
 #include "Selection.h"
 #include "SSimpleTimeSlider.h"
 #include "StatusBarSubsystem.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Styling/SlateIconFinder.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
@@ -212,34 +213,62 @@ TSharedRef<SWidget> SRewindDebugger::MakeObjectSelectionMenu()
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 			const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
 
-			const FClassInfo* LevelClassInfo = GameplayProvider->FindClassInfo(*ULevel::StaticClass()->GetPathName());
-			const FClassInfo* WorldClassInfo = GameplayProvider->FindClassInfo(*UWorld::StaticClass()->GetPathName());
+			TArray<FString> AllowedTypeNames;
 
-			// Accept any child of the World or Level
-			GameplayProvider->EnumerateObjects([this, &MenuBuilder, GameplayProvider, LevelClassInfo, WorldClassInfo](const FObjectInfo& ObjectInfo)
+			// Gather types allowed by the project
+			const URewindDebuggerProjectSettings* ProjectSettings = GetDefault<URewindDebuggerProjectSettings>();
+			Algo::Transform(ProjectSettings->SelectorAllowedTypes, AllowedTypeNames, [](const FSoftClassPath& Path) { return Path.ToString(); });
+			Algo::Transform(ProjectSettings->SelectorAllowedStructTypes, AllowedTypeNames, [](const FInstancedStruct& Type) { return GetPathNameSafe(Type.GetScriptStruct()); });
+
+			// Gather types allowed by the user
+			const URewindDebuggerSettings* UserSettings = GetDefault<URewindDebuggerSettings>();
+			Algo::Transform(UserSettings->SelectorAllowedTypes, AllowedTypeNames, [](const FSoftClassPath& Path) { return Path.ToString(); });
+			Algo::Transform(UserSettings->SelectorAllowedStructTypes, AllowedTypeNames, [](const FInstancedStruct& Type) { return GetPathNameSafe(Type.GetScriptStruct()); });
+
+			TArray<const uint64> AllowedTypeIds;
+			AllowedTypeIds.Reserve(AllowedTypeNames.Num());
+			for (const FString& AllowedTypeName : AllowedTypeNames)
+			{
+				if (const FClassInfo* ClassInfo = GameplayProvider->FindClassInfo(*AllowedTypeName))
 				{
-					const RewindDebugger::FObjectId& OuterIdentifier = ObjectInfo.GetOuterId();
-					if (!OuterIdentifier.IsSet())
+					AllowedTypeIds.AddUnique(ClassInfo->Id);
+				}
+			}
+
+			auto IsClassOrChildOfAllowed = [&AllowedTypeIds, GameplayProvider](const uint64 ClassId)
+				{
+					if (AllowedTypeIds.Num() > 0)
+					{
+						for (const uint64 AllowedTypeId : AllowedTypeIds)
+						{
+							if (GameplayProvider->IsSubClassOf(ClassId, AllowedTypeId))
+							{
+								return true;
+							}
+						}
+						return false;
+					}
+
+					// Allow everything if allowed class list is not used
+					return true;
+				};
+
+			GameplayProvider->EnumerateObjects([this, &MenuBuilder, GameplayProvider, &IsClassOrChildOfAllowed](const FObjectInfo& ObjectInfo)
+				{
+					if (!IsClassOrChildOfAllowed(ObjectInfo.ClassId))
 					{
 						return;
 					}
-	
-					const FObjectInfo& OuterInfo = GameplayProvider->GetObjectInfo(OuterIdentifier);
-					if (LevelClassInfo == nullptr
-						|| WorldClassInfo == nullptr
-						|| OuterInfo.ClassId == LevelClassInfo->Id
-						|| OuterInfo.ClassId == WorldClassInfo->Id)
-					{
-						const FString Name = ObjectInfo.Name;
-						const FText SelectedLabel = FText::FromString(Name);
-						const FSlateIcon Icon = GameplayProvider->FindIconForClass(ObjectInfo.ClassId);
 
-						MenuBuilder.AddMenuEntry(SelectedLabel, FText(), Icon, FExecuteAction::CreateLambda([this, Name]()
-							{
-								FSlateApplication::Get().DismissAllMenus();
-								DebuggedObjectName.Set(Name);
-							}));
-					}
+					const FString Name = ObjectInfo.Name;
+					const FText SelectedLabel = FText::FromString(Name);
+					const FSlateIcon Icon = GameplayProvider->FindIconForClass(ObjectInfo.ClassId);
+
+					MenuBuilder.AddMenuEntry(SelectedLabel, FText(), Icon, FExecuteAction::CreateLambda([this, Name]()
+						{
+							FSlateApplication::Get().DismissAllMenus();
+							DebuggedObjectName.Set(Name);
+						}));
 				});
 		}
 		else

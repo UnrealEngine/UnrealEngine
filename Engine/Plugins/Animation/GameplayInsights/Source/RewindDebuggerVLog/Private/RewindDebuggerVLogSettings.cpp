@@ -17,12 +17,12 @@ URewindDebuggerVLogSettings::URewindDebuggerVLogSettings()
 
 FText URewindDebuggerVLogSettings::GetSectionText() const
 {
-	return NSLOCTEXT("RewindDebugger", "RewindDebuggerVLogSettingsName", "Rewind Debugger");
+	return NSLOCTEXT("RewindDebuggerVLogSettings", "RewindDebuggerVLogSettingsName", "Rewind Debugger (Visual Log)");
 }
 
 FText URewindDebuggerVLogSettings::GetSectionDescription() const
 {
-	return NSLOCTEXT("RewindDebugger", "RewindDebuggerVLogSettingsDescription", "Configure options for the Rewind Debugger.");
+	return NSLOCTEXT("RewindDebuggerVLogSettings", "RewindDebuggerVLogSettingsDescription", "Configure options for the visual log tracks in the Rewind Debugger.");
 }
 
 #endif
