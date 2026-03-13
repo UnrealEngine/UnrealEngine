@@ -75,7 +75,7 @@ namespace Audio
 		}
 
 		// Return true if there is no more instances or sends
-		return bIsAutomatic && !InstanceIds.Num() && !AudioBusSends[(int32)EBusSendType::PreEffect].Num() && !AudioBusSends[(int32)EBusSendType::PostEffect].Num();
+		return bIsAutomatic && !InstanceIds.Num() && !AudioBusSends[(int32)EBusSendType::PreEffect].Num() && !AudioBusSends[(int32)EBusSendType::PostEffect].Num() && !AudioBusSends[(int32)EBusSendType::PostAttenuation].Num();
 	}
 
 	void FMixerAudioBus::AddSend(EBusSendType BusSendType, const FAudioBusSend& InAudioBusSend)
@@ -160,15 +160,19 @@ namespace Audio
 				{
 					SourceBufferPtr = SourceManager->GetPreviousSourceBusBuffer(AudioBusSend.SourceId);
 				}
-				// If the source mixing into this is not itself a bus, then simply mix the pre-attenuation audio of the source into the bus
+				// If the source mixing into this is not itself a bus, then simply mix the pre/post-attenuation audio of the source into the bus
 				// The source will have already computed its buffers for this frame
 				else if (BusSendType == (int32)EBusSendType::PostEffect)
 				{
 					SourceBufferPtr = SourceManager->GetPreDistanceAttenuationBuffer(AudioBusSend.SourceId);
 				}
-				else
+				else if (BusSendType == (int32)EBusSendType::PreEffect)
 				{
 					SourceBufferPtr = SourceManager->GetPreEffectBuffer(AudioBusSend.SourceId);
+				}
+				else
+				{
+					SourceBufferPtr = SourceManager->GetPostDistanceAttenuationBuffer(AudioBusSend.SourceId);
 				}
 
 				// It's possible we may not have a source buffer ptr here if the sound is not playing

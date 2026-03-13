@@ -151,6 +151,7 @@ enum class EBusSendType : uint8
 {
 	PreEffect,
 	PostEffect,
+	PostAttenuation,
 	Count
 };
 

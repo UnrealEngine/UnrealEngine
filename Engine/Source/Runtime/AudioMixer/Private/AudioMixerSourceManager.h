@@ -306,6 +306,7 @@ namespace Audio
 
 		// Buffer getters
 		const float* GetPreDistanceAttenuationBuffer(const int32 SourceId) const;
+		const float* GetPostDistanceAttenuationBuffer(const int32 SourceId) const;
 		const float* GetPreEffectBuffer(const int32 SourceId) const;
 		const float* GetPreviousSourceBusBuffer(const int32 SourceId) const;
 		const float* GetPreviousAudioBusBuffer(const int32 AudioBusId) const;
@@ -459,6 +460,7 @@ namespace Audio
 			Audio::FAlignedFloatBuffer SourceBuffer;
 			Audio::FAlignedFloatBuffer PreEffectBuffer;
 			Audio::FAlignedFloatBuffer PreDistanceAttenuationBuffer;
+			Audio::FAlignedFloatBuffer PostDistanceAttenuationBuffer;
 			Audio::FAlignedFloatBuffer SourceEffectScratchBuffer;
 
 			// Data used for delaying the rendering of source audio for sample-accurate quantization

@@ -145,6 +145,10 @@ void USoundBase::GetSoundSourceBusSends(EBusSendType BusSendType, TArray<FSoundS
 	{
 		OutSends = PreEffectBusSends;
 	}
+	else if (BusSendType == EBusSendType::PostAttenuation)
+	{
+		OutSends = PostAttenuationBusSends;
+	}
 	else
 	{
 		OutSends = BusSends;

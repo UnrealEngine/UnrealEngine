@@ -1635,6 +1635,11 @@ void UAudioComponent::SetSourceBusSendPostEffect(USoundSourceBus* SoundSourceBus
 	SetBusSendEffectInternal(SoundSourceBus, nullptr, SourceBusSendLevel, EBusSendType::PostEffect);
 }
 
+void UAudioComponent::SetSourceBusSendPostAttenuation(USoundSourceBus* SoundSourceBus, float SourceBusSendLevel)
+{
+	SetBusSendEffectInternal(SoundSourceBus, nullptr, SourceBusSendLevel, EBusSendType::PostAttenuation);
+}
+
 void UAudioComponent::SetAudioBusSendPreEffect(UAudioBus* AudioBus, float AudioBusSendLevel)
 {
 	SetBusSendEffectInternal(nullptr, AudioBus, AudioBusSendLevel, EBusSendType::PreEffect);
@@ -1643,6 +1648,11 @@ void UAudioComponent::SetAudioBusSendPreEffect(UAudioBus* AudioBus, float AudioB
 void UAudioComponent::SetAudioBusSendPostEffect(UAudioBus* AudioBus, float AudioBusSendLevel)
 {
 	SetBusSendEffectInternal(nullptr, AudioBus, AudioBusSendLevel, EBusSendType::PostEffect);
+}
+
+void UAudioComponent::SetAudioBusSendPostAttenuation(UAudioBus* AudioBus, float AudioBusSendLevel)
+{
+	SetBusSendEffectInternal(nullptr, AudioBus, AudioBusSendLevel, EBusSendType::PostAttenuation);
 }
 
 void UAudioComponent::SetLowPassFilterEnabled(bool InLowPassFilterEnabled)

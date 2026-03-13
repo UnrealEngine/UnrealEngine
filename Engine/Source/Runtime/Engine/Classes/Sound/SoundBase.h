@@ -242,6 +242,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Routing", meta = (DisplayName = "Pre-Effect Bus Sends", EditCondition = "bEnableBusSends"))
 	TArray<FSoundSourceBusSendInfo> PreEffectBusSends;
 
+	/** This sound will send its audio output to this list of buses if there are bus instances playing after attenuation is applied */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Routing", meta = (DisplayName = "Post-Attenuation Bus Sends", EditCondition = "bEnableBusSends"))
+	TArray<FSoundSourceBusSendInfo> PostAttenuationBusSends;
+
 	/** Array of user data stored with the asset */
 	UPROPERTY(EditAnywhere, Instanced, Category = "Advanced")
 	TArray<TObjectPtr<UAssetUserData>> AssetUserData;

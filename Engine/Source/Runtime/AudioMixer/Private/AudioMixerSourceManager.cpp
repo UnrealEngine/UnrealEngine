@@ -716,6 +716,7 @@ namespace Audio
 		
 			SourceInfo.AudioBusSends[(int32)EBusSendType::PreEffect].Reset();
 			SourceInfo.AudioBusSends[(int32)EBusSendType::PostEffect].Reset();
+			SourceInfo.AudioBusSends[(int32)EBusSendType::PostAttenuation].Reset();
 
 			SourceInfo.SourceEffectChainId = INDEX_NONE;
 
@@ -1106,6 +1107,7 @@ namespace Audio
 		SourceInfo.CurrentPCMBuffer = nullptr;
 		SourceInfo.SourceBuffer.Reset();
 		SourceInfo.PreDistanceAttenuationBuffer.Reset();
+		SourceInfo.PostDistanceAttenuationBuffer.Empty();
 		SourceInfo.SourceEffectScratchBuffer.Reset();
 		SourceInfo.AudioPluginOutputData.AudioBuffer.Reset();
 		SourceInfo.CurrentFrameValues.Reset();
@@ -1337,6 +1339,9 @@ namespace Audio
 
 			SourceInfo.PreDistanceAttenuationBuffer.Reset();
 			SourceInfo.PreDistanceAttenuationBuffer.AddZeroed(BufferSize);
+
+			SourceInfo.PostDistanceAttenuationBuffer.Reset();
+			SourceInfo.PostDistanceAttenuationBuffer.AddZeroed(BufferSize);
 
 			// Initialize the number of per-source LPF filters based on input channels
 			SourceInfo.LowPassFilter.Init(MixerDevice->SampleRate, InitParams.NumInputChannels);
@@ -3570,6 +3575,9 @@ namespace Audio
 
 			FMixerSourceSubmixOutputBuffer& SourceSubmixOutputBuffer = SourceSubmixOutputBuffers[SourceId];
 
+			// Copy output buffer to Post-Attenuation Bus Send
+			SourceInfo.PostDistanceAttenuationBuffer = SourceInfo.SourceBuffer;
+
 			// Send source audio to plugins
 			ComputePluginAudio(SourceInfo, SourceSubmixOutputBuffer, SourceId, NumSamples);
 		}
@@ -3883,6 +3891,18 @@ namespace Audio
 		}
 
 		return SourceInfo.PreDistanceAttenuationBuffer.GetData();
+	}
+
+	const float* FMixerSourceManager::GetPostDistanceAttenuationBuffer(const int32 SourceId) const
+	{
+		const FSourceInfo& SourceInfo = SourceInfos[SourceId];
+
+		if (SourceInfo.bIsPaused || SourceInfo.bIsPausedForQuantization)
+		{
+			return nullptr;
+		}
+
+		return SourceInfo.PostDistanceAttenuationBuffer.GetData();
 	}
 
 	const float* FMixerSourceManager::GetPreEffectBuffer(const int32 SourceId) const
