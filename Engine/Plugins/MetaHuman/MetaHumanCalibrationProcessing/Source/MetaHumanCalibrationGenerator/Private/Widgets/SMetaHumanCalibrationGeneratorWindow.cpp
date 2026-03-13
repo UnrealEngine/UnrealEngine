@@ -366,9 +366,12 @@ void SMetaHumanCalibrationGeneratorWindow::RegisterCommandHandlers()
 									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::SaveConfig), nullptr);
 
 	ToolkitUICommandList->MapAction(Commands.RunAutoFrameSelection,
-									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::RunAutomaticFrameSelection), nullptr);
+									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::RunAutomaticFrameSelection), 
+									FCanExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::CanRunCalibration));
+
 	ToolkitUICommandList->MapAction(Commands.RunCalibration,
-									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::RunCalibration), nullptr);
+									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::RunCalibration),
+									FCanExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::CanRunCalibration));
 
 	ToolkitUICommandList->MapAction(Commands.OpenSettings,
 									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::OpenSettings), nullptr);
@@ -478,6 +481,8 @@ void SMetaHumanCalibrationGeneratorWindow::RunCalibration()
 		return;
 	}
 
+	bIsProcessing = true;
+
 	auto Task = [WeakPtr = AsWeakSubobject<SMetaHumanCalibrationGeneratorWindow>(this)]()
 		{
 			TSharedPtr<SMetaHumanCalibrationGeneratorWindow> This = WeakPtr.Pin();
@@ -492,11 +497,18 @@ void SMetaHumanCalibrationGeneratorWindow::RunCalibration()
 				Settings->SaveConfig();
 
 				This->ShowCalibrationRMS(bSuccess);
+
+				This->bIsProcessing = false;
 			}
 		};
 
 	using namespace UE::Tasks;
 	Launch(UE_SOURCE_LOCATION, MoveTemp(Task), ETaskPriority::BackgroundNormal);
+}
+
+bool SMetaHumanCalibrationGeneratorWindow::CanRunCalibration() const
+{
+	return !bIsProcessing;
 }
 
 void SMetaHumanCalibrationGeneratorWindow::ShowCalibrationRMS(bool bInSuccess)

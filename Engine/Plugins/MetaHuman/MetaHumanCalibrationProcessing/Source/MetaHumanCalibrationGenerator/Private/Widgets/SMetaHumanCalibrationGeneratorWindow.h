@@ -118,6 +118,7 @@ private:
 	void OpenConfig();
 	void SaveConfig();
 	void RunCalibration();
+	bool CanRunCalibration() const;
 	void ShowCalibrationRMS(bool bInSuccess);
 	void RunAutomaticFrameSelection();
 	void OpenSettings();
@@ -150,6 +151,8 @@ private:
 
 	TStrongObjectPtr<UMetaHumanCalibrationGenerator> Engine;
 	TSharedPtr<FMetaHumanCalibrationGeneratorState> State;
+
+	std::atomic_bool bIsProcessing = false;
 };
 
 #undef LOCTEXT_NAMESPACE
