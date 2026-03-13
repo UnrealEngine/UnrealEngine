@@ -51,7 +51,6 @@
 	DETOURED_FUNCTION(LockFileEx) \
 	DETOURED_FUNCTION(UnlockFile) \
 	DETOURED_FUNCTION(UnlockFileEx) \
-	DETOURED_FUNCTION(ReadFile) \
 	DETOURED_FUNCTION(WriteFile) \
 	DETOURED_FUNCTION(WriteFileEx) \
 	DETOURED_FUNCTION(DeviceIoControl) \
@@ -143,6 +142,7 @@
 	DETOURED_FUNCTION(NtClose) \
 	DETOURED_FUNCTION(NtCreateFile) \
 	DETOURED_FUNCTION(NtOpenFile) \
+	DETOURED_FUNCTION(NtReadFile) \
 	DETOURED_FUNCTION(NtFsControlFile) \
 	DETOURED_FUNCTION(NtCopyFileChunk) \
 	DETOURED_FUNCTION(NtQueryVolumeInformationFile) \
@@ -285,6 +285,7 @@
 	DETOURED_FUNCTION(CreateFileTransactedW) \
 	DETOURED_FUNCTION(OpenFile) \
 	DETOURED_FUNCTION(ReOpenFile) \
+	DETOURED_FUNCTION(ReadFile) \
 	DETOURED_FUNCTION(ReadFileEx) \
 	DETOURED_FUNCTION(ReadFileScatter) \
 	DETOURED_FUNCTION(SetFileValidData) \
@@ -358,7 +359,7 @@
 	DETOURED_FUNCTION(RtlDosPathNameToNtPathName_U_WithStatus) \
 	DETOURED_FUNCTION(NtCreateIoCompletion) \
 	DETOURED_FUNCTION(NtFlushBuffersFileEx) \
-	DETOURED_FUNCTION(NtReadFile) \
+	DETOURED_FUNCTION(NtWriteFile) \
 	DETOURED_FUNCTION(NtTerminateProcess) \
 	DETOURED_FUNCTION(NtAlpcCreatePort) \
 	DETOURED_FUNCTION(NtAlpcConnectPort) \
@@ -428,6 +429,7 @@ extern "C" {
 	NTSTATUS NTAPI NtCopyFileChunk(HANDLE Source, HANDLE Dest, HANDLE Event, PIO_STATUS_BLOCK IoStatusBlock, ULONG Length, PULONG SourceOffset, PULONG DestOffset, PULONG SourceKey, PULONG DestKey, ULONG Flags);
 	NTSTATUS NTAPI NtFlushBuffersFileEx(HANDLE FileHandle, ULONG Flags, PVOID Parameters, ULONG ParametersSize, PIO_STATUS_BLOCK IoStatusBlock);
 	NTSTATUS NTAPI NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length, PLARGE_INTEGER ByteOffset, PULONG Key);
+	NTSTATUS NTAPI NtWriteFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length, PLARGE_INTEGER ByteOffset, PULONG Key);
 	NTSTATUS NTAPI NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus);
 	NTSTATUS NTAPI NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation, ULONG Length, FILE_INFORMATION_CLASS FileInformationClass);
 	NTSTATUS NTAPI NtSetInformationObject(HANDLE ObjectHandle, OBJECT_INFORMATION_CLASS ObjectInformationClass, PVOID ObjectInformation, ULONG Length);

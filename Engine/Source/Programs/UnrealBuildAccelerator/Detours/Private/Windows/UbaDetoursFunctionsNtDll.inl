@@ -1500,6 +1500,95 @@ NTSTATUS NTAPI Detoured_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess
 	return Shared_NtCreateFile(false, FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock, (PLARGE_INTEGER)NULL, 0L, ShareAccess, FILE_OPEN, OpenOptions, (PVOID)NULL, 0L);
 }
 
+NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length, PLARGE_INTEGER ByteOffset, PULONG Key)
+{
+	DETOURED_CALL(NtReadFile);
+
+	#if UBA_DEBUG
+	t_ntReadFileCalled = true;
+	#endif
+
+	auto trueRun = [&](HANDLE fileHandle)
+		{
+			TimerScope ts(g_kernelStats.readFile);
+			NTSTATUS status = True_NtReadFile(fileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
+			DEBUG_LOG_TRUE(L"NtReadFile", L"%llu (%ls) -> %s", uintptr_t(fileHandle), HandleToName(fileHandle), ToString(status).data);
+			return status;
+		};
+
+	UBA_ASSERT(!isListDirectoryHandle(FileHandle));
+	if (!isDetouredHandle(FileHandle))
+		return trueRun(FileHandle);
+
+	auto& dh = asDetouredHandle(FileHandle);
+
+	if (dh.type == HandleType_StdIn)
+	{
+		UBA_ASSERTF(false, L"Trying to read input from stdin while application is running in a way console can not be accessed");
+		memcpy(Buffer, "Y\r\n", 3);
+		IoStatusBlock->Status = STATUS_SUCCESS;
+		IoStatusBlock->Information = 3;
+		return STATUS_SUCCESS;
+	}
+
+	UBA_ASSERT(dh.type != HandleType_StdIn);
+	auto& fo = *dh.fileObject;
+	fo.wasUsed = true;
+
+	FileInfo& fi = *fo.fileInfo;
+	if (!fi.isFileMap && !fi.memoryFile)
+		return trueRun(dh.trueHandle);
+
+	// TODO: Handle lpOverlapped - If a read happen and there is 0 left it should return 0 with SetLastError(ERROR_HANDLE_EOF)
+	if (!EnsureMapped(dh))
+	{
+		DEBUG_LOG_DETOURED(L"FileHandle", L"%llu %u (%ls) -> FAILED TO MAP", uintptr_t(FileHandle), Length, HandleToName(FileHandle));
+		return FALSE;
+	}
+	UBA_ASSERTF(fi.fileMapMem || !fi.memoryFile->isThrowAway, TC("Trying to read throw-away file %s"), HandleToName(FileHandle));
+
+	u8* mem = fi.fileMapMem ? fi.fileMapMem : fi.memoryFile->baseAddress;
+	u64 size = fi.fileMapMem ? fi.fileMapMemSize : fi.memoryFile->writtenSize;
+	u64 readPos = dh.pos;
+
+	NTSTATUS status = STATUS_SUCCESS;
+	u64 bytesRead = 0;
+
+	if (ByteOffset != nullptr)
+		readPos = ByteOffset->QuadPart;
+
+	if (readPos < 0)
+		status = STATUS_INVALID_PARAMETER;
+	else if (readPos >= size)
+	{
+		status = STATUS_END_OF_FILE;
+		bytesRead = 0;
+	}
+	else
+	{
+		u64 availableBytes = size - readPos;
+		bytesRead = Min((u64)Length, availableBytes);
+		memcpy(Buffer, (u8*)mem + readPos, bytesRead);
+		if (ByteOffset == nullptr)
+			dh.pos = readPos + bytesRead;
+	}
+
+	if (IoStatusBlock != nullptr)
+	{
+		IoStatusBlock->Status = status;
+		IoStatusBlock->Information = bytesRead;
+	}
+
+	if (Event != nullptr)
+		SetEvent(Event);
+
+	if (ApcRoutine != nullptr)
+		ApcRoutine(ApcContext, IoStatusBlock, 0);
+
+	DEBUG_LOG_DETOURED(L"NtReadFile", L"(MemoryFile) %llu (%ls) %llu length=%u -> %s", uintptr_t(FileHandle), HandleToName(FileHandle), readPos, Length, ToString(status).data);
+	return status;
+}
+
 NTSTATUS NTAPI Detoured_NtFsControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, ULONG FsControlCode, PVOID InputBuffer, ULONG InputBufferLength, PVOID OutputBuffer, ULONG OutputBufferLength)
 {
 	DETOURED_CALL(NtFsControlFile);
@@ -1819,28 +1908,32 @@ NTSTATUS NTAPI Detoured_NtFlushBuffersFileEx(HANDLE FileHandle, ULONG Flags, PVO
 	return True_NtFlushBuffersFileEx(FileHandle, Flags, Parameters, ParametersSize, IoStatusBlock);
 }
 
-NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length, PLARGE_INTEGER ByteOffset, PULONG Key)
+#if UBA_DEBUG
+thread_local bool t_ntReadFileCalled;
+#endif
+
+NTSTATUS NTAPI Detoured_NtWriteFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length, PLARGE_INTEGER ByteOffset, PULONG Key)
 {
 	DETOURED_CALL(NtReadFile);
-	UBA_ASSERT(!isDetouredHandle(FileHandle));
-	return True_NtReadFile(FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
+	UBA_ASSERT(!isListDirectoryHandle(FileHandle));
+	if (!isDetouredHandle(FileHandle))
+		return True_NtWriteFile(FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
+	auto& dh = asDetouredHandle(FileHandle);
+	UBA_ASSERT(dh.type == HandleType_File);
+	auto& fo = *dh.fileObject;
+	fo.wasUsed = true;
+	FileInfo& fi = *fo.fileInfo;
+	UBA_ASSERT(!fi.isFileMap && !fi.memoryFile);
+	HANDLE trueHandle = dh.trueHandle;
+	UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+	NTSTATUS res = True_NtWriteFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
+	DEBUG_LOG_TRUE(L"NtWriteFile", L"%llu (%ls) -> %s", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+	return res;
 }
 
 NTSTATUS NTAPI Detoured_NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus)
 {
-	/*
-	DEBUG_LOG_TRUE(L"NtTerminateProcess", L"");
-	
-	{
-		CloseCaches();
-		SendExitMessage((DWORD)0, GetTime());
-		PostDeinit();
-	}
-
-#if UBA_DEBUG_LOG_ENABLED
-	FlushDebugLog();
-#endif
-	*/
+	// NtTerminateProcess runs after DllMain DLL_PROCESS_DETACH which means we can't use this to send exit messaage etc
 	return True_NtTerminateProcess(ProcessHandle, ExitStatus);
 }
 

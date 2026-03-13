@@ -391,71 +391,6 @@ BOOL Detoured_UnlockFileEx(HANDLE hFile, DWORD dwReserved, DWORD nNumberOfBytesT
 	return True_UnlockFileEx(trueHandle, dwReserved, nNumberOfBytesToUnlockLow, nNumberOfBytesToUnlockHigh, lpOverlapped);
 }
 
-BOOL Detoured_ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead, LPDWORD lpNumberOfBytesRead, LPOVERLAPPED lpOverlapped)
-{
-	DETOURED_CALL(ReadFile);
-	HANDLE trueHandle = hFile;
-	UBA_ASSERT(!isListDirectoryHandle(hFile));
-	if (isDetouredHandle(hFile))
-	{
-		auto& dh = asDetouredHandle(hFile);
-
-		if (dh.type == HandleType_StdIn) // HACK HACK
-		{
-			UBA_ASSERTF(false, L"Trying to read input from stdin while application is running in a way console can not be accessed");
-			memcpy(lpBuffer, "Y\r\n", 3);
-			*lpNumberOfBytesRead = 3;
-			return TRUE;
-		}
-
-		auto& fo = *dh.fileObject;
-		fo.wasUsed = true;
-
-		FileInfo& fi = *fo.fileInfo;
-
-		if (fi.isFileMap || fi.memoryFile)
-		{
-			// TODO: Handle lpOverlapped - If a read happen and there is 0 left it should return 0 with SetLastError(ERROR_HANDLE_EOF)
-			if (!EnsureMapped(dh))
-			{
-				DEBUG_LOG_DETOURED(L"ReadFile", L"%llu %u (%ls) -> FAILED TO MAP", uintptr_t(hFile), nNumberOfBytesToRead, HandleToName(hFile));
-				return FALSE;
-			}
-			UBA_ASSERTF(fi.fileMapMem || !fi.memoryFile->isThrowAway, TC("Trying to read throw-away file %s"), HandleToName(hFile));
-
-			u8* mem = fi.fileMapMem ? fi.fileMapMem : fi.memoryFile->baseAddress;
-			u64 size = fi.fileMapMem ? fi.fileMapMemSize : fi.memoryFile->writtenSize;
-			u64 readPos = dh.pos;
-			if (lpOverlapped)
-			{
-				UBA_ASSERT(!lpOverlapped->hEvent);
-				readPos = ToLargeInteger(lpOverlapped->OffsetHigh, lpOverlapped->Offset).QuadPart;
-			}
-			UBA_ASSERTF(readPos <= size, L"ReadFile - Read position is higher than size of file (pointer: %llu, size: %llu) (%ls)", readPos, size, HandleToName(hFile));
-			u64 leftToRead = size - readPos;
-			if (nNumberOfBytesToRead > leftToRead)
-				nNumberOfBytesToRead = (DWORD)leftToRead;
-			if (nNumberOfBytesToRead)
-				memcpy(lpBuffer, mem + readPos, nNumberOfBytesToRead);
-			if (!lpOverlapped)
-				dh.pos += nNumberOfBytesToRead;
-			if (lpNumberOfBytesRead)
-				*lpNumberOfBytesRead = nNumberOfBytesToRead;
-			SetLastError(ERROR_SUCCESS);
-			DEBUG_LOG_DETOURED(L"ReadFile", L"%llu %u (%ls) -> Success", uintptr_t(hFile), nNumberOfBytesToRead, HandleToName(hFile));
-			return TRUE;
-		}
-		UBA_ASSERT(dh.trueHandle != INVALID_HANDLE_VALUE);
-		trueHandle = dh.trueHandle;
-	}
-
-	TimerScope ts(g_kernelStats.readFile);
-	BOOL res = True_ReadFile(trueHandle, lpBuffer, nNumberOfBytesToRead, lpNumberOfBytesRead, lpOverlapped);
-	DEBUG_LOG_TRUE(L"ReadFile", L"%llu %u/%u (%ls) -> %ls", uintptr_t(hFile), lpNumberOfBytesRead ? *lpNumberOfBytesRead : ~0u, nNumberOfBytesToRead, HandleToName(hFile), ToString(res));
-	return res;
-}
-
-
 BOOL Detoured_WriteConsoleA(HANDLE hConsoleOutput, const VOID* lpBuffer, DWORD nNumberOfCharsToWrite, LPDWORD lpNumberOfCharsWritten, LPVOID lpReserved)
 {
 	DETOURED_CALL(WriteConsoleA);
@@ -4062,14 +3997,23 @@ HANDLE Detoured_ReOpenFile(HANDLE hOriginalFile, DWORD dwDesiredAccess, DWORD dw
 	return True_ReOpenFile(hOriginalFile, dwDesiredAccess, dwShareMode, dwFlagsAndAttributes);
 }
 
+BOOL Detoured_ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead, LPDWORD lpNumberOfBytesRead, LPOVERLAPPED lpOverlapped)
+{
+	DETOURED_CALL(ReadFile);
+	t_ntReadFileCalled = false;
+	BOOL res = True_ReadFile(hFile, lpBuffer, nNumberOfBytesToRead, lpNumberOfBytesRead, lpOverlapped);
+	UBA_ASSERT(t_ntReadFileCalled);
+	return res;
+}
+
 BOOL Detoured_ReadFileEx(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead, LPOVERLAPPED lpOverlapped, LPOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
 {
 	DETOURED_CALL(ReadFileEx);
 	DEBUG_LOG_TRUE(L"ReadFileEx", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	UBA_ASSERT(!isDetouredHandle(hFile));
-	UBA_ASSERT(!isListDirectoryHandle(hFile));
-	TimerScope ts(g_kernelStats.readFile);
-	return True_ReadFileEx(hFile, lpBuffer, nNumberOfBytesToRead, lpOverlapped, lpCompletionRoutine);
+	t_ntReadFileCalled = false;
+	BOOL res = True_ReadFileEx(hFile, lpBuffer, nNumberOfBytesToRead, lpOverlapped, lpCompletionRoutine);
+	UBA_ASSERT(t_ntReadFileCalled);
+	return res;
 }
 
 BOOL Detoured_ReadFileScatter(HANDLE hFile, FILE_SEGMENT_ELEMENT* aSegmentArray, DWORD nNumberOfBytesToRead, LPDWORD lpReserved, LPOVERLAPPED lpOverlapped)
