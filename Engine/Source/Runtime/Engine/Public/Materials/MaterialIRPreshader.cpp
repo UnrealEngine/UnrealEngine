@@ -2,6 +2,7 @@
 
 #include "MaterialIRPreshader.h"
 #include "Materials/MaterialIRModule.h"
+#include "ShaderCompiler.h"
 
 #if WITH_EDITOR
 
@@ -924,9 +925,8 @@ void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderO
 	FComponentAllocator OutAllocator;
 	FComponentAllocator TempAllocator;
 
-	// Allocate all PreshaderOut values first, so we know the starting offset for PreshaderTemp.
-	// We don't have to worry about lifetime tracking for these, since they are permanent.
-	for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
+	// Helper to allocate a single PreshaderOut value in the OutAllocator.
+	auto AllocatePreshaderOut = [&](int32 PreshaderIndex)
 	{
 		FMaterialIRPreshader::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
 
@@ -934,7 +934,7 @@ void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderO
 		MIR::FValue* Value = ValueInfo.Value;
 		if (!Value)
 		{
-			continue;
+			return;
 		}
 
 		if (Value->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut) && !ValueInfo.Alias)
@@ -945,6 +945,41 @@ void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderO
 			check(GlobalComponentOffset < UINT16_MAX);
 
 			Remap[PreshaderIndex] = (uint16)GlobalComponentOffset + 1;		// Add one!
+		}
+	};
+
+	// Allocate all PreshaderOut values first, so we know the starting offset for PreshaderTemp.
+	// We don't have to worry about lifetime tracking for these, since they are permanent.
+	// When UseMaterialVSUniformBuffer() is enabled, VS-frequency outputs must be allocated first
+	// so they occupy a contiguous prefix of the PreshaderBuffer that the compact MaterialVS UB can reference.
+	if (UseMaterialVSUniformBuffer())
+	{
+		// First pass: allocate VS-frequency PreshaderOut values at the beginning of the buffer.
+		for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
+		{
+			MIR::FValue* Value = ValueInfos[PreshaderIndex].Value;
+			if (Value && Value->IsAnalyzed(MIR::Stage_Vertex))
+			{
+				AllocatePreshaderOut(PreshaderIndex);
+			}
+		}
+		VSPreshaderFloat4s = OutAllocator.AllocatedFloat4s;
+
+		// Second pass: allocate non-VS PreshaderOut values after the VS prefix.
+		for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
+		{
+			MIR::FValue* Value = ValueInfos[PreshaderIndex].Value;
+			if (Value && !Value->IsAnalyzed(MIR::Stage_Vertex))
+			{
+				AllocatePreshaderOut(PreshaderIndex);
+			}
+		}
+	}
+	else
+	{
+		for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
+		{
+			AllocatePreshaderOut(PreshaderIndex);
 		}
 	}
 

@@ -28,6 +28,7 @@
 #include "MaterialDomain.h"
 #include "MaterialExpressionIO.h"
 #include "MaterialShared.h"
+#include "ShaderCompiler.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialInsights.h"
 #include "Math/Color.h"
@@ -1207,6 +1208,20 @@ struct FMaterialIRModuleBuilderImpl
 
 		// UniformExpressionSet
 		CompilationOutput.UniformExpressionSet.SetParameterCollections(Module->ParameterCollections);
+
+		// Create CompactUniformsVS so the MaterialVS uniform buffer struct gets declared in the shader.
+		// VS-frequency preshader outputs were allocated first in PreshaderFixup, so the compact VS buffer
+		// can reference the contiguous prefix of the PreshaderBuffer.
+		if (UseMaterialVSUniformBuffer())
+		{
+			FCompactUniformExpressionSet* CompactUniformsVS = CompilationOutput.UniformExpressionSet.CreateCompactUniformsVS();
+			check(CompactUniformsVS);
+			CompactUniformsVS->UniformPreshaderBufferSize = Preshader.VSPreshaderFloat4s;
+		}
+		else
+		{
+			CompilationOutput.UniformExpressionSet.EmptyCompactUniformsVS();
+		}
 
 		// NumUsedUVScalars
 		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumInterpolatedTexCoords * 2;

@@ -815,6 +815,12 @@ public:
 		CompactUniformsVSOptional.Add(FCompactUniformExpressionSet());
 		return &CompactUniformsVSOptional[0];
 	}
+
+	void EmptyCompactUniformsVS()
+	{
+		CompactUniformsVSOptional.Empty();
+	}
+
 protected:
 	union FVTPackedStackAndLayerIndex
 	{

@@ -213,6 +213,9 @@ struct FMaterialIRPreshader
 
 	int32 OutputCount = 0;
 
+	// Number of float4s allocated for VS-frequency PreshaderOut values. Set by PreshaderFixup when UseMaterialVSUniformBuffer() is true.
+	uint32 VSPreshaderFloat4s = 0;
+
 	static EPreshader2Type ToPreshader2Type(MIR::EScalarKind Kind)
 	{
 		switch (Kind)
