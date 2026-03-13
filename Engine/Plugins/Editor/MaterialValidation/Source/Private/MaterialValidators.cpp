@@ -3,6 +3,11 @@
 #include "MaterialValidators.h"
 
 #include "Editor.h"
+#include "DiffUtils.h"
+#include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
+#include "ISourceControlRevision.h"
+#include "ISourceControlState.h"
 #include "Logging/TokenizedMessage.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
@@ -12,6 +17,9 @@
 #include "MaterialValidationGroup.h"
 #include "MaterialValidationLibrary.h"
 #include "Misc/DataValidation.h"
+#include "Misc/PackageName.h"
+#include "SourceControlOperations.h"
+#include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialValidators)
 
@@ -93,6 +101,8 @@ EDataValidationResult UEditorValidator_MaterialPermutation::ValidateLoadedAsset_
 
 	if (MaterialFunction)
 	{
+		bHasFunctionFiles = true;
+
 		// Add the base materials that use the material function for later valiation.
 		// Note this will require loading UMaterial assets which could be slow for very commonly used material functions.
 		TArray<FAssetData> MaterialAssetDatas;
@@ -130,6 +140,7 @@ void UEditorValidator_MaterialPermutation::PostAssetValidation(TArray<TSharedRef
 		TArray<UMaterialValidationGroup*> Groups;
 		UMaterialValidationLibrary::GetAllGroups(Groups, /*bInSyncLoad*/true);
 
+		// Always do fast validation which compares modified workspace objects against the stored database baseline.
 		for (UMaterial* BaseMaterial : BaseMaterials)
 		{
 			for (UMaterialValidationGroup* Group : Groups)
@@ -144,6 +155,40 @@ void UEditorValidator_MaterialPermutation::PostAssetValidation(TArray<TSharedRef
 					NumShaders += UMaterialValidationLibrary::GetModifiedShaderCount(Group, BaseMaterial, MutableView(ModifiedObjects), {}, false /*bForceLoadObjects*/);
 				}
 			}
+		}
+
+		// If the fast result already reaches the approval threshold, upgrade to slow validation (depot HEAD vs workspace) for a more accurate delta before emitting the message.
+		// Skip when material functions are involved: their changes cannot be fully captured so the depot comparison would not reflect the true delta.
+		if (ApprovalThreshold > 0 && NumShaders >= ApprovalThreshold && !bHasFunctionFiles && ISourceControlModule::Get().IsEnabled())
+		{
+			FMaterialValidationHelpers::FetchRevisionHistory(MutableView(ModifiedObjects));
+
+			TArray<UMaterialInterface*> ReplacementObjects;
+			TArray<UPackage*> DepotPackages;
+			FMaterialValidationHelpers::LoadDepotVersions(MutableView(ModifiedObjects), ReplacementObjects, DepotPackages);
+
+			int32 SlowNumShaders = 0;
+			for (UMaterial* BaseMaterial : BaseMaterials)
+			{
+				for (UMaterialValidationGroup* Group : Groups)
+				{
+					bool bIsInGroupPath = false;
+					bool bIsInGroup = false;
+					UMaterialValidationLibrary::IsMaterialInGroup(Group, BaseMaterial, bIsInGroupPath, bIsInGroup);
+					if (bIsInGroupPath)
+					{
+						SlowNumShaders -= UMaterialValidationLibrary::GetModifiedShaderCount(Group, BaseMaterial, MutableView(ModifiedObjects), ReplacementObjects, true /*bForceLoadObjects*/);
+						SlowNumShaders += UMaterialValidationLibrary::GetModifiedShaderCount(Group, BaseMaterial, MutableView(ModifiedObjects), {}, true /*bForceLoadObjects*/);
+					}
+				}
+			}
+
+			for (UPackage* DepotPackage : DepotPackages)
+			{
+				DepotPackage->MarkAsGarbage();
+			}
+
+			NumShaders = SlowNumShaders;
 		}
 	}
 
@@ -161,6 +206,7 @@ void UEditorValidator_MaterialPermutation::PostAssetValidation(TArray<TSharedRef
 
 	BaseMaterials.Reset();
 	ModifiedObjects.Reset();
+	bHasFunctionFiles = false;
 }
 
 bool UMaterialEditorValidator_Permutation::Validate(UMaterialInterface* InMaterial, FMaterialEditorValidatorContext& InContext) const
@@ -214,6 +260,70 @@ bool UMaterialEditorValidator_Permutation::Validate(UMaterialInterface* InMateri
 	}
 
 	return true;
+}
+
+void FMaterialValidationHelpers::FetchRevisionHistory(TArray<UMaterialInterface*> const& InModifiedObjects)
+{
+	TArray<FString> Filenames;
+	Filenames.Reserve(InModifiedObjects.Num());
+	for (UMaterialInterface const* Object : InModifiedObjects)
+	{
+		if (Object != nullptr)
+		{
+			FString const PackageName = Object->GetOutermost()->GetName();
+			FString Filename;
+			if (FPackageName::TryConvertLongPackageNameToFilename(PackageName, Filename, FPackageName::GetAssetPackageExtension()))
+			{
+				Filenames.AddUnique(Filename);
+			}
+		}
+	}
+
+	if (Filenames.IsEmpty())
+	{
+		return;
+	}
+
+	TSharedRef<FUpdateStatus> UpdateOp = ISourceControlOperation::Create<FUpdateStatus>();
+	UpdateOp->SetUpdateHistory(true);
+	ISourceControlModule::Get().GetProvider().Execute(UpdateOp, Filenames, EConcurrency::Synchronous);
+}
+
+void FMaterialValidationHelpers::LoadDepotVersions(TArray<UMaterialInterface*> const& InModifiedObjects, TArray<UMaterialInterface*>& OutReplacementObjects, TArray<UPackage*>& OutDepotPackages)
+{
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+
+	OutReplacementObjects.Reset(InModifiedObjects.Num());
+
+	for (UMaterialInterface const* Object : InModifiedObjects)
+	{
+		UMaterialInterface* DepotVersion = nullptr;
+
+		if (Object != nullptr)
+		{
+			FString const PackageName = Object->GetOutermost()->GetName();
+			FString Filename;
+			if (FPackageName::TryConvertLongPackageNameToFilename(PackageName, Filename, FPackageName::GetAssetPackageExtension()))
+			{
+				FSourceControlStatePtr HistoryState = Provider.GetState(Filename, EStateCacheUsage::Use);
+				if (HistoryState.IsValid() && HistoryState->GetHistorySize() > 0)
+				{
+					TSharedPtr<ISourceControlRevision> Revision = HistoryState->GetHistoryItem(0);
+					if (Revision.IsValid())
+					{
+						UPackage* DepotPackage = DiffUtils::LoadPackageForDiff(Revision);
+						if (DepotPackage != nullptr)
+						{
+							OutDepotPackages.Add(DepotPackage);
+							DepotVersion = Cast<UMaterialInterface>(DepotPackage->FindAssetInPackage());
+						}
+					}
+				}
+			}
+		}
+
+		OutReplacementObjects.Add(DepotVersion);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

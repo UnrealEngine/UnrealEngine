@@ -4,14 +4,13 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
-#include "DiffUtils.h"
 #include "ISourceControlChangelistState.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
-#include "ISourceControlRevision.h"
 #include "MaterialEditingLibrary.h"
 #include "MaterialValidationGroup.h"
 #include "MaterialValidationLibrary.h"
+#include "MaterialValidators.h"
 #include "MaterialValidationLibraryTypes.h"
 #include "MaterialValidationToolkitShared.h"
 #include "Materials/Material.h"
@@ -459,14 +458,12 @@ private:
 	}
 
 	/**
-	 * Iterates the files in InFileStates and loads workspace assets to fills OutResult.
-	 * When bLoadDepotVersions is true the depot revision of each material is also loaded and stored in ReplacementObjects to enable before/after comparison.
-	 * Material functions are expanded to their referencing base materials in fast mode but in slow mode only bHasFunctionFiles is set.
+	 * Iterates the files in InFileStates and loads workspace assets to fill OutResult.
+	 * When bExpandFunctions is true material function files are expanded to their referencing base materials.
+	 * Depot loading is not performed here; call FetchRevisionHistory + LoadDepotVersions separately for slow mode.
 	 */
-	static void CollectFromChangelist(TArray<UMaterialValidationGroup*> const& InGroups, TArray<FSourceControlStateRef> const& InFileStates, bool bLoadDepotVersions, FValidateCollectionResult& OutResult)
+	static void CollectFromChangelist(TArray<UMaterialValidationGroup*> const& InGroups, TArray<FSourceControlStateRef> const& InFileStates, bool bExpandFunctions, FValidateCollectionResult& OutResult)
 	{
-		ISourceControlProvider* Provider = bLoadDepotVersions ? &ISourceControlModule::Get().GetProvider() : nullptr;
-
 		for (FSourceControlStateRef const& FileState : InFileStates)
 		{
 			FString const& Filename = FileState->GetFilename();
@@ -492,62 +489,35 @@ private:
 			UMaterialInstanceConstant* MaterialInstance = Cast<UMaterialInstanceConstant>(WorkspaceAsset);
 			UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(WorkspaceAsset);
 
-			if (Material || MaterialInstance)
+			if (Material != nullptr)
 			{
-				// Optionally load the depot version as a substitute for the before/after comparison.
-				UMaterialInterface* DepotVersion = nullptr;
-				if (Provider != nullptr)
+				if (FindGroupForMaterial(InGroups, Material))
 				{
-					FSourceControlStatePtr HistoryState = Provider->GetState(Filename, EStateCacheUsage::Use);
-					if (HistoryState.IsValid() && HistoryState->GetHistorySize() > 0)
-					{
-						TSharedPtr<ISourceControlRevision> Revision = HistoryState->GetHistoryItem(0);
-						if (Revision.IsValid())
-						{
-							UPackage* DepotPackage = DiffUtils::LoadPackageForDiff(Revision);
-							if (DepotPackage != nullptr)
-							{
-								OutResult.DepotPackages.Add(DepotPackage);
-								DepotVersion = FindObject<UMaterialInterface>(DepotPackage, *ShortName);
-							}
-						}
-					}
+					OutResult.BaseMaterials.AddUnique(Material);
+					OutResult.ChangelistInstanceCounts.FindOrAdd(FSoftObjectPath(Material))++;
+					OutResult.ModifiedObjects.Add(Material);
 				}
-
-				if (Material != nullptr)
+			}
+			if (MaterialInstance != nullptr && MaterialInstance->bHasStaticPermutationResource)
+			{
+				if (FindGroupForMaterialInstance(InGroups, MaterialInstance))
 				{
-					if (FindGroupForMaterial(InGroups, Material))
-					{
-						OutResult.BaseMaterials.AddUnique(Material);
-						OutResult.ChangelistInstanceCounts.FindOrAdd(FSoftObjectPath(Material))++;
-						OutResult.ModifiedObjects.Add(Material);
-						OutResult.ReplacementObjects.Add(DepotVersion);
-					}
-				}
-				if (MaterialInstance != nullptr && MaterialInstance->bHasStaticPermutationResource)
-				{
-					if (FindGroupForMaterialInstance(InGroups, MaterialInstance))
-					{
-						OutResult.BaseMaterials.AddUnique(MaterialInstance->GetMaterial());
-						OutResult.ChangelistInstanceCounts.FindOrAdd(FSoftObjectPath(MaterialInstance->GetMaterial()))++;
-						OutResult.ModifiedObjects.Add(MaterialInstance);
-						OutResult.ReplacementObjects.Add(DepotVersion);
-					}
+					OutResult.BaseMaterials.AddUnique(MaterialInstance->GetMaterial());
+					OutResult.ChangelistInstanceCounts.FindOrAdd(FSoftObjectPath(MaterialInstance->GetMaterial()))++;
+					OutResult.ModifiedObjects.Add(MaterialInstance);
 				}
 			}
 
 			if (MaterialFunction != nullptr)
 			{
-				if (bLoadDepotVersions)
+				OutResult.bHasFunctionFiles = true;
+
+				if (bExpandFunctions)
 				{
+					// Note that loading all referencing base materials can be slow for widely-used functions.
 					// Function derived base materials cannot be analyzed in slow mode for two reasons:
 					// * It would probably expand the working set of loaded assets by too much to be useable.
 					// * We would need a way to rebind the temporary depot assets into their referenced materials.
-					OutResult.bHasFunctionFiles = true;
-				}
-				else
-				{
-					// Note that loading all referencing base materials can be slow for widely-used functions.
 					TArray<FAssetData> MaterialAssetDatas;
 					UMaterialEditingLibrary::GetMaterialsReferencingFunction(MaterialFunction, MaterialAssetDatas);
 					for (FAssetData const& AssetData : MaterialAssetDatas)
@@ -681,7 +651,7 @@ private:
 		UMaterialValidationLibrary::GetAllGroups(Groups, /*bInSyncLoad*/true);
 
 		FValidateCollectionResult Collection;
-		CollectFromChangelist(Groups, SelectedEntry->ChangelistState->GetFilesStates(), /*bLoadDepotVersions=*/false, Collection);
+		CollectFromChangelist(Groups, SelectedEntry->ChangelistState->GetFilesStates(), /*bExpandFunctions=*/true, Collection);
 
 		TMap<FSoftObjectPath, FPerMaterialResult> PerMaterialResults;
 		for (UMaterial* BaseMaterial : Collection.BaseMaterials)
@@ -722,25 +692,20 @@ private:
 		FScopedSlowTask SlowTask(2.f, LOCTEXT("SlowValidating", "Running slow validation..."));
 		SlowTask.MakeDialog(/*bShowCancelButton=*/true);
 
-		SlowTask.EnterProgressFrame(1.f, LOCTEXT("SlowFetchHistory", "Fetching revision history..."));
-		{
-			TArray<FString> Filenames;
-			for (FSourceControlStateRef const& FileState : SelectedEntry->ChangelistState->GetFilesStates())
-			{
-				Filenames.Add(FileState->GetFilename());
-			}
-			TSharedRef<FUpdateStatus> UpdateOp = ISourceControlOperation::Create<FUpdateStatus>();
-			UpdateOp->SetUpdateHistory(true);
-			ISourceControlModule::Get().GetProvider().Execute(UpdateOp, Filenames, EConcurrency::Synchronous);
-		}
-
 		SlowTask.EnterProgressFrame(1.f, LOCTEXT("SlowCollecting", "Collecting material assets..."));
 		FValidateCollectionResult Collection;
-		CollectFromChangelist(Groups, SelectedEntry->ChangelistState->GetFilesStates(), /*bLoadDepotVersions=*/true, Collection);
+		CollectFromChangelist(Groups, SelectedEntry->ChangelistState->GetFilesStates(), /*bExpandFunctions=*/false, Collection);
+
+		SlowTask.EnterProgressFrame(1.f, LOCTEXT("SlowFetchHistory", "Fetching revision history..."));
+		FMaterialValidationHelpers::FetchRevisionHistory(Collection.ModifiedObjects);
+		FMaterialValidationHelpers::LoadDepotVersions(Collection.ModifiedObjects, Collection.ReplacementObjects, Collection.DepotPackages);
 
 		if (SlowTask.ShouldCancel())
 		{
-			for (UPackage* DepotPackage : Collection.DepotPackages) { DepotPackage->MarkAsGarbage(); }
+			for (UPackage* DepotPackage : Collection.DepotPackages)
+			{
+				DepotPackage->MarkAsGarbage();
+			}
 			return FReply::Handled();
 		}
 
@@ -752,7 +717,10 @@ private:
 				MaterialTask.EnterProgressFrame(1.f, FText::FromName(BaseMaterial->GetFName()));
 				if (MaterialTask.ShouldCancel())
 				{
-					for (UPackage* DepotPackage : Collection.DepotPackages) { DepotPackage->MarkAsGarbage(); }
+					for (UPackage* DepotPackage : Collection.DepotPackages)
+					{
+						DepotPackage->MarkAsGarbage();
+					}
 					return FReply::Handled();
 				}
 				FSoftObjectPath const Path(BaseMaterial);
