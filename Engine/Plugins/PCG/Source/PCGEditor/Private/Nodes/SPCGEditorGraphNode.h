@@ -70,4 +70,11 @@ private:
 	const FSlateBrush* GetBorderBrush(uint32 InspectedGrid, uint32 NodeGrid) const;
 
 	UPCGEditorGraphNodeBase* PCGEditorGraphNode = nullptr;
+
+	/**
+	* Stable widget instances for GPU transfer indicators. Must be the same pointer across GetOverlayWidgets() calls (Paint vs OnArrangeChildren) so that Slate
+	* can track hover state and show tooltips.
+	*/
+	TSharedPtr<SWidget> GPUUploadIndicatorWidget;
+	TSharedPtr<SWidget> GPUReadbackIndicatorWidget;
 };
