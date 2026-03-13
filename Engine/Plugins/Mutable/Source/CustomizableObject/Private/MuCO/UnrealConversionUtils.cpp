@@ -1499,9 +1499,15 @@ namespace UnrealConversionUtils
 
 					FBulkDataIORequestCallBack RequestCallback = [LoadedEvent, SkeletalMesh, WeakContext = Context.ToWeakPtr(), LODIndex](bool bWasCancelled, IBulkDataIORequest* IORequest) mutable
 						{
+							uint8* BulkData = IORequest->GetReadResults();
+
+							ON_SCOPE_EXIT
+							{
+								FMemory::Free(BulkData);
+							};
+
 							if (!bWasCancelled)
 							{
-								uint8* BulkData = IORequest->GetReadResults();
 								check(BulkData != nullptr);	
 
 								TSharedPtr<FMeshConversionContext> Context = WeakContext.Pin();
