@@ -245,12 +245,17 @@ void FDisplayClusterViewportConfiguration_ICVFX::ImplBeginReallocateViewports()
 		for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : ViewportManager->ImplGetCurrentRenderFrameViewports())
 		{
 			// Runtime icvfx viewport support reallocate feature:
-			if (ViewportIt.IsValid() && EnumHasAllFlags(ViewportIt->GetRenderSettingsICVFX().RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::InternalResource))
+			if (ViewportIt.IsValid()
+				// Exclude tile viewports: they handled in FDisplayClusterViewportConfiguration_Tile::Update()
+				&& !EnumHasAnyFlags(ViewportIt->GetViewportFlags(), EDisplayClusterViewportFlags::TileViewport)
+				// Process only ICVFX viewports
+				&& EnumHasAnyFlags(ViewportIt->GetViewportFlags(), EDisplayClusterViewportFlags::ICVFX_AnyRole))
 			{
 				// Gain direct access to internal settings of the viewport:
 				FDisplayClusterViewport_RenderSettingsICVFX& InOutRenderSettingsICVFX = ViewportIt->GetRenderSettingsICVFXImpl();
 
-				// Mark all dynamic ICVFX viewports for delete
+				// Mark this ICVFX viewport as unused. This flag is cleared later if the viewport is actually used.
+				// Otherwise, this viewport will be removed in ImplFinishReallocateViewports().
 				EnumAddFlags(InOutRenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Unused);
 			}
 		}

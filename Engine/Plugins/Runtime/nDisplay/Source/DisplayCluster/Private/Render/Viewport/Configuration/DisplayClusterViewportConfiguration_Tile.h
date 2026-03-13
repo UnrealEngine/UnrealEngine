@@ -30,14 +30,6 @@ private:
 	/** Delete unused Tile viewports. */
 	void ImplFinishReallocateViewports() const;
 
-	/**
-	 * Iterate over all tile viewports
-	 *
-	 * @param Pred The predicate to match.
-	 */
-	template <typename Predicate>
-	void ForEachTileViewport(Predicate Pred) const;
-
 private:
 	// Viewport configuration API
 	const FDisplayClusterViewportConfiguration& Configuration;
