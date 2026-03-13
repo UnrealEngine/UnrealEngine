@@ -601,6 +601,10 @@ struct FD3D12ResourceBinder
 			{
 				FRHIDescriptorRangeShaderData ShaderData = D3D12DescriptorRange->GetShaderData();
 				SetParameter(0, Offset, sizeof(ShaderData), reinterpret_cast<const uint8*>(&ShaderData));
+
+				// Make sure the referenced resources are resident before use.
+				Context.StateCache.QueueBindlessSRVs(Frequency, D3D12DescriptorRange->AllSrvs);
+				Context.StateCache.QueueBindlessUAVs(Frequency, D3D12DescriptorRange->AllUavs);
 			}
 		}
 	}
