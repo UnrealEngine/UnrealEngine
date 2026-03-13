@@ -21969,7 +21969,7 @@ bool URigVMController::ChangePinType(URigVMPin* InPin, TRigVMTypeIndex InTypeInd
 		LinkedPaths = GetLinkedPaths(InPin, true, true);
 		if(!LinkedPaths.IsEmpty())
 		{
-			FastBreakLinkedPaths(LinkedPaths);
+			BreakLinkedPaths(LinkedPaths, bSetupUndoRedo, bBreakLinks);
 
 			const FString OrphanedName = FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *InPin->GetName());
 			if(InPin->GetNode()->FindPin(OrphanedName) == nullptr)
