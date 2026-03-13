@@ -103,6 +103,11 @@ namespace UE::Audio::Insights
 
 				return ValueText;
 			})
+			.ToolTipText_Lambda([this, InRowData, Column]()
+			{
+				const FColumnData& ColumnData = GetColumns()[Column];
+				return ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
+			})
 
 			: SNullWidget::NullWidget
 		];
@@ -480,6 +485,11 @@ namespace UE::Audio::Insights
 				const FText ValueText = ColumnData.GetDisplayValue(InRowData.Get());
 
 				return ValueText;
+			})
+			.ToolTipText_Lambda([this, InRowData, Column]()
+			{
+				const FColumnData& ColumnData = GetColumns()[Column];
+				return ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
 			})
 			.ColorAndOpacity_Lambda([this, InRowData]()
 			{

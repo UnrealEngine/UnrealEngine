@@ -1142,6 +1142,7 @@ namespace UE::Audio::Insights
 						return SoundDashboardEntry.bIsCategory ? FCoreStyle::Get().GetFontStyle("BoldFont") : FCoreStyle::Get().GetFontStyle("NormalFont");
 					})
 					.Text(InValueText)
+					.ToolTipText(InValueText)
 					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
 				// Number of children text
@@ -1277,6 +1278,7 @@ namespace UE::Audio::Insights
 				[
 					SNew(STextBlock)
 					.Text(ValueText)
+					.ToolTipText(ValueText)
 				]
 				// Number of children text (if it is not leaf item)
 				+ SHorizontalBox::Slot()
@@ -1313,6 +1315,10 @@ namespace UE::Audio::Insights
 				[
 					SNew(STextBlock)
 					.Text_Lambda([InRowData, ColumnData]()
+					{
+						return ColumnData.GetDisplayValue(InRowData.Get());
+					})
+					.ToolTipText_Lambda([InRowData, ColumnData]()
 					{
 						return ColumnData.GetDisplayValue(InRowData.Get());
 					})
