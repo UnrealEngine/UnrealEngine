@@ -119,17 +119,16 @@ namespace
 			CHECK_MESSAGE(TEXT("Thread singleton should be uninitialized by default"), bDefaultValuePass);
 			CHECK_MESSAGE(TEXT("Thread singletons in different threads should be isolated"), FThreadSingletonTest::Get().GetTestField() == 1);
 		}
-		{	// check that ThreadSingleton entries don't point to invalid memory after cleanup
-			class FThreadSingletonFirst : public TThreadSingleton<FThreadSingletonFirst>
-			{
-			};
+		{	// check that ThreadSingleton entries don't point to invalid memory after cleanup, and that destruction occurs in the reverse order of construction.
 			class FThreadSingletonSecond : public TThreadSingleton<FThreadSingletonSecond>
 			{
-			public:
-				virtual ~FThreadSingletonSecond()
+			};
+			class FThreadSingletonFirst : public TThreadSingleton<FThreadSingletonFirst>
+			{
+				virtual ~FThreadSingletonFirst()
 				{
-					// By the time we reach this destructor, the first singleton's destructor should have been executed already.
-					check(FThreadSingletonFirst::TryGet() == nullptr);
+					// By the time we reach this destructor, the second singleton's destructor should have been executed already.
+					check(FThreadSingletonSecond::TryGet() == nullptr);
 				}
 			};
 			FThread Thread;

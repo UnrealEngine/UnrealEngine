@@ -1575,7 +1575,19 @@ FTlsAutoCleanup* FThreadSingletonInitializer::Inject(FTlsAutoCleanup* Instance, 
 
 void FTlsAutoCleanup::Register()
 {
-	static thread_local TArray<TUniquePtr<FTlsAutoCleanup>> TlsInstances;
+	// Destruction of TLS values need to occur in the reverse order of initialization, as thread_local does.
+	struct FTlsContainer : public TArray<TUniquePtr<FTlsAutoCleanup>>
+	{
+		~FTlsContainer()
+		{
+			for (int32 Index = Num() - 1; Index >= 0; Index--)
+			{
+				(*this)[Index].Reset();
+			}
+		}
+	};
+
+	static thread_local FTlsContainer TlsInstances;
 	TlsInstances.Add(TUniquePtr<FTlsAutoCleanup>(this));
 }
 
