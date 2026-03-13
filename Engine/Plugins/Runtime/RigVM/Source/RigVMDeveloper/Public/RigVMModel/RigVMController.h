@@ -1181,6 +1181,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	UE_API bool SetLocalVariableDefaultValue(const FName& InVariableName, const FString& InDefaultValue, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 
+	// Reorder a local variable to a new index (UFUNCTION wrapper - converts name to GUID)
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	UE_API bool SetLocalVariableIndex(const FName& InVariableName, int32 InNewIndex, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
+
+	// Reorder a local variable to a new index (primary GUID-based implementation)
+	UE_API bool SetLocalVariableIndex(const FGuid& InVariableGuid, int32 InNewIndex, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
+
 	// creates the options struct for a given workflow
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	UE_API URigVMUserWorkflowOptions* MakeOptionsForWorkflow(UObject* InSubject, const FRigVMUserWorkflow& InWorkflow);

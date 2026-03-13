@@ -212,6 +212,7 @@ public:
 	virtual bool RenameMemberVariable(const FName& InOldName, const FName& InNewName) = 0;
 	virtual bool ChangeMemberVariableType(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT("")) = 0;
 	virtual bool ChangeMemberVariableType(const FName& InName, const FEdGraphPinType& InType) = 0;
+	virtual bool SetVariableIndex(const FName& InName, int32 NewIndex) = 0;
 	virtual FText GetVariableTooltip(const FName& InName) const = 0;
 	virtual FString GetVariableCategory(const FName& InName) = 0;
 	virtual FString GetVariableMetadataValue(const FName& InName, const FName& InKey) = 0;
@@ -851,6 +852,9 @@ class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, pub
 	UE_API virtual bool ChangeMemberVariableType(const FName& InName, const FEdGraphPinType& InType) override;
 	UFUNCTION(BlueprintCallable, Category = "VM")
 	UE_API virtual bool ChangeMemberVariableType(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT("")) override;
+	UFUNCTION(BlueprintCallable, Category = "VM")
+	UE_API virtual bool SetVariableIndex(const FName& InName, int32 NewIndex) override;
+	UE_API virtual bool SetVariableIndex(const FGuid& InVariableGuid, int32 NewIndex);
 	UE_API virtual FText GetVariableTooltip(const FName& InName) const override;
 	UE_API virtual FString GetVariableCategory(const FName& InName) override;
 	UE_API virtual FString GetVariableMetadataValue(const FName& InName, const FName& InKey) override;

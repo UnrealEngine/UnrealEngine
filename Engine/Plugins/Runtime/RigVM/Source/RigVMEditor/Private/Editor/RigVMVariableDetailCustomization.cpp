@@ -250,22 +250,22 @@ void FRigVMVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 
 
 
-		TSharedPtr<SToolTip> PrivateTooltip = IDocumentation::Get()->CreateToolTip(LOCTEXT("VariablePrivate_Tooltip", "Should this variable be private (derived blueprints cannot modify it)?"), NULL, "", TEXT("Private"));
+		TSharedPtr<SToolTip> PublicTooltip = IDocumentation::Get()->CreateToolTip(LOCTEXT("VariablePublic_Tooltip", "Should this variable be public?"), NULL, "", TEXT("Public"));
 
-		Category.AddCustomRow(LOCTEXT("VariablePrivate", "Private"))
+		Category.AddCustomRow(LOCTEXT("VariablePublic", "Public"))
 		.NameContent()
 		[
 			SNew(STextBlock)
-			.ToolTip(PrivateTooltip)
-			.Text( LOCTEXT("VariablePrivate", "Private") )
+			.ToolTip(PublicTooltip)
+			.Text( LOCTEXT("VariablePublic", "Public") )
 			.Font( DetailFontInfo )
 		]
 		.ValueContent()
 		[
 			SNew(SCheckBox)
-			.IsChecked( this, &FRigVMVariableDetailCustomization::OnGetPrivateCheckboxState )
-			.OnCheckStateChanged( this, &FRigVMVariableDetailCustomization::OnPrivateChanged )
-			.ToolTip(PrivateTooltip)
+			.IsChecked( this, &FRigVMVariableDetailCustomization::OnGetPublicCheckboxState )
+			.OnCheckStateChanged( this, &FRigVMVariableDetailCustomization::OnPublicChanged )
+			.ToolTip(PublicTooltip)
 		];
 
 		TSharedPtr<SToolTip> ExposeToCinematicsTooltip = IDocumentation::Get()->CreateToolTip(LOCTEXT("VariableExposeToCinematics_Tooltip", "Should this variable be exposed for Sequencer to modify?"), NULL, "", TEXT("ExposeToCinematics"));
@@ -999,17 +999,17 @@ void FRigVMVariableDetailCustomization::OnExposedToSpawnChanged(ECheckBoxState I
 	}
 }
 
-ECheckBoxState FRigVMVariableDetailCustomization::OnGetPrivateCheckboxState() const
+ECheckBoxState FRigVMVariableDetailCustomization::OnGetPublicCheckboxState() const
 {
 	const FProperty* Property = CachedVariableProperty.Get();
 	if (Property)
 	{
-		return (Property && Property->GetBoolMetaData(FBlueprintMetadata::MD_Private) != false) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		return (Property && (Property->PropertyFlags & CPF_DisableEditOnInstance) == 0) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 	}
 	return ECheckBoxState::Unchecked;
 }
 
-void FRigVMVariableDetailCustomization::OnPrivateChanged(ECheckBoxState InNewState)
+void FRigVMVariableDetailCustomization::OnPublicChanged(ECheckBoxState InNewState)
 {
 	TStrongObjectPtr<UObject> Blueprint = BlueprintPtr.GetWeakObjectPtr().Pin();
 	if (!Blueprint)
@@ -1020,8 +1020,8 @@ void FRigVMVariableDetailCustomization::OnPrivateChanged(ECheckBoxState InNewSta
 	
 	if (CachedVariableName != NAME_None)
 	{
-		const bool bPrivate = (InNewState == ECheckBoxState::Checked);
-		Interface->SetVariablePrivate(CachedVariableName, bPrivate);
+		const bool bPublic = (InNewState == ECheckBoxState::Checked);
+		Interface->SetVariablePublic(CachedVariableName, bPublic);
 	}
 }
 

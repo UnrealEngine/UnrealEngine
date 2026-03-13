@@ -1546,6 +1546,32 @@ public:
 };
 
 /**
+ * An action to reorder a local variable to a new index
+ */
+USTRUCT()
+struct FRigVMSetLocalVariableIndexAction : public FRigVMBaseAction
+{
+	GENERATED_BODY()
+
+public:
+	FRigVMSetLocalVariableIndexAction();
+	FRigVMSetLocalVariableIndexAction(URigVMController* InController, const FGuid& InVariableGuid, int32 InOldIndex, int32 InNewIndex);
+	virtual ~FRigVMSetLocalVariableIndexAction() = default;
+	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetLocalVariableIndexAction::StaticStruct(); }
+	virtual bool Undo() override;
+	virtual bool Redo() override;
+
+	UPROPERTY()
+	FGuid VariableGuid;
+
+	UPROPERTY()
+	int32 OldIndex;
+
+	UPROPERTY()
+	int32 NewIndex;
+};
+
+/**
  * An action to promote a function to collapse node or vice versa
  */
 USTRUCT()

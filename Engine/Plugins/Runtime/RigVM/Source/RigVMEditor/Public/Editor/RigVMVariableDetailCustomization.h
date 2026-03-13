@@ -72,8 +72,8 @@ private:
 	UE_API ECheckBoxState OnGetExposedToSpawnCheckboxState() const;
 	UE_API void OnExposedToSpawnChanged(ECheckBoxState InNewState);
 
-	UE_API ECheckBoxState OnGetPrivateCheckboxState() const;
-	UE_API void OnPrivateChanged(ECheckBoxState InNewState);
+	UE_API ECheckBoxState OnGetPublicCheckboxState() const;
+	UE_API void OnPublicChanged(ECheckBoxState InNewState);
 	
 	UE_API ECheckBoxState OnGetExposedToCinematicsCheckboxState() const;
 	UE_API void OnExposedToCinematicsChanged(ECheckBoxState InNewState);

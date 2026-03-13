@@ -120,7 +120,7 @@ public:
 	void HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
 
 private:
-	bool bNeedsRefresh;
+	bool bNeedsRefresh = true;
 
 	FEdGraphPinType LastPinType;
 	
@@ -215,6 +215,8 @@ private:
 	bool OnCanRenameFunction(const FString& InOldPath, const FString& InNewPath, FText& OutErrorMessage) const;
 	bool OnRenameVariable(const FRigVMExplorerElementKey& InOldKey, const FString& InNewName);
 	bool OnCanRenameVariable(const FRigVMExplorerElementKey& InOldKey, const FString& InNewName, FText& OutErrorMessage) const;
+	bool OnReorderVariable(const FRigVMExplorerElementKey& InVariable, int32 NewIndex);
+	bool OnReorderLocalVariable(const FRigVMExplorerElementKey& InVariable, int32 NewIndex);
 
 	void OnFindReferences(const bool bSearchAllBlueprints);
 	bool CanFindReferences() const;
@@ -223,8 +225,6 @@ private:
 	bool CanRemoveUnusedFunctions() const;
 	void OnRemoveUnusedVariables();
 	bool CanRemoveUnusedVariables() const;
-
-	void HandleSelectionChanged(TSharedPtr<FRigVMEditorGraphExplorerTreeElement> Selection, ESelectInfo::Type SelectInfo);
 
 	TWeakPtr<IRigVMEditor> RigVMEditor;
 

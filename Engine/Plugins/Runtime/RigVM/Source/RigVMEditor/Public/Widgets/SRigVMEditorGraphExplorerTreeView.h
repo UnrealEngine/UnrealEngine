@@ -105,6 +105,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(bool, FRigVMGraphExplorer_OnSetVariablePinType
 DECLARE_DELEGATE_RetVal_OneParam(bool, FRigVMGraphExplorer_OnIsVariablePublic, const FString&);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FRigVMGraphExplorer_OnToggleVariablePublic, const FString&);
 DECLARE_DELEGATE_RetVal(TArray<TSharedPtr<IPinTypeSelectorFilter>>, FRigVMGraphExplorer_OnGetCustomPinFilters);
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FRigVMGraphExplorer_OnReorderVariable, const FRigVMExplorerElementKey&, int32 /* new index */);
 
 typedef STreeView<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::FOnSelectionChanged FRigVMGraphExplorer_OnSelectionChanged;
 
@@ -150,7 +151,9 @@ public:
 	FRigVMGraphExplorer_OnIsVariablePublic OnIsVariablePublic;
 	FRigVMGraphExplorer_OnToggleVariablePublic OnToggleVariablePublic;
 	FRigVMGraphExplorer_OnGetCustomPinFilters OnGetCustomPinFilters;
-	
+	FRigVMGraphExplorer_OnReorderVariable OnReorderVariable;
+	FRigVMGraphExplorer_OnReorderVariable OnReorderLocalVariable;
+
 	FRigVMGraphExplorer_OnSelectionChanged OnSelectionChanged;
 	FRigVMGraphExplorer_OnRequestContextMenu OnRequestContextMenu;
 	FOnDragDetected OnDragDetected;
@@ -544,7 +547,11 @@ public:
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage);
 	void OnNameCommitted(const FText& InText, ETextCommit::Type InCommitType) const;
 	FReply OnAddButtonClickedOnSection(TSharedRef<FRigVMEditorGraphExplorerTreeElement> InElement);
-	
+
+	// Drag and drop support for reordering
+	virtual TOptional<EItemDropZone> OnCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FRigVMEditorGraphExplorerTreeElement> TargetItem);
+	virtual FReply OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FRigVMEditorGraphExplorerTreeElement> TargetItem);
+
 private:
 	/** Updates OptionalIsUsedInGraph */
 	void UpdateIsUsedInGraph();

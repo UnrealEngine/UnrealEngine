@@ -218,6 +218,13 @@ void FRigVMNewEditor::HandlePreVariablesChanged(FName InName)
 
 void FRigVMNewEditor::HandlePostVariablesChanged(FName InName)
 {
+	// Refresh Graph Explorer to show updated variable state
+	if (GraphExplorerWidget.IsValid())
+	{
+		GraphExplorerWidget->Refresh();
+	}
+
+	// Refresh details panel
 	if (Inspector)
 	{
 		SelectVariable(ElementInDetailsPanel);

@@ -1238,6 +1238,67 @@ bool URigVMBlueprint::ChangeMemberVariableType(const FName& InName, const FEdGra
 	return true;
 }
 
+bool URigVMBlueprint::SetVariableIndex(const FName& InName, int32 NewIndex)
+{
+	// Find the variable index by name
+	const FGuid VariableGuid = FBlueprintEditorUtils::FindMemberVariableGuidByName(this, InName);
+	if (!VariableGuid.IsValid())
+	{
+		return false;
+	}
+
+	return SetVariableIndex(VariableGuid, NewIndex);
+}
+
+bool URigVMBlueprint::SetVariableIndex(const FGuid& InVariableGuid, int32 NewIndex)
+{
+	// Find the variable by GUID
+	int32 OldIndex = INDEX_NONE;
+	for (int32 Index = 0; Index < NewVariables.Num(); Index++)
+	{
+		if (NewVariables[Index].VarGuid == InVariableGuid)
+		{
+			OldIndex = Index;
+			break;
+		}
+	}
+
+	// Variable not found
+	if (OldIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	// Validate new index
+	if (NewIndex < 0 || NewIndex >= NewVariables.Num())
+	{
+		return false;
+	}
+
+	// No change needed
+	if (OldIndex == NewIndex)
+	{
+		return true;
+	}
+
+	// Modify for undo/redo
+	Modify();
+
+	// Reorder the array
+	FBPVariableDescription VariableToMove = NewVariables[OldIndex];
+	NewVariables.RemoveAt(OldIndex);
+	NewVariables.Insert(VariableToMove, NewIndex);
+
+	// Broadcast property change events
+	FPropertyChangedEvent PropertyChangedEvent(FindFProperty<FProperty>(GetClass(), GET_MEMBER_NAME_CHECKED(UBlueprint, NewVariables)), EPropertyChangeType::ArrayMove);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, PropertyChangedEvent);
+
+	// Mark as modifice
+	FBlueprintEditorUtils::MarkBlueprintAsModified(this);
+
+	return true;
+}
+
 FName URigVMBlueprint::FindHostMemberVariableUniqueName(TSharedPtr<FKismetNameValidator> InNameValidator, const FString& InBaseName)
 {
 	FString BaseName = InBaseName;

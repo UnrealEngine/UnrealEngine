@@ -4718,6 +4718,24 @@ bool URigVMEditorAsset::ChangeMemberVariableType(const FName& InName, const FStr
 	return false;
 }
 
+bool URigVMEditorAsset::SetVariableIndex(const FName& InName, int32 NewIndex)
+{
+	if (URigVMRuntimeAsset* RuntimeAsset = GetRuntimeAsset())
+	{
+		return RuntimeAsset->SetVariableIndex(InName, NewIndex);
+	}
+	return false;
+}
+
+bool URigVMEditorAsset::SetVariableIndex(const FGuid& InVariableGuid, int32 NewIndex)
+{
+	if (URigVMRuntimeAsset* RuntimeAsset = GetRuntimeAsset())
+	{
+		return RuntimeAsset->SetVariableIndex(InVariableGuid, NewIndex);
+	}
+	return false;
+}
+
 FText URigVMEditorAsset::GetVariableTooltip(const FName& InName) const
 {
 	if (URigVMRuntimeAsset* RuntimeAsset = GetRuntimeAsset())

@@ -16373,6 +16373,126 @@ bool URigVMController::SetLocalVariableDefaultValue(const FName& InVariableName,
 	return true;
 }
 
+bool URigVMController::SetLocalVariableIndex(const FName& InVariableName, int32 InNewIndex, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	// Look up variable by name
+	TArray<FRigVMGraphVariableDescription>& LocalVariables = Graph->LocalVariables;
+	const FRigVMGraphVariableDescription* Variable = LocalVariables.FindByPredicate(
+		[InVariableName](const FRigVMGraphVariableDescription& Var) {
+			return Var.Name == InVariableName;
+		});
+
+	if (!Variable)
+	{
+		ReportErrorf(TEXT("Cannot find local variable '%s'."), *InVariableName.ToString());
+		return false;
+	}
+
+	// Call GUID-based version
+	return SetLocalVariableIndex(Variable->Guid, InNewIndex, bSetupUndoRedo, bPrintPythonCommand);
+}
+
+bool URigVMController::SetLocalVariableIndex(const FGuid& InVariableGuid, int32 InNewIndex, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	TArray<FRigVMGraphVariableDescription>& LocalVariables = Graph->LocalVariables;
+
+	// Validate new index is within bounds
+	if (InNewIndex < 0 || InNewIndex >= LocalVariables.Num())
+	{
+		ReportErrorf(TEXT("Invalid new variable index '%d'. Valid range is 0 to %d."), InNewIndex, LocalVariables.Num() - 1);
+		return false;
+	}
+
+	// Find variable by GUID and get current index
+	int32 OldIndex = INDEX_NONE;
+	for (int32 i = 0; i < LocalVariables.Num(); ++i)
+	{
+		if (LocalVariables[i].Guid == InVariableGuid)
+		{
+			OldIndex = i;
+			break;
+		}
+	}
+
+	if (OldIndex == INDEX_NONE)
+	{
+		ReportError(TEXT("Cannot find local variable by GUID."));
+		return false;
+	}
+
+	// Nothing to do if already at target index
+	if (OldIndex == InNewIndex)
+	{
+		return true;
+	}
+
+	FRigVMControllerCompileBracketScope CompileScope(this);
+
+	// Setup undo/redo action
+	if (bSetupUndoRedo)
+	{
+		FRigVMSetLocalVariableIndexAction Action(this, InVariableGuid, OldIndex, InNewIndex);
+		Action.SetTitle(FString::Printf(TEXT("Reorder Local Variable '%s'"), *LocalVariables[OldIndex].Name.ToString()));
+		GetActionStack()->AddAction(Action);
+	}
+
+	// Perform the reorder: remove from old position, insert at new position
+	FRigVMGraphVariableDescription Variable = LocalVariables[OldIndex];
+	LocalVariables.RemoveAt(OldIndex);
+	LocalVariables.Insert(Variable, InNewIndex);
+
+	// Notify listeners
+	if (!bSuspendNotifications)
+	{
+		(void)MarkPackageDirty(Graph);
+
+		if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter()))
+		{
+			Notify(ERigVMGraphNotifType::LocalVariableIndexChanged, LibraryNode);
+		}
+	}
+
+	// Print Python command
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("asset.get_controller_by_name('%s').set_local_variable_index('%s', %d)"),
+				*GraphName,
+				*GetSchema()->GetSanitizedVariableName(Variable.Name.ToString()),
+				InNewIndex));
+	}
+
+	return true;
+}
+
 URigVMUserWorkflowOptions* URigVMController::MakeOptionsForWorkflow(UObject* InSubject, const FRigVMUserWorkflow& InWorkflow)
 {
 	URigVMUserWorkflowOptions* Options = nullptr;

@@ -119,6 +119,10 @@ FRigVMGraphVariableDescription RigVMVariableUtils::VariableDescriptionFromProper
 	{
 		Variable.bPrivate = InPropertyDesc.GetMetaData(FBlueprintMetadata::MD_Private) == TEXT("true");
 	}
+	if(InPropertyDesc.HasMetaData(FBlueprintMetadata::MD_FunctionCategory))
+	{
+		Variable.Category = FText::FromString(InPropertyDesc.GetMetaData(FBlueprintMetadata::MD_FunctionCategory));
+	}
 #endif
 	if (InPropertyDesc.PropertyFlags & CPF_Interp)
 	{
@@ -147,7 +151,7 @@ FRigVMPropertyDescription RigVMVariableUtils::PropertyDescriptionFromVariableDes
 #if WITH_EDITOR
 	TMap<FName, FString> MetaData;
 	MetaData.Add(FBlueprintMetadata::MD_Tooltip, InVariable.Tooltip.ToString());
-	MetaData.Add(TEXT("Category"), InVariable.Category.ToString());
+	MetaData.Add(FBlueprintMetadata::MD_FunctionCategory, InVariable.Category.ToString());
 	if (InVariable.bExposedOnSpawn)
 	{
 		MetaData.Add(FBlueprintMetadata::MD_ExposeOnSpawn, TEXT("true"));

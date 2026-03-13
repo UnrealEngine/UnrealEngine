@@ -124,6 +124,8 @@ protected:
 	UFUNCTION(BlueprintCallable, Category = "VM")
 	UE_API virtual TArray<FRigVMGraphVariableDescription> GetAssetVariables() const;
 	UE_API virtual FRigVMGraphVariableDescription FindAssetVariable(const FName& InName) const;
+	UE_API int32 GetVariableIndex(const FName& InName) const;
+	UE_API int32 GetVariableIndex(const FGuid& InGuid) const;
 #if WITH_EDITOR
 	FOnRigVMPreVariablesChanged OnPreVariablesChangedDelegate;
 	FOnRigVMPostVariablesChanged OnPostVariablesChangedDelegate;
@@ -136,6 +138,8 @@ protected:
 	UE_API virtual bool BulkRemoveMemberVariables(const TArray<FName>& InNames);
 	UE_API virtual bool RenameMemberVariable(const FName& InOldName, const FName& InNewName);
 	UE_API virtual bool ChangeMemberVariableType(const FName& InName, const FString& InCPPType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue);
+	UE_API bool SetVariableIndex(const FName& InName, int32 NewIndex);
+	UE_API virtual bool SetVariableIndex(const FGuid& InVariableGuid, int32 NewIndex);
 	UE_API virtual FText GetVariableTooltip(const FName& InName) const;
 	UE_API virtual bool SetVariableTooltip(const FName& InName, const FText& InTooltip);
 	UE_API virtual FString GetVariableCategory(const FName& InName) const;

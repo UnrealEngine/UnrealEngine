@@ -193,12 +193,64 @@ FRigVMGraphVariableDescription URigVMRuntimeAsset::FindAssetVariable(const FName
 #endif
 		{
 			FRigVMGraphVariableDescription Result = RigVMVariableUtils::VariableDescriptionFromPropertyDesc(Desc);
-			Result.DefaultValue = Variables.GetDataAsStringByName(Desc.Name);
+			Result.DefaultValue = Variables.GetDataAsStringByNameSafe(Desc.Name);
 			return Result;
 		}
 	}
 	
 	return FRigVMGraphVariableDescription();
+}
+
+int32 URigVMRuntimeAsset::GetVariableIndex(const FName& InName) const
+{
+	const UPropertyBag* PropertyBag = Variables.GetPropertyBagStruct();
+	TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs = PropertyBag->GetPropertyDescs();
+
+	for (int32 PropertyIndex = 0; PropertyIndex < PropertyDescs.Num(); PropertyIndex++)
+	{
+		const FPropertyBagPropertyDesc& Desc = PropertyDescs[PropertyIndex];
+#if WITH_EDITOR
+		if (Desc.GetMetaData(FRigVMPropertyDescription::MD_DisplayName).Equals(InName.ToString()))
+#else
+		if (Desc.Name.IsEqual(InName))
+#endif
+		{
+			return PropertyIndex;
+		}
+	}
+
+	return INDEX_NONE;
+}
+
+int32 URigVMRuntimeAsset::GetVariableIndex(const FGuid& InGuid) const
+{
+	const UPropertyBag* PropertyBag = Variables.GetPropertyBagStruct();
+
+	// Find the variable by GUID
+	const FPropertyBagPropertyDesc* FoundDesc = PropertyBag->FindPropertyDescByID(InGuid);
+	if (!FoundDesc)
+	{
+		return INDEX_NONE;
+	}
+
+	// Return the cached index if valid
+	const int32 CachedIndex = FoundDesc->GetCachedIndex();
+	if (CachedIndex != INDEX_NONE)
+	{
+		return CachedIndex;
+	}
+
+	// Fallback: find the index by iterating through all descriptors
+	TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs = PropertyBag->GetPropertyDescs();
+	for (int32 PropertyIndex = 0; PropertyIndex < PropertyDescs.Num(); PropertyIndex++)
+	{
+		if (&PropertyDescs[PropertyIndex] == FoundDesc)
+		{
+			return PropertyIndex;
+		}
+	}
+
+	return INDEX_NONE;
 }
 
 const TArray<UAssetUserData*>* URigVMRuntimeAsset::GetAssetUserDataArray() const
@@ -263,6 +315,9 @@ bool URigVMRuntimeAsset::RenameMemberVariable(const FName& InOldName, const FNam
 	FRigVMGraphVariableDescription Variable = FindAssetVariable(InOldName);
 	if (!Variable.Name.IsNone())
 	{
+		// Store original index before removal
+		const int32 OriginalIndex = GetVariableIndex(InOldName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		Modify();
 		
@@ -272,6 +327,13 @@ bool URigVMRuntimeAsset::RenameMemberVariable(const FName& InOldName, const FNam
 			Variable.Name = InNewName;
 			FRigVMPropertyDescription NewDesc = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
 			Variables.AddProperties({NewDesc});
+
+			// Restore original index
+			if (OriginalIndex != INDEX_NONE)
+			{
+				SetVariableIndex(Variable.Name, OriginalIndex);
+			}
+
 			return true;
 		}
 	}
@@ -284,6 +346,9 @@ bool URigVMRuntimeAsset::ChangeMemberVariableType(const FName& InName, const FSt
 	FRigVMGraphVariableDescription Variable = FindAssetVariable(InName);
 	if (!Variable.Name.IsNone())
 	{
+		// Store original index before removal
+		const int32 OriginalIndex = GetVariableIndex(InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		Modify();
 		RemoveMemberVariable(InName);
@@ -299,9 +364,87 @@ bool URigVMRuntimeAsset::ChangeMemberVariableType(const FName& InName, const FSt
 
 		Variables.AddProperties({Description});
 
+		// Restore original index
+		if (OriginalIndex != INDEX_NONE)
+		{
+			SetVariableIndex(Variable.Name, OriginalIndex);
+		}
+
 		return true;
 	}
 	return false;
+}
+
+bool URigVMRuntimeAsset::SetVariableIndex(const FName& InName, int32 NewIndex)
+{
+	// Find the variable by name to get its GUID
+	FRigVMGraphVariableDescription Variable = FindAssetVariable(InName);
+	if (!Variable.Name.IsNone())
+	{
+		return SetVariableIndex(Variable.Guid, NewIndex);
+	}
+	return false;
+}
+
+bool URigVMRuntimeAsset::SetVariableIndex(const FGuid& InVariableGuid, int32 NewIndex)
+{
+	// Find the source property descriptor by GUID
+	const UPropertyBag* PropertyBag = Variables.GetPropertyBagStruct();
+	const FPropertyBagPropertyDesc* SourceDesc = PropertyBag->FindPropertyDescByID(InVariableGuid);
+	if (!SourceDesc)
+	{
+		return false;
+	}
+
+	// Get current index for comparison
+	const int32 OldIndex = SourceDesc->GetCachedIndex();
+	if (OldIndex == INDEX_NONE)
+	{
+		return false; // Invalid cached index
+	}
+
+	// No change needed
+	if (OldIndex == NewIndex)
+	{
+		return true;
+	}
+
+	// Get target property descriptor at NewIndex (no array copy needed!)
+	const FPropertyBagPropertyDesc* TargetDesc = PropertyBag->FindPropertyDescByIndex(NewIndex);
+	if (!TargetDesc)
+	{
+		return false; // Invalid index
+	}
+
+	const FName SourceName = SourceDesc->Name;
+	const FName TargetName = TargetDesc->Name;
+
+#if WITH_EDITOR
+	// Get the display name for the change scope
+	const FName VariableDisplayName = *SourceDesc->GetMetaData(FRigVMPropertyDescription::MD_DisplayName);
+#else
+	const FName VariableDisplayName = SourceName;
+#endif
+
+	// Modify for undo/redo
+	Modify();
+
+	// Scope for variables change notification
+	FRigVMAssetVariablesChangeScope VariablesChangeScope(this, VariableDisplayName);
+
+	// Use the property bag's built-in reorder functionality with property names
+	// When moving down (OldIndex < NewIndex), insert after the target
+	// When moving up (OldIndex > NewIndex), insert before the target
+	const bool bInsertBefore = (OldIndex > NewIndex);
+	const EPropertyBagAlterationResult Result = Variables.ReorderProperty(SourceName, TargetName, bInsertBefore);
+	Variables.Refresh();
+
+	if (Result != EPropertyBagAlterationResult::Success)
+	{
+		return false;
+	}
+
+	return true;
 }
 
 FText URigVMRuntimeAsset::GetVariableTooltip(const FName& InName) const
@@ -338,6 +481,9 @@ bool URigVMRuntimeAsset::SetVariableMetadataValue(const FName& InName, const FNa
 	FRigVMGraphVariableDescription Variable = FindAssetVariable(InName);
 	if (!Variable.Name.IsNone())
 	{
+		// Store original index before removal
+		const int32 OriginalIndex = GetVariableIndex(InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 
@@ -345,6 +491,13 @@ bool URigVMRuntimeAsset::SetVariableMetadataValue(const FName& InName, const FNa
 		Description.MetaData.FindOrAdd(InKey) = InValue;
 
 		Variables.AddProperties({Description});
+
+		// Restore original index
+		if (OriginalIndex != INDEX_NONE)
+		{
+			SetVariableIndex(Variable.Name, OriginalIndex);
+		}
+
 		return true;
 	}
 	return false;
@@ -355,6 +508,9 @@ bool URigVMRuntimeAsset::RemoveVariableMetadataValue(const FName& InName, const 
 	FRigVMGraphVariableDescription Variable = FindAssetVariable(InName);
 	if (!Variable.Name.IsNone())
 	{
+		// Store original index before removal
+		const int32 OriginalIndex = GetVariableIndex(InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 
@@ -362,6 +518,13 @@ bool URigVMRuntimeAsset::RemoveVariableMetadataValue(const FName& InName, const 
 		Description.MetaData.Remove(InKey);
 
 		Variables.AddProperties({Description});
+
+		// Restore original index
+		if (OriginalIndex != INDEX_NONE)
+		{
+			SetVariableIndex(Variable.Name, OriginalIndex);
+		}
+
 		return true;
 	}
 	return false;
@@ -372,13 +535,22 @@ bool URigVMRuntimeAsset::SetVariableExposeOnSpawn(const FName& InName, const boo
 	FRigVMGraphVariableDescription Variable = FindAssetVariable(InName);
 	if (!Variable.Name.IsNone())
 	{
+		// Store original index before removal
+		const int32 OriginalIndex = GetVariableIndex(InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 		Variable.bExposedOnSpawn = bInExposeOnSpawn;
 
 		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
 		Variables.AddProperties({Description});
-		
+
+		// Restore original index
+		if (OriginalIndex != INDEX_NONE)
+		{
+			SetVariableIndex(Variable.Name, OriginalIndex);
+		}
+
 		return true;
 	}
 	return false;
@@ -389,13 +561,22 @@ bool URigVMRuntimeAsset::SetVariableExposeToCinematics(const FName& InName, cons
 	FRigVMGraphVariableDescription Variable = FindAssetVariable(InName);
 	if (!Variable.Name.IsNone())
 	{
+		// Store original index before removal
+		const int32 OriginalIndex = GetVariableIndex(InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 		Variable.bExposeToCinematics = bInExposeToCinematics;
 
 		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
 		Variables.AddProperties({Description});
-		
+
+		// Restore original index
+		if (OriginalIndex != INDEX_NONE)
+		{
+			SetVariableIndex(Variable.Name, OriginalIndex);
+		}
+
 		return true;
 	}
 	return false;
@@ -406,13 +587,22 @@ bool URigVMRuntimeAsset::SetVariablePrivate(const FName& InName, const bool bInP
 	FRigVMGraphVariableDescription Variable = FindAssetVariable(InName);
 	if (!Variable.Name.IsNone())
 	{
+		// Store original index before removal
+		const int32 OriginalIndex = GetVariableIndex(InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 		Variable.bPrivate = bInPrivate;
 
 		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
 		Variables.AddProperties({Description});
-		
+
+		// Restore original index
+		if (OriginalIndex != INDEX_NONE)
+		{
+			SetVariableIndex(Variable.Name, OriginalIndex);
+		}
+
 		return true;
 	}
 	return false;
@@ -423,13 +613,22 @@ bool URigVMRuntimeAsset::SetVariablePublic(const FName& InName, const bool bIsPu
 	FRigVMGraphVariableDescription Variable = FindAssetVariable(InName);
 	if (!Variable.Name.IsNone())
 	{
+		// Store original index before removal
+		const int32 OriginalIndex = GetVariableIndex(InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 		Variable.bPublic = bIsPublic;
 
 		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
 		Variables.AddProperties({Description});
-		
+
+		// Restore original index
+		if (OriginalIndex != INDEX_NONE)
+		{
+			SetVariableIndex(Variable.Name, OriginalIndex);
+		}
+
 		return true;
 	}
 	return false;
@@ -464,6 +663,7 @@ FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariab
 	RigVMTypeUtils::CPPTypeFromExternalVariable(InVariableToCreate, CPPType, &CPPTypeObject);
 
 	FRigVMPropertyDescription Description(*VariableName, CPPType, CPPTypeObject, InDefaultValue, true);
+	Description.Guid = InVariableToCreate.GetGuid();
 	Description.PropertyFlags = CPF_Edit | CPF_BlueprintVisible | CPF_DisableEditOnInstance | CPF_Interp;
 	if (InVariableToCreate.IsPublic())
 	{

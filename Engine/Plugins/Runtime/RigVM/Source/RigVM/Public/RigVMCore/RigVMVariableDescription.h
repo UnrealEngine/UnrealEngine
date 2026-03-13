@@ -74,6 +74,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = RigVMGraphVariableDescription)
 	bool bPublic = false;
 
+	// This property should soon become deprecated, since it does not make sense for blueprint independent assets
 	// Is this variable private
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = RigVMGraphVariableDescription)
 	bool bPrivate = true;

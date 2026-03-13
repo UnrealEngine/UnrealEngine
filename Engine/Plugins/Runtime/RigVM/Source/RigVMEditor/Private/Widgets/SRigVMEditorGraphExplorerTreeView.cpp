@@ -98,6 +98,9 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 		STableRow<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::FArguments()
 		.ShowWires(false)
 		.Padding(FMargin(0.0f, 2.0f, .0f, 0.0f))
+		.OnDragDetected(Delegates.OnDragDetected)
+		.OnCanAcceptDrop(this, &SRigVMEditorGraphExplorerItem::OnCanAcceptDrop)
+		.OnAcceptDrop(this, &SRigVMEditorGraphExplorerItem::OnAcceptDrop)
 		.Content()
 		[
 			SNew(SHorizontalBox)
@@ -122,6 +125,8 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 			STableRow<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::FArguments()
 			.ShowWires(false)
 			.OnDragDetected(Delegates.OnDragDetected)
+			.OnCanAcceptDrop(this, &SRigVMEditorGraphExplorerItem::OnCanAcceptDrop)
+			.OnAcceptDrop(this, &SRigVMEditorGraphExplorerItem::OnAcceptDrop)
 			.Content()
 			[
 				SNew(SHorizontalBox)
@@ -475,6 +480,356 @@ FReply SRigVMEditorGraphExplorerItem::OnAddButtonClickedOnSection(TSharedRef<FRi
 	{
 		return OnAddClickedOnSection.Execute(InElement->Key);
 	}
+	return FReply::Unhandled();
+}
+
+TOptional<EItemDropZone> SRigVMEditorGraphExplorerItem::OnCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FRigVMEditorGraphExplorerTreeElement> TargetItem)
+{
+	static const TOptional<EItemDropZone> InvalidDropZone;
+
+	TSharedPtr<FRigVMGraphExplorerDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FRigVMGraphExplorerDragDropOp>();
+	if (!DragDropOp.IsValid())
+	{
+		return InvalidDropZone;
+	}
+
+	const FRigVMExplorerElementKey& DraggedElement = DragDropOp->GetElement();
+	const ERigVMExplorerElementType::Type DraggedType = DraggedElement.Type;
+	const ERigVMExplorerElementType::Type TargetType = TargetItem->Key.Type;
+
+	// Only Variable, LocalVariable, VariableCategory, and FunctionCategory can be dropped
+	if (DraggedType != ERigVMExplorerElementType::Variable &&
+		DraggedType != ERigVMExplorerElementType::LocalVariable &&
+		DraggedType != ERigVMExplorerElementType::VariableCategory &&
+		DraggedType != ERigVMExplorerElementType::FunctionCategory)
+	{
+		return InvalidDropZone;
+	}
+
+	// Cannot drop on self
+	if (DraggedElement.Name == TargetItem->Key.Name && DraggedType == TargetType)
+	{
+		return InvalidDropZone;
+	}
+
+	// Check same section - items can only drop within their own section
+	bool bSameSection = false;
+	if (DraggedType == TargetType)
+	{
+		// Same type always same section
+		bSameSection = true;
+	}
+	else if (TargetType == ERigVMExplorerElementType::VariableCategory)
+	{
+		// Need to verify the category is in the correct section
+		// Walk up the parent hierarchy to find which section this category belongs to
+		TSharedPtr<SRigVMEditorGraphExplorerTreeView> TreeView = WeakTreeView.Pin();
+		if (TreeView.IsValid())
+		{
+			FRigVMExplorerElementKey CurrentKey = TargetItem->Key;
+			while (const FRigVMExplorerElementKey* ParentKey = TreeView->ParentMap.Find(CurrentKey))
+			{
+				if (ParentKey->Type == ERigVMExplorerElementType::Section)
+				{
+					// Found the section - check if it matches the dragged type
+					if ((DraggedType == ERigVMExplorerElementType::Variable || DraggedType == ERigVMExplorerElementType::VariableCategory) &&
+						ParentKey->Name == VariablesSectionName.ToString())
+					{
+						bSameSection = true;
+					}
+					else if ((DraggedType == ERigVMExplorerElementType::LocalVariable) &&
+						ParentKey->Name == LocalVariablesSectionName.ToString())
+					{
+						bSameSection = true;
+					}
+					break;
+				}
+				CurrentKey = *ParentKey;
+			}
+		}
+	}
+	else if (DraggedType == ERigVMExplorerElementType::VariableCategory || DraggedType == ERigVMExplorerElementType::FunctionCategory)
+	{
+		// When dragging a category, allow dropping onto same category type or compatible variable type
+		if (TargetType == ERigVMExplorerElementType::Variable && DraggedType == ERigVMExplorerElementType::VariableCategory)
+		{
+			bSameSection = true;
+		}
+		else if (TargetType == ERigVMExplorerElementType::LocalVariable && DraggedType == ERigVMExplorerElementType::VariableCategory)
+		{
+			// Need to check if the category is in the local variables section
+			TSharedPtr<SRigVMEditorGraphExplorerTreeView> TreeView = WeakTreeView.Pin();
+			if (TreeView.IsValid())
+			{
+				FRigVMExplorerElementKey CurrentKey = DraggedElement;
+				while (const FRigVMExplorerElementKey* ParentKey = TreeView->ParentMap.Find(CurrentKey))
+				{
+					if (ParentKey->Type == ERigVMExplorerElementType::Section)
+					{
+						if (ParentKey->Name == LocalVariablesSectionName.ToString())
+						{
+							bSameSection = true;
+						}
+						break;
+					}
+					CurrentKey = *ParentKey;
+				}
+			}
+		}
+	}
+
+	if (!bSameSection)
+	{
+		return InvalidDropZone;
+	}
+
+	// Allow onto category to nest categories (category onto category)
+	// Must check this BEFORE "variable onto category" to ensure cycle detection runs
+	// Must be same category type: VariableCategory onto VariableCategory, or FunctionCategory onto FunctionCategory
+	if (DraggedType == TargetType &&
+		(DraggedType == ERigVMExplorerElementType::VariableCategory || DraggedType == ERigVMExplorerElementType::FunctionCategory) &&
+		DropZone == EItemDropZone::OntoItem)
+	{
+		// Prevent dropping a category onto itself or its own descendants (would create a cycle)
+		// Allow dropping a descendant onto its ancestor (promotes/un-nests the category)
+		FString DraggedCategoryPath = DraggedElement.Name.TrimStartAndEnd();
+		FString TargetCategoryPath = TargetItem->Key.Name.TrimStartAndEnd();
+
+		// Don't allow dropping onto self
+		if (DraggedCategoryPath.Equals(TargetCategoryPath, ESearchCase::IgnoreCase))
+		{
+			return InvalidDropZone;
+		}
+
+		// Don't allow dropping an ancestor onto its own descendant (e.g., dropping "aaa" onto "aaa|bbb|ccc")
+		// This would create a cycle where "aaa" contains itself
+		FString DraggedWithSeparator = DraggedCategoryPath + TEXT("|");
+		if (TargetCategoryPath.StartsWith(DraggedWithSeparator, ESearchCase::IgnoreCase))
+		{
+			return InvalidDropZone;
+		}
+
+		// ALLOW dropping a descendant onto its own ancestor (e.g., dropping "aaa|bbb|ccc" onto "aaa")
+		// This promotes/un-nests the category: "aaa|bbb|ccc" becomes "aaa|ccc"
+		// No cycle is created because we're moving up the hierarchy
+
+		return EItemDropZone::OntoItem;
+	}
+
+	// Allow onto category to change category (variable onto category)
+	// Check this AFTER category-onto-category to ensure only variables (not categories) are accepted
+	if ((DraggedType == ERigVMExplorerElementType::Variable || DraggedType == ERigVMExplorerElementType::LocalVariable) &&
+		TargetType == ERigVMExplorerElementType::VariableCategory &&
+		DropZone == EItemDropZone::OntoItem)
+	{
+		return EItemDropZone::OntoItem;
+	}
+
+	// Allow above/below same variable type for reordering
+	if (TargetType == DraggedType &&
+		(DropZone == EItemDropZone::AboveItem || DropZone == EItemDropZone::BelowItem))
+	{
+		return DropZone;
+	}
+
+	return InvalidDropZone;
+}
+
+FReply SRigVMEditorGraphExplorerItem::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FRigVMEditorGraphExplorerTreeElement> TargetItem)
+{
+	if (!OnCanAcceptDrop(DragDropEvent, DropZone, TargetItem).IsSet())
+	{
+		return FReply::Unhandled();
+	}
+
+	TSharedPtr<FRigVMGraphExplorerDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FRigVMGraphExplorerDragDropOp>();
+	if (!DragDropOp.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	const FRigVMExplorerElementKey& DraggedElement = DragDropOp->GetElement();
+	const ERigVMExplorerElementType::Type DraggedType = DraggedElement.Type;
+	const ERigVMExplorerElementType::Type TargetType = TargetItem->Key.Type;
+
+	TSharedPtr<SRigVMEditorGraphExplorerTreeView> TreeView = WeakTreeView.Pin();
+	if (!TreeView.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	// Handle category nesting (category onto category)
+	if ((DraggedType == ERigVMExplorerElementType::VariableCategory || DraggedType == ERigVMExplorerElementType::FunctionCategory) &&
+		TargetType == DraggedType &&
+		DropZone == EItemDropZone::OntoItem)
+	{
+
+		FString DraggedCategoryPath = DraggedElement.Name;
+		FString TargetCategoryPath = TargetItem->Key.Name;
+
+		// Extract the leaf category name (last part after the last pipe)
+		int32 LastPipeIndex;
+		FString LeafCategoryName = DraggedCategoryPath;
+		if (DraggedCategoryPath.FindLastChar('|', LastPipeIndex))
+		{
+			LeafCategoryName = DraggedCategoryPath.RightChop(LastPipeIndex + 1);
+		}
+
+		// New nested category path: TargetPath|LeafName
+		FString NewCategoryPath = TargetCategoryPath + TEXT("|") + LeafCategoryName;
+
+		// Find all items that belong to the dragged category (or its subcategories) and update them
+		if (DraggedType == ERigVMExplorerElementType::VariableCategory)
+		{
+			TArray<FRigVMGraphVariableDescription> Variables = Delegates.GetVariables();
+			for (const FRigVMGraphVariableDescription& Var : Variables)
+			{
+				FString VarCategory = Delegates.GetVariableCategory(Var.Name.ToString());
+
+				// Check if this variable belongs to the dragged category or any of its subcategories
+				if (VarCategory == DraggedCategoryPath || VarCategory.StartsWith(DraggedCategoryPath + TEXT("|")))
+				{
+					// Replace the dragged category path with the new nested path
+					FString UpdatedCategory = NewCategoryPath;
+					if (VarCategory.Len() > DraggedCategoryPath.Len())
+					{
+						// Preserve subcategory structure: "B|C" -> "A|B|C"
+						UpdatedCategory = NewCategoryPath + VarCategory.RightChop(DraggedCategoryPath.Len());
+					}
+					Delegates.SetVariableCategory(Var.Name.ToString(), UpdatedCategory);
+				}
+			}
+
+			// Also handle local variables
+			TArray<FRigVMGraphVariableDescription> LocalVariables = Delegates.GetLocalVariables();
+			for (const FRigVMGraphVariableDescription& Var : LocalVariables)
+			{
+				FString VarCategory = Delegates.GetVariableCategory(Var.Name.ToString());
+
+				if (VarCategory == DraggedCategoryPath || VarCategory.StartsWith(DraggedCategoryPath + TEXT("|")))
+				{
+					FString UpdatedCategory = NewCategoryPath;
+					if (VarCategory.Len() > DraggedCategoryPath.Len())
+					{
+						UpdatedCategory = NewCategoryPath + VarCategory.RightChop(DraggedCategoryPath.Len());
+					}
+					Delegates.SetVariableCategory(Var.Name.ToString(), UpdatedCategory);
+				}
+			}
+		}
+		else if (DraggedType == ERigVMExplorerElementType::FunctionCategory)
+		{
+			TArray<URigVMLibraryNode*> Functions = Delegates.GetFunctions();
+			for (URigVMLibraryNode* Function : Functions)
+			{
+				FString FunctionCategory = Delegates.GetFunctionCategory(Function->GetPathName());
+
+				if (FunctionCategory == DraggedCategoryPath || FunctionCategory.StartsWith(DraggedCategoryPath + TEXT("|")))
+				{
+					FString UpdatedCategory = NewCategoryPath;
+					if (FunctionCategory.Len() > DraggedCategoryPath.Len())
+					{
+						UpdatedCategory = NewCategoryPath + FunctionCategory.RightChop(DraggedCategoryPath.Len());
+					}
+					Delegates.SetFunctionCategory(Function->GetPathName(), UpdatedCategory);
+				}
+			}
+		}
+
+		TreeView->RefreshTreeView();
+		return FReply::Handled();
+	}
+
+	// Handle category assignment (variable onto category)
+	if (TargetType == ERigVMExplorerElementType::VariableCategory && DropZone == EItemDropZone::OntoItem)
+	{
+
+		// Use the full category path from the category key
+		FString CategoryPath = TargetItem->Key.Name;
+
+		Delegates.SetVariableCategory(DraggedElement.Name, CategoryPath);
+		TreeView->RefreshTreeView();
+		return FReply::Handled();
+	}
+
+	// Handle reordering within same variable type
+	if (TargetType == DraggedType &&
+		(DropZone == EItemDropZone::AboveItem || DropZone == EItemDropZone::BelowItem))
+	{
+		// Get all variables of this type to find source and target indices
+		TArray<FRigVMGraphVariableDescription> Variables;
+		if (DraggedType == ERigVMExplorerElementType::Variable)
+		{
+			Variables = Delegates.GetVariables();
+		}
+		else if (DraggedType == ERigVMExplorerElementType::LocalVariable)
+		{
+			Variables = Delegates.GetLocalVariables();
+		}
+
+		// Find source index (where the dragged item currently is)
+		int32 SourceIndex = INDEX_NONE;
+		for (int32 i = 0; i < Variables.Num(); ++i)
+		{
+			if (Variables[i].Name.ToString() == DraggedElement.Name)
+			{
+				SourceIndex = i;
+				break;
+			}
+		}
+
+		// Find target index (where we want to drop)
+		int32 TargetIndex = INDEX_NONE;
+		for (int32 i = 0; i < Variables.Num(); ++i)
+		{
+			if (Variables[i].Name.ToString() == TargetItem->Key.Name)
+			{
+				TargetIndex = i;
+				// If dropping below, insert after the target
+				if (DropZone == EItemDropZone::BelowItem)
+				{
+					TargetIndex++;
+				}
+				break;
+			}
+		}
+
+		if (SourceIndex != INDEX_NONE && TargetIndex != INDEX_NONE)
+		{
+			// When dropping onto a variable, adopt that variable's category
+			// This allows both categorizing (if target has category) and uncategorizing (if target has no category)
+			FString TargetCategory = Delegates.GetVariableCategory(TargetItem->Key.Name);
+			FString CurrentCategory = Delegates.GetVariableCategory(DraggedElement.Name);
+			if (TargetCategory != CurrentCategory)
+			{
+				Delegates.SetVariableCategory(DraggedElement.Name, TargetCategory);
+			}
+
+			// Adjust target index if we're moving down
+			// When we remove the source item, all items after it shift down by one
+			if (SourceIndex < TargetIndex)
+			{
+				TargetIndex--;
+			}
+
+			bool bSuccess = false;
+			if (DraggedType == ERigVMExplorerElementType::Variable)
+			{
+				bSuccess = Delegates.OnReorderVariable.Execute(DraggedElement, TargetIndex);
+			}
+			else if (DraggedType == ERigVMExplorerElementType::LocalVariable)
+			{
+				bSuccess = Delegates.OnReorderLocalVariable.Execute(DraggedElement, TargetIndex);
+			}
+
+			if (bSuccess)
+			{
+				TreeView->RefreshTreeView();
+				return FReply::Handled();
+			}
+		}
+	}
+
 	return FReply::Unhandled();
 }
 

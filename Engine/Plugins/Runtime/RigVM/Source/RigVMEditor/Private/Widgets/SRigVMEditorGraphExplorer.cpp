@@ -519,8 +519,8 @@ void SRigVMEditorGraphExplorer::CreateWidgets()
 	Delegates.OnToggleVariablePublic = FRigVMGraphExplorer_OnToggleVariablePublic::CreateSP(this, &SRigVMEditorGraphExplorer::OnToggleVariablePublic);
 	Delegates.OnIsFunctionFocused = FRigVMGraphExplorer_OnIsFunctionFocused::CreateSP(this, &SRigVMEditorGraphExplorer::IsFunctionFocused);
 	Delegates.OnGetCustomPinFilters = FRigVMGraphExplorer_OnGetCustomPinFilters::CreateSP(this, &SRigVMEditorGraphExplorer::GetCustomPinFilters);
-	
-	Delegates.OnSelectionChanged = FRigVMGraphExplorer_OnSelectionChanged::CreateSP(this, &SRigVMEditorGraphExplorer::HandleSelectionChanged);
+	Delegates.OnReorderVariable = FRigVMGraphExplorer_OnReorderVariable::CreateSP(this, &SRigVMEditorGraphExplorer::OnReorderVariable);
+	Delegates.OnReorderLocalVariable = FRigVMGraphExplorer_OnReorderVariable::CreateSP(this, &SRigVMEditorGraphExplorer::OnReorderLocalVariable);
 	
 	SAssignNew(TreeView, SRigVMEditorGraphExplorerTreeView, SharedThis(this))
 		.RigTreeDelegates(Delegates)
@@ -1051,6 +1051,8 @@ bool SRigVMEditorGraphExplorer::OnSetFunctionCategory(const FString& InFunctionP
 		return false;
 	}
 
+	const FScopedTransaction Transaction(LOCTEXT("SetFunctionCategory", "Set Function Category"));
+
 	const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
 	if (URigVMFunctionLibrary* Library = Editor->GetRigVMAssetInterface()->GetLocalFunctionLibrary())
 	{
@@ -1124,8 +1126,8 @@ bool SRigVMEditorGraphExplorer::OnSetVariableCategory(const FString& InVariable,
 		return false;
 	}
 
+	const FScopedTransaction Transaction(LOCTEXT("SetVariableCategory", "Set Variable Category"));
 	Editor->GetRigVMAssetInterface()->SetVariableCategory(*InVariable, InCategory);
-	bNeedsRefresh = true;
 	return true;
 }
 
@@ -2143,6 +2145,73 @@ bool SRigVMEditorGraphExplorer::OnRenameVariable(const FRigVMExplorerElementKey&
 	return true;
 }
 
+bool SRigVMEditorGraphExplorer::OnReorderVariable(const FRigVMExplorerElementKey& InVariable, int32 NewIndex)
+{
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
+	if (!Editor)
+	{
+		return false;
+	}
+
+	FRigVMEditorAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
+
+	const FScopedTransaction Transaction(LOCTEXT("ReorderVariable", "Reorder Variable"));
+
+	// Call asset interface to reorder using name (will be converted to GUID internally)
+	bool bSuccess = Blueprint->SetVariableIndex(*InVariable.Name, NewIndex);
+
+	if (bSuccess)
+	{
+		Refresh();
+	}
+
+	return bSuccess;
+}
+
+bool SRigVMEditorGraphExplorer::OnReorderLocalVariable(const FRigVMExplorerElementKey& InVariable, int32 NewIndex)
+{
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
+	if (!Editor)
+	{
+		return false;
+	}
+
+	FRigVMEditorAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
+
+	// Find local variable in the focused model
+	URigVMGraph* Graph = Blueprint->GetFocusedModel();
+	if (!Graph)
+	{
+		return false;
+	}
+
+	URigVMController* Controller = Blueprint->GetRigVMClient()->GetController(Graph);
+	if (!Controller)
+	{
+		return false;
+	}
+
+	// Find the local variable by name
+	const TArray<FRigVMGraphVariableDescription>& LocalVars = Graph->GetLocalVariables();
+	const FRigVMGraphVariableDescription* LocalVar = LocalVars.FindByPredicate(
+		[&InVariable](const FRigVMGraphVariableDescription& Var) {
+			return Var.Name.ToString() == InVariable.Name;
+		});
+
+	if (!LocalVar)
+	{
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("ReorderLocalVariable", "Reorder Local Variable"));
+	bool bSuccess = Controller->SetLocalVariableIndex(LocalVar->Guid, NewIndex, true, true);
+	if (bSuccess)
+	{
+		Refresh();
+	}
+	return bSuccess;
+}
+
 bool SRigVMEditorGraphExplorer::OnCanRenameVariable(const FRigVMExplorerElementKey& InOldKey, const FString& InNewName, FText& OutErrorMessage) const
 {
 	if (InNewName.Equals(InOldKey.Name, ESearchCase::CaseSensitive))
@@ -2270,10 +2339,6 @@ bool SRigVMEditorGraphExplorer::CanRemoveUnusedVariables() const
 	return true;
 }
 
-void SRigVMEditorGraphExplorer::HandleSelectionChanged(TSharedPtr<FRigVMEditorGraphExplorerTreeElement> Selection, ESelectInfo::Type SelectInfo)
-{
-	TreeView->RefreshTreeView();
-}
 
 
 #undef LOCTEXT_NAMESPACE

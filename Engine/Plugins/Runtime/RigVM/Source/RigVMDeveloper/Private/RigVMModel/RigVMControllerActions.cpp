@@ -2258,6 +2258,48 @@ bool FRigVMChangeLocalVariableDefaultValueAction::Redo()
 	return FRigVMBaseAction::Redo();
 }
 
+FRigVMSetLocalVariableIndexAction::FRigVMSetLocalVariableIndexAction()
+: FRigVMBaseAction(nullptr)
+, VariableGuid()
+, OldIndex(INDEX_NONE)
+, NewIndex(INDEX_NONE)
+{
+}
+
+FRigVMSetLocalVariableIndexAction::FRigVMSetLocalVariableIndexAction(
+	URigVMController* InController,
+	const FGuid& InVariableGuid,
+	int32 InOldIndex,
+	int32 InNewIndex)
+: FRigVMBaseAction(InController)
+, VariableGuid(InVariableGuid)
+, OldIndex(InOldIndex)
+, NewIndex(InNewIndex)
+{
+}
+
+bool FRigVMSetLocalVariableIndexAction::Undo()
+{
+	if (!FRigVMBaseAction::Undo())
+	{
+		return false;
+	}
+	return GetController()->SetLocalVariableIndex(VariableGuid, OldIndex, false);
+}
+
+bool FRigVMSetLocalVariableIndexAction::Redo()
+{
+	if(!CanUndoRedo())
+	{
+		return false;
+	}
+	if (!GetController()->SetLocalVariableIndex(VariableGuid, NewIndex, false))
+	{
+		return false;
+	}
+	return FRigVMBaseAction::Redo();
+}
+
 FRigVMPromoteNodeAction::FRigVMPromoteNodeAction()
 : FRigVMBaseAction(nullptr)
 , LibraryNodePath()

@@ -442,6 +442,10 @@ public:
 	UE_API virtual bool ChangeMemberVariableType(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT("")) override;
 	UE_API virtual bool ChangeMemberVariableType(const FName& InName, const FEdGraphPinType& InType) override;
 
+	UFUNCTION(BlueprintCallable, Category = "Variables")
+	UE_API virtual bool SetVariableIndex(const FName& InName, int32 NewIndex) override;
+	UE_API virtual bool SetVariableIndex(const FGuid& InVariableGuid, int32 NewIndex);
+
 	UFUNCTION(BlueprintPure, Category = "Variants", meta = (DisplayName = "GetAssetVariant", ScriptName = "GetAssetVariant"))
 	virtual FRigVMVariant GetAssetVariantBP() const { return AssetVariant; }
 

@@ -66,6 +66,7 @@ enum class ERigVMGraphNotifType : uint8
 	LocalVariableRemoved, // A local variable has been removed from a function (Subject == URigVMLibraryNode)
 	LocalVariableRenamed, // A local variable has been renamed inside a function (Subject == URigVMLibraryNode)
 	LocalVariableTypeChanged, // A local variable has been renamed inside a function (Subject == URigVMLibraryNode)
+	LocalVariableIndexChanged, // A local variable's index has changed (Subject == URigVMLibraryNode)
 	Invalid // The max for this enum (used for guarding)
 };
 
