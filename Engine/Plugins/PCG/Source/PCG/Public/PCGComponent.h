@@ -135,6 +135,7 @@ public:
 	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual bool IsEditorOnly() const override;
+	UE_API virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const override;
 
 #if WITH_EDITOR
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
