@@ -150,7 +150,7 @@ public:
 
 	/** Determines how instance transforms are stored in memory */
 	UPROPERTY(EditAnywhere, Category = "Settings")
-	EFastGeoInstanceStorageMode InstanceStorageMode = EFastGeoInstanceStorageMode::Full;
+	EFastGeoInstanceStorageMode InstanceStorageMode = EFastGeoInstanceStorageMode::Auto;
 
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "InstanceStorageMode == EFastGeoInstanceStorageMode::Auto", EditConditionHides))
 	FFastGeoInstanceCompressionSettings InstanceCompressionSettings;
