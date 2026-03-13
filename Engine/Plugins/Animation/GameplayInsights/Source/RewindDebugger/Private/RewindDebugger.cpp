@@ -8,6 +8,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformFileManager.h"
 #include "IDesktopPlatform.h"
+#include "IPIEAuthorizer.h"
 #include "IRewindDebuggerExtension.h"
 #include "Kismet2/DebuggerCommands.h"
 #include "LevelEditor.h"
@@ -1869,19 +1870,29 @@ void FRewindDebugger::RegisterToolBar()
 
 	Section.AddSeparator(NAME_None);
 
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.AutoEject,
-		FText(),
-		TAttribute<FText>(),
-		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.AutoEject")));
+	Section.AddDynamicEntry("PIEControls", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+		{
+			const TValueOrError<bool, FText> AuthorizationResult = IPIEAuthorizer::IsPIEAuthorized(/*bIsSimulateInEditor*/false);
+			if (AuthorizationResult.HasValue()
+				&& AuthorizationResult.GetValue())
+			{
+				const FRewindDebuggerCommands& Commands = FRewindDebuggerCommands::Get();
 
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.AutoRecord,
-		FText(),
-		TAttribute<FText>(),
-		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.AutoRecord")));
+				InSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+					Commands.AutoEject,
+					FText(),
+					TAttribute<FText>(),
+					FSlateIcon("RewindDebuggerStyle", "RewindDebugger.AutoEject")));
 
-	Section.AddSeparator("NAME_None");
+				InSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+					Commands.AutoRecord,
+					FText(),
+					TAttribute<FText>(),
+					FSlateIcon("RewindDebuggerStyle", "RewindDebugger.AutoRecord")));
+
+				InSection.AddSeparator(NAME_None);
+			}
+		}));
 
 	Section.AddEntry(FToolMenuEntry::InitComboButton(
 		"Display World",

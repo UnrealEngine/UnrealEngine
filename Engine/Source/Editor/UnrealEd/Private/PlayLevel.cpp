@@ -2627,11 +2627,14 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 	TArray<IPIEAuthorizer*> PlayAuthorizers = IModularFeatures::Get().GetModularFeatureImplementations<IPIEAuthorizer>(IPIEAuthorizer::GetModularFeatureName());
 	for (const IPIEAuthorizer* Authority : PlayAuthorizers)
 	{
-		FString DeniedReason;
-		if (!Authority->RequestPIEPermission(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor, DeniedReason))
+		TValueOrError<bool, FText> AuthorizationResult = Authority->RequestPIEPermission(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
+		if (AuthorizationResult.HasError() || !AuthorizationResult.GetValue())
 		{
-			// In case the authorizer didn't notify the user as to why this was blocked.
-			UE_LOG(LogPlayLevel, Warning, TEXT("Play-In-Editor canceled by plugin: %s"), *DeniedReason);
+			if (AuthorizationResult.HasError())
+			{
+				UE_LOG(LogPlayLevel, Warning, TEXT("Play-In-Editor canceled by plugin: %s"), *AuthorizationResult.GetError().ToString());
+				FSlateNotificationManager::Get().AddNotification(FNotificationInfo(AuthorizationResult.GetError()));
+			}
 
 			CancelRequestPlaySession();
 			return;
