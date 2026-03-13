@@ -5,6 +5,7 @@
 	"FriendlyName": "AI Assistant",
 	"Description": "",
 	"Category": "Other",
+	"EditorOnly": true,
 	"CreatedBy": "",
 	"CreatedByURL": "",
 	"DocsURL": "",
@@ -20,7 +21,8 @@
 		{
 			"Name": "AIAssistant",
 			"Type": "EditorNoCommandlet",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "Default",
+			"TargetAllowList": ["Editor"]
 		}
 	],
 	"Plugins": [
