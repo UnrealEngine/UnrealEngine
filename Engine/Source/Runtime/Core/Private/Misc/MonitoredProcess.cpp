@@ -57,7 +57,11 @@ bool FMonitoredProcess::RunProcessSynchronous( const FString& InURL, const FStri
 	}
 
 	// Add any remaining unprocessed output.
-	OutOutput.Add(MonitoredProcess.GetFullOutputWithoutDelegate());
+	const FString& RemainingBuffer = MonitoredProcess.GetFullOutputWithoutDelegate();
+	if (RemainingBuffer.Len() > 0)
+	{
+		OutOutput.Add(RemainingBuffer);
+	}
 
 	return MonitoredProcess.GetReturnCode() == 0;
 }
