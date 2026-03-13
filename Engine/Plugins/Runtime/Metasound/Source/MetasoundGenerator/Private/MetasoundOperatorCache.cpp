@@ -374,28 +374,35 @@ namespace Metasound
 			return;
 		}
 
-		FScopeLock Lock(&CriticalSection);
-		Stack.Add(InOperatorID);
+		{
+			FScopeLock Lock(&CriticalSection);
+			Stack.Add(InOperatorID);
 #if METASOUND_OPERATORCACHEPROFILER_ENABLED
-		TRACE_COUNTER_INCREMENT(MetaSound_OperatorPool_NumOperators);
-		CacheStatTracker->OnOperatorAdded(InOperatorID);
+			TRACE_COUNTER_INCREMENT(MetaSound_OperatorPool_NumOperators);
+			CacheStatTracker->OnOperatorAdded(InOperatorID);
 #endif // #if METASOUND_OPERATORCACHEPROFILER_ENABLED
-	   
-		UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Adding operator with ID %s to operator pool"), *InOperatorID.ToString());
 
-		if (TArray<FOperatorAndInputs>* OperatorArray = Operators.Find(InOperatorID))
-		{
-			// add to existing array
-			OperatorArray->Add(MoveTemp(OperatorAndInputs));
-		}
-		else
-		{
-			// create a new array and add it to the map
-			TArray<FOperatorAndInputs> NewOperatorArray;
-			NewOperatorArray.Add(MoveTemp(OperatorAndInputs));
-			Operators.Add(InOperatorID, MoveTemp(NewOperatorArray));
+			UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Adding operator with ID %s to operator pool"), *InOperatorID.ToString());
+
+			if (TArray<FOperatorAndInputs>* OperatorArray = Operators.Find(InOperatorID))
+			{
+				// add to existing array
+				OperatorArray->Add(MoveTemp(OperatorAndInputs));
+			}
+			else
+			{
+				// create a new array and add it to the map
+				TArray<FOperatorAndInputs> NewOperatorArray;
+				NewOperatorArray.Add(MoveTemp(OperatorAndInputs));
+				Operators.Add(InOperatorID, MoveTemp(NewOperatorArray));
+			}
 		}
 
+		// Call Trim() outside the lock so any evicted operators are destroyed
+		// after CritSec is released (see Trim() for deadlock details).
+		// Note: another thread may claim the just-added operator between the
+		// lock release and Trim(); Trim() re-reads Stack.Num() under its own
+		// lock, so it will simply find nothing to trim in that case.
 		Trim();
 	}
 
@@ -603,15 +610,32 @@ namespace Metasound
 			if (TSharedPtr<FOperatorPool> Pool = WeakPoolPtr.Pin())
 			{
 				UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Removing operators with ID %s from operator pool"), *OperatorID.ToString());
-				FScopeLock Lock(&Pool->CriticalSection);
-				Pool->Operators.Remove(OperatorID);
-				const int32 NumRemoved = Pool->Stack.Remove(OperatorID);
+
+				// Move operators out of the map while holding CritSec, then destroy
+				// them after the lock is released. Operator dtors (e.g.
+				// FEnvelopeFollowerGenerator::~) call OnAudioDeviceDestroyed.Remove(),
+				// which acquires the TS delegate write lock. Destroying under CritSec
+				// while the broadcast thread holds the read lock causes an A->B / B->A
+				// deadlock. By moving first, CritSec is released before destruction.
+				TArray<FOperatorAndInputs> OperatorsToDestroy;
+				int32 NumRemoved = 0;
+				{
+					FScopeLock Lock(&Pool->CriticalSection);
+					if (TArray<FOperatorAndInputs>* Found = Pool->Operators.Find(OperatorID))
+					{
+						OperatorsToDestroy = MoveTemp(*Found);
+					}
+					Pool->Operators.Remove(OperatorID);
+					NumRemoved = Pool->Stack.Remove(OperatorID);
 
 #if METASOUND_OPERATORCACHEPROFILER_ENABLED
-				TRACE_COUNTER_SUBTRACT(MetaSound_OperatorPool_NumOperators, int64(NumRemoved));
+					TRACE_COUNTER_SUBTRACT(MetaSound_OperatorPool_NumOperators, int64(NumRemoved));
 
-				Pool->CacheStatTracker->OnOperatorRemoved(OperatorID);
+					Pool->CacheStatTracker->OnOperatorRemoved(OperatorID);
 #endif // #if METASOUND_OPERATORCACHEPROFILER_ENABLED
+				}
+				
+				OperatorsToDestroy.Empty();
 			}
 		});
 	}
@@ -637,8 +661,13 @@ namespace Metasound
 	{
 		if (!IsStopping())
 		{
-			FScopeLock Lock(&CriticalSection);
-			Settings.MaxNumOperators = InMaxNumOperators;
+			{
+				FScopeLock Lock(&CriticalSection);
+				Settings.MaxNumOperators = InMaxNumOperators;
+			}
+
+			// Call Trim() outside the lock so any evicted operators are destroyed
+			// after CritSec is released (see Trim() for deadlock details).
 			Trim();
 		}
 	}
@@ -681,44 +710,54 @@ namespace Metasound
 
 	void FOperatorPool::Trim()
 	{
-		FScopeLock Lock(&CriticalSection);
-		int32 NumToTrim = Stack.Num() - Settings.MaxNumOperators;
-		if (NumToTrim > 0)
+		// Collect evicted operators outside the lock scope, then destroy them
+		// after CritSec is released. Operator dtors (e.g.
+		// FEnvelopeFollowerGenerator::~) call OnAudioDeviceDestroyed.Remove(),
+		// which acquires the TS delegate write lock. Destroying under CritSec
+		// while the broadcast thread holds the read lock can cause deadlock
+		TArray<FOperatorAndInputs> TrimmedOperators;
 		{
-			UE_LOG(LogMetasoundGenerator, Verbose, TEXT("Trimming %d operators"), NumToTrim);
-			for (int32 i = 0; i < NumToTrim; i++)
+			FScopeLock Lock(&CriticalSection);
+			int32 NumToTrim = Stack.Num() - Settings.MaxNumOperators;
+			if (NumToTrim > 0)
 			{
-				UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Trimming operator with ID %s"), *Stack[i].ToString());
-				TArray<FOperatorAndInputs>* OperatorArray = Operators.Find(Stack[i]);
-				if (ensure(OperatorArray))
+				TrimmedOperators.Reserve(NumToTrim);
+				UE_LOG(LogMetasoundGenerator, Verbose, TEXT("Trimming %d operators"), NumToTrim);
+				for (int32 i = 0; i < NumToTrim; i++)
 				{
-					if (ensure(OperatorArray->Num() > 0))
+					UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Trimming operator with ID %s"), *Stack[i].ToString());
+					TArray<FOperatorAndInputs>* OperatorArray = Operators.Find(Stack[i]);
+					if (ensure(OperatorArray))
 					{
-						OperatorArray->Pop();
-						if (OperatorArray->Num() == 0)
+						if (ensure(OperatorArray->Num() > 0))
 						{
-							Operators.Remove(Stack[i]);
-							// Remove related asset IDs
-							TArray<FGuid> RelatedAssetIDs;
-							GraphIdToAssetIdLookUp.MultiFind(Stack[i], RelatedAssetIDs);
-
-							for (const FGuid& AssetID : RelatedAssetIDs)
+							TrimmedOperators.Add(OperatorArray->Pop(EAllowShrinking::No));
+							if (OperatorArray->Num() == 0)
 							{
-								AssetIdToGraphIdLookUp.Remove(AssetID);
-								GraphIdToAssetIdLookUp.Remove(Stack[i], AssetID);
+								Operators.Remove(Stack[i]);
+								// Remove related asset IDs
+								TArray<FGuid> RelatedAssetIDs;
+								GraphIdToAssetIdLookUp.MultiFind(Stack[i], RelatedAssetIDs);
+
+								for (const FGuid& AssetID : RelatedAssetIDs)
+								{
+									AssetIdToGraphIdLookUp.Remove(AssetID);
+									GraphIdToAssetIdLookUp.Remove(Stack[i], AssetID);
+								}
 							}
-						}
 
 #if METASOUND_OPERATORCACHEPROFILER_ENABLED
-						CacheStatTracker->OnOperatorTrimmed(Stack[i]);
+							CacheStatTracker->OnOperatorTrimmed(Stack[i]);
 #endif // METASOUND_OPERATORCACHEPROFILER_ENABLED
+						}
 					}
 				}
-			}
-			Stack.RemoveAt(0, NumToTrim);
+				Stack.RemoveAt(0, NumToTrim);
 #if METASOUND_OPERATORCACHEPROFILER_ENABLED
-			TRACE_COUNTER_SUBTRACT(MetaSound_OperatorPool_NumOperators, NumToTrim);
+				TRACE_COUNTER_SUBTRACT(MetaSound_OperatorPool_NumOperators, NumToTrim);
 #endif // #if METASOUND_OPERATORCACHEPROFILER_ENABLED
+			}
 		}
+		// TrimmedOperators destructs here — CritSec is NOT held
 	}
 } // namespace Metasound
