@@ -3294,6 +3294,10 @@ namespace uba
 
 		if (msg.deleteOnClose)
 		{
+			auto& writtenFiles = msg.process.m_shared.writtenFiles;
+			auto findIt2 = writtenFiles.find(activeFile.nameKey);
+			if (findIt2 != writtenFiles.end())
+				writtenFiles.erase(findIt2);
 			RemoveWrittenFile(msg.process, activeFile.nameKey);
 		}
 		else
@@ -3304,16 +3308,29 @@ namespace uba
 			if (!msg.newName.IsEmpty())
 			{
 				UBA_ASSERT(!msg.deleteOnClose);
-				RemoveWrittenFile(msg.process, key);
 				name = msg.newName;
 				key = msg.newNameKey;
 				if (!m_runningRemote)
 					msgName = msg.newName;
 			}
 			UBA_ASSERT(key != StringKeyZero);
+			auto& writtenFiles = msg.process.m_shared.writtenFiles;
+
 			SCOPED_FUTEX(msg.process.m_shared.writtenFilesLock, writtenLock);
-			auto insres = msg.process.m_shared.writtenFiles.try_emplace(key);
+			auto insres = writtenFiles.try_emplace(key);
 			WrittenFile& writtenFile = insres.first->second;
+
+			if (!msg.newName.IsEmpty()) // Transfer potential memory map from old file
+			{
+				auto oldFindIt = writtenFiles.find(activeFile.nameKey);
+				if (oldFindIt != writtenFiles.end())
+				{
+					UBA_ASSERT(insres.second || !oldFindIt->second.memoryHandle.IsValid());
+					writtenFile.memoryHandle = oldFindIt->second.memoryHandle;
+					writtenFile.memoryWritten = oldFindIt->second.memoryWritten;
+					writtenFiles.erase(oldFindIt);
+				}
+			}
 
 			if (m_allowOutputFiles && writtenFile.owner != nullptr && writtenFile.owner != &msg.process)
 			{

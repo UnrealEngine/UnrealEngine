@@ -2390,14 +2390,19 @@ BOOL Detoured_SetFileInformationByHandle(HANDLE hFile, FILE_INFO_BY_HANDLE_CLASS
 
 	if (FileInformationClass == FileRenameInfo)
 	{
-		DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (FileRenameInfo)", uintptr_t(hFile));
+		// We can't call True_SetFileInformationByHandle on remote builds because it resolves relative paths causing them to be relative to remote working dir
 		auto& info = *(FILE_RENAME_INFO*)lpFileInformation;
-		StringBuffer<> newName;
-		newName.Append(info.FileName, info.FileNameLength / 2);
-		t_renameFileNewName = newName.data;
-		bool res = True_SetFileInformationByHandle(hFile, FileInformationClass, lpFileInformation, dwBufferSize);
-		t_renameFileNewName = nullptr;
-		return res;
+		u8 data[2048];
+		UBA_ASSERT(sizeof(FILE_RENAME_INFORMATION) + info.FileNameLength <= sizeof(data));
+		auto& ntInfo = *(FILE_RENAME_INFORMATION*)data;
+		ntInfo.ReplaceIfExists = info.ReplaceIfExists ? TRUE : FALSE;
+		ntInfo.RootDirectory   = info.RootDirectory;
+		ntInfo.FileNameLength  = info.FileNameLength;
+		memcpy(ntInfo.FileName, info.FileName, info.FileNameLength);
+		DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (FileRenameInfo)", uintptr_t(hFile));
+		IO_STATUS_BLOCK io;
+		NTSTATUS res = Detoured_NtSetInformationFile(hFile, &io, &ntInfo, dwBufferSize, FileRenameInformation);
+		return SetLastErrorFromNtStatus(res);
 	}
 	else if (FileInformationClass == FileDispositionInfo)
 	{

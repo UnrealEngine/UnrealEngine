@@ -949,15 +949,22 @@ namespace uba
 			{
 				UBA_ASSERT(msg.toKey != StringKeyZero);
 				auto insres = writtenFiles.try_emplace(msg.toKey);
-				UBA_ASSERTF(insres.second, TC("Moving written file %s to other written file %s. (%s)"), fromName, toName, process.m_startInfo.description);
-				insres.first->second = findIt->second;
-				insres.first->second.key = msg.toKey;
-				insres.first->second.name = toName;
-				insres.first->second.owner = &process;
+				WrittenFile& toFile = insres.first->second;
+				
+				if (!insres.second)
+				{
+					UBA_ASSERTF(!toFile.memoryHandle.IsValid(), TC("This should be cleaned up"));
+				}
+
+				toFile = findIt->second; // Copy all state first and then fixup
+				toFile.key = msg.toKey;
+				toFile.name = toName;
+				toFile.owner = &process;
 				writtenFiles.erase(findIt);
 			}
-			else
+			else if (!msg.fromName.StartsWith(m_tempPath) || !msg.toName.StartsWith(m_tempPath))
 			{
+				UBA_ASSERTF(false, TC("TODO: Moving file %s to %s not owned by client. Need to tell server"), fromName, toName);
 				// TODO: Need to tell server 
 			}
 		}
@@ -969,7 +976,6 @@ namespace uba
 			if (findIt != m_outputFiles.end())
 			{
 				auto insres = m_outputFiles.try_emplace(toName);
-				UBA_ASSERTF(insres.second, TC("Failed to add move destination file %s as output file because it is already added. (Moved from %s)"), toName, fromName);
 				insres.first->second = findIt->second;
 				m_outputFiles.erase(findIt);
 				sendMove = false;
