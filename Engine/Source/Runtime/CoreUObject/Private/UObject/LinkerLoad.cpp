@@ -3440,7 +3440,13 @@ FName FLinkerLoad::GetExportClassPackage( int32 i )
 	if( Export.ClassIndex.IsImport() )
 	{
 		FObjectImport& Import = Imp(Export.ClassIndex);
-		return ImpExp(Import.OuterIndex).ObjectName;
+		if (!Import.OuterIndex.IsNull())
+		{
+			return ImpExp(Import.OuterIndex).ObjectName;
+		}
+		// Report an error if the report class index doesn't have an outer
+		UE_LOGF(LogLinker, Error, "Export '%s' Class reported as a package '%s' which might indicate corruption", *Export.ObjectName.ToUtf8String(), *Import.ObjectName.ToUtf8String());
+		return Import.ObjectName;
 	}
 	else if ( !Export.ClassIndex.IsNull() )
 	{
