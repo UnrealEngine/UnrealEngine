@@ -51,9 +51,9 @@ TProtocolResult<void> FCapabilityUtilities::ValueFromJsonObject(const TSharedPtr
 	}
 	else if (InType == ECapabilityValue::Type::Integer)
 	{
-		int Value;
+		int32 Value;
 		CHECK_PARSE(FJsonUtility::ParseNumber(InJsonObject, InKey, Value));
-		OutValue.Set<int>(Value);
+		OutValue.Set<int32>(Value);
 	}
 	else if (InType == ECapabilityValue::Type::Float)
 	{
@@ -87,7 +87,7 @@ void FCapabilityUtilities::SetProperJsonFieldType(const FString& InKey,
 	}
 	else if (Type == ECapabilityValue::Type::Integer)
 	{
-		OutJsonObjectPtr->SetNumberField(InKey, InValue.Get<int>());
+		OutJsonObjectPtr->SetNumberField(InKey, InValue.Get<int32>());
 	}
 	else if (Type == ECapabilityValue::Type::Float)
 	{

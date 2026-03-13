@@ -451,14 +451,14 @@ TProtocolResult<FCapability> FListAllCapabilitiesResponse::ParseCapability(const
 
 		if (JsonProperty->HasField(CPS::Capabilities::GMin))
 		{
-			TVariant<int, float> MinVal;
+			TVariant<int32, float> MinVal;
 
 			float MinLimit;
 			CHECK_PARSE(FJsonUtility::ParseNumber(JsonProperty, CPS::Capabilities::GMin, MinLimit));
 
 			if (Property.Type == ECapabilityValue::Type::Integer)
 			{
-				MinVal.Set<int>(MinLimit);
+				MinVal.Set<int32>(MinLimit);
 			}
 			else
 			{
@@ -469,14 +469,14 @@ TProtocolResult<FCapability> FListAllCapabilitiesResponse::ParseCapability(const
 
 		if (JsonProperty->HasField(CPS::Capabilities::GMax))
 		{
-			TVariant<int, float> MaxVal;
+			TVariant<int32, float> MaxVal;
 
 			float MaxLimit;
 			CHECK_PARSE(FJsonUtility::ParseNumber(JsonProperty, CPS::Capabilities::GMax, MaxLimit));
 
 			if (Property.Type == ECapabilityValue::Type::Integer)
 			{
-				MaxVal.Set<int>(MaxLimit);
+				MaxVal.Set<int32>(MaxLimit);
 			}
 			else
 			{

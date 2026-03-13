@@ -31,7 +31,7 @@ enum Type
 };
 } // namespace ECapabilityAccess
 
-using FCapabilityValue = TVariant<bool, int, float, FString>;
+using FCapabilityValue = TVariant<bool, int32, float, FString>;
 
 using FCapabilityValues = TMap<FString, FCapabilityValue>;
 
@@ -41,8 +41,8 @@ struct FCapabilityProperty
 	FString Name;
 	ECapabilityValue::Type Type;
 	ECapabilityAccess::Type Access;
-	TOptional<TVariant<int, float>> Min;
-	TOptional<TVariant<int, float>> Max;
+	TOptional<TVariant<int32, float>> Min;
+	TOptional<TVariant<int32, float>> Max;
 	TOptional<TArray<FString>> EnumOptions;
 	FCapabilityValue CurrentValue;
 };
