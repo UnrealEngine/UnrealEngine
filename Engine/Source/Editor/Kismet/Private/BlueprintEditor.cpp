@@ -805,6 +805,13 @@ bool FBlueprintEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 
 void FBlueprintEditor::OnClose()
 {
+	UTypedElementSelectionSet* SelectionSet = GetEditorModeManager().GetEditorSelectionSet();
+	const bool bHasSelectionSet = SelectionSet != nullptr;
+	if (bHasSelectionSet)
+	{
+		SelectionSet->ClearSelection(FTypedElementSelectionOptions());
+	}
+
 	// Also close the Find Results tab if we're not in full edit mode.
 	TSharedPtr<SDockTab> FindResultsTab = TabManager->FindExistingLiveTab(FBlueprintEditorTabs::FindResultsID);
 	if (FindResultsTab.IsValid() && !IsInAScriptingMode())
@@ -1144,6 +1151,13 @@ void FBlueprintEditor::ClearSelectionStateFor(FName SelectionOwner)
 	{	
 		if ( SubobjectEditor.IsValid() )
 		{
+			UTypedElementSelectionSet* SelectionSet = GetEditorModeManager().GetEditorSelectionSet();
+			const bool bHasSelectionSet = SelectionSet != nullptr;
+			if (bHasSelectionSet)
+			{
+				SelectionSet->ClearSelection(FTypedElementSelectionOptions());
+			}
+
 			SubobjectEditor->ClearSelection();
 		}
 	}
