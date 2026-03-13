@@ -698,6 +698,13 @@ public:
 						OutTime = OutScaledTime;
 						LocalPosition = OutScaledPosition;
 						LocalNormal = OutScaledNormal.GetSafeNormal();
+						if (LocalNormal.IsNearlyZero())
+						{
+							// Fallback: use negated sweep direction when GJK produces degenerate normal
+							UE_LOG(LogChaos, Warning, TEXT("LowLevelSweepGeom: OutScaledNormal produced zero normal after GetSafeNormal. OutScaledNormal: (%f, %f, %f), MScale: (%f, %f, %f)"),
+								OutScaledNormal[0], OutScaledNormal[1], OutScaledNormal[2], MScale[0], MScale[1], MScale[2]);
+							LocalNormal = (-LocalDir).GetSafeNormal();
+						}
 						return true;
 					}
 				}
