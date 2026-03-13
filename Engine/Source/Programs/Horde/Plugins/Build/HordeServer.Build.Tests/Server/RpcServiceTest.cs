@@ -2,7 +2,6 @@
 
 using System.IdentityModel.Tokens.Jwt;
 using System.IO.Compression;
-using System.Net;
 using System.Security.Claims;
 using System.Text;
 using EpicGames.Horde.Agents;
@@ -16,7 +15,6 @@ using HordeServer.Agents;
 using HordeServer.Tools;
 using HordeServer.Utilities;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 
 namespace HordeServer.Tests.Server
 {
@@ -190,6 +188,64 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
+		public async Task SessionMismatchWithLowCountThrowsStructuredRpcExceptionAsync()
+		{
+			// Create first session
+			RpcCreateSessionRequest createReq1 = new() { Id = new AgentId("MismatchAgent").ToString(), Capabilities = new RpcAgentCapabilities() };
+			RpcCreateSessionResponse createRes1 = await RpcService.CreateSession(createReq1, _adminContext);
+			string staleSessionId = createRes1.SessionId;
+
+			// Create a second session (invalidates first)
+			RpcCreateSessionRequest createReq2 = new() { Id = new AgentId("MismatchAgent").ToString(), Capabilities = new RpcAgentCapabilities() };
+			await RpcService.CreateSession(createReq2, _adminContext);
+
+			// Try to update using stale session → should throw StructuredRpcException (count ≤ threshold)
+			ServerCallContext sessionContext = ServerCallContextStub.ForAdminWithAgentSessionId(staleSessionId);
+			TestAsyncStreamReader<RpcUpdateSessionRequest> requestStream = new(sessionContext);
+			TestServerStreamWriter<RpcUpdateSessionResponse> responseStream = new(sessionContext);
+			Task call = RpcService.UpdateSession(requestStream, responseStream, sessionContext);
+
+			requestStream.AddMessage(new RpcUpdateSessionRequest { AgentId = createRes1.AgentId, SessionId = staleSessionId });
+			StructuredRpcException ex = await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => call);
+			Assert.AreEqual(StatusCode.PermissionDenied, ex.StatusCode);
+			Assert.IsTrue(ex.Message.Contains("has completed session", StringComparison.OrdinalIgnoreCase));
+		}
+
+		[TestMethod]
+		public async Task SessionMismatchWithHighCountThrowsPlainRpcExceptionAsync()
+		{
+			// Create first session
+			RpcCreateSessionRequest createReq1 = new() { Id = new AgentId("MismatchAgent2").ToString(), Capabilities = new RpcAgentCapabilities() };
+			RpcCreateSessionResponse createRes1 = await RpcService.CreateSession(createReq1, _adminContext);
+			string staleSessionId = createRes1.SessionId;
+			AgentId agentId = new(createRes1.AgentId);
+
+			// Create a second session (invalidates first)
+			RpcCreateSessionRequest createReq2 = new() { Id = new AgentId("MismatchAgent2").ToString(), Capabilities = new RpcAgentCapabilities() };
+			await RpcService.CreateSession(createReq2, _adminContext);
+
+			// Pre-populate conflict count up to MaxDetailedConflictErrors via SessionConflictService
+			SessionConflictService conflictService = ServiceProvider.GetRequiredService<SessionConflictService>();
+			for (int i = 0; i < HordeServer.Server.RpcService.MaxDetailedConflictErrors; i++)
+			{
+				await conflictService.RecordConflictAsync(agentId);
+			}
+
+			// Try to update using stale session → should throw plain RpcException (count > threshold)
+			ServerCallContext sessionContext = ServerCallContextStub.ForAdminWithAgentSessionId(staleSessionId);
+			TestAsyncStreamReader<RpcUpdateSessionRequest> requestStream = new(sessionContext);
+			TestServerStreamWriter<RpcUpdateSessionResponse> responseStream = new(sessionContext);
+			Task call = RpcService.UpdateSession(requestStream, responseStream, sessionContext);
+
+			requestStream.AddMessage(new RpcUpdateSessionRequest { AgentId = createRes1.AgentId, SessionId = staleSessionId });
+			RpcException ex = await Assert.ThrowsExactlyAsync<RpcException>(() => call);
+			Assert.AreEqual(StatusCode.PermissionDenied, ex.StatusCode);
+
+			// Should NOT be a StructuredRpcException
+			Assert.IsFalse(ex is StructuredRpcException);
+		}
+
+		[TestMethod]
 		public async Task FinishBatchTestAsync()
 		{
 			RpcCreateSessionRequest createReq = new RpcCreateSessionRequest
@@ -249,55 +305,6 @@ namespace HordeServer.Tests.Server
 			}
 		}
 		
-		[TestMethod]
-		public async Task UpdateSession_SessionMismatch_QuarantinesAfterThresholdAsync()
-		{
-			ComputeServerConfig computeServerConfig = ServiceProvider.GetRequiredService<IOptionsMonitor<ComputeServerConfig>>().CurrentValue;
-			computeServerConfig.SessionConflictEnabled = true;
-			int threshold = computeServerConfig.SessionConflictThreshold;
-			AgentId agentId = new AgentId("conflict-agent");
-			IPAddress callerIp = IPAddress.Parse("10.0.0.1");
-			ServerCallContext adminCtx = ServerCallContextStub.ForAdmin(callerIp);
-
-			// Create agent and first session
-			RpcCreateSessionRequest createReq1 = new RpcCreateSessionRequest
-			{
-				Id = agentId.ToString(),
-				Capabilities = new RpcAgentCapabilities()
-			};
-			RpcCreateSessionResponse createRes1 = await RpcService.CreateSession(createReq1, adminCtx);
-			string staleSessionId = createRes1.SessionId;
-
-			// Create a second session (invalidates the first)
-			RpcCreateSessionRequest createReq2 = new RpcCreateSessionRequest
-			{
-				Id = agentId.ToString(),
-				Capabilities = new RpcAgentCapabilities()
-			};
-			await RpcService.CreateSession(createReq2, adminCtx);
-
-			// Attempt UpdateSession with the stale session ID repeatedly
-			// Each call should hit the session mismatch path and record a conflict
-			for (int i = 0; i < threshold; i++)
-			{
-				TestAsyncStreamReader<RpcUpdateSessionRequest> requestStream = new(adminCtx);
-				TestServerStreamWriter<RpcUpdateSessionResponse> responseStream = new(adminCtx);
-				requestStream.AddMessage(new RpcUpdateSessionRequest { AgentId = agentId.ToString(), SessionId = staleSessionId });
-
-				StructuredRpcException ex = await Assert.ThrowsExactlyAsync<StructuredRpcException>(
-					() => RpcService.UpdateSession(requestStream, responseStream, adminCtx));
-				Assert.AreEqual(StatusCode.PermissionDenied, ex.StatusCode);
-			}
-
-			// Verify the agent has been quarantined
-			IAgent? agent = await AgentService.GetAgentAsync(agentId);
-			Assert.IsNotNull(agent);
-			Assert.IsFalse(agent.Enabled, "Agent should be disabled after session conflict threshold");
-			Assert.IsNotNull(agent.Comment);
-			Assert.IsTrue(agent.Comment.StartsWith(SessionConflictService.CommentPrefix, StringComparison.Ordinal),
-				$"Comment should start with session-conflict prefix, was: {agent.Comment}");
-		}
-
 		private static ServerCallContextStub CreateServerContext(string? roleClaim)
 		{
 			return new ServerCallContextStub(roleClaim != null ? new AclClaimConfig(HordeClaimTypes.Role, roleClaim).ToClaim() : null);

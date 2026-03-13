@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Horde.Agents;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Users;
@@ -155,6 +156,13 @@ namespace HordeServer.Notifications
 		/// Notify the status of agents in the farm
 		/// </summary>
 		Task SendAgentReportAsync(AgentReport report, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Send a batched report of session conflicts detected in the last 12 hours
+		/// </summary>
+		/// <param name="conflicts">Agent IDs paired with their total mismatch count</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		Task SendSessionConflictReportAsync(IReadOnlyList<(AgentId Id, int Count)> conflicts, CancellationToken cancellationToken);
 
 		/// <summary>
 		/// Post a notification for test health report

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Horde.Agents;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Users;
@@ -108,6 +109,11 @@ namespace HordeServer.Notifications.Sinks
 
 		/// <inheritdoc/>
 		public Task SendAgentReportAsync(AgentReport report, CancellationToken cancellationToken)
+			=> Task.CompletedTask;
+
+		/// <inheritdoc/>
+		/// <remarks>No-op: this sink only handles job completion/step notifications via the processor. Session conflict reports are sent by the primary SlackNotificationSink.</remarks>
+		public Task SendSessionConflictReportAsync(IReadOnlyList<(AgentId Id, int Count)> conflicts, CancellationToken cancellationToken)
 			=> Task.CompletedTask;
 
 		/// <inheritdoc/>

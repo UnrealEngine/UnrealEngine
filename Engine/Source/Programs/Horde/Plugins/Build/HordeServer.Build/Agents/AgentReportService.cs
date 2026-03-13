@@ -25,11 +25,6 @@ namespace HordeServer.Agents
 		/// List of agents stuck in a upgrade loop, plus the number of times they've attempted to upgrade
 		/// </summary>
 		public List<(AgentId, int)> UpgradeLoop { get; } = new List<(AgentId, int)>();
-
-		/// <summary>
-		/// List of agents quarantined due to session conflicts, with their comment text
-		/// </summary>
-		public List<(AgentId Id, string Comment)> SessionConflicts { get; } = new List<(AgentId, string)>();
 	}
 
 	[SingletonDocument("agent-report-state", "6268871c211d05611b3e4fd8")]
@@ -103,11 +98,6 @@ namespace HordeServer.Agents
 						{
 							report.UpgradeLoop.Add((agent.Id, agent.UpgradeAttemptCount.Value));
 						}
-					}
-
-					if (!agent.Enabled && agent.Comment?.StartsWith(SessionConflictService.CommentPrefix, StringComparison.Ordinal) == true)
-					{
-						report.SessionConflicts.Add((agent.Id, agent.Comment));
 					}
 				}
 

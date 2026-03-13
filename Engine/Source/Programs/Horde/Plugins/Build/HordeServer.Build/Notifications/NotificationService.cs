@@ -3,6 +3,7 @@
 using System.Diagnostics.Metrics;
 using System.Security.Claims;
 using EpicGames.Core;
+using EpicGames.Horde.Agents;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Notifications;
@@ -118,6 +119,7 @@ namespace HordeServer.Notifications
 		internal TimeSpan _notificationBatchInterval = TimeSpan.FromHours(12);
 
 		readonly IServerInfo _serverInfo;
+		readonly SessionConflictService _sessionConflictService;
 		readonly Counter<int> _jobCounter;
 		readonly Histogram<double> _jobDurationHistogram;
 
@@ -142,6 +144,7 @@ namespace HordeServer.Notifications
 			IRedisService redisService,
 			IConfigService configService,
 			IServerInfo serverInfo,
+			SessionConflictService sessionConflictService,
 			IClock clock)
 		{
 			_sinks = sinks.ToList();
@@ -157,6 +160,7 @@ namespace HordeServer.Notifications
 			_cache = cache;
 			_redisConnectionPool = redisService.ConnectionPool;
 			_serverInfo = serverInfo;
+			_sessionConflictService = sessionConflictService;
 
 			issueService.OnIssueUpdated += NotifyIssueUpdated;
 			jobService.OnJobAborted += NotifyJobAborted;
@@ -458,6 +462,30 @@ namespace HordeServer.Notifications
 				{
 					await sink.NotifyJobScheduledAsync(jobScheduledNotifications, cancellationToken);
 				}
+			}
+
+			try
+			{
+				List<(AgentId Id, int Count)> conflicts = await _sessionConflictService.DrainConflictsAsync(cancellationToken);
+				if (conflicts.Count > 0)
+				{
+					_logger.LogInformation("Drained {Count} agents with session conflicts", conflicts.Count);
+					foreach (INotificationSink sink in _sinks)
+					{
+						try
+						{
+							await sink.SendSessionConflictReportAsync(conflicts, cancellationToken);
+						}
+						catch (Exception e)
+						{
+							_logger.LogError(e, "Failed sending session conflict report");
+						}
+					}
+				}
+			}
+			catch (Exception e)
+			{
+				_logger.LogError(e, "Failed draining session conflicts from Redis");
 			}
 		}
 

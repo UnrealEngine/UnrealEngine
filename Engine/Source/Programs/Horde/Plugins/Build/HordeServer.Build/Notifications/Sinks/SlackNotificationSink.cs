@@ -4015,6 +4015,31 @@ namespace HordeServer.Notifications.Sinks
 			}
 		}
 
+		/// <inheritdoc/>
+		public async Task SendSessionConflictReportAsync(IReadOnlyList<(AgentId Id, int Count)> conflicts, CancellationToken cancellationToken)
+		{
+			if (conflicts.Count == 0 || String.IsNullOrEmpty(_settings.AgentNotificationChannel))
+			{
+				return;
+			}
+
+			_logger.LogInformation("Sending session conflict report ({Count} agents) to {Channel}", conflicts.Count, _settings.AgentNotificationChannel);
+
+			const int NumItems = 10;
+			StringBuilder message = new StringBuilder("*Session conflicts (last 12h):*\n");
+			foreach ((AgentId agentId, int count) in conflicts.OrderByDescending(x => x.Count).ThenBy(x => x.Id.ToString()).Take(NumItems))
+			{
+				Uri agentUrl = new Uri(_serverInfo.DashboardUrl, $"agents?agentId={agentId}");
+				message.Append($"\u2022 *<{agentUrl}|{agentId}>* \u2014 {count:N0} mismatches\n");
+			}
+			if (conflicts.Count > NumItems)
+			{
+				message.Append($"+ {conflicts.Count - NumItems} other(s)\n");
+			}
+
+			await _slackClient.PostMessageAsync(_settings.AgentNotificationChannel, message.ToString(), cancellationToken);
+		}
+
 		const string DeepLinkUrl = "https://slack.com/app_redirect";
 		const int MaxDirectMessageUsers = 8;
 

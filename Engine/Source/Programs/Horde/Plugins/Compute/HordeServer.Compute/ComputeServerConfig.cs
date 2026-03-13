@@ -68,23 +68,6 @@ namespace HordeServer
 		public int AgentPoolScaleInCooldownSeconds { get; set; } = 1200; // 20 mins
 
 		/// <summary>
-		/// Whether to enable session conflict detection and auto-quarantine.
-		/// When multiple machines accidentally connect using the same agent ID (e.g. cloned VMs),
-		/// repeated session mismatches will cause the agent to be automatically disabled.
-		/// </summary>
-		public bool SessionConflictEnabled { get; set; } = false;
-
-		/// <summary>
-		/// Number of session mismatches within the sliding window required to trigger auto-quarantine
-		/// </summary>
-		public int SessionConflictThreshold { get; set; } = 3;
-
-		/// <summary>
-		/// Sliding window in seconds for counting session conflict events
-		/// </summary>
-		public int SessionConflictWindowSeconds { get; set; } = 300;
-
-		/// <summary>
 		/// Port to listen on for tunneling compute sockets to agents
 		/// </summary>
 		public int ComputeTunnelPort { get; set; }

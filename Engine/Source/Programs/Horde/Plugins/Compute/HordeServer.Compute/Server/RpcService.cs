@@ -33,7 +33,13 @@ namespace HordeServer.Server
 	public class RpcService : HordeRpc.HordeRpcBase
 	{
 		/// <summary>
-		/// Timeout before closing a long-polling request (client will retry again) 
+		/// Number of session mismatches per agent that generate detailed (Error-level) structured exceptions.
+		/// Beyond this threshold, mismatches are logged at Debug level to suppress spam.
+		/// </summary>
+		internal const int MaxDetailedConflictErrors = 20;
+
+		/// <summary>
+		/// Timeout before closing a long-polling request (client will retry again)
 		/// </summary>
 		internal TimeSpan _longPollTimeout = TimeSpan.FromMinutes(9);
 
@@ -44,7 +50,6 @@ namespace HordeServer.Server
 		readonly IAclService _aclService;
 		readonly IOptionsSnapshot<ComputeConfig> _computeConfig;
 		readonly SessionConflictService _sessionConflictService;
-		readonly IOptionsMonitor<ComputeServerConfig> _staticComputeConfig;
 		readonly ILogger _logger;
 		readonly ITelemetryWriter _telemetryWriter;
 
@@ -59,7 +64,6 @@ namespace HordeServer.Server
 			IAclService aclService,
 			IOptionsSnapshot<ComputeConfig> computeConfig,
 			SessionConflictService sessionConflictService,
-			IOptionsMonitor<ComputeServerConfig> staticComputeConfig,
 			ILogger<RpcService> logger,
 			ITelemetryWriter telemetryWriter)
 		{
@@ -70,7 +74,6 @@ namespace HordeServer.Server
 			_aclService = aclService;
 			_computeConfig = computeConfig;
 			_sessionConflictService = sessionConflictService;
-			_staticComputeConfig = staticComputeConfig;
 			_logger = logger;
 			_telemetryWriter = telemetryWriter;
 		}
@@ -318,23 +321,16 @@ namespace HordeServer.Server
 						// Check we're authorized to update it
 						if (agent.SessionId != sessionId)
 						{
-							IPAddress? remoteIp = context.GetHttpContext().Connection?.RemoteIpAddress;
-							bool conflictEnabled = _staticComputeConfig.CurrentValue.SessionConflictEnabled;
-							bool alreadyQuarantined = conflictEnabled && !agent.Enabled && agent.Comment?.StartsWith(SessionConflictService.CommentPrefix, StringComparison.Ordinal) == true;
-
-							if (alreadyQuarantined)
+							long conflictCount = await _sessionConflictService.RecordConflictAsync(agent.Id);
+							if (conflictCount <= MaxDetailedConflictErrors)
 							{
-								// Suppress log spam: log at Debug and throw plain RpcException (bypasses the interceptor's ERROR log).
-								_logger.LogDebug("Session mismatch for already-quarantined agent {AgentId}: caller has {StaleSessionId} but current is {CurrentSessionId}, remote IP {RemoteIp}", agent.Id, sessionId, agent.SessionId, remoteIp);
-								throw new RpcException(new Status(StatusCode.PermissionDenied, $"Agent {request.AgentId} is quarantined for session conflicts."));
+								throw new StructuredRpcException(StatusCode.PermissionDenied, "Agent {AgentId} has completed session {SessionId}; now executing session {NewSessionId}. Cannot update state.", request.AgentId, sessionId, agent.SessionId?.ToString() ?? "(None)");
 							}
-
-							_logger.LogInformation("Session mismatch for agent {AgentId}: caller has {StaleSessionId} but current is {CurrentSessionId}, remote IP {RemoteIp}", agent.Id, sessionId, agent.SessionId, remoteIp);
-							if (conflictEnabled)
+							else
 							{
-								await _sessionConflictService.RecordConflictAsync(agent.Id, sessionId, agent.SessionId, remoteIp, context.CancellationToken);
+								_logger.LogDebug("Agent {AgentId} session mismatch (count: {ConflictCount}): expected {SessionId}, actual {NewSessionId}", request.AgentId, conflictCount, sessionId, agent.SessionId?.ToString() ?? "(None)");
+								throw new RpcException(new Status(StatusCode.PermissionDenied, $"Agent {request.AgentId} session mismatch"));
 							}
-							throw new StructuredRpcException(StatusCode.PermissionDenied, "Agent {AgentId} has completed session {SessionId}; now executing session {NewSessionId}. Cannot update state.", request.AgentId, sessionId, agent.SessionId?.ToString() ?? "(None)");
 						}
 						if (!_agentService.AuthorizeSession(agent, context.GetHttpContext().User, out string authReason))
 						{

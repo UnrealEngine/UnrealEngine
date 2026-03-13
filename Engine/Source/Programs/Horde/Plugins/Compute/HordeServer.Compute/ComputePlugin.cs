@@ -106,9 +106,9 @@ namespace HordeServer
 			services.AddSingleton<AgentRelayService>();
 			services.AddHostedService(provider => provider.GetRequiredService<AgentRelayService>());
 
+			services.AddSingleton<SessionConflictService>();
 			services.AddSingleton<ComputeService>();
 			services.AddSingleton<EnrollmentService>();
-			services.AddSingleton<SessionConflictService>();
 			services.AddSingleton<LogTailService>();
 			services.AddSingleton<PoolService>();
 
