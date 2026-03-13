@@ -344,6 +344,15 @@ AUTORTFM_DISABLE static LONG WINAPI CrashHandler(_EXCEPTION_POINTERS* Info)
 		case EXCEPTION_STACK_OVERFLOW:
 			Kind = "stack overflow";
 			break;
+		case 0x4000:  // see AssertExceptionCode in WindowsPlatformCrashContext.cpp
+			Kind = "UE assertion failed";
+			break;
+		case 0x8000:  // see GPUCrashExceptionCode in WindowsPlatformCrashContext.cpp
+			Kind = "UE GPU crash";
+			break;
+		case 0xc000:  // see OutOfMemoryExceptionCode in WindowsPlatformCrashContext.cpp
+			Kind = "UE out of memory error";
+			break;
 		default:
 			return EXCEPTION_CONTINUE_SEARCH;
 	}

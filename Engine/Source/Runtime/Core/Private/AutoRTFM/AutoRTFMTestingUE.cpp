@@ -2,6 +2,7 @@
 
 #include "AutoRTFM/AutoRTFMTestingUE.h"
 
+#include "CoreGlobals.h"
 #include "HAL/PlatformStackWalk.h"
 
 #if AUTORTFM_ENABLE_TEST_UTILS
@@ -26,6 +27,10 @@ void InterceptExternAPIs([[maybe_unused]] TFunction<void(autortfm_extern_api&)> 
 
 void PrintCallstackOnCrash()
 {
+	// Enable guarded execution so that check/ensure failures raise SEH exceptions
+	// (caught by the VEH handler installed below) instead of logging and terminating the process.
+	GIsGuarded = true;
+
 	OnCrash([](const FCrashInfo& Info)
 	{
 		static constexpr uint32 MaxCallstackDepth = 256;
