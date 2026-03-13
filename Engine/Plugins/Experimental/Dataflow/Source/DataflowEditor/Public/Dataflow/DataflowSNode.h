@@ -70,6 +70,7 @@ private:
 	UE_API const FSlateBrush* GetPinButtonImage() const;
 
 	UE_API virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
+	UE_API virtual TSharedRef<SWidget> CreateTitleWidget(TSharedPtr<SNodeTitle> NodeTitle);
 	UE_API virtual TSharedRef<SWidget> CreateTitleRightWidget() override;
 
 	TObjectPtr<UDataflowEdNode> DataflowGraphNode = nullptr;	

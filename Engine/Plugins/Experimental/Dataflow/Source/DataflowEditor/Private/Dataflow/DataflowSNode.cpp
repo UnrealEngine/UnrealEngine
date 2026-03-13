@@ -21,12 +21,14 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Editor/Transactor.h"
 #include "GraphEditorSettings.h"
 #include "Dataflow/DataflowSchema.h"
 #include "Dataflow/DataflowSPin.h"
 #include "Dataflow/DataflowPoints.h"
 #include "GeometryCollection/Facades/PointsFacade.h"
+
 
 #define LOCTEXT_NAMESPACE "SDataflowEdNode"
 
@@ -202,6 +204,36 @@ TSharedPtr<SGraphPin> SDataflowEdNode::CreatePinWidget(UEdGraphPin* Pin) const
 	}
 
 	return SGraphNode::CreatePinWidget(Pin);
+}
+
+TSharedRef<SWidget> SDataflowEdNode::CreateTitleWidget(TSharedPtr<SNodeTitle> NodeTitle)
+{
+	TSharedRef<SWidget> DefaultTitle = SGraphNode::CreateTitleWidget(NodeTitle);
+	
+	static const FName UnknownTypeName = TEXT("Unknown");
+	FName NodeType = UnknownTypeName;
+	if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraphNode->GetDataflowNode())
+	{
+		NodeType = DataflowNode->GetDisplayName();
+	}
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		[
+			DefaultTitle
+		]
+		+ SVerticalBox::Slot()
+		[
+			SNew(STextBlock)
+			.Text(FText::FromName(NodeType))
+			.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
+			.Visibility_Lambda([InlineEditableText = InlineEditableText]()
+				{
+					return InlineEditableText->IsInEditMode()
+						? EVisibility::Collapsed
+						: EVisibility::Visible;
+				})
+		]
+		;
 }
 
 TSharedRef<SWidget> SDataflowEdNode::CreateTitleRightWidget()
