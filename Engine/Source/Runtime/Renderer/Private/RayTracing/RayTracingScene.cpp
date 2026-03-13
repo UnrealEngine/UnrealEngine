@@ -691,12 +691,12 @@ END_SHADER_PARAMETER_STRUCT()
 
 void FRayTracingScene::FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags)
 {
-	RDG_EVENT_SCOPE(GraphBuilder, "RayTracingScene::FinishTracingFeedback");
-
 	if (!bTracingFeedbackEnabled)
 	{
 		return;
 	}
+
+	RDG_EVENT_SCOPE(GraphBuilder, "RayTracingScene::FinishTracingFeedback");
 	
 	const FLayer& Layer = Layers[0];
 	const FLayerView& LayerView = Layer.Views[0];
