@@ -509,9 +509,11 @@ uint32 WINAPI StartSplashScreenThread( LPVOID unused )
 				hInstance,
 				(LPVOID) NULL);
 
+#if defined(NTDDI_WIN10_CO) && WDK_NTDDI_VERSION >= NTDDI_WIN10_CO
 			// Enable W11 window style (drop shadow, thin border, slightly rounded)
 			constexpr DWM_WINDOW_CORNER_PREFERENCE Corners = DWMWCP_ROUND;
 			DwmSetWindowAttribute(GSplashScreenWnd, DWMWA_WINDOW_CORNER_PREFERENCE, &Corners, sizeof(Corners));
+#endif
 		}
 	}
 
