@@ -46,12 +46,11 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite")
 	ECompositeAlphaPremultiplication PremultOp;
 
-	/** Invert the source alpha, for instance if it comes from a scene capture render. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite", AdvancedDisplay)
-	bool bInvertSourceAlpha;
+	/** Fade the alpha from 0 to 1. Assumes pre-multiplied alpha, so both RGB and A are scaled together. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	float Fade = 1.0f;
 
-	/** Output alpha is forced to 1.0, primarily used for correct blending with composite mesh holdouts. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite", AdvancedDisplay)
+	UPROPERTY()
 	ECompositeAlphaOverride OverrideOutputAlpha;
 };
 
@@ -73,7 +72,7 @@ namespace UE
 				FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
 
 				ECompositeAlphaPremultiplication PremultOp = ECompositeAlphaPremultiplication::None;
-				bool bInvertSourceAlpha = false;
+				float Fade = 1.0f;
 				ECompositeAlphaOverride OverrideOutputAlpha = ECompositeAlphaOverride::None;
 			};
 		}

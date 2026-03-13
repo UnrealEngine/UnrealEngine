@@ -10,7 +10,7 @@ Texture2D Input_Texture;
 SamplerState Input_Sampler;
 
 uint PremultOp;
-uint bInvertSourceAlpha;
+float Fade;
 uint OverrideOutputAlpha;
 
 #define PremultOp_None 0u
@@ -29,15 +29,19 @@ void MainPS(
     float2 TextureUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
     float4 Color = Input_Texture.SampleLevel(Input_Sampler, TextureUV, 0);
 
-	Color.a = select(bInvertSourceAlpha > 0, saturate(1.0 - Color.a), Color.a);
-	
 	if(PremultOp == PremultOp_Premultiply)
 	{
 		Color.rgb *= Color.a;
+		Color *= Fade;
 	}
 	else if(PremultOp == PremultOp_Unpremultiply)
 	{
 		Color.rgb *= SafeRcp(Color.a);
+		Color.a *= Fade;
+	}
+	else
+	{
+		Color *= Fade;
 	}
 
 	if(OverrideOutputAlpha == OverrideOutput_Zero)

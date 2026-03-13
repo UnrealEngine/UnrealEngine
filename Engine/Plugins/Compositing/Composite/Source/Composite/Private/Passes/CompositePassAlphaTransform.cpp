@@ -20,7 +20,7 @@ class FCompositePassAlphaTransformShader : public FGlobalShader
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
 		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
 		SHADER_PARAMETER(uint32, PremultOp)
-		SHADER_PARAMETER(uint32, bInvertSourceAlpha)
+		SHADER_PARAMETER(float, Fade)
 		SHADER_PARAMETER(uint32, OverrideOutputAlpha)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -57,7 +57,7 @@ namespace UE
 					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
 					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(InputTexture), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 				Parameters->PremultOp = static_cast<uint32>(PremultOp);
-				Parameters->bInvertSourceAlpha = static_cast<uint32>(bInvertSourceAlpha);
+				Parameters->Fade = Fade;
 				Parameters->OverrideOutputAlpha = static_cast<uint32>(OverrideOutputAlpha);
 				Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
@@ -80,7 +80,7 @@ namespace UE
 UCompositePassAlphaTransform::UCompositePassAlphaTransform(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, PremultOp{ ECompositeAlphaPremultiplication::None }
-	, bInvertSourceAlpha{ false }
+	, Fade{ 1.0f }
 	, OverrideOutputAlpha{ ECompositeAlphaOverride::None }
 {
 }
@@ -93,7 +93,7 @@ bool UCompositePassAlphaTransform::GetProxy(const UE::CompositeCore::FPassInputD
 
 	FAlphaTransformPassProxy* Proxy = InFrameAllocator.Create<FAlphaTransformPassProxy>(FPassInputDeclArray{ InputDecl });
 	Proxy->PremultOp = PremultOp;
-	Proxy->bInvertSourceAlpha = bInvertSourceAlpha;
+	Proxy->Fade = Fade;
 	Proxy->OverrideOutputAlpha = OverrideOutputAlpha;
 
 	OutProxy = Proxy;
