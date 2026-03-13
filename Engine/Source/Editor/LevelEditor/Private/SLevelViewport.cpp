@@ -870,13 +870,18 @@ void SLevelViewport::OnDragEnter( const FGeometry& MyGeometry, const FDragDropEv
 		{
 			if ( HandleDragObjects(MyGeometry, DragDropEvent) )
 			{
-				// Hide the decorator before dropping the object to avoid having a decorator present for the 
-				// entire duration of an async asset build if required. 
-				// Restore the decorator visibility if the drop fails to preserve previous behavior.
-				DragDropEvent.GetOperation()->SetDecoratorVisibility(false);
-				if ( !HandlePlaceDraggedObjects(MyGeometry, DragDropEvent, /*bCreateDropPreview=*/true) )
+				// The operation can be null if HandlePlaceDraggedObjects opens a modal dialog,
+				// causing a window focus change that triggers OnDragLeave and resets the drag content.
+				if (TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation())
 				{
-					DragDropEvent.GetOperation()->SetDecoratorVisibility(true);
+					// Hide the decorator before dropping the object to avoid having a decorator present for the 
+					// entire duration of an async asset build if required. 
+					// Restore the decorator visibility if the drop fails to preserve previous behavior.
+					Operation->SetDecoratorVisibility(false);
+					if ( !HandlePlaceDraggedObjects(MyGeometry, DragDropEvent, /*bCreateDropPreview=*/true) )
+					{
+						Operation->SetDecoratorVisibility(true);
+					}
 				}
 			}
 		}
@@ -1245,7 +1250,15 @@ void SLevelViewport::GetAssetsFromDrag(const FDragDropEvent& DragDropEvent, TArr
 
 FReply SLevelViewport::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
 {
-	if (DragDropEvent.GetOperation()->IsOfType<FInViewportUIDragOperation>())
+	// The drag operation can be null if a modal dialog shown during OnDragOver causes a window focus change, 
+	// which triggers OnDragLeave and resets the drag content before OnDrop is called.
+	TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
+	if (!Operation.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	if (Operation->IsOfType<FInViewportUIDragOperation>())
 	{
 		FVector2D ScreenSpaceDropLocation = DragDropEvent.GetScreenSpacePosition() - DragDropEvent.GetOperationAs<FInViewportUIDragOperation>()->GetDecoratorOffsetFromCursor();
 		DragDropEvent.GetOperationAs<FInViewportUIDragOperation>()->BroadcastDropEvent(MyGeometry.AbsoluteToLocal(ScreenSpaceDropLocation));
