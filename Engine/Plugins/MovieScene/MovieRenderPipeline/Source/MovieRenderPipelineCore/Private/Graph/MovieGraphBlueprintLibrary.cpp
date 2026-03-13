@@ -1020,3 +1020,34 @@ UMoviePipelineExecutorShot* UMovieGraphBlueprintLibrary::GetCurrentExecutorShot(
 
 	return nullptr;
 }
+
+UWorld* UMovieGraphBlueprintLibrary::GetCurrentPlayWorld()
+{
+	if (!GEngine)
+	{
+		return nullptr;
+	}
+
+	// Try the standard path first.
+	if (UWorld* PlayWorld = GEngine->GetCurrentPlayWorld())
+	{
+		return PlayWorld;
+	}
+
+	// Fallback: search engine world contexts for a PIE or Game world.
+	// This covers early MRQ callbacks (e.g., OnJobStart) where
+	// GetCurrentPlayWorld() may return null because the world context
+	// hasn't been fully registered yet.
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		if (Context.WorldType == EWorldType::PIE || Context.WorldType == EWorldType::Game)
+		{
+			if (Context.World())
+			{
+				return Context.World();
+			}
+		}
+	}
+
+	return nullptr;
+}
