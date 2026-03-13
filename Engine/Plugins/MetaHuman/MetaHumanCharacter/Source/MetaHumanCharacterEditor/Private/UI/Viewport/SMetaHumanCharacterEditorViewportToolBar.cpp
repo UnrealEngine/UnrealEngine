@@ -34,6 +34,15 @@
 #include "Logging/MessageLog.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorTextComboBox.h"
 #include "Widgets/Input/SSpinBox.h"
+#include "NaniteVisualizationMenuCommands.h"
+#include "LumenVisualizationMenuCommands.h"
+#include "SubstrateVisualizationMenuCommands.h"
+#include "VirtualShadowMapVisualizationMenuCommands.h"
+#include "VirtualShadowMapVisualizationData.h"
+#include "GroomVisualizationMenuCommands.h"
+#include "BufferVisualizationMenuCommands.h"
+#include "GroomVisualizationData.h"
+#include "VirtualTextureVisualizationMenuCommands.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorViewportToolBar"
 
@@ -438,7 +447,7 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 			];
 }
 
-TSharedPtr<SMetaHumanCharacterEditorViewport> GetMetaHumanCharacterEditorViewportFromContext(UUnrealEdViewportToolbarContext* const InEditorViewportContext)
+TSharedPtr<SMetaHumanCharacterEditorViewport> GetMetaHumanCharacterEditorViewportFromContext(UUnrealEdViewportToolbarContext* InEditorViewportContext)
 {
 	if (!InEditorViewportContext)
 	{
@@ -455,6 +464,73 @@ TSharedPtr<SMetaHumanCharacterEditorViewport> GetMetaHumanCharacterEditorViewpor
 	return MetaHumanCharacterEditorViewport;
 }
 
+namespace FocalLengthUtils
+{
+	// Default sensor width from UCineCameraSettings (Super 35mm - Academy)
+	constexpr float DefaultSensorWidth = 24.89f;
+
+	float FOVToFocalLength(float FOVDegrees, float SensorWidth = DefaultSensorWidth)
+	{
+		const float ClampedFOV = FMath::Clamp(FOVDegrees, UE_SMALL_NUMBER, 179.0f);
+		const float TanHalfFOV = FMath::Tan(FMath::DegreesToRadians(ClampedFOV / 2.0f));
+		return (SensorWidth / 2.0f) / FMath::Max(TanHalfFOV, UE_SMALL_NUMBER);
+	}
+
+	float FocalLengthToFOV(float FocalLength, float SensorWidth = DefaultSensorWidth)
+	{
+		if (FocalLength > UE_SMALL_NUMBER)
+		{
+			return FMath::RadiansToDegrees(2.0f * FMath::Atan(SensorWidth / (2.0f * FocalLength)));
+		}
+		return 0.0f;
+	}
+}
+
+TSharedRef<SWidget> CreateFocalLengthMenuWidget(const TSharedRef<SEditorViewport>& InViewport)
+{
+	TWeakPtr<FEditorViewportClient> ViewportClientWeak = InViewport->GetViewportClient();
+
+	return
+		SNew(SBox)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SBox)
+			.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+			.WidthOverride(100.0f)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
+				.Padding(FMargin(1.0f))
+				[
+					SNew(SSpinBox<float>)
+					.Style(&FAppStyle::Get(), "Menu.SpinBox")
+					.ToolTipText(LOCTEXT("FocalLengthTooltip", "Focal length in mm. Changes the field of view."))
+					.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+					.MinValue(1.0f)
+					.MaxValue(1000.0f)
+					.Value_Lambda([ViewportClientWeak]()
+					{
+						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+						{
+							return FocalLengthUtils::FOVToFocalLength(ViewportClient->ViewFOV);
+						}
+						return FocalLengthUtils::FOVToFocalLength(UE::MetaHuman::ViewportDefaults::DefaultFOV);
+					})
+					.OnValueChanged_Lambda([ViewportClientWeak](float InNewValue)
+					{
+						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+						{
+							const float NewFOV = FocalLengthUtils::FocalLengthToFOV(InNewValue);
+							ViewportClient->FOVAngle = NewFOV;
+							ViewportClient->ViewFOV = NewFOV;
+							ViewportClient->Invalidate();
+						}
+					})
+				]
+			]
+		];
+}
+
 TSharedRef<SWidget> CreateFOVMenuWidget(const TSharedRef<SEditorViewport>& InViewport)
 {
 	constexpr float FOVMin = 5.0f;
@@ -464,10 +540,10 @@ TSharedRef<SWidget> CreateFOVMenuWidget(const TSharedRef<SEditorViewport>& InVie
 
 	return
 		SNew(SBox)
-		.HAlign(HAlign_Left)
+		.HAlign(HAlign_Right)
 		[
 			SNew(SBox)
-			.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+			.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
 			.WidthOverride(100.0f)
 			[
 				SNew(SBorder)
@@ -485,8 +561,7 @@ TSharedRef<SWidget> CreateFOVMenuWidget(const TSharedRef<SEditorViewport>& InVie
 						{
 							return ViewportClient->ViewFOV;
 						}
-						// Same FoV used in MHC
-						return 18.001738f;
+						return UE::MetaHuman::ViewportDefaults::DefaultFOV;
 					})
 					.OnValueChanged_Lambda([ViewportClientWeak](float InNewValue)
 					{
@@ -500,6 +575,196 @@ TSharedRef<SWidget> CreateFOVMenuWidget(const TSharedRef<SEditorViewport>& InVie
 				]
 			]
 		];
+}
+
+TSharedRef<SWidget> CreateNearViewPlaneMenuWidget(const TSharedRef<SEditorViewport>& InViewport)
+{
+	TWeakPtr<FEditorViewportClient> ViewportClientWeak = InViewport->GetViewportClient();
+
+	return
+		SNew(SBox)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SBox)
+			.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+			.WidthOverride(100.0f)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
+				.Padding(FMargin(1.0f))
+				[
+					SNew(SSpinBox<float>)
+					.Style(&FAppStyle::Get(), "Menu.SpinBox")
+					.ToolTipText(LOCTEXT("NearViewPlaneTooltip", "Distance to use as the near view plane"))
+					.MinValue(0.001f)
+					.MaxValue(100.0f)
+					.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+					.Value_Lambda([ViewportClientWeak]()
+					{
+						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+						{
+							return ViewportClient->GetNearClipPlane();
+						}
+
+						return UE::MetaHuman::ViewportDefaults::DefaultNearClippingPlane;
+					})
+					.OnValueChanged_Lambda([ViewportClientWeak](float InNewValue)
+					{
+						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+						{
+							ViewportClient->OverrideNearClipPlane(InNewValue);
+							ViewportClient->Invalidate();
+						}
+					})
+				]
+			]
+		];
+}
+
+TSharedRef<SWidget> CreateFarViewPlaneMenuWidget(const TSharedRef<SEditorViewport>& InViewport)
+{
+	TWeakPtr<FEditorViewportClient> ViewportClientWeak = InViewport->GetViewportClient();
+
+	/*
+	 * FEditorViewportClient treats a far clip plane value of 0.0 as "infinity".
+	 * This Spin Box transforms the maximum value to that 0.0 and back again,
+	 * allowing the maximum value to be treated as infinity and creating a more
+	 * natural interface.
+	 */
+	constexpr float MaxValue = 100000.0f;
+
+	return
+		SNew(SBox)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SBox)
+			.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+			.WidthOverride(100.0f)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
+				.Padding(FMargin(1.0f))
+				[
+					SNew(SSpinBox<float>)
+					.Style(&FAppStyle::Get(), "Menu.SpinBox")
+					.ToolTipText(LOCTEXT("FarViewPlaneTooltip", "Distance to use as the far view plane"))
+					.MinValue(0.01f)
+					.MaxValue(MaxValue)
+					.SliderExponent(3.0f) // Gives better precision for smaller ranges
+					.OnGetDisplayValue_Lambda([](float InValue)
+					{
+						if (InValue >= MaxValue)
+						{
+							return TOptional<FText>(LOCTEXT("Infinity", "Infinity"));
+						}
+						return TOptional<FText>();
+					})
+					.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+					.Value_Lambda([ViewportClientWeak]()
+					{
+						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+						{
+							const float Override = ViewportClient->GetFarClipPlaneOverride(); 
+							if (Override > 0.0f)
+							{
+								return Override;
+							}
+						}
+
+						return MaxValue;
+					})
+					.OnValueChanged_Lambda([ViewportClientWeak](float InNewValue)
+					{
+						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+						{
+							ViewportClient->OverrideFarClipPlane(InNewValue >= MaxValue ? 0.0f : InNewValue);
+							ViewportClient->Invalidate();
+						}
+					})
+				]
+			]
+		];
+}
+
+TSharedRef<SWidget> CreateLensPresetButton(TWeakPtr<FEditorViewportClient> ViewportClientWeak, float FocalLengthMM)
+{
+	return
+		SNew(SButton)
+		.ButtonStyle(FAppStyle::Get(), "Button")
+		.HAlign(HAlign_Center)
+		.ContentPadding(FMargin(8.0f, 2.0f))
+		.ToolTipText(FText::Format(LOCTEXT("LensPresetTooltip", "Set focal length to {0}mm"), FText::AsNumber(static_cast<int32>(FocalLengthMM))))
+		.OnClicked_Lambda([ViewportClientWeak, FocalLengthMM]()
+		{
+			if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+			{
+				const float NewFOV = FocalLengthUtils::FocalLengthToFOV(FocalLengthMM);
+				ViewportClient->FOVAngle = NewFOV;
+				ViewportClient->ViewFOV = NewFOV;
+				ViewportClient->Invalidate();
+			}
+			return FReply::Handled();
+		})
+		[
+			SNew(STextBlock)
+			.TextStyle(FAppStyle::Get(), "SmallButtonText")
+			.Text(FText::Format(LOCTEXT("LensPresetLabel", "{0}mm"), FText::AsNumber(static_cast<int32>(FocalLengthMM))))
+		];
+}
+
+TSharedRef<SWidget> CreateLensPresetsWidget(const TSharedRef<SEditorViewport>& InViewport)
+{
+	TWeakPtr<FEditorViewportClient> ViewportClientWeak = InViewport->GetViewportClient();
+
+	return
+		SNew(SBox)
+		.Padding(FMargin(8.0f, 2.0f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+			[
+				CreateLensPresetButton(ViewportClientWeak, 35.0f)
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.Padding(2.0f, 0.0f)
+			[
+				CreateLensPresetButton(ViewportClientWeak, 50.0f)
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.Padding(2.0f, 0.0f, 0.0f, 0.0f)
+			[
+				CreateLensPresetButton(ViewportClientWeak, 100.0f)
+			]
+		];
+}
+
+TSharedRef<SWidget> CreateResetCameraDefaultsWidget(const TSharedRef<SEditorViewport>& InViewport)
+{
+	TWeakPtr<FEditorViewportClient> ViewportClientWeak = InViewport->GetViewportClient();
+
+	return
+		SNew(SButton)
+		.ButtonStyle(FAppStyle::Get(), "Button")
+		.HAlign(HAlign_Center)
+		.ContentPadding(FMargin(4.0f, 2.0f))
+		.Text(LOCTEXT("ResetCameraDefaultsLabel", "Reset Camera Defaults"))
+		.ToolTipText(LOCTEXT("ResetCameraDefaultsTooltip", "Reset field of view, near and far view planes to their default values"))
+		.OnClicked_Lambda([ViewportClientWeak]()
+		{
+			if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+			{
+				ViewportClient->FOVAngle = UE::MetaHuman::ViewportDefaults::DefaultFOV;
+				ViewportClient->ViewFOV = UE::MetaHuman::ViewportDefaults::DefaultFOV;
+				ViewportClient->OverrideNearClipPlane(UE::MetaHuman::ViewportDefaults::DefaultNearClippingPlane);
+				ViewportClient->OverrideFarClipPlane(UE::MetaHuman::ViewportDefaults::DefaultFarClippingPlane);
+				ViewportClient->Invalidate();
+			}
+			return FReply::Handled();
+		});
 }
 
 FToolMenuEntry CreateEnvironmentSubmenu()
@@ -617,20 +882,84 @@ FToolMenuEntry CreateCameraSelectionSubmenu()
 								OrthoSection.AddMenuEntry(Commands.OrthoBack);
 							}
 
+							Submenu->AddDynamicSection(
+								"LensPresetsSection",
+								FNewToolMenuDelegate::CreateLambda(
+									[](UToolMenu* InMenu) -> void
+									{
+										TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = GetMetaHumanCharacterEditorViewportFromContext(InMenu->FindContext<UUnrealEdViewportToolbarContext>());
+										if (!MetaHumanCharacterEditorViewport.IsValid())
+										{
+											return;
+										}
+
+										FToolMenuSection& LensSection = InMenu->AddSection("LensPresets", LOCTEXT("LensPresetsSection", "Lens Presets"));
+										FToolMenuEntry LensPresetsEntry = FToolMenuEntry::InitWidget(
+											"LensPresets",
+											CreateLensPresetsWidget(MetaHumanCharacterEditorViewport.ToSharedRef()),
+											FText()
+										);
+										LensSection.AddEntry(LensPresetsEntry);
+										LensSection.Visibility = UE::UnrealEd::GetIsPerspectiveAttribute(MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient());
+									}
+								)
+							);
+
 							if (const TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 							{
 								FToolMenuSection& ViewSection = Submenu->AddSection("View", LOCTEXT("ViewSection", "View"));
+
+								FToolMenuEntry CameraFocalLength = FToolMenuEntry::InitWidget(
+									"CameraFocalLength",
+									CreateFocalLengthMenuWidget(MetaHumanCharacterEditorViewport.ToSharedRef()),
+									LOCTEXT("CameraSubmenu_FocalLengthLabel", "Focal Length (mm)"),
+									/* bNoIndent */ false
+								);
+								CameraFocalLength.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.FieldOfView");
+								CameraFocalLength.ToolTip = LOCTEXT("FocalLengthMenuTooltip", "Sets the focal length of the viewport's camera in mm.");
+								ViewSection.AddEntry(CameraFocalLength);
 
 								FToolMenuEntry CameraFOV = FToolMenuEntry::InitWidget(
 									"CameraFOV",
 									CreateFOVMenuWidget(MetaHumanCharacterEditorViewport.ToSharedRef()),
 									LOCTEXT("CameraSubmenu_FieldOfViewLabel", "Field of View"), 
-									/* bNoIndent */ true
+									/* bNoIndent */ false
 								);
 								CameraFOV.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.FieldOfView");
 								CameraFOV.ToolTip = LOCTEXT("CameraMovementTooltip", "Sets the field of view of the viewport's camera.");
 
 								ViewSection.AddEntry(CameraFOV);
+
+								FToolMenuEntry CameraNearViewPlane = FToolMenuEntry::InitWidget(
+									"CameraNearViewPlane",
+									CreateNearViewPlaneMenuWidget(MetaHumanCharacterEditorViewport.ToSharedRef()),
+									LOCTEXT("CameraSubmenu_NearViewPlaneLabel", "Near View Plane"),
+									/* bNoIndent */ false
+								);
+								CameraNearViewPlane.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.NearViewPlane");
+								ViewSection.AddEntry(CameraNearViewPlane);
+
+								FToolMenuEntry CameraFarViewPlane = FToolMenuEntry::InitWidget(
+									"CameraFarViewPlane",
+									CreateFarViewPlaneMenuWidget(MetaHumanCharacterEditorViewport.ToSharedRef()),
+									LOCTEXT("CameraSubmenu_FarViewPlaneLabel", "Far View Plane"),
+									/* bNoIndent */ false
+								);
+								CameraFarViewPlane.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.FarViewPlane");
+								ViewSection.AddEntry(CameraFarViewPlane);
+
+								FToolMenuEntry ResetEntry = FToolMenuEntry::InitWidget(
+									"ResetCameraDefaults",
+									SNew(SBox)
+									.Padding(FMargin(32.0f, 2.0f, 12.0f, 4.0f))
+									[
+										CreateResetCameraDefaultsWidget(MetaHumanCharacterEditorViewport.ToSharedRef())
+									],
+									FText::GetEmpty(),
+									/* bNoIndent */ true
+								);
+								ViewSection.AddEntry(ResetEntry);
+
 								ViewSection.Visibility = UE::UnrealEd::GetIsPerspectiveAttribute(MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient());
 							}
 						}
@@ -1501,5 +1830,221 @@ FToolMenuEntry CreateViewportOverlayToggle()
 }
 
 
+
+void PopulateMetaHumanViewModesMenu(UToolMenu* InMenu)
+{
+	UE::UnrealEd::PopulateViewModesMenu(InMenu);
+
+	UUnrealEdViewportToolbarContext* Context = InMenu->FindContext<UUnrealEdViewportToolbarContext>();
+	if (!Context)
+	{
+		return;
+	}
+
+	const TSharedPtr<SEditorViewport> EditorViewport = Context->Viewport.Pin();
+	if (!EditorViewport)
+	{
+		return;
+	}
+
+	TWeakPtr<SEditorViewport> WeakViewport = EditorViewport;
+	TWeakPtr<FEditorViewportClient> WeakClient = EditorViewport->GetViewportClient();
+
+	FToolMenuSection& Section = InMenu->FindOrAddSection("ViewMode");
+
+	Section.AddSubMenu(
+		"VisualizeBufferViewMode",
+		LOCTEXT("VisualizeBufferViewModeDisplayName", "Buffer Visualization"),
+		LOCTEXT("BufferVisualizationMenu_ToolTip", "Select a mode for buffer visualization"),
+		FNewMenuDelegate::CreateStatic(&FBufferVisualizationMenuCommands::BuildVisualisationSubMenu),
+		FUIAction(
+			FExecuteAction(),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([WeakClient]()
+			{
+				if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+				{
+					return Client->IsViewModeEnabled(VMI_VisualizeBuffer);
+				}
+				return false;
+			})
+		),
+		EUserInterfaceActionType::RadioButton,
+		/* bInOpenSubMenuOnClick = */ false,
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeBufferMode")
+	);
+
+	Section.AddSubMenu(
+		"VisualizeNaniteViewMode",
+		LOCTEXT("VisualizeNaniteViewModeDisplayName", "Nanite Visualization"),
+		LOCTEXT("NaniteVisualizationMenu_ToolTip", "Select a mode for Nanite visualization"),
+		FNewMenuDelegate::CreateStatic(&FNaniteVisualizationMenuCommands::BuildVisualisationSubMenu),
+		FUIAction(
+			FExecuteAction(),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([WeakClient]()
+			{
+				if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+				{
+					return Client->IsViewModeEnabled(VMI_VisualizeNanite);
+				}
+				return false;
+			})
+		),
+		EUserInterfaceActionType::RadioButton,
+		/* bInOpenSubMenuOnClick = */ false,
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeNaniteMode")
+	);
+
+	Section.AddSubMenu(
+		"VisualizeLumenViewMode",
+		LOCTEXT("VisualizeLumenViewModeDisplayName", "Lumen"),
+		LOCTEXT("LumenVisualizationMenu_ToolTip", "Select a mode for Lumen visualization"),
+		FNewMenuDelegate::CreateStatic(&FLumenVisualizationMenuCommands::BuildVisualisationSubMenu),
+		FUIAction(
+			FExecuteAction(),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([WeakClient]()
+			{
+				if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+				{
+					return Client->IsViewModeEnabled(VMI_VisualizeLumen);
+				}
+				return false;
+			})
+		),
+		EUserInterfaceActionType::RadioButton,
+		/* bInOpenSubMenuOnClick = */ false,
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeLumenMode")
+	);
+
+	if (Substrate::IsSubstrateEnabled())
+	{
+		Section.AddSubMenu(
+			"VisualizeSubstrateViewMode",
+			LOCTEXT("VisualizeSubstrateViewModeDisplayName", "Substrate"),
+			LOCTEXT("SubstrateVisualizationMenu_ToolTip", "Select a mode for Substrate visualization"),
+			FNewMenuDelegate::CreateStatic(&FSubstrateVisualizationMenuCommands::BuildVisualisationSubMenu),
+			FUIAction(
+				FExecuteAction(),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda([WeakClient]()
+				{
+					if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+					{
+						return Client->IsViewModeEnabled(VMI_VisualizeSubstrate);
+					}
+					return false;
+				})
+			),
+			EUserInterfaceActionType::RadioButton,
+			/* bInOpenSubMenuOnClick = */ false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeSubstrateMode")
+		);
+	}
+
+	if (IsGroomEnabled())
+	{
+		Section.AddEntry(FGroomVisualizationMenuCommands::BuildVisualizationSubMenuItem(WeakViewport));
+	}
+
+	Section.AddSubMenu(
+		"VisualizeVirtualShadowMapViewMode",
+		LOCTEXT("VisualizeVirtualShadowMapViewModeDisplayName", "Virtual Shadow Map"),
+		LOCTEXT("VirtualShadowMapVisualizationMenu_ToolTip", "Select a mode for virtual shadow map visualization"),
+		FNewMenuDelegate::CreateStatic(&FVirtualShadowMapVisualizationMenuCommands::BuildVisualisationSubMenu),
+		FUIAction(
+			FExecuteAction(),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([WeakClient]()
+			{
+				if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+				{
+					return GetVirtualShadowMapVisualizationData().IsVSMViewMode(Client->GetViewMode());
+				}
+				return false;
+			})
+		),
+		EUserInterfaceActionType::RadioButton,
+		/* bInOpenSubMenuOnClick = */ false,
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeVirtualShadowMapMode")
+	);
+
+	if (GetDefault<UMetaHumanCharacterEditorSettings>()->ShouldUseVirtualTextures())
+	{
+		Section.AddSubMenu(
+			"VirtualTextureSubMenu",
+			LOCTEXT("VirtualTexture_SubMenu", "Virtual Texture"),
+			LOCTEXT("VirtualTexture_ToolTip", "Select virtual texture visualization view modes"),
+			FNewMenuDelegate::CreateStatic(&FVirtualTextureVisualizationMenuCommands::BuildVisualisationSubMenu),
+			FUIAction(
+				FExecuteAction(),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda([WeakClient]()
+				{
+					if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+					{
+						return Client->IsViewModeEnabled(VMI_VisualizeVirtualTexture);
+					}
+					return false;
+				})
+			),
+			EUserInterfaceActionType::RadioButton,
+			/* bInOpenSubMenuOnClick = */ false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeVirtualTextureMode")
+		);
+	}
+}
+
+FToolMenuEntry CreateViewModesSubmenu()
+{
+	return FToolMenuEntry::InitDynamicEntry(
+		"DynamicViewModes",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InDynamicSection) -> void
+			{
+				TAttribute<FText> LabelAttribute = UE::UnrealEd::GetViewModesSubmenuLabel(nullptr);
+				TAttribute<FSlateIcon> IconAttribute = TAttribute<FSlateIcon>();
+				if (UUnrealEdViewportToolbarContext* Context =
+						InDynamicSection.FindContext<UUnrealEdViewportToolbarContext>())
+				{
+					LabelAttribute = TAttribute<FText>::CreateLambda(
+						[WeakViewport = Context->Viewport]()
+						{
+							return UE::UnrealEd::GetViewModesSubmenuLabel(WeakViewport);
+						}
+					);
+
+					IconAttribute = TAttribute<FSlateIcon>::CreateLambda(
+						[WeakViewport = Context->Viewport]()
+						{
+							return UE::UnrealEd::GetViewModesSubmenuIcon(WeakViewport);
+						}
+					);
+				}
+
+				FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
+					"ViewModes",
+					LabelAttribute,
+					LOCTEXT("ViewModesSubmenuTooltip", "View mode settings for the current viewport."),
+					FNewToolMenuDelegate::CreateLambda(
+						[](UToolMenu* Submenu) -> void
+						{
+							// Populates the base view modes (Lit, Unlit, Wireframe, etc.) via
+							// UE::UnrealEd::PopulateViewModesMenu, then appends additional
+							// visualization submenus (Buffer, Nanite, Lumen, Substrate, Groom,
+							// Virtual Shadow Map, Virtual Texture) that are not included in the
+							// default PopulateViewModesMenu but are available in the level editor.
+							PopulateMetaHumanViewModesMenu(Submenu);
+						}
+					),
+					/* bInOpenSubMenuOnClick = */ false,
+					IconAttribute
+				);
+				Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
+			}
+		)
+	);
+}
 
 #undef LOCTEXT_NAMESPACE

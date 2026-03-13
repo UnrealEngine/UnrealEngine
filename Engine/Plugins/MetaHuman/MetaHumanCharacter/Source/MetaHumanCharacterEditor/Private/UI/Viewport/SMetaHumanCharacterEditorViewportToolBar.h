@@ -11,3 +11,4 @@ FToolMenuEntry CreateRenderingQualitySubmenu();
 FToolMenuEntry CreatePreviewMaterialSubmenu();
 FToolMenuEntry CreateViewportOverlayToggle();
 FToolMenuEntry CreateDebugSubmenu();
+FToolMenuEntry CreateViewModesSubmenu();

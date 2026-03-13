@@ -7,7 +7,6 @@
 
 #include "MetaHumanCharacterViewport.generated.h"
 
-//struct FAssetData;
 
 UENUM()
 enum class EMetaHumanCharacterEnvironment : uint8

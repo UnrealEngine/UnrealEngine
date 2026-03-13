@@ -397,10 +397,6 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 	// the user clicks on the viewport
 	ViewportClient->ReceivedFocus(ViewportClient->Viewport);
 
-	// Same FoV used in MHC
-	ViewportClient->ViewFOV = 18.001738f;
-
-	
 	UMetaHumanCharacter* MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	check(MetaHumanCharacter);
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();

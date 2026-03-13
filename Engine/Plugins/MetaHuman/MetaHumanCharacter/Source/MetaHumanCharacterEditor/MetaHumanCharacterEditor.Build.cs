@@ -102,6 +102,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"GeometryScriptingCore",
 			"GeometryScriptingEditor",
 			"RenderCore",
+			"CommonMenuExtensions",
 			"ControlRigDeveloper",
 			"LauncherPlatform",
 			"TextureGraph",

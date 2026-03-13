@@ -12,6 +12,17 @@ enum class EMetaHumanCharacterRenderingQuality : uint8;
 enum class EMetaHumanCharacterCameraOrthoView : uint8;
 enum class EMetaHumanCharacterProjectionMode : uint8;
 
+namespace UE::MetaHuman::ViewportDefaults
+{
+	// Same FoV used in MetaHuman Creator
+	constexpr float DefaultFOV = 18.001738f;
+
+	// Default Perpective Clipping plane distances
+	// A value of 0 for the Far Clipping plane means infinity
+	constexpr float DefaultNearClippingPlane = 1.0f;
+	constexpr float DefaultFarClippingPlane = 0.0f;
+}
+
 class FMetaHumanCharacterViewportClient : public FEditorViewportClient
 {
 public:

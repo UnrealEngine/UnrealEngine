@@ -70,7 +70,12 @@ FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	FEditorViewportClient::SetCameraSpeedSettings(Settings->CameraSpeedSettings);
 	
 	// Allow closeups of the face without clipping
-	OverrideNearClipPlane(1.0f);
+	OverrideNearClipPlane(UE::MetaHuman::ViewportDefaults::DefaultNearClippingPlane);
+	OverrideFarClipPlane(UE::MetaHuman::ViewportDefaults::DefaultFarClippingPlane);
+
+	// Set the default FoV
+	ViewFOV = UE::MetaHuman::ViewportDefaults::DefaultFOV;
+	FOVAngle = ViewFOV;
 
 	EngineShowFlags.SetDepthOfField(true);
 

@@ -9,8 +9,17 @@
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "MetaHumanCharacterEditorCommands.h"
+#include "MetaHumanCharacterEditorSettings.h"
 
 #include "EditorViewportCommands.h"
+#include "BufferVisualizationMenuCommands.h"
+#include "NaniteVisualizationMenuCommands.h"
+#include "LumenVisualizationMenuCommands.h"
+#include "SubstrateVisualizationMenuCommands.h"
+#include "VirtualShadowMapVisualizationMenuCommands.h"
+#include "GroomVisualizationMenuCommands.h"
+#include "GroomVisualizationData.h"
+#include "VirtualTextureVisualizationMenuCommands.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SSlider.h"
 #include "SViewportToolBar.h"
@@ -53,6 +62,7 @@ TSharedPtr<SWidget> SMetaHumanCharacterEditorViewport::BuildViewportToolbar()
 			RightSection.AddEntry(CreateCameraSelectionSubmenu());
 			RightSection.AddEntry(CreateLODSubmenu());
 			RightSection.AddEntry(CreateRenderingQualitySubmenu());
+			RightSection.AddEntry(CreateViewModesSubmenu());
 			RightSection.AddEntry(CreateDebugSubmenu());
 			RightSection.AddEntry(CreateViewportOverlayToggle());
 		}
@@ -140,6 +150,24 @@ void SMetaHumanCharacterEditorViewport::BindCommands()
 	MapOrtho(Commands.OrthoBack, EMetaHumanCharacterCameraOrthoView::Back);
 
 	SAssetEditorViewport::BindCommands();
+
+	TSharedRef<FEditorViewportClient> ClientRef = Client.ToSharedRef();
+	FBufferVisualizationMenuCommands::Get().BindCommands(*CommandList, ClientRef);
+	FNaniteVisualizationMenuCommands::Get().BindCommands(*CommandList, ClientRef);
+	FLumenVisualizationMenuCommands::Get().BindCommands(*CommandList, ClientRef);
+	if (Substrate::IsSubstrateEnabled())
+	{
+		FSubstrateVisualizationMenuCommands::Get().BindCommands(*CommandList, ClientRef);
+	}
+	if (IsGroomEnabled())
+	{
+		FGroomVisualizationMenuCommands::Get().BindCommands(*CommandList, ClientRef);
+	}
+	FVirtualShadowMapVisualizationMenuCommands::Get().BindCommands(*CommandList, ClientRef);
+	if (GetDefault<UMetaHumanCharacterEditorSettings>()->ShouldUseVirtualTextures())
+	{
+		FVirtualTextureVisualizationMenuCommands::Get().BindCommands(*CommandList, ClientRef);
+	}
 }
 
 void SMetaHumanCharacterEditorViewport::SetProjectionPerspective()
