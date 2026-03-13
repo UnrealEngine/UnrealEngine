@@ -221,8 +221,11 @@ void FUObjectArray::DisableDisregardForGC()
 	if (!GExitPurge && NumDisregardForGCObjects > 0)
 	{
 		checkf(!IsAsyncLoading(), TEXT("Disregard for GC Set can't be safely disabled while async loading. Consider calling FlushAsyncLoading() first or using gc.MaxObjectsNotConsideredByGC=0 ini setting instead."));
+		checkf(!AutoRTFM::IsTransactional(), TEXT("Disregard for GC can't be changed while inside of a transaction."));
 
-		void OnDisregardForGCSetDisabled(int32 NumObjects);
+		AutoRTFM::UnreachableIfTransactional();
+
+		AUTORTFM_DISABLE void OnDisregardForGCSetDisabled(int32 NumObjects);
 		OnDisregardForGCSetDisabled(NumDisregardForGCObjects);
 	}
 }

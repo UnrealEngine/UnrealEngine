@@ -989,7 +989,7 @@ COREUOBJECT_API bool IsIncrementalPurgePending();
  *
  * @param bForceSingleThreaded true to force the process to just one thread
  */
-COREUOBJECT_API void GatherUnreachableObjects(bool bForceSingleThreaded);
+AUTORTFM_DISABLE COREUOBJECT_API void GatherUnreachableObjects(bool bForceSingleThreaded);
 
 /**
  * Returns whether an incremental reachability analysis is still pending/ in progress.

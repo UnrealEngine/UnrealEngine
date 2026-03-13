@@ -5866,7 +5866,7 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 
 void StaticUObjectInit();
 void InitUObject();
-void StaticExit();
+AUTORTFM_DISABLE void StaticExit();
 
 void InitUObject()
 {
@@ -5962,7 +5962,7 @@ void StaticUObjectInit()
 void ShutdownGarbageCollection();
 void CleanupLinkerAnnotations();
 void CleanupCachedArchetypes();
-void PurgeAllUObjectsOnExit();
+AUTORTFM_DISABLE void PurgeAllUObjectsOnExit();
 
 //
 // Shut down the object manager.

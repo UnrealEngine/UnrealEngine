@@ -18,7 +18,7 @@ namespace UE::GC
 /**
 * Reachability analysis state holds information about suspended worker contexts.
 */
-class FReachabilityAnalysisState
+class AUTORTFM_DISABLE FReachabilityAnalysisState
 {
 public:
 
@@ -154,7 +154,7 @@ inline int32 GetNumThreadsForGather(const EGatherOptions Options, const int32 Nu
 template <typename PayloadType>
 struct TGatherIterator
 {
-	/** Inital start index */
+	/** Initial start index */
 	int32 StartIndex = 0;
 	/** Current index of an object */
 	int32 Index = 0;
@@ -193,7 +193,7 @@ struct TDefaultPayloadOps
 
 /** Helper class that holds the current state of Object Gathering phases */
 template <typename PayloadType, typename PayloadOps = TDefaultPayloadOps<PayloadType>>
-class TThreadedGather
+class AUTORTFM_DISABLE TThreadedGather
 {
 public:
 
@@ -210,7 +210,7 @@ public:
 		return ThreadIterators.Num() > 0;
 	}
 
-	FORCEINLINE bool IsPending() const
+	AUTORTFM_ENABLE FORCEINLINE bool IsPending() const
 	{
 		return bIsPending;
 	}
