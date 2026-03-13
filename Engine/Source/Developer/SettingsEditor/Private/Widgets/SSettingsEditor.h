@@ -15,6 +15,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SOverlay.h"
 
+class FTransactionObjectEvent;
 class IDetailsView;
 class SAssetSearchBox;
 class SBox;
@@ -78,9 +79,9 @@ protected:
 	 * Reports a preference changed event to the analytics system.
 	 *
 	 * @param SelectedSection The currently selected settings section.
-	 * @param PropertyChangedEvent The event for the changed property.
+	 * @param ChangedProperty The member property that changed.
 	 */
-	void RecordPreferenceChangedAnalytics( ISettingsSectionPtr SelectedSection, const FPropertyChangedEvent& PropertyChangedEvent ) const;
+	void RecordPreferenceChangedAnalytics( ISettingsSectionPtr SelectedSection, const FProperty* ChangedProperty) const;
 
 private:
 	static const FTextFormat TokenCombineFormat;
@@ -88,6 +89,9 @@ private:
 
 	static void FillSettingsFiltersSection(UToolMenu* InMenu);
 	static FToolMenuEntry CreateFiltersCheckboxEntry(const ISettingsEditorModule* InSettingsEditorModule, const USettingsEditorMenuContext* InContext, const FString& InKey, const TSet<FString>& InValues);
+
+	void HandleSettingsPropertyChanged(UObject* InObjectBeingEdited, const FProperty* InMemberProperty, const FProperty* InChangedProperty);
+	void HandleObjectTransacted(UObject* InObject, const FTransactionObjectEvent& InTransactionEvent);
 
 	/** Callback for changing the selected settings section. */
 	void HandleModelSelectionChanged();
@@ -161,4 +165,12 @@ private:
 
 	/** Used to store active search key */
 	FString SearchKey;
+
+	/** 
+	 * Cache of modified objects added to when the user changes properties in the details view.
+	 * Used to filter objects in a FCoreUObjectDelegates::OnObjectTransacted handler and only handle 
+	 * undo/redo events on objects that we've observed the user change a property of in the details view.
+	 * Note that these objects can be settings objects as well as sub-objects of a settings object.
+	 */
+	TSet<TWeakObjectPtr<UObject>> ModifiedObjectCache;
 };

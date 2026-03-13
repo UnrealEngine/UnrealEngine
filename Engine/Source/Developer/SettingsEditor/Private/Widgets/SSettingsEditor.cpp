@@ -32,6 +32,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "Models/SettingsEditorMenuContext.h"
 #include "Widgets/Layout/SBox.h"
 
@@ -46,6 +47,7 @@ const FTextFormat SSettingsEditor::TokenDelimiter = INVTEXT("\"{0}\"");
 
 SSettingsEditor::~SSettingsEditor()
 {
+	FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);
 	Model->OnSelectionChanged().RemoveAll(this);
 	if (ISettingsEditorModule* SettingsEditorModule = FModuleManager::GetModulePtr<ISettingsEditorModule>(TEXT("SettingsEditor")))
 	{
@@ -102,6 +104,8 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 	TSharedPtr<FSettingsDetailRootObjectCustomization> RootObjectCustomization = MakeShareable(new FSettingsDetailRootObjectCustomization(Model, SettingsView.ToSharedRef()));
 	RootObjectCustomization->Initialize();
 	SettingsView->SetRootObjectCustomizationInstance(RootObjectCustomization);
+
+	FCoreUObjectDelegates::OnObjectTransacted.AddSP(this, &SSettingsEditor::HandleObjectTransacted);
 
 	// Register menu toolbar
 	UToolMenus* ToolMenus = UToolMenus::Get();
@@ -261,93 +265,125 @@ void SSettingsEditor::NotifyPostChange( const FPropertyChangedEvent& PropertyCha
 		if (PropertyChangedEvent.GetNumObjectsBeingEdited() > 0)
 		{
 			UObject* ObjectBeingEdited = (UObject*)PropertyChangedEvent.GetObjectBeingEdited(0);
+			const FProperty* MemberProperty = PropertyThatChanged->GetActiveMemberNode()->GetValue();
+			const FProperty* ChangedProperty = PropertyChangedEvent.Property;
 
-			// Get the section from the edited object.  We cannot use the selected section as multiple sections can be shown at once in the settings details panel.
-			ISettingsSectionPtr Section = Model->GetSectionFromSectionObject(ObjectBeingEdited);
-			{
-				FString RelativePath;
-				bool bIsSourceControlled = false;
-				bool bIsNewFile = false;
+			HandleSettingsPropertyChanged(ObjectBeingEdited, MemberProperty, ChangedProperty);
 
-				// Attempt to checkout the file automatically
-				if (ObjectBeingEdited->GetClass()->HasAnyClassFlags(CLASS_DefaultConfig))
-				{
-					RelativePath = ObjectBeingEdited->GetDefaultConfigFilename();
-					bIsSourceControlled = true;
-				}
-				else if (ObjectBeingEdited->GetClass()->HasAnyClassFlags(CLASS_Config))
-				{
-					RelativePath = ObjectBeingEdited->GetClass()->GetConfigName();
-				}
-
-				FString FullPath = FPaths::ConvertRelativePathToFull(RelativePath);
-
-				if (!FPlatformFileManager::Get().GetPlatformFile().FileExists(*FullPath))
-				{
-					bIsNewFile = true;
-				}
-
-				if (!bIsSourceControlled || !SettingsHelpers::CheckOutOrAddFile(FullPath))
-				{
-					SettingsHelpers::MakeWritable(FullPath);
-				}
-			
-				if (Section.IsValid())
-				{
-					RecordPreferenceChangedAnalytics(Section, PropertyChangedEvent);
-				}
-
-				static IConsoleVariable* NewPropertySaving = IConsoleManager::Get().FindConsoleVariable(TEXT("ini.UseNewPropertySaving"));
-				bool bUseFullSectionSave = false;
-				if (NewPropertySaving->GetInt() == 0)
-				{
-					// Determine if the Property is an Array or Array Element
-					bool bIsArrayOrArrayElement = PropertyThatChanged->GetActiveMemberNode()->GetValue()->IsA(FArrayProperty::StaticClass()) 
-						|| PropertyThatChanged->GetActiveMemberNode()->GetValue()->ArrayDim > 1
-						|| PropertyChangedEvent.Property->GetOwner<FArrayProperty>();
-	
-					bool bIsSetOrSetElement = PropertyThatChanged->GetActiveMemberNode()->GetValue()->IsA(FSetProperty::StaticClass())
-						|| PropertyChangedEvent.Property->GetOwner<FSetProperty>();
-	
-					bool bIsMapOrMapElement = PropertyThatChanged->GetActiveMemberNode()->GetValue()->IsA(FMapProperty::StaticClass())
-						|| PropertyChangedEvent.Property->GetOwner<FMapProperty>();
-
-					bUseFullSectionSave = bIsArrayOrArrayElement || bIsSetOrSetElement || bIsMapOrMapElement;
-				}
-
-				if (ObjectBeingEdited->GetClass()->HasAnyClassFlags(CLASS_DefaultConfig) && !bUseFullSectionSave)
-				{
-					if (!Section.IsValid() || Section->NotifySectionOnPropertyModified())
-					{
-						ObjectBeingEdited->UpdateSinglePropertyInConfigFile(PropertyThatChanged->GetActiveMemberNode()->GetValue(), ObjectBeingEdited->GetDefaultConfigFilename());
-					}
-				}
-				else if (Section.IsValid())
-				{
-					Section->Save();
-				}
-				// Some files being edited might have an array element, but they may also not have a corresponding section for inlined
-				// external objects, for them if they're DefaultConfig, we update them here.
-				else if (ObjectBeingEdited->GetClass()->HasAnyClassFlags(CLASS_DefaultConfig))
-				{
-					ObjectBeingEdited->TryUpdateDefaultConfigFile();
-				}
-
-				if (bIsNewFile && bIsSourceControlled)
-				{
-					SettingsHelpers::CheckOutOrAddFile(FullPath);
-				}
-
-				static const FName ConfigRestartRequiredKey = "ConfigRestartRequired";
-				if (PropertyChangedEvent.Property->GetBoolMetaData(ConfigRestartRequiredKey) || PropertyChangedEvent.MemberProperty->GetBoolMetaData(ConfigRestartRequiredKey))
-				{
-					OnApplicationRestartRequiredDelegate.ExecuteIfBound();
-				}
-			}
+			ModifiedObjectCache.Add(ObjectBeingEdited);
 		}
 	}
 }
 
+void SSettingsEditor::HandleSettingsPropertyChanged(UObject* ObjectBeingEdited, const FProperty* MemberProperty, const FProperty* ChangedProperty)
+{
+	// Get the section from the edited object.  We cannot use the selected section as multiple sections can be shown at once in the settings details panel.
+	ISettingsSectionPtr Section = Model->GetSectionFromSectionObject(ObjectBeingEdited);
+	{
+		FString RelativePath;
+		bool bIsSourceControlled = false;
+		bool bIsNewFile = false;
+
+		// Attempt to checkout the file automatically
+		if (ObjectBeingEdited->GetClass()->HasAnyClassFlags(CLASS_DefaultConfig))
+		{
+			RelativePath = ObjectBeingEdited->GetDefaultConfigFilename();
+			bIsSourceControlled = true;
+		}
+		else if (ObjectBeingEdited->GetClass()->HasAnyClassFlags(CLASS_Config))
+		{
+			RelativePath = ObjectBeingEdited->GetClass()->GetConfigName();
+		}
+
+		FString FullPath = FPaths::ConvertRelativePathToFull(RelativePath);
+
+		if (!FPlatformFileManager::Get().GetPlatformFile().FileExists(*FullPath))
+		{
+			bIsNewFile = true;
+		}
+
+		if (!bIsSourceControlled || !SettingsHelpers::CheckOutOrAddFile(FullPath))
+		{
+			SettingsHelpers::MakeWritable(FullPath);
+		}
+
+		if (Section.IsValid())
+		{
+			RecordPreferenceChangedAnalytics(Section, MemberProperty);
+		}
+
+		static IConsoleVariable* NewPropertySaving = IConsoleManager::Get().FindConsoleVariable(TEXT("ini.UseNewPropertySaving"));
+		bool bUseFullSectionSave = false;
+		if (NewPropertySaving->GetInt() == 0)
+		{
+			// Determine if the Property is an Array or Array Element
+			bool bIsArrayOrArrayElement = MemberProperty->IsA(FArrayProperty::StaticClass())
+				|| MemberProperty->ArrayDim > 1
+				|| ChangedProperty->GetOwner<FArrayProperty>();
+
+			bool bIsSetOrSetElement = MemberProperty->IsA(FSetProperty::StaticClass())
+				|| ChangedProperty->GetOwner<FSetProperty>();
+
+			bool bIsMapOrMapElement = MemberProperty->IsA(FMapProperty::StaticClass())
+				|| ChangedProperty->GetOwner<FMapProperty>();
+
+			bUseFullSectionSave = bIsArrayOrArrayElement || bIsSetOrSetElement || bIsMapOrMapElement;
+		}
+
+		if (ObjectBeingEdited->GetClass()->HasAnyClassFlags(CLASS_DefaultConfig) && !bUseFullSectionSave)
+		{
+			if (!Section.IsValid() || Section->NotifySectionOnPropertyModified())
+			{
+				ObjectBeingEdited->UpdateSinglePropertyInConfigFile(MemberProperty, ObjectBeingEdited->GetDefaultConfigFilename());
+			}
+		}
+		else if (Section.IsValid())
+		{
+			Section->Save();
+		}
+		// Some files being edited might have an array element, but they may also not have a corresponding section for inlined
+		// external objects, for them if they're DefaultConfig, we update them here.
+		else if (ObjectBeingEdited->GetClass()->HasAnyClassFlags(CLASS_DefaultConfig))
+		{
+			ObjectBeingEdited->TryUpdateDefaultConfigFile();
+		}
+
+		if (bIsNewFile && bIsSourceControlled)
+		{
+			SettingsHelpers::CheckOutOrAddFile(FullPath);
+		}
+
+		static const FName ConfigRestartRequiredKey = "ConfigRestartRequired";
+		if (ChangedProperty->GetBoolMetaData(ConfigRestartRequiredKey) || MemberProperty->GetBoolMetaData(ConfigRestartRequiredKey))
+		{
+			OnApplicationRestartRequiredDelegate.ExecuteIfBound();
+		}
+	}
+}
+
+void SSettingsEditor::HandleObjectTransacted(UObject* InObject, const FTransactionObjectEvent& InTransactionEvent)
+{
+	if (InTransactionEvent.GetEventType() != ETransactionObjectEventType::UndoRedo)
+	{
+		return;
+	}
+
+	if (!InTransactionEvent.HasPropertyChanges())
+	{
+		return;
+	}
+
+	if (ModifiedObjectCache.Contains(InObject))
+	{
+		for (const FName& PropertyName : InTransactionEvent.GetChangedProperties())
+		{
+			if (const FProperty* MemberProperty = InObject->GetClass()->FindPropertyByName(PropertyName))
+			{
+				HandleSettingsPropertyChanged(InObject, MemberProperty, MemberProperty);
+			}
+		}
+	}
+}
 
 /* SSettingsEditor implementation
  *****************************************************************************/
@@ -365,9 +401,8 @@ TWeakObjectPtr<UObject> SSettingsEditor::GetSelectedSettingsObject() const
 }
 
 
-void SSettingsEditor::RecordPreferenceChangedAnalytics( ISettingsSectionPtr SelectedSection, const FPropertyChangedEvent& PropertyChangedEvent ) const
+void SSettingsEditor::RecordPreferenceChangedAnalytics( ISettingsSectionPtr SelectedSection, const FProperty* ChangedProperty ) const
 {
-	FProperty* ChangedProperty = PropertyChangedEvent.MemberProperty;
 	// submit analytics data
 	if(FEngineAnalytics::IsAvailable() && ChangedProperty != nullptr && ChangedProperty->GetOwnerClass() != nullptr)
 	{
