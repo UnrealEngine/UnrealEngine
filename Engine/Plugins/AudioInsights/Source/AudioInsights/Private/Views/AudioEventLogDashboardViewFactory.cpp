@@ -658,33 +658,6 @@ namespace UE::Audio::Insights
 		{
 			constexpr FLinearColor StatTitleColor(1.0f, 1.0f, 1.0f, 0.5f);
 			SAssignNew(SettingsAreaWidget, SHorizontalBox)
-			
-			// Cache paused icon
-			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			[
-				SNew(SButton)
-				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
-				.ToolTipText(LOCTEXT("AudioEventLog_CacheStats_PausedTooltip", "Caching has been paused - Audio Insights is no longer collecting data from the current session.\n\nClick/ESC to resume."))
-				.Visibility_Lambda([]()
-				{
-					FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-					return AudioInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus() == ECacheAndProcess::None ? EVisibility::Visible : EVisibility::Hidden;
-				})
-				.OnClicked_Lambda([this]()
-				{
-					ResetInspectTimestamp();
-					return FReply::Handled();
-				})
-				[
-					SNew(SImage)
-					.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Pause"))
-					.ColorAndOpacity(StatTitleColor)
-					.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
-				]
-				
-			]
 
 			// Clear log Button
 			+ SHorizontalBox::Slot()

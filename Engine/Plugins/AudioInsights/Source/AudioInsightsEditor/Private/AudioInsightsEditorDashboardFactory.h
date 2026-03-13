@@ -42,6 +42,10 @@ namespace UE::Audio::Insights
 
 		void OnOnlyTraceAudioChannelsPropertyChanged(const bool bInOnlyTraceAudioChannels);
 
+		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
+
+		void OnTimeControlMethodReset();
+
 		void CreateTraceBookmark();
 
 		void RefreshDeviceSelector();
@@ -76,7 +80,12 @@ namespace UE::Audio::Insights
 
 		FDelegateHandle OnOnlyTraceAudioChannelsPropertyChangedHandle;
 
+		FDelegateHandle OnTimingViewTimeMarkerChangedHandle;
+		FDelegateHandle OnTimeControlMethodResetHandle;
+
 		bool bIsLayoutReseting = false;
+
+		bool bIsPaused { false };
 
 		TSharedPtr<FTabManager> DashboardTabManager;
 		TSharedPtr<FWorkspaceItem> DashboardWorkspace;
