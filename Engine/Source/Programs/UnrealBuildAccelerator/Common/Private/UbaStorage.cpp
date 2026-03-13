@@ -455,7 +455,7 @@ namespace uba
 	
 		if (deferredSource && deferredSource->lastWriteTime != basicInfo.lastWriteTime)
 		{
-			m_logger.Warning(TC("[WriteCasFileNoCheck] Last write time has changed since %s was deferred for cas creation."), fileName);
+			m_logger.Warning(TC("[WriteCasFileNoCheck] Last write time has changed since %s was deferred for cas creation. (%llu to %llu)"), fileName, deferredSource->lastWriteTime, basicInfo.lastWriteTime);
 			if (allowFail)
 				return false;
 		}
