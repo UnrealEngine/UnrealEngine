@@ -231,6 +231,10 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 			}
 			if (FileInformationClass == FilePositionInformation)
 			{
+				if (dh.type >= HandleType_StdErr)
+				{
+					return STATUS_SUCCESS;
+				}
 				UBA_ASSERT(dh.type == HandleType_File);
 				FileInfo& fi = *dh.fileObject->fileInfo;(void)fi;
 				UBA_ASSERT(fi.memoryFile || fi.isFileMap);
@@ -584,8 +588,13 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 
 		if (FileInformationClass == FilePositionInformation)
 		{
-			UBA_ASSERT(h.type == HandleType_File);
 			auto& info = *(FILE_POSITION_INFORMATION*)FileInformation;
+			if (h.type >= HandleType_StdErr)
+			{
+				info.CurrentByteOffset.QuadPart = 0;
+				return STATUS_SUCCESS;
+			}
+			UBA_ASSERT(h.type == HandleType_File);
 			if (h.type >= HandleType_StdErr)
 			{
 				UBA_ASSERT(false); // TODO: What should we do with this?
