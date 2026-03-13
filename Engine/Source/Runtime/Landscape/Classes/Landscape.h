@@ -587,7 +587,6 @@ private:
 
 	void UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonitorLandscapeEdModeChanges, bool bFlushRender);
 	bool CanUpdateLayersContent() const;
-	void MonitorShaderCompilation();
 	void MonitorLandscapeEdModeChanges();
 	
 	//~ Begin UE::Landscape::EditLayers::IEditLayerRendererProvider implementation
@@ -752,8 +751,9 @@ private:
 	UPROPERTY(Transient)
 	bool bLandscapeLayersAreInitialized; 
 
+	UE_DEPRECATED(5.8, "WasCompilingShaders property is no longer used.")
 	UPROPERTY(Transient)
-	bool WasCompilingShaders;
+	bool WasCompilingShaders_DEPRECATED = false;
 
 	UPROPERTY(Transient)
 	uint32 LayerContentUpdateModes;

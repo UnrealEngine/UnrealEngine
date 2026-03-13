@@ -7041,27 +7041,6 @@ void ALandscape::MonitorLandscapeEdModeChanges()
 	}
 }
 
-void ALandscape::MonitorShaderCompilation()
-{
-	// Do not monitor changes when not editing Landscape
-	if (!LandscapeEdMode)
-	{
-		return;
-	}
-
-	// If doing editing while shader are compiling or at load of a map, it's possible we will need another update pass after shader are completed to see the correct result
-	const int32 RemainingShadersThisFrame = GShaderCompilingManager->GetNumRemainingJobs();
-	if (!WasCompilingShaders && RemainingShadersThisFrame > 0)
-	{
-		WasCompilingShaders = true;
-	}
-	else if (WasCompilingShaders)
-	{
-		WasCompilingShaders = false;
-		RequestLayersContentUpdateForceAll();
-	}
-}
-
 void ULandscapeComponent::GetLandscapeComponentNeighborsToRender(TSet<ULandscapeComponent*>& OutNeighborComponents) const
 {
 	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
@@ -7339,7 +7318,6 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 	{
 		MonitorLandscapeEdModeChanges();
 	}
-	MonitorShaderCompilation();
 
 	// Make sure Brush get a chance to request an update of the landscape
 	for (FLandscapeLayer& Layer : LandscapeEditLayers)

@@ -1832,7 +1832,6 @@ ALandscape::ALandscape(const FObjectInitializer& ObjectInitializer)
 {
 #if WITH_EDITORONLY_DATA
 	bLockLocation = false;
-	WasCompilingShaders = false;
 	LayerContentUpdateModes = 0;
 	bSplineLayerUpdateRequested = false;
 	bLandscapeLayersAreInitialized = false;
