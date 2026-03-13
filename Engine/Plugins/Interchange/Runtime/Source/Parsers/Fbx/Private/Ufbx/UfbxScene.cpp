@@ -591,6 +591,49 @@ namespace UE::Interchange::Private
 				Parser.ConvertProperty(Prop, SceneNode, PayloadKey);
 			}
 		}
+
+		for (const ufbx_element* Attrib : InNode.all_attribs)
+		{
+			for (const ufbx_prop& Prop : Attrib->props.props)
+			{
+				if (SceneUtils::IsPropTypeSupported(Prop.type) && Prop.flags & UFBX_PROP_FLAG_ANIMATED)
+				{
+					for (const ufbx_connection& Connection : Attrib->connections_dst)
+					{
+						// Property and its connection have same name string pointer in ufbx
+						if (Connection.dst_prop.data == Prop.name.data)
+						{
+							if (ufbx_anim_value* AnimValue = ufbx_as_anim_value(Connection.src))
+							{
+								FString CurveName;
+								TOptional<bool> bIsStepCurve;
+								TOptional<FString> PayloadKey;
+								if (FUfbxAnimation::AddNodeAttributeCurvesAnimation(Parser, SceneNode->GetUniqueID(), Prop, *AnimValue, PayloadKey, bIsStepCurve, CurveName))
+								{
+									EInterchangeAnimationPayLoadType PayloadType = bIsStepCurve.GetValue() ? EInterchangeAnimationPayLoadType::STEPCURVE : EInterchangeAnimationPayLoadType::CURVE;
+
+									const UInterchangeFbxSettings* InterchangeFbxSettings = GetDefault<UInterchangeFbxSettings>();
+									if (EInterchangePropertyTracks PropertyTrack = InterchangeFbxSettings->GetPropertyTrack(CurveName); PropertyTrack != EInterchangePropertyTracks::None)
+									{
+										UInterchangeAnimationTrackNode* AnimTrackNode = NewObject< UInterchangeAnimationTrackNode >(&NodeContainer);
+										const FString AnimTrackNodeName = SceneNode->GetDisplayLabel() + CurveName;
+										const FString AnimTrackNodeUid = TEXT("\\AnimationTrack\\") + AnimTrackNodeName;
+
+										NodeContainer.SetupNode(AnimTrackNode, AnimTrackNodeUid, AnimTrackNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+
+										AnimTrackNode->SetCustomActorDependencyUid(SceneNode->GetUniqueID());
+										AnimTrackNode->SetCustomAnimationPayloadKey(PayloadKey.GetValue(), PayloadType);
+										AnimTrackNode->SetCustomPropertyTrack(PropertyTrack);
+									}
+
+									SceneNode->SetAnimationCurveTypeForCurveName(CurveName, PayloadType);
+								}
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 
 	void FUfbxScene::ProcessNodes(UInterchangeBaseNodeContainer& NodeContainer)

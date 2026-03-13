@@ -319,8 +319,6 @@ namespace UE::Interchange::Private
 		const TMap<const ufbx_blend_shape*, const ufbx_mesh*> MeshPerBlendShape = Meshes.GetBlendShapes();
 		double FrameRate = Parser.Scene->settings.frames_per_second;
 
-		TArray<FString> TransformAnimTrackNodeUids;
-
 		int32 AnimStackCount = Parser.Scene->anim_stacks.count;
 		for (int32 AnimStackIndex = 0; AnimStackIndex < AnimStackCount; ++AnimStackIndex)
 		{
@@ -597,7 +595,6 @@ namespace UE::Interchange::Private
 							// #ufbx_todo: UE::Interchange::Private::ProcessCustomAttributes
 							// ProcessCustomAttributes(Parser, Node, TransformAnimTrackNode);
 
-							TransformAnimTrackNodeUids.Add(TransformAnimTrackNode->GetUniqueID());
 						}
 
 					}
@@ -606,8 +603,14 @@ namespace UE::Interchange::Private
 			}
 		}
 
+		TArray<FString> AnimTrackNodeUids;
+		NodeContainer.IterateNodesOfType<UInterchangeAnimationTrackNode>([&](const FString& NodeUid, UInterchangeAnimationTrackNode* TransformAnimationTrackNode)
+			{
+				AnimTrackNodeUids.Add(NodeUid);
+			});
+
 		//Only one Track Set Node per fbx file:
-		if (TransformAnimTrackNodeUids.Num() > 0)
+		if (AnimTrackNodeUids.Num() > 0)
 		{
 			FString Name;
 			if (UInterchangeSceneNode** RootSceneNodeFound = Parser.ElementIdToSceneNode.Find(Parser.Scene->root_node->element_id))
@@ -625,12 +628,11 @@ namespace UE::Interchange::Private
 
 			NodeContainer.SetupNode(TrackSetNode, AnimTrackSetNodeUid, AnimTrackSetNodeDisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
 
-			for (const FString& TransformAnimTrackNodeUid : TransformAnimTrackNodeUids)
+			for (const FString& AimTrackNodeUid : AnimTrackNodeUids)
 			{
-				TrackSetNode->AddCustomAnimationTrackUid(TransformAnimTrackNodeUid);
+				TrackSetNode->AddCustomAnimationTrackUid(AimTrackNodeUid);
 			}
 		}
-
 	}
 
 	bool FUfbxAnimation::AddNodeAttributeCurvesAnimation(FUfbxParser& Parser
@@ -642,7 +644,12 @@ namespace UE::Interchange::Private
 		, FString& OutCurveName)
 	{
 		FString PropertyName = Convert::ToUnrealString(Prop.name);
-		const FString PayLoadKey = NodeUid + PropertyName + TEXT("_AnimationPayloadKey");
+		FString PayLoadKey = NodeUid + PropertyName + TEXT("_AnimationPayloadKey");
+		if (Parser.PayloadContexts.Contains(PayLoadKey))
+		{
+			// Guard against multiple Props with the same name
+			PayLoadKey = NodeUid + PropertyName + FString::FromInt(AnimValue.element_id) + TEXT("_AnimationPayloadKey");
+		}
 		if (!ensure(!Parser.PayloadContexts.Contains(PayLoadKey)))
 		{
 			return false;
