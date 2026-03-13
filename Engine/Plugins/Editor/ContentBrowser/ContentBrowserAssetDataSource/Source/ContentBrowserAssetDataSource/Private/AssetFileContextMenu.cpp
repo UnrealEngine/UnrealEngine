@@ -1902,9 +1902,9 @@ void FAssetFileContextMenu::ExecuteGoToDocsForAsset(UClass* SelectedClass, const
 	}
 }
 
+#if USE_STABLE_LOCALIZATION_KEYS
 void FAssetFileContextMenu::ExecuteResetLocalizationId()
 {
-#if USE_STABLE_LOCALIZATION_KEYS
 	const FText ResetLocalizationIdMsg = LOCTEXT("ResetLocalizationIdMsg", "This will reset the localization ID of the selected assets and cause all text within them to lose their existing translations.\n\nAre you sure you want to do this?");
 	if (FMessageDialog::Open(EAppMsgType::YesNo, ResetLocalizationIdMsg) != EAppReturnType::Yes)
 	{
@@ -1916,13 +1916,15 @@ void FAssetFileContextMenu::ExecuteResetLocalizationId()
 		UObject* Asset = AssetData.GetAsset();
 		if (Asset)
 		{
-			Asset->Modify();
-			TextNamespaceUtil::ClearPackageNamespace(Asset);
-			TextNamespaceUtil::EnsurePackageNamespace(Asset);
+			if (!TextNamespaceUtil::HasDeterministicPackageNamespace(Asset))
+			{
+				Asset->Modify();
+				TextNamespaceUtil::ResetPackageNamespace(Asset);
+			}
 		}
 	}
-#endif // USE_STABLE_LOCALIZATION_KEYS
 }
+#endif // USE_STABLE_LOCALIZATION_KEYS
 
 void FAssetFileContextMenu::ExecuteShowLocalizationCache(const FAssetData InAsset, const FString InPackageFilename)
 {

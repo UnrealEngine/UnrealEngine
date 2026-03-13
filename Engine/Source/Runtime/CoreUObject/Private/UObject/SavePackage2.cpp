@@ -275,14 +275,25 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 	return ReturnSuccessOrCancel();
 }
 
-FORCEINLINE void EnsurePackageLocalization(UPackage* InPackage)
+void EnsurePackageLocalization(UPackage* InPackage, const FSaveContext& InSaveContext)
 {
 #if USE_STABLE_LOCALIZATION_KEYS
 	if (GIsEditor)
 	{
-		// We need to ensure that we have a package localization namespace as the package loading will need it
-		// We need to do this before entering the UE::IsSavingPackage() block as it may change the package meta-data
-		TextNamespaceUtil::EnsurePackageNamespace(InPackage);
+		bool bAlwaysResetPackageLocIdOnSave = false;
+		GConfig->GetBool(TEXT("Internationalization"), TEXT("bAlwaysResetPackageLocIdOnSave"), bAlwaysResetPackageLocIdOnSave, GEditorIni);
+		if (bAlwaysResetPackageLocIdOnSave && !InSaveContext.IsCooking())
+		{
+			// Package localization IDs are meant to be stable by default. But to automatically fix conflicts, having them reset on save can be useful in some contexts.
+			// The downside being that text keys might get regenerated (they might feel unstable). Having translation memory with external tools can mitigate that downside though.
+			TextNamespaceUtil::ResetPackageNamespace(InPackage);
+		}
+		else
+		{
+			// In any case, we need to ensure that we have a package localization namespace as the package loading will need it
+			// We need to do this before entering the UE::IsSavingPackage() block as it may change the package meta-data
+			TextNamespaceUtil::EnsurePackageNamespace(InPackage);
+		}
 	}
 #endif // USE_STABLE_LOCALIZATION_KEYS
 }
@@ -4014,7 +4025,7 @@ void BeginSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
 			ConditionalFlushAsyncLoadingForSave(Package);
 			(*GFlushStreamingFunc)();
 
-			EnsurePackageLocalization(Package);
+			EnsurePackageLocalization(Package, SaveContext);
 
 			// FullyLoad the package's Loader, so that anything we need to serialize (bulkdata, thumbnails) is available
 			EnsureLoadingComplete(Package);
@@ -4240,7 +4251,7 @@ ESavePackageResult UPackage::SaveConcurrent(TArrayView<FPackageSaveInfo> InPacka
 			}
 
 			// Ensures
-			EnsurePackageLocalization(SaveContext.GetPackage());
+			EnsurePackageLocalization(SaveContext.GetPackage(), SaveContext);
 			EnsureLoadingComplete(SaveContext.GetPackage()); //@todo: needed??
 
 			// PreSave Asset

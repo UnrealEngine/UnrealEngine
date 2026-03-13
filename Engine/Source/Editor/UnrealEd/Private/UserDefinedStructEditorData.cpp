@@ -11,10 +11,45 @@
 #include "Blueprint/BlueprintSupport.h"
 #include "Editor.h"
 #include "EdGraphSchema_K2.h"
+#include "Internationalization/TextPackageNamespaceUtil.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UserDefinedStructEditorData)
 
 #define LOCTEXT_NAMESPACE "UserDefinedStructEditorData"
+
+#if USE_STABLE_LOCALIZATION_KEYS 
+
+namespace
+{
+	void LocalizationUpdateTextsPackageNamespaceCallback(UObject* Object, TextNamespaceUtil::FUpdateTextsPackageNamespace& UpdateTextsPackageNamespace)
+	{
+		// User Defined Structs need some special handling as they store their default data in a way that serialize doesn't pick up
+		if (UUserDefinedStruct* const UserDefinedStruct = Cast<UUserDefinedStruct>(Object))
+		{
+			if (UUserDefinedStructEditorData* UDSEditorData = Cast<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData))
+			{
+				for (FStructVariableDescription& StructVariableDesc : UDSEditorData->VariablesDescriptions)
+				{
+					static const FName TextCategory = TEXT("text"); // Must match UEdGraphSchema_K2::PC_Text
+					if (StructVariableDesc.Category == UEdGraphSchema_K2::PC_Text/*TextCategory*/)
+					{
+						FText StructVariableValue;
+						if (FTextStringHelper::ReadFromBuffer(*StructVariableDesc.DefaultValue, StructVariableValue) && UpdateTextsPackageNamespace.UpdateSingleText(StructVariableValue))
+						{
+							FTextStringHelper::WriteToBuffer(StructVariableDesc.DefaultValue, StructVariableValue);
+						}
+					}
+				}
+			}
+		}
+
+		UpdateTextsPackageNamespace.Serialize(Object);
+	}
+
+	static const TextNamespaceUtil::FAutoRegisterLocalizationUpdateTextsPackageNamespaceCallback AutomaticRegistrationOfLocalizationUpdateTextsPackageNamespace(UUserDefinedStruct::StaticClass(), &LocalizationUpdateTextsPackageNamespaceCallback);
+}
+
+#endif // USE_STABLE_LOCALIZATION_KEYS
 
 const FName FStructVariableMetaData::ClampMin("ClampMin");
 const FName FStructVariableMetaData::ClampMax("ClampMax");

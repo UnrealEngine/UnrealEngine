@@ -7,15 +7,56 @@
 #include "Internationalization/Text.h"
 #include "Internationalization/TextNamespaceFwd.h"
 #include "Internationalization/TextNamespaceUtil.h"
+#include "Templates/PimplPtr.h"
 
 class FTextProperty;
 class UObject;
 class UPackage;
+struct FPackageFileSummary;
 
 namespace TextNamespaceUtil
 {
 
 #if USE_STABLE_LOCALIZATION_KEYS
+
+/**
+* Given a package, all texts found in all objects within the package will be updated to actually use
+* the package namespace on its text.
+*/
+class FUpdateTextsPackageNamespace
+{
+public:
+	typedef TFunction<void(UObject*, FUpdateTextsPackageNamespace&)> FProcessObjectCallback;
+	typedef TMap<const UClass*, FProcessObjectCallback> FProcessObjectCallbackMap;
+
+	// Main Entry point to this class
+	static void UpdatePackage(UPackage* InPackage);
+
+	// Callback map to customize this class
+	COREUOBJECT_API static FProcessObjectCallbackMap& GetTypeSpecificProcessObjectCallbacks();
+
+	// This function can be used during a custom callback to update one FText
+	COREUOBJECT_API bool UpdateSingleText(FText& InOutText);
+
+	// This function can be used during a custom callback to use the default serialize
+	COREUOBJECT_API void Serialize(UObject* InObject);
+
+private:
+	FUpdateTextsPackageNamespace() = delete;
+	FUpdateTextsPackageNamespace(UPackage* InPackage);
+
+	class FImpl;
+	TPimplPtr<FImpl> PImpl;
+};
+
+/** Struct to automatically register a UpdateTextsPackageNamespace callback when it's constructed */
+struct FAutoRegisterLocalizationUpdateTextsPackageNamespaceCallback
+{
+	UE_FORCEINLINE_HINT FAutoRegisterLocalizationUpdateTextsPackageNamespaceCallback(const UClass* InClass, const FUpdateTextsPackageNamespace::FProcessObjectCallback& InCallback)
+	{
+		FUpdateTextsPackageNamespace::GetTypeSpecificProcessObjectCallbacks().Add(InClass, InCallback);
+	}
+};
 
 /**
  * Generate a deterministic package namespace based on the given package info.
@@ -24,6 +65,48 @@ namespace TextNamespaceUtil
  * @param InPackage						The package to generate the namespace for.
  */
 COREUOBJECT_API FString GenerateDeterministicPackageNamespace(const UPackage* InPackage);
+
+/**
+ * Check if the given package uses its deterministictly generatable namespace.
+ *
+ * @param InPackage					The package to check the namespace for
+ */
+COREUOBJECT_API bool HasDeterministicPackageNamespace(const UPackage* InPackage);
+
+/**
+ * Check if the given UObject uses its deterministictly generatable namespace.
+ *
+ * @param InObject					The UObject to check the namespace for (from its owner package)
+ */
+COREUOBJECT_API bool HasDeterministicPackageNamespace(UObject* InObject);
+
+/**
+ * Check if the given package file summary uses its deterministictly generatable namespace.
+ *
+ * @param InPackagePath					The package to check the namespace for
+ * @param InPackageFileSummary				The package current Loc ID.
+ */
+COREUOBJECT_API bool HasDeterministicPackageNamespace(const FString& InPackagePath, const FPackageFileSummary& InPackageFileSummary);
+
+/**
+ * Given a package, make sure it uses its deterministic package namespace if USE_STABLE_LOCALIZATION_KEYS is enabled.
+ * If not or if USE_STABLE_LOCALIZATION_KEYS is disabled, reset it and fix up any text in the package.
+ *
+ * @param InPackage			The package to reset the namespace for.
+ *
+ * @return True if the reset occurred. False if the package namespace is already the deterministic one.
+ */
+COREUOBJECT_API bool ResetPackageNamespace(UPackage* InPackage);
+
+/**
+ * Given an object, make sure it uses its deterministic package namespace (from its owner package) if USE_STABLE_LOCALIZATION_KEYS is enabled.
+ * If not or if USE_STABLE_LOCALIZATION_KEYS is disabled, reset it and fix up any text in the package.
+ *
+ * @param InObject			The object to clear the namespace for.
+ *
+ * @return True if the reset occurred. False if the package namespace is already the deterministic one..
+ */
+COREUOBJECT_API bool ResetPackageNamespace(UObject* InObject);
 
 /**
  * Given a package, try and get the namespace it should use for localization.

@@ -9,6 +9,7 @@
 #include "UObject/Class.h"
 #include "UObject/MetaData.h"
 #include "UObject/Package.h"
+#include "UObject/PackageFileSummary.h"
 #include "UObject/TextProperty.h"
 
 #if USE_STABLE_LOCALIZATION_KEYS
@@ -108,13 +109,217 @@ FString GenerateDeterministicPackageNamespace(const FString& InPackagePath, cons
 	return NewGuid.ToString();
 }
 
+bool HasDeterministicPackageNamespace(const FString& InPackagePath, const FString& InCurrentPackageNamespace, const FGuid& InPersistentGuid)
+{
+	if (!InCurrentPackageNamespace.IsEmpty())
+	{
+		if (FPackageName::IsScriptPackage(InPackagePath))
+		{
+			return true;
+		}
+
+		const FString& DeterministicPackageNamespace = GenerateDeterministicPackageNamespace(InPackagePath, InPersistentGuid);
+		if (InCurrentPackageNamespace.Equals(DeterministicPackageNamespace))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 } // TextNamespaceUtilImpl
+
+namespace TextNamespaceUtil
+{
+	class FUpdateTextsPackageNamespace::FImpl : public FArchiveUObject
+	{
+	public:
+		FImpl(UPackage* InPackage)
+			: Package(InPackage)
+			, ActualPackageNamespace(TextNamespaceUtil::EnsurePackageNamespace(InPackage))
+		{
+		}
+
+		void UpdateTextsPackageNamespace(TextNamespaceUtil::FUpdateTextsPackageNamespace* InOriginalUpdateTextsPackageNamespace)
+		{
+			this->SetIsSaving(true);
+
+			TArray<UObject*> AllObjectsInPackage;
+			GetObjectsWithOuter(Package, AllObjectsInPackage, true, RF_Transient, EInternalObjectFlags::Garbage);
+
+			for (UObject* Obj : AllObjectsInPackage)
+			{
+				UClass* CurrentClass = nullptr;
+				if (InOriginalUpdateTextsPackageNamespace)
+				{
+					CurrentClass = Obj->GetClass();
+				}
+
+				while (CurrentClass)
+				{
+					const TextNamespaceUtil::FUpdateTextsPackageNamespace::FProcessObjectCallback* CustomCallback =
+						TextNamespaceUtil::FUpdateTextsPackageNamespace::GetTypeSpecificProcessObjectCallbacks().Find(CurrentClass);
+					if (CustomCallback)
+					{
+						(*CustomCallback)(Obj, *InOriginalUpdateTextsPackageNamespace);
+						break;
+					}
+					else
+					{
+						CurrentClass = CurrentClass->GetSuperClass();
+					}
+
+				}
+
+				if (CurrentClass == nullptr) // No callback was used for that class (and all super classes)
+				{
+					Obj->Serialize(*this);
+				}
+			}
+		}
+
+		bool UpdateSingleText(FText& InOutText)
+		{
+			if (!InOutText.ShouldGatherForLocalization())
+			{
+				return false;
+			}
+
+			const FTextId TextId = FTextInspector::GetTextId(InOutText);
+			if (TextId.IsEmpty())
+			{
+				return false;
+			}
+
+			const FString CurrentNamespace = TextId.GetNamespace().ToString();
+			const FString ExpectedNamespace = TextNamespaceUtil::BuildFullNamespace(CurrentNamespace, ActualPackageNamespace);
+			if (CurrentNamespace.Equals(ExpectedNamespace, ESearchCase::CaseSensitive))
+			{
+				return false;
+			}
+
+			FTextKey NewNamespace;
+			FTextKey NewKey;
+			if (const FTextId* ExistingMapping = PackageTextIdMap.Find(TextId))
+			{
+				NewNamespace = ExistingMapping->GetNamespace();
+				NewKey = ExistingMapping->GetKey();
+			}
+			else
+			{
+				NewNamespace = ExpectedNamespace;
+				NewKey = FGuid::NewGuid().ToString();
+
+				PackageTextIdMap.Add(TextId, FTextId(NewNamespace, NewKey));
+			}
+
+			InOutText = FText::ChangeKey(NewNamespace, NewKey, InOutText);
+			return true;
+		}
+
+		void CallBackSerialize(UObject* InObject)
+		{
+			InObject->Serialize(*this);
+		}
+
+		using FArchiveUObject::operator<<; // For visibility of the overloads we don't override
+
+		virtual FArchive& operator<<(FText& Value) override
+		{
+			UpdateSingleText(Value);
+			return *this;
+		}
+
+	private:
+		UPackage* Package;
+		FString ActualPackageNamespace;
+		TMap<FTextId, FTextId> PackageTextIdMap;
+	};
+} // TextNamespaceUtil
+
+void TextNamespaceUtil::FUpdateTextsPackageNamespace::UpdatePackage(UPackage* InPackage)
+{
+	FUpdateTextsPackageNamespace UpdateTextsPackageNamespace(InPackage);
+}
+
+TextNamespaceUtil::FUpdateTextsPackageNamespace::FUpdateTextsPackageNamespace(UPackage* InPackage)
+{
+	PImpl = MakePimpl<FImpl>(InPackage);
+	PImpl->UpdateTextsPackageNamespace(this);
+}
+
+bool TextNamespaceUtil::FUpdateTextsPackageNamespace::UpdateSingleText(FText& InOutText)
+{
+	return PImpl->UpdateSingleText(InOutText);
+}
+
+void TextNamespaceUtil::FUpdateTextsPackageNamespace::Serialize(UObject* InObject)
+{
+	PImpl->CallBackSerialize(InObject);
+}
+
+TextNamespaceUtil::FUpdateTextsPackageNamespace::FProcessObjectCallbackMap& TextNamespaceUtil::FUpdateTextsPackageNamespace::GetTypeSpecificProcessObjectCallbacks()
+{
+	static TextNamespaceUtil::FUpdateTextsPackageNamespace::FProcessObjectCallbackMap CallbackMap;
+	return CallbackMap;
+}
 
 FString TextNamespaceUtil::GenerateDeterministicPackageNamespace(const UPackage* InPackage)
 {
 	FString PackagePath = InPackage->GetName();
 	FGuid NonUniqueGuid = InPackage->GetPersistentGuid(); // Can be the same for duplicated packages
 	return TextNamespaceUtilImpl::GenerateDeterministicPackageNamespace(PackagePath, NonUniqueGuid);
+}
+
+bool TextNamespaceUtil::HasDeterministicPackageNamespace(const UPackage* InPackage)
+{
+	if (InPackage)
+	{
+		FString PackagePath = InPackage->GetName();
+		FString CurrentPackageNamespace = TextNamespaceUtil::GetPackageNamespace(InPackage);
+		FGuid PersistentGuid = InPackage->GetPersistentGuid(); // Can be the same for duplicated packages
+		return TextNamespaceUtilImpl::HasDeterministicPackageNamespace(PackagePath, CurrentPackageNamespace, PersistentGuid);
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool TextNamespaceUtil::HasDeterministicPackageNamespace(UObject* InObject)
+{
+	UPackage* Package = InObject ? InObject->GetOutermost() : nullptr;
+	return HasDeterministicPackageNamespace(Package);
+}
+
+bool TextNamespaceUtil::HasDeterministicPackageNamespace(const FString& InPackagePath, const FPackageFileSummary& InPackageFileSummary)
+{
+	const FString& CurrentPackageNamespace = InPackageFileSummary.LocalizationId;
+	const FGuid& PersistentGuid = InPackageFileSummary.PersistentGuid;
+	return TextNamespaceUtilImpl::HasDeterministicPackageNamespace(InPackagePath, CurrentPackageNamespace, PersistentGuid);
+}
+
+bool TextNamespaceUtil::ResetPackageNamespace(UPackage* InPackage)
+{
+	if (InPackage && !HasDeterministicPackageNamespace(InPackage))
+	{
+		TextNamespaceUtil::ClearPackageNamespace(InPackage);
+		TextNamespaceUtil::EnsurePackageNamespace(InPackage);
+
+		// We also need to update package namespace on all texts within the package. Otherwise, the cache could become invalid on save.
+		TextNamespaceUtil::FUpdateTextsPackageNamespace::UpdatePackage(InPackage);
+
+		return true;
+	}
+
+	return false;
+}
+
+bool TextNamespaceUtil::ResetPackageNamespace(UObject* InObject)
+{
+	UPackage* Package = InObject ? InObject->GetOutermost() : nullptr;
+	return ResetPackageNamespace(Package);
 }
 
 FString TextNamespaceUtil::GetPackageNamespace(const UPackage* InPackage)

@@ -166,9 +166,11 @@ private:
 
 	/** Handler for GoToAssetDocs */
 	UE_API void ExecuteGoToDocsForAsset(UClass* SelectedClass, const FString ExcerptSection);
-	
+
+#if USE_STABLE_LOCALIZATION_KEYS
 	/** Handler for resetting the localization ID of the current selection */
 	UE_API void ExecuteResetLocalizationId();
+#endif
 
 	/** Handler for showing the cached list of localized texts stored in the package header */
 	UE_API void ExecuteShowLocalizationCache(const FAssetData InAsset, const FString InPackageFilename);
