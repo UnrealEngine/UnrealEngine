@@ -338,6 +338,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (DisplayName = "Solve Overrides", ExpandByDefault, EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
 	FAudioDrivenAnimationSolveOverrides AudioDrivenAnimationSolveOverrides;
 
+	/* The minimum cm from the camera expected for valid depth information. Depth information closer than this will be ignored to help filter out noise. */
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters|Depth Generation", meta = (Units = "Centimeters", NoSpinbox = "true", UIMin = "0.0", UIMax = "200.0", EditCondition = "(InputType == EDataInputType::DepthFootage) && ShouldShowDepthParameters()", EditConditionHides))
+	float MinDistance = 10.0;
+
+	/* The maximum cm from the camera expected for valid depth information. Depth information beyond this will be ignored to help filter out noise. */
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters|Depth Generation", meta = (Units = "Centimeters", NoSpinbox = "true", UIMin = "0.0", UIMax = "200.0", EditCondition = "(InputType == EDataInputType::DepthFootage) && ShouldShowDepthParameters()", EditConditionHides))
+	float MaxDistance = 25.0;
+
 	/* The mood of the realtime audio driven animation solve */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters|Solve Overrides", meta = (DisplayName = "Mood", EditCondition = "InputType == EDataInputType::Audio && bRealtimeAudio", EditConditionHides))
 	EAudioDrivenAnimationMood RealtimeAudioMood = EAudioDrivenAnimationMood::Neutral;
@@ -465,6 +473,11 @@ public:
 
 	/** List of all RGB cameras (views) in the footage capture data */
 	TArray<TSharedPtr<FString>> CameraNames;
+
+	METAHUMANPERFORMANCE_API bool HasDepthData() const;
+
+	UFUNCTION()
+	METAHUMANPERFORMANCE_API bool ShouldShowDepthParameters() const;
 
 	/** Returns true if the depth camera location is consistent with the RGB camera location, or diagnostics are not enabled */
 	METAHUMANPERFORMANCE_API bool DepthCameraConsistentWithRGBCameraOrDiagnosticsNotEnabled() const;

@@ -59,6 +59,7 @@
 #include "SoundWaveTimecodeUtils.h"
 #include "Features/IModularFeatures.h"
 #include "Misc/MessageDialog.h"
+#include "CaptureMetadata.h"
 
 #include "FramePathResolver.h"
 #include "MetaHumanCommonDataUtils.h"
@@ -94,9 +95,46 @@ namespace
 		TEXT("Enables writing values that range from 0 to 1 in the animation curves for debugging purposes"),
 		ECVF_Default
 	};
-
 }
 
+namespace UE::Private::CaptureDataUtils
+{
+	TOptional<FCameraCalibration> GetCalibrationForView(const TArray<FCameraCalibration>& InCameraCalibrations,
+														TObjectPtr<const UImgMediaSource> InView,
+														int32 InViewIndex)
+	{
+		check(InView);
+
+		UPackage* Package = InView->GetPackage();
+		check(Package);
+
+		FMetaData& MetaData = Package->GetMetaData();
+
+		FName CameraIdTag = GET_MEMBER_NAME_CHECKED(UCaptureMetadata, CameraId);
+		if (MetaData.HasValue(InView, CameraIdTag))
+		{
+			FString CameraId = MetaData.GetValue(InView, CameraIdTag);
+
+			const FCameraCalibration* Found =
+				InCameraCalibrations.FindByPredicate([CameraId](const FCameraCalibration& InCameraCalibration)
+													 {
+														 return InCameraCalibration.CameraId == CameraId;
+													 });
+
+			if (Found)
+			{
+				return *Found;
+			}
+		}
+
+		if (InCameraCalibrations.IsValidIndex(InViewIndex))
+		{
+			return InCameraCalibrations[InViewIndex];
+		}
+
+		return {};
+	}
+}
 
 UMetaHumanPerformance::UMetaHumanPerformance()
 {
@@ -216,6 +254,7 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		const bool bNeutralPoseCalibrationCurvesChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, NeutralPoseCalibrationCurves);
 		const bool bExcludedFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, UserExcludedFrames);
 		const bool bBodyTrackerModeChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, BodyTrackerMode);
+		const bool bDepthDistanceChanged = (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MinDistance) || PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaxDistance));
 
 		if (bTimecodeAlignmentChanged && ContainsAnimationData() && (TimecodeAlignment == ETimecodeAlignment::None || PreviousTimecodeAlignment == ETimecodeAlignment::None))
 		{
@@ -443,6 +482,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			OnBodyTrackerModeChangedDelegate.Broadcast(BodyTrackerMode);
 		}
+		else if (bDepthDistanceChanged)
+		{
+			MinDistance = FMath::Clamp(MinDistance, 0.0, MaxDistance);
+		}
 	}
 }
 
@@ -622,7 +665,7 @@ void UMetaHumanPerformance::UpdateFrameRanges()
 			MediaFrameRanges.Add(AudioForProcessing, AudioFrameRange);
 		}
 	}
-	else if (FootageCaptureData && FootageCaptureData->IsInitialized(UFootageCaptureData::EInitializedCheck::ImageSequencesOnly))
+	else if (FootageCaptureData && FootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::ImageSequencesOnly))
 	{
 		FootageCaptureData->GetFrameRanges(FrameRate, TimecodeAlignment, true, MediaFrameRanges, ProcessingLimitFrameRange, MaxFrameRange);
 	}
@@ -646,6 +689,9 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 	{
 		return EStartPipelineErrorType::Disabled;
 	}
+
+	// Updating frame ranges before starting a pipeline to avoid any discrepancy
+	UpdateFrameRanges();
 
 	if (InputType == EDataInputType::DepthFootage || InputType == EDataInputType::MonoFootage)
 	{
@@ -1014,13 +1060,10 @@ void UMetaHumanPerformance::StartPipelineStage()
 		check(!FootageCaptureData->CameraCalibrations[0]->CameraCalibrations.IsEmpty());
 
 		const int32 ViewIndex = FootageCaptureData->GetViewIndexByCameraName(Camera);
-		check(ViewIndex >= 0 && ViewIndex < FootageCaptureData->ImageSequences.Num() && ViewIndex < FootageCaptureData->DepthSequences.Num());
+		check(ViewIndex >= 0 && ViewIndex < FootageCaptureData->ImageSequences.Num());
 
 		const UImgMediaSource* ImageSequence = FootageCaptureData->ImageSequences[ViewIndex];
 		check(ImageSequence);
-
-		const UImgMediaSource* DepthSequence = FootageCaptureData->DepthSequences[ViewIndex];
-		check(DepthSequence);
 
 		const FFrameRate TargetFrameRate = GetFrameRate();
 
@@ -1028,11 +1071,6 @@ void UMetaHumanPerformance::StartPipelineStage()
 		int32 ColorFrameOffset = 0;
 		int32 ColorNumFrames = 0;
 		FTrackingPathUtils::GetTrackingFilePathAndInfo(ImageSequence, ColorFilePath, ColorFrameOffset, ColorNumFrames);
-
-		FString DepthFilePath;
-		int32 DepthFrameOffset = 0;
-		int32 DepthNumFrames = 0;
-		FTrackingPathUtils::GetTrackingFilePathAndInfo(DepthSequence, DepthFilePath, DepthFrameOffset, DepthNumFrames);
 
 		TSharedPtr<UE::MetaHuman::Pipeline::FUEImageLoadNode> Color = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FUEImageLoadNode>("Color");
 		Color->bFailOnMissingFile = true;
@@ -1110,34 +1148,131 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		TrackingResultsPinName = Tracker->Name + ".Contours Out";
 
-		TSharedPtr<UE::MetaHuman::Pipeline::FDepthLoadNode> Depth = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FDepthLoadNode>("Depth");
-		Depth->bFailOnMissingFile = true;
-
-		if (UE::MetaHuman::FrameRatesAreCompatible(DepthSequence->FrameRateOverride, TargetFrameRate))
+		TSharedPtr<UE::MetaHuman::Pipeline::FNode> DepthNode = nullptr;
+		if (FootageCaptureData->DepthSequences.IsValidIndex(ViewIndex))
 		{
-			const int32 FrameNumberOffset = DepthFrameOffset - MediaFrameRanges[DepthSequence].GetLowerBoundValue().Value;
-			UE::MetaHuman::FFrameNumberTransformer FrameNumberTransformer(DepthSequence->FrameRateOverride, TargetFrameRate, FrameNumberOffset);
-			Depth->FramePathResolver = MakeUnique<UE::MetaHuman::FFramePathResolver>(DepthFilePath, MoveTemp(FrameNumberTransformer));
+			const UImgMediaSource* DepthSequence = FootageCaptureData->DepthSequences[ViewIndex];
+			check(DepthSequence);
+
+			FString DepthFilePath;
+			int32 DepthFrameOffset = 0;
+			int32 DepthNumFrames = 0;
+			FTrackingPathUtils::GetTrackingFilePathAndInfo(DepthSequence, DepthFilePath, DepthFrameOffset, DepthNumFrames);
+
+			TSharedPtr<UE::MetaHuman::Pipeline::FDepthLoadNode> Depth = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FDepthLoadNode>("Depth");
+			Depth->bFailOnMissingFile = true;
+
+			DepthNode = Depth;
+
+			if (UE::MetaHuman::FrameRatesAreCompatible(DepthSequence->FrameRateOverride, TargetFrameRate))
+			{
+				const int32 FrameNumberOffset = DepthFrameOffset - MediaFrameRanges[DepthSequence].GetLowerBoundValue().Value;
+				UE::MetaHuman::FFrameNumberTransformer FrameNumberTransformer(DepthSequence->FrameRateOverride, TargetFrameRate, FrameNumberOffset);
+				Depth->FramePathResolver = MakeUnique<UE::MetaHuman::FFramePathResolver>(DepthFilePath, MoveTemp(FrameNumberTransformer));
+			}
+			else
+			{
+				TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+				FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
+				FailPipelineData->SetErrorMessage(
+					FString::Printf(
+						TEXT("Failed to create the frame path resolver for the depth node. The depth frame rate (%.2f) is incompatible with the target frame rate (%.2f)"),
+						DepthSequence->FrameRateOverride.AsDecimal(),
+						TargetFrameRate.AsDecimal()
+					)
+				);
+				FailPipelineData->SetErrorNodeName(Color->Name);
+				FailPipelineData->SetErrorNodeCode(UE::MetaHuman::Pipeline::FDepthLoadNode::ErrorCode::NoFramePathResolver);
+				CurrentlyProcessedPerformance.Reset();
+				OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
+				return;
+			}
+
+			Pipeline.MakeConnection(DropFrame, Depth);
 		}
 		else
 		{
-			TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
-			FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
-			FailPipelineData->SetErrorMessage(
-				FString::Printf(
-					TEXT("Failed to create the frame path resolver for the depth node. The depth frame rate (%.2f) is incompatible with the target frame rate (%.2f)"),
-					DepthSequence->FrameRateOverride.AsDecimal(),
-					TargetFrameRate.AsDecimal()
-				)
-			);
-			FailPipelineData->SetErrorNodeName(Color->Name);
-			FailPipelineData->SetErrorNodeCode(UE::MetaHuman::Pipeline::FDepthLoadNode::ErrorCode::NoFramePathResolver);
-			CurrentlyProcessedPerformance.Reset();
-			OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
-			return;
-		}
+			int32 OtherViewIndex = INDEX_NONE;
+			const UImgMediaSource* OtherImageSequence = nullptr;
+			for (int32 Index = 0; Index < FootageCaptureData->ImageSequences.Num(); ++Index)
+			{
+				if (Index != ViewIndex)
+				{
+					OtherImageSequence = FootageCaptureData->ImageSequences[Index];
+					OtherViewIndex = Index;
+					break;
+				}
+			}
+			check(OtherImageSequence);
 
-		Pipeline.MakeConnection(DropFrame, Depth);
+			FString OtherColorFilePath;
+			int32 OtherColorFrameOffset = 0;
+			int32 OtherColorNumFrames = 0;
+			FTrackingPathUtils::GetTrackingFilePathAndInfo(OtherImageSequence, OtherColorFilePath, OtherColorFrameOffset, OtherColorNumFrames);
+
+			TSharedPtr<UE::MetaHuman::Pipeline::FUEImageLoadNode> OtherCamera = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FUEImageLoadNode>("OtherCamera");
+			OtherCamera->bFailOnMissingFile = true;
+
+			if (UE::MetaHuman::FrameRatesAreCompatible(OtherImageSequence->FrameRateOverride, TargetFrameRate))
+			{
+				const int32 FrameNumberOffset = OtherColorFrameOffset - MediaFrameRanges[OtherImageSequence].GetLowerBoundValue().Value;
+				UE::MetaHuman::FFrameNumberTransformer FrameNumberTransformer(OtherImageSequence->FrameRateOverride, TargetFrameRate, FrameNumberOffset);
+				OtherCamera->FramePathResolver = MakeUnique<UE::MetaHuman::FFramePathResolver>(OtherColorFilePath, MoveTemp(FrameNumberTransformer));
+			}
+			else
+			{
+				TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+				FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
+				FailPipelineData->SetErrorMessage(
+					FString::Printf(
+						TEXT("Failed to create the frame path resolver for the image load node. The image frame rate (%.2f) is incompatible with the target frame rate (%.2f)"),
+						OtherImageSequence->FrameRateOverride.AsDecimal(),
+						TargetFrameRate.AsDecimal()
+					)
+				);
+				FailPipelineData->SetErrorNodeName(OtherCamera->Name);
+				FailPipelineData->SetErrorNodeCode(UE::MetaHuman::Pipeline::FUEImageLoadNode::ErrorCode::NoFramePathResolver);
+				CurrentlyProcessedPerformance.Reset();
+				OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
+				return;
+			}
+
+			Pipeline.MakeConnection(DropFrame, OtherCamera);
+
+			TSharedPtr<UE::MetaHuman::Pipeline::FDepthGenerateNode> DepthGenerate = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FDepthGenerateNode>("DepthGenerate");
+			DepthNode = DepthGenerate;
+
+			TArray<FCameraCalibration> CameraCalibrations;
+			TArray<TPair<FString, FString>> StereoReconstructionPairs;
+			FootageCaptureData->CameraCalibrations[0]->ConvertToTrackerNodeCameraModels(CameraCalibrations, StereoReconstructionPairs);
+
+			TOptional<FCameraCalibration> CameraCalibration = 
+				UE::Private::CaptureDataUtils::GetCalibrationForView(CameraCalibrations, ImageSequence, ViewIndex);
+			TOptional<FCameraCalibration> OtherCameraCalibration = 
+				UE::Private::CaptureDataUtils::GetCalibrationForView(CameraCalibrations, OtherImageSequence, OtherViewIndex);
+
+			if (!CameraCalibration.IsSet() || !OtherCameraCalibration.IsSet())
+			{
+				TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+				FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
+				FailPipelineData->SetErrorMessage(TEXT("Failed to create a depth generate node. The calibration doesn't match the provided cameras"));
+				FailPipelineData->SetErrorNodeName(DepthGenerate->Name);
+				FailPipelineData->SetErrorNodeCode(UE::MetaHuman::Pipeline::FDepthGenerateNode::ErrorCode::FailedToInitialize);
+				CurrentlyProcessedPerformance.Reset();
+				OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
+				return;
+			}
+
+			DepthGenerate->Calibrations.Add(MoveTemp(CameraCalibration.GetValue()));
+			DepthGenerate->Calibrations.Add(MoveTemp(OtherCameraCalibration.GetValue()));
+
+			DepthGenerate->DistanceRange = FFloatRange::Inclusive(MinDistance, MaxDistance);
+
+			Pipeline.MakeConnection(Color, DepthGenerate, 0, 0);
+			Pipeline.MakeConnection(OtherCamera, DepthGenerate, 0, 1);
+
+			OtherCamera->Pins[0].bIsPassthrough = false;
+		}
 
 		TSharedPtr<UE::MetaHuman::Pipeline::FFlowNode> Flow = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FFlowNode>("Flow");
 		Flow->SolverConfigData = SolverConfigData;
@@ -1247,13 +1382,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			DepthMapDiagnosticsResultsPinName = DepthMapDiagnostics->Name + ".DepthMap Diagnostics Out";
 
 			Pipeline.MakeConnection(Tracker, DepthMapDiagnostics);
-			Pipeline.MakeConnection(Depth, DepthMapDiagnostics);
+			Pipeline.MakeConnection(DepthNode, DepthMapDiagnostics);
 			Pipeline.MakeConnection(DepthMapDiagnostics, Solver);
 		}
 		else
 		{
 			Pipeline.MakeConnection(Tracker, Solver);
-			Pipeline.MakeConnection(Depth, Solver);
+			Pipeline.MakeConnection(DepthNode, Solver);
 		}
 
 		AnimationResultsPinName = Solver->Name + ".Animation Out";
@@ -1794,7 +1929,7 @@ bool UMetaHumanPerformance::CanProcess() const
 
 		if (InputType == EDataInputType::MonoFootage)
 		{
-			if (!FootageCaptureData->IsInitialized(UCaptureData::EInitializedCheck::ImageSequencesOnly))
+			if (!FootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::ImageSequencesOnly))
 			{
 				return false;
 			}
@@ -1812,7 +1947,7 @@ bool UMetaHumanPerformance::CanProcess() const
 				return false;
 			}
 
-			if (!FootageCaptureData->IsInitialized(UCaptureData::EInitializedCheck::Full))
+			if (!FootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::ImageSequences | ECaptureDataInitializedCheck::Calibrations | ECaptureDataInitializedCheck::Metadata))
 			{
 				return false;
 			}
@@ -1903,7 +2038,7 @@ FText UMetaHumanPerformance::GetCannotProcessTooltipText() const
 
 		if (InputType == EDataInputType::MonoFootage)
 		{
-			UFootageCaptureData::FVerifyResult VerifyResult = FootageCaptureData->VerifyData(UCaptureData::EInitializedCheck::ImageSequencesOnly);
+			UFootageCaptureData::FVerifyResult VerifyResult = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::ImageSequencesOnly);
 			if (VerifyResult.HasError())
 			{
 				return FText::Format(LOCTEXT("CannotProcessMonoFootageDataNotVerifiedTooltipText", "{0} set a valid Footage Capture Data property of this Performance in the Details panel. {1}."), ToEnableThisOption, FText::FromString(*VerifyResult.StealError()));
@@ -1921,7 +2056,7 @@ FText UMetaHumanPerformance::GetCannotProcessTooltipText() const
 				return FText::Format(LOCTEXT("CannotProcessFootagePluginDisabledTooltipText", "{0} please make sure the Depth Processing plugin is enabled. (Available on Fab)"), ToEnableThisOption);
 			}
 
-			UFootageCaptureData::FVerifyResult VerifyResult = FootageCaptureData->VerifyData(UCaptureData::EInitializedCheck::Full);
+			UFootageCaptureData::FVerifyResult VerifyResult = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::ImageSequences | ECaptureDataInitializedCheck::Calibrations | ECaptureDataInitializedCheck::Metadata);
 			if (VerifyResult.HasError())
 			{
 				return FText::Format(LOCTEXT("CannotProcessFootageDataNotVerifiedTooltipText", "{0} set a valid Footage Capture Data property of this Performance in the Details panel. {1}."), ToEnableThisOption, FText::FromString(*VerifyResult.StealError()));
@@ -2667,6 +2802,58 @@ void UMetaHumanPerformance::UpdateCaptureDataConfigName()
 	}
 }
 
+bool UMetaHumanPerformance::HasDepthData() const
+{
+	if (!IsValid(FootageCaptureData))
+	{
+		return false;
+	}
+
+	if (FootageCaptureData->DepthSequences.IsEmpty())
+	{
+		return false;
+	}
+
+	if (FootageCaptureData->CameraCalibrations.IsEmpty())
+	{
+		return false;
+	}
+
+	const UCameraCalibration* CameraCalibration = FootageCaptureData->CameraCalibrations[0];
+
+	if (!IsValid(CameraCalibration))
+	{
+		return false;
+	}
+
+	TArray<TPair<FString, FString>> StereoReconstructionPairs;
+	TArray<FCameraCalibration> Calibrations;
+
+	CameraCalibration->ConvertToTrackerNodeCameraModels(Calibrations, StereoReconstructionPairs);
+
+	FCameraCalibration* DepthCalibration = Calibrations.FindByPredicate([](const FCameraCalibration& InCalibration)
+																		{
+																			return InCalibration.CameraType == FCameraCalibration::Depth;
+																		});
+
+	if (!DepthCalibration)
+	{
+		return false;
+	}
+	
+	return true;
+}
+
+bool UMetaHumanPerformance::ShouldShowDepthParameters() const
+{
+	if (FootageCaptureData && FootageCaptureData->DepthSequences.IsEmpty())
+	{
+		return true;
+	}
+
+	return false;
+}
+
 bool UMetaHumanPerformance::DepthCameraConsistentWithRGBCameraOrDiagnosticsNotEnabled() const
 {
 	if (bSkipDiagnostics)
@@ -2949,14 +3136,14 @@ bool UMetaHumanPerformance::FootageCaptureDataViewLookupsAreValid() const
 		{
 			UE_LOG(
 				LogMetaHumanPerformance,
-				Error,
+				Warning,
 				TEXT(
 					"Failed to find a depth sequence for camera \"%s\", please check that the camera names being used "
 					"for the processing match those found in the footage capture data calibration"
 				),
 				*Camera
 			);
-			return false;
+			return true;
 		}
 
 		if (!IsValid(FootageCaptureData->DepthSequences[ViewIndex]))

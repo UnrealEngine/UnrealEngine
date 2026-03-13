@@ -134,8 +134,8 @@ private:
 	void HandleImageReviewFocus();
 	void HandleShowFramesAsTheyAreProcessed();
 
-	/** Creates a dialog warning if either bInDeviceModelIsSet, or bInConsistentRGBAndDepthCameras are false, returns whether the user agrees to continue */
-	bool DisplayWarningsBeforeProcessing(bool bInDeviceModelIsSet, bool bInConsistentRGBAndDepthCameras) const;
+	/** Creates a dialog warning if either bInDeviceModelIsSet, bHasDepthData, or bInConsistentRGBAndDepthCameras are false, returns whether the user agrees to continue */
+	bool DisplayWarningsBeforeProcessing(bool bInDeviceModelIsSet, bool bHasDepthData, bool bInConsistentRGBAndDepthCameras) const;
 
 	/** The ControlRig component to be displayed in the AB viewport */
 	TObjectPtr<class UMetaHumanPerformanceControlRigComponent> ControlRigComponent;

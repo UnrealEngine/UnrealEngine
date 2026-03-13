@@ -2044,7 +2044,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::CaptureSceneForPromotedFrame(class UM
 		UFootageCaptureData* FootageCaptureData = GetFootageCaptureData();
 		if (FootageCaptureData)
 		{
-			UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(UCaptureData::EInitializedCheck::Full);
+			UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::Full);
 
 			if (!Result.HasError())
 			{
@@ -2094,7 +2094,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::PopulateImageTextureFromDisk(const FF
 	UFootageCaptureData* FootageCaptureData = GetFootageCaptureData();
 	if (FootageCaptureData)
 	{
-		UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(UCaptureData::EInitializedCheck::Full);
+		UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::Full);
 
 		if (!Result.HasError())
 		{
@@ -2127,7 +2127,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::PopulateDepthTextureFromDisk(const FF
 	UFootageCaptureData* FootageCaptureData = GetFootageCaptureData();
 	if (FootageCaptureData)
 	{
-		UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(UCaptureData::EInitializedCheck::Full);
+		UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::Full);
 
 		if (!Result.HasError())
 		{
@@ -2697,7 +2697,7 @@ void FMetaHumanIdentityAssetEditorToolkit::UpdateTimelineForFootage(UFootageCapt
 
 	if (InFootageCaptureData != nullptr)
 	{
-		UFootageCaptureData::FVerifyResult Result = InFootageCaptureData->VerifyData(UCaptureData::EInitializedCheck::Full);
+		UFootageCaptureData::FVerifyResult Result = InFootageCaptureData->VerifyData(ECaptureDataInitializedCheck::Full);
 
 		int32 ViewIndex = -1;
 
@@ -2869,7 +2869,7 @@ void FMetaHumanIdentityAssetEditorToolkit::UpdatedViewportForCaptureData(UCaptur
 	{
 		if (UFootageCaptureData* FootageCaptureData = Cast<UFootageCaptureData>(InCaptureData))
 		{
-			UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(UCaptureData::EInitializedCheck::Full);
+			UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::Full);
 			if (!Result.HasError())
 			{
 				CreateDepthMeshComponent(FootageCaptureData->CameraCalibrations[0]);

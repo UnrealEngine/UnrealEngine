@@ -11,12 +11,27 @@
 #include "FrameRange.h"
 #include "Templates/ValueOrError.h"
 
+#include "Misc/EnumClassFlags.h"
+
 #include "CaptureData.generated.h"
 
 #define UE_API CAPTUREDATACORE_API
 
 /////////////////////////////////////////////////////
 // UCaptureData
+
+enum class ECaptureDataInitializedCheck : uint8
+{
+	ImageSequences = 1 << 0,
+	DepthSequences = 1 << 1,
+	Calibrations = 1 << 2,
+	Metadata = 1 << 3,
+
+	Full = ImageSequences | DepthSequences | Calibrations | Metadata,
+	ImageSequencesOnly = ImageSequences
+};
+
+ENUM_CLASS_FLAGS(ECaptureDataInitializedCheck);
 
 // Delegate called when something changes in the capture data that others should know about
 DECLARE_MULTICAST_DELEGATE(FOnCaptureDataInternalsChanged)
@@ -27,15 +42,15 @@ class UCaptureData : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Returns true is the capture data is fully initialized with all required information present */
-
-	enum EInitializedCheck
+	
+	enum UE_DEPRECATED(5.8, "EInitializedCheck has been moved to global scope. Please use the ECaptureDataInitializedCheck::.") EInitializedCheck
 	{
 		Full = 0,
 		ImageSequencesOnly,
 	};
 
-	virtual bool IsInitialized(EInitializedCheck InInitializedCheck) const PURE_VIRTUAL(UCaptureData::IsInitialized, return false;);
+	/** Returns true is the capture data is fully initialized with all required information present */
+	virtual bool IsInitialized(ECaptureDataInitializedCheck InInitializedCheck) const PURE_VIRTUAL(UCaptureData::IsInitialized, return false;);
 
 	FOnCaptureDataInternalsChanged& OnCaptureDataInternalsChanged()
 	{
@@ -78,7 +93,7 @@ class UMeshCaptureData : public UCaptureData
 
 public:
 	// UCaptureData interface
-	UE_API virtual bool IsInitialized(EInitializedCheck InInitializedCheck) const override;
+	UE_API virtual bool IsInitialized(ECaptureDataInitializedCheck InInitializedCheck) const override;
 
 public:
 	/** Gets the data in the format expected by the face fitting API */
@@ -205,7 +220,7 @@ public:
 	using FVerifyResult = TValueOrError<void, FString>;
 
 	//~Begin UCaptureData interface
-	UE_API virtual bool IsInitialized(EInitializedCheck InInitializedCheck) const override;
+	UE_API virtual bool IsInitialized(ECaptureDataInitializedCheck InInitializedCheck) const override;
 	//~End UCaptureData interface
 
 	//~Begin UObject interface
@@ -274,7 +289,7 @@ public:
 	UE_API FTimecode GetEffectiveAudioTimecode() const;
 	UE_API FFrameRate GetEffectiveAudioTimecodeRate() const;
 
-	UE_API FVerifyResult VerifyData(EInitializedCheck InInitializedCheck) const;
+	UE_API FVerifyResult VerifyData(ECaptureDataInitializedCheck InInitializedCheck) const;
 
 	struct FPathAssociation
 	{
@@ -294,7 +309,7 @@ public:
 
 private:
 	/** Checks if camera calibration and views are valid. */
-	UE_API FVerifyResult ViewsContainsValidData(EInitializedCheck InInitializedCheck) const;
+	UE_API FVerifyResult ViewsContainsValidData(ECaptureDataInitializedCheck InInitializedCheck) const;
 	UE_API FVerifyResult MetadataContainsValidData() const;
 	UE_API FVerifyResult CalibrationContainsValidData() const;
 

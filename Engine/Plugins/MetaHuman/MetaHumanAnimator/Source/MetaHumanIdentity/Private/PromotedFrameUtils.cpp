@@ -144,7 +144,7 @@ UTexture2D* UPromotedFrameUtils::GetDepthTextureFromFile(const FString& InFilePa
 
 FString UPromotedFrameUtils::GetImagePathForFrame(const UFootageCaptureData* InFootageCaptureData, const FString& InCamera, const int32 InFrameId, bool bInIsImageSequence, ETimecodeAlignment InAlignment)
 {
-	check(InFootageCaptureData && InFootageCaptureData->IsInitialized(UCaptureData::EInitializedCheck::Full));
+	check(InFootageCaptureData && InFootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::Full));
 	
 	int32 ViewIndex = -1;
 
@@ -172,7 +172,7 @@ FString UPromotedFrameUtils::GetImagePathForFrame(const UFootageCaptureData* InF
 
 int32 UPromotedFrameUtils::IdentityFrameNumberToImageSequenceFrameNumber(const UFootageCaptureData* InFootageCaptureData, const FString& InCamera, const int32 InFrameId, bool bInIsImageSequence, ETimecodeAlignment InAlignment)
 {
-	check(InFootageCaptureData && InFootageCaptureData->IsInitialized(UCaptureData::EInitializedCheck::Full));
+	check(InFootageCaptureData && InFootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::Full));
 
 	int32 ViewIndex = -1;
 

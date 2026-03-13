@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Pipeline/Node.h"
+#include "Pipeline/DataTreeTypes.h"
 #include "CameraCalibration.h"
 #include "TrackerOpticalFlowConfiguration.h"
 #include "UObject/ObjectPtr.h"
@@ -111,6 +112,9 @@ public:
 	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
 	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
 	UE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+
+	static FCalibrationDataType ConvertCameraCalibration(const FCameraCalibration& InCameraCalibration);
+	static FCameraCalibration ConvertCalibrationDataType(const FCalibrationDataType& InCalibrationDataType);
 
 	TArray<FCameraCalibration> Calibrations;
 	TRange<float> DistanceRange;

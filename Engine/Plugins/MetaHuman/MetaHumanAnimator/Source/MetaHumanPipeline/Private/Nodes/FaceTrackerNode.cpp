@@ -10,6 +10,7 @@
 
 #include "MetaHumanFaceTrackerInterface.h"
 #include "Features/IModularFeatures.h"
+#include "Concepts/SameAs.h"
 
 #include "Pipeline/Log.h"
 
@@ -193,6 +194,7 @@ FFaceTrackerIPhoneNode::FFaceTrackerIPhoneNode(const FString& InName) : FNode("F
 	Pins.Add(FPin("Contours In", EPinDirection::Input, EPinType::Contours));
 	Pins.Add(FPin("Depth In", EPinDirection::Input, EPinType::Depth));
 	Pins.Add(FPin("Flow In", EPinDirection::Input, EPinType::FlowOutput));
+	Pins.Add(FPin("Depth Calib In", EPinDirection::Input, EPinType::Calibration, 0, true /* bPassthrough */, true /* bOptional */));
 	Pins.Add(FPin("Animation Out", EPinDirection::Output, EPinType::Animation));
 	Pins.Add(FPin("Scale Diagnostics Out", EPinDirection::Output, EPinType::Float));
 }
@@ -350,6 +352,27 @@ bool FFaceTrackerIPhoneNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 {
 	if (bIsFirstPass)
 	{
+		if (!Pins[4].Address.IsEmpty() && InPipelineData->HasData<FCalibrationDataType>(Pins[4].Address))
+		{
+			if (!Calibrations.ContainsByPredicate([](const FCameraCalibration& InCalib)
+												  {
+													  return InCalib.CameraType == FCameraCalibration::Depth;
+												  }))
+			{
+				FCalibrationDataType CalibrationDataType = InPipelineData->GetData<FCalibrationDataType>(Pins[4].Address);
+
+				if (CalibrationDataType.CameraType == FCalibrationDataType::Depth)
+				{
+					Calibrations.Add(FDepthGenerateNode::ConvertCalibrationDataType(CalibrationDataType));
+				}
+				else
+				{
+					InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
+					InPipelineData->SetErrorNodeMessage("Provided calibration must be a depth calibration");
+					return false;
+				}
+			}
+		}
 
 		if (Calibrations.Num() != 2 && Calibrations.Num() != 3)
 		{
@@ -418,7 +441,7 @@ bool FFaceTrackerIPhoneNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 				// we don't want the pipeline to fail because of a diagnostics error, so just log this as a warning
 				UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to calculate head scale diagnostics"));
 			}
-			InPipelineData->SetData<float>(Pins[5], Scale);
+			InPipelineData->SetData<float>(Pins[6], Scale);
 		}
 
 		// See FaceTrackerAPI.h for more info on how flow is passed.
@@ -469,7 +492,7 @@ bool FFaceTrackerIPhoneNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			Animation.RawAnimationData = RawControls;
 			Animation.MeshData = { FaceMeshVertData, TeethMeshVertData, LeftEyeMeshVertData, RightEyeMeshVertData };
 			Animation.AnimationQuality = EFrameAnimationQuality::Preview;
-			InPipelineData->SetData<FFrameAnimationData>(Pins[4], MoveTemp(Animation));
+			InPipelineData->SetData<FFrameAnimationData>(Pins[5], MoveTemp(Animation));
 		}
 		else
 		{
@@ -482,7 +505,7 @@ bool FFaceTrackerIPhoneNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			else
 			{
 				FFrameAnimationData Animation;
-				InPipelineData->SetData<FFrameAnimationData>(Pins[4], MoveTemp(Animation));
+				InPipelineData->SetData<FFrameAnimationData>(Pins[5], MoveTemp(Animation));
 			}
 		}
 	}
@@ -515,6 +538,7 @@ FDepthGenerateNode::FDepthGenerateNode(const FString& InName) : FNode("DepthGene
 	Pins.Add(FPin("UE Image 0 In", EPinDirection::Input, EPinType::UE_Image, 0));
 	Pins.Add(FPin("UE Image 1 In", EPinDirection::Input, EPinType::UE_Image, 1));
 	Pins.Add(FPin("Depth Out", EPinDirection::Output, EPinType::Depth));
+	Pins.Add(FPin("Depth Calib Out", EPinDirection::Output, EPinType::Calibration));
 }
 
 bool FDepthGenerateNode::Start(const TSharedPtr<FPipelineData>& InPipelineData)
@@ -575,6 +599,12 @@ bool FDepthGenerateNode::Start(const TSharedPtr<FPipelineData>& InPipelineData)
 		return false;
 	}
 
+	FCameraCalibration DepthCalibration;
+	DepthCalibration.CameraId = TEXT("Depth");
+	DepthCalibration.CameraType = FCameraCalibration::Depth;
+
+	Calibrations.Add(MoveTemp(DepthCalibration));
+
 	return true;
 }
 
@@ -596,25 +626,26 @@ bool FDepthGenerateNode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 		const float* Extrinsics = nullptr;
 		if (Reconstructer->GetDepthMap(0, Width, Height, Data, Intrinsics, Extrinsics))
 		{
-			Calibrations[1].ImageSize.X = Width;
-			Calibrations[1].ImageSize.Y = Height;
-			Calibrations[1].FocalLength = FVector2D(Intrinsics[0], Intrinsics[4]);
-			Calibrations[1].PrincipalPoint = FVector2D(Intrinsics[6], Intrinsics[7]);
+			FCameraCalibration& DepthCalibration = Calibrations[2];
+			DepthCalibration.ImageSize.X = Width;
+			DepthCalibration.ImageSize.Y = Height;
+			DepthCalibration.FocalLength = FVector2D(Intrinsics[0], Intrinsics[4]);
+			DepthCalibration.PrincipalPoint = FVector2D(Intrinsics[6], Intrinsics[7]);
 
 			for (int32 I = 0; I < 4; ++I)
 			{
 				for (int32 J = 0; J < 4; ++J)
 				{
-					Calibrations[1].Transform.M[I][J] = Extrinsics[I * 4 + J];
+					DepthCalibration.Transform.M[I][J] = Extrinsics[I * 4 + J];
 				}
 			}
 
 			// depth map (rectified) camera has no distortion
-			Calibrations[1].P1 = 0.0;
-			Calibrations[1].P2 = 0.0;
-			Calibrations[1].K1 = 0.0;
-			Calibrations[1].K2 = 0.0;
-			Calibrations[1].K3 = 0.0;
+			DepthCalibration.P1 = 0.0;
+			DepthCalibration.P2 = 0.0;
+			DepthCalibration.K1 = 0.0;
+			DepthCalibration.K2 = 0.0;
+			DepthCalibration.K3 = 0.0;
 
 			FDepthDataType Output;
 
@@ -631,6 +662,7 @@ bool FDepthGenerateNode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 			}
 
 			InPipelineData->SetData<FDepthDataType>(Pins[2], MoveTemp(Output));
+			InPipelineData->SetData<FCalibrationDataType>(Pins[3], ConvertCameraCalibration(DepthCalibration));
 		}
 		else
 		{
@@ -653,6 +685,59 @@ bool FDepthGenerateNode::End(const TSharedPtr<FPipelineData>& InPipelineData)
 {
 	Reconstructer.Reset();
 	return true;
+}
+
+template <typename T, typename... U>
+concept CIsOneOf = (CSameAs<T, U> || ...);
+
+template<typename From, typename To>
+	requires CIsOneOf<From, FCalibrationDataType, FCameraCalibration> && CIsOneOf<To, FCalibrationDataType, FCameraCalibration>
+To::EType ConvertCameraType(typename From::EType InType)
+{
+	switch (InType)
+	{
+	case From::EType::Video:
+		return To::EType::Video;
+	case From::EType::Depth:
+		return To::EType::Depth;
+	case From::EType::Unknown:
+	default:
+			return To::EType::Unknown;
+	}
+}
+
+template<typename From, typename To>
+	requires CIsOneOf<From, FCalibrationDataType, FCameraCalibration> && CIsOneOf<To, FCalibrationDataType, FCameraCalibration>
+To ConvertCalibrationType(From InType)
+{
+	To ToType;
+	ToType.CameraId = InType.CameraId;
+	ToType.CameraType = ConvertCameraType<From, To>(InType.CameraType);
+	ToType.ImageSize = InType.ImageSize;
+	ToType.FocalLength = InType.FocalLength;
+	ToType.PrincipalPoint = InType.PrincipalPoint;
+
+	ToType.K1 = InType.K1;
+	ToType.K2 = InType.K2;
+	ToType.P1 = InType.P1;
+	ToType.P2 = InType.P2;
+	ToType.K3 = InType.K3;
+	ToType.K4 = InType.K4;
+	ToType.K5 = InType.K5;
+	ToType.K6 = InType.K6;
+	ToType.Transform = InType.Transform;
+
+	return ToType;
+}
+
+FCalibrationDataType FDepthGenerateNode::ConvertCameraCalibration(const FCameraCalibration& InCameraCalibration)
+{
+	return ConvertCalibrationType<FCameraCalibration, FCalibrationDataType>(InCameraCalibration);
+}
+
+FCameraCalibration FDepthGenerateNode::ConvertCalibrationDataType(const FCalibrationDataType& InCalibrationDataType)
+{
+	return ConvertCalibrationType<FCalibrationDataType, FCameraCalibration>(InCalibrationDataType);
 }
 
 

@@ -202,10 +202,17 @@ TResult<void, FMetaHumanCaptureError> FHMCArchiveIngest::IngestFiles(const FStop
 	{
 		return PipelineResult.ClaimError();
 	}
-	
-	OutDepthCameraCalibration = GenerateDepths->GetNodes()[0]->Calibrations[1];
 
-	OutDepthCameraCalibration.CameraId = "Depth";
+	static constexpr int32 DepthCalibrationIndex = 2;
+	if (!GenerateDepths->GetNodes()[0]->Calibrations.IsValidIndex(DepthCalibrationIndex))
+	{
+		FString Message = TEXT("Node failed to provide calibration for the depth camera.");
+		return FMetaHumanCaptureError(EMetaHumanCaptureError::InternalError, MoveTemp(Message));
+	}
+	
+	OutDepthCameraCalibration = GenerateDepths->GetNodes()[0]->Calibrations[DepthCalibrationIndex];
+
+	OutDepthCameraCalibration.CameraId = TEXT("Depth");
 	OutDepthCameraCalibration.CameraType = FCameraCalibration::Depth;
 
 	if (ResizeDepth.IsValid())

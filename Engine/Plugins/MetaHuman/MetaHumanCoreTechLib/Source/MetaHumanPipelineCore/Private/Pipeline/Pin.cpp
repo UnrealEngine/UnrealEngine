@@ -5,8 +5,18 @@
 namespace UE::MetaHuman::Pipeline
 {
 
+FPin::FPin(const FString& InName, EPinDirection InDirection, EPinType InType)
+	: Name(InName), Direction(InDirection), Type(InType)
+{
+}
+
 FPin::FPin(const FString& InName, EPinDirection InDirection, EPinType InType, int32 InGroup)
 	: Name(InName), Direction(InDirection), Type(InType), Group(InGroup)
+{
+}
+
+FPin::FPin(const FString& InName, EPinDirection InDirection, EPinType InType, int32 InGroup, bool bInIsPassthrough, bool bInIsOptional)
+	: Name(InName), Direction(InDirection), Type(InType), Group(InGroup), bIsPassthrough(bInIsPassthrough), bIsOptional(bInIsOptional)
 {
 }
 

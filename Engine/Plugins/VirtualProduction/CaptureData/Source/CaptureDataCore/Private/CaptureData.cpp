@@ -60,7 +60,7 @@ void UCaptureData::NotifyInternalsChanged()
 /////////////////////////////////////////////////////
 // UMeshCaptureData
 
-bool UMeshCaptureData::IsInitialized(EInitializedCheck InInitializedCheck) const
+bool UMeshCaptureData::IsInitialized(ECaptureDataInitializedCheck InInitializedCheck) const
 {
 	// We need access to the source data when fitting and that is not available during runtime
 #if WITH_EDITOR
@@ -239,19 +239,23 @@ void FFootageCaptureMetadata::SetDeviceClass(const FString& InDeviceModel)
 #define CHECK_AND_PRINT_RET(InCondition, InFormat, ...) if (!(InCondition)) { return MakeError(FString::Printf(InFormat, ##__VA_ARGS__)); }
 #define CHECK_AND_RET_ERROR(InFunction) if (UFootageCaptureData::FVerifyResult Result = InFunction; Result.HasError()) { return MoveTemp(Result); }
 
-bool UFootageCaptureData::IsInitialized(EInitializedCheck InInitializedCheck) const
+bool UFootageCaptureData::IsInitialized(ECaptureDataInitializedCheck InInitializedCheck) const
 {
 	return !VerifyData(InInitializedCheck).HasError();
 }
 
-UFootageCaptureData::FVerifyResult UFootageCaptureData::VerifyData(EInitializedCheck InInitializedCheck) const
+UFootageCaptureData::FVerifyResult UFootageCaptureData::VerifyData(ECaptureDataInitializedCheck InInitializedCheck) const
 {
 	CHECK_AND_RET_ERROR(ViewsContainsValidData(InInitializedCheck));
 
-	if (InInitializedCheck == EInitializedCheck::Full)
+	if (EnumHasAnyFlags(InInitializedCheck, ECaptureDataInitializedCheck::Calibrations))
+	{
+		CHECK_AND_RET_ERROR(CalibrationContainsValidData());
+	}
+
+	if (EnumHasAnyFlags(InInitializedCheck, ECaptureDataInitializedCheck::Metadata))
 	{
 		CHECK_AND_RET_ERROR(MetadataContainsValidData());
-		CHECK_AND_RET_ERROR(CalibrationContainsValidData());
 	}
 
 	return MakeValue();
@@ -272,38 +276,32 @@ TArray<UFootageCaptureData::FPathAssociation> UFootageCaptureData::CheckImageSeq
 	return InvalidImageSequences;
 }
 
-UFootageCaptureData::FVerifyResult UFootageCaptureData::ViewsContainsValidData(EInitializedCheck InInitializedCheck) const
+UFootageCaptureData::FVerifyResult UFootageCaptureData::ViewsContainsValidData(ECaptureDataInitializedCheck InInitializedCheck) const
 {
-	CHECK_AND_PRINT_RET(!ImageSequences.IsEmpty(), TEXT("Capture Data doesn't contain image sequences"));
-
-	FFrameRate ImageFrameRate;
-	for (int32 Index = 0; Index < ImageSequences.Num(); ++Index)
+	if (EnumHasAnyFlags(InInitializedCheck, ECaptureDataInitializedCheck::ImageSequences))
 	{
-		UImgMediaSource* ImageSequence = ImageSequences[Index];
+		CHECK_AND_PRINT_RET(!ImageSequences.IsEmpty(), TEXT("Capture Data doesn't contain image sequences"));
 
-		CHECK_AND_PRINT_RET(FImageSequenceUtils::IsImageSequenceValid(ImageSequence), TEXT("Image Sequence asset is invalid"));
-		CHECK_AND_PRINT_RET(ImageSequence->FrameRateOverride.IsValid(), TEXT("Image Sequence asset contains invalid frame rate"));
+		for (int32 Index = 0; Index < ImageSequences.Num(); ++Index)
+		{
+			UImgMediaSource* ImageSequence = ImageSequences[Index];
 
-		ImageFrameRate = ImageSequence->FrameRateOverride;
+			CHECK_AND_PRINT_RET(FImageSequenceUtils::IsImageSequenceValid(ImageSequence), TEXT("Image Sequence asset is invalid"));
+			CHECK_AND_PRINT_RET(ImageSequence->FrameRateOverride.IsValid(), TEXT("Image Sequence asset contains invalid frame rate"));
+		}
 	}
 
-	if (InInitializedCheck != EInitializedCheck::ImageSequencesOnly)
+	if (EnumHasAnyFlags(InInitializedCheck, ECaptureDataInitializedCheck::DepthSequences))
 	{
 		CHECK_AND_PRINT_RET(!DepthSequences.IsEmpty(), TEXT("Capture Data doesn't contain depth sequences"));
 
-		FFrameRate DepthFrameRate;
 		for (int32 Index = 0; Index < DepthSequences.Num(); ++Index)
 		{
 			UImgMediaSource* DepthSequence = DepthSequences[Index];
 
 			CHECK_AND_PRINT_RET(FImageSequenceUtils::IsImageSequenceValid(DepthSequence), TEXT("Depth Sequence asset is invalid"));
 			CHECK_AND_PRINT_RET(DepthSequence->FrameRateOverride.IsValid(), TEXT("Depth Sequence asset contains invalid frame rate"));
-
-			DepthFrameRate = DepthSequence->FrameRateOverride;
 		}
-
-		// It shouldn't be up to the Capture Data to prevent users from using the data with different frame rates.
-		// CHECK_AND_PRINT_RET(ImageFrameRate == DepthFrameRate, TEXT("Image Sequence asset and Depth Sequence asset contain different frame rates"));
 	}
 
 	return MakeValue();

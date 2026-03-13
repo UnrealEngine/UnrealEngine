@@ -856,7 +856,7 @@ void FPipelineProcess::ConnectPins()
 
 		for (FPin& InputPin : Connection.To->Pins)
 		{
-			if (InputPin.Direction == EPinDirection::Input && InputPin.Group == Connection.ToGroup)
+			if (InputPin.Address.IsEmpty() && InputPin.Direction == EPinDirection::Input && InputPin.Group == Connection.ToGroup)
 			{
 				// Get an ordered list of upstream nodes. In general there will be multiple lists of upstream nodes, 
 				// each called a path, due to the node potentially having more than one input 
@@ -880,11 +880,23 @@ void FPipelineProcess::ConnectPins()
 				{
 					bool bIsPathConnected = false;
 
-					for (const TPair<TSharedPtr<FNode>, int32>& NodeAndPinGroup : Path)
+					for (int32 Index = 0; Index < Path.Num(); ++Index)
 					{
+						const TPair<TSharedPtr<FNode>, int32>& NodeAndPinGroup = Path[Index];
+
 						for (const FPin& OutputPin : NodeAndPinGroup.Key->Pins)
 						{
-							if (OutputPin.Direction == EPinDirection::Output && OutputPin.Type == InputPin.Type && OutputPin.Group == NodeAndPinGroup.Value)
+							if (OutputPin.Direction != EPinDirection::Output)
+							{
+								continue;
+							}
+
+							if (!OutputPin.bIsPassthrough && Index != 0)
+							{
+								continue;
+							}
+
+							if (OutputPin.Type == InputPin.Type && OutputPin.Group == NodeAndPinGroup.Value)
 							{
 								bIsPathConnected = true;
 
@@ -918,7 +930,7 @@ void FPipelineProcess::ConnectPins()
 	{
 		for (const FPin& Pin : Node->Pins)
 		{
-			if (Pin.Direction == EPinDirection::Input && Pin.Address.IsEmpty())
+			if (Pin.Direction == EPinDirection::Input && Pin.Address.IsEmpty() && !Pin.bIsOptional)
 			{
 				ExitPipelineData = MakeShared<FPipelineData>();
 				ExitPipelineData->SetExitStatus(EPipelineExitStatus::Unconnected);

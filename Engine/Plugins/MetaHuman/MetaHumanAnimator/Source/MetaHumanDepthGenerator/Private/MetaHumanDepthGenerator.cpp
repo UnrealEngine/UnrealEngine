@@ -384,7 +384,14 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 		return MakeError(MoveTemp(Message));
 	}
 
-	FCameraCalibration DepthCameraCalibration = GenerateDepths->GetNodes()[0]->Calibrations[1];
+	static constexpr int32 DepthCalibrationIndex = 2;
+	if (!GenerateDepths->GetNodes()[0]->Calibrations.IsValidIndex(DepthCalibrationIndex))
+	{
+		FString Message = TEXT("Node failed to provide calibration for the depth camera.");
+		return MakeError(MoveTemp(Message));
+	}
+
+	FCameraCalibration DepthCameraCalibration = GenerateDepths->GetNodes()[0]->Calibrations[DepthCalibrationIndex];
 
 	DepthCameraCalibration.CameraId = TEXT("Depth");
 	DepthCameraCalibration.CameraType = FCameraCalibration::Depth;

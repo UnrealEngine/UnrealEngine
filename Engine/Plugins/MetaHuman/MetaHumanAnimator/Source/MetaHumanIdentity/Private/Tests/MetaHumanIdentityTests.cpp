@@ -86,12 +86,12 @@ bool FMetaHumanIdentityTest::RunTest(const FString& InTestCommand)
 		// Keep the capture data alive until we can add a GC visible reference to the neutral pose
 		TStrongObjectPtr<UMeshCaptureData> CaptureData(NewObject<UMeshCaptureData>());
 		UTEST_NOT_NULL("CaptureData should be valid", CaptureData.Get());
-		UTEST_FALSE("CaptureData is not initialized by default", CaptureData->IsInitialized(UCaptureData::EInitializedCheck::Full));
+		UTEST_FALSE("CaptureData is not initialized by default", CaptureData->IsInitialized(ECaptureDataInitializedCheck::Full));
 
 		// Load some static mesh to validate the capture data
 		CaptureData->TargetMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Script/Engine.StaticMesh'/Engine/BasicShapes/Cube.Cube'"));
 
-		UTEST_TRUE("CaptureData should be valid with a TargetMesh set", CaptureData->IsInitialized(UCaptureData::EInitializedCheck::Full));
+		UTEST_TRUE("CaptureData should be valid with a TargetMesh set", CaptureData->IsInitialized(ECaptureDataInitializedCheck::Full));
 
 		NeutralPose->SetCaptureData(CaptureData.Get());
 

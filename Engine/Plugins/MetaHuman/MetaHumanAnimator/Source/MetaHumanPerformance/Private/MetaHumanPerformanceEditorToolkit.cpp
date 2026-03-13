@@ -846,12 +846,12 @@ void FMetaHumanPerformanceEditorToolkit::HandleSourceDataChanged(UFootageCapture
 			MediaFrameRanges.Add(InAudio, AudioFrameRange);
 		}
 	}
-	else if (InFootageCaptureData && InFootageCaptureData->IsInitialized(UFootageCaptureData::EInitializedCheck::ImageSequencesOnly))
+	else if (InFootageCaptureData && InFootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::ImageSequencesOnly))
 	{
 		InFootageCaptureData->GetFrameRanges(TickRate, Performance->TimecodeAlignment, true, MediaFrameRanges, ProcessingFrameRange, MaxFrameRange);
 	}
 
-	if (Performance->InputType != EDataInputType::Audio && InFootageCaptureData && InFootageCaptureData->IsInitialized(UFootageCaptureData::EInitializedCheck::ImageSequencesOnly))
+	if (Performance->InputType != EDataInputType::Audio && InFootageCaptureData && InFootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::ImageSequencesOnly))
 	{
 		// Get the view index
 		int32 ViewIndex = InFootageCaptureData->GetViewIndexByCameraName(Performance->Camera);
@@ -1888,11 +1888,12 @@ void FMetaHumanPerformanceEditorToolkit::HandleProcessButtonClicked()
 			// Warn the user if the Device Class has not been set in the footage data
 			FString ConfigName;
 			bool bDeviceModelSet = Performance->DefaultSolver->GetConfigDisplayName(Performance->FootageCaptureData, ConfigName);
+			bool bHasDepthData = Performance->HasDepthData();
 			bool bDepthCameraConsistentWithRGBCamera = Performance->DepthCameraConsistentWithRGBCameraOrDiagnosticsNotEnabled();
 
-			if (!bDeviceModelSet || !bDepthCameraConsistentWithRGBCamera)
+			if (!bDeviceModelSet || !bHasDepthData || !bDepthCameraConsistentWithRGBCamera)
 			{
-				bShouldStartProcessing = DisplayWarningsBeforeProcessing(bDeviceModelSet, bDepthCameraConsistentWithRGBCamera);
+				bShouldStartProcessing = DisplayWarningsBeforeProcessing(bDeviceModelSet, bHasDepthData, bDepthCameraConsistentWithRGBCamera);
 			}
 		}
 
@@ -1988,7 +1989,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleImageReviewFocus()
 	}
 }
 
-bool FMetaHumanPerformanceEditorToolkit::DisplayWarningsBeforeProcessing(bool bInDeviceModelIsSet, bool bInConsistentRGBAndDepthCameras) const
+bool FMetaHumanPerformanceEditorToolkit::DisplayWarningsBeforeProcessing(bool bInDeviceModelIsSet, bool bHasDepthData, bool bInConsistentRGBAndDepthCameras) const
 {
 	FText PerformanceWarningMessage;
 
@@ -1996,7 +1997,22 @@ bool FMetaHumanPerformanceEditorToolkit::DisplayWarningsBeforeProcessing(bool bI
 	{
 		PerformanceWarningMessage = FText(LOCTEXT("PerformanceWarnUnknownDeviceModelDialog_Message", "The Device Model in the footage has not been set. Default settings will be used and processing quality may be affected."));
 	}
-	if (!bInConsistentRGBAndDepthCameras)
+
+	if (!bHasDepthData)
+	{
+		FText NoDepthMessage = FText(LOCTEXT("NoDepthDialog_Message", "No Depth image sequence was found in the selected Capture Data. You can continue processing, and depth images will be generated automatically as needed. These depth images are created temporarily in memory for each frame and are not saved to disk."));
+
+		if (PerformanceWarningMessage.ToString().Len() > 0)
+		{
+			PerformanceWarningMessage = FText::FromString(PerformanceWarningMessage.ToString() + TEXT("\n\n") + NoDepthMessage.ToString());
+		}
+		else
+		{
+			PerformanceWarningMessage = NoDepthMessage;
+		}
+	}
+
+	if (bHasDepthData && !bInConsistentRGBAndDepthCameras)
 	{
 		FText SlowDiagnosticsMessage = FText(LOCTEXT("SlowDiagnosticsDialog_Message", "Setting the camera view to the non-default view will result in very slow processing if Processing Diagnostics are enabled. Please set 'Skip Diagnostics' in the Details Panel to disable Processing Diagnostics."));
 
