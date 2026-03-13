@@ -77,6 +77,7 @@ enum class EPCGToolbarButtons
 	Find,
 	PauseRegen,
 	ForceRegen,
+	AutoLayoutNodes,
 	CancelExecution,
 	OpenDebugObjectTreeTab,
 	GraphParams,
@@ -340,6 +341,9 @@ protected:
 
 	/** Returns viewport at specified index if it exists, nullptr otherwise */
 	PCGEDITOR_API TSharedPtr<SPCGEditorViewport> GetViewportWidget(int32 Index) const;
+	
+	/** Auto layout the nodes for better visualization. Returns true if a node has moved.*/
+	PCGEDITOR_API bool AutoLayoutFullGraph();
 
 	// TO BE REMOVED IN 5.8
 	// @todo_pcg
@@ -376,6 +380,9 @@ private:
 
 	/** Force a regeneration by invoking the graph notifications  */
 	void OnForceGraphRegeneration_Clicked();
+
+	/** Auto-Layout nodes in the graph for better layout */
+	void OnAutoLayoutNodes_Clicked();
 
 	/** Whether selected nodes are inspected or not */
 	ECheckBoxState GetInspectedCheckState() const;

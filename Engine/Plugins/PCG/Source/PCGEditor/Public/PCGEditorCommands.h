@@ -27,6 +27,7 @@ public:
 	TSharedPtr<FUICommandInfo> ShowSelectedDetails;
 	TSharedPtr<FUICommandInfo> PauseAutoRegeneration;
 	TSharedPtr<FUICommandInfo> ForceGraphRegeneration;
+	TSharedPtr<FUICommandInfo> AutoLayoutNodes;
 	TSharedPtr<FUICommandInfo> OpenDebugObjectTreeTab;
 	TSharedPtr<FUICommandInfo> RunDeterminismNodeTest;
 	TSharedPtr<FUICommandInfo> RunDeterminismGraphTest;

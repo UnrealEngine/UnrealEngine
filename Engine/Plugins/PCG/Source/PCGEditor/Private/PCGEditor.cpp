@@ -69,6 +69,7 @@
 #include "ToolMenuSection.h"
 #include "UnrealEdGlobals.h"
 #include "Algo/AnyOf.h"
+#include "Algo/TopologicalSort.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -120,6 +121,11 @@ namespace FPCGEditor_private
 	{
 		PCGEditorTabs::CodeEditorID,
 	};
+
+	constexpr int32 DefaultFixedNodeWidth = 250;
+	constexpr int32 DefaultFixedNodeHeight = 200;
+	constexpr int32 NodeLayoutHorizontalGap = 200;
+	constexpr int32 NodeLayoutVerticalGap = 50;
 }
 
 UPCGEditorGraph* FPCGEditor::GetPCGEditorGraph(UPCGGraph* InGraph)
@@ -818,6 +824,7 @@ void FPCGEditor::RegisterToolbarInternal(FToolBarBuilder& ToolbarBuilder) const
 	RegisterToolbarButton(ToolbarBuilder, EPCGToolbarButtons::Find);
 	RegisterToolbarButton(ToolbarBuilder, EPCGToolbarButtons::PauseRegen);
 	RegisterToolbarButton(ToolbarBuilder, EPCGToolbarButtons::ForceRegen);
+	RegisterToolbarButton(ToolbarBuilder, EPCGToolbarButtons::AutoLayoutNodes);
 	RegisterToolbarButton(ToolbarBuilder, EPCGToolbarButtons::CancelExecution);
 	RegisterToolbarButton(ToolbarBuilder, EPCGToolbarButtons::OpenDebugObjectTreeTab);
 
@@ -857,6 +864,11 @@ void FPCGEditor::RegisterToolbarButton(FToolBarBuilder& ToolbarBuilder, EPCGTool
 					FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
 					return ModifierKeys.IsControlDown() ? ForceRegenClearCache : ForceRegen;
 				}));
+			break;
+		}
+	case EPCGToolbarButtons::AutoLayoutNodes:
+		{
+			ToolbarBuilder.AddToolBarButton(PCGEditorCommands.AutoLayoutNodes);
 			break;
 		}
 	case EPCGToolbarButtons::CancelExecution:
@@ -919,6 +931,10 @@ void FPCGEditor::BindCommands()
 	ToolkitCommands->MapAction(
 		PCGEditorCommands.ForceGraphRegeneration,
 		FExecuteAction::CreateSP(this, &FPCGEditor::OnForceGraphRegeneration_Clicked));
+
+	ToolkitCommands->MapAction(
+		PCGEditorCommands.AutoLayoutNodes,
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnAutoLayoutNodes_Clicked));
 
 	ToolkitCommands->MapAction(
 		PCGEditorCommands.CancelExecution,
@@ -1179,6 +1195,25 @@ void FPCGEditor::OnForceGraphRegeneration_Clicked()
 		}
 
 		MainGraph->ForceNotificationForEditor(ChangeType);
+	}
+}
+
+void FPCGEditor::OnAutoLayoutNodes_Clicked()
+{
+	if (MainGraph)
+	{
+		FScopedTransaction NodeMoveTransaction(LOCTEXT("MoveNodesAction", "Auto-Layout Nodes"));
+		
+		if (AutoLayoutFullGraph())
+		{
+			// Force a refresh
+			MainGraph->GetEditorGraph()->ReconstructGraph();
+		}
+		else
+		{
+			// Do not spam the undo buffer if the graph was already well positioned.
+			NodeMoveTransaction.Cancel();
+		}
 	}
 }
 
@@ -3610,6 +3645,176 @@ TSharedPtr<SPCGEditorViewport> FPCGEditor::GetViewportWidget(int32 Index) const
 {
 	check(Index >= 0 && Index < PCGEditorTabs::NumViewportTabs);
 	return ViewportWidgets[Index];
+}
+
+bool FPCGEditor::AutoLayoutFullGraph()
+{
+	UPCGNode* InputNode = MainGraph->InputNode;
+	check(InputNode);
+	UPCGNode* OutputNode = MainGraph->OutputNode;
+	check(OutputNode);
+
+	TArray<UPCGNode*> AllNodes = MainGraph->GetNodes();
+	AllNodes.Add(InputNode);
+	AllNodes.Add(OutputNode);
+	
+	// Precompute predecessor since we use it more than once
+	TMap<UPCGNode*, TSet<UPCGNode*>> PredecessorNodes;
+	for (UPCGNode* Node : AllNodes)
+	{
+		TSet<UPCGNode*>& CurPred = PredecessorNodes.Add(Node);
+		for (UPCGPin* Pin : Node->GetInputPins())
+		{
+			for (UPCGEdge* Edge : Pin->Edges)
+			{
+				if (Edge && Edge->InputPin && Edge->InputPin->Node)
+				{
+					CurPred.Add(Edge->InputPin->Node);
+				}
+			}
+		}
+	}
+	
+	auto GetNodePredecessor = [&PredecessorNodes](const UPCGNode* Node) -> TSet<UPCGNode*>
+	{
+		return PredecessorNodes[Node];
+	};
+	
+	// Use the min position as the base position to keep the graph approx. where it is
+	FIntVector2 BasePosition{AllNodes[0]->PositionX, AllNodes[0]->PositionY};
+	for (const UPCGNode* Node : AllNodes)
+	{
+		FIntVector2 CurPosition{Node->PositionX, Node->PositionY};
+		BasePosition.X = FMath::Min(BasePosition.X, CurPosition.X);
+		BasePosition.Y = FMath::Min(BasePosition.Y, CurPosition.Y);
+	}
+	
+	bool bNodeMovementOccurred = false;
+	auto SetNodePosition = [&bNodeMovementOccurred](UPCGNode* Node, int32 NewPositionX, int32 NewPositionY)
+	{
+		int32 CurPositionX = 0;
+		int32 CurPositionY = 0;
+		Node->GetNodePosition(CurPositionX, CurPositionY);
+		if (CurPositionX != NewPositionX || CurPositionY != NewPositionY)
+		{
+			bNodeMovementOccurred = true;
+			Node->Modify();
+			Node->SetNodePosition(NewPositionX, NewPositionY);
+		}
+	};
+	
+	// Extract lonely nodes (Nodes without any connection), we'll place them manually
+	auto IsLonely = [](const UPCGNode* Node) -> bool
+	{
+		return !Node->GetFirstConnectedInputPin() && !Node->GetFirstConnectedOutputPin();
+	};
+	
+	TArray<UPCGNode*> LonelyNodes;
+	TArray<UPCGNode*> SortedAttachedNodes;
+	for (UPCGNode* Node : MainGraph->GetNodes())
+	{
+		if (IsLonely(Node))
+		{
+			LonelyNodes.Add(Node);
+		}
+		else
+		{
+			SortedAttachedNodes.Add(Node);
+		}
+	}
+	
+	const bool bInputIsLonely = IsLonely(InputNode);
+	const bool bOutputIsLonely = IsLonely(OutputNode);
+	
+	if (!bInputIsLonely)
+	{
+		SortedAttachedNodes.Add(InputNode);
+	}
+	
+	if (!bOutputIsLonely)
+	{
+		SortedAttachedNodes.Add(OutputNode);
+	}
+	
+	Algo::TopologicalSort(SortedAttachedNodes, GetNodePredecessor);
+	
+	// Give space for the input node
+	if (bInputIsLonely)
+	{
+		BasePosition.X += (FPCGEditor_private::DefaultFixedNodeWidth + FPCGEditor_private::NodeLayoutHorizontalGap);
+	}
+	
+	// Associate a layer to each node
+	int MaxLayerIndex = 0;
+	TMap<UPCGNode*, int> NodeToLayerIndex;
+	for (UPCGNode* Node : SortedAttachedNodes)
+	{
+		NodeToLayerIndex.Add(Node, 0);
+	}
+
+	for (UPCGNode* Node : SortedAttachedNodes)
+	{
+		int MaxLayerOfPred = 0;
+		for (UPCGNode* PredNode: GetNodePredecessor(Node))
+		{
+			MaxLayerOfPred = FMath::Max(MaxLayerOfPred, NodeToLayerIndex[PredNode] + 1);
+		}
+		NodeToLayerIndex[Node] = MaxLayerOfPred;
+		MaxLayerIndex = FMath::Max(MaxLayerIndex, MaxLayerOfPred);
+	}
+	
+	TArray<TArray<UPCGNode*>> LayerMembersByIndex;
+	LayerMembersByIndex.SetNum(MaxLayerIndex+1);
+	for (UPCGNode* Node : SortedAttachedNodes)
+	{
+		LayerMembersByIndex[NodeToLayerIndex[Node]].Add(Node);
+	}
+
+	// Set Positions for attached nodes
+	int32 CurrentLayerPosX = BasePosition.X;
+	int32 MaxPositionY = BasePosition.Y;
+	for (TArray<UPCGNode*>& CurLayer : LayerMembersByIndex)
+	{
+		if (CurLayer.IsEmpty())
+		{
+			continue;
+		}
+		
+		int32 CurLayerPosY = BasePosition.Y;
+		int32 MaxNodeWidthForLayer = 0;
+		for (UPCGNode* Node : CurLayer)
+		{
+			SetNodePosition(Node, CurrentLayerPosX, CurLayerPosY);
+			
+			// Update next Pos Y for this layer
+			CurLayerPosY += FPCGEditor_private::DefaultFixedNodeHeight + FPCGEditor_private::NodeLayoutVerticalGap;
+			
+			MaxNodeWidthForLayer = FMath::Max(MaxNodeWidthForLayer, FPCGEditor_private::DefaultFixedNodeWidth);
+			MaxPositionY = FMath::Max(MaxPositionY, CurLayerPosY);
+		}
+		
+		//Update position X for the next layer
+		CurrentLayerPosX += MaxNodeWidthForLayer + FPCGEditor_private::NodeLayoutHorizontalGap;
+	}
+	
+	if (bInputIsLonely)
+	{
+		SetNodePosition(InputNode, BasePosition.X - (FPCGEditor_private::DefaultFixedNodeWidth + FPCGEditor_private::NodeLayoutHorizontalGap), BasePosition.Y);
+	}
+	
+	if (bOutputIsLonely)
+	{
+		SetNodePosition(OutputNode, CurrentLayerPosX, BasePosition.Y);
+	}
+	
+	int32 LonelyLayerPosX = BasePosition.X;
+	for (UPCGNode* LonelyNode : LonelyNodes)
+	{
+		SetNodePosition(LonelyNode, LonelyLayerPosX, MaxPositionY);
+		LonelyLayerPosX += FPCGEditor_private::DefaultFixedNodeWidth + FPCGEditor_private::NodeLayoutHorizontalGap;
+	}
+	
+	return bNodeMovementOccurred;
 }
 
 TSharedRef<SPCGEditorViewport> FPCGEditor::CreateViewportWidget()
