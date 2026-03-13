@@ -897,9 +897,6 @@ void FModuleManager::OnObjectCleanup()
 			{
 				UE_LOG(LogModuleManager, Log, TEXT("OnObjectCleanup: unloading dynamic library '%s'"), *LibraryAndModulesIterator.Key());
 
-				// Give various systems a last chance to clean up before removal
-				OnLibraryUnmountCallback.Broadcast();
-
 #if UE_DELEGATE_CHECK_LIFETIME
 				FMulticastDelegateTracker::CheckForStaleDelegatesInModules(LibraryAndModulesIterator.Value());
 #endif // UE_DELEGATE_CHECK_LIFETIME

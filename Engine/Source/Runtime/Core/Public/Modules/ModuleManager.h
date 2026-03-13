@@ -547,25 +547,13 @@ public:
 	}
 
 	/**
-	 * Gets a multicast delegate that is executed to trigger the removal of all UObjects belonging to a list of modules, when these modules are unloaded.
-	 * This event only occurs with merged modules, when a merged library is being unmounted.
+	 * Gets a multicast delegate that is executed when any UObjects need destroying before modules are unloaded.
 	 *
 	 * @return The delegate.
 	 */
 	TMulticastDelegateRegistration<void(TConstArrayView<FName>)>& OnModulesUnloaded()
 	{
 		return OnModulesUnloadCallback;
-	}
-
-	/**
-	 * Gets a multicast delegate that is executed right before a merged library is unmounted, after every object in linked modules has been destroyed.
-	 * This event only occurs with merged modules, when a merged library is being unmounted.
-	 *
-	 * @return The delegate.
-	 */
-	TMulticastDelegateRegistration<void()>& OnLibraryUnmount()
-	{
-		return OnLibraryUnmountCallback;
 	}
 
 	/**
@@ -775,9 +763,6 @@ private:
 
 	/** Multicast delegate called to remove any loaded objects for a list of modules. */
 	TMulticastDelegate<void(TConstArrayView<FName>)> OnModulesUnloadCallback;
-
-	/** Multicast delegate called to remove anything left before a library unmounts. */
-	TMulticastDelegate<void()> OnLibraryUnmountCallback;
 
 	/** Delegate called to check whether any module to delay-unload still has live objects. */
 	TDelegate<bool(TConstArrayView<FName>)> CheckLiveObjectsInModulesCallback;
