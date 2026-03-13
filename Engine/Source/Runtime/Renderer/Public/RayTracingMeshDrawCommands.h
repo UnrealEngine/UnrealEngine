@@ -11,6 +11,7 @@
 
 class FRayTracingGeometry;
 struct FRayTracingSBTAllocation;
+class FViewUniformShaderParameters;
 
 struct FRayTracingCachedMeshCommandFlags
 {

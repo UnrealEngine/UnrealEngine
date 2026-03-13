@@ -14,7 +14,7 @@ MeshPassProcessor.inl:
 #include "PSOPrecacheValidation.h"
 #include "SceneView.h"
 #include "VariableRateShadingImageManager.h"
-
+#include "MeshMaterialShader.h"
 
 static EVRSShadingRate GetShadingRateFromMaterial(EMaterialShadingRate MaterialShadingRate)
 {

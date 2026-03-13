@@ -12,6 +12,7 @@
 #include "RendererUtils.h"
 #include "ShaderParameterStruct.h"
 #include "SceneView.h"
+#include "Rendering/SubstrateMaterialShared.h"
 
 // Forward declarations.
 class FScene;

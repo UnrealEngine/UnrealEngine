@@ -23,6 +23,8 @@
 #include "SkyAtmosphereRendering.h"
 #include "MobileBasePassRendering.h"
 #include "MobileReflectionEnvironmentCapture.h"
+#include "SimpleMeshDrawCommandPass.h"
+#include "SceneCore.h"
 
 #if WITH_EDITOR
 #include "CanvasTypes.h"

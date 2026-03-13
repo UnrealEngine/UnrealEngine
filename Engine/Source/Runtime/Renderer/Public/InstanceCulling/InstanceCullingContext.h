@@ -16,7 +16,7 @@ class FGPUScenePrimitiveCollector;
 class FInstanceCullingDeferredContext;
 struct FMeshDrawCommandPassStats;
 class FSceneCullingRendererHierarchicalCullingQuery;
-
+class FGlobalShaderMap;
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 

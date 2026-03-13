@@ -18,6 +18,7 @@
 #include "ShaderPlatformCachedIniValue.h"
 #include "StereoRenderUtils.h"
 #include "VariableRateShadingImageManager.h"
+#include "SceneCore.h"
 
 bool MobileLocalLightsBufferEnabled(const FStaticShaderPlatform Platform)
 {

@@ -29,6 +29,7 @@
 #include "ClearQuad.h"
 #include "HairStrands/HairStrandsData.h"
 #include "VariableRateShadingImageManager.h"
+#include "HairStrands/HairStrandsUtils.h"
 
 using namespace LightFunctionAtlas;
 

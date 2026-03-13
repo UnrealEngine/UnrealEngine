@@ -4,6 +4,7 @@
 
 #include "SceneTexturesConfig.h"
 #include "ScreenPass.h"
+#include "Engine/BlendableInterface.h"
 
 struct FSceneWithoutWaterTextures;
 

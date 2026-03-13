@@ -38,6 +38,7 @@
 #include "UnrealEngine.h"
 #include "DepthCopy.h"
 #include "PSOPrecacheSettings.h"
+#include "VelocityRendering.h"
 
 static TAutoConsoleVariable<int32> CVarParallelPrePass(
 	TEXT("r.ParallelPrePass"),

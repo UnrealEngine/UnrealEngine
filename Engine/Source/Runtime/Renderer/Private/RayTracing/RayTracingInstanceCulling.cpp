@@ -4,8 +4,20 @@
 
 #if RHI_RAYTRACING
 
+#include "HAL/IConsoleManager.h"
+#include "HAL/Platform.h"
+#include "Logging/LogMacros.h"
 #include "Lumen/Lumen.h"
+#include "Math/BoxSphereBounds.h"
+#include "Math/UnrealMathUtility.h"
+#include "Math/Vector.h"
+#include "MegaLights/MegaLights.h"
+#include "PrimitiveSceneProxy.h"
+#include "RayTracing/RaytracingOptions.h"
 #include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneView.h"
+#include "ShowFlags.h"
 
 static TAutoConsoleVariable<int32> CVarRayTracingCulling(
 	TEXT("r.RayTracing.Culling"),

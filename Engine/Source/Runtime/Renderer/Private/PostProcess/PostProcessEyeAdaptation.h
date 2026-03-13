@@ -6,6 +6,8 @@
 
 class FLocalExposureParameters;
 class FScene;
+struct FPostProcessSettings;
+enum EAutoExposureMethod : int;
 
 namespace AutoExposurePermutation
 {

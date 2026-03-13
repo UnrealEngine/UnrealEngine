@@ -9,6 +9,7 @@
 #include "Channels/RemoteSessionChannel.h"
 #include "Engine/Texture2D.h"
 #include "SceneViewExtension.h"
+#include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialDomain.h"
@@ -30,7 +31,14 @@
 
 #include "PostProcess/DrawRectangle.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
+#include "RHI.h"
 #include "RHIResourceUtils.h"
+#include "SceneView.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderPermutation.h"
+#include "Engine/BlendableInterface.h"
+#include "RenderGraph.h"
+#include "Templates/SharedPointer.h"
 
 #define CAMERA_MESSAGE_ADDRESS TEXT("/ARCamera")
 

@@ -9,7 +9,7 @@
 #include "ScreenPass.h"
 #include "TranslucentRendering.h"
 #include "PostProcess/LensDistortion.h"
-
+#include "TranslucentPassResource.h"
 
 // Returns whether motion blur is enabled for the requested view.
 bool IsMotionBlurEnabled(const FViewInfo& View);

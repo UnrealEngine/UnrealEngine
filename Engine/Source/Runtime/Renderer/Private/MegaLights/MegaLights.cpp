@@ -11,6 +11,7 @@
 #include "StochasticLighting/StochasticLighting.h"
 #include "Froxel/FroxelGridUtils.h"
 #include "FirstPersonSceneExtension.h"
+#include "SceneCore.h"
 
 static TAutoConsoleVariable<bool> CVarMegaLightsSupported(
 	TEXT("r.MegaLights.Supported"),

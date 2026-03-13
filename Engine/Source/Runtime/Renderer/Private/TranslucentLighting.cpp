@@ -60,6 +60,7 @@
 #include "LightFunctionAtlas.h"
 #include "BlueNoise.h"
 #include "PSOPrecacheSettings.h"
+#include "SimpleMeshDrawCommandPass.h"
 
 using namespace LightFunctionAtlas;
 

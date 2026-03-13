@@ -40,6 +40,7 @@ LightGridInjection.cpp
 #include "LightGridDefinitions.h"
 #include "VolumetricFog.h"
 #include "LightViewData.h"
+#include "HairStrands/HairStrandsTransmittance.h"
 
 static TAutoConsoleVariable<bool> CVarLightGridAsyncCompute(
 	TEXT("r.Forward.LightGridAsyncCompute"),

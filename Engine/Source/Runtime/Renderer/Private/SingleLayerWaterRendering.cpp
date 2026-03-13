@@ -25,6 +25,7 @@
 #include "UnrealEngine.h"
 #include "CustomDepthRendering.h"
 #include "HairStrands/HairStrandsData.h"
+#include "HairStrands/HairStrandsComposition.h"
 #include "ComponentRecreateRenderStateContext.h"
 
 #include "DepthCopy.h"

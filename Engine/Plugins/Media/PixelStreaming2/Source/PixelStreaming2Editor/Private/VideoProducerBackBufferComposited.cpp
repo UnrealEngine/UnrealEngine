@@ -9,6 +9,10 @@
 #include "PixelCaptureInputFrameRHI.h"
 #include "ScreenPass.h"
 #include "Slate/SlateViewportProvider.h"
+#include "SceneView.h"
+#include "RenderGraph.h"
+#include "RHI.h"
+#include "GenericPlatform/GenericPlatformTime.h"
 
 namespace UE::EditorPixelStreaming2
 {

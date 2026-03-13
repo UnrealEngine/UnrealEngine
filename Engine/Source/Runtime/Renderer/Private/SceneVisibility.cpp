@@ -61,6 +61,7 @@
 #include "CompositionLighting/PostProcessDeferredDecals.h"
 #include "DecalRenderingShared.h"
 #include "SceneCulling/SceneCullingRenderer.h"
+#include "VelocityRendering.h"
 
 bool GDistanceCullToSphereEdge = true;
 static FAutoConsoleVariableRef CVarDistanceCullToSphereEdge(

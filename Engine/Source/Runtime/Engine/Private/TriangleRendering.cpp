@@ -14,6 +14,7 @@
 #include "SceneView.h"
 #include "UnrealClient.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "MaterialShared.h"
 
 DECLARE_GPU_STAT_NAMED(CanvasDrawTriangles, TEXT("CanvasDrawTriangles"));
 

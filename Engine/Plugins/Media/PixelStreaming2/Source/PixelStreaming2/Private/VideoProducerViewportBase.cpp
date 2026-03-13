@@ -11,6 +11,9 @@
 #include "MediaShaders.h"
 #include "PixelCaptureInputFrameRHI.h"
 #include "ScreenPass.h"
+#include "SceneView.h"
+#include "RenderGraph.h"
+#include "RHI.h"
 
 namespace UE::PixelStreaming2
 {

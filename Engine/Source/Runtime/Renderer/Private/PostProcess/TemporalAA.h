@@ -7,10 +7,12 @@
 #include "PostProcess/LensDistortion.h"
 #include "TemporalUpscaler.h"
 #include "MegaFiltersInterface.h"
+#include "TranslucentPassResource.h"
+#include "SceneRendering.h"
 
 struct FTemporalAAHistory;
 struct FTranslucencyPassResources;
-
+struct FTSRHistory;
 
 /** Configuration of the main temporal AA pass. */
 enum class EMainTAAPassConfig : uint8

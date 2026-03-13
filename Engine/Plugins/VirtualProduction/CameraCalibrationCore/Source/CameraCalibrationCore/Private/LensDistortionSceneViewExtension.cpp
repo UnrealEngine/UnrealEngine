@@ -16,6 +16,9 @@
 #include "ShaderParameterStruct.h"
 #include "SystemTextures.h"
 #include "TextureResource.h"
+#include "SceneView.h"
+#include "RenderGraph.h"
+#include "RHI.h"
 
 TAutoConsoleVariable<int32> CVarLensDistortionInvertGridDensity(
 	TEXT("r.LensDistortion.InvertGridDensity"),

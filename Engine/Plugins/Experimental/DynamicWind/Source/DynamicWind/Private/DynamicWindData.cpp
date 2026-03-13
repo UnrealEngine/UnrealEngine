@@ -3,12 +3,19 @@
 #include "DynamicWindData.h"
 #include "DynamicWindSkeletalData.h"
 #include "DynamicWindProvider.h"
+#include "Engine/SkeletalMesh.h"
 #include "RenderingThread.h"
 #include "RenderUtils.h"
+#include "RenderTransform.h"
+#include "Math/MathFwd.h"
 #include "ScenePrivate.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinningSceneExtensionProxy.h"
 #include "SkinningDefinitions.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
+#include "NaniteSceneProxy.h"
+
+class FSceneInterface;
 
 bool UDynamicWindData::IsEnabled() const
 {

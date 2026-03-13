@@ -11,6 +11,8 @@
 #include "SceneCulling/SceneCulling.h"
 #include "SceneCulling/SceneCullingRenderer.h"
 #include "Rendering/NaniteStreamingManager.h"
+#include "Nanite/NaniteCullRaster.h"
+#include "HairStrands/HairStrandsTransmittance.h"
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #include "DynamicPrimitiveDrawing.h"

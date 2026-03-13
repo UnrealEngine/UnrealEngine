@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "NiagaraTypes.h"
 #include "MeshPassProcessor.h"
+#include "PrimitiveComponentId.h"
+#include "RenderGraphFwd.h"
 
 #include "NiagaraDataManager.h"
 #include "NiagaraDataManager_StaticMesh.generated.h"

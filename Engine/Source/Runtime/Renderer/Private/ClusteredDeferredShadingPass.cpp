@@ -30,6 +30,7 @@
 #include "Substrate/Substrate.h"
 #include "LightFunctionAtlas.h"
 #include "AnisotropyRendering.h"
+#include "HairStrands/HairStrandsTransmittance.h"
 
 static FAutoConsoleVariableDeprecated CVarUseClusteredDeferredShadingDep(TEXT("r.UseClusteredDeferredShading"), TEXT("r.UseClusteredDeferredShading_ToBeRemoved"), TEXT("5.7"));
 

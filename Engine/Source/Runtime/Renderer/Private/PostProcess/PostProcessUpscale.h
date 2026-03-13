@@ -4,6 +4,7 @@
 
 #include "OverridePassSequence.h"
 #include "PostProcess/LensDistortion.h"
+#include "SceneView.h"
 
 enum class EUpscaleMethod : uint8
 {

@@ -8,6 +8,10 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "ScreenPass.h"
 #include "TextureResource.h"
+#include "SceneView.h"
+#include "GlobalShader.h"
+#include "RenderGraph.h"
+#include "RHI.h"
 
 namespace UE::ViewportWidgetOverlay::Private
 {

@@ -18,6 +18,9 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "RHI.h"
+#include "SceneView.h"
+#include "GlobalShader.h"
 
 #define LOCTEXT_NAMESPACE "DMMaterialShapshotLibrary"
 

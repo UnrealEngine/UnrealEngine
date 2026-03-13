@@ -6,6 +6,7 @@
 #include "OverridePassSequence.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "PostProcess/LensDistortion.h"
+#include "SceneView.h"
 
 //UE_ENABLE_DEBUG_DRAWING i.e. !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || WITH_EDITOR
 //Only available in Debug/Development/Editor builds due to current use cases, but can be extended in future
