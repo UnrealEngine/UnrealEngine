@@ -6321,7 +6321,7 @@ void FControlRigEditMode::TickManipulatableObjects(const TArray<TWeakObjectPtr<U
 void FControlRigEditMode::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
 {
 	// if world gets cleaned up first, we destroy gizmo actors
-	if (WorldPtr == World || Owner && Owner->GetWorld()	== World)
+	if ((WorldPtr == World) || (Owner && Owner->GetWorld() == World))
 	{
 		DestroyShapesActors(nullptr);
 	}
