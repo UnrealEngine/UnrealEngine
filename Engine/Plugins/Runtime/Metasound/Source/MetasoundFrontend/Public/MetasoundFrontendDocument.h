@@ -971,6 +971,9 @@ struct FMetasoundFrontendClassStyleDisplay
 	,	bShowInputNames(InDisplayStyle.bShowInputNames)
 	,	bShowOutputNames(InDisplayStyle.bShowOutputNames)
 	,	bShowLiterals(InDisplayStyle.bShowLiterals)
+	,	StyleSet(InDisplayStyle.StyleSet)
+	,	Icon(InDisplayStyle.Icon)
+	,	Color(InDisplayStyle.Color)
 	{
 	}
 
@@ -988,6 +991,15 @@ struct FMetasoundFrontendClassStyleDisplay
 
 	UPROPERTY()
 	bool bShowLiterals = true;
+
+	UPROPERTY()
+	FName StyleSet;
+
+	UPROPERTY()
+	FName Icon;
+
+	UPROPERTY()
+	FName Color;
 #endif // WITH_EDITORONLY_DATA
 };
 

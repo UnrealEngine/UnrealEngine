@@ -1589,14 +1589,12 @@ FLinearColor UMetasoundEditorGraphExternalNode::GetNodeTitleColor() const
 
 FSlateIcon UMetasoundEditorGraphExternalNode::GetNodeTitleIcon() const
 {
-	if (bIsClassNative)
-	{
-		return FSlateIcon("MetaSoundStyle", "MetasoundEditor.Graph.Node.Class.Native");
-	}
-	else
+	if (!bIsClassNative)
 	{
 		return FSlateIcon("MetasoundStyle", "MetasoundEditor.Graph.Node.Class.Graph");
 	}
+
+	return FSlateIcon();
 }
 
 bool UMetasoundEditorGraphExternalNode::ShouldDrawNodeAsControlPointOnly(int32& OutInputPinIndex, int32& OutOutputPinIndex) const

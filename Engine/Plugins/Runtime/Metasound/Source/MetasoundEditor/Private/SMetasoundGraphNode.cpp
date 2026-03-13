@@ -59,6 +59,7 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
+#include "Widgets/SToolTip.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
@@ -211,7 +212,7 @@ namespace Metasound
 			TSharedPtr<SButton> SimulationButton;
 			TSharedRef<SWidget> SimulationWidget = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
-			.Padding(2.0f, 0.0f, 0.0f, 0.0f)
+			.Padding(7.0f, 0.0f, 0.0f, 0.0f)
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
 			[
@@ -450,18 +451,21 @@ namespace Metasound
 
 		TSharedRef<SWidget> SMetaSoundGraphNode::CreateTitleWidget(TSharedPtr<SNodeTitle> NodeTitle)
 		{
-			Frontend::FConstNodeHandle NodeHandle = GetMetaSoundNode().GetConstNodeHandle();
-			if (!NodeHandle->GetClassStyle().Display.bShowName)
+			TSharedRef<SWidget> DefaultTitle = SGraphNode::CreateTitleWidget(NodeTitle);
+
+			const UMetasoundEditorGraphNode& Node = GetMetaSoundNode();
+			const FMetasoundFrontendClass* FrontendClass = Node.GetFrontendClass();
+			if (!FrontendClass || !FrontendClass->Style.Display.bShowName)
 			{
 				return SNullWidget::NullWidget;
 			}
 
 			TSharedPtr<SHorizontalBox> TitleBoxWidget = SNew(SHorizontalBox);
 
-			FSlateIcon NodeIcon = GetMetaSoundNode().GetNodeTitleIcon();
+			const FSlateIcon NodeIcon = Node.GetNodeTitleIcon();
 			if (const FSlateBrush* IconBrush = NodeIcon.GetIcon())
 			{
-				if (IconBrush != FStyleDefaults::GetNoBrush())
+				if (IconBrush != FStyleDefaults::GetNoBrush() && Node.GetBreadcrumb().bIsClassNative)
 				{
 					TSharedPtr<SImage> Image;
 					TitleBoxWidget->AddSlot()
@@ -568,87 +572,253 @@ namespace Metasound
 
 		FLinearColor SMetaSoundGraphNode::GetNodeTitleColorOverride() const
 		{
-			FLinearColor ReturnTitleColor = GraphNode->IsDeprecated() ? FLinearColor::Red : GetNodeObj()->GetNodeTitleColor();
+			const UMetasoundEditorGraphNode& Node = GetMetaSoundNode();
 
-			if (!GraphNode->IsNodeEnabled() || GraphNode->IsDisplayAsDisabledForced() || GraphNode->IsNodeUnrelated())
+			FMetasoundFrontendClassStyleDisplay StyleDisplay;
+			if (const FMetasoundFrontendClass* FrontendClass = Node.GetFrontendClass())
 			{
-				ReturnTitleColor *= FLinearColor(0.5f, 0.5f, 0.5f, 0.4f);
-			}
-			else
-			{
-				ReturnTitleColor.A = FadeCurve.GetLerp();
+				StyleDisplay = FrontendClass->Style.Display;
 			}
 
-			return ReturnTitleColor;
+			FLinearColor TitleColor = GraphNode->IsDeprecated() ? FLinearColor::Red : GetNodeObj()->GetNodeTitleColor();
+			const bool bDimTitle = !GraphNode->IsNodeEnabled() || GraphNode->IsDisplayAsDisabledForced() || GraphNode->IsNodeUnrelated();
+
+			if (bDimTitle)
+			{
+				TitleColor *= FLinearColor(0.5f, 0.5f, 0.5f, 0.4f);
+				return TitleColor;
+			}
+
+			if (ClassType != EMetasoundFrontendClassType::External)
+			{
+				TitleColor.A = FadeCurve.GetLerp();
+				return TitleColor;
+			}
+
+			if (!Node.GetBreadcrumb().bIsClassNative)
+			{
+				TitleColor = FMath::Lerp(TitleColor, FLinearColor::White, 0.5f);
+				return TitleColor;
+			}
+
+			if (FSlateStyleRegistry::FindSlateStyle(StyleDisplay.StyleSet))
+			{
+				// Use white text if we're applying a style color to the node title's background.
+				return FLinearColor::White;
+			}
+
+			return TitleColor;
 		}
 
 		void SMetaSoundGraphNode::SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget)
 		{
 			SGraphNode::SetDefaultTitleAreaWidget(DefaultTitleAreaWidget);
 
-			Metasound::Frontend::FConstNodeHandle NodeHandle = GetMetaSoundNode().GetConstNodeHandle();
-			if (NodeHandle->GetClassStyle().Display.bShowName)
-			{
-				DefaultTitleAreaWidget->ClearChildren();
-				TSharedPtr<SNodeTitle> NodeTitle = SNew(SNodeTitle, GraphNode);
+			const UMetasoundEditorGraphNode& Node = GetMetaSoundNode();
 
-				DefaultTitleAreaWidget->AddSlot()
+			FMetasoundFrontendClassStyleDisplay StyleDisplay;
+			if (const FMetasoundFrontendClass* FrontendClass = Node.GetFrontendClass())
+			{
+				StyleDisplay = FrontendClass->Style.Display;
+			}
+
+			if (!StyleDisplay.bShowName)
+			{
+				DefaultTitleAreaWidget->SetVisibility(EVisibility::Collapsed);
+				return;
+			}
+
+			DefaultTitleAreaWidget->ClearChildren();
+			const TSharedPtr<SNodeTitle> NodeTitle = SNew(SNodeTitle, GraphNode);
+
+			const TSharedRef<SWidget> TitleContent =
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(0.f, 0.f, 6.f, 0.f))
+				[
+					CreateTitleIcon()
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						CreateTitleWidget(NodeTitle)
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						NodeTitle.ToSharedRef()
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Center)
+				[
+					CreateTitleRightWidget()
+				];
+
+			const FLinearColor TitleBorderColor = Node.GetBreadcrumb().bIsClassNative ? GetTitleBorderColor() : GetNodeObj()->GetNodeTitleColor();
+
+			const TSharedRef<SWidget> MainTitleArea =
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("Graph.Node.ColorSpill"))
+				.Padding(FMargin(10.f, 5.f, 10.f, 3.f))
+				.BorderBackgroundColor(TitleBorderColor)
 				.HAlign(HAlign_Fill)
 				.VAlign(VAlign_Center)
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Fill)
-					[
-						SNew(SBorder)
-						.BorderImage(FAppStyle::GetBrush("NoBorder"))
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							[
-								SNew(SVerticalBox)
-								+ SVerticalBox::Slot()
-								.AutoHeight()
-								.HAlign(HAlign_Center)
-								[
-									CreateTitleWidget(NodeTitle)
-								]
-								+ SVerticalBox::Slot()
-								.AutoHeight()
-								[
-									NodeTitle.ToSharedRef()
-								]
-							]
-						]
-					]
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					.Padding(0, 0, 5, 0)
-					.AutoWidth()
-					[
-						CreateTitleRightWidget()
-					]
+					TitleContent
 				];
 
-				DefaultTitleAreaWidget->AddSlot()
-				.VAlign(VAlign_Top)
+			DefaultTitleAreaWidget->AddSlot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Center)
+			[
+				MainTitleArea
+			];
+
+			DefaultTitleAreaWidget->AddSlot()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SBorder)
+				.Visibility(EVisibility::HitTestInvisible)
+				.BorderImage( FAppStyle::GetBrush( "Graph.Node.TitleHighlight" ) )
+				.BorderBackgroundColor( this, &SGraphNode::GetNodeTitleIconColor )
+				[
+					SNew(SSpacer)
+					.Size(FVector2D(20,20))
+				]
+			];
+		}
+
+		TSharedRef<SWidget> SMetaSoundGraphNode::CreateTitleIcon() const
+		{
+			if (ClassType == EMetasoundFrontendClassType::Input || ClassType == EMetasoundFrontendClassType::Output)
+			{
+				return SNullWidget::NullWidget;
+			}
+
+			const UMetasoundEditorGraphNode& Node = GetMetaSoundNode();
+
+			const bool bIsAsset = !Node.GetBreadcrumb().bIsClassNative;
+
+			FText AuthorText = FText::GetEmpty();
+			bool bShowAuthor = false;
+
+			if (bIsAsset)
+			{
+				if (const FMetasoundFrontendClass* FrontendClass = Node.GetFrontendClass())
+				{
+					const FMetasoundFrontendClassMetadata& Metadata = FrontendClass->Metadata;
+					const FString MetadataAuthor = Metadata.GetAuthor();
+
+					if (!MetadataAuthor.IsEmpty())
+					{
+						AuthorText = FText::Format(LOCTEXT("MetaSoundNodeAuthorFormat", "Author: {0}"), FText::FromString(MetadataAuthor));
+						bShowAuthor = true;
+					}
+				}
+			}
+
+			const FSlateBrush* IconBrush = bIsAsset ? Node.GetNodeTitleIcon().GetIcon() : GetIconBrush();
+
+			if (!IconBrush)
+			{
+				return SNullWidget::NullWidget;
+			}
+
+			TSharedPtr<SToolTip> AuthorToolTip;
+			if (bShowAuthor)
+			{
+				AuthorToolTip =
+					SNew(SToolTip)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(0, 0, 0, 2)
+						[
+							SNew(STextBlock)
+							.Text(AuthorText)
+						]
+					];
+			}
+
+			return SNew(SBox)
+				.WidthOverride(20.f)
+				.HeightOverride(20.f)
+				.ToolTip(AuthorToolTip)
 				[
 					SNew(SBorder)
-					.Visibility(EVisibility::HitTestInvisible)
-					.BorderImage( FAppStyle::GetBrush( "Graph.Node.TitleHighlight" ) )
-					.BorderBackgroundColor( this, &SGraphNode::GetNodeTitleIconColor )
+					.HAlign(HAlign_Fill)
+					.BorderImage_Lambda([]()
+					{
+						static const FSlateRoundedBoxBrush RoundedBoxBrush(FLinearColor::White, 3.f);
+						return &RoundedBoxBrush;
+					})
+					.BorderBackgroundColor(FLinearColor(0, 0, 0, 0.33f))
 					[
-						SNew(SSpacer)
-						.Size(FVector2D(20,20))
+						SNew(SBox)
+						.WidthOverride(16.f)
+						.HeightOverride(16.f)
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(SImage)
+							.Image(IconBrush)
+							.ColorAndOpacity(bIsAsset ? GetNodeObj()->GetNodeTitleColor() : FLinearColor::White)
+						]
 					]
 				];
+		}
 
-			}
-			else
+		const FSlateBrush* SMetaSoundGraphNode::GetIconBrush() const
+		{
+			const UMetasoundEditorGraphNode& Node = GetMetaSoundNode();
+
+			FMetasoundFrontendClassStyleDisplay StyleDisplay;
+			if (const FMetasoundFrontendClass* FrontendClass = Node.GetFrontendClass())
 			{
-				DefaultTitleAreaWidget->SetVisibility(EVisibility::Collapsed);
+				StyleDisplay = FrontendClass->Style.Display;
 			}
+
+			if (const ISlateStyle* Style = FSlateStyleRegistry::FindSlateStyle(StyleDisplay.StyleSet))
+			{
+				if (const FSlateBrush* Brush = Style->GetBrush(StyleDisplay.Icon))
+				{
+					return Brush;
+				}
+			}
+
+			return nullptr;
+		}
+
+		FLinearColor SMetaSoundGraphNode::GetTitleBorderColor() const
+		{
+			const UMetasoundEditorGraphNode& Node = GetMetaSoundNode();
+			if (const FMetasoundFrontendClass* FrontendClass = Node.GetFrontendClass())
+			{
+				const FMetasoundFrontendClassStyleDisplay& StyleDisplay = FrontendClass->Style.Display;
+				if (const ISlateStyle* Style = FSlateStyleRegistry::FindSlateStyle(StyleDisplay.StyleSet))
+				{
+					return Style->GetSlateColor(StyleDisplay.Color).GetSpecifiedColor();
+				}
+			}
+
+			return FLinearColor::Transparent;
 		}
 
 		void SMetaSoundGraphNode::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)

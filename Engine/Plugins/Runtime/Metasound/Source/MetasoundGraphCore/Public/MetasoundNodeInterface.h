@@ -69,6 +69,15 @@ namespace Metasound
 
 		/** Whether or not to show input literals in visual layout. */
 		bool bShowLiterals = true;
+
+		/** Name of the Slate style associated with node (color, icon). */
+		FName StyleSet;
+
+		/** Name of the node's icon defined in Style. */
+		FName Icon;
+
+		/** Name of the color defined in Style. */
+		FName Color;
 	};
 
 	/** Name of a node class.

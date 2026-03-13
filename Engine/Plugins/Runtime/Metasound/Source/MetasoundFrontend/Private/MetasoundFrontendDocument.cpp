@@ -1259,6 +1259,9 @@ FMetasoundFrontendClassStyle FMetasoundFrontendClassStyle::GenerateClassStyle(co
 	Style.Display.bShowInputNames = InNodeDisplayStyle.bShowInputNames;
 	Style.Display.bShowOutputNames = InNodeDisplayStyle.bShowOutputNames;
 	Style.Display.ImageName = InNodeDisplayStyle.ImageName;
+	Style.Display.StyleSet = InNodeDisplayStyle.StyleSet;
+	Style.Display.Icon = InNodeDisplayStyle.Icon;
+	Style.Display.Color = InNodeDisplayStyle.Color;
 
 	return Style;
 }
