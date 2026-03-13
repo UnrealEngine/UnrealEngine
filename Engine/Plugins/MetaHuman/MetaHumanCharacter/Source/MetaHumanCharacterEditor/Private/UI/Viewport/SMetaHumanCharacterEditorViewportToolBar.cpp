@@ -393,6 +393,47 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 							})
 						]
 					]
+					+ SVerticalBox::Slot()
+					.Padding(5.0f, 5.0f)
+					.AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.Padding(0.0f, 5.0f)
+						.AutoWidth()
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("TonemapperLabel", "Tonemapper"))
+						]
+						+ SHorizontalBox::Slot()
+						.Padding(0.0f, 5.0f)
+						.AutoWidth()
+						[
+							SNew(SCheckBox)
+							.IsChecked_Lambda([WeakMetaHumanCharacterEditorViewport]()
+							{
+								bool Value = false;
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+									return MetaHumanCharacter->ViewportSettings.bTonemapperEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+								}
+								return ECheckBoxState::Unchecked;
+							})
+							.OnCheckStateChanged_Lambda([WeakMetaHumanCharacterEditorViewport](ECheckBoxState NewState)
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+									UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+									check(MetaHumanCharacter);
+									MetaHumanCharacter->ViewportSettings.bTonemapperEnabled = NewState == ECheckBoxState::Checked? true : false;
+									UMetaHumanCharacterEditorSubsystem::Get()->NotifyLightingEnvironmentChanged(MetaHumanCharacter);
+									MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+								}
+							})
+						]
+					]
 				]
 			];
 }
@@ -742,29 +783,25 @@ void PopulateRenderingQualityMenu(UToolMenu* InMenu)
 	}
 
 	FToolMenuSection& RenderingQualitySection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_RenderingQuality", LOCTEXT("RenderingQualitySubmenuLabel", "Rendering Quality"));
-	const UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetDefault<UMetaHumanCharacterEditorSettings>();
-	check(MetaHumanEditorSettings)
 
-	const TArray<FMetaHumanCharacterRenderingQualityProfile> AllProfiles = MetaHumanEditorSettings->GetAllRenderingQualityProfiles();
-	for (int32 Idx = 0; Idx < AllProfiles.Num(); Idx++)
+	for (EMetaHumanCharacterRenderingQuality RenderingQualityOption : TEnumRange<EMetaHumanCharacterRenderingQuality>())
 	{
-		const FText RenderingQualityOption = FText::AsCultureInvariant(AllProfiles[Idx].ProfileName);
 		RenderingQualitySection.AddMenuEntry(
 			NAME_None,
-			RenderingQualityOption,
-			RenderingQualityOption,
+			UEnum::GetDisplayValueAsText(RenderingQualityOption),
+			UEnum::GetDisplayValueAsText(RenderingQualityOption),
 			FSlateIcon(),
 			FUIAction
 			(
-				FExecuteAction::CreateLambda([WeakMetaHumanCharacterEditorViewport, ProfileIndex = Idx]()
+				FExecuteAction::CreateLambda([WeakMetaHumanCharacterEditorViewport, RenderingQualityOption]()
 				{
 					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 					{
 						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
 						check(MetaHumanCharacter);
 
-						const UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-						MetaHumanCharacterSubsystem->NotifyViewportToolbarRenderingQualityProfileChange(MetaHumanCharacter, ProfileIndex);
+						MetaHumanCharacter->ViewportSettings.RenderingQuality = RenderingQualityOption;
+						MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->ChangeRenderQuality(RenderingQualityOption);
 					}
 				}),
 				FCanExecuteAction()
@@ -787,17 +824,11 @@ FToolMenuEntry CreateRenderingQualitySubmenu()
 				const TAttribute<FText> Label = TAttribute<FText>::CreateLambda(
 					[WeakMetaHumanCharacterEditorViewport]()
 					{
-						const FText DefaultText = LOCTEXT("RenderingQualitySelectionSubmenuLabel", "Rendering Quality Selection");
-						if (const TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 						{
-							const UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetDefault<UMetaHumanCharacterEditorSettings>();
-							check(MetaHumanEditorSettings)
-							const int32 ProfileIndex = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter->ViewportSettings.RenderingQualityProfileIndex;
-							return MetaHumanEditorSettings->IsValidRenderingQualityProfileIndex(ProfileIndex)
-								? FText::AsCultureInvariant(MetaHumanEditorSettings->GetRenderingQualityProfile(ProfileIndex).ProfileName)
-								: DefaultText;
+							return UEnum::GetDisplayValueAsText(MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter->ViewportSettings.RenderingQuality);
 						}
-						return DefaultText;
+						return LOCTEXT("RenderingQualitySelectionSubmenuLabel", "Rendering Quality Selection");
 					}
 				);
 

@@ -4,7 +4,6 @@
 
 #include "Tools/BaseAssetToolkit.h"
 
-class SMetaHumanCharacterEditorRenderingQualityView;
 enum class EMetaHumanCharacterEnvironment : uint8;
 enum class EMetaHumanQualityLevel : uint8;
 enum class ERequestTextureResolution : int32;
@@ -87,7 +86,7 @@ private:
 	void LoadLightingScenariosInWorld(const TArray<FSoftObjectPath>& LevelPaths);
 
 	/**This function is called on PostInitEditor when we need to load all of the PostProcess scenarios that we use in viewport*/
-	void LoadPostProcessScenariosInWorld(const FSoftObjectPath& BaseLevelPath);
+	void LoadPostProcessScenariosInWorld(const FSoftObjectPath& BaseLevelPath, const FSoftObjectPath& TonemapperLevelPath);
 
 	void LoadCustomLightingEnvironment(const FSoftObjectPath& EnvironmentPath);
 
@@ -114,8 +113,6 @@ private:
 
 	/** Called when the background color changes */
 	void OnBackgroundColorChanged(const FLinearColor& InBackgroundColor);
-
-	void OnRenderingQualityProfileUpdate(const int32 InActiveProfileIndex);
 
 	/** Re-runs the preview build pipeline to regenerate the content used by the preview actor */
 	void RefreshPreview();
@@ -173,9 +170,7 @@ private:
 
 	// The preview settings widget where different options for preview can be adjusted and the tab where it's docked
 	TSharedPtr<SWidget> PreviewSettingsWidget;
-
-	TSharedPtr<SMetaHumanCharacterEditorRenderingQualityView> RenderingQualityWidget;
-
+	
 	TSharedRef<SDockTab> SpawnTab_AnimationBar(const FSpawnTabArgs& Args);
 
 	TSharedRef<SDockTab> SpawnTab_PreviewSceneDetails(const FSpawnTabArgs& Args);

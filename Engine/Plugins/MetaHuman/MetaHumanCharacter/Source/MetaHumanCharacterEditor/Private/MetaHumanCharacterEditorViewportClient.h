@@ -8,6 +8,7 @@
 class UMetaHumanCharacter;
 class IMetaHumanCharacterEditorActorInterface;
 enum class EMetaHumanCharacterCameraFrame : uint8;
+enum class EMetaHumanCharacterRenderingQuality : uint8;
 enum class EMetaHumanCharacterCameraOrthoView : uint8;
 enum class EMetaHumanCharacterProjectionMode : uint8;
 
@@ -43,7 +44,7 @@ public:
 	void SetAutoFocusToSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate);
 	void RescheduleFocus();
 
-	void UpdateRenderingQuality(const int32 InActiveProfileIndex);
+	void ChangeRenderQuality(EMetaHumanCharacterRenderingQuality InRenderQuality);
 
 	void SetViewportWidget(const TWeakPtr<SEditorViewport>& InEditorViewportWidget);
 
