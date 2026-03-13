@@ -2177,42 +2177,61 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 					return false;
 				}
 
-				UBA_ASSERTF(attr.fileIndex, TC("No file index set for %s"), HandleToName(hFile));
-
-				LARGE_INTEGER li = ToLargeInteger(attr.fileIndex);
-				/*
-				#if UBA_DEBUG_VALIDATE
-				if (g_validateFileAccess)
+				if (attr.fileIndex || dh.trueHandle == INVALID_HANDLE_VALUE)
 				{
-					HANDLE h = True_CreateFileW(fileName, 0, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_FLAG_BACKUP_SEMANTICS, NULL);
-					auto res = True_GetFileInformationByHandle(h, lpFileInformation);
-					True_CloseHandle(h);
+					UBA_ASSERTF(attr.fileIndex, TC("No file index set for %s"), HandleToName(hFile));
 
-					UBA_ASSERT(attr.data.dwFileAttributes == lpFileInformation->dwFileAttributes);
-					UBA_ASSERT(attr.volumeSerial == lpFileInformation->dwVolumeSerialNumber);
-					UBA_ASSERT(li.HighPart == lpFileInformation->nFileIndexHigh);
-					UBA_ASSERT(li.LowPart == lpFileInformation->nFileIndexLow);
-					//return res;
+					// TODO: This scenario can happen in very complicated python scripts.. might need more investigation
+					LARGE_INTEGER test;
+					test.LowPart = attr.data.nFileSizeLow;
+					test.HighPart = attr.data.nFileSizeHigh;
+					if (test.QuadPart == InvalidValue)
+					{
+						//auto findIt = g_mappedFileTable.m_lookup.find(fi.fileNameKey);
+						//UBA_ASSERT(findIt != g_mappedFileTable.m_lookup.end());
+
+						UBA_ASSERT(!fi.isFileMap && dh.trueHandle != INVALID_HANDLE_VALUE);
+						TimerScope ts(g_kernelStats.getFileInfo);
+						auto res = True_GetFileInformationByHandle(dh.trueHandle, lpFileInformation); // Calls NtQueryInformationFile
+						DEBUG_LOG_TRUE(L"GetFileInformationByHandle", L"(SPECIAL) %llu (%ls) -> %u (Size: %llu)", uintptr_t(hFile), HandleToName(hFile), res, ToLargeInteger(lpFileInformation->nFileSizeHigh, lpFileInformation->nFileSizeLow).QuadPart);
+						return res;
+					}
+
+					LARGE_INTEGER li = ToLargeInteger(attr.fileIndex);
+					/*
+					#if UBA_DEBUG_VALIDATE
+					if (g_validateFileAccess)
+					{
+						HANDLE h = True_CreateFileW(fileName, 0, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+						auto res = True_GetFileInformationByHandle(h, lpFileInformation);
+						True_CloseHandle(h);
+
+						UBA_ASSERT(attr.data.dwFileAttributes == lpFileInformation->dwFileAttributes);
+						UBA_ASSERT(attr.volumeSerial == lpFileInformation->dwVolumeSerialNumber);
+						UBA_ASSERT(li.HighPart == lpFileInformation->nFileIndexHigh);
+						UBA_ASSERT(li.LowPart == lpFileInformation->nFileIndexLow);
+						//return res;
+					}
+					#endif
+					*/
+					SetLastError(ERROR_SUCCESS);
+
+					UBA_ASSERTF(attr.volumeSerial, TC("No volume serial set for %s"), HandleToName(hFile));
+
+					lpFileInformation->dwFileAttributes = attr.data.dwFileAttributes;
+					lpFileInformation->ftCreationTime = attr.data.ftCreationTime;
+					lpFileInformation->ftCreationTime = attr.data.ftCreationTime;
+					lpFileInformation->ftLastAccessTime = attr.data.ftLastAccessTime;
+					lpFileInformation->ftLastWriteTime = attr.data.ftLastWriteTime;
+					lpFileInformation->dwVolumeSerialNumber = attr.volumeSerial;
+					lpFileInformation->nFileIndexHigh = li.HighPart;
+					lpFileInformation->nFileIndexLow = li.LowPart;
+					lpFileInformation->nNumberOfLinks = 1;//~u32(0); // TODO
+					lpFileInformation->nFileSizeHigh = attr.data.nFileSizeHigh;
+					lpFileInformation->nFileSizeLow = attr.data.nFileSizeLow;
+					DEBUG_LOG_DETOURED(L"GetFileInformationByHandle", L"(remote) %llu (%ls) -> Success", uintptr_t(hFile), HandleToName(hFile));
+					return TRUE;
 				}
-				#endif
-				*/
-				SetLastError(ERROR_SUCCESS);
-
-				UBA_ASSERTF(attr.volumeSerial, TC("No volume serial set for %s"), HandleToName(hFile));
-
-				lpFileInformation->dwFileAttributes = attr.data.dwFileAttributes;
-				lpFileInformation->ftCreationTime = attr.data.ftCreationTime;
-				lpFileInformation->ftCreationTime = attr.data.ftCreationTime;
-				lpFileInformation->ftLastAccessTime = attr.data.ftLastAccessTime;
-				lpFileInformation->ftLastWriteTime = attr.data.ftLastWriteTime;
-				lpFileInformation->dwVolumeSerialNumber = attr.volumeSerial;
-				lpFileInformation->nFileIndexHigh = li.HighPart;
-				lpFileInformation->nFileIndexLow = li.LowPart;
-				lpFileInformation->nNumberOfLinks = 1;//~u32(0); // TODO
-				lpFileInformation->nFileSizeHigh = attr.data.nFileSizeHigh;
-				lpFileInformation->nFileSizeLow = attr.data.nFileSizeLow;
-				DEBUG_LOG_DETOURED(L"GetFileInformationByHandle", L"(remote) %llu (%ls) -> Success", uintptr_t(hFile), HandleToName(hFile));
-				return TRUE;
 			}
 		}
 		UBA_ASSERTF(dh.trueHandle != INVALID_HANDLE_VALUE, TC("GetFileInformationByHandle needs true handle for %ls"), HandleToName(hFile));

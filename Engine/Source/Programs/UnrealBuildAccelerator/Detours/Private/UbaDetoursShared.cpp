@@ -506,6 +506,8 @@ namespace uba
 
 	const tchar* Shared_GetFileAttributes(FileAttributes& outAttr, StringView fileName, bool checkIfDir)
 	{
+		memset(&outAttr, 0, sizeof(FileAttributes));
+
 		StringBuffer<MaxPath> fileNameForKey;
 		fileNameForKey.Append(fileName);
 		if (CaseInsensitiveFs)

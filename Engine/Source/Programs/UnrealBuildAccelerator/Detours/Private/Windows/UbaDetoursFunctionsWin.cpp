@@ -88,17 +88,15 @@ bool g_debugFileFlushOnWrite = false;
 void WriteDebug(const void* data, u32 dataLen)
 {
 	auto readMem = (const u8*)data;
-	DWORD toWrite = (DWORD)dataLen;
+	ULONG toWrite = (ULONG)dataLen;
 	DWORD lastError = GetLastError();
-	while (true)
+	while (toWrite)
 	{
-		DWORD written;
-		if (True_WriteFile((HANDLE)g_debugFile, readMem, toWrite, &written, NULL))
+		IO_STATUS_BLOCK ioStatusBlock;
+		if (True_NtWriteFile((HANDLE)g_debugFile, NULL, NULL, NULL, &ioStatusBlock, (void*)readMem, toWrite, NULL, NULL) != STATUS_SUCCESS)
 			break;
-		if (GetLastError() != ERROR_IO_PENDING)
-			break;// ExitProcess(1340); // During shutdown this might actually cause error and we just ignore that and break out
-		readMem += written;
-		toWrite -= written;
+		readMem += ioStatusBlock.Information;
+		toWrite -= (ULONG)ioStatusBlock.Information;
 	}
 	if (g_debugFileFlushOnWrite)
 		True_FlushFileBuffers((HANDLE)g_debugFile);
