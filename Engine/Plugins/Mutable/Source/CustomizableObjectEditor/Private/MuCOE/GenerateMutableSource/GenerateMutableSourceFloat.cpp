@@ -43,7 +43,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 	check(Pin)
 	RETURN_ON_CYCLE(*Pin, GenerationContext)
 
-	CheckNumOutputs(*Pin, GenerationContext);
+	CheckNode(*Pin, GenerationContext);
 	
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 

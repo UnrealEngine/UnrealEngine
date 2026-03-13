@@ -29,7 +29,7 @@ void UCustomizableObjectNodeReroute::ReconstructNode(UCustomizableObjectNodeRema
 
 bool UCustomizableObjectNodeReroute::IsSingleOutputNode() const
 {
-	return true;
+	return false;
 }
 
 

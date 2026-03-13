@@ -54,7 +54,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 	check(Pin)
 	RETURN_ON_CYCLE(*Pin, GenerationContext)
 
-	CheckNumOutputs(*Pin, GenerationContext);
+	CheckNode(*Pin, GenerationContext);
 	
 	UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
 

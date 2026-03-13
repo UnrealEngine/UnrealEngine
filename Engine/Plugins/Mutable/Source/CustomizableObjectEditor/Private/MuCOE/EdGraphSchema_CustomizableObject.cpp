@@ -479,7 +479,6 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		{
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshSection>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshSectionVariation>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeCopySkeletalMeshSection>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTable>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMacroInstance>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeStaticString>()

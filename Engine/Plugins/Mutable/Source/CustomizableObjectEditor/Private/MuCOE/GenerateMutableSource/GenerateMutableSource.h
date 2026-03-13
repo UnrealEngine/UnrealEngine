@@ -978,7 +978,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& GenerationContext);
 
 
-void CheckNumOutputs(const UEdGraphPin& Pin, const FMutableGraphGenerationContext& GenerationContext);
+void CheckNode(const UEdGraphPin& Pin, const FMutableGraphGenerationContext& GenerationContext);
 
 
 // TODO FutureGMT Remove generation context dependency and move to GraphTraversal.

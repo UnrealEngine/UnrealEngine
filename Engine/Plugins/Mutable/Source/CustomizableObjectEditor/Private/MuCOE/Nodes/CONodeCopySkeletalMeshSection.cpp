@@ -280,6 +280,12 @@ TArray<FString>* UCONodeCopySkeletalMeshSection::GetEnableTagsArray()
 }
 
 
+bool UCONodeCopySkeletalMeshSection::IsDeprecated() const
+{
+	return true;
+}
+
+
 UEdGraphPin* UCONodeCopySkeletalMeshSection::GetMaterialAssetPin() const
 {
 	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())

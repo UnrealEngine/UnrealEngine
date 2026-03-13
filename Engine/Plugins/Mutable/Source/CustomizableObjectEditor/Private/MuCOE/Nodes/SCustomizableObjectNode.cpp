@@ -48,6 +48,18 @@ void SCustomizableObjectNode::CreateBelowPinControls(TSharedPtr<SVerticalBox> Ma
 			];
 		}
 		
+		if (Node->IsDeprecated())
+		{
+			MainBox->AddSlot()
+			.Padding(FMargin(0.0, 2.0, 0.0, 0.0))
+			.AutoHeight()
+			[
+				SNew(SErrorText)
+				.BackgroundColor(FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor"))
+				.ErrorText(LOCTEXT("SCONode_Deprecated", "DEPRECATED"))
+			];
+		}
+		
 		if (!Node->IsLoaded())
 		{
 			MainBox->AddSlot()
