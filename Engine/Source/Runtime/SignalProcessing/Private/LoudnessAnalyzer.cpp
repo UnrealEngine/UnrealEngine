@@ -47,10 +47,10 @@ namespace Audio
 		return (Freq / 6.8966888496476e-5f) * FMath::Sqrt(H / ((FreqSqrd + 79919.29f) * (FreqSqrd + 1345600.f)));
     }
 
-	float CalculatePolynomial(const float Freq, const float x0, const float x1, const float x2)
+	float CalculatePolynomial(const double Freq, const double x0, const double x1, const double x2)
     {
 	    const double CosFreq = FMath::Cos(Freq);
-    	return x1 * x1 + (x0 - x2) * (x0 - x2) + 2.f * x1 * (x0 + x2) * CosFreq + 4.f * x0 * x2 * CosFreq * CosFreq;
+    	return x1 * x1 + (x0 - x2) * (x0 - x2) + 2.0 * x1 * (x0 + x2) * CosFreq + 4.0 * x0 * x2 * CosFreq * CosFreq;
     }
 
 	float GetEqualLoudnessKWeightForFrequency(const float Freq)

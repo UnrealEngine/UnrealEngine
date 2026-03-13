@@ -98,11 +98,11 @@ namespace Audio
 		static constexpr float DefaultShortTermLoudnessDuration = 3.f;
 
 		FLoudnessAnalyzerSettings LoudnessAnalyzerSettings = { 
-			.FFTSize = 2048,
-			.WindowType = EWindowType::Blackman,
+			.FFTSize = 4096,
+			.WindowType = EWindowType::None,
 			.LoudnessCurveType = ELoudnessCurveType::K,
 			.MinAnalysisFrequency = 20.f,
-			.MaxAnalysisFrequency = 20000.f,
+			.MaxAnalysisFrequency = 24000.f,
 			.ScalingMethod = ELoudnessAnalyzerScalingMethod::Corrected
 		};
 

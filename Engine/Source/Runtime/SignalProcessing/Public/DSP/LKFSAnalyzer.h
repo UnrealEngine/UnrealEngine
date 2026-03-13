@@ -24,8 +24,8 @@ namespace Audio
 		static constexpr float DefaultIntegratedLoudnessDuration = 60.f; // 1 minute
 
 		FLoudnessAnalyzerSettings LoudnessAnalyzerSettings {
-			.FFTSize = 2048,
-			.WindowType = EWindowType::Blackman,
+			.FFTSize = 4096,
+			.WindowType = EWindowType::None,
 			.LoudnessCurveType = ELoudnessCurveType::K,
 			.MinAnalysisFrequency = 20.0f,
 			.MaxAnalysisFrequency = 24000.0f,
