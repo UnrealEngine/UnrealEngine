@@ -94,7 +94,7 @@ FKeyBuilder::FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformC
 #if ENABLE_KEY_PROFILING
 	const double EndTime(FPlatformTime::Seconds());
 	const double DeltaTimeInMilliseconds = (EndTime - StartTime) * 1000.0;
-	UE_LOG(LogPoseSearch, Log, TEXT("Profiling: FKeyBuilder::FKeyBuilder %f ms"), DeltaTimeInMilliseconds);
+	UE_LOGF(LogPoseSearch, Log, "Profiling: FKeyBuilder::FKeyBuilder %f ms", DeltaTimeInMilliseconds);
 #endif // ENABLE_KEY_PROFILING
 
 }
@@ -115,7 +115,7 @@ bool FKeyBuilder::ShouldSkipProperty(const FProperty* InProperty) const
 	if (FArchiveUObject::ShouldSkipProperty(InProperty))
 	{
 		#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
-		UE_LOG(LogPoseSearch, Log, TEXT("  x %s (ShouldSkipProperty)"), *InProperty->GetFullName());
+		UE_LOGF(LogPoseSearch, Log, "  x %ls (ShouldSkipProperty)", *InProperty->GetFullName());
 		#endif
 		return true;
 	}
@@ -123,7 +123,7 @@ bool FKeyBuilder::ShouldSkipProperty(const FProperty* InProperty) const
 	if (InProperty->HasAllPropertyFlags(CPF_Transient))
 	{
 		#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
-		UE_LOG(LogPoseSearch, Log, TEXT("  x %s (Transient)"), *InProperty->GetFullName());
+		UE_LOGF(LogPoseSearch, Log, "  x %ls (Transient)", *InProperty->GetFullName());
 		#endif
 		return true;
 	}
@@ -131,7 +131,7 @@ bool FKeyBuilder::ShouldSkipProperty(const FProperty* InProperty) const
 	if (InProperty->HasMetaData(ExcludeFromHashName))
 	{
 		#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
-		UE_LOG(LogPoseSearch, Log, TEXT("  x %s (ExcludeFromHash)"), *InProperty->GetFullName());
+		UE_LOGF(LogPoseSearch, Log, "  x %ls (ExcludeFromHash)", *InProperty->GetFullName());
 		#endif
 		return true;
 	}
@@ -139,7 +139,7 @@ bool FKeyBuilder::ShouldSkipProperty(const FProperty* InProperty) const
 	if (InProperty->HasMetaData(IgnoreForMemberInitializationTestName))
 	{
 		#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
-		UE_LOG(LogPoseSearch, Log, TEXT("  x %s (IgnoreForMemberInitializationTest)"), *InProperty->GetFullName());
+		UE_LOGF(LogPoseSearch, Log, "  x %ls (IgnoreForMemberInitializationTest)", *InProperty->GetFullName());
 		#endif
 		return true;
 	}
@@ -147,7 +147,7 @@ bool FKeyBuilder::ShouldSkipProperty(const FProperty* InProperty) const
 	check(!InProperty->HasMetaData(NeverInHashName));
 
 	#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
-	UE_LOG(LogPoseSearch, Log, TEXT("  - %s"), *InProperty->GetFullName());
+	UE_LOGF(LogPoseSearch, Log, "  - %ls", *InProperty->GetFullName());
 	#endif
 
 	return false;
@@ -158,7 +158,7 @@ void FKeyBuilder::Serialize(void* Data, int64 Length)
 	#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING_VERBOSE
 	const uint8* HasherData = reinterpret_cast<uint8*>(Data);
 	FString RawBytesString = BytesToString(HasherData, Length);
-	UE_LOG(LogPoseSearch, Log, TEXT("  > %s"), *RawBytesString);
+	UE_LOGF(LogPoseSearch, Log, "  > %ls", *RawBytesString);
 	#endif
 
 	Hasher.Update(Data, Length);
@@ -239,7 +239,7 @@ FArchive& FKeyBuilder::TryAddDependency(UObject* Object)
 	if (bAlreadyProcessed)
 	{
 #if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
-		UE_LOG(LogPoseSearch, Log, TEXT("AlreadyProcessed '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+		UE_LOGF(LogPoseSearch, Log, "AlreadyProcessed '%ls' (%ls)", *Object->GetName(), *Object->GetClass()->GetName());
 #endif
 		return *this;
 	}
@@ -260,35 +260,35 @@ FArchive& FKeyBuilder::operator<<(class UObject*& Object)
 	{
 		if (Object->HasAnyFlags(RF_Transient))
 		{
-			UE_LOG(LogPoseSearch, Log, TEXT("Transient '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+			UE_LOGF(LogPoseSearch, Log, "Transient '%ls' (%ls)", *Object->GetName(), *Object->GetClass()->GetName());
 		}
 		if (Object->HasAnyFlags(RF_MirroredGarbage))
 		{
-			UE_LOG(LogPoseSearch, Log, TEXT("MirroredGarbage '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+			UE_LOGF(LogPoseSearch, Log, "MirroredGarbage '%ls' (%ls)", *Object->GetName(), *Object->GetClass()->GetName());
 		}
 		if (Object->HasAnyFlags(RF_NewerVersionExists))
 		{
-			UE_LOG(LogPoseSearch, Log, TEXT("NewerVersionExists '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+			UE_LOGF(LogPoseSearch, Log, "NewerVersionExists '%ls' (%ls)", *Object->GetName(), *Object->GetClass()->GetName());
 		}
 		if (Object->HasAnyFlags(RF_BeginDestroyed))
 		{
-			UE_LOG(LogPoseSearch, Log, TEXT("BeginDestroyed '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+			UE_LOGF(LogPoseSearch, Log, "BeginDestroyed '%ls' (%ls)", *Object->GetName(), *Object->GetClass()->GetName());
 		}
 		if (Object->HasAnyFlags(RF_FinishDestroyed))
 		{
-			UE_LOG(LogPoseSearch, Log, TEXT("FinishDestroyed '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+			UE_LOGF(LogPoseSearch, Log, "FinishDestroyed '%ls' (%ls)", *Object->GetName(), *Object->GetClass()->GetName());
 		}
 		if (Object->HasAnyFlags(RF_DuplicateTransient))
 		{
-			UE_LOG(LogPoseSearch, Log, TEXT("DuplicateTransient '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+			UE_LOGF(LogPoseSearch, Log, "DuplicateTransient '%ls' (%ls)", *Object->GetName(), *Object->GetClass()->GetName());
 		}
 		if (Object->HasAnyFlags(RF_NonPIEDuplicateTransient))
 		{
-			UE_LOG(LogPoseSearch, Log, TEXT("DuplicateTransient '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+			UE_LOGF(LogPoseSearch, Log, "DuplicateTransient '%ls' (%ls)", *Object->GetName(), *Object->GetClass()->GetName());
 		}
 		if (IsExcludedType(Object))
 		{
-			UE_LOG(LogPoseSearch, Log, TEXT("Excluded '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+			UE_LOGF(LogPoseSearch, Log, "Excluded '%ls' (%ls)", *Object->GetName(), *Object->GetClass()->GetName());
 		}
 	}
 #endif // UE_POSE_SEARCH_DERIVED_DATA_LOGGING
@@ -324,7 +324,7 @@ void FKeyBuilder::SerializeObjectInternal(UObject* Object)
 		{
 			// for specific types we only add their names to the hash
 #if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
-			UE_LOG(LogPoseSearch, Log, TEXT("AddingNameOnly '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+			UE_LOGF(LogPoseSearch, Log, "AddingNameOnly '%ls' (%ls)", *Object->GetName(), *Object->GetClass()->GetName());
 #endif
 			// non FStringBuilderBase version
 			//FString FullName = Object->GetFullName();
@@ -337,12 +337,12 @@ void FKeyBuilder::SerializeObjectInternal(UObject* Object)
 		else
 		{
 #if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
-			UE_LOG(LogPoseSearch, Log, TEXT("Begin '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+			UE_LOGF(LogPoseSearch, Log, "Begin '%ls' (%ls)", *Object->GetName(), *Object->GetClass()->GetName());
 #endif
 			Object->Serialize(*this);
 
 #if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
-			UE_LOG(LogPoseSearch, Log, TEXT("End '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+			UE_LOGF(LogPoseSearch, Log, "End '%ls' (%ls)", *Object->GetName(), *Object->GetClass()->GetName());
 #endif
 		}
 
@@ -472,7 +472,7 @@ FIoHash FKeyBuilder::Finalize()
 #if ENABLE_KEY_PROFILING
 	const double EndTime(FPlatformTime::Seconds());
 	const double DeltaTimeInMilliseconds = (EndTime - StartTime) * 1000.0;
-	UE_LOG(LogPoseSearch, Log, TEXT("Profiling: FKeyBuilder::Finalize %f ms"), DeltaTimeInMilliseconds);
+	UE_LOGF(LogPoseSearch, Log, "Profiling: FKeyBuilder::Finalize %f ms", DeltaTimeInMilliseconds);
 #endif // ENABLE_KEY_PROFILING
 
 	return IoHash;

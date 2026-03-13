@@ -1159,7 +1159,7 @@ void UPoseSearchTrajectoryLibrary::GetTransformTrajectoryVelocity(const FTransfo
 {
 	if (FMath::IsNearlyEqual(Time1, Time2))
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchTrajectoryLibrary::GetTrajectoryVelocity - Time1 is same as Time2. Invalid time horizon."));
+		UE_LOGF(LogPoseSearch, Warning, "UPoseSearchTrajectoryLibrary::GetTrajectoryVelocity - Time1 is same as Time2. Invalid time horizon.");
 		OutVelocity = FVector::ZeroVector;
 		return;
 	}
@@ -1175,7 +1175,7 @@ void UPoseSearchTrajectoryLibrary::GetTransformTrajectoryAngularVelocity(const F
 {
 	if (FMath::IsNearlyEqual(Time1, Time2))
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchTrajectoryLibrary::GetTrajectoryAngularVelocity - Time1 is same as Time2. Invalid time horizon."));
+		UE_LOGF(LogPoseSearch, Warning, "UPoseSearchTrajectoryLibrary::GetTrajectoryAngularVelocity - Time1 is same as Time2. Invalid time horizon.");
 		OutAngularVelocity = FVector::ZeroVector;
 		return;
 	}

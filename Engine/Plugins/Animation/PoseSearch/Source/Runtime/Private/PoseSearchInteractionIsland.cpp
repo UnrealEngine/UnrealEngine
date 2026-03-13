@@ -36,7 +36,7 @@ static void ShowPrerequistes(FTickFunction& NestedTick, int32 Indent, TSet<FTick
 	{
 		if (ensure(Indent > 0))
 		{
-			UE_LOG(LogPoseSearch, Log, TEXT("%s ERROR! Cycle detected! Use 'a.PoseSearchInteraction.DiagnoseTickDependencies' CVar to gather more infos to diagnose the problem"), FCString::Spc((Indent - 1) * 2));
+			UE_LOGF(LogPoseSearch, Log, "%ls ERROR! Cycle detected! Use 'a.PoseSearchInteraction.DiagnoseTickDependencies' CVar to gather more infos to diagnose the problem", FCString::Spc((Indent - 1) * 2));
 		}
 	}
 	else
@@ -45,7 +45,7 @@ static void ShowPrerequistes(FTickFunction& NestedTick, int32 Indent, TSet<FTick
 		{
 			if (Prereq.PrerequisiteTickFunction)
 			{
-				UE_LOG(LogPoseSearch, Log, TEXT("%s prereq %s"), FCString::Spc(Indent * 2), *Prereq.PrerequisiteTickFunction->DiagnosticMessage());
+				UE_LOGF(LogPoseSearch, Log, "%ls prereq %ls", FCString::Spc(Indent * 2), *Prereq.PrerequisiteTickFunction->DiagnosticMessage());
 				ShowPrerequistes(*Prereq.PrerequisiteTickFunction, Indent + 1, VisitedTickFunctions);
 			}
 		}
@@ -57,7 +57,7 @@ static void LogTickFunction(FTickFunction& Tick, ENamedThreads::Type CurrentThre
 {
 	// scoping brackets to save some heap for the recursion
 	{
-		UE_LOG(LogPoseSearch, Log, TEXT("%stick %s [%1d, %1d] %6llu %2d %s"), FCString::Spc(Indent * 2), Tick.bHighPriority ? TEXT("*") : TEXT(" "), (int32)Tick.GetActualTickGroup(), (int32)Tick.GetActualEndTickGroup(), (uint64)GFrameCounter, (int32)CurrentThread, *Tick.DiagnosticMessage());
+		UE_LOGF(LogPoseSearch, Log, "%lstick %ls [%1d, %1d] %6llu %2d %ls", FCString::Spc(Indent * 2), Tick.bHighPriority ? TEXT("*") : TEXT(" "), (int32)Tick.GetActualTickGroup(), (int32)Tick.GetActualEndTickGroup(), (uint64)GFrameCounter, (int32)CurrentThread, *Tick.DiagnosticMessage());
 		if (bLogPrerequisites)
 		{
 			TSet<FTickFunction*> VisitedTickFunctions;
@@ -300,7 +300,7 @@ static void AddPrerequisite(FTickFunction& TickFunction, UObject* TargetObject, 
 #if ENABLE_ANIM_DEBUG
 		if (TickFunction.bCanEverTick && !TickFunction.GetPrerequisites().Contains(FTickPrerequisite(TargetObject, TargetTickFunction)))
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("UE::PoseSearch::AddPrerequisite, Failed to add prerequisite from [%s] to [%s, %s]!"), *TickFunction.DiagnosticMessage(), *TargetObject->GetName(), *TargetTickFunction.DiagnosticMessage());
+			UE_LOGF(LogPoseSearch, Error, "UE::PoseSearch::AddPrerequisite, Failed to add prerequisite from [%ls] to [%ls, %ls]!", *TickFunction.DiagnosticMessage(), *TargetObject->GetName(), *TargetTickFunction.DiagnosticMessage());
 		}
 
 		if (GVarPoseSearchInteractionDiagnoseTickDependencies)
@@ -952,19 +952,19 @@ void FInteractionIsland::FPreTickFunction::ExecuteTick(float DeltaTime, enum ELe
 		{
 			// @todo: need to figure out why when creating a new island FPreTickFunction gets called twice (it's not a real issue rather than a performance hit)
 			//		  use GVarPoseSearchInteractionCacheIslands = false to debug the issue (it destroys the islands every frame)
-			UE_LOG(LogPoseSearch, Log, TEXT("FInteractionIsland::FPreTickFunction::ExecuteTick, called twice before UPoseSearchInteractionSubsystem::Tick!"));
+			UE_LOGF(LogPoseSearch, Log, "FInteractionIsland::FPreTickFunction::ExecuteTick, called twice before UPoseSearchInteractionSubsystem::Tick!");
 		}
 		else
 		{
 			if (Island->bPostTickFunctionExecuted)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::FPreTickFunction::ExecuteTick, FPostTickFunction::ExecuteTick alreay run?!"));
+				UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::FPreTickFunction::ExecuteTick, FPostTickFunction::ExecuteTick alreay run?!");
 				Island->LogTickDependencies();
 			}
 
 			if (Island->bClosingTickFunctionExecuted)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::FPreTickFunction::ExecuteTick, FClosingTickFunction::ExecuteTick alreay run?!"));
+				UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::FPreTickFunction::ExecuteTick, FClosingTickFunction::ExecuteTick alreay run?!");
 				Island->LogTickDependencies();
 			}
 
@@ -989,19 +989,19 @@ void FInteractionIsland::FPostTickFunction::ExecuteTick(float DeltaTime, enum EL
 		{
 			// @todo: need to figure out why when creating a new island FPostTickFunction gets called twice (it's not a real issue rather than a performance hit)
 			//		  use GVarPoseSearchInteractionCacheIslands = false to debug the issue (it destroys the islands every frame)
-			UE_LOG(LogPoseSearch, Log, TEXT("FInteractionIsland::FPostTickFunction::ExecuteTick, called twice before UPoseSearchInteractionSubsystem::Tick!"));
+			UE_LOGF(LogPoseSearch, Log, "FInteractionIsland::FPostTickFunction::ExecuteTick, called twice before UPoseSearchInteractionSubsystem::Tick!");
 		}
 		else
 		{
 			if (!Island->bPreTickFunctionExecuted)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::FPostTickFunction::ExecuteTick, FPreTickFunction::ExecuteTick didn't run!"));
+				UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::FPostTickFunction::ExecuteTick, FPreTickFunction::ExecuteTick didn't run!");
 				Island->LogTickDependencies();
 			}
 
 			if (Island->bClosingTickFunctionExecuted)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::FPostTickFunction::ExecuteTick, FClosingTickFunction::ExecuteTick alreay run?!"));
+				UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::FPostTickFunction::ExecuteTick, FClosingTickFunction::ExecuteTick alreay run?!");
 				Island->LogTickDependencies();
 			}
 
@@ -1027,19 +1027,19 @@ void FInteractionIsland::FClosingTickFunction::ExecuteTick(float DeltaTime, enum
 		{
 			// @todo: need to figure out why when creating a new island FClosingTickFunction gets called twice (it's not a real issue rather than a performance hit)
 			//		  use GVarPoseSearchInteractionCacheIslands = false to debug the issue (it destroys the islands every frame)
-			UE_LOG(LogPoseSearch, Log, TEXT("FInteractionIsland::FClosingTickFunction::ExecuteTick, called twice before UPoseSearchInteractionSubsystem::Tick!"));
+			UE_LOGF(LogPoseSearch, Log, "FInteractionIsland::FClosingTickFunction::ExecuteTick, called twice before UPoseSearchInteractionSubsystem::Tick!");
 		}
 		else
 		{
 			if (!Island->bPreTickFunctionExecuted)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::FClosingTickFunction::ExecuteTick, FPreTickFunction::ExecuteTick didn't run!"));
+				UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::FClosingTickFunction::ExecuteTick, FPreTickFunction::ExecuteTick didn't run!");
 				Island->LogTickDependencies();
 			}
 
 			if (!Island->bPostTickFunctionExecuted)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::FClosingTickFunction::ExecuteTick, FPostTickFunction::ExecuteTick didn't run!"));
+				UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::FClosingTickFunction::ExecuteTick, FPostTickFunction::ExecuteTick didn't run!");
 				Island->LogTickDependencies();
 			}
 
@@ -1183,7 +1183,7 @@ void FInteractionIsland::AddTickDependencies(UActorComponent* TickActorComponent
 		}
 		else
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::AddTickDependencies, error while retrieving the tick function for %s"), *TickActorComponent->GetName());
+			UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::AddTickDependencies, error while retrieving the tick function for %ls", *TickActorComponent->GetName());
 		}
 	}
 	else
@@ -1284,7 +1284,7 @@ void FInteractionIsland::AddTickDependencies(UActorComponent* TickActorComponent
 		if (!bIsPreTickFunctionValid || !bIsPostTickFunctionValid || !bIsClosingTickFunctionValid)
 		{
 			// if this validation triggers here, FInteractionIsland is not respectint the already present dependencies, creating cycles
-			UE_LOG(LogPoseSearch, Error, TEXT("============== FInteractionIsland::AddTickDependencies ValidateTickDependencies failed! Analyze the log and tune the FPoseSearchInteractionAvailability::TickPriority =============="));
+			UE_LOGF(LogPoseSearch, Error, "============== FInteractionIsland::AddTickDependencies ValidateTickDependencies failed! Analyze the log and tune the FPoseSearchInteractionAvailability::TickPriority ==============");
 			LogTickDependencies();
 		}
 	}
@@ -1307,19 +1307,19 @@ void FInteractionIsland::ValidateTickDependenciesLeaks() const
 			{
 				if (TickPrerequisite.PrerequisiteTickFunction == &PreTickFunction)
 				{
-					UE_LOG(LogPoseSearch, Error, TEXT("============== FInteractionIsland::ValidateTickDependenciesLeaks failed! PreTickFunction leaked in %s =============="), *TickActor->GetName());
+					UE_LOGF(LogPoseSearch, Error, "============== FInteractionIsland::ValidateTickDependenciesLeaks failed! PreTickFunction leaked in %ls ==============", *TickActor->GetName());
 					bAnyError = true;
 				}
 
 				if (TickPrerequisite.PrerequisiteTickFunction == &PostTickFunction)
 				{
-					UE_LOG(LogPoseSearch, Error, TEXT("============== FInteractionIsland::ValidateTickDependenciesLeaks failed! PostTickFunction leaked in %s =============="), *TickActor->GetName());
+					UE_LOGF(LogPoseSearch, Error, "============== FInteractionIsland::ValidateTickDependenciesLeaks failed! PostTickFunction leaked in %ls ==============", *TickActor->GetName());
 					bAnyError = true;
 				}
 
 				if (TickPrerequisite.PrerequisiteTickFunction == &ClosingTickFunction)
 				{
-					UE_LOG(LogPoseSearch, Error, TEXT("============== FInteractionIsland::ValidateTickDependenciesLeaks failed! ClosingTickFunction leaked in %s =============="), *TickActor->GetName());
+					UE_LOGF(LogPoseSearch, Error, "============== FInteractionIsland::ValidateTickDependenciesLeaks failed! ClosingTickFunction leaked in %ls ==============", *TickActor->GetName());
 					bAnyError = true;
 				}
 			}
@@ -1329,19 +1329,19 @@ void FInteractionIsland::ValidateTickDependenciesLeaks() const
 			{
 				if (TickPrerequisite.PrerequisiteTickFunction == &PreTickFunction)
 				{
-					UE_LOG(LogPoseSearch, Error, TEXT("============== FInteractionIsland::ValidateTickDependenciesLeaks failed! PreTickFunction leaked in %s =============="), *TickActorComponent->GetName());
+					UE_LOGF(LogPoseSearch, Error, "============== FInteractionIsland::ValidateTickDependenciesLeaks failed! PreTickFunction leaked in %ls ==============", *TickActorComponent->GetName());
 					bAnyError = true;
 				}
 
 				if (TickPrerequisite.PrerequisiteTickFunction == &PostTickFunction)
 				{
-					UE_LOG(LogPoseSearch, Error, TEXT("============== FInteractionIsland::ValidateTickDependenciesLeaks failed! PostTickFunction leaked in %s =============="), *TickActorComponent->GetName());
+					UE_LOGF(LogPoseSearch, Error, "============== FInteractionIsland::ValidateTickDependenciesLeaks failed! PostTickFunction leaked in %ls ==============", *TickActorComponent->GetName());
 					bAnyError = true;
 				}
 
 				if (TickPrerequisite.PrerequisiteTickFunction == &ClosingTickFunction)
 				{
-					UE_LOG(LogPoseSearch, Error, TEXT("============== FInteractionIsland::ValidateTickDependenciesLeaks failed! ClosingTickFunction leaked in %s =============="), *TickActorComponent->GetName());
+					UE_LOGF(LogPoseSearch, Error, "============== FInteractionIsland::ValidateTickDependenciesLeaks failed! ClosingTickFunction leaked in %ls ==============", *TickActorComponent->GetName());
 					bAnyError = true;
 				}
 			}
@@ -1369,15 +1369,15 @@ void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 		{
 			if (bPreTickFunctionExecuted)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::RemoveTickDependencies, unexpected FPreTickFunction::ExecuteTick run!"));
+				UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::RemoveTickDependencies, unexpected FPreTickFunction::ExecuteTick run!");
 			}
 			else if (bPostTickFunctionExecuted)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::RemoveTickDependencies, unexpected FPostTickFunction::ExecuteTick run!"));
+				UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::RemoveTickDependencies, unexpected FPostTickFunction::ExecuteTick run!");
 			}
 			else
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::RemoveTickDependencies, unexpected FClosingTickFunction::ExecuteTick run!"));
+				UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::RemoveTickDependencies, unexpected FClosingTickFunction::ExecuteTick run!");
 			}
 				
 			LogTickDependencies();
@@ -1391,15 +1391,15 @@ void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 		{
 			if (!bPreTickFunctionExecuted)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::RemoveTickDependencies, expected FPreTickFunction::ExecuteTick didn't run!"));
+				UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::RemoveTickDependencies, expected FPreTickFunction::ExecuteTick didn't run!");
 			}
 			else if (!bPostTickFunctionExecuted)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::RemoveTickDependencies, expected FPostTickFunction::ExecuteTick didn't run!"));
+				UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::RemoveTickDependencies, expected FPostTickFunction::ExecuteTick didn't run!");
 			}
 			else
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::RemoveTickDependencies, expected FClosingTickFunction::ExecuteTick didn't run!"));
+				UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::RemoveTickDependencies, expected FClosingTickFunction::ExecuteTick didn't run!");
 			}
 			
 			LogTickDependencies();
@@ -1495,19 +1495,19 @@ void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 
 		if (!PreTickFunction.GetPrerequisites().IsEmpty())
 		{
-			UE_LOG(LogPoseSearch, Warning, TEXT("FInteractionIsland::RemoveTickDependencies, unable to cleanly remove all the PreTickFunction prerequisites! (This could have happened if an actor got garbage collected or a BP got recompiled while PIE was paused)"));
+			UE_LOGF(LogPoseSearch, Warning, "FInteractionIsland::RemoveTickDependencies, unable to cleanly remove all the PreTickFunction prerequisites! (This could have happened if an actor got garbage collected or a BP got recompiled while PIE was paused)");
 			PreTickFunction.GetPrerequisites().Reset();
 		}
 
 		if (!PostTickFunction.GetPrerequisites().IsEmpty())
 		{
-			UE_LOG(LogPoseSearch, Warning, TEXT("FInteractionIsland::RemoveTickDependencies, unable to cleanly remove all the PostTickFunction prerequisites! (This could have happened if an actor got garbage collected or a BP got recompiled while PIE was paused)"));
+			UE_LOGF(LogPoseSearch, Warning, "FInteractionIsland::RemoveTickDependencies, unable to cleanly remove all the PostTickFunction prerequisites! (This could have happened if an actor got garbage collected or a BP got recompiled while PIE was paused)");
 			PostTickFunction.GetPrerequisites().Reset();
 		}
 
 		if (!ClosingTickFunction.GetPrerequisites().IsEmpty())
 		{
-			UE_LOG(LogPoseSearch, Warning, TEXT("FInteractionIsland::RemoveTickDependencies, unable to cleanly remove all the ClosingTickFunction prerequisites! (This could have happened if an actor got garbage collected or a BP got recompiled while PIE was paused)"));
+			UE_LOGF(LogPoseSearch, Warning, "FInteractionIsland::RemoveTickDependencies, unable to cleanly remove all the ClosingTickFunction prerequisites! (This could have happened if an actor got garbage collected or a BP got recompiled while PIE was paused)");
 			ClosingTickFunction.GetPrerequisites().Reset();
 		}
 
@@ -1534,15 +1534,15 @@ void FInteractionIsland::InjectToActor(const UObject* AnimContext, bool bAddTick
 		{
 			if (bPreTickFunctionExecuted)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::InjectToActor, unexpected FPreTickFunction::ExecuteTick run!"));
+				UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::InjectToActor, unexpected FPreTickFunction::ExecuteTick run!");
 			}
 			else if (bPostTickFunctionExecuted)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::InjectToActor, unexpected FPostTickFunction::ExecuteTick run!"));
+				UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::InjectToActor, unexpected FPostTickFunction::ExecuteTick run!");
 			}
 			else
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::InjectToActor, unexpected FClosingTickFunction::ExecuteTick run!"));
+				UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::InjectToActor, unexpected FClosingTickFunction::ExecuteTick run!");
 			}
 				
 			LogTickDependencies();
@@ -1602,7 +1602,7 @@ void FInteractionIsland::Uninitialize(bool bValidateTickDependencies)
 		if (!bIsPreTickFunctionValid || !bIsPostTickFunctionValid || !bIsClosingTickFunctionValid)
 		{
 			// if this validation triggers here, some additional tick dependency outside FInteractionIsland has been injected witout respecting the already present dependencies, creating cycles
-			UE_LOG(LogPoseSearch, Error, TEXT("============== FInteractionIsland::Uninitialize ValidateTickDependencies failed! =============="));
+			UE_LOGF(LogPoseSearch, Error, "============== FInteractionIsland::Uninitialize ValidateTickDependencies failed! ==============");
 			LogTickDependencies();
 		}
 	}
@@ -1660,7 +1660,7 @@ void FInteractionIsland::LogTickDependencies(const TConstArrayView<UActorCompone
 	{
 		if (TickActorComponent)
 		{
-			UE_LOG(LogPoseSearch, Log, TEXT("============== %s (Island %d) =============="), *TickActorComponent->GetOwner()->GetName(), InteractionIslandIndex);
+			UE_LOGF(LogPoseSearch, Log, "============== %ls (Island %d) ==============", *TickActorComponent->GetOwner()->GetName(), InteractionIslandIndex);
 			if (IInteractionIslandDependency* IslandDependency = FindCustomDependency(TickActorComponent))
 			{
 				// AnimNextComponent case
@@ -1670,7 +1670,7 @@ void FInteractionIsland::LogTickDependencies(const TConstArrayView<UActorCompone
 				}
 				else
 				{
-					UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::LogTickDependencies, error while retrieving the tick function for to %s"), *TickActorComponent->GetName());
+					UE_LOGF(LogPoseSearch, Error, "FInteractionIsland::LogTickDependencies, error while retrieving the tick function for to %ls", *TickActorComponent->GetName());
 				}
 			}
 			else
@@ -1681,7 +1681,7 @@ void FInteractionIsland::LogTickDependencies(const TConstArrayView<UActorCompone
 		}
 		else
 		{
-			UE_LOG(LogPoseSearch, Log, TEXT("============== !!!Missing Actor!!! (Island %d) =============="), InteractionIslandIndex);
+			UE_LOGF(LogPoseSearch, Log, "============== !!!Missing Actor!!! (Island %d) ==============", InteractionIslandIndex);
 		}
 	}
 }

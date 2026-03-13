@@ -371,14 +371,14 @@ void FEventData::ValidateEventData() const
 			return A.Key.ToString() < B.Key.ToString();
 		}))
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FEventData::ValidateEventData FGameplayTag are not properly sorted!"));
+		UE_LOGF(LogPoseSearch, Error, "FEventData::ValidateEventData FGameplayTag are not properly sorted!");
 	}
 
 	for (const FEventData::FTagToPoseIndexes& TagToPoseIndexes : Data)
 	{
 		if (!Algo::IsSorted(TagToPoseIndexes.Value))
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FEventData::ValidateEventData FPoseIndexes are not properly sorted!"));
+			UE_LOGF(LogPoseSearch, Error, "FEventData::ValidateEventData FPoseIndexes are not properly sorted!");
 			break;
 		}
 	}

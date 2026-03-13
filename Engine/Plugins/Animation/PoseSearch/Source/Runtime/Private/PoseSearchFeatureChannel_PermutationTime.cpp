@@ -17,7 +17,7 @@ void UPoseSearchFeatureChannel_PermutationTime::FindOrAddToSchema(UPoseSearchSch
 #endif // WITH_EDITORONLY_DATA
 		Schema->AddTemporaryChannel(PermutationTime);
 
-		UE_LOG(LogPoseSearch, Warning, TEXT("required UPoseSearchFeatureChannel_PermutationTime has been added by the Schema '%s' with Weight of zero. Explicitly add one of this channel to the Schema to be able to tune its weight"), *Schema->GetName());
+		UE_LOGF(LogPoseSearch, Warning, "required UPoseSearchFeatureChannel_PermutationTime has been added by the Schema '%ls' with Weight of zero. Explicitly add one of this channel to the Schema to be able to tune its weight", *Schema->GetName());
 	}
 }
 

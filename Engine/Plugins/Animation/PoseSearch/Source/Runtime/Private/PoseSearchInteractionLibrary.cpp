@@ -101,7 +101,7 @@ void UPoseSearchInteractionLibrary::CalculateFullAlignedTransforms(const FPoseSe
 	}
 	else
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionLibrary::CalculateFullAlignedTransforms failed!"));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchInteractionLibrary::CalculateFullAlignedTransforms failed!");
 		OutFullAlignedTransforms.Reset();
 	}
 }
@@ -117,7 +117,7 @@ void UPoseSearchInteractionLibrary::CalculateFullAlignedTransform(const FPoseSea
 	}
 	else
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionLibrary::CalculateFullAlignedTransform failed!"));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchInteractionLibrary::CalculateFullAlignedTransform failed!");
 		OutFullAlignedTransform.SetIdentity();
 	}
 }
@@ -128,7 +128,7 @@ void UPoseSearchInteractionLibrary::CalculateNoAlignedTransform(const FPoseSearc
 
 	if (!Result.ActorRootTransforms.IsValidIndex(Result.RoleIndex))
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionLibrary::CalculateNoAlignedTransform failed!"));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchInteractionLibrary::CalculateNoAlignedTransform failed!");
 		OutNoAlignedTransform.SetIdentity();
 		return;
 	}
@@ -136,7 +136,7 @@ void UPoseSearchInteractionLibrary::CalculateNoAlignedTransform(const FPoseSearc
 	const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(Result.SelectedAnim);
 	if (!MultiAnimAsset)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionLibrary::CalculateNoAlignedTransform failed!"));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchInteractionLibrary::CalculateNoAlignedTransform failed!");
 		OutNoAlignedTransform.SetIdentity();
 		return;
 	}
@@ -144,7 +144,7 @@ void UPoseSearchInteractionLibrary::CalculateNoAlignedTransform(const FPoseSearc
 	const UAnimationAsset* AnimationAsset = MultiAnimAsset->GetAnimationAsset(Result.Role);
 	if (!AnimationAsset)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionLibrary::CalculateNoAlignedTransform failed!"));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchInteractionLibrary::CalculateNoAlignedTransform failed!");
 		OutNoAlignedTransform.SetIdentity();
 		return;
 	}

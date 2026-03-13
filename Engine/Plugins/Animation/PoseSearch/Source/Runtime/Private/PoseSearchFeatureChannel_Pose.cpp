@@ -122,7 +122,7 @@ bool UPoseSearchFeatureChannel_Pose::Finalize(UPoseSearchSchema* Schema)
 
 			if (PermutationTimeType != EPermutationTimeType::UseSampleTime)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchFeatureChannel_Pose::Finalize - unsupported PermutationTimeType %d for EPoseSearchBoneFlags::Phase in Schema '%s'"), (int32)PermutationTimeType, *Schema->GetName());
+				UE_LOGF(LogPoseSearch, Error, "UPoseSearchFeatureChannel_Pose::Finalize - unsupported PermutationTimeType %d for EPoseSearchBoneFlags::Phase in Schema '%ls'", (int32)PermutationTimeType, *Schema->GetName());
 				return false;
 			}
 			SubChannels.Add(Phase);

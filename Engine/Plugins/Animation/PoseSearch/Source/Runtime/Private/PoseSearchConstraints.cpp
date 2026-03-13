@@ -105,7 +105,7 @@ namespace UE::PoseSearch
 
 					if (!Animation)
 					{
-						UE_LOG(LogPoseSearch, Error, TEXT("FConstraints::ProcessAll aborting because of invalid animation asset for Role '%s' in MultiAnimAsset '%s'"), *Role.ToString(), *MultiAnimAsset->GetName());
+						UE_LOGF(LogPoseSearch, Error, "FConstraints::ProcessAll aborting because of invalid animation asset for Role '%ls' in MultiAnimAsset '%ls'", *Role.ToString(), *MultiAnimAsset->GetName());
 						return;
 					}
 
@@ -252,7 +252,7 @@ namespace UE::PoseSearch
 										{
 											const FVector Pos = RootBoneTransform.GetTranslation();
 											const FRotator Rot(RootBoneTransform.GetRotation());
-											UE_LOG(LogPoseSearch, Error, TEXT("FConstraints::ProcessAll unsupported non identity root bone in %s at time %f Pos(%f, %f, %f), Rot(%f, %f, %f)"), *Animation->GetName(), AssetTime, Pos.X, Pos.Y, Pos.Z, Rot.Pitch, Rot.Yaw, Rot.Roll);
+											UE_LOGF(LogPoseSearch, Error, "FConstraints::ProcessAll unsupported non identity root bone in %ls at time %f Pos(%f, %f, %f), Rot(%f, %f, %f)", *Animation->GetName(), AssetTime, Pos.X, Pos.Y, Pos.Z, Rot.Pitch, Rot.Yaw, Rot.Roll);
 										}
 										RootBoneTransform = Sampler.ExtractRootTransform(AssetTime);
 										ComponentSpacePoses[AnimContextIndex].InitPose(Poses[AnimContextIndex]);
@@ -305,12 +305,12 @@ namespace UE::PoseSearch
 #if !NO_LOGGING
 							if (!FromSocketRoleIndex)
 							{
-								UE_LOG(LogPoseSearch, Error, TEXT("FConstraints::ProcessAll, Failed to find Role '%s' used in a PoseSearchConstraint in asset '%s'"), *Constraint.FromSocketRole.ToString(), *MultiAnimAsset->GetName());
+								UE_LOGF(LogPoseSearch, Error, "FConstraints::ProcessAll, Failed to find Role '%ls' used in a PoseSearchConstraint in asset '%ls'", *Constraint.FromSocketRole.ToString(), *MultiAnimAsset->GetName());
 							}
 
 							if (!ToSocketRoleIndex)
 							{
-								UE_LOG(LogPoseSearch, Error, TEXT("FConstraints::ProcessAll, Failed to find Role '%s' used in a PoseSearchConstraint in asset '%s'"), *Constraint.ToSocketRole.ToString(), *MultiAnimAsset->GetName());
+								UE_LOGF(LogPoseSearch, Error, "FConstraints::ProcessAll, Failed to find Role '%ls' used in a PoseSearchConstraint in asset '%ls'", *Constraint.ToSocketRole.ToString(), *MultiAnimAsset->GetName());
 							}
 #endif // !NO_LOGGING
 							ConstraintIt.RemoveCurrent();
@@ -338,12 +338,12 @@ namespace UE::PoseSearch
 #if !NO_LOGGING
 								if (FromBoneIndex == INDEX_NONE)
 								{
-									UE_LOG(LogPoseSearch, Error, TEXT("FConstraints::ProcessAll, Failed to find Socket '%s' from SkeletalMeshComponent '%s' for Role '%s'"), *Constraint.FromSocketName.ToString(), *GetNameSafe(SkeletalMeshComponents[*FromSocketRoleIndex]), *Constraint.FromSocketRole.ToString());
+									UE_LOGF(LogPoseSearch, Error, "FConstraints::ProcessAll, Failed to find Socket '%ls' from SkeletalMeshComponent '%ls' for Role '%ls'", *Constraint.FromSocketName.ToString(), *GetNameSafe(SkeletalMeshComponents[*FromSocketRoleIndex]), *Constraint.FromSocketRole.ToString());
 								}
 
 								if (ToBoneIndex == INDEX_NONE)
 								{
-									UE_LOG(LogPoseSearch, Error, TEXT("FConstraints::ProcessAll, Failed to find Socket '%s' from SkeletalMeshComponent '%s' for Role '%s'"), *Constraint.ToSocketName.ToString(), *GetNameSafe(SkeletalMeshComponents[*ToSocketRoleIndex]), *Constraint.ToSocketRole.ToString());
+									UE_LOGF(LogPoseSearch, Error, "FConstraints::ProcessAll, Failed to find Socket '%ls' from SkeletalMeshComponent '%ls' for Role '%ls'", *Constraint.ToSocketName.ToString(), *GetNameSafe(SkeletalMeshComponents[*ToSocketRoleIndex]), *Constraint.ToSocketRole.ToString());
 								}
 #endif // !NO_LOGGING
 								ConstraintIt.RemoveCurrent();

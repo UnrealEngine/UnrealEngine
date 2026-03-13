@@ -336,9 +336,9 @@ FAssetIndexer::FCachedEntry& FAssetIndexer::GetEntry(float SampleTime)
 		{
 			if (!BoneContainers[RoleIndex].IsValid())
 			{
-				UE_LOG(LogPoseSearch,
+				UE_LOGF(LogPoseSearch,
 					Warning,
-					TEXT("Invalid BoneContainer encountered in FAssetIndexer::GetEntry. Asset: %s. Schema: %s. BoneContainerAsset: %s. NumBoneIndices: %d"),
+					"Invalid BoneContainer encountered in FAssetIndexer::GetEntry. Asset: %ls. Schema: %ls. BoneContainerAsset: %ls. NumBoneIndices: %d",
 					*AssetSamplers.GetAssetName(),
 					*GetNameSafe(&Schema),
 					*GetNameSafe(BoneContainers[RoleIndex].GetAsset()),
@@ -366,7 +366,7 @@ FAssetIndexer::FCachedEntry& FAssetIndexer::GetEntry(float SampleTime)
 				const TConstArrayView<FTransform> TestBones = TestPose.GetBones();
 				if (Bones.Num() != TestBones.Num())
 				{
-					UE_LOG(LogPoseSearch, Warning, TEXT("FAssetIndexer::GetEntry - ExtractPose is not deterministic"));
+					UE_LOGF(LogPoseSearch, Warning, "FAssetIndexer::GetEntry - ExtractPose is not deterministic");
 				}
 				else
 				{
@@ -374,7 +374,7 @@ FAssetIndexer::FCachedEntry& FAssetIndexer::GetEntry(float SampleTime)
 					{
 						if (FMemory::Memcmp(&Bones[BoneIndex], &TestBones[BoneIndex], sizeof(FTransform)) != 0)
 						{
-							UE_LOG(LogPoseSearch, Warning, TEXT("FAssetIndexer::GetEntry - ExtractPose is not deterministic"));
+							UE_LOGF(LogPoseSearch, Warning, "FAssetIndexer::GetEntry - ExtractPose is not deterministic");
 						}
 					}
 				}
@@ -478,7 +478,7 @@ bool FAssetIndexer::GetSampleRotation(FQuat& OutSampleRotation, float SampleTime
 					return true;
 				}
 
-				UE_LOG(LogPoseSearch, Error, TEXT("FAssetIndexer::GetSampleRotation: required UAnimNotifyState_PoseSearchSamplingAttribute in '%s' has an invalid Bone"), *AssetSamplers.GetAssetName());
+				UE_LOGF(LogPoseSearch, Error, "FAssetIndexer::GetSampleRotation: required UAnimNotifyState_PoseSearchSamplingAttribute in '%ls' has an invalid Bone", *AssetSamplers.GetAssetName());
 				return false;
 			}
 
@@ -487,7 +487,7 @@ bool FAssetIndexer::GetSampleRotation(FQuat& OutSampleRotation, float SampleTime
 			return true;
 		}
 
-		UE_LOG(LogPoseSearch, Error, TEXT("FAssetIndexer::GetSampleRotation: required UAnimNotifyState_PoseSearchSamplingAttribute not found in '%s'"), *AssetSamplers.GetAssetName());
+		UE_LOGF(LogPoseSearch, Error, "FAssetIndexer::GetSampleRotation: required UAnimNotifyState_PoseSearchSamplingAttribute not found in '%ls'", *AssetSamplers.GetAssetName());
 		OutSampleRotation = FQuat::Identity;
 		return false;
 	}
@@ -563,7 +563,7 @@ bool FAssetIndexer::GetSamplePositionInternal(FVector& OutSamplePosition, float 
 					return true;
 				}
 
-				UE_LOG(LogPoseSearch, Error, TEXT("FAssetIndexer::GetSamplePositionInternal: required UAnimNotifyState_PoseSearchSamplingAttribute in '%s' has an invalid Bone"), *AssetSamplers.GetAssetName());
+				UE_LOGF(LogPoseSearch, Error, "FAssetIndexer::GetSamplePositionInternal: required UAnimNotifyState_PoseSearchSamplingAttribute in '%ls' has an invalid Bone", *AssetSamplers.GetAssetName());
 				return false;
 			}
 
@@ -572,7 +572,7 @@ bool FAssetIndexer::GetSamplePositionInternal(FVector& OutSamplePosition, float 
 			return true;
 		}
 
-		UE_LOG(LogPoseSearch, Error, TEXT("FAssetIndexer::GetSamplePositionInternal: required UAnimNotifyState_PoseSearchSamplingAttribute not found in '%s'"), *AssetSamplers.GetAssetName());
+		UE_LOGF(LogPoseSearch, Error, "FAssetIndexer::GetSamplePositionInternal: required UAnimNotifyState_PoseSearchSamplingAttribute not found in '%ls'", *AssetSamplers.GetAssetName());
 		OutSamplePosition = FVector::ZeroVector;
 		return false;
 	}
@@ -627,7 +627,7 @@ bool FAssetIndexer::GetSampleVelocity(FVector& OutSampleVelocity, float SampleTi
 					return false;
 				}
 
-				UE_LOG(LogPoseSearch, Error, TEXT("FAssetIndexer::GetSampleVelocity: required UAnimNotifyState_PoseSearchSamplingAttribute in '%s' has an invalid Bone"), *AssetSamplers.GetAssetName());
+				UE_LOGF(LogPoseSearch, Error, "FAssetIndexer::GetSampleVelocity: required UAnimNotifyState_PoseSearchSamplingAttribute in '%ls' has an invalid Bone", *AssetSamplers.GetAssetName());
 				return false;
 			}
 
@@ -636,7 +636,7 @@ bool FAssetIndexer::GetSampleVelocity(FVector& OutSampleVelocity, float SampleTi
 			return true;
 		}
 
-		UE_LOG(LogPoseSearch, Error, TEXT("FAssetIndexer::GetSampleVelocity: required UAnimNotifyState_PoseSearchSamplingAttribute not found in '%s'"), *AssetSamplers.GetAssetName());
+		UE_LOGF(LogPoseSearch, Error, "FAssetIndexer::GetSampleVelocity: required UAnimNotifyState_PoseSearchSamplingAttribute not found in '%ls'", *AssetSamplers.GetAssetName());
 		OutSampleVelocity = FVector::ZeroVector;
 		return false;
 	}
@@ -719,7 +719,7 @@ void FAssetIndexer::CompareCachedEntries(const FAssetIndexer& Other) const
 {
 	if (CachedEntries.Num() != Other.CachedEntries.Num())
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("CompareCachedEntries - FAssetIndexer::CachedEntries::Num is not deterministic"));
+		UE_LOGF(LogPoseSearch, Warning, "CompareCachedEntries - FAssetIndexer::CachedEntries::Num is not deterministic");
 	}
 	else
 	{
@@ -730,12 +730,12 @@ void FAssetIndexer::CompareCachedEntries(const FAssetIndexer& Other) const
 				const FCachedEntry* Entry = &Pair.Value;
 				if (Entry->SampleTime != OtherEntry->SampleTime)
 				{
-					UE_LOG(LogPoseSearch, Warning, TEXT("CompareCachedEntries - FAssetIndexer::CachedEntries::SampleTime is not deterministic (%f, %f)"), Entry->SampleTime, OtherEntry->SampleTime);
+					UE_LOGF(LogPoseSearch, Warning, "CompareCachedEntries - FAssetIndexer::CachedEntries::SampleTime is not deterministic (%f, %f)", Entry->SampleTime, OtherEntry->SampleTime);
 				}
 
 				if (Entry->RootTransform.Num() != OtherEntry->RootTransform.Num())
 				{
-					UE_LOG(LogPoseSearch, Warning, TEXT("CompareCachedEntries - FAssetIndexer::CachedEntries::RootTransform::Num is not deterministic"));
+					UE_LOGF(LogPoseSearch, Warning, "CompareCachedEntries - FAssetIndexer::CachedEntries::RootTransform::Num is not deterministic");
 				}
 				else
 				{
@@ -743,14 +743,14 @@ void FAssetIndexer::CompareCachedEntries(const FAssetIndexer& Other) const
 					{
 						if (FMemory::Memcmp(&Entry->RootTransform[RoleIndex], &OtherEntry->RootTransform[RoleIndex], sizeof(FTransform)) != 0)
 						{
-							UE_LOG(LogPoseSearch, Warning, TEXT("CompareCachedEntries - FAssetIndexer::CachedEntries::RootTransform[%d] is not deterministic"), RoleIndex);
+							UE_LOGF(LogPoseSearch, Warning, "CompareCachedEntries - FAssetIndexer::CachedEntries::RootTransform[%d] is not deterministic", RoleIndex);
 						}
 					}
 				}
 
 				if (Entry->ComponentSpacePose.Num() != OtherEntry->ComponentSpacePose.Num())
 				{
-					UE_LOG(LogPoseSearch, Warning, TEXT("CompareCachedEntries - FAssetIndexer::CachedEntries::ComponentSpacePose::Num is not deterministic"));
+					UE_LOGF(LogPoseSearch, Warning, "CompareCachedEntries - FAssetIndexer::CachedEntries::ComponentSpacePose::Num is not deterministic");
 				}
 				else
 				{
@@ -758,14 +758,14 @@ void FAssetIndexer::CompareCachedEntries(const FAssetIndexer& Other) const
 					{
 						if (Entry->ComponentSpacePose[RoleIndex].GetComponentSpaceFlags() != OtherEntry->ComponentSpacePose[RoleIndex].GetComponentSpaceFlags())
 						{
-							UE_LOG(LogPoseSearch, Warning, TEXT("CompareCachedEntries - FAssetIndexer::CachedEntries::ComponentSpacePose[%d]::ComponentSpaceFlags is not deterministic"), RoleIndex);
+							UE_LOGF(LogPoseSearch, Warning, "CompareCachedEntries - FAssetIndexer::CachedEntries::ComponentSpacePose[%d]::ComponentSpaceFlags is not deterministic", RoleIndex);
 						}
 
 						const TConstArrayView<FTransform> Bones = Entry->ComponentSpacePose[RoleIndex].GetPose().GetBones();
 						const TConstArrayView<FTransform> OtherBones = OtherEntry->ComponentSpacePose[RoleIndex].GetPose().GetBones();
 						if (Bones.Num() != OtherBones.Num())
 						{
-							UE_LOG(LogPoseSearch, Warning, TEXT("CompareCachedEntries - FAssetIndexer::CachedEntries::ComponentSpacePose[%d]::Bones is not deterministic"), RoleIndex);
+							UE_LOGF(LogPoseSearch, Warning, "CompareCachedEntries - FAssetIndexer::CachedEntries::ComponentSpacePose[%d]::Bones is not deterministic", RoleIndex);
 						}
 						else
 						{
@@ -773,7 +773,7 @@ void FAssetIndexer::CompareCachedEntries(const FAssetIndexer& Other) const
 							{
 								if (FMemory::Memcmp(&Bones[BoneIndex], &OtherBones[BoneIndex], sizeof(FTransform)) != 0)
 								{
-									UE_LOG(LogPoseSearch, Warning, TEXT("CompareCachedEntries - FAssetIndexer::CachedEntries::ComponentSpacePose[%d]::Bones[%d] is not deterministic"), RoleIndex, BoneIndex);
+									UE_LOGF(LogPoseSearch, Warning, "CompareCachedEntries - FAssetIndexer::CachedEntries::ComponentSpacePose[%d]::Bones[%d] is not deterministic", RoleIndex, BoneIndex);
 								}
 							}
 						}
@@ -782,7 +782,7 @@ void FAssetIndexer::CompareCachedEntries(const FAssetIndexer& Other) const
 			}
 			else
 			{
-				UE_LOG(LogPoseSearch, Warning, TEXT("CompareCachedEntries - FAssetIndexer::CachedEntries is not deterministic. Missing CachedEntry at time %f"), Pair.Key);
+				UE_LOGF(LogPoseSearch, Warning, "CompareCachedEntries - FAssetIndexer::CachedEntries is not deterministic. Missing CachedEntry at time %f", Pair.Key);
 			}
 		}
 	}

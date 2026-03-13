@@ -154,7 +154,7 @@ int8 UPoseSearchSchema::FindSchemaBoneIdx(const FName& BoneName, const UE::PoseS
 	const FPoseSearchRoledSkeleton* RoledSkeleton = GetRoledSkeleton(Role);
 	if (!RoledSkeleton)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::FindSchemaBoneIdx: couldn't find data for the requested Role '%s' in UPoseSearchSchema '%s'"), *Role.ToString(), *GetNameSafe(this));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchSchema::FindSchemaBoneIdx: couldn't find data for the requested Role '%ls' in UPoseSearchSchema '%ls'", *Role.ToString(), *GetNameSafe(this));
 		return InvalidSchemaBoneIdx;
 	}
 
@@ -193,7 +193,7 @@ int8 UPoseSearchSchema::AddBoneReference(const FBoneReference& BoneReference, co
 	FPoseSearchRoledSkeleton* RoledSkeleton = GetRoledSkeleton(Role);
 	if (!RoledSkeleton)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::AddBoneReference: couldn't find data for the requested Role '%s' in UPoseSearchSchema '%s'"), *Role.ToString(), *GetNameSafe(this));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchSchema::AddBoneReference: couldn't find data for the requested Role '%ls' in UPoseSearchSchema '%ls'", *Role.ToString(), *GetNameSafe(this));
 		return InvalidSchemaBoneIdx;
 	}
 
@@ -201,7 +201,7 @@ int8 UPoseSearchSchema::AddBoneReference(const FBoneReference& BoneReference, co
 	const USkeleton* Skeleton = RoledSkeleton->Skeleton;
 	if (!Skeleton)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::AddBoneReference: couldn't find Skeleton with Role '%s' in UPoseSearchSchema '%s'"), *Role.ToString(), *GetNameSafe(this));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchSchema::AddBoneReference: couldn't find Skeleton with Role '%ls' in UPoseSearchSchema '%ls'", *Role.ToString(), *GetNameSafe(this));
 		return InvalidSchemaBoneIdx;
 	}
 
@@ -212,7 +212,7 @@ int8 UPoseSearchSchema::AddBoneReference(const FBoneReference& BoneReference, co
 		TempBoneReference.Initialize(Skeleton);
 		if (!TempBoneReference.HasValidSetup())
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::AddBoneReference: couldn't initialize FBoneReference '%s' with Skeleton '%s' with Role '%s' in UPoseSearchSchema '%s'"),
+			UE_LOGF(LogPoseSearch, Error, "UPoseSearchSchema::AddBoneReference: couldn't initialize FBoneReference '%ls' with Skeleton '%ls' with Role '%ls' in UPoseSearchSchema '%ls'",
 				*TempBoneReference.BoneName.ToString(), *GetNameSafe(Skeleton), *Role.ToString(), *GetNameSafe(this));
 			return InvalidSchemaBoneIdx;
 		}
@@ -240,14 +240,14 @@ int8 UPoseSearchSchema::AddCurveReference(const FName& CurveReference, const UE:
 	FPoseSearchRoledSkeleton* RoledSkeleton = GetRoledSkeleton(Role);
 	if (!RoledSkeleton)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::AddCurveReference: couldn't find data for the requested Role '%s' in UPoseSearchSchema '%s'"), *Role.ToString(), *GetNameSafe(this));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchSchema::AddCurveReference: couldn't find data for the requested Role '%ls' in UPoseSearchSchema '%ls'", *Role.ToString(), *GetNameSafe(this));
 		return InvalidSchemaCurveIdx;
 	}
 
 	const USkeleton* Skeleton = RoledSkeleton->Skeleton;
 	if (!Skeleton)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::AddCurveReference: couldn't find Skeleton with Role '%s' in UPoseSearchSchema '%s'"), *Role.ToString(), *GetNameSafe(this));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchSchema::AddCurveReference: couldn't find Skeleton with Role '%ls' in UPoseSearchSchema '%ls'", *Role.ToString(), *GetNameSafe(this));
 		return InvalidSchemaCurveIdx;
 	}
 
@@ -282,7 +282,7 @@ void UPoseSearchSchema::Finalize()
 		{
 			if (Skeletons[ComparisonIndex].Role == RoledSkeleton.Role)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::Finalize: couldn't Finalize '%s' because of duplicate Role '%s' in Skeletons"), *GetNameSafe(this), *RoledSkeleton.Role.ToString());
+				UE_LOGF(LogPoseSearch, Error, "UPoseSearchSchema::Finalize: couldn't Finalize '%ls' because of duplicate Role '%ls' in Skeletons", *GetNameSafe(this), *RoledSkeleton.Role.ToString());
 
 				ResetFinalize();
 				return;
@@ -292,7 +292,7 @@ void UPoseSearchSchema::Finalize()
 		const int8 SchemaBoneIdx = AddBoneReference(FBoneReference(), RoledSkeleton.Role);
 		if (SchemaBoneIdx != RootSchemaBoneIdx)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::Finalize: couldn't Finalize '%s' because couldn't initialize root bone properly"), *GetNameSafe(this));
+			UE_LOGF(LogPoseSearch, Error, "UPoseSearchSchema::Finalize: couldn't Finalize '%ls' because couldn't initialize root bone properly", *GetNameSafe(this));
 
 			ResetFinalize();
 			return;
@@ -309,9 +309,9 @@ void UPoseSearchSchema::Finalize()
 				#if WITH_EDITOR
 				TLabelBuilder LabelBuilder;
 				FString Label = ChannelPtr->GetLabel(LabelBuilder).ToString();
-				UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::Finalize: couldn't Finalize '%s' because of Channel '%s'"), *GetNameSafe(this), *Label);
+				UE_LOGF(LogPoseSearch, Error, "UPoseSearchSchema::Finalize: couldn't Finalize '%ls' because of Channel '%ls'", *GetNameSafe(this), *Label);
 				#else // WITH_EDITOR
-				UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::Finalize: couldn't Finalize '%s' because of Channel '%s'"), *GetNameSafe(this), *GetNameSafe(ChannelPtr));
+				UE_LOGF(LogPoseSearch, Error, "UPoseSearchSchema::Finalize: couldn't Finalize '%ls' because of Channel '%ls'", *GetNameSafe(this), *GetNameSafe(ChannelPtr));
 				#endif // WITH_EDITOR
 
 				ResetFinalize();

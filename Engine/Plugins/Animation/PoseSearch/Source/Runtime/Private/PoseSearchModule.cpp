@@ -75,7 +75,7 @@ public:
 		UE::Anim::IPoseSearchProvider::FSearchResult ProviderResult;
 		if (!PoseHistory)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FPoseSearchModule::Search, missing IPoseHistory"));
+			UE_LOGF(LogPoseSearch, Error, "FPoseSearchModule::Search, missing IPoseHistory");
 		}
 		else
 		{

@@ -209,7 +209,7 @@ namespace UE::PoseSearch
 			{
 				if (bContainsIsMandatory)
 				{
-					UE_LOG(LogPoseSearch, Error, TEXT("improperly setup UAnimSequenceBase. Database %s doesn't contain UAnimSequenceBase %s"), *Database->GetName(), *AssetToSearch->GetName());
+					UE_LOGF(LogPoseSearch, Error, "improperly setup UAnimSequenceBase. Database %ls doesn't contain UAnimSequenceBase %ls", *Database->GetName(), *AssetToSearch->GetName());
 				}
 			}
 			else
@@ -241,7 +241,7 @@ namespace UE::PoseSearch
 					{
 						if (!PoseSearchBranchIn->Database)
 						{
-							UE_LOG(LogPoseSearch, Error, TEXT("improperly setup UAnimNotifyState_PoseSearchBranchIn with null Database in %s"), *SequenceBase->GetName());
+							UE_LOGF(LogPoseSearch, Error, "improperly setup UAnimNotifyState_PoseSearchBranchIn with null Database in %ls", *SequenceBase->GetName());
 							continue;
 						}
 
@@ -419,7 +419,7 @@ namespace UE::PoseSearch
 					{
 						if (Role != Schema->GetDefaultRole())
 						{
-							UE_LOG(LogPoseSearch, Error, TEXT("GetCommonDefaultRole - inconsistent Role between provided Databases!"));
+							UE_LOGF(LogPoseSearch, Error, "GetCommonDefaultRole - inconsistent Role between provided Databases!");
 							break;
 						}
 					}
@@ -456,7 +456,7 @@ namespace UE::PoseSearch
 			}
 			else if (!ensure(PlayRate.Min <= PlayRate.Max && PlayRate.Min > UE_KINDA_SMALL_NUMBER))
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("Couldn't update the WantedPlayRate in CalculateWantedPlayRate, because of invalid PlayRate interval (%f, %f)"), PlayRate.Min, PlayRate.Max);
+				UE_LOGF(LogPoseSearch, Error, "Couldn't update the WantedPlayRate in CalculateWantedPlayRate, because of invalid PlayRate interval (%f, %f)", PlayRate.Min, PlayRate.Max);
 				WantedPlayRate = 1.f;
 			}
 			else if (!FMath::IsNearlyEqual(PlayRate.Min, PlayRate.Max, UE_KINDA_SMALL_NUMBER))
@@ -481,8 +481,8 @@ namespace UE::PoseSearch
 							const TConstArrayView<float> ResultData = SearchIndex.GetReconstructedPoseValues(SearchResult.PoseIdx, ReconstructedPoseValuesBuffer);
 							if (ResultData.IsEmpty())
 							{
-								UE_LOG(LogPoseSearch, Warning,
-									TEXT("Couldn't update the WantedPlayRate in CalculateWantedPlayRate, because couldn't reconstruct the pose value in GetReconstructedPoseValues for pose %d"),
+								UE_LOGF(LogPoseSearch, Warning,
+									"Couldn't update the WantedPlayRate in CalculateWantedPlayRate, because couldn't reconstruct the pose value in GetReconstructedPoseValues for pose %d",
 									SearchResult.PoseIdx);
 								WantedPlayRate = FMath::Clamp(1.f, PlayRate.Min, PlayRate.Max);
 							}
@@ -501,8 +501,8 @@ namespace UE::PoseSearch
 					}
 					else
 					{
-						UE_LOG(LogPoseSearch, Warning,
-							TEXT("Couldn't update the WantedPlayRate in CalculateWantedPlayRate, because Schema '%s' couldn't find a UPoseSearchFeatureChannel_Trajectory channel"),
+						UE_LOGF(LogPoseSearch, Warning,
+							"Couldn't update the WantedPlayRate in CalculateWantedPlayRate, because Schema '%ls' couldn't find a UPoseSearchFeatureChannel_Trajectory channel",
 							*GetNameSafe(SearchResult.Database->Schema));
 					}
 				}
@@ -920,11 +920,11 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 
 			if (bIsIndexing)
 			{
-				UE_LOG(LogPoseSearch, Log, TEXT("%s"), *String);
+				UE_LOGF(LogPoseSearch, Log, "%ls", *String);
 			}
 			else
 			{
-				UE_LOG(LogPoseSearch, Warning, TEXT("%s"), *String);
+				UE_LOGF(LogPoseSearch, Warning, "%ls", *String);
 			}
 		}
 #endif // !NO_LOGGING
@@ -1035,13 +1035,13 @@ void UPoseSearchLibrary::MotionMatch(
 
 	if (!AnimInstance)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - null AnimInstances"));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchLibrary::MotionMatch - null AnimInstances");
 		return;
 	}
 
 	if (!AnimInstance->CurrentSkeleton)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - null AnimInstances->CurrentSkeleton"));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchLibrary::MotionMatch - null AnimInstances->CurrentSkeleton");
 		return;
 	}
 
@@ -1069,13 +1069,13 @@ void UPoseSearchLibrary::MotionMatch(
 		}
 		else
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - Couldn't find a valid pose history in the pose history node '%s'"), *PoseHistoryName.ToString());
+			UE_LOGF(LogPoseSearch, Error, "UPoseSearchLibrary::MotionMatch - Couldn't find a valid pose history in the pose history node '%ls'", *PoseHistoryName.ToString());
 			return;
 		}
 	}
 	else
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - Couldn't find pose history node with name '%s'"), *PoseHistoryName.ToString());
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchLibrary::MotionMatch - Couldn't find pose history node with name '%ls'", *PoseHistoryName.ToString());
 		return;
 	}
 
@@ -1196,14 +1196,14 @@ void UPoseSearchLibrary::MotionMatch(
 		float FutureAnimationTime = Future.AnimationTime;
 		if (FutureAnimationTime < FiniteDelta)
 		{
-			UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchLibrary::MotionMatch - provided Future.AnimationTime (%f) is too small to be able to calculate velocities. Clamping it to minimum value of %f"), FutureAnimationTime, FiniteDelta);
+			UE_LOGF(LogPoseSearch, Warning, "UPoseSearchLibrary::MotionMatch - provided Future.AnimationTime (%f) is too small to be able to calculate velocities. Clamping it to minimum value of %f", FutureAnimationTime, FiniteDelta);
 			FutureAnimationTime = FiniteDelta;
 		}
 
 		const float MinFutureIntervalTime = FiniteDelta + UE_KINDA_SMALL_NUMBER;
 		if (FutureIntervalTime < MinFutureIntervalTime)
 		{
-			UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchLibrary::MotionMatch - provided TimeToFutureAnimationStart (%f) is too small. Clamping it to minimum value of %f"), FutureIntervalTime, MinFutureIntervalTime);
+			UE_LOGF(LogPoseSearch, Warning, "UPoseSearchLibrary::MotionMatch - provided TimeToFutureAnimationStart (%f) is too small. Clamping it to minimum value of %f", FutureIntervalTime, MinFutureIntervalTime);
 			FutureIntervalTime = MinFutureIntervalTime;
 		}
 
@@ -1390,7 +1390,7 @@ void UPoseSearchLibrary::MotionMatch(
 #if WITH_EDITOR && !NO_LOGGING
 	if (SearchContext.IsAsyncBuildIndexInProgress())
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchLibrary::MotionMatch - some searches have been skipped, since databases AsyncBuildIndex are in still in progress or failed"));
+		UE_LOGF(LogPoseSearch, Warning, "UPoseSearchLibrary::MotionMatch - some searches have been skipped, since databases AsyncBuildIndex are in still in progress or failed");
 	}
 #endif // WITH_EDITOR && !NO_LOGGING
 }

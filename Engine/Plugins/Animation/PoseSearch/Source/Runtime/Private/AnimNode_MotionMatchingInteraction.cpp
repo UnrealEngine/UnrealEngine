@@ -87,7 +87,7 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 	}
 	else
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNode_MotionMatchingInteraction::Update_AnyThread couldn't find the FPoseHistoryProvider"));
+		UE_LOGF(LogPoseSearch, Error, "FAnimNode_MotionMatchingInteraction::Update_AnyThread couldn't find the FPoseHistoryProvider");
 	}
 
 	const bool bDidBlendToRequestAnInertialBlend = bBlendToExecuted && bUseInertialBlend;
@@ -123,7 +123,7 @@ void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Outpu
 	UAnimInstance* AnimInstance = Cast<UAnimInstance>(Output.AnimInstanceProxy->GetAnimInstanceObject());
 	if (!AnimInstance)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread couldn't find the AnimInstance!?"));
+		UE_LOGF(LogPoseSearch, Error, "FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread couldn't find the AnimInstance!?");
 		return;
 	}
 
@@ -131,7 +131,7 @@ void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Outpu
 
 	if (!RootMotionProvider)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread couldn't find the IAnimRootMotionProvider"));
+		UE_LOGF(LogPoseSearch, Error, "FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread couldn't find the IAnimRootMotionProvider");
 		return;
 	}
 
@@ -157,7 +157,7 @@ void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Outpu
 	const UAnimationAsset* AnimationAsset = MultiAnimAsset->GetAnimationAsset(CurrentResult.Role);
 	if (!AnimationAsset)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread MultiAnimAsset %s for Role %s is invalid!"), *GetNameSafe(MultiAnimAsset), *CurrentResult.Role.ToString());
+		UE_LOGF(LogPoseSearch, Error, "FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread MultiAnimAsset %ls for Role %ls is invalid!", *GetNameSafe(MultiAnimAsset), *CurrentResult.Role.ToString());
 		return;
 	}
 

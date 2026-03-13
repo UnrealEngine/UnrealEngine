@@ -32,7 +32,7 @@ FInteractionValidator::FInteractionValidator(const UObject* AnimContext)
 	const AActor* MainActor = ValidatingIsland->GetMainActor();
 	if (!MainActor)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FInteractionValidator invalid MainActor! How did he die? Did you rebuild the animation blue print while PIE was running?"));
+		UE_LOGF(LogPoseSearch, Error, "FInteractionValidator invalid MainActor! How did he die? Did you rebuild the animation blue print while PIE was running?");
 		ValidatingIsland->LogTickDependencies();
 		return;
 	}
@@ -42,7 +42,7 @@ FInteractionValidator::FInteractionValidator(const UObject* AnimContext)
 		const int32 PreviousCounter = ValidatingIsland->InteractionIslandThreadSafeCounter.Set(-1);
 		if (PreviousCounter != 0)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("Non thread safe call! Why is there any other actor running while we schedule the MainActor (%s)? %d"), *MainActor->GetName(), PreviousCounter);
+			UE_LOGF(LogPoseSearch, Error, "Non thread safe call! Why is there any other actor running while we schedule the MainActor (%ls)? %d", *MainActor->GetName(), PreviousCounter);
 			ValidatingIsland->LogTickDependencies();
 		}
 	}
@@ -52,7 +52,7 @@ FInteractionValidator::FInteractionValidator(const UObject* AnimContext)
 		const int32 PreviousCounter = ValidatingIsland->InteractionIslandThreadSafeCounter.Add(1);
 		if (PreviousCounter < 0)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("Non thread safe call! The MainActor (%s) is running! Nobody else (%s) in the same island should be running! %d"), *MainActor->GetName(), *Actor->GetName(),  PreviousCounter);
+			UE_LOGF(LogPoseSearch, Error, "Non thread safe call! The MainActor (%ls) is running! Nobody else (%ls) in the same island should be running! %d", *MainActor->GetName(), *Actor->GetName(),  PreviousCounter);
 			ValidatingIsland->LogTickDependencies();
 		}
 	}
@@ -65,7 +65,7 @@ FInteractionValidator::FInteractionValidator(FInteractionIsland* InValidatingIsl
 	const int32 PreviousCounter = ValidatingIsland->TickFunctionsThreadSafeCounter.Set(-1);
 	if (PreviousCounter != 0)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("Non thread safe call! TickFunctions running concurrently? %d"), PreviousCounter);
+		UE_LOGF(LogPoseSearch, Error, "Non thread safe call! TickFunctions running concurrently? %d", PreviousCounter);
 		ValidatingIsland->LogTickDependencies();
 	}
 }
@@ -78,7 +78,7 @@ FInteractionValidator::~FInteractionValidator()
 		const int32 PreviousCounter = ValidatingIsland->TickFunctionsThreadSafeCounter.Set(0);
 		if (PreviousCounter != -1)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("Non thread safe call! TickFunctions running concurrently? %d"), PreviousCounter);
+			UE_LOGF(LogPoseSearch, Error, "Non thread safe call! TickFunctions running concurrently? %d", PreviousCounter);
 		}
 		return;
 	}
@@ -97,7 +97,7 @@ FInteractionValidator::~FInteractionValidator()
 	FInteractionIsland* Island = InteractionSubsystem->FindIsland(ValidatingAnimContext);
 	if (Island != ValidatingIsland)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FInteractionValidator why did the InteractionIsland changed?"));
+		UE_LOGF(LogPoseSearch, Error, "FInteractionValidator why did the InteractionIsland changed?");
 		return;
 	}
 
@@ -107,7 +107,7 @@ FInteractionValidator::~FInteractionValidator()
 	const AActor* MainActor = Island->GetMainActor();
 	if (!MainActor)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FInteractionValidator invalid MainActor! How did he died? Did you rebuild the animation blue print while PIE was running?"));
+		UE_LOGF(LogPoseSearch, Error, "FInteractionValidator invalid MainActor! How did he died? Did you rebuild the animation blue print while PIE was running?");
 		return;
 	}
 	
@@ -116,7 +116,7 @@ FInteractionValidator::~FInteractionValidator()
 		const int32 PreviousCounter = Island->InteractionIslandThreadSafeCounter.Set(0);
 		if (PreviousCounter >= 0)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("Non thread safe call! Why was there some other actor running while we ended the scheduling the MainActor (%s)? %d"), *MainActor->GetName(), PreviousCounter);
+			UE_LOGF(LogPoseSearch, Error, "Non thread safe call! Why was there some other actor running while we ended the scheduling the MainActor (%ls)? %d", *MainActor->GetName(), PreviousCounter);
 		}
 	}
 	else
@@ -125,7 +125,7 @@ FInteractionValidator::~FInteractionValidator()
 		const int32 PreviousCounter = Island->InteractionIslandThreadSafeCounter.Add(-1);
 		if (PreviousCounter <= 0)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("Non thread safe call! The MainActor (%s) is running! Nobody else (%s) in the same island should be running! %d"), *MainActor->GetName(), *Actor->GetName(), PreviousCounter);
+			UE_LOGF(LogPoseSearch, Error, "Non thread safe call! The MainActor (%ls) is running! Nobody else (%ls) in the same island should be running! %d", *MainActor->GetName(), *Actor->GetName(), PreviousCounter);
 		}
 	}
 }

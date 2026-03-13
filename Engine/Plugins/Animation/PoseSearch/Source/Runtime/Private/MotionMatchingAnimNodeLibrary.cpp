@@ -68,7 +68,7 @@ void UMotionMatchingAnimNodeLibrary::GetMotionMatchingSearchResult(const FMotion
 	{
 		Result = FPoseSearchBlueprintResult();
 		bIsResultValid = false;
-		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::GetMotionMatchingSearchResult called on an invalid context or with an invalid type"));
+		UE_LOGF(LogPoseSearch, Warning, "UMotionMatchingAnimNodeLibrary::GetMotionMatchingSearchResult called on an invalid context or with an invalid type");
 	}
 }
 
@@ -84,7 +84,7 @@ void UMotionMatchingAnimNodeLibrary::GetMotionMatchingBlendSettings(const FMotio
 	else
 	{
 		BlendSettings = FMotionMatchingBlueprintBlendSettings();
-		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::GetMotionMatchingBlendSettings called on an invalid context or with an invalid type"));
+		UE_LOGF(LogPoseSearch, Warning, "UMotionMatchingAnimNodeLibrary::GetMotionMatchingBlendSettings called on an invalid context or with an invalid type");
 	}
 }
 
@@ -99,7 +99,7 @@ void UMotionMatchingAnimNodeLibrary::OverrideMotionMatchingBlendSettings(const F
 	}
 	else
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::OverrideMotionMatchingBlendSettings called on an invalid context or with an invalid type"));
+		UE_LOGF(LogPoseSearch, Warning, "UMotionMatchingAnimNodeLibrary::OverrideMotionMatchingBlendSettings called on an invalid context or with an invalid type");
 	}
 }
 
@@ -111,7 +111,7 @@ void UMotionMatchingAnimNodeLibrary::SetDatabaseToSearch(const FMotionMatchingAn
 	}
 	else
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::SetDatabaseToSearch called on an invalid context or with an invalid type"));
+		UE_LOGF(LogPoseSearch, Warning, "UMotionMatchingAnimNodeLibrary::SetDatabaseToSearch called on an invalid context or with an invalid type");
 	}
 }
 
@@ -123,7 +123,7 @@ void UMotionMatchingAnimNodeLibrary::SetDatabasesToSearch(const FMotionMatchingA
 	}
 	else
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::SetDatabasesToSearch called on an invalid context or with an invalid type"));
+		UE_LOGF(LogPoseSearch, Warning, "UMotionMatchingAnimNodeLibrary::SetDatabasesToSearch called on an invalid context or with an invalid type");
 	}
 }
 
@@ -135,7 +135,7 @@ void UMotionMatchingAnimNodeLibrary::ResetDatabasesToSearch(const FMotionMatchin
 	}
 	else
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::ResetDatabasesToSearch called on an invalid context or with an invalid type"));
+		UE_LOGF(LogPoseSearch, Warning, "UMotionMatchingAnimNodeLibrary::ResetDatabasesToSearch called on an invalid context or with an invalid type");
 	}
 }
 
@@ -147,7 +147,7 @@ void UMotionMatchingAnimNodeLibrary::SetInterruptMode(const FMotionMatchingAnimN
 	}
 	else
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::SetInterruptMode called on an invalid context or with an invalid type"));
+		UE_LOGF(LogPoseSearch, Warning, "UMotionMatchingAnimNodeLibrary::SetInterruptMode called on an invalid context or with an invalid type");
 	}
 }
 
@@ -158,6 +158,6 @@ bool UMotionMatchingAnimNodeLibrary::AnyNewBlendToThisFrame(const FMotionMatchin
 		return MotionMatchingNodePtr->AnyNewBlendToThisFrame();
 	}
 	
-	UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::AnyNewBlendToThisFrame called on an invalid context or with an invalid type"));
+	UE_LOGF(LogPoseSearch, Warning, "UMotionMatchingAnimNodeLibrary::AnyNewBlendToThisFrame called on an invalid context or with an invalid type");
 	return false;
 }

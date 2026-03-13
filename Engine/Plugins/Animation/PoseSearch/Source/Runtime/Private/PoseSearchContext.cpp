@@ -960,7 +960,7 @@ float FSearchContext::GetSampleCurveValueInternal(float SampleTime, const FName&
 #if !NO_LOGGING
 	if (!bSuccess && !PoseHistory->IsEmpty())
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("FSearchContext::GetSampleCurveValueInternal - Couldn't find Curve %s in the input IPoseHistory requested by %s. Consider adding it to the Pose History!"), *CurveName.ToString(), *Schema->GetName());
+		UE_LOGF(LogPoseSearch, Warning, "FSearchContext::GetSampleCurveValueInternal - Couldn't find Curve %ls in the input IPoseHistory requested by %ls. Consider adding it to the Pose History!", *CurveName.ToString(), *Schema->GetName());
 	}
 #endif // !NO_LOGGING
 
@@ -1155,12 +1155,12 @@ FTransform FSearchContext::GetWorldBoneTransformAtTime(float SampleTime, const F
 			{
 				if (!PoseHistory->IsEmpty())
 				{
-					UE_LOG(LogPoseSearch, Warning, TEXT("FSearchContext::GetWorldBoneTransformAtTime - Couldn't find BoneIndexType %d (%s) for Skeleton %s in the input IPoseHistory requested by %s. Consider adding it to the Pose History!"), BoneIndexType, *Skeleton->GetReferenceSkeleton().GetBoneName(BoneIndexType).ToString(), *Skeleton->GetName(), *Schema->GetName());
+					UE_LOGF(LogPoseSearch, Warning, "FSearchContext::GetWorldBoneTransformAtTime - Couldn't find BoneIndexType %d (%ls) for Skeleton %ls in the input IPoseHistory requested by %ls. Consider adding it to the Pose History!", BoneIndexType, *Skeleton->GetReferenceSkeleton().GetBoneName(BoneIndexType).ToString(), *Skeleton->GetName(), *Schema->GetName());
 				}
 			}
 			else
 			{
-				UE_LOG(LogPoseSearch, Warning, TEXT("FSearchContext::GetWorldBoneTransformAtTime - Schema '%s' Skeleton is not properly set"), *Schema->GetName());
+				UE_LOGF(LogPoseSearch, Warning, "FSearchContext::GetWorldBoneTransformAtTime - Schema '%ls' Skeleton is not properly set", *Schema->GetName());
 			}
 		}
 

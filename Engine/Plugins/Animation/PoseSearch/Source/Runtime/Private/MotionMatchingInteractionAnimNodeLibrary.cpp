@@ -18,7 +18,7 @@ void UMotionMatchingInteractionAnimNodeLibrary::SetAvailabilities(const FMotionM
 	}
 	else
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingInteractionAnimNodeLibrary::SetAvailabilities called on an invalid context or with an invalid type"));
+		UE_LOGF(LogPoseSearch, Warning, "UMotionMatchingInteractionAnimNodeLibrary::SetAvailabilities called on an invalid context or with an invalid type");
 	}
 }
 
@@ -29,6 +29,6 @@ bool UMotionMatchingInteractionAnimNodeLibrary::IsInteracting(const FMotionMatch
 		return MotionMatchingInteractionNodePtr->IsInteracting();
 	}
 
-	UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingInteractionAnimNodeLibrary::IsInteracting called on an invalid context or with an invalid type"));
+	UE_LOGF(LogPoseSearch, Warning, "UMotionMatchingInteractionAnimNodeLibrary::IsInteracting called on an invalid context or with an invalid type");
 	return false;
 }

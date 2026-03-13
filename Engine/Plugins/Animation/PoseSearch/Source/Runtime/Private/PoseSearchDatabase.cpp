@@ -369,7 +369,7 @@ FFloatInterval FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(
 
 	if (Range.Min > Range.Max)
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("Sampling range minimum (%f) is greated than max (%f). Setting min to be equal to max."), Range.Min, Range.Max)
+		UE_LOGF(LogPoseSearch, Warning, "Sampling range minimum (%f) is greated than max (%f). Setting min to be equal to max.", Range.Min, Range.Max)
 		
 		Range.Min = Range.Max;
 	}
@@ -1242,15 +1242,15 @@ void UPoseSearchDatabase::SynchronizeWithExternalDependencies(TConstArrayView<UA
 			UPackage* SequenceBasePackage = SequenceBase->GetPackage();
 			if (!SequenceBasePackage)
 			{
-				UE_LOG(LogPoseSearch, Warning, TEXT("AnimSequenceBase '%s' cannot be synchronized with PoseSearchDatabase '%s' because it's not in a package"), *SequenceBase->GetName(), *GetName());
+				UE_LOGF(LogPoseSearch, Warning, "AnimSequenceBase '%ls' cannot be synchronized with PoseSearchDatabase '%ls' because it's not in a package", *SequenceBase->GetName(), *GetName());
 			}
 			else if (SequenceBasePackage->HasAnyFlags(RF_Transient | RF_DuplicateTransient | RF_MirroredGarbage))
 			{
-				UE_LOG(LogPoseSearch, Warning, TEXT("AnimSequenceBase '%s' cannot be synchronized with PoseSearchDatabase '%s' because it's in a package transient or garbaged package"), *SequenceBase->GetName(), *GetName());
+				UE_LOGF(LogPoseSearch, Warning, "AnimSequenceBase '%ls' cannot be synchronized with PoseSearchDatabase '%ls' because it's in a package transient or garbaged package", *SequenceBase->GetName(), *GetName());
 			}
 			else if (SequenceBase->HasAnyFlags(RF_Transient | RF_DuplicateTransient | RF_MirroredGarbage))
 			{
-				UE_LOG(LogPoseSearch, Warning, TEXT("AnimSequenceBase '%s' cannot be synchronized with PoseSearchDatabase '%s' because it's transient or garbaged"), *SequenceBase->GetName(), *GetName());
+				UE_LOGF(LogPoseSearch, Warning, "AnimSequenceBase '%ls' cannot be synchronized with PoseSearchDatabase '%ls' because it's transient or garbaged", *SequenceBase->GetName(), *GetName());
 			}
 			else
 			{
@@ -1352,7 +1352,7 @@ void UPoseSearchDatabase::TestSynchronizeWithExternalDependencies()
 
 	if (DatabaseAnimationAssetsCopy != DatabaseAnimationAssets)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("TestSynchronizeWithExternalDependencies failed"));
+		UE_LOGF(LogPoseSearch, Error, "TestSynchronizeWithExternalDependencies failed");
 		DatabaseAnimationAssets = DatabaseAnimationAssetsCopy;
 	}
 }
@@ -2013,7 +2013,7 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 			const double DeltaTimeRegular = EndTimeRegular - StartTimeRegular;
 			const double DeltaTimeMaxHeap = EndTimeMaxHeap - StartTimeMaxHeap;
 			const int32 Winner = DeltaTimeRegular == DeltaTimeMaxHeap ? 0 : DeltaTimeRegular < DeltaTimeMaxHeap ? -1 : 1;
-			UE_LOG(LogPoseSearch, Log, TEXT("Profiling: Regular(%f), MaxHeap(%f), Winner(%d)"), DeltaTimeRegular, DeltaTimeMaxHeap, Winner);
+			UE_LOGF(LogPoseSearch, Log, "Profiling: Regular(%f), MaxHeap(%f), Winner(%d)", DeltaTimeRegular, DeltaTimeMaxHeap, Winner);
 		}
 
 		// SortedResultsIndexes contains the sorted indexes by Distance of the Results. This is because FKNNMaxHeapResultSet doesn't return a sorted array like FKNNResultSet does
@@ -2038,7 +2038,7 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 				{
 					const float ExpectdDistanceSqr = ResultDistanceSqr[ResultIndex];
 					const float ActualDistanceSqr = Results[SortedResultsIndexes[ResultIndex]].Distance;
-					UE_LOG(LogPoseSearch, Warning, TEXT("Inconsistent Result at index %d (%d-%d) (%f-%f)"), ResultIndex, ExpectdIndex, ActualIndex, ExpectdDistanceSqr, ActualDistanceSqr);
+					UE_LOGF(LogPoseSearch, Warning, "Inconsistent Result at index %d (%d-%d) (%f-%f)", ResultIndex, ExpectdIndex, ActualIndex, ExpectdDistanceSqr, ActualDistanceSqr);
 				}
 			}
 		}
@@ -2068,16 +2068,16 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 				{
 					if (!FMath::IsNearlyEqual(PCAValueIndexCost[ResultIndex].Value, Results[ResultIndex].Distance, UE_KINDA_SMALL_NUMBER))
 					{
-						UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchDatabase::SearchPCAKDTree - KDTree search order is inconsistent with exaustive search in PCA space"));
+						UE_LOGF(LogPoseSearch, Error, "UPoseSearchDatabase::SearchPCAKDTree - KDTree search order is inconsistent with exaustive search in PCA space");
 					}
 					else
 					{
-						UE_LOG(LogPoseSearch, Log, TEXT("UPoseSearchDatabase::SearchPCAKDTree - found two points at the same distance from the query in different order between KDTree and exaustive search"));
+						UE_LOGF(LogPoseSearch, Log, "UPoseSearchDatabase::SearchPCAKDTree - found two points at the same distance from the query in different order between KDTree and exaustive search");
 					}
 				}
 				else if (!FMath::IsNearlyEqual(PCAValueIndexCost[ResultIndex].Value, Results[ResultIndex].Distance, UE_KINDA_SMALL_NUMBER))
 				{
-					UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchDatabase::SearchPCAKDTree - KDTree search cost is inconsistent with exaustive search in PCA space"));
+					UE_LOGF(LogPoseSearch, Error, "UPoseSearchDatabase::SearchPCAKDTree - KDTree search cost is inconsistent with exaustive search in PCA space");
 				}
 			}
 		}
@@ -2597,7 +2597,7 @@ void UPoseSearchDatabase::SearchEvent(UE::PoseSearch::FSearchContext& SearchCont
 	const FSearchIndex& SearchIndex = GetSearchIndex();
 	if (SearchIndex.IsValuesEmpty())
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchDatabase::SearchEvent unimplemented for reconstructed poses"));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchDatabase::SearchEvent unimplemented for reconstructed poses");
 	}
 	else
 	{

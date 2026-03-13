@@ -169,7 +169,7 @@ const UE::PoseSearch::IPoseHistory* FInteractionAvailability::GetPoseHistory(con
 		}
 	}
 
-	UE_LOG(LogPoseSearch, Error, TEXT("FInteractionAvailability::GetPoseHistory couldn't find a pose history for AnimContext %s with name %s"), *GetNameSafe(AnimContext), *PoseHistoryName.ToString());
+	UE_LOGF(LogPoseSearch, Error, "FInteractionAvailability::GetPoseHistory couldn't find a pose history for AnimContext %ls with name %ls", *GetNameSafe(AnimContext), *PoseHistoryName.ToString());
 	return nullptr;
 }
 
@@ -1029,7 +1029,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 #if !NO_LOGGING
 					if (RoledSkeletonIndex == RoledSkeletons.Num())
 					{
-						UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchInteractionSubsystem::GenerateSearchContexts unsupported Role %s for Database %s"), *Role.ToString(), *Database.GetName());
+						UE_LOGF(LogPoseSearch, Warning, "UPoseSearchInteractionSubsystem::GenerateSearchContexts unsupported Role %ls for Database %ls", *Role.ToString(), *Database.GetName());
 					}
 #endif // !NO_LOGGING
 				}
@@ -1173,7 +1173,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 					}
 					else
 					{
-						UE_LOG(LogPoseSearch, Log, TEXT("UPoseSearchInteractionSubsystem::GenerateSearchContexts null Availability.Database (with invalid Availability.Tag)"));
+						UE_LOGF(LogPoseSearch, Log, "UPoseSearchInteractionSubsystem::GenerateSearchContexts null Availability.Database (with invalid Availability.Tag)");
 					}
 				}
 			}
@@ -1362,7 +1362,7 @@ bool UPoseSearchInteractionSubsystem::ShouldRegenerateAllIslands()
 
 	if (AnimContextsAvailabilitiesIndexValue > AnimContextsAvailabilitiesNum)
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchInteractionSubsystem::ShouldRegenerateAllIslands not enough space to add more availabilities locklessly. It'll be adjusted automatically, but some availability requests has been lost this frame [capacity %d / requests %d]. To void this warning set the initial budget for 'Edit/ProjectSettings/Plugins/Pose Search/Availabilities Buffer Size' to %d. "), AnimContextsAvailabilitiesNum, AnimContextsAvailabilitiesIndexValue, AnimContextsAvailabilitiesIndexValue);
+		UE_LOGF(LogPoseSearch, Warning, "UPoseSearchInteractionSubsystem::ShouldRegenerateAllIslands not enough space to add more availabilities locklessly. It'll be adjusted automatically, but some availability requests has been lost this frame [capacity %d / requests %d]. To void this warning set the initial budget for 'Edit/ProjectSettings/Plugins/Pose Search/Availabilities Buffer Size' to %d. ", AnimContextsAvailabilitiesNum, AnimContextsAvailabilitiesIndexValue, AnimContextsAvailabilitiesIndexValue);
 		AnimContextsAvailabilitiesBuffer.SetNum(AnimContextsAvailabilitiesIndexValue);
 	}
 	else
@@ -1644,7 +1644,7 @@ void UPoseSearchInteractionSubsystem::DebugLogTickDependencies() const
 
 	if (GVarPoseSearchInteractionLoglandsTickDependencies)
 	{
-		UE_LOG(LogPoseSearch, Log, TEXT("=================================================================="));
+		UE_LOGF(LogPoseSearch, Log, "==================================================================");
 		for (const FInteractionIsland* Island : Islands)
 		{
 			if (Island->IsInitialized())

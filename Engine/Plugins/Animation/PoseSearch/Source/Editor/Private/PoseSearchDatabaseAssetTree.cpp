@@ -792,7 +792,7 @@ namespace UE::PoseSearch
 								}
 								else
 								{
-									UE_LOG(LogPoseSearchEditor, Log, TEXT("Failed to copy %s. Asset(s) with BranchIn notifies do not have clipboard support."), *DatabaseAnimationAsset->GetName())
+									UE_LOGF(LogPoseSearchEditor, Log, "Failed to copy %ls. Asset(s) with BranchIn notifies do not have clipboard support.", *DatabaseAnimationAsset->GetName())
 								}
 							}
 						}
@@ -803,7 +803,7 @@ namespace UE::PoseSearch
 			}
 			else
 			{
-				UE_LOG(LogPoseSearchEditor, Warning, TEXT("Failed create clipboard object while attempting to copy data"));
+				UE_LOGF(LogPoseSearchEditor, Warning, "Failed create clipboard object while attempting to copy data");
 			}
 		}
 	}
@@ -830,7 +830,7 @@ namespace UE::PoseSearch
 		}
 		else
 		{
-			UE_LOG(LogPoseSearchEditor, Warning, TEXT("Failed to get valid clipboard data while attempting to paste data"));
+			UE_LOGF(LogPoseSearchEditor, Warning, "Failed to get valid clipboard data while attempting to paste data");
 		}
 	}
 

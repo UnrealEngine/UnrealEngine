@@ -199,7 +199,7 @@ bool UPoseSearchInteractionAsset::IsLooping() const
 			}
 			else
 			{
-				UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchInteractionAsset::IsLooping non fully supported UAnimationAsset derived type '%s' used as item in '%s'"), *AnimationAsset->GetClass()->GetName(), *GetName());
+				UE_LOGF(LogPoseSearch, Warning, "UPoseSearchInteractionAsset::IsLooping non fully supported UAnimationAsset derived type '%ls' used as item in '%ls'", *AnimationAsset->GetClass()->GetName(), *GetName());
 				return false;
 			}
 
@@ -241,7 +241,7 @@ bool UPoseSearchInteractionAsset::HasRootMotion() const
 			}
 			else
 			{
-				UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchInteractionAsset::HasRootMotion non fully supported UAnimationAsset derived type '%s' used as item in '%s'"), *AnimationAsset->GetClass()->GetName(), *GetName());
+				UE_LOGF(LogPoseSearch, Warning, "UPoseSearchInteractionAsset::HasRootMotion non fully supported UAnimationAsset derived type '%ls' used as item in '%ls'", *AnimationAsset->GetClass()->GetName(), *GetName());
 			}
 			bHasAtLeastOneValidItem = true;
 		}
@@ -409,7 +409,7 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, float Time
 				{
 					const FVector Pos = RootBoneTransform.GetLocation();
 					const FRotator Rot(RootBoneTransform.GetRotation());
-					UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionAsset::CalculateWarpTransforms unsupported non identity root bone in %s at time %f Pos(%f, %f, %f), Rot(%f, %f, %f)"), *Items[ItemIndex].Animation->GetName(), Time, Pos.X, Pos.Y, Pos.Z, Rot.Pitch, Rot.Yaw, Rot.Roll);
+					UE_LOGF(LogPoseSearch, Error, "UPoseSearchInteractionAsset::CalculateWarpTransforms unsupported non identity root bone in %ls at time %f Pos(%f, %f, %f), Rot(%f, %f, %f)", *Items[ItemIndex].Animation->GetName(), Time, Pos.X, Pos.Y, Pos.Z, Rot.Pitch, Rot.Yaw, Rot.Roll);
 				}
 			}
 #endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
@@ -471,7 +471,7 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, float Time
 					}
 					else
 					{
-						UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionAsset::CalculateWarpTransforms actors are too close to each other to be able to calculate warp transforms ['%s' at time %f]"), *GetName(), Time);
+						UE_LOGF(LogPoseSearch, Error, "UPoseSearchInteractionAsset::CalculateWarpTransforms actors are too close to each other to be able to calculate warp transforms ['%ls' at time %f]", *GetName(), Time);
 					}
 				}
 			}
