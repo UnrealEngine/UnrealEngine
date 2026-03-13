@@ -232,6 +232,7 @@ void UMaterialInstanceConstant::UpdateCachedData()
 			FMaterialCachedExpressionContext Context;
 			Context.LayerOverrides = &MaterialLayers;
 			LocalCachedExpressionData.Reset(new FMaterialCachedExpressionData());
+			LocalCachedExpressionData->UpdatePropertyConnections(*BaseMaterial);
 			LocalCachedExpressionData->UpdateForExpressions(Context, BaseMaterial->GetExpressions(), GlobalParameter, INDEX_NONE);
 
 			ReferencedDefaultTextures = LocalCachedExpressionData->EditorOnlyData->EditorReferencedDefaultTextures;

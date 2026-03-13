@@ -4864,7 +4864,7 @@ void UMaterial::GetShaderTypes(EShaderPlatform ShaderPlatform, const ITargetPlat
 
 	for (FMaterialResource* Resource : NewResourcesToCache)
 	{
-		Resource->GetShaderTypes(LayoutParams, OutShaderInfo);
+		Resource->GetShaderTypes(LayoutParams, OutShaderInfo, FConservativeShaderParameters(Resource));
 		delete Resource;
 	}
 

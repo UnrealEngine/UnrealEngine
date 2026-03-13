@@ -5793,7 +5793,7 @@ void UMaterialInstance::GetShaderTypes(EShaderPlatform Platform, const ITargetPl
 
 		for (FMaterialResource* CurrentResource : StaticPermutationMaterialResources)
 		{
-			CurrentResource->GetShaderTypes(LayoutParams, OutShaderInfo);
+			CurrentResource->GetShaderTypes(LayoutParams, OutShaderInfo, FConservativeShaderParameters(CurrentResource));
 		}
 	}
 }

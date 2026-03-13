@@ -600,7 +600,7 @@ static void ProcessSwitchOptimizer(const ITargetPlatform* TargetPlatform, const 
 				MaterialAndSizeSet& InnerValue = *InnerHashMap.FindOrAdd(ShaderMapId.GetStaticSwitchParameters(), MaterialAndSizeSet());
 
 				OutShaderInfo.Reset();
-				Resource->GetShaderTypes(LayoutParams, OutShaderInfo);
+				Resource->GetShaderTypes(LayoutParams, OutShaderInfo, FConservativeShaderParameters(Resource));
 				uint32 TotalNumShaders = GetTotalShaders(OutShaderInfo);
 				if(TotalNumShaders)
 				{
@@ -632,7 +632,7 @@ static void ProcessSwitchOptimizer(const ITargetPlatform* TargetPlatform, const 
 				MaterialAndSizeSet& InnerValue = *InnerHashMap.FindOrAdd(ShaderMapId.GetStaticSwitchParameters(), MaterialAndSizeSet());
 
 				OutShaderInfo.Reset();
-				Resource->GetShaderTypes(LayoutParams, OutShaderInfo);
+				Resource->GetShaderTypes(LayoutParams, OutShaderInfo, FConservativeShaderParameters(Resource));
 				uint32 TotalNumShaders = GetTotalShaders(OutShaderInfo);
 				if (TotalNumShaders)
 				{

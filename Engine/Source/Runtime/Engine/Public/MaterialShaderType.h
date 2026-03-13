@@ -28,10 +28,12 @@ class FShaderKeyGenerator;
 class FUniformExpressionSet;
 class FVertexFactoryType;
 struct FMaterialShaderParameters;
+struct FConservativeShaderParameters;
 struct FMaterialShadingModelField;
 enum EBlendMode : int;
 enum EMaterialShadingModel : int;
 enum class EShaderCompileJobPriority : uint8;
+class FMaterialCompilationOutput;
 #if WITH_EDITOR
 class FMaterialKeyGeneratorContext;
 #endif
@@ -54,28 +56,21 @@ extern ENGINE_API FString GetBlendModeString(EBlendMode BlendMode);
 #if WITH_EDITOR
 extern ENGINE_API FString GetMaterialShaderMapKeyString(
 	const FMaterialShaderMapId& ShaderMapId,
-	const FMaterialShaderParameters& ShaderParameters,
+	const FConservativeShaderParameters& ShaderParameters,
 	EShaderPlatform Platform,
 	bool bIncludeKeyStringShaderDependencies = true);
 
 extern ENGINE_API void RecordOrEmitMaterialShaderMapKey(
 	FMaterialKeyGeneratorContext& Context,
 	FMaterialShaderMapId& ShaderMapId,
-	FMaterialShaderParameters& ShaderParameters);
+	FConservativeShaderParameters& ShaderParameters);
 
 // Alternate arguments for RecordOrEmitMaterialShaderMapKey: Support being called with const&
 // when emitting or saving.
 extern ENGINE_API void RecordOrEmitMaterialShaderMapKey(
 	FMaterialKeyGeneratorContext& Context,
 	const FMaterialShaderMapId& ShaderMapId,
-	const FMaterialShaderParameters& ShaderParameters);
-inline void RecordOrEmitMaterialShaderMapKey(
-	FMaterialKeyGeneratorContext& Context,
-	FMaterialShaderMapId& ShaderMapId,
-	FMaterialShaderParameters&& ShaderParameters)
-{
-	RecordOrEmitMaterialShaderMapKey(Context, ShaderMapId, ShaderParameters);
-}
+	const FConservativeShaderParameters& ShaderParameters);
 #endif
 
 /** Called for every material shader to update the appropriate stats. */
@@ -135,7 +130,7 @@ public:
 		uint32 ShaderMapJobId,
 		int32 PermutationId,
 		const FMaterial* Material,
-		const FMaterialShaderMapId& ShaderMapId,
+		const FMaterialCompilationOutput& CompilationOutput,
 		FSharedShaderCompilerEnvironment* MaterialEnvironment,
 		EShaderPlatform Platform,
 		EShaderPermutationFlags PermutationFlags,
@@ -151,7 +146,7 @@ public:
 		EShaderPlatform Platform,
 		EShaderPermutationFlags PermutationFlags,
 		const FMaterial* Material,
-		const FMaterialShaderMapId& ShaderMapId,
+		const FMaterialCompilationOutput& CompilationOutput,
 		FSharedShaderCompilerEnvironment* MaterialEnvironment,
 		const FShaderPipelineType* ShaderPipeline,
 		TArray<TRefCountPtr<FShaderCommonCompileJob>>& NewJobs,

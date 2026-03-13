@@ -812,7 +812,7 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 	}
 }
 
-void FMaterialCachedExpressionData::AnalyzeMaterial(UMaterial& Material)
+void FMaterialCachedExpressionData::UpdatePropertyConnections(UMaterial& Material)
 {
 	if (!Material.bUseMaterialAttributes)
 	{
@@ -826,6 +826,12 @@ void FMaterialCachedExpressionData::AnalyzeMaterial(UMaterial& Material)
 			}
 		}
 	}
+}
+
+void FMaterialCachedExpressionData::AnalyzeMaterial(UMaterial& Material)
+{
+
+	UpdatePropertyConnections(Material);
 		
 	FMaterialCachedExpressionContext Context;
 	UpdateForExpressions(Context, Material.GetExpressions(), EMaterialParameterAssociation::GlobalParameter, -1);

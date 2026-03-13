@@ -1235,7 +1235,8 @@ struct FMaterialShaderParametersBase
 		};
 	};
 
-	FMaterialShaderParametersBase(const FMaterial* InMaterial=nullptr);
+protected:
+	FMaterialShaderParametersBase(const FMaterial* InMaterial = nullptr);
 
 private:
 #if WITH_EDITOR
@@ -1254,14 +1255,31 @@ private:
 // FMaterialShaderParametersBase split out to ease serializing of raw data
 struct FMaterialShaderParameters : public FMaterialShaderParametersBase
 {
-	ENGINE_API FMaterialShaderParameters(const FMaterial* InMaterial = nullptr);
+	TArray<FName> MaterialShaderTags;
 
-public:
+	UE_DEPRECATED(5.8, "This will be moved under protected. Use FCompilationShaderParameters or FConservativeShaderParameters to create Shader Parameters.")
+	ENGINE_API explicit FMaterialShaderParameters(const FMaterial* InMaterial = nullptr);
+
+protected:
+	void InitializeShaderLayoutParamsFromMaterial(const FMaterial* InMaterial);
+	void InitializeShaderLayoutParamsFromCompOutput(const FMaterialCompilationOutput& InCompilationOutput);
+};
+
+// For Shader Compilation. Built based on Translation output.
+struct FCompilationShaderParameters : public FMaterialShaderParameters
+{
+	ENGINE_API explicit FCompilationShaderParameters(const FMaterial* InMaterial, const FMaterialCompilationOutput& InCompilationOutput);
+};
+
+// For DDC Key/Iterative cooking. Built based on asset data.
+struct FConservativeShaderParameters : public FMaterialShaderParameters
+{
+	ENGINE_API FConservativeShaderParameters();
+	ENGINE_API explicit FConservativeShaderParameters(const FMaterial* InMaterial);
+
 #if WITH_EDITOR
 	void Record(FMaterialKeyGeneratorContext& Context);
 #endif
-
-	TArray<FName> MaterialShaderTags;
 };
 
 /** Contains all the information needed to uniquely identify a FMaterialShaderMap. */
@@ -1747,7 +1765,7 @@ public:
 
 #if WITH_EDITOR
 	/** Saves this shader map to the derived data cache. */
-	void SaveToDerivedDataCache(const FMaterialShaderParameters& ShaderParameters);
+	void SaveToDerivedDataCache(const FConservativeShaderParameters& ShaderParameters);
 #endif
 
 	/** Serializes a shader map to an archive (used with recompiling shaders for a remote console) */
@@ -1799,6 +1817,7 @@ public:
 	const TCHAR* GetDebugDescription() const { return TEXT(""); }
 	const TCHAR* GetMaterialPath() const { return TEXT(""); }
 #endif
+	const FMaterialCompilationOutput& GetCompilationOutput() const { return GetContent()->MaterialCompilationOutput; }
 	bool RequiresSceneColorCopy() const { return GetContent()->MaterialCompilationOutput.RequiresSceneColorCopy(); }
 	bool NeedsSceneTextures() const { return GetContent()->MaterialCompilationOutput.bNeedsSceneTextures; }
 	bool UsesGlobalDistanceField() const { return GetContent()->MaterialCompilationOutput.bUsesGlobalDistanceField; }
@@ -2855,9 +2874,15 @@ public:
 	*	@param	OutShaderInfo	Array of results sorted by vertex factory type, and shader type.
 	*
 	*/
-	UE_DEPRECATED(5.7, "Call GetShaderTypes without EShaderPlatform as its now cached inside the FMaterial")
+	UE_DEPRECATED(5.7, "Call GetShaderTypes without EShaderPlatform and with specialized ShaderParameters")
 	ENGINE_API void GetShaderTypes(EShaderPlatform Platform, const FPlatformTypeLayoutParameters& LayoutParams, TArray<FDebugShaderTypeInfo>& OutShaderInfo) const;
+
+	UE_DEPRECATED(5.8, "Call GetShaderTypes with specialized ShaderParameters")
+	/* Returns shader types based on conservative Shader Parameters. */
 	ENGINE_API void GetShaderTypes(const FPlatformTypeLayoutParameters& LayoutParams, TArray<FDebugShaderTypeInfo>& OutShaderInfo) const;
+
+	/* Returns shader types based on given Shader Parameters. */
+	ENGINE_API void GetShaderTypes(const FPlatformTypeLayoutParameters& LayoutParams, TArray<FDebugShaderTypeInfo>& OutShaderInfo, const FMaterialShaderParameters& InParameters) const;
 
 	UE_DEPRECATED(5.7, "Call GetShaderTypesForLayout without EShaderPlatform as its now cached inside the FMaterial")
 	void GetShaderTypesForLayout(EShaderPlatform Platform, const FShaderMapLayout& Layout, FVertexFactoryType* VertexFactory, TArray<FDebugShaderTypeInfo>& OutShaderInfo) const;
@@ -2976,7 +3001,7 @@ protected:
 	/** Gets the Guid that represents this material. */
 	virtual FGuid GetMaterialId() const = 0;
 	
-	/** Produces arrays of any shader and vertex factory type that this material is dependent on. */
+	/** Produces arrays of any shader and vertex factory type that this material is dependent on, using conservative parameters. */
 	UE_DEPRECATED(5.7, "Call GetDependentShaderAndVFTypes without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API void GetDependentShaderAndVFTypes(EShaderPlatform Platform, const FPlatformTypeLayoutParameters& LayoutParams, TArray<FShaderType*>& OutShaderTypes, TArray<const FShaderPipelineType*>& OutShaderPipelineTypes, TArray<FVertexFactoryType*>& OutVFTypes) const;
 	ENGINE_API void GetDependentShaderAndVFTypes(const FPlatformTypeLayoutParameters& LayoutParams, TArray<FShaderType*>& OutShaderTypes, TArray<const FShaderPipelineType*>& OutShaderPipelineTypes, TArray<FVertexFactoryType*>& OutVFTypes) const;

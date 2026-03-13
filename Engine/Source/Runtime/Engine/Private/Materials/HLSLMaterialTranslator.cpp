@@ -1282,7 +1282,7 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 		{
 			if (bVerbose)
 			{
-				UE_LOG(LogMaterial, Display, TEXT("Pushing material '%s' translation results to DDCn."), *Material->GetMaterialInterface()->GetFullName());
+				UE_LOG(LogMaterial, Display, TEXT("Pushing material '%s' translation results to DDC."), *Material->GetMaterialInterface()->GetFullName());
 			}
 
 			PushResultsToDDC();
@@ -6441,6 +6441,11 @@ int32 FHLSLMaterialTranslator::DynamicBranch(int32 Condition, int32 A, int32 B)
 	if (A == INDEX_NONE)
 	{
 		return B;
+	}
+
+	if (A == B)
+	{
+		return A;
 	}
 
 	EMaterialValueType TypeA = GetParameterType(A);
@@ -13904,7 +13909,7 @@ int32 FHLSLMaterialTranslator::SubstrateCompilePreview(int32 SubstrateDataCodeCh
 
 bool FHLSLMaterialTranslator::SubstrateSkipsOpacityEvaluation()
 {
-	return !IsTranslucentBlendMode(Material)
+	return !IsTranslucentBlendMode(*Material)
 		&& GetSubstrateMaterialExportType() == ESubstrateMaterialExport::SME_None	// We never skip when exporting information
 		&& Material->GetShadingModels().CountShadingModels() == 1
 		&& !Material->GetShadingModels().HasShadingModel(MSM_SingleLayerWater)

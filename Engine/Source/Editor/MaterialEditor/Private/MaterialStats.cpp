@@ -154,31 +154,48 @@ FText FShaderPlatformSettings::GetShaderCodeText(const EMaterialQualityLevel::Ty
 
 FText FShaderPlatformSettings::GetShaderCountText(const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex)
 {
-	if (PlatformData[QualityType].Instances.IsEmpty())
+	// Preview material always gets translated, so use its parameters
+	const UMaterialInterface* CurrentMaterial = Material ? static_cast<UMaterialInterface*>(Material) : static_cast<UMaterialInterface*>(MaterialInstance);
+
+	if (!CurrentMaterial)
 	{
 		return FText::GetEmpty();
 	}
 
-	check(InstanceIndex >= 0 && InstanceIndex < PlatformData[QualityType].Instances.Num());
+	const FMaterialResource* CurrentMatResource = CurrentMaterial->GetMaterialResource(PlatformShaderID, QualityType);
+
+	if (!CurrentMatResource)
+	{
+		return FText::GetEmpty();
+	}
+
+	const FMaterialShaderMap* ShaderMap = CurrentMatResource->GetGameThreadShaderMap();
+
+	if (!ShaderMap)
+	{
+		return FText::GetEmpty();
+	}
+
+	FPlatformTypeLayoutParameters LayoutParams;
+	LayoutParams.InitializeForPlatform(nullptr);
+
+	// Dummy FMaterialResource to use Preview Material Shader Parameters without
+	// FPreviewMaterial::ShouldCache, which eliminates shaders for editor performance
+	FMaterialResource MatResShaderCount;
+	MatResShaderCount.SetMaterial(nullptr, nullptr, CurrentMatResource->GetShaderPlatform(), CurrentMatResource->GetQualityLevel());
+
+	TArray<FDebugShaderTypeInfo> ShaderInfos;
+	const FCompilationShaderParameters MaterialParameters(CurrentMatResource, ShaderMap->GetCompilationOutput());
+	MatResShaderCount.GetShaderTypes(LayoutParams, ShaderInfos, MaterialParameters);
 
 	int TotalShadersForMaterial = 0;
-
-	if (FMaterialResource* Resource = PlatformData[QualityType].Instances[InstanceIndex].MaterialResourcesStats)
+	for (const FDebugShaderTypeInfo& ShaderInfo : ShaderInfos)
 	{
-		FPlatformTypeLayoutParameters LayoutParams;
-		LayoutParams.InitializeForPlatform(nullptr);
+		TotalShadersForMaterial += ShaderInfo.ShaderTypes.Num();
 
-		TArray<FDebugShaderTypeInfo> OutShaderInfo;
-		Resource->GetShaderTypes(LayoutParams, OutShaderInfo);
-
-		for (const FDebugShaderTypeInfo& ShaderInfo : OutShaderInfo)
+		for (const FDebugShaderPipelineInfo& PipelineInfo : ShaderInfo.Pipelines)
 		{
-			TotalShadersForMaterial += ShaderInfo.ShaderTypes.Num();
-
-			for (const FDebugShaderPipelineInfo& PipelineInfo : ShaderInfo.Pipelines)
-			{
-				TotalShadersForMaterial += PipelineInfo.ShaderTypes.Num();
-			}
+			TotalShadersForMaterial += PipelineInfo.ShaderTypes.Num();
 		}
 	}
 
@@ -356,56 +373,60 @@ bool FShaderPlatformSettings::Update()
 	// if a shader compilation has been requested check if completed and extract shader names needed by code viewer combo-box
 	for (int32 QualityLevelIndex = 0; QualityLevelIndex < EMaterialQualityLevel::Num; ++QualityLevelIndex)
 	{
-		auto &Data = PlatformData[QualityLevelIndex];
+		auto& Data = PlatformData[QualityLevelIndex];
 
 		for (int32 InstanceIndex = 0; InstanceIndex < Data.Instances.Num(); ++InstanceIndex)
 		{
-			auto& Instance = Data.Instances[InstanceIndex]; 
+			auto& Instance = Data.Instances[InstanceIndex];
 
-			if (Instance.bCompilingShaders)
+			if (!Instance.bCompilingShaders)
 			{
-				FMaterialResource* Resource = Instance.MaterialResourcesStats;
-
-				// if compilation is complete extract the list of compiled shader names
-				const bool bCompilationFinished = Resource->IsCompilationFinished();
-				if (bCompilationFinished)
-				{
-					Instance.bCompilingShaders = false;
-					Instance.bUpdateShaderCode = true;
-
-					const FMaterialShaderMap* MaterialShaderMap = Resource->GetGameThreadShaderMap();
-					if (MaterialShaderMap != nullptr)
-					{
-						TMap<FShaderId, TShaderRef<FShader>> ShaderMap;
-						MaterialShaderMap->GetShaderList(ShaderMap);
-
-						Instance.ArrShaderEntries.Empty();
-						for (const auto& Entry : ShaderMap)
-						{
-							FShaderType* EntryShader = Entry.Value.GetType();
-							FVertexFactoryType* VertexFactory = Entry.Value.GetVertexFactoryType();
-							FString ShaderName = FString::Printf(TEXT("%s/%s"), VertexFactory ? VertexFactory->GetName() : TEXT("NullVF"), EntryShader->GetName());
-							Instance.ArrShaderEntries.Add(MakeShareable(new FMaterialShaderEntry{ Entry.Key, ShaderName }));
-						}
-
-						if (Instance.ArrShaderEntries.Num() > 0)
-						{
-							Instance.ArrShaderEntries.Sort([](const TSharedPtr<FMaterialShaderEntry>& First, const TSharedPtr<FMaterialShaderEntry>& Second)
-								{
-									return First->Text < Second->Text;
-								});
-
-							Instance.ComboBoxSelectedEntry = *Instance.ArrShaderEntries[0];
-						}
-					}
-
-					FMaterialStatsUtils::ExtractMatertialStatsInfo(PlatformShaderID, Instance.ShaderStatsInfo, Resource);
-
-					Instance.bNeedToWarnAboutCompilationErrors = Resource->GetCompileErrors().Num() > 0;
-
-					bRetValue = true;
-				}
+				continue;
 			}
+
+			FMaterialResource* Resource = Instance.MaterialResourcesStats;
+
+			// if compilation is complete extract the list of compiled shader names
+			const bool bCompilationFinished = Resource->IsCompilationFinished();
+			if (!bCompilationFinished)
+			{
+				continue;
+			}
+
+			Instance.bCompilingShaders = false;
+			Instance.bUpdateShaderCode = true;
+
+			if (const FMaterialShaderMap * MaterialShaderMap = Resource->GetGameThreadShaderMap())
+			{
+				TMap<FShaderId, TShaderRef<FShader>> ShaderMap;
+				MaterialShaderMap->GetShaderList(ShaderMap);
+
+				Instance.ArrShaderEntries.Empty();
+				for (const auto& Entry : ShaderMap)
+				{
+					FShaderType* EntryShader = Entry.Value.GetType();
+					FVertexFactoryType* VertexFactory = Entry.Value.GetVertexFactoryType();
+					FString ShaderName = FString::Printf(TEXT("%s/%s"), VertexFactory ? VertexFactory->GetName() : TEXT("NullVF"), EntryShader->GetName());
+					Instance.ArrShaderEntries.Add(MakeShareable(new FMaterialShaderEntry{ Entry.Key, ShaderName }));
+				}
+
+				if (Instance.ArrShaderEntries.Num() > 0)
+				{
+					Instance.ArrShaderEntries.Sort([](const TSharedPtr<FMaterialShaderEntry>& First, const TSharedPtr<FMaterialShaderEntry>& Second)
+						{
+							return First->Text < Second->Text;
+						});
+
+					Instance.ComboBoxSelectedEntry = *Instance.ArrShaderEntries[0];
+				}
+
+				FMaterialStatsUtils::ExtractMatertialStatsInfo(PlatformShaderID, Instance.ShaderStatsInfo, Resource);
+
+				Instance.bNeedToWarnAboutCompilationErrors = Resource->GetCompileErrors().Num() > 0;
+
+				bRetValue = true;
+			}
+
 		}
 	}
 
