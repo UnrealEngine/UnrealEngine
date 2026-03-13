@@ -2209,6 +2209,30 @@ export void LearningFrameAttributeDiv(
 	}
 }
 
+export void LearningFrameAttributeMax(
+	uniform float Out[],
+	uniform const float Lhs[],
+	uniform const float Rhs[],
+	uniform int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		Out[ValueIdx] = max(Lhs[ValueIdx], Rhs[ValueIdx]);
+	}
+}
+
+export void LearningFrameAttributeMin(
+	uniform float Out[],
+	uniform const float Lhs[],
+	uniform const float Rhs[],
+	uniform int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		Out[ValueIdx] = min(Lhs[ValueIdx], Rhs[ValueIdx]);
+	}
+}
+
 export void LearningFrameAttributeAddConstantInplace(
 	uniform float InOut[],
 	uniform const float Value,

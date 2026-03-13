@@ -228,12 +228,21 @@ namespace UE::Learning
 		/** Divide two frame attributes. Channel numbers must match. */
 		UE_API void Div(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
 
+		/** Computes the component-wise maximum of two frame attributes. Channel numbers must match. */
+		UE_API void Max(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
+
+		/** Computes the component-wise minimum of two frame attributes. Channel numbers must match. */
+		UE_API void Min(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
+
 
 		/** Compute the dot product of two frame attributes. Channel numbers must match. */
 		UE_API void Dot(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
 
 		/** Copy a frame attribute. */
 		UE_API void Copy(FFrameAttribute& Out, const FFrameAttribute& In);
+
+		/** Create a frame attribute filled with the given single channel frame attribute at each frame */
+		UE_API void Repeat(FFrameAttribute& Out, const int32 ChannelNum, const FFrameAttribute& In);
 
 		/** Negate a frame attribute. */
 		UE_API void Neg(FFrameAttribute& Out, const FFrameAttribute& In);
@@ -306,6 +315,12 @@ namespace UE::Learning
 		/** Divide a frame attribute by a constant value. Channel number must match the size of Rhs. */
 		UE_API void DivConstant(FFrameAttribute& Out, const FFrameAttribute& Lhs, const TLearningArrayView<1, const float> Rhs);
 
+		/** Compute the component-wise maximum of a constant value and a frame attribute. Channel number must match the size of Rhs. */
+		UE_API void MaxConstant(FFrameAttribute& Out, const FFrameAttribute& Lhs, const TLearningArrayView<1, const float> Rhs);
+
+		/** Compute the component-wise minimum of a constant value and a frame attribute. Channel number must match the size of Rhs. */
+		UE_API void MinConstant(FFrameAttribute& Out, const FFrameAttribute& Lhs, const TLearningArrayView<1, const float> Rhs);
+
 
 		/** Add a constant value to a frame attribute. Channel number must match the size of Lhs. */
 		UE_API void ConstantAdd(FFrameAttribute& Out, const TLearningArrayView<1, const float> Lhs, const FFrameAttribute& Rhs);
@@ -318,6 +333,13 @@ namespace UE::Learning
 
 		/** Divide a frame attribute by a constant value. Channel number must match the size of Lhs. */
 		UE_API void ConstantDiv(FFrameAttribute& Out, const TLearningArrayView<1, const float> Lhs, const FFrameAttribute& Rhs);
+
+		/** Compute the component-wise maximum of a constant value and a frame attribute. Channel number must match the size of Lhs. */
+		UE_API void ConstantMax(FFrameAttribute& Out, const TLearningArrayView<1, const float> Lhs, const FFrameAttribute& Rhs);
+
+		/** Compute the component-wise minimum of a constant value and a frame attribute. Channel number must match the size of Lhs. */
+		UE_API void ConstantMin(FFrameAttribute& Out, const TLearningArrayView<1, const float> Lhs, const FFrameAttribute& Rhs);
+
 
 
 		/** Gets the dot product with a constant value. Channel number must match the size of Lhs. */
