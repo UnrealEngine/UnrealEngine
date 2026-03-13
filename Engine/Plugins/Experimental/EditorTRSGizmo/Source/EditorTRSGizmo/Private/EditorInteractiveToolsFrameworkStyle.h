@@ -8,12 +8,15 @@
 
 namespace UE::Editor::InteractiveToolsFramework::Private
 {
+	/** Slate style set providing brushes, fonts, and colors for the Editor Interactive Tools Framework widgets (gizmo cursors, value labels, etc.). */
 	class FEditorInteractiveToolsFrameworkStyle
 		: public FSlateStyleSet
 	{
 	public:
+		/** Returns the singleton instance, creating and registering it on first access. */
 		static FEditorInteractiveToolsFrameworkStyle& Get();
 
+		/** Returns the registered name used to identify this style set. */
 		virtual const FName& GetStyleSetName() const override;
 
 	private:
@@ -21,6 +24,7 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 		virtual ~FEditorInteractiveToolsFrameworkStyle() override;
 
 	private:
+		/** The registered name of this style set. */
 		static FName StyleName;
 	};
 }

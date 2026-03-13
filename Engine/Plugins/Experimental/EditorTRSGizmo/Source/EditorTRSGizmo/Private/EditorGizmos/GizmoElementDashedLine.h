@@ -23,40 +23,52 @@ public:
 	virtual FInputRayHit LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput) override;
 	//~ End UGizmoElementBase Interface.
 
-	// Base Location of the line
+	/** Set the world-space base (start) location of the line. */
 	virtual void SetBase(FVector InBase);
+
+	/** Get the world-space base (start) location of the line. */
 	virtual FVector GetBase() const;
-	
-	// Line length
+
+	/** Set the length of the line in world units. */
     virtual void SetLength(const float& InLength);
+
+	/** Get the length of the line in world units. */
     virtual float GetLength() const;
 
-	// Line direction
+	/** Set the direction of the line (unit vector). */
 	virtual void SetDirection(const FVector& InDirection);
+
+	/** Get the direction of the line. */
 	virtual FVector GetDirection() const;
 
-	// The dash parameters, if enabled. If GapLength is not specified, it defaults to half DashLength.
+	/**
+	 * Set the dash pattern parameters.
+	 * @param InDashLength Length of each dash segment in world units.
+	 * @param InGapLength Length of each gap between dashes. Defaults to half of InDashLength if not specified.
+	 */
 	virtual void SetDashParameters(const float InDashLength = 10.0f, const TOptional<float>& InGapLength = TOptional<float>());
+
+	/** Get the current dash and gap lengths. */
 	virtual void GetDashParameters(float& OutDashLength, float& OutGapLength) const;
 
 private:
-	// Base Location of the line strip
+	/** World-space base (start) location of the line. */
 	UPROPERTY(Getter, Setter)
 	FVector Base = FVector::ZeroVector;
 
-	// Line length
+	/** Length of the line in world units. */
 	UPROPERTY(Getter, Setter)
 	float Length = 100.0f;
 
-	// Direction
+	/** Direction of the line (unit vector). */
 	UPROPERTY(Getter, Setter)
 	FVector Direction = FVector(0.0f, 0.0f, 1.0f);
 
-	// The Dash Length, if Dashing is enabled.
+	/** Length of each dash segment in world units. */
 	UPROPERTY()
 	float DashLength = 10.0f;
 
-	// The Dash Gap Length, if Dashing is enabled.
+	/** Length of each gap between dashes in world units. */
 	UPROPERTY()
 	float DashGapLength = 5.0f;
 };

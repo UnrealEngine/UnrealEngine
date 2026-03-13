@@ -11,6 +11,8 @@ class UGizmoViewContext;
 namespace UE::Editor::InteractiveToolsFramework
 {
 	/**
+	 * Interface for gizmo elements that can construct an interaction plane.
+	 * Used by axis and group elements to define the plane on which drag interactions are projected.
 	 */
 	class IPlaneProvider
 	{

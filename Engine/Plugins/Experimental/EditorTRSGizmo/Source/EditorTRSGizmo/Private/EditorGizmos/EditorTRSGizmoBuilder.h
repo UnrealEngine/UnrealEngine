@@ -14,7 +14,8 @@ class UEditorTransformGizmoContextObject;
 struct FGizmoCustomization;
 
 /**
- * Gizmo builder for the TRS Gizmos
+ * Gizmo builder for the TRS (Translate/Rotate/Scale) transform gizmo.
+ * Creates and configures UEditorTRSGizmo instances based on the current scene selection.
  */
 UCLASS(MinimalAPI)
 class UEditorTRSGizmoBuilder : public UEditorTransformGizmoBuilder
@@ -22,7 +23,13 @@ class UEditorTRSGizmoBuilder : public UEditorTransformGizmoBuilder
 	GENERATED_BODY()
 
 public:
-	// UEditorInteractiveGizmoSelectionBuilder interface 
+	//~ Begin UEditorInteractiveGizmoSelectionBuilder Interface
+
+	/** Creates a new TRS gizmo instance configured for the current scene state. */
 	virtual UInteractiveGizmo* BuildGizmo(const FToolBuilderState& SceneState) const override;
+
+	/** Updates the given TRS gizmo to reflect changes in the current scene selection. */
 	virtual void UpdateGizmoForSelection(UInteractiveGizmo* Gizmo, const FToolBuilderState& SceneState) override;
+
+	//~ End UEditorInteractiveGizmoSelectionBuilder Interface
 };

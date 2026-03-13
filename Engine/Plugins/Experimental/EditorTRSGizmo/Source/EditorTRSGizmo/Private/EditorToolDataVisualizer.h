@@ -8,6 +8,7 @@ namespace UE::Editor::InteractiveToolsFramework
 {
 	namespace ToolDataVisualizer
 	{
+		/** A canvas draw item that renders a dashed line between two points, with configurable dash and gap lengths. */
 		class FCanvasDashedLineItem : public FCanvasLineItem
 		{
 		public:
@@ -16,12 +17,13 @@ namespace UE::Editor::InteractiveToolsFramework
 			template <typename VectorType>
 			FCanvasDashedLineItem(const VectorType& InStartPos, const VectorType& InEndPos);
 
+			/** Draws a dashed line on the canvas between the configured start and end positions. */
 			virtual void Draw(FCanvas* InCanvas) override;
 
-			/* The length of the dashes. */
+			/** The length of each dash segment, in pixels. */
 			float DashLength = 1.0f;
-	
-			/* The length of the gap between dashes. */
+
+			/** The length of the gap between dashes, in pixels. */
 			float DashGap = 1.0f;
 		};
 

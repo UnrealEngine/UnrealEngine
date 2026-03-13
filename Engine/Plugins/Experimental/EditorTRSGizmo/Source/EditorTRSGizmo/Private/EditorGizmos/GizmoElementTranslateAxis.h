@@ -28,7 +28,9 @@ class UGizmoElementTorus;
 class UGizmoViewContext;
 
 /**
- * Combines the various visual elements of a Translation Axis gizmo, include the main ring and delta arc.
+ * Combines the visual elements of a single translation axis: an arrow handle,
+ * a dashed delta line, and a value label shown during interaction.
+ * Also implements IPlaneProvider to define the interaction plane for drag projection.
  */
 UCLASS(Transient, MinimalAPI)
 class UGizmoElementTranslateAxis
@@ -38,17 +40,34 @@ class UGizmoElementTranslateAxis
 	GENERATED_BODY()
 
 public:
-	/** Shared between both Start and Update calls. */
+	/** Parameters shared between BeginDelta and UpdateDelta calls, describing the current interaction state. */
 	struct FDeltaParameters
 	{
+		/** The current world transform of the gizmo. */
 		FTransform Transform = FTransform::Identity;
+
+		/** The active coordinate system (World, Local, etc.). */
 		EToolContextCoordinateSystem CoordinateSystem = EToolContextCoordinateSystem::World;
-		FVector2D TransformLocation2D = FVector2D::ZeroVector; // The transforms' location in 2D screen-space
+
+		/** Screen-space location of the gizmo origin, used for label placement. */
+		FVector2D TransformLocation2D = FVector2D::ZeroVector;
+
+		/** Direction of the translation axis in the current coordinate system. */
 		FVector AxisDirection = FVector::ZeroVector;
+
+		/** Normal of the interaction plane. */
 		FVector PlaneNormal = FVector::UpVector;
+
+		/** Accumulated translation delta from the start of the interaction. */
 		FVector Translation = FVector::ZeroVector;
-		bool bIsCursorInViewport = true; // Whether the cursor is currently within the viewport (determines some visibility)
+
+		/** Whether the cursor is currently within the viewport (affects delta label visibility). */
+		bool bIsCursorInViewport = true;
+
+		/** Whether this is an indirect interaction (e.g. input field rather than drag). */
 		bool bIsIndirectInteraction = false;
+
+		/** The axis or axes being translated. */
 		EAxisList::Type AxisList = EAxisList::None;
 	};
 
@@ -60,12 +79,14 @@ public:
 	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI, const FRenderTraversalState& RenderState) override;
 	//~ End UGizmoElementBase
 
+	/** Returns the current visual style for this translate axis element. */
 	const FGizmoElementTranslateAxisStyle& GetStyle() const;
 
 	/** Sets and applies the given Style. */
 	void SetStyle(const FGizmoElementTranslateAxisStyle& InStyle);
 
 	//~ Begin IPlaneProvider
+	/** Creates the interaction plane for this translate axis, transformed into the provided coordinate space. */
 	virtual UE::Geometry::FFrame3d MakePlane(const FTransform& InTransform, const UGizmoViewContext* InViewContext, const EToolContextCoordinateSystem InCoordinateSystem, const EAxisList::Type InAxisList) const override;
 	//~ End IPlaneProvider
 
@@ -79,19 +100,28 @@ public:
 	* Currently, this is a Toolkit host, but it could be abstracted to an ISlateWidgetHost (see IEditorViewportClientProxy). */
 	void SetWidgetHost(IToolkitHost* const InWidgetHost);
 
+	/**
+	 * Initialize the axis element with a part identifier, axis, and visual style.
+	 * Must be called before the element can render or receive interactions.
+	 * @param InPartId Unique identifier for hit-testing this axis.
+	 * @param InAxis The axis this element represents (e.g. EAxisList::X).
+	 * @param InStyle Visual style parameters for the axis.
+	 */
 	void Setup(
 		const uint32 InPartId,
 		const EAxisList::Type InAxis,
 		const FGizmoElementTranslateAxisStyle& InStyle);
 
+	/** Rebuilds child elements to reflect the current style. Call after modifying style properties. */
 	void UpdateElements();
 
-	/** Begin delta operation with start translation. */
+	/** Begin a delta interaction, recording the start state. */
 	void BeginDelta(const FDeltaParameters& InParameters);
 
-	/** */
+	/** Update the delta visualization with the current interaction state. */
 	void UpdateDelta(const FDeltaParameters& InParameters);
 
+	/** End the current delta interaction and hide delta visuals. */
 	void EndDelta();
 
 private:
@@ -103,10 +133,12 @@ private:
 	UPROPERTY()
 	TObjectPtr<UGizmoElementArrow> ArrowElement;
 
+	/** Widget element that displays the delta value label during interaction. */
 	UPROPERTY()
 	TObjectPtr<UGizmoElementValueWidget> DeltaWidgetElement;
 
 private:
+	/** Propagates the current Style properties to all child visual elements. */
 	void ApplyStyle();
 
 private:
@@ -117,28 +149,55 @@ private:
 	UPROPERTY(Setter)
 	TObjectPtr<UGizmoViewContext> GizmoViewContext;
 
+	/** The axis this element represents (e.g. EAxisList::X). */
 	EAxisList::Type Axis;
+
+	/** Forward direction along the axis in local space. */
 	FVector ForwardDirection;
+
+	/** Up direction perpendicular to the axis, used for interaction plane construction. */
 	FVector UpDirection;
+
+	/** Side direction perpendicular to the axis, used for interaction plane construction. */
 	FVector SideDirection;
 
+	/** Formatting options for the delta value label text. */
 	FNumberFormattingOptions TextNumberFormattingOptions;
 
+	/** Snapshot of interaction state at a point in time, used to track start and current states during a delta. */
 	struct FState
 	{
+		/** The world transform of the gizmo at this point in the interaction. */
 		FTransform Transform;
+
+		/** The gizmo origin projected into 2D screen-space. */
 		FVector2D TransformLocation2D = FVector2D::ZeroVector; // The transforms' location in 2D screen-space
+
+		/** Accumulated translation offset from the interaction origin. */
 		FVector Translation = FVector::ZeroVector;
+
+		/** Direction of the translation axis in the current coordinate system. */
 		FVector AxisDirection = FVector::ZeroVector;
+
+		/** Normal of the interaction plane. */
 		FVector PlaneNormal = FVector::UpVector;
+
+		/** Whether the interaction is constrained to a single axis (as opposed to a plane). */
 		bool bIsSingleAxis = false;
 
+		/** Populates all fields from the given delta parameters at the start of an interaction. */
 		void Initialize(const FDeltaParameters& InParameters);
+
+		/** Updates fields from the given delta parameters during an ongoing interaction. */
 		void Update(const FDeltaParameters& InParameters);
 	};
 
+	/** Interaction state captured at BeginDelta, used as the reference for computing deltas. */
 	FState StartState;
+
+	/** Interaction state updated each frame during an active delta interaction. */
 	FState CurrentState;
 
+	/** Whether the delta visualization (dashed line and value label) is currently visible. */
 	bool bIsShowingDelta = false;
 };

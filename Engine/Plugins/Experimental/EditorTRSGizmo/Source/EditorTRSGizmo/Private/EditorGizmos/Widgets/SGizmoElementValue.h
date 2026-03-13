@@ -8,9 +8,7 @@
 
 namespace UE::Editor::InteractiveToolsFramework
 {
-	/**
-	 * 
-	 */
+	/** Slate widget that displays a formatted text value with a colored background, used for gizmo delta labels (distance, angle, scale). */
 	class SGizmoElementValue : public SCompoundWidget
 	{
 		public:
