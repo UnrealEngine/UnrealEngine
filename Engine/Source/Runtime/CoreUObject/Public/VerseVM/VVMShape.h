@@ -48,13 +48,16 @@ struct VShape : VCell
 		union
 		{
 			/// The zero-based offset for the given entry that can be used to index into the object.
+			/// Type must be EFieldType::Offset to access.
 			uint64 Index;
 
 			/// For shapes of UObjects, this points to the FProperty associated with this field
 			/// The caller must guarantee that the property lives as long as this shape
+			/// Type must be EFieldType::FProperty, EFieldType::FPropertyVar or EFieldType::FVerseProperty to access.
 			FProperty* UProperty;
 
 			/// The constant value for the given entry.
+			/// Type must be EFieldType::Constant to access.
 			TWriteBarrier<VValue> Value;
 		};
 
@@ -76,6 +79,7 @@ struct VShape : VCell
 
 		bool IsProperty() const { return Type == EFieldType::FProperty || Type == EFieldType::FPropertyVar || Type == EFieldType::FVerseProperty; }
 		bool IsAccessor() const;
+		bool IsMethod() const;
 
 	private:
 		VEntry();
