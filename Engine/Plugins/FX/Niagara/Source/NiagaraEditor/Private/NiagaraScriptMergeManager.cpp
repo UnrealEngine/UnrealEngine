@@ -246,7 +246,12 @@ FNiagaraStackFunctionMergeAdapter::FNiagaraStackFunctionMergeAdapter(const FVers
 
 	FString UniqueEmitterName = InOwningEmitter.Emitter->GetUniqueEmitterName();
 
-	FCompileConstantResolver ConstantResolver(InOwningEmitter, FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*FunctionCallNode)->GetUsage());
+	UNiagaraNodeOutput* FunctionCallOutputNode = FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*FunctionCallNode);
+	if (FunctionCallOutputNode == nullptr)
+	{
+		UE_LOG(LogNiagaraEditor, Warning, TEXT("FunctionCallOutputNode is nullptr in FNiagaraStackFunctionMergeAdapter, results may be incorrect"));
+	}
+	FCompileConstantResolver ConstantResolver = FunctionCallOutputNode ? FCompileConstantResolver(InOwningEmitter, FunctionCallOutputNode->GetUsage()) : FCompileConstantResolver();
 
 	// Collect explicit overrides set via parameter map set nodes.
 	TSet<FName> AliasedInputsAdded;

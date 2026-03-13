@@ -81,12 +81,26 @@ void UNiagaraNode::PostLoad()
 						AssetPath = OwningGraph->GetPathName();
 					}
 
+					FString OwningNodeDetailed;
 					if (UEdGraphNode* OwningNode = Pin->GetOwningNode())
 					{
 						NodeName = FString::Printf(TEXT("%s:%s"), *GetNameSafe(OwningNode->GetClass()), *OwningNode->GetNodeTitle(ENodeTitleType::FullTitle).ToString());
+
+						OwningNodeDetailed.Appendf(TEXT("\nOwningNodePath - %s"), *GetFullNameSafe(OwningNode));
+						for (int32 i=0; i < OwningNode->Pins.Num(); ++i)
+						{
+							if (UEdGraphPin* OwningNodePin = OwningNode->Pins[i])
+							{
+								OwningNodeDetailed.Appendf(TEXT("\nPin[%d] - %s | %s"), i, *OwningNodePin->GetDisplayName().ToString(), *OwningNodePin->GetFName().ToString());
+							}
+							else
+							{
+								OwningNodeDetailed.Appendf(TEXT("\nPin[%d] - nullptr"), i);
+							}
+						}
 					}
 
-					UE_LOG(LogNiagaraEditor, Log, TEXT("Connected pin of Pin '%s' in '%s' of node '%s' in asset '%s' is nullptr!"), *PinName, *ScriptUsageName, *NodeName, *AssetPath);
+					UE_LOG(LogNiagaraEditor, Warning, TEXT("Connected pin of Pin '%s' in '%s' of node '%s' in asset '%s' is nullptr!%s"), *PinName, *ScriptUsageName, *NodeName, *AssetPath, *OwningNodeDetailed);
 				}
 			}
 		}
