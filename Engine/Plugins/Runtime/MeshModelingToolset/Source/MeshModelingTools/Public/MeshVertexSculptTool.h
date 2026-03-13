@@ -324,6 +324,7 @@ protected:
 	UE_API virtual FString GetPropertyCacheIdentifier() const;
 
 	// UMeshSculptToolBase API
+	UE_API virtual void SaveActiveStrokeModifiers() override;
 	UE_API virtual void InitializeIndicator() override;
 	UE_API virtual UPreviewMesh* MakeBrushIndicatorMesh(UObject* Parent, UWorld* World) override;
 

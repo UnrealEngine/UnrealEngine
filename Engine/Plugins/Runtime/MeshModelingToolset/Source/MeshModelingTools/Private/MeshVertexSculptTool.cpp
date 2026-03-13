@@ -74,6 +74,11 @@ namespace MeshVertexSculptToolLocals
 	static FAutoConsoleVariable DisableOctreeUpdates(TEXT("modeling.Sculpting.DisableOctreeUpdates"), false, TEXT("Disable updating the octree during sculpting"));
 	static FAutoConsoleVariable OctreeRootCellSizeOverride(TEXT("modeling.Sculpting.OctreeRootCellSizeOverride"), 0.0f, TEXT("If greater than 0.0, set octree root cell size to this value instead of auto-computing."));
 	static FAutoConsoleVariable OctreeTreeDepthOverride(TEXT("modeling.Sculpting.OctreeTreeDepthOverride"), 0, TEXT("If greater than 0, set octree tree depth to this value instead of auto-computing."));
+
+	static TAutoConsoleVariable<bool> CVarSwapSmoothInvertModifiers(
+		TEXT("modeling.Sculpting.SwapSmoothInvertModifiers"),
+		false,
+		TEXT("When true, swaps the Shift/Ctrl modifier key roles in the vertex sculpt tool"));
 }
 
 /*
@@ -114,6 +119,15 @@ public:
 /*
  * Tool
  */
+
+void UMeshVertexSculptTool::SaveActiveStrokeModifiers()
+{
+	Super::SaveActiveStrokeModifiers();
+	if (MeshVertexSculptToolLocals::CVarSwapSmoothInvertModifiers.GetValueOnGameThread())
+	{
+		Swap(bSmoothing, bInvert);
+	}
+}
 
 void UMeshVertexSculptTool::Setup()
 {
