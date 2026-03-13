@@ -6066,6 +6066,18 @@ FOnCameraFocusRequested& UMetaHumanCharacterEditorSubsystem::OnCameraFocusReques
 	return CharacterDataMap[InCharacter]->CameraFocusRequestedDelegate;
 }
 
+FOnViewportToolbarRenderingQualityProfileChange& UMetaHumanCharacterEditorSubsystem::OnViewportToolbarRenderingQualityProfileChange(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	check(CharacterDataMap.Contains(InCharacter));
+	return CharacterDataMap[InCharacter]->OnViewportToolbarRenderingQualityProfileChange;
+}
+
+void UMetaHumanCharacterEditorSubsystem::NotifyViewportToolbarRenderingQualityProfileChange(TNotNull<UMetaHumanCharacter*> InCharacter, const int32 InIndex) const
+{
+	check(CharacterDataMap.Contains(InCharacter));
+	CharacterDataMap[InCharacter]->OnViewportToolbarRenderingQualityProfileChange.ExecuteIfBound(InIndex);
+}
+
 void UMetaHumanCharacterEditorSubsystem::UpdateLightingEnvironment(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterEnvironment InLightingEnvironment) const
 {
 	check(CharacterDataMap.Contains(InCharacter));
@@ -6076,13 +6088,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateLightingEnvironment(TNotNull<UMet
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateTonemapperOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool bInToneMapperEnabled) const
-{
-	check(CharacterDataMap.Contains(InCharacter));
-
-	InCharacter->ViewportSettings.bTonemapperEnabled = bInToneMapperEnabled;
-	InCharacter->MarkPackageDirty();
-	CharacterDataMap[InCharacter]->NotifyLightingEnvironmentChangedDelegate.ExecuteIfBound();
-}
+{}
 
 void UMetaHumanCharacterEditorSubsystem::NotifyLightingEnvironmentChanged(TNotNull<UMetaHumanCharacter*> InCharacter) const
 {

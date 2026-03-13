@@ -72,28 +72,13 @@ FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	// Allow closeups of the face without clipping
 	OverrideNearClipPlane(1.0f);
 
-	EngineShowFlags.SetDepthOfField(true);
-
-	ChangeRenderQuality(InCharacter.Get()->ViewportSettings.RenderingQuality);
+	if (Settings->IsValidRenderingQualityProfileIndex(InCharacter.Get()->ViewportSettings.RenderingQualityProfileIndex))
+	{
+		UpdateRenderingQuality(InCharacter.Get()->ViewportSettings.RenderingQualityProfileIndex);
+	}
 
 	// Use the Min float value as a flag to indicate the last camera yaw is not valid
 	LastCameraYaw = TNumericLimits<float>::Min();
-
-	// Register a delegate to the Effects scalability setting so that the viewport can react
-	// when it changes and enable/disable transmission if needed. The delegate is bound to the
-	// editing actor so it gets unregistered when closing the asset editor
-	static IConsoleVariable* EffectsQualityCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.EffectsQuality"));
-	check(EffectsQualityCVar);
-	EffectsQualityCVar->OnChangedDelegate().AddWeakLambda(
-			InEditingActor.GetObject(),
-			[this](IConsoleVariable* CVar)
-			{
-				if (WeakCharacter.IsValid())
-				{
-					const bool bShouldLightTransmissionBeEnabled = WeakCharacter->ViewportSettings.RenderingQuality != EMetaHumanCharacterRenderingQuality::Medium;
-					SetTransmissionForAllLights(bShouldLightTransmissionBeEnabled);
-				}
-			});
 
 	// Bone drawing info initizalization
 	const USkeletalMeshComponent* MetaHumanSkeletalMeshFaceComponent = WeakCharacterActor.Get()->GetFaceComponent();
@@ -280,6 +265,34 @@ void FMetaHumanCharacterViewportClient::RescheduleFocus()
 	bIsViewportFramed = false;
 }
 
+void FMetaHumanCharacterViewportClient::UpdateRenderingQuality(const int32 InActiveProfileIndex)
+{
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	check(Settings);
+
+	if (ensure(Settings->IsValidRenderingQualityProfileIndex(InActiveProfileIndex)))
+	{
+		const FMetaHumanCharacterRenderingQualityProfile& ActiveProfile = Settings->GetRenderingQualityProfile(InActiveProfileIndex);
+		PostProcessSettings = ActiveProfile.PostProcessSettings;
+
+		const FMetaHumanCharacterViewportRenderingFlags& ViewportRenderingFlags = ActiveProfile.ViewportRenderingFlags;
+
+		SetTransmissionForAllLights(ViewportRenderingFlags.bTransmissionForAllLights);
+
+		EngineShowFlags.SetTonemapper(ViewportRenderingFlags.bTonemapper);
+		EngineShowFlags.SetDepthOfField(ViewportRenderingFlags.bDepthOfField);
+		EngineShowFlags.SetDynamicShadows(ViewportRenderingFlags.bDynamicShadows);
+		EngineShowFlags.SetSubsurfaceScattering(ViewportRenderingFlags.bSubsurfaceScattering);
+		EngineShowFlags.SetGlobalIllumination(ViewportRenderingFlags.bGlobalIllumination);
+		EngineShowFlags.SetTemporalAA(ViewportRenderingFlags.bTemporalAA);
+		EngineShowFlags.SetLumenGlobalIllumination(ViewportRenderingFlags.bLumenGlobalIllumination);
+		EngineShowFlags.SetLumenReflections(ViewportRenderingFlags.bLumenReflections);
+
+		SetPreviewingScreenPercentage(ViewportRenderingFlags.bPreviewingScreenPercentage);
+		SetPreviewScreenPercentage(ViewportRenderingFlags.PreviewScreenPercentage);
+	}
+}
+
 void FMetaHumanCharacterViewportClient::SwitchProjection(EMetaHumanCharacterProjectionMode ProjectionMode)
 {
 	if ((GetViewportType() == LVT_Perspective && ProjectionMode == EMetaHumanCharacterProjectionMode::Orthographic) || 
@@ -294,11 +307,6 @@ void FMetaHumanCharacterViewportClient::SwitchProjection(EMetaHumanCharacterProj
 				SetViewportType(LVT_Perspective);
 				FocusOnFace(0.75f, FVector{ 0, 0, 0.4 }, /*bInInstant*/false);
 				ToggleOrbitCamera(true);
-				
-				if(Character->ViewportSettings.RenderingQuality == EMetaHumanCharacterRenderingQuality::Epic)
-				{
-					EngineShowFlags.SetGlobalIllumination(true);
-				}
 			}
 		}
 		else
@@ -310,11 +318,6 @@ void FMetaHumanCharacterViewportClient::SwitchProjection(EMetaHumanCharacterProj
 				Character->ViewportSettings.CameraMode = EMetaHumanCharacterProjectionMode::Orthographic;
 				SetOrthoView(WeakCharacter.Pin()->ViewportSettings.OrthoView);
 				SetOrthoZoom(FMath::Clamp(GetOrthoZoom(), 250.f, 200000.f));
-
-				if (Character->ViewportSettings.RenderingQuality == EMetaHumanCharacterRenderingQuality::Epic)
-				{
-					EngineShowFlags.SetGlobalIllumination(true);
-				}
 			}
 		}
 	}
@@ -416,71 +419,6 @@ void FMetaHumanCharacterViewportClient::SetOrthoView(EMetaHumanCharacterCameraOr
 	if(WeakCharacter.IsValid())
 	{
 		WeakCharacter.Pin()->ViewportSettings.OrthoView = OrthoView;
-	}
-}
-
-void FMetaHumanCharacterViewportClient::ChangeRenderQuality(EMetaHumanCharacterRenderingQuality InRenderQuality)
-{
-	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-	check(Settings);
-
-	switch (InRenderQuality)
-	{
-		//TODO : Discuss about these options with someone from tech art and what should be applied, this is more like a skeleton
-		case(EMetaHumanCharacterRenderingQuality::Medium):
-
-			PostProcessSettings = Settings->DefaultRenderingQualities[EMetaHumanCharacterRenderingQuality::Medium];
-			SetTransmissionForAllLights(false);
-
-			EngineShowFlags.SetDynamicShadows(false);
-			EngineShowFlags.SetSubsurfaceScattering(false);
-			EngineShowFlags.SetGlobalIllumination(false);
-			EngineShowFlags.SetLumenGlobalIllumination(false);
-			EngineShowFlags.SetLumenReflections(false);
-
-			SetPreviewingScreenPercentage(true);
-			SetPreviewScreenPercentage(50);
-			
-			break;
-
-		case(EMetaHumanCharacterRenderingQuality::High):
-
-			PostProcessSettings = Settings->DefaultRenderingQualities[EMetaHumanCharacterRenderingQuality::High];
-
-			SetTransmissionForAllLights(true);
-
-			EngineShowFlags.SetDynamicShadows(true);
-			EngineShowFlags.SetSubsurfaceScattering(true);
-			EngineShowFlags.SetGlobalIllumination(false);
-			EngineShowFlags.SetLumenGlobalIllumination(false);
-			EngineShowFlags.SetLumenReflections(false);
-
-			SetPreviewingScreenPercentage(true);
-			SetPreviewScreenPercentage(70);
-
-			break;
-
-		case(EMetaHumanCharacterRenderingQuality::Epic):
-
-			PostProcessSettings = Settings->DefaultRenderingQualities[EMetaHumanCharacterRenderingQuality::Epic];
-
-			SetTransmissionForAllLights(true);
-
-			EngineShowFlags.SetDynamicShadows(true);
-			EngineShowFlags.SetSubsurfaceScattering(true);
-			EngineShowFlags.SetGlobalIllumination(true);
-			EngineShowFlags.SetTemporalAA(true);
-			EngineShowFlags.SetLumenGlobalIllumination(true);
-			EngineShowFlags.SetLumenReflections(true);
-
-			SetPreviewingScreenPercentage(true);
-			SetPreviewScreenPercentage(100);
-
-			break;
-
-		default:
-
-			break;
 	}
 }
 

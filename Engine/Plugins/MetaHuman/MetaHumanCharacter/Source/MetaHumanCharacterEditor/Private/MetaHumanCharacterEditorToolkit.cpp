@@ -70,6 +70,7 @@
 #include "Widgets/Colors/SColorPicker.h"
 #include "GroomComponent.h"
 #include "Dialogs/Dialogs.h"
+#include "UI/Views/SMetaHumanCharacterEditorRenderingQualityView.h"
 #include "UObject/Linker.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
@@ -431,19 +432,16 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 	};
 
 	FSoftObjectPath BaseEnvironment = FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/L_BaseEnvironment.L_BaseEnvironment"));
-	FSoftObjectPath TonemapperEnvironement = FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/L_PostProcessing.L_PostProcessing"));
 	TArray<FSoftObjectPath> PostProcessLevelsPaths = 
 	{
 		FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/L_BaseEnvironment.L_BaseEnvironment")),
-		FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/L_PostProcessing.L_PostProcessing"))
 	};
 
 	ResidentLevelPaths.Append(LightingScenarioPaths);
 	ResidentLevelPaths.Add(BaseEnvironment);
-	ResidentLevelPaths.Add(TonemapperEnvironement);
 
 	EnsureValidLightingEnvIsSelected();
-	LoadPostProcessScenariosInWorld(BaseEnvironment, TonemapperEnvironement);
+	LoadPostProcessScenariosInWorld(BaseEnvironment);
 	LoadLightingScenariosInWorld(LightingScenarioPaths);
 
 	IAssetRegistry::Get()->OnAssetUpdated().AddSPLambda(this, [this](const FAssetData& InAssetData)
@@ -473,6 +471,25 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 			}
 		});
 	}
+
+	// Rendering Quality Profiles
+	if (!Settings->IsValidRenderingQualityProfileIndex(MetaHumanCharacter->ViewportSettings.RenderingQualityProfileIndex))
+	{
+		// UMetaHumanCharacterEditorSettings::PostInitProperties ensures we have Epic RenderingQualityProfile at-least
+		check(Settings->IsValidRenderingQualityProfileIndex(0));
+		MetaHumanCharacter->ViewportSettings.RenderingQualityProfileIndex = 0;
+		MetaHumanCharacter->MarkPackageDirty();
+		OnRenderingQualityProfileUpdate(0);
+	}
+
+	// Callback for when rendering quality profile is changed from viewport toolbar
+	MetaHumanCharacterSubsystem->OnViewportToolbarRenderingQualityProfileChange(Character).BindSPLambda(this, [this](const int32 InIndex)
+	{
+		if (RenderingQualityWidget.IsValid())
+		{
+			RenderingQualityWidget->SetSelectedItem(InIndex);
+		}
+	});
 }
 
 void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
@@ -903,7 +920,6 @@ void FMetaHumanCharacterEditorToolkit::OnEnvironmentChanged()
 	}
 
 	PostProcessLevels[0]->SetShouldBeVisibleInEditor(CharacterViewportSettings.CharacterEnvironment != EMetaHumanCharacterEnvironment::Custom);
-	PostProcessLevels[1]->SetShouldBeVisibleInEditor(CharacterViewportSettings.bTonemapperEnabled);
 
 	UnloadCustomLightingEnvironment();
 
@@ -968,25 +984,19 @@ void FMetaHumanCharacterEditorToolkit::OnBackgroundColorChanged(const FLinearCol
 	}
 }
 
-void FMetaHumanCharacterEditorToolkit::OnTonemapperEnvironmentChanged(const bool InTonemapperEnabled)
+void FMetaHumanCharacterEditorToolkit::OnRenderingQualityProfileUpdate(const int32 InActiveProfileIndex)
 {
-	check(PreviewScene->GetWorld());
+	TSharedRef<FMetaHumanCharacterViewportClient> MHCViewportClient = StaticCastSharedPtr<FMetaHumanCharacterViewportClient>(ViewportClient).ToSharedRef();
+	MHCViewportClient->UpdateRenderingQuality(InActiveProfileIndex);
 
-	if (InTonemapperEnabled)
-	{
-		for (ULevelStreaming* Level : PostProcessLevels)
-		{
-			Level->SetShouldBeVisibleInEditor(true);
-		}
-	}
-	else
-	{
-		PostProcessLevels[InTonemapperEnabled]->SetShouldBeVisibleInEditor(true);
-		PostProcessLevels[!InTonemapperEnabled]->SetShouldBeVisibleInEditor(false);
-	}
-
-	PreviewScene->GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Full);
+	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+	check(MetaHumanCharacter);
+	MetaHumanCharacter->ViewportSettings.RenderingQualityProfileIndex = InActiveProfileIndex;
+	MetaHumanCharacter->MarkPackageDirty();
 }
+
+void FMetaHumanCharacterEditorToolkit::OnTonemapperEnvironmentChanged(const bool InTonemapperEnabled)
+{}
 
 TNotNull<UMetaHumanCharacterEditorMode*> FMetaHumanCharacterEditorToolkit::GetMetaHumanCharacterEditorMode() const
 {
@@ -1549,12 +1559,28 @@ TSharedRef<SDockTab> FMetaHumanCharacterEditorToolkit::SpawnTab_PreviewSceneDeta
 			.SettingsObject(PreviewSceneDescription.Get());
 	}
 
+	if (!RenderingQualityWidget.IsValid())
+	{
+		TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+		SAssignNew(RenderingQualityWidget, SMetaHumanCharacterEditorRenderingQualityView, MetaHumanCharacter->ViewportSettings.RenderingQualityProfileIndex)
+			.OnRenderingQualityProfileUpdate(this, &FMetaHumanCharacterEditorToolkit::OnRenderingQualityProfileUpdate);
+	}
+
 	return SNew(SDockTab)
 		.CanEverClose(true)
 		.Label(FText::GetEmpty())
 		.ToolTipText(LOCTEXT("MHPreviewSettingsTooltip", "Preview Settings for MetaHuman Character"))
 		[
-			PreviewSettingsWidget ? PreviewSettingsWidget.ToSharedRef() : SNullWidget::NullWidget
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				PreviewSettingsWidget ? PreviewSettingsWidget.ToSharedRef() : SNullWidget::NullWidget
+			]
+			+ SVerticalBox::Slot()
+			[
+				RenderingQualityWidget ? RenderingQualityWidget.ToSharedRef() : SNullWidget::NullWidget
+			]
 		];
 }
 
@@ -1700,18 +1726,12 @@ void FMetaHumanCharacterEditorToolkit::LoadLightingScenariosInWorld(const TArray
 	OnEnvironmentChanged();
 }
 
-void FMetaHumanCharacterEditorToolkit::LoadPostProcessScenariosInWorld(const FSoftObjectPath& BaseLevelPath, const FSoftObjectPath& TonemapperLevelPath)
+void FMetaHumanCharacterEditorToolkit::LoadPostProcessScenariosInWorld(const FSoftObjectPath& BaseLevelPath)
 {
-	bool bIsTonemapperEnabled = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit()->ViewportSettings.bTonemapperEnabled;
-
 	// Order of adding here is important!
 	ULevelStreaming* BaseLevel = LoadLevelInWorld(BaseLevelPath);
 	BaseLevel->SetShouldBeVisibleInEditor(true);
 	PostProcessLevels.Add(BaseLevel);
-	
-	ULevelStreaming* TonemapperLevel = LoadLevelInWorld(TonemapperLevelPath);
-	TonemapperLevel->SetShouldBeVisibleInEditor(bIsTonemapperEnabled);
-	PostProcessLevels.Add(TonemapperLevel);
 }
 
 void FMetaHumanCharacterEditorToolkit::LoadCustomLightingEnvironment(const FSoftObjectPath& EnvironmentPath)

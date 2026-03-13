@@ -6,6 +6,7 @@
 #include "Engine/Scene.h"
 #include "Delegates/Delegate.h"
 #include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterEditorRenderingQualitySettings.h"
 #include "Settings/EditorViewportSettings.h"
 
 #include "MetaHumanCharacterEditorSettings.generated.h"
@@ -65,13 +66,13 @@ public:
 
 	static FString MakeUniqueKey(const FString& InDesiredKey, TFunctionRef<bool(const FString&)> KeyExists);
 
+	void ShowInvalidOperationError(const FText& ErrorText);
+
 private:
 	UFUNCTION()
 	bool CustomLightPresetAssetsFilter(const FAssetData& AssetData);
 
 	void OnAssetRemoved(const FAssetData& InAssetData);
-
-	void ShowInvalidOperationError(const FText& ErrorText);
 
 	TWeakPtr<class SNotificationItem> InvalidOperationError;
 
@@ -80,6 +81,14 @@ private:
 
 	/** Stores the value of bUseVirtualTextures */
 	bool bPreEditChangeUseVirtualTextures = false;
+
+	/** Default rendering quality profiles (Epic, High, Medium). Populated in PostInitProperties and never serialized */
+	UPROPERTY(Transient)
+	TArray<FMetaHumanCharacterRenderingQualityProfile> DefaultRenderingQualityProfiles;
+
+	/** User-created rendering quality profiles. Serialized to config. */
+	UPROPERTY(config)
+	TArray<FMetaHumanCharacterRenderingQualityProfile> UserRenderingQualityProfiles;
 
 public:
 
@@ -158,9 +167,37 @@ public:
 	// If enabled, prevents the Message Log from automatically opening even if there are warnings or errors.
 	UPROPERTY(config, EditAnywhere, Category = "Wardrobe|Validation")
 	bool bSuppressMessageLogWhenValidatingItems = false;
-	
-	UPROPERTY(config, EditAnywhere, Category = "Rendering", EditFixedSize, NoClear)
-	TMap<EMetaHumanCharacterRenderingQuality, FPostProcessSettings> DefaultRenderingQualities;
+
+	/** Returns all rendering quality profiles, with defaults first followed by user profiles */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	TArray<FMetaHumanCharacterRenderingQualityProfile> GetAllRenderingQualityProfiles() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	int32 GetAllRenderingQualityProfilesNum() const;
+
+	/** Returns the rendering quality profile at the given combined index */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	FMetaHumanCharacterRenderingQualityProfile GetRenderingQualityProfile(const int32 InIndex) const;
+
+	/** Sets the rendering quality profile at the given combined index, routing to default or user array based on bMetaHumanCharacterDefault */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	void SetRenderingQualityProfile(const int32 InIndex, const FMetaHumanCharacterRenderingQualityProfile& InProfile);
+
+	/** Adds a new user rendering quality profile */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	void AddUserRenderingQualityProfile(const FMetaHumanCharacterRenderingQualityProfile& InProfile);
+
+	/** Removes the user rendering quality profile at the given index. Returns false if index is invalid */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	bool RemoveUserRenderingQualityProfile(const int32 InIndex);
+
+	/** Converts a combined profile index to a user profile index. Returns INDEX_NONE if the index falls within the default profiles range */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	int32 GetUserRenderingQualityProfileIndex(const int32 InCombinedIndex) const;
+
+	/** Returns true if the given combined index is valid across both default and user profiles */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	bool IsValidRenderingQualityProfileIndex(const int32 InIndex) const;
 
 	// If Virtual Texture support is enabled this can be used to enable or disable the use of virtual textures within the MetaHuman Character editor
 	// This option is disabled if Virtual Textures are disabled in the Project Settings

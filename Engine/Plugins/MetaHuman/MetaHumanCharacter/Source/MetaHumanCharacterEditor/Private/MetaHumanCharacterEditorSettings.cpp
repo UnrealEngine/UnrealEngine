@@ -77,11 +77,87 @@ UMetaHumanCharacterEditorSettings::UMetaHumanCharacterEditorSettings()
 	TemplateAnimationDataTableAssets.Add(FSoftObjectPath(TEXT("/Script/Engine.DataTable'/" UE_PLUGIN_NAME "/Animation/TemplateAnimations/DT_MH_TemplateAnimations.DT_MH_TemplateAnimations'")));
 	TemplateAnimationDataTableAssets.Add(FSoftObjectPath(TEXT("/Script/Engine.DataTable'/" UE_PLUGIN_NAME "/Optional/Animation/TemplateAnimations/DT_MH_TemplateAnimations.DT_MH_TemplateAnimations'")));
 
-	DefaultRenderingQualities.Add(EMetaHumanCharacterRenderingQuality::Medium);
-	DefaultRenderingQualities.Add(EMetaHumanCharacterRenderingQuality::High);
-	DefaultRenderingQualities.Add(EMetaHumanCharacterRenderingQuality::Epic);
+	DefaultRenderingQualityProfiles =
+	{
+		FMetaHumanCharacterRenderingQualityProfile::Epic,
+		FMetaHumanCharacterRenderingQualityProfile::High,
+		FMetaHumanCharacterRenderingQualityProfile::Medium
+	};
 
 	IAssetRegistry::GetChecked().OnAssetRemoved().AddUObject(this, &UMetaHumanCharacterEditorSettings::OnAssetRemoved);
+}
+
+TArray<FMetaHumanCharacterRenderingQualityProfile> UMetaHumanCharacterEditorSettings::GetAllRenderingQualityProfiles() const
+{
+	TArray<FMetaHumanCharacterRenderingQualityProfile> Result;
+	Result.Reserve(DefaultRenderingQualityProfiles.Num() + UserRenderingQualityProfiles.Num());
+	Result.Append(DefaultRenderingQualityProfiles);
+	Result.Append(UserRenderingQualityProfiles);
+	return Result;
+}
+
+int32 UMetaHumanCharacterEditorSettings::GetAllRenderingQualityProfilesNum() const
+{
+	return DefaultRenderingQualityProfiles.Num() + UserRenderingQualityProfiles.Num();
+}
+
+FMetaHumanCharacterRenderingQualityProfile UMetaHumanCharacterEditorSettings::GetRenderingQualityProfile(const int32 InIndex) const
+{
+	if (!ensureMsgf(IsValidRenderingQualityProfileIndex(InIndex), TEXT("Invalid profile index %d"), InIndex))
+	{
+		return FMetaHumanCharacterRenderingQualityProfile::Invalid;
+	}
+
+	if (InIndex < DefaultRenderingQualityProfiles.Num())
+	{
+		return DefaultRenderingQualityProfiles[InIndex];
+	}
+
+	return UserRenderingQualityProfiles[GetUserRenderingQualityProfileIndex(InIndex)];
+}
+
+void UMetaHumanCharacterEditorSettings::SetRenderingQualityProfile(const int32 InIndex, const FMetaHumanCharacterRenderingQualityProfile& InProfile)
+{
+	if (!ensureMsgf(IsValidRenderingQualityProfileIndex(InIndex), TEXT("Invalid profile index %d"), InIndex))
+	{
+		return;
+	}
+
+	if (InIndex < DefaultRenderingQualityProfiles.Num())
+	{
+		DefaultRenderingQualityProfiles[InIndex] = InProfile;
+	}
+	else
+	{
+		UserRenderingQualityProfiles[GetUserRenderingQualityProfileIndex(InIndex)] = InProfile;
+	}
+}
+
+void UMetaHumanCharacterEditorSettings::AddUserRenderingQualityProfile(const FMetaHumanCharacterRenderingQualityProfile& InProfile)
+{
+	UserRenderingQualityProfiles.Add(InProfile);
+}
+
+bool UMetaHumanCharacterEditorSettings::RemoveUserRenderingQualityProfile(const int32 InIndex)
+{
+	if (!UserRenderingQualityProfiles.IsValidIndex(InIndex))
+	{
+		return false;
+	}
+
+	UserRenderingQualityProfiles.RemoveAt(InIndex);
+	return true;
+}
+
+int32 UMetaHumanCharacterEditorSettings::GetUserRenderingQualityProfileIndex(const int32 InCombinedIndex) const
+{
+	const int32 UserIndex = InCombinedIndex - DefaultRenderingQualityProfiles.Num();
+	return UserIndex >= 0 ? UserIndex : INDEX_NONE;
+}
+
+bool UMetaHumanCharacterEditorSettings::IsValidRenderingQualityProfileIndex(const int32 InIndex) const
+{
+	return InIndex >= 0 && InIndex < GetAllRenderingQualityProfilesNum();
 }
 
 void UMetaHumanCharacterEditorSettings::PreEditChange(FProperty* InPropertyAboutToChange)

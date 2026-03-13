@@ -110,7 +110,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport", meta = (UIMin = "-270", UIMax = "270", ClampMin = "-270", ClampMax = "270"))
 	float LightRotation = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
+	UE_DEPRECATED(5.8, "bTonemapperEnabled is deprecated. Tonemapper is now controlled via RenderingQualityProfiles in UMetaHumanCharacterEditorSettings.")
+	UPROPERTY(BlueprintReadWrite, Category = "Viewport", meta = (DeprecatedProperty, DeprecationMessage = "bTonemapperEnabled is deprecated. Tonemapper is now controlled via RenderingQualityProfiles in UMetaHumanCharacterEditorSettings."))
 	bool bTonemapperEnabled = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
@@ -125,8 +126,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	EMetaHumanCharacterCameraOrthoView OrthoView = EMetaHumanCharacterCameraOrthoView::Front;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
+	UE_DEPRECATED(5.8, "RenderingQuality is deprecated, please use RenderingQualityProfileIndex instead.")
+	UPROPERTY(BlueprintReadWrite, Category = "Viewport", meta = (DeprecatedProperty, DeprecationMessage = "RenderingQuality is deprecated, please use RenderingQualityProfileIndex instead."))
 	EMetaHumanCharacterRenderingQuality RenderingQuality = EMetaHumanCharacterRenderingQuality::Epic;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
+	int32 RenderingQualityProfileIndex = INDEX_NONE;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	bool bAlwaysUseHairCards = false;
