@@ -54,20 +54,6 @@ StringBuffer<32> ToString(NTSTATUS s)
 }
 #endif
 
-struct FILE_FS_DEVICE_INFORMATION
-{
-	DEVICE_TYPE DeviceType;
-	ULONG Characteristics;
-};
-
-struct FILE_FS_ATTRIBUTE_INFORMATION
-{
-	ULONG FileSystemAttributes;
-	LONG  MaximumComponentNameLength;
-	ULONG FileSystemNameLength;
-	WCHAR FileSystemName[1];
-};
-
 NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FsInformation, ULONG Length, FS_INFORMATION_CLASS FsInformationClass)
 {
 	DETOURED_CALL(NtQueryVolumeInformationFile);
@@ -102,6 +88,13 @@ NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLO
 				info.VolumeLabelLength = 0;
 				info.SupportsObjects = false;
 				info.VolumeLabel[0] = 0;
+				return STATUS_SUCCESS;
+			}
+			if (FsInformationClass == FileFsDeviceInformation)
+			{
+				auto& info = *(FILE_FS_DEVICE_INFORMATION*)FsInformation;
+				info.DeviceType = FILE_DEVICE_FILE_SYSTEM;
+				info.Characteristics = 0;
 				return STATUS_SUCCESS;
 			}
 			UBA_ASSERTF(false, L"NtQueryVolumeInformationFile using class %u not handled %ls (%ls)", FsInformationClass, dh.fileObject->fileInfo->name, dh.fileObject->fileInfo->originalName);
@@ -206,6 +199,45 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 
 		if (TrueHandle == INVALID_HANDLE_VALUE)
 		{
+			if (FileInformationClass == FileStandardInformation)
+			{
+				UBA_ASSERT(dh.type == HandleType_File);
+				FileInfo& fi = *dh.fileObject->fileInfo;
+				UBA_ASSERT(fi.memoryFile || fi.isFileMap);
+				auto& info = *(FILE_STANDARD_INFORMATION*)FileInformation;
+				u64 size = 0;
+				u64 allocationSize = 0;
+				if (fi.memoryFile)
+				{
+					size = fi.memoryFile->writtenSize;
+					allocationSize = fi.memoryFile->committedSize;
+				}
+				else if (fi.fileMapMem)
+				{
+					size = fi.fileMapMemSize;
+					allocationSize = size;
+				}
+				else
+				{
+					size = fi.size;
+					allocationSize = size;
+				}
+				info.DeletePending = FALSE;
+				info.NumberOfLinks = 0;
+				info.Directory = FALSE;
+				info.AllocationSize.QuadPart = allocationSize;
+				info.EndOfFile.QuadPart = size;
+				return STATUS_SUCCESS;
+			}
+			if (FileInformationClass == FilePositionInformation)
+			{
+				UBA_ASSERT(dh.type == HandleType_File);
+				FileInfo& fi = *dh.fileObject->fileInfo;(void)fi;
+				UBA_ASSERT(fi.memoryFile || fi.isFileMap);
+				auto& info = *(FILE_POSITION_INFORMATION*)FileInformation;
+				info.CurrentByteOffset.QuadPart = dh.pos;
+				return STATUS_SUCCESS;
+			}
 			if (FileInformationClass == FileBasicInformation)
 			{
 				auto& info = *(FILE_BASIC_INFORMATION*)FileInformation;
@@ -550,7 +582,44 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 	{
 		DetouredHandle& h = asDetouredHandle(FileHandle);
 
-		if (FileInformationClass == FileRenameInformation)
+		if (FileInformationClass == FilePositionInformation)
+		{
+			UBA_ASSERT(h.type == HandleType_File);
+			auto& info = *(FILE_POSITION_INFORMATION*)FileInformation;
+			if (h.type >= HandleType_StdErr)
+			{
+				UBA_ASSERT(false); // TODO: What should we do with this?
+				return STATUS_SUCCESS;
+			}
+
+			FileInfo& fi = *h.fileObject->fileInfo;
+			if (fi.memoryFile || fi.isFileMap)
+			{
+				h.pos = info.CurrentByteOffset.QuadPart;
+				return STATUS_SUCCESS;
+			}
+			trueHandle = h.trueHandle;
+			UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+		}
+		if (FileInformationClass == FileEndOfFileInformation)
+		{
+			UBA_ASSERT(h.type == HandleType_File);
+			FileInfo& fi = *h.fileObject->fileInfo;
+			if (MemoryFile* mf = fi.memoryFile)
+			{
+				DEBUG_LOG_DETOURED(L"SetEndOfFile (MEMORY)", L"%llu NewSize: %llu (%ls) -> Success", uintptr_t(FileHandle), mf->writtenSize, HandleToName(FileHandle));
+				mf->writtenSize = h.pos;
+				mf->isReported = false;
+				mf->EnsureCommitted(h, mf->writtenSize);
+
+				auto& info = *(FILE_END_OF_FILE_INFORMATION*)FileInformation;
+				info.EndOfFile.QuadPart = h.pos;
+				return STATUS_SUCCESS;
+			}
+			trueHandle = h.trueHandle;
+			UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+		}
+		else if (FileInformationClass == FileRenameInformation)
 		{
 			// We can end up in here through MoveFileEx
 			auto& info = *(FILE_RENAME_INFORMATION*)FileInformation;
@@ -758,6 +827,20 @@ VOID Detoured_RtlFreeAnsiString(PANSI_STRING AnsiString)
 	}
 #endif
 	return True_RtlFreeAnsiString(AnsiString);
+}
+
+BOOLEAN Detoured_RtlIsPackageSid(PSID Sid)
+{
+	DETOURED_CALL(RtlIsPackageSid);
+	DEBUG_LOG_TRUE(L"RtlIsPackageSid", L"");
+	return FALSE;//True_RtlIsPackageSid(Sid);
+}
+
+BOOLEAN Detoured_RtlIsCapabilitySid(PSID sid)
+{
+	DETOURED_CALL(RtlIsCapabilitySid);
+	DEBUG_LOG_TRUE(L"RtlIsCapabilitySid", L"");
+	return FALSE;
 }
 
 NTSTATUS NTAPI Local_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, PIO_STATUS_BLOCK IoStatusBlock, PLARGE_INTEGER AllocationSize, ULONG FileAttributes,

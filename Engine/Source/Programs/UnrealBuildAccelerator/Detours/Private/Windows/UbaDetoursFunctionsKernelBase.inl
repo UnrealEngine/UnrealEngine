@@ -414,11 +414,9 @@ BOOL Detoured_WriteConsoleW(HANDLE hConsoleOutput, const VOID* lpBuffer, DWORD n
 BOOL Detoured_ReadConsoleW(HANDLE hConsoleInput, LPVOID lpBuffer, DWORD nNumberOfCharsToRead, LPDWORD lpNumberOfCharsRead, PCONSOLE_READCONSOLE_CONTROL pInputControl)
 {
 	DETOURED_CALL(ReadConsoleW);
-	#if UBA_DEBUG
-	Rpc_WriteLogf(L"WARNING Got call to ReadConsoleW.. this is not handled by Uba yet"); // seems like wine's cmd.exe likes calling this
-	#endif
-	return 0;
-	//return True_ReadConsoleW(hConsoleInput, lpBuffer, nNumberOfCharsToRead, lpNumberOfCharsRead, pInputControl);
+	//DEBUG_LOG_DETOURED(L"ReadConsoleW", L"(%llu)", u64(hConsoleInput)); // Too much spam
+	UBA_ASSERT(!isDetouredHandle(hConsoleInput));
+	return True_ReadConsoleW(hConsoleInput, lpBuffer, nNumberOfCharsToRead, lpNumberOfCharsRead, pInputControl);
 }
 
 UINT Detoured_GetDriveTypeW(LPCWSTR lpRootPathName)
@@ -494,7 +492,27 @@ BOOL Detoured_GetVolumeInformationByHandleW(HANDLE hFile, LPWSTR lpVolumeNameBuf
 	{
 		UBA_ASSERT(!lpVolumeNameBuffer);
 		UBA_ASSERT(!lpMaximumComponentLength);
-		UBA_ASSERT(!lpFileSystemFlags);
+		if (lpFileSystemFlags) // esbuild.exe query this
+		{
+			// Standard nfts flags. It might be that we want to comment some of these outs because UBA (especially remotely) don't want to support these
+			*lpFileSystemFlags = 0
+			| FILE_CASE_SENSITIVE_SEARCH
+			| FILE_CASE_PRESERVED_NAMES
+			| FILE_UNICODE_ON_DISK
+			| FILE_PERSISTENT_ACLS
+			| FILE_FILE_COMPRESSION
+			| FILE_VOLUME_QUOTAS
+			| FILE_SUPPORTS_SPARSE_FILES
+			| FILE_SUPPORTS_REPARSE_POINTS
+			| FILE_SUPPORTS_OBJECT_IDS
+			| FILE_SUPPORTS_ENCRYPTION
+			| FILE_NAMED_STREAMS
+			| FILE_SUPPORTS_HARD_LINKS
+			| FILE_SUPPORTS_EXTENDED_ATTRIBUTES
+			| FILE_SUPPORTS_OPEN_BY_FILE_ID
+			| FILE_SUPPORTS_USN_JOURNAL
+			;
+		}
 		DirectoryTable::EntryInformation entryInfo;
 		g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
 		if (lpVolumeSerialNumber)
@@ -917,99 +935,6 @@ DWORD Detoured_GetFileSizeEx(HANDLE hFile, PLARGE_INTEGER lpFileSize)
 	return res;
 }
 
-DWORD Detoured_SetFilePointer(HANDLE hFile, LONG lDistanceToMove, PLONG lpDistanceToMoveHigh, DWORD dwMoveMethod)
-{
-	DETOURED_CALL(SetFilePointer);
-
-	HANDLE trueHandle = hFile;
-	if (isDetouredHandle(hFile))
-	{
-		auto& dh = asDetouredHandle(hFile);
-		FileInfo& fi = *dh.fileObject->fileInfo;
-		if (fi.memoryFile || fi.isFileMap)
-		{
-			LARGE_INTEGER liDistanceToMove;
-			liDistanceToMove.LowPart = 0;
-			liDistanceToMove.HighPart = lpDistanceToMoveHigh ? *lpDistanceToMoveHigh : 0;
-			liDistanceToMove.QuadPart += lDistanceToMove;
-
-			if (dwMoveMethod == FILE_BEGIN)
-				dh.pos = liDistanceToMove.QuadPart;
-			else if (dwMoveMethod == FILE_CURRENT)
-				dh.pos += liDistanceToMove.QuadPart;
-			else if (dwMoveMethod == FILE_END)
-			{
-				u64 size = 0;
-				if (fi.memoryFile)
-					size = fi.memoryFile->writtenSize;
-				else
-				{
-					//UBA_ASSERT(fi.fileMapMemEnd);
-					size = fi.size;// fi.fileMapMemSize;
-				}
-				dh.pos = Max(0ll, (LONGLONG)size + liDistanceToMove.QuadPart);
-			}
-			DEBUG_LOG_DETOURED(L"SetFilePointer", L"%llu %lli %u (%ls) -> %u", uintptr_t(hFile), liDistanceToMove.QuadPart, dwMoveMethod, HandleToName(hFile), DWORD(dh.pos));
-			SetLastError(ERROR_SUCCESS);
-			return DWORD(dh.pos);
-		}
-
-		trueHandle = dh.trueHandle;
-		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, TC("SetFilePointer got detoured handle %llu that was not memory file or filemap (%ls)"), uintptr_t(hFile), HandleToName(hFile));
-	}
-
-	DEBUG_LOG_TRUE(L"SetFilePointer", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	return True_SetFilePointer(trueHandle, lDistanceToMove, lpDistanceToMoveHigh, dwMoveMethod);
-}
-
-DWORD Detoured_SetFilePointerEx(HANDLE hFile, LARGE_INTEGER liDistanceToMove, PLARGE_INTEGER lpNewFilePointer, DWORD dwMoveMethod)
-{
-	DETOURED_CALL(SetFilePointerEx);
-	HANDLE trueHandle = hFile;
-	if (isDetouredHandle(hFile))
-	{
-		DetouredHandle& dh = asDetouredHandle(hFile);
-		if (dh.type >= HandleType_StdErr)
-		{
-			if (lpNewFilePointer)
-				*lpNewFilePointer = ToLargeInteger(0);
-			// TODO: What should we do with this?
-			SetLastError(ERROR_SUCCESS);
-			DEBUG_LOG_DETOURED(L"SetFilePointerEx", L"%llu %lli %u (%ls) -> Success", uintptr_t(hFile), liDistanceToMove.QuadPart, dwMoveMethod, HandleToName(hFile));
-			return TRUE;
-		}
-
-		FileInfo& fi = *dh.fileObject->fileInfo;
-		if (fi.memoryFile || fi.isFileMap)
-		{
-			if (dwMoveMethod == FILE_BEGIN)
-				dh.pos = liDistanceToMove.QuadPart;
-			else if (dwMoveMethod == FILE_CURRENT)
-				dh.pos += liDistanceToMove.QuadPart;
-			else if (dwMoveMethod == FILE_END)
-			{
-				u64 size = 0;
-				if (fi.memoryFile)
-					size = fi.memoryFile->writtenSize;
-				else if (fi.fileMapMem)
-					size = fi.fileMapMemSize;
-				else
-					size = fi.size;
-				dh.pos = Max(0ll, (LONGLONG)size + liDistanceToMove.QuadPart);
-			}
-			if (lpNewFilePointer)
-				*lpNewFilePointer = ToLargeInteger(dh.pos);
-			SetLastError(ERROR_SUCCESS);
-			DEBUG_LOG_DETOURED(L"SetFilePointerEx", L"%llu %lli %u (%ls) -> Success", uintptr_t(hFile), liDistanceToMove.QuadPart, dwMoveMethod, HandleToName(hFile));
-			return TRUE;
-		}
-		trueHandle = dh.trueHandle;
-		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, TC("SetFilePointer got detoured handle %llu that was not memory file or filemap (%ls)"), uintptr_t(hFile), HandleToName(hFile));
-	}
-	DEBUG_LOG_TRUE(L"SetFilePointerEx", L"%llu %lli %u (%ls)", uintptr_t(hFile), liDistanceToMove.QuadPart, dwMoveMethod, HandleToName(hFile));
-	return True_SetFilePointerEx(trueHandle, liDistanceToMove, lpNewFilePointer, dwMoveMethod); // This ends up in NtSetInformationFile
-}
-
 BOOL Detoured_SetEndOfFile(HANDLE hFile)
 {
 	DETOURED_CALL(SetEndOfFile);
@@ -1206,7 +1131,23 @@ BOOL Detoured_SetFileAttributesW(LPCWSTR lpFileName, DWORD dwFileAttributes)
 		return true;
 	}
 
-	DEBUG_LOG_TRUE(L"SetFileAttributesW", L"(%ls) %u", lpFileName, dwFileAttributes);
+	if (g_runningRemote && !fixedFile.StartsWith(g_systemTemp))
+	{
+		StringKey fileNameKey = ToStringKeyLower(fixedFile);
+		u32 dirTableOffset = Rpc_GetEntryOffset(fileNameKey, fixedFile, true);
+		if (dirTableOffset != ~u32(0))
+		{
+			DirectoryTable::EntryInformation info;
+			g_directoryTable.GetEntryInformation(info, dirTableOffset);
+			UBA_ASSERTF(info.attributes == dwFileAttributes, TC("Not implemented - Remote process wants to SetFileAttributes on file %s"), fixedFile.data);
+			DEBUG_LOG_TRUE(L"SetFileAttributesW", L"(IGNORED_REMOTE) (%ls) %u", lpFileName, dwFileAttributes);
+			return true;
+		}
+		UBA_ASSERTF(false, L"SetFileAttributesW from remote is not implemented");
+	}
+
+	DEBUG_LOG_TRUE(L"SetFileAttributesW", L"(SUPPRESS)(%ls) %u", lpFileName, dwFileAttributes);
+	SuppressDetourScope _;
 	TimerScope ts(g_kernelStats.setFileInfo);
 	return True_SetFileAttributesW(lpFileName, dwFileAttributes);
 }
@@ -2173,6 +2114,11 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 				UBA_ASSERTF(!mf, L"GetFileInformationByHandleEx called for memory file using class %u which is not implemented (%s)", fileInformationClass, HandleToName(hFile));
 			}
 		}
+		else if (fileInformationClass == FileIdBothDirectoryRestartInfo || fileInformationClass == FileIdBothDirectoryInfo)
+		{
+			SetLastError(ERROR_ACCESS_DENIED);
+			return FALSE;
+		}
 
 #if UBA_DEBUG_VALIDATE
 		originalName = dh.fileObject->fileInfo->originalName;
@@ -2180,6 +2126,21 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 	}
 	else if (isListDirectoryHandle(hFile))
 	{
+		if (fileInformationClass == FileFullDirectoryRestartInfo  || fileInformationClass == FileFullDirectoryInfo)
+		{
+			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(FileFullDirectoryInfo) %llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
+			IO_STATUS_BLOCK io;
+			NTSTATUS status = Detoured_NtQueryDirectoryFile(hFile, NULL, NULL, NULL, &io, lpFileInformation, dwBufferSize, FileDirectoryInformation, TRUE, NULL, (fileInformationClass == FileFullDirectoryRestartInfo));
+			return SetLastErrorFromNtStatus(status);
+		}
+		if (fileInformationClass == FileIdBothDirectoryRestartInfo || fileInformationClass == FileIdBothDirectoryInfo)
+		{
+			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(FileIdBothDirectoryInfo) %llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
+			IO_STATUS_BLOCK io;
+			NTSTATUS status = Detoured_NtQueryDirectoryFile(hFile, NULL, NULL, NULL, &io, lpFileInformation, dwBufferSize, FileIdBothDirectoryInformation, TRUE, NULL, (fileInformationClass == FileIdBothDirectoryRestartInfo));
+			return SetLastErrorFromNtStatus(status);
+		}
+
 		auto& listHandle = asListDirectoryHandle(hFile);
 		if (listHandle.dir.tableOffset != InvalidTableOffset)
 			entryOffset = listHandle.dir.tableOffset | 0x80000000;
@@ -2248,17 +2209,8 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 		else if (fileInformationClass == FileRemoteProtocolInfo)
 		{
 			SetLastError(ERROR_INVALID_PARAMETER);
+			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(DIRTABLE) (FileRemoteProtocolInfo) %llu (%s) -> %s", uintptr_t(hFile), HandleToName(hFile), ToString(FALSE));
 			return FALSE;
-			/*
-			auto& data = *(FILE_REMOTE_PROTOCOL_INFO*)lpFileInformation;
-
-			SuppressCreateFileDetourScope s;
-			HANDLE h = CreateFile(HandleToName(hFile), FILE_READ_ATTRIBUTES|FILE_LIST_DIRECTORY|FILE_WRITE_EA, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
-			BOOL res = GetFileInformationByHandleEx(h, FileRemoteProtocolInfo, lpFileInformation, dwBufferSize);
-			auto err = GetLastError();
-			CloseHandle(h);
-			return FALSE;
-			*/
 		}
 		else if (fileInformationClass == FileAttributeTagInfo)
 		{
@@ -3497,6 +3449,38 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		}
 	}
 
+	// Sometimes programs decides to change environment variables such as TEMP/TMP/SystemRoot etc which will break when running remotely
+	Vector<tchar> tempEnvironment;
+	if (lpEnvironment)
+	{
+		auto addChars = [&](const tchar* text, u64 len)
+			{
+				u64 destPos = tempEnvironment.size();
+				tempEnvironment.resize(tempEnvironment.size() + len);
+				tchar* dest = tempEnvironment.data() + destPos;
+				memcpy(dest, text, len*sizeof(tchar));
+			};
+		UBA_ASSERT(dwCreationFlags & CREATE_UNICODE_ENVIRONMENT);
+		for(StringView env = ToView((tchar*)lpEnvironment); env.count; env = ToView(env.data + env.count + 1))
+		{
+			u32 equalPos;
+			env.Contains('=', &equalPos);
+			StringView name = env.SubStr(0, equalPos);
+			if (name.Equals(TCV("TEMP")) || name.Equals(TCV("TMP")))
+			{
+				addChars(name.data, name.count+1);
+				addChars(g_systemTemp.data, g_systemTemp.count+1);
+			}
+			else
+			{
+				addChars(env.data, env.count+1);
+			}
+		}
+
+		tempEnvironment.push_back(0);
+		lpEnvironment = tempEnvironment.data();
+	}
+
 	// CREATE_NO_WINDOW is an optimization that prevents additional overhead per spawned child process.
 	// .. disabled for now because there are hierarchies of processes that does not like this. Haven't figured out exactly why
 	// .. can be reproed by running some of the very complex cmake/python scripts when compiling clang (lto.exports etc)
@@ -3582,7 +3566,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	detouredHandle->trueHandle = trueHandle;
 	lpProcessInformation->hProcess = makeDetouredHandle(detouredHandle);
 
-	DEBUG_LOG_DETOURED(L"CreateProcessW", L"%llu (0x%llx)", u64(lpProcessInformation->hProcess), u64(trueHandle));
+	DEBUG_LOG_DETOURED(L"CreateProcessW", L"(RESULT) %s %llu (0x%llx)", application.data, u64(lpProcessInformation->hProcess), u64(trueHandle));
 	return TRUE;
 }
 
@@ -3958,6 +3942,20 @@ BOOL Detoured_GetVolumePathNameA(LPCSTR lpszFileName, LPSTR lpszVolumePathName, 
 	DETOURED_CALL(GetVolumePathNameA);
 	DEBUG_LOG_TRUE(L"GetVolumePathNameA", L"%S", lpszFileName);
 	return True_GetVolumePathNameA(lpszFileName, lpszVolumePathName, cchBufferLength);
+}
+
+DWORD Detoured_SetFilePointer(HANDLE hFile, LONG lDistanceToMove, PLONG lpDistanceToMoveHigh, DWORD dwMoveMethod)
+{
+	DETOURED_CALL(SetFilePointer);
+	DEBUG_LOG_TRUE(L"SetFilePointer", L"%llu %lli %u (%ls)", uintptr_t(hFile), liDistanceToMove.QuadPart, dwMoveMethod, HandleToName(hFile));
+	return True_SetFilePointer(hFile, lDistanceToMove, lpDistanceToMoveHigh, dwMoveMethod);
+}
+
+DWORD Detoured_SetFilePointerEx(HANDLE hFile, LARGE_INTEGER liDistanceToMove, PLARGE_INTEGER lpNewFilePointer, DWORD dwMoveMethod)
+{
+	DETOURED_CALL(SetFilePointerEx);
+	DEBUG_LOG_TRUE(L"SetFilePointerEx", L"%llu %lli %u (%ls)", uintptr_t(hFile), liDistanceToMove.QuadPart, dwMoveMethod, HandleToName(hFile));
+	return True_SetFilePointerEx(hFile, liDistanceToMove, lpNewFilePointer, dwMoveMethod); // This ends up in NtSetInformationFile
 }
 
 DWORD Detoured_GetFileAttributesA(LPCSTR lpFileName)
@@ -4621,13 +4619,13 @@ LSTATUS Detoured_RegOpenKeyExW(HKEY hKey, LPCWSTR lpSubKey, DWORD ulOptions, REG
 	//UBA_NOT_IMPLEMENTED();
 	SuppressCreateFileDetourScope cfs;
 	auto res = True_RegOpenKeyExW(hKey, lpSubKey, ulOptions, samDesired, phkResult);
-	DEBUG_LOG_TRUE(L"RegOpenKeyExW", L"(%ls) -> %ls", lpSubKey, ToString(res == ERROR_SUCCESS));
+	DEBUG_LOG_TRUE(L"RegOpenKeyExW", L"(%ls) -> %ls (%llu)", lpSubKey, ToString(res == ERROR_SUCCESS), phkResult ? u64(*phkResult) : 0ull);
 	return res;
 }
 
 LSTATUS Detoured_RegCreateKeyExW(HKEY hKey, LPCWSTR lpSubKey, DWORD Reserved, LPWSTR lpClass, DWORD dwOptions, REGSAM samDesired, const LPSECURITY_ATTRIBUTES lpSecurityAttributes, PHKEY phkResult, LPDWORD lpdwDisposition)
 {
-	DETOURED_CALL(RegOpenKeyExW);
+	DETOURED_CALL(RegCreateKeyExW);
 	//UBA_NOT_IMPLEMENTED();
 	SuppressCreateFileDetourScope cfs;
 	auto res = True_RegCreateKeyExW(hKey, lpSubKey, Reserved, lpClass, dwOptions, samDesired, lpSecurityAttributes, phkResult, lpdwDisposition);
@@ -4736,6 +4734,7 @@ BOOL Detoured_SetConsoleCursorPosition(HANDLE hConsoleOutput, COORD dwCursorPosi
 {
 	DETOURED_CALL(SetConsoleCursorPosition);
 	DEBUG_LOG_DETOURED(L"SetConsoleCursorPosition", L"");
+	UBA_ASSERT(!isDetouredHandle(hConsoleOutput));
 	return True_SetConsoleCursorPosition(hConsoleOutput, dwCursorPosition);
 }
 

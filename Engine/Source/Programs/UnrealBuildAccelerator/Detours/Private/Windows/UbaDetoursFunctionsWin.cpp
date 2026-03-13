@@ -541,6 +541,7 @@ const wchar_t* ToString(BOOL b) { return b ? L"Success" : L"Error"; }
 #include "UbaDetoursFunctionsDbgHelp.inl"
 #include "UbaDetoursFunctionsShell32.inl"
 #include "UbaDetoursFunctionsRpcrt4.inl"
+#include "UbaDetoursFunctionsCombase.inl"
 
 extern u32 g_consoleStringIndex;
 
@@ -925,10 +926,69 @@ void PreInit(const DetoursPayload& payload)
 				FatalError(1351, L"Failed to preload %s (%u)", *it, GetLastError());
 }
 
+#if 0
+static bool PatchImportByName(HMODULE module, const char* importedDll, const char* funcName, void* replacement)
+{
+	auto base = (unsigned char*)module;
+	auto dos  = (IMAGE_DOS_HEADER*)base;
+	if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+		return false;
+
+	auto nt = (IMAGE_NT_HEADERS*)(base + dos->e_lfanew);
+	if (nt->Signature != IMAGE_NT_SIGNATURE)
+		return false;
+
+	auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+	if (!dir.VirtualAddress || !dir.Size)
+		return false;
+
+	auto imp = (IMAGE_IMPORT_DESCRIPTOR*)(base + dir.VirtualAddress);
+
+	for (; imp->Name; ++imp)
+	{
+		const char* dllName = (const char*)(base + imp->Name);
+		if (_stricmp(dllName, importedDll) != 0)
+			continue;
+
+		auto thunk     = (IMAGE_THUNK_DATA*)(base + imp->FirstThunk);
+		auto origThunk = (IMAGE_THUNK_DATA*)(base + imp->OriginalFirstThunk);
+
+		for (; origThunk->u1.AddressOfData; ++origThunk, ++thunk)
+		{
+			if (IMAGE_SNAP_BY_ORDINAL(origThunk->u1.Ordinal))
+				continue;
+
+			auto ibn = (IMAGE_IMPORT_BY_NAME*)(base + origThunk->u1.AddressOfData);
+			if (strcmp((const char*)ibn->Name, funcName) != 0)
+				continue;
+
+			DWORD oldProt;
+			if (!VirtualProtect(&thunk->u1.Function, sizeof(void*), PAGE_READWRITE, &oldProt))
+				return false;
+
+			thunk->u1.Function = (ULONG_PTR)replacement;
+
+			DWORD dummy;
+			VirtualProtect(&thunk->u1.Function, sizeof(void*), oldProt, &dummy);
+			FlushInstructionCache(GetCurrentProcess(), nullptr, 0);
+			return true;
+		}
+	}
+
+	return false;
+}
+#endif
+
 void Init(const DetoursPayload& payload, u64 startTime)
 {
 	AddExceptionHandler();
 	InitMemory();
+	
+	#if 0
+	HMODULE exe = GetModuleHandleW(nullptr);
+	PatchImportByName(exe, "ntdll.dll", "RtlIsPackageSid", (void*)Detoured_RtlIsPackageSid);
+	PatchImportByName(exe, "ntdll.dll", "RtlIsCapabilitySid", (void*)Detoured_RtlIsPackageSid);
+	#endif
 
 	DetourAttachFunctions(g_runningRemote);
 
