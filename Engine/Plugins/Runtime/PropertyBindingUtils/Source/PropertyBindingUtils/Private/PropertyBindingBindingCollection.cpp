@@ -1496,7 +1496,7 @@ FString FPropertyBindingBindingCollection::DebugAsString() const
 	DebugString.Appendf(TEXT("\nCopyBatches (%d)\n"), CopyBatches.Num());
 	if (CopyBatches.Num())
 	{
-		DebugString.Appendf(TEXT("  [ (Idx) | %-45s | %-45s | %-8s [%-5s:%-5s[ | %-8s [%-5s:%-5s[ ]\n"),
+		DebugString.Appendf(TEXT("  [ (Idx) | %-45s | %-80s | %-8s [%-5s:%-5s[ | %-8s [%-5s:%-5s[ ]\n"),
 			TEXT("Target Type"), TEXT("Target Name"),
 			TEXT("Bindings"), TEXT("Beg"), TEXT("End"),
 			TEXT("ProFunc"), TEXT("Beg"), TEXT("End"));
@@ -1504,7 +1504,7 @@ FString FPropertyBindingBindingCollection::DebugAsString() const
 		{
 			const FPropertyBindingCopyInfoBatch& CopyBatch = CopyBatches[Index];
 			const FPropertyBindingBindableStructDescriptor& Descriptor = CopyBatch.TargetStruct.Get();
-			DebugString.Appendf(TEXT("  | (%3d) | %-45s | %-45s | %8s [%5d:%-5d[ | %8s [%5d:%-5d[ |\n"),
+			DebugString.Appendf(TEXT("  | (%3d) | %-45s | %-80s | %8s [%5d:%-5d[ | %8s [%5d:%-5d[ |\n"),
 				Index,
 				Descriptor.Struct ? *Descriptor.Struct->GetName() : TEXT("null"),
 				*Descriptor.ToString(),
