@@ -475,8 +475,7 @@ public:
 		FBoneIndexType InBoneIndex
 		) const
 	{
-		return Container.IndexOfByPredicate(
-			[InBoneIndex](const FBoneWeight& BW) { return InBoneIndex == BW.GetBoneIndex(); });
+		return ContainerAdapter::IndexOf(Container, [InBoneIndex](const FBoneWeight& BW) { return InBoneIndex == BW.GetBoneIndex(); });
 	}
 
 	int32 GetTypeHash() const
@@ -1150,7 +1149,7 @@ bool TBoneWeights<ContainerAdapter>::CullWeights(
 	bool bCulled = false;
 	int32 NumWeights = ContainerAdapter::Num(Container);
 
-	// If are are more entries in the container than the settings allow for, indiscriminately 
+	// If there are more entries in the container than the settings allow for, indiscriminately 
 	// remove the excess entries.
 	if (NumWeights > InSettings.GetMaxWeightCount())
 	{
@@ -1199,12 +1198,23 @@ void TBoneWeights<ContainerAdapter>::NormalizeWeights(
 	// We operate on int64, since we can easily end up with wraparound issues during one of the
 	// multiplications below when using int32. This would tank the division by WeightSum.
 	int64 WeightSum = 0;
+	bool bNeedResort = false;
+	uint16 LastWeight = std::numeric_limits<uint16>::max();
+	
 	for (int32 Index = 0; Index < NumWeights; Index++)
 	{
-		WeightSum += ContainerAdapter::Get(Container, Index).GetRawWeight();
+		const uint16 NewWeight = ContainerAdapter::Get(Container, Index).GetRawWeight();
+		WeightSum += NewWeight;
+
+		if (NewWeight > LastWeight)
+		{
+			bNeedResort = true;
+		}
+		LastWeight = NewWeight;
 	}
 
-	if ((InNormalizeType == EBoneWeightNormalizeType::Always && ensure(WeightSum != 0)) ||
+	// 
+	if ((InNormalizeType == EBoneWeightNormalizeType::Always && WeightSum != FBoneWeight::GetMaxRawWeight() && ensure(WeightSum != 0)) ||
 		WeightSum > FBoneWeight::GetMaxRawWeight())
 	{
 		int64 Correction = 0;
@@ -1217,8 +1227,7 @@ void TBoneWeights<ContainerAdapter>::NormalizeWeights(
 		// It can happen, if all the weights are the same, or similar, that the last weight may
 		// now be greater in value than the others. In that case we re-sort to ensure that our
 		// descending weight order invariant holds. 
-		bool bNeedResort = false;
-		uint16 LastWeight = std::numeric_limits<uint16>::max();
+		LastWeight = std::numeric_limits<uint16>::max();
 		for (int32 Index = 0; Index < NumWeights; Index++)
 		{
 			FBoneWeight BW = ContainerAdapter::Get(Container, Index);
@@ -1227,17 +1236,18 @@ void TBoneWeights<ContainerAdapter>::NormalizeWeights(
 			BW.SetRawWeight(NewWeight);
 			Correction = ScaledWeight - BW.GetRawWeight() * WeightSum;
 			ContainerAdapter::Set(Container, Index, BW);
+
+			// Due to error distribution, we can end up with weights out of order again.
 			if (NewWeight > LastWeight)
 			{
 				bNeedResort = true;
 			}
 			LastWeight = NewWeight;
 		}
-
-		if (bNeedResort)
-		{
-			SortWeights();
-		}
+	}
+	if (bNeedResort)
+	{
+		SortWeights();
 	}
 }
 

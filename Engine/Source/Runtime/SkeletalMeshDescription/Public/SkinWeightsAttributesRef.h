@@ -184,6 +184,12 @@ public:
 		return FVertexBoneWeights(AttributesRef.Get(InVertexIndex));
 	}
 
+	/**
+	 * Set the weights using properly normalized weights.
+	 * 
+	 * @param InVertexIndex The vertex index to set these weights at. 
+	 * @param InWeights The normalized weights to set.
+	 */
 	void Set(const FVertexID InVertexIndex, const UE::AnimationCore::FBoneWeights &InWeights)
 	{
 		// FBoneWeights guarantees ordering and normalization, so we just copy the raw data.
@@ -196,6 +202,14 @@ public:
 		}
 	}
 
+	/**
+	* Set bone weights using potentially unnormalized weights. The given weights will be pruned and normalized according
+	* to the provided settings. If no settings are provided, default settings will be used.
+	* 
+	* @param InVertexIndex The vertex index to set these weights at.
+	* @param InWeights The raw weights to set.
+	* @param InSettings Optional settings for pruning and normalization.
+	*/
 	void Set(
 		const FVertexID InVertexIndex, 
 		TArrayView<const UE::AnimationCore::FBoneWeight> InWeights,
@@ -206,6 +220,28 @@ public:
 		FVertexBoneWeights BoneWeights(AttributesRef.Get(InVertexIndex));
 
 		BoneWeights.SetBoneWeights(InWeights, InSettings);
+	}
+	
+	/** 
+	 * Blindly set raw weights. The user is responsible to make sure that the weights are normalized. No checking
+	 * of normalization, maximum weight count, or minimal weight threshold will be performed. 
+	 *
+	 * @param InVertexIndex The vertex index to set these weights at.
+	 * @param InWeights The raw weights to set.
+	 */
+	void SetRaw(
+		const FVertexID InVertexIndex, 
+		TArrayView<const UE::AnimationCore::FBoneWeight> InWeights
+		)
+	{
+		TArray<int32, TInlineAllocator<UE::AnimationCore::MaxInlineBoneWeightCount>> RawWeights;
+		RawWeights.Reserve(InWeights.Num());
+		
+		for (const UE::AnimationCore::FBoneWeight& Weight : InWeights)
+		{
+			RawWeights.Add(Weight.ToInt32());
+		}
+		AttributesRef.SetArrayView(InVertexIndex, RawWeights);
 	}
 	
 protected:
