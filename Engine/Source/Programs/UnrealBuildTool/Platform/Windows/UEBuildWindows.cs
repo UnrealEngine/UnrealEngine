@@ -1494,7 +1494,7 @@ namespace UnrealBuildTool
 
 			if (Target.StaticAllocator == StaticAllocatorType.None)
 			{
-				Target.StaticAllocator = StaticAllocatorType.Binned2;
+				Target.StaticAllocator = StaticAllocatorType.Binned3;
 			}
 			if (Target.WindowsPlatform.bEnableAddressSanitizer)
 			{
