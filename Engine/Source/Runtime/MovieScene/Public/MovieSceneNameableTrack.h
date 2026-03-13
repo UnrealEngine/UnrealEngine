@@ -67,6 +67,9 @@ public:
 
 	MOVIESCENE_API virtual void OnRowIndicesChanged(const TMap<int32, int32>& NewToOldRowIndices) override;
 
+protected:
+	const FText& GetDisplayName_Internal() const { return DisplayName; }
+
 private:
 
 	/** The track's human readable display name. */
