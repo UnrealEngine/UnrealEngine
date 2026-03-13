@@ -34,7 +34,9 @@ namespace uba
 	{
 		StringBuffer<> testFileName;
 		testFileName.Append(testRootDir).EnsureEndsWithSlash().Append(fileName).FixPathSeparators();
-		return DeleteFileW(testFileName.data);
+		if (!DeleteFileW(testFileName.data))
+			return logger.Error(TC("Failed to delete test file %s"), fileName.data);
+		return true;
 	}
 
 	bool FileExists(Logger& logger, StringView dir, StringView fileName)
