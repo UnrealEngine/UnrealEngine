@@ -560,10 +560,12 @@ namespace uba
 
 			*it = 0;
 
-			fullPath.Clear().Append(lastStart);
-			if (TestFileExists(TC(" using PATH environment variable")))
-				return true;
-
+			if (*lastStart)
+			{
+				fullPath.Clear().Append(lastStart);
+				if (TestFileExists(TC(" using PATH environment variable")))
+					return true;
+			}
 			lastStart = ++it;
 		}
 		return false;
