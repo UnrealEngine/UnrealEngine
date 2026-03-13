@@ -634,37 +634,6 @@ BOOL Detoured_DeleteSynchronizationBarrier(LPSYNCHRONIZATION_BARRIER lpBarrier)
 	return false;
 }
 
-StringBuffer<32 * 1024> g_stdFile;
-ReaderWriterLock& g_stdFileLock = *new ReaderWriterLock();
-
-void WriteStdFile(LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, bool isError)
-{
-	if (!g_conEnabled[isError?0:1] || g_suppressLogging)
-		return;
-
-	SCOPED_WRITE_LOCK(g_stdFileLock, lock);
-	u32 start = 0;
-	u32 i = 0;
-	auto bufferStr = (const char*)lpBuffer;
-	while (i != nNumberOfBytesToWrite)
-	{
-		if (bufferStr[i] == '\n')
-		{
-			int len = i - start;
-			if (len > 0 && bufferStr[i - 1] == '\r')
-				--len;
-			if (len)
-				g_stdFile.Appendf(L"%.*hs", len, bufferStr + start);
-			Rpc_WriteLog(g_stdFile.data, g_stdFile.count, false, isError);
-			g_stdFile.Clear();
-			start = i + 1;
-		}
-		++i;
-	}
-	if (u32 left = nNumberOfBytesToWrite - start)
-		g_stdFile.Appendf(L"%.*hs", left, bufferStr + start);
-}
-
 HANDLE Detoured_CreateToolhelp32Snapshot(DWORD dwFlags, DWORD th32ProcessID)
 {
 	DETOURED_CALL(CreateToolhelp32Snapshot);
@@ -681,110 +650,6 @@ int WriteFileAccessViolation(PEXCEPTION_POINTERS ep)
 	if (g_isRunningWine && ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION)
 		TerminateProcess(GetCurrentProcess(), EmergencyShutdownExitCode);
 	return EXCEPTION_CONTINUE_SEARCH;
-}
-
-BOOL Detoured_WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, LPDWORD lpNumberOfBytesWritten, LPOVERLAPPED lpOverlapped)
-{
-	DWORD temp = 0;
-	if (!lpNumberOfBytesWritten)
-		lpNumberOfBytesWritten = &temp;
-
-	DETOURED_CALL(WriteFile);
-	HANDLE trueHandle = hFile;
-	UBA_ASSERT(!isListDirectoryHandle(hFile));
-	if (isDetouredHandle(hFile))
-	{
-		auto& dh = asDetouredHandle(hFile);
-		auto& fo = *dh.fileObject;
-
-		if (dh.type >= HandleType_StdErr)
-		{
-			if (dh.type != HandleType_StdIn)
-			{
-				//DEBUG_LOG_DETOURED(L"WriteStdFile1", L"%llu", uintptr_t(hFile));
-				WriteStdFile(lpBuffer, nNumberOfBytesToWrite, dh.type == HandleType_StdErr);
-			}
-			*lpNumberOfBytesWritten = nNumberOfBytesToWrite;
-			SetLastError(ERROR_SUCCESS);
-			return true;
-		}
-
-		auto& fi = *fo.fileInfo;
-		if (MemoryFile* mf = fi.memoryFile)
-		{
-			if (lpOverlapped)
-			{
-				u64 offset = ToLargeInteger(lpOverlapped->OffsetHigh, lpOverlapped->Offset).QuadPart;
-				u64 writtenSize = offset + nNumberOfBytesToWrite;
-				{
-					SCOPED_WRITE_LOCK(mf->lock, lock);
-					mf->EnsureCommitted(dh, writtenSize);
-					mf->writtenSize = Max(mf->writtenSize, writtenSize);
-					mf->isReported = false;
-				}
-				memcpy(mf->baseAddress + offset, lpBuffer, nNumberOfBytesToWrite);
-				//dh.pos = writtenSize;
-				if (lpOverlapped->hEvent)
-					SetEvent(lpOverlapped->hEvent);
-			}
-			else
-			{
-				SCOPED_WRITE_LOCK(mf->lock, lock);
-
-				__try
-				{
-					mf->Write(dh, lpBuffer, nNumberOfBytesToWrite, fi.name);
-				}
-				__except(WriteFileAccessViolation(GetExceptionInformation()))
-				{
-				}
-			}
-
-			*lpNumberOfBytesWritten = nNumberOfBytesToWrite;
-			SetLastError(ERROR_SUCCESS);
-			DEBUG_LOG_DETOURED(L"WriteFile", L"(MEMORY)%s %llu (%ls) ToWrite: %u -> Success", (lpOverlapped ? L" OVERLAPPED" : L""), uintptr_t(hFile), HandleToName(hFile), nNumberOfBytesToWrite);
-			return TRUE;
-		}
-		UBA_ASSERTF(!fi.isFileMap, L"Trying to write to file %ls which is a filemap. This is not supported (%s)", HandleToName(hFile), fi.originalName);
-		UBA_ASSERTF(dh.trueHandle != INVALID_HANDLE_VALUE, L"Trying to write to file %ls which does not have a valid handle (%s)", HandleToName(hFile), fi.originalName);
-		trueHandle = dh.trueHandle;
-	}
-	else if (hFile == PseudoHandle)
-	{
-		DEBUG_LOG_DETOURED(L"WriteFile", L"(PseudoHandle) -> Success");
-		SetLastError(ERROR_SUCCESS);
-		return true;
-	}
-	else if (hFile == g_stdHandle[1] || hFile == g_stdHandle[0])
-	{
-		//DEBUG_LOG_DETOURED(L"WriteStdFile2", L"%llu", uintptr_t(hFile));
-		WriteStdFile(lpBuffer, nNumberOfBytesToWrite, hFile == g_stdHandle[0]);
-		*lpNumberOfBytesWritten = nNumberOfBytesToWrite;
-		SetLastError(ERROR_SUCCESS);
-		return true;
-		//if (GetFileType(trueHandle) != FILE_TYPE_CHAR )
-		//return True_WriteFile(trueHandle, lpBuffer, nNumberOfBytesToWrite, lpNumberOfBytesWritten, lpOverlapped);
-	}
-
-	TimerScope ts(g_kernelStats.writeFile);
-	BOOL res = True_WriteFile(trueHandle, lpBuffer, nNumberOfBytesToWrite, lpNumberOfBytesWritten, lpOverlapped);
-
-	g_kernelStats.writeFile.bytes += *lpNumberOfBytesWritten;
-	DEBUG_LOG_TRUE(L"WriteFile", L"%llu (%ls) -> %ls", uintptr_t(hFile), HandleToName(hFile), ToString(res));
-	return res;
-}
-
-BOOL Detoured_WriteFileEx(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, LPOVERLAPPED lpOverlapped, LPOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
-{
-	DETOURED_CALL(WriteFileEx);
-	//DEBUG_LOG_TRUE(L"WriteFileEx", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	//UBA_ASSERT(!isDetouredHandle(hFile));
-	UBA_ASSERT(isDetouredHandle(hFile));
-	DetouredHandle& h = asDetouredHandle(hFile);
-	UBA_ASSERT(h.trueHandle != INVALID_HANDLE_VALUE);
-
-	TimerScope ts(g_kernelStats.writeFile);
-	return True_WriteFileEx(h.trueHandle, lpBuffer, nNumberOfBytesToWrite, lpOverlapped, lpCompletionRoutine);
 }
 
 BOOL Detoured_DeviceIoControl(HANDLE hDevice, DWORD dwIoControlCode, LPVOID lpInBuffer, DWORD nInBufferSize, LPVOID lpOutBuffer, DWORD  nOutBufferSize, LPDWORD lpBytesReturned, LPOVERLAPPED lpOverlapped)
@@ -4094,6 +3959,22 @@ BOOL Detoured_ReadFileScatter(HANDLE hFile, FILE_SEGMENT_ELEMENT* aSegmentArray,
 	UBA_ASSERT(!isDetouredHandle(hFile));
 	UBA_ASSERT(!isListDirectoryHandle(hFile));
 	return True_ReadFileScatter(hFile, aSegmentArray, nNumberOfBytesToRead, lpReserved, lpOverlapped);
+}
+
+BOOL Detoured_WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, LPDWORD lpNumberOfBytesWritten, LPOVERLAPPED lpOverlapped)
+{
+	t_ntWriteFileCalled = false;
+	BOOL res = True_WriteFile(hFile, lpBuffer, nNumberOfBytesToWrite, lpNumberOfBytesWritten, lpOverlapped);
+	UBA_ASSERT(t_ntWriteFileCalled);
+	return res;
+}
+
+BOOL Detoured_WriteFileEx(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, LPOVERLAPPED lpOverlapped, LPOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
+{
+	t_ntWriteFileCalled = false;
+	BOOL res = True_WriteFileEx(hFile, lpBuffer, nNumberOfBytesToWrite, lpOverlapped, lpCompletionRoutine);
+	UBA_ASSERT(t_ntWriteFileCalled);
+	return res;
 }
 
 #if !defined(_M_ARM64)

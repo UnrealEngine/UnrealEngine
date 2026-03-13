@@ -1735,23 +1735,125 @@ NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUT
 	return status;
 }
 
+#if DETOURED_INCLUDE_DEBUG
+thread_local bool t_ntWriteFileCalled;
+#endif
+
+StringBuffer<32 * 1024> g_stdFile;
+ReaderWriterLock& g_stdFileLock = *new ReaderWriterLock();
+
+void WriteStdFile(LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, bool isError)
+{
+	if (!g_conEnabled[isError?0:1] || g_suppressLogging)
+		return;
+
+	SCOPED_WRITE_LOCK(g_stdFileLock, lock);
+	u32 start = 0;
+	u32 i = 0;
+	auto bufferStr = (const char*)lpBuffer;
+	while (i != nNumberOfBytesToWrite)
+	{
+		if (bufferStr[i] == '\n')
+		{
+			int len = i - start;
+			if (len > 0 && bufferStr[i - 1] == '\r')
+				--len;
+			if (len)
+				g_stdFile.Appendf(L"%.*hs", len, bufferStr + start);
+			Rpc_WriteLog(g_stdFile.data, g_stdFile.count, false, isError);
+			g_stdFile.Clear();
+			start = i + 1;
+		}
+		++i;
+	}
+	if (u32 left = nNumberOfBytesToWrite - start)
+		g_stdFile.Appendf(L"%.*hs", left, bufferStr + start);
+}
+
 NTSTATUS NTAPI Detoured_NtWriteFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length, PLARGE_INTEGER ByteOffset, PULONG Key)
 {
-	DETOURED_CALL(NtReadFile);
+	DETOURED_CALL(NtWriteFile);
+	
+	#if DETOURED_INCLUDE_DEBUG
+	t_ntWriteFileCalled = true;
+	#endif
+
+	auto trueRun = [&](HANDLE fileHandle, const tchar* prefix)
+		{
+			(void)prefix;
+			TimerScope ts(g_kernelStats.writeFile);
+			NTSTATUS status = True_NtWriteFile(fileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
+			DEBUG_LOG_TRUE(L"NtWriteFile", L"%s%llu (%ls) -> %s", prefix, uintptr_t(fileHandle), HandleToName(fileHandle), ToString(status).data);
+			g_kernelStats.writeFile.bytes += IoStatusBlock->Information;
+			return status;
+		};
+
 	UBA_ASSERT(!isListDirectoryHandle(FileHandle));
+
+	if (FileHandle == PseudoHandle)
+		return trueRun(FileHandle, TC("(PseudoHandle)"));
+
+	auto successRun = [&]()
+		{
+			IoStatusBlock->Information = Length;
+			IoStatusBlock->Status = STATUS_SUCCESS;
+			if (Event)
+				SetEvent(Event);
+			if (ApcRoutine != nullptr)
+				ApcRoutine(ApcContext, IoStatusBlock, 0);
+			return STATUS_SUCCESS;
+		};
+
+	if (FileHandle == g_stdHandle[1] || FileHandle == g_stdHandle[0])
+	{
+		//DEBUG_LOG_DETOURED(L"WriteStdFile2", L"%llu", uintptr_t(hFile));
+		WriteStdFile(Buffer, Length, FileHandle == g_stdHandle[0]);
+		return successRun();
+	}
+
 	if (!isDetouredHandle(FileHandle))
-		return True_NtWriteFile(FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
+		return trueRun(FileHandle, TC(""));
+
 	auto& dh = asDetouredHandle(FileHandle);
-	UBA_ASSERT(dh.type == HandleType_File);
+
+	if (dh.type >= HandleType_StdErr)
+	{
+		if (dh.type != HandleType_StdIn)
+		{
+			//DEBUG_LOG_DETOURED(L"WriteStdFile1", L"%llu", uintptr_t(hFile));
+			WriteStdFile(Buffer, Length, dh.type == HandleType_StdErr);
+		}
+		return successRun();
+	}
+
 	auto& fo = *dh.fileObject;
-	fo.wasUsed = true;
-	FileInfo& fi = *fo.fileInfo;
-	UBA_ASSERT(!fi.isFileMap && !fi.memoryFile);
-	HANDLE trueHandle = dh.trueHandle;
-	UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
-	NTSTATUS res = True_NtWriteFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
-	DEBUG_LOG_TRUE(L"NtWriteFile", L"%llu (%ls) -> %s", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
-	return res;
+	auto& fi = *fo.fileInfo;
+
+	if (!fi.memoryFile)
+	{
+		UBA_ASSERTF(!fi.isFileMap, L"Trying to write to file %ls which is a filemap. This is not supported (%s)", HandleToName(FileHandle), fi.originalName);
+		UBA_ASSERTF(dh.trueHandle != INVALID_HANDLE_VALUE, L"Trying to write to file %ls which does not have a valid handle (%s)", HandleToName(FileHandle), fi.originalName);
+		return trueRun(dh.trueHandle, TC(""));
+	}
+	MemoryFile& mf = *fi.memoryFile;
+
+	u64 offset = ByteOffset ? ByteOffset->QuadPart : dh.pos;
+	u64 offsetAfterWrite = offset + Length;
+	dh.pos = offsetAfterWrite;
+
+	SCOPED_WRITE_LOCK(mf.lock, lock);
+	u64 newSize = Max(mf.writtenSize, offsetAfterWrite);
+	if (mf.isThrowAway)
+	{
+		mf.writtenSize = newSize;
+		return successRun();
+	}
+	mf.EnsureCommitted(dh, newSize);
+	mf.writtenSize = newSize;
+	mf.isReported = false;
+	lock.Leave();
+	memcpy(mf.baseAddress + offset, Buffer, Length);
+	return successRun();
 }
 
 NTSTATUS NTAPI Detoured_NtFsControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, ULONG FsControlCode, PVOID InputBuffer, ULONG InputBufferLength, PVOID OutputBuffer, ULONG OutputBufferLength)
