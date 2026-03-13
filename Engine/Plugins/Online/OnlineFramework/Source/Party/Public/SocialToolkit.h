@@ -122,7 +122,8 @@ public:
 	FOnLoginChanged& OnLoginChanged() const { return OnLoginChangedEvent; }
 
 	DECLARE_EVENT_OneParam(USocialToolkit, FPartyInviteEvent, USocialUser&);
-	FPartyInviteEvent& OnPartyInviteReceived() const { return OnPartyInviteReceivedEvent; }
+	DECLARE_EVENT_TwoParams(USocialToolkit, FPartyInviteReceivedEvent, USocialUser&, const IOnlinePartyJoinInfo&);
+	FPartyInviteReceivedEvent& OnPartyInviteReceived() const { return OnPartyInviteReceivedEvent; }
 	FPartyInviteEvent& OnPartyInviteRemoved() const { return OnPartyInviteRemovedEvent; }
 
 	DECLARE_EVENT_TwoParams(USocialToolkit, FFriendInviteEvent, USocialUser&, ESocialSubsystem);
@@ -351,7 +352,7 @@ private:
 
 	mutable FOnLoginChanged OnLoginChangedEvent;
 
-	mutable FPartyInviteEvent OnPartyInviteReceivedEvent;
+	mutable FPartyInviteReceivedEvent OnPartyInviteReceivedEvent;
 	mutable FPartyInviteEvent OnPartyInviteAcceptedEvent;
 	mutable FPartyInviteEvent OnPartyInviteRejectedEvent;
 	mutable FPartyInviteEvent OnPartyInviteRemovedEvent;
