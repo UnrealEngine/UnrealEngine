@@ -40,7 +40,7 @@ ENUM_RANGE_BY_COUNT(UE::MeshPartition::EMeshPartitionReuseMode, UE::MeshPartitio
 
 namespace UE::MeshPartition
 {
-// Example Command Line: ProjectName MapName -run=WorldPartitionBuilderCommandlet -SCCProvider=Perforce -Builder=WorldPartitionMegaMeshBuilder
+// Example Command Line: ProjectName MapName -run=WorldPartitionBuilderCommandlet -SCCProvider=Perforce -Builder=WorldPartitionMeshPartitionBuilder
 UCLASS()
 class UWorldPartitionMeshPartitionBuilder : public UWorldPartitionBuilder
 {
@@ -86,8 +86,8 @@ class UWorldPartitionMeshPartitionBuilder : public UWorldPartitionBuilder
 		MeshPartition::FBuilderSettings 		BuilderSettings;
 		MeshPartition::FCompiledSectionBuildInfo	BuildInfo;
 		const MeshPartition::FCompiledSectionBuildVariant&		BuildVariant;
-		UMeshPartitionEditorComponent*			MegaMeshEditorComponent = nullptr;
-		UWorldPartitionMeshPartitionBuilder&		WorldPartitionMegaMeshBuilder;		
+		UMeshPartitionEditorComponent*			MeshPartitionEditorComponent = nullptr;
+		UWorldPartitionMeshPartitionBuilder&		WorldPartitionMeshPartitionBuilder;
 
 		// array of pre-existing compiled sections (potentially re-usable for incremental rebuild)
 		// NOTE: this is NOT thread safe, and only works because we always synchronously complete this task
@@ -110,23 +110,23 @@ class UWorldPartitionMeshPartitionBuilder : public UWorldPartitionBuilder
 		TSet<AActor*>						ModifierOwners;			// set of actors containing one of our modifier components
 		TSet<FWorldPartitionReference>		ActorRefs;				// references to world partition actors that must remain loaded while this task is running
 		
-		FModifierGroupTask(UE::MeshPartition::FModifierGroup&& InModifierGroup, const MeshPartition::FBuilderSettings& InBuilderSettings, const MeshPartition::FCompiledSectionBuildInfo& InBuildInfo, const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, UMeshPartitionEditorComponent* InMegaMeshEditorComponent, UWorldPartitionMeshPartitionBuilder& InWorldPartitionMegaMeshBuilder, TArrayView<const FCompiledSectionDescriptor> InOldCompiledSectionDescriptors)
+		FModifierGroupTask(UE::MeshPartition::FModifierGroup&& InModifierGroup, const MeshPartition::FBuilderSettings& InBuilderSettings, const MeshPartition::FCompiledSectionBuildInfo& InBuildInfo, const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, UMeshPartitionEditorComponent* InMeshPartitionEditorComponent, UWorldPartitionMeshPartitionBuilder& InWorldPartitionMeshPartitionBuilder, TArrayView<const FCompiledSectionDescriptor> InOldCompiledSectionDescriptors)
 			: ModifierGroup(MoveTemp(InModifierGroup))
 			, BuilderSettings(InBuilderSettings)
 			, BuildInfo(InBuildInfo)
 			, BuildVariant(InBuildVariant)
-			, MegaMeshEditorComponent(InMegaMeshEditorComponent)
-			, WorldPartitionMegaMeshBuilder(InWorldPartitionMegaMeshBuilder)
+			, MeshPartitionEditorComponent(InMeshPartitionEditorComponent)
+			, WorldPartitionMeshPartitionBuilder(InWorldPartitionMeshPartitionBuilder)
 			, OldCompiledSectionDescriptors(InOldCompiledSectionDescriptors)
 		{}
 
-		FModifierGroupTask(const UE::MeshPartition::FModifierGroup& InModifierGroup, const MeshPartition::FBuilderSettings& InBuilderSettings, const MeshPartition::FCompiledSectionBuildInfo& InBuildInfo, const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, UMeshPartitionEditorComponent* InMegaMeshEditorComponent, UWorldPartitionMeshPartitionBuilder& InWorldPartitionMegaMeshBuilder, TArrayView<const FCompiledSectionDescriptor> InOldCompiledSectionDescriptors)
+		FModifierGroupTask(const UE::MeshPartition::FModifierGroup& InModifierGroup, const MeshPartition::FBuilderSettings& InBuilderSettings, const MeshPartition::FCompiledSectionBuildInfo& InBuildInfo, const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, UMeshPartitionEditorComponent* InMeshPartitionEditorComponent, UWorldPartitionMeshPartitionBuilder& InWorldPartitionMeshPartitionBuilder, TArrayView<const FCompiledSectionDescriptor> InOldCompiledSectionDescriptors)
 			: ModifierGroup(InModifierGroup)
 			, BuilderSettings(InBuilderSettings)
 			, BuildInfo(InBuildInfo)
 			, BuildVariant(InBuildVariant)
-			, MegaMeshEditorComponent(InMegaMeshEditorComponent)
-			, WorldPartitionMegaMeshBuilder(InWorldPartitionMegaMeshBuilder)
+			, MeshPartitionEditorComponent(InMeshPartitionEditorComponent)
+			, WorldPartitionMeshPartitionBuilder(InWorldPartitionMeshPartitionBuilder)
 			, OldCompiledSectionDescriptors(InOldCompiledSectionDescriptors)
 		{}
 	};
@@ -140,30 +140,30 @@ public:
 	virtual bool CanProcessNonPartitionedWorlds() const override { return false; }
 	// UWorldPartitionBuilder interface end
 
-	static bool CanBuildMegaMeshes(const UWorld* InWorld, FName InBuildOption);
-	static EEditorBuildResult BuildMegaMeshes(UWorld* InWorld, EMeshPartitionReuseMode ReuseMode);
+	static bool CanBuildMeshPartitions(const UWorld* InWorld, FName InBuildOption);
+	static EEditorBuildResult BuildMeshPartitions(UWorld* InWorld, EMeshPartitionReuseMode ReuseMode);
 
 private:
 	/**
-	* Build a MegaMesh
+	* Build a MeshPartition
 	*/
-	bool BuildMegaMesh(const AMeshPartition* MegaMesh, const FGuid& BuildKey, UE::MeshPartition::FModifierDescriptorCache& DescriptorCache, FPackageSourceControlHelper& InPackageHelper);
+	bool BuildMeshPartition(const AMeshPartition* MeshPartition, const FGuid& BuildKey, UE::MeshPartition::FModifierDescriptorCache& DescriptorCache, FPackageSourceControlHelper& InPackageHelper);
 
 	/**
 	* Executes and manages all modifier group tasks upon completion.
+	* @Param InModifierGroupTasks The modifier group tasks to execute.
 	* @param InWorld The current world.
-	* @param InMegaMesh The AMegaMesh the modifiers belong to.
-	* @param InMegaMeshEditorComponent The UMeshPartitionEditorComponent performing the processing.
+	* @param InMeshPartition The AMeshPartition the modifiers belong to.
 	* @param InPackageHelper A helper for saving and source control operations.
 	*/
-	void ExecuteModifierGroupTasks(TIndirectArray<FModifierGroupTask>& ModifierGroupTasks, UWorld* InWorld, const AMeshPartition* InMegaMesh, FPackageSourceControlHelper& InPackageHelper);
+	void ExecuteModifierGroupTasks(TIndirectArray<FModifierGroupTask>& InModifierGroupTasks, UWorld* InWorld, const AMeshPartition* InMeshPartition, FPackageSourceControlHelper& InPackageHelper);
 
 	/**
 	* Loads the modifier owners. Populating the lookup table and refcounting the loaded modifier owners.
-	* @param InMegaMesh The AMegaMesh the modifiers belong to.
+	* @param InMeshPartition The AMeshPartition the modifiers belong to.
 	* @param InModifierGroupTask The ModifierGroupTask that needs processing.
 	*/
-	void LoadActors(const AMeshPartition* InMegaMesh, FModifierGroupTask& InModifierGroupTask);
+	void LoadActors(const AMeshPartition* InMeshPartition, FModifierGroupTask& InModifierGroupTask);
 
 	void AssignSectionToPlatformDataLayers(MeshPartition::ACompiledSection* InCompiledSection) const;
 

@@ -31,11 +31,11 @@ void FMeshPartitionEditorModule::StartupModule()
 	const FText SectionLabel = LOCTEXT("MeshPartition", "Mesh Partition");
 
 	FEditorBuildUtils::RegisterCustomBuildType(EditorBuildType,
-											FCanDoEditorBuildDelegate::CreateStatic(&UWorldPartitionMeshPartitionBuilder::CanBuildMegaMeshes),
+											FCanDoEditorBuildDelegate::CreateStatic(&UWorldPartitionMeshPartitionBuilder::CanBuildMeshPartitions),
 											FDoEditorBuildDelegate::CreateLambda(
 												[](UWorld* InWorld, FName InBuildOption)
 												{
-													return UWorldPartitionMeshPartitionBuilder::BuildMegaMeshes(InWorld, EMeshPartitionReuseMode::ByPackageHash);
+													return UWorldPartitionMeshPartitionBuilder::BuildMeshPartitions(InWorld, EMeshPartitionReuseMode::ByPackageHash);
 												}),
 											/*BuildAllExtensionPoint*/NAME_None,
 											/*MenuEntryLabel*/LOCTEXT("BuildMeshPartition", "Build Mesh Partition"),
@@ -43,11 +43,11 @@ void FMeshPartitionEditorModule::StartupModule()
 											/*bExternalProcess=*/true);
 
 	FEditorBuildUtils::RegisterCustomBuildType(EditorBuildTypeForce,
-												FCanDoEditorBuildDelegate::CreateStatic(&UWorldPartitionMeshPartitionBuilder::CanBuildMegaMeshes),
+												FCanDoEditorBuildDelegate::CreateStatic(&UWorldPartitionMeshPartitionBuilder::CanBuildMeshPartitions),
 												FDoEditorBuildDelegate::CreateLambda(
 												[](UWorld* InWorld, FName InBuildOption)
 												{
-													return UWorldPartitionMeshPartitionBuilder::BuildMegaMeshes(InWorld, EMeshPartitionReuseMode::ForceRebuild);
+													return UWorldPartitionMeshPartitionBuilder::BuildMeshPartitions(InWorld, EMeshPartitionReuseMode::ForceRebuild);
 												}),
 												/*BuildAllExtensionPoint*/NAME_None,
 												/*MenuEntryLabel*/LOCTEXT("BuildMeshPartitionForce", "Build Mesh Partition (force rebuild)"),
