@@ -6,7 +6,6 @@
 #include "Containers/Ticker.h"
 
 class IOnlinePartyRequestToJoinInfo;
-class IOnlinePartyJoinInfo;
 class UPartyMember;
 class USocialParty;
 class USocialToolkit;
@@ -42,7 +41,7 @@ protected:
 private:
 	void HandleOwnerToolkitReset();
 
-	void HandlePartyInviteReceived(USocialUser& InvitingUser, const IOnlinePartyJoinInfo& Invite /* unused */);
+	void HandlePartyInviteReceived(USocialUser& InvitingUser);
 	void HandlePartyInviteRemoved(USocialUser& InvitingUser);
 	void HandlePartyInviteHandled(USocialUser* InvitingUser);
 
