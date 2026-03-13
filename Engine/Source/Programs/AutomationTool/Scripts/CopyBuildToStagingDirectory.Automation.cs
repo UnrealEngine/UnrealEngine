@@ -2897,6 +2897,16 @@ namespace AutomationScripts
 			// List of allowed chunk names when generating on demand chunk(s) 
 			public List<Regex> OnDemandAllowedChunkFilters;
 
+			// Weather this rule should generate a completely new chunk 
+			public bool bGenerateNewChunk;
+			
+			// Filter assets out of GeneratedNewChunk which do not pass the AllowedChunkFilter (only used when bGenerateNewChunk = true)
+			public List<Regex> NewChunkAllowedChunkFilters;
+
+			// Generated chunk name (only valid for bGenerateNewChunk = true)
+			public string GeneratedChunkName;
+
+
 			public static bool IsMatch(PakFileRules PakRules, KeyValuePair<string, string> StagingFile)
 			{
 				bool bMatched = !PakRules.bDisabled &&
@@ -3057,6 +3067,9 @@ namespace AutomationScripts
 				string PakString;
 				PakRulesConfig.TryGetValue(SectionName, "OverridePaks", out PakString);
 
+				PakRulesConfig.TryGetValue(SectionName, "bGenerateNewChunk", out PakRules.bGenerateNewChunk);
+				PakRulesConfig.TryGetValue(SectionName, "GeneratedChunkName", out PakRules.GeneratedChunkName);
+
 				if (PakString != null && PakString.Length > 0)
 				{
 					PakRules.OverridePaks = PakString.Split(new char[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
@@ -3079,7 +3092,7 @@ namespace AutomationScripts
 						continue;
 					}
 				}
-				else if (PakRules.OverridePaks == null && !PakRules.bOnDemand)
+				else if (PakRules.OverridePaks == null && !PakRules.bOnDemand && !PakRules.bGenerateNewChunk)
 				{
 					Logger.LogWarning("Error in PakFileRules {Arg0}, set to include but did not specify paks!", PakRules.Name);
 					continue;
@@ -3096,6 +3109,23 @@ namespace AutomationScripts
 							PakRules.OnDemandAllowedChunkFilters.Add(new Regex(Filter));
 						}
 						catch(System.Text.RegularExpressions.RegexParseException Ex)
+						{
+							Logger.LogError("Failed to parse allowed chunk filter, reason '{Arg1}'", Ex.Message);
+						}
+					}
+				}
+
+				IReadOnlyList<string> NewChunkAllowedChunkFilters;
+				if (PakRulesConfig.TryGetValues(SectionName, "NewChunkAllowedChunkFilters", out NewChunkAllowedChunkFilters))
+				{
+					PakRules.NewChunkAllowedChunkFilters = new List<Regex>();
+					foreach (string Filter in NewChunkAllowedChunkFilters)
+					{
+						try
+						{
+							PakRules.NewChunkAllowedChunkFilters.Add(new Regex(Filter));
+						}
+						catch (System.Text.RegularExpressions.RegexParseException Ex)
 						{
 							Logger.LogError("Failed to parse allowed chunk filter, reason '{Arg1}'", Ex.Message);
 						}
@@ -5564,6 +5594,30 @@ namespace AutomationScripts
 							{
 								bOnDemand = MatchingRule.Value.OnDemandAllowedChunkFilters.Any(Filter => Filter.IsMatch(TargetChunk.ChunkName));
 							}
+						}
+
+						if (MatchingRule.HasValue && MatchingRule.Value.bGenerateNewChunk)
+						{
+							if (!string.IsNullOrEmpty(MatchingRule.Value.GeneratedChunkName))
+							{
+								bool bMatchesFilter = true;
+								if (MatchingRule.Value.NewChunkAllowedChunkFilters != null)
+								{
+									bMatchesFilter = MatchingRule.Value.NewChunkAllowedChunkFilters.Any(Filter => Filter.IsMatch(TargetChunk.ChunkName));
+								}
+								if (bMatchesFilter)
+								{
+									string ChunkName = MatchingRule.Value.GeneratedChunkName;
+
+									AddChunkDefinition(AdditionalChunks, Chunk, ChunkName);
+									TargetChunk = AdditionalChunks[ChunkName];
+								}
+							}
+							else
+							{
+								Logger.LogError("Unable to generate new chunk for rule {Arg0}. GeneratedChunkName is not set.", MatchingRule.Value.Name);
+							}
+							
 						}
 
 						if (bStageLoose || bOnDemand)
