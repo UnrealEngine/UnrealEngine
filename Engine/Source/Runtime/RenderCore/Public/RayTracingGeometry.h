@@ -57,6 +57,12 @@ public:
 		return RayTracingGeometryRHI;
 	}
 
+	/**
+	When LODIndex is set to AdditionalGeometryLODIndex, the geometry is added to the group as an "additional geometry".
+	"Additional geometries" skips LOD-based streaming/eviction logic but still contribute to reference tracking and invalidation of cached ray tracing state in proxies.
+	*/
+	static constexpr int8 AdditionalGeometryLODIndex = INT8_MIN;
+
 	RayTracing::FGeometryGroupHandle GroupHandle;
 
 	/** LOD of the mesh associated with this ray tracing geometry object (-1 if unknown) */

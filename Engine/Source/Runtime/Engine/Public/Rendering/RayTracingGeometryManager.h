@@ -101,6 +101,7 @@ private:
 	struct FRayTracingGeometryGroup
 	{
 		TArray<RayTracing::FGeometryHandle, TInlineAllocator<2>> GeometryHandles;
+		TSet<RayTracing::FGeometryHandle> AdditionalGeometryHandles;
 
 		TSet<FPrimitiveSceneProxy*> ProxiesWithCachedRayTracingState;
 

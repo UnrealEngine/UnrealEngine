@@ -1291,6 +1291,15 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 									FPrimitiveSceneInfo::SetupCachedRayTracingInstance(SceneInfo, RayTracingInstance, DeferredInstanceData.Instance, DeferredInstanceData.SegmentCount);
 									DeferredInstanceData.bCacheInstance = true;
 								}
+
+								if (RayTracingInstanceData.RayTracingGeometry != nullptr)
+								{
+									// Checks to make sure that the primitive gets the necessary update requests when the geometry is evicted or streamed out
+									checkf(!RayTracingInstanceData.RayTracingGeometry->GroupHandle.IsNull(),
+										TEXT("Static ray tracing instances must use a geometry assigned to the same group as returned by GetRayTracingGeometryGroupHandle()."));
+									checkf(RayTracingInstanceData.RayTracingGeometry->GroupHandle == PrimitiveRayTracingData.RayTracingGeometryGroupHandle,
+										TEXT("Static ray tracing instances must use a geometry assigned to the same group as returned by GetRayTracingGeometryGroupHandle()."));
+								}
 							}
 						}
 

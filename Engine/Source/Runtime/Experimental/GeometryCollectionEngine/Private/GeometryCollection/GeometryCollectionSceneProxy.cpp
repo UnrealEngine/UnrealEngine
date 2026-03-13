@@ -165,7 +165,7 @@ FGeometryCollectionSceneProxyBase::FGeometryCollectionSceneProxyBase(UGeometryCo
 	, bSupportsTripleBufferVertexUpload(GRHISupportsMapWriteNoOverwrite)
 #if RHI_RAYTRACING
 	, bHasRayTracingRepresentation(GRayTracingGeometryCollection && IsRayTracingEnabled() && Component->GetRestCollection()->RenderData->PartRayTracingGeometries.Num() > 0)
-
+	, RayTracingGeometryGroupHandle(Component->GetRestCollection()->RenderData->RayTracingGeometryGroupHandle)
 #endif
 {
 	if (!bIsNanite || bHasRayTracingRepresentation)
@@ -733,11 +733,6 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 
 void FGeometryCollectionSceneProxyBase::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances, FRHIUniformBuffer* UniformBuffer)
 {
-	for (const FRayTracingGeometry& PartRayTracingGeometry : PartRayTracingGeometries)
-	{
-		check(PartRayTracingGeometry.IsValid() && !PartRayTracingGeometry.IsEvicted());
-	}
-
 	checkf(bHasRayTracingRepresentation, TEXT("Shouldn't try to get ray tracing instances from proxy that doesn't have a ray tracing representation."));
 
 	const uint32 LODIndex = 0;
@@ -763,6 +758,11 @@ void FGeometryCollectionSceneProxyBase::GetStaticRayTracingInstances(FStaticRayT
 
 	for (int32 SectionIndex = 0; SectionIndex < PartRayTracingGeometries.Num(); ++SectionIndex)
 	{
+		if (!PartRayTracingGeometries[SectionIndex].IsValid() || PartRayTracingGeometries[SectionIndex].IsEvicted())
+		{
+			continue;
+		}
+
 		const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
 
 		const int32 InstanceIndex = TransformToInstanceMapping[Section.TransformIndex];
@@ -782,6 +782,12 @@ void FGeometryCollectionSceneProxyBase::GetStaticRayTracingInstances(FStaticRayT
 		FMeshBatch& Mesh = RayTracingInstance.Materials.AddDefaulted_GetRef();
 		GetMeshElement(LODIndex, 0, Section, &VertexFactory, MaterialProxies[SectionIndex], SDPG_World, UniformBuffer, bWireframe, bReverseCulling, Mesh);
 	}
+}
+
+RayTracing::FGeometryGroupHandle FGeometryCollectionSceneProxyBase::GetRayTracingGeometryGroupHandle() const
+{
+	check(IsInRenderingThread() || IsInParallelRenderingThread());
+	return RayTracingGeometryGroupHandle;
 }
 
 #endif

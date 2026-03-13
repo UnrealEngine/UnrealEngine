@@ -7,6 +7,8 @@
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "GeometryCollection/ManagedArray.h"
 
+#include "Rendering/RayTracingGeometryManager.h"
+
 #if WITH_EDITOR
 #include "NaniteBuilder.h"
 #endif
@@ -801,6 +803,11 @@ void FGeometryCollectionRenderData::InitResources(UGeometryCollection const& Own
 			ENQUEUE_RENDER_COMMAND(InitGeometryCollectiomRayTracingGeometry)(
 				[this, OwnerName](FRHICommandListImmediate& RHICmdList)
 				{
+					// Create a single ray tracing geometry group to be used by parts
+
+					check(RayTracingGeometryGroupHandle.IsNull());
+					RayTracingGeometryGroupHandle = GRayTracingGeometryManager->RegisterRayTracingGeometryGroup(/*NumLODs*/ 0, /*CurrentFirstLODIdx*/ 0);
+
 					// TODO: Combine sections using the same transform into a single BLAS
 
 					for (int32 SectionIndex = 0; SectionIndex < MeshDescription.SubSections.Num(); ++SectionIndex)
@@ -827,6 +834,8 @@ void FGeometryCollectionRenderData::InitResources(UGeometryCollection const& Own
 							Initializer.TotalPrimitiveCount += Section.TriangleCount;
 						}
 
+						PartRayTracingGeometries[SectionIndex].GroupHandle = RayTracingGeometryGroupHandle;
+						PartRayTracingGeometries[SectionIndex].LODIndex = FRayTracingGeometry::AdditionalGeometryLODIndex;
 						PartRayTracingGeometries[SectionIndex].SetInitializer(MoveTemp(Initializer));
 						PartRayTracingGeometries[SectionIndex].InitResource(RHICmdList);
 					}
@@ -858,6 +867,21 @@ void FGeometryCollectionRenderData::ReleaseResources()
 			PartRayTracingGeometry.ReleaseResource();
 		}
 		PartRayTracingGeometries.Empty();
+
+#if RHI_RAYTRACING
+		if (IsRayTracingAllowed())
+		{
+			ENQUEUE_RENDER_COMMAND(CmdReleaseRayTracingGeometryGroup)(
+				[this](FRHICommandListImmediate&)
+				{
+					if (!RayTracingGeometryGroupHandle.IsNull())
+					{
+						GRayTracingGeometryManager->ReleaseRayTracingGeometryGroup(RayTracingGeometryGroupHandle);
+						RayTracingGeometryGroupHandle = {};
+					}
+				});
+		}
+#endif
 
 		MeshResource.ReleaseResources();
 	}

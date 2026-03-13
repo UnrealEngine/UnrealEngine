@@ -200,6 +200,7 @@ protected:
 	bool HasRayTracingRepresentation() const { return bHasRayTracingRepresentation; }
 	void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector, const FMatrix& LocalToWorld, FRHIUniformBuffer* UniformBuffer, bool bAnyMaterialHasWorldPositionOffset);
 	void GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances, FRHIUniformBuffer* UniformBuffer);
+	RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const;
 #endif
 
 	uint32 GetAllocatedSize() const;
@@ -250,6 +251,8 @@ private:
 	TConstArrayView<FRayTracingGeometry> PartRayTracingGeometries;
 	TArray<FMeshBatch> CachedPartRayTracingMaterials;
 	TArray<uint32> PrimitiveInstanceIndices;
+
+	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 #endif
 
 	bool bRenderResourcesCreated = false;
@@ -393,6 +396,7 @@ public:
 	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override { return FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(Collector, GetLocalToWorld(), GetUniformBuffer(), bAnyMaterialHasWorldPositionOffset); }
 	virtual ERayTracingPrimitiveFlags GetRayTracingPrimitiveFlags() override;
 	virtual void GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances) override { return FGeometryCollectionSceneProxyBase::GetStaticRayTracingInstances(OutRayTracingInstances, GetUniformBuffer()); }
+	virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override { return FGeometryCollectionSceneProxyBase::GetRayTracingGeometryGroupHandle(); }
 #endif
 
 protected:

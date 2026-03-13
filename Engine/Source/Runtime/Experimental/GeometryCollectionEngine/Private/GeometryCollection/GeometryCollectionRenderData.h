@@ -157,6 +157,9 @@ public:
 	/** Object local bounds before any animation. */
 	FBoxSphereBounds PreSkinnedBounds = FBoxSphereBounds(ForceInitToZero);
 
+#if RHI_RAYTRACING
+	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
+#endif
 	TArray<FRayTracingGeometry> PartRayTracingGeometries;
 
 private:

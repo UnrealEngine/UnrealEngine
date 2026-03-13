@@ -188,6 +188,11 @@ DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("In-flight Streaming Requests"), STAT_RayTra
 
 CSV_DEFINE_CATEGORY(RayTracingGeometry, true);
 
+static bool IsAdditionalRayTracingGeometry(const FRayTracingGeometry* InGeometry)
+{
+	return InGeometry->LODIndex == FRayTracingGeometry::AdditionalGeometryLODIndex;
+}
+
 struct FReferenceBasedResidencyState
 {
 	struct FGeometryMetadata
@@ -205,6 +210,7 @@ struct FReferenceBasedResidencyState
 	struct FGeometryGroupMetadata
 	{
 		TArray<RayTracing::FGeometryHandle, TInlineAllocator<2>> GeometryHandles;
+		TSet<RayTracing::FGeometryHandle> AdditionalGeometryHandles;
 		int32 CurrentFirstLODIdx = INDEX_NONE;
 	};
 
@@ -343,6 +349,30 @@ void FReferenceBasedResidencyState::Update()
 						RequestedButEvictedSize += GeometryMetadata.Size;
 					}
 				}
+			}
+		}
+
+		for (RayTracing::FGeometryHandle GeometryHandle : GroupMetadata.AdditionalGeometryHandles)
+		{
+			FGeometryMetadata& GeometryMetadata = GetGeometryMetadata(GeometryHandle);
+			GeometryMetadata.LastReferencedFrame = FrameCounter;
+
+			ReferencedSize += GeometryMetadata.Size;
+
+			checkf(!GeometryMetadata.bAlwaysResident, TEXT("Additional geometries can't be always-resident."));
+
+			if (GeometryMetadata.bEvicted || GeometryMetadata.bBVHStreamedOut || (GeometryMetadata.bBuffersStreamedOut && ReferencedGeometryGroupsForDynamicUpdate.Contains(GeometryMetadata.GroupHandle)))
+			{
+				GeometriesToMakeResidentAndStreamIn.Add(GeometryHandle);
+			}
+
+			NotReferencedResidentGeometries.Remove(GeometryHandle);
+
+			RequestedSize += GeometryMetadata.Size;
+
+			if (GeometryMetadata.bEvicted)
+			{
+				RequestedButEvictedSize += GeometryMetadata.Size;
 			}
 		}
 	}
@@ -564,7 +594,7 @@ void FRayTracingGeometryManager::RemoveBuildRequest(RayTracing::FBuildRequestHan
 
 bool FRayTracingGeometryManager::IsAlwaysResidentGeometry(const FRayTracingGeometry* InGeometry, const FRayTracingGeometryGroup& Group)
 {
-	return InGeometry->LODIndex >= Group.GeometryHandles.Num() - GRayTracingNumAlwaysResidentLODs;
+	return !IsAdditionalRayTracingGeometry(InGeometry) && InGeometry->LODIndex >= Group.GeometryHandles.Num() - GRayTracingNumAlwaysResidentLODs;
 }
 
 RayTracing::FGeometryGroupHandle FRayTracingGeometryManager::RegisterRayTracingGeometryGroup(uint32 NumLODs, uint32 CurrentFirstLODIdx)
@@ -611,6 +641,8 @@ void FRayTracingGeometryManager::ReleaseRayTracingGeometryGroupReference(RayTrac
 			checkf(GeometryHandle.IsNull(), TEXT("All FRayTracingGeometry in a group must be unregistered before releasing the group."));
 		}
 
+		checkf(Group.AdditionalGeometryHandles.IsEmpty(), TEXT("All Additional FRayTracingGeometry in a group must be unregistered before releasing the group."));
+
 		check(Group.ProxiesWithCachedRayTracingState.IsEmpty());
 
 		const uint32 GroupIndex = GetHandleIndex(Handle);
@@ -655,10 +687,21 @@ RayTracing::FGeometryHandle FRayTracingGeometryManager::RegisterRayTracingGeomet
 	{
 		FRayTracingGeometryGroup& Group = GetRegisteredGroup(GroupHandle);
 
-		checkf(LODIndex >= 0 && LODIndex < Group.GeometryHandles.Num(), TEXT("FRayTracingGeometry assigned to a group must have a valid LODIndex"));
-		checkf(Group.GeometryHandles[LODIndex].IsNull(), TEXT("Each LOD inside a FRayTracingGeometryGroup can only be associated with a single FRayTracingGeometry"));
+		const bool bIsAdditionalRayTracingGeometry = IsAdditionalRayTracingGeometry(InGeometry);
 
-		Group.GeometryHandles[LODIndex] = Handle;
+		if (!bIsAdditionalRayTracingGeometry)
+		{
+			checkf(LODIndex >= 0 && LODIndex < Group.GeometryHandles.Num(), TEXT("FRayTracingGeometry assigned to a group must have a valid LODIndex"));
+			checkf(Group.GeometryHandles[LODIndex].IsNull(), TEXT("Each LOD inside a FRayTracingGeometryGroup can only be associated with a single FRayTracingGeometry"));
+
+			Group.GeometryHandles[LODIndex] = Handle;
+		}
+		else
+		{
+			check(!Group.AdditionalGeometryHandles.Contains(Handle));
+			Group.AdditionalGeometryHandles.Add(Handle);
+		}
+
 		++Group.NumReferences;
 
 		ModifiedGroups.Add(GroupHandle);
@@ -670,8 +713,9 @@ RayTracing::FGeometryHandle FRayTracingGeometryManager::RegisterRayTracingGeomet
 			AlwaysResidentGeometries.Add(Handle);
 		}
 
-		if (IsRayTracingEnabled() && LODIndex >= Group.CurrentFirstLODIdx && (!IsRayTracingUsingReferenceBasedResidency() || RegisteredGeometry.bAlwaysResident))
+		if (IsRayTracingEnabled() && (bIsAdditionalRayTracingGeometry || LODIndex >= Group.CurrentFirstLODIdx) && (!IsRayTracingUsingReferenceBasedResidency() || RegisteredGeometry.bAlwaysResident))
 		{
+			// TODO: Should also do this if the geometry is not assigned to a group?
 			PendingStreamingRequests.Add(Handle);
 			INC_DWORD_STAT(STAT_RayTracingPendingStreamingRequests);
 		}
@@ -699,10 +743,18 @@ void FRayTracingGeometryManager::ReleaseRayTracingGeometryHandle(RayTracing::FGe
 
 		FRayTracingGeometryGroup& Group = GetRegisteredGroup(RegisteredGeometry.Geometry->GroupHandle);
 
-		checkf(RegisteredGeometry.Geometry->LODIndex >= 0 && RegisteredGeometry.Geometry->LODIndex < Group.GeometryHandles.Num(), TEXT("FRayTracingGeometry assigned to a group must have a valid LODIndex"));
-		checkf(Group.GeometryHandles[RegisteredGeometry.Geometry->LODIndex] == Handle, TEXT("Unexpected mismatch of FRayTracingGeometry in FRayTracingGeometryGroup"));
+		if (!IsAdditionalRayTracingGeometry(RegisteredGeometry.Geometry))
+		{
+			checkf(RegisteredGeometry.Geometry->LODIndex >= 0 && RegisteredGeometry.Geometry->LODIndex < Group.GeometryHandles.Num(), TEXT("FRayTracingGeometry assigned to a group must have a valid LODIndex"));
+			checkf(Group.GeometryHandles[RegisteredGeometry.Geometry->LODIndex] == Handle, TEXT("Unexpected mismatch of FRayTracingGeometry in FRayTracingGeometryGroup"));
 
-		Group.GeometryHandles[RegisteredGeometry.Geometry->LODIndex] = {};
+			Group.GeometryHandles[RegisteredGeometry.Geometry->LODIndex] = {};
+		}
+		else
+		{
+			check(Group.AdditionalGeometryHandles.Contains(Handle));
+			Group.AdditionalGeometryHandles.Remove(Handle);
+		}
 
 		ReleaseRayTracingGeometryGroupReference(RegisteredGeometry.Geometry->GroupHandle);
 	}
@@ -1133,6 +1185,7 @@ void FRayTracingGeometryManager::UpdateReferenceBasedResidencyState()
 
 		FReferenceBasedResidencyState::FGeometryGroupMetadata& Metadata = ReferenceBasedResidencyState->GroupMetadatas[GroupIndex];
 		Metadata.GeometryHandles = RegisteredGroup.GeometryHandles;
+		Metadata.AdditionalGeometryHandles = RegisteredGroup.AdditionalGeometryHandles;
 		Metadata.CurrentFirstLODIdx = RegisteredGroup.CurrentFirstLODIdx;
 
 	}
@@ -1456,7 +1509,7 @@ void FRayTracingGeometryManager::DoesRayTracingGeometryRequireStreaming(const FR
 	{
 		const FRayTracingGeometryGroup& Group = GetRegisteredGroup(RegisteredGeometry.Geometry->GroupHandle);
 
-		if (RegisteredGeometry.Geometry->LODIndex < Group.CurrentFirstLODIdx)
+		if (!IsAdditionalRayTracingGeometry(RegisteredGeometry.Geometry) && RegisteredGeometry.Geometry->LODIndex < Group.CurrentFirstLODIdx)
 		{
 			bOutStreamBVH = false;
 			bOutStreamBuffers = false;
@@ -1583,7 +1636,7 @@ void FRayTracingGeometryManager::ProcessCompletedStreamingRequests(FRHICommandLi
 
 			const FRayTracingGeometryGroup& Group = GetRegisteredGroup(RegisteredGeometry.Geometry->GroupHandle);
 
-			if (RegisteredGeometry.Geometry->IsEvicted() || RegisteredGeometry.Geometry->LODIndex < Group.CurrentFirstLODIdx)
+			if (RegisteredGeometry.Geometry->IsEvicted() || (!IsAdditionalRayTracingGeometry(RegisteredGeometry.Geometry) && RegisteredGeometry.Geometry->LODIndex < Group.CurrentFirstLODIdx))
 			{
 				// do nothing since geometry was evicted while streaming request was being processed
 			}
