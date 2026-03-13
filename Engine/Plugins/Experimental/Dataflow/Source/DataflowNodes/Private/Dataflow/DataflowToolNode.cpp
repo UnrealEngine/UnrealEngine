@@ -11,45 +11,113 @@ uint64 FDataflowToolNodeSnapshot::GetAllocatedSize() const
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+TConstArrayView<FDataflowToolNodeSnapshot> FDataflowToolNodeSnapshotSet::GetSnapshots() const
+{
+	return Snapshots;
+}
+
+const FDataflowToolNodeSnapshot* FDataflowToolNodeSnapshotSet::GetActiveSnapshot() const
+{
+	if (Snapshots.IsValidIndex(ActiveSnapshot))
+	{
+		return &Snapshots[ActiveSnapshot];
+	}
+	return nullptr;
+	
+}
+
+void FDataflowToolNodeSnapshotSet::SetActiveSnapshot(int32 ActiveIndex)
+{
+	if (Snapshots.IsValidIndex(ActiveIndex))
+	{
+		ActiveSnapshot = ActiveIndex;
+	}
+}
+
+FDataflowToolNodeSnapshot& FDataflowToolNodeSnapshotSet::AddSnapshot()
+{
+	// if all snapshots are lock we will exceed this number 
+	constexpr int32 MaxDesiredNumberOfSnapshots = 5;
+	if (Snapshots.Num() >= MaxDesiredNumberOfSnapshots)
+	{
+		RemoveSnapshot(FindOldestUnlockedSnapShot());
+	}
+	FDataflowToolNodeSnapshot& NewSnapshot = Snapshots.AddDefaulted_GetRef();
+	NewSnapshot.Name = TEXT("Tool Snapshot");
+	ActiveSnapshot = (Snapshots.Num() - 1);
+	return NewSnapshot;
+}
+
+bool FDataflowToolNodeSnapshotSet::RemoveSnapshot(int32 Index)
+{
+	if (Snapshots.IsValidIndex(Index))
+	{
+		Snapshots.RemoveAt(Index);
+		if (ActiveSnapshot == Index)
+		{
+			ActiveSnapshot = Snapshots.IsEmpty() ? INDEX_NONE : (Snapshots.Num() - 1);
+		}
+		else if (ActiveSnapshot > Index)
+		{
+			ActiveSnapshot = ActiveSnapshot - 1;
+		}
+
+		return true;
+	}
+	return false;
+}
+
+int32 FDataflowToolNodeSnapshotSet::FindOldestUnlockedSnapShot()
+{
+	int32 OldestSnapshotIndex = INDEX_NONE;
+	FDateTime OldestSnapshotDate = FDateTime::MaxValue();
+	const int32 NumSnapShots = Snapshots.Num();
+	for (int32 Index = 0; Index < NumSnapShots; ++Index)
+	{
+		const FDataflowToolNodeSnapshot& Snapshot = Snapshots[Index];
+		if (Snapshot.GetDate() < OldestSnapshotDate && !Snapshot.IsLocked())
+		{
+			OldestSnapshotIndex = Index;
+			OldestSnapshotDate = Snapshot.GetDate();
+		}
+	}
+	return OldestSnapshotIndex;
+}
+
+void FDataflowToolNodeSnapshotSet::SwapSnapshots(TArray<FDataflowToolNodeSnapshot>& InOutSnapshots)
+{
+	Swap(InOutSnapshots, Snapshots);
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FDataflowToolNode::FDataflowToolNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {}
 
 FDataflowToolNodeSnapshot& FDataflowToolNode::AddSnapshot()
 {
-	constexpr int32 MaxNumberOfSnapshots = 5;
-	if (Snapshots.Num() >= MaxNumberOfSnapshots)
-	{
-		Snapshots.RemoveAt(0);
-	}
-	FDataflowToolNodeSnapshot& NewSnapshot = Snapshots.AddDefaulted_GetRef();
-	NewSnapshot.Name = TEXT("Tool Snapshot");
-	return NewSnapshot;
+	return Snapshots.AddSnapshot();
 }
 
 bool FDataflowToolNode::RemoveSnapshot(int32 Index)
 {
-	if (Snapshots.IsValidIndex(Index))
-	{
-		Snapshots.RemoveAt(Index);
-		return true;
-	}
-	return false;
+	return Snapshots.RemoveSnapshot(Index);
 }
 
 void FDataflowToolNode::SwapSnapshots(TArray<FDataflowToolNodeSnapshot>& InOutSnapshots)
 {
-	Swap(InOutSnapshots, Snapshots);
+	Snapshots.SwapSnapshots(InOutSnapshots);
 }
 
 TConstArrayView<FDataflowToolNodeSnapshot> FDataflowToolNode::GetSnapshots() const
 {
-	return Snapshots;
+	return Snapshots.GetSnapshots();
 }
 
-const FDataflowToolNodeSnapshot* FDataflowToolNode::GetLastSnapshot() const
+const FDataflowToolNodeSnapshot* FDataflowToolNode::GetActiveSnapshot() const
 {
-	return Snapshots.IsEmpty() ? nullptr : &Snapshots.Last();
+	return Snapshots.GetActiveSnapshot();
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

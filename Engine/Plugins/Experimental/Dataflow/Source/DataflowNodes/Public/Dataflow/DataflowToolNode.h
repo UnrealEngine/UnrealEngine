@@ -25,17 +25,55 @@ public:
 	/** Returns the approximate amount of memory taken by the snapshot in bytes */
 	uint64 GetAllocatedSize() const;
 
-public:
+	const FDateTime& GetDate() const { return Date; }
+	bool IsLocked() const { return bLocked; }
+
 	/** Display name of the snapshot */
 	UPROPERTY(EditAnywhere, Category = Snapshots)
 	FString Name;
 
+	/** description of the snapshot , not user editable */
 	UPROPERTY(VisibleAnywhere, Category = Snapshots)
-	FDateTime Date = FDateTime::Now();
+	FString Description;
 
 	/** collection that stores the data of the snapshot */
 	UPROPERTY()
 	FManagedArrayCollection Data;
+
+private:
+	/** Date time at when the snapshot was created - Read-only */
+	UPROPERTY(VisibleAnywhere, Category = Snapshots)
+	FDateTime Date = FDateTime::Now();
+
+	/** When true, this snapshot cannot be dropped if the maximum number of snapshot is reached and room needs to be made for a new one */
+	UPROPERTY(EditAnywhere, Category = Snapshots)
+	bool bLocked = false;
+};
+
+/**
+* This represent a set of snapshots
+*/
+USTRUCT()
+struct FDataflowToolNodeSnapshotSet
+{
+	GENERATED_BODY()
+public:
+	UE_API TConstArrayView<FDataflowToolNodeSnapshot> GetSnapshots() const;
+	UE_API const FDataflowToolNodeSnapshot* GetActiveSnapshot() const;
+
+	UE_API FDataflowToolNodeSnapshot& AddSnapshot();
+	UE_API void SetActiveSnapshot(int32 ActiveIndex);
+	UE_API bool RemoveSnapshot(int32 Index);
+	UE_API int32 FindOldestUnlockedSnapShot();
+
+	UE_API void SwapSnapshots(TArray<FDataflowToolNodeSnapshot>& InOutSnapshots);
+
+private:
+	UPROPERTY(EditAnywhere, Category = Snapshots)
+	int32 ActiveSnapshot = INDEX_NONE;
+
+	UPROPERTY(EditAnywhere, Category = Snapshots, meta = (EditFixedSize, TitleProperty = "{Name} {Date}"))
+	TArray<FDataflowToolNodeSnapshot> Snapshots;
 };
 
 /**
@@ -52,11 +90,12 @@ struct FDataflowToolNode : public FDataflowNode
 
 public:
 	UE_API TConstArrayView<FDataflowToolNodeSnapshot> GetSnapshots() const;
-	UE_API const FDataflowToolNodeSnapshot* GetLastSnapshot() const;
+	UE_API const FDataflowToolNodeSnapshot* GetActiveSnapshot() const;
 
 protected:
 	UE_API FDataflowToolNodeSnapshot& AddSnapshot();
 	UE_API bool RemoveSnapshot(int32 Index);
+	UE_API int32 FindOldestUnlockedSnapShot();
 
 	class FSnapshotToolChange : public FToolCommandChange
 	{
@@ -78,8 +117,8 @@ protected:
 private:
 	UE_API void SwapSnapshots(TArray<FDataflowToolNodeSnapshot>& InOutSnapshots);
 
-	UPROPERTY(EditAnywhere, Category = Snapshots, meta = (EditFixedSize, TitleProperty = "{Name} {Date}"))
-	TArray<FDataflowToolNodeSnapshot> Snapshots;
+	UPROPERTY(EditAnywhere, Category = Snapshots)
+	FDataflowToolNodeSnapshotSet Snapshots;
 };
 
 #undef UE_API

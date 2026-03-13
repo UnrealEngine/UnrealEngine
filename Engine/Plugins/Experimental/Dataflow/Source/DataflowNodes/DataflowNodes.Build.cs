@@ -30,7 +30,10 @@ namespace UnrealBuildTool.Rules
 				{
 					"GeometryFramework",
 					"ImageCore",
+					"InputCore",
 					"ModelingComponents",
+					"Slate",
+					"SlateCore",
 					"StaticMeshDescription",
 				}
 			);
@@ -40,7 +43,8 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.AddRange(
 					new string[]
 					{
-						"SkeletalMeshUtilitiesCommon"
+						"SkeletalMeshUtilitiesCommon",
+						"PropertyEditor",
 					}
 				);
 			}
