@@ -478,7 +478,6 @@ namespace uba
 		#if UBA_DEBUG
 		if (m_cancelled)
 		{
-			m_session.GetLogger().Error(TC("STATUS"));
 			u32 index = 0;
 			for (auto& entry : m_processEntries)
 			{
