@@ -4349,10 +4349,11 @@ BOOL Detoured_PeekNamedPipe(HANDLE hNamedPipe, LPVOID lpBuffer, DWORD nBufferSiz
 
 BOOL Detoured_GetKernelObjectSecurity(HANDLE Handle, SECURITY_INFORMATION RequestedInformation, PSECURITY_DESCRIPTOR pSecurityDescriptor, DWORD nLength, LPDWORD lpnLengthNeeded)
 {
-	HANDLE trueHandle = Handle;
-	if (isDetouredHandle(Handle))
-		trueHandle = asDetouredHandle(Handle).trueHandle;
-	return True_GetKernelObjectSecurity(trueHandle, RequestedInformation, pSecurityDescriptor, nLength, lpnLengthNeeded);
+	DEBUG_LOG_TRUE(L"GetKernelObjectSecurity", L"%llu", uintptr_t(Handle));
+	t_ntQuerySecurityObjectCalled = false;
+	BOOL res = True_GetKernelObjectSecurity(Handle, RequestedInformation, pSecurityDescriptor, nLength, lpnLengthNeeded);
+	UBA_ASSERT(t_ntQuerySecurityObjectCalled);
+	return res;
 }
 
 BOOL Detoured_ImpersonateNamedPipeClient(HANDLE hNamedPipe)
