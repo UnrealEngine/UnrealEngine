@@ -111,6 +111,7 @@ FImageViewportClient::FImageViewportClient(const TWeakPtr<SEditorViewport>& InEd
 	, OnInputKey(InControllerSettings.OnInputKey)
 	, ABComparison(InABComparison)
 	, Controller(static_cast<FImageViewportController::EZoomMode>(InControllerSettings.DefaultZoomMode))
+	, bZoomOnResize(InControllerSettings.bZoomOnResize)
 {
 	check(GetImageSize.IsBound());
 	check(DrawImage.IsBound());
@@ -143,6 +144,47 @@ void FImageViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	}
 
 	const float LayoutAndDPIScale = GetLayoutAndDPIScaleFactor.Execute();
+
+	// Recalculate zoom and pan when the viewport is resized.
+	{
+		const FVector2d ScaledSize = FVector2d(InViewport->GetSizeXY()) / LayoutAndDPIScale;
+		if (ScaledSize != CachedScaledViewportSize)
+		{
+			if (CachedScaledViewportSize != FVector2d::ZeroVector)
+			{
+				const FImageViewportController::FZoomSettings OldZoomSettings = Controller.GetZoom();
+				const FVector2d OldPan = Controller.GetPan(FVector2d::Zero());
+
+				if (OldZoomSettings.Mode != FImageViewportController::EZoomMode::Custom)
+				{
+					// Fill/Fit: recalculate zoom for new viewport size.
+					Controller.SetZoom(OldZoomSettings.Mode, OldZoomSettings.Zoom, ImageSize, ScaledSize);
+				}
+				else if (bZoomOnResize)
+				{
+					// When zoom on resize is set, scale zoom proportionally.
+					const double OldFillZoom = (CachedScaledViewportSize / FVector2d(ImageSize)).GetMin();
+					const double NewFillZoom = (ScaledSize / FVector2d(ImageSize)).GetMin();
+					if (OldFillZoom > SMALL_NUMBER)
+					{
+						Controller.SetZoom(FImageViewportController::EZoomMode::Custom, OldZoomSettings.Zoom * (NewFillZoom / OldFillZoom),
+						                   ImageSize, ScaledSize);
+					}
+				}
+
+				// Scale pan uniformly by the zoom ratio to maintain relative image position.
+				// Using a single scalar (NewZoom/OldZoom) for both axes avoids diagonal drift when the constraining axis flips, e.g. landscape to portrait.
+				const double NewZoom = Controller.GetZoom().Zoom;
+				const double PanScale = OldZoomSettings.Zoom > SMALL_NUMBER ? NewZoom / OldZoomSettings.Zoom : 1.0;
+				const FVector2d NewPan = OldPan * PanScale;
+				const FVector2d CurrentPan = Controller.GetPan(FVector2d::Zero());
+				Controller.Pan(NewPan - CurrentPan);
+			}
+
+			CachedScaledViewportSize = ScaledSize;
+		}
+	}
+
 	const float LayoutScale = GetLayoutScaleFactor.Execute();
 
 	// Controller computes placement in unzoomed logical space

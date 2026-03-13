@@ -122,6 +122,9 @@ namespace UE::ImageWidgets
 
 			/** Delegate for custom input key handling. */
 			FOnInputKey OnInputKey;
+
+			/** Adjusts zoom to be proportional to viewport resizes, e.g. doubling the viewport size will double the zoom. */
+			bool bZoomOnResize = false;
 		};
 
 		/**

@@ -89,6 +89,9 @@ namespace UE::ImageWidgets
 		TStrongObjectPtr<UTexture2D> CheckerTexture;
 		FCheckerTextureSettings CachedCheckerTextureSettings;
 
+		FVector2d CachedScaledViewportSize = FVector2d::ZeroVector;
+		bool bZoomOnResize = false;
+
 		double ABComparisonDivider = 0.5;
 		bool bDraggingABComparisonDivider = false;
 	};
