@@ -38,7 +38,7 @@ DETOURED_FUNCTIONS_MEMORY
 DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #undef DETOURED_FUNCTION
 
-#if !defined(DETOURED_INCLUDE_DEBUG)
+#if !DETOURED_INCLUDE_DEBUG
 #define True_GetEnvironmentVariableW GetEnvironmentVariableW
 #endif
 
@@ -744,7 +744,7 @@ int DetourAttachFunctions(bool runningRemote)
 	if (IsDebuggerPresent())
 	{
 		True_CreateProcessW = nullptr;
-		#if defined(DETOURED_INCLUDE_DEBUG)
+		#if DETOURED_INCLUDE_DEBUG
 		True_CreateProcessA = nullptr;
 		True_CreateProcessAsUserW = nullptr;
 		#endif

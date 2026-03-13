@@ -287,7 +287,7 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 	return res;
 }
 
-#if UBA_DEBUG
+#if DETOURED_INCLUDE_DEBUG
 thread_local bool t_calledRemoveDirectoryW;
 #endif
 
@@ -295,8 +295,8 @@ BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 {
 	DETOURED_CALL(RemoveDirectoryW);
 
-	#if UBA_DEBUG
-	t_calledRemoveDirectoryW = 1;
+	#if DETOURED_INCLUDE_DEBUG
+	t_calledRemoveDirectoryW = true;
 	#endif
 
 	StringBuffer<> pathName;
@@ -1552,14 +1552,14 @@ BOOL Detoured_CreateHardLinkW(LPCWSTR lpFileName, LPCWSTR lpExistingFileName, LP
 	return res;
 }
 
-#if UBA_DEBUG
+#if DETOURED_INCLUDE_DEBUG
 thread_local bool t_calledDeleteFileW;
 #endif
 
 BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 {
 	DETOURED_CALL(DeleteFileW);
-	#if UBA_DEBUG
+	#if DETOURED_INCLUDE_DEBUG
 	t_calledDeleteFileW = true;
 	#endif
 
@@ -3899,7 +3899,7 @@ BOOL Detoured_GetThreadPreferredUILanguages(DWORD dwFlags, PULONG pulNumLanguage
 	}
 }
 
-#if defined(DETOURED_INCLUDE_DEBUG)
+#if DETOURED_INCLUDE_DEBUG
 
 BOOL Detoured_GetDiskFreeSpaceExA(LPCSTR lpDirectoryName, PULARGE_INTEGER lpFreeBytesAvailableToCaller, PULARGE_INTEGER lpTotalNumberOfBytes, PULARGE_INTEGER lpTotalNumberOfFreeBytes)
 {

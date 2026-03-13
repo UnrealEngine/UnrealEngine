@@ -1647,7 +1647,7 @@ NTSTATUS NTAPI Detoured_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess
 	return Shared_NtCreateFile(false, FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock, (PLARGE_INTEGER)NULL, 0L, ShareAccess, FILE_OPEN, OpenOptions, (PVOID)NULL, 0L);
 }
 
-#if UBA_DEBUG
+#if DETOURED_INCLUDE_DEBUG
 thread_local bool t_ntReadFileCalled;
 #endif
 
@@ -1655,7 +1655,7 @@ NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUT
 {
 	DETOURED_CALL(NtReadFile);
 
-	#if UBA_DEBUG
+	#if DETOURED_INCLUDE_DEBUG
 	t_ntReadFileCalled = true;
 	#endif
 
@@ -2077,7 +2077,7 @@ NTSTATUS Detoured_NtQueryInformationProcess(HANDLE ProcessHandle, PROCESSINFOCLA
 	return res;
 }
 
-#if UBA_DEBUG
+#if DETOURED_INCLUDE_DEBUG
 thread_local bool t_ntQuerySecurityObjectCalled;
 #endif
 
@@ -2085,7 +2085,7 @@ NTSTATUS Detoured_NtQuerySecurityObject(HANDLE Handle, SECURITY_INFORMATION Secu
 {
 	DETOURED_CALL(NtQuerySecurityObject);
 	
-	#if UBA_DEBUG
+	#if DETOURED_INCLUDE_DEBUG
 	t_ntQuerySecurityObjectCalled = true;
 	#endif
 
@@ -2185,7 +2185,7 @@ NTSTATUS Detoured_NtQuerySecurityObject(HANDLE Handle, SECURITY_INFORMATION Secu
 }
 
 
-#if defined(DETOURED_INCLUDE_DEBUG)
+#if DETOURED_INCLUDE_DEBUG
 
 NTSTATUS NTAPI Detoured_NtCreateIoCompletion(PHANDLE IoCompletionHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, ULONG Count)
 {

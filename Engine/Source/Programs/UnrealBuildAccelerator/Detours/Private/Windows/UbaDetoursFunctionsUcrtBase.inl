@@ -335,7 +335,7 @@ errno_t Detoured__wsplitpath_s(const wchar_t* path, wchar_t* drive, size_t drive
 }
 #endif
 
-#if defined(DETOURED_INCLUDE_DEBUG)
+#if DETOURED_INCLUDE_DEBUG
 int Detoured__wcsnicoll_l(const wchar_t* string1, const wchar_t* string2, size_t count, _locale_t locale)
 {
 	DETOURED_CALL(_wcsnicoll_l);
@@ -429,4 +429,4 @@ int Detoured_fputs(const char* str, FILE* stream)
 }
 
 
-#endif // defined(DETOURED_INCLUDE_DEBUG)
+#endif // DETOURED_INCLUDE_DEBUG

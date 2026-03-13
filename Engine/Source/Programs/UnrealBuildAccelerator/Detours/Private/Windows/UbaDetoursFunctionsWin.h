@@ -13,12 +13,13 @@
 #include <wchar.h>
 #include <stdio.h>
 
-
 #if UBA_DEBUG
-#define DETOURED_INCLUDE_DEBUG
+#define DETOURED_INCLUDE_DEBUG 1
+#else
+#define DETOURED_INCLUDE_DEBUG 0
 #endif
 
-#if defined(DETOURED_INCLUDE_DEBUG)
+#if DETOURED_INCLUDE_DEBUG
 #include <direct.h>
 #endif
 
@@ -235,7 +236,7 @@
 #define DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #endif
 
-#if defined(DETOURED_INCLUDE_DEBUG)
+#if DETOURED_INCLUDE_DEBUG
 
 #define DETOURED_FUNCTIONS_KERNELBASE_DEBUG \
 	DETOURED_FUNCTION(ExitProcess) \
