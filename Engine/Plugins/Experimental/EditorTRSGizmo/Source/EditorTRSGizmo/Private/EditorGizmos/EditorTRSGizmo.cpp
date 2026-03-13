@@ -1962,12 +1962,16 @@ void UEditorTRSGizmo::UpdateCursorRotation(const FInputDeviceRay& InPressPos)
 	case EGizmoTransformMode::Rotate:
 		{
 			FVector HitPoint;
-			if (!ComputeProjectedPointOnPlaneFromScreen(GizmoViewContext, InPressPos.ScreenPosition, InteractionPlane, HitPoint))
+			if (ComputeProjectedPointOnPlaneFromScreen(GizmoViewContext, InPressPos.ScreenPosition, InteractionPlane, HitPoint))
 			{
-				return;
+				CursorRotation = GetCursorRotation3D(HitPoint);
 			}
-
-			CursorRotation = GetCursorRotation3D(HitPoint);
+			else
+			{
+				// Fall back to screen-space cursor rotation when the plane intersection fails
+				// (e.g. camera nearly edge-on to the rotation axis, or cursor outside viewport bounds)
+				CursorRotation = GetCursorRotation2D(InPressPos.ScreenPosition);
+			}
 		}
 		break;
 
