@@ -734,6 +734,7 @@ void UWorldPartition::Initialize(UWorld* InWorld, const FTransform& InTransform)
 	const bool bIsPIEWorldTravel = (World->WorldType == EWorldType::PIE) && !StreamingPolicy;
 	const bool bIsDedicatedServer = IsRunningDedicatedServer();
 
+#if !UE_BUILD_TEST && !UE_BUILD_SHIPPING
 	UE_LOG(LogWorldPartition, Log, TEXT("UWorldPartition::Initialize : World = %s, World Type = %s, IsMainWorldPartition = %d, Location = %s, Rotation = %s, IsEditor = %d, IsGame = %d, IsPIEWorldTravel = %d, IsCooking = %d"),
 		*OuterWorld->GetPathName(),
 		LexToString(World->WorldType),
@@ -756,6 +757,7 @@ void UWorldPartition::Initialize(UWorld* InWorld, const FTransform& InTransform)
 			UseMakingVisibleTransactionRequests() ? 1 : 0, 
 			UseMakingInvisibleTransactionRequests() ? 1 : 0);
 	}
+#endif // !UE_BUILD_TEST && !UE_BUILD_SHIPPING
 
 	auto CreateAndInitializeDataLayerManager = [this]()
 	{
