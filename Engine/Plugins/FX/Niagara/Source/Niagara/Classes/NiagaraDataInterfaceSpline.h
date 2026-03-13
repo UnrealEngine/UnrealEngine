@@ -11,6 +11,24 @@
 
 class UNiagaraDataInterfaceSpline;
 
+UENUM()
+enum class ENDISpline_SourceMode : uint8
+{
+	// Default will use all possible sources in the following order
+	// SplineUserParameter - if change will reset the system
+	// SoftSourceActor - looks for the first spline component on the root actor
+	// AttachParent - looks for the first spline component on the attached parent
+	Default,
+
+	// AttachParent - looks for the first spline component on the attached parent
+	// Will check every frame to see if it has changed
+	AttachParentOnly,
+
+	// SplineUserParameter - if change will reset the system
+	// Will check every frame to see if it has changed
+	ParameterBindingOnly,
+};
+
 /** Proxy data for splines */
 struct FNDISpline_InstanceData_RenderThread
 {
@@ -18,7 +36,7 @@ struct FNDISpline_InstanceData_RenderThread
 	{
 		Reset();
 	}
-	
+
 	FMatrix44f SplineTransform;
 	FMatrix44f SplineTransformRotationMat;
 	FMatrix44f SplineTransformInverse;
@@ -31,7 +49,7 @@ struct FNDISpline_InstanceData_RenderThread
 	float SplineDistanceStep;
 	float InvSplineDistanceStep;
 	int32 MaxIndex;
-	
+
 	FReadBuffer SplinePositionsLUT;
 	FReadBuffer SplineScalesLUT;
 	FReadBuffer SplineRotationsLUT;
@@ -41,7 +59,7 @@ struct FNDISpline_InstanceData_RenderThread
 
 
 struct FNiagaraDataInterfaceProxySpline : public FNiagaraDataInterfaceProxy
-{	
+{
 	virtual void ConsumePerInstanceDataFromGameThread(void* PerInstanceData, const FNiagaraSystemInstanceID& Instance) override {}
 	virtual int32 PerInstanceDataPassedToRenderThreadSize() const override { return 0; }
 
@@ -55,7 +73,7 @@ USTRUCT()
 struct FNiagaraDataInterfaceSplineLUT
 {
 	GENERATED_BODY()
-public:	
+public:
 	UPROPERTY()
 	TArray<FVector> Positions;
 	UPROPERTY()
@@ -79,50 +97,41 @@ public:
 
 struct FNDISpline_InstanceData
 {
-	FNDISpline_InstanceData()
-		: CachedUserParam(nullptr)
-		, bSyncedGPUCopy(false)
-	{}
 	//Cached ptr to component we sample from. 
 	TWeakObjectPtr<USplineComponent> Component;
 
-	UObject* CachedUserParam;
-
 	/** A binding to the user ptr we're reading the mesh from (if we are). */
 	FNiagaraParameterDirectBinding<UObject*> UserParamBinding;
-
+	UObject* CachedUserParam = nullptr;
 
 	//Cached ComponentToWorld Rotation
-	FQuat TransformQuat;
+	FQuat TransformQuat = FQuat::Identity;
 	//Cached ComponentToWorld.
-	FMatrix Transform;
+	FMatrix Transform = FMatrix::Identity;
 	//InverseTranspose of above for transforming normals/tangents.
-	FMatrix TransformInverseTransposed;
-	FTransform ComponentTransform;
+	FMatrix TransformInverseTransposed = FMatrix::Identity;
+	FTransform ComponentTransform = FTransform::Identity;
 	FNiagaraLWCConverter LwcConverter;
 
-	FVector DefaultUpVector;
+	FVector DefaultUpVector = FVector::UpVector;
 	FSplineCurves SplineCurves;
 	FNiagaraDataInterfaceSplineLUT SplineLUT;
 
-	bool bSyncedGPUCopy;
-	
+	bool bSyncedGPUCopy = false;
 
 	// We cache the version of the current spline curves so that we can reset the curves structure if we're using the LUT
 	TOptional<uint32> SplineCurvesVersion;
 
-	inline bool ResetRequired(UNiagaraDataInterfaceSpline* Interface, FNiagaraSystemInstance* SystemInstance) const;
-	
 	template<typename UseLUT>
 	float GetSplineLength() const;
-	
+
 	bool IsValid() const;
 
 
 
-	
+
 	template<typename UseLUT>
-	FVector GetLocationAtDistanceAlongSpline(float Distance, ESplineCoordinateSpace::Type CoordinateSpace) const;	
+	FVector GetLocationAtDistanceAlongSpline(float Distance, ESplineCoordinateSpace::Type CoordinateSpace) const;
 	template<typename UseLUT>
 	FQuat GetQuaternionAtDistanceAlongSpline(float Distance, ESplineCoordinateSpace::Type CoordinateSpace) const;
 	template<typename UseLUT>
@@ -168,8 +177,12 @@ class UNiagaraDataInterfaceSpline : public UNiagaraDataInterface
 	GENERATED_UCLASS_BODY()
 
 public:
-	/** The source actor from which to sample.  Note that this can only be set when used as a user variable on a component in the world.*/
-	UPROPERTY(EditAnywhere, Category = "Mesh", meta = (DisplayName = "Source Actor"))
+	/** Controls how the spline source is located each frame. */
+	UPROPERTY(EditAnywhere, Category = "Spline")
+	ENDISpline_SourceMode SourceMode = ENDISpline_SourceMode::Default;
+
+	/** The source actor from which to sample. Note that this can only be set when used as a user variable on a component in the world. */
+	UPROPERTY(EditAnywhere, Category = "Spline", meta = (DisplayName = "Source Actor", EditCondition = "SourceMode == ENDISpline_SourceMode::Default"))
 	TSoftObjectPtr<AActor> SoftSourceActor;
 
 #if WITH_EDITORONLY_DATA
@@ -177,16 +190,16 @@ public:
 	TObjectPtr<AActor> Source_DEPRECATED;
 #endif
 
-	/** Reference to a user parameter if we're reading one. This should  be an Object user parameter that is either a USplineComponent or an AActor containing a USplineComponent. */
-	UPROPERTY(EditAnywhere, Category = "Spline")
+	/** Reference to a user parameter if we're reading one. This should be an Object user parameter that is either a USplineComponent or an AActor containing a USplineComponent. */
+	UPROPERTY(EditAnywhere, Category = "Spline", meta = (EditCondition = "SourceMode == ENDISpline_SourceMode::Default || SourceMode == ENDISpline_SourceMode::ParameterBindingOnly"))
 	FNiagaraUserParameterBinding SplineUserParameter;
 
 	UPROPERTY(EditAnywhere, Category = "Spline")
 	bool bUseLUT;
 
-	UPROPERTY(EditAnywhere, Category = "Spline", Meta=(EditCondition="bUseLuT"))
+	UPROPERTY(EditAnywhere, Category = "Spline", Meta = (EditCondition = "bUseLuT"))
 	int32 NumLUTSteps;
-	
+
 	//UObject Interface
 	NIAGARA_API virtual void PostInitProperties() override;
 	NIAGARA_API virtual void PostLoad() override;
@@ -197,7 +210,7 @@ public:
 	NIAGARA_API virtual void DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)override;
 	NIAGARA_API virtual bool PerInstanceTick(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds) override;
 	NIAGARA_API virtual int32 PerInstanceDataSize()const override;
-	NIAGARA_API virtual void GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction &OutFunc) override;
+	NIAGARA_API virtual void GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction& OutFunc) override;
 	NIAGARA_API virtual bool Equals(const UNiagaraDataInterface* Other) const override;
 	virtual bool CanExecuteOnTarget(ENiagaraSimTarget Target)const override { return true; }
 	virtual bool HasPreSimulateTick() const override { return true; }
@@ -205,6 +218,8 @@ public:
 	NIAGARA_API virtual void DrawDebugHud(FNDIDrawDebugHudContext& DebugHudContext) const override;
 #endif
 	//UNiagaraDataInterface Interface End
+
+	USplineComponent* ResolveSplineComponent(FNiagaraSystemInstance* SystemInstance, FNDISpline_InstanceData* InstanceData) const;
 
 	template<typename UseLUT, typename TransformHandlerType, typename SplineSampleType>
 	void SampleSplinePositionByUnitDistance(FVectorVMExternalFunctionContext& Context);
@@ -220,7 +235,7 @@ public:
 	void SampleSplineTangentByUnitDistance(FVectorVMExternalFunctionContext& Context);
 	template<typename UseLUT>
 	void FindClosestUnitDistanceFromPositionWS(FVectorVMExternalFunctionContext& Context);
-	
+
 	NIAGARA_API void GetLocalToWorld(FVectorVMExternalFunctionContext& Context);
 	NIAGARA_API void GetLocalToWorldInverseTransposed(FVectorVMExternalFunctionContext& Context);
 
@@ -250,7 +265,7 @@ protected:
 	NIAGARA_API virtual void SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const override;
 
 private:
-	
+
 	NIAGARA_API void WriteTransform(const FMatrix44f& ToWrite, FVectorVMExternalFunctionContext& Context);
 
 	TMap<FNiagaraSystemInstanceID, FNDISpline_InstanceData*> SystemInstancesToProxyData_GT;
