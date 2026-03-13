@@ -278,6 +278,32 @@ struct FLumenMipMapDesc
 	bool bSubAllocation;
 };
 
+class FLumenCardCullingInfo
+{
+public:
+	uint32 bVisible : 1 = false;
+	uint32 AxisZIndex : 2;
+	
+	// Requested res level based on distance. Actual allocated res level may be lower if atlas is out of space. Used for stats
+	uint32 DesiredLockedResLevel : 8 = 0;
+
+	// Similar to DesiredLockedResLevel but only updated on successful allocation from the atlas. Used to adjust surface cache request priorities
+	uint32 DesiredLockedResLevelOnLastAlloc : 8 = 0;
+
+	FVector3f MeshCardsSpaceCenter;
+	FVector3f MeshCardsSpaceExtent;
+
+	FLumenCardCullingInfo() = default;
+
+	void Initialize(const FLumenCard& Card);
+
+	void SetTransform(const FLumenCard& Card);
+
+	float GetMaxCardExtent() const;
+
+	int32 SetDesiredLockedResLevel(int32 NewLevel, const class FLumenCard& Card);
+};
+
 class FLumenCard
 {
 public:
@@ -288,7 +314,6 @@ public:
 	FLumenCard() = default;
 	~FLumenCard();
 
-	uint32 bVisible : 1 = false;
 	uint32 bHeightfield : 1 = false;
 	uint32 bFarField : 1 = false;
 	uint32 bAxisXFlipped : 1 = false;
@@ -311,12 +336,6 @@ public:
 	uint8 MinAllocatedResLevel = UINT8_MAX;
 	uint8 MaxAllocatedResLevel = 0;
 
-	// Requested res level based on distance. Actual allocated res level may be lower if atlas is out of space. Used for stats
-	uint8 DesiredLockedResLevel = 0;
-
-	// Similar to DesiredLockedResLevel but only updated on successful allocation from the atlas. Used to adjust surface cache request priorities
-	uint8 DesiredLockedResLevelOnLastAlloc = 0;
-
 	// Surface cache allocations per mip map, indexed by [ResLevel - Lumen::MinResLevel]
 	FLumenSurfaceMipMap SurfaceMipMaps[Lumen::NumResLevels];
 
@@ -326,13 +345,11 @@ public:
 	uint8 AxisAlignedDirectionIndex = UINT8_MAX;
 	// Derived from CardAspect = WorldOBB.Extent.X / WorldOBB.Extent.Y, which can't change during reallocation
 	uint8 PackedResLevelXYBias = 0;
-	float ResolutionScale = 1.0f;
 
 	int32 CardSharingListIndex = INDEX_NONE;
 	FLumenCardId CardSharingId = FLumenCardId::GetInvalidId();
 
 	void Initialize(
-		float InResolutionScale,
 		uint32 CustomId,
 		const FMatrix& LocalToWorld,
 		const FLumenMeshCards& InMeshCardsInstance,
@@ -359,7 +376,7 @@ public:
 		uint32 DroppedResLevels = 0;
 	};
 
-	void GetSurfaceStats(const TSparseSpanArray<FLumenPageTableEntry>& PageTable, FSurfaceStats& Stats) const;
+	void GetSurfaceStats(const FLumenCardCullingInfo& CardCullingInfo, const TSparseSpanArray<FLumenPageTableEntry>& PageTable, FSurfaceStats& Stats) const;
 
 	FLumenSurfaceMipMap& GetMipMap(int32 ResLevel)
 	{
@@ -382,8 +399,6 @@ public:
 	{
 		return ELumenCardDilationMode(DilationMode);
 	}
-
-	int32 SetDesiredLockedResLevel(int32 NewLevel);
 
 	FLumenCardOBBf GetLocalOBB() const;
 	FLumenCardOBBd GetWorldOBB() const;
@@ -1091,6 +1106,7 @@ public:
 	bool bReuploadSceneRequest = false;
 
 	TSparseSpanArray<FLumenCard> Cards;
+	TSparseSpanArray<FLumenCardCullingInfo> CardCullingInfos;
 	FUniqueIndexList CardIndicesToUpdateInBuffer;
 	TRefCountPtr<FRDGPooledBuffer> CardBuffer;
 	FRDGAsyncScatterUploadBuffer CardUploadBuffer;

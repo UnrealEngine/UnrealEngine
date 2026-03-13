@@ -812,6 +812,7 @@ FLumenSceneData::~FLumenSceneData()
 	}
 
 	Cards.Reset();
+	CardCullingInfos.Reset();
 	MeshCards.Reset();
 }
 
@@ -990,6 +991,7 @@ void FLumenSceneData::ResetAndConsolidate()
 	Heightfields.Consolidate();
 	MeshCards.Consolidate();
 	Cards.Consolidate();
+	CardCullingInfos.Consolidate();
 	PageTable.Consolidate();
 }
 
@@ -2118,15 +2120,21 @@ void FLumenSceneData::DumpStats(const FDistanceFieldSceneData& DistanceFieldScen
 	int32 NumVisibleCards = 0;
 	FLumenCard::FSurfaceStats SurfaceStats;
 
-	for (const FLumenCard& Card : Cards)
+	for (int32 CardIndex = 0; CardIndex < CardCullingInfos.Num(); ++CardIndex)
 	{
-		++NumCards;
-
-		if (Card.bVisible)
+		if (CardCullingInfos.IsAllocated(CardIndex))
 		{
-			++NumVisibleCards;
+			const FLumenCard& Card = Cards[CardIndex];
+			const FLumenCardCullingInfo& CardCullingInfo = CardCullingInfos[CardIndex];
 
-			Card.GetSurfaceStats(PageTable, SurfaceStats);
+			++NumCards;
+
+			if (CardCullingInfo.bVisible)
+			{
+				++NumVisibleCards;
+
+				Card.GetSurfaceStats(CardCullingInfo, PageTable, SurfaceStats);
+			}
 		}
 	}
 
@@ -2175,9 +2183,10 @@ void FLumenSceneData::DumpStats(const FDistanceFieldSceneData& DistanceFieldScen
 				for (uint32 LocalCardIndex = 0; LocalCardIndex < MeshCardsInstance.NumCards; ++LocalCardIndex)
 				{
 					const FLumenCard& LumenCard = Cards[MeshCardsInstance.FirstCardIndex + LocalCardIndex];
+					const FLumenCardCullingInfo& LumenCardCullingInfo = CardCullingInfos[MeshCardsInstance.FirstCardIndex + LocalCardIndex];
 					if (LumenCard.IsAllocated())
 					{
-						LumenCard.GetSurfaceStats(PageTable, FarFieldSurfaceStats);
+						LumenCard.GetSurfaceStats(LumenCardCullingInfo, PageTable, FarFieldSurfaceStats);
 					}
 				}
 			}
@@ -2230,7 +2239,7 @@ void FLumenSceneData::DumpStats(const FDistanceFieldSceneData& DistanceFieldScen
 
 	UE_LOG(LogRenderer, Log, TEXT("*** CPU Memory ***"));
 	UE_LOG(LogRenderer, Log, TEXT("  Primitive groups allocated memory: %.3fMb"), PrimitiveGroupsAllocatedMemory / (1024.0f * 1024.0f));
-	UE_LOG(LogRenderer, Log, TEXT("  Cards allocated memory: %.3fMb"), Cards.GetAllocatedSize() / (1024.0f * 1024.0f));
+	UE_LOG(LogRenderer, Log, TEXT("  Cards allocated memory: %.3fMb"), (Cards.GetAllocatedSize() + CardCullingInfos.GetAllocatedSize()) / (1024.0f * 1024.0f));
 	UE_LOG(LogRenderer, Log, TEXT("  MeshCards allocated memory: %.3fMb"), MeshCards.GetAllocatedSize() / (1024.0f * 1024.0f));
 
 	UE_LOG(LogRenderer, Log, TEXT("*** GPU Memory ***"));

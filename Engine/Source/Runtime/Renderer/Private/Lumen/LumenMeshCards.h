@@ -57,6 +57,7 @@ public:
 	bool bMostlyTwoSided = false;
 	bool bEmissiveLightSource = false;
 
+	float ResolutionScale = 1.0f;
 	uint32 FirstCardIndex = 0;
 	uint32 NumCards = 0;
 	uint32 CardLookup[Lumen::NumAxisAlignedDirections];

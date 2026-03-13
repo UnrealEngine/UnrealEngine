@@ -152,7 +152,7 @@ public:
 		}
 	}
 
-	static void FillData(const FLumenCard& RESTRICT Card, const FLumenPrimitiveGroup* InPrimitiveGroup, FVector4f* RESTRICT OutData)
+	static void FillData(bool bCardVisible, const FLumenCard& RESTRICT Card, const FLumenPrimitiveGroup* InPrimitiveGroup, FVector4f* RESTRICT OutData)
 	{
 		// Note: layout must match GetLumenCardData in usf
 
@@ -167,7 +167,7 @@ public:
 		Packed0W |= (uint8(ResLevelBias.Y) & 0xFF) << 8;
 		Packed0W |= (uint8(Card.AxisAlignedDirectionIndex) & 0xF) << 16;
 		Packed0W |= (LightingChannelMask & 0xF) << 20;
-		Packed0W |= Card.bVisible && Card.IsAllocated() ? (1 << 24) : 0;
+		Packed0W |= bCardVisible && Card.IsAllocated() ? (1 << 24) : 0;
 		Packed0W |= Card.bHeightfield && Card.IsAllocated() ? (1 << 25) : 0;
 		Packed0W |= Card.bFarField && Card.IsAllocated() ? (1 << 26) : 0;
 
@@ -570,7 +570,9 @@ void Lumen::UpdateCardSceneBuffer(FRDGBuilder& GraphBuilder, FRDGScatterUploadBu
 				{
 					if (Index < LumenSceneData.Cards.Num())
 					{
-						const FLumenCard& Card = LumenSceneData.Cards.IsAllocated(Index) ? LumenSceneData.Cards[Index] : NullCard;
+						const bool bValidCard = LumenSceneData.Cards.IsAllocated(Index);
+						const bool bCardVisible = bValidCard ? LumenSceneData.CardCullingInfos[Index].bVisible : false;
+						const FLumenCard& Card = bValidCard ? LumenSceneData.Cards[Index] : NullCard;
 
 						FLumenPrimitiveGroup* PrimitiveGroup = nullptr;
 						if (Card.MeshCardsIndex >= 0)
@@ -583,7 +585,7 @@ void Lumen::UpdateCardSceneBuffer(FRDGBuilder& GraphBuilder, FRDGScatterUploadBu
 						}
 
 						FVector4f* Data = (FVector4f*)Uploader.Add_GetRef(Index);
-						FLumenCardGPUData::FillData(Card, PrimitiveGroup, Data);
+						FLumenCardGPUData::FillData(bCardVisible, Card, PrimitiveGroup, Data);
 					}
 				}
 
@@ -1025,6 +1027,8 @@ void FLumenSceneData::AddMeshCardsFromBuildData(int32 PrimitiveGroupIndex, const
 		if (NumCards > 0)
 		{
 			const int32 FirstCardIndex = Cards.AddSpan(NumCards);
+			const int32 FirstCardCullingInfoIndex = CardCullingInfos.AddSpan(NumCards);
+			check(FirstCardIndex == FirstCardCullingInfoIndex);
 
 			const int32 MeshCardsIndex = MeshCards.AddSpan(1);
 			PrimitiveGroup.MeshCardsIndex = MeshCardsIndex;
@@ -1058,9 +1062,9 @@ void FLumenSceneData::AddMeshCardsFromBuildData(int32 PrimitiveGroupIndex, const
 				{
 					const int32 CardInsertIndex = FirstCardIndex + LocalCardIndex;
 					FLumenCard& Card = Cards[CardInsertIndex];
+					FLumenCardCullingInfo& CardCullingInfo = CardCullingInfos[CardInsertIndex];
 
 					Card.Initialize(
-						PrimitiveGroup.CardResolutionScale,
 						PrimitiveGroup.CustomId,
 						LocalToWorld,
 						MeshCardsInstance,
@@ -1068,6 +1072,8 @@ void FLumenSceneData::AddMeshCardsFromBuildData(int32 PrimitiveGroupIndex, const
 						LocalCardIndex,
 						MeshCardsIndex,
 						CardIndexInBuildData);
+
+					CardCullingInfo.Initialize(Card);
 
 					CardIndicesToUpdateInBuffer.Add(CardInsertIndex);
 
@@ -1109,6 +1115,7 @@ void FLumenSceneData::RemoveMeshCards(int32 PrimitiveGroupIndex, bool bUpdateCul
 		MeshCardsInstance.ScenePrimitiveIndices.Reset();
 
 		Cards.RemoveSpan(MeshCardsInstance.FirstCardIndex, MeshCardsInstance.NumCards);
+		CardCullingInfos.RemoveSpan(MeshCardsInstance.FirstCardIndex, MeshCardsInstance.NumCards);
 		MeshCards.RemoveSpan(PrimitiveGroup.MeshCardsIndex, 1);
 
 		MeshCardsIndicesToUpdateInBuffer.Add(PrimitiveGroup.MeshCardsIndex);
@@ -1139,8 +1146,10 @@ void FLumenSceneData::UpdateMeshCards(const FMatrix& LocalToWorld, int32 MeshCar
 		{
 			const uint32 CardIndex = MeshCardsInstance.FirstCardIndex + LocalCardIndex;
 			FLumenCard& Card = Cards[CardIndex];
+			FLumenCardCullingInfo& CardCullingInfo = CardCullingInfos[CardIndex];
 
 			Card.SetTransform(LocalToWorld, MeshCardsInstance);
+			CardCullingInfo.SetTransform(Card);
 
 			CardIndicesToUpdateInBuffer.Add(CardIndex);
 		}
@@ -1187,11 +1196,74 @@ void FLumenSceneData::InvalidateSurfaceCache(FRHIGPUMask GPUMask, int32 MeshCard
 void FLumenSceneData::RemoveCardFromAtlas(int32 CardIndex)
 {
 	FLumenCard& Card = Cards[CardIndex];
-	NumDesiredSurfaceCacheTexels += Card.SetDesiredLockedResLevel(0);
+	FLumenCardCullingInfo& CardCullingInfo = CardCullingInfos[CardIndex];
+	NumDesiredSurfaceCacheTexels += CardCullingInfo.SetDesiredLockedResLevel(0, Card);
 	check(NumDesiredSurfaceCacheTexels >= 0);
-	Card.DesiredLockedResLevelOnLastAlloc = 0;
+	CardCullingInfo.DesiredLockedResLevelOnLastAlloc = 0;
 	FreeVirtualSurface(Card, Card.MinAllocatedResLevel, Card.MaxAllocatedResLevel);
 	CardIndicesToUpdateInBuffer.Add(CardIndex);
+}
+
+void FLumenCardCullingInfo::Initialize(const FLumenCard& Card)
+{
+	SetTransform(Card);
+}
+
+void FLumenCardCullingInfo::SetTransform(const FLumenCard& Card)
+{
+	const FLumenCardOBBf& MeshCardsOBB = Card.GetMeshCardsOBB();
+	AxisZIndex = Card.LocalOBBAxisZ / 2;
+	MeshCardsSpaceCenter = MeshCardsOBB.Origin;
+	MeshCardsSpaceExtent = MeshCardsOBB.Extent;
+}
+
+float FLumenCardCullingInfo::GetMaxCardExtent() const
+{
+	switch (AxisZIndex)
+	{
+	case 0u:
+		return FMath::Max(MeshCardsSpaceExtent.Y, MeshCardsSpaceExtent.Z);
+	case 1u:
+		return FMath::Max(MeshCardsSpaceExtent.Z, MeshCardsSpaceExtent.X);
+	case 2u:
+		return FMath::Max(MeshCardsSpaceExtent.X, MeshCardsSpaceExtent.Y);
+	default:
+		checkNoEntry();
+		return 0.0f;
+	}
+}
+
+int32 FLumenCardCullingInfo::SetDesiredLockedResLevel(int32 NewLevel, const FLumenCard& Card)
+{
+	const int32 OldLevel = DesiredLockedResLevel;
+	int32 DesiredTexelsDelta = 0;
+
+	if (OldLevel != NewLevel)
+	{
+		DesiredLockedResLevel = NewLevel;
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		if (OldLevel > 0)
+		{
+			FLumenMipMapDesc MipDesc;
+			Card.GetMipMapDesc(OldLevel, MipDesc);
+
+			const FIntPoint MipSize = MipDesc.SizeInPages * MipDesc.PageResolution;
+			DesiredTexelsDelta -= MipSize.X * MipSize.Y;
+		}
+
+		if (NewLevel > 0)
+		{
+			FLumenMipMapDesc MipDesc;
+			Card.GetMipMapDesc(NewLevel, MipDesc);
+
+			const FIntPoint MipSize = MipDesc.SizeInPages * MipDesc.PageResolution;
+			DesiredTexelsDelta += MipSize.X * MipSize.Y;
+		}
+#endif
+	}
+
+	return DesiredTexelsDelta;
 }
 
 FLumenCard::~FLumenCard()
@@ -1203,7 +1275,6 @@ FLumenCard::~FLumenCard()
 }
 
 void FLumenCard::Initialize(
-	float InResolutionScale,
 	uint32 CustomId,
 	const FMatrix& LocalToWorld,
 	const FLumenMeshCards& InMeshCardsInstance,
@@ -1219,7 +1290,6 @@ void FLumenCard::Initialize(
 	IndexInMeshCards = InIndexInMeshCards;
 	MeshCardsIndex = InMeshCardsIndex;
 	IndexInBuildData = InIndexInBuildData;
-	ResolutionScale = InResolutionScale;
 	AxisAlignedDirectionIndex = CardBuildData.AxisAlignedDirectionIndex;
 	bHeightfield = InMeshCardsInstance.bHeightfield;
 	bFarField = InMeshCardsInstance.bFarField;
@@ -1336,40 +1406,7 @@ void FLumenCard::GetMipMapDesc(int32 ResLevel, FLumenMipMapDesc& Desc) const
 	}
 }
 
-int32 FLumenCard::SetDesiredLockedResLevel(int32 NewLevel)
-{
-	const int32 OldLevel = DesiredLockedResLevel;
-	int32 DesiredTexelsDelta = 0;
-
-	if (OldLevel != NewLevel)
-	{
-		DesiredLockedResLevel = NewLevel;
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		if (OldLevel > 0)
-		{
-			FLumenMipMapDesc MipDesc;
-			GetMipMapDesc(OldLevel, MipDesc);
-
-			const FIntPoint MipSize = MipDesc.SizeInPages * MipDesc.PageResolution;
-			DesiredTexelsDelta -= MipSize.X * MipSize.Y;
-		}
-
-		if (NewLevel > 0)
-		{
-			FLumenMipMapDesc MipDesc;
-			GetMipMapDesc(NewLevel, MipDesc);
-
-			const FIntPoint MipSize = MipDesc.SizeInPages * MipDesc.PageResolution;
-			DesiredTexelsDelta += MipSize.X * MipSize.Y;
-		}
-#endif
-	}
-
-	return DesiredTexelsDelta;
-}
-
-void FLumenCard::GetSurfaceStats(const TSparseSpanArray<FLumenPageTableEntry>& PageTable, FSurfaceStats& Stats) const
+void FLumenCard::GetSurfaceStats(const FLumenCardCullingInfo& CardCullingInfo, const TSparseSpanArray<FLumenPageTableEntry>& PageTable, FSurfaceStats& Stats) const
 {
 	if (IsAllocated())
 	{
@@ -1402,9 +1439,9 @@ void FLumenCard::GetSurfaceStats(const TSparseSpanArray<FLumenPageTableEntry>& P
 			}
 		}
 
-		if (DesiredLockedResLevel > MinAllocatedResLevel)
+		if (CardCullingInfo.DesiredLockedResLevel > MinAllocatedResLevel)
 		{
-			Stats.DroppedResLevels += DesiredLockedResLevel - MinAllocatedResLevel;
+			Stats.DroppedResLevels += CardCullingInfo.DesiredLockedResLevel - MinAllocatedResLevel;
 		}
 	}
 }
@@ -1540,6 +1577,7 @@ void FLumenMeshCards::Initialize(
 	LocalBounds = MeshCardsBuildData.Bounds;
 	bMostlyTwoSided = MeshCardsBuildData.bMostlyTwoSided;
 
+	ResolutionScale = PrimitiveGroup.CardResolutionScale;
 	FirstCardIndex = InFirstCardIndex;
 	NumCards = InNumCards;
 

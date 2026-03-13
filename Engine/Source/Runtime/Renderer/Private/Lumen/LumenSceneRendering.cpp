@@ -685,7 +685,8 @@ struct FLumenSurfaceCacheUpdateMeshCardsTask
 public:
 	FLumenSurfaceCacheUpdateMeshCardsTask(
 		const TSparseSpanArray<FLumenMeshCards>& InLumenMeshCards,
-		TSparseSpanArray<FLumenCard>& InLumenCards,
+		const TSparseSpanArray<FLumenCard>& InLumenCards,
+		TSparseSpanArray<FLumenCardCullingInfo>& InLumenCardCullingInfos,
 		const TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>>& InViewOrigins,
 		bool bInOrthographicCamera,
 		float InSurfaceCacheResolution,
@@ -695,6 +696,7 @@ public:
 		int32 InNumMeshCardsPerPacket)
 		: LumenMeshCards(InLumenMeshCards)
 		, LumenCards(InLumenCards)
+		, LumenCardCullingInfos(InLumenCardCullingInfos)
 		, ViewOrigins(InViewOrigins)
 		, bOrthographicCamera(bInOrthographicCamera)
 		, SurfaceCacheResolution(InSurfaceCacheResolution)
@@ -731,20 +733,28 @@ public:
 
 				const int32 MinCardResolutionForMeshCards = MeshCardsInstance.bEmissiveLightSource ? 1 : MinCardResolution;
 
+				TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>> MeshCardsSpaceViewOrigins;
+				for (const FVector& ViewOrigin : ViewOrigins)
+				{
+					const FVector MeshCardsOrigin = MeshCardsInstance.LocalToWorld.GetOrigin();
+					MeshCardsSpaceViewOrigins.Add(FVector(MeshCardsInstance.WorldToLocalRotation.TransformVector(ViewOrigin - MeshCardsOrigin)));
+				}
+
 				for (uint32 CardIndex = MeshCardsInstance.FirstCardIndex; CardIndex < MeshCardsInstance.FirstCardIndex + MeshCardsInstance.NumCards; ++CardIndex)
 				{
-					FLumenCard& LumenCard = LumenCards[CardIndex];
-					const FLumenCardOBBd& LumenCardWorldOBB = LumenCard.GetWorldOBB();
+					FLumenCardCullingInfo& LumenCardCullingInfo = LumenCardCullingInfos[CardIndex];
 
+					const FVector3f CardBoxMin = LumenCardCullingInfo.MeshCardsSpaceCenter - LumenCardCullingInfo.MeshCardsSpaceExtent;
+					const FVector3f CardBoxMax = LumenCardCullingInfo.MeshCardsSpaceCenter + LumenCardCullingInfo.MeshCardsSpaceExtent;
 					float ViewerDistance = FLT_MAX; // LWC_TODO
 
-					for (const FVector& ViewOrigin : ViewOrigins)
+					for (const FVector& ViewOrigin : MeshCardsSpaceViewOrigins)
 					{
-						ViewerDistance = FMath::Min(ViewerDistance, FMath::Max(FMath::Sqrt(LumenCardWorldOBB.ComputeSquaredDistanceToPoint(ViewOrigin)), 100.0f));
+						ViewerDistance = FMath::Min(ViewerDistance, FMath::Max(FMath::Sqrt(ComputeSquaredDistanceFromBoxToPoint(CardBoxMin, CardBoxMax, ViewOrigin)), 100.0f));
 					}
 
 					// Compute resolution based on its largest extent
-					float MaxExtent = FMath::Max(LumenCardWorldOBB.Extent.X, LumenCardWorldOBB.Extent.Y);
+					float MaxExtent = LumenCardCullingInfo.GetMaxCardExtent();
 					float CardMaxDistance;
 					float MaxProjectedSize;
 
@@ -752,12 +762,12 @@ public:
 					if (MeshCardsInstance.bFarField)
 					{
 						CardMaxDistance = FarFieldCardMaxDistance;
-						MaxProjectedSize = FarFieldCardTexelDensity * MaxExtent * LumenCard.ResolutionScale;
+						MaxProjectedSize = FarFieldCardTexelDensity * MaxExtent * MeshCardsInstance.ResolutionScale;
 					}
 					else
 					{
 						CardMaxDistance = MaxDistanceFromCamera;
-						MaxProjectedSize = FMath::Min(TexelDensityScale * MaxExtent * LumenCard.ResolutionScale / ViewerDistance, GLumenSceneCardMaxTexelDensity * MaxExtent);
+						MaxProjectedSize = FMath::Min(TexelDensityScale * MaxExtent * MeshCardsInstance.ResolutionScale / ViewerDistance, GLumenSceneCardMaxTexelDensity * MaxExtent);
 					}
 
 					if (GLumenSceneCardFixedDebugResolution > 0)
@@ -769,22 +779,22 @@ public:
 					const bool bVisible = ViewerDistance < CardMaxDistance && MaxSnappedRes >= MinCardResolutionForMeshCards;
 					const int32 ResLevel = FMath::FloorLog2(FMath::Max<uint32>(MaxSnappedRes, Lumen::MinCardResolution));
 
-					if (!bVisible && LumenCard.bVisible)
+					if (!bVisible && LumenCardCullingInfo.bVisible)
 					{
 						CardsToHide.Add(CardIndex);
 					}
 					else if (bVisible)
 					{
-						NumDesiredSurfaceCacheTexelsDelta += LumenCard.SetDesiredLockedResLevel(ResLevel);
+						NumDesiredSurfaceCacheTexelsDelta += LumenCardCullingInfo.SetDesiredLockedResLevel(ResLevel, LumenCards[CardIndex]);
 
-						if (ResLevel != LumenCard.DesiredLockedResLevelOnLastAlloc)
+						if (ResLevel != LumenCardCullingInfo.DesiredLockedResLevelOnLastAlloc)
 						{
 							float Distance = ViewerDistance;
 
-							if (LumenCard.bVisible && LumenCard.DesiredLockedResLevelOnLastAlloc != ResLevel)
+							if (LumenCardCullingInfo.bVisible && LumenCardCullingInfo.DesiredLockedResLevelOnLastAlloc != ResLevel)
 							{
 								// Make reallocation less important than capturing new cards
-								const float ResLevelDelta = FMath::Abs((int32)LumenCard.DesiredLockedResLevelOnLastAlloc - ResLevel);
+								const float ResLevelDelta = FMath::Abs((int32)LumenCardCullingInfo.DesiredLockedResLevelOnLastAlloc - ResLevel);
 								Distance += (1.0f - FMath::Clamp((ResLevelDelta + 1.0f) / 3.0f, 0.0f, 1.0f)) * 2500.0f;
 							}
 
@@ -807,8 +817,9 @@ public:
 	}
 
 	const TSparseSpanArray<FLumenMeshCards>& LumenMeshCards;
-	TSparseSpanArray<FLumenCard>& LumenCards;
-	TArray<FVector, TInlineAllocator<2>> ViewOrigins;
+	const TSparseSpanArray<FLumenCard>& LumenCards;
+	TSparseSpanArray<FLumenCardCullingInfo>& LumenCardCullingInfos;
+	TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>> ViewOrigins;
 	bool bOrthographicCamera;
 	float SurfaceCacheResolution;
 	float LumenSceneDetail;
@@ -922,8 +933,9 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 		{
 			// Update low-res locked (always resident) pages
 			FLumenCard& Card = Cards[Request.CardIndex];
+			FLumenCardCullingInfo& CardCullingInfo = CardCullingInfos[Request.CardIndex];
 
-			if (Card.DesiredLockedResLevelOnLastAlloc != Request.ResLevel)
+			check(CardCullingInfo.DesiredLockedResLevelOnLastAlloc != Request.ResLevel);
 			{
 				// Check if we can make this allocation at all
 				bool bCanAlloc = true;
@@ -958,8 +970,8 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 
 				if (bCanAlloc && UpdateStaticMeshes(PrimitiveGroup, LumenCardRenderer))
 				{
-					Card.bVisible = true;
-					Card.DesiredLockedResLevelOnLastAlloc = Request.ResLevel;
+					CardCullingInfo.bVisible = true;
+					CardCullingInfo.DesiredLockedResLevelOnLastAlloc = Request.ResLevel;
 
 					const bool bResampleLastLighting = Card.IsAllocated();
 					const bool bCopyFromSelf = bAllowCardDownsampleFromSelf && Card.IsAllocated() && NewLockedAllocationResLevel <= Card.MinAllocatedResLevel;
@@ -1038,9 +1050,10 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 			// Hi-Res
 			if (Cards.IsAllocated(Request.CardIndex))
 			{
-				FLumenCard& Card = Cards[Request.CardIndex];
+				const FLumenCard& Card = Cards[Request.CardIndex];
+				const FLumenCardCullingInfo& CardCullingInfo = CardCullingInfos[Request.CardIndex];
 
-				if (Card.bVisible && Card.MinAllocatedResLevel >= 0 && Request.ResLevel > Card.MinAllocatedResLevel)
+				if (CardCullingInfo.bVisible && Card.MinAllocatedResLevel >= 0 && Request.ResLevel > Card.MinAllocatedResLevel)
 				{
 					HiResPagesToMap.Add(FVirtualPageIndex(Request.CardIndex, Request.ResLevel, Request.LocalPageIndex));
 				}
@@ -1521,6 +1534,7 @@ void UpdateSurfaceCacheMeshCards(
 		Tasks.Emplace(
 			LumenSceneData.MeshCards,
 			LumenSceneData.Cards,
+			LumenSceneData.CardCullingInfos,
 			LumenSceneCameraOrigins,
 			bOrthographicCamera,
 			LumenSceneData.SurfaceCacheResolution,
@@ -1559,12 +1573,12 @@ void UpdateSurfaceCacheMeshCards(
 
 		for (int32 CardIndex : Task.CardsToHide)
 		{
-			FLumenCard& Card = LumenSceneData.Cards[CardIndex];
+			FLumenCardCullingInfo& CardCullingInfo = LumenSceneData.CardCullingInfos[CardIndex];
 
-			if (Card.bVisible)
+			if (CardCullingInfo.bVisible)
 			{
+				CardCullingInfo.bVisible = false;
 				LumenSceneData.RemoveCardFromAtlas(CardIndex);
-				Card.bVisible = false;
 			}
 		}
 	}
@@ -2231,8 +2245,8 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 				int32 NumNanitePrimitives = 0;
 
 				const FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData.PrimitiveGroups[CardPageRenderData.PrimitiveGroupIndex];
-				const FLumenCard& Card = LumenSceneData.Cards[CardPageRenderData.CardIndex];
-				ensure(Card.bVisible);
+				const FLumenCardCullingInfo& CardCullingInfo = LumenSceneData.CardCullingInfos[CardPageRenderData.CardIndex];
+				ensure(CardCullingInfo.bVisible);
 
 				if (PrimitiveGroup.IsLandscape())
 				{

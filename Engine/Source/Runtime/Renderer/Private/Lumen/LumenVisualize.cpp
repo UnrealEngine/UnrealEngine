@@ -1446,8 +1446,9 @@ void VisualizeCardPlacement(FSceneRenderingBulkObjectAllocator& Allocator, const
 			for (uint32 CardIndex = MeshCardsEntry.FirstCardIndex; CardIndex < MeshCardsEntry.FirstCardIndex + MeshCardsEntry.NumCards; ++CardIndex)
 			{
 				const FLumenCard& Card = LumenSceneData.Cards[CardIndex];
+				const FLumenCardCullingInfo& CardCullingInfo = LumenSceneData.CardCullingInfos[CardIndex];
 
-				bVisible = Card.bVisible;
+				bVisible = CardCullingInfo.bVisible;
 
 				if (GVisualizeLumenCardPlacementIndex >= 0 && int32(Card.IndexInMeshCards) != GVisualizeLumenCardPlacementIndex)
 				{
@@ -1564,8 +1565,9 @@ void VisualizeCardGeneration(FSceneRenderingBulkObjectAllocator& Allocator, cons
 							for (uint32 CardIndex = MeshCardsEntry.FirstCardIndex; CardIndex < MeshCardsEntry.FirstCardIndex + MeshCardsEntry.NumCards; ++CardIndex)
 							{
 								const FLumenCard& Card = LumenSceneData.Cards[CardIndex];
+								const FLumenCardCullingInfo& CardCullingInfo = LumenSceneData.CardCullingInfos[CardIndex];
 
-								if (Card.bVisible
+								if (CardCullingInfo.bVisible
 									&& (int32(Card.IndexInMeshCards) == GVisualizeLumenCardPlacementIndex || GVisualizeLumenCardPlacementIndex < 0)
 									&& (Card.AxisAlignedDirectionIndex == GVisualizeLumenCardPlacementDirection || GVisualizeLumenCardPlacementDirection < 0)
 									&& Card.IndexInBuildData < DebugData.Clusters.Num())
