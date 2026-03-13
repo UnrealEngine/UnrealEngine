@@ -32,7 +32,7 @@ private:
 
 	void RefreshCategoryList();
 
-	void SetUseVerbosityLevelFiltering(bool bEnable) const;
+	void SetUseVerbosityLevelFiltering(bool bEnable);
 
 	bool CanChangeCategoryVerbosity(FName InCategoryName) const;
 	void SetCategoryVerbosity(FName InCategoryName, ELogVerbosity::Type InVerbosity) const;
@@ -50,6 +50,7 @@ private:
 	bool bUsingVerbosityFilterWhenRecording = false;
 	static constexpr int32 SwitcherSlotIndexForWaitingState = 0;
 	static constexpr int32 SwitcherSlotIndexForReadyState = 1;
+	static constexpr int32 SwitcherSlotIndexForNoConnectionState = 2;
 };
 
 } // UE::RewindDebugger

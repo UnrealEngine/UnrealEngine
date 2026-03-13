@@ -158,6 +158,7 @@ TSharedRef<SWidget> SLogCategoryFilter::OnGetMenuContent()
 {
 	// Create switcher widget first since RefreshCategoryList will set the active slot
 	SAssignNew(Switcher, SWidgetSwitcher)
+		// Slot 0: waiting state (throbber while fetching verbosity levels from the remote process)
 		+ SWidgetSwitcher::Slot()
 		[
 			SNew(SHorizontalBox)
@@ -169,6 +170,7 @@ TSharedRef<SWidget> SLogCategoryFilter::OnGetMenuContent()
 				SNew(SCircularThrobber)
 			]
 		]
+		// Slot 1: ready state (verbosity filter checkbox + category list)
 		+ SWidgetSwitcher::Slot()
 		[
 			SNew(SVerticalBox)
@@ -211,6 +213,20 @@ TSharedRef<SWidget> SLogCategoryFilter::OnGetMenuContent()
 					{
 						return bUsingVerbosityFilterWhenRecording;
 					})
+			]
+		]
+		// Slot 2: no-connection state (shown when no remote session is established)
+		+ SWidgetSwitcher::Slot()
+		[
+			SNew(SBox)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(10.0f))
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("NoRemoteSessionConnected", "No remote session connected.\nConnect to a remote session to manage verbosity filters."))
+				.AutoWrapText(true)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 			]
 		];
 
@@ -356,25 +372,22 @@ void SLogCategoryFilter::SyncVerbosityLevels()
 		}
 	};
 
-	// Nothing to sync if the list of known categories is empty
-	if (AllCategories.IsEmpty())
-	{
-		return;
-	}
-
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
-	if (RewindDebugger == nullptr)
-	{
-		return;
-	}
 
 	using namespace UE::TraceBasedDebuggers;
 	const TSharedPtr<FRemoteSessionsManager> RemoteSessionsManager = FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager();
-	const TSharedPtr<FSessionInfo> SessionInfo = RewindDebugger->GetSelectedDebugSessionInfo();
+	const TSharedPtr<FSessionInfo> SessionInfo = RewindDebugger ? RewindDebugger->GetSelectedDebugSessionInfo() : nullptr;
 	if (!SessionInfo.IsValid()
 		|| !RemoteSessionsManager.IsValid())
 	{
-		// Can't send request without a valid sessions managers and an active session
+		// No active remote session — show the no-connection placeholder instead of the controls
+		SwitcherStateIndex = SwitcherSlotIndexForNoConnectionState;
+		return;
+	}
+
+	// Nothing to sync if the list of known categories is empty
+	if (AllCategories.IsEmpty())
+	{
 		return;
 	}
 
@@ -422,11 +435,10 @@ void SLogCategoryFilter::SyncVerbosityLevels()
 
 					ensureMsgf(false, TEXT("The response message should contain the verbosity levels for all our current known categories."));
 				}
-				DebuggerData->bPendingRefresh = false;
 				bUsingVerbosityFilterWhenRecording = DebuggerData->bUsingVerbosityFilterWhenRecording;
 			}
 
-			// We can now display the categories
+			// We can now display the refreshed categories
 			if (Switcher)
 			{
 				Switcher->SetActiveWidgetIndex(SwitcherSlotIndexForReadyState);
@@ -438,7 +450,7 @@ void SLogCategoryFilter::SyncVerbosityLevels()
 #endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
-void SLogCategoryFilter::SetUseVerbosityLevelFiltering(const bool bEnable) const
+void SLogCategoryFilter::SetUseVerbosityLevelFiltering(const bool bEnable)
 {
 #if WITH_TRACE_BASED_DEBUGGERS
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
@@ -471,6 +483,22 @@ void SLogCategoryFilter::SetUseVerbosityLevelFiltering(const bool bEnable) const
 	{
 		Switcher->SetActiveWidgetIndex(SwitcherSlotIndexForWaitingState);
 	}
+
+	// Register callback when the response is received
+	DebuggerData->OnDataUpdated.BindSPLambda(this, [this]()
+		{
+			// Update our local flag from the updated session data
+			if (FVLogExtensionSessionData* DebuggerData = GetVLogExtensionData())
+			{
+				bUsingVerbosityFilterWhenRecording = DebuggerData->bUsingVerbosityFilterWhenRecording;
+			}
+
+			// We can now display the refreshed state
+			if (Switcher)
+			{
+				Switcher->SetActiveWidgetIndex(SwitcherSlotIndexForReadyState);
+			}
+		});
 
 	// Send command to enable/disable the filtering
 	RemoteSessionsManager->SendCommand(SessionInfo->Address, FVerbosityFilteringStateChangeCommandMessage{ .bEnableFiltering = bEnable });
