@@ -86,10 +86,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "GizmoEdMode",
-			"Enabled": true
-		},
-		{
 			"Name": "ModelingToolsEditorMode",
 			"Enabled": true
 		},
