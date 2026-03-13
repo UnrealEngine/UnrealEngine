@@ -3,7 +3,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Microsoft.Win32.SafeHandles;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace EpicGames.Core.Tests
@@ -169,6 +171,60 @@ namespace EpicGames.Core.Tests
 			StringAssert.Contains(msg, "locked.txt", StringComparison.Ordinal);
 			StringAssert.Contains(msg, "Processes with open handles", StringComparison.Ordinal);
 			StringAssert.Contains(msg, $"{Environment.ProcessId}: ", StringComparison.Ordinal);
+		}
+
+		[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+		static extern SafeFileHandle CreateFileW(string lpFileName, uint dwDesiredAccess, uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
+
+		static SafeFileHandle HoldDirectoryHandle(string path)
+		{
+			SafeFileHandle handle = CreateFileW(path, 0x80000000 /* GENERIC_READ */, 0x01 /* FILE_SHARE_READ */, IntPtr.Zero, 3 /* OPEN_EXISTING */, 0x02000000 /* FILE_FLAG_BACKUP_SEMANTICS */, IntPtr.Zero);
+			Assert.IsFalse(handle.IsInvalid, $"Failed to open directory handle on {path}");
+			return handle;
+		}
+
+		static void AssertDiagnosticInfo(string message)
+		{
+			Assert.IsTrue(
+				message.Contains("Directory is empty but could not be removed", StringComparison.Ordinal)
+				|| message.Contains("Processes with open handles", StringComparison.Ordinal)
+				|| message.Contains("Failed to gather lock diagnostics", StringComparison.Ordinal),
+				$"Expected diagnostic info in message but got: {message}");
+		}
+
+		[TestMethod]
+		public void ForceDeleteDirectory_ReadOnlySubdirectory_Deleted()
+		{
+			string subDir = Path.Join(_tempDir.FullName, "Parent");
+			string childDir = Path.Join(subDir, "ReadOnlyChild");
+			Directory.CreateDirectory(childDir);
+			File.SetAttributes(childDir, File.GetAttributes(childDir) | FileAttributes.ReadOnly);
+
+			FileUtils.ForceDeleteDirectory(subDir);
+			Assert.IsFalse(Directory.Exists(subDir));
+		}
+
+		[TestMethod]
+		public void ForceDeleteDirectory_ReadOnlyDirectory_Deleted()
+		{
+			string subDir = Path.Join(_tempDir.FullName, "ReadOnlyDir");
+			Directory.CreateDirectory(subDir);
+			File.SetAttributes(subDir, File.GetAttributes(subDir) | FileAttributes.ReadOnly);
+
+			FileUtils.ForceDeleteDirectory(subDir);
+			Assert.IsFalse(Directory.Exists(subDir));
+		}
+
+		[TestMethod]
+		public void ForceDeleteDirectory_OpenDirectoryHandle_ThrowsWithDiagnostics()
+		{
+			string subDir = Path.Join(_tempDir.FullName, "HandleDir");
+			Directory.CreateDirectory(subDir);
+
+			using SafeFileHandle _ = HoldDirectoryHandle(subDir);
+
+			WrappedFileOrDirectoryException ex = Assert.ThrowsExactly<WrappedFileOrDirectoryException>(() => FileUtils.ForceDeleteDirectory(subDir));
+			AssertDiagnosticInfo(ex.Message);
 		}
 
 		[TestMethod]

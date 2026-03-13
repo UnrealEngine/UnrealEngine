@@ -213,9 +213,9 @@ namespace EpicGames.Core
 				{
 					lockInfoList = GetFileLockInfoWin32(fileName);
 				}
-				catch
+				catch (Exception ex)
 				{
-					lockInfoList = null;
+					return $"Failed to query file lock info: {ex.Message}";
 				}
 
 				if (lockInfoList != null && lockInfoList.Count > 0)
@@ -646,6 +646,7 @@ namespace EpicGames.Core
 		const int ERROR_PATH_NOT_FOUND = 3;
 		const int ERROR_ACCESS_DENIED = 5;
 		const int ERROR_SHARING_VIOLATION = 32;
+		const int ERROR_DIR_NOT_EMPTY = 145;
 #pragma warning restore IDE1006 // Naming Styles
 
 		[SupportedOSPlatform("windows")]
@@ -675,6 +676,10 @@ namespace EpicGames.Core
 						{
 							if (findData.cFileName != "." && findData.cFileName != "..")
 							{
+								if ((findData.dwFileAttributes & FILE_ATTRIBUTE_READONLY) != 0)
+								{
+									SetFileAttributesW(fullName, (uint)(findData.dwFileAttributes & ~FILE_ATTRIBUTE_READONLY));
+								}
 								ForceDeleteLongDirectoryWin32(fullName);
 							}
 						}
@@ -705,6 +710,13 @@ namespace EpicGames.Core
 		{
 			ForceDeleteLongDirectoryContentsWin32(dirName);
 
+			// Clear read-only on the directory itself before attempting removal
+			int attrs = GetFileAttributesW(dirName);
+			if (attrs != -1 && (attrs & FILE_ATTRIBUTE_READONLY) != 0)
+			{
+				SetFileAttributesW(dirName, (uint)(attrs & ~FILE_ATTRIBUTE_READONLY));
+			}
+
 			if (!RemoveDirectory(dirName))
 			{
 				int errorCode = Marshal.GetLastWin32Error();
@@ -713,7 +725,7 @@ namespace EpicGames.Core
 					Win32Exception ex = new(errorCode);
 					StringBuilder message = new($"Unable to delete {dirName} - {ex.Message}");
 
-					if (errorCode == ERROR_ACCESS_DENIED)
+					if (errorCode is ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION or ERROR_DIR_NOT_EMPTY)
 					{
 						string? lockInfo = GetDirectoryLockInfo(dirName);
 						if (lockInfo != null)
@@ -831,9 +843,9 @@ namespace EpicGames.Core
 
 				return message.Length > 0 ? message.ToString() : null;
 			}
-			catch
+			catch (Exception ex)
 			{
-				return null;
+				return $"Failed to gather lock diagnostics: {ex.Message}";
 			}
 		}
 
