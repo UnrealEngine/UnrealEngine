@@ -857,7 +857,8 @@ bool FMinimalBoundShaderStateInput::AllowSkipUnloadedShaders() const
 
 void FGraphicsMinimalPipelineStateInitializer::SetupBoundShaderState(FRHIVertexDeclaration* VertexDeclaration, const FMeshProcessorShaders& Shaders)
 {
-	BoundShaderState = FMinimalBoundShaderStateInput();
+	BoundShaderState.~FMinimalBoundShaderStateInput();
+	new (&BoundShaderState) FMinimalBoundShaderStateInput();
 	BoundShaderState.VertexDeclarationRHI = VertexDeclaration;
 
 	checkf(Shaders.VertexShader.IsValid(), TEXT("Can't render without a vertex shader"));
@@ -2229,8 +2230,7 @@ void SetupGBufferRenderTargetInfo(const FSceneTexturesConfig& SceneTexturesConfi
 
 FGraphicsMinimalPipelineStateInitializer PSOCollectorStats::GetShadersOnlyInitializer(const FGraphicsMinimalPipelineStateInitializer& Initializer)
 {
-	FGraphicsMinimalPipelineStateInitializer ShadersOnlyInitializer;
-	ShadersOnlyInitializer.BoundShaderState = Initializer.BoundShaderState;
+	FGraphicsMinimalPipelineStateInitializer ShadersOnlyInitializer(Initializer);
 	ShadersOnlyInitializer.BoundShaderState.VertexDeclarationRHI = nullptr;
 	ShadersOnlyInitializer.ComputeStatePrecachePSOHash();
 
