@@ -403,18 +403,20 @@ int wmain(int argc, wchar_t* argv[])
 
 		wchar_t buf[32];
 		int read = ReadTestFile(buf, 32*2, L"SpecialFile1");
-		if (read == -1)
-			return -1;
+		if (read != 2)
+			return LogError(L"Expected to read two bytes but got %i", read);
 		buf[read*2] = 0;
 
 		int readIndex = _wtoi(buf);
 		if (callIndex != readIndex)
-			return LogError(L"callIndex different from readIndex");
+			return LogError(L"ReadTestFile callIndex (%i) different from readIndex (%i)", callIndex, readIndex);
 		return 0;
 	}
 	else if (wcsncmp(argv[1], L"-write=", 7) == 0)
 	{
 		int callIndex = _wtoi(argv[1] + 7);
+		if (callIndex > 9)
+			return LogError(L"CallIndex too large (%i)", callIndex);
 		wchar_t buf[32];
 		buf[0] = wchar_t('1' + callIndex);
 		return WriteTestFile(buf, 2, L"SpecialFile1");
@@ -422,16 +424,18 @@ int wmain(int argc, wchar_t* argv[])
 	else if (wcsncmp(argv[1], L"-readwrite=", 11) == 0)
 	{
 		int callIndex = _wtoi(argv[1] + 11);
+		if (callIndex > 9)
+			return LogError(L"CallIndex too large (%i)", callIndex);
 
 		wchar_t buf[32];
 		int read = ReadTestFile(buf, 32*2, L"SpecialFile1");
-		if (read == -1)
-			return -1;
+		if (read != 2)
+			return LogError(L"Expected to read two bytes but got %i", read);
 		buf[read*2] = 0;
 
 		int readIndex = _wtoi(buf);
 		if (callIndex != readIndex)
-			return LogError(L"callIndex different from readIndex");
+			return LogError(L"ReadWriteTestFile callIndex (%i) different from readIndex (%i)", callIndex, readIndex);
 
 		buf[0] = wchar_t('1' + readIndex);
 		return WriteTestFile(buf, 2, L"SpecialFile1");

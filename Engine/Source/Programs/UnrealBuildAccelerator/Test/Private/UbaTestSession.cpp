@@ -178,7 +178,7 @@ namespace uba
 		if (serverShouldListen)
 		{
 			if (!server.StartListen(tcpBackend, port))
-				return false;
+				return logger.Error(TC("Failed to start listen"));
 			if (!client.Connect(tcpBackend, TC("127.0.0.1"), port))
 				return logger.Error(TC("Failed to connect"));
 			if (!client.Connect(tcpBackend, TC("127.0.0.1"), port))
@@ -190,14 +190,14 @@ namespace uba
 				return logger.Error(TC("Failed to listen"));
 			if (!server.AddClient(tcpBackend, TC("127.0.0.1"), port))
 				return logger.Error(TC("Failed to connect"));
-			while (server.HasConnectInProgress())
+			while (!client.IsConnected())
 				Sleep(1);
 		}
 		auto disconnectGuard = MakeGuard([&]() { tcpBackend.StopListen(); client.Disconnect(); server.RemoveDisconnectedConnections(); });
 
 		Config config;
 		if (!client.FetchConfig(config))
-			return false;
+			return logger.Error(TC("Failed to fetch config"));
 
 		StringBuffer<MaxPath> rootDir;
 		rootDir.Append(testRootDir).Append(TCV("UbaClient")).AppendValue(port);
@@ -206,7 +206,7 @@ namespace uba
 		if (!deleteAll)
 			toDelete.Append(PathSeparator).Append(TCV("sessions"));
 		if (!DeleteAllFiles(logger, toDelete.data))
-			return false;
+			return logger.Error(TC("Failed to delete all files"));
 
 		StorageClientCreateInfo storageClientInfo(client, rootDir.data);
 		storageClientInfo.Apply(config);

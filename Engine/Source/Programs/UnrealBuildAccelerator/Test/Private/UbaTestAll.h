@@ -170,9 +170,13 @@ namespace uba
 		if (argc > 1)
 			filter = argv[1];
 
+		u32 loopCount = 1;
 		//UBA_TEST(TestStress) // This can not be submitted.. it depends on CoordinatorHorde and credentials
 		//UBA_TEST(TestStdOutRemote) // This can not be submitted.. depends on a running UbaAgent
-		UBA_TESTS
+		for (u32 i=0; i!=loopCount; ++i)
+		{
+			UBA_TESTS
+		}
 
 		logger.Info(TC("Tests finished successfully!"));
 
