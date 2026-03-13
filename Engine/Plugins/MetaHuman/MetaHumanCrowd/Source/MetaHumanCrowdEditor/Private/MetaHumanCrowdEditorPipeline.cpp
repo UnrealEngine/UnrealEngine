@@ -11,8 +11,10 @@
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterGeneratedAssets.h"
 #include "MetaHumanCollection.h"
+#include "MetaHumanCrowdEditorPipelineLocals.h"
 #include "MetaHumanCrowdPipeline.h"
 #include "MetaHumanItemEditorPipeline.h"
+#include "MetaHumanStructHost.h"
 
 #include "Engine/SkeletalMesh.h"
 
@@ -23,11 +25,14 @@ UMetaHumanCrowdEditorPipeline::UMetaHumanCrowdEditorPipeline()
 
 void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const
 {
-	TSharedRef<FMetaHumanCollectionBuiltData> BuiltData = MakeShared<FMetaHumanCollectionBuiltData>();
-
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdOutfitFitTarget> OutfitFitTargets;
-	TMap<TSoftObjectPtr<UMetaHumanCharacter>, TObjectPtr<USkeletalMesh>> HeadMeshes;
+
+	// Make BuiltData visible to GC, in case there's a GC during the build (some items force a GC)
+	TStrongObjectPtr<UMetaHumanStructHost> BuiltDataHost = TStrongObjectPtr(NewObject<UMetaHumanStructHost>());
+	FMetaHumanCollectionBuiltData* BuiltData = &BuiltDataHost->Struct.InitializeAs<FMetaHumanCollectionBuiltData>();
+
+	TStrongObjectPtr<UMetaHumanStructHost> LocalsHost = TStrongObjectPtr(NewObject<UMetaHumanStructHost>());
+	FMetaHumanCrowdEditorPipelineLocals& Locals = LocalsHost->Struct.InitializeAs<FMetaHumanCrowdEditorPipelineLocals>();
 
 	for (const FMetaHumanCharacterPaletteItem& Item : Params.Collection->GetItems())
 	{
@@ -87,7 +92,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				{
 					if (HeadOutput->HeadMesh)
 					{
-						HeadMeshes.Add(CastChecked<UMetaHumanCharacter>(PrincipalAsset), HeadOutput->HeadMesh);
+						Locals.HeadMeshes.Add(CastChecked<UMetaHumanCharacter>(PrincipalAsset), HeadOutput->HeadMesh);
 					}
 				}
 			}
@@ -143,7 +148,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 						.MergedHeadAndBodyMesh = GeneratedAssets.MergedHeadAndBodyMesh
 					};
 
-					OutfitFitTargets.Add(ItemKey, FitTarget);
+					Locals.OutfitFitTargets.Add(ItemKey, FitTarget);
 				}
 			}
 		}
@@ -193,7 +198,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 			FInstancedStruct ItemBuildInput;
 			FMetaHumanCrowdOutfitBuildInput& OutfitBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdOutfitBuildInput>();
-			OutfitBuildInput.FitTargets = OutfitFitTargets;
+			OutfitBuildInput.FitTargets = Locals.OutfitFitTargets;
 
 			FMetaHumanPaletteBuiltData ItemBuiltData;
 
@@ -236,7 +241,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			FInstancedStruct ItemBuildInput;
 			FMetaHumanCrowdGroomBuildInput& GroomBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdGroomBuildInput>();
 			// For now we build every groom for every head. In future we may be more selective.
-			GroomBuildInput.BindingMeshes = HeadMeshes;
+			GroomBuildInput.BindingMeshes = Locals.HeadMeshes;
 
 			FMetaHumanPaletteBuiltData ItemBuiltData;
 			
@@ -255,7 +260,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		}
 	}
 
-	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Succeeded, BuiltData);
+	TSharedRef<FMetaHumanCollectionBuiltData> BuildDataShared = MakeShared<FMetaHumanCollectionBuiltData>();
+	*BuildDataShared = MoveTemp(*BuiltData);
+	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Succeeded, BuildDataShared);
 }
 
 bool UMetaHumanCrowdEditorPipeline::CanBuild() const

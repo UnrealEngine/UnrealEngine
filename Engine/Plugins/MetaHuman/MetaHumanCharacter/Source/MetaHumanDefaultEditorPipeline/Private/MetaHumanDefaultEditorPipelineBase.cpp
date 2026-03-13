@@ -18,6 +18,7 @@
 #include "MetaHumanDefaultEditorPipelineLog.h"
 #include "MetaHumanDefaultPipelineBase.h"
 #include "MetaHumanGeometryRemoval.h"
+#include "MetaHumanStructHost.h"
 #include "MetaHumanWardrobeItem.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"

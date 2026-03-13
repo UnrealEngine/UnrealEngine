@@ -636,14 +636,3 @@ private:
 
 	bool ConfirmUpdateCommonAssetsForBP(TNotNull<const UObject*> InGeneratedBP, const FString& InAssetPath) const;
 };
-
-// A simple wrapper to allow an FInstancedStruct to be visible to the Garbage Collector
-UCLASS()
-class UMetaHumanStructHost : public UObject
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY()
-	FInstancedStruct Struct;
-};
