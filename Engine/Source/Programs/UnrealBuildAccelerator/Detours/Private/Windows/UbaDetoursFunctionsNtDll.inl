@@ -1735,6 +1735,25 @@ NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUT
 	return status;
 }
 
+NTSTATUS NTAPI Detoured_NtWriteFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length, PLARGE_INTEGER ByteOffset, PULONG Key)
+{
+	DETOURED_CALL(NtReadFile);
+	UBA_ASSERT(!isListDirectoryHandle(FileHandle));
+	if (!isDetouredHandle(FileHandle))
+		return True_NtWriteFile(FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
+	auto& dh = asDetouredHandle(FileHandle);
+	UBA_ASSERT(dh.type == HandleType_File);
+	auto& fo = *dh.fileObject;
+	fo.wasUsed = true;
+	FileInfo& fi = *fo.fileInfo;
+	UBA_ASSERT(!fi.isFileMap && !fi.memoryFile);
+	HANDLE trueHandle = dh.trueHandle;
+	UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+	NTSTATUS res = True_NtWriteFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
+	DEBUG_LOG_TRUE(L"NtWriteFile", L"%llu (%ls) -> %s", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+	return res;
+}
+
 NTSTATUS NTAPI Detoured_NtFsControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, ULONG FsControlCode, PVOID InputBuffer, ULONG InputBufferLength, PVOID OutputBuffer, ULONG OutputBufferLength)
 {
 	DETOURED_CALL(NtFsControlFile);
@@ -2198,25 +2217,6 @@ NTSTATUS NTAPI Detoured_NtFlushBuffersFileEx(HANDLE FileHandle, ULONG Flags, PVO
 	DETOURED_CALL(NtFlushBuffersFileEx);
 	UBA_ASSERT(!isDetouredHandle(FileHandle));
 	return True_NtFlushBuffersFileEx(FileHandle, Flags, Parameters, ParametersSize, IoStatusBlock);
-}
-
-NTSTATUS NTAPI Detoured_NtWriteFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length, PLARGE_INTEGER ByteOffset, PULONG Key)
-{
-	DETOURED_CALL(NtReadFile);
-	UBA_ASSERT(!isListDirectoryHandle(FileHandle));
-	if (!isDetouredHandle(FileHandle))
-		return True_NtWriteFile(FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
-	auto& dh = asDetouredHandle(FileHandle);
-	UBA_ASSERT(dh.type == HandleType_File);
-	auto& fo = *dh.fileObject;
-	fo.wasUsed = true;
-	FileInfo& fi = *fo.fileInfo;
-	UBA_ASSERT(!fi.isFileMap && !fi.memoryFile);
-	HANDLE trueHandle = dh.trueHandle;
-	UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
-	NTSTATUS res = True_NtWriteFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
-	DEBUG_LOG_TRUE(L"NtWriteFile", L"%llu (%ls) -> %s", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
-	return res;
 }
 
 NTSTATUS NTAPI Detoured_NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus)

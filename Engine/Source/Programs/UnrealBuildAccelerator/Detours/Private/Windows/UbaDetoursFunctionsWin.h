@@ -142,6 +142,7 @@
 	DETOURED_FUNCTION(NtCreateFile) \
 	DETOURED_FUNCTION(NtOpenFile) \
 	DETOURED_FUNCTION(NtReadFile) \
+	DETOURED_FUNCTION(NtWriteFile) \
 	DETOURED_FUNCTION(NtFsControlFile) \
 	DETOURED_FUNCTION(NtCopyFileChunk) \
 	DETOURED_FUNCTION(NtQueryVolumeInformationFile) \
@@ -364,7 +365,6 @@
 	DETOURED_FUNCTION(RtlDosPathNameToNtPathName_U_WithStatus) \
 	DETOURED_FUNCTION(NtCreateIoCompletion) \
 	DETOURED_FUNCTION(NtFlushBuffersFileEx) \
-	DETOURED_FUNCTION(NtWriteFile) \
 	DETOURED_FUNCTION(NtTerminateProcess) \
 	DETOURED_FUNCTION(NtAlpcCreatePort) \
 	DETOURED_FUNCTION(NtAlpcConnectPort) \
