@@ -6,6 +6,7 @@
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 
 class UChaosMoverBackendComponent;
+class UChaosMoverSubsystem;
 
 namespace UE::ChaosMover
 {
@@ -41,13 +42,22 @@ namespace UE::ChaosMover
 	class FAsyncCallback : public Chaos::TSimCallbackObject<
 		FAsyncCallbackInput,
 		FAsyncCallbackOutput,
+		Chaos::ESimCallbackOptions::InjectInputsExternal |
+		Chaos::ESimCallbackOptions::ProcessInputsInternal |
 		Chaos::ESimCallbackOptions::Presimulate |
 		Chaos::ESimCallbackOptions::ContactModification |
 		Chaos::ESimCallbackOptions::PostSolve |
 		Chaos::ESimCallbackOptions::Rewind>
 	{
+	public:
+		void SetSubsystem(UChaosMoverSubsystem* InSubsystem)
+		{
+			Subsystem = InSubsystem;
+		}
+
 	protected:
-		virtual void ProcessInputs_Internal(int32 PhysicsStep) override;
+		virtual void OnInjectInputs_External(int32 PhysicsStep, int32 NumSteps) override;
+		virtual void OnProcessInputs_Internal(int32 PhysicsStep) override;
 		virtual void OnPreSimulate_Internal() override;
 		virtual void OnContactModification_Internal(Chaos::FCollisionContactModifier& Modifier) override;
 		virtual void OnPostSolve_Internal() override;
@@ -59,7 +69,9 @@ namespace UE::ChaosMover
 		const TArray<int32, TInlineAllocator<64>>* DetermineResimulatedBackendIndices(const TArray<TWeakObjectPtr<UChaosMoverBackendComponent>>& InBackends);
 
 		// Array of resimulated backend indices. This array is used only in the resim case.
-		// During a resim frame, it is reset and filled in ProcessInputs_Internal and reused in subsequent callbacks on that same frame, such as OnPreSimulate_Internal
+		// During a resim frame, it is reset and filled in OnProcessInputs_Internal and reused in subsequent callbacks on that same frame, such as OnPreSimulate_Internal
 		TArray<int32, TInlineAllocator<64>> ResimulatedBackendIndices;
+
+		UChaosMoverSubsystem* Subsystem = nullptr;
 	};
 }

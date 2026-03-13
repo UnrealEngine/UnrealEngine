@@ -8,13 +8,41 @@
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
+#include "ChaosMoverSubsystem.h"
 #include "PBDRigidsSolver.h"
 
 namespace UE::ChaosMover
 {
-	void FAsyncCallback::ProcessInputs_Internal(int32 PhysicsStep)
+	void FAsyncCallback::OnInjectInputs_External(int32 PhysicsStep, int32 NumSteps)
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(ChaosMover_AsyncCallback_ProcessInputs_Internal);
+		QUICK_SCOPE_CYCLE_COUNTER(ChaosMover_AsyncCallback_OnInjectInputs_External);
+
+		if (Subsystem)
+		{
+			TArray<TWeakObjectPtr<UChaosMoverBackendComponent>>& Backends = Subsystem->ValidateAndGetBackends();
+			const FMoverTimeStep& TimeStep = Subsystem->GetMoverTimeStep();
+			const int32 NetPhysicsTickOffset = Subsystem->GetNetworkPhysicsTickOffset();
+
+			UE::ChaosMover::FAsyncCallbackInput* AsyncInput = GetProducerInputData_External();
+			AsyncInput->Reset();
+			AsyncInput->InputData.SetNum(Backends.Num());
+			AsyncInput->PhysicsSolver = static_cast<Chaos::FPhysicsSolver*>(GetSolver());
+			AsyncInput->NetworkPhysicsTickOffset = NetPhysicsTickOffset;
+			for (int Idx = 0; Idx < Backends.Num(); ++Idx)
+			{
+				TWeakObjectPtr<UChaosMoverBackendComponent>& Backend = Backends[Idx];
+				AsyncInput->Backends.Add(Backend);
+				if (Backend.Get())
+				{
+					Backend->ProduceInputData(PhysicsStep, NumSteps, TimeStep, AsyncInput->InputData[Idx]);
+				}
+			}
+		}
+	}
+
+	void FAsyncCallback::OnProcessInputs_Internal(int32 PhysicsStep)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(ChaosMover_AsyncCallback_OnProcessInputs_Internal);
 
 		const FAsyncCallbackInput* AsyncInput = GetConsumerInput_Internal();
 
