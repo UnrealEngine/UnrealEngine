@@ -133,6 +133,9 @@ namespace UE::AIAssistant
 		// Reset the conversation state.
 		void ResetConversationState();
 
+		// Resets load/conversation state without tearing down the WebApi.
+		void ResetPageState();
+
 		// Whether the assistant application has been loaded.
 		bool IsLoaded() const;
 

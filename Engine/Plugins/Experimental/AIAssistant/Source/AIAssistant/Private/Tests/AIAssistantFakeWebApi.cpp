@@ -78,6 +78,14 @@ namespace UE::AIAssistant
 		FWebJavaScriptResultDelegateAccessor::CallHandleResult(
 			*WebJavaScriptResultDelegate, ExecutedAsyncFunction.HandlerId,
 			ResultJson, bResultJsonIsError);
+		// Remove the completed entry so it no longer appears in FindExecutedAsyncFunctions.
+		// This ensures repeated calls to TestExpectAsyncFunctionCallAndComplete on the same
+		// function name (e.g. across multiple page loads) each find exactly one match.
+		ExecutedAsyncFunctions.RemoveAll(
+			[&ExecutedAsyncFunction](const FExecutedAsyncFunction& Other)
+			{
+				return Other.HandlerId == ExecutedAsyncFunction.HandlerId;
+			});
 	}
 
 	void FFakeWebApi::InvokeCallback(

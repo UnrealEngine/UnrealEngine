@@ -623,6 +623,30 @@ namespace UE::AIAssistant
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestAgentEnvironmentRestoredAfterReload,
+		"AI.Assistant.WebApplication.AgentEnvironmentRestoredAfterReload",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestAgentEnvironmentRestoredAfterReload::RunTest(
+		const FString& UnusedParameters)
+	{
+		FWebApplicationWithTracker WebApplicationWithTracker(*this);
+		auto WebApplication = WebApplicationWithTracker.WebApplication;
+
+		// Initial load. Environment should be configured.
+		if (!WebApplicationWithTracker.EnsureInitialized()) return false;
+
+		// Simulate the navigation triggered by sign-in.
+		WebApplication->OnBeforeNavigation(
+			WebApplicationWithTracker.Config.MainUrl, CreateWebNavigationRequestForLink());
+
+		// The page reloads after sign-in completes.
+		if (!WebApplicationWithTracker.EnsureInitialized()) return false;
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestOnPageLoadError,
 		"AI.Assistant.WebApplication.OnPageLoadError",
 		AIAssistantTest::Flags);

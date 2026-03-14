@@ -101,8 +101,9 @@ namespace UE::AIAssistant
 	{
 		(void)Url;
 		(void)Request;
-		bApplicationAvailable = false;
-		bPageLoaded = false;
+		UE::TUniqueLock StateLock(StateMutex);
+		ResetPageState();
+		LoadState = ELoadState::NotLoaded;
 	}
 
 	void FWebApplication::OnPageLoadComplete()
@@ -583,17 +584,23 @@ namespace UE::AIAssistant
 		OnPendingFileDecisionHandle.Reset();
 	}
 
-	void FWebApplication::ResetState(const TOptional<ELoadState>&& NewLoadState)
+	void FWebApplication::ResetPageState()
 	{
 		UE::TUniqueLock StateLock(StateMutex);
 		ResetConversationState();
-		OnToolsetRegisteredCallbackHandle.Reset();
 		ProcessedMessageIds.Empty();
-		MaybeWebApi.Reset();
 		bAgentEnvironmentIsUefn.Reset();
 		ConversationReadyExecutor.Reset();
 		bPageLoaded = false;
 		bApplicationAvailable = false;
+	}
+
+	void FWebApplication::ResetState(const TOptional<ELoadState>&& NewLoadState)
+	{
+		UE::TUniqueLock StateLock(StateMutex);
+		ResetPageState();
+		OnToolsetRegisteredCallbackHandle.Reset();
+		MaybeWebApi.Reset();
 		if (NewLoadState.IsSet()) LoadState = NewLoadState.GetValue();
 	}
 
