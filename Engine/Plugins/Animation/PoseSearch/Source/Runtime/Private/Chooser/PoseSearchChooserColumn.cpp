@@ -1127,15 +1127,8 @@ void FPoseSearchColumn::AddToDetails(FInstancedPropertyBag& PropertyBag, int32 C
 	}
 
 	FPoseSearchColumnRowReflection RowReflection;
-	RowReflection.bDisableReselection = RowValue.Data.bDisableReselection;
-	RowReflection.MirrorOption = RowValue.Data.MirrorOption;
-	RowReflection.bUseSingleSample = RowValue.Data.bUseSingleSample;
-	RowReflection.bUseGridForSampling = RowValue.Data.bUseGridForSampling;
-	RowReflection.NumberOfHorizontalSamples = RowValue.Data.NumberOfHorizontalSamples;
-	RowReflection.NumberOfVerticalSamples = RowValue.Data.NumberOfVerticalSamples;
-	RowReflection.BlendParamX = RowValue.Data.BlendParamX;
-	RowReflection.BlendParamY = RowValue.Data.BlendParamY;
-	RowReflection.Database = RowValue.Database;
+	static_cast<FPoseSearchColumnRow&>(RowReflection) = RowValue;
+	RowReflection.RootChooser = Chooser->GetRootChooser();
 
 	ensure(!RowReflection.Database || RowReflection.Database->GetOuter() == Chooser->GetRootChooser());
 
@@ -1156,34 +1149,18 @@ void FPoseSearchColumn::SetFromDetails(FInstancedPropertyBag& PropertyBag, int32
 	if (FStructView* StructView = Result.TryGetValue())
 	{
 		const FPoseSearchColumnRowReflection& RowReflection = StructView->Get<FPoseSearchColumnRowReflection>();
+		const FPoseSearchColumnRow& RowReflectionBase = static_cast<const FPoseSearchColumnRow&>(RowReflection);
 		FPoseSearchColumnRow& RowValue = EditRowValue(RowIndex);
 
-		ensure(!RowReflection.Database || RowReflection.Database->GetOuter() == Chooser->GetRootChooser());
+		ensure(!RowReflectionBase.Database || RowReflectionBase.Database->GetOuter() == Chooser->GetRootChooser());
 
 		UObject* AnimAsset = GetReferencedObject(GetChooser(), RowIndex);
-		if (RowValue.Data.AnimAsset != AnimAsset ||
-			RowValue.Data.bDisableReselection != RowReflection.bDisableReselection ||
-			RowValue.Data.MirrorOption != RowReflection.MirrorOption ||
-			RowValue.Data.bUseSingleSample != RowReflection.bUseSingleSample ||
-			RowValue.Data.bUseGridForSampling != RowReflection.bUseGridForSampling ||
-			RowValue.Data.NumberOfHorizontalSamples != RowReflection.NumberOfHorizontalSamples ||
-			RowValue.Data.NumberOfVerticalSamples != RowReflection.NumberOfVerticalSamples ||
-			RowValue.Data.BlendParamX != RowReflection.BlendParamX ||
-			RowValue.Data.BlendParamY != RowReflection.BlendParamY ||
-			RowValue.Database != RowReflection.Database)
+		if (RowValue != RowReflectionBase)
 		{
 			Chooser->Modify();
 
+			RowValue = RowReflectionBase;
 			RowValue.Data.AnimAsset = GetReferencedObject(GetChooser(), RowIndex);
-			RowValue.Data.bDisableReselection = RowReflection.bDisableReselection;
-			RowValue.Data.MirrorOption = RowReflection.MirrorOption;
-			RowValue.Data.bUseSingleSample = RowReflection.bUseSingleSample;
-			RowValue.Data.bUseGridForSampling = RowReflection.bUseGridForSampling;
-			RowValue.Data.NumberOfHorizontalSamples = RowReflection.NumberOfHorizontalSamples;
-			RowValue.Data.NumberOfVerticalSamples = RowReflection.NumberOfVerticalSamples;
-			RowValue.Data.BlendParamX = RowReflection.BlendParamX;
-			RowValue.Data.BlendParamY = RowReflection.BlendParamY;
-			RowValue.Database = RowReflection.Database;
 
 			FMapping(Chooser->GetRootChooser()).ApplyMappingToAllColumns();
 			Chooser->PostEditChange();

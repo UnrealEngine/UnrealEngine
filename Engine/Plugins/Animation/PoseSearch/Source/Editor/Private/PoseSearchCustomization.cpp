@@ -4,6 +4,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
 #include "AssetRegistry/AssetData.h"
+#include "Chooser.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -14,6 +15,7 @@
 #include "IDetailsView.h"
 #include "IPropertyUtilities.h"
 #include "ObjectEditorUtils.h"
+#include "PoseSearch/Chooser/PoseSearchChooserColumn.h"
 #include "PoseSearch/MultiAnimAsset.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PropertyCustomizationHelpers.h"
@@ -24,12 +26,126 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+
 #define LOCTEXT_NAMESPACE "PoseSearchCustomization"
+
+//////////////////////////////////////////////////////////////////////////
+// FPoseSearchColumnRowReflectionCustomization
+
+void FPoseSearchColumnRowReflectionCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
+{
+	HeaderRow.NameContent()
+	[
+		InStructPropertyHandle->CreatePropertyNameWidget()
+	];
+}
+
+void FPoseSearchColumnRowReflectionCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
+{
+	TSharedPtr<IPropertyHandle> DataHandle = InStructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FPoseSearchColumnRow, Data));
+	TSharedPtr<IPropertyHandle> DatabaseHandle = InStructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FPoseSearchColumnRow, Database));
+	TSharedPtr<IPropertyHandle> RootChooserHandle = InStructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FPoseSearchColumnRowReflection, RootChooser));
+
+	if (DataHandle.IsValid())
+	{
+		StructBuilder.AddProperty(DataHandle.ToSharedRef());
+	}
+
+	// Custom Database row: combobox restricted to UPoseSearchDatabase instances
+	// found in RootChooser->NestedObjects, matching the column-widget behaviour.
+	if (DatabaseHandle.IsValid())
+	{
+		StructBuilder.AddProperty(DatabaseHandle.ToSharedRef()).CustomWidget()
+			.NameContent()
+			[
+				DatabaseHandle->CreatePropertyNameWidget()
+			]
+			.ValueContent()
+			[
+				SNew(SComboButton)
+				.ContentPadding(FMargin(2.f, 0.f))
+				.ButtonContent()
+				[
+					SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.Text_Lambda([DatabaseHandle]()
+					{
+						UObject* DatabaseObj = nullptr;
+						const FPropertyAccess::Result Result = DatabaseHandle->GetValue(DatabaseObj);
+						if (Result == FPropertyAccess::MultipleValues)
+						{
+							return LOCTEXT("MultipleValuesText", "Multiple Values");
+						}
+
+						if (Result == FPropertyAccess::Success)
+						{
+							if (const UPoseSearchDatabase* Database = Cast<UPoseSearchDatabase>(DatabaseObj))
+							{
+								return FText::FromName(Database->GetFName());
+							}
+						}
+
+						return LOCTEXT("None", "None");
+					})
+				]
+				.OnGetMenuContent_Lambda([DatabaseHandle, RootChooserHandle]()
+				{
+					FMenuBuilder MenuBuilder(true, nullptr);
+					MenuBuilder.BeginSection(NAME_None, LOCTEXT("DatabaseSelection", "Database"));
+
+					// "None" entry to clear the selection
+					MenuBuilder.AddMenuEntry(
+						LOCTEXT("None", "None"),
+						LOCTEXT("NoneDatabase_Tooltip", "Remove the database assignment for this row"),
+						FSlateIcon(),
+						FUIAction(FExecuteAction::CreateLambda([DatabaseHandle]()
+						{
+							const FScopedTransaction Transaction(LOCTEXT("ClearDatabase", "Clear Database"));
+							DatabaseHandle->SetValue((UObject*)nullptr);
+						}))
+					);
+
+					// One entry per UPoseSearchDatabase in RootChooser->NestedObjects
+					if (RootChooserHandle.IsValid())
+					{
+						UObject* ChooserObj = nullptr;
+						if (RootChooserHandle->GetValue(ChooserObj) == FPropertyAccess::Success)
+						{
+							if (const UChooserTable* RootChooser = Cast<UChooserTable>(ChooserObj))
+							{
+								for (UObject* NestedObject : RootChooser->NestedObjects)
+								{
+									if (UPoseSearchDatabase* Database = Cast<UPoseSearchDatabase>(NestedObject))
+									{
+										MenuBuilder.AddMenuEntry(
+											FText::FromName(Database->GetFName()),
+											FText::GetEmpty(),
+											FSlateIcon(),
+											FUIAction(FExecuteAction::CreateLambda([DatabaseHandle, Database]()
+											{
+												const FScopedTransaction Transaction(LOCTEXT("SetDatabase", "Set Database"));
+												DatabaseHandle->SetValue(Database);
+											}))
+										);
+									}
+								}
+							}
+						}
+					}
+
+					MenuBuilder.EndSection();
+					return MenuBuilder.MakeWidget();
+				})
+			];
+	}
+}
 
 void FPoseSearchDatabaseAnimationAssetCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {

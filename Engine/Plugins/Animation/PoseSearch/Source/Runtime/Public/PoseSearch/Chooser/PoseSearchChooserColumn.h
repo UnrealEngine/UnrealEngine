@@ -94,51 +94,26 @@ struct FPoseSearchColumnRow
 
 	UPROPERTY(EditAnywhere, Category = "Data")
 	TObjectPtr<UPoseSearchDatabase> Database;
+
+	friend bool operator==(const FPoseSearchColumnRow& A, const FPoseSearchColumnRow& B)
+	{
+		return A.Data == B.Data && A.Database == B.Database;
+	}
+};
+template<> struct TStructOpsTypeTraits<FPoseSearchColumnRow> : public TStructOpsTypeTraitsBase2<FPoseSearchColumnRow>
+{
+	enum { WithIdenticalViaEquality = true };
 };
 
 USTRUCT(Experimental)
-struct FPoseSearchColumnRowReflection
+struct FPoseSearchColumnRowReflection : public FPoseSearchColumnRow
 {
 	GENERATED_BODY()
 
 #if WITH_EDITORONLY_DATA
-	// if bDisableReselection is true, poses from the same asset cannot be reselected. Useful to avoid jumping on frames on the same looping animations
+
 	UPROPERTY(EditAnywhere, Category = "Data")
-	bool bDisableReselection = false;
-
-	// This allows users to set if this animation is original only (no mirrored data), original and mirrored, or only the mirrored version of this animation.
-	// It requires the mirror table to be set up in the database Schema.
-	UPROPERTY(EditAnywhere, Category = "Data")
-	EPoseSearchMirrorOption MirrorOption = EPoseSearchMirrorOption::UnmirroredOnly;
-
-	// If true this BlendSpace will output a single segment in the database.
-	UPROPERTY(EditAnywhere, Category = "Data")
-	bool bUseSingleSample = false;
-
-	// When turned on, this will use the set grid samples of the blend space asset for sampling. This will override the Number of Horizontal/Vertical Samples.
-	UPROPERTY(EditAnywhere, Category = "Data", meta = (EditCondition = "!bUseSingleSample", EditConditionHides))
-	bool bUseGridForSampling = false;
-
-	// Sets the number of horizontal samples in the blend space to pull the animation data coverage from. The larger the samples the more the data, but also the more memory and performance it takes.
-	UPROPERTY(EditAnywhere, Category = "Data", meta = (EditCondition = "!bUseSingleSample && !bUseGridForSampling", EditConditionHides, ClampMin = "1", UIMin = "1", UIMax = "25"))
-	int32 NumberOfHorizontalSamples = 9;
-	
-	// Sets the number of vertical samples in the blend space to pull the animation data coverage from.The larger the samples the more the data, but also the more memory and performance it takes.
-	UPROPERTY(EditAnywhere, Category = "Data", meta = (EditCondition = "!bUseSingleSample && !bUseGridForSampling", EditConditionHides, ClampMin = "1", UIMin = "1", UIMax = "25"))
-	int32 NumberOfVerticalSamples = 2;
-
-	// BlendParams used to sample this BlendSpace
-	UPROPERTY(EditAnywhere, Category = "Data", meta = (EditCondition = "bUseSingleSample", EditConditionHides))
-	float BlendParamX = 0.f;
-
-	// BlendParams used to sample this BlendSpace
-	UPROPERTY(EditAnywhere, Category = "Data", meta = (EditCondition = "bUseSingleSample", EditConditionHides))
-	float BlendParamY = 0.f;
-
-	// @todo: make it EditAnywhere, but populate the asset list filter to look only for the 
-	//		  databases owned by the FPoseSearchColumn root chooser table owner
-	UPROPERTY(VisibleAnywhere, Category = "Data")
-	TObjectPtr<UPoseSearchDatabase> Database;
+	TObjectPtr<UChooserTable> RootChooser;
 
 #endif // WITH_EDITORONLY_DATA
 };
