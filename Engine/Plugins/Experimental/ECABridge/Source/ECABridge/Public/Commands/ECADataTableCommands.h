@@ -11,7 +11,7 @@ class FECACommand_GetDataTableSchema : public IECACommand
 {
 public:
 	virtual FString GetName() const override { return TEXT("get_datatable_schema"); }
-	virtual FString GetDescription() const override { return TEXT("Get the row structure (schema) of a DataTable, including all column names and types"); }
+	virtual FString GetDescription() const override { return TEXT("Get the schema of a DataTable as a default-initialized row. Shows all fields with default values in the same format as get_datatable_rows. Result is in default_row string field."); }
 	virtual FString GetCategory() const override { return TEXT("DataTable"); }
 	
 	virtual TArray<FECACommandParam> GetParameters() const override
@@ -31,7 +31,7 @@ class FECACommand_GetDataTableRows : public IECACommand
 {
 public:
 	virtual FString GetName() const override { return TEXT("get_datatable_rows"); }
-	virtual FString GetDescription() const override { return TEXT("Get rows from a DataTable. Returns all rows or specific rows by name. Each row includes all column values."); }
+	virtual FString GetDescription() const override { return TEXT("Get rows from a DataTable. Returns all rows or specific rows by name. Result is in json_export string field."); }
 	virtual FString GetCategory() const override { return TEXT("DataTable"); }
 	
 	virtual TArray<FECACommandParam> GetParameters() const override
