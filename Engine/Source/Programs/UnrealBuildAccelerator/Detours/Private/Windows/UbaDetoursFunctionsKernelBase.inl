@@ -600,19 +600,6 @@ BOOL Detoured_GetQueuedCompletionStatusEx(HANDLE CompletionPort, LPOVERLAPPED_EN
 	return res;
 }
 
-DWORD Detoured_GetSecurityInfo(HANDLE handle, SE_OBJECT_TYPE ObjectType, SECURITY_INFORMATION SecurityInfo, PSID* ppsidOwner, PSID* ppsidGroup, PACL* ppDacl, PACL* ppSacl, PSECURITY_DESCRIPTOR* ppSecurityDescriptor)
-{
-	DETOURED_CALL(GetSecurityInfo);
-	if (isDetouredHandle(handle))
-	{
-		handle = asDetouredHandle(handle).trueHandle;
-		UBA_ASSERTF(handle != INVALID_HANDLE_VALUE, L"GetSecurityInfo");
-	}
-
-	DEBUG_LOG_TRUE(L"GetSecurityInfo", L"");
-	return True_GetSecurityInfo(handle, ObjectType, SecurityInfo, ppsidOwner, ppsidGroup, ppDacl, ppSacl, ppSecurityDescriptor);
-}
-
 BOOL Detoured_PathSearchAndQualifyW(LPCWSTR pszPath, LPWSTR pszBuf, UINT cchBuf)
 {
 	FixPath2(pszPath, TStrlen(pszPath), g_virtualWorkingDir.data, g_virtualWorkingDir.count, pszBuf, cchBuf, nullptr);
@@ -737,35 +724,6 @@ BOOL Detoured_SetFileTime(HANDLE hFile, const FILETIME* lpCreationTime, const FI
 	}
 	DEBUG_LOG_TRUE(L"SetFileTime", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
 	return True_SetFileTime(trueHandle, lpCreationTime, lpLastAccessTime, lpLastWriteTime);
-}
-
-BOOL Detoured_GetFileTime(HANDLE hFile, LPFILETIME lpCreationTime, LPFILETIME lpLastAccessTime, LPFILETIME lpLastWriteTime)
-{
-	DETOURED_CALL(GetFileTime);
-	HANDLE trueHandle = hFile;
-	if (isDetouredHandle(hFile))
-	{
-		DetouredHandle& dh = asDetouredHandle(hFile);
-		u32 entryOffset = dh.dirTableOffset;
-		if (entryOffset != ~u32(0))
-		{
-			DirectoryTable::EntryInformation entryInfo;
-			g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
-			if (lpLastWriteTime)
-				*(u64*)lpLastWriteTime = entryInfo.lastWrite;
-			if (lpCreationTime)
-				*(u64*)lpCreationTime = entryInfo.lastWrite;
-			if (lpLastAccessTime)
-				*(u64*)lpLastAccessTime = entryInfo.lastWrite;
-			//UBA_ASSERT(!lpLastAccessTime);
-			DEBUG_LOG_DETOURED(L"GetFileTime", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-			return TRUE;
-		}
-		trueHandle = asDetouredHandle(hFile).trueHandle;
-		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
-	}
-	DEBUG_LOG_TRUE(L"GetFileTime", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	return True_GetFileTime(trueHandle, lpCreationTime, lpLastAccessTime, lpLastWriteTime);
 }
 
 DWORD Detoured_GetFileType(HANDLE hFile)
@@ -3741,6 +3699,13 @@ DWORD Detoured_GetFileSizeEx(HANDLE hFile, PLARGE_INTEGER lpFileSize)
 	return True_GetFileSizeEx(hFile, lpFileSize); // Calls NtQueryInformationFile
 }
 
+BOOL Detoured_GetFileTime(HANDLE hFile, LPFILETIME lpCreationTime, LPFILETIME lpLastAccessTime, LPFILETIME lpLastWriteTime)
+{
+	DETOURED_CALL(GetFileTime);
+	DEBUG_LOG_TRUE(L"GetFileTime", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
+	return True_GetFileTime(trueHandle, lpCreationTime, lpLastAccessTime, lpLastWriteTime);
+}
+
 DWORD Detoured_SetFilePointer(HANDLE hFile, LONG lDistanceToMove, PLONG lpDistanceToMoveHigh, DWORD dwMoveMethod)
 {
 	DETOURED_CALL(SetFilePointer);
@@ -4114,6 +4079,19 @@ BOOL Detoured_RemoveDirectoryA(LPCSTR lpPathName)
 	return res;
 }
 /*
+DWORD Detoured_GetSecurityInfo(HANDLE handle, SE_OBJECT_TYPE ObjectType, SECURITY_INFORMATION SecurityInfo, PSID* ppsidOwner, PSID* ppsidGroup, PACL* ppDacl, PACL* ppSacl, PSECURITY_DESCRIPTOR* ppSecurityDescriptor)
+{
+	DETOURED_CALL(GetSecurityInfo);
+	if (isDetouredHandle(handle))
+	{
+		handle = asDetouredHandle(handle).trueHandle;
+		UBA_ASSERTF(handle != INVALID_HANDLE_VALUE, L"GetSecurityInfo");
+	}
+
+	DEBUG_LOG_TRUE(L"GetSecurityInfo", L"");
+	return True_GetSecurityInfo(handle, ObjectType, SecurityInfo, ppsidOwner, ppsidGroup, ppDacl, ppSacl, ppSecurityDescriptor);
+}
+
 BOOL Detoured_DecryptFileW(LPCWSTR lpFileName, DWORD dwReserved)
 {
 	DETOURED_CALL(DecryptFileW);
