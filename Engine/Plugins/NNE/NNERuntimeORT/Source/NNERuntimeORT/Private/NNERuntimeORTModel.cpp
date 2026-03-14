@@ -11,6 +11,7 @@
 #include "NNERuntimeORTSettings.h"
 #include "NNERuntimeORTUtils.h"
 #include "RenderGraphUtils.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "Serialization/MemoryReader.h"
 
 #if PLATFORM_WINDOWS

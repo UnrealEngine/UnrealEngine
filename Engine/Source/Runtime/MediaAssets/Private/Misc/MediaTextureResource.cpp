@@ -26,6 +26,7 @@
 #include "RHIUtilities.h"
 #include "GenerateMips.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "Async/Async.h"
 
 

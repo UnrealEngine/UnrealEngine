@@ -16,6 +16,7 @@ SkeletalMeshUpdate.cpp: Helpers to stream in and out skeletal mesh LODs.
 #include "Streaming/RenderAssetUpdate.inl"
 #include "RHIResourceReplace.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 extern int32 GStreamingMaxReferenceChecks;
 

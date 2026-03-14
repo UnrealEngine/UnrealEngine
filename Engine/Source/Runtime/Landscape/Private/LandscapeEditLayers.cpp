@@ -47,6 +47,7 @@ LandscapeEditLayers.cpp: Landscape editing layers mode
 #include "ContentStreaming.h"
 #include "Templates/TypeHash.h"
 #include "RHIResourceUtils.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"

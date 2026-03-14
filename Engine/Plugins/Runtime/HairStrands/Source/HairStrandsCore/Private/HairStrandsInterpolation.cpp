@@ -30,6 +30,7 @@
 #include "ShaderPrintParameters.h"
 #include "HairStrandsClusterCulling.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 static float GHairRaytracingRadiusScale = 0;
 static FAutoConsoleVariableRef CVarHairRaytracingRadiusScale(TEXT("r.HairStrands.RaytracingRadiusScale"), GHairRaytracingRadiusScale, TEXT("Override the per instance scale factor for raytracing hair strands geometry (0: disabled, >0:enabled)"));

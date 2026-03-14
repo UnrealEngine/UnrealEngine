@@ -31,6 +31,7 @@
 #include "RenderGraphUtils.h"
 #include "TextureResource.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Canvas)
 

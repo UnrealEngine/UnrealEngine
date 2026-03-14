@@ -7,6 +7,7 @@
 #include "NNEModelData.h"
 #include "NNERuntimeGPU.h"
 #include "PathTracingDenoiser.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RenderGraphBuilder.h"
 #include "RHICommandList.h"
 #include "RHIResources.h"

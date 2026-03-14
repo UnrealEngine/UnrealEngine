@@ -18,6 +18,7 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 #if WITH_EDITOR
 #include "Components/SceneCaptureComponent2D.h"

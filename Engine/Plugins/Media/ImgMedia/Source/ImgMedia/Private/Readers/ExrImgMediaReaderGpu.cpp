@@ -26,6 +26,7 @@
 #include "ShaderParameterUtils.h"
 #include "TextureResource.h"
 #include "ScreenPass.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 
 DECLARE_GPU_STAT_NAMED(ExrImgMediaReaderGpu, TEXT("ExrImgGpu"));

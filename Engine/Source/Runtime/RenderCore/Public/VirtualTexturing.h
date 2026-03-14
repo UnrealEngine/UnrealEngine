@@ -17,6 +17,7 @@
 #include "Templates/RefCounting.h"
 #include "Templates/TypeHash.h"
 #include "UObject/NameTypes.h"
+#include "VirtualTexturingFwd.h"
 
 class FRDGBuilder;
 class FRHICommandListBase;
@@ -198,7 +199,7 @@ struct FVTProducerDescription
 	EVTProducerPriority Priority;
 };
 
-typedef void (FVTProducerDestroyedFunction)(const FVirtualTextureProducerHandle& InHandle, void* Baton);
+
 
 /** 
  * A Finalizer is an object that does the final work of filling the physical textures. 

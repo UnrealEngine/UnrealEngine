@@ -15,6 +15,7 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "SceneView.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DECLARE_STATS_GROUP(TEXT("NiagaraStateless"), STATGROUP_NiagaraStateless, STATCAT_NiagaraStateless);
 

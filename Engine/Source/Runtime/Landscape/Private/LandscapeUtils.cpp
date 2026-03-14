@@ -11,6 +11,7 @@
 #include "Algo/Transform.h"
 #include "RenderGraphBuilder.h"
 #include "TextureResource.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "ShaderCore.h"
 #include "ShaderCompilerCore.h"
 

@@ -9,6 +9,7 @@
 #include "ScreenPass.h"
 #include "PostProcess/PostProcessAA.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DECLARE_GPU_STAT_NAMED(FCompositeCoreFXAA, TEXT("CompositeCore.FXAA"));
 DECLARE_GPU_STAT_NAMED(FCompositeCoreDisplayTransform, TEXT("CompositeCore.DisplayTransform"));

@@ -14,6 +14,7 @@
 #include "Math/PackedVector.h"
 #include "RHISurfaceDataConversion.h"
 #include "CommonRenderResources.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 static uint32 D3D12RT_ComputeBytesPerPixel(DXGI_FORMAT Format)
 {

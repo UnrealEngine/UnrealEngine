@@ -15,6 +15,7 @@
 #include "SceneTexturesConfig.h"
 #include "SimpleMeshDrawCommandPass.h"
 #include "SceneRendererInterface.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DEFINE_LOG_CATEGORY(LogRenderTrace);
 

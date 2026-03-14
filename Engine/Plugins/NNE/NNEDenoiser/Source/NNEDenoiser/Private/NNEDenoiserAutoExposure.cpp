@@ -5,6 +5,7 @@
 #include "NNEDenoiserShadersAutoExposureCS.h"
 #include "NNEDenoiserUtils.h"
 #include "RenderGraphBuilder.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DECLARE_GPU_STAT_NAMED(FAutoExposure, TEXT("AutoExposure"));
 DECLARE_GPU_STAT_NAMED(FAutoExposureDownsample, TEXT("AutoExposure.Downsample"));

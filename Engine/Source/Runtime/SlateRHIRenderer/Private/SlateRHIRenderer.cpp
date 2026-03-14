@@ -56,6 +56,7 @@
 #include "VT/VirtualTextureFeedbackResource.h"
 #include "Engine/RendererSettings.h"
 #include "Slate/SlateViewportProvider.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 #if WITH_EDITORONLY_DATA
 #include "ShaderCompiler.h"

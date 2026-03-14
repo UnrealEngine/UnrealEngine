@@ -26,6 +26,7 @@
 #include "SceneView.h"
 #include "TextureResource.h"
 #include "VisualLogger/VisualLogger.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 extern TAutoConsoleVariable<float> CVarLandscapeBatchedMergeVisualLogOffsetIncrement;
 extern TAutoConsoleVariable<int32> CVarLandscapeBatchedMergeClearBeforeEachWriteToScratch;

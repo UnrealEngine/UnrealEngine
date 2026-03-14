@@ -30,6 +30,7 @@
 #include "Rendering/RenderCommandPipes.h"
 #include "Stats/ThreadIdleStats.h"
 #include "SkeletalMeshUpdater.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 #if !UE_SERVER
 #include "IMediaModule.h"

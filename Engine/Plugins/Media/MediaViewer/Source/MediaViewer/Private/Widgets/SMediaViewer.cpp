@@ -27,6 +27,7 @@
 #include "MediaViewerUtils.h"
 #include "Misc/MessageDialog.h"
 #include "PackageTools.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "Sidebar/ISidebarDrawerContent.h"
 #include "Sidebar/SSidebar.h"
 #include "Sidebar/SSidebarContainer.h"

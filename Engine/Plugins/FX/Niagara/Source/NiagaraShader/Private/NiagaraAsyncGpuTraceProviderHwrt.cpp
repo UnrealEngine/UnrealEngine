@@ -15,6 +15,7 @@
 #include "RayTracingMeshDrawCommands.h"
 #include "NiagaraSettings.h"
 #include "PipelineStateCache.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "ShaderParameterMacros.h"
 #include "ShaderParameterStruct.h"
 #include "Templates/Function.h"

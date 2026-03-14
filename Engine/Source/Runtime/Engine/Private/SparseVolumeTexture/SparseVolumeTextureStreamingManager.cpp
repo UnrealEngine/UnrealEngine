@@ -14,6 +14,7 @@
 #include "SparseVolumeTextureStreamingInstance.h"
 #include "GlobalRenderResources.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 #if WITH_EDITORONLY_DATA
 #include "DerivedDataCache.h"

@@ -3,6 +3,7 @@
 #include "NNEDenoiserTransferFunctionOidn.h"
 #include "NNEDenoiserShadersTransferFunctionOidnCS.h"
 #include "Algo/Transform.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DECLARE_GPU_STAT_NAMED(FNNEDenoiserTransferFunctionOidn, TEXT("NNEDenoiser.TransferFunctionOidn"));
 

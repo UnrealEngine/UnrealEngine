@@ -28,6 +28,7 @@
 #include "PipelineStateCache.h"
 #include "ColorManagement/ColorManagementDefines.h"
 #include "ColorManagement/ColorSpace.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 REGISTER_TYPEID(FVideoContextRHI);
 REGISTER_TYPEID(FVideoResourceRHI);

@@ -20,6 +20,7 @@
 #include "LandscapeAsyncTextureReadback.h"
 #include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 #include "PSOPrecacheSettings.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 #if WITH_EDITOR
 #include "Misc/FileHelper.h"

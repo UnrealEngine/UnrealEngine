@@ -233,6 +233,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 
 #include "GeneralProjectSettings.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/CoreSettings.h"
 #include "IEyeTrackerModule.h"

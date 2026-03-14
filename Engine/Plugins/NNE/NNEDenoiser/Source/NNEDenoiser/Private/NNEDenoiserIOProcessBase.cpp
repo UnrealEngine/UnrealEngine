@@ -9,6 +9,7 @@
 #include "NNEDenoiserTransferFunction.h"
 #include "NNEDenoiserUtils.h"
 #include "RHIStaticStates.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DECLARE_GPU_STAT_NAMED(FNNEDenoiserReadInput, TEXT("NNEDenoiser.ReadInput"));
 DECLARE_GPU_STAT_NAMED(FNNEDenoiserWriteOutput, TEXT("NNEDenoiser.WriteOutput"));

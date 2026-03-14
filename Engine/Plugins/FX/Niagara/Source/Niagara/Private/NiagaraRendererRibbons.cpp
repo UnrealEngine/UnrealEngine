@@ -15,6 +15,7 @@
 #include "NiagaraStats.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraComponent.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RayTracingInstance.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"

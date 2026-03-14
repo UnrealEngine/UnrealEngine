@@ -28,6 +28,7 @@
 #include "NiagaraStats.h"
 #include "NiagaraSystemGpuComputeProxy.h"
 #include "NiagaraWorldManager.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "PipelineStateCache.h"
 #include "RHI.h"
 #include "SceneInterface.h"

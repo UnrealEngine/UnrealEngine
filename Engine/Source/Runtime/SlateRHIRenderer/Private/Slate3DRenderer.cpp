@@ -10,6 +10,7 @@
 #include "Types/SlateVector2.h"
 #include "RenderGraphUtils.h"
 #include "SlatePostProcessor.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DECLARE_GPU_STAT_NAMED(Slate3D, TEXT("Slate 3D"));
 

@@ -6,6 +6,7 @@
 #include "RenderUtils.h"
 #include "Stats/StatsTrace.h"
 #include "VirtualTextureChunkManager.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DECLARE_MEMORY_STAT_POOL(TEXT("Total GPU Upload Memory"), STAT_TotalGPUUploadSize, STATGROUP_VirtualTextureMemory, FPlatformMemory::MCR_GPU);
 DECLARE_MEMORY_STAT(TEXT("Total CPU Upload Memory"), STAT_TotalCPUUploadSize, STATGROUP_VirtualTextureMemory);

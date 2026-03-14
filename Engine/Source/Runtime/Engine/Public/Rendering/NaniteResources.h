@@ -18,6 +18,7 @@
 #include "VertexFactory.h"
 #include "Matrix3x4.h"
 #include "SkeletalMeshTypes.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 /** Whether Nanite::FSceneProxy should store data and enable codepaths needed for debug rendering. */
 #if PLATFORM_WINDOWS

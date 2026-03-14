@@ -15,6 +15,7 @@
 #include "RenderCounters.h"
 #include "RenderingThread.h"
 #include "RendererInterface.h"
+#include "VirtualTexturing.h"
 
 void UpdateShaderDevelopmentMode();
 

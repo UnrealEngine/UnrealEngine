@@ -9,6 +9,7 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraShaderParticleID.h"
 #include "NiagaraShared.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DECLARE_CYCLE_STAT(TEXT("InitRenderData"), STAT_InitRenderData, STATGROUP_Niagara);
 

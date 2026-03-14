@@ -15,6 +15,7 @@
 #include "UnrealClient.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialShared.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DECLARE_GPU_STAT_NAMED(CanvasDrawTriangles, TEXT("CanvasDrawTriangles"));
 
