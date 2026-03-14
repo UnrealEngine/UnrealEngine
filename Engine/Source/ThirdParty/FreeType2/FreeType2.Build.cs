@@ -61,9 +61,6 @@ public class FreeType2 : ModuleRules
 
 		PublicSystemIncludePaths.Add(FreeType2IncPath);
 
-		// We add the FreeType2 attribution to be staged 
-		RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", "NOTICES.txt"), Path.Combine(EngineDirectory, "Source", "ThirdParty", "Licenses", "NOTICES.txt"), StagedFileType.NonUFS);
-
 		string LibPath;
 
 		// FreeType needs these to deal with bitmap fonts
