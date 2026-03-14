@@ -38,6 +38,8 @@
 #include "OutputLogModule.h"
 #include "OutputLogSettings.h"
 #include "StudioTelemetry.h"
+#include "ZenBuildUtils.h"
+#include "BuildStorageToolIPC.h"
 #include "String/ParseTokens.h"
 
 
@@ -424,6 +426,25 @@ class FBuildStorageToolApp
 		return MenuBuilder.MakeWidget();
 	}
 
+	void OnIPCMessageReceived(const UE::BuildStorageTool::IMessage& Message)
+	{
+		using namespace UE::BuildStorageTool;
+
+		if (Message.GetMessageType() == FUrlMessage::MessageType)
+		{
+			const FUrlMessage& UrlMessage = static_cast<const FUrlMessage&>(Message);
+			UE::Zen::Build::FBuildReference BuildReference;
+			if (TryParseBuildReferenceFromUrl(UrlMessage.Url, BuildReference))
+			{
+				BuildSelection->ActOnBuildArtifact(
+					UrlMessage.Action == EUrlAction::HighlightAndDownload ?
+						SBuildSelection::EBuildArtifactAction::HighlightAndDownload :
+						SBuildSelection::EBuildArtifactAction::Highlight,
+					BuildReference);
+			}
+		}
+	}
+
 public:
 	FBuildStorageToolApp(FSlateApplication& InSlate, const FBuildStorageToolParameters& InToolParameters)
 		: Slate(InSlate), ToolParameters(InToolParameters)
@@ -431,10 +452,13 @@ public:
 		ZenServiceInstanceManager = MakeShared<UE::Zen::FServiceInstanceManager>();
 		BuildServiceInstanceManager = MakeShared<UE::Zen::Build::FServiceInstanceManager>();
 		InstallMessageDialogOverride();
+		MessageListenServer.OnMessageReceived.AddRaw(this, &FBuildStorageToolApp::OnIPCMessageReceived);
+		MessageListenServer.Start();
 	}
 
 	virtual ~FBuildStorageToolApp()
 	{
+		MessageListenServer.ShutdownJoin();
 		RemoveMessageDialogOverride();
 	}
 
@@ -484,7 +508,7 @@ public:
 					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Fill)
 					[
-						SNew(SBuildSelection)
+						SAssignNew(BuildSelection, SBuildSelection)
 						.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
 						.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
 						.PreBuildTransfer_Lambda([this]
@@ -551,6 +575,31 @@ public:
 			];
 
 		Slate.AddWindow(Window.ToSharedRef(), true);
+
+		// If the tool was launched with a Url argument, attempt to download or highlight that artifact
+		FString Url;
+		if (FParse::Value(FCommandLine::Get(), TEXT("-DownloadBuild"), Url))
+		{
+			UE::Zen::Build::FBuildReference BuildReference;
+			if (UE::Zen::Build::TryParseBuildReferenceFromUrl(Url, BuildReference))
+			{
+				BuildSelection->ActOnBuildArtifact(
+					SBuildSelection::EBuildArtifactAction::HighlightAndDownload,
+					BuildReference,
+					false);
+			}
+		}
+		else if (FParse::Value(FCommandLine::Get(), TEXT("-GoToBuild"), Url))
+		{
+			UE::Zen::Build::FBuildReference BuildReference;
+			if (UE::Zen::Build::TryParseBuildReferenceFromUrl(Url, BuildReference))
+			{
+				BuildSelection->ActOnBuildArtifact(
+					SBuildSelection::EBuildArtifactAction::Highlight,
+					BuildReference,
+					false);
+			}
+		}
 
 		// Setting focus seems to have to happen after the Window has been added
 		Slate.ClearKeyboardFocus(EFocusCause::Cleared);
@@ -685,6 +734,7 @@ private:
 	}
 
 	FCriticalSection CriticalSection;
+	UE::BuildStorageTool::FMessageListenServer MessageListenServer;
 	FSlateApplication& Slate;
 	TSharedPtr<SWindow> Window;
 	TSharedPtr<SNotificationItem> CompileNotification;
@@ -699,11 +749,14 @@ private:
 	bool bBoostWorkers = false;
 
 	std::atomic<bool> bLatentExclusiveOperationActive = false;
+	TSharedPtr<SBuildSelection> BuildSelection;
 	TSharedPtr<SBuildActivity> BuildActivity;
 };
 
 int BuildStorageToolMain(const TCHAR* CmdLine)
 {
+	using namespace UE::BuildStorageTool;
+
 	ON_SCOPE_EXIT
 	{
 		RequestEngineExit(TEXT("Exiting"));
@@ -726,6 +779,27 @@ int BuildStorageToolMain(const TCHAR* CmdLine)
 	FSystemWideCriticalSection SystemWideBuildStorageToolCritSec(TEXT("BuildStorageTool"));
 	if (!SystemWideBuildStorageToolCritSec.IsValid())
 	{
+		FString Url;
+		if (FParse::Value(FCommandLine::Get(), TEXT("-DownloadBuild"), Url))
+		{
+			FMessageClient MessageClient;
+			MessageClient.Start();
+
+			FUrlMessage UrlMessage;
+			UrlMessage.Action = EUrlAction::HighlightAndDownload;
+			UrlMessage.Url = Url;
+			MessageClient.SendSync(UrlMessage);
+		}
+		else if (FParse::Value(FCommandLine::Get(), TEXT("-GoToBuild"), Url))
+		{
+			FMessageClient MessageClient;
+			MessageClient.Start();
+
+			FUrlMessage UrlMessage;
+			UrlMessage.Action = EUrlAction::Highlight;
+			UrlMessage.Url = Url;
+			MessageClient.SendSync(UrlMessage);
+		}
 		return true;
 	}
 	check(GConfig && GConfig->IsReadyForUse());

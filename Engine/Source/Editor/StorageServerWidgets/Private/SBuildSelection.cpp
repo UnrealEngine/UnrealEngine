@@ -21,6 +21,7 @@
 #include "SBuildArtifactSelection.h"
 #include "SBuildTransferFilters.h"
 #include "SMultiSelectComboBox.h"
+#include "String/ParseTokens.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -34,6 +35,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/SListView.h"
+#include "ZenBuildUtils.h"
 #include "ZenServiceInstanceManager.h"
 #include <atomic>
 
@@ -170,9 +172,6 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 	FBuildVersion CurrentBuildVersion;
 	if (FBuildVersion::TryRead(FBuildVersion::GetDefaultFileName(), CurrentBuildVersion))
 	{
-		BuildUrl = CurrentBuildVersion.BuildUrl;
-		BuildId = CurrentBuildVersion.BuildId;
-		BuildVersion = CurrentBuildVersion.BuildVersion;
 		BranchName = SanitizeBranch(CurrentBuildVersion.BranchName);
 
 		EffectiveCompatibleChangelist = CurrentBuildVersion.GetEffectiveCompatibleChangelist();
@@ -220,6 +219,95 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 			GetGridPanel()
 		]
 	];
+}
+
+void SBuildSelection::ActOnBuildArtifact(EBuildArtifactAction Action, const UE::Zen::Build::FBuildReference& BuildReference, bool bAllowRebuildLists)
+{
+	if (Action == EBuildArtifactAction::None)
+	{
+		return;
+	}
+
+	TArray<FStringView> BucketParts;
+	UE::String::ParseTokens(BuildReference.Bucket,
+		TCHAR('.'),
+		[&BucketParts](FStringView BucketPart)
+		{
+			BucketParts.Add(BucketPart);
+		});
+
+	if (BucketParts.Num() < 3)
+	{
+		return;
+	}
+
+	bool bNeedListRebuild = false;
+	if (!SelectedStream || *SelectedStream != BucketParts[2])
+	{
+		SetSelectedStream(MakeShared<FString>(BucketParts[2]));
+		bNeedListRebuild = true;
+	}
+	if (!SelectedProject || *SelectedProject != BucketParts[0])
+	{
+		SetSelectedProject(MakeShared<FString>(BucketParts[0]));
+		bNeedListRebuild = true;
+	}
+	if (!SelectedBuildType || *SelectedBuildType != BucketParts[1])
+	{
+		SetSelectedBuildType(MakeShared<FString>(BucketParts[1]));
+		bNeedListRebuild = true;
+	}
+
+	TargetedBuildIdAction.store(Action);
+	TargetedBuildId.store(BuildReference.BuildId);
+
+	if (bAllowRebuildLists && bNeedListRebuild)
+	{
+		ExecuteOnGameThread(UE_SOURCE_LOCATION,
+			[this]
+			{
+				RebuildLists();
+			});
+	}
+	else
+	{
+		ExecuteOnGameThread(UE_SOURCE_LOCATION,
+			[this]
+			{
+				EnforceTargetedBuildActionOnGroup();
+			});
+	}
+}
+
+void SBuildSelection::EnforceTargetedBuildActionOnGroup()
+{
+	using namespace UE::BuildSelection::Internal;
+
+	EBuildArtifactAction Action = TargetedBuildIdAction.load(std::memory_order_relaxed);
+	if (Action == EBuildArtifactAction::None)
+	{
+		return;
+	}
+	FCbObjectId BuildId = TargetedBuildId;
+
+	for (FBuildSelectionBuildGroupPtr BuildGroup : BuildGroups)
+	{
+		for (const TPair<FString, FArtifact>& NamedArtifact : BuildGroup->NamedArtifacts)
+		{
+			if (NamedArtifact.Value.BuildRecord.BuildId == BuildId)
+			{
+				BuildGroupListView->ClearSelection();
+				BuildGroupListView->SetItemSelection(BuildGroup, true);
+				BuildGroupListView->RequestScrollIntoView(BuildGroup);
+
+				if (Action == EBuildArtifactAction::HighlightAndDownload)
+				{
+					DownloadItem(*BuildGroup, NamedArtifact.Key, NamedArtifact.Value);
+				}
+				return;
+			}
+		}
+	}
 }
 
 SBuildSelection::EBuildType SBuildSelection::GetSelectedBuildType() const
@@ -485,6 +573,7 @@ void SBuildSelection::RebuildLists()
 							ExecuteOnGameThread(UE_SOURCE_LOCATION,
 								[this]
 								{
+									EnforceTargetedBuildActionOnGroup();
 									PostViewFilterChange();
 									BuildListRefreshesInProgress.fetch_sub(1);
 								});
@@ -817,6 +906,25 @@ bool SBuildSelection::DoesPassAllViewFilters(TSharedPtr<FBuildGroup> InItem) con
 		return false;
 	}
 
+	// If a row contains a targeted build and is selected, it remains visible regardless of view filters
+	for (const TPair<FString, FArtifact>& NamedArtifact : InItem->NamedArtifacts)
+	{
+		if (NamedArtifact.Value.BuildRecord.BuildId == TargetedBuildId)
+		{
+			TArray<FBuildSelectionBuildGroupPtr> SelectedItems = BuildGroupListView->GetSelectedItems();
+			if (!SelectedItems.IsEmpty())
+			{
+				for (const FBuildSelectionBuildGroupPtr& SelectedItem : SelectedItems)
+				{
+					if (SelectedItem == InItem)
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+
 	for (const FString& ActivePlatformFilter : ActivePlatformFilters)
 	{
 		bool bHasPlatform = false;
@@ -948,7 +1056,12 @@ TSharedPtr<SWidget> SBuildSelection::OnGetBuildGroupContextMenuContent() const
 
 void SBuildSelection::RefreshArtifactSelectionWidget(FBuildSelectionBuildGroupPtr Item)
 {
-	BuildArtifactSelection->Refresh(Item ? &Item->NamedArtifacts : nullptr);
+	FCbObjectId BuildIdToHighlight;
+	if (Item && (TargetedBuildIdAction.load(std::memory_order_relaxed) != EBuildArtifactAction::None))
+	{
+		BuildIdToHighlight = TargetedBuildId.exchange(FCbObjectId());
+	}
+	BuildArtifactSelection->Refresh(Item ? &Item->NamedArtifacts : nullptr, BuildIdToHighlight);
 }
 
 void SBuildSelection::BuildGroupSelectionChanged(FBuildSelectionBuildGroupPtr Item, ESelectInfo::Type SelectInfo)
@@ -1346,105 +1459,120 @@ void SBuildSelection::DownloadSelectedArtifactsInSelectedBuildGroup()
 					continue;
 				}
 
-				FString DestinationPlatformName = ArtifactForSelectedGroup;
-				if (FCbFieldView CookPlatformField = Artifact->BuildRecord.Metadata["cookPlatform"]; CookPlatformField.HasValue() && !CookPlatformField.HasError())
-				{
-					DestinationPlatformName = *WriteToString<64>(CookPlatformField.AsString());
-				}
-
-				FName TargetPlatformName = NAME_None;
-				if (FCbFieldView PlatformField = Artifact->BuildRecord.Metadata["platform"]; PlatformField.HasValue() && !PlatformField.HasError())
-				{
-					TargetPlatformName = FName(PlatformField.AsString());
-				}
-
-				EBuildType BuildType = GetSelectedBuildType();
-				int BuildTypeIndex = (int)BuildType;
-				const bool bAppendBuildNameToDestination = bAppendBuildNameToDestinations[BuildTypeIndex];
-
-				FString TransferName = FString::Printf(TEXT("%s-%s"), *SelectedItems[0]->DisplayName, *DestinationPlatformName);
-
-				if (BuildType == EBuildType::Oplog)
-				{
-					FString RootDir = FPaths::RootDir();
-					FString EngineDir = FPaths::EngineDir();
-					FString ProjectFilename = FUProjectDictionary::GetDefault().GetProjectPathForGame(**SelectedProject);
-
-					if (ProjectFilename.IsEmpty() && UserSelectedProjectDictionary)
-					{
-						RootDir = UserSelectedProjectDictionaryRootDir;
-						EngineDir = FPaths::Combine(RootDir, TEXT("Engine"));
-						ProjectFilename = UserSelectedProjectDictionary->GetProjectPathForGame(**SelectedProject);
-					}
-
-					if (ProjectFilename.IsEmpty() && FallbackProjectDictionary)
-					{
-						RootDir = FallbackProjectDictionaryRootDir;
-						EngineDir = FPaths::Combine(RootDir, TEXT("Engine"));
-						ProjectFilename = FallbackProjectDictionary->GetProjectPathForGame(**SelectedProject);
-					}
-					FString DestinationProjectId = GetEffectiveDestination();
-					FString DestinationOplogId = DestinationPlatformName;
-					if (bAppendBuildNameToDestination)
-					{
-						DestinationOplogId = FString::Printf(TEXT("%s.%s"), *DestinationOplogId, *SanitizeForZenId(SelectedItems[0]->DisplayName));
-					}
-
-					FString HostOverride;
-					EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Clean;
-					PreOplogBuildTransfer.ExecuteIfBound(HostOverride, RequestFlags);
-
-					FBuildServiceInstance::FBuildTransfer BuildTransfer =
-						ServiceInstance->StartOplogBuildTransfer(
-							Artifact->BuildRecord.BuildId,
-							TransferName,
-							DestinationProjectId,
-							DestinationOplogId,
-							RootDir,
-							EngineDir,
-							ProjectFilename,
-							SelectedItems[0]->Namespace,
-							Artifact->BuildRecord.BucketId,
-							TargetPlatformName,
-							HostOverride,
-							RequestFlags);
-					OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, ArtifactForSelectedGroup);
-				}
-				else
-				{
-					FString DestinationFolder;
-					if (bAppendBuildNameToDestination)
-					{
-						DestinationFolder = FPaths::Combine(GetEffectiveDestination(), SanitizeForPath(SelectedItems[0]->DisplayName), DestinationPlatformName);
-					}
-					else
-					{
-						DestinationFolder = FPaths::Combine(GetEffectiveDestination(), DestinationPlatformName);
-					}
-
-					FString HostOverride;
-					EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Scavenge;
-					PreBuildTransfer.ExecuteIfBound(HostOverride, RequestFlags);
-
-					FBuildServiceInstance::FBuildTransfer BuildTransfer =
-						ServiceInstance->StartBuildTransfer(
-							Artifact->BuildRecord.BuildId,
-							TransferName,
-							DestinationFolder,
-							SelectedItems[0]->Namespace,
-							Artifact->BuildRecord.BucketId,
-							UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter,
-							UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter,
-							FString(),
-							TArray<FString>(),
-							TArray<FString>(),
-							HostOverride,
-							RequestFlags);
-					OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, ArtifactForSelectedGroup);
-				}
+				DownloadItem(*SelectedItems[0], ArtifactForSelectedGroup, *Artifact);
 			}
 		}
 	}
+}
+
+bool SBuildSelection::DownloadItem(const FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact)
+{
+	using namespace UE::Zen::Build;
+
+	TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get();
+	if (!ServiceInstance)
+	{
+		return false;
+	}
+
+	FString DestinationPlatformName = ArtifactName;
+	if (FCbFieldView CookPlatformField = Artifact.BuildRecord.Metadata["cookPlatform"]; CookPlatformField.HasValue() && !CookPlatformField.HasError())
+	{
+		DestinationPlatformName = *WriteToString<64>(CookPlatformField.AsString());
+	}
+
+	FName TargetPlatformName = NAME_None;
+	if (FCbFieldView PlatformField = Artifact.BuildRecord.Metadata["platform"]; PlatformField.HasValue() && !PlatformField.HasError())
+	{
+		TargetPlatformName = FName(PlatformField.AsString());
+	}
+
+	EBuildType BuildType = GetSelectedBuildType();
+	int BuildTypeIndex = (int)BuildType;
+	const bool bAppendBuildNameToDestination = bAppendBuildNameToDestinations[BuildTypeIndex];
+
+	FString TransferName = FString::Printf(TEXT("%s-%s"), *Group.DisplayName, *DestinationPlatformName);
+
+	if (BuildType == EBuildType::Oplog)
+	{
+		FString RootDir = FPaths::RootDir();
+		FString EngineDir = FPaths::EngineDir();
+		FString ProjectFilename = FUProjectDictionary::GetDefault().GetProjectPathForGame(**SelectedProject);
+
+		if (ProjectFilename.IsEmpty() && UserSelectedProjectDictionary)
+		{
+			RootDir = UserSelectedProjectDictionaryRootDir;
+			EngineDir = FPaths::Combine(RootDir, TEXT("Engine"));
+			ProjectFilename = UserSelectedProjectDictionary->GetProjectPathForGame(**SelectedProject);
+		}
+
+		if (ProjectFilename.IsEmpty() && FallbackProjectDictionary)
+		{
+			RootDir = FallbackProjectDictionaryRootDir;
+			EngineDir = FPaths::Combine(RootDir, TEXT("Engine"));
+			ProjectFilename = FallbackProjectDictionary->GetProjectPathForGame(**SelectedProject);
+		}
+		FString DestinationProjectId = GetEffectiveDestination();
+		FString DestinationOplogId = DestinationPlatformName;
+		if (bAppendBuildNameToDestination)
+		{
+			DestinationOplogId = FString::Printf(TEXT("%s.%s"), *DestinationOplogId, *SanitizeForZenId(Group.DisplayName));
+		}
+
+		FString HostOverride;
+		EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Clean;
+		PreOplogBuildTransfer.ExecuteIfBound(HostOverride, RequestFlags);
+
+		FBuildServiceInstance::FBuildTransfer BuildTransfer =
+			ServiceInstance->StartOplogBuildTransfer(
+				Artifact.BuildRecord.BuildId,
+				TransferName,
+				DestinationProjectId,
+				DestinationOplogId,
+				RootDir,
+				EngineDir,
+				ProjectFilename,
+				Group.Namespace,
+				Artifact.BuildRecord.BucketId,
+				TargetPlatformName,
+				HostOverride,
+				RequestFlags);
+		OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, Group.DisplayName, ArtifactName);
+	}
+	else
+	{
+		FString DestinationFolder;
+		if (bAppendBuildNameToDestination)
+		{
+			DestinationFolder = FPaths::Combine(GetEffectiveDestination(), SanitizeForPath(Group.DisplayName), DestinationPlatformName);
+		}
+		else
+		{
+			DestinationFolder = FPaths::Combine(GetEffectiveDestination(), DestinationPlatformName);
+		}
+
+		FString HostOverride;
+		EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Scavenge;
+		PreBuildTransfer.ExecuteIfBound(HostOverride, RequestFlags);
+
+		FBuildServiceInstance::FBuildTransfer BuildTransfer =
+			ServiceInstance->StartBuildTransfer(
+				Artifact.BuildRecord.BuildId,
+				TransferName,
+				DestinationFolder,
+				Group.Namespace,
+				Artifact.BuildRecord.BucketId,
+				UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter,
+				UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter,
+				FString(),
+				TArray<FString>(),
+				TArray<FString>(),
+				HostOverride,
+				RequestFlags);
+		OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, Group.DisplayName, ArtifactName);
+	}
+
+	return true;
 }
 
 void SBuildSelection::OnChooseDestinationDirectoryClicked()

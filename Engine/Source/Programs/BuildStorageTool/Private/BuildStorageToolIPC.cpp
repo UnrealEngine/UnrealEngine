@@ -288,11 +288,6 @@ void FMessageListenServer::TickCommunication()
 			ClientState.Socket = nullptr;
 		}
 
-		if (!OnMessageReceived.IsBound())
-		{
-			continue;
-		}
-
 		for (const FMarshalledMessage& Message : Messages)
 		{
 			if (Message.MessageType == FUrlMessage::MessageType)
@@ -303,7 +298,11 @@ void FMessageListenServer::TickCommunication()
 					ExecuteOnGameThread(UE_SOURCE_LOCATION,
 						[this, UrlMessage = MoveTemp(UrlMessage)]
 						{
-							OnMessageReceived.Broadcast(UrlMessage);
+
+							if (OnMessageReceived.IsBound())
+							{
+								OnMessageReceived.Broadcast(UrlMessage);
+							}
 						});
 				}
 			}
@@ -496,6 +495,59 @@ bool FMessageClient::SendSync(const IMessage& Message)
 	return SendAll(*Socket, SendBuffer.GetData(), static_cast<int32>(SendBuffer.GetSize()));
 }
 
+template <typename CharType>
+static TStringBuilderBase<CharType>& UrlActionToString(TStringBuilderBase<CharType>& Builder, const EUrlAction Action)
+{
+	switch (Action)
+	{
+	case EUrlAction::Highlight:               return Builder << ANSITEXTVIEW("Highlight");
+	case EUrlAction::HighlightAndDownload:    return Builder << ANSITEXTVIEW("HighlightAndDownload");
+	}
+	return Builder << ANSITEXTVIEW("Unknown");
+}
+
+template <typename CharType>
+static bool UrlActionFromString(EUrlAction& OutAction, const TStringView<CharType> String)
+{
+	const auto ConvertedString = StringCast<UTF8CHAR, 16>(String.GetData(), String.Len());
+	if (ConvertedString == UTF8TEXTVIEW("Highlight"))
+	{
+		OutAction = EUrlAction::Highlight;
+	}
+	else if (ConvertedString == UTF8TEXTVIEW("HighlightAndDownload"))
+	{
+		OutAction = EUrlAction::HighlightAndDownload;
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
+FAnsiStringBuilderBase& operator<<(FAnsiStringBuilderBase& Builder, EUrlAction Action) { return UrlActionToString(Builder, Action); }
+FWideStringBuilderBase& operator<<(FWideStringBuilderBase& Builder, EUrlAction Action) { return UrlActionToString(Builder, Action); }
+FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Builder, EUrlAction Action) { return UrlActionToString(Builder, Action); }
+
+bool TryLexFromString(EUrlAction& OutAction, FUtf8StringView String) { return UrlActionFromString(OutAction, String); }
+bool TryLexFromString(EUrlAction& OutAction, FWideStringView String) { return UrlActionFromString(OutAction, String); }
+
+FCbWriter& operator<<(FCbWriter& Writer, const EUrlAction Action)
+{
+	Writer.AddString(WriteToUtf8String<16>(Action));
+	return Writer;
+}
+
+bool LoadFromCompactBinary(FCbFieldView Field, EUrlAction& OutAction)
+{
+	if (TryLexFromString(OutAction, Field.AsString()))
+	{
+		return true;
+	}
+	OutAction = {};
+	return false;
+}
+
 FGuid FUrlMessage::MessageType(TEXT("FC6BC9307BAB4D4C9F0C236FDEF2BE62"));
 
 FUrlMessage::FUrlMessage()
@@ -504,12 +556,16 @@ FUrlMessage::FUrlMessage()
 
 void FUrlMessage::Write(FCbWriter& Writer) const
 {
+	Writer << "A" << Action;
 	Writer << "U" << Url;
 }
 
 bool FUrlMessage::TryRead(FCbObjectView Object)
 {
-	return LoadFromCompactBinary(Object["U"], Url);
+	bool bOk = true;
+	bOk = LoadFromCompactBinary(Object["A"], Action) & bOk;
+	bOk = LoadFromCompactBinary(Object["U"], Url) & bOk;
+	return bOk;
 }
 
 } // namespace UE::BuildStorageTool

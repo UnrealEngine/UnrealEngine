@@ -118,8 +118,11 @@ void SBuildArtifactSelection::SetAvailableConfigurations(
 	}
 }
 
-void SBuildArtifactSelection::Refresh(const TMap<FString, UE::BuildSelection::Internal::FArtifact>* InNamedArtifacts)
+void SBuildArtifactSelection::Refresh(const TMap<FString, UE::BuildSelection::Internal::FArtifact>* InNamedArtifacts, FCbObjectId InHighlightBuildId)
 {
+	using namespace UE::BuildSelection::Internal;
+
+	HighlightedBuildId = InHighlightBuildId;
 	if (InNamedArtifacts)
 	{
 		NamedArtifacts = *InNamedArtifacts;
@@ -128,6 +131,15 @@ void SBuildArtifactSelection::Refresh(const TMap<FString, UE::BuildSelection::In
 	{
 		NamedArtifacts.Empty();
 	}
+
+	for (const TPair<FString, FArtifact>& NameArtifactPair : NamedArtifacts)
+	{
+		if (NameArtifactPair.Value.BuildRecord.BuildId == HighlightedBuildId)
+		{
+			SelectedArtifacts.AddUnique(NameArtifactPair.Key);
+		}
+	}
+
 	RebuildSelectedGroupArtifactHeader();
 	RebuildSelectedGroupArtifactContents();
 }
@@ -228,7 +240,8 @@ void SBuildArtifactSelection::RebuildSelectedGroupArtifactContents()
 			FName SelectedConfigurationName(*SelectedConfiguration);
 			for (const TPair<FString, FArtifact>& NameArtifactPair : NamedArtifacts)
 			{
-				if (NameArtifactPair.Value.Configurations.Contains(SelectedConfigurationName))
+				if ((NameArtifactPair.Value.BuildRecord.BuildId == HighlightedBuildId) ||
+					NameArtifactPair.Value.Configurations.Contains(SelectedConfigurationName))
 				{
 					ArtifactNames.Add(NameArtifactPair.Key);
 				}
@@ -248,6 +261,10 @@ void SBuildArtifactSelection::RebuildSelectedGroupArtifactContents()
 		{
 			return false;
 		}
+		if (Artifact->BuildRecord.BuildId == HighlightedBuildId)
+		{
+			return true;
+		}
 		if (ArtifactConfigurationSet.IsEmpty() || !SelectedConfiguration || *SelectedConfiguration == TEXT("All"))
 		{
 			return true;
@@ -258,6 +275,8 @@ void SBuildArtifactSelection::RebuildSelectedGroupArtifactContents()
 		}
 		return Artifact->Configurations.Contains(FName(*SelectedConfiguration));
 	};
+	const FSlateFontInfo RegularFont = FCoreStyle::GetDefaultFontStyle("Regular", 10);
+	const FSlateFontInfo HighlightFont = FCoreStyle::GetDefaultFontStyle("Bold", 10);
 
 	for (const FString& ArtifactName : ArtifactNames)
 	{
@@ -322,6 +341,17 @@ void SBuildArtifactSelection::RebuildSelectedGroupArtifactContents()
 						SNew(STextBlock)
 						.Justification(ETextJustify::Left)
 						.Text(FText::FromString(ArtifactName))
+						.Font_Lambda([this, ArtifactName, RegularFont, HighlightFont]
+						{
+							if (FArtifact* Artifact = NamedArtifacts.Find(ArtifactName))
+							{
+								if (Artifact->BuildRecord.BuildId == HighlightedBuildId)
+								{
+									return HighlightFont;
+								}
+							}
+							return RegularFont;
+						})
 					]
 				]
 				+SHorizontalBox::Slot()

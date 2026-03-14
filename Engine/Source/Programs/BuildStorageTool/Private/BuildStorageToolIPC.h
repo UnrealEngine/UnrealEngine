@@ -112,6 +112,19 @@ private:
 	bool bReady = false;
 };
 
+enum class EUrlAction : uint8
+{
+	Highlight,
+	HighlightAndDownload,
+};
+
+FAnsiStringBuilderBase& operator<<(FAnsiStringBuilderBase& Builder, EUrlAction Action);
+FWideStringBuilderBase& operator<<(FWideStringBuilderBase& Builder, EUrlAction Action);
+FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Builder, EUrlAction Action);
+
+bool TryLexFromString(EUrlAction& OutAction, FUtf8StringView String);
+bool TryLexFromString(EUrlAction& OutAction, FWideStringView String);
+
 struct FUrlMessage : public IMessage
 {
 public:
@@ -122,6 +135,7 @@ public:
 	virtual const TCHAR* GetDebugName() const override { return TEXT("URLMessage"); }
 
 public:
+	EUrlAction Action;
 	FString Url;
 	static FGuid MessageType;
 };

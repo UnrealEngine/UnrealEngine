@@ -17,7 +17,6 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
-#include "ZenBuildUtils.h"
 
 #define UE_API STORAGESERVERWIDGETS_API
 
@@ -28,6 +27,7 @@ class SMultiSelectComboBox;
 namespace UE::Zen::Build
 { 
 	struct FListBuildsState;
+	struct FBuildReference;
 }
 
 DECLARE_DELEGATE_TwoParams(FPreBuildTransfer, FString& /*HostOverride*/, UE::Zen::Build::EBuildTransferRequestFlags& /*RequestFlags*/);
@@ -67,6 +67,13 @@ class SBuildSelection : public SCompoundWidget
 
 	UE_API void Construct(const FArguments& InArgs);
 
+	enum class EBuildArtifactAction
+	{
+		None,
+		Highlight,
+		HighlightAndDownload
+	};
+	UE_API void ActOnBuildArtifact(EBuildArtifactAction Action, const UE::Zen::Build::FBuildReference& BuildReference, bool bRebuildLists = true);
 private:
 	enum class EBuildType
 	{
@@ -106,6 +113,7 @@ private:
 	void BuildGroupSelectionChanged(TSharedPtr<FBuildGroup> Item, ESelectInfo::Type SelectInfo);
 	EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
 	void OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
+	void EnforceTargetedBuildActionOnGroup();
 
 	FText ConvertBuildTypeToText(const FString& InBuildType);
 	int ConvertBuildTypeToDefaultSelectionOrdering(const FString& InBuildType);
@@ -135,6 +143,7 @@ private:
 
 	FReply ExploreDestination_OnClicked();
 	void DownloadSelectedArtifactsInSelectedBuildGroup();
+	bool DownloadItem(const FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact);
 
 	TMap<FString, FString> EngineInstallations;
 
@@ -144,9 +153,6 @@ private:
 	FString UserSelectedProjectDictionaryRootDir;
 	TUniquePtr<FUProjectDictionary> UserSelectedProjectDictionary;
 
-	FString BuildUrl;
-	FString BuildId;
-	FString BuildVersion;
 	FString BranchName;
 	int EffectiveCompatibleChangelist = 0;
 
@@ -167,6 +173,9 @@ private:
 		FString IncludeFilter;
 		FString ExcludeFilter;
 	};
+
+	std::atomic<EBuildArtifactAction> TargetedBuildIdAction = EBuildArtifactAction::None;
+	std::atomic<FCbObjectId> TargetedBuildId;
 
 	TArray<FString> ActivePlatformFilters;
 	FString UserSelectedDestinations[(int)EBuildType::Count];

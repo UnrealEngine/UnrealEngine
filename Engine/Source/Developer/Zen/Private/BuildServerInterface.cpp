@@ -484,8 +484,8 @@ FBuildServiceInstance::ListBuildsAcrossBuckets(FStringView Namespace, FStringVie
 		Writer.AddString("bucketRegex", BucketRegex);
 		Writer.AddObject("query", Query);
 		Writer.BeginObject("options");
-		Writer.AddInteger("limit", 5000);
-		Writer.AddInteger("max", 50000);
+		Writer.AddInteger("limit", 50000);
+		Writer.AddInteger("max", 500000);
 		Writer.EndObject();
 		Writer.EndObject();
 		Writer.Save(*QueryFileArchive);
@@ -864,7 +864,10 @@ FBuildServiceInstance::FBuildTransfer::RequestCancel()
 	}
 	State->bCancelRequested.store(true);
 	FWriteScopeLock _(State->Lock);
-	State->TransferEndTime = FMonotonicTimePoint::Now();
+	if (State->Status == EBuildTransferStatus::Active)
+	{
+		State->TransferEndTime = FMonotonicTimePoint::Now();
+	}
 	State->Status = EBuildTransferStatus::Canceled;
 }
 
@@ -1164,7 +1167,10 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 		if (State->bCancelRequested.load(std::memory_order_relaxed))
 		{
 			FWriteScopeLock _(State->Lock);
-			State->TransferEndTime = FMonotonicTimePoint::Now();
+			if (State->Status == EBuildTransferStatus::Active)
+			{
+				State->TransferEndTime = FMonotonicTimePoint::Now();
+			}
 			State->Status = EBuildTransferStatus::Canceled;
 			continue;
 		}

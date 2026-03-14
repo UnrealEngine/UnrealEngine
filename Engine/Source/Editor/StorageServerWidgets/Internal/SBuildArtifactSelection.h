@@ -41,7 +41,7 @@ public:
 			TSet<FString>&& InArtifactConfigurationSet,
 			TMultiMap<FString, FString>&& InArtifactNameMap
 		);
-	UE_API void Refresh(const TMap<FString, UE::BuildSelection::Internal::FArtifact>* InNamedArtifacts);
+	UE_API void Refresh(const TMap<FString, UE::BuildSelection::Internal::FArtifact>* InNamedArtifacts, FCbObjectId InHighlightBuildId = {});
 private:
 	void RebuildSelectedGroupArtifactHeader();
 	void RebuildSelectedGroupArtifactContents();
@@ -52,6 +52,7 @@ private:
 	TArray<TSharedPtr<FString>> ArtifactConfigurationList;
 	TSharedPtr<FString> SelectedConfiguration;
 	TArray<FString> SelectedArtifacts;
+	FCbObjectId HighlightedBuildId;
 
 	TMap<FString, UE::BuildSelection::Internal::FArtifact> NamedArtifacts;
 
