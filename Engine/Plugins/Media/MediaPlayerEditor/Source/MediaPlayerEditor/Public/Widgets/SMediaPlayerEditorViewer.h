@@ -153,6 +153,9 @@ private:
 	/** Callback for creating the Background sub-menu. */
 	UE_API void HandleBackgroundMenuNewMenu(FMenuBuilder& MenuBuilder);
 
+	/** Callback for creating the timer units sub-menu. */
+	UE_API void HandleTimerUnitMenuNewMenu(FMenuBuilder& MenuBuilder);
+	
 	/** Callback for creating a track sub-menu. */
 	UE_API void HandleTrackMenuNewMenu(FMenuBuilder& MenuBuilder, EMediaPlayerTrack TrackType);
 
