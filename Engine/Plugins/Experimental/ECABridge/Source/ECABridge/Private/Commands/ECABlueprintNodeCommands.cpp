@@ -634,6 +634,11 @@ FECACommandResult FECACommand_AddBlueprintFunctionNode::Execute(const TSharedPtr
 		{
 			SpecificClass = FindObject<UClass>(nullptr, *FString::Printf(TEXT("/Script/CoreUObject.%s"), *TargetClass));
 		}
+		// Fallback: search all loaded modules for the class by name
+		if (!SpecificClass)
+		{
+			SpecificClass = FindFirstObject<UClass>(*TargetClass, EFindFirstObjectOptions::NativeFirst);
+		}
 		if (SpecificClass)
 		{
 			ClassesToSearch.Add(SpecificClass);
