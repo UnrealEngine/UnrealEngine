@@ -751,6 +751,11 @@ namespace Gauntlet
 						// Special cased as execcmds is something that is totally able to be appended to. Requote everything when we're done.
 						CommandlineTokens[Name][0] = string.Format("\"{0}, {1}\"", CommandlineTokens[Name][0].Replace("\"", ""), Params.Replace("\"", ""));
 					}
+					else if (Name.ToLower() == "dpcvars")
+					{
+						// dpcvars is also appendable but is slightly different in syntax. It doesn't use quotes and cannot contain spaces
+						CommandlineTokens[Name][0] = string.Format("{0},{1}", CommandlineTokens[Name][0], Params);
+					}
 					else
 					{
 						bool bFoundDuplicateValue = false;

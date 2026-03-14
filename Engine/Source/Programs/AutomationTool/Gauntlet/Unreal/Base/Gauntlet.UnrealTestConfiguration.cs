@@ -100,7 +100,7 @@ namespace Gauntlet
 		{
 			if (Params.ContainsKey(ParamName))
 			{
-				if (ParamName.ToLower() == "execcmds" && ParamVal != null)
+				if ((ParamName.ToLower() == "execcmds" || ParamName.ToLower() == "dpcvars") && ParamVal != null)
 				{
 					AddOrAppendParamValue(ParamName, ParamVal.ToString());
 					return true;
@@ -137,7 +137,7 @@ namespace Gauntlet
 
 			if (Params.ContainsKey(ParamName))
 			{
-				if (ParamName.ToLower() == "execcmds" && ParamVal != null)
+				if ((ParamName.ToLower() == "execcmds" || ParamName.ToLower() == "dpcvars") && ParamVal != null)
 				{
 					AddOrAppendParamValue(ParamName, ParamVal.ToString());
 					return;
