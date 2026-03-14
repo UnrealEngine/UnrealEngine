@@ -1022,6 +1022,39 @@ struct IConsoleManager
 	* @param Flags bitmask combined from EConsoleVariableFlags
 	*/
 	virtual IConsoleVariable* RegisterConsoleVariableRef(const TCHAR* Name, FName& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default) = 0;
+
+	/**
+	* Create a console variable that delegates get/set to external functions.
+	* The Getter is called on every read; the Setter is called on every write.
+	* ECVF_RenderThreadSafe is NOT supported with delegate variables.
+	*
+	* @param Name must not be 0, must not be empty, must not contain spaces
+	* @param DefaultValue initial value passed to Setter during registration
+	* @param Getter called to read the current value
+	* @param Setter called to write a new value
+	* @param Help must not be 0, must not be empty
+	* @param Flags bitmask combined from EConsoleVariableFlags
+	*/
+	virtual IConsoleVariable* RegisterDelegatedConsoleVariable(
+		const TCHAR* Name, int32 DefaultValue,
+		TFunction<int32()> Getter, TFunction<void(const int32&)> Setter,
+		const TCHAR* Help, uint32 Flags = ECVF_Default) = 0;
+
+	virtual IConsoleVariable* RegisterDelegatedConsoleVariable(
+		const TCHAR* Name, float DefaultValue,
+		TFunction<float()> Getter, TFunction<void(const float&)> Setter,
+		const TCHAR* Help, uint32 Flags = ECVF_Default) = 0;
+
+	virtual IConsoleVariable* RegisterDelegatedConsoleVariable(
+		const TCHAR* Name, bool DefaultValue,
+		TFunction<bool()> Getter, TFunction<void(const bool&)> Setter,
+		const TCHAR* Help, uint32 Flags = ECVF_Default) = 0;
+
+	virtual IConsoleVariable* RegisterDelegatedConsoleVariable(
+		const TCHAR* Name, const FString& DefaultValue,
+		TFunction<FString()> Getter, TFunction<void(const FString&)> Setter,
+		const TCHAR* Help, uint32 Flags = ECVF_Default) = 0;
+
 	/**
 	 * Create a reference to a show flag variable
 	 * @param CVarName must not be 0, e.g. "Show.PostProcessing"
@@ -1918,6 +1951,27 @@ public:
 		AsVariable()->SetOnChangedCallback(Callback);
 	}
 
+	/**
+	 * Create a console variable that delegates get/set to external functions.
+	 * The Getter is called on every read; the Setter is called on every write.
+	 * ECVF_RenderThreadSafe is NOT supported with delegate variables.
+	 *
+	 * @param Name must not be 0
+	 * @param DefaultValue initial value; the Getter is authoritative after construction
+	 * @param Getter called to read the current value
+	 * @param Setter called to write a new value
+	 * @param Help must not be 0
+	 * @param Flags bitmask combined from EConsoleVariableFlags
+	 */
+	FORCENOINLINE TAutoConsoleVariable(
+		const TCHAR* Name, const T& DefaultValue,
+		TFunction<T()> Getter, TFunction<void(const T&)> Setter,
+		const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: TAutoConsoleVariable(IConsoleManager::Get().RegisterDelegatedConsoleVariable(
+			Name, DefaultValue, MoveTemp(Getter), MoveTemp(Setter), Help, Flags))
+	{
+	}
+
 	virtual ~TAutoConsoleVariable()
 	{
 		AsVariable()->ClearOnChangedCallback();
@@ -1925,17 +1979,35 @@ public:
 
 	T GetValueOnGameThread() const
 	{
-		return Ref->GetValueOnGameThread();
+		if (Ref)
+		{
+			return Ref->GetValueOnGameThread();
+		}
+		T Result;
+		AsVariable()->GetValue(Result);
+		return Result;
 	}
 
 	T GetValueOnRenderThread() const
 	{
-		return Ref->GetValueOnRenderThread();
+		if (Ref)
+		{
+			return Ref->GetValueOnRenderThread();
+		}
+		T Result;
+		AsVariable()->GetValue(Result);
+		return Result;
 	}
 
 	T GetValueOnAnyThread(bool bForceGameThread = false) const
 	{
-		return Ref->GetValueOnAnyThread(bForceGameThread);
+		if (Ref)
+		{
+			return Ref->GetValueOnAnyThread(bForceGameThread);
+		}
+		T Result;
+		AsVariable()->GetValue(Result);
+		return Result;
 	}
 	
 	/** Dereference back to a variable**/
@@ -1957,7 +2029,7 @@ public:
 		return AsVariable();
 	}
 private:
-	TConsoleVariableData<T>* Ref;
+	TConsoleVariableData<T>* Ref = nullptr;
 };
 
 #else

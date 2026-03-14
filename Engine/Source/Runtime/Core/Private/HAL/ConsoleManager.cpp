@@ -1473,7 +1473,128 @@ template<> TConsoleVariableData<FString>* FConsoleVariable<FString>::AsVariableS
 	return &Data;
 }
 
+/**
+ * A thin console variable that delegates all reads to a Getter and all writes to a Setter.
+ * No history, no priority tracking, no platform value caching - the external source is authoritative.
+ * Inherits from FConsoleVariableBase for flags, help text, and change callbacks only.
+ */
+template <class T>
+class FDelegatedConsoleVariable : public FConsoleVariableBase
+{
+public:
+	FDelegatedConsoleVariable(
+		T InDefaultValue,
+		TFunction<T()> InGetter,
+		TFunction<void(const T&)> InSetter,
+		const TCHAR* Help,
+		EConsoleVariableFlags InFlags)
+		: FConsoleVariableBase(Help, InFlags)
+		, DefaultValue(MoveTemp(InDefaultValue))
+		, Getter(MoveTemp(InGetter))
+		, Setter(MoveTemp(InSetter))
+	{
+		check(Getter);
+		check(Setter);
+		check(!(InFlags & ECVF_RenderThreadSafe)); // Not supported - no shadow data
+	}
 
+	virtual void Release() override { delete this; }
+
+	virtual FResolvedContext ResolveContext(const FSetContext& Context) override
+	{
+		// No history system - just pass through the flags and tag as-is
+		return FResolvedContext{ Context.Flags, Context.Tag };
+	}
+
+	virtual void Set(const TCHAR* Value, const FResolvedContext& Context) override
+	{
+		if (CanChange(Context.Flags))
+		{
+			T ParsedValue;
+			UE::ConsoleManager::Private::GetValueFromString<T>(ParsedValue, Value);
+			Setter(ParsedValue);
+			OnChanged(Context.Flags, false);
+		}
+	}
+
+	virtual void Unset(EConsoleVariableFlags SetBy, FName Tag) override
+	{
+		// The getter is always authoritative, Unset has no effect
+	}
+
+	virtual bool GetBool() const override   { return FConsoleVariableConversionHelper<T>::GetBool(Getter()); }
+	virtual int32 GetInt() const override   { return FConsoleVariableConversionHelper<T>::GetInt(Getter()); }
+	virtual float GetFloat() const override { return FConsoleVariableConversionHelper<T>::GetFloat(Getter()); }
+	virtual FString GetString() const override { return FConsoleVariableConversionHelper<T>::GetString(Getter()); }
+
+	virtual FString GetDefaultValue() override
+	{
+		return TTypeToString<T>::ToString(DefaultValue);
+	}
+
+	// History not applicable
+	virtual void LogHistory(FOutputDevice& Ar) override {}
+	virtual SIZE_T GetHistorySize() override { return 0; }
+
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	virtual TSharedPtr<IConsoleVariable> GetPlatformValueVariable(FName PlatformName, const FString& DeviceProfileName) override { return nullptr; }
+	virtual bool HasPlatformValueVariable(FName PlatformName, const FString& DeviceProfileName) override { return false; }
+	virtual void SetOtherPlatformValue(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag) override {}
+#endif
+
+private:
+	T DefaultValue;
+	TFunction<T()> Getter;
+	TFunction<void(const T&)> Setter;
+};
+
+template<>
+void FDelegatedConsoleVariable<FString>::Set(
+	const TCHAR* Value,
+	const FResolvedContext& Context)
+{
+	if (CanChange(Context.Flags))
+	{
+		Setter(FString(Value));
+		OnChanged(Context.Flags, false);
+	}
+}
+
+template <class T>
+IConsoleVariable* FConsoleManager::RegisterDelegatedConsoleVariableImpl(
+	const TCHAR* Name, T DefaultValue,
+	TFunction<T()> Getter, TFunction<void(const T&)> Setter,
+	const TCHAR* Help, uint32 Flags)
+{
+	return AddConsoleObject(
+		Name,
+		new FDelegatedConsoleVariable<T>(
+			MoveTemp(DefaultValue),
+			MoveTemp(Getter),
+			MoveTemp(Setter),
+			Help,
+			(EConsoleVariableFlags)Flags))->AsVariable();
+}
+
+IConsoleVariable* FConsoleManager::RegisterDelegatedConsoleVariable(const TCHAR* Name, int32 DefaultValue, TFunction<int32()> Getter, TFunction<void(const int32&)> Setter, const TCHAR* Help, uint32 Flags)
+{
+	return RegisterDelegatedConsoleVariableImpl(Name, DefaultValue, MoveTemp(Getter), MoveTemp(Setter), Help, Flags);
+}
+
+IConsoleVariable* FConsoleManager::RegisterDelegatedConsoleVariable(const TCHAR* Name, float DefaultValue, TFunction<float()> Getter, TFunction<void(const float&)> Setter, const TCHAR* Help, uint32 Flags)
+{
+	return RegisterDelegatedConsoleVariableImpl(Name, DefaultValue, MoveTemp(Getter), MoveTemp(Setter), Help, Flags);
+}
+
+IConsoleVariable* FConsoleManager::RegisterDelegatedConsoleVariable(const TCHAR* Name, bool DefaultValue, TFunction<bool()> Getter, TFunction<void(const bool&)> Setter, const TCHAR* Help, uint32 Flags)
+{
+	return RegisterDelegatedConsoleVariableImpl(Name, DefaultValue, MoveTemp(Getter), MoveTemp(Setter), Help, Flags);
+}
+
+IConsoleVariable* FConsoleManager::RegisterDelegatedConsoleVariable(const TCHAR* Name, const FString& DefaultValue, TFunction<FString()> Getter, TFunction<void(const FString&)> Setter, const TCHAR* Help, uint32 Flags)
+{
+	return RegisterDelegatedConsoleVariableImpl(Name, DefaultValue, MoveTemp(Getter), MoveTemp(Setter), Help, Flags);
+}
 
 template<class T>
 FConsoleVariableExtendedData<T>::FConsoleVariableExtendedData(const T& DefaultValue, const TCHAR* Help, EConsoleVariableFlags Flags)
