@@ -102,21 +102,101 @@ struct FILE_STANDARD_INFORMATION {
 	BOOLEAN       Directory;
 };
 
+struct FILE_RENAME_INFORMATION {
+	union {
+		BOOLEAN ReplaceIfExists;  // FileRenameInformation
+		ULONG Flags;              // FileRenameInformationEx
+	} DUMMYUNIONNAME;
+	HANDLE RootDirectory;
+	ULONG FileNameLength;
+	WCHAR FileName[1];
+};
 
-constexpr FILE_INFORMATION_CLASS FileBasicInformation = (FILE_INFORMATION_CLASS)4;
-constexpr FILE_INFORMATION_CLASS FileStandardInformation = (FILE_INFORMATION_CLASS)5;
-constexpr FILE_INFORMATION_CLASS FileNameInformation = (FILE_INFORMATION_CLASS)9;
-constexpr FILE_INFORMATION_CLASS FileRenameInformation = (FILE_INFORMATION_CLASS)10;
-constexpr FILE_INFORMATION_CLASS FileDispositionInformation = (FILE_INFORMATION_CLASS)13;
-constexpr FILE_INFORMATION_CLASS FilePositionInformation = (FILE_INFORMATION_CLASS)14;
-constexpr FILE_INFORMATION_CLASS FileAllInformation = (FILE_INFORMATION_CLASS)18;
-constexpr FILE_INFORMATION_CLASS FileEndOfFileInformation = (FILE_INFORMATION_CLASS)20;
-constexpr FILE_INFORMATION_CLASS FileNetworkOpenInformation = (FILE_INFORMATION_CLASS)34;
-constexpr FILE_INFORMATION_CLASS FileNormalizedNameInformation = (FILE_INFORMATION_CLASS)35;
-constexpr FILE_INFORMATION_CLASS FileIdBothDirectoryInformation = (FILE_INFORMATION_CLASS)37;
-constexpr FILE_INFORMATION_CLASS FileIsRemoteDeviceInformation = (FILE_INFORMATION_CLASS)51;
-constexpr FILE_INFORMATION_CLASS FileIdInformation = (FILE_INFORMATION_CLASS)59;
-constexpr FILE_INFORMATION_CLASS FileRenameInformationEx = (FILE_INFORMATION_CLASS)65;
+struct FILE_IS_REMOTE_DEVICE_INFORMATION
+{
+	BOOLEAN IsRemote;
+};
+
+struct FILE_ID_INFORMATION
+{
+	ULONGLONG   VolumeSerialNumber;
+	FILE_ID_128 FileId;
+};
+
+struct FILE_NAME_INFORMATION
+{
+	ULONG FileNameLength;
+	WCHAR FileName[1];
+};
+
+struct FILE_INTERNAL_INFORMATION
+{
+	LARGE_INTEGER IndexNumber;
+};
+
+struct FILE_EA_INFORMATION
+{
+	ULONG EaSize;
+};
+
+struct FILE_ACCESS_INFORMATION
+{
+	ACCESS_MASK AccessFlags;
+};
+
+struct FILE_MODE_INFORMATION
+{
+	ULONG Mode;
+};
+
+struct FILE_ALIGNMENT_INFORMATION
+{
+	ULONG AlignmentRequirement;
+};
+
+struct FILE_ALL_INFORMATION
+{
+	FILE_BASIC_INFORMATION     BasicInformation;
+	FILE_STANDARD_INFORMATION  StandardInformation;
+	FILE_INTERNAL_INFORMATION  InternalInformation;
+	FILE_EA_INFORMATION        EaInformation;
+	FILE_ACCESS_INFORMATION    AccessInformation;
+	FILE_POSITION_INFORMATION  PositionInformation;
+	FILE_MODE_INFORMATION      ModeInformation;
+	FILE_ALIGNMENT_INFORMATION AlignmentInformation;
+	FILE_NAME_INFORMATION      NameInformation;
+};
+
+struct FILE_FS_VOLUME_INFORMATION {
+	LARGE_INTEGER VolumeCreationTime;
+	ULONG         VolumeSerialNumber;
+	ULONG         VolumeLabelLength;
+	BOOLEAN       SupportsObjects;
+	WCHAR         VolumeLabel[1];
+};
+
+
+
+#define FILE_INFO_CLASSES \
+	FILE_INFO_CLASS(FileBasicInformation, 4) \
+	FILE_INFO_CLASS(FileStandardInformation, 5) \
+	FILE_INFO_CLASS(FileNameInformation, 9) \
+	FILE_INFO_CLASS(FileRenameInformation, 10) \
+	FILE_INFO_CLASS(FileDispositionInformation, 13) \
+	FILE_INFO_CLASS(FilePositionInformation, 14) \
+	FILE_INFO_CLASS(FileAllInformation, 18) \
+	FILE_INFO_CLASS(FileEndOfFileInformation, 20) \
+	FILE_INFO_CLASS(FileNetworkOpenInformation, 34) \
+	FILE_INFO_CLASS(FileNormalizedNameInformation, 35) \
+	FILE_INFO_CLASS(FileIdBothDirectoryInformation, 37) \
+	FILE_INFO_CLASS(FileIsRemoteDeviceInformation, 51) \
+	FILE_INFO_CLASS(FileIdInformation, 59) \
+	FILE_INFO_CLASS(FileRenameInformationEx, 65) \
+
+
+#define FILE_INFO_CLASS(name, value) constexpr FILE_INFORMATION_CLASS name = (FILE_INFORMATION_CLASS)value;
+FILE_INFO_CLASSES
+#undef FILE_INFO_CLASS
 
 constexpr OBJECT_INFORMATION_CLASS ObjectNameInformation = (OBJECT_INFORMATION_CLASS)1;
 

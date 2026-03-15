@@ -477,56 +477,6 @@ extern "C" {
 DETOURED_FUNCTIONS
 #undef DETOURED_FUNCTION
 
-struct FILE_RENAME_INFORMATION {
-    union {
-        BOOLEAN ReplaceIfExists;  // FileRenameInformation
-        ULONG Flags;              // FileRenameInformationEx
-    } DUMMYUNIONNAME;
-    HANDLE RootDirectory;
-    ULONG FileNameLength;
-    WCHAR FileName[1];
-};
-
-struct FILE_IS_REMOTE_DEVICE_INFORMATION
-{
-	BOOLEAN IsRemote;
-};
-
-struct FILE_ID_INFORMATION {
-	ULONGLONG   VolumeSerialNumber;
-	FILE_ID_128 FileId;
-};
-
-struct FILE_NAME_INFORMATION {
-	ULONG FileNameLength;
-	WCHAR FileName[1];
-};
-
-struct FILE_INTERNAL_INFORMATION
-{
-	LARGE_INTEGER IndexNumber;
-};
-
-struct FILE_ALL_INFORMATION {
-	FILE_BASIC_INFORMATION     BasicInformation;
-	FILE_STANDARD_INFORMATION  StandardInformation;
-	FILE_INTERNAL_INFORMATION  InternalInformation;
-	//FILE_EA_INFORMATION        EaInformation;
-	//FILE_ACCESS_INFORMATION    AccessInformation;
-	//FILE_POSITION_INFORMATION  PositionInformation;
-	//FILE_MODE_INFORMATION      ModeInformation;
-	//FILE_ALIGNMENT_INFORMATION AlignmentInformation;
-	//FILE_NAME_INFORMATION      NameInformation;
-};
-
-struct FILE_FS_VOLUME_INFORMATION {
-	LARGE_INTEGER VolumeCreationTime;
-	ULONG         VolumeSerialNumber;
-	ULONG         VolumeLabelLength;
-	BOOLEAN       SupportsObjects;
-	WCHAR         VolumeLabel[1];
-};
-
 namespace uba
 {
 	struct DetoursPayload;

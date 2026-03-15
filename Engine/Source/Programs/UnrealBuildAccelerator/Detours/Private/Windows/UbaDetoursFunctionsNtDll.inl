@@ -1,5 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+StringBuffer<64> ToString(FILE_INFORMATION_CLASS c)
+{
+	switch (u32(c))
+	{
+		#define FILE_INFO_CLASS(name, value) case value: return StringBuffer<64>(TC(#name));
+		FILE_INFO_CLASSES
+		#undef FILE_INFO_CLASS
+	default:
+		return StringBuffer<64>(TCV("class ")).AppendValue(u32(c));
+	}
+}
+
+
 bool IsContentWrite(u32 desiredAccess, u32 createDisposition)
 {
 	if (desiredAccess & (FILE_WRITE_DATA | FILE_APPEND_DATA | GENERIC_WRITE))
@@ -190,7 +203,7 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 		*/
 		else
 		{
-			FatalError(1348, L"NtQueryInformationFile with class %u not implemented", FileInformationClass);
+			FatalError(1348, L"NtQueryInformationFile (%s) not implemented", ToString(FileInformationClass).data);
 		}
 	}
 
@@ -200,7 +213,7 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 			UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
 			TimerScope ts(g_kernelStats.getFileInfo);
 			auto res = True_NtQueryInformationFile(trueHandle, IoStatusBlock, FileInformation, Length, FileInformationClass);
-			DEBUG_LOG_TRUE(L"NtQueryInformationFile", L"(%u) %llu (%ls) -> %ls", FileInformationClass, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+			DEBUG_LOG_TRUE(L"NtQueryInformationFile", L"(%s) %llu (%ls) -> %ls", ToString(FileInformationClass).data, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
 			return res;
 		};
 
@@ -210,38 +223,76 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 	auto& dh = asDetouredHandle(FileHandle);
 	trueHandle = dh.trueHandle;
 
+	auto setBasicInformation = [](FILE_BASIC_INFORMATION& out, DirectoryTable::EntryInformation& entryInfo)
+		{
+			out.CreationTime.QuadPart = entryInfo.lastWrite;
+			out.LastAccessTime.QuadPart = entryInfo.lastWrite;
+			out.LastWriteTime.QuadPart = entryInfo.lastWrite;
+			out.ChangeTime.QuadPart = entryInfo.lastWrite;
+			out.FileAttributes = entryInfo.attributes;
+			return STATUS_SUCCESS;
+		};
+
+	auto setStandardInformation = [&](FILE_STANDARD_INFORMATION& out, FileInfo& fi, DirectoryTable::EntryInformation* entryInfo)
+		{
+			u64 size = 0;
+			u64 allocationSize = 0;
+			if (fi.memoryFile)
+			{
+				size = fi.memoryFile->writtenSize;
+				allocationSize = fi.memoryFile->committedSize;
+			}
+			else if (fi.fileMapMem)
+			{
+				size = fi.fileMapMemSize;
+				allocationSize = size;
+			}
+			else if (fi.size != InvalidValue)
+			{
+				size = fi.size;
+				allocationSize = size;
+			}
+			else if (entryInfo)
+			{
+				size = entryInfo->size;
+				allocationSize = size;
+			}
+			else
+				return STATUS_INVALID_HANDLE;
+			out.DeletePending = FALSE;
+			out.NumberOfLinks = 0;
+			out.Directory = FALSE;
+			out.AllocationSize.QuadPart = allocationSize;
+			out.EndOfFile.QuadPart = size;
+			return STATUS_SUCCESS;
+		};
+
+	auto setNameInformation = [&](FILE_NAME_INFORMATION& out, FileInfo& fi)
+		{
+			const wchar_t* fileName = fi.originalName;
+			auto& info = *(FILE_NAME_INFORMATION*)FileInformation;
+			ULONG header = FIELD_OFFSET(FILE_NAME_INFORMATION, FileName);
+			ULONG nameBytes = (ULONG)(wcslen(fileName) * sizeof(WCHAR));
+			ULONG required = header + nameBytes;
+			if (Length < header)
+			{
+				IoStatusBlock->Status = STATUS_INFO_LENGTH_MISMATCH;
+				return STATUS_INFO_LENGTH_MISMATCH;
+			}
+			ULONG copy = Min(nameBytes, Length - header);
+			info.FileNameLength = nameBytes;
+			if (copy)
+				memcpy(info.FileName, fileName, copy);
+			IoStatusBlock->Information = Min(Length, required);
+			return STATUS_SUCCESS;
+		};
+
 	if (FileInformationClass == FileStandardInformation)
 	{
 		UBA_ASSERT(dh.type == HandleType_File);
 		FileInfo& fi = *dh.fileObject->fileInfo;
-		u64 size = 0;
-		u64 allocationSize = 0;
-		if (fi.memoryFile)
-		{
-			size = fi.memoryFile->writtenSize;
-			allocationSize = fi.memoryFile->committedSize;
-		}
-		else if (fi.fileMapMem)
-		{
-			size = fi.fileMapMemSize;
-			allocationSize = size;
-		}
-		else if (fi.size == InvalidValue)
-		{
+		if (setStandardInformation(*(FILE_STANDARD_INFORMATION*)FileInformation, fi, nullptr) != STATUS_SUCCESS)
 			return runTrue();
-		}
-		else
-		{
-			size = fi.size;
-			allocationSize = size;
-		}
-
-		auto& info = *(FILE_STANDARD_INFORMATION*)FileInformation;
-		info.DeletePending = FALSE;
-		info.NumberOfLinks = 0;
-		info.Directory = FALSE;
-		info.AllocationSize.QuadPart = allocationSize;
-		info.EndOfFile.QuadPart = size;
 		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileStandardInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
 		return STATUS_SUCCESS;
 	}
@@ -257,24 +308,19 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 		FileInfo& fi = *dh.fileObject->fileInfo;
 		if (!fi.memoryFile && !fi.isFileMap)
 			return runTrue();
-		auto& info = *(FILE_POSITION_INFORMATION*)FileInformation;
+		auto& info =  *(FILE_POSITION_INFORMATION*)FileInformation;
 		info.CurrentByteOffset.QuadPart = dh.pos;
 		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FilePositionInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
 		return STATUS_SUCCESS;
 	}
 	if (FileInformationClass == FileBasicInformation)
 	{
-		auto& info = *(FILE_BASIC_INFORMATION*)FileInformation;
 		if (dh.dirTableOffset == ~0u)
 			return runTrue();
 		DirectoryTable::EntryInformation entryInfo;
 		g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
 		UBA_ASSERT(entryInfo.attributes != 0);
-		info.CreationTime.QuadPart = entryInfo.lastWrite;
-		info.LastAccessTime.QuadPart = entryInfo.lastWrite;
-		info.LastWriteTime.QuadPart = entryInfo.lastWrite;
-		info.ChangeTime.QuadPart = entryInfo.lastWrite;
-		info.FileAttributes = entryInfo.attributes;
+		setBasicInformation(*(FILE_BASIC_INFORMATION*)FileInformation, entryInfo);
 		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileBasicInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
 		return STATUS_SUCCESS;
 	}
@@ -282,27 +328,30 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 	{
 		if (dh.dirTableOffset == ~0u)
 			return runTrue();
+		if (dh.trueHandle != INVALID_HANDLE_VALUE)
+			return runTrue();
+		UBA_ASSERT(dh.type == HandleType_File);
+
 		DirectoryTable::EntryInformation entryInfo;
 		g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
 		UBA_ASSERT(entryInfo.attributes != 0);
+		FileInfo& fi = *dh.fileObject->fileInfo;
 
 		// TODO This code path is here to handle nodejs queries.. Is not properly implemented and miss things
 		auto& info = *(FILE_ALL_INFORMATION*)FileInformation;
-		info.BasicInformation.CreationTime.QuadPart = entryInfo.lastWrite;
-		info.BasicInformation.LastAccessTime.QuadPart = entryInfo.lastWrite;
-		info.BasicInformation.LastWriteTime.QuadPart = entryInfo.lastWrite;
-		info.BasicInformation.ChangeTime.QuadPart = entryInfo.lastWrite;
-		info.BasicInformation.FileAttributes = entryInfo.attributes;
-		info.StandardInformation.AllocationSize.QuadPart = entryInfo.size;
-		info.StandardInformation.EndOfFile.QuadPart = entryInfo.size;
-		info.StandardInformation.NumberOfLinks = 0;
-		info.StandardInformation.DeletePending = false;
-		info.StandardInformation.Directory = false;
+		NTSTATUS res = STATUS_SUCCESS;
+		
+		res = res == STATUS_SUCCESS ? setBasicInformation(info.BasicInformation, entryInfo) : res;
+		res = res == STATUS_SUCCESS ? setStandardInformation(info.StandardInformation, fi, &entryInfo) : res;
+		res = res == STATUS_SUCCESS ? setNameInformation(info.NameInformation, fi) : res;
 		info.InternalInformation.IndexNumber.QuadPart = entryInfo.fileIndex;
-		//IoStatusBlock->Information = FIELD_OFFSET(FILE_ALL_INFORMATION, NameInformation.FileName) + name_len;
-
-		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"NOT IMPLEMENTED (FileAllInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
-		return STATUS_SUCCESS;
+		info.EaInformation.EaSize = 0;
+		info.AccessInformation.AccessFlags = dh.fileObject->desiredAccess;
+		info.PositionInformation.CurrentByteOffset.QuadPart = 0;
+		info.ModeInformation.Mode = 0;
+		info.AlignmentInformation.AlignmentRequirement = 0;
+		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileAllInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+		return res;
 	}
 	if (FileInformationClass == FileNetworkOpenInformation)
 	{
@@ -350,21 +399,9 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 	{
 		if (dh.trueHandle != INVALID_HANDLE_VALUE)
 			return runTrue();
-		const wchar_t* fileName = dh.fileObject->fileInfo->originalName;
-		auto& info = *(FILE_NAME_INFORMATION*)FileInformation;
-		ULONG header = FIELD_OFFSET(FILE_NAME_INFORMATION, FileName);
-		ULONG nameBytes = (ULONG)(wcslen(fileName) * sizeof(WCHAR));
-		ULONG required = header + nameBytes;
-		if (Length < header)
-			return STATUS_INFO_LENGTH_MISMATCH;
-		ULONG copy = Min(nameBytes, Length - header);
-		info.FileNameLength = nameBytes;
-		if (copy)
-			memcpy(info.FileName, fileName, copy);
-		IoStatusBlock->Status = STATUS_SUCCESS;
-		IoStatusBlock->Information = Min(Length, required);
-		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileNameInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
-		return STATUS_SUCCESS;
+		NTSTATUS res = setNameInformation(*(FILE_NAME_INFORMATION*)FileInformation, *dh.fileObject->fileInfo);
+		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileNameInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+		return res;
 	}
 
 	UBA_ASSERTF(false, L"NtQueryInformationFile (%u) failed using detoured handle %ls (%ls)", FileInformationClass, dh.fileObject->fileInfo->name, dh.fileObject->fileInfo->originalName);
@@ -505,7 +542,7 @@ NTSTATUS NTAPI Detoured_NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PI
 	{
 		DetouredHandle& h = asDetouredHandle(FileHandle);
 		trueHandle = h.trueHandle;
-		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, L"NtQueryDirectoryFile for using class %u not implemented for detoured handles (%ls)", FileInformationClass, HandleToName(FileHandle));
+		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, L"NtQueryDirectoryFile (%s) not implemented for detoured handles (%ls)", ToString(FileInformationClass).data, HandleToName(FileHandle));
 	}
 
 	NTSTATUS res = True_NtQueryDirectoryFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, FileInformation, Length, FileInformationClass, ReturnSingleEntry, FileName, RestartScan);
@@ -612,7 +649,7 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 			UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
 			TimerScope ts(g_kernelStats.setFileInfo);
 			auto res = True_NtSetInformationFile(trueHandle, IoStatusBlock, FileInformation, Length, FileInformationClass);
-			DEBUG_LOG_TRUE(L"NtSetInformationFile", L"(%u) %llu (%ls) -> %ls", FileInformationClass, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+			DEBUG_LOG_TRUE(L"NtSetInformationFile", L"(%s) %llu (%ls) -> %ls", ToString(FileInformationClass).data, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
 			return res;
 		};
 
@@ -622,6 +659,18 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 	DetouredHandle& h = asDetouredHandle(FileHandle);
 	trueHandle = h.trueHandle;
 
+	if (FileInformationClass == FileBasicInformation)
+	{
+		auto& info = *(FILE_BASIC_INFORMATION*)FileInformation;
+		u32 attr = info.FileAttributes;
+		bool attrUnchanged = attr == (g_isRunningWine ? 0 : 0xFFFFFFFF);
+		if (attrUnchanged && info.CreationTime.QuadPart == -1 && info.LastWriteTime.QuadPart == -1)
+		{
+			DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"(FileBasic) %llu IGNORE (%ls)", uintptr_t(FileHandle), HandleToName(FileHandle));
+			return TRUE;
+		}
+		return runTrue();
+	}
 	if (FileInformationClass == FilePositionInformation)
 	{
 		auto& info = *(FILE_POSITION_INFORMATION*)FileInformation;
@@ -708,7 +757,7 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 	{
 		//UBA_ASSERT(!g_runningRemote);
 		// TODO: This needs to be sent back to Session.. so session can set whatever needs to be set.
-		DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"(%u) SKIPPED!!!!!!!!! %llu (%ls) -> Skipped", FileInformationClass, uintptr_t(FileHandle), HandleToName(FileHandle));
+		DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"(%s) SKIPPED!!!!!!!!! %llu (%ls) -> Skipped", ToString(FileInformationClass).data, uintptr_t(FileHandle), HandleToName(FileHandle));
 		return STATUS_SUCCESS;
 	}
 	return runTrue();
