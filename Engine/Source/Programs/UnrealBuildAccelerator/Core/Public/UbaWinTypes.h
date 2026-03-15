@@ -204,3 +204,22 @@ enum FS_INFORMATION_CLASS {};
 
 constexpr FS_INFORMATION_CLASS FileFsVolumeInformation = (FS_INFORMATION_CLASS)1;
 constexpr FS_INFORMATION_CLASS FileFsDeviceInformation = (FS_INFORMATION_CLASS)4;
+
+enum RTL_PATH_TYPE
+{
+	RtlPathTypeUnknown = 0,
+	RtlPathTypeUncAbsolute,     // "//foo"
+	RtlPathTypeDriveAbsolute,   // "c:/foo"
+	RtlPathTypeDriveRelative,   // "c:foo"
+	RtlPathTypeRooted,          // "/foo"
+	RtlPathTypeRelative,        // "foo"
+	RtlPathTypeLocalDevice,     // "//./foo"
+	RtlPathTypeRootLocalDevice  // "//."
+};
+
+struct RTL_RELATIVE_NAME_U
+{
+	UNICODE_STRING RelativeName;
+	HANDLE ContainingDirectory;
+	PVOID CurDirRef;
+};

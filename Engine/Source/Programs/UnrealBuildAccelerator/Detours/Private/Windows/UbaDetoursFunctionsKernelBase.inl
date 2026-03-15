@@ -201,8 +201,17 @@ HANDLE Detoured_CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwS
 	DEBUG_LOG_DETOURED(L"CreateFileW", L"%ls", lpFileName);
 	u32 disallowDetour = !lpFileName || Equals(lpFileName, L"nul");
 	t_disallowDetour += disallowDetour;
+
+	#if UBA_CHECK_PATH_CONVERSION
+	t_rtlCalled = false;
+	#endif
+
 	t_createFileFileName = lpFileName;
 	HANDLE h = True_CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
+
+	#if UBA_CHECK_PATH_CONVERSION
+	UBA_ASSERT(t_rtlCalled);
+	#endif
 	t_createFileFileName = nullptr;
 	t_disallowDetour -= disallowDetour;
 	return h;
@@ -217,8 +226,18 @@ HANDLE Detoured_CreateFileA(LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwSh
 	fileName.Appendf(L"%hs", lpFileName);
 	u32 disallowDetour = fileName.Equals(L"nul");
 	t_disallowDetour += disallowDetour;
+
+	#if UBA_CHECK_PATH_CONVERSION
+	t_rtlCalled = false;
+	#endif
+
 	t_createFileFileName = fileName.data;
 	HANDLE h = True_CreateFileA(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
+
+	#if UBA_CHECK_PATH_CONVERSION
+	UBA_ASSERT(t_rtlCalled);
+	#endif
+
 	t_createFileFileName = nullptr;
 	t_disallowDetour -= disallowDetour;
 	return h;

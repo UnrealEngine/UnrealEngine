@@ -942,14 +942,24 @@ NTSTATUS NTAPI Local_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCESS
 	}
 }
 
+#define UBA_CHECK_PATH_CONVERSION 0
+
+#if UBA_CHECK_PATH_CONVERSION
+thread_local bool t_rtlCalled;
+#endif
+
 NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, PIO_STATUS_BLOCK IoStatusBlock, PLARGE_INTEGER AllocationSize, ULONG FileAttributes,
 	ULONG ShareAccess, ULONG CreateDisposition, ULONG CreateOptions, PVOID EaBuffer, ULONG EaLength)
 {
 	*hFileHandle = INVALID_HANDLE_VALUE;
 
-#if UBA_DEBUG_LOG_ENABLED
+	#if UBA_DEBUG_LOG_ENABLED
 	const wchar_t* funcName = IsCreateFunc ? L"NtCreateFile" : L"NtOpenFile"; (void)funcName;
-#endif
+	#endif
+
+	#if UBA_CHECK_PATH_CONVERSION
+	UBA_ASSERT(!t_createFileFileName || t_rtlCalled);
+	#endif
 
 	const wchar_t* createFileName = t_createFileFileName;
 
@@ -2474,9 +2484,44 @@ BOOLEAN Detoured_RtlValidateHeap(HANDLE HeapPtr, ULONG Flags, PVOID Block)
 
 NTSTATUS Detoured_RtlDosPathNameToNtPathName_U_WithStatus(PCWSTR dos_path, PUNICODE_STRING ntpath, PWSTR* file_part, VOID* reserved)
 {
+	#if UBA_CHECK_PATH_CONVERSION
+	t_rtlCalled = true;
+	#endif
 	auto res = True_RtlDosPathNameToNtPathName_U_WithStatus(dos_path, ntpath, file_part, reserved);
 	//DEBUG_LOG_TRUE(L"Detoured_RtlDosPathNameToNtPathName_U_WithStatus", L"-> %s", ToString(res).data);
 	return res;
+}
+
+NTSTATUS Detoured_RtlDosPathNameToRelativeNtPathName_U_WithStatus(PCWSTR DosFileName, PUNICODE_STRING NtFileName, PWSTR *FilePart, RTL_RELATIVE_NAME_U* RelativeName)
+{
+	#if UBA_CHECK_PATH_CONVERSION
+	t_rtlCalled = true;
+	#endif
+	return True_RtlDosPathNameToRelativeNtPathName_U_WithStatus(DosFileName, NtFileName, FilePart, RelativeName);
+}
+
+DWORD WINAPI Detoured_RtlGetFullPathName_U(const WCHAR* name, ULONG size, WCHAR* buffer, WCHAR** file_part)
+{
+	#if UBA_CHECK_PATH_CONVERSION
+	t_rtlCalled = true;
+	#endif
+	return True_RtlGetFullPathName_U(name, size, buffer, file_part);
+}
+
+ULONG WINAPI Detoured_RtlGetFullPathName_UEx(const WCHAR* name, ULONG size, WCHAR* buffer, WCHAR** file_part, RTL_PATH_TYPE* type)
+{
+	#if UBA_CHECK_PATH_CONVERSION
+	t_rtlCalled = true;
+	#endif
+	return True_RtlGetFullPathName_UEx(name, size, buffer, file_part, type);
+}
+
+BOOLEAN NTAPI Detoured_RtlDosPathNameToRelativeNtPathName_U(PCWSTR DosName, PUNICODE_STRING NtName, PWSTR *FilePart, RTL_RELATIVE_NAME_U* RelativeName)
+{
+	#if UBA_CHECK_PATH_CONVERSION
+	t_rtlCalled = true;
+	#endif
+	return True_RtlDosPathNameToRelativeNtPathName_U(DosName, NtName, FilePart, RelativeName);
 }
 
 #endif
