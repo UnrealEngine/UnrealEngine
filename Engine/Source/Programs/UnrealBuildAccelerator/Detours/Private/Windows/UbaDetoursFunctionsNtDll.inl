@@ -63,6 +63,8 @@ StringBuffer<32> ToString(NTSTATUS s)
 		return res.Append(L"STATUS_SHARING_VIOLATION");
 	if (s == STATUS_ACCESS_DENIED)
 		return res.Append(L"STATUS_ACCESS_DENIED");
+	if (s == STATUS_DIRECTORY_NOT_EMPTY)
+		return res.Append(L"STATUS_DIRECTORY_NOT_EMPTY");
 	return res.Appendf(L"Error (0x%x)", u32(s));
 }
 #endif
@@ -649,12 +651,15 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 			UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
 			TimerScope ts(g_kernelStats.setFileInfo);
 			auto res = True_NtSetInformationFile(trueHandle, IoStatusBlock, FileInformation, Length, FileInformationClass);
-			DEBUG_LOG_TRUE(L"NtSetInformationFile", L"(%s) %llu (%ls) -> %ls", ToString(FileInformationClass).data, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+			DEBUG_LOG_TRUE(L"NtSetInformationFile", L"(%s) %llu (%s) -> %s", ToString(FileInformationClass).data, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
 			return res;
 		};
 
 	if (!isDetouredHandle(FileHandle))
+	{
+		UBA_ASSERT(!isListDirectoryHandle(FileHandle));
 		return runTrue();
+	}
 
 	DetouredHandle& h = asDetouredHandle(FileHandle);
 	trueHandle = h.trueHandle;
@@ -2492,11 +2497,13 @@ NTSTATUS Detoured_RtlDosPathNameToNtPathName_U_WithStatus(PCWSTR dos_path, PUNIC
 	return res;
 }
 
-NTSTATUS Detoured_RtlDosPathNameToRelativeNtPathName_U_WithStatus(PCWSTR DosFileName, PUNICODE_STRING NtFileName, PWSTR *FilePart, RTL_RELATIVE_NAME_U* RelativeName)
+NTSTATUS Detoured_RtlDosPathNameToRelativeNtPathName_U_WithStatus(PCWSTR DosFileName, PUNICODE_STRING NtFileName, PWSTR* FilePart, RTL_RELATIVE_NAME_U* RelativeName)
 {
 	#if UBA_CHECK_PATH_CONVERSION
 	t_rtlCalled = true;
 	#endif
+	//UBA_ASSERT(!FilePart);
+	//UBA_ASSERT(!RelativeName);
 	return True_RtlDosPathNameToRelativeNtPathName_U_WithStatus(DosFileName, NtFileName, FilePart, RelativeName);
 }
 

@@ -210,7 +210,8 @@ HANDLE Detoured_CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwS
 	HANDLE h = True_CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
 
 	#if UBA_CHECK_PATH_CONVERSION
-	UBA_ASSERT(t_rtlCalled);
+	bool doNotCheckRtlCalled = g_isRunningWine && (!lpFileName || !lpFileName[0] || dwCreationDisposition < CREATE_NEW || dwCreationDisposition > TRUNCATE_EXISTING);
+	UBA_ASSERTF(doNotCheckRtlCalled || t_rtlCalled, TC("Rtl path conversion not called fo rpath %s"), lpFileName);
 	#endif
 	t_createFileFileName = nullptr;
 	t_disallowDetour -= disallowDetour;
@@ -323,10 +324,9 @@ BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 
 	if (pathName.StartsWith(g_systemTemp.data))
 	{
+		DEBUG_LOG_TRUE(L"RemoveDirectoryW", L"(NODETOUR) %ls", lpPathName);
 		SuppressCreateFileDetourScope s; // TODO: Revisit this.. will not work remotely
-		BOOL res = True_RemoveDirectoryW(lpPathName);
-		DEBUG_LOG_TRUE(L"RemoveDirectoryW", L"%ls -> %ls", lpPathName, ToString(res));
-		return res;
+		return True_RemoveDirectoryW(lpPathName);
 	}
 
 	DevirtualizePath(pathName);
@@ -2222,6 +2222,8 @@ BOOL Detoured_SetFileInformationByHandle(HANDLE hFile, FILE_INFO_BY_HANDLE_CLASS
 	}
 	else if (FileInformationClass == FileEndOfFileInfo)
 	{
+		// TODO: THIS CAN BE REMOVED!!
+
 		if (MemoryFile* mf = fi.memoryFile)
 		{
 			auto& info = *(FILE_END_OF_FILE_INFO*)lpFileInformation;
@@ -3086,9 +3088,13 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		writer.Flush();
 		BinaryReader reader;
 		processId = reader.ReadU32();
-		UBA_ASSERTF(processId > 0, L"Failed to create process %s", originalCmd.data);
 		if (!processId)
+		{
+			pcs.Leave();
+			UBA_ASSERTF(processId > 0, L"Failed to create process %s", originalCmd.data);
+			SetLastError(ERROR_ACCESS_DENIED); // This is wrong but there should be info in the log
 			return FALSE;
+		}
 
 		reader.Skip(sizeof(u32)); // Rules index
 
@@ -3209,16 +3215,27 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		}
 	}
 
+	#if UBA_DEBUG
+	bool debugWineCalls = false;//application.EndsWith(L"node.exe");
+	if (debugWineCalls && !lpEnvironment)
+		lpEnvironment = True_GetEnvironmentStringsW();
+	#endif
+
 	// Sometimes programs decides to change environment variables such as TEMP/TMP/SystemRoot etc which will break when running remotely
 	Vector<tchar> tempEnvironment;
 	if (lpEnvironment)
 	{
-		auto addChars = [&](const tchar* text, u64 len)
+		u32 reserveSize = 1;
+		for(StringView env = ToView((tchar*)lpEnvironment); env.count; env = ToView(env.data + env.count + 1))
+			reserveSize += env.count+1;
+		tempEnvironment.reserve(reserveSize);
+
+		auto addChars = [&](StringView text)
 			{
 				u64 destPos = tempEnvironment.size();
-				tempEnvironment.resize(tempEnvironment.size() + len);
+				tempEnvironment.resize(tempEnvironment.size() + text.count);
 				tchar* dest = tempEnvironment.data() + destPos;
-				memcpy(dest, text, len*sizeof(tchar));
+				memcpy(dest, text.data, text.count*sizeof(tchar));
 			};
 		UBA_ASSERT(dwCreationFlags & CREATE_UNICODE_ENVIRONMENT);
 		for(StringView env = ToView((tchar*)lpEnvironment); env.count; env = ToView(env.data + env.count + 1))
@@ -3228,14 +3245,19 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 			StringView name = env.SubStr(0, equalPos);
 			if (name.Equals(TCV("TEMP")) || name.Equals(TCV("TMP")))
 			{
-				addChars(name.data, name.count+1);
-				addChars(g_systemTemp.data, g_systemTemp.count+1);
+				addChars({name.data, name.count+1});
+				addChars({g_systemTemp.data, g_systemTemp.count+1});
 			}
 			else
 			{
-				addChars(env.data, env.count+1);
+				addChars({env.data, env.count+1});
 			}
 		}
+
+		#if UBA_DEBUG
+		if (debugWineCalls)
+			addChars(TCV("WINEDEBUG=,+file\0")); //"WINEDEBUG=+relay,+process,+file\0"
+		#endif
 
 		tempEnvironment.push_back(0);
 		lpEnvironment = tempEnvironment.data();
@@ -3316,8 +3338,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	UBA_ASSERTF(res, L"Failed to spawn process %ls (Error code: %u)", finalCommandLine, lastError);
 
 	HANDLE trueHandle = lpProcessInformation->hProcess;
-
-	if (!res || trueHandle == INVALID_HANDLE_VALUE)
+	if (!res || trueHandle == NULL)
 	{
 		DEBUG_LOG_DETOURED(L"CreateProcessW", L"FAILED");
 		return FALSE;
@@ -3386,6 +3407,15 @@ BOOL Detoured_TerminateProcess(HANDLE hProcess, UINT uExitCode)
 			SendExitMessage((DWORD)uExitCode, GetTime());
 			PostDeinit();
 		}
+		else
+		{
+			DWORD pid = GetProcessId(hProcess);
+			DEBUG_LOG(L"PROCESS %u WILL BE TERMINATED", pid);
+			RPC_MESSAGE(ExitChildProcess, detach) // Let it be part of detach timer for now
+			writer.WriteU32(pid);
+			writer.WriteU32(uExitCode);
+			writer.Flush();
+		}
 	}
 
 	return True_TerminateProcess(hProcess, uExitCode);
@@ -3410,6 +3440,7 @@ BOOL Detoured_AssignProcessToJobObject(HANDLE hJob, HANDLE hProcess)
 				DEBUG_LOG(L"PROCESS %u WILL BE TERMINATED from job %llu", pid, u64(hJob));
 				RPC_MESSAGE(ExitChildProcess, detach) // Let it be part of detach timer for now
 				writer.WriteU32(pid);
+				writer.WriteU32(0xC000010A);
 				writer.Flush();
 			}
 		}

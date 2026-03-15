@@ -2614,7 +2614,7 @@ namespace uba
 		if (hasExited && process.exitCode != 0)
 			out.Info(TC("  ExitCode:  %u"), process.exitCode);
 
-		if (process.stop != ~u64(0))
+		if (process.stop != ~u64(0) && process.stats.size())
 		{
 			out.Info(TC(""));
 

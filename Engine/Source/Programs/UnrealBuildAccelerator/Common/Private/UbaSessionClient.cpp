@@ -1016,7 +1016,7 @@ namespace uba
 			}
 		}
 
-		UBA_ASSERTF(false, TC("Code path not implemented.. should likely send message to server"));
+		UBA_ASSERTF(false, TC("NotImplemented - chmod on non-written file %s (should be sent message to server"), msg.fileName.data);
 		return true;
 	}
 

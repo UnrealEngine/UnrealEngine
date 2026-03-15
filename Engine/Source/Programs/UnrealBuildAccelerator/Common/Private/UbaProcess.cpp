@@ -1337,7 +1337,7 @@ namespace uba
 		TString applicationStr = reader.ReadString();
 		TString commandLineWithoutApplication = reader.ReadLongString();
 
-		UBA_ASSERTF(!applicationStr.empty() && (applicationStr[0] != '\"' || applicationStr[1] != '\"'), TC("Invalid application name: %s"), applicationStr.c_str());
+		UBA_ASSERTF(!applicationStr.empty() && (applicationStr[0] != '\"' || applicationStr[1] != '\"'), TC("Invalid application name: %s  (Length %llu)"), applicationStr.c_str(), applicationStr.size());
 
 		StringBuffer<> currentDir;
 		reader.ReadString(currentDir);
@@ -1384,6 +1384,7 @@ namespace uba
 
 		const char* detoursLib = m_session.m_detoursLibrary[IsLinux][IsArmBinary].c_str();
 		u32 detoursLibLen = u32(m_session.m_detoursLibrary[IsLinux][IsArmBinary].size());
+		UBA_ASSERT(detoursLibLen < 1024);
 
 		writer.WriteU32(childProcessId);
 		writer.WriteU32(info.rules->index);
@@ -1481,11 +1482,13 @@ namespace uba
 	{
 		// TODO: Should this traverse down? This is used for when child processes are terminated through job being closed. used by node.exe (building chrome)
 		u32 nativeProcessId = reader.ReadU32();
+		u32 exitCode = reader.ReadU32();
 		for (auto& child : m_childProcesses)
 		{
 			auto& process = *(ProcessImpl*)child.m_process;
 			if (process.m_nativeProcessId != nativeProcessId)
 				continue;
+			m_session.m_logger.Info(TC("CHILD TERMINATED. Exit code %u"), exitCode);
 			process.m_parentReportedExit = true;
 			return true;
 		}
@@ -1517,7 +1520,7 @@ namespace uba
 
 	bool ProcessImpl::HandleInputDependencies(BinaryReader& reader, BinaryWriter& writer)
 	{
-		UBA_ASSERT(m_startInfo.trackInputs);
+		UBA_ASSERTF(m_startInfo.trackInputs, TC("Got InputDependencies message even though track input dependencies was not set (%u)"), m_id);
 
 		if (u64 reserveSize = reader.Read7BitEncoded())
 			m_trackedInputs.reserve(m_trackedInputs.size() + reserveSize);
@@ -2081,14 +2084,14 @@ namespace uba
 				return UBA_EXIT_CODE(6);
 			}
 
-			//auto closeThreadHandle = MakeGuard([&]() { CloseHandle(pi.hThread); });
-			//auto closeProcessHandle = MakeGuard([&]() { CloseHandle(pi.hProcess); });
-
 			destroyAttr.Execute();
 
 			m_nativeProcessHandle = (ProcHandle)(u64)processInfo.hProcess;
 			m_nativeProcessId = processInfo.dwProcessId;
 			m_nativeThreadHandle = processInfo.hThread;
+
+			if (m_nativeProcessHandle == InvalidProcHandle) 
+				logger.Error(TC("Seems like DetourCreateProcessWithDllEx succeeded starting %s but returned a process handle that is invalid (0)?"), commandLine.c_str());
 
 			#if UBA_DEBUG
 			USHORT processMachine = 0;
@@ -2168,7 +2171,8 @@ namespace uba
 
 			if (!DetourCopyPayloadToProcess((HANDLE)m_nativeProcessHandle, DetoursPayloadGuid, &payload, sizeof(payload)))
 			{
-				logger.Error(TC("Failed to copy payload to process %llu - %s (%s)"), m_nativeProcessHandle, m_realApplication.c_str(), LastErrorToText().data);
+				if (!m_cancelled && !m_parentReportedExit)
+					logger.Error(TC("Process with id %u failed to copy payload to %sprocess %llu - %s (%s)"), m_id, m_parentProcess?TC("child "):TC(""), m_nativeProcessHandle, m_realApplication.c_str(), LastErrorToText().data);
 				return UBA_EXIT_CODE(9);
 			}
 		}
@@ -2194,7 +2198,8 @@ namespace uba
 
 		if (!m_startInfo.startSuspended && ResumeThread(m_nativeThreadHandle) == -1)
 		{
-			logger.Error(TC("Failed to resume thread for"));//% ls. (% ls)", commandLine.c_str(), LastErrorToText().data);
+			LogEntryType logType = (m_cancelled || m_parentReportedExit) ? LogEntryType_Info : LogEntryType_Error;
+			logger.Logf(logType, TC("Failed to resume thread %llu for processid %u - %s. (%s)"), m_nativeThreadHandle, m_id, m_realApplication.c_str(), LastErrorToText().data);
 			return UBA_EXIT_CODE(11);
 		}
 

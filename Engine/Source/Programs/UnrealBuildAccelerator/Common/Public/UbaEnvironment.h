@@ -13,7 +13,7 @@ namespace uba
 	void CloseMutex(MutexHandle mutex);
 
 	enum ProcHandle : u64 {};
-	inline constexpr ProcHandle InvalidProcHandle = ((ProcHandle)(u64)-1);
+	inline constexpr ProcHandle InvalidProcHandle = (ProcHandle)0ull;
 	ProcHandle GetCurrentProcessHandle();
 
 	u32 GetEnvironmentVariableW(const tchar* name, tchar* buffer, u32 nSize);
