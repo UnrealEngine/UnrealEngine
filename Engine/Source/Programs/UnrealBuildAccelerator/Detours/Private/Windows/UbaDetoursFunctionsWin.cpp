@@ -1066,8 +1066,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 
 	{
 		RPC_MESSAGE(Init, init)
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 
 		g_processId = reader.ReadU32();
 		g_isChild = reader.ReadBool();
@@ -1231,8 +1230,7 @@ extern "C"
 		RPC_MESSAGE(Custom, log)
 		writer.WriteU32(sendSize);
 		writer.WriteBytes(send, sendSize);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		u32 recvSize = reader.ReadU32();
 		UBA_ASSERT(recvSize < recvCapacity);
 		reader.ReadBytes(recv, recvSize);
@@ -1242,8 +1240,7 @@ extern "C"
 	UBA_DETOURED_API bool UbaFlushWrittenFiles()
 	{
 		RPC_MESSAGE(FlushWrittenFiles, log)
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		return reader.ReadBool();
 	}
 
@@ -1253,8 +1250,7 @@ extern "C"
 			RPC_MESSAGE(UpdateEnvironment, log)
 			writer.WriteString(reason ? reason : L"");
 			writer.WriteBool(resetStats);
-			writer.Flush();
-			BinaryReader reader;
+			BinaryReader reader = writer.Flush();
 			if (!reader.ReadBool())
 				return false;
 		}
@@ -1292,8 +1288,7 @@ extern "C"
 			g_stats.Write(writer);
 			g_kernelStats.Write(writer);
 
-			writer.Flush();
-			BinaryReader reader;
+			BinaryReader reader = writer.Flush();
 			newProcess = reader.ReadBool();
 			*outShouldExit = reader.ReadBool();
 			if (newProcess)

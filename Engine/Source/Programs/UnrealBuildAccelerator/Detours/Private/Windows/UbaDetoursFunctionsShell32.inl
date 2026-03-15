@@ -13,8 +13,7 @@ HRESULT Detoured_SHGetKnownFolderPath(REFKNOWNFOLDERID rfid, DWORD dwFlags, HAND
 		RPC_MESSAGE(SHGetKnownFolderPath, getFullFileName)
 		writer.WriteBytes(&rfid, sizeof(KNOWNFOLDERID));
 		writer.WriteU32(dwFlags);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		HRESULT res = reader.ReadU32();
 		*ppszPath = NULL;
 		if (res == S_OK)

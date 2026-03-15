@@ -965,14 +965,10 @@ UBA_EXPORT int UBA_WRAPPER(mkdir)(const char* path, mode_t mode)
 	StringKey pathNameKey = ToFilenameKey(pathName);
 
 	{
-		TimerScope ts(g_stats.createFile);
-		SCOPED_FUTEX(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_CreateDirectory);
+		RPC_MESSAGE(CreateDirectory, createFile);
 		writer.WriteStringKey(pathNameKey);
 		writer.WriteString(pathName);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		res = reader.ReadBool() ? 0 : -1;
 		errorCode = reader.ReadU32();
 		directoryTableSize = reader.ReadU32();
@@ -1005,14 +1001,10 @@ UBA_EXPORT int UBA_WRAPPER(rmdir)(const char* path)
 	StringKey pathNameKey = ToFilenameKey(pathName);
 
 	{
-		TimerScope ts(g_stats.deleteFile);
-		SCOPED_FUTEX(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_RemoveDirectory);
+		RPC_MESSAGE(RemoveDirectory, deleteFile);
 		writer.WriteStringKey(pathNameKey);
 		writer.WriteString(pathName);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();;
 		res = reader.ReadBool();
 		errorCode = reader.ReadU32();
 		directoryTableSize = reader.ReadU32();
@@ -1798,17 +1790,13 @@ UBA_EXPORT int UBA_WRAPPER(rename)(const char* oldpath, const char* newpath)
 	u32 errorCode;
 	bool result;
 	{
-		TimerScope ts(g_stats.moveFile);
-		SCOPED_FUTEX(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_MoveFile);
+		RPC_MESSAGE(MoveFile, moveFile);
 		writer.WriteStringKey(oldKey);
 		writer.WriteString(fixedOldPath);
 		writer.WriteStringKey(newKey);
 		writer.WriteString(fixedNewPath);
 		writer.WriteU32(0);// dwFlags);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		result = reader.ReadBool();
 		errorCode = reader.ReadU32();
 		directoryTableSize = reader.ReadU32();
@@ -1862,15 +1850,11 @@ UBA_EXPORT int UBA_WRAPPER(chmod)(const char* pathname, mode_t mode)
 	StringKey key = ToFilenameKey(fixedName);
 	u32 errorCode;
 	{
-		TimerScope ts(g_stats.chmod);
-		SCOPED_FUTEX(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_Chmod);
+		RPC_MESSAGE(Chmod, chmod);
 		writer.WriteStringKey(key);
 		writer.WriteString(fixedName);
 		writer.WriteU32(mode);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		errorCode = reader.ReadU32();
 		//DEBUG_LOG_PIPE(L"MoveFile", L"%ls to %ls", lpExistingFileName, lpNewFileName);
 	}
@@ -1929,8 +1913,7 @@ UBA_EXPORT int UBA_WRAPPER(symlink)(const char* path1, const char* path2)
 		writer.WriteString(fromPath);
 		writer.WriteStringKey(toKey);
 		writer.WriteString(toPath);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		reader.ReadString(newFromName);
 		reader.ReadString(newToName);
 		closeId = reader.ReadU32();
@@ -1997,15 +1980,11 @@ int Shared_DeleteFile(const char* funcName, const char* pathname)
 	u32 errorCode;
 	{
 		u32 closeId = 0;
-		TimerScope ts(g_stats.deleteFile);
-		SCOPED_FUTEX(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_DeleteFile);
+		RPC_MESSAGE(DeleteFile, deleteFile);
 		writer.WriteString(fixedName);
 		writer.WriteStringKey(fileNameKey);
 		writer.WriteU32(closeId);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		result = reader.ReadBool();
 		errorCode = reader.ReadU32();
 		directoryTableSize = reader.ReadU32();
@@ -2096,18 +2075,14 @@ bool ExecuteHostRun(StringBufferBase& out, const char* const* argv, bool removeL
 		FlattenArgs(command, argv);
 		DEBUG_LOG_DETOURED("HostRun", "%s", command.data)
 	}
-	TimerScope ts(g_stats.getFullFileName);
-	SCOPED_FUTEX(g_communicationLock, pcs);
-	BinaryWriter writer;
-	writer.WriteByte(MessageType_HostRun);
+	RPC_MESSAGE(HostRun, getFullFileName);
 	u16& size = *(u16*)writer.AllocWrite(2);
 	u64 pos = writer.GetPosition();
 	for (u32 i = 0; argv[i]; ++i)
 		writer.WriteString(argv[i]);
 	size = u16(writer.GetPosition() - pos);
-	writer.Flush();
 
-	BinaryReader reader;
+	BinaryReader reader = writer.Flush();
 	bool success = reader.ReadBool();
 	reader.ReadString(out);
 	
@@ -2256,8 +2231,7 @@ int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_acti
 	#endif
 	
 	{
-		TimerScope ts(g_stats.createProcess);
-		SCOPED_FUTEX(g_communicationLock, pcs);
+		RPC_MESSAGE(CreateProcess, createProcess);
 
 		const char* pwd = "";
 		//while (char* env = envp[i++])
@@ -2270,16 +2244,13 @@ int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_acti
 		//	}
 		//}
 
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_CreateProcess);
 		writer.WriteString(path); // Application
 		writer.WriteLongString(cmdLineWithoutApplication, CommunicationMemSize - 4096);
 		writer.WriteString(pwd); // Current dir
 		writer.WriteBool(false); // Start suspended
 		writer.WriteBool(true); // Is child
-		writer.Flush();
+		BinaryReader reader = writer.Flush();
 
-		BinaryReader reader;
 		processId = reader.ReadU32();
 
 		if (!processId) // Can happen if session client got disconnected from server session
@@ -2346,10 +2317,7 @@ int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_acti
 	bool success = res == 0;
 
 	{
-		TimerScope ts(g_stats.createProcess);
-		SCOPED_FUTEX(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_StartProcess);
+		RPC_MESSAGE(StartProcess, createProcess);
 		writer.WriteU32(processId);
 		writer.WriteBool(success);
 		writer.WriteU32(res);
@@ -2564,10 +2532,7 @@ int Internal_execve(const char* pathname, char* const _Nullable argv[], char* co
 	}
 
 	{
-		TimerScope ts(g_stats.createProcess);
-		SCOPED_FUTEX(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_ExitChildProcess);
+		RPC_MESSAGE(ExitChildProcess, createProcess);
 		writer.WriteU32(pid);
 	}
 
@@ -2935,12 +2900,8 @@ namespace uba
 		u32 overlayFilesSize;
 
 		{
-			TimerScope ts(g_stats.init);
-			SCOPED_FUTEX(g_communicationLock, pcs);
-			BinaryWriter writer;
-			writer.WriteByte(MessageType_Init);
-			writer.Flush();
-			BinaryReader reader;
+			RPC_MESSAGE(Init, init);
+			BinaryReader reader = writer.Flush();
 
 			g_processId = reader.ReadU32();
 			g_isChild = reader.ReadBool();
@@ -3065,8 +3026,7 @@ namespace uba
 
 		SendInput();
 
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_Exit);
+		RPC_MESSAGE(Exit, log);
 		writer.WriteU32(0); // Exit code
 		writer.WriteString(""); // Log name
 		g_stats.Write(writer);
@@ -3124,8 +3084,7 @@ namespace uba
 			if (!allowTerminate)
 				return;
 
-			BinaryWriter writer;
-			writer.WriteByte(MessageType_Exit);
+			RPC_MESSAGE(Exit, log);
 			writer.WriteU32(terminateCode); // Exit code
 			writer.WriteString(""); // Log name
 			g_stats.Write(writer);
@@ -3172,16 +3131,13 @@ extern "C"
 		u32 overlayFilesSize = 0;
 		u32 directoryTableSize = 0;
 		{
-			SCOPED_FUTEX(g_communicationLock, pcs);
-			BinaryWriter writer;
-			writer.WriteByte(MessageType_GetNextProcess);
+			RPC_MESSAGE(GetNextProcess, log);
 			writer.WriteU32(prevExitCode);
 			writer.WriteU32(timeOutMs);
 			g_stats.Write(writer);
 			g_kernelStats.Write(writer);
 
-			writer.Flush();
-			BinaryReader reader;
+			BinaryReader reader = writer.Flush();
 			newProcess = reader.ReadBool();
 			*outShouldExit = reader.ReadBool();
 			if (newProcess)

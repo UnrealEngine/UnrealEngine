@@ -92,7 +92,6 @@
 	DETOURED_FUNCTION(GetFinalPathNameByHandleW) \
 	DETOURED_FUNCTION(CreateProcessW) \
 	DETOURED_FUNCTION(CreateProcessA) \
-	DETOURED_FUNCTION(TerminateProcess) \
 	DETOURED_FUNCTION(SearchPathW) \
 	DETOURED_FUNCTION(LoadLibraryExW) \
 	DETOURED_FUNCTION(GetStdHandle) \
@@ -148,6 +147,7 @@
 	DETOURED_FUNCTION(NtQuerySecurityObject) \
 	DETOURED_FUNCTION(NtSetInformationFile) \
 	DETOURED_FUNCTION(NtSetInformationObject) \
+	DETOURED_FUNCTION(NtTerminateProcess) \
 	DETOURED_FUNCTION(NtCreateSection) \
 	DETOURED_FUNCTION(RtlExitUserProcess) \
 	DETOURED_FUNCTION(RtlSizeHeap) \
@@ -368,7 +368,6 @@
 	DETOURED_FUNCTION(RtlDosPathNameToRelativeNtPathName_U) \
 	DETOURED_FUNCTION(NtCreateIoCompletion) \
 	DETOURED_FUNCTION(NtFlushBuffersFileEx) \
-	DETOURED_FUNCTION(NtTerminateProcess) \
 	DETOURED_FUNCTION(NtAlpcCreatePort) \
 	DETOURED_FUNCTION(NtAlpcConnectPort) \
 	DETOURED_FUNCTION(NtAlpcCreatePortSection) \
@@ -443,6 +442,12 @@ extern "C" {
 	NTSTATUS NTAPI NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus);
 	NTSTATUS NTAPI NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation, ULONG Length, FILE_INFORMATION_CLASS FileInformationClass);
 	NTSTATUS NTAPI NtSetInformationObject(HANDLE ObjectHandle, OBJECT_INFORMATION_CLASS ObjectInformationClass, PVOID ObjectInformation, ULONG Length);
+	NTSTATUS NTAPI NtCreateJobObject(HANDLE* handle, ACCESS_MASK access, const OBJECT_ATTRIBUTES* attr);
+	NTSTATUS NTAPI NtOpenJobObject(HANDLE* handle, ACCESS_MASK access, const OBJECT_ATTRIBUTES *attr);
+	NTSTATUS NTAPI NtQueryInformationJobObject(HANDLE handle, JOBOBJECTINFOCLASS infoClass, void* info, ULONG len, ULONG* retLen);
+	NTSTATUS NTAPI NtSetInformationJobObject(HANDLE handle, JOBOBJECTINFOCLASS infoClass, void* info, ULONG len);
+	NTSTATUS NTAPI NtAssignProcessToJobObject(HANDLE job, HANDLE process);
+	NTSTATUS NTAPI NtTerminateJobObject(HANDLE handle, NTSTATUS status);
 	NTSTATUS NTAPI NtCreateSection(PHANDLE SectionHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, PLARGE_INTEGER MaximumSize, ULONG SectionPageProtection, ULONG AllocationAttributes, HANDLE FileHandle);
 	NTSTATUS NTAPI NtCreateIoCompletion(PHANDLE IoCompletionHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, ULONG Count);
 	NTSTATUS NTAPI NtQuerySecurityObject(HANDLE Handle, SECURITY_INFORMATION SecurityInformation, PSECURITY_DESCRIPTOR SecurityDescriptor, ULONG Length, PULONG LengthNeeded);

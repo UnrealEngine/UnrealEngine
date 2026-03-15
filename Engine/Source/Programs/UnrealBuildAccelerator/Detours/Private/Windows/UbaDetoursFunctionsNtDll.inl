@@ -768,7 +768,7 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 	return runTrue();
 }
 
-NTSTATUS NTAPI Detoured_NtSetInformationObject(HANDLE ObjectHandle, OBJECT_INFORMATION_CLASS ObjectInformationClass, PVOID ObjectInformation, ULONG Length)
+NTSTATUS Detoured_NtSetInformationObject(HANDLE ObjectHandle, OBJECT_INFORMATION_CLASS ObjectInformationClass, PVOID ObjectInformation, ULONG Length)
 {
 	if (isDetouredHandle(ObjectHandle))
 	{
@@ -779,6 +779,55 @@ NTSTATUS NTAPI Detoured_NtSetInformationObject(HANDLE ObjectHandle, OBJECT_INFOR
 	auto res = True_NtSetInformationObject(ObjectHandle, ObjectInformationClass, ObjectInformation, Length);
 	DEBUG_LOG_TRUE(L"NtSetInformationObject", L"(%u) %llu (%ls) -> %ls", ObjectInformationClass, uintptr_t(ObjectHandle), HandleToName(ObjectHandle), ToString(res).data);
 	return res;
+}
+
+NTSTATUS NTAPI Detoured_NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus)
+{
+	// NtTerminateProcess can be reached in three ways.. one is through ExitProcess, TerminateProcess and NtTerminateProcess
+	// If called through ExitMessage we don't want to do anymore work here.
+	DETOURED_CALL(TerminateProcess);
+	DEBUG_LOG_DETOURED(L"NtTerminateProcess", L"%llu (%ls) ExitCode: %u", u64(ProcessHandle), HandleToName(ProcessHandle), ExitStatus);
+
+	if (ProcessHandle == NULL)
+		return True_NtTerminateProcess(ProcessHandle, ExitStatus);
+
+	HANDLE trueProcess = ProcessHandle;
+
+	bool isSelf = trueProcess == GetCurrentProcess();
+	if (!isSelf)
+		if (isDetouredHandle(trueProcess))
+			trueProcess = asDetouredHandle(trueProcess).trueHandle;
+
+	DWORD pid = GetProcessId(trueProcess);
+	if (!isSelf)
+		isSelf = pid == GetCurrentProcessId();
+
+	if (isSelf)
+	{
+		// Not called through ExitProcess
+		if (!g_exitMessageSent)
+		{
+			CloseCaches();
+			SendExitMessage((DWORD)ExitStatus, GetTime());
+			PostDeinit();
+			#if UBA_DEBUG_LOG_ENABLED
+			FlushDebugLog();
+			#endif
+		}
+		return True_NtTerminateProcess(trueProcess, ExitStatus);
+	}
+
+	pid = GetProcessId(trueProcess);
+	if (pid != GetCurrentProcessId())
+	{
+		DEBUG_LOG(L"PROCESS %u WILL BE TERMINATED", pid);
+		RPC_MESSAGE(ExitChildProcess, detach) // Let it be part of detach timer for now
+		writer.WriteU32(pid);
+		writer.WriteU32(ExitStatus);
+		writer.Flush();
+	}
+
+	return True_NtTerminateProcess(ProcessHandle, ExitStatus);
 }
 
 NTSTATUS NTAPI Detoured_NtCreateSection(PHANDLE SectionHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, PLARGE_INTEGER MaximumSize, ULONG SectionPageProtection, ULONG AllocationAttributes, HANDLE FileHandle)
@@ -2380,12 +2429,6 @@ NTSTATUS NTAPI Detoured_NtFlushBuffersFileEx(HANDLE FileHandle, ULONG Flags, PVO
 	DETOURED_CALL(NtFlushBuffersFileEx);
 	UBA_ASSERT(!isDetouredHandle(FileHandle));
 	return True_NtFlushBuffersFileEx(FileHandle, Flags, Parameters, ParametersSize, IoStatusBlock);
-}
-
-NTSTATUS NTAPI Detoured_NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus)
-{
-	// NtTerminateProcess runs after DllMain DLL_PROCESS_DETACH which means we can't use this to send exit messaage etc
-	return True_NtTerminateProcess(ProcessHandle, ExitStatus);
 }
 
 NTSTATUS NTAPI Detoured_NtAlpcCreatePort(PHANDLE PortHandle, POBJECT_ATTRIBUTES ObjectAttributes, PALPC_PORT_ATTRIBUTES PortAttributes)

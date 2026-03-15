@@ -407,15 +407,34 @@ namespace uba
 		#endif
 	}
 
+	bool TakeLockForRpc()
+	{
+		for (u32 i=0; i!=5; ++i)
+		{
+			if (g_communicationLock.TryEnter())
+				return true;
+			Sleep(100);
+		}
+		DEBUG_LOG(TC("TakeLockForRpc failed"));
+		return false;
+	}
+
 	void Rpc_WriteLog(const tchar* text, u64 textCharLength, bool printInSession, bool isError)
 	{
 		DEBUG_LOG(TC("LOG  %.*s"), u32(textCharLength), text); // TODO: Investigate, deadlocks on non-windows
 		// DEBUG_LOG(TC("LOG [%7u] %.*s"), GetCurrentThreadId(), u32(textCharLength), text);
-		RPC_MESSAGE(Log, log)
+
+		if (!TakeLockForRpc())
+		{
+			FlushDebug();
+			return;
+		}
+		RPC_MESSAGE_NO_LOCK(Log, log)
 		writer.WriteBool(printInSession);
 		writer.WriteBool(isError);
 		writer.WriteString(text, textCharLength);
 		writer.Flush();
+		g_communicationLock.Leave();
 	}
 
 	void Rpc_WriteLogf(const tchar* format, ...)
@@ -430,24 +449,18 @@ namespace uba
 
 	UBA_NOINLINE void Rpc_ResolveCallstack(StringBufferBase& out, u32 skipCallstackCount, void* context)
 	{
-		u32 tryCount = 0;
-		bool hasLock = false;
-		while (tryCount++ < 5)
+		if (!TakeLockForRpc())
 		{
-			hasLock = g_communicationLock.TryEnter();
-			if (hasLock)
-				break;
-			Sleep(100);
+			out.Append(TCV("\n  Can't fetch callstack while in rpc"));
+			return;
 		}
 
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_ResolveCallstack);
+		RPC_MESSAGE_NO_LOCK(ResolveCallstack, log)
 		auto written = (u32*)writer.AllocWrite(4);
 		if (WriteCallstackInfo(writer, skipCallstackCount, context))
 		{
 			*written = u32(writer.GetPosition()) - 5;
-			writer.Flush();
-			BinaryReader reader;
+			BinaryReader reader = writer.Flush();
 			reader.ReadString(out);
 		}
 		else

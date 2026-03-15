@@ -1524,6 +1524,7 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		AddEnvironmentVariableNoLock(TCV("TEMP"), m_tempPath);
 		AddEnvironmentVariableNoLock(TCV("TMP"), m_tempPath);
+		//AddEnvironmentVariableNoLock(TCV("WINEDEBUG"), TCV("+process"));
 		#else
 		AddEnvironmentVariableNoLock(TCV("TMPDIR"), m_tempPath);
 		#endif

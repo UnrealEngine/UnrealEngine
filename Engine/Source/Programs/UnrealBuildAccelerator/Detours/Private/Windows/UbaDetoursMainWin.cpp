@@ -8,6 +8,7 @@
 
 #include "UbaProtocol.h"
 #include "UbaProcessStats.h"
+#include "UbaDefinitions.h"
 #include "UbaDetoursPayload.h"
 #include "UbaDetoursShared.h"
 #include "UbaDetoursFunctionsWin.h"
@@ -21,8 +22,8 @@ namespace uba
 	HANDLE g_readEvent;
 	HANDLE g_cancelEvent;
 	HANDLE g_messageMappingHandle;
-	u8* g_readMessageMappingMem;
 	u8* g_writeMessageMappingMem;
+	bool g_useSignalObjectAndWait;
 
 	bool WasCancelled()
 	{
@@ -59,8 +60,8 @@ namespace uba
 			return -5;
 		}
 		
-		g_readMessageMappingMem = mem;
-		g_writeMessageMappingMem = mem;// +CommunicationMemSize / 2;
+		g_useSignalObjectAndWait = !IsRunningWine(); // There seems to be a bug in wine (as of 11.0) for using this function. It can return before it should
+		g_writeMessageMappingMem = mem;
 
 		SetMemoryWorkingSet(CommunicationMemSize*2);
 
@@ -83,29 +84,47 @@ namespace uba
 
 	ANALYSIS_NORETURN void TerminateCurrentProcess(u32 exitCode)
 	{
-		if (True_TerminateProcess)
-			True_TerminateProcess(GetCurrentProcess(), exitCode);
+		if (True_NtTerminateProcess)
+			True_NtTerminateProcess(GetCurrentProcess(), exitCode);
 		else
 			TerminateProcess(GetCurrentProcess(), exitCode);
 	}
 
-	BinaryWriter::BinaryWriter()
+	BinaryWriter::BinaryWriter(ProcessCommunication)
 	{
 		m_begin = g_writeMessageMappingMem;
 		m_pos = m_begin;
 		m_end = m_begin + CommunicationMemSize;// / 2;
+
+		#if UBA_PROTOCOL_GUARD
+		WriteU32(0xdeadbeef);
+		#endif
 	}
 
-	void BinaryWriter::Flush(bool waitOnResponse)
+	BinaryReader BinaryWriter::Flush(bool waitOnResponse)
 	{
+		#if UBA_PROTOCOL_GUARD
+		if (BinaryReader(g_writeMessageMappingMem, 0, CommunicationMemSize).ReadU32() != 0xdeadbeef)
+			ExitProcess(2345);
+		#endif
+
 		if (!waitOnResponse)
 		{
 			SetEvent(g_writeEvent);
-			return;
+			return BinaryReader(nullptr, 0, 0);
 		}
 
 		TimerScope ts(g_stats.waitOnResponse);
-		DWORD res = SignalObjectAndWait(g_writeEvent, g_readEvent, 1000, FALSE);
+		DWORD res;
+		
+		if (g_useSignalObjectAndWait)
+			res = SignalObjectAndWait(g_writeEvent, g_readEvent, 1000, FALSE);
+		else
+		{
+			if (!SetEvent(g_writeEvent))
+				ExitProcess(1339);
+			res = True_WaitForSingleObject(g_readEvent, 1000);
+		}
 
 		do
 		{
@@ -131,13 +150,20 @@ namespace uba
 			res = True_WaitForSingleObject(g_readEvent, 500);
 
 		} while (true);
-	}
 
-	BinaryReader::BinaryReader()
-	{
-		m_begin = g_readMessageMappingMem;
-		m_pos = m_begin;
-		m_end = m_begin + CommunicationMemSize;// / 2;
+		BinaryReader reader(m_begin, 0, CommunicationMemSize);
+	
+		#if UBA_PROTOCOL_GUARD
+		u32 baadfood = reader.ReadU32();
+		if (baadfood != 0xbaadf00d)
+			ExitProcess(2345);
+		BinaryWriter(g_writeMessageMappingMem, 0, CommunicationMemSize).WriteU32(0xcafebabe);
+		#endif
+
+		m_begin = nullptr;
+		m_pos = 0;
+		m_end = m_begin;
+		return reader;
 	}
 }
 

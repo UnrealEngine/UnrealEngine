@@ -691,6 +691,14 @@ namespace uba
 					u64 startTime = GetTime();
 					BinaryReader reader(comMemory, 0, comMemorySize);
 					BinaryWriter writer(comMemory, 0, comMemorySize);
+
+					#if UBA_PROTOCOL_GUARD
+					u32 deadbeef = reader.ReadU32();
+					if (deadbeef != 0xdeadbeef)
+						m_session.m_logger.Error(TC("SHOULD NOT HAPPEN%s"), deadbeef == 0xbaadf00d ? TC(" (Seems like nothing was written?)") : TC(""));
+					writer.WriteU32(0xbaadf00d);
+					#endif
+
 					loop = HandleMessage(reader, writer);
 					SetWritten();
 					m_processStats.hostTotalTime += GetTime() - startTime;

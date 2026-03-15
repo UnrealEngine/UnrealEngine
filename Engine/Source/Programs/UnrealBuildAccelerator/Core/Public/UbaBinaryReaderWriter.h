@@ -7,6 +7,8 @@
 
 namespace uba
 {
+	enum ProcessCommunication { ProcessCommunication_Write };
+
 	struct BinaryWriter
 	{
 		inline void WriteByte(u8 value);
@@ -45,8 +47,8 @@ namespace uba
 		inline void Reset(u8* data, u64 offset = 0, u64 capacity = InvalidValue) { m_begin = data; m_pos = data + offset; m_end = data + capacity; }
 		inline BinaryWriter(u8* data, u64 offset = 0, u64 capacity = InvalidValue) { Reset(data, offset, capacity); }
 
-		void Flush(bool waitOnResponse = true);
-		BinaryWriter();
+		BinaryReader Flush(bool waitOnResponse = true);
+		BinaryWriter(ProcessCommunication);
 
 	protected:
 		u8* m_begin;
@@ -100,14 +102,15 @@ namespace uba
 		inline BinaryReader(const u8* data, u64 offset = 0, u64 size = InvalidValue) { m_begin = data; m_pos = data + offset; m_end = data + size; }
 		inline BinaryReader(const Vector<u8>& data, u64 offset = 0) { m_begin = data.data(); m_pos = m_begin + offset; m_end = m_begin + data.size(); }
 
-		BinaryReader();
-
 	protected:
 		inline u64 InternalReadString(tchar* str, u64 charLen);
 		inline void InternalSkipString(u64 charLen);
 		const u8* m_begin;
 		const u8* m_pos;
 		const u8* m_end;
+	private:
+		friend struct BinaryWriter;
+		BinaryReader() = delete;
 	};
 
 	template<u32 Capacity>

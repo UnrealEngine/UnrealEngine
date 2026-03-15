@@ -42,8 +42,7 @@ DWORD Local_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWORD c
 		{
 			RPC_MESSAGE(GetLongPathName, longPathName)
 			writer.WriteString(lpszShortPath);
-			writer.Flush();
-			BinaryReader reader;
+			BinaryReader reader = writer.Flush();
 			errorCode = reader.ReadU32();
 			reader.ReadString(longName);
 		}
@@ -293,8 +292,7 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 		RPC_MESSAGE(CreateDirectory, createFile)
 		writer.WriteStringKey(pathNameKey);
 		writer.WriteString(pathName);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		res = reader.ReadBool();
 		errorCode = reader.ReadU32();
 		directoryTableSize = reader.ReadU32();
@@ -340,8 +338,7 @@ BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 		RPC_MESSAGE(RemoveDirectory, deleteFile)
 		writer.WriteStringKey(pathNameKey);
 		writer.WriteString(pathName);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		res = reader.ReadBool();
 		errorCode = reader.ReadU32();
 		directoryTableSize = reader.ReadU32();
@@ -1209,8 +1206,7 @@ BOOL Shared_CopyFileExW(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR l
 		writer.WriteString(fromName);
 		writer.WriteStringKey(toKey);
 		writer.WriteString(toName);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		reader.ReadString(newFromName);
 		reader.ReadString(newToName);
 		closeId = reader.ReadU32();
@@ -1293,8 +1289,7 @@ BOOL Detoured_CreateHardLinkW(LPCWSTR lpFileName, LPCWSTR lpExistingFileName, LP
 		writer.WriteString(fromName);
 		writer.WriteStringKey(toKey);
 		writer.WriteString(toName);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		reader.ReadString(newFromName);
 		reader.ReadString(newToName);
 		closeId = reader.ReadU32();
@@ -1352,8 +1347,7 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 		writer.WriteString(fixedName);
 		writer.WriteStringKey(fileNameKey);
 		writer.WriteU32(closeId);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		result = reader.ReadBool();
 		errorCode = reader.ReadU32();
 		directoryTableSize = reader.ReadU32();
@@ -1459,8 +1453,7 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 		writer.WriteStringKey(destKey);
 		writer.WriteString(dest);
 		writer.WriteU32(dwFlags);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		result = reader.ReadBool();
 		errorCode = reader.ReadU32();
 		directoryTableSize = reader.ReadU32();
@@ -2363,8 +2356,7 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 				writer.WriteU64(fi.trueFileMapHandle.ToU64());
 				writer.WriteU64(offset + fi.trueFileMapOffset);
 				writer.WriteU64(dwNumberOfBytesToMap);
-				writer.Flush();
-				BinaryReader reader;
+				BinaryReader reader = writer.Flush();
 				view.Init(g_sharedMemoryAllocator, dwNumberOfBytesToMap, lpBaseAddress);
 				view.AddRequestedMemory(g_sharedMemoryAllocator, reader, SharedMemoryMapType_CopyOnWrite, 0);
 				SetLastError(ERROR_SUCCESS);
@@ -3085,8 +3077,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		writer.WriteString(workingDir);
 		writer.WriteBool(startSuspended);
 		writer.WriteBool(isChild);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		processId = reader.ReadU32();
 		if (!processId)
 		{
@@ -3321,6 +3312,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	}
 	#endif
 
+	u32 trueProcessId = lpProcessInformation->dwProcessId;
 	if (isChild)
 	{
 		RPC_MESSAGE(StartProcess, createProcess)
@@ -3329,7 +3321,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		writer.WriteBool(res);
 		writer.WriteU32(lastError);
 		writer.WriteU64(u64(lpProcessInformation->hProcess));
-		writer.WriteU32(lpProcessInformation->dwProcessId);
+		writer.WriteU32(trueProcessId);
 		writer.WriteU64(u64(lpProcessInformation->hThread));
 		writer.Flush();
 		DEBUG_LOG_PIPE(L"StartProcess", L"%ls %ls", application.data, originalCmd.data);
@@ -3347,7 +3339,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	detouredHandle->trueHandle = trueHandle;
 	lpProcessInformation->hProcess = makeDetouredHandle(detouredHandle);
 
-	DEBUG_LOG_DETOURED(L"CreateProcessW", L"(RESULT) %s %llu (0x%llx)", application.data, u64(lpProcessInformation->hProcess), u64(trueHandle));
+	DEBUG_LOG_DETOURED(L"CreateProcessW", L"(RESULT) %s %llu (true: %llu pid: %u)", application.data, u64(lpProcessInformation->hProcess), u64(trueHandle), trueProcessId);
 	return TRUE;
 }
 
@@ -3382,43 +3374,6 @@ BOOL Detoured_CreateProcessA(LPCSTR lpApplicationName, LPSTR lpCommandLine, LPSE
 
 	STARTUPINFOW lpStartupInfoW = *(LPSTARTUPINFOW)lpStartupInfo;
 	return Detoured_CreateProcessW(lpApplicationNameW, lpCommandLineW, lpProcessAttributes, lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment, lpCurrentDirectoryW, &lpStartupInfoW, lpProcessInformation);
-}
-
-BOOL Detoured_TerminateProcess(HANDLE hProcess, UINT uExitCode)
-{
-	DETOURED_CALL(TerminateProcess);
-	DEBUG_LOG_DETOURED(L"TerminateProcess", L"%llu (%ls) ExitCode: %u", u64(hProcess), HandleToName(hProcess), uExitCode);
-
-	// Some processes actually call terminateprocess on themselves when exiting, ugh.
-	if (hProcess == INVALID_HANDLE_VALUE)
-	{
-		CloseCaches();
-		SendExitMessage((DWORD)uExitCode, GetTime());
-		PostDeinit();
-	}
-	else
-	{
-		if (isDetouredHandle(hProcess))
-			hProcess = asDetouredHandle(hProcess).trueHandle;
-
-		if (GetProcessId(hProcess) == GetCurrentProcessId())
-		{
-			CloseCaches();
-			SendExitMessage((DWORD)uExitCode, GetTime());
-			PostDeinit();
-		}
-		else
-		{
-			DWORD pid = GetProcessId(hProcess);
-			DEBUG_LOG(L"PROCESS %u WILL BE TERMINATED", pid);
-			RPC_MESSAGE(ExitChildProcess, detach) // Let it be part of detach timer for now
-			writer.WriteU32(pid);
-			writer.WriteU32(uExitCode);
-			writer.Flush();
-		}
-	}
-
-	return True_TerminateProcess(hProcess, uExitCode);
 }
 
 BOOL Detoured_AssignProcessToJobObject(HANDLE hJob, HANDLE hProcess)

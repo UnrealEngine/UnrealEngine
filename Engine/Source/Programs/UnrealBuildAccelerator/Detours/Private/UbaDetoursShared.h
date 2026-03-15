@@ -146,12 +146,12 @@ namespace uba
 		DEBUG_LOG(TC("RPC_MESSAGE %s"), TC(#messageName)); \
 		TimerScope ts(g_stats.timerName); \
 		SCOPED_FUTEX(g_communicationLock, pcs); \
-		BinaryWriter writer; \
+		BinaryWriter writer(ProcessCommunication_Write); \
 		writer.WriteByte(MessageType_##messageName);
 
 	#define RPC_MESSAGE_NO_LOCK(messageName, timerName) \
 		DEBUG_LOG(TC("RPC_MESSAGE %s"), TC(#messageName)); \
 		TimerScope ts(g_stats.timerName); \
-		BinaryWriter writer; \
+		BinaryWriter writer(ProcessCommunication_Write); \
 		writer.WriteByte(MessageType_##messageName);
 }

@@ -91,8 +91,7 @@ namespace uba
 		writer.WriteString(fileName);
 		writer.WriteStringKey(fileNameKey);
 		writer.WriteByte(access);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		reader.ReadString(outNewName, newNameCapacity);
 		outSize = reader.ReadU64();
 		outCloseId = reader.ReadU32();
@@ -113,8 +112,7 @@ namespace uba
 		RPC_MESSAGE(CheckRemapping, createFile)
 		writer.WriteString(fileName);
 		writer.WriteStringKey(fileNameKey);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		u32 mappedFileTableSize = reader.ReadU32();
 		pcs.Leave();
 		g_mappedFileTable.ParseNoLock(mappedFileTableSize);
@@ -128,8 +126,7 @@ namespace uba
 			RPC_MESSAGE(ListDirectory, listDirectory)
 			writer.WriteString(dirName, dirNameLen);
 			writer.WriteStringKey(dirKey);
-			writer.Flush();
-			BinaryReader reader;
+			BinaryReader reader = writer.Flush();
 			directoryTableSize = u32(reader.ReadU32());
 			u64 to = reader.ReadU32();
 			tableOffset = to == InvalidTableOffset ? ~u32(0) : (u32)to;
@@ -168,8 +165,7 @@ namespace uba
 			}
 			else
 				writer.WriteStringKey(StringKeyZero);
-			writer.Flush();
-			BinaryReader reader;
+			BinaryReader reader = writer.Flush();
 			directoryTableSize = reader.ReadU32();
 			pcs.Leave();
 			DEBUG_LOG_PIPE(L"CloseFile", L"");
@@ -244,8 +240,7 @@ namespace uba
 		{
 			RPC_MESSAGE_NO_LOCK(GetWrittenFiles, updateTables)
 			writer.WriteBool(isInit);
-			writer.Flush();
-			BinaryReader reader;
+			BinaryReader reader = writer.Flush();
 			if (UpdateWrittenFiles(reader))
 				break;
 		}
@@ -260,8 +255,7 @@ namespace uba
 		{
 			RPC_MESSAGE_NO_LOCK(UpdateTables, updateTables)
 			writer.WriteBool(false);
-			writer.Flush();
-			BinaryReader reader;
+			BinaryReader reader = writer.Flush();
 			directoryTableSize = reader.ReadU32();
 			fileMappingTableSize = reader.ReadU32();
 			done = UpdateWrittenFiles(reader);
@@ -288,8 +282,7 @@ namespace uba
 		RPC_MESSAGE(CreateSharedMemory, createSharedMemory)
 		writer.WriteU64(initialSize);
 		writer.WriteString(hint);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		SharedMemoryHandle handle{ reader.Read7BitEncoded() };
 
 		out.Init(allocatorHandle, capacity);
@@ -305,8 +298,7 @@ namespace uba
 		RPC_MESSAGE(CommitSharedMemory, commitSharedMemory)
 		writer.WriteU64(handle.ToU64());
 		writer.WriteU64(size);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		view.AddRequestedMemory(allocatorHandle, reader);
 	}
 
@@ -319,8 +311,7 @@ namespace uba
 		writer.WriteU64(handle.ToU64());
 		writer.WriteU64(offset);
 		writer.WriteU64(size);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		u64 committed = size;
 		if (!committed)
 			committed = reader.Read7BitEncoded();
@@ -335,8 +326,7 @@ namespace uba
 		writer.WriteU64(handle.ToU64());
 		writer.WriteU64(0);
 		writer.WriteU64(0);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		u64 committed = reader.Read7BitEncoded(); (void)committed;
 		UBA_ASSERT(committed <= capacity);
 		view.Init(allocatorHandle, capacity);
@@ -425,8 +415,7 @@ namespace uba
 				for (auto i=loaderPaths; *i; ++i)
 					writer.WriteString(*i);
 			bytes = u16(writer.GetPosition() - pos);
-			writer.Flush();
-			BinaryReader reader;
+			BinaryReader reader = writer.Flush();
 			reader.ReadString(tempBuf);
 			if (useVirtualName)
 			{
@@ -479,8 +468,7 @@ namespace uba
 				for (auto i=loaderPaths; *i; ++i)
 					writer.WriteString(*i);
 			bytes = u16(writer.GetPosition() - pos);
-			writer.Flush();
-			BinaryReader reader;
+			BinaryReader reader = writer.Flush();
 			reader.ReadString(outReal);
 			reader.ReadString(outVirtual);
 			mappedFileTableSize = reader.ReadU32();

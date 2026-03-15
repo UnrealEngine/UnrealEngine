@@ -13,6 +13,7 @@
 #include "UbaNetworkBackendTcp.h"
 #include "UbaPathUtils.h"
 #include "UbaPlatform.h"
+#include "UbaProcess.h"
 #include "UbaProtocol.h"
 #include "UbaRootPaths.h"
 #include "UbaScheduler.h"
@@ -1748,6 +1749,16 @@ namespace uba
 					if (!createCoordinator(nullptr))
 						return false;
 					bool res = false;
+
+					// Don't want to retry
+					if (commandType == CommandType_Remote)
+					{
+						sessionServer.SetRemoteProcessReturnedEvent([&](Process& process)
+							{
+								if (sessionServer.WasEverConnected())
+									process.Cancel();
+							});
+					}
 
 					for (u32 procIt=0; procIt!=procLoopCount; ++procIt)
 					{

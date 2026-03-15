@@ -210,19 +210,28 @@ namespace uba
 {
 	constexpr u32 WritableMemSize = CommunicationMemSize - sizeof(SharedEvent) * 3;
 
-	BinaryWriter::BinaryWriter()
+	BinaryWriter::BinaryWriter(ProcessCommunication)
 	{
 		m_begin = g_messageMappingMem;
 		m_pos = m_begin;
 		m_end = m_begin + WritableMemSize;
+
+		#if UBA_PROTOCOL_GUARD
+		WriteU32(0xdeadbeef);
+		#endif
 	}
 
-	void BinaryWriter::Flush(bool waitOnResponse)
+	BinaryReader BinaryWriter::Flush(bool waitOnResponse)
 	{
+		#if UBA_PROTOCOL_GUARD
+		if (BinaryReader(g_messageMappingMem, 0, WritableMemSize).ReadU32() != 0xdeadbeef)
+			exit(2345);
+		#endif
+
 		g_writeEvent->Set();
 
 		if (!waitOnResponse)
-			return;
+			return BinaryReader(nullptr, 0, 0);
 
 		TimerScope ts(g_stats.waitOnResponse);
 		do
@@ -243,12 +252,19 @@ namespace uba
 				exit(1339);
 			}
 		} while (true);
-	}
 
-	BinaryReader::BinaryReader()
-	{
-		m_begin = g_messageMappingMem;
-		m_pos = m_begin;
-		m_end = m_begin + WritableMemSize;
+		BinaryReader reader(g_messageMappingMem, 0, WritableMemSize);
+
+		#if UBA_PROTOCOL_GUARD
+		u32 baadfood = reader.ReadU32();
+		if (baadfood != 0xbaadf00d)
+			exit(2345);
+		BinaryWriter(g_messageMappingMem, 0, CommunicationMemSize).WriteU32(0xcafebabe);
+		#endif
+
+		m_begin = nullptr;
+		m_pos = 0;
+		m_end = nullptr;
+		return reader;
 	}
 }

@@ -871,6 +871,12 @@ namespace uba
 		return ph;
 	}
 
+	bool SessionServer::WasEverConnected()
+	{
+		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lock);
+		return !m_clientSessions.empty();
+	}
+
 	void SessionServer::OnDisconnected(const Guid& clientUid, u32 clientId)
 	{
 		u32 returnCount = 0;

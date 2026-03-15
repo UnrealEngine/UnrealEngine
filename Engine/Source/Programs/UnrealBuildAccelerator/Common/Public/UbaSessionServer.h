@@ -95,6 +95,7 @@ namespace uba
 		bool GetRemoteTraceEnabled();
 
 		ProcessHandle GetNewestLocalProcess();
+		bool WasEverConnected();
 
 	protected:
 		struct ClientSession;

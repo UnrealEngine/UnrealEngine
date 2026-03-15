@@ -15,6 +15,8 @@
 // Enable to add logging of file mappings
 #define UBA_DEBUG_FILE_MAPPING 0
 
+#define UBA_PROTOCOL_GUARD 0
+
 namespace uba
 {
 	inline constexpr bool EventIsNative = bool(PLATFORM_WINDOWS && !UBA_TEST_WINDOWS_SEMAPHORES);
