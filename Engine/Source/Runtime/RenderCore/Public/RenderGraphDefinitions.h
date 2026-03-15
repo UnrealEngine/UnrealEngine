@@ -6,6 +6,10 @@
 #include "RenderGraphAllocator.h"
 #include "RenderGraphFwd.h"
 #include "RHIBreadcrumbs.h"
+#include "RHIAccess.h"
+#include "RHIResources.h"
+#include "RHIDefinitions.h"
+#include "RHIPipeline.h"
 
 /** DEFINES */
 

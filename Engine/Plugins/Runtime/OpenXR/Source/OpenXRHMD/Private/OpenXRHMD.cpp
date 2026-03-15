@@ -34,6 +34,7 @@
 #include "Slate/SceneViewport.h"
 #include "Slate/SlateViewportProvider.h"
 #include "StereoRenderUtils.h"
+#include "VariableRateShadingImageManager.h"
 
 #if PLATFORM_ANDROID
 #include "Android/AndroidApplication.h"

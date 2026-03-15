@@ -6,12 +6,12 @@
 
 #include "SceneTextureReductions.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "ScenePrivate.h"
 #include "RenderGraph.h"
 #include "PixelShaderUtils.h"
 #include "SceneTextureParameters.h"
 #include "PostProcess/PostProcessing.h" // for FPostProcessVS
 #include "Froxel/Froxel.h"
+#include "SceneRendering.h"
 
 static TAutoConsoleVariable<int32> CVarHZBBuildUseCompute(
 	TEXT("r.HZB.BuildUseCompute"), 1,

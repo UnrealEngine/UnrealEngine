@@ -4,6 +4,7 @@
 #include "LightMap.h"
 #include "RenderUtils.h"
 #include "UnrealEngine.h"
+#include "VirtualTexturing.h"
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FPrecomputedLightingUniformParameters, "PrecomputedLightingBuffer");
 

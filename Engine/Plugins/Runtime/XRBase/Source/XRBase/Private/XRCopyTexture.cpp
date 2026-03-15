@@ -14,6 +14,7 @@
 #include "StereoRenderTargetManager.h"
 #include "RHIStaticStates.h"
 #include "Modules/ModuleManager.h"
+#include "RenderUtils.h"
 
 class FDisplayMappingPS : public FGlobalShader
 {

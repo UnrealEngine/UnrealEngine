@@ -17,6 +17,7 @@
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "Skinning/SkinningSceneExtension.h"
+#include "SkinningSceneExtensionProxy.h"
 
 #include "AnimationRuntime.h"
 

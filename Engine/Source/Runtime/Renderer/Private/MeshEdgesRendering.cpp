@@ -18,7 +18,6 @@
 #include "SceneRenderTargetParameters.h"
 #include "SceneRendering.h"
 #include "DeferredShadingRenderer.h"
-#include "ScenePrivate.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessing.h"
 #include "LightRendering.h"

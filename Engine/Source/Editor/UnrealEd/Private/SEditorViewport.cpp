@@ -40,6 +40,7 @@
 #include "ToolMenus.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "Widgets/Input/SButton.h"
+#include "RenderUtils.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewport"
 

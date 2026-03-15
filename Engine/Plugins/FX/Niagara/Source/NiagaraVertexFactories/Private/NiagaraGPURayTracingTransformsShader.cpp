@@ -8,6 +8,7 @@ NiagaraGPURayTracingTransformsShader.cpp : Niagara shader to generate the ray tr
 #include "NiagaraGPUSortInfo.h"
 #include "ShaderParameterUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "RenderUtils.h"
 
 #if RHI_RAYTRACING
 IMPLEMENT_GLOBAL_SHADER(FNiagaraGPURayTracingTransformsCS, "/Plugin/FX/Niagara/Private/NiagaraGPURayTracingTransforms.usf", "NiagaraGPURayTracingTransformsCS", SF_Compute);

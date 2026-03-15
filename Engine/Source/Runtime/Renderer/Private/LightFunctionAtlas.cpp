@@ -21,6 +21,7 @@
 #include "RenderUtils.h"
 #include "VolumetricFog.h"
 #include "RectLightSceneProxy.h"
+#include "ScenePrivate.h"
 
 DECLARE_GPU_STAT(LightFunctionAtlasGeneration);
 

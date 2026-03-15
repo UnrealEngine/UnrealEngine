@@ -8,11 +8,11 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RenderGraphUtils.h"
 #include "SceneRendering.h"
-#include "ScenePrivate.h"
 #include "PixelShaderUtils.h"
 #include "Substrate/Substrate.h"
 #include "Engine/VolumeTexture.h"
 #include "Engine/Engine.h"
+#include "RenderTargetPool.h"
 
 static TAutoConsoleVariable<int32> CVarShadingEnergyConservation(
 	TEXT("r.Shading.EnergyConservation"),

@@ -18,6 +18,7 @@
 #include "SceneInterface.h"
 #include "Stats/StatsTrace.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "RenderUtils.h"
 
 DECLARE_MEMORY_STAT(TEXT("Volumetric Lightmap"),STAT_VolumetricLightmapBuildData,STATGROUP_MapBuildData);
 

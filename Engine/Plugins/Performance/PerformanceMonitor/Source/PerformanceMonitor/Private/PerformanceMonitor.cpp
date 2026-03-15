@@ -11,6 +11,7 @@
 #include "Misc/AutomationTest.h"
 #include "Stats/StatsData.h"
 #include "UnrealClient.h"
+#include "DynamicRHI.h"
 
 #define SUPER_DETAILED_AUTOMATION_STATS 1
 PERFORMANCEMONITOR_API int ExportedInt;

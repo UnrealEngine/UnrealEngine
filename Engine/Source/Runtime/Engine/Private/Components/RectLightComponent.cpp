@@ -6,6 +6,7 @@
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "RectLightSceneProxy.h"
+#include "RenderUtils.h"
 #include "SceneInterface.h"
 #include "SceneView.h"
 #include "UObject/ConstructorHelpers.h"

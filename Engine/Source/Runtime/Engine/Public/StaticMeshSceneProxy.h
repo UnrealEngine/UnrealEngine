@@ -11,6 +11,7 @@
 #include "RayTracingInstance.h"
 #include "SceneManagement.h"
 #include "RayTracingGeometry.h"
+#include "RenderUtils.h"
 
 class FLocalVertexFactoryUniformShaderParameters;
 class FRawStaticIndexBuffer;

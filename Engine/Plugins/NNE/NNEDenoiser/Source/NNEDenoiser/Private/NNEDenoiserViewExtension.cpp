@@ -20,6 +20,7 @@
 #include "NNEModelData.h"
 #include "PathTracingDenoiser.h"
 #include "SceneView.h"
+#include "RenderUtils.h"
 
 namespace UE::NNEDenoiser::Private
 {

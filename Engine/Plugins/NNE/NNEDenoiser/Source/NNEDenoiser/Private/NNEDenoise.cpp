@@ -4,6 +4,7 @@
 #include "Misc/CoreDelegates.h"
 #include "NNEDenoiserLog.h"
 #include "NNEDenoiserViewExtension.h"
+#include "RenderUtils.h"
 
 DEFINE_LOG_CATEGORY(LogNNEDenoiser);
 

@@ -14,6 +14,7 @@
 #include "Math/InverseRotationMatrix.h"
 #include "SceneInterface.h"
 #include "RenderingThread.h"
+#include "RendererInterface.h"
 #include "TextureResource.h"
 
 #if WITH_EDITOR

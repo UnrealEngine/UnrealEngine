@@ -5,9 +5,9 @@
 =============================================================================*/
 
 #include "DepthCopy.h"
-#include "ScenePrivate.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "PixelShaderUtils.h"
+#include "SceneRendering.h"
 
 namespace DepthCopy
 {

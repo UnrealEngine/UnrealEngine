@@ -9,6 +9,9 @@
 #include "CoreMinimal.h"
 #include "RendererInterface.h"
 #include "ScreenPass.h"
+#include "Math/MathFwd.h"
+
+struct FPostProcessSettings;
 
 FVector4f GetDepthOfFieldParameters(const FPostProcessSettings& PostProcessSettings);
 

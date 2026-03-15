@@ -6,6 +6,7 @@
 #include "SceneInterface.h"
 #include "SceneManagement.h"
 #include "SceneView.h"
+#include "RenderUtils.h"
 
 int32 GAllowPointLightCubemapShadows = 1;
 static FAutoConsoleVariableRef CVarAllowPointLightCubemapShadows(

@@ -14,6 +14,7 @@
 #include "ScenePrivate.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "RenderTargetPool.h"
 
 int32 GAOUseHistory = 1;
 FAutoConsoleVariableRef CVarAOUseHistory(

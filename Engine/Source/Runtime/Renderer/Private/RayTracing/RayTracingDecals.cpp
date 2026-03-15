@@ -13,6 +13,7 @@
 #include "RayTracingDefinitions.h"
 #include "SceneProxies/DeferredDecalProxy.h"
 #include <limits>
+#include "ScenePrivate.h"
 
 TAutoConsoleVariable<int32> CVarDecalGridResolution(
 	TEXT("r.RayTracing.DecalGrid.Resolution"),

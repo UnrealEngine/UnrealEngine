@@ -2,6 +2,7 @@
 #include "GauntletModule.h"
 #include "Engine/World.h"
 #include "UObject/Package.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/CommandLine.h"
 #include "GauntletTestController.h"
 #include "Modules/ModuleManager.h"

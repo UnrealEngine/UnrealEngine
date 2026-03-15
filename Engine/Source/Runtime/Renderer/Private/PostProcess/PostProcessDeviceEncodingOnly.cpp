@@ -7,7 +7,6 @@
 #include "PostProcess/PostProcessDeviceEncodingOnly.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "EngineGlobals.h"
-#include "ScenePrivate.h"
 #include "RendererModule.h"
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/SceneFilterRendering.h"
@@ -17,6 +16,7 @@
 #include "PipelineStateCache.h"
 #include "HDRHelper.h"
 #include "ACESUtils.h"
+#include "SceneRendering.h"
 
 namespace
 {

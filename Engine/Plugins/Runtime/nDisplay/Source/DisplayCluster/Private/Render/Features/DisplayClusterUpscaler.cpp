@@ -10,6 +10,9 @@
 
 #include "LegacyScreenPercentageDriver.h"
 #include "SceneView.h"
+#include "HAL/IConsoleManager.h"
+#include "RHI.h"
+#include "RenderUtils.h"
 
 using namespace UE::VirtualProduction;
 

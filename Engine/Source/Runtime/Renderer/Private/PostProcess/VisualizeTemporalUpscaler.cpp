@@ -2,7 +2,6 @@
 
 #include "PostProcess/TemporalAA.h"
 #include "PostProcess/PostProcessing.h"
-#include "ScenePrivate.h"
 #include "ScreenPass.h"
 #include "PixelShaderUtils.h"
 #include "UnrealEngine.h"

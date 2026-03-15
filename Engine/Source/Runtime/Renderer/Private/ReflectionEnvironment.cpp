@@ -37,6 +37,7 @@
 #include "PixelShaderUtils.h"
 #include "SceneTextureParameters.h"
 #include "HairStrands/HairStrandsRendering.h"
+#include "RenderTargetPool.h"
 
 static TAutoConsoleVariable<int32> CVarReflectionEnvironment(
 	TEXT("r.ReflectionEnvironment"),

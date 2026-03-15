@@ -17,6 +17,7 @@
 #include "MovieSceneMediaSection.h"
 #include "MovieSceneTimeHelpers.h"
 #include "Rendering/DrawElements.h"
+#include "RHI.h"
 #include "RHIStaticStates.h"
 #include "ScreenRendering.h"
 #include "SequencerSectionPainter.h"
@@ -25,6 +26,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "TimeToPixel.h"
+#include "RendererInterface.h"
 
 #include "MovieSceneMediaData.h"
 

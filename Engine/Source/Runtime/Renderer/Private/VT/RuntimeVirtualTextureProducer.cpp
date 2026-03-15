@@ -3,10 +3,9 @@
 #include "RuntimeVirtualTextureProducer.h"
 
 #include "RendererInterface.h"
-#include "ScenePrivate.h"
 #include "VT/RuntimeVirtualTextureRender.h"
 #include "VT/RuntimeVirtualTextureSceneProxy.h"
-
+#include "RenderGraphBuilder.h"
 
 FRuntimeVirtualTextureFinalizer::FRuntimeVirtualTextureFinalizer(
 	FVTProducerDescription const& InDesc, 

@@ -5,7 +5,6 @@
 #include "HAL/IConsoleManager.h"
 #include "PixelShaderUtils.h"
 #include "SceneView.h"
-#include "ScenePrivate.h"
 #include "SceneRendering.h"
 #include "RendererInterface.h"
 #include "UniformBuffer.h"

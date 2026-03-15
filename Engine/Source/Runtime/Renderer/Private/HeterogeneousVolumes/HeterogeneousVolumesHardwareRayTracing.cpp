@@ -10,7 +10,6 @@
 #include "RayTracingInstanceBufferUtil.h"
 #include "RayTracingPayloadType.h"
 #include "RendererPrivate.h"
-#include "ScenePrivate.h"
 #include "PrimitiveDrawingUtils.h"
 #include "VolumeLighting.h"
 #include "VolumetricFog.h"

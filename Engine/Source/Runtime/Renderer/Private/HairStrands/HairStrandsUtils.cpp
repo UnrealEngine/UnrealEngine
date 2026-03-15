@@ -2,10 +2,10 @@
 
 #include "HairStrandsUtils.h"
 #include "LightSceneProxy.h"
-#include "ScenePrivate.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "HairStrandsData.h"
 #include "SystemTextures.h"
+#include "SceneRendering.h"
 
 static float GHairR = 1;
 static float GHairTT = 1;

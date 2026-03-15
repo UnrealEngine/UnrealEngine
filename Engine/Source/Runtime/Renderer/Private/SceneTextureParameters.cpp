@@ -2,7 +2,6 @@
 
 #include "SceneTextureParameters.h"
 #include "SceneRendering.h"
-#include "ScenePrivate.h"
 #include "SceneTextures.h"
 #include "SystemTextures.h"
 

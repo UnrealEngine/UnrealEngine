@@ -12,6 +12,7 @@
 #include "Animation/Skeleton.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "SkinningDefinitions.h"
+#include "SkinningSceneExtensionProxy.h"
 
 DECLARE_STATS_GROUP(TEXT("SkinningSceneExtension"), STATGROUP_SkinningSceneExtension, STATCAT_Advanced);
 

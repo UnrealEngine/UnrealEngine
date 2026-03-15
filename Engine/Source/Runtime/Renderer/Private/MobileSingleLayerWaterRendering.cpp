@@ -4,7 +4,6 @@
 #include "TranslucentRendering.h"
 #include "RenderCore.h"
 #include "SceneRendering.h"
-#include "ScenePrivate.h"
 #include "LightMapRendering.h"
 #include "MeshPassProcessor.inl"
 #include "RenderGraphBuilder.h"

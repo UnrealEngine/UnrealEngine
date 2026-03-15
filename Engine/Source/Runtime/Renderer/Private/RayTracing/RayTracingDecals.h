@@ -9,6 +9,7 @@
 #if RHI_RAYTRACING
 
 class FScene;
+class FViewInfo;
 class FShaderType;
 class FRHIRayTracingShader;
 class FGlobalShaderMap;

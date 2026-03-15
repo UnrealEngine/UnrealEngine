@@ -6,9 +6,9 @@
 #include "InstanceCullingLoadBalancer.h"
 #include "RenderGraphResources.h"
 #include "Async/Mutex.h"
-#include "SceneUniformBuffer.h"
 
 class FRendererViewDataManager;
+class FSceneUniformBuffer;
 
 class FGPUScene;
 

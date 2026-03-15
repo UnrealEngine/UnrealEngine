@@ -10,7 +10,6 @@
 #include "GPUMessaging.h"
 #include "SceneRendererInterface.h"
 #include "SceneExtensions.h"
-#include "ScenePrivate.h"
 #include "RendererPrivateUtils.h"
 
 class FRHIGPUBufferReadback;

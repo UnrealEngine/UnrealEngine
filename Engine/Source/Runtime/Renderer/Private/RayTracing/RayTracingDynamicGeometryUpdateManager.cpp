@@ -11,6 +11,7 @@
 #include "PSOPrecacheValidation.h"
 #include "Rendering/RayTracingGeometryManager.h"
 #include "UnrealEngine.h"
+#include "RayTracing/RaytracingOptions.h"
 
 #if RHI_RAYTRACING
 

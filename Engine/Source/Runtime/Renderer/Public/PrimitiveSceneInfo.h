@@ -13,6 +13,8 @@
 #include "Math/GenericOctreePublic.h"
 #include "PrimitiveComponentId.h"
 #include "PrimitiveDirtyState.h"
+#include "MeshPassProcessor.h"
+#include "MeshBatch.h"
 #include "RendererInterface.h"
 #include "ShaderParameterMacros.h"
 #include "RayTracingMeshDrawCommands.h"

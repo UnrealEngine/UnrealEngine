@@ -9,6 +9,7 @@
 #include "VolumetricCloudRendering.h"
 #include "StochasticLighting/StochasticLighting.h"
 #include "Lumen/LumenHardwareRayTracingCommon.h"
+#include "MegaLightsViewState.h"
 
 #if UE_BUILD_SHIPPING
 #define MEGALIGHTS_RESOURCE_NAME(BaseName) TEXT("MegaLights." BaseName)

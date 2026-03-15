@@ -26,6 +26,7 @@ struct FNiagaraRibbonRenderingFrameViewResources;
 struct FNiagaraRibbonGPUInitParameters;
 struct FNiagaraRibbonGPUInitComputeBuffers;
 struct FNiagaraGenerationInputDataCPUAccessors;
+struct FMeshBatch;
 
 struct FNiagaraIndexGenerationInput
 {

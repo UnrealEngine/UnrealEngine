@@ -13,9 +13,9 @@
 #include "RenderGraphUtils.h"
 #include "PostProcess/PostProcessing.h"
 #include "MeshPassProcessor.inl"
-#include "ScenePrivate.h"
 #include "ShaderPrintParameters.h"
 #include "ShaderPrint.h"
+#include "SceneRendering.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

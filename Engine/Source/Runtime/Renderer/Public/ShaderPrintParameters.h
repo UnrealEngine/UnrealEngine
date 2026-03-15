@@ -18,6 +18,7 @@
 class FRDGBuilder;
 class FSceneView;
 class FViewInfo;
+class FSceneInterface;
 struct FFrozenShaderPrintData;
 struct FGlobalShaderPermutationParameters;
 struct FShaderCompilerEnvironment;

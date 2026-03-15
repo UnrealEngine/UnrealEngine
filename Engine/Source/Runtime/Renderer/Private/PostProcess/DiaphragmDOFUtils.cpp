@@ -5,7 +5,7 @@
 =============================================================================*/
 
 #include "PostProcess/DiaphragmDOF.h"
-
+#include "SceneRendering.h"
 
 namespace 
 {

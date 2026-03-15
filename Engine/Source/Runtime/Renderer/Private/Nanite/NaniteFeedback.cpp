@@ -2,11 +2,11 @@
 
 #include "NaniteFeedback.h"
 
-#include "ScenePrivate.h"
 #include "RendererModule.h"
 #include "RendererOnScreenNotification.h"
 
 #include "GPUMessaging.h"
+#include "NaniteShared.h"
 
 #define LOCTEXT_NAMESPACE "NaniteFeedbackStatus"
 

@@ -5,9 +5,9 @@
 =============================================================================*/
 
 #include "AlphaInvert.h"
-#include "ScenePrivate.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "ScreenRendering.h"
+#include "SceneRendering.h"
 
 namespace AlphaInvert
 {

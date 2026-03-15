@@ -15,10 +15,11 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
+#include "RHI.h"
 #include "RHIStaticStates.h"
 #include "ScreenRendering.h"
 #include "TextureResource.h"
-
+#include "RendererInterface.h"
 
 #define LOCTEXT_NAMESPACE "DMXPixelMappingApplyFilterMaterialProxy"
 

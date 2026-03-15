@@ -16,7 +16,6 @@
 #include "RHI.h"
 #include "RHICommandList.h"
 #include "SceneUtils.h"
-#include "ScenePrivate.h"
 #include "ScreenPass.h"
 #include "GPUScene.h"
 #include "ClearQuad.h"

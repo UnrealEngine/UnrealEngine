@@ -2,12 +2,18 @@
 
 #pragma once
 
-#include "SceneView.h"
 #include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
+#include "RenderGraphFwd.h"
+#include "SceneView.h"
 #include "ScreenPass.h"
 
+namespace EMegaLightsShadowMethod
+{
+	enum Type : int;
+}
+
 class FSceneViewFamily;
+class FViewInfo;
 struct FGlobalShaderPermutationParameters;
 struct FLumenSceneFrameTemporaries;
 struct FMegaLightsFrameTemporaries;

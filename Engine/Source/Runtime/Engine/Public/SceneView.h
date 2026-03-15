@@ -13,16 +13,17 @@
 #include "Interfaces/Interface_PostProcessVolume.h"
 #include "Math/MirrorMatrix.h"
 #include "PrimitiveComponentId.h"
-#include "RendererInterface.h"
 #include "RenderResource.h"
 #include "SceneViewOwner.h"
 #include "ShowFlags.h"
 #include "StereoRendering.h"
 #include "StereoRenderUtils.h"
+#include "ShaderParameterMacros.h"
 
 #define MAX_PHYSICS_FIELD_TARGETS 32
 
 class FSceneView;
+class FSceneInterface;
 class FSceneViewFamily;
 class FSceneViewStateInterface;
 class FViewElementDrawer;

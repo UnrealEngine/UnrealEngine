@@ -17,6 +17,7 @@ class FViewInfo;
 class FLumenCardTracingParameters;
 class FLumenIndirectTracingParameters;
 struct FLumenSceneFrameTemporaries;
+struct FEngineShowFlags;
 
 // r.Lumen.Visualize.Mode
 #define VISUALIZE_MODE_OVERVIEW						1

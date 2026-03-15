@@ -11,7 +11,6 @@
 #include "SceneUtils.h"
 #include "SceneRenderTargetParameters.h"
 #include "SceneRendering.h"
-#include "ScenePrivate.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessEyeAdaptation.h"
 #include "PostProcess/PostProcessBloomSetup.h"

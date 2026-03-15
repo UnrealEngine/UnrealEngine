@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "RendererInterface.h"
 #include "PostProcess/PostProcessing.h"
+#include "Engine/Scene.h"
 
 class FViewInfo;
 class FSceneTextureParameters;

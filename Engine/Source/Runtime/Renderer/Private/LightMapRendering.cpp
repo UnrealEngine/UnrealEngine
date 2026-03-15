@@ -6,10 +6,13 @@ LightMapRendering.cpp: Light map rendering implementations.
 
 #include "LightMapRendering.h"
 #include "LightMap.h"
-#include "ScenePrivate.h"
 #include "PrecomputedVolumetricLightmap.h"
 #include "RenderCore.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "MaterialShader.h"
+#include "MeshMaterialShader.h"
+#include "MeshDrawShaderBindings.h"
+#include "ScenePrivate.h"
 
 IMPLEMENT_TYPE_LAYOUT(FUniformLightMapPolicyShaderParametersType);
 

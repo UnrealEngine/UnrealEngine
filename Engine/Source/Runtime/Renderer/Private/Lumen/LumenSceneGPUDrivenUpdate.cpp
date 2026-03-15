@@ -4,6 +4,8 @@
 #include "ScenePrivate.h"
 #include "Lumen.h"
 #include "LumenSceneData.h"
+#include "RayTracing/RayTracingInstanceCulling.h"
+#include "RayTracing/RaytracingOptions.h"
 
 static TAutoConsoleVariable<int> CVarLumenSceneCardMinResolution(
 	TEXT("r.LumenScene.SurfaceCache.CardMinResolution"),

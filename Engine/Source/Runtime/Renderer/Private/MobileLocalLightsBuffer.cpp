@@ -7,7 +7,6 @@
 #include "MobileBasePassRendering.h"
 #include "RendererPrivateUtils.h"
 #include "GlobalRenderResources.h"
-#include "ScenePrivate.h"
 #include "LightRendering.h"
 #include "LightFunctionRendering.h"
 #include "Materials/MaterialRenderProxy.h"

@@ -17,6 +17,7 @@
 #include "Elements/Framework/TypedElementListFwd.h"
 #include "GenericPlatform/GenericWindow.h"
 #include "DynamicRenderScaling.h"
+#include "RHITypes.h"
 
 class FCanvas;
 class FRDGBuilder;

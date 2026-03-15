@@ -13,6 +13,7 @@
 #include "RayTracingMaterialHitShaders.h"
 #include "RayTracingTypes.h"
 #include "Lumen/LumenHardwareRayTracingCommon.h"
+#include "ScenePrivate.h"
 
 static TAutoConsoleVariable<int32> CVarRayTracingLightFunction(
 	TEXT("r.RayTracing.LightFunction"),

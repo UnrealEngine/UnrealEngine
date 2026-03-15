@@ -19,6 +19,7 @@
 #include "PrecomputedLightVolume.h"
 #include "RenderCore.h"
 #include "UnrealEngine.h"
+#include "RenderTargetPool.h"
 
 /** 
  * Primitive bounds size will be rounded up to the next value of Pow(BoundSizeRoundUpBase, N) and N is an integer. 

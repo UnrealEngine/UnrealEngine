@@ -6,10 +6,14 @@
 #include "CoreMinimal.h"
 #include "RHI.h"
 #include "SceneUtils.h"
-#include "ScenePrivate.h"
 #include "SpriteIndexBuffer.h"
 #include "ClearQuad.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "RenderGraph.h"
+#include "Shader.h"
+#include "SceneRendering.h"
+#include "SceneTextures.h"
 
 static TAutoConsoleVariable<int32> CVarVoxel(
 	TEXT("r.Voxel"),

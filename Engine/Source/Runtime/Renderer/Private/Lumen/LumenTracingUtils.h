@@ -8,13 +8,14 @@
 #include "IndirectLightRendering.h"
 #include "ReflectionEnvironment.h"
 #include "FogRendering.h"
-#include "SceneView.h"
 #include "HZB.h"
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
 class FLumenCardUpdateContext;
 namespace LumenRadianceCache { class FRadianceCacheInputs; }
+class FViewFamilyInfo;
+class FViewInfo;
 
 class FHemisphereDirectionSampleGenerator
 {

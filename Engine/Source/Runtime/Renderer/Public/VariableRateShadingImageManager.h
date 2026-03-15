@@ -11,6 +11,7 @@
 #include "RHI.h"
 #include "RendererInterface.h"
 #include "RenderGraphDefinitions.h"
+#include "RenderResource.h"
 
 struct FMinimalSceneTextures; // Forward declaration from SceneTextures.
 
