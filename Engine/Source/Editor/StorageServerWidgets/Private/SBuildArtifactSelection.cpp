@@ -358,46 +358,14 @@ void SBuildArtifactSelection::RebuildSelectedGroupArtifactContents()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				[
-					SNew(SButton)
-					.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
-					.ToolTipText(LOCTEXT("BuildSelection_BrowseToBuildUrl", "Browse to build url"))
-					.IsEnabled_Lambda([this, ArtifactName, IsBuildGroupArtifactEnabled]
-					{
-						if (!IsBuildGroupArtifactEnabled(ArtifactName))
+					SNew(SComboButton)
+					.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("Artifact.SmallContext"))
+					.ForegroundColor(FSlateColor::UseStyle())
+					.OnGetMenuContent_Lambda([this, ArtifactName, IsBuildGroupArtifactEnabled]
 						{
-							return false;
-						}
-						if (FArtifact* Artifact = NamedArtifacts.Find(ArtifactName))
-						{
-							if (FCbFieldView BuildUrlField = Artifact->BuildRecord.Metadata["buildurl"]; BuildUrlField.HasValue() && !BuildUrlField.HasError())
-							{
-								return true;
-							}
-						}
-						return false;
-					})
-					.OnClicked_Lambda([this, ArtifactName, IsBuildGroupArtifactEnabled]
-					{
-						if (!IsBuildGroupArtifactEnabled(ArtifactName))
-						{
-							return FReply::Unhandled();
-						}
-						if (FArtifact* Artifact = NamedArtifacts.Find(ArtifactName))
-						{
-							if (FCbFieldView BuildUrlField = Artifact->BuildRecord.Metadata["buildurl"]; BuildUrlField.HasValue() && !BuildUrlField.HasError())
-							{
-								FString Url(FUTF8ToTCHAR(BuildUrlField.AsString()));
-								FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
-								return FReply::Handled();
-							}
-						}
-						return FReply::Unhandled();
-					})
-					[
-						SNew(SImage)
-						.Image(FAppStyle::Get().GetBrush("Zen.BrowserView"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
+							return CreateArtifactMenuWidget(NamedArtifacts.Find(ArtifactName));
+						})
+					.HasDownArrow(true)
 				]
 			];
 
@@ -415,6 +383,44 @@ void SBuildArtifactSelection::SetSelectedConfiguration(const TSharedPtr<FString>
 
 	SelectedConfiguration = InSelectedConfiguration;
 	WriteSetting(TEXT("Configuration"), *SelectedConfiguration);
+}
+
+TSharedRef<SWidget> SBuildArtifactSelection::CreateArtifactMenuWidget(UE::BuildSelection::Internal::FArtifact* Artifact)
+{
+	const bool bCloseAfterSelection = true;
+	const bool bCloseSelfOnly = false;
+	const bool bSearchable = false;
+	const bool bRecursivelySearchable = false;
+
+	FMenuBuilder MenuBuilder(bCloseAfterSelection,
+		nullptr,
+		TSharedPtr<FExtender>(),
+		bCloseSelfOnly,
+		&FCoreStyle::Get(),
+		bSearchable,
+		NAME_None,
+		bRecursivelySearchable);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BuildSelection_ArtifactBrowseUrl", "Browse Build URL"),
+		FText(),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([this, Artifact]
+				{
+					if (FCbFieldView BuildUrlField = Artifact->BuildRecord.Metadata["buildurl"]; BuildUrlField.HasValue() && !BuildUrlField.HasError())
+					{
+						FString Url(FUTF8ToTCHAR(BuildUrlField.AsString()));
+						FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
+					}
+				})
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
+
+
+	return MenuBuilder.MakeWidget();
 }
 
 #undef LOCTEXT_NAMESPACE

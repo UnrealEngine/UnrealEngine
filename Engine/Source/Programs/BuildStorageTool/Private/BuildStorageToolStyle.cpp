@@ -10,6 +10,7 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/CoreStyle.h"
+#include "Styling/StyleColors.h"
 
 #define EDITOR_IMAGE_BRUSH(RelativePath, ...) IMAGE_BRUSH("../Editor/Slate/" RelativePath, __VA_ARGS__)
 #define EDITOR_IMAGE_BRUSH_SVG(RelativePath, ...) IMAGE_BRUSH_SVG("../Editor/Slate/" RelativePath, __VA_ARGS__)
@@ -69,6 +70,24 @@ TSharedRef< FSlateStyleSet > FBuildStorageToolStyle::Create()
 	Style.Set("Zen.BrowserView", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/WebBrowser", Icon12x12));
 
 	Style.Set("Zen.Cancel", new CORE_IMAGE_BRUSH_SVG("Starship/Common/reject", Icon12x12));
+
+	const FButtonStyle NoPaddingSimpleButton = FButtonStyle()
+	.SetNormal(FSlateNoResource())
+	.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Dropdown, 4.0f))
+	.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Dropdown, 4.0f))
+	.SetDisabled(FSlateNoResource())
+	.SetNormalForeground(FStyleColors::Foreground)
+	.SetHoveredForeground(FStyleColors::ForegroundHover)
+	.SetPressedForeground(FStyleColors::Primary)
+	.SetDisabledForeground(FStyleColors::Foreground)
+	.SetNormalPadding(0)
+	.SetPressedPadding(0);
+	FComboButtonStyle SmallContextCombo = FComboButtonStyle(Style.GetWidgetStyle<FComboButtonStyle>("ComboButton"))
+		.SetContentPadding(FMargin(3.f, 0.f))
+		.SetButtonStyle(NoPaddingSimpleButton)
+		.SetDownArrowImage(IMAGE_BRUSH_SVG("Starship/Common/ellipsis-vertical-narrow", FVector2f(4.f, 16.f)));
+
+	Style.Set("Artifact.SmallContext", SmallContextCombo);
 
 	const FTextBlockStyle DefaultText = FTextBlockStyle()
 		.SetFont(DEFAULT_FONT("Bold", 10))
