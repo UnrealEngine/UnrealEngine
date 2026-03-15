@@ -798,6 +798,11 @@ bool FBlueprintEditor::IsInAScriptingMode() const
 	return IsModeCurrent(FBlueprintEditorApplicationModes::StandardBlueprintEditorMode) || IsModeCurrent(FBlueprintEditorApplicationModes::BlueprintMacroMode);
 }
 
+void FBlueprintEditor::CreateEditorModeManager()
+{
+	EditorModeManager = MakeShared<FAssetEditorModeManager>();
+}
+
 bool FBlueprintEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 {
 	return FWorkflowCentricApplication::OnRequestClose(InCloseReason);

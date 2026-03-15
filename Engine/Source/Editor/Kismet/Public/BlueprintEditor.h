@@ -256,7 +256,8 @@ public:
 	UE_API virtual void OnClose() override;
 	UE_API virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder = INDEX_NONE) override;
 	UE_API virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget) override;
-	// End of FAssetEditorToolkit 
+	UE_API virtual void CreateEditorModeManager() override;
+	// End of FAssetEditorToolkit
 
 	//~ Begin IToolkit Interface
 	UE_API virtual FName GetToolkitContextFName() const override;
