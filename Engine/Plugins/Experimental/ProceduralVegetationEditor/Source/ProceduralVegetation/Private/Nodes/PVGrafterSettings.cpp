@@ -235,6 +235,16 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 			: FParametricSettings::EDistributionBasis::Branch,
 			.SpacingRamp = &Settings->ParametricSettings.SpacingRamp
 		};
+		
+		const FParametricSettings::FPhyllotaxySettings PhyllotaxySettings = {
+			.PhyllotaxyType = Settings->ParametricSettings.PhyllotaxyType,
+			.PhyllotaxyFormation = Settings->ParametricSettings.PhyllotaxyFormation,
+			.MinimumNodeBuds = Settings->ParametricSettings.MinimumNodeBuds,
+			.MaximumNodeBuds = Settings->ParametricSettings.MaximumNodeBuds,
+			.PhyllotaxyAdditionalAngle = Settings->ParametricSettings.PhyllotaxyAdditionalAngle,
+			.ResetPhyllotaxy = Settings->ParametricSettings.ResetPhyllotaxy,
+			.PhyllotaxyOffset = Settings->ParametricSettings.PhyllotaxyOffset
+		}; 
 
 		const FParametricSettings::FAngleSettings AngleSettings = {
 			.Rotation = Settings->ParametricSettings.Rotation,
@@ -261,6 +271,7 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 			OutCollection,
 			SourceGraftCollections,
 			SpacingSettings,
+			PhyllotaxySettings,
 			AngleSettings,
 			ScaleSettings,
 			Settings->RandomSeed,

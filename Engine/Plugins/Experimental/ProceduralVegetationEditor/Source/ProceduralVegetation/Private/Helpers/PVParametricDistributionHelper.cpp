@@ -6,13 +6,67 @@
 #include "Facades/PVBranchFacade.h"
 #include "Helpers/PVUtilities.h"
 
+float PV::ParametricDistributionHelper::IndexedRandom01(const int32 Seed)
+{
+	const FRandomStream LocalRandom(Seed);
+	return LocalRandom.GetFraction();
+}
+
+float PV::ParametricDistributionHelper::IndexedRandomRange(const int32 Seed, const float MinValue, const float MaxValue)
+{
+	return FMath::Lerp(MinValue, MaxValue, IndexedRandom01(Seed));
+}
+
+int32 PV::ParametricDistributionHelper::IndexedRandomIntInclusive(const int32 Seed, const int32 MinValue, const int32 MaxValue)
+{
+	if (MinValue >= MaxValue)
+	{
+		return MinValue;
+	}
+
+	const FRandomStream LocalRandom(Seed);
+	return LocalRandom.RandRange(MinValue, MaxValue);
+}
+
+float PV::ParametricDistributionHelper::ComputeAttachmentScale(
+	const int32 BudIndex,
+	const int32 RandomSeed,
+	const float PlantGradient,
+	const float BranchGradient,
+	const float LengthRatio,
+	const FParametricSettings::FScaleSettings& ScaleSettings)
+{
+	const float RampLookup =
+		(ScaleSettings.ScaleRampBasis == FParametricSettings::EDistributionBasis::Branch)
+		? BranchGradient
+		: PlantGradient;
+
+	float ScaleRampValue = ScaleSettings.ScaleRamp->GetRichCurveConst()->Eval(RampLookup);
+
+	if (ScaleSettings.ScaleRampBasis == FParametricSettings::EDistributionBasis::Branch)
+	{
+		ScaleRampValue = FMath::GetMappedRangeValueClamped(
+			FVector2f(0.0f, 1.0f),
+			FVector2f(0.0f, LengthRatio),
+			ScaleRampValue);
+	}
+
+	const float RandomScaleFactor = IndexedRandomRange(
+		BudIndex + RandomSeed + 36,
+		ScaleSettings.RandomizeScaleAngleMinimum,
+		ScaleSettings.RandomizeScaleAngleMaximum);
+
+	return ScaleRampValue * RandomScaleFactor * ScaleSettings.BaseScale;
+}
+
 void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 	FManagedArrayCollection& OutCollection,
 	const FNormalizedPointCaches& NormalizedPointCaches,
 	const FParametricSettings::FSpacingSettings& SpacingSettings,
+	const FParametricSettings::FPhyllotaxySettings& PhyllotaxySettings,
 	const FParametricSettings::FAngleSettings& AngleSettings,
 	const FParametricSettings::FScaleSettings& ScaleSettings,
-	FRandomStream& RandomStream,
+	const int32 RandomSeed,
 	TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints)
 {
 	auto PointPlantGradientAttribute = FPointPlantGradientAttribute::GetAttribute(OutCollection);
@@ -32,6 +86,14 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 		return;
 	}
 
+	const auto [
+			PhyllotaxyFormationLeaf,
+			MinBudsLeaf,
+			MaxBudsLeaf,
+			bResetPhyllotaxyLeaf,
+			PhyllotaxyOffsetLeaf] =
+		PhyllotaxySettingsHelper::ResolvePhyllotaxy(PhyllotaxySettings);
+	
 	// Only need to do this temporarily since legacy skeleton has inconsistent data in children
 	// TODO: Remove this once support for legacy skeletons is dropped
 	PV::Facades::FBranchFacade BranchFacadeOut(OutCollection);
@@ -67,6 +129,8 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 
 	AverageBranchLength = AverageBranchLength / BranchIndicesToBranchLengths.Num();
 	AverageBranchLength = FMath::Lerp(AverageBranchLength, MaxBranchLength, 0.33f);
+	
+	int32 GlobalBudIndex = 0;
 
 	for (int32 BranchIndex = 0; BranchIndex < NumOfBranches; BranchIndex++)
 	{
@@ -114,10 +178,36 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 		const float LFRofRoot = PointLengthFromRootAttribute[FirstPointIndex];
 		const float LFRofTip = PointLengthFromRootAttribute[TipPointIndex];
 
+		FVector3f PreviousAcceptedPosition = PointPositionAttribute[FirstPointIndex];
+
+		const FVector3f InitialApicalDirection = BudDirectionAttribute[FirstPointIndex].Apical.GetSafeNormal();
+		const FVector3f InitialUpVector = BudDirectionAttribute[FirstPointIndex].UpVector.GetSafeNormal();
+
+		FVector3f InitialAxillaryDirection = BudDirectionAttribute[FirstPointIndex].UpVector.GetSafeNormal();
+		if (bResetPhyllotaxyLeaf)
+		{
+			InitialAxillaryDirection = FVector3f::CrossProduct(InitialApicalDirection, InitialUpVector).GetSafeNormal();
+		}
+
+		if (InitialAxillaryDirection.IsNearlyZero())
+		{
+			FVector Axis1, Axis2;
+			FVector(InitialApicalDirection).FindBestAxisVectors(Axis1, Axis2);
+			InitialAxillaryDirection = FVector3f(Axis2);
+		}
+
+		if (FMath::Abs(PhyllotaxyOffsetLeaf) > KINDA_SMALL_NUMBER)
+		{
+			const FQuat4f OffsetQuat(InitialApicalDirection, FMath::DegreesToRadians(PhyllotaxyOffsetLeaf));
+			InitialAxillaryDirection = OffsetQuat.RotateVector(InitialAxillaryDirection).GetSafeNormal();
+		}
+
+		int32 AxillaryRotationIteration = 0;
+
 		for (int32 j = 0; j < LoopNumber; j++)
 		{
 			float BaseValue = static_cast<float>(j) / FMath::Max(LoopNumber - 1, 1);
-			float PlantGradient;
+			float PlantGradient = 0.0f;
 			float BranchGradient = 0.0f;
 			float AttachmentPointLengthFromRoot = 0.0f;
 			FVector3f Pos(0.0f, 0.0f, 0.0f);
@@ -133,22 +223,38 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 					FVector2f(0.0f, 1.0f),
 					FVector2f(SpacingSettings.RelativeStart, SpacingSettings.RelativeEnd),
 					PlantGradient);
+
 				if (PlantGradient < PlantGradientAtRoot)
 				{
 					continue;
 				}
 
-				Pos = SampleVectorByFloat(PlantGradient, SortedPointIndices, PointPlantGradientAttribute, PointPositionAttribute);
-				AttachmentPointLengthFromRoot = SampleFloatByFloat(PlantGradient, SortedPointIndices, PointPlantGradientAttribute,
+				Pos = SampleVectorByFloat(
+					PlantGradient,
+					SortedPointIndices,
+					PointPlantGradientAttribute,
+					PointPositionAttribute);
+
+				AttachmentPointLengthFromRoot = SampleFloatByFloat(
+					PlantGradient,
+					SortedPointIndices,
+					PointPlantGradientAttribute,
 					PointLengthFromRootAttribute);
+
 				BranchGradient = FMath::GetMappedRangeValueClamped(
 					FVector2f(LFRofRoot, LFRofTip),
 					FVector2f(0.0f, 1.0f),
 					AttachmentPointLengthFromRoot);
 
-				FindPointByNormalizedLengthFromRoot(BranchGradient, SortedPointIndices, PointLengthFromRootAttribute, LFRofRoot, LFRofTip,
+				FindPointByNormalizedLengthFromRoot(
+					BranchGradient,
+					SortedPointIndices,
+					PointLengthFromRootAttribute,
+					LFRofRoot,
+					LFRofTip,
 					PointIndexA,
-					PointIndexB, PointAlpha);
+					PointIndexB,
+					PointAlpha);
 			}
 			else // SpacingBasis is Branch
 			{
@@ -164,8 +270,15 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 					BaseValue = 1.0f;
 				}
 
-				if (!FindPointByNormalizedLengthFromRoot(BranchGradient, SortedPointIndices, PointLengthFromRootAttribute, LFRofRoot, LFRofTip,
-					PointIndexA, PointIndexB, PointAlpha))
+				if (!FindPointByNormalizedLengthFromRoot(
+					BranchGradient,
+					SortedPointIndices,
+					PointLengthFromRootAttribute,
+					LFRofRoot,
+					LFRofTip,
+					PointIndexA,
+					PointIndexB,
+					PointAlpha))
 				{
 					continue;
 				}
@@ -180,30 +293,37 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 					BranchGradient);
 			}
 
+			if (PointIndexA == INDEX_NONE || PointIndexB == INDEX_NONE)
+			{
+				continue;
+			}
+
 			const float PlantGradient0 = 1.0f - PointPlantGradientAttribute[PointIndexA];
 			const float PlantGradient1 = 1.0f - PointPlantGradientAttribute[PointIndexB];
 			PlantGradient = FMath::Lerp(PlantGradient0, PlantGradient1, PointAlpha);
 
-			const float ScaleRampLookUp =
-				(ScaleSettings.ScaleRampBasis == FParametricSettings::EDistributionBasis::Branch)
-				? BranchGradient
-				: PlantGradient;
-
-			float ScaleRampValue = ScaleSettings.ScaleRamp->GetRichCurveConst()->Eval(ScaleRampLookUp);
-
-			if (ScaleSettings.ScaleRampBasis == FParametricSettings::EDistributionBasis::Branch)
+			const float PreviousDistance = FVector3f::Distance(Pos, PreviousAcceptedPosition);
+			if (PreviousDistance < 0.001f)
 			{
-				ScaleRampValue = FMath::GetMappedRangeValueClamped(
-					FVector2f(0.0f, 1.0f),
-					FVector2f(0.0f, LengthRatio),
-					ScaleRampValue);
+				continue;
 			}
+			PreviousAcceptedPosition = Pos;
 
-			const float RandomScaleFactor = RandomStream.FRandRange(
-				ScaleSettings.RandomizeScaleAngleMinimum,
-				ScaleSettings.RandomizeScaleAngleMaximum);
+			int32 NumBuds = IndexedRandomIntInclusive(
+				BranchIndex + 256,
+				MinBudsLeaf,
+				MaxBudsLeaf);
 
-			const float Scale = ScaleRampValue * RandomScaleFactor * ScaleSettings.BaseScale;
+			NumBuds = FMath::Max(NumBuds, 1);
+
+			const bool bIsTipInstance =
+				FMath::IsNearlyEqual(AttachmentPointLengthFromRoot, LFRofTip, 0.001f) &&
+				(BranchGradient >= 0.999f || FMath::IsNearlyEqual(BranchGradient, SpacingSettings.RelativeEnd, 0.001f));
+			
+			if (j == 0 || bIsTipInstance)
+			{
+				NumBuds = 1;
+			}
 
 			const FVector3f BudDirectionApicalA = BudDirectionAttribute[PointIndexA].Apical;
 			const FVector3f BudDirectionApicalB = BudDirectionAttribute[PointIndexB].Apical;
@@ -213,83 +333,114 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 			const FVector3f ApicalDirection = FMath::Lerp(BudDirectionApicalA, BudDirectionApicalB, PointAlpha);
 			const FVector3f BudDirectionUp = FMath::Lerp(BudDirectionUpA, BudDirectionUpB, PointAlpha);
 
-			const float AxilRampValue = AngleSettings.AxilAngleRamp->GetRichCurveConst()->Eval(BaseValue);
-			float AxilAngleInDegrees = AngleSettings.AxilAngle * AxilRampValue;
-
-			AxilAngleInDegrees += RandomStream.FRandRange(AngleSettings.RandomizeAxilAngleMinimum, AngleSettings.RandomizeAxilAngleMaximum);
-			AxilAngleInDegrees = FMath::Clamp(AxilAngleInDegrees, -90.0f, 90.0f);
-
-			const float Twist = FMath::DegreesToRadians(AngleSettings.Rotation) * static_cast<float>(j);
-
-			FVector3f UpDirection, NormalDirection;
-			ComputeRotationAnglesForAttachment(
-				ApicalDirection,
-				BudDirectionUp,
-				FMath::DegreesToRadians(AxilAngleInDegrees),
-				Twist,
-				UpDirection,
-				NormalDirection);
-
-			const bool bIsTipInstance =
-				FMath::IsNearlyEqual(AttachmentPointLengthFromRoot, LFRofTip, 0.001f) &&
-				(BranchGradient >= 0.999f || FMath::IsNearlyEqual(BranchGradient, SpacingSettings.RelativeEnd, 0.001f));
-
-			if (bIsTipInstance)
+			float SitePhaseDegrees = 0.0f;
+			if (j > 0)
 			{
-				const int32 SecondToLastPointIndex = SortedPointIndices[SortedPointIndices.Num() - 2];
-				const FVector3f TipPosition = PointPositionAttribute[TipPointIndex];
-				const FVector3f SecondToLastPointPosition = PointPositionAttribute[SecondToLastPointIndex];
-				FVector3f TipTangent = (TipPosition - SecondToLastPointPosition).GetSafeNormal();
-				if (TipTangent.IsNearlyZero())
+				SitePhaseDegrees = PhyllotaxyFormationLeaf * static_cast<float>(AxillaryRotationIteration);
+			}
+
+			const FQuat4f SitePhaseQuat(InitialApicalDirection, FMath::DegreesToRadians(SitePhaseDegrees));
+			FVector3f SiteAxillaryDirection = SitePhaseQuat.RotateVector(InitialAxillaryDirection).GetSafeNormal();
+
+			const FQuat4f ApicalCorrection = FQuat4f::FindBetweenNormals(
+				InitialApicalDirection,
+				ApicalDirection.GetSafeNormal());
+
+			SiteAxillaryDirection = ApicalCorrection.RotateVector(SiteAxillaryDirection).GetSafeNormal();
+
+			for (int32 k = 0; k < NumBuds; ++k)
+			{
+				const float Scale = ComputeAttachmentScale(
+					GlobalBudIndex,
+					RandomSeed,
+					PlantGradient,
+					BranchGradient,
+					LengthRatio,
+					ScaleSettings);
+
+				FVector3f UpDirection;
+				FVector3f NormalDirection;
+
+				ComputeRotationAnglesForAttachment(
+					ApicalDirection,
+					BudDirectionUp,
+					SiteAxillaryDirection,
+					PlantGradient,
+					BranchGradient,
+					j,
+					k,
+					NumBuds,
+					GlobalBudIndex,
+					RandomSeed,
+					AngleSettings,
+					UpDirection,
+					NormalDirection);
+
+				if (bIsTipInstance)
 				{
-					TipTangent = ApicalDirection.GetSafeNormal();
+					const int32 SecondToLastPointIndex = SortedPointIndices[SortedPointIndices.Num() - 2];
+					const FVector3f TipPosition = PointPositionAttribute[TipPointIndex];
+					const FVector3f SecondToLastPointPosition = PointPositionAttribute[SecondToLastPointIndex];
+					FVector3f TipTangent = (TipPosition - SecondToLastPointPosition).GetSafeNormal();
+
+					if (TipTangent.IsNearlyZero())
+					{
+						TipTangent = ApicalDirection.GetSafeNormal();
+					}
+
+					const FVector3f OldUp = UpDirection.GetSafeNormal();
+					FQuat4f AlignQuat = FQuat4f::FindBetweenNormals(OldUp, TipTangent);
+
+					UpDirection = TipTangent;
+					NormalDirection = AlignQuat.RotateVector(NormalDirection).GetSafeNormal();
+
+					if (FMath::Abs(FVector3f::DotProduct(UpDirection, NormalDirection)) > 0.999f)
+					{
+						FVector Axis1, Axis2;
+						FVector(UpDirection).FindBestAxisVectors(Axis1, Axis2);
+						NormalDirection = FVector3f(Axis1);
+					}
 				}
 
-				const FVector3f OldUp = UpDirection.GetSafeNormal();
-				FQuat4f AlignQuat = FQuat4f::FindBetweenNormals(OldUp, TipTangent);
+				ConditionPicker::FPointConditionSample Sample;
+				Sample.UpAlignment = UpAlignmentNormalized(ApicalDirection);
+				Sample.Tip = Tip(bIsTipInstance);
 
-				UpDirection = TipTangent;
-				NormalDirection = AlignQuat.RotateVector(NormalDirection).GetSafeNormal();
-
-				if (FMath::Abs(FVector3f::DotProduct(UpDirection, NormalDirection)) > 0.999f)
+				if (PointIndexA != INDEX_NONE && PointIndexB != INDEX_NONE)
 				{
-					FVector Axis1, Axis2;
-					FVector(UpDirection).FindBestAxisVectors(Axis1, Axis2);
-					NormalDirection = FVector3f(Axis1);
+					Sample.Light = FMath::Lerp(NormalizedPointCaches.Light[PointIndexA], NormalizedPointCaches.Light[PointIndexB], PointAlpha);
+					Sample.Health = FMath::Lerp(NormalizedPointCaches.Health[PointIndexA], NormalizedPointCaches.Health[PointIndexB], PointAlpha);
+					Sample.Scale = FMath::Lerp(NormalizedPointCaches.PScales[PointIndexA], NormalizedPointCaches.PScales[PointIndexB], PointAlpha);
 				}
+				else
+				{
+					Sample.Light = 0.0f;
+					Sample.Health = 0.0f;
+					Sample.Scale = 0.0f;
+				}
+
+				OutAttachmentPoints.Add({
+					.BranchIndex = BranchIndex,
+					.PointIndexA = PointIndexA,
+					.PointIndexB = PointIndexB,
+					.PointAlpha = PointAlpha,
+					.Position = Pos,
+					.UpDirection = UpDirection,
+					.NormalDirection = NormalDirection,
+					.Scale = Scale,
+					.LengthFromRoot = AttachmentPointLengthFromRoot,
+					.bIsTipInstance = bIsTipInstance,
+					.TipPointIndex = TipPointIndex,
+					.ConditionSample = Sample
+				});
+
+				++GlobalBudIndex;
 			}
 
-			ConditionPicker::FPointConditionSample Sample;
-			Sample.UpAlignment = UpAlignmentNormalized(ApicalDirection);
-			Sample.Tip = Tip(bIsTipInstance);
-
-			if (PointIndexA != INDEX_NONE && PointIndexB != INDEX_NONE)
+			if (j > 0)
 			{
-				Sample.Light = FMath::Lerp(NormalizedPointCaches.Light[PointIndexA], NormalizedPointCaches.Light[PointIndexB], PointAlpha);
-				Sample.Health = FMath::Lerp(NormalizedPointCaches.Health[PointIndexA], NormalizedPointCaches.Health[PointIndexB], PointAlpha);
-				Sample.Scale = FMath::Lerp(NormalizedPointCaches.PScales[PointIndexA], NormalizedPointCaches.PScales[PointIndexB], PointAlpha);
+				++AxillaryRotationIteration;
 			}
-			else
-			{
-				Sample.Light = 0.0f;
-				Sample.Health = 0.0f;
-				Sample.Scale = 0.0f;
-			}
-
-			OutAttachmentPoints.Add({
-				.BranchIndex = BranchIndex,
-				.PointIndexA = PointIndexA,
-				.PointIndexB = PointIndexB,
-				.PointAlpha = PointAlpha,
-				.Position = Pos,
-				.UpDirection = UpDirection,
-				.NormalDirection = NormalDirection,
-				.Scale = Scale,
-				.LengthFromRoot = AttachmentPointLengthFromRoot,
-				.bIsTipInstance = bIsTipInstance,
-				.TipPointIndex = TipPointIndex,
-				.ConditionSample = Sample
-			});
 		}
 	}
 }
@@ -471,9 +622,20 @@ bool PV::ParametricDistributionHelper::FindPointByNormalizedLengthFromRoot(float
 	return true;
 }
 
-void PV::ParametricDistributionHelper::ComputeRotationAnglesForAttachment(const FVector3f& ApicalDirection, const FVector3f& BudDirectionUp,
-                                                                          const float AxilAngle, const float TwistAroundApical,
-                                                                          FVector3f& OutUpDirection, FVector3f& OutNormalDirection)
+void PV::ParametricDistributionHelper::ComputeRotationAnglesForAttachment(
+	const FVector3f& ApicalDirection,
+	const FVector3f& BudDirectionUp,
+	const FVector3f& BaseAxillaryDirection,
+	const float PlantGradient,
+	const float CurveU,
+	const int32 Iteration,
+	const int32 SubIteration,
+	const int32 NumSubIterations,
+	const int32 BudIndex,
+	const int32 RandomSeed,
+	const FParametricSettings::FAngleSettings& AngleSettings,
+	FVector3f& OutUpDirection,
+	FVector3f& OutNormalDirection)
 {
 	const FVector3f ApicalDirectionNormalized = ApicalDirection.GetSafeNormal();
 	if (ApicalDirectionNormalized.IsNearlyZero())
@@ -483,7 +645,12 @@ void PV::ParametricDistributionHelper::ComputeRotationAnglesForAttachment(const 
 		return;
 	}
 
-	FVector3f BudDirectionNormalized = BudDirectionUp.GetSafeNormal();
+	FVector3f BudDirectionNormalized = BaseAxillaryDirection.GetSafeNormal();
+	if (BudDirectionNormalized.IsNearlyZero())
+	{
+		BudDirectionNormalized = BudDirectionUp.GetSafeNormal();
+	}
+
 	if (BudDirectionNormalized.IsNearlyZero())
 	{
 		FVector Axis1, Axis2;
@@ -499,10 +666,32 @@ void PV::ParametricDistributionHelper::ComputeRotationAnglesForAttachment(const 
 		AxilAxis = FVector3f(Axis2);
 	}
 
-	const FQuat4f AxilQuat(AxilAxis, AxilAngle);
+	float RotationDegrees = AngleSettings.Rotation * static_cast<float>(Iteration);
+	if (NumSubIterations > 0)
+	{
+		RotationDegrees += (360.0f / static_cast<float>(NumSubIterations)) * static_cast<float>(SubIteration + 1);
+	}
+
+	float AxilRampLookup = CurveU;
+	if (AngleSettings.AxilAngleRampBasis == FParametricSettings::EDistributionBasis::Plant)
+	{
+		AxilRampLookup = PlantGradient;
+	}
+
+	const float AxilRampValue = AngleSettings.AxilAngleRamp->GetRichCurveConst()->Eval(AxilRampLookup);
+
+	float AxilAngleInDegrees = AngleSettings.AxilAngle * AxilRampValue;
+	AxilAngleInDegrees += IndexedRandomRange(
+		BudIndex + RandomSeed + 12,
+		AngleSettings.RandomizeAxilAngleMinimum,
+		AngleSettings.RandomizeAxilAngleMaximum);
+
+	AxilAngleInDegrees = FMath::Clamp(AxilAngleInDegrees, -90.0f, 90.0f);
+
+	const FQuat4f AxilQuat(AxilAxis, FMath::DegreesToRadians(AxilAngleInDegrees));
 	const FVector3f AxilAdjusted = AxilQuat.RotateVector(BudDirectionNormalized);
 
-	const FQuat4f TwistQuat(ApicalDirectionNormalized, TwistAroundApical);
+	const FQuat4f TwistQuat(ApicalDirectionNormalized, FMath::DegreesToRadians(RotationDegrees));
 
 	OutUpDirection = TwistQuat.RotateVector(AxilAdjusted).GetSafeNormal();
 	OutNormalDirection = TwistQuat.RotateVector(AxilQuat.RotateVector(ApicalDirectionNormalized)).GetSafeNormal();

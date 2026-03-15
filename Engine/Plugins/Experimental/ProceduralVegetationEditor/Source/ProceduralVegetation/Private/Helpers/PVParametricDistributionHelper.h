@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "PVFoliageHelper.h"
+#include "PVPhyllotaxyHelper.h"
 #include "Utils/PVAttributes.h"
 #include "Utils/PVFloatRamp.h"
 
@@ -32,6 +33,17 @@ namespace PV::ParametricDistributionHelper
 			const FPVFloatRamp* SpacingRamp;
 		};
 
+		struct FPhyllotaxySettings
+		{
+			const EPhyllotaxyType PhyllotaxyType;
+			const EPhyllotaxyFormation PhyllotaxyFormation;
+			const int32 MinimumNodeBuds;
+			const int32 MaximumNodeBuds;
+			const float PhyllotaxyAdditionalAngle;
+			const bool ResetPhyllotaxy;
+			const float PhyllotaxyOffset;
+		};
+
 		struct FAngleSettings
 		{
 			const float Rotation;
@@ -50,15 +62,30 @@ namespace PV::ParametricDistributionHelper
 			const float RandomizeScaleAngleMaximum;
 			const FPVFloatRamp* ScaleRamp;
 		};
-	};
+	}
+
+	float IndexedRandom01(const int32 Seed);
+
+	float IndexedRandomRange(const int32 Seed, const float MinValue, const float MaxValue);
+
+	int32 IndexedRandomIntInclusive(const int32 Seed, const int32 MinValue, const int32 MaxValue);
+
+	static float ComputeAttachmentScale(
+		const int32 BudIndex,
+		const int32 RandomSeed,
+		const float PlantGradient,
+		const float BranchGradient,
+		const float LengthRatio,
+		const FParametricSettings::FScaleSettings& ScaleSettings);
 
 	void ComputeAttachmentPoints(
 		FManagedArrayCollection& OutCollection,
 		const FNormalizedPointCaches& NormalizedPointCaches,
 		const FParametricSettings::FSpacingSettings& SpacingSettings,
+		const FParametricSettings::FPhyllotaxySettings& PhyllotaxySettings,
 		const FParametricSettings::FAngleSettings& AngleSettings,
 		const FParametricSettings::FScaleSettings& ScaleSettings,
-		FRandomStream& RandomStream,
+		const int32 RandomSeed,
 		TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints);
 
 	TMap<int32, float> ComputeBranchLengths(
@@ -90,8 +117,15 @@ namespace PV::ParametricDistributionHelper
 	void ComputeRotationAnglesForAttachment(
 		const FVector3f& ApicalDirection,
 		const FVector3f& BudDirectionUp,
-		const float AxilAngle,
-		const float TwistAroundApical,
+		const FVector3f& BaseAxillaryDirection,
+		const float PlantGradient,
+		const float CurveU,
+		const int32 Iteration,
+		const int32 SubIteration,
+		const int32 NumSubIterations,
+		const int32 BudIndex,
+		const int32 RandomSeed,
+		const FParametricSettings::FAngleSettings& AngleSettings,
 		FVector3f& OutUpDirection,
 		FVector3f& OutNormalDirection);
 }

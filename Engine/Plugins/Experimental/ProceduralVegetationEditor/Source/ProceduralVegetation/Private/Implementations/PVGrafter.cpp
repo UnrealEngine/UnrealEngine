@@ -15,7 +15,6 @@
 #include "Helpers/PVPlantTraversalHelper.h"
 #include "Helpers/PVFoliageJSONHelper.h"
 #include "Helpers/PVUtilities.h"
-#include "Helpers/PVAttributesHelper.h"
 
 using namespace PV::DistributionConditionUtils;
 using namespace PV::ParametricDistributionHelper;
@@ -225,6 +224,10 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 
 	PointFacadeOut.SetPositionsFromIndex(TransformedPoints, PointFacadeOutStartIndex);
 
+	if (InAttributes.bIsTipInstance)
+	{
+		RescaleBranchForGraftingOnTip(OutCollection, InAttributes.BranchIndex, InAttributes.PointIndex, GraftTrunkLength);
+	}
 
 	const TManagedArray<float>& SourceGraftPointScales = PointFacadeSourceGraft.GetPointScales();
 	TArray<float> TransformedPointScales;
@@ -390,8 +393,6 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 				TArray<int32> TargetBranchPoints = BranchFacadeOut.GetPoints(InAttributes.BranchIndex);
 				TargetBranchPoints.Append(TransformedBranchPoints);
 				BranchFacadeOut.SetPoints(InAttributes.BranchIndex, TargetBranchPoints);
-
-				RescaleBranchForGraftingOnTip(OutCollection, InAttributes.BranchIndex, InAttributes.PointIndex, GraftTrunkLength);
 			}
 			else
 			{
@@ -457,7 +458,7 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 		{
 			TransformedParentBranchNumbers[TargetIndex] = ParentBranchNumbers[SourceIndex] == 0
 				? BranchNumberBeingAttachedToInTarget
-				: SourceOldBranchNumbersToNewBranchNumbers[BranchNumbers[SourceIndex]];
+				: SourceOldBranchNumbersToNewBranchNumbers[ParentBranchNumbers[SourceIndex]];
 			TargetIndex++;
 		}
 
@@ -486,32 +487,30 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 
 	BranchFacadeOut.SetBranchHierarchyNumbersFromIndex(TransformedBranchHierarchyNumbers, BranchFacadeOutStartIndex);
 
-	// Commented out for now since Grower node is currently generating inconsistent source bud numbers 
-	//
-	// const TManagedArray<int32>& BranchSourceBudNumbers = BranchFacadeSourceGraft.GetBranchSourceBudNumbers();
-	// TArray<int32> TransformedBranchSourceBudNumbers;
-	// TransformedBranchSourceBudNumbers.SetNum(NumOfBranchesToAdd);
-	//
-	// SourceIndex = 0;
-	// TargetIndex = 0;
-	// while (SourceIndex < NumOfBranchesInSource)
-	// {
-	// 	if (!(InAttributes.bIsTipInstance && SourceIndex == SourceTrunkBranchIndex))
-	// 	[[likely]]
-	// 	{
-	// 		const int32 ParentPointSourceBudNumber = PointFacadeOut.GetBudNumber(InAttributes.PointIndex);
-	// 		const int32 SourceBudNumber = BranchSourceBudNumbers[SourceIndex];
-	// 		const int32 NewSourceBudNumber = SourceBudNumber == 1
-	// 			? ParentPointSourceBudNumber
-	// 			: SourceGraftOldToNewBudNumbers[SourceBudNumber];
-	// 		TransformedBranchSourceBudNumbers[TargetIndex] = NewSourceBudNumber;
-	// 		TargetIndex++;
-	// 	}
-	//
-	// 	SourceIndex++;
-	// }
-	//
-	// BranchFacadeOut.SetBranchSourceBudNumbersFromIndex(TransformedBranchSourceBudNumbers, BranchFacadeOutStartIndex);
+	const TManagedArray<int32>& BranchSourceBudNumbers = BranchFacadeSourceGraft.GetBranchSourceBudNumbers();
+	TArray<int32> TransformedBranchSourceBudNumbers;
+	TransformedBranchSourceBudNumbers.SetNum(NumOfBranchesToAdd);
+
+	SourceIndex = 0;
+	TargetIndex = 0;
+	while (SourceIndex < NumOfBranchesInSource)
+	{
+		if (!(InAttributes.bIsTipInstance && SourceIndex == SourceGraftTrunkBranchIndex))
+		[[likely]]
+		{
+			const int32 ParentPointSourceBudNumber = PointFacadeOut.GetBudNumber(InAttributes.PointIndex);
+			const int32 SourceBudNumber = BranchSourceBudNumbers[SourceIndex];
+			const int32 NewSourceBudNumber = SourceBudNumber == 1
+				? ParentPointSourceBudNumber
+				: SourceGraftOldToNewBudNumbers[SourceBudNumber];
+			TransformedBranchSourceBudNumbers[TargetIndex] = NewSourceBudNumber;
+			TargetIndex++;
+		}
+
+		SourceIndex++;
+	}
+
+	BranchFacadeOut.SetBranchSourceBudNumbersFromIndex(TransformedBranchSourceBudNumbers, BranchFacadeOutStartIndex);
 
 
 	SourceIndex = 0;
@@ -658,7 +657,7 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 	const FPVFoliageDistributionConditions& DistributionConditions)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVGrafter::DistributeGraftWithHormoneBasedSettings);
-	
+
 	if (!(DistributionSettings.InstanceSpacingRamp && ScaleSettings.ScaleRamp && VectorSettings.AxilAngleRamp))
 	{
 		return;
@@ -804,6 +803,7 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& OutCollection,
                                                        TArray<FManagedArrayCollection>& SourceGraftCollections,
                                                        const FParametricSettings::FSpacingSettings& SpacingSettings,
+                                                       const FParametricSettings::FPhyllotaxySettings& PhyllotaxySettings,
                                                        const FParametricSettings::FAngleSettings& AngleSettings,
                                                        const FParametricSettings::FScaleSettings& ScaleSettings,
                                                        const int32 RandomSeed,
@@ -845,12 +845,13 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 
 	TArray<PV::DistributionHelper::FAttachmentPoint> AttachmentPoints;
 	ComputeAttachmentPoints(
-		OutCollection, 
-		NormalizedPointCaches, 
-		SpacingSettings, 
-		AngleSettings, 
-		ScaleSettings, 
-		RandomStream, 
+		OutCollection,
+		NormalizedPointCaches,
+		SpacingSettings,
+		PhyllotaxySettings,
+		AngleSettings,
+		ScaleSettings,
+		RandomSeed,
 		AttachmentPoints);
 
 	auto BudNumberAttribute = PV::FPointBudNumberAttribute::GetAttribute(OutCollection);

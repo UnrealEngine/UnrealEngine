@@ -152,6 +152,7 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 	FManagedArrayCollection& OutCollection,
 	const FManagedArrayCollection& FoliageCollection,
 	const FParametricSettings::FSpacingSettings& SpacingSettings,
+	const FParametricSettings::FPhyllotaxySettings& PhyllotaxySettings,
 	const FParametricSettings::FAngleSettings& AngleSettings,
 	const FParametricSettings::FScaleSettings& ScaleSettings,
 	const int32 RandomSeed,
@@ -194,9 +195,10 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 		OutCollection,
 		NormalizedPointCaches,
 		SpacingSettings,
+		PhyllotaxySettings,
 		AngleSettings,
 		ScaleSettings,
-		RandomStream,
+		RandomSeed,
 		AttachmentPoints);
 
 	OutCollection.EmptyGroup(PV::GroupNames::FoliageGroup);

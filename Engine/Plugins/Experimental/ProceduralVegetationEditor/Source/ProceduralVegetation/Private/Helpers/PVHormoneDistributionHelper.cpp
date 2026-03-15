@@ -21,48 +21,13 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 
 	const int32 NumBranches = BranchPointsAttribute.Num();
 
-	float PhyllotaxyFormationLeaf = 180;
-	float MinBudsLeaf = 1;
-	float MaxBudsLeaf = 1;
-	bool ResetPhyllotaxyLeaf = PhyllotaxySettings.ResetPhyllotaxy;
-	float PhyllotaxyOffsetLeaf = PhyllotaxySettings.PhyllotaxyOffset;
-
-	switch (PhyllotaxySettings.PhyllotaxyType)
-	{
-	case EPhyllotaxyType::Alternate: PhyllotaxyFormationLeaf = 180 + PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-		MinBudsLeaf = MaxBudsLeaf = 1;
-		break;
-	case EPhyllotaxyType::Opposite: PhyllotaxyFormationLeaf = PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-		MinBudsLeaf = MaxBudsLeaf = 2;
-		break;
-	case EPhyllotaxyType::Decussate: PhyllotaxyFormationLeaf = 90 + PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-		MinBudsLeaf = MaxBudsLeaf = 2;
-		break;
-	case EPhyllotaxyType::Whorled: PhyllotaxyFormationLeaf = 90 + PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-		MinBudsLeaf = PhyllotaxySettings.MinimumNodeBuds;
-		MaxBudsLeaf = PhyllotaxySettings.MaximumNodeBuds;
-		break;
-	case EPhyllotaxyType::Spiral:
-		{
-			// These leaf arrangement configurations where Distichous is two leaves, Tristichous is three etc.
-			switch (PhyllotaxySettings.PhyllotaxyFormation)
-			{
-			case EPhyllotaxyFormation::Distichous: PhyllotaxyFormationLeaf = 180 + PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-				break;
-			case EPhyllotaxyFormation::Tristichous: PhyllotaxyFormationLeaf = 120 + PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-				break;
-			case EPhyllotaxyFormation::Pentastichous: PhyllotaxyFormationLeaf = 144 + PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-				break;
-			case EPhyllotaxyFormation::Octastichous: PhyllotaxyFormationLeaf = 135 + PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-				break;
-			case EPhyllotaxyFormation::Parastichous: PhyllotaxyFormationLeaf = PhyllotaxySettings.PhyllotaxyAdditionalAngle;
-				break;
-			}
-
-			MinBudsLeaf = MaxBudsLeaf = 1;
-			break;
-		}
-	}
+	const auto [
+			PhyllotaxyFormationLeaf,
+			MinBudsLeaf,
+			MaxBudsLeaf,
+			bResetPhyllotaxyLeaf,
+			PhyllotaxyOffsetLeaf] =
+		PhyllotaxySettingsHelper::ResolvePhyllotaxy(PhyllotaxySettings);
 
 	for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
 	{
@@ -107,7 +72,7 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 		FVector3f InitialAxillaryDirection(BudDirectionAttribute[BranchPoints[0]].Axillary);
 		const FVector3f InitialUpVector(BudDirectionAttribute[BranchPoints[0]].UpVector);
 
-		if (ResetPhyllotaxyLeaf)
+		if (bResetPhyllotaxyLeaf)
 		{
 			InitialAxillaryDirection = FVector3f::CrossProduct(InitialApicalDirection, InitialUpVector);
 		}

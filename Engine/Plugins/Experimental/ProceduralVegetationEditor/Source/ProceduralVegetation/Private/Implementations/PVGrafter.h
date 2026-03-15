@@ -65,6 +65,7 @@ struct FPVGrafter
 		FManagedArrayCollection& OutCollection,
 		TArray<FManagedArrayCollection>& SourceGraftCollections,
 		const FParametricSettings::FSpacingSettings& SpacingSettings,
+		const FParametricSettings::FPhyllotaxySettings& PhyllotaxySettings,
 		const FParametricSettings::FAngleSettings& AngleSettings,
 		const FParametricSettings::FScaleSettings& ScaleSettings,
 		int32 RandomSeed,
