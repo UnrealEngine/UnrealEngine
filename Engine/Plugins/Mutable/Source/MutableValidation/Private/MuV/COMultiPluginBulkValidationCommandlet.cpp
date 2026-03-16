@@ -57,7 +57,7 @@ int32 UCOMultiPluginBulkValidationCommandlet::Main(const FString& Params)
 					
 					if (PluginName.IsNone())
 					{
-						UE_LOG(LogMutable, Warning, TEXT("An empty PluginName was provided. Skipping."));
+						UE_LOGF(LogMutable, Warning, "An empty PluginName was provided. Skipping.");
 						continue;
 					}
 					
@@ -95,15 +95,15 @@ int32 UCOMultiPluginBulkValidationCommandlet::Main(const FString& Params)
 			FoundAssetData = FindAllAssetsAtPath(CustomizableObjectsSearchPath, UCustomizableObject::StaticClass());
 			if (FoundAssetData.IsEmpty())
 			{
-				UE_LOG(LogMutable, Display, TEXT("Found no Customizable Objects to validate in the provided path : %s"), *CustomizableObjectsSearchPath.ToString());
+				UE_LOGF(LogMutable, Display, "Found no Customizable Objects to validate in the provided path : %ls", *CustomizableObjectsSearchPath.ToString());
 				continue;
 			}
 		
 			// Log all the Customizable Objects to be tested:
-			UE_LOG(LogMutable, Display, TEXT("Found a total of %u Customizable Objects to validate at '%s'. Some may be discarded based on the test settings."), FoundAssetData.Num(), *CustomizableObjectsSearchPath.ToString())
+			UE_LOGF(LogMutable, Display, "Found a total of %u Customizable Objects to validate at '%ls'. Some may be discarded based on the test settings.", FoundAssetData.Num(), *CustomizableObjectsSearchPath.ToString())
 			for (const FAssetData& MutableAssetData : FoundAssetData)
 			{
-				UE_LOG(LogMutable, Display, TEXT("\t - %s (%s)"), *MutableAssetData.AssetName.ToString(), *MutableAssetData.PackageName.ToString());
+				UE_LOGF(LogMutable, Display, "\t - %ls (%ls)", *MutableAssetData.AssetName.ToString(), *MutableAssetData.PackageName.ToString());
 			}
 		}
 		
@@ -111,7 +111,7 @@ int32 UCOMultiPluginBulkValidationCommandlet::Main(const FString& Params)
 		{
 			if (GIsInitialLoad)
 			{
-				UE_LOG(LogMutable, Warning, TEXT("GC will not run as GIsInitialLoad is currently set to true."));
+				UE_LOGF(LogMutable, Warning, "GC will not run as GIsInitialLoad is currently set to true.");
 			}
 			
 			CollectGarbage(RF_NoFlags, true);
@@ -125,7 +125,7 @@ int32 UCOMultiPluginBulkValidationCommandlet::Main(const FString& Params)
 			// Make all the logs that appear in this scope have a relation with the plugin name provided. This will be later used by the MTU to name the CO generated data
 			const FScopedLogSection PluginLogSection (EMutableLogSection::Plugin, PluginName);
 			
-			UE_LOG(LogMutable, Display, TEXT("Starting testing of COs from the '%s' plugin ."), *PluginName.ToString())
+			UE_LOGF(LogMutable, Display, "Starting testing of COs from the '%ls' plugin .", *PluginName.ToString())
 					
 			// iterate over the FoundAsstData of each Plugin-Dir structure
 			const int32 AssetDataCount = FoundAssetData.Num();
@@ -137,7 +137,7 @@ int32 UCOMultiPluginBulkValidationCommandlet::Main(const FString& Params)
 				TObjectPtr<UObject> FoundObject = UE::Mutable::Private::LoadObject(AssetData);
 				if (!FoundObject)
 				{
-					UE_LOG(LogMutable, Error, TEXT("Failed to load the asset with path : %s ."), *AssetData.GetSoftObjectPath().ToString())
+					UE_LOGF(LogMutable, Error, "Failed to load the asset with path : %ls .", *AssetData.GetSoftObjectPath().ToString())
 					continue;
 				}
 
@@ -146,7 +146,7 @@ int32 UCOMultiPluginBulkValidationCommandlet::Main(const FString& Params)
 				// If we only want to test root objects and this is not one go to the next CO
 				if (bOnlyTestRootObjects && !ICustomizableObjectEditorModule::GetChecked().IsRootObject(*TargetCustomizableObject.Get()))
 				{
-					UE_LOG(LogMutable, Display, TEXT("Skipping CO \"%s\" as it is not a root CO."), *TargetCustomizableObject->GetName())
+					UE_LOGF(LogMutable, Display, "Skipping CO \"%ls\" as it is not a root CO.", *TargetCustomizableObject->GetName())
 					continue;
 				}
 			
@@ -158,19 +158,19 @@ int32 UCOMultiPluginBulkValidationCommandlet::Main(const FString& Params)
 				{
 					if (GIsInitialLoad)
 					{
-						UE_LOG(LogMutable, Warning, TEXT("GC will not run as GIsInitialLoad is currently set to true."));
+						UE_LOGF(LogMutable, Warning, "GC will not run as GIsInitialLoad is currently set to true.");
 					}
 				
 					CollectGarbage(RF_NoFlags, true);
 				}
 
-				UE_LOG(LogMutable, Display, TEXT("%s : Validated %u/%u assets."), *PluginName.ToString(), AssetDataIndex + 1, AssetDataCount);
+				UE_LOGF(LogMutable, Display, "%ls : Validated %u/%u assets.", *PluginName.ToString(), AssetDataIndex + 1, AssetDataCount);
 			}
 			
-			UE_LOG(LogMutable, Display, TEXT("Finished testing the COs from the '%s' plugin ."), *PluginName.ToString())
+			UE_LOGF(LogMutable, Display, "Finished testing the COs from the '%ls' plugin .", *PluginName.ToString())
 		}
 	}
 	
-	UE_LOG(LogMutable, Display, TEXT("Mutable commandlet finished."));
+	UE_LOGF(LogMutable, Display, "Mutable commandlet finished.");
 	return 0;
 }

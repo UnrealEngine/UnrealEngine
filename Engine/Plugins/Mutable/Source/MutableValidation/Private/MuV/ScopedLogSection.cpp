@@ -20,7 +20,7 @@ FScopedLogSection::FScopedLogSection(EMutableLogSection Section, const FName& In
 		check(!InSectionTarget.IsNone());
 		SectionObject = InSectionTarget;
 		
-		UE_LOG(LogMutableValidation, Log, TEXT(" SECTION START : %s - [%s] "), *GetLogSectionName(CurrentSection), *SectionObject.ToString());
+		UE_LOGF(LogMutableValidation, Log, " SECTION START : %ls - [%ls] ", *GetLogSectionName(CurrentSection), *SectionObject.ToString());
 	}
 	else if (CurrentSection == EMutableLogSection::Plugin)
 	{
@@ -29,11 +29,11 @@ FScopedLogSection::FScopedLogSection(EMutableLogSection Section, const FName& In
 		check(!InSectionTarget.IsNone());
 		SectionPlugin = InSectionTarget;
 		
-		UE_LOG(LogMutableValidation, Log, TEXT(" SECTION START : %s - [%s] "), *GetLogSectionName(CurrentSection), *SectionPlugin.ToString());
+		UE_LOGF(LogMutableValidation, Log, " SECTION START : %ls - [%ls] ", *GetLogSectionName(CurrentSection), *SectionPlugin.ToString());
 	}
 	else
 	{
-		UE_LOG(LogMutableValidation, Log, TEXT(" SECTION START : %s "), *GetLogSectionName(CurrentSection));
+		UE_LOGF(LogMutableValidation, Log, " SECTION START : %ls ", *GetLogSectionName(CurrentSection));
 	}
 }
 
@@ -42,17 +42,17 @@ FScopedLogSection::~FScopedLogSection()
 {
 	if (CurrentSection == EMutableLogSection::Object)
 	{
-		UE_LOG(LogMutableValidation, Log, TEXT(" SECTION END : %s - [%s] "), *GetLogSectionName(CurrentSection), *SectionObject.ToString());
+		UE_LOGF(LogMutableValidation, Log, " SECTION END : %ls - [%ls] ", *GetLogSectionName(CurrentSection), *SectionObject.ToString());
 		SectionObject = NAME_None;
 	}
 	else if (CurrentSection == EMutableLogSection::Plugin)
 	{
-		UE_LOG(LogMutableValidation, Log, TEXT(" SECTION END : %s - [%s] "), *GetLogSectionName(CurrentSection), *SectionPlugin.ToString());
+		UE_LOGF(LogMutableValidation, Log, " SECTION END : %ls - [%ls] ", *GetLogSectionName(CurrentSection), *SectionPlugin.ToString());
 		SectionPlugin = NAME_None;
 	}
 	else
 	{
-		UE_LOG(LogMutableValidation, Log, TEXT(" SECTION END : %s "), *GetLogSectionName(CurrentSection));
+		UE_LOGF(LogMutableValidation, Log, " SECTION END : %ls ", *GetLogSectionName(CurrentSection));
 	}
 	
 	// Set the current section to none (undefined)

@@ -38,7 +38,7 @@ int32 UCustomizableObjectValidationCommandlet::Main(const FString& Params)
 		FString CustomizableObjectAssetPath = "";
 		if (!FParse::Value(*Params, TEXT("CustomizableObject="), CustomizableObjectAssetPath))
 		{
-			UE_LOG(LogMutable, Error, TEXT("Failed to parse Customizable Object package name from provided argument : %s"), *Params)
+			UE_LOGF(LogMutable, Error, "Failed to parse Customizable Object package name from provided argument : %ls", *Params)
 			return 1;
 		}
 	
@@ -46,7 +46,7 @@ int32 UCustomizableObjectValidationCommandlet::Main(const FString& Params)
 		UObject* FoundObject = UE::Mutable::Private::LoadObject(FSoftObjectPath(CustomizableObjectAssetPath));
 		if (!FoundObject)
 		{
-			UE_LOG(LogMutable, Error, TEXT("Failed to retrieve UObject from path %s"), *CustomizableObjectAssetPath);
+			UE_LOGF(LogMutable, Error, "Failed to retrieve UObject from path %ls", *CustomizableObjectAssetPath);
 			return 1;
 		}
 	
@@ -54,7 +54,7 @@ int32 UCustomizableObjectValidationCommandlet::Main(const FString& Params)
 		TargetCustomizableObject = TStrongObjectPtr(Cast<UCustomizableObject>(FoundObject));
 		if (!TargetCustomizableObject)
 		{
-			UE_LOG(LogMutable, Error, TEXT("Failed to cast found UObject to UCustomizableObject."));
+			UE_LOGF(LogMutable, Error, "Failed to cast found UObject to UCustomizableObject.");
 			return 1;
 		}
 	}
@@ -87,6 +87,6 @@ int32 UCustomizableObjectValidationCommandlet::Main(const FString& Params)
 	TestCustomizableObject(*TargetCustomizableObject, *TargetCompilationPlatform, InstancesToGenerate);
 	// -----------------------------------------------------------------------------------------------------------------------------------------------
 	
-	UE_LOG(LogMutable, Display, TEXT("Mutable commandlet finished."));
+	UE_LOGF(LogMutable, Display, "Mutable commandlet finished.");
 	return 0;
 }

@@ -24,7 +24,7 @@ bool FCustomizableObjectInstanceUpdateUtility::UpdateInstance(UCustomizableObjec
 	
 	// Schedule the update of the COI
 	{
-		UE_LOG(LogMutable, Display, TEXT("Invoking update for %s instance."), *Instance->GetName());
+		UE_LOGF(LogMutable, Display, "Invoking update for %ls instance.", *Instance->GetName());
 
 		// Instance update delegate	
 		FInstanceUpdateNativeDelegate InstanceUpdateNativeDelegate;
@@ -77,7 +77,7 @@ bool FCustomizableObjectInstanceUpdateUtility::UpdateInstance(UCustomizableObjec
 
 			if (bFullyStreamed)
 			{
-				UE_LOG(LogMutable, Display, TEXT("Instance %s finished streaming all MIPs."), *Instance->GetName());
+				UE_LOGF(LogMutable, Display, "Instance %ls finished streaming all MIPs.", *Instance->GetName());
 				ComponentsBeingUpdated.Reset();
 				
 				bIsInstanceBeingUpdated = false;		// Exit the while loop
@@ -99,7 +99,7 @@ void FCustomizableObjectInstanceUpdateUtility::OnInstanceUpdateResult(const FUpd
 	
 	if (UCustomizableObjectSystem::IsUpdateResultValid(Result.UpdateResult))
 	{
-		UE_LOG(LogMutable, Display, TEXT("Instance %s finished update successfully."), *InstanceName);
+		UE_LOGF(LogMutable, Display, "Instance %ls finished update successfully.", *InstanceName);
 		bInstanceFailedUpdate = false;
 		
 		// Request load all MIPs
@@ -132,12 +132,12 @@ void FCustomizableObjectInstanceUpdateUtility::OnInstanceUpdateResult(const FUpd
 			ComponentsBeingUpdated.Add(SkeletalComponent);
 		}
 
-		UE_LOG(LogMutable, Display, TEXT("Instance %s requesting the streaming of all MIPs."), *InstanceName);
+		UE_LOGF(LogMutable, Display, "Instance %ls requesting the streaming of all MIPs.", *InstanceName);
 	}
 	else
 	{
 		const FString OutputStatus = UEnum::GetValueAsString(Result.UpdateResult);
-		UE_LOG(LogMutable, Error, TEXT("Instance %s finished update with anomalous state : %s."), *InstanceName, *OutputStatus);
+		UE_LOGF(LogMutable, Error, "Instance %ls finished update with anomalous state : %ls.", *InstanceName, *OutputStatus);
 		bInstanceFailedUpdate = true;
 		
 		// Tell the system the instance finished its update so we can continue the execution without waiting for the mips to stream in

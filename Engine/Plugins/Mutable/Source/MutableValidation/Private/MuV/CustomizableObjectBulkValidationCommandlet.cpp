@@ -48,13 +48,13 @@ int32 UCustomizableObjectBulkValidationCommandlet::Main(const FString& Params)
 	{
 		if (!FParse::Value(*Params, TEXT("CustomizableObjectsSearchPath="), CustomizableObjectsSearchPath))
 		{
-			UE_LOG(LogMutable, Error, TEXT("Failed to parse Customizable Object search path from the provided argument : %s"), *Params)
+			UE_LOGF(LogMutable, Error, "Failed to parse Customizable Object search path from the provided argument : %ls", *Params)
 			return 1;
 		}
 
 		if (CustomizableObjectsSearchPath.IsNone())
 		{
-			UE_LOG(LogMutable, Error, TEXT("The path to scan can not be empty"))
+			UE_LOGF(LogMutable, Error, "The path to scan can not be empty")
 			return 1;
 		}
 	}
@@ -73,15 +73,15 @@ int32 UCustomizableObjectBulkValidationCommandlet::Main(const FString& Params)
 		// Early exit if no instances could be found for testing.
 		if (FoundAssetData.IsEmpty())
 		{
-			UE_LOG(LogMutable, Error, TEXT("Aborting Bulk Customizable Object Validation Test: No assets could be found at the provided package path"));
+			UE_LOGF(LogMutable, Error, "Aborting Bulk Customizable Object Validation Test: No assets could be found at the provided package path");
 			return 1;
 		}
 		
 		// Log all the Customizable Objects to be tested:
-		UE_LOG(LogMutable, Display, TEXT("Found a total of %u Customizable Objects to validate. Some may be discarded based on the test settings."), FoundAssetData.Num())
+		UE_LOGF(LogMutable, Display, "Found a total of %u Customizable Objects to validate. Some may be discarded based on the test settings.", FoundAssetData.Num())
 		for (const FAssetData& MutableAssetData : FoundAssetData)
 		{
-			UE_LOG(LogMutable, Display, TEXT("\t - %s (%s)"), *MutableAssetData.AssetName.ToString(), *MutableAssetData.PackageName.ToString());
+			UE_LOGF(LogMutable, Display, "\t - %ls (%ls)", *MutableAssetData.AssetName.ToString(), *MutableAssetData.PackageName.ToString());
 		}
 	}
 	
@@ -108,7 +108,7 @@ int32 UCustomizableObjectBulkValidationCommandlet::Main(const FString& Params)
 		TObjectPtr<UObject> FoundObject = UE::Mutable::Private::LoadObject(CustomizableObjectAssetData);
 		if (!FoundObject)
 		{
-			UE_LOG(LogMutable, Error, TEXT("Failed to load the asset with path : %s ."), *CustomizableObjectAssetData.GetSoftObjectPath().ToString())
+			UE_LOGF(LogMutable, Error, "Failed to load the asset with path : %ls .", *CustomizableObjectAssetData.GetSoftObjectPath().ToString())
 			continue;
 		}
 
@@ -117,7 +117,7 @@ int32 UCustomizableObjectBulkValidationCommandlet::Main(const FString& Params)
 		// If we only want to test root objects and this is not one go to the next CO
 		if (bOnlyTestRootObjects && !ICustomizableObjectEditorModule::GetChecked().IsRootObject(*TargetCustomizableObject.Get()))
 		{
-			UE_LOG(LogMutable, Display, TEXT("Skipping CO \"%s\" as it is not a root CO."), *TargetCustomizableObject->GetName())
+			UE_LOGF(LogMutable, Display, "Skipping CO \"%ls\" as it is not a root CO.", *TargetCustomizableObject->GetName())
 			continue;
 		}
 		
@@ -129,15 +129,15 @@ int32 UCustomizableObjectBulkValidationCommandlet::Main(const FString& Params)
 		{
 			if (GIsInitialLoad)
 			{
-				UE_LOG(LogMutable, Warning, TEXT("GC will not run as GIsInitialLoad is currently set to true."));
+				UE_LOGF(LogMutable, Warning, "GC will not run as GIsInitialLoad is currently set to true.");
 			}
 			
 			CollectGarbage(RF_NoFlags, true);
 		}
 
-		UE_LOG(LogMutable, Display, TEXT("Validated %u/%u assets."), AssetIndex + 1, FoundAssetsCount);
+		UE_LOGF(LogMutable, Display, "Validated %u/%u assets.", AssetIndex + 1, FoundAssetsCount);
 	}
 
-	UE_LOG(LogMutable, Display, TEXT("Mutable commandlet finished."));
+	UE_LOGF(LogMutable, Display, "Mutable commandlet finished.");
 	return 0;
 }

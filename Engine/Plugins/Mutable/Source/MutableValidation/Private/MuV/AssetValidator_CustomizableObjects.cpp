@@ -93,7 +93,7 @@ EDataValidationResult UAssetValidator_CustomizableObjects::IsCustomizableObjectV
 {
 	EDataValidationResult Result = EDataValidationResult::NotValidated;
 
-	UE_LOG(LogMutable,Verbose,TEXT("Running data validation checks for %s CO."),*InCustomizableObject->GetName());
+	UE_LOGF(LogMutable,Verbose, "Running data validation checks for %ls CO.",*InCustomizableObject->GetName());
 
 	// Bind the post validation method to the post validation delegate if not bound already to be able to know when the validation
 	// operation (for all assets) concludes

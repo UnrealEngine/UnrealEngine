@@ -34,18 +34,18 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 	{
 		if (!FParse::Value(*Params, TEXT("InstancesPackagePath="), InstancesPackagePath))
 		{
-			UE_LOG(LogMutable,Error,TEXT("Failed to parse path where to find the Customizable Object Instances to update : %s"),*Params)
+			UE_LOGF(LogMutable,Error, "Failed to parse path where to find the Customizable Object Instances to update : %ls",*Params)
 			return 1;
 		}
 
 		if (InstancesPackagePath.IsNone())
 		{
-			UE_LOG(LogMutable,Error,TEXT("The path to scan can not be empty"))
+			UE_LOGF(LogMutable,Error, "The path to scan can not be empty")
 			return 1;
 		}
 	}
 
-	UE_LOG(LogMutable, Log, TEXT("(string) instance_search_path : %s "), *InstancesPackagePath.ToString());
+	UE_LOGF(LogMutable, Log, "(string) instance_search_path : %ls ", *InstancesPackagePath.ToString());
 	
 	// Load the asset registry system so we can proceed without issues
 	PrepareAssetRegistry();
@@ -58,7 +58,7 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 	// Early exit if no instances could be found for testing.
 	if (FoundAssetData.IsEmpty())
 	{
-		UE_LOG(LogMutable,Error,TEXT("Aborting Bulk Instance Update Test: No assets could be found at  the provided package path"));
+		UE_LOGF(LogMutable,Error, "Aborting Bulk Instance Update Test: No assets could be found at  the provided package path");
 		return 1;
 	}
 
@@ -75,7 +75,7 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 		UCustomizableObject* InstanceCO = LoadedInstance->GetCustomizableObject();
 		if (!InstanceCO)
 		{
-			UE_LOG(LogMutable,Error,TEXT("The instance %s does not have a CO. This instance will not get tested."), *LoadedInstance->GetName());
+			UE_LOGF(LogMutable,Error, "The instance %ls does not have a CO. This instance will not get tested.", *LoadedInstance->GetName());
 			continue;
 		}
 		
@@ -89,12 +89,12 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 	// Report the objects found (COs and COIs) -------------------------------
 	
 	const uint32 TotalAmountOfCustomizableObjects = MutableResources.Num();
-	UE_LOG(LogMutable,Display,TEXT("Customizable Objects to compile : %u"), TotalAmountOfCustomizableObjects);
-	UE_LOG(LogMutable, Log, TEXT("(int) customizable_objects_count : %u "), TotalAmountOfCustomizableObjects);
+	UE_LOGF(LogMutable,Display, "Customizable Objects to compile : %u", TotalAmountOfCustomizableObjects);
+	UE_LOGF(LogMutable, Log, "(int) customizable_objects_count : %u ", TotalAmountOfCustomizableObjects);
 
 	const uint32 TotalAmountOfInstances = FoundAssetData.Num();
-	UE_LOG(LogMutable,Display,TEXT("Customizable Object Instances to update : %u"), TotalAmountOfInstances);
-	UE_LOG(LogMutable, Log, TEXT("(int) customizable_object_instances_count : %u "), TotalAmountOfInstances);
+	UE_LOGF(LogMutable,Display, "Customizable Object Instances to update : %u", TotalAmountOfInstances);
+	UE_LOGF(LogMutable, Log, "(int) customizable_object_instances_count : %u ", TotalAmountOfInstances);
 	
 	// Report the amount of instances for each of the COs found as parents of the instances in the target path
 	for (TTuple<UCustomizableObject*, TArray<TStrongObjectPtr<UCustomizableObjectInstance>>>& MutableResourceTuple : MutableResources)
@@ -104,8 +104,8 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 		const FString CustomizableObjectName = CustomizableObjectToCompile->GetName();
 		
 		const uint32 COInstancesCount = MutableResourceTuple.Value.Num();
-		UE_LOG(LogMutable,Display,TEXT("The CO \"%s\" has in total \"%u\" instances."), *CustomizableObjectName, COInstancesCount );
-		UE_LOG(LogMutable, Log, TEXT("(int) %s_instance_count : %u "), *CustomizableObjectName, COInstancesCount);
+		UE_LOGF(LogMutable,Display, "The CO \"%ls\" has in total \"%u\" instances.", *CustomizableObjectName, COInstancesCount );
+		UE_LOGF(LogMutable, Log, "(int) %ls_instance_count : %u ", *CustomizableObjectName, COInstancesCount);
 		
 		// print the name of the instances+
 		uint32 InstanceIndex = 0;
@@ -113,7 +113,7 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 		{
 			check(Instance);
 			const FString CustomizableObjectInstanceName = Instance->GetName();
-			UE_LOG(LogMutable, Log, TEXT("%u : \"%s\""), InstanceIndex++, *CustomizableObjectInstanceName);
+			UE_LOGF(LogMutable, Log, "%u : \"%ls\"", InstanceIndex++, *CustomizableObjectInstanceName);
 		}
 	}
 	
@@ -153,13 +153,13 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 		// Compile the current CO object
 		if (!CompilationUtility->CompileCustomizableObject(*CustomizableObject, false, &CompilationOptions))	// Do not log mutable data since mongoDB will not be able to handle it correctly 
 		{
-			UE_LOG(LogMutable, Error,TEXT("The CO %s could not be compiled successfully. Skipping the update of all COIs that use it."), *CustomizableObjectName )
+			UE_LOGF(LogMutable, Error, "The CO %ls could not be compiled successfully. Skipping the update of all COIs that use it.", *CustomizableObjectName )
 			continue;
 		}
 
 		// Now that CO has been compiled proceed with the update of the instances that use it
 		const uint32 CustomizableObjectInstanceCount = ResourcesIterator->Value.Num();
-		UE_LOG(LogMutable, Display, TEXT("Starting update of the \"%u\" instances with CO : \"%s\"."), CustomizableObjectInstanceCount, *CustomizableObjectName);
+		UE_LOGF(LogMutable, Display, "Starting update of the \"%u\" instances with CO : \"%ls\".", CustomizableObjectInstanceCount, *CustomizableObjectName);
 
 		// Iterate over all the COIs of the CO and update them
 		TArray<TStrongObjectPtr<UCustomizableObjectInstance>>& Instances = ResourcesIterator->Value;
@@ -169,7 +169,7 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 			check(Instance);
 			
 			Instances.RemoveAt(0);
-			UE_LOG(LogMutable, Display, TEXT("\t( %u / %u ) Processing instance : \"%s\" ."),CurrentInstanceIndex++, TotalAmountOfInstances ,*Instance->GetName());
+			UE_LOGF(LogMutable, Display, "\t( %u / %u ) Processing instance : \"%ls\" .",CurrentInstanceIndex++, TotalAmountOfInstances ,*Instance->GetName());
 
 			CollectGarbage(RF_NoFlags, true);
 			
@@ -184,6 +184,6 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 		CollectGarbage(RF_NoFlags, true);
 	}
 
-	UE_LOG(LogMutable,Display,TEXT("Mutable commandlet finished."));
+	UE_LOGF(LogMutable,Display, "Mutable commandlet finished.");
 	return 0;
 }
