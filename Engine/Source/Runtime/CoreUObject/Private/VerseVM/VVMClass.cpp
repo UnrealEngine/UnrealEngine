@@ -871,6 +871,15 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& Ini
 	InitOrValidate.ForceVerseClassFlags(VCLASS_Parametric, EnumHasAllFlags(Flags, EFlags::Parametric));
 	InitOrValidate.ForceVerseClassFlags(VCLASS_UniversallyAccessible, EnumHasAllFlags(Flags, EFlags::UniversallyAccessible));
 	InitOrValidate.ForceVerseClassFlags(VCLASS_EpicInternal, EnumHasAllFlags(Flags, EFlags::EpicInternal));
+	if (GetKind() == VClass::EKind::Struct)
+	{
+		InitOrValidate.SetVerseClassFlags(VCLASS_PersonaConstructible, EnumHasAllFlags(Flags, EFlags::PersonaConstructible), TEXT("PersonaConstructible"));
+	}
+	else
+	{
+		InitOrValidate.ForceVerseClassFlags(VCLASS_PersonaConstructible, EnumHasAllFlags(Flags, EFlags::PersonaConstructible));
+	}
+
 	if (GetKind() == VClass::EKind::Class)
 	{
 		// const bool bIsConstructorEpicInternal = GetConstructorAccessibilityScope(*SemanticType->_Definition).IsEpicInternal();

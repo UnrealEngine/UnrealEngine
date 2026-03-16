@@ -1094,6 +1094,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// NOTE: This is temporary while the new VM doesn't match the value in the old VM
 				string? verseDefaultName = scriptStruct.IsVerseField ? scriptStruct.GetVerseScopeAndName(UhtVerseNameMode.Default) : null;
 				string? verseQualifiedName = scriptStruct.IsVerseField ? scriptStruct.GetVerseScopeAndName(UhtVerseNameMode.Qualified) : null;
+				uint verseClassFlags = 0;
+				if (scriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.IsVersePersonaConstructible))
+				{
+					verseClassFlags |= (uint)EVerseClassFlags.PersonaConstructible;
+				}
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
@@ -1132,6 +1137,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							builder.Append($"IF_WITH_VERSE_VM(UTF8TEXT(\"{verseDefaultName}\"), UTF8TEXT(\"{verseQualifiedName}\")),\r\n");
 						}
 						builder.Append("\t\t.NativeTypeDesc = &UHT_STATICS::NativeTypeDesc,\r\n");
+						builder.Append($"\t\t.VerseClassFlags = {verseClassFlags},\r\n");
 						builder.Append("},\r\n");
 					}
 					builder.Append("};\r\n");
@@ -1179,6 +1185,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							builder.Append("\t#endif\r\n");
 						}
 						builder.Append("\t&UHT_STATICS::NativeTypeDesc,\r\n");
+						builder.Append($"\t{verseClassFlags},\r\n");
 					}
 					builder.Append("};\r\n");
 				}

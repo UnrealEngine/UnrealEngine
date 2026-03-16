@@ -57,7 +57,7 @@ public:
 		UE::CodeGen::ConstInit::FVerseStructParams InVerseParams)
 		: Super(ObjectParams, UFieldParams, StructParams, ScriptStructParams)
 		, CompiledInQualifiedName(InVerseParams.QualifiedName)
-		, VerseClassFlags(VCLASS_UHTNative)
+		, VerseClassFlags(VCLASS_UHTNative | InVerseParams.VerseClassFlags)
 		, QualifiedName(ConstEval)
 		, Guid(InVerseParams.GuidA, InVerseParams.GuidB, InVerseParams.GuidC, InVerseParams.GuidD)
 		, IntPropertyConstraints(ConstEval)

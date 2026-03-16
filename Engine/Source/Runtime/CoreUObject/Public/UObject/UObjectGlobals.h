@@ -3981,6 +3981,7 @@ namespace UECodeGen_Private
 	{
 		const char*							QaulifiedName;
 		const FVniTypeDesc*					NativeTypeDesc;
+		uint32								VerseClassFlags;
 	};
 
 	struct FPackageParams
@@ -4342,6 +4343,7 @@ namespace UE::CodeGen::ConstInit
 		uint32 GuidD;
 		const UTF8CHAR* QualifiedName;
 		const FVniTypeDesc* NativeTypeDesc;
+		uint32 VerseClassFlags;
 	};
 
 	struct FEnumParams

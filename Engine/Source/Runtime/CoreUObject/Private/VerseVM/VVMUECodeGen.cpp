@@ -62,7 +62,7 @@ void ConstructUVerseEnum(UEnum*& OutEnum, const UECodeGen_Private::FVerseEnumPar
 void ConstructUVerseStruct(UScriptStruct*& OutStruct, const UECodeGen_Private::FVerseStructParams& Params)
 {
 	UECodeGen_Private::ConstructUScriptStructHelper<UVerseStruct>(OutStruct, Params, [](UVerseStruct* VerseStruct, const UECodeGen_Private::FVerseStructParams& Params) {
-		VerseStruct->VerseClassFlags |= VCLASS_UHTNative;
+		VerseStruct->VerseClassFlags |= VCLASS_UHTNative | Params.VerseClassFlags;
 		VerseStruct->Guid = FGuid(FCrc::Strihash_DEPRECATED(*VerseStruct->GetName()), GetTypeHash(VerseStruct->GetPackage()->GetName()), 0, 0);
 		VerseStruct->QualifiedName = Params.QaulifiedName;
 		VerseStruct->SetNativeTypeDesc(Params.NativeTypeDesc);

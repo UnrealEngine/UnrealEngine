@@ -1581,6 +1581,9 @@ namespace EpicGames.Core
 		EpicInternalConstructor = 0x00000400, // This class' has a <castable> attribute's constructor is epic_internal
 		Persistable = 0x00000800u,            // This class has a <persistable> attribute
 		Parametric = 0x00001000u,             // This class definition is local to a function, i.e. is parametric
+		PersonaConstructible = 0x00004000u,   // This class may be constructed by Persona
+		HasVar = 0x00008000u,                 // This class has at least one mutable variable.
+		InheritsFromBlueprint = 0x00010000u,  // This class has a blueprint class as (transitive) superclass
 		HasTransientSubobjects = 0x00020000u, // This class has a non-serialized reference to an archetype instantiation
 
 		// @TODO: this should be a per-function flag; a class flag is not granular enough
