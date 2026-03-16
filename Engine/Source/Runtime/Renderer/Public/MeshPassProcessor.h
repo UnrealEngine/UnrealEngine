@@ -6,20 +6,42 @@
 
 #pragma once
 
-#include "DebugViewModeHelpers.h"
-#include "MeshDrawShaderBindings.h"
-#include "MeshMaterialShader.h"
-#include "RendererInterface.h"
-#include "GBufferInfo.h"
-#include "SceneUtils.h"
-#include "MeshBatch.h"
-#include "MeshDrawCommandStatsDefines.h"
-#include "PSOPrecacheMaterial.h"
-#include "Hash/CityHash.h"
+#include "CoreMinimal.h"
+#include "Math/MathFwd.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
+#include "RHI.h"
+#include "RHIResources.h"
+#include "Shader.h"
+#include "PSOPrecache.h"
+#include "PSOPrecacheMaterial.h"
+#include "PipelineStateCache.h"
+#include "Misc/ScopeRWLock.h"
+#include "MeshDrawCommandStatsDefines.h"
+#include "VertexFactory.h"
+#include "MeshDrawShaderBindings.h"
+#include "Misc/AssertionMacros.h"
+#include "SceneRenderingAllocator.h"
+#include "MeshBatch.h"
+#include "SceneUtils.h"
+#include "GBufferInfo.h"
+#include "Hash/CityHash.h"
+#include "DebugViewModeHelpers.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include <atomic>
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "MeshDrawCommandStatsDefines.h"
+#include "RendererInterface.h"
+#include "MeshMaterialShader.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
 #define MESH_DRAW_COMMAND_DEBUG_DATA ((!UE_BUILD_SHIPPING && !UE_BUILD_TEST) || VALIDATE_MESH_COMMAND_BINDINGS || WANTS_DRAW_MESH_EVENTS || WITH_DEBUG_VIEW_MODES)
+
+class FScene;
+class FPrimitiveSceneInfo;
+class FPrimitiveSceneProxy;
+class FMaterialRenderProxy;
+struct FMeshBatch;
 
 class FGPUScene;
 class FInstanceCullingDrawParams;

@@ -10,16 +10,22 @@
 #include "CoreTypes.h"
 #include "GpuProfilerTrace.h"
 #include "HAL/CriticalSection.h"
-#include "MultiGPU.h"
-#include "ProfilingDebugging/CsvProfiler.h"
-#include "ProfilingDebugging/CsvProfilerConfig.h"
+
 #include "RHI.h"
+#include "RHIDefinitions.h"
 #include "RHICommandList.h"
 #include "RHIBreadcrumbs.h"
 #include "RenderingThread.h"
+#include "Misc/Build.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "MultiGPU.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "Stats/Stats.h"
 #include "UObject/NameTypes.h"
 #include <tuple>
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 #define WANTS_DRAW_MESH_EVENTS (WITH_PROFILEGPU && WITH_RHI_BREADCRUMBS)
 

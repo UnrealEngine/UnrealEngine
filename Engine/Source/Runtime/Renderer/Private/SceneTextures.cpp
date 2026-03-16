@@ -23,6 +23,7 @@
 #include "Substrate/Substrate.h"
 #include "VisualizeTexture.h"
 #include "PostProcess/PostProcessSubsurface.h"
+#include "DBufferTextures.h"
 
 static TAutoConsoleVariable<int32> CVarSceneTargetsResizeMethod(
 	TEXT("r.SceneRenderTargetResizeMethod"),
@@ -997,6 +998,11 @@ TArray<FRDGTextureRef> FSceneTextures::EnumerateSceneTextures() const
 #endif
 
 	return Results;
+}
+
+FRHITexture* FSceneTextureExtracts::GetDepthTexture() const
+{
+	return Depth ? Depth->GetRHI() : nullptr;
 }
 
 void FSceneTextureExtracts::QueueExtractions(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)

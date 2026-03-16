@@ -5,23 +5,29 @@
 #include "Containers/Array.h"
 #include "Containers/StaticArray.h"
 #include "Containers/UnrealString.h"
-#include "DynamicRenderScaling.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "Misc/AssertionMacros.h"
 #include "MultiGPU.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "GpuProfilerTrace.h"
+#include "RHIFwd.h"
+#include "RHICommandList.h"
+#include "RenderGraphAllocator.h"
+#include "RenderGraphDefinitions.h"
+#include "Templates/UnrealTemplate.h"
+#include "Misc/TVariant.h"
+#include "UObject/NameTypes.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "DynamicRenderScaling.h"
 #include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RHI.h"
-#include "RHICommandList.h"
-#include "RenderGraphAllocator.h"
-#include "RenderGraphDefinitions.h"
 #include "RendererInterface.h"
 #include "Stats/Stats.h"
-#include "Templates/UnrealTemplate.h"
-#include "UObject/NameTypes.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 //////////////////////////////////////////////////////////////////////////
 //
@@ -30,6 +36,11 @@
 //////////////////////////////////////////////////////////////////////////
 
 class FRDGScopeState;
+
+namespace DynamicRenderScaling
+{
+	class FBudget;
+}
 
 /** Stores a GPU event name for the render graph. Draw events can be compiled out entirely from
  *  a release build for performance.

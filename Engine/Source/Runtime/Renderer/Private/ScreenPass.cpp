@@ -7,9 +7,9 @@
 #include "PostProcess/SceneFilterRendering.h"
 #include "RendererModule.h"
 #include "RenderGraphUtils.h"
-#include "ScenePrivate.h"
 #include "SystemTextures.h"
 #include "UnrealClient.h"
+#include "SceneRendering.h"
 
 IMPLEMENT_GLOBAL_SHADER(FScreenPassVS, "/Engine/Private/ScreenPass.usf", "ScreenPassVS", SF_Vertex);
 
@@ -271,6 +271,22 @@ void SetScreenPassPipelineState(FRHICommandList& RHICmdList, const FScreenPassPi
 	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, ScreenPassDraw.StencilRef);
 }
 
+FScreenPassViewInfo::FScreenPassViewInfo(const FSceneView& View)
+	: FeatureLevel(View.FeatureLevel)
+	, StereoViewIndex(View.StereoViewIndex)
+	, InstanceCount(View.GetStereoPassInstanceFactor())
+	, bHMDHiddenAreaMaskActive(View.bHMDHiddenAreaMaskActive)
+{
+}
+
+FScreenPassViewInfo::FScreenPassViewInfo(const FSceneView& View, const uint32 OverrideInstanceCount)
+	: FeatureLevel(View.FeatureLevel)
+	, StereoViewIndex(View.StereoViewIndex)
+	, InstanceCount(OverrideInstanceCount)
+	, bHMDHiddenAreaMaskActive(View.bHMDHiddenAreaMaskActive)
+{
+}
+
 void DrawScreenPass_PostSetup(
 	FRHICommandList& RHICmdList,
 	const FScreenPassViewInfo& ViewInfo,
@@ -516,4 +532,12 @@ void AddDownsampleDepthPass(
 		VertexShader, PixelShader,
 		DepthStencilState,
 		PassParameters);
+}
+
+FCanvas& CreateCanvasForRenderTarget(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& RenderTarget)
+{
+	const FSceneViewFamily& ViewFamily = *View.Family;
+	FCanvas& Canvas = *FCanvas::Create(GraphBuilder, RenderTarget.Texture, nullptr, ViewFamily.Time, View.GetFeatureLevel(), ViewFamily.DebugDPIScale);
+	Canvas.SetRenderTargetRect(RenderTarget.ViewRect);
+	return Canvas;
 }

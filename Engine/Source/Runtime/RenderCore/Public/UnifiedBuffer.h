@@ -15,6 +15,7 @@
 #include "RenderGraphDefinitions.h"
 #include "RenderGraphResources.h"
 #include "Templates/RefCounting.h"
+#include "SceneRenderingAllocator.h"
 
 class FRDGBuilder;
 class FRHICommandList;

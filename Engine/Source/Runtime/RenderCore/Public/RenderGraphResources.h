@@ -16,12 +16,16 @@
 #include "RenderGraphDefinitions.h"
 #include "RenderGraphParameter.h"
 #include "RenderGraphTextureSubresource.h"
-#include "RendererInterface.h"
+#include "PooledRenderTarget.h"
 #include "ShaderParameterMacros.h"
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "RendererInterface.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 class FRDGBarrierBatchBegin;
 class FRDGBarrierValidation;

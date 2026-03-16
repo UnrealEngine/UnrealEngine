@@ -9,10 +9,15 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RHIStaticStates.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "SceneView.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 struct FScreenPassTexture;
 struct FScreenPassTextureSlice;
+
+class FSceneView;
 
 // Returns whether a HMD hidden area mask is being used for VR.
 RENDERER_API bool IsHMDHiddenAreaMaskActive();
@@ -446,21 +451,9 @@ struct FScreenPassViewInfo
 	{
 	}
 
-	FScreenPassViewInfo(const FSceneView& View)
-		: FeatureLevel(View.FeatureLevel)
-		, StereoViewIndex(View.StereoViewIndex)
-		, InstanceCount(View.GetStereoPassInstanceFactor())
-		, bHMDHiddenAreaMaskActive(View.bHMDHiddenAreaMaskActive)
-	{
-	}
+	RENDERER_API FScreenPassViewInfo(const FSceneView& View);
 
-	FScreenPassViewInfo(const FSceneView& View, const uint32 OverrideInstanceCount)
-		: FeatureLevel(View.FeatureLevel)
-		, StereoViewIndex(View.StereoViewIndex)
-		, InstanceCount(OverrideInstanceCount)
-		, bHMDHiddenAreaMaskActive(View.bHMDHiddenAreaMaskActive)
-	{
-	}
+	RENDERER_API FScreenPassViewInfo(const FSceneView& View, const uint32 OverrideInstanceCount);
 };
 
 RENDERER_API void DrawScreenPass_PostSetup(
@@ -725,6 +718,8 @@ inline void AddRenderTargetPass(
 	GraphBuilder.AddPass(MoveTemp(PassName), PassParameters, ERDGPassFlags::Raster, MoveTemp(Function));
 }
 
+RENDERER_API FCanvas& CreateCanvasForRenderTarget(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& RenderTarget);
+
 template <typename TFunction>
 inline void AddDrawCanvasPass(
 	FRDGBuilder& GraphBuilder,
@@ -735,9 +730,7 @@ inline void AddDrawCanvasPass(
 {
 	check(Output.IsValid());
 
-	const FSceneViewFamily& ViewFamily = *View.Family;
-	FCanvas& Canvas = *FCanvas::Create(GraphBuilder, Output.Texture, nullptr, ViewFamily.Time, View.GetFeatureLevel(), ViewFamily.DebugDPIScale);
-	Canvas.SetRenderTargetRect(Output.ViewRect);
+	FCanvas& Canvas = CreateCanvasForRenderTarget(GraphBuilder, View, Output);
 
 	Function(Canvas);
 
