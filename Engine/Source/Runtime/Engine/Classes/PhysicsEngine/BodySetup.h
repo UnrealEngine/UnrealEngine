@@ -268,7 +268,7 @@ class UBodySetup : public UBodySetupCore
 	 * This mutex protects the cook path in TryGetCookedData so we don't have multiple threads attempting to
 	 * write to the format data
 	 */
-	FCriticalSection CookedFormatDataMutex;
+	FRWLock CookedFormatDataMutex;
 #endif
 
 	/** GUID used to uniquely identify this setup so it can be found in the DDC */

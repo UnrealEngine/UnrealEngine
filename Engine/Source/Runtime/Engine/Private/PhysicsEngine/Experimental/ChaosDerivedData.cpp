@@ -70,14 +70,25 @@ FString FChaosDerivedDataCooker::GetDebugContextString() const
 
 FString FChaosDerivedDataCooker::GetPluginSpecificCacheKeySuffix() const
 {
+	GatherKeyData();
+	return PluginSpecificCacheKeySuffix;
+}
+
+void FChaosDerivedDataCooker::GatherKeyData() const
+{
+	if (!PluginSpecificCacheKeySuffix.IsEmpty())
+	{
+		return;
+	}
+
 	FString SetupGeometryKey("INVALID");
 
-	if(Setup)
+	if (Setup)
 	{
 		Setup->GetGeometryDDCKey(SetupGeometryKey);
 	}
 
-	FString OutSuffix = FString::Printf(TEXT("%s_%s_REAL%d"),
+	PluginSpecificCacheKeySuffix = FString::Printf(TEXT("%s_%s_REAL%d"),
 										*RequestedFormat.ToString(),
 										*SetupGeometryKey,
 										(int)sizeof(Chaos::FReal));
@@ -86,10 +97,8 @@ FString FChaosDerivedDataCooker::GetPluginSpecificCacheKeySuffix() const
 	// Separate out arm keys as x64 and arm64 clang do not generate the same data for a given
 	// input. Add the arm specifically so that a) we avoid rebuilding the current DDC and
 	// b) we can remove it once we get arm64 to be consistent.
-	OutSuffix.Append(TEXT("_arm64"));
+	PluginSpecificCacheKeySuffix.Append(TEXT("_arm64"));
 #endif
-
-	return OutSuffix;
 }
 
 bool FChaosDerivedDataCooker::IsBuildThreadsafe() const

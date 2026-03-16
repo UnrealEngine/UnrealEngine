@@ -1348,12 +1348,12 @@ UE_TRACE_EVENT_BEGIN(Cpu, BodySetupDDCFetch, NoSync)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, FetchReason)
 UE_TRACE_EVENT_END()
 
-template<typename DDCBuilderType>
-UBodySetup::EBodySetupCookResult TryGetDDCBuiltData(FByteBulkData* OutResult, DDCBuilderType& InBuilder, UBodySetup* InSetup, bool bInIsRuntime)
+UBodySetup::EBodySetupCookResult TryGetDDCBuiltData(FByteBulkData* OutResult, TUniquePtr<FChaosDerivedDataCooker>&& InBuilder, UBodySetup* InSetup, bool bInIsRuntime)
 {
 	TArray<uint8> OutData;
+	check(InBuilder);
 
-	if(InBuilder.CanBuild())
+	if (InBuilder->CanBuild())
 	{
 		COOK_STAT(FCookStats::FScopedStatsCounter Timer = BodySetupCookStats::UsageStats.TimeSyncWork());
 
@@ -1370,7 +1370,9 @@ UBodySetup::EBodySetupCookResult TryGetDDCBuiltData(FByteBulkData* OutResult, DD
 			UE_TRACE_LOG_SCOPED_T(Cpu, BodySetupDDCFetch, CpuChannel)
 				<< BodySetupDDCFetch.FetchReason(*FetchReason);
 #endif
-			bDDCHit = GetDerivedDataCacheRef().GetSynchronous(&InBuilder, OutData, &bDataWasBuilt);
+			// GetSynchronous takes ownership of and will delete the ReleasedBuilder
+			FChaosDerivedDataCooker* ReleasedBuilder = InBuilder.Release();
+			bDDCHit = GetDerivedDataCacheRef().GetSynchronous(ReleasedBuilder, OutData, &bDataWasBuilt);
 
 			// Only compute hit/miss if DDC was not skipped
 			COOK_STAT(Timer.AddHitOrMiss(!bDDCHit || bDataWasBuilt ? FCookStats::CallStats::EHitOrMiss::Miss : FCookStats::CallStats::EHitOrMiss::Hit, OutData.Num()));
@@ -1378,12 +1380,12 @@ UBodySetup::EBodySetupCookResult TryGetDDCBuiltData(FByteBulkData* OutResult, DD
 		else
 		{
 			bDataWasBuilt = true;
-			InBuilder.Build(OutData);
+			InBuilder->Build(OutData);
 			COOK_STAT(Timer.TrackCyclesOnly());
 		}
 	}
 
-	if(OutData.Num())
+	if (OutData.Num())
 	{
 		if(OutResult->IsLocked())
 		{
@@ -1401,13 +1403,6 @@ UBodySetup::EBodySetupCookResult TryGetDDCBuiltData(FByteBulkData* OutResult, DD
 	}
 
 	return UBodySetup::EBodySetupCookResult::NoError;
-}
-
-template<typename DDCBuilderType>
-void GetDDCBuiltData(FByteBulkData* OutResult, DDCBuilderType& InBuilder, UBodySetup* InSetup, bool bInIsRuntime)
-{
-	UBodySetup::EBodySetupCookResult Result = TryGetDDCBuiltData(OutResult, InBuilder, InSetup, bInIsRuntime);
-	check(Result != UBodySetup::EBodySetupCookResult::FailedToLock);
 }
 
 #endif //#if WITH_EDITOR
@@ -1471,7 +1466,16 @@ UBodySetup::FBodySetupTryCookResult UBodySetup::TryGetCookedData(FName Format)
 	const bool bIsRuntime = IsRuntime(this);
 
 #if WITH_EDITOR
-	if(!UsedFormatData->Contains(Format))
+	bool bFormatDataContainsFormat;
+	{
+		FReadScopeLock ScopeLock(CookedFormatDataMutex);
+		bFormatDataContainsFormat = UsedFormatData->Contains(Format);
+		if (bFormatDataContainsFormat)
+		{
+			Result = &UsedFormatData->GetFormat(Format);
+		}
+	}
+	if (!bFormatDataContainsFormat)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_PhysXCooking);
 
@@ -1485,35 +1489,40 @@ UBodySetup::FBodySetupTryCookResult UBodySetup::TryGetCookedData(FName Format)
 			return { nullptr, CookDataResult };
 		}
 
-		// Only one thread should build the physics data. Below calling GetFormat and TryGetDDCBuiltData will
-		// both mutate shared state so we protect this operation with a lock.
-		FScopeLock ScopeLock(&CookedFormatDataMutex);
+		// Create the builder and gather the data from our StaticMesh to build the DDC key.
+		// Gathering data from StaticMesh will block on the StaticMesh's compile if it is in progress, so do that
+		// gather outside of our lock.
+		// We do not want a FGCObject to be created to prevent garbage collection of our own UBodySetup*
+		// because the scope and lifetime is well defined and FGCObject can't be created on other threads
+		// during garbage collection, which would prevent this function from being run asynchronously.
+		const bool bUseRefHolder = false;
+		TUniquePtr<FChaosDerivedDataCooker> PhysicsDerivedCooker( new FChaosDerivedDataCooker(this, Format, bUseRefHolder));
+		PhysicsDerivedCooker->GatherKeyData();
+
+		// Now that we have waited for any static mesh compile to complete (or we are already on the static mesh compile
+		// thread), attempt to enter the write lock that we use to guard access to the physics data. Below calling GetFormat and
+		// TryGetDDCBuiltData will both mutate shared state.
+		FWriteScopeLock ScopeLock(CookedFormatDataMutex);
 
 		// Check the lock condition again, we only want the first thread in here to actually build the data,
 		// while it's building other threads should wait and proceed after the build completes.
-		// Double-checked locking avoids always taking the lock - we only do it for unbuilt data
-		if(!UsedFormatData->Contains(Format))
-		{
-			// We do not want a FGCObject to be created to prevent garbage collection of our own UBodySetup*
-			// because the scope and lifetime is well defined and FGCObject can't be created on other threads
-			// during garbage collection, which would prevent this function from being run asynchronously.
-			const bool bUseRefHolder = false;
-			FChaosDerivedDataCooker* PhysicsDerivedCooker = new FChaosDerivedDataCooker(this, Format, bUseRefHolder);
-
-			Result = &UsedFormatData->GetFormat(Format);
-			CookDataResult = TryGetDDCBuiltData(Result, *PhysicsDerivedCooker, this, bIsRuntime);
-		}
-		else
+		bFormatDataContainsFormat = UsedFormatData->Contains(Format);
+		if (bFormatDataContainsFormat)
 		{
 			// We were a waiting thread while another thread built the data, just take it from the container now
 			Result = &UsedFormatData->GetFormat(Format);
 		}
+		else
+		{
+			Result = &UsedFormatData->GetFormat(Format);
+			CookDataResult = TryGetDDCBuiltData(Result, MoveTemp(PhysicsDerivedCooker), this, bIsRuntime);
+		}
 	}
-	else
-#endif // #if WITH_EDITOR
+#else // #if WITH_EDITOR
 	{
 		Result = &UsedFormatData->GetFormat(Format);
 	}
+#endif // #else !WITH_EDITOR
 
 	check(Result);
 
