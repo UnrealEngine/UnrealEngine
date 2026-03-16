@@ -123499,6 +123499,7 @@
     <File Name="Engine/Source/Programs/IOS/iPhonePackager/iPhonePackager.uprogram" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/ImageValidator/Icon1.ico" Hash="ca2c81c2565f661c1e9ad8f2b2271e00c0516453" />
     <File Name="Engine/Source/Programs/InterchangeWorker/Resources/Windows/BlankProgram.ico" Hash="b7d8e1442aec4db421d5c5d8427bbd5846a2cbd4" />
+    <File Name="Engine/Source/Programs/IoStoreDependencyViewer/Resources/Windows/IoStoreDependencyViewer.ico" Hash="b7d8e1442aec4db421d5c5d8427bbd5846a2cbd4" />
     <File Name="Engine/Source/Programs/LiveLinkHub/Content/Splash/EdSplash.png" Hash="72d245e7aae05e0da556dd584578adb4be164f3d" />
     <File Name="Engine/Source/Programs/LiveLinkHub/Content/Splash/EdSplash.uasset" Hash="ae6d4475853d2f1a705a3641eba03a8b417c2456" />
     <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Linux/LiveLinkHub.png" Hash="b742915a7c4b04d4a88ff7818476207b74389a35" />
