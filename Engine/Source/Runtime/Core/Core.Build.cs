@@ -219,14 +219,17 @@ public class Core : ModuleRules
 			}
 		}
 
-		if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS) || Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS) || Target.IsInPlatformGroup(UnrealPlatformGroup.Android) || Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
 			// For MB3 we can reduce memory retained in the allocator by limiting the size of allocations coming from bins
 			// In this case if an allocation is above 14KB - it might be cached by MB3's large allocations cache, if it is enabled
 			PrivateDefinitions.Add("UE_MB3_MAX_SMALL_POOL_SIZE=14336");
 			PrivateDefinitions.Add("UE_MBC_MAX_LISTED_SMALL_POOL_SIZE=14336");
 			PrivateDefinitions.Add("UE_MBC_NUM_LISTED_SMALL_POOLS=48");
+		}
 
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS) || Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
+		{
 			PrivateDependencyModuleNames.Add("mimalloc212");
 			PrivateDefinitions.Add("PLATFORM_BUILDS_MIMALLOC=1");
 		}
