@@ -41,7 +41,8 @@ public class ECABridge : ModuleRules
 			
 			// UI/Slate
 			"Slate", "SlateCore", "UMG", "UMGEditor", "PropertyEditor", "InputCore",
-			// MVVM ViewModel binding
+			// MVVM ViewModel binding + runtime debugger
+			"FieldNotification",         // FFieldId, IClassDescriptor for MVVM runtime debug
 			"ModelViewViewModel", "ModelViewViewModelBlueprint", "ModelViewViewModelEditor",
 			
 			// Blueprint manipulation
