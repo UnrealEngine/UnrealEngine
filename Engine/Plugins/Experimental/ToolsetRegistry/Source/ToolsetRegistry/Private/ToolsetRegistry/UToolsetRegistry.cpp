@@ -149,3 +149,15 @@ FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> I
 		MakeShared<UE::ToolsetRegistry::FBlueprintLibraryToolset>(InToolsetClass);
 	return Toolset ? Toolset->GetToolsetJsonSchema() : FString();
 }
+
+FString UToolsetRegistry::GetAllToolsetJsonSchemas()
+{
+	auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("GetAllToolsetJsonSchemas"));
+	FString SchemaString;
+	if (ToolsetRegistrySubsystem.HasValue())
+	{
+		SchemaString = ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetToolsetJsonSchemas();
+	}
+	return SchemaString;
+}
+

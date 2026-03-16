@@ -752,6 +752,29 @@ bool FBlueprintLibraryToolsetTestToolsetNamingNull::RunTest(
 	return TestTrue("Toolset name for null UClass should be empty", ToolsetName.IsEmpty());
 }
 
+DEFINE_SPEC(FToolsetRegistryToolsetTestGetAllSchemas,
+			"AI.ToolsetRegistry.BlueprintLibraryToolset.GetAllSchemas", ToolsetRegistryTest::Flags)
+
+void FToolsetRegistryToolsetTestGetAllSchemas::Define()
+{
+	Describe("UToolsetRegistry::GetAllToolsetJsonSchemas", [this]()
+	{
+		It("should return exactly what FToolsetRegistry::GetToolsetJsonSchemas does", [this]()
+		{
+			auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get();
+			if (!ToolsetRegistrySubsystem.HasValue())
+			{
+				AddError(TEXT("Toolset Registry subsystem unavailable"));
+				return;
+			}
+			FString AllSchemas =
+				ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetToolsetJsonSchemas();
+			TestEqual(TEXT("Schemas text output"), AllSchemas,
+					  UToolsetRegistry::GetAllToolsetJsonSchemas());
+		});
+	});
+}
+
 // Run python tests
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FBlueprintLibraryToolsetTestPythonTests,

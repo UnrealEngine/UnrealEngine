@@ -51,6 +51,10 @@ public:
 	// Meant for use while testing.
 	UFUNCTION(BlueprintPure, Category="ToolsetRegistry")
 	static UE_API FString GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> InToolsetClass);
+
+	// Get JSON schemas for all registered toolsets.
+	UFUNCTION(BlueprintPure, Category="ToolsetRegistry")
+	static UE_API FString GetAllToolsetJsonSchemas();
 };
 
 #undef UE_API
