@@ -890,10 +890,12 @@ TSharedRef<ISceneOutliner> SLevelEditor::CreateSceneOutliner(FName TabIdentifier
 	TSharedPtr<ISceneOutliner> NewSceneOutlinerPtr;
 
 	// Check if the Typed Element Registry has registered a custom outliner factory for us to use
+	PRAGMA_DISABLE_INTERNAL_WARNINGS
 	if(SceneOutlinerModule.IsCustomSceneOutlinerFactoryRegistered(UTypedElementRegistry::GetInstance()->GetFName()))
 	{
 		NewSceneOutlinerPtr = SceneOutlinerModule.CreateCustomRegisteredOutliner(UTypedElementRegistry::GetInstance()->GetFName(), InitOptions);
 	}
+	PRAGMA_ENABLE_INTERNAL_WARNINGS
 	// Fallback to the regular Actor Browser otherwise
 	else
 	{
