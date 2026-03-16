@@ -60,6 +60,14 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = Variable )
 	FName VariableName;
 
+	/** Category the variable should be displayed under */
+	UPROPERTY(EditAnywhere, Category = Variable)
+	FString Category;
+
+	/** Decsription of this variable, the description will show in the tooltip of overrides */
+	UPROPERTY(EditAnywhere, Category = Variable)
+	FString Description;
+
 	void RegisterHandlers();
 	void UnregisterHandlers();
 
@@ -69,6 +77,8 @@ private:
 	EPropertyBagContainerType ContainerType = EPropertyBagContainerType::None;
 
 	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
+	void NotifyAssetVariablesChanged(UDataflow* DataflowAsset);
+	void SetVariableMetaData(FName MetaDataName, const FString& Value);
 
 	TWeakObjectPtr<UDataflow> WeakDataflowPtr;
 
