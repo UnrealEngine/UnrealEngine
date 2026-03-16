@@ -538,6 +538,85 @@ FBuildServiceInstance::ListBuildsAcrossBuckets(FStringView Namespace, FStringVie
 	});
 }
 
+void
+FBuildServiceInstance::ListBuildContents(FStringView Namespace, FStringView Bucket, FStringView BuildId, FOnListBuildContentsComplete&& InOnListBuildContentsComplete)
+{
+	if (ConnectionState.load(std::memory_order_relaxed) != EConnectionState::ConnectionSucceeded)
+	{
+		if (InOnListBuildContentsComplete)
+		{
+			InOnListBuildContentsComplete({});
+		}
+		return;
+	}
+
+	FString OutputFilePath = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT("BuildContents"), TEXT(".cbo"));
+	FPaths::MakePlatformFilename(OutputFilePath);
+
+	FString OidcTokenExecutableFilename = FPaths::ConvertRelativePathToFull(FDesktopPlatformModule::TryGet()->GetOidcTokenExecutableFilename(FPaths::RootDir()));
+
+	FString CommandLineArgs = FString::Printf(TEXT("builds ls --namespace %s --bucket %s --build-id %s --result-path \"%s\""),
+		*WriteToString<64>(Namespace),
+		*WriteToString<64>(Bucket),
+		*WriteToString<24>(BuildId),
+		*OutputFilePath);
+	CommandLineArgs = AddZenUtilityBuildServerArguments(*CommandLineArgs);
+
+	InvokeZenUtility(CommandLineArgs, nullptr,
+	[OutputFilePath = MoveTemp(OutputFilePath), InOnListBuildContentsComplete = MoveTemp(InOnListBuildContentsComplete)](bool bSuccessful) mutable
+	{
+		ON_SCOPE_EXIT
+		{
+			IFileManager::Get().Delete(*OutputFilePath, false, false, true);
+		};
+
+		if (!bSuccessful)
+		{
+			if (InOnListBuildContentsComplete)
+			{
+				InOnListBuildContentsComplete({});
+			}
+			return;
+		}
+
+		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(*OutputFilePath));
+		if (!Ar)
+		{
+			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Missing output file from zen utility when listing build contents: '%s'"), *OutputFilePath);
+			if (InOnListBuildContentsComplete)
+			{
+				InOnListBuildContentsComplete({});
+			}
+			return;
+		}
+
+		if (InOnListBuildContentsComplete)
+		{
+			FCbObject OutputObject = LoadCompactBinary(*Ar).AsObject();
+			TMap<FString, FBuildPart> BuildContents;
+			for (FCbFieldView PartField : OutputObject["parts"])
+			{
+				FString PartName = *WriteToString<64>(PartField["partName"].AsString());
+
+				FBuildPart Part;
+				Part.Id = PartField["id"].AsObjectId();
+
+				for (FCbFieldView FileField : PartField["files"])
+				{
+					FBuildFile File;
+					File.Name = *WriteToString<64>(FileField["path"].AsString());
+					File.RawSize = FileField["rawSize"].AsUInt64();
+					File.Attributes = static_cast<uint32>(FileField["attributes"].AsUInt64());
+					Part.Files.Emplace(MoveTemp(File));
+				}
+
+				BuildContents.Add(MoveTemp(PartName), MoveTemp(Part));
+			}
+			InOnListBuildContentsComplete(MoveTemp(BuildContents));
+		}
+	});
+}
+
 FBuildServiceInstance::FBuildTransfer
 FBuildServiceInstance::StartBuildTransfer(
 	const FCbObjectId& BuildId,

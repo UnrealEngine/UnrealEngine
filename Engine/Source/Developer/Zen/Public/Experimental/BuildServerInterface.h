@@ -104,6 +104,19 @@ public:
 		UE_API FString GetCookPlatform() const;
 	};
 
+	struct FBuildFile
+	{
+		FString Name;
+		uint64 RawSize = 0;
+		uint32 Attributes = 0;
+	};
+
+	struct FBuildPart
+	{
+		FCbObjectId Id;
+		TArray<FBuildFile> Files;
+	};
+
 	struct FBuildTransfer
 	{
 	public:
@@ -136,6 +149,7 @@ public:
 	typedef TUniqueFunction<void(EConnectionState, EConnectionFailureReason)> FOnConnectionComplete;
 	typedef TUniqueFunction<void()> FOnRefreshNamespacesAndBucketsComplete;
 	typedef TUniqueFunction<void(TArray<FBuildRecord>&& ListBuildRecords)> FOnListBuildsComplete;
+	typedef TUniqueFunction<void(TMap<FString, FBuildPart>&& BuildContents)> FOnListBuildContentsComplete;
 
 
 	UE_API FBuildServiceInstance();
@@ -159,6 +173,7 @@ public:
 
 	UE_API void ListBuilds(FStringView Namespace, FStringView Bucket, FCbObject&& Query, FOnListBuildsComplete&& InOnListBuildsComplete);
 	UE_API void ListBuildsAcrossBuckets(FStringView Namespace, FStringView BucketRegex, FCbObject&& Query, FOnListBuildsComplete&& InOnListBuildsComplete);
+	UE_API void ListBuildContents(FStringView Namespace, FStringView Bucket, FStringView BuildId, FOnListBuildContentsComplete&& InOnListBuildContentsComplete);
 
 	UE_API FBuildTransfer StartBuildTransfer(
 		const FCbObjectId& BuildId,
