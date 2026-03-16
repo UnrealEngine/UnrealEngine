@@ -12,7 +12,6 @@ class FPrimitiveSceneProxy;
 struct FPrimitiveSceneProxyDesc;
 class HHitProxy;
 class IPrimitiveComponent;
-class UPrimtiiveComponent;
 
 /**
 * FPrimitiveSceneDesc is a structure that can be used to Add/Remove/Update primitives in an FScene. 
