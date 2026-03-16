@@ -263,7 +263,7 @@ static TAutoConsoleVariable<bool> CVarMegaLightsScreenTracesHairStrands(
 
 static TAutoConsoleVariable<bool> CVarMegaLightsScreenTracesFrontLayerTranslucency(
 	TEXT("r.MegaLights.FrontLayerTranslucency.ScreenTraces"),
-	true,
+	false,
 	TEXT("Whether to trace screen space shadow rays in a dedicated Front Layer Translucency rendering pass."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -1853,7 +1853,7 @@ void MegaLights::RayTraceLightSamples(
 	bool bDebug,
 	ERDGPassFlags ComputePassFlags)
 {
-	const bool bTraceStats = CVarMegaLightsDebugTraceStats.GetValueOnRenderThread();
+	const bool bTraceStats = bDebug && CVarMegaLightsDebugTraceStats.GetValueOnRenderThread();
 
 	const FScene* Scene = static_cast<const FScene*>(ViewFamily.Scene);
 #if RHI_RAYTRACING
