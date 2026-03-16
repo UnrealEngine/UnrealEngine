@@ -552,7 +552,10 @@ public:
 	}
 
 public:
-	/** Construct a 'file:' Plugin URL using from the PluginDescriptorPath */
+	/**
+	  * Construct a 'file:' Plugin URL using from the PluginDescriptorPath 
+	  * THREAD SAFETY: Any thread
+	  */
 	static UE_API FString GetPluginURL_FileProtocol(const FString& PluginDescriptorPath);
 	static UE_API FString GetPluginURL_FileProtocol(const FString& PluginDescriptorPath, TArrayView<const TPair<FString, FString>> AdditionalOptions);
 	
@@ -572,7 +575,10 @@ public:
 	/** Tests whether the plugin URL is the specified protocol */
 	static UE_API bool IsPluginURLProtocol(FStringView PluginURL, EGameFeaturePluginProtocol PluginProtocol);
 
-	/** Parse the plugin URL into subparts */
+	/** 
+	  * Parse the plugin URL into subparts 
+	  * THREAD SAFETY: Any thread
+	  */
 	static UE_API bool ParsePluginURL(FStringView PluginURL, EGameFeaturePluginProtocol* OutProtocol = nullptr, FStringView* OutPath = nullptr, FStringView* OutOptions = nullptr);
 
 	/** Parse options from a plugin URL or the options subpart of the plugin URL */
@@ -685,6 +691,7 @@ public:
 	/**
 	 * If the specified plugin is known by the game feature system, returns the URL used to identify it
 	 * @return true if the plugin exists, false if it was not found
+	 * THREAD SAFETY: Any thread as long as GameSpecificPolicies meets version EGameFeaturesProjectPoliciesThreadSafetyVersion::Initial
 	 */
 	UE_API bool GetPluginURLByName(FStringView PluginName, FString& OutPluginURL) const;
 	UE_API bool GetPluginURLByName(FUtf8StringView PluginName, FString& OutPluginURL) const;
@@ -765,6 +772,10 @@ public:
 	UE_API void LoadAllBuiltInGameFeaturePluginDetails(bool bForce = false);
 
 	/** Gets the URL for the given plugin, applying game-specific policies where appropriate. Should only be used for built-in GFPs */
+	/** 
+	  * Gets the URL for the given plugin, applying game-specific policies where appropriate. Should only be used for built-in GFPs 
+	  * THREAD SAFETY: Any thread as long as GameSpecificPolicies meets version EGameFeaturesProjectPoliciesThreadSafetyVersion::Initial
+	  */
 	UE_API bool GetBuiltInGameFeaturePluginURL(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL) const;
 
 	/** Gets relevant properties out of a uplugin file if it's installed */
@@ -777,7 +788,15 @@ public:
 	 */
 	UE_API bool GetGameFeatureControlsUPlugin(const FString& PluginURL, bool& OutGameFeatureControlsUPlugin) const;
 
+	/**
+	 * THREAD SAFETY: Game thread only
+	 */
 	UE_API bool IsPluginAllowed(const FString& PluginURL, FString* OutReason = nullptr) const;
+
+	/**
+	 * THREAD SAFETY: Any thread
+	 */
+	UE_API bool IsPluginAllowed(const FString& PluginURL, const FGameFeaturePluginDetails* InDetails, FString* OutReason) const;
 
 	/** 
 	 * Pre-install any required game feature data, which can be useful for larger payloads. 
@@ -793,6 +812,9 @@ public:
 	static UE_API EBuiltInAutoState DetermineBuiltInInitialFeatureState(TSharedPtr<FJsonObject> Descriptor, const FString& ErrorContext);
 	static UE_API EBuiltInAutoState DetermineBuiltInInitialFeatureState(UE::Json::FConstObject Descriptor, const FString& ErrorContext);
 
+	/**
+	 * THREAD SAFETY: Any thread.
+	 */
 	static UE_API EGameFeaturePluginState ConvertInitialFeatureStateToTargetState(EBuiltInAutoState InitialState);
 
 	/** Used during a DLC cook to determine which plugins should be cooked */
@@ -885,7 +907,14 @@ private:
 
 private:
 
+	/** 
+	  * THREA SAFETY: Any thread
+	  */
 	UE_API bool ShouldUpdatePluginProtocolOptions(const UGameFeaturePluginStateMachine* StateMachine, const FGameFeatureProtocolOptions& NewOptions);
+	/** 
+	  * THREAD SAFETY: Any thread as long as no other thread is operating on that state machine.
+	  * e.g. from a parallel for on the game thread, as state machine updates only happen on the game thread.
+	  */
 	UE_API UE::GameFeatures::FResult UpdateGameFeatureProtocolOptions(UGameFeaturePluginStateMachine* StateMachine, const FGameFeatureProtocolOptions& NewOptions, bool* bOutDidUpdate = nullptr);
 
 	UE_API const UGameFeatureData* GetDataForStateMachine(UGameFeaturePluginStateMachine* GFSM) const;
@@ -909,13 +938,22 @@ private:
 	friend struct FGameFeaturePluginState_Unmounting;
 	friend struct FBaseDataReleaseGameFeaturePluginState;
 
-	/** Gets the state machine associated with the specified URL */
+	/**
+	  * Gets the state machine associated with the specified URL 
+	  * THREAD SAFETY: Any thread.
+	  */
 	UE_API UGameFeaturePluginStateMachine* FindGameFeaturePluginStateMachine(const FString& PluginURL) const;
 
-	/** Gets the state machine associated with the specified PluginIdentifier */
+	/**
+	  * Gets the state machine associated with the specified PluginIdentifier 
+	  * THREAD SAFETY: Any thread.
+	  */
 	UE_API UGameFeaturePluginStateMachine* FindGameFeaturePluginStateMachine(const FGameFeaturePluginIdentifier& PluginIdentifier) const;
 
-	/** Gets the state machine associated with the specified URL, creates it if it doesnt exist */
+	/**
+	  * Gets the state machine associated with the specified URL, creates it if it doesnt exist 
+	  * THREAD SAFETY: Any thread.
+	  */
 	UE_API UGameFeaturePluginStateMachine* FindOrCreateGameFeaturePluginStateMachine(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, bool* bOutFoundExisting = nullptr);
 
 	/** Notification that a game feature has finished loading, and whether it was successful */
@@ -924,6 +962,7 @@ private:
 	/** 
 	 * Sets a new destination state. Will attempt to cancel the current transition if the new destination is incompatible with the current destination 
 	 * Note: In the case that the existing machine is terminal, a new one will need to be created. In that case ProtocolOptions will be used for the new machine.
+	 * THREAD SAFETY: Game thread.
 	 */
 	UE_API void ChangeGameFeatureDestination(UGameFeaturePluginStateMachine* Machine, const FGameFeaturePluginStateRange& StateRange, FGameFeaturePluginChangeStateComplete CompleteDelegate);
 	UE_API void ChangeGameFeatureDestination(UGameFeaturePluginStateMachine* Machine, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginStateRange& StateRange, FGameFeaturePluginChangeStateComplete CompleteDelegate);

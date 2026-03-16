@@ -21,6 +21,17 @@ namespace UE::GameFeatures
 	}
 }
 
+
+EGameFeaturesProjectPoliciesThreadSafetyVersion UGameFeaturesProjectPolicies::GetThreadSafetyVersion() const
+{
+	if (   GetClass() == UGameFeaturesProjectPolicies::StaticClass()
+		|| GetClass() == UDefaultGameFeaturesProjectPolicies::StaticClass())
+	{
+		return EGameFeaturesProjectPoliciesThreadSafetyVersion::Initial;
+	}
+	return EGameFeaturesProjectPoliciesThreadSafetyVersion::None;
+}
+
 void UDefaultGameFeaturesProjectPolicies::InitGameFeatureManager()
 {
 	UE_LOG(LogGameFeatures, Log, TEXT("Scanning for built-in game feature plugins"));
