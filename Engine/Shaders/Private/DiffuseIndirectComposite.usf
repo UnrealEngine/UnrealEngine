@@ -76,6 +76,7 @@ RWTexture2D<float3> OutSubSurfaceSceneColor;
 #include "Substrate/Substrate.ush"
 #include "Substrate/SubstrateEvaluation.ush"
 #include "HairStrands/HairStrandsEnvironmentLightingCommon.ush"
+#include "PostProcessSubsurfaceDiffuse.ush"
 
 #if DIM_APPLY_DIFFUSE_INDIRECT
 
@@ -447,6 +448,9 @@ void MainPS(
 	, out float4 OutMultiplyColor DUAL_SOURCE_BLENDING_SLOT(1) : SV_Target1
 #else
 	, out float4 OutColor 		  : SV_Target0
+#if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
+	, out float OutSeparatedSubsurfaceDiffuse 		  : SV_Target1
+#endif
 #endif
 #else
 	, out float4 OutMultiplyColor : SV_Target0
@@ -676,5 +680,15 @@ void MainPS(
 
 	#if !ENABLE_DUAL_SRC_BLENDING && DIM_APPLY_DIFFUSE_INDIRECT
 	OutColor = SceneColor * OutMultiplyColor + OutAddColor;
+	#endif
+
+	#if DIM_APPLY_DIFFUSE_INDIRECT && SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
+	    #if !ENABLE_DUAL_SRC_BLENDING
+		   // TODO: When dual src blending is not enabled, multiply OutMultiplyColor to the old Subsurface diffuse accumulation.
+	       OutSeparatedSubsurfaceDiffuse = OutColor.a;
+        #else 
+	       // Dual source does not support MRT. Use UAV.
+		   AccumulateSeparatedSubsurfaceDiffuse(uint2(SvPosition.xy), OutAddColor.a, FinalAmbientOcclusion);
+		#endif
 	#endif
 }

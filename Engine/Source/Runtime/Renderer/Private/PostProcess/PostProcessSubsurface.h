@@ -4,6 +4,7 @@
 
 #include "ScreenPass.h"
 #include "OverridePassSequence.h"
+#include "SubsurfaceTiles.h"
 
 // Returns whether subsurface scattering is globally enabled.
 bool IsSubsurfaceEnabled(const FEngineShowFlags& EngineShowFlags);
@@ -13,6 +14,35 @@ bool IsSubsurfaceRequiredForView(const FViewInfo& View);
 
 // Returns whether checkerboard rendering is enabled for the provided format.
 bool IsSubsurfaceCheckerboardFormat(EPixelFormat SceneColorFormat, const FViewInfo& View);
+
+bool UseSeparatedSubsurfaceDiffuse(EShaderPlatform ShaderPlatform);
+
+// Common headers to allow separated separated subsurface diffuse
+BEGIN_SHADER_PARAMETER_STRUCT(FSubsurfaceDiffuseWriteParameters, )
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWSeparatedSubsurfaceDiffuseLuminance)
+	SHADER_PARAMETER(uint32, bWriteSeparatedSubsurfaceDiffuse)
+END_SHADER_PARAMETER_STRUCT()
+
+BEGIN_SHADER_PARAMETER_STRUCT(FSubsurfaceDiffuseReadParameters, )
+	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, SeparatedSubsurfaceDiffuseLuminance)
+	SHADER_PARAMETER(uint32, bUseSeparatedSubsurfaceDiffuse)
+END_SHADER_PARAMETER_STRUCT()
+
+void SetupSubsurfaceDiffuseWriteParameters(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	FSubsurfaceDiffuseWriteParameters& OutParameters);
+
+void SetupSubsurfaceDiffuseReadParameters(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	FSubsurfaceDiffuseReadParameters& OutParameters);
+
+void RenderSubsurfaceDiffuseInitPass(
+	FRDGBuilder& GraphBuilder,
+	TArrayView<const FViewInfo> Views,
+	const FSceneTextures& SceneTextures,
+	TArray<FSubsurfaceTiles>& OutPerViewTiles);
 
 class FSceneTextureParameters;
 
@@ -33,4 +63,5 @@ FScreenPassTexture AddVisualizeSubsurfacePass(FRDGBuilder& GraphBuilder, const F
 void AddSubsurfacePass(
 	FRDGBuilder& GraphBuilder,
 	FSceneTextures& SceneTextures,
-	TArrayView<const FViewInfo> Views);
+	TArrayView<const FViewInfo> Views,
+	const TArray<FSubsurfaceTiles>& PrebuiltTiles);

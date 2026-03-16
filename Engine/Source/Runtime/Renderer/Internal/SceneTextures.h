@@ -159,6 +159,9 @@ struct FSceneTextures : public FMinimalSceneTextures
 	FRDGTextureRef StereoMotionVectors{};
 	FRDGTextureRef StereoMotionVectorDepth{};
 
+	// Textures containing the accumulated diffuse luminance from SceneColor for efficient SSS.
+	FRDGTextureRef SeparatedSubsurfaceDiffuse{};
+
 	// Textures used to composite editor primitives. Also used by the base pass when in wireframe mode.
 #if WITH_EDITOR
 	FRDGTextureRef EditorPrimitiveColor{};

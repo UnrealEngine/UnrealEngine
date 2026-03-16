@@ -3320,6 +3320,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		GraphBuilder.FlushSetupQueue();
 
 		TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
+		TArray<FSubsurfaceTiles> PrebuiltSSSTiles;
 
 		if (bRenderDeferredLighting)
 		{
@@ -3328,6 +3329,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_Lighting);
 			SCOPED_NAMED_EVENT(RenderLighting, FColor::Emerald);
+
+			// Initialize the separated subsurface diffuse for subsurface scattering and build SSS tiles.
+			RenderSubsurfaceDiffuseInitPass(GraphBuilder,Views, SceneTextures, /*out*/PrebuiltSSSTiles);
 
 			RenderDiffuseIndirectAndAmbientOcclusion(
 				GraphBuilder,
@@ -3435,7 +3439,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RenderGlobalIlluminationPluginVisualizations(GraphBuilder, LightingChannelsTexture);
 #endif
 
-			AddSubsurfacePass(GraphBuilder, SceneTextures, Views);
+			AddSubsurfacePass(GraphBuilder, SceneTextures, Views, PrebuiltSSSTiles);
 
 			Substrate::AddSubstrateOpaqueRoughRefractionPasses(GraphBuilder, SceneTextures, Views);
 

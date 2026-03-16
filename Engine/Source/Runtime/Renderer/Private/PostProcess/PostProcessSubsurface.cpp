@@ -159,6 +159,28 @@ namespace
 		TEXT("Normalized distance (0..1) at which the surface color is interpreted as transmittance color to compute extinction coefficients."),
 		ECVF_RenderThreadSafe);
 
+	TAutoConsoleVariable<int32> CVarSSSSeparatedDiffuseEnable(
+		TEXT("r.SSS.SeparatedDiffuse.Enable"),
+		1,
+		TEXT("Whether store diffuse luminance in a separated texture\n")
+		TEXT(" 0: stores in A channel of SceneColor if RGBA format, checkerboard of SceneColor if RGB format:\n")
+		TEXT(" 1: Force the luminance to store in the separated texture.\n"),
+		ECVF_RenderThreadSafe);
+
+	TAutoConsoleVariable<int32> CVarSSSSeparatedDiffuseSupported(
+		TEXT("r.SSS.SeparatedDiffuse.Supported"),
+		0,
+		TEXT("Whether separated diffuse texture is supported for subsurface scattering in GBuffer format path.\n")
+		TEXT("When it's on, a separated texture will be created and bound inevitably. Should use with SceneColor format RGB for quality and performance\n")
+		TEXT("It is not compatible to Substrate experimental IsOpaqueRoughRefraction feature.\n"),
+		ECVF_ReadOnly);
+
+	TAutoConsoleVariable<int32> CVarSSSSeparatedDiffuseDebug(
+		TEXT("r.SSS.SeparatedDiffuse.Debug"),
+		0,
+		TEXT("Whether the separated diffuse texture is meaningful when non-RGB format is enabled.\n"),
+		ECVF_RenderThreadSafe);
+
 	DECLARE_GPU_STAT(SubsurfaceScattering);
 }
 
@@ -321,6 +343,13 @@ bool IsProfileIdCacheEnabled()
 		&& CVarSSSBurleyEnableProfileIdCache.GetValueOnRenderThread() != 0;
 }
 
+bool UseSeparatedSubsurfaceDiffuse(EShaderPlatform ShaderPlatform)
+{
+	return PlatformSupportsSeparatedSubsurfaceDiffuse(ShaderPlatform)
+		&& IsUsingGBuffers(ShaderPlatform)
+		&& !Substrate::IsOpaqueRoughRefractionEnabled(ShaderPlatform);
+}
+
 uint32 GetSubsurfaceRequiredViewMask(TArrayView<const FViewInfo> Views)
 {
 	const uint32 ViewCount = Views.Num();
@@ -342,11 +371,18 @@ uint32 GetSubsurfaceRequiredViewMask(TArrayView<const FViewInfo> Views)
 	return ViewMask;
 }
 
-bool IsSubsurfaceCheckerboardFormat(EPixelFormat SceneColorFormat, const FViewInfo& View)
+bool IsSubsurfaceCheckerboardFormat(EPixelFormat SceneColorFormat, EShaderPlatform ShaderPlatform)
 {
-	if (Substrate::IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()))
+	if (Substrate::IsOpaqueRoughRefractionEnabled(ShaderPlatform))
 	{
-		// With this mode, specular and subsurface colors are correctly separated so checkboard is not required.
+		// With this mode, specular and subsurface colors are correctly separated so checkerboard is not required.
+		return false;
+	}
+	const int SeparatedDiffuseEnable = CVarSSSSeparatedDiffuseEnable.GetValueOnAnyThread();
+	const bool bSeparatedDiffuseSupported = UseSeparatedSubsurfaceDiffuse(ShaderPlatform);
+	if (SeparatedDiffuseEnable > 0 && bSeparatedDiffuseSupported)
+	{
+		// Force the luminance to store in the separated texture
 		return false;
 	}
 	int CVarValue = CVarSSSCheckerboard.GetValueOnRenderThread();
@@ -372,6 +408,21 @@ bool IsSubsurfaceCheckerboardFormat(EPixelFormat SceneColorFormat, const FViewIn
 	return true;
 }
 
+bool IsSubsurfaceCheckerboardFormat(EPixelFormat SceneColorFormat, const FViewInfo& View)
+{
+	return IsSubsurfaceCheckerboardFormat(SceneColorFormat, View.GetShaderPlatform());
+}
+
+bool IsSeparatedDiffuseLuminanceEnabled(const FEngineShowFlags& EngineShowFlags, EPixelFormat SceneColorFormat, EShaderPlatform ShaderPlatform)
+{
+	const int bSeparatedDiffuseEnable = UseSeparatedSubsurfaceDiffuse(ShaderPlatform);
+	const bool bEnabled = IsSubsurfaceEnabled(EngineShowFlags);
+
+	const bool bIsCheckerboardEnabled = IsSubsurfaceCheckerboardFormat(SceneColorFormat, ShaderPlatform);
+	const bool bColorFormatDoesNotHaveAlpha = SceneColorFormat != PF_A32B32G32R32F && SceneColorFormat!= PF_FloatRGBA;
+	const bool bDebugSeparatedDiffuse = CVarSSSSeparatedDiffuseDebug.GetValueOnAnyThread() != 0;
+	return bEnabled && bSeparatedDiffuseEnable && !bIsCheckerboardEnabled && (bColorFormatDoesNotHaveAlpha || bDebugSeparatedDiffuse);
+}
 
 // Base class for a subsurface shader.
 class FSubsurfaceShader : public FGlobalShader
@@ -545,10 +596,13 @@ public:
 	{
 		FSubsurfaceShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("SUBSURFACE_BURLEY_COMPUTE"), 1);
+		OutEnvironment.SetDefine(TEXT("SUBSURFACE_DIFFUSE_OPERATION"),/*DIFFUSE_LUMINANCE_READ*/ 0);
+		OutEnvironment.SetDefine(TEXT("SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE"), PlatformSupportsSeparatedSubsurfaceDiffuse(Parameters.Platform) ? 1 : 0);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSubsurfaceDiffuseReadParameters, SubsurfaceDiffuseParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSubsurfaceParameters, Subsurface)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
 		SHADER_PARAMETER_STRUCT(FSubsurfaceInput, SubsurfaceInput0)
@@ -907,6 +961,7 @@ class FSubsurfaceRecombinePS : public FSubsurfaceShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSubsurfaceParameters, Subsurface)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSubsurfaceDiffuseReadParameters, SubsurfaceDiffuseParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSubsurfaceTilePassVS::FParameters, TileParameters)
 		SHADER_PARAMETER_STRUCT(FSubsurfaceInput, SubsurfaceInput0)
 		SHADER_PARAMETER_STRUCT(FSubsurfaceInput, SubsurfaceInput1)
@@ -950,6 +1005,8 @@ class FSubsurfaceRecombinePS : public FSubsurfaceShader
 	{
 		FSubsurfaceShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("SUBSURFACE_RECOMBINE"), 1);
+		OutEnvironment.SetDefine(TEXT("SUBSURFACE_DIFFUSE_OPERATION"),/*DIFFUSE_LUMINANCE_READ*/ 0);
+		OutEnvironment.SetDefine(TEXT("SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE"), PlatformSupportsSeparatedSubsurfaceDiffuse(Parameters.Platform) ? 1 : 0);
 	}
 
 	// Returns the Recombine quality level requested by the SSS Quality CVar setting.
@@ -1023,10 +1080,209 @@ class FSubsurfaceRecombineCopyPS : public FSubsurfaceShader
 
 IMPLEMENT_GLOBAL_SHADER(FSubsurfaceRecombineCopyPS, "/Engine/Private/PostProcessSubsurface.usf", "SubsurfaceRecombineCopyPS", SF_Pixel);
 
+// Calculate the Luminance after the base pass to get the Luminance of the scene color
+class FSubsurfaceDiffuseInitPassPS : public FSubsurfaceShader
+{
+	DECLARE_GLOBAL_SHADER(FSubsurfaceDiffuseInitPassPS);
+	SHADER_USE_PARAMETER_STRUCT(FSubsurfaceDiffuseInitPassPS, FSubsurfaceShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSubsurfaceTilePassVS::FParameters, TileParameters)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT();
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FSubsurfaceDiffuseInitPassPS, "/Engine/Private/PostProcessSubsurfaceDiffuse.usf", "SubsurfaceDiffuseInitPassPS", SF_Pixel);
+
+void SetupSubsurfaceDiffuseWriteParameters(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	FSubsurfaceDiffuseWriteParameters& OutParameters)
+{
+	const FSceneTextures& SceneTextures = View.GetSceneTextures();
+	FRDGTextureRef SeparatedSubsurfaceDiffuse = View.GetSceneTextures().SeparatedSubsurfaceDiffuse;
+	bool bSeparatedSubsurfaceDiffuseEnabled = 
+		IsSeparatedDiffuseLuminanceEnabled(
+			View.Family->EngineShowFlags,
+			SceneTextures.Color.Target->Desc.Format,
+			View.GetShaderPlatform());
+
+	if (SeparatedSubsurfaceDiffuse)
+	{
+		if (bSeparatedSubsurfaceDiffuseEnabled)
+		{
+			OutParameters.RWSeparatedSubsurfaceDiffuseLuminance = GraphBuilder.CreateUAV(SeparatedSubsurfaceDiffuse);
+			OutParameters.bWriteSeparatedSubsurfaceDiffuse = 1;
+		}
+		else
+		{
+			FRDGTextureRef Dummy = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R16F, FClearValueBinding::None,
+					TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV),
+				TEXT("DummyScatterableLuminance"));
+
+			OutParameters.RWSeparatedSubsurfaceDiffuseLuminance = GraphBuilder.CreateUAV(Dummy);
+			OutParameters.bWriteSeparatedSubsurfaceDiffuse = 0;
+		}
+	}
+	else
+	{
+		OutParameters.RWSeparatedSubsurfaceDiffuseLuminance = nullptr;
+		OutParameters.bWriteSeparatedSubsurfaceDiffuse = 0;
+	}
+}
+
+void SetupSubsurfaceDiffuseReadParameters(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	FSubsurfaceDiffuseReadParameters& OutParameters)
+{
+	const FSceneTextures& SceneTextures = View.GetSceneTextures();
+	FRDGTextureRef SeparatedSubsurfaceDiffuse = View.GetSceneTextures().SeparatedSubsurfaceDiffuse;
+	bool bSeparatedSubsurfaceDiffuseEnabled = 
+		IsSeparatedDiffuseLuminanceEnabled(
+			View.Family->EngineShowFlags,
+			SceneTextures.Color.Target->Desc.Format,
+			View.GetShaderPlatform());
+
+	if (SeparatedSubsurfaceDiffuse)
+	{
+		if (bSeparatedSubsurfaceDiffuseEnabled)
+		{
+			OutParameters.SeparatedSubsurfaceDiffuseLuminance = GraphBuilder.CreateSRV(SeparatedSubsurfaceDiffuse);
+			OutParameters.bUseSeparatedSubsurfaceDiffuse = 1;
+		}
+		else
+		{
+			FRDGTextureRef Dummy = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R16F, FClearValueBinding::None,
+					TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV),
+				TEXT("DummySeparatedSubsurfaceDiffuseLuminance"));
+
+			AddClearUAVPass(GraphBuilder,GraphBuilder.CreateUAV(Dummy),FLinearColor::White);
+			OutParameters.SeparatedSubsurfaceDiffuseLuminance = GraphBuilder.CreateSRV(Dummy);
+			OutParameters.bUseSeparatedSubsurfaceDiffuse = 0;
+		}
+	}
+	else
+	{
+		OutParameters.SeparatedSubsurfaceDiffuseLuminance = nullptr;
+		OutParameters.bUseSeparatedSubsurfaceDiffuse = 0;
+	}
+}
+
+void RenderSubsurfaceDiffuseInitPass(
+	FRDGBuilder& GraphBuilder,
+	TArrayView<const FViewInfo> Views,
+	const FSceneTextures& SceneTextures,
+	TArray<FSubsurfaceTiles>& OutPerViewTiles)
+{
+	FRDGTextureRef SceneColorTexture = SceneTextures.Color.Target;
+	FRDGTextureRef SeparatedSubsurfaceDiffuse = SceneTextures.SeparatedSubsurfaceDiffuse;
+	OutPerViewTiles.SetNum(Views.Num());
+
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, SubsurfaceScattering, "SSS::InitSeparatedDiffuse");
+
+	auto ComputeSeparatedScatteringLuminance = [&](const FViewInfo& View, FSubsurfaceTiles& Tiles, 
+		ERenderTargetLoadAction SeparatedDiffuseLoadAction){
+
+		const ESubsurfaceMode SubsurfaceMode = GetSubsurfaceModeForView(View);
+		const bool bByPassSubsurface = SubsurfaceMode == ESubsurfaceMode::Bypass;
+		const FScreenPassTextureViewport SceneViewport(SceneColorTexture, View.ViewRect);
+		const bool bHalfRes = (SubsurfaceMode == ESubsurfaceMode::HalfRes);
+		const uint32 ScaleFactor = bHalfRes ? 2 : 1;
+		const FScreenPassTextureViewport SubsurfaceViewport = GetDownscaledViewport(SceneViewport, ScaleFactor);
+
+		const FScreenPassTextureViewportParameters SceneViewportParameters = GetScreenPassTextureViewportParameters(SceneViewport);
+		const FScreenPassTextureViewportParameters SubsurfaceViewportParameters = GetScreenPassTextureViewportParameters(SubsurfaceViewport);
+
+		// 1. Build SSS tiles in Init pass
+		// Should not build tiles if bypassing as a whole pass will be initiated.
+		if (!bByPassSubsurface)
+		{
+			Tiles = ClassifySSSTiles(GraphBuilder, View, SceneTextures, SceneViewportParameters, SubsurfaceViewportParameters, bHalfRes);
+		}
+		// 2. Tile-driven PS copy: SceneColor luminance -> SeparatedSubsurfaceDiffuse
+		{
+			FSubsurfaceDiffuseInitPassPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSubsurfaceDiffuseInitPassPS::FParameters>();
+			PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
+			PassParameters->SceneColorTexture = SceneColorTexture;
+			if (!bByPassSubsurface)
+			{
+				PassParameters->TileParameters = GetSubsurfaceTileParameters(SubsurfaceViewport, Tiles, FSubsurfaceTiles::ETileType::All);
+			}
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(SeparatedSubsurfaceDiffuse, SeparatedDiffuseLoadAction);
+
+			TShaderMapRef<FSubsurfaceTilePassVS> VertexShader(View.ShaderMap);
+			TShaderMapRef<FSubsurfaceDiffuseInitPassPS> PixelShader(View.ShaderMap);
+
+			FRHIBlendState* BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_Zero>::GetRHI();
+			FRHIDepthStencilState* DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+
+			// ByPassing Subsurface still requires the whole diffuse in recombine pass.
+			AddSubsurfaceTiledScreenPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("SSS::InitSeparatedDiffuse(%s) %dx%d",
+					bByPassSubsurface ? TEXT("Full") : TEXT("Tiled"),
+					View.ViewRect.Width(), 
+					View.ViewRect.Height()),
+				View,
+				PassParameters,
+				VertexShader,
+				PixelShader,
+				BlendState,
+				DepthStencilState,
+				SceneViewport,
+				FSubsurfaceTiles::ETileType::All,
+				bByPassSubsurface /*bShouldFallbackToFullScreenPass*/);
+		}
+	};
+
+	// Initialize the separated scattering luminance from the base pass, indirect lighting contribution.
+	// We build tiles here if possible.
+	if (SeparatedSubsurfaceDiffuse)
+	{
+		const uint32 ViewMask = GetSubsurfaceRequiredViewMask(Views);
+
+		if (!ViewMask)
+		{
+			return;
+		}
+
+		ERenderTargetLoadAction SeparatedDiffuseLoadAction = ERenderTargetLoadAction::EClear;
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+		{
+			const uint32 ViewBit = 1 << ViewIndex;
+
+			const bool bIsSubsurfaceView = (ViewMask & ViewBit) != 0;
+
+			const FViewInfo& View = Views[ViewIndex];
+
+			bool bSeparatedSubsurfaceDiffuseEnabled = IsSeparatedDiffuseLuminanceEnabled( 
+				View.Family->EngineShowFlags,
+				SceneColorTexture->Desc.Format,
+				View.GetShaderPlatform());
+
+			if (bIsSubsurfaceView && bSeparatedSubsurfaceDiffuseEnabled)
+			{
+				ComputeSeparatedScatteringLuminance(View, OutPerViewTiles[ViewIndex], SeparatedDiffuseLoadAction);
+				SeparatedDiffuseLoadAction = ERenderTargetLoadAction::ELoad;
+			}
+		}
+	}
+}
 
 void AddSubsurfaceViewPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
+	const FSubsurfaceTiles* PrebuiltTiles,
 	const FSceneTextures& SceneTextures,
 	FRDGTextureRef SceneColorTextureOutput,
 	ERenderTargetLoadAction SceneColorTextureLoadAction)
@@ -1145,8 +1401,14 @@ void AddSubsurfaceViewPass(
 
 		FRDGTextureRef VelocityTexture = GetIfProduced(SceneTextures.Velocity, SystemTextures.Black);
 		
-		Tiles = ClassifySSSTiles(GraphBuilder, View, SceneTextures, SceneViewportParameters, SubsurfaceViewportParameters, bHalfRes);
-
+		if (PrebuiltTiles && PrebuiltTiles->IsValid())
+		{
+			Tiles = *PrebuiltTiles;
+		}
+		else
+		{
+			Tiles = ClassifySSSTiles(GraphBuilder, View, SceneTextures, SceneViewportParameters, SubsurfaceViewportParameters, bHalfRes);
+		}
 		// Pre-allocate black UAV for the second buffer if all tiles are rendered in half resolution.
 		// Need to access this texture to directly setup passthrough pixel.
 		if (bHalfRes)
@@ -1212,6 +1474,7 @@ void AddSubsurfaceViewPass(
 
 				PassParameters->SubsurfaceUniformParameters = UniformBuffer;
 				PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+				SetupSubsurfaceDiffuseReadParameters(GraphBuilder, View, PassParameters->SubsurfaceDiffuseParameters);
 
 				SHADER::EQuality Quality = static_cast<SHADER::EQuality>(FSubsurfaceRecombinePS::GetQuality(View));
 
@@ -1447,6 +1710,8 @@ void AddSubsurfaceViewPass(
 				PassParameters->SubsurfaceSampler1 = BilinearBorderSampler;
 			}
 
+			SetupSubsurfaceDiffuseReadParameters(GraphBuilder, View, PassParameters->SubsurfaceDiffuseParameters);
+
 			const FSubsurfaceRecombinePS::EQuality RecombineQuality = FSubsurfaceRecombinePS::GetQuality(View);
 
 			FSubsurfaceRecombinePS::FPermutationDomain PixelShaderPermutationVector;
@@ -1540,6 +1805,7 @@ void AddSubsurfaceViewPass(
 FRDGTextureRef AddSubsurfacePass(
 	FRDGBuilder& GraphBuilder,
 	TArrayView<const FViewInfo> Views,
+	const TArray<FSubsurfaceTiles>& PrebuiltTiles,
 	const uint32 ViewMask,
 	const FSceneTextures& SceneTextures,
 	FRDGTextureRef SceneColorTextureOutput)
@@ -1562,7 +1828,10 @@ FRDGTextureRef AddSubsurfacePass(
 			RDG_EVENT_SCOPE(GraphBuilder, "SubsurfaceScattering(ViewId=%d)", ViewIndex);
 
 			const FViewInfo& View = Views[ViewIndex];
-			AddSubsurfaceViewPass(GraphBuilder, View, SceneTextures, SceneColorTextureOutput, SceneColorTextureLoadAction);
+			const bool bHasValidTile = (ViewIndex < (uint32)PrebuiltTiles.Num()) && PrebuiltTiles[ViewIndex].IsValid();
+			const FSubsurfaceTiles* ViewTiles = bHasValidTile ? &PrebuiltTiles[ViewIndex] : nullptr;
+
+			AddSubsurfaceViewPass(GraphBuilder, View, ViewTiles, SceneTextures, SceneColorTextureOutput, SceneColorTextureLoadAction);
 			SceneColorTextureLoadAction = ERenderTargetLoadAction::ELoad;
 		}
 	}
@@ -1624,7 +1893,8 @@ FScreenPassTexture AddVisualizeSubsurfacePass(FRDGBuilder& GraphBuilder, const F
 void AddSubsurfacePass(
 	FRDGBuilder& GraphBuilder,
 	FSceneTextures& SceneTextures,
-	TArrayView<const FViewInfo> Views)
+	TArrayView<const FViewInfo> Views,
+	const TArray<FSubsurfaceTiles>& PrebuiltTiles)
 {
 	const uint32 ViewMask = GetSubsurfaceRequiredViewMask(Views);
 
@@ -1635,6 +1905,6 @@ void AddSubsurfacePass(
 
 	checkf(!SceneTextures.Color.IsSeparate(), TEXT("Subsurface rendering requires the deferred renderer."));
 
-	AddSubsurfacePass(GraphBuilder, Views, ViewMask, SceneTextures, SceneTextures.Color.Target);
+	AddSubsurfacePass(GraphBuilder, Views, PrebuiltTiles, ViewMask, SceneTextures, SceneTextures.Color.Target);
 	SceneTextures.Color.Resolve = SceneTextures.Color.Target;
 }

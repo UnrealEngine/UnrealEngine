@@ -395,6 +395,8 @@ RENDERCORE_API bool PlatformSupportsOpenXRMotionVectors(const FStaticShaderPlatf
 
 RENDERCORE_API bool VelocityIncludeStationaryPrimitives(const FStaticShaderPlatform Platform);
 
+RENDERCORE_API bool PlatformSupportsSeparatedSubsurfaceDiffuse(const FStaticShaderPlatform Platform);
+
 /** Unit cube vertex buffer (VertexDeclarationFVector4) */
 RENDERCORE_API FBufferRHIRef& GetUnitCubeVertexBuffer();
 

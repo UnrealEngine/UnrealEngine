@@ -74,6 +74,8 @@
 #include "VirtualShadowMaps/VirtualShadowMapMaskBitsCommon.ush"
 #endif
 
+#include "PostProcessSubsurfaceDiffuse.ush"
+
 // Remap light shape permutation into light type
 #if LIGHT_SOURCE_SHAPE == 0
 #define CURRENT_LIGHT_TYPE LIGHT_TYPE_DIRECTIONAL
@@ -268,6 +270,10 @@ void DeferredLightPixelMain(
 	, out float3 OutOpaqueRoughRefractionSceneColor : SV_Target1
 	, out float3 OutSubSurfaceSceneColor : SV_Target2
 #endif
+// GBuffer format and legacy path
+#if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE && !SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED && !SUBSTRATE_OUTPUT_TOON_DATA
+	, out float OutSeparatedSubsurfaceDiffuse : SV_Target1
+#endif
 	)
 {
 	const float2 PixelPos = SVPos.xy;
@@ -440,6 +446,11 @@ void DeferredLightPixelMain(
 	// A:Non Specular SceneColor Luminance
 	// So we need PreExposure for both color and alpha
 	OutColor.rgba *= GetExposure();
+
+#if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE && !SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED && !SUBSTRATE_OUTPUT_TOON_DATA
+	OutSeparatedSubsurfaceDiffuse = OutColor.a;
+#endif
+
 #if SUBSTRATE_OUTPUT_TOON_DATA
 	OutToonData.rgb *= GetExposure();
 #endif

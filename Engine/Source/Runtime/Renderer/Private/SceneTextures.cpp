@@ -22,6 +22,7 @@
 #include "IHeadMountedDisplayModule.h"
 #include "Substrate/Substrate.h"
 #include "VisualizeTexture.h"
+#include "PostProcess/PostProcessSubsurface.h"
 
 static TAutoConsoleVariable<int32> CVarSceneTargetsResizeMethod(
 	TEXT("r.SceneRenderTargetResizeMethod"),
@@ -801,6 +802,13 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 				SceneTextures.StereoMotionVectorDepth = RegisterExternalTexture(GraphBuilder, StereoMotionVectorDepthRHI, TEXT("ExternalStereoMotionVectorDepth"));
 			}
 		}
+	}
+
+	if (Config.ShadingPath == EShadingPath::Deferred &&
+		UseSeparatedSubsurfaceDiffuse(Config.ShaderPlatform))
+	{
+		FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(Config.Extent, PF_R16F, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV);
+		SceneTextures.SeparatedSubsurfaceDiffuse = GraphBuilder.CreateTexture(Desc, TEXT("SeparatedSubsurfaceDiffuse"));
 	}
 
 #if WITH_EDITOR

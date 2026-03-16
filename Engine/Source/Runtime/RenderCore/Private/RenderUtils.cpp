@@ -1839,6 +1839,12 @@ bool VelocityIncludeStationaryPrimitives(const FStaticShaderPlatform Platform)
 	return PlatformSupportsOpenXRMotionVectors(Platform);
 }
 
+bool PlatformSupportsSeparatedSubsurfaceDiffuse(const FStaticShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.SSS.SeparatedDiffuse.Supported"));
+	return (PerPlatformCVar.Get(Platform) != 0);
+}
+
 RENDERCORE_API bool AllowTranslucencyPerObjectShadows(const FStaticShaderPlatform Platform)
 {
 	return IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5) && GAllowTranslucencyShadowsInProject != 0;

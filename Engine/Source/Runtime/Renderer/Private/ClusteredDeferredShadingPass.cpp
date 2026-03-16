@@ -27,6 +27,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessing.h"
+#include "PostProcess/PostProcessSubsurface.h"
 #include "Substrate/Substrate.h"
 #include "LightFunctionAtlas.h"
 #include "AnisotropyRendering.h"
@@ -155,7 +156,7 @@ class FClusteredShadingPS : public FGlobalShader
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
-
+        OutEnvironment.SetDefine(TEXT("SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE"), PlatformSupportsSeparatedSubsurfaceDiffuse(Parameters.Platform) ? 1 : 0);
 		// Occupancy is very poor on this shader - this helps a bit in the mean time
 		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 	}
@@ -228,6 +229,10 @@ static void InternalAddClusteredDeferredShadingPass(
 		PSParameters->RenderTargets[1] = FRenderTargetBinding(SubstrateSceneData->SeparatedOpaqueRoughRefractionSceneColor, ERenderTargetLoadAction::ELoad);
 		PSParameters->RenderTargets[2] = FRenderTargetBinding(SubstrateSceneData->SeparatedSubSurfaceSceneColor, ERenderTargetLoadAction::ELoad);
 	}
+	else if (UseSeparatedSubsurfaceDiffuse(View.GetShaderPlatform()) && !bHairStrands)
+	{
+		PSParameters->RenderTargets[1] = FRenderTargetBinding(View.GetSceneTextures().SeparatedSubsurfaceDiffuse, ERenderTargetLoadAction::ELoad);
+	}
 
 	// VS - Substrate tile parameters
 	EPrimitiveType PrimitiveType = PT_TriangleList;
@@ -268,6 +273,12 @@ static void InternalAddClusteredDeferredShadingPass(
 			{
 				GraphicsPSOInit.BlendState = TStaticBlendState<
 					CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
+					CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
+					CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
+			}
+			else if (UseSeparatedSubsurfaceDiffuse(View.GetShaderPlatform()) && !bHairStrands)
+			{
+				GraphicsPSOInit.BlendState = TStaticBlendState<
 					CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
 					CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
 			}

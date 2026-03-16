@@ -1,0 +1,48 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	PostProcessSubsurfaceDiffuse.usf: Accumulate/read diffuse.
+=============================================================================*/
+#pragma once
+
+#define DIFFUSE_LUMINANCE_READ 0
+#define DIFFUSE_LUMINANCE_WRITE 1
+
+// Default to write
+#ifndef SUBSURFACE_DIFFUSE_OPERATION
+#define SUBSURFACE_DIFFUSE_OPERATION DIFFUSE_LUMINANCE_WRITE
+#endif
+
+#ifndef SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
+#define SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE 0
+#endif
+
+#if SUBSURFACE_DIFFUSE_OPERATION == DIFFUSE_LUMINANCE_WRITE
+RWTexture2D<float> RWSeparatedSubsurfaceDiffuseLuminance;
+uint bWriteSeparatedSubsurfaceDiffuse;
+
+// Multiply add
+void AccumulateSeparatedSubsurfaceDiffuse(uint2 PixelPosition, float DiffuseLuminance, float Multiplier = 1.0f)
+{
+#if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
+	if (bWriteSeparatedSubsurfaceDiffuse)
+	{
+		float CurrentLuminance = RWSeparatedSubsurfaceDiffuseLuminance[PixelPosition]; 
+		RWSeparatedSubsurfaceDiffuseLuminance[PixelPosition] = CurrentLuminance * Multiplier + DiffuseLuminance;
+	}
+#endif
+}
+#endif
+
+#if SUBSURFACE_DIFFUSE_OPERATION == DIFFUSE_LUMINANCE_READ
+#if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
+Texture2D<float> SeparatedSubsurfaceDiffuseLuminance;
+uint bUseSeparatedSubsurfaceDiffuse;
+
+float GetSeparatedSubsurfaceDiffuseLuminance(SamplerState Sampler, float2 UVSceneColor)
+{
+	return SeparatedSubsurfaceDiffuseLuminance.SampleLevel(Sampler, UVSceneColor, 0).r;
+}
+
+#endif
+#endif

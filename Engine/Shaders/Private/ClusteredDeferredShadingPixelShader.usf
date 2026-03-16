@@ -43,6 +43,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapMaskBitsCommon.ush"
 #include "Substrate/SubstrateEvaluation.ush"
 #include "Substrate/SubstrateDeferredLighting.ush"
+#include "PostProcessSubsurfaceDiffuse.ush"
 
 #if USE_HAIR_LIGHTING == 1
 	#include "HairStrands/HairStrandsCommon.ush"
@@ -314,6 +315,8 @@ void ClusteredShadingPixelShader(
 #if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
 	, out float3 OutOpaqueRoughRefractionSceneColor : SV_Target1
 	, out float3 OutSubSurfaceSceneColor : SV_Target2
+#elif SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
+	, out float OutSeparatedSubsurfaceDiffuse : SV_Target1
 #endif
 	)
 {
@@ -368,12 +371,19 @@ void ClusteredShadingPixelShader(
 	OutSubSurfaceSceneColor = SubSurfaceSceneColor * View.PreExposure;
 #endif
 	OutColor = CompositedLighting;
+#if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE && !SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
+	OutSeparatedSubsurfaceDiffuse = OutColor.a;
+#endif
 }
 #elif !USE_HAIR_LIGHTING
 void ClusteredShadingPixelShader(
 	in noperspective float4 UVAndScreenPos : TEXCOORD0,
 	in float4 SvPosition : SV_Position,
-	out float4 OutColor : SV_Target0)
+	out float4 OutColor : SV_Target0
+#if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
+, out float OutSeparatedSubsurfaceDiffuse : SV_Target1
+#endif
+)
 {
 	float2 ScreenUV = UVAndScreenPos.xy;
 	float2 ScreenPosition = UVAndScreenPos.zw;
@@ -429,6 +439,9 @@ void ClusteredShadingPixelShader(
 	CompositedLighting *= View.PreExposure;
 #endif
 	OutColor = CompositedLighting;
+#if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
+	OutSeparatedSubsurfaceDiffuse = OutColor.a;
+#endif
 }
 #else // USE_HAIR_LIGHTING
 void ClusteredShadingPixelShader(

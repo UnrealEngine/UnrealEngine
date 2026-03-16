@@ -6,6 +6,7 @@
 #include "Quantization.h"
 #include "../PostProcess/TemporalAA.h"
 #include "TextureFallbacksRDG.h"
+#include "../PostProcess/PostProcessSubsurface.h"
 
 static TAutoConsoleVariable<bool> CVarMegaLightsDenoiser(
 	TEXT("r.MegaLights.Denoiser"),
@@ -271,6 +272,7 @@ class FDenoiserSpatialCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSubsurfaceDiffuseWriteParameters, SubsurfaceDiffuseParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneColor)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float4>, RWVisualizeSpatialFilterTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, DiffuseLightingTexture)
@@ -314,6 +316,7 @@ class FDenoiserSpatialCS : public FGlobalShader
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+		OutEnvironment.SetDefine(TEXT("SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE"), PlatformSupportsSeparatedSubsurfaceDiffuse(Parameters.Platform) ? 1 : 0);
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -472,6 +475,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget, E
 	{
 		FDenoiserSpatialCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDenoiserSpatialCS::FParameters>();
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
+		SetupSubsurfaceDiffuseWriteParameters(GraphBuilder, View, PassParameters->SubsurfaceDiffuseParameters);
 		PassParameters->RWSceneColor = GraphBuilder.CreateUAV(OutputColorTarget);
 		PassParameters->RWVisualizeSpatialFilterTexture = VisualizeSpatialFilterTexture ? GraphBuilder.CreateUAV(VisualizeSpatialFilterTexture) : nullptr;
 		PassParameters->DiffuseLightingTexture = bTemporal ? DiffuseLighting : ResolvedDiffuseLighting;

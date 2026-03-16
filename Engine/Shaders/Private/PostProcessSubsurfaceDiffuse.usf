@@ -1,0 +1,18 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	PostProcessSubsurfaceLuminance.usf: Initialize the diffuse luminance.
+=============================================================================*/
+
+#include "Common.ush"
+
+Texture2D SceneColorTexture;
+
+// -- PS path driven by tiles.
+
+void SubsurfaceDiffuseInitPassPS(in FScreenVertexOutput Input, out float OutLuminance : SV_Target0)
+{
+     uint2 Coordinate = uint2(Input.Position.xy);
+    float3 SceneColor = SceneColorTexture.Load(int3(Coordinate, 0)).rgb;
+    OutLuminance = Luminance(SceneColor);
+}

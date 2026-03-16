@@ -18,6 +18,7 @@
 #include "CompositionLighting/PostProcessAmbientOcclusion.h"
 #include "CompositionLighting/CompositionLighting.h"
 #include "PostProcess/PostProcessing.h" // for FPostProcessVS
+#include "PostProcess/PostProcessSubsurface.h"
 #include "RendererModule.h" 
 #include "RayTracing/RaytracingOptions.h"
 #include "DistanceFieldAmbientOcclusion.h"
@@ -219,6 +220,7 @@ class FDiffuseIndirectCompositePS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(Denoiser::FCommonShaderParameters, DenoiserCommonParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSubsurfaceDiffuseWriteParameters, SubsurfaceDiffuseParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 
@@ -239,8 +241,11 @@ class FDiffuseIndirectCompositePS : public FGlobalShader
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		const bool bSeparatedSubsurfaceDiffuse = PlatformSupportsSeparatedSubsurfaceDiffuse(Parameters.Platform);
+		OutEnvironment.SetDefine(TEXT("SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE"), bSeparatedSubsurfaceDiffuse  ? 1 : 0);
 		OutEnvironment.CompilerFlags.Add(CFLAG_ForceOptimization);
-		if (Substrate::IsSubstrateEnabled() && Substrate::IsOpaqueRoughRefractionEnabled(Parameters.Platform))
+		if ((Substrate::IsSubstrateEnabled() && Substrate::IsOpaqueRoughRefractionEnabled(Parameters.Platform))
+			|| bSeparatedSubsurfaceDiffuse)
 		{
 			OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 		}
@@ -261,6 +266,11 @@ class FAmbientCubemapCompositePS : public FGlobalShader
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		OutEnvironment.SetDefine(TEXT("SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE"), PlatformSupportsSeparatedSubsurfaceDiffuse(Parameters.Platform) ? 1 : 0);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -437,6 +447,7 @@ class FReflectionEnvironmentSkyLightingPS : public FGlobalShader
 		OutEnvironment.SetDefine(TEXT("MAX_CAPTURES"), GetMaxNumReflectionCaptures(Parameters.Platform));
 		OutEnvironment.SetDefine(TEXT("SUPPORTS_ANISOTROPIC_MATERIALS"), FDataDrivenShaderPlatformInfo::GetSupportsAnisotropicMaterials(Parameters.Platform));
 		OutEnvironment.SetDefine(TEXT("SUBSTRATE_GLINTS_IS"), 0);
+		OutEnvironment.SetDefine(TEXT("SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE"), PlatformSupportsSeparatedSubsurfaceDiffuse(Parameters.Platform) ? 1 : 0);
 		OutEnvironment.CompilerFlags.Add(CFLAG_StandardOptimization);
 		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
@@ -1458,6 +1469,19 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 			PSParameters->RenderTargets[0] = FRenderTargetBinding(
 				SceneColorTexture, ERenderTargetLoadAction::ELoad);
 
+			if (UseSeparatedSubsurfaceDiffuse(ShaderPlatform))
+			{
+				if (bEnableCopyPass)
+				{
+					PSParameters->RenderTargets[1] = FRenderTargetBinding(
+						View.GetSceneTextures().SeparatedSubsurfaceDiffuse, ERenderTargetLoadAction::ELoad);
+				}
+				else
+				{
+					SetupSubsurfaceDiffuseWriteParameters(GraphBuilder, View, PSParameters->SubsurfaceDiffuseParameters);
+				}
+			}
+
 			const bool bWriteStencil = !bCompositeRegularLumenOnly && Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::DuringIndirectLighting;
 			if (bWriteStencil)
 			{
@@ -1539,7 +1563,15 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 			}
 			else
 			{
-				BlendState = TStaticBlendState<>::GetRHI();
+				if (UseSeparatedSubsurfaceDiffuse(ShaderPlatform))
+				{
+					BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_Zero, BO_Add, BF_One, BF_Zero,
+						                           CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
+				}
+				else
+				{
+					BlendState = TStaticBlendState<>::GetRHI();
+				}
 			}
 
 			if (bIsVisualizePass)
@@ -1712,6 +1744,12 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 					PSParameters->RenderTargets[2] = FRenderTargetBinding(SubstrateSceneData.SeparatedSubSurfaceSceneColor, ERenderTargetLoadAction::ELoad);
 				}
 
+				const bool bUseSeparatedSubsurfaceDiffuse = UseSeparatedSubsurfaceDiffuse(View.GetShaderPlatform());
+				if (bUseSeparatedSubsurfaceDiffuse)
+				{
+					PSParameters->RenderTargets[1] = FRenderTargetBinding(View.GetSceneTextures().SeparatedSubsurfaceDiffuse, ERenderTargetLoadAction::ELoad);
+				}
+				
 				const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
 
 				TShaderMapRef<FPostProcessVS> FullScreenVertexShader(View.ShaderMap);
@@ -1728,12 +1766,23 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 					PassParameters->VS = Substrate::SetTileParameters(GraphBuilder, View, TileType, PrimitiveType);
 				}
 
+				FRHIBlendState* BlendState;
+				if (bUseSeparatedSubsurfaceDiffuse)
+				{
+					BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
+						                           CW_RED, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
+				}
+				else
+				{
+					BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
+				}
+
 				TShaderMapRef<FAmbientCubemapCompositePS> PixelShader(View.ShaderMap);
 				GraphBuilder.AddPass(
 					RDG_EVENT_NAME("AmbientCubemapComposite(%dx%d%s%s)", View.ViewRect.Width(), View.ViewRect.Height(), bSubstrateEnabled ? TEXT(",") : TEXT(""), bSubstrateEnabled ? ToString(TileType) : TEXT("")),
 					PassParameters,
 					ERDGPassFlags::Raster,
-					[PassParameters, &View, FullScreenVertexShader, TileVertexShader, PixelShader, PrimitiveType, TileType, bSubstrateEnabled](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					[PassParameters, &View, FullScreenVertexShader, TileVertexShader, PixelShader, BlendState, PrimitiveType, TileType, bSubstrateEnabled](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{				
 					RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 0.0);
 
@@ -1741,7 +1790,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 					RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
 					// set the state
-					GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
+					GraphicsPSOInit.BlendState = BlendState;
 					GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
 					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 
@@ -1925,6 +1974,11 @@ static void AddSkyReflectionPass(
 		PassParameters->RenderTargets[2] = FRenderTargetBinding(SubstrateSceneData.SeparatedSubSurfaceSceneColor, ERenderTargetLoadAction::ELoad);
 	}
 
+	if (UseSeparatedSubsurfaceDiffuse(View.GetShaderPlatform()))
+	{
+		PassParameters->RenderTargets[1] = FRenderTargetBinding(View.GetSceneTextures().SeparatedSubsurfaceDiffuse, ERenderTargetLoadAction::ELoad);
+	}
+
 	const bool bUseDepthBounds = GSupportsDepthBoundsTest;
 	if (bUseDepthBounds)
 	{
@@ -1999,6 +2053,12 @@ static void AddSkyReflectionPass(
 						CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
 						CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
 						CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
+				}
+				else if (UseSeparatedSubsurfaceDiffuse(View.GetShaderPlatform()))
+				{
+					GraphicsPSOInit.BlendState = TStaticBlendState<
+						CW_RGBA,  BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
+						CW_RGBA,  BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
 				}
 				else
 				{

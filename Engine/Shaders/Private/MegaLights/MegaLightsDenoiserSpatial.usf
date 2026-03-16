@@ -15,6 +15,7 @@
 #include "MegaLightsMaterial.ush"
 #include "MegaLightsTileClassification.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
+#include "../PostProcessSubsurfaceDiffuse.ush"
 
 Texture2D<uint> MegaLightsTileBitmask;
 Texture2D<float3> DiffuseLightingTexture;
@@ -342,6 +343,7 @@ void DenoiserSpatialCS(
 
 #if INPUT_TYPE != INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 				RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + AccumulatedSceneColor;
+				AccumulateSeparatedSubsurfaceDiffuse(ScreenCoord, AccumulatedSceneColor.a);
 #endif // INPUT_TYPE != INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 			}
 		}

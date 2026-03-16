@@ -20,6 +20,7 @@
 #include "MonteCarlo.ush"
 #include "ShadingModels.ush"
 #include "SceneTextureParameters.ush"
+#include "PostProcessSubsurfaceDiffuse.ush"
 
 #define IMPORTANCE_SAMPLE		0
 
@@ -63,6 +64,8 @@ void MainPS(
 	#if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
 	, out float3 OutOpaqueRoughRefractionSceneColor : SV_Target1
 	, out float3 OutSubSurfaceSceneColor : SV_Target2
+    #elif SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
+	, out float OutSeparatedSubsurfaceDiffuse : SV_Target1
 	#endif
 	)
 {
@@ -153,6 +156,10 @@ void MainPS(
 #if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
 		OutOpaqueRoughRefractionSceneColor += SubstrateLighting.OpaqueRoughRefractionSceneColor;
 		OutSubSurfaceSceneColor += SubstrateLighting.SubSurfaceSceneColor;
+#endif
+
+#if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE && !SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
+		OutSeparatedSubsurfaceDiffuse = OutColor.a;
 #endif
 	}
 }
@@ -468,7 +475,11 @@ void MainPS(
 	in noperspective float4 UVAndScreenPos : TEXCOORD0, 
 	in FStereoPSInput StereoInput,
 	in float4 SvPosition : SV_POSITION,
-	out float4 OutColor : SV_Target0)
+	out float4 OutColor : SV_Target0
+#if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
+    , out float OutSeparatedSubsurfaceDiffuse : SV_Target1
+#endif
+)
 {
 	StereoSetupPS(StereoInput);
 
@@ -622,5 +633,9 @@ void MainPS(
 	OutColor = LightAccumulator_GetResult(LightAccumulator);
 
 	OutColor *= AmbientOcclusion;
+	
+#if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
+	OutSeparatedSubsurfaceDiffuse = OutColor.a;
+#endif
 }
 #endif // SUBSTRATE_ENABLED
