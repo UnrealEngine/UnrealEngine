@@ -36,6 +36,7 @@
 #include "Styling/AppStyle.h"
 
 #include "Misc/ITransaction.h"
+#include "RetargetEditor/SIKRetargetOverrideManager.h"
 
 #define LOCTEXT_NAMESPACE "IKRetargetEditorController"
 
@@ -179,6 +180,11 @@ void FIKRetargetEditorController::Initialize(TSharedPtr<FIKRetargetEditor> InEdi
 	{
 		RefreshOpStackView();
 	});
+	// bind callback when retargeter profiles are modified
+	ProfilesModifiedDelegateHandle = AssetController->OnOverrideSetsModified().AddLambda([this]()
+	{
+		RefreshOverrideSetView();
+	});
 	// bind callback when IK Rig asset is replaced with a different asset
 	IKRigReplacedDelegateHandle = AssetController->OnIKRigReplaced().AddSP(this, &FIKRetargetEditorController::HandleIKRigReplaced);
 	// bind callback when Preview Mesh asset is replaced with a different asset
@@ -188,6 +194,7 @@ void FIKRetargetEditorController::Initialize(TSharedPtr<FIKRetargetEditor> InEdi
 void FIKRetargetEditorController::Close()
 {
 	AssetController->OnRetargeterNeedsInitialized().Remove(RetargeterReInitDelegateHandle);
+	AssetController->OnOverrideSetsModified().Remove(ProfilesModifiedDelegateHandle);
 	AssetController->OnOpStackModified().Remove(OpStackModifiedDelegateHandle);
 	AssetController->OnIKRigReplaced().Remove(IKRigReplacedDelegateHandle);
 	AssetController->OnPreviewMeshReplaced().Remove(PreviewMeshReplacedDelegateHandle);
@@ -796,6 +803,7 @@ void FIKRetargetEditorController::RefreshAllViews() const
 	RefreshDetailsView();
 	RefreshAssetBrowserView();
 	RefreshHierarchyView();
+	RefreshOverrideSetView();
 }
 
 void FIKRetargetEditorController::RefreshDetailsView() const
@@ -829,6 +837,14 @@ void FIKRetargetEditorController::RefreshOpStackView() const
 	if (OpStackView.IsValid())
 	{
 		OpStackView->RefreshStackView();
+	}
+}
+
+void FIKRetargetEditorController::RefreshOverrideSetView() const
+{
+	if (OverrideSetView.IsValid())
+	{
+		OverrideSetView->RefreshTreeView();
 	}
 }
 
@@ -1154,6 +1170,16 @@ int32 FIKRetargetEditorController::GetSelectedOpIndex() const
 	}
 	
 	return AssetController->GetIndexOfOpByName(Selection.LastSelectedOpName);
+}
+
+FName FIKRetargetEditorController::GetSelectedOverrideSet() const
+{
+	if (!OverrideSetView.IsValid())
+	{
+		return NAME_None;
+	}
+
+	return OverrideSetView.Get()->GetSelectedOverrideSetName();
 }
 
 void FIKRetargetEditorController::SetRetargeterMode(ERetargeterOutputMode Mode)

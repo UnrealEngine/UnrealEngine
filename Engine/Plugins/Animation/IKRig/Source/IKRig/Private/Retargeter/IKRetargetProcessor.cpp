@@ -1098,17 +1098,21 @@ void FIKRetargetProcessor::Initialize(
 		const USkeletalMesh* SourceSkeletalMesh,
 		const USkeletalMesh* TargetSkeletalMesh,
 		const UIKRetargeter* InRetargeterAsset,
-		const FRetargetProfile& InRetargetProfile,
+		const FRetargetProfile& InCustomProfile,
+		const TArrayView<const FName> InOverrideSetsToApply,
 		const bool bSuppressWarnings)
 {
-	check(InRetargeterAsset && SourceSkeletalMesh && TargetSkeletalMesh);
+	if (!InRetargeterAsset || !SourceSkeletalMesh || !TargetSkeletalMesh)
+	{
+		return;
+	}
 	
 	// don't attempt reinitialization unless inputs have changed
 	if (WasInitializedWithTheseAssets(SourceSkeletalMesh, TargetSkeletalMesh, InRetargeterAsset))
 	{
 		return;
 	}
-	
+
 	// assumed initialization fails unless we get to the bottom of this function
 	bIsInitialized = false;
 
@@ -1149,10 +1153,13 @@ void FIKRetargetProcessor::Initialize(
 		GetPoseScale(ERetargetSourceOrTarget::Target));
 
 	// copy ops from asset 
-	InitialOpStackSetup(RetargeterAsset->GetRetargetOps(), InRetargetProfile);
+	InitialOpStackSetup(RetargeterAsset->GetRetargetOps(), InCustomProfile);
 	
 	// initialize all the retarget ops
 	InitializeRetargetOps();
+
+	// rebuild the override cache with new memory locations
+	OverrideManager.DirtyProfileCache();
 
 	// confirm for the user that the retargeter is initialized
 	Log.LogInfo(FText::Format(
@@ -1282,7 +1289,8 @@ void FIKRetargetProcessor::InitializeRetargetOps()
 
 TArray<FTransform>&  FIKRetargetProcessor::RunRetargeter(
 	TArray<FTransform>& InSourceGlobalPose,
-	const FRetargetProfile& InProfile,
+	const FRetargetProfile& InCustomProfile,
+	const TArrayView<const FName> InOverrideSetsToApply,
 	const float InDeltaTime,
 	const int32 InLOD)
 {
@@ -1303,7 +1311,7 @@ TArray<FTransform>&  FIKRetargetProcessor::RunRetargeter(
 #endif
 
 	// apply the retargeting settings
-	ApplyProfileAtRuntime(InProfile);
+	UpdateSettingsAtRuntime(InCustomProfile, InOverrideSetsToApply);
 
 	// applying settings can cause the retargeter to require reinitialization (when enabling/disabling IK on a chain)
 	// we should be able to safely reinitialize here because we are already initialized or it wouldn't pass the check() at the top
@@ -1314,7 +1322,8 @@ TArray<FTransform>&  FIKRetargetProcessor::RunRetargeter(
 			SourceSkeleton.SkeletalMesh,
 			TargetSkeleton.SkeletalMesh,
 			RetargeterAsset,
-			InProfile,
+			InCustomProfile,
+			InOverrideSetsToApply,
 			bSuppressWarnings);
 
 		if (!IsInitialized())
@@ -2040,13 +2049,16 @@ void FIKRetargetProcessor::SetNeedsInitialized()
 	}
 }
 
-void FIKRetargetProcessor::ApplyProfileAtRuntime(const FRetargetProfile& Profile)
+void FIKRetargetProcessor::UpdateSettingsAtRuntime(const FRetargetProfile& Profile, const TArrayView<const FName> InOverrideSetsToApply)
 {
 	// apply op settings from the profile
 	for (FInstancedStruct& OpStruct : OpStack)
 	{
 		Profile.ApplyOpProfilesToOpStruct(OpStruct, ECopyOpSettingsContext::Runtime);
 	}
+
+	// apply stored property overrides
+	OverrideManager.ApplyPropertyOverridesToOps(*this, InOverrideSetsToApply);
 
 	// apply flag to force IK off
 	bIKForcedOff = Profile.bForceAllIKOff;

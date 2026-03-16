@@ -19,47 +19,47 @@ struct FIKRetargetWeaponGoalsOpSettings : public FIKRetargetOpSettingsBase
 
 	/* An ancillary weapon bone for the left hand.
 	 * This will be scaled with Weapon Scale. Defaults to "weapon_l". */
-	UPROPERTY(EditAnywhere, Category = "Bones")
+	UPROPERTY(EditAnywhere, Category = "Bones", meta=(NotOverrideable))
 	FBoneReference LeftWeaponBone;
 
 	/* An ancillary weapon bone for the right hand.
 	 * This will be scaled with Weapon Scale. Defaults to "weapon_r". */
-	UPROPERTY(EditAnywhere, Category = "Bones")
+	UPROPERTY(EditAnywhere, Category = "Bones", meta=(NotOverrideable))
 	FBoneReference RightWeaponBone;
 
 	/* An optional bone used to attach props to the left hand.
 	 * This will be scaled with Weapon Scale. Defaults to "hand_attach_l". */
-	UPROPERTY(EditAnywhere, Category = "Bones")
+	UPROPERTY(EditAnywhere, Category = "Bones", meta=(NotOverrideable))
 	FBoneReference LeftHandAttachBone;
 
 	/* An optional bone used to attach props to the right hand.
 	 * This will be scaled with Weapon Scale. Defaults to "hand_attach_r". */
-	UPROPERTY(EditAnywhere, Category = "Bones")
+	UPROPERTY(EditAnywhere, Category = "Bones", meta=(NotOverrideable))
 	FBoneReference RightHandAttachBone;
 
 	/* The bone skinned to the left hand at wrist location.
 	 * This bone must have an associated IK Goal. Defaults to "hand_l". */
-	UPROPERTY(EditAnywhere, Category = "Bones")
+	UPROPERTY(EditAnywhere, Category = "Bones", meta=(NotOverrideable))
 	FBoneReference LeftHandBone;
 
 	/* The bone skinned to the right hand at wrist location.
 	 * This bone must have an associated IK Goal. Defaults to "hand_r". */
-	UPROPERTY(EditAnywhere, Category = "Bones")
+	UPROPERTY(EditAnywhere, Category = "Bones", meta=(NotOverrideable))
 	FBoneReference RightHandBone;
 
 	/* A bone representing the location of the left hand IK position while holding a two-handed prop.
 	 * Typically, a child of the IKHandGun. Defaults to "ik_hand_l". */
-	UPROPERTY(EditAnywhere, Category = "Bones", DisplayName="IK Hand Left Bone")
+	UPROPERTY(EditAnywhere, Category = "Bones", DisplayName="IK Hand Left Bone", meta=(NotOverrideable))
 	FBoneReference IKHandLeftBone;
 
 	/* A bone representing the location of the right hand IK position while holding a two-handed prop.
 	 * Typically, a child of the IKHandGun. Defaults to "ik_hand_r". */
-	UPROPERTY(EditAnywhere, Category = "Bones", DisplayName="IK Hand Right Bone")
+	UPROPERTY(EditAnywhere, Category = "Bones", DisplayName="IK Hand Right Bone", meta=(NotOverrideable))
 	FBoneReference IKHandRightBone;
 
 	/* A bone located at the right hand, and parent of IKHandLeftBone and IKHandRightBone.
 	 * This will be scaled with Weapon Scale. Defaults to "ik_hand_gun". */
-	UPROPERTY(EditAnywhere, Category = "Bones")
+	UPROPERTY(EditAnywhere, Category = "Bones", meta=(NotOverrideable))
 	FBoneReference IKHandGun;
 
 	/* When false, all weapon scaling is skipped and WeaponScale has no effect. */

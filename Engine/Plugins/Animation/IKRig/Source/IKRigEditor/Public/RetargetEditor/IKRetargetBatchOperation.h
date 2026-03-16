@@ -85,6 +85,9 @@ public:
 	// NOTE: results may not be WYSIWYG with the editor, but the behavior should remain intact.
 	bool bRetainAdditiveFlags = true;
 
+	// An array of property override sets to apply. These must be present in the supplied IK Retarget asset.
+	TArray<FName> OverrideSetNames;
+
 	// Reset all data (called when window re-opened
 	void Reset()
 	{
@@ -96,6 +99,7 @@ public:
 		NameRule.Suffix = "";
 		NameRule.ReplaceFrom = "";
 		NameRule.ReplaceTo = "";
+		OverrideSetNames.Reset();
 	}
 
 	// Is the data configured in such a way that we could run the retarget?
@@ -130,15 +134,17 @@ public:
 	 * @param bUseSourcePath Place the assets in the same folder as their source location instead of the given target path.
 	 * @param bIncludeReferencedAssets Whether to retarget animation assets referenced by the AssetsToRetarget
 	 * @param bOverwriteExistingFiles Whether to overwrite any existing output files with the same name, or create new files with a unique name
+	 * @param InOverrideSetNames An array of names of the property override sets to apply to the retarget (must be stored in the IK Retarget Asset)
 	 * 
 	 * Return: list of new animation files created.
 	 */
-	UFUNCTION(BlueprintCallable, Category=IKBatchRetarget)
+	UFUNCTION(BlueprintCallable, Category=IKBatchRetarget, meta=(AutoCreateRefTerm="InOverrideSetNames"))
 	static UE_API TArray<FAssetData> DuplicateAndRetarget(
 		const TArray<FAssetData>& AssetsToRetarget,
 		USkeletalMesh* SourceMesh,
 		USkeletalMesh* TargetMesh,
 		UIKRetargeter* IKRetargetAsset,
+		const TArray<FName>& InOverrideSetNames,
 		const FString& Search = "",
 		const FString& Replace = "",
 		const FString& Prefix = "",

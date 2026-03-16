@@ -45,7 +45,7 @@ struct FRetargetStretchChainSettings
 	FRetargetStretchChainSettings(FName InTargetChainName) : TargetChainName(InTargetChainName) {}
 	
 	/** The name of the target chain to stretch. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit, NotOverrideable))
 	FName TargetChainName;
 
 	/** Enable/disable stretching. */

@@ -23,6 +23,7 @@ enum class ECopyOpSettingsContext : uint8
 	Runtime			// copy only settings that don't require reinitialization
 };
 
+/** A wholesale copy of the settings in a retarget op. */
 USTRUCT(BlueprintType)
 struct FRetargetOpProfile
 {
@@ -30,37 +31,50 @@ struct FRetargetOpProfile
 
 	FRetargetOpProfile() = default;
 
-	FRetargetOpProfile(
+	UE_API FRetargetOpProfile(
 		const FName InOpName,
 		const UScriptStruct* InSettingsType,
 		const FIKRetargetOpSettingsBase* InOpSettings);
 
+	/** * Applies the stored settings from this profile into the provided operation's instance data.
+	 * @param InOutOpStruct     The destination operation struct to receive these settings.
+	 * @param InApplyContext    The execution context (e.g., Runtime vs Editor). In Runtime mode, 
+	 * overrides that require reinitialization will be skipped.
+	 * @return True if the settings were compatible and successfully applied, false otherwise. 
+	 */
+	bool CopySettingsToOp(FInstancedStruct& InOutOpStruct, ECopyOpSettingsContext InApplyContext) const;
+	
+	/**
+	 * Duplicates all settings and property overrides from another operation profile.
+	 * @param OtherOpProfile    The source profile to copy data from.
+	 */
 	void CopyFromOtherOpProfile(const FRetargetOpProfile& OtherOpProfile);
 
-	/** Copies the settings from the profile into the given Op instanced struct.
-	 * @param InOutOpStruct - the op to apply these settings to
-	 * @param InApplyContext - in 'runtime' mode, will let op apply the settings itself to avoid changes that require reinitialization
-	 * @return true if the supplied op was compatible with the settings, false otherwise */
-	bool CopySettingsToOp(FInstancedStruct& InOutOpStruct, ECopyOpSettingsContext InApplyContext) const;
-
-	/** helper function for ops to instantiate their own controller */
+	/** * Helper utility for operations to instantiate and retrieve their associated controller.
+	 * @param Outer             The UObject that will own the newly created controller.
+	 * @return A pointer to the existing or newly created controller base.
+	 */
 	UIKRetargetOpControllerBase* CreateControllerIfNeeded(UObject* Outer);
-	
-	/** The name of the op these settings should be applied to.
-	 * If left at None, will apply to all ops that use the type of settings stored in 'SettingsToApply' */
+
+	/** * The specific name of the operation in the stack these settings should target.
+	 * If NAME_None, settings are applied to all operations matching the 'SettingsToApply' type. 
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Retarget Op Profile")
 	FName OpToApplySettingsTo = NAME_None;
 
-	/** The settings to override for a specific op in the retargeter's op stack.
-	 * NOTE: all settings stored here will be applied to the op. However, at runtime each op independently
-	 * determines which settings are safe to be applied without requiring reinitialization. */
+	/** * The collection of settings to override for a specific operation.
+	 * Note: While all settings here are applied in the editor, operations independently 
+	 * filter which settings are safe to apply at runtime without re-initializing. 
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Retarget Op Profile", meta = (ExcludeBaseStruct, BaseStruct = "/Script/IKRig.IKRetargetOpSettingsBase"))
 	FInstancedStruct SettingsToApply;
-
-	// the controller used to edit these op settings by script/blueprint (lazy instantiated when needed)
+	
+private:
+	/** the controller used to edit these op settings by script/blueprint (lazy instantiated when needed) */
 	TStrongObjectPtr<UIKRetargetOpControllerBase> Controller = nullptr;
 };
 
+/** A collection of property overrides for multiple ops. */
 USTRUCT(BlueprintType)
 struct FRetargetProfile
 {
@@ -78,31 +92,31 @@ public:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	/** A polymorphic list of override settings to apply to retargeting operations in the stack */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Op Settings")
 	TArray<FRetargetOpProfile> RetargetOpProfiles;
 
-	// If true, the TARGET Retarget Pose specified in this profile will be applied to the Retargeter (when plugged into the Retargeter).
+	/** If true, the TARGET Retarget Pose specified in this profile will be applied to the Retargeter (when plugged into the Retargeter). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Retarget Poses", meta = (DisplayName = "Override Target Retarget Pose"))
 	bool bApplyTargetRetargetPose = false;
 	
-	// Override the TARGET Retarget Pose to use when this profile is active.
-	// The pose must be present in the Retarget Asset and is not applied unless bApplyTargetRetargetPose is true.
+	/** Override the TARGET Retarget Pose to use when this profile is active.
+	 * The pose must be present in the Retarget Asset and is not applied unless bApplyTargetRetargetPose is true. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Retarget Poses", meta=(EditCondition="bApplyTargetRetargetPose"))
 	FName TargetRetargetPoseName;
 
-	// If true, the Source Retarget Pose specified in this profile will be applied to the Retargeter (when plugged into the Retargeter).
+	/** If true, the Source Retarget Pose specified in this profile will be applied to the Retargeter (when plugged into the Retargeter). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Retarget Poses", meta = (DisplayName = "Override Source Retarget Pose"))
 	bool bApplySourceRetargetPose = false;
 
-	// Override the SOURCE Retarget Pose to use when this profile is active.
-	// The pose must be present in the Retarget Asset and is not applied unless bApplySourceRetargetPose is true.
+	/** Override the SOURCE Retarget Pose to use when this profile is active.
+	 * The pose must be present in the Retarget Asset and is not applied unless bApplySourceRetargetPose is true.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Retarget Poses", meta=(EditCondition="bApplySourceRetargetPose"))
 	FName SourceRetargetPoseName;
 
 	/** Globally forces all IK solving off */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Retarget Settings", DisplayName="Force All IK Off")
 	bool bForceAllIKOff = false;
-
+	
 	UE_API void FillProfileWithAssetSettings(const UIKRetargeter* InAsset);
 
 	UE_API void MergeWithOtherProfile(const FRetargetProfile& OtherProfile);
@@ -135,6 +149,10 @@ public:
 	// NOTE: I cannot use the _DEPRECATED suffix on these properties because they live in a USTRUCT
 	// and UBT will complain that deprecated properties cannot be blueprint exposed without a getter but USTRUCT does not support UFUNCTIONS/getters
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	// consolidating/isolating deprecation code
+	void MergeDeprecatedProperties(const FRetargetProfile& OtherProfile);
+	
 	// (Deprecated) If true, the Chain Settings stored in this profile will be applied to the Retargeter (when plugged into the Retargeter).
 	UE_DEPRECATED(5.6, "Modifying chain settings must go through a retarget op profile.")
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Deprecated", meta=(DisplayName="Apply Chain Settings (Deprecated)"))

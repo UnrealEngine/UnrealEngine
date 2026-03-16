@@ -380,6 +380,36 @@ uint8* FIKRetargetAlignPoleVectorOp::GetChainSettingsMemory(const FName InChainN
 {
 	return IKRetargetOpUtils::GetChainSettingsMemory(Settings.ChainsToAlign, InChainName);
 }
+
+void FIKRetargetAlignPoleVectorOp::GetOverrideableProperties(TSharedPtr<FRetargetPropertyOverrideNode>& OutRootNode) const
+{
+	// get default settings (populates most of the tree)
+	FIKRetargetOpBase::GetOverrideableProperties(OutRootNode);
+	if (!OutRootNode.IsValid())
+	{
+		return;
+	}
+
+	// remove the chains array
+	OutRootNode->SubNodes.Remove(TEXT("Chains"));
+
+	// replace with submenu for each chain
+	const UScriptStruct* SettingsStruct = GetSettingsType();
+	const uint8* SettingsData = reinterpret_cast<const uint8*>(GetSettingsConst()); 
+	for (int32 ChainIndex = 0; ChainIndex < Settings.ChainsToAlign.Num(); ++ChainIndex)
+	{
+		FName ChainName = Settings.ChainsToAlign[ChainIndex].TargetChainName;
+        
+		TSharedPtr<FRetargetPropertyOverrideNode> ChainNode = MakeShared<FRetargetPropertyOverrideNode>();
+		ChainNode->NodeName = ChainName;
+        
+		// point the path to the specific array index
+		FString ArrayPath = FString::Printf(TEXT("ChainsToAlign[%d]"), ChainIndex);
+		ChainNode->AddPropertiesFromStruct(SettingsStruct, SettingsData, ArrayPath);
+
+		OutRootNode->SubNodes.Add(ChainName, ChainNode);
+	}
+}
 #endif
 
 void FIKRetargetAlignPoleVectorOp::ApplyIKRigs(const UIKRigDefinition* InSourceIKRig, const UIKRigDefinition* InTargetIKRig)

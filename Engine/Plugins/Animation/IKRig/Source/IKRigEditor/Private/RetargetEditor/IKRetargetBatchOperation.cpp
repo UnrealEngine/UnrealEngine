@@ -280,7 +280,7 @@ void UIKRetargetBatchOperation::RetargetAssets(
 	FIKRetargetProcessor Processor;
 	FRetargetProfile RetargetProfile;
 	RetargetProfile.FillProfileWithAssetSettings(Context.IKRetargetAsset);
-	Processor.Initialize(Context.SourceMesh, Context.TargetMesh, Context.IKRetargetAsset, RetargetProfile);
+	Processor.Initialize(Context.SourceMesh, Context.TargetMesh, Context.IKRetargetAsset, RetargetProfile, Context.OverrideSetNames);
 	if (!Processor.IsInitialized())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Unable to initialize the IK Retargeter. Newly created animations were not retargeted!"));
@@ -483,7 +483,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 			OutProcessor.UpdateOpsFromAnimSequence(SourceSequence, TimeAtCurrentFrame);
 
 			// run the retargeter
-			const TArray<FTransform>& TargetComponentPose = OutProcessor.RunRetargeter(SourceComponentPose, SettingsProfile, DeltaTime);
+			const TArray<FTransform>& TargetComponentPose = OutProcessor.RunRetargeter(SourceComponentPose, SettingsProfile, Context.OverrideSetNames, DeltaTime);
 
 			// convert to a local-space pose
 			TArray<FTransform> TargetLocalPose = TargetComponentPose;
@@ -833,6 +833,7 @@ TArray<FAssetData> UIKRetargetBatchOperation::DuplicateAndRetarget(
 	USkeletalMesh* SourceMesh,
 	USkeletalMesh* TargetMesh,
 	UIKRetargeter* IKRetargetAsset,
+	const TArray<FName>& InOverrideSetNames,
 	const FString& Search,
 	const FString& Replace,
 	const FString& Prefix,
@@ -865,6 +866,7 @@ TArray<FAssetData> UIKRetargetBatchOperation::DuplicateAndRetarget(
 	Context.bUseSourcePath = bUseSourcePath;
 	Context.bIncludeReferencedAssets = bIncludeReferencedAssets;
 	Context.bOverwriteExistingFiles = bOverwriteExistingFiles;
+	Context.OverrideSetNames = InOverrideSetNames;
 
 	// actually run the batch operation
 	UIKRetargetBatchOperation* BatchOperation = NewObject<UIKRetargetBatchOperation>();

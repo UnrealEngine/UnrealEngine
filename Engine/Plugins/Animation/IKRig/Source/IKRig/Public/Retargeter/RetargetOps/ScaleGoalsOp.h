@@ -23,7 +23,7 @@ struct FIKRetargetScaleGoalsChainSettings
 	void SetName(const FName InName) { TargetChainName = InName; };
 
 	/** The name of the TARGET chain for these settings. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit, NotOverrideable))
 	FName TargetChainName;
 
 	/** Range 0 to infinity. Default 1. Scales the vertical component of the IK goal's position. */

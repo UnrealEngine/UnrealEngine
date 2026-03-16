@@ -15,7 +15,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetProfile)
 
-
 FRetargetOpProfile::FRetargetOpProfile(
 	const FName InOpName,
 	const UScriptStruct* InSettingsType,
@@ -32,27 +31,32 @@ void FRetargetOpProfile::CopyFromOtherOpProfile(const FRetargetOpProfile& OtherO
 
 bool FRetargetOpProfile::CopySettingsToOp(FInstancedStruct& InOutOpStruct, ECopyOpSettingsContext InApplyContext) const
 {
-	if (!SettingsToApply.IsValid())
+	FIKRetargetOpBase* Op = InOutOpStruct.GetMutablePtr<FIKRetargetOpBase>();
+	if (!ensure(Op))
 	{
-		return false; // no settings stored in the op profile
+		return false; // should never get here with an invalid op struct
+	}
+	FIKRetargetOpSettingsBase* OpSettings = Op->GetSettings();
+	if (!ensure(OpSettings))
+	{
+		return false; // no settings to modify
+	}
+	const UScriptStruct* OpSettingsType = Op->GetSettingsType();
+	if (!ensure(OpSettingsType))
+	{
+		return false; // unknown settings type
 	}
 	
-	FIKRetargetOpBase* Op = InOutOpStruct.GetMutablePtr<FIKRetargetOpBase>();
-	if (Op->GetSettingsType() != SettingsToApply.GetScriptStruct())
+	// apply wholesale op settings struct overrides
+	if (SettingsToApply.IsValid() && OpSettingsType == SettingsToApply.GetScriptStruct())
 	{
-		return false; // settings were wrong type
-	}
-
-	const FIKRetargetOpSettingsBase& OpSettingsFromProfile = SettingsToApply.Get<FIKRetargetOpSettingsBase>();
-	switch (InApplyContext)
-	{
+		const FIKRetargetOpSettingsBase& OpSettingsFromProfile = SettingsToApply.Get<FIKRetargetOpSettingsBase>();
+		switch (InApplyContext)
+		{
 		case ECopyOpSettingsContext::Runtime:
 			// apply the profile settings to an op in the stack through the CopySettingsAtRuntime interface
 			// this gives each op a chance to digest the new settings in a way that won't require reinitialization
-			if (FIKRetargetOpSettingsBase* OpSettings = Op->GetSettings())
-			{
-				OpSettings->CopySettingsAtRuntime(&OpSettingsFromProfile);
-			}
+			OpSettings->CopySettingsAtRuntime(&OpSettingsFromProfile);
 			break;
 		
 		case ECopyOpSettingsContext::PreInitialize:
@@ -63,8 +67,9 @@ bool FRetargetOpProfile::CopySettingsToOp(FInstancedStruct& InOutOpStruct, ECopy
 
 		default:
 			checkNoEntry();
+		}
 	}
-			
+	
 	return true;
 }
 
@@ -135,7 +140,7 @@ void FRetargetProfile::MergeWithOtherProfile(const FRetargetProfile& OtherProfil
 	{
 		if (FRetargetOpProfile* MatchingOpProfile = FindMatchingOpProfile(OtherOpProfile))
 		{
-			// found and op profile for the same op (same index and type) so overwrite it
+			// found an op profile for the same op (same index and type) so overwrite it
 			MatchingOpProfile->CopyFromOtherOpProfile(OtherOpProfile);
 		}
 		else
@@ -145,6 +150,78 @@ void FRetargetProfile::MergeWithOtherProfile(const FRetargetProfile& OtherProfil
 		}
 	}
 
+	MergeDeprecatedProperties(OtherProfile);
+}
+
+FRetargetOpProfile* FRetargetProfile::FindMatchingOpProfile(const FRetargetOpProfile& OtherOpProfile)
+{
+	for (FRetargetOpProfile& OpProfile : RetargetOpProfiles)
+	{
+		if (OpProfile.OpToApplySettingsTo == OtherOpProfile.OpToApplySettingsTo && OpProfile.StaticStruct() == OtherOpProfile.StaticStruct())
+		{
+			return &OpProfile;
+		}
+	}
+
+	return nullptr;
+}
+
+bool FRetargetProfile::ApplyOpProfilesToOpStruct(
+	FInstancedStruct& InOutOpStruct,
+	const ECopyOpSettingsContext InCopyContext) const
+{
+	const FIKRetargetOpBase* OpPtr = InOutOpStruct.GetPtr<FIKRetargetOpBase>();
+	if (!OpPtr)
+	{
+		return false;
+	}
+	const FName OpName = OpPtr->GetName();
+	
+	bool bOpSettingsApplied = true;
+	for (const FRetargetOpProfile& OpProfile : RetargetOpProfiles)
+	{
+		if (OpProfile.OpToApplySettingsTo == NAME_None || OpProfile.OpToApplySettingsTo == OpName)
+		{
+			bOpSettingsApplied &= OpProfile.CopySettingsToOp(InOutOpStruct, InCopyContext);
+		}
+	}
+	return bOpSettingsApplied;
+}
+
+FRetargetOpProfile* FRetargetProfile::GetOpProfileByName(const FName InOpName)
+{
+	for (FRetargetOpProfile& OpProfile : RetargetOpProfiles)
+	{
+		if (OpProfile.OpToApplySettingsTo == InOpName)
+		{
+			return &OpProfile;
+		}
+	}
+	return nullptr;
+}
+
+FRetargetProfile URetargetProfileLibrary::CopyRetargetProfileFromRetargetAsset(const UIKRetargeter* InRetargetAsset)
+{
+	FRetargetProfile RetargetProfile;
+	RetargetProfile.FillProfileWithAssetSettings(InRetargetAsset);
+	return MoveTemp(RetargetProfile);
+}
+
+UIKRetargetOpControllerBase* URetargetProfileLibrary::GetOpControllerFromRetargetProfile(
+	FRetargetProfile& InRetargetProfile,
+	const FName InRetargetOpName)
+{
+	FRetargetOpProfile* OpProfile = InRetargetProfile.GetOpProfileByName(InRetargetOpName);
+	if (!OpProfile)
+	{
+		return nullptr;
+	}
+	
+	return OpProfile->CreateControllerIfNeeded((UObject*)GetTransientPackage());
+}
+
+void FRetargetProfile::MergeDeprecatedProperties(const FRetargetProfile& OtherProfile)
+{
 	//
 	// BEGIN merge deprecated properties from other profile
 	//
@@ -292,65 +369,4 @@ void FRetargetProfile::MergeWithOtherProfile(const FRetargetProfile& OtherProfil
 	//
 	// END merge deprecated properties
 	//
-}
-
-FRetargetOpProfile* FRetargetProfile::FindMatchingOpProfile(const FRetargetOpProfile& OtherOpProfile)
-{
-	for (FRetargetOpProfile& OpProfile : RetargetOpProfiles)
-	{
-		if (OpProfile.OpToApplySettingsTo == OtherOpProfile.OpToApplySettingsTo && OpProfile.StaticStruct() == OtherOpProfile.StaticStruct())
-		{
-			return &OpProfile;
-		}
-	}
-
-	return nullptr;
-}
-
-bool FRetargetProfile::ApplyOpProfilesToOpStruct(
-	FInstancedStruct& InOutOpStruct,
-	const ECopyOpSettingsContext InCopyContext) const
-{
-	bool bOpSettingsApplied = true;
-	const FName OpName = InOutOpStruct.GetPtr<FIKRetargetOpBase>()->GetName();
-	for (const FRetargetOpProfile& OpProfile : RetargetOpProfiles)
-	{
-		if (OpProfile.OpToApplySettingsTo == NAME_None || OpProfile.OpToApplySettingsTo == OpName)
-		{
-			bOpSettingsApplied &= OpProfile.CopySettingsToOp(InOutOpStruct, InCopyContext);
-		}
-	}
-	return bOpSettingsApplied;
-}
-
-FRetargetOpProfile* FRetargetProfile::GetOpProfileByName(const FName InOpName)
-{
-	for (FRetargetOpProfile& OpProfile : RetargetOpProfiles)
-	{
-		if (OpProfile.OpToApplySettingsTo == InOpName)
-		{
-			return &OpProfile;
-		}
-	}
-	return nullptr;
-}
-
-FRetargetProfile URetargetProfileLibrary::CopyRetargetProfileFromRetargetAsset(const UIKRetargeter* InRetargetAsset)
-{
-	FRetargetProfile RetargetProfile;
-	RetargetProfile.FillProfileWithAssetSettings(InRetargetAsset);
-	return MoveTemp(RetargetProfile);
-}
-
-UIKRetargetOpControllerBase* URetargetProfileLibrary::GetOpControllerFromRetargetProfile(
-	FRetargetProfile& InRetargetProfile,
-	const FName InRetargetOpName)
-{
-	FRetargetOpProfile* OpProfile = InRetargetProfile.GetOpProfileByName(InRetargetOpName);
-	if (!OpProfile)
-	{
-		return nullptr;
-	}
-	
-	return OpProfile->CreateControllerIfNeeded((UObject*)GetTransientPackage());
 }
