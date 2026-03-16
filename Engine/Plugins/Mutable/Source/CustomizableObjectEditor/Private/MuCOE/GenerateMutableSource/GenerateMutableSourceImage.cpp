@@ -1377,7 +1377,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> GenerateMutable
 					*ReferenceTexture->GetName());
 				const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
 				GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
-				UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);
+				UE_LOGF(LogMutable, Log, "%ls", *ReplacedImageFormatMsg);
 			}
 			else if (BuildSettingsPerFormatPerLayer.Num() > 1)
 			{
@@ -1387,7 +1387,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> GenerateMutable
 					*ReferenceTexture->GetName());
 				const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
 				GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
-				UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);
+				UE_LOGF(LogMutable, Log, "%ls", *ReplacedImageFormatMsg);
 			}
 		}
 
@@ -1460,7 +1460,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> GenerateMutable
 					const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] the unsupported image format %d is used, RGBA_UByte will be used instead."), *GenerationContext.GetObjectName(), UnrealTargetPlatformFormat);
 					const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
 					GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
-					UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);
+					UE_LOGF(LogMutable, Log, "%ls", *ReplacedImageFormatMsg);
 					MutableFormat = UE::Mutable::Private::EImageFormat::RGBA_UByte;
 				}
 				if (MutableFormatIfAlpha == UE::Mutable::Private::EImageFormat::None)
@@ -1468,7 +1468,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> GenerateMutable
 					const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] the unsupported image format %d is used, RGBA_UByte will be used instead."), *GenerationContext.GetObjectName(), UnrealTargetPlatformFormatAlpha);
 					const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
 					GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
-					UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);
+					UE_LOGF(LogMutable, Log, "%ls", *ReplacedImageFormatMsg);
 					MutableFormatIfAlpha = UE::Mutable::Private::EImageFormat::RGBA_UByte;
 				}
 

@@ -1461,7 +1461,7 @@ void SMutableConstantsWidget::ContractExpandableAreas(const TSharedPtr<SExpandab
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
 	if(!InException)
 	{
-		UE_LOG(LogTemp,Warning,TEXT("No valid expandable area has been provided as exception : All expandable areas will therefore get contracted"));
+		UE_LOGF(LogTemp,Warning, "No valid expandable area has been provided as exception : All expandable areas will therefore get contracted");
 	}
 #endif
 	

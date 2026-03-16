@@ -224,7 +224,7 @@ void SMutableMeshViewer::SetMesh(const UE::Mutable::Private::TManagedPtr<const U
 
 			FString DebugLog;
 			MutableMesh->Log(DebugLog, 8);
-			UE_LOG(LogMutable, Warning, TEXT("[%s]"), *DebugLog);
+			UE_LOGF(LogMutable, Warning, "[%ls]", *DebugLog);
 		}
 
 		MeshViewport->SetMesh(MutableMesh);

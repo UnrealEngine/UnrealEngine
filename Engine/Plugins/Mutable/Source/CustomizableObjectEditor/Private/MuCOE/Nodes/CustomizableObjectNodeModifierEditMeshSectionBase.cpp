@@ -42,7 +42,7 @@ void UCustomizableObjectNodeModifierEditMeshSectionBase::BackwardsCompatibleFixu
 			{
 				// Conversion failed?
 				ensure(false);
-				UE_LOG(LogMutable, Warning, TEXT("[%s] UCustomizableObjectNodeModifierEditMeshSectionBase version upgrade failed."), *GetOutermost()->GetName());
+				UE_LOGF(LogMutable, Warning, "[%ls] UCustomizableObjectNodeModifierEditMeshSectionBase version upgrade failed.", *GetOutermost()->GetName());
 			}
 
 			// If the tag was added to another CO, keep track of the addition to be able to repeat it in case
@@ -59,7 +59,7 @@ void UCustomizableObjectNodeModifierEditMeshSectionBase::BackwardsCompatibleFixu
 		}
 		else
 		{
-			UE_LOG(LogMutable, Log, TEXT("[%s] UCustomizableObjectNodeModifierEditMeshSectionBase has no parent. It will not be upgraded."), *GetOutermost()->GetName());
+			UE_LOGF(LogMutable, Log, "[%ls] UCustomizableObjectNodeModifierEditMeshSectionBase has no parent. It will not be upgraded.", *GetOutermost()->GetName());
 		}
 	}
 }

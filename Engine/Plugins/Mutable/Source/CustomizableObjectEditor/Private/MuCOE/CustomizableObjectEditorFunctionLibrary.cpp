@@ -25,7 +25,7 @@ ECustomizableObjectCompilationState UCustomizableObjectEditorFunctionLibrary::Co
 {
 	if (!CustomizableObject)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Compilation Failed: Trying to compile a null CO!"));
+		UE_LOGF(LogMutable, Warning, "Compilation Failed: Trying to compile a null CO!");
 		return ECustomizableObjectCompilationState::Failed;
 	}
 
@@ -55,7 +55,7 @@ ECustomizableObjectCompilationState UCustomizableObjectEditorFunctionLibrary::Co
 
 	if (!CustomizableObject->IsCompiled())
 	{
-		UE_LOG(LogMutable, Warning, TEXT("CO not marked as compiled"));
+		UE_LOGF(LogMutable, Warning, "CO not marked as compiled");
 	}
 
 	return bCompilationSuccess ? ECustomizableObjectCompilationState::Completed : ECustomizableObjectCompilationState::Failed;
@@ -67,7 +67,7 @@ UCustomizableObject* UCustomizableObjectEditorFunctionLibrary::NewCustomizableOb
 	const FString PackageName = Parameters.PackagePath + "/" + Parameters.AssetName;
 	if (FindPackage(nullptr, *PackageName))
 	{
-		UE_LOG(LogMutable, Error, TEXT("Package [%s] already exists."), *PackageName);
+		UE_LOGF(LogMutable, Error, "Package [%ls] already exists.", *PackageName);
 		return nullptr;
 	}
 
@@ -79,20 +79,20 @@ UCustomizableObject* UCustomizableObjectEditorFunctionLibrary::NewCustomizableOb
 
 	if (OutPackageName != PackageName)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Invalid package name [%s]. Possible valid package name: [%s]"), *PackageName, *OutPackageName);
+		UE_LOGF(LogMutable, Error, "Invalid package name [%ls]. Possible valid package name: [%ls]", *PackageName, *OutPackageName);
 		return nullptr;
 	}
 	
 	if (OutAssetName != Parameters.AssetName)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Invalid asset name [%s]. Possible valid asset name: [%s]"), *Parameters.AssetName, *OutAssetName);
+		UE_LOGF(LogMutable, Error, "Invalid asset name [%ls]. Possible valid asset name: [%ls]", *Parameters.AssetName, *OutAssetName);
 		return nullptr;
 	}
 		
 	UPackage* Package = CreatePackage(*PackageName);
 	if (!Package)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Could not create package [%s]."), *PackageName);
+		UE_LOGF(LogMutable, Error, "Could not create package [%ls].", *PackageName);
 		return nullptr;
 	}
 	
@@ -103,7 +103,7 @@ UCustomizableObject* UCustomizableObjectEditorFunctionLibrary::NewCustomizableOb
 	UObject* Object = AssetToolsModule.Get().CreateAsset(Parameters.AssetName, PackagePath, UCustomizableObject::StaticClass(), Factory);
 	if (!Object)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Could not create Asset [%s]."), *Parameters.AssetName);
+		UE_LOGF(LogMutable, Error, "Could not create Asset [%ls].", *Parameters.AssetName);
 		return nullptr;
 	}
 

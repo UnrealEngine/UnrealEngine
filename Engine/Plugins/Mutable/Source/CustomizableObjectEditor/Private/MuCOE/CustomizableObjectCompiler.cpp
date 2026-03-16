@@ -151,7 +151,7 @@ int32 FCustomizableObjectCompiler::GetNumCompileRequests() const
 void FCustomizableObjectCompiler::PreloadReferencerAssets()
 {
 	TRACE_BEGIN_REGION(UE_MUTABLE_PRELOAD_REGION);
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Preload asynchronously assets start."), FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Preload asynchronously assets start.", FPlatformTime::Seconds());
 
 	TArray<FAssetData> ReferencingAssets;
 	GetReferencingPackages(*CurrentObject, ReferencingAssets);
@@ -212,7 +212,7 @@ void FCustomizableObjectCompiler::PreloadingReferencerAssetsCallback(bool bAsync
 		AsynchronousStreamableHandlePtr = nullptr;
 	}
 
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Preload asynchronously assets end."), FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Preload asynchronously assets end.", FPlatformTime::Seconds());
 	TRACE_END_REGION(UE_MUTABLE_PRELOAD_REGION);
 
 	CompileInternal(bAsync);
@@ -235,7 +235,7 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	UCustomizableObject* Object = InCompileRequest->GetCustomizableObject();
 	if (!Object)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Failed to compile Customizable Object. Object is missing."));
+		UE_LOGF(LogMutable, Warning, "Failed to compile Customizable Object. Object is missing.");
 		
 		FCompileCallbackParams Params;
 		Params.bRequestFailed = true;
@@ -351,7 +351,7 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	if (!System->LockObject(CurrentObject))
 	{
 		FString Message = FString::Printf(TEXT("Customizable Object %s is already being compiled or updated. Please wait a few seconds and try again."), *CurrentObject->GetName());
-		UE_LOG(LogMutable, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogMutable, Warning, "%ls", *Message);
 		
 		FNotificationInfo Info(LOCTEXT("CustomizableObjectBeingCompilerOrUpdated", "Customizable Object compile and/or update still in process. Please wait a few seconds and try again."));
 		Info.bFireAndForget = true;
@@ -393,18 +393,18 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 
 		if (IsRunningCommandlet())
 		{
-			UE_LOG(LogMutable, Display, TEXT("%s"), *MutableCompilationStartMessage);
+			UE_LOGF(LogMutable, Display, "%ls", *MutableCompilationStartMessage);
 		}
 		else
 		{
 			const int32 MaxOptimizationLevelValue = ConvertOptimizationLevel(ECustomizableObjectOptimizationLevel::Maximum);
 			if (CurrentOptions.OptimizationLevel == MaxOptimizationLevelValue)
 			{
-				UE_LOG(LogMutable, Display, TEXT("%s The Compilation will take more time to run due to the chosen optimization level."), *MutableCompilationStartMessage);
+				UE_LOGF(LogMutable, Display, "%ls The Compilation will take more time to run due to the chosen optimization level.", *MutableCompilationStartMessage);
 			}
 			else
 			{
-				UE_LOG(LogMutable, Display, TEXT("%s"), *MutableCompilationStartMessage);
+				UE_LOGF(LogMutable, Display, "%ls", *MutableCompilationStartMessage);
 			}
 		}
 		
@@ -412,7 +412,7 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 
 	if (CurrentOptions.bForceLargeLODBias)
 	{
-		UE_LOG(LogMutable, Display, TEXT("Compiling Customizable Object with %d LODBias."), CurrentOptions.DebugBias);
+		UE_LOGF(LogMutable, Display, "Compiling Customizable Object with %d LODBias.", CurrentOptions.DebugBias);
 	}
 
 	// Create and update compilation progress notification
@@ -464,7 +464,7 @@ void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompil
 			// Wait for the search to be completed if this new compilation is SYNC
 			if (AssetRegistry.IsGathering() && !CompileRequest->bAsync)
 			{
-				UE_LOG(LogMutable, Log, TEXT("Waiting for the AR scan to be completed before enqueueing the compilation of the %s CO."), *CustomizableObject->GetName());
+				UE_LOGF(LogMutable, Log, "Waiting for the AR scan to be completed before enqueueing the compilation of the %ls CO.", *CustomizableObject->GetName());
 				AssetRegistry.WaitForCompletion();
 			}
 		}
@@ -474,7 +474,7 @@ void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompil
 			// In that case, force the search to be synchronous to ensure the compilation can proceed.
 			const bool bShouldSearchAssetsSync = (IsRunningCommandlet() && !IsRunningCookCommandlet()) ? true : !CompileRequest->bAsync;
 			
-			UE_LOG(LogMutable, Display, TEXT("Performing full %s Asset Registry search as required by the CO compilation process."), bShouldSearchAssetsSync ? *FString(TEXT("SYNC")) : *FString(TEXT("ASYNC")));
+			UE_LOGF(LogMutable, Display, "Performing full %s Asset Registry search as required by the CO compilation process.", "ASYNC");
 			
 			// Scan for all the assets async/sync based on the compilation options as the AR has not yet been scanned
 			AssetRegistry.SearchAllAssets(bShouldSearchAssetsSync);
@@ -591,7 +591,7 @@ void ProcessChildObjectsRecursively(const UCustomizableObject* ParentObject, FMu
 		{
 			if (!GenerationContext.RootVersionBridge)
 			{
-				UE_LOG(LogMutable, Warning, TEXT("The child Customizable Object [%s] defines its VersionStruct Property but its root CustomizableObject doesn't define the VersionBridge property. There's no way to verify the VersionStruct has to be included in this compilation, so the child CustomizableObject will be omitted."), 
+				UE_LOGF(LogMutable, Warning, "The child Customizable Object [%ls] defines its VersionStruct Property but its root CustomizableObject doesn't define the VersionBridge property. There's no way to verify the VersionStruct has to be included in this compilation, so the child CustomizableObject will be omitted.", 
 					*ChildObject->GetName());
 				continue;
 			}
@@ -648,7 +648,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableRoot(
 
 		if (IsRunningCookCommandlet() || IsRunningCookOnTheFly())
 		{
-			UE_LOG(LogMutable, Warning, TEXT("Compilation failed! Missing EDITORONLY data for Customizable Object [%s]. The object might have been loaded outside the Cooking context."), *Object->GetName());
+			UE_LOGF(LogMutable, Warning, "Compilation failed! Missing EDITORONLY data for Customizable Object [%ls]. The object might have been loaded outside the Cooking context.", *Object->GetName());
 		}
 
 		return nullptr;
@@ -691,12 +691,12 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableRoot(
 		// We cannot load while saving. This should only happen in cooking and all assets should have been preloaded.
 		if (!UE::IsSavingPackage())
 		{
-			UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Begin search for children."), FPlatformTime::Seconds());
+			UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Begin search for children.", FPlatformTime::Seconds());
 
 			// The object doesn't reference a root object but is a root object, look for all the objects that reference it and get their root nodes
 			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 			ProcessChildObjectsRecursively(RootObject, GenerationContext);
-			UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] End search for children."), FPlatformTime::Seconds());
+			UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] End search for children.", FPlatformTime::Seconds());
 		}
 	}
 	else
@@ -776,9 +776,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableRoot(
 	GenerationContext.bPartialCompilation = LocalRootNodeObject->ParentObject != nullptr;
 
 	// Generate the object expression
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] GenerateMutableSource start."), FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] GenerateMutableSource start.", FPlatformTime::Seconds());
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> MutableRoot = GenerateMutableSource(RootNodeObject->OutputPin(), GenerationContext);
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] GenerateMutableSource end."), FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] GenerateMutableSource end.", FPlatformTime::Seconds());
 
 	// Generate ReferenceSkeletalMeshes data;
 	PopulateReferenceSkeletalMeshesData(GenerationContext);
@@ -899,7 +899,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectCompiler::CompileInternal)
 	
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] FCustomizableObjectCompiler::Compile start."), FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] FCustomizableObjectCompiler::Compile start.", FPlatformTime::Seconds());
 	
 	// This is redundant but necessary to keep static analysis happy.
 	if (!CurrentObject)
@@ -1141,7 +1141,7 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 			CurrentObject->GetPrivate()->PostCompile();
 		}
 
-		UE_LOG(LogMutable, Display, TEXT("Finished compiling Customizable Object %s. Compilation took %5.3f seconds to complete."),
+		UE_LOGF(LogMutable, Display, "Finished compiling Customizable Object %ls. Compilation took %5.3f seconds to complete.",
 			*CurrentObject->GetName(), FPlatformTime::Seconds() - CompilationStartTime);
 	}
 
@@ -1205,8 +1205,8 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 	PlatformData.Reset();
 	
 
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Completed compile request."), FPlatformTime::Seconds());
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: -----------------------------------------------------------"));
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Completed compile request.", FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: -----------------------------------------------------------");
 }
 
 
@@ -1545,10 +1545,10 @@ void FCustomizableObjectCompiler::FinishLoadingStreamableDataFromDDC()
 			CachedPlatformData = MoveTemp(*PlatformData.Get());
 		}
 
-		UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Finishing Compilation task for CO [%s]."), FPlatformTime::Seconds(), *CurrentObject->GetName());
+		UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Finishing Compilation task for CO [%ls].", FPlatformTime::Seconds(), *CurrentObject->GetName());
 		TRACE_END_REGION(UE_MUTABLE_COMPILE_REGION);
 
-		UE_LOG(LogMutable, Display, TEXT("Compiled data loaded from DDC"));
+		UE_LOGF(LogMutable, Display, "Compiled data loaded from DDC");
 		CompleteRequest(ECompilationStatePrivate::Completed, ECompilationResultPrivate::Success);
 	}
 	else
@@ -1564,7 +1564,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> FCustomizableObjectCompile
 	TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& OutRuntimeReferencedMeshes,
 	TArray<FMutableSourceMeshData>& OutCompilerReferencedMeshes)
 {
-	UE_LOG(LogMutable, Log, TEXT("Started Customizable Object Export %s."), *Object->GetName());
+	UE_LOGF(LogMutable, Log, "Started Customizable Object Export %ls.", *Object->GetName());
 
 	FCompilationOptions CompilerOptions = InCompilerOptions;
 	CompilerOptions.bRealTimeMorphTargetsEnabled = Object->GetPrivate()->IsRealTimeMorphTargetsEnabled();
@@ -1674,7 +1674,7 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 	CompileThread.Reset();
 	CompileTask.Reset();
 
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Finishing Compilation task for CO [%s]."), FPlatformTime::Seconds(), *CurrentObject->GetName());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Finishing Compilation task for CO [%ls].", FPlatformTime::Seconds(), *CurrentObject->GetName());
 	TRACE_END_REGION(UE_MUTABLE_COMPILE_REGION);
 
 	// Create SaveDD task
@@ -1707,7 +1707,7 @@ void FCustomizableObjectCompiler::FinishSavingDerivedDataTask()
 	SaveDDThread.Reset();
 	SaveDDTask.Reset();
 
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Finished Saving Derived Data task for CO [%s]."), FPlatformTime::Seconds(), *CurrentObject->GetName());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Finished Saving Derived Data task for CO [%ls].", FPlatformTime::Seconds(), *CurrentObject->GetName());
 
 	TRACE_END_REGION(UE_MUTABLE_SAVEDD_REGION);
 }
@@ -1734,7 +1734,7 @@ void FCustomizableObjectCompiler::ForceFinishCompilation()
 		CompileThread.Reset();
 		CompileTask.Reset();
 
-		UE_LOG(LogMutable, Verbose, TEXT("Force Finish Compilation task for Object."));
+		UE_LOGF(LogMutable, Verbose, "Force Finish Compilation task for Object.");
 		TRACE_END_REGION(UE_MUTABLE_COMPILE_REGION);
 	}
 
@@ -1746,7 +1746,7 @@ void FCustomizableObjectCompiler::ForceFinishCompilation()
 		SaveDDThread.Reset();
 		SaveDDTask.Reset();
 
-		UE_LOG(LogMutable, Verbose, TEXT("Forced Finish Saving Derived Data task."));
+		UE_LOGF(LogMutable, Verbose, "Forced Finish Saving Derived Data task.");
 		TRACE_END_REGION(UE_MUTABLE_SAVEDD_REGION);
 	}
 

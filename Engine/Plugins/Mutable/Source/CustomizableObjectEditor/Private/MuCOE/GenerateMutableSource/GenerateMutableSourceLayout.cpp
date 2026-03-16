@@ -92,7 +92,7 @@ UE::Mutable::Private::FSourceLayoutBlock ToMutable(const FCustomizableObjectLayo
 		if (Error != EUnrealToMutableConversionError::Success)
 		{
 			// This should never happen, so details are not necessary.
-			UE_LOG(LogMutable, Warning, TEXT("Failed to convert layout block mask texture."));
+			UE_LOGF(LogMutable, Warning, "Failed to convert layout block mask texture.");
 		}
 		else
 		{

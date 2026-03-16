@@ -981,7 +981,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	
 	else
 	{
-		UE_LOG(LogMutable,Error,TEXT("The node of type %d has not been implemented, so its children won't be added to the tree."), int32(ParentNodeType->Type));
+		UE_LOGF(LogMutable,Error, "The node of type %d has not been implemented, so its children won't be added to the tree.", int32(ParentNodeType->Type));
 
 		// Add a placeholder to the tree
 		const FString Prefix =  FString::Printf(TEXT("[%d] NODE TYPE NOT IMPLEMENTED"), int32(ParentNodeType->Type));

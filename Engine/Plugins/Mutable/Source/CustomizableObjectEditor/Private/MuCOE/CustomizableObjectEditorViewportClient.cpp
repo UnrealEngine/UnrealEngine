@@ -1624,7 +1624,7 @@ void FCustomizableObjectEditorViewportClient::BakeInstance()
 	UCustomizableObjectInstance* Instance = CustomizableObjectEditorPtr.Pin()->GetPreviewInstance();
 	if (!Instance)
 	{
-		UE_LOG(LogMutable, Error, TEXT("No Mutable Customizable Object instance was found in the current editor."));
+		UE_LOGF(LogMutable, Error, "No Mutable Customizable Object instance was found in the current editor.");
 		return;
 	}
 	
@@ -1632,7 +1632,7 @@ void FCustomizableObjectEditorViewportClient::BakeInstance()
 	TObjectPtr<UCustomizableObject> InstanceToBakeCO = Instance->GetCustomizableObject();
 	if (!InstanceToBakeCO)
 	{
-		UE_LOG(LogMutable, Error, TEXT("The Customizable Object instance provided for the baking does not have a Customizable Object set."));
+		UE_LOGF(LogMutable, Error, "The Customizable Object instance provided for the baking does not have a Customizable Object set.");
 		return;
 	}
 
@@ -1653,7 +1653,7 @@ void FCustomizableObjectEditorViewportClient::OnCOForBakingCompilationEnd(const 
 {
 	if (InCompileCallbackParams.bRequestFailed || InCompileCallbackParams.bErrors)
 	{
-		UE_LOG(LogMutable, Warning ,TEXT("The Customizable Object failed the compilation. Skipping instance baking"));
+		UE_LOGF(LogMutable, Warning , "The Customizable Object failed the compilation. Skipping instance baking");
 		return;
 	}
 	
@@ -1672,7 +1672,7 @@ void FCustomizableObjectEditorViewportClient::OnInstanceForBakingUpdate(const FU
 	// Early exit if update result is not success
 	if (!UCustomizableObjectSystem::IsUpdateResultValid(Result.UpdateResult))
 	{
-		UE_LOG(LogMutable, Warning ,TEXT("Instance finished update with an error state : %s. Skipping instance baking"), *UEnum::GetValueAsString(Result.UpdateResult));
+		UE_LOGF(LogMutable, Warning , "Instance finished update with an error state : %ls. Skipping instance baking", *UEnum::GetValueAsString(Result.UpdateResult));
 		BakeTempInstance = nullptr;
 		return;
 	}

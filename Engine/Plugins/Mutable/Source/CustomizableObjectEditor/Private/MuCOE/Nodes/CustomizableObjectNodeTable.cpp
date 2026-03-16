@@ -276,7 +276,7 @@ void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableOb
 				}
 				else
 				{
-					UE_LOG(LogTemp, Warning, TEXT("BackwardCompatibleFixUp Problem: Property doesn't exist"));
+					UE_LOGF(LogTemp, Warning, "BackwardCompatibleFixUp Problem: Property doesn't exist");
 				}
 			}
 		}

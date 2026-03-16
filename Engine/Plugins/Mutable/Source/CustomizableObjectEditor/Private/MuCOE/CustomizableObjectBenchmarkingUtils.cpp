@@ -22,12 +22,12 @@ bool CustomizableObjectBenchmarkingUtils::GenerateDeterministicSetOfInstances(UC
 	const uint32 StateCount = TargetCustomizableObject.GetStateCount();
 	check(StateCount >= 1);
 
-	UE_LOG(LogMutable, Display, TEXT("Requested Instances Count : %i"), InstancesPerState);
-	UE_LOG(LogMutable, Display, TEXT("State Count = %i"), StateCount);
+	UE_LOGF(LogMutable, Display, "Requested Instances Count : %i", InstancesPerState);
+	UE_LOGF(LogMutable, Display, "State Count = %i", StateCount);
 	
 	// Compute actual total amount of instances to generate
 	const uint32 TotalInstancesToTestCount = InstancesPerState * StateCount;
-	UE_LOG(LogMutable,Display,TEXT("Generating %i instances (states * requested instances)..."), TotalInstancesToTestCount);
+	UE_LOGF(LogMutable,Display, "Generating %i instances (states * requested instances)...", TotalInstancesToTestCount);
 	
 	// Create randomization stream for the parameters of the instance
 	FRandomStream RandomizationStream = FRandomStream(0);
@@ -50,7 +50,7 @@ bool CustomizableObjectBenchmarkingUtils::GenerateDeterministicSetOfInstances(UC
 		}
 		else
 		{
-			UE_LOG(LogMutable,Error,TEXT("Failed to generate COI for the %s CO."),*TargetCustomizableObject.GetName());
+			UE_LOGF(LogMutable,Error, "Failed to generate COI for the %ls CO.",*TargetCustomizableObject.GetName());
 			return false;
 		}
 	}

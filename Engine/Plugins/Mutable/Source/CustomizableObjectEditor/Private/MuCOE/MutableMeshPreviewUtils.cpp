@@ -209,7 +209,7 @@ namespace MutableMeshPreviewUtils
 			{
 				if (bLogFindingsToConsole)
 				{
-					UE_LOG(LogMutable, Warning, TEXT("\tVertex Positions Buffer not found."));
+					UE_LOGF(LogMutable, Warning, "\tVertex Positions Buffer not found.");
 				}
 
 				bCanBeConverted = false;
@@ -233,7 +233,7 @@ namespace MutableMeshPreviewUtils
 			{
 				if (bLogFindingsToConsole)
 				{
-					UE_LOG(LogMutable, Warning, TEXT("\tSkinning Buffer not found."));
+					UE_LOGF(LogMutable, Warning, "\tSkinning Buffer not found.");
 				}
 
 				bCanBeConverted = false;
@@ -245,7 +245,7 @@ namespace MutableMeshPreviewUtils
 			{
 				if (bLogFindingsToConsole)
 				{
-					UE_LOG(LogMutable, Warning, TEXT("\tTangents Buffer not found."));
+					UE_LOGF(LogMutable, Warning, "\tTangents Buffer not found.");
 				}
 
 				bCanBeConverted = false;
@@ -269,7 +269,7 @@ namespace MutableMeshPreviewUtils
 			{
 				if (bLogFindingsToConsole)
 				{
-					UE_LOG(LogMutable, Warning, TEXT("\tTexCords Buffer not found."));
+					UE_LOGF(LogMutable, Warning, "\tTexCords Buffer not found.");
 				}
 
 				bCanBeConverted = false;
@@ -487,11 +487,11 @@ namespace MutableMeshPreviewUtils
 				if (!AreVertexBuffersCorrectlyLocated(InMutableMesh,true))
 				{
 					// The formatting operation failed, do not proceed
-					UE_LOG(LogMutable,Error,TEXT("Restructuring of mutable mesh buffers failed: Aborting Skeletal Mesh generation. "));
+					UE_LOGF(LogMutable,Error, "Restructuring of mutable mesh buffers failed: Aborting Skeletal Mesh generation. ");
 					return nullptr;
 				}
 				
-				UE_LOG(LogMutable, Verbose, TEXT("Buffers Restructuring was succesfull."));
+				UE_LOGF(LogMutable, Verbose, "Buffers Restructuring was succesfull.");
 			}
 
 			// We should now have a mutable mesh following a buffer structure where the required buffers are there to be

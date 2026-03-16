@@ -75,7 +75,7 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> FCustomizableObj
 	{
 		// This could happen in the editor, because some source textures may have changed while there was a background compilation.
 		// We just show a warning and move on. This cannot happen during cooks, so it is fine.
-		UE_LOG(LogMutable, Warning, TEXT("Failed to load some source texture data for texture ID [%d]. Some textures may be corrupted."), ID);
+		UE_LOGF(LogMutable, Warning, "Failed to load some source texture data for texture ID [%d]. Some textures may be corrupted.", ID);
 	}
 
 	return Image;
@@ -86,7 +86,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 {
 	TRACE_BEGIN_REGION(UE_MUTABLE_CORE_REGION);
 
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] FCustomizableObjectCompileRunnable::Run start."), FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] FCustomizableObjectCompileRunnable::Run start.", FPlatformTime::Seconds());
 
 	uint32 Result = 1;
 	ErrorMsg = FString();
@@ -96,7 +96,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 
 	if (Options.OptimizationLevel > UE_MUTABLE_MAX_OPTIMIZATION)
 	{
-		UE_LOG(LogMutable, Log, TEXT("Mutable compile optimization level out of range. Clamping to maximum."));
+		UE_LOGF(LogMutable, Log, "Mutable compile optimization level out of range. Clamping to maximum.");
 		Options.OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION;
 	}
 
@@ -334,7 +334,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::Compiler> Compiler = new UE::Mutable::Private::Compiler(CompilerOptions, WaitCallback);
 
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] FCustomizableObjectCompileRunnable Compile start."), FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] FCustomizableObjectCompileRunnable Compile start.", FPlatformTime::Seconds());
 	Model = Compiler->Compile(MutableRoot, ExternalOperations);
 
 	// Dump all the log messages from the compiler
@@ -382,7 +382,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 
 	bThreadCompleted = true;
 
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] FCustomizableObjectCompileRunnable::Run end."), FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] FCustomizableObjectCompileRunnable::Run end.", FPlatformTime::Seconds());
 
 	TRACE_END_REGION(UE_MUTABLE_CORE_REGION);
 
@@ -684,7 +684,7 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataToDisk()
 		if (FileManager.FileExists(*FilePath)
 			&& !FileManager.Delete(*FilePath, true, false, true))
 		{
-			UE_LOG(LogMutable, Error, TEXT("Failed to delete file for data type [%d]."), DataType);
+			UE_LOGF(LogMutable, Error, "Failed to delete file for data type [%d].", DataType);
 			bSuccess = false;
 			break;
 		}
@@ -737,7 +737,7 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataToDisk()
 
 				if (!MemoryWriter->Close())
 				{
-					UE_LOG(LogMutable, Error, TEXT("Failed to write file to disk. File [%s]."), *MemoryWriter->GetArchiveName());
+					UE_LOGF(LogMutable, Error, "Failed to write file to disk. File [%ls].", *MemoryWriter->GetArchiveName());
 					bSuccess = false;
 					break;
 				}

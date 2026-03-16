@@ -520,7 +520,7 @@ FReply SCustomizableObjectEditorPerformanceAnalyzer::OnInstanceUpdateButtonClick
 		
 	if (!CustomizableObjectBenchmarkingUtils::GenerateDeterministicSetOfInstances(*CustomizableObject ,InstancesToGeneratePerState,InstancesToUpdate,TotalScheduledUpdates))
 	{
-		UE_LOG(LogMutable,Error, TEXT("Mutable Customizable Object Instance generation failed. Aborting perf test."))
+		UE_LOGF(LogMutable,Error, "Mutable Customizable Object Instance generation failed. Aborting perf test.")
 		return FReply::Handled();
 	}
 	check (!InstancesToUpdate.IsEmpty())

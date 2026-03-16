@@ -162,7 +162,7 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* Source
 	int32 MipCount = SourceTexture->GetPlatformData()->Mips.Num();
 	if (!MipCount)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Bake Instances: Empty texture found [%s]."), *SourceTexture->GetName());
+		UE_LOGF(LogMutable, Warning, "Bake Instances: Empty texture found [%ls].", *SourceTexture->GetName());
 		
 		DupTex->PostEditChange();
 		return DupTex;

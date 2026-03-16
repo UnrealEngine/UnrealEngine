@@ -173,7 +173,7 @@ void UCONodeModifierEditSkeletalMeshSection::BackwardsCompatibleFixup(int32 Cust
 
 		if (!Layouts.IsValidIndex(ParentLayoutIndex))
 		{
-			UE_LOG(LogMutable, Warning, TEXT("[%s] UCONodeModifierEditSkeletalMeshSection refers to an invalid texture layout index %d. Parent node has %d layouts."), 
+			UE_LOGF(LogMutable, Warning, "[%ls] UCONodeModifierEditSkeletalMeshSection refers to an invalid texture layout index %d. Parent node has %d layouts.", 
 				*GetOutermost()->GetName(), ParentLayoutIndex, Layouts.Num());
 		}
 		else
@@ -194,13 +194,13 @@ void UCONodeModifierEditSkeletalMeshSection::BackwardsCompatibleFixup(int32 Cust
 						}
 						else
 						{
-							UE_LOG(LogMutable, Warning, TEXT("[%s] UCONodeModifierEditSkeletalMeshSection refers to an valid layout block %d but that block doesn't have an id."),
+							UE_LOGF(LogMutable, Warning, "[%ls] UCONodeModifierEditSkeletalMeshSection refers to an valid layout block %d but that block doesn't have an id.",
 								*GetOutermost()->GetName(), BlockIndex );
 						}
 					}
 					else
 					{
-						UE_LOG(LogMutable, Warning, TEXT("[%s] UCONodeModifierEditSkeletalMeshSection refers to an invalid layout block index %d. Parent node has %d blocks."),
+						UE_LOGF(LogMutable, Warning, "[%ls] UCONodeModifierEditSkeletalMeshSection refers to an invalid layout block index %d. Parent node has %d blocks.",
 							*GetOutermost()->GetName(), BlockIndex, ParentLayout->Blocks.Num());
 					}
 				}
@@ -221,7 +221,7 @@ void UCONodeModifierEditSkeletalMeshSection::BackwardsCompatibleFixup(int32 Cust
 
 		if (!ParentLayouts.IsValidIndex(ParentLayoutIndex))
 		{
-			UE_LOG(LogMutable, Warning, TEXT("[%s] UCONodeModifierEditSkeletalMeshSection refers to an invalid texture layout index %d. Parent node has %d layouts."),
+			UE_LOGF(LogMutable, Warning, "[%ls] UCONodeModifierEditSkeletalMeshSection refers to an invalid texture layout index %d. Parent node has %d layouts.",
 				*GetOutermost()->GetName(), ParentLayoutIndex, ParentLayouts.Num());
 		}
 		else
@@ -241,7 +241,7 @@ void UCONodeModifierEditSkeletalMeshSection::BackwardsCompatibleFixup(int32 Cust
 						if (ExistingBlock.Id == BlockId)
 						{
 							bSkipBlock = true;
-							UE_LOG(LogMutable, Log, TEXT("[%s] UCONodeModifierEditSkeletalMeshSection has a duplicated layout block id. One has been ignored during version upgrade."), *GetOutermost()->GetName());
+							UE_LOGF(LogMutable, Log, "[%ls] UCONodeModifierEditSkeletalMeshSection has a duplicated layout block id. One has been ignored during version upgrade.", *GetOutermost()->GetName());
 							break;
 						}
 					}
@@ -273,7 +273,7 @@ void UCONodeModifierEditSkeletalMeshSection::BackwardsCompatibleFixup(int32 Cust
 
 					if (!bFoundInParent)
 					{
-						UE_LOG(LogMutable, Warning, TEXT("[%s] UCONodeModifierEditSkeletalMeshSection refers to and invalid layout block. It has been ignored during version upgrade."), *GetOutermost()->GetName());
+						UE_LOGF(LogMutable, Warning, "[%ls] UCONodeModifierEditSkeletalMeshSection refers to and invalid layout block. It has been ignored during version upgrade.", *GetOutermost()->GetName());
 					}
 				}
 			}
@@ -350,7 +350,7 @@ void UCONodeModifierEditSkeletalMeshSection::BackwardsCompatibleFixup(int32 Cust
 		{
 			// Conversion failed?
 			ensure(false);
-			UE_LOG(LogMutable, Warning, TEXT("[%s] UCONodeModifierExtendSkeletalMeshSection version upgrade failed."), *GetOutermost()->GetName());
+			UE_LOGF(LogMutable, Warning, "[%ls] UCONodeModifierExtendSkeletalMeshSection version upgrade failed.", *GetOutermost()->GetName());
 		}
 
 		ReconstructNode();

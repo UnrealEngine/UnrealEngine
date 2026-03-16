@@ -1373,7 +1373,7 @@ void UEdGraphSchema_CustomizableObject::DroppedAssetsOnGraph(const TArray<FAsset
 		// Error : a switch entry is missing for a ESpawnableObjectType value
 		default:
 			{
-				UE_LOG(LogTemp,Error,TEXT("Unable to create new mutable node for target asset : Invalid ESpawnableObjectType value. "));
+				UE_LOGF(LogTemp,Error, "Unable to create new mutable node for target asset : Invalid ESpawnableObjectType value. ");
 				checkNoEntry();
 				break;
 			}
@@ -1393,7 +1393,7 @@ void UEdGraphSchema_CustomizableObject::DroppedAssetsOnGraph(const TArray<FAsset
 		}
 		else
 		{
-			UE_LOG(LogTemp,Error,TEXT("Unable to add null node to graph. "))
+			UE_LOGF(LogTemp,Error, "Unable to add null node to graph. ")
 		}
 	}
 }

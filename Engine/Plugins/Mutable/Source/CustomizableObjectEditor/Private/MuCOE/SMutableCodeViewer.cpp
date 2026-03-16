@@ -825,7 +825,7 @@ void SMutableCodeViewer::CacheOperationsMatchingStringPattern()
 	
 	if (!SearchString.IsEmpty())
 	{
-		UE_LOG(LogMutable,Display,TEXT("Starting string search with target string ""\"%s""\" "),*SearchString);
+		UE_LOGF(LogMutable,Display, "Starting string search with target string ""\"%ls""\" ",*SearchString);
 	
 		// Object containing all data required by the search operation to be able to be called recursively
 		FElementsSearchCache SearchPayload;
@@ -840,7 +840,7 @@ void SMutableCodeViewer::CacheOperationsMatchingStringPattern()
 		NameBasedNavigationElements = MoveTemp(SearchPayload.FoundElements);
 		SortElementsByTreeIndex(NameBasedNavigationElements);
 		
-		UE_LOG(LogMutable, Display, TEXT("Operations found with matching pattern ""\"%s""\" is  %i"), *SearchString, NameBasedNavigationElements.Num());
+		UE_LOGF(LogMutable, Display, "Operations found with matching pattern ""\"%ls""\" is  %i", *SearchString, NameBasedNavigationElements.Num());
 	}
 	else
 	{
@@ -2040,7 +2040,7 @@ void SMutableCodeViewer::GetVisibleChildren(TSharedPtr<FMutableCodeTreeElement> 
 	}
 
 	// Debug
-	// UE_LOG(LogTemp,Warning,TEXT("Found a total of %i children elements "),OutChildren.Num());
+	// UE_LOGF(LogTemp,Warning, "Found a total of %i children elements ",OutChildren.Num());
 }
 
 
@@ -2509,7 +2509,7 @@ void SMutableCodeViewer::CacheRootNodeAddresses()
 	if (IndexOnConstantsArray < 0)
 	{
 		// Not valid index.
-		UE_LOG(LogTemp,Error,TEXT("The provided index [%d] is not valid."),IndexOnConstantsArray );
+		UE_LOGF(LogTemp,Error, "The provided index [%d] is not valid.",IndexOnConstantsArray );
 		return;
 	}
 
@@ -2537,7 +2537,7 @@ void SMutableCodeViewer::CacheRootNodeAddresses()
 	{
 		TargetedTypeSelector->SetSelectedItem(NoneOperationEntry);
 		NavigationElements.Reset();
-		UE_LOG(LogTemp,Error,TEXT("The provided constant index does not seem to be used anywhere : Make sure the index is valid and that IsConstantResourceUsedByOperation() switch is up to date"));
+		UE_LOGF(LogTemp,Error, "The provided constant index does not seem to be used anywhere : Make sure the index is valid and that IsConstantResourceUsedByOperation() switch is up to date");
 	}
 
 	// Reset the navigation index
@@ -2903,7 +2903,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	
 	default:
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
-		UE_LOG(LogMutable, Log, TEXT("There is no previewer for the selected type of Mutable object"))
+		UE_LOGF(LogMutable, Log, "There is no previewer for the selected type of Mutable object")
 #endif
 		PreviewBorder->SetContent(SNullWidget::NullWidget);
 		// There is no viewer for this type.
@@ -3055,7 +3055,7 @@ void SMutableCodeViewer::PreviewMutableProjector(const UE::Mutable::Private::FPr
 {
 	if (!Projector)
 	{
-		UE_LOG(LogTemp,Error,TEXT("Unable to preview data on null Projector pointer."))
+		UE_LOGF(LogTemp,Error, "Unable to preview data on null Projector pointer.")
 		return;
 	}
 	
@@ -3092,19 +3092,19 @@ void SMutableCodeViewer::PreviewMutableCurve(const FRichCurve& Curve)
 // TODO: Implement physics viewer
 void SMutableCodeViewer::PreviewMutablePhysics(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FPhysicsBody> Physics)
 {
-	UE_LOG(LogMutable, Warning, TEXT("Previewer for Mutable Physics not yet implemented"))
+	UE_LOGF(LogMutable, Warning, "Previewer for Mutable Physics not yet implemented")
 }
 
 // TODO: Implement matrix viewer
 void SMutableCodeViewer::PreviewMutableMatrix(const FMatrix44f& Mat)
 {
-	UE_LOG(LogMutable, Warning, TEXT("Previewer for Mutable Matrices not yet implemented"))
+	UE_LOGF(LogMutable, Warning, "Previewer for Mutable Matrices not yet implemented")
 }
 
 // TODO: Implement shape viewer
 void SMutableCodeViewer::PreviewMutableShape(const UE::Mutable::Private::FShape* Shape)
 {
-	UE_LOG(LogMutable, Warning, TEXT("Previewer for Mutable Shapes not yet implemented"))
+	UE_LOGF(LogMutable, Warning, "Previewer for Mutable Shapes not yet implemented")
 }
 
 

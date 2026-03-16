@@ -231,7 +231,7 @@ void ShowErrorNotification(const FText& InMessage, const FText& InTitle = LOCTEX
 	}
 	else
 	{
-		UE_LOG(LogMutable, Error, TEXT("%s - %s"), *InTitle.ToString(), *InMessage.ToString());
+		UE_LOGF(LogMutable, Error, "%ls - %ls", *InTitle.ToString(), *InMessage.ToString());
 	}
 }
 
@@ -289,7 +289,7 @@ bool ValidateProvidedAssetPath(const FString& FileName, const FString& AssetPath
 {
 	if (AssetPath.IsEmpty())
 	{
-		UE_LOG(LogMutable, Error, TEXT("The AssetPath can not be empty!"));
+		UE_LOGF(LogMutable, Error, "The AssetPath can not be empty!");
 		return false;
 	}
 
@@ -367,7 +367,7 @@ void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstanc
 	// This prevents the queue of updates to have more than one instance for baking.
 	if (bIsBakeOperationAlreadyScheduled)
 	{
-		UE_LOG(LogMutable, Error, TEXT("The CO compilation for baking could not be scheduled. Another instance is being processed at this time."));
+		UE_LOGF(LogMutable, Error, "The CO compilation for baking could not be scheduled. Another instance is being processed at this time.");
 		InCustomizableObjectCompilationDelegate.ExecuteIfBound({true,false,false,false, false});
 		return;
 	}
@@ -375,7 +375,7 @@ void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstanc
 	TObjectPtr<UCustomizableObject> CustomizableObject = InTargetInstance.GetCustomizableObject();
 	if (!CustomizableObject)
 	{
-		UE_LOG(LogMutable, Error, TEXT("The CO compilation for baking could not be scheduled. The provided instance does not have a CO set."));
+		UE_LOGF(LogMutable, Error, "The CO compilation for baking could not be scheduled. The provided instance does not have a CO set.");
 		InCustomizableObjectCompilationDelegate.ExecuteIfBound({true,false,false,false, false});
 		return;
 	}
@@ -525,20 +525,20 @@ bool BakeCustomizableObjectInstance(
 	
 	if (!ValidateProvidedFileName(UserGivenFilename))
 	{
-		UE_LOG(LogMutable, Error, TEXT("The FileName for the instance baking is not valid."));
+		UE_LOGF(LogMutable, Error, "The FileName for the instance baking is not valid.");
 		return false;
 	}
 
 	if (!ValidateProvidedAssetPath(UserGivenFilename,AssetPath,InstanceCO))
 	{
-		UE_LOG(LogMutable, Error, TEXT("The AssetPath for the instance baking is not valid."));
+		UE_LOGF(LogMutable, Error, "The AssetPath for the instance baking is not valid.");
 		return false;
 	}
 	
 	// Exit early if the provided instance does not have a skeletal mesh
 	if (!InInstance.HasAnySkeletalMesh())
 	{
-		UE_LOG(LogMutable, Error, TEXT("The provided instance does not have an skeletal mesh."));
+		UE_LOGF(LogMutable, Error, "The provided instance does not have an skeletal mesh.");
 		return false;
 	}
 
@@ -546,7 +546,7 @@ bool BakeCustomizableObjectInstance(
 	const UModelResources* ModelResources = InstanceCO->GetPrivate()->GetModelResources();
 	if (!ModelResources)
 	{
-		UE_LOG(LogMutable, Error, TEXT("The ModelResources from the Customizable Object is not valid."));
+		UE_LOGF(LogMutable, Error, "The ModelResources from the Customizable Object is not valid.");
 		return false;
 	}
 
@@ -652,7 +652,7 @@ bool BakeCustomizableObjectInstance(
 										UTexture* DupTexture = Cast<UTexture>(DuplicatedObject);
 										TextureReplacementMaps[MaterialIndex].Add(ParameterInfoIndex, DupTexture);
 
-										UE_LOG(LogMutable, Verbose, TEXT("Matching texture found with name %s in component %s"), *TextureData.GetResourceComposedName(), *ComponentName.ToString())
+										UE_LOGF(LogMutable, Verbose, "Matching texture found with name %ls in component %ls", *TextureData.GetResourceComposedName(), *ComponentName.ToString())
 										break;
 									}
 								}
@@ -899,7 +899,7 @@ bool BakeCustomizableObjectInstance(
 									}
 									else
 									{
-										UE_LOG(LogMutable, Error, TEXT("A Mutable texture that is not a Texture2D has been found while baking a CustomizableObjectInstance."));
+										UE_LOGF(LogMutable, Error, "A Mutable texture that is not a Texture2D has been found while baking a CustomizableObjectInstance.");
 									}
 								}
 								else
@@ -967,7 +967,7 @@ bool BakeCustomizableObjectInstance(
 						{
 							ReplacementMap.Add(Skeleton, DuplicatedObject);
 
-							UE_LOG(LogMutable, Verbose, TEXT("Matching skeleton found with name %s in component %s"), *SkeletonData.GetResourceComposedName(), *ComponentName.ToString())
+							UE_LOGF(LogMutable, Verbose, "Matching skeleton found with name %ls in component %ls", *SkeletonData.GetResourceComposedName(), *ComponentName.ToString())
 							break;
 						}
 					}
@@ -1008,7 +1008,7 @@ bool BakeCustomizableObjectInstance(
 						{
 							ReplacementMap.Add(PhysicsAsset, DuplicatedObject);
 
-							UE_LOG(LogMutable, Verbose, TEXT("Matching Physics Asset found with name %s in component %s"), *PhysicsAssetData.GetResourceComposedName(), *ComponentName.ToString())
+							UE_LOGF(LogMutable, Verbose, "Matching Physics Asset found with name %ls in component %ls", *PhysicsAssetData.GetResourceComposedName(), *ComponentName.ToString())
 							break;
 						}
 					}

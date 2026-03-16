@@ -832,7 +832,7 @@ uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& SourceMetad
 	}
 	else
 	{
-		UE_LOG(LogMutable, Error, TEXT("Maximum number of surfaces reached."));
+		UE_LOGF(LogMutable, Error, "Maximum number of surfaces reached.");
 	}
 
 	return SurfaceMetadataUniqueHash;

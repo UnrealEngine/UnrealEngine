@@ -76,7 +76,7 @@ TArray<FGroupProjectorParameterImage> UCustomizableObjectNodeGroupProjectorParam
 
 	if (PropertyTexturePath == nullptr)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("WARNING: No column found with texture path information to load projection textures"));
+		UE_LOGF(LogMutable, Warning, "WARNING: No column found with texture path information to load projection textures");
 		return ArrayResult;
 	}
 
@@ -91,7 +91,7 @@ TArray<FGroupProjectorParameterImage> UCustomizableObjectNodeGroupProjectorParam
 
 		if (Texture == nullptr)
 		{
-			UE_LOG(LogMutable, Warning, TEXT("WARNING: Unable to load texture %s"), *PropertyValue);
+			UE_LOGF(LogMutable, Warning, "WARNING: Unable to load texture %ls", *PropertyValue);
 		}
 		else
 		{

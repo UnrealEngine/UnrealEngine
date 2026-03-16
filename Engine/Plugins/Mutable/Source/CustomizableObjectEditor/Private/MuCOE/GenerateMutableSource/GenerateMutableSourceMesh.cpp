@@ -136,7 +136,7 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 
 	if (MutableBonesPerVertex != MaxNumBonesPerVertex)
 	{
-		UE_LOG(LogMutable, Verbose, TEXT("In object [%s] Mesh bone number adjusted from %d to %d."), *Context.Object->GetFullName(), MaxNumBonesPerVertex, MutableBonesPerVertex);
+		UE_LOGF(LogMutable, Verbose, "In object [%ls] Mesh bone number adjusted from %d to %d.", *Context.Object->GetFullName(), MaxNumBonesPerVertex, MutableBonesPerVertex);
 	}
 	
 	const bool bHasTexCoords = !bIgnoreTexCoords;
@@ -1346,7 +1346,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 
 			if (ImportedProfileData->SkinWeights.Num() != LODModel.NumVertices)
 			{
-				UE_LOG(LogMutable, Display, TEXT("Invalid data found in SkeletalMesh [%s] when converting SkinWeightProfiles. Regenerate and save the SkeletalMesh."), *SkeletalMesh->GetName());
+				UE_LOGF(LogMutable, Display, "Invalid data found in SkeletalMesh [%ls] when converting SkinWeightProfiles. Regenerate and save the SkeletalMesh.", *SkeletalMesh->GetName());
 				
 				FMemory::Memset(DestData, 0, DestDataSize * VertexCount);
 				continue;
@@ -1502,7 +1502,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		}
 		else
 		{
-			UE_LOG(LogMutable, Error, TEXT("Maximum number of meshes reached."));
+			UE_LOGF(LogMutable, Error, "Maximum number of meshes reached.");
 		}
 
 
@@ -1521,7 +1521,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 
 			if (MeshSection.ClothMappingDataLODs.Num() > 1)
 			{
-				UE_LOG(LogMutable, Error, TEXT("\"Mappings to Same LOD\" only supported in Ray Tracing \"Cloth LODBias Mode\" option for [%s] Skeletal Mesh"), *SkeletalMesh->GetName());	
+				UE_LOGF(LogMutable, Error, "\"Mappings to Same LOD\" only supported in Ray Tracing \"Cloth LODBias Mode\" option for [%ls] Skeletal Mesh", *SkeletalMesh->GetName());	
 			}
 			
 			const uint32 NumClothVertices = MeshSection.ClothMappingDataLODs[0].Num();
