@@ -11,7 +11,7 @@
 class UCurveVector;
 class UCurveFloat;
 
-UENUM(BlueprintType)
+UENUM(BlueprintType, meta=(Bitflags, UseEnumValuesAsMaskValuesInEditor="true"))
 enum class ELayeredMove_ConstantVelocitySettingsFlags : uint8
 {
 	NoFlags						= 0,
@@ -43,7 +43,7 @@ struct FLayeredMove_LinearVelocity : public FLayeredMoveBase
 	TObjectPtr<UCurveFloat> MagnitudeOverTime;
 	
 	// @see ELayeredMove_ConstantVelocitySettingsFlags
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta=(Bitmask, BitmaskEnum="/Script/Mover.ELayeredMove_ConstantVelocitySettingsFlags"))
 	uint8 SettingsFlags;
 
 	// Generate a movement
