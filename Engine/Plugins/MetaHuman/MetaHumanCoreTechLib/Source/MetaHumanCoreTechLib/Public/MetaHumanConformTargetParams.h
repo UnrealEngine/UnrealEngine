@@ -59,7 +59,7 @@ struct FConformTargetParams
 	FMinimalViewInfo CameraViewInfo;
 	
 	UPROPERTY()
-	FIntPoint ImageSize;
+	FIntPoint ImageSize = FIntPoint::ZeroValue;
 	
 	UPROPERTY()
 	bool bEstimateBodyJointsFromMesh = false;
@@ -81,7 +81,7 @@ struct FConformTargetParams
 	
 	UPROPERTY()
 	TArray<FVector3f> TeethVertices;
-	
+
 	UPROPERTY()
 	bool bAutoSolve = false;
 	
