@@ -8,6 +8,7 @@
 #include "RHI.h"
 #include "RHIShaderPlatformConfig.h"
 
+IMPLEMENT_MODULE(FDefaultModuleImpl, RHICore);
 DEFINE_LOG_CATEGORY(LogRHICore);
 
 namespace UE
