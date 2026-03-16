@@ -270,8 +270,6 @@ namespace UE::ControlRigEditor::Private
 					.OnGenerateRow(this, &SControlRigAssetCreateDialog::GenerateCoreTypeRow)
 					.OnSelectionChanged(this, &SControlRigAssetCreateDialog::OnCoreTypeRowSelected)
 				];
-
-			CoreTypeList->SetSelection(CoreTypes[0]);
 		}
 
 		/** Generates a row in the core type list */
