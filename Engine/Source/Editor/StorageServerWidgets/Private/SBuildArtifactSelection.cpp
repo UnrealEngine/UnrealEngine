@@ -366,8 +366,10 @@ void SBuildArtifactSelection::RebuildSelectedGroupArtifactContents()
 					]
 				]
 				+SHorizontalBox::Slot()
-				.AutoWidth()
+				.FillWidth(1.0f)
+				.HAlign(HAlign_Right)
 				.VAlign(VAlign_Center)
+				.Padding(0, 0, 8, 0)
 				[
 					SNew(SComboButton)
 					.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("Artifact.SmallContext"))
