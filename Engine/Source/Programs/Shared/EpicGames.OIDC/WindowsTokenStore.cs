@@ -69,7 +69,7 @@ namespace EpicGames.OIDC
 		private FileInfo GetStorePath()
 		{
 			// Always return a fresh FileInfo to avoid stale cached Exists state.
-			return new FileInfo(_storePathOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UnrealEngine", "Common", "OidcToken", "oidcTokenStore.dat"));
+			return new FileInfo(_storePathOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UnrealEngine", "Common", "OidcToken", "oidcTokenStore-v2.dat"));
 		}
 
 		private Dictionary<string, byte[]> ReadStoreFromDisk()
