@@ -411,7 +411,7 @@ FSceneViewStateInterface* USceneCaptureComponent::GetViewState(int32 ViewIndex)
 		ViewStates.Add(new FSceneViewStateReference());
 
 		// Cube map view states can share an origin, saving memory and performance
-		if ((ViewIndex > 0) && IsCube())
+		if ((ViewStates.Num() > 1) && IsCube())
 		{
 			ViewStates.Last().ShareOrigin(&ViewStates[0]);
 		}

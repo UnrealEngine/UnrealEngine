@@ -783,7 +783,10 @@ void FMobileSceneRenderer::InitViews(
 		UpdateDirectionalLightUniformBuffers(GraphBuilder, Views[0]);
 	}
 
-	DecalVisibilityTaskData = FDecalVisibilityTaskData::Launch(GraphBuilder, *Scene, AllViews);
+	if (!bShadowOnlyTimeslice)
+	{
+		DecalVisibilityTaskData = FDecalVisibilityTaskData::Launch(GraphBuilder, *Scene, AllViews);
+	}
 }
 
 static void BeginOcclusionScope(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& Views)
