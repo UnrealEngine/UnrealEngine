@@ -5234,16 +5234,28 @@ FReply FSequencer::OnPlay(bool bTogglePlay)
 	}
 	else
 	{
-		TRange<FFrameNumber> TimeBounds = GetTimeBounds();
+		TRange<FFrameNumber> LocalTimeBounds = GetTimeBounds();
 
-		FFrameNumber MinInclusiveTime = UE::MovieScene::DiscreteInclusiveLower(TimeBounds);
-		FFrameNumber MaxInclusiveTime = UE::MovieScene::DiscreteExclusiveUpper(TimeBounds) - 1;
-		
+		FMovieSceneInverseSequenceTransform LocalToRootTransform = RootToUnwarpedLocalTransform.Inverse();
+
+		TOptional<FFrameTime> MinInclusiveTime = LocalToRootTransform.TryTransformTime(UE::MovieScene::DiscreteInclusiveLower(LocalTimeBounds));
+		TOptional<FFrameTime> MaxInclusiveTime = LocalToRootTransform.TryTransformTime(UE::MovieScene::DiscreteExclusiveUpper(LocalTimeBounds) - 1);
+
 		FFrameTime GlobalTime = GlobalPlaybackWarpTransform.TransformTime(GetGlobalTime().Time);
 
-		if (GlobalTime <= MinInclusiveTime || GlobalTime >= MaxInclusiveTime)
+		if (PlaybackSpeed > 0)
 		{
-			SetGlobalTime(PlaybackSpeed > 0 ? MinInclusiveTime : MaxInclusiveTime);
+			if (MinInclusiveTime.IsSet() && GlobalTime <= MinInclusiveTime.GetValue())
+			{
+				SetGlobalTime(MinInclusiveTime.GetValue());
+			}
+		}
+		else
+		{
+			if (MaxInclusiveTime.IsSet() && GlobalTime >= MaxInclusiveTime.GetValue())
+			{
+				SetGlobalTime(MaxInclusiveTime.GetValue());
+			}
 		}
 
 		SpeedIndexBeforePlay = CurrentSpeedIndex;
