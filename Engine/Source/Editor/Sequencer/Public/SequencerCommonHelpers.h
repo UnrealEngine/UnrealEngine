@@ -160,6 +160,7 @@ public:
 	 */
 	static void BuildDecorationMenu(FMenuBuilder& MenuBuilder
 		, UMovieSceneDecorationContainerObject* DecorationContainer
+		, const FGuid& ObjectBindingID
 		, TWeakPtr<ISequencer> InSequencer);
 
 	/*

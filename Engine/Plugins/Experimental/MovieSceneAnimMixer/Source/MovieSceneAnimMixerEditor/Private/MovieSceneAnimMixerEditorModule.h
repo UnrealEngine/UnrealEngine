@@ -11,6 +11,7 @@ class FAutomaticTargetMenuProvider;
 class FAnimInstanceTargetMenuProvider;
 class FAnimBlueprintTargetMenuProvider;
 class FAnimNextInjectionTargetMenuProvider;
+class FMaskDecorationMenuProvider;
 
 namespace UE::Sequencer
 {
@@ -44,6 +45,9 @@ namespace UE::MovieScene
 		TUniquePtr<UE::Sequencer::FRootMotionTargetDecorationEditor> RootMotionTargetDecorationEditor;
 		TUniquePtr<UE::Sequencer::FRootMotionSettingsDecorationEditor> RootMotionSettingsDecorationEditor;
 		TUniquePtr<Sequencer::FMovieSceneAnimationMaskDecorationEditor> AnimMaskingDecorationEditor;
+
+		// Decoration menu providers
+		TUniquePtr<FMaskDecorationMenuProvider> MaskDecorationMenuProvider;
 	};
 }
 

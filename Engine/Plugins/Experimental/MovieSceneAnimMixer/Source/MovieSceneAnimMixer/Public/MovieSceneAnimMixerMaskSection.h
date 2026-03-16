@@ -3,7 +3,6 @@
 #pragma once
 #include <UAF/BlendMask/UAFBlendMask.h>
 
-#include "HierarchyTable.h"
 #include "MovieSceneAnimationMixerItemInterface.h"
 #include "MovieSceneAnimationMixerLayer.h"
 #include "MovieSceneSection.h"
@@ -11,6 +10,8 @@
 #include "EntitySystem/IMovieSceneEntityProvider.h"
 
 #include "MovieSceneAnimMixerMaskSection.generated.h"
+
+#define UE_API MOVIESCENEANIMMIXER_API
 
 struct FMovieSceneMaskBlendProvider;
 
@@ -29,6 +30,8 @@ public:
 	void SetAnimMixerLayer(UMovieSceneAnimationMixerLayer* InLayer) { OwningLayer = InLayer; }
 
 	TObjectKey<UUAFBlendMask> GetBlendMask() { return BlendMask; }
+
+	UE_API void SetBlendMask(UObject* InMask);
 
 #if WITH_EDITOR
 	virtual bool SupportsVerticalDragging() const override { return false; }
@@ -50,3 +53,5 @@ private:
 
 	FColor MaskTintColor = FColor(110, 25, 50);
 };
+
+#undef UE_API

@@ -298,13 +298,16 @@ TSharedPtr<SWidget> FSectionOutlinerModel::CreateOutlinerViewForColumn(const FCr
 		UMovieSceneSection* Section = GetSection();
 		if (Section && SequencerHelpers::HasCompatibleDecorations(Section))
 		{
+			TViewModelPtr<IObjectBindingExtension> ObjectBinding = FindAncestorOfType<IObjectBindingExtension>();
+			FGuid ObjectBindingID = ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid();
+
 			TWeakObjectPtr<UMovieSceneSection> WeakSectionForMenu = Section;
-			auto GetMenuContent = [WeakSectionForMenu, Editor]() -> TSharedRef<SWidget>
+			auto GetMenuContent = [WeakSectionForMenu, Editor, ObjectBindingID]() -> TSharedRef<SWidget>
 			{
 				FMenuBuilder MenuBuilder(true, nullptr);
 				if (UMovieSceneSection* PinnedSection = WeakSectionForMenu.Get())
 				{
-					SequencerHelpers::BuildDecorationMenu(MenuBuilder, PinnedSection, Editor->GetSequencer());
+					SequencerHelpers::BuildDecorationMenu(MenuBuilder, PinnedSection, ObjectBindingID, Editor->GetSequencer());
 				}
 				return MenuBuilder.MakeWidget();
 			};

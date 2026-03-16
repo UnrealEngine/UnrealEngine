@@ -46,6 +46,8 @@
 #include "Styling/CoreStyle.h"
 #include "Conditions/MovieSceneDirectorBlueprintConditionCustomization.h"
 #include "Conditions/MovieSceneConditionCustomization.h"
+#include "Decorations/IMovieSceneDecorationMenuProvider.h"
+#include "Features/IModularFeatures.h"
 
 void SequencerHelpers::GetAllChannels(TSharedPtr<FViewModel> DataModel, TSet<TSharedPtr<UE::Sequencer::FChannelModel>>& Channels)
 {
@@ -1192,7 +1194,9 @@ bool SequencerHelpers::HasOutlinerVisibleDecorations(const UMovieSceneDecoration
 
 void SequencerHelpers::BuildDecorationMenu(
 	FMenuBuilder& MenuBuilder,
-	UMovieSceneDecorationContainerObject* DecorationContainer, TWeakPtr<ISequencer> InSequencer)
+	UMovieSceneDecorationContainerObject* DecorationContainer,
+	const FGuid& ObjectBindingID,
+	TWeakPtr<ISequencer> InSequencer)
 {
 	if (!DecorationContainer)
 	{
@@ -1207,8 +1211,46 @@ void SequencerHelpers::BuildDecorationMenu(
 		return;
 	}
 
+	UObject* BoundObject = nullptr;
+
+	if (const TSharedPtr<ISequencer> PinnedSequencer = InSequencer.Pin())
+	{
+		const TArrayView<TWeakObjectPtr<>> Objects = PinnedSequencer->FindObjectsInCurrentSequence(ObjectBindingID);
+		if (Objects.Num())
+		{
+			BoundObject = Objects[0].Get();
+		}
+	}
+
+	// Get menu providers
+	TArray<IMovieSceneDecorationMenuProvider*> MenuProviders = IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneDecorationMenuProvider>(IMovieSceneDecorationMenuProvider::GetModularFeatureName());
+
+	// Sort the menu providers so their entries are added in the order specified by their priority.
+	MenuProviders.Sort([](const IMovieSceneDecorationMenuProvider& A, const IMovieSceneDecorationMenuProvider& B)
+	{
+		return A.GetDecorationMenuPriority() < B.GetDecorationMenuPriority();
+	});
+
 	MenuBuilder.BeginSection(NAME_None, NSLOCTEXT("SequencerHelpers", "Modifiers_Label", "Modifiers"));
 	{
+
+		// First, allow menu providers to handle decorations.
+		for (IMovieSceneDecorationMenuProvider* MenuProvider : MenuProviders)
+		{
+			if (!MenuProvider)
+			{
+				continue;
+			}
+			const UClass* HandledClass = MenuProvider->GetHandledDecorationClass();
+			if (CompatibleDecorations.Contains(HandledClass))
+			{
+				// The custom menu provider should handle the case when the decoration already exists, so PopulateAddDecorationMenu is always called.
+				MenuProvider->PopulateAddDecorationMenu(MenuBuilder, BoundObject, DecorationContainer, InSequencer);
+				// Remove class, so its entry isn't duplicated. 
+				CompatibleDecorations.Remove(HandledClass);
+			}
+		}
+
 		for (UClass* DecorationClass : CompatibleDecorations)
 		{
 			const TObjectPtr<UObject>* ExistingDecoration = DecorationContainer->GetDecorations().FindByPredicate(

@@ -3,6 +3,7 @@
 #include "MovieSceneAnimMixerEditorModule.h"
 
 #include "AnimBlueprintExtension_SequencerMixerTarget.h"
+#include "AnimMixerDecorationMenuProviders.h"
 #include "AnimMixerTargetMenuProviders.h"
 #include "AnimTransitionSectionInterface.h"
 #include "IAnimGraph_SequencerMixerTargetConnector.h"
@@ -217,6 +218,10 @@ namespace UE::MovieScene
 
 		AnimMaskingDecorationEditor = MakeUnique<FMovieSceneAnimationMaskDecorationEditor>();
 		IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), AnimMaskingDecorationEditor.Get());
+
+		// Register decoration menu providers
+		MaskDecorationMenuProvider = MakeUnique<FMaskDecorationMenuProvider>();
+		IModularFeatures::Get().RegisterModularFeature(IMovieSceneDecorationMenuProvider::GetModularFeatureName(), MaskDecorationMenuProvider.Get());
 	}
 
 	void FMovieSceneAnimMixerEditorModule::ShutdownModule()
@@ -234,6 +239,12 @@ namespace UE::MovieScene
 		if (AnimMaskingDecorationEditor)
 		{
 			IModularFeatures::Get().UnregisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), AnimMaskingDecorationEditor.Get());
+		}
+
+		// Unregister decoration menu providers
+		if (MaskDecorationMenuProvider)
+		{
+			IModularFeatures::Get().UnregisterModularFeature(IMovieSceneDecorationMenuProvider::GetModularFeatureName(), MaskDecorationMenuProvider.Get());
 		}
 
 		// Unregister target menu providers

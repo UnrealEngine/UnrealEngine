@@ -20,6 +20,14 @@ UMovieSceneAnimMixerMaskSection::UMovieSceneAnimMixerMaskSection()
 	SetColorTint(MaskTintColor);
 }
 
+void UMovieSceneAnimMixerMaskSection::SetBlendMask(UObject* InMask)
+{
+	if (UUAFBlendMask* InBlendMask = Cast<UUAFBlendMask>(InMask))
+	{
+		BlendMask = InBlendMask;
+	}
+}
+
 void UMovieSceneAnimMixerMaskSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params,
 	FImportedEntity* OutImportedEntity)
 {

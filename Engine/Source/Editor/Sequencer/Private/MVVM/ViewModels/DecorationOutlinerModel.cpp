@@ -324,10 +324,12 @@ TSharedRef<SWidget> FDecorationOutlinerModel::BuildAddDecorationSubMenu(TSharedP
 		return MenuBuilder.MakeWidget();
 	}
 
+	FGuid ObjectBindingID = WeakParentTrack.IsValid() ? WeakParentTrack->FindObjectBindingGuid() : FGuid();
+
 	if (Decoration)
 	{
 		UMovieSceneDecorationContainerObject* DecorationContainer = Decoration->GetTypedOuter<UMovieSceneDecorationContainerObject>();
-		SequencerHelpers::BuildDecorationMenu(MenuBuilder, DecorationContainer, SequencerEditor->GetSequencer());
+		SequencerHelpers::BuildDecorationMenu(MenuBuilder, DecorationContainer, ObjectBindingID, SequencerEditor->GetSequencer());
 	}
 
 	return  MenuBuilder.MakeWidget();

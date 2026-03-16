@@ -1096,20 +1096,20 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 		UMovieSceneAnimationMixerLayer* Layer = MixerTrack->GetLayer(LayerExtension->GetRowIndex());
 		if (Layer)
 		{
-			SequencerHelpers::BuildDecorationMenu(MenuBuilder, Layer, Sequencer);
+			SequencerHelpers::BuildDecorationMenu(MenuBuilder, Layer, ObjectBindingGuid, Sequencer);
 
 			// For single-section layers, also show decorations compatible with the section
 			TArray<UMovieSceneSection*> LayerSections = Layer->GetSections();
 			if (LayerSections.Num() == 1 && LayerSections[0])
 			{
-				SequencerHelpers::BuildDecorationMenu(MenuBuilder, LayerSections[0], Sequencer);
+				SequencerHelpers::BuildDecorationMenu(MenuBuilder, LayerSections[0], ObjectBindingGuid, Sequencer);
 			}
 		}
 	}
 	else
 	{
 		// Track-level: add decorations to the track
-		SequencerHelpers::BuildDecorationMenu(MenuBuilder, MixerTrack, Sequencer);
+		SequencerHelpers::BuildDecorationMenu(MenuBuilder, MixerTrack, ObjectBindingGuid, Sequencer);
 	}
 
 	return MenuBuilder.MakeWidget();
