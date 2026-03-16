@@ -165,6 +165,9 @@ private:
 
 	/** Sets the enabled state for all passes on the plate */
 	void OnGlobalEnabledStateChanged(ECheckBoxState CheckBoxState);
+
+	/** Gets whether any passes exist across all groups */
+	bool HasAnyPasses() const;
 	
 	/** Raised when a pass has been moved via a drag drop operation */
 	void OnPassMoved(const TSharedPtr<FPassTreeItem>& InTreeItem, int32 InDestGroupIndex, int InDestIndex);

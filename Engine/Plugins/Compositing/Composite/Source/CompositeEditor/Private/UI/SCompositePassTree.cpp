@@ -583,6 +583,7 @@ private:
 					SNew(SCheckBox)
 					.IsChecked(this, &SCompositePassTreeItemRow::IsItemEnabled)
 					.OnCheckStateChanged(this, &SCompositePassTreeItemRow::OnIsItemEnabledChanged)
+					.IsEnabled(this, &SCompositePassTreeItemRow::CanToggleEnabled)
 				];
 		}
 		if (InColumnName == CompositePassTree::PassTreeColumn_Name)
@@ -680,10 +681,26 @@ private:
 		{
 			return bAnyDisabled ? ECheckBoxState::Undetermined : ECheckBoxState::Checked;
 		}
-		else
+
+		return ECheckBoxState::Unchecked;
+	}
+
+	/** Gets whether the row item's Enabled checkbox can be toggled */
+	bool CanToggleEnabled() const
+	{
+		if (!TreeItem->HasValidOwner())
 		{
-			return bAnyDisabled ? ECheckBoxState::Unchecked : ECheckBoxState::Checked;
+			return false;
 		}
+
+		// Individual pass items can always be toggled
+		if (TreeItem->HasValidPassIndex())
+		{
+			return true;
+		}
+
+		// Group items can only be toggled when they have children
+		return !TreeItem->Children.IsEmpty();
 	}
 
 	/** Raised when the row item's Enabled checkbox has changed state */
@@ -1026,6 +1043,7 @@ void SCompositePassTree::Construct(const FArguments& InArgs, const TSharedPtr<IC
 					SNew(SCheckBox)
 					.IsChecked(this, &SCompositePassTree::GetGlobalEnabledState)
 					.OnCheckStateChanged(this, &SCompositePassTree::OnGlobalEnabledStateChanged)
+					.IsEnabled(this, &SCompositePassTree::HasAnyPasses)
 				]
 
 				+SHeaderRow::Column(CompositePassTree::PassTreeColumn_Name)
@@ -1453,15 +1471,9 @@ ECheckBoxState SCompositePassTree::GetGlobalEnabledState() const
 	{
 		const TArray<TObjectPtr<UCompositePassBase>>& PassList = PassListOwner->GetPassesForGroup(InGroupIndex);
 
-		// Consider any pass list that is empty as enabled to align with how the check state of the pass type tree item works
-		if (PassList.IsEmpty())
-		{
-			bAnyPassesEnabled = true;
-		}
-		
 		for (const TObjectPtr<UCompositePassBase>& Pass : PassList)
 		{
-			if (!IsValid(Pass))
+			if (!Pass)
 			{
 				continue;
 			}
@@ -1494,10 +1506,32 @@ ECheckBoxState SCompositePassTree::GetGlobalEnabledState() const
 	{
 		return bAnyPassesDisabled ? ECheckBoxState::Undetermined : ECheckBoxState::Checked;
 	}
-	else
+
+	return ECheckBoxState::Unchecked;
+}
+
+bool SCompositePassTree::HasAnyPasses() const
+{
+	if (!PassListOwner.IsValid() || !PassListOwner->IsObjectValid())
 	{
-		return bAnyPassesDisabled ? ECheckBoxState::Unchecked : ECheckBoxState::Undetermined;
+		return false;
 	}
+
+	const int32 NumGroups = PassListOwner->GetNumGroups();
+	if (NumGroups <= 0)
+	{
+		return !PassListOwner->GetPassesForGroup(INDEX_NONE).IsEmpty();
+	}
+
+	for (int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+	{
+		if (!PassListOwner->GetPassesForGroup(GroupIndex).IsEmpty())
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void SCompositePassTree::OnGlobalEnabledStateChanged(ECheckBoxState CheckBoxState)
@@ -1521,6 +1555,11 @@ void SCompositePassTree::OnGlobalEnabledStateChanged(ECheckBoxState CheckBoxStat
 
 		for (const TObjectPtr<UCompositePassBase>& Pass : PassList)
 		{
+			if (!Pass)
+			{
+				continue;
+			}
+
 			if (!AllEnabledTransaction.IsValid())
 			{
 				AllEnabledTransaction = MakeShared<FScopedTransaction>(LOCTEXT("AllEnabledTransaction", "Set All Enabled"));

@@ -14,6 +14,7 @@
 #include "Modules/ModuleManager.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Views/STreeView.h"
 
 #define LOCTEXT_NAMESPACE "SCompositeActorPickerTable"
 
@@ -23,6 +24,7 @@ class FCompositeActorPickerSelectedColumn : public ISceneOutlinerColumn
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnGetActorSelected, AActor*);
 	DECLARE_DELEGATE_TwoParams(FOnActorSelected, AActor*, bool /* bIsSelected */);
+	DECLARE_DELEGATE_TwoParams(FOnAllActorsSelected, const TArray<AActor*>& /* InActors */, bool /* bIsSelected */);
 	
 public:
 	FCompositeActorPickerSelectedColumn(ISceneOutliner& InSceneOutliner)
@@ -49,7 +51,8 @@ public:
 			.VAlignCell(VAlign_Center)
 			[
 				SNew(SCheckBox)
-				.IsChecked_Lambda([] { return ECheckBoxState::Checked; })
+				.IsChecked(this, &FCompositeActorPickerSelectedColumn::GetHeaderCheckState)
+				.OnCheckStateChanged(this, &FCompositeActorPickerSelectedColumn::OnHeaderCheckStateChangedHandler)
 			];
 	}
 
@@ -67,6 +70,102 @@ public:
 	// End of ISceneOutlinerColumn interface
 	
 private:
+	/** Recursively visits all actor tree items in the scene outliner, calling the visitor for each valid actor. */
+	void ForEachOutlinerActor(TFunctionRef<void(AActor*)> Visitor) const
+	{
+		TSharedPtr<ISceneOutliner> Outliner = SceneOutliner.Pin();
+		if (!Outliner.IsValid())
+		{
+			return;
+		}
+
+		// Recursive lambda to walk the tree depth-first
+		TFunction<void(const ISceneOutlinerTreeItem&)> VisitItem = [&](const ISceneOutlinerTreeItem& InItem)
+		{
+			if (const FActorTreeItem* ActorTreeItem = InItem.CastTo<FActorTreeItem>())
+			{
+				if (TStrongObjectPtr<AActor> PinnedActor = ActorTreeItem->Actor.Pin())
+				{
+					Visitor(PinnedActor.Get());
+				}
+			}
+
+			for (const TWeakPtr<ISceneOutlinerTreeItem>& ChildWeak : InItem.GetChildren())
+			{
+				if (TSharedPtr<ISceneOutlinerTreeItem> Child = ChildWeak.Pin())
+				{
+					VisitItem(*Child);
+				}
+			}
+		};
+
+		for (const FSceneOutlinerTreeItemPtr& RootItem : Outliner->GetTree().GetRootItems())
+		{
+			if (RootItem.IsValid())
+			{
+				VisitItem(*RootItem);
+			}
+		}
+	}
+
+	/** Returns the check state for the header checkbox based on all actors in the outliner: Checked if all are selected, Undetermined if mixed, Unchecked if none */
+	ECheckBoxState GetHeaderCheckState() const
+	{
+		if (!OnGetActorSelected.IsBound())
+		{
+			return ECheckBoxState::Unchecked;
+		}
+
+		bool bAnySelected = false;
+		bool bAnyUnselected = false;
+
+		ForEachOutlinerActor([&](AActor* Actor)
+		{
+			if (OnGetActorSelected.Execute(Actor))
+			{
+				bAnySelected = true;
+			}
+			else
+			{
+				bAnyUnselected = true;
+			}
+		});
+
+		if (bAnySelected)
+		{
+			return bAnyUnselected ? ECheckBoxState::Undetermined : ECheckBoxState::Checked;
+		}
+
+		return ECheckBoxState::Unchecked;
+	}
+
+	/** Toggles all actors in the outliner: selects all if any are unselected, deselects all if all are already selected */
+	void OnHeaderCheckStateChangedHandler(ECheckBoxState InNewCheckState)
+	{
+		if (!OnAllActorsSelected.IsBound() || !OnGetActorSelected.IsBound())
+		{
+			return;
+		}
+
+		// Single pass: collect all actors and determine if we should select or deselect
+		TArray<AActor*> Actors;
+		bool bAllSelected = true;
+
+		ForEachOutlinerActor([&](AActor* Actor)
+		{
+			Actors.Add(Actor);
+			if (!OnGetActorSelected.Execute(Actor))
+			{
+				bAllSelected = false;
+			}
+		});
+
+		if (!Actors.IsEmpty())
+		{
+			OnAllActorsSelected.Execute(Actors, !bAllSelected);
+		}
+	}
+
 	ECheckBoxState GetTreeItemSelectedCheckState(FSceneOutlinerTreeItemRef InTreeItem) const
 	{
 		if (FActorTreeItem* ActorTreeItem = InTreeItem->CastTo<FActorTreeItem>())
@@ -104,6 +203,7 @@ private:
 public:
 	FOnGetActorSelected OnGetActorSelected;
 	FOnActorSelected OnActorSelected;
+	FOnAllActorsSelected OnAllActorsSelected;
 };
 
 void SCompositeActorPickerSceneOutliner::Construct(const FArguments& InArgs, const FCompositeActorPickerListRef& InActorListRef)
@@ -129,6 +229,7 @@ void SCompositeActorPickerSceneOutliner::Construct(const FArguments& InArgs, con
 				TSharedPtr<FCompositeActorPickerSelectedColumn> Column = MakeShared<FCompositeActorPickerSelectedColumn>(Outliner);
 				Column->OnGetActorSelected.BindSP(this, &SCompositeActorPickerSceneOutliner::OnGetActorSelected);
 				Column->OnActorSelected.BindSP(this, &SCompositeActorPickerSceneOutliner::OnActorSelected);
+				Column->OnAllActorsSelected.BindSP(this, &SCompositeActorPickerSceneOutliner::OnAllActorsSelected);
 				
 				return Column.ToSharedRef();
 			})
@@ -204,6 +305,56 @@ void SCompositeActorPickerSceneOutliner::OnActorSelected(AActor* InActor, bool b
 
 	ActorListRef.NotifyPostEditChangeList(ChangeType, LastModifiedIndex);
 	OnActorListChanged.ExecuteIfBound();
+}
+
+void SCompositeActorPickerSceneOutliner::OnAllActorsSelected(const TArray<AActor*>& InActors, bool bIsSelected)
+{
+	if (!ActorListRef.IsValid())
+	{
+		return;
+	}
+
+	TStrongObjectPtr<UObject> PinnedListOwner = ActorListRef.ActorListOwner.Pin();
+
+	FScopedTransaction Transaction(bIsSelected
+		? LOCTEXT("SelectAllActorsTransaction", "Select All Actors")
+		: LOCTEXT("DeselectAllActorsTransaction", "Deselect All Actors"));
+	PinnedListOwner->Modify();
+
+	ActorListRef.NotifyPreEditChange();
+
+	bool bModified = false;
+
+	for (AActor* Actor : InActors)
+	{
+		if (!Actor)
+		{
+			continue;
+		}
+
+		const bool bIsInList = ActorListRef.ActorList->Contains(Actor);
+
+		if (bIsSelected && !bIsInList)
+		{
+			ActorListRef.ActorList->Add(Actor);
+			bModified = true;
+		}
+		else if (!bIsSelected && bIsInList)
+		{
+			ActorListRef.ActorList->Remove(Actor);
+			bModified = true;
+		}
+	}
+
+	if (bModified)
+	{
+		ActorListRef.NotifyPostEditChangeList(bIsSelected ? EPropertyChangeType::ArrayAdd : EPropertyChangeType::ArrayRemove);
+		OnActorListChanged.ExecuteIfBound();
+	}
+	else
+	{
+		Transaction.Cancel();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

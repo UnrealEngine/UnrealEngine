@@ -26,6 +26,9 @@ private:
 
 	/** Raised when the selection state of a specific actor has changed */
 	void OnActorSelected(AActor* InActor, bool bIsSelected);
+
+	/** Raised when the header checkbox toggles to select or deselect all actors at once */
+	void OnAllActorsSelected(const TArray<AActor*>& InActors, bool bIsSelected);
 	
 private:
 	/** Reference to the actor list being modified by this actor picker */
