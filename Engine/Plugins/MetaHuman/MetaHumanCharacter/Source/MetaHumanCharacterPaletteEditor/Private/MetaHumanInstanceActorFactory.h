@@ -3,20 +3,19 @@
 #pragma once
 
 #include "ActorFactories/ActorFactory.h"
-#include "MetaHumanCollectionActorFactory.generated.h"
+#include "MetaHumanInstanceActorFactory.generated.h"
 
 class AActor;
 class FText;
 class UObject;
-class USkeletalMesh;
 struct FAssetData;
 
 /**
- * Allows a MetaHuman Collection or Instance asset to be dragged from the Content Browser into a level
- * viewport to spawn the appropriate actor
+ * Allows a MetaHuman Instance asset to be dragged from the Content Browser into a level viewport 
+ * to spawn the appropriate actor.
  */
 UCLASS(MinimalAPI, config=Editor)
-class UMetaHumanCollectionActorFactory : public UActorFactory
+class UMetaHumanInstanceActorFactory : public UActorFactory
 {
 	GENERATED_UCLASS_BODY()
 

@@ -5,7 +5,7 @@
 #include "PaletteEditor/MetaHumanCharacterPaletteAssetEditor.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterPaletteEditorLog.h"
-#include "MetaHumanCollectionActorFactory.h"
+#include "MetaHumanInstanceActorFactory.h"
 
 #include "Logging/StructuredLog.h"
 #include "ContentBrowserMenuContexts.h"
@@ -59,10 +59,10 @@ void ExecutePlaceInLevel(const FToolMenuContext& InContext)
 	const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
 	check(Context);
 
-	UActorFactory* ActorFactory = GEditor->FindActorFactoryByClass(UMetaHumanCollectionActorFactory::StaticClass());
+	UActorFactory* ActorFactory = GEditor->FindActorFactoryByClass(UMetaHumanInstanceActorFactory::StaticClass());
 	if (!ActorFactory)
 	{
-		UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error, "Failed to find UMetaHumanCollectionActorFactory");
+		UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error, "Failed to find UMetaHumanInstanceActorFactory");
 		return;
 	}
 
