@@ -384,7 +384,7 @@ void MemsetResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, con
 		RDG_EVENT_NAME("MemsetResource (%s)", Resource->Name),
 		ComputeShader,
 		PassParameters,
-		FComputeShaderUtils::GetGroupCountWrapped(Params.Count / Divisor, 64));
+		FComputeShaderUtils::GetGroupCountWrapped(FMath::DivideAndRoundUp(Params.Count, Divisor), 64));
 }
 
 void MemsetResource(FRDGBuilder& GraphBuilder, FRDGBufferUAV* UAV, const FMemsetResourceParams& Params)
@@ -470,7 +470,7 @@ void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, FRD
 			RDG_EVENT_NAME("Memcpy %s -> %s", DstResource->Name, SrcResource->Name),
 			ComputeShader,
 			PassParameters,
-			FComputeShaderUtils::GetGroupCountWrapped(Params.Count / Divisor, 64));
+			FComputeShaderUtils::GetGroupCountWrapped(FMath::DivideAndRoundUp(Params.Count, Divisor), 64));
 	}
 }
 
@@ -804,13 +804,16 @@ void ScatterCopyResource(FRDGBuilder& GraphBuilder, FRDGBuffer* DstResource, FRD
 		[PassParameters, ComputeShader, Config, GetNumScatters = Params.GetNumScatters](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
 			PassParameters->NumScatters = GetNumScatters();
-			const FScatterUploadDispatchConfig DispatchConfig = GetScatterUploadDispatchConfig(Config, PassParameters->NumScatters);
+			if (PassParameters->NumScatters)
+			{
+				const FScatterUploadDispatchConfig DispatchConfig = GetScatterUploadDispatchConfig(Config, PassParameters->NumScatters);
 
-			FComputeShaderUtils::Dispatch(
-				RHICmdList,
-				ComputeShader,
-				*PassParameters,
-				DispatchConfig.GroupCountWrapped);
+				FComputeShaderUtils::Dispatch(
+					RHICmdList,
+					ComputeShader,
+					*PassParameters,
+					DispatchConfig.GroupCountWrapped);
+			}
 		}
 	);
 }
