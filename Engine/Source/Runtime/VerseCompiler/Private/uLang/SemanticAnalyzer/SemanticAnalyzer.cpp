@@ -8256,8 +8256,16 @@ private:
                 if (ParamDefinition) { _Context._DataMembers.Push(ParamDefinition); }
                 TGuard DataMembersGuard([this, ParamDefinition] { if (ParamDefinition) { _Context._DataMembers.Pop(); } });
 
-                // Analyze the value expression.
-                if (TSPtr<CExpressionBase> NewValueAst = AnalyzeExpressionAst(ParamAst->Value().AsRef(), SExprCtx::Default().WithResultIsUsed(NegativeParamType)))
+                SEffectSet FunctionEffects = EffectSets::Computes;
+                if(_Context._Function != nullptr && _Context._Function->_Signature.GetFunctionType())
+                {
+                    // Allow at least the function's effects to apply to the default expression
+                    // Note, only propagating <transacts> effects as the BPVM does not support <decides> or <suspends> in parameter default expressions
+                    FunctionEffects = _Context._Function->_Signature.GetEffects() & EffectSets::Transacts;
+                }
+
+                SExprCtx Ctx = SExprCtx::Default().With(FunctionEffects).WithResultIsUsed(NegativeParamType);
+                if (TSPtr<CExpressionBase> NewValueAst = AnalyzeExpressionAst(ParamAst->Value().AsRef(), Ctx))
                 {
                     ParamAst->SetValue(Move(NewValueAst.AsRef()));
                 }
