@@ -1381,7 +1381,7 @@ FGameplayEffectSpecHandle UGameplayAbility::MakeOutgoingGameplayEffectSpec(const
 		{
 			NewHandle.Data->SetByCallerTagMagnitudes = AbilitySpec->SetByCallerTagMagnitudes;
 		}
-
+		BP_EditSpecValues(NewHandle);
 	}
 	return NewHandle;
 }

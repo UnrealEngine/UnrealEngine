@@ -624,6 +624,10 @@ protected:
 
 	UE_API FActiveGameplayEffectHandle ApplyGameplayEffectSpecToOwner(const FGameplayAbilitySpecHandle AbilityHandle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEffectSpecHandle SpecHandle) const;
 
+	/** Change Gameplay effect values before they get applied */
+	UFUNCTION(BlueprintImplementableEvent, Category = Ability, DisplayName = "EditSpecValues", meta = (ScriptName = "EditSpecValues"))
+	UE_API void BP_EditSpecValues(FGameplayEffectSpecHandle SpecHandle) const;
+	
 	// -------------------------------------
 	//  Apply Gameplay effects to Target
 	// -------------------------------------
