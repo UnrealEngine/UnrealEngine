@@ -2188,41 +2188,23 @@ void SInterchangeGenericAssetSkeletonConflictWidget::Construct(const FArguments&
 
 namespace UE::Interchange::Private
 {
-	void RecursivelyCollapseTreeItem(TSharedPtr<STreeView<TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint>>> CompareTree
-		, TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> JointItem)
+	static bool ExpansionFilter_ConflictFilter(TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> Joint)
 	{
-		CompareTree->SetItemExpansion(JointItem, false);
-		for (TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> ChildJoint : JointItem->Children)
-		{
-			RecursivelyCollapseTreeItem(CompareTree, ChildJoint);
-		}
-	}
-
-	void RecursivelyExpandTreeItem(TSharedPtr<STreeView<TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint>>> CompareTree
-		, TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> JointItem)
-	{
-		if (!JointItem->bMatch || !JointItem->bChildConflict)
-		{
-			return;
-		}
-		CompareTree->SetItemExpansion(JointItem, true);
-		for (TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> ChildJoint : JointItem->Children)
-		{
-			RecursivelyExpandTreeItem(CompareTree, ChildJoint);
-		}
+		return Joint.IsValid() && Joint->bMatch && Joint->bChildConflict;
 	}
 }
 
 FReply SInterchangeGenericAssetSkeletonConflictWidget::OnExpandToConflict()
 {
+	using namespace UE::Interchange::Private;
 	for (TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> Joint : Joints)
 	{
-		UE::Interchange::Private::RecursivelyCollapseTreeItem(CompareTree, Joint);
+		OnSetExpansionRecursive(Joint, false);
 	}
 
 	for (TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> Joint : Joints)
 	{
-		UE::Interchange::Private::RecursivelyExpandTreeItem(CompareTree, Joint);
+		OnSetExpansionRecursive(Joint, true, FExpansionPredicate::CreateStatic(&ExpansionFilter_ConflictFilter));
 	}
 	return FReply::Handled();
 }
@@ -2243,20 +2225,46 @@ const FSlateBrush* SInterchangeGenericAssetSkeletonConflictWidget::GetCollapsabl
 	return bShowSectionFlag[(uint8)SectionIndex] ? FAppStyle::GetBrush("Symbols.DownArrow") : FAppStyle::GetBrush("Symbols.RightArrow");
 }
 
+void SInterchangeGenericAssetSkeletonConflictWidget::OnSetExpansionRecursive(TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> SkeletonJoint, bool bShouldBeExpanded, const FExpansionPredicate Predicate)
+{
+	if (!SkeletonJoint.IsValid())
+	{
+		return;
+	}
+
+	if (Predicate.IsBound())
+	{
+		if (!Predicate.Execute(SkeletonJoint))
+		{
+			return;
+		}
+	}
+
+	CompareTree->SetItemExpansion(SkeletonJoint, bShouldBeExpanded);
+	for (TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> ChildJoint : SkeletonJoint->Children)
+	{
+		OnSetExpansionRecursive(ChildJoint, bShouldBeExpanded, Predicate);
+	}
+}
+
 TSharedPtr<SWidget> SInterchangeGenericAssetSkeletonConflictWidget::ConstructSkeletonComparison()
 {
+	using namespace UE::Interchange::Private;
 	FText SkeletonStatus = NSLOCTEXT("SInterchangeGenericAssetSkeletonConflictWidget", "ConstructSkeletonComparison_SkeletonStatus", "The skeleton has some conflicts");
 	
 	CompareTree = SNew(STreeView<TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint>>)
 		.SelectionMode(ESelectionMode::None)
 		.TreeItemsSource(&Joints)
 		.OnGenerateRow(this, &SInterchangeGenericAssetSkeletonConflictWidget::OnGenerateRowCompareTreeView)
-		.OnGetChildren(this, &SInterchangeGenericAssetSkeletonConflictWidget::OnGetChildrenRowCompareTreeView);
-	
+		.OnGetChildren(this, &SInterchangeGenericAssetSkeletonConflictWidget::OnGetChildrenRowCompareTreeView)
+		.OnSetExpansionRecursive(
+			this,
+			&SInterchangeGenericAssetSkeletonConflictWidget::OnSetExpansionRecursive, 
+			FExpansionPredicate());
 
 	for (TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> Joint : Joints)
 	{
-		UE::Interchange::Private::RecursivelyExpandTreeItem(CompareTree, Joint);
+		OnSetExpansionRecursive(Joint, true, FExpansionPredicate::CreateStatic(&ExpansionFilter_ConflictFilter));
 	}
 	
 	return SNew(SBox)
@@ -2314,7 +2322,7 @@ TSharedPtr<SWidget> SInterchangeGenericAssetSkeletonConflictWidget::ConstructSke
 							[
 								SNew(SButton)
 								.HAlign(HAlign_Center)
-								.Text(NSLOCTEXT("SInterchangeGenericAssetMaterialConflictWidget", "SInterchangeGenericAssetMaterialConflic_ExpandToConflict", "Expand To Conflict"))
+								.Text(NSLOCTEXT("SInterchangeGenericAssetSkeletonConflictWidget", "SInterchangeGenericAssetSkeletonConflic_ExpandToConflict", "Expand To Conflict"))
 								.OnClicked(this, &SInterchangeGenericAssetSkeletonConflictWidget::OnExpandToConflict)
 							]
 							+SHorizontalBox::Slot()

@@ -290,6 +290,8 @@ enum class EInterchangeSkeletonCompareSection : uint8
 
 class SInterchangeGenericAssetSkeletonConflictWidget : public SInterchangeBaseConflictWidget
 {
+	using FExpansionPredicate = TDelegate<bool(TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint>)>;
+
 public:
 
 	SLATE_BEGIN_ARGS(SInterchangeGenericAssetSkeletonConflictWidget)
@@ -334,6 +336,11 @@ private:
 	TArray<TSharedPtr<FString>> AssetReferencingSkeleton;
 	TArray<TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint>> Joints;
 	UObject* ReimportObject;
+
+	//////////////////////////////////////////////////////////////////////////
+	// Recursive Expansion
+	void OnSetExpansionRecursive(TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> SkeletonJoint, bool bShouldBeExpanded, const FExpansionPredicate Predicate = FExpansionPredicate());
+	//////////////////////////////////////////////////////////////////////////
 
 	//////////////////////////////////////////////////////////////////////////
 	//Collapse generic

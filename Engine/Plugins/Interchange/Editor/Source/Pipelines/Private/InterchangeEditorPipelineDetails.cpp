@@ -306,40 +306,46 @@ void FInterchangePipelineBaseDetailsCustomization::AddConflictSection()
 		CategoryBuilder.AddCustomRow(ConflictsText).WholeRowContent()
 			[
 				SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Center)
-					.AutoWidth()
-					.Padding(2.0f, 2.0f, 5.0f, 2.0f)
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				.AutoWidth()
+				.Padding(2.0f, 2.0f, 5.0f, 2.0f)
+				[
+					SNew(SImage)
+					.ToolTipText(Conflict_IconTooltip)
+					.Image(ConflictBrush)
+					.ColorAndOpacity(FStyleColors::Warning)
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(Conflict_NameContent)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.ColorAndOpacity(FStyleColors::Warning)
+				]
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Fill)
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.ToolTipText(Conflict_ButtonTooltip)
+					.OnClicked(this, &FInterchangePipelineBaseDetailsCustomization::ShowConflictDialog, ConflictInfo)
+					.Content()
 					[
-						SNew(SImage)
-							.ToolTipText(Conflict_IconTooltip)
-							.Image(ConflictBrush)
-							.ColorAndOpacity(FStyleColors::Warning)
-					]
-					+ SHorizontalBox::Slot()
-					.FillWidth(1.0f)
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-							.Text(Conflict_NameContent)
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.FillHeight(1.0f)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(Conflict_ButtonText)
 							.Font(IDetailLayoutBuilder::GetDetailFont())
-							.ColorAndOpacity(FStyleColors::Warning)
+						]
 					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					[
-						SNew(SButton)
-							.ToolTipText(Conflict_ButtonTooltip)
-							.OnClicked(this, &FInterchangePipelineBaseDetailsCustomization::ShowConflictDialog, ConflictInfo)
-							.Content()
-							[
-								SNew(STextBlock)
-									.Text(Conflict_ButtonText)
-									.Font(IDetailLayoutBuilder::GetDetailFont())
-							]
-					]
-
+				]
 			];
 	}
 }
