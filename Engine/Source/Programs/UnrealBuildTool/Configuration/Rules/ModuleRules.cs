@@ -752,7 +752,7 @@ namespace UnrealBuildTool
 		private OptimizationMode? OptimizationLevelOverride = null;
 
 		/// <summary>
-		/// Allows fine tuning optimization level for speed and\or code size. This requires a private PCH (or NoPCHs, which is not recommended)
+		/// Allows fine tuning optimization level for speed and\or code size.
 		/// </summary>
 		public OptimizationMode OptimizationLevel
 		{
@@ -779,7 +779,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Allows overriding the FP semantics for this module. This requires a private PCH (or NoPCHs, which is not recommended)
+		/// Allows overriding the FP semantics for this module.
 		/// </summary>
 		public FPSemanticsMode FPSemantics
 		{
