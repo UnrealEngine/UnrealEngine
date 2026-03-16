@@ -675,8 +675,18 @@ FCompressedBuffer FPackageTrailer::LoadLocalPayload(const FIoHash& Id, FArchive&
 		return FCompressedBuffer();
 	}
 
-	const int64 PayloadOffsetInFile = PackageTrailerOffset + Header.HeaderLength + Entry->OffsetInFile;
-	Ar.Seek(PayloadOffsetInFile);
+	const FGuardedInt64 PayloadOffsetInFile = FGuardedInt64(PackageTrailerOffset) + Header.HeaderLength + Entry->OffsetInFile;
+	if (PayloadOffsetInFile.InvalidOrLessThan(0) || PayloadOffsetInFile.InvalidOrGreaterOrEqual(Ar.TotalSize()))
+	{
+		UE_LOG(LogSerialization, Warning, TEXT("Unable to load payload '%s' from disk, it's offset is outside of the valid range (0-%lld) from archive '%s'"),
+			*LexToString(Id),
+			Ar.Tell(),
+			*Ar.GetArchiveName());
+
+		return FCompressedBuffer();
+	}
+
+	Ar.Seek(PayloadOffsetInFile.Get(0));
 
 	FCompressedBuffer Payload;
 	Ar << Payload;
