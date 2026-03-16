@@ -67,6 +67,9 @@ namespace UE::Editor::DataStorage
 		// The Columns that this table viewer will display
 		SLATE_ARGUMENT(TArray<TWeakObjectPtr<const UScriptStruct>>, Columns)
 
+		// Generic Metadata about all widgets table viewer is displaying
+		SLATE_ARGUMENT(TSharedPtr<FMetaData>, GenericMetaData)
+
 		// Metadata about the columns the table viewer is displaying
 		SLATE_ARGUMENT(TArray<TSharedPtr<FColumnMetaData>>, ColumnMetaData)
 

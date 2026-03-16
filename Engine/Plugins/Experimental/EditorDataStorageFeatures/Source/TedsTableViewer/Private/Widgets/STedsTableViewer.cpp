@@ -71,10 +71,12 @@ namespace UE::Editor::DataStorage
 		Model = MakeShared<FTedsTableViewerModel>(FTedsTableViewerModel::FArguments{
 			.RowQueryStack = InArgs._QueryStack,
 			.RequestedColumns = InArgs._Columns,
+			.GenericMetaData = InArgs._GenericMetaData,
 			.ColumnMetaData = InArgs._ColumnMetaData,
 			.CellWidgetPurpose = CellWidgetPurpose,
 			.HeaderWidgetPurpose = HeaderWidgetPurpose,
-			.IsItemVisibleDelegate = FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTableViewer::IsItemVisible)
+			.IsItemVisibleDelegate = FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTableViewer::IsItemVisible),
+			.PrimaryColumn = InArgs._PrimaryColumn
 		});
 
 		InstanceCounter++;
