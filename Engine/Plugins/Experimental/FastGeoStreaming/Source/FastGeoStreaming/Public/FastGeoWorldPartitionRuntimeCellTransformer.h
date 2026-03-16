@@ -25,7 +25,7 @@ inline constexpr uint32 EnumToIndex(EFastGeoTransform Value)
 	return static_cast<uint32>(Value);
 }
 
-/** Used to conditionally report the error result when not a success. */
+/** Stores the transformation result and optionally collects the failure reason for debug reports. */
 struct FFastGeoTransformResult
 {
 public:
@@ -34,11 +34,13 @@ public:
 
 	EFastGeoTransform GetResult() const { return TransformResult; }
 	uint32 GetResultIndex() const { return EnumToIndex(TransformResult); }
+	const FString& GetReason() const { return Reason; }
 
-	static bool ShouldReport;
+	static bool bShouldCollectReasons;
 
 private:
 	EFastGeoTransform TransformResult;
+	FString Reason;
 };
 
 /** Defines the memory storage format for FastGeo instance transforms. */
@@ -196,15 +198,6 @@ protected:
 	/** Whether component mobility is supported by the transformer. */
 	bool IsComponentMobilitySupported(USceneComponent* InComponent, FString& OutReason) const;
 
-	FFastGeoTransformResult CanTransformActor(AActor* InActor, bool& bOutIsActorFullyTransformable, TArray<UActorComponent*>& OutTransformableComponents) const;
-	FFastGeoTransformResult IsAllowedActorClass(AActor* InActor) const;
-	FFastGeoTransformResult CanTransformComponent(UActorComponent* InComponent) const;
-	FFastGeoTransformResult IsAllowedComponentClass(UActorComponent* InComponent) const;
-	bool CanRemoveActor(AActor* InActor, TSet<UActorComponent*>& InIgnoredComponents) const;
-	bool CanAlwaysIgnoreActor(AActor* InActor) const;
-	void OnSelectionChanged(UObject* Object);
-	bool IsDebugMode() const;
-
 	struct FTransformableActor
 	{
 		int32 ActorIndex = 0;
@@ -220,11 +213,36 @@ protected:
 		int32 PartiallyTransformableActorCount = 0;
 		int32 TransformedComponentCount = 0;
 
-		void DumpStats(const TCHAR* InPrefixString);
+		void DumpStats(const TCHAR* InPrefixString) const;
 	};
 
+	struct FComponentReport
+	{
+		UActorComponent* Component = nullptr;
+		EFastGeoTransform Result = EFastGeoTransform::Allow;
+		FString Reason;
+	};
+
+	struct FActorReport
+	{
+		AActor* Actor = nullptr;
+		EFastGeoTransform Result = EFastGeoTransform::Allow;
+		FString Reason;
+		TArray<FComponentReport> ComponentReports;
+	};
+
+	FFastGeoTransformResult CanTransformActor(AActor* InActor, bool& bOutIsActorFullyTransformable, TArray<UActorComponent*>& OutTransformableComponents, TArray<FComponentReport>* OutComponentReports = nullptr) const;
+	FFastGeoTransformResult IsAllowedActorClass(AActor* InActor) const;
+	FFastGeoTransformResult CanTransformComponent(UActorComponent* InComponent) const;
+	FFastGeoTransformResult IsAllowedComponentClass(UActorComponent* InComponent) const;
+	bool CanRemoveActor(AActor* InActor, TSet<UActorComponent*>& InIgnoredComponents) const;
+	bool CanAlwaysIgnoreActor(AActor* InActor) const;
+	void OnSelectionChanged(UObject* Object);
+	bool IsDebugMode() const;
+
 	TMap<AActor*, TArray<AActor*>> BuildActorsReferencesMap(const TArray<AActor*>& InActors);
-	void GatherTransformableActors(const TArray<AActor*>& InActors, const ULevel* InLevel, TArray<TPair<AActor*, FTransformableActor>>& OutTransformableActors, FTransformationStats& OutStats);
+	void GatherTransformableActors(const TArray<AActor*>& InActors, const ULevel* InLevel, TArray<TPair<AActor*, FTransformableActor>>& OutTransformableActors, FTransformationStats& OutStats, TArray<FActorReport>* OutReports = nullptr);
+	static void DumpDebugReport(const TCHAR* Title, const TArray<AActor*>& IgnoredActors, const TArray<FActorReport>& ActorReports, const FTransformationStats& Stats);
 #endif
 
 public:
@@ -248,7 +266,7 @@ protected:
 	bool bDebugMode;
 
 	UPROPERTY(EditAnywhere, Transient, SkipSerialization, Category = "Debug")
-	bool bDebugModeOnSelection;
+	bool bDebugSelectionMode;
 	
 	// The following properties are all deprecated in favor of the separate Settings property pointing to a reusable settings asset
 	UPROPERTY(meta = (DeprecatedProperty))
