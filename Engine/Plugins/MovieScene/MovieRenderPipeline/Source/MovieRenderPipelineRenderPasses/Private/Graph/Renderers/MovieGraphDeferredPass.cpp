@@ -17,6 +17,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "EngineModule.h"
 #include "LegacyScreenPercentageDriver.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "OpenColorIODisplayExtension.h"
 #include "SceneManagement.h"
@@ -604,6 +605,12 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 
 						// PPM passes are never the beauty pass.
 						PassSampleState.bIsBeautyPass = false;
+
+						// Post process materials that don't explicitly output alpha will inherit the render
+						// target's clear color (alpha=0), producing a fully transparent image. Detect this
+						// case so the accumulator/output path can force alpha to 1.0.
+						UMaterial* BaseMaterial = Material->GetMaterial();
+						PassSampleState.bForceOpaqueAlpha = !(BaseMaterial && BaseMaterial->IsPostProcessMaterialOutputingAlpha());
 
 						// PPM passes may override the file name format that they use.
 						PassSampleState.FilenameFormatOverride = ParentNode->GetPPMFileNameFormatString();

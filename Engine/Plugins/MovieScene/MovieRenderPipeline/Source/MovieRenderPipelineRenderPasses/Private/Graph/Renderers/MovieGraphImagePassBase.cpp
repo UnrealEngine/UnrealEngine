@@ -669,6 +669,14 @@ void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, cons
 	// This reduces memory requirements and improves performance in the baseline case.
 	if (!SampleStatePayload->bRequiresAccumulator)
 	{
+		// PPM passes that don't output alpha arrive with alpha=0 from the render target clear color.
+		// Fix up alpha here since we can't intercept the GPU readback (it's handled by the engine's
+		// buffer visualization system, not the movie pipeline's surface reader).
+		if (SampleStatePayload->bForceOpaqueAlpha)
+		{
+			SamplePixelData->SetAlphaOpaque();
+		}
+
 		OutputMergerPin->OnCompleteRenderPassDataAvailable_AnyThread(MoveTemp(SamplePixelData));
 		return;
 	}
@@ -677,7 +685,12 @@ void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, cons
 	if (AccumulatorPin->NumChannels == 0)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MoviePipeline/ImageAccumulatorInitMemory"));
-		const int32 ChannelCount = 4;
+
+		// Use 3 channels (RGB) when forcing opaque alpha. FetchFullImageValue() initializes
+		// Rgba[3]=1.0 and only overwrites channels 0..NumChannels-1, so a 3-channel accumulator
+		// produces alpha=1.0 for free during the existing fetch pass -- no extra pixel iteration.
+		const int32 ChannelCount = SampleStatePayload->bForceOpaqueAlpha ? 3 : 4;
+
 		AccumulatorPin->InitMemory(SampleStatePayload->AccumulatorResolution, ChannelCount);
 		AccumulatorPin->ZeroPlanes();
 		AccumulatorPin->AccumulationGamma = 1.f;

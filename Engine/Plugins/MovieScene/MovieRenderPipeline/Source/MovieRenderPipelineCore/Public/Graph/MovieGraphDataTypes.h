@@ -466,6 +466,12 @@ namespace UE::MovieGraph
 		/** Whether this sample represents a sample in the main beauty pass. */
 		bool bIsBeautyPass;
 
+		/**
+		 * When true, forces alpha to 1.0 in the output. Typically used for Post Process Material passes that don't
+		 * explicitly output alpha, where the render target's clear color (alpha=0) would otherwise leak through.
+		 */
+		bool bForceOpaqueAlpha = false;
+
 		/** When using high-res tiling, how many pixels does each tile overlap the adjacent tiles (on each side)? This should be zero if not using tiling. */
 		FIntPoint OverlappedPad;
 
