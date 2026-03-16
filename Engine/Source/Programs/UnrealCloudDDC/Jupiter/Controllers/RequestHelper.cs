@@ -2,6 +2,7 @@
 
 using System;
 using System.Linq;
+using System.Net;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Jupiter.Common;
@@ -188,5 +189,16 @@ public class RequestHelper : IRequestHelper
 		}
 
 		return isPublicPort;
+	}
+
+	public IActionResult? EnsureSingleRangeRequest(HttpContext context)
+	{
+		// asp.net does not support serving multi range requests so we return an error should that be requested
+		if (context.Request.Headers.Range.ToString().Contains(',', StringComparison.OrdinalIgnoreCase))
+		{
+			return new StatusCodeResult((int)HttpStatusCode.NotImplemented);
+		}
+
+		return null;
 	}
 }

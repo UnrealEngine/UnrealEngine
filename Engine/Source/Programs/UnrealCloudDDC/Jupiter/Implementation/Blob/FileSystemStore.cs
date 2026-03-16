@@ -516,7 +516,7 @@ namespace Jupiter.Implementation
 			}
 			FileStream fs = new FileStream(filePath.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, DefaultBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
 
-			return Task.FromResult<BlobContents?>(new BlobContents(fs, fs.Length, $"{_namespaceId}/{path}"));
+			return Task.FromResult<BlobContents?>(new BlobContents(fs, fs.Length, localPath: $"{_namespaceId}/{path}", absolutePath: filePath.FullName));
 		}
 
 		public Task<bool> ExistsAsync(string path, CancellationToken cancellationToken = default)

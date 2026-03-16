@@ -12,12 +12,13 @@ namespace Jupiter.Implementation
 		private Stream? _stream;
 		private readonly IBufferedPayload? _bufferedPayload;
 
-		public BlobContents(Stream stream, long length, string? localPath = null)
+		public BlobContents(Stream stream, long length, string? localPath = null, string? absolutePath = null)
 		{
 			_stream = stream;
 
 			Length = length;
 			LocalPath = localPath;
+			AbsolutePath = absolutePath;
 		}
 
 		public BlobContents(byte[] payload)
@@ -60,6 +61,7 @@ namespace Jupiter.Implementation
 		public long Length { get; }
 
 		public string? LocalPath { get; }
+		public string? AbsolutePath { get; }
 		
 		public IBufferedPayload? BufferedPayload => _bufferedPayload;
 
