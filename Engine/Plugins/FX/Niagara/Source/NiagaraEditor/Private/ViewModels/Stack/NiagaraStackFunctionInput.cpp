@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/Stack/NiagaraStackFunctionInput.h"
+#include "Utilities/NiagaraDynamicMaterialParameterUtils.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Containers/StaticBitArray.h"
@@ -1437,49 +1438,12 @@ TOptional<float> UNiagaraStackFunctionInput::GetMaterialDynamicParamDefaultValue
 		FNiagaraEmitterInstance* ThisEmitterInstance = ThisEmitterViewModel->GetSimulation().Pin().Get();
 		if (ThisEmitterViewModel->GetEmitter().Emitter != nullptr)
 		{
-			for (UNiagaraRendererProperties* RenderProperties : ThisEmitterViewModel->GetEmitter().GetEmitterData()->GetRenderers())
-			{
-				TArray<UMaterialInterface*> UsedMaterialInterfaces;
-				RenderProperties->GetUsedMaterials(ThisEmitterInstance, UsedMaterialInterfaces);
-				for (UMaterialInterface* UsedMaterialInterface : UsedMaterialInterfaces)
-				{
-					if (UsedMaterialInterface != nullptr)
-					{
-						UMaterial* UsedMaterial = UsedMaterialInterface->GetBaseMaterial();
-						if (UsedMaterial != nullptr)
-						{
-							Materials.AddUnique(UsedMaterial);
-							break;
-						}
-					}
-				}
-			}
+			Materials = NiagaraDynamicMaterialParameterUtils::GetMaterialsFromRenderers(
+				ThisEmitterViewModel->GetEmitter().GetEmitterData()->GetRenderers(), ThisEmitterInstance);
 		}
 	}
 
-	for (UMaterial* Material : Materials)
-	{
-		if (Material == nullptr)
-		{
-			continue;
-		}
-
-		TArray<UMaterialExpression*> Expressions;
-		Material->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpression>(Expressions);
-		for (UMaterialExpression* Expression : Expressions)
-		{
-			const UMaterialExpressionDynamicParameter* DynParam = Cast<UMaterialExpressionDynamicParameter>(Expression);
-			if (DynParam == nullptr || DynParam->ParameterIndex != static_cast<uint32>(ParamSlotIdx))
-			{
-				continue;
-			}
-
-			// DefaultValue is FLinearColor; ParamIdx maps to RGBA channels (0=R, 1=G, 2=B, 3=A)
-			return DynParam->DefaultValue.Component(ParamIdx);
-		}
-	}
-
-	return TOptional<float>();
+	return NiagaraDynamicMaterialParameterUtils::GetDynamicParameterDefaultValue(Materials, ParamSlotIdx, ParamIdx);
 }
 
 void UNiagaraStackFunctionInput::RefreshValues()

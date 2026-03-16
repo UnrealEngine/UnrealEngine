@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters.h"
+#include "Utilities/NiagaraDynamicMaterialParameterUtils.h"
 #include "Widgets/Text/STextBlock.h"
 #include "ViewModels/Stack/NiagaraStackPropertyRow.h"
 #include "DetailTreeNode.h"
@@ -75,10 +76,8 @@ TOptional<TSharedPtr<SWidget>> FNiagaraStackObjectPropertyCustomization_Stateles
 TOptional<FText> FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::TryGetDisplayNameForDynamicMaterialParameter(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const
 {
 	UNiagaraStatelessEmitter* OwningStatelessEmitter = EmitterHandleViewModel->GetEmitterHandle()->GetStatelessEmitter();
-
-	TArray<UMaterial*> Materials;
 	FNiagaraEmitterInstance* ThisEmitterInstance = EmitterHandleViewModel->GetEmitterViewModel()->GetSimulation().Pin().Get();
-	Materials = GetMaterialsFromEmitter(*OwningStatelessEmitter, ThisEmitterInstance);
+	TArray<UMaterial*> Materials = NiagaraDynamicMaterialParameterUtils::GetMaterialsFromRenderers(OwningStatelessEmitter->GetRenderers(), ThisEmitterInstance);
 	
 	TMap<UMaterialExpressionDynamicParameter*, TStaticBitArray<4>> DynamicParameterExpressionToOutputMaskMap;
 	TArray<FExpressionInput*> ExpressionInputsToProcess;
@@ -193,32 +192,9 @@ TOptional<FText> FNiagaraStackObjectPropertyCustomization_StatelessModule_Dynami
 TOptional<float> FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::TryGetDefaultValueForDynamicMaterialParameter(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const
 {
 	UNiagaraStatelessEmitter* OwningStatelessEmitter = EmitterHandleViewModel->GetEmitterHandle()->GetStatelessEmitter();
-
 	FNiagaraEmitterInstance* ThisEmitterInstance = EmitterHandleViewModel->GetEmitterViewModel()->GetSimulation().Pin().Get();
-	TArray<UMaterial*> Materials = GetMaterialsFromEmitter(*OwningStatelessEmitter, ThisEmitterInstance);
-
-	for (UMaterial* Material : Materials)
-	{
-		if (Material == nullptr)
-		{
-			continue;
-		}
-
-		TArray<UMaterialExpression*> Expressions;
-		Material->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpression>(Expressions);
-		for (UMaterialExpression* Expression : Expressions)
-		{
-			const UMaterialExpressionDynamicParameter* DynamicParameterExpression = Cast<UMaterialExpressionDynamicParameter>(Expression);
-			if (DynamicParameterExpression == nullptr || DynamicParameterExpression->ParameterIndex != static_cast<uint32>(ParameterIndex))
-			{
-				continue;
-			}
-
-			return DynamicParameterExpression->DefaultValue.Component(ParameterChannel);
-		}
-	}
-
-	return TOptional<float>();
+	TArray<UMaterial*> Materials = NiagaraDynamicMaterialParameterUtils::GetMaterialsFromRenderers(OwningStatelessEmitter->GetRenderers(), ThisEmitterInstance);
+	return NiagaraDynamicMaterialParameterUtils::GetDynamicParameterDefaultValue(Materials, ParameterIndex, ParameterChannel);
 }
 
 void FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::GenerateContextMenuActions(UNiagaraStackPropertyRow* StackPropertyRow, FMenuBuilder& MenuBuilder) const
@@ -352,30 +328,6 @@ void FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialPar
 	}
 }
 
-TArray<UMaterial*> FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::GetMaterialsFromEmitter(
-	const UNiagaraStatelessEmitter& InEmitter, const FNiagaraEmitterInstance* InEmitterInstance) const
-{
-	TArray<UMaterial*> ResultMaterials;
-	for (UNiagaraRendererProperties* RenderProperties : InEmitter.GetRenderers())
-	{
-		TArray<UMaterialInterface*> UsedMaterialInteraces;
-		RenderProperties->GetUsedMaterials(InEmitterInstance, UsedMaterialInteraces);
-		for (UMaterialInterface* UsedMaterialInterface : UsedMaterialInteraces)
-		{
-			if (UsedMaterialInterface != nullptr)
-			{
-				UMaterial* UsedMaterial = UsedMaterialInterface->GetBaseMaterial();
-				if (UsedMaterial != nullptr)
-				{
-					ResultMaterials.AddUnique(UsedMaterial);
-					break;
-				}
-			}
-		}
-	}
-
-	return ResultMaterials;
-}
 
 void FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::GetParameterIndexAndChannel(TSharedRef<FDetailTreeNode> DetailTreeNode, int32& OutParameterIndex, int32& OutParameterChannel) const
 {

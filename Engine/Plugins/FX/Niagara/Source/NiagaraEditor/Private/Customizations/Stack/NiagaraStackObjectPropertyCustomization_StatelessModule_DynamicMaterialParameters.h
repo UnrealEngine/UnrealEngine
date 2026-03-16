@@ -9,13 +9,10 @@
 #define UE_API NIAGARAEDITOR_API
 
 class FNiagaraEmitterHandleViewModel;
-class FNiagaraEmitterInstance;
-class UNiagaraStatelessEmitter;
 class UNiagaraStackPropertyRow;
-class UMaterial;
 class FDetailTreeNode;
 struct FExpressionInput;
-
+class FMenuBuilder;
 
 class FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters
 	: public FNiagaraStackObjectPropertyCustomization
@@ -35,7 +32,6 @@ private:
 	UE_API TOptional<float> TryGetDefaultValueForDynamicMaterialParameter(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const;
 
 	UE_API void GetChannelUsedBitMask(FExpressionInput* Input, TStaticBitArray<4>& ChannelUsedMask) const;
-	UE_API TArray<UMaterial*> GetMaterialsFromEmitter(const UNiagaraStatelessEmitter& InEmitter, const FNiagaraEmitterInstance* InEmitterInstance) const;
 	UE_API void GetParameterIndexAndChannel(TSharedRef<FDetailTreeNode> DetailTreeNode, int32& OutParameterIndex, int32& OutParameterChannel) const;
 
 private:
