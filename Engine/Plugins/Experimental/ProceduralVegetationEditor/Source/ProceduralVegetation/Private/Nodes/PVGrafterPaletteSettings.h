@@ -13,7 +13,9 @@ class UPVGrafterPaletteSettings : public UPVBaseSettings
 	GENERATED_BODY()
 
 public:
-#if WITH_EDITOR
+	UPVGrafterPaletteSettings();
+
+	#if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("Grafter Palette")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;

@@ -128,10 +128,10 @@ struct FPVGrafterDistributionParametricSettings
 	float BaseScale = 0.2f;
 
 	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f))
-	float RandomizeScaleAngleMinimum = 1.0f;
+	float RandomizeScaleMinimum = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings", meta=(PCG_Overridable, ClampMin=1.0f, ClampMax=2.0f))
-	float RandomizeScaleAngleMaximum = 1.0f;
+	float RandomizeScaleMaximum = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings",
 		meta=(PCG_Overridable, XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))

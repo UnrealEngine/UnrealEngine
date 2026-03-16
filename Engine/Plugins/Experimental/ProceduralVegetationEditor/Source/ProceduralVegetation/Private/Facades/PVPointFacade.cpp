@@ -823,6 +823,11 @@ namespace PV::Facades
 		return BudLightDetected.Get();
 	}
 
+	const TManagedArray<TArray<float>>& FPointFacade::GetBudLateralMeristemArrays() const
+	{
+		return BudLateralMeristem.Get();
+	}
+
 	void FPointFacade::SetBudLightDetectedArraysFromIndex(const TArray<TArray<float>>& InputArray, const int32 StartIndex)
 	{
 		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(BudLightDetected, InputArray, StartIndex);

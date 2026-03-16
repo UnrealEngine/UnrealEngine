@@ -236,6 +236,8 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		
 		const TManagedArray<TArray<float>>& GetBudLightDetectedArrays() const;
 		
+		const TManagedArray<TArray<float>>& GetBudLateralMeristemArrays() const;
+		
 		void SetBudLightDetectedArraysFromIndex(const TArray<TArray<float>>& InputArray, const int32 StartIndex);
 
 		void GetBudDevelopment(int32 Index, TArray<int>& OutValue) const;

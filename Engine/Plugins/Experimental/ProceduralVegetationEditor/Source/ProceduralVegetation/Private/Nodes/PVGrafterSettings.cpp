@@ -262,8 +262,8 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 			? FParametricSettings::EDistributionBasis::Plant
 			: FParametricSettings::EDistributionBasis::Branch,
 			.BaseScale = Settings->ParametricSettings.BaseScale,
-			.RandomizeScaleAngleMinimum = Settings->ParametricSettings.RandomizeScaleAngleMinimum,
-			.RandomizeScaleAngleMaximum = Settings->ParametricSettings.RandomizeScaleAngleMaximum,
+			.RandomizeScaleAngleMinimum = Settings->ParametricSettings.RandomizeScaleMinimum,
+			.RandomizeScaleAngleMaximum = Settings->ParametricSettings.RandomizeScaleMaximum,
 			.ScaleRamp = &Settings->ParametricSettings.ScaleRamp
 		};
 

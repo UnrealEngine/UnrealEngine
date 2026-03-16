@@ -9,12 +9,21 @@
 #include "DataTypes/PVGrowthData.h"
 #include "Facades/PVMetaInfoFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Helpers/PVFoliageHelper.h"
 
 #define LOCTEXT_NAMESPACE "PVGrafterPaletteSettings"
 
 #if WITH_EDITOR
+UPVGrafterPaletteSettings::UPVGrafterPaletteSettings()
+{
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		GrafterInfos = { FPVFoliageAttributes{} };
+	}
+}
+
 FText UPVGrafterPaletteSettings::GetDefaultNodeTitle() const
 {
 	return LOCTEXT("NodeTitle", "Grafter Palette");

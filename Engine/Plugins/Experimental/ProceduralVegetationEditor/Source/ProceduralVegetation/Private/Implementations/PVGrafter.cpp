@@ -251,6 +251,14 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 			});
 
 	PointFacadeOut.SetPointScalesFromIndex(TransformedPointScales, PointFacadeOutStartIndex);
+	
+	const TManagedArray<TArray<float>>& BudLateralMeristemArrays = PointFacadeSourceGraft.GetBudLateralMeristemArrays();
+
+	ForEachGraftPointExcludingRoot(NumOfPointsInSourceGraft, SourceGraftTrunkRootPointIndex,
+		[&](const int32 SourcePointIndex, const int32 TargetPointIndex)
+			{
+				PointFacadeOut.SetBudLateralMeristem(TargetPointIndex + PointFacadeOutStartIndex, BudLateralMeristemArrays[SourcePointIndex]);
+			});
 
 	const TManagedArray<float>& LFRs = PointFacadeSourceGraft.GetLengthFromRootsArray();
 	TArray<float> TransformedLFRs;
@@ -541,6 +549,8 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 	}
 
 
+	TArray<int32> HostAncestorPrefix = BranchFacadeOut.GetParents(InAttributes.BranchIndex);
+	HostAncestorPrefix.Add(BranchFacadeOut.GetBranchNumber(InAttributes.BranchIndex));
 	SourceIndex = 0;
 	TargetIndex = NumOfBranchesInTarget;
 	while (SourceIndex < NumOfBranchesInSource)
@@ -550,14 +560,14 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 		{
 			const TArray<int32>& SourceBranchParents = BranchFacadeSourceGraft.GetParents(SourceIndex);
 			const int32 NumOfParentsInSource = SourceBranchParents.Num();
-			TArray<int32> TransformedParents;
-			TransformedParents.SetNum(NumOfParentsInSource);
+			TArray<int32> TransformedParents = HostAncestorPrefix;
 
 			for (int32 j = 0; j < NumOfParentsInSource; ++j)
 			{
-				if (SourceOldBranchNumbersToNewBranchNumbers.Contains(SourceBranchParents[j]))
+				if (SourceBranchParents[j] != 0 
+					&& SourceOldBranchNumbersToNewBranchNumbers.Contains(SourceBranchParents[j]))
 				{
-					TransformedParents[j] = SourceOldBranchNumbersToNewBranchNumbers[SourceBranchParents[j]];
+					TransformedParents.Add(SourceOldBranchNumbersToNewBranchNumbers[SourceBranchParents[j]]);
 				}
 			}
 
@@ -759,6 +769,7 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 			}
 		};
 
+	auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
 	for (const auto& AttachmentPoint : AttachmentPoints)
 	{
 		const int32 PickedCandidateIndex = ConditionPicker::PickCandidateIndex(
@@ -781,7 +792,15 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 				AttachmentPoint.PointAlpha,
 				CurrentBudNumber,
 				CurrentBudNumber);
+			
 			CurrentBudNumber++;
+			
+			auto& Points = BranchPointsAttribute[AttachmentPoint.BranchIndex];
+			Points.Add(AttachmentPointIndex);
+			Points.Sort([PointLengthFromRootAttribute](const int32& A, const int32& B)
+					{
+						return PointLengthFromRootAttribute[A] < PointLengthFromRootAttribute[B];
+					});
 		}
 
 		FPVGraftAttributes Attributes{
@@ -888,6 +907,8 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 			}
 		};
 
+	auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
+	auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
 	for (const auto& AttachmentPoint : AttachmentPoints)
 	{
 		const int32 PickedCandidateIndex = ConditionPicker::PickCandidateIndex(
@@ -918,8 +939,15 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 				AttachmentPoint.PointAlpha,
 				CurrentBudNumber,
 				CurrentBudNumber);
-
+			
 			CurrentBudNumber++;
+			
+			auto& Points = BranchPointsAttribute[AttachmentPoint.BranchIndex];
+			Points.Add(AttachmentPointIndex);
+			Points.Sort([PointLengthFromRootAttribute](const int32& A, const int32& B)
+					{
+						return PointLengthFromRootAttribute[A] < PointLengthFromRootAttribute[B];
+					});
 		}
 
 		FPVGraftAttributes Attributes
