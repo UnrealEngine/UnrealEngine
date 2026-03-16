@@ -10,7 +10,7 @@ URigVMEditorSettings::URigVMEditorSettings(const FObjectInitializer& ObjectIniti
     : Super(ObjectInitializer)
 #if WITH_EDITORONLY_DATA
 	, bEnableContextMenuTimeSlicing(true)
-	, bEnableFuzzySearchInActionMenu(true)
+	, bEnableFuzzySearchInActionMenu(false)
 	, MinimumFuzzyScore(25.f)
 #endif
 {
