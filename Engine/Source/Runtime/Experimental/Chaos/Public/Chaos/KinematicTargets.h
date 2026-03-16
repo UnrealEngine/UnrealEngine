@@ -170,6 +170,19 @@ namespace Chaos
 			return IsEqual(other.KinematicTarget());
 		}
 
+		bool IsNearlyEqual(const FKinematicTarget& other, FReal Leniency = UE_KINDA_SMALL_NUMBER) const
+		{
+			return Mode == other.Mode &&
+				FVec3::IsNearlyEqual(Position, other.Position, Leniency) &&
+				FRotation3f::IsNearlyEqual(Rotation, other.Rotation, static_cast<FRealSingle>(Leniency));
+		}
+
+		template <typename TOther>
+		bool IsNearlyEqual(const TOther& other, FReal Leniency = UE_KINDA_SMALL_NUMBER) const
+		{
+			return IsNearlyEqual(other.KinematicTarget(), Leniency);
+		}
+
 		bool operator==(const FKinematicTarget& other) const
 		{
 			return IsEqual(other);

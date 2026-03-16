@@ -120,6 +120,12 @@ bool SimWritablePropsMayChange(const TGeometryParticleHandle<FReal,3>& Handle)
 	return ObjectState == EObjectStateType::Dynamic || ObjectState == EObjectStateType::Sleeping;
 }
 
+namespace ResimulationCVars
+{
+	float DesyncLeniencyValue = 0.5f;
+	FAutoConsoleVariableRef CVarResimDesyncLeniencyValue(TEXT("p.Resim.DesyncLeniencyValue"), DesyncLeniencyValue, TEXT("Value of leniency when comparing current state with cached state to determine if particle is in sync of not, leniency should cover network quantization of state else particles will always be considered desynced after having a server state applied. Default RepMovement quantization is WholeNumber which means a max loss of 0.5 units in precision."));
+}
+
 template <bool bSkipDynamics>
 bool FGeometryParticleStateBase::IsInSync(const FGeometryParticleHandle& Handle, const FFrameAndPhase FrameAndPhase, const FDirtyPropertiesPool& Pool) const
 {
@@ -358,6 +364,11 @@ void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 		}
 	};
 
+	DynamicHandlesUpdateHolder.Reset(0);
+	SleepingHandlesUpdateHolder.Reset(0);
+	StaticHandlesUpdateHolder.Reset(0);
+	KinematicHandlesUpdateHolder.Reset(0);
+
 	for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 	{
 		FGeometryParticleHandle* PTParticle = DirtyParticleInfo.GetObjectPtr();
@@ -406,25 +417,45 @@ void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 			{
 				Particle->SetInertiaConditioningDirty();
 			}
-		
-			Particle->SetDisabled(Data.Disabled());
-			Solver->GetEvolution()->SetParticleObjectState(Particle, Data.ObjectState());
 
-			// Todo: EResimType should be set by a resimulation system and ApplyTargets() should only process particles marked for resim
-			if (!ResimConsoleVars::bIsBubbleResimEnabled)
+			switch (Data.ObjectState())
 			{
-				switch (Data.ObjectState())
-				{
 				case EObjectStateType::Dynamic:
-				case EObjectStateType::Sleeping:
-					Particle->SetResimType(EResimType::FullResim);
+				{
+					DynamicHandlesUpdateHolder.Add(Particle);
 					break;
-				default:
-					Particle->SetResimType(EResimType::ResimAsFollower);
+				}
+				case EObjectStateType::Sleeping:
+				{
+					SleepingHandlesUpdateHolder.Add(Particle);
+					break;
+				}
+				case EObjectStateType::Static:
+				{
+					StaticHandlesUpdateHolder.Add(Particle);
+					break;
+				}
+				case EObjectStateType::Kinematic:
+				{
+					KinematicHandlesUpdateHolder.Add(Particle);
 					break;
 				}
 			}
 		});
+
+		if (FPBDRigidsEvolution* Evolution = Solver->GetEvolution())
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_ApplyTargets_UpdateObjectsState);
+
+			// Update the particles object states
+			Evolution->SetParticlesObjectState(DynamicHandlesUpdateHolder, EObjectStateType::Dynamic, false);
+			Evolution->SetParticlesObjectState(SleepingHandlesUpdateHolder, EObjectStateType::Sleeping, false);
+			Evolution->SetParticlesObjectState(StaticHandlesUpdateHolder, EObjectStateType::Static, false);
+			Evolution->SetParticlesObjectState(KinematicHandlesUpdateHolder, EObjectStateType::Kinematic, false);
+
+			// Update the dirty views
+			Evolution->GetParticles().UpdateDirtyViews();
+		}
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 		if (FChaosVisualDebuggerTrace::IsTracing() && CVDDC_ResimDetails->IsChannelEnabled())
@@ -784,10 +815,10 @@ void FRewindData::UnfreezeParticlesOutsideResimBubbles()
 		
 		if(Chaos::ResimConsoleVars::BubbleResimEnableCheapFreeze)
 		{
-			FrozenDynamicHandles.Reset(FrozenParticles.Num());
-			FrozenSleepingHandles.Reset(FrozenParticles.Num());
-			FrozenStaticHandles.Reset(FrozenParticles.Num());
-			FrozenKinematicHandles.Reset(FrozenParticles.Num());
+			DynamicHandlesUpdateHolder.Reset(FrozenParticles.Num());
+			SleepingHandlesUpdateHolder.Reset(FrozenParticles.Num());
+			StaticHandlesUpdateHolder.Reset(FrozenParticles.Num());
+			KinematicHandlesUpdateHolder.Reset(FrozenParticles.Num());
 		}
 		for (TPair<Chaos::FPhysicsProxyHandle, EObjectStateType>& FrozenParticle : FrozenParticles)
 		{
@@ -801,21 +832,21 @@ void FRewindData::UnfreezeParticlesOutsideResimBubbles()
 					{
 						if (Chaos::ResimConsoleVars::BubbleResimEnableCheapFreeze)
 						{
-							if(PreResimObjectState == EObjectStateType::Dynamic)
+							if (PreResimObjectState == EObjectStateType::Dynamic)
 							{
-								FrozenDynamicHandles.Add(RigidParticleHandle);
+								DynamicHandlesUpdateHolder.Add(RigidParticleHandle);
 							}
 							else if(PreResimObjectState == EObjectStateType::Sleeping)
 							{
-								FrozenSleepingHandles.Add(RigidParticleHandle);
+								SleepingHandlesUpdateHolder.Add(RigidParticleHandle);
 							}
 							if (PreResimObjectState == EObjectStateType::Static)
 							{
-								FrozenStaticHandles.Add(RigidParticleHandle);
+								StaticHandlesUpdateHolder.Add(RigidParticleHandle);
 							}
 							else if (PreResimObjectState == EObjectStateType::Kinematic)
 							{
-								FrozenKinematicHandles.Add(RigidParticleHandle);
+								KinematicHandlesUpdateHolder.Add(RigidParticleHandle);
 							}
 						}
 						else
@@ -840,10 +871,10 @@ void FRewindData::UnfreezeParticlesOutsideResimBubbles()
 		QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_ReportObjectsState);
 		
 		// Update the frozen particles handles with the value pre-resim
-		Evolution->SetParticlesObjectState(FrozenDynamicHandles, EObjectStateType::Dynamic, false);
-		Evolution->SetParticlesObjectState(FrozenSleepingHandles, EObjectStateType::Sleeping, false);
-		Evolution->SetParticlesObjectState(FrozenStaticHandles, EObjectStateType::Static, false);
-		Evolution->SetParticlesObjectState(FrozenKinematicHandles, EObjectStateType::Kinematic, false);
+		Evolution->SetParticlesObjectState(DynamicHandlesUpdateHolder, EObjectStateType::Dynamic, false);
+		Evolution->SetParticlesObjectState(SleepingHandlesUpdateHolder, EObjectStateType::Sleeping, false);
+		Evolution->SetParticlesObjectState(StaticHandlesUpdateHolder, EObjectStateType::Static, false);
+		Evolution->SetParticlesObjectState(KinematicHandlesUpdateHolder, EObjectStateType::Kinematic, false);
 	
 		// Update the dirty views
 		Evolution->GetParticles().UpdateDirtyViews();
@@ -1051,9 +1082,29 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 		{
 			DirtyParticleInfo.bResimAsFollower = ParticlesToForceResimAsFollower.Contains(DirtyParticleInfo.GetObjectPtr());
 		}
+
 		for (FGeometryParticleHandle* GeometryParticle : ParticlesOverlappingBubble)
 		{
-			GeometryParticle->SetResimType(ParticlesToForceResimAsFollower.Contains(GeometryParticle) ? EResimType::ResimAsFollower : EResimType::FullResim);
+			if (GeometryParticle)
+			{
+				if (FDirtyParticleInfo* DirtyParticleInfo = FindDirtyObj(*GeometryParticle))
+				{
+					if (!DirtyParticleInfo->bResimAsFollower)
+					{
+						const IPhysicsProxyBase* PhysicsProxy = GeometryParticle->PhysicsProxy();
+						if (PhysicsProxy && PhysicsProxy->GetMarkedDeleted())
+						{
+							// Force resim as follower when pending delete and we have history for the particle (we have FDirtyParticleInfo)
+							DirtyParticleInfo->bResimAsFollower = true;
+						}
+					}
+					GeometryParticle->SetResimType(DirtyParticleInfo->bResimAsFollower ? EResimType::ResimAsFollower : EResimType::FullResim);
+				}
+				else
+				{
+					GeometryParticle->SetResimType(ParticlesToForceResimAsFollower.Contains(GeometryParticle) ? EResimType::ResimAsFollower : EResimType::FullResim);
+				}
+			}
 		}
 	}
 	else
@@ -1068,12 +1119,23 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 				// Force resim as follower
 				DirtyParticleInfo.bResimAsFollower = ParticlesToForceResimAsFollower.Contains(GeometryParticle);
 			}
+
+			if (!DirtyParticleInfo.bResimAsFollower)
+			{
+				const IPhysicsProxyBase* PhysicsProxy = GeometryParticle->PhysicsProxy();
+				if (PhysicsProxy && PhysicsProxy->GetMarkedDeleted())
+				{
+					// Force resim as follower when pending delete
+					DirtyParticleInfo.bResimAsFollower = true;
+				}
+			}
+			GeometryParticle->SetResimType(DirtyParticleInfo.bResimAsFollower ? EResimType::ResimAsFollower : EResimType::FullResim);
 		}
 	}
 
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_RewindParticles);
-		for(FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
+		for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 		{
 			FGeometryParticleHandle* GeometryParticle = DirtyParticleInfo.GetObjectPtr();
 			FKinematicGeometryParticleHandle* KinematicParticle = GeometryParticle->CastToKinematicParticle();
@@ -1084,12 +1146,12 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 		
 			FGeometryParticleStateBase& History = DirtyParticleInfo.GetHistory(); //non-const in case we need to record what's at head for a rewind (CurFrame has already been increased to the next frame)
 
-			if (!ResimConsoleVars::bIsBubbleResimEnabled || GeometryParticle->ResimType() != EResimType::FrozenDuringResim)
+			const bool bResimAsFollower = DirtyParticleInfo.bResimAsFollower;
+
+			if (GeometryParticle->ResimType() == EResimType::FullResim)
 			{
 				CachePreResimState(*GeometryParticle);
 			}
-
-			const bool bResimAsFollower = DirtyParticleInfo.bResimAsFollower;
 
 			if (KinematicParticle)
 			{
@@ -1101,7 +1163,7 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 			bool bAnyChange = false;
 
 			// With bubble resim enabled, we only rewind particles in the bubble		
-			bool ShouldRewind = !ResimConsoleVars::bIsBubbleResimEnabled || GeometryParticle->ResimType() != EResimType::FrozenDuringResim;
+			bool ShouldRewind = GeometryParticle->ResimType() != EResimType::FrozenDuringResim;
 			if (ShouldRewind)
 			{
 				bAnyChange = RewindHelper(GeometryParticle, bResimAsFollower, History.ParticlePositionRotation, [&](auto Particle, const auto& Data) {Particle->SetXR(Data); });
@@ -1120,14 +1182,8 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 						}
 					});
 				bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.Dynamics, [](auto Particle, const auto& Data) {Particle->SetDynamics(Data); });
-				bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.DynamicsMisc, [this](auto Particle, const auto& Data) {Solver->SetParticleDynamicMisc(Particle, Data); });
+				bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.DynamicsMisc, [this](auto Particle, const auto& Data) { Solver->SetParticleDynamicMisc(Particle, Data);	});
 				bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.MassProps, [](auto Particle, const auto& Data) {Particle->SetMassProps(Data); });
-			}
-
-			// Set this after rewinding, since ResimType gets overwritten if NonFrequentData is cached
-			if (!ResimConsoleVars::bIsBubbleResimEnabled)
-			{
-				GeometryParticle->SetResimType(bResimAsFollower ? EResimType::ResimAsFollower : EResimType::FullResim);
 			}
 
 			if (!bResimAsFollower && bAnyChange)
@@ -1237,6 +1293,14 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 		return false;
 	};
 
+	if (bRewindDataOptimization)
+	{
+		DynamicHandlesUpdateHolder.Reset(0);
+		SleepingHandlesUpdateHolder.Reset(0);
+		StaticHandlesUpdateHolder.Reset(0);
+		KinematicHandlesUpdateHolder.Reset(0);
+	}
+
 	for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 	{
 		FGeometryParticleHandle* GeometryParticle = DirtyParticleInfo.GetObjectPtr();
@@ -1287,7 +1351,10 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 			if (Data.GetMode() != EKinematicTargetMode::None)
 			{
 				Particle->SetKinematicTarget(Data);
-				Solver->GetEvolution()->GetParticles().MarkMovingKinematic(Particle->Handle()); // Update SOA views with this particle as being moving kinematic
+				if (!bRewindDataOptimization)
+				{
+					Solver->GetEvolution()->GetParticles().MarkMovingKinematic(Particle->Handle()); // Update SOA views with this particle as being moving kinematic
+				}
 				return true;
 			}
 			return false;
@@ -1296,13 +1363,14 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 		if (bRewindDataOptimization)
 		{
 			// Set disabled true/false and object state
-			bool bHasUpdatedSOAs = RewindHelper(RigidParticle, History.DynamicsMisc, [this](auto Particle, const auto& Data) -> bool
+			bHasChanged |= RewindHelper(RigidParticle, History.DynamicsMisc, [this, bHasChanged](auto Particle, const auto& Data) -> bool
 				{
 					if (Particle == nullptr)
 					{
-						return false; // SOAs views have not been updated
+						return false;
 					}
 
+					bool bAppliedChange = false;
 					if (Particle->Disabled() != Data.Disabled())
 					{
 						if (Data.Disabled())
@@ -1313,29 +1381,51 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 						{
 							Solver->GetEvolution()->EnableParticle(Particle);
 						}
+						bAppliedChange |= true;
 					}
 
 					if (Particle->ObjectState() != Data.ObjectState())
 					{
-						Solver->GetEvolution()->SetParticleObjectState(Particle, Data.ObjectState());
-						return true; // SOA views are updated when calling this function
+						bAppliedChange = true;
 					}
 
-					return false; // SOAs views have not been updated
-				});
+					if (bHasChanged || bAppliedChange)
+					{
+						switch (Data.ObjectState())
+						{
+							case EObjectStateType::Dynamic:
+							{
+								// If the particle is dynamic we must fix the collision anchors so that friction doesn't undo the movement
+								Particle->ParticleCollisions().VisitCollisions(
+									[this, Particle](FPBDCollisionConstraint& Collision)
+									{
+										Collision.UpdateParticleTransform(Particle);
+										return ECollisionVisitorResult::Continue;
+									});
 
-			// If not already done, update SOA views else particles might not get updated
-			if (!bHasUpdatedSOAs)
-			{
-				if (RigidParticle)
-				{
-					Solver->GetEvolution()->GetParticles().SetDynamicParticleSOA(RigidParticle->Handle());
-				}
-				else if (FPBDRigidClusteredParticleHandle* Clustered = GeometryParticle->CastToClustered())
-				{
-					Solver->GetEvolution()->GetParticles().SetClusteredParticleSOA(Clustered->Handle());
-				}	
-			}
+								DynamicHandlesUpdateHolder.Add(Particle);
+								break;
+							}
+							case EObjectStateType::Sleeping:
+							{
+								SleepingHandlesUpdateHolder.Add(Particle);
+								break;
+							}
+							case EObjectStateType::Static:
+							{
+								StaticHandlesUpdateHolder.Add(Particle);
+								break;
+							}
+							case EObjectStateType::Kinematic:
+							{
+								KinematicHandlesUpdateHolder.Add(Particle);
+								break;
+							}
+						}
+					}
+
+					return bAppliedChange;
+				});
 		}
 		else
 		{
@@ -1356,16 +1446,6 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 			RewindHelper(RigidParticle, History.MassProps, [](auto Particle, const auto& Data) -> bool { Particle->SetMassProps(Data); return true; });
 		}
 
-		// If the particle is dynamic we must fix the collision anchors so that friction doesn't undo the movement
-		if (GeometryParticle->ObjectState() == EObjectStateType::Dynamic)
-		{
-			GeometryParticle->ParticleCollisions().VisitCollisions(
-				[this, GeometryParticle](FPBDCollisionConstraint& Collision)
-				{
-					Collision.UpdateParticleTransform(GeometryParticle);
-					return ECollisionVisitorResult::Continue;
-				});
-		}
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 		if (bHasChanged && RigidParticle && FChaosVisualDebuggerTrace::IsTracing() && CVDDC_ResimDetails->IsChannelEnabled())
@@ -1373,6 +1453,23 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 			CVD_TRACE_PARTICLE(RigidParticle);
 		}
 #endif
+	}
+
+	if (bRewindDataOptimization)
+	{
+		if (FPBDRigidsEvolution* Evolution = Solver->GetEvolution())
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_StepNonResimParticles_UpdateObjectsState);
+
+			// Update the particles object states
+			Evolution->SetParticlesObjectState(DynamicHandlesUpdateHolder, EObjectStateType::Dynamic, false);
+			Evolution->SetParticlesObjectState(SleepingHandlesUpdateHolder, EObjectStateType::Sleeping, false);
+			Evolution->SetParticlesObjectState(StaticHandlesUpdateHolder, EObjectStateType::Static, false);
+			Evolution->SetParticlesObjectState(KinematicHandlesUpdateHolder, EObjectStateType::Kinematic, false);
+
+			// Update the dirty views
+			Evolution->GetParticles().UpdateDirtyViews();
+		}
 	}
 }
 
@@ -1547,7 +1644,7 @@ void FRewindData::AdvanceFrameImp(IResimCacheBase* ResimCache)
 			ensure(IsResimAndInSync(*Info.GetObjectPtr()) || Info.GetHistory().IsClean(FrameAndPhase));  //Sim hasn't run yet so PostCallbacks (sim results) should be clean
 	
 			//if hasn't changed in a while stop tracking
-			if (Info.LastDirtyFrame < EarliestFrame)
+			if (Info.LastDirtyFrame < EarliestFrame && !IsResim())
 			{
 				RemoveObject(Info.GetObjectPtr(), EAllowShrinking::No);
 			}
@@ -1558,7 +1655,7 @@ void FRewindData::AdvanceFrameImp(IResimCacheBase* ResimCache)
 
 				if (IsResim())
 				{
-					if (!bRewindDataOptimization && !Info.bResimAsFollower)
+					if (!bRewindDataOptimization && Handle->ResimType() == EResimType::FullResim)
 					{
 						DesyncIfNecessary</*bSkipDynamics=*/false>(Info, FrameAndPhase);
 					}
@@ -1820,16 +1917,118 @@ void FRewindData::SpawnProxyIfNeeded(FSingleParticlePhysicsProxy& Proxy)
 	}
 }
 
+void FRewindData::DisableInHistoryFromFrame(IPhysicsProxyBase* PhysicsProxy, int32 DisableFromFrame)
+{
+	if (!Solver || !Solver->GetEvolution())
+	{
+		return;
+	}
+	
+	// If no from frame is specified, go back the amount of frames we are currently forward predicted
+	if (DisableFromFrame == INDEX_NONE)
+	{
+		DisableFromFrame = LatestFrame - FMath::RoundToInt32(NumPredictedFramesAverage);
+	}
+
+	auto DisableInHistoryHelper = [&, DisableFromFrame](const FGeometryParticleHandle* Handle)
+	{
+		if (FDirtyParticleInfo* Info = FindDirtyObj(*Handle))
+		{
+			FGeometryParticleStateBase& History = Info->GetHistory();
+			FFrameAndPhase FrameAndPhase { DisableFromFrame , FFrameAndPhase::PrePushData };
+			for (int32 Frame = DisableFromFrame; Frame <= LatestFrame; Frame++)
+			{
+				FrameAndPhase.Frame = Frame;
+
+				// Check if we have particle data in history to overwrite
+				if (!History.DynamicsMisc.IsClean(FrameAndPhase))
+				{
+					FParticleDynamicMisc& DynamicsMisc = History.DynamicsMisc.Insert(FrameAndPhase, PropertiesPool);
+					DynamicsMisc.SetDisabled(true);
+				}
+
+				// Check if we have target state data in history to overwrite
+				if (!History.TargetStates.IsClean(FrameAndPhase))
+				{
+					FParticleDynamicMisc& DynamicsMisc = History.TargetStates.Insert(FrameAndPhase, PropertiesPool);
+					DynamicsMisc.SetDisabled(true);
+				}
+			}
+		}
+	};
+
+	if (PhysicsProxy)
+	{
+		switch (PhysicsProxy->GetType())
+		{
+		case EPhysicsProxyType::SingleParticleProxy:
+		{
+			if (const FSingleParticlePhysicsProxy* Proxy = static_cast<const FSingleParticlePhysicsProxy*>(PhysicsProxy))
+			{
+				if (const FGeometryParticleHandle* Handle = Proxy->GetHandle_LowLevel())
+				{
+					DisableInHistoryHelper(Handle);
+				}
+			}
+			break;
+		}
+		case EPhysicsProxyType::ClusterUnionProxy:
+		{
+			if (const FClusterUnionPhysicsProxy* Proxy = static_cast<const FClusterUnionPhysicsProxy*>(PhysicsProxy))
+			{
+				if (const FGeometryParticleHandle* Handle = Proxy->GetParticle_Internal())
+				{
+					DisableInHistoryHelper(Handle);
+
+					// Iterate over and process all owned particles in the union also
+					FClusterUnionManager& ClusterUnionManager =	Solver->GetEvolution()->GetRigidClustering().GetClusterUnionManager();
+					if (const Chaos::FClusterUnion* Union = ClusterUnionManager.FindClusterUnionFromParticle(Handle->CastToRigidParticle()))
+					{
+						for (Chaos::FPBDRigidParticleHandle* Child : Union->GeometryChildParticles)
+						{
+							if (Child)
+							{
+								DisableInHistoryHelper(Child);
+							}
+						}
+					}
+				}
+			}
+			break;
+		}
+		case EPhysicsProxyType::GeometryCollectionType:
+		{
+			if (const FGeometryCollectionPhysicsProxy* Proxy = static_cast<const FGeometryCollectionPhysicsProxy*>(PhysicsProxy))
+			{
+				for (const FGeometryParticleHandle* Handle : Proxy->GetUnorderedParticles_Internal())
+				{
+					if (Handle)
+					{
+						DisableInHistoryHelper(Handle);
+					}
+				}
+			}
+			break;
+		}
+		}
+	}
+}
+
 void FRewindData::CachePreResimState(FGeometryParticleHandle& Handle)
 {
-	const IPhysicsProxyBase* PhysicsProxy = static_cast<const IPhysicsProxyBase*>(Handle.PhysicsProxy());
-	if (!PhysicsProxy)
+	if (!Solver || !Solver->GetEvolution())
+	{
+		return;
+	}
+
+	const IPhysicsProxyBase* PhysicsProxy = Handle.PhysicsProxy();
+	if (!PhysicsProxy || PhysicsProxy->GetMarkedDeleted())
 	{
 		return;
 	}
 
 	// Find or add pre-resim error for the particle that has an error
-	auto GetPreResimState = [this](FGeometryParticleHandle* ParticleHandle) -> FParticleSimpleState&
+	auto FindOrAddPreResimState = [this](FGeometryParticleHandle* ParticleHandle) -> FParticleSimpleState&
 		{
 			if (FParticleSimpleState* Found = DirtyParticlePreResimState.Find(ParticleHandle))
 			{
@@ -1846,7 +2045,15 @@ void FRewindData::CachePreResimState(FGeometryParticleHandle& Handle)
 				return;
 			}
 
-			FParticleSimpleState& PreResimState = GetPreResimState(ParticleHandle);
+			if (const FPBDRigidParticleHandle* RigidParticle = ParticleHandle->CastToRigidParticle())
+			{
+				if (RigidParticle->Disabled())
+				{
+					return;
+				}
+			}
+
+			FParticleSimpleState& PreResimState = FindOrAddPreResimState(ParticleHandle);
 
 			// Cache dirty particle XR before a resimulation
 			PreResimState.CacheXR(ParticleHandle->GetX(), ParticleHandle->GetR());
@@ -1865,46 +2072,14 @@ void FRewindData::CachePreResimState(FGeometryParticleHandle& Handle)
 	// If particle is a Cluster Union, also cache child particles
 	if (PhysicsProxy->GetType() == EPhysicsProxyType::ClusterUnionProxy)
 	{
-		const FClusterUnionPhysicsProxy* ClusterProxy = static_cast<const FClusterUnionPhysicsProxy*>(PhysicsProxy);
-		if (ClusterProxy)
+		FClusterUnionManager& ClusterUnionManager = Solver->GetEvolution()->GetRigidClustering().GetClusterUnionManager();
+		if (const Chaos::FClusterUnion* Union = ClusterUnionManager.FindClusterUnionFromParticle(Handle.CastToRigidParticle()))
 		{
-			for (IPhysicsProxyBase* ChildProxyBase : ClusterProxy->GetParticle_Internal()->PhysicsProxies())
+			for (Chaos::FPBDRigidParticleHandle* Child : Union->GeometryChildParticles)
 			{
-				switch (ChildProxyBase->GetType())
+				if (Child)
 				{
-					case EPhysicsProxyType::SingleParticleProxy:
-					{
-						if (FSingleParticlePhysicsProxy* ChildProxy = static_cast<FSingleParticlePhysicsProxy*>(ChildProxyBase))
-						{
-							if (FGeometryParticleHandle* ChildHandle = ChildProxy->GetHandle_LowLevel())
-							{
-								CacheState(ChildHandle);
-							}
-						}
-						break;
-					}
-					case EPhysicsProxyType::ClusterUnionProxy:
-					{
-						if (FClusterUnionPhysicsProxy* ChildProxy = static_cast<FClusterUnionPhysicsProxy*>(ChildProxyBase))
-						{
-							if (FGeometryParticleHandle* ChildHandle = ChildProxy->GetParticle_Internal())
-							{
-								CacheState(ChildHandle);
-							}
-						}
-						break;
-					}
-					case EPhysicsProxyType::GeometryCollectionType:
-					{
-						if (FGeometryCollectionPhysicsProxy* ChildProxy = static_cast<FGeometryCollectionPhysicsProxy*>(ChildProxyBase))
-						{
-							if (FGeometryParticleHandle* ChildHandle = ChildProxy->GetInitialRootParticle_Internal())
-							{
-								CacheState(ChildHandle);
-							}
-						}
-						break;
-					}
+					CacheState(Child);
 				}
 			}
 		}
@@ -1966,7 +2141,7 @@ void FRewindData::BufferPhysicsResults(TMap<const IPhysicsProxyBase*, struct FDi
 			{
 				for (auto& Info : DirtyObjs)
 				{
-					if (!Info.GetObjectPtr() || Info.GetObjectPtr()->ResimType() == EResimType::ResimAsFollower)
+					if (!Info.GetObjectPtr() || Info.GetObjectPtr()->ResimType() != EResimType::FullResim)
 					{
 						continue;
 					}
@@ -2511,8 +2686,8 @@ void FRewindData::CacheKinematicTarget(TPBDRigidParticleHandle<FReal, 3>& Handle
 
 void FRewindData::CacheDirtyParticleData(FGeometryParticleHandle* Particle, const FFrameAndPhase::EParticleHistoryPhase& CurrentPhase, const bool& bDirty)
 {
-	// Bubble Resim
-	if (ResimConsoleVars::bIsBubbleResimEnabled && IsResim() && Particle->ResimType() == EResimType::FrozenDuringResim)
+	// If we are resimulating, only process particles under EResimType::FullResim
+	if (IsResim() && Particle->ResimType() != EResimType::FullResim)
 	{
 		return;
 	}
@@ -2540,7 +2715,7 @@ void FRewindData::CacheDirtyParticleData(FGeometryParticleHandle* Particle, cons
 
 	if (IsResim())
 	{
-		if (!DirtyParticleInfo.bResimAsFollower)
+		// NOTE, we have already checked that the particle is EResimType::FullResim during resimulation
 		{
 			// Check if particle differ from the currently cached history for this frame, if so, clear the history and mark particle as desynced so it will cache data during resimulation
 			DesyncIfNecessary</*bSkipDynamics=*/false>(DirtyParticleInfo, FrameAndPhase);
@@ -2745,6 +2920,9 @@ FJointState FRewindData::GetPastJointStateAtFrame(const FPBDJointConstraintHandl
 CHAOS_API int32 InterpolateTargetGaps = 5;
 FAutoConsoleVariableRef CVarResimInterpolateTargetGaps(TEXT("p.Resim.InterpolateTargetGaps"), InterpolateTargetGaps, TEXT("How many frame gaps in replicated targets we should fill by interpolating between the previous and the new target received. Value in max number of frames to interpolate, deactivate by setting to 0."));
 
+float AveragePredictedFramesScalar = 0.2f;
+static FAutoConsoleVariableRef CVarResimAveragePredictedFramesScalar(TEXT("p.Resim.AveragePredictedFramesScalar"), AveragePredictedFramesScalar, TEXT("Multiplier for how quickly the average number of predicted frames are updated when changed, clamped between 0.01 and 1.0."));
+
 void FRewindData::SetTargetStateAtFrame(FGeometryParticleHandle& Handle, const int32 Frame, FFrameAndPhase::EParticleHistoryPhase Phase,
 	const FVector& Position, const FQuat& Quaternion, const FVector& LinVelocity, const FVector& AngVelocity, const bool bShouldSleep)
 {
@@ -2787,8 +2965,14 @@ void FRewindData::SetTargetStateAtFrame(FGeometryParticleHandle& Handle, const i
 		}
 	}
 
-	PushStateAtFrame(Handle, Frame, Phase,
-		Position, Quaternion, LinVelocity, AngVelocity, bShouldSleep);
+	PushStateAtFrame(Handle, Frame, Phase, Position, Quaternion, LinVelocity, AngVelocity, bShouldSleep);
+
+	// Cache an average of how many frames we are currently forward predicted
+	if (!IsResim() && Frame > 0)
+	{
+		const float PredictedFrames = static_cast<float>(LatestFrame - Frame);
+		NumPredictedFramesAverage += (PredictedFrames - NumPredictedFramesAverage) * FMath::Clamp(AveragePredictedFramesScalar, 0.01f, 1.0f);
+	}
 }
 
 void FRewindData::ForceResimAsFollower(FGeometryParticleHandle* Handle, bool bForceResim)

@@ -2321,7 +2321,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 				{
 					if (bIsUsingLegacyData)
 					{
-						if (!ComponentSettings.GetValidateDataOnGameThread() && ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
+						if (!ComponentSettings.GetValidateDataOnGameThread() && ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false)
 						{
 							AsyncInput->InputData->ValidateDataInHistory(ActorComponent.Get());
 						}
@@ -2479,7 +2479,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 			{
 				if (bIsUsingLegacyData)
 				{
-					if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
+					if (ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false)
 					{
 						FNetworkPhysicsData* LegacyData = static_cast<FNetworkPhysicsData*>(PhysicsData);
 						LegacyData->ApplyData(ActorComponent.Get());
@@ -2526,7 +2526,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 #endif
 					if (bIsUsingLegacyData)
 					{
-						if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
+						if (ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false)
 						{
 							// Apply all inputs in range
 							InputHistory->ApplyDataRange(NewImportantInputFrame, NextExpectedInputFrame - 1, ActorComponent.Get(), /*bOnlyImportant*/false);
@@ -2630,7 +2630,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 
 								if (bIsUsingLegacyData)
 								{
-									if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
+									if (ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false)
 									{
 										FNetworkPhysicsData* LegacyData = static_cast<FNetworkPhysicsData*>(PhysicsData);
 										LegacyData->ApplyData(ActorComponent.Get());
@@ -2674,7 +2674,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 
 				if (bIsUsingLegacyData)
 				{
-					if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
+					if (ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false)
 					{
 						FNetworkPhysicsData* LegacyData = static_cast<FNetworkPhysicsData*>(PhysicsData);
 						LegacyData->ApplyData(ActorComponent.Get());
@@ -2745,7 +2745,7 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 
 		if (bIsUsingLegacyData)
 		{
-			if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
+			if (ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false)
 			{
 				// Gather input data from implementation
 				FNetworkPhysicsData* LegacyData = static_cast<FNetworkPhysicsData*>(PhysicsData);
@@ -2786,7 +2786,7 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 
 			if (bIsUsingLegacyData)
 			{
-				if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
+				if (ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false)
 				{
 					// Gather state data from implementation
 					FNetworkPhysicsData* LegacyData = static_cast<FNetworkPhysicsData*>(PhysicsData);
@@ -2930,7 +2930,7 @@ void FAsyncNetworkPhysicsComponent::OnPostSolve_Internal()
 
 			if (bIsUsingLegacyData)
 			{
-				if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
+				if (ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false)
 				{
 					// Gather state data from implementation
 					FNetworkPhysicsData* LegacyData = static_cast<FNetworkPhysicsData*>(PhysicsData);

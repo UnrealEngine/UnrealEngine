@@ -38,6 +38,11 @@ namespace Chaos
 		extern const CHAOS_API FName BubbleResimDebugDrawTag;
 	}
 
+	namespace ResimulationCVars
+	{
+		extern float DesyncLeniencyValue;
+	}
+
 /** Base rewind history used in the rewind data */
 struct FBaseRewindHistory
 {
@@ -806,7 +811,7 @@ public:
 		{
 			T HeadVal;
 			CopyDataFromObject(HeadVal, Handle);
-			return *Val == HeadVal;
+			return Val->IsNearlyEqual(HeadVal, ResimulationCVars::DesyncLeniencyValue);
 		}
 
 		return NoEntryInSync<THandle, T, bNoEntryIsHead>::Helper(Handle);
@@ -1892,6 +1897,8 @@ public:
 
 	void CHAOS_API SpawnProxyIfNeeded(FSingleParticlePhysicsProxy& Proxy);
 
+	void DisableInHistoryFromFrame(IPhysicsProxyBase* PhysicsProxy, int32 DisableParticleOnFrame = INDEX_NONE);
+
 	/** Add input history to the rewind data for future use while resimulating */
 	void AddInputHistory(const TSharedPtr<FBaseRewindHistory>& InputHistory)
 	{
@@ -2276,19 +2283,22 @@ private:
 	TArray<const Private::FPBDIsland*> IslandValidationIslands;
 	TArray<const FGeometryParticleHandle*> IslandValidationIslandParticles;
 	
-	/** Frozen dynamic particle handles to be used when unfreezing  */
-	TArray<FPBDRigidParticleHandle*> FrozenDynamicHandles;
+	/** Dynamic particle handles to be set in bulk */
+	TArray<FPBDRigidParticleHandle*> DynamicHandlesUpdateHolder;
 	
-	/** Frozen sleeping particle handles to be used when unfreezing  */
-	TArray<FPBDRigidParticleHandle*> FrozenSleepingHandles;
+	/** Sleeping particle handles to be set in bulk */
+	TArray<FPBDRigidParticleHandle*> SleepingHandlesUpdateHolder;
 	
-	/** Frozen static particle handles to be used when unfreezing  */
-	TArray<FPBDRigidParticleHandle*> FrozenStaticHandles;
+	/** Static particle handles to be set in bulk */
+	TArray<FPBDRigidParticleHandle*> StaticHandlesUpdateHolder;
 	
-	/** Frozen kinematic particle handles to be used when unfreezing  */
-	TArray<FPBDRigidParticleHandle*> FrozenKinematicHandles;
+	/** Kinematic particle handles to be set in bulk */
+	TArray<FPBDRigidParticleHandle*> KinematicHandlesUpdateHolder;
 
 	TSet<const FGeometryParticleHandle*> ParticlesToForceResimAsFollower;
+
+	/** Average number of predicted frames, overall estimated value */
+	float NumPredictedFramesAverage = 0.0f;
 
 	// BUBBLE RESIM
 	// Bubble resim needs to be enabled, see Chaos::ResimConsoleVars::bIsBubbleResimEnabled

@@ -932,7 +932,7 @@ namespace Chaos
 		}
 
 		// Enqueue a command to remove the particle and delete the proxy
-		EnqueueCommandImmediate([Proxy, UniqueIdx, this]()
+		EnqueueCommandScheduled_External(GetMarshallingManager().GetInternalStep_External(), [Proxy, UniqueIdx, this]()
 		{
 			UE_LOG(LogPBDRigidsSolver, Verbose, TEXT("FPBDRigidsSolver::UnregisterObject() ~ Dequeue"));
 
@@ -941,20 +941,29 @@ namespace Chaos
 			ClearCollisionEventsForProxy(Proxy);
 
 			FGeometryParticleHandle* Handle = Proxy->GetHandle_LowLevel();
-			if (MRewindData)
-			{
-				MRewindData->RemoveObject(Handle);
-			}
-			
-			const int32 OffsetForRewind = (bResimDelayDestroyObject && MRewindData) ? MRewindData->Capacity() : 0;
-			PendingDestroyPhysicsProxy.Add(FPendingDestroyInfo{Proxy, GetCurrentFrame() + OffsetForRewind, Handle, UniqueIdx});
-			
+
 			//If particle was created and destroyed before commands were enqueued just skip. I suspect we can skip entire lambda, but too much code to verify right now
 			if(Handle)
 			{
 				//Disable until particle is finally destroyed
 				GetEvolution()->DisableParticle(Handle);
 			}
+
+			int32 DelayDestroyFrames = 0;
+			if (MRewindData)
+			{
+				if (!MRewindData->IsResim())
+				{
+					MRewindData->DisableInHistoryFromFrame(Proxy, INDEX_NONE);
+				}
+
+				if (bResimDelayDestroyObject)
+				{
+					DelayDestroyFrames = MRewindData->Capacity();
+				}
+			}
+
+			PendingDestroyPhysicsProxy.AddUnique(FPendingDestroyInfo{Proxy, GetCurrentFrame() + DelayDestroyFrames, Handle, UniqueIdx});
 
 			// Remove the proxy for this particle
 			if (SingleParticlePhysicsProxies_PT.IsValidIndex(UniqueIdx.Idx))
@@ -1000,8 +1009,7 @@ namespace Chaos
 
 		// Particles are removed from acceleration structure in FPhysScene_Chaos::RemoveObject.
 
-
-		EnqueueCommandImmediate([InProxy, this]()
+		EnqueueCommandScheduled_External(GetMarshallingManager().GetInternalStep_External(), [InProxy, this]()
 		{
 			// Remove stale events for particles that no longer exist
 			// See comments in ClearCollisionEventsForProxy for potential race condition
@@ -1010,8 +1018,21 @@ namespace Chaos
 			GeometryCollectionPhysicsProxies_Internal.RemoveSingle(InProxy);
 			InProxy->SyncBeforeDestroy();
 
-			const int32 OffsetForRewind = (bResimDelayDestroyObject && MRewindData) ? MRewindData->Capacity() : 0;
-			PendingDestroyGeometryCollectionPhysicsProxy.Add(FPendingProxyDestroyInfo<FGeometryCollectionPhysicsProxy>{ InProxy, GetCurrentFrame() + OffsetForRewind });
+			int32 DelayDestroyFrames = 0;
+			if (MRewindData)
+			{
+				if (!MRewindData->IsResim())
+				{
+					MRewindData->DisableInHistoryFromFrame(InProxy, INDEX_NONE);
+				}
+
+				if (bResimDelayDestroyObject)
+				{
+					DelayDestroyFrames = MRewindData->Capacity();
+				}
+			}
+
+			PendingDestroyGeometryCollectionPhysicsProxy.AddUnique(FPendingProxyDestroyInfo<FGeometryCollectionPhysicsProxy>{ InProxy, GetCurrentFrame() + DelayDestroyFrames });
 		});
 	}
 
@@ -1057,8 +1078,7 @@ namespace Chaos
 			GTParticle->SetProxy(nullptr);
 		}
 
-		EnqueueCommandImmediate(
-			[Proxy, this]()
+		EnqueueCommandScheduled_External(GetMarshallingManager().GetInternalStep_External(), [Proxy, this]()
 			{
 				// Remove stale events for particles that no longer exist
 				// See comments in ClearCollisionEventsForProxy for potential race condition
@@ -1071,8 +1091,20 @@ namespace Chaos
 				ClusterUnionPhysicsProxies_Internal.RemoveSingle(Proxy);
 				Proxy->SyncBeforeDestroy();
 
-				const int32 OffsetForRewind = (bResimDelayDestroyObject && MRewindData) ? MRewindData->Capacity() : 0;
-				PendingDestroyClusterUnionProxy.Add(FPendingProxyDestroyInfo<FClusterUnionPhysicsProxy>{ Proxy, GetCurrentFrame() + OffsetForRewind });
+				int32 DelayDestroyFrames = 0;
+				if (MRewindData)
+				{
+					if (!MRewindData->IsResim())
+					{
+						MRewindData->DisableInHistoryFromFrame(Proxy, INDEX_NONE);
+					}
+
+					if (bResimDelayDestroyObject)
+					{
+						DelayDestroyFrames = MRewindData->Capacity();
+					}
+				}
+				PendingDestroyClusterUnionProxy.AddUnique(FPendingProxyDestroyInfo<FClusterUnionPhysicsProxy>{ Proxy, GetCurrentFrame() + DelayDestroyFrames });
 			}
 		);
 	}

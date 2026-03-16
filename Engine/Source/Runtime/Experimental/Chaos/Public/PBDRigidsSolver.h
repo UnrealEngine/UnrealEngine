@@ -447,6 +447,11 @@ namespace Chaos
 			int32 DestroyOnStep;
 			FGeometryParticleHandle* Handle;
 			FUniqueIdx UniqueIdx;
+
+			const bool operator==(const FPendingDestroyInfo Other) const
+			{
+				return Proxy == Other.Proxy;
+			}
 		};
 
 		template<typename ProxyType>
@@ -454,6 +459,11 @@ namespace Chaos
 		{
 			ProxyType* Proxy;
 			int32 DestroyOnStep;
+
+			const bool operator==(const FPendingProxyDestroyInfo Other) const
+			{
+				return Proxy == Other.Proxy;
+			}
 		};
 
 		TArray<FPendingDestroyInfo> PendingDestroyPhysicsProxy;
