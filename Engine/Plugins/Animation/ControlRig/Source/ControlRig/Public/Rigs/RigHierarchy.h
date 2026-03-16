@@ -3502,30 +3502,34 @@ public:
 	 * Get the current active parent for the passed in key. This is only valid when only one parent has a weight value and the other parents have zero weights
 	 * @param InKey The multi parented element
 	 * @param bReferenceKey Whether or not to return a reference key
+	 * @param bInitial Whether or not to rely on initial weights
 	 * @return Returns the first parent with a non-zero weight
 	 */
-	CONTROLRIG_API FRigElementKey GetActiveParent(const FRigElementKey& InKey, bool bReferenceKey = true) const;
+	CONTROLRIG_API FRigElementKey GetActiveParent(const FRigElementKey& InKey, bool bReferenceKey = true, bool bInitial = false) const;
 
 	/**
 	 * Get the current active parent for a given element index. This is only valid when only one parent has a weight value and the other parents have zero weights
 	 * @param InIndex The index of the element to retrieve the parent for
+	 * @param bInitial Whether or not to rely on initial weights
 	 * @return Returns the first parent index (or INDEX_NONE) with a non-zero weight
 	 */
-	CONTROLRIG_API int32 GetActiveParent(int32 InIndex) const;
+	CONTROLRIG_API int32 GetActiveParent(int32 InIndex, bool bInitial = false) const;
 
 	/**
 	 * Get the current active parent for the passed in key. This is only valid when only one parent has a weight value and the other parents have zero weights
 	 * @param InElement The element to retrieve the parents for
+	 * @param bInitial Whether or not to rely on initial weights
 	 * @return Returns the first parent with a non-zero weight
 	 */
-	CONTROLRIG_API FRigBaseElement* GetActiveParent(const FRigBaseElement* InElement) const;
+	CONTROLRIG_API FRigBaseElement* GetActiveParent(const FRigBaseElement* InElement, bool bInitial = false) const;
 	
 	/**
 	 * Get the current active parents for the passed in key. 
 	 * @param InElement The element to retrieve the parents for
+	 * @param bInitial Whether or not to rely on initial weights
 	 * @return Returns all parents with a non-zero weight
 	 */
-	CONTROLRIG_API FRigBaseElementParentArray GetActiveParents(const FRigBaseElement* InElement) const;
+	CONTROLRIG_API FRigBaseElementParentArray GetActiveParents(const FRigBaseElement* InElement, bool bInitial = false) const;
 
 	/**
 	 * Returns the display label to use for the space given a parent key

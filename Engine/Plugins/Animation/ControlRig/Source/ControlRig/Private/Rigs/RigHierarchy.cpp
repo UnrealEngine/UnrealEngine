@@ -3545,9 +3545,9 @@ TArray<FRigElementWeight> URigHierarchy::GetParentWeightArray(const FRigBaseElem
 	return Weights;
 }
 
-FRigElementKey URigHierarchy::GetActiveParent(const FRigElementKey& InKey, bool bReferenceKey) const
+FRigElementKey URigHierarchy::GetActiveParent(const FRigElementKey& InKey, bool bReferenceKey, bool bInitial) const
 {
-	if(FRigBaseElement* Parent = GetActiveParent(Find(InKey)))
+	if(FRigBaseElement* Parent = GetActiveParent(Find(InKey), bInitial))
 	{
 		if (bReferenceKey && Parent->GetKey() == GetDefaultParent(InKey))
 		{
@@ -3564,20 +3564,20 @@ FRigElementKey URigHierarchy::GetActiveParent(const FRigElementKey& InKey, bool 
 	return FRigElementKey();
 }
 
-int32 URigHierarchy::GetActiveParent(int32 InIndex) const
+int32 URigHierarchy::GetActiveParent(int32 InIndex, bool bInitial) const
 {
-	if(FRigBaseElement* Parent = GetActiveParent(Get(InIndex)))
+	if(FRigBaseElement* Parent = GetActiveParent(Get(InIndex), bInitial))
 	{
 		return Parent->Index;
 	}
 	return INDEX_NONE;
 }
 
-FRigBaseElement* URigHierarchy::GetActiveParent(const FRigBaseElement* InElement) const
+FRigBaseElement* URigHierarchy::GetActiveParent(const FRigBaseElement* InElement, bool bInitial) const
 {
 	if(const FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(InElement))
 	{
-		const TArray<FRigElementWeight> ParentWeights = GetParentWeightArray(InElement);
+		const TArray<FRigElementWeight> ParentWeights = GetParentWeightArray(InElement, bInitial);
 		if (ParentWeights.Num() > 0)
 		{
 			const FRigBaseElementParentArray ParentKeys = GetParents(InElement);
@@ -3600,12 +3600,12 @@ FRigBaseElement* URigHierarchy::GetActiveParent(const FRigBaseElement* InElement
 	return GetFirstParent(InElement);
 }
 
-FRigBaseElementParentArray URigHierarchy::GetActiveParents(const FRigBaseElement* InElement) const
+FRigBaseElementParentArray URigHierarchy::GetActiveParents(const FRigBaseElement* InElement, bool bInitial) const
 {
 	if(const FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(InElement))
 	{
 		TArray<FRigBaseElement*> Parents;
-		const TArray<FRigElementWeight> ParentWeights = GetParentWeightArray(InElement);
+		const TArray<FRigElementWeight> ParentWeights = GetParentWeightArray(InElement, bInitial);
 		if (ParentWeights.Num() > 0)
 		{
 			const FRigBaseElementParentArray ParentKeys = GetParents(InElement);
@@ -4175,7 +4175,7 @@ bool URigHierarchy::SwitchToParent(FRigBaseElement* InChild, FRigBaseElement* In
 	{
 		const FRigElementKey ChildKey = InChild->GetKey();
 		const FRigElementKey ParentKey = InParent ? InParent->GetKey() : GetDefaultParent(ChildKey);
-		const FRigElementKey ActiveParentKey = GetActiveParent(ChildKey);
+		const FRigElementKey ActiveParentKey = GetActiveParent(ChildKey, true, bInitial);
 		if(ActiveParentKey == ParentKey ||
 			(ActiveParentKey == URigHierarchy::GetDefaultParentKey() && GetDefaultParent(ChildKey) == ParentKey))
 		{
