@@ -14,6 +14,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "DataStorage/Features.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
 #include "Framework/Docking/TabManager.h"
 #include "QueryStackNodes/RowQueryCallbackResultsNode.h"
 #include "Widgets/STedsTableViewer.h"
@@ -39,7 +40,7 @@ namespace UE::Editor::DataStorage::ActorCompatibility
 
 				ICoreProvider* DataStorageInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 				
-				FHierarchyHandle HierarchyHandle = DataStorageInterface->FindHierarchyByName(TEXT("ObjectComponent"));
+				FHierarchyHandle HierarchyHandle = DataStorageInterface->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
 
 				if (DataStorageInterface->IsValidHierarchyHandle(HierarchyHandle))
 				{

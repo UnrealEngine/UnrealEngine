@@ -45,7 +45,8 @@ public class TedsOutliner : ModuleRules
 					"TedsQueryStack",
 					"TedsActorCompatibility",
 					"TedsOperations",
-					"LevelInstanceEditor"
+					"LevelInstanceEditor",
+					"TedsEditorCompatibility"
 				});
 
 			DynamicallyLoadedModuleNames.AddRange(new string[] {});

@@ -19,21 +19,14 @@ public:
 
 	virtual void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	virtual void PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
-	virtual void RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	virtual void PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 private:
 	/**
-	 * Checks rows with actors that don't have a parent column yet if one needs to be added whenever
-	 * the row is marked for updates.
+	 * Sets the hierarchy for an actor in the editor
 	 */
-	void RegisterAddParentColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
-	/**
-	 * Updates the parent column with the parent from the actor or removes it if there's no parent associated
-	 * with the actor anymore.
-	 */
-	void RegisterUpdateOrRemoveParentColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
-
+	void RegisterActorParentQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
+	
 	/**
 	 * Function called when an actor is detached from its parent in the world
 	 */

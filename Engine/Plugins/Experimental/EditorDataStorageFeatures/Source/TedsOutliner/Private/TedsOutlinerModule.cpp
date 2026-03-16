@@ -29,6 +29,7 @@
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
 #include "Layers/Columns/LayersColumns.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "TedsOutlinerModule"
@@ -211,8 +212,7 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 	Params.ColumnDescription = GetLevelEditorTedsOutlinerColumnDescription();
 	
 	const TArray<FHierarchyHandle> Hierarchies{
-		Storage->FindHierarchyByName(TEXT("ActorEditorHierarchy")),
-		Storage->FindHierarchyByName(TEXT("ObjectComponent"))
+		Storage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
 		};
 	
 	Params.HierarchyData = MakeShared<FTedsOutlinerMultiHierarchyInterface>(MakeShared<FHierarchyViewerMultiData>(*Storage, Hierarchies));

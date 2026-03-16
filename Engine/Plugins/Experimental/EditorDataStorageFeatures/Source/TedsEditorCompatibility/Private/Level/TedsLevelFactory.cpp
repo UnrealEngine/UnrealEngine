@@ -7,11 +7,13 @@
 #include "Elements/Columns/TypedElementIconOverrideColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
 #include "Misc/PackageName.h"
 #include "Styling/SlateIconFinder.h"
 #include "UObject/Package.h"
@@ -83,5 +85,63 @@ void UTedsLevelFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& 
 			})
 		.Where()
 			.All<FLevelTag>()
+		.Compile());
+	
+	DataStorage.RegisterQuery(
+		Select(TEXT("Hide persistent level from UI"),
+			FObserver::OnAdd<FTypedElementUObjectColumn>()
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& LevelColumn)
+			{
+				if (const ULevel* Level = Cast<ULevel>(LevelColumn.Object); Level != nullptr)
+				{
+					if (Level->IsPersistentLevel())
+					{
+						// The persistent level is hidden from editor UI like the Outliner
+						Context.AddColumns<FHideRowFromUITag>(Row);
+					}
+				}
+			})
+		.Where()
+			.All<FLevelTag>()
+		.Compile());
+	
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Sync Level -> World hierarchy"),
+			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+			.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle TargetRow, const FTypedElementUObjectColumn& LevelColumn)
+			{
+				if (const ULevel* Level = Cast<ULevel>(LevelColumn.Object); Level != nullptr)
+				{
+					if (const UWorld* ParentWorld = Level->GetWorld())
+					{
+						FMapKeyView IdKey = FMapKeyView(ParentWorld);
+						RowHandle NewParentRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, IdKey);
+						RowHandle CurrentParentRow = Context.GetParentRow(TargetRow);
+
+						if (CurrentParentRow != NewParentRow)
+						{
+							if (Context.IsRowAvailable(NewParentRow))
+							{
+								Context.SetParentRow(TargetRow, NewParentRow);
+							}
+							else
+							{
+								Context.SetUnresolvedParent(TargetRow, FMapKey(ParentWorld), ICompatibilityProvider::ObjectMappingDomain);
+							}
+						}
+					}
+					// In case this Level doesn't have a world for some reason, we add a fallback to reset the hierarchy
+					else
+					{
+						Context.SetParentRow(TargetRow, InvalidRowHandle);
+					}
+				}
+			})
+		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+		.Where()
+			.All<FTypedElementSyncFromWorldTag, FLevelTag>()
 		.Compile());
 }

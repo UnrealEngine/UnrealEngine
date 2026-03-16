@@ -8,13 +8,14 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Engine/Engine.h"
+#include "Engine/Level.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
 #include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorParentQueries)
 
 namespace UE::Editor::DataStorage::ActorParentQueries::Private
 {
-	static FName ActorEditorHierarchyName(TEXT("ActorEditorHierarchy"));
 	static bool bAddParentColumnToActors = true;
 
 	// Cvar to add parenting info for actors to TEDS
@@ -22,14 +23,33 @@ namespace UE::Editor::DataStorage::ActorParentQueries::Private
 		TEXT("TEDS.AddParentColumnToActors"),
 		bAddParentColumnToActors,
 		TEXT("Mirror parent information for actors to TEDS (only works when set on startup)"));
+	
+	// Helper to get the first viable parent for an actor in the editor
+	const UObject* GetEditorParentForActor(const AActor* InActor)
+	{
+		// For the editor hierarchy, the order to check is Parent Actor -> Owning Level -> Owning World
+		if (const AActor* ParentActor = InActor->GetAttachParentActor())
+		{
+			return ParentActor;
+		}
+		else if (const ULevel* ParentLevel = InActor->GetLevel())
+		{
+			return ParentLevel;
+		}
+		else if (const UWorld* ParentWorld = InActor->GetWorld())
+		{
+			return ParentWorld;
+		}
+		
+		return nullptr;
+	}
 };
 
 void UActorParentDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& InDataStorage)
 {
 	if (UE::Editor::DataStorage::ActorParentQueries::Private::bAddParentColumnToActors)
 	{
-		RegisterAddParentColumn(InDataStorage);
-		RegisterUpdateOrRemoveParentColumn(InDataStorage);
+		RegisterActorParentQueries(InDataStorage);
 	}
 }
 
@@ -41,25 +61,12 @@ void UActorParentDataStorageFactory::PreRegister(UE::Editor::DataStorage::ICoreP
 	DataStorage = &InDataStorage;
 }
 
-void UActorParentDataStorageFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& InDataStorage)
-{
-	using namespace UE::Editor::DataStorage;
-	
-	UE::Editor::DataStorage::FHierarchyRegistrationParams ActorHierarchyParams
-		{
-			.Name = ActorParentQueries::Private::ActorEditorHierarchyName, 
-			.bEnableParentChangedColumn = true
-		};
-	
-	EditorActorHierarchyHandle = InDataStorage.RegisterHierarchy(ActorHierarchyParams);
-}
-
 void UActorParentDataStorageFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& InDataStorage)
 {
 	GEngine->OnLevelActorDetached().RemoveAll(this);
 }
 
-void UActorParentDataStorageFactory::RegisterAddParentColumn(UE::Editor::DataStorage::ICoreProvider& InDataStorage) const
+void UActorParentDataStorageFactory::RegisterActorParentQueries(UE::Editor::DataStorage::ICoreProvider& InDataStorage) const
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
@@ -73,7 +80,7 @@ void UActorParentDataStorageFactory::RegisterAddParentColumn(UE::Editor::DataSto
 			{
 				if (const AActor* ActorInstance = Cast<AActor>(Actor.Object))
 				{
-					if (AActor* Parent = ActorInstance->GetAttachParentActor())
+					if (const UObject* Parent = ActorParentQueries::Private::GetEditorParentForActor(ActorInstance))
 					{
 						FMapKeyView IdKey = FMapKeyView(Parent);
 						RowHandle ParentRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, IdKey);
@@ -88,17 +95,11 @@ void UActorParentDataStorageFactory::RegisterAddParentColumn(UE::Editor::DataSto
 					}
 				}
 			})
-		.AccessesHierarchy(ActorParentQueries::Private::ActorEditorHierarchyName)
+		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag, FTypedElementActorTag>()
 			.None(InDataStorage.GetChildTagType(EditorActorHierarchyHandle))
 		.Compile());
-}
-
-void UActorParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(UE::Editor::DataStorage::ICoreProvider& InDataStorage) const
-{
-	using namespace UE::Editor::DataStorage;
-	using namespace UE::Editor::DataStorage::Queries;
 
 	InDataStorage.RegisterQuery(
 		Select(
@@ -109,9 +110,9 @@ void UActorParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(UE::Edit
 			{
 				if (const AActor* ActorInstance = Cast<AActor>(Actor.Object))
 				{
-					if (AActor* ParentActor = ActorInstance->GetAttachParentActor())
+					if (const UObject* Parent = ActorParentQueries::Private::GetEditorParentForActor(ActorInstance))
 					{
-						FMapKeyView IdKey = FMapKeyView(ParentActor);
+						FMapKeyView IdKey = FMapKeyView(Parent);
 						RowHandle NewParentRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, IdKey);
 						RowHandle CurrentParentRow = Context.GetParentRow(TargetRow);
 
@@ -123,7 +124,7 @@ void UActorParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(UE::Edit
 							}
 							else
 							{
-								Context.SetUnresolvedParent(TargetRow, FMapKey(ParentActor), ICompatibilityProvider::ObjectMappingDomain);
+								Context.SetUnresolvedParent(TargetRow, FMapKey(Parent), ICompatibilityProvider::ObjectMappingDomain);
 							}
 						}
 						return;
@@ -133,7 +134,7 @@ void UActorParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(UE::Edit
 				// If we have reached here, the actor does not have a parent
 				Context.SetParentRow(TargetRow, InvalidRowHandle);
 			})
-		.AccessesHierarchy(ActorParentQueries::Private::ActorEditorHierarchyName)
+		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
 		.Where()
 			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
 		.Compile());

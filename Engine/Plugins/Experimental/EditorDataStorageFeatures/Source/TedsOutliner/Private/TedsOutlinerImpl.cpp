@@ -872,7 +872,6 @@ DataStorage::RowHandle FTedsOutlinerImpl::GetParentRow(DataStorage::RowHandle In
 		return DataStorage::InvalidRowHandle;
 	}
 	
-	RowHandle ParentRowHandle = DataStorage::InvalidRowHandle;
 	DataStorage::FRowHandleArrayView Rows;
 
 	if (ShouldForceShowParentRows())
@@ -891,19 +890,22 @@ DataStorage::RowHandle FTedsOutlinerImpl::GetParentRow(DataStorage::RowHandle In
 		Rows = RowHandleSortNode->GetRows();
 	}
 	
-	// Iterate through each parent in case there are multiple hierarchies, so that we don't stop if the first parent doesn't match our condition and
-	// instead keep looking
-	HierarchyData->ForEachImmediateParent(*Storage, InRowHandle, [&ParentRowHandle, &Rows](const ICoreProvider& Storage, RowHandle ParentRow)
+	RowHandle ParentRowHandle = InRowHandle;
+
+	// Sanity check in case there are loops in the hierarchy
+	int32 MaxIterations = 10000;
+	do
+	{
+		if (!ensureMsgf(MaxIterations-- > 0, TEXT("Reached max iterations when looking for parent of row %llu"), InRowHandle))
 		{
-			// The results are sorted by row handle so a binary search is done here
-			if (Rows.Contains(ParentRow))
-			{
-				ParentRowHandle = ParentRow;
-				return false; // We have found a valid parent, no need to continue iteration
-			}
-			
-			return true;
-		});
+			ParentRowHandle = InvalidRowHandle;
+			break;
+		}
+		
+		ParentRowHandle = HierarchyData->GetParent(*Storage, ParentRowHandle);
+	}
+	// Walk up the parent chain until we find a parent that is present our query stack results or we reached the root of this hierarchy
+	while (Storage->IsRowAvailable(ParentRowHandle) && !Rows.Contains(ParentRowHandle));
 	
 	if (!Storage->IsRowAvailable(ParentRowHandle))
 	{

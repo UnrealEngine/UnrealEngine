@@ -10,6 +10,7 @@
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
 #include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorComponentFactory)
@@ -35,22 +36,6 @@ void UTedsActorComponentFactory::RegisterTables(UE::Editor::DataStorage::ICorePr
 		{
 			CompatibilityProvider->RegisterTypeTableAssociation(UActorComponent::StaticClass(), ActorComponentTable);
 		}
-	}
-}
-
-void UTedsActorComponentFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage)
-{
-	using namespace UE::Editor::DataStorage;
-	
-	if (bEnableActorComponentCompatibility)
-	{
-		const FHierarchyRegistrationParams HierarchyParams
-			{
-				.Name = TEXT("ObjectComponent"),
-				.bEnableParentChangedColumn = true
-			};
-
-		DataStorage.RegisterHierarchy(HierarchyParams);
 	}
 }
 
@@ -157,7 +142,7 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 						}
 					}
 				})
-				.AccessesHierarchy(TEXT("ObjectComponent"))
+				.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
 				.Where()
 					.All<FActorComponentTypeTag, FTypedElementSyncFromWorldTag>()
 				.Compile());
