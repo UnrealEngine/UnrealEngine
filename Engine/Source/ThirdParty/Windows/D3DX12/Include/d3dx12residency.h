@@ -122,14 +122,16 @@ namespace D3DX12Residency
 		{
 			memset(CommandListsUsedOn, 0, sizeof(CommandListsUsedOn));
 		}
-
-		void Initialize(ID3D12Pageable* pUnderlyingIn, UINT64 ObjectSize, UINT64 InitialGPUSyncPoint = 0)
+		// BEGIN EPIC MOD
+		void Initialize(ID3D12Pageable* pUnderlyingIn, UINT64 ObjectSize, UINT64 InitialGPUSyncPoint = 0, RESIDENCY_STATUS InitialResidencyStatus = RESIDENCY_STATUS::RESIDENT)
 		{
 			RESIDENCY_CHECK(pUnderlying == nullptr);
 			pUnderlying = pUnderlyingIn;
 			Size = ObjectSize;
 			LastGPUSyncPoint = InitialGPUSyncPoint;
+			ResidencyStatus = InitialResidencyStatus;
 		}
+		// END EPIC MOD
 
 		inline bool IsInitialized() { return pUnderlying != nullptr; }
 
@@ -867,12 +869,42 @@ namespace D3DX12Residency
 
 				if (pObject)
 				{
+					// BEGIN EPIC MOD
 					RESIDENCY_CHECK(pObject->pUnderlying != nullptr);
+					HRESULT hr;
 					if (cStartEvicted)
 					{
-						pObject->ResidencyStatus = ManagedObject::RESIDENCY_STATUS::EVICTED;
-						RESIDENCY_CHECK_RESULT(Device->Evict(1, &pObject->pUnderlying));
+						if (pObject->ResidencyStatus == ManagedObject::RESIDENCY_STATUS::RESIDENT)
+						{
+							pObject->ResidencyStatus = ManagedObject::RESIDENCY_STATUS::EVICTED;
+							hr = Device->Evict(1, &pObject->pUnderlying);
+
+							// Failed to evict, resource state is still resident
+							if (hr != S_OK)
+							{
+								pObject->ResidencyStatus = ManagedObject::RESIDENCY_STATUS::RESIDENT;
+							}
+
+							RESIDENCY_CHECK_RESULT(hr);
+						}
 					}
+					else
+					{
+						if (pObject->ResidencyStatus == ManagedObject::RESIDENCY_STATUS::EVICTED)
+						{
+							pObject->ResidencyStatus = ManagedObject::RESIDENCY_STATUS::RESIDENT;
+							hr = Device->MakeResident(1, &pObject->pUnderlying);
+
+							// Failed to make resident, resource state is still evicted
+							if (hr != S_OK)
+							{
+								pObject->ResidencyStatus = ManagedObject::RESIDENCY_STATUS::EVICTED;
+							}
+
+							RESIDENCY_CHECK_RESULT(hr);
+						}
+					}
+					// END EPIC MOD
 
 					LRU.Insert(pObject);
 				}
@@ -1626,7 +1658,11 @@ namespace D3DX12Residency
 
 			Internal::CriticalSection ExecutionCS;
 
-			const bool cStartEvicted;
+			// BEGIN EPIC MOD
+		public:
+			bool cStartEvicted;
+		private:
+			// END EPIC MOD
 
 			const float cMinEvictionGracePeriod;
 			UINT64 MinEvictionGracePeriodTicks;
@@ -1684,6 +1720,8 @@ namespace D3DX12Residency
 		}
 
 		// BEGIN EPIC MOD
+		FORCEINLINE void SetStartEvicted(bool bStartEvicted) { Manager.cStartEvicted = bStartEvicted; }
+
 		HRESULT MakeResident(ID3D12CommandQueue* Queue, ResidencySet*&& MasterSet)
 		{
 			HRESULT hr = Manager.MakeResident(Queue, MasterSet);

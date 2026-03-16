@@ -64,6 +64,7 @@ void FD3D12Buffer::UploadResourceData(
 	}
 
 	CommandContext.UpdateResidency(SourceResourceLocation.GetResource());
+	CommandContext.UpdateResidency(Destination);
 
 	CommandContext.ConditionalSplitCommandList();
 
@@ -151,6 +152,7 @@ FD3D12SyncPointRef FD3D12Buffer::UploadResourceDataViaCopyQueue(FD3D12CommandCon
 
 		// Residency update needed since it's just been created?
 		CopyScope.Context.UpdateResidency(ResourceLocation.GetResource());
+		CopyScope.Context.UpdateResidency(SrcResourceLoc.GetResource());
 	}
 
 	// Buffer is now written and ready, so unlock the block
@@ -989,6 +991,9 @@ void FD3D12CommandContext::RHICopyBufferRegion(FRHIBuffer* DestBufferRHI, uint64
 		SourceBuffer->ResourceLocation.GetOffsetFromBaseOfResource() + SrcOffset,
 		NumBytes
 	);
+
+	UpdateResidency(pSourceResource);
+	UpdateResidency(pDestResource);
 
 	ConditionalSplitCommandList();
 }

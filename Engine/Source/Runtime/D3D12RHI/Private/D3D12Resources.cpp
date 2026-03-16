@@ -145,7 +145,7 @@ FD3D12Resource::FD3D12Resource(FD3D12Device* ParentDevice,
 	// Back buffers may be referenced outside of command lists (during presents), however D3DX12Residency.h library
 	// uses fences tied to command lists to detect when it's safe to evict a resource, which is wrong for back buffers.
 	// External/shared resources may be referenced by command buffers in third-party code.
-	bRequiresResidencyTracking = IsGPUOnly(InHeapType, HeapProps) && !Desc.bExternal && !Desc.bBackBuffer;
+	bRequiresResidencyTracking = !Desc.bExternal && !Desc.bBackBuffer;
 #endif
 
 	// On Windows it's sadly enough not possible to get the GPU virtual address from the resource directly
@@ -631,7 +631,6 @@ void FD3D12Resource::StartTrackingForResidency()
 		return;
 	}
 
-	checkf(IsGPUOnly(HeapType), TEXT("Residency tracking is not expected for CPU-accessible resources"));
 	checkf(!Desc.bBackBuffer, TEXT("Residency tracking is not expected for back buffers"));
 	checkf(!Desc.bExternal, TEXT("Residency tracking is not expected for externally-owned resources"));
 
@@ -711,7 +710,7 @@ void FD3D12Heap::SetHeap(ID3D12Heap* HeapIn, const TCHAR* const InName, bool bIn
 	SetD3D12ObjectName(HeapIn, InName);
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-	bRequiresResidencyTracking = IsGPUOnly(HeapDesc.Properties.Type, &HeapDesc.Properties);
+	bRequiresResidencyTracking = true;
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 
 	// Create a buffer placed resource on the heap to extract the gpu virtual address
@@ -805,6 +804,13 @@ HRESULT FD3D12Adapter::CreateCommittedResource(
 	TRefCountPtr<ID3D12Resource> pResource;
 	const bool bRequiresInitialization = (InDesc.Flags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) != 0;
 	D3D12_HEAP_FLAGS HeapFlags = (bHeapNotZeroedSupported && !bRequiresInitialization) ? FD3D12_HEAP_FLAG_CREATE_NOT_ZEROED : D3D12_HEAP_FLAG_NONE;
+#if ENABLE_RESIDENCY_MANAGEMENT
+	if (!GD3D12StartResourceResident)
+	{
+		HeapFlags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
+	}
+#endif
+
 	FD3D12ResourceDesc LocalDesc = InDesc;
 	if (InDesc.Flags & D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS)
 	{

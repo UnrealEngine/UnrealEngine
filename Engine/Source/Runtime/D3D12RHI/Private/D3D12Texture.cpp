@@ -1393,6 +1393,12 @@ FTextureRHIRef FD3D12DynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 Si
 				}
 
 				CopyScope.Context.UpdateResidency(Resource);
+				CopyScope.Context.UpdateResidency(TempResourceLocation.GetResource());
+
+				if (bSplitAllocation)
+				{
+					CopyScope.Context.UpdateResidency(TempResourceLocationLowMips.GetResource());
+				}
 			}
 		}
 
@@ -2046,7 +2052,7 @@ FRHILockTextureResult FD3D12Texture::Lock(FRHICommandListBase& RHICmdList, const
 			RHICmdList.TransitionInternal(FRHITransitionInfo(this, ERHIAccess::Unknown, ERHIAccess::CopySrc, EResourceTransitionFlags::IgnoreAfterState, Arguments.MipIndex, 0, 0));
 		}
 
-		RHICmdList.EnqueueLambda([this, DestCopyLocation, SourceCopyLocation](FRHICommandListBase& ExecutingCmdList)
+		RHICmdList.EnqueueLambda([this, StagingTexture, DestCopyLocation, SourceCopyLocation](FRHICommandListBase& ExecutingCmdList)
 		{
 			FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, 0);
 
@@ -2061,6 +2067,7 @@ FRHILockTextureResult FD3D12Texture::Lock(FRHICommandListBase& RHICmdList, const
 				GetName()
 			);
 
+			Context.UpdateResidency(StagingTexture);
 			Context.UpdateResidency(GetResource());
 		});
 
@@ -2081,7 +2088,7 @@ FRHILockTextureResult FD3D12Texture::Lock(FRHICommandListBase& RHICmdList, const
 	return Result;
 }
 
-void FD3D12Texture::UpdateTexture(FD3D12CommandContext& Context, uint32 MipIndex, uint32 DestX, uint32 DestY, uint32 DestZ, const D3D12_TEXTURE_COPY_LOCATION& SourceCopyLocation)
+void FD3D12Texture::UpdateTexture(FD3D12CommandContext& Context, uint32 MipIndex, uint32 DestX, uint32 DestY, uint32 DestZ, const D3D12_TEXTURE_COPY_LOCATION& SourceCopyLocation, FD3D12Resource* SourceResource)
 {
 	LLM_SCOPE_BYNAME(TEXT("D3D12CopyTextureRegion"));
 
@@ -2106,7 +2113,8 @@ void FD3D12Texture::UpdateTexture(FD3D12CommandContext& Context, uint32 MipIndex
 	);
 
 	Context.UpdateResidency(GetResource());
-	
+	Context.UpdateResidency(SourceResource);
+
 	Context.ConditionalSplitCommandList();
 
 	DEBUG_EXECUTE_COMMAND_CONTEXT(Context);
@@ -2197,6 +2205,9 @@ void FD3D12Texture::UploadInitialData(
 				Context.CopyTextureRegionChecked(&Dst, 0, 0, 0, Texture->GetFormat(), &Src, nullptr, Texture->GetFormat(), Texture->GetName());
 			}
 
+			Context.UpdateResidency(SourceLocation.GetResource());
+			Context.UpdateResidency(Resource);
+
 			// Update the resource state after the copy has been done (will take care of updating the residency as well)
 			Context.AddBarrier(
 				Resource,
@@ -2259,7 +2270,7 @@ void FD3D12Texture::Unlock(FRHICommandListBase& RHICmdList, const FRHILockTextur
 			for (FD3D12Texture& Texture : *RootTexture)
 			{
 				FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, Texture.GetParentDevice()->GetGPUIndex());
-				Texture.UpdateTexture(Context, Subresource, 0, 0, 0, SourceCopyLocation);
+				Texture.UpdateTexture(Context, Subresource, 0, 0, 0, SourceCopyLocation, LockedResource->ResourceLocation.GetResource());
 			}
 
 			// For Dynamic textures, the staging resource location is recycled back to the texture via the deferred deletion queue,
@@ -2364,6 +2375,7 @@ void FD3D12Texture::UpdateTexture2D(FRHICommandListBase& RHICmdList, uint32 MipI
 	RHICmdList.EnqueueLambda([
 		RootTexture = this,
 		SourceCopyLocation,
+		UploadHeapResourceLocation = MoveTemp(UploadHeapResourceLocation),
 		MipIndex,
 		UpdateRegion
 	](FRHICommandListBase& ExecutingCmdList)
@@ -2371,7 +2383,7 @@ void FD3D12Texture::UpdateTexture2D(FRHICommandListBase& RHICmdList, uint32 MipI
 		for (FD3D12Texture& Texture : *RootTexture)
 		{
 			FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, Texture.GetParentDevice()->GetGPUIndex());
-			Texture.UpdateTexture(Context, MipIndex, UpdateRegion.DestX, UpdateRegion.DestY, 0, SourceCopyLocation);
+			Texture.UpdateTexture(Context, MipIndex, UpdateRegion.DestX, UpdateRegion.DestY, 0, SourceCopyLocation, UploadHeapResourceLocation.GetResource());
 		}
 	});
 
@@ -2546,6 +2558,7 @@ public:
 				);
 
 				Context.UpdateResidency(TextureLink.GetResource());
+				Context.UpdateResidency(UploadBuffer);
 				DEBUG_EXECUTE_COMMAND_CONTEXT(Context);
 			}
 
@@ -2771,6 +2784,7 @@ void FD3D12DynamicRHI::EndUpdateTexture3D_Internal(FRHICommandListBase& RHICmdLi
 
 				Context.FlushResourceBarriers();
 				Context.UpdateResidency(Texture.GetResource());
+				Context.UpdateResidency(SrcResourceLocation->GetResource());
 
 				Context.CopyTextureRegionChecked(
 					&DestCopyLocation,

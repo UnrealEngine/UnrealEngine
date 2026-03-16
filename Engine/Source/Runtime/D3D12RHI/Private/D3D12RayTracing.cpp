@@ -889,6 +889,8 @@ void FD3D12RayTracingCompactionRequestHandler::Update(FD3D12CommandContext& Cont
 			ED3D12Access::BVHWrite,
 			ED3D12Access::BVHRead);
 
+		Context.UpdateResidency(PostBuildInfoBuffer->GetResource());
+
 		// Must flush barriers before making a direct call to a D3D API
 		Context.FlushResourceBarriers();
 
@@ -1778,6 +1780,8 @@ public:
 
 			Context.FlushResourceBarriers();
 			Context.UpdateResidency(DestResource);
+			Context.UpdateResidency(SourceResource);
+
 			Context.CopyBufferRegionChecked(
 				DestResource->GetResource(), DestResource->GetName(),
 				D3D12InlineBindingDataBuffer->ResourceLocation.GetOffsetFromBaseOfResource(),
@@ -1894,26 +1898,45 @@ public:
 		uint32 ShaderTableOffset = 0;
 		uint32 RecordIndex = 0;
 		uint32 OffsetWithinRootSignature = 0;
-		
+#if ENABLE_RESIDENCY_MANAGEMENT
+		FD3D12Resource* CurrentResource = nullptr;
+#endif // ENABLE_RESIDENCY_MANAGEMENT
+
 		FRecordUpdateUniformBufferListener(FD3D12RayTracingShaderBindingTableInternal& InShaderTable) :	ShaderTable(InShaderTable)
 		{
 		}
 
 		virtual ~FRecordUpdateUniformBufferListener() = default;
 
-		void Init(FD3D12UniformBuffer* InUniformBuffer, uint32 InShaderTableOffset, uint32 InRecordIndex, uint32 InOffsetWithinRootSignature)
+		void Init(uint32 WorkerIndex, FD3D12UniformBuffer* InUniformBuffer, uint32 InShaderTableOffset, uint32 InRecordIndex, uint32 InOffsetWithinRootSignature)
 		{
 			UniformBuffer = InUniformBuffer;
 			ShaderTableOffset = InShaderTableOffset;
 			RecordIndex = InRecordIndex;
 			OffsetWithinRootSignature = InOffsetWithinRootSignature;
-
 			UniformBuffer->AddUpdateListener(this);
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+			CurrentResource = UniformBuffer->ResourceLocation.GetResource();
+			if (CurrentResource)
+			{
+				ShaderTable.UpdatePersistentReferencedResource(WorkerIndex, CurrentResource, 1);
+			}
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 		}
 
-		void Reset()
+		void Reset(uint32 WorkerIndex)
 		{
 			check(UniformBuffer);
+#if ENABLE_RESIDENCY_MANAGEMENT
+			if (CurrentResource)
+			{
+				ShaderTable.UpdatePersistentReferencedResource(WorkerIndex, CurrentResource, -1);
+				//ShaderTable.AddLastTrackedBaseShaderResource(WorkerIndex, ShaderResource);
+			}
+			CurrentResource = nullptr;
+#endif // ENABLE_RESIDENCY_MANAGEMENT
+
 			UniformBuffer->RemoveUpdateListener(this);
 			UniformBuffer = nullptr;
 		}
@@ -1922,12 +1945,34 @@ public:
 		{
 			check(UniformBuffer == InUpdatedUniformBuffer);
 			ShaderTable.RemoveUpdateUniformBufferListener(RecordIndex, this);
+
+			// TODO: investigate if current resource be removed from reference resource list as well here?
 		}
 
 		virtual void UniformBufferUpdated(const FD3D12ContextArray& Contexts, FD3D12UniformBuffer* InUpdatedUniformBuffer) final override
 		{
 			check(UniformBuffer == InUpdatedUniformBuffer);
 			ShaderTable.SetLocalShaderParameters(ShaderTableOffset, RecordIndex, OffsetWithinRootSignature, InUpdatedUniformBuffer->ResourceLocation.GetGPUVirtualAddress());
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+			FD3D12Resource* NewResource = UniformBuffer->ResourceLocation.GetResource();
+	
+			// only care if actual d3d12 resource has changed
+			if (NewResource != CurrentResource)
+			{
+				// Resource could be streamed in or out and then contain empty d3d12 backing resource
+				// Using 0 as consolidated worker index data which gets merged during Commit of the shader binding table
+				if (CurrentResource)
+				{
+					ShaderTable.UpdatePersistentReferencedResource(0, CurrentResource, -1);
+				}
+				if (NewResource)
+				{
+					ShaderTable.UpdatePersistentReferencedResource(0, NewResource, 1);
+				}
+				CurrentResource = NewResource;
+			}
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 
 			INC_DWORD_STAT(STAT_D3D12RayTracingUBRecordUpdate);
 		}
@@ -2367,9 +2412,6 @@ public:
 
 	void AddReferencedUniformBuffer(uint32 WorkerIndex, uint32 RecordIndex, uint32 ShaderTableOffset, uint32 InOffsetWithinRootSignature, ERayTracingLocalShaderBindingType BindingType, FD3D12UniformBuffer* UniformBuffer)
 	{
-		// Uniform buffer shouldn't have an residency handles because they are all allocated in upload memory so doesn't require extra tracking
-		check(UniformBuffer->ResourceLocation.GetResource()->GetResidencyHandles().IsEmpty());
-
 		if (Lifetime == ERayTracingShaderBindingTableLifetime::Persistent && BindingType == ERayTracingLocalShaderBindingType::Persistent)
 		{
 			FRecordData& RecordData = HitRecordData[RecordIndex];
@@ -2380,7 +2422,7 @@ public:
 			}
 			
 			FRecordUpdateUniformBufferListener* Listener = new FRecordUpdateUniformBufferListener(*this);
-			Listener->Init(UniformBuffer, ShaderTableOffset, RecordIndex, InOffsetWithinRootSignature);
+			Listener->Init(WorkerIndex, UniformBuffer, ShaderTableOffset, RecordIndex, InOffsetWithinRootSignature);
 			RecordData.UpdateUniformBufferListeners.Add(Listener);
 		}
 	}
@@ -2418,9 +2460,6 @@ public:
 			FMemory::Memcpy(MappedData, LooseParameterData, LooseParameterDataSize);
 			OutGPUVirtualAddress = ResourceLocation.GetGPUVirtualAddress();
 
-			// Uniform buffer shouldn't have an residency handles because they are all allocated in upload memory so doesn't require residency tracking
-			check(ResourceLocation.GetResource()->GetResidencyHandles().IsEmpty());
-
 #if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 			// Not implemented for persistent SBT yet (CBV needs to be managed per record then instead of at SBT level)
 			// 
@@ -2430,7 +2469,7 @@ public:
 			ConstantBufferView = new FD3D12ConstantBufferView(Device, nullptr);
 			ConstantBufferView->CreateView(&ResourceLocation, 0, Align(LooseParameterDataSize, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT));
 			WorkerData[WorkerIndex].LooseParameterCBVs.Add(ConstantBufferView);			
-			#endif // D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
+#endif // D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 
 			if (Lifetime == ERayTracingShaderBindingTableLifetime::Persistent)
 			{
@@ -2442,6 +2481,10 @@ public:
 					RecordData.LooseParameterResourceLocation = new FD3D12ResourceLocation(Device);
 					FD3D12ResourceLocation::TransferOwnership(*RecordData.LooseParameterResourceLocation, ResourceLocation);
 
+				#if ENABLE_RESIDENCY_MANAGEMENT
+					UpdatePersistentReferencedResource(WorkerIndex, RecordData.LooseParameterResourceLocation->GetResource(), 1);
+				#endif // ENABLE_RESIDENCY_MANAGEMENT
+				
 				#if DO_CHECK
 					RecordData.LooseParameterData.SetNum(LooseParameterDataSize);
 					FMemory::Memcpy(RecordData.LooseParameterData.GetData(), LooseParameterData, LooseParameterDataSize);
@@ -2456,10 +2499,27 @@ public:
 					check(FMemory::Memcmp(RecordData.LooseParameterData.GetData(), LooseParameterData, LooseParameterDataSize) == 0);
 				#endif // DO_CHECK
 
+					FD3D12Resource* CurrentResource = RecordData.LooseParameterResourceLocation->GetResource();
+
 					RecordData.LooseParameterResourceLocation->Clear();
 					FD3D12ResourceLocation::TransferOwnership(*RecordData.LooseParameterResourceLocation, ResourceLocation);
+
+				#if ENABLE_RESIDENCY_MANAGEMENT
+					FD3D12Resource* NewResource = RecordData.LooseParameterResourceLocation->GetResource();
+					if (CurrentResource != NewResource)
+					{
+						UpdatePersistentReferencedResource(WorkerIndex, CurrentResource, -1);
+						UpdatePersistentReferencedResource(WorkerIndex, NewResource, 1);
+					}
+				#endif // ENABLE_RESIDENCY_MANAGEMENT
 				}
 			}
+#if ENABLE_RESIDENCY_MANAGEMENT
+			else 
+			{			
+				AddDynamicReferencedResource(WorkerIndex, ResourceLocation.GetResource());
+			}
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 		}
 
 		return ConstantBufferView;
@@ -2476,12 +2536,15 @@ public:
 		
 		for (FRecordUpdateUniformBufferListener* Listener : RecordData.UpdateUniformBufferListeners)
 		{
-			Listener->Reset();
+			Listener->Reset(WorkerIndex);
 			delete Listener;
 		}
 
 		if (RecordData.LooseParameterResourceLocation)
 		{
+#if ENABLE_RESIDENCY_MANAGEMENT
+			UpdatePersistentReferencedResource(WorkerIndex, RecordData.LooseParameterResourceLocation->GetResource(), -1);
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 			delete RecordData.LooseParameterResourceLocation;
 			RecordData.LooseParameterResourceLocation = nullptr;
 		}
@@ -2517,6 +2580,9 @@ public:
 			if (HitRecordData[RecordIndex].UpdateUniformBufferListeners[Index] == Listener)
 			{
 				HitRecordData[RecordIndex].UpdateUniformBufferListeners.RemoveAt(Index);
+				
+				// Index is 0 since the work has been consolidated
+				Listener->Reset(0);
 				delete Listener;
 
 				bFound = true;
@@ -3805,6 +3871,7 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 				);
 
 				Context.UpdateResidency(SrcResourceLoc.GetResource());
+				Context.UpdateResidency(AccelerationStructure->GetResource());
 				Context.ConditionalSplitCommandList();
 
 				if (bForRendering)
@@ -5795,6 +5862,10 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 		FD3D12ResourceLocation UploadResourceLocation(Device);
 		void* Data = Device->GetDefaultFastAllocator().Allocate(DispatchRayDescSize, 256, &UploadResourceLocation);
 		FMemory::Memcpy(Data, &DispatchDesc, SBTPartSize);
+
+		CommandContext.UpdateResidency(DispatchRaysDescBufferResource);
+		CommandContext.UpdateResidency(UploadResourceLocation.GetResource());
+		CommandContext.UpdateResidency(ArgumentBuffer->GetResource());
 
 		// Copy SBT data part to resource
 		CommandContext.CopyBufferRegionChecked(

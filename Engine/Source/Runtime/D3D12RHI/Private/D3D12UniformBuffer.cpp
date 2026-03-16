@@ -242,11 +242,10 @@ FD3D12UniformBuffer::~FD3D12UniformBuffer()
 
 		// Request remove of listener to this uniform buffer - uniform buffers can be deleted before the cached MDCs referencing
 		// the uniform buffers are deleted because requests are still pending for scene proxy removal
-		for (ID3D12UniformBufferUpdateListener* UpdateListener : UpdateListeners)
+		while (!UpdateListeners.IsEmpty())
 		{
-			UpdateListener->RemoveListener(this);
+			UpdateListeners.Pop()->RemoveListener(this);
 		}
-		UpdateListeners.Empty();
 	}
 
 	int64 BufferSize = ResourceLocation.GetSize();

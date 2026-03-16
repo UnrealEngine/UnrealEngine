@@ -965,9 +965,9 @@ public:
 	void RemoveUpdateListener(ID3D12UniformBufferUpdateListener* InUpdateListener)
 	{
 		FScopeLock Lock(&UpdateListenersCS);
-		uint32 Removed = UpdateListeners.Remove(InUpdateListener);
 
-		checkf(Removed == 1, TEXT("Should have exactly one registered listener during remove (same listener shouldn't registered twice and we shouldn't call this if not registered"));
+		// During dtor cleanup the Remove can be called on the same element multiple times
+		UpdateListeners.Remove(InUpdateListener);
 	}
 
 	bool HasListeners() const

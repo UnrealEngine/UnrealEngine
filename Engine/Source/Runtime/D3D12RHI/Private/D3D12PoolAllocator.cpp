@@ -78,6 +78,12 @@ void FD3D12MemoryPool::Init()
 		{
 			Desc.Flags |= FD3D12_HEAP_FLAG_CREATE_NOT_ZEROED;
 		}
+#if ENABLE_RESIDENCY_MANAGEMENT
+		if (!GD3D12StartResourceResident)
+		{
+			Desc.Flags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
+		}
+#endif
 
 		ID3D12Heap* Heap = nullptr;
 		{
@@ -95,11 +101,7 @@ void FD3D12MemoryPool::Init()
 		BackingHeap = new FD3D12Heap(GetParentDevice(), GetVisibilityMask(), TraceHeapId);
 		BackingHeap->SetHeap(Heap, TEXT("PoolAllocator Heap"));
 
-		// Only track resources that cannot be accessed on the CPU.
-		if (IsGPUOnly(InitConfig.HeapType))
-		{
-			BackingHeap->BeginTrackingResidency(Desc.SizeInBytes);
-		}
+		BackingHeap->BeginTrackingResidency(Desc.SizeInBytes);
 	}
 	else
 	{
@@ -477,17 +479,20 @@ void FD3D12PoolAllocator::AllocateResource(
 				HeapDesc.Flags |= D3D12_HEAP_FLAG_SHARED;
 			}
 
+#if ENABLE_RESIDENCY_MANAGEMENT
+			if (!GD3D12StartResourceResident)
+			{
+				HeapDesc.Flags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
+			}
+#endif
+
 			ID3D12Heap* Heap = nullptr;
 			VERIFYD3D12RESULT(Adapter->GetD3DDevice()->CreateHeap(&HeapDesc, IID_PPV_ARGS(&Heap)));
 			TRefCountPtr<FD3D12Heap> BackingHeap = new FD3D12Heap(GetParentDevice(), GetVisibilityMask(), TraceHeapId);
 			bool bTrack = false;
 			BackingHeap->SetHeap(Heap, InName, bTrack);
 
-			// Only track resources that cannot be accessed on the CPU.
-			if (IsGPUOnly(InHeapType, &HeapProps))
-			{
-				BackingHeap->BeginTrackingResidency(HeapDesc.SizeInBytes);
-			}
+			BackingHeap->BeginTrackingResidency(HeapDesc.SizeInBytes);
 
 			VERIFYD3D12RESULT(
 				Adapter->CreatePlacedResource(

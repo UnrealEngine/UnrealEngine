@@ -944,6 +944,9 @@ void FD3D12CommandContextRedirector::RHITransferResources(TConstArrayView<FTrans
 			if (Param.Max.Z == 0)
 			{
 				CopyContext->GraphicsCommandList()->CopyResource(DstTexture->GetResource()->GetResource(), SrcTexture->GetResource()->GetResource());
+
+				CopyContext->UpdateResidency(SrcTexture->GetResource());
+				CopyContext->UpdateResidency(DstTexture->GetResource());
 			}
 			else
 			{
@@ -961,6 +964,9 @@ void FD3D12CommandContextRedirector::RHITransferResources(TConstArrayView<FTrans
 				CD3DX12_TEXTURE_COPY_LOCATION DstLocation(DstTexture->GetResource()->GetResource(), 0);
 
 				CopyContext->CopyTextureRegionChecked(&DstLocation, Box.left, Box.top, Box.front, DstTexture->GetFormat(), &SrcLocation, &Box, SrcTexture->GetFormat(), DstTexture->GetName());
+
+				CopyContext->UpdateResidency(SrcTexture->GetResource());
+				CopyContext->UpdateResidency(DstTexture->GetResource());
 			}
 		}
 		else
@@ -969,6 +975,9 @@ void FD3D12CommandContextRedirector::RHITransferResources(TConstArrayView<FTrans
 			FD3D12Resource* DstResource = FD3D12DynamicRHI::ResourceCast(Param.Buffer.GetReference(), Param.DestGPUIndex)->GetResource();
 
 			CopyContext->GraphicsCommandList()->CopyResource(DstResource->GetResource(), SrcResource->GetResource());
+
+			CopyContext->UpdateResidency(SrcResource);
+			CopyContext->UpdateResidency(DstResource);
 		}
 	}
 
@@ -1098,6 +1107,9 @@ void FD3D12CommandContextRedirector::RHICrossGPUTransfer(TConstArrayView<FTransf
 			if (Param.Max.Z == 0)
 			{
 				SrcContext->GraphicsCommandList()->CopyResource(DstTexture->GetResource()->GetResource(), SrcTexture->GetResource()->GetResource());
+
+				SrcContext->UpdateResidency(SrcTexture->GetResource());
+				SrcContext->UpdateResidency(DstTexture->GetResource());
 			}
 			else
 			{
@@ -1115,6 +1127,9 @@ void FD3D12CommandContextRedirector::RHICrossGPUTransfer(TConstArrayView<FTransf
 				CD3DX12_TEXTURE_COPY_LOCATION DstLocation(DstTexture->GetResource()->GetResource(), 0);
 
 				SrcContext->CopyTextureRegionChecked(&DstLocation, Box.left, Box.top, Box.front, DstTexture->GetFormat(), &SrcLocation, &Box, SrcTexture->GetFormat(), DstTexture->GetName());
+				
+				SrcContext->UpdateResidency(SrcTexture->GetResource());
+				SrcContext->UpdateResidency(DstTexture->GetResource());
 			}
 		}
 		else
@@ -1123,6 +1138,10 @@ void FD3D12CommandContextRedirector::RHICrossGPUTransfer(TConstArrayView<FTransf
 			FD3D12Resource* DstResource = FD3D12DynamicRHI::ResourceCast(Param.Buffer.GetReference(), Param.DestGPUIndex)->GetResource();
 
 			SrcContext->GraphicsCommandList()->CopyResource(DstResource->GetResource(), SrcResource->GetResource());
+
+			SrcContext->UpdateResidency(SrcResource);
+			SrcContext->UpdateResidency(DstResource);
+
 		}
 	}
 

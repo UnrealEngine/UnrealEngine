@@ -295,6 +295,12 @@ void FD3D12BuddyAllocator::Initialize()
 		{
 			Desc.Flags |= FD3D12_HEAP_FLAG_CREATE_NOT_ZEROED;
 		}
+#if ENABLE_RESIDENCY_MANAGEMENT
+		if (!GD3D12StartResourceResident)
+		{
+			Desc.Flags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
+		}
+#endif
 
 		ID3D12Heap* Heap = nullptr;
 		{
@@ -314,11 +320,7 @@ void FD3D12BuddyAllocator::Initialize()
 		BackingHeap = new FD3D12Heap(GetParentDevice(), GetVisibilityMask(), TraceHeapId);
 		BackingHeap->SetHeap(Heap, TEXT("BuddyAllocator Heap"));
 
-		// Only track resources that cannot be accessed on the CPU.
-		if (IsGPUOnly(InitConfig.HeapType))
-		{
-			BackingHeap->BeginTrackingResidency(Desc.SizeInBytes);
-		}
+		BackingHeap->BeginTrackingResidency(Desc.SizeInBytes);
 	}
 	else
 	{

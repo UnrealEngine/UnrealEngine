@@ -33,6 +33,15 @@ static TAutoConsoleVariable<int32> CVarResidencyManagement(
 	TEXT("Controls whether D3D12 resource residency management is active (default = on)."),
 	ECVF_ReadOnly
 );
+
+bool GD3D12StartResourceResident = false;
+static FAutoConsoleVariableRef CVarResourcesStartResident(
+	TEXT("D3D12.ResourcesStartResident"),
+	GD3D12StartResourceResident,
+	TEXT("When disabled (default): all D3D12 resources start EVICTED. GPU Residency will be managed during command list submission.")
+	TEXT("When enabled: all D3D12 resources are RESIDENT on the GPU at the time of creation."),
+	ECVF_ReadOnly
+);
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 
 #if TRACK_RESOURCE_ALLOCATIONS
@@ -1635,12 +1644,6 @@ FD3D12Adapter::~FD3D12Adapter()
 	}
 	TransientUniformBufferAllocators.Empty();
 
-	for (uint32 GPUIndex : FRHIGPUMask::All())
-	{
-		delete(Devices[GPUIndex]);
-		Devices[GPUIndex] = nullptr;
-	}
-
 	Viewports.Empty();
 
 	for (uint32 GPUIndex : FRHIGPUMask::All())
@@ -1651,6 +1654,12 @@ FD3D12Adapter::~FD3D12Adapter()
 			delete(UploadHeapAllocator[GPUIndex]);
 			UploadHeapAllocator[GPUIndex] = nullptr;
 		}
+	}
+
+	for (uint32 GPUIndex : FRHIGPUMask::All())
+	{
+		delete(Devices[GPUIndex]);
+		Devices[GPUIndex] = nullptr;
 	}
 
 	FrameFence = {};
