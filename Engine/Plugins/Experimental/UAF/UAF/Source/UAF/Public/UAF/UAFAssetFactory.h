@@ -107,7 +107,12 @@ private:
 	static UAF_API const FInitializerInfo* FindAssetInitializer(const UClass* Class);
 	static TMap<FTopLevelAssetPath, FInitializerInfo> AssetInitializers;
 	static TArray<FTopLevelAssetPath> AllSupportedObjectClassPaths;
-
+	
+	// Helper function to recursively gather all valid non-registered subclasses of SuperClass and add them into InOutCompatibleClasses
+	// Stops each branch at the first subclass that has its own registered initializer in AssetInitializers to avoid adding subclasses that have their 
+	// own or closer related registered initializer already
+	static void GatherDerivedCompatibleObjectClasses(const UClass* SuperClass, TArray<UClass*>& InOutCompatibleClasses); 
+	
 	friend class FUAFAssetDataPropertyCustomization;
 };
 }
