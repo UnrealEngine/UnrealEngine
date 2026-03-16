@@ -4548,12 +4548,12 @@ namespace AutomationScripts
 					+ " " + AdditionalCompressionOptionsOnCommandLine
 					+ " " + Params.AdditionalPakOptions;
 
-				if (CryptoKeysCacheFilename != null)
+				if (!Params.SkipEncryption && CryptoKeysCacheFilename != null)
 				{
 					AdditionalArgs += String.Format(" -cryptokeys={0}", CommandUtils.MakePathSafeToUseWithCommandLine(CryptoKeysCacheFilename.FullName));
 				}
 
-				if (CryptoSettings != null)
+				if (!Params.SkipEncryption && CryptoSettings != null)
 				{
 					if (CryptoSettings.bDataCryptoRequired && CryptoSettings.bEnablePakSigning && CryptoSettings.SigningKey.IsValid())
 					{
