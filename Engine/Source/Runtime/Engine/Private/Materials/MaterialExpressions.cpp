@@ -364,6 +364,11 @@ static FAutoConsoleVariableRef CVarAllowSkipAlphaComputationForMaterialBlend(
 	ECVF_ReadOnly
 );
 
+static void ThrowSubstrateUnsupportedSwitchNodeError(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, const FString& NodeClassName)
+{
+	SubstrateTranslatorData.Errorf(FString::Printf(TEXT("%s nodes do not support flowing Substrate data.\nThis is because the Substrate tree representing material topology must be known at translation time.\nBut this node uses branching with usage known at compilation time using #define or at runtime using dynamic branching."), *NodeClassName));
+}
+
 #endif // #if WITH_EDITOR
 
 // Helper functions to handle determinism during cooking
@@ -2453,8 +2458,7 @@ FSubstrateOperator* UMaterialExpression::SubstrateGenerateMaterialTopologyTree(c
 
 FSubstrateOperator* UMaterialExpression::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	// Deprecated to call the general version.
-	SubstrateTranslatorData.Errorf(FString::Printf(TEXT("%s nodes type does not support generating/processing/flowing Substrate data.\nPlease reach out to the development team for feedback and if you want support to be added."), *GetClass()->GetName()));
+	SubstrateTranslatorData.Errorf(FString::Printf(TEXT("%s nodes type does not support generating/processing/flowing Substrate data.\nPlease reach out to your development team for implementation, if it is supported and can be implemented."), *GetClass()->GetName()));
 	return nullptr;
 }
 
@@ -9473,6 +9477,12 @@ void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::PostEditChangeProper
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+FSubstrateOperator* UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
+{
+	ThrowSubstrateUnsupportedSwitchNodeError(SubstrateTranslatorData, *GetClass()->GetName());
+	return nullptr;
 }
 #endif // WITH_EDITOR
 
@@ -17739,6 +17749,12 @@ bool UMaterialExpressionRayTracingQualitySwitch::IsResultMaterialAttributes(int3
 	return false;
 }
 
+FSubstrateOperator* UMaterialExpressionRayTracingQualitySwitch::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
+{
+	ThrowSubstrateUnsupportedSwitchNodeError(SubstrateTranslatorData, *GetClass()->GetName());
+	return nullptr;
+}
+
 void UMaterialExpressionRayTracingQualitySwitch::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("RayTracingQualitySwitchReplace"));
@@ -17805,6 +17821,12 @@ EMaterialValueType UMaterialExpressionPathTracingQualitySwitch::GetInputValueTyp
 {
 	return MCT_Unknown;
 }
+
+FSubstrateOperator* UMaterialExpressionPathTracingQualitySwitch::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
+{
+	ThrowSubstrateUnsupportedSwitchNodeError(SubstrateTranslatorData, *GetClass()->GetName());
+	return nullptr;
+}
 #endif // WITH_EDITOR
 
 
@@ -17847,6 +17869,11 @@ void UMaterialExpressionPathTracingRayTypeSwitch::GetCaption(TArray<FString>& Ou
 	OutCaptions.Add(TEXT("PathTracingRayTypeSwitch"));
 }
 
+FSubstrateOperator* UMaterialExpressionPathTracingRayTypeSwitch::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
+{
+	ThrowSubstrateUnsupportedSwitchNodeError(SubstrateTranslatorData, *GetClass()->GetName());
+	return nullptr;
+}
 #endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////
