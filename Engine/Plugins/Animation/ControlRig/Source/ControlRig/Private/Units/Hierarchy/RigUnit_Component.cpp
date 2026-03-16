@@ -108,6 +108,34 @@ FString FRigDispatch_ComponentBase::GetArgumentDefaultValue(const FName& InArgum
 	return FRigDispatchFactory::GetArgumentDefaultValue(InArgumentName, InTypeIndex);
 }
 
+FRigVMTemplateTypeMap FRigDispatch_ComponentBase::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex,
+	FRigVMRegistryHandle& InRegistry) const
+{
+	FRigVMTemplateTypeMap Types;
+
+	if (ensure(InArgumentName == ComponentArgName))
+	{
+		if (IsTypeSupported(InTypeIndex, InRegistry))
+		{
+			const TArray<FRigVMTemplateArgumentInfo>& Infos = GetArgumentInfos(InRegistry);
+			for (const FRigVMTemplateArgumentInfo& Info : Infos)
+			{
+				if (Info.Name == ComponentArgName)
+				{
+					Types.Add(Info.Name, InTypeIndex);
+				}
+				else
+				{
+					const FRigVMTemplateArgument& Argument = Info.GetArgument_NoLock(InRegistry);
+					check(Argument.IsSingleton_NoLock({}, InRegistry));
+					Types.Add(Info.Name, Argument.GetTypeIndex_NoLock(0, InRegistry));
+				}
+			}
+		}
+	}
+	return Types;
+}
+
 #endif
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
