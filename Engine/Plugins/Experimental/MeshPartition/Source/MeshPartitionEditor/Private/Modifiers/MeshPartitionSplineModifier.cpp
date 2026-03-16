@@ -1036,6 +1036,7 @@ void USplineModifier::SetMeshedInteriorNumTriTarget(double InMeshedInteriorNumTr
 {
 	if (!FMath::IsFinite(InMeshedInteriorNumTriTarget))
 	{
+		UE_LOGFMT(LogUnrealMath, Warning, "USplineModifier::SetMeshedInteriorNumTriTarget: Invalid infinite input value: {Value}", InMeshedInteriorNumTriTarget);
 		return;
 	}
 
@@ -1046,6 +1047,7 @@ void USplineModifier::SetFalloffBoundsMultiplier(float InFalloffBoundsMultiplier
 {
 	if (!FMath::IsFinite(InFalloffBoundsMultiplier))
 	{
+		UE_LOGFMT(LogUnrealMath, Warning, "USplineModifier::InFalloffBoundsMultiplier: Invalid infinite input value: {Value}", InFalloffBoundsMultiplier);
 		return;
 	}
 
@@ -1054,6 +1056,22 @@ void USplineModifier::SetFalloffBoundsMultiplier(float InFalloffBoundsMultiplier
 void USplineModifier::SetInteriorSmoothMode(ESplineModifierInteriorSmoothMode InInteriorSmoothMode)
 {
 	InteriorSmoothMode = InInteriorSmoothMode;
+}
+
+void USplineModifier::SetMaxProjectionHeightExtent(float InMaxProjectionHeightExtent)
+{
+	if (!FMath::IsFinite(InMaxProjectionHeightExtent))
+	{
+		UE_LOGFMT(LogUnrealMath, Warning, "USplineModifier::SetMaxProjectionHeightExtent: Invalid infinite input value: {Value}", InMaxProjectionHeightExtent);
+		return;
+	}
+
+	MaxProjectionHeightExtent = FMath::Max(1.0, InMaxProjectionHeightExtent);
+}
+
+void USplineModifier::SetMeshClosedInterior(bool InbMeshClosedInterior)
+{
+	bMeshClosedInterior = InbMeshClosedInterior;
 }
 
 } // namespace UE::MeshPartition

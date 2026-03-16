@@ -142,7 +142,13 @@ public:
 	}
 	UE_API void SetInteriorSmoothMode(ESplineModifierInteriorSmoothMode InInteriorSmoothMode);
 
+	float GetMaxProjectionHeightExtent() const
+	{
+		return MaxProjectionHeightExtent;
+	}
+	UE_API void SetMaxProjectionHeightExtent(float InMaxProjectionHeightExtent);
 
+	UE_API void SetMeshClosedInterior(bool InbMeshClosedInterior);
 
 private:
 
