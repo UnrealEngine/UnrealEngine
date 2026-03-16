@@ -74,6 +74,7 @@ namespace uba
 
 		if (read[0] == '\\')
 		{
+			const tchar* prevRead = read;
 			if (read[1] == '\\')
 			{
 				if (read[2] == '?' && read[3] == '\\')
@@ -100,6 +101,7 @@ namespace uba
 					read += 3;
 				}
 			}
+			fileNameLen -= u32(read - prevRead);
 		}
 
 		bool isAbsolute = false;

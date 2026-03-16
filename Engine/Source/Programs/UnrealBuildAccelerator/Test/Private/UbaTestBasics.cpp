@@ -184,6 +184,8 @@ namespace uba
 #if PLATFORM_WINDOWS
 		if (!FixPath2(TC("\"e:\\temp\""), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult))
 			return logger.Error(TC("FixPath2 (1) failed"));
+		if (!FixPath2(TC("\\??\\c:\\windows:::"), 14, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult) || lengthResult != 10)
+			return logger.Error(TC("FixPath2 (2) failed"));
 #else
 
 		if (!TestPath(TC("/..")))
