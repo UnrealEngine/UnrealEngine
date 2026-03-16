@@ -2276,6 +2276,14 @@ public:
 	UNREALED_API FSavePackageResultStruct Save(UPackage* InOuter, UObject* InAsset, const TCHAR* Filename,
 		const FSavePackageArgs& SaveArgs);
 
+	/** An async editor wrapper for UPackage::SaveAsync. Auto-adds files to source control when necessary
+ 	 *
+ 	 *  @note It is very important that any optional arguments passed via SaveArgs (i.e. ArchiveCookData, SavePackageContext) 
+ 	 *        stay valid for the entire duration of the task.
+	 */
+	UNREALED_API UE::Tasks::TTask<FSavePackageResultStruct> SaveAsync(UPackage* InOuter, UObject* InAsset, const TCHAR* Filename,
+		const FSavePackageArgs& SaveArgs);
+
 	UNREALED_API virtual bool InitializePhysicsSceneForSaveIfNecessary(UWorld* World, bool &bOutForceInitialized);
 	UNREALED_API void CleanupPhysicsSceneThatWasInitializedForSave(UWorld* World, bool bForceInitialized);
 
@@ -3346,6 +3354,9 @@ public:
 
 private:
 	FObjectSubsystemCollection<UEditorSubsystem> EditorSubsystemCollection;
+
+	void BeginEditorSave(struct FEditorSaveContext& Context, struct FSlowTask* SlowTask);
+	void EndEditorSave(struct FEditorSaveContext& Context, struct FSlowTask* SlowTask);
 
 	// DEPRECATED VARIABLES ONLY
 public:
