@@ -76,7 +76,7 @@ namespace ActorPositioningLocals
 			TTypedElement<ITypedElementWorldInterface> WorldElement = Registry->GetElement<ITypedElementWorldInterface>(Element);
 			if (WorldElement)
 			{
-				WorldElement.AddIgnoredElementToCollisionQueryParams(Element, OutParams, true);
+				WorldElement.AddIgnoredElementToCollisionQueryParams(OutParams, true);
 			}
 			else
 			{

@@ -796,13 +796,13 @@ bool FEditorViewportSelectability::IsTypedElementSelectable(const FTypedElementH
 		return false;
 	}
 
-	ITypedElementObjectInterface* const ObjectInterface = TypedElementRegistry->GetElementInterface<ITypedElementObjectInterface>(InElementHandle);
+	TTypedElement<ITypedElementObjectInterface> const ObjectInterface = TypedElementRegistry->GetElement<ITypedElementObjectInterface>(InElementHandle);
 	if (!ObjectInterface)
 	{
 		return false;
 	}
 
-	UPrimitiveComponent* const PrimitiveComponent = ObjectInterface->GetObjectAs<UPrimitiveComponent>(InElementHandle);
+	UPrimitiveComponent* const PrimitiveComponent = ObjectInterface.GetObjectAs<UPrimitiveComponent>();
 	if (!IsValid(PrimitiveComponent))
 	{
 		return false;

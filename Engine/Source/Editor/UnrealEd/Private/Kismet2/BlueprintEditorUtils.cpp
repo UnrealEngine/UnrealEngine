@@ -8355,13 +8355,13 @@ public:
 				for (int i = 0; i < ChildElementHandles.Num(); ++i)
 				{
 					FTypedElementHandle ChildElementHandle = ChildElementHandles[i];
-					if (ITypedElementHierarchyInterface* ChildElementHierarchyInterface = Registry->GetElementInterface<ITypedElementHierarchyInterface>(ChildElementHandle))
+					if (TTypedElement<ITypedElementHierarchyInterface> ChildElementHierarchyInterface = Registry->GetElement<ITypedElementHierarchyInterface>(ChildElementHandle))
 					{
-						ChildElementHierarchyInterface->GetChildElements(ChildElementHandle, ChildElementHandles, true);
+						ChildElementHierarchyInterface.GetChildElements(ChildElementHandles, true);
 					}
-					if (ITypedElementObjectInterface* ChildElementObjectInterface = Registry->GetElementInterface<ITypedElementObjectInterface>(ChildElementHandle))
+					if (TTypedElement<ITypedElementObjectInterface> ChildElementObjectInterface = Registry->GetElement<ITypedElementObjectInterface>(ChildElementHandle))
 					{
-						if (UObject* ChildObject = ChildElementObjectInterface->GetObject(ChildElementHandle))
+						if (UObject* ChildObject = ChildElementObjectInterface.GetObject())
 						{
 							OutPotentialReferencerObjects.Add(ChildObject);
 						}

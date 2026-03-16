@@ -51,7 +51,7 @@ namespace ViewportDropHandler_Private
 				{
 					if (TTypedElement<ITypedElementWorldInterface> WorldElement = Registry->GetElement<ITypedElementWorldInterface>(Column->Handle))
 					{
-						WorldElement.AddIgnoredElementToCollisionQueryParams(Column->Handle, OutParams, true);
+						WorldElement.AddIgnoredElementToCollisionQueryParams(OutParams, true);
 						continue;
 					}
 				}

@@ -147,12 +147,12 @@ namespace LevelEditorViewportLocals
 
 		for (const FTypedElementHandle& Element : ElementArray)
 		{
-			ITypedElementObjectInterface* ObjectInterface = Registry->GetElementInterface<ITypedElementObjectInterface>(Element);
+			TTypedElement<ITypedElementObjectInterface> ObjectInterface = Registry->GetElement<ITypedElementObjectInterface>(Element);
 			if (!ObjectInterface)
 			{
 				continue;
 			}
-			AActor* Actor = ObjectInterface->GetObjectAs<AActor>(Element);
+			AActor* Actor = ObjectInterface.GetObjectAs<AActor>();
 			if (!Actor)
 			{
 				continue;
@@ -1554,7 +1554,7 @@ bool FLevelEditorViewportClient::UpdateDropPreviewElements(int32 MouseX, int32 M
 	DropPreviewElements->ForEachElement<ITypedElementWorldInterface>(
 	[&CollisionQueryParams](const TTypedElement<ITypedElementWorldInterface>& InElement)
 	{
-		InElement.AddIgnoredElementToCollisionQueryParams(InElement, CollisionQueryParams);
+		InElement.AddIgnoredElementToCollisionQueryParams(CollisionQueryParams);
 
 		// true means continue
 		return true;
@@ -1605,11 +1605,11 @@ bool FLevelEditorViewportClient::UpdateDropPreviewElements(int32 MouseX, int32 M
 		}
 
 		// Used for the actual location update
-		ITypedElementWorldInterface* WorldInterface = Registry->GetElementInterface<ITypedElementWorldInterface>(Element);
+		TTypedElement<ITypedElementWorldInterface> WorldInterface = Registry->GetElement<ITypedElementWorldInterface>(Element);
 
 		// Used for some legacy updates if we're dealing with actors
-		ITypedElementObjectInterface* ObjectInterface = Registry->GetElementInterface<ITypedElementObjectInterface>(Element);
-		AActor* Actor = ObjectInterface ? ObjectInterface->GetObjectAs<AActor>(Element) : nullptr;
+		TTypedElement<ITypedElementObjectInterface> ObjectInterface = Registry->GetElement<ITypedElementObjectInterface>(Element);
+		AActor* Actor = ObjectInterface ? ObjectInterface.GetObjectAs<AActor>() : nullptr;
 
 		if (WorldInterface)
 		{
@@ -1628,7 +1628,7 @@ bool FLevelEditorViewportClient::UpdateDropPreviewElements(int32 MouseX, int32 M
 			FTransform DestinationTransform = FActorPositioning::GetSnappedSurfaceAlignedTransform(PositioningData);
 			DestinationTransform.SetScale3D(PreviousTransform.GetScale3D());		// preserve scaling
 
-			WorldInterface->SetWorldTransform(Element, DestinationTransform);
+			WorldInterface.SetWorldTransform(DestinationTransform);
 		}
 
 		if (Actor)
@@ -1686,8 +1686,8 @@ void FLevelEditorViewportClient::DestroyDropPreviewElements()
 		// Don't delete the BSP builder brush, which legacy code uses for previews and expects to always exist.
 		if (DefaultBrush)
 		{
-			ITypedElementObjectInterface* ObjectInterface = UTypedElementRegistry::GetInstance()->GetElementInterface<ITypedElementObjectInterface>(InElement);
-			const UObject* Object = ObjectInterface ? ObjectInterface->GetObject(InElement) : nullptr;
+			TTypedElement<ITypedElementObjectInterface> ObjectInterface = UTypedElementRegistry::GetInstance()->GetElement<ITypedElementObjectInterface>(InElement);
+			const UObject* Object = ObjectInterface ? ObjectInterface.GetObject() : nullptr;
 			if (Object && Object == DefaultBrush)
 			{
 				// true means continue - don't fall through to the deletion.
@@ -1707,8 +1707,8 @@ void FLevelEditorViewportClient::DestroyDropPreviewElements()
 			// return true even if deletion does not go through because it calls UUnrealEdEngine::DeleteActors,
 			// and that function returns true for many failed deletions. It would be nice to make edits to make
 			// the check more reliable.
-			ITypedElementObjectInterface* ObjectInterface = UTypedElementRegistry::GetInstance()->GetElementInterface<ITypedElementObjectInterface>(InElement);
-			AActor* Actor = ObjectInterface ? ObjectInterface->GetObjectAs<AActor>(InElement) : nullptr;
+			TTypedElement<ITypedElementObjectInterface> ObjectInterface = UTypedElementRegistry::GetInstance()->GetElement<ITypedElementObjectInterface>(InElement);
+			AActor* Actor = ObjectInterface ? ObjectInterface.GetObjectAs<AActor>() : nullptr;
 			if (Actor)
 			{
 				GetWorld()->DestroyActor(Actor);
@@ -2013,7 +2013,7 @@ bool FLevelEditorViewportClient::DropObjectsAtCoordinates(int32 MouseX, int32 Mo
 						return;
 					}
 
-					ITypedElementWorldInterface* WorldInterface = Registry->GetElementInterface<ITypedElementWorldInterface>(Element);
+					TTypedElement<ITypedElementWorldInterface> WorldInterface = Registry->GetElement<ITypedElementWorldInterface>(Element);
 
 					// Don't store preview element if it doesn't have a world interface, because we would need it 
 					// to delete the preview element or to move it around
@@ -3160,7 +3160,7 @@ void FLevelEditorViewportClient::ProjectSelectedElementsIntoWorld(FViewport* InV
 	ElementsToManipulate->ForEachElement<ITypedElementWorldInterface>(
 		[&CollisionQueryParams](const TTypedElement<ITypedElementWorldInterface>& InElement)
 	{
-		InElement.AddIgnoredElementToCollisionQueryParams(InElement, CollisionQueryParams, /*bAlsoIgnoreSubElements*/ true);
+		InElement.AddIgnoredElementToCollisionQueryParams(CollisionQueryParams, /*bAlsoIgnoreSubElements*/ true);
 		return true; // continue iterating
 	});
 

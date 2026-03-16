@@ -258,9 +258,9 @@ bool UActorElementWorldInterface::FindSuitableTransformAlongPath_WorldSweep(cons
 	{
 		for (const FTypedElementHandle& ElementToIgnore : InElementsToIgnore)
 		{
-			if (ITypedElementWorldInterface* WorldInterface = Registry->GetElementInterface<ITypedElementWorldInterface>(ElementToIgnore))
+			if (TTypedElement<ITypedElementWorldInterface> WorldInterface = Registry->GetElement<ITypedElementWorldInterface>(ElementToIgnore))
 			{
-				WorldInterface->AddIgnoredElementToCollisionQueryParams(ElementToIgnore, InOutParams);
+				WorldInterface.AddIgnoredElementToCollisionQueryParams(InOutParams);
 			}
 		}
 	}
@@ -292,12 +292,12 @@ void UActorElementWorldInterface::AddIgnoredCollisionQueryElement(const FTypedEl
 		return;
 	}
 
-	if (ITypedElementWorldInterface* WorldInterface = Registry->GetElementInterface<ITypedElementWorldInterface>(InElementHandle))
+	if (TTypedElement<ITypedElementWorldInterface> WorldInterface = Registry->GetElement<ITypedElementWorldInterface>(InElementHandle))
 	{
 		// Preserving legacy behavior, where we didn't add child elements:
 		const bool bAlsoIgnoreSubElements = false;
 
-		WorldInterface->AddIgnoredElementToCollisionQueryParams(InElementHandle, InOutParams, bAlsoIgnoreSubElements);
+		WorldInterface.AddIgnoredElementToCollisionQueryParams(InOutParams, bAlsoIgnoreSubElements);
 	}
 }
 
