@@ -35,7 +35,7 @@ THIRD_PARTY_INCLUDES_END
 
 #define LOCTEXT_NAMESPACE "Text3DUtilities"
 
-IText3DBuildSystemInterface* UE::Text3D::Utilities::FindBuildSystem(UObject* InWorldContextObject)
+IText3DBuildSystemInterface* UE::Text3D::Utilities::FindBuildSystem(const UObject* InWorldContextObject)
 {
 	if (!GEngine)
 	{

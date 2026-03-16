@@ -101,9 +101,11 @@ public:
 	{
 		return PivotVAlignment;
 	}
-	
-	UFUNCTION()
+
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Geometry")
 	TEXT3D_API void SetCollisionEnabled(ECollisionEnabled::Type InCollisionEnabled);
+
+	UFUNCTION(BlueprintPure, Category = "Text3D|Geometry")
 	ECollisionEnabled::Type GetCollisionEnabled() const
 	{
 		return CollisionEnabled;

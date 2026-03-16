@@ -17,7 +17,7 @@ struct FTypefaceEntry;
 namespace UE::Text3D::Utilities
 {
 	/** Finds the text build system for the given world context object */
-	TEXT3D_API IText3DBuildSystemInterface* FindBuildSystem(UObject* InWorldContextObject);
+	TEXT3D_API IText3DBuildSystemInterface* FindBuildSystem(const UObject* InWorldContextObject);
 
 	namespace Font
 	{
