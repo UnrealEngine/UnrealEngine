@@ -12,6 +12,9 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "ZenServiceInstanceManager.h"
 #include "SBuildArtifactMetadataViewer.h"
+#include "SBuildArtifactContentsViewer.h"
+#include "Dialog/DialogCommands.h"
+#include "Dialog/SCustomDialog.h"
 
 
 #define LOCTEXT_NAMESPACE "StorageServerBuild"
@@ -28,6 +31,8 @@ namespace UE::BuildArtifactSelection::Internal
 void SBuildArtifactSelection::Construct(const FArguments& InArgs)
 {
 	using namespace UE::BuildSelection::Internal;
+	BuildServiceInstance = InArgs._BuildServiceInstance;
+
 	const FSlateColor TitleColor = FStyleColors::AccentWhite;
 	const FSlateFontInfo TitleFont = FCoreStyle::GetDefaultFontStyle("Bold", 10);
 
@@ -121,10 +126,12 @@ void SBuildArtifactSelection::SetAvailableConfigurations(
 	}
 }
 
-void SBuildArtifactSelection::Refresh(const FStringView InGroupDisplayName, const TMap<FString, UE::BuildSelection::Internal::FArtifact>* InNamedArtifacts, FCbObjectId InHighlightBuildId)
+void SBuildArtifactSelection::Refresh(const FStringView InNamespace, const FStringView InGroupDisplayName, const TMap<FString, UE::BuildSelection::Internal::FArtifact>* InNamedArtifacts, FCbObjectId InHighlightBuildId, bool bInCanViewContents)
 {
 	using namespace UE::BuildSelection::Internal;
 
+	Namespace = InNamespace;
+	bCanViewContents = bInCanViewContents;
 	HighlightedBuildId = InHighlightBuildId;
 	GroupDisplayName = InGroupDisplayName;
 	if (InNamedArtifacts)
@@ -499,6 +506,69 @@ TSharedRef<SWidget> SBuildArtifactSelection::CreateArtifactMenuWidget(UE::BuildS
 		NAME_None,
 		EUserInterfaceActionType::Button
 	);
+
+	if (bCanViewContents)
+	{
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BuildSelection_ViewContents", "View Contents"),
+		FText(),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([this, Artifact, ArtifactName]
+				{
+					TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get();
+					if (!ServiceInstance || !Artifact)
+					{
+						return;
+					}
+
+					FString FullDisplayName = ArtifactName;
+					if (!GroupDisplayName.IsEmpty())
+					{
+						FullDisplayName = FString::Printf(TEXT("%s - %s"), *GroupDisplayName, *ArtifactName);
+					}
+
+					TSharedRef<SBuildArtifactContentsViewer> Viewer =
+						SNew(SBuildArtifactContentsViewer)
+						.ArtifactName(FullDisplayName);
+
+					FString BuildIdString = FString(WriteToString<64>(Artifact->BuildRecord.BuildId));
+					TWeakPtr<SBuildArtifactContentsViewer> WeakViewer = Viewer;
+					ServiceInstance->ListBuildContents(Namespace, Artifact->BuildRecord.BucketId, BuildIdString,
+						[WeakViewer](TMap<FString, UE::Zen::Build::FBuildServiceInstance::FBuildPart>&& BuildContents)
+						{
+							if (TSharedPtr<SBuildArtifactContentsViewer> Viewer = WeakViewer.Pin())
+							{
+								Viewer->QueueContents(MoveTemp(BuildContents));
+							}
+						});
+
+					if (!FDialogCommands::IsRegistered())
+					{
+						FDialogCommands::Register();
+					}
+
+					TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+						.Title(FText::Format(LOCTEXT("ViewContentsTitle", "Build Contents: {0}"), FText::FromString(FullDisplayName)))
+						.ClientSize(FVector2D(800, 600))
+						.UseScrollBox(false)
+						.HAlignContent(HAlign_Fill)
+						.VAlignContent(VAlign_Fill)
+						.Content()
+						[
+							Viewer
+						]
+						.Buttons({
+							SCustomDialog::FButton(LOCTEXT("Close", "Close"))
+						});
+
+					Dialog->ShowModal();
+				})
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
+	}
 
 	return MenuBuilder.MakeWidget();
 }

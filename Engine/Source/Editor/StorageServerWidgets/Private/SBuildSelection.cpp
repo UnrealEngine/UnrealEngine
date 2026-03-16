@@ -1092,7 +1092,7 @@ void SBuildSelection::RefreshArtifactSelectionWidget(FBuildSelectionBuildGroupPt
 			}
 		}
 	}
-	BuildArtifactSelection->Refresh(Item ? Item->DisplayName : FStringView(), Item ? &Item->NamedArtifacts : nullptr, BuildIdToHighlight);
+	BuildArtifactSelection->Refresh(Item ? FStringView(Item->Namespace) : FStringView(), Item ? Item->DisplayName : FStringView(), Item ? &Item->NamedArtifacts : nullptr, BuildIdToHighlight, GetSelectedBuildType() != EBuildType::Oplog);
 }
 
 void SBuildSelection::BuildGroupSelectionChanged(FBuildSelectionBuildGroupPtr Item, ESelectInfo::Type SelectInfo)
@@ -2272,6 +2272,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 			.FillSize(1.0f)
 			[
 				SAssignNew(BuildArtifactSelection, SBuildArtifactSelection)
+					.BuildServiceInstance(BuildServiceInstance)
 			]
 		]
 		+SHorizontalBox::Slot()
