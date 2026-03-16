@@ -211,6 +211,7 @@ public:
 	// this is used to collect the native window before the game has created its own FAndroidWindow.
 	class FPendingWindowAccessor
 	{
+		static inline ANativeWindow* PreviousPendingANativeWindow = nullptr;
 		static inline ANativeWindow* PendingANativeWindow = nullptr;
 		static inline UE::FMutex Lock;
 		FPendingWindowAccessor(const FPendingWindowAccessor&) = delete;
@@ -219,7 +220,13 @@ public:
 		FPendingWindowAccessor() { Lock.Lock(); }
 		~FPendingWindowAccessor() { Lock.Unlock(); }
 
-		void SetANativeWindow(ANativeWindow* ANativeHandle) { PendingANativeWindow = ANativeHandle; }
+		void SetANativeWindow(ANativeWindow* ANativeHandle) 
+		{ 
+			PreviousPendingANativeWindow = PendingANativeWindow;
+			PendingANativeWindow = ANativeHandle;
+		}
+
+		ANativeWindow* GetPreviousANativeWindow() const { return PreviousPendingANativeWindow; }
 		ANativeWindow* GetANativeWindow() const { return PendingANativeWindow; }
 	};
 

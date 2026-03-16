@@ -116,6 +116,7 @@ TSharedRef<FAndroidWindow> FAndroidWindow::Make()
 		FNativeAccessor MyANativeAccessor = Window->GetANativeAccessor(true);
 		FAndroidWindowManager::FPendingWindowAccessor PendingAccessor = FAndroidWindowManager::GetPendingWindowAccessor();
 
+		MyANativeAccessor.SetANativeWindow(PendingAccessor.GetPreviousANativeWindow()); // first set previous handle, this is retained when the current handle is set next
 		MyANativeAccessor.SetANativeWindow(PendingAccessor.GetANativeWindow());
 		PendingAccessor.SetANativeWindow(nullptr);
 	}
