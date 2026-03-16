@@ -638,9 +638,23 @@ public:
 
 	virtual FDelegateHandle RegisterOnVoiceChatBeforeCaptureAudioSentDelegate(const FOnVoiceChatBeforeCaptureAudioSentDelegate2::FDelegate& Delegate) = 0;
 	virtual void UnregisterOnVoiceChatBeforeCaptureAudioSentDelegate(FDelegateHandle Handle) = 0;
+	
+	virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate) = 0;
+	virtual void UnregisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(FDelegateHandle Handle) = 0;
+	
+	virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate) = 0;
+	virtual void UnregisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate(FDelegateHandle Handle) = 0;
 
-	virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate, const bool bUnmixedAudio) = 0;
-	virtual void UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(FDelegateHandle Handle, const bool bUnmixedAudio) = 0;
+	UE_DEPRECATED(5.7, "Please use RegisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate instead. Also now possible to use RegisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate for receiving unmixed audio")
+	virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate) final
+	{
+		return RegisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(Delegate);
+	}
+	UE_DEPRECATED(5.7, "Please use UnregisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate instead. Also now possible to use UnregisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate for unmixed audio")
+	virtual void UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(FDelegateHandle Handle) final
+	{
+		UnregisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(Handle);
+	}
 
 	UE_DEPRECATED(5.6, "Please pass a FOnVoiceChatBeforeCaptureAudioSentDelegate2, which adds the ChannelName param")
 	virtual FDelegateHandle RegisterOnVoiceChatAfterCaptureAudioReadDelegate(const FOnVoiceChatAfterCaptureAudioReadDelegate::FDelegate& Delegate) final
