@@ -86,32 +86,31 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 	EMovieSceneRootMotionTransformMode CurrentTransformMode = GetRootTransformMode();
 
 #if WITH_EDITOR
-	FText Group = LOCTEXT("RootMotionSettings", "Root Motion Settings");
 	int32 SortOrder = 0;
 	{
 		FMovieSceneChannelMetaData ChannelMetaData;
-		ChannelMetaData.SetIdentifiers("Space", LOCTEXT("Space", "Space"), Group);
+		ChannelMetaData.SetIdentifiers("Space", LOCTEXT("Space", "Space"));
 		ChannelMetaData.WeakOwningObject = this;
 		ChannelMetaData.SortOrder = SortOrder++;
 		OutProxyData.Add(RootMotionSpace, ChannelMetaData, TMovieSceneExternalValue<uint8>());
 	}
 	{
 		FMovieSceneChannelMetaData ChannelMetaData;
-		ChannelMetaData.SetIdentifiers("RootMotionSource", LOCTEXT("Source", "Source"), Group);
+		ChannelMetaData.SetIdentifiers("RootMotionSource", LOCTEXT("Source", "Source"));
 		ChannelMetaData.WeakOwningObject = this;
 		ChannelMetaData.SortOrder = SortOrder++;
 		OutProxyData.Add(RootMotionSourceChannel, ChannelMetaData, TMovieSceneExternalValue<uint8>());
 	}
 	{
 		FMovieSceneChannelMetaData ChannelMetaData;
-		ChannelMetaData.SetIdentifiers("Root Mode", LOCTEXT("Mode", "Mode"), Group);
+		ChannelMetaData.SetIdentifiers("Root Mode", LOCTEXT("Mode", "Mode"));
 		ChannelMetaData.WeakOwningObject = this;
 		ChannelMetaData.SortOrder = SortOrder++;
 		OutProxyData.Add(TransformMode, ChannelMetaData, TMovieSceneExternalValue<uint8>());
 	}
 	{
 		FMovieSceneChannelMetaData ChannelMetaData;
-		ChannelMetaData.SetIdentifiers("KeepState", LOCTEXT("KeepState", "Keep State"), Group);
+		ChannelMetaData.SetIdentifiers("KeepState", LOCTEXT("KeepState", "Keep State"));
 		ChannelMetaData.WeakOwningObject = this;
 		ChannelMetaData.SortOrder = SortOrder++;
 		OutProxyData.Add(KeepStateChannel, ChannelMetaData, TMovieSceneExternalValue<uint8>());
@@ -120,10 +119,11 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 	if (CurrentTransformMode != EMovieSceneRootMotionTransformMode::Asset)
 	{
 		FName SliderExponent("SliderExponent");
+		FText OffsetGroup = LOCTEXT("RootMotionOffset", "Offset");
 
 		{
 			FMovieSceneChannelMetaData ChannelMetaData;
-			ChannelMetaData.SetIdentifiers("RootBaseLocation.X", AxisDisplayInfo::GetAxisDisplayName(EAxisList::X), Group);
+			ChannelMetaData.SetIdentifiers("RootBaseLocation.X", AxisDisplayInfo::GetAxisDisplayName(EAxisList::X), OffsetGroup);
 			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
 			ChannelMetaData.WeakOwningObject = this;
 			ChannelMetaData.SortOrder = SortOrder++;
@@ -132,7 +132,7 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 		}
 		{
 			FMovieSceneChannelMetaData ChannelMetaData;
-			ChannelMetaData.SetIdentifiers("RootBaseLocation.Y", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y), Group);
+			ChannelMetaData.SetIdentifiers("RootBaseLocation.Y", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y), OffsetGroup);
 			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
 			ChannelMetaData.WeakOwningObject = this;
 			ChannelMetaData.SortOrder = SortOrder++;
@@ -141,7 +141,7 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 		}
 		{
 			FMovieSceneChannelMetaData ChannelMetaData;
-			ChannelMetaData.SetIdentifiers("RootBaseLocation.Z", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z), Group);
+			ChannelMetaData.SetIdentifiers("RootBaseLocation.Z", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z), OffsetGroup);
 			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
 			ChannelMetaData.WeakOwningObject = this;
 			ChannelMetaData.SortOrder = SortOrder++;
@@ -150,7 +150,7 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 		}
 		{
 			FMovieSceneChannelMetaData ChannelMetaData;
-			ChannelMetaData.SetIdentifiers("RootBaseRotation.X", LOCTEXT("RotationX", "Roll"), Group);
+			ChannelMetaData.SetIdentifiers("RootBaseRotation.X", LOCTEXT("RotationX", "Roll"), OffsetGroup);
 			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
 			ChannelMetaData.WeakOwningObject = this;
 			ChannelMetaData.SortOrder = SortOrder++;
@@ -159,7 +159,7 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 		}
 		{
 			FMovieSceneChannelMetaData ChannelMetaData;
-			ChannelMetaData.SetIdentifiers("RootBaseRotation.Y", LOCTEXT("RotationY", "Pitch"), Group);
+			ChannelMetaData.SetIdentifiers("RootBaseRotation.Y", LOCTEXT("RotationY", "Pitch"), OffsetGroup);
 			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
 			ChannelMetaData.WeakOwningObject = this;
 			ChannelMetaData.SortOrder = SortOrder++;
@@ -168,7 +168,7 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 		}
 		{
 			FMovieSceneChannelMetaData ChannelMetaData;
-			ChannelMetaData.SetIdentifiers("RootBaseRotation.Z", LOCTEXT("RotationZ", "Yaw"), Group);
+			ChannelMetaData.SetIdentifiers("RootBaseRotation.Z", LOCTEXT("RotationZ", "Yaw"), OffsetGroup);
 			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
 			ChannelMetaData.WeakOwningObject = this;
 			ChannelMetaData.SortOrder = SortOrder++;
@@ -185,8 +185,7 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 		ChannelMetaData.SetIdentifiers("BoneMatch",
 			bMatchValid
 				? LOCTEXT("BoneMatch", "Bone Match")
-				: LOCTEXT("BoneMatchInvalid", "Bone Match (invalid)"),
-			Group);
+				: LOCTEXT("BoneMatchInvalid", "Bone Match (invalid)"));
 		ChannelMetaData.WeakOwningObject = this;
 		ChannelMetaData.SortOrder = SortOrder++;
 		OutProxyData.Add(BoneMatchChannel, ChannelMetaData);

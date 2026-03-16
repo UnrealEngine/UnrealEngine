@@ -222,7 +222,12 @@ void FDecorationOutlinerModel::OnConstruct()
 			return A.MetaData->SortOrder < B.MetaData->SortOrder;
 		});
 
-		// Add channels directly under this decoration model
+		// Channels with a non-empty Group are placed under a collapsible
+		// FCategoryGroupModel sub-group. Channels with no Group are added
+		// directly under this decoration model.
+		TMap<FName, TSharedPtr<FCategoryGroupModel>> CategoryGroupModels;
+		TMap<FName, TSharedPtr<FViewModel>> CategoryGroupTails;
+
 		TSharedPtr<FViewModel> ChannelTail;
 		for (const FChannelSortData& ChannelData : SortedChannels)
 		{
@@ -230,13 +235,47 @@ void FDecorationOutlinerModel::OnConstruct()
 			FMovieSceneChannelHandle ChannelHandle = ChannelData.Handle;
 
 			FName ChannelName = MetaData.Name;
-			TSharedPtr<FChannelGroupOutlinerModel> ChannelGroupModel;
-			for (TSharedPtr<FChannelGroupOutlinerModel> ExistingGroup : OutlinerChildren.IterateSubList<FChannelGroupOutlinerModel>())
+
+			const bool bIsSubGroup = !MetaData.Group.IsEmpty();
+
+			// Find or create the category group model for sub-grouped channels
+			TSharedPtr<FCategoryGroupModel> CategoryGroup;
+			if (bIsSubGroup)
 			{
-				if (ExistingGroup && ExistingGroup->GetChannelName() == ChannelName)
+				FName GroupName(*MetaData.Group.ToString());
+				TSharedPtr<FCategoryGroupModel>& ExistingCategoryGroup = CategoryGroupModels.FindOrAdd(GroupName);
+				if (!ExistingCategoryGroup)
 				{
-					ChannelGroupModel = ExistingGroup;
-					break;
+					ExistingCategoryGroup = MakeShared<FCategoryGroupModel>(GroupName, MetaData.Group, MetaData.GetGroupTooltipTextDelegate);
+					OutlinerChildren.InsertChild(ExistingCategoryGroup, ChannelTail);
+					ChannelTail = ExistingCategoryGroup;
+				}
+				CategoryGroup = ExistingCategoryGroup;
+			}
+
+			// Search for an existing channel group model in the appropriate parent
+			TSharedPtr<FChannelGroupOutlinerModel> ChannelGroupModel;
+			if (bIsSubGroup)
+			{
+				FViewModelChildren CategoryChildren = CategoryGroup->GetChildList(EViewModelListType::Outliner);
+				for (TSharedPtr<FChannelGroupOutlinerModel> ExistingGroup : CategoryChildren.IterateSubList<FChannelGroupOutlinerModel>())
+				{
+					if (ExistingGroup && ExistingGroup->GetChannelName() == ChannelName)
+					{
+						ChannelGroupModel = ExistingGroup;
+						break;
+					}
+				}
+			}
+			else
+			{
+				for (TSharedPtr<FChannelGroupOutlinerModel> ExistingGroup : OutlinerChildren.IterateSubList<FChannelGroupOutlinerModel>())
+				{
+					if (ExistingGroup && ExistingGroup->GetChannelName() == ChannelName)
+					{
+						ChannelGroupModel = ExistingGroup;
+						break;
+					}
 				}
 			}
 
@@ -250,8 +289,18 @@ void FDecorationOutlinerModel::OnConstruct()
 				ChannelGroupModel->OnRecycle();
 			}
 
-			OutlinerChildren.InsertChild(ChannelGroupModel, ChannelTail);
-			ChannelTail = ChannelGroupModel;
+			if (bIsSubGroup)
+			{
+				FName GroupName(*MetaData.Group.ToString());
+				TSharedPtr<FViewModel>& GroupTail = CategoryGroupTails.FindOrAdd(GroupName);
+				CategoryGroup->GetChildList(EViewModelListType::Outliner).InsertChild(ChannelGroupModel, GroupTail);
+				GroupTail = ChannelGroupModel;
+			}
+			else
+			{
+				OutlinerChildren.InsertChild(ChannelGroupModel, ChannelTail);
+				ChannelTail = ChannelGroupModel;
+			}
 
 			TSharedPtr<FChannelModel> ChannelModel = MakeShared<FChannelModel>(ChannelName, SectionInterface, ChannelHandle);
 			ChannelGroupModel->AddChannel(ChannelModel);
