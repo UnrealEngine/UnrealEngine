@@ -877,6 +877,8 @@ public:
 	 * than as loose files on disk)?
 	 */
 	UNREALED_API bool IsUsingZenStore() const;
+	/** Is the databuild using IoStore (cooked packages will be stored in iostore containers rather than pak files)? */
+	UNREALED_API bool IsUsingIoStore() const;
 
 	/**
 	 * Is the local CookOnTheFlyServer initialized to run CookOnTheFly (accept connections from game executables,

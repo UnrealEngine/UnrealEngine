@@ -417,6 +417,10 @@ public:
 	RENDERCORE_API bool FindOrAddShaderMapNonEditor(const FSHAHash& Hash, int32& OutIndex);
 #endif
 	RENDERCORE_API void RemoveLastAddedShader();
+#if WITH_EDITORONLY_DATA
+	/** Sorts Shaders and ShaderMaps by their Hash values. Used to make cooked data deterministic. */
+	RENDERCORE_API void SortByHashes(TArray<FSharedBuffer>& InOutShaderCodeForShaderIndex);
+#endif
 	RENDERCORE_API void Finalize();
 #endif // !USE_MMAPPED_SHADERARCHIVE
 

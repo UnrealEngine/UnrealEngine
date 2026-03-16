@@ -291,6 +291,17 @@ struct FShaderCodeLibrary
 #if WITH_EDITOR
 class ITargetPlatform;
 
+namespace UE::Cook
+{
+
+enum class EPackagingSystem
+{
+	IoStore,
+	Loose,
+};
+
+} // namespace UE::Cook
+
 struct FShaderLibraryCooker
 {
 	// Initialize the library cooker
@@ -380,13 +391,17 @@ struct FShaderLibraryCooker
 	 * @param Name shader library name
 	 * @param SandboxDestinationPath where to put the .ushaderbytecode file(s)
 	 * @param SandboxMetadataPath path for the metadata (not a part of the build itself, but produced together with the build)
-	 * @param PlatformSCLCSVPaths path where to put the information about the shader hashes
+	 * @param PlatformSCLCSVPaths path for where to put the information about the shader hashes
+	 * @param PackagingSystem Which packaging system is being used by the project's data build. This impacts
+	 *        some internal format storage decisions for ShaderLibraries due to runtime performance requirements.
 	 * @param OutErrorMessage used to return the details of the failure (if failed)
 	 * @param bOutHasData Reports whether any files were written to PlatformSCLCSVPaths
 	 * @return true if successful
 	 */
-	static RENDERCORE_API bool SaveShaderLibraryWithoutChunking(const ITargetPlatform* TargetPlatform, FString const& Name, FString const& SandboxDestinationPath,
-		FString const& SandboxMetadataPath, TArray<FString>& PlatformSCLCSVPaths, FString& OutErrorMessage, bool& bOutHasData);
+	static RENDERCORE_API bool SaveShaderLibraryWithoutChunking(const ITargetPlatform* TargetPlatform,
+		FString const& Name, FString const& SandboxDestinationPath, FString const& SandboxMetadataPath,
+		TArray<FString>& PlatformSCLCSVPaths, UE::Cook::EPackagingSystem PackagingSystem,
+		FString& OutErrorMessage, bool& bOutHasData);
 
 	/** 
 	 * Saves a single chunk of the collected shader code (per shader platform). Does not save SCL.CSV info.
@@ -397,12 +412,17 @@ struct FShaderLibraryCooker
 	 * @param InPackagesInChunk packages that belong to the chunk
 	 * @param TargetPlatform target platform
 	 * @param SandboxDestinationPath where to put the .ushaderbytecode file(s)
+	 * @param SandboxMetadataPath path for the metadata (not a part of the build itself, but produced together with the build)
+	 * @param PackagingSystem Which packaging system is being used by the project's data build. This impacts
+	 *        some internal format storage decisions for ShaderLibraries due to runtime performance requirements.
 	 * @param OutChunkFilenames array where the function will append the full paths of the written files
 	 * @param bOutHasData Reports whether any files were written to OutChunkFilenames
 	 * @return true if successful
 	 */
-	static RENDERCORE_API bool SaveShaderLibraryChunk(int32 ChunkId, const TSet<FName>& InPackagesInChunk, const ITargetPlatform* TargetPlatform,
-		const FString& SandboxDestinationPath, const FString& SandboxMetadataPath, TArray<FString>& OutChunkFilenames, bool& bOutHasData);
+	static RENDERCORE_API bool SaveShaderLibraryChunk(int32 ChunkId, const TSet<FName>& InPackagesInChunk,
+		const ITargetPlatform* TargetPlatform, const FString& SandboxDestinationPath,
+		const FString& SandboxMetadataPath, UE::Cook::EPackagingSystem PackagingSystem,
+		TArray<FString>& OutChunkFilenames, bool& bOutHasData);
 
 	/**
 	 * Delete the chunk-specific shaderlibrary files that are still present on disk from a previous incremental cook.

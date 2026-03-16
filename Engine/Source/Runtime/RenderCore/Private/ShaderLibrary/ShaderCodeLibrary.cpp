@@ -79,6 +79,7 @@ using namespace UE::ShaderLibrary::Private;
 namespace UE::ShaderLibrary::Private
 {
 	using ESaveToDiskTarget = ShaderCodeArchive::ESaveToDiskTarget;
+	using ESaveToDiskSortOrder = ShaderCodeArchive::ESaveToDiskSortOrder;
 
 	static FDelegateHandle OnPakFileMountedDelegateHandle;
 	static FDelegateHandle OnPakFileUnmountedDelegateHandle;
@@ -1728,7 +1729,8 @@ public:
 		}
 	}
 
-	bool SaveShaderCode(const FString& ShaderCodeDir, const FString& MetaOutputDir, const TArray<FName>& ShaderFormats, TArray<FString>& OutSCLCSVPath)
+	bool SaveShaderCode(const FString& ShaderCodeDir, const FString& MetaOutputDir, const TArray<FName>& ShaderFormats,
+		TArray<FString>& OutSCLCSVPath, ESaveToDiskSortOrder SortOrder)
 	{
 		using namespace UE::ShaderLibrary::Private;
 		bool bAllOk = ShaderFormats.Num() > 0;
@@ -1753,7 +1755,7 @@ public:
 						// always save shaders in our format even if the platform will use native one. This is needed for iterative cooks (Launch On et al)
 						// to reload previously cooked shaders
 						bool bOk = ReferencedAssetsArchive->SaveToDisk(ShaderCodeDir, MetaOutputDir,
-							ESaveToDiskTarget::Staging);
+							ESaveToDiskTarget::Staging, SortOrder);
 
 						bool bShouldWriteInNativeFormat = bOk && bNativeFormat && ReferencedAssetsArchive->SupportsShaderArchives();
 						if (bShouldWriteInNativeFormat)
@@ -1772,7 +1774,8 @@ public:
 				TUniquePtr<FEditorShaderCodeArchive> UnreferencedAssetsArchive(CodeArchive->CreateArchiveFromAssetsOnlyReferencedByOplog());
 				if (!UnreferencedAssetsArchive->IsEmpty())
 				{
-					bAllOk = UnreferencedAssetsArchive->SaveToDisk(ShaderCodeDir, MetaOutputDir, ESaveToDiskTarget::CookCache) && bAllOk;
+					bAllOk = UnreferencedAssetsArchive->SaveToDisk(ShaderCodeDir, MetaOutputDir,
+						ESaveToDiskTarget::CookCache, ESaveToDiskSortOrder::ShaderHash) && bAllOk;
 				}
 			}
 			FEditorShaderStableInfo* StableArchive = EditorShaderStableInfo[SPlatform];
@@ -1794,7 +1797,8 @@ public:
 	}
 
 	bool SaveShaderCodeChunk(int32 ChunkId, const TSet<FName>& InPackagesInChunk, const TArray<FName>& ShaderFormats,
-		const FString& SandboxDestinationPath, const FString& SandboxMetadataPath, TArray<FString>& OutChunkFilenames)
+		const FString& SandboxDestinationPath, const FString& SandboxMetadataPath,
+		ShaderCodeArchive::ESaveToDiskSortOrder SortOrder, TArray<FString>& OutChunkFilenames)
 	{
 		using namespace UE::ShaderLibrary::Private;
 
@@ -1833,7 +1837,7 @@ public:
 				// always save shaders in our format even if the platform will use native one. This is needed for iterative cooks (Launch On et al)
 				// to reload previously cooked shaders
 				bOk = PerChunkArchive->SaveToDisk(SandboxDestinationPath, SandboxMetadataPath,
-					ESaveToDiskTarget::Staging, &OutChunkFilenames) && bOk;
+					ESaveToDiskTarget::Staging, SortOrder, &OutChunkFilenames) && bOk;
 
 				bool bShouldWriteInNativeFormat = bOk && bNativeFormat && PerChunkArchive->SupportsShaderArchives();
 				if (bShouldWriteInNativeFormat)
@@ -2764,7 +2768,7 @@ bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedM
 	{
 		TArray<FString> CreatedFiles;
 		if (ShaderCodeArchivePair.Value.Key.SaveToDisk(OutShaderCodeDir, TEXT(""),
-			ESaveToDiskTarget::Staging, &CreatedFiles))
+			ESaveToDiskTarget::Staging, ESaveToDiskSortOrder::PackageLoad, &CreatedFiles))
 		{
 			OutWrittenFiles.Append(MoveTemp(CreatedFiles));
 		}
@@ -2775,7 +2779,7 @@ bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedM
 		}
 		CreatedFiles.Reset();
 		if (ShaderCodeArchivePair.Value.Key.SaveToDisk(OutContentDir, TEXT(""),
-			ESaveToDiskTarget::Staging, &CreatedFiles))
+			ESaveToDiskTarget::Staging, ESaveToDiskSortOrder::PackageLoad, &CreatedFiles))
 		{
 			OutWrittenFiles.Append(MoveTemp(CreatedFiles));
 		}
@@ -2803,10 +2807,22 @@ bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedM
 	return bSuccess;
 }
 
-bool FShaderLibraryCooker::SaveShaderLibraryWithoutChunking(const ITargetPlatform* TargetPlatform, FString const& Name,
-	FString const& SandboxDestinationPath, FString const& SandboxMetadataPath, TArray<FString>& PlatformSCLCSVPaths, FString& OutErrorMessage,
-	bool& bOutHasData)
+static ShaderCodeArchive::ESaveToDiskSortOrder GetSortOrderForPackagingSystem(UE::Cook::EPackagingSystem PackagingSystem)
 {
+	using namespace ShaderCodeArchive;
+
+	// We prefer ShaderHash sorting for determinism, but with loose (or .pak file packaging of loose shaderfiles),
+	// the ordering from PackageLoad during the cook is important for performance.
+	return PackagingSystem != UE::Cook::EPackagingSystem::Loose ?
+		ESaveToDiskSortOrder::ShaderHash : ESaveToDiskSortOrder::PackageLoad;
+}
+
+bool FShaderLibraryCooker::SaveShaderLibraryWithoutChunking(const ITargetPlatform* TargetPlatform, FString const& Name,
+	FString const& SandboxDestinationPath, FString const& SandboxMetadataPath, TArray<FString>& PlatformSCLCSVPaths,
+	UE::Cook::EPackagingSystem PackagingSystem, FString& OutErrorMessage, bool& bOutHasData)
+{
+	checkf(TargetPlatform, TEXT("A valid TargetPlatform is expected"));
+
 	// note that shader formats can be shared across the target platforms
 	TArray<FName> ShaderFormats;
 	TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
@@ -2817,13 +2833,15 @@ bool FShaderLibraryCooker::SaveShaderLibraryWithoutChunking(const ITargetPlatfor
 	}
 	bOutHasData = true;
 
+	ShaderCodeArchive::ESaveToDiskSortOrder SortOrder = GetSortOrderForPackagingSystem(PackagingSystem);
+
 	const FString& ShaderCodeDir = SandboxDestinationPath;
 	const FString& MetaDataPath = SandboxMetadataPath;
 
 	checkf(FShaderLibrariesCollection::Impl != nullptr, TEXT("FShaderLibraryCooker was not initialized properly"));
-	checkf(TargetPlatform, TEXT("A valid TargetPlatform is expected"));
 
-	const bool bSaved = FShaderLibrariesCollection::Impl->SaveShaderCode(ShaderCodeDir, MetaDataPath, ShaderFormats, PlatformSCLCSVPaths);
+	const bool bSaved = FShaderLibrariesCollection::Impl->SaveShaderCode(ShaderCodeDir, MetaDataPath, ShaderFormats,
+		PlatformSCLCSVPaths, SortOrder);
 	if (UNLIKELY(!bSaved))
 	{
 		OutErrorMessage = FString::Printf(TEXT("Saving shared material shader code library failed for %s."),
@@ -2834,9 +2852,12 @@ bool FShaderLibraryCooker::SaveShaderLibraryWithoutChunking(const ITargetPlatfor
 	return true;
 }
 
-bool FShaderLibraryCooker::SaveShaderLibraryChunk(int32 ChunkId, const TSet<FName>& InPackagesInChunk, const ITargetPlatform* TargetPlatform,
-	const FString& SandboxDestinationPath, const FString& SandboxMetadataPath, TArray<FString>& OutChunkFilenames, bool& bOutHasData)
+bool FShaderLibraryCooker::SaveShaderLibraryChunk(int32 ChunkId, const TSet<FName>& InPackagesInChunk,
+	const ITargetPlatform* TargetPlatform, const FString& SandboxDestinationPath, const FString& SandboxMetadataPath,
+	UE::Cook::EPackagingSystem PackagingSystem, TArray<FString>& OutChunkFilenames, bool& bOutHasData)
 {
+	checkf(TargetPlatform, TEXT("A valid TargetPlatform is expected"));
+
 	TArray<FName> ShaderFormats;
 	TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
 	if (ShaderFormats.IsEmpty())
@@ -2846,10 +2867,11 @@ bool FShaderLibraryCooker::SaveShaderLibraryChunk(int32 ChunkId, const TSet<FNam
 	}
 	bOutHasData = true;
 
+	ShaderCodeArchive::ESaveToDiskSortOrder SortOrder = GetSortOrderForPackagingSystem(PackagingSystem);
+
 	checkf(FShaderLibrariesCollection::Impl != nullptr, TEXT("FShaderLibraryCooker was not initialized properly"));
-	checkf(TargetPlatform, TEXT("A valid TargetPlatform is expected"));
 	return FShaderLibrariesCollection::Impl->SaveShaderCodeChunk(ChunkId, InPackagesInChunk, ShaderFormats,
-		SandboxDestinationPath, SandboxMetadataPath, OutChunkFilenames);
+		SandboxDestinationPath, SandboxMetadataPath, SortOrder, OutChunkFilenames);
 }
 
 void FShaderLibraryCooker::DeleteShaderLibraryChunks(const ITargetPlatform* TargetPlatform,

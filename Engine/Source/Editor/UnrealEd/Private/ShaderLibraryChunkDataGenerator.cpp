@@ -70,8 +70,10 @@ void FShaderLibraryChunkDataGenerator::GenerateChunkDataFiles(const int32 InChun
 		COTFS.GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath, true /* bUseProjectDirForDLC */);
 
 		bool bHasData;
+		UE::Cook::EPackagingSystem PackagingSystem = COTFS.IsUsingIoStore() ? UE::Cook::EPackagingSystem::IoStore
+			: UE::Cook::EPackagingSystem::Loose;
 		FShaderLibraryCooker::SaveShaderLibraryChunk(InChunkId, InPackagesInChunk, TargetPlatform, ShaderCodeDir,
-			MetaDataPath, OutChunkFilenames, bHasData);
+			MetaDataPath, PackagingSystem, OutChunkFilenames, bHasData);
 	}
 }
 	

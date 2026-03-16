@@ -58,6 +58,7 @@ class FEditorShaderCodeArchive
 {
 	using ECookShaderLibrarySource = ShaderCodeArchive::ECookShaderLibrarySource;
 	using ESaveToDiskTarget = ShaderCodeArchive::ESaveToDiskTarget;
+	using ESaveToDiskSortOrder = ShaderCodeArchive::ESaveToDiskSortOrder;
 
 	/** Current library name, e.g. "Global" or "Lyra_Chunk0". */
 	FString LibraryName;
@@ -157,7 +158,8 @@ public:
 	 * Asset-shader associations to *.assetinfo.json file,
 	 * and shader type information to *.stinfo file. */
 	RENDERCORE_API bool SaveToDisk(const FString& OutputDir, const FString& MetaOutputDir,
-		ESaveToDiskTarget Target = ESaveToDiskTarget::Staging, TArray<FString>* OutputFilenames = nullptr);
+		ESaveToDiskTarget Target, ESaveToDiskSortOrder SortOrder,
+		TArray<FString>* OutputFilenames = nullptr);
 
 	/** Creates a native shader library for this archive, returns the output filenames,
 	 * and deletes the shader code and pipeline files as they are no longer needed. */

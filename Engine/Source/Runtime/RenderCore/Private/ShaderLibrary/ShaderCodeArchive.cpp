@@ -27,6 +27,7 @@
 #include "IO/IoDispatcherInternal.h"
 
 #if WITH_EDITORONLY_DATA
+#include "Algo/Sort.h"
 #include "Misc/Optional.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinarySerialization.h"
@@ -667,6 +668,133 @@ void FSerializedShaderArchive::DecompressShaderEntryAndAppend(const FShaderCodeE
 }
 
 #if !USE_MMAPPED_SHADERARCHIVE
+#if WITH_EDITORONLY_DATA
+void FSerializedShaderArchive::SortByHashes(TArray<FSharedBuffer>& InOutShaderCodeForShaderIndex)
+{
+	const uint32 NumShaders = ShaderEntries.Num();
+	const uint32 NumShaderMaps = ShaderMapEntries.Num();
+	check(ShaderHashes.Num() == NumShaders);
+	check(ShaderTypes.Num() == NumShaders);
+	check(InOutShaderCodeForShaderIndex.Num() == NumShaders);
+	check(ShaderMapHashes.Num() == NumShaderMaps);
+
+	// Find the SortOrder of Shaders
+	TArray<uint32> ShaderSortOrder;
+	ShaderSortOrder.SetNum(NumShaders);
+	for (uint32 Index = 0; Index < NumShaders; ++Index)
+	{
+		ShaderSortOrder[Index] = Index;
+	}
+	Algo::Sort(ShaderSortOrder, [this](uint32 AIndex, uint32 BIndex)
+		{
+			return ShaderHashes[AIndex] < ShaderHashes[BIndex];
+		});
+	TMap<uint32, uint32> ShaderIndexRemap;
+	ShaderIndexRemap.Reserve(NumShaders);
+	for (uint32 NewIndex = 0; NewIndex < NumShaders; ++NewIndex)
+	{
+		ShaderIndexRemap.Add(ShaderSortOrder[NewIndex], NewIndex);
+	}
+
+	// Remap all values that store an index into ShaderEntries (except ShaderHashTable, that's done below).
+	for (uint32& ShaderIndex : ShaderIndices)
+	{
+		ShaderIndex = ShaderIndexRemap.FindChecked(ShaderIndex);
+	}
+
+	// Shuffle Shaders into the new order
+	TArrayType<FShaderCodeEntry> NewShaderEntries;
+	TArrayType<FSHAHash> NewShaderHashes;
+	TArray<FShaderTypeHashes> NewShaderTypes;
+	TArrayType<FSharedBuffer> NewShaderCodeForShaderIndex;
+	NewShaderEntries.SetNum(NumShaders);
+	NewShaderHashes.SetNum(NumShaders);
+	NewShaderTypes.SetNum(NumShaders);
+	NewShaderCodeForShaderIndex.SetNum(NumShaders);
+	for (uint32 NewIndex = 0; NewIndex < NumShaders; ++NewIndex)
+	{
+		const uint32 OldIndex = ShaderSortOrder[NewIndex];
+		NewShaderEntries[NewIndex] = MoveTemp(ShaderEntries[OldIndex]);
+		NewShaderHashes[NewIndex] = MoveTemp(ShaderHashes[OldIndex]);
+		NewShaderTypes[NewIndex] = MoveTemp(ShaderTypes[OldIndex]);
+		NewShaderCodeForShaderIndex[NewIndex] = MoveTemp(InOutShaderCodeForShaderIndex[OldIndex]);
+	}
+	ShaderHashes = MoveTemp(NewShaderHashes);
+	ShaderEntries = MoveTemp(NewShaderEntries);
+	ShaderTypes = MoveTemp(NewShaderTypes);
+	InOutShaderCodeForShaderIndex = MoveTemp(NewShaderCodeForShaderIndex);
+
+	// Remap ShaderHashTable
+	ShaderHashTable.Clear(); // Resets values but does not deallocate
+	for (uint32 NewIndex = 0; NewIndex < NumShaders; ++NewIndex)
+	{
+		const uint32 Key = GetTypeHash(ShaderHashes[NewIndex]);
+		ShaderHashTable.Add(Key, NewIndex);
+	}
+
+	// PreloadEntries are recreated in deterministic order during Finalize, so we do not need to sort them.
+
+	// Sort each ShaderMap's internal data
+	TArrayView<uint32> ShaderIndicesView = TArrayView<uint32>(ShaderIndices);
+	for (FShaderMapEntry& Entry : ShaderMapEntries)
+	{
+		if (Entry.NumShaders > 0)
+		{
+			TArrayView<uint32> Indices = ShaderIndicesView.Mid(Entry.ShaderIndicesOffset, Entry.NumShaders);
+			Algo::Sort(Indices);
+		}
+		// PreloadIndices are recreated during Finalize, so we do not need to sort them.
+	}
+
+	// Find the SortOrder of ShaderMaps
+	TArray<uint32> ShaderMapSortOrder;
+	ShaderMapSortOrder.SetNum(NumShaderMaps);
+	for (uint32 Index = 0; Index < NumShaderMaps; ++Index)
+	{
+		ShaderMapSortOrder[Index] = Index;
+	}
+	Algo::Sort(ShaderMapSortOrder, [this](uint32 AIndex, uint32 BIndex)
+		{
+			return ShaderMapHashes[AIndex] < ShaderMapHashes[BIndex];
+		});
+
+	// Shuffle ShaderMaps into the new order
+	TArrayType<FShaderMapEntry> NewShaderMapEntries;
+	TArrayType<FSHAHash> NewShaderMapHashes;
+	TArrayType<uint32> NewShaderIndices;
+	NewShaderMapEntries.SetNum(NumShaderMaps);
+	NewShaderMapHashes.SetNum(NumShaderMaps);
+	NewShaderIndices.Reserve(ShaderIndices.Num()); // Reserve rather than SetNum so we can use Append.
+	for (uint32 NewIndex = 0; NewIndex < NumShaderMaps; ++NewIndex)
+	{
+		const uint32 OldIndex = ShaderMapSortOrder[NewIndex];
+		FShaderMapEntry& Entry = NewShaderMapEntries[NewIndex];
+		Entry = MoveTemp(ShaderMapEntries[OldIndex]);
+		NewShaderMapHashes[NewIndex] = MoveTemp(ShaderMapHashes[OldIndex]);
+
+		if (Entry.NumShaders > 0)
+		{
+			uint32 OldShaderIndicesOffset = Entry.ShaderIndicesOffset;
+			uint32 NewShaderIndicesOffset = NewShaderIndices.Num();
+			TArrayView<uint32> Indices = ShaderIndicesView.Mid(OldShaderIndicesOffset, Entry.NumShaders);
+			NewShaderIndices.Append(Indices);
+			Entry.ShaderIndicesOffset = NewShaderIndicesOffset;
+		}
+	}
+	ShaderMapEntries = MoveTemp(NewShaderMapEntries);
+	ShaderMapHashes = MoveTemp(NewShaderMapHashes);
+	ShaderIndices = MoveTemp(NewShaderIndices);
+
+	// Remap ShaderMapHashTable
+	ShaderMapHashTable.Clear(); // Resets values but does not deallocate
+	for (uint32 NewIndex = 0; NewIndex < NumShaderMaps; ++NewIndex)
+	{
+		const uint32 Key = GetTypeHash(ShaderMapHashes[NewIndex]);
+		ShaderMapHashTable.Add(Key, NewIndex);
+	}
+}
+#endif // WITH_EDITORONLY_DATA
+
 void FSerializedShaderArchive::Finalize()
 {
 	// Set the correct offsets
@@ -718,7 +846,7 @@ void FSerializedShaderArchive::Finalize()
 		check(CurrentPreloadEntry.Size == 0);
 	}
 }
-#endif
+#endif // !USE_MMAPPED_SHADERARCHIVE
 
 static void MakeDebugDirectoryTreeGuarded(const TCHAR* InPath)
 {

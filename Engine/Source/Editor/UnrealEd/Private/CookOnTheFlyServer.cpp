@@ -1231,6 +1231,12 @@ bool UCookOnTheFlyServer::IsUsingZenStore() const
 	return bZenStore;
 }
 
+bool UCookOnTheFlyServer::IsUsingIoStore() const
+{
+	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
+	return PackagingSettings->bUseIoStore;
+}
+
 bool UCookOnTheFlyServer::IsCookOnTheFlyMode() const
 {
 	return ::IsCookOnTheFlyMode(CurrentCookMode);

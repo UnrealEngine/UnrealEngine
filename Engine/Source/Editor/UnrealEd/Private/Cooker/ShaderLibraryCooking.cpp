@@ -614,8 +614,10 @@ void UCookOnTheFlyServer::SaveShaderLibrary(const ITargetPlatform* TargetPlatfor
 	TArray<FString>& PlatformSCLCSVPaths = OutSCLCSVPaths.FindOrAdd(FName(TargetPlatform->PlatformName()));
 	FString ErrorString;
 	bool bHasData;
+	UE::Cook::EPackagingSystem PackagingSystem = IsUsingIoStore() ? UE::Cook::EPackagingSystem::IoStore
+		: UE::Cook::EPackagingSystem::Loose;
 	if (!FShaderLibraryCooker::SaveShaderLibraryWithoutChunking(TargetPlatform, Name, ShaderCodeDir, MetaDataPath,
-		PlatformSCLCSVPaths, ErrorString, bHasData))
+		PlatformSCLCSVPaths, PackagingSystem, ErrorString, bHasData))
 	{
 		// This is fatal - In this case we should cancel any launch on device operation or package write but we don't want to assert and crash the editor
 		LogCookerMessage(FString::Printf(TEXT("%s"), *ErrorString), EMessageSeverity::Error);

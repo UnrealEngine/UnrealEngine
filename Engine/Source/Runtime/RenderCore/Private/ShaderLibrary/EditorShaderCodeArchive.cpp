@@ -899,7 +899,7 @@ void FEditorShaderCodeArchive::AssignFrom(FEditorShaderCodeArchive& InArchive)
 }
 
 bool FEditorShaderCodeArchive::SaveToDisk(const FString& OutputDir, const FString& MetaOutputDir,
-	ESaveToDiskTarget Target, TArray<FString>* OutputFilenames)
+	ESaveToDiskTarget Target, ESaveToDiskSortOrder SortOrder, TArray<FString>* OutputFilenames)
 {
 	check(LibraryName.Len() > 0);
 	checkf(!bHasCopiedAndCleared, TEXT("It is not valid to call SaveToDisk on an FEditorShaderCodeArchive that has sent its shaders to another process by calling CopyAndClear."));
@@ -951,11 +951,27 @@ bool FEditorShaderCodeArchive::SaveToDisk(const FString& OutputDir, const FStrin
 		constexpr bool bSaveOnlyAssetInfo = false; // A currently unused setting that we might want to bring back.
 		if (!bSaveOnlyAssetInfo)
 		{
+			switch (SortOrder)
+			{
+			case ESaveToDiskSortOrder::PackageLoad:
+				// Leave shaders arranged in the order in which they were created when loading and saving packages. This
+				// is better for runtime performance when the shader library we write is loaded directly from a loose
+				// file rather than being loaded through IoStore.
+				break;
+			case ESaveToDiskSortOrder::ShaderHash:
+				// Sort the shader library for deterministic output when no cook inputs have changed. Note that this
+				// depends on the ShaderHashes, so if they change the shader library sorting will change.
+				SerializedShaders.SortByHashes(ShaderCode);
+				break;
+			default:
+				checkNoEntry();
+				break;
+			}
+			SerializedShaders.Finalize();
+
 			const FString IntermediateFormatPath = GetShaderCodeFilename(IntermediatePathBase, LibraryName, FormatAndPlatformName, Target);
 			if (TUniquePtr<FArchive> FileWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*IntermediateFormatPath, FILEWRITE_NoFail)))
 			{
-				SerializedShaders.Finalize();
-
 				FSerializedShaderArchive::SerializeHeaderVersion(*FileWriter);
 
 				// Write shader library
@@ -1091,7 +1107,7 @@ bool FEditorShaderCodeArchive::CreatePatchLibrary(FName InFormatAndPlatformName,
 		{
 			FString Empty;
 			OutLibrary.FinishPopulate(OutDir, ECookShaderLibrarySource::PatchBase);
-			bOK = OutLibrary.SaveToDisk(OutDir, Empty);
+			bOK = OutLibrary.SaveToDisk(OutDir, Empty, ESaveToDiskTarget::Staging, ESaveToDiskSortOrder::PackageLoad);
 			UE_CLOG(!bOK, LogShaderLibrary, Error, TEXT("Failed to save %s shader patch library %s, %s, %s"), bNativeFormat ? TEXT("native") : TEXT(""), *InFormatAndPlatformName.ToString(), *LibraryName, *OutDir);
 
 			if (bOK && bNativeFormat && OutLibrary.SupportsShaderArchives())
