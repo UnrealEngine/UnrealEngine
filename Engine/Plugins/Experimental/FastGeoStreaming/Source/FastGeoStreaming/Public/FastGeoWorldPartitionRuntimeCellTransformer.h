@@ -200,7 +200,7 @@ protected:
 
 	struct FTransformableActor
 	{
-		int32 ActorIndex = 0;
+		int32 ActorIndex = INDEX_NONE;
 		bool bIsActorFullyTransformable = false;
 		TArray<UActorComponent*> TransformableComponents;
 	};
