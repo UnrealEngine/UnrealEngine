@@ -91,6 +91,11 @@ public:
 	UPROPERTY()
 	TArray<TObjectPtr<UMovieSceneSection>> MaskSections;
 
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
+
+
 private:
 	UPROPERTY()
 	FMovieSceneMaskBlendProvider BlendProvider;

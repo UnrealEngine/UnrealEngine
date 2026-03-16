@@ -213,3 +213,11 @@ void UMovieSceneAnimationMaskDecoration::RemoveSection(UMovieSceneSection& Secti
 	MarkStructureChanged();
 #endif
 }
+
+#if WITH_EDITOR
+void UMovieSceneAnimationMaskDecoration::PostEditUndo()
+{
+	Super::PostEditUndo();
+	MarkStructureChanged();
+}
+#endif
