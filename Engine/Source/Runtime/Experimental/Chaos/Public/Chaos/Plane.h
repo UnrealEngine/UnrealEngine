@@ -396,4 +396,106 @@ bool IntersectPlanes2(TVector<T,d>& I, TVector<T,d>& D, const TPlane<T,d>& P1, c
 	return RetVal;
 }
 
+// Returns the closest distance between two edges (X0,X1) and (Y0,Y1) and their barycentric coordinates of closest point pair
+template<typename T, int d>
+T FindClosestPointAndBaryBetweenEdges(const TVector<T, d>& X0, const TVector<T, d>& X1, const TVector<T, d>& Y0, const TVector<T, d>& Y1, 
+	TVector<T, 2>& BaryX, TVector<T, 2>& BaryY, T Eps = UE_SMALL_NUMBER)
+{
+	// Edge directions
+	const TVector<T, d> U = X1 - X0;
+	const TVector<T, d> V = Y1 - Y0;
+	const TVector<T, d> W = X0 - Y0;
+
+	const T a = U.SizeSquared();
+	const T b = U.Dot(V);
+	const T c = V.SizeSquared();
+	const T dval = U.Dot(W);
+	const T eval = V.Dot(W);
+
+	const T D = a * c - b * b;
+
+	T sN, sD = D;
+	T tN, tD = D;
+
+	// Initial solution
+	if (D < Eps) // nearly parallel
+	{
+		sN = (T)0;
+		sD = (T)1;
+		tN = eval;
+		tD = c;
+	}
+	else
+	{
+		sN = (b * eval - c * dval);
+		tN = (a * eval - b * dval);
+	}
+
+	// Clamp s to [0,1]
+	if (sN <= (T)0)
+	{
+		sN = (T)0;
+		tN = eval;
+		tD = c;
+	}
+	else if (sN >= sD)
+	{
+		sN = sD;
+		tN = eval + b;
+		tD = c;
+	}
+
+	// Clamp t to [0,1]
+	if (tN <= (T)0)
+	{
+		tN = (T)0;
+		if (-dval <= (T)0)
+		{
+			sN = (T)0;
+			sD = (T)1;
+		}
+		else if (-dval >= a)
+		{
+			sN = sD;
+		}
+		else
+		{
+			sN = -dval;
+			sD = a;
+		}
+	}
+	else if (tN >= tD)
+	{
+		tN = tD;
+		if ((-dval + b) <= (T)0)
+		{
+			sN = (T)0;
+			sD = (T)1;
+		}
+		else if ((-dval + b) >= a)
+		{
+			sN = sD;
+		}
+		else
+		{
+			sN = (-dval + b);
+			sD = a;
+		}
+	}
+
+	// Barycentric weights
+	const T s = (FMath::Abs(sN) < Eps) ? (T)0 : sN / sD;
+	const T t = (FMath::Abs(tN) < Eps) ? (T)0 : tN / tD;
+	BaryX[0] = (T)1 - s;
+	BaryX[1] = s;
+	BaryY[0] = (T)1 - t;
+	BaryY[1] = t;
+
+	// Closest points
+	const TVector<T, d> ClosestX = X0 + U * s;
+	const TVector<T, d> ClosestY = Y0 + V * t;
+
+	return (ClosestX - ClosestY).Size();
+}
+
 }

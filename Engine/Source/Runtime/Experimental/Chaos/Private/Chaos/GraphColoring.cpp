@@ -117,6 +117,59 @@ static bool VerifyWeakConstraintsColoring(const TArray<TArray<int32>>& Indices, 
 }
 
 template <typename T>
+static bool VerifyWeakConstraintsColoring(const TArray<TArray<int32>>& Indices, const TArray<TArray<int32>>& SecondIndices, const Chaos::TDynamicParticles<T, 3>& InParticles, const Chaos::TDynamicParticles<T, 3>& InSecondParticles, const TArray<TArray<int32>>& ConstraintsPerColor)
+{
+	TArray<bool> ConstraintIsIncluded;
+	ConstraintIsIncluded.Init(false, Indices.Num());
+	for (int32 ColorIndex = 0; ColorIndex < ConstraintsPerColor.Num(); ++ColorIndex)
+	{
+		for (int32 ConstraintIndex = 0; ConstraintIndex < ConstraintsPerColor[ColorIndex].Num(); ++ConstraintIndex)
+		{
+			ConstraintIsIncluded[ConstraintsPerColor[ColorIndex][ConstraintIndex]] = true;
+		}
+	}
+
+	for (int32 ConstraintIndex = 0; ConstraintIndex < Indices.Num(); ++ConstraintIndex)
+	{
+		if (!ConstraintIsIncluded[ConstraintIndex])
+		{
+			return false;
+		}
+	}
+
+	for (int32 ColorIndex = 0; ColorIndex < ConstraintsPerColor.Num(); ++ColorIndex)
+	{
+		TSet<int32> CoveredParticles;
+		TSet<int32> CoveredSecondParticles;
+		for (int32 ConstraintIndex = 0; ConstraintIndex < ConstraintsPerColor[ColorIndex].Num(); ++ConstraintIndex)
+		{
+			for (int32 ParticleIndex : Indices[ConstraintsPerColor[ColorIndex][ConstraintIndex]])
+			{
+				if (CoveredParticles.Contains(ParticleIndex))
+				{
+					return false;
+				}
+				CoveredParticles.Emplace(ParticleIndex);
+			}
+
+			if (SecondIndices.Num() > 0)
+			{
+				for (int32 SecondParticleIndex : SecondIndices[ConstraintsPerColor[ColorIndex][ConstraintIndex]])
+				{
+					if (CoveredSecondParticles.Contains(SecondParticleIndex))
+					{
+						return false;
+					}
+					CoveredSecondParticles.Emplace(SecondParticleIndex);
+				}
+
+			}
+		}
+	}
+	return true;
+}
+
+template <typename T>
 static bool VerifyNodalColoring(const TArray<Chaos::TVec4<int32>>& Graph, const Chaos::TDynamicParticles<T, 3>& InParticles, const int32 GraphParticlesStart, const int32 GraphParticlesEnd, const TArray<TArray<int32>>& IncidentElements, const TArray<TArray<int32>>& IncidentElementsLocalIndex, const TArray<TArray<int32>> ParticlesPerColor)
 {
 	TArray<bool> ParticleIsIncluded;
@@ -562,8 +615,8 @@ void Chaos::ComputeGridBasedGraphSubColoringPointer(const TArray<TArray<int32>>&
 template<typename T>
 void Chaos::ComputeWeakConstraintsColoring(const TArray<TArray<int32>>& Indices, const TArray<TArray<int32>>& SecondIndices, const Chaos::TDynamicParticles<T, 3>& InParticles, TArray<TArray<int32>>& ConstraintsPerColor)
 {
-	TArray<TSet<int32>*> UsedColors;
-	UsedColors.Init(nullptr, InParticles.Size());
+	TArray<TSet<int32>> UsedColors;
+	UsedColors.SetNum(InParticles.Size());
 
 	ensure(Indices.Num() == SecondIndices.Num() || SecondIndices.Num() == 0);
 
@@ -574,22 +627,12 @@ void Chaos::ComputeWeakConstraintsColoring(const TArray<TArray<int32>>& Indices,
 	{
 		for (int32 ConstraintIndex = 0; ConstraintIndex < Indices.Num(); ConstraintIndex++)
 		{
-			for (int32 i = 0; i < Indices[ConstraintIndex].Num(); i++)
-			{
-				if (!UsedColors[Indices[ConstraintIndex][i]]) {
-					UsedColors[Indices[ConstraintIndex][i]] = new TSet<int32>();
-				}
-				
-			}
 			int32 ColorToUse = 0;
 			while (true)
 			{
 				bool ColorFound = false;
-				for (auto node : Indices[ConstraintIndex]) {
-					if (!UsedColors[node]) {
-						UsedColors[node] = new TSet<int32>();
-					}
-					if (UsedColors[node]->Contains(ColorToUse)) {
+				for (int32 node : Indices[ConstraintIndex]) {
+					if (UsedColors[node].Contains(ColorToUse)) {
 						ColorFound = true;
 						break;
 					}
@@ -600,42 +643,28 @@ void Chaos::ComputeWeakConstraintsColoring(const TArray<TArray<int32>>& Indices,
 				ColorToUse++;
 			}
 			ConstraintColors[ConstraintIndex] = ColorToUse;
+			for (int32 node : Indices[ConstraintIndex])
+			{
+				UsedColors[node].Emplace(ColorToUse);
+			}
 		}
 	}
-	else 
+	else
 	{
 		for (int32 ConstraintIndex = 0; ConstraintIndex < Indices.Num(); ConstraintIndex++)
 		{
-			for (int32 i = 0; i < Indices[ConstraintIndex].Num(); i++)
-			{
-				if (!UsedColors[Indices[ConstraintIndex][i]]) {
-					UsedColors[Indices[ConstraintIndex][i]] = new TSet<int32>();
-				}
-			}
-			for (int32 j = 0; j < SecondIndices[ConstraintIndex].Num(); j++)
-			{
-				if (!UsedColors[SecondIndices[ConstraintIndex][j]]) {
-					UsedColors[SecondIndices[ConstraintIndex][j]] = new TSet<int32>();
-				}
-			}
 			int32 ColorToUse = 0;
 			while (true)
 			{
 				bool ColorFound = false;
-				for (auto node : Indices[ConstraintIndex]) {
-					if (!UsedColors[node]) {
-						UsedColors[node] = new TSet<int32>();
-					}
-					if (UsedColors[node]->Contains(ColorToUse)) {
+				for (int32 node : Indices[ConstraintIndex]) {
+					if (UsedColors[node].Contains(ColorToUse)) {
 						ColorFound = true;
 						break;
 					}
 				}
-				for (auto node : SecondIndices[ConstraintIndex]) {
-					if (!UsedColors[node]) {
-						UsedColors[node] = new TSet<int32>();
-					}
-					if (UsedColors[node]->Contains(ColorToUse)) {
+				for (int32 node : SecondIndices[ConstraintIndex]) {
+					if (UsedColors[node].Contains(ColorToUse)) {
 						ColorFound = true;
 						break;
 					}
@@ -646,22 +675,16 @@ void Chaos::ComputeWeakConstraintsColoring(const TArray<TArray<int32>>& Indices,
 				ColorToUse++;
 			}
 			ConstraintColors[ConstraintIndex] = ColorToUse;
-			for (auto node : Indices[ConstraintIndex]) {
-				UsedColors[node]->Emplace(ColorToUse);
+			for (int32 node : Indices[ConstraintIndex]) {
+				UsedColors[node].Emplace(ColorToUse);
 			}
-			for (auto node : SecondIndices[ConstraintIndex]) {
-				UsedColors[node]->Emplace(ColorToUse);
+			for (int32 node : SecondIndices[ConstraintIndex]) {
+				UsedColors[node].Emplace(ColorToUse);
 			}
 		}
 	}
 
-	for (int ii = 0; ii < UsedColors.Num(); ii++) {
-		delete (UsedColors[ii]);
-	}
-
 	int32 NumColors = FMath::Max<int32>(ConstraintColors);
-
-	//int32 num_colors = *std::max_element(ElementSubColors.begin(), ElementSubColors.end());
 	ConstraintsPerColor.Empty();
 	ConstraintsPerColor.SetNum(NumColors + 1);
 
@@ -673,6 +696,100 @@ void Chaos::ComputeWeakConstraintsColoring(const TArray<TArray<int32>>& Indices,
 	checkSlow(VerifyWeakConstraintsColoring<T>(Indices, SecondIndices, InParticles, ConstraintsPerColor));
 }
 
+template<typename T>
+void Chaos::ComputeWeakConstraintsColoring(const TArray<TArray<int32>>& Indices, const TArray<TArray<int32>>& SecondIndices, const Chaos::TDynamicParticles<T, 3>& InParticles, const Chaos::TDynamicParticles<T, 3>& InSecondParticles, TArray<TArray<int32>>& ConstraintsPerColor)
+{
+	TArray<TSet<int32>> ParticleUsedColors, SecondParticleUsedColors;
+	ParticleUsedColors.SetNum(InParticles.Size());
+	SecondParticleUsedColors.SetNum(InSecondParticles.Size());
+
+	ensure(Indices.Num() == SecondIndices.Num() || SecondIndices.Num() == 0);
+
+	TArray<int32> ConstraintColors;
+	ConstraintColors.Init(-1, Indices.Num());
+
+	if (SecondIndices.Num() == 0)
+	{
+		for (int32 ConstraintIndex = 0; ConstraintIndex < Indices.Num(); ConstraintIndex++)
+		{
+			int32 ColorToUse = 0;
+			while (true)
+			{
+				bool ColorFound = false;
+				for (int32 ParticleIndex : Indices[ConstraintIndex])
+				{
+					if (ParticleUsedColors[ParticleIndex].Contains(ColorToUse))
+					{
+						ColorFound = true;
+						break;
+					}
+				}
+				if (!ColorFound)
+				{
+					break;
+				}
+				ColorToUse++;
+			}
+			ConstraintColors[ConstraintIndex] = ColorToUse;
+			for (int32 ParticleIndex : Indices[ConstraintIndex])
+			{
+				ParticleUsedColors[ParticleIndex].Emplace(ColorToUse);
+			}
+		}
+	}
+	else
+	{
+		for (int32 ConstraintIndex = 0; ConstraintIndex < Indices.Num(); ConstraintIndex++)
+		{
+			int32 ColorToUse = 0;
+			while (true)
+			{
+				bool ColorFound = false;
+				for (int32 ParticleIndex : Indices[ConstraintIndex])
+				{
+					if (ParticleUsedColors[ParticleIndex].Contains(ColorToUse))
+					{
+						ColorFound = true;
+						break;
+					}
+				}
+				for (int32 SecondParticleIndex : SecondIndices[ConstraintIndex])
+				{
+					if (SecondParticleUsedColors[SecondParticleIndex].Contains(ColorToUse))
+					{
+						ColorFound = true;
+						break;
+					}
+				}
+				if (!ColorFound) {
+					break;
+				}
+				ColorToUse++;
+			}
+			ConstraintColors[ConstraintIndex] = ColorToUse;
+			for (int32 ParticleIndex : Indices[ConstraintIndex])
+			{
+				ParticleUsedColors[ParticleIndex].Emplace(ColorToUse);
+			}
+			for (int32 SecondParticleIndex : SecondIndices[ConstraintIndex])
+			{
+				SecondParticleUsedColors[SecondParticleIndex].Emplace(ColorToUse);
+			}
+		}
+	}
+
+	int32 NumColors = FMath::Max<int32>(ConstraintColors);
+
+	ConstraintsPerColor.Empty();
+	ConstraintsPerColor.SetNum(NumColors + 1);
+
+	for (int32 ConstraintIndex = 0; ConstraintIndex < Indices.Num(); ConstraintIndex++)
+	{
+		ConstraintsPerColor[ConstraintColors[ConstraintIndex]].Emplace(ConstraintIndex);
+	}
+
+	checkSlow(VerifyWeakConstraintsColoring<T>(Indices, SecondIndices, InParticles, InSecondParticles, ConstraintsPerColor));
+}
 
 template<typename T>
 TArray<TArray<int32>> Chaos::ComputeNodalColoring(const TArray<TVec4<int32>>& Graph, const Chaos::TDynamicParticles<T, 3>& InParticles, const int32 GraphParticlesStart, const int32 GraphParticlesEnd, const TArray<TArray<int32>>& IncidentElements, const TArray<TArray<int32>>& IncidentElementsLocalIndex)
@@ -694,63 +811,45 @@ TArray<TArray<int32>> Chaos::ComputeNodalColoring(const TArray<TVec4<int32>>& Gr
 		}
 	}
 
-	TArray<TSet<int32>*> ElementColorsSet;
-	ElementColorsSet.Init(nullptr, Graph.Num());
+	TArray<TSet<int32>> ElementColorsSet;
+	ElementColorsSet.SetNum(Graph.Num());
 	TArray<int32> ParticleColors;
 	ParticleColors.Init(-1, GraphParticlesEnd - GraphParticlesStart);
 
-	for (int32 p = 0; p < GraphParticlesEnd - GraphParticlesStart; p++) 
+	for (int32 p = 0; p < GraphParticlesEnd - GraphParticlesStart; p++)
 	{
 		int32 ParticleIndex = p + GraphParticlesStart;
-		if (InParticles.InvM(ParticleIndex) != (T)0. && Particle2Incident[ParticleIndex] != -1) 
+		if (InParticles.InvM(ParticleIndex) != (T)0. && Particle2Incident[ParticleIndex] != -1)
 		{
-			for (int32 j = 0; j < IncidentElements[Particle2Incident[ParticleIndex]].Num(); j++) 
-			{
-				int32 LocalIndex = IncidentElementsLocalIndex[Particle2Incident[ParticleIndex]][j];
-				int32 e = IncidentElements[Particle2Incident[ParticleIndex]][j];
-				if (!ElementColorsSet[e]) 
-				{
-					ElementColorsSet[e] = new TSet<int32>();
-				}
-			}
 			int32 color_to_use = 0;
-			while (true) 
+			while (true)
 			{
 				bool ColorFound = false;
-				for (int32 j = 0; j < IncidentElements[Particle2Incident[ParticleIndex]].Num(); j++) 
+				for (int32 j = 0; j < IncidentElements[Particle2Incident[ParticleIndex]].Num(); j++)
 				{
 					int32 e = IncidentElements[Particle2Incident[ParticleIndex]][j];
-					if (ElementColorsSet[e]->Contains(color_to_use)) 
+					if (ElementColorsSet[e].Contains(color_to_use))
 					{
 						ColorFound = true;
 						break;
 					}
 				}
-				if (!ColorFound) 
+				if (!ColorFound)
 				{
 					ParticleColors[p] = color_to_use;
-					for (int32 j = 0; j < IncidentElements[Particle2Incident[ParticleIndex]].Num(); j++) 
+					for (int32 j = 0; j < IncidentElements[Particle2Incident[ParticleIndex]].Num(); j++)
 					{
 						int32 e = IncidentElements[Particle2Incident[ParticleIndex]][j];
-						ElementColorsSet[e]->Emplace(color_to_use);
-						if (ElementColorsSet[e]->Num() == 4) 
+						ElementColorsSet[e].Emplace(color_to_use);
+						if (ElementColorsSet[e].Num() == 4)
 						{
-							delete ElementColorsSet[e];
-							ElementColorsSet[e] = nullptr;
+							ElementColorsSet[e].Empty();
 						}
 					}
 					break;
 				}
 				color_to_use++;
 			}
-		}
-	}
-
-	for (int32 ii = 0; ii < ElementColorsSet.Num(); ii++) 
-	{
-		if (ElementColorsSet[ii]) 
-		{
-			delete (ElementColorsSet[ii]);
 		}
 	}
 
@@ -791,52 +890,42 @@ TArray<TArray<int32>> Chaos::ComputeNodalColoring(const TArray<TArray<int32>>& G
 		Particle2Incident[i] = i+GraphParticlesStart;
 	}
 
-	TArray<TSet<int32>*> ElementColorsSet;
-	ElementColorsSet.Init(nullptr, Graph.Num());
+	TArray<TSet<int32>> ElementColorsSet;
+	ElementColorsSet.SetNum(Graph.Num());
 	TArray<int32> ParticleColors;
 	ParticleColors.Init(INDEX_NONE, GraphParticlesEnd - GraphParticlesStart);
 
 	if (InParticleActiveView)
 	{
-		InParticleActiveView->SequentialFor([&ElementColorsSet, &Graph, &GraphParticlesStart, &IncidentElements, &IncidentElementsLocalIndex, &Particle2Incident, &ParticleColors]
+		InParticleActiveView->SequentialFor([&ElementColorsSet, &Graph, &GraphParticlesStart, &IncidentElements, &Particle2Incident, &ParticleColors]
 		(const Chaos::TDynamicParticles<T, 3>& InParticles, int32 ParticleIndex)
 			{
 				const int32 p = ParticleIndex - GraphParticlesStart;
-				if (InParticles.InvM(ParticleIndex) != (T)0. && Particle2Incident[ParticleIndex] != INDEX_NONE) 
+				if (InParticles.InvM(ParticleIndex) != (T)0. && Particle2Incident[ParticleIndex] != INDEX_NONE)
 				{
-					for (int32 j = 0; j < IncidentElements[Particle2Incident[ParticleIndex]].Num(); j++) 
-					{
-						int32 LocalIndex = IncidentElementsLocalIndex[Particle2Incident[ParticleIndex]][j];
-						int32 e = IncidentElements[Particle2Incident[ParticleIndex]][j];
-						if (!ElementColorsSet[e]) 
-						{
-							ElementColorsSet[e] = new TSet<int32>();
-						}
-					}
 					int32 color_to_use = 0;
-					while (true) 
+					while (true)
 					{
 						bool ColorFound = false;
-						for (int32 j = 0; j < IncidentElements[Particle2Incident[ParticleIndex]].Num(); j++) 
+						for (int32 j = 0; j < IncidentElements[Particle2Incident[ParticleIndex]].Num(); j++)
 						{
 							int32 e = IncidentElements[Particle2Incident[ParticleIndex]][j];
-							if (ElementColorsSet[e]->Contains(color_to_use)) 
+							if (ElementColorsSet[e].Contains(color_to_use))
 							{
 								ColorFound = true;
 								break;
 							}
 						}
-						if (!ColorFound) 
+						if (!ColorFound)
 						{
 							ParticleColors[p] = color_to_use;
-							for (int32 j = 0; j < IncidentElements[Particle2Incident[ParticleIndex]].Num(); j++) 
+							for (int32 j = 0; j < IncidentElements[Particle2Incident[ParticleIndex]].Num(); j++)
 							{
 								int32 e = IncidentElements[Particle2Incident[ParticleIndex]][j];
-								ElementColorsSet[e]->Emplace(color_to_use);
-								if (ElementColorsSet[e]->Num() == Graph[e].Num())
+								ElementColorsSet[e].Emplace(color_to_use);
+								if (ElementColorsSet[e].Num() == Graph[e].Num())
 								{
-									delete ElementColorsSet[e];
-									ElementColorsSet[e] = nullptr;
+									ElementColorsSet[e].Empty();
 								}
 							}
 							break;
@@ -848,44 +937,34 @@ TArray<TArray<int32>> Chaos::ComputeNodalColoring(const TArray<TArray<int32>>& G
 	}
 	else
 	{
-		for (int32 p = 0; p < GraphParticlesEnd - GraphParticlesStart; p++) 
+		for (int32 p = 0; p < GraphParticlesEnd - GraphParticlesStart; p++)
 		{
 			int32 ParticleIndex = p + GraphParticlesStart;
-			if (InParticles.InvM(ParticleIndex) != (T)0. && Particle2Incident[ParticleIndex] != INDEX_NONE) 
+			if (InParticles.InvM(ParticleIndex) != (T)0. && Particle2Incident[ParticleIndex] != INDEX_NONE)
 			{
-				for (int32 j = 0; j < IncidentElements[Particle2Incident[ParticleIndex]].Num(); j++) 
-				{
-					int32 LocalIndex = IncidentElementsLocalIndex[Particle2Incident[ParticleIndex]][j];
-					int32 e = IncidentElements[Particle2Incident[ParticleIndex]][j];
-					if (!ElementColorsSet[e]) 
-					{
-						ElementColorsSet[e] = new TSet<int32>();
-					}
-				}
 				int32 color_to_use = 0;
-				while (true) 
+				while (true)
 				{
 					bool ColorFound = false;
-					for (int32 j = 0; j < IncidentElements[Particle2Incident[ParticleIndex]].Num(); j++) 
+					for (int32 j = 0; j < IncidentElements[Particle2Incident[ParticleIndex]].Num(); j++)
 					{
 						int32 e = IncidentElements[Particle2Incident[ParticleIndex]][j];
-						if (ElementColorsSet[e]->Contains(color_to_use)) 
+						if (ElementColorsSet[e].Contains(color_to_use))
 						{
 							ColorFound = true;
 							break;
 						}
 					}
-					if (!ColorFound) 
+					if (!ColorFound)
 					{
 						ParticleColors[p] = color_to_use;
-						for (int32 j = 0; j < IncidentElements[Particle2Incident[ParticleIndex]].Num(); j++) 
+						for (int32 j = 0; j < IncidentElements[Particle2Incident[ParticleIndex]].Num(); j++)
 						{
 							int32 e = IncidentElements[Particle2Incident[ParticleIndex]][j];
-							ElementColorsSet[e]->Emplace(color_to_use);
-							if (ElementColorsSet[e]->Num() == Graph[e].Num())
+							ElementColorsSet[e].Emplace(color_to_use);
+							if (ElementColorsSet[e].Num() == Graph[e].Num())
 							{
-								delete ElementColorsSet[e];
-								ElementColorsSet[e] = nullptr;
+								ElementColorsSet[e].Empty();
 							}
 						}
 						break;
@@ -893,14 +972,6 @@ TArray<TArray<int32>> Chaos::ComputeNodalColoring(const TArray<TArray<int32>>& G
 					color_to_use++;
 				}
 			}
-		}
-	}
-
-	for (int32 ii = 0; ii < ElementColorsSet.Num(); ii++) 
-	{
-		if (ElementColorsSet[ii]) 
-		{
-			delete (ElementColorsSet[ii]);
 		}
 	}
 
@@ -1127,6 +1198,9 @@ template CHAOS_API void Chaos::ComputeGridBasedGraphSubColoringPointer(const TAr
 
 template CHAOS_API void Chaos::ComputeWeakConstraintsColoring<Chaos::FRealSingle>(const TArray<TArray<int32>>& Indices, const TArray<TArray<int32>>& SecondIndices, const Chaos::TDynamicParticles<Chaos::FRealSingle, 3>& InParticles, TArray<TArray<int32>>& ConstraintsPerColor);
 template CHAOS_API void Chaos::ComputeWeakConstraintsColoring<Chaos::FRealDouble>(const TArray<TArray<int32>>& Indices, const TArray<TArray<int32>>& SecondIndices, const Chaos::TDynamicParticles<Chaos::FRealDouble, 3>& InParticles, TArray<TArray<int32>>& ConstraintsPerColor);
+
+template CHAOS_API void Chaos::ComputeWeakConstraintsColoring<Chaos::FRealSingle>(const TArray<TArray<int32>>& Indices, const TArray<TArray<int32>>& SecondIndices, const Chaos::TDynamicParticles<Chaos::FRealSingle, 3>& InParticles, const Chaos::TDynamicParticles<FRealSingle, 3>& InSecondParticles, TArray<TArray<int32>>& ConstraintsPerColor);
+template CHAOS_API void Chaos::ComputeWeakConstraintsColoring<Chaos::FRealDouble>(const TArray<TArray<int32>>& Indices, const TArray<TArray<int32>>& SecondIndices, const Chaos::TDynamicParticles<Chaos::FRealDouble, 3>& InParticles, const Chaos::TDynamicParticles<FRealDouble, 3>& InSecondParticles, TArray<TArray<int32>>& ConstraintsPerColor);
 
 template CHAOS_API TArray<TArray<int32>> Chaos::ComputeNodalColoring<Chaos::FRealSingle>(const TArray<TVec4<int32>>& Graph, const Chaos::TDynamicParticles<Chaos::FRealSingle, 3>& InParticles, const int32 GraphParticlesStart, const int32 GraphParticlesEnd, const TArray<TArray<int32>>& IncidentElements, const TArray<TArray<int32>>& IncidentElementsLocalIndex);
 template CHAOS_API TArray<TArray<int32>> Chaos::ComputeNodalColoring<Chaos::FRealDouble>(const TArray<TVec4<int32>>& Graph, const Chaos::TDynamicParticles<Chaos::FRealDouble, 3>& InParticles, const int32 GraphParticlesStart, const int32 GraphParticlesEnd, const TArray<TArray<int32>>& IncidentElements, const TArray<TArray<int32>>& IncidentElementsLocalIndex);
