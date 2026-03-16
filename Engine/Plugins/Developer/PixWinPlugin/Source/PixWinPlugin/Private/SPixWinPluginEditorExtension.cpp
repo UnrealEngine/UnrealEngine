@@ -60,7 +60,7 @@ void FPixWinPluginEditorExtension::Initialize(FPixWinPluginModule* ThePlugin)
 		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar");
 	
 		FToolMenuSection& RightSection = Menu->FindOrAddSection("Right");
-		FToolMenuEntry& Entry = RightSection.AddMenuEntry(FPixWinPluginCommands::Get().CaptureFrame);
+		FToolMenuEntry& Entry = RightSection.AddMenuEntry("PixWinCaptureFrame", FPixWinPluginCommands::Get().CaptureFrame);
 		Entry.ToolBarData.LabelOverride = FText::GetEmpty();
 		Entry.InsertPosition.Position = EToolMenuInsertType::First;
 	}

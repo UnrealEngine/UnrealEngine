@@ -72,7 +72,7 @@ void FXcodeGPUDebuggerPluginEditorExtension::Initialize(FXcodeGPUDebuggerPluginM
 	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar");
 	
 	FToolMenuSection& RightSection = Menu->FindOrAddSection("Right");
-	FToolMenuEntry& Entry = RightSection.AddMenuEntry(FXcodeGPUDebuggerPluginCommands::Get().CaptureFrame);
+	FToolMenuEntry& Entry = RightSection.AddMenuEntry("XCodeCaptureFrame", FXcodeGPUDebuggerPluginCommands::Get().CaptureFrame);
 	Entry.ToolBarData.LabelOverride = FText::GetEmpty();
 	Entry.InsertPosition.Position = EToolMenuInsertType::First;
 

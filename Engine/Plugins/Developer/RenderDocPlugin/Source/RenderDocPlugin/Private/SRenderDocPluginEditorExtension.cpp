@@ -62,7 +62,7 @@ void FRenderDocPluginEditorExtension::Initialize(FRenderDocPluginModule* ThePlug
 		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar");
 	
 		FToolMenuSection& RightSection = Menu->FindOrAddSection("Right");
-		FToolMenuEntry& Entry = RightSection.AddMenuEntry(FRenderDocPluginCommands::Get().CaptureFrame);
+		FToolMenuEntry& Entry = RightSection.AddMenuEntry("RenderDocCaptureFrame", FRenderDocPluginCommands::Get().CaptureFrame);
 		Entry.ToolBarData.LabelOverride = FText::GetEmpty();
 		Entry.InsertPosition.Position = EToolMenuInsertType::First;
 	}
