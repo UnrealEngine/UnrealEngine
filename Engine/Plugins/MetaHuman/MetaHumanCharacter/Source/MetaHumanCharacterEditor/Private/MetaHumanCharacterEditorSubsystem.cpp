@@ -1214,6 +1214,9 @@ bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(T
 		return false;
 	}
 	
+	// Always default to evaluate in MH pose when initializing state 
+	OutBodyState->SetEvaluatePose(false);
+	
 	//This accounts for <UE5.7 where the neck set up is using different algorithm
 	if (OutFaceState->GetInternalSerializationVersion() == 1)
 	{
@@ -4872,6 +4875,8 @@ bool UMetaHumanCharacterEditorSubsystem::SetToTargetPosedState(TNotNull<UMetaHum
 		// Update face state from body
 		PosedBodyState->SetEvaluatePose(true); // Make sure state is evaluated in pose before getting vertices	
 		const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = PosedBodyState->GetVerticesAndVertexNormals();
+		
+		ApplyBodyState(InCharacter, PosedBodyState, EBodyMeshUpdateMode::Minimal);
 
 		TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = CopyFaceState(InCharacter);
 		FFitToTargetOptions Options;
@@ -4879,7 +4884,7 @@ bool UMetaHumanCharacterEditorSubsystem::SetToTargetPosedState(TNotNull<UMetaHum
 		FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
 
 		ApplyFaceState(InCharacter, FaceState);
-		ApplyBodyState(InCharacter, PosedBodyState, EBodyMeshUpdateMode::Minimal);
+
 		if (IsCharacterOutfitSelected(InCharacter))
 		{
 			RunCharacterEditorPipelineForPreview(InCharacter);
