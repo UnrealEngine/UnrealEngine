@@ -199,6 +199,9 @@ private:
 
 #if D3D12RHI_USE_DXGI_COLOR_SPACE
 	/** Ensure the correct color space is set on the swap chain */
+	void EnsureColorSpace(DXGI_COLOR_SPACE_TYPE NewColorSpace);
+
+	/** Ensure the correct color space is set on the swap chain */
 	void EnsureColorSpace(EDisplayColorGamut DisplayGamut, EDisplayOutputFormat OutputDevice);
 #endif
 

@@ -742,7 +742,7 @@ EPixelFormat FSlateRHIRenderer::GetViewportPixelFormat(const SWindow& Window, bo
 	// Use a known default format in VR / Mobile / Transparent Window SDR configurations.
 	if (bIsStandaloneStereoOnlyDevice
 #if ALPHA_BLENDED_WINDOWS
-		|| Window.GetTransparencySupport() == EWindowTransparency::PerPixel
+		|| ((Window.GetTransparencySupport() == EWindowTransparency::PerPixel) && !IsDefaultBackBufferLinearSDR())
 #endif
 		)
 	{

@@ -408,6 +408,13 @@ void FD3D12Viewport::ShutdownHDR()
 {
 	// Make sure to set the appropriate color space even if GRHISupportsHDROutput is false because we 
 	// might have toggled HDR on and off in the windows settings
+	if (PixelFormat == PF_FloatRGBA)
+	{
+		// Per DXGI spec, float-valued swapchains must contain linear data.
+		// The swapchain color space must therefore be G10 instead of G22.
+		EnsureColorSpace(DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
+	}
+	else
 	{
 		// Ensure we have the correct color space set.
 		EnsureColorSpace(EDisplayColorGamut::sRGB_D65, EDisplayOutputFormat::SDR_sRGB);
@@ -472,13 +479,33 @@ static const FString GetDXGIColorSpaceString(DXGI_COLOR_SPACE_TYPE ColorSpace)
 	return FString::FromInt(ColorSpace);
 };
 
-void FD3D12Viewport::EnsureColorSpace(EDisplayColorGamut DisplayGamut, EDisplayOutputFormat OutputDevice)
+void FD3D12Viewport::EnsureColorSpace(DXGI_COLOR_SPACE_TYPE NewColorSpace)
 {
 	if (!SwapChain4.GetReference())
 	{
 		return;
 	}
 
+	if (ColorSpace != NewColorSpace)
+	{
+		uint32 ColorSpaceSupport = 0;
+		HRESULT hr = SwapChain4->CheckColorSpaceSupport(NewColorSpace, &ColorSpaceSupport);
+		FString NewColorSpaceName = GetDXGIColorSpaceString(NewColorSpace);
+		if (SUCCEEDED(hr) && ((ColorSpaceSupport & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT) != 0))
+		{
+			VERIFYD3D12RESULT(SwapChain4->SetColorSpace1(NewColorSpace));
+			UE_LOG(LogD3D12RHI, Verbose, TEXT("Setting color space on swap chain (%p): %s"), SwapChain4.GetReference(), *NewColorSpaceName);
+			ColorSpace = NewColorSpace;
+		}
+		else
+		{
+			UE_LOG(LogD3D12RHI, Error, TEXT("Warning: unable to set color space %s to the swapchain: verify EDisplayOutputFormat / swapchain format"), *NewColorSpaceName);
+		}
+	}
+}
+
+void FD3D12Viewport::EnsureColorSpace(EDisplayColorGamut DisplayGamut, EDisplayOutputFormat OutputDevice)
+{
 	DXGI_COLOR_SPACE_TYPE NewColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;	// sRGB;
 	const bool bPrimaries2020 = (DisplayGamut == EDisplayColorGamut::Rec2020_D65);
 
@@ -506,22 +533,7 @@ void FD3D12Viewport::EnsureColorSpace(EDisplayColorGamut DisplayGamut, EDisplayO
 		break;
 	}
 
-	if (ColorSpace != NewColorSpace)
-	{
-		uint32 ColorSpaceSupport = 0;
-		HRESULT hr = SwapChain4->CheckColorSpaceSupport(NewColorSpace, &ColorSpaceSupport);
-		FString NewColorSpaceName = GetDXGIColorSpaceString(NewColorSpace);
-		if (SUCCEEDED(hr) && ((ColorSpaceSupport & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT) != 0))
-		{
-			VERIFYD3D12RESULT(SwapChain4->SetColorSpace1(NewColorSpace));
-			UE_LOG(LogD3D12RHI, Verbose, TEXT("Setting color space on swap chain (%#016llx): %s"), SwapChain4.GetReference(), *NewColorSpaceName);
-			ColorSpace = NewColorSpace;
-		}
-		else
-		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("Warning: unabled to set color space %s to the swapchain: verify EDisplayOutputFormat / swapchain format"), *NewColorSpaceName);
-		}
-	}
+	EnsureColorSpace(NewColorSpace);
 }
 
 void FD3D12Viewport::OnResumeRendering()
