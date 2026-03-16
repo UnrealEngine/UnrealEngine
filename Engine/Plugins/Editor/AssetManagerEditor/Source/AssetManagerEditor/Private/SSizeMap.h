@@ -98,7 +98,7 @@ protected:
 	void OnInitialAssetRegistrySearchComplete();
 
 	/** Recursively discovers and loads dependent assets, building up a tree map node hierarchy */
-	void GatherDependenciesRecursively(TSharedPtr<class FAssetThumbnailPool>& AssetThumbnailPool, TMap<FAssetIdentifier, TSharedPtr<class FTreeMapNodeData>>& VisitedAssetIdentifiers, const TArray<FAssetIdentifier>& AssetIdentifiers, const FPrimaryAssetId& FilterPrimaryAsset, const TSharedPtr<FTreeMapNodeData>& ParentTreeMapNode, TSharedPtr<FTreeMapNodeData>& SharedRootNode, int32& NumAssetsWhichFailedToLoad);
+	void GatherDependenciesRecursively(TSharedPtr<class FAssetThumbnailPool>& AssetThumbnailPool, TMap<FAssetIdentifier, TSharedPtr<class FTreeMapNodeData>>& VisitedAssetIdentifiers, const TSet<FAssetIdentifier>& AssetIdentifiers, const FPrimaryAssetId& FilterPrimaryAsset, const TSharedPtr<FTreeMapNodeData>& ParentTreeMapNode, TSharedPtr<FTreeMapNodeData>& SharedRootNode, int32& NumAssetsWhichFailedToLoad);
 
 	/** Gather all external/generated packages tied to the provided asset */
 	void GatherExternalPackages(const FAssetData CurrentAssetData, FName AssetPackageName, TSharedRef<FTreeMapNodeData> ChildTreeMapNode, TMap<FAssetIdentifier, TSharedPtr<FTreeMapNodeData>>& VisitedAssetIdentifiers);
@@ -161,11 +161,31 @@ protected:
 	TArray<TSharedPtr<ESizeMapDependencyType>> DependencyTypeComboList;
 	TSharedPtr<SComboBox<TSharedPtr<ESizeMapDependencyType>>> DependencyTypeComboBoxWidget;
 
+	/** Platform / Registry Source Combo Box */
+	TSharedRef<SWidget> GenerateSourceComboItem(TSharedPtr<FString> InItem) const;
+	void HandleSourceComboChanged(TSharedPtr<FString> Item, ESelectInfo::Type SelectInfo);
+	FText GetSourceComboText() const;
+
+	TArray<TSharedPtr<FString>> SourceComboList;
+	TSharedPtr<SComboBox<TSharedPtr<FString>>> SourceComboBoxWidget;
+
+	/** Plugin Filter Combo Box — sets plugin assets as root identifiers */
+	TSharedRef<SWidget> GeneratePluginComboItem(TSharedPtr<FString> InItem) const;
+	void HandlePluginComboChanged(TSharedPtr<FString> Item, ESelectInfo::Type SelectInfo);
+	FText GetPluginComboText() const;
+
+	/** Clears root identifiers and replaces them with all assets from PluginName */
+	void SetRootAssetIdentifiersFromPlugin(const FString& PluginName);
+
+	TArray<TSharedPtr<FString>> PluginComboList;
+	TSharedPtr<SComboBox<TSharedPtr<FString>>> PluginComboBoxWidget;
+	FString CurrentPluginSelection; // Empty string = no plugin filter (None)
+
 	/** Our tree map widget */
 	TSharedPtr<class STreeMap> TreeMapWidget;
 
 	/** The assets we were asked to look at */
-	TArray<FAssetIdentifier> RootAssetIdentifiers;
+	TSet<FAssetIdentifier> RootAssetIdentifiers;
 
 	/** Our tree map source data */
 	TSharedPtr<class FTreeMapNodeData> RootTreeMapNode;

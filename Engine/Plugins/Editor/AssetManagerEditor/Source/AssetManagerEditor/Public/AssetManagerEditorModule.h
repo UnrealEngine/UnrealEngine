@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AssetRegistry/PathTree.h"
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
@@ -74,6 +75,7 @@ struct FAssetManagerEditorRegistrySource
 private:
 	/** Raw asset registry state, only valid if bIsEditor is false */
 	const FAssetRegistryState* RegistryStatePrivate;
+	FPathTree CachedRegistryStatePathTree;
 	/** Pointer to the real AssetRegistry, only valid if bIsEditor is true */
 	const IAssetRegistry* AssetRegistryPrivate;
 
@@ -127,9 +129,11 @@ public:
 		else
 		{
 			SetRegistryState(Other.RegistryStatePrivate);
+			CachedRegistryStatePathTree = MoveTemp(Other.CachedRegistryStatePathTree);
 		}
 		// Remove the Other's RegistryState without deleting it
 		Other.RegistryStatePrivate = nullptr;
+		Other.CachedRegistryStatePathTree = FPathTree();
 		Other.AssetRegistryPrivate = nullptr;
 		Other.bIsEditor = false;
 
@@ -165,6 +169,11 @@ public:
 		{
 			bIsEditor = false;
 			RegistryStatePrivate = InRegistryState;
+			// Gather all sub-paths by enumerating known paths in the registry
+			RegistryStatePrivate->EnumerateAllPaths([this](FName Path)
+				{
+					CachedRegistryStatePathTree.CachePath(Path, [](FName AddedPath) {});
+				});
 		}
 	}
 
@@ -196,6 +205,7 @@ public:
 		}
 		bIsEditor = false;
 		RegistryStatePrivate = nullptr;
+		CachedRegistryStatePathTree = FPathTree();
 		AssetRegistryPrivate = nullptr;
 	}
 
@@ -324,25 +334,10 @@ public:
 			{
 				if (Filter.bRecursivePaths)
 				{
-					// Gather all sub-paths by enumerating known paths in the registry
-					TSet<FName> AllPaths;
-					RegistryStatePrivate->EnumerateAllPaths([&AllPaths](FName Path)
+					// Add the sub-paths of all the input paths to the expanded list
+					for (const FName& PackagePath : Filter.PackagePaths)
 					{
-						AllPaths.Add(Path);
-					});
-
-					// Filter the paths to keep only those matching the requested paths
-					for (const FName& RequestedPath : Filter.PackagePaths)
-					{
-						const FString RequestedPathStr = RequestedPath.ToString() / TEXT("");
-						for (const FName& CandidatePath : AllPaths)
-						{
-							const FString CandidatePathStr = CandidatePath.ToString();
-							if (CandidatePath == RequestedPath || CandidatePathStr.StartsWith(RequestedPathStr))
-							{
-								CompiledFilter.PackagePaths.Add(CandidatePath);
-							}
-						}
+						CachedRegistryStatePathTree.GetSubPaths(PackagePath, CompiledFilter.PackagePaths);
 					}
 				}
 				else
