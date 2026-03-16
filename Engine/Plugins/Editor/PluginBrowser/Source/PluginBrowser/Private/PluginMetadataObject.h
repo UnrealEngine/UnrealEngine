@@ -171,6 +171,10 @@ public:
 	/** Editing extensions */
 	TArray<TSharedPtr<FPluginEditorExtension>> Extensions;
 
+	/** Sort the plugins and disallowed plugins references in ascending name order */
+	UFUNCTION(CallInEditor, Category=Dependencies, meta = (DisplayName = "Sort dependencies"))
+	void SortDependencies();
+
 	/**
 	 * Populate the fields of this object from an existing descriptor.
 	 */

@@ -17,6 +17,7 @@
 #include "PluginStyle.h"
 #include "PluginMetadataObject.h"
 #include "PropertyEditorModule.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopedSlowTask.h"
 
 #define LOCTEXT_NAMESPACE "PluginListTile"
@@ -87,6 +88,14 @@ void FPluginDescriptorEditor::OpenEditorWindow(TSharedRef<IPlugin> Plugin, TShar
 FReply FPluginDescriptorEditor::OnEditPluginFinished(UPluginMetadataObject* MetadataObject, TSharedPtr<IPlugin> Plugin, FSimpleDelegate OnEditCommitted, TWeakPtr<SWindow> WeakWindow)
 {
 	FPluginDescriptor OldDescriptor = Plugin->GetDescriptor();
+
+	bool bAutoSortPluginDependencies = false;
+	if (GConfig
+		&& GConfig->GetBool(TEXT("PluginDescriptorSettings"), TEXT("bAutoSortPluginDependencies"), bAutoSortPluginDependencies, GEditorIni)
+		&& bAutoSortPluginDependencies)
+	{
+		MetadataObject->SortDependencies();
+	}
 
 	// Update the descriptor with the new metadata
 	FPluginDescriptor NewDescriptor = OldDescriptor;
