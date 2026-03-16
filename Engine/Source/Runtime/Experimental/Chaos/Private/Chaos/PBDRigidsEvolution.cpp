@@ -652,7 +652,7 @@ namespace Chaos
 
 		};
 
-		if (!bSingleWorkerPhysics)
+		if (Chaos::ShouldExecuteTasks(Particles.GetActiveDynamicMovingKinematicParticlesView().Num()))
 		{
 			TaskDispatcher.PruneInternalPendingData(HasToBeUpdated);
 		}
@@ -716,7 +716,7 @@ namespace Chaos
 			AsyncInternalAcceleration->SetSyncTimestamp(LatestExternalTimestampConsumed_Internal);
 			AsyncExternalAcceleration->SetSyncTimestamp(LatestExternalTimestampConsumed_Internal);
 		};
-		if (bSingleWorkerPhysics)
+		if (!Chaos::ShouldExecuteTasks(Particles.GetActiveDynamicMovingKinematicParticlesView().Num()))
 		{
 			FlushAsyncAccelerationQueueLambda();
 		}

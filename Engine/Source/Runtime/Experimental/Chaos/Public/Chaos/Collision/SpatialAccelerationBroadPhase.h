@@ -656,7 +656,7 @@ namespace Chaos
 			using THandleBase = typename THandle::THandleBase;
 			using TTransientHandle = typename THandle::TTransientHandle;
 
-			const int32 ParticleByContext = FMath::Max(FMath::DivideAndRoundUp(NumParticles, NumActiveBroadphaseContexts), SmallBatchSize);
+			const int32 ParticleByContext = FMath::Max(FMath::DivideAndRoundUp(NumParticles, NumActiveBroadphaseContexts), CollisionSmallBatchSize);
 			const int32 NumBatch = FMath::DivideAndRoundUp(NumParticles, ParticleByContext);
 
 			for (int32 BatchIndex = 0; BatchIndex < NumBatch; ContextIndex++, BatchIndex++)

@@ -291,7 +291,7 @@ namespace Chaos
 #endif
 								}
 							}
-						}, Chaos::SmallBatchSize);
+						}, Chaos::GlobalSmallBatchSize);
 
 						FCollisionDataArray& AllCollisionsDataArray = CollisionEventData.CollisionData.AllCollisionsArray;
 						TMap<IPhysicsProxyBase*, TArray<int32>>& AllCollisionsIndicesByPhysicsProxy = CollisionEventData.PhysicsProxyToCollisionIndices.PhysicsProxyToIndicesMap;

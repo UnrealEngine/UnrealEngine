@@ -14,9 +14,12 @@ namespace Chaos
 	CHAOS_API int32 InnerParallelForBatchSize = 0;
 	CHAOS_API int32 MinRangeBatchSize = 0;
 	CHAOS_API int32 MaxNumWorkers = 100;
-	CHAOS_API int32 SmallBatchSize = 1;
+	// Batch size for collision 
+	// can be smaller in general because Narrow Phase between two rigid bodies can be a set of many shapes with height field or mesh. 
+	CHAOS_API int32 CollisionSmallBatchSize = 10;
+	// Batch size  for multi threading, use not to launch tasks if not enough instance
+	CHAOS_API int32 GlobalSmallBatchSize = 40;
 	CHAOS_API int32 LargeBatchSize = 100;
-	CHAOS_API int32 MinParallelTaskSize = 2;
 	
 	CHAOS_API bool bDisablePhysicsParallelFor = false;
 	CHAOS_API bool bDisableParticleParallelFor = false;
@@ -28,9 +31,9 @@ namespace Chaos
 	FAutoConsoleVariableRef CVarInnerPhysicsBatchSize(TEXT("p.Chaos.InnerParallelForBatchSize"), InnerParallelForBatchSize, TEXT("Set the batch size threshold for inner parallel fors"));
 	FAutoConsoleVariableRef CVarMinRangeBatchSize(TEXT("p.Chaos.MinRangeBatchSize"), MinRangeBatchSize, TEXT("Set the min range batch size for parallel for"));
 	FAutoConsoleVariableRef CVarMaxRangeBatchWorkers(TEXT("p.Chaos.MaxNumWorkers"), MaxNumWorkers, TEXT("Set the max number of workers for physics"));
-	FAutoConsoleVariableRef CVarSmallBatchSize(TEXT("p.Chaos.SmallBatchSize"), SmallBatchSize, TEXT("Small batch size for chaos parallel loops"));
-	FAutoConsoleVariableRef CVarLargeBatchSize(TEXT("p.Chaos.LargeBatchSize"), LargeBatchSize, TEXT("Large batch size for chaos parallel loops"));
-	FAutoConsoleVariableRef CVarMinParallelTaskSize(TEXT("p.Chaos.MinParallelTaskSize"), MinParallelTaskSize, TEXT("Minimum number of tasks required to start parallel task execution on worker threads, set this higher to encourage single threaded execution"));
+	FAutoConsoleVariableRef CVarSmallBatchCollisionSize(TEXT("p.Chaos.CollisionSmallBatchSize"), CollisionSmallBatchSize, TEXT("Small batch size used for Collision Detection"));
+	FAutoConsoleVariableRef CVarGlobalSmallBatchSize(TEXT("p.Chaos.GlobalSmallBatchSize"), GlobalSmallBatchSize, TEXT("Minimum batch size needed to launch multi-threaded tasks"));
+	FAutoConsoleVariableRef CVarLargeBatchSize(TEXT("p.Chaos.LargeBatchSize"), LargeBatchSize, TEXT("Large batch size for chaos tasks"));
 	FAutoConsoleVariableRef CVarSingleWorkerPhysics(TEXT("p.Chaos.SingleWorkerPhysics"), bSingleWorkerPhysics, TEXT("Run Chaos on a single thread"));
 }
 
@@ -199,88 +202,19 @@ void Chaos::PhysicsParallelForWithContext(int32 InNum, TFunctionRef<int32 (int32
 	::ParallelForWithTaskContext(TEXT("PhysicsParallelForWithContext"), Contexts, InNum, MinBatchSize, InContextCreator, PassThrough, Flags);
 }
 
-bool Chaos::ShouldExecuteTasksInParallel(int32 InTaskNum)
+bool Chaos::ShouldExecuteTasks(int32 InInstanceNum)
 {
 	if (bSingleWorkerPhysics)
 	{
 		// Single threaded physics should not run in parallel
 		return false;
 	}
-	else if (InTaskNum >= MinParallelTaskSize)
+	else if (InInstanceNum >= GlobalSmallBatchSize)
 	{
 		// Meets threshold so run in parallel
 		return true;
 	}
-	else if (IsInGameThread())
-	{
-		// Game thread should always use workers
-		return true;
-	}
-
 	return false;
 }
 
-//class FRecursiveDivideTask
-//{
-//	TFuture<void> ThisFuture;
-//	TFunctionRef<void(int32)> Callable;
-//
-//	int32 Begin;
-//	int32 End;
-//
-//	FRecursiveDivideTask(int32 InBegin, int32 InEnd, TFunctionRef<void(int32)> InCallable)
-//		: Begin(InBegin)
-//		, End(InEnd)
-//		, Callable(InCallable)
-//	{
-//
-//	}
-//
-//	static FORCEINLINE TStatId GetStatId()
-//	{
-//		return GET_STATID(STAT_ParallelForTask);
-//	}
-//
-//	static FORCEINLINE ENamedThreads::Type GetDesiredThread()
-//	{
-//		return ENamedThreads::AnyHiPriThreadHiPriTask;
-//	}
-//
-//	static FORCEINLINE ESubsequentsMode::Type GetSubsequentsMode()
-//	{
-//		return ESubsequentsMode::FireAndForget;
-//	}
-//
-//	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-//	{
-//		for(int32 Index = Begin; Index < End; ++Index)
-//		{
-//			Callable(Index);
-//		}
-//
-//		ThisFuture.Share()
-//	}
-//};
-//
-//void Chaos::PhysicsParallelFor_RecursiveDivide(int32 InNum, TFunctionRef<void(int32)> InCallable, bool bForceSingleThreaded /*= false*/)
-//{
-//	const int32 TaskThreshold = 15;
-//	const int32 NumAvailable = FTaskGraphInterface::Get().GetNumWorkerThreads();
-//	const int32 BatchSize = InNum / NumAvailable;
-//	const int32 BatchCount = InNum / BatchSize;
-//
-//	const bool bUseThreads = !bForceSingleThreaded && FApp::ShouldUseThreadingForPerformance() && InNum > (2 * TaskThreshold);
-//	const int32 NumToSpawn = bUseThreads ? FMath::Min<int32>(NumAvailable);
-//
-//	if(!bUseThreads)
-//	{
-//		for(int32 Index = 0; Index < InNum; ++Index)
-//		{
-//			InCallable(Index);
-//		}
-//	}
-//	else
-//	{
-//		const int32 MidPoint = InNum / 2;
-//	}
-//}
+

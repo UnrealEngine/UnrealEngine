@@ -2744,7 +2744,8 @@ namespace Chaos
 	{
 		FPullPhysicsData* PullData = MarshallingManager.GetCurrentPullData_Internal();
 
-		if (!(bSingleWorkerPhysics || CVars::bSingleThreadPullData))
+		const bool bRunMultithreading = ShouldExecuteTasks(GetParticles().GetDirtyParticlesView().Num()) && !CVars::bSingleThreadPullData;
+		if (bRunMultithreading)
 		{
 			using TSOA = typename TParticleView<FPBDRigidParticles>::TSOA;
 			using THandle = typename TSOA::THandleType;
@@ -2861,7 +2862,7 @@ namespace Chaos
 			RewindData->BufferPhysicsResults(PullData->DirtyRigidErrors);
 		}
 
-		if (!(bSingleWorkerPhysics || CVars::bSingleThreadPullData))
+		if (bRunMultithreading)
 		{
 			TaskDispatcher->WaitTaskEndBufferResults();
 		}

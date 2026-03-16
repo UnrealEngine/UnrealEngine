@@ -1058,7 +1058,7 @@ void FPBDRigidsEvolutionGBF::Integrate(FReal Dt)
 	};
 	
 
-	if (bSingleWorkerPhysics)
+	if (!Chaos::ShouldExecuteTasks(Particles.GetActiveDynamicMovingKinematicParticlesView().Num()))
 	{
 		// In single threaded mode keep same logic with three batches inside PendingDataArrays: 
 		// 0 Dirty particles from the PushData
@@ -1135,7 +1135,9 @@ void FPBDRigidsEvolutionGBF::ApplyKinematicTargets(const FReal Dt, const FReal S
 		}
 	};
 
-	if (bSingleWorkerPhysics)
+	// At this stage we should be sure if we have launched tasks to linked them
+	// or if we are running on a single thread
+	if (!Chaos::ShouldExecuteTasks(Particles.GetActiveDynamicMovingKinematicParticlesView().Num()))
 	{
 		DirtyKinAsync();
 		// done with update, let's clear the tracking structures
@@ -1283,7 +1285,7 @@ void FPBDRigidsEvolutionGBF::DispatchKinematicTargetsTasks(int32 DispatchBatchIn
 		}
 	};
 
-	if (bSingleWorkerPhysics)
+	if (!Chaos::ShouldExecuteTasks(Particles.GetActiveDynamicMovingKinematicParticlesView().Num()))
 	{
 		KinematicTargetsLambda(0, NumParticles, 0);
 	}
