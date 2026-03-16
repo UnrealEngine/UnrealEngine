@@ -42,6 +42,7 @@ using HordeServer.Users;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson.Serialization;
+using HordeServer.RoboMerge;
 using HordeServer.VersionControl;
 
 namespace HordeServer
@@ -199,6 +200,11 @@ namespace HordeServer
 			{
 				services.AddSingleton<IExternalIssueService, DefaultExternalIssueService>();
 			}
+
+			// RoboMerge merge graph service — always registered; inert when unconfigured (tick checks config each time).
+			services.AddSingleton<RoboMergeService>();
+			services.AddSingleton<IMergeGraphService>(sp => sp.GetRequiredService<RoboMergeService>());
+			services.AddHostedService(sp => sp.GetRequiredService<RoboMergeService>());
 
 			if (_serverInfo.IsRunModeActive(RunMode.Worker) && !_serverInfo.ReadOnlyMode)
 			{
