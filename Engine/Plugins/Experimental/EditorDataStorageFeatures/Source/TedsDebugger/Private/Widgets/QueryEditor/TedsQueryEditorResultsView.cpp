@@ -148,13 +148,13 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				RowHandle DefaultPurposeRowHandle = UiProvider->FindPurpose(UiProvider->GetDefaultWidgetPurposeID());
 
 				// Temporarily add the default purpose as a parent of the general purpose so the debugger can support both
-				TedsInterface.AddColumn(GeneralPurposeRowHandle, FTableRowParentColumn{.Parent = DefaultPurposeRowHandle});
+				TedsInterface.SetParentRow(UiProvider->GetWidgetPurposeHierarchyHandle(), GeneralPurposeRowHandle, DefaultPurposeRowHandle);
 
 				// Update the columns in the table viewer using the selection types from the query description
 				TableViewer->SetColumns(TArray<TWeakObjectPtr<const UScriptStruct>>(TableViewerQueryDescription.SelectionTypes));
 
 				// Remove the parenting chain after we have used it to generate widgets
-				TedsInterface.RemoveColumns<FTableRowParentColumn>(GeneralPurposeRowHandle);
+				TedsInterface.SetParentRow(UiProvider->GetWidgetPurposeHierarchyHandle(), GeneralPurposeRowHandle, InvalidRowHandle);
 
 				// Since setting the columns clears all columns, we are going to re-add the custom column back
 				if(RowHandleColumn)

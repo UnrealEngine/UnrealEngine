@@ -114,12 +114,15 @@ public:
 	/** Get the ID of the general TEDS UI purpose used to register general purpose widgets for columns */
 	UE_API virtual FPurposeID GetGeneralWidgetPurposeID() const;
 	
+	UE_API virtual UE::Editor::DataStorage::FHierarchyHandle GetWidgetPurposeHierarchyHandle() const override;
+	
 	/** Find the row handle for a purpose by looking it up using the purpose ID */
 	UE_API virtual UE::Editor::DataStorage::RowHandle FindPurpose(const FPurposeID& PurposeID) const override;
 
 private:
 	UE_API void CreateStandardArchetypes();
 	UE_API void RegisterQueries();
+	UE_API void RegisterHierarchies();
 	void PostDataStorageUpdate();
 
 	using FWidgetConstructionMethod = TFunction<bool(UE::Editor::DataStorage::RowHandle, TArray<TWeakObjectPtr<const UScriptStruct>>)>;
@@ -195,6 +198,8 @@ private:
 
 	// Widget rows that need their decorators updated
 	TSet<UE::Editor::DataStorage::RowHandle> WidgetsToUpdateDecorators;
+	
+	UE::Editor::DataStorage::FHierarchyHandle WidgetPurposesHierarchyHandle;
 };
 
 #undef UE_API

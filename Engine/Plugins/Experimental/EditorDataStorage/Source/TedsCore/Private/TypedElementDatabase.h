@@ -155,6 +155,7 @@ public:
 		UE::Editor::DataStorage::FHierarchyHandle) const override;
 	UE_API virtual const UScriptStruct* GetParentChangedColumnType(
 		UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle) const override;
+	UE_API virtual void ResolveHierarchy(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle) override;
 	UE_API virtual void ListHierarchyNames(TFunctionRef<void(const FName& HierarchyName)> Callback) const override;
 	UE_API virtual void SetParentRow(
 		UE::Editor::DataStorage::FHierarchyHandle, UE::Editor::DataStorage::RowHandle Target,	UE::Editor::DataStorage::RowHandle Parent) override;

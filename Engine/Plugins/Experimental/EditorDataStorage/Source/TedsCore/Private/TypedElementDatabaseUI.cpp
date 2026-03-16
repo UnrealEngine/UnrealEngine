@@ -119,6 +119,8 @@ namespace Internal
 	static const UE::Editor::DataStorage::IUiProvider::FPurposeID GeneralWidgetPurposeID(
 		UE::Editor::DataStorage::IUiProvider::FPurposeInfo("General", "Cell", NAME_None).GeneratePurposeID());
 	
+	static FName WidgetPurposesHierarchyName("WidgetPurposesHierarchy");
+	
 }
 
 void UEditorDataStorageUi::Initialize(
@@ -131,6 +133,7 @@ void UEditorDataStorageUi::Initialize(
 	StorageCompatibility = StorageCompatibilityInterface;
 	CreateStandardArchetypes();
 	RegisterQueries();
+	RegisterHierarchies();
 
 	Storage->OnUpdateCompleted().AddUObject(this, &UEditorDataStorageUi::PostDataStorageUpdate);
 }
@@ -141,40 +144,7 @@ void UEditorDataStorageUi::PostInitialize(UE::Editor::DataStorage::ICoreProvider
 	// Now that all the default widget purposes have been fully initialized, we can try to resolve the parenting information manually
 	// to ensure it is available for any tools that restored from the layout, which happens before TEDS has a chance to tick and resolve the
 	// information through a processor
-	using namespace UE::Editor::DataStorage::Queries;
-
-	FQueryDescription PurposesQueryDescription =
-		Select()
-		.Where(TColumn<FWidgetPurposeColumn>() && TColumn<FUnresolvedTableRowParentColumn>())
-		.Compile();
-	
-	QueryHandle PurposesQuery = StorageInterface->RegisterQuery(MoveTemp(PurposesQueryDescription));
-
-	FRowHandleArray Rows;
-	StorageInterface->RunQuery(PurposesQuery, CreateDirectQueryCallbackBinding(
-		[&Rows](IDirectQueryContext& Context, RowHandle Row)
-		{
-			Rows.Add(Row);
-		}));
-
-	for (RowHandle Row : Rows.GetRows())
-	{
-		FUnresolvedTableRowParentColumn* UnresolvedParent = Storage->GetColumn<FUnresolvedTableRowParentColumn>(Row);
-
-		if (ensureMsgf(UnresolvedParent, TEXT("Expected valid parent for row in query with TColumn<FUnresolvedTableRowParentColumn>()")))
-		{
-			RowHandle ParentRow = StorageInterface->LookupMappedRow(IUiProvider::PurposeMappingDomain, UnresolvedParent->ParentIdKey);
-			
-			if (Storage->IsRowAvailable(ParentRow))
-			{
-				StorageInterface->RemoveColumns<FUnresolvedTableRowParentColumn>(Row);
-				StorageInterface->AddColumn(Row, FTableRowParentColumn{ .Parent = ParentRow });
-			}
-		}
-	}
-
-	// Post Init, there is a processor run to resolve parent rows automatically so we don't need this query anymore
-	StorageInterface->UnregisterQuery(PurposesQuery);
+	Storage->ResolveHierarchy(WidgetPurposesHierarchyHandle);
 }
 
 void UEditorDataStorageUi::Deinitialize()
@@ -225,11 +195,11 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorageUi::RegisterWidgetPurpose(c
 
 		if (Storage->IsRowAvailable(ParentRowHandle))
 		{
-			Storage->AddColumn(PurposeRowHandle, FTableRowParentColumn{ .Parent = ParentRowHandle });
+			Storage->SetParentRow(WidgetPurposesHierarchyHandle, PurposeRowHandle, ParentRowHandle);
 		}
 		else
 		{
-			Storage->AddColumn(PurposeRowHandle, FUnresolvedTableRowParentColumn{ .ParentIdKey = InPurposeInfo.ParentPurposeID});
+			Storage->SetUnresolvedParent(WidgetPurposesHierarchyHandle, PurposeRowHandle, UE::Editor::DataStorage::FMapKey(InPurposeInfo.ParentPurposeID), PurposeMappingDomain);
 		}
 	}
 	return PurposeRowHandle;
@@ -440,14 +410,7 @@ void UEditorDataStorageUi::CreateWidgetConstructors(UE::Editor::DataStorage::Row
 		// If no factories were found for this purpose, move on to the parent purpose
 		if (Factories.IsEmpty())
 		{
-			if (FTableRowParentColumn* ParentColumn = Storage->GetColumn<FTableRowParentColumn>(PurposeRow))
-			{
-				PurposeRow = ParentColumn->Parent;
-			}
-			else
-			{
-				PurposeRow = UE::Editor::DataStorage::InvalidRowHandle;
-			}
+			PurposeRow = Storage->GetParentRow(WidgetPurposesHierarchyHandle, PurposeRow);
 			continue;
 		}
 
@@ -539,14 +502,7 @@ void UEditorDataStorageUi::CreateWidgetConstructors(UE::Editor::DataStorage::Row
 		}
 
 		// If we have a parent purpose, try matching against factories belonging to it next
-		if (FTableRowParentColumn* ParentColumn = Storage->GetColumn<FTableRowParentColumn>(PurposeRow))
-		{
-			PurposeRow = ParentColumn->Parent;
-		}
-		else
-		{
-			PurposeRow = UE::Editor::DataStorage::InvalidRowHandle;
-		}
+		PurposeRow = Storage->GetParentRow(WidgetPurposesHierarchyHandle, PurposeRow);
 	}
 }
 
@@ -561,14 +517,7 @@ void UEditorDataStorageUi::ConstructWidgets(UE::Editor::DataStorage::RowHandle P
 		GetWidgetFactories(PurposeRow, Factories);
 		
 		// If no factories were found for this purpose, move on to the parent purpose
-		if (FTableRowParentColumn* ParentColumn = Storage->GetColumn<FTableRowParentColumn>(PurposeRow))
-		{
-			PurposeRow = ParentColumn->Parent;
-		}
-		else
-		{
-			PurposeRow = UE::Editor::DataStorage::InvalidRowHandle;
-		}
+		PurposeRow = Storage->GetParentRow(WidgetPurposesHierarchyHandle, PurposeRow);
 	}
 	
 	for (UE::Editor::DataStorage::RowHandle FactoryRow : Factories)
@@ -779,6 +728,11 @@ UE::Editor::DataStorage::IUiProvider::FPurposeID UEditorDataStorageUi::GetGenera
 	return Internal::GeneralWidgetPurposeID;
 }
 
+UE::Editor::DataStorage::FHierarchyHandle UEditorDataStorageUi::GetWidgetPurposeHierarchyHandle() const
+{
+	return WidgetPurposesHierarchyHandle;
+}
+
 UE::Editor::DataStorage::RowHandle UEditorDataStorageUi::FindPurpose(const FPurposeID& PurposeID) const
 {
 	return Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(PurposeID));
@@ -821,6 +775,18 @@ void UEditorDataStorageUi::RegisterQueries()
 		.Where()
 			.All<FWidgetFactoryColumn>()
 		.Compile());
+}
+
+void UEditorDataStorageUi::RegisterHierarchies()
+{
+	using namespace UE::Editor::DataStorage;
+	
+	UE::Editor::DataStorage::FHierarchyRegistrationParams WidgetPurposeHierarchyParams
+		{
+			.Name = Internal::WidgetPurposesHierarchyName
+		};
+	
+	WidgetPurposesHierarchyHandle = Storage->RegisterHierarchy(WidgetPurposeHierarchyParams);
 }
 
 void UEditorDataStorageUi::PostDataStorageUpdate()

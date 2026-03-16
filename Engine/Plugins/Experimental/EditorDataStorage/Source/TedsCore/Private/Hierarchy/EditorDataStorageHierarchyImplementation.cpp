@@ -53,6 +53,64 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
+	void FTedsHierarchyRegistrar::ResolveHierarchy(ICoreProvider& CoreProvider, FHierarchyHandle HierarchyHandle)
+	{
+		using namespace UE::Editor::DataStorage::Queries;
+	
+		if (int32 Index = GetHandleIndex(HierarchyHandle); Index != INDEX_NONE)
+		{
+			if (FTedsHierarchyAccessInterface* AccessInterface = RegisteredHierarchies[Index].AccessInterface.Get())
+			{
+				// Lazily register this query when ResolveHierarchy is called for this hierarchy handle the first time
+				if (RegisteredHierarchies[Index].UnresolvedChildRowsQueryHandle == InvalidQueryHandle)
+				{
+					RegisteredHierarchies[Index].UnresolvedChildRowsQueryHandle = CoreProvider.RegisterQuery(
+						Select()
+						.Where()
+							.All(AccessInterface->GetUnresolvedParentColumnType())
+						.Compile());
+				}
+				
+				FRowHandleArray CollectedRows;
+				
+				CoreProvider.RunQuery(RegisteredHierarchies[Index].UnresolvedChildRowsQueryHandle, CreateDirectQueryCallbackBinding(
+					[&CollectedRows](IDirectQueryContext& Context, const RowHandle*)
+					{
+						CollectedRows.Append(Context.GetRowHandles());
+					}));
+				
+				// Iterate over each row and resolve the hierarchy if the parent is found now
+				for (RowHandle UnresolvedChildRow : CollectedRows.GetRows())
+				{
+					if (const void* UnresolvedParentColumnData = CoreProvider.GetColumnData(UnresolvedChildRow, AccessInterface->GetUnresolvedParentColumnType()))
+					{
+						const FEditorDataHierarchyUnresolvedParent_Template* UnresolvedParentColumn = 
+							static_cast<const FEditorDataHierarchyUnresolvedParent_Template*>(UnresolvedParentColumnData);
+						
+						RowHandle ParentRow = CoreProvider.LookupMappedRow(UnresolvedParentColumn->MappingDomain, UnresolvedParentColumn->ParentId);
+						
+						if (CoreProvider.IsRowAvailable(ParentRow))
+						{
+							AccessInterface->SetParentRow(&CoreProvider, UnresolvedChildRow, ParentRow);
+						}
+					}
+				}
+			}
+		}
+		
+	}
+
+	FTedsHierarchyRegistrar::~FTedsHierarchyRegistrar()
+	{
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			for (int32 HierarchyIndex = 0; HierarchyIndex < RegisteredHierarchies.Num(); ++HierarchyIndex)
+			{
+				Storage->UnregisterQuery(RegisteredHierarchies[HierarchyIndex].UnresolvedChildRowsQueryHandle);
+			}
+		}
+	}
+
 	FHierarchyHandle FTedsHierarchyRegistrar::RegisterHierarchy(ICoreProvider* InProvider, const FHierarchyRegistrationParams& RegistrationParams)
 	{
 		// Create an access interface
@@ -149,9 +207,8 @@ namespace UE::Editor::DataStorage
 
 		FHierarchyHandle HierarchyHandle = CreateHandle(Index);
 		
-		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-		RegisterObservers(*DataStorage, HierarchyHandle);
-		RegisterProcessors(*DataStorage, HierarchyHandle);
+		RegisterObservers(*InProvider, HierarchyHandle);
+		RegisterProcessors(*InProvider, HierarchyHandle);
 		
 		return HierarchyHandle;
 	}

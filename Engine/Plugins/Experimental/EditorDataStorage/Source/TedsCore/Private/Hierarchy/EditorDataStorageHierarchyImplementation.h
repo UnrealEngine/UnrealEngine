@@ -12,6 +12,8 @@ namespace UE::Editor::DataStorage
 	class FTedsHierarchyRegistrar final
 	{
 	public:
+		
+		~FTedsHierarchyRegistrar();
 		/**
 		 * Registers a hierarchy type with TEDS
 		 * This sets up the internal columns and processors to kee the bidirectional relationship in sync
@@ -31,6 +33,11 @@ namespace UE::Editor::DataStorage
 		 */
 		void ListHierarchyNames(TFunctionRef<void(const FName& HierarchyName)> Callback) const;
 		
+		/**
+		 * Try to resolve all child rows with unresolved parent columns
+		 */
+		void ResolveHierarchy(ICoreProvider& CoreProvider, FHierarchyHandle HierarchyHandle);
+		
 	private:
 		void RegisterObservers(ICoreProvider& CoreProvider, const FHierarchyHandle& Handle);
 		void RegisterProcessors(ICoreProvider& CoreProvider, const FHierarchyHandle& Handle);
@@ -44,6 +51,7 @@ namespace UE::Editor::DataStorage
 			const UScriptStruct* UnresolvedParentColumn;
 			const UScriptStruct* ParentChangedColumn;
 			TUniquePtr<FTedsHierarchyAccessInterface> AccessInterface;
+			QueryHandle UnresolvedChildRowsQueryHandle = InvalidQueryHandle;
 		};
 
 		const FRegisteredHierarchy* FindRegisteredHierarchy(const FHierarchyHandle& Handle);

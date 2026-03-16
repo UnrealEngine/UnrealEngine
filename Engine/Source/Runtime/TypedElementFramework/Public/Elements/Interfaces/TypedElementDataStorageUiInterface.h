@@ -426,6 +426,9 @@ namespace UE::Editor::DataStorage
 
 		/** Get the name of the general TEDS UI purpose used to register general purpose widgets for columns */
 		virtual FPurposeID GetGeneralWidgetPurposeID() const = 0;
+		
+		/** Get the hierarchy handle that stores widget purposes relationships */
+		virtual FHierarchyHandle GetWidgetPurposeHierarchyHandle() const = 0;
 	
 		/**
 		 * @section Widget constructors.

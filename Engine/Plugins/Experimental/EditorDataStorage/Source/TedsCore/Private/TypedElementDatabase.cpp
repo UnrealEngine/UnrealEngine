@@ -1227,6 +1227,11 @@ const UScriptStruct* UEditorDataStorage::GetParentChangedColumnType(UE::Editor::
 	return nullptr;
 }
 
+void UEditorDataStorage::ResolveHierarchy(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle)
+{
+	Environment->GetHierarchyRegistrar().ResolveHierarchy(*this, InHierarchyHandle);
+}
+
 void UEditorDataStorage::ListHierarchyNames(TFunctionRef<void(const FName& HierarchyName)> Callback) const
 {
 	Environment->GetHierarchyRegistrar().ListHierarchyNames(Callback);
