@@ -474,6 +474,13 @@ void MarkRadianceProbesUsedByHairStrandsCS(uint3 DispatchThreadId : SV_DispatchT
 #define TILE_CLASSIFICATION_SUPPORT_ALL 2
 #define TILE_CLASSIFICATION_NUM 3
 
+// When using Substrate Adaptive GBuffer, args for primary tiles and overflow tiles need to be cleared (hence x2)
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 1
+#define TILE_CLASSIFICATION_INDIRECT_ARGS_ENTRY_COUNT (TILE_CLASSIFICATION_NUM*2)
+#else
+#define TILE_CLASSIFICATION_INDIRECT_ARGS_ENTRY_COUNT (TILE_CLASSIFICATION_NUM)
+#endif
+
 RWBuffer<uint> RWIntegrateIndirectArgs;
 RWTexture2DArray<float3> RWDiffuseIndirect;
 RWTexture2DArray<UNORM float> RWLightIsMoving;
@@ -527,7 +534,7 @@ void InitScreenProbeTileIndirectArgsCS(
 		WriteDispatchIndirectArgs(RWClearUnusedIntegrateTileIndirectArgs, 0, ClearValue);
 	}	
 
-	if (LinearThreadIndex < TILE_CLASSIFICATION_NUM)
+	if (LinearThreadIndex < TILE_CLASSIFICATION_INDIRECT_ARGS_ENTRY_COUNT)
 	{
 		WriteDispatchIndirectArgs(RWIntegrateIndirectArgs, LinearThreadIndex, ClearValue);
 	}
