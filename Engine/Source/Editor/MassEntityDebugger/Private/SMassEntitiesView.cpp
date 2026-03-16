@@ -172,7 +172,10 @@ void SMassEntitiesView::ClearEntities()
 FReply SMassEntitiesView::RefreshEntityList()
 {
 #if WITH_MASSENTITY_DEBUG
-	if (!DebuggerModel.IsValid() || !DebuggerModel->Environment.IsValid() || !DebuggerModel->Environment->EntityManager.IsValid())
+	if (!DebuggerModel.IsValid()
+		|| !DebuggerModel->Environment.IsValid()
+		|| !DebuggerModel->Environment->EntityManager.IsValid()
+		|| DebuggerModel->IsStale())
 	{
 		TempEntityList.Reset();
 		if (EntitiesList.IsValid())
