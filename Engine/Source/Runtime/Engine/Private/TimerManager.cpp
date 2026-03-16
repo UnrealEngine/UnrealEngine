@@ -9,6 +9,7 @@
 #include "Containers/StringConv.h"
 #include "Engine/GameInstance.h"
 #include "Engine/TimerHandle.h"
+#include "Modules/ModuleManager.h"
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CoreDelegates.h"
@@ -347,10 +348,14 @@ FTimerManager::FTimerManager(UGameInstance* GameInstance)
 	{
 		SetGameInstance(GameInstance);
 	}
+
+	FModuleManager::Get().OnLibraryUnmount().AddRaw(this, &FTimerManager::RemoveExpiredTimers);
 }
 
 FTimerManager::~FTimerManager()
 {
+	FModuleManager::Get().OnLibraryUnmount().RemoveAll(this);
+
 	if (IsRunningDedicatedServer())
 	{
 		FCoreDelegates::OnHandleSystemError.RemoveAll(this);
@@ -1525,6 +1530,33 @@ bool FTimerManager::WillRemoveTimerAssert(FTimerHandle Handle) const
 	}
 
 	return false;
+}
+
+void FTimerManager::RemoveExpiredTimers()
+{
+	TArray<FTimerHandle> HandlesToClear;
+
+	for (const FTimerData& TimerData : Timers)
+	{
+		if (!TimerData.TimerDelegate.IsBound())
+		{
+			HandlesToClear.Add(TimerData.Handle);
+		}
+	}	
+
+	for (FTimerHandle Handle : HandlesToClear)
+	{
+		int32 IndexIndex = ActiveTimerHeap.Find(Handle);
+		if (IndexIndex != INDEX_NONE)
+		{
+			ActiveTimerHeap.HeapRemoveAt(IndexIndex, FTimerHeapOrder(Timers), EAllowShrinking::No);
+		}
+
+		PendingTimerSet.Remove(Handle);
+		PausedTimerSet.Remove(Handle);
+
+		RemoveTimer(Handle);
+	}
 }
 
 FTimerHandle FTimerManager::GenerateHandle(int32 Index)
