@@ -8,6 +8,8 @@
 
 namespace UE::Mass::Private
 {
+	// UE_DEPRECATED 5.8: bEnableMassConcurrentReserveRuntime and Mass.ConcurrentReserve.Enable are deprecated.
+	// Single threaded entity storage is being removed. Concurrent storage will always be used.
 	static bool bEnableMassConcurrentReserveRuntime = true;
 	static int32 ConcurrentReserveMaxEntityCount = 1 << 27;
 	static int32 ConcurrentReserveMaxEntitiesPerPage = 1 << 16;
@@ -18,7 +20,7 @@ namespace UE::Mass::Private
 			{
 				TEXT("Mass.ConcurrentReserve.Enable"),
 				bEnableMassConcurrentReserveRuntime,
-				TEXT("Enable Mass's concurrent reserve feature in runtime"),
+				TEXT("DEPRECATED 5.8: Single threaded entity storage is being removed. This CVar will be ignored in a future release."),
 				ECVF_Default
 			},
 			{
@@ -70,7 +72,9 @@ void UMassEntitySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	else
 #endif // WITH_MASS_CONCURRENT_RESERVE
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		InitializationParams.Emplace<FMassEntityManager_InitParams_SingleThreaded>();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
 	EntityManager->Initialize(InitializationParams);

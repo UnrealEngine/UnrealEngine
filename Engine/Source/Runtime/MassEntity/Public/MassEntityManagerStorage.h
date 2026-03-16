@@ -14,7 +14,9 @@ struct FMassEntityHandle;
  * Initialization parameters to configure MassEntityManager to reserve entities only single threaded
  * Supported in all build configurations
  */
-struct FMassEntityManager_InitParams_SingleThreaded {};
+struct
+	UE_DEPRECATED(5.8, "Single threaded entity storage is being removed. Use FMassEntityManager_InitParams_Concurrent instead.")
+	FMassEntityManager_InitParams_SingleThreaded {};
 
 /**
  * Initialization parameters to configure MassEntityManager to concurrently reserve entities
@@ -41,7 +43,9 @@ struct FMassEntityManager_InitParams_Concurrent
 	uint32 MaxEntitiesPerPage = 1 << 16; // 65536
 };
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS 
 using FMassEntityManagerStorageInitParams = TVariant<FMassEntityManager_InitParams_SingleThreaded, FMassEntityManager_InitParams_Concurrent>;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 namespace UE::Mass
 {
@@ -134,10 +138,14 @@ namespace UE::Mass
 	 * This storage backend should be used when the user of MassEntityManager can guarantee
 	 * that all entity management will be done on a single thread.
 	 */
-	class FSingleThreadedEntityStorage final : public IEntityStorageInterface
+	class
+		UE_DEPRECATED(5.8, "Single threaded entity storage is being removed. Use FConcurrentEntityStorage instead.")
+		FSingleThreadedEntityStorage final : public IEntityStorageInterface
 	{
 	public:
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		void Initialize(const FMassEntityManager_InitParams_SingleThreaded&);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual FMassArchetypeData* GetArchetype(int32 Index) override;
 		virtual const FMassArchetypeData* GetArchetype(int32 Index) const override;
 		virtual TSharedPtr<FMassArchetypeData>& GetArchetypeAsShared(int32 Index) override;

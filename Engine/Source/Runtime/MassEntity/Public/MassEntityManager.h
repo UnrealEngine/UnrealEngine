@@ -62,9 +62,9 @@ namespace UE::Mass
 		|| TIsDerivedFrom<Clean<T>, FConstStructView>::Value;
 } // namespace UE::Mass
 
-// use REQUESTED_MASS_CONCURRENT_RESERVE=0 in your project's Build.cs file to disable concurrent storage
-// NOTE that it will always be enabled in WITH_EDITOR since editor code requires it. 
-// @see WITH_MASS_CONCURRENT_RESERVE
+// UE_DEPRECATED 5.8: REQUESTED_MASS_CONCURRENT_RESERVE and WITH_MASS_CONCURRENT_RESERVE are deprecated.
+// Single threaded entity storage is being removed. Concurrent storage will always be used.
+// Setting REQUESTED_MASS_CONCURRENT_RESERVE=0 is no longer supported and will be ignored in a future release.
 #ifndef REQUESTED_MASS_CONCURRENT_RESERVE
 #define REQUESTED_MASS_CONCURRENT_RESERVE 1
 #endif
@@ -138,6 +138,7 @@ public:
 	UE_API void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
 
 	// Default to use single threaded implementation
+	UE_DEPRECATED(5.8, "Single threaded entity storage is being removed. Use Initialize(FMassEntityManagerStorageInitParams) with FMassEntityManager_InitParams_Concurrent instead.")
 	UE_API void Initialize();
 	UE_API void Initialize(const FMassEntityManagerStorageInitParams& InitializationParams);
 	UE_API void PostInitialize();
@@ -1352,7 +1353,9 @@ private:
 				checkf(false, TEXT("Attempt to use EntityStorageInterface without initialization"));
 				return nullptr;
 			}
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			UE::Mass::IEntityStorageInterface* operator()(FSingleThreadedEntityStorage& Storage) const
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				return &Storage;
 			}
@@ -1375,10 +1378,12 @@ private:
 private:
 
 	friend struct UE::Mass::Private::FEntityStorageInitializer;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	using FEntityStorageContainerType = TVariant<
 		FEmptyVariantState,
 		UE::Mass::FSingleThreadedEntityStorage,
 		UE::Mass::FConcurrentEntityStorage>;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	mutable FEntityStorageContainerType EntityStorage;
 #if WITH_MASSENTITY_DEBUG
 	UE::Mass::FStorageType* DebugEntityStoragePtr = nullptr;

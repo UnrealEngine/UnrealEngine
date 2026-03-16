@@ -31,7 +31,7 @@ namespace UE::Mass
 	//-----------------------------------------------------------------------------
 	// FSingleThreadedEntityStorage
 	//-----------------------------------------------------------------------------
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	void FSingleThreadedEntityStorage::Initialize(const FMassEntityManager_InitParams_SingleThreaded&)
 	{
 		// Index 0 is reserved so we can treat that index as an invalid entity handle
@@ -239,6 +239,8 @@ namespace UE::Mass
 	{
 		return SerialNumber != 0 && CurrentArchetype.IsValid();
 	}
+	
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	//-----------------------------------------------------------------------------
 	// FConcurrentEntityStorage

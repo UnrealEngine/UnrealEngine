@@ -151,7 +151,9 @@ void FMassEntityManager::AddReferencedObjects(FReferenceCollector& Collector)
 void FMassEntityManager::Initialize()
 {
 	FMassEntityManagerStorageInitParams InitializationParams;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	InitializationParams.Emplace<FMassEntityManager_InitParams_SingleThreaded>();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Initialize(InitializationParams);
 }
 
@@ -159,11 +161,14 @@ namespace UE::Mass::Private
 {
 	struct FEntityStorageInitializer
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		void operator()(const FMassEntityManager_InitParams_SingleThreaded& Params)
+
 		{
 			EntityStorage->Emplace<UE::Mass::FSingleThreadedEntityStorage>();
 			EntityStorage->Get<FSingleThreadedEntityStorage>().Initialize(Params);
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		void operator()(const FMassEntityManager_InitParams_Concurrent& Params)
 		{
 #if WITH_MASS_CONCURRENT_RESERVE
