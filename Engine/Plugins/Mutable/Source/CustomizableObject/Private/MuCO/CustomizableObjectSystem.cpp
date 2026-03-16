@@ -354,7 +354,7 @@ void OutOfDateWarning_Async(const TSharedRef<FOutOfDateWarningContext>& Context)
 			
 				if (!GEngine->OnScreenDebugMessageExists(Key))
 				{
-					UE_LOG(LogMutable, Display, TEXT("Customizable Object [%s] compilation out of date. Changes since last compilation:"), *Object->GetName());
+					UE_LOGF(LogMutable, Display, "Customizable Object [%ls] compilation out of date. Changes since last compilation:", *Object->GetName());
 					PrintParticipatingPackagesDiff(OutOfDatePackages, AddedPackages, RemovedPackages, bVersionDiff);
 				}
 			
@@ -545,7 +545,7 @@ UCustomizableObjectSystem* UCustomizableObjectSystem::GetInstance()
 {
 	if (!UCustomizableObjectSystemPrivate::SSystem)
 	{
-		UE_LOG(LogMutable, Log, TEXT("Creating Mutable Customizable Object System."));
+		UE_LOGF(LogMutable, Log, "Creating Mutable Customizable Object System.");
 
 		check(IsInGameThread());
 
@@ -1170,7 +1170,7 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 
 	if (ParentsWithOverrideMaterialsUpdatedCount > 0)
 	{
-		UE_LOG(LogMutable, Verbose, TEXT("A total of %u Skeletal Mesh Components got their override materials updated."), ParentsWithOverrideMaterialsUpdatedCount);
+		UE_LOGF(LogMutable, Verbose, "A total of %u Skeletal Mesh Components got their override materials updated.", ParentsWithOverrideMaterialsUpdatedCount);
 	}
 }
 
@@ -1191,7 +1191,7 @@ void UCustomizableObjectSystemPrivate::EnqueueUpdateSkeletalMesh(const TSharedRe
 
 	const FName ObjectName = Object ? Object->GetFName() : NAME_None;
 	const FName InstanceName = Instance ? Instance->GetFName() : NAME_None;
-	UE_LOG(LogMutable, Verbose, TEXT("Enqueue Update Skeletal Mesh Async. CustomizableObject=%s Instance=%s, Frame=%d"), *ObjectName.ToString(), *InstanceName.ToString(), GFrameNumber);
+	UE_LOGF(LogMutable, Verbose, "Enqueue Update Skeletal Mesh Async. CustomizableObject=%ls Instance=%ls, Frame=%d", *ObjectName.ToString(), *InstanceName.ToString(), GFrameNumber);
 	
 	if (!Context->IsContextValid()) 
 	{
@@ -1297,7 +1297,7 @@ void UCustomizableObjectSystemPrivate::EnqueueUpdateSkeletalMesh(const TSharedRe
 		String += FString::Printf(TEXT("=== DESCRIPTOR ===\n%s"), *Instance->GetPrivate()->GetDescriptor().ToString());
 		String += "================================";
 
-		UE_LOG(LogMutable, Log, TEXT("%s"), *String);
+		UE_LOGF(LogMutable, Log, "%ls", *String);
 	}
 
 	Context->StartQueueTime = FPlatformTime::Seconds();
@@ -1389,7 +1389,7 @@ bool UCustomizableObjectSystem::LockObject(UCustomizableObject* InObject)
 		if (Private->CurrentInstanceBeingUpdated &&
 			Private->CurrentInstanceBeingUpdated->GetCustomizableObject() == InObject)
 		{
-			UE_LOG(LogMutable, Warning, TEXT("---- failed to lock object %s"), *InObject->GetName());
+			UE_LOGF(LogMutable, Warning, "---- failed to lock object %ls", *InObject->GetName());
 
 			return false;
 		}
@@ -1403,7 +1403,7 @@ bool UCustomizableObjectSystem::LockObject(UCustomizableObject* InObject)
 		// the compile button but the compilation quits anyway because there are pending operations
 		if (CheckIfDiskOrMipUpdateOperationsPending(*InObject))
 		{
-			UE_LOG(LogMutable, Warning, TEXT("%s"), *Message);
+			UE_LOGF(LogMutable, Warning, "%ls", *Message);
 
 			return false;
 		}
@@ -1420,7 +1420,7 @@ bool UCustomizableObjectSystem::LockObject(UCustomizableObject* InObject)
 		// But some could have started between the first CheckIfDiskOrMipUpdateOperationsPending and the lock a few lines back, so check again
 		if (CheckIfDiskOrMipUpdateOperationsPending(*InObject))
 		{
-			UE_LOG(LogMutable, Warning, TEXT("%s"), *Message);
+			UE_LOGF(LogMutable, Warning, "%ls", *Message);
 
 			// Unlock and return because the pending operations cannot be easily stopped now, the compilation hasn't started and the CO
 			// hasn't changed state yet. It's simpler to quit the compilation, unlock and let the user try to compile again
@@ -1449,7 +1449,7 @@ bool UCustomizableObjectSystem::LockObject(UCustomizableObject* InObject)
 	else
 	{
 		FString ObjectName = InObject ? InObject->GetName() : FString("null");
-		UE_LOG(LogMutable, Warning, TEXT("Failed to lock the object [%s] because it was null or the system was null or partially destroyed."), *ObjectName);
+		UE_LOGF(LogMutable, Warning, "Failed to lock the object [%ls] because it was null or the system was null or partially destroyed.", *ObjectName);
 
 		return false;
 	}
@@ -2133,7 +2133,7 @@ namespace impl
 					TStrongObjectPtr<const UTexture> CachedTexture = CachedWeakTexture.TryPin(bWasPinSuccessful);
 					if (CachedTexture.IsValid())
 					{
-						UE_LOG(LogMutable, VeryVerbose, TEXT("Texture resource with id [%s] is cached."), *Image->ImageID.ToString());
+						UE_LOGF(LogMutable, VeryVerbose, "Texture resource with id [%ls] is cached.", *Image->ImageID.ToString());
 						OperationData->Objects.Add(CachedTexture);
 						continue;
 					}
@@ -2176,7 +2176,7 @@ namespace impl
 					if (bSizeMissmatch)
 					{
 						// Generate a correctly-sized but empty image instead, to avoid crashes.
-						UE_LOG(LogMutable, Warning, TEXT("Mutable generated a wrongly-sized image %s."), *Image->ImageID.ToString());
+						UE_LOGF(LogMutable, Warning, "Mutable generated a wrongly-sized image %ls.", *Image->ImageID.ToString());
 						Image->Image = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>(MipSizeX, MipSizeY, FullLODCount - MipsToSkip, Image->Image->GetFormat(), UE::Mutable::Private::EInitializationType::Black);
 					}
 
@@ -2192,7 +2192,7 @@ namespace impl
 					{
 						MUTABLE_CPUPROFILER_SCOPE(GetImage_MipFix);
 
-						UE_LOG(LogMutable, Warning, TEXT("Mutable generated an incomplete mip chain for image %s."), *Image->ImageID.ToString());
+						UE_LOGF(LogMutable, Warning, "Mutable generated an incomplete mip chain for image %ls.", *Image->ImageID.ToString());
 
 						// Force the right number of mips. The missing data will be black.
 						const UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> NewImage = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>(Image->Image->GetSizeX(), Image->Image->GetSizeY(), FullMipCount, Image->Image->GetFormat(), UE::Mutable::Private::EInitializationType::Black);
@@ -2380,7 +2380,7 @@ namespace impl
 
 					if (ComponentNames.Contains(ComponentName)) // Components with the same name. Abort.
 					{
-						UE_LOG(LogMutable, Error, TEXT("Update error. Trying to generate multiple components with the same name: %s"),
+						UE_LOGF(LogMutable, Error, "Update error. Trying to generate multiple components with the same name: %ls",
 							*ComponentName.ToString());
 						
 						OperationData->UpdateResult = EUpdateResult::Error;
@@ -3362,7 +3362,7 @@ void UCustomizableObjectSystem::AddUncompiledCOWarning(const UCustomizableObject
 #endif
 
 	// Also log an error so if this happens as part of a bug report we'll have this info.
-	UE_LOG(LogMutable, Error, TEXT("%s"), *ErrorString);
+	UE_LOGF(LogMutable, Error, "%ls", *ErrorString);
 }
 
 
@@ -3389,7 +3389,7 @@ bool UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd()
 void UCustomizableObjectSystem::SetWorkingMemory(int32 KBytes)
 {
 	CVarWorkingMemoryKB->Set( KBytes );
-	UE_LOG(LogMutable, Log, TEXT("Working Memory set to %i kilobytes."), KBytes);
+	UE_LOGF(LogMutable, Log, "Working Memory set to %i kilobytes.", KBytes);
 }
 
 

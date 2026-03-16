@@ -291,7 +291,7 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 
 	FScopeLock Lock(&CriticalSection);
 	
-	UE_LOG(LogMutable, VeryVerbose, TEXT("Streaming: reading data %08llu."), Key);
+	UE_LOGF(LogMutable, VeryVerbose, "Streaming: reading data %08llu.", Key);
 
 	// Find the object we are streaming for
 	FObjectData* ObjectData = Objects.FindByPredicate(
@@ -312,7 +312,7 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 	const TSharedPtr<FModelStreamableBulkData> PinnedModelStreamableBulkData = ObjectData->ModelStreamableBulkData.Pin();	
 	if (!PinnedModelStreamableBulkData)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Streamable Bulk Data not available!"));
+		UE_LOGF(LogMutable, Error, "Streamable Bulk Data not available!");
 		if (CompletionCallback)
 		{
 			(*CompletionCallback)(false);
@@ -324,7 +324,7 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 	if (!Block)
 	{
 		// File Handle not found! This shouldn't really happen.
-		UE_LOG(LogMutable, Error, TEXT("Streaming Block not found!"));
+		UE_LOGF(LogMutable, Error, "Streaming Block not found!");
 		check(false);
 
 		if (CompletionCallback)
@@ -441,7 +441,7 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 			
 			if (!FileHandle)
 			{
-				UE_LOG(LogMutable, Error, TEXT("Failed to create AsyncReadFileHandle. File Path [%s]."), *FilePath);
+				UE_LOGF(LogMutable, Error, "Failed to create AsyncReadFileHandle. File Path [%ls].", *FilePath);
 				check(false);
 				return -1;
 			}
@@ -494,7 +494,7 @@ bool FUnrealMutableModelBulkReader::IsReadCompleted(UE::Mutable::Private::FModel
 		}
 	}
 
-	UE_LOG(LogMutable, Error, TEXT("Operation not found in IsReadCompleted."));
+	UE_LOGF(LogMutable, Error, "Operation not found in IsReadCompleted.");
 	check(false);
 	return true;
 }
@@ -537,7 +537,7 @@ bool FUnrealMutableModelBulkReader::EndRead(UE::Mutable::Private::FModelReader::
 #endif
 			if (!bCompleted)
 			{
-				UE_LOG(LogMutable, Error, TEXT("Operation failed to complete in EndRead."));
+				UE_LOGF(LogMutable, Error, "Operation failed to complete in EndRead.");
 				check(false);
 			}
 
@@ -551,7 +551,7 @@ bool FUnrealMutableModelBulkReader::EndRead(UE::Mutable::Private::FModelReader::
 
 	if (!bFound)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Operation not found in EndRead."));
+		UE_LOGF(LogMutable, Error, "Operation not found in EndRead.");
 		check(false);
 	}
 

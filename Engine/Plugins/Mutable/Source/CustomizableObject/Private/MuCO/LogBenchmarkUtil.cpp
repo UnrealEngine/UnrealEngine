@@ -36,7 +36,7 @@ namespace LogBenchmarkUtil
 	void Write(FArchive& Archive, const FString& Text )
 	{
 		const FString LogUID = TEXT("MUTABLE_BENCHMARK");
-		UE_LOG(LogMutable, Display, TEXT("%s : %s"),*LogUID, *Text);
+		UE_LOGF(LogMutable, Display, "%ls : %ls",*LogUID, *Text);
 		
 		const FString ComposedString =  FString::Printf(TEXT("%s\n"),*Text);
 		const FStringView StringView = ComposedString;

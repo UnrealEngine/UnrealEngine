@@ -310,7 +310,7 @@ void FCustomizableObjectInstanceDescriptor::SaveDescriptor(FArchive& Ar, bool bU
 			
 		case EMutableParameterType::None:
 		{
-			UE_LOG(LogMutable, Warning, TEXT("Found unknown parameter [%s] when saving a Customizable Object Instance Descriptor"), *Name);
+			UE_LOGF(LogMutable, Warning, "Found unknown parameter [%ls] when saving a Customizable Object Instance Descriptor", *Name);
 			break;
 		}
  
@@ -565,7 +565,7 @@ void FCustomizableObjectInstanceDescriptor::LoadDescriptor(FArchive& Ar)
 			
 		case EMutableParameterType::None:
 		{
-			UE_LOG(LogMutable, Warning, TEXT("Found unknown parameter [%s] when loading a Customizable Object Instance Descriptor"), *Name);
+			UE_LOGF(LogMutable, Warning, "Found unknown parameter [%ls] when loading a Customizable Object Instance Descriptor", *Name);
 			break;
 		}
  
@@ -976,7 +976,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 	
 	if (!CustomizableObject->GetPrivate()->GetModel())
 	{
-		UE_LOG(LogMutable, Warning, TEXT("[ReloadParametersFromObject] No model in object [%s], generated empty parameters for [%s] "), *CustomizableObject->GetName(), *CustomizableObject->GetName());
+		UE_LOGF(LogMutable, Warning, "[ReloadParametersFromObject] No model in object [%ls], generated empty parameters for [%ls] ", *CustomizableObject->GetName(), *CustomizableObject->GetName());
 		return;
 	}
 
@@ -984,7 +984,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 	
 	if(!CustomizableObject->GetPrivate()->GetModelResources())
 	{
-		UE_LOG(LogMutable, Warning, TEXT("[ReloadParametersFromObject] No model resources in object [%s], generated empty parameters for [%s] "), *CustomizableObject->GetName(), *CustomizableObject->GetName());
+		UE_LOGF(LogMutable, Warning, "[ReloadParametersFromObject] No model resources in object [%ls], generated empty parameters for [%ls] ", *CustomizableObject->GetName(), *CustomizableObject->GetName());
 		return;
 	}
 	
@@ -1661,7 +1661,7 @@ void FCustomizableObjectInstanceDescriptor::SetIntParameterSelectedOption(const 
 			CustomizableObject->GetPrivate()->FindIntParameterValue(ParameterIndexInObject, SelectedOption),
 			*GetAvailableOptionsString(*CustomizableObject, ParameterIndexInObject)
 		);
-		UE_LOG(LogMutable, Error, TEXT("%s"), *Message);
+		UE_LOGF(LogMutable, Error, "%ls", *Message);
 #endif
 		return;
 	}
@@ -2077,7 +2077,7 @@ void FCustomizableObjectInstanceDescriptor::SetExternalTypeParameterSelectedOpti
 	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
 	if (!ExternalTypeValue.GetScriptStruct()->IsChildOf(ModelResources.ExternalTypeParameterDefaultValues[ExternalTypeParamName].GetScriptStruct()))
 	{
-		UE_LOG(LogMutable, Error, TEXT("External Parameter %s incorrect type."), *ExternalTypeParamName);
+		UE_LOGF(LogMutable, Error, "External Parameter %ls incorrect type.", *ExternalTypeParamName);
 		return;
 	}
 	
@@ -2264,7 +2264,7 @@ void FCustomizableObjectInstanceDescriptor::SetProjectorParameterSelectedOption(
 	FCustomizableObjectProjectorParameterValue& ProjectorParameter = ProjectorParameters[ParameterIndexInInstance];
 	if (ProjectorValue.ProjectionType != ProjectorParameter.Value.ProjectionType)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Changing the Projection type is not allowed once the CO has been compiled. In order to change it update the CO Projector Parameter settings and recompile the CO."));
+		UE_LOGF(LogMutable, Warning, "Changing the Projection type is not allowed once the CO has been compiled. In order to change it update the CO Projector Parameter settings and recompile the CO.");
 	}
  
 	// New Value
@@ -2740,7 +2740,7 @@ void FCustomizableObjectInstanceDescriptor::SetCurrentState(const FString& State
 	}
 	else
 	{
-		UE_LOG(LogMutable, Error, TEXT("%hs: Unknown %s state."), __FUNCTION__, *StateName);
+		UE_LOGF(LogMutable, Error, "%hs: Unknown %ls state.", __FUNCTION__, *StateName);
 	}
 }
  

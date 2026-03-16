@@ -184,7 +184,7 @@ void UCustomizableObject::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		}
 		else
 		{
-			UE_LOG(LogMutable, Warning, TEXT("Cook: Customizable Object [%s] is missing [%s] platform data."), *GetName(),
+			UE_LOGF(LogMutable, Warning, "Cook: Customizable Object [%ls] is missing [%ls] platform data.", *GetName(),
 				*ObjectSaveContext.GetTargetPlatform()->PlatformName());
 			
 			// Clear model resources
@@ -275,7 +275,7 @@ void UCustomizableObject::PostLoad()
 			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("OldCustomizableObject", "Old Customizable Objects found. Please resave them to avoid future incompatibilities. See output log for more information."));
 		}
 
-		UE_LOG(LogMutable, Warning, TEXT("Unsupported old Customizable Object. Please resave it: %s"), *GetPackage()->GetPathName());
+		UE_LOGF(LogMutable, Warning, "Unsupported old Customizable Object. Please resave it: %ls", *GetPackage()->GetPathName());
 	}
 	
 #if WITH_EDITOR
@@ -385,7 +385,7 @@ void UCustomizableObject::Serialize(FArchive& Ar_Asset)
 	{
 		if (Ar_Asset.IsSaving())
 		{
-			UE_LOG(LogMutable, Verbose, TEXT("Serializing cooked data for Customizable Object [%s]."), *GetName());
+			UE_LOGF(LogMutable, Verbose, "Serializing cooked data for Customizable Object [%ls].", *GetName());
 			GetPrivate()->SaveEmbeddedData(Ar_Asset);
 		}
 	}
@@ -595,7 +595,7 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDisk()
 			{
 				if (OutOfDatePackages.Num())
 				{
-					UE_LOG(LogMutable, Display, TEXT("Invalidating compiled data due to changes in %s."), *OutOfDatePackages[0].ToString());
+					UE_LOGF(LogMutable, Display, "Invalidating compiled data due to changes in %ls.", *OutOfDatePackages[0].ToString());
 				}
 
 				PrintParticipatingPackagesDiff(OutOfDatePackages, AddedPackages, RemovedPackages, bReleaseVersion);
@@ -768,7 +768,7 @@ FString UCustomizableObject::GetDesc()
 
 void UCustomizableObjectPrivate::SaveEmbeddedData(FArchive& Ar)
 {
-	UE_LOG(LogMutable, Verbose, TEXT("Saving embedded data for Customizable Object [%s] now at position %d."), *GetName(), int(Ar.Tell()));
+	UE_LOGF(LogMutable, Verbose, "Saving embedded data for Customizable Object [%ls] now at position %d.", *GetName(), int(Ar.Tell()));
 
 	TSharedPtr<UE::Mutable::Private::FModel> Model = GetModel();
 
@@ -785,7 +785,7 @@ void UCustomizableObjectPrivate::SaveEmbeddedData(FArchive& Ar)
 		UE::Mutable::Private::FOutputArchive Arch(&Stream);
 		UE::Mutable::Private::FModel::Serialise(Model.Get(), Arch);
 
-		UE_LOG(LogMutable, Verbose, TEXT("Saved embedded data for Customizable Object [%s] now at position %d."), *GetName(), int(Ar.Tell()));
+		UE_LOGF(LogMutable, Verbose, "Saved embedded data for Customizable Object [%ls] now at position %d.", *GetName(), int(Ar.Tell()));
 	}
 }
 
@@ -998,7 +998,7 @@ UCustomizableObjectInstance* UCustomizableObject::CreateInstance()
 	PreviewInstance->SetObject(this);
 	PreviewInstance->GetPrivate()->bShowOnlyRuntimeParameters = false;
 
-	UE_LOG(LogMutable, Verbose, TEXT("Created Customizable Object Instance."));
+	UE_LOGF(LogMutable, Verbose, "Created Customizable Object Instance.");
 
 	return PreviewInstance;
 }
@@ -1106,12 +1106,12 @@ const FString& UCustomizableObjectPrivate::GetIntParameterAvailableOption(int32 
 		}
 		else
 		{
-			UE_LOG(LogMutable, Warning, TEXT("Index [%d] out of IntParameterNumOptions bounds at GetIntParameterAvailableOption at CO %s."), K, *GetName());
+			UE_LOGF(LogMutable, Warning, "Index [%d] out of IntParameterNumOptions bounds at GetIntParameterAvailableOption at CO %ls.", K, *GetName());
 		}
 	}
 	else
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Index [%d] out of ParameterProperties bounds at GetIntParameterAvailableOption at CO %s."), ParamIndex, *GetName());
+		UE_LOGF(LogMutable, Warning, "Index [%d] out of ParameterProperties bounds at GetIntParameterAvailableOption at CO %ls.", ParamIndex, *GetName());
 	}
 
 	return s_EmptyString;
@@ -1126,7 +1126,7 @@ int32 UCustomizableObjectPrivate::GetEnumParameterNumValues(int32 ParamIndex) co
 	}
 	else
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Index [%d] out of ParameterProperties bounds at GetIntParameterNumOptions at CO %s."), ParamIndex, *GetName());
+		UE_LOGF(LogMutable, Warning, "Index [%d] out of ParameterProperties bounds at GetIntParameterNumOptions at CO %ls.", ParamIndex, *GetName());
 	}
 
 	return 0;
@@ -1149,7 +1149,7 @@ FString UCustomizableObjectPrivate::FindIntParameterValueName(int32 ParamIndex, 
 	}
 	else
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Index [%d] out of ParameterProperties bounds at FindIntParameterValueName at CO %s."), ParamIndex, *GetName());
+		UE_LOGF(LogMutable, Warning, "Index [%d] out of ParameterProperties bounds at FindIntParameterValueName at CO %ls.", ParamIndex, *GetName());
 	}
 
 	return FString();
@@ -1201,7 +1201,7 @@ EMutableParameterType UCustomizableObjectPrivate::GetParameterType(int32 ParamIn
 	}
 	else
 	{
-		UE_LOG(LogMutable, Error, TEXT("Index [%d] out of ParameterProperties bounds at GetParameterType."), ParamIndex);
+		UE_LOGF(LogMutable, Error, "Index [%d] out of ParameterProperties bounds at GetParameterType.", ParamIndex);
 	}
 
 	return EMutableParameterType::None;
@@ -1216,7 +1216,7 @@ EMutableParameterType UCustomizableObject::GetParameterTypeByName(const FString&
 		return GetPrivate()->ParameterProperties[Index].Type;
 	}
 
-	UE_LOG(LogMutable, Warning, TEXT("Name '%s' does not exist in ParameterProperties lookup table at GetParameterTypeByName at CO %s."), *Name, *GetName());
+	UE_LOGF(LogMutable, Warning, "Name '%ls' does not exist in ParameterProperties lookup table at GetParameterTypeByName at CO %ls.", *Name, *GetName());
 
 	for (int32 ParamIndex = 0; ParamIndex < GetPrivate()->ParameterProperties.Num(); ++ParamIndex)
 	{
@@ -1226,7 +1226,7 @@ EMutableParameterType UCustomizableObject::GetParameterTypeByName(const FString&
 		}
 	}
 
-	UE_LOG(LogMutable, Warning, TEXT("Name '%s' does not exist in ParameterProperties at GetParameterTypeByName at CO %s."), *Name, *GetName());
+	UE_LOGF(LogMutable, Warning, "Name '%ls' does not exist in ParameterProperties at GetParameterTypeByName at CO %ls.", *Name, *GetName());
 
 	return EMutableParameterType::None;
 }
@@ -1240,7 +1240,7 @@ const FString& UCustomizableObject::GetParameterName(int32 ParamIndex) const
 	}
 	else
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Index [%d] out of ParameterProperties bounds at GetParameterName at CO %s."), ParamIndex, *GetName());
+		UE_LOGF(LogMutable, Warning, "Index [%d] out of ParameterProperties bounds at GetParameterName at CO %ls.", ParamIndex, *GetName());
 	}
 
 	return s_EmptyString;
@@ -1560,7 +1560,7 @@ float UCustomizableObject::GetFloatParameterDefaultValue(const FString& InParame
 	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent float parameter [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
+		UE_LOGF(LogMutable, Error, "Tried to access the default value of the nonexistent float parameter [%ls] in the CustomizableObject [%ls].", *InParameterName, *GetName());
 		return FCustomizableObjectFloatParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 
@@ -1580,7 +1580,7 @@ int32 UCustomizableObject::GetEnumParameterDefaultValue(const FString& InParamet
 	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent integer parameter [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
+		UE_LOGF(LogMutable, Error, "Tried to access the default value of the nonexistent integer parameter [%ls] in the CustomizableObject [%ls].", *InParameterName, *GetName());
 		return FCustomizableObjectIntParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 
@@ -1600,7 +1600,7 @@ bool UCustomizableObject::GetBoolParameterDefaultValue(const FString& InParamete
 	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent boolean parameter [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
+		UE_LOGF(LogMutable, Error, "Tried to access the default value of the nonexistent boolean parameter [%ls] in the CustomizableObject [%ls].", *InParameterName, *GetName());
 		return FCustomizableObjectBoolParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 
@@ -1626,7 +1626,7 @@ FVector4f UCustomizableObject::GetVectorParameterDefaultValue(const FString& Par
 	const int32 ParameterIndex = GetPrivate()->FindParameter(ParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent color parameter [%s] in the CustomizableObject [%s]."), *ParameterName, *GetName());
+		UE_LOGF(LogMutable, Error, "Tried to access the default value of the nonexistent color parameter [%ls] in the CustomizableObject [%ls].", *ParameterName, *GetName());
 		return FCustomizableObjectVectorParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 
@@ -1649,7 +1649,7 @@ FTransform UCustomizableObject::GetTransformParameterDefaultValue(const FString&
 	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent color parameter [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
+		UE_LOGF(LogMutable, Error, "Tried to access the default value of the nonexistent color parameter [%ls] in the CustomizableObject [%ls].", *InParameterName, *GetName());
 		return FCustomizableObjectTransformParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 
@@ -1671,7 +1671,7 @@ FCustomizableObjectProjector UCustomizableObject::GetProjectorParameterDefaultVa
 	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent projector [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
+		UE_LOGF(LogMutable, Error, "Tried to access the default value of the nonexistent projector [%ls] in the CustomizableObject [%ls].", *InParameterName, *GetName());
 		return FCustomizableObjectProjectorParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 
@@ -1738,7 +1738,7 @@ bool UCustomizableObject::IsParameterMultidimensional(const FString& InParameter
 	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent parameter [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
+		UE_LOGF(LogMutable, Error, "Tried to access the default value of the nonexistent parameter [%ls] in the CustomizableObject [%ls].", *InParameterName, *GetName());
 		return false;
 	}
 
@@ -2522,7 +2522,7 @@ namespace UE::Mutable::Private
 						[Category](const FFileCategoryOverride& C) { return C.Id == Category.Id; });
 					if (ensure(CategoryOverride))
 					{
-						UE_LOG(LogMutable, Display, TEXT("Id [%s] - NumFiles [%d] -> [%d]."), *ObjectId.ToString(), Category.NumFiles, CategoryOverride->NumFiles);
+						UE_LOGF(LogMutable, Display, "Id [%ls] - NumFiles [%d] -> [%d].", *ObjectId.ToString(), Category.NumFiles, CategoryOverride->NumFiles);
 						Category.NumFiles = CategoryOverride->NumFiles;
 					}
 				}
@@ -2535,7 +2535,7 @@ namespace UE::Mutable::Private
 		{
 			for (auto& CategoryOverride : FileCategoryOverrides)
 			{
-				UE_LOG(LogMutable, Display, TEXT("Id [%s] - Storing Override NumFiles [%d]."), *ObjectId.ToString(), CategoryOverride.NumFiles);
+				UE_LOGF(LogMutable, Display, "Id [%ls] - Storing Override NumFiles [%d].", *ObjectId.ToString(), CategoryOverride.NumFiles);
 			}
 
 			// Upload FileCategory Overrides to DDC.
@@ -2803,7 +2803,7 @@ namespace UE::Mutable::Private
 				break;
 			}
 			default:
-				UE_LOG(LogMutable, Error, TEXT("Unknown DataType found while fixing streaming block files ids."));
+				UE_LOGF(LogMutable, Error, "Unknown DataType found while fixing streaming block files ids.");
 				unimplemented();
 				break;
 			}
@@ -3048,7 +3048,7 @@ private:
 void UCustomizableObjectPrivate::LogMemory()
 {
 	// Log in-memory data for the compiled CustomizableObject
-	UE_LOG(LogMutable, Log, TEXT("CustomizableObject [%s] memory report:"), *GetPublic()->GetName());
+	UE_LOGF(LogMutable, Log, "CustomizableObject [%ls] memory report:", *GetPublic()->GetName());
 	const UE::Mutable::Private::FModel* MuModel = GetModel().Get();
 	if (MuModel)
 	{
@@ -3158,28 +3158,28 @@ void UCustomizableObjectPrivate::LogMemory()
 			ModeleResData += Arch.TotalSize();
 		}
 
-		UE_LOG(LogMutable, Log, TEXT("Total                : %8d"), ModelTotal+StreamableData+ModeleResData);
-		UE_LOG(LogMutable, Log, TEXT("  Streamable         : %8d"), StreamableData);
-		UE_LOG(LogMutable, Log, TEXT("  ModelResources     : %8d"), ModeleResData);
-		UE_LOG(LogMutable, Log, TEXT("  Model              : %8d"), ModelTotal);
-		UE_LOG(LogMutable, Log, TEXT("    ByteCode         : %8d"), ByteCode);
-		UE_LOG(LogMutable, Log, TEXT("    Roms             : %8d"), Roms);
-		UE_LOG(LogMutable, Log, TEXT("    Strings          : %8d"), StringsTotal);
-		UE_LOG(LogMutable, Log, TEXT("    Names			   : %8d"), ConstantNames);
-		UE_LOG(LogMutable, Log, TEXT("    Images           : %8d"), ImageTotal);
-		UE_LOG(LogMutable, Log, TEXT("      Buffer         : %8d"), ConstantImages);
-		UE_LOG(LogMutable, Log, TEXT("      LODIndices     : %8d"), ConstantImageLODIndices);
-		UE_LOG(LogMutable, Log, TEXT("      PermanentBuf   : %8d"), ConstantImageLODPermanent);
-		UE_LOG(LogMutable, Log, TEXT("      Permanent      : %8d"), PermanentImages);
-		UE_LOG(LogMutable, Log, TEXT("    Meshes           : %8d"), MeshesTotal);
-		UE_LOG(LogMutable, Log, TEXT("      Buffer         : %8d"), ConstantMeshes);
-		UE_LOG(LogMutable, Log, TEXT("      ContentIndices : %8d"), ConstantMeshContentIndices);
-		UE_LOG(LogMutable, Log, TEXT("      PermanentBuf   : %8d"), ConstantMeshesPermanent);
-		UE_LOG(LogMutable, Log, TEXT("      Permanent      : %8d"), PermanentMeshes);
-		UE_LOG(LogMutable, Log, TEXT("    Skeletons        : %8d"), SkeletonsTotal);
-		UE_LOG(LogMutable, Log, TEXT("    Sockets	       : %8d"), SocketsTotal);
-		UE_LOG(LogMutable, Log, TEXT("    PhysicBodies     : %8d"), PhysicsTotal);
-		UE_LOG(LogMutable, Log, TEXT("    Parameters       : %8d"), ParametersTotal);
+		UE_LOGF(LogMutable, Log, "Total                : %8d", ModelTotal+StreamableData+ModeleResData);
+		UE_LOGF(LogMutable, Log, "  Streamable         : %8d", StreamableData);
+		UE_LOGF(LogMutable, Log, "  ModelResources     : %8d", ModeleResData);
+		UE_LOGF(LogMutable, Log, "  Model              : %8d", ModelTotal);
+		UE_LOGF(LogMutable, Log, "    ByteCode         : %8d", ByteCode);
+		UE_LOGF(LogMutable, Log, "    Roms             : %8d", Roms);
+		UE_LOGF(LogMutable, Log, "    Strings          : %8d", StringsTotal);
+		UE_LOGF(LogMutable, Log, "    Names			   : %8d", ConstantNames);
+		UE_LOGF(LogMutable, Log, "    Images           : %8d", ImageTotal);
+		UE_LOGF(LogMutable, Log, "      Buffer         : %8d", ConstantImages);
+		UE_LOGF(LogMutable, Log, "      LODIndices     : %8d", ConstantImageLODIndices);
+		UE_LOGF(LogMutable, Log, "      PermanentBuf   : %8d", ConstantImageLODPermanent);
+		UE_LOGF(LogMutable, Log, "      Permanent      : %8d", PermanentImages);
+		UE_LOGF(LogMutable, Log, "    Meshes           : %8d", MeshesTotal);
+		UE_LOGF(LogMutable, Log, "      Buffer         : %8d", ConstantMeshes);
+		UE_LOGF(LogMutable, Log, "      ContentIndices : %8d", ConstantMeshContentIndices);
+		UE_LOGF(LogMutable, Log, "      PermanentBuf   : %8d", ConstantMeshesPermanent);
+		UE_LOGF(LogMutable, Log, "      Permanent      : %8d", PermanentMeshes);
+		UE_LOGF(LogMutable, Log, "    Skeletons        : %8d", SkeletonsTotal);
+		UE_LOGF(LogMutable, Log, "    Sockets	       : %8d", SocketsTotal);
+		UE_LOGF(LogMutable, Log, "    PhysicBodies     : %8d", PhysicsTotal);
+		UE_LOGF(LogMutable, Log, "    Parameters       : %8d", ParametersTotal);
 	}
 
 }

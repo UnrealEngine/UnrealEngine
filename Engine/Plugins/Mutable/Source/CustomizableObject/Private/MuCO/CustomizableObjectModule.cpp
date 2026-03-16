@@ -226,7 +226,7 @@ void FCustomizableObjectModule::RegisterExternalOperation(const UScriptStruct* O
 
 	if (!Operation->IsChildOf(UE::Mutable::FExternalOperation::StaticStruct()))
 	{
-		UE_LOG(LogMutable, Error, TEXT("Unable to register operation. Operation that does not inherit from FMutableOperation: %s"), *Operation->GetName());
+		UE_LOGF(LogMutable, Error, "Unable to register operation. Operation that does not inherit from FMutableOperation: %ls", *Operation->GetName());
 		return;
 	}
 
@@ -433,37 +433,37 @@ void PrintParticipatingPackagesDiff(const TArray<FName>& OutOfDatePackages, cons
 
 	if (bReleaseVersion)
 	{
-		UE_LOG(LogMutable, Display, TEXT("Release Version changed."));
+		UE_LOGF(LogMutable, Display, "Release Version changed.");
 	}
 	
 	if (OutOfDatePackages.Num())
 	{
-		UE_LOG(LogMutable, Display, TEXT("Packages out of date (%i):"), OutOfDatePackages.Num());
+		UE_LOGF(LogMutable, Display, "Packages out of date (%i):", OutOfDatePackages.Num());
 	}
 				
 	for (int32 Index = 0; Index < FMath::Min(MaxLogLines, OutOfDatePackages.Num()); ++Index)
 	{
-		UE_LOG(LogMutable, Display, TEXT("%s"), *OutOfDatePackages[Index].ToString());
+		UE_LOGF(LogMutable, Display, "%ls", *OutOfDatePackages[Index].ToString());
 	}
 
 	if (AddedPackages.Num())
 	{
-		UE_LOG(LogMutable, Display, TEXT("Added packages (%i):"), AddedPackages.Num());
+		UE_LOGF(LogMutable, Display, "Added packages (%i):", AddedPackages.Num());
 	}
 				
 	for (int32 Index = 0; Index < FMath::Min(MaxLogLines, AddedPackages.Num()); ++Index)
 	{
-		UE_LOG(LogMutable, Display, TEXT("%s"), *AddedPackages[Index].ToString());
+		UE_LOGF(LogMutable, Display, "%ls", *AddedPackages[Index].ToString());
 	}
 
 	if (RemovedPackages.Num())
 	{
-		UE_LOG(LogMutable, Display, TEXT("Removed packages (%i):"), RemovedPackages.Num());
+		UE_LOGF(LogMutable, Display, "Removed packages (%i):", RemovedPackages.Num());
 	}
 				
 	for (int32 Index = 0; Index < FMath::Min(MaxLogLines, RemovedPackages.Num()); ++Index)
 	{
-		UE_LOG(LogMutable, Display, TEXT("%s"), *RemovedPackages[Index].ToString());
+		UE_LOGF(LogMutable, Display, "%ls", *RemovedPackages[Index].ToString());
 	}
 }
 

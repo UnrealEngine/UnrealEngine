@@ -880,7 +880,7 @@ bool AreSkeletonsCompatible(const TArray<TObjectPtr<USkeleton>>& InSkeletons)
 						}
 					}
 
-					UE_LOG(LogMutable, Error, TEXT("%s"), *Msg);
+					UE_LOGF(LogMutable, Error, "%ls", *Msg);
 
 #if WITH_EDITOR
 					FNotificationInfo Info(FText::FromString(TEXT("Mutable: Failed to merge skeletons. Invalid parent chain detected. Please check the output log for more information.")));
@@ -897,7 +897,7 @@ bool AreSkeletonsCompatible(const TArray<TObjectPtr<USkeleton>>& InSkeletons)
 				if (ExistingBoneInfo->ParentBoneSkeletonIndex != SkeletonIndex)
 				{
 					// Different skeletons can't be used if they are incompatible with the reference skeleton.
-					UE_LOG(LogMutable, Error, TEXT("[%s] parent bone is different in skeletons [%s] and [%s]."),
+					UE_LOGF(LogMutable, Error, "[%ls] parent bone is different in skeletons [%ls] and [%ls].",
 						*Bone.Name.ToString(),
 						*InSkeletons[SkeletonIndex]->GetName(),
 						*InSkeletons[ExistingBoneInfo->ParentBoneSkeletonIndex]->GetName());
@@ -967,7 +967,7 @@ USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge,
 			Msg += FString::Printf(TEXT(" [%s]"), *Params.SkeletonsToMerge[SkeletonIndex]->GetName());
 		}
 		
-		UE_LOG(LogMutable, Error, TEXT("%s"), *Msg);
+		UE_LOGF(LogMutable, Error, "%ls", *Msg);
 	}
 	else
 	{
@@ -1670,7 +1670,7 @@ bool DoComponentsNeedUpdate(const TSharedRef<FUpdateContextPrivate>& Context, bo
 
 				if (!LOD->Mesh->IsReference() && LOD->Mesh->GetVertexCount() == 0)
 				{
-					UE_LOG(LogMutable, Error, TEXT("Failed to generate SkeletalMesh for CO Instance [%s]. CO [%s] has invalid geometry for LOD [%d] Component [%d]."),
+					UE_LOGF(LogMutable, Error, "Failed to generate SkeletalMesh for CO Instance [%ls]. CO [%ls] has invalid geometry for LOD [%d] Component [%d].",
 						*Instance->GetName(), *CustomizableObject->GetName(),
 						LODIndex, ComponentIndex);
 					bHasInvalidMesh = true; // Unreal does not support empty LODs.
@@ -1709,7 +1709,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 	if (!CustomizableObject)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Failed to generate SkeletalMesh for CO Instance %s. It does not have a CO."), *Instance->GetName());
+		UE_LOGF(LogMutable, Warning, "Failed to generate SkeletalMesh for CO Instance %ls. It does not have a CO.", *Instance->GetName());
 		Context->UpdateResult = EUpdateResult::Error;
 		return false;
 	}
@@ -1717,7 +1717,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 	// We can not handle empty meshes, clear any generated mesh and return
 	if (bHasInvalidMesh)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Failed to generate SkeletalMesh for CO Instance %s. CO [%s]"), *Instance->GetName(), *GetNameSafe(CustomizableObject));
+		UE_LOGF(LogMutable, Warning, "Failed to generate SkeletalMesh for CO Instance %ls. CO [%ls]", *Instance->GetName(), *GetNameSafe(CustomizableObject));
 		Context->UpdateResult = EUpdateResult::Error;
 		return false;
 	}
@@ -2788,7 +2788,7 @@ TUniquePtr<FTexturePlatformData> MutableCreateImagePlatformData(UE::Mutable::Pri
 
 	if (SizeX <= 0 || SizeY <= 0)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Invalid parameters specified for UCustomizableInstancePrivate::MutableCreateImagePlatformData()"));
+		UE_LOGF(LogMutable, Warning, "Invalid parameters specified for UCustomizableInstancePrivate::MutableCreateImagePlatformData()");
 		return nullptr;
 	}
 
@@ -2868,7 +2868,7 @@ TUniquePtr<FTexturePlatformData> MutableCreateImagePlatformData(UE::Mutable::Pri
 	//check(SizeX == MaxPossibleSize || SizeY == MaxPossibleSize || FullLODCount == 1);
 	if (!(SizeX == MaxPossibleSize || SizeY == MaxPossibleSize || FullLODCount == 1))
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Building instance: unsupported texture size %d x %d."), SizeX, SizeY);
+		UE_LOGF(LogMutable, Warning, "Building instance: unsupported texture size %d x %d.", SizeX, SizeY);
 		//return nullptr;
 	}
 
@@ -2880,13 +2880,13 @@ TUniquePtr<FTexturePlatformData> MutableCreateImagePlatformData(UE::Mutable::Pri
 	case UE::Mutable::Private::EImageFormat::RGB_UByte:
 		// performance penalty. can happen in states that remove compression.
 		PlatformFormat = PF_R8G8B8A8;	
-		UE_LOG(LogMutable, Display, TEXT("Building instance: a texture was generated in a format not supported by the hardware (RGB), this results in an additional conversion, so a performance penalty."));
+		UE_LOGF(LogMutable, Display, "Building instance: a texture was generated in a format not supported by the hardware (RGB), this results in an additional conversion, so a performance penalty.");
 		break; 
 
 	case UE::Mutable::Private::EImageFormat::BGRA_UByte:			
 		// performance penalty. can happen with texture parameter images.
 		PlatformFormat = PF_R8G8B8A8;	
-		UE_LOG(LogMutable, Display, TEXT("Building instance: a texture was generated in a format not supported by the hardware (BGRA), this results in an additional conversion, so a performance penalty."));
+		UE_LOGF(LogMutable, Display, "Building instance: a texture was generated in a format not supported by the hardware (BGRA), this results in an additional conversion, so a performance penalty.");
 		break;
 
 	// Good cases:
@@ -2902,7 +2902,7 @@ TUniquePtr<FTexturePlatformData> MutableCreateImagePlatformData(UE::Mutable::Pri
 	case UE::Mutable::Private::EImageFormat::ASTC_4x4_RG_LDR:	PlatformFormat = PF_ASTC_4x4;	break;
 	default:
 		// Cannot prepare texture if it's not in the right format, this can happen if mutable is in debug mode or in case of bugs
-		UE_LOG(LogMutable, Warning, TEXT("Building instance: a texture was generated in an unsupported format, it will be converted to Unreal with a performance penalty."));
+		UE_LOGF(LogMutable, Warning, "Building instance: a texture was generated in an unsupported format, it will be converted to Unreal with a performance penalty.");
 
 		switch (UE::Mutable::Private::GetImageFormatData(MutableFormat).Channels)
 		{
@@ -3077,7 +3077,7 @@ void ConvertImage(UTexture2D* Texture, UE::Mutable::Private::TManagedPtr<const U
 	// Hack: This format is unsupported in UE, but it shouldn't happen in production.
 	if (MutableFormat == UE::Mutable::Private::EImageFormat::RGB_UByte)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Building instance: a texture was generated in RGB format, which is slow to convert to Unreal."));
+		UE_LOGF(LogMutable, Warning, "Building instance: a texture was generated in RGB format, which is slow to convert to Unreal.");
 
 		// Expand the image.
 		UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> Converted = 
@@ -3101,7 +3101,7 @@ void ConvertImage(UTexture2D* Texture, UE::Mutable::Private::TManagedPtr<const U
 	}
 	else if (MutableFormat == UE::Mutable::Private::EImageFormat::BGRA_UByte)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Building instance: a texture was generated in BGRA format, which is slow to convert to Unreal."));
+		UE_LOGF(LogMutable, Warning, "Building instance: a texture was generated in BGRA format, which is slow to convert to Unreal.");
 
 		MUTABLE_CPUPROFILER_SCOPE(Swizzle);
 		// Swizzle the image.
@@ -3877,7 +3877,7 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		// There could be components without a mesh in LODs
 		if (!LOD->Mesh || LOD->SurfaceCount == 0)
 		{
-			UE_LOG(LogMutable, Warning, TEXT("Building instance: generated mesh [%s] has LOD [%d] of object component index [%d] with no mesh.")
+			UE_LOGF(LogMutable, Warning, "Building instance: generated mesh [%ls] has LOD [%d] of object component index [%d] with no mesh."
 				, *SkeletalMesh->GetName()
 				, LODIndex
 				, Component->Id);
@@ -4062,7 +4062,7 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 
 			const FString Msg = FString::Printf(TEXT("Customizable Object [%s] requires of Skinning - 'Support 16 Bit Bone Index' to be enabled. Please, update the Project Settings."),
 				*CustomizableObject->GetName());
-			UE_LOG(LogMutable, Error, TEXT("%s"), *Msg);
+			UE_LOGF(LogMutable, Error, "%ls", *Msg);
 
 #if WITH_EDITOR
 			FNotificationInfo Info(FText::FromString(Msg));
@@ -4358,7 +4358,7 @@ UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const i
 
 		if (!Context->ImageToPlatformDataMap.Contains(Image->ImageID))
 		{
-			UE_LOG(LogMutable, Error, TEXT("Required image [%s] with ID [%s] was not generated in the mutable thread, and it is not cached."),
+			UE_LOGF(LogMutable, Error, "Required image [%ls] with ID [%ls] was not generated in the mutable thread, and it is not cached.",
 			*Props.TextureParameterName,
 			*Image->ImageID.ToString());
 			
@@ -4979,7 +4979,7 @@ void UCustomizableObjectInstance::Bake(const FBakingConfiguration& InBakingConfi
 	else
 	{
 		// Notify of the error
-		UE_LOG(LogMutable, Error, TEXT("The module \" ICustomizableObjectEditorModule \" could not be loaded and therefore the baking operation could not be started."));
+		UE_LOGF(LogMutable, Error, "The module \" ICustomizableObjectEditorModule \" could not be loaded and therefore the baking operation could not be started.");
 		if (InBakingConfiguration.OnBakeOperationCompletedCallback.IsBound())
 		{
 			FCustomizableObjectInstanceBakeOutput Output;
@@ -5090,7 +5090,7 @@ namespace UE::Mutable::Private
 		if (!Delegate.IsBound())
 		{
 			FString ErrorMsg = FString::Printf(TEXT("Attempting to iterate over AnimInstances with an unbound delegate for component [%s]."), *ComponentName.ToString());
-			UE_LOG(LogMutable, Warning, TEXT("%s"), *ErrorMsg);
+			UE_LOGF(LogMutable, Warning, "%ls", *ErrorMsg);
 #if WITH_EDITOR
 			FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 			MessageLogModule.RegisterLogListing(FName("Mutable"), FText::FromString(FString("Mutable")));
@@ -5218,7 +5218,7 @@ void UCustomizableObjectInstance::AnimInstanceFixup(UAnimInstance* InAnimInstanc
 #if WITH_EDITOR
 		if (bPropertyMismatchFound)
 		{
-			UE_LOG(LogMutable, Warning, TEXT("AnimBp %s is not in sync with the data stored in the CO %s. A CO recompilation may be needed."),
+			UE_LOGF(LogMutable, Warning, "AnimBp %ls is not in sync with the data stored in the CO %ls. A CO recompilation may be needed.",
 				*AnimInstanceClass.Get()->GetName(), 
 				*GetCustomizableObject()->GetName());
 		}

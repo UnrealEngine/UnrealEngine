@@ -50,7 +50,7 @@ FMutableTextureMipDataProvider::FMutableTextureMipDataProvider(const UTexture* T
 
 void FMutableTextureMipDataProvider::PrintWarningAndAdvanceToCleanup()
 {
-	UE_LOG(LogMutable, Warning, TEXT("Tried to update a mip from a Customizable Object being compiled, cancelling mip update."));
+	UE_LOGF(LogMutable, Warning, "Tried to update a mip from a Customizable Object being compiled, cancelling mip update.");
 	AdvanceTo(ETickState::CleanUp, ETickThread::Async);
 }
 
@@ -175,7 +175,7 @@ namespace Impl
 					{
 						MUTABLE_CPUPROFILER_SCOPE(GetImage_MipFix);
 
-						UE_LOG(LogMutable, Warning, TEXT("Mutable generated an incomplete mip chain for image."));
+						UE_LOGF(LogMutable, Warning, "Mutable generated an incomplete mip chain for image.");
 
 						// Force the right number of mips. The missing data will be black.
 						UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> NewImage = 
@@ -522,14 +522,14 @@ bool FMutableTextureMipDataProvider::PollMips(const FTextureUpdateSyncOptions& S
 				}
 				else
 				{
-					UE_LOG(LogMutable, Warning, TEXT("Mip data has incorrect size."));
+					UE_LOGF(LogMutable, Warning, "Mip data has incorrect size.");
 					FMemory::Memzero(Dest, Level.DataSize);
 				}
 			}
 			else
 			{
 				// Mutable didn't generate all the expected mips
-				UE_LOG(LogMutable, Warning, TEXT("Mutable image is missing mips."));
+				UE_LOGF(LogMutable, Warning, "Mutable image is missing mips.");
 				FMemory::Memzero(Dest, Level.DataSize);
 			}
 			++MipIndex;

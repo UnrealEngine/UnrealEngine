@@ -393,7 +393,7 @@ EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(UE::Mutable:
 		}
 
 		//FString Msg = FString::Printf(TEXT("Alpha channel is %s for %s"), bHasAlphaChannel ? TEXT("enabled") : TEXT("disabled"), *Texture->GetName());
-		//UE_LOG(LogMutable, VeryVerbose, TEXT("%s"), *Msg);
+		//UE_LOGF(LogMutable, VeryVerbose, "%ls", *Msg);
 
 		break;
 	}

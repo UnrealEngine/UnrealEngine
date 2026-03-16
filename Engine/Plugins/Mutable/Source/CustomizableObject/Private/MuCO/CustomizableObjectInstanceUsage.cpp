@@ -33,7 +33,7 @@ void UCustomizableObjectInstanceUsagePrivate::Callbacks()
 
 		if (GetPublic()->UpdatedDelegate.IsBound() && CustomizableSkeletalComponent->UpdatedDelegate.IsBound())
 		{
-			UE_LOG(LogMutable, Error, TEXT("The UpdatedDelegate is bound both in the UCustomizableObjectInstanceUsage and in its parent CustomizableSkeletalComponent. Only one should be bound."));
+			UE_LOGF(LogMutable, Error, "The UpdatedDelegate is bound both in the UCustomizableObjectInstanceUsage and in its parent CustomizableSkeletalComponent. Only one should be bound.");
 			ensure(false);
 		}
 	}

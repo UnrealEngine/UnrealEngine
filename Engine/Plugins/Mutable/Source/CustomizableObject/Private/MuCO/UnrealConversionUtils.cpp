@@ -561,13 +561,13 @@ namespace UnrealConversionUtils
 		if (MutableIndexCount == 0)
 		{
 			// Copy indices from an empty buffer
-			UE_LOG(LogMutable, Error, TEXT("UCustomizableInstancePrivateData::BuildSkeletalMeshRenderData is converting an empty mesh."));
+			UE_LOGF(LogMutable, Error, "UCustomizableInstancePrivateData::BuildSkeletalMeshRenderData is converting an empty mesh.");
 			return false;
 		}
 
 		if (InMutableMesh->GetIndexBuffers().IsDescriptor())
 		{
-			UE_LOG(LogMutable, Error, TEXT("UCustomizableInstancePrivateData::BuildSkeletalMeshRenderData is converting a mesh descriptor."));
+			UE_LOGF(LogMutable, Error, "UCustomizableInstancePrivateData::BuildSkeletalMeshRenderData is converting a mesh descriptor.");
 			return false;
 		}
 
@@ -1506,7 +1506,7 @@ namespace UnrealConversionUtils
 				{
 					// This may happen if we are requesting a LOD that is not present in the provided mesh.
 					// TODO: an empty mesh is returned, but should we use the last LOD instead?
-					UE_LOG(LogMutable, Warning, TEXT("Trying to convert mesh [%s] LOD %d but it only has %d LODs"), 
+					UE_LOGF(LogMutable, Warning, "Trying to convert mesh [%ls] LOD %d but it only has %d LODs", 
 						*SkeletalMesh->GetName(), LODIndex, Data->LODRenderData.Num() );
 					
 					return;
@@ -1598,11 +1598,11 @@ namespace UnrealConversionUtils
 				{
 					if (Context->OriginalLOD->bStreamedDataInlined && !SkeletalMesh->NeedCPUData(LODIndex))
 					{
-						UE_LOG(LogMutable, Error, TEXT("Unable to read LOD %d Data from the CPU. Enable bAllowCPUAccess on the Skeletal Mesh %s."), LODIndex, *SkeletalMesh->GetName());
+						UE_LOGF(LogMutable, Error, "Unable to read LOD %d Data from the CPU. Enable bAllowCPUAccess on the Skeletal Mesh %ls.", LODIndex, *SkeletalMesh->GetName());
 					}
 					else
 					{
-						UE_LOG(LogMutable, Error, TEXT("Unable to read LOD %d Data from Skeletal Mesh %s."), LODIndex, *SkeletalMesh->GetName());
+						UE_LOGF(LogMutable, Error, "Unable to read LOD %d Data from Skeletal Mesh %ls.", LODIndex, *SkeletalMesh->GetName());
 					}
 					return;
 				}
@@ -2007,7 +2007,7 @@ namespace UnrealConversionUtils
 						if (NumClothLOD > 1)
 						{
 							NumClothLOD = 1;
-							UE_LOG(LogMutable, Error, TEXT("\"Mappings to Same LOD\" only supported in Ray Tracing \"Cloth LODBias Mode\" option for [%s] Skeletal Mesh"), *SkeletalMesh->GetName());
+							UE_LOGF(LogMutable, Error, "\"Mappings to Same LOD\" only supported in Ray Tracing \"Cloth LODBias Mode\" option for [%ls] Skeletal Mesh", *SkeletalMesh->GetName());
 						}
 						
 						uint32 NumVertices = SectionClothIndexMapping.LODBiasStride * NumClothLOD;

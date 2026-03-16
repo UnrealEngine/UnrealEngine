@@ -143,7 +143,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 
 	if (!Texture)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Invalid Image Parameter. Nullptr"));
+		UE_LOGF(LogMutable, Warning, "Invalid Image Parameter. Nullptr");
 		ResultCallback(CreateDummy());
 		return Invoke(TrivialReturn);
 	}
@@ -151,7 +151,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	UTexture2D* Texture2D = Cast<UTexture2D>(Texture);
 	if (!Texture2D)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Invalid Image Parameter [%s]. Is not a UTexture2D."), *Texture->GetName());
+		UE_LOGF(LogMutable, Warning, "Invalid Image Parameter [%ls]. Is not a UTexture2D.", *Texture->GetName());
 		ResultCallback(CreateDummy());
 		return Invoke(TrivialReturn);
 	}
@@ -171,7 +171,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	{
 		// This could happen in the editor, because some source textures may have changed while there was a background compilation.
 		// We just show a warning and move on. This cannot happen during cooks, so it is fine.
-		UE_LOG(LogMutable, Warning, TEXT("Failed to load some source texture data for image [%s]. Some materials may look corrupted."), *Texture->GetName());
+		UE_LOGF(LogMutable, Warning, "Failed to load some source texture data for image [%ls]. Some materials may look corrupted.", *Texture->GetName());
 	}
 
 	ResultCallback(Image);
@@ -189,7 +189,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	// Check if it's a format we support
 	if (MutImageFormat == UE::Mutable::Private::EImageFormat::None)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Failed to get Image Parameter [%s]. Unexpected image format. EImageFormat [%s]."), *Texture2D->GetName(), GetPixelFormatString(Format));
+		UE_LOGF(LogMutable, Warning, "Failed to get Image Parameter [%ls]. Unexpected image format. EImageFormat [%ls].", *Texture2D->GetName(), GetPixelFormatString(Format));
 		ResultCallback(CreateDummy());
 		return Invoke(TrivialReturn);
 	}
@@ -222,7 +222,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 
 	if (!CheckBulkSizesAreValid(Texture2D, Image.Get(), TextureMipIndexBegin, TextureMipIndexEnd))
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Failed to get Image Parameter [%s]. Bulk data does not match expected image data sizes."), *Texture2D->GetName());
+		UE_LOGF(LogMutable, Warning, "Failed to get Image Parameter [%ls]. Bulk data does not match expected image data sizes.", *Texture2D->GetName());
 		ResultCallback(CreateDummy());
 
 		return Invoke(TrivialReturn);
@@ -263,14 +263,14 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 		// Should we do someting different than returning a dummy image if cancelled?
 		if (Status == FBulkDataRequest::EStatus::Cancelled)
 		{
-			UE_LOG(LogMutable, Warning, TEXT("Failed to get external image. Cancelled Bulk Data Request"));
+			UE_LOGF(LogMutable, Warning, "Failed to get external image. Cancelled Bulk Data Request");
 			ResultCallback(CreateDummy());
 			return;
 		}
 		
 		if (Status != FBulkDataRequest::EStatus::Ok)
 		{
-			UE_LOG(LogMutable, Warning, TEXT("Failed to get external image parameter."));
+			UE_LOGF(LogMutable, Warning, "Failed to get external image parameter.");
 			ResultCallback(CreateDummy());
 			return;
 		}
@@ -301,7 +301,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 	{
 		// This could happen in the editor, because some source textures may have changed while there was a background compilation.
 		// We just show a warning and move on. This cannot happen during cooks, so it is fine.
-		UE_LOG(LogMutable, Warning, TEXT("Failed to load Referenced Image [%i]. Invalid id."), Id);
+		UE_LOGF(LogMutable, Warning, "Failed to load Referenced Image [%i]. Invalid id.", Id);
 		ResultCallback(CreateDummy());
 		return Invoke(TrivialReturn);
 	}
@@ -309,7 +309,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 	UTexture* Texture = Images[Id].Get();
 	if (!Texture)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Invalid Referenced Image [%i]. Nullptr."), Id);
+		UE_LOGF(LogMutable, Warning, "Invalid Referenced Image [%i]. Nullptr.", Id);
 		ResultCallback(CreateDummy());
 		return Invoke(TrivialReturn);
 	}
@@ -317,7 +317,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 	UTexture2D* Texture2D = Cast<UTexture2D>(Texture);
 	if (!Texture2D)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Invalid Referenced Image [%i, %s]. Is not a UTexture2D."), Id, *Texture->GetName());
+		UE_LOGF(LogMutable, Warning, "Invalid Referenced Image [%i, %ls]. Is not a UTexture2D.", Id, *Texture->GetName());
 		ResultCallback(CreateDummy());
 		return Invoke(TrivialReturn);
 	}
@@ -335,7 +335,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 	{
 		// This could happen in the editor, because some source textures may have changed while updating.
 		// We just show a warning and move on. This cannot happen during cooks, so it is fine.
-		UE_LOG(LogMutable, Warning, TEXT("Failed to load some source texture data for Referenced Image [%i, %s]. Some textures may be corrupted."), Id, *Texture->GetName());
+		UE_LOGF(LogMutable, Warning, "Failed to load some source texture data for Referenced Image [%i, %ls]. Some textures may be corrupted.", Id, *Texture->GetName());
 		
 		ResultCallback(CreateDummy());
 		return Invoke(TrivialReturn);
@@ -346,7 +346,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 #else // WITH_EDITOR
 
 	// Not supported outside editor yet.
-	UE_LOG(LogMutable, Warning, TEXT("Failed to get Reference Image. Only supported in editor."));
+	UE_LOGF(LogMutable, Warning, "Failed to get Reference Image. Only supported in editor.");
 
 	ResultCallback(CreateDummy());
 	return Invoke(TrivialReturn);
@@ -403,7 +403,7 @@ UE::Mutable::Private::FExtendedImageDesc FUnrealMutableResourceProvider::GetImag
 	// Check if it's a format we support
 	if (MutableFormat == UE::Mutable::Private::EImageFormat::None)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Failed to get Image Parameter descriptor. Unexpected image format. EImageFormat [%s]."), GetPixelFormatString(Format));
+		UE_LOGF(LogMutable, Warning, "Failed to get Image Parameter descriptor. Unexpected image format. EImageFormat [%ls].", GetPixelFormatString(Format));
 		return CreateDummyDesc();
 	}
 
@@ -469,12 +469,12 @@ void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TArray<T
 		UTexture2D* Texture = RuntimeReferencedTexture.Get(); // Is already loaded.
 		if (!Texture)
 		{
-			UE_LOG(LogMutable, Warning, TEXT("Runtime Referenced Texture [%s] was not async loaded. Forcing load sync."), *RuntimeReferencedTexture->GetPathName());
+			UE_LOGF(LogMutable, Warning, "Runtime Referenced Texture [%ls] was not async loaded. Forcing load sync.", *RuntimeReferencedTexture->GetPathName());
 			
 			Texture = UE::Mutable::Private::LoadObject(RuntimeReferencedTexture);
 			if (!Texture)
 			{
-				UE_LOG(LogMutable, Warning, TEXT("Failed to force load sync [%s]."), *RuntimeReferencedTexture->GetPathName());
+				UE_LOGF(LogMutable, Warning, "Failed to force load sync [%ls].", *RuntimeReferencedTexture->GetPathName());
 				continue;
 			}
 		}
