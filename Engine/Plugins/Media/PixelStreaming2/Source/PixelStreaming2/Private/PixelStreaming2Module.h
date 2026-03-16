@@ -23,7 +23,7 @@ namespace UE::PixelStreaming2
 		virtual bool									  IsReady() override;
 		virtual bool									  StartStreaming() override;
 		virtual void									  StopStreaming() override;
-		virtual TSharedPtr<IPixelStreaming2Streamer>	  CreateStreamer(const FString& StreamerId, const FString& Type = TEXT("DefaultRtc")) override;
+		virtual TSharedPtr<IPixelStreaming2Streamer>	  CreateStreamer(const FString& StreamerId, TOptional<FString> Type = TOptional<FString>()) override;
 		virtual TSharedPtr<IPixelStreaming2VideoProducer> CreateVideoProducer() override;
 		virtual TSharedPtr<IPixelStreaming2AudioProducer> CreateAudioProducer() override;
 		virtual TArray<FString>							  GetStreamerIds() override;

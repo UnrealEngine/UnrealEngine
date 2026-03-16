@@ -173,6 +173,7 @@ static const TSet<TPair<FString, FString>> GetCmdArg = {
 	{ "PixelStreaming2.SignalingMaxReconnectAttempts", "SignalingMaxReconnectAttempts" },
 	{ "PixelStreaming2.SignalingKeepAliveInterval", "SignalingKeepAliveInterval" },
 	{ "PixelStreaming2.UseMediaCapture", "UseMediaCapture" },
+	{ "PixelStreaming2.InitializeDefaultStreamer", "InitializeDefaultStreamer" },
 	{ "PixelStreaming2.ID", "DefaultStreamerID" },
 	{ "PixelStreaming2.DefaultStreamerType", "DefaultStreamerType" },
 	{ "PixelStreaming2.AutoStartStream", "AutoStartStream" },
@@ -335,6 +336,12 @@ TAutoConsoleVariable<bool> UPixelStreaming2PluginSettings::CVarUseMediaCapture(
 				Delegations->OnUseMediaCaptureChanged.Broadcast(Var); 
 			}
 		}),
+	ECVF_Default);
+
+TAutoConsoleVariable<bool> UPixelStreaming2PluginSettings::CVarInitializeDefaultStreamer(
+	TEXT("PixelStreaming2.InitializeDefaultStreamer"),
+	true,
+	TEXT("If the default Pixel Streaming 2 streamer should be initialized. You may wish to set this to false if you only plan on receiving streams. Default: true"),
 	ECVF_Default);
 
 TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarDefaultStreamerID(

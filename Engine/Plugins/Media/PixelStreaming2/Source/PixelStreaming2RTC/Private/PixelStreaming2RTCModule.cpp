@@ -91,11 +91,19 @@ namespace UE::PixelStreaming2
 		}
 
 		const ERHIInterfaceType RHIType = GDynamicRHI ? RHIGetInterfaceType() : ERHIInterfaceType::Hidden;
-		// only D3D11/D3D12/Vulkan is supported
-		if (!(RHIType == ERHIInterfaceType::D3D11 || RHIType == ERHIInterfaceType::D3D12 || RHIType == ERHIInterfaceType::Vulkan || RHIType == ERHIInterfaceType::Metal))
+		// Validate RHI against what PS2 supports
+		if (!(
+			RHIType == ERHIInterfaceType::D3D11 
+			|| RHIType == ERHIInterfaceType::D3D12 
+			|| RHIType == ERHIInterfaceType::Vulkan 
+			|| RHIType == ERHIInterfaceType::Metal
+#if PLATFORM_ANDROID
+			|| RHIType == ERHIInterfaceType::OpenGL
+#endif
+			))
 		{
 	#if !WITH_DEV_AUTOMATION_TESTS
-			UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("Only D3D11/D3D12/Vulkan/Metal Dynamic RHI is supported. Detected %s"), GDynamicRHI != nullptr ? GDynamicRHI->GetName() : TEXT("[null]"));
+			UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("Only D3D11/D3D12/Vulkan/Metal/OpenGL(Android only) Dynamic RHI is supported. Detected %s"), GDynamicRHI != nullptr ? GDynamicRHI->GetName() : TEXT("[null]"));
 	#endif
 			return;
 		}

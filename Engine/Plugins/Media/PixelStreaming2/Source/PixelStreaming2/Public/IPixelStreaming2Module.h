@@ -73,7 +73,7 @@ public:
 	 * @param StreamerId - The ID of the Streamer to be created.
 	 * @return SharedPtr to the streamer.
 	 */
-	virtual TSharedPtr<IPixelStreaming2Streamer> CreateStreamer(const FString& StreamerId, const FString& Type = TEXT("DefaultRtc")) = 0;
+	virtual TSharedPtr<IPixelStreaming2Streamer> CreateStreamer(const FString& StreamerId, TOptional<FString> Type = TOptional<FString>()) = 0;
 
 	/**
 	 * @brief Creates a new video producer.

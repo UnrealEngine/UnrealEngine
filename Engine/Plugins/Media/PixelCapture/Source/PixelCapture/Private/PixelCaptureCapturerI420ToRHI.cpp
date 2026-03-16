@@ -45,8 +45,11 @@ void FPixelCaptureCapturerI420ToRHI::Initialize(int32 InputWidth, int32 InputHei
 
 IPixelCaptureOutputFrame* FPixelCaptureCapturerI420ToRHI::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
 {
+	// OpenGL needs PF_R8G8B8A8
+	EPixelFormat PixelFormat = RHIGetInterfaceType() == ERHIInterfaceType::OpenGL ? PF_R8G8B8A8 : PF_B8G8R8A8;
+
 	FRHITextureCreateDesc TextureDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerI420ToRHI Texture"), InputWidth, InputHeight, EPixelFormat::PF_B8G8R8A8)
+		FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerI420ToRHI Texture"), InputWidth, InputHeight, PixelFormat)
 			.SetClearValue(FClearValueBinding::None)
 			.SetFlags(ETextureCreateFlags::CPUWritable | ETextureCreateFlags::RenderTargetable)
 			.SetInitialState(ERHIAccess::Present)
@@ -85,6 +88,8 @@ void FPixelCaptureCapturerI420ToRHI::BeginProcess(const IPixelCaptureInputFrame&
 		TSharedPtr<FPixelCaptureBufferI420>		I420Buffer = SourceFrame.GetBuffer();
 		TSharedPtr<FPixelCaptureOutputFrameRHI> OutputTexture = StaticCastSharedPtr<FPixelCaptureOutputFrameRHI>(OutputBuffer);
 
+		uint32 FourCC = (RHIGetInterfaceType() == ERHIInterfaceType::OpenGL) ? libyuv::FOURCC_ABGR : libyuv::FOURCC_ARGB;
+
 		// convert the incoming i420 to argb
 		libyuv::ConvertFromI420(
 			I420Buffer->GetDataY(), I420Buffer->GetStrideY(),
@@ -92,7 +97,7 @@ void FPixelCaptureCapturerI420ToRHI::BeginProcess(const IPixelCaptureInputFrame&
 			I420Buffer->GetDataV(), I420Buffer->GetStrideUV(),
 			ARGBBuffer, 0,
 			I420Buffer->GetWidth(), I420Buffer->GetHeight(),
-			libyuv::FOURCC_ARGB);
+			FourCC);
 
 		TWeakPtr<FPixelCaptureCapturerI420ToRHI> WeakSelf = StaticCastSharedRef<FPixelCaptureCapturerI420ToRHI>(AsShared());
 		ENQUEUE_RENDER_COMMAND(I420toRHI)

@@ -45,12 +45,20 @@ namespace UE::PixelStreaming2
 		}
 
 		const ERHIInterfaceType RHIType = GDynamicRHI ? RHIGetInterfaceType() : ERHIInterfaceType::Hidden;
-		// only D3D11/D3D12/Vulkan is supported
-		if (!(RHIType == ERHIInterfaceType::D3D11 || RHIType == ERHIInterfaceType::D3D12 || RHIType == ERHIInterfaceType::Vulkan || RHIType == ERHIInterfaceType::Metal))
-		{
-#if !WITH_DEV_AUTOMATION_TESTS
-			UE_LOG(LogPixelStreaming2, Warning, TEXT("Only D3D11/D3D12/Vulkan/Metal Dynamic RHI is supported. Detected %s"), GDynamicRHI != nullptr ? GDynamicRHI->GetName() : TEXT("[null]"));
+		// Validate RHI against what PS2 supports
+		if (!(
+			RHIType == ERHIInterfaceType::D3D11 
+			|| RHIType == ERHIInterfaceType::D3D12 
+			|| RHIType == ERHIInterfaceType::Vulkan 
+			|| RHIType == ERHIInterfaceType::Metal
+#if PLATFORM_ANDROID
+			|| RHIType == ERHIInterfaceType::OpenGL
 #endif
+			))
+		{
+	#if !WITH_DEV_AUTOMATION_TESTS
+			UE_LOG(LogPixelStreaming2, Warning, TEXT("Only D3D11/D3D12/Vulkan/Metal/OpenGL(Android only) Dynamic RHI is supported. Detected %s"), GDynamicRHI != nullptr ? GDynamicRHI->GetName() : TEXT("[null]"));
+	#endif
 			return;
 		}
 
@@ -93,7 +101,7 @@ namespace UE::PixelStreaming2
 
 			// This is called after the ready event is broadcast so that other modules have a chance to initialize
 			// themselves before streamer creation
-			if (!GIsEditor)
+			if (!GIsEditor && UPixelStreaming2PluginSettings::CVarInitializeDefaultStreamer.GetValueOnAnyThread())
 			{
 				// We don't want to create the default streamer when using the editor
 				InitDefaultStreamer();
@@ -180,7 +188,7 @@ namespace UE::PixelStreaming2
 		});
 	}
 
-	TSharedPtr<IPixelStreaming2Streamer> FPixelStreaming2Module::CreateStreamer(const FString& StreamerId, const FString& Type)
+	TSharedPtr<IPixelStreaming2Streamer> FPixelStreaming2Module::CreateStreamer(const FString& StreamerId, TOptional<FString> Type)
 	{
 		TSharedPtr<IPixelStreaming2Streamer> ExistingStreamer = FindStreamer(StreamerId);
 		if (ExistingStreamer)
@@ -188,7 +196,7 @@ namespace UE::PixelStreaming2
 			return ExistingStreamer;
 		}
 
-		IPixelStreaming2StreamerFactory*	 Factory = IPixelStreaming2StreamerFactory::Get(Type);
+		IPixelStreaming2StreamerFactory*	 Factory = IPixelStreaming2StreamerFactory::Get(Type.Get(UPixelStreaming2PluginSettings::CVarDefaultStreamerType.GetValueOnAnyThread()));
 		TSharedPtr<IPixelStreaming2Streamer> NewStreamer = Factory->CreateNewStreamer(StreamerId);
 		NewStreamer->Initialize();
 		// Any time we create a new streamer, populate it's signalling server URL with whatever is in the ini, console or command line
