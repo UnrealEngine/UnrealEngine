@@ -1492,14 +1492,23 @@ public:
 // Compact set allocation definitions - It operates entirely with uint8 because it includes its lookup table inline with the overall allocation
 //
 
+// If enabled store a copy of the 'key' (key % hashcount - 1, so lookup index) for quick removal
+// This takes more space but allows compact sets to be used with garbage reference removal
+#if !defined UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+#define UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE 1
+#endif
+
 namespace UE::Core::Private::CompactSetAllocatorHelpers
 {
+	static constexpr uint8 KeyStorageMultiplier = UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE ? 2 : 1;
+
 	template <uint32 NumInlineElements, int32 ElementSize>
 	constexpr int32 CalculateRequiredBytes()
 	{
 		constexpr uint32 TypeSize = 1 + (NumInlineElements > 0xff) + (NumInlineElements > 0xffff) * 2;
 		constexpr uint32 HashSize = NumInlineElements < 8 ? 4 : FGenericPlatformMath::RoundUpToPowerOfTwo((NumInlineElements / 2) + 1);
-		return Align(NumInlineElements*ElementSize, 4) + 4 + (NumInlineElements + HashSize) * TypeSize;
+		constexpr uint32 IndexStorageSize = NumInlineElements * KeyStorageMultiplier;
+		return Align(NumInlineElements*ElementSize, 4) + 4 + (IndexStorageSize + HashSize) * TypeSize;
 	}
 }
 

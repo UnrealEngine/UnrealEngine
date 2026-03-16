@@ -64,7 +64,7 @@ namespace UE::Core::CompactHashTable
 
 	[[nodiscard]] UE_FORCEINLINE_HINT constexpr size_t GetMemoryRequiredInBytes(uint32 IndexCount, uint32 HashCount)
 	{
-		return ((size_t)IndexCount + HashCount) << GetTypeShift(IndexCount);
+		return (((size_t)IndexCount * UE::Core::Private::CompactSetAllocatorHelpers::KeyStorageMultiplier) + HashCount) << GetTypeShift(IndexCount);
 	}
 
 	[[nodiscard]] UE_FORCEINLINE_HINT constexpr size_t GetMemoryAlignment()
@@ -173,7 +173,7 @@ namespace UE::Core::CompactHashTable
 			*LastLookupEntry = (IndexType)Index;
 
 			// Move the last elements next index into the new slot as well
-					NextIndexData[Index] = NextIndexData[LastIndex];
+			NextIndexData[Index] = NextIndexData[LastIndex];
 		}
 
 		// Return whatever next is at the original lookup entry that we fixed up. If it happened to be the last index the the previous block would have fixed it up for us
@@ -314,11 +314,16 @@ protected:
 class FConstCompactHashTableView
 {
 public:
+	static constexpr uint8 KeyStorageMultiplier = UE::Core::Private::CompactSetAllocatorHelpers::KeyStorageMultiplier;
+
 	explicit FConstCompactHashTableView() = default;
 
 	inline explicit FConstCompactHashTableView(const uint8* Memory, uint32 InNextIndexCount, uint32 InHashCount, size_t MemorySize)
 	: NextIndexData(Memory)
-	, HashData(Memory + (size_t(InNextIndexCount) << UE::Core::CompactHashTable::GetTypeShift(InNextIndexCount)))
+	#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+	, KeyStorage(Memory + (size_t(InNextIndexCount) << UE::Core::CompactHashTable::GetTypeShift(InNextIndexCount)))
+	#endif
+	, HashData(Memory + (size_t(InNextIndexCount) << UE::Core::CompactHashTable::GetTypeShift(InNextIndexCount)) * KeyStorageMultiplier)
 	, NextIndexCount(InNextIndexCount)
 	, HashCount(InHashCount)
 	{
@@ -335,7 +340,7 @@ public:
 	// Functions used to search
 	[[nodiscard]] inline uint32 GetFirst(uint32 Key) const
 	{
-		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::GetFirst(Key, (const Type *)HashData, HashCount)
+		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::GetFirst(Key, (const Type*)HashData, HashCount)
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
 		return INDEX_NONE;
@@ -344,7 +349,7 @@ public:
 	// Advanced used for manual inspection of the hash data
 	[[nodiscard]] inline uint32 GetFirstByIndex(uint32 HashIndex) const
 	{
-		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::GetFirstByIndex(HashIndex, (const Type *)HashData, HashCount)
+		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::GetFirstByIndex(HashIndex, (const Type*)HashData, HashCount)
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
 		return INDEX_NONE;
@@ -354,7 +359,7 @@ public:
 	{
 		checkSlow(CurrentCount <= NextIndexCount);
 	
-		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::GetNext(Index, (const Type *)NextIndexData, CurrentCount)
+		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::GetNext(Index, (const Type*)NextIndexData, CurrentCount)
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
 		return INDEX_NONE;
@@ -364,14 +369,32 @@ public:
 	[[nodiscard]] inline uint32 Find(uint32 Key, uint32 CurrentCount, const PredicateType& Predicate) const
 	{
 		checkSlow(CurrentCount <= NextIndexCount);
-		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::Find(Key, (const Type *)HashData, HashCount, (const Type *)NextIndexData, CurrentCount, Predicate)
+		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::Find(Key, (const Type*)HashData, HashCount, (const Type*)NextIndexData, CurrentCount, Predicate)
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
 		return INDEX_NONE;
 	}
 
+	#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+	// Functions used to search
+	[[nodiscard]] inline uint32 GetStoredKey(uint32 Index, uint32 CurrentCount) const
+	{
+		checkSlow(CurrentCount <= NextIndexCount);
+	
+		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return ((const Type*)KeyStorage)[Index];
+		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
+		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
+		return INDEX_NONE;
+	}
+	#endif
+
 protected:
 	const uint8* NextIndexData = nullptr;
+
+	#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+	const uint8* KeyStorage = nullptr;
+	#endif
+
 	const uint8* HashData = nullptr;
 	uint32 NextIndexCount = 0;
 	uint32 HashCount = 0;
@@ -397,14 +420,24 @@ public:
 	inline void Add(uint32 Index, uint32 Key) const
 	{
 		checkSlow(Index < NextIndexCount);
+		#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) UE::Core::CompactHashTable::Add(Index, Key, (Type*)(HashData), HashCount, (Type*)(NextIndexData), NextIndexCount); \
+			((Type*)KeyStorage)[Index] = (Type)(Key & (HashCount - 1))
+		#else
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) UE::Core::CompactHashTable::Add(Index, Key, (Type*)(HashData), HashCount, (Type*)(NextIndexData), NextIndexCount)
+		#endif
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
 	}
 
 	UE_FORCEINLINE_HINT uint32 Remove(uint32 Index, uint32 Key, uint32 LastIndex, uint32 OptLastKey) const
 	{
+		#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) ((Type*)KeyStorage)[Index] = ((Type*)KeyStorage)[LastIndex]; \
+			return UE::Core::CompactHashTable::Remove(Index, Key, LastIndex, OptLastKey, (Type*)(HashData), HashCount, (Type*)(NextIndexData), NextIndexCount)
+		#else
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::Remove(Index, Key, LastIndex, OptLastKey, (Type*)(HashData), HashCount, (Type*)(NextIndexData), NextIndexCount)
+		#endif
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
 		return INDEX_NONE;
@@ -412,7 +445,12 @@ public:
 
 	UE_FORCEINLINE_HINT uint32 RemoveStable(uint32 Index, uint32 Key) const
 	{
+		#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) FMemory::Memmove(((Type*)KeyStorage) + Index, ((Type*)KeyStorage) + Index + 1, (NextIndexCount - Index - 1) * sizeof(Type)); \
+			return UE::Core::CompactHashTable::RemoveStable(Index, Key, (Type*)(HashData), HashCount, (Type*)(NextIndexData), NextIndexCount)
+		#else
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::RemoveStable(Index, Key, (Type*)(HashData), HashCount, (Type*)(NextIndexData), NextIndexCount)
+		#endif
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
 		return INDEX_NONE;

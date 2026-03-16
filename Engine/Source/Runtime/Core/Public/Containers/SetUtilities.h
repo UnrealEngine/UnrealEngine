@@ -11,8 +11,8 @@
 
 // These divisors will determine at what point it's more optimal to individually remove elements from the hash table vs just using memset to reset the whole thing at once
 // Sparse set stores the hashtable index so it's fairly cheap to remove vs compact set that has to recalculate the hash key which is more expensive
-#define UE_SPARSESET_UNHASH_THRESHOLD 4
-#define UE_COMPACTSET_UNHASH_THRESHOLD 32
+#define UE_SET_UNHASH_THRESHOLD_STORED_KEY 4
+#define UE_SET_UNHASH_THRESHOLD_CALCULATE_KEY 32
 
 /**
  * Traits class which determines whether or not a type is a TSet.

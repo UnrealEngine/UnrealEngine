@@ -165,9 +165,10 @@ void FScopeCycleCounterUObject::StartObjectTrace(const UObjectBaseUtility* Objec
 }
 #endif
 
+#define UE_GARBAGE_ELIMINATION_ALLOWED !UE_USE_COMPACT_SET_AS_DEFAULT || UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
 
 // Console variable so that GarbageCollectorSettings work in the editor but we don't want to use it in runtime as we can't support changing its value from console
-int32 GGarbageEliminationEnabled = !UE_USE_COMPACT_SET_AS_DEFAULT;
+int32 GGarbageEliminationEnabled = UE_GARBAGE_ELIMINATION_ALLOWED;
 static FAutoConsoleVariableRef CVarGarbageEliminationEnabled(
 	TEXT("gc.GarbageEliminationEnabled"),
 	GGarbageEliminationEnabled,
@@ -207,7 +208,7 @@ void InitGarbageElimination()
 
 void UObjectBaseUtility::SetGarbageEliminationEnabled(bool bEnabled)
 {
-#if !UE_USE_COMPACT_SET_AS_DEFAULT
+#if UE_GARBAGE_ELIMINATION_ALLOWED
 	// Try to sync even though we're not gonna use the console var
 	UObjectBaseUtility::bGarbageEliminationEnabled = bEnabled;
 	GGarbageEliminationEnabled = bEnabled;

@@ -54,14 +54,15 @@ namespace UE::Core::Private
  *    the cache misses of reading key data and doing the hashing *before* acquiring the lock.
  *
  * Here's a visual example of the data layout for the compact set
- *  ____________ ___________ ________________ ____________
- * |            |           |                |            |
- * | Data Array | Hash Size | Collision List | Hash Table |
- * |____________|___________|________________|____________|
+ *  ____________ ___________ ________________ _____________ ____________
+ * |            |           |                | (Optional)  |            |
+ * | Data Array | Hash Size | Collision List | Key Storage | Hash Table |
+ * |____________|___________|________________|_____________|____________|
  * 
  * Data Array - Payload of the set. This is a just a regular array of items without any empty spots
  * Hash Size - 4 byte integer to reference how big the hash table is. Storing this is significantly faster than trying to recalculate it
  * Collision List - For each entry in the Data Array there is an entry in this list that may contain a valid index to the next item to consider for hash table collisions
+ * (Optional) Key Storage - If enabled, stores "GetHashKey(Item) % (HashSize - 1)" so we can remove an item without having to rehash it.
  * Hash Table - Power of 2 table to lookup the first index of a given hash value
  *
  **/
@@ -528,7 +529,16 @@ public:
 		{
 			FCompactHashTableView HashTable = GetHashTableView();
 
-			if (this->NumElements < (SizeType)(HashTable.GetHashCount() / UE_COMPACTSET_UNHASH_THRESHOLD))
+			#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+			if (this->NumElements < (SizeType)(HashTable.GetHashCount() / UE_SET_UNHASH_THRESHOLD_STORED_KEY))
+			{
+				for (int32 Index = 0; Index < this->NumElements; ++Index)
+				{
+					HashTable.RemoveHashElement(HashTable.GetStoredKey(Index, this->NumElements));
+				}
+			}
+			#else
+			if (this->NumElements < (SizeType)(HashTable.GetHashCount() / UE_SET_UNHASH_THRESHOLD_CALCULATE_KEY))
 			{
 				// if we've only used a portion of the full allocated size then it can be faster
 				// to only clear out the used hash elements instead of memsetting the whole of the memory
@@ -542,6 +552,7 @@ public:
 					HashTable.RemoveHashElement(KeyHash);
 				}
 			}
+			#endif
 			else
 			{
 				HashTable.Reset();
@@ -1537,7 +1548,7 @@ private:
 		// Inlining this can save up to 40% perf compared to GetHashTableView().Find()
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) \
 				const Type* NextIndices = (const Type *)NextIndicesData; \
-				const Type* HashIndices = NextIndices + this->MaxElements; \
+				const Type* HashIndices = NextIndices + this->MaxElements * this->KeyStorageMultiplier; \
 				for (Type Index = HashIndices[KeyHash & (HashCount-1)]; Index != (Type)INDEX_NONE; Index = NextIndices[Index]) \
 				{ \
 					checkSlow((SizeType)Index < this->NumElements); \
@@ -1561,7 +1572,11 @@ private:
 		ElementType* ElementsData = GetData();
 		FCompactHashTableView HashTable = GetHashTableView();
 
+		#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+		RemoveByIndexAndHash<IsStable>(ElementIndex, HashTable.GetStoredKey(ElementIndex, this->NumElements), ElementsData, HashTable);
+		#else
 		RemoveByIndexAndHash<IsStable>(ElementIndex, KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(ElementsData[ElementIndex])), ElementsData, HashTable);
+		#endif
 	}
 
 	template <bool IsStable = false>
@@ -1586,7 +1601,11 @@ private:
 		}
 		else
 		{
+			#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+			const uint32 LastElementHash = HashTable.GetStoredKey(LastElementIndex, this->NumElements);
+			#else
 			const uint32 LastElementHash = KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(ElementsData[LastElementIndex]));
+			#endif
 			NextIndex = HashTable.Remove(ElementIndex, KeyHash, LastElementIndex, LastElementHash);
 			
 			MoveByRelocate(ElementsData[ElementIndex], ElementsData[LastElementIndex]);

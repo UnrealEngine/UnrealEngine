@@ -201,7 +201,8 @@ TEST_CASE_NAMED(FCompactHashTableViewTest, "System::Core::Containers::CompactHas
 			using TestType = FCompactHashTableView;
 
 			constexpr size_t RequiredSize = UE::Core::CompactHashTable::GetMemoryRequiredInBytes(Size, HashSize);
-			static_assert(RequiredSize == sizeof(typename TStaticCompactHashTable<Size>::IndexType) * (Size + HashSize));
+			constexpr uint32 IndexStorageSize = Size * UE::Core::Private::CompactSetAllocatorHelpers::KeyStorageMultiplier;
+			static_assert(RequiredSize == sizeof(typename TStaticCompactHashTable<Size>::IndexType) * (IndexStorageSize + HashSize));
 
 			uint8 TestMemory[RequiredSize];
 			FMemory::Memset(TestMemory, Sentinel, RequiredSize);
@@ -217,7 +218,7 @@ TEST_CASE_NAMED(FCompactHashTableViewTest, "System::Core::Containers::CompactHas
 			
 			for (int32 Index = 0; Index < RequiredSize; ++Index)
 			{
-				if (Index < Size * sizeof(IndexType))
+				if (Index < IndexStorageSize * sizeof(IndexType))
 				{
 					CHECK(TestMemory[Index] == Sentinel);
 				}

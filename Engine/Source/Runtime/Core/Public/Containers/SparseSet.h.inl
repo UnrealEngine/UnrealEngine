@@ -1393,7 +1393,7 @@ private:
 		FSetElementId* HashPtr = Hash.GetAllocation();
 
 		// Check if it should be faster to clear the hash by going through elements instead of resetting the whole hash
-		if (Num() < (HashSize / UE_SPARSESET_UNHASH_THRESHOLD))
+		if (Num() < (HashSize / UE_SET_UNHASH_THRESHOLD_STORED_KEY))
 		{
 			// Faster path: only reset hash buckets to invalid for elements in the hash
 			for (const SetElementType& Element: Elements)

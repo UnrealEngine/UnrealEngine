@@ -347,7 +347,7 @@ struct TSetTestHelper
 
 			const uint32 PartialElements = 4;
 			// + 1 so it's immune to < vs <=, we want to make sure to test both unhash and memset scenarios for both set types
-			const uint32 MaxElements = (PartialElements + 1) * FMath::Max(UE_SPARSESET_UNHASH_THRESHOLD, UE_COMPACTSET_UNHASH_THRESHOLD);
+			const uint32 MaxElements = (PartialElements + 1) * FMath::Max(UE_SET_UNHASH_THRESHOLD_STORED_KEY, UE_SET_UNHASH_THRESHOLD_CALCULATE_KEY);
 			Set.Empty(MaxElements);
 			CHECK(Set.Max() >= MaxElements);
 			const uint32 CalculatedMaxElements = Set.Max();
