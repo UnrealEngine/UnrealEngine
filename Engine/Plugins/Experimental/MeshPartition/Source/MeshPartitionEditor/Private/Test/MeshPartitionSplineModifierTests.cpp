@@ -621,62 +621,6 @@ TEST_CLASS_WITH_FLAGS(SplineModifierTests, "MeshPartition.Modifier.Splines", EAu
 				});
 	}
 
-	// QMetry: UE - TC - 20620	
-	TEST_METHOD(Verify_Temporarily_Disabling_Processing_Of_The_Spline_Modifier_In_Preview_Sections)
-	{
-		TestCommandBuilder
-			.Until(TEXT("Wait for initial modifier processing to complete"), [this]()
-				{
-					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
-				})
-			.Then(TEXT("Set the temporarily disable value to true"), [this]()
-				{
-					const FScopedTransaction Transaction(FText::FromString(TEXT("Temporarily disabled in Editor")));
-					SplineModifier->Modify();
-
-					SplineModifier->SetIsTemporarilyDisabledInEditor(true);
-					SplineModifier->UpdateSplineData();
-				})
-			.Until(TEXT("Wait for modifier update to process"), [this]()
-				{
-					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
-				})
-			.Then(TEXT("Verify that spline modifier has been temporarily disabled, and validate generated mesh against ground truth"), [this]()
-				{
-					ASSERT_THAT(IsTrue(SplineModifier->IsTemporarilyDisabledInEditor(), TEXT("Spline modifier is still enabled in editor")));
-					const FString TestName = TEXT("Verify_Temporarily_Disabling_Processing_Of_The_Spline_Modifier_In_Preview_Sections_Disabled");
-					CompareToReferenceAsset(TestName);
-				})
-			.Then(TEXT("Test Undo function on the feature"), [this]()
-				{
-					GEditor->UndoTransaction();
-				})
-			.Until(TEXT("Wait for modifier update to process"), [this]()
-				{
-					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
-				})
-			.Then(TEXT("Validate the effects of the Undo function: Temporarily disable value should be set to false again, and the modifier should be enable"), [this]()
-				{
-					ASSERT_THAT(IsFalse(SplineModifier->IsTemporarilyDisabledInEditor(), TEXT("Spline modifier is still disabled in editor")));
-					const FString TestName = TEXT("Verify_Temporarily_Disabling_Processing_Of_The_Spline_Modifier_In_Preview_Sections_Enabled");
-					CompareToReferenceAsset(TestName);
-				})
-			.Then(TEXT("Test Redo function on the feature"), [this]()
-				{
-					GEditor->RedoTransaction();
-				})
-			.Until(TEXT("Wait for modifier update to process"), [this]()
-				{
-					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
-				})
-			.Then(TEXT("Validate the effects of the Redo function: Temporarily disable value should be set to true, and the modifier should be disabled again"), [this]()
-				{
-					ASSERT_THAT(IsTrue(SplineModifier->IsTemporarilyDisabledInEditor(), TEXT("Spline modifier is still enabled in editor")));
-					const FString TestName = TEXT("Verify_Temporarily_Disabling_Processing_Of_The_Spline_Modifier_In_Preview_Sections_Disabled");
-					CompareToReferenceAsset(TestName);
-				});
-	}
-
 	AFTER_EACH()
 	{
 		ScopedEditorWorld.Reset();

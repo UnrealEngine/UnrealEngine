@@ -577,14 +577,6 @@ public:
 	virtual bool IsTemporarilyDisabledInEditor() const { return bIsTemporarilyDisabledInEditor; }
 
 	/**
-	* @param bInIsTemporarilyDisabledInEditor Sets whether to temporarily disable processing this modifier in any Mesh Partition builds.
-	*/
-	void SetIsTemporarilyDisabledInEditor(bool bInIsTemporarilyDisabledInEditor)
-	{
-		bIsTemporarilyDisabledInEditor = bInIsTemporarilyDisabledInEditor;
-	}
-
-	/**
 	* @return The raw value of the serialized bIsDisabled flag.
 	*/
 	bool GetIsDisabledFlag() const { return bIsDisabled; }
@@ -721,7 +713,7 @@ private:
 	* Note: Builds containing temporarily disabled modifiers do not get written to DDC,
 	* as this state is expected to be reset on next map load. Also does not affect compiled section builds.
 	*/
-	UPROPERTY(EditInstanceOnly, Category = "Modifier|ModifierSettings", Transient, DuplicateTransient, TextExportTransient, Meta = (DisplayName = "Disabled only in Editor", EditCondition = "!bIsDisabled"))
+	UPROPERTY(EditInstanceOnly, Category = "Modifier|ModifierSettings", SkipSerialization, Transient, DuplicateTransient, TextExportTransient, Meta = (DisplayName = "Disabled only in Editor", EditCondition = "!bIsDisabled"))
 	bool bIsTemporarilyDisabledInEditor = false;
 
 	// The last bounds of the modifier that were integrated into the built mesh
