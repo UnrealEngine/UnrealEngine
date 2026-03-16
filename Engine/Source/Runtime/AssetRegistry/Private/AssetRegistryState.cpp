@@ -3,7 +3,6 @@
 #include "AssetRegistry/AssetRegistryState.h"
 
 #include "Algo/Compare.h"
-#include "AssetRegistry/LinearBlockAllocator.h"
 #include "AssetRegistry/ParallelSort.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
@@ -18,6 +17,7 @@
 #include "DependsNode.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
 #include "Logging/StructuredLog.h"
+#include "Memory/LinearAllocator.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
@@ -1431,7 +1431,7 @@ void FilterAssetsByPackageName(
 		if (TOptional<TConstArrayView<FAssetDataPtrIndex>> Array = AccelerationMap.Find(Key))
 		{
 			Matches.Add(*Array);
-			TotalMatches += Matches.Num();
+			TotalMatches += Array->Num();
 		}
 	}
 
@@ -2353,7 +2353,7 @@ TArray<FAssetData*> FAssetRegistryState::GetMutableAssetsSortedByObjectPath()
 			SortDatas.Emplace_GetRef().AssetData = &AssetData;
 		});
 
-	UE::FLinearBlockAllocator SharedAllocator;
+	UE::FLinearBlockAllocator SharedAllocator(nullptr, 0U, ESPMode::NotThreadSafe);
 	TArray<UE::FLinearBlockAllocatorThreadAccessor> ThreadAllocators;
 	// Set minbatchsize to avoid wasting memory by having threads allocate a 64K block and then not use most of it
 	constexpr int32 MinSetupBatchSize = 500;
@@ -2363,6 +2363,7 @@ TArray<FAssetData*> FAssetRegistryState::GetMutableAssetsSortedByObjectPath()
 		// ContextConstructor
 		[&SharedAllocator](int32 ThreadIndex, int32 NumThreads) -> UE::FLinearBlockAllocator&
 		{
+			// ParallelFor passes return value into the FLinearBlockAllocatorThreadAccessor constructor.
 			return SharedAllocator;
 		},
 		// Body
@@ -3718,7 +3719,7 @@ void FAssetRegistryState::RemoveAssetData(FAssetData* AssetData, bool bRemoveDep
 	TBitArray<> bOutRemovedAssetDatas(false, 1);
 	TBitArray<> bOutRemovedPackageDatas(false, 1);
 	RemoveAssetDatas({ &AssetData, 1 }, bRemoveDependencyData, bOutRemovedAssetDatas, bOutRemovedPackageDatas);
-	bRemoveDependencyData = bOutRemovedAssetDatas[0];
+	bOutRemovedAssetData = bOutRemovedAssetDatas[0];
 	bOutRemovedPackageData = bOutRemovedPackageDatas[0];
 }
 
