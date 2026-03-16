@@ -4,6 +4,7 @@
 #include "AvaRemoteControlRebind.h"
 #include "AvaRemoteControlUtils.h"
 #include "AvaScene.h"
+#include "AvaSceneSubsystem.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreamingDynamic.h"
 #include "Engine/LocalPlayer.h"
@@ -418,6 +419,19 @@ bool UAvaPlayableLevelStreaming::IsReadyToPlay() const
 	{
 		return false;
 	}
+
+	if (const ULevel* LoadedLevel = GetLoadedLevel())
+	{
+		if (UWorld* const World = LoadedLevel->GetWorld())
+		{
+			const UAvaSceneSubsystem* const SceneSubsystem = World->GetSubsystem<UAvaSceneSubsystem>();
+			if (SceneSubsystem && !SceneSubsystem->IsReadyToPlay(LoadedLevel))
+			{
+				return false;
+			}
+		}
+	}
+
 	for (const UAvaPlayableLevelStreaming* SubPlayable : SubPlayables)
 	{
 		if (SubPlayable && !SubPlayable->IsReadyToPlay())

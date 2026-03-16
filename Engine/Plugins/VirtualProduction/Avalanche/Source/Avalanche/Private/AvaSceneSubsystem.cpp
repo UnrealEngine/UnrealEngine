@@ -6,6 +6,8 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "IAvaSceneInterface.h"
+#include "IText3DBuildSystem.h"
+#include "Utilities/Text3DUtilities.h"
 
 namespace UE::Ava::Private
 {
@@ -37,12 +39,12 @@ IAvaSceneInterface* UAvaSceneSubsystem::GetSceneInterface() const
 	return nullptr;
 }
 
-IAvaSceneInterface* UAvaSceneSubsystem::GetSceneInterface(ULevel* InLevel) const
+IAvaSceneInterface* UAvaSceneSubsystem::GetSceneInterface(const ULevel* InLevel) const
 {
 	return SceneInterfaces.FindRef(InLevel).Get();
 }
 
-IAvaSceneInterface* UAvaSceneSubsystem::FindSceneInterface(ULevel* InLevel)
+IAvaSceneInterface* UAvaSceneSubsystem::FindSceneInterface(const ULevel* InLevel)
 {
 	AAvaScene* SceneActor = nullptr;
 	if (InLevel)
@@ -50,6 +52,12 @@ IAvaSceneInterface* UAvaSceneSubsystem::FindSceneInterface(ULevel* InLevel)
 		InLevel->Actors.FindItemByClass(&SceneActor);
 	}
 	return SceneActor;
+}
+
+bool UAvaSceneSubsystem::IsReadyToPlay(const UObject* InContextObject) const
+{
+	const IText3DBuildSystemInterface* const TextBuildSystem = UE::Text3D::Utilities::FindBuildSystem(this);
+	return !TextBuildSystem || !TextBuildSystem->IsBuildInProgress();
 }
 
 void UAvaSceneSubsystem::PostInitialize()

@@ -9,10 +9,12 @@
 #include "UObject/WeakInterfacePtr.h"
 #include "AvaSceneSubsystem.generated.h"
 
+#define UE_API AVALANCHE_API
+
 class IAvaSceneInterface;
 class ULevel;
 
-UCLASS(MinimalAPI, DisplayName = "Motion Design Scene Subsystem")
+UCLASS(MinimalAPI, BlueprintType, DisplayName = "Motion Design Scene Subsystem")
 class UAvaSceneSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
@@ -20,27 +22,31 @@ class UAvaSceneSubsystem : public UTickableWorldSubsystem
 public:
 	void RegisterSceneInterface(ULevel* InLevel, IAvaSceneInterface* InSceneInterface);
 
-	AVALANCHE_API FTSTicker& GetTicker();
+	UE_API FTSTicker& GetTicker();
 
 	/** Gets the Scene Interface for the World's Persistent Level */
-	AVALANCHE_API IAvaSceneInterface* GetSceneInterface() const;
+	UE_API IAvaSceneInterface* GetSceneInterface() const;
 
 	/** Gets the Scene Interface for the provided Level */
-	AVALANCHE_API IAvaSceneInterface* GetSceneInterface(ULevel* InLevel) const;
+	UE_API IAvaSceneInterface* GetSceneInterface(const ULevel* InLevel) const;
 
 	/** Returns the first interface found in the given Level, if any */
-	AVALANCHE_API static IAvaSceneInterface* FindSceneInterface(ULevel* InLevel);
+	UE_API static IAvaSceneInterface* FindSceneInterface(const ULevel* InLevel);
+
+	/** Determines whether the motion design is ready for play */
+	UFUNCTION(BlueprintPure, Category="Motion Design", meta=(DefaultToSelf="InContextObject"))
+	UE_API bool IsReadyToPlay(const UObject* InContextObject) const;
 
 protected:
 	//~ Begin UWorldSubsystem
-	AVALANCHE_API virtual void PostInitialize() override;
-	AVALANCHE_API virtual bool DoesSupportWorldType(const EWorldType::Type InWorldType) const override;
+	UE_API virtual void PostInitialize() override;
+	UE_API virtual bool DoesSupportWorldType(const EWorldType::Type InWorldType) const override;
 	//~ End UWorldSubsystem
 
 	//~ Begin FTickableObjectBase
-	AVALANCHE_API virtual bool IsTickableInEditor() const override;
-	AVALANCHE_API virtual void Tick(float InDeltaTime) override;
-	AVALANCHE_API virtual TStatId GetStatId() const override;
+	UE_API virtual bool IsTickableInEditor() const override;
+	UE_API virtual void Tick(float InDeltaTime) override;
+	UE_API virtual TStatId GetStatId() const override;
 	//~ End FTickableObjectBase
 
 private:
@@ -49,3 +55,5 @@ private:
 
 	TMap<TWeakObjectPtr<ULevel>, TWeakInterfacePtr<IAvaSceneInterface>> SceneInterfaces;
 };
+
+#undef UE_API
