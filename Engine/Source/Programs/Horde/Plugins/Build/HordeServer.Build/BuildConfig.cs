@@ -65,6 +65,12 @@ namespace HordeServer
 		public TimeSpan? AgentShutdownIfDisabledGracePeriod { get; set; } = null;
 
 		/// <summary>
+		/// RoboMerge branchmap file configuration for the merge graph service.
+		/// When null or empty, the service is inert (no Perforce connections, no API data).
+		/// </summary>
+		public RoboMergeConfig? Robomerge { get; set; }
+
+		/// <summary>
 		/// Configuration for different artifact types
 		/// </summary>
 		public List<ArtifactTypeConfig> ArtifactTypes { get; set; } = new List<ArtifactTypeConfig>();
@@ -622,5 +628,31 @@ namespace HordeServer
 		/// List of autosdk streams
 		/// </summary>
 		public List<AutoSdkWorkspace> AutoSdk { get; set; } = new List<AutoSdkWorkspace>();
+	}
+
+	/// <summary>
+	/// Configuration for the RoboMerge branchmap service
+	/// </summary>
+	public class RoboMergeConfig
+	{
+		/// <summary>
+		/// Perforce depot paths to branchmap JSON files.
+		/// Plain depot paths (e.g. "//MyProject/Main/Build/Streams/myproject.branchmap.json").
+		/// All files are read from the Perforce cluster specified by <see cref="PerforceCluster"/>.
+		/// </summary>
+		public List<string> BranchmapFiles { get; set; } = new List<string>();
+
+		/// <summary>
+		/// Perforce cluster name to connect to for reading branchmap files.
+		/// Maps to a connection configured in BuildServerConfig.Perforce[].
+		/// Default: "default" (uses the default Perforce connection).
+		/// </summary>
+		public string PerforceCluster { get; set; } = "default";
+
+		/// <summary>
+		/// How often to poll Perforce for branchmap file changes. Default: 5 minutes.
+		/// Changing this requires a server restart (ticker interval is set at construction time).
+		/// </summary>
+		public TimeSpan TickInterval { get; set; } = TimeSpan.FromMinutes(5);
 	}
 }

@@ -18,16 +18,14 @@ namespace HordeServer.RoboMerge
 	public class RoboMergeController : HordeControllerBase
 	{
 		readonly IMergeGraphService _mergeGraphService;
-		readonly IOptionsMonitor<BuildServerConfig> _serverConfig;
 		readonly IOptionsSnapshot<BuildConfig> _buildConfig;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public RoboMergeController(IMergeGraphService mergeGraphService, IOptionsMonitor<BuildServerConfig> serverConfig, IOptionsSnapshot<BuildConfig> buildConfig)
+		public RoboMergeController(IMergeGraphService mergeGraphService, IOptionsSnapshot<BuildConfig> buildConfig)
 		{
 			_mergeGraphService = mergeGraphService;
-			_serverConfig = serverConfig;
 			_buildConfig = buildConfig;
 		}
 
@@ -76,7 +74,7 @@ namespace HordeServer.RoboMerge
 			IReadOnlyList<MergeGraph> graphs = _mergeGraphService.GetMergeGraphs();
 			return new GetRoboMergeStatusResponse
 			{
-				IsConfigured = _serverConfig.CurrentValue.Robomerge?.BranchmapFiles?.Count > 0,
+				IsConfigured = _buildConfig.Value.Robomerge?.BranchmapFiles?.Count > 0,
 				GraphsLoaded = graphs.Count > 0,
 				GraphCount = graphs.Count,
 				BotNames = graphs.Select(g => g.BotName).ToList(),

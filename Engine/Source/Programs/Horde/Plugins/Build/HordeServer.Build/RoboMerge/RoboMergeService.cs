@@ -67,7 +67,7 @@ namespace HordeServer.RoboMerge
 	internal sealed class RoboMergeService : IHostedService, IAsyncDisposable, IMergeGraphService
 	{
 		readonly IPerforceService _perforceService;
-		readonly IOptionsMonitor<BuildServerConfig> _serverConfig;
+		readonly IOptionsMonitor<BuildConfig> _buildConfig;
 		readonly ILogger<RoboMergeService> _logger;
 
 		readonly ITicker _ticker;
@@ -99,16 +99,16 @@ namespace HordeServer.RoboMerge
 		/// </summary>
 		public RoboMergeService(
 			IPerforceService perforceService,
-			IOptionsMonitor<BuildServerConfig> serverConfig,
+			IOptionsMonitor<BuildConfig> buildConfig,
 			IClock clock,
 			Meter meter,
 			ILogger<RoboMergeService> logger)
 		{
 			_perforceService = perforceService;
-			_serverConfig = serverConfig;
+			_buildConfig = buildConfig;
 			_logger = logger;
 
-			_tickInterval = serverConfig.CurrentValue.Robomerge?.TickInterval ?? TimeSpan.FromMinutes(5);
+			_tickInterval = buildConfig.CurrentValue.Robomerge?.TickInterval ?? TimeSpan.FromMinutes(5);
 
 			_ticker = clock.AddTicker<RoboMergeService>(s_initialDelay, TickInternalAsync, logger);
 
@@ -145,7 +145,7 @@ namespace HordeServer.RoboMerge
 			Stopwatch sw = Stopwatch.StartNew();
 			try
 			{
-				BuildServerConfig config = _serverConfig.CurrentValue;
+				BuildConfig config = _buildConfig.CurrentValue;
 				List<string>? files = config.Robomerge?.BranchmapFiles;
 				if (files == null || files.Count == 0)
 				{
