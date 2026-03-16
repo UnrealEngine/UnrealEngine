@@ -52,7 +52,7 @@ namespace Audio
 				return &ChannelGains.GetData()[InOutputChannelIndex * NumInputChannels];
 			}
 
-			virtual void ProcessAudio(TArrayView<const float> InSamples, TArray<TArrayView<float>>& OutMultiChannelAudio) const override
+			virtual void ProcessAudio(TArrayView<const float> InSamples, const TArray<TArrayView<float>>& OutMultiChannelAudio) const override
 			{
 				checkf((InSamples.Num() % NumInputChannels) == 0, TEXT("Input sample buffer contains partial audio frame."));
 				checkf((InSamples.Num() / NumInputChannels) == GetMultichannelBufferNumFrames(OutMultiChannelAudio), TEXT("Audio buffer frame count mismatch."));
@@ -120,7 +120,7 @@ namespace Audio
 
 			virtual ~TConvertDeinterleave() = default;
 
-			virtual void ProcessAudio(TArrayView<const float> InSamples, TArray<TArrayView<float>>& OutMultiChannelAudio) const override
+			virtual void ProcessAudio(TArrayView<const float> InSamples, const TArray<TArrayView<float>>& OutMultiChannelAudio) const override
 			{
 				checkf(InSamples.Num() == GetMultichannelBufferNumFrames(OutMultiChannelAudio), TEXT("Audio buffer frame count mismatch."));
 				checkf(NumOutputChannels == OutMultiChannelAudio.Num(), TEXT("Output audio buffer not initialized to expected channel count."));
@@ -164,7 +164,7 @@ namespace Audio
 			}
 
 			virtual ~TConvertDeinterleave() = default;
-			virtual void ProcessAudio(TArrayView<const float> InSamples, TArray<TArrayView<float>>& OutMultiChannelAudio) const override
+			virtual void ProcessAudio(TArrayView<const float> InSamples, const TArray<TArrayView<float>>& OutMultiChannelAudio) const override
 			{
 				checkf(InSamples.Num() == GetMultichannelBufferNumFrames(OutMultiChannelAudio), TEXT("Audio buffer frame count mismatch."));
 				checkf(1 == OutMultiChannelAudio.Num(), TEXT("Output audio buffer not initialized to expected channel count."));

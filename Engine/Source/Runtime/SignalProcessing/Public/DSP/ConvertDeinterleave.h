@@ -58,7 +58,7 @@ namespace Audio
 		 *                     the input samples and possibly upmixing or downmixing
 		 *                     them to the target channel count. 
 		 */
-		virtual void ProcessAudio(TArrayView<const float> InSamples, TArray<TArrayView<float>>& OutMultiChannelAudio) const = 0;
+		virtual void ProcessAudio(TArrayView<const float> InSamples, const TArray<TArrayView<float>>& OutMultiChannelAudio) const = 0;
 
 
 		/** Create an IConvertDeinterleave object for a given number of input

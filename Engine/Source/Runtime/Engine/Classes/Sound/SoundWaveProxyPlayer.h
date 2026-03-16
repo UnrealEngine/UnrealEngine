@@ -152,7 +152,7 @@ public:
 	 * 
 	 * @param OutMultiChannelAudio 
 	 */
-	UE_API void RenderMultiChannelAudio(Audio::FMultichannelBufferView& OutMultiChannelAudio);
+	UE_API void RenderMultiChannelAudio(const Audio::FMultichannelBufferView& OutMultiChannelAudio);
 
 	/**
 	 * Render audio from the Wave Source based on the current Speed, Loop Settings, and Desired output Sample Rate

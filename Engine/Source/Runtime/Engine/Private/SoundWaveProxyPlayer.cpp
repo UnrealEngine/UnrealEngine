@@ -279,7 +279,7 @@ void FSoundWaveProxyPlayer::RenderMultiChannelAudio(int32 BlockFrameIndex, Audio
 	RenderMultiChannelAudio(OutMultiChannelAudio);
 }
 
-void FSoundWaveProxyPlayer::RenderMultiChannelAudio(Audio::FMultichannelBufferView& OutMultiChannelAudio)
+void FSoundWaveProxyPlayer::RenderMultiChannelAudio(const Audio::FMultichannelBufferView& OutMultiChannelAudio)
 {
 	check(SoundWave.IsValid());
 	
@@ -290,7 +290,7 @@ void FSoundWaveProxyPlayer::RenderMultiChannelAudio(Audio::FMultichannelBufferVi
 	
 	if (IsFinished())
 	{
-		for (TArrayView<float>& Audio : OutMultiChannelAudio)
+		for (const TArrayView<float>& Audio : OutMultiChannelAudio)
 		{
 			FMemory::Memset(Audio.GetData(), 0, Audio.Num() * Audio.GetTypeSize());
 		}
