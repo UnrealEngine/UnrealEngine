@@ -301,6 +301,7 @@ namespace D3DX12Residency
 			pSyncManager = pSyncManagerIn;
 			MaxResidencySetSize = MaxSize;
 			
+			// BEGIN EPIC MOD
 			if (MaxSize)
 			{
 				ppSet = new ManagedObject*[MaxResidencySetSize];
@@ -313,6 +314,7 @@ namespace D3DX12Residency
 			// That is not a fatal error though, so we accept the zero case here, otherwise new[] below returns nullptr, and a spurious E_OUTOFMEMORY is returned from ExecuteSubset()
 			// resulting in the termination of the process with a confusing "driver crash" end user message.
 			return true;
+			// END EPIC MOD
 		}
 
 		inline void Realloc()
@@ -418,9 +420,16 @@ namespace D3DX12Residency
 
 			HRESULT GPUWait(ID3D12CommandQueue* pQueue)
 			{
-				HRESULT hr = pQueue->Wait(pFence, FenceValue);
-				RESIDENCY_CHECK_RESULT(hr);
-				return hr;
+				if (FenceValue > 0)
+				{
+					HRESULT hr = pQueue->Wait(pFence, FenceValue);
+					RESIDENCY_CHECK_RESULT(hr);
+					return hr;
+				}
+				else
+				{
+					return S_OK;
+				}
 			}
 
 			HRESULT GPUSignal(ID3D12CommandQueue* pQueue)
