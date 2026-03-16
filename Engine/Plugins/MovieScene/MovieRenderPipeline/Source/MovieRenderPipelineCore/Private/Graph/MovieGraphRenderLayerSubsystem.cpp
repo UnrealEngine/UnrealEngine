@@ -258,6 +258,12 @@ void UMovieGraphRenderPropertyModifier::ApplyModifier(const UWorld* World)
 			CachedState.bHoldout = AsExponentialHeightFogComponent->bHoldout;
 			CachedState.bAffectIndirectLightingWhileHidden = !AsExponentialHeightFogComponent->bRenderInMainPass;
 		}
+		else
+		{
+			// General fallback for other USceneComponent types (e.g., lights, decals) that don't inherit
+			// from UPrimitiveComponent. Only bIsHidden is applicable for these component types.
+			CachedState.bIsHidden = InComponent->bHiddenInGame;
+		}
 	};
 
 	auto CacheActorState = [this](AActor* InActor)
@@ -414,6 +420,15 @@ void UMovieGraphRenderPropertyModifier::SetActorAndComponentState(const TArray<F
 		else if (UExponentialHeightFogComponent* AsExponentialHeightFogComponent = Cast<UExponentialHeightFogComponent>(InComponent))
 		{
 			SetStateForVolumetrics(AsExponentialHeightFogComponent, InNewComponentState);
+		}
+		else if (USceneComponent* AsSceneComponent = Cast<USceneComponent>(InComponent))
+		{
+			// General fallback for other USceneComponent types (e.g., lights, decals) that don't inherit
+			// from UPrimitiveComponent. Only bIsHidden is applicable for these component types.
+			if (bOverride_bIsHidden)
+			{
+				AsSceneComponent->SetHiddenInGame(InNewComponentState.bIsHidden);
+			}
 		}
 	};
 
