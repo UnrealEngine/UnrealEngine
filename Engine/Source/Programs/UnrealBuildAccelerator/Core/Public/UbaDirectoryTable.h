@@ -112,6 +112,11 @@ namespace uba
 			PopulateDirectoryNoLock(hasher, dir);
 		}
 
+		bool IsDirectoryUpToDate(Directory& dir)
+		{
+			return dir.parseOffset == dir.tableOffset;
+		}
+
 		void PopulateDirectoryNoLock(const StringKeyHasher& hasher, Directory& dir)
 		{
 			if (dir.parseOffset == dir.tableOffset)
