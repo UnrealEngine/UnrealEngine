@@ -121,7 +121,11 @@ namespace uba
 			else if (c == '.' && lastChar == '.')
 				hasDotDot = true;
 			else if (c == ':')
+			{
+				if (isAbsolute)
+					return false;
 				isAbsolute = true;
+			}
 			if (c == '\\')
 			{
 				if (lastChar == '.')

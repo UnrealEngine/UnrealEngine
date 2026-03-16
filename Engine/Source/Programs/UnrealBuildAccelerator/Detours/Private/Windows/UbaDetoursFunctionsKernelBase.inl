@@ -841,6 +841,7 @@ DWORD Detoured_GetFileAttributesW(LPCWSTR lpFileName)
 	if (!FixPath(fixedPath, lpFileName))
 	{
 		DEBUG_LOG_DETOURED(L"GetFileAttributesW", L"(BAD_PATH) (%ls) -> INVALID_FILE_ATTRIBUTES", lpFileName);
+		SetLastError(ERROR_INVALID_NAME);
 		return INVALID_FILE_ATTRIBUTES;
 	}
 	DevirtualizePath(fixedPath);
