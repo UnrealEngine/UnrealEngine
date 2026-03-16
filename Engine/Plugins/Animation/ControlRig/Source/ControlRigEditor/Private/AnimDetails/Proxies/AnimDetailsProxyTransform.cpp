@@ -2,6 +2,7 @@
 
 #include "AnimDetailsProxyTransform.h"
 
+#include "AnimDetailsScopedPropertyChangedEvent.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.h"
 #include "ConstraintsManager.h"
@@ -681,104 +682,68 @@ void UAnimDetailsProxyTransform::SetSequencerBindingValueFromCurrent(const FRigC
 	TransformUtils::GetActorAndSceneComponentFromObject(BoundObject, ActorThatChanged, SceneComponentThatChanged);
 	if (SceneComponentThatChanged)
 	{
-		FProperty* ValueProperty = nullptr;
+		FStructProperty* StructProperty = nullptr;
 		FProperty* AxisProperty = nullptr;
 		if (Context.SetKey != EControlRigSetKey::Never)
 		{
 			EControlRigContextChannelToKey ChannelsToKey = (EControlRigContextChannelToKey)Context.KeyMask;
 			if (EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::TranslationX))
 			{
-				ValueProperty = FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeLocationPropertyName());
+				StructProperty = CastField<FStructProperty>(FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeLocationPropertyName()));
 				AxisProperty = FindFProperty<FDoubleProperty>(TBaseStructure<FVector>::Get(), GET_MEMBER_NAME_CHECKED(FVector, X));
 			}
 			if (EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::TranslationY))
 			{
-				ValueProperty = FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeLocationPropertyName());
+				StructProperty = CastField<FStructProperty>(FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeLocationPropertyName()));
 				AxisProperty = FindFProperty<FDoubleProperty>(TBaseStructure<FVector>::Get(), GET_MEMBER_NAME_CHECKED(FVector, Y));
 			}
 			if (EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::TranslationZ))
 			{
-				ValueProperty = FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeLocationPropertyName());
+				StructProperty = CastField<FStructProperty>(FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeLocationPropertyName()));
 				AxisProperty = FindFProperty<FDoubleProperty>(TBaseStructure<FVector>::Get(), GET_MEMBER_NAME_CHECKED(FVector, Z));
 			}
 
 			if (EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::RotationX))
 			{
-				ValueProperty = FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeRotationPropertyName());
+				StructProperty = CastField<FStructProperty>(FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeRotationPropertyName()));
 				AxisProperty = FindFProperty<FDoubleProperty>(TBaseStructure<FRotator>::Get(), GET_MEMBER_NAME_CHECKED(FRotator, Roll));
 			}
 			if (EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::RotationY))
 			{
-				ValueProperty = FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeRotationPropertyName());
+				StructProperty = CastField<FStructProperty>(FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeRotationPropertyName()));
 				AxisProperty = FindFProperty<FDoubleProperty>(TBaseStructure<FRotator>::Get(), GET_MEMBER_NAME_CHECKED(FRotator, Pitch));
 			}
 			if (EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::RotationZ))
 			{
-				ValueProperty = FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeRotationPropertyName());
+				StructProperty = CastField<FStructProperty>(FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeRotationPropertyName()));
 				AxisProperty = FindFProperty<FDoubleProperty>(TBaseStructure<FRotator>::Get(), GET_MEMBER_NAME_CHECKED(FRotator, Yaw));
 			}
 			if (EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::ScaleX))
 			{
-				ValueProperty = FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeScale3DPropertyName());
+				StructProperty = CastField<FStructProperty>(FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeScale3DPropertyName()));
 				AxisProperty = FindFProperty<FDoubleProperty>(TBaseStructure<FVector>::Get(), GET_MEMBER_NAME_CHECKED(FVector, X));
 			}
 			if (EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::ScaleY))
 			{
-				ValueProperty = FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeScale3DPropertyName());
+				StructProperty = CastField<FStructProperty>(FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeScale3DPropertyName()));
 				AxisProperty = FindFProperty<FDoubleProperty>(TBaseStructure<FVector>::Get(), GET_MEMBER_NAME_CHECKED(FVector, Y));
 			}
 			if (EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::ScaleZ))
 			{
-				ValueProperty = FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeScale3DPropertyName());
+				StructProperty = CastField<FStructProperty>(FindFProperty<FProperty>(USceneComponent::StaticClass(), USceneComponent::GetRelativeScale3DPropertyName()));
 				AxisProperty = FindFProperty<FDoubleProperty>(TBaseStructure<FVector>::Get(), GET_MEMBER_NAME_CHECKED(FVector, Z));
 			}
 		}
-
-		// Have to downcast here because of function overloading and inheritance not playing nicely
-		if (ValueProperty)
+				
+		if (StructProperty && AxisProperty)
 		{
-			const TArray<UObject*> ModifiedObjects = { BoundObject };
-			FPropertyChangedEvent PropertyChangedEvent(ValueProperty, EPropertyChangeType::ValueSet, MakeArrayView(ModifiedObjects));
+			const UE::ControlRigEditor::FAnimDetailsScopedPropertyChangedEvent ScopedPropertyChangedEvent(*BoundObject, *StructProperty, *AxisProperty);
 			
-			FEditPropertyChain PropertyChain;
-			if (AxisProperty)
-			{
-				PropertyChain.AddHead(AxisProperty);
-			}
+			SceneComponentThatChanged->SetRelativeTransform(RealTransform, false, nullptr, ETeleportType::None);
 
-			PropertyChain.AddHead(ValueProperty);
-			FPropertyChangedChainEvent PropertyChangedChainEvent(PropertyChain, PropertyChangedEvent);
-			((UObject*)SceneComponentThatChanged)->PreEditChange(PropertyChain);
-
-			if (ActorThatChanged && ActorThatChanged->GetRootComponent() == SceneComponentThatChanged)
-			{
-				((UObject*)ActorThatChanged)->PreEditChange(PropertyChain);
-			}
-		}
-		SceneComponentThatChanged->SetRelativeTransform(RealTransform, false, nullptr, ETeleportType::None);
-
-		// Force the location and rotation values to avoid Rot->Quat->Rot conversions
-		SceneComponentThatChanged->SetRelativeLocation_Direct(TLocation);
-		SceneComponentThatChanged->SetRelativeRotationExact(TRotation);
-
-		if (ValueProperty)
-		{
-			const TArray<UObject*> ModifiedObjects = { BoundObject };
-			FPropertyChangedEvent PropertyChangedEvent(ValueProperty, EPropertyChangeType::ValueSet, MakeArrayView(ModifiedObjects));
-
-			FEditPropertyChain PropertyChain;
-			if (AxisProperty)
-			{
-				PropertyChain.AddHead(AxisProperty);
-			}
-
-			PropertyChain.AddHead(ValueProperty);
-			FPropertyChangedChainEvent PropertyChangedChainEvent(PropertyChain, PropertyChangedEvent);
-			((UObject*)SceneComponentThatChanged)->PostEditChangeChainProperty(PropertyChangedChainEvent);
-			if (ActorThatChanged && ActorThatChanged->GetRootComponent() == SceneComponentThatChanged)
-			{
-				((UObject*)ActorThatChanged)->PostEditChangeChainProperty(PropertyChangedChainEvent);
-			}
+			// Force the location and rotation values to avoid Rot->Quat->Rot conversions
+			SceneComponentThatChanged->SetRelativeLocation_Direct(TLocation);
+			SceneComponentThatChanged->SetRelativeRotationExact(TRotation);
 		}
 
 		GUnrealEd->UpdatePivotLocationForSelection();
