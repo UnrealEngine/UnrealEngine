@@ -172,7 +172,7 @@ void UAvaMask2DBaseModifier::UpdateCanvas()
 {
 	// Reset/invalidate cached
 	LastResolvedCanvasName = NAME_None;
-	CanvasWeak.Reset();
+	ResetCanvas();
 
 #if WITH_EDITOR
 	if (!Channel.IsNone())
@@ -563,11 +563,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MaterialCollectionHandleData_DEPRECATED.Remove(InActor);
 	MaterialCollectionHandles.Remove(InActor);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	if (UAvaGizmoComponent* FoundComponent = InActor->FindComponentByClass<UAvaGizmoComponent>())
-	{
-		FoundComponent->DestroyComponent();
-	}
 }
 
 void UAvaMask2DBaseModifier::OnChannelChanged()
@@ -632,6 +627,7 @@ void UAvaMask2DBaseModifier::TryResolveCanvas()
 		{
 			LastResolvedCanvasName = Canvas->GetCanvasName();
 			CanvasWeak = Canvas;
+			OnCanvasSet(Canvas);
 		}
 	}
 }
@@ -670,7 +666,7 @@ UGeometryMaskCanvas* UAvaMask2DBaseModifier::GetCurrentCanvas()
 	if (LastResolvedCanvasName.IsNone() || LastResolvedCanvasName != GetChannel())
 	{
 		LastResolvedCanvasName = NAME_None;
-		CanvasWeak.Reset();
+		ResetCanvas();
 	}
 
 	if (!CanvasWeak.IsValid())
@@ -725,6 +721,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		}
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UAvaMask2DBaseModifier::ResetCanvas()
+{
+	OnCanvasReset();
+	CanvasWeak.Reset();
 }
 
 #undef LOCTEXT_NAMESPACE

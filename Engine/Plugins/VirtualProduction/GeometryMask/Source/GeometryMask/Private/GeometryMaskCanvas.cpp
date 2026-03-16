@@ -2,12 +2,14 @@
 
 #include "GeometryMaskCanvas.h"
 #include "Algo/RemoveIf.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/CanvasRenderTarget2D.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GeometryMaskCanvasResource.h"
 #include "GeometryMaskCanvasSharedData.h"
 #include "GeometryMaskModule.h"
+#include "GeometryMaskWriter.h"
 #include "IGeometryMaskWriteInterface.h"
 
 const FName UGeometryMaskCanvas::ApplyBlurPropertyName = GET_MEMBER_NAME_CHECKED(UGeometryMaskCanvas, bApplyBlur);
@@ -238,7 +240,7 @@ void UGeometryMaskCanvas::RemoveInvalidWriters()
 	}
 }
 
-void UGeometryMaskCanvas::OnDrawToCanvas(const FGeometryMaskDrawingContext& InDrawingContext, FCanvas* InCanvas)
+void UGeometryMaskCanvas::OnDrawToCanvas(const FGeometryMaskDrawingContext& InDrawingContext, FSceneView& InView, FCanvas* InCanvas)
 {
 	if (!ensure(InCanvas))
 	{
@@ -250,13 +252,28 @@ void UGeometryMaskCanvas::OnDrawToCanvas(const FGeometryMaskDrawingContext& InDr
 	// Sort so subtract happens after additive, etc.
 	SortWriters();
 
-	for (const TWeakInterfacePtr<IGeometryMaskWriteInterface>& Writer : Writers)
+	for (const TWeakInterfacePtr<IGeometryMaskWriteInterface>& WriterWeak : Writers)
 	{
-		if (Writer.IsValid())
+		IGeometryMaskWriteInterface* const Writer = WriterWeak.Get();
+		if (!Writer)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskCanvas::OnDrawToCanvas_Writer);
-			DECLARE_SCOPE_CYCLE_COUNTER(TEXT("UGeometryMaskCanvas::OnDrawToCanvas"), STAT_GeometryMask_Update, STATGROUP_GeometryMask);
-			Writer->DrawToCanvas(InCanvas);	
+			continue;
+		}
+
+		// Draw the mask primitives to canvas
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(IGeometryMaskWriteInterface::OnDrawToCanvas);
+			Writer->DrawToCanvas(InCanvas);
+		}
+
+		// Add the mask primitives to the hidden list
+		if (UE::GeometryMask::FMaskWriter* MaskWriter = Writer->GetMaskWriter())
+		{
+			MaskWriter->ForEachMaskPrimitive(
+				[&InView](TNotNull<const UPrimitiveComponent*> InComponent)
+				{
+					InView.HiddenPrimitives.Add(InComponent->GetPrimitiveSceneId());
+				});
 		}
 	}
 }
@@ -279,7 +296,6 @@ void UGeometryMaskCanvas::Initialize(const FInitParams& InInitParams)
 	CanvasId = FGeometryMaskCanvasId(InInitParams.Level, CanvasName);
 
 	CanvasResource = NewObject<UGeometryMaskCanvasResource>(this);
-	CanvasResource->OnDrawToCanvas().AddUObject(this, &UGeometryMaskCanvas::OnDrawToCanvas);
 	CanvasResource->Initialize(InInitParams.RenderTarget, InInitParams.SliceIndex, InInitParams.SharedData);
 	UpdateRenderParameters();
 }

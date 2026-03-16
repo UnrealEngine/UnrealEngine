@@ -106,7 +106,7 @@ protected:
 	void StoreActorState(AActor* InActor);
 
 	/** Additional channels to read from */
-	UPROPERTY(EditInstanceOnly, Category = "Mask2D", meta = (EditCondition = "!bUseParentChannel", EditConditionHides, AllowPrivateAccess = "true", DisplayAfter="Channel"))
+	UPROPERTY(EditInstanceOnly, Category = "Mask2D", meta = (AllowPrivateAccess = "true", DisplayAfter="Channel"))
 	TArray<FName> AdditionalChannels;
 
 	/** Base opacity/alpha to use in Read mode */

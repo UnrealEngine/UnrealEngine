@@ -278,3 +278,33 @@ protected:
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
 	TWeakObjectPtr<UGeometryMaskCanvas> CanvasWeak;
 };
+
+/** Mesh data for a single mesh, in local space. */
+USTRUCT()
+struct FGeometryMaskBatchElementData
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FVector3f> Vertices;
+
+	UPROPERTY()
+	TArray<uint32> Indices;
+
+	UPROPERTY()
+	int32 NumTriangles = 0;
+
+	/** Used to check cached state. */
+	UPROPERTY()
+	uint64 ChangeStamp = 0;
+
+	void Reserve(
+		const int32 InNumVertices,
+		const int32 InNumIndices,
+		const int32 InNumTriangles)
+	{
+		Vertices.Reserve(InNumVertices);
+		Indices.Reserve(InNumIndices);
+		NumTriangles = InNumTriangles;
+	}
+};

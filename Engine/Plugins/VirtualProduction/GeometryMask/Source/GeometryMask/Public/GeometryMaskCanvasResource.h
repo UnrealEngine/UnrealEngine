@@ -97,10 +97,8 @@ public:
 	/** Get the index to the render target slice the resource draws to */
 	UE_API int16 GetRenderTargetSliceIndex() const;
 
-	FOnGeometryMaskCanvasDraw& OnDrawToCanvas()
-	{
-		return OnDrawToCanvasDelegate;
-	}
+	UE_DEPRECATED(5.8, "OnDrawToCanvasDelegate has been deprecated as canvas resources are now directly owned by the canvas object")
+	UE_API FOnGeometryMaskCanvasDraw& OnDrawToCanvas();
 
 	UE_DEPRECATED(5.8, "Color Channel is no longer used. Use the overload that does not take the color channel")
 	UE_API void UpdateRenderParameters(EGeometryMaskColorChannel InColorChannel, bool bInApplyBlur, double InBlurStrength, bool bInApplyFeather, int32 InOuterFeatherRadius, int32 InInnerFeatherRadius);
@@ -164,8 +162,6 @@ private:
 
 	/** Shared data between canvases using the same render target */
 	TSharedPtr<FGeometryMaskCanvasSharedData> SharedData;
-
-	FOnGeometryMaskCanvasDraw OnDrawToCanvasDelegate;
 
 	TSet<FGeometryMaskDrawingContext> DrawingContextCache;
 

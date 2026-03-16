@@ -184,7 +184,7 @@ private:
 	void RemoveInvalidWriters();
 
 	/** Draws all writers to the canvas. */
-	void OnDrawToCanvas(const FGeometryMaskDrawingContext& InDrawingContext, FCanvas* InCanvas);
+	void OnDrawToCanvas(const FGeometryMaskDrawingContext& InDrawingContext, FSceneView& InView, FCanvas* InCanvas);
 
 	/** Updates relevant shader parameters for the given color channel. */
 	void UpdateRenderParameters();

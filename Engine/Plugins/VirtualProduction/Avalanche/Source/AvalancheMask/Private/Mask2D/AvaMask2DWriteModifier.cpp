@@ -6,9 +6,9 @@
 #include "Components/PrimitiveComponent.h"
 #include "Engine/CanvasRenderTarget2D.h"
 #include "Engine/Engine.h"
-#include "Framework/AvaGizmoComponent.h"
 #include "GeometryMaskCanvas.h"
 #include "GeometryMaskWriteComponent.h"
+#include "GeometryMaskWriter.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Modifiers/ActorModifierCoreStack.h"
@@ -23,6 +23,11 @@ const TAvaPropertyChangeDispatcher<UAvaMask2DWriteModifier> UAvaMask2DWriteModif
 };
 #endif
 
+UAvaMask2DWriteModifier::UAvaMask2DWriteModifier()
+{
+	MaskWriter = UE::GeometryMask::FMaskWriter::Create();
+}
+
 #if WITH_EDITOR
 void UAvaMask2DWriteModifier::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
 {
@@ -35,6 +40,7 @@ void UAvaMask2DWriteModifier::PostEditChangeProperty(FPropertyChangedEvent& InPr
 void UAvaMask2DWriteModifier::Apply()
 {
 	Super::Apply();
+	MaskActors.Reset();
 
 	if (UGeometryMaskCanvas* Canvas = GetCurrentCanvas())
 	{
@@ -46,7 +52,7 @@ void UAvaMask2DWriteModifier::Apply()
 				// If first modifier in the hierarchy is not this modifier, then skip actor
 				if (MaskModifier == This)
 				{
-					This->ApplyWrite(InActor, Canvas);
+					This->ApplyWrite(InActor);
 				}
 				return true;
 			}
@@ -75,34 +81,13 @@ void UAvaMask2DWriteModifier::OnRenderStateUpdated(AActor* InActor, UActorCompon
 	}
 }
 
-bool UAvaMask2DWriteModifier::ApplyWrite(TNotNull<AActor*> InActor, TNotNull<UGeometryMaskCanvas*> InCanvas)
+bool UAvaMask2DWriteModifier::ApplyWrite(TNotNull<AActor*> InActor)
 {
 	// Only add read/write component to actors with primitives
 	if (ActorSupportsMaskReadWrite(InActor))
 	{
-		if (UGeometryMaskWriteMeshComponent* WriteComponent = FindOrAddMaskComponent<UGeometryMaskWriteMeshComponent>(InActor))
-		{
-			FGeometryMaskWriteParameters Parameters = WriteComponent->GetParameters();
-			Parameters.CanvasName = Channel;
-			Parameters.OperationType = WriteOperation;
-			WriteComponent->SetParameters(Parameters);
-		}
+		MaskActors.Add(InActor);
 	}
-
-	if (UAvaGizmoComponent* VisualizationComponent = UE::AvaMask::Internal::FindOrAddComponent<UAvaGizmoComponent>(InActor))
-	{
-		VisualizationComponent->SetVisibleInEditor(true);
-		VisualizationComponent->SetHiddenInGame(false);
-		VisualizationComponent->SetShowWireframe(false);
-		VisualizationComponent->SetWireframeColor(FLinearColor::Red);
-		VisualizationComponent->SetsStencil(true);
-		VisualizationComponent->SetStencilId(150);
-		VisualizationComponent->SetRenderInMainPass(false);
-		VisualizationComponent->SetRenderDepth(false);
-		VisualizationComponent->SetMaterialToDefault();
-		VisualizationComponent->ApplyGizmoValues();
-	}
-
 	return true;
 }
 
@@ -112,7 +97,7 @@ bool UAvaMask2DWriteModifier::ApplyWrite(AActor* InActor, FAvaMask2DActorData& I
 	{
 		if (UGeometryMaskCanvas* Canvas = GetCurrentCanvas())
 		{
-			return ApplyWrite(InActor, Canvas);
+			return ApplyWrite(InActor);
 		}
 	}
 	return true;
@@ -141,6 +126,18 @@ void UAvaMask2DWriteModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InM
 #endif
 }
 
+void UAvaMask2DWriteModifier::OnModifierEnabled(EActorModifierCoreEnableReason InReason)
+{
+	Super::OnModifierEnabled(InReason);
+	TryResolveCanvas();
+}
+
+void UAvaMask2DWriteModifier::OnModifierDisabled(EActorModifierCoreDisableReason InReason)
+{
+	Super::OnModifierDisabled(InReason);
+	ResetCanvas();
+}
+
 void UAvaMask2DWriteModifier::SetupMaskComponent(UActorComponent* InComponent)
 {
 	if (!InComponent)
@@ -148,12 +145,87 @@ void UAvaMask2DWriteModifier::SetupMaskComponent(UActorComponent* InComponent)
 		return;
 	}
 	
-	if (IGeometryMaskWriteInterface* MaskWriter = Cast<IGeometryMaskWriteInterface>(InComponent))
+	if (IGeometryMaskWriteInterface* Writer = Cast<IGeometryMaskWriteInterface>(InComponent))
 	{
-		SetupMaskWriteComponent(MaskWriter);
+		SetupMaskWriteComponent(Writer);
 	}
 
 	Super::SetupMaskComponent(InComponent);
+}
+
+void UAvaMask2DWriteModifier::OnCanvasSet(TNotNull<UGeometryMaskCanvas*> InCanvas)
+{
+	InCanvas->AddWriter(this);
+}
+
+void UAvaMask2DWriteModifier::OnCanvasReset()
+{
+	if (UGeometryMaskCanvas* Canvas = CanvasWeak.Get())
+	{
+		Canvas->RemoveWriter(this);
+	}
+}
+
+void UAvaMask2DWriteModifier::RemoveFromActor(AActor* InActor)
+{
+	Super::RemoveFromActor(InActor);
+	MaskActors.Remove(InActor);
+}
+
+const FGeometryMaskWriteParameters& UAvaMask2DWriteModifier::GetParameters() const
+{
+	return Parameters;
+}
+
+void UAvaMask2DWriteModifier::SetParameters(FGeometryMaskWriteParameters& InParameters)
+{
+	Parameters = InParameters;
+
+	UGeometryMaskCanvas* Canvas = CanvasWeak.Get();
+
+	// We have changed canvas, unregister this writer
+	if (Canvas && Canvas->GetFName() != InParameters.CanvasName)
+	{
+		ResetCanvas();
+	}
+
+	// Update canvas
+	if (!CanvasWeak.IsValid())
+	{
+		TryResolveCanvas();
+	}
+}
+
+void UAvaMask2DWriteModifier::DrawToCanvas(FCanvas* InCanvas)
+{
+	if (IsModifierEnabled())
+	{
+		Parameters.CanvasName = Channel;
+		Parameters.OperationType = WriteOperation;
+
+		UE::GeometryMask::FMaskWriter::FDrawParams DrawParams
+			{
+				.Canvas = InCanvas,
+				.Parameters = &Parameters,
+				.bWriteWhenHidden = true,
+			};
+
+		for (AActor* Actor : MaskActors)
+		{
+			DrawParams.Actor = Actor;
+			MaskWriter->DrawToCanvas(DrawParams);
+		}
+	}
+}
+
+FOnGeometryMaskSetCanvasNativeDelegate& UAvaMask2DWriteModifier::OnSetCanvas()
+{
+	return OnSetCanvasDelegate;
+}
+
+UE::GeometryMask::FMaskWriter* UAvaMask2DWriteModifier::GetMaskWriter()
+{
+	return MaskWriter.Get();
 }
 
 void UAvaMask2DWriteModifier::SetupMaskWriteComponent(IGeometryMaskWriteInterface* InMaskWriter)

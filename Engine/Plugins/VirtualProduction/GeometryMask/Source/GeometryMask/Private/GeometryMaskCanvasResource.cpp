@@ -289,6 +289,12 @@ int16 UGeometryMaskCanvasResource::GetRenderTargetSliceIndex() const
 	return RenderTargetSliceIndex;
 }
 
+FOnGeometryMaskCanvasDraw& UGeometryMaskCanvasResource::OnDrawToCanvas()
+{
+	static FOnGeometryMaskCanvasDraw OnDrawToCanvasDelegate;
+	return OnDrawToCanvasDelegate;
+}
+
 void UGeometryMaskCanvasResource::Update(const ULevel* InLevel, FSceneView& InView, int32 InViewIndex)
 {
 	Draw(InLevel, InView, InViewIndex);
@@ -303,6 +309,12 @@ ETextureRenderTargetSampleCount UGeometryMaskCanvasResource::GetSampleCount() co
 void UGeometryMaskCanvasResource::Draw(const ULevel* InLevel, FSceneView& InView, int32 InViewIndex)
 {
 	if (!InLevel || !InLevel->OwningWorld || !RenderTarget || RenderTargetSliceIndex == -1 || !RenderTarget->GameThread_GetRenderTargetResource())
+	{
+		return;
+	}
+
+	UGeometryMaskCanvas* const Owner = Cast<UGeometryMaskCanvas>(GetOuter());
+	if (!Owner)
 	{
 		return;
 	}
@@ -364,10 +376,8 @@ void UGeometryMaskCanvasResource::Draw(const ULevel* InLevel, FSceneView& InView
 
 		// Set to World->Viewport transform
 		Canvas->SetBaseTransform(DrawingContext->ViewProjectionMatrix);
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskCanvasResource::Draw::OnDrawToCanvas);
-			OnDrawToCanvas().Broadcast(*DrawingContext, Canvas.Get());
-		}
+
+		Owner->OnDrawToCanvas(*DrawingContext, InView, Canvas.Get());
 
 		// Restore original transform
 		Canvas->SetBaseTransform(CanvasMatrix);

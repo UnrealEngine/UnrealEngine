@@ -208,6 +208,19 @@ protected:
 	UE_DEPRECATED(5.8, "ActorData has been deprecated. Actor restore takes place in the Material Read Modifier directly.")
 	UE_API void RestoreActors();
 
+	/** Called to reset the canvas. Calls OnCanvasReset */
+	UE_API void ResetCanvas();
+
+	/** Called when the canvas has been set */
+	virtual void OnCanvasSet(TNotNull<UGeometryMaskCanvas*> InCanvas)
+	{
+	}
+
+	/** Called when the canvas has reset*/
+	virtual void OnCanvasReset()
+	{
+	}
+
 #if WITH_EDITOR
 	UFUNCTION(CallInEditor, Category = "Mask2D")
 	UE_API void VisualizeMask();

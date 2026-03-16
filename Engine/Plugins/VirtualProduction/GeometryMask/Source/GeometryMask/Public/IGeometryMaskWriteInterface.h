@@ -6,6 +6,11 @@
 #include "UObject/Interface.h"
 #include "IGeometryMaskWriteInterface.generated.h"
 
+namespace UE::GeometryMask
+{
+	struct FMaskWriter;
+}
+
 class FCanvas;
 struct FGeometryMaskWriteParameters;
 
@@ -25,4 +30,11 @@ public:
 	virtual void SetParameters(FGeometryMaskWriteParameters& InParameters) = 0;
 	virtual void DrawToCanvas(FCanvas* InCanvas) = 0;
 	virtual FOnGeometryMaskSetCanvasNativeDelegate& OnSetCanvas() = 0;
+
+	/** Gets the mask writer for this interface */
+	virtual UE::GeometryMask::FMaskWriter* GetMaskWriter()
+	{
+		ensureMsgf(false, TEXT("5.8: Geometry Mask Write Interface does not implement 'GetMaskWriter'!"));
+		return nullptr;
+	}
 };
