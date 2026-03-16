@@ -740,6 +740,7 @@ FFrontLayerTranslucencyParameters GetFrontLayerTranslucencyParameters(
 	FFrontLayerTranslucencyParameters Parameters;
 	Parameters.ReflectionEnabled = FrontLayerTranslucency.bReflectionEnabled ? 1 : 0;
 	Parameters.DirectLightingEnabled = FrontLayerTranslucency.bDirectLightingEnabled ? 1 : 0;
+	Parameters.SpecularOnly = FrontLayerTranslucency.bSpecularOnly ? 1 : 0;
 	Parameters.RelativeDepthThreshold = FrontLayerTranslucency.RelativeDepthThreshold;
 	Parameters.Reflection = OrBlack2DArrayIfNull(GraphBuilder, FrontLayerTranslucency.Reflection);
 	Parameters.DirectLighting = OrBlack2DArrayIfNull(GraphBuilder, FrontLayerTranslucency.DirectLighting);

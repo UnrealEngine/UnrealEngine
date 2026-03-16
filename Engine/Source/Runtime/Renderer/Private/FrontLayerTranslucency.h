@@ -42,6 +42,7 @@ public:
 	FRDGTextureRef SceneDepth = nullptr;
 	bool bReflectionEnabled = false;
 	bool bDirectLightingEnabled = false;
+	bool bSpecularOnly = false;
 	float RelativeDepthThreshold = 0.0f;
 	float SpecularScale = 0.0f;
 	float Contrast = 0.0f;
@@ -57,6 +58,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FFrontLayerTranslucencyParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepth)
 	SHADER_PARAMETER(uint32, ReflectionEnabled)
 	SHADER_PARAMETER(uint32, DirectLightingEnabled)
+	SHADER_PARAMETER(uint32, SpecularOnly)
 	SHADER_PARAMETER(float, RelativeDepthThreshold)
 	SHADER_PARAMETER(float, SpecularScale)
 	SHADER_PARAMETER(float, Contrast)

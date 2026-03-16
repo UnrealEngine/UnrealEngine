@@ -64,6 +64,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsParameters, )
 	SHADER_PARAMETER(int32, UseLightFunctionAtlas)
 	SHADER_PARAMETER(int32, bCloudShadowEnabled)
 	SHADER_PARAMETER(int32, SelectedForwardDirectionalLightIndex)
+	SHADER_PARAMETER(int32, FrontLayerTranslucencySpecularOnly)
 	SHADER_PARAMETER(FMatrix44f, UnjitteredClipToTranslatedWorld)
 	SHADER_PARAMETER(FMatrix44f, UnjitteredTranslatedWorldToClip)
 	SHADER_PARAMETER(FMatrix44f, UnjitteredPrevTranslatedWorldToClip)
@@ -292,8 +293,8 @@ namespace MegaLights
 	bool SupportsSpatialFilter(EMegaLightsInput InputType);
 
 	float GetTemporalHistoryDistanceThreshold();
-	bool UseSpatialFilter();
-	bool UseTemporalFilter();
+	bool UseSpatialFilter(EMegaLightsInput InputType);
+	bool UseTemporalFilter(EMegaLightsInput InputType);
 
 	float GetTransmissionSampleWeight();
 

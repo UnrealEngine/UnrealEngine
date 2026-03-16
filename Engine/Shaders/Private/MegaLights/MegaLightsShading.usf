@@ -208,7 +208,6 @@ void ShadeLightSamplesCS(
 		if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 		{
 			FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.05));
-			DebugContext.bIsActive = DebugContext.bIsActive;
 
 			const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 			const bool bForceSimpleShading = IsSimpleShadingTileType(TILE_TYPE);

@@ -92,6 +92,20 @@ static TAutoConsoleVariable<int32> CVarMegaLightsSpatialMaxDisocclusionFrames(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarMegaLightsFrontLayerTranslucencyTemporal(
+	TEXT("r.MegaLights.FrontLayerTranslucency.Temporal"),
+	true,
+	TEXT("Whether to use temporal accumulation for shadow mask on front layer translucency pass."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarMegaLightsFrontLayerTranslucencySpatial(
+	TEXT("r.MegaLights.FrontLayerTranslucency.Spatial"),
+	true,
+	TEXT("Whether denoiser should run spatial filter on front layer translucency pass."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 namespace MegaLights
 {
 	float GetSpatialKernelRadius(EMegaLightsInput InputType)
@@ -112,16 +126,42 @@ namespace MegaLights
 		return CVarMegaLightsTemporalHistoryDistanceThreshold.GetValueOnRenderThread();
 	}
 
-	bool UseTemporalFilter()
+	bool UseDenoiser()
 	{
-		return CVarMegaLightsDenoiser.GetValueOnRenderThread() 
-			&& CVarMegaLightsTemporal.GetValueOnRenderThread();
+		return CVarMegaLightsDenoiser.GetValueOnRenderThread();
 	}
 
-	bool UseSpatialFilter()
+	bool UseTemporalFilter(EMegaLightsInput InputType)
 	{
-		// Spatial filter is driven by temporal filter's output
-		return UseTemporalFilter() && CVarMegaLightsSpatial.GetValueOnRenderThread();
+		if (!UseDenoiser())
+		{
+			return false;
+		}
+
+		switch (InputType)
+		{
+		case EMegaLightsInput::GBuffer: return CVarMegaLightsTemporal.GetValueOnRenderThread();
+		case EMegaLightsInput::HairStrands: return CVarMegaLightsTemporal.GetValueOnRenderThread();
+		case EMegaLightsInput::FrontLayerTranslucency: return CVarMegaLightsFrontLayerTranslucencyTemporal.GetValueOnRenderThread();
+		default: checkf(false, TEXT("MegaLight::UseTemporalFilter not implemented")); return false;
+		};
+	}
+
+	bool UseSpatialFilter(EMegaLightsInput InputType)
+	{
+		if (!UseTemporalFilter(InputType))
+		{
+			// Spatial filter is driven by temporal filter's output
+			return false;
+		}
+
+		switch (InputType)
+		{
+		case EMegaLightsInput::GBuffer: return CVarMegaLightsSpatial.GetValueOnRenderThread();
+		case EMegaLightsInput::HairStrands: return CVarMegaLightsSpatial.GetValueOnRenderThread();
+		case EMegaLightsInput::FrontLayerTranslucency: return CVarMegaLightsFrontLayerTranslucencySpatial.GetValueOnRenderThread();
+		default: checkf(false, TEXT("MegaLight::UseSpatialFilter not implemented")); return false;
+		};
 	}
 
 	float GetTemporalMaxFramesAccumulated()

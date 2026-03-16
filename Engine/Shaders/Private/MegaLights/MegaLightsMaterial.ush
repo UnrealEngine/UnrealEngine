@@ -34,6 +34,8 @@ Texture2D FrontLayerTranslucencySceneDepth;
 Texture2D FrontLayerTranslucencyGBufferA;
 Texture2D FrontLayerTranslucencyGBufferB;
 Texture2D FrontLayerTranslucencyGBufferC;
+
+uint FrontLayerTranslucencySpecularOnly;
 #endif
 
 struct FMegaLightsMaterial
@@ -213,6 +215,11 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 			GBuffer.SpecularColor = GBuffer.SpecularColor * View.SpecularOverrideParameter.w + View.SpecularOverrideParameter.xyz;
 		}
 		#endif //USE_DEVELOPMENT_SHADERS
+
+		if (FrontLayerTranslucencySpecularOnly)
+		{
+			GBuffer.DiffuseColor = 0.0f;
+		}
 	}
 
 	GBuffer.Roughness = max(GBuffer.Roughness, View.MinRoughness);

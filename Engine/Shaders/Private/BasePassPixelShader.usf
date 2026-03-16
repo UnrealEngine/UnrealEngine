@@ -296,43 +296,40 @@ void GetTranslucencyVolumeLighting(
 
 	#elif TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
 	
-		if (TranslucencyLightingForwardUsingVolume)
-		{
-			float4 AmbientLightingVector = GetAmbientLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
-			float3 DirectionalLightingVector = GetDirectionalLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
-			FTwoBandSHVectorRGB TranslucentLighting = ReconstructSHCoefficients(AmbientLightingVector, DirectionalLightingVector);
+		float4 AmbientLightingVector = GetAmbientLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
+		float3 DirectionalLightingVector = GetDirectionalLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
+		FTwoBandSHVectorRGB TranslucentLighting = ReconstructSHCoefficients(AmbientLightingVector, DirectionalLightingVector);
 			
-			GetVolumeLightingDirectional(TranslucentLighting, AmbientLightingVector.a, MaterialParameters.WorldNormal, GBuffer.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), DiffuseLighting, VolumeLighting);
+		GetVolumeLightingDirectional(TranslucentLighting, AmbientLightingVector.a, MaterialParameters.WorldNormal, GBuffer.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), DiffuseLighting, VolumeLighting);
 
-			const float3 MaxDirection = GetMaximumDirection(GetLuminance(TranslucentLighting));
+		const float3 MaxDirection = GetMaximumDirection(GetLuminance(TranslucentLighting));
 
-			// TODO: need more accurate transfer coefficients to approximate specular with.
-			FTwoBandSHVector TransferSH = CalcDiffuseTransferSH(MaxDirection, /*Exponent*/ 0.0f); 
+		// TODO: need more accurate transfer coefficients to approximate specular with.
+		FTwoBandSHVector TransferSH = CalcDiffuseTransferSH(MaxDirection, /*Exponent*/ 0.0f); 
 
-			const float3 Color = max(float3(0,0,0), DotSH(TranslucentLighting, TransferSH));
+		const float3 Color = max(float3(0,0,0), DotSH(TranslucentLighting, TransferSH));
 
-			FDeferredLightData LightData = (FDeferredLightData)0;
-			LightData.Color				= Color;
-			LightData.FalloffExponent	= 0;
-			LightData.Direction			= MaxDirection;
-			LightData.DistanceFadeMAD	= 0;
-			LightData.bRadialLight		= false;
-			LightData.SpecularScale		= 1.0f;
-			LightData.DiffuseScale		= 0.0f;
-			LightData.ShadowedBits		= 1;
-			LightData.HairTransmittance	= InitHairTransmittanceData();
-			LightData.SourceRadius		= 0;
-			LightData.SoftSourceRadius	= 0;
-			LightData.IESAtlasIndex		= -1;
-			LightData.LightFunctionAtlasLightIndex = 0;
-			LightData.bAffectsTranslucentLighting = true;
-			LightData.ShadowMapChannelMask = 0;
+		FDeferredLightData LightData = (FDeferredLightData)0;
+		LightData.Color				= Color;
+		LightData.FalloffExponent	= 0;
+		LightData.Direction			= MaxDirection;
+		LightData.DistanceFadeMAD	= 0;
+		LightData.bRadialLight		= false;
+		LightData.SpecularScale		= 1.0f;
+		LightData.DiffuseScale		= 0.0f;
+		LightData.ShadowedBits		= 1;
+		LightData.HairTransmittance	= InitHairTransmittanceData();
+		LightData.SourceRadius		= 0;
+		LightData.SoftSourceRadius	= 0;
+		LightData.IESAtlasIndex		= -1;
+		LightData.LightFunctionAtlasLightIndex = 0;
+		LightData.bAffectsTranslucentLighting = true;
+		LightData.ShadowMapChannelMask = 0;
 
-			float SurfaceShadow = 1.0f;
-			FDeferredLightingSplit ApproximateLighting = GetDynamicLightingSplit(MaterialParameters.WorldPosition_CamRelative, -MaterialParameters.CameraVector, GBuffer, 1, LightData, /*LightAttenuation*/ 1.0f, /*Dither*/ 0.0f, uint2(0,0), SurfaceShadow);
+		float SurfaceShadow = 1.0f;
+		FDeferredLightingSplit ApproximateLighting = GetDynamicLightingSplit(MaterialParameters.WorldPosition_CamRelative, -MaterialParameters.CameraVector, GBuffer, 1, LightData, /*LightAttenuation*/ 1.0f, /*Dither*/ 0.0f, uint2(0,0), SurfaceShadow);
 
-			SpecularLighting += ApproximateLighting.SpecularLighting.rgb;
-		}
+		SpecularLighting += ApproximateLighting.SpecularLighting.rgb;
 
 	#endif
 
@@ -1403,6 +1400,11 @@ void FPixelShaderInOut_MainPS(
 
 				#if FORWARD_SHADING || TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING || MATERIAL_SHADINGMODEL_SINGLELAYERWATER
 
+					// In some cases (eg: MegaLights) we shade SURFACE_FORWARDSHADING materials using Translucency Lighting Volume.
+					// Pixels using front layer direct lighting still need to do per-pixel lighting evaluation here to handle non-MegaLights.
+					bool bUseTranslucencyLightingVolume = TranslucencyLightingForwardUsingVolume;
+					bool bUseTranslucencyLightingVolumeSpecular = TranslucencyLightingForwardUsingVolume;
+
 					#if TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
 					#if PROJECT_SUPPORTS_MEGALIGHTS
 					const bool bUseFrontLayerDirectLighting = UseFrontLayerDirectLighting(MaterialParameters.ViewBufferUV, MaterialParameters.ScreenPosition.w, MATERIAL_TRANSLUCENT_PASS_AFTERMOTIONBLUR);
@@ -1416,14 +1418,13 @@ void FPixelShaderInOut_MainPS(
 						#else
 							Color += FrontLayerDirectLighting;
 						#endif
+
+						bUseTranslucencyLightingVolume = FrontLayerTranslucencyStruct.SpecularOnly > 0;
+						bUseTranslucencyLightingVolumeSpecular = false;
 					}
 					#else // !PROJECT_SUPPORTS_MEGALIGHTS
 					const bool bUseFrontLayerDirectLighting = false;
 					#endif // !PROJECT_SUPPORTS_MEGALIGHTS
-
-					// In some cases (eg: MegaLights) we shade SURFACE_FORWARDSHADING materials using Translucency Lighting Volume.
-					// Pixels using front layer direct lighting still need to do per-pixel lighting evaluation here to handle non-MegaLights.
-					const bool bUseTranslucencyLightingVolume = TranslucencyLightingForwardUsingVolume && !bUseFrontLayerDirectLighting;
 
 					if (bUseTranslucencyLightingVolume)
 					{
@@ -1433,10 +1434,16 @@ void FPixelShaderInOut_MainPS(
 					
 						#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
 							DiffuseColor += TLVDiffuseLighting;
-							ColorSeparateSpecular += TLVSpecularLighting;
+							if (bUseTranslucencyLightingVolumeSpecular)
+							{
+								ColorSeparateSpecular += TLVSpecularLighting;
+							}
 						#else
 							Color += TLVDiffuseLighting;
-							Color += TLVSpecularLighting;
+							if (bUseTranslucencyLightingVolumeSpecular)
+							{
+								Color += TLVSpecularLighting;
+							}
 						#endif
 					}
 					else

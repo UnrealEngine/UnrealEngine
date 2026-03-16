@@ -421,6 +421,15 @@ static TAutoConsoleVariable<bool> CVarMegaLightsFrontLayerTranslucencyFastClear(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarMegaLightsFrontLayerTranslucencySpecularOnly(
+	TEXT("r.MegaLights.FrontLayerTranslucency.SpecularOnly"),
+	false,
+	TEXT("Whether the front layer translucency pass should only calculate specular lighting.\n")
+	TEXT("When this is enabled, diffuse lighting is calculated using the translucency lighting volume.\n")
+	TEXT("Can be used as a scalability option since it significantly reduces the number rays traced and pixels shaded."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsEnableHairStrands(
 	TEXT("r.MegaLights.HairStrands"),
 	1,
@@ -1391,8 +1400,8 @@ void FMegaLightsViewContext::SetupStageOne(
 			FRDGTextureDesc::Create2D(DonwnsampledSampleBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 			MEGALIGHTS_RESOURCE_NAME("LightSampleRays"));
 
-	bSpatial  = MegaLights::SupportsSpatialFilter(InputType) && MegaLights::UseSpatialFilter();
-	bTemporal = MegaLights::UseTemporalFilter();
+	bSpatial  = MegaLights::SupportsSpatialFilter(InputType) && MegaLights::UseSpatialFilter(InputType);
+	bTemporal = MegaLights::UseTemporalFilter(InputType);
 
 	VisibleLightHashSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(SceneTextures.Config.Extent, MegaLights::VisibleLightHashTileSize);
 	VisibleLightHashViewMinInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Min, MegaLights::VisibleLightHashTileSize);
@@ -1605,6 +1614,7 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsParameters.DebugVisualizeTraces = CVarMegaLightsDebugVisualizeTraces.GetValueOnRenderThread();
 		MegaLightsParameters.UseIESProfiles = CVarMegaLightsIESProfiles.GetValueOnRenderThread() != 0;
 		MegaLightsParameters.UseLightFunctionAtlas = bUseLightFunctionAtlas;
+		MegaLightsParameters.FrontLayerTranslucencySpecularOnly = CVarMegaLightsFrontLayerTranslucencySpecularOnly.GetValueOnRenderThread() ? 1 : 0;
 		
 		if (View.ForwardLightingResources.SelectedForwardDirectionalLightProxy
 			&& View.ForwardLightingResources.SelectedForwardDirectionalLightIndex >= 0
@@ -2427,6 +2437,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
 		ViewContextFrontLayerTranslucency.GenerateSamples(nullptr, /* ShadingPassIndex */ 0, ComputePassFlags);
 
 		View.FrontLayerTranslucency.bDirectLightingEnabled = true;
+		View.FrontLayerTranslucency.bSpecularOnly = CVarMegaLightsFrontLayerTranslucencySpecularOnly.GetValueOnRenderThread();
 		View.FrontLayerTranslucency.DirectLighting = GraphBuilder.CreateTexture(ViewContextFrontLayerTranslucency.GetFrontLayerTranslucencyTextureDesc(), TEXT("MegaLights.FrontLayerTranslucency"));
 
 		RenderMegaLightsViewContext(
