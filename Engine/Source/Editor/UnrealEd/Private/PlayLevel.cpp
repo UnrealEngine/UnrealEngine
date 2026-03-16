@@ -125,6 +125,7 @@
 #include "Features/IModularFeatures.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
 #include "TickableEditorObject.h"
+#include "IOutOfDateAssetCompilation.h"
 
 DEFINE_LOG_CATEGORY(LogPlayLevel);
 
@@ -1489,60 +1490,27 @@ bool UEditorEngine::SpawnPlayFromHereStart( UWorld* World, AActor*& PlayerStart,
 	return true;
 }
 
-static bool ShowBlueprintErrorDialog( TArray<UBlueprint*> ErroredBlueprints )
+bool UE::PIE::IOutOfDateAssetCompilation::ShowCompilationErrorsDialog(TConstArrayView<UObject*> InAssetsWithErrors, const FText& AssetTypeText, TFunction<void(const TWeakObjectPtr<UObject>&)> InOpenAssetFunc)
 {
-	if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+	if (FApp::IsUnattended() || GIsRunningUnattendedScript || !InAssetsWithErrors.Num())
 	{
 		// App is running in unattended mode, so we should avoid modal dialogs and proceed
 		return true;
 	}
-
-	struct Local
-	{
-		static void OnHyperlinkClicked( TWeakObjectPtr<UBlueprint> InBlueprint, TSharedPtr<SCustomDialog> InDialog )
-		{
-			if (UBlueprint* BlueprintToEdit = InBlueprint.Get())
-			{
-				// Open the blueprint
-				GEditor->EditObject( BlueprintToEdit );
-			}
-
-			if (InDialog.IsValid())
-			{
-				InDialog->RequestDestroyWindow();
-			}
-		}
-
-		static void OnOpenAllLinkClicked(const TArray<UBlueprint*>& BlueprintsToOpen, TSharedPtr<SCustomDialog> InDialog)
-		{
-			for(UBlueprint* BP : BlueprintsToOpen)
-			{
-				if (BP)
-				{
-					GEditor->EditObject(BP);
-				}	
-			}
-
-			if (InDialog.IsValid())
-			{
-				InDialog->RequestDestroyWindow();
-			}
-		}
-	};
-
+	
 	TSharedRef<SVerticalBox> DialogContents = SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.Padding(0.f, 0.f, 0.f, 16.f)
 		[
 			SNew(STextBlock)
-			.Text(NSLOCTEXT("PlayInEditor", "PrePIE_BlueprintErrors", "Are you sure you want to Play in Editor? The following blueprints have unresolved compiler errors."))
+			.Text(FText::FormatOrdered(NSLOCTEXT("PlayInEditor", "PrePIE_AssetErrors", "Are you sure you want to Play in Editor? The following {0} {1}|plural(one=Asset,other=Assets) {1}|plural(one=has,other=have) unresolved compiler errors."), AssetTypeText, InAssetsWithErrors.Num()))
 		];
 
 	TSharedPtr<SCustomDialog> CustomDialog;
 
-	for (UBlueprint* Blueprint : ErroredBlueprints)
+	for (UObject* Asset : InAssetsWithErrors)
 	{
-		TWeakObjectPtr<UBlueprint> BlueprintPtr = Blueprint;
+		TWeakObjectPtr<UObject> WeakAssetPtr = Asset;
 
 		DialogContents->AddSlot()
 			.AutoHeight()
@@ -1550,14 +1518,22 @@ static bool ShowBlueprintErrorDialog( TArray<UBlueprint*> ErroredBlueprints )
 			[
 				SNew(SHyperlink)
 				.Style(FAppStyle::Get(), "Common.GotoBlueprintHyperlink")
-				.OnNavigate(FSimpleDelegate::CreateLambda([BlueprintPtr, &CustomDialog]() { Local::OnHyperlinkClicked(BlueprintPtr, CustomDialog); }))
-				.Text(FText::FromString(Blueprint->GetName()))
-				.ToolTipText(NSLOCTEXT("SourceHyperlink", "EditBlueprint_ToolTip", "Click to edit the blueprint"))
+				.OnNavigate(FSimpleDelegate::CreateLambda([WeakAssetPtr, &CustomDialog, InOpenAssetFunc]() 
+				{
+					InOpenAssetFunc(WeakAssetPtr);
+
+					if (CustomDialog.IsValid())
+					{
+						CustomDialog->RequestDestroyWindow();
+					}
+				 }))
+				.Text(FText::FromString(Asset->GetName()))
+				.ToolTipText(FText::FormatOrdered(NSLOCTEXT("SourceHyperlink", "EditAsset_ToolTip", "Click to edit the {0}}"), Asset->GetClass()->GetDisplayNameText()))
 			];
 	}
 
-	// Add an option to open all errored blueprints
-	if(ErroredBlueprints.Num() > 1)
+	// Add an option to open all errored asset
+	if(InAssetsWithErrors.Num() > 1)
 	{
 		DialogContents->AddSlot()
 			.Padding(0.f, 16.f, 0.f, 0.f)
@@ -1565,14 +1541,24 @@ static bool ShowBlueprintErrorDialog( TArray<UBlueprint*> ErroredBlueprints )
 			[
 				SNew(SHyperlink)
 				.Style(FAppStyle::Get(), "Common.GotoBlueprintHyperlink")
-				.OnNavigate(FSimpleDelegate::CreateLambda([&ErroredBlueprints, &CustomDialog]() { Local::OnOpenAllLinkClicked(ErroredBlueprints, CustomDialog); }))
-				.Text(NSLOCTEXT("SourceHyperlink", "EditAllErroredBlueprints", "Open all errored blueprints"))
-				.ToolTipText(NSLOCTEXT("SourceHyperlink", "EditAllErroredBlueprints_ToolTip", "Opens all the errored blueprint in the editor"))
+				.OnNavigate(FSimpleDelegate::CreateLambda([&InAssetsWithErrors, &CustomDialog, InOpenAssetFunc]()
+				{
+					for(UObject* Asset : InAssetsWithErrors)
+					{
+						InOpenAssetFunc(Asset);
+					}
+
+					if (CustomDialog.IsValid())
+					{
+						CustomDialog->RequestDestroyWindow();
+					}
+				}))
+				.Text(NSLOCTEXT("SourceHyperlink", "EditAllErroredAssets", "Open all assets with compilation errors"))
+				.ToolTipText(FText::FormatOrdered(NSLOCTEXT("SourceHyperlink", "EditAllErroredAssets_ToolTip", "Opens all the {0} assets with compilation errors in their respective asset editor"), AssetTypeText))
 			];
 	}
 
-	static const FText DialogTitle = NSLOCTEXT("PlayInEditor", "PrePIE_BlueprintErrorsTitle", "Blueprint Compilation Errors");
-
+	const FText DialogTitle = FText::FormatOrdered(NSLOCTEXT("PlayInEditor", "PrePIE_AssetErrorsTitle", "{0} Asset Compilation {1}|plural(one=Error,other=Errors)"), AssetTypeText, InAssetsWithErrors.Num());
 	static const FText OKText = NSLOCTEXT("PlayInEditor", "PrePIE_OkText", "Play in Editor");
 	static const FText CancelText = NSLOCTEXT("Dialogs", "EAppReturnTypeCancel", "Cancel");
 
@@ -2670,7 +2656,11 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 	if (ErroredBlueprints.Num() && !GIsDemoMode)
 	{
 		// There was at least one blueprint with an error, make sure the user is OK with that.
-		bool bContinuePIE = ShowBlueprintErrorDialog(ErroredBlueprints);
+		bool bContinuePIE = UE::PIE::IOutOfDateAssetCompilation::ShowCompilationErrorsDialog(MakeArrayView<UObject*>((UObject**)ErroredBlueprints.GetData(),ErroredBlueprints.Num()), UBlueprint::StaticClass()->GetDisplayNameText(), [](const TWeakObjectPtr<UObject>& InAssetToOpen)
+		{
+			check(InAssetToOpen.IsValid());
+			GEditor->EditObject(InAssetToOpen.Get());
+		});
 
 		if (!bContinuePIE)
 		{
@@ -2688,6 +2678,21 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 			{
 				Blueprint->bDisplayCompilePIEWarning = false;
 			}
+		}
+	}
+
+	// Auto-compile other dirty assets if needed, and let the user cancel PIE if there are any errors
+	TArray<UE::PIE::IOutOfDateAssetCompilation*> AssetCompilers = IModularFeatures::Get().GetModularFeatureImplementations<UE::PIE::IOutOfDateAssetCompilation>(UE::PIE::IOutOfDateAssetCompilation::GetModularFeatureName());
+	for (UE::PIE::IOutOfDateAssetCompilation* AssetCompiler : AssetCompilers)
+	{
+		TArray<UObject*> AssetsWithErrors;
+		const bool bContinuePIE = AssetCompiler->HandleOutOfDateAssets(InRequestParams, AssetsWithErrors);
+		if (!bContinuePIE && !GIsDemoMode)
+		{
+			FEditorDelegates::EndPIE.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
+			FNavigationSystem::OnPIEEnd(*InWorld);
+			CancelRequestPlaySession();
+			return;
 		}
 	}
 

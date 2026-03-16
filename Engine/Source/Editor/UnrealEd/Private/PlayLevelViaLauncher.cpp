@@ -27,7 +27,9 @@
 #include "Settings/PlatformsMenuSettings.h"
 #include "TargetReceipt.h"
 #include "UnrealEdMisc.h"
+#include "Features/IModularFeatures.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "IOutOfDateAssetCompilation.h"
 
 #define LOCTEXT_NAMESPACE "PlayLevel"
 
@@ -364,6 +366,13 @@ BuildCookRun->SetUseZenStore(bUseZenStore);
 
 	TArray<UBlueprint*> ErroredBlueprints;
 	FInternalPlayLevelUtils::ResolveDirtyBlueprints(!EditorPlaySettings->bAutoCompileBlueprintsOnLaunch, ErroredBlueprints, false);
+
+	const TArray<UE::PIE::IOutOfDateAssetCompilation*> AssetCompilers = IModularFeatures::Get().GetModularFeatureImplementations<UE::PIE::IOutOfDateAssetCompilation>(UE::PIE::IOutOfDateAssetCompilation::GetModularFeatureName());
+	for (UE::PIE::IOutOfDateAssetCompilation* AssetCompiler : AssetCompilers)
+	{
+		TArray<UObject*> AssetsWithErrors;
+		AssetCompiler->HandleOutOfDateAssets(InRequestParams, AssetsWithErrors);
+	}
 
 	TArray<FString> MapNames;
 	FWorldContext & EditorContext = GetEditorWorldContext();

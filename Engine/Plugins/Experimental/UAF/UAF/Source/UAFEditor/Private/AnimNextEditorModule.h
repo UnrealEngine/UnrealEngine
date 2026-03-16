@@ -6,6 +6,7 @@
 #include "Module/ModuleEventPropertyCustomization.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "Variables/UAFAssetDataPropertyCustomization.h"
+#include "PIEAssetCompilationHandler.h"
 
 class UAnimNextWorkspaceSchema;
 class FAnimNextGraphPanelNodeFactory;
@@ -78,6 +79,8 @@ private:
 	FTopLevelAssetPath UAFRigVMAssetTopLevelAssetPath;
 	FTopLevelAssetPath SystemTopLevelAssetPath;
 	FTopLevelAssetPath SharedVariablesTopLevelAssetPath;
+	
+	FOutOfDateAssetCompilation PIE_UAFCompilationHandler;
 
 	friend class FLocatorContext;
 };

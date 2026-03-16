@@ -1089,6 +1089,8 @@ void UUAFRigVMAssetEditorData::RecompileVM()
 
 	Asset->VMRuntimeSettings = VMRuntimeSettings;
 	Asset->Components.Empty();
+	
+	bDisplayCompilePIEWarning = true;
 
 	OnPreCompileAsset(Settings);
 
@@ -1442,9 +1444,9 @@ void UUAFRigVMAssetEditorData::RequestAutoVMRecompilation()
 
 void UUAFRigVMAssetEditorData::SetVMRecompilationRequired(bool bInIsRequired)
 {
-	if (bInIsRequired != bVMRecompilationRequested)
+	if (bInIsRequired != bVMRecompilationRequired)
 	{
-		bVMRecompilationRequested = bInIsRequired;
+		bVMRecompilationRequired = bInIsRequired;
 		RecompileRequiredChangedEvent.Broadcast();
 	}
 }

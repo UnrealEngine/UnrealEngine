@@ -75,6 +75,7 @@ namespace UE::UAF::Editor
 	struct FFunctionsOutlinerCollapsedGraphItem;
 	class FFunctionsOutlinerMode;
 	class SCommonOutliner;
+	class FOutOfDateAssetCompilation;
 }
 
 namespace UE::UAF::Tests
@@ -277,7 +278,7 @@ protected:
 	friend UE::UAF::Editor::SVariablesView;
 	friend UUAFSharedVariableNode;
 	friend class UE::UAF::UncookedOnly::FModule;
-	
+	friend class UE::UAF::Editor::FOutOfDateAssetCompilation;
 
 	// UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;
@@ -763,6 +764,10 @@ protected:
 	UPROPERTY()
 	bool bAutoRecompileVM = true;
 	
+	/** Whether to show a warning when attempting to start in PIE and there is a compiler error on this asset */
+	UPROPERTY(transient)
+	bool bDisplayCompilePIEWarning;
+
 	bool bVMRecompilationRequested = false;
 	mutable bool bErrorsDuringCompilation = false;
 	mutable bool bWarningsDuringCompilation = false;

@@ -582,6 +582,8 @@ void FAnimNextEditorModule::StartupModule()
 	
 	// Hide the UAF content directory and its contents
 	ToggleUAFContentHidden.Execute();
+
+	IModularFeatures::Get().RegisterModularFeature(UE::PIE::IOutOfDateAssetCompilation::GetModularFeatureName(), &PIE_UAFCompilationHandler);
 }
 
 void FAnimNextEditorModule::ShutdownModule()
@@ -649,6 +651,8 @@ void FAnimNextEditorModule::ShutdownModule()
 	FEdGraphUtilities::UnregisterVisualPinFactory(GraphPanelPinFactory);
 
 	DisableAssetWizard();
+	
+	IModularFeatures::Get().UnregisterModularFeature(UE::PIE::IOutOfDateAssetCompilation::GetModularFeatureName(), &PIE_UAFCompilationHandler);
 }
 
 void FAnimNextEditorModule::RegisterLocatorFragmentEditorType(FName InLocatorFragmentEditorName)

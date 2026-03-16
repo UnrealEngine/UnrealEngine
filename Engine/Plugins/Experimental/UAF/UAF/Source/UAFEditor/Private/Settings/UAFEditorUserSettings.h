@@ -24,4 +24,8 @@ public:
 	/** If true, functions in UAF workspaces will open in a separate tab per default */
 	UPROPERTY(EditAnywhere, Category="UAF", Config)
 	bool bAutoOpenFunctionsInSeparateTabs = true;
+	
+	/** If true, when user starts PIE any UAF assets requiring compilation will automatically be compiled */
+	UPROPERTY(EditAnywhere, Category="UAF", Config)
+	bool bAutoCompileOutOfDateAssets = true;
 };
