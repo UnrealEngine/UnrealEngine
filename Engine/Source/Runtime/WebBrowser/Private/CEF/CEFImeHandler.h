@@ -93,7 +93,7 @@ private:
 		return InternalCefBrowser.get() != nullptr;
 	}
 
-	void InitContext();
+	void ActivateContext();
 	void DeactivateContext();
 	void DestroyContext();
 
@@ -112,6 +112,9 @@ private:
 
 	/** Notification interface object for IMEs */
 	TSharedPtr<ITextInputMethodChangeNotifier> TextInputMethodChangeNotifier;
+
+	/** Saves the active state of the TextInputMethodContext when the browser loses focus. */
+	bool bContextWasActiveWhenFocusLost;
 
 	// Allow IME context to access functions only it needs.
 	friend class FCEFTextInputMethodContext;
