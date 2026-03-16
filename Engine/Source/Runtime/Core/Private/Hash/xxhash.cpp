@@ -5,9 +5,12 @@
 #include "Async/ParallelFor.h"
 #include "Containers/ContainersFwd.h"
 #include "Containers/StaticArray.h"
+#include "Containers/StringView.h"
+#include "Containers/UnrealString.h"
 #include "Memory/CompositeBuffer.h"
 #include "Memory/MemoryView.h"
 #include "Memory/SharedBuffer.h"
+#include "Serialization/CompactBinaryWriter.h"
 
 THIRD_PARTY_INCLUDES_START
 #define XXH_INLINE_ALL
@@ -67,6 +70,38 @@ FXxHash64 FXxHash64::HashBufferChunked(const void* Data, uint64 Size, uint64 Chu
 	return PrivateHashBufferChunked<FXxHash64>(FMemoryView(Data, Size), ChunkSize);
 }
 
+FString FXxHash64::ToString() const
+{
+	FString Out;
+	AppendString(Out);
+	return Out;
+}
+
+void FXxHash64::FromString(FStringView Src)
+{
+	check(Src.Len() == GetStringLen());
+	uint8 Bytes[sizeof(Hash)];
+	UE::String::HexToBytes(Src, Bytes);
+	*this = FromByteArray(Bytes);
+}
+
+void FXxHash64::AppendString(FString& Out) const
+{
+	uint8 Bytes[sizeof(Hash)];
+	ToByteArray(Bytes);
+	BytesToHex(Bytes, sizeof(Bytes), Out);
+}
+
+FString LexToString(const FXxHash64& InHash)
+{
+	return InHash.ToString();
+}
+
+void LexFromString(FXxHash64& InHash, const TCHAR* InString)
+{
+	InHash.FromString(InString);
+}
+
 FXxHash128 FXxHash128::HashBuffer(FMemoryView View)
 {
 	const XXH128_hash_t Value = XXH3_128bits(View.GetData(), View.GetSize());
@@ -87,6 +122,28 @@ FXxHash128 FXxHash128::HashBufferChunked(const FMemoryView View, const uint64 Ch
 FXxHash128 FXxHash128::HashBufferChunked(const void* Data, uint64 Size, uint64 ChunkSize)
 {
 	return PrivateHashBufferChunked<FXxHash128>(FMemoryView(Data, Size), ChunkSize);
+}
+
+bool FXxHash64::LoadFromCompactBinary(const FCbFieldView& Field)
+{
+	FMemoryView BytesView = const_cast<FCbFieldView&>(Field).AsBinaryView();
+	if (BytesView.GetSize() != sizeof(Hash))
+	{
+		*this = FXxHash64();
+		return false;
+	}
+	const uint8 (*Bytes)[sizeof(Hash)] = reinterpret_cast<const uint8(*)[sizeof(Hash)]>(BytesView.GetData());
+	*this = FromByteArray(*Bytes);
+	return true;
+}
+
+FCbWriter& FXxHash64::WriteCompactBinary(FCbWriter& Writer) const
+{
+	uint8 Bytes[sizeof(Hash)];
+	ToByteArray(Bytes);
+
+	Writer.AddBinary(FMemoryView(Bytes, sizeof(Bytes)));
+	return Writer;
 }
 
 FXxHash128 FXxHash128::HashBuffer(const FCompositeBuffer& Buffer)

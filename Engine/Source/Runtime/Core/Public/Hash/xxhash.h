@@ -12,6 +12,8 @@
 #include "String/BytesToHex.h"
 
 class FCompositeBuffer;
+class FCbFieldView;
+class FCbWriter;
 template <typename CharType> class TStringBuilderBase;
 
 /** A 64-bit hash from XXH3. */
@@ -38,7 +40,7 @@ struct FXxHash64
 	[[nodiscard]] CORE_API static FXxHash64 HashBufferChunked(const void* Data, uint64 Size, uint64 ChunkSize);
 
 	/** Load the hash from its canonical (big-endian) representation. */
-	static inline FXxHash64 FromByteArray(const uint8 (&Bytes)[sizeof(uint64)])
+	[[nodiscard]] static inline FXxHash64 FromByteArray(const uint8(&Bytes)[sizeof(uint64)])
 	{
 		uint64 HashBigEndian;
 		FMemory::Memcpy(&HashBigEndian, Bytes, sizeof(uint64));
@@ -72,6 +74,17 @@ struct FXxHash64
 		return Hash == 0;
 	}
 
+	static constexpr int32 GetStringLen() { return sizeof(uint64) * 2; }
+
+	/** Convert the hash to a 16-character hex string. */
+	[[nodiscard]] CORE_API FString ToString() const;
+
+	/** Append the 16-character hex representation to the given string. */
+	CORE_API void AppendString(FString& Out) const;
+
+	/** Parse the hash from a 16-character hex string. */
+	CORE_API void FromString(FStringView Src);
+
 	friend inline uint32 GetTypeHash(const FXxHash64& InHash)
 	{
 		return uint32(InHash.Hash);
@@ -90,7 +103,18 @@ struct FXxHash64
 		UE::String::BytesToHexLower(MakeArrayView(Bytes), Builder);
 		return Builder;
 	}
+
+	CORE_API friend FString LexToString(const FXxHash64& InHash); 
+	CORE_API friend void LexFromString(FXxHash64& InHash, const TCHAR* InString);
+
+	friend FCbWriter& operator<<(FCbWriter& Writer, const FXxHash64& InHash) { return InHash.WriteCompactBinary(Writer); }
+	friend bool LoadFromCompactBinary(const FCbFieldView& Field, FXxHash64& OutHash) { return OutHash.LoadFromCompactBinary(Field); }
+
+	CORE_API bool LoadFromCompactBinary(const FCbFieldView& Field);
+	CORE_API FCbWriter& WriteCompactBinary(FCbWriter& Writer) const;
 };
+
+DECLARE_INTRINSIC_TYPE_LAYOUT(FXxHash64);
 
 /** A 128-bit hash from XXH128. */
 struct FXxHash128
@@ -122,7 +146,7 @@ struct FXxHash128
 	[[nodiscard]] CORE_API static FXxHash128 HashBufferChunked(const void* Data, uint64 Size, uint64 ChunkSize);
 
 	/** Load the hash from its canonical (big-endian) representation. */
-	static inline FXxHash128 FromByteArray(const uint8 (&Bytes)[sizeof(uint64[2])])
+	[[nodiscard]] static inline FXxHash128 FromByteArray(const uint8 (&Bytes)[sizeof(uint64[2])])
 	{
 		uint64 HashBigEndian[2];
 		FMemory::Memcpy(&HashBigEndian, Bytes, sizeof(uint64[2]));
