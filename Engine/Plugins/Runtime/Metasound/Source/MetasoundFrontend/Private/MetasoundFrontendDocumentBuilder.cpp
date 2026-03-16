@@ -810,6 +810,11 @@ TStructView<FMetaSoundFrontendDocumentTemplate> FMetaSoundFrontendDocumentBuilde
 	TInstancedStruct<FMetaSoundFrontendDocumentTemplate>& Config = GetDocumentChecked().Template;
 	return Config;
 }
+
+TStructView<FMetaSoundFrontendDocumentTemplate> FMetaSoundFrontendDocumentBuilder::GetDocumentConfiguration() const
+{
+	return GetDocumentTemplate();
+}
 #endif // WITH_EDITOR
 
 TConstStructView<FMetaSoundFrontendDocumentTemplate> FMetaSoundFrontendDocumentBuilder::GetConstDocumentTemplate() const

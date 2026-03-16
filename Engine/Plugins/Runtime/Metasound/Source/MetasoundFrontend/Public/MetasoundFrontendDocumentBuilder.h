@@ -439,10 +439,10 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	// Returns mutable struct view of document template if set. Internal use only to avoid
 	// writing against struct members in invalid or dangerous, non-editor contexts (use
 	// 'SetTemplate' instead for most script or edit-time applications).
-	UE_INTERNAL UE_API TStructView<FMetaSoundFrontendDocumentTemplate> GetDocumentTemplate() const;
+	UE_API TStructView<FMetaSoundFrontendDocumentTemplate> GetDocumentTemplate() const;
 
 	// Soft deprecated. To be deprecated in subsequent change.
-	UE_API TStructView<FMetaSoundFrontendDocumentTemplate> GetDocumentConfiguration() const { return GetDocumentTemplate(); }
+	UE_API TStructView<FMetaSoundFrontendDocumentTemplate> GetDocumentConfiguration() const;
 #endif // WITH_EDITOR
 
 	// Returns struct view of document template if set.
