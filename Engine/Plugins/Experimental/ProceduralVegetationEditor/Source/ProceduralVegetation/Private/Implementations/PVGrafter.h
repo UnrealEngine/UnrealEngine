@@ -20,6 +20,7 @@ struct FPVGrafter
 	{
 		int32 BranchIndex;
 		int32 PointIndex;
+		int32 CurrentBudNumber;
 		FVector3f AttachmentPoint;
 		FVector3f UpVector;
 		FVector3f NormalVector;
