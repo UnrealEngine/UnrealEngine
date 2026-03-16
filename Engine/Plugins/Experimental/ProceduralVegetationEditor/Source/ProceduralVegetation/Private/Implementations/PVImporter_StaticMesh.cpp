@@ -1001,7 +1001,7 @@ static void FindRootPoints(
 
 }
 
-PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromStaticMesh(const FPVImportStaticMeshParams& InParams, FPVImportStaticMeshOutput& Output)
+PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromStaticMesh(const FPVImportStaticMeshParams& InParams, const FPVImportStaticMeshDebugParams& InDebugParams, FPVImportStaticMeshOutput& Output)
 {
 	using namespace PV::ImportHelper;
 	
@@ -1034,7 +1034,7 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 		}
 	}
 
-	if (InParams.DebugState == EPVImportStaticMeshDebugState::InitialMesh)
+	if (InDebugParams.DebugState == EPVImportStaticMeshDebugState::InitialMesh)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
@@ -1049,7 +1049,7 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 	AddDynamicMeshToCollection(DynamicMesh, Output.VisualizationCollection, FTransform(VisualizationOffset));
 
 	ComputeNormals(DynamicMesh);
-	if (InParams.DebugState == EPVImportStaticMeshDebugState::ComputeNormals)
+	if (InDebugParams.DebugState == EPVImportStaticMeshDebugState::ComputeNormals)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
@@ -1059,7 +1059,7 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 		DynamicMesh,
 		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
-	if (InParams.DebugState == EPVImportStaticMeshDebugState::ComputeVerticesCenterAndRadius)
+	if (InDebugParams.DebugState == EPVImportStaticMeshDebugState::ComputeVerticesCenterAndRadius)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
@@ -1072,7 +1072,7 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 		FuseToAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
 		FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
-	if (InParams.DebugState == EPVImportStaticMeshDebugState::CollapseBranchesToLine)
+	if (InDebugParams.DebugState == EPVImportStaticMeshDebugState::CollapseBranchesToLine)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
@@ -1085,7 +1085,7 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
 		FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
-	if (InParams.DebugState == EPVImportStaticMeshDebugState::FindEndPoints)
+	if (InDebugParams.DebugState == EPVImportStaticMeshDebugState::FindEndPoints)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
@@ -1097,7 +1097,7 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 		RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
 		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
-	if (InParams.DebugState == EPVImportStaticMeshDebugState::FindRootPoints)
+	if (InDebugParams.DebugState == EPVImportStaticMeshDebugState::FindRootPoints)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
@@ -1112,7 +1112,7 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
 		FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
-	if (InParams.DebugState == EPVImportStaticMeshDebugState::ConnectBranchesToParent)
+	if (InDebugParams.DebugState == EPVImportStaticMeshDebugState::ConnectBranchesToParent)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
@@ -1141,7 +1141,7 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 		BranchHierarchyDescriptions
 	);
 
-	if (InParams.DebugState == EPVImportStaticMeshDebugState::ComputeBranchHierarchies)
+	if (InDebugParams.DebugState == EPVImportStaticMeshDebugState::ComputeBranchHierarchies)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
@@ -1153,7 +1153,7 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 		NextBranchPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
 	}
 
-	if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(Output.GrowthDataCollection, BranchHierarchyDescriptions, InParams.bUseSplitPoints))
+	if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(Output.GrowthDataCollection, BranchHierarchyDescriptions, InDebugParams.bUseSplitPoints))
 	{
 		return EImportResult::FailedToGenerateGrowthData;
 	}

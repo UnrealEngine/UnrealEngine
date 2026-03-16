@@ -56,7 +56,7 @@ UPVTexture2DImporterSettings::UPVTexture2DImporterSettings()
 #if WITH_EDITOR
 FText UPVTexture2DImporterSettings::GetDefaultNodeTitle() const
 { 
-	return LOCTEXT("NodeTitle", "Procedural Vegetation Texture 2D Importer"); 
+	return LOCTEXT("NodeTitle", "Texture 2D Importer"); 
 }
 
 FText UPVTexture2DImporterSettings::GetNodeTooltipText() const
@@ -142,8 +142,8 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 		UserRootPositionsVisualization.DebugType = EPVDebugType::Custom;
 		UserRootPositionsVisualization.bShowAnchorPoints = false;
 		UserRootPositionsVisualization.bDrawPointAsMesh = false;
-		UserRootPositionsVisualization.AttributeToFilter = PVImportNames::UserRootPositionsGroup;
-		UserRootPositionsVisualization.CustomGroupToFilter = PVImportNames::UserRootPositionsAttribute;
+		UserRootPositionsVisualization.AttributeToFilter = PVImportNames::UserRootPositionsAttribute;
+		UserRootPositionsVisualization.CustomGroupToFilter = PVImportNames::UserRootPositionsGroup;
 		UserRootPositionsVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Point;
 		UserRootPositionsVisualization.Color = FColor::Blue;
 		UserRootPositionsVisualization.GizmoScale = 10;
@@ -183,8 +183,9 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 
 	FPVImportTexture2DOutput ImportTexture2DOutput;
 	const auto ImportResult = PV::Texture2DImport::ImportGrowthDataFromTexture2D(
-		Settings->Params, 
-		TextureVisualizationMaterialInstance, 
+		Settings->Params,
+		Settings->DebugParams,
+		TextureVisualizationMaterialInstance,
 		ImportTexture2DOutput
 	);
 	if (ImportResult != PV::Texture2DImport::EImportResult::Success)
@@ -201,7 +202,7 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 		OutVariantData->AddVisualizationCollection(ImportTexture2DOutput.VisualizationCollection, VisualizationSettings);
 #endif
 
-		if (ImportTexture2DOutput.DebugCollection.IsSet())
+		if (ImportTexture2DOutput.DebugCollection.IsSet() && PV::Utilities::DebugModeEnabled())
 		{
 			OutVariantData->Initialize(MoveTemp(ImportTexture2DOutput.DebugCollection.GetValue()));
 		}

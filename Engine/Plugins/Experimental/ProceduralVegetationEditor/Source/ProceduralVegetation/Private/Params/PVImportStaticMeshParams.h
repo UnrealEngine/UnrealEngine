@@ -38,6 +38,12 @@ struct FPVImportStaticMeshParams
 
 	UPROPERTY(EditAnywhere, Category = "Visualization")
 	bool bShowFoundBranchCurves = true;
+};
+
+USTRUCT(BlueprintType)
+struct FPVImportStaticMeshDebugParams
+{
+	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "DebugSettings")
 	bool bUseSplitPoints = false;

@@ -937,7 +937,7 @@ namespace Internal
 	}
 };
 
-PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, const UMaterialInterface* TextureVisualizationMaterial, FPVImportTexture2DOutput& Output)
+PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, const FPVImportTexture2DDebugParams& InDebugParams, const UMaterialInterface* TextureVisualizationMaterial, FPVImportTexture2DOutput& Output)
 {
 	using namespace PV::ImportHelper;
 	using namespace Internal;
@@ -970,7 +970,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 		return EImportResult::InvalidTextureSize;
 	}
 	
-	if (InParams.DebugState == EPVImportTexture2DDebugState::SampleImage)
+	if (InDebugParams.DebugState == EPVImportTexture2DDebugState::SampleImage)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDebugPixelValuesToCollection(DebugCollection, BlackAndWhiteImageData, SampleSize, InParams.Scale);
@@ -986,7 +986,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 	UE::Geometry::FDynamicMesh3 DynamicMesh;
 	TriangulateCurvesAndSplitEdges(PerimeterCurves, DynamicMesh, InParams.Scale);
 
-	if (InParams.DebugState == EPVImportTexture2DDebugState::TriangulateCurves)
+	if (InDebugParams.DebugState == EPVImportTexture2DDebugState::TriangulateCurves)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
@@ -999,7 +999,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
 
-	if (InParams.DebugState == EPVImportTexture2DDebugState::ComputeVertexScale)
+	if (InDebugParams.DebugState == EPVImportTexture2DDebugState::ComputeVertexScale)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
@@ -1068,7 +1068,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 
 	check(DynamicMeshBranchHierarchies.Num() == BranchHierarchyDescriptions.Num());
 
-	if (InParams.DebugState == EPVImportTexture2DDebugState::ComputeBranchHierarchies)
+	if (InDebugParams.DebugState == EPVImportTexture2DDebugState::ComputeBranchHierarchies)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
@@ -1084,7 +1084,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 	MapPlantIndicesToBranchHierarchies(PlantMapping, DynamicMeshBranchHierarchies, BranchHierarchiesToPlantIndices);
 
 	// TODO: It would probably be faster to combine all the outputs of the PlantCollections
-	if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(Output.CombinedPlantCollection, BranchHierarchyDescriptions, InParams.bUseSplitPoints))
+	if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(Output.CombinedPlantCollection, BranchHierarchyDescriptions, InDebugParams.bUseSplitPoints))
 	{
 		return EImportResult::FailedToGenerateGrowthData;
 	}
@@ -1098,7 +1098,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 			continue;
 		}
 
-		if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(Output.PlantCollections[PlantIndex], BranchHierarchyDescriptions[i], InParams.bUseSplitPoints))
+		if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(Output.PlantCollections[PlantIndex], BranchHierarchyDescriptions[i], InDebugParams.bUseSplitPoints))
 		{
 			return EImportResult::FailedToGenerateGrowthData;
 		}

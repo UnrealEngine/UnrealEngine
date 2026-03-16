@@ -21,5 +21,5 @@ namespace PV::StaticMeshImport
 		FailedToGenerateGrowthData
 	};
 
-	EImportResult ImportGrowthDataFromStaticMesh(const FPVImportStaticMeshParams& InParams, FPVImportStaticMeshOutput& Output);
+	EImportResult ImportGrowthDataFromStaticMesh(const FPVImportStaticMeshParams& InParams, const FPVImportStaticMeshDebugParams& InDebugParams, FPVImportStaticMeshOutput& Output);
 };

@@ -32,6 +32,8 @@ public:
 	UPROPERTY(EditAnywhere, Category="Importer Settings", meta = (ShowOnlyInnerProperties))
 	FPVImportStaticMeshParams Params;
 
+	UPROPERTY(EditAnywhere, Transient, Category = DebugSettings, meta = (EditCondition = "bDebug", EditConditionHides))
+	FPVImportStaticMeshDebugParams DebugParams;
 };
 
 class FPVStaticMeshImporterElement : public FPVBaseElement

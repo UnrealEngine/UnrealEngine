@@ -37,6 +37,9 @@ public:
 	UPROPERTY(EditAnywhere, Category="Importer Settings", meta = (ShowOnlyInnerProperties))
 	FPVImportTexture2DParams Params;
 
+	UPROPERTY(EditAnywhere, Transient, Category = DebugSettings, meta = (EditCondition = "bDebug", EditConditionHides))
+	FPVImportTexture2DDebugParams DebugParams;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "bDebug", EditConditionHides))
 	TObjectPtr<UMaterialInterface> TextureVisualizationMaterial;

@@ -19,5 +19,5 @@ namespace PV::Texture2DImport
 		FailedToGenerateGrowthData
 	};
 
-	EImportResult ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, const UMaterialInterface* TextureVisualizationMaterial, FPVImportTexture2DOutput& Output);
+	EImportResult ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, const FPVImportTexture2DDebugParams& InDebugParams, const UMaterialInterface* TextureVisualizationMaterial, FPVImportTexture2DOutput& Output);
 };

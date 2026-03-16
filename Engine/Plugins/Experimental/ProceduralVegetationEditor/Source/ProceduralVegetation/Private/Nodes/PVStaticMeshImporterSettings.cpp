@@ -16,7 +16,7 @@
 #if WITH_EDITOR
 FText UPVStaticMeshImporterSettings::GetDefaultNodeTitle() const
 { 
-	return LOCTEXT("NodeTitle", "Procedural Vegetation Static Mesh Importer"); 
+	return LOCTEXT("NodeTitle", "Static Mesh Importer"); 
 }
 
 FText UPVStaticMeshImporterSettings::GetNodeTooltipText() const
@@ -68,7 +68,7 @@ bool FPVStaticMeshImporterElement::ExecuteInternal(FPCGContext* InContext) const
 	}
 	
 	FPVImportStaticMeshOutput Output;
-	const auto Result = PV::StaticMeshImport::ImportGrowthDataFromStaticMesh(Settings->Params, Output);
+	const auto Result = PV::StaticMeshImport::ImportGrowthDataFromStaticMesh(Settings->Params, Settings->DebugParams, Output);
 	if (Result != PV::StaticMeshImport::EImportResult::Success)
 	{
 		return Result == PV::StaticMeshImport::EImportResult::MeshNotReady ? false : true;
@@ -76,7 +76,7 @@ bool FPVStaticMeshImporterElement::ExecuteInternal(FPCGContext* InContext) const
 
 	UPVGrowthData* OutVariantData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 
-	if (Output.DebugCollection.IsSet())
+	if (Output.DebugCollection.IsSet() && PV::Utilities::DebugModeEnabled())
 	{
 		OutVariantData->Initialize(MoveTemp(Output.DebugCollection.GetValue()));
 	}

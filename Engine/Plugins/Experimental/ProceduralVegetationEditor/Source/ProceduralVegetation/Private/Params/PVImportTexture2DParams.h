@@ -72,6 +72,12 @@ struct FPVImportTexture2DParams
 
 	UPROPERTY(EditAnywhere, Category = "Plant Geneneration|Tip detection", meta = (ClampMin=0, ClampMax=0.01, UIMin=0, UIMax=0.01))
 	float MaxTipAngleSearchDist = 0.005;
+};
+
+USTRUCT(BlueprintType)
+struct FPVImportTexture2DDebugParams
+{
+	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "DebugSettings")
 	bool bUseSplitPoints = false;
