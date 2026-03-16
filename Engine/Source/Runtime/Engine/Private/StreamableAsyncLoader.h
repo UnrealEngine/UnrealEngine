@@ -7,7 +7,7 @@
 #include "Containers/SpscQueue.h"
 #include "UObject/UObjectGlobals.h"
 
-DECLARE_DELEGATE_OneParam(FStreamableAsyncLoaderRequestQueuedDelegate, int32 /*RequestID*/)
+using FStreamableAsyncLoaderRequestQueuedDelegate = TTSDelegate<void(int32)>;
 
 struct FStreamableHandle;
 
@@ -63,24 +63,27 @@ public:
 	// End IStreamableAsyncLoader interface.
 
 private:
-	// Can be called on game thread or async loading thread.
-	void MakeProgress(const FLoadPackageAsyncProgressParams& InParams);
-
-	// Can be called on game thread (for initial batch) followed by subsequent calls being made on the async loading thread.
-	bool KickNextLoadingRequest();
-
-	void UpdateHandleState();
-	
-	void Cancel();
-	void Cleanup();
-		
 	struct FStreamableJITAsyncLoadRequest
 	{
 		FPackagePath PackagePath;
 		FStreamableAsyncLoaderRequestQueuedDelegate RequestQueuedDelegate;
 		FLoadPackageAsyncDelegate CompletionDelegate;
 	};
-	TSpscQueue<FStreamableJITAsyncLoadRequest> AsyncLoadRequests;
+	using FStreamableJITAsyncLoadRequests = TSpscQueue<FStreamableJITAsyncLoadRequest>;
+
+	// Can be called on game thread or async loading thread.
+	void MakeProgress(const FLoadPackageAsyncProgressParams& InParams);
+
+	// Can be called on game thread (for initial batch) followed by subsequent calls being made on the async loading thread.
+	bool KickNextLoadingRequest();
+	void KickLoadingRequest(const FStreamableJITAsyncLoadRequest& AsyncLoadRequest);
+
+	void UpdateHandleState();
+	
+	void Cancel();
+	void Cleanup();
+		
+	FStreamableJITAsyncLoadRequests AsyncLoadRequests;
 	TSharedPtr<FLoadPackageAsyncProgressDelegate> ProgressDelegate;
 	std::atomic<TAsyncLoadPriority> Priority = 0;
 	std::atomic<int32> TotalRemainingRequests = 0;
