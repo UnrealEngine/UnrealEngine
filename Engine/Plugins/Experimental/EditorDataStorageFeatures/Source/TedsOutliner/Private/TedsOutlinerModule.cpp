@@ -64,7 +64,7 @@ namespace UE::Editor::Outliner
 		}));
 
 	static FAutoConsoleVariableRef CVarUseFavoritesWidgets(
-		TEXT("TEDS.UI.UseFavoritesWidgets.LevelEditorOutliner"),
+		TEXT("UnifiedFavorites.LevelEditorOutliner.Widget"),
 		Private::bUseFavoritesWidgets,
 		TEXT("Use unified favorites in the Level Editor Outliner (requires TEDS-Outliner to be enabled)")
 		, FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
