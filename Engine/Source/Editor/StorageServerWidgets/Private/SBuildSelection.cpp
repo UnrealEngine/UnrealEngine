@@ -1061,7 +1061,7 @@ void SBuildSelection::RefreshArtifactSelectionWidget(FBuildSelectionBuildGroupPt
 	{
 		BuildIdToHighlight = TargetedBuildId.exchange(FCbObjectId());
 	}
-	BuildArtifactSelection->Refresh(Item ? &Item->NamedArtifacts : nullptr, BuildIdToHighlight);
+	BuildArtifactSelection->Refresh(Item ? Item->DisplayName : FStringView(), Item ? &Item->NamedArtifacts : nullptr, BuildIdToHighlight);
 }
 
 void SBuildSelection::BuildGroupSelectionChanged(FBuildSelectionBuildGroupPtr Item, ESelectInfo::Type SelectInfo)

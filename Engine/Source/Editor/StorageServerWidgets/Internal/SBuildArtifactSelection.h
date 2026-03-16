@@ -41,12 +41,12 @@ public:
 			TSet<FString>&& InArtifactConfigurationSet,
 			TMultiMap<FString, FString>&& InArtifactNameMap
 		);
-	UE_API void Refresh(const TMap<FString, UE::BuildSelection::Internal::FArtifact>* InNamedArtifacts, FCbObjectId InHighlightBuildId = {});
+	UE_API void Refresh(FStringView InGroupDisplayName, const TMap<FString, UE::BuildSelection::Internal::FArtifact>* InNamedArtifacts, FCbObjectId InHighlightBuildId = {});
 private:
 	void RebuildSelectedGroupArtifactHeader();
 	void RebuildSelectedGroupArtifactContents();
 	void SetSelectedConfiguration(const TSharedPtr<FString> InSelectedConfiguration);
-	TSharedRef<SWidget> CreateArtifactMenuWidget(UE::BuildSelection::Internal::FArtifact* Artifact);
+	TSharedRef<SWidget> CreateArtifactMenuWidget(UE::BuildSelection::Internal::FArtifact* Artifact, const FString& ArtifactName);
 
 	TMultiMap<FString, FString> ArtifactNameMap;
 	TSet<FString> ArtifactConfigurationSet;
@@ -54,6 +54,7 @@ private:
 	TSharedPtr<FString> SelectedConfiguration;
 	TArray<FString> SelectedArtifacts;
 	FCbObjectId HighlightedBuildId;
+	FString GroupDisplayName;
 
 	TMap<FString, UE::BuildSelection::Internal::FArtifact> NamedArtifacts;
 

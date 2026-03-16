@@ -3,13 +3,16 @@
 #include "SBuildArtifactSelection.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Docking/TabManager.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "ZenServiceInstanceManager.h"
-#include <atomic>
+#include "SBuildArtifactMetadataViewer.h"
+
 
 #define LOCTEXT_NAMESPACE "StorageServerBuild"
 
@@ -118,11 +121,12 @@ void SBuildArtifactSelection::SetAvailableConfigurations(
 	}
 }
 
-void SBuildArtifactSelection::Refresh(const TMap<FString, UE::BuildSelection::Internal::FArtifact>* InNamedArtifacts, FCbObjectId InHighlightBuildId)
+void SBuildArtifactSelection::Refresh(const FStringView InGroupDisplayName, const TMap<FString, UE::BuildSelection::Internal::FArtifact>* InNamedArtifacts, FCbObjectId InHighlightBuildId)
 {
 	using namespace UE::BuildSelection::Internal;
 
 	HighlightedBuildId = InHighlightBuildId;
+	GroupDisplayName = InGroupDisplayName;
 	if (InNamedArtifacts)
 	{
 		NamedArtifacts = *InNamedArtifacts;
@@ -363,7 +367,7 @@ void SBuildArtifactSelection::RebuildSelectedGroupArtifactContents()
 					.ForegroundColor(FSlateColor::UseStyle())
 					.OnGetMenuContent_Lambda([this, ArtifactName, IsBuildGroupArtifactEnabled]
 						{
-							return CreateArtifactMenuWidget(NamedArtifacts.Find(ArtifactName));
+							return CreateArtifactMenuWidget(NamedArtifacts.Find(ArtifactName), ArtifactName);
 						})
 					.HasDownArrow(true)
 				]
@@ -385,7 +389,7 @@ void SBuildArtifactSelection::SetSelectedConfiguration(const TSharedPtr<FString>
 	WriteSetting(TEXT("Configuration"), *SelectedConfiguration);
 }
 
-TSharedRef<SWidget> SBuildArtifactSelection::CreateArtifactMenuWidget(UE::BuildSelection::Internal::FArtifact* Artifact)
+TSharedRef<SWidget> SBuildArtifactSelection::CreateArtifactMenuWidget(UE::BuildSelection::Internal::FArtifact* Artifact, const FString& ArtifactName)
 {
 	const bool bCloseAfterSelection = true;
 	const bool bCloseSelfOnly = false;
@@ -419,6 +423,82 @@ TSharedRef<SWidget> SBuildArtifactSelection::CreateArtifactMenuWidget(UE::BuildS
 		EUserInterfaceActionType::Button
 	);
 
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BuildSelection_ViewMetadata", "View Metadata"),
+		FText(),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([this, Artifact, ArtifactName]
+				{
+					if (Artifact)
+					{
+						static const FName MetadataTabId(TEXT("BuildArtifactMetadata"));
+						static TArray<TWeakPtr<SDockTab>> MetadataTabs;
+						static TSharedPtr<SDockTab> PendingTab;
+
+						// Register a spawner once; it returns the pre-built tab content
+						if (!FGlobalTabmanager::Get()->HasTabSpawner(MetadataTabId))
+						{
+							FGlobalTabmanager::Get()->RegisterNomadTabSpawner(MetadataTabId,
+								FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&) -> TSharedRef<SDockTab>
+								{
+									return PendingTab.ToSharedRef();
+								}))
+								.SetMenuType(ETabSpawnerMenuType::Hidden);
+						}
+
+						// Create full display name including group
+						FString FullDisplayName = ArtifactName;
+						if (!GroupDisplayName.IsEmpty())
+						{
+							FullDisplayName = FString::Printf(TEXT("%s - %s"), *GroupDisplayName, *ArtifactName);
+						}
+
+						// Create the tab with real content
+						TSharedRef<SDockTab> NewTab = SNew(SDockTab)
+							.TabRole(ETabRole::DocumentTab)
+							.Label(FText::FromString(FullDisplayName))
+							[
+								SNew(SBuildArtifactMetadataViewer)
+								.Metadata(Artifact->BuildRecord.Metadata)
+								.ArtifactName(FullDisplayName)
+							];
+
+						// Find any existing live metadata tab
+						TSharedPtr<SDockTab> ExistingTab;
+						for (int32 i = MetadataTabs.Num() - 1; i >= 0; --i)
+						{
+							if (TSharedPtr<SDockTab> Tab = MetadataTabs[i].Pin())
+							{
+								ExistingTab = Tab;
+							}
+							else
+							{
+								MetadataTabs.RemoveAt(i);
+							}
+						}
+
+						if (ExistingTab.IsValid())
+						{
+							// Dock alongside the existing metadata tab
+							FGlobalTabmanager::Get()->InsertNewDocumentTab(
+								MetadataTabId, FTabManager::FLiveTabSearch(), NewTab);
+						}
+						else
+						{
+							// No existing tab; open in a new window via the spawner
+							PendingTab = NewTab;
+							FGlobalTabmanager::Get()->TryInvokeTab(MetadataTabId);
+							PendingTab.Reset();
+						}
+
+						MetadataTabs.Add(NewTab);
+					}
+				})
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
 
 	return MenuBuilder.MakeWidget();
 }
